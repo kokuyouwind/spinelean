@@ -11,11 +11,6 @@ open SpinelSem (IntMode Methods St eval evalLit evalBinOp intBinOp liftE inInt64
 CRuby / Spinel の両モードでまとめて示す。モードごとの違いは `chkM` に閉じ込める。
 -/
 
-/-- モードごとの値の検査: CRuby は検査なし、Spinel は int64。 -/
-def chkM : IntMode → Int → Option Int
-  | .cruby, n => some n
-  | .spinel, n => chk n
-
 mutual
 /-- モードつきのモデル。CRuby なら `some (denote ..)`、Spinel なら `denoteChecked` と同じ。 -/
 def IExpr.denoteM (m : IntMode) (ρ : Env) (r : Int) : IExpr → Option Int

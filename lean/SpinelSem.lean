@@ -7,3 +7,7 @@ import SpinelSem.Correct
 import SpinelSem.CodegenLemmas
 import SpinelSem.CodegenProof
 import SpinelSem.Examples
+import SpinelSem.GenDSL
+import SpinelSem.GenCodegen
+import SpinelSem.GenProof
+import SpinelSem.GenExamples

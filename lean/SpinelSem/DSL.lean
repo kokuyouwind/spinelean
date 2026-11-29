@@ -97,6 +97,11 @@ def RecFn.denote (f : RecFn) : Nat → List Int → Int
 
 def chk (n : Int) : Option Int := if inInt64 n then some n else none
 
+/-- モードごとの値の検査: CRuby は検査なし、Spinel は int64。 -/
+def chkM : SpinelSem.IntMode → Int → Option Int
+  | .cruby, n => some n
+  | .spinel, n => chk n
+
 mutual
 def IExpr.denoteChecked (ρ : Env) (r : Int) : IExpr → Option Int
   | .lit n => chk n
