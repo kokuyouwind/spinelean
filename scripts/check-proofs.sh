@@ -5,7 +5,7 @@ cd "$(dirname "$0")/../lean"
 
 fail=0
 # コメント行を除いたソースから禁止語を探す（Checks.lean 自体のコメントは対象外）
-files=$(find SpinelSem SpinelSem.lean Checks.lean -name '*.lean')
+files=$(find SpinelSem SpinelSem.lean SpinelRun.lean Checks.lean -name '*.lean')
 for pat in '\bsorry\b' '\badmit\b' '^\s*axiom\b' '\bnative_decide\b' '@\[implemented_by' '@\[extern' '\bunsafe\b'; do
   if grep -nE --exclude-dir=.lake "$pat" $files | grep -vE '^[^:]+:[0-9]+:\s*(--|/-)' ; then
     echo "check-proofs: 禁止パターンが見つかりました: $pat" >&2

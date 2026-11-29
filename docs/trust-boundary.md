@@ -4,33 +4,74 @@
 
 ## 証明済み
 
-（まだ無し。骨組みのみ。`lean/Checks.lean` の `#print axioms` が対象。許可する axiom は
-`propext` / `Classical.choice` / `Quot.sound` だけ）
+`lean/Checks.lean` の `#print axioms` が対象。許可する axiom は `propext` / `Classical.choice` / `Quot.sound` だけ。
+
+| 定理 | 内容 |
+| --- | --- |
+| `IntMode.check_spinel_eq_cruby` | int64 に収まる値なら、Spinel モードの演算結果の検査は CRuby モードと同じ |
+| `evalLit_spinel_eq_cruby` | int64 に収まるリテラルなら、両モードで同じ値 |
+| `IntMode.check_cruby` | CRuby モードの検査は失敗しない |
+| `Value.truthy_eq_false_iff` | 偽になる値は false と nil だけ |
+
+| `Examples.fact_wf` / `fibAcc_wf` / `altSquares_wf` | DSL の例がよい形（`decide +kernel`） |
+| `Examples.fact_denote` | DSL で書いた階乗のモデルが素朴な階乗と一致する |
+
+| **`codegen_correct_cruby : CodegenCorrectCRuby`** | 主要定理。よい形の `RecFn` から生成したプログラムを CRuby モードで評価すると、十分な fuel でモデルの値を1行出力して正常終了する |
+| **`codegen_correct_spinel : CodegenCorrectSpinel`** | 主要定理。入力と途中の値がすべて int64 に収まる（`InRange`）なら、Spinel モードでも同じ |
+| `RecFn.eval_body` / `RecFn.runProgram_correct` / `IExpr.eval_toExpr` ほか | 上の証明の部品（`CodegenLemmas.lean`、`CodegenProof.lean`） |
+
+主張は `Correct.lean`（`docs/decisions/2026-11-29-codegen-theorem-statement.md`）。
+
+**定理が言っていないこと**: 意味論（`Eval.lean`）が CRuby / Spinel の本当の挙動と一致すること
+（差分テストで確かめる）、AST → Ruby ソースの文字列化が正しいこと（Prism の再パースで確かめる）、
+範囲外の入力で Spinel が RangeError になること。
 
 ## テスト済み
 
 | 対象 | 方法 |
 | --- | --- |
-| CRuby と Spinel の挙動の一致（stdout・終了ステータス・例外クラス） | `harness/compare.rb` が `corpus/*.rb` を両方で実行して比較 |
+| Lean の意味論（CRuby モード）と CRuby の一致 | `harness/compare.rb` が `corpus/*.rb` を Prism で JSON にし、`spinel-sem cruby` と CRuby で実行して比較 |
+| Lean の意味論（Spinel モード）と Spinel の一致 | 同じく `spinel-sem spinel` と Spinel バイナリで比較 |
+| CRuby と Spinel の挙動の一致 | 同じコーパスを両方で実行して比較 |
+| AST → Ruby ソースの文字列化（`lean/SpinelSem/Print.lean`） | `harness/gen_check.rb` が生成ソースを Prism で再パースし、Lean が生成した AST と一致するか検査 |
+| DSL から生成したコードの振る舞い | `harness/gen_check.rb` がモデルの値・Lean(cruby/spinel)・CRuby・Spinel を比較。int64 に収まる例では4者すべてが一致 |
 
-### 既知の差分（`# known-diff:` 注釈つきで分類）
+比較するのは stdout・終了ステータス・例外クラス。
 
-| 分類 | 内容 | コーパス |
+### 意味論の Integer（docs/decisions/2026-11-29-minimal-subset.md）
+
+- **CRuby モード**: 多倍長（Lean の `Int`）
+- **Spinel モード**: 符号付き64bit。`+ - * / %` と単項 `-` の結果が範囲外なら `RangeError`。
+  `/` `%` は両モードとも床除算
+- **Spinel モードのモデル外**: int64 を超える整数リテラル（Spinel は Bignum にする）。評価器は `outOfModel` を返す。
+  Spinel の「増えるローカル変数の自動 Bignum 昇格」はループのないこのサブセットでは起きないことを確かめたが、
+  証明やテストで保証しているわけではない（ループを足すときに再検討）
+
+### 既知の差分・モデル外（注釈つきで分類）
+
+| 注釈 | 内容 | コーパス |
 | --- | --- | --- |
-| `spinel-int64-overflow` | Spinel の Integer は符号付き64bit。範囲を超えると `RangeError` で exit 1。CRuby は多倍長 | `fib_acc_92.rb`, `fact_25.rb` |
+| `# known-diff: spinel-int64-overflow` | CRuby と Spinel の差分。Spinel は int64 を超えると `RangeError` で exit 1。Lean の Spinel モードはこれを再現する | `fib_acc_92.rb`, `fact_25.rb`, `overflow_after_output.rb`, `div_overflow.rb` |
+| `# lean-out-of-model: spinel` | Lean の Spinel モードでは挙動を定めない | `big_literal.rb` |
 
-差分が消えたら `STALE` として失敗するので、注釈の消し忘れも検出できる。
+期待した差分が消えたら `STALE` として失敗するので、注釈の消し忘れも検出できる。
 
 ## 信頼の前提
 
 - **Lean 4.36.0 のカーネルと標準ライブラリ**（`lean/lean-toolchain` で固定）
 - **CRuby 4.0.4 / Spinel 2026.10.25（2814693f6）** を差分テストの基準にしている。意味論の正しさの根拠はこの二つとの一致
+- **Prism 1.8.1（CRuby 4.0.4 同梱）と `harness/ast.rb`**: Ruby ソースから意味論の AST への変換。
+  サブセット外の構文は `Unsupported` にするが、変換そのものの正しさは差分テストでしか確かめていない
+- **`spinel-sem`（`lean/SpinelRun.lean`）**: JSON の読み込みと、Lean コンパイラでコンパイルした評価器。
+  差分テストで動くのはカーネルで検査した定義ではなくコンパイル結果なので、Lean コンパイラも信頼している
+  （テストの根拠についてだけ。証明は `#eval` / コンパイラに依存しない）
 - **TLC**: nightly 2026-11-28 ビルドと CommunityModules 202611191749 を `tla/vendor/` の jar で固定し、
   `SHA256SUMS` で照合する（TLC の探索結果が正しいことは信頼している）
-- 現状 `make check` は、Lean のビルド、禁止構文と axiom の検査、CRuby/Spinel 比較、TLC の smoke 仕様を流す。
+- 現状 `make check` は、Lean のビルド、禁止構文と axiom の検査、CRuby / Spinel / Lean の3者比較、TLC の smoke 仕様を流す。
   CI（GitHub Actions）は使わず、ローカル実行が基本
 
 ## 証明の外にあるもの（今後）
 
-- AST → Ruby ソース文字列化（Prism で再パースして一致を検査する予定）
+- AST → Ruby ソース文字列化（Prism の再パースで検査している。証明はしない）
+- `spinel-sem gen` の AST → JSON（`encodeProgram`）。再パースの比較相手なので、ここが間違うと検査が素通りしうる
 - Spinel のコンパイラとランタイム

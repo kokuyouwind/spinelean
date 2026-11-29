@@ -1,72 +1,83 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 
-# CRuby と Spinel で corpus/*.rb を実行し、stdout / 終了ステータス / 例外クラスを比較する。
+# corpus/*.rb を CRuby・Spinel・Lean の意味論（CRuby モード / Spinel モード）で実行し、
+# stdout / 終了ステータス / 例外クラスを比較する（3者比較）。
 #
-# 先頭付近のコメント `# known-diff: <理由>` が付いたファイルは「既知の差分」として扱う:
-#   - 差分あり → KNOWN（make check は通る）
-#   - 差分なし → STALE（注釈が不要になったので失敗にする）
-# 注釈なしで差分があれば MISMATCH で失敗。
+# 比較するのは次の3組:
+#   - CRuby  vs Lean(cruby)  … 常に一致しなければならない
+#   - Spinel vs Lean(spinel) … 常に一致しなければならない
+#       ただし `# lean-out-of-model: spinel` 注釈つきは、Lean が LeanOutOfModel を返すことを期待する
+#   - CRuby  vs Spinel       … `# known-diff: <理由>` 注釈つきは差分を期待する
+#
+# 注釈どおりにならなかったもの（期待した差分が消えた）は STALE で失敗にする。
 
-require "open3"
-require "fileutils"
-require "tmpdir"
+require_relative "runners"
 
-ROOT = File.expand_path("..", __dir__)
 BUILD = File.join(ROOT, "build", "harness")
-CRUBY = ENV.fetch("CRUBY") { abort "CRUBY が未設定" }
-SPINEL = ENV.fetch("SPINEL") { abort "SPINEL が未設定" }
-TIMEOUT = 30
 
-Result = Struct.new(:stdout, :status, :exc, keyword_init: true)
-
-def exception_class(stderr)
-  line = stderr.lines.first.to_s
-  line[/\(([A-Z]\w*(?:::\w+)*)\)\s*\z/, 1]
-end
-
-def run(cmd)
-  out, err, st = Open3.capture3(*cmd)
-  Result.new(stdout: out, status: st.exitstatus, exc: exception_class(err))
-end
-
-def run_cruby(src) = run([CRUBY, src])
-
-def run_spinel(src)
-  exe = File.join(BUILD, File.basename(src, ".rb"))
-  _, err, st = Open3.capture3(SPINEL, src, "-o", exe)
-  return Result.new(stdout: "", status: -1, exc: "SpinelCompileError: #{err.lines.last}") unless st.success?
-  run([exe])
-end
-
-def known_diff(src)
-  File.foreach(src, encoding: "UTF-8").first(10).filter_map { |l| l[/\A#\s*known-diff:\s*(\S+)/, 1] }.first
+def annotation(src, key)
+  File.foreach(src, encoding: "UTF-8").first(10).filter_map { |l| l[/\A#\s*#{key}:\s*(\S+)/, 1] }.first
 end
 
 FileUtils.mkdir_p(BUILD)
 files = ARGV.empty? ? Dir[File.join(ROOT, "corpus", "*.rb")].sort : ARGV
 counts = Hash.new(0)
+failed = false
 
 files.each do |src|
   name = File.basename(src)
-  c = run_cruby(src)
-  s = run_spinel(src)
-  same = c.to_h == s.to_h
-  known = known_diff(src)
-  tag =
-    if same && known then "STALE"
-    elsif same then "OK"
-    elsif known then "KNOWN"
-    else "MISMATCH"
-    end
-  counts[tag] += 1
-  puts format("%-9s %s%s", tag, name, known ? "  (#{known})" : "")
-  next if tag == "OK"
+  begin
+    json = JSON.generate(SpinelAst.program(File.read(src), src))
+  rescue SpinelAst::Unsupported => e
+    puts format("%-11s %s  (%s)", "UNSUPPORTED", name, e.message)
+    counts["UNSUPPORTED"] += 1
+    failed = true
+    next
+  end
 
-  puts "    cruby : exit=#{c.status} exc=#{c.exc.inspect} stdout=#{c.stdout.inspect}"
-  puts "    spinel: exit=#{s.status} exc=#{s.exc.inspect} stdout=#{s.stdout.inspect}"
+  c = run_cruby(src)
+  s = run_spinel(src, BUILD)
+  lc = run_lean(json, "cruby")
+  ls = run_lean(json, "spinel")
+  known = annotation(src, "known-diff")
+  out_of_model = annotation(src, "lean-out-of-model") == "spinel"
+
+  checks = []
+  checks << ["cruby=lean", lc.to_h == c.to_h ? "OK" : "MISMATCH"]
+  checks << ["spinel=lean",
+             if out_of_model then ls.exc == "LeanOutOfModel" ? "OUT-OF-MODEL" : "STALE"
+             else ls.to_h == s.to_h ? "OK" : "MISMATCH"
+             end]
+  same = c.to_h == s.to_h
+  checks << ["cruby=spinel",
+             if same && known then "STALE"
+             elsif same then "OK"
+             elsif known then "KNOWN"
+             else "MISMATCH"
+             end]
+
+  bad = checks.any? { |_, t| %w[MISMATCH STALE].include?(t) }
+  tag = bad ? "FAIL" : "PASS"
+  failed ||= bad
+  counts[tag] += 1
+  checks.each { |pair, t| counts["#{pair} #{t}"] += 1 }
+
+  notes = [known && "known-diff: #{known}", out_of_model && "lean-out-of-model: spinel"].select(&:itself)
+  puts format("%-11s %-28s %s%s", tag, name, checks.map { |p, t| "#{p}:#{t}" }.join(" "),
+              notes.empty? ? "" : "  (#{notes.join(', ')})")
+  next unless bad
+
+  puts "    cruby        : #{c.show}"
+  puts "    spinel       : #{s.show}"
+  puts "    lean(cruby)  : #{lc.show}"
+  puts "    lean(spinel) : #{ls.show}"
 end
 
-puts "harness: #{counts['OK']} ok, #{counts['KNOWN']} known-diff, " \
-     "#{counts['MISMATCH']} mismatch, #{counts['STALE']} stale (#{files.size} files)"
-exit(counts["MISMATCH"].zero? && counts["STALE"].zero? ? 0 : 1)
+pairs = %w[cruby=lean spinel=lean cruby=spinel].map do |p|
+  tags = counts.keys.select { |k| k.start_with?("#{p} ") }.sort.map { |k| "#{counts[k]} #{k.split(' ', 2)[1].downcase}" }
+  "#{p}: #{tags.join(', ')}"
+end
+puts "harness: #{counts['PASS']} pass, #{counts['FAIL']} fail, #{counts['UNSUPPORTED']} unsupported " \
+     "(#{files.size} files) | #{pairs.join(' | ')}"
+exit(failed ? 1 : 0)
