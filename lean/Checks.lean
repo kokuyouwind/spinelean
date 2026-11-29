@@ -10,3 +10,7 @@ import SpinelSem
 #print axioms SpinelSem.DSL.Examples.fibAcc_wf
 #print axioms SpinelSem.DSL.Examples.altSquares_wf
 #print axioms SpinelSem.DSL.Examples.fact_denote
+#print axioms SpinelSem.DSL.IExpr.eval_toExpr
+#print axioms SpinelSem.DSL.BExpr.eval_toExpr
+#print axioms SpinelSem.DSL.IExpr.denoteM_spinel
+#print axioms SpinelSem.DSL.IExpr.denoteM_cruby
