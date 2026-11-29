@@ -9,7 +9,7 @@ namespace SpinelSem.DSL
 
 主張は `Prop` の定義として置き、証明ができたら
 `theorem codegen_correct_cruby : CodegenCorrectCRuby` の形で示す
-（`sorry` を置かずに主張だけを先に固定するため）。
+（証明の穴を置かずに、主張だけを先に固定するため）。
 
 観測できる振る舞い（stdout と例外の有無）で述べる。差分テストのハーネスが比べるのと同じものなので、
 証明と CRuby / Spinel の実行が同じ言葉でつながる。
