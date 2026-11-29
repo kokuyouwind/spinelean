@@ -38,6 +38,7 @@ module Fuzz
     "semantics-cruby" => "意味論の誤りの候補（Lean の CRuby モードが CRuby と違う）",
     "semantics-spinel" => "意味論の誤りの候補（Lean の Spinel モードが Spinel と違う）",
     "harness" => "ハーネスの誤り（生成器の AST と Prism の再パースが違う）",
+    "spinel-order-like" => "Spinel のバグ候補（評価順のバグの変種らしい。RangeError と ZeroDivisionError のどちらが先かだけが違う。要確認）",
     "inconclusive" => "判定できない（時間切れ・fuel 切れ）",
   }.freeze
 
@@ -107,6 +108,19 @@ module Fuzz
     nil
   end
 
+  # 書き換えでは再現できないが、評価順のバグ（バグ1）の変種らしいもの。
+  # Spinel は一部の引数を一時変数に先に出すことがあり、gcc の評価順も式ごとに違うので、評価順を正確には真似られない。
+  # 「同じところまで出力して、RangeError と ZeroDivisionError のどちらが先に出るかだけが違う」ものに印を付ける。
+  # 既知扱いにはしない（smoke では失敗にする。大きな実行で見つけたら手で確かめる）
+  ORDER_EXC = %w[RangeError ZeroDivisionError].freeze
+
+  def order_like(r)
+    s, ls = r.values_at(:spinel, :lean_spinel)
+    return nil unless s.stdout == ls.stdout && s.exc != ls.exc && ORDER_EXC.include?(s.exc) && ORDER_EXC.include?(ls.exc)
+
+    verdict(:finding, "spinel-order-like", "spinel=#{s.exc} lean=#{ls.exc}")
+  end
+
   def map_prog(prog, &f)
     m = prog[:methods].map { |d| d.merge(body: d[:body].map { map_stmt(_1, &f) }) }
     { methods: m, stmts: prog[:stmts].map { map_stmt(_1, &f) } }
@@ -133,17 +147,23 @@ module Fuzz
     f.call(e2)
   end
 
-  # バグ1: メソッド呼び出しの引数を右から左へ評価する（C の関数引数の評価順は未規定）。
+  # バグ1: メソッド呼び出しの引数と、`/` `%` の両辺を右から左へ評価する
+  # （生成した C が sp_f(a, b) / sp_idiv(a, b) / sp_imod(a, b) に式をそのまま渡し、評価順が未規定。
+  #   gcc 13 では + - * と比較は左から評価されていた）。
   #   f(a, b)  →  (t2 = b; t1 = a; f(t1, t2))
+  #   a % b    →  (t2 = b; t1 = a; t1 % t2)
   def rtl_calls(prog)
     n = 0
     map_prog(prog) do |e|
-      next e unless e[0] == :call && e[2].size >= 2
+      args, rebuild =
+        if e[0] == :call && e[2].size >= 2 then [e[2], ->(vs) { [:call, e[1], vs] }]
+        elsif e[0] == :bin && %w[/ %].include?(e[1]) then [e[2..3], ->(vs) { [:bin, e[1], *vs] }]
+        end
+      next e unless args
 
-      temps = e[2].map { "__rtl#{n += 1}" }
-      call = [:call, e[1], temps.map { [:var, _1] }]
-      temps.zip(e[2]).reverse.reduce(nil) { |acc, (t, a)| acc ? [:seq, acc, [:assign, t, a]] : [:assign, t, a] }
-           .then { [:seq, _1, call] }
+      temps = args.map { "__rtl#{n += 1}" }
+      temps.zip(args).reverse.reduce(nil) { |acc, (t, a)| acc ? [:seq, acc, [:assign, t, a]] : [:assign, t, a] }
+           .then { [:seq, _1, rebuild.(temps.map { |t| [:var, t] })] }
     end
   end
 
@@ -220,6 +240,7 @@ module Fuzz
     }
     v = classify(r)
     v = explain_known_bug(prog, r[:spinel]) || v if v.kind == :finding && r[:spinel].to_h != r[:lean_spinel].to_h
+    v = order_like(r) || v if v.kind == :finding
     [r, v, src]
   end
 

@@ -62,4 +62,39 @@ effects) need to be sequenced into temporaries in left-to-right order.
 Calls whose arguments print (`f(g(1), g(2))` where `g` calls `puts`) were already in the
 right order in our tests, so it seems only "may raise" is not treated as a side effect.
 
-The same shape without a method in the left argument (`f(5 % z, x + 1)`) behaves the same.
+The same shape without a method in the left argument (`f(5 % z, x + 1)`) behaves the same,
+and so do the two operands of `/` and `%` (`g(z) % (x + 1)` raises `RangeError`; the C is
+`sp_imod(sp_g(0LL), sp_int_add(lv_x, 1LL))`). `+`, `-`, `*` and comparisons were evaluated
+left to right in our tests.
+
+### Variant: a hoisted argument runs before the arguments to its left
+
+```ruby
+def f(a, b, c)
+  0
+end
+
+def g(z)
+  5 % z
+end
+
+def t(x, z)
+  f(x + 1, g(z), g(1))
+rescue ZeroDivisionError
+  puts "ZeroDivisionError"
+rescue RangeError
+  puts "RangeError"
+end
+
+t(9223372036854775807, 0)
+```
+
+Spinel prints `ZeroDivisionError`. Under `--int-overflow=raise`, `x + 1` is the first argument
+and should raise `RangeError` before `g(z)` runs. The generated C moves `g(z)` into a
+temporary before the call (`_t3`) while `x + 1` stays inline:
+
+```c
+_t1 = sp_oint_of(sp_f(sp_int_add(lv_x, 1LL), _t3, sp_g(1LL)));
+```
+
+(CRuby prints `ZeroDivisionError` here only because `x + 1` does not overflow in CRuby.)
