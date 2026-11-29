@@ -6,3 +6,7 @@ import SpinelSem
 #print axioms SpinelSem.evalLit_spinel_eq_cruby
 #print axioms SpinelSem.IntMode.check_cruby
 #print axioms SpinelSem.Value.truthy_eq_false_iff
+#print axioms SpinelSem.DSL.Examples.fact_wf
+#print axioms SpinelSem.DSL.Examples.fibAcc_wf
+#print axioms SpinelSem.DSL.Examples.altSquares_wf
+#print axioms SpinelSem.DSL.Examples.fact_denote

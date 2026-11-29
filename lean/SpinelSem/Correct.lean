@@ -1,0 +1,38 @@
+import SpinelSem.Codegen
+
+namespace SpinelSem.DSL
+
+/-!
+# 生成器の正しさ（主張）
+
+**主張は凍結扱い。** 変更するときは PR 説明に「定理の主張の変更」節を作り、人間の承認を待つ。
+
+主張は `Prop` の定義として置き、証明ができたら
+`theorem codegen_correct_cruby : CodegenCorrectCRuby` の形で示す
+（`sorry` を置かずに主張だけを先に固定するため）。
+
+観測できる振る舞い（stdout と例外の有無）で述べる。差分テストのハーネスが比べるのと同じものなので、
+証明と CRuby / Spinel の実行が同じ言葉でつながる。
+fuel は「十分大きければいくつでも」とする（ハーネスは十分大きな fuel で動かす）。
+-/
+
+/-- 期待する実行結果: `denote` の値を1行出力して正常終了。 -/
+def expected (v : Int) : RunResult := { stdout := toString v ++ "\n", error := none }
+
+/-- **主要定理（CRuby モード）**: よい形の DSL 関数から生成したプログラムを、CRuby モードの意味論で
+評価すると、モデルの値を出力して正常終了する。 -/
+def CodegenCorrectCRuby : Prop :=
+  ∀ (f : RecFn) (n : Nat) (xs : List Int),
+    f.WF → xs.length = f.params.length →
+    ∃ N, ∀ fuel, N ≤ fuel →
+      runProgram .cruby fuel (f.program n xs) = expected (f.denote n xs)
+
+/-- **主要定理（Spinel モード）**: 入力と途中の値がすべて int64 に収まるなら、
+Spinel モードの意味論でも同じ結果になる。 -/
+def CodegenCorrectSpinel : Prop :=
+  ∀ (f : RecFn) (n : Nat) (xs : List Int),
+    f.WF → xs.length = f.params.length → f.InRange n xs →
+    ∃ N, ∀ fuel, N ≤ fuel →
+      runProgram .spinel fuel (f.program n xs) = expected (f.denote n xs)
+
+end SpinelSem.DSL
