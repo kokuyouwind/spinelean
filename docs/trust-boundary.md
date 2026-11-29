@@ -20,7 +20,19 @@
 | **`codegen_correct_spinel : CodegenCorrectSpinel`** | 主要定理。入力と途中の値がすべて int64 に収まる（`InRange`）なら、Spinel モードでも同じ |
 | `RecFn.eval_body` / `RecFn.runProgram_correct` / `IExpr.eval_toExpr` ほか | 上の証明の部品（`CodegenLemmas.lean`、`CodegenProof.lean`） |
 
-主張は `Correct.lean`（`docs/decisions/2026-11-29-codegen-theorem-statement.md`）。
+| **`gen_codegen_correct_cruby : GenCodegenCorrectCRuby`** | 主要定理（一般の再帰 `GenFn`）。モデルが値 v を持つ（`Denotes`）なら、生成したプログラムを CRuby モードで評価すると v を1行出力して正常終了する |
+| **`gen_codegen_correct_spinel : GenCodegenCorrectSpinel`** | 主要定理。入力と途中の値がすべて int64 に収まる（`GenFn.InRange`）なら、Spinel モードでも同じ |
+| `GenFn.eval_body` / `GenFn.runProgram_correct` / `GExpr.eval_toExpr` / `GenFn.denoteM_mono` ほか | 上の証明の部品（`GenProof.lean`） |
+| `Examples.fib_denotes` | GenFn で書いた2回の再帰の fib のモデルが、どんな n でも素朴な `fibSpec n` という値を持つ |
+| `Examples.fib_codegen_cruby` / `fib_codegen_spinel` | 生成した fib は CRuby モードでどんな n でも、Spinel モードで n ≤ 92 なら `fibSpec n` を出力する |
+| `Examples.gcd_denotes` / `gcd_codegen_cruby` / `gcd_codegen_spinel` | GenFn で書いたユークリッドの互除法（`/ %` を使う一般の再帰）。非負の a, b でモデルは `Nat.gcd a b` で、生成した gcd は CRuby モードで、int64 に収まれば Spinel モードでもそれを出力する |
+| `Examples.fib_wf` / `ack_wf` / `pow2_wf` / `gcd_wf` / `digits_wf` | GenFn の例がよい形（`decide +kernel`） |
+
+主張は `Correct.lean`（`docs/decisions/2026-11-29-codegen-theorem-statement.md`、
+`docs/decisions/2026-11-29-general-recursion-dsl.md`）。`RecFn` の2本は凍結済み、`GenFn` の2本は未凍結。
+
+`GenFn` のモデル（`GenFn.denoteM`）は深さの上限つきの部分関数で、DSL の小さなインタプリタ。
+モデルそのものが意図どおりかは、具体的な関数ごとに素朴な Lean の関数との一致を証明して確かめる（今は fib と gcd）。
 
 **定理が言っていないこと**: 意味論（`Eval.lean`）が CRuby / Spinel の本当の挙動と一致すること
 （差分テストで確かめる）、AST → Ruby ソースの文字列化が正しいこと（Prism の再パースで確かめる）、
@@ -34,7 +46,7 @@
 | Lean の意味論（Spinel モード）と Spinel の一致 | 同じく `spinel-sem spinel` と Spinel バイナリで比較 |
 | CRuby と Spinel の挙動の一致 | 同じコーパスを両方で実行して比較 |
 | AST → Ruby ソースの文字列化（`lean/SpinelSem/Print.lean`） | `harness/gen_check.rb` が生成ソースを Prism で再パースし、Lean が生成した AST と一致するか検査 |
-| DSL から生成したコードの振る舞い | `harness/gen_check.rb` がモデルの値・Lean(cruby/spinel)・CRuby・Spinel を比較。int64 に収まる例では4者すべてが一致 |
+| DSL から生成したコードの振る舞い | `harness/gen_check.rb` がモデルの値・Lean(cruby/spinel)・CRuby・Spinel を比較。int64 に収まる例では4者すべてが一致。RecFn の例に加えて GenFn の fib・ack・pow2・gcd・digits |
 
 比較するのは stdout・終了ステータス・例外クラス。
 

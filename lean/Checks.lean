@@ -20,3 +20,32 @@ import SpinelSem
 #print axioms SpinelSem.DSL.codegen_correct_spinel
 #print axioms SpinelSem.DSL.RecFn.runProgram_correct
 #print axioms SpinelSem.DSL.RecFn.eval_body
+
+-- 一般の再帰関数（GenFn）の主要定理（Correct.lean の主張）と部品
+#print axioms SpinelSem.DSL.gen_codegen_correct_cruby
+#print axioms SpinelSem.DSL.gen_codegen_correct_spinel
+#print axioms SpinelSem.DSL.GenFn.runProgram_correct
+#print axioms SpinelSem.DSL.GenFn.eval_body
+#print axioms SpinelSem.DSL.GExpr.eval_toExpr
+#print axioms SpinelSem.DSL.GenFn.denoteM_mono
+#print axioms SpinelSem.DSL.GenFn.denote_unique
+
+-- GenFn の例: 2回の再帰の fib
+#print axioms SpinelSem.DSL.Examples.fib_wf
+#print axioms SpinelSem.DSL.Examples.ack_wf
+#print axioms SpinelSem.DSL.Examples.pow2_wf
+#print axioms SpinelSem.DSL.Examples.fib_den
+#print axioms SpinelSem.DSL.Examples.fib_denotes
+#print axioms SpinelSem.DSL.Examples.fibSpec_92
+#print axioms SpinelSem.DSL.Examples.fib_inRange
+#print axioms SpinelSem.DSL.Examples.fib_codegen_cruby
+#print axioms SpinelSem.DSL.Examples.fib_codegen_spinel
+
+-- GenFn の例: / % と gcd
+#print axioms SpinelSem.DSL.Examples.gcd_wf
+#print axioms SpinelSem.DSL.Examples.digits_wf
+#print axioms SpinelSem.DSL.Examples.gcd_den
+#print axioms SpinelSem.DSL.Examples.gcd_denotes
+#print axioms SpinelSem.DSL.Examples.gcd_inRange
+#print axioms SpinelSem.DSL.Examples.gcd_codegen_cruby
+#print axioms SpinelSem.DSL.Examples.gcd_codegen_spinel

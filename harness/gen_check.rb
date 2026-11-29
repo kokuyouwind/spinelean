@@ -5,10 +5,11 @@
 #
 # 1. 文字列化の検査（証明の外を埋める）: 生成した Ruby ソースを Prism で再パースし、
 #    Lean が生成した AST と一致するか
-# 2. 4者比較: モデルの値（RecFn.denote）・Lean の意味論・CRuby・Spinel
-#    - CRuby と Lean(cruby) は常にモデルの値を出して正常終了すること（CodegenCorrectCRuby に対応）
+# 2. 4者比較: モデルの値（RecFn.denote / GenFn.denote）・Lean の意味論・CRuby・Spinel
+#    - CRuby と Lean(cruby) は常にモデルの値を出して正常終了すること
+#      （CodegenCorrectCRuby / GenCodegenCorrectCRuby に対応）
 #    - 入力と途中の値が int64 に収まる例（in_range）では、Spinel と Lean(spinel) もモデルの値を出すこと
-#      （CodegenCorrectSpinel に対応）
+#      （CodegenCorrectSpinel / GenCodegenCorrectSpinel に対応）
 #    - 収まらない例では、Spinel と Lean(spinel) が一致すること（定理の対象外。OUT-OF-RANGE と表示）
 #
 # 生成したソースは build/gen/ に書き出す。
@@ -29,7 +30,8 @@ cases.each do |c|
   src = File.join(GEN, "#{c['file']}.rb")
   File.write(src, c["source"])
   problems = []
-  problems << "RecFn.WF が成り立たない" unless c["wf"]
+  problems << "WF（よい形の条件）が成り立たない" unless c["wf"]
+  problems << "モデルが深さの上限内で値を持たない" if c["model_stdout"].nil?
 
   begin
     reparsed = JSON.parse(JSON.generate(SpinelAst.program(c["source"], src)))

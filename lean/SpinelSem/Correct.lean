@@ -1,4 +1,5 @@
 import SpinelSem.Codegen
+import SpinelSem.GenCodegen
 
 namespace SpinelSem.DSL
 
@@ -34,5 +35,27 @@ def CodegenCorrectSpinel : Prop :=
     f.WF → xs.length = f.params.length → f.InRange n xs →
     ∃ N, ∀ fuel, N ≤ fuel →
       runProgram .spinel fuel (f.program n xs) = expected (f.denote n xs)
+
+/-! ## 一般の再帰関数（`GenFn`）の主張
+
+上の2つ（`RecFn`、凍結済み）はそのまま残し、`GenFn` について同じ形の主張を足す
+（docs/decisions/2026-11-29-general-recursion-dsl.md）。
+モデルが部分関数なので、「モデルが値 `v` を持つなら」（`f.Denotes xs v`）を前提に置く。 -/
+
+/-- **主要定理（GenFn、CRuby モード）**: よい形の `GenFn` のモデルが値 `v` を持つなら、生成したプログラムを
+CRuby モードの意味論で評価すると、`v` を出力して正常終了する。 -/
+def GenCodegenCorrectCRuby : Prop :=
+  ∀ (f : GenFn) (xs : List Int) (v : Int),
+    f.WF → xs.length = f.params.length → f.Denotes xs v →
+    ∃ N, ∀ fuel, N ≤ fuel →
+      runProgram .cruby fuel (f.program xs) = expected v
+
+/-- **主要定理（GenFn、Spinel モード）**: さらに入力と途中の値がすべて int64 に収まるなら、
+Spinel モードの意味論でも同じ結果になる。 -/
+def GenCodegenCorrectSpinel : Prop :=
+  ∀ (f : GenFn) (xs : List Int) (v : Int),
+    f.WF → xs.length = f.params.length → f.Denotes xs v → f.InRange xs →
+    ∃ N, ∀ fuel, N ≤ fuel →
+      runProgram .spinel fuel (f.program xs) = expected v
 
 end SpinelSem.DSL

@@ -93,27 +93,56 @@ def encodeProgram (p : Program) : Json := Json.arr (p.map encodeTop).toArray
 
 /-! ## DSL の例から生成したプログラム（`spinel-sem gen`） -/
 
-open SpinelSem.DSL in
-/-- 生成コードの差分テストに使う例: (ファイル名, 関数, n, xs) -/
-def genCases : List (String × RecFn × Nat × List Int) :=
-  open SpinelSem.DSL.Examples in
-  [ ("fact_10", fact, 10, []), ("fact_20", fact, 20, []), ("fact_25", fact, 25, []),
-    ("fib_acc_50", fibAcc, 50, [0, 1]), ("fib_acc_92", fibAcc, 92, [0, 1]),
-    ("fib_acc_neg", fibAcc, 30, [-3, 7]),
-    ("alt_squares_10", altSquares, 10, [1]), ("alt_squares_200", altSquares, 200, [-1]) ]
+/-- 生成コードの差分テストに使う例（RecFn と GenFn の両方）。 -/
+structure GenCase where
+  file : String
+  wf : Bool
+  program : Program
+  /-- モデルの値（GenFn は部分関数なので、深さの上限内に値がなければ none） -/
+  model : Option Int
+  inRange : Bool
 
 open SpinelSem.DSL in
+def recCase (file : String) (f : RecFn) (n : Nat) (xs : List Int) : GenCase :=
+  { file, wf := decide f.WF, program := f.program n xs, model := some (f.denote n xs),
+    inRange := inInt64 n && xs.all inInt64 && (f.denoteChecked n xs).isSome }
+
+/-- GenFn のモデルを評価するときの深さの上限。 -/
+def genDepth : Nat := 10000
+
+open SpinelSem.DSL in
+def genFnCase (file : String) (f : GenFn) (xs : List Int) : GenCase :=
+  { file, wf := decide f.WF, program := f.program xs, model := f.denote genDepth xs,
+    inRange := xs.all inInt64 && (f.denoteChecked genDepth xs).isSome }
+
+open SpinelSem.DSL SpinelSem.DSL.Examples in
+def genCases : List GenCase :=
+  [ recCase "fact_10" fact 10 [], recCase "fact_20" fact 20 [], recCase "fact_25" fact 25 [],
+    recCase "fib_acc_50" fibAcc 50 [0, 1], recCase "fib_acc_92" fibAcc 92 [0, 1],
+    recCase "fib_acc_neg" fibAcc 30 [-3, 7],
+    recCase "alt_squares_10" altSquares 10 [1], recCase "alt_squares_200" altSquares 200 [-1],
+    genFnCase "fib_0" fib [0], genFnCase "fib_1" fib [1], genFnCase "fib_10" fib [10],
+    genFnCase "fib_25" fib [25], genFnCase "fib_neg" fib [-5],
+    genFnCase "ack_2_3" ack [2, 3], genFnCase "ack_3_3" ack [3, 3],
+    genFnCase "pow2_62" pow2 [62], genFnCase "pow2_63" pow2 [63], genFnCase "pow2_100" pow2 [100],
+    genFnCase "gcd_48_18" gcd [48, 18], genFnCase "gcd_1071_462" gcd [1071, 462],
+    genFnCase "gcd_0_5" gcd [0, 5], genFnCase "gcd_5_0" gcd [5, 0],
+    genFnCase "gcd_fib_92_91" gcd [7540113804746346429, 4660046610375530309],
+    genFnCase "gcd_int64max" gcd [9223372036854775807, 9223372036854775806],
+    genFnCase "gcd_neg" gcd [-48, 18], genFnCase "gcd_neg2" gcd [48, -18],
+    genFnCase "digits_0" digits [0], genFnCase "digits_12345" digits [12345],
+    genFnCase "digits_int64max" digits [9223372036854775807], genFnCase "digits_neg" digits [-7] ]
+
 /-- 各例について、生成した AST・Ruby ソース・モデルの値・int64 の範囲に収まるかを JSON で出す。 -/
 def genJson : Json :=
-  Json.arr <| genCases.toArray.map fun (file, f, n, xs) =>
-    let p := f.program n xs
+  Json.arr <| genCases.toArray.map fun c =>
     Json.mkObj [
-      ("file", file),
-      ("wf", Json.bool (decide f.WF)),
-      ("source", Program.toRuby p),
-      ("ast", encodeProgram p),
-      ("model_stdout", toString (f.denote n xs) ++ "\n"),
-      ("in_range", Json.bool (inInt64 n && xs.all inInt64 && (f.denoteChecked n xs).isSome))]
+      ("file", c.file),
+      ("wf", Json.bool c.wf),
+      ("source", Program.toRuby c.program),
+      ("ast", encodeProgram c.program),
+      ("model_stdout", match c.model with | some v => toString v ++ "\n" | none => Json.null),
+      ("in_range", Json.bool c.inRange)]
 
 end SpinelRun
 
