@@ -1,8 +1,8 @@
 # make check = すべての検査（ローカル実行が基本。GitHub Actions には依存しない）
 CRUBY ?= $(shell command -v ruby)
 
-.PHONY: check lean proofs harness tla-smoke
-check: lean proofs harness tla-smoke
+.PHONY: check lean proofs harness gen-check tla-smoke
+check: lean proofs harness gen-check tla-smoke
 	@echo "make check: all ok"
 
 lean:
@@ -13,6 +13,10 @@ proofs: lean
 
 harness: lean
 	$(CRUBY) harness/compare.rb
+
+# DSL から生成したコードの検査（Prism 再パースと、モデル / Lean / CRuby / Spinel の比較）
+gen-check: lean
+	$(CRUBY) harness/gen_check.rb
 
 # TLC が固定した jar で動くことの確認（tla/vendor/SHA256SUMS の照合と smoke 仕様）
 tla-smoke:

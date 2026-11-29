@@ -13,7 +13,11 @@
 | `IntMode.check_cruby` | CRuby モードの検査は失敗しない |
 | `Value.truthy_eq_false_iff` | 偽になる値は false と nil だけ |
 
-主要定理（生成器の正しさ）はまだ無い。
+| `Examples.fact_wf` / `fibAcc_wf` / `altSquares_wf` | DSL の例がよい形（`decide +kernel`） |
+| `Examples.fact_denote` | DSL で書いた階乗のモデルが素朴な階乗と一致する |
+
+主要定理（生成器の正しさ）は、主張だけを `Correct.lean` に `Prop` として置いた（承認待ち、証明はまだ）。
+`docs/decisions/2026-11-29-codegen-theorem-statement.md` を参照。
 
 ## テスト済み
 
@@ -22,6 +26,8 @@
 | Lean の意味論（CRuby モード）と CRuby の一致 | `harness/compare.rb` が `corpus/*.rb` を Prism で JSON にし、`spinel-sem cruby` と CRuby で実行して比較 |
 | Lean の意味論（Spinel モード）と Spinel の一致 | 同じく `spinel-sem spinel` と Spinel バイナリで比較 |
 | CRuby と Spinel の挙動の一致 | 同じコーパスを両方で実行して比較 |
+| AST → Ruby ソースの文字列化（`lean/SpinelSem/Print.lean`） | `harness/gen_check.rb` が生成ソースを Prism で再パースし、Lean が生成した AST と一致するか検査 |
+| DSL から生成したコードの振る舞い | `harness/gen_check.rb` がモデルの値・Lean(cruby/spinel)・CRuby・Spinel を比較。int64 に収まる例では4者すべてが一致 |
 
 比較するのは stdout・終了ステータス・例外クラス。
 
@@ -59,5 +65,6 @@
 
 ## 証明の外にあるもの（今後）
 
-- AST → Ruby ソース文字列化（Prism で再パースして一致を検査する予定）
+- AST → Ruby ソース文字列化（Prism の再パースで検査している。証明はしない）
+- `spinel-sem gen` の AST → JSON（`encodeProgram`）。再パースの比較相手なので、ここが間違うと検査が素通りしうる
 - Spinel のコンパイラとランタイム

@@ -1,5 +1,6 @@
 import Lean.Data.Json
 import SpinelSem
+import SpinelSem.Print
 
 /-!
 # spinel-sem: 意味論の評価器を CLI として動かす
@@ -8,6 +9,7 @@ import SpinelSem
 評価器 `SpinelSem.runProgram` で実行する。
 
     spinel-sem <cruby|spinel> [fuel] < program.json
+    spinel-sem gen     # DSL の例から生成したプログラムを JSON で出す
 
 出力の約束（CRuby の振る舞いに合わせ、ハーネスが同じ方法で比較できるようにする）:
 - プログラムの stdout をそのまま stdout に出す
@@ -66,9 +68,59 @@ def decodeTop (j : Json) : Except String TopStmt := do
 def decodeProgram (j : Json) : Except String Program := do
   (← j.getArr?).toList.mapM decodeTop
 
+/-! ## AST → JSON（`harness/ast.rb` と同じ形。Prism での再パース結果と突き合わせる） -/
+
+partial def encodeExpr : Expr → Json
+  | .int n => Json.mkObj [("t", "int"), ("v", toString n)]
+  | .bool true => Json.mkObj [("t", "true")]
+  | .bool false => Json.mkObj [("t", "false")]
+  | .nil => Json.mkObj [("t", "nil")]
+  | .var x => Json.mkObj [("t", "var"), ("name", x)]
+  | .assign x e => Json.mkObj [("t", "assign"), ("name", x), ("value", encodeExpr e)]
+  | .neg e => Json.mkObj [("t", "neg"), ("arg", encodeExpr e)]
+  | .binop op a b => Json.mkObj [("t", "binop"), ("op", op.name), ("lhs", encodeExpr a), ("rhs", encodeExpr b)]
+  | .ite c t e => Json.mkObj [("t", "if"), ("cond", encodeExpr c), ("then", encodeExpr t), ("else", encodeExpr e)]
+  | .seq a b => Json.mkObj [("t", "seq"), ("first", encodeExpr a), ("second", encodeExpr b)]
+  | .call f args => Json.mkObj [("t", "call"), ("name", f), ("args", Json.arr (args.map encodeExpr).toArray)]
+  | .puts args => Json.mkObj [("t", "puts"), ("args", Json.arr (args.map encodeExpr).toArray)]
+
+def encodeTop : TopStmt → Json
+  | .defn m => Json.mkObj [("t", "def"), ("name", m.name),
+      ("params", Json.arr (m.params.map Json.str).toArray), ("body", encodeExpr m.body)]
+  | .expr e => Json.mkObj [("t", "expr"), ("e", encodeExpr e)]
+
+def encodeProgram (p : Program) : Json := Json.arr (p.map encodeTop).toArray
+
+/-! ## DSL の例から生成したプログラム（`spinel-sem gen`） -/
+
+open SpinelSem.DSL in
+/-- 生成コードの差分テストに使う例: (ファイル名, 関数, n, xs) -/
+def genCases : List (String × RecFn × Nat × List Int) :=
+  open SpinelSem.DSL.Examples in
+  [ ("fact_10", fact, 10, []), ("fact_20", fact, 20, []), ("fact_25", fact, 25, []),
+    ("fib_acc_50", fibAcc, 50, [0, 1]), ("fib_acc_92", fibAcc, 92, [0, 1]),
+    ("fib_acc_neg", fibAcc, 30, [-3, 7]),
+    ("alt_squares_10", altSquares, 10, [1]), ("alt_squares_200", altSquares, 200, [-1]) ]
+
+open SpinelSem.DSL in
+/-- 各例について、生成した AST・Ruby ソース・モデルの値・int64 の範囲に収まるかを JSON で出す。 -/
+def genJson : Json :=
+  Json.arr <| genCases.toArray.map fun (file, f, n, xs) =>
+    let p := f.program n xs
+    Json.mkObj [
+      ("file", file),
+      ("wf", Json.bool (decide f.WF)),
+      ("source", Program.toRuby p),
+      ("ast", encodeProgram p),
+      ("model_stdout", toString (f.denote n xs) ++ "\n"),
+      ("in_range", Json.bool (inInt64 n && xs.all inInt64 && (f.denoteChecked n xs).isSome))]
+
 end SpinelRun
 
 def main (args : List String) : IO UInt32 := do
+  if args == ["gen"] then
+    IO.println SpinelRun.genJson.compress
+    return 0
   let (mode, fuel) ← match args with
     | [m] => pure (m, 1000000)
     | [m, f] => pure (m, f.toNat!)
