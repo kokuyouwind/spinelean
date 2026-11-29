@@ -1,0 +1,8 @@
+name = "spinel_sem"
+defaultTargets = ["SpinelSem"]
+
+[[lean_lib]]
+name = "SpinelSem"
+
+[[lean_lib]]
+name = "Checks"
