@@ -1,9 +1,67 @@
 namespace SpinelSem
 
-/-- 最初の骨組み用の最小の式。意味論は今後ここに足していく。 -/
+/-!
+# Spinel サブセットの AST
+
+最小の関数型サブセット（docs/decisions/2026-11-29-minimal-subset.md）:
+Integer・true/false・nil・ローカル変数・if・メソッド定義と再帰呼び出し・`puts`。
+
+Ruby の演算子はすべてメソッド呼び出しだが、このサブセットでは組み込みの二項演算として扱う
+（ユーザーが Integer#+ などを再定義することはサブセットに含めない）。
+-/
+
+/-- 組み込みの二項演算。Ruby のメソッド名と1対1に対応する。 -/
+inductive BinOp where
+  | add | sub | mul | div | mod
+  | lt | le | gt | ge | eq | ne
+  deriving Repr, DecidableEq, Inhabited
+
+/-- Ruby 上のメソッド名（例外メッセージと Prism からの変換に使う）。 -/
+def BinOp.name : BinOp → String
+  | .add => "+" | .sub => "-" | .mul => "*" | .div => "/" | .mod => "%"
+  | .lt => "<" | .le => "<=" | .gt => ">" | .ge => ">=" | .eq => "==" | .ne => "!="
+
+def BinOp.ofName? : String → Option BinOp
+  | "+" => some .add | "-" => some .sub | "*" => some .mul | "/" => some .div
+  | "%" => some .mod | "<" => some .lt | "<=" => some .le | ">" => some .gt
+  | ">=" => some .ge | "==" => some .eq | "!=" => some .ne
+  | _ => none
+
+/-- 式。Ruby では文も式なので、`seq` で並べる。 -/
 inductive Expr where
   | int : Int → Expr
-  | add : Expr → Expr → Expr
-  deriving Repr
+  | bool : Bool → Expr
+  | nil : Expr
+  /-- ローカル変数の参照（Prism の LocalVariableReadNode） -/
+  | var : String → Expr
+  /-- ローカル変数への代入 `x = e`。値は e の値 -/
+  | assign : String → Expr → Expr
+  /-- 単項マイナス `-e`（Integer#-@） -/
+  | neg : Expr → Expr
+  | binop : BinOp → Expr → Expr → Expr
+  /-- `if c then t else e end`。else なしは `e = nil` -/
+  | ite : Expr → Expr → Expr → Expr
+  /-- `e1; e2`。値は e2 の値 -/
+  | seq : Expr → Expr → Expr
+  /-- レシーバなしのメソッド呼び出し `f(a, ...)` -/
+  | call : String → List Expr → Expr
+  /-- `puts(a, ...)`。値は nil -/
+  | puts : List Expr → Expr
+  deriving Repr, Inhabited
+
+/-- トップレベルで定義するメソッド。 -/
+structure MethodDef where
+  name : String
+  params : List String
+  body : Expr
+  deriving Repr, Inhabited
+
+/-- トップレベルの文。Ruby と同じく、`def` は実行された時点でメソッド表に入る。 -/
+inductive TopStmt where
+  | defn : MethodDef → TopStmt
+  | expr : Expr → TopStmt
+  deriving Repr, Inhabited
+
+abbrev Program := List TopStmt
 
 end SpinelSem

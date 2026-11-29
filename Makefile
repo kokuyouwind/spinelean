@@ -11,7 +11,7 @@ lean:
 proofs: lean
 	scripts/check-proofs.sh
 
-harness:
+harness: lean
 	$(CRUBY) harness/compare.rb
 
 # TLC が固定した jar で動くことの確認（tla/vendor/SHA256SUMS の照合と smoke 仕様）

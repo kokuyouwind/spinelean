@@ -1,8 +1,13 @@
 name = "spinel_sem"
-defaultTargets = ["SpinelSem"]
+defaultTargets = ["SpinelSem", "spinel-sem"]
 
 [[lean_lib]]
 name = "SpinelSem"
 
 [[lean_lib]]
 name = "Checks"
+
+# 意味論を CLI として動かす（harness から呼ぶ。証明の外）
+[[lean_exe]]
+name = "spinel-sem"
+root = "SpinelRun"
