@@ -23,6 +23,8 @@ def GExpr.toExpr (fn : String) : GExpr → Expr
   | .add a b => .binop .add (a.toExpr fn) (b.toExpr fn)
   | .sub a b => .binop .sub (a.toExpr fn) (b.toExpr fn)
   | .mul a b => .binop .mul (a.toExpr fn) (b.toExpr fn)
+  | .div a b => .binop .div (a.toExpr fn) (b.toExpr fn)
+  | .mod a b => .binop .mod (a.toExpr fn) (b.toExpr fn)
   | .ite c t e => .ite (c.toExpr fn) (t.toExpr fn) (e.toExpr fn)
   | .call as => .call fn (as.toExprs fn)
 

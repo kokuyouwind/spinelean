@@ -5,8 +5,10 @@
 - 原始再帰の `RecFn` とその主要定理2本（凍結済み）は **変えずに残す**
 - 新しい DSL `GenFn`（`lean/SpinelSem/GenDSL.lean`）を足す。本体の中で自分自身を
   何回でも・どんな引数でも呼べる（`GExpr.call`）。引数の中の呼び出し（`ack(m - 1, ack(m, n - 1))`）も書ける
-- 式は `RecFn` と同じ（リテラル、変数、`+ - *`、`if`（条件は `< <= ==`））に呼び出しを足したもの。
-  `/ %` は gcd のときに足す
+- 式は `RecFn` と同じ（リテラル、変数、`+ - *`、`if`（条件は `< <= ==`））に、呼び出しと `/ %` を足したもの
+- `/ %` は意味論（`Eval.lean`）と同じ床除算（`Int.fdiv` / `Int.fmod`）。0 で割るとモデルは値を持たない（`none`）。
+  Ruby では ZeroDivisionError になるが、主張は「モデルが値を持つなら」なのでその場合は対象外。
+  Spinel モードのモデルは `/ %` の結果も int64 で検査する（`int64最小値 / -1` があふれる）
 - 新しい主要定理2本を `Correct.lean` に足し、`GenProof.lean` で証明した（主張は未凍結。承認されたら凍結する）
 
 ## モデルの意味: 深さの上限つきの部分関数
@@ -57,4 +59,11 @@ def GenCodegenCorrectSpinel : Prop :=
 - `fib`（`fib(n - 1) + fib(n - 2)`）: 主要定理から次の系を出した
   - `fib_codegen_cruby : ∀ n, 生成した fib を CRuby モードで実行すると fibSpec n を出力`
   - `fib_codegen_spinel : ∀ n ≤ 92, Spinel モードでも fibSpec n を出力`（`fibSpec 92` はカーネルで計算）
-- `ack`（入れ子の呼び出し）、`pow2`（int64 をあふれさせる差分テスト用）: WF だけ証明し、差分テストの対象にする
+- `gcd`（`gcd(b, a % b)`、引数が1ずつ減らない一般の再帰）: 非負の入力でモデルが `Nat.gcd` と一致することを
+  b についての整礎帰納法で示し（深さは b + 1 で足りる）、主要定理から系を出した
+  - `gcd_codegen_cruby : ∀ a b : Nat, 生成した gcd を CRuby モードで実行すると Nat.gcd a b を出力`
+  - `gcd_codegen_spinel : a, b ≤ int64Max なら Spinel モードでも同じ`
+- `ack`（入れ子の呼び出し）、`pow2`（int64 をあふれさせる）、`digits`（`/` を使う）:
+  WF だけ証明し、差分テストの対象にする
+- 負の入力の gcd（`gcd(-48, 18)` など）は床剰余のため `Nat.gcd` とは一致しないことがあるが、
+  モデル・CRuby・Spinel・Lean の4者は一致する（差分テストで確認）

@@ -65,6 +65,19 @@ theorem GExpr.eval_toExpr :
     obtain ⟨k, rfl⟩ : ∃ k, fuel = k + 1 := ⟨fuel - 1, by omega⟩
     simp only [GExpr.toExpr, eval, hNa k (by omega), hNb k (by omega)]
     simp [liftE, evalBinOp, intBinOp, check_of_chkM hv]
+  | .div a b, v, hx, har, hv | .mod a b, v, hx, har, hv => by
+    simp only [GExpr.den, bind, Option.bind_eq_some_iff] at hv
+    obtain ⟨va, ha, vb, hb, hv⟩ := hv
+    have hb0 : vb ≠ 0 := fun h => by simp [h] at hv
+    simp only [hb0, ↓reduceIte] at hv
+    obtain ⟨Na, hNa⟩ := GExpr.eval_toExpr a va
+      (fun x h => hx x (by simp [GExpr.vars, h])) (fun k h => har k (by simp [GExpr.arities, h])) ha
+    obtain ⟨Nb, hNb⟩ := GExpr.eval_toExpr b vb
+      (fun x h => hx x (by simp [GExpr.vars, h])) (fun k h => har k (by simp [GExpr.arities, h])) hb
+    refine ⟨max Na Nb + 1, fun fuel hf => ?_⟩
+    obtain ⟨k, rfl⟩ : ∃ k, fuel = k + 1 := ⟨fuel - 1, by omega⟩
+    simp only [GExpr.toExpr, eval, hNa k (by omega), hNb k (by omega)]
+    simp [liftE, evalBinOp, intBinOp, hb0, check_of_chkM hv]
   | .ite c t e, v, hx, har, hv => by
     simp only [GExpr.den, bind, Option.bind_eq_some_iff] at hv
     obtain ⟨bc, hc, hv⟩ := hv
@@ -207,6 +220,13 @@ theorem GExpr.den_mono : (e : GExpr) → {v : Int} → e.den m₁ c₁ ρ = some
     simp only [GExpr.den, bind, Option.bind_eq_some_iff] at h ⊢
     obtain ⟨va, ha, vb, hb, h⟩ := h
     exact ⟨va, GExpr.den_mono a ha, vb, GExpr.den_mono b hb, hm _ _ h⟩
+  | .div a b, _, h | .mod a b, _, h => by
+    simp only [GExpr.den, bind, Option.bind_eq_some_iff] at h ⊢
+    obtain ⟨va, ha, vb, hb, h⟩ := h
+    refine ⟨va, GExpr.den_mono a ha, vb, GExpr.den_mono b hb, ?_⟩
+    by_cases h0 : vb = 0
+    · simp [h0] at h
+    · simp only [h0, ↓reduceIte] at h ⊢; exact hm _ _ h
   | .ite c t e, _, h => by
     simp only [GExpr.den, bind, Option.bind_eq_some_iff] at h ⊢
     obtain ⟨bc, hbc, h⟩ := h

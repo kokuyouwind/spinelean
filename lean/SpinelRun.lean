@@ -124,7 +124,14 @@ def genCases : List GenCase :=
     genFnCase "fib_0" fib [0], genFnCase "fib_1" fib [1], genFnCase "fib_10" fib [10],
     genFnCase "fib_25" fib [25], genFnCase "fib_neg" fib [-5],
     genFnCase "ack_2_3" ack [2, 3], genFnCase "ack_3_3" ack [3, 3],
-    genFnCase "pow2_62" pow2 [62], genFnCase "pow2_63" pow2 [63], genFnCase "pow2_100" pow2 [100] ]
+    genFnCase "pow2_62" pow2 [62], genFnCase "pow2_63" pow2 [63], genFnCase "pow2_100" pow2 [100],
+    genFnCase "gcd_48_18" gcd [48, 18], genFnCase "gcd_1071_462" gcd [1071, 462],
+    genFnCase "gcd_0_5" gcd [0, 5], genFnCase "gcd_5_0" gcd [5, 0],
+    genFnCase "gcd_fib_92_91" gcd [7540113804746346429, 4660046610375530309],
+    genFnCase "gcd_int64max" gcd [9223372036854775807, 9223372036854775806],
+    genFnCase "gcd_neg" gcd [-48, 18], genFnCase "gcd_neg2" gcd [48, -18],
+    genFnCase "digits_0" digits [0], genFnCase "digits_12345" digits [12345],
+    genFnCase "digits_int64max" digits [9223372036854775807], genFnCase "digits_neg" digits [-7] ]
 
 /-- 各例について、生成した AST・Ruby ソース・モデルの値・int64 の範囲に収まるかを JSON で出す。 -/
 def genJson : Json :=

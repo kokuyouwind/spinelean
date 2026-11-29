@@ -16,7 +16,7 @@ def f(x1, ..., xk)
 end
 ```
 
-例: 2回の再帰の `fib(n) = fib(n - 1) + fib(n - 2)`。
+例: 2回の再帰の `fib(n) = fib(n - 1) + fib(n - 2)`、ユークリッドの互除法 `gcd(a, b) = gcd(b, a % b)`。
 
 一般の再帰は止まるとは限らないので、モデルの意味は **再帰の深さの上限（fuel）つき** の
 部分関数 `GenFn.denoteM m k xs : Option Int` にする。`k` は呼び出しの入れ子の深さの上限。
@@ -34,6 +34,10 @@ inductive GExpr where
   | add : GExpr → GExpr → GExpr
   | sub : GExpr → GExpr → GExpr
   | mul : GExpr → GExpr → GExpr
+  /-- `a / b`（床除算）。b = 0 なら Ruby では ZeroDivisionError で、モデルは値を持たない -/
+  | div : GExpr → GExpr → GExpr
+  /-- `a % b`（床剰余）。b = 0 の扱いは div と同じ -/
+  | mod : GExpr → GExpr → GExpr
   | ite : GCond → GExpr → GExpr → GExpr
   | call : GArgs → GExpr
 
@@ -67,7 +71,8 @@ structure GenFn where
 本体の中の呼び出しを深さ `k - 1` の自分自身で解釈する。
 
 モード `m` は Integer の範囲の検査（`chkM`）だけを切り替える:
-`.cruby` は検査なし（多倍長）、`.spinel` はリテラルと `+ - *` の結果が int64 に収まらなければ `none`。 -/
+`.cruby` は検査なし（多倍長）、`.spinel` はリテラルと `+ - * / %` の結果が int64 に収まらなければ `none`。
+`/ %` は Ruby と同じ床除算（`Int.fdiv` / `Int.fmod`）で、0 で割ると `none`。 -/
 
 mutual
 def GExpr.den (m : IntMode) (call : List Int → Option Int) (ρ : Env) : GExpr → Option Int
@@ -76,6 +81,14 @@ def GExpr.den (m : IntMode) (call : List Int → Option Int) (ρ : Env) : GExpr 
   | .add a b => do chkM m ((← a.den m call ρ) + (← b.den m call ρ))
   | .sub a b => do chkM m ((← a.den m call ρ) - (← b.den m call ρ))
   | .mul a b => do chkM m ((← a.den m call ρ) * (← b.den m call ρ))
+  | .div a b => do
+    let x ← a.den m call ρ
+    let y ← b.den m call ρ
+    if y = 0 then none else chkM m (x.fdiv y)
+  | .mod a b => do
+    let x ← a.den m call ρ
+    let y ← b.den m call ρ
+    if y = 0 then none else chkM m (x.fmod y)
   | .ite c t e => do if (← c.den m call ρ) then t.den m call ρ else e.den m call ρ
   | .call as => do call (← as.den m call ρ)
 
@@ -120,7 +133,7 @@ mutual
 def GExpr.vars : GExpr → List String
   | .lit _ => []
   | .var x => [x]
-  | .add a b | .sub a b | .mul a b => a.vars ++ b.vars
+  | .add a b | .sub a b | .mul a b | .div a b | .mod a b => a.vars ++ b.vars
   | .ite c t e => c.vars ++ t.vars ++ e.vars
   | .call as => as.vars
 
@@ -140,7 +153,7 @@ mutual
 /-- 式の中のすべての呼び出しの、引数の数。 -/
 def GExpr.arities : GExpr → List Nat
   | .lit _ | .var _ => []
-  | .add a b | .sub a b | .mul a b => a.arities ++ b.arities
+  | .add a b | .sub a b | .mul a b | .div a b | .mod a b => a.arities ++ b.arities
   | .ite c t e => c.arities ++ t.arities ++ e.arities
   | .call as => as.len :: as.arities
 

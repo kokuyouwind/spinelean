@@ -143,4 +143,79 @@ theorem fib_codegen_spinel (n : Nat) (h : n ≤ 92) :
       SpinelSem.runProgram .spinel fuel (fib.program [(n : Int)]) = expected (fibSpec n : Int) :=
   gen_codegen_correct_spinel fib [(n : Int)] _ fib_wf rfl (fib_denotes n) (fib_inRange n h)
 
+/-! ## ユークリッドの互除法（一般の再帰: 引数が「1 ずつ減る」形ではない） -/
+
+/-- `gcd(a, b) = b == 0 ? a : gcd(b, a % b)` -/
+def gcd : GenFn where
+  name := "gcd"
+  params := ["a", "b"]
+  body := .ite (.eq (.var "b") (.lit 0)) (.var "a")
+    (.call (.cons (.var "b") (.cons (.mod (.var "a") (.var "b")) .nil)))
+
+theorem gcd_wf : gcd.WF := by decide +kernel
+
+/-- `/` を使う例（差分テスト用）: 10 進の桁数 `digits(n) = n < 10 ? 1 : digits(n / 10) + 1` -/
+def digits : GenFn where
+  name := "digits"
+  params := ["n"]
+  body := .ite (.lt (.var "n") (.lit 10)) (.lit 1)
+    (.add (.call (.cons (.div (.var "n") (.lit 10)) .nil)) (.lit 1))
+
+theorem digits_wf : digits.WF := by decide +kernel
+
+theorem env_ab_a (x y : Int) : Env.get [("a", x), ("b", y)] "a" = x := rfl
+theorem env_ab_b (x y : Int) : Env.get [("a", x), ("b", y)] "b" = y := rfl
+
+/-- 非負の入力では、モデルは `Nat.gcd` と一致する。深さは b + 1 で足りる（b は呼ぶたびに減る）。
+`B` は fib と同じく途中の値の上限。 -/
+theorem gcd_den (m : IntMode) (B : Int) (hB : ∀ z : Int, 0 ≤ z → z ≤ B → chkM m z = some z) :
+    (b a : Nat) → (a : Int) ≤ B → (b : Int) ≤ B →
+    gcd.denoteM m (b + 1) [(a : Int), (b : Int)] = some (Nat.gcd a b : Int)
+  | 0, a, ha, hb => by
+    simp [GenFn.denoteM, gcd, GExpr.den, GCond.den, Env.get, List.lookup, hB 0 (by omega) hb]
+  | b + 1, a, ha, hb => by
+    have hlt : a % (b + 1) < b + 1 := Nat.mod_lt _ (by omega)
+    have ih := gcd.denoteM_mono (chkM_refl m) (a % (b + 1) + 1) (b + 1) (by omega)
+      (gcd_den m B hB (a % (b + 1)) (b + 1) hb (by omega))
+    have hfm : Int.fmod ((a : Nat) : Int) ((b + 1 : Nat) : Int) = ((a % (b + 1) : Nat) : Int) :=
+      (Int.ofNat_fmod a (b + 1)).symm
+    have hne : (((b + 1 : Nat) : Int) = 0) = False := by simp only [eq_iff_iff, iff_false]; omega
+    have hg : Nat.gcd a (b + 1) = Nat.gcd (b + 1) (a % (b + 1)) := by
+      rw [Nat.gcd_comm a, Nat.gcd_rec (b + 1) a, Nat.gcd_comm]
+    rw [GenFn.denoteM]
+    simp only [show gcd.body = .ite (.eq (.var "b") (.lit 0)) (.var "a")
+      (.call (.cons (.var "b") (.cons (.mod (.var "a") (.var "b")) .nil))) from rfl,
+      show gcd.params = ["a", "b"] from rfl, GExpr.den, GCond.den, GArgs.den, env_ab_a, env_ab_b,
+      List.zip, List.zipWith, bind, pure, Option.bind_some, hB 0 (by omega) (by omega),
+      hne, decide_false, Bool.false_eq_true, ↓reduceIte, hfm,
+      hB ((a % (b + 1) : Nat) : Int) (by omega) (by omega), ih, hg]
+termination_by b => b
+
+/-- 非負の整数 a, b なら、モデルは `Nat.gcd a b` という値を持つ（停止する）。 -/
+theorem gcd_denotes (a b : Nat) : gcd.Denotes [(a : Int), (b : Int)] (Nat.gcd a b : Int) :=
+  ⟨b + 1, gcd_den .cruby ((a : Int) + b) (fun _ _ _ => rfl) b a (by omega) (by omega)⟩
+
+/-- a, b が int64 に収まる非負の整数なら、途中の値もすべて int64 に収まる。 -/
+theorem gcd_inRange (a b : Nat) (ha : (a : Int) ≤ SpinelSem.int64Max) (hb : (b : Int) ≤ SpinelSem.int64Max) :
+    gcd.InRange [(a : Int), (b : Int)] := by
+  have hmax : SpinelSem.int64Max = 9223372036854775807 := rfl
+  have hmin : SpinelSem.int64Min = -9223372036854775808 := rfl
+  refine ⟨fun x hx => ?_, b + 1, ?_⟩
+  · simp at hx
+    rcases hx with rfl | rfl <;> simp only [inInt64, Bool.and_eq_true, decide_eq_true_eq] <;> omega
+  · rw [GenFn.denoteChecked, gcd_den .spinel SpinelSem.int64Max chkM_spinel_of_le b a ha hb]
+    rfl
+
+/-- **生成した gcd は、CRuby モードの意味論で、非負の a, b に対して `Nat.gcd a b` を出力する。** -/
+theorem gcd_codegen_cruby (a b : Nat) :
+    ∃ N, ∀ fuel, N ≤ fuel →
+      SpinelSem.runProgram .cruby fuel (gcd.program [(a : Int), (b : Int)]) = expected (Nat.gcd a b : Int) :=
+  gen_codegen_correct_cruby gcd _ _ gcd_wf rfl (gcd_denotes a b)
+
+/-- **生成した gcd は、Spinel モードの意味論で、int64 に収まる非負の a, b に対して `Nat.gcd a b` を出力する。** -/
+theorem gcd_codegen_spinel (a b : Nat) (ha : (a : Int) ≤ SpinelSem.int64Max) (hb : (b : Int) ≤ SpinelSem.int64Max) :
+    ∃ N, ∀ fuel, N ≤ fuel →
+      SpinelSem.runProgram .spinel fuel (gcd.program [(a : Int), (b : Int)]) = expected (Nat.gcd a b : Int) :=
+  gen_codegen_correct_spinel gcd _ _ gcd_wf rfl (gcd_denotes a b) (gcd_inRange a b ha hb)
+
 end SpinelSem.DSL.Examples

@@ -40,3 +40,12 @@ import SpinelSem
 #print axioms SpinelSem.DSL.Examples.fib_inRange
 #print axioms SpinelSem.DSL.Examples.fib_codegen_cruby
 #print axioms SpinelSem.DSL.Examples.fib_codegen_spinel
+
+-- GenFn の例: / % と gcd
+#print axioms SpinelSem.DSL.Examples.gcd_wf
+#print axioms SpinelSem.DSL.Examples.digits_wf
+#print axioms SpinelSem.DSL.Examples.gcd_den
+#print axioms SpinelSem.DSL.Examples.gcd_denotes
+#print axioms SpinelSem.DSL.Examples.gcd_inRange
+#print axioms SpinelSem.DSL.Examples.gcd_codegen_cruby
+#print axioms SpinelSem.DSL.Examples.gcd_codegen_spinel
