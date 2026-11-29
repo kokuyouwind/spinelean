@@ -101,6 +101,8 @@ structure GenCase where
   /-- モデルの値（GenFn は部分関数なので、深さの上限内に値がなければ none） -/
   model : Option Int
   inRange : Bool
+  /-- GenCodegenRangeErrorSpinel の前提を満たす（Spinel で RangeError になるはずの）例 -/
+  rangeError : Bool := false
 
 open SpinelSem.DSL in
 def recCase (file : String) (f : RecFn) (n : Nat) (xs : List Int) : GenCase :=
@@ -112,8 +114,9 @@ def genDepth : Nat := 10000
 
 open SpinelSem.DSL in
 def genFnCase (file : String) (f : GenFn) (xs : List Int) : GenCase :=
-  { file, wf := decide f.WF, program := f.program xs, model := f.denote genDepth xs,
-    inRange := xs.all inInt64 && (f.denoteChecked genDepth xs).isSome }
+  let inRange := xs.all inInt64 && (f.denoteChecked genDepth xs).isSome
+  { file, wf := decide f.WF, program := f.program xs, model := f.denote genDepth xs, inRange,
+    rangeError := decide f.LitsInRange && xs.all inInt64 && (f.denote genDepth xs).isSome && !inRange }
 
 open SpinelSem.DSL SpinelSem.DSL.Examples in
 def genCases : List GenCase :=
@@ -142,7 +145,8 @@ def genJson : Json :=
       ("source", Program.toRuby c.program),
       ("ast", encodeProgram c.program),
       ("model_stdout", match c.model with | some v => toString v ++ "\n" | none => Json.null),
-      ("in_range", Json.bool c.inRange)]
+      ("in_range", Json.bool c.inRange),
+      ("range_error", Json.bool c.rangeError)]
 
 end SpinelRun
 

@@ -10,7 +10,9 @@
 #      （CodegenCorrectCRuby / GenCodegenCorrectCRuby に対応）
 #    - 入力と途中の値が int64 に収まる例（in_range）では、Spinel と Lean(spinel) もモデルの値を出すこと
 #      （CodegenCorrectSpinel / GenCodegenCorrectSpinel に対応）
-#    - 収まらない例では、Spinel と Lean(spinel) が一致すること（定理の対象外。OUT-OF-RANGE と表示）
+#    - 収まらない例では、Spinel と Lean(spinel) が一致すること（OUT-OF-RANGE と表示）。
+#      GenFn でリテラルと入力が int64 に収まる例（range_error）では、さらに両方が
+#      何も出力せずに RangeError で止まること（GenCodegenRangeErrorSpinel に対応）
 #
 # 生成したソースは build/gen/ に書き出す。
 
@@ -54,13 +56,21 @@ cases.each do |c|
     %w[spinel lean(spinel)].each { |k| problems << "#{k} がモデルと違う" unless r[k].to_h == model.to_h }
   else
     problems << "spinel と lean(spinel) が違う" unless r["spinel"].to_h == r["lean(spinel)"].to_h
+    # GenCodegenRangeErrorSpinel の前提を満たす例: 何も出力せずに RangeError で止まること
+    if c["range_error"]
+      %w[spinel lean(spinel)].each do |k|
+        ok = r[k].exc == "RangeError" && r[k].stdout == ""
+        problems << "#{k} が「出力なしで RangeError」にならない" unless ok
+      end
+    end
   end
 
   tag = problems.empty? ? "PASS" : "FAIL"
   failed ||= !problems.empty?
   counts[tag] += 1
   counts["out-of-range"] += 1 unless c["in_range"]
-  note = c["in_range"] ? "" : "  (OUT-OF-RANGE: spinel=#{r['spinel'].exc})"
+  counts["range-error"] += 1 if c["range_error"]
+  note = c["in_range"] ? "" : "  (OUT-OF-RANGE: spinel=#{r['spinel'].exc}#{c['range_error'] ? ', theorem' : ''})"
   puts format("%-5s %-18s reparse:%s model=cruby=lean%s", tag, c["file"],
               problems.any? { _1.include?("再パース") } ? "NG" : "OK",
               c["in_range"] ? "=spinel" : "", ) + note
@@ -72,5 +82,6 @@ cases.each do |c|
 end
 
 puts "gen-check: #{counts['PASS']} pass, #{counts['FAIL']} fail, " \
-     "#{counts['out-of-range']} out-of-range (#{cases.size} generated)"
+     "#{counts['out-of-range']} out-of-range (#{counts['range-error']} by RangeError theorem) " \
+     "(#{cases.size} generated)"
 exit(failed ? 1 : 0)

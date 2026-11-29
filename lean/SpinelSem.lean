@@ -11,3 +11,4 @@ import SpinelSem.GenDSL
 import SpinelSem.GenCodegen
 import SpinelSem.GenProof
 import SpinelSem.GenExamples
+import SpinelSem.GenRangeError

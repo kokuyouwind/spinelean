@@ -165,6 +165,28 @@ def GArgs.arities : GArgs → List Nat
   | .cons a as => a.arities ++ as.arities
 end
 
+mutual
+/-- 式の中の整数リテラル。 -/
+def GExpr.lits : GExpr → List Int
+  | .lit n => [n]
+  | .var _ => []
+  | .add a b | .sub a b | .mul a b | .div a b | .mod a b => a.lits ++ b.lits
+  | .ite c t e => c.lits ++ t.lits ++ e.lits
+  | .call as => as.lits
+
+def GCond.lits : GCond → List Int
+  | .lt a b | .le a b | .eq a b => a.lits ++ b.lits
+
+def GArgs.lits : GArgs → List Int
+  | .nil => []
+  | .cons a as => a.lits ++ as.lits
+end
+
+/-- 本体の整数リテラルがすべて int64 に収まる（Spinel はそれ以外を Bignum にするので、意味論のモデル外になる）。 -/
+def GenFn.LitsInRange (f : GenFn) : Prop := ∀ n ∈ f.body.lits, inInt64 n = true
+
+instance (f : GenFn) : Decidable f.LitsInRange := by unfold GenFn.LitsInRange; infer_instance
+
 def GenFn.WF (f : GenFn) : Prop :=
   validIdent f.name = true ∧ f.params.all validIdent = true ∧ f.params.Nodup ∧ f.name ∉ f.params ∧
   (∀ x ∈ f.body.vars, x ∈ f.params) ∧ (∀ k ∈ f.body.arities, k = f.params.length)

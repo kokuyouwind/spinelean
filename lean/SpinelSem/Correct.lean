@@ -38,7 +38,9 @@ def CodegenCorrectSpinel : Prop :=
 
 /-! ## 一般の再帰関数（`GenFn`）の主張
 
-上の2つ（`RecFn`、凍結済み）はそのまま残し、`GenFn` について同じ形の主張を足す
+上の2つ（`RecFn`）はそのまま残し、`GenFn` について同じ形の主張を足す。
+下の3つ（`GenCodegenCorrectCRuby` / `GenCodegenCorrectSpinel` / `GenCodegenRangeErrorSpinel`）も
+2026-11-29 に凍結した（docs/decisions/2026-11-29-freeze-gen-theorems.md）
 （docs/decisions/2026-11-29-general-recursion-dsl.md）。
 モデルが部分関数なので、「モデルが値 `v` を持つなら」（`f.Denotes xs v`）を前提に置く。 -/
 
@@ -57,5 +59,15 @@ def GenCodegenCorrectSpinel : Prop :=
     f.WF → xs.length = f.params.length → f.Denotes xs v → f.InRange xs →
     ∃ N, ∀ fuel, N ≤ fuel →
       runProgram .spinel fuel (f.program xs) = expected v
+
+/-- **範囲外の定理（GenFn、Spinel モード）**: CRuby モードのモデルが値を持つのに、途中の値が int64 に
+収まらない（`InRange` でない）なら、Spinel モードの意味論では何も出力せずに `RangeError` で止まる。
+入力と本体のリテラルは int64 に収まることを仮定する（収まらないリテラルは Spinel が Bignum にするのでモデル外）。 -/
+def GenCodegenRangeErrorSpinel : Prop :=
+  ∀ (f : GenFn) (xs : List Int) (v : Int),
+    f.WF → xs.length = f.params.length → f.LitsInRange → (∀ x ∈ xs, inInt64 x = true) →
+    f.Denotes xs v → ¬ f.InRange xs →
+    ∃ N, ∀ fuel, N ≤ fuel → ∃ msg,
+      runProgram .spinel fuel (f.program xs) = { stdout := "", error := some (.exc "RangeError" msg) }
 
 end SpinelSem.DSL

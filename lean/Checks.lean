@@ -49,3 +49,14 @@ import SpinelSem
 #print axioms SpinelSem.DSL.Examples.gcd_inRange
 #print axioms SpinelSem.DSL.Examples.gcd_codegen_cruby
 #print axioms SpinelSem.DSL.Examples.gcd_codegen_spinel
+
+-- 範囲外の定理（GenFn、Spinel モード）と部品
+#print axioms SpinelSem.DSL.gen_codegen_range_error_spinel
+#print axioms SpinelSem.DSL.GenFn.runProgram_raises
+#print axioms SpinelSem.DSL.GenFn.raise_body
+#print axioms SpinelSem.DSL.GExpr.raise_toExpr
+#print axioms SpinelSem.DSL.GenFn.denoteChecked_inInt64
+#print axioms SpinelSem.DSL.Examples.fibSpec_93
+#print axioms SpinelSem.DSL.Examples.fib_litsInRange
+#print axioms SpinelSem.DSL.Examples.fib_not_inRange
+#print axioms SpinelSem.DSL.Examples.fib_codegen_spinel_overflow
