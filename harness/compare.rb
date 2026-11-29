@@ -9,6 +9,8 @@
 #   - Spinel vs Lean(spinel) … 常に一致しなければならない
 #       ただし `# lean-out-of-model: spinel` 注釈つきは、Lean が LeanOutOfModel を返すことを期待する
 #   - CRuby  vs Spinel       … `# known-diff: <理由>` 注釈つきは差分を期待する
+#   - `# spinel-bug: <reports/ の下書き>` 注釈つきは、Spinel が Lean(spinel) とも CRuby とも違うことを期待する
+#     （見つけた Spinel のバグの回帰用。直ったら STALE になる）
 #
 # 注釈どおりにならなかったもの（期待した差分が消えた）は STALE で失敗にする。
 
@@ -42,16 +44,19 @@ files.each do |src|
   ls = run_lean(json, "spinel")
   known = annotation(src, "known-diff")
   out_of_model = annotation(src, "lean-out-of-model") == "spinel"
+  bug = annotation(src, "spinel-bug")
 
   checks = []
   checks << ["cruby=lean", lc.to_h == c.to_h ? "OK" : "MISMATCH"]
   checks << ["spinel=lean",
              if out_of_model then ls.exc == "LeanOutOfModel" ? "OUT-OF-MODEL" : "STALE"
+             elsif bug then ls.to_h == s.to_h ? "STALE" : "SPINEL-BUG"
              else ls.to_h == s.to_h ? "OK" : "MISMATCH"
              end]
   same = c.to_h == s.to_h
   checks << ["cruby=spinel",
-             if same && known then "STALE"
+             if same && (known || bug) then "STALE"
+             elsif bug then "SPINEL-BUG"
              elsif same then "OK"
              elsif known then "KNOWN"
              else "MISMATCH"
@@ -63,7 +68,7 @@ files.each do |src|
   counts[tag] += 1
   checks.each { |pair, t| counts["#{pair} #{t}"] += 1 }
 
-  notes = [known && "known-diff: #{known}", out_of_model && "lean-out-of-model: spinel"].select(&:itself)
+  notes = [known && "known-diff: #{known}", out_of_model && "lean-out-of-model: spinel", bug && "spinel-bug: #{bug}"].select(&:itself)
   puts format("%-11s %-28s %s%s", tag, name, checks.map { |p, t| "#{p}:#{t}" }.join(" "),
               notes.empty? ? "" : "  (#{notes.join(', ')})")
   next unless bad

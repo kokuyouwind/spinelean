@@ -23,19 +23,24 @@ def exception_class(stderr)
   line[/\(([A-Z]\w*(?:::\w+)*)\)\s*\z/, 1]
 end
 
-def run(cmd, stdin_data: "")
+# timeout（秒）を渡すと coreutils の timeout で包む。時間切れは exc = "Timeout"
+def run(cmd, stdin_data: "", timeout: nil)
+  cmd = ["timeout", "-k", "2", timeout.to_s, *cmd] if timeout
   out, err, st = Open3.capture3(*cmd, stdin_data: stdin_data)
+  if timeout && [124, 137].include?(st.exitstatus)
+    return Result.new(stdout: out, status: st.exitstatus, exc: "Timeout")
+  end
   Result.new(stdout: out, status: st.exitstatus, exc: exception_class(err))
 end
 
-def run_cruby(src) = run([CRUBY, src])
+def run_cruby(src, timeout: nil) = run([CRUBY, src], timeout:)
 
-def run_spinel(src, build_dir)
+def run_spinel(src, build_dir, timeout: nil)
   exe = File.join(build_dir, File.basename(src, ".rb"))
   _, err, st = Open3.capture3(SPINEL, src, "-o", exe)
   return Result.new(stdout: "", status: -1, exc: "SpinelCompileError: #{err.lines.last}") unless st.success?
-  run([exe])
+  run([exe], timeout:)
 end
 
-def run_lean(json, mode) = run([LEAN_SEM, mode], stdin_data: json)
+def run_lean(json, mode, timeout: nil) = run([LEAN_SEM, mode], stdin_data: json, timeout:)
 
