@@ -16,8 +16,15 @@
 | `Examples.fact_wf` / `fibAcc_wf` / `altSquares_wf` | DSL の例がよい形（`decide +kernel`） |
 | `Examples.fact_denote` | DSL で書いた階乗のモデルが素朴な階乗と一致する |
 
-主要定理（生成器の正しさ）は、主張だけを `Correct.lean` に `Prop` として置いた（承認待ち、証明はまだ）。
-`docs/decisions/2026-11-29-codegen-theorem-statement.md` を参照。
+| **`codegen_correct_cruby : CodegenCorrectCRuby`** | 主要定理。よい形の `RecFn` から生成したプログラムを CRuby モードで評価すると、十分な fuel でモデルの値を1行出力して正常終了する |
+| **`codegen_correct_spinel : CodegenCorrectSpinel`** | 主要定理。入力と途中の値がすべて int64 に収まる（`InRange`）なら、Spinel モードでも同じ |
+| `RecFn.eval_body` / `RecFn.runProgram_correct` / `IExpr.eval_toExpr` ほか | 上の証明の部品（`CodegenLemmas.lean`、`CodegenProof.lean`） |
+
+主張は `Correct.lean`（`docs/decisions/2026-11-29-codegen-theorem-statement.md`）。
+
+**定理が言っていないこと**: 意味論（`Eval.lean`）が CRuby / Spinel の本当の挙動と一致すること
+（差分テストで確かめる）、AST → Ruby ソースの文字列化が正しいこと（Prism の再パースで確かめる）、
+範囲外の入力で Spinel が RangeError になること。
 
 ## テスト済み
 

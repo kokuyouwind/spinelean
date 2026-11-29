@@ -14,3 +14,9 @@ import SpinelSem
 #print axioms SpinelSem.DSL.BExpr.eval_toExpr
 #print axioms SpinelSem.DSL.IExpr.denoteM_spinel
 #print axioms SpinelSem.DSL.IExpr.denoteM_cruby
+
+-- 主要定理（Correct.lean の主張）
+#print axioms SpinelSem.DSL.codegen_correct_cruby
+#print axioms SpinelSem.DSL.codegen_correct_spinel
+#print axioms SpinelSem.DSL.RecFn.runProgram_correct
+#print axioms SpinelSem.DSL.RecFn.eval_body

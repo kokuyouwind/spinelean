@@ -1,7 +1,8 @@
-# 2026-11-29 生成器の正しさの定理: 主張の案（承認待ち）
+# 2026-11-29 生成器の正しさの定理: 主張（承認待ち）
 
-`lean/SpinelSem/Correct.lean` に、主張を `Prop` の定義として置いた（証明はまだ。`sorry` は使っていない）。
-承認をもらったら、この主張を凍結して証明に入る。
+`lean/SpinelSem/Correct.lean` に、主張を `Prop` の定義として置いた。
+両方とも `lean/SpinelSem/CodegenProof.lean` で証明済み（`codegen_correct_cruby` / `codegen_correct_spinel`。
+axiom は `propext` / `Classical.choice` / `Quot.sound` だけ）。主張は承認をもらってから凍結する。
 
 ## DSL（`lean/SpinelSem/DSL.lean`）
 
