@@ -1,4 +1,5 @@
 import SpinelSem.GenProof
+import SpinelSem.GenRangeError
 
 namespace SpinelSem.DSL.Examples
 
@@ -217,5 +218,41 @@ theorem gcd_codegen_spinel (a b : Nat) (ha : (a : Int) ≤ SpinelSem.int64Max) (
     ∃ N, ∀ fuel, N ≤ fuel →
       SpinelSem.runProgram .spinel fuel (gcd.program [(a : Int), (b : Int)]) = expected (Nat.gcd a b : Int) :=
   gen_codegen_correct_spinel gcd _ _ gcd_wf rfl (gcd_denotes a b) (gcd_inRange a b ha hb)
+
+/-! ## 範囲外: fib(93) 以上は Spinel で RangeError -/
+
+theorem fibSpec_93 : fibSpec 93 = 12200160415121876738 := by
+  have := fibIter_eq 93 0
+  simp only [Nat.zero_add] at this
+  rw [← this]
+  decide
+
+theorem fib_litsInRange : fib.LitsInRange := by decide +kernel
+
+/-- n ≥ 93 なら、どの深さでも途中で int64 をあふれる（`fibSpec 93` は int64 の最大値を超える）。 -/
+theorem fib_not_inRange (n : Nat) (h : 93 ≤ n) : ¬ fib.InRange [(n : Int)] := by
+  rintro ⟨hxs, k, hs⟩
+  obtain ⟨w, hw⟩ := Option.isSome_iff_exists.mp hs
+  have hr := fib.denoteChecked_inInt64 k hxs hw
+  have hwc := fib.denoteM_mono chkM_spinel_cruby k k (Nat.le_refl _) hw
+  obtain ⟨k', hk'⟩ := fib_denotes n
+  have he := fib.denote_unique hk' hwc
+  have hm := fibSpec_mono h
+  rw [fibSpec_93] at hm
+  have hmax : SpinelSem.int64Max = 9223372036854775807 := rfl
+  simp only [inInt64, Bool.and_eq_true, decide_eq_true_eq] at hr
+  omega
+
+/-- **生成した fib は、Spinel モードの意味論で、93 ≤ n（≤ int64 の最大値）なら何も出力せずに RangeError で止まる。** -/
+theorem fib_codegen_spinel_overflow (n : Nat) (h1 : 93 ≤ n) (h2 : (n : Int) ≤ SpinelSem.int64Max) :
+    ∃ N, ∀ fuel, N ≤ fuel → ∃ msg,
+      SpinelSem.runProgram .spinel fuel (fib.program [(n : Int)]) =
+        { stdout := "", error := some (.exc "RangeError" msg) } := by
+  have hmin : SpinelSem.int64Min = -9223372036854775808 := rfl
+  refine gen_codegen_range_error_spinel fib [(n : Int)] _ fib_wf rfl fib_litsInRange ?_ (fib_denotes n)
+    (fib_not_inRange n h1)
+  intro x hx
+  simp at hx; subst hx
+  simp only [inInt64, Bool.and_eq_true, decide_eq_true_eq]; omega
 
 end SpinelSem.DSL.Examples

@@ -9,7 +9,7 @@
 - `/ %` は意味論（`Eval.lean`）と同じ床除算（`Int.fdiv` / `Int.fmod`）。0 で割るとモデルは値を持たない（`none`）。
   Ruby では ZeroDivisionError になるが、主張は「モデルが値を持つなら」なのでその場合は対象外。
   Spinel モードのモデルは `/ %` の結果も int64 で検査する（`int64最小値 / -1` があふれる）
-- 新しい主要定理2本を `Correct.lean` に足し、`GenProof.lean` で証明した（主張は未凍結。承認されたら凍結する）
+- 新しい主要定理2本を `Correct.lean` に足し、`GenProof.lean` で証明した（主張は 2026-11-29 に凍結。docs/decisions/2026-11-29-freeze-gen-theorems.md）
 
 ## モデルの意味: 深さの上限つきの部分関数
 
