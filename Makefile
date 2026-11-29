@@ -1,0 +1,21 @@
+# make check = すべての検査（ローカル実行が基本。GitHub Actions には依存しない）
+CRUBY ?= $(shell command -v ruby)
+
+.PHONY: check lean proofs harness tla-smoke
+check: lean proofs harness tla-smoke
+	@echo "make check: all ok"
+
+lean:
+	cd lean && lake build
+
+proofs: lean
+	scripts/check-proofs.sh
+
+harness:
+	$(CRUBY) harness/compare.rb
+
+# TLC が固定した jar で動くことの確認（tla/vendor/SHA256SUMS の照合と smoke 仕様）
+tla-smoke:
+	cd tla/vendor && sha256sum -c SHA256SUMS
+	cd tla/vendor/smoke && java -cp "$(TLA2TOOLS)" tlc2.TLC -deadlock -metadir ../../../build/tlc-states -config Smoke.cfg Smoke.tla > ../../../build/tlc-smoke.log 2>&1 || (cat ../../../build/tlc-smoke.log; exit 1)
+	@echo "tla-smoke: ok"
