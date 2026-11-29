@@ -1,0 +1,421 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# 意味論をオラクルにした Spinel の差分テスト（ファザー）。
+#
+#   ruby harness/fuzz.rb [--seed S] [--count N] [--jobs J] [--depth D] [--no-shrink] [--smoke]
+#   ruby harness/fuzz.rb --replay S:I        # 1つだけ生成して結果を詳しく出す
+#
+# 1. harness/fuzz_gen.rb でサブセット内のランダムなプログラムを作る（シードで再現できる）
+# 2. Ruby ソースに直し、Prism で JSON にしたものが生成器の AST と一致するかを確かめる
+# 3. CRuby / Spinel / Lean(cruby) / Lean(spinel) で実行して、stdout・終了ステータス・例外クラスを比べる
+# 4. 分類する（classify）。既知の差分以外は、分類が変わらない範囲で縮小（shrink）して
+#    build/fuzz/findings/ に書き出す
+#
+# 生成したプログラムは build/fuzz/ の中でだけ実行する。
+# --smoke（make check 用）は、既知でない分類が1つでも出たら終了ステータス 1。
+
+require "optparse"
+require_relative "runners"
+require_relative "fuzz_gen"
+
+module Fuzz
+  TIMEOUT = 10
+
+  # 分類。kind は ok / known / finding / inconclusive。
+  # category は CLAUDE.md の4分類（Spinel のバグ / 意図的な仕様差 / CRuby 固有の挙動 / 意味論の誤り）に対応させる。
+  Verdict = Struct.new(:kind, :name, :category, :detail, keyword_init: true) do
+    def sig = "#{name}|#{detail}"
+  end
+
+  CATEGORY = {
+    "agree" => "一致",
+    "spinel-int64-overflow" => "意図的な仕様差（README: Integer overflow。Spinel は int64 を超えると RangeError）",
+    "spinel-no-range-error" => "要確認（Lean の Spinel モードは RangeError だが、Spinel は CRuby と同じ結果。自動 Bignum 昇格なら意図的な仕様差、そうでなければ Spinel のバグか意味論の誤り）",
+    "spinel-differs" => "Spinel のバグ候補（Spinel が CRuby とも Lean の Spinel モードとも違う。モデルの誤りの可能性も残る）",
+    "spinel-compile-error" => "Spinel のバグ候補（CRuby で動くサブセット内のプログラムをコンパイルできない）",
+    "cruby-specific" => "CRuby 固有の挙動の候補（CRuby だけが Lean の両モードと Spinel と違う）",
+    "semantics-cruby" => "意味論の誤りの候補（Lean の CRuby モードが CRuby と違う）",
+    "semantics-spinel" => "意味論の誤りの候補（Lean の Spinel モードが Spinel と違う）",
+    "harness" => "ハーネスの誤り（生成器の AST と Prism の再パースが違う）",
+    "inconclusive" => "判定できない（時間切れ・fuel 切れ）",
+  }.freeze
+
+  module_function
+
+  def verdict(kind, name, detail = "")
+    Verdict.new(kind:, name:, category: CATEGORY.fetch(name), detail:)
+  end
+
+  def classify(r)
+    c, s, lc, ls = r.values_at(:cruby, :spinel, :lean_cruby, :lean_spinel)
+    if [c, s, lc, ls].any? { %w[Timeout LeanOutOfFuel].include?(_1.exc) }
+      return verdict(:inconclusive, "inconclusive", [c, s, lc, ls].map(&:exc).join(","))
+    end
+    return verdict(:finding, "spinel-compile-error", s.exc.to_s.sub(/\A.*?:\s*/, "").strip) if s.exc.to_s.start_with?("SpinelCompileError")
+
+    h = ->(x) { x.to_h }
+    if h[lc] != h[c]
+      # CRuby だけが他の3者と違う（Lean の両モードは同じ結果で、Spinel もそれに一致）
+      return verdict(:finding, "cruby-specific", "cruby=#{c.exc.inspect}") if h[ls] == h[s] && h[lc] == h[ls]
+
+      return verdict(:finding, "semantics-cruby", "cruby=#{c.exc.inspect} lean=#{lc.exc.inspect}")
+    end
+    # ここから CRuby と Lean(cruby) は一致している
+    if h[ls] == h[s]
+      return verdict(:ok, "agree") if h[s] == h[c]
+      return verdict(:known, "spinel-int64-overflow") if s.exc == "RangeError"
+
+      return verdict(:finding, "semantics-spinel", "both=#{s.exc.inspect} cruby=#{c.exc.inspect}")
+    end
+    # Lean(spinel) と Spinel が違う
+    if h[s] == h[c]
+      return verdict(:finding, "spinel-no-range-error") if ls.exc == "RangeError"
+
+      # Spinel は CRuby と同じなのに、モデルだけが違う
+      return verdict(:finding, "semantics-spinel", "spinel=cruby lean=#{ls.exc.inspect}")
+    end
+    # Spinel が CRuby ともモデルとも違う
+    verdict(:finding, "spinel-differs", "spinel=#{s.exc.inspect} lean=#{ls.exc.inspect}")
+  end
+
+  # ---- 既知の Spinel のバグ ----
+  #
+  # 「Spinel のバグ候補」を、既知のバグで説明できるかを確かめる。
+  # バグを真似るようにプログラムを書き換えて Lean(spinel) で評価し、それが Spinel の結果と一致したら
+  # そのバグとみなす（書き換えはモデルの外の、診断のための道具。証明とは関係しない）。
+  KNOWN_BUGS = [
+    { id: "call-args-right-to-left", transforms: %i[rtl_calls],
+      report: "reports/2026-11-29-call-argument-evaluation-order.md" },
+    { id: "const-divisor-wraps", transforms: %i[wrap_const_divisor],
+      report: "reports/2026-11-29-constant-divisor-overflow-wraps.md" },
+    { id: "call-args-right-to-left+const-divisor-wraps", transforms: %i[wrap_const_divisor rtl_calls],
+      report: "（上の2つの組み合わせ）" },
+  ].freeze
+
+  def explain_known_bug(prog, spinel)
+    KNOWN_BUGS.each do |bug|
+      p2 = bug[:transforms].reduce(deep(prog)) { |acc, t| send(t, acc) }
+      next if p2 == prog
+
+      r = run_lean(JSON.generate(json_program(p2)), "spinel", timeout: TIMEOUT)
+      next unless r.to_h == spinel.to_h
+
+      return Verdict.new(kind: :known, name: "spinel-bug:#{bug[:id]}",
+                         category: "Spinel のバグ（既知。下書き: #{bug[:report]}）", detail: "")
+    end
+    nil
+  end
+
+  def map_prog(prog, &f)
+    m = prog[:methods].map { |d| d.merge(body: d[:body].map { map_stmt(_1, &f) }) }
+    { methods: m, stmts: prog[:stmts].map { map_stmt(_1, &f) } }
+  end
+
+  def map_stmt(s, &f)
+    case s[0]
+    when :assign then [:assign, s[1], map_expr(s[2], &f)]
+    when :puts then [:puts, map_expr(s[1], &f)]
+    when :ifputs then [:ifputs, map_expr(s[1], &f), map_expr(s[2], &f)]
+    else map_expr(s, &f)
+    end
+  end
+
+  # 子を先に書き換えてから、そのノードに f を適用する
+  def map_expr(e, &f)
+    e2 = case e[0]
+         when :bin then [:bin, e[1], map_expr(e[2], &f), map_expr(e[3], &f)]
+         when :neg then [:neg, map_expr(e[1], &f)]
+         when :if then [:if, *e[1..3].map { map_expr(_1, &f) }]
+         when :call then [:call, e[1], e[2].map { map_expr(_1, &f) }]
+         else e
+         end
+    f.call(e2)
+  end
+
+  # バグ1: メソッド呼び出しの引数を右から左へ評価する（C の関数引数の評価順は未規定）。
+  #   f(a, b)  →  (t2 = b; t1 = a; f(t1, t2))
+  def rtl_calls(prog)
+    n = 0
+    map_prog(prog) do |e|
+      next e unless e[0] == :call && e[2].size >= 2
+
+      temps = e[2].map { "__rtl#{n += 1}" }
+      call = [:call, e[1], temps.map { [:var, _1] }]
+      temps.zip(e[2]).reverse.reduce(nil) { |acc, (t, a)| acc ? [:seq, acc, [:assign, t, a]] : [:assign, t, a] }
+           .then { [:seq, _1, call] }
+    end
+  end
+
+  # バグ2: `/` `%` の右辺が変数も呼び出しも含まない式なら、コンパイル時に int64 のラップアラウンドで畳み込む
+  # （あふれても RangeError にならない）。
+  def wrap_const_divisor(prog)
+    map_prog(prog) do |e|
+      next e unless e[0] == :bin && %w[/ %].include?(e[1]) && e[3][0] != :int && (v = fold_wrapping(e[3]))
+
+      [:bin, e[1], e[2], [:int, v]]
+    end
+  end
+
+  def wrap64(x) = ((x + 2**63) % 2**64) - 2**63
+
+  def fold_wrapping(e)
+    case e[0]
+    when :int then e[1]
+    when :neg then (a = fold_wrapping(e[1])) && wrap64(-a)
+    when :bin
+      return nil unless ARITH.include?(e[1])
+
+      a = fold_wrapping(e[2])
+      b = fold_wrapping(e[3])
+      return nil if a.nil? || b.nil? || (%w[/ %].include?(e[1]) && b.zero?)
+
+      wrap64(a.public_send(e[1], b))
+    end
+  end
+
+  # ---- 生成器の AST → Lean の JSON（harness/ast.rb と同じ形） ----
+
+  def json_expr(e)
+    case e[0]
+    when :int then { t: "int", v: e[1].to_s }
+    when :true, :false, :nil then { t: e[0].to_s }
+    when :var then { t: "var", name: e[1] }
+    when :bin then { t: "binop", op: e[1], lhs: json_expr(e[2]), rhs: json_expr(e[3]) }
+    when :neg then { t: "neg", arg: json_expr(e[1]) }
+    when :if then { t: "if", cond: json_expr(e[1]), then: json_expr(e[2]), else: json_expr(e[3]) }
+    when :call then { t: "call", name: e[1], args: e[2].map { json_expr(_1) } }
+    when :assign then { t: "assign", name: e[1], value: json_expr(e[2]) }
+    when :seq then { t: "seq", first: json_expr(e[1]), second: json_expr(e[2]) } # 診断用の書き換えだけが作る
+    when :puts then { t: "puts", args: [json_expr(e[1])] }
+    when :ifputs then { t: "if", cond: json_expr(e[1]), then: { t: "puts", args: [json_expr(e[2])] }, else: { t: "nil" } }
+    end
+  end
+
+  def json_seq(stmts)
+    stmts[0..-2].reverse.reduce(json_expr(stmts.last)) { |acc, s| { t: "seq", first: json_expr(s), second: acc } }
+  end
+
+  def json_program(prog)
+    defs = prog[:methods].map { |m| { t: "def", name: m[:name], params: m[:params], body: json_seq(m[:body]) } }
+    JSON.parse(JSON.generate(defs + prog[:stmts].map { { t: "expr", e: json_expr(_1) } }))
+  end
+
+  # ---- 実行 ----
+
+  def execute(prog, dir, name)
+    src = File.join(dir, "#{name}.rb")
+    File.write(src, render(prog))
+    parsed = JSON.parse(JSON.generate(SpinelAst.program(File.read(src), src)))
+    if parsed != json_program(prog)
+      bad = Result.new(stdout: "", status: -1, exc: "HarnessMismatch")
+      return [{ cruby: bad, spinel: bad, lean_cruby: bad, lean_spinel: bad }, verdict(:finding, "harness", "reparse"), src]
+    end
+    json = JSON.generate(parsed)
+    r = {
+      cruby: run_cruby(src, timeout: TIMEOUT),
+      spinel: run_spinel(src, dir, timeout: TIMEOUT),
+      lean_cruby: run_lean(json, "cruby", timeout: TIMEOUT),
+      lean_spinel: run_lean(json, "spinel", timeout: TIMEOUT),
+    }
+    v = classify(r)
+    v = explain_known_bug(prog, r[:spinel]) || v if v.kind == :finding && r[:spinel].to_h != r[:lean_spinel].to_h
+    [r, v, src]
+  end
+
+  def parallel_map(items, jobs)
+    q = Queue.new
+    items.each_with_index { q << [_1, _2] }
+    q.close
+    out = Array.new(items.size)
+    Array.new([jobs, items.size].min) do
+      Thread.new { while (it = q.pop) do out[it[1]] = yield(it[0], it[1]) end }
+    end.each(&:join)
+    out
+  end
+
+  # ---- 縮小 ----
+
+  def deep(x) = Marshal.load(Marshal.dump(x))
+
+  # 式の型（:int / :bool）。ローカル変数は代入の右辺から、引数は Integer。
+  def type_of(e, env, rets)
+    case e[0]
+    when :int, :neg then :int
+    when :true, :false then :bool
+    when :var then env[e[1]]
+    when :bin then CMP.include?(e[1]) ? :bool : :int
+    when :if then type_of(e[2], env, rets)
+    when :call then rets[e[1]]
+    end
+  end
+
+  # プログラム中のすべての式の位置（[取り出し, 置き換え, 型]）
+  def expr_slots(prog)
+    rets = prog[:methods].to_h { [_1[:name], _1[:ret]] }
+    slots = []
+    walk = lambda do |get, set, env|
+      e = get.call
+      slots << [get, set, type_of(e, env, rets)]
+      case e[0]
+      when :bin then (2..3).each { |i| walk.(-> { get.call[i] }, ->(v) { get.call[i] = v }, env) }
+      when :neg then walk.(-> { get.call[1] }, ->(v) { get.call[1] = v }, env)
+      when :if then (1..3).each { |i| walk.(-> { get.call[i] }, ->(v) { get.call[i] = v }, env) }
+      when :call
+        e[2].each_index { |i| walk.(-> { get.call[2][i] }, ->(v) { get.call[2][i] = v }, env) }
+      end
+    end
+    stmt_walk = lambda do |stmts, env|
+      stmts.each_index do |i|
+        s = stmts[i]
+        case s[0]
+        when :assign
+          walk.(-> { stmts[i][2] }, ->(v) { stmts[i][2] = v }, env)
+          env[s[1]] = type_of(s[2], env, rets)
+        when :puts then walk.(-> { stmts[i][1] }, ->(v) { stmts[i][1] = v }, env)
+        when :ifputs then (1..2).each { |j| walk.(-> { stmts[i][j] }, ->(v) { stmts[i][j] = v }, env) }
+        else walk.(-> { stmts[i] }, ->(v) { stmts[i] = v }, env)
+        end
+      end
+    end
+    prog[:methods].each { |m| stmt_walk.(m[:body], m[:params].to_h { [_1, :int] }) }
+    stmt_walk.(prog[:stmts], {})
+    slots
+  end
+
+  def literal_shrinks(n)
+    [0, 1, -1, n / 2, n - (n <=> 0)].uniq.reject { _1 == n || _1.abs > n.abs }
+  end
+
+  # 1手だけ小さくしたプログラムの候補を、小さくなる順に列挙する
+  def shrink_candidates(prog)
+    cands = []
+    if prog[:stmts].size > 1
+      prog[:stmts].each_index { |i| cands << deep(prog).tap { _1[:stmts].delete_at(i) } }
+    end
+    prog[:methods].each_index do |j|
+      cands << deep(prog).tap { _1[:methods].delete_at(j) }
+      (prog[:methods][j][:body].size - 1).times { |i| cands << deep(prog).tap { _1[:methods][j][:body].delete_at(i) } }
+    end
+    expr_slots(prog).each_with_index do |(get, _, ty), k|
+      e = get.call
+      repl = []
+      case e[0]
+      when :bin then repl.concat([e[2], e[3]]) if ty == :int
+      when :neg then repl << e[1]
+      when :if then repl.concat([e[2], e[3]])
+      when :call then repl.concat(e[2]) if ty == :int
+      when :int then repl.concat(literal_shrinks(e[1]).map { [:int, _1] })
+      end
+      if e[0] != :int && e[0] != :true && e[0] != :false
+        repl.concat(ty == :int ? [[:int, 0], [:int, 1]] : [[:true], [:false]])
+      end
+      repl.each do |r|
+        c = deep(prog)
+        expr_slots(c)[k][1].call(deep(r))
+        cands << c
+      end
+    end
+    cands
+  end
+
+  def shrink(prog, sig, dir, jobs, budget: 400)
+    FileUtils.mkdir_p(dir)
+    seen = {}
+    tries = 0
+    loop do
+      cands = shrink_candidates(prog).reject { seen.key?(render(_1)) }
+      accepted = nil
+      cands.each_slice(jobs) do |batch|
+        break if tries >= budget
+
+        tries += batch.size
+        ok = parallel_map(batch, jobs) do |c, i|
+          seen[render(c)] = true
+          _, v, = execute(c, dir, "shrink-#{i}")
+          v.sig == sig
+        end
+        idx = ok.index(true)
+        if idx
+          accepted = batch[idx]
+          break
+        end
+      end
+      break unless accepted
+
+      prog = accepted
+    end
+    [prog, tries]
+  end
+
+  def describe(r)
+    { "cruby" => r[:cruby], "spinel" => r[:spinel], "lean(cruby)" => r[:lean_cruby], "lean(spinel)" => r[:lean_spinel] }
+      .map { |k, v| format("%-13s: %s", k, v.show) }
+  end
+end
+
+if $PROGRAM_NAME == __FILE__
+  opts = { seed: 1, count: 50, jobs: 4, depth: 3, shrink: true, smoke: false }
+  OptionParser.new do |o|
+    o.on("--seed S", Integer) { opts[:seed] = _1 }
+    o.on("--count N", Integer) { opts[:count] = _1 }
+    o.on("--jobs J", Integer) { opts[:jobs] = _1 }
+    o.on("--depth D", Integer) { opts[:depth] = _1 }
+    o.on("--no-shrink") { opts[:shrink] = false }
+    o.on("--smoke") { opts[:smoke] = true }
+    o.on("--only I,J", Array) { opts[:only] = _1.map(&:to_i) } # 指定した番号だけ実行する
+    o.on("--replay S:I") { opts[:replay] = _1.split(":").map(&:to_i) }
+  end.parse!
+
+  program_seed = ->(seed, i) { seed * 1_000_003 + i }
+
+  if opts[:replay]
+    seed, i = opts[:replay]
+    dir = File.join(ROOT, "build", "fuzz", "replay")
+    FileUtils.mkdir_p(dir)
+    prog = Fuzz.generate(program_seed.(seed, i), max_depth: opts[:depth])
+    r, v, src = Fuzz.execute(prog, dir, "case-#{seed}-#{i}")
+    puts File.read(src)
+    puts "#{v.name} (#{v.category}) #{v.detail}"
+    puts Fuzz.describe(r)
+    exit 0
+  end
+
+  dir = File.join(ROOT, "build", "fuzz", "seed-#{opts[:seed]}")
+  findings_dir = File.join(ROOT, "build", "fuzz", "findings")
+  FileUtils.mkdir_p([dir, findings_dir])
+  indices = opts[:only] || (0...opts[:count]).to_a
+  progs = indices.map { Fuzz.generate(program_seed.(opts[:seed], _1), max_depth: opts[:depth]) }
+  results = Fuzz.parallel_map(progs, opts[:jobs]) { |p, k| Fuzz.execute(p, dir, format("case-%04d", indices[k])) }
+
+  counts = Hash.new(0)
+  shrunk = {}
+  results.each_with_index do |(r, v, src), k|
+    i = indices[k]
+    counts[v.name] += 1
+    if v.kind == :known && v.name != "spinel-int64-overflow"
+      puts format("%-21s %s:%d  %s", "known", opts[:seed], i, "#{v.name}  #{src.delete_prefix("#{ROOT}/")}")
+    end
+    next if %i[ok known].include?(v.kind)
+
+    puts format("%-21s %s:%d  %s  %s", v.name.upcase, opts[:seed], i, v.detail, src.delete_prefix("#{ROOT}/"))
+    Fuzz.describe(r).each { puts "    #{_1}" }
+    next unless opts[:shrink] && v.kind == :finding && !shrunk.key?(v.sig)
+
+    small, tries = Fuzz.shrink(progs[k], v.sig, File.join(ROOT, "build", "fuzz", "shrink"), opts[:jobs])
+    sr, = Fuzz.execute(small, File.join(ROOT, "build", "fuzz", "shrink"), "final")
+    out = File.join(findings_dir, "#{v.name}-#{opts[:seed]}-#{i}.rb")
+    header = ["# fuzz: #{v.name} (#{v.category})", "# seed #{opts[:seed]}:#{i}, #{tries} 回の試行で縮小", *Fuzz.describe(sr).map { "#   #{_1}" }]
+    File.write(out, header.join("\n") + "\n" + Fuzz.render(small))
+    shrunk[v.sig] = out
+    puts "    shrunk (#{tries} tries) -> #{out.delete_prefix("#{ROOT}/")}"
+    Fuzz.render(small).each_line { puts "      | #{_1}" }
+  end
+
+  kinds = results.map { _2.kind }.tally
+  detail = counts.sort.map { "#{_2} #{_1}" }.join(", ")
+  puts "fuzz: #{progs.size} programs (seed #{opts[:seed]}, depth #{opts[:depth]}) | " \
+       "#{kinds.fetch(:ok, 0)} agree, #{kinds.fetch(:known, 0)} known, #{kinds.fetch(:finding, 0)} finding, " \
+       "#{kinds.fetch(:inconclusive, 0)} inconclusive | #{detail}"
+  exit(opts[:smoke] && (kinds.key?(:finding) || kinds.key?(:inconclusive)) ? 1 : 0)
+end

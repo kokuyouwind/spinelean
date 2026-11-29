@@ -50,6 +50,7 @@
 | CRuby と Spinel の挙動の一致 | 同じコーパスを両方で実行して比較 |
 | AST → Ruby ソースの文字列化（`lean/SpinelSem/Print.lean`） | `harness/gen_check.rb` が生成ソースを Prism で再パースし、Lean が生成した AST と一致するか検査 |
 | DSL から生成したコードの振る舞い | `harness/gen_check.rb` がモデルの値・Lean(cruby/spinel)・CRuby・Spinel を比較。int64 に収まる例では4者すべてが一致。`GenCodegenRangeErrorSpinel` の前提を満たす例では、Spinel と Lean(spinel) がともに出力なしの RangeError になることも確かめる。RecFn の例に加えて GenFn の fib・ack・pow2・gcd・digits |
+| サブセット内のランダムなプログラムでの4者の振る舞い | `harness/fuzz.rb`（docs/decisions/2026-11-29-fuzzer.md）が型の付くランダムなプログラムを CRuby・Spinel・Lean(cruby)・Lean(spinel) で実行して分類し、不一致を縮小する。`make check` では固定シードの 60 本（`fuzz-smoke`）。生成器の AST と Prism での再パース結果の一致も毎回確かめる |
 
 比較するのは stdout・終了ステータス・例外クラス。
 
@@ -68,6 +69,7 @@
 | --- | --- | --- |
 | `# known-diff: spinel-int64-overflow` | CRuby と Spinel の差分。Spinel は int64 を超えると `RangeError` で exit 1。Lean の Spinel モードはこれを再現する | `fib_acc_92.rb`, `fact_25.rb`, `overflow_after_output.rb`, `div_overflow.rb` |
 | `# lean-out-of-model: spinel` | Lean の Spinel モードでは挙動を定めない | `big_literal.rb` |
+| `# spinel-bug: <reports/ の下書き>` | 見つけた Spinel のバグの回帰用。Spinel が Lean(spinel) とも CRuby とも違うことを期待する（直ったら STALE） | `spinel_bug_call_arg_order.rb`, `spinel_bug_const_divisor.rb` |
 
 期待した差分が消えたら `STALE` として失敗するので、注釈の消し忘れも検出できる。
 
@@ -82,7 +84,10 @@
   （テストの根拠についてだけ。証明は `#eval` / コンパイラに依存しない）
 - **TLC**: nightly 2026-11-28 ビルドと CommunityModules 202611191749 を `tla/vendor/` の jar で固定し、
   `SHA256SUMS` で照合する（TLC の探索結果が正しいことは信頼している）
-- 現状 `make check` は、Lean のビルド、禁止構文と axiom の検査、CRuby / Spinel / Lean の3者比較、TLC の smoke 仕様を流す。
+- **ファザーの「既知のバグ」の判定（`Fuzz::KNOWN_BUGS`）**: Spinel のバグを真似る書き換え（引数を右から評価、
+  `/` `%` の右辺の定数式をラップアラウンドで畳み込む）をしたプログラムを Lean(spinel) で評価し、Spinel と一致したら既知扱いにする。
+  書き換えは診断用で意味論には入れない。書き換えが Spinel の本当のバグの形とずれていると、別のバグを既知として見逃しうる
+- 現状 `make check` は、Lean のビルド、禁止構文と axiom の検査、CRuby / Spinel / Lean の3者比較、生成コードの検査、固定シードのファザー、TLC の smoke 仕様を流す。
   CI（GitHub Actions）は使わず、ローカル実行が基本
 
 ## 証明の外にあるもの（今後）
