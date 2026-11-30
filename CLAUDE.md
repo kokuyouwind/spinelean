@@ -48,6 +48,8 @@
 │   ├── SpinelSem/SimpAttr.lean  # 仕様の証明でよく使う simp の集合 `rubym` の宣言
 │   ├── SpinelSem/StringLemmas.lean  # 段階2: String を使う仕様の証明の補題
 │   ├── SpinelSem/StringExamples.lean # 段階2: String を使うプログラムの定理（fizzbuzz・digits_str・palindrome）
+│   ├── SpinelSem/ObjectLemmas.lean  # 段階3: 値オブジェクトを使う仕様の証明の補題
+│   ├── SpinelSem/ObjectExamples.lean # 段階3: 値オブジェクトを使うプログラムの定理（分数・連結リスト）
 │   ├── SpinelSem/NoWhile.lean   # DSL から生成したプログラムは while を含まない
 │   └── Checks.lean          # #print axioms を流す対象の定理一覧
 ├── harness/                 # Ruby: Prism → JSON、CRuby/Spinel/Lean の実行と比較、ランダム差分テスト（縮小を含む）

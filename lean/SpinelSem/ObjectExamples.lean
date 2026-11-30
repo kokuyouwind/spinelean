@@ -140,7 +140,7 @@ theorem rev_onto_call (xs : List Value) : ∀ (acc : List Value) (k : Nat), xs.l
     simp [LinkedList.Code.«rev_onto», LinkedList.«rev_onto», rubym, listVal, node_head, node_tail, ih', node_new]
 
 /-- `reverse(l)` は、逆にしたリストを返し、状態を変えない。 -/
-theorem reverse_call (xs : List Value) (k : Nat) (hk : xs.length + 3 ≤ k) (c : Ctx) (st : St) :
+theorem ll_reverse_call (xs : List Value) (k : Nat) (hk : xs.length + 3 ≤ k) (c : Ctx) (st : St) :
     table llMs k "reverse" [listVal xs] c st = (.ok (listVal xs.reverse), st) := by
   obtain ⟨k, rfl⟩ : ∃ k', k = k' + 1 := ⟨k - 1, by omega⟩
   refine table_call_pure { st with env := [("l", listVal xs)] } (m := LinkedList.«reverse») rfl rfl ?_ rfl
@@ -282,7 +282,7 @@ theorem show_reverse_rb (m : IntMode) (n : Nat) (hm : m = .cruby ∨ n ≤ 92233
   refine llProgram_correct m _ _ rfl ⟨n + 3, fun k hk st => ?_⟩
   have hc : Fits m (n : Int) := fits_of_or (by rcases hm with h | h; exact .inl h; exact .inr ⟨by omega, by omega⟩)
   have h1 := range_list_call n k (by omega) ⟨m, k⟩ hm
-  have h2 := reverse_call (descList n) k (by simp [descList_length]; omega) ⟨m, k⟩
+  have h2 := ll_reverse_call (descList n) k (by simp [descList_length]; omega) ⟨m, k⟩
   have h3 := show_call (ascList n) (ascList_noObj n) k (by simp [ascList]; omega) ⟨m, k⟩
   rw [descList_reverse] at h2
   simp only [denote_call, denoteArgs_cons, denoteArgs_nil, denote_int, evalLit_of_fits hc, liftE_ok, bindO_ok,
@@ -309,7 +309,7 @@ theorem linked_list_rb_program (m : IntMode) :
   have hd : descList 3 = [Value.int 3, Value.int 2, Value.int 1] := rfl
   rw [hd] at e1
   have e4 := append_call [Value.int 10, Value.int 20] [Value.int 3, Value.int 2, Value.int 1] k (by simp; omega) ⟨m, k⟩
-  have e5 := reverse_call [Value.int 3, Value.int 2, Value.int 1, Value.int 10, Value.int 20] k (by simp; omega) ⟨m, k⟩
+  have e5 := ll_reverse_call [Value.int 3, Value.int 2, Value.int 1, Value.int 10, Value.int 20] k (by simp; omega) ⟨m, k⟩
   have e6 := show_call [Value.int 3, Value.int 2, Value.int 1] (by simp) k (by simp; omega) ⟨m, k⟩
   have e7 := show_call [Value.int 3, Value.int 2, Value.int 1, Value.int 10, Value.int 20] (by simp) k
     (by simp; omega) ⟨m, k⟩

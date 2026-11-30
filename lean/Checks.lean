@@ -2,6 +2,7 @@ import SpinelSem
 import SpinelSem.RubyExamples
 import SpinelSem.BalasExamples
 import SpinelSem.StringExamples
+import SpinelSem.ObjectExamples
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -217,3 +218,94 @@ import SpinelSem.StringExamples
 #print axioms SpinelSem.Balas.palindrome_program_eq
 #print axioms SpinelSem.Balas.palindrome_rb_program
 #print axioms SpinelSem.Balas.to_s_to_i_rb
+
+-- 段階3: 値オブジェクト（Eval.lean・RubyMLemmas.lean・ObjectLemmas.lean）
+#print axioms SpinelSem.Value.beq_iff
+#print axioms SpinelSem.putsO_of_noObj
+#print axioms SpinelSem.interpO_of_noObj
+#print axioms SpinelSem.dispatch_of_noObj
+#print axioms SpinelSem.dispatch_int
+#print axioms SpinelSem.dispatch_bool
+#print axioms SpinelSem.dispatch_nil
+#print axioms SpinelSem.dispatch_str
+#print axioms SpinelSem.dispatch_obj
+#print axioms SpinelSem.puts_run
+#print axioms SpinelSem.selfVal_run_self
+#print axioms SpinelSem.ivar_run_of
+#print axioms SpinelSem.ivarSet_run_of
+#print axioms SpinelSem.curFields_self
+#print axioms SpinelSem.table_reader
+#print axioms SpinelSem.dispatch_reader
+#print axioms SpinelSem.newObj_of_body
+#print axioms SpinelSem.newObj_of_body'
+#print axioms SpinelSem.denote_send_dispatch
+#print axioms SpinelSem.denote_new_newObj
+#print axioms SpinelSem.putsProgram_correct
+#print axioms SpinelSem.FromRuby.Frac.Code.«gcd_eq»
+#print axioms SpinelSem.FromRuby.Frac.Code.«abs_eq»
+#print axioms SpinelSem.FromRuby.Frac.Code.Fraction.«initialize_eq»
+#print axioms SpinelSem.FromRuby.Frac.Code.Fraction.«add_eq»
+#print axioms SpinelSem.FromRuby.Frac.Code.Fraction.«mul_eq»
+#print axioms SpinelSem.FromRuby.Frac.Code.Fraction.«show_eq»
+#print axioms SpinelSem.FromRuby.Frac.Code.«harmonic_eq»
+#print axioms SpinelSem.FromRuby.LinkedList.Code.Node.«initialize_eq»
+#print axioms SpinelSem.FromRuby.LinkedList.Code.«list_length_eq»
+#print axioms SpinelSem.FromRuby.LinkedList.Code.«append_eq»
+#print axioms SpinelSem.FromRuby.LinkedList.Code.«rev_onto_eq»
+#print axioms SpinelSem.FromRuby.LinkedList.Code.«reverse_eq»
+#print axioms SpinelSem.FromRuby.LinkedList.Code.«range_list_eq»
+#print axioms SpinelSem.FromRuby.LinkedList.Code.«show_eq»
+
+-- 段階3: 値オブジェクトを使う Ruby のプログラムの定理（ObjectExamples.lean）
+#print axioms SpinelSem.Balas.ll_find_head
+#print axioms SpinelSem.Balas.ll_find_tail
+#print axioms SpinelSem.Balas.ll_find_init
+#print axioms SpinelSem.Balas.node_new
+#print axioms SpinelSem.Balas.node_head
+#print axioms SpinelSem.Balas.node_tail
+#print axioms SpinelSem.Balas.listVal_eq_nil
+#print axioms SpinelSem.Balas.list_length_call
+#print axioms SpinelSem.Balas.append_call
+#print axioms SpinelSem.Balas.rev_onto_call
+#print axioms SpinelSem.Balas.ll_reverse_call
+#print axioms SpinelSem.Balas.descList_length
+#print axioms SpinelSem.Balas.range_list_call
+#print axioms SpinelSem.Balas.show_call
+#print axioms SpinelSem.Balas.llDefs_prefix
+#print axioms SpinelSem.Balas.node_ok
+#print axioms SpinelSem.Balas.denoteTop_llDefs
+#print axioms SpinelSem.Balas.llProgram_correct
+#print axioms SpinelSem.Balas.list_length_append_rb
+#print axioms SpinelSem.Balas.descList_reverse
+#print axioms SpinelSem.Balas.ascList_noObj
+#print axioms SpinelSem.Balas.show_reverse_rb
+#print axioms SpinelSem.Balas.linked_list_rb_program
+#print axioms SpinelSem.Balas.fracNorm_spec
+#print axioms SpinelSem.Balas.neg_run
+#print axioms SpinelSem.Balas.gcd_call_fr
+#print axioms SpinelSem.Balas.abs_call
+#print axioms SpinelSem.Balas.AbsFits.fits
+#print axioms SpinelSem.Balas.AbsFits.neg
+#print axioms SpinelSem.Balas.AbsFits.of_le
+#print axioms SpinelSem.Balas.fr_find_init
+#print axioms SpinelSem.Balas.fraction_new
+#print axioms SpinelSem.Balas.fr_find_num
+#print axioms SpinelSem.Balas.fr_find_den
+#print axioms SpinelSem.Balas.fr_find_add
+#print axioms SpinelSem.Balas.fr_find_mul
+#print axioms SpinelSem.Balas.fr_find_show
+#print axioms SpinelSem.Balas.frac_num
+#print axioms SpinelSem.Balas.frac_den
+#print axioms SpinelSem.Balas.dispatch_frac
+#print axioms SpinelSem.Balas.selfVal_frac
+#print axioms SpinelSem.Balas.frac_add
+#print axioms SpinelSem.Balas.frac_mul
+#print axioms SpinelSem.Balas.frac_show
+#print axioms SpinelSem.Balas.fracAdd_spec
+#print axioms SpinelSem.Balas.fracMul_spec
+#print axioms SpinelSem.Balas.frDefs_prefix
+#print axioms SpinelSem.Balas.fraction_ok
+#print axioms SpinelSem.Balas.denoteTop_frDefs
+#print axioms SpinelSem.Balas.fracNorm_le
+#print axioms SpinelSem.Balas.fracNorm_den_ne
+#print axioms SpinelSem.Balas.fraction_add_rb

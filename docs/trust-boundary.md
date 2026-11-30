@@ -64,6 +64,9 @@
 | **`Balas.digits_str_rb`** | digits_str.rb の再帰の `digits_str(n)` は、0 以上の n（Spinel モードは int64 に収まる）で `n.to_s` と同じ文字列を出力する |
 | **`Balas.reverse_rb` / `palindrome_rb` / `palindrome_rb_program`** | palindrome.rb の `reverse(s)` は s を逆にした文字列を返し（改行で始まらない ASCII の s で、そのまま出力）、`palindrome?(s)` は「逆にしても同じか」を出力する |
 | **`Balas.to_s_to_i_rb`** | `puts n.to_s.to_i` は 0 以上の n を出力する |
+| `table_reader` / `dispatch_reader` / `newObj_of_body` / `putsProgram_correct` ほか | 段階3（値オブジェクト、`docs/decisions/2026-11-30-value-object.md`）の仕様の証明の補題（`ObjectLemmas.lean`）。`attr_reader` の呼び出し、`C.new` の結果、`def` とクラスの定義と `puts` 1つのプログラム |
+| **`Balas.list_length_append_rb` / `show_reverse_rb` / `linked_list_rb_program`** | linked_list.rb の不変な連結リスト。`list_length(append(range_list(n), range_list(p)))` は n + p、`show(reverse(range_list(n)))` は 1〜n を順に出力する（Spinel モードは int64 に収まるとき）。ファイル全体の出力は両モードで証明 |
+| **`Balas.fracNorm_spec` / `fracAdd_spec` / `fracMul_spec` / `fraction_add_rb`** | fraction.rb の分数。`Fraction.new(n, d)`・`add`・`mul` の結果はいつも既約で分母は正、値は元の分数・和・積に等しい。`Fraction.new(n1, d1).add(Fraction.new(n2, d2)).show` の出力（Spinel モードは入力の絶対値が 2^31 - 1 以下） |
 
 主張は `Correct.lean`（`docs/decisions/2026-11-29-codegen-theorem-statement.md`、
 `docs/decisions/2026-11-29-general-recursion-dsl.md`）。`RecFn` の2本と `GenFn` の3本（範囲外の定理を含む）は凍結済み（`docs/decisions/2026-11-29-freeze-gen-theorems.md`）。
@@ -76,6 +79,9 @@
 
 段階2（2026-11-30、`docs/decisions/2026-11-30-string.md`）で `Value` と `Expr` に String の構成子を足した。`Correct.lean` の主張の文面は
 変えていないが、全称の主張（`DenoteCorrect` など）はより多くのプログラムについて述べるようになった（強めの方向）。既存の構成子の振る舞いは変えていない。
+
+段階3（2026-11-30、`docs/decisions/2026-11-30-value-object.md`）で `Value`・`Expr`・`TopStmt` に値オブジェクトの構成子を足した。
+`Correct.lean` の主張の文面は変えていない（全称の主張は強めの方向）。凍結していない補題 `puts_run` などには「出力する値がオブジェクトでない」前提を足した。
 
 `DenoteCorrect` / `RunDenoteCorrect` は 2026-11-30 に足した新しい主張（`docs/decisions/2026-11-30-rubym.md`）。既存の主張は変えていない。
 `runProgram` の定義に Spinel の昇格の後処理を足したが、`while` を含まないプログラムでは何もしない（`runProgram_of_noWhile`）ので、
@@ -123,13 +129,22 @@
 - テストプログラム: `string_basic.rb`、`string_to_i.rb`、`string_type_error.rb`、`string_int_type_error.rb`、`string_nil_index.rb` と
   目標プログラム `fizzbuzz.rb`、`digits_str.rb`、`palindrome.rb`
 
+### 意味論の値オブジェクト（docs/decisions/2026-11-30-value-object.md）
+
+- ヒープも同一性もない値 `Value.obj`。継承・再オープン・入れ子のクラス・予約したメソッド名・組み込みのクラス名は扱わない
+- インスタンス変数への代入は initialize の中だけ。initialize の中の `self`、オブジェクト同士の `==`、オブジェクトの `puts` / 式展開、
+  クラスに書いていないメソッドの呼び出しは `outOfModel`
+- **Spinel モードの対象外**: 定義より前の `C.new`（Spinel はコンパイル時にクラスを解決するので NameError にならない）
+- テストプログラム: `object_basic.rb`、`object_arity.rb`、`object_overflow.rb`、`object_undefined_class.rb` と目標プログラム `fraction.rb`、`linked_list.rb`
+
 ### 既知の差分・意味論の対象外（注釈つきで分類）
 
 | 注釈 | 内容 | テストプログラム |
 | --- | --- | --- |
-| `# known-diff: spinel-int64-overflow` | CRuby と Spinel の差分。Spinel は int64 を超えると `RangeError` で exit 1。Lean の Spinel モードはこれを再現する | `fib_acc_92.rb`, `fact_25.rb`, `overflow_after_output.rb`, `div_overflow.rb` |
+| `# known-diff: spinel-int64-overflow` | CRuby と Spinel の差分。Spinel は int64 を超えると `RangeError` で exit 1。Lean の Spinel モードはこれを再現する | `fib_acc_92.rb`, `fact_25.rb`, `overflow_after_output.rb`, `div_overflow.rb`, `object_overflow.rb` |
 | `# known-diff: spinel-to_i-overflow` | `String#to_i` の結果が int64 を超えると、Spinel は `RangeError`（CRuby は多倍長）。Lean の Spinel モードはこれを再現する | `string_to_i_overflow.rb` |
 | `# known-diff: spinel-to_i-0d-prefix` | `"0d12".to_i` は CRuby で 12、Spinel で 0。Lean の Spinel モードは対象外（`lean-out-of-model: spinel` も併記） | `string_to_i_0d.rb` |
+| `# known-diff: spinel-static-class` | 定義より前の `C.new` は CRuby で NameError、Spinel ではコンパイル時に解決されて動く。Lean の Spinel モードは対象外（`lean-out-of-model: spinel` も併記） | `object_undefined_class.rb` |
 | `# lean-out-of-model: spinel` | Lean の Spinel モードでは挙動を定めない | `big_literal.rb`, `while_promote.rb`（Spinel は昇格して CRuby と同じ値）, `while_overflow.rb`（昇格しない形。Spinel は `RangeError` なので `known-diff` も併記） |
 | `# spinel-bug: <reports/ の下書き>` | 見つけた Spinel のバグの回帰用。Spinel が Lean(spinel) とも CRuby とも違うことを期待する（直ったら STALE） | `spinel_bug_call_arg_order.rb`, `spinel_bug_const_divisor.rb`, `spinel_bug_empty_interp.rb`（空の式展開でコンパイラが異常終了） |
 
@@ -141,7 +156,7 @@
 - **CRuby 4.0.4 / Spinel 2026.10.25（2814693f6）** を差分テストの基準にしている。意味論の正しさの根拠はこの二つとの一致
 - **Ruby ソース → 意味論の AST の変換**（2026-11-30 から本命の定理の信頼する基盤。`docs/decisions/2026-11-30-ruby-lift.md`）:
   Prism 1.8.1（CRuby 4.0.4 同梱）、`harness/ast.rb`（Prism → JSON。段階2から文字列リテラルのエスケープの展開（Prism の `unescaped`）と
-  JSON の文字列の読み書きも含む）、`SpinelRun.decodeProgram`（JSON → AST）、
+  JSON の文字列の読み書きも含む。段階3からクラスの定義、レシーバのない呼び出しのうちクラスのメンバーと同じ名前のものを `self.f(...)` に読むこと、組み込みの定数と同じ名前のクラスを読まないことも含む）、`SpinelRun.decodeProgram`（JSON → AST）、
   `spinel-sem lean-src`（AST → `lean/SpinelSem/FromRuby/*.lean` のソース）。
   `fib_rb_*` / `gcd_rb_*` / `Balas.*_rb` の定理は「生成した Lean の AST」についての定理なので、ここが間違うと別のプログラムについて述べていることになる。
   サブセット外の構文は `Unsupported` にするが、変換そのものの正しさは差分テスト（同じ JSON の読み込みを通した AST を CRuby / Spinel と突き合わせる）
