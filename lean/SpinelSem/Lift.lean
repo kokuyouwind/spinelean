@@ -55,7 +55,9 @@ def liftArgs (fn : String) : List Expr → Option GArgs
 end
 
 /-- メソッド定義を `GenFn` に持ち上げる。整形式（`GenFn.WF`）でなければ `none`。 -/
-def liftMethod (d : MethodDef) : Option GenFn := do
+def liftMethod (d : MethodDef) : Option GenFn :=
+  -- `&blk` を受け取るメソッド（段階8）は中間表現にない
+  if d.blockParam.isSome then none else do
   let body ← liftExpr d.name d.body
   let f : GenFn := { name := d.name, params := d.params, body }
   if f.WF then some f else none

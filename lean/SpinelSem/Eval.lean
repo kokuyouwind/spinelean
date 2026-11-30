@@ -489,6 +489,10 @@ def arityError (m : MethodDef) (vs : List Value) : Error :=
 inductive HeapObj where
   | fields : List (String × Value) → HeapObj
   | arr : List Value → HeapObj
+  /-- Proc にとらえられたローカル変数の箱（セル。段階8。docs/decisions/2026-11-30-proc.md） -/
+  | cell : Value → HeapObj
+  /-- Proc（段階8）: lambda か、引数、本体、作った時点の環境（とらえた変数はセルへの参照、ほかに `self` など） -/
+  | proc : Bool → List String → Expr → Env → HeapObj
   deriving Repr, Inhabited
 
 /-- ヒープ。番地はリストの位置で、置いたものは消さない（GC は観測できない）。 -/
@@ -608,6 +612,104 @@ theorem ivarSetO_of_ctor {st : St} {cls : String} {fs : List (String × Value)}
   have hr : curRef st.env = none := by simp [curRef, h]
   simp [ivarSetO, hr, setIvar, h]
 
+/-! ## Proc にとらえられる変数（段階8。docs/decisions/2026-11-30-proc.md）
+
+Proc の本体が参照する外側のローカル変数は、Proc を作る時点でヒープのセル（`HeapObj.cell`）に移し、変数の値を
+セルへの参照 `.ref "%cell" a` にする。とらえられうる変数は `cvar` / `cassign` で読み書きし、セルなら中身を読み書きする。
+セルへの参照は変数の値の中にだけあり、`cvar` が中身を読むので、Ruby の値としては外に出ない。 -/
+
+/-- セルへの参照なら中身、そうでなければそのままの値。 -/
+def cellRead (h : Heap) : Value → Value
+  | .ref "%cell" a =>
+    match h[a]? with
+    | some (.cell v) => v
+    | _ => .nil
+  | v => v
+
+@[simp] theorem cellRead_int (h : Heap) (n : Int) : cellRead h (.int n) = .int n := rfl
+@[simp] theorem cellRead_bool (h : Heap) (b : Bool) : cellRead h (.bool b) = .bool b := rfl
+@[simp] theorem cellRead_nil (h : Heap) : cellRead h .nil = .nil := rfl
+@[simp] theorem cellRead_str (h : Heap) (s : String) : cellRead h (.str s) = .str s := rfl
+@[simp] theorem cellRead_obj (h : Heap) (c : String) (fs : List (String × Value)) : cellRead h (.obj c fs) = .obj c fs := rfl
+@[simp] theorem cellRead_float (h : Heap) (f : Float.Model) : cellRead h (.float f) = .float f := rfl
+
+/-- `cvar x` の結果。 -/
+def cvarO (st : St) (x : String) : Outcome Value := (.ok (cellRead st.heap (st.env.lookup x)), st)
+
+/-- `cassign x v` の結果: 変数がセルなら中身を書き換え、そうでなければふつうの代入。 -/
+def cassignO (st : St) (x : String) (v : Value) : Outcome Value :=
+  match st.env.lookup x with
+  | .ref "%cell" a => (.ok v, st.setHeap a (.cell v))
+  | _ => (.ok v, { st with env := st.env.set x v })
+
+/-- 変数 `x` をセルにする（すでにセルならそのまま。未代入なら nil のセル）。 -/
+def ensureCell (st : St) (x : String) : St :=
+  match st.env.lookup x with
+  | .ref "%cell" _ => st
+  | v => { st with heap := st.heap ++ [.cell v], env := st.env.set x (.ref "%cell" st.heap.length) }
+
+def ensureCells (st : St) (cs : List String) : St := cs.foldl ensureCell st
+
+/-- Proc の環境: `self`（と、ヒープに置くクラスの initialize の中なら作りかけのオブジェクト）と、とらえる変数。
+ブロックの印（`blockMarker`）は入れない（Proc の本体の `yield` と `block_given?` は `harness/ast.rb` が読まない）。 -/
+def procEnv (env : Env) (cs : List String) : Env :=
+  (match List.lookup selfKey env with | some v => [(selfKey, v)] | none => []) ++
+  (match List.lookup ctorKey env with | some v => [(ctorKey, v)] | none => []) ++
+  cs.map (fun x => (x, env.lookup x))
+
+/-- Proc を作る（`proc { }`・`lambda { }`）。とらえる変数 `cs` をセルにしてから、環境ごとヒープに置く。
+値オブジェクトの initialize の中（作りかけのオブジェクトが値で、Proc から書き換えられない）では意味論の対象外。 -/
+def procLitO (lam : Bool) (ps cs : List String) (body : Expr) (st : St) : Outcome Value :=
+  match List.lookup ctorKey st.env with
+  | some (.obj _ _) => (.error (.outOfModel "a proc inside initialize of a value object"), st)
+  | _ =>
+    let st1 := ensureCells st cs
+    allocO "Proc" (.proc lam ps body (procEnv st1.env cs)) st1
+
+/-- ブロックの引数を束縛する（引数より値が少なければ nil、多ければ捨てる）。 -/
+def bindParams (env : Env) : List String → List Value → Env
+  | [], _ => env
+  | p :: ps, vs => bindParams (env.set p (vs.headD .nil)) ps vs.tail
+
+/-- ブロックの中だけの変数 `ls` を、呼び出し前の環境 `saved` の状態に戻す（なかったものは消す）。 -/
+def restoreVars (saved : Env) : List String → Env → Env
+  | [], env => env
+  | x :: xs, env =>
+    restoreVars saved xs
+      (match List.lookup x saved with
+       | some v => env.set x v
+       | none => env.filter (·.1 != x))
+
+/-- ブロックの本体（か while の本体）の結果 `x` を場合分けする（段階7）: 正常に終わったか `next v` なら `k v`、
+`break v` なら `kb v`、それ以外の失敗はそのまま。 -/
+def handleO (x : Outcome Value) (k kb : Value → St → Outcome Value) : Outcome Value :=
+  match x with
+  | (.ok v, s) => k v s
+  | (.error (.next v), s) => k v s
+  | (.error (.brk v), s) => kb v s
+  | (.error e, s) => (.error e, s)
+
+@[simp] theorem handleO_ok (v : Value) (s : St) (k kb : Value → St → Outcome Value) : handleO (.ok v, s) k kb = k v s := rfl
+@[simp] theorem handleO_next (v : Value) (s : St) (k kb : Value → St → Outcome Value) :
+    handleO (.error (.next v), s) k kb = k v s := rfl
+@[simp] theorem handleO_brk (v : Value) (s : St) (k kb : Value → St → Outcome Value) :
+    handleO (.error (.brk v), s) k kb = kb v s := rfl
+@[simp] theorem handleO_exc (c m : String) (s : St) (k kb : Value → St → Outcome Value) :
+    handleO (.error (.exc c m), s) k kb = (.error (.exc c m), s) := rfl
+@[simp] theorem handleO_outOfFuel (s : St) (k kb : Value → St → Outcome Value) :
+    handleO (.error .outOfFuel, s) k kb = (.error .outOfFuel, s) := rfl
+@[simp] theorem handleO_outOfModel (m : String) (s : St) (k kb : Value → St → Outcome Value) :
+    handleO (.error (.outOfModel m), s) k kb = (.error (.outOfModel m), s) := rfl
+@[simp] theorem handleO_brkOut (d : Nat) (v : Value) (s : St) (k kb : Value → St → Outcome Value) :
+    handleO (.error (.brkOut d v), s) k kb = (.error (.brkOut d v), s) := rfl
+
+/-- `yield` の引数を、ブロックの引数に束ねる値の並びにする。配列を1つだけ渡し、ブロックの引数が2つ以上なら、
+配列の要素に分解する（Ruby の Proc と同じ。CRuby も Spinel も同じことを 2026-11-30 に確認）。 -/
+def yieldArgs (ps : List String) (ws : List Value) (h : Heap) : List Value :=
+  match ws with
+  | [.ref "Array" a] => if 2 ≤ ps.length then (arrGet h a).getD ws else ws
+  | _ => ws
+
 /-- ブロックを渡されたメソッドの中で、ブロックがあることを示すローカル変数の名前（段階5。Ruby のローカル変数の名前にならない）。 -/
 def blockMarker : String := "%block"
 
@@ -633,16 +735,82 @@ def invokeBlockO (mode : IntMode) (ms : Methods) (run : MethodDef → St → Out
     else
       (.error (arityError m vs), st)
 
+/-- Proc を呼ぶときに、呼び出し先として使う名前（段階8。`%` は Ruby のメソッド名に入らない）。
+`p.call(vs)` は、この名前で `p :: vs` を引数にして呼ぶ。 -/
+def procCallName : String := "%call"
+
+/-- Proc を `&p` で渡してメソッド `g` を呼ぶときに、呼び出し先として使う名前（段階8）。 -/
+def procArgName (g : String) : String := g ++ "&proc"
+
+/-- 名前 `f` が `procArgName g` の形で、`g` がメソッド表にあれば、その `g`（`blockTarget?` と同じ作り）。 -/
+def procArgTarget? (ms : Methods) (f : String) : Option String :=
+  (List.find? (fun (m : MethodDef) => procArgName m.name == f) ms).map (·.name)
+
+/-- lambda の引数の数が合わないときの ArgumentError。 -/
+def procArityError (ps : List String) (ws : List Value) : Error :=
+  .exc "ArgumentError" s!"wrong number of arguments (given {ws.length}, expected {ps.length})"
+
+/-- Proc の本体の `break`（Ruby では LocalJumpError か、`&blk` で渡したブロックならそれを渡した呼び出しから抜ける）。 -/
+def procBreakError : Error := .outOfModel "break in a proc (not a lambda)"
+
+/-- Proc を呼ぶ（段階8）。`vs` の先頭が Proc。作った時点の環境に引数を束縛して本体を実行し、呼び出しの後はローカル変数と
+`frames` を元に戻す（とらえた変数の書き換えはセルに残る）。
+- proc: 引数の数が合わなければ足りない分は nil、多い分は捨てる。配列1つで引数が2つ以上なら分解する（`yieldArgs`）
+- lambda: 引数の数が合わなければ ArgumentError
+- 本体の `next v` は Proc の値を v にする。`break v` は lambda なら値 v で戻り、proc なら意味論の対象外 -/
+def invokeProcO (run : MethodDef → St → Outcome Value) (vs : List Value) (st : St) : Outcome Value :=
+  match vs with
+  | .ref _ a :: ws =>
+    match st.heap[a]? with
+    | some (.proc lam ps body env) =>
+      if lam && ps.length != ws.length then (.error (procArityError ps ws), st)
+      else
+        handleO (run { name := procCallName, params := ps, body }
+            { st with env := bindParams env ps (if lam then ws else yieldArgs ps ws st.heap) })
+          (fun v s => (.ok v, { s with env := st.env, frames := st.frames }))
+          (fun v s => if lam then (.ok v, { s with env := st.env, frames := st.frames }) else (.error procBreakError, s))
+    | _ => (.error danglingError, st)
+  | _ => (.error danglingError, st)
+
+/-- `&p` で渡すものとして意味論が扱う値: Proc か nil（`f(&nil)` はブロックなし）。 -/
+def procArgOk : Value → Bool
+  | .ref "Proc" _ => true
+  | .nil => true
+  | _ => false
+
+/-- Proc を `&blk` の引数に渡してメソッド `g` を呼ぶ（段階8）。`vs` の先頭が渡すもの。`g` が `&blk` を受け取らないメソッド
+（`yield` で呼ぶメソッド）なら意味論の対象外。 -/
+def invokeProcArgO (mode : IntMode) (ms : Methods) (run : MethodDef → St → Outcome Value) (g : String) (vs : List Value)
+    (st : St) : Outcome Value :=
+  match ms.find? g, vs with
+  | some m, pv :: ws =>
+    match m.blockParam with
+    | some b =>
+      if procArgOk pv then
+        if m.params.length = ws.length then
+          match run m { st with env := (b, pv) :: m.params.zip ws } with
+          | (.ok v, st2) => (.ok v, { st2 with env := st.env, frames := st.frames })
+          | (.error e, st2) => (.error e, st2)
+        else (.error (arityError m ws), st)
+      else (.error (.outOfModel "passing a non-Proc value with &"), st)
+    | none => (.error (.outOfModel "passing a Proc with & to a method without a &block parameter"), st)
+  | none, _ => (.error (missingMethod mode g), st)
+  | some _, [] => (.error danglingError, st)
+
 /-- メソッド表 `ms` の中のメソッドを呼ぶ。本体は `run m` で実行し、呼び出しの後はローカル変数（と段階5の `frames`）を元に戻す。
 引数の数が合わなければ ArgumentError、見つからなければ `missingMethod`。
-名前が `blockName g` の形なら、ブロックを渡して `g` を呼ぶ（`invokeBlockO`。段階5）。 -/
+名前が `blockName g` の形なら、ブロックを渡して `g` を呼ぶ（`invokeBlockO`。段階5）。
+名前が `procArgName g` の形なら Proc を `&blk` に渡して `g` を呼び（`invokeProcArgO`）、`procCallName` なら Proc を呼ぶ（`invokeProcO`。段階8）。 -/
 def invokeO (mode : IntMode) (ms : Methods) (run : MethodDef → St → Outcome Value) (f : String) (vs : List Value)
     (st : St) : Outcome Value :=
   match ms.find? f with
   | none =>
     match blockTarget? ms f with
     | some g => invokeBlockO mode ms run g vs st
-    | none => (.error (missingMethod mode f), st)
+    | none =>
+      match procArgTarget? ms f with
+      | some g => invokeProcArgO mode ms run g vs st
+      | none => if f = procCallName then invokeProcO run vs st else (.error (missingMethod mode f), st)
   | some m =>
     if m.params.length = vs.length then
       match run m { st with env := m.params.zip vs } with
@@ -669,6 +837,10 @@ def dispatchO (mode : IntMode) (inv : String → List Value → St → Outcome V
     else if f = "initialize" then (.error initPrivate, st) else inv (methodKey c f) (v :: vs) st
   | .ref c a =>
     if c = "Array" then arraySendO a f vs st
+    else if c = "Proc" then
+      -- Proc のメソッドは `call` だけ（段階8）
+      if f = "call" then inv procCallName (v :: vs) st
+      else (.error (.outOfModel s!"Proc#{f} is not in the semantics"), st)
     else if f = "initialize" then (.error initPrivate, st) else inv (methodKey c f) (v :: vs) st
   | _ => liftE st (evalSend mode v f vs)
 
@@ -709,43 +881,6 @@ def interpO (vs : List Value) (st : St) : Outcome Value :=
 
 ブロックは呼び出しの外に出ない（Proc にならない）ので、呼び出した側のローカル変数の上で本体を実行する。
 ブロックの引数とブロックの中だけの変数（`ls`、Prism が決める）は、本体の後で呼び出し前の状態に戻す。 -/
-
-/-- ブロックの引数を束縛する（引数より値が少なければ nil、多ければ捨てる）。 -/
-def bindParams (env : Env) : List String → List Value → Env
-  | [], _ => env
-  | p :: ps, vs => bindParams (env.set p (vs.headD .nil)) ps vs.tail
-
-/-- ブロックの中だけの変数 `ls` を、呼び出し前の環境 `saved` の状態に戻す（なかったものは消す）。 -/
-def restoreVars (saved : Env) : List String → Env → Env
-  | [], env => env
-  | x :: xs, env =>
-    restoreVars saved xs
-      (match List.lookup x saved with
-       | some v => env.set x v
-       | none => env.filter (·.1 != x))
-
-/-- ブロックの本体（か while の本体）の結果 `x` を場合分けする（段階7）: 正常に終わったか `next v` なら `k v`、
-`break v` なら `kb v`、それ以外の失敗はそのまま。 -/
-def handleO (x : Outcome Value) (k kb : Value → St → Outcome Value) : Outcome Value :=
-  match x with
-  | (.ok v, s) => k v s
-  | (.error (.next v), s) => k v s
-  | (.error (.brk v), s) => kb v s
-  | (.error e, s) => (.error e, s)
-
-@[simp] theorem handleO_ok (v : Value) (s : St) (k kb : Value → St → Outcome Value) : handleO (.ok v, s) k kb = k v s := rfl
-@[simp] theorem handleO_next (v : Value) (s : St) (k kb : Value → St → Outcome Value) :
-    handleO (.error (.next v), s) k kb = k v s := rfl
-@[simp] theorem handleO_brk (v : Value) (s : St) (k kb : Value → St → Outcome Value) :
-    handleO (.error (.brk v), s) k kb = kb v s := rfl
-@[simp] theorem handleO_exc (c m : String) (s : St) (k kb : Value → St → Outcome Value) :
-    handleO (.error (.exc c m), s) k kb = (.error (.exc c m), s) := rfl
-@[simp] theorem handleO_outOfFuel (s : St) (k kb : Value → St → Outcome Value) :
-    handleO (.error .outOfFuel, s) k kb = (.error .outOfFuel, s) := rfl
-@[simp] theorem handleO_outOfModel (m : String) (s : St) (k kb : Value → St → Outcome Value) :
-    handleO (.error (.outOfModel m), s) k kb = (.error (.outOfModel m), s) := rfl
-@[simp] theorem handleO_brkOut (d : Nat) (v : Value) (s : St) (k kb : Value → St → Outcome Value) :
-    handleO (.error (.brkOut d v), s) k kb = (.error (.brkOut d v), s) := rfl
 
 /-- ブロックを1回呼ぶ。引数を束縛して本体 `run` を実行し、ブロックの中だけの変数を戻す。
 引数が2つ以上のブロックは、配列の分解（`|a, b|`）が絡むので意味論の対象外。
@@ -833,13 +968,6 @@ def yieldO (blk : Option Blk) (vs : List Value) (st : St) : Outcome Value :=
     | some b => b vs st
     | none => (.error danglingError, st)
 
-/-- `yield` の引数を、ブロックの引数に束ねる値の並びにする。配列を1つだけ渡し、ブロックの引数が2つ以上なら、
-配列の要素に分解する（Ruby の Proc と同じ。CRuby も Spinel も同じことを 2026-11-30 に確認）。 -/
-def yieldArgs (ps : List String) (ws : List Value) (h : Heap) : List Value :=
-  match ws with
-  | [.ref "Array" a] => if 2 ≤ ps.length then (arrGet h a).getD ws else ws
-  | _ => ws
-
 /-- `yield` で呼ばれるブロック。呼び出し元のローカル変数（`frames` の先頭）に引数を束縛して本体 `run` を実行し、
 ブロックの中だけの変数を戻して `frames` に書き戻す。引数の数が合わなければ、足りない分は nil、多い分は捨てる
 （Ruby の Proc と同じ。配列1つの分解は `yieldArgs`）。 -/
@@ -877,6 +1005,17 @@ def blockDispatchO (inv : String → List Value → St → Outcome Value) (built
     if c = "Array" then blockSendO builtin bound v f vs st
     else if f = "initialize" then (.error initPrivate, st) else callBlockO (inv (blockName (methodKey c f)) (v :: vs)) st
   | _ => blockSendO builtin bound v f vs st
+
+/-- Proc を `&` で渡す、レシーバつきの呼び出し `v.f(vs, &pv)`（段階8）。ユーザー定義のクラスのオブジェクトなら、
+`C#f` を `procArgName` の名前で呼ぶ（`inv`。渡すもの、レシーバ、引数の順）。組み込みのメソッドに渡すのは意味論の対象外。 -/
+def procDispatchO (inv : String → List Value → St → Outcome Value) (v : Value) (f : String) (vs : List Value) (pv : Value)
+    (st : St) : Outcome Value :=
+  match v with
+  | .obj c _ => if f = "initialize" then (.error initPrivate, st) else inv (procArgName (methodKey c f)) (pv :: v :: vs) st
+  | .ref c _ =>
+    if c = "Array" ∨ c = "Proc" then (.error (.outOfModel s!"passing a Proc with & to {c}#{f}"), st)
+    else if f = "initialize" then (.error initPrivate, st) else inv (procArgName (methodKey c f)) (pv :: v :: vs) st
+  | _ => (.error (.outOfModel s!"passing a Proc with & to {v.className}#{f}"), st)
 
 mutual
 /-- fuel 付きの big-step 評価器。fuel が尽きたら `Error.outOfFuel`。
@@ -988,6 +1127,30 @@ def eval (mode : IntMode) (ms : Methods) : Nat → Expr → St → (blk : Option
         (fun m s' => eval mode ms fuel m.body s' (some (yieldBlkO ps ls (fun s'' => eval mode ms fuel body s'' blk))))
         (blockName f) vs) st1
     | (.error e, st1) => (.error e, st1)
+  | _ + 1, .cvar x, st, _ => cvarO st x
+  | fuel + 1, .cassign x e, st, blk =>
+    match eval mode ms fuel e st blk with
+    | (.ok v, st') => cassignO st' x v
+    | r => r
+  | _ + 1, .procLit lam ps cs body, st, _ => procLitO lam ps cs body st
+  | fuel + 1, .callProc f args pe, st, blk =>
+    match evalArgs mode ms fuel args st blk with
+    | (.ok vs, st1) =>
+      match eval mode ms fuel pe st1 blk with
+      | (.ok pv, st2) => invokeO mode ms (fun m s => eval mode ms fuel m.body s blk) (procArgName f) (pv :: vs) st2
+      | r => r
+    | (.error e, st1) => (.error e, st1)
+  | fuel + 1, .sendProc r f args pe, st, blk =>
+    match eval mode ms fuel r st blk with
+    | (.ok v, st1) =>
+      match evalArgs mode ms fuel args st1 blk with
+      | (.ok vs, st2) =>
+        match eval mode ms fuel pe st2 blk with
+        | (.ok pv, st3) =>
+          procDispatchO (fun g ws s => invokeO mode ms (fun m s' => eval mode ms fuel m.body s' blk) g ws s) v f vs pv st3
+        | r => r
+      | (.error e, st2) => (.error e, st2)
+    | r => r
 
 /-- 引数を左から順に評価する。 -/
 def evalArgs (mode : IntMode) (ms : Methods) : Nat → List Expr → St → (blk : Option Blk := none) → Outcome (List Value)
@@ -1049,8 +1212,9 @@ def ClassMember.toMethod (c : String) : ClassMember → MethodDef
   | .reader x => { name := methodKey c x, params := [selfKey], body := .ivar ("@" ++ x) }
   | .writer x => { name := methodKey c (x ++ "="), params := [selfKey, writerArg], body := .ivarSet ("@" ++ x) (.var writerArg) }
   | .defn m =>
-    if m.name = "initialize" then { name := ctorName c, params := ctorKey :: m.params, body := .seq m.body (.var ctorKey) }
-    else { name := methodKey c m.name, params := selfKey :: m.params, body := m.body }
+    if m.name = "initialize" then
+      { name := ctorName c, params := ctorKey :: m.params, body := .seq m.body (.var ctorKey), blockParam := m.blockParam }
+    else { name := methodKey c m.name, params := selfKey :: m.params, body := m.body, blockParam := m.blockParam }
 
 def ClassMember.isInit : ClassMember → Bool
   | .defn m => m.name == "initialize"
@@ -1071,6 +1235,11 @@ def Expr.hasIvarSet : Expr → Bool
   | .blockGiven => false
   | .next e | .brk e => e.hasIvarSet
   | .callBlock _ args _ _ body => Expr.hasIvarSetList args || body.hasIvarSet
+  | .cvar _ => false
+  | .cassign _ e => e.hasIvarSet
+  | .procLit _ _ _ body => body.hasIvarSet
+  | .callProc _ args pe => Expr.hasIvarSetList args || pe.hasIvarSet
+  | .sendProc r _ args pe => r.hasIvarSet || Expr.hasIvarSetList args || pe.hasIvarSet
 
 def Expr.hasIvarSetList : List Expr → Bool
   | [] => false
@@ -1135,6 +1304,12 @@ def Expr.hasWhile : Expr → Bool
   | .callBlock _ _ _ _ _ => true
   | .blockGiven => false
   | .next e | .brk e => e.hasWhile
+  -- Proc もブロックと同じに扱う（段階8）
+  | .cvar _ => false
+  | .cassign _ e => e.hasWhile
+  | .procLit _ _ _ _ => true
+  | .callProc _ _ _ => true
+  | .sendProc _ _ _ _ => true
 
 def Expr.hasWhileList : List Expr → Bool
   | [] => false

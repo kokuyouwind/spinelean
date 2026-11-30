@@ -53,6 +53,12 @@ partial def Expr.toRuby : Expr → String
   | .brk e => s!"(break ({e.toRuby}))"
   | .callBlock f args ps _ body =>
     s!"{f}({", ".intercalate (args.map Expr.toRuby)}) \{ |{", ".intercalate ps}| {body.toRuby} }"
+  | .cvar x => x
+  | .cassign x e => s!"({x} = {e.toRuby})"
+  | .procLit lam ps _ body =>
+    s!"{if lam then "lambda" else "proc"} \{ |{", ".intercalate ps}| {body.toRuby} }"
+  | .callProc f args pe => s!"{f}({", ".intercalate ((args.map Expr.toRuby) ++ ["&" ++ pe.toRuby])})"
+  | .sendProc r f args pe => s!"{r.toRuby}.{f}({", ".intercalate ((args.map Expr.toRuby) ++ ["&" ++ pe.toRuby])})"
 where
   /-- 式展開の部分。リテラルはそのまま、それ以外は `#{...}` で囲む。 -/
   interpPart : Expr → String

@@ -35,6 +35,7 @@ TARGETS = {
   "tests/programs/stats.rb" => "Stats",
   "tests/programs/newton_sqrt.rb" => "NewtonSqrt",
   "tests/programs/search_break.rb" => "SearchBreak",
+  "tests/programs/closure_counter.rb" => "ClosureCounter",
 }.freeze
 
 check = ARGV.delete("--check")

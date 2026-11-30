@@ -188,6 +188,24 @@ def breakM (v : Value) : RubyM Value := RubyM.throw (.brk v)
 def callBlockM (call : Callee) (f : String) (vs : List Value) (blk : Block) : RubyM Value := fun c st =>
   callBlockO (call (blockName f) vs { c with blk := some (yieldBlkO blk.ps blk.ls (blk.body c)) }) st
 
+/-! ## Proc（段階8。docs/decisions/2026-11-30-proc.md） -/
+
+/-- Proc にとらえられうるローカル変数を読む（セルなら中身）。 -/
+def cvar (x : String) : RubyM Value := fun _ st => cvarO st x
+
+/-- Proc にとらえられうるローカル変数に代入する（セルなら中身を書き換える）。 -/
+def cassign (x : String) (v : Value) : RubyM Value := fun _ st => cassignO st x v
+
+/-- `proc { |ps| body }`（`lam` なら lambda）。本体は意味論の AST のままヒープに置き、呼ぶとき（`call`）に翻訳する。 -/
+def procM (lam : Bool) (ps cs : List String) (body : Expr) : RubyM Value := fun _ st => procLitO lam ps cs body st
+
+/-- トップレベルのメソッドに Proc を `&` で渡す呼び出し `f(vs, &pv)`。 -/
+def callProcM (call : Callee) (f : String) (vs : List Value) (pv : Value) : RubyM Value := call (procArgName f) (pv :: vs)
+
+/-- レシーバつきの、Proc を `&` で渡す呼び出し `v.f(vs, &pv)`。 -/
+def sendProcM (call : Callee) (v : Value) (f : String) (vs : List Value) (pv : Value) : RubyM Value := fun c st =>
+  procDispatchO (fun g ws s => call g ws c s) v f vs pv st
+
 /-! ## 翻訳: Ruby の AST → RubyM の Lean のコード -/
 
 mutual
@@ -222,6 +240,11 @@ def denote (call : Callee) : Expr → RubyM Value
   | .brk e => do breakM (← denote call e)
   | .callBlock f args ps ls body => do
     callBlockM call f (← denoteArgs call args) (blockM ps ls (denote call body))
+  | .cvar x => cvar x
+  | .cassign x e => do cassign x (← denote call e)
+  | .procLit lam ps cs body => procM lam ps cs body
+  | .callProc f args pe => do callProcM call f (← denoteArgs call args) (← denote call pe)
+  | .sendProc r f args pe => do sendProcM call (← denote call r) f (← denoteArgs call args) (← denote call pe)
 
 /-- 引数を左から順に翻訳する。 -/
 def denoteArgs (call : Callee) : List Expr → RubyM (List Value)

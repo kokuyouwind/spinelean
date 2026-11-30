@@ -77,6 +77,8 @@
 | **`FloatEx.average_call` / `variance_call` / `stats_rb_program`** | stats.rb の `average(xs)` は整数の和を Float にして要素数で割った値、`variance(xs)` は平均との差の2乗を順に足して要素数で割った値を返す（途中の和が Integer の範囲に収まるとき）。ファイル全体の出力は両モードで証明 |
 | `callBlockO_brkOut` / `yieldBlkO_brk` / `yieldBlkO_ok` / `table_block_call_error` / `whileM_of_inv'` / `handleO_error_other` ほか | 段階7（block_given?・next・break、`docs/decisions/2026-11-30-block-control.md`）の仕様の証明の補題（`BlockCtlLemmas.lean`）。`break` が `brkOut` になってブロックを渡した呼び出しで値になること、本体が途中で止まる while の不変条件 |
 | **`BlockCtl.each_below_run` / `index_of_found` / `index_of_missing` / `sum_below_block` / `sum_below_plain` / `odd_sum_spec` / `search_break_rb_program`** | search_break.rb。`each_below` はブロックについての不変条件から結果を出す高階の仕様（ブロックが途中で `break` などで止まる場合を含む）、`index_of` は `break` で探索をやめて最初の位置か nil を返す、`sum_below` は `block_given?` でブロックの値の和か `0 + ... + (n - 1)` を返す、`odd_sum` は `next` で偶数を飛ばした和。ファイル全体の出力は両モードで証明 |
+| `table_proc_call` / `table_lambda_call` / `table_procArg_call` / `dispatch_proc` / `cassign_cell` / `cellRead_cell` ほか | 段階8（Proc、`docs/decisions/2026-11-30-proc.md`）の仕様の証明の補題（`ProcLemmas.lean`）。Proc の呼び出しを、Proc の環境に引数を束縛した本体の実行に書き換える。`&blk` を受け取るメソッドの呼び出し。とらえられる変数（セル）の読み書き |
+| **`ProcEx.make_counter_run` / `inc_call` / `get_call` / `counter_shared` / `apply_each_run` / `apply_each_inc` / `closure_counter_rb_program`** | closure_counter.rb。`make_counter(s)` はセル1つとそれを参照する2つの Proc を作り、**`inc` を `ds` の順に呼んだ後の `get` は `s + ds.sum`**（2つのクロージャが変数を参照で共有する）。`apply_each(xs, &f)` は Proc を要素ごとに呼ぶ高階の仕様で、`&inc` を渡すとカウンタに和を足す（途中の和が Integer の範囲に収まるとき）。ファイル全体の出力は両モードで証明 |
 | **`Heap.stack_new` / `stack_push` / `stack_pop` / `stack_peek` / `stack_empty` / `stack_size` / `stack_sum` / `stack_rb_program`** | stack.rb の `Stack`（配列を中に持つ、ヒープに置くクラス）。各メソッドはリストの操作どおりに動き、スタックの2つの番地以外を変えない。ファイル全体の出力は両モードで証明 |
 
 主張は `Correct.lean`（`docs/decisions/2026-11-29-codegen-theorem-statement.md`、
@@ -107,6 +109,12 @@
 段階7（2026-11-30、`docs/decisions/2026-11-30-block-control.md`）で `Expr` に `block_given?`・`next`・`break`・トップレベルのメソッドへのブロックつきの呼び出しを、
 `Error` に `next`・`brk`・`brkOut` を足した。`Correct.lean` の主張の文面は変えていない（全称の主張は強めの方向）。ブロックの本体・組み込みのブロック・while・
 `yieldBlkO`・`callBlockO` は新しい合図が来たときだけ振る舞いが変わり、段階6までのプログラムでは同じ。凍結していない補題 `yieldBlkO_cons` の右辺を `handleO` の形に書き直した。
+
+段階8（2026-11-30、`docs/decisions/2026-11-30-proc.md`）で `Expr` に `cvar`・`cassign`・`procLit`・`callProc`・`sendProc` を、`HeapObj` に `cell`・`proc` を、
+`MethodDef` に省略できる `blockParam`（既定 `none`）を足した。`Correct.lean` の主張の文面は変えていない（全称の主張は強めの方向）。既存の定義のうち
+`invokeO`（名前がメソッド表にも `blockName` にもないときに `procArgName`・`procCallName` を見る）と `dispatchO`（クラス `"Proc"` の参照の `call`）は、
+段階7までのプログラムでは作れない名前と値のときだけ振る舞いが変わる。`liftMethod` は `blockParam` を持つメソッドを持ち上げない（`liftMethod_sound` の主張は同じ）。
+凍結していない補題 `dispatch_ref`（`HeapLemmas.lean`）に「クラスが `"Proc"` でない」前提を足した（使っている所はない）。
 
 `DenoteCorrect` / `RunDenoteCorrect` は 2026-11-30 に足した新しい主張（`docs/decisions/2026-11-30-rubym.md`）。既存の主張は変えていない。
 `runProgram` の定義に Spinel の昇格の後処理を足したが、`while` を含まないプログラムでは何もしない（`runProgram_of_noWhile`）ので、
@@ -189,6 +197,21 @@
 - `yield` で呼ばれたブロックの `break` の行き先は `frames` の長さで決める（意味論の設計。差分テストで確かめた）
 - テストプログラム: `block_control.rb`、`block_nested_break.rb`、`block_given_top.rb` と目標プログラム `search_break.rb`
 
+### 意味論の Proc（docs/decisions/2026-11-30-proc.md）
+
+- `proc { }`・`lambda { }`・`Proc.new { }`・`->(x) { }`、`p.call(...)`、`def m(&blk)`、`m(args) { ... }`（`m` が `&blk` を受け取るとき）、`m(args, &p)`。
+  Proc の本体が参照する外側の変数は、Proc を作る時点でヒープのセルに移す（とらえられる変数は `harness/ast.rb` が Prism の depth から決める）
+- **CRuby と Spinel で一致を確かめたこと**（2026-11-30）: 変数を参照でとらえること（作った後の代入も見える、2つの Proc が同じ変数を共有する、
+  メソッドから返した Proc がメソッドの変数を持ち続ける、`times` のブロックの引数は回ごとに別の変数、while の中の変数は1つ）、proc の引数の数のゆるさと配列1つの分解、
+  lambda の引数の数の ArgumentError、`next` で Proc の値を返すこと、lambda の `break`、`&blk` の受け渡し、インスタンス変数を読み書きする Proc
+- **意味論の対象外**: proc の `break`（CRuby・Spinel とも LocalJumpError か、`&blk` で渡したブロックなら呼び出しから抜ける）、`nil.call`、
+  Proc の `call` 以外のメソッド、組み込みのメソッド（`each` など）に `&p` で渡すこと、値オブジェクトの initialize の中で Proc を作ること
+- **読まないもの**（`harness/ast.rb` が `Unsupported`）: Proc の本体の `yield` と `block_given?`、`&blk` を受け取るメソッドの `yield` と `block_given?`、
+  名前のない `&`
+- **CRuby と Spinel の差**: Proc / lambda の本体の `block_given?` は、CRuby では外側のメソッドのブロックの有無、Spinel ではいつも false
+  （`reports/2026-11-30-block-given-in-proc.md`。BalasRuby は読まないので、テストプログラムには入れていない）
+- テストプログラム: `proc_basic.rb`、`proc_lambda_arity.rb`、`proc_object.rb` と目標プログラム `closure_counter.rb`
+
 ### 意味論の Float（docs/decisions/2026-11-30-float.md）
 
 - 値は Lean のコアの IEEE 754 binary64 の論理モデル `Float.Model`（`@[extern]` を使わない定義）。両モードで同じ（Spinel モードでも Float はあふれず Infinity）
@@ -225,7 +248,8 @@
   Prism 1.8.1（CRuby 4.0.4 同梱）、`harness/ast.rb`（Prism → JSON。段階2から文字列リテラルのエスケープの展開（Prism の `unescaped`）と
   JSON の文字列の読み書きも含む。段階3からクラスの定義、レシーバのない呼び出しのうちクラスのメンバーと同じ名前のものを `self.f(...)` に読むこと、組み込みの定数と同じ名前のクラスを読まないことも含む。段階4から配列リテラル、`attr_writer` / `attr_accessor`、ブロックの引数と Prism が決めるブロックの中だけの変数も含む。段階5から `yield` と、クラスのメソッドへのブロックつきの呼び出しも含む。段階6から Float のリテラルのソースを仮数と指数に分けること
   （CRuby がそれを読んだ値と Prism の値の一致を毎回確かめる）と、`to_f`・`floor`・`ceil`・`round` の呼び出しも含む。段階7から `block_given?`、`next` / `break`（ブロックと while の中かどうかの判定を含む）、
-  トップレベルのメソッドへのブロックつきの呼び出しも含む）、`SpinelRun.decodeProgram`（JSON → AST）、
+  トップレベルのメソッドへのブロックつきの呼び出しも含む。段階8から Proc を作るブロックと `&blk`・`&p`、
+  **Proc にとらえられる変数の判定（Prism の depth から、どの変数をセルで読み書きするか、Proc ごとにどの変数をとらえるか）** も含む）、`SpinelRun.decodeProgram`（JSON → AST）、
   `spinel-sem lean-src`（AST → `lean/SpinelSem/FromRuby/*.lean` のソース）。
   `fib_rb_*` / `gcd_rb_*` / `Balas.*_rb` の定理は「生成した Lean の AST」についての定理なので、ここが間違うと別のプログラムについて述べていることになる。
   サブセット外の構文は `Unsupported` にするが、変換そのものの正しさは差分テスト（同じ JSON の読み込みを通した AST を CRuby / Spinel と突き合わせる）
