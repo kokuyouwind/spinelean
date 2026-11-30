@@ -378,6 +378,23 @@ theorem gen_codegen_range_error_spinel : GenCodegenRangeErrorSpinel := by
     | some w => exact absurd ⟨hxs, k, by simp [h]⟩ hnot
   exact f.runProgram_raises hwf hlits xs hl (fun x hx => by simp [chkM, chk, hxs x hx]) hk hs
 
+/-! ## 統一版の境界の定理 -/
+
+/-- 範囲の制限に収まるなら `gen_codegen_correct`、収まらないなら `gen_codegen_range_error_spinel`
+（CRuby モードは常に前者）。 -/
+theorem gen_codegen_exact : GenCodegenExact := by
+  intro f xs v m hwf hl hlits hxs hd
+  by_cases hr : f.InRangeIn m xs
+  · obtain ⟨N, hN⟩ := gen_codegen_correct f xs v m hwf hl hd hr
+    exact ⟨N, fun fuel hf => ⟨fun _ => hN fuel hf, fun h => absurd hr h⟩⟩
+  · cases m with
+    | cruby => exact absurd trivial hr
+    | spinel =>
+      obtain ⟨N, hN⟩ := gen_codegen_range_error_spinel f xs v hwf hl hlits hxs hd hr
+      refine ⟨N, fun fuel hf => ⟨fun h => absurd h hr, fun _ => ?_⟩⟩
+      obtain ⟨msg, h⟩ := hN fuel hf
+      exact ⟨by rw [h], msg, by rw [h]⟩
+
 /-! ## Spinel モードのモデルの値は int64 に収まる（具体例で InRange でないことを示すのに使う） -/
 
 theorem lookup_zip_mem (y : String) {w : Int} : (ks : List String) → (xs : List Int) →
