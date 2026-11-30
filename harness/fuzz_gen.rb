@@ -21,6 +21,13 @@
 #   ブロックを渡す呼び出し `k.y0(e) { |y| 代入...; 式 }`。再帰はしない（Spinel がコンパイルしないため）。
 #   呼び出しは文の直下（代入の右辺か puts の引数）にだけ置き、外の変数の読み書きの順番に頼らない
 #
+# 段階7（docs/decisions/2026-11-30-block-control.md）で、ブロックの制御も作る:
+#
+# - each・times のブロックの本体に `next if c` / `break if c`（値なし）
+# - クラス K のメソッドに渡すブロックの本体に `next (e) if c` / `break (e) if c`（値は Integer。呼び出しの値も Integer のまま）
+# - クラス K のメソッドの中の `(if block_given? then yield(e) else e2 end)` と、ブロックなしの呼び出し `k.yN(e)`
+#   （block_given? で守っていない yield に当たれば LocalJumpError。例外クラスも比べる）
+#
 # 段階6（docs/decisions/2026-11-30-float.md）で、Float も作る（プログラムの半分弱）:
 #
 # - 型 :float（リテラル・Float の変数・四則演算・単項マイナス・if・`(e).to_f`。四則演算の片方は Integer でもよい）
@@ -58,6 +65,8 @@ module Fuzz
   #   [:bcall, recv, name, [args], y, [文..., 式]]   … ブロックつきの呼び出し（クラス K のメソッド）
   #   [:push, a, e] [:each, a, x, [文...]] [:times, e, i, [文...]]   … トップレベルの文
   #   [:float, x] [:send0, name, e]（`(e).to_f` / `(e).round` など。段階6）
+  #   [:jump, "next"|"break", c, e or nil]  … ブロックの本体の文 `next (e) if c`（段階7）
+  #   [:block_given] [:kcall, recv, name, [args]]（ブロックなしの呼び出し。段階7）
   # メソッド: { name:, params: [..], ret: :int|:bool, rec:, body: [文..., 式] }
   # クラス: { name: "K", methods: [{ name:, params: ["p0"], ret: :int, rec: false, body: [文..., 式] }] }
   # プログラム: { methods: [...], klass: クラス or nil, stmts: [...] }
@@ -137,8 +146,12 @@ module Fuzz
           body << [:assign, "v#{i}", expr(:int, @max_depth - 1, ctx)]
           scope["v#{i}"] = :int
         end
-        # yield を少なくとも1回は通るように、最後の式の前に1つ置く
-        body << [:assign, "v#{body.size}", [:yield, expr(:int, @max_depth - 2, ctx)]] if body.none? { has_yield?(_1) }
+        # yield を少なくとも1回は通るように、最後の式の前に1つ置く（半分は block_given? で守る。段階7）
+        if body.none? { has_yield?(_1) }
+          y = [:yield, expr(:int, @max_depth - 2, ctx)]
+          y = [:if, [:block_given], y, expr(:int, @max_depth - 2, ctx)] if chance(0.5)
+          body << [:assign, "v#{body.size}", y]
+        end
         scope["v#{body.size - 1}"] = :int if body.last && body.last[0] == :assign
         body << expr(:int, @max_depth, ctx)
         { name: "y#{j}", params: ["p0"], ret: :int, rec: false, body: }
@@ -177,7 +190,7 @@ module Fuzz
       arrs = vars(ctx, :arr)
       r = @rng.rand
       if klass && r < 0.25
-        call = bcall(klass, ctx)
+        call = chance(0.2) ? kcall(klass, ctx) : bcall(klass, ctx)
         if chance(0.5)
           name = "x#{scope.size}"
           scope[name] = :int
@@ -210,14 +223,23 @@ module Fuzz
       end
     end
 
-    # each・times のブロックの本体: 外の Integer の変数への代入と puts（1〜2個）
+    # each・times のブロックの本体: 外の Integer の変数への代入と puts（1〜2個）。
+    # 段階7: ときどき `next if c` / `break if c` を間に入れる
     def block_body(ctx, x)
       inner = ctx.merge(scope: ctx[:scope].merge(x => :int))
       outer = vars(ctx, :int)
-      Array.new(@rng.rand(1..2)) do
+      body = Array.new(@rng.rand(1..2)) do
         e = expr(:int, @max_depth - 1, inner)
         !outer.empty? && chance(0.6) ? [:assign, pick(outer), e] : [:puts, e]
       end
+      body.insert(@rng.rand(0..body.size), [:jump, pick(%w[next break]), expr(:bool, @max_depth - 1, inner), nil]) if chance(0.35)
+      body
+    end
+
+    # ブロックなしの呼び出し k.yN(e)（段階7）
+    def kcall(klass, ctx)
+      m = pick(klass[:methods])
+      [:kcall, "k", m[:name], [expr(:int, @max_depth - 1, ctx)]]
     end
 
     # ブロックを渡す呼び出し k.yN(e) { |y| 代入...; 式 }
@@ -228,6 +250,10 @@ module Fuzz
       outer = vars(ctx, :int)
       body = []
       body << [:assign, pick(outer), expr(:int, @max_depth - 1, inner)] if !outer.empty? && chance(0.5)
+      # 段階7: `next (e) if c` / `break (e) if c`
+      if chance(0.35)
+        body << [:jump, pick(%w[next break]), expr(:bool, @max_depth - 1, inner), expr(:int, @max_depth - 1, inner)]
+      end
       body << expr(:int, @max_depth - 1, inner)
       [:bcall, "k", m[:name], [expr(:int, @max_depth - 1, ctx)], y, body]
     end
@@ -354,6 +380,8 @@ module Fuzz
     when :map then "#{e[1]}.map { |#{e[2]}| #{render_expr(e[3])} }"
     when :new then "#{e[1]}.new"
     when :yield then "yield(#{render_expr(e[1])})"
+    when :block_given then "block_given?"
+    when :kcall then "#{e[1]}.#{e[2]}(#{e[3].map { render_expr(_1) }.join(', ')})"
     when :bcall
       body = e[5].map { render_stmt(_1) }.join("; ")
       "#{e[1]}.#{e[2]}(#{e[3].map { render_expr(_1) }.join(', ')}) { |#{e[4]}| #{body} }"
@@ -366,6 +394,7 @@ module Fuzz
     when :assign then "#{indent}#{s[1]} = #{render_expr(s[2])}"
     when :puts then "#{indent}puts(#{render_expr(s[1])})"
     when :ifputs then "#{indent}if #{render_expr(s[1])}\n#{indent}  puts(#{render_expr(s[2])})\n#{indent}end"
+    when :jump then "#{indent}#{s[1]}#{s[3] ? " (#{render_expr(s[3])})" : ''} if #{render_expr(s[2])}"
     when :push then "#{indent}#{s[1]}.push(#{render_expr(s[2])})"
     when :each, :times
       recv = s[0] == :each ? s[1] : "(#{render_expr(s[1])} % 4)"
