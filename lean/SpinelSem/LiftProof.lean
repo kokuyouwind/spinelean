@@ -64,7 +64,11 @@ end
 /-- **持ち上げの正しさ**: 持ち上げた関数は整形式で、生成し直すと元のメソッド定義とちょうど一致する。 -/
 theorem liftMethod_sound {d : MethodDef} {f : GenFn} (h : liftMethod d = some f) :
     f.WF ∧ f.codegen = d := by
-  simp only [liftMethod, bind, Option.bind_eq_some_iff] at h
+  unfold liftMethod at h
+  split at h
+  · simp at h
+  rename_i hbp
+  simp only [bind, Option.bind_eq_some_iff] at h
   obtain ⟨body, hb, h⟩ := h
   split at h
   · rename_i hwf
@@ -72,7 +76,8 @@ theorem liftMethod_sound {d : MethodDef} {f : GenFn} (h : liftMethod d = some f)
     subst h
     refine ⟨hwf, ?_⟩
     cases d
-    simp [GenFn.codegen, liftExpr_sound _ _ hb]
+    simp only [Option.isSome_iff_ne_none, ne_eq, Classical.not_not] at hbp
+    simp [GenFn.codegen, liftExpr_sound _ _ hb, hbp]
   · simp at h
 
 theorem liftInts_sound : (es : List Expr) → {xs : List Int} → liftInts es = some xs → xs.map Expr.int = es

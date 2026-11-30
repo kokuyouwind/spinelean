@@ -7,6 +7,7 @@ import SpinelSem.HeapExamples
 import SpinelSem.YieldExamples
 import SpinelSem.FloatExamples
 import SpinelSem.BlockCtlExamples
+import SpinelSem.ProcExamples
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -493,3 +494,34 @@ import SpinelSem.BlockCtlExamples
 #print axioms SpinelSem.BlockCtl.psum_id_two
 #print axioms SpinelSem.BlockCtl.odd_sum_spec
 #print axioms SpinelSem.BlockCtl.search_break_rb_program
+
+-- 段階8: Proc（docs/decisions/2026-11-30-proc.md）
+#print axioms SpinelSem.eval_cassign
+#print axioms SpinelSem.eval_callProc
+#print axioms SpinelSem.eval_sendProc
+#print axioms SpinelSem.denote_cvar
+#print axioms SpinelSem.denote_cassign
+#print axioms SpinelSem.denote_procLit
+#print axioms SpinelSem.denote_callProc
+#print axioms SpinelSem.denote_sendProc
+#print axioms SpinelSem.invokeProcO_congr
+#print axioms SpinelSem.invokeProcO_eventually
+#print axioms SpinelSem.invokeProcArgO_congr
+#print axioms SpinelSem.invokeProcArgO_eventually
+#print axioms SpinelSem.procDispatchO_congr
+#print axioms SpinelSem.procDispatchO_eventually
+#print axioms SpinelSem.cellRead_cell
+#print axioms SpinelSem.cassign_cell
+#print axioms SpinelSem.cassign_plain
+#print axioms SpinelSem.dispatch_proc
+#print axioms SpinelSem.table_proc_call
+#print axioms SpinelSem.table_lambda_call
+#print axioms SpinelSem.table_procArg_call
+#print axioms SpinelSem.ProcEx.make_counter_run
+#print axioms SpinelSem.ProcEx.inc_call
+#print axioms SpinelSem.ProcEx.get_call
+#print axioms SpinelSem.ProcEx.callEach_inc
+#print axioms SpinelSem.ProcEx.counter_shared
+#print axioms SpinelSem.ProcEx.apply_each_run
+#print axioms SpinelSem.ProcEx.apply_each_inc
+#print axioms SpinelSem.ProcEx.closure_counter_rb_program

@@ -264,6 +264,34 @@ theorem eval_callBlock (f : String) (args : List Expr) (ps ls : List String) (bo
           (blockName f) vs) st1) := by
   simp only [eval]; rcases evalArgs mode ms F args st bk with ⟨_ | _, _⟩ <;> rfl
 
+theorem eval_cassign (x : String) (e : Expr) :
+    eval mode ms (F + 1) (.cassign x e) st bk = bindO (eval mode ms F e st bk) (fun v st' => cassignO st' x v) := by
+  simp only [eval]; rcases eval mode ms F e st bk with ⟨_ | _, _⟩ <;> rfl
+
+theorem eval_callProc (f : String) (args : List Expr) (pe : Expr) :
+    eval mode ms (F + 1) (.callProc f args pe) st bk =
+      bindO (evalArgs mode ms F args st bk) (fun vs st1 =>
+        bindO (eval mode ms F pe st1 bk) (fun pv st2 =>
+          invokeO mode ms (fun m s => eval mode ms F m.body s bk) (procArgName f) (pv :: vs) st2)) := by
+  simp only [eval]
+  rcases evalArgs mode ms F args st bk with ⟨_ | _, st1⟩
+  · rfl
+  · simp only [bindO_ok]; rcases eval mode ms F pe st1 bk with ⟨_ | _, _⟩ <;> rfl
+
+theorem eval_sendProc (r : Expr) (f : String) (args : List Expr) (pe : Expr) :
+    eval mode ms (F + 1) (.sendProc r f args pe) st bk =
+      bindO (eval mode ms F r st bk) (fun v st1 =>
+        bindO (evalArgs mode ms F args st1 bk) (fun vs st2 =>
+          bindO (eval mode ms F pe st2 bk) (fun pv st3 =>
+            procDispatchO (fun g ws s => invokeO mode ms (fun m s' => eval mode ms F m.body s' bk) g ws s) v f vs pv st3))) := by
+  simp only [eval]
+  rcases eval mode ms F r st bk with ⟨_ | _, st1⟩
+  · rfl
+  · simp only [bindO_ok]
+    rcases evalArgs mode ms F args st1 bk with ⟨_ | _, st2⟩
+    · rfl
+    · simp only [bindO_ok]; rcases eval mode ms F pe st2 bk with ⟨_ | _, _⟩ <;> rfl
+
 theorem evalArgs_cons (a : Expr) (as : List Expr) :
     evalArgs mode ms (F + 1) (a :: as) st bk =
       bindO (eval mode ms F a st bk) (fun v st1 =>
@@ -320,6 +348,115 @@ theorem invokeBlockO_eventually {mode : IntMode} {ms : Methods} {run : MethodDef
       exact (hr m _ hc).mono fun F hF => by rw [hF]
     · exact Eventually.of fun _ => by simp only [hl, ite_false]
 
+/-! ### Proc の呼び出し（段階8） -/
+
+theorem invokeProcO_congr {run run' : MethodDef → St → Outcome Value} {vs : List Value} {st : St}
+    (hr : ∀ m s, Conv (run m s) → run' m s = run m s) (h : Conv (invokeProcO run vs st)) :
+    invokeProcO run' vs st = invokeProcO run vs st := by
+  rcases vs with _ | ⟨v, ws⟩
+  · rfl
+  cases v <;> try rfl
+  rename_i c a
+  unfold invokeProcO at h ⊢
+  simp only at h ⊢
+  cases hh : st.heap[a]? with
+  | none => rfl
+  | some o =>
+    rw [hh] at h
+    cases o with
+    | proc lam ps body env =>
+      simp only at h ⊢
+      split
+      · rfl
+      · rename_i hl
+        simp only [hl] at h
+        exact handleO_congr (hr _ _) (fun _ _ _ => rfl) (fun _ _ _ => rfl) h
+    | _ => rfl
+
+theorem invokeProcO_eventually {run : MethodDef → St → Outcome Value} {R : Nat → MethodDef → St → Outcome Value}
+    {vs : List Value} {st : St}
+    (hr : ∀ m s, Conv (run m s) → Eventually (fun F => R F m s = run m s)) (h : Conv (invokeProcO run vs st)) :
+    Eventually (fun F => invokeProcO (R F) vs st = invokeProcO run vs st) := by
+  rcases vs with _ | ⟨v, ws⟩
+  · exact Eventually.of fun _ => rfl
+  cases v <;> try exact Eventually.of fun _ => rfl
+  rename_i c a
+  unfold invokeProcO at h ⊢
+  simp only at h ⊢
+  cases hh : st.heap[a]? with
+  | none => exact Eventually.of fun _ => rfl
+  | some o =>
+    rw [hh] at h
+    cases o with
+    | proc lam ps body env =>
+      simp only at h ⊢
+      split
+      · exact Eventually.of fun _ => rfl
+      · rename_i hl
+        simp only [hl] at h
+        exact handleO_eventually (hr _ _) (fun _ _ _ => Eventually.of fun _ => rfl)
+          (fun _ _ _ => Eventually.of fun _ => rfl) h
+    | _ => exact Eventually.of fun _ => rfl
+
+theorem invokeProcArgO_congr {mode : IntMode} {ms : Methods} {run run' : MethodDef → St → Outcome Value} {g : String}
+    {vs : List Value} {st : St}
+    (hr : ∀ m s, Conv (run m s) → run' m s = run m s) (h : Conv (invokeProcArgO mode ms run g vs st)) :
+    invokeProcArgO mode ms run' g vs st = invokeProcArgO mode ms run g vs st := by
+  unfold invokeProcArgO at h ⊢
+  cases hf : ms.find? g with
+  | none => rfl
+  | some m =>
+    rw [hf] at h
+    rcases vs with _ | ⟨pv, ws⟩
+    · rfl
+    simp only at h ⊢
+    cases hb : m.blockParam with
+    | none => rfl
+    | some b =>
+      rw [hb] at h
+      simp only at h ⊢
+      by_cases hp : procArgOk pv = true
+      · by_cases hl : m.params.length = ws.length
+        · simp only [hp, hl, ite_true] at h ⊢
+          have hc : Conv (run m { st with env := (b, pv) :: m.params.zip ws }) := by
+            revert h
+            rcases run m { st with env := (b, pv) :: m.params.zip ws } with ⟨_ | _, _⟩
+            · exact id
+            · intro _; exact conv_ok _ _
+          rw [hr m _ hc]
+        · simp only [hp, hl, ite_true, ite_false]
+      · simp only [hp, Bool.false_eq_true, ite_false]
+
+theorem invokeProcArgO_eventually {mode : IntMode} {ms : Methods} {run : MethodDef → St → Outcome Value}
+    {R : Nat → MethodDef → St → Outcome Value} {g : String} {vs : List Value} {st : St}
+    (hr : ∀ m s, Conv (run m s) → Eventually (fun F => R F m s = run m s))
+    (h : Conv (invokeProcArgO mode ms run g vs st)) :
+    Eventually (fun F => invokeProcArgO mode ms (R F) g vs st = invokeProcArgO mode ms run g vs st) := by
+  unfold invokeProcArgO at h ⊢
+  cases hf : ms.find? g with
+  | none => exact Eventually.of fun _ => rfl
+  | some m =>
+    rw [hf] at h
+    rcases vs with _ | ⟨pv, ws⟩
+    · exact Eventually.of fun _ => rfl
+    simp only at h ⊢
+    cases hb : m.blockParam with
+    | none => exact Eventually.of fun _ => rfl
+    | some b =>
+      rw [hb] at h
+      simp only at h ⊢
+      by_cases hp : procArgOk pv = true
+      · by_cases hl : m.params.length = ws.length
+        · simp only [hp, hl, ite_true] at h ⊢
+          have hc : Conv (run m { st with env := (b, pv) :: m.params.zip ws }) := by
+            revert h
+            rcases run m { st with env := (b, pv) :: m.params.zip ws } with ⟨_ | _, _⟩
+            · exact id
+            · intro _; exact conv_ok _ _
+          exact (hr m _ hc).mono fun F hF => by rw [hF]
+        · exact Eventually.of fun _ => by simp only [hp, hl, ite_true, ite_false]
+      · exact Eventually.of fun _ => by simp only [hp, Bool.false_eq_true, ite_false]
+
 theorem invokeO_congr {mode : IntMode} {ms : Methods} {run run' : MethodDef → St → Outcome Value} {f : String}
     {vs : List Value} {st : St}
     (hr : ∀ m s, Conv (run m s) → run' m s = run m s) (h : Conv (invokeO mode ms run f vs st)) :
@@ -330,7 +467,20 @@ theorem invokeO_congr {mode : IntMode} {ms : Methods} {run run' : MethodDef → 
     rw [hf] at h
     simp only at h ⊢
     cases hb : blockTarget? ms f with
-    | none => rfl
+    | none =>
+      rw [hb] at h
+      simp only at h ⊢
+      cases hp : procArgTarget? ms f with
+      | none =>
+        rw [hp] at h
+        simp only at h ⊢
+        by_cases hc : f = procCallName
+        · simp only [hc, ite_true] at h ⊢
+          exact invokeProcO_congr hr h
+        · simp only [hc, ite_false]
+      | some g =>
+        rw [hp] at h
+        exact invokeProcArgO_congr hr h
     | some g =>
       rw [hb] at h
       exact invokeBlockO_congr hr h
@@ -357,7 +507,20 @@ theorem invokeO_eventually {mode : IntMode} {ms : Methods} {run : MethodDef → 
     rw [hf] at h
     simp only at h ⊢
     cases hb : blockTarget? ms f with
-    | none => exact Eventually.of fun _ => rfl
+    | none =>
+      rw [hb] at h
+      simp only at h ⊢
+      cases hp : procArgTarget? ms f with
+      | none =>
+        rw [hp] at h
+        simp only at h ⊢
+        by_cases hc : f = procCallName
+        · simp only [hc, ite_true] at h ⊢
+          exact invokeProcO_eventually hr h
+        · exact Eventually.of fun _ => by simp only [hc, ite_false]
+      | some g =>
+        rw [hp] at h
+        exact invokeProcArgO_eventually hr h
     | some g =>
       rw [hb] at h
       exact invokeBlockO_eventually hr h
@@ -398,10 +561,21 @@ theorem dispatchO_congr {mode : IntMode} {inv inv' : String → List Value → S
     · rename_i ha
       simp only [ha, ite_false] at h
       split
-      · rfl
-      · rename_i hf
-        simp only [hf, ite_false] at h
-        exact hi _ _ _ h
+      · rename_i hp
+        subst hp
+        simp only [ite_true] at h
+        split
+        · rename_i hf
+          simp only [hf, ite_true] at h
+          exact hi _ _ _ h
+        · rfl
+      · rename_i hp
+        simp only [hp, ite_false] at h
+        split
+        · rfl
+        · rename_i hf
+          simp only [hf, ite_false] at h
+          exact hi _ _ _ h
   | _ => rfl
 
 theorem dispatchO_eventually {mode : IntMode} {inv : String → List Value → St → Outcome Value}
@@ -422,6 +596,71 @@ theorem dispatchO_eventually {mode : IntMode} {inv : String → List Value → S
       · rename_i hf
         simp only [hf, ite_false] at h
         exact hi _ _ _ h
+  | ref c a =>
+    simp only at h ⊢
+    split
+    · exact Eventually.of fun _ => rfl
+    · rename_i ha
+      simp only [ha, ite_false] at h
+      split
+      · rename_i hp
+        subst hp
+        simp only [ite_true] at h
+        split
+        · rename_i hf
+          simp only [hf, ite_true] at h
+          exact hi _ _ _ h
+        · exact Eventually.of fun _ => rfl
+      · rename_i hp
+        simp only [hp, ite_false] at h
+        split
+        · exact Eventually.of fun _ => rfl
+        · rename_i hf
+          simp only [hf, ite_false] at h
+          exact hi _ _ _ h
+  | _ => exact Eventually.of fun _ => rfl
+
+/-- Proc を `&` で渡すレシーバつきの呼び出しは、呼び出し先が（fuel 切れでなければ）等しいなら等しい（段階8）。 -/
+theorem procDispatchO_congr {inv inv' : String → List Value → St → Outcome Value} {v : Value}
+    {f : String} {vs : List Value} {pv : Value} {st : St}
+    (hi : ∀ g ws s, Conv (inv g ws s) → inv' g ws s = inv g ws s) (h : Conv (procDispatchO inv v f vs pv st)) :
+    procDispatchO inv' v f vs pv st = procDispatchO inv v f vs pv st := by
+  unfold procDispatchO at h ⊢
+  cases v with
+  | obj c fs =>
+    simp only at h ⊢
+    split
+    · rfl
+    · rename_i hf
+      simp only [hf, ite_false] at h
+      exact hi _ _ _ h
+  | ref c a =>
+    simp only at h ⊢
+    split
+    · rfl
+    · rename_i ha
+      simp only [ha, ite_false] at h
+      split
+      · rfl
+      · rename_i hf
+        simp only [hf, ite_false] at h
+        exact hi _ _ _ h
+  | _ => rfl
+
+theorem procDispatchO_eventually {inv : String → List Value → St → Outcome Value}
+    {I : Nat → String → List Value → St → Outcome Value} {v : Value} {f : String} {vs : List Value} {pv : Value} {st : St}
+    (hi : ∀ g ws s, Conv (inv g ws s) → Eventually (fun F => I F g ws s = inv g ws s))
+    (h : Conv (procDispatchO inv v f vs pv st)) :
+    Eventually (fun F => procDispatchO (I F) v f vs pv st = procDispatchO inv v f vs pv st) := by
+  unfold procDispatchO at h ⊢
+  cases v with
+  | obj c fs =>
+    simp only at h ⊢
+    split
+    · exact Eventually.of fun _ => rfl
+    · rename_i hf
+      simp only [hf, ite_false] at h
+      exact hi _ _ _ h
   | ref c a =>
     simp only at h ⊢
     split
@@ -714,7 +953,20 @@ theorem eval_succ : ∀ F,
     obtain ⟨ih, iha⟩ := eval_succ F
     refine ⟨fun e st b b' hb h => ?_, fun as st b b' hb h => ?_⟩
     · cases e with
-      | int _ | bool _ | nil | var _ | str _ | self | ivar _ | float _ _ | blockGiven => rfl
+      | int _ | bool _ | nil | var _ | str _ | self | ivar _ | float _ _ | blockGiven | cvar _ | procLit _ _ _ _ => rfl
+      | cassign x e =>
+        rw [eval_cassign] at h ⊢; rw [eval_cassign]
+        exact bindO_congr (ih e st b b' hb) (fun _ _ _ _ => rfl) h
+      | callProc f args pe =>
+        rw [eval_callProc] at h ⊢; rw [eval_callProc]
+        exact bindO_congr (iha args st b b' hb) (fun _ s1 _ hk => bindO_congr (ih pe s1 b b' hb)
+          (fun _ _ _ hd => invokeO_congr (fun m s hm => ih m.body s b b' hb hm) hd) hk) h
+      | sendProc r f args pe =>
+        rw [eval_sendProc] at h ⊢; rw [eval_sendProc]
+        exact bindO_congr (ih r st b b' hb) (fun _ s1 _ hk => bindO_congr (iha args s1 b b' hb)
+          (fun _ s2 _ hk2 => bindO_congr (ih pe s2 b b' hb)
+            (fun _ _ _ hd => procDispatchO_congr (fun _ _ _ hc =>
+              invokeO_congr (fun m s hm => ih m.body s b b' hb hm) hc) hd) hk2) hk) h
       | next e =>
         rw [eval_next] at h ⊢; rw [eval_next]
         exact bindO_congr (ih e st b b' hb) (fun _ _ _ _ => rfl) h
@@ -898,6 +1150,21 @@ theorem denote_ivarSet (x : String) (e : Expr) :
 theorem denote_new (cls : String) (args : List Expr) :
     denote call (.new cls args) c st =
       bindO (denoteArgs call args c st) (fun vs st1 => call (ctorName cls) (.obj cls [] :: vs) c st1) := rfl
+theorem denote_cvar (x : String) : denote call (.cvar x) c st = cvarO st x := rfl
+theorem denote_cassign (x : String) (e : Expr) :
+    denote call (.cassign x e) c st = bindO (denote call e c st) (fun v st' => cassignO st' x v) := rfl
+theorem denote_procLit (lam : Bool) (ps cs : List String) (body : Expr) :
+    denote call (.procLit lam ps cs body) c st = procLitO lam ps cs body st := rfl
+theorem denote_callProc (f : String) (args : List Expr) (pe : Expr) :
+    denote call (.callProc f args pe) c st =
+      bindO (denoteArgs call args c st) (fun vs st1 =>
+        bindO (denote call pe c st1) (fun pv st2 => call (procArgName f) (pv :: vs) c st2)) := rfl
+theorem denote_sendProc (r : Expr) (f : String) (args : List Expr) (pe : Expr) :
+    denote call (.sendProc r f args pe) c st =
+      bindO (denote call r c st) (fun v st1 =>
+        bindO (denoteArgs call args c st1) (fun vs st2 =>
+          bindO (denote call pe c st2) (fun pv st3 =>
+            procDispatchO (fun g ws s => call g ws c s) v f vs pv st3))) := rfl
 theorem denoteArgs_nil : denoteArgs call [] c st = (.ok [], st) := rfl
 theorem denoteArgs_cons (a : Expr) (as : List Expr) :
     denoteArgs call (a :: as) c st =
@@ -947,7 +1214,26 @@ theorem denote_of_eval_aux : ∀ F,
       · rfl
     refine ⟨fun e st b bd k j hk hj hb h => ?_, fun as st b bd k j hk hj hb h => ?_, ?_⟩
     · cases e with
-      | int _ | bool _ | nil | var _ | str _ | self | ivar _ | float _ _ | blockGiven => rfl
+      | int _ | bool _ | nil | var _ | str _ | self | ivar _ | float _ _ | blockGiven | cvar _ | procLit _ _ _ _ => rfl
+      | cassign x e =>
+        rw [eval_cassign] at h ⊢; rw [denote_cassign]
+        exact bindO_congr (ih e st b bd k j (by omega) (by omega) hb) (fun _ _ _ _ => rfl) h
+      | callProc f args pe =>
+        rw [eval_callProc] at h ⊢; rw [denote_callProc]
+        obtain ⟨k, rfl⟩ : ∃ k', k = k' + 1 := ⟨k - 1, by omega⟩
+        refine bindO_congr (iha args st b bd (k + 1) j (by omega) (by omega) hb) (fun vs s1 _ hc => ?_) h
+        refine bindO_congr (ih pe s1 b bd (k + 1) j (by omega) (by omega) hb) (fun pv s2 _ hc2 => ?_) hc
+        rw [table_succ]
+        exact invokeO_congr (fun m s hm => ih m.body s b bd k j (by omega) (by omega) hb hm) hc2
+      | sendProc r f args pe =>
+        rw [eval_sendProc] at h ⊢; rw [denote_sendProc]
+        obtain ⟨k, rfl⟩ : ∃ k', k = k' + 1 := ⟨k - 1, by omega⟩
+        exact bindO_congr (ih r st b bd (k + 1) j (by omega) (by omega) hb)
+          (fun _ s1 _ hc => bindO_congr (iha args s1 b bd (k + 1) j (by omega) (by omega) hb)
+            (fun _ s2 _ hc2 => bindO_congr (ih pe s2 b bd (k + 1) j (by omega) (by omega) hb)
+              (fun _ _ _ hd => procDispatchO_congr (fun g ws s hi => by
+                rw [table_succ]
+                exact invokeO_congr (fun m s hm => ih m.body s b bd k j (by omega) (by omega) hb hm) hi) hd) hc2) hc) h
       | next e =>
         rw [eval_next] at h ⊢; rw [denote_next]
         exact bindO_congr (ih e st b bd k j (by omega) (by omega) hb) (fun _ _ _ _ => rfl) h
@@ -1095,6 +1381,28 @@ theorem eval_of_denote_open
   | .self, _, _, _, _, _ => Eventually.shift (Eventually.of fun _ => rfl)
   | .ivar _, _, _, _, _, _ => Eventually.shift (Eventually.of fun _ => rfl)
   | .blockGiven, _, _, _, _, _ => Eventually.shift (Eventually.of fun _ => rfl)
+  | .cvar _, _, _, _, _, _ => Eventually.shift (Eventually.of fun _ => rfl)
+  | .procLit _ _ _ _, _, _, _, _, _ => Eventually.shift (Eventually.of fun _ => rfl)
+  | .cassign x e, bd, B, hB, st, h => by
+    rw [denote_cassign] at h ⊢
+    refine Eventually.shift ?_
+    simp only [eval_cassign]
+    exact bindO_eventually (eval_of_denote_open hcall e bd _ hB.shift st) (fun _ _ _ _ => Eventually.of fun _ => rfl) h
+  | .callProc f args pe, bd, B, hB, st, h => by
+    rw [denote_callProc] at h ⊢
+    refine Eventually.shift ?_
+    simp only [eval_callProc]
+    exact bindO_eventually (eval_of_denote_openArgs hcall args bd _ hB.shift st)
+      (fun _ s1 _ hc => bindO_eventually (eval_of_denote_open hcall pe bd _ hB.shift s1)
+        (fun _ s2 _ hc2 => hcall bd _ hB.shift _ _ s2 hc2) hc) h
+  | .sendProc r f args pe, bd, B, hB, st, h => by
+    rw [denote_sendProc] at h ⊢
+    refine Eventually.shift ?_
+    simp only [eval_sendProc]
+    exact bindO_eventually (eval_of_denote_open hcall r bd _ hB.shift st)
+      (fun _ s1 _ hc => bindO_eventually (eval_of_denote_openArgs hcall args bd _ hB.shift s1)
+        (fun _ s2 _ hc2 => bindO_eventually (eval_of_denote_open hcall pe bd _ hB.shift s2)
+          (fun _ _ _ hd => procDispatchO_eventually (fun g ws s hi => hcall bd _ hB.shift g ws s hi) hd) hc2) hc) h
   | .next e, bd, B, hB, st, h => by
     rw [denote_next] at h ⊢
     refine Eventually.shift ?_

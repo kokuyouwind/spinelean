@@ -14,12 +14,15 @@ module SpinelAst
   BINOPS = %w[+ - * / % < <= > >= == !=].freeze
   # レシーバつきで読む組み込みメソッド（段階2。docs/decisions/2026-11-30-string.md。段階4で配列のものを足した）
   # 段階6（docs/decisions/2026-11-30-float.md）で Float のもの（to_f floor ceil round）を足した
-  SENDS = %w[length [] to_s to_i size []= push pop to_f floor ceil round].freeze
+  # 段階8（docs/decisions/2026-11-30-proc.md）で Proc の call を足した
+  SENDS = %w[length [] to_s to_i size []= push pop to_f floor ceil round call].freeze
   # ブロックつきで読む組み込みメソッド（段階4。docs/decisions/2026-11-30-heap-array-block.md）
   BLOCK_SENDS = %w[each map times].freeze
-  # ブロックを Proc にする Kernel のメソッド（段階7でも入れない。docs/decisions/2026-11-30-block-control.md）。
-  # block_given? は段階7で入れた（引数なし・レシーバなし・ブロックなしだけ）
+  # ブロックなしでは読まない Kernel のメソッド。proc / lambda は段階8（docs/decisions/2026-11-30-proc.md）で、
+  # ブロックつきのときだけ読む。block_given? は段階7で入れた（引数なし・レシーバなし・ブロックなしだけ）
   NO_BLOCK_KERNEL = %w[proc lambda iterator?].freeze
+  # ブロックを Proc にする Kernel のメソッド（段階8）。`lambda` は引数の数を厳しく見る
+  PROC_KERNEL = %w[proc lambda].freeze
   ATTRS = %i[attr_reader attr_writer attr_accessor].freeze
 
   module_function
@@ -36,17 +39,111 @@ module SpinelAst
     @class_methods = stmts.grep(Prism::ClassNode).flat_map { |c| class_member_names(c) }.uniq
     # ブロックつきの呼び出し `f(...) { }` をトップレベルのメソッドとして読む名前（段階7）
     @top_methods = stmts.grep(Prism::DefNode).map { |d| d.name.to_s }.uniq
+    # `&blk` を受け取るメソッドの名前（段階8）。この名前にブロックを書いた呼び出しは、ブロックを Proc にして渡す
+    @blk_methods = (stmts.grep(Prism::DefNode) + stmts.grep(Prism::ClassNode).flat_map { |c| class_body(c).grep(Prism::DefNode) })
+      .select { |d| d.parameters&.block }.map { |d| d.name.to_s }.uniq
+    # Proc にとらえられる変数（段階8）: スコープ（ノード）ごとの変数名と、Proc ごとのとらえる変数の並び
+    @cells = {}.compare_by_identity
+    @captures = {}.compare_by_identity
+    analyze(result.value, [[result.value, false]])
+    @scopes = [result.value]
+    @in_proc = false
+    @in_blk_method = false
     @ctx = nil
     # いちばん内側の、next / break が抜ける先（:block か :while。メソッドの本体やトップレベルでは nil）。段階7
     @jump = nil
     stmts.map { |n| top(n) }
   end
 
+  # --- Proc にとらえられる変数の解析（段階8。docs/decisions/2026-11-30-proc.md） ---
+  #
+  # スコープ（トップレベル・def・ブロック・lambda）の並び `scopes` をたどり、ローカル変数の参照・代入（Prism の depth で
+  # どのスコープの変数かわかる）が、その変数のスコープと参照の間に Proc を作るブロックをはさむなら、その変数を
+  # 「とらえられる変数」（@cells）にし、間の Proc のとらえる変数（@captures）に足す。
+
+  def proc_call?(node)
+    name = node.name.to_s
+    (node.receiver.nil? && PROC_KERNEL.include?(name)) ||
+      (node.receiver.is_a?(Prism::ConstantReadNode) && node.receiver.name == :Proc && name == "new") ||
+      @blk_methods.include?(name)
+  end
+
+  def analyze(node, scopes)
+    case node
+    when nil then nil
+    when Prism::DefNode, Prism::ClassNode
+      node.compact_child_nodes.each { |c| analyze(c, [[node, false]]) }
+    when Prism::LambdaNode
+      node.compact_child_nodes.each { |c| analyze(c, scopes + [[node, true]]) }
+    when Prism::CallNode
+      ([node.receiver, node.arguments]).each { |c| analyze(c, scopes) }
+      if node.block.is_a?(Prism::BlockNode)
+        node.block.compact_child_nodes.each { |c| analyze(c, scopes + [[node.block, proc_call?(node)]]) }
+      else
+        analyze(node.block, scopes)
+      end
+    when Prism::BlockNode
+      node.compact_child_nodes.each { |c| analyze(c, scopes + [[node, false]]) }
+    when Prism::LocalVariableReadNode, Prism::LocalVariableWriteNode, Prism::LocalVariableTargetNode,
+         Prism::LocalVariableOperatorWriteNode, Prism::LocalVariableAndWriteNode, Prism::LocalVariableOrWriteNode
+      owner = scopes.size - 1 - node.depth
+      raise Unsupported, "variable depth (#{loc(node)})" if owner.negative?
+      procs = scopes[(owner + 1)..].select { |_, is_proc| is_proc }.map(&:first)
+      unless procs.empty?
+        (@cells[scopes[owner][0]] ||= []) << node.name.to_s
+        procs.each { |pr| (@captures[pr] ||= []) << node.name.to_s }
+      end
+      node.compact_child_nodes.each { |c| analyze(c, scopes) }
+    else
+      node.compact_child_nodes.each { |c| analyze(c, scopes) }
+    end
+  end
+
+  # いまのスコープから depth だけ外のスコープの変数 name が、とらえられる変数か
+  def cell?(name, depth)
+    owner = @scopes[@scopes.size - 1 - depth]
+    (@cells[owner] || []).include?(name)
+  end
+
+  def with_scope(node, reset: false)
+    saved = @scopes
+    @scopes = reset ? [node] : @scopes + [node]
+    yield
+  ensure
+    @scopes = saved
+  end
+
+  def with_flags(in_proc: @in_proc, in_blk_method: @in_blk_method)
+    saved = [@in_proc, @in_blk_method]
+    @in_proc = in_proc
+    @in_blk_method = in_blk_method
+    yield
+  ensure
+    @in_proc, @in_blk_method = saved
+  end
+
+  # def の JSON（段階8で `&blk` の引数 `block` を足した）
+  def def_json(node)
+    ps, blk = def_params(node.parameters)
+    b = with_scope(node, reset: true) { with_flags(in_proc: false, in_blk_method: !blk.nil?) { with_jump(nil) { body(node.body) } } }
+    h = { t: "def", name: node.name.to_s, params: ps, body: b }
+    h[:block] = blk if blk
+    h
+  end
+
+  # メソッドの引数: 必須の引数と、`&blk`（名前つきだけ）
+  def def_params(node)
+    return [[], nil] if node.nil?
+    blk = node.block
+    raise Unsupported, "anonymous block parameter (#{loc(node)})" if blk && blk.name.nil?
+    [params(node, allow_block: true), blk&.name&.to_s]
+  end
+
   def top(node)
     case node
     when Prism::DefNode
       raise Unsupported, "def with receiver (#{loc(node)})" if node.receiver
-      { t: "def", name: node.name.to_s, params: params(node.parameters), body: with_jump(nil) { body(node.body) } }
+      def_json(node)
     when Prism::ClassNode then class_node(node)
     else
       { t: "expr", e: expr(node) }
@@ -111,7 +208,7 @@ module SpinelAst
         raise Unsupported, "method name #{mname} (#{loc(n)})" unless METHOD_NAME.match?(mname)
         @ctx = { members: names, init: mname == "initialize" }
         begin
-          { t: "def", name: mname, params: params(n.parameters), body: with_jump(nil) { body(n.body) } }
+          def_json(n)
         ensure
           @ctx = nil
         end
@@ -121,9 +218,10 @@ module SpinelAst
     { t: "class", name:, members: }
   end
 
-  def params(node)
+  def params(node, allow_block: false)
     return [] if node.nil?
     others = %i[optionals rest posts keywords keyword_rest block].reject do |k|
+      next true if k == :block && allow_block
       v = node.public_send(k)
       v.nil? || (v.respond_to?(:empty?) && v.empty?)
     end
@@ -155,8 +253,12 @@ module SpinelAst
     when Prism::TrueNode then { t: "true" }
     when Prism::FalseNode then { t: "false" }
     when Prism::NilNode then { t: "nil" }
-    when Prism::LocalVariableReadNode then { t: "var", name: node.name.to_s }
-    when Prism::LocalVariableWriteNode then { t: "assign", name: node.name.to_s, value: expr(node.value) }
+    when Prism::LocalVariableReadNode
+      cell?(node.name.to_s, node.depth) ? { t: "cvar", name: node.name.to_s } : { t: "var", name: node.name.to_s }
+    when Prism::LocalVariableWriteNode
+      tag = cell?(node.name.to_s, node.depth) ? "cassign" : "assign"
+      { t: tag, name: node.name.to_s, value: expr(node.value) }
+    when Prism::LambdaNode then proc_lit(node, true)
     when Prism::ParenthesesNode then node.body.nil? ? { t: "nil" } : body(node.body)
     when Prism::StatementsNode then stmts(node.body)
     when Prism::IfNode then if_node(node)
@@ -185,6 +287,9 @@ module SpinelAst
       { t: "ivar_set", name: node.name.to_s, value: expr(node.value) }
     when Prism::YieldNode
       # ブロックを渡されたメソッドの中の yield（段階5）。トップレベルの yield は Prism が構文エラーにする
+      # Proc の本体と `&blk` を受け取るメソッドの中では読まない（段階8）
+      raise Unsupported, "yield inside a proc (#{loc(node)})" if @in_proc
+      raise Unsupported, "yield in a method with a &block parameter (#{loc(node)})" if @in_blk_method
       { t: "yield", args: (node.arguments&.arguments || []).map { |a|
         raise Unsupported, "yield argument #{a.class} (#{loc(a)})" if a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) || a.is_a?(Prism::BlockArgumentNode)
         expr(a)
@@ -253,15 +358,25 @@ module SpinelAst
   # 組み込みの each などに渡すと、意味論は対象外にする
   def block(node)
     raise Unsupported, "block argument (#{loc(node)})" unless node.is_a?(Prism::BlockNode)
-    params =
-      case node.parameters
-      when nil then []
-      when Prism::BlockParametersNode
-        raise Unsupported, "block-local variable declaration (#{loc(node)})" unless node.parameters.locals.empty?
-        params(node.parameters.parameters)
-      else raise Unsupported, "block parameters #{node.parameters.class} (#{loc(node)})"
-      end
-    { params:, locals: node.locals.map(&:to_s), body: with_jump(:block) { body(node.body) } }
+    { params: block_params(node), locals: node.locals.map(&:to_s),
+      body: with_scope(node) { with_jump(:block) { body(node.body) } } }
+  end
+
+  def block_params(node)
+    case node.parameters
+    when nil then []
+    when Prism::BlockParametersNode
+      raise Unsupported, "block-local variable declaration (#{loc(node)})" unless node.parameters.locals.empty?
+      params(node.parameters.parameters)
+    else raise Unsupported, "block parameters #{node.parameters.class} (#{loc(node)})"
+    end
+  end
+
+  # Proc を作るブロック（`proc { }`・`lambda { }`・`Proc.new { }`・`->() { }`、`&blk` に渡すブロック）。段階8。
+  # 本体の中の yield と block_given? は読まない（block_given? は CRuby と Spinel で値が違う）
+  def proc_lit(node, lam)
+    b = with_scope(node) { with_flags(in_proc: true) { with_jump(:block) { body(node.body) } } }
+    { t: "proc", lambda: lam, params: block_params(node), captures: (@captures[node] || []).uniq, body: b }
   end
 
   # next / break（段階7。docs/decisions/2026-11-30-block-control.md）。値は0個（nil）か1個。
@@ -286,6 +401,19 @@ module SpinelAst
   # クラスの中でレシーバなしに書いたメンバーの呼び出しは self.m と同じ
   def block_call(node)
     name = node.name.to_s
+    if node.block.is_a?(Prism::BlockNode)
+      # Proc を作る（段階8）
+      if node.receiver.nil? && PROC_KERNEL.include?(name)
+        raise Unsupported, "#{name} with arguments (#{loc(node)})" if node.arguments
+        return proc_lit(node.block, name == "lambda")
+      end
+      if node.receiver.is_a?(Prism::ConstantReadNode) && node.receiver.name == :Proc && name == "new"
+        raise Unsupported, "Proc.new with arguments (#{loc(node)})" if node.arguments
+        return proc_lit(node.block, false)
+      end
+    end
+    # `&blk` を受け取るメソッドへのブロック、`&p` で渡す Proc（段階8）
+    return proc_call(node) if node.block.is_a?(Prism::BlockArgumentNode) || @blk_methods.include?(name)
     raise Unsupported, "block on a constant (#{loc(node)})" if node.receiver.is_a?(Prism::ConstantReadNode)
     recv =
       if node.receiver
@@ -306,6 +434,31 @@ module SpinelAst
     { t: "send_block", recv:, name:, args: call_args(node), params: b[:params], locals: b[:locals], body: b[:body] }
   end
 
+  # Proc を `&` で渡す呼び出し `f(args, &pe)`・`recv.f(args, &pe)`（段階8）。ブロックを書いたなら、それを Proc にして渡す
+  def proc_call(node)
+    name = node.name.to_s
+    raise Unsupported, "& on a constant receiver (#{loc(node)})" if node.receiver.is_a?(Prism::ConstantReadNode)
+    raise Unsupported, "& on #{name} (#{loc(node)})" if BINOPS.include?(name) || name == "puts"
+    recv = node.receiver ? expr(node.receiver) : nil
+    args = call_args(node)
+    pe =
+      if node.block.is_a?(Prism::BlockArgumentNode)
+        raise Unsupported, "anonymous block argument (#{loc(node)})" if node.block.expression.nil?
+        expr(node.block.expression)
+      else
+        proc_lit(node.block, false)
+      end
+    if recv
+      { t: "send_proc", recv:, name:, args:, block: pe }
+    elsif @ctx && @ctx[:members].include?(name)
+      { t: "send_proc", recv: { t: "self" }, name:, args:, block: pe }
+    elsif @top_methods.include?(name)
+      { t: "call_proc", name:, args:, block: pe }
+    else
+      raise Unsupported, "& on #{name} without a receiver (#{loc(node)})"
+    end
+  end
+
   def call_args(node)
     (node.arguments&.arguments || []).map do |a|
       raise Unsupported, "argument #{a.class} (#{loc(a)})" if a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) || a.is_a?(Prism::BlockArgumentNode)
@@ -321,6 +474,9 @@ module SpinelAst
     name = node.name.to_s
     if name == "block_given?" && node.receiver.nil?
       raise Unsupported, "block_given? with arguments (#{loc(node)})" unless args.empty?
+      # Proc の本体では CRuby と Spinel で値が違う。`&blk` を受け取るメソッドでは意味論の印がない（段階8）
+      raise Unsupported, "block_given? inside a proc (#{loc(node)})" if @in_proc
+      raise Unsupported, "block_given? in a method with a &block parameter (#{loc(node)})" if @in_blk_method
       return { t: "block_given" }
     end
 

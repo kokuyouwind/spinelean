@@ -14,6 +14,8 @@ initialize の外でのインスタンス変数の代入）、Array（リテラ�
 段階5（docs/decisions/2026-11-30-yield.md）で、ユーザー定義のメソッドにブロックを渡すことと `yield` を足した。
 段階6（docs/decisions/2026-11-30-float.md）で Float のリテラルを足した（演算は既存の `binop`・`neg`・`send`）。
 段階7（docs/decisions/2026-11-30-block-control.md）で `block_given?`・`next`・`break`・トップレベルのメソッドへのブロックを足した。
+段階8（docs/decisions/2026-11-30-proc.md）で Proc（`proc`・`lambda`・`Proc.new`・`->`、`&blk`、`call`）と、
+Proc にとらえられる変数（ヒープのセルに置くローカル変数）を足した。
 
 Ruby の演算子はすべてメソッド呼び出しだが、このサブセットでは組み込みの二項演算として扱う
 （ユーザーが Integer#+ などを再定義することはサブセットに含めない）。
@@ -97,6 +99,19 @@ inductive Expr where
   /-- レシーバなしの、トップレベルのメソッドへのブロックつきの呼び出し `f(args) { |ps| body }`。段階7
   （`ps`・`ls` は `sendBlock` と同じ） -/
   | callBlock : String → List Expr → List String → List String → Expr → Expr
+  /-- Proc にとらえられるローカル変数の参照（段階8。docs/decisions/2026-11-30-proc.md）。変数の値がセル（ヒープの箱）なら
+  その中身を読む。`harness/ast.rb` は、どれかの Proc の本体から参照される変数を、その変数のスコープの中ではすべてこの形で読む -/
+  | cvar : String → Expr
+  /-- Proc にとらえられるローカル変数への代入 `x = e`（段階8）。変数がセルなら中身を書き換え、そうでなければ `assign` と同じ -/
+  | cassign : String → Expr → Expr
+  /-- Proc を作る `proc { |ps| body }`（`lam = true` なら `lambda { |ps| body }` か `->(ps) { body }`）。段階8。
+  `cs` は本体が参照する外側の変数（とらえる変数）。作る時点でそれらをセルにし、セルへの参照を Proc の環境に入れる -/
+  | procLit : Bool → List String → List String → Expr → Expr
+  /-- トップレベルのメソッドへの、Proc をブロックとして渡す呼び出し `f(args, &pe)`。ブロックを書いた `f(args) { ... }` で、
+  `f` が `&blk` を受け取るメソッドなら、`pe` はそのブロックの `procLit`。段階8 -/
+  | callProc : String → List Expr → Expr → Expr
+  /-- レシーバつきの、Proc をブロックとして渡す呼び出し `recv.f(args, &pe)`。段階8 -/
+  | sendProc : Expr → String → List Expr → Expr → Expr
   deriving Repr, Inhabited
 
 /-- トップレベルで定義するメソッド。 -/
@@ -104,6 +119,9 @@ structure MethodDef where
   name : String
   params : List String
   body : Expr
+  /-- `&blk` の引数の名前（段階8。docs/decisions/2026-11-30-proc.md）。`f(args, &p)` の形で呼ぶと Proc `p` が、
+  ふつうに呼ぶと nil（未代入の変数）が入る -/
+  blockParam : Option String := none
   deriving Repr, Inhabited
 
 /-- クラスの本体に書けるもの（段階3）。 -/
