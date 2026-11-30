@@ -28,6 +28,9 @@ TARGETS = {
   "tests/programs/palindrome.rb" => "Palindrome",
   "tests/programs/fraction.rb" => "Frac",
   "tests/programs/linked_list.rb" => "LinkedList",
+  "tests/programs/binary_search.rb" => "BinarySearch",
+  "tests/programs/insertion_sort.rb" => "InsertionSort",
+  "tests/programs/stack.rb" => "Stack",
 }.freeze
 
 check = ARGV.delete("--check")
