@@ -1,4 +1,5 @@
 import SpinelSem.CodegenLemmas
+import SpinelSem.NoWhile
 import SpinelSem.Correct
 
 namespace SpinelSem.DSL
@@ -301,7 +302,8 @@ theorem RecFn.runProgram_correct (f : RecFn) (hwf : f.WF) (m : IntMode) (n : Nat
   simp only [List.map_cons] at hNp
   refine ⟨Np + 1, fun fuel hf => ?_⟩
   obtain ⟨j, rfl⟩ : ∃ j, fuel = j + 1 := ⟨fuel - 1, by omega⟩
-  simp only [SpinelSem.runProgram, RecFn.program, SpinelSem.runTop, eval, List.map_cons]
+  rw [SpinelSem.runProgram_of_noWhile (f.program_noWhile n xs)]
+  simp only [RecFn.program, SpinelSem.runTop, eval, List.map_cons]
   rw [hNp j (by omega)]
   simp [expected, SpinelSem.St.stdout, Value.toS, st0]
 

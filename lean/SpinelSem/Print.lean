@@ -23,6 +23,7 @@ partial def Expr.toRuby : Expr → String
   | .seq a b => s!"({a.toRuby}; {b.toRuby})"
   | .call f args => s!"{f}({", ".intercalate (args.map Expr.toRuby)})"
   | .puts args => s!"puts({", ".intercalate (args.map Expr.toRuby)})"
+  | .whileLoop c b => s!"(while {c.toRuby} do {b.toRuby} end)"
 
 def indent (n : Nat) : String := "".pushn ' ' (2 * n)
 
@@ -31,6 +32,7 @@ partial def Expr.toRubyStmt (lv : Nat) : Expr → String
   | .ite c t e =>
     s!"{indent lv}if {c.toRuby}\n{t.toRubyStmt (lv + 1)}{indent lv}else\n{e.toRubyStmt (lv + 1)}{indent lv}end\n"
   | .seq a b => a.toRubyStmt lv ++ b.toRubyStmt lv
+  | .whileLoop c b => s!"{indent lv}while {c.toRuby}\n{b.toRubyStmt (lv + 1)}{indent lv}end\n"
   | e => s!"{indent lv}{e.toRuby}\n"
 
 def TopStmt.toRuby : TopStmt → String

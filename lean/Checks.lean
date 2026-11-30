@@ -1,5 +1,6 @@
 import SpinelSem
 import SpinelSem.RubyExamples
+import SpinelSem.BalasExamples
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -104,3 +105,68 @@ import SpinelSem.RubyExamples
 #print axioms SpinelSem.FromRuby.gcd_rb_cruby
 #print axioms SpinelSem.FromRuby.gcd_rb_spinel
 #print axioms SpinelSem.FromRuby.gcd_rb_program
+
+-- BalasRuby 段階1: 翻訳 denote と一般の定理（RubyM.lean / DenoteProof.lean、主張は Correct.lean）
+#print axioms SpinelSem.denote_correct_thm
+#print axioms SpinelSem.runDenote_correct_thm
+#print axioms SpinelSem.denote_correct
+#print axioms SpinelSem.runDenote_correct
+#print axioms SpinelSem.eval_mono
+#print axioms SpinelSem.evalArgs_mono
+#print axioms SpinelSem.runTop_mono
+#print axioms SpinelSem.denote_of_eval
+#print axioms SpinelSem.eval_of_denote
+#print axioms SpinelSem.eval_of_denote_open
+#print axioms SpinelSem.eval_of_whileLoop
+#print axioms SpinelSem.table_eventually
+#print axioms SpinelSem.denoteTop_of_runTop
+#print axioms SpinelSem.runTop_of_denoteTop
+#print axioms SpinelSem.RubyM.ite_bind
+#print axioms SpinelSem.runProgram_of_noWhile
+#print axioms SpinelSem.DSL.RecFn.program_noWhile
+#print axioms SpinelSem.DSL.GenFn.program_noWhile
+#print axioms SpinelSem.DSL.GenFn.programMany_noWhile
+
+-- 読める Lean のコードについて仕様を証明するための補題（RubyMLemmas.lean）
+#print axioms SpinelSem.whileLoop_of_inv
+#print axioms SpinelSem.whileM_of_inv
+#print axioms SpinelSem.whileM_inv_eq
+#print axioms SpinelSem.table_call
+#print axioms SpinelSem.table_call_pure
+#print axioms SpinelSem.table_call_error
+#print axioms SpinelSem.callsProgram_correct
+#print axioms SpinelSem.Env.lookup_set_self
+#print axioms SpinelSem.Env.lookup_set_of_ne
+
+-- 生成した読める Lean のコードと翻訳の一致（FromRuby/*.lean の Code）
+#print axioms SpinelSem.FromRuby.Fib.Code.fib_eq
+#print axioms SpinelSem.FromRuby.Gcd.Code.gcd_eq
+#print axioms SpinelSem.FromRuby.Prime.Code.«prime?_eq»
+#print axioms SpinelSem.FromRuby.Collatz.Code.«collatz_steps_eq»
+#print axioms SpinelSem.FromRuby.EvenOdd.Code.«even?_eq»
+#print axioms SpinelSem.FromRuby.EvenOdd.Code.«odd?_eq»
+
+-- 新しい土台からの Ruby のプログラムの定理（BalasExamples.lean）
+#print axioms SpinelSem.Balas.fib_call
+#print axioms SpinelSem.Balas.fib_call_overflow
+#print axioms SpinelSem.Balas.fib_rb_cruby
+#print axioms SpinelSem.Balas.fib_rb_spinel
+#print axioms SpinelSem.Balas.fib_rb_spinel_overflow
+#print axioms SpinelSem.Balas.fib_rb_program
+#print axioms SpinelSem.Balas.gcd_call
+#print axioms SpinelSem.Balas.gcd_rb_cruby
+#print axioms SpinelSem.Balas.gcd_rb_spinel
+#print axioms SpinelSem.Balas.gcd_rb_program
+#print axioms SpinelSem.Balas.evenOdd_call
+#print axioms SpinelSem.Balas.even_rb
+#print axioms SpinelSem.Balas.evenOdd_rb_program
+#print axioms SpinelSem.Balas.prime_iff
+#print axioms SpinelSem.Balas.prime_body
+#print axioms SpinelSem.Balas.prime_call
+#print axioms SpinelSem.Balas.prime_rb
+#print axioms SpinelSem.Balas.prime_rb_program
+#print axioms SpinelSem.Balas.collatzCheck_sound
+#print axioms SpinelSem.Balas.collatz_body
+#print axioms SpinelSem.Balas.collatz_call
+#print axioms SpinelSem.Balas.collatz_rb
+#print axioms SpinelSem.Balas.collatz_rb_program

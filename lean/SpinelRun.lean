@@ -1,6 +1,7 @@
 import Lean.Data.Json
 import SpinelSem
 import SpinelSem.Print
+import SpinelSem.RubyM
 
 /-!
 # spinel-sem: 意味論の評価器を CLI として動かす
@@ -56,6 +57,7 @@ partial def decodeExpr (j : Json) : Except String Expr := do
   | "seq" => pure (.seq (← decodeExpr (← field j "first")) (← decodeExpr (← field j "second")))
   | "call" => pure (.call (← str j "name") (← (← arr j "args").toList.mapM decodeExpr))
   | "puts" => pure (.puts (← (← arr j "args").toList.mapM decodeExpr))
+  | "while" => pure (.whileLoop (← decodeExpr (← field j "cond")) (← decodeExpr (← field j "body")))
   | t => throw s!"unknown expression tag: {t}"
 
 def decodeTop (j : Json) : Except String TopStmt := do
@@ -84,6 +86,7 @@ partial def encodeExpr : Expr → Json
   | .seq a b => Json.mkObj [("t", "seq"), ("first", encodeExpr a), ("second", encodeExpr b)]
   | .call f args => Json.mkObj [("t", "call"), ("name", f), ("args", Json.arr (args.map encodeExpr).toArray)]
   | .puts args => Json.mkObj [("t", "puts"), ("args", Json.arr (args.map encodeExpr).toArray)]
+  | .whileLoop c b => Json.mkObj [("t", "while"), ("cond", encodeExpr c), ("body", encodeExpr b)]
 
 def encodeTop : TopStmt → Json
   | .defn m => Json.mkObj [("t", "def"), ("name", m.name),
@@ -117,13 +120,85 @@ partial def exprToLean : Expr → String
   | .seq a b => s!"(.seq {exprToLean a} {exprToLean b})"
   | .call f args => s!"(.call {leanStr f} [{", ".intercalate (args.map exprToLean)}])"
   | .puts args => s!"(.puts [{", ".intercalate (args.map exprToLean)}])"
+  | .whileLoop c b => s!"(.whileLoop {exprToLean c} {exprToLean b})"
 
-/-- Lean の識別子として `«name»` で書けるメソッド名か（Ruby の識別子の形だけ許す）。 -/
+/-! ## AST → 読める Lean のコード（`RubyM` の do 記法）
+
+翻訳 `denote` を展開した形を、人が読める Lean のソースとして出す。出力は証明の外だが、
+生成物の中で `denote call «m».body = Code.«m» call` を証明する（`simp only [denote, ...]` とモナドの法則）ので、
+この出力が翻訳と違えばビルドが失敗する。
+
+`(← e)` は Lean が囲む do の要素の直前に持ち上げるので、条件や while の本体・if の枝は `do` で囲み、
+持ち上げが外に出ないようにする。 -/
+
+def binOpCodeName : BinOp → String := binOpLeanName
+
+/-- 計算しなくてよい値（`pure v` の `v`）。`(← pure v)` の代わりに `v` と書く（`pure_bind` で同じ）。 -/
+def pureVal? : Expr → Option String
+  | .bool b => some s!"(.bool {b})"
+  | .nil => some ".nil"
+  | _ => none
+
+mutual
+/-- `(← e)` の位置。 -/
+partial def liftCode (e : Expr) : Except String String :=
+  match pureVal? e with
+  | some v => pure v
+  | none => do pure s!"(← {← exprCode e})"
+
+/-- 式の位置（1行）。持ち上げ `(← ...)` を含んでよい。 -/
+partial def exprCode : Expr → Except String String
+  | .int n => pure s!"lit {leanInt n}"
+  | .bool b => pure s!"pure (.bool {b})"
+  | .nil => pure "pure .nil"
+  | .var x => pure s!"var {leanStr x}"
+  | .assign x e => do pure s!"assign {leanStr x} {← liftCode e}"
+  | .neg e => do pure s!"neg {← liftCode e}"
+  | .binop op a b => do pure s!"binop .{binOpCodeName op} {← liftCode a} {← liftCode b}"
+  | .call f args => do pure s!"call {leanStr f} {← argsCode args}"
+  | .puts args => do pure s!"puts {← argsCode args}"
+  | .ite c t e => do
+    pure s!"(if (← {← exprCode c}).truthy then (do {← exprCode t}) else (do {← exprCode e}))"
+  | .seq _ _ => throw "lean-code: `a; b` in expression position is not supported"
+  | .whileLoop _ _ => throw "lean-code: while in expression position is not supported"
+
+partial def argsCode (args : List Expr) : Except String String := do
+  let xs ← args.mapM fun a => do
+    match pureVal? a with
+    | some v => pure v
+    | none => pure s!"← {← exprCode a}"
+  pure s!"[{", ".intercalate xs}]"
+end
+
+mutual
+/-- 文の並び（do の中身）。`lv` は字下げの深さ。 -/
+partial def blockCode (lv : Nat) : Expr → Except String String
+  | .seq a b => do pure ((← stmtCode lv a) ++ (← blockCode lv b))
+  | .ite c t e => do
+    pure s!"{indent lv}if (← {← exprCode c}).truthy then\n{← blockCode (lv + 1) t}{indent lv}else\n{← blockCode (lv + 1) e}"
+  | .whileLoop c b => do pure s!"{indent lv}{← whileCode lv c b}\n"
+  | e => do pure s!"{indent lv}{← exprCode e}\n"
+
+/-- 値を捨てる文。 -/
+partial def stmtCode (lv : Nat) : Expr → Except String String
+  | .ite c t e => do
+    pure s!"{indent lv}let _ ← if (← {← exprCode c}).truthy then (do\n{← blockCode (lv + 2) t}{indent (lv + 1)}) else (do\n{← blockCode (lv + 2) e}{indent (lv + 1)})\n"
+  | .whileLoop c b => do pure s!"{indent lv}let _ ← {← whileCode lv c b}\n"
+  | .seq _ _ => throw "lean-code: nested sequence"
+  | e => do pure s!"{indent lv}let _ ← {← exprCode e}\n"
+
+partial def whileCode (lv : Nat) (c b : Expr) : Except String String := do
+  pure s!"whileM (do {← exprCode c}) (do\n{← blockCode (lv + 1) b}{indent lv})"
+end
+
+/-- Lean の識別子として `«name»` で書けるメソッド名か（Ruby の識別子の形だけ許す。末尾の `?` / `!` は可）。 -/
 def leanSafeName (s : String) : Bool :=
-  !s.isEmpty && s.all (fun c => c.isAlphanum || c == '_') && s != "program"
+  let core := if s.endsWith "?" || s.endsWith "!" then String.ofList s.toList.dropLast else s
+  !core.isEmpty && core.all (fun c => c.isAlphanum || c == '_') && s != "program"
 
 def programToLean (modName srcPath : String) (p : Program) : Except String String := do
   let mut defs : Array String := #[]
+  let mut codes : Array String := #[]
   let mut stmts : Array String := #[]
   let mut seen : List String := []
   for t in p do
@@ -138,12 +213,20 @@ def «{m.name}» : MethodDef where
   params := [{", ".intercalate (m.params.map leanStr)}]
   body := {exprToLean m.body}
 "
+      codes := codes.push s!"/-- `def {m.name}({", ".intercalate m.params})` を翻訳した Lean のコード（引数はローカル変数 {", ".intercalate (m.params.map fun x => s!"`{x}`")}）。 -/
+def «{m.name}» (call : Callee) : RubyM Value := do
+{← blockCode 1 m.body}
+/-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
+theorem «{m.name}_eq» (call : Callee) : denote call {modName}.«{m.name}».body = «{m.name}» call := by
+  simp only [{modName}.«{m.name}», «{m.name}», denote, denoteArgs, bind_assoc, pure_bind,
+    RubyM.ite_bind] <;> rfl
+"
       stmts := stmts.push s!".defn «{m.name}»"
     | .expr e => stmts := stmts.push s!".expr {exprToLean e}"
   let body := ",\n  ".intercalate stmts.toList
   pure s!"-- このファイルは生成物。手で編集しない（再生成: make ruby-lean-update）。
 -- 生成元: {srcPath}（Prism → harness/ast.rb → spinel-sem lean-src）
-import SpinelSem.Syntax
+import SpinelSem.RubyM
 
 namespace SpinelSem.FromRuby.{modName}
 
@@ -155,6 +238,19 @@ def program : Program := [
   {body}]
 
 end SpinelSem.FromRuby.{modName}
+
+/-! ## 読める Lean のコード（翻訳 `denote` の結果） -/
+
+namespace SpinelSem.FromRuby.{modName}.Code
+
+open SpinelSem
+
+-- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
+set_option linter.unusedVariables false
+set_option linter.unusedSimpArgs false
+
+{"\n".intercalate codes.toList}
+end SpinelSem.FromRuby.{modName}.Code
 "
 
 /-! ## DSL の例から生成したプログラム（`spinel-sem gen`） -/

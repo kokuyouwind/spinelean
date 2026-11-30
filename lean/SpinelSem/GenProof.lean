@@ -201,7 +201,8 @@ theorem GenFn.runProgram_correct (f : GenFn) (hwf : f.WF) (m : IntMode) (xs : Li
   obtain ⟨Np, hNp⟩ := evalArgs_of_forall2 m [f.codegen] st0 (.cons hcall .nil)
   refine ⟨Np + 1, fun fuel hf => ?_⟩
   obtain ⟨j, rfl⟩ : ∃ j, fuel = j + 1 := ⟨fuel - 1, by omega⟩
-  simp only [SpinelSem.runProgram, GenFn.program, SpinelSem.runTop, eval]
+  rw [SpinelSem.runProgram_of_noWhile (f.program_noWhile xs)]
+  simp only [GenFn.program, SpinelSem.runTop, eval]
   rw [hNp j (by omega)]
   simp [expected, SpinelSem.St.stdout, Value.toS, st0]
 

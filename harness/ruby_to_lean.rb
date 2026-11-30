@@ -20,6 +20,9 @@ abort "#{LEAN_SEM} がありません（cd lean && lake build）" unless File.ex
 TARGETS = {
   "tests/programs/fib.rb" => "Fib",
   "tests/programs/gcd.rb" => "Gcd",
+  "tests/programs/prime.rb" => "Prime",
+  "tests/programs/collatz.rb" => "Collatz",
+  "tests/programs/even_odd.rb" => "EvenOdd",
 }.freeze
 
 check = ARGV.delete("--check")

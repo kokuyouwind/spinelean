@@ -1,6 +1,7 @@
 import SpinelSem.Codegen
 import SpinelSem.GenCodegen
 import SpinelSem.Lift
+import SpinelSem.RubyM
 
 namespace SpinelSem.DSL
 
@@ -153,3 +154,34 @@ def LiftProgramCorrect : Prop :=
     ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel p = expectedMany vs
 
 end SpinelSem.DSL
+
+namespace SpinelSem
+
+/-! ## 翻訳の定理（BalasRuby 段階1）
+
+上の主張はすべて「DSL の関数（または DSL に持ち上がる Ruby）」についてのもの。次の2つは、どんな Ruby の AST
+（`Expr` / `Program`）についても、評価器 `eval` と、翻訳した Lean のコード `denote`（`RubyM.lean`）が
+一致すると述べる（docs/decisions/2026-11-30-rubym.md）。人が仕様を証明するのは Lean のコードの方で、
+この定理がそれを評価器（差分テストで CRuby / Spinel と突き合わせている意味論）の言葉に戻す。
+
+fuel 切れは「評価器が式の入れ子ごとに数える fuel」と「Lean のコードが数える呼び出しの深さ・while の上限」で
+意味が違うので、主張は fuel 切れでない結果について、「十分大きな fuel / 深さで」の形で述べる。 -/
+
+/-- **翻訳の定理（式）**: fuel 切れでない結果 `r` について、十分大きな fuel の評価器の結果が `r` であることと、
+十分大きな呼び出しの深さ・while の上限の Lean のコードの結果が `r` であることは同値。 -/
+def DenoteCorrect : Prop :=
+  ∀ (mode : IntMode) (ms : Methods) (e : Expr) (st : St) (r : Outcome Value),
+    r.1 ≠ .error .outOfFuel →
+    ((∃ N, ∀ fuel, N ≤ fuel → eval mode ms fuel e st = r) ↔
+      (∃ N, ∀ k, N ≤ k → denote (table ms k) e { mode, fuel := k } st = r))
+
+/-- **翻訳の定理（プログラム全体）**: fuel 切れで止まったのでない実行結果 `r` について、
+十分大きな fuel の意味論 `runProgram` の結果が `r` であることと、十分大きな深さ・上限の Lean のコード
+`runDenote` の結果が `r` であることは同値。 -/
+def RunDenoteCorrect : Prop :=
+  ∀ (mode : IntMode) (p : Program) (r : RunResult),
+    r.error ≠ some .outOfFuel →
+    ((∃ N, ∀ fuel, N ≤ fuel → runProgram mode fuel p = r) ↔
+      (∃ N, ∀ k, N ≤ k → runDenote mode k p = r))
+
+end SpinelSem
