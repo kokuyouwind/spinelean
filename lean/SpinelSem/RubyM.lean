@@ -23,12 +23,6 @@ Ruby ソース ─(Prism / harness/ast.rb)→ 意味論の AST（Expr）
 プログラムのメソッド表から作る `table ms k` が、深さ `k` までの呼び出しを表す。
 -/
 
-/-- 結果が正常なら続きを実行し、例外（や fuel 切れ）ならそこで止まる。評価器の `match` と同じ形。 -/
-@[inline] def bindO (x : Outcome α) (k : α → St → Outcome β) : Outcome β :=
-  match x with
-  | (.ok a, st') => k a st'
-  | (.error e, st') => (.error e, st')
-
 /-- 読むだけの文脈: Integer のモードと、while の繰り返しの上限。 -/
 structure Ctx where
   mode : IntMode
@@ -116,7 +110,7 @@ def send (v : Value) (name : String) (vs : List Value) : RubyM Value := fun c st
 def selfVal : RubyM Value := fun _ st => liftE st (evalSelf st.env)
 
 /-- インスタンス変数 `@x` を読む（代入されていなければ nil）。段階3 -/
-def ivar (x : String) : RubyM Value := fun _ st => liftE st (evalIvar st.env x)
+def ivar (x : String) : RubyM Value := fun _ st => ivarO st x
 
 /-- インスタンス変数 `@x` に代入する（initialize の中だけ）。段階3 -/
 def ivarSet (x : String) (v : Value) : RubyM Value := fun _ st => ivarSetO st x v
@@ -148,6 +142,17 @@ def dispatch (call : Callee) (v : Value) (f : String) (vs : List Value) : RubyM 
 /-- `C.new(vs)`: `C#initialize` を、空のオブジェクトを1つ目の引数にして呼ぶ。段階3 -/
 def newObj (call : Callee) (cls : String) (vs : List Value) : RubyM Value := call (ctorName cls) (.obj cls [] :: vs)
 
+/-- 配列リテラル `[v1, ...]`: 新しい配列をヒープに置く。段階4 -/
+def arrLit (vs : List Value) : RubyM Value := fun _ st => allocO "Array" (.arr vs) st
+
+/-- ブロック `{ |ps| body }`（`ls` はブロックの中だけの変数）。引数の値のリストを受け取る Lean の関数になる。段階4 -/
+def blockM (ps ls : List String) (body : RubyM Value) : List Value → RubyM Value := fun ws c st =>
+  blockO ps ls (body c) ws st
+
+/-- ブロックつきの組み込みメソッドの呼び出し `v.f(vs) { ... }`（`each`・`map`・`times`）。繰り返しの上限は文脈の fuel。段階4 -/
+def sendBlock (v : Value) (f : String) (vs : List Value) (blk : List Value → RubyM Value) : RubyM Value := fun c st =>
+  blockSendO (fun ws s => blk ws c s) c.fuel v f vs st
+
 /-! ## 翻訳: Ruby の AST → RubyM の Lean のコード -/
 
 mutual
@@ -172,6 +177,9 @@ def denote (call : Callee) : Expr → RubyM Value
   | .ivar x => ivar x
   | .ivarSet x e => do ivarSet x (← denote call e)
   | .new cls args => do newObj call cls (← denoteArgs call args)
+  | .arr es => do arrLit (← denoteArgs call es)
+  | .sendBlock r f args ps ls body => do
+    sendBlock (← denote call r) f (← denoteArgs call args) (blockM ps ls (denote call body))
 
 /-- 引数を左から順に翻訳する。 -/
 def denoteArgs (call : Callee) : List Expr → RubyM (List Value)

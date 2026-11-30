@@ -27,6 +27,9 @@ inductive Value where
   インスタンス変数は initialize の中でしか書けず、同一性を見る操作はないので、ヒープを持たずに値として扱う
   （docs/decisions/2026-11-30-value-object.md） -/
   | obj : String → List (String × Value) → Value
+  /-- ヒープに置いたオブジェクトへの参照（段階4）: クラス名（配列は `"Array"`）と番地。
+  クラスは後から変わらないので、例外メッセージのために参照の側にも持たせる（docs/decisions/2026-11-30-heap-array-block.md） -/
+  | ref : String → Nat → Value
   deriving Repr, Inhabited
 
 mutual
@@ -37,6 +40,7 @@ def Value.beq : Value → Value → Bool
   | .nil, .nil => true
   | .str a, .str b => a == b
   | .obj c fs, .obj d gs => c == d && Value.beqFields fs gs
+  | .ref c a, .ref d b => c == d && a == b
   | _, _ => false
 
 def Value.beqFields : List (String × Value) → List (String × Value) → Bool
@@ -52,11 +56,14 @@ theorem Value.beq_iff : ∀ a b : Value, Value.beq a b = true ↔ a = b
   | .nil, .nil => by simp [Value.beq]
   | .str a, .str b => by simp [Value.beq]
   | .obj c fs, .obj d gs => by simp [Value.beq, Value.beqFields_iff fs gs]
-  | .int _, .bool _ | .int _, .nil | .int _, .str _ | .int _, .obj _ _
-  | .bool _, .int _ | .bool _, .nil | .bool _, .str _ | .bool _, .obj _ _
-  | .nil, .int _ | .nil, .bool _ | .nil, .str _ | .nil, .obj _ _
-  | .str _, .int _ | .str _, .bool _ | .str _, .nil | .str _, .obj _ _
-  | .obj _ _, .int _ | .obj _ _, .bool _ | .obj _ _, .nil | .obj _ _, .str _ => by simp [Value.beq]
+  | .ref c a, .ref d b => by simp [Value.beq]
+  | .int _, .bool _ | .int _, .nil | .int _, .str _ | .int _, .obj _ _ | .int _, .ref _ _
+  | .bool _, .int _ | .bool _, .nil | .bool _, .str _ | .bool _, .obj _ _ | .bool _, .ref _ _
+  | .nil, .int _ | .nil, .bool _ | .nil, .str _ | .nil, .obj _ _ | .nil, .ref _ _
+  | .str _, .int _ | .str _, .bool _ | .str _, .nil | .str _, .obj _ _ | .str _, .ref _ _
+  | .obj _ _, .int _ | .obj _ _, .bool _ | .obj _ _, .nil | .obj _ _, .str _ | .obj _ _, .ref _ _
+  | .ref _ _, .int _ | .ref _ _, .bool _ | .ref _ _, .nil | .ref _ _, .str _ | .ref _ _, .obj _ _ => by
+    simp [Value.beq]
 
 theorem Value.beqFields_iff : ∀ fs gs : List (String × Value), Value.beqFields fs gs = true ↔ fs = gs
   | [], [] => by simp [Value.beqFields]
@@ -66,9 +73,10 @@ end
 
 instance : DecidableEq Value := fun a b => decidable_of_iff _ (Value.beq_iff a b)
 
-/-- 値オブジェクトか（`puts`・式展開・`==` で、意味論の対象外になる場合を分けるのに使う）。 -/
+/-- オブジェクト（値オブジェクトかヒープへの参照）か（`puts`・式展開・`==` で、意味論の対象外になる場合を分けるのに使う）。 -/
 def Value.isObj : Value → Bool
   | .obj _ _ => true
+  | .ref _ _ => true
   | _ => false
 
 @[simp] theorem Value.isObj_int (n : Int) : (Value.int n).isObj = false := rfl
@@ -76,6 +84,7 @@ def Value.isObj : Value → Bool
 @[simp] theorem Value.isObj_nil : Value.nil.isObj = false := rfl
 @[simp] theorem Value.isObj_str (s : String) : (Value.str s).isObj = false := rfl
 @[simp] theorem Value.isObj_obj (c : String) (fs : List (String × Value)) : (Value.obj c fs).isObj = true := rfl
+@[simp] theorem Value.isObj_ref (c : String) (a : Nat) : (Value.ref c a).isObj = true := rfl
 
 /-- `puts` と式展開が使う文字列（Ruby の `to_s`）。 -/
 def Value.toS : Value → String
@@ -86,6 +95,7 @@ def Value.toS : Value → String
   | .str s => s
   -- 使われない（`puts` と式展開は、値オブジェクトを意味論の対象外にする）
   | .obj _ _ => ""
+  | .ref _ _ => ""
 
 /-- `puts` が1行として出す文字列。Ruby の `puts` は、文字列が改行で終わっていれば改行を足さないので、
 最後の改行を落としておく（`St.stdout` が行ごとに改行を足す）。 -/
@@ -111,6 +121,7 @@ def Value.className : Value → String
   | .nil => "NilClass"
   | .str _ => "String"
   | .obj c _ => c
+  | .ref c _ => c
 
 /-- 評価の失敗。
 - `exc`: Ruby の例外（クラス名とメッセージ）
@@ -183,17 +194,28 @@ def strBinOp (op : BinOp) (a : String) (w : Value) : Except Error Value :=
 def objEqOutOfModel : Except Error Value :=
   .error (.outOfModel "== between objects compares identity, which the semantics does not model")
 
+/-- 両辺がオブジェクトの `==`（段階4）。ヒープの参照同士は同一性（番地）で比べる（`BasicObject#==`）。
+ただし配列同士は `Array#==` が要素を比べるので、番地が違えば意味論の対象外（同じ番地なら true）。
+値オブジェクトを含む組は段階3と同じく対象外。 -/
+def objEq : Value → Value → Except Error Bool
+  | .ref c a, .ref d b =>
+    if c = "Array" ∧ d = "Array" ∧ a ≠ b then .error (.outOfModel "== between different arrays compares elements, which the semantics does not model")
+    else .ok (decide (a = b))
+  | _, _ => .error (.outOfModel "== between objects compares identity, which the semantics does not model")
+
 /-- 二項演算。`==` / `!=` はどの値の組でも定義される（両辺が値オブジェクトなら意味論の対象外）。
 それ以外は左辺が Integer でないと NoMethodError。 -/
 def evalBinOp (mode : IntMode) (op : BinOp) : Value → Value → Except Error Value
   | .int a, .int b => intBinOp mode op a b
   | v, w =>
     match op with
-    | .eq => if v.isObj && w.isObj then objEqOutOfModel else .ok (.bool (decide (v = w)))
-    | .ne => if v.isObj && w.isObj then objEqOutOfModel else .ok (.bool (decide (v ≠ w)))
+    | .eq => if v.isObj && w.isObj then (objEq v w).map .bool else .ok (.bool (decide (v = w)))
+    | .ne => if v.isObj && w.isObj then (objEq v w).map (fun b => .bool !b) else .ok (.bool (decide (v ≠ w)))
     | _ =>
       match v with
       | .str a => strBinOp op a w
+      -- 配列は `+`・`-`・`*` などを持つが、段階4に入れていない
+      | .ref "Array" _ => .error (.outOfModel s!"Array#{op.name} is not in the semantics")
       | .int _ =>
         match op with
         | .lt | .le | .gt | .ge =>
@@ -304,6 +326,9 @@ def selfKey : String := "self"
 /-- initialize の中で、作りかけのオブジェクトを入れておくローカル変数の名前。 -/
 def ctorKey : String := "%ctor"
 
+/-- `attr_writer` のメソッドの引数の名前（Ruby のローカル変数の名前にならない）。 -/
+def writerArg : String := "%v"
+
 /-- クラス `c` のインスタンスメソッド `f` の、メソッド表での名前。 -/
 def methodKey (c f : String) : String := c ++ "#" ++ f
 
@@ -320,7 +345,8 @@ def evalSelf (env : Env) : Except Error Value :=
 def curFields (env : Env) : Option (List (String × Value)) :=
   match List.lookup ctorKey env with
   | some (.obj _ fs) => some fs
-  | _ =>
+  | some _ => none
+  | none =>
     match List.lookup selfKey env with
     | some (.obj _ fs) => some fs
     | _ => none
@@ -330,6 +356,29 @@ def evalIvar (env : Env) (x : String) : Except Error Value :=
   match curFields env with
   | some fs => .ok (Env.lookup fs x)
   | none => .error (.outOfModel "instance variable outside an instance method")
+
+/-- いまのオブジェクトがヒープにあれば、その番地（段階4。initialize の中なら作りかけのもの）。 -/
+def curRef (env : Env) : Option Nat :=
+  match List.lookup ctorKey env with
+  | some (.ref _ a) => some a
+  | some _ => none
+  | none =>
+    match List.lookup selfKey env with
+    | some (.ref _ a) => some a
+    | _ => none
+
+theorem curRef_of_curFields {env : Env} {fs : List (String × Value)} (h : curFields env = some fs) : curRef env = none := by
+  unfold curFields at h
+  unfold curRef
+  cases h1 : List.lookup ctorKey env with
+  | none =>
+    rw [h1] at h
+    simp only at h ⊢
+    cases h2 : List.lookup selfKey env with
+    | none => rfl
+    | some v => rw [h2] at h; cases v <;> simp_all
+  | some v => rw [h1] at h; cases v <;> simp_all
+
 
 /-- インスタンス変数 `@x` に代入する。initialize の中だけ（それ以外ではオブジェクトの変更になるので意味論の対象外）。 -/
 def setIvar (env : Env) (x : String) (v : Value) : Except Error Env :=
@@ -357,10 +406,20 @@ def arityError (m : MethodDef) (vs : List Value) : Error :=
   let d := if m.name.contains '#' then 1 else 0
   .exc "ArgumentError" s!"wrong number of arguments (given {vs.length - d}, expected {m.params.length - d})"
 
-/-- 評価の状態: ローカル変数と、これまでの stdout（行の逆順）。 -/
+/-- ヒープに置くもの（段階4）: インスタンス変数の表を持つオブジェクトか、配列。 -/
+inductive HeapObj where
+  | fields : List (String × Value) → HeapObj
+  | arr : List Value → HeapObj
+  deriving Repr, Inhabited
+
+/-- ヒープ。番地はリストの位置で、置いたものは消さない（GC は観測できない）。 -/
+abbrev Heap := List HeapObj
+
+/-- 評価の状態: ローカル変数と、これまでの stdout（行の逆順）と、ヒープ（段階4）。 -/
 structure St where
   env : Env
   out : List String
+  heap : Heap := []
   deriving Repr, Inhabited
 
 /-- 評価の結果。例外で止まっても、それまでの出力は状態に残る。 -/
@@ -370,11 +429,102 @@ def liftE (st : St) : Except Error α → Outcome α
   | .ok a => (.ok a, st)
   | .error e => (.error e, st)
 
-/-- `@x = v` の結果。 -/
+/-- 結果が正常なら続きを実行し、例外（や fuel 切れ）ならそこで止まる。評価器の `match` と同じ形。 -/
+@[inline] def bindO (x : Outcome α) (k : α → St → Outcome β) : Outcome β :=
+  match x with
+  | (.ok a, st') => k a st'
+  | (.error e, st') => (.error e, st')
+
+/-! ## ヒープ（段階4。docs/decisions/2026-11-30-heap-array-block.md） -/
+
+/-- 新しい番地にものを置き、その参照を返す。 -/
+def allocO (cls : String) (o : HeapObj) (st : St) : Outcome Value :=
+  (.ok (.ref cls st.heap.length), { st with heap := st.heap ++ [o] })
+
+/-- 番地 `a` の配列の中身。 -/
+def arrGet (h : Heap) (a : Nat) : Option (List Value) :=
+  match h[a]? with
+  | some (.arr xs) => some xs
+  | _ => none
+
+/-- 番地 `a` のオブジェクトのインスタンス変数の表。 -/
+def fieldsGet (h : Heap) (a : Nat) : Option (List (String × Value)) :=
+  match h[a]? with
+  | some (.fields fs) => some fs
+  | _ => none
+
+/-- 番地 `a` の中身を置き換える。 -/
+def St.setHeap (st : St) (a : Nat) (o : HeapObj) : St := { st with heap := st.heap.set a o }
+
+def danglingError : Error := .outOfModel "dangling reference (cannot happen for programs run from the start)"
+
+/-- 添字の正規化: 負の添字は後ろから数える。 -/
+def normIndex (len : Nat) (i : Int) : Int := if i < 0 then i + len else i
+
+/-- `ary[i]`。範囲外なら nil。 -/
+def arrIndex (xs : List Value) (i : Int) : Value :=
+  let j := normIndex xs.length i
+  if 0 ≤ j ∧ j < xs.length then xs.getD j.toNat .nil else .nil
+
+/-- `ary[i] = v` の後の中身。末尾より後ろなら間を nil で埋める。負で先頭より前なら IndexError（2026-11-30 に Spinel でも同じことを確認）。 -/
+def arrSet (xs : List Value) (i : Int) (v : Value) : Except Error (List Value) :=
+  let j := normIndex xs.length i
+  if j < 0 then .error (.exc "IndexError" s!"index {i} too small for array; minimum: -{xs.length}")
+  else if j < xs.length then .ok (xs.set j.toNat v)
+  else .ok (xs ++ List.replicate (j.toNat - xs.length) .nil ++ [v])
+
+/-- 配列のメソッド（段階4: `size`・`length`・`[]`・`[]=`・`push`・`pop`）。添字が Integer でないものなど、
+これ以外の組は Ruby では定義されていても意味論の対象外にする。 -/
+def arraySendO (a : Nat) (f : String) (vs : List Value) (st : St) : Outcome Value :=
+  match arrGet st.heap a with
+  | none => (.error danglingError, st)
+  | some xs =>
+    match f, vs with
+    | "size", [] => (.ok (.int xs.length), st)
+    | "length", [] => (.ok (.int xs.length), st)
+    | "[]", [.int i] => (.ok (arrIndex xs i), st)
+    | "[]=", [.int i, v] =>
+      match arrSet xs i v with
+      | .ok ys => (.ok v, st.setHeap a (.arr ys))
+      | .error e => (.error e, st)
+    | "push", [v] => (.ok (.ref "Array" a), st.setHeap a (.arr (xs ++ [v])))
+    | "pop", [] =>
+      match xs.getLast? with
+      | some v => (.ok v, st.setHeap a (.arr xs.dropLast))
+      | none => (.ok .nil, st)
+    | f, vs => (.error (.outOfModel s!"Array#{f} with {vs.length} argument(s) is not in the semantics"), st)
+
+/-- `@x = v` の結果。いまのオブジェクトがヒープにあればヒープを書き換える（段階4。どのメソッドの中でもよい）。
+値オブジェクトなら initialize の中だけ（段階3）。 -/
 def ivarSetO (st : St) (x : String) (v : Value) : Outcome Value :=
-  match setIvar st.env x v with
-  | .ok env' => (.ok v, { st with env := env' })
-  | .error e => (.error e, st)
+  match curRef st.env with
+  | some a =>
+    match fieldsGet st.heap a with
+    | some fs => (.ok v, st.setHeap a (.fields (Env.set fs x v)))
+    | none => (.error danglingError, st)
+  | none =>
+    match setIvar st.env x v with
+    | .ok env' => (.ok v, { st with env := env' })
+    | .error e => (.error e, st)
+
+/-- `@x` の結果。いまのオブジェクトがヒープにあればヒープから読む（段階4）。 -/
+def ivarO (st : St) (x : String) : Outcome Value :=
+  match curRef st.env with
+  | some a =>
+    match fieldsGet st.heap a with
+    | some fs => (.ok (Env.lookup fs x), st)
+    | none => (.error danglingError, st)
+  | none => liftE st (evalIvar st.env x)
+
+theorem ivarO_of_curFields {st : St} {fs : List (String × Value)} (h : curFields st.env = some fs) (x : String) :
+    ivarO st x = (.ok (Env.lookup fs x), st) := by
+  simp [ivarO, curRef_of_curFields h, evalIvar, h, liftE]
+
+theorem ivarSetO_of_ctor {st : St} {cls : String} {fs : List (String × Value)}
+    (h : List.lookup ctorKey st.env = some (.obj cls fs)) (x : String) (v : Value) :
+    ivarSetO st x v = (.ok v, { st with env := st.env.set ctorKey (.obj cls (Env.set fs x v)) }) := by
+  have hr : curRef st.env = none := by simp [curRef, h]
+  simp [ivarSetO, hr, setIvar, h]
 
 /-- メソッド表 `ms` の中のメソッドを呼ぶ。本体は `run m` で実行し、呼び出しの後はローカル変数を元に戻す。
 引数の数が合わなければ ArgumentError、見つからなければ `missingMethod`（評価器の `call` と同じ）。 -/
@@ -390,6 +540,9 @@ def invokeO (mode : IntMode) (ms : Methods) (run : MethodDef → St → Outcome 
     else
       (.error (arityError m vs), st)
 
+/-- 作りかけの値オブジェクトをヒープに移す内部のメソッド名（段階4）。 -/
+def allocName : String := "%alloc"
+
 /-- `obj.initialize(...)`（Ruby では private なので NoMethodError だが、メッセージの形を決めずに意味論の対象外にする）。 -/
 def initPrivate : Error := .outOfModel "calling initialize directly (it is private)"
 
@@ -398,7 +551,14 @@ def initPrivate : Error := .outOfModel "calling initialize directly (it is priva
 def dispatchO (mode : IntMode) (inv : String → List Value → St → Outcome Value) (v : Value) (f : String)
     (vs : List Value) (st : St) : Outcome Value :=
   match v with
-  | .obj c _ => if f = "initialize" then (.error initPrivate, st) else inv (methodKey c f) (v :: vs) st
+  | .obj c fs =>
+    -- `%alloc` は、ヒープに置くクラスの initialize の先頭で、作りかけの値オブジェクトをヒープに移す（段階4）。
+    -- `%` を含む名前は Ruby のメソッド名にならないので、Ruby のプログラムからは呼べない
+    if f = allocName then allocO c (.fields fs) st
+    else if f = "initialize" then (.error initPrivate, st) else inv (methodKey c f) (v :: vs) st
+  | .ref c a =>
+    if c = "Array" then arraySendO a f vs st
+    else if f = "initialize" then (.error initPrivate, st) else inv (methodKey c f) (v :: vs) st
   | _ => liftE st (evalSend mode v f vs)
 
 @[simp] theorem dispatchO_int (mode : IntMode) (inv : String → List Value → St → Outcome Value) (n : Int)
@@ -433,6 +593,63 @@ def interpO (vs : List Value) (st : St) : Outcome Value :=
 @[simp] theorem interpO_of_noObj {vs : List Value} (h : vs.any Value.isObj = false) (st : St) :
     interpO vs st = (.ok (.str (interpStr vs)), st) := by
   simp [interpO, h]
+
+/-! ## ブロック（段階4）
+
+ブロックは呼び出しの外に出ない（Proc にならない）ので、呼び出した側のローカル変数の上で本体を実行する。
+ブロックの引数とブロックの中だけの変数（`ls`、Prism が決める）は、本体の後で呼び出し前の状態に戻す。 -/
+
+/-- ブロックの引数を束縛する（引数より値が少なければ nil、多ければ捨てる）。 -/
+def bindParams (env : Env) : List String → List Value → Env
+  | [], _ => env
+  | p :: ps, vs => bindParams (env.set p (vs.headD .nil)) ps vs.tail
+
+/-- ブロックの中だけの変数 `ls` を、呼び出し前の環境 `saved` の状態に戻す（なかったものは消す）。 -/
+def restoreVars (saved : Env) : List String → Env → Env
+  | [], env => env
+  | x :: xs, env =>
+    restoreVars saved xs
+      (match List.lookup x saved with
+       | some v => env.set x v
+       | none => env.filter (·.1 != x))
+
+/-- ブロックを1回呼ぶ。引数を束縛して本体 `run` を実行し、ブロックの中だけの変数を戻す。
+引数が2つ以上のブロックは、配列の分解（`|a, b|`）が絡むので意味論の対象外。 -/
+def blockO (ps ls : List String) (run : St → Outcome Value) (ws : List Value) (st : St) : Outcome Value :=
+  if ps.length ≤ 1 then
+    bindO (run { st with env := bindParams st.env ps ws }) (fun v st' => (.ok v, { st' with env := restoreVars st.env ls st'.env }))
+  else (.error (.outOfModel "a block with two or more parameters"), st)
+
+/-- 繰り返しでブロックに渡す次の値（`i` 回目）。なければ繰り返しを終える。 -/
+def blockLoop (blk : List Value → St → Outcome Value) (next : Nat → St → Option Value) (i : Nat) :
+    Nat → St → Outcome (List Value)
+  | 0, st => (.error .outOfFuel, st)
+  | n + 1, st =>
+    match next i st with
+    | none => (.ok [], st)
+    | some x =>
+      bindO (blk [x] st) (fun v st1 => bindO (blockLoop blk next (i + 1) n st1) (fun vs st2 => (.ok (v :: vs), st2)))
+
+/-- 配列の `i` 番目（`each` と `map` は、毎回いまの長さを読み直す。CRuby も Spinel も同じ）。 -/
+def arrNext (a : Nat) (i : Nat) (st : St) : Option Value :=
+  match arrGet st.heap a with
+  | some xs => xs[i]?
+  | none => none
+
+/-- `n.times` の `i` 回目。 -/
+def timesNext (n : Int) (i : Nat) (_ : St) : Option Value := if (i : Int) < n then some (.int i) else none
+
+/-- ブロックつきの組み込みメソッド（段階4）。`bound` は繰り返しの上限（尽きたら fuel 切れ）。
+- `ary.each { |x| ... }`: 要素ごとにブロックを呼び、`ary` を返す
+- `ary.map { |x| ... }`: ブロックの値を集めた新しい配列を返す
+- `n.times { |i| ... }`: 0 から n - 1 までブロックを呼び、`n` を返す -/
+def blockSendO (blk : List Value → St → Outcome Value) (bound : Nat) (v : Value) (f : String) (vs : List Value)
+    (st : St) : Outcome Value :=
+  match v, f, vs with
+  | .ref "Array" a, "each", [] => bindO (blockLoop blk (arrNext a) 0 bound st) (fun _ st' => (.ok v, st'))
+  | .ref "Array" a, "map", [] => bindO (blockLoop blk (arrNext a) 0 bound st) (fun ws st' => allocO "Array" (.arr ws) st')
+  | .int n, "times", [] => bindO (blockLoop blk (timesNext n) 0 bound st) (fun _ st' => (.ok v, st'))
+  | v, f, vs => (.error (.outOfModel s!"{v.className}#{f} with a block and {vs.length} argument(s) is not in the semantics"), st)
 
 mutual
 /-- fuel 付きの big-step 評価器。fuel が尽きたら `Error.outOfFuel`。 -/
@@ -505,7 +722,7 @@ def eval (mode : IntMode) (ms : Methods) : Nat → Expr → St → Outcome Value
       | (.error e, st2) => (.error e, st2)
     | r => r
   | _ + 1, .self, st => liftE st (evalSelf st.env)
-  | _ + 1, .ivar x, st => liftE st (evalIvar st.env x)
+  | _ + 1, .ivar x, st => ivarO st x
   | fuel + 1, .ivarSet x e, st =>
     match eval mode ms fuel e st with
     | (.ok v, st') => ivarSetO st' x v
@@ -514,6 +731,17 @@ def eval (mode : IntMode) (ms : Methods) : Nat → Expr → St → Outcome Value
     match evalArgs mode ms fuel args st with
     | (.ok vs, st1) => invokeO mode ms (fun m s => eval mode ms fuel m.body s) (ctorName c) (.obj c [] :: vs) st1
     | (.error e, st1) => (.error e, st1)
+  | fuel + 1, .arr es, st =>
+    match evalArgs mode ms fuel es st with
+    | (.ok vs, st1) => allocO "Array" (.arr vs) st1
+    | (.error e, st1) => (.error e, st1)
+  | fuel + 1, .sendBlock r f args ps ls body, st =>
+    match eval mode ms fuel r st with
+    | (.ok v, st1) =>
+      match evalArgs mode ms fuel args st1 with
+      | (.ok vs, st2) => blockSendO (blockO ps ls (fun s => eval mode ms fuel body s)) fuel v f vs st2
+      | (.error e, st2) => (.error e, st2)
+    | r => r
 
 /-- 引数を左から順に評価する。 -/
 def evalArgs (mode : IntMode) (ms : Methods) : Nat → List Expr → St → Outcome (List Value)
@@ -555,6 +783,7 @@ def reservedClassNames : List String :=
 
 def ClassMember.ok : ClassMember → Bool
   | .reader x => isMethodName x && !(reservedMethodNames.contains x) && x != "initialize"
+  | .writer x => isMethodName x && !(reservedMethodNames.contains x) && x != "initialize"
   | .defn m =>
     isMethodName m.name && !(reservedMethodNames.contains m.name) &&
       m.params.all (fun p => p != selfKey && p != ctorKey)
@@ -572,6 +801,7 @@ def ClassDef.ok (ms : Methods) (cd : ClassDef) : Bool :=
 - `def m(ps)` は `C#m(self, ps)` -/
 def ClassMember.toMethod (c : String) : ClassMember → MethodDef
   | .reader x => { name := methodKey c x, params := [selfKey], body := .ivar ("@" ++ x) }
+  | .writer x => { name := methodKey c (x ++ "="), params := [selfKey, writerArg], body := .ivarSet ("@" ++ x) (.var writerArg) }
   | .defn m =>
     if m.name = "initialize" then { name := ctorName c, params := ctorKey :: m.params, body := .seq m.body (.var ctorKey) }
     else { name := methodKey c m.name, params := selfKey :: m.params, body := m.body }
@@ -579,12 +809,44 @@ def ClassMember.toMethod (c : String) : ClassMember → MethodDef
 def ClassMember.isInit : ClassMember → Bool
   | .defn m => m.name == "initialize"
   | .reader _ => false
+  | .writer _ => false
+
+mutual
+/-- 式が `@x = e` を含むか（段階4: ヒープに置くクラスの判定）。 -/
+def Expr.hasIvarSet : Expr → Bool
+  | .int _ | .bool _ | .nil | .var _ | .str _ | .self | .ivar _ => false
+  | .ivarSet _ _ => true
+  | .assign _ e | .neg e => e.hasIvarSet
+  | .binop _ a b | .seq a b | .whileLoop a b => a.hasIvarSet || b.hasIvarSet
+  | .ite c t e => c.hasIvarSet || t.hasIvarSet || e.hasIvarSet
+  | .call _ args | .puts args | .interp args | .new _ args | .arr args => Expr.hasIvarSetList args
+  | .send r _ args => r.hasIvarSet || Expr.hasIvarSetList args
+  | .sendBlock r _ args _ _ body => r.hasIvarSet || Expr.hasIvarSetList args || body.hasIvarSet
+
+def Expr.hasIvarSetList : List Expr → Bool
+  | [] => false
+  | e :: es => e.hasIvarSet || Expr.hasIvarSetList es
+end
+
+/-- ヒープに置くクラスか（段階4）: `attr_writer` / `attr_accessor` があるか、initialize の外でインスタンス変数に代入する。
+そうでないクラスは段階3と同じ値オブジェクト（作った後にインスタンス変数が変わらないので、同一性を見る操作がなければ値と区別できない）。 -/
+def ClassMember.mutates : ClassMember → Bool
+  | .writer _ => true
+  | .defn m => m.name != "initialize" && m.body.hasIvarSet
+  | .reader _ => false
+
+def ClassDef.mutable (cd : ClassDef) : Bool := cd.members.any ClassMember.mutates
+
+/-- ヒープに置くクラスの initialize: 先頭で作りかけの値オブジェクトをヒープに移す（`%ctor = %ctor.%alloc`）。 -/
+def MethodDef.allocFirst (c : String) (m : MethodDef) : MethodDef :=
+  if m.name = ctorName c then { m with body := .seq (.assign ctorKey (.send (.var ctorKey) allocName [])) m.body } else m
 
 /-- クラスの定義でメソッド表の先頭に足すメソッド（後に書いたものが先頭）。initialize がなければ引数なしの initialize を足す。 -/
 def ClassDef.toMethods (cd : ClassDef) : Methods :=
   let ms := cd.members.reverse.map (ClassMember.toMethod cd.name)
-  if cd.members.any ClassMember.isInit then ms
-  else ms ++ [{ name := ctorName cd.name, params := [ctorKey], body := .var ctorKey }]
+  let ms := if cd.members.any ClassMember.isInit then ms
+    else ms ++ [{ name := ctorName cd.name, params := [ctorKey], body := .var ctorKey }]
+  if cd.mutable then ms.map (MethodDef.allocFirst cd.name) else ms
 
 def classDefError : Error :=
   .outOfModel "class definition outside BalasRuby (reopening, builtin class or reserved method name)"
@@ -616,9 +878,11 @@ def Expr.hasWhile : Expr → Bool
   | .assign _ e | .neg e | .ivarSet _ e => e.hasWhile
   | .binop _ a b | .seq a b => a.hasWhile || b.hasWhile
   | .ite c t e => c.hasWhile || t.hasWhile || e.hasWhile
-  | .call _ args | .puts args | .interp args | .new _ args => Expr.hasWhileList args
+  | .call _ args | .puts args | .interp args | .new _ args | .arr args => Expr.hasWhileList args
   | .send r _ args => r.hasWhile || Expr.hasWhileList args
   | .whileLoop _ _ => true
+  -- ブロックつきの繰り返し（each など）も、Spinel の Bignum への昇格では while と同じに扱う（段階4）
+  | .sendBlock _ _ _ _ _ _ => true
 
 def Expr.hasWhileList : List Expr → Bool
   | [] => false
@@ -628,6 +892,7 @@ end
 def ClassMember.hasWhile : ClassMember → Bool
   | .defn m => m.body.hasWhile
   | .reader _ => false
+  | .writer _ => false
 
 def TopStmt.hasWhile : TopStmt → Bool
   | .defn m => m.body.hasWhile

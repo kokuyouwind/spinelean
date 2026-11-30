@@ -72,12 +72,12 @@ Spinel モードでは `i + 1` が int64 に収まるよう n + 1 ≤ int64Max�
 theorem fizzbuzz_upto_body (n k : Nat) (c : Ctx) (hm : c.mode = .cruby ∨ n + 1 ≤ 9223372036854775807)
     (hfuel : n < c.fuel) (st : St) :
     ∃ st', FizzBuzz.Code.«fizzbuzz_upto» (table fizzMethods (k + 1)) c { st with env := [("n", .int n)] } =
-      (.ok .nil, st') ∧ st'.out = (fizzLines n).reverse ++ st.out := by
+      (.ok .nil, st') ∧ (st'.out, st'.heap) = ((fizzLines n).reverse ++ st.out, st.heap) := by
   simp only [FizzBuzz.Code.«fizzbuzz_upto», RubyM.bind_run, bindO_ok, lit_run (fits_of_nonneg (by omega) (by omega) : Fits c.mode 1), assign_run]
   generalize hW : whileM _ _ c _ = W
   let P : St → Prop := fun s => ∃ x : Nat, 1 ≤ x ∧ x ≤ n + 1 ∧ s.env.lookup "i" = .int x ∧
-      s.env.lookup "n" = .int n ∧ s.out = (fizzLines (x - 1)).reverse ++ st.out
-  let Q : St → Prop := fun s => s.out = (fizzLines n).reverse ++ st.out
+      s.env.lookup "n" = .int n ∧ (s.out, s.heap) = ((fizzLines (x - 1)).reverse ++ st.out, st.heap)
+  let Q : St → Prop := fun s => (s.out, s.heap) = ((fizzLines n).reverse ++ st.out, st.heap)
   let μ : St → Nat := fun s => match s.env.lookup "i" with
     | .int x => ((n : Int) + 1 - x).toNat
     | _ => 0
@@ -95,17 +95,18 @@ theorem fizzbuzz_upto_body (n k : Nat) (c : Ctx) (hm : c.mode = .cruby ∨ n + 1
       have hadd : Fits c.mode ((x : Int) + 1) :=
         fits_of_or (by rcases hm with h | h; exact .inl h; exact .inr ⟨by omega, by omega⟩)
       refine ⟨.int ((x : Int) + 1),
-        { env := s.env.set "i" (.int ((x : Int) + 1)), out := fizzSpec x :: s.out }, ?_, ?_, ?_⟩
+        { s with env := s.env.set "i" (.int ((x : Int) + 1)), out := fizzSpec x :: s.out }, ?_, ?_, ?_⟩
       · simp [rubym, hi, fizzbuzz_call, putsLine_fizzSpec, evalBinOp_add hadd]
       · refine ⟨x + 1, by omega, by omega, by simp [rubym], by simp [rubym, hn], ?_⟩
         obtain ⟨y, rfl⟩ : ∃ y, x = y + 1 := ⟨x - 1, by omega⟩
-        simp [hout, fizzLines_succ]
+        simp only [Prod.mk.injEq] at hout
+        simp [hout.1, hout.2, fizzLines_succ]
       · simp only [μ, hi, Env.lookup_set_self]; omega
     · intro hc
       simp only [truthy_bool, decide_eq_false_iff_not, Int.not_le] at hc
       have : x = n + 1 := by omega
       subst this
-      simpa using hout
+      simpa [Q] using hout
   obtain ⟨s', rfl, hq⟩ := hres
   exact ⟨s', rfl, hq⟩
 
@@ -208,7 +209,7 @@ theorem fits_small {m : IntMode} {z : Int} (h0 : -1 ≤ z) (h1 : z ≤ 922337203
 theorem reverse_body (s : String) (c : Ctx) (hm : c.mode = .cruby ∨ s.length ≤ 9223372036854775807)
     (hfuel : s.length < c.fuel) (call : Callee) (st : St) :
     ∃ st', Palindrome.Code.«reverse» call c { st with env := [("s", .str s)] } =
-      (.ok (.str (String.ofList s.toList.reverse)), st') ∧ st'.out = st.out := by
+      (.ok (.str (String.ofList s.toList.reverse)), st') ∧ (st'.out, st'.heap) = (st.out, st.heap) := by
   have hlen : s.toList.length = s.length := String.length_toList
   have hfitz : ∀ z : Int, -1 ≤ z → z ≤ s.length → Fits c.mode z := fun z h0 h1 => by
     rcases hm with h | h
@@ -221,10 +222,10 @@ theorem reverse_body (s : String) (c : Ctx) (hm : c.mode = .cruby ∨ s.length �
   generalize hW : whileM _ _ c _ = W
   let cs := s.toList
   have hcs : cs.length = s.length := hlen
-  let P : St → Prop := fun t => t.out = st.out ∧ t.env.lookup "s" = .str s ∧
+  let P : St → Prop := fun t => (t.out, t.heap) = (st.out, st.heap) ∧ t.env.lookup "s" = .str s ∧
     ∃ j : Int, -1 ≤ j ∧ j < cs.length ∧ t.env.lookup "i" = .int j ∧
       ∃ x : String, t.env.lookup "r" = .str x ∧ x.toList = (cs.drop (j + 1).toNat).reverse
-  let Q : St → Prop := fun t => t.out = st.out ∧
+  let Q : St → Prop := fun t => (t.out, t.heap) = (st.out, st.heap) ∧
     ∃ x : String, t.env.lookup "r" = .str x ∧ x.toList = cs.reverse
   let μ : St → Nat := fun t => match t.env.lookup "i" with
     | .int j => (j + 1).toNat
@@ -278,7 +279,7 @@ theorem reverse_call (s : String) (k : Nat) (c : Ctx) (hm : c.mode = .cruby ∨ 
     (hfuel : s.length < c.fuel) (st : St) :
     table palMethods (k + 1) "reverse" [.str s] c st = (.ok (.str (revStr s)), st) := by
   obtain ⟨st', h, hout⟩ := reverse_body s c hm hfuel (table palMethods k) st
-  refine table_call_pure st' (m := Palindrome.«reverse») rfl rfl ?_ hout
+  refine table_call_pure st' (m := Palindrome.«reverse») rfl rfl ?_ (congrArg Prod.fst hout) (congrArg Prod.snd hout)
   rw [Palindrome.Code.«reverse_eq»]
   exact h
 

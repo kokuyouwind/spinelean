@@ -43,9 +43,10 @@ theorem ll_find_init :
 theorem node_new (k : Nat) (h t : Value) (c : Ctx) (st : St) :
     newObj (table llMs (k + 1)) "Node" [h, t] c st = (.ok (nodeVal h t), st) := by
   refine newObj_of_body (m := LinkedList.Node.«initialize») (v := t)
-    { env := [(ctorKey, nodeVal h t), ("head", h), ("tail", t)], out := st.out } ll_find_init rfl rfl ?_ ?_ rfl
+    { env := [(ctorKey, nodeVal h t), ("head", h), ("tail", t)], out := st.out, heap := st.heap } ll_find_init rfl rfl
+    ?_ ?_ rfl rfl
   · rw [LinkedList.Code.Node.«initialize_eq»]
-    simp [LinkedList.Code.Node.«initialize», rubym, ivarSet, ivarSetO, setIvar, List.lookup, ctorKey, Env.set, nodeVal,
+    simp [LinkedList.Code.Node.«initialize», rubym, ivarSet, ivarSetO, curRef, setIvar, List.lookup, ctorKey, Env.set, nodeVal,
       LinkedList.Node.«initialize»]
   · simp [Env.lookup, List.lookup, nodeVal]
 
@@ -488,14 +489,14 @@ theorem fraction_new (n d : Int) (hd : d ≠ 0) (c : Ctx) (hn : AbsFits c.mode n
     simp only [Int.natAbs_neg] at hgcd hdivfit hG0 ⊢
     simp [Frac.Code.Fraction.«initialize», Frac.Fraction.«initialize», rubym, h, neg_run hn.neg.fits,
       neg_run hdf.neg.fits, hD, habs, hgcd, ctorKey, evalBinOp_div hG0 (hdivfit _ hn.neg),
-      evalBinOp_div hG0 (hdivfit _ hfD), ivarSet, ivarSetO, setIvar, Env.set, List.lookup, fracVal]
-    exact ⟨_, _, ⟨rfl, rfl⟩, by simp [Env.lookup, List.lookup], rfl⟩
+      evalBinOp_div hG0 (hdivfit _ hfD), ivarSet, ivarSetO, curRef, setIvar, Env.set, List.lookup, fracVal]
+    exact ⟨_, _, ⟨rfl, rfl⟩, by simp [Env.lookup, List.lookup], rfl, rfl⟩
   · simp only [h, ite_false] at hn' hD
     subst hn' hD
     simp [Frac.Code.Fraction.«initialize», Frac.Fraction.«initialize», rubym, h, habs, hgcd, ctorKey,
-      evalBinOp_div hG0 (hdivfit _ hn), evalBinOp_div hG0 (hdivfit _ hfD), ivarSet, ivarSetO, setIvar, Env.set,
+      evalBinOp_div hG0 (hdivfit _ hn), evalBinOp_div hG0 (hdivfit _ hfD), ivarSet, ivarSetO, curRef, setIvar, Env.set,
       List.lookup, fracVal]
-    exact ⟨_, _, ⟨rfl, rfl⟩, by simp [Env.lookup, List.lookup], rfl⟩
+    exact ⟨_, _, ⟨rfl, rfl⟩, by simp [Env.lookup, List.lookup], rfl, rfl⟩
 
 theorem fr_find_num : frMs.find? (methodKey "Fraction" "num") = some (ClassMember.toMethod "Fraction" (.reader "num")) :=
   rfl
@@ -522,9 +523,9 @@ theorem frac_den (k : Nat) (p : Int × Int) (c : Ctx) (st : St) :
   simpa [fracVal, Env.lookup, List.lookup] using this
 
 theorem dispatch_frac (call : Callee) (p : Int × Int) {f : String} (hf : (f = "initialize") = False)
-    (vs : List Value) (c : Ctx) (st : St) :
+    (vs : List Value) (c : Ctx) (st : St) (ha : (f = "%alloc") = False := by decide) :
     dispatch call (fracVal p) f vs c st = call (methodKey "Fraction" f) (fracVal p :: vs) c st :=
-  dispatch_obj call _ _ hf vs
+  dispatch_obj call _ _ hf vs ha
 
 theorem selfVal_frac (p : Int × Int) (env : Env) (out : List String) (c : Ctx) :
     selfVal c { env := (selfKey, fracVal p) :: env, out } = (.ok (fracVal p), { env := (selfKey, fracVal p) :: env, out }) :=

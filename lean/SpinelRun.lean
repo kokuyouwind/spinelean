@@ -66,6 +66,11 @@ partial def decodeExpr (j : Json) : Except String Expr := do
   | "ivar" => pure (.ivar (← str j "name"))
   | "ivar_set" => pure (.ivarSet (← str j "name") (← decodeExpr (← field j "value")))
   | "new" => pure (.new (← str j "class") (← (← arr j "args").toList.mapM decodeExpr))
+  | "array" => pure (.arr (← (← arr j "elems").toList.mapM decodeExpr))
+  | "send_block" =>
+    pure (.sendBlock (← decodeExpr (← field j "recv")) (← str j "name") (← (← arr j "args").toList.mapM decodeExpr)
+      (← (← arr j "params").toList.mapM (·.getStr?)) (← (← arr j "locals").toList.mapM (·.getStr?))
+      (← decodeExpr (← field j "body")))
   | t => throw s!"unknown expression tag: {t}"
 
 def decodeDef (j : Json) : Except String MethodDef := do
@@ -75,6 +80,7 @@ def decodeDef (j : Json) : Except String MethodDef := do
 def decodeMember (j : Json) : Except String ClassMember := do
   match ← str j "t" with
   | "reader" => pure (.reader (← str j "name"))
+  | "writer" => pure (.writer (← str j "name"))
   | "def" => pure (.defn (← decodeDef j))
   | t => throw s!"unknown class member tag: {t}"
 
@@ -113,6 +119,10 @@ partial def encodeExpr : Expr → Json
   | .ivar x => Json.mkObj [("t", "ivar"), ("name", x)]
   | .ivarSet x e => Json.mkObj [("t", "ivar_set"), ("name", x), ("value", encodeExpr e)]
   | .new c args => Json.mkObj [("t", "new"), ("class", c), ("args", Json.arr (args.map encodeExpr).toArray)]
+  | .arr es => Json.mkObj [("t", "array"), ("elems", Json.arr (es.map encodeExpr).toArray)]
+  | .sendBlock r f args ps ls body => Json.mkObj [("t", "send_block"), ("recv", encodeExpr r), ("name", f),
+      ("args", Json.arr (args.map encodeExpr).toArray), ("params", Json.arr (ps.map Json.str).toArray),
+      ("locals", Json.arr (ls.map Json.str).toArray), ("body", encodeExpr body)]
 
 def encodeDef (m : MethodDef) : Json :=
   Json.mkObj [("t", "def"), ("name", m.name), ("params", Json.arr (m.params.map Json.str).toArray),
@@ -123,6 +133,7 @@ def encodeTop : TopStmt → Json
   | .expr e => Json.mkObj [("t", "expr"), ("e", encodeExpr e)]
   | .classDef cd => Json.mkObj [("t", "class"), ("name", cd.name), ("members", Json.arr (cd.members.map fun
       | .reader x => Json.mkObj [("t", "reader"), ("name", x)]
+      | .writer x => Json.mkObj [("t", "writer"), ("name", x)]
       | .defn m => encodeDef m).toArray)]
 
 def encodeProgram (p : Program) : Json := Json.arr (p.map encodeTop).toArray
@@ -160,6 +171,9 @@ partial def exprToLean : Expr → String
   | .ivar x => s!"(.ivar {leanStr x})"
   | .ivarSet x e => s!"(.ivarSet {leanStr x} {exprToLean e})"
   | .new c args => s!"(.new {leanStr c} [{", ".intercalate (args.map exprToLean)}])"
+  | .arr es => s!"(.arr [{", ".intercalate (es.map exprToLean)}])"
+  | .sendBlock r f args ps ls body =>
+    s!"(.sendBlock {exprToLean r} {leanStr f} [{", ".intercalate (args.map exprToLean)}] [{", ".intercalate (ps.map leanStr)}] [{", ".intercalate (ls.map leanStr)}] {exprToLean body})"
 
 /-! ## AST → 読める Lean のコード（`RubyM` の do 記法）
 
@@ -180,61 +194,62 @@ def pureVal? : Expr → Option String
 
 mutual
 /-- `(← e)` の位置。 -/
-partial def liftCode (e : Expr) : Except String String :=
+partial def liftCode (lv : Nat) (e : Expr) : Except String String :=
   match pureVal? e with
   | some v => pure v
-  | none => do pure s!"(← {← exprCode e})"
+  | none => do pure s!"(← {← exprCode lv e})"
 
 /-- 式の位置（1行）。持ち上げ `(← ...)` を含んでよい。 -/
-partial def exprCode : Expr → Except String String
+partial def exprCode (lv : Nat) : Expr → Except String String
   | .int n => pure s!"lit {leanInt n}"
   | .bool b => pure s!"pure (.bool {b})"
   | .nil => pure "pure .nil"
   | .var x => pure s!"var {leanStr x}"
-  | .assign x e => do pure s!"assign {leanStr x} {← liftCode e}"
-  | .neg e => do pure s!"neg {← liftCode e}"
-  | .binop op a b => do pure s!"binop .{binOpCodeName op} {← liftCode a} {← liftCode b}"
-  | .call f args => do pure s!"call {leanStr f} {← argsCode args}"
-  | .puts args => do pure s!"puts {← argsCode args}"
+  | .assign x e => do pure s!"assign {leanStr x} {← liftCode lv e}"
+  | .neg e => do pure s!"neg {← liftCode lv e}"
+  | .binop op a b => do pure s!"binop .{binOpCodeName op} {← liftCode lv a} {← liftCode lv b}"
+  | .call f args => do pure s!"call {leanStr f} {← argsCode lv args}"
+  | .puts args => do pure s!"puts {← argsCode lv args}"
   | .str s => pure s!"strLit {leanStr s}"
-  | .interp parts => do pure s!"interp {← argsCode parts}"
-  | .send r f args => do pure s!"dispatch call {← liftCode r} {leanStr f} {← argsCode args}"
+  | .interp parts => do pure s!"interp {← argsCode lv parts}"
+  | .send r f args => do pure s!"dispatch call {← liftCode lv r} {leanStr f} {← argsCode lv args}"
   | .self => pure "selfVal"
   | .ivar x => pure s!"ivar {leanStr x}"
-  | .ivarSet x e => do pure s!"ivarSet {leanStr x} {← liftCode e}"
-  | .new c args => do pure s!"newObj call {leanStr c} {← argsCode args}"
+  | .ivarSet x e => do pure s!"ivarSet {leanStr x} {← liftCode lv e}"
+  | .new c args => do pure s!"newObj call {leanStr c} {← argsCode lv args}"
+  | .arr es => do pure s!"arrLit {← argsCode lv es}"
+  | .sendBlock r f args ps ls body => do
+    pure s!"sendBlock {← liftCode lv r} {leanStr f} {← argsCode lv args} (blockM [{", ".intercalate (ps.map leanStr)}] [{", ".intercalate (ls.map leanStr)}] (do\n{← blockCode (lv + 1) body}{indent lv}))"
   | .ite c t e => do
-    pure s!"(if (← {← exprCode c}).truthy then (do {← exprCode t}) else (do {← exprCode e}))"
+    pure s!"(if (← {← exprCode lv c}).truthy then (do {← exprCode lv t}) else (do {← exprCode lv e}))"
   | .seq _ _ => throw "lean-code: `a; b` in expression position is not supported"
   | .whileLoop _ _ => throw "lean-code: while in expression position is not supported"
 
-partial def argsCode (args : List Expr) : Except String String := do
+partial def argsCode (lv : Nat) (args : List Expr) : Except String String := do
   let xs ← args.mapM fun a => do
     match pureVal? a with
     | some v => pure v
-    | none => pure s!"← {← exprCode a}"
+    | none => pure s!"← {← exprCode lv a}"
   pure s!"[{", ".intercalate xs}]"
-end
 
-mutual
 /-- 文の並び（do の中身）。`lv` は字下げの深さ。 -/
 partial def blockCode (lv : Nat) : Expr → Except String String
   | .seq a b => do pure ((← stmtCode lv a) ++ (← blockCode lv b))
   | .ite c t e => do
-    pure s!"{indent lv}if (← {← exprCode c}).truthy then\n{← blockCode (lv + 1) t}{indent lv}else\n{← blockCode (lv + 1) e}"
+    pure s!"{indent lv}if (← {← exprCode lv c}).truthy then\n{← blockCode (lv + 1) t}{indent lv}else\n{← blockCode (lv + 1) e}"
   | .whileLoop c b => do pure s!"{indent lv}{← whileCode lv c b}\n"
-  | e => do pure s!"{indent lv}{← exprCode e}\n"
+  | e => do pure s!"{indent lv}{← exprCode lv e}\n"
 
 /-- 値を捨てる文。 -/
 partial def stmtCode (lv : Nat) : Expr → Except String String
   | .ite c t e => do
-    pure s!"{indent lv}let _ ← if (← {← exprCode c}).truthy then (do\n{← blockCode (lv + 2) t}{indent (lv + 1)}) else (do\n{← blockCode (lv + 2) e}{indent (lv + 1)})\n"
+    pure s!"{indent lv}let _ ← if (← {← exprCode lv c}).truthy then (do\n{← blockCode (lv + 2) t}{indent (lv + 1)}) else (do\n{← blockCode (lv + 2) e}{indent (lv + 1)})\n"
   | .whileLoop c b => do pure s!"{indent lv}let _ ← {← whileCode lv c b}\n"
   | .seq _ _ => throw "lean-code: nested sequence"
-  | e => do pure s!"{indent lv}let _ ← {← exprCode e}\n"
+  | e => do pure s!"{indent lv}let _ ← {← exprCode lv e}\n"
 
 partial def whileCode (lv : Nat) (c b : Expr) : Except String String := do
-  pure s!"whileM (do {← exprCode c}) (do\n{← blockCode (lv + 1) b}{indent lv})"
+  pure s!"whileM (do {← exprCode lv c}) (do\n{← blockCode (lv + 1) b}{indent lv})"
 end
 
 /-- Lean の識別子として `«name»` で書けるメソッド名か（Ruby の識別子の形だけ許す。末尾の `?` / `!` は可）。 -/
@@ -259,6 +274,8 @@ def programToLean (modName srcPath : String) (p : Program) : Except String Strin
         match mem with
         | .reader x =>
           mems := mems.push s!".reader {leanStr x}"
+        | .writer x =>
+          mems := mems.push s!".writer {leanStr x}"
         | .defn m =>
           unless leanSafeName m.name do throw s!"method name not supported by lean-src: {cd.name}#{m.name}"
           if mseen.contains m.name then throw s!"method defined twice: {cd.name}#{m.name}"

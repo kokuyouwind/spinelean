@@ -31,5 +31,6 @@ theorem Value.truthy_eq_false_iff (v : Value) :
   | nil => simp [Value.truthy]
   | str s => simp [Value.truthy]
   | obj c fs => simp [Value.truthy]
+  | ref c a => simp [Value.truthy]
 
 end SpinelSem

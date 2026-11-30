@@ -43,6 +43,9 @@ partial def Expr.toRuby : Expr → String
   | .ivar x => x
   | .ivarSet x e => s!"({x} = {e.toRuby})"
   | .new c args => s!"{c}.new({", ".intercalate (args.map Expr.toRuby)})"
+  | .arr es => s!"[{", ".intercalate (es.map Expr.toRuby)}]"
+  | .sendBlock r f args ps _ body =>
+    s!"{r.toRuby}.{f}({", ".intercalate (args.map Expr.toRuby)}) \{ |{", ".intercalate ps}| {body.toRuby} }"
 where
   /-- 式展開の部分。リテラルはそのまま、それ以外は `#{...}` で囲む。 -/
   interpPart : Expr → String
@@ -65,6 +68,7 @@ def TopStmt.toRuby : TopStmt → String
   | .classDef cd =>
     let mem : ClassMember → String
       | .reader x => s!"  attr_reader :{x}\n"
+      | .writer x => s!"  attr_writer :{x}\n"
       | .defn m => s!"  def {m.name}({", ".intercalate m.params})\n{m.body.toRubyStmt 2}  end\n"
     s!"class {cd.name}\n{String.join (cd.members.map mem)}end\n"
 
