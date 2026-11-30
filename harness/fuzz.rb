@@ -158,6 +158,7 @@ module Fuzz
          when :index then [:index, e[1], map_expr(e[2], &f), e[3]]
          when :map then [:map, e[1], e[2], map_expr(e[3], &f)]
          when :yield then [:yield, map_expr(e[1], &f)]
+         when :send0 then [:send0, e[1], map_expr(e[2], &f)]
          when :bcall then [:bcall, e[1], e[2], e[3].map { map_expr(_1, &f) }, e[4], e[5].map { map_stmt(_1, &f) }]
          else e
          end
@@ -216,6 +217,8 @@ module Fuzz
   def json_expr(e)
     case e[0]
     when :int then { t: "int", v: e[1].to_s }
+    when :float then SpinelAst.float_lit_json(e[1].to_s) # 段階6
+    when :send0 then json_send(json_expr(e[2]), e[1], [])
     when :true, :false, :nil then { t: e[0].to_s }
     when :var then { t: "var", name: e[1] }
     when :bin then { t: "binop", op: e[1], lhs: json_expr(e[2]), rhs: json_expr(e[3]) }
@@ -304,10 +307,17 @@ module Fuzz
   # 式の型（:int / :bool）。ローカル変数は代入の右辺から、引数は Integer。
   def type_of(e, env, rets)
     case e[0]
-    when :int, :neg then :int
+    when :int then :int
+    when :neg then type_of(e[1], env, rets)
+    when :float then :float
+    when :send0 then e[1] == "to_f" ? :float : :int
     when :true, :false then :bool
     when :var then env[e[1]]
-    when :bin then CMP.include?(e[1]) ? :bool : :int
+    when :bin
+      if CMP.include?(e[1]) then :bool
+      elsif [e[2], e[3]].any? { type_of(_1, env, rets) == :float } then :float
+      else :int
+      end
     when :if then type_of(e[2], env, rets)
     when :call then rets[e[1]]
     when :size, :index, :yield, :bcall then :int
@@ -330,6 +340,7 @@ module Fuzz
         e[2].each_index { |i| walk.(-> { get.call[2][i] }, ->(v) { get.call[2][i] = v }, env) }
       when :index then walk.(-> { get.call[2] }, ->(v) { get.call[2] = v }, env)
       when :yield then walk.(-> { get.call[1] }, ->(v) { get.call[1] = v }, env)
+      when :send0 then walk.(-> { get.call[2] }, ->(v) { get.call[2] = v }, env)
       when :arr then e[1].each_index { |i| walk.(-> { get.call[1][i] }, ->(v) { get.call[1][i] = v }, env) }
       when :bcall
         e[3].each_index { |i| walk.(-> { get.call[3][i] }, ->(v) { get.call[3][i] = v }, env) }
@@ -383,8 +394,12 @@ module Fuzz
       when :call then repl.concat(e[2]) if ty == :int
       when :int then repl.concat(literal_shrinks(e[1]).map { [:int, _1] })
       end
-      if e[0] != :int && e[0] != :true && e[0] != :false
-        repl.concat(ty == :int ? [[:int, 0], [:int, 1]] : [[:true], [:false]])
+      if e[0] != :int && e[0] != :true && e[0] != :false && e[0] != :float
+        repl.concat(case ty
+                    when :int then [[:int, 0], [:int, 1]]
+                    when :float then [[:float, 0.0], [:float, 1.0]]
+                    else [[:true], [:false]]
+                    end)
       end
       repl.each do |r|
         c = deep(prog)

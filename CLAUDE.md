@@ -54,6 +54,9 @@
 │   ├── SpinelSem/HeapExamples.lean  # 段階4: ヒープ・配列・ブロックを使うプログラムの定理（二分探索・挿入ソート・スタック）
 │   ├── SpinelSem/YieldLemmas.lean   # 段階5: yield とブロックを渡すメソッドの仕様の証明の補題
 │   ├── SpinelSem/YieldExamples.lean # 段階5: yield を使うプログラムの定理（自作の each・inject を持つ Bag）
+│   ├── SpinelSem/FloatOps.lean      # 段階6: Float（Float.Model）の操作（Integer との正確な比較・to_i・to_s など）
+│   ├── SpinelSem/FloatLemmas.lean   # 段階6: Float を使う仕様の証明の補題
+│   ├── SpinelSem/FloatExamples.lean # 段階6: Float を使うプログラムの定理（ニュートン法の平方根・平均と分散）
 │   ├── SpinelSem/NoWhile.lean   # DSL から生成したプログラムは while を含まない
 │   └── Checks.lean          # #print axioms を流す対象の定理一覧
 ├── harness/                 # Ruby: Prism → JSON、CRuby/Spinel/Lean の実行と比較、ランダム差分テスト（縮小を含む）

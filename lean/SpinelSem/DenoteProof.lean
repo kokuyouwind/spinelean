@@ -575,7 +575,7 @@ theorem blockDispatchO_congr {inv inv' : String → List Value → St → Outcom
       · simp [hf]
       · simp only [hf, ite_false] at h ⊢
         exact callBlockO_congr (hi _ _ _) h
-  | int _ | bool _ | nil | str _ => exact blockSendO_congr hb hn h
+  | int _ | bool _ | nil | str _ | float _ => exact blockSendO_congr hb hn h
 
 theorem blockDispatchO_eventually {inv : String → List Value → St → Outcome Value}
     {I : Nat → String → List Value → St → Outcome Value} {blk : Blk} {BLK : Nat → Blk} {n : Nat}
@@ -602,7 +602,7 @@ theorem blockDispatchO_eventually {inv : String → List Value → St → Outcom
       · exact Eventually.of fun _ => by simp only [hf, ite_true]
       · simp only [hf, ite_false] at h ⊢
         exact callBlockO_eventually (hi _ _ _) h
-  | int _ | bool _ | nil | str _ => exact blockSendO_eventually hb h
+  | int _ | bool _ | nil | str _ | float _ => exact blockSendO_eventually hb h
 
 theorem whileLoop_succ (cond body : RubyM Value) (c : Ctx) (i : Nat) (st : St) :
     whileLoop cond body c (i + 1) st =
@@ -631,7 +631,7 @@ theorem eval_succ : ∀ F,
     obtain ⟨ih, iha⟩ := eval_succ F
     refine ⟨fun e st b b' hb h => ?_, fun as st b b' hb h => ?_⟩
     · cases e with
-      | int _ | bool _ | nil | var _ | str _ | self | ivar _ => rfl
+      | int _ | bool _ | nil | var _ | str _ | self | ivar _ | float _ _ => rfl
       | interp parts =>
         rw [eval_interp] at h ⊢; rw [eval_interp]
         exact bindO_congr (iha parts st b b' hb) (fun _ _ _ _ => rfl) h
@@ -842,7 +842,7 @@ theorem denote_of_eval_aux : ∀ F,
       · rfl
     refine ⟨fun e st b bd k j hk hj hb h => ?_, fun as st b bd k j hk hj hb h => ?_, ?_⟩
     · cases e with
-      | int _ | bool _ | nil | var _ | str _ | self | ivar _ => rfl
+      | int _ | bool _ | nil | var _ | str _ | self | ivar _ | float _ _ => rfl
       | interp parts =>
         rw [eval_interp] at h ⊢; rw [denote_interp]
         exact bindO_congr (iha parts st b bd k j (by omega) (by omega) hb) (fun _ _ _ _ => rfl) h
@@ -969,6 +969,7 @@ theorem eval_of_denote_open
   | .nil, _, _, _, _, _ => Eventually.shift (Eventually.of fun _ => rfl)
   | .var _, _, _, _, _, _ => Eventually.shift (Eventually.of fun _ => rfl)
   | .str _, _, _, _, _, _ => Eventually.shift (Eventually.of fun _ => rfl)
+  | .float _ _, _, _, _, _, _ => Eventually.shift (Eventually.of fun _ => rfl)
   | .self, _, _, _, _, _ => Eventually.shift (Eventually.of fun _ => rfl)
   | .ivar _, _, _, _, _, _ => Eventually.shift (Eventually.of fun _ => rfl)
   | .ivarSet x e, bd, B, hB, st, h => by

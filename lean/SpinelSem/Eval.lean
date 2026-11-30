@@ -1,4 +1,5 @@
 import SpinelSem.Syntax
+import SpinelSem.FloatOps
 
 namespace SpinelSem
 
@@ -30,6 +31,9 @@ inductive Value where
   /-- ヒープに置いたオブジェクトへの参照（段階4）: クラス名（配列は `"Array"`）と番地。
   クラスは後から変わらないので、例外メッセージのために参照の側にも持たせる（docs/decisions/2026-11-30-heap-array-block.md） -/
   | ref : String → Nat → Value
+  /-- 倍精度の浮動小数点数（段階6）。IEEE 754 binary64 の論理モデル `Float.Model`（Lean のコア。`@[extern]` を使わない）。
+  NaN は1つにまとめてある（Ruby から NaN のビット列は観測できない）（docs/decisions/2026-11-30-float.md） -/
+  | float : Float.Model → Value
   deriving Repr, Inhabited
 
 mutual
@@ -41,6 +45,7 @@ def Value.beq : Value → Value → Bool
   | .str a, .str b => a == b
   | .obj c fs, .obj d gs => c == d && Value.beqFields fs gs
   | .ref c a, .ref d b => c == d && a == b
+  | .float a, .float b => decide (a = b)
   | _, _ => false
 
 def Value.beqFields : List (String × Value) → List (String × Value) → Bool
@@ -57,12 +62,14 @@ theorem Value.beq_iff : ∀ a b : Value, Value.beq a b = true ↔ a = b
   | .str a, .str b => by simp [Value.beq]
   | .obj c fs, .obj d gs => by simp [Value.beq, Value.beqFields_iff fs gs]
   | .ref c a, .ref d b => by simp [Value.beq]
-  | .int _, .bool _ | .int _, .nil | .int _, .str _ | .int _, .obj _ _ | .int _, .ref _ _
-  | .bool _, .int _ | .bool _, .nil | .bool _, .str _ | .bool _, .obj _ _ | .bool _, .ref _ _
-  | .nil, .int _ | .nil, .bool _ | .nil, .str _ | .nil, .obj _ _ | .nil, .ref _ _
-  | .str _, .int _ | .str _, .bool _ | .str _, .nil | .str _, .obj _ _ | .str _, .ref _ _
-  | .obj _ _, .int _ | .obj _ _, .bool _ | .obj _ _, .nil | .obj _ _, .str _ | .obj _ _, .ref _ _
-  | .ref _ _, .int _ | .ref _ _, .bool _ | .ref _ _, .nil | .ref _ _, .str _ | .ref _ _, .obj _ _ => by
+  | .float a, .float b => by simp [Value.beq]
+  | .int _, .bool _ | .int _, .nil | .int _, .str _ | .int _, .obj _ _ | .int _, .ref _ _ | .int _, .float _
+  | .bool _, .int _ | .bool _, .nil | .bool _, .str _ | .bool _, .obj _ _ | .bool _, .ref _ _ | .bool _, .float _
+  | .nil, .int _ | .nil, .bool _ | .nil, .str _ | .nil, .obj _ _ | .nil, .ref _ _ | .nil, .float _
+  | .str _, .int _ | .str _, .bool _ | .str _, .nil | .str _, .obj _ _ | .str _, .ref _ _ | .str _, .float _
+  | .obj _ _, .int _ | .obj _ _, .bool _ | .obj _ _, .nil | .obj _ _, .str _ | .obj _ _, .ref _ _ | .obj _ _, .float _
+  | .ref _ _, .int _ | .ref _ _, .bool _ | .ref _ _, .nil | .ref _ _, .str _ | .ref _ _, .obj _ _ | .ref _ _, .float _
+  | .float _, .int _ | .float _, .bool _ | .float _, .nil | .float _, .str _ | .float _, .obj _ _ | .float _, .ref _ _ => by
     simp [Value.beq]
 
 theorem Value.beqFields_iff : ∀ fs gs : List (String × Value), Value.beqFields fs gs = true ↔ fs = gs
@@ -85,6 +92,7 @@ def Value.isObj : Value → Bool
 @[simp] theorem Value.isObj_str (s : String) : (Value.str s).isObj = false := rfl
 @[simp] theorem Value.isObj_obj (c : String) (fs : List (String × Value)) : (Value.obj c fs).isObj = true := rfl
 @[simp] theorem Value.isObj_ref (c : String) (a : Nat) : (Value.ref c a).isObj = true := rfl
+@[simp] theorem Value.isObj_float (f : Float.Model) : (Value.float f).isObj = false := rfl
 
 /-- `puts` と式展開が使う文字列（Ruby の `to_s`）。 -/
 def Value.toS : Value → String
@@ -96,6 +104,8 @@ def Value.toS : Value → String
   -- 使われない（`puts` と式展開は、値オブジェクトを意味論の対象外にする）
   | .obj _ _ => ""
   | .ref _ _ => ""
+  -- 往復できる最短の10進表記（段階6。`floatToS`）
+  | .float f => floatToS f
 
 /-- `puts` が1行として出す文字列。Ruby の `puts` は、文字列が改行で終わっていれば改行を足さないので、
 最後の改行を落としておく（`St.stdout` が行ごとに改行を足す）。 -/
@@ -122,6 +132,7 @@ def Value.className : Value → String
   | .str _ => "String"
   | .obj c _ => c
   | .ref c _ => c
+  | .float _ => "Float"
 
 /-- 評価の失敗。
 - `exc`: Ruby の例外（クラス名とメッセージ）
@@ -203,10 +214,50 @@ def objEq : Value → Value → Except Error Bool
     else .ok (decide (a = b))
   | _, _ => .error (.outOfModel "== between objects compares identity, which the semantics does not model")
 
+/-! ## Float が絡む二項演算（段階6。docs/decisions/2026-11-30-float.md） -/
+
+/-- Float が絡む比較の結果。Integer と Float は、Integer を double に変換せずに正確に比べる（CRuby の
+`rb_integer_float_cmp` と同じ。Spinel も同じことを 2026-11-30 に確認）。数でない値とは比べられない（外側の `none`）。
+内側の `none` は NaN を含む比較。 -/
+def cmpNum : Value → Value → Option (Option Ordering)
+  | .float a, .float b => some (cmpFloat a b)
+  | .int n, .float b => some (cmpIntFloat n b)
+  | .float a, .int n => some ((cmpIntFloat n a).map Ordering.swap)
+  | _, _ => none
+
+/-- 四則演算のために Float にする（Integer は round-to-nearest-even で変換。C の `(double)` と CRuby の `big2dbl` と同じ）。 -/
+def Value.toFloat? : Value → Option Float.Model
+  | .float a => some a
+  | .int n => some (intToFloat n)
+  | _ => none
+
+/-- 左辺が Float か、左辺が Integer で右辺が Float の二項演算。
+- `+ - * /`: 両辺を Float にして IEEE の演算（0 で割っても例外にならず、Infinity か NaN）。右辺が数でなければ TypeError
+- `< <= > >=`: 正確な比較（NaN を含めば false）。右辺が数でなければ ArgumentError
+- `==` / `!=`: 正確な比較（NaN は自分とも等しくない。`0.0 == -0.0`）。数でない値とは等しくない
+- `%`: Float の剰余は、0 で割ったときの扱いと符号の合わせ方が込み入るので、意味論の対象外 -/
+def floatBinOp (op : BinOp) (v w : Value) : Except Error Value :=
+  match op with
+  | .eq => .ok (.bool (match cmpNum v w with | some o => ordEq o | none => false))
+  | .ne => .ok (.bool (match cmpNum v w with | some o => !ordEq o | none => true))
+  | .lt | .le | .gt | .ge =>
+    match cmpNum v w with
+    | some o =>
+      .ok (.bool (match op with | .lt => ordLt o | .le => ordLe o | .gt => ordGt o | _ => ordGe o))
+    | none => .error (.exc "ArgumentError" s!"comparison of {v.className} with {w.className} failed")
+  | .add | .sub | .mul | .div =>
+    match v.toFloat?, w.toFloat? with
+    | some a, some b =>
+      .ok (.float (match op with | .add => a + b | .sub => a - b | .mul => a * b | _ => a / b))
+    | _, _ => .error (.exc "TypeError" s!"{w.className} can't be coerced into {v.className}")
+  | .mod => .error (.outOfModel "% with a Float is not in the semantics")
+
 /-- 二項演算。`==` / `!=` はどの値の組でも定義される（両辺が値オブジェクトなら意味論の対象外）。
 それ以外は左辺が Integer でないと NoMethodError。 -/
 def evalBinOp (mode : IntMode) (op : BinOp) : Value → Value → Except Error Value
   | .int a, .int b => intBinOp mode op a b
+  | .float a, w => floatBinOp op (.float a) w
+  | .int a, .float b => floatBinOp op (.int a) (.float b)
   | v, w =>
     match op with
     | .eq => if v.isObj && w.isObj then (objEq v w).map .bool else .ok (.bool (decide (v = w)))
@@ -225,6 +276,7 @@ def evalBinOp (mode : IntMode) (op : BinOp) : Value → Value → Except Error V
 
 def evalNeg (mode : IntMode) : Value → Except Error Value
   | .int a => mode.check "-@" (-a)
+  | .float a => .ok (.float (-a))
   | v => .error (.exc "NoMethodError" s!"undefined method '-@' for an instance of {v.className}")
 
 /-- 式展開の結果: 部分の `to_s` を左からつなぐ。 -/
@@ -282,19 +334,38 @@ def strToI (mode : IntMode) (s : String) : Except Error Value :=
       let v := signed (readDigits p.2)
       if inInt64 v then .ok (.int v) else .error (.exc "RangeError" s!"integer overflow parsing {s.quote}")
 
+/-- Float を Integer にする（`to_i`・`floor`・`ceil`・`round`。段階6）。NaN と無限大は FloatDomainError。
+結果が int64 に収まらないとき、CRuby は多倍長の整数を返し、Spinel は `RangeError: float out of Integer range`
+（2026-11-30 に実機で確認）。 -/
+def floatToInt (mode : IntMode) (r : FloatRound) (f : Float.Model) : Except Error Value :=
+  match floatToIntWith r f with
+  | none => .error (.exc "FloatDomainError" (floatDomainMsg f))
+  | some n =>
+    match mode with
+    | .cruby => .ok (.int n)
+    | .spinel => if inInt64 n then .ok (.int n) else .error (.exc "RangeError" "float out of Integer range")
+
 /-- `String#[]` に Integer を1つ渡した形。負の添字は後ろから数え、範囲外なら nil。 -/
 def strIndex (s : String) (i : Int) : Value :=
   let cs := s.toList
   let j : Int := if i < 0 then i + cs.length else i
   if 0 ≤ j ∧ j < cs.length then .str (String.singleton (cs.getD j.toNat 'a')) else .nil
 
-/-- レシーバつきの組み込みメソッド（段階2）。これ以外の組（`nil.to_s`、`String#*`、`s[i, n]` など）は
+/-- レシーバつきの組み込みメソッド（段階2。段階6で Float のものを足した）。これ以外の組（`nil.to_s`、`String#*`、`s[i, n]` など）は
 Ruby では定義されていても意味論の対象外にする（推測で埋めない。docs/decisions/2026-11-30-string.md）。 -/
 def evalSend (mode : IntMode) : Value → String → List Value → Except Error Value
   | .int n, "to_s", [] => .ok (.str (toString n))
   | .str s, "length", [] => .ok (.int s.length)
   | .str s, "[]", [.int i] => .ok (strIndex s i)
   | .str s, "to_i", [] => strToI mode s
+  -- 段階6（docs/decisions/2026-11-30-float.md）
+  | .int n, "to_f", [] => .ok (.float (intToFloat n))
+  | .float f, "to_f", [] => .ok (.float f)
+  | .float f, "to_s", [] => .ok (.str (floatToS f))
+  | .float f, "to_i", [] => floatToInt mode .trunc f
+  | .float f, "floor", [] => floatToInt mode .floor f
+  | .float f, "ceil", [] => floatToInt mode .ceil f
+  | .float f, "round", [] => floatToInt mode .round f
   | v, f, vs => .error (.outOfModel s!"{v.className}#{f} with {vs.length} argument(s) is not in the semantics")
 
 abbrev Env := List (String × Value)
@@ -799,6 +870,7 @@ def eval (mode : IntMode) (ms : Methods) : Nat → Expr → St → (blk : Option
       else (.ok .nil, st1)
     | r => r
   | _ + 1, .str s, st, _ => liftE st (evalStr s)
+  | _ + 1, .float m e, st, _ => (.ok (.float (floatLit m e)), st)
   | fuel + 1, .interp parts, st, blk =>
     match evalArgs mode ms fuel parts st blk with
     | (.ok vs, st1) => interpO vs st1
@@ -912,7 +984,7 @@ def ClassMember.isInit : ClassMember → Bool
 mutual
 /-- 式が `@x = e` を含むか（段階4: ヒープに置くクラスの判定）。 -/
 def Expr.hasIvarSet : Expr → Bool
-  | .int _ | .bool _ | .nil | .var _ | .str _ | .self | .ivar _ => false
+  | .int _ | .bool _ | .nil | .var _ | .str _ | .self | .ivar _ | .float _ _ => false
   | .ivarSet _ _ => true
   | .assign _ e | .neg e => e.hasIvarSet
   | .binop _ a b | .seq a b | .whileLoop a b => a.hasIvarSet || b.hasIvarSet
@@ -972,7 +1044,7 @@ def St.stdout (st : St) : String :=
 mutual
 /-- 式が `while` を含むか。 -/
 def Expr.hasWhile : Expr → Bool
-  | .int _ | .bool _ | .nil | .var _ | .str _ | .self | .ivar _ => false
+  | .int _ | .bool _ | .nil | .var _ | .str _ | .self | .ivar _ | .float _ _ => false
   | .assign _ e | .neg e | .ivarSet _ e => e.hasWhile
   | .binop _ a b | .seq a b => a.hasWhile || b.hasWhile
   | .ite c t e => c.hasWhile || t.hasWhile || e.hasWhile

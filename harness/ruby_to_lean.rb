@@ -32,6 +32,8 @@ TARGETS = {
   "tests/programs/insertion_sort.rb" => "InsertionSort",
   "tests/programs/stack.rb" => "Stack",
   "tests/programs/bag.rb" => "Bag",
+  "tests/programs/stats.rb" => "Stats",
+  "tests/programs/newton_sqrt.rb" => "NewtonSqrt",
 }.freeze
 
 check = ARGV.delete("--check")
