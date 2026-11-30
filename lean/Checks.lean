@@ -1,4 +1,5 @@
 import SpinelSem
+import SpinelSem.RubyExamples
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -78,3 +79,28 @@ import SpinelSem
 #print axioms SpinelSem.DSL.Examples.lazyRec_wf
 #print axioms SpinelSem.DSL.Examples.lazyRec_strict
 #print axioms SpinelSem.DSL.Examples.lazyRec_codegen_spinel
+
+-- Ruby の AST → GenFn の持ち上げ（Lift.lean / LiftProof.lean）: 主張（Correct.lean）と部品
+#print axioms SpinelSem.DSL.lift_method_correct
+#print axioms SpinelSem.DSL.lift_program_correct
+#print axioms SpinelSem.DSL.liftExpr_sound
+#print axioms SpinelSem.DSL.liftMethod_sound
+#print axioms SpinelSem.DSL.liftProgram_sound
+#print axioms SpinelSem.DSL.GenFn.call_evals
+#print axioms SpinelSem.DSL.GenFn.runTop_calls
+#print axioms SpinelSem.DSL.GenFn.programMany_correct
+
+-- Ruby で書いたプログラムの定理（RubyExamples.lean。FromRuby/*.lean は tests/programs/*.rb の生成物）
+#print axioms SpinelSem.FromRuby.fib_lift
+#print axioms SpinelSem.FromRuby.fib_lift_program
+#print axioms SpinelSem.FromRuby.fib_codegen_eq
+#print axioms SpinelSem.FromRuby.fib_rb_cruby
+#print axioms SpinelSem.FromRuby.fib_rb_spinel
+#print axioms SpinelSem.FromRuby.fib_rb_spinel_overflow
+#print axioms SpinelSem.FromRuby.fibSpec_20
+#print axioms SpinelSem.FromRuby.fib_rb_program
+#print axioms SpinelSem.FromRuby.gcd_lift
+#print axioms SpinelSem.FromRuby.gcd_lift_program
+#print axioms SpinelSem.FromRuby.gcd_rb_cruby
+#print axioms SpinelSem.FromRuby.gcd_rb_spinel
+#print axioms SpinelSem.FromRuby.gcd_rb_program

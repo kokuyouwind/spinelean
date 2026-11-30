@@ -37,11 +37,23 @@
 | `Examples.fib_not_inRange` / `fib_codegen_spinel_overflow` | 93 ≤ n なら fib は InRange でなく、生成した fib は Spinel モードで出力なしの RangeError で止まる（`fibSpec 93` はカーネルで計算） |
 | `Examples.fib_wf` / `ack_wf` / `pow2_wf` / `gcd_wf` / `digits_wf` | GenFn の例が整形式（`decide +kernel`） |
 
+| **`lift_method_correct : LiftMethodCorrect`** | 持ち上げの定理（BalasRuby 段階0）。Ruby のメソッド定義 `d` が `GenFn` に持ち上がる（`liftMethod d = some f`）なら、`def d ...; puts d(xs)` をモード `m` で評価すると、`Denotes` と `InRangeIn` のもとでモデルの値を出力して正常終了する |
+| **`lift_program_correct : LiftProgramCorrect`** | 持ち上げの定理（プログラム全体）。`liftProgram p = some (f, calls)` なら、`p` は呼び出しごとのモデルの値を順に出力して正常終了する |
+| `liftExpr_sound` / `liftMethod_sound` / `liftProgram_sound` | 持ち上げた結果を生成し直すと、元の AST とちょうど一致する（`f.codegen = d`）。持ち上げた関数は整形式 |
+| `GenFn.call_evals` / `GenFn.runTop_calls` / `GenFn.programMany_correct` | `def f ...` に続く `puts f(...)` の列はモデルの値を順に出力する（`LiftProof.lean`） |
+| `FromRuby.fib_lift` / `gcd_lift`（と `_program`） | `tests/programs/fib.rb` / `gcd.rb` から生成した AST は、`Examples.fib` / `Examples.gcd` にちょうど持ち上がる（`rfl`、カーネルで計算） |
+| **`FromRuby.fib_rb_cruby` / `fib_rb_spinel` / `fib_rb_spinel_overflow`** | fib.rb の `fib` は、CRuby モードでどんな n でも、Spinel モードで n ≤ 92 なら `fibSpec n` を出力し、93 ≤ n なら出力なしの RangeError |
+| **`FromRuby.gcd_rb_cruby` / `gcd_rb_spinel`** | gcd.rb の `gcd` は、非負の a, b（Spinel モードでは int64 に収まるもの）で `Nat.gcd a b` を出力する |
+| **`FromRuby.fib_rb_program` / `gcd_rb_program`** | fib.rb / gcd.rb をそのまま実行すると、どちらのモードでも `6765` / `6`・`21` を出力して正常終了する |
+
 主張は `Correct.lean`（`docs/decisions/2026-11-29-codegen-theorem-statement.md`、
 `docs/decisions/2026-11-29-general-recursion-dsl.md`）。`RecFn` の2本と `GenFn` の3本（範囲外の定理を含む）は凍結済み（`docs/decisions/2026-11-29-freeze-gen-theorems.md`）。
 統一版の2本（`GenCodegenCorrect` / `GenCodegenExact`）は、この3本を弱めずに含む形で 2026-11-30 に足した（`docs/decisions/2026-11-30-unify-gen-theorems.md`）。
 `RecFn` の統一版の2本（`CodegenCorrect` / `CodegenExact`）も同じ形で足した。`RecFn` の範囲条件は、正格版の `InRange` だと
 境界の定理が偽になるので、Ruby と同じ評価順の `InRangeLazy` を使う（`docs/decisions/2026-11-30-recfn-lazy-range.md`）。
+
+持ち上げの2本（`LiftMethodCorrect` / `LiftProgramCorrect`）は 2026-11-30 に足した（`docs/decisions/2026-11-30-ruby-lift.md`）。
+中身は `GenCodegenCorrect` の言い直しで、既存の主張は変えていない。この2本も凍結済み（2026-11-30 黒曜さん承認）。
 
 `GenFn` のモデル（`GenFn.denoteM`）は深さの上限つきの部分関数で、DSL の小さなインタプリタ。
 モデルそのものが意図どおりかは、具体的な関数ごとに素朴な Lean の関数との一致を証明して確かめる（今は fib と gcd）。
@@ -86,8 +98,12 @@
 
 - **Lean 4.36.0 のカーネルと標準ライブラリ**（`lean/lean-toolchain` で固定）
 - **CRuby 4.0.4 / Spinel 2026.10.25（2814693f6）** を差分テストの基準にしている。意味論の正しさの根拠はこの二つとの一致
-- **Prism 1.8.1（CRuby 4.0.4 同梱）と `harness/ast.rb`**: Ruby ソースから意味論の AST への変換。
-  サブセット外の構文は `Unsupported` にするが、変換そのものの正しさは差分テストでしか確かめていない
+- **Ruby ソース → 意味論の AST の変換**（2026-11-30 から本命の定理の信頼する基盤。`docs/decisions/2026-11-30-ruby-lift.md`）:
+  Prism 1.8.1（CRuby 4.0.4 同梱）、`harness/ast.rb`（Prism → JSON）、`SpinelRun.decodeProgram`（JSON → AST）、
+  `spinel-sem lean-src`（AST → `lean/SpinelSem/FromRuby/*.lean` のソース）。
+  `fib_rb_*` / `gcd_rb_*` の定理は「生成した Lean の AST」についての定理なので、ここが間違うと別のプログラムについて述べていることになる。
+  サブセット外の構文は `Unsupported` にするが、変換そのものの正しさは差分テスト（同じ JSON の読み込みを通した AST を CRuby / Spinel と突き合わせる）
+  でしか確かめていない。生成物がいまの Ruby ファイルと一致することは `make check`（`ruby-lean`）が毎回確かめる
 - **`spinel-sem`（`lean/SpinelRun.lean`）**: JSON の読み込みと、Lean コンパイラでコンパイルした評価器。
   差分テストで動くのはカーネルで検査した定義ではなくコンパイル結果なので、Lean コンパイラも信頼している
   （テストの根拠についてだけ。証明は `#eval` / コンパイラに依存しない）
@@ -96,7 +112,7 @@
 - **ランダム差分テストの「既知のバグ」の判定（`Fuzz::KNOWN_BUGS`）**: Spinel のバグを真似る書き換え（引数を右から評価、
   `/` `%` の右辺の定数式をラップアラウンドで畳み込む）をしたプログラムを Lean(spinel) で評価し、Spinel と一致したら既知扱いにする。
   書き換えは診断用で意味論には入れない。書き換えが Spinel の本当のバグの形とずれていると、別のバグを既知として見逃しうる
-- 現状 `make check` は、Lean のビルド、禁止構文と axiom の検査、CRuby・Spinel・意味論の差分テスト、生成コードの検査、固定シードのランダム差分テスト、TLC の smoke 仕様を流す。
+- 現状 `make check` は、Lean のビルド、禁止構文と axiom の検査、Ruby ファイルから生成した Lean の AST の鮮度、CRuby・Spinel・意味論の差分テスト、生成コードの検査、固定シードのランダム差分テスト、TLC の smoke 仕様を流す。
   CI（GitHub Actions）は使わず、ローカル実行が基本
 
 ## 証明の外にあるもの（今後）

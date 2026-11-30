@@ -1,5 +1,6 @@
 import SpinelSem.Codegen
 import SpinelSem.GenCodegen
+import SpinelSem.Lift
 
 namespace SpinelSem.DSL
 
@@ -126,5 +127,29 @@ def CodegenExact : Prop :=
     ∃ N, ∀ fuel, N ≤ fuel →
       (f.InRangeIn m n xs → runProgram m fuel (f.program n xs) = expected (f.denote n xs)) ∧
       (¬ f.InRangeIn m n xs → IsRangeError (runProgram m fuel (f.program n xs)))
+
+/-! ## Ruby から持ち上げた関数（BalasRuby 段階0）
+
+上の主張はすべて「DSL の関数から生成したプログラム」について述べている。
+次の2つは「Ruby で書いて Prism で読んだプログラム」（`lean/SpinelSem/FromRuby/*.lean`）について述べる。
+持ち上げ（`Lift.lean`）が成功すれば、そのプログラムはある整形式の `GenFn` の生成結果と一致するので、
+中身は `GenCodegenCorrect` の言い直し（docs/decisions/2026-11-30-ruby-lift.md）。
+既存の主張は変えていない。この2本も 2026-11-30 に黒曜さんの承認で凍結した。 -/
+
+/-- **持ち上げの定理（メソッド1つ）**: Ruby のメソッド定義 `d` が `GenFn` に持ち上がるなら、
+`def d ...; puts d(xs)` をモード `m` の意味論で評価すると、モデルの値 `v` を出力して正常終了する。 -/
+def LiftMethodCorrect : Prop :=
+  ∀ (d : MethodDef) (f : GenFn) (xs : List Int) (v : Int) (m : IntMode),
+    liftMethod d = some f → xs.length = f.params.length → f.Denotes xs v → f.InRangeIn m xs →
+    ∃ N, ∀ fuel, N ≤ fuel →
+      runProgram m fuel [.defn d, .expr (.puts [.call d.name (xs.map Expr.int)])] = expected v
+
+/-- **持ち上げの定理（プログラム全体）**: Ruby のプログラム `p` が「メソッド定義1つと、その呼び出しの `puts` の列」
+として持ち上がるなら、呼び出しごとのモデルの値 `vs` を順に出力して正常終了する。 -/
+def LiftProgramCorrect : Prop :=
+  ∀ (p : Program) (f : GenFn) (calls : List (List Int)) (vs : List Int) (m : IntMode),
+    liftProgram p = some (f, calls) →
+    Forall2 (fun xs v => f.Denotes xs v ∧ f.InRangeIn m xs) calls vs →
+    ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel p = expectedMany vs
 
 end SpinelSem.DSL

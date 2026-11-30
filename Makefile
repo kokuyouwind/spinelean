@@ -1,8 +1,8 @@
 # make check = すべての検査（ローカル実行が基本。GitHub Actions には依存しない）
 CRUBY ?= $(shell command -v ruby)
 
-.PHONY: check lean proofs harness gen-check fuzz-smoke tla-smoke
-check: lean proofs harness gen-check fuzz-smoke tla-smoke
+.PHONY: check lean proofs ruby-lean ruby-lean-update harness gen-check fuzz-smoke tla-smoke
+check: lean proofs ruby-lean harness gen-check fuzz-smoke tla-smoke
 	@echo "make check: all ok"
 
 lean:
@@ -10,6 +10,15 @@ lean:
 
 proofs: lean
 	scripts/check-proofs.sh
+
+# 定理の対象の Ruby ファイル（tests/programs/fib.rb など）から生成した Lean の AST が、いまの Ruby ファイルと一致するか
+ruby-lean: lean
+	$(CRUBY) harness/ruby_to_lean.rb --check
+
+# Ruby ファイルを変えたら生成し直す（lean/SpinelSem/FromRuby/*.lean）
+ruby-lean-update:
+	cd lean && lake build spinel-sem
+	$(CRUBY) harness/ruby_to_lean.rb
 
 harness: lean
 	$(CRUBY) harness/compare.rb
