@@ -101,6 +101,9 @@ def puts (vs : List Value) : RubyM Value := fun _ st => putsO vs st
 /-- 文字列リテラル（ASCII でなければ意味論の対象外）。段階2 -/
 def strLit (s : String) : RubyM Value := fun _ st => liftE st (evalStr s)
 
+/-- Float のリテラル `m × 10^e`（正しく丸めた倍精度）。段階6 -/
+def floatLitM (m : Nat) (e : Int) : RubyM Value := pure (.float (floatLit m e))
+
 /-- 式展開 `"…#{v}…"`。部分の値の `to_s` をつなぐ。段階2 -/
 def interp (vs : List Value) : RubyM Value := fun _ st => interpO vs st
 
@@ -196,6 +199,7 @@ def denote (call : Callee) : Expr → RubyM Value
   | .sendBlock r f args ps ls body => do
     sendBlock call (← denote call r) f (← denoteArgs call args) (blockM ps ls (denote call body))
   | .yield args => do yieldM (← denoteArgs call args)
+  | .float m e => floatLitM m e
 
 /-- 引数を左から順に翻訳する。 -/
 def denoteArgs (call : Callee) : List Expr → RubyM (List Value)

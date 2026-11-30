@@ -20,3 +20,5 @@ import SpinelSem.DenoteProof
 import SpinelSem.RubyMLemmas
 import SpinelSem.SimpAttr
 import SpinelSem.StringLemmas
+import SpinelSem.FloatOps
+import SpinelSem.FloatLemmas

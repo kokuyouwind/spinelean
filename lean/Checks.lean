@@ -5,6 +5,7 @@ import SpinelSem.StringExamples
 import SpinelSem.ObjectExamples
 import SpinelSem.HeapExamples
 import SpinelSem.YieldExamples
+import SpinelSem.FloatExamples
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -431,3 +432,25 @@ import SpinelSem.YieldExamples
 #print axioms SpinelSem.Yield.bag_sum
 #print axioms SpinelSem.Yield.bag_each_no_block
 #print axioms SpinelSem.Yield.bag_rb_program
+-- 段階6: Float（docs/decisions/2026-11-30-float.md）
+#print axioms SpinelSem.floatLitM_run
+#print axioms SpinelSem.evalBinOp_ff_add
+#print axioms SpinelSem.evalBinOp_if_sub
+#print axioms SpinelSem.evalBinOp_fi_div
+#print axioms SpinelSem.evalBinOp_ff_lt
+#print axioms SpinelSem.evalBinOp_ff_eq
+#print axioms SpinelSem.dispatch_float
+#print axioms SpinelSem.evalSend_int_to_f
+#print axioms SpinelSem.RunResult.ext'
+#print axioms SpinelSem.FloatEx.two_eq
+#print axioms SpinelSem.FloatEx.newton_body
+#print axioms SpinelSem.FloatEx.newton_call
+#print axioms SpinelSem.FloatEx.newton_9
+#print axioms SpinelSem.FloatEx.newton_2_fixed
+#print axioms SpinelSem.FloatEx.newton_2_not_sqrt
+#print axioms SpinelSem.FloatEx.sum_take_succ
+#print axioms SpinelSem.FloatEx.varAcc_take_succ
+#print axioms SpinelSem.FloatEx.average_call
+#print axioms SpinelSem.FloatEx.variance_call
+#print axioms SpinelSem.FloatEx.newton_sqrt_rb_program
+#print axioms SpinelSem.FloatEx.stats_rb_program

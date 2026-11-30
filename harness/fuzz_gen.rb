@@ -21,6 +21,14 @@
 #   ブロックを渡す呼び出し `k.y0(e) { |y| 代入...; 式 }`。再帰はしない（Spinel がコンパイルしないため）。
 #   呼び出しは文の直下（代入の右辺か puts の引数）にだけ置き、外の変数の読み書きの順番に頼らない
 #
+# 段階6（docs/decisions/2026-11-30-float.md）で、Float も作る（プログラムの半分弱）:
+#
+# - 型 :float（リテラル・Float の変数・四則演算・単項マイナス・if・`(e).to_f`。四則演算の片方は Integer でもよい）
+# - 比較（Float 同士と、Float と Integer）
+# - Integer への変換 `(f).to_i` などは、NaN・無限大・int64 の外で CRuby と Spinel が分かれるので、
+#   `(if f < 1.0e15 then (if f > -1.0e15 then (f).round else 0 end) else 0 end)` の形でだけ作る
+# - `%` は Float では意味論の対象外なので作らない。メソッドの引数と戻り値は Integer と真偽値のまま
+#
 # プログラムは小さな AST（配列）で持ち、shrink もこの AST の上で行う。
 # Ruby ソースへの変換は `render`。全部の部分式を括弧で囲み、優先順位に頼らない。
 
@@ -30,6 +38,10 @@ module Fuzz
   ARITH = %w[+ - * / %].freeze
   CMP = %w[< <= > >= == !=].freeze
   REC_MOD = 5
+  FARITH = %w[+ - * /].freeze
+  FTOI = %w[to_i floor ceil round].freeze
+  FLOAT_LITS = [0.0, -0.0, 0.1, 0.2, 0.5, 1.5, 2.0, 3.25, -7.5, 1e15, 1e16, 1e-5, 1e-4, 1e300, -1e300, 5e-324,
+                123.456, 1e22, 9007199254740993.0, 0.30000000000000004, 2.5, -2.5].freeze
 
   BOUNDARY = [
     INT64_MAX, INT64_MIN, INT64_MAX - 1, INT64_MIN + 1,
@@ -45,6 +57,7 @@ module Fuzz
   #   [:arr, [es]] [:size, a] [:index, a, e, n] [:map, a, x, e] [:new, cls] [:yield, e]
   #   [:bcall, recv, name, [args], y, [文..., 式]]   … ブロックつきの呼び出し（クラス K のメソッド）
   #   [:push, a, e] [:each, a, x, [文...]] [:times, e, i, [文...]]   … トップレベルの文
+  #   [:float, x] [:send0, name, e]（`(e).to_f` / `(e).round` など。段階6）
   # メソッド: { name:, params: [..], ret: :int|:bool, rec:, body: [文..., 式] }
   # クラス: { name: "K", methods: [{ name:, params: ["p0"], ret: :int, rec: false, body: [文..., 式] }] }
   # プログラム: { methods: [...], klass: クラス or nil, stmts: [...] }
@@ -59,6 +72,7 @@ module Fuzz
       methods = []
       @rng.rand(0..3).times { |i| methods << gen_method("m#{i}", methods) }
       @blocks = chance(0.5)
+      @floats = chance(0.4)
       @fresh = 0
       klass = @blocks && chance(0.6) ? gen_class : nil
       scope = {}
@@ -143,12 +157,15 @@ module Fuzz
       r = @rng.rand
       if r < 0.3
         t = chance(0.8) ? :int : :bool
+        t = :float if @floats && chance(0.5)
         name = "x#{scope.size}"
         e = expr(t, @max_depth, ctx)
         scope[name] = t
         [:assign, name, e]
       elsif r < 0.85
-        [:puts, expr(chance(0.8) ? :int : :bool, @max_depth, ctx)]
+        t = chance(0.8) ? :int : :bool
+        t = :float if @floats && chance(0.5)
+        [:puts, expr(t, @max_depth, ctx)]
       else
         [:ifputs, expr(:bool, @max_depth - 1, ctx), expr(:int, @max_depth - 1, ctx)]
       end
@@ -220,13 +237,44 @@ module Fuzz
     def expr(t, depth, ctx)
       return leaf(t, ctx) if depth <= 0 || chance(0.2)
 
-      t == :int ? int_expr(depth, ctx) : bool_expr(depth, ctx)
+      case t
+      when :int then int_expr(depth, ctx)
+      when :float then float_expr(depth, ctx)
+      else bool_expr(depth, ctx)
+      end
+    end
+
+    def float_literal
+      chance(0.6) ? pick(FLOAT_LITS) : (@rng.rand * 2 - 1) * 10.0**@rng.rand(-8..20)
+    end
+
+    # Float の式（段階6）
+    def float_expr(depth, ctx)
+      d = depth - 1
+      case @rng.rand
+      when 0...0.5
+        a = expr(:float, d, ctx)
+        b = chance(0.7) ? expr(:float, d, ctx) : expr(:int, d, ctx)
+        chance(0.2) ? [:bin, pick(FARITH), b, a] : [:bin, pick(FARITH), a, b]
+      when 0.5...0.6 then [:neg, expr(:float, d, ctx)]
+      when 0.6...0.75 then [:if, expr(:bool, d, ctx), expr(:float, d, ctx), expr(:float, d, ctx)]
+      when 0.75...0.9 then [:send0, "to_f", expr(:int, d, ctx)]
+      else leaf(:float, ctx)
+      end
+    end
+
+    # Float を Integer にする（結果が int64 に収まり、NaN・無限大でないときだけ変換する形）
+    def float_to_int(d, ctx)
+      f = expr(:float, d, ctx)
+      [:if, [:bin, "<", f, [:float, 1e15]],
+       [:if, [:bin, ">", f, [:float, -1e15]], [:send0, pick(FTOI), f], [:int, 0]], [:int, 0]]
     end
 
     def leaf(t, ctx)
       vs = vars(ctx, t)
       return [:var, pick(vs)] if !vs.empty? && chance(0.6)
       return [:int, literal] if t == :int
+      return [:float, float_literal] if t == :float
 
       chance(0.5) ? [:true] : [:false]
     end
@@ -234,6 +282,8 @@ module Fuzz
     def int_expr(depth, ctx)
       d = depth - 1
       return [:yield, expr(:int, d, ctx)] if ctx[:yield] && chance(0.15)
+
+      return float_to_int(d, ctx) if @floats && chance(0.1)
 
       arrs = vars(ctx, :arr)
       if !arrs.empty? && chance(0.15)
@@ -250,6 +300,11 @@ module Fuzz
 
     def bool_expr(depth, ctx)
       d = depth - 1
+      if @floats && chance(0.25)
+        a = expr(:float, d, ctx)
+        b = chance(0.6) ? expr(:float, d, ctx) : expr(:int, d, ctx)
+        return chance(0.3) ? [:bin, pick(CMP), b, a] : [:bin, pick(CMP), a, b]
+      end
       case @rng.rand
       when 0...0.55 then [:bin, pick(CMP), expr(:int, d, ctx), expr(:int, d, ctx)]
       when 0.55...0.65 then [:bin, pick(%w[== !=]), expr(:bool, d, ctx), expr(:bool, d, ctx)]
@@ -283,6 +338,8 @@ module Fuzz
   def render_expr(e)
     case e[0]
     when :int then e[1].to_s
+    when :float then e[1].to_s.start_with?("-") ? "(#{e[1]})" : e[1].to_s
+    when :send0 then "(#{render_expr(e[2])}).#{e[1]}"
     when :true then "true"
     when :false then "false"
     when :nil then "nil"

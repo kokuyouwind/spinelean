@@ -13,7 +13,8 @@ module SpinelAst
 
   BINOPS = %w[+ - * / % < <= > >= == !=].freeze
   # レシーバつきで読む組み込みメソッド（段階2。docs/decisions/2026-11-30-string.md。段階4で配列のものを足した）
-  SENDS = %w[length [] to_s to_i size []= push pop].freeze
+  # 段階6（docs/decisions/2026-11-30-float.md）で Float のもの（to_f floor ceil round）を足した
+  SENDS = %w[length [] to_s to_i size []= push pop to_f floor ceil round].freeze
   # ブロックつきで読む組み込みメソッド（段階4。docs/decisions/2026-11-30-heap-array-block.md）
   BLOCK_SENDS = %w[each map times].freeze
   # ブロックを Proc にしたり、あるかを調べたりする Kernel のメソッド（段階5でも入れない。docs/decisions/2026-11-30-yield.md）
@@ -145,6 +146,7 @@ module SpinelAst
   def expr(node)
     case node
     when Prism::IntegerNode then { t: "int", v: node.value.to_s }
+    when Prism::FloatNode then float_lit(node)
     when Prism::TrueNode then { t: "true" }
     when Prism::FalseNode then { t: "false" }
     when Prism::NilNode then { t: "nil" }
@@ -189,6 +191,27 @@ module SpinelAst
   end
 
   # 意味論が扱う文字列は ASCII（0〜127）だけ。エスケープを展開した後のバイト列で確かめる
+  # Float のリテラル（段階6）。ソースの10進表記を仮数 m と指数 e（値は m × 10^e）にそのまま写す。
+  # 倍精度への丸めは意味論（floatLit）が行う。負のリテラル `-1.5` は単項マイナスにする
+  FLOAT_LIT = /\A([+-]?)(\d+)(?:\.(\d+))?(?:[eE]([+-]?\d+))?\z/
+
+  def float_lit(node)
+    lit = float_lit_json(node.slice) or raise Unsupported, "float literal #{node.slice} (#{loc(node)})"
+    # 読み方の自己検査: 仮数と指数から CRuby が読んだ値が、Prism の値（符号を含む）と同じか
+    pos = lit[:t] == "neg" ? lit[:arg] : lit
+    v = Float("#{pos[:m]}e#{pos[:e]}")
+    raise Unsupported, "float literal #{node.slice} misread (#{loc(node)})" unless (lit[:t] == "neg" ? -v : v).eql?(node.value)
+    lit
+  end
+
+  # Float のリテラルのソース（`1.5`・`-2e3`・`1_000.5` など）を JSON にする。読めなければ nil（harness/fuzz.rb も使う）
+  def float_lit_json(text)
+    m = FLOAT_LIT.match(text.delete("_")) or return nil
+    int, frac, exp = m[2], m[3] || "", (m[4] || "0").to_i
+    lit = { t: "float", m: (int + frac).to_i.to_s, e: (exp - frac.size).to_s }
+    m[1] == "-" ? { t: "neg", arg: lit } : lit
+  end
+
   def string_value(node)
     bytes = node.unescaped.b
     raise Unsupported, "non-ASCII string (#{loc(node)})" unless bytes.each_byte.all? { |b| b < 128 }

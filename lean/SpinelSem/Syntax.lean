@@ -12,6 +12,7 @@ Integer・true/false・nil・ローカル変数・if・メソッド定義と再�
 段階4（docs/decisions/2026-11-30-heap-array-block.md）で、ヒープに置くオブジェクト（attr_accessor / attr_writer、
 initialize の外でのインスタンス変数の代入）、Array（リテラルと組み込みのメソッド）、外に出ないブロック（`each`・`map`・`times`）を足した。
 段階5（docs/decisions/2026-11-30-yield.md）で、ユーザー定義のメソッドにブロックを渡すことと `yield` を足した。
+段階6（docs/decisions/2026-11-30-float.md）で Float のリテラルを足した（演算は既存の `binop`・`neg`・`send`）。
 
 Ruby の演算子はすべてメソッド呼び出しだが、このサブセットでは組み込みの二項演算として扱う
 （ユーザーが Integer#+ などを再定義することはサブセットに含めない）。
@@ -81,6 +82,10 @@ inductive Expr where
   /-- `yield(a, ...)`: いまのメソッドに渡されたブロックを呼ぶ。ブロックがなければ LocalJumpError。段階5
   （docs/decisions/2026-11-30-yield.md）。ユーザー定義のクラスのメソッドには、`sendBlock` でブロックを渡せる -/
   | yield : List Expr → Expr
+  /-- Float のリテラル `m × 10^e`（`1.5` は `.float 15 (-1)`、`2e3` は `.float 2 3`）。ソースの10進表記をそのまま持ち、
+  評価器が正しく丸めて倍精度にする（`floatLit`）。負のリテラル `-1.5` は `.neg (.float 15 (-1))`。段階6
+  （docs/decisions/2026-11-30-float.md） -/
+  | float : Nat → Int → Expr
   deriving Repr, Inhabited
 
 /-- トップレベルで定義するメソッド。 -/

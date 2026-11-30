@@ -1,8 +1,8 @@
 # make check = すべての検査（ローカル実行が基本。GitHub Actions には依存しない）
 CRUBY ?= $(shell command -v ruby)
 
-.PHONY: check lean proofs ruby-lean ruby-lean-update harness gen-check fuzz-smoke tla-smoke
-check: lean proofs ruby-lean harness gen-check fuzz-smoke tla-smoke
+.PHONY: check lean proofs ruby-lean ruby-lean-update harness gen-check float-check fuzz-smoke tla-smoke
+check: lean proofs ruby-lean harness gen-check float-check fuzz-smoke tla-smoke
 	@echo "make check: all ok"
 
 lean:
@@ -26,6 +26,10 @@ harness: lean
 # DSL から生成したコードの検査（Prism 再パースと、モデル / Lean / CRuby / Spinel の比較）
 gen-check: lean
 	$(CRUBY) harness/gen_check.rb
+
+# Float の差分テスト（ランダムな倍精度の値と演算。固定シードの軽い版。docs/decisions/2026-11-30-float.md）
+float-check: lean
+	$(CRUBY) harness/float_check.rb --seed 1 --lines 400 --files 3
 
 # 意味論をオラクルにした差分テスト（固定シードの軽い版）。既知でない分類が出たら失敗
 fuzz-smoke: lean
