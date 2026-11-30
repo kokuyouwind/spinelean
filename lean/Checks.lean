@@ -15,19 +15,13 @@ import SpinelSem
 #print axioms SpinelSem.DSL.IExpr.denoteM_spinel
 #print axioms SpinelSem.DSL.IExpr.denoteM_cruby
 
--- 主要定理（Correct.lean の主張。性質ごと: 一般の正しさと範囲の境界）
-#print axioms SpinelSem.DSL.codegen_correct
-#print axioms SpinelSem.DSL.gen_codegen_correct
-#print axioms SpinelSem.DSL.gen_codegen_out_of_range
-#print axioms SpinelSem.DSL.gen_codegen_spinel_iff
-
--- 出力先ごとの主張（上の系。Correct.lean）
+-- 主要定理（Correct.lean の主張）
 #print axioms SpinelSem.DSL.codegen_correct_cruby
 #print axioms SpinelSem.DSL.codegen_correct_spinel
 #print axioms SpinelSem.DSL.RecFn.runProgram_correct
 #print axioms SpinelSem.DSL.RecFn.eval_body
 
--- 一般の再帰関数（GenFn）の系（Correct.lean の主張）と部品
+-- 一般の再帰関数（GenFn）の主要定理（Correct.lean の主張）と部品
 #print axioms SpinelSem.DSL.gen_codegen_correct_cruby
 #print axioms SpinelSem.DSL.gen_codegen_correct_spinel
 #print axioms SpinelSem.DSL.GenFn.runProgram_correct
@@ -56,7 +50,7 @@ import SpinelSem
 #print axioms SpinelSem.DSL.Examples.gcd_codegen_cruby
 #print axioms SpinelSem.DSL.Examples.gcd_codegen_spinel
 
--- 範囲外の系（GenFn、Spinel モード）と部品
+-- 範囲外の定理（GenFn、Spinel モード）と部品
 #print axioms SpinelSem.DSL.gen_codegen_range_error_spinel
 #print axioms SpinelSem.DSL.GenFn.runProgram_raises
 #print axioms SpinelSem.DSL.GenFn.raise_body

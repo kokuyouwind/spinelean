@@ -279,26 +279,18 @@ theorem GenFn.denote_unique (f : GenFn) {xs : List Int} {k k' : Nat} {v w : Int}
   rw [h1] at h2
   exact Option.some.inj h2
 
-/-! ## 主要定理: 一般の正しさ（GenFn） -/
+/-! ## 主要定理（GenFn） -/
 
-theorem gen_codegen_correct : GenCodegenCorrect := by
-  intro m f xs v hwf hl ⟨k, hk⟩ hr
-  cases m with
-  | cruby => exact f.runProgram_correct hwf .cruby xs hl (fun _ _ => rfl) hk
-  | spinel =>
-    obtain ⟨hxs, k', hsome⟩ := hr
-    obtain ⟨w, hw⟩ := Option.isSome_iff_exists.mp hsome
-    have hwc : f.denote k' xs = some w := f.denoteM_mono chkM_spinel_cruby k' k' (Nat.le_refl _) hw
-    rw [f.denote_unique hk hwc]
-    have hin : ∀ x ∈ xs, chkM .spinel x = some x := fun x hx => by simp [chkM, chk, hxs x hx]
-    exact f.runProgram_correct hwf .spinel xs hl hin hw
+theorem gen_codegen_correct_cruby : GenCodegenCorrectCRuby := by
+  intro f xs v hwf hl ⟨k, hk⟩
+  exact f.runProgram_correct hwf .cruby xs hl (fun _ _ => rfl) hk
 
-/-! ## 系: 出力先ごとの主張（GenFn） -/
-
-theorem gen_codegen_correct_cruby : GenCodegenCorrectCRuby :=
-  fun f xs v hwf hl hv => gen_codegen_correct .cruby f xs v hwf hl hv trivial
-
-theorem gen_codegen_correct_spinel : GenCodegenCorrectSpinel :=
-  fun f xs v hwf hl hv hr => gen_codegen_correct .spinel f xs v hwf hl hv hr
+theorem gen_codegen_correct_spinel : GenCodegenCorrectSpinel := by
+  intro f xs v hwf hl ⟨k, hk⟩ ⟨hxs, k', hsome⟩
+  obtain ⟨w, hw⟩ := Option.isSome_iff_exists.mp hsome
+  have hwc : f.denote k' xs = some w := f.denoteM_mono chkM_spinel_cruby k' k' (Nat.le_refl _) hw
+  rw [f.denote_unique hk hwc]
+  have hin : ∀ x ∈ xs, chkM .spinel x = some x := fun x hx => by simp [chkM, chk, hxs x hx]
+  exact f.runProgram_correct hwf .spinel xs hl hin hw
 
 end SpinelSem.DSL

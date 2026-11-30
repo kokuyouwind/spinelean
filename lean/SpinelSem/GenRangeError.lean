@@ -368,37 +368,15 @@ theorem GenFn.runProgram_raises (f : GenFn) (hwf : f.WF) (hlits : f.LitsInRange)
   rw [h]
   simp [SpinelSem.St.stdout, hout, st0]
 
-/-! ## 主要定理: 範囲の境界 -/
+/-! ## 範囲外の定理 -/
 
-theorem gen_codegen_out_of_range : GenCodegenOutOfRange := by
-  intro f xs v hwf hl hlits hxs hv hnot
-  refine ⟨gen_codegen_correct .cruby f xs v hwf hl hv trivial, ?_⟩
-  obtain ⟨k, hk⟩ := hv
+theorem gen_codegen_range_error_spinel : GenCodegenRangeErrorSpinel := by
+  intro f xs v hwf hl hlits hxs ⟨k, hk⟩ hnot
   have hs : f.denoteChecked k xs = none := by
     cases h : f.denoteChecked k xs with
     | none => rfl
     | some w => exact absurd ⟨hxs, k, by simp [h]⟩ hnot
   exact f.runProgram_raises hwf hlits xs hl (fun x hx => by simp [chkM, chk, hxs x hx]) hk hs
-
-/-- 一般の正しさと範囲の境界の系: 前提のもとで、Spinel モードでモデルの値を出力して正常終了するのは、
-ちょうど `InRange` のとき（`InRange` は Spinel の挙動をぴったり言い当てる）。 -/
-theorem gen_codegen_spinel_iff (f : GenFn) (xs : List Int) (v : Int)
-    (hwf : f.WF) (hl : xs.length = f.params.length) (hlits : f.LitsInRange)
-    (hxs : ∀ x ∈ xs, inInt64 x = true) (hv : f.Denotes xs v) :
-    (∃ N, ∀ fuel, N ≤ fuel → runProgram .spinel fuel (f.program xs) = expected v) ↔ f.InRange xs := by
-  constructor
-  · intro ⟨N, hN⟩
-    refine Classical.byContradiction fun hnot => ?_
-    obtain ⟨N', hN'⟩ := (gen_codegen_out_of_range f xs v hwf hl hlits hxs hv hnot).2
-    obtain ⟨msg, h⟩ := hN' (max N N') (by omega)
-    rw [hN (max N N') (by omega)] at h
-    simp [expected] at h
-  · exact gen_codegen_correct .spinel f xs v hwf hl hv
-
-/-! ## 系: Spinel モードの範囲外の主張 -/
-
-theorem gen_codegen_range_error_spinel : GenCodegenRangeErrorSpinel :=
-  fun f xs v hwf hl hlits hxs hv hnot => (gen_codegen_out_of_range f xs v hwf hl hlits hxs hv hnot).2
 
 /-! ## Spinel モードのモデルの値は int64 に収まる（具体例で InRange でないことを示すのに使う） -/
 

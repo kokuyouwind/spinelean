@@ -308,31 +308,23 @@ theorem RecFn.runProgram_correct (f : RecFn) (hwf : f.WF) (m : IntMode) (n : Nat
   rw [hNp j (by omega)]
   simp [expected, SpinelSem.St.stdout, Value.toS, st0]
 
-/-! ## 主要定理: 一般の正しさ -/
+/-! ## 主要定理 -/
 
-theorem codegen_correct : CodegenCorrect := by
-  intro m f n xs hwf hl hr
-  cases m with
-  | cruby => exact f.runProgram_correct hwf .cruby n xs hl (fun _ _ => rfl) (f.denoteM_cruby n xs)
-  | spinel =>
-    obtain ⟨hn, hxs, hsome⟩ := hr
-    obtain ⟨v, hv⟩ := Option.isSome_iff_exists.mp hsome
-    rw [← f.denoteM_spinel] at hv
-    have hin : ∀ x ∈ ((n : Int) :: xs), chkM .spinel x = some x := by
-      intro x hx
-      simp only [List.mem_cons] at hx
-      rcases hx with rfl | hx
-      · simp [chkM, chk, hn]
-      · simp [chkM, chk, hxs x hx]
-    rw [f.denoteM_sound .spinel n hv] at hv
-    exact f.runProgram_correct hwf .spinel n xs hl hin hv
+theorem codegen_correct_cruby : CodegenCorrectCRuby := by
+  intro f n xs hwf hl
+  exact f.runProgram_correct hwf .cruby n xs hl (fun _ _ => rfl) (f.denoteM_cruby n xs)
 
-/-! ## 系: 出力先ごとの主張 -/
-
-theorem codegen_correct_cruby : CodegenCorrectCRuby :=
-  fun f n xs hwf hl => codegen_correct .cruby f n xs hwf hl trivial
-
-theorem codegen_correct_spinel : CodegenCorrectSpinel :=
-  fun f n xs hwf hl hr => codegen_correct .spinel f n xs hwf hl hr
+theorem codegen_correct_spinel : CodegenCorrectSpinel := by
+  intro f n xs hwf hl ⟨hn, hxs, hsome⟩
+  obtain ⟨v, hv⟩ := Option.isSome_iff_exists.mp hsome
+  rw [← f.denoteM_spinel] at hv
+  have hin : ∀ x ∈ ((n : Int) :: xs), chkM .spinel x = some x := by
+    intro x hx
+    simp only [List.mem_cons] at hx
+    rcases hx with rfl | hx
+    · simp [chkM, chk, hn]
+    · simp [chkM, chk, hxs x hx]
+  rw [f.denoteM_sound .spinel n hv] at hv
+  exact f.runProgram_correct hwf .spinel n xs hl hin hv
 
 end SpinelSem.DSL
