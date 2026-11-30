@@ -58,6 +58,10 @@ partial def decodeExpr (j : Json) : Except String Expr := do
   | "call" => pure (.call (← str j "name") (← (← arr j "args").toList.mapM decodeExpr))
   | "puts" => pure (.puts (← (← arr j "args").toList.mapM decodeExpr))
   | "while" => pure (.whileLoop (← decodeExpr (← field j "cond")) (← decodeExpr (← field j "body")))
+  | "str" => pure (.str (← str j "v"))
+  | "interp" => pure (.interp (← (← arr j "parts").toList.mapM decodeExpr))
+  | "send" =>
+    pure (.send (← decodeExpr (← field j "recv")) (← str j "name") (← (← arr j "args").toList.mapM decodeExpr))
   | t => throw s!"unknown expression tag: {t}"
 
 def decodeTop (j : Json) : Except String TopStmt := do
@@ -87,6 +91,10 @@ partial def encodeExpr : Expr → Json
   | .call f args => Json.mkObj [("t", "call"), ("name", f), ("args", Json.arr (args.map encodeExpr).toArray)]
   | .puts args => Json.mkObj [("t", "puts"), ("args", Json.arr (args.map encodeExpr).toArray)]
   | .whileLoop c b => Json.mkObj [("t", "while"), ("cond", encodeExpr c), ("body", encodeExpr b)]
+  | .str s => Json.mkObj [("t", "str"), ("v", s)]
+  | .interp parts => Json.mkObj [("t", "interp"), ("parts", Json.arr (parts.map encodeExpr).toArray)]
+  | .send r f args => Json.mkObj [("t", "send"), ("recv", encodeExpr r), ("name", f),
+      ("args", Json.arr (args.map encodeExpr).toArray)]
 
 def encodeTop : TopStmt → Json
   | .defn m => Json.mkObj [("t", "def"), ("name", m.name),
@@ -121,6 +129,9 @@ partial def exprToLean : Expr → String
   | .call f args => s!"(.call {leanStr f} [{", ".intercalate (args.map exprToLean)}])"
   | .puts args => s!"(.puts [{", ".intercalate (args.map exprToLean)}])"
   | .whileLoop c b => s!"(.whileLoop {exprToLean c} {exprToLean b})"
+  | .str s => s!"(.str {leanStr s})"
+  | .interp parts => s!"(.interp [{", ".intercalate (parts.map exprToLean)}])"
+  | .send r f args => s!"(.send {exprToLean r} {leanStr f} [{", ".intercalate (args.map exprToLean)}])"
 
 /-! ## AST → 読める Lean のコード（`RubyM` の do 記法）
 
@@ -157,6 +168,9 @@ partial def exprCode : Expr → Except String String
   | .binop op a b => do pure s!"binop .{binOpCodeName op} {← liftCode a} {← liftCode b}"
   | .call f args => do pure s!"call {leanStr f} {← argsCode args}"
   | .puts args => do pure s!"puts {← argsCode args}"
+  | .str s => pure s!"strLit {leanStr s}"
+  | .interp parts => do pure s!"interp {← argsCode parts}"
+  | .send r f args => do pure s!"send {← liftCode r} {leanStr f} {← argsCode args}"
   | .ite c t e => do
     pure s!"(if (← {← exprCode c}).truthy then (do {← exprCode t}) else (do {← exprCode e}))"
   | .seq _ _ => throw "lean-code: `a; b` in expression position is not supported"

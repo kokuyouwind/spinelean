@@ -45,6 +45,9 @@
 │   ├── SpinelSem/DenoteProof.lean   # 評価器と翻訳の一致（denote_correct / runDenote_correct）
 │   ├── SpinelSem/RubyMLemmas.lean   # 仕様を証明するための補題（while の不変条件など）
 │   ├── SpinelSem/BalasExamples.lean # 段階1: Ruby で書いたプログラムの定理（fib・gcd・prime・collatz・even_odd）
+│   ├── SpinelSem/SimpAttr.lean  # 仕様の証明でよく使う simp の集合 `rubym` の宣言
+│   ├── SpinelSem/StringLemmas.lean  # 段階2: String を使う仕様の証明の補題
+│   ├── SpinelSem/StringExamples.lean # 段階2: String を使うプログラムの定理（fizzbuzz・digits_str・palindrome）
 │   ├── SpinelSem/NoWhile.lean   # DSL から生成したプログラムは while を含まない
 │   └── Checks.lean          # #print axioms を流す対象の定理一覧
 ├── harness/                 # Ruby: Prism → JSON、CRuby/Spinel/Lean の実行と比較、ランダム差分テスト（縮小を含む）

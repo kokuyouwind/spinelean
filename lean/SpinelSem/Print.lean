@@ -11,6 +11,16 @@ namespace SpinelSem
 二項演算と式の位置の if はすべて括弧で囲み、優先順位の問題を起こさない。
 -/
 
+/-- 二重引用符の Ruby の文字列リテラルの中身。`"`・`\`・`#` と制御文字はエスケープする（式展開にならないように）。 -/
+def rubyStrBody (s : String) : String :=
+  String.join <| s.toList.map fun c =>
+    if c = '"' then "\\\"" else if c = '\\' then "\\\\" else if c = '#' then "\\#"
+    else if c = '\n' then "\\n" else if c = '\t' then "\\t"
+    else if c.toNat < 32 || c.toNat = 127 then
+      let h := Nat.toDigits 16 c.toNat
+      "\\x" ++ String.ofList (if h.length < 2 then '0' :: h else h)
+    else String.singleton c
+
 partial def Expr.toRuby : Expr → String
   | .int n => if n < 0 then s!"({n})" else toString n
   | .bool b => if b then "true" else "false"
@@ -24,6 +34,16 @@ partial def Expr.toRuby : Expr → String
   | .call f args => s!"{f}({", ".intercalate (args.map Expr.toRuby)})"
   | .puts args => s!"puts({", ".intercalate (args.map Expr.toRuby)})"
   | .whileLoop c b => s!"(while {c.toRuby} do {b.toRuby} end)"
+  | .str s => s!"\"{rubyStrBody s}\""
+  | .interp parts => s!"\"{String.join (parts.map interpPart)}\""
+  | .send r f args =>
+    if f == "[]" then s!"{r.toRuby}[{", ".intercalate (args.map Expr.toRuby)}]"
+    else s!"{r.toRuby}.{f}({", ".intercalate (args.map Expr.toRuby)})"
+where
+  /-- 式展開の部分。リテラルはそのまま、それ以外は `#{...}` で囲む。 -/
+  interpPart : Expr → String
+    | .str s => rubyStrBody s
+    | e => s!"#\{{e.toRuby}}"
 
 def indent (n : Nat) : String := "".pushn ' ' (2 * n)
 

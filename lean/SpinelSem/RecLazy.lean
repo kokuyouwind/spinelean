@@ -324,7 +324,7 @@ theorem RecFn.runProgram_correctL (f : RecFn) (hwf : f.WF) (m : IntMode) (n : Na
   rw [SpinelSem.runProgram_of_noWhile (f.program_noWhile n xs)]
   simp only [RecFn.program, SpinelSem.runTop, eval, List.map_cons]
   rw [hNp j (by omega)]
-  simp [expected, SpinelSem.St.stdout, Value.toS, st0]
+  simp [expected, SpinelSem.St.stdout, st0]
 
 theorem inputs_chkM_spinel {n : Nat} {xs : List Int} (hn : inInt64 n = true)
     (hxs : ∀ x ∈ xs, inInt64 x = true) : ∀ x ∈ ((n : Int) :: xs), chkM .spinel x = some x := by

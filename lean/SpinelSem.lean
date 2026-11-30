@@ -18,3 +18,5 @@ import SpinelSem.NoWhile
 import SpinelSem.RubyM
 import SpinelSem.DenoteProof
 import SpinelSem.RubyMLemmas
+import SpinelSem.SimpAttr
+import SpinelSem.StringLemmas

@@ -23,6 +23,9 @@ TARGETS = {
   "tests/programs/prime.rb" => "Prime",
   "tests/programs/collatz.rb" => "Collatz",
   "tests/programs/even_odd.rb" => "EvenOdd",
+  "tests/programs/fizzbuzz.rb" => "FizzBuzz",
+  "tests/programs/digits_str.rb" => "DigitsStr",
+  "tests/programs/palindrome.rb" => "Palindrome",
 }.freeze
 
 check = ARGV.delete("--check")

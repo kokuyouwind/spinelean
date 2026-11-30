@@ -1,4 +1,4 @@
-import SpinelSem.RubyMLemmas
+import SpinelSem.StringLemmas
 import SpinelSem.RubyExamples
 import SpinelSem.GenExamples
 import SpinelSem.FromRuby.Fib
@@ -261,12 +261,10 @@ theorem evenOdd_call (m : IntMode) (n : Nat) (hn : m = .cruby ∨ (n : Int) ≤ 
   · constructor
     · refine table_call_pure { st with env := [("n", .int ((0 : Nat) : Int))] } (m := EvenOdd.«even?») rfl rfl ?_ rfl
       rw [EvenOdd.Code.«even?_eq»]
-      simp [EvenOdd.Code.«even?», hpe, RubyM.bind_run, var_run, Env.lookup, lit_run (hfs 0 (by omega) (by omega)),
-        binop_run, evalBinOp_eq, liftE_ok]
+      simp [rubym, EvenOdd.Code.«even?», hpe]
     · refine table_call_pure { st with env := [("n", .int ((0 : Nat) : Int))] } (m := EvenOdd.«odd?») rfl rfl ?_ rfl
       rw [EvenOdd.Code.«odd?_eq»]
-      simp [EvenOdd.Code.«odd?», hpo, RubyM.bind_run, var_run, Env.lookup, lit_run (hfs 0 (by omega) (by omega)),
-        binop_run, evalBinOp_eq, liftE_ok]
+      simp [rubym, EvenOdd.Code.«odd?», hpo]
   · have hsub : Fits c.mode (((n + 1 : Nat) : Int) - 1) := by
       rw [hc]; exact fits_of_or (by rcases hn with h | h; exact .inl h; exact .inr ⟨by omega, by omega⟩)
     have e1 : ((n + 1 : Nat) : Int) - 1 = ((n : Nat) : Int) := by omega

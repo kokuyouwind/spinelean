@@ -1,4 +1,5 @@
 import SpinelSem.DenoteProof
+import SpinelSem.SimpAttr
 import SpinelSem.Correct
 
 namespace SpinelSem
@@ -76,7 +77,7 @@ theorem assign_run (x : String) (v : Value) :
     assign x v c st = (.ok v, { st with env := st.env.set x v }) := rfl
 
 theorem puts_run (vs : List Value) :
-    puts vs c st = (.ok .nil, { st with out := (if vs.isEmpty then [""] else vs.map Value.toS).reverse ++ st.out }) :=
+    puts vs c st = (.ok .nil, { st with out := (if vs.isEmpty then [""] else vs.map Value.putsLine).reverse ++ st.out }) :=
   rfl
 
 theorem binop_run (op : BinOp) (a b : Value) :
@@ -206,6 +207,43 @@ theorem table_call_error {ms : Methods} {k : Nat} {f : String} {m : MethodDef} {
   rw [table_succ]
   simp [invokeO, hf, hl, hb]
 
+/-! ## simp の集合 `rubym`（段階2で整理。`SimpAttr.lean`）
+
+段階1の仕様の証明で毎回 `simp only [...]` に並べていた補題をまとめる。 -/
+
+/-- 範囲の条件を、数字そのものなら `simp` が決められる形にする。 -/
+theorem fits_iff {m : IntMode} {n : Int} :
+    Fits m n ↔ m = .cruby ∨ (-9223372036854775808 ≤ n ∧ n ≤ 9223372036854775807) := Iff.rfl
+
+theorem Env.lookup_nil (x : String) : Env.lookup [] x = .nil := rfl
+
+theorem Env.lookup_cons (x y : String) (v : Value) (env : Env) :
+    Env.lookup ((y, v) :: env) x = if x = y then v else env.lookup x := by
+  by_cases h : x = y
+  · subst h; simp [Env.lookup, List.lookup]
+  · have : (x == y) = false := by simp [h]
+    simp [Env.lookup, List.lookup, this, h]
+
+theorem evalBinOp_gt {m : IntMode} {a b : Int} : evalBinOp m .gt (.int a) (.int b) = .ok (.bool (decide (a > b))) := rfl
+theorem evalBinOp_ge {m : IntMode} {a b : Int} : evalBinOp m .ge (.int a) (.int b) = .ok (.bool (decide (a ≥ b))) := rfl
+
+/-- `if` を、状態を渡した後の形にする（Lean のコードの `if` の枝を計算するため）。 -/
+theorem RubyM.ite_run {p : Prop} [Decidable p] (a b : RubyM α) (c : Ctx) (st : St) :
+    (if p then a else b) c st = if p then a c st else b c st := by
+  split <;> rfl
+
+theorem whileM_run (cond body : RubyM Value) (c : Ctx) (st : St) :
+    whileM cond body c st = whileLoop cond body c c.fuel st := rfl
+
+attribute [rubym] RubyM.bind_run RubyM.pure_run RubyM.ite_run bindO_ok bindO_error liftE_ok liftE_error
+  lit_run var_run assign_run puts_run binop_run fits_iff
+  evalBinOp_add evalBinOp_sub evalBinOp_mul evalBinOp_div evalBinOp_mod
+  evalBinOp_lt evalBinOp_le evalBinOp_gt evalBinOp_ge evalBinOp_eq evalBinOp_ne
+  truthy_bool truthy_int truthy_nil
+  Env.lookup_nil Env.lookup_cons Env.lookup_set_self Env.lookup_set_of_ne
+  List.zip_cons_cons List.zip_nil_left List.zip_nil_right
+  Value.putsLine_int Value.putsLine_bool Value.putsLine_nil
+
 /-! ## プログラム全体: メソッド定義の列と、呼び出しの `puts` の列 -/
 
 /-- `def` を並べた後に、`puts f(n1, ..., nk)`（引数は整数リテラル）を並べたプログラム。 -/
@@ -214,7 +252,7 @@ def callsProgram (ds : List MethodDef) (calls : List (String × List Int)) : Pro
 
 /-- 値を順に1行ずつ出力して正常終了。 -/
 def expectedLines (vs : List Value) : RunResult :=
-  { stdout := String.join (vs.map fun v => v.toS ++ "\n"), error := none }
+  { stdout := String.join (vs.map fun v => v.putsLine ++ "\n"), error := none }
 
 /-- 2つのリストの要素ごとの関係。 -/
 inductive Forall₂ {α β : Type} (R : α → β → Prop) : List α → List β → Prop
@@ -242,7 +280,7 @@ theorem denoteTop_calls (mode : IntMode) (ms : Methods) (k : Nat) :
       Forall₂ (fun (fx : String × List Int) v => ∀ st, table ms k fx.1 (fx.2.map Value.int) ⟨mode, k⟩ st = (.ok v, st))
         calls vs →
       denoteTop k ms (calls.map fun fx => .expr (.puts [.call fx.1 (fx.2.map Expr.int)])) ⟨mode, k⟩ st =
-        (.ok (), { st with out := (vs.map Value.toS).reverse ++ st.out })
+        (.ok (), { st with out := (vs.map Value.putsLine).reverse ++ st.out })
   | [], [], st, _, .nil => by simp [denoteTop]
   | fx :: calls, v :: vs, st, hl, .cons hv hr => by
     simp only [List.map_cons, denoteTop_expr, denote_puts, denoteArgs_cons, denote_call,
