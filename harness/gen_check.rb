@@ -7,12 +7,12 @@
 #    Lean が生成した AST と一致するか
 # 2. 4者比較: モデルの値（RecFn.denote / GenFn.denote）・Lean の意味論・CRuby・Spinel
 #    - CRuby と Lean(cruby) は常にモデルの値を出して正常終了すること
-#      （CodegenCorrectCRuby / GenCodegenCorrectCRuby に対応）
+#      （CodegenCorrect / GenCodegenCorrect の m = cruby に対応）
 #    - 入力と途中の値が int64 に収まる例（in_range）では、Spinel と Lean(spinel) もモデルの値を出すこと
-#      （CodegenCorrectSpinel / GenCodegenCorrectSpinel に対応）
+#      （m = spinel に対応。RecFn は Ruby と同じ順で評価する InRangeLazy で判定する）
 #    - 収まらない例では、Spinel と Lean(spinel) が一致すること（OUT-OF-RANGE と表示）。
-#      GenFn でリテラルと入力が int64 に収まる例（range_error）では、さらに両方が
-#      何も出力せずに RangeError で止まること（GenCodegenRangeErrorSpinel に対応）
+#      リテラルと入力が int64 に収まる例（range_error）では、さらに両方が
+#      何も出力せずに RangeError で止まること（CodegenExact / GenCodegenExact に対応）
 #
 # 生成したソースは build/gen/ に書き出す。
 

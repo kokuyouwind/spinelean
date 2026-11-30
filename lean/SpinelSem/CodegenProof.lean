@@ -308,23 +308,7 @@ theorem RecFn.runProgram_correct (f : RecFn) (hwf : f.WF) (m : IntMode) (n : Nat
   rw [hNp j (by omega)]
   simp [expected, SpinelSem.St.stdout, Value.toS, st0]
 
-/-! ## 主要定理 -/
-
-theorem codegen_correct_cruby : CodegenCorrectCRuby := by
-  intro f n xs hwf hl
-  exact f.runProgram_correct hwf .cruby n xs hl (fun _ _ => rfl) (f.denoteM_cruby n xs)
-
-theorem codegen_correct_spinel : CodegenCorrectSpinel := by
-  intro f n xs hwf hl ⟨hn, hxs, hsome⟩
-  obtain ⟨v, hv⟩ := Option.isSome_iff_exists.mp hsome
-  rw [← f.denoteM_spinel] at hv
-  have hin : ∀ x ∈ ((n : Int) :: xs), chkM .spinel x = some x := by
-    intro x hx
-    simp only [List.mem_cons] at hx
-    rcases hx with rfl | hx
-    · simp [chkM, chk, hn]
-    · simp [chkM, chk, hxs x hx]
-  rw [f.denoteM_sound .spinel n hv] at hv
-  exact f.runProgram_correct hwf .spinel n xs hl hin hv
+/-! 主要定理（統一版 `codegen_correct` と、その系 `codegen_correct_cruby` / `codegen_correct_spinel`）は
+`RecLazy.lean`。 -/
 
 end SpinelSem.DSL

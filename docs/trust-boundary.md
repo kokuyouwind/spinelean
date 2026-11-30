@@ -19,6 +19,10 @@
 | **`codegen_correct_cruby : CodegenCorrectCRuby`** | 主要定理。よい形の `RecFn` から生成したプログラムを CRuby モードで評価すると、十分な fuel でモデルの値を1行出力して正常終了する |
 | **`codegen_correct_spinel : CodegenCorrectSpinel`** | 主要定理。入力と途中の値がすべて int64 に収まる（`InRange`）なら、Spinel モードでも同じ |
 | `RecFn.eval_body` / `RecFn.runProgram_correct` / `IExpr.eval_toExpr` ほか | 上の証明の部品（`CodegenLemmas.lean`、`CodegenProof.lean`） |
+| **`codegen_correct : CodegenCorrect`** | 統一版の主要定理（`RecFn`、モードを引数にした形）。モード `m` の範囲の制限に収まる（`RecFn.InRangeIn`。CRuby は常に真、Spinel は Ruby と同じ順で評価して途中の値が int64 に収まる `InRangeLazy`）なら、`m` で評価するとモデルの値を出力して正常終了する。上の2本はこの系（`InRange → InRangeLazy`） |
+| **`codegen_exact : CodegenExact`** | 統一版の境界の定理（`RecFn`）。入力と本体のリテラルが int64 に収まるとき、制限に収まるならモデルの値、収まらないなら出力なしの `RangeError` |
+| `RecFn.denoteL_cruby` / `inRangeLazy_of_inRange` / `eval_bodyL` / `raise_body` / `IExpr.evalL_toExpr` / `IExpr.raiseL_toExpr` ほか | 上の証明の部品（`RecLazy.lean`） |
+| `Examples.lazyRec_strict` / `lazyRec_codegen_spinel` | 正格版の `InRange` が必要条件でない例（使われない再帰の引数だけが溢れる）。`InRange` は偽、`InRangeLazy` は真で、生成した `lazy_rec(1, 2**40)` は Spinel モードで 1 を出力する |
 
 | **`gen_codegen_correct_cruby : GenCodegenCorrectCRuby`** | 主要定理（一般の再帰 `GenFn`）。モデルが値 v を持つ（`Denotes`）なら、生成したプログラムを CRuby モードで評価すると v を1行出力して正常終了する |
 | **`gen_codegen_correct_spinel : GenCodegenCorrectSpinel`** | 主要定理。入力と途中の値がすべて int64 に収まる（`GenFn.InRange`）なら、Spinel モードでも同じ |
@@ -26,6 +30,8 @@
 | `Examples.fib_denotes` | GenFn で書いた2回の再帰の fib のモデルが、どんな n でも素朴な `fibSpec n` という値を持つ |
 | `Examples.fib_codegen_cruby` / `fib_codegen_spinel` | 生成した fib は CRuby モードでどんな n でも、Spinel モードで n ≤ 92 なら `fibSpec n` を出力する |
 | `Examples.gcd_denotes` / `gcd_codegen_cruby` / `gcd_codegen_spinel` | GenFn で書いたユークリッドの互除法（`/ %` を使う一般の再帰）。非負の a, b でモデルは `Nat.gcd a b` で、生成した gcd は CRuby モードで、int64 に収まれば Spinel モードでもそれを出力する |
+| **`gen_codegen_correct : GenCodegenCorrect`** | 統一版の主要定理（`GenFn`、モードを引数にした形）。`Denotes` かつモード `m` の範囲の制限に収まる（`InRangeIn`。CRuby は常に真、Spinel は `InRange`）なら、`m` で評価すると v を出力して正常終了する。上の `gen_codegen_correct_cruby` / `_spinel` はこの系 |
+| **`gen_codegen_exact : GenCodegenExact`** | 統一版の境界の定理。入力と本体のリテラルが int64 に収まるとき、制限に収まるなら v を出力、収まらないなら出力なしの `RangeError`。CRuby は常に前者、Spinel は `InRange` で分かれる（モデルの上での話） |
 | **`gen_codegen_range_error_spinel : GenCodegenRangeErrorSpinel`** | 範囲外の定理。CRuby モードのモデルが値を持つのに途中の値が int64 に収まらない（`InRange` でない）なら、入力と本体のリテラルが int64 に収まる限り、Spinel モードでは何も出力せずに `RangeError` で止まる |
 | `GExpr.raise_toExpr` / `GenFn.raise_body` / `GenFn.runProgram_raises` / `GenFn.denoteChecked_inInt64` ほか | 上の証明の部品（`GenRangeError.lean`） |
 | `Examples.fib_not_inRange` / `fib_codegen_spinel_overflow` | 93 ≤ n なら fib は InRange でなく、生成した fib は Spinel モードで出力なしの RangeError で止まる（`fibSpec 93` はカーネルで計算） |
@@ -33,13 +39,16 @@
 
 主張は `Correct.lean`（`docs/decisions/2026-11-29-codegen-theorem-statement.md`、
 `docs/decisions/2026-11-29-general-recursion-dsl.md`）。`RecFn` の2本と `GenFn` の3本（範囲外の定理を含む）は凍結済み（`docs/decisions/2026-11-29-freeze-gen-theorems.md`）。
+統一版の2本（`GenCodegenCorrect` / `GenCodegenExact`）は、この3本を弱めずに含む形で 2026-11-30 に足した（`docs/decisions/2026-11-30-unify-gen-theorems.md`）。
+`RecFn` の統一版の2本（`CodegenCorrect` / `CodegenExact`）も同じ形で足した。`RecFn` の範囲条件は、正格版の `InRange` だと
+境界の定理が偽になるので、Ruby と同じ評価順の `InRangeLazy` を使う（`docs/decisions/2026-11-30-recfn-lazy-range.md`）。
 
 `GenFn` のモデル（`GenFn.denoteM`）は深さの上限つきの部分関数で、DSL の小さなインタプリタ。
 モデルそのものが意図どおりかは、具体的な関数ごとに素朴な Lean の関数との一致を証明して確かめる（今は fib と gcd）。
 
 **定理が言っていないこと**: 意味論（`Eval.lean`）が CRuby / Spinel の本当の挙動と一致すること
 （差分テストで確かめる）、AST → Ruby ソースの文字列化が正しいこと（Prism の再パースで確かめる）、
-範囲外の入力で Spinel が RangeError になること（GenFn については `GenCodegenRangeErrorSpinel` で示した。RecFn は未証明）。
+範囲外の入力で Spinel が RangeError になること（`GenCodegenExact` / `CodegenExact` で示した）。
 
 ## テスト済み
 
@@ -49,7 +58,7 @@
 | Lean の意味論（Spinel モード）と Spinel の一致 | 同じく `spinel-sem spinel` と Spinel バイナリで比較 |
 | CRuby と Spinel の挙動の一致 | 同じコーパスを両方で実行して比較 |
 | AST → Ruby ソースの文字列化（`lean/SpinelSem/Print.lean`） | `harness/gen_check.rb` が生成ソースを Prism で再パースし、Lean が生成した AST と一致するか検査 |
-| DSL から生成したコードの振る舞い | `harness/gen_check.rb` がモデルの値・Lean(cruby/spinel)・CRuby・Spinel を比較。int64 に収まる例では4者すべてが一致。`GenCodegenRangeErrorSpinel` の前提を満たす例では、Spinel と Lean(spinel) がともに出力なしの RangeError になることも確かめる。RecFn の例に加えて GenFn の fib・ack・pow2・gcd・digits |
+| DSL から生成したコードの振る舞い | `harness/gen_check.rb` がモデルの値・Lean(cruby/spinel)・CRuby・Spinel を比較。int64 に収まる例では4者すべてが一致。境界の定理（`CodegenExact` / `GenCodegenExact`）の前提を満たす範囲外の例では、Spinel と Lean(spinel) がともに出力なしの RangeError になることも確かめる。RecFn の fact・fib_acc・alt_squares・lazy_rec（範囲は `InRangeLazy` で判定）に加えて GenFn の fib・ack・pow2・gcd・digits |
 | サブセット内のランダムなプログラムでの4者の振る舞い | `harness/fuzz.rb`（docs/decisions/2026-11-29-fuzzer.md）が型の付くランダムなプログラムを CRuby・Spinel・Lean(cruby)・Lean(spinel) で実行して分類し、不一致を縮小する。`make check` では固定シードの 60 本（`fuzz-smoke`）。生成器の AST と Prism での再パース結果の一致も毎回確かめる |
 
 比較するのは stdout・終了ステータス・例外クラス。

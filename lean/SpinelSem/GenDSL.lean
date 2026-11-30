@@ -124,6 +124,12 @@ def GenFn.Denotes (f : GenFn) (xs : List Int) (v : Int) : Prop := ∃ k, f.denot
 def GenFn.InRange (f : GenFn) (xs : List Int) : Prop :=
   (∀ x ∈ xs, inInt64 x = true) ∧ ∃ k, (f.denoteChecked k xs).isSome = true
 
+/-- モードごとの範囲条件。CRuby モード（多倍長）には範囲の制限がないので常に成り立つ。
+Spinel モードでは `InRange`（入力と途中の値がすべて int64 に収まる）。 -/
+def GenFn.InRangeIn (f : GenFn) : IntMode → List Int → Prop
+  | .cruby, _ => True
+  | .spinel, xs => f.InRange xs
+
 /-! ## よい形の条件
 
 名前が Ruby の識別子として正しく重ならない、使う変数がすべて引数にある、

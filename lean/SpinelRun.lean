@@ -101,13 +101,15 @@ structure GenCase where
   /-- モデルの値（GenFn は部分関数なので、深さの上限内に値がなければ none） -/
   model : Option Int
   inRange : Bool
-  /-- GenCodegenRangeErrorSpinel の前提を満たす（Spinel で RangeError になるはずの）例 -/
+  /-- 境界の定理（`CodegenExact` / `GenCodegenExact`）の前提を満たし、範囲外なので Spinel で RangeError になるはずの例 -/
   rangeError : Bool := false
 
 open SpinelSem.DSL in
 def recCase (file : String) (f : RecFn) (n : Nat) (xs : List Int) : GenCase :=
-  { file, wf := decide f.WF, program := f.program n xs, model := some (f.denote n xs),
-    inRange := inInt64 n && xs.all inInt64 && (f.denoteChecked n xs).isSome }
+  let inRange := inInt64 n && xs.all inInt64 && (f.denoteL .spinel n xs).isSome
+  -- モデルの値は遅延版で計算する（`RecFn.denoteL_cruby` で `denote` と同じ。正格版は使われない再帰の引数まで計算する）
+  { file, wf := decide f.WF, program := f.program n xs, model := f.denoteL .cruby n xs, inRange,
+    rangeError := decide f.LitsInRange && inInt64 n && xs.all inInt64 && !inRange }
 
 /-- GenFn のモデルを評価するときの深さの上限。 -/
 def genDepth : Nat := 10000
@@ -124,6 +126,7 @@ def genCases : List GenCase :=
     recCase "fib_acc_50" fibAcc 50 [0, 1], recCase "fib_acc_92" fibAcc 92 [0, 1],
     recCase "fib_acc_neg" fibAcc 30 [-3, 7],
     recCase "alt_squares_10" altSquares 10 [1], recCase "alt_squares_200" altSquares 200 [-1],
+    recCase "lazy_rec_1" lazyRec 1 [1099511627776], recCase "lazy_rec_101" lazyRec 101 [1099511627776],
     genFnCase "fib_0" fib [0], genFnCase "fib_1" fib [1], genFnCase "fib_10" fib [10],
     genFnCase "fib_25" fib [25], genFnCase "fib_neg" fib [-5],
     genFnCase "ack_2_3" ack [2, 3], genFnCase "ack_3_3" ack [3, 3],
