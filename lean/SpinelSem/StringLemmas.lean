@@ -21,7 +21,8 @@ theorem evalStr_of_ascii {s : String} (h : isAscii s = true) : evalStr s = .ok (
 theorem strLit_run {s : String} (h : isAscii s = true) : strLit s c st = (.ok (.str s), st) := by
   simp [strLit, evalStr_of_ascii h, liftE]
 
-theorem interp_run (vs : List Value) : interp vs c st = (.ok (.str (interpStr vs)), st) := rfl
+theorem interp_run {vs : List Value} (h : vs.any Value.isObj = false) :
+    interp vs c st = (.ok (.str (interpStr vs)), st) := interpO_of_noObj h st
 
 theorem send_run (v : Value) (f : String) (vs : List Value) :
     send v f vs c st = liftE st (evalSend c.mode v f vs) := rfl
@@ -227,25 +228,27 @@ def CallReturns (mode : IntMode) (ms : Methods) (k : Nat) (fx : String × List E
     ∀ st, table ms k fx.1 avs ⟨mode, k⟩ st = (.ok v, st)
 
 theorem denoteTop_callsE (mode : IntMode) (ms : Methods) (k : Nat) :
-    ∀ (calls : List (String × List Expr)) (vs : List Value) (st : St),
+    ∀ (calls : List (String × List Expr)) (vs : List Value) (st : St), (∀ v ∈ vs, v.isObj = false) →
       Forall₂ (CallReturns mode ms k) calls vs →
       denoteTop k ms (calls.map fun fx => .expr (.puts [.call fx.1 fx.2])) ⟨mode, k⟩ st =
         (.ok (), { st with out := (vs.map Value.putsLine).reverse ++ st.out })
-  | [], [], st, .nil => by simp [denoteTop]
-  | fx :: calls, v :: vs, st, .cons ⟨avs, ha, hv⟩ hr => by
+  | [], [], st, _, .nil => by simp [denoteTop]
+  | fx :: calls, v :: vs, st, ho, .cons ⟨avs, ha, hv⟩ hr => by
     simp only [List.map_cons, denoteTop_expr, denote_puts, denoteArgs_cons, denote_call, ha, bindO_ok, hv,
-      denoteArgs_nil, puts_run]
-    rw [denoteTop_callsE mode ms k calls vs _ hr]
+      denoteArgs_nil, puts_run (show [v].any Value.isObj = false by simp [ho v (by simp)])]
+    rw [denoteTop_callsE mode ms k calls vs _ (fun w hw => ho w (by simp [hw])) hr]
     simp
 
 /-- **呼び出しの列のプログラムの実行結果**（引数が状態を変えない式の版）。 -/
 theorem callsProgramE_correct (mode : IntMode) (ds : List MethodDef) (calls : List (String × List Expr))
-    (vs : List Value) (hv : ∃ N, ∀ k, N ≤ k → Forall₂ (CallReturns mode ds.reverse k) calls vs) :
+    (vs : List Value)
+    (hv : ∃ N, ∀ k, N ≤ k → Forall₂ (CallReturns mode ds.reverse k) calls vs)
+    (ho : ∀ v ∈ vs, v.isObj = false := by simp) :
     ∃ N, ∀ fuel, N ≤ fuel → runProgram mode fuel (callsProgramE ds calls) = expectedLines vs := by
   refine (runDenote_correct mode _ _ (by simp [expectedLines])).2 ?_
   obtain ⟨N, hN⟩ := hv
   refine ⟨N, fun k hk => ?_⟩
-  rw [runDenote_eq, callsProgramE, denoteTop_defs, List.append_nil, denoteTop_callsE mode _ k calls vs _ (hN k hk)]
+  rw [runDenote_eq, callsProgramE, denoteTop_defs, List.append_nil, denoteTop_callsE mode _ k calls vs _ ho (hN k hk)]
   simp only [toRunResult, RunResult.adjust, expectedLines, St.stdout, List.reverse_reverse,
     List.append_nil, Option.map_none]
   rw [List.map_map]

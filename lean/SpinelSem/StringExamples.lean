@@ -216,7 +216,7 @@ theorem reverse_body (s : String) (c : Ctx) (hm : c.mode = .cruby ∨ s.length �
     · exact fits_small h0 (by omega)
   have hsub : Fits c.mode ((s.length : Int) - 1) := hfitz _ (by omega) (by omega)
   simp only [Palindrome.Code.«reverse», RubyM.bind_run, bindO_ok, strLit_run (by decide : isAscii "" = true),
-    assign_run, var_run, send_run, evalSend_length, liftE_ok, lit_run (fits_small (by omega) (by omega) : Fits c.mode 1),
+    assign_run, var_run, dispatch_str, evalSend_length, liftE_ok, lit_run (fits_small (by omega) (by omega) : Fits c.mode 1),
     binop_run, evalBinOp_sub hsub, Env.lookup_set_of_ne _ _ (show "s" ≠ "r" by decide), Env.lookup_cons, ite_true]
   generalize hW : whileM _ _ c _ = W
   let cs := s.toList
@@ -380,5 +380,6 @@ theorem to_s_to_i_rb (m : IntMode) (n : Nat) (hm : m = .cruby ∨ n ≤ 92233720
   refine (runDenote_correct m _ _ (by simp)).2 ⟨0, fun k _ => ?_⟩
   rw [runDenote_eq]
   simp only [denoteTop_expr, denote_puts, denoteArgs_cons, denote_send, denote_int, evalLit_of_fits hfit, liftE_ok,
-    bindO_ok, denoteArgs_nil, evalSend_to_s, evalSend_to_i, strToI_toString_nat n hm, puts_run, denoteTop_nil]
+    bindO_ok, denoteArgs_nil, dispatchO_int, dispatchO_str, evalSend_to_s, evalSend_to_i, strToI_toString_nat n hm,
+    puts_run (show [Value.int n].any Value.isObj = false by simp), denoteTop_nil]
   simp [toRunResult, RunResult.adjust, St.stdout]

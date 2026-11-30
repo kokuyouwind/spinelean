@@ -100,19 +100,26 @@ def binop (op : BinOp) (a b : Value) : RubyM Value := fun c st => liftE st (eval
 def neg (a : Value) : RubyM Value := fun c st => liftE st (evalNeg c.mode a)
 
 /-- `puts(v1, ...)`。値は nil。 -/
-def puts (vs : List Value) : RubyM Value := fun _ st =>
-  let lines := if vs.isEmpty then [""] else vs.map Value.putsLine
-  (.ok .nil, { st with out := lines.reverse ++ st.out })
+def puts (vs : List Value) : RubyM Value := fun _ st => putsO vs st
 
 /-- 文字列リテラル（ASCII でなければ意味論の対象外）。段階2 -/
 def strLit (s : String) : RubyM Value := fun _ st => liftE st (evalStr s)
 
 /-- 式展開 `"…#{v}…"`。部分の値の `to_s` をつなぐ。段階2 -/
-def interp (vs : List Value) : RubyM Value := fun _ st => (.ok (.str (interpStr vs)), st)
+def interp (vs : List Value) : RubyM Value := fun _ st => interpO vs st
 
 /-- 組み込みメソッドの呼び出し `v.name(vs)`（`length`、`[]`、`to_s`、`to_i`）。段階2 -/
 def send (v : Value) (name : String) (vs : List Value) : RubyM Value := fun c st =>
   liftE st (evalSend c.mode v name vs)
+
+/-- `self`（インスタンスメソッドの中のレシーバ）。段階3 -/
+def selfVal : RubyM Value := fun _ st => liftE st (evalSelf st.env)
+
+/-- インスタンス変数 `@x` を読む（代入されていなければ nil）。段階3 -/
+def ivar (x : String) : RubyM Value := fun _ st => liftE st (evalIvar st.env x)
+
+/-- インスタンス変数 `@x` に代入する（initialize の中だけ）。段階3 -/
+def ivarSet (x : String) (v : Value) : RubyM Value := fun _ st => ivarSetO st x v
 
 /-- while の繰り返し。`i` 回まで繰り返し、尽きたら fuel 切れ。 -/
 def whileLoop (cond body : RubyM Value) (c : Ctx) : Nat → St → Outcome Value
@@ -133,6 +140,14 @@ def whileM (cond body : RubyM Value) : RubyM Value := fun c st => whileLoop cond
 /-- メソッドの呼び出し先: メソッド名と引数の値から、呼び出しの結果。 -/
 abbrev Callee := String → List Value → RubyM Value
 
+/-- レシーバつきの呼び出し `v.f(vs)`。値オブジェクトならクラスのメソッド `C#f` を呼び出し先 `call` で呼び、
+それ以外は組み込みのメソッド（`send`）。段階3 -/
+def dispatch (call : Callee) (v : Value) (f : String) (vs : List Value) : RubyM Value := fun c st =>
+  dispatchO c.mode (fun g ws s => call g ws c s) v f vs st
+
+/-- `C.new(vs)`: `C#initialize` を、空のオブジェクトを1つ目の引数にして呼ぶ。段階3 -/
+def newObj (call : Callee) (cls : String) (vs : List Value) : RubyM Value := call (ctorName cls) (.obj cls [] :: vs)
+
 /-! ## 翻訳: Ruby の AST → RubyM の Lean のコード -/
 
 mutual
@@ -152,7 +167,11 @@ def denote (call : Callee) : Expr → RubyM Value
   | .whileLoop c b => whileM (denote call c) (denote call b)
   | .str s => strLit s
   | .interp parts => do interp (← denoteArgs call parts)
-  | .send r f args => do send (← denote call r) f (← denoteArgs call args)
+  | .send r f args => do dispatch call (← denote call r) f (← denoteArgs call args)
+  | .self => selfVal
+  | .ivar x => ivar x
+  | .ivarSet x e => do ivarSet x (← denote call e)
+  | .new cls args => do newObj call cls (← denoteArgs call args)
 
 /-- 引数を左から順に翻訳する。 -/
 def denoteArgs (call : Callee) : List Expr → RubyM (List Value)
@@ -163,23 +182,9 @@ def denoteArgs (call : Callee) : List Expr → RubyM (List Value)
     pure (v :: vs)
 end
 
-/-- メソッド表 `ms` の中のメソッドを呼ぶ。本体は `body m` で実行し、呼び出しの後はローカル変数を元に戻す。
-引数の数が合わなければ ArgumentError、見つからなければ NoMethodError（評価器と同じ）。 -/
-def invokeO (ms : Methods) (run : MethodDef → St → Outcome Value) (f : String) (vs : List Value)
-    (st : St) : Outcome Value :=
-  match ms.find? f with
-  | none => (.error (.exc "NoMethodError" s!"undefined method '{f}' for main"), st)
-  | some m =>
-    if m.params.length = vs.length then
-      match run m { st with env := m.params.zip vs } with
-      | (.ok v, st2) => (.ok v, { st2 with env := st.env })
-      | (.error e, st2) => (.error e, st2)
-    else
-      (.error (.exc "ArgumentError"
-        s!"wrong number of arguments (given {vs.length}, expected {m.params.length})"), st)
-
+/-- メソッド表 `ms` の中のメソッドを呼ぶ（`invokeO` は `Eval.lean`）。 -/
 def invoke (ms : Methods) (body : MethodDef → RubyM Value) (f : String) (vs : List Value) : RubyM Value :=
-  fun c st => invokeO ms (fun m => body m c) f vs st
+  fun c st => invokeO c.mode ms (fun m => body m c) f vs st
 
 /-- メソッド表 `ms` の呼び出し先。深さ `k` を超えて呼び出したら fuel 切れ。 -/
 def table (ms : Methods) : Nat → Callee
@@ -192,6 +197,8 @@ def table (ms : Methods) : Nat → Callee
 def denoteTop (k : Nat) : Methods → Program → RubyM Unit
   | _, [] => pure ()
   | ms, .defn m :: rest => denoteTop k (m :: ms) rest
+  | ms, .classDef cd :: rest =>
+    if cd.ok ms then denoteTop k (cd.toMethods ++ ms) rest else RubyM.throw classDefError
   | ms, .expr e :: rest => do let _ ← denote (table ms k) e; denoteTop k ms rest
 
 /-- プログラム全体を翻訳した Lean のコードで実行した結果（`runProgram` と同じ形。`k` は呼び出しの深さと while の上限）。 -/

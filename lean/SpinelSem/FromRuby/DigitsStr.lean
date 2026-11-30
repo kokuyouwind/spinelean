@@ -36,9 +36,9 @@ set_option linter.unusedSimpArgs false
 /-- `def digits_str(n)` を翻訳した Lean のコード（引数はローカル変数 `n`）。 -/
 def «digits_str» (call : Callee) : RubyM Value := do
   if (← binop .lt (← var "n") (← lit 10)).truthy then
-    send (← var "n") "to_s" []
+    dispatch call (← var "n") "to_s" []
   else
-    binop .add (← call "digits_str" [← binop .div (← var "n") (← lit 10)]) (← send (← binop .mod (← var "n") (← lit 10)) "to_s" [])
+    binop .add (← call "digits_str" [← binop .div (← var "n") (← lit 10)]) (← dispatch call (← binop .mod (← var "n") (← lit 10)) "to_s" [])
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «digits_str_eq» (call : Callee) : denote call DigitsStr.«digits_str».body = «digits_str» call := by

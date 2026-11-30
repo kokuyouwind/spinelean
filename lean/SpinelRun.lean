@@ -62,14 +62,28 @@ partial def decodeExpr (j : Json) : Except String Expr := do
   | "interp" => pure (.interp (← (← arr j "parts").toList.mapM decodeExpr))
   | "send" =>
     pure (.send (← decodeExpr (← field j "recv")) (← str j "name") (← (← arr j "args").toList.mapM decodeExpr))
+  | "self" => pure .self
+  | "ivar" => pure (.ivar (← str j "name"))
+  | "ivar_set" => pure (.ivarSet (← str j "name") (← decodeExpr (← field j "value")))
+  | "new" => pure (.new (← str j "class") (← (← arr j "args").toList.mapM decodeExpr))
   | t => throw s!"unknown expression tag: {t}"
+
+def decodeDef (j : Json) : Except String MethodDef := do
+  let params ← (← arr j "params").toList.mapM (·.getStr?)
+  pure { name := ← str j "name", params, body := ← decodeExpr (← field j "body") }
+
+def decodeMember (j : Json) : Except String ClassMember := do
+  match ← str j "t" with
+  | "reader" => pure (.reader (← str j "name"))
+  | "def" => pure (.defn (← decodeDef j))
+  | t => throw s!"unknown class member tag: {t}"
 
 def decodeTop (j : Json) : Except String TopStmt := do
   match ← str j "t" with
-  | "def" =>
-    let params ← (← arr j "params").toList.mapM (·.getStr?)
-    pure (.defn { name := ← str j "name", params, body := ← decodeExpr (← field j "body") })
+  | "def" => pure (.defn (← decodeDef j))
   | "expr" => pure (.expr (← decodeExpr (← field j "e")))
+  | "class" =>
+    pure (.classDef { name := ← str j "name", members := ← (← arr j "members").toList.mapM decodeMember })
   | t => throw s!"unknown top-level tag: {t}"
 
 def decodeProgram (j : Json) : Except String Program := do
@@ -95,11 +109,21 @@ partial def encodeExpr : Expr → Json
   | .interp parts => Json.mkObj [("t", "interp"), ("parts", Json.arr (parts.map encodeExpr).toArray)]
   | .send r f args => Json.mkObj [("t", "send"), ("recv", encodeExpr r), ("name", f),
       ("args", Json.arr (args.map encodeExpr).toArray)]
+  | .self => Json.mkObj [("t", "self")]
+  | .ivar x => Json.mkObj [("t", "ivar"), ("name", x)]
+  | .ivarSet x e => Json.mkObj [("t", "ivar_set"), ("name", x), ("value", encodeExpr e)]
+  | .new c args => Json.mkObj [("t", "new"), ("class", c), ("args", Json.arr (args.map encodeExpr).toArray)]
+
+def encodeDef (m : MethodDef) : Json :=
+  Json.mkObj [("t", "def"), ("name", m.name), ("params", Json.arr (m.params.map Json.str).toArray),
+    ("body", encodeExpr m.body)]
 
 def encodeTop : TopStmt → Json
-  | .defn m => Json.mkObj [("t", "def"), ("name", m.name),
-      ("params", Json.arr (m.params.map Json.str).toArray), ("body", encodeExpr m.body)]
+  | .defn m => encodeDef m
   | .expr e => Json.mkObj [("t", "expr"), ("e", encodeExpr e)]
+  | .classDef cd => Json.mkObj [("t", "class"), ("name", cd.name), ("members", Json.arr (cd.members.map fun
+      | .reader x => Json.mkObj [("t", "reader"), ("name", x)]
+      | .defn m => encodeDef m).toArray)]
 
 def encodeProgram (p : Program) : Json := Json.arr (p.map encodeTop).toArray
 
@@ -132,6 +156,10 @@ partial def exprToLean : Expr → String
   | .str s => s!"(.str {leanStr s})"
   | .interp parts => s!"(.interp [{", ".intercalate (parts.map exprToLean)}])"
   | .send r f args => s!"(.send {exprToLean r} {leanStr f} [{", ".intercalate (args.map exprToLean)}])"
+  | .self => ".self"
+  | .ivar x => s!"(.ivar {leanStr x})"
+  | .ivarSet x e => s!"(.ivarSet {leanStr x} {exprToLean e})"
+  | .new c args => s!"(.new {leanStr c} [{", ".intercalate (args.map exprToLean)}])"
 
 /-! ## AST → 読める Lean のコード（`RubyM` の do 記法）
 
@@ -170,7 +198,11 @@ partial def exprCode : Expr → Except String String
   | .puts args => do pure s!"puts {← argsCode args}"
   | .str s => pure s!"strLit {leanStr s}"
   | .interp parts => do pure s!"interp {← argsCode parts}"
-  | .send r f args => do pure s!"send {← liftCode r} {leanStr f} {← argsCode args}"
+  | .send r f args => do pure s!"dispatch call {← liftCode r} {leanStr f} {← argsCode args}"
+  | .self => pure "selfVal"
+  | .ivar x => pure s!"ivar {leanStr x}"
+  | .ivarSet x e => do pure s!"ivarSet {leanStr x} {← liftCode e}"
+  | .new c args => do pure s!"newObj call {leanStr c} {← argsCode args}"
   | .ite c t e => do
     pure s!"(if (← {← exprCode c}).truthy then (do {← exprCode t}) else (do {← exprCode e}))"
   | .seq _ _ => throw "lean-code: `a; b` in expression position is not supported"
@@ -217,6 +249,42 @@ def programToLean (modName srcPath : String) (p : Program) : Except String Strin
   let mut seen : List String := []
   for t in p do
     match t with
+    | .classDef cd =>
+      unless leanSafeName cd.name do throw s!"class name not supported by lean-src: {cd.name}"
+      if seen.contains cd.name then throw s!"defined twice: {cd.name}"
+      seen := cd.name :: seen
+      let mut mems : Array String := #[]
+      let mut mseen : List String := []
+      for mem in cd.members do
+        match mem with
+        | .reader x =>
+          mems := mems.push s!".reader {leanStr x}"
+        | .defn m =>
+          unless leanSafeName m.name do throw s!"method name not supported by lean-src: {cd.name}#{m.name}"
+          if mseen.contains m.name then throw s!"method defined twice: {cd.name}#{m.name}"
+          mseen := m.name :: mseen
+          let q := s!"{cd.name}.«{m.name}»"
+          defs := defs.push s!"/-- `class {cd.name}` の `def {m.name}({", ".intercalate m.params})` -/
+def {q} : MethodDef where
+  name := {leanStr m.name}
+  params := [{", ".intercalate (m.params.map leanStr)}]
+  body := {exprToLean m.body}
+"
+          codes := codes.push s!"/-- `class {cd.name}` の `def {m.name}({", ".intercalate m.params})` を翻訳した Lean のコード。 -/
+def {q} (call : Callee) : RubyM Value := do
+{← blockCode 1 m.body}
+/-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
+theorem {cd.name}.«{m.name}_eq» (call : Callee) : denote call {modName}.{q}.body = {q} call := by
+  simp only [{modName}.{q}, {q}, denote, denoteArgs, bind_assoc, pure_bind,
+    RubyM.ite_bind] <;> rfl
+"
+          mems := mems.push s!".defn {q}"
+      defs := defs.push s!"/-- `class {cd.name}` -/
+def «{cd.name}» : ClassDef where
+  name := {leanStr cd.name}
+  members := [{", ".intercalate mems.toList}]
+"
+      stmts := stmts.push s!".classDef «{cd.name}»"
     | .defn m =>
       unless leanSafeName m.name do throw s!"method name not supported by lean-src: {m.name}"
       if seen.contains m.name then throw s!"method defined twice: {m.name}"

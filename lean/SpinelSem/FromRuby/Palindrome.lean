@@ -42,9 +42,9 @@ set_option linter.unusedSimpArgs false
 /-- `def reverse(s)` を翻訳した Lean のコード（引数はローカル変数 `s`）。 -/
 def «reverse» (call : Callee) : RubyM Value := do
   let _ ← assign "r" (← strLit "")
-  let _ ← assign "i" (← binop .sub (← send (← var "s") "length" []) (← lit 1))
+  let _ ← assign "i" (← binop .sub (← dispatch call (← var "s") "length" []) (← lit 1))
   let _ ← whileM (do binop .ge (← var "i") (← lit 0)) (do
-    let _ ← assign "r" (← binop .add (← var "r") (← send (← var "s") "[]" [← var "i"]))
+    let _ ← assign "r" (← binop .add (← var "r") (← dispatch call (← var "s") "[]" [← var "i"]))
     assign "i" (← binop .sub (← var "i") (← lit 1))
   )
   var "r"

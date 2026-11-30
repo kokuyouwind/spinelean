@@ -17,11 +17,18 @@ module SpinelAst
 
   module_function
 
+  # BalasRuby のメソッド名（段階3。意味論の isMethodName と同じ形。予約した名前は意味論の ClassDef.ok が外す）
+  METHOD_NAME = /\A[a-z_][A-Za-z0-9_]*[?!]?\z/
+
   def program(source, path = "(source)")
     result = Prism.parse(source, filepath: path)
     raise Unsupported, "parse error: #{result.errors.map(&:message).join('; ')}" unless result.success?
 
-    result.value.statements.body.map { |n| top(n) }
+    stmts = result.value.statements.body
+    # レシーバつきの呼び出し `x.m` として読むメソッド名（どれかのクラスのメンバー）
+    @class_methods = stmts.grep(Prism::ClassNode).flat_map { |c| class_member_names(c) }.uniq
+    @ctx = nil
+    stmts.map { |n| top(n) }
   end
 
   def top(node)
@@ -29,9 +36,65 @@ module SpinelAst
     when Prism::DefNode
       raise Unsupported, "def with receiver (#{loc(node)})" if node.receiver
       { t: "def", name: node.name.to_s, params: params(node.parameters), body: body(node.body) }
+    when Prism::ClassNode then class_node(node)
     else
       { t: "expr", e: expr(node) }
     end
+  end
+
+  # クラスの本体の文（attr_reader と def だけ）
+  def class_body(node)
+    case node.body
+    when nil then []
+    when Prism::StatementsNode then node.body.body
+    else raise Unsupported, "class body #{node.body.class} (#{loc(node)})"
+    end
+  end
+
+  def class_member_names(node)
+    class_body(node).flat_map do |n|
+      case n
+      when Prism::DefNode then [n.name.to_s]
+      when Prism::CallNode then n.name == :attr_reader ? reader_names(n) : []
+      else []
+      end
+    end
+  end
+
+  def reader_names(node)
+    (node.arguments&.arguments || []).map do |a|
+      raise Unsupported, "attr_reader argument #{a.class} (#{loc(a)})" unless a.is_a?(Prism::SymbolNode)
+      a.unescaped
+    end
+  end
+
+  # class C ... end（段階3。docs/decisions/2026-11-30-value-object.md）。継承・入れ子・再オープンは入れない
+  def class_node(node)
+    raise Unsupported, "superclass (#{loc(node)})" if node.superclass
+    raise Unsupported, "class path #{node.constant_path.class} (#{loc(node)})" unless node.constant_path.is_a?(Prism::ConstantReadNode)
+    name = node.constant_path.name.to_s
+    # 組み込みのクラスや定数を開き直さない（意味論の reservedClassNames より広く、実行中の Ruby の定数で見る）
+    raise Unsupported, "class #{name} reopens a builtin constant (#{loc(node)})" if Object.const_defined?(name)
+    names = class_member_names(node)
+    members = class_body(node).map do |n|
+      case n
+      when Prism::CallNode
+        raise Unsupported, "class body call #{n.name} (#{loc(n)})" unless n.name == :attr_reader && n.receiver.nil? && n.block.nil?
+        reader_names(n).map { |x| { t: "reader", name: x } }
+      when Prism::DefNode
+        raise Unsupported, "def with receiver (#{loc(n)})" if n.receiver
+        mname = n.name.to_s
+        raise Unsupported, "method name #{mname} (#{loc(n)})" unless METHOD_NAME.match?(mname)
+        @ctx = { members: names, init: mname == "initialize" }
+        begin
+          { t: "def", name: mname, params: params(n.parameters), body: body(n.body) }
+        ensure
+          @ctx = nil
+        end
+      else raise Unsupported, "class body #{n.class} (#{loc(n)})"
+      end
+    end.flatten
+    { t: "class", name:, members: }
   end
 
   def params(node)
@@ -82,6 +145,16 @@ module SpinelAst
     when Prism::StringNode then { t: "str", v: string_value(node) }
     when Prism::InterpolatedStringNode
       { t: "interp", parts: node.parts.map { |part| interp_part(part) } }
+    when Prism::SelfNode
+      raise Unsupported, "self outside an instance method (#{loc(node)})" unless @ctx
+      { t: "self" }
+    when Prism::InstanceVariableReadNode
+      raise Unsupported, "instance variable outside an instance method (#{loc(node)})" unless @ctx
+      { t: "ivar", name: node.name.to_s }
+    when Prism::InstanceVariableWriteNode
+      # 書けるのは initialize の中だけ（オブジェクトを変更しない。意味論も外では対象外にする）
+      raise Unsupported, "instance variable assignment outside initialize (#{loc(node)})" unless @ctx && @ctx[:init]
+      { t: "ivar_set", name: node.name.to_s, value: expr(node.value) }
     else raise Unsupported, "#{node.class} (#{loc(node)})"
     end
   end
@@ -126,7 +199,14 @@ module SpinelAst
 
     if node.receiver.nil?
       return { t: "puts", args: args } if name == "puts"
+      # クラスの中で、そのクラスのメンバーをレシーバなしで呼ぶのは self.m（initialize の中では意味論の対象外になる）
+      return { t: "send", recv: { t: "self" }, name: name, args: args } if @ctx && @ctx[:members].include?(name)
       return { t: "call", name: name, args: args }
+    end
+
+    if node.receiver.is_a?(Prism::ConstantReadNode)
+      raise Unsupported, "constant method #{node.receiver.name}.#{name} (#{loc(node)})" unless name == "new"
+      return { t: "new", class: node.receiver.name.to_s, args: args }
     end
 
     recv = expr(node.receiver)
@@ -134,7 +214,7 @@ module SpinelAst
       { t: "binop", op: name, lhs: recv, rhs: args[0] }
     elsif name == "-@" && args.empty?
       { t: "neg", arg: recv }
-    elsif SENDS.include?(name)
+    elsif SENDS.include?(name) || @class_methods.include?(name)
       { t: "send", recv: recv, name: name, args: args }
     else
       raise Unsupported, "method call #{name} with receiver (#{loc(node)})"

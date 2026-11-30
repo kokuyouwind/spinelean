@@ -7,6 +7,8 @@ namespace SpinelSem
 Integer・true/false・nil・ローカル変数・if・メソッド定義と再帰呼び出し・`puts`。
 段階1（docs/decisions/2026-11-30-while.md）で `while` を足した。
 段階2（docs/decisions/2026-11-30-string.md）で不変な String（リテラル・式展開・組み込みメソッドの呼び出し）を足した。
+段階3（docs/decisions/2026-11-30-value-object.md）で値オブジェクト（class、initialize、インスタンス変数、attr_reader、
+インスタンスメソッド、self）を足した。
 
 Ruby の演算子はすべてメソッド呼び出しだが、このサブセットでは組み込みの二項演算として扱う
 （ユーザーが Integer#+ などを再定義することはサブセットに含めない）。
@@ -59,6 +61,14 @@ inductive Expr where
   /-- レシーバつきの組み込みメソッドの呼び出し `recv.name(args)`（段階2: `length`、`[]`、`to_s`、`to_i`）。
   レシーバ、引数の順に左から評価する -/
   | send : Expr → String → List Expr → Expr
+  /-- `self`（インスタンスメソッドの中だけ。initialize の中では意味論の対象外）。段階3 -/
+  | self : Expr
+  /-- インスタンス変数の参照 `@x`（名前は `@` を含む）。代入されていなければ nil。段階3 -/
+  | ivar : String → Expr
+  /-- インスタンス変数への代入 `@x = e`。initialize の中だけ（それ以外では意味論の対象外）。値は e の値。段階3 -/
+  | ivarSet : String → Expr → Expr
+  /-- `C.new(a, ...)`。引数を左から評価し、`C#initialize` を呼ぶ。段階3 -/
+  | new : String → List Expr → Expr
   deriving Repr, Inhabited
 
 /-- トップレベルで定義するメソッド。 -/
@@ -68,10 +78,26 @@ structure MethodDef where
   body : Expr
   deriving Repr, Inhabited
 
+/-- クラスの本体に書けるもの（段階3）。 -/
+inductive ClassMember where
+  /-- `attr_reader :x`（`@x` を返すメソッド `x`） -/
+  | reader : String → ClassMember
+  /-- インスタンスメソッドの定義（`initialize` を含む） -/
+  | defn : MethodDef → ClassMember
+  deriving Repr, Inhabited
+
+/-- `class C ... end`（継承・モジュール・クラスの再オープンはない）。段階3 -/
+structure ClassDef where
+  name : String
+  members : List ClassMember
+  deriving Repr, Inhabited
+
 /-- トップレベルの文。Ruby と同じく、`def` は実行された時点でメソッド表に入る。 -/
 inductive TopStmt where
   | defn : MethodDef → TopStmt
   | expr : Expr → TopStmt
+  /-- `class C ... end`。実行された時点で、インスタンスメソッドが `C#m` という名前でメソッド表に入る。段階3 -/
+  | classDef : ClassDef → TopStmt
   deriving Repr, Inhabited
 
 abbrev Program := List TopStmt

@@ -47,7 +47,7 @@ def «fizzbuzz» (call : Callee) : RubyM Value := do
       if (← binop .eq (← binop .mod (← var "i") (← lit 5)) (← lit 0)).truthy then
         strLit "Buzz"
       else
-        send (← var "i") "to_s" []
+        dispatch call (← var "i") "to_s" []
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «fizzbuzz_eq» (call : Callee) : denote call FizzBuzz.«fizzbuzz».body = «fizzbuzz» call := by
