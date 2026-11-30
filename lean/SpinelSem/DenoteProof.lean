@@ -144,6 +144,35 @@ theorem catchBrkO_eventually {x : Outcome α} {X : Nat → Outcome α} {k : α �
     (h : Conv (catchBrkO x k)) : Eventually (fun F => catchBrkO (X F) k = catchBrkO x k) :=
   (hx (conv_of_catchBrkO h)).mono fun F h1 => by rw [h1]
 
+/-! ## if と case の続きの一般の補題（段階10） -/
+
+theorem ite_congr' {p : Bool} {x x' y y' : Outcome Value}
+    (hx : p = true → Conv x → x' = x) (hy : p = false → Conv y → y' = y) (h : Conv (if p then x else y)) :
+    (if p then x' else y') = (if p then x else y) := by
+  cases p
+  · simp only [Bool.false_eq_true, ite_false] at h ⊢; exact hy rfl h
+  · simp only [ite_true] at h ⊢; exact hx rfl h
+
+theorem ite_eventually' {p : Bool} {x y : Outcome Value} {X Y : Nat → Outcome Value}
+    (hx : p = true → Conv x → Eventually (fun F => X F = x)) (hy : p = false → Conv y → Eventually (fun F => Y F = y))
+    (h : Conv (if p then x else y)) : Eventually (fun F => (if p then X F else Y F) = if p then x else y) := by
+  cases p
+  · simp only [Bool.false_eq_true, ite_false] at h ⊢; exact hy rfl h
+  · simp only [ite_true] at h ⊢; exact hx rfl h
+
+theorem caseO_congr {r : Except Error Nat} {k k' : Nat → St → Outcome Value} {st : St}
+    (hk : ∀ i s, Conv (k i s) → k' i s = k i s) (h : Conv (caseO r k st)) : caseO r k' st = caseO r k st := by
+  cases r with
+  | error e => rfl
+  | ok i => exact hk i st h
+
+theorem caseO_eventually {r : Except Error Nat} {k : Nat → St → Outcome Value} {K : Nat → Nat → St → Outcome Value}
+    {st : St} (hk : ∀ i s, Conv (k i s) → Eventually (fun F => K F i s = k i s)) (h : Conv (caseO r k st)) :
+    Eventually (fun F => caseO r (K F) st = caseO r k st) := by
+  cases r with
+  | error e => exact Eventually.of fun _ => rfl
+  | ok i => exact hk i st h
+
 /-! ## 評価器を bindO の形に書き直す -/
 
 section Shape
@@ -291,6 +320,27 @@ theorem eval_sendProc (r : Expr) (f : String) (args : List Expr) (pe : Expr) :
     rcases evalArgs mode ms F args st1 bk with ⟨_ | _, st2⟩
     · rfl
     · simp only [bindO_ok]; rcases eval mode ms F pe st2 bk with ⟨_ | _, _⟩ <;> rfl
+
+theorem eval_andOp (a b : Expr) :
+    eval mode ms (F + 1) (.andOp a b) st bk =
+      bindO (eval mode ms F a st bk) (fun va st1 => if va.truthy then eval mode ms F b st1 bk else (.ok va, st1)) := by
+  simp only [eval]; rcases eval mode ms F a st bk with ⟨_ | _, _⟩ <;> rfl
+
+theorem eval_orOp (a b : Expr) :
+    eval mode ms (F + 1) (.orOp a b) st bk =
+      bindO (eval mode ms F a st bk) (fun va st1 => if va.truthy then (.ok va, st1) else eval mode ms F b st1 bk) := by
+  simp only [eval]; rcases eval mode ms F a st bk with ⟨_ | _, _⟩ <;> rfl
+
+theorem eval_notOp (e : Expr) :
+    eval mode ms (F + 1) (.notOp e) st bk =
+      bindO (eval mode ms F e st bk) (fun v st1 => (.ok (.bool !v.truthy), st1)) := by
+  simp only [eval]; rcases eval mode ms F e st bk with ⟨_ | _, _⟩ <;> rfl
+
+theorem eval_caseWhen (sub : Expr) (arms : List (List CasePat)) (bodies : List Expr) :
+    eval mode ms (F + 1) (.caseWhen sub arms bodies) st bk =
+      bindO (eval mode ms F sub st bk) (fun v st1 =>
+        caseO (caseSelect mode v arms) (fun i s => eval mode ms F (pickBody bodies i) s bk) st1) := by
+  simp only [eval]; rcases eval mode ms F sub st bk with ⟨_ | _, _⟩ <;> rfl
 
 theorem evalArgs_cons (a : Expr) (as : List Expr) :
     evalArgs mode ms (F + 1) (a :: as) st bk =
@@ -967,6 +1017,21 @@ theorem eval_succ : ∀ F,
           (fun _ s2 _ hk2 => bindO_congr (ih pe s2 b b' hb)
             (fun _ _ _ hd => procDispatchO_congr (fun _ _ _ hc =>
               invokeO_congr (fun m s hm => ih m.body s b b' hb hm) hc) hd) hk2) hk) h
+      | andOp x y =>
+        rw [eval_andOp] at h ⊢; rw [eval_andOp]
+        exact bindO_congr (ih x st b b' hb)
+          (fun _ s1 _ hk => ite_congr' (fun _ hc => ih y s1 b b' hb hc) (fun _ _ => rfl) hk) h
+      | orOp x y =>
+        rw [eval_orOp] at h ⊢; rw [eval_orOp]
+        exact bindO_congr (ih x st b b' hb)
+          (fun _ s1 _ hk => ite_congr' (fun _ _ => rfl) (fun _ hc => ih y s1 b b' hb hc) hk) h
+      | notOp e =>
+        rw [eval_notOp] at h ⊢; rw [eval_notOp]
+        exact bindO_congr (ih e st b b' hb) (fun _ _ _ _ => rfl) h
+      | caseWhen sub arms bodies =>
+        rw [eval_caseWhen] at h ⊢; rw [eval_caseWhen]
+        exact bindO_congr (ih sub st b b' hb)
+          (fun _ s1 _ hk => caseO_congr (fun _ s hc => ih _ s b b' hb hc) hk) h
       | next e =>
         rw [eval_next] at h ⊢; rw [eval_next]
         exact bindO_congr (ih e st b b' hb) (fun _ _ _ _ => rfl) h
@@ -1165,6 +1230,33 @@ theorem denote_sendProc (r : Expr) (f : String) (args : List Expr) (pe : Expr) :
         bindO (denoteArgs call args c st1) (fun vs st2 =>
           bindO (denote call pe c st2) (fun pv st3 =>
             procDispatchO (fun g ws s => call g ws c s) v f vs pv st3))) := rfl
+theorem denote_andOp (a b : Expr) :
+    denote call (.andOp a b) c st =
+      bindO (denote call a c st) (fun va st1 => if va.truthy then denote call b c st1 else (.ok va, st1)) := by
+  show bindO _ _ = bindO _ _
+  congr 1; funext va st1
+  by_cases hv : va.truthy = true <;> simp [hv]
+theorem denote_orOp (a b : Expr) :
+    denote call (.orOp a b) c st =
+      bindO (denote call a c st) (fun va st1 => if va.truthy then (.ok va, st1) else denote call b c st1) := by
+  show bindO _ _ = bindO _ _
+  congr 1; funext va st1
+  by_cases hv : va.truthy = true <;> simp [hv]
+theorem denote_notOp (e : Expr) :
+    denote call (.notOp e) c st = bindO (denote call e c st) (fun v st1 => (.ok (.bool !v.truthy), st1)) := rfl
+theorem pickM_denoteList : ∀ (bodies : List Expr) (i : Nat),
+    pickM (denoteList call bodies) i = denote call (pickBody bodies i)
+  | [], _ => rfl
+  | _ :: _, 0 => rfl
+  | _ :: bs, i + 1 => pickM_denoteList bs i
+theorem denote_caseWhen (sub : Expr) (arms : List (List CasePat)) (bodies : List Expr) :
+    denote call (.caseWhen sub arms bodies) c st =
+      bindO (denote call sub c st) (fun v st1 =>
+        caseO (caseSelect c.mode v arms) (fun i s => denote call (pickBody bodies i) c s) st1) := by
+  show bindO _ _ = bindO _ _
+  congr 1; funext v st1
+  show caseO _ (fun i s => pickM (denoteList call bodies) i c s) st1 = _
+  simp only [pickM_denoteList]
 theorem denoteArgs_nil : denoteArgs call [] c st = (.ok [], st) := rfl
 theorem denoteArgs_cons (a : Expr) (as : List Expr) :
     denoteArgs call (a :: as) c st =
@@ -1234,6 +1326,21 @@ theorem denote_of_eval_aux : ∀ F,
               (fun _ _ _ hd => procDispatchO_congr (fun g ws s hi => by
                 rw [table_succ]
                 exact invokeO_congr (fun m s hm => ih m.body s b bd k j (by omega) (by omega) hb hm) hi) hd) hc2) hc) h
+      | andOp x y =>
+        rw [eval_andOp] at h ⊢; rw [denote_andOp]
+        exact bindO_congr (ih x st b bd k j (by omega) (by omega) hb)
+          (fun _ s1 _ hc => ite_congr' (fun _ hc' => ih y s1 b bd k j (by omega) (by omega) hb hc') (fun _ _ => rfl) hc) h
+      | orOp x y =>
+        rw [eval_orOp] at h ⊢; rw [denote_orOp]
+        exact bindO_congr (ih x st b bd k j (by omega) (by omega) hb)
+          (fun _ s1 _ hc => ite_congr' (fun _ _ => rfl) (fun _ hc' => ih y s1 b bd k j (by omega) (by omega) hb hc') hc) h
+      | notOp e =>
+        rw [eval_notOp] at h ⊢; rw [denote_notOp]
+        exact bindO_congr (ih e st b bd k j (by omega) (by omega) hb) (fun _ _ _ _ => rfl) h
+      | caseWhen sub arms bodies =>
+        rw [eval_caseWhen] at h ⊢; rw [denote_caseWhen]
+        exact bindO_congr (ih sub st b bd k j (by omega) (by omega) hb)
+          (fun _ s1 _ hc => caseO_congr (fun _ s hc' => ih _ s b bd k j (by omega) (by omega) hb hc') hc) h
       | next e =>
         rw [eval_next] at h ⊢; rw [denote_next]
         exact bindO_congr (ih e st b bd k j (by omega) (by omega) hb) (fun _ _ _ _ => rfl) h
@@ -1403,6 +1510,31 @@ theorem eval_of_denote_open
       (fun _ s1 _ hc => bindO_eventually (eval_of_denote_openArgs hcall args bd _ hB.shift s1)
         (fun _ s2 _ hc2 => bindO_eventually (eval_of_denote_open hcall pe bd _ hB.shift s2)
           (fun _ _ _ hd => procDispatchO_eventually (fun g ws s hi => hcall bd _ hB.shift g ws s hi) hd) hc2) hc) h
+  | .andOp a b, bd, B, hB, st, h => by
+    rw [denote_andOp] at h ⊢
+    refine Eventually.shift ?_
+    simp only [eval_andOp]
+    exact bindO_eventually (eval_of_denote_open hcall a bd _ hB.shift st)
+      (fun _ s1 _ hc => ite_eventually' (fun _ hc' => eval_of_denote_open hcall b bd _ hB.shift s1 hc')
+        (fun _ _ => Eventually.of fun _ => rfl) hc) h
+  | .orOp a b, bd, B, hB, st, h => by
+    rw [denote_orOp] at h ⊢
+    refine Eventually.shift ?_
+    simp only [eval_orOp]
+    exact bindO_eventually (eval_of_denote_open hcall a bd _ hB.shift st)
+      (fun _ s1 _ hc => ite_eventually' (fun _ _ => Eventually.of fun _ => rfl)
+        (fun _ hc' => eval_of_denote_open hcall b bd _ hB.shift s1 hc') hc) h
+  | .notOp e, bd, B, hB, st, h => by
+    rw [denote_notOp] at h ⊢
+    refine Eventually.shift ?_
+    simp only [eval_notOp]
+    exact bindO_eventually (eval_of_denote_open hcall e bd _ hB.shift st) (fun _ _ _ _ => Eventually.of fun _ => rfl) h
+  | .caseWhen sub arms bodies, bd, B, hB, st, h => by
+    rw [denote_caseWhen] at h ⊢
+    refine Eventually.shift ?_
+    simp only [eval_caseWhen]
+    exact bindO_eventually (eval_of_denote_open hcall sub bd _ hB.shift st)
+      (fun _ s1 _ hc => caseO_eventually (fun i s hc' => eval_of_denote_openList hcall bodies i bd _ hB.shift s hc') hc) h
   | .next e, bd, B, hB, st, h => by
     rw [denote_next] at h ⊢
     refine Eventually.shift ?_
@@ -1527,6 +1659,17 @@ theorem eval_of_denote_openArgs
     exact bindO_eventually (eval_of_denote_open hcall a bd _ hB.shift st)
       (fun _ s1 _ hc => bindO_eventually (eval_of_denote_openArgs hcall as bd _ hB.shift s1)
         (fun _ _ _ _ => Eventually.of fun _ => rfl) hc) h
+
+/-- `case/when` の本体の並びの i 番目について（段階10）。 -/
+theorem eval_of_denote_openList
+    (hcall : ∀ (bd : Option Blk) (P : Nat → Option Blk), BlkEv P bd → ∀ f vs st, Conv (call f vs ⟨mode, j, bd⟩ st) →
+      Eventually (fun F => invokeO mode ms (fun m s => eval mode ms F m.body s (P F)) f vs st = call f vs ⟨mode, j, bd⟩ st)) :
+    ∀ (bs : List Expr) (i : Nat) (bd : Option Blk) (B : Nat → Option Blk), BlkEv B bd → ∀ (st : St),
+      Conv (denote call (pickBody bs i) ⟨mode, j, bd⟩ st) →
+      Eventually (fun F => eval mode ms F (pickBody bs i) st (B F) = denote call (pickBody bs i) ⟨mode, j, bd⟩ st)
+  | [], _, _, _, _, _, _ => Eventually.shift (Eventually.of fun _ => rfl)
+  | b :: _, 0, bd, B, hB, st, h => eval_of_denote_open hcall b bd B hB st h
+  | _ :: bs, i + 1, bd, B, hB, st, h => eval_of_denote_openList hcall bs i bd B hB st h
 end
 
 end DenoteToEval

@@ -9,6 +9,7 @@ import SpinelSem.FloatExamples
 import SpinelSem.BlockCtlExamples
 import SpinelSem.ProcExamples
 import SpinelSem.FloatModExamples
+import SpinelSem.LogicExamples
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -544,3 +545,31 @@ import SpinelSem.FloatModExamples
 #print axioms SpinelSem.FloatModEx.round_1005
 #print axioms SpinelSem.FloatModEx.round_1005_naive
 #print axioms SpinelSem.FloatModEx.angle_rb_program
+
+-- 段階10: &&・||・!・case/when（docs/decisions/2026-12-01-logic-case.md）
+#print axioms SpinelSem.eval_andOp
+#print axioms SpinelSem.eval_orOp
+#print axioms SpinelSem.eval_notOp
+#print axioms SpinelSem.eval_caseWhen
+#print axioms SpinelSem.denote_andOp
+#print axioms SpinelSem.denote_orOp
+#print axioms SpinelSem.denote_notOp
+#print axioms SpinelSem.denote_caseWhen
+#print axioms SpinelSem.pickM_denoteList
+#print axioms SpinelSem.ite_congr'
+#print axioms SpinelSem.ite_eventually'
+#print axioms SpinelSem.caseO_congr
+#print axioms SpinelSem.caseO_eventually
+#print axioms SpinelSem.eval_of_denote_openList
+#print axioms SpinelSem.andM_run
+#print axioms SpinelSem.orM_run
+#print axioms SpinelSem.caseSelect_cons
+#print axioms SpinelSem.patsMatch_int_int
+#print axioms SpinelSem.patsMatch_str_str
+#print axioms SpinelSem.LogicEx.leap_call
+#print axioms SpinelSem.LogicEx.common_year_call
+#print axioms SpinelSem.LogicEx.days_call
+#print axioms SpinelSem.LogicEx.day_of_year_call
+#print axioms SpinelSem.LogicEx.count_vowels_call
+#print axioms SpinelSem.LogicEx.calendar_rb_program
+#print axioms SpinelSem.LogicEx.calendar_rb_output

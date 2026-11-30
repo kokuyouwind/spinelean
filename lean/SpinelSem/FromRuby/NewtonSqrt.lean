@@ -44,7 +44,7 @@ def «sqrt_newton» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «sqrt_newton_eq» (call : Callee) : denote call NewtonSqrt.«sqrt_newton».body = «sqrt_newton» call := by
-  simp only [NewtonSqrt.«sqrt_newton», «sqrt_newton», denote, denoteArgs, bind_assoc, pure_bind,
+  simp only [NewtonSqrt.«sqrt_newton», «sqrt_newton», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
     RubyM.ite_bind] <;> rfl
 
 end SpinelSem.FromRuby.NewtonSqrt.Code

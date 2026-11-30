@@ -56,7 +56,7 @@ def «bsearch» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «bsearch_eq» (call : Callee) : denote call BinarySearch.«bsearch».body = «bsearch» call := by
-  simp only [BinarySearch.«bsearch», «bsearch», denote, denoteArgs, bind_assoc, pure_bind,
+  simp only [BinarySearch.«bsearch», «bsearch», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
     RubyM.ite_bind] <;> rfl
 
 end SpinelSem.FromRuby.BinarySearch.Code

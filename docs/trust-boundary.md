@@ -77,6 +77,8 @@
 | **`FloatEx.average_call` / `variance_call` / `stats_rb_program`** | stats.rb の `average(xs)` は整数の和を Float にして要素数で割った値、`variance(xs)` は平均との差の2乗を順に足して要素数で割った値を返す（途中の和が Integer の範囲に収まるとき）。ファイル全体の出力は両モードで証明 |
 | `floatMod_of_ne` / `evalBinOp_ff_mod_of` / `evalBinOp_if_mod_of` / `evalSend_float_round` ほか | 段階9（Float の `%` と `round(n)`、`docs/decisions/2026-11-30-float-mod-round.md`）の仕様の証明の補題（`FloatModLemmas.lean`）。右辺が 0 でも NaN でもない `%` は fmod と符号の合わせで値を返す |
 | **`FloatModEx.normalize_call` / `normalize_int_call` / `angle_diff_call` / `show_fixed_call` / `floatRoundN_cruby_pos` / `normalize_tiny_neg` / `normalize_neg_720` / `round_1005` / `round_1005_naive` / `angle_rb_program`** | angle.rb。`normalize_deg(a)` はどの Float / Integer でも `fmod(a, 360.0)` と符号の合わせ（モードごと）を返し、`angle_diff(a, b)` はその差を (-180, 180] の側へ寄せた値、`show_fixed(x, n)` は `x.round(n).to_s`。`-1.0e-14` の正規化は `360.0`、`-720` は `-0.0`、`1.005.round(2)` は `1.01`（補正なしなら `1.0`）（`decide +kernel`）。ファイル全体の出力は両モードで証明 |
+| `andM_run` / `orM_run` / `caseM_run` / `caseSelect_cons` / `patsMatch_int_int` / `patsMatch_str_str` / `bindO_ite` ほか | 段階10（`&&`・`||`・`!`・`case/when`、`docs/decisions/2026-12-01-logic-case.md`）の仕様の証明の補題（`LogicLemmas.lean`）。Integer と String のリテラルのパターンの照合は等しさそのもの |
+| **`LogicEx.leap_call` / `common_year_call` / `days_call` / `day_of_year_call` / `count_vowels_call` / `calendar_rb_program` / `calendar_rb_output`** | calendar.rb。0 以上のどんな y でも `leap?(y)` はうるう年の仕様、`days_in_month(y, m)` は月の日数（1〜12 月以外は 0）、`day_of_year(y, m, d)` は `d + daysBefore y m`（Spinel モードでは d + 31m ≤ int64Max）、`count_vowels(s)` は母音の数（Spinel モードでは長さが int64 に収まる）。ファイル全体の出力は両モードで証明 |
 | `callBlockO_brkOut` / `yieldBlkO_brk` / `yieldBlkO_ok` / `table_block_call_error` / `whileM_of_inv'` / `handleO_error_other` ほか | 段階7（block_given?・next・break、`docs/decisions/2026-11-30-block-control.md`）の仕様の証明の補題（`BlockCtlLemmas.lean`）。`break` が `brkOut` になってブロックを渡した呼び出しで値になること、本体が途中で止まる while の不変条件 |
 | **`BlockCtl.each_below_run` / `index_of_found` / `index_of_missing` / `sum_below_block` / `sum_below_plain` / `odd_sum_spec` / `search_break_rb_program`** | search_break.rb。`each_below` はブロックについての不変条件から結果を出す高階の仕様（ブロックが途中で `break` などで止まる場合を含む）、`index_of` は `break` で探索をやめて最初の位置か nil を返す、`sum_below` は `block_given?` でブロックの値の和か `0 + ... + (n - 1)` を返す、`odd_sum` は `next` で偶数を飛ばした和。ファイル全体の出力は両モードで証明 |
 | `table_proc_call` / `table_lambda_call` / `table_procArg_call` / `dispatch_proc` / `cassign_cell` / `cellRead_cell` ほか | 段階8（Proc、`docs/decisions/2026-11-30-proc.md`）の仕様の証明の補題（`ProcLemmas.lean`）。Proc の呼び出しを、Proc の環境に引数を束縛した本体の実行に書き換える。`&blk` を受け取るメソッドの呼び出し。とらえられる変数（セル）の読み書き |
@@ -114,6 +116,10 @@
 
 段階9（2026-11-30、`docs/decisions/2026-11-30-float-mod-round.md`）で、これまで `outOfModel` だった Float が絡む `%` と、Float の `round` に Integer を1つ渡す形に
 評価器の枝を足した（`floatBinOp` はモードを引数に取るようにした）。`Correct.lean` の主張の文面は変えていない。ほかのプログラムの振る舞いは同じ。
+
+段階10（2026-12-01、`docs/decisions/2026-12-01-logic-case.md`）で `Expr` に `andOp`・`orOp`・`notOp`・`caseWhen` を（`CasePat` は Integer と String のリテラル）足した。
+`Correct.lean` の主張の文面は変えていない（全称の主張は強めの方向）。`DenoteProof.lean` に本体の並びについての `eval_of_denote_openList` を相互再帰で足した。
+既存の定義の振る舞いは変えていない。
 
 段階8（2026-11-30、`docs/decisions/2026-11-30-proc.md`）で `Expr` に `cvar`・`cassign`・`procLit`・`callProc`・`sendProc` を、`HeapObj` に `cell`・`proc` を、
 `MethodDef` に省略できる `blockParam`（既定 `none`）を足した。`Correct.lean` の主張の文面は変えていない（全称の主張は強めの方向）。既存の定義のうち
@@ -234,18 +240,26 @@
 - テストプログラム: `float_basic.rb`、`float_special.rb`、`float_domain_error.rb`、`float_type_error.rb`、`float_compare_error.rb`、`float_to_i_big.rb` と
   目標プログラム `newton_sqrt.rb`、`stats.rb`
 
+### 意味論の `&&`・`||`・`!`・`case/when`（docs/decisions/2026-12-01-logic-case.md）
+
+- `&&`・`||`（`and`・`or`）は短絡評価で、値は Ruby と同じく片方の値そのもの。`!`（`not`）は truthy の否定。`!` はクラスで定義できない
+- `case/when` のパターンは Integer と String のリテラルだけ（`===` が `==` と同じ）。主語は1回だけ評価し、パターンは上から左から照合する
+- 複合代入（`+= -= *= /= %=`・`||=`・`&&=`）は意味論に形を足さず、`harness/ast.rb` が読み替える（下の信頼する基盤を参照）
+- テストプログラム: `logic_ops.rb`、`case_when.rb`、`op_assign.rb`、`op_assign_overflow.rb`、`case_big_pattern.rb` と目標プログラム `calendar.rb`。
+  ランダム差分テストも `&&`・`||`・`!`・`case/when`・`op=` を作る（2026-12-01 にシード 10・11 の 800 本で新しい分類なし）
+
 ### 既知の差分・意味論の対象外（注釈つきで分類）
 
 | 注釈 | 内容 | テストプログラム |
 | --- | --- | --- |
-| `# known-diff: spinel-int64-overflow` | CRuby と Spinel の差分。Spinel は int64 を超えると `RangeError` で exit 1。Lean の Spinel モードはこれを再現する | `fib_acc_92.rb`, `fact_25.rb`, `overflow_after_output.rb`, `div_overflow.rb`, `object_overflow.rb` |
+| `# known-diff: spinel-int64-overflow` | CRuby と Spinel の差分。Spinel は int64 を超えると `RangeError` で exit 1。Lean の Spinel モードはこれを再現する | `fib_acc_92.rb`, `fact_25.rb`, `overflow_after_output.rb`, `div_overflow.rb`, `object_overflow.rb`, `op_assign_overflow.rb` |
 | `# known-diff: spinel-to_i-overflow` | `String#to_i` の結果が int64 を超えると、Spinel は `RangeError`（CRuby は多倍長）。Lean の Spinel モードはこれを再現する | `string_to_i_overflow.rb` |
 | `# known-diff: spinel-to_i-0d-prefix` | `"0d12".to_i` は CRuby で 12、Spinel で 0。Lean の Spinel モードは対象外（`lean-out-of-model: spinel` も併記） | `string_to_i_0d.rb` |
 | `# known-diff: spinel-float-to-i-bignum` | int64 に収まらない Float を `to_i`・`round` などで Integer にすると、CRuby は多倍長、Spinel は `RangeError`。Lean はモードごとに再現する | `float_to_i_big.rb` |
 | `# known-diff: spinel-float-mod-sign-underflow` | `Float#%` で積 `y * mod` が 0 にアンダーフローすると、CRuby は符号を合わせず（右辺が正でも負の結果）、Spinel は合わせる。Lean はモードごとに再現する | `float_mod_underflow.rb` |
 | `# known-diff: spinel-float-round-negative-digits-double` | 負の桁数の `Float#round` を Spinel は倍精度で計算するので、2^53 を超える値などで CRuby と違う。Lean の Spinel モードは対象外（`lean-out-of-model: spinel` も併記） | `float_round_neg_digits.rb` |
 | `# known-diff: spinel-static-class` | 定義より前の `C.new` は CRuby で NameError、Spinel ではコンパイル時に解決されて動く。Lean の Spinel モードは対象外（`lean-out-of-model: spinel` も併記） | `object_undefined_class.rb` |
-| `# lean-out-of-model: spinel` | Lean の Spinel モードでは挙動を定めない | `big_literal.rb`, `while_promote.rb`（Spinel は昇格して CRuby と同じ値）, `while_overflow.rb`（昇格しない形。Spinel は `RangeError` なので `known-diff` も併記） |
+| `# lean-out-of-model: spinel` | Lean の Spinel モードでは挙動を定めない | `big_literal.rb`, `case_big_pattern.rb`, `while_promote.rb`（Spinel は昇格して CRuby と同じ値）, `while_overflow.rb`（昇格しない形。Spinel は `RangeError` なので `known-diff` も併記） |
 | `# spinel-refuses: <理由>` | CRuby では動くが Spinel がコンパイルしない（Spinel の制約で BalasRuby の外）。Spinel が `SpinelCompileError` になることを期待し、CRuby と Lean(cruby) の一致を確かめる（コンパイルできるようになったら STALE） | `yield_recursive.rb`（ブロックを使って再帰するメソッド） |
 | `# spinel-bug: <reports/ の下書き>` | 見つけた Spinel のバグの回帰用。Spinel が Lean(spinel) とも CRuby とも違うことを期待する（直ったら STALE） | `spinel_bug_call_arg_order.rb`, `spinel_bug_const_divisor.rb`, `spinel_bug_empty_interp.rb`（空の式展開でコンパイラが異常終了）, `spinel_bug_times_receiver.rb`（`n.times` のブロックで n を書き換えると回数が変わる）, `float_round_neg_zero.rb`（桁数がリテラルの `round(n)` が `-0.0` を `0.0` にする）, `float_round_poly.rb`（poly の `round(n)` が CRuby の補正をしない） |
 
@@ -262,7 +276,8 @@
   JSON の文字列の読み書きも含む。段階3からクラスの定義、レシーバのない呼び出しのうちクラスのメンバーと同じ名前のものを `self.f(...)` に読むこと、組み込みの定数と同じ名前のクラスを読まないことも含む。段階4から配列リテラル、`attr_writer` / `attr_accessor`、ブロックの引数と Prism が決めるブロックの中だけの変数も含む。段階5から `yield` と、クラスのメソッドへのブロックつきの呼び出しも含む。段階6から Float のリテラルのソースを仮数と指数に分けること
   （CRuby がそれを読んだ値と Prism の値の一致を毎回確かめる）と、`to_f`・`floor`・`ceil`・`round` の呼び出しも含む。段階7から `block_given?`、`next` / `break`（ブロックと while の中かどうかの判定を含む）、
   トップレベルのメソッドへのブロックつきの呼び出しも含む。段階8から Proc を作るブロックと `&blk`・`&p`、
-  **Proc にとらえられる変数の判定（Prism の depth から、どの変数をセルで読み書きするか、Proc ごとにどの変数をとらえるか）** も含む）、`SpinelRun.decodeProgram`（JSON → AST）、
+  **Proc にとらえられる変数の判定（Prism の depth から、どの変数をセルで読み書きするか、Proc ごとにどの変数をとらえるか）** も含む。段階10から `&&`・`||`・`!`・`case/when` と、
+  **複合代入の読み替え（`x op= e` → `x = x op e`、`x ||= e` → `x || (x = e)`、`x &&= e` → `x && (x = e)`。`a[i] op= e`・`o.x op= e` はレシーバと添字がローカル変数・`self`・int64 の中の Integer のリテラルのときだけ）** も含む）、`SpinelRun.decodeProgram`（JSON → AST）、
   `spinel-sem lean-src`（AST → `lean/SpinelSem/FromRuby/*.lean` のソース）。
   `fib_rb_*` / `gcd_rb_*` / `Balas.*_rb` の定理は「生成した Lean の AST」についての定理なので、ここが間違うと別のプログラムについて述べていることになる。
   サブセット外の構文は `Unsupported` にするが、変換そのものの正しさは差分テスト（同じ JSON の読み込みを通した AST を CRuby / Spinel と突き合わせる）

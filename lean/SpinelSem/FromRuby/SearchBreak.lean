@@ -67,7 +67,7 @@ def «each_below» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «each_below_eq» (call : Callee) : denote call SearchBreak.«each_below».body = «each_below» call := by
-  simp only [SearchBreak.«each_below», «each_below», denote, denoteArgs, bind_assoc, pure_bind,
+  simp only [SearchBreak.«each_below», «each_below», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
     RubyM.ite_bind] <;> rfl
 
 /-- `def index_of(xs, t)` を翻訳した Lean のコード（引数はローカル変数 `xs`, `t`）。 -/
@@ -84,7 +84,7 @@ def «index_of» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «index_of_eq» (call : Callee) : denote call SearchBreak.«index_of».body = «index_of» call := by
-  simp only [SearchBreak.«index_of», «index_of», denote, denoteArgs, bind_assoc, pure_bind,
+  simp only [SearchBreak.«index_of», «index_of», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
     RubyM.ite_bind] <;> rfl
 
 /-- `def sum_below(n)` を翻訳した Lean のコード（引数はローカル変数 `n`）。 -/
@@ -100,7 +100,7 @@ def «sum_below» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «sum_below_eq» (call : Callee) : denote call SearchBreak.«sum_below».body = «sum_below» call := by
-  simp only [SearchBreak.«sum_below», «sum_below», denote, denoteArgs, bind_assoc, pure_bind,
+  simp only [SearchBreak.«sum_below», «sum_below», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
     RubyM.ite_bind] <;> rfl
 
 /-- `def odd_sum(n)` を翻訳した Lean のコード（引数はローカル変数 `n`）。 -/
@@ -118,7 +118,7 @@ def «odd_sum» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «odd_sum_eq» (call : Callee) : denote call SearchBreak.«odd_sum».body = «odd_sum» call := by
-  simp only [SearchBreak.«odd_sum», «odd_sum», denote, denoteArgs, bind_assoc, pure_bind,
+  simp only [SearchBreak.«odd_sum», «odd_sum», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
     RubyM.ite_bind] <;> rfl
 
 end SpinelSem.FromRuby.SearchBreak.Code

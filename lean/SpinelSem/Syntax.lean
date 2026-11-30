@@ -16,6 +16,8 @@ initialize の外でのインスタンス変数の代入）、Array（リテラ�
 段階7（docs/decisions/2026-11-30-block-control.md）で `block_given?`・`next`・`break`・トップレベルのメソッドへのブロックを足した。
 段階8（docs/decisions/2026-11-30-proc.md）で Proc（`proc`・`lambda`・`Proc.new`・`->`、`&blk`、`call`）と、
 Proc にとらえられる変数（ヒープのセルに置くローカル変数）を足した。
+段階10（docs/decisions/2026-12-01-logic-case.md）で `&&`・`||`・`!`（短絡評価と truthy の判定）と、
+リテラルを並べた `case/when` を足した（複合代入 `x += e` などは `harness/ast.rb` が `x = x + e` の形にして読む）。
 
 Ruby の演算子はすべてメソッド呼び出しだが、このサブセットでは組み込みの二項演算として扱う
 （ユーザーが Integer#+ などを再定義することはサブセットに含めない）。
@@ -37,6 +39,13 @@ def BinOp.ofName? : String → Option BinOp
   | "%" => some .mod | "<" => some .lt | "<=" => some .le | ">" => some .gt
   | ">=" => some .ge | "==" => some .eq | "!=" => some .ne
   | _ => none
+
+/-- `case/when` の `when` に書けるパターン（段階10）。リテラルだけで、`pat === v` は `pat == v` と同じ
+（Integer#=== と String#=== は == の別名）。 -/
+inductive CasePat where
+  | int : Int → CasePat
+  | str : String → CasePat
+  deriving Repr, DecidableEq, Inhabited
 
 /-- 式。Ruby では文も式なので、`seq` で並べる。 -/
 inductive Expr where
@@ -112,6 +121,17 @@ inductive Expr where
   | callProc : String → List Expr → Expr → Expr
   /-- レシーバつきの、Proc をブロックとして渡す呼び出し `recv.f(args, &pe)`。段階8 -/
   | sendProc : Expr → String → List Expr → Expr → Expr
+  /-- `a && b`（`a and b`）: a を評価し、truthy なら b の値、そうでなければ a の値（b は評価しない）。段階10
+  （docs/decisions/2026-12-01-logic-case.md） -/
+  | andOp : Expr → Expr → Expr
+  /-- `a || b`（`a or b`）: a を評価し、truthy なら a の値（b は評価しない）、そうでなければ b の値。段階10 -/
+  | orOp : Expr → Expr → Expr
+  /-- `!e`（`not e`）: e が truthy なら false、そうでなければ true（BasicObject#!。BalasRuby では再定義できない）。段階10 -/
+  | notOp : Expr → Expr
+  /-- `case s when p, ... then b ... else e end`（段階10）。`arms` は when ごとのパターンの並び、`bodies` は
+  when ごとの本体のあとに else の本体を1つ足した並び（else がなければ nil）。s を1回だけ評価し、
+  上の when から順にパターンを `pat === v` で調べ、最初に合った when の本体を評価する。どれも合わなければ else の本体 -/
+  | caseWhen : Expr → List (List CasePat) → List Expr → Expr
   deriving Repr, Inhabited
 
 /-- トップレベルで定義するメソッド。 -/

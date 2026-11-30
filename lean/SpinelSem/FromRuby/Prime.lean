@@ -50,7 +50,7 @@ def «prime?» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «prime?_eq» (call : Callee) : denote call Prime.«prime?».body = «prime?» call := by
-  simp only [Prime.«prime?», «prime?», denote, denoteArgs, bind_assoc, pure_bind,
+  simp only [Prime.«prime?», «prime?», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
     RubyM.ite_bind] <;> rfl
 
 end SpinelSem.FromRuby.Prime.Code

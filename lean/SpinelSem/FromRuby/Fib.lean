@@ -38,7 +38,7 @@ def «fib» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «fib_eq» (call : Callee) : denote call Fib.«fib».body = «fib» call := by
-  simp only [Fib.«fib», «fib», denote, denoteArgs, bind_assoc, pure_bind,
+  simp only [Fib.«fib», «fib», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
     RubyM.ite_bind] <;> rfl
 
 end SpinelSem.FromRuby.Fib.Code

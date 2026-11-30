@@ -42,7 +42,7 @@ def «digits_str» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «digits_str_eq» (call : Callee) : denote call DigitsStr.«digits_str».body = «digits_str» call := by
-  simp only [DigitsStr.«digits_str», «digits_str», denote, denoteArgs, bind_assoc, pure_bind,
+  simp only [DigitsStr.«digits_str», «digits_str», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
     RubyM.ite_bind] <;> rfl
 
 end SpinelSem.FromRuby.DigitsStr.Code

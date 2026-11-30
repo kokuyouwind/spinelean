@@ -50,7 +50,7 @@ def «average» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «average_eq» (call : Callee) : denote call Stats.«average».body = «average» call := by
-  simp only [Stats.«average», «average», denote, denoteArgs, bind_assoc, pure_bind,
+  simp only [Stats.«average», «average», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
     RubyM.ite_bind] <;> rfl
 
 /-- `def variance(xs)` を翻訳した Lean のコード（引数はローカル変数 `xs`）。 -/
@@ -65,7 +65,7 @@ def «variance» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «variance_eq» (call : Callee) : denote call Stats.«variance».body = «variance» call := by
-  simp only [Stats.«variance», «variance», denote, denoteArgs, bind_assoc, pure_bind,
+  simp only [Stats.«variance», «variance», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
     RubyM.ite_bind] <;> rfl
 
 end SpinelSem.FromRuby.Stats.Code

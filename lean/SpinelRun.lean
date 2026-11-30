@@ -33,6 +33,21 @@ def str (j : Json) (k : String) : Except String String := do (← field j k).get
 
 def arr (j : Json) (k : String) : Except String (Array Json) := do (← field j k).getArr?
 
+/-- `when` のパターン（段階10）。 -/
+def decodePat (j : Json) : Except String CasePat := do
+  match ← str j "t" with
+  | "int" =>
+    let s ← str j "v"
+    match s.toInt? with
+    | some n => pure (.int n)
+    | none => throw s!"bad integer pattern: {s}"
+  | "str" => pure (.str (← str j "v"))
+  | t => throw s!"unknown case pattern tag: {t}"
+
+def encodePat : CasePat → Json
+  | .int n => Json.mkObj [("t", "int"), ("v", toString n)]
+  | .str s => Json.mkObj [("t", "str"), ("v", s)]
+
 partial def decodeExpr (j : Json) : Except String Expr := do
   match ← str j "t" with
   | "int" =>
@@ -98,6 +113,12 @@ partial def decodeExpr (j : Json) : Except String Expr := do
     match ms.toNat?, es.toInt? with
     | some m, some e => pure (.float m e)
     | _, _ => throw s!"bad float literal: {ms}e{es}"
+  | "and" => pure (.andOp (← decodeExpr (← field j "lhs")) (← decodeExpr (← field j "rhs")))
+  | "or" => pure (.orOp (← decodeExpr (← field j "lhs")) (← decodeExpr (← field j "rhs")))
+  | "not" => pure (.notOp (← decodeExpr (← field j "arg")))
+  | "case" =>
+    let arms ← (← arr j "arms").toList.mapM fun a => do (← a.getArr?).toList.mapM decodePat
+    pure (.caseWhen (← decodeExpr (← field j "subject")) arms (← (← arr j "bodies").toList.mapM decodeExpr))
   | t => throw s!"unknown expression tag: {t}"
 
 def decodeDef (j : Json) : Except String MethodDef := do
@@ -170,6 +191,12 @@ partial def encodeExpr : Expr → Json
       ("args", Json.arr (args.map encodeExpr).toArray), ("block", encodeExpr pe)]
   | .sendProc r f args pe => Json.mkObj [("t", "send_proc"), ("recv", encodeExpr r), ("name", f),
       ("args", Json.arr (args.map encodeExpr).toArray), ("block", encodeExpr pe)]
+  | .andOp a b => Json.mkObj [("t", "and"), ("lhs", encodeExpr a), ("rhs", encodeExpr b)]
+  | .orOp a b => Json.mkObj [("t", "or"), ("lhs", encodeExpr a), ("rhs", encodeExpr b)]
+  | .notOp e => Json.mkObj [("t", "not"), ("arg", encodeExpr e)]
+  | .caseWhen sub arms bodies => Json.mkObj [("t", "case"), ("subject", encodeExpr sub),
+      ("arms", Json.arr (arms.map fun ps => Json.arr (ps.map encodePat).toArray).toArray),
+      ("bodies", Json.arr (bodies.map encodeExpr).toArray)]
 
 def encodeDef (m : MethodDef) : Json :=
   Json.mkObj ([("t", Json.str "def"), ("name", Json.str m.name), ("params", Json.arr (m.params.map Json.str).toArray),
@@ -197,6 +224,14 @@ def leanInt (n : Int) : String := if n < 0 then s!"({n})" else toString n
 def binOpLeanName : BinOp → String
   | .add => "add" | .sub => "sub" | .mul => "mul" | .div => "div" | .mod => "mod"
   | .lt => "lt" | .le => "le" | .gt => "gt" | .ge => "ge" | .eq => "eq" | .ne => "ne"
+
+def patToLean : CasePat → String
+  | .int n => s!"(.int {leanInt n})"
+  | .str s => s!"(.str {leanStr s})"
+
+/-- `when` のパターンの並び（段階10）。 -/
+def armsToLean (arms : List (List CasePat)) : String :=
+  s!"[{", ".intercalate (arms.map fun ps => s!"[{", ".intercalate (ps.map patToLean)}]")}]"
 
 partial def exprToLean : Expr → String
   | .int n => s!"(.int {leanInt n})"
@@ -235,6 +270,11 @@ partial def exprToLean : Expr → String
   | .callProc f args pe => s!"(.callProc {leanStr f} [{", ".intercalate (args.map exprToLean)}] {exprToLean pe})"
   | .sendProc r f args pe =>
     s!"(.sendProc {exprToLean r} {leanStr f} [{", ".intercalate (args.map exprToLean)}] {exprToLean pe})"
+  | .andOp a b => s!"(.andOp {exprToLean a} {exprToLean b})"
+  | .orOp a b => s!"(.orOp {exprToLean a} {exprToLean b})"
+  | .notOp e => s!"(.notOp {exprToLean e})"
+  | .caseWhen sub arms bodies =>
+    s!"(.caseWhen {exprToLean sub} {armsToLean arms} [{", ".intercalate (bodies.map exprToLean)}])"
 
 /-! ## AST → 読める Lean のコード（`RubyM` の do 記法）
 
@@ -298,6 +338,12 @@ partial def exprCode (lv : Nat) : Expr → Except String String
     pure s!"sendProcM call {← liftCode lv r} {leanStr f} {← argsCode lv args} {← liftCode lv pe}"
   | .ite c t e => do
     pure s!"(if (← {← exprCode lv c}).truthy then (do {← exprCode lv t}) else (do {← exprCode lv e}))"
+  | .andOp a b => do pure s!"andM (do {← exprCode lv a}) (do {← exprCode lv b})"
+  | .orOp a b => do pure s!"orM (do {← exprCode lv a}) (do {← exprCode lv b})"
+  | .notOp e => do pure s!"notM {← liftCode lv e}"
+  | .caseWhen sub arms bodies => do
+    let bs ← bodies.mapM fun b => do pure s!"(do\n{← blockCode (lv + 2) b}{indent (lv + 1)})"
+    pure s!"caseM {← liftCode lv sub} {armsToLean arms} [\n{indent (lv + 1)}{(",\n" ++ indent (lv + 1)).intercalate bs}]"
   | .seq _ _ => throw "lean-code: `a; b` in expression position is not supported"
   | .whileLoop _ _ => throw "lean-code: while in expression position is not supported"
 
@@ -378,7 +424,7 @@ def {q} (call : Callee) : RubyM Value := do
 {← blockCode 1 m.body}
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem {cd.name}.«{m.name}_eq» (call : Callee) : denote call {modName}.{q}.body = {q} call := by
-  simp only [{modName}.{q}, {q}, denote, denoteArgs, bind_assoc, pure_bind,
+  simp only [{modName}.{q}, {q}, denote, denoteArgs, denoteList, bind_assoc, pure_bind,
     RubyM.ite_bind] <;> rfl
 "
           mems := mems.push s!".defn {q}"
@@ -403,7 +449,7 @@ def «{m.name}» (call : Callee) : RubyM Value := do
 {← blockCode 1 m.body}
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «{m.name}_eq» (call : Callee) : denote call {modName}.«{m.name}».body = «{m.name}» call := by
-  simp only [{modName}.«{m.name}», «{m.name}», denote, denoteArgs, bind_assoc, pure_bind,
+  simp only [{modName}.«{m.name}», «{m.name}», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
     RubyM.ite_bind] <;> rfl
 "
       stmts := stmts.push s!".defn «{m.name}»"
