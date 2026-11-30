@@ -8,6 +8,7 @@ import SpinelSem.YieldExamples
 import SpinelSem.FloatExamples
 import SpinelSem.BlockCtlExamples
 import SpinelSem.ProcExamples
+import SpinelSem.FloatModExamples
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -525,3 +526,21 @@ import SpinelSem.ProcExamples
 #print axioms SpinelSem.ProcEx.apply_each_run
 #print axioms SpinelSem.ProcEx.apply_each_inc
 #print axioms SpinelSem.ProcEx.closure_counter_rb_program
+
+-- 段階9: Float の % と round(n)（docs/decisions/2026-11-30-float-mod-round.md）
+#print axioms SpinelSem.floatMod_of_ne
+#print axioms SpinelSem.evalBinOp_ff_mod_of
+#print axioms SpinelSem.evalBinOp_if_mod_of
+#print axioms SpinelSem.FloatModEx.floatMod_d360
+#print axioms SpinelSem.FloatModEx.normalize_call
+#print axioms SpinelSem.FloatModEx.normalize_int_call
+#print axioms SpinelSem.FloatModEx.angle_diff_call
+#print axioms SpinelSem.FloatModEx.show_fixed_call
+#print axioms SpinelSem.FloatModEx.floatRoundN_cruby_pos
+#print axioms SpinelSem.FloatModEx.normalize_tiny_neg
+#print axioms SpinelSem.FloatModEx.normalize_neg_720
+#print axioms SpinelSem.FloatModEx.lit_1005_below
+#print axioms SpinelSem.FloatModEx.round_1005_digits
+#print axioms SpinelSem.FloatModEx.round_1005
+#print axioms SpinelSem.FloatModEx.round_1005_naive
+#print axioms SpinelSem.FloatModEx.angle_rb_program

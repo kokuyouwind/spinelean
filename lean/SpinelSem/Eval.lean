@@ -243,8 +243,8 @@ def Value.toFloat? : Value → Option Float.Model
 - `+ - * /`: 両辺を Float にして IEEE の演算（0 で割っても例外にならず、Infinity か NaN）。右辺が数でなければ TypeError
 - `< <= > >=`: 正確な比較（NaN を含めば false）。右辺が数でなければ ArgumentError
 - `==` / `!=`: 正確な比較（NaN は自分とも等しくない。`0.0 == -0.0`）。数でない値とは等しくない
-- `%`: Float の剰余は、0 で割ったときの扱いと符号の合わせ方が込み入るので、意味論の対象外 -/
-def floatBinOp (op : BinOp) (v w : Value) : Except Error Value :=
+- `%`: CRuby の `flodivmod` と同じ（`floatMod`。段階9。符号の合わせ方だけ Spinel モードでは Spinel に合わせる）。右辺が 0 なら ZeroDivisionError、数でなければ TypeError -/
+def floatBinOp (mode : IntMode) (op : BinOp) (v w : Value) : Except Error Value :=
   match op with
   | .eq => .ok (.bool (match cmpNum v w with | some o => ordEq o | none => false))
   | .ne => .ok (.bool (match cmpNum v w with | some o => !ordEq o | none => true))
@@ -258,14 +258,20 @@ def floatBinOp (op : BinOp) (v w : Value) : Except Error Value :=
     | some a, some b =>
       .ok (.float (match op with | .add => a + b | .sub => a - b | .mul => a * b | _ => a / b))
     | _, _ => .error (.exc "TypeError" s!"{w.className} can't be coerced into {v.className}")
-  | .mod => .error (.outOfModel "% with a Float is not in the semantics")
+  | .mod =>
+    match v.toFloat?, w.toFloat? with
+    | some a, some b =>
+      match floatMod (decide (mode = .cruby)) a b with
+      | some r => .ok (.float r)
+      | none => .error (.exc "ZeroDivisionError" "divided by 0")
+    | _, _ => .error (.exc "TypeError" s!"{w.className} can't be coerced into {v.className}")
 
 /-- 二項演算。`==` / `!=` はどの値の組でも定義される（両辺が値オブジェクトなら意味論の対象外）。
 それ以外は左辺が Integer でないと NoMethodError。 -/
 def evalBinOp (mode : IntMode) (op : BinOp) : Value → Value → Except Error Value
   | .int a, .int b => intBinOp mode op a b
-  | .float a, w => floatBinOp op (.float a) w
-  | .int a, .float b => floatBinOp op (.int a) (.float b)
+  | .float a, w => floatBinOp mode op (.float a) w
+  | .int a, .float b => floatBinOp mode op (.int a) (.float b)
   | v, w =>
     match op with
     | .eq => if v.isObj && w.isObj then (objEq v w).map .bool else .ok (.bool (decide (v = w)))
@@ -353,6 +359,33 @@ def floatToInt (mode : IntMode) (r : FloatRound) (f : Float.Model) : Except Erro
     | .cruby => .ok (.int n)
     | .spinel => if inInt64 n then .ok (.int n) else .error (.exc "RangeError" "float out of Integer range")
 
+/-- `Float#round(nd)`（段階9。docs/decisions/2026-11-30-float-mod-round.md）。CRuby の `flo_round` と同じ（`floatRoundDigits`）。
+- `nd` が C の `int` に収まらないとき: CRuby は RangeError、Spinel は桁数を読み違えるので対象外
+- `nd = 0`: 引数なしの `round`
+- `nd < 0`: `to_i` してから Integer として丸める。Spinel は倍精度の割り算と掛け算で計算する（2^53 を超えると CRuby と違う値になる）
+  ので、Spinel モードでは対象外
+- `nd > 0`: Spinel は `nd` がリテラルのとき `-0.0` の結果を `0.0` にする（`-0.001.round(2)`。変数なら `-0.0`）ので、
+  Spinel モードでは 0 でない値から `-0.0` になる場合を対象外にする（reports/ に下書き） -/
+def floatRoundN (mode : IntMode) (f : Float.Model) (nd : Int) : Except Error Value :=
+  if ¬(-2147483648 ≤ nd ∧ nd < 2147483648) then .error (.outOfModel "Float#round with digits outside C int")
+  else if isZero f then .ok (if 0 < nd then .float f else .int 0)
+  else if nd = 0 then floatToInt mode .round f
+  else if nd < 0 then
+    match mode with
+    | .spinel => .error (.outOfModel "Float#round with negative digits (Spinel rounds in double arithmetic)")
+    | .cruby =>
+      match floatToIntWith .trunc f with
+      | none => .error (.exc "FloatDomainError" (floatDomainMsg f))
+      | some n => .ok (.int (intRoundPow10 n (-nd).toNat))
+  else
+    match floatRoundDigits f nd with
+    | none => .error (.outOfModel "Float#round with 15 or more digits (CRuby rounds by Rational)")
+    | some r =>
+      match mode with
+      | .spinel => if isNegZero r then .error (.outOfModel "Float#round giving -0.0 (Spinel answers 0.0 for literal digits)")
+                   else .ok (.float r)
+      | .cruby => .ok (.float r)
+
 /-- `String#[]` に Integer を1つ渡した形。負の添字は後ろから数え、範囲外なら nil。 -/
 def strIndex (s : String) (i : Int) : Value :=
   let cs := s.toList
@@ -374,6 +407,7 @@ def evalSend (mode : IntMode) : Value → String → List Value → Except Error
   | .float f, "floor", [] => floatToInt mode .floor f
   | .float f, "ceil", [] => floatToInt mode .ceil f
   | .float f, "round", [] => floatToInt mode .round f
+  | .float f, "round", [.int nd] => floatRoundN mode f nd
   | v, f, vs => .error (.outOfModel s!"{v.className}#{f} with {vs.length} argument(s) is not in the semantics")
 
 abbrev Env := List (String × Value)

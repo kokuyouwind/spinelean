@@ -1,0 +1,22 @@
+# 段階9: Float#round(ndigits)（ndigits > 0）。CRuby の round_half_up（x * 10^n の丸めの誤差を直す）と同じ。
+puts 3.14159.round(2)
+puts 2.675.round(2)
+puts 1.005.round(2)
+puts 1.15.round(1)
+puts -1.25.round(1)
+puts -5.0e-5.round(4)
+puts 0.1.round(3)
+puts 10.0.round(1)
+puts 1.0e20.round(2)
+puts 123.456.round(400)
+puts 1.0e-20.round(2)
+puts -1.0e-20.round(2)
+puts 0.5.round(20)
+puts -0.0.round(2)
+puts 0.0.round(-2)
+puts 2.5.round(0)
+puts (1.0 / 0.0).round(2)
+puts (0.0 / 0.0).round(2)
+n = 3
+puts 1.23456.round(n)
+puts "r=#{9.995.round(2)}"
