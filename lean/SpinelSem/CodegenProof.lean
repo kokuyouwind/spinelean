@@ -90,10 +90,7 @@ theorem RecFn.denoteM_sound (f : RecFn) (m : IntMode) : (n : Nat) → {xs : List
 
 /-! ## 評価器の補題 -/
 
-/-- 2つのリストの要素ごとの関係（core に `List.Forall₂` が無いので定義する）。 -/
-inductive Forall2 {α β : Type} (R : α → β → Prop) : List α → List β → Prop
-  | nil : Forall2 R [] []
-  | cons {a b as bs} : R a b → Forall2 R as bs → Forall2 R (a :: as) (b :: bs)
+-- `Forall2`（2つのリストの要素ごとの関係）は `Lift.lean` に移した（`Correct.lean` の主張で使うため）。
 
 /-- fuel を十分に与えれば、状態を変えずに `v` に評価される。 -/
 def EvalsTo (m : IntMode) (ms : Methods) (st : St) (e : Expr) (v : Value) : Prop :=

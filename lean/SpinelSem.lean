@@ -13,3 +13,4 @@ import SpinelSem.GenProof
 import SpinelSem.GenExamples
 import SpinelSem.GenRangeError
 import SpinelSem.RecLazy
+import SpinelSem.LiftProof

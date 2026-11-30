@@ -10,10 +10,14 @@
 
 ## 取り組み（優先順）
 
-1. **本命: 検証済みコード生成**
-   Lean 上に Spinel サブセットの意味論を定義し、Lean の小さな DSL から Ruby の AST を生成する。
-   「生成コードを意味論で評価するとモデルと一致する」定理を証明し、意味論そのものは
-   CRuby・Spinel バイナリとの差分テスト（CRuby・Spinel・意味論の差分テスト）で検証する。
+1. **本命: BalasRuby — Ruby で書いて Lean で証明する**（2026-11-30 に方向を変更。docs/decisions/2026-11-30-ruby-lift.md）
+   人が書くのは **BalasRuby**（CRuby と Spinel の両方で動く Ruby のサブセット。名前は赤いスピネルの古名から）の Ruby のコード。
+   Prism で読んだ AST を Lean の意味論の AST にし、内部の中間表現（今は `GenFn`）に **持ち上げ**、
+   「この Ruby のコードを意味論で評価するとモデルどおり」の定理を出す。仕様の証明（例: `fibSpec`）は Lean で書く。
+   持ち上げの正しさは「持ち上げた結果を生成し直すと元の AST とちょうど一致する」ことで示し、
+   その先は検証済みコード生成の定理（`gen_codegen_correct` など）を再利用する。
+   意味論そのものは CRuby・Spinel バイナリとの差分テスト（CRuby・Spinel・意味論の差分テスト）で検証する。
+   DSL（`GenFn` など）は人が書く言語ではなく、内部の中間表現として扱う。
 2. **予備案: 意味論をオラクルにした Spinel のランダム差分テスト**
    Spinel サブセットで型が付くランダムプログラムを生成し、CRuby / Spinel / Lean 意味論で実行して比較・縮小・分類する。
 3. **サイド: TLA+ のトレース検証**
@@ -31,7 +35,10 @@
 │   ├── SpinelSem/Eval.lean      # fuel 付き big-step 評価器（#eval で実行可能に保つ）
 │   ├── SpinelSem/DSL.lean       # モデル記述用の小さな DSL
 │   ├── SpinelSem/Codegen.lean   # DSL → Ruby AST
-│   ├── SpinelSem/Correct.lean   # コード生成器の正しさの定理（主張は凍結。下記参照）
+│   ├── SpinelSem/Correct.lean   # コード生成器と持ち上げの正しさの定理（主張は凍結。下記参照）
+│   ├── SpinelSem/Lift.lean      # Ruby の AST → GenFn の持ち上げ（LiftProof.lean に正しさの証明）
+│   ├── SpinelSem/FromRuby/      # tests/programs/*.rb の AST（harness/ruby_to_lean.rb の生成物。手で編集しない）
+│   ├── SpinelSem/RubyExamples.lean  # Ruby で書いたプログラムの定理（fib.rb、gcd.rb）
 │   └── Checks.lean          # #print axioms を流す対象の定理一覧
 ├── harness/                 # Ruby: Prism → JSON、CRuby/Spinel/Lean の実行と比較、ランダム差分テスト（縮小を含む）
 ├── tests/programs/          # 手書きのテストプログラム（Spinel のテスト由来のものは出典を明記）
@@ -44,6 +51,8 @@
 
 ## 用語（2026-11-30 に黒曜さんが承認。詳細は docs/decisions/2026-11-30-terminology.md）
 
+- **BalasRuby**: 人が書いて証明の対象にする Ruby のサブセット（2026-11-30 黒曜さんが命名。MicroSpinel / microSpinel とは呼ばない）
+- **持ち上げ**: Ruby の AST から内部の中間表現（`GenFn`）を取り出すこと（`liftMethod` / `liftProgram`）
 - **検証済みコード生成**: コード生成器の正しさを一度証明したもの（出力ごとに証明をつける方式ではない）
 - **モデル（仕様）**: DSL で書いた Lean の関数だけを指す。Lean 上の Spinel サブセットの定義は **意味論** と呼ぶ
 - **意味論の対象外**: 意味論が挙動を定めないもの（Lean の識別子 `outOfModel` はそのまま）
@@ -93,6 +102,10 @@
   「CRuby と Spinel で一致する」は値の範囲を前提条件として定理に明示する
 - 評価器は実行可能に保つ。差分テストで CRuby / Spinel と突き合わせられることが意味論の正しさの根拠になる
 - AST → Ruby ソースへの文字列化は証明の外。出力を Prism で再パースし、元の AST と一致するかを必ず検査する
+- Ruby ソース → 意味論の AST（Prism・`harness/ast.rb`・`spinel-sem lean-src`）は証明の外で、信頼する基盤。
+  定理の対象にする Ruby ファイルは `harness/ruby_to_lean.rb` の `TARGETS` に足し、生成物 `lean/SpinelSem/FromRuby/*.lean` をコミットする。
+  `make check`（`ruby-lean`）が生成物と Ruby ファイルの一致を検査する。Ruby ファイルを変えたら `make ruby-lean-update`
+- 持ち上げは推測で近い形に直さない（例: `a > b` を `b < a` に読み替えると評価順が変わる）。中間表現にない形は `none` にする
 
 ## 差分テストのルール
 

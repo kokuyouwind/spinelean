@@ -1,5 +1,5 @@
 name = "spinel_sem"
-defaultTargets = ["SpinelSem", "spinel-sem"]
+defaultTargets = ["SpinelSem", "SpinelSemRuby", "spinel-sem"]
 
 [[lean_lib]]
 name = "SpinelSem"
@@ -11,3 +11,9 @@ name = "Checks"
 [[lean_exe]]
 name = "spinel-sem"
 root = "SpinelRun"
+
+# Ruby で書いたプログラムの定理（SpinelSem/FromRuby/*.lean は harness/ruby_to_lean.rb の生成物）。
+# spinel-sem（生成器）は SpinelSem だけに依存するので、生成物が壊れていても生成し直せるように別のライブラリにする
+[[lean_lib]]
+name = "SpinelSemRuby"
+roots = ["SpinelSem.RubyExamples"]
