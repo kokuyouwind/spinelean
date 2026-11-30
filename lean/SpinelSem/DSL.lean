@@ -130,7 +130,7 @@ def RecFn.denoteChecked (f : RecFn) : Nat → List Int → Option Int
 def RecFn.InRange (f : RecFn) (n : Nat) (xs : List Int) : Prop :=
   inInt64 n = true ∧ (∀ x ∈ xs, inInt64 x = true) ∧ (f.denoteChecked n xs).isSome = true
 
-/-! ## よい形の条件
+/-! ## 整形式の条件
 
 名前が重ならない、使う変数がすべて引数にある、`recur` は step にだけ現れる、
 recArgs の数が params と同じ、Ruby で予約されていない名前を使う、など。
@@ -237,7 +237,7 @@ def BExpr.lits : BExpr → List Int
   | .lt a b | .le a b | .eq a b => a.lits ++ b.lits
 end
 
-/-- 本体のリテラルがすべて int64 に収まる（収まらないリテラルは Spinel が Bignum にするのでモデル外）。 -/
+/-- 本体のリテラルがすべて int64 に収まる（収まらないリテラルは Spinel が Bignum にするので意味論の対象外）。 -/
 def RecFn.LitsInRange (f : RecFn) : Prop :=
   ∀ n ∈ f.base.lits ++ f.step.lits ++ f.recArgs.flatMap IExpr.lits, inInt64 n = true
 

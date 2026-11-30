@@ -26,7 +26,7 @@ def GenCodegenRangeErrorSpinel : Prop :=
   `RangeError: integer overflow in <op>` が投げられる
 - `f.Denotes xs v` を前提にするのは、0 での除算（ZeroDivisionError）と停止しない場合を除くため
 - 入力と本体のリテラル（`f.LitsInRange`）が int64 に収まることを前提にするのは、
-  Spinel が int64 を超えるリテラルを Bignum にし、意味論ではモデル外（`outOfModel`）にしているため
+  Spinel が int64 を超えるリテラルを Bignum にし、意味論の対象外（`outOfModel`）にしているため
 - メッセージ（`integer overflow in +` など）は主張に入れない。差分テストもメッセージを正規化して比べている
 - 出力が空なのは、生成するプログラムが `puts f(...)` の1文で、`puts` の前に止まるから
 

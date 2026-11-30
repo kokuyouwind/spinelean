@@ -14,7 +14,7 @@ import SpinelSem.Print
 出力の約束（CRuby の振る舞いに合わせ、ハーネスが同じ方法で比較できるようにする）:
 - プログラムの stdout をそのまま stdout に出す
 - Ruby の例外で止まったら stderr に `spinel-sem: <メッセージ> (<例外クラス>)` を出し、終了ステータス 1
-- fuel 切れは `(LeanOutOfFuel)`、モデル外は `(LeanOutOfModel)` を出し、終了ステータス 3
+- fuel 切れは `(LeanOutOfFuel)`、意味論の対象外は `(LeanOutOfModel)` を出し、終了ステータス 3
 - JSON が読めないときは終了ステータス 4
 
 この CLI（JSON の読み込みと、コンパイルされた評価器の実行）は証明の外で、テストのための道具。

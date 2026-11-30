@@ -1,6 +1,6 @@
 # 信頼の境界
 
-何が「証明済み」で、何が「テスト済み」で、何が「信頼の前提」かの一覧。信頼の前提が増減したら更新する。
+何が「証明済み」で、何が「テスト済み」で、何が「信頼する基盤」（TCB。定理の前提条件とは別のもの）かの一覧。信頼する基盤が増減したら更新する。
 
 ## 証明済み
 
@@ -13,10 +13,10 @@
 | `IntMode.check_cruby` | CRuby モードの検査は失敗しない |
 | `Value.truthy_eq_false_iff` | 偽になる値は false と nil だけ |
 
-| `Examples.fact_wf` / `fibAcc_wf` / `altSquares_wf` | DSL の例がよい形（`decide +kernel`） |
+| `Examples.fact_wf` / `fibAcc_wf` / `altSquares_wf` | DSL の例が整形式（`decide +kernel`） |
 | `Examples.fact_denote` | DSL で書いた階乗のモデルが素朴な階乗と一致する |
 
-| **`codegen_correct_cruby : CodegenCorrectCRuby`** | 主要定理。よい形の `RecFn` から生成したプログラムを CRuby モードで評価すると、十分な fuel でモデルの値を1行出力して正常終了する |
+| **`codegen_correct_cruby : CodegenCorrectCRuby`** | 主要定理。整形式の `RecFn` から生成したプログラムを CRuby モードで評価すると、十分な fuel でモデルの値を1行出力して正常終了する |
 | **`codegen_correct_spinel : CodegenCorrectSpinel`** | 主要定理。入力と途中の値がすべて int64 に収まる（`InRange`）なら、Spinel モードでも同じ |
 | `RecFn.eval_body` / `RecFn.runProgram_correct` / `IExpr.eval_toExpr` ほか | 上の証明の部品（`CodegenLemmas.lean`、`CodegenProof.lean`） |
 | **`codegen_correct : CodegenCorrect`** | 統一版の主要定理（`RecFn`、モードを引数にした形）。モード `m` の範囲の制限に収まる（`RecFn.InRangeIn`。CRuby は常に真、Spinel は Ruby と同じ順で評価して途中の値が int64 に収まる `InRangeLazy`）なら、`m` で評価するとモデルの値を出力して正常終了する。上の2本はこの系（`InRange → InRangeLazy`） |
@@ -35,7 +35,7 @@
 | **`gen_codegen_range_error_spinel : GenCodegenRangeErrorSpinel`** | 範囲外の定理。CRuby モードのモデルが値を持つのに途中の値が int64 に収まらない（`InRange` でない）なら、入力と本体のリテラルが int64 に収まる限り、Spinel モードでは何も出力せずに `RangeError` で止まる |
 | `GExpr.raise_toExpr` / `GenFn.raise_body` / `GenFn.runProgram_raises` / `GenFn.denoteChecked_inInt64` ほか | 上の証明の部品（`GenRangeError.lean`） |
 | `Examples.fib_not_inRange` / `fib_codegen_spinel_overflow` | 93 ≤ n なら fib は InRange でなく、生成した fib は Spinel モードで出力なしの RangeError で止まる（`fibSpec 93` はカーネルで計算） |
-| `Examples.fib_wf` / `ack_wf` / `pow2_wf` / `gcd_wf` / `digits_wf` | GenFn の例がよい形（`decide +kernel`） |
+| `Examples.fib_wf` / `ack_wf` / `pow2_wf` / `gcd_wf` / `digits_wf` | GenFn の例が整形式（`decide +kernel`） |
 
 主張は `Correct.lean`（`docs/decisions/2026-11-29-codegen-theorem-statement.md`、
 `docs/decisions/2026-11-29-general-recursion-dsl.md`）。`RecFn` の2本と `GenFn` の3本（範囲外の定理を含む）は凍結済み（`docs/decisions/2026-11-29-freeze-gen-theorems.md`）。
@@ -54,12 +54,12 @@
 
 | 対象 | 方法 |
 | --- | --- |
-| Lean の意味論（CRuby モード）と CRuby の一致 | `harness/compare.rb` が `corpus/*.rb` を Prism で JSON にし、`spinel-sem cruby` と CRuby で実行して比較 |
+| Lean の意味論（CRuby モード）と CRuby の一致 | `harness/compare.rb` が `tests/programs/*.rb` を Prism で JSON にし、`spinel-sem cruby` と CRuby で実行して比較 |
 | Lean の意味論（Spinel モード）と Spinel の一致 | 同じく `spinel-sem spinel` と Spinel バイナリで比較 |
-| CRuby と Spinel の挙動の一致 | 同じコーパスを両方で実行して比較 |
+| CRuby と Spinel の挙動の一致 | 同じテストプログラム集を両方で実行して比較 |
 | AST → Ruby ソースの文字列化（`lean/SpinelSem/Print.lean`） | `harness/gen_check.rb` が生成ソースを Prism で再パースし、Lean が生成した AST と一致するか検査 |
-| DSL から生成したコードの振る舞い | `harness/gen_check.rb` がモデルの値・Lean(cruby/spinel)・CRuby・Spinel を比較。int64 に収まる例では4者すべてが一致。境界の定理（`CodegenExact` / `GenCodegenExact`）の前提を満たす範囲外の例では、Spinel と Lean(spinel) がともに出力なしの RangeError になることも確かめる。RecFn の fact・fib_acc・alt_squares・lazy_rec（範囲は `InRangeLazy` で判定）に加えて GenFn の fib・ack・pow2・gcd・digits |
-| サブセット内のランダムなプログラムでの4者の振る舞い | `harness/fuzz.rb`（docs/decisions/2026-11-29-fuzzer.md）が型の付くランダムなプログラムを CRuby・Spinel・Lean(cruby)・Lean(spinel) で実行して分類し、不一致を縮小する。`make check` では固定シードの 60 本（`fuzz-smoke`）。生成器の AST と Prism での再パース結果の一致も毎回確かめる |
+| DSL から生成したコードの振る舞い | `harness/gen_check.rb` がモデルの値・Lean(cruby/spinel)・CRuby・Spinel を比較。int64 に収まる例ではすべてが一致。境界の定理（`CodegenExact` / `GenCodegenExact`）の前提を満たす範囲外の例では、Spinel と Lean(spinel) がともに出力なしの RangeError になることも確かめる。RecFn の fact・fib_acc・alt_squares・lazy_rec（範囲は `InRangeLazy` で判定）に加えて GenFn の fib・ack・pow2・gcd・digits |
+| サブセット内のランダムなプログラムでの振る舞い | `harness/fuzz.rb`（docs/decisions/2026-11-29-fuzzer.md）が型の付くランダムなプログラムを CRuby・Spinel・Lean(cruby)・Lean(spinel) で実行して分類し、不一致を縮小する。`make check` では固定シードの 60 本（`fuzz-smoke`）。プログラム生成器の AST と Prism での再パース結果の一致も毎回確かめる |
 
 比較するのは stdout・終了ステータス・例外クラス。
 
@@ -68,13 +68,13 @@
 - **CRuby モード**: 多倍長（Lean の `Int`）
 - **Spinel モード**: 符号付き64bit。`+ - * / %` と単項 `-` の結果が範囲外なら `RangeError`。
   `/` `%` は両モードとも床除算
-- **Spinel モードのモデル外**: int64 を超える整数リテラル（Spinel は Bignum にする）。評価器は `outOfModel` を返す。
+- **Spinel モードの意味論の対象外**: int64 を超える整数リテラル（Spinel は Bignum にする）。評価器は `outOfModel` を返す。
   Spinel の「増えるローカル変数の自動 Bignum 昇格」はループのないこのサブセットでは起きないことを確かめたが、
   証明やテストで保証しているわけではない（ループを足すときに再検討）
 
-### 既知の差分・モデル外（注釈つきで分類）
+### 既知の差分・意味論の対象外（注釈つきで分類）
 
-| 注釈 | 内容 | コーパス |
+| 注釈 | 内容 | テストプログラム |
 | --- | --- | --- |
 | `# known-diff: spinel-int64-overflow` | CRuby と Spinel の差分。Spinel は int64 を超えると `RangeError` で exit 1。Lean の Spinel モードはこれを再現する | `fib_acc_92.rb`, `fact_25.rb`, `overflow_after_output.rb`, `div_overflow.rb` |
 | `# lean-out-of-model: spinel` | Lean の Spinel モードでは挙動を定めない | `big_literal.rb` |
@@ -82,7 +82,7 @@
 
 期待した差分が消えたら `STALE` として失敗するので、注釈の消し忘れも検出できる。
 
-## 信頼の前提
+## 信頼する基盤（TCB）
 
 - **Lean 4.36.0 のカーネルと標準ライブラリ**（`lean/lean-toolchain` で固定）
 - **CRuby 4.0.4 / Spinel 2026.10.25（2814693f6）** を差分テストの基準にしている。意味論の正しさの根拠はこの二つとの一致
@@ -93,10 +93,10 @@
   （テストの根拠についてだけ。証明は `#eval` / コンパイラに依存しない）
 - **TLC**: nightly 2026-11-28 ビルドと CommunityModules 202611191749 を `tla/vendor/` の jar で固定し、
   `SHA256SUMS` で照合する（TLC の探索結果が正しいことは信頼している）
-- **ファザーの「既知のバグ」の判定（`Fuzz::KNOWN_BUGS`）**: Spinel のバグを真似る書き換え（引数を右から評価、
+- **ランダム差分テストの「既知のバグ」の判定（`Fuzz::KNOWN_BUGS`）**: Spinel のバグを真似る書き換え（引数を右から評価、
   `/` `%` の右辺の定数式をラップアラウンドで畳み込む）をしたプログラムを Lean(spinel) で評価し、Spinel と一致したら既知扱いにする。
   書き換えは診断用で意味論には入れない。書き換えが Spinel の本当のバグの形とずれていると、別のバグを既知として見逃しうる
-- 現状 `make check` は、Lean のビルド、禁止構文と axiom の検査、CRuby / Spinel / Lean の3者比較、生成コードの検査、固定シードのファザー、TLC の smoke 仕様を流す。
+- 現状 `make check` は、Lean のビルド、禁止構文と axiom の検査、CRuby・Spinel・意味論の差分テスト、生成コードの検査、固定シードのランダム差分テスト、TLC の smoke 仕様を流す。
   CI（GitHub Actions）は使わず、ローカル実行が基本
 
 ## 証明の外にあるもの（今後）

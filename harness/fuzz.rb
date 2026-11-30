@@ -1,13 +1,13 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 
-# 意味論をオラクルにした Spinel の差分テスト（ファザー）。
+# 意味論をオラクルにした Spinel のランダム差分テスト。
 #
 #   ruby harness/fuzz.rb [--seed S] [--count N] [--jobs J] [--depth D] [--no-shrink] [--smoke]
 #   ruby harness/fuzz.rb --replay S:I        # 1つだけ生成して結果を詳しく出す
 #
 # 1. harness/fuzz_gen.rb でサブセット内のランダムなプログラムを作る（シードで再現できる）
-# 2. Ruby ソースに直し、Prism で JSON にしたものが生成器の AST と一致するかを確かめる
+# 2. Ruby ソースに直し、Prism で JSON にしたものがプログラム生成器の AST と一致するかを確かめる
 # 3. CRuby / Spinel / Lean(cruby) / Lean(spinel) で実行して、stdout・終了ステータス・例外クラスを比べる
 # 4. 分類する（classify）。既知の差分以外は、分類が変わらない範囲で縮小（shrink）して
 #    build/fuzz/findings/ に書き出す
@@ -24,20 +24,21 @@ module Fuzz
 
   # 分類。kind は ok / known / finding / inconclusive。
   # category は CLAUDE.md の4分類（Spinel のバグ / 意図的な仕様差 / CRuby 固有の挙動 / 意味論の誤り）に対応させる。
+  # class_key（分類キー）は分類名と詳細の組。縮小と重複の判定に使う。
   Verdict = Struct.new(:kind, :name, :category, :detail, keyword_init: true) do
-    def sig = "#{name}|#{detail}"
+    def class_key = "#{name}|#{detail}"
   end
 
   CATEGORY = {
     "agree" => "一致",
     "spinel-int64-overflow" => "意図的な仕様差（README: Integer overflow。Spinel は int64 を超えると RangeError）",
     "spinel-no-range-error" => "要確認（Lean の Spinel モードは RangeError だが、Spinel は CRuby と同じ結果。自動 Bignum 昇格なら意図的な仕様差、そうでなければ Spinel のバグか意味論の誤り）",
-    "spinel-differs" => "Spinel のバグ候補（Spinel が CRuby とも Lean の Spinel モードとも違う。モデルの誤りの可能性も残る）",
+    "spinel-differs" => "Spinel のバグ候補（Spinel が CRuby とも Lean の Spinel モードとも違う。意味論の誤りの可能性も残る）",
     "spinel-compile-error" => "Spinel のバグ候補（CRuby で動くサブセット内のプログラムをコンパイルできない）",
     "cruby-specific" => "CRuby 固有の挙動の候補（CRuby だけが Lean の両モードと Spinel と違う）",
     "semantics-cruby" => "意味論の誤りの候補（Lean の CRuby モードが CRuby と違う）",
     "semantics-spinel" => "意味論の誤りの候補（Lean の Spinel モードが Spinel と違う）",
-    "harness" => "ハーネスの誤り（生成器の AST と Prism の再パースが違う）",
+    "harness" => "ハーネスの誤り（プログラム生成器の AST と Prism の再パースが違う）",
     "spinel-order-like" => "Spinel のバグ候補（評価順のバグの変種らしい。RangeError と ZeroDivisionError のどちらが先かだけが違う。要確認）",
     "inconclusive" => "判定できない（時間切れ・fuel 切れ）",
   }.freeze
@@ -57,7 +58,7 @@ module Fuzz
 
     h = ->(x) { x.to_h }
     if h[lc] != h[c]
-      # CRuby だけが他の3者と違う（Lean の両モードは同じ結果で、Spinel もそれに一致）
+      # CRuby だけが他と違う（Lean の両モードは同じ結果で、Spinel もそれに一致）
       return verdict(:finding, "cruby-specific", "cruby=#{c.exc.inspect}") if h[ls] == h[s] && h[lc] == h[ls]
 
       return verdict(:finding, "semantics-cruby", "cruby=#{c.exc.inspect} lean=#{lc.exc.inspect}")
@@ -73,10 +74,10 @@ module Fuzz
     if h[s] == h[c]
       return verdict(:finding, "spinel-no-range-error") if ls.exc == "RangeError"
 
-      # Spinel は CRuby と同じなのに、モデルだけが違う
+      # Spinel は CRuby と同じなのに、Lean の Spinel モードだけが違う
       return verdict(:finding, "semantics-spinel", "spinel=cruby lean=#{ls.exc.inspect}")
     end
-    # Spinel が CRuby ともモデルとも違う
+    # Spinel が CRuby とも Lean の Spinel モードとも違う
     verdict(:finding, "spinel-differs", "spinel=#{s.exc.inspect} lean=#{ls.exc.inspect}")
   end
 
@@ -84,7 +85,7 @@ module Fuzz
   #
   # 「Spinel のバグ候補」を、既知のバグで説明できるかを確かめる。
   # バグを真似るようにプログラムを書き換えて Lean(spinel) で評価し、それが Spinel の結果と一致したら
-  # そのバグとみなす（書き換えはモデルの外の、診断のための道具。証明とは関係しない）。
+  # そのバグとみなす（書き換えは意味論の外にある、診断のための道具。証明とは関係しない）。
   KNOWN_BUGS = [
     { id: "call-args-right-to-left", transforms: %i[rtl_calls],
       report: "reports/2026-11-29-call-argument-evaluation-order.md" },
@@ -194,7 +195,7 @@ module Fuzz
     end
   end
 
-  # ---- 生成器の AST → Lean の JSON（harness/ast.rb と同じ形） ----
+  # ---- プログラム生成器の AST → Lean の JSON（harness/ast.rb と同じ形） ----
 
   def json_expr(e)
     case e[0]
@@ -340,7 +341,7 @@ module Fuzz
     cands
   end
 
-  def shrink(prog, sig, dir, jobs, budget: 400)
+  def shrink(prog, class_key, dir, jobs, budget: 400)
     FileUtils.mkdir_p(dir)
     seen = {}
     tries = 0
@@ -354,7 +355,7 @@ module Fuzz
         ok = parallel_map(batch, jobs) do |c, i|
           seen[render(c)] = true
           _, v, = execute(c, dir, "shrink-#{i}")
-          v.sig == sig
+          v.class_key == class_key
         end
         idx = ok.index(true)
         if idx
@@ -421,14 +422,14 @@ if $PROGRAM_NAME == __FILE__
 
     puts format("%-21s %s:%d  %s  %s", v.name.upcase, opts[:seed], i, v.detail, src.delete_prefix("#{ROOT}/"))
     Fuzz.describe(r).each { puts "    #{_1}" }
-    next unless opts[:shrink] && v.kind == :finding && !shrunk.key?(v.sig)
+    next unless opts[:shrink] && v.kind == :finding && !shrunk.key?(v.class_key)
 
-    small, tries = Fuzz.shrink(progs[k], v.sig, File.join(ROOT, "build", "fuzz", "shrink"), opts[:jobs])
+    small, tries = Fuzz.shrink(progs[k], v.class_key, File.join(ROOT, "build", "fuzz", "shrink"), opts[:jobs])
     sr, = Fuzz.execute(small, File.join(ROOT, "build", "fuzz", "shrink"), "final")
     out = File.join(findings_dir, "#{v.name}-#{opts[:seed]}-#{i}.rb")
     header = ["# fuzz: #{v.name} (#{v.category})", "# seed #{opts[:seed]}:#{i}, #{tries} 回の試行で縮小", *Fuzz.describe(sr).map { "#   #{_1}" }]
     File.write(out, header.join("\n") + "\n" + Fuzz.render(small))
-    shrunk[v.sig] = out
+    shrunk[v.class_key] = out
     puts "    shrunk (#{tries} tries) -> #{out.delete_prefix("#{ROOT}/")}"
     Fuzz.render(small).each_line { puts "      | #{_1}" }
   end

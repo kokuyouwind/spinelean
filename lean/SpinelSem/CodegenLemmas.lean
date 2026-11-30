@@ -5,7 +5,7 @@ namespace SpinelSem.DSL
 open SpinelSem (IntMode Methods St eval evalLit evalBinOp intBinOp liftE inInt64)
 
 /-!
-# 生成器の正しさのための補題（主張に依存しない部分）
+# コード生成器の正しさのための補題（主張に依存しない部分）
 
 式のレベルで「生成した Ruby の式を評価すると、モデルの値になる」ことを、
 CRuby / Spinel の両モードでまとめて示す。モードごとの違いは `chkM` に閉じ込める。
