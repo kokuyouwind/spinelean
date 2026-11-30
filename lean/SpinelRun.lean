@@ -72,6 +72,13 @@ partial def decodeExpr (j : Json) : Except String Expr := do
       (← (← arr j "params").toList.mapM (·.getStr?)) (← (← arr j "locals").toList.mapM (·.getStr?))
       (← decodeExpr (← field j "body")))
   | "yield" => pure (.yield (← (← arr j "args").toList.mapM decodeExpr))
+  | "block_given" => pure .blockGiven
+  | "next" => pure (.next (← decodeExpr (← field j "value")))
+  | "break" => pure (.brk (← decodeExpr (← field j "value")))
+  | "call_block" =>
+    pure (.callBlock (← str j "name") (← (← arr j "args").toList.mapM decodeExpr)
+      (← (← arr j "params").toList.mapM (·.getStr?)) (← (← arr j "locals").toList.mapM (·.getStr?))
+      (← decodeExpr (← field j "body")))
   | "float" =>
     let ms ← str j "m"
     let es ← str j "e"
@@ -132,6 +139,12 @@ partial def encodeExpr : Expr → Json
       ("locals", Json.arr (ls.map Json.str).toArray), ("body", encodeExpr body)]
   | .yield args => Json.mkObj [("t", "yield"), ("args", Json.arr (args.map encodeExpr).toArray)]
   | .float m e => Json.mkObj [("t", "float"), ("m", toString m), ("e", toString e)]
+  | .blockGiven => Json.mkObj [("t", "block_given")]
+  | .next e => Json.mkObj [("t", "next"), ("value", encodeExpr e)]
+  | .brk e => Json.mkObj [("t", "break"), ("value", encodeExpr e)]
+  | .callBlock f args ps ls body => Json.mkObj [("t", "call_block"), ("name", f),
+      ("args", Json.arr (args.map encodeExpr).toArray), ("params", Json.arr (ps.map Json.str).toArray),
+      ("locals", Json.arr (ls.map Json.str).toArray), ("body", encodeExpr body)]
 
 def encodeDef (m : MethodDef) : Json :=
   Json.mkObj [("t", "def"), ("name", m.name), ("params", Json.arr (m.params.map Json.str).toArray),
@@ -185,6 +198,11 @@ partial def exprToLean : Expr → String
     s!"(.sendBlock {exprToLean r} {leanStr f} [{", ".intercalate (args.map exprToLean)}] [{", ".intercalate (ps.map leanStr)}] [{", ".intercalate (ls.map leanStr)}] {exprToLean body})"
   | .yield args => s!"(.yield [{", ".intercalate (args.map exprToLean)}])"
   | .float m e => s!"(.float {m} {leanInt e})"
+  | .blockGiven => ".blockGiven"
+  | .next e => s!"(.next {exprToLean e})"
+  | .brk e => s!"(.brk {exprToLean e})"
+  | .callBlock f args ps ls body =>
+    s!"(.callBlock {leanStr f} [{", ".intercalate (args.map exprToLean)}] [{", ".intercalate (ps.map leanStr)}] [{", ".intercalate (ls.map leanStr)}] {exprToLean body})"
 
 /-! ## AST → 読める Lean のコード（`RubyM` の do 記法）
 
@@ -233,6 +251,11 @@ partial def exprCode (lv : Nat) : Expr → Except String String
     pure s!"sendBlock call {← liftCode lv r} {leanStr f} {← argsCode lv args} (blockM [{", ".intercalate (ps.map leanStr)}] [{", ".intercalate (ls.map leanStr)}] (do\n{← blockCode (lv + 1) body}{indent lv}))"
   | .yield args => do pure s!"yieldM {← argsCode lv args}"
   | .float m e => pure s!"floatLitM {m} {leanInt e}"
+  | .blockGiven => pure "blockGivenM"
+  | .next e => do pure s!"nextM {← liftCode lv e}"
+  | .brk e => do pure s!"breakM {← liftCode lv e}"
+  | .callBlock f args ps ls body => do
+    pure s!"callBlockM call {leanStr f} {← argsCode lv args} (blockM [{", ".intercalate (ps.map leanStr)}] [{", ".intercalate (ls.map leanStr)}] (do\n{← blockCode (lv + 1) body}{indent lv}))"
   | .ite c t e => do
     pure s!"(if (← {← exprCode lv c}).truthy then (do {← exprCode lv t}) else (do {← exprCode lv e}))"
   | .seq _ _ => throw "lean-code: `a; b` in expression position is not supported"
@@ -455,3 +478,6 @@ def main (args : List String) : IO UInt32 := do
   | some (.exc cls msg) => IO.eprintln s!"spinel-sem: {msg} ({cls})"; return 1
   | some .outOfFuel => IO.eprintln "spinel-sem: out of fuel (LeanOutOfFuel)"; return 3
   | some (.outOfModel why) => IO.eprintln s!"spinel-sem: {why} (LeanOutOfModel)"; return 3
+  -- ブロックか while の外まで出た next / break（BalasRuby のプログラムでは起きない。Prism が構文エラーにする）
+  | some (.next _) | some (.brk _) | some (.brkOut _ _) =>
+    IO.eprintln "spinel-sem: next/break outside a block or loop (LeanOutOfModel)"; return 3

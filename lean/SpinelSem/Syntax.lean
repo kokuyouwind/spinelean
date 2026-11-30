@@ -13,6 +13,7 @@ Integer・true/false・nil・ローカル変数・if・メソッド定義と再�
 initialize の外でのインスタンス変数の代入）、Array（リテラルと組み込みのメソッド）、外に出ないブロック（`each`・`map`・`times`）を足した。
 段階5（docs/decisions/2026-11-30-yield.md）で、ユーザー定義のメソッドにブロックを渡すことと `yield` を足した。
 段階6（docs/decisions/2026-11-30-float.md）で Float のリテラルを足した（演算は既存の `binop`・`neg`・`send`）。
+段階7（docs/decisions/2026-11-30-block-control.md）で `block_given?`・`next`・`break`・トップレベルのメソッドへのブロックを足した。
 
 Ruby の演算子はすべてメソッド呼び出しだが、このサブセットでは組み込みの二項演算として扱う
 （ユーザーが Integer#+ などを再定義することはサブセットに含めない）。
@@ -86,6 +87,16 @@ inductive Expr where
   評価器が正しく丸めて倍精度にする（`floatLit`）。負のリテラル `-1.5` は `.neg (.float 15 (-1))`。段階6
   （docs/decisions/2026-11-30-float.md） -/
   | float : Nat → Int → Expr
+  /-- `block_given?`: いまのメソッドにブロックが渡されたか。段階7（docs/decisions/2026-11-30-block-control.md） -/
+  | blockGiven : Expr
+  /-- `next e`（`next` だけなら `e = nil`）: いちばん内側のブロックの本体を値 e で終える。while の中なら次の繰り返しへ。段階7 -/
+  | next : Expr → Expr
+  /-- `break e`（`break` だけなら `e = nil`）: いちばん内側のブロックを渡した呼び出しを値 e で終える。while の中なら
+  while を値 e で終える。段階7 -/
+  | brk : Expr → Expr
+  /-- レシーバなしの、トップレベルのメソッドへのブロックつきの呼び出し `f(args) { |ps| body }`。段階7
+  （`ps`・`ls` は `sendBlock` と同じ） -/
+  | callBlock : String → List Expr → List String → List String → Expr → Expr
   deriving Repr, Inhabited
 
 /-- トップレベルで定義するメソッド。 -/

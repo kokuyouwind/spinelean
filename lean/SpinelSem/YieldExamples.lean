@@ -249,7 +249,7 @@ theorem bag_each_no_block (b k : Nat) (y : Value) (ys : List Value) (c : Ctx) (s
     simp only [RubyM.bind_run, var_run, ivar_run_of (st := { st with env := E }) "@items" hcur, bindO_ok, dispatch_array, hit, hi0,
       liftE_ok, binop_run, evalBinOp_lt,
       arr_size_run (st := { st with env := E }) rfl ha, arr_index_run (st := { st with env := E }) rfl ha]
-    simp [rubym, Env.lookup_cons, evalBinOp_lt, yieldM, yieldO, List.lookup, blockMarker, E, selfKey]
+    simp [rubym, Env.lookup_cons, evalBinOp_lt, yieldM, yieldO, List.lookup, blockMarker, E, selfKey, noBlockError]
   exact ⟨_, table_call_error (m := { name := methodKey "Bag" "each", params := [selfKey], body := Bag.Bag.«each».body })
     rfl rfl hb⟩
 

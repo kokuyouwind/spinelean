@@ -143,6 +143,14 @@ inductive Error where
   | exc : String → String → Error
   | outOfFuel : Error
   | outOfModel : String → Error
+  /-- `next v` が、いちばん内側のブロック（か while）まで伝わっているところ（段階7。docs/decisions/2026-11-30-block-control.md）。
+  BalasRuby のプログラム（ブロックか while の外の `next` は Prism が構文エラーにする）では、外まで出てこない -/
+  | next : Value → Error
+  /-- `break v` が、いちばん内側のブロック（か while）まで伝わっているところ（段階7） -/
+  | brk : Value → Error
+  /-- `yield` で呼ばれたブロックの `break v` が、ブロックを渡した呼び出し（`callBlockO`）まで伝わっているところ（段階7）。
+  `d` は、ブロックを渡した呼び出しの直前の `frames` の長さ（どの呼び出しで止まるかの印） -/
+  | brkOut : Nat → Value → Error
   deriving Repr, DecidableEq, Inhabited
 
 def int64Min : Int := -9223372036854775808
@@ -716,11 +724,37 @@ def restoreVars (saved : Env) : List String → Env → Env
        | some v => env.set x v
        | none => env.filter (·.1 != x))
 
+/-- ブロックの本体（か while の本体）の結果 `x` を場合分けする（段階7）: 正常に終わったか `next v` なら `k v`、
+`break v` なら `kb v`、それ以外の失敗はそのまま。 -/
+def handleO (x : Outcome Value) (k kb : Value → St → Outcome Value) : Outcome Value :=
+  match x with
+  | (.ok v, s) => k v s
+  | (.error (.next v), s) => k v s
+  | (.error (.brk v), s) => kb v s
+  | (.error e, s) => (.error e, s)
+
+@[simp] theorem handleO_ok (v : Value) (s : St) (k kb : Value → St → Outcome Value) : handleO (.ok v, s) k kb = k v s := rfl
+@[simp] theorem handleO_next (v : Value) (s : St) (k kb : Value → St → Outcome Value) :
+    handleO (.error (.next v), s) k kb = k v s := rfl
+@[simp] theorem handleO_brk (v : Value) (s : St) (k kb : Value → St → Outcome Value) :
+    handleO (.error (.brk v), s) k kb = kb v s := rfl
+@[simp] theorem handleO_exc (c m : String) (s : St) (k kb : Value → St → Outcome Value) :
+    handleO (.error (.exc c m), s) k kb = (.error (.exc c m), s) := rfl
+@[simp] theorem handleO_outOfFuel (s : St) (k kb : Value → St → Outcome Value) :
+    handleO (.error .outOfFuel, s) k kb = (.error .outOfFuel, s) := rfl
+@[simp] theorem handleO_outOfModel (m : String) (s : St) (k kb : Value → St → Outcome Value) :
+    handleO (.error (.outOfModel m), s) k kb = (.error (.outOfModel m), s) := rfl
+@[simp] theorem handleO_brkOut (d : Nat) (v : Value) (s : St) (k kb : Value → St → Outcome Value) :
+    handleO (.error (.brkOut d v), s) k kb = (.error (.brkOut d v), s) := rfl
+
 /-- ブロックを1回呼ぶ。引数を束縛して本体 `run` を実行し、ブロックの中だけの変数を戻す。
-引数が2つ以上のブロックは、配列の分解（`|a, b|`）が絡むので意味論の対象外。 -/
+引数が2つ以上のブロックは、配列の分解（`|a, b|`）が絡むので意味論の対象外。
+本体の `next v` は値 v で本体を終え、`break v` は変数を戻してから外（`blockSendO`）に伝える（段階7）。 -/
 def blockO (ps ls : List String) (run : St → Outcome Value) (ws : List Value) (st : St) : Outcome Value :=
   if ps.length ≤ 1 then
-    bindO (run { st with env := bindParams st.env ps ws }) (fun v st' => (.ok v, { st' with env := restoreVars st.env ls st'.env }))
+    handleO (run { st with env := bindParams st.env ps ws })
+      (fun v st' => (.ok v, { st' with env := restoreVars st.env ls st'.env }))
+      (fun v st' => (.error (.brk v), { st' with env := restoreVars st.env ls st'.env }))
   else (.error (.outOfModel "a block with two or more parameters"), st)
 
 /-- 繰り返しでブロックに渡す次の値（`i` 回目）。なければ繰り返しを終える。 -/
@@ -742,6 +776,23 @@ def arrNext (a : Nat) (i : Nat) (st : St) : Option Value :=
 /-- `n.times` の `i` 回目。 -/
 def timesNext (n : Int) (i : Nat) (_ : St) : Option Value := if (i : Int) < n then some (.int i) else none
 
+/-- 繰り返しの結果 `x` が正常なら `k` に続け、ブロックの `break v` なら値 v で終える（段階7）。 -/
+def catchBrkO (x : Outcome α) (k : α → St → Outcome Value) : Outcome Value :=
+  match x with
+  | (.ok a, s) => k a s
+  | (.error (.brk v), s) => (.ok v, s)
+  | (.error e, s) => (.error e, s)
+
+@[simp] theorem catchBrkO_ok (a : α) (s : St) (k : α → St → Outcome Value) : catchBrkO (.ok a, s) k = k a s := rfl
+@[simp] theorem catchBrkO_brk (v : Value) (s : St) (k : α → St → Outcome Value) :
+    catchBrkO (.error (.brk v), s) k = (.ok v, s) := rfl
+@[simp] theorem catchBrkO_exc (c m : String) (s : St) (k : α → St → Outcome Value) :
+    catchBrkO (.error (.exc c m), s) k = (.error (.exc c m), s) := rfl
+@[simp] theorem catchBrkO_outOfFuel (s : St) (k : α → St → Outcome Value) :
+    catchBrkO (.error .outOfFuel, s) k = (.error .outOfFuel, s) := rfl
+@[simp] theorem catchBrkO_outOfModel (m : String) (s : St) (k : α → St → Outcome Value) :
+    catchBrkO (.error (.outOfModel m), s) k = (.error (.outOfModel m), s) := rfl
+
 /-- ブロックつきの組み込みメソッド（段階4）。`bound` は繰り返しの上限（尽きたら fuel 切れ）。
 - `ary.each { |x| ... }`: 要素ごとにブロックを呼び、`ary` を返す
 - `ary.map { |x| ... }`: ブロックの値を集めた新しい配列を返す
@@ -749,9 +800,9 @@ def timesNext (n : Int) (i : Nat) (_ : St) : Option Value := if (i : Int) < n th
 def blockSendO (blk : List Value → St → Outcome Value) (bound : Nat) (v : Value) (f : String) (vs : List Value)
     (st : St) : Outcome Value :=
   match v, f, vs with
-  | .ref "Array" a, "each", [] => bindO (blockLoop blk (arrNext a) 0 bound st) (fun _ st' => (.ok v, st'))
-  | .ref "Array" a, "map", [] => bindO (blockLoop blk (arrNext a) 0 bound st) (fun ws st' => allocO "Array" (.arr ws) st')
-  | .int n, "times", [] => bindO (blockLoop blk (timesNext n) 0 bound st) (fun _ st' => (.ok v, st'))
+  | .ref "Array" a, "each", [] => catchBrkO (blockLoop blk (arrNext a) 0 bound st) (fun _ st' => (.ok v, st'))
+  | .ref "Array" a, "map", [] => catchBrkO (blockLoop blk (arrNext a) 0 bound st) (fun ws st' => allocO "Array" (.arr ws) st')
+  | .int n, "times", [] => catchBrkO (blockLoop blk (timesNext n) 0 bound st) (fun _ st' => (.ok v, st'))
   | v, f, vs => (.error (.outOfModel s!"{v.className}#{f} with a block and {vs.length} argument(s) is not in the semantics"), st)
 
 /-! ## yield（段階5。docs/decisions/2026-11-30-yield.md）
@@ -796,17 +847,24 @@ def yieldBlkO (ps ls : List String) (run : St → Outcome Value) (ws : List Valu
   match st.frames with
   | [] => (.error danglingError, st)
   | E :: F =>
-    bindO (run { st with env := bindParams E ps (yieldArgs ps ws st.heap), frames := F })
+    handleO (run { st with env := bindParams E ps (yieldArgs ps ws st.heap), frames := F })
       (fun v s => (.ok v, { s with env := st.env, frames := restoreVars E ls s.env :: s.frames }))
+      (fun v s => (.error (.brkOut F.length v), { s with env := st.env, frames := restoreVars E ls s.env :: s.frames }))
+
+/-- ブロックを渡した呼び出しから値 `v` で戻る: 積んだ（ブロックが書き換えたかもしれない）呼び出し元の変数を戻す。 -/
+def popFrameO (v : Value) (s : St) : Outcome Value :=
+  match s.frames with
+  | E :: F => (.ok v, { s with env := E, frames := F })
+  | [] => (.error danglingError, s)
 
 /-- ブロックを渡してメソッドを呼ぶ（`inv` がメソッドの呼び出し）。呼んでいる間は呼び出し元のローカル変数を
-`frames` に積み、戻ったら（ブロックが書き換えたかもしれない）積んだ変数を呼び出し元の変数にする。 -/
+`frames` に積み、戻ったら（ブロックが書き換えたかもしれない）積んだ変数を呼び出し元の変数にする。
+ブロックの `break v` は、`yieldBlkO` が `brkOut d v`（`d` はブロックの中の `frames` の長さ）にして伝える。`d` がこの呼び出しの直前の
+`frames` の長さと同じなら、このブロックを渡した呼び出しなので、値 v で戻る（段階7）。 -/
 def callBlockO (inv : St → Outcome Value) (st : St) : Outcome Value :=
   match inv { st with frames := st.env :: st.frames } with
-  | (.ok v, s) =>
-    match s.frames with
-    | E :: F => (.ok v, { s with env := E, frames := F })
-    | [] => (.error danglingError, s)
+  | (.ok v, s) => popFrameO v s
+  | (.error (.brkOut d v), s) => if d = st.frames.length then popFrameO v s else (.error (.brkOut d v), s)
   | (.error e, s) => (.error e, s)
 
 /-- ブロックつきの呼び出し `v.f(vs) { ... }`。ユーザー定義のクラスのオブジェクトなら、ブロックを渡してメソッド `C#f` を呼ぶ
@@ -866,6 +924,8 @@ def eval (mode : IntMode) (ms : Methods) : Nat → Expr → St → (blk : Option
       if vc.truthy then
         match eval mode ms fuel b st1 blk with
         | (.ok _, st2) => eval mode ms fuel (.whileLoop c b) st2 blk
+        | (.error (.next _), st2) => eval mode ms fuel (.whileLoop c b) st2 blk
+        | (.error (.brk v), st2) => (.ok v, st2)
         | r => r
       else (.ok .nil, st1)
     | r => r
@@ -911,6 +971,22 @@ def eval (mode : IntMode) (ms : Methods) : Nat → Expr → St → (blk : Option
   | fuel + 1, .yield args, st, blk =>
     match evalArgs mode ms fuel args st blk with
     | (.ok vs, st1) => yieldO blk vs st1
+    | (.error e, st1) => (.error e, st1)
+  | _ + 1, .blockGiven, st, _ => (.ok (.bool (List.lookup blockMarker st.env).isSome), st)
+  | fuel + 1, .next e, st, blk =>
+    match eval mode ms fuel e st blk with
+    | (.ok v, st') => (.error (.next v), st')
+    | r => r
+  | fuel + 1, .brk e, st, blk =>
+    match eval mode ms fuel e st blk with
+    | (.ok v, st') => (.error (.brk v), st')
+    | r => r
+  | fuel + 1, .callBlock f args ps ls body, st, blk =>
+    match evalArgs mode ms fuel args st blk with
+    | (.ok vs, st1) =>
+      callBlockO (invokeO mode ms
+        (fun m s' => eval mode ms fuel m.body s' (some (yieldBlkO ps ls (fun s'' => eval mode ms fuel body s'' blk))))
+        (blockName f) vs) st1
     | (.error e, st1) => (.error e, st1)
 
 /-- 引数を左から順に評価する。 -/
@@ -992,6 +1068,9 @@ def Expr.hasIvarSet : Expr → Bool
   | .call _ args | .puts args | .interp args | .new _ args | .arr args | .yield args => Expr.hasIvarSetList args
   | .send r _ args => r.hasIvarSet || Expr.hasIvarSetList args
   | .sendBlock r _ args _ _ body => r.hasIvarSet || Expr.hasIvarSetList args || body.hasIvarSet
+  | .blockGiven => false
+  | .next e | .brk e => e.hasIvarSet
+  | .callBlock _ args _ _ body => Expr.hasIvarSetList args || body.hasIvarSet
 
 def Expr.hasIvarSetList : List Expr → Bool
   | [] => false
@@ -1053,6 +1132,9 @@ def Expr.hasWhile : Expr → Bool
   | .whileLoop _ _ => true
   -- ブロックつきの繰り返し（each など）も、Spinel の Bignum への昇格では while と同じに扱う（段階4）
   | .sendBlock _ _ _ _ _ _ => true
+  | .callBlock _ _ _ _ _ => true
+  | .blockGiven => false
+  | .next e | .brk e => e.hasWhile
 
 def Expr.hasWhileList : List Expr → Bool
   | [] => false

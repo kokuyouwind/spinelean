@@ -29,7 +29,7 @@ theorem sendBlock_obj (call : Callee) (cls : String) (fs : List (String × Value
 theorem callBlockO_ok {inv : St → Outcome Value} {st s : St} {v : Value} {E : Env} {F : List Env}
     (h : inv { st with frames := st.env :: st.frames } = (.ok v, s)) (hs : s.frames = E :: F) :
     callBlockO inv st = (.ok v, { s with env := E, frames := F }) := by
-  simp [callBlockO, h, hs]
+  simp [callBlockO, popFrameO, h, hs]
 
 /-- ブロックを渡してメソッド `g` を呼ぶ: 本体を、引数と `blockMarker` を入れたローカル変数で実行し、
 成功したらローカル変数だけを元に戻す。 -/
@@ -51,8 +51,9 @@ theorem yieldM_run {c : Ctx} {y : Blk} (hc : c.blk = some y) {st : St} {u : Valu
 theorem yieldBlkO_cons {ps ls : List String} {run : St → Outcome Value} {ws : List Value} {st : St} {E : Env}
     {F : List Env} (h : st.frames = E :: F) :
     yieldBlkO ps ls run ws st =
-      bindO (run { st with env := bindParams E ps (yieldArgs ps ws st.heap), frames := F })
-        (fun v s => (.ok v, { s with env := st.env, frames := restoreVars E ls s.env :: s.frames })) := by
+      handleO (run { st with env := bindParams E ps (yieldArgs ps ws st.heap), frames := F })
+        (fun v s => (.ok v, { s with env := st.env, frames := restoreVars E ls s.env :: s.frames }))
+        (fun v s => (.error (.brkOut F.length v), { s with env := st.env, frames := restoreVars E ls s.env :: s.frames })) := by
   simp [yieldBlkO, h]
 
 /-! ## ローカル変数の表（`List.lookup` の形。`yield` の印 `blockMarker` を見るため） -/

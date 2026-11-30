@@ -129,11 +129,14 @@ def whileLoop (cond body : RubyM Value) (c : Ctx) : Nat → St → Outcome Value
       if vc.truthy then
         match body c st1 with
         | (.ok _, st2) => whileLoop cond body c i st2
+        | (.error (.next _), st2) => whileLoop cond body c i st2
+        | (.error (.brk v), st2) => (.ok v, st2)
         | (.error e, st2) => (.error e, st2)
       else (.ok .nil, st1)
     | (.error e, st1) => (.error e, st1)
 
-/-- `while cond do body end`。値は nil。繰り返しの上限は文脈の fuel。 -/
+/-- `while cond do body end`。値は nil（`break v` で抜けたら v）。本体の `next` は次の繰り返しへ（段階7）。
+繰り返しの上限は文脈の fuel。 -/
 def whileM (cond body : RubyM Value) : RubyM Value := fun c st => whileLoop cond body c c.fuel st
 
 /-- メソッドの呼び出し先: メソッド名と引数の値から、呼び出しの結果。 -/
@@ -171,6 +174,20 @@ def sendBlock (call : Callee) (v : Value) (f : String) (vs : List Value) (blk : 
 /-- `yield(vs)`: いまのメソッドに渡されたブロックを呼ぶ（なければ LocalJumpError）。段階5 -/
 def yieldM (vs : List Value) : RubyM Value := fun c st => yieldO c.blk vs st
 
+/-- `block_given?`: いまのメソッドにブロックが渡されたか。段階7 -/
+def blockGivenM : RubyM Value := fun _ st => (.ok (.bool (List.lookup blockMarker st.env).isSome), st)
+
+/-- `next v`: いちばん内側のブロックの本体を値 v で終える（while の中なら次の繰り返しへ）。段階7 -/
+def nextM (v : Value) : RubyM Value := RubyM.throw (.next v)
+
+/-- `break v`: いちばん内側のブロックを渡した呼び出し（か while）を値 v で終える。段階7 -/
+def breakM (v : Value) : RubyM Value := RubyM.throw (.brk v)
+
+/-- トップレベルのメソッドへのブロックつきの呼び出し `f(vs) { ... }`（呼び出し先 `call` に、`yield` で呼ばれる形のブロックを
+文脈の `blk` に入れて渡す）。段階7 -/
+def callBlockM (call : Callee) (f : String) (vs : List Value) (blk : Block) : RubyM Value := fun c st =>
+  callBlockO (call (blockName f) vs { c with blk := some (yieldBlkO blk.ps blk.ls (blk.body c)) }) st
+
 /-! ## 翻訳: Ruby の AST → RubyM の Lean のコード -/
 
 mutual
@@ -200,6 +217,11 @@ def denote (call : Callee) : Expr → RubyM Value
     sendBlock call (← denote call r) f (← denoteArgs call args) (blockM ps ls (denote call body))
   | .yield args => do yieldM (← denoteArgs call args)
   | .float m e => floatLitM m e
+  | .blockGiven => blockGivenM
+  | .next e => do nextM (← denote call e)
+  | .brk e => do breakM (← denote call e)
+  | .callBlock f args ps ls body => do
+    callBlockM call f (← denoteArgs call args) (blockM ps ls (denote call body))
 
 /-- 引数を左から順に翻訳する。 -/
 def denoteArgs (call : Callee) : List Expr → RubyM (List Value)
