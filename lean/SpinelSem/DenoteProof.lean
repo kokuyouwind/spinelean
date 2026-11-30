@@ -250,7 +250,7 @@ theorem invokeO_congr {mode : IntMode} {ms : Methods} {run run' : MethodDef → 
   | none =>
     rw [hf] at h
     simp only at h ⊢
-    cases hb : blockTarget? f with
+    cases hb : blockTarget? ms f with
     | none => rfl
     | some g =>
       rw [hb] at h
@@ -277,7 +277,7 @@ theorem invokeO_eventually {mode : IntMode} {ms : Methods} {run : MethodDef → 
   | none =>
     rw [hf] at h
     simp only at h ⊢
-    cases hb : blockTarget? f with
+    cases hb : blockTarget? ms f with
     | none => exact Eventually.of fun _ => rfl
     | some g =>
       rw [hb] at h

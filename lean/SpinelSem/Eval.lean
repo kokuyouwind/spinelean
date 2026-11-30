@@ -535,9 +535,10 @@ def blockMarker : String := "%block"
 /-- ブロックを渡してメソッド `g` を呼ぶときに、呼び出し先として使う名前（段階5。`&` は Ruby のメソッド名に入らない）。 -/
 def blockName (g : String) : String := g ++ "&"
 
-/-- `blockName g` から `g` を取り出す。 -/
-def blockTarget? (f : String) : Option String :=
-  if f.endsWith "&" then some (String.ofList f.toList.dropLast) else none
+/-- 名前 `f` が `blockName g` の形で、`g` がメソッド表にあれば、その `g`。
+（文字列を分解せずに、メソッド表の名前と比べる。`rfl` で計算できるようにするため） -/
+def blockTarget? (ms : Methods) (f : String) : Option String :=
+  (List.find? (fun (m : MethodDef) => blockName m.name == f) ms).map (·.name)
 
 /-- ブロックを渡してメソッド `g` を呼ぶ（段階5）。本体のローカル変数に `blockMarker` を足し、呼び出しの後は
 ローカル変数だけを元に戻す（呼び出し元の変数を積んだ `frames` は、`callBlockO` が戻す）。 -/
@@ -560,7 +561,7 @@ def invokeO (mode : IntMode) (ms : Methods) (run : MethodDef → St → Outcome 
     (st : St) : Outcome Value :=
   match ms.find? f with
   | none =>
-    match blockTarget? f with
+    match blockTarget? ms f with
     | some g => invokeBlockO mode ms run g vs st
     | none => (.error (missingMethod mode f), st)
   | some m =>
