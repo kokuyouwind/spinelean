@@ -26,6 +26,8 @@
 | `Examples.fib_denotes` | GenFn で書いた2回の再帰の fib のモデルが、どんな n でも素朴な `fibSpec n` という値を持つ |
 | `Examples.fib_codegen_cruby` / `fib_codegen_spinel` | 生成した fib は CRuby モードでどんな n でも、Spinel モードで n ≤ 92 なら `fibSpec n` を出力する |
 | `Examples.gcd_denotes` / `gcd_codegen_cruby` / `gcd_codegen_spinel` | GenFn で書いたユークリッドの互除法（`/ %` を使う一般の再帰）。非負の a, b でモデルは `Nat.gcd a b` で、生成した gcd は CRuby モードで、int64 に収まれば Spinel モードでもそれを出力する |
+| **`gen_codegen_correct : GenCodegenCorrect`** | 統一版の主要定理（`GenFn`、モードを引数にした形）。`Denotes` かつモード `m` の範囲の制限に収まる（`InRangeIn`。CRuby は常に真、Spinel は `InRange`）なら、`m` で評価すると v を出力して正常終了する。上の `gen_codegen_correct_cruby` / `_spinel` はこの系 |
+| **`gen_codegen_exact : GenCodegenExact`** | 統一版の境界の定理。入力と本体のリテラルが int64 に収まるとき、制限に収まるなら v を出力、収まらないなら出力なしの `RangeError`。CRuby は常に前者、Spinel は `InRange` で分かれる（モデルの上での話） |
 | **`gen_codegen_range_error_spinel : GenCodegenRangeErrorSpinel`** | 範囲外の定理。CRuby モードのモデルが値を持つのに途中の値が int64 に収まらない（`InRange` でない）なら、入力と本体のリテラルが int64 に収まる限り、Spinel モードでは何も出力せずに `RangeError` で止まる |
 | `GExpr.raise_toExpr` / `GenFn.raise_body` / `GenFn.runProgram_raises` / `GenFn.denoteChecked_inInt64` ほか | 上の証明の部品（`GenRangeError.lean`） |
 | `Examples.fib_not_inRange` / `fib_codegen_spinel_overflow` | 93 ≤ n なら fib は InRange でなく、生成した fib は Spinel モードで出力なしの RangeError で止まる（`fibSpec 93` はカーネルで計算） |
@@ -33,6 +35,7 @@
 
 主張は `Correct.lean`（`docs/decisions/2026-11-29-codegen-theorem-statement.md`、
 `docs/decisions/2026-11-29-general-recursion-dsl.md`）。`RecFn` の2本と `GenFn` の3本（範囲外の定理を含む）は凍結済み（`docs/decisions/2026-11-29-freeze-gen-theorems.md`）。
+統一版の2本（`GenCodegenCorrect` / `GenCodegenExact`）は、この3本を弱めずに含む形で 2026-11-30 に足した（`docs/decisions/2026-11-30-unify-gen-theorems.md`）。
 
 `GenFn` のモデル（`GenFn.denoteM`）は深さの上限つきの部分関数で、DSL の小さなインタプリタ。
 モデルそのものが意図どおりかは、具体的な関数ごとに素朴な Lean の関数との一致を証明して確かめる（今は fib と gcd）。

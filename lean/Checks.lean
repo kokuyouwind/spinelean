@@ -16,6 +16,8 @@ import SpinelSem
 #print axioms SpinelSem.DSL.IExpr.denoteM_cruby
 
 -- 主要定理（Correct.lean の主張）
+#print axioms SpinelSem.DSL.gen_codegen_correct
+#print axioms SpinelSem.DSL.gen_codegen_exact
 #print axioms SpinelSem.DSL.codegen_correct_cruby
 #print axioms SpinelSem.DSL.codegen_correct_spinel
 #print axioms SpinelSem.DSL.RecFn.runProgram_correct

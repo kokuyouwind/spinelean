@@ -70,4 +70,37 @@ def GenCodegenRangeErrorSpinel : Prop :=
     ∃ N, ∀ fuel, N ≤ fuel → ∃ msg,
       runProgram .spinel fuel (f.program xs) = { stdout := "", error := some (.exc "RangeError" msg) }
 
+/-! ## モードを引数にした統一版（GenFn）
+
+上の3つ（`GenCodegenCorrectCRuby` / `GenCodegenCorrectSpinel` / `GenCodegenRangeErrorSpinel`）は
+「出力先ごと」に分けた書き方だった。性質で言い直すと次の2つになる。
+`f.InRangeIn m xs` は「モード `m` で範囲の制限に収まる」（CRuby は常に真、Spinel は `InRange`）。
+
+1. `GenCodegenCorrect`: 範囲の制限に収まるなら、どのモードでもモデルの値になる
+2. `GenCodegenExact`: さらに、収まらないときは RangeError で止まる（モードごとの結果が全入力で決まる）
+
+上の3つはここから従う（主張は弱めていない。docs/decisions/2026-11-30-unify-gen-theorems.md）。 -/
+
+/-- **統一版の主要定理（GenFn）**: よい形の `GenFn` のモデルが値 `v` を持ち、モード `m` の範囲の制限に
+収まるなら、生成したプログラムを `m` の意味論で評価すると、`v` を出力して正常終了する。 -/
+def GenCodegenCorrect : Prop :=
+  ∀ (f : GenFn) (xs : List Int) (v : Int) (m : IntMode),
+    f.WF → xs.length = f.params.length → f.Denotes xs v → f.InRangeIn m xs →
+    ∃ N, ∀ fuel, N ≤ fuel →
+      runProgram m fuel (f.program xs) = expected v
+
+/-- 何も出力せずに `RangeError` で止まった。メッセージは問わない（差分テストも正規化して比べる）。 -/
+def IsRangeError (r : RunResult) : Prop :=
+  r.stdout = "" ∧ ∃ msg, r.error = some (.exc "RangeError" msg)
+
+/-- **統一版の境界の定理（GenFn）**: 入力と本体のリテラルが int64 に収まるとき、モード `m` の範囲の制限に
+収まるならモデルの値、収まらないなら `RangeError`。CRuby モードは常に前者、Spinel モードは `InRange` で分かれる。 -/
+def GenCodegenExact : Prop :=
+  ∀ (f : GenFn) (xs : List Int) (v : Int) (m : IntMode),
+    f.WF → xs.length = f.params.length → f.LitsInRange → (∀ x ∈ xs, inInt64 x = true) →
+    f.Denotes xs v →
+    ∃ N, ∀ fuel, N ≤ fuel →
+      (f.InRangeIn m xs → runProgram m fuel (f.program xs) = expected v) ∧
+      (¬ f.InRangeIn m xs → IsRangeError (runProgram m fuel (f.program xs)))
+
 end SpinelSem.DSL

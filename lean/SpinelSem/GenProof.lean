@@ -281,16 +281,25 @@ theorem GenFn.denote_unique (f : GenFn) {xs : List Int} {k k' : Nat} {v w : Int}
 
 /-! ## 主要定理（GenFn） -/
 
-theorem gen_codegen_correct_cruby : GenCodegenCorrectCRuby := by
-  intro f xs v hwf hl ⟨k, hk⟩
-  exact f.runProgram_correct hwf .cruby xs hl (fun _ _ => rfl) hk
+/-- 統一版。モードで場合分けするだけで、中身は `runProgram_correct`。 -/
+theorem gen_codegen_correct : GenCodegenCorrect := by
+  intro f xs v m hwf hl ⟨k, hk⟩ hr
+  cases m with
+  | cruby => exact f.runProgram_correct hwf .cruby xs hl (fun _ _ => rfl) hk
+  | spinel =>
+    obtain ⟨hxs, k', hsome⟩ : f.InRange xs := hr
+    obtain ⟨w, hw⟩ := Option.isSome_iff_exists.mp hsome
+    have hwc : f.denote k' xs = some w := f.denoteM_mono chkM_spinel_cruby k' k' (Nat.le_refl _) hw
+    rw [f.denote_unique hk hwc]
+    have hin : ∀ x ∈ xs, chkM .spinel x = some x := fun x hx => by simp [chkM, chk, hxs x hx]
+    exact f.runProgram_correct hwf .spinel xs hl hin hw
 
-theorem gen_codegen_correct_spinel : GenCodegenCorrectSpinel := by
-  intro f xs v hwf hl ⟨k, hk⟩ ⟨hxs, k', hsome⟩
-  obtain ⟨w, hw⟩ := Option.isSome_iff_exists.mp hsome
-  have hwc : f.denote k' xs = some w := f.denoteM_mono chkM_spinel_cruby k' k' (Nat.le_refl _) hw
-  rw [f.denote_unique hk hwc]
-  have hin : ∀ x ∈ xs, chkM .spinel x = some x := fun x hx => by simp [chkM, chk, hxs x hx]
-  exact f.runProgram_correct hwf .spinel xs hl hin hw
+/-- 統一版の系（CRuby モード）。 -/
+theorem gen_codegen_correct_cruby : GenCodegenCorrectCRuby :=
+  fun f xs v hwf hl hd => gen_codegen_correct f xs v .cruby hwf hl hd trivial
+
+/-- 統一版の系（Spinel モード）。 -/
+theorem gen_codegen_correct_spinel : GenCodegenCorrectSpinel :=
+  fun f xs v hwf hl hd hr => gen_codegen_correct f xs v .spinel hwf hl hd hr
 
 end SpinelSem.DSL
