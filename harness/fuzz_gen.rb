@@ -12,6 +12,15 @@
 #   外から呼ぶときの第1引数は `(e % 5)` にして、深さを 0..4 に抑える
 # - Integer リテラルは int64 に収める（Spinel の Bignum リテラルは意味論の対象外なので作らない）
 #
+# 段階4・5（docs/decisions/2026-11-30-yield.md）で、配列とブロックも作る:
+#
+# - 整数の配列（リテラル・`push`・`size`・`a[(e % n)]`。n は作ったときの長さで、配列は縮まないので範囲内）
+# - ブロックつきの組み込みメソッド（`a.each do |x| ... end`・`(e % 4).times do |i| ... end`・`a.map { |x| e }`）。
+#   ブロックの本体は、外の Integer の変数への代入と puts だけ（ブロックの中だけの変数は作らない）
+# - yield を使うクラス `K`（引数1つのメソッドが、本体の中で `yield(e)` の値を使う）と、
+#   ブロックを渡す呼び出し `k.y0(e) { |y| 代入...; 式 }`。再帰はしない（Spinel がコンパイルしないため）。
+#   呼び出しは文の直下（代入の右辺か puts の引数）にだけ置き、外の変数の読み書きの順番に頼らない
+#
 # プログラムは小さな AST（配列）で持ち、shrink もこの AST の上で行う。
 # Ruby ソースへの変換は `render`。全部の部分式を括弧で囲み、優先順位に頼らない。
 
@@ -33,8 +42,12 @@ module Fuzz
   #   [:bin, op, a, b] [:neg, a] [:if, c, t, e] [:call, name, [args]]
   #   [:assign, name, e]                      … 文（メソッド本体とトップレベル）
   #   [:puts, e] [:ifputs, c, e]               … トップレベルの文
+  #   [:arr, [es]] [:size, a] [:index, a, e, n] [:map, a, x, e] [:new, cls] [:yield, e]
+  #   [:bcall, recv, name, [args], y, [文..., 式]]   … ブロックつきの呼び出し（クラス K のメソッド）
+  #   [:push, a, e] [:each, a, x, [文...]] [:times, e, i, [文...]]   … トップレベルの文
   # メソッド: { name:, params: [..], ret: :int|:bool, rec:, body: [文..., 式] }
-  # プログラム: { methods: [...], stmts: [...] }
+  # クラス: { name: "K", methods: [{ name:, params: ["p0"], ret: :int, rec: false, body: [文..., 式] }] }
+  # プログラム: { methods: [...], klass: クラス or nil, stmts: [...] }
 
   class Gen
     def initialize(rng, max_depth: 3)
@@ -45,10 +58,16 @@ module Fuzz
     def program
       methods = []
       @rng.rand(0..3).times { |i| methods << gen_method("m#{i}", methods) }
+      @blocks = chance(0.5)
+      @fresh = 0
+      klass = @blocks && chance(0.6) ? gen_class : nil
       scope = {}
-      stmts = Array.new(@rng.rand(1..5)) { top_stmt(methods, scope) }
-      stmts << [:puts, expr(:int, @max_depth, { methods:, scope: })] unless stmts.any? { _1[0] != :assign }
-      { methods:, stmts: }
+      stmts = []
+      stmts << [:assign, "k", [:new, klass[:name]]] if klass
+      scope["k"] = :obj if klass
+      @rng.rand(@blocks ? 2..7 : 1..5).times { stmts << top_stmt(methods, scope, klass) }
+      stmts << [:puts, expr(:int, @max_depth, { methods:, scope: })] unless stmts.any? { !%i[assign push].include?(_1[0]) }
+      { methods:, klass:, stmts: }
     end
 
     private
@@ -94,8 +113,33 @@ module Fuzz
       me.merge(body:)
     end
 
-    def top_stmt(methods, scope)
+    # yield を使うクラス K（メソッドは引数1つで Integer を返す）
+    def gen_class
+      ms = Array.new(@rng.rand(1..2)) do |j|
+        scope = { "p0" => :int }
+        ctx = { methods: [], scope:, yield: true }
+        body = []
+        @rng.rand(0..2).times do |i|
+          body << [:assign, "v#{i}", expr(:int, @max_depth - 1, ctx)]
+          scope["v#{i}"] = :int
+        end
+        # yield を少なくとも1回は通るように、最後の式の前に1つ置く
+        body << [:assign, "v#{body.size}", [:yield, expr(:int, @max_depth - 2, ctx)]] if body.none? { has_yield?(_1) }
+        scope["v#{body.size - 1}"] = :int if body.last && body.last[0] == :assign
+        body << expr(:int, @max_depth, ctx)
+        { name: "y#{j}", params: ["p0"], ret: :int, rec: false, body: }
+      end
+      { name: "K", methods: ms }
+    end
+
+    def has_yield?(e) = e.is_a?(Array) && (e[0] == :yield || e.any? { has_yield?(_1) })
+
+    def fresh(prefix) = "#{prefix}#{@fresh += 1}"
+
+    def top_stmt(methods, scope, klass = nil)
       ctx = { methods:, scope: }
+      return block_stmt(ctx, klass) if @blocks && chance(0.6)
+
       r = @rng.rand
       if r < 0.3
         t = chance(0.8) ? :int : :bool
@@ -108,6 +152,67 @@ module Fuzz
       else
         [:ifputs, expr(:bool, @max_depth - 1, ctx), expr(:int, @max_depth - 1, ctx)]
       end
+    end
+
+    # 配列・ブロック・yield のクラスを使う文（段階4・5）
+    def block_stmt(ctx, klass)
+      scope = ctx[:scope]
+      arrs = vars(ctx, :arr)
+      r = @rng.rand
+      if klass && r < 0.25
+        call = bcall(klass, ctx)
+        if chance(0.5)
+          name = "x#{scope.size}"
+          scope[name] = :int
+          [:assign, name, call]
+        else
+          [:puts, call]
+        end
+      elsif arrs.empty? || r < 0.4
+        name = "a#{scope.size}"
+        es = Array.new(@rng.rand(1..4)) { expr(:int, @max_depth - 1, ctx) }
+        scope[name] = :arr
+        @lens ||= {}
+        @lens[name] = es.size
+        [:assign, name, [:arr, es]]
+      else
+        a = pick(arrs)
+        case @rng.rand
+        when 0...0.2 then [:push, a, expr(:int, @max_depth - 1, ctx)]
+        when 0.2...0.5 then x = fresh("e"); [:each, a, x, block_body(ctx, x)]
+        when 0.5...0.7 then i = fresh("i"); [:times, expr(:int, @max_depth - 1, ctx), i, block_body(ctx, i)]
+        when 0.7...0.85
+          x = fresh("e")
+          e = expr(:int, @max_depth - 1, ctx.merge(scope: scope.merge(x => :int)))
+          name = "a#{scope.size}"
+          scope[name] = :arr
+          @lens[name] = @lens.fetch(a)
+          [:assign, name, [:map, a, x, e]]
+        else [:puts, chance(0.5) ? [:size, a] : [:index, a, expr(:int, @max_depth - 1, ctx), @lens.fetch(a)]]
+        end
+      end
+    end
+
+    # each・times のブロックの本体: 外の Integer の変数への代入と puts（1〜2個）
+    def block_body(ctx, x)
+      inner = ctx.merge(scope: ctx[:scope].merge(x => :int))
+      outer = vars(ctx, :int)
+      Array.new(@rng.rand(1..2)) do
+        e = expr(:int, @max_depth - 1, inner)
+        !outer.empty? && chance(0.6) ? [:assign, pick(outer), e] : [:puts, e]
+      end
+    end
+
+    # ブロックを渡す呼び出し k.yN(e) { |y| 代入...; 式 }
+    def bcall(klass, ctx)
+      m = pick(klass[:methods])
+      y = fresh("y")
+      inner = ctx.merge(scope: ctx[:scope].merge(y => :int))
+      outer = vars(ctx, :int)
+      body = []
+      body << [:assign, pick(outer), expr(:int, @max_depth - 1, inner)] if !outer.empty? && chance(0.5)
+      body << expr(:int, @max_depth - 1, inner)
+      [:bcall, "k", m[:name], [expr(:int, @max_depth - 1, ctx)], y, body]
     end
 
     def vars(ctx, t) = ctx[:scope].select { |_, ty| ty == t }.keys
@@ -128,6 +233,13 @@ module Fuzz
 
     def int_expr(depth, ctx)
       d = depth - 1
+      return [:yield, expr(:int, d, ctx)] if ctx[:yield] && chance(0.15)
+
+      arrs = vars(ctx, :arr)
+      if !arrs.empty? && chance(0.15)
+        a = pick(arrs)
+        return chance(0.4) ? [:size, a] : [:index, a, expr(:int, d, ctx), @lens.fetch(a)]
+      end
       case @rng.rand
       when 0...0.5 then [:bin, pick(ARITH), expr(:int, d, ctx), expr(:int, d, ctx)]
       when 0.5...0.6 then [:neg, expr(:int, d, ctx)]
@@ -179,6 +291,15 @@ module Fuzz
     when :neg then "-(#{render_expr(e[1])})"
     when :if then "(if #{render_expr(e[1])} then #{render_expr(e[2])} else #{render_expr(e[3])} end)"
     when :call then "#{e[1]}(#{e[2].map { render_expr(_1) }.join(', ')})"
+    when :arr then "[#{e[1].map { render_expr(_1) }.join(', ')}]"
+    when :size then "#{e[1]}.size"
+    when :index then "#{e[1]}[(#{render_expr(e[2])} % #{e[3]})]"
+    when :map then "#{e[1]}.map { |#{e[2]}| #{render_expr(e[3])} }"
+    when :new then "#{e[1]}.new"
+    when :yield then "yield(#{render_expr(e[1])})"
+    when :bcall
+      body = e[5].map { render_stmt(_1) }.join("; ")
+      "#{e[1]}.#{e[2]}(#{e[3].map { render_expr(_1) }.join(', ')}) { |#{e[4]}| #{body} }"
     else raise ArgumentError, "not an expression: #{e.inspect}"
     end
   end
@@ -188,6 +309,11 @@ module Fuzz
     when :assign then "#{indent}#{s[1]} = #{render_expr(s[2])}"
     when :puts then "#{indent}puts(#{render_expr(s[1])})"
     when :ifputs then "#{indent}if #{render_expr(s[1])}\n#{indent}  puts(#{render_expr(s[2])})\n#{indent}end"
+    when :push then "#{indent}#{s[1]}.push(#{render_expr(s[2])})"
+    when :each, :times
+      recv = s[0] == :each ? s[1] : "(#{render_expr(s[1])} % 4)"
+      body = s[3].map { render_stmt(_1, "#{indent}  ") }.join("\n")
+      "#{indent}#{recv}.#{s[0]} do |#{s[2]}|\n#{body}\n#{indent}end"
     else "#{indent}#{render_expr(s)}"
     end
   end
@@ -196,6 +322,13 @@ module Fuzz
     defs = prog[:methods].map do |m|
       body = m[:body].map { render_stmt(_1, "  ") }.join("\n")
       "def #{m[:name]}(#{m[:params].join(', ')})\n#{body}\nend\n"
+    end
+    if (k = prog[:klass])
+      ms = k[:methods].map do |m|
+        body = m[:body].map { render_stmt(_1, "    ") }.join("\n")
+        "  def #{m[:name]}(#{m[:params].join(', ')})\n#{body}\n  end"
+      end
+      defs << "class #{k[:name]}\n#{ms.join("\n")}\nend\n"
     end
     (defs + [prog[:stmts].map { render_stmt(_1) }.join("\n") + "\n"]).join("\n")
   end

@@ -40,6 +40,7 @@ module Fuzz
     "semantics-spinel" => "意味論の誤りの候補（Lean の Spinel モードが Spinel と違う）",
     "harness" => "ハーネスの誤り（プログラム生成器の AST と Prism の再パースが違う）",
     "spinel-order-like" => "Spinel のバグ候補（評価順のバグの変種らしい。RangeError と ZeroDivisionError のどちらが先かだけが違う。要確認）",
+    "spinel-out-of-model" => "意味論の対象外（while・ブロックを含むプログラムの整数のあふれ。Spinel は Bignum に昇格しうるので、Lean の Spinel モードは挙動を定めない。docs/decisions/2026-11-30-while.md）",
     "inconclusive" => "判定できない（時間切れ・fuel 切れ）",
   }.freeze
 
@@ -71,6 +72,10 @@ module Fuzz
       return verdict(:finding, "semantics-spinel", "both=#{s.exc.inspect} cruby=#{c.exc.inspect}")
     end
     # Lean(spinel) と Spinel が違う
+    # Lean の Spinel モードが対象外（昇格しうるあふれ）で、Spinel が RangeError か CRuby と同じ（昇格した）なら既知
+    if ls.exc == "LeanOutOfModel" && (s.exc == "RangeError" || h[s] == h[c])
+      return verdict(:known, "spinel-out-of-model")
+    end
     if h[s] == h[c]
       return verdict(:finding, "spinel-no-range-error") if ls.exc == "RangeError"
 
@@ -124,7 +129,10 @@ module Fuzz
 
   def map_prog(prog, &f)
     m = prog[:methods].map { |d| d.merge(body: d[:body].map { map_stmt(_1, &f) }) }
-    { methods: m, stmts: prog[:stmts].map { map_stmt(_1, &f) } }
+    k = prog[:klass]&.then do |kl|
+      kl.merge(methods: kl[:methods].map { |d| d.merge(body: d[:body].map { map_stmt(_1, &f) }) })
+    end
+    prog.merge(methods: m, klass: k, stmts: prog[:stmts].map { map_stmt(_1, &f) })
   end
 
   def map_stmt(s, &f)
@@ -132,6 +140,9 @@ module Fuzz
     when :assign then [:assign, s[1], map_expr(s[2], &f)]
     when :puts then [:puts, map_expr(s[1], &f)]
     when :ifputs then [:ifputs, map_expr(s[1], &f), map_expr(s[2], &f)]
+    when :push then [:push, s[1], map_expr(s[2], &f)]
+    when :each then [:each, s[1], s[2], s[3].map { map_stmt(_1, &f) }]
+    when :times then [:times, map_expr(s[1], &f), s[2], s[3].map { map_stmt(_1, &f) }]
     else map_expr(s, &f)
     end
   end
@@ -143,6 +154,11 @@ module Fuzz
          when :neg then [:neg, map_expr(e[1], &f)]
          when :if then [:if, *e[1..3].map { map_expr(_1, &f) }]
          when :call then [:call, e[1], e[2].map { map_expr(_1, &f) }]
+         when :arr then [:arr, e[1].map { map_expr(_1, &f) }]
+         when :index then [:index, e[1], map_expr(e[2], &f), e[3]]
+         when :map then [:map, e[1], e[2], map_expr(e[3], &f)]
+         when :yield then [:yield, map_expr(e[1], &f)]
+         when :bcall then [:bcall, e[1], e[2], e[3].map { map_expr(_1, &f) }, e[4], e[5].map { map_stmt(_1, &f) }]
          else e
          end
     f.call(e2)
@@ -210,7 +226,28 @@ module Fuzz
     when :seq then { t: "seq", first: json_expr(e[1]), second: json_expr(e[2]) } # 診断用の書き換えだけが作る
     when :puts then { t: "puts", args: [json_expr(e[1])] }
     when :ifputs then { t: "if", cond: json_expr(e[1]), then: { t: "puts", args: [json_expr(e[2])] }, else: { t: "nil" } }
+    # 段階4・5: 配列とブロック
+    when :arr then { t: "array", elems: e[1].map { json_expr(_1) } }
+    when :size then json_send({ t: "var", name: e[1] }, "size", [])
+    when :index
+      json_send({ t: "var", name: e[1] }, "[]", [{ t: "binop", op: "%", lhs: json_expr(e[2]), rhs: json_expr([:int, e[3]]) }])
+    when :push then json_send({ t: "var", name: e[1] }, "push", [json_expr(e[2])])
+    when :new then { t: "new", class: e[1], args: [] }
+    when :yield then { t: "yield", args: [json_expr(e[1])] }
+    when :map then json_block({ t: "var", name: e[1] }, "map", [], e[2], json_expr(e[3]))
+    when :each then json_block({ t: "var", name: e[1] }, "each", [], e[2], json_seq(e[3]))
+    when :times
+      recv = { t: "binop", op: "%", lhs: json_expr(e[1]), rhs: json_expr([:int, 4]) }
+      json_block(recv, "times", [], e[2], json_seq(e[3]))
+    when :bcall then json_block({ t: "var", name: e[1] }, e[2], e[3].map { json_expr(_1) }, e[4], json_seq(e[5]))
     end
+  end
+
+  def json_send(recv, name, args) = { t: "send", recv:, name:, args: }
+
+  # ブロックの中で代入するのは外の変数だけなので、ブロックの中だけの変数は引数だけ
+  def json_block(recv, name, args, param, body)
+    { t: "send_block", recv:, name:, args:, params: [param], locals: [param], body: }
   end
 
   def json_seq(stmts)
@@ -219,6 +256,10 @@ module Fuzz
 
   def json_program(prog)
     defs = prog[:methods].map { |m| { t: "def", name: m[:name], params: m[:params], body: json_seq(m[:body]) } }
+    if (k = prog[:klass])
+      members = k[:methods].map { |m| { t: "def", name: m[:name], params: m[:params], body: json_seq(m[:body]) } }
+      defs << { t: "class", name: k[:name], members: }
+    end
     JSON.parse(JSON.generate(defs + prog[:stmts].map { { t: "expr", e: json_expr(_1) } }))
   end
 
@@ -269,6 +310,8 @@ module Fuzz
     when :bin then CMP.include?(e[1]) ? :bool : :int
     when :if then type_of(e[2], env, rets)
     when :call then rets[e[1]]
+    when :size, :index, :yield, :bcall then :int
+    when :arr, :map then :arr
     end
   end
 
@@ -285,6 +328,12 @@ module Fuzz
       when :if then (1..3).each { |i| walk.(-> { get.call[i] }, ->(v) { get.call[i] = v }, env) }
       when :call
         e[2].each_index { |i| walk.(-> { get.call[2][i] }, ->(v) { get.call[2][i] = v }, env) }
+      when :index then walk.(-> { get.call[2] }, ->(v) { get.call[2] = v }, env)
+      when :yield then walk.(-> { get.call[1] }, ->(v) { get.call[1] = v }, env)
+      when :arr then e[1].each_index { |i| walk.(-> { get.call[1][i] }, ->(v) { get.call[1][i] = v }, env) }
+      when :bcall
+        e[3].each_index { |i| walk.(-> { get.call[3][i] }, ->(v) { get.call[3][i] = v }, env) }
+        e[5].each_index { |i| walk.(-> { get.call[5][i] }, ->(v) { get.call[5][i] = v }, env.merge(e[4] => :int)) }
       end
     end
     stmt_walk = lambda do |stmts, env|
@@ -296,11 +345,16 @@ module Fuzz
           env[s[1]] = type_of(s[2], env, rets)
         when :puts then walk.(-> { stmts[i][1] }, ->(v) { stmts[i][1] = v }, env)
         when :ifputs then (1..2).each { |j| walk.(-> { stmts[i][j] }, ->(v) { stmts[i][j] = v }, env) }
+        when :push then walk.(-> { stmts[i][2] }, ->(v) { stmts[i][2] = v }, env)
+        when :each, :times
+          walk.(-> { stmts[i][1] }, ->(v) { stmts[i][1] = v }, env) if s[0] == :times
+          stmt_walk.(s[3], env.merge(s[2] => :int))
         else walk.(-> { stmts[i] }, ->(v) { stmts[i] = v }, env)
         end
       end
     end
     prog[:methods].each { |m| stmt_walk.(m[:body], m[:params].to_h { [_1, :int] }) }
+    prog[:klass]&.dig(:methods)&.each { |m| stmt_walk.(m[:body], m[:params].to_h { [_1, :int] }) }
     stmt_walk.(prog[:stmts], {})
     slots
   end
