@@ -143,6 +143,7 @@ module Fuzz
     when :push then [:push, s[1], map_expr(s[2], &f)]
     when :each then [:each, s[1], s[2], s[3].map { map_stmt(_1, &f) }]
     when :times then [:times, map_expr(s[1], &f), s[2], s[3].map { map_stmt(_1, &f) }]
+    when :jump then [:jump, s[1], map_expr(s[2], &f), s[3] && map_expr(s[3], &f)]
     else map_expr(s, &f)
     end
   end
@@ -160,6 +161,7 @@ module Fuzz
          when :yield then [:yield, map_expr(e[1], &f)]
          when :send0 then [:send0, e[1], map_expr(e[2], &f)]
          when :bcall then [:bcall, e[1], e[2], e[3].map { map_expr(_1, &f) }, e[4], e[5].map { map_stmt(_1, &f) }]
+         when :kcall then [:kcall, e[1], e[2], e[3].map { map_expr(_1, &f) }]
          else e
          end
     f.call(e2)
@@ -237,6 +239,10 @@ module Fuzz
     when :push then json_send({ t: "var", name: e[1] }, "push", [json_expr(e[2])])
     when :new then { t: "new", class: e[1], args: [] }
     when :yield then { t: "yield", args: [json_expr(e[1])] }
+    when :block_given then { t: "block_given" }
+    when :kcall then json_send({ t: "var", name: e[1] }, e[2], e[3].map { json_expr(_1) })
+    when :jump
+      { t: "if", cond: json_expr(e[2]), then: { t: e[1], value: e[3] ? json_expr(e[3]) : { t: "nil" } }, else: { t: "nil" } }
     when :map then json_block({ t: "var", name: e[1] }, "map", [], e[2], json_expr(e[3]))
     when :each then json_block({ t: "var", name: e[1] }, "each", [], e[2], json_seq(e[3]))
     when :times
@@ -311,7 +317,7 @@ module Fuzz
     when :neg then type_of(e[1], env, rets)
     when :float then :float
     when :send0 then e[1] == "to_f" ? :float : :int
-    when :true, :false then :bool
+    when :true, :false, :block_given then :bool
     when :var then env[e[1]]
     when :bin
       if CMP.include?(e[1]) then :bool
@@ -320,7 +326,7 @@ module Fuzz
       end
     when :if then type_of(e[2], env, rets)
     when :call then rets[e[1]]
-    when :size, :index, :yield, :bcall then :int
+    when :size, :index, :yield, :bcall, :kcall then :int
     when :arr, :map then :arr
     end
   end
@@ -329,6 +335,7 @@ module Fuzz
   def expr_slots(prog)
     rets = prog[:methods].to_h { [_1[:name], _1[:ret]] }
     slots = []
+    stmt_walk = nil
     walk = lambda do |get, set, env|
       e = get.call
       slots << [get, set, type_of(e, env, rets)]
@@ -344,7 +351,9 @@ module Fuzz
       when :arr then e[1].each_index { |i| walk.(-> { get.call[1][i] }, ->(v) { get.call[1][i] = v }, env) }
       when :bcall
         e[3].each_index { |i| walk.(-> { get.call[3][i] }, ->(v) { get.call[3][i] = v }, env) }
-        e[5].each_index { |i| walk.(-> { get.call[5][i] }, ->(v) { get.call[5][i] = v }, env.merge(e[4] => :int)) }
+        stmt_walk.(e[5], env.merge(e[4] => :int))
+      when :kcall
+        e[3].each_index { |i| walk.(-> { get.call[3][i] }, ->(v) { get.call[3][i] = v }, env) }
       end
     end
     stmt_walk = lambda do |stmts, env|
@@ -360,6 +369,9 @@ module Fuzz
         when :each, :times
           walk.(-> { stmts[i][1] }, ->(v) { stmts[i][1] = v }, env) if s[0] == :times
           stmt_walk.(s[3], env.merge(s[2] => :int))
+        when :jump
+          walk.(-> { stmts[i][2] }, ->(v) { stmts[i][2] = v }, env)
+          walk.(-> { stmts[i][3] }, ->(v) { stmts[i][3] = v }, env) if s[3]
         else walk.(-> { stmts[i] }, ->(v) { stmts[i] = v }, env)
         end
       end

@@ -17,8 +17,9 @@ module SpinelAst
   SENDS = %w[length [] to_s to_i size []= push pop to_f floor ceil round].freeze
   # ブロックつきで読む組み込みメソッド（段階4。docs/decisions/2026-11-30-heap-array-block.md）
   BLOCK_SENDS = %w[each map times].freeze
-  # ブロックを Proc にしたり、あるかを調べたりする Kernel のメソッド（段階5でも入れない。docs/decisions/2026-11-30-yield.md）
-  NO_BLOCK_KERNEL = %w[block_given? proc lambda iterator?].freeze
+  # ブロックを Proc にする Kernel のメソッド（段階7でも入れない。docs/decisions/2026-11-30-block-control.md）。
+  # block_given? は段階7で入れた（引数なし・レシーバなし・ブロックなしだけ）
+  NO_BLOCK_KERNEL = %w[proc lambda iterator?].freeze
   ATTRS = %i[attr_reader attr_writer attr_accessor].freeze
 
   module_function
@@ -33,7 +34,11 @@ module SpinelAst
     stmts = result.value.statements.body
     # レシーバつきの呼び出し `x.m` として読むメソッド名（どれかのクラスのメンバー）
     @class_methods = stmts.grep(Prism::ClassNode).flat_map { |c| class_member_names(c) }.uniq
+    # ブロックつきの呼び出し `f(...) { }` をトップレベルのメソッドとして読む名前（段階7）
+    @top_methods = stmts.grep(Prism::DefNode).map { |d| d.name.to_s }.uniq
     @ctx = nil
+    # いちばん内側の、next / break が抜ける先（:block か :while。メソッドの本体やトップレベルでは nil）。段階7
+    @jump = nil
     stmts.map { |n| top(n) }
   end
 
@@ -41,7 +46,7 @@ module SpinelAst
     case node
     when Prism::DefNode
       raise Unsupported, "def with receiver (#{loc(node)})" if node.receiver
-      { t: "def", name: node.name.to_s, params: params(node.parameters), body: body(node.body) }
+      { t: "def", name: node.name.to_s, params: params(node.parameters), body: with_jump(nil) { body(node.body) } }
     when Prism::ClassNode then class_node(node)
     else
       { t: "expr", e: expr(node) }
@@ -106,7 +111,7 @@ module SpinelAst
         raise Unsupported, "method name #{mname} (#{loc(n)})" unless METHOD_NAME.match?(mname)
         @ctx = { members: names, init: mname == "initialize" }
         begin
-          { t: "def", name: mname, params: params(n.parameters), body: body(n.body) }
+          { t: "def", name: mname, params: params(n.parameters), body: with_jump(nil) { body(n.body) } }
         ensure
           @ctx = nil
         end
@@ -161,7 +166,10 @@ module SpinelAst
     when Prism::WhileNode
       # `begin ... end while c`（本体を先に1回実行する形）は意味が違うので入れない
       raise Unsupported, "begin/end while (#{loc(node)})" if node.begin_modifier?
-      { t: "while", cond: expr(node.predicate), body: body(node.statements) }
+      # 条件の中の next / break は入れない（段階7）
+      { t: "while", cond: with_jump(nil) { expr(node.predicate) }, body: with_jump(:while) { body(node.statements) } }
+    when Prism::NextNode then jump_node(node, "next")
+    when Prism::BreakNode then jump_node(node, "break")
     when Prism::StringNode then { t: "str", v: string_value(node) }
     when Prism::InterpolatedStringNode
       { t: "interp", parts: node.parts.map { |part| interp_part(part) } }
@@ -253,7 +261,25 @@ module SpinelAst
         params(node.parameters.parameters)
       else raise Unsupported, "block parameters #{node.parameters.class} (#{loc(node)})"
       end
-    { params:, locals: node.locals.map(&:to_s), body: body(node.body) }
+    { params:, locals: node.locals.map(&:to_s), body: with_jump(:block) { body(node.body) } }
+  end
+
+  # next / break（段階7。docs/decisions/2026-11-30-block-control.md）。値は0個（nil）か1個。
+  # ブロックか while の本体の中だけ（それ以外は Prism も構文エラーにする）
+  def jump_node(node, tag)
+    raise Unsupported, "#{tag} outside a block or while body (#{loc(node)})" unless @jump
+    args = node.arguments&.arguments || []
+    raise Unsupported, "#{tag} with #{args.size} values (#{loc(node)})" if args.size > 1
+    raise Unsupported, "#{tag} argument #{args[0].class} (#{loc(node)})" if args[0].is_a?(Prism::SplatNode)
+    { t: tag, value: args.empty? ? { t: "nil" } : expr(args[0]) }
+  end
+
+  def with_jump(kind)
+    saved = @jump
+    @jump = kind
+    yield
+  ensure
+    @jump = saved
   end
 
   # ブロックつきの呼び出し。組み込みの each・map・times（段階4。引数なし）と、ユーザー定義のクラスのメソッド（段階5）。
@@ -266,6 +292,10 @@ module SpinelAst
         expr(node.receiver)
       elsif @ctx && @ctx[:members].include?(name)
         { t: "self" }
+      elsif @top_methods.include?(name)
+        # トップレベルのメソッドにブロックを渡す（段階7）
+        b = block(node.block)
+        return { t: "call_block", name:, args: call_args(node), params: b[:params], locals: b[:locals], body: b[:body] }
       else
         raise Unsupported, "block on #{name} without a receiver (#{loc(node)})"
       end
@@ -289,6 +319,10 @@ module SpinelAst
     raise Unsupported, "#{node.name} (#{loc(node)})" if NO_BLOCK_KERNEL.include?(node.name.to_s) && node.receiver.nil?
     args = call_args(node)
     name = node.name.to_s
+    if name == "block_given?" && node.receiver.nil?
+      raise Unsupported, "block_given? with arguments (#{loc(node)})" unless args.empty?
+      return { t: "block_given" }
+    end
 
     if node.receiver.nil?
       return { t: "puts", args: args } if name == "puts"

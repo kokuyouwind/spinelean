@@ -84,6 +84,66 @@ theorem bindO_eventually {x : Outcome α} {X : Nat → Outcome α} {k : α → S
   · subst hxe
     exact ((hx hcx).and (hk a s rfl (hck a s rfl))).mono fun F ⟨h1, h2⟩ => by rw [h1]; exact h2
 
+/-! ## handleO と catchBrkO の一般の補題（段階7） -/
+
+theorem conv_of_handleO {x : Outcome Value} {k kb : Value → St → Outcome Value} (h : Conv (handleO x k kb)) : Conv x := by
+  rcases x with ⟨e | v, s⟩
+  · intro he
+    cases he
+    simp [handleO, Conv] at h
+  · exact conv_ok _ _
+
+/-- ブロックの本体の結果と、続き（正常・`next` と `break`）がそれぞれ（fuel 切れでなければ）等しいなら、全体も等しい。 -/
+theorem handleO_congr {x x' : Outcome Value} {k k' kb kb' : Value → St → Outcome Value}
+    (hx : Conv x → x' = x) (hk : ∀ v s, Conv (k v s) → k' v s = k v s)
+    (hkb : ∀ v s, Conv (kb v s) → kb' v s = kb v s)
+    (h : Conv (handleO x k kb)) : handleO x' k' kb' = handleO x k kb := by
+  rw [hx (conv_of_handleO h)]
+  rcases x with ⟨e | v, s⟩
+  · cases e <;> simp only [handleO] at h ⊢
+    · exact hk _ _ h
+    · exact hkb _ _ h
+  · exact hk _ _ h
+
+theorem handleO_eventually {x : Outcome Value} {X : Nat → Outcome Value} {k kb : Value → St → Outcome Value}
+    {K KB : Nat → Value → St → Outcome Value}
+    (hx : Conv x → Eventually (fun F => X F = x))
+    (hk : ∀ v s, Conv (k v s) → Eventually (fun F => K F v s = k v s))
+    (hkb : ∀ v s, Conv (kb v s) → Eventually (fun F => KB F v s = kb v s))
+    (h : Conv (handleO x k kb)) : Eventually (fun F => handleO (X F) (K F) (KB F) = handleO x k kb) := by
+  have hX := hx (conv_of_handleO h)
+  rcases x with ⟨e | v, s⟩
+  · cases e with
+    | next v =>
+      simp only [handleO] at h ⊢
+      exact (hX.and (hk _ _ h)).mono fun F ⟨h1, h2⟩ => by rw [h1]; exact h2
+    | brk v =>
+      simp only [handleO] at h ⊢
+      exact (hX.and (hkb _ _ h)).mono fun F ⟨h1, h2⟩ => by rw [h1]; exact h2
+    | _ => exact hX.mono fun F h1 => by rw [h1]; rfl
+  · simp only [handleO] at h ⊢
+    exact (hX.and (hk _ _ h)).mono fun F ⟨h1, h2⟩ => by rw [h1]; exact h2
+
+theorem conv_of_catchBrkO {x : Outcome α} {k : α → St → Outcome Value} (h : Conv (catchBrkO x k)) : Conv x := by
+  rcases x with ⟨e | v, s⟩
+  · intro he
+    cases he
+    simp [catchBrkO, Conv] at h
+  · exact conv_ok _ _
+
+theorem catchBrkO_congr {x x' : Outcome α} {k k' : α → St → Outcome Value}
+    (hx : Conv x → x' = x) (hk : ∀ a s, Conv (k a s) → k' a s = k a s)
+    (h : Conv (catchBrkO x k)) : catchBrkO x' k' = catchBrkO x k := by
+  rw [hx (conv_of_catchBrkO h)]
+  rcases x with ⟨e | a, s⟩
+  · cases e <;> rfl
+  · exact hk _ _ h
+
+theorem catchBrkO_eventually {x : Outcome α} {X : Nat → Outcome α} {k : α → St → Outcome Value}
+    (hx : Conv x → Eventually (fun F => X F = x))
+    (h : Conv (catchBrkO x k)) : Eventually (fun F => catchBrkO (X F) k = catchBrkO x k) :=
+  (hx (conv_of_catchBrkO h)).mono fun F h1 => by rw [h1]
+
 /-! ## 評価器を bindO の形に書き直す -/
 
 section Shape
@@ -129,14 +189,17 @@ theorem eval_puts (args : List Expr) :
 theorem eval_while (c b : Expr) :
     eval mode ms (F + 1) (.whileLoop c b) st bk =
       bindO (eval mode ms F c st bk) (fun vc st1 =>
-        if vc.truthy then bindO (eval mode ms F b st1 bk) (fun _ st2 => eval mode ms F (.whileLoop c b) st2 bk)
+        if vc.truthy then
+          handleO (eval mode ms F b st1 bk) (fun _ st2 => eval mode ms F (.whileLoop c b) st2 bk) (fun v st2 => (.ok v, st2))
         else (.ok .nil, st1)) := by
   simp only [eval]
   rcases eval mode ms F c st bk with ⟨_ | vc, st1⟩
   · rfl
   · simp only [bindO_ok]
     split
-    · rcases eval mode ms F b st1 bk with ⟨_ | _, _⟩ <;> rfl
+    · rcases eval mode ms F b st1 bk with ⟨e | _, _⟩
+      · cases e <;> rfl
+      · rfl
     · rfl
 
 theorem eval_interp (parts : List Expr) :
@@ -183,6 +246,22 @@ theorem eval_sendBlock (r : Expr) (f : String) (args : List Expr) (ps ls : List 
 
 theorem eval_yield (args : List Expr) :
     eval mode ms (F + 1) (.yield args) st bk = bindO (evalArgs mode ms F args st bk) (fun vs st1 => yieldO bk vs st1) := by
+  simp only [eval]; rcases evalArgs mode ms F args st bk with ⟨_ | _, _⟩ <;> rfl
+
+theorem eval_next (e : Expr) :
+    eval mode ms (F + 1) (.next e) st bk = bindO (eval mode ms F e st bk) (fun v st' => (.error (.next v), st')) := by
+  simp only [eval]; rcases eval mode ms F e st bk with ⟨_ | _, _⟩ <;> rfl
+
+theorem eval_brk (e : Expr) :
+    eval mode ms (F + 1) (.brk e) st bk = bindO (eval mode ms F e st bk) (fun v st' => (.error (.brk v), st')) := by
+  simp only [eval]; rcases eval mode ms F e st bk with ⟨_ | _, _⟩ <;> rfl
+
+theorem eval_callBlock (f : String) (args : List Expr) (ps ls : List String) (body : Expr) :
+    eval mode ms (F + 1) (.callBlock f args ps ls body) st bk =
+      bindO (evalArgs mode ms F args st bk) (fun vs st1 =>
+        callBlockO (invokeO mode ms
+          (fun m s' => eval mode ms F m.body s' (some (yieldBlkO ps ls (fun s'' => eval mode ms F body s'' bk))))
+          (blockName f) vs) st1) := by
   simp only [eval]; rcases evalArgs mode ms F args st bk with ⟨_ | _, _⟩ <;> rfl
 
 theorem evalArgs_cons (a : Expr) (as : List Expr) :
@@ -365,7 +444,7 @@ theorem blockO_congr {ps ls : List String} {run run' : St → Outcome Value} {ws
   split
   · rename_i hp
     simp only [hp, ite_true] at h
-    exact bindO_congr (hr _) (fun _ _ _ _ => rfl) h
+    exact handleO_congr (hr _) (fun _ _ _ => rfl) (fun _ _ _ => rfl) h
   · rfl
 
 theorem blockO_eventually {ps ls : List String} {run : St → Outcome Value} {R : Nat → St → Outcome Value}
@@ -376,7 +455,8 @@ theorem blockO_eventually {ps ls : List String} {run : St → Outcome Value} {R 
   split
   · rename_i hp
     simp only [hp, ite_true] at h
-    exact bindO_eventually (hr _) (fun _ _ _ _ => Eventually.of fun _ => rfl) h
+    exact handleO_eventually (K := fun _ => _) (KB := fun _ => _) (hr _) (fun _ _ _ => Eventually.of fun _ => rfl)
+      (fun _ _ _ => Eventually.of fun _ => rfl) h
   · exact Eventually.of fun _ => rfl
 
 /-- 繰り返しは、ブロックが（fuel 切れでなければ）等しく、上限が大きければ等しい。 -/
@@ -428,9 +508,9 @@ theorem blockSendO_congr {blk blk' : List Value → St → Outcome Value} {n n' 
     (h : Conv (blockSendO blk n v f vs st)) : blockSendO blk' n' v f vs st = blockSendO blk n v f vs st := by
   unfold blockSendO at h ⊢
   split
-  · exact bindO_congr (blockLoop_congr hb n n' 0 st hn) (fun _ _ _ _ => rfl) h
-  · exact bindO_congr (blockLoop_congr hb n n' 0 st hn) (fun _ _ _ _ => rfl) h
-  · exact bindO_congr (blockLoop_congr hb n n' 0 st hn) (fun _ _ _ _ => rfl) h
+  · exact catchBrkO_congr (blockLoop_congr hb n n' 0 st hn) (fun _ _ _ => rfl) h
+  · exact catchBrkO_congr (blockLoop_congr hb n n' 0 st hn) (fun _ _ _ => rfl) h
+  · exact catchBrkO_congr (blockLoop_congr hb n n' 0 st hn) (fun _ _ _ => rfl) h
   · rfl
 
 theorem blockLoop_eventually' {blk : List Value → St → Outcome Value} {BLK : Nat → List Value → St → Outcome Value}
@@ -448,9 +528,9 @@ theorem blockSendO_eventually {blk : List Value → St → Outcome Value} {BLK :
     Eventually (fun F => blockSendO (BLK F) F v f vs st = blockSendO blk n v f vs st) := by
   unfold blockSendO at h ⊢
   split
-  · exact bindO_eventually (fun hc => blockLoop_eventually' hb hc) (fun _ _ _ _ => Eventually.of fun _ => rfl) h
-  · exact bindO_eventually (fun hc => blockLoop_eventually' hb hc) (fun _ _ _ _ => Eventually.of fun _ => rfl) h
-  · exact bindO_eventually (fun hc => blockLoop_eventually' hb hc) (fun _ _ _ _ => Eventually.of fun _ => rfl) h
+  · exact catchBrkO_eventually (fun hc => blockLoop_eventually' hb hc) h
+  · exact catchBrkO_eventually (fun hc => blockLoop_eventually' hb hc) h
+  · exact catchBrkO_eventually (fun hc => blockLoop_eventually' hb hc) h
   · exact Eventually.of fun _ => rfl
 
 /-! ## yield の補題（段階5） -/
@@ -514,7 +594,7 @@ theorem yieldBlkO_congr {ps ls : List String} {run run' : St → Outcome Value} 
   | nil => rfl
   | cons E F =>
     simp only [hfr] at h ⊢
-    exact bindO_congr (hr _) (fun _ _ _ _ => rfl) h
+    exact handleO_congr (hr _) (fun _ _ _ => rfl) (fun _ _ _ => rfl) h
 
 theorem yieldBlkO_eventually {ps ls : List String} {run : St → Outcome Value} {R : Nat → St → Outcome Value}
     {ws : List Value} {st : St}
@@ -525,30 +605,31 @@ theorem yieldBlkO_eventually {ps ls : List String} {run : St → Outcome Value} 
   | nil => exact Eventually.of fun _ => rfl
   | cons E F =>
     simp only [hfr] at h ⊢
-    exact bindO_eventually (hr _) (fun _ _ _ _ => Eventually.of fun _ => rfl) h
+    exact handleO_eventually (K := fun _ => _) (KB := fun _ => _) (hr _) (fun _ _ _ => Eventually.of fun _ => rfl)
+      (fun _ _ _ => Eventually.of fun _ => rfl) h
+
+theorem conv_of_callBlockO {inv : St → Outcome Value} {st : St} (h : Conv (callBlockO inv st)) :
+    Conv (inv { st with frames := st.env :: st.frames }) := by
+  unfold callBlockO at h
+  revert h
+  rcases inv { st with frames := st.env :: st.frames } with ⟨e | _, _⟩
+  · cases e <;> simp [Conv]
+  · intro _; exact conv_ok _ _
 
 theorem callBlockO_congr {inv inv' : St → Outcome Value} {st : St}
     (hi : Conv (inv { st with frames := st.env :: st.frames }) →
       inv' { st with frames := st.env :: st.frames } = inv { st with frames := st.env :: st.frames })
     (h : Conv (callBlockO inv st)) : callBlockO inv' st = callBlockO inv st := by
-  unfold callBlockO at h ⊢
-  have hc : Conv (inv { st with frames := st.env :: st.frames }) := by
-    revert h
-    rcases inv { st with frames := st.env :: st.frames } with ⟨_ | _, _⟩
-    · exact id
-    · intro _; exact conv_ok _ _
+  have hc := conv_of_callBlockO h
+  unfold callBlockO
   rw [hi hc]
 
 theorem callBlockO_eventually {inv : St → Outcome Value} {I : Nat → St → Outcome Value} {st : St}
     (hi : Conv (inv { st with frames := st.env :: st.frames }) →
       Eventually (fun F => I F { st with frames := st.env :: st.frames } = inv { st with frames := st.env :: st.frames }))
     (h : Conv (callBlockO inv st)) : Eventually (fun F => callBlockO (I F) st = callBlockO inv st) := by
-  unfold callBlockO at h ⊢
-  have hc : Conv (inv { st with frames := st.env :: st.frames }) := by
-    revert h
-    rcases inv { st with frames := st.env :: st.frames } with ⟨_ | _, _⟩
-    · exact id
-    · intro _; exact conv_ok _ _
+  have hc := conv_of_callBlockO h
+  unfold callBlockO
   exact (hi hc).mono fun F hF => by rw [hF]
 
 theorem blockDispatchO_congr {inv inv' : String → List Value → St → Outcome Value} {blk blk' : Blk} {n n' : Nat}
@@ -607,14 +688,16 @@ theorem blockDispatchO_eventually {inv : String → List Value → St → Outcom
 theorem whileLoop_succ (cond body : RubyM Value) (c : Ctx) (i : Nat) (st : St) :
     whileLoop cond body c (i + 1) st =
       bindO (cond c st) (fun vc st1 =>
-        if vc.truthy then bindO (body c st1) (fun _ st2 => whileLoop cond body c i st2)
+        if vc.truthy then handleO (body c st1) (fun _ st2 => whileLoop cond body c i st2) (fun v st2 => (.ok v, st2))
         else (.ok .nil, st1)) := by
   simp only [whileLoop]
   rcases cond c st with ⟨_ | vc, st1⟩
   · rfl
   · simp only [bindO_ok]
     split
-    · rcases body c st1 with ⟨_ | _, _⟩ <;> rfl
+    · rcases body c st1 with ⟨e | _, _⟩
+      · cases e <;> rfl
+      · rfl
     · rfl
 
 /-! ## 評価器の単調性 -/
@@ -631,7 +714,20 @@ theorem eval_succ : ∀ F,
     obtain ⟨ih, iha⟩ := eval_succ F
     refine ⟨fun e st b b' hb h => ?_, fun as st b b' hb h => ?_⟩
     · cases e with
-      | int _ | bool _ | nil | var _ | str _ | self | ivar _ | float _ _ => rfl
+      | int _ | bool _ | nil | var _ | str _ | self | ivar _ | float _ _ | blockGiven => rfl
+      | next e =>
+        rw [eval_next] at h ⊢; rw [eval_next]
+        exact bindO_congr (ih e st b b' hb) (fun _ _ _ _ => rfl) h
+      | brk e =>
+        rw [eval_brk] at h ⊢; rw [eval_brk]
+        exact bindO_congr (ih e st b b' hb) (fun _ _ _ _ => rfl) h
+      | callBlock f args ps ls body =>
+        rw [eval_callBlock] at h ⊢; rw [eval_callBlock]
+        have hy : BlkAgree (some (yieldBlkO ps ls (fun s'' => eval mode ms F body s'' b)))
+            (some (yieldBlkO ps ls (fun s'' => eval mode ms (F + 1) body s'' b'))) :=
+          fun ws s hc => yieldBlkO_congr (fun s' hs => ih body s' b b' hb hs) hc
+        exact bindO_congr (iha args st b b' hb)
+          (fun _ _ _ hd => callBlockO_congr (fun hi => invokeO_congr (fun m s hm => ih m.body s _ _ hy hm) hi) hd) h
       | interp parts =>
         rw [eval_interp] at h ⊢; rw [eval_interp]
         exact bindO_congr (iha parts st b b' hb) (fun _ _ _ _ => rfl) h
@@ -691,7 +787,7 @@ theorem eval_succ : ∀ F,
         split
         · rename_i hv
           simp only [hv, ite_true] at hk
-          exact bindO_congr (ih y s1 b b' hb) (fun _ s2 _ hw => ih _ s2 b b' hb hw) hk
+          exact handleO_congr (ih y s1 b b' hb) (fun _ s2 hw => ih _ s2 b b' hb hw) (fun _ _ _ => rfl) hk
         · rfl
     · cases as with
       | nil => rfl
@@ -788,6 +884,15 @@ theorem denote_sendBlock (r : Expr) (f : String) (args : List Expr) (ps ls : Lis
             (blockO ps ls (fun s => denote call body c s)) c.fuel v f vs st2)) := rfl
 theorem denote_yield (args : List Expr) :
     denote call (.yield args) c st = bindO (denoteArgs call args c st) (fun vs st1 => yieldO c.blk vs st1) := rfl
+theorem denote_blockGiven : denote call .blockGiven c st = (.ok (.bool (List.lookup blockMarker st.env).isSome), st) := rfl
+theorem denote_next (e : Expr) :
+    denote call (.next e) c st = bindO (denote call e c st) (fun v st' => (.error (.next v), st')) := rfl
+theorem denote_brk (e : Expr) :
+    denote call (.brk e) c st = bindO (denote call e c st) (fun v st' => (.error (.brk v), st')) := rfl
+theorem denote_callBlock (f : String) (args : List Expr) (ps ls : List String) (body : Expr) :
+    denote call (.callBlock f args ps ls body) c st =
+      bindO (denoteArgs call args c st) (fun vs st1 =>
+        callBlockO (call (blockName f) vs { c with blk := some (yieldBlkO ps ls (fun s => denote call body c s)) }) st1) := rfl
 theorem denote_ivarSet (x : String) (e : Expr) :
     denote call (.ivarSet x e) c st = bindO (denote call e c st) (fun v st' => ivarSetO st' x v) := rfl
 theorem denote_new (cls : String) (args : List Expr) :
@@ -837,12 +942,28 @@ theorem denote_of_eval_aux : ∀ F,
       split
       · rename_i hv
         simp only [hv, ite_true] at hc
-        exact bindO_congr (ih y s1 b bd k j (by omega) (by omega) hb)
-          (fun _ s2 _ hc2 => ihw cnd y s2 b bd k j i (by omega) (by omega) (by omega) hb hc2) hc
+        exact handleO_congr (ih y s1 b bd k j (by omega) (by omega) hb)
+          (fun _ s2 hc2 => ihw cnd y s2 b bd k j i (by omega) (by omega) (by omega) hb hc2) (fun _ _ _ => rfl) hc
       · rfl
     refine ⟨fun e st b bd k j hk hj hb h => ?_, fun as st b bd k j hk hj hb h => ?_, ?_⟩
     · cases e with
-      | int _ | bool _ | nil | var _ | str _ | self | ivar _ | float _ _ => rfl
+      | int _ | bool _ | nil | var _ | str _ | self | ivar _ | float _ _ | blockGiven => rfl
+      | next e =>
+        rw [eval_next] at h ⊢; rw [denote_next]
+        exact bindO_congr (ih e st b bd k j (by omega) (by omega) hb) (fun _ _ _ _ => rfl) h
+      | brk e =>
+        rw [eval_brk] at h ⊢; rw [denote_brk]
+        exact bindO_congr (ih e st b bd k j (by omega) (by omega) hb) (fun _ _ _ _ => rfl) h
+      | callBlock f args ps ls body =>
+        rw [eval_callBlock] at h ⊢; rw [denote_callBlock]
+        obtain ⟨k, rfl⟩ : ∃ k', k = k' + 1 := ⟨k - 1, by omega⟩
+        have hy : BlkAgree (some (yieldBlkO ps ls (fun s'' => eval mode ms F body s'' b)))
+            (some (yieldBlkO ps ls (fun s => denote (table ms (k + 1)) body ⟨mode, j, bd⟩ s))) :=
+          fun ws s hc => yieldBlkO_congr (fun s' hs => ih body s' b bd (k + 1) j (by omega) (by omega) hb hs) hc
+        exact bindO_congr (iha args st b bd (k + 1) j (by omega) (by omega) hb)
+          (fun _ _ _ hd => callBlockO_congr (fun hi => by
+            rw [table_succ]
+            exact invokeO_congr (fun m s hm => ih m.body s _ _ k j (by omega) (by omega) hy hm) hi) hd) h
       | interp parts =>
         rw [eval_interp] at h ⊢; rw [denote_interp]
         exact bindO_congr (iha parts st b bd k j (by omega) (by omega) hb) (fun _ _ _ _ => rfl) h
@@ -947,7 +1068,8 @@ theorem eval_of_whileLoop {mode : IntMode} {ms : Methods} {c : Ctx} {cnd y : Exp
     refine bindO_eventually (hc _ hB.shift st) (fun vc s1 _ hk => ?_) h
     by_cases hv : vc.truthy = true
     · simp only [hv, ite_true] at hk ⊢
-      exact bindO_eventually (hy _ hB.shift s1) (fun _ s2 _ hw => eval_of_whileLoop hc hy i _ hB.shift s2 hw) hk
+      exact handleO_eventually (KB := fun _ => _) (hy _ hB.shift s1)
+        (fun _ s2 hw => eval_of_whileLoop hc hy i _ hB.shift s2 hw) (fun _ _ _ => Eventually.of fun _ => rfl) hk
     · simp only [hv] at hk ⊢
       exact Eventually.of fun _ => rfl
 
@@ -972,6 +1094,26 @@ theorem eval_of_denote_open
   | .float _ _, _, _, _, _, _ => Eventually.shift (Eventually.of fun _ => rfl)
   | .self, _, _, _, _, _ => Eventually.shift (Eventually.of fun _ => rfl)
   | .ivar _, _, _, _, _, _ => Eventually.shift (Eventually.of fun _ => rfl)
+  | .blockGiven, _, _, _, _, _ => Eventually.shift (Eventually.of fun _ => rfl)
+  | .next e, bd, B, hB, st, h => by
+    rw [denote_next] at h ⊢
+    refine Eventually.shift ?_
+    simp only [eval_next]
+    exact bindO_eventually (eval_of_denote_open hcall e bd _ hB.shift st) (fun _ _ _ _ => Eventually.of fun _ => rfl) h
+  | .brk e, bd, B, hB, st, h => by
+    rw [denote_brk] at h ⊢
+    refine Eventually.shift ?_
+    simp only [eval_brk]
+    exact bindO_eventually (eval_of_denote_open hcall e bd _ hB.shift st) (fun _ _ _ _ => Eventually.of fun _ => rfl) h
+  | .callBlock f args ps ls body, bd, B, hB, st, h => by
+    rw [denote_callBlock] at h ⊢
+    refine Eventually.shift ?_
+    simp only [eval_callBlock]
+    have hbody := eval_of_denote_open hcall body bd _ hB.shift
+    exact bindO_eventually (eval_of_denote_openArgs hcall args bd _ hB.shift st)
+      (fun _ _ _ hd => callBlockO_eventually (fun hi =>
+        hcall _ (fun F => some (yieldBlkO ps ls (fun s'' => eval mode ms F body s'' (B (F + 1)))))
+          (BlkEv.some_of fun ws s hc => yieldBlkO_eventually hbody hc) _ _ _ hi) hd) h
   | .ivarSet x e, bd, B, hB, st, h => by
     rw [denote_ivarSet] at h ⊢
     refine Eventually.shift ?_

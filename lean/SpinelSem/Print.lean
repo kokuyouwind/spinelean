@@ -48,6 +48,11 @@ partial def Expr.toRuby : Expr → String
     s!"{r.toRuby}.{f}({", ".intercalate (args.map Expr.toRuby)}) \{ |{", ".intercalate ps}| {body.toRuby} }"
   | .yield args => s!"(yield({", ".intercalate (args.map Expr.toRuby)}))"
   | .float m e => s!"{m}.0e{e}"
+  | .blockGiven => "block_given?"
+  | .next e => s!"(next ({e.toRuby}))"
+  | .brk e => s!"(break ({e.toRuby}))"
+  | .callBlock f args ps _ body =>
+    s!"{f}({", ".intercalate (args.map Expr.toRuby)}) \{ |{", ".intercalate ps}| {body.toRuby} }"
 where
   /-- 式展開の部分。リテラルはそのまま、それ以外は `#{...}` で囲む。 -/
   interpPart : Expr → String

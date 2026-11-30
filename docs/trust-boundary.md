@@ -75,6 +75,8 @@
 | `floatLitM_run` / `evalBinOp_ff_add` / `evalBinOp_if_sub` / `dispatch_float` / `RunResult.ext'` ほか | 段階6（Float、`docs/decisions/2026-11-30-float.md`）の仕様の証明の補題（`FloatLemmas.lean`）。Float の四則演算・Integer との混ざった演算・`to_f` の書き換え |
 | **`FloatEx.newton_call` / `newton_9` / `newton_2_fixed` / `newton_2_not_sqrt` / `newton_sqrt_rb_program`** | newton_sqrt.rb の `sqrt_newton(a, n)` は、どの Float `a` でも IEEE の演算の列 `newtonIter a n` を返す（両モードで同じ値）。9.0 では正しく丸めた平方根に着き、2.0 では正しく丸めた平方根のちょうど1つ下の値で止まる（`decide +kernel`）。ファイル全体の出力は両モードで証明 |
 | **`FloatEx.average_call` / `variance_call` / `stats_rb_program`** | stats.rb の `average(xs)` は整数の和を Float にして要素数で割った値、`variance(xs)` は平均との差の2乗を順に足して要素数で割った値を返す（途中の和が Integer の範囲に収まるとき）。ファイル全体の出力は両モードで証明 |
+| `callBlockO_brkOut` / `yieldBlkO_brk` / `yieldBlkO_ok` / `table_block_call_error` / `whileM_of_inv'` / `handleO_error_other` ほか | 段階7（block_given?・next・break、`docs/decisions/2026-11-30-block-control.md`）の仕様の証明の補題（`BlockCtlLemmas.lean`）。`break` が `brkOut` になってブロックを渡した呼び出しで値になること、本体が途中で止まる while の不変条件 |
+| **`BlockCtl.each_below_run` / `index_of_found` / `index_of_missing` / `sum_below_block` / `sum_below_plain` / `odd_sum_spec` / `search_break_rb_program`** | search_break.rb。`each_below` はブロックについての不変条件から結果を出す高階の仕様（ブロックが途中で `break` などで止まる場合を含む）、`index_of` は `break` で探索をやめて最初の位置か nil を返す、`sum_below` は `block_given?` でブロックの値の和か `0 + ... + (n - 1)` を返す、`odd_sum` は `next` で偶数を飛ばした和。ファイル全体の出力は両モードで証明 |
 | **`Heap.stack_new` / `stack_push` / `stack_pop` / `stack_peek` / `stack_empty` / `stack_size` / `stack_sum` / `stack_rb_program`** | stack.rb の `Stack`（配列を中に持つ、ヒープに置くクラス）。各メソッドはリストの操作どおりに動き、スタックの2つの番地以外を変えない。ファイル全体の出力は両モードで証明 |
 
 主張は `Correct.lean`（`docs/decisions/2026-11-29-codegen-theorem-statement.md`、
@@ -101,6 +103,10 @@
 
 段階6（2026-11-30、`docs/decisions/2026-11-30-float.md`）で `Value` に `float`（`Float.Model`）を、`Expr` に Float のリテラルを足した。
 `Correct.lean` の主張の文面は変えていない（全称の主張は強めの方向）。既存の構成子の振る舞いは変えていない。
+
+段階7（2026-11-30、`docs/decisions/2026-11-30-block-control.md`）で `Expr` に `block_given?`・`next`・`break`・トップレベルのメソッドへのブロックつきの呼び出しを、
+`Error` に `next`・`brk`・`brkOut` を足した。`Correct.lean` の主張の文面は変えていない（全称の主張は強めの方向）。ブロックの本体・組み込みのブロック・while・
+`yieldBlkO`・`callBlockO` は新しい合図が来たときだけ振る舞いが変わり、段階6までのプログラムでは同じ。凍結していない補題 `yieldBlkO_cons` の右辺を `handleO` の形に書き直した。
 
 `DenoteCorrect` / `RunDenoteCorrect` は 2026-11-30 に足した新しい主張（`docs/decisions/2026-11-30-rubym.md`）。既存の主張は変えていない。
 `runProgram` の定義に Spinel の昇格の後処理を足したが、`while` を含まないプログラムでは何もしない（`runProgram_of_noWhile`）ので、
@@ -173,6 +179,16 @@
 - **BalasRuby の外**: ブロックを使って自分を再帰で呼ぶメソッド。Spinel はコンパイルしない（制約。バグではない）が、意味論は検出せず CRuby と同じ結果を返す
 - テストプログラム: `yield_basic.rb`、`yield_no_block.rb`、`yield_splat.rb`、`yield_heap.rb`、`yield_recursive.rb`（`spinel-refuses`）と目標プログラム `bag.rb`
 
+### 意味論の block_given?・next・break（docs/decisions/2026-11-30-block-control.md）
+
+- `block_given?`、ブロック（組み込み・`yield` で呼ぶもの）と while の中の `next` / `break`（値は0個か1個）、トップレベルの `def` へのブロックつきの呼び出し。
+  `next` / `break` をブロックと while の外に書くと `harness/ast.rb` が `Unsupported` にする。`&blk`・`proc` / `lambda`・`return`・`redo` は読まない
+- **CRuby と Spinel で一致を確かめたこと**（2026-11-30）: `each`・`map`・`times`・while の `next` / `break`（値つきを含む）、`yield` で呼ばれたブロックの
+  `break` が「そのブロックを書いた呼び出し」だけを終えること（入れ子を含む）、`block_given?`、トップレベルのメソッドの `yield` とブロックなしの LocalJumpError
+- **段階5との違い**: ブロックを使って自分を再帰で呼ぶ **トップレベルの** メソッドは Spinel もコンパイルする（コンパイルしないのはクラスのメソッドだけ）
+- `yield` で呼ばれたブロックの `break` の行き先は `frames` の長さで決める（意味論の設計。差分テストで確かめた）
+- テストプログラム: `block_control.rb`、`block_nested_break.rb`、`block_given_top.rb` と目標プログラム `search_break.rb`
+
 ### 意味論の Float（docs/decisions/2026-11-30-float.md）
 
 - 値は Lean のコアの IEEE 754 binary64 の論理モデル `Float.Model`（`@[extern]` を使わない定義）。両モードで同じ（Spinel モードでも Float はあふれず Infinity）
@@ -195,7 +211,7 @@
 | `# known-diff: spinel-static-class` | 定義より前の `C.new` は CRuby で NameError、Spinel ではコンパイル時に解決されて動く。Lean の Spinel モードは対象外（`lean-out-of-model: spinel` も併記） | `object_undefined_class.rb` |
 | `# lean-out-of-model: spinel` | Lean の Spinel モードでは挙動を定めない | `big_literal.rb`, `while_promote.rb`（Spinel は昇格して CRuby と同じ値）, `while_overflow.rb`（昇格しない形。Spinel は `RangeError` なので `known-diff` も併記） |
 | `# spinel-refuses: <理由>` | CRuby では動くが Spinel がコンパイルしない（Spinel の制約で BalasRuby の外）。Spinel が `SpinelCompileError` になることを期待し、CRuby と Lean(cruby) の一致を確かめる（コンパイルできるようになったら STALE） | `yield_recursive.rb`（ブロックを使って再帰するメソッド） |
-| `# spinel-bug: <reports/ の下書き>` | 見つけた Spinel のバグの回帰用。Spinel が Lean(spinel) とも CRuby とも違うことを期待する（直ったら STALE） | `spinel_bug_call_arg_order.rb`, `spinel_bug_const_divisor.rb`, `spinel_bug_empty_interp.rb`（空の式展開でコンパイラが異常終了） |
+| `# spinel-bug: <reports/ の下書き>` | 見つけた Spinel のバグの回帰用。Spinel が Lean(spinel) とも CRuby とも違うことを期待する（直ったら STALE） | `spinel_bug_call_arg_order.rb`, `spinel_bug_const_divisor.rb`, `spinel_bug_empty_interp.rb`（空の式展開でコンパイラが異常終了）, `spinel_bug_times_receiver.rb`（`n.times` のブロックで n を書き換えると回数が変わる） |
 
 期待した差分が消えたら `STALE` として失敗するので、注釈の消し忘れも検出できる。
 
@@ -208,7 +224,8 @@
 - **Ruby ソース → 意味論の AST の変換**（2026-11-30 から本命の定理の信頼する基盤。`docs/decisions/2026-11-30-ruby-lift.md`）:
   Prism 1.8.1（CRuby 4.0.4 同梱）、`harness/ast.rb`（Prism → JSON。段階2から文字列リテラルのエスケープの展開（Prism の `unescaped`）と
   JSON の文字列の読み書きも含む。段階3からクラスの定義、レシーバのない呼び出しのうちクラスのメンバーと同じ名前のものを `self.f(...)` に読むこと、組み込みの定数と同じ名前のクラスを読まないことも含む。段階4から配列リテラル、`attr_writer` / `attr_accessor`、ブロックの引数と Prism が決めるブロックの中だけの変数も含む。段階5から `yield` と、クラスのメソッドへのブロックつきの呼び出しも含む。段階6から Float のリテラルのソースを仮数と指数に分けること
-  （CRuby がそれを読んだ値と Prism の値の一致を毎回確かめる）と、`to_f`・`floor`・`ceil`・`round` の呼び出しも含む）、`SpinelRun.decodeProgram`（JSON → AST）、
+  （CRuby がそれを読んだ値と Prism の値の一致を毎回確かめる）と、`to_f`・`floor`・`ceil`・`round` の呼び出しも含む。段階7から `block_given?`、`next` / `break`（ブロックと while の中かどうかの判定を含む）、
+  トップレベルのメソッドへのブロックつきの呼び出しも含む）、`SpinelRun.decodeProgram`（JSON → AST）、
   `spinel-sem lean-src`（AST → `lean/SpinelSem/FromRuby/*.lean` のソース）。
   `fib_rb_*` / `gcd_rb_*` / `Balas.*_rb` の定理は「生成した Lean の AST」についての定理なので、ここが間違うと別のプログラムについて述べていることになる。
   サブセット外の構文は `Unsupported` にするが、変換そのものの正しさは差分テスト（同じ JSON の読み込みを通した AST を CRuby / Spinel と突き合わせる）
