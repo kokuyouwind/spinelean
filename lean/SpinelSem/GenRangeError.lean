@@ -364,7 +364,8 @@ theorem GenFn.runProgram_raises (f : GenFn) (hwf : f.WF) (hlits : f.LitsInRange)
   refine ⟨N, fun fuel hf => ?_⟩
   obtain ⟨msg, st', h, hout⟩ := hN fuel hf
   refine ⟨msg, ?_⟩
-  simp only [SpinelSem.runProgram, GenFn.program, SpinelSem.runTop]
+  rw [SpinelSem.runProgram_of_noWhile (f.program_noWhile xs)]
+  simp only [GenFn.program, SpinelSem.runTop]
   rw [h]
   simp [SpinelSem.St.stdout, hout, st0]
 

@@ -73,6 +73,10 @@ module SpinelAst
     when Prism::UnlessNode
       { t: "if", cond: expr(node.predicate), then: else_branch(node.else_clause), else: body(node.statements) }
     when Prism::CallNode then call(node)
+    when Prism::WhileNode
+      # `begin ... end while c`（本体を先に1回実行する形）は意味が違うので入れない
+      raise Unsupported, "begin/end while (#{loc(node)})" if node.begin_modifier?
+      { t: "while", cond: expr(node.predicate), body: body(node.statements) }
     else raise Unsupported, "#{node.class} (#{loc(node)})"
     end
   end

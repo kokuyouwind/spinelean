@@ -191,6 +191,15 @@ def eval (mode : IntMode) (ms : Methods) : Nat → Expr → St → Outcome Value
       let lines := if vs.isEmpty then [""] else vs.map Value.toS
       (.ok .nil, { st1 with out := lines.reverse ++ st1.out })
     | (.error e, st1) => (.error e, st1)
+  | fuel + 1, .whileLoop c b, st =>
+    match eval mode ms fuel c st with
+    | (.ok vc, st1) =>
+      if vc.truthy then
+        match eval mode ms fuel b st1 with
+        | (.ok _, st2) => eval mode ms fuel (.whileLoop c b) st2
+        | r => r
+      else (.ok .nil, st1)
+    | r => r
 
 /-- 引数を左から順に評価する。 -/
 def evalArgs (mode : IntMode) (ms : Methods) : Nat → List Expr → St → Outcome (List Value)
@@ -223,9 +232,64 @@ structure RunResult where
 def St.stdout (st : St) : String :=
   String.join (st.out.reverse.map (· ++ "\n"))
 
-def runProgram (mode : IntMode) (fuel : Nat) (p : Program) : RunResult :=
+mutual
+/-- 式が `while` を含むか。 -/
+def Expr.hasWhile : Expr → Bool
+  | .int _ | .bool _ | .nil | .var _ => false
+  | .assign _ e | .neg e => e.hasWhile
+  | .binop _ a b | .seq a b => a.hasWhile || b.hasWhile
+  | .ite c t e => c.hasWhile || t.hasWhile || e.hasWhile
+  | .call _ args | .puts args => Expr.hasWhileList args
+  | .whileLoop _ _ => true
+
+def Expr.hasWhileList : List Expr → Bool
+  | [] => false
+  | e :: es => e.hasWhile || Expr.hasWhileList es
+end
+
+def TopStmt.hasWhile : TopStmt → Bool
+  | .defn m => m.body.hasWhile
+  | .expr e => e.hasWhile
+
+def Program.hasWhile (p : Program) : Bool := p.any TopStmt.hasWhile
+
+/-- Spinel の既定のモードは、`while` の中で `x = x * y` のように増えていくローカル変数を
+自動で Bignum にする（README の Integer overflow の節。判定は静的解析で、その変数から代入された変数や
+メソッドの戻り値にも広がる）。この意味論は Bignum を持たず、どの変数が昇格するかも定めないので、
+**Spinel モードで `while` を含むプログラムが整数のオーバーフローを起こしたら意味論の対象外** にする
+（docs/decisions/2026-11-30-while.md）。範囲に収まる計算は昇格してもしなくても同じ結果になる。 -/
+def spinelPromotion (mode : IntMode) (p : Program) : Error → Error
+  | .exc "RangeError" msg =>
+    if mode = .spinel ∧ p.hasWhile = true then
+      .outOfModel s!"integer overflow in a program with while ({msg}); Spinel may promote the local to a Bignum"
+    else .exc "RangeError" msg
+  | e => e
+
+/-- 意味論で実行した結果（`spinelPromotion` を当てる前）。 -/
+def runProgramRaw (mode : IntMode) (fuel : Nat) (p : Program) : RunResult :=
   match runTop mode fuel [] p { env := [], out := [] } with
   | (.ok (), st) => { stdout := st.stdout, error := none }
   | (.error e, st) => { stdout := st.stdout, error := some e }
+
+def RunResult.adjust (mode : IntMode) (p : Program) (r : RunResult) : RunResult :=
+  { r with error := r.error.map (spinelPromotion mode p) }
+
+def runProgram (mode : IntMode) (fuel : Nat) (p : Program) : RunResult :=
+  (runProgramRaw mode fuel p).adjust mode p
+
+/-- `while` を含まないプログラムでは、`runProgram` は `runTop` の結果そのもの。 -/
+theorem runProgram_of_noWhile {p : Program} (h : p.hasWhile = false) (mode : IntMode) (fuel : Nat) :
+    runProgram mode fuel p =
+      match runTop mode fuel [] p { env := [], out := [] } with
+      | (.ok (), st) => { stdout := st.stdout, error := none }
+      | (.error e, st) => { stdout := st.stdout, error := some e } := by
+  have hs : ∀ e, spinelPromotion mode p e = e := by
+    intro e
+    unfold spinelPromotion
+    split
+    · simp [h]
+    · rfl
+  unfold runProgram runProgramRaw RunResult.adjust
+  split <;> simp [hs]
 
 end SpinelSem

@@ -321,7 +321,8 @@ theorem RecFn.runProgram_correctL (f : RecFn) (hwf : f.WF) (m : IntMode) (n : Na
   simp only [List.map_cons] at hNp
   refine ⟨Np + 1, fun fuel hf => ?_⟩
   obtain ⟨j, rfl⟩ : ∃ j, fuel = j + 1 := ⟨fuel - 1, by omega⟩
-  simp only [SpinelSem.runProgram, RecFn.program, SpinelSem.runTop, eval, List.map_cons]
+  rw [SpinelSem.runProgram_of_noWhile (f.program_noWhile n xs)]
+  simp only [RecFn.program, SpinelSem.runTop, eval, List.map_cons]
   rw [hNp j (by omega)]
   simp [expected, SpinelSem.St.stdout, Value.toS, st0]
 
@@ -559,7 +560,8 @@ theorem RecFn.runProgram_raisesL (f : RecFn) (hwf : f.WF) (hlits : f.LitsInRange
   obtain ⟨N, hN⟩ := raises_puts_args (raises_args_head (as := []) hcall)
   refine ⟨N, fun fuel hf => ?_⟩
   obtain ⟨msg, st', h, hout⟩ := hN fuel hf
-  simp only [SpinelSem.runProgram, RecFn.program, SpinelSem.runTop]
+  rw [SpinelSem.runProgram_of_noWhile (f.program_noWhile n xs)]
+  simp only [RecFn.program, SpinelSem.runTop]
   rw [h]
   exact ⟨by simp [SpinelSem.St.stdout, hout, st0], msg, rfl⟩
 

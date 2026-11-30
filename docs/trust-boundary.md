@@ -46,6 +46,17 @@
 | **`FromRuby.gcd_rb_cruby` / `gcd_rb_spinel`** | gcd.rb の `gcd` は、非負の a, b（Spinel モードでは int64 に収まるもの）で `Nat.gcd a b` を出力する |
 | **`FromRuby.fib_rb_program` / `gcd_rb_program`** | fib.rb / gcd.rb をそのまま実行すると、どちらのモードでも `6765` / `6`・`21` を出力して正常終了する |
 
+| **`denote_correct_thm : DenoteCorrect`** | 新しい土台の一般の定理（BalasRuby 段階1、`DenoteProof.lean`）。fuel 切れでない結果 `r` について、「十分大きな fuel の評価器 `eval` の結果が `r`」⇔「十分大きな呼び出しの深さ・while の上限で、翻訳 `denote (table ms k) e` の結果が `r`」 |
+| **`runDenote_correct_thm : RunDenoteCorrect`** | 同じことをプログラム全体（`runProgram` と `runDenote`）で言った形。Spinel の Bignum 昇格の後処理（`spinelPromotion`）も両側で同じ |
+| `eval_mono` / `denote_of_eval` / `eval_of_denote` / `runDenote_correct` ほか | 上の証明の部品（`DenoteProof.lean`）。`RubyM` のモナドの法則（`RubyM.lean`） |
+| `runProgram_of_noWhile` / `GenFn.program_noWhile` ほか | `while` を含まないプログラムでは `runProgram` の後処理は何もしない。DSL から生成したプログラムは `while` を含まない（`NoWhile.lean`）ので、凍結済みの主張の意味は変わらない |
+| `FromRuby.*.Code.«m_eq»` | 生成した読める Lean のコード（do 記法）は、翻訳 `denote call «m».body` とちょうど同じ（生成物の中で `simp` で証明） |
+| `whileM_inv_eq` / `table_call_pure` / `callsProgram_correct` ほか | 仕様を証明するための補題（`RubyMLemmas.lean`）。while の不変条件、メソッド呼び出し、`def` と `puts` の列のプログラム |
+| **`Balas.fib_rb_cruby` / `fib_rb_spinel` / `fib_rb_spinel_overflow` / `fib_rb_program` / `gcd_rb_cruby` / `gcd_rb_spinel` / `gcd_rb_program`** | 段階0の同名の7本を、持ち上げ（`GenFn`）を使わずに新しい土台から証明したもの。主張（型）が段階0とちょうど同じことを `rfl` で確かめている |
+| **`Balas.prime_rb` / `prime_rb_program`** | prime.rb の `prime?(n)` は、CRuby モードでどんな n でも、Spinel モードで n ≤ 2^62 なら「n が素数か」（`IsPrime`、Mathlib なしで定義）を出力する。while の不変条件で証明 |
+| **`Balas.collatz_rb` / `collatz_rb_program`** | collatz.rb の `collatz(n)` は、`CollatzSteps B n K`（n から 1 まで K 手、途中の値は B 以下）なら K を出力する（Spinel モードでは `3B + 1` と K が int64 に収まること）。停止は前提に置く |
+| **`Balas.even_rb` / `evenOdd_rb_program`** | even_odd.rb の相互再帰 `even?` / `odd?`。int64 に収まる非負の n で `even?(n)` は「n が偶数か」を出力する |
+
 主張は `Correct.lean`（`docs/decisions/2026-11-29-codegen-theorem-statement.md`、
 `docs/decisions/2026-11-29-general-recursion-dsl.md`）。`RecFn` の2本と `GenFn` の3本（範囲外の定理を含む）は凍結済み（`docs/decisions/2026-11-29-freeze-gen-theorems.md`）。
 統一版の2本（`GenCodegenCorrect` / `GenCodegenExact`）は、この3本を弱めずに含む形で 2026-11-30 に足した（`docs/decisions/2026-11-30-unify-gen-theorems.md`）。
@@ -54,6 +65,10 @@
 
 持ち上げの2本（`LiftMethodCorrect` / `LiftProgramCorrect`）は 2026-11-30 に足した（`docs/decisions/2026-11-30-ruby-lift.md`）。
 中身は `GenCodegenCorrect` の言い直しで、既存の主張は変えていない。この2本も凍結済み（2026-11-30 黒曜さん承認）。
+
+`DenoteCorrect` / `RunDenoteCorrect` は 2026-11-30 に足した新しい主張（`docs/decisions/2026-11-30-rubym.md`）。既存の主張は変えていない。
+`runProgram` の定義に Spinel の昇格の後処理を足したが、`while` を含まないプログラムでは何もしない（`runProgram_of_noWhile`）ので、
+凍結済みの主張の意味は変わらない（`docs/decisions/2026-11-30-while.md`）。この2本の凍結は黒曜さんの承認待ち。
 
 `GenFn` のモデル（`GenFn.denoteM`）は深さの上限つきの部分関数で、DSL の小さなインタプリタ。
 モデルそのものが意図どおりかは、具体的な関数ごとに素朴な Lean の関数との一致を証明して確かめる（今は fib と gcd）。
@@ -81,15 +96,17 @@
 - **Spinel モード**: 符号付き64bit。`+ - * / %` と単項 `-` の結果が範囲外なら `RangeError`。
   `/` `%` は両モードとも床除算
 - **Spinel モードの意味論の対象外**: int64 を超える整数リテラル（Spinel は Bignum にする）。評価器は `outOfModel` を返す。
-  Spinel の「増えるローカル変数の自動 Bignum 昇格」はループのないこのサブセットでは起きないことを確かめたが、
-  証明やテストで保証しているわけではない（ループを足すときに再検討）
+- **Spinel の「増えるローカル変数の自動 Bignum 昇格」も意味論の対象外**（docs/decisions/2026-11-30-while.md）:
+  Spinel モードで `while` を含むプログラムが整数のオーバーフロー（`RangeError`）を起こしたら `outOfModel` にする
+  （`spinelPromotion`）。どの変数が昇格するかは Spinel の静的解析しだいなので、意味論では真似ない。
+  `while` を含まないプログラムでは昇格は起きないことを確かめたが、証明やテストで保証しているわけではない
 
 ### 既知の差分・意味論の対象外（注釈つきで分類）
 
 | 注釈 | 内容 | テストプログラム |
 | --- | --- | --- |
 | `# known-diff: spinel-int64-overflow` | CRuby と Spinel の差分。Spinel は int64 を超えると `RangeError` で exit 1。Lean の Spinel モードはこれを再現する | `fib_acc_92.rb`, `fact_25.rb`, `overflow_after_output.rb`, `div_overflow.rb` |
-| `# lean-out-of-model: spinel` | Lean の Spinel モードでは挙動を定めない | `big_literal.rb` |
+| `# lean-out-of-model: spinel` | Lean の Spinel モードでは挙動を定めない | `big_literal.rb`, `while_promote.rb`（Spinel は昇格して CRuby と同じ値）, `while_overflow.rb`（昇格しない形。Spinel は `RangeError` なので `known-diff` も併記） |
 | `# spinel-bug: <reports/ の下書き>` | 見つけた Spinel のバグの回帰用。Spinel が Lean(spinel) とも CRuby とも違うことを期待する（直ったら STALE） | `spinel_bug_call_arg_order.rb`, `spinel_bug_const_divisor.rb` |
 
 期待した差分が消えたら `STALE` として失敗するので、注釈の消し忘れも検出できる。
@@ -101,7 +118,7 @@
 - **Ruby ソース → 意味論の AST の変換**（2026-11-30 から本命の定理の信頼する基盤。`docs/decisions/2026-11-30-ruby-lift.md`）:
   Prism 1.8.1（CRuby 4.0.4 同梱）、`harness/ast.rb`（Prism → JSON）、`SpinelRun.decodeProgram`（JSON → AST）、
   `spinel-sem lean-src`（AST → `lean/SpinelSem/FromRuby/*.lean` のソース）。
-  `fib_rb_*` / `gcd_rb_*` の定理は「生成した Lean の AST」についての定理なので、ここが間違うと別のプログラムについて述べていることになる。
+  `fib_rb_*` / `gcd_rb_*` / `Balas.*_rb` の定理は「生成した Lean の AST」についての定理なので、ここが間違うと別のプログラムについて述べていることになる。
   サブセット外の構文は `Unsupported` にするが、変換そのものの正しさは差分テスト（同じ JSON の読み込みを通した AST を CRuby / Spinel と突き合わせる）
   でしか確かめていない。生成物がいまの Ruby ファイルと一致することは `make check`（`ruby-lean`）が毎回確かめる
 - **`spinel-sem`（`lean/SpinelRun.lean`）**: JSON の読み込みと、Lean コンパイラでコンパイルした評価器。
@@ -118,5 +135,7 @@
 ## 証明の外にあるもの（今後）
 
 - AST → Ruby ソース文字列化（Prism の再パースで検査している。証明はしない）
+- `spinel-sem lean-src` の読める Lean のコード（`FromRuby/*.lean` の `Code` 名前空間）の出力は信頼する基盤に入らない。
+  生成物の中で `denote call «m».body = Code.«m» call` を証明するので、翻訳と違うコードを出すとビルドが失敗する
 - `spinel-sem gen` の AST → JSON（`encodeProgram`）。再パースの比較相手なので、ここが間違うと検査が素通りしうる
 - Spinel のコンパイラとランタイム

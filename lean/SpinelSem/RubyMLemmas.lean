@@ -1,0 +1,272 @@
+import SpinelSem.DenoteProof
+import SpinelSem.Correct
+
+namespace SpinelSem
+
+/-!
+# 読める Lean のコードについて仕様を証明するための補題（BalasRuby 段階1）
+
+人が `FromRuby/*.lean` の `Code.«m»`（翻訳した Lean のコード）について仕様を証明するときの部品。
+
+- `Fits m n`: モード `m` で整数 `n` が範囲に収まる（CRuby はいつでも、Spinel は int64）
+- 基本の操作を状態に当てた形（`lit_run` など）。`simp` で Lean のコードを1歩ずつ計算できる
+- `whileLoop_of_inv`: while の不変条件と、減っていく量（停止の根拠）からの推論
+- `table_call`: メソッド表からの呼び出しを、本体の実行に書き換える
+- `callsProgram_correct`: 「メソッド定義の列と、その呼び出しの `puts` の列」というプログラムの実行結果を、
+  一般の定理（`runDenote_correct`）を通して評価器の言葉にする
+-/
+
+/-! ## 翻訳の定理（`Correct.lean` の主張）の証明 -/
+
+theorem denote_correct_thm : DenoteCorrect := fun mode ms e st r hr => denote_correct mode ms e st r hr
+
+theorem runDenote_correct_thm : RunDenoteCorrect := fun mode p r hr => runDenote_correct mode p r hr
+
+/-- モード `m` で整数 `n` が範囲に収まる。 -/
+def Fits (m : IntMode) (n : Int) : Prop := m = .cruby ∨ (int64Min ≤ n ∧ n ≤ int64Max)
+
+theorem fits_cruby (n : Int) : Fits .cruby n := .inl rfl
+
+theorem fits_of_le {m : IntMode} {n : Int} (h0 : int64Min ≤ n) (h1 : n ≤ int64Max) : Fits m n := by
+  cases m
+  · exact .inl rfl
+  · exact .inr ⟨h0, h1⟩
+
+/-- 0 以上 int64 の最大値以下なら、どのモードでも収まる。 -/
+theorem fits_of_nonneg {m : IntMode} {n : Int} (h0 : 0 ≤ n) (h1 : n ≤ 9223372036854775807) : Fits m n :=
+  fits_of_le (by simp [int64Min]; omega) h1
+
+/-- CRuby モードか、0 以上 int64 の最大値以下なら収まる。 -/
+theorem fits_of_or {m : IntMode} {n : Int} (h : m = .cruby ∨ (0 ≤ n ∧ n ≤ 9223372036854775807)) : Fits m n := by
+  rcases h with h | ⟨h0, h1⟩
+  · subst h; exact fits_cruby n
+  · exact fits_of_nonneg h0 h1
+
+theorem check_of_fits {m : IntMode} {n : Int} (h : Fits m n) (op : String) : m.check op n = .ok (.int n) := by
+  rcases h with h | ⟨h0, h1⟩
+  · subst h; rfl
+  · cases m
+    · rfl
+    · simp [IntMode.check, inInt64, h0, h1]
+
+theorem evalLit_of_fits {m : IntMode} {n : Int} (h : Fits m n) : evalLit m n = .ok (.int n) := by
+  rcases h with h | ⟨h0, h1⟩
+  · subst h; rfl
+  · cases m
+    · rfl
+    · simp [evalLit, inInt64, h0, h1]
+
+/-- Spinel モードで範囲外なら RangeError。 -/
+theorem check_spinel_overflow {n : Int} (h : int64Max < n) (op : String) :
+    IntMode.spinel.check op n = .error (.exc "RangeError" s!"integer overflow in {op}") := by
+  have : ¬ (inInt64 n = true) := by simp [inInt64]; intro _; omega
+  simp [IntMode.check, this]
+
+/-! ## 基本の操作を状態に当てた形 -/
+
+section Run
+variable {c : Ctx} {st : St}
+
+theorem lit_run {n : Int} (h : Fits c.mode n) : lit n c st = (.ok (.int n), st) := by
+  simp [lit, evalLit_of_fits h, liftE]
+
+theorem var_run (x : String) : var x c st = (.ok (st.env.lookup x), st) := rfl
+
+theorem assign_run (x : String) (v : Value) :
+    assign x v c st = (.ok v, { st with env := st.env.set x v }) := rfl
+
+theorem puts_run (vs : List Value) :
+    puts vs c st = (.ok .nil, { st with out := (if vs.isEmpty then [""] else vs.map Value.toS).reverse ++ st.out }) :=
+  rfl
+
+theorem binop_run (op : BinOp) (a b : Value) :
+    binop op a b c st = liftE st (evalBinOp c.mode op a b) := rfl
+
+theorem liftE_ok (a : α) : liftE st (.ok a) = (.ok a, st) := rfl
+theorem liftE_error (e : Error) : liftE st (.error e : Except Error α) = (.error e, st) := rfl
+
+/-- 整数同士の二項演算を、結果が収まるときに計算する。 -/
+theorem evalBinOp_add {m : IntMode} {a b : Int} (h : Fits m (a + b)) :
+    evalBinOp m .add (.int a) (.int b) = .ok (.int (a + b)) := check_of_fits h _
+theorem evalBinOp_sub {m : IntMode} {a b : Int} (h : Fits m (a - b)) :
+    evalBinOp m .sub (.int a) (.int b) = .ok (.int (a - b)) := check_of_fits h _
+theorem evalBinOp_mul {m : IntMode} {a b : Int} (h : Fits m (a * b)) :
+    evalBinOp m .mul (.int a) (.int b) = .ok (.int (a * b)) := check_of_fits h _
+theorem evalBinOp_div {m : IntMode} {a b : Int} (hb : b ≠ 0) (h : Fits m (a.fdiv b)) :
+    evalBinOp m .div (.int a) (.int b) = .ok (.int (a.fdiv b)) := by
+  simp [evalBinOp, intBinOp, hb, check_of_fits h]
+theorem evalBinOp_mod {m : IntMode} {a b : Int} (hb : b ≠ 0) (h : Fits m (a.fmod b)) :
+    evalBinOp m .mod (.int a) (.int b) = .ok (.int (a.fmod b)) := by
+  simp [evalBinOp, intBinOp, hb, check_of_fits h]
+theorem evalBinOp_lt {m : IntMode} {a b : Int} : evalBinOp m .lt (.int a) (.int b) = .ok (.bool (decide (a < b))) := rfl
+theorem evalBinOp_le {m : IntMode} {a b : Int} : evalBinOp m .le (.int a) (.int b) = .ok (.bool (decide (a ≤ b))) := rfl
+theorem evalBinOp_eq {m : IntMode} {a b : Int} : evalBinOp m .eq (.int a) (.int b) = .ok (.bool (decide (a = b))) := rfl
+theorem evalBinOp_ne {m : IntMode} {a b : Int} : evalBinOp m .ne (.int a) (.int b) = .ok (.bool (decide (a ≠ b))) := rfl
+
+@[simp] theorem truthy_bool (b : Bool) : (Value.bool b).truthy = b := by cases b <;> rfl
+@[simp] theorem truthy_int (n : Int) : (Value.int n).truthy = true := rfl
+@[simp] theorem truthy_nil : Value.nil.truthy = false := rfl
+
+end Run
+
+/-! ## ローカル変数 -/
+
+theorem Env.lookup_set_self (env : Env) (x : String) (v : Value) : (env.set x v).lookup x = v := by
+  simp [Env.set, Env.lookup]
+
+theorem Env.lookup_set_of_ne (env : Env) {x y : String} (v : Value) (h : y ≠ x) :
+    (env.set x v).lookup y = env.lookup y := by
+  have hy : (y == x) = false := by simp [h]
+  simp only [Env.set, Env.lookup, List.lookup, hy]
+  congr 1
+  induction env with
+  | nil => rfl
+  | cons p env ih =>
+    obtain ⟨z, w⟩ := p
+    by_cases hz : z = x
+    · subst hz
+      have hyz : (y == z) = false := by simp [h]
+      simp [List.filter, List.lookup, hyz, ih]
+    · have hz' : (z != x) = true := by simp [hz]
+      simp only [List.filter, hz', List.lookup]
+      split <;> simp_all
+
+/-! ## while -/
+
+/-- **while の不変条件**: 不変条件 `P` のもとで、条件の計算が成功し、真なら本体が成功して `P` を保ち、
+減っていく量 `μ` が減り、偽なら `Q` が成り立つ。このとき、上限 `i` が `μ` より大きければ、
+while は nil を返して `Q` が成り立つ状態で終わる。 -/
+theorem whileLoop_of_inv {cond body : RubyM Value} {c : Ctx} (P Q : St → Prop) (μ : St → Nat)
+    (hstep : ∀ s, P s → ∃ vc s1, cond c s = (.ok vc, s1) ∧
+      (vc.truthy = true → ∃ v s2, body c s1 = (.ok v, s2) ∧ P s2 ∧ μ s2 < μ s) ∧
+      (vc.truthy = false → Q s1)) :
+    ∀ i s, P s → μ s < i → ∃ s', whileLoop cond body c i s = (.ok .nil, s') ∧ Q s'
+  | 0, _, _, h => absurd h (Nat.not_lt_zero _)
+  | i + 1, s, hp, hμ => by
+    obtain ⟨vc, s1, hc, ht, hf⟩ := hstep s hp
+    rw [whileLoop_succ, hc, bindO_ok]
+    cases hv : vc.truthy
+    · exact ⟨s1, by simp, hf hv⟩
+    · obtain ⟨v, s2, hb, hp2, hμ2⟩ := ht hv
+      simp only [ite_true, hb, bindO_ok]
+      exact whileLoop_of_inv P Q μ hstep i s2 hp2 (by omega)
+
+/-- `whileM` 版（上限は文脈の fuel）。 -/
+theorem whileM_of_inv {cond body : RubyM Value} {c : Ctx} (P Q : St → Prop) (μ : St → Nat)
+    (hstep : ∀ s, P s → ∃ vc s1, cond c s = (.ok vc, s1) ∧
+      (vc.truthy = true → ∃ v s2, body c s1 = (.ok v, s2) ∧ P s2 ∧ μ s2 < μ s) ∧
+      (vc.truthy = false → Q s1))
+    {s : St} (hp : P s) (hμ : μ s < c.fuel) :
+    ∃ v s', whileM cond body c s = (.ok v, s') ∧ v = .nil ∧ Q s' := by
+  obtain ⟨s', h, hq⟩ := whileLoop_of_inv P Q μ hstep c.fuel s hp hμ
+  exact ⟨.nil, s', h, rfl, hq⟩
+
+/-- `generalize hW : whileM _ _ c _ = W` で取り出した while に、不変条件を当てる。 -/
+theorem whileM_inv_eq {cond body : RubyM Value} {c : Ctx} {s : St} {W : Outcome Value}
+    (hW : whileM cond body c s = W) (P Q : St → Prop) (μ : St → Nat)
+    (hstep : ∀ s, P s → ∃ vc s1, cond c s = (.ok vc, s1) ∧
+      (vc.truthy = true → ∃ v s2, body c s1 = (.ok v, s2) ∧ P s2 ∧ μ s2 < μ s) ∧
+      (vc.truthy = false → Q s1))
+    (hp : P s) (hμ : μ s < c.fuel) : ∃ s', W = (.ok .nil, s') ∧ Q s' := by
+  obtain ⟨_, s', h, rfl, hq⟩ := whileM_of_inv P Q μ hstep hp hμ
+  exact ⟨s', hW ▸ h, hq⟩
+
+/-- 前半が成功して性質 `P` を満たし、`P` を満たす結果からは後半が `R` になるなら、全体は `R`。
+`refine bindO_of_ok ?_ ?_` で、前半（たとえば while）を別に示すときに使う。 -/
+theorem bindO_of_ok {x : Outcome α} {K : α → St → Outcome β} {R : Outcome β} (P : α → St → Prop)
+    (hx : ∃ a s', x = (.ok a, s') ∧ P a s') (hk : ∀ a s', P a s' → K a s' = R) : bindO x K = R := by
+  obtain ⟨a, s', hx, hp⟩ := hx
+  rw [hx, bindO_ok]
+  exact hk a s' hp
+
+/-! ## メソッド呼び出し -/
+
+/-- 呼び出しを本体の実行に書き換える: 本体が値 `v` を返すなら、呼び出しも `v` を返し、ローカル変数は元に戻る。 -/
+theorem table_call {ms : Methods} {k : Nat} {f : String} {m : MethodDef} {vs : List Value} {c : Ctx}
+    {st st2 : St} {v : Value} (hf : ms.find? f = some m) (hl : m.params.length = vs.length)
+    (hb : denote (table ms k) m.body c { st with env := m.params.zip vs } = (.ok v, st2)) :
+    table ms (k + 1) f vs c st = (.ok v, { st2 with env := st.env }) := by
+  rw [table_succ]
+  simp [invokeO, hf, hl, hb]
+
+/-- 本体が出力をせずに値 `v` を返すなら、呼び出しは状態を変えずに `v` を返す。 -/
+theorem table_call_pure {ms : Methods} {k : Nat} {f : String} {m : MethodDef} {vs : List Value} {c : Ctx}
+    {st : St} (st2 : St) {v : Value} (hf : ms.find? f = some m) (hl : m.params.length = vs.length)
+    (hb : denote (table ms k) m.body c { st with env := m.params.zip vs } = (.ok v, st2))
+    (hout : st2.out = st.out) :
+    table ms (k + 1) f vs c st = (.ok v, st) := by
+  rw [table_call hf hl hb]
+  cases st; cases st2; simp_all
+
+/-- 本体が例外で止まるなら、呼び出しも同じ例外で止まる。 -/
+theorem table_call_error {ms : Methods} {k : Nat} {f : String} {m : MethodDef} {vs : List Value} {c : Ctx}
+    {st st2 : St} {e : Error} (hf : ms.find? f = some m) (hl : m.params.length = vs.length)
+    (hb : denote (table ms k) m.body c { st with env := m.params.zip vs } = (.error e, st2)) :
+    table ms (k + 1) f vs c st = (.error e, st2) := by
+  rw [table_succ]
+  simp [invokeO, hf, hl, hb]
+
+/-! ## プログラム全体: メソッド定義の列と、呼び出しの `puts` の列 -/
+
+/-- `def` を並べた後に、`puts f(n1, ..., nk)`（引数は整数リテラル）を並べたプログラム。 -/
+def callsProgram (ds : List MethodDef) (calls : List (String × List Int)) : Program :=
+  ds.map .defn ++ calls.map fun fx => .expr (.puts [.call fx.1 (fx.2.map Expr.int)])
+
+/-- 値を順に1行ずつ出力して正常終了。 -/
+def expectedLines (vs : List Value) : RunResult :=
+  { stdout := String.join (vs.map fun v => v.toS ++ "\n"), error := none }
+
+/-- 2つのリストの要素ごとの関係。 -/
+inductive Forall₂ {α β : Type} (R : α → β → Prop) : List α → List β → Prop
+  | nil : Forall₂ R [] []
+  | cons {a b as bs} : R a b → Forall₂ R as bs → Forall₂ R (a :: as) (b :: bs)
+
+theorem denoteTop_defs (k : Nat) (ds : List MethodDef) (ms : Methods) (rest : Program) :
+    denoteTop k ms (ds.map .defn ++ rest) = denoteTop k (ds.reverse ++ ms) rest := by
+  induction ds generalizing ms with
+  | nil => rfl
+  | cons d ds ih => simp [denoteTop, ih]
+
+theorem denoteArgs_ints {call : Callee} {c : Ctx} {st : St} :
+    ∀ (xs : List Int), (∀ x ∈ xs, Fits c.mode x) →
+      denoteArgs call (xs.map Expr.int) c st = (.ok (xs.map Value.int), st)
+  | [], _ => rfl
+  | x :: xs, h => by
+    simp only [List.map_cons, denoteArgs_cons, denote_int, evalLit_of_fits (h x (by simp)), liftE_ok,
+      bindO_ok, denoteArgs_ints xs (fun y hy => h y (by simp [hy]))]
+
+/-- 呼び出しが値を返し状態を変えないなら、`puts` の列は値を順に出力する。 -/
+theorem denoteTop_calls (mode : IntMode) (ms : Methods) (k : Nat) :
+    ∀ (calls : List (String × List Int)) (vs : List Value) (st : St),
+      (∀ fx ∈ calls, ∀ x ∈ fx.2, Fits mode x) →
+      Forall₂ (fun (fx : String × List Int) v => ∀ st, table ms k fx.1 (fx.2.map Value.int) ⟨mode, k⟩ st = (.ok v, st))
+        calls vs →
+      denoteTop k ms (calls.map fun fx => .expr (.puts [.call fx.1 (fx.2.map Expr.int)])) ⟨mode, k⟩ st =
+        (.ok (), { st with out := (vs.map Value.toS).reverse ++ st.out })
+  | [], [], st, _, .nil => by simp [denoteTop]
+  | fx :: calls, v :: vs, st, hl, .cons hv hr => by
+    simp only [List.map_cons, denoteTop_expr, denote_puts, denoteArgs_cons, denote_call,
+      denoteArgs_ints (c := ⟨mode, k⟩) fx.2 (hl fx (by simp)), bindO_ok, hv, denoteArgs_nil, puts_run]
+    rw [denoteTop_calls mode ms k calls vs _ (fun gx hg => hl gx (by simp [hg])) hr]
+    simp
+
+/-- **呼び出しの列のプログラムの実行結果**: 各呼び出し `f(xs)` が（十分大きな深さで）値 `v` を返し状態を変えないなら、
+`callsProgram ds calls` を意味論で実行すると、値を順に1行ずつ出力して正常終了する。
+中身は一般の定理（`runDenote_correct`）で、Lean のコードについての事実を評価器の言葉にする。 -/
+theorem callsProgram_correct (mode : IntMode) (ds : List MethodDef) (calls : List (String × List Int))
+    (vs : List Value) (hl : ∀ fx ∈ calls, ∀ x ∈ fx.2, Fits mode x)
+    (hv : ∃ N, ∀ k, N ≤ k →
+      Forall₂ (fun (fx : String × List Int) v =>
+        ∀ st, table ds.reverse k fx.1 (fx.2.map Value.int) ⟨mode, k⟩ st = (.ok v, st)) calls vs) :
+    ∃ N, ∀ fuel, N ≤ fuel → runProgram mode fuel (callsProgram ds calls) = expectedLines vs := by
+  refine (runDenote_correct mode _ _ (by simp [expectedLines])).2 ?_
+  obtain ⟨N, hN⟩ := hv
+  refine ⟨N, fun k hk => ?_⟩
+  rw [runDenote_eq, callsProgram, denoteTop_defs, List.append_nil,
+    denoteTop_calls mode _ k calls vs _ hl (hN k hk)]
+  simp only [toRunResult, RunResult.adjust, expectedLines, St.stdout, List.reverse_reverse,
+    List.append_nil, Option.map_none]
+  rw [List.map_map]
+  rfl
+
+end SpinelSem

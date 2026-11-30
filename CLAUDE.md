@@ -16,6 +16,8 @@
    「この Ruby のコードを意味論で評価するとモデルどおり」の定理を出す。仕様の証明（例: `fibSpec`）は Lean で書く。
    持ち上げの正しさは「持ち上げた結果を生成し直すと元の AST とちょうど一致する」ことで示し、
    その先は検証済みコード生成の定理（`gen_codegen_correct` など）を再利用する。
+   段階1（2026-11-30、docs/decisions/2026-11-30-rubym.md）からは、Ruby の AST を読める Lean のコード（`RubyM`、do 記法）に翻訳し、
+   「評価器の結果 = その Lean のコードの結果」の一般の定理（`DenoteCorrect`）を使う。仕様はその Lean のコードについて証明する。
    意味論そのものは CRuby・Spinel バイナリとの差分テスト（CRuby・Spinel・意味論の差分テスト）で検証する。
    DSL（`GenFn` など）は人が書く言語ではなく、内部の中間表現として扱う。
 2. **予備案: 意味論をオラクルにした Spinel のランダム差分テスト**
@@ -38,7 +40,12 @@
 │   ├── SpinelSem/Correct.lean   # コード生成器と持ち上げの正しさの定理（主張は凍結。下記参照）
 │   ├── SpinelSem/Lift.lean      # Ruby の AST → GenFn の持ち上げ（LiftProof.lean に正しさの証明）
 │   ├── SpinelSem/FromRuby/      # tests/programs/*.rb の AST（harness/ruby_to_lean.rb の生成物。手で編集しない）
-│   ├── SpinelSem/RubyExamples.lean  # Ruby で書いたプログラムの定理（fib.rb、gcd.rb）
+│   ├── SpinelSem/RubyExamples.lean  # 段階0: 持ち上げ経由の fib.rb、gcd.rb の定理（凍結済み）
+│   ├── SpinelSem/RubyM.lean     # 段階1: Ruby の AST → 読める Lean のコード（RubyM）の翻訳 denote
+│   ├── SpinelSem/DenoteProof.lean   # 評価器と翻訳の一致（denote_correct / runDenote_correct）
+│   ├── SpinelSem/RubyMLemmas.lean   # 仕様を証明するための補題（while の不変条件など）
+│   ├── SpinelSem/BalasExamples.lean # 段階1: Ruby で書いたプログラムの定理（fib・gcd・prime・collatz・even_odd）
+│   ├── SpinelSem/NoWhile.lean   # DSL から生成したプログラムは while を含まない
 │   └── Checks.lean          # #print axioms を流す対象の定理一覧
 ├── harness/                 # Ruby: Prism → JSON、CRuby/Spinel/Lean の実行と比較、ランダム差分テスト（縮小を含む）
 ├── tests/programs/          # 手書きのテストプログラム（Spinel のテスト由来のものは出典を明記）

@@ -1,0 +1,190 @@
+import SpinelSem.Eval
+
+namespace SpinelSem
+
+/-!
+# RubyM: Ruby のコードを Lean のコードとして書くためのモナド（BalasRuby 段階1）
+
+段階1の新しい土台（docs/decisions/2026-11-30-rubym.md）。
+
+```
+Ruby ソース ─(Prism / harness/ast.rb)→ 意味論の AST（Expr）
+            ─(翻訳 denote、この定義)→ RubyM の Lean のコード
+            ─(一般の定理 denote_correct、DenoteProof.lean)→ 「評価器 eval の結果 = その Lean のコードの結果」
+```
+
+`RubyM α` は「モード（と while の fuel）を読み、ローカル変数と出力の状態を持ち、例外で止まりうる」計算。
+評価器 `eval` と違い、fuel を数えるのは **while の繰り返しとメソッド呼び出しだけ** で、
+式の入れ子ごとには数えない。翻訳 `denote` は `Expr` についての構造的な再帰なので、
+`denote call e` を展開すると、Ruby のコードとほぼ同じ形の普通の Lean のコード（do 記法）になる。
+人が仕様を証明するのはこの Lean のコードについて。
+
+メソッド呼び出しは、呼び出し先を引数 `call : Callee` で受け取る（開いた再帰）。
+プログラムのメソッド表から作る `table ms k` が、深さ `k` までの呼び出しを表す。
+-/
+
+/-- 結果が正常なら続きを実行し、例外（や fuel 切れ）ならそこで止まる。評価器の `match` と同じ形。 -/
+@[inline] def bindO (x : Outcome α) (k : α → St → Outcome β) : Outcome β :=
+  match x with
+  | (.ok a, st') => k a st'
+  | (.error e, st') => (.error e, st')
+
+/-- 読むだけの文脈: Integer のモードと、while の繰り返しの上限。 -/
+structure Ctx where
+  mode : IntMode
+  fuel : Nat
+
+/-- Ruby のコードを表す Lean のコード。結果は評価器と同じ `Outcome`（例外で止まっても状態は残る）。 -/
+def RubyM (α : Type) : Type := Ctx → St → Outcome α
+
+namespace RubyM
+
+@[inline] protected def pure (a : α) : RubyM α := fun _ st => (.ok a, st)
+
+@[inline] protected def bind (x : RubyM α) (f : α → RubyM β) : RubyM β := fun c st =>
+  bindO (x c st) (fun a st' => f a c st')
+
+instance : Monad RubyM where
+  pure := RubyM.pure
+  bind := RubyM.bind
+
+theorem ext {x y : RubyM α} (h : ∀ c st, x c st = y c st) : x = y := funext fun c => funext (h c)
+
+@[simp] theorem pure_run (a : α) (c : Ctx) (st : St) : (pure a : RubyM α) c st = (.ok a, st) := rfl
+
+theorem bind_run (x : RubyM α) (f : α → RubyM β) (c : Ctx) (st : St) :
+    (x >>= f) c st = bindO (x c st) (fun a st' => f a c st') := rfl
+
+theorem bind_run_ok {x : RubyM α} {f : α → RubyM β} {c : Ctx} {st st' : St} {a : α}
+    (h : x c st = (.ok a, st')) : (x >>= f) c st = f a c st' := by
+  rw [bind_run, h]; rfl
+
+theorem bind_run_error {x : RubyM α} {f : α → RubyM β} {c : Ctx} {st st' : St} {e : Error}
+    (h : x c st = (.error e, st')) : (x >>= f) c st = (.error e, st') := by
+  rw [bind_run, h]; rfl
+
+instance : LawfulMonad RubyM := LawfulMonad.mk'
+  (id_map := fun x => ext fun c st => by
+    show bindO (x c st) (fun a st' => (Except.ok (id a), st')) = _
+    rcases x c st with ⟨_ | _, _⟩ <;> rfl)
+  (pure_bind := fun _ _ => rfl)
+  (bind_assoc := fun x f g => ext fun c st => by
+    simp only [bind_run]
+    rcases x c st with ⟨_ | _, _⟩ <;> rfl)
+
+/-- `if` の後ろの続きを両方の枝に入れる（読める Lean のコードと翻訳の一致を `simp` で確かめるため）。 -/
+theorem ite_bind {c : Prop} [Decidable c] (a b : RubyM α) (f : α → RubyM β) :
+    ((if c then a else b) >>= f) = if c then a >>= f else b >>= f := by
+  split <;> rfl
+
+end RubyM
+
+/-! ## Ruby の基本の操作 -/
+
+/-- 例外（や fuel 切れ）で止まる。 -/
+def RubyM.throw (e : Error) : RubyM α := fun _ st => (.error e, st)
+
+/-- 整数リテラル（Spinel モードで int64 の範囲外なら意味論の対象外）。 -/
+def lit (n : Int) : RubyM Value := fun c st => liftE st (evalLit c.mode n)
+
+/-- ローカル変数を読む（未代入なら nil）。 -/
+def var (x : String) : RubyM Value := fun _ st => (.ok (st.env.lookup x), st)
+
+/-- ローカル変数に代入する。値は代入した値（Ruby の `x = v` の値）。 -/
+def assign (x : String) (v : Value) : RubyM Value := fun _ st => (.ok v, { st with env := st.env.set x v })
+
+/-- 二項演算（`+ - * / % < <= > >= == !=`）。 -/
+def binop (op : BinOp) (a b : Value) : RubyM Value := fun c st => liftE st (evalBinOp c.mode op a b)
+
+/-- 単項マイナス。 -/
+def neg (a : Value) : RubyM Value := fun c st => liftE st (evalNeg c.mode a)
+
+/-- `puts(v1, ...)`。値は nil。 -/
+def puts (vs : List Value) : RubyM Value := fun _ st =>
+  let lines := if vs.isEmpty then [""] else vs.map Value.toS
+  (.ok .nil, { st with out := lines.reverse ++ st.out })
+
+/-- while の繰り返し。`i` 回まで繰り返し、尽きたら fuel 切れ。 -/
+def whileLoop (cond body : RubyM Value) (c : Ctx) : Nat → St → Outcome Value
+  | 0, st => (.error .outOfFuel, st)
+  | i + 1, st =>
+    match cond c st with
+    | (.ok vc, st1) =>
+      if vc.truthy then
+        match body c st1 with
+        | (.ok _, st2) => whileLoop cond body c i st2
+        | (.error e, st2) => (.error e, st2)
+      else (.ok .nil, st1)
+    | (.error e, st1) => (.error e, st1)
+
+/-- `while cond do body end`。値は nil。繰り返しの上限は文脈の fuel。 -/
+def whileM (cond body : RubyM Value) : RubyM Value := fun c st => whileLoop cond body c c.fuel st
+
+/-- メソッドの呼び出し先: メソッド名と引数の値から、呼び出しの結果。 -/
+abbrev Callee := String → List Value → RubyM Value
+
+/-! ## 翻訳: Ruby の AST → RubyM の Lean のコード -/
+
+mutual
+/-- **翻訳**。`Expr` についての構造的な再帰で、評価の順番（左から右）は評価器と同じ。 -/
+def denote (call : Callee) : Expr → RubyM Value
+  | .int n => lit n
+  | .bool b => pure (.bool b)
+  | .nil => pure .nil
+  | .var x => var x
+  | .assign x e => do assign x (← denote call e)
+  | .neg e => do neg (← denote call e)
+  | .binop op a b => do binop op (← denote call a) (← denote call b)
+  | .ite c t e => do if (← denote call c).truthy then denote call t else denote call e
+  | .seq a b => do let _ ← denote call a; denote call b
+  | .call f args => do call f (← denoteArgs call args)
+  | .puts args => do puts (← denoteArgs call args)
+  | .whileLoop c b => whileM (denote call c) (denote call b)
+
+/-- 引数を左から順に翻訳する。 -/
+def denoteArgs (call : Callee) : List Expr → RubyM (List Value)
+  | [] => pure []
+  | a :: as => do
+    let v ← denote call a
+    let vs ← denoteArgs call as
+    pure (v :: vs)
+end
+
+/-- メソッド表 `ms` の中のメソッドを呼ぶ。本体は `body m` で実行し、呼び出しの後はローカル変数を元に戻す。
+引数の数が合わなければ ArgumentError、見つからなければ NoMethodError（評価器と同じ）。 -/
+def invokeO (ms : Methods) (run : MethodDef → St → Outcome Value) (f : String) (vs : List Value)
+    (st : St) : Outcome Value :=
+  match ms.find? f with
+  | none => (.error (.exc "NoMethodError" s!"undefined method '{f}' for main"), st)
+  | some m =>
+    if m.params.length = vs.length then
+      match run m { st with env := m.params.zip vs } with
+      | (.ok v, st2) => (.ok v, { st2 with env := st.env })
+      | (.error e, st2) => (.error e, st2)
+    else
+      (.error (.exc "ArgumentError"
+        s!"wrong number of arguments (given {vs.length}, expected {m.params.length})"), st)
+
+def invoke (ms : Methods) (body : MethodDef → RubyM Value) (f : String) (vs : List Value) : RubyM Value :=
+  fun c st => invokeO ms (fun m => body m c) f vs st
+
+/-- メソッド表 `ms` の呼び出し先。深さ `k` を超えて呼び出したら fuel 切れ。 -/
+def table (ms : Methods) : Nat → Callee
+  | 0 => fun _ _ => RubyM.throw .outOfFuel
+  | k + 1 => invoke ms (fun m => denote (table ms k) m.body)
+
+/-! ## プログラム全体 -/
+
+/-- トップレベルの文を順に実行する（`runTop` と同じく、`def` はその時点でメソッド表の先頭に入る）。 -/
+def denoteTop (k : Nat) : Methods → Program → RubyM Unit
+  | _, [] => pure ()
+  | ms, .defn m :: rest => denoteTop k (m :: ms) rest
+  | ms, .expr e :: rest => do let _ ← denote (table ms k) e; denoteTop k ms rest
+
+/-- プログラム全体を翻訳した Lean のコードで実行した結果（`runProgram` と同じ形。`k` は呼び出しの深さと while の上限）。 -/
+def runDenote (mode : IntMode) (k : Nat) (p : Program) : RunResult :=
+  (match denoteTop k [] p { mode, fuel := k } { env := [], out := [] } with
+   | (.ok (), st) => { stdout := st.stdout, error := none }
+   | (.error e, st) => { stdout := st.stdout, error := some e } : RunResult).adjust mode p
+
+end SpinelSem
