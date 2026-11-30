@@ -3,6 +3,7 @@ import SpinelSem.RubyExamples
 import SpinelSem.BalasExamples
 import SpinelSem.StringExamples
 import SpinelSem.ObjectExamples
+import SpinelSem.HeapExamples
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -309,3 +310,100 @@ import SpinelSem.ObjectExamples
 #print axioms SpinelSem.Balas.fracNorm_le
 #print axioms SpinelSem.Balas.fracNorm_den_ne
 #print axioms SpinelSem.Balas.fraction_add_rb
+
+-- 段階4: ヒープ・配列・ブロック（Eval.lean・DenoteProof.lean・HeapLemmas.lean）
+#print axioms SpinelSem.curRef_of_curFields
+#print axioms SpinelSem.ivarO_of_curFields
+#print axioms SpinelSem.ivarSetO_of_ctor
+#print axioms SpinelSem.eval_arr
+#print axioms SpinelSem.eval_sendBlock
+#print axioms SpinelSem.blockO_congr
+#print axioms SpinelSem.blockO_eventually
+#print axioms SpinelSem.blockLoop_congr
+#print axioms SpinelSem.blockLoop_eventually
+#print axioms SpinelSem.blockSendO_congr
+#print axioms SpinelSem.blockLoop_eventually'
+#print axioms SpinelSem.blockSendO_eventually
+#print axioms SpinelSem.denote_arr
+#print axioms SpinelSem.denote_sendBlock
+#print axioms SpinelSem.dispatch_array
+#print axioms SpinelSem.dispatch_ref
+#print axioms SpinelSem.arr_size_run
+#print axioms SpinelSem.arr_index_run
+#print axioms SpinelSem.arr_set_run
+#print axioms SpinelSem.arr_push_run
+#print axioms SpinelSem.arr_pop_run_snoc
+#print axioms SpinelSem.St.setHeap_env
+#print axioms SpinelSem.St.setHeap_out
+#print axioms SpinelSem.St.setHeap_heap
+#print axioms SpinelSem.arrGet_set_self
+#print axioms SpinelSem.arrGet_set_ne
+#print axioms SpinelSem.fieldsGet_set_self
+#print axioms SpinelSem.fieldsGet_set_ne
+#print axioms SpinelSem.arrGet_lt
+#print axioms SpinelSem.fieldsGet_lt
+#print axioms SpinelSem.arrGet_append
+#print axioms SpinelSem.fieldsGet_append
+#print axioms SpinelSem.arrGet_append_self
+#print axioms SpinelSem.fieldsGet_append_self
+#print axioms SpinelSem.curRef_self
+#print axioms SpinelSem.curRef_ctor
+#print axioms SpinelSem.ivarO_ref
+#print axioms SpinelSem.ivarSetO_ref
+#print axioms SpinelSem.fieldsGet_arrGet_ne
+#print axioms SpinelSem.Env.lookup_filter_ne
+#print axioms SpinelSem.blockLoop_arr_inv
+#print axioms SpinelSem.each_arr_inv
+#print axioms SpinelSem.ints_length
+#print axioms SpinelSem.arrIndex_ints
+#print axioms SpinelSem.arrSet_ints
+#print axioms SpinelSem.runProgram_of_fuel
+#print axioms SpinelSem.FromRuby.BinarySearch.Code.«bsearch_eq»
+#print axioms SpinelSem.FromRuby.InsertionSort.Code.«insert_eq»
+#print axioms SpinelSem.FromRuby.InsertionSort.Code.«insertion_sort_eq»
+#print axioms SpinelSem.FromRuby.Stack.Code.Stack.«initialize_eq»
+#print axioms SpinelSem.FromRuby.Stack.Code.Stack.«push_eq»
+#print axioms SpinelSem.FromRuby.Stack.Code.Stack.«pop_eq»
+#print axioms SpinelSem.FromRuby.Stack.Code.Stack.«peek_eq»
+#print axioms SpinelSem.FromRuby.Stack.Code.Stack.«empty?_eq»
+#print axioms SpinelSem.FromRuby.Stack.Code.Stack.«sum_eq»
+
+-- 段階4: ヒープ・配列・ブロックを使う Ruby のプログラムの定理（HeapExamples.lean）
+#print axioms SpinelSem.Heap.getD_mem
+#print axioms SpinelSem.Heap.mem_getD
+#print axioms SpinelSem.Heap.fdiv_two
+#print axioms SpinelSem.Heap.bsearch_final
+#print axioms SpinelSem.Heap.bsearch_body
+#print axioms SpinelSem.Heap.bsearch_call
+#print axioms SpinelSem.Heap.binary_search_rb_program
+#print axioms SpinelSem.Heap.ins_perm
+#print axioms SpinelSem.Heap.mem_ins
+#print axioms SpinelSem.Heap.ins_sorted
+#print axioms SpinelSem.Heap.isort_aux_perm
+#print axioms SpinelSem.Heap.isort_aux_sorted
+#print axioms SpinelSem.Heap.isort_sorted
+#print axioms SpinelSem.Heap.isort_perm
+#print axioms SpinelSem.Heap.isort_snoc
+#print axioms SpinelSem.Heap.ins_snoc_gt
+#print axioms SpinelSem.Heap.ins_of_le
+#print axioms SpinelSem.Heap.getD_mid
+#print axioms SpinelSem.Heap.getD_mid1
+#print axioms SpinelSem.Heap.set_mid
+#print axioms SpinelSem.Heap.set_mid1
+#print axioms SpinelSem.Heap.heap_set_same
+#print axioms SpinelSem.Heap.insert_call
+#print axioms SpinelSem.Heap.isort_length
+#print axioms SpinelSem.Heap.insertion_sort_call
+#print axioms SpinelSem.Heap.insertion_sort_spec
+#print axioms SpinelSem.Heap.insertion_sort_rb_program
+#print axioms SpinelSem.Heap.stack_push
+#print axioms SpinelSem.Heap.stack_pop_nil
+#print axioms SpinelSem.Heap.stack_pop
+#print axioms SpinelSem.Heap.stack_peek_nil
+#print axioms SpinelSem.Heap.stack_peek
+#print axioms SpinelSem.Heap.stack_empty
+#print axioms SpinelSem.Heap.stack_size
+#print axioms SpinelSem.Heap.sum_take_succ'
+#print axioms SpinelSem.Heap.stack_sum
+#print axioms SpinelSem.Heap.stack_new
+#print axioms SpinelSem.Heap.stack_rb_program

@@ -360,7 +360,7 @@ theorem prime_iff (n i : Nat) (hn : 2 ≤ n) (hi : 2 ≤ i) (hsq : (i - 1) * (i 
 theorem prime_body (n : Nat) (c : Ctx) (hm : c.mode = .cruby ∨ n ≤ 2 ^ 62) (hfuel : n + 1 < c.fuel)
     (call : Callee) (st : St) :
     ∃ b st', Prime.Code.«prime?» call c { st with env := [("n", .int n)] } = (.ok (.bool b), st') ∧
-      st'.out = st.out ∧ (b = true ↔ IsPrime n) := by
+      (st'.out, st'.heap) = (st.out, st.heap) ∧ (b = true ↔ IsPrime n) := by
   have hfs : ∀ z : Int, 0 ≤ z → z ≤ 9223372036854775807 → Fits c.mode z := fun z h0 h1 => fits_of_nonneg h0 h1
   simp only [Prime.Code.«prime?», RubyM.bind_run, var_run, Env.lookup, List.lookup, beq_self_eq_true, bindO_ok,
     lit_run (hfs 2 (by omega) (by omega)), binop_run, evalBinOp_lt, liftE_ok, truthy_bool]
@@ -371,10 +371,10 @@ theorem prime_body (n : Nat) (c : Ctx) (hm : c.mode = .cruby ∨ n ≤ 2 ^ 62) (
       bindO_ok, lit_run (hfs 2 (by omega) (by omega)), assign_run, RubyM.pure_run]
     generalize hW : whileM _ _ c _ = W
     have hmax : (9223372036854775807 : Int) = 9223372036854775807 := rfl
-    let P : St → Prop := fun s => s.out = st.out ∧ ∃ i : Nat, 2 ≤ i ∧ (i - 1) * (i - 1) ≤ n ∧
+    let P : St → Prop := fun s => (s.out, s.heap) = (st.out, st.heap) ∧ ∃ i : Nat, 2 ≤ i ∧ (i - 1) * (i - 1) ≤ n ∧
       s.env.lookup "n" = .int n ∧ s.env.lookup "i" = .int i ∧
       ∃ b : Bool, s.env.lookup "r" = .bool b ∧ (b = true ↔ ∀ d, 2 ≤ d → d < i → ¬ d ∣ n)
-    let Q : St → Prop := fun s => s.out = st.out ∧ ∃ i : Nat, 2 ≤ i ∧ (i - 1) * (i - 1) ≤ n ∧ n < i * i ∧
+    let Q : St → Prop := fun s => (s.out, s.heap) = (st.out, st.heap) ∧ ∃ i : Nat, 2 ≤ i ∧ (i - 1) * (i - 1) ≤ n ∧ n < i * i ∧
       ∃ b : Bool, s.env.lookup "r" = .bool b ∧ (b = true ↔ ∀ d, 2 ≤ d → d < i → ¬ d ∣ n)
     let μ : St → Nat := fun s => match s.env.lookup "i" with
       | .int i => ((n : Int) + 1 - i).toNat
@@ -467,7 +467,7 @@ theorem prime_call (n : Nat) (k : Nat) (c : Ctx) (hm : c.mode = .cruby ∨ n ≤
   have hbd : b = decide (IsPrime n) := by
     cases b <;> simp_all
   subst hbd
-  refine table_call_pure st' (m := Prime.«prime?») rfl rfl ?_ hout
+  refine table_call_pure st' (m := Prime.«prime?») rfl rfl ?_ (congrArg Prod.fst hout) (congrArg Prod.snd hout)
   rw [Prime.Code.«prime?_eq»]
   exact h
 
@@ -551,14 +551,14 @@ theorem collatz_body (n K B : Nat) (hs : CollatzSteps B n K) (c : Ctx)
     (hm : c.mode = .cruby ∨ (3 * B + 1 ≤ 9223372036854775807 ∧ K ≤ 9223372036854775807))
     (hfuel : K < c.fuel) (call : Callee) (st : St) :
     ∃ st', Collatz.Code.«collatz_steps» call c { st with env := [("n", .int n)] } = (.ok (.int K), st') ∧
-      st'.out = st.out := by
+      (st'.out, st'.heap) = (st.out, st.heap) := by
   have hfit : ∀ z : Int, 0 ≤ z → z ≤ 3 → Fits c.mode z := fun z h0 h1 => fits_of_nonneg h0 (by omega)
   simp only [Collatz.Code.«collatz_steps», RubyM.bind_run, bindO_ok, lit_run (hfit 0 (by omega) (by omega)),
     assign_run]
   generalize hW : whileM _ _ c _ = W
-  let P : St → Prop := fun s => s.out = st.out ∧ ∃ x j : Nat, j ≤ K ∧ s.env.lookup "n" = .int x ∧
+  let P : St → Prop := fun s => (s.out, s.heap) = (st.out, st.heap) ∧ ∃ x j : Nat, j ≤ K ∧ s.env.lookup "n" = .int x ∧
       s.env.lookup "steps" = .int j ∧ CollatzSteps B x (K - j)
-  let Q : St → Prop := fun s => s.out = st.out ∧ s.env.lookup "steps" = .int K
+  let Q : St → Prop := fun s => (s.out, s.heap) = (st.out, st.heap) ∧ s.env.lookup "steps" = .int K
   let μ : St → Nat := fun s => match s.env.lookup "steps" with
     | .int j => ((K : Int) - j).toNat
     | _ => 0
@@ -639,7 +639,7 @@ theorem collatz_call (n K B : Nat) (hs : CollatzSteps B n K) (k : Nat) (c : Ctx)
     (hfuel : K < c.fuel) (st : St) :
     table [Collatz.«collatz_steps»] (k + 1) "collatz_steps" [.int n] c st = (.ok (.int K), st) := by
   obtain ⟨st', h, hout⟩ := collatz_body n K B hs c hm hfuel (table [Collatz.«collatz_steps»] k) st
-  refine table_call_pure st' (m := Collatz.«collatz_steps») rfl rfl ?_ hout
+  refine table_call_pure st' (m := Collatz.«collatz_steps») rfl rfl ?_ (congrArg Prod.fst hout) (congrArg Prod.snd hout)
   rw [Collatz.Code.«collatz_steps_eq»]
   exact h
 

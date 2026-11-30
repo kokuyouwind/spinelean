@@ -164,6 +164,20 @@ theorem eval_new (cls : String) (args : List Expr) :
         invokeO mode ms (fun m s => eval mode ms F m.body s) (ctorName cls) (.obj cls [] :: vs) st1) := by
   simp only [eval]; rcases evalArgs mode ms F args st with ⟨_ | _, _⟩ <;> rfl
 
+theorem eval_arr (es : List Expr) :
+    eval mode ms (F + 1) (.arr es) st = bindO (evalArgs mode ms F es st) (fun vs st1 => allocO "Array" (.arr vs) st1) := by
+  simp only [eval]; rcases evalArgs mode ms F es st with ⟨_ | _, _⟩ <;> rfl
+
+theorem eval_sendBlock (r : Expr) (f : String) (args : List Expr) (ps ls : List String) (body : Expr) :
+    eval mode ms (F + 1) (.sendBlock r f args ps ls body) st =
+      bindO (eval mode ms F r st) (fun v st1 =>
+        bindO (evalArgs mode ms F args st1) (fun vs st2 =>
+          blockSendO (blockO ps ls (fun s => eval mode ms F body s)) F v f vs st2)) := by
+  simp only [eval]
+  rcases eval mode ms F r st with ⟨_ | _, st1⟩
+  · rfl
+  · simp only [bindO_ok]; rcases evalArgs mode ms F args st1 with ⟨_ | _, _⟩ <;> rfl
+
 theorem evalArgs_cons (a : Expr) (as : List Expr) :
     evalArgs mode ms (F + 1) (a :: as) st =
       bindO (eval mode ms F a st) (fun v st1 =>
@@ -231,9 +245,24 @@ theorem dispatchO_congr {mode : IntMode} {inv inv' : String → List Value → S
     simp only at h ⊢
     split
     · rfl
-    · rename_i hf
-      simp only [hf, ite_false] at h
-      exact hi _ _ _ h
+    · rename_i ha
+      simp only [ha, ite_false] at h
+      split
+      · rfl
+      · rename_i hf
+        simp only [hf, ite_false] at h
+        exact hi _ _ _ h
+  | ref c a =>
+    simp only at h ⊢
+    split
+    · rfl
+    · rename_i ha
+      simp only [ha, ite_false] at h
+      split
+      · rfl
+      · rename_i hf
+        simp only [hf, ite_false] at h
+        exact hi _ _ _ h
   | _ => rfl
 
 theorem dispatchO_eventually {mode : IntMode} {inv : String → List Value → St → Outcome Value}
@@ -247,10 +276,122 @@ theorem dispatchO_eventually {mode : IntMode} {inv : String → List Value → S
     simp only at h ⊢
     split
     · exact Eventually.of fun _ => rfl
-    · rename_i hf
-      simp only [hf, ite_false] at h
-      exact hi _ _ _ h
+    · rename_i ha
+      simp only [ha, ite_false] at h
+      split
+      · exact Eventually.of fun _ => rfl
+      · rename_i hf
+        simp only [hf, ite_false] at h
+        exact hi _ _ _ h
+  | ref c a =>
+    simp only at h ⊢
+    split
+    · exact Eventually.of fun _ => rfl
+    · rename_i ha
+      simp only [ha, ite_false] at h
+      split
+      · exact Eventually.of fun _ => rfl
+      · rename_i hf
+        simp only [hf, ite_false] at h
+        exact hi _ _ _ h
   | _ => exact Eventually.of fun _ => rfl
+
+/-! ## ブロックの補題（段階4） -/
+
+theorem blockO_congr {ps ls : List String} {run run' : St → Outcome Value} {ws : List Value} {st : St}
+    (hr : ∀ s, Conv (run s) → run' s = run s) (h : Conv (blockO ps ls run ws st)) :
+    blockO ps ls run' ws st = blockO ps ls run ws st := by
+  unfold blockO at h ⊢
+  split
+  · rename_i hp
+    simp only [hp, ite_true] at h
+    exact bindO_congr (hr _) (fun _ _ _ _ => rfl) h
+  · rfl
+
+theorem blockO_eventually {ps ls : List String} {run : St → Outcome Value} {R : Nat → St → Outcome Value}
+    {ws : List Value} {st : St}
+    (hr : ∀ s, Conv (run s) → Eventually (fun F => R F s = run s)) (h : Conv (blockO ps ls run ws st)) :
+    Eventually (fun F => blockO ps ls (R F) ws st = blockO ps ls run ws st) := by
+  unfold blockO at h ⊢
+  split
+  · rename_i hp
+    simp only [hp, ite_true] at h
+    exact bindO_eventually (hr _) (fun _ _ _ _ => Eventually.of fun _ => rfl) h
+  · exact Eventually.of fun _ => rfl
+
+/-- 繰り返しは、ブロックが（fuel 切れでなければ）等しく、上限が大きければ等しい。 -/
+theorem blockLoop_congr {blk blk' : List Value → St → Outcome Value} {next : Nat → St → Option Value}
+    (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) :
+    ∀ (n n' i : Nat) (st : St), n ≤ n' → Conv (blockLoop blk next i n st) →
+      blockLoop blk' next i n' st = blockLoop blk next i n st
+  | 0, _, _, _, _, h => absurd rfl h
+  | n + 1, n', i, st, hn, h => by
+    obtain ⟨n', rfl⟩ : ∃ m, n' = m + 1 := ⟨n' - 1, by omega⟩
+    simp only [blockLoop] at h ⊢
+    split
+    · rfl
+    · rename_i x hx
+      simp only [hx] at h
+      exact bindO_congr (hb _ _) (fun _ s1 _ hc => bindO_congr
+        (blockLoop_congr hb n n' (i + 1) s1 (by omega)) (fun _ _ _ _ => rfl) hc) h
+
+/-- `blockLoop_congr` の「十分大きい fuel」版。評価器の側は、ブロックの fuel と繰り返しの上限の両方が大きいとき。 -/
+theorem blockLoop_eventually {blk : List Value → St → Outcome Value} {BLK : Nat → List Value → St → Outcome Value}
+    {next : Nat → St → Option Value}
+    (hb : ∀ ws s, Conv (blk ws s) → Eventually (fun F => BLK F ws s = blk ws s)) :
+    ∀ (n i : Nat) (st : St), Conv (blockLoop blk next i n st) →
+      ∃ N, ∀ F G, N ≤ F → N ≤ G → blockLoop (BLK G) next i F st = blockLoop blk next i n st
+  | 0, _, _, h => absurd rfl h
+  | n + 1, i, st, h => by
+    simp only [blockLoop] at h
+    cases hx : next i st with
+    | none => exact ⟨1, fun F G hF _ => by
+        obtain ⟨F, rfl⟩ : ∃ m, F = m + 1 := ⟨F - 1, by omega⟩
+        simp only [blockLoop, hx]⟩
+    | some x =>
+      simp only [hx] at h
+      obtain ⟨hc1, hk⟩ := conv_bindO h
+      obtain ⟨N1, hN1⟩ := hb [x] st hc1
+      rcases hbx : blk [x] st with ⟨_ | v, st1⟩
+      · refine ⟨N1 + 1, fun F G hF hG => ?_⟩
+        obtain ⟨F, rfl⟩ : ∃ m, F = m + 1 := ⟨F - 1, by omega⟩
+        simp only [blockLoop, hx, hN1 G (by omega), hbx, bindO_error]
+      · have hc2 := hk v st1 hbx
+        obtain ⟨hc3, _⟩ := conv_bindO hc2
+        obtain ⟨N2, hN2⟩ := blockLoop_eventually hb n (i + 1) st1 hc3
+        refine ⟨N1 + N2 + 1, fun F G hF hG => ?_⟩
+        obtain ⟨F, rfl⟩ : ∃ m, F = m + 1 := ⟨F - 1, by omega⟩
+        simp only [blockLoop, hx, hN1 G (by omega), hbx, bindO_ok, hN2 F G (by omega) (by omega)]
+
+theorem blockSendO_congr {blk blk' : List Value → St → Outcome Value} {n n' : Nat} {v : Value} {f : String}
+    {vs : List Value} {st : St} (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) (hn : n ≤ n')
+    (h : Conv (blockSendO blk n v f vs st)) : blockSendO blk' n' v f vs st = blockSendO blk n v f vs st := by
+  unfold blockSendO at h ⊢
+  split
+  · exact bindO_congr (blockLoop_congr hb n n' 0 st hn) (fun _ _ _ _ => rfl) h
+  · exact bindO_congr (blockLoop_congr hb n n' 0 st hn) (fun _ _ _ _ => rfl) h
+  · exact bindO_congr (blockLoop_congr hb n n' 0 st hn) (fun _ _ _ _ => rfl) h
+  · rfl
+
+theorem blockLoop_eventually' {blk : List Value → St → Outcome Value} {BLK : Nat → List Value → St → Outcome Value}
+    {next : Nat → St → Option Value} {n i : Nat} {st : St}
+    (hb : ∀ ws s, Conv (blk ws s) → Eventually (fun F => BLK F ws s = blk ws s))
+    (h : Conv (blockLoop blk next i n st)) :
+    Eventually (fun F => blockLoop (BLK F) next i F st = blockLoop blk next i n st) := by
+  obtain ⟨N, hN⟩ := blockLoop_eventually hb n i st h
+  exact ⟨N, fun F hF => hN F F hF hF⟩
+
+theorem blockSendO_eventually {blk : List Value → St → Outcome Value} {BLK : Nat → List Value → St → Outcome Value}
+    {n : Nat} {v : Value} {f : String} {vs : List Value} {st : St}
+    (hb : ∀ ws s, Conv (blk ws s) → Eventually (fun F => BLK F ws s = blk ws s))
+    (h : Conv (blockSendO blk n v f vs st)) :
+    Eventually (fun F => blockSendO (BLK F) F v f vs st = blockSendO blk n v f vs st) := by
+  unfold blockSendO at h ⊢
+  split
+  · exact bindO_eventually (fun hc => blockLoop_eventually' hb hc) (fun _ _ _ _ => Eventually.of fun _ => rfl) h
+  · exact bindO_eventually (fun hc => blockLoop_eventually' hb hc) (fun _ _ _ _ => Eventually.of fun _ => rfl) h
+  · exact bindO_eventually (fun hc => blockLoop_eventually' hb hc) (fun _ _ _ _ => Eventually.of fun _ => rfl) h
+  · exact Eventually.of fun _ => rfl
 
 theorem whileLoop_succ (cond body : RubyM Value) (c : Ctx) (i : Nat) (st : St) :
     whileLoop cond body c (i + 1) st =
@@ -292,6 +433,14 @@ theorem eval_succ : ∀ F,
       | new cls args =>
         rw [eval_new] at h ⊢; rw [eval_new]
         exact bindO_congr (iha args st) (fun _ s1 _ hk => invokeO_congr (fun m s hc => ih m.body s hc) hk) h
+      | arr es =>
+        rw [eval_arr] at h ⊢; rw [eval_arr]
+        exact bindO_congr (iha es st) (fun _ _ _ _ => rfl) h
+      | sendBlock r f args ps ls body =>
+        rw [eval_sendBlock] at h ⊢; rw [eval_sendBlock]
+        exact bindO_congr (ih r st) (fun _ s1 _ hk => bindO_congr (iha args s1)
+          (fun _ _ _ hd => blockSendO_congr (fun ws s hb => blockO_congr (fun s' hs => ih body s' hs) hb)
+            (Nat.le_succ F) hd) hk) h
       | assign x e =>
         rw [eval_assign] at h ⊢; rw [eval_assign]
         exact bindO_congr (ih e st) (fun _ _ _ _ => rfl) h
@@ -405,7 +554,14 @@ theorem denote_send (r : Expr) (f : String) (args : List Expr) :
         bindO (denoteArgs call args c st1) (fun vs st2 =>
           dispatchO c.mode (fun g ws s => call g ws c s) v f vs st2)) := rfl
 theorem denote_self : denote call .self c st = liftE st (evalSelf st.env) := rfl
-theorem denote_ivar (x : String) : denote call (.ivar x) c st = liftE st (evalIvar st.env x) := rfl
+theorem denote_ivar (x : String) : denote call (.ivar x) c st = ivarO st x := rfl
+theorem denote_arr (es : List Expr) :
+    denote call (.arr es) c st = bindO (denoteArgs call es c st) (fun vs st1 => allocO "Array" (.arr vs) st1) := rfl
+theorem denote_sendBlock (r : Expr) (f : String) (args : List Expr) (ps ls : List String) (body : Expr) :
+    denote call (.sendBlock r f args ps ls body) c st =
+      bindO (denote call r c st) (fun v st1 =>
+        bindO (denoteArgs call args c st1) (fun vs st2 =>
+          blockSendO (blockO ps ls (fun s => denote call body c s)) c.fuel v f vs st2)) := rfl
 theorem denote_ivarSet (x : String) (e : Expr) :
     denote call (.ivarSet x e) c st = bindO (denote call e c st) (fun v st' => ivarSetO st' x v) := rfl
 theorem denote_new (cls : String) (args : List Expr) :
@@ -480,6 +636,16 @@ theorem denote_of_eval_aux : ∀ F,
         refine bindO_congr (iha args st (k + 1) j (by omega) (by omega)) (fun vs s1 _ hc => ?_) h
         rw [table_succ]
         exact invokeO_congr (fun m s hm => ih m.body s k j (by omega) (by omega) hm) hc
+      | arr es =>
+        rw [eval_arr] at h ⊢; rw [denote_arr]
+        exact bindO_congr (iha es st k j (by omega) (by omega)) (fun _ _ _ _ => rfl) h
+      | sendBlock r f args ps ls body =>
+        rw [eval_sendBlock] at h ⊢; rw [denote_sendBlock]
+        exact bindO_congr (ih r st k j (by omega) (by omega))
+          (fun _ s1 _ hc => bindO_congr (iha args s1 k j (by omega) (by omega))
+            (fun _ _ _ hd => blockSendO_congr
+              (fun ws s hb => blockO_congr (fun s' hs => ih body s' k j (by omega) (by omega) hs) hb)
+              (Nat.le_of_succ_le hj) hd) hc) h
       | assign x e =>
         rw [eval_assign] at h ⊢; rw [denote_assign]
         exact bindO_congr (ih e st k j (by omega) (by omega)) (fun _ _ _ _ => rfl) h
@@ -576,6 +742,19 @@ theorem eval_of_denote_open
     refine Eventually.shift ?_
     simp only [eval_new]
     exact bindO_eventually (eval_of_denote_openArgs hcall args st) (fun vs s1 _ hc => hcall _ _ s1 hc) h
+  | .arr es, st, h => by
+    rw [denote_arr] at h ⊢
+    refine Eventually.shift ?_
+    simp only [eval_arr]
+    exact bindO_eventually (eval_of_denote_openArgs hcall es st) (fun _ _ _ _ => Eventually.of fun _ => rfl) h
+  | .sendBlock r f args ps ls body, st, h => by
+    rw [denote_sendBlock] at h ⊢
+    refine Eventually.shift ?_
+    simp only [eval_sendBlock]
+    exact bindO_eventually (eval_of_denote_open hcall r st)
+      (fun _ s1 _ hc => bindO_eventually (eval_of_denote_openArgs hcall args s1)
+        (fun _ _ _ hd => blockSendO_eventually
+          (fun ws s hb => blockO_eventually (fun s' hs => eval_of_denote_open hcall body s' hs) hb) hd) hc) h
   | .interp parts, st, h => by
     rw [denote_interp] at h ⊢
     refine Eventually.shift ?_

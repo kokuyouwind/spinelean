@@ -1,0 +1,210 @@
+import SpinelSem.ObjectLemmas
+
+/-!
+# 段階4: ヒープ・配列・ブロックを使う仕様の証明の補題
+
+方針（docs/decisions/2026-11-30-heap-array-block.md）: 分離論理は作らず、ヒープ（`St.heap`、番地はリストの位置）を
+そのまま書いた素朴な補題で進める。
+
+- 配列のメソッドの呼び出しを、ヒープの中身の計算に書き換える（`arr_size_run` など）
+- 整数の配列（`IntArrAt`）の読み書き（`arrIndex_ints`・`arrSet_ints`）
+- ヒープの書き換えは、ほかの番地を変えない（`arrGet_setHeap_ne`）
+- 固定したプログラム全体の出力は、ある fuel での計算から、それより大きいすべての fuel に広げられる（`runProgram_of_fuel`）
+-/
+
+namespace SpinelSem
+
+/-! ## 配列のメソッド -/
+
+section Run
+variable {c : Ctx} {st : St}
+
+theorem dispatch_array (call : Callee) (a : Nat) (f : String) (vs : List Value) :
+    dispatch call (.ref "Array" a) f vs c st = arraySendO a f vs st := by
+  simp [dispatch, dispatchO]
+
+/-- ヒープに置いたオブジェクト（配列でない）への呼び出しは、クラスのメソッド `C#f` をレシーバを1つ目の引数にして呼ぶ。 -/
+theorem dispatch_ref (call : Callee) {cls : String} (a : Nat) {f : String} (hc : (cls = "Array") = False)
+    (hf : (f = "initialize") = False) (vs : List Value) :
+    dispatch call (.ref cls a) f vs c st = call (methodKey cls f) (.ref cls a :: vs) c st := by
+  simp [dispatch, dispatchO, hc, hf]
+
+theorem arr_size_run {a : Nat} {ys : List Value} {hp : Heap} (hh : st.heap = hp) (h : arrGet hp a = some ys) :
+    arraySendO a "size" [] st = (.ok (.int ys.length), st) := by
+  subst hh
+  simp [arraySendO, h]
+
+theorem arr_index_run {a : Nat} {ys : List Value} {hp : Heap} (hh : st.heap = hp) (h : arrGet hp a = some ys) (i : Int) :
+    arraySendO a "[]" [.int i] st = (.ok (arrIndex ys i), st) := by
+  subst hh
+  simp [arraySendO, h]
+
+theorem arr_set_run {a : Nat} {ys zs : List Value} {hp : Heap} (hh : st.heap = hp) (h : arrGet hp a = some ys) {i : Int} {v : Value}
+    (hs : arrSet ys i v = .ok zs) :
+    arraySendO a "[]=" [.int i, v] st = (.ok v, st.setHeap a (.arr zs)) := by
+  subst hh
+  simp [arraySendO, h, hs]
+
+theorem arr_push_run {a : Nat} {ys : List Value} {hp : Heap} (hh : st.heap = hp) (h : arrGet hp a = some ys) (v : Value) :
+    arraySendO a "push" [v] st = (.ok (.ref "Array" a), st.setHeap a (.arr (ys ++ [v]))) := by
+  subst hh
+  simp [arraySendO, h]
+
+/-- 空でない配列の `pop` は、最後の要素を返して取り除く。 -/
+theorem arr_pop_run_snoc {a : Nat} {ys : List Value} {v : Value} {hp : Heap} (hh : st.heap = hp) (h : arrGet hp a = some (ys ++ [v])) :
+    arraySendO a "pop" [] st = (.ok v, st.setHeap a (.arr ys)) := by
+  subst hh
+  simp [arraySendO, h]
+
+end Run
+
+/-! ## ヒープの読み書き -/
+
+@[simp] theorem St.setHeap_env (st : St) (a : Nat) (o : HeapObj) : (st.setHeap a o).env = st.env := rfl
+@[simp] theorem St.setHeap_out (st : St) (a : Nat) (o : HeapObj) : (st.setHeap a o).out = st.out := rfl
+@[simp] theorem St.setHeap_heap (st : St) (a : Nat) (o : HeapObj) : (st.setHeap a o).heap = st.heap.set a o := rfl
+
+theorem arrGet_set_self {h : Heap} {a : Nat} (ha : a < h.length) (ys : List Value) :
+    arrGet (h.set a (.arr ys)) a = some ys := by
+  simp [arrGet, ha]
+
+theorem arrGet_set_ne {h : Heap} {a b : Nat} (hab : a ≠ b) (o : HeapObj) :
+    arrGet (h.set a o) b = arrGet h b := by
+  simp [arrGet, hab]
+
+theorem fieldsGet_set_self {h : Heap} {a : Nat} (ha : a < h.length) (fs : List (String × Value)) :
+    fieldsGet (h.set a (.fields fs)) a = some fs := by
+  simp [fieldsGet, ha]
+
+theorem fieldsGet_set_ne {h : Heap} {a b : Nat} (hab : a ≠ b) (o : HeapObj) :
+    fieldsGet (h.set a o) b = fieldsGet h b := by
+  simp [fieldsGet, hab]
+
+theorem arrGet_lt {h : Heap} {a : Nat} {ys : List Value} (hg : arrGet h a = some ys) : a < h.length := by
+  unfold arrGet at hg
+  rcases Nat.lt_or_ge a h.length with hl | hl
+  · exact hl
+  · rw [List.getElem?_eq_none hl] at hg
+    cases hg
+
+theorem fieldsGet_lt {h : Heap} {a : Nat} {fs : List (String × Value)} (hg : fieldsGet h a = some fs) :
+    a < h.length := by
+  unfold fieldsGet at hg
+  rcases Nat.lt_or_ge a h.length with hl | hl
+  · exact hl
+  · rw [List.getElem?_eq_none hl] at hg
+    cases hg
+
+theorem arrGet_append {h : Heap} {a : Nat} (ha : a < h.length) (o : HeapObj) : arrGet (h ++ [o]) a = arrGet h a := by
+  simp [arrGet, List.getElem?_append_left ha]
+
+theorem fieldsGet_append {h : Heap} {a : Nat} (ha : a < h.length) (o : HeapObj) :
+    fieldsGet (h ++ [o]) a = fieldsGet h a := by
+  simp [fieldsGet, List.getElem?_append_left ha]
+
+@[simp] theorem arrGet_append_self (h : Heap) (ys : List Value) : arrGet (h ++ [.arr ys]) h.length = some ys := by
+  simp [arrGet]
+
+@[simp] theorem fieldsGet_append_self (h : Heap) (fs : List (String × Value)) :
+    fieldsGet (h ++ [.fields fs]) h.length = some fs := by
+  simp [fieldsGet]
+
+/-! ## ヒープに置いたオブジェクトのインスタンス変数 -/
+
+theorem curRef_self {env : Env} {cls : String} {r : Nat} (h0 : List.lookup ctorKey env = none)
+    (h : List.lookup selfKey env = some (.ref cls r)) : curRef env = some r := by
+  simp [curRef, h0, h]
+
+theorem curRef_ctor {env : Env} {cls : String} {r : Nat} (h : List.lookup ctorKey env = some (.ref cls r)) :
+    curRef env = some r := by
+  simp [curRef, h]
+
+theorem ivarO_ref {st : St} {r : Nat} {fs : List (String × Value)} (hr : curRef st.env = some r)
+    (hf : fieldsGet st.heap r = some fs) (x : String) : ivarO st x = (.ok (Env.lookup fs x), st) := by
+  simp [ivarO, hr, hf]
+
+theorem ivarSetO_ref {st : St} {r : Nat} {fs : List (String × Value)} (hr : curRef st.env = some r)
+    (hf : fieldsGet st.heap r = some fs) (x : String) (v : Value) :
+    ivarSetO st x v = (.ok v, st.setHeap r (.fields (Env.set fs x v))) := by
+  simp [ivarSetO, hr, hf]
+
+theorem fieldsGet_arrGet_ne {h : Heap} {r b : Nat} {fs : List (String × Value)} {ys : List Value}
+    (hf : fieldsGet h r = some fs) (ha : arrGet h b = some ys) : b ≠ r := by
+  rintro rfl
+  unfold fieldsGet at hf
+  unfold arrGet at ha
+  split at hf <;> split at ha <;> simp_all
+
+/-! ## ブロック -/
+
+theorem Env.lookup_filter_ne (env : Env) {x y : String} (h : y ≠ x) :
+    Env.lookup (env.filter (·.1 != x)) y = env.lookup y := by
+  have := Env.lookup_set_of_ne env Value.nil h
+  rwa [Env.set, Env.lookup_cons, if_neg h] at this
+
+/-- 配列 `ys`（番地 `b`）の要素についての繰り返しの不変条件。各回のブロックが成功して `I (i + 1)` を保ち、
+ヒープの配列が変わらないなら、繰り返しは `I ys.length` で終わる（残りの回数が上限より少ないこと）。 -/
+theorem blockLoop_arr_inv {blk : List Value → St → Outcome Value} {b : Nat} {ys : List Value}
+    (I : Nat → St → Prop) (hh : ∀ i s, I i s → arrGet s.heap b = some ys)
+    (hstep : ∀ i (hi : i < ys.length) s, I i s → ∃ v s', blk [ys[i]] s = (.ok v, s') ∧ I (i + 1) s') :
+    ∀ n i s, ys.length - i < n → i ≤ ys.length → I i s →
+      ∃ ws s', blockLoop blk (arrNext b) i n s = (.ok ws, s') ∧ I ys.length s' := by
+  intro n
+  induction n with
+  | zero => intro i s h; omega
+  | succ n ih =>
+    intro i s hn hi hI
+    have hb := hh i s hI
+    by_cases hlt : i < ys.length
+    · obtain ⟨v, s1, h1, hI1⟩ := hstep i hlt s hI
+      obtain ⟨ws, s2, h2, hI2⟩ := ih (i + 1) s1 (by omega) (by omega) hI1
+      refine ⟨v :: ws, s2, ?_, hI2⟩
+      simp [blockLoop, arrNext, hb, List.getElem?_eq_getElem hlt, h1, h2]
+    · have hi' : i = ys.length := by omega
+      subst hi'
+      refine ⟨[], s, ?_, hI⟩
+      simp [blockLoop, arrNext, hb]
+
+/-- `ary.each { ... }`: 上の不変条件で、配列を返す。 -/
+theorem each_arr_inv {blk : List Value → St → Outcome Value} {b : Nat} {ys : List Value} {bound : Nat} {st : St}
+    (I : Nat → St → Prop) (hh : ∀ i s, I i s → arrGet s.heap b = some ys)
+    (hstep : ∀ i (hi : i < ys.length) s, I i s → ∃ v s', blk [ys[i]] s = (.ok v, s') ∧ I (i + 1) s')
+    (hbound : ys.length < bound) (h0 : I 0 st) :
+    ∃ s', blockSendO blk bound (.ref "Array" b) "each" [] st = (.ok (.ref "Array" b), s') ∧ I ys.length s' := by
+  obtain ⟨ws, s', h, hI⟩ := blockLoop_arr_inv I hh hstep bound 0 st (by omega) (by omega) h0
+  exact ⟨s', by simp [blockSendO, h], hI⟩
+
+/-! ## 整数の配列 -/
+
+/-- 整数のリストを、配列の要素の値のリストにする。 -/
+def ints (xs : List Int) : List Value := xs.map .int
+
+@[simp] theorem ints_length (xs : List Int) : (ints xs).length = xs.length := by simp [ints]
+
+theorem arrIndex_ints (xs : List Int) {i : Nat} (hi : i < xs.length) :
+    arrIndex (ints xs) i = .int (xs.getD i 0) := by
+  have hn : normIndex xs.length (i : Int) = i := by simp [normIndex]; omega
+  have hi' : (0 : Int) ≤ i ∧ (i : Int) < xs.length := ⟨by omega, by omega⟩
+  simp only [arrIndex, ints, List.length_map, hn, hi', and_self, ite_true, Int.toNat_natCast]
+  simp [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_eq_getElem hi]
+
+theorem arrSet_ints (xs : List Int) {i : Nat} (hi : i < xs.length) (v : Int) :
+    arrSet (ints xs) i (.int v) = .ok (ints (xs.set i v)) := by
+  have hn : normIndex xs.length (i : Int) = i := by simp [normIndex]; omega
+  have h0 : ¬ ((i : Int) < 0) := by omega
+  have hi' : (i : Int) < xs.length := by omega
+  simp only [arrSet, ints, List.length_map, hn, h0, hi', ite_true, ite_false, Int.toNat_natCast]
+  simp [List.map_set]
+
+/-! ## プログラム全体 -/
+
+/-- 固定したプログラムの実行結果は、ある fuel で fuel 切れでない結果が出れば、それ以上のすべての fuel で同じ。
+（`runProgram` を具体的な fuel で計算した結果を、`∃ N, ∀ fuel ≥ N` の形にする） -/
+theorem runProgram_of_fuel {m : IntMode} {p : Program} {F : Nat} {r : RunResult} (h : runProgram m F p = r)
+    (hr : r.error ≠ some .outOfFuel) : ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel p = r := by
+  refine ⟨F, fun fuel hf => ?_⟩
+  rw [runProgram_eq] at h ⊢
+  have hc := conv_of_adjust (h ▸ hr)
+  rw [runTop_mono hf p [] _ hc, h]
+
+end SpinelSem

@@ -96,9 +96,9 @@ theorem dispatch_str (call : Callee) (s : String) (f : String) (vs : List Value)
 
 /-- レシーバが値オブジェクトなら、クラスのメソッド `C#f` をレシーバを1つ目の引数にして呼ぶ（段階3）。 -/
 theorem dispatch_obj (call : Callee) (cls : String) (fs : List (String × Value)) {f : String}
-    (hf : (f = "initialize") = False) (vs : List Value) :
+    (hf : (f = "initialize") = False) (vs : List Value) (ha : (f = "%alloc") = False := by decide) :
     dispatch call (.obj cls fs) f vs c st = call (methodKey cls f) (.obj cls fs :: vs) c st := by
-  simp [dispatch, dispatchO, hf]
+  simp [dispatch, dispatchO, hf, allocName, ha]
 
 theorem binop_run (op : BinOp) (a b : Value) :
     binop op a b c st = liftE st (evalBinOp c.mode op a b) := rfl
@@ -214,7 +214,7 @@ theorem table_call {ms : Methods} {k : Nat} {f : String} {m : MethodDef} {vs : L
 theorem table_call_pure {ms : Methods} {k : Nat} {f : String} {m : MethodDef} {vs : List Value} {c : Ctx}
     {st : St} (st2 : St) {v : Value} (hf : ms.find? f = some m) (hl : m.params.length = vs.length)
     (hb : denote (table ms k) m.body c { st with env := m.params.zip vs } = (.ok v, st2))
-    (hout : st2.out = st.out) :
+    (hout : st2.out = st.out) (hheap : st2.heap = st.heap := by rfl) :
     table ms (k + 1) f vs c st = (.ok v, st) := by
   rw [table_call hf hl hb]
   cases st; cases st2; simp_all

@@ -12,8 +12,11 @@ module SpinelAst
   class Unsupported < StandardError; end
 
   BINOPS = %w[+ - * / % < <= > >= == !=].freeze
-  # レシーバつきで読む組み込みメソッド（段階2。docs/decisions/2026-11-30-string.md）
-  SENDS = %w[length [] to_s to_i].freeze
+  # レシーバつきで読む組み込みメソッド（段階2。docs/decisions/2026-11-30-string.md。段階4で配列のものを足した）
+  SENDS = %w[length [] to_s to_i size []= push pop].freeze
+  # ブロックつきで読む組み込みメソッド（段階4。docs/decisions/2026-11-30-heap-array-block.md）
+  BLOCK_SENDS = %w[each map times].freeze
+  ATTRS = %i[attr_reader attr_writer attr_accessor].freeze
 
   module_function
 
@@ -55,7 +58,14 @@ module SpinelAst
     class_body(node).flat_map do |n|
       case n
       when Prism::DefNode then [n.name.to_s]
-      when Prism::CallNode then n.name == :attr_reader ? reader_names(n) : []
+      when Prism::CallNode
+        names = ATTRS.include?(n.name) ? reader_names(n) : []
+        case n.name
+        when :attr_reader then names
+        when :attr_writer then names.map { |x| "#{x}=" }
+        when :attr_accessor then names + names.map { |x| "#{x}=" }
+        else []
+        end
       else []
       end
     end
@@ -79,8 +89,14 @@ module SpinelAst
     members = class_body(node).map do |n|
       case n
       when Prism::CallNode
-        raise Unsupported, "class body call #{n.name} (#{loc(n)})" unless n.name == :attr_reader && n.receiver.nil? && n.block.nil?
-        reader_names(n).map { |x| { t: "reader", name: x } }
+        raise Unsupported, "class body call #{n.name} (#{loc(n)})" unless ATTRS.include?(n.name) && n.receiver.nil? && n.block.nil?
+        reader_names(n).flat_map do |x|
+          case n.name
+          when :attr_reader then [{ t: "reader", name: x }]
+          when :attr_writer then [{ t: "writer", name: x }]
+          else [{ t: "reader", name: x }, { t: "writer", name: x }]
+          end
+        end
       when Prism::DefNode
         raise Unsupported, "def with receiver (#{loc(n)})" if n.receiver
         mname = n.name.to_s
@@ -152,9 +168,14 @@ module SpinelAst
       raise Unsupported, "instance variable outside an instance method (#{loc(node)})" unless @ctx
       { t: "ivar", name: node.name.to_s }
     when Prism::InstanceVariableWriteNode
-      # 書けるのは initialize の中だけ（オブジェクトを変更しない。意味論も外では対象外にする）
-      raise Unsupported, "instance variable assignment outside initialize (#{loc(node)})" unless @ctx && @ctx[:init]
+      # インスタンスメソッドの中だけ。initialize の外で書くクラスはヒープに置く（段階4。意味論の ClassDef.mutable）
+      raise Unsupported, "instance variable assignment outside an instance method (#{loc(node)})" unless @ctx
       { t: "ivar_set", name: node.name.to_s, value: expr(node.value) }
+    when Prism::ArrayNode
+      { t: "array", elems: node.elements.map { |e|
+        raise Unsupported, "array element #{e.class} (#{loc(e)})" if e.is_a?(Prism::SplatNode) || e.is_a?(Prism::KeywordHashNode)
+        expr(e)
+      } }
     else raise Unsupported, "#{node.class} (#{loc(node)})"
     end
   end
@@ -188,9 +209,30 @@ module SpinelAst
     end
   end
 
+  # ブロック `{ |x| ... }`（段階4）。引数は0個か1個の単純な名前だけ。ブロックの中だけの変数は Prism の locals
+  def block(node)
+    raise Unsupported, "block argument (#{loc(node)})" unless node.is_a?(Prism::BlockNode)
+    params =
+      case node.parameters
+      when nil then []
+      when Prism::BlockParametersNode
+        raise Unsupported, "block-local variable declaration (#{loc(node)})" unless node.parameters.locals.empty?
+        params(node.parameters.parameters)
+      else raise Unsupported, "block parameters #{node.parameters.class} (#{loc(node)})"
+      end
+    raise Unsupported, "block with two or more parameters (#{loc(node)})" if params.size > 1
+    { params:, locals: node.locals.map(&:to_s), body: body(node.body) }
+  end
+
   def call(node)
-    raise Unsupported, "block (#{loc(node)})" if node.block
     raise Unsupported, "safe navigation (#{loc(node)})" if node.safe_navigation?
+    if node.block
+      name = node.name.to_s
+      raise Unsupported, "block on #{name} (#{loc(node)})" unless node.receiver && BLOCK_SENDS.include?(name) && node.arguments.nil?
+      raise Unsupported, "block on a constant (#{loc(node)})" if node.receiver.is_a?(Prism::ConstantReadNode)
+      b = block(node.block)
+      return { t: "send_block", recv: expr(node.receiver), name:, args: [], params: b[:params], locals: b[:locals], body: b[:body] }
+    end
     args = (node.arguments&.arguments || []).map do |a|
       raise Unsupported, "argument #{a.class} (#{loc(a)})" if a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) || a.is_a?(Prism::BlockArgumentNode)
       expr(a)

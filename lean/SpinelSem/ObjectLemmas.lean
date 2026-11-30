@@ -20,13 +20,12 @@ theorem selfVal_run_self (v : Value) (env : Env) (out : List String) (h : List.l
   simp [selfVal, evalSelf, h, liftE]
 
 theorem ivar_run_of (x : String) {fs : List (String × Value)} (h : curFields st.env = some fs) :
-    ivar x c st = (.ok (Env.lookup fs x), st) := by
-  simp [ivar, evalIvar, h, liftE]
+    ivar x c st = (.ok (Env.lookup fs x), st) := ivarO_of_curFields h x
 
 theorem ivarSet_run_of (x : String) (v : Value) {cls : String} {fs : List (String × Value)}
     (h : List.lookup ctorKey st.env = some (.obj cls fs)) :
     ivarSet x v c st = (.ok v, { st with env := st.env.set ctorKey (.obj cls (Env.set fs x v)) }) := by
-  simp [ivarSet, ivarSetO, setIvar, h]
+  exact ivarSetO_of_ctor h x v
 
 end Run
 
@@ -63,14 +62,15 @@ theorem table_reader {ms : Methods} {k : Nat} {cls x : String} {fs : List (Strin
     table ms (k + 1) (methodKey cls x) [.obj cls fs] c st = (.ok (Env.lookup fs ("@" ++ x)), st) := by
   refine table_call_pure { st with env := [(selfKey, .obj cls fs)] } hf rfl ?_ rfl
   have hc : curFields [(selfKey, .obj cls fs)] = some fs := curFields_self cls fs rfl
-  simp [ClassMember.toMethod, denote, ivar, evalIvar, liftE, hc]
+  simp [ClassMember.toMethod, denote, ivar]
+  exact ivarO_of_curFields (st := { st with env := [(selfKey, .obj cls fs)] }) hc _
 
 /-- `obj.x`（`attr_reader :x`）は、インスタンス変数 `@x` の値。 -/
 theorem dispatch_reader {ms : Methods} {k : Nat} {cls x : String} {fs : List (String × Value)} {c : Ctx} {st : St}
     (hx : (x = "initialize") = False)
-    (hf : ms.find? (methodKey cls x) = some (ClassMember.toMethod cls (.reader x))) :
+    (hf : ms.find? (methodKey cls x) = some (ClassMember.toMethod cls (.reader x))) (ha : (x = "%alloc") = False := by decide) :
     dispatch (table ms (k + 1)) (.obj cls fs) x [] c st = (.ok (Env.lookup fs ("@" ++ x)), st) := by
-  rw [dispatch_obj _ _ _ hx]
+  rw [dispatch_obj _ _ _ hx _ ha]
   exact table_reader hf
 
 /-! ## C.new -/
@@ -82,10 +82,10 @@ theorem newObj_of_body {ms : Methods} {k : Nat} {cls : String} {m : MethodDef} {
     (hf : ms.find? (ctorName cls) = some (ClassMember.toMethod cls (.defn m))) (hinit : m.name = "initialize")
     (hl : m.params.length = vs.length)
     (hb : denote (table ms k) m.body c { st with env := (ctorKey, .obj cls []) :: m.params.zip vs } = (.ok v, st2))
-    (hobj : st2.env.lookup ctorKey = .obj cls fs) (hout : st2.out = st.out) :
+    (hobj : st2.env.lookup ctorKey = .obj cls fs) (hout : st2.out = st.out) (hheap : st2.heap = st.heap) :
     newObj (table ms (k + 1)) cls vs c st = (.ok (.obj cls fs), st) := by
   unfold newObj
-  refine table_call_pure st2 hf (by simp [ClassMember.toMethod, hinit, hl]) ?_ hout
+  refine table_call_pure st2 hf (by simp [ClassMember.toMethod, hinit, hl]) ?_ hout hheap
   simp only [ClassMember.toMethod, hinit, ite_true, List.zip_cons_cons]
   show bindO (denote (table ms k) m.body c _) (fun _ st' => denote (table ms k) (.var ctorKey) c st') = _
   rw [hb]
@@ -97,10 +97,10 @@ theorem newObj_of_body' {ms : Methods} {k : Nat} {cls : String} {m : MethodDef} 
     (hf : ms.find? (ctorName cls) = some (ClassMember.toMethod cls (.defn m))) (hinit : m.name = "initialize")
     (hl : m.params.length = vs.length)
     (hb : ∃ v st2, denote (table ms k) m.body c { st with env := (ctorKey, .obj cls []) :: m.params.zip vs } =
-      (.ok v, st2) ∧ st2.env.lookup ctorKey = .obj cls fs ∧ st2.out = st.out) :
+      (.ok v, st2) ∧ st2.env.lookup ctorKey = .obj cls fs ∧ st2.out = st.out ∧ st2.heap = st.heap) :
     newObj (table ms (k + 1)) cls vs c st = (.ok (.obj cls fs), st) := by
-  obtain ⟨v, st2, hb, hobj, hout⟩ := hb
-  exact newObj_of_body st2 hf hinit hl hb hobj hout
+  obtain ⟨v, st2, hb, hobj, hout, hheap⟩ := hb
+  exact newObj_of_body st2 hf hinit hl hb hobj hout hheap
 
 /-- `denote_send` を `dispatch` の形で。 -/
 theorem denote_send_dispatch (call : Callee) (r : Expr) (f : String) (args : List Expr) (c : Ctx) (st : St) :

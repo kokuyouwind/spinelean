@@ -9,6 +9,8 @@ Integer・true/false・nil・ローカル変数・if・メソッド定義と再�
 段階2（docs/decisions/2026-11-30-string.md）で不変な String（リテラル・式展開・組み込みメソッドの呼び出し）を足した。
 段階3（docs/decisions/2026-11-30-value-object.md）で値オブジェクト（class、initialize、インスタンス変数、attr_reader、
 インスタンスメソッド、self）を足した。
+段階4（docs/decisions/2026-11-30-heap-array-block.md）で、ヒープに置くオブジェクト（attr_accessor / attr_writer、
+initialize の外でのインスタンス変数の代入）、Array（リテラルと組み込みのメソッド）、外に出ないブロック（`each`・`map`・`times`）を足した。
 
 Ruby の演算子はすべてメソッド呼び出しだが、このサブセットでは組み込みの二項演算として扱う
 （ユーザーが Integer#+ などを再定義することはサブセットに含めない）。
@@ -69,6 +71,12 @@ inductive Expr where
   | ivarSet : String → Expr → Expr
   /-- `C.new(a, ...)`。引数を左から評価し、`C#initialize` を呼ぶ。段階3 -/
   | new : String → List Expr → Expr
+  /-- 配列リテラル `[a, ...]`。要素を左から評価し、新しい配列をヒープに置く。段階4 -/
+  | arr : List Expr → Expr
+  /-- ブロックつきの組み込みメソッドの呼び出し `recv.name(args) { |ps| body }`（段階4: `each`・`map`・`times`）。
+  `ps` はブロックの引数、`ls` はブロックの中だけのローカル変数（Prism の BlockNode の locals。引数を含む）。
+  ブロックは呼び出しの外に出ない（Proc にならない） -/
+  | sendBlock : Expr → String → List Expr → List String → List String → Expr → Expr
   deriving Repr, Inhabited
 
 /-- トップレベルで定義するメソッド。 -/
@@ -84,6 +92,8 @@ inductive ClassMember where
   | reader : String → ClassMember
   /-- インスタンスメソッドの定義（`initialize` を含む） -/
   | defn : MethodDef → ClassMember
+  /-- `attr_writer :x`（`@x` に代入するメソッド `x=`）。`attr_accessor :x` は reader と writer の2つになる。段階4 -/
+  | writer : String → ClassMember
   deriving Repr, Inhabited
 
 /-- `class C ... end`（継承・モジュール・クラスの再オープンはない）。段階3 -/
