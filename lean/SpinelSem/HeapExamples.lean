@@ -345,11 +345,11 @@ theorem insert_call (a : Nat) (c : Ctx) (n : Nat) :
       have hs2 : arrSet (ints (ys ++ l :: l :: rest)) (ys.length : Int) (.int v) = .ok (ints (ys ++ v :: l :: rest)) := by
         rw [arrSet_ints _ hlen', set_mid]
       let env2 : Env := Env.set [("a", Value.ref "Array" a), ("j", Value.int ((ys.length : Int) + 1))] "t" (Value.int v)
-      let st2 : St := { env := env2, out := st.out, heap := st.heap.set a (.arr (ints (ys ++ v :: l :: rest))) }
+      let st2 : St := { env := env2, out := st.out, heap := st.heap.set a (.arr (ints (ys ++ v :: l :: rest))), frames := st.frames }
       have ha2 : arrGet st2.heap a = some (ints (ys ++ v :: l :: rest)) := arrGet_set_self (arrGet_lt ha) _
       obtain ⟨st3, h3, he3, ho3, hh3⟩ := ih ys (by omega) hys' (by rcases hm with h | h; exact .inl h; exact .inr (by omega))
         v (l :: rest) k st2 (by omega) ha2
-      refine ⟨{ st3 with env := st.env }, ?_, rfl, ho3, ?_⟩
+      refine ⟨{ st3 with env := st.env, frames := st.frames }, ?_, rfl, ho3, ?_⟩
       · refine table_call (m := InsertionSort.«insert») rfl rfl ?_
         rw [InsertionSort.Code.«insert_eq»]
         have ha1 : arrGet (st.heap.set a (.arr (ints (ys ++ l :: l :: rest)))) a = some (ints (ys ++ l :: l :: rest)) :=
@@ -357,7 +357,7 @@ theorem insert_call (a : Nat) (c : Ctx) (n : Nat) :
         simp [InsertionSort.Code.«insert», InsertionSort.«insert», rubym, Env.lookup_cons, hsub, dispatch_array,
           arr_index_run (h := ha), hgl, hgv, hlv, arr_set_run (h := ha) (hs := hs1)]
         rw [arr_set_run (h := ha1) (hs := hs2) (by simp)]
-        have hS : (({ env := env2, out := st.out, heap := st.heap } : St).setHeap a (.arr (ints (ys ++ l :: l :: rest)))).setHeap
+        have hS : (({ env := env2, out := st.out, heap := st.heap, frames := st.frames } : St).setHeap a (.arr (ints (ys ++ l :: l :: rest)))).setHeap
             a (.arr (ints (ys ++ v :: l :: rest))) = st2 := by
           simp [St.setHeap, st2]
         have hja : st2.env.lookup "a" = .ref "Array" a := by simp [st2, env2, Env.lookup_set_of_ne, Env.lookup_cons]
@@ -400,7 +400,7 @@ theorem insertion_sort_call (xs : List Int) (a k : Nat) (c : Ctx) (st : St)
   suffices hb : ∃ st2, InsertionSort.Code.«insertion_sort» (table isMs k) c st0 = (.ok (.ref "Array" a), st2) ∧
       st2.out = st.out ∧ st2.heap = st.heap.set a (.arr (ints (isort xs))) by
     obtain ⟨st2, h2, ho, hh⟩ := hb
-    refine ⟨{ st2 with env := st.env }, table_call (m := InsertionSort.«insertion_sort») rfl rfl ?_, rfl, ho, hh⟩
+    refine ⟨{ st2 with env := st.env, frames := st.frames }, table_call (m := InsertionSort.«insertion_sort») rfl rfl ?_, rfl, ho, hh⟩
     rw [InsertionSort.Code.«insertion_sort_eq»]
     exact h2
   simp only [InsertionSort.Code.«insertion_sort», RubyM.bind_run, bindO_ok, lit_run hc1, assign_run]
@@ -506,7 +506,7 @@ theorem stack_push (r b k : Nat) (xs : List Int) (x : Int) (c : Ctx) (st : St) (
   let H : Heap := (st.heap.set b (.arr (ints xs ++ [.int x]))).set r (.fields (Env.set fs "@size" (.int ((xs.length : Int) + 1))))
   refine ⟨{ st with heap := H },
     table_call (m := { name := methodKey "Stack" "push", params := [selfKey, "x"], body := Stack.Stack.«push».body })
-      (st2 := { env := [(selfKey, .ref "Stack" r), ("x", .int x)], out := st.out, heap := H }) rfl rfl ?_, rfl, rfl, ?_, by simp [H], ?_⟩
+      (st2 := { env := [(selfKey, .ref "Stack" r), ("x", .int x)], out := st.out, heap := H, frames := st.frames }) rfl rfl ?_, rfl, rfl, ?_, by simp [H], ?_⟩
   · rw [Stack.Code.Stack.«push_eq»]
     have hf2 : fieldsGet (st.heap.set b (.arr (ints xs ++ [.int x]))) r = some fs := by rw [fieldsGet_set_ne hbr]; exact hf
     have hr : curRef [("self", .ref "Stack" r), ("x", .int x)] = some r := rfl
@@ -554,7 +554,7 @@ theorem stack_pop (r b k : Nat) (ys : List Int) (v : Int) (c : Ctx) (st : St) (h
     rw [arrGet_set_ne hbr.symm, ha]; simp [ints]
   refine ⟨{ st with heap := H },
     table_call (m := { name := methodKey "Stack" "pop", params := [selfKey], body := Stack.Stack.«pop».body })
-      (st2 := { env := [(selfKey, .ref "Stack" r)], out := st.out, heap := H }) rfl rfl ?_, rfl, rfl, ?_, by simp [H], ?_⟩
+      (st2 := { env := [(selfKey, .ref "Stack" r)], out := st.out, heap := H, frames := st.frames }) rfl rfl ?_, rfl, rfl, ?_, by simp [H], ?_⟩
   · rw [Stack.Code.Stack.«pop_eq»]
     have hne : ¬ (((ys ++ [v]).length : Int) = 0) := by simp <;> omega
     simp only [Stack.Code.Stack.«pop», rubym, ivar, ivarSet, ivarO, ivarSetO, hr, Env.lookup_cons, selfKey, hf, hsz,
@@ -604,7 +604,7 @@ theorem stack_peek (r b k : Nat) (ys : List Int) (v : Int) (c : Ctx) (st : St) (
     lit_run hc0, lit_run hc1, evalBinOp_eq, hne, decide_false, truthy_bool, Bool.false_eq_true, ite_false,
     evalBinOp_sub hsub, ite_true, ite_true]
   simp [hi, dispatch_array]
-  rw [← hidx]; exact arr_index_run (st := { env := [("self", .ref "Stack" r)], out := st.out, heap := st.heap }) rfl ha _
+  rw [← hidx]; exact arr_index_run (st := { env := [("self", .ref "Stack" r)], out := st.out, heap := st.heap, frames := st.frames }) rfl ha _
 
 /-- `empty?` は、スタックが空かどうか。何も変えない。 -/
 theorem stack_empty (r b k : Nat) (xs : List Int) (c : Ctx) (st : St) (hS : StackAt st.heap r b xs) :
@@ -638,12 +638,12 @@ theorem stack_sum (r b k : Nat) (xs : List Int) (c : Ctx) (st : St) (hS : StackA
   obtain ⟨fs, hf, hi, hsz, ha⟩ := hS
   have hc0 : Fits c.mode 0 := fits_of_le (by decide) (by decide)
   have hr : curRef [("t", .int 0), ("self", .ref "Stack" r)] = some r := rfl
-  let S : Nat → St := fun i => { env := [("t", .int (xs.take i).sum), ("self", .ref "Stack" r)], out := st.out, heap := st.heap }
-  have hE : sendBlock (.ref "Array" b) "each" []
+  let S : Nat → St := fun i => { env := [("t", .int (xs.take i).sum), ("self", .ref "Stack" r)], out := st.out, heap := st.heap, frames := st.frames }
+  have hE : sendBlock (table stMs k) (.ref "Array" b) "each" []
       (blockM ["x"] ["x"] (do assign "t" (← binop .add (← var "t") (← var "x")))) c (S 0) =
       (.ok (.ref "Array" b), S xs.length) := by
     let blk : List Value → St → Outcome Value := fun ws s =>
-      blockM ["x"] ["x"] (do assign "t" (← binop .add (← var "t") (← var "x"))) ws c s
+      (blockM ["x"] ["x"] (do assign "t" (← binop .add (← var "t") (← var "x")))).run ws c s
     have hstep : ∀ i (hi : i < (ints xs).length) (s : St), s = S i → ∃ v s',
         blk [(ints xs)[i]] s = (.ok v, s') ∧ s' = S (i + 1) := by
       intro i hi s hs
@@ -651,19 +651,19 @@ theorem stack_sum (r b k : Nat) (xs : List Int) (c : Ctx) (st : St) (hS : StackA
       simp only [ints_length] at hi
       have hadd : Fits c.mode ((xs.take i).sum + xs[i]) := by have := hm (i + 1); rwa [sum_take_succ' xs hi] at this
       refine ⟨.int ((xs.take i).sum + xs[i]), S (i + 1), ?_, rfl⟩
-      simp [List.lookup, blk, S, ints, blockM, blockO, bindParams, restoreVars, Env.set, rubym, Env.lookup_cons, evalBinOp_add hadd,
+      simp [List.lookup, blk, S, ints, blockM, Block.run, blockO, bindParams, restoreVars, Env.set, rubym, Env.lookup_cons, evalBinOp_add hadd,
         sum_take_succ' xs hi]
     obtain ⟨s', h, hs'⟩ := each_arr_inv (blk := blk) (ys := ints xs) (bound := c.fuel) (st := S 0) (fun i s => s = S i)
       (fun i s hs => by subst hs; exact ha) hstep (by simpa using hfuel) rfl
     simp only [ints_length] at hs'
-    rw [← hs']; exact h
+    rw [sendBlock_array, ← hs']; exact h
   refine table_call_pure (m := { name := methodKey "Stack" "sum", params := [selfKey], body := Stack.Stack.«sum».body })
     (S xs.length) rfl rfl ?_ rfl
   rw [Stack.Code.Stack.«sum_eq»]
   have h0 : ({ st with env := [(selfKey, .ref "Stack" r)] } : St).env.set "t" (.int 0) = (S 0).env := by
     simp [S, Env.set, selfKey]
   simp only [Stack.Code.Stack.«sum», RubyM.bind_run, bindO_ok, lit_run hc0, assign_run]
-  have hs0 : ({ env := Env.set ([selfKey].zip [Value.ref "Stack" r]) "t" (.int 0), out := st.out, heap := st.heap } : St)
+  have hs0 : ({ env := Env.set ([selfKey].zip [Value.ref "Stack" r]) "t" (.int 0), out := st.out, heap := st.heap, frames := st.frames } : St)
       = S 0 := by simp [S, Env.set, selfKey]
   have hI : ivar "@items" c (S 0) = (.ok (.ref "Array" b), S 0) := by
     rw [← hi]; exact ivarO_ref (st := S 0) (r := r) rfl hf "@items"
@@ -682,7 +682,7 @@ theorem stack_new (k : Nat) (c : Ctx) (st : St) :
   have hr : curRef [("%ctor", .ref "Stack" n)] = some n := rfl
   refine ⟨{ st with heap := H },
     table_call (m := (ClassMember.defn Stack.Stack.«initialize»).toMethod "Stack" |>.allocFirst "Stack")
-      (st2 := { env := [("%ctor", .ref "Stack" n)], out := st.out, heap := H }) rfl rfl ?_, rfl, rfl, ?_, by simp [H, n], ?_⟩
+      (st2 := { env := [("%ctor", .ref "Stack" n)], out := st.out, heap := H, frames := st.frames }) rfl rfl ?_, rfl, rfl, ?_, by simp [H, n], ?_⟩
   · simp [MethodDef.allocFirst, ClassMember.toMethod, ctorName, methodKey, denote, denoteArgs, Stack.Stack.«initialize», rubym, ctorKey, dispatch, dispatchO, allocName, allocO, arrLit,
       ivarSet, ivarSetO, hr, Env.set, Env.lookup_cons, fieldsGet, St.setHeap, H, fs, n]
   · refine ⟨fs, by simp [fieldsGet, H, n], by simp [fs, n, Env.lookup_cons], by simp [fs, Env.lookup_cons], ?_⟩

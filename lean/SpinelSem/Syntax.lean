@@ -11,6 +11,7 @@ Integer・true/false・nil・ローカル変数・if・メソッド定義と再�
 インスタンスメソッド、self）を足した。
 段階4（docs/decisions/2026-11-30-heap-array-block.md）で、ヒープに置くオブジェクト（attr_accessor / attr_writer、
 initialize の外でのインスタンス変数の代入）、Array（リテラルと組み込みのメソッド）、外に出ないブロック（`each`・`map`・`times`）を足した。
+段階5（docs/decisions/2026-11-30-yield.md）で、ユーザー定義のメソッドにブロックを渡すことと `yield` を足した。
 
 Ruby の演算子はすべてメソッド呼び出しだが、このサブセットでは組み込みの二項演算として扱う
 （ユーザーが Integer#+ などを再定義することはサブセットに含めない）。
@@ -77,6 +78,9 @@ inductive Expr where
   `ps` はブロックの引数、`ls` はブロックの中だけのローカル変数（Prism の BlockNode の locals。引数を含む）。
   ブロックは呼び出しの外に出ない（Proc にならない） -/
   | sendBlock : Expr → String → List Expr → List String → List String → Expr → Expr
+  /-- `yield(a, ...)`: いまのメソッドに渡されたブロックを呼ぶ。ブロックがなければ LocalJumpError。段階5
+  （docs/decisions/2026-11-30-yield.md）。ユーザー定義のクラスのメソッドには、`sendBlock` でブロックを渡せる -/
+  | yield : List Expr → Expr
   deriving Repr, Inhabited
 
 /-- トップレベルで定義するメソッド。 -/

@@ -5,7 +5,7 @@ namespace SpinelSem.DSL
 -- 相互再帰の定理を section の variable で書くため（引数を使わない側の定理にも入る）
 set_option linter.unusedSectionVars false
 
-open SpinelSem (IntMode Methods MethodDef St eval evalArgs evalLit evalBinOp intBinOp liftE inInt64 Value)
+open SpinelSem (IntMode Methods MethodDef St eval evalArgs evalLit evalBinOp intBinOp liftE inInt64 Value invokeO)
 
 /-!
 # 範囲外の入力で Spinel が RangeError になること（GenFn）
@@ -122,7 +122,7 @@ theorem raises_call_body {fn : String} {md : MethodDef} {args : List Expr} {vs :
   refine ⟨max Na N + 1, fun fuel hf => ?_⟩
   obtain ⟨j, rfl⟩ : ∃ j, fuel = j + 1 := ⟨fuel - 1, by omega⟩
   obtain ⟨msg, st', h, hout⟩ := hN j (by omega)
-  exact ⟨msg, st', by simp only [eval, hNa j (by omega), hms, hlen, ↓reduceIte, h], hout⟩
+  exact ⟨msg, st', by simp only [eval, hNa j (by omega), invokeO, hms, hlen, ↓reduceIte, h], hout⟩
 
 theorem raises_puts_args {args : List Expr} (h : ArgsRaiseRange ms st args) :
     RaisesRange ms st (.puts args) := by

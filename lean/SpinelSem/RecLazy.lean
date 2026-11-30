@@ -4,7 +4,7 @@ namespace SpinelSem.DSL
 
 set_option linter.unusedSectionVars false
 
-open SpinelSem (IntMode Methods MethodDef St eval evalArgs evalLit evalBinOp intBinOp liftE inInt64 Value)
+open SpinelSem (IntMode Methods MethodDef St eval evalArgs evalLit evalBinOp intBinOp liftE inInt64 Value invokeO)
 
 /-!
 # RecFn: 遅延の範囲条件での正しさと、範囲の境界
@@ -237,7 +237,7 @@ theorem RecFn.recCall_evals (f : RecFn) (hwf : f.WF) (m : IntMode) (ms : Methods
   obtain ⟨Nr, hNr⟩ := hbody
   refine ⟨max Na Nr + 1, fun fuel hf => ?_⟩
   obtain ⟨j, rfl⟩ : ∃ j, fuel = j + 1 := ⟨fuel - 1, by omega⟩
-  simp only [RecFn.recCall, eval, hNa j (by omega), hms]
+  simp only [RecFn.recCall, eval, hNa j (by omega), invokeO, hms]
   have hlen' : (f.codegen.params.length = (Value.int (k : Int) :: as.map Value.int).length) := by
     simp [RecFn.codegen, hasl]
   simp only [hlen', ↓reduceIte]
@@ -310,7 +310,7 @@ theorem RecFn.runProgram_correctL (f : RecFn) (hwf : f.WF) (m : IntMode) (n : Na
   have hcall : EvalsTo m [f.codegen] st0 (.call f.name (((n : Int) :: xs).map Expr.int)) (.int v) := by
     refine ⟨max Na Nb + 1, fun fuel hf => ?_⟩
     obtain ⟨j, rfl⟩ : ∃ j, fuel = j + 1 := ⟨fuel - 1, by omega⟩
-    simp only [eval, hNa j (by omega), hms]
+    simp only [eval, hNa j (by omega), invokeO, hms]
     have hlen' : f.codegen.params.length = (((n : Int) :: xs).map Value.int).length := by
       simp [RecFn.codegen, hl]
     simp only [hlen', ↓reduceIte]

@@ -71,6 +71,7 @@ partial def decodeExpr (j : Json) : Except String Expr := do
     pure (.sendBlock (← decodeExpr (← field j "recv")) (← str j "name") (← (← arr j "args").toList.mapM decodeExpr)
       (← (← arr j "params").toList.mapM (·.getStr?)) (← (← arr j "locals").toList.mapM (·.getStr?))
       (← decodeExpr (← field j "body")))
+  | "yield" => pure (.yield (← (← arr j "args").toList.mapM decodeExpr))
   | t => throw s!"unknown expression tag: {t}"
 
 def decodeDef (j : Json) : Except String MethodDef := do
@@ -123,6 +124,7 @@ partial def encodeExpr : Expr → Json
   | .sendBlock r f args ps ls body => Json.mkObj [("t", "send_block"), ("recv", encodeExpr r), ("name", f),
       ("args", Json.arr (args.map encodeExpr).toArray), ("params", Json.arr (ps.map Json.str).toArray),
       ("locals", Json.arr (ls.map Json.str).toArray), ("body", encodeExpr body)]
+  | .yield args => Json.mkObj [("t", "yield"), ("args", Json.arr (args.map encodeExpr).toArray)]
 
 def encodeDef (m : MethodDef) : Json :=
   Json.mkObj [("t", "def"), ("name", m.name), ("params", Json.arr (m.params.map Json.str).toArray),
@@ -174,6 +176,7 @@ partial def exprToLean : Expr → String
   | .arr es => s!"(.arr [{", ".intercalate (es.map exprToLean)}])"
   | .sendBlock r f args ps ls body =>
     s!"(.sendBlock {exprToLean r} {leanStr f} [{", ".intercalate (args.map exprToLean)}] [{", ".intercalate (ps.map leanStr)}] [{", ".intercalate (ls.map leanStr)}] {exprToLean body})"
+  | .yield args => s!"(.yield [{", ".intercalate (args.map exprToLean)}])"
 
 /-! ## AST → 読める Lean のコード（`RubyM` の do 記法）
 
@@ -219,7 +222,8 @@ partial def exprCode (lv : Nat) : Expr → Except String String
   | .new c args => do pure s!"newObj call {leanStr c} {← argsCode lv args}"
   | .arr es => do pure s!"arrLit {← argsCode lv es}"
   | .sendBlock r f args ps ls body => do
-    pure s!"sendBlock {← liftCode lv r} {leanStr f} {← argsCode lv args} (blockM [{", ".intercalate (ps.map leanStr)}] [{", ".intercalate (ls.map leanStr)}] (do\n{← blockCode (lv + 1) body}{indent lv}))"
+    pure s!"sendBlock call {← liftCode lv r} {leanStr f} {← argsCode lv args} (blockM [{", ".intercalate (ps.map leanStr)}] [{", ".intercalate (ls.map leanStr)}] (do\n{← blockCode (lv + 1) body}{indent lv}))"
+  | .yield args => do pure s!"yieldM {← argsCode lv args}"
   | .ite c t e => do
     pure s!"(if (← {← exprCode lv c}).truthy then (do {← exprCode lv t}) else (do {← exprCode lv e}))"
   | .seq _ _ => throw "lean-code: `a; b` in expression position is not supported"

@@ -43,7 +43,7 @@ theorem ll_find_init :
 theorem node_new (k : Nat) (h t : Value) (c : Ctx) (st : St) :
     newObj (table llMs (k + 1)) "Node" [h, t] c st = (.ok (nodeVal h t), st) := by
   refine newObj_of_body (m := LinkedList.Node.«initialize») (v := t)
-    { env := [(ctorKey, nodeVal h t), ("head", h), ("tail", t)], out := st.out, heap := st.heap } ll_find_init rfl rfl
+    { env := [(ctorKey, nodeVal h t), ("head", h), ("tail", t)], out := st.out, heap := st.heap, frames := st.frames } ll_find_init rfl rfl
     ?_ ?_ rfl rfl
   · rw [LinkedList.Code.Node.«initialize_eq»]
     simp [LinkedList.Code.Node.«initialize», rubym, ivarSet, ivarSetO, curRef, setIvar, List.lookup, ctorKey, Env.set, nodeVal,
@@ -232,7 +232,7 @@ theorem denoteTop_llDefs (k : Nat) (rest : Program) : denoteTop k [] (llDefs ++ 
 /-- **linked_list.rb の定義の後に `puts e` を1つ置いたプログラム**: 式 `e` が（十分大きな深さで）状態を変えずに
 値オブジェクトでない値 `v` を返すなら、意味論で実行すると `v` を1行出力して正常終了する。 -/
 theorem llProgram_correct (m : IntMode) (e : Expr) (v : Value) (hv : v.isObj = false)
-    (h : ∃ N, ∀ k, N ≤ k → ∀ st, denote (table llMs k) e ⟨m, k⟩ st = (.ok v, st)) :
+    (h : ∃ N, ∀ k, N ≤ k → ∀ st, denote (table llMs k) e { mode := m, fuel := k } st = (.ok v, st)) :
     ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel (llDefs ++ [.expr (.puts [e])]) = expectedLines [v] :=
   putsProgram_correct m llDefs llMs e v denoteTop_llDefs hv h
 
@@ -248,12 +248,12 @@ theorem list_length_append_rb (m : IntMode) (n p : Nat) (hm : m = .cruby ∨ n +
     ⟨n + p + 3, fun k hk st => by
       have hc : ∀ q : Nat, q ≤ n + p → Fits m (q : Int) := fun q hq =>
         fits_of_or (by rcases hm with h | h; exact .inl h; exact .inr ⟨by omega, by omega⟩)
-      have hm' : ∀ q : Nat, q ≤ n + p → (⟨m, k⟩ : Ctx).mode = .cruby ∨ q ≤ 9223372036854775807 := fun q hq => by
+      have hm' : ∀ q : Nat, q ≤ n + p → ({ mode := m, fuel := k } : Ctx).mode = .cruby ∨ q ≤ 9223372036854775807 := fun q hq => by
         rcases hm with h | h; exact .inl h; exact .inr (by omega)
-      have h1 := range_list_call n k (by omega) ⟨m, k⟩ (hm' n (by omega))
-      have h2 := range_list_call p k (by omega) ⟨m, k⟩ (hm' p (by omega))
-      have h3 := append_call (descList p) (descList n) k (by simp [descList_length]; omega) ⟨m, k⟩
-      have h4 := list_length_call (descList n ++ descList p) k (by simp [descList_length]; omega) ⟨m, k⟩
+      have h1 := range_list_call n k (by omega) { mode := m, fuel := k } (hm' n (by omega))
+      have h2 := range_list_call p k (by omega) { mode := m, fuel := k } (hm' p (by omega))
+      have h3 := append_call (descList p) (descList n) k (by simp [descList_length]; omega) { mode := m, fuel := k }
+      have h4 := list_length_call (descList n ++ descList p) k (by simp [descList_length]; omega) { mode := m, fuel := k }
         (by simpa [descList_length] using hm' (n + p) (by omega))
       simp only [denote_call, denoteArgs_cons, denoteArgs_nil, denote_int, evalLit_of_fits (hc n (by omega)),
         evalLit_of_fits (hc p (by omega)), liftE_ok, bindO_ok, h1, h2, h3, h4]
@@ -282,9 +282,9 @@ theorem show_reverse_rb (m : IntMode) (n : Nat) (hm : m = .cruby ∨ n ≤ 92233
         expectedLines [.str (showSpec (ascList n))] := by
   refine llProgram_correct m _ _ rfl ⟨n + 3, fun k hk st => ?_⟩
   have hc : Fits m (n : Int) := fits_of_or (by rcases hm with h | h; exact .inl h; exact .inr ⟨by omega, by omega⟩)
-  have h1 := range_list_call n k (by omega) ⟨m, k⟩ hm
-  have h2 := ll_reverse_call (descList n) k (by simp [descList_length]; omega) ⟨m, k⟩
-  have h3 := show_call (ascList n) (ascList_noObj n) k (by simp [ascList]; omega) ⟨m, k⟩
+  have h1 := range_list_call n k (by omega) { mode := m, fuel := k } hm
+  have h2 := ll_reverse_call (descList n) k (by simp [descList_length]; omega) { mode := m, fuel := k }
+  have h3 := show_call (ascList n) (ascList_noObj n) k (by simp [ascList]; omega) { mode := m, fuel := k }
   rw [descList_reverse] at h2
   simp only [denote_call, denoteArgs_cons, denoteArgs_nil, denote_int, evalLit_of_fits hc, liftE_ok, bindO_ok,
     h1, h2, h3]
@@ -297,28 +297,28 @@ theorem linked_list_rb_program (m : IntMode) :
   rw [runDenote_eq, llDefs_prefix, denoteTop_llDefs]
   have hf : ∀ q : Nat, q ≤ 20 → Fits m (q : Int) := fun q hq => fits_of_nonneg (by omega) (by omega)
   have h3 : ((3 : Nat) : Int) = 3 := rfl
-  have e1 := range_list_call 3 k (by omega) ⟨m, k⟩ (.inr (by omega))
-  have e2 : ∀ st, table llMs k (ctorName "Node") [.obj "Node" [], .int 20, .nil] ⟨m, k⟩ st =
+  have e1 := range_list_call 3 k (by omega) { mode := m, fuel := k } (.inr (by omega))
+  have e2 : ∀ st, table llMs k (ctorName "Node") [.obj "Node" [], .int 20, .nil] { mode := m, fuel := k } st =
       (.ok (listVal [.int 20]), st) := fun st => by
     obtain ⟨k', rfl⟩ : ∃ k', k = k' + 1 := ⟨k - 1, by omega⟩
     exact node_new k' _ _ _ st
-  have e3 : ∀ st, table llMs k (ctorName "Node") [.obj "Node" [], .int 10, listVal [.int 20]] ⟨m, k⟩ st =
+  have e3 : ∀ st, table llMs k (ctorName "Node") [.obj "Node" [], .int 10, listVal [.int 20]] { mode := m, fuel := k } st =
       (.ok (listVal [Value.int 10, Value.int 20]), st) :=
     fun st => by
       obtain ⟨k', rfl⟩ : ∃ k', k = k' + 1 := ⟨k - 1, by omega⟩
       exact node_new k' _ _ _ st
   have hd : descList 3 = [Value.int 3, Value.int 2, Value.int 1] := rfl
   rw [hd] at e1
-  have e4 := append_call [Value.int 10, Value.int 20] [Value.int 3, Value.int 2, Value.int 1] k (by simp; omega) ⟨m, k⟩
-  have e5 := ll_reverse_call [Value.int 3, Value.int 2, Value.int 1, Value.int 10, Value.int 20] k (by simp; omega) ⟨m, k⟩
-  have e6 := show_call [Value.int 3, Value.int 2, Value.int 1] (by simp) k (by simp; omega) ⟨m, k⟩
+  have e4 := append_call [Value.int 10, Value.int 20] [Value.int 3, Value.int 2, Value.int 1] k (by simp; omega) { mode := m, fuel := k }
+  have e5 := ll_reverse_call [Value.int 3, Value.int 2, Value.int 1, Value.int 10, Value.int 20] k (by simp; omega) { mode := m, fuel := k }
+  have e6 := show_call [Value.int 3, Value.int 2, Value.int 1] (by simp) k (by simp; omega) { mode := m, fuel := k }
   have e7 := show_call [Value.int 3, Value.int 2, Value.int 1, Value.int 10, Value.int 20] (by simp) k
-    (by simp; omega) ⟨m, k⟩
+    (by simp; omega) { mode := m, fuel := k }
   have e8 := show_call [Value.int 20, Value.int 10, Value.int 1, Value.int 2, Value.int 3] (by simp) k
-    (by simp; omega) ⟨m, k⟩
+    (by simp; omega) { mode := m, fuel := k }
   have e9 := list_length_call [Value.int 3, Value.int 2, Value.int 1, Value.int 10, Value.int 20] k (by simp; omega)
-    ⟨m, k⟩ (.inr (by simp))
-  have e10 := list_length_call [] k (by simp; omega) ⟨m, k⟩ (.inr (by simp))
+    { mode := m, fuel := k } (.inr (by simp))
+  have e10 := list_length_call [] k (by simp; omega) { mode := m, fuel := k } (.inr (by simp))
   simp only [listVal] at e10
   simp only [List.cons_append, List.nil_append, List.reverse_cons, List.reverse_nil] at e4 e5
   rw [h3] at e1
@@ -644,8 +644,8 @@ theorem fraction_add_rb (m : IntMode) (n1 d1 n2 d2 : Int) (hd1 : d1 ≠ 0) (hd2 
   have hn2 : AbsFits m n2 := by rcases hm with h | h; exact .inl h; exact .inr (by omega)
   have hd1' : AbsFits m d1 := by rcases hm with h | h; exact .inl h; exact .inr (by omega)
   have hd2' : AbsFits m d2 := by rcases hm with h | h; exact .inl h; exact .inr (by omega)
-  have e1 := fraction_new n1 d1 hd1 ⟨m, k⟩ hn1 hd1' k (by omega)
-  have e2 := fraction_new n2 d2 hd2 ⟨m, k⟩ hn2 hd2' k (by omega)
+  have e1 := fraction_new n1 d1 hd1 { mode := m, fuel := k } hn1 hd1' k (by omega)
+  have e2 := fraction_new n2 d2 hd2 { mode := m, fuel := k } hn2 hd2' k (by omega)
   simp only [denote_send_dispatch, denote_new_newObj, denoteArgs_cons, denoteArgs_nil, denote_int,
     evalLit_of_fits hn1.fits, evalLit_of_fits hn2.fits, evalLit_of_fits hd1'.fits, evalLit_of_fits hd2'.fits,
     liftE_ok, bindO_ok, e1, e2]
@@ -675,9 +675,9 @@ theorem fraction_add_rb (m : IntMode) (n1 d1 n2 d2 : Int) (hd1 : d1 ≠ 0) (hd2 
   have hn2 : AbsFits m n2 := by rcases hm with h | h; exact .inl h; exact .inr (by omega)
   have hd1' : AbsFits m d1 := by rcases hm with h | h; exact .inl h; exact .inr (by omega)
   have hd2' : AbsFits m d2 := by rcases hm with h | h; exact .inl h; exact .inr (by omega)
-  have e3 := frac_add a b ha0 hb0 ⟨m, k⟩ hfits.1 hfits.2.1 hfits.2.2.1 hfits.2.2.2 k (by omega)
+  have e3 := frac_add a b ha0 hb0 { mode := m, fuel := k } hfits.1 hfits.2.1 hfits.2.2.1 hfits.2.2.2 k (by omega)
   obtain ⟨k', rfl⟩ : ∃ k', k = k' + 2 := ⟨k - 2, by omega⟩
-  have e4 := frac_show (fracAdd a b) k' ⟨m, k' + 2⟩
+  have e4 := frac_show (fracAdd a b) k' { mode := m, fuel := k' + 2 }
   simp only [fracAdd] at e4
   simp only [e3, bindO_ok, e4, fracAdd]
 

@@ -204,7 +204,7 @@ def outputLines (out : List String) : RunResult :=
 中身は一般の定理（`runDenote_correct`）。 -/
 theorem callProgram_correct (mode : IntMode) (ds : List MethodDef) (f : String) (xs : List Int)
     (hl : ∀ x ∈ xs, Fits mode x) (out : List String)
-    (hv : ∃ N, ∀ k, N ≤ k → ∃ v st', table ds.reverse k f (xs.map Value.int) ⟨mode, k⟩ { env := [], out := [] } =
+    (hv : ∃ N, ∀ k, N ≤ k → ∃ v st', table ds.reverse k f (xs.map Value.int) { mode := mode, fuel := k } { env := [], out := [] } =
       (.ok v, st') ∧ st'.out = out) :
     ∃ N, ∀ fuel, N ≤ fuel → runProgram mode fuel (callProgram ds f xs) = outputLines out := by
   refine (runDenote_correct mode _ _ (by simp [outputLines])).2 ?_
@@ -212,7 +212,7 @@ theorem callProgram_correct (mode : IntMode) (ds : List MethodDef) (f : String) 
   refine ⟨N, fun k hk => ?_⟩
   obtain ⟨v, st', hcall, hout⟩ := hN k hk
   rw [runDenote_eq, callProgram, denoteTop_defs, List.append_nil]
-  simp only [denoteTop_expr, denote_call, denoteArgs_ints (c := ⟨mode, k⟩) xs hl, bindO_ok, hcall, denoteTop_nil]
+  simp only [denoteTop_expr, denote_call, denoteArgs_ints (c := { mode := mode, fuel := k }) xs hl, bindO_ok, hcall, denoteTop_nil]
   simp [toRunResult, RunResult.adjust, outputLines, St.stdout, hout]
 
 /-! ## プログラム全体: メソッド定義の列と、呼び出しの `puts` の列（引数は状態を変えない式） -/
@@ -224,13 +224,13 @@ def callsProgramE (ds : List MethodDef) (calls : List (String × List Expr)) : P
 
 /-- 各呼び出しについて: 引数は状態を変えずに値 `avs` になり、呼び出しは状態を変えずに `v` を返す。 -/
 def CallReturns (mode : IntMode) (ms : Methods) (k : Nat) (fx : String × List Expr) (v : Value) : Prop :=
-  ∃ avs, (∀ (call : Callee) (st : St), denoteArgs call fx.2 ⟨mode, k⟩ st = (.ok avs, st)) ∧
-    ∀ st, table ms k fx.1 avs ⟨mode, k⟩ st = (.ok v, st)
+  ∃ avs, (∀ (call : Callee) (st : St), denoteArgs call fx.2 { mode := mode, fuel := k } st = (.ok avs, st)) ∧
+    ∀ st, table ms k fx.1 avs { mode := mode, fuel := k } st = (.ok v, st)
 
 theorem denoteTop_callsE (mode : IntMode) (ms : Methods) (k : Nat) :
     ∀ (calls : List (String × List Expr)) (vs : List Value) (st : St), (∀ v ∈ vs, v.isObj = false) →
       Forall₂ (CallReturns mode ms k) calls vs →
-      denoteTop k ms (calls.map fun fx => .expr (.puts [.call fx.1 fx.2])) ⟨mode, k⟩ st =
+      denoteTop k ms (calls.map fun fx => .expr (.puts [.call fx.1 fx.2])) { mode := mode, fuel := k } st =
         (.ok (), { st with out := (vs.map Value.putsLine).reverse ++ st.out })
   | [], [], st, _, .nil => by simp [denoteTop]
   | fx :: calls, v :: vs, st, ho, .cons ⟨avs, ha, hv⟩ hr => by

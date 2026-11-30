@@ -136,7 +136,7 @@ theorem Stack.«empty?_eq» (call : Callee) : denote call Stack.Stack.«empty?»
 /-- `class Stack` の `def sum()` を翻訳した Lean のコード。 -/
 def Stack.«sum» (call : Callee) : RubyM Value := do
   let _ ← assign "t" (← lit 0)
-  let _ ← sendBlock (← ivar "@items") "each" [] (blockM ["x"] ["x"] (do
+  let _ ← sendBlock call (← ivar "@items") "each" [] (blockM ["x"] ["x"] (do
     assign "t" (← binop .add (← var "t") (← var "x"))
   ))
   var "t"

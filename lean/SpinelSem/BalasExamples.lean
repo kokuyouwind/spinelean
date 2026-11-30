@@ -144,7 +144,7 @@ theorem fib_rb_spinel_overflow (n : Nat) (h1 : 93 ≤ n) (h2 : (n : Int) ≤ int
     obtain ⟨N, hN⟩ := h
     exact ⟨N, fun fuel hf => ⟨_, hN fuel hf⟩⟩
   refine (runDenote_correct .spinel _ _ (by simp)).2 ⟨93 + d + 1, fun k hk => ?_⟩
-  obtain ⟨st', hst', hout⟩ := fib_call_overflow d h2 k hk ⟨.spinel, k⟩ rfl { env := [], out := [] }
+  obtain ⟨st', hst', hout⟩ := fib_call_overflow d h2 k hk { mode := .spinel, fuel := k } rfl { env := [], out := [] }
   have hlit : evalLit .spinel ((93 + d : Nat) : Int) = .ok (.int ((93 + d : Nat) : Int)) :=
     evalLit_of_fits (fits_of_nonneg (by omega) (by omega))
   rw [runDenote_eq]
@@ -483,7 +483,7 @@ theorem prime_rb (m : IntMode) (n : Nat) (hm : m = .cruby ∨ n ≤ 2 ^ 62) :
       exact fits_of_or (by rcases hm with h | h; exact .inl h; exact .inr ⟨by omega, by omega⟩))
     ⟨n + 2, fun k hk => .cons (fun st => by
       obtain ⟨k', rfl⟩ : ∃ k', k = k' + 1 := ⟨k - 1, by omega⟩
-      exact prime_call n k' ⟨m, k' + 1⟩ hm (by simp; omega) st) .nil⟩
+      exact prime_call n k' { mode := m, fuel := k' + 1 } hm (by simp; omega) st) .nil⟩
   refine h.imp fun N hN fuel hf => (hN fuel hf).trans ?_
   by_cases hp : IsPrime n <;> simp [expectedLines, Value.toS, hp]
 
@@ -500,9 +500,9 @@ theorem prime_rb_program (m : IntMode) :
       rcases hfx with rfl | rfl | rfl <;> simp at hx <;> subst hx <;> exact fits_of_nonneg (by omega) (by omega))
     ⟨99, fun k hk => by
       obtain ⟨k', rfl⟩ : ∃ k', k = k' + 1 := ⟨k - 1, by omega⟩
-      exact .cons (fun st => prime_call 2 k' ⟨m, k' + 1⟩ (hm 2 (by omega)) (by simp; omega) st)
-        (.cons (fun st => prime_call 91 k' ⟨m, k' + 1⟩ (hm 91 (by omega)) (by simp; omega) st)
-          (.cons (fun st => prime_call 97 k' ⟨m, k' + 1⟩ (hm 97 (by omega)) (by simp; omega) st) .nil))⟩
+      exact .cons (fun st => prime_call 2 k' { mode := m, fuel := k' + 1 } (hm 2 (by omega)) (by simp; omega) st)
+        (.cons (fun st => prime_call 91 k' { mode := m, fuel := k' + 1 } (hm 91 (by omega)) (by simp; omega) st)
+          (.cons (fun st => prime_call 97 k' { mode := m, fuel := k' + 1 } (hm 97 (by omega)) (by simp; omega) st) .nil))⟩
   have h2 : IsPrime 2 := by decide
   have h91 : ¬ IsPrime 91 := by decide
   have h97 : IsPrime 97 := by decide
@@ -658,7 +658,7 @@ theorem collatz_rb (m : IntMode) (n K B : Nat) (hs : CollatzSteps B n K)
       exact fits_of_or (by rcases hm with h | ⟨_, _, h⟩; exact .inl h; exact .inr ⟨by omega, by omega⟩))
     ⟨K + 1, fun k hk => .cons (fun st => by
       obtain ⟨k', rfl⟩ : ∃ k', k = k' + 1 := ⟨k - 1, by omega⟩
-      exact collatz_call n K B hs k' ⟨m, k' + 1⟩
+      exact collatz_call n K B hs k' { mode := m, fuel := k' + 1 }
         (by rcases hm with h | ⟨h1, h2, _⟩; exact .inl h; exact .inr ⟨h1, h2⟩) (by simp; omega) st) .nil⟩
 
 /-- **collatz.rb をそのまま実行すると、どちらのモードでも `0`、`8`、`111` を出力して正常終了する。** -/
@@ -676,11 +676,11 @@ theorem collatz_rb_program (m : IntMode) :
       rcases hfx with rfl | rfl | rfl <;> simp at hx <;> subst hx <;> exact fits_of_nonneg (by omega) (by omega))
     ⟨112, fun k hk => by
       obtain ⟨k', rfl⟩ : ∃ k', k = k' + 1 := ⟨k - 1, by omega⟩
-      exact .cons (fun st => collatz_call 1 0 10000 h1 k' ⟨m, k' + 1⟩
+      exact .cons (fun st => collatz_call 1 0 10000 h1 k' { mode := m, fuel := k' + 1 }
           (by rcases hm with h | ⟨h1, _⟩; exact .inl h; exact .inr ⟨h1, by omega⟩) (by simp) st)
-        (.cons (fun st => collatz_call 6 8 10000 h6 k' ⟨m, k' + 1⟩
+        (.cons (fun st => collatz_call 6 8 10000 h6 k' { mode := m, fuel := k' + 1 }
           (by rcases hm with h | ⟨h1, _⟩; exact .inl h; exact .inr ⟨h1, by omega⟩) (by simp; omega) st)
-          (.cons (fun st => collatz_call 27 111 10000 h27 k' ⟨m, k' + 1⟩ hm (by simp; omega) st) .nil))⟩
+          (.cons (fun st => collatz_call 27 111 10000 h27 k' { mode := m, fuel := k' + 1 } hm (by simp; omega) st) .nil))⟩
   exact h
 
 /-! ## 段階0の定理と同じ主張であることの確認
