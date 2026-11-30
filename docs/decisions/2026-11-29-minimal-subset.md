@@ -29,7 +29,7 @@ fuel 付きの big-step 評価器（`eval` と `evalArgs` の相互再帰。fuel
 - `exc cls msg`: Ruby の例外（比較するのはクラスだけ）
 - `outOfFuel`: fuel 切れ
 - `outOfModel`: そのモードではプログラムの挙動を定めない。推測で埋めないための逃げ道で、
-  コーパスでは `# lean-out-of-model: spinel` 注釈で明示したものだけ許す
+  テストプログラム集では `# lean-out-of-model: spinel` 注釈で明示したものだけ許す
 
 ### Integer の2モード（`IntMode`）
 
@@ -40,18 +40,18 @@ fuel 付きの big-step 評価器（`eval` と `evalArgs` の相互再帰。fuel
 
 Spinel 2026.10.25（2814693f6）で確かめたこと:
 
-- `-7 / 2 = -4`、`-7 % 2 = 1` など、床除算は CRuby と同じ（`corpus/div_floor.rb`）
-- `int64 の最小値 / -1` は `integer overflow in /` の RangeError（`corpus/div_overflow.rb`）
-- 例外の前の出力は残る（`corpus/overflow_after_output.rb`、`corpus/zero_div.rb`）
+- `-7 / 2 = -4`、`-7 % 2 = 1` など、床除算は CRuby と同じ（`tests/programs/div_floor.rb`）
+- `int64 の最小値 / -1` は `integer overflow in /` の RangeError（`tests/programs/div_overflow.rb`）
+- 例外の前の出力は残る（`tests/programs/overflow_after_output.rb`、`tests/programs/zero_div.rb`）
 
-### Spinel モードのモデル外
+### Spinel モードの意味論の対象外
 
 Spinel のデフォルト（`--int-overflow=raise`）は、単純な「int64 + RangeError」ではない
 （`/opt/spinel/docs/int-overflow.md`）:
 
 1. **int64 を超える整数リテラルは Bignum になる。** `9223372036854775808` を書くと CRuby と同じ値が出る。
    このサブセットで int64 外の値が生まれるのはリテラルだけなので、Spinel モードではリテラルが範囲外なら
-   `outOfModel` にする（`corpus/big_literal.rb`）
+   `outOfModel` にする（`tests/programs/big_literal.rb`）
 2. **「明らかに増える」ローカル変数（`q = q * k` のような累積）は自動で Bignum に昇格する。**
    ループのないこのサブセットでは、直線的な `x = x * x` やメソッド内の再代入、再帰の累積引数で
    昇格が起きないことを確かめた（いずれも RangeError）。ループを足すときは必ず再検討する
@@ -62,4 +62,4 @@ Spinel のデフォルト（`--int-overflow=raise`）は、単純な「int64 + R
   その土台として、両モードを1つの評価器のパラメータにした
   （補題 `IntMode.check_spinel_eq_cruby`、`evalLit_spinel_eq_cruby`）
 - Spinel の Bignum 昇格は静的な型推論に依存するので、値だけを見る意味論では正確に表せない。
-  近似で埋めずにモデル外と明示するほうが、差分テストの結果を信頼できる
+  近似で埋めずに意味論の対象外と明示するほうが、差分テストの結果を信頼できる

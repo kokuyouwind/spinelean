@@ -3,7 +3,7 @@
 # Prism の AST を、Lean の意味論（lean/SpinelSem/Syntax.lean）の JSON に変換する。
 # サブセットの外の構文は Unsupported を投げる（推測で近いものに置き換えない）。
 #
-#   ruby harness/ast.rb corpus/fact.rb   # JSON を stdout に出す
+#   ruby harness/ast.rb tests/programs/fact.rb   # JSON を stdout に出す
 
 require "prism"
 require "json"

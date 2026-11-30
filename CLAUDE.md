@@ -10,11 +10,15 @@
 
 ## 取り組み（優先順）
 
-1. **本命: 証明付きコード生成**
-   Lean 上に Spinel サブセットの意味論を定義し、Lean の小さな DSL から Ruby の AST を生成する。
-   「生成コードを意味論で評価するとモデルと一致する」定理を証明し、意味論そのものは
-   CRuby・Spinel バイナリとの差分テストで検証する（3者比較）。
-2. **予備案: 意味論をオラクルにした Spinel の差分テスト**
+1. **本命: BalasRuby — Ruby で書いて Lean で証明する**（2026-11-30 に方向を変更。docs/decisions/2026-11-30-ruby-lift.md）
+   人が書くのは **BalasRuby**（CRuby と Spinel の両方で動く Ruby のサブセット。名前は赤いスピネルの古名から）の Ruby のコード。
+   Prism で読んだ AST を Lean の意味論の AST にし、内部の中間表現（今は `GenFn`）に **持ち上げ**、
+   「この Ruby のコードを意味論で評価するとモデルどおり」の定理を出す。仕様の証明（例: `fibSpec`）は Lean で書く。
+   持ち上げの正しさは「持ち上げた結果を生成し直すと元の AST とちょうど一致する」ことで示し、
+   その先は検証済みコード生成の定理（`gen_codegen_correct` など）を再利用する。
+   意味論そのものは CRuby・Spinel バイナリとの差分テスト（CRuby・Spinel・意味論の差分テスト）で検証する。
+   DSL（`GenFn` など）は人が書く言語ではなく、内部の中間表現として扱う。
+2. **予備案: 意味論をオラクルにした Spinel のランダム差分テスト**
    Spinel サブセットで型が付くランダムプログラムを生成し、CRuby / Spinel / Lean 意味論で実行して比較・縮小・分類する。
 3. **サイド: TLA+ のトレース検証**
    Ruby（Spinel のスレッドを含む）の並行処理の実行トレースを TLC で TLA+ 仕様と照合する gem。
@@ -31,16 +35,32 @@
 │   ├── SpinelSem/Eval.lean      # fuel 付き big-step 評価器（#eval で実行可能に保つ）
 │   ├── SpinelSem/DSL.lean       # モデル記述用の小さな DSL
 │   ├── SpinelSem/Codegen.lean   # DSL → Ruby AST
-│   ├── SpinelSem/Correct.lean   # 生成器の正しさの定理（主張は凍結。下記参照）
+│   ├── SpinelSem/Correct.lean   # コード生成器と持ち上げの正しさの定理（主張は凍結。下記参照）
+│   ├── SpinelSem/Lift.lean      # Ruby の AST → GenFn の持ち上げ（LiftProof.lean に正しさの証明）
+│   ├── SpinelSem/FromRuby/      # tests/programs/*.rb の AST（harness/ruby_to_lean.rb の生成物。手で編集しない）
+│   ├── SpinelSem/RubyExamples.lean  # Ruby で書いたプログラムの定理（fib.rb、gcd.rb）
 │   └── Checks.lean          # #print axioms を流す対象の定理一覧
-├── harness/                 # Ruby: Prism → JSON、CRuby/Spinel/Lean の実行と比較、ファザー、縮小器
-├── corpus/                  # 手書きのテストプログラム（Spinel のテスト由来のものは出典を明記）
+├── harness/                 # Ruby: Prism → JSON、CRuby/Spinel/Lean の実行と比較、ランダム差分テスト（縮小を含む）
+├── tests/programs/          # 手書きのテストプログラム（Spinel のテスト由来のものは出典を明記）
 ├── tla/                     # TLA+ 仕様とトレース検証 gem
 ├── reports/                 # Spinel への報告候補（下書きのみ。自動で issue を立てない）
 ├── docs/decisions/          # 設計判断の記録（1判断1ファイル、日付入り）
-├── docs/trust-boundary.md   # 何が「証明済み / テスト済み / 信頼の前提」かの一覧
+├── docs/trust-boundary.md   # 何が「証明済み / テスト済み / 信頼する基盤」かの一覧
 └── scripts/check-proofs.sh  # sorry・axiom などの検査
 ```
+
+## 用語（2026-11-30 に黒曜さんが承認。詳細は docs/decisions/2026-11-30-terminology.md）
+
+- **BalasRuby**: 人が書いて証明の対象にする Ruby のサブセット（2026-11-30 黒曜さんが命名。MicroSpinel / microSpinel とは呼ばない）
+- **持ち上げ**: Ruby の AST から内部の中間表現（`GenFn`）を取り出すこと（`liftMethod` / `liftProgram`）
+- **検証済みコード生成**: コード生成器の正しさを一度証明したもの（出力ごとに証明をつける方式ではない）
+- **モデル（仕様）**: DSL で書いた Lean の関数だけを指す。Lean 上の Spinel サブセットの定義は **意味論** と呼ぶ
+- **意味論の対象外**: 意味論が挙動を定めないもの（Lean の識別子 `outOfModel` はそのまま）
+- **コード生成器**（Codegen: DSL → Ruby AST）と **プログラム生成器**（`harness/fuzz_gen.rb`）を区別する
+- **CRuby・Spinel・意味論の差分テスト**: 比べる対象の数（3者・4者など）は書かない
+- **テストプログラム集**（`tests/programs/`）、**ランダム差分テスト**（`harness/fuzz.rb`）、**テストケース縮小**（fuzz.rb の機能）
+- **信頼する基盤**（TCB）と、定理の **前提条件**（`InRange` など）を区別する
+- **整形式**（WF）、**分類キー**（分類名と例外クラスの組）、**保証レベル表**
 
 ## ツールの場所（クラウド環境の環境変数）
 
@@ -56,14 +76,14 @@
 
 - `make check` が通ること。最終メッセージに結果の要約行を貼る
 - 定理を足したら `lean/Checks.lean` に `#print axioms` を追加する
-- 信頼の前提が増えた・減ったら `docs/trust-boundary.md` を更新する
+- 信頼する基盤が増えた・減ったら `docs/trust-boundary.md` を更新する
 
 ## 証明のルール（最重要・例外なし）
 
 - `sorry`、`admit`、新しい `axiom` 宣言を main に入れない。`scripts/check-proofs.sh` で検査する
 - `#print axioms` に出てよいのは `propext`、`Classical.choice`、`Quot.sound` だけ
-- `native_decide` を使わない（コンパイラを信頼の前提に加えてしまうため）
-- 意味論や生成器の定義に `@[implemented_by]`、`@[extern]`、`unsafe` を使わない
+- `native_decide` を使わない（コンパイラを信頼する基盤に加えてしまうため）
+- 意味論やコード生成器の定義に `@[implemented_by]`、`@[extern]`、`unsafe` を使わない
 - **定理の主張を弱めて証明を通さない。** `Correct.lean` の主要定理の主張は凍結扱い。
   - 弱める変更（前提を足す、結論を緩める、対象を狭める）は、PR 説明に「定理の主張の変更」節を作り、
     変更前後と理由を書いて人間の承認を待つ
@@ -82,6 +102,10 @@
   「CRuby と Spinel で一致する」は値の範囲を前提条件として定理に明示する
 - 評価器は実行可能に保つ。差分テストで CRuby / Spinel と突き合わせられることが意味論の正しさの根拠になる
 - AST → Ruby ソースへの文字列化は証明の外。出力を Prism で再パースし、元の AST と一致するかを必ず検査する
+- Ruby ソース → 意味論の AST（Prism・`harness/ast.rb`・`spinel-sem lean-src`）は証明の外で、信頼する基盤。
+  定理の対象にする Ruby ファイルは `harness/ruby_to_lean.rb` の `TARGETS` に足し、生成物 `lean/SpinelSem/FromRuby/*.lean` をコミットする。
+  `make check`（`ruby-lean`）が生成物と Ruby ファイルの一致を検査する。Ruby ファイルを変えたら `make ruby-lean-update`
+- 持ち上げは推測で近い形に直さない（例: `a > b` を `b < a` に読み替えると評価順が変わる）。中間表現にない形は `none` にする
 
 ## 差分テストのルール
 
@@ -94,7 +118,7 @@
 - Spinel のソースは変更しない。固定したコミットを使う
 - **issue や PR を自動で立てない。** 報告候補は `reports/` に、CRuby では通り Spinel では失敗する最小の再現コードとして下書きする。
   提出は人間が判断する（重複をまとめ、少しずつ出す）
-- Spinel 由来のテストを `corpus/` に取り込むときは出典（ファイルとコミット）を残す（MIT ライセンス）
+- Spinel 由来のテストを `tests/programs/` に取り込むときは出典（ファイルとコミット）を残す（MIT ライセンス）
 
 ## Git
 

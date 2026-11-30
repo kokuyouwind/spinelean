@@ -130,7 +130,7 @@ def GenFn.InRangeIn (f : GenFn) : IntMode → List Int → Prop
   | .cruby, _ => True
   | .spinel, xs => f.InRange xs
 
-/-! ## よい形の条件
+/-! ## 整形式の条件
 
 名前が Ruby の識別子として正しく重ならない、使う変数がすべて引数にある、
 すべての呼び出しの引数の数が params と同じ。決定可能なので、具体的な関数では `decide` で確かめる。 -/
@@ -188,7 +188,7 @@ def GArgs.lits : GArgs → List Int
   | .cons a as => a.lits ++ as.lits
 end
 
-/-- 本体の整数リテラルがすべて int64 に収まる（Spinel はそれ以外を Bignum にするので、意味論のモデル外になる）。 -/
+/-- 本体の整数リテラルがすべて int64 に収まる（Spinel はそれ以外を Bignum にするので、意味論の対象外になる）。 -/
 def GenFn.LitsInRange (f : GenFn) : Prop := ∀ n ∈ f.body.lits, inInt64 n = true
 
 instance (f : GenFn) : Decidable f.LitsInRange := by unfold GenFn.LitsInRange; infer_instance

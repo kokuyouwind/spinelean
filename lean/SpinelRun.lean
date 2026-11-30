@@ -10,11 +10,12 @@ import SpinelSem.Print
 
     spinel-sem <cruby|spinel> [fuel] < program.json
     spinel-sem gen     # DSL の例から生成したプログラムを JSON で出す
+    spinel-sem lean-src <Module> <path> < program.json   # AST を Lean のソースにする
 
 出力の約束（CRuby の振る舞いに合わせ、ハーネスが同じ方法で比較できるようにする）:
 - プログラムの stdout をそのまま stdout に出す
 - Ruby の例外で止まったら stderr に `spinel-sem: <メッセージ> (<例外クラス>)` を出し、終了ステータス 1
-- fuel 切れは `(LeanOutOfFuel)`、モデル外は `(LeanOutOfModel)` を出し、終了ステータス 3
+- fuel 切れは `(LeanOutOfFuel)`、意味論の対象外は `(LeanOutOfModel)` を出し、終了ステータス 3
 - JSON が読めないときは終了ステータス 4
 
 この CLI（JSON の読み込みと、コンパイルされた評価器の実行）は証明の外で、テストのための道具。
@@ -91,6 +92,71 @@ def encodeTop : TopStmt → Json
 
 def encodeProgram (p : Program) : Json := Json.arr (p.map encodeTop).toArray
 
+/-! ## AST → Lean のソース（`spinel-sem lean-src`）
+
+Ruby のファイルを `lean/SpinelSem/FromRuby/*.lean` の定義にする（`harness/ruby_to_lean.rb` から呼ぶ）。
+差分テストと同じ JSON の読み込み（`decodeProgram`）を通すので、証明の対象の AST と差分テストで動かす AST は同じもの。 -/
+
+def leanStr (s : String) : String := s.quote
+
+def leanInt (n : Int) : String := if n < 0 then s!"({n})" else toString n
+
+def binOpLeanName : BinOp → String
+  | .add => "add" | .sub => "sub" | .mul => "mul" | .div => "div" | .mod => "mod"
+  | .lt => "lt" | .le => "le" | .gt => "gt" | .ge => "ge" | .eq => "eq" | .ne => "ne"
+
+partial def exprToLean : Expr → String
+  | .int n => s!"(.int {leanInt n})"
+  | .bool b => s!"(.bool {b})"
+  | .nil => ".nil"
+  | .var x => s!"(.var {leanStr x})"
+  | .assign x e => s!"(.assign {leanStr x} {exprToLean e})"
+  | .neg e => s!"(.neg {exprToLean e})"
+  | .binop op a b => s!"(.binop .{binOpLeanName op} {exprToLean a} {exprToLean b})"
+  | .ite c t e => s!"(.ite {exprToLean c} {exprToLean t} {exprToLean e})"
+  | .seq a b => s!"(.seq {exprToLean a} {exprToLean b})"
+  | .call f args => s!"(.call {leanStr f} [{", ".intercalate (args.map exprToLean)}])"
+  | .puts args => s!"(.puts [{", ".intercalate (args.map exprToLean)}])"
+
+/-- Lean の識別子として `«name»` で書けるメソッド名か（Ruby の識別子の形だけ許す）。 -/
+def leanSafeName (s : String) : Bool :=
+  !s.isEmpty && s.all (fun c => c.isAlphanum || c == '_') && s != "program"
+
+def programToLean (modName srcPath : String) (p : Program) : Except String String := do
+  let mut defs : Array String := #[]
+  let mut stmts : Array String := #[]
+  let mut seen : List String := []
+  for t in p do
+    match t with
+    | .defn m =>
+      unless leanSafeName m.name do throw s!"method name not supported by lean-src: {m.name}"
+      if seen.contains m.name then throw s!"method defined twice: {m.name}"
+      seen := m.name :: seen
+      defs := defs.push s!"/-- `def {m.name}({", ".intercalate m.params})` -/
+def «{m.name}» : MethodDef where
+  name := {leanStr m.name}
+  params := [{", ".intercalate (m.params.map leanStr)}]
+  body := {exprToLean m.body}
+"
+      stmts := stmts.push s!".defn «{m.name}»"
+    | .expr e => stmts := stmts.push s!".expr {exprToLean e}"
+  let body := ",\n  ".intercalate stmts.toList
+  pure s!"-- このファイルは生成物。手で編集しない（再生成: make ruby-lean-update）。
+-- 生成元: {srcPath}（Prism → harness/ast.rb → spinel-sem lean-src）
+import SpinelSem.Syntax
+
+namespace SpinelSem.FromRuby.{modName}
+
+open SpinelSem
+
+{"\n".intercalate defs.toList}
+/-- `{srcPath}` のプログラム全体。 -/
+def program : Program := [
+  {body}]
+
+end SpinelSem.FromRuby.{modName}
+"
+
 /-! ## DSL の例から生成したプログラム（`spinel-sem gen`） -/
 
 /-- 生成コードの差分テストに使う例（RecFn と GenFn の両方）。 -/
@@ -157,6 +223,11 @@ def main (args : List String) : IO UInt32 := do
   if args == ["gen"] then
     IO.println SpinelRun.genJson.compress
     return 0
+  if let ["lean-src", modName, srcPath] := args then
+    let input ← (← IO.getStdin).readToEnd
+    match Json.parse input >>= SpinelRun.decodeProgram >>= SpinelRun.programToLean modName srcPath with
+    | .ok src => IO.print src; return 0
+    | .error e => IO.eprintln s!"spinel-sem: cannot convert program: {e}"; return 4
   let (mode, fuel) ← match args with
     | [m] => pure (m, 1000000)
     | [m, f] => pure (m, f.toNat!)

@@ -8,7 +8,7 @@ set_option linter.unusedSectionVars false
 open SpinelSem (IntMode Methods MethodDef St eval evalArgs evalLit evalBinOp intBinOp liftE inInt64 Value)
 
 /-!
-# `GenFn` の生成器の正しさの証明
+# `GenFn` のコード生成器の正しさの証明
 
 `RecFn` の証明（`CodegenProof.lean`）の部品（`EvalsTo`、`Forall2`、`evalArgs_of_forall2`、
 `lookup_zip_map`、`lits_evals`）を使い回す。

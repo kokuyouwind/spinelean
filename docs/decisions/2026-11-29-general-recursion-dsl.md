@@ -66,4 +66,4 @@ def GenCodegenCorrectSpinel : Prop :=
 - `ack`（入れ子の呼び出し）、`pow2`（int64 をあふれさせる）、`digits`（`/` を使う）:
   WF だけ証明し、差分テストの対象にする
 - 負の入力の gcd（`gcd(-48, 18)` など）は床剰余のため `Nat.gcd` とは一致しないことがあるが、
-  モデル・CRuby・Spinel・Lean の4者は一致する（差分テストで確認）
+  モデル・CRuby・Spinel・Lean の意味論はすべて一致する（差分テストで確認）

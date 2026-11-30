@@ -5,7 +5,7 @@
 #
 # 1. 文字列化の検査（証明の外を埋める）: 生成した Ruby ソースを Prism で再パースし、
 #    Lean が生成した AST と一致するか
-# 2. 4者比較: モデルの値（RecFn.denote / GenFn.denote）・Lean の意味論・CRuby・Spinel
+# 2. 比較: モデルの値（RecFn.denote / GenFn.denote）・Lean の意味論・CRuby・Spinel
 #    - CRuby と Lean(cruby) は常にモデルの値を出して正常終了すること
 #      （CodegenCorrect / GenCodegenCorrect の m = cruby に対応）
 #    - 入力と途中の値が int64 に収まる例（in_range）では、Spinel と Lean(spinel) もモデルの値を出すこと
@@ -32,7 +32,7 @@ cases.each do |c|
   src = File.join(GEN, "#{c['file']}.rb")
   File.write(src, c["source"])
   problems = []
-  problems << "WF（よい形の条件）が成り立たない" unless c["wf"]
+  problems << "WF（整形式の条件）が成り立たない" unless c["wf"]
   problems << "モデルが深さの上限内で値を持たない" if c["model_stdout"].nil?
 
   begin
