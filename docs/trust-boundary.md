@@ -67,6 +67,10 @@
 | `table_reader` / `dispatch_reader` / `newObj_of_body` / `putsProgram_correct` ほか | 段階3（値オブジェクト、`docs/decisions/2026-11-30-value-object.md`）の仕様の証明の補題（`ObjectLemmas.lean`）。`attr_reader` の呼び出し、`C.new` の結果、`def` とクラスの定義と `puts` 1つのプログラム |
 | **`Balas.list_length_append_rb` / `show_reverse_rb` / `linked_list_rb_program`** | linked_list.rb の不変な連結リスト。`list_length(append(range_list(n), range_list(p)))` は n + p、`show(reverse(range_list(n)))` は 1〜n を順に出力する（Spinel モードは int64 に収まるとき）。ファイル全体の出力は両モードで証明 |
 | **`Balas.fracNorm_spec` / `fracAdd_spec` / `fracMul_spec` / `fraction_add_rb`** | fraction.rb の分数。`Fraction.new(n, d)`・`add`・`mul` の結果はいつも既約で分母は正、値は元の分数・和・積に等しい。`Fraction.new(n1, d1).add(Fraction.new(n2, d2)).show` の出力（Spinel モードは入力の絶対値が 2^31 - 1 以下） |
+| `arr_size_run` / `arr_set_run` / `arrGet_set_ne` / `each_arr_inv` / `runProgram_of_fuel` ほか | 段階4（ヒープ・Array・ブロック、`docs/decisions/2026-11-30-heap-array-block.md`）の仕様の証明の補題（`HeapLemmas.lean`）。分離論理は使わず、ヒープの番地と中身をそのまま書く |
+| **`Heap.bsearch_call` / `binary_search_rb_program`** | binary_search.rb の `bsearch(a, x)` は、整列済みの整数の配列で x の最初の位置か、なければ -1 を返し、ヒープも出力も変えない（Spinel モードは長さが 2^62 以下）。ファイル全体の出力は両モードで証明 |
+| **`Heap.insertion_sort_spec` / `insertion_sort_rb_program`** | insertion_sort.rb の `insertion_sort(a)` は、配列をその場で整列済みかつ元の要素の並べ替え（`List.Perm`）にし、ほかの番地を変えない。ファイル全体の出力は両モードで証明 |
+| **`Heap.stack_new` / `stack_push` / `stack_pop` / `stack_peek` / `stack_empty` / `stack_size` / `stack_sum` / `stack_rb_program`** | stack.rb の `Stack`（配列を中に持つ、ヒープに置くクラス）。各メソッドはリストの操作どおりに動き、スタックの2つの番地以外を変えない。ファイル全体の出力は両モードで証明 |
 
 主張は `Correct.lean`（`docs/decisions/2026-11-29-codegen-theorem-statement.md`、
 `docs/decisions/2026-11-29-general-recursion-dsl.md`）。`RecFn` の2本と `GenFn` の3本（範囲外の定理を含む）は凍結済み（`docs/decisions/2026-11-29-freeze-gen-theorems.md`）。
@@ -82,6 +86,9 @@
 
 段階3（2026-11-30、`docs/decisions/2026-11-30-value-object.md`）で `Value`・`Expr`・`TopStmt` に値オブジェクトの構成子を足した。
 `Correct.lean` の主張の文面は変えていない（全称の主張は強めの方向）。凍結していない補題 `puts_run` などには「出力する値がオブジェクトでない」前提を足した。
+
+段階4（2026-11-30、`docs/decisions/2026-11-30-heap-array-block.md`）で `Value`・`Expr`・`ClassMember` に構成子を、`St` にヒープを足した。
+`Correct.lean` の主張の文面は変えていない（全称の主張は強めの方向）。凍結していない補題 `table_call_pure` などには「ヒープを変えない」前提などを足した。
 
 `DenoteCorrect` / `RunDenoteCorrect` は 2026-11-30 に足した新しい主張（`docs/decisions/2026-11-30-rubym.md`）。既存の主張は変えていない。
 `runProgram` の定義に Spinel の昇格の後処理を足したが、`while` を含まないプログラムでは何もしない（`runProgram_of_noWhile`）ので、
@@ -137,6 +144,15 @@
 - **Spinel モードの対象外**: 定義より前の `C.new`（Spinel はコンパイル時にクラスを解決するので NameError にならない）
 - テストプログラム: `object_basic.rb`、`object_arity.rb`、`object_overflow.rb`、`object_undefined_class.rb` と目標プログラム `fraction.rb`、`linked_list.rb`
 
+### 意味論のヒープ・Array・ブロック（docs/decisions/2026-11-30-heap-array-block.md）
+
+- ヒープは番地の並び（消さない）。`attr_writer` / `attr_accessor` があるか、initialize の外でインスタンス変数に代入するクラスだけヒープに置き、
+  ほかは段階3の値オブジェクトのまま
+- Array は `size`・`length`・`[]`・`[]=`・`push`・`pop` だけ。異なる配列同士の `==`（要素で比べる）と、ほかのメソッドは `outOfModel`
+- ブロックは `each`・`map`・`times` に渡す、外に出ないものだけ。引数は0個か1個。`yield` はまだない
+- テストプログラム: `array_basic.rb`、`array_index_error.rb`、`block_basic.rb`、`object_mutable.rb` と目標プログラム
+  `binary_search.rb`、`insertion_sort.rb`、`stack.rb`
+
 ### 既知の差分・意味論の対象外（注釈つきで分類）
 
 | 注釈 | 内容 | テストプログラム |
@@ -156,7 +172,7 @@
 - **CRuby 4.0.4 / Spinel 2026.10.25（2814693f6）** を差分テストの基準にしている。意味論の正しさの根拠はこの二つとの一致
 - **Ruby ソース → 意味論の AST の変換**（2026-11-30 から本命の定理の信頼する基盤。`docs/decisions/2026-11-30-ruby-lift.md`）:
   Prism 1.8.1（CRuby 4.0.4 同梱）、`harness/ast.rb`（Prism → JSON。段階2から文字列リテラルのエスケープの展開（Prism の `unescaped`）と
-  JSON の文字列の読み書きも含む。段階3からクラスの定義、レシーバのない呼び出しのうちクラスのメンバーと同じ名前のものを `self.f(...)` に読むこと、組み込みの定数と同じ名前のクラスを読まないことも含む）、`SpinelRun.decodeProgram`（JSON → AST）、
+  JSON の文字列の読み書きも含む。段階3からクラスの定義、レシーバのない呼び出しのうちクラスのメンバーと同じ名前のものを `self.f(...)` に読むこと、組み込みの定数と同じ名前のクラスを読まないことも含む。段階4から配列リテラル、`attr_writer` / `attr_accessor`、ブロックの引数と Prism が決めるブロックの中だけの変数も含む）、`SpinelRun.decodeProgram`（JSON → AST）、
   `spinel-sem lean-src`（AST → `lean/SpinelSem/FromRuby/*.lean` のソース）。
   `fib_rb_*` / `gcd_rb_*` / `Balas.*_rb` の定理は「生成した Lean の AST」についての定理なので、ここが間違うと別のプログラムについて述べていることになる。
   サブセット外の構文は `Unsupported` にするが、変換そのものの正しさは差分テスト（同じ JSON の読み込みを通した AST を CRuby / Spinel と突き合わせる）
