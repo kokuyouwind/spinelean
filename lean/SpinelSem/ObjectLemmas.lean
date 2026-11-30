@@ -91,4 +91,39 @@ theorem newObj_of_body {ms : Methods} {k : Nat} {cls : String} {m : MethodDef} {
   rw [hb]
   simp [denote, var, hobj]
 
+/-- `newObj_of_body` の、本体の結果の状態を名前で渡さない版。 -/
+theorem newObj_of_body' {ms : Methods} {k : Nat} {cls : String} {m : MethodDef} {vs : List Value} {c : Ctx}
+    {st : St} {fs : List (String × Value)}
+    (hf : ms.find? (ctorName cls) = some (ClassMember.toMethod cls (.defn m))) (hinit : m.name = "initialize")
+    (hl : m.params.length = vs.length)
+    (hb : ∃ v st2, denote (table ms k) m.body c { st with env := (ctorKey, .obj cls []) :: m.params.zip vs } =
+      (.ok v, st2) ∧ st2.env.lookup ctorKey = .obj cls fs ∧ st2.out = st.out) :
+    newObj (table ms (k + 1)) cls vs c st = (.ok (.obj cls fs), st) := by
+  obtain ⟨v, st2, hb, hobj, hout⟩ := hb
+  exact newObj_of_body st2 hf hinit hl hb hobj hout
+
+/-- `denote_send` を `dispatch` の形で。 -/
+theorem denote_send_dispatch (call : Callee) (r : Expr) (f : String) (args : List Expr) (c : Ctx) (st : St) :
+    denote call (.send r f args) c st =
+      bindO (denote call r c st) (fun v st1 =>
+        bindO (denoteArgs call args c st1) (fun vs st2 => dispatch call v f vs c st2)) := rfl
+
+/-- `denote_new` を `newObj` の形で。 -/
+theorem denote_new_newObj (call : Callee) (cls : String) (args : List Expr) (c : Ctx) (st : St) :
+    denote call (.new cls args) c st = bindO (denoteArgs call args c st) (fun vs st1 => newObj call cls vs c st1) := rfl
+
+/-- **クラスとメソッドの定義の後に `puts e` を1つ置いたプログラム**: 定義の列 `defs` を実行するとメソッド表が `ms` になり、
+式 `e` が（十分大きな深さで）状態を変えずに値オブジェクトでない値 `v` を返すなら、意味論で実行すると `v` を1行出力して正常終了する。 -/
+theorem putsProgram_correct (m : IntMode) (defs : Program) (ms : Methods) (e : Expr) (v : Value)
+    (hdefs : ∀ k (rest : Program), denoteTop k [] (defs ++ rest) = denoteTop k ms rest) (hv : v.isObj = false)
+    (h : ∃ N, ∀ k, N ≤ k → ∀ st, denote (table ms k) e ⟨m, k⟩ st = (.ok v, st)) :
+    ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel (defs ++ [.expr (.puts [e])]) = expectedLines [v] := by
+  refine (runDenote_correct m _ _ (by simp [expectedLines])).2 ?_
+  obtain ⟨N, hN⟩ := h
+  refine ⟨N, fun k hk => ?_⟩
+  rw [runDenote_eq, hdefs]
+  simp only [denoteTop_expr, denote_puts, denoteArgs_cons, hN k hk, bindO_ok, denoteArgs_nil,
+    puts_run (show [v].any Value.isObj = false by simp [hv]), denoteTop_nil]
+  simp [toRunResult, RunResult.adjust, expectedLines, St.stdout]
+
 end SpinelSem
