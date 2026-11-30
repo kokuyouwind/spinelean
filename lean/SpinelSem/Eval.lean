@@ -23,7 +23,59 @@ inductive Value where
   | nil : Value
   /-- 不変な文字列（段階2）。中身は ASCII に限る（`evalStr`） -/
   | str : String → Value
-  deriving Repr, DecidableEq, Inhabited
+  /-- 値オブジェクト（段階3）: クラス名と、インスタンス変数の表（名前は `@` を含む。後に代入したものが先頭）。
+  インスタンス変数は initialize の中でしか書けず、同一性を見る操作はないので、ヒープを持たずに値として扱う
+  （docs/decisions/2026-11-30-value-object.md） -/
+  | obj : String → List (String × Value) → Value
+  deriving Repr, Inhabited
+
+mutual
+/-- `Value` の等しさの判定（`obj` が `List (String × Value)` を入れ子に持つので、`deriving DecidableEq` が使えない）。 -/
+def Value.beq : Value → Value → Bool
+  | .int a, .int b => a == b
+  | .bool a, .bool b => a == b
+  | .nil, .nil => true
+  | .str a, .str b => a == b
+  | .obj c fs, .obj d gs => c == d && Value.beqFields fs gs
+  | _, _ => false
+
+def Value.beqFields : List (String × Value) → List (String × Value) → Bool
+  | [], [] => true
+  | (x, v) :: fs, (y, w) :: gs => x == y && Value.beq v w && Value.beqFields fs gs
+  | _, _ => false
+end
+
+mutual
+theorem Value.beq_iff : ∀ a b : Value, Value.beq a b = true ↔ a = b
+  | .int a, .int b => by simp [Value.beq]
+  | .bool a, .bool b => by simp [Value.beq]
+  | .nil, .nil => by simp [Value.beq]
+  | .str a, .str b => by simp [Value.beq]
+  | .obj c fs, .obj d gs => by simp [Value.beq, Value.beqFields_iff fs gs]
+  | .int _, .bool _ | .int _, .nil | .int _, .str _ | .int _, .obj _ _
+  | .bool _, .int _ | .bool _, .nil | .bool _, .str _ | .bool _, .obj _ _
+  | .nil, .int _ | .nil, .bool _ | .nil, .str _ | .nil, .obj _ _
+  | .str _, .int _ | .str _, .bool _ | .str _, .nil | .str _, .obj _ _
+  | .obj _ _, .int _ | .obj _ _, .bool _ | .obj _ _, .nil | .obj _ _, .str _ => by simp [Value.beq]
+
+theorem Value.beqFields_iff : ∀ fs gs : List (String × Value), Value.beqFields fs gs = true ↔ fs = gs
+  | [], [] => by simp [Value.beqFields]
+  | (x, v) :: fs, (y, w) :: gs => by simp [Value.beqFields, Value.beq_iff v w, Value.beqFields_iff fs gs]
+  | [], _ :: _ | _ :: _, [] => by simp [Value.beqFields]
+end
+
+instance : DecidableEq Value := fun a b => decidable_of_iff _ (Value.beq_iff a b)
+
+/-- 値オブジェクトか（`puts`・式展開・`==` で、意味論の対象外になる場合を分けるのに使う）。 -/
+def Value.isObj : Value → Bool
+  | .obj _ _ => true
+  | _ => false
+
+@[simp] theorem Value.isObj_int (n : Int) : (Value.int n).isObj = false := rfl
+@[simp] theorem Value.isObj_bool (b : Bool) : (Value.bool b).isObj = false := rfl
+@[simp] theorem Value.isObj_nil : Value.nil.isObj = false := rfl
+@[simp] theorem Value.isObj_str (s : String) : (Value.str s).isObj = false := rfl
+@[simp] theorem Value.isObj_obj (c : String) (fs : List (String × Value)) : (Value.obj c fs).isObj = true := rfl
 
 /-- `puts` と式展開が使う文字列（Ruby の `to_s`）。 -/
 def Value.toS : Value → String
@@ -32,6 +84,8 @@ def Value.toS : Value → String
   | .bool false => "false"
   | .nil => ""
   | .str s => s
+  -- 使われない（`puts` と式展開は、値オブジェクトを意味論の対象外にする）
+  | .obj _ _ => ""
 
 /-- `puts` が1行として出す文字列。Ruby の `puts` は、文字列が改行で終わっていれば改行を足さないので、
 最後の改行を落としておく（`St.stdout` が行ごとに改行を足す）。 -/
@@ -56,6 +110,7 @@ def Value.className : Value → String
   | .bool false => "FalseClass"
   | .nil => "NilClass"
   | .str _ => "String"
+  | .obj c _ => c
 
 /-- 評価の失敗。
 - `exc`: Ruby の例外（クラス名とメッセージ）
@@ -123,13 +178,19 @@ def strBinOp (op : BinOp) (a : String) (w : Value) : Except Error Value :=
   | .sub, _ | .div, _ => .error (.exc "NoMethodError" s!"undefined method '{op.name}' for an instance of String")
   | _, _ => .error (.outOfModel s!"String#{op.name} is not in the semantics")
 
-/-- 二項演算。`==` / `!=` はどの値の組でも定義される。それ以外は左辺が Integer でないと NoMethodError。 -/
+/-- 両辺が値オブジェクトの `==` / `!=`。Ruby の既定（`BasicObject#==`）は同一性で比べるので、意味論の対象外（段階3）。
+片方だけが値オブジェクトなら、同一でないことが確かなので `false` / `true`（BalasRuby は `==` を定義させない）。 -/
+def objEqOutOfModel : Except Error Value :=
+  .error (.outOfModel "== between objects compares identity, which the semantics does not model")
+
+/-- 二項演算。`==` / `!=` はどの値の組でも定義される（両辺が値オブジェクトなら意味論の対象外）。
+それ以外は左辺が Integer でないと NoMethodError。 -/
 def evalBinOp (mode : IntMode) (op : BinOp) : Value → Value → Except Error Value
   | .int a, .int b => intBinOp mode op a b
   | v, w =>
     match op with
-    | .eq => .ok (.bool (decide (v = w)))
-    | .ne => .ok (.bool (decide (v ≠ w)))
+    | .eq => if v.isObj && w.isObj then objEqOutOfModel else .ok (.bool (decide (v = w)))
+    | .ne => if v.isObj && w.isObj then objEqOutOfModel else .ok (.bool (decide (v ≠ w)))
     | _ =>
       match v with
       | .str a => strBinOp op a w
@@ -230,6 +291,72 @@ abbrev Methods := List MethodDef
 def Methods.find? (ms : Methods) (f : String) : Option MethodDef :=
   List.find? (fun (m : MethodDef) => m.name == f) ms
 
+/-! ## 値オブジェクト（段階3。docs/decisions/2026-11-30-value-object.md）
+
+クラス `C` のインスタンスメソッド `m` は、メソッド表に `C#m` という名前で入る（Ruby のメソッド名は `#` を含まない）。
+レシーバは1つ目の引数として渡し、ローカル変数 `self` に入れる。initialize は作りかけのオブジェクトをローカル変数
+`%ctor` に入れて呼び、本体の後に `%ctor` を返す（`C.new` の値）。`self` も `%ctor` も Ruby のローカル変数の名前にはならない。
+initialize の中には `self` がないので、作りかけのオブジェクトは外に出ない（`self` もレシーバなしのインスタンスメソッドの呼び出しも意味論の対象外）。 -/
+
+/-- インスタンスメソッドの中で、レシーバを入れておくローカル変数の名前。 -/
+def selfKey : String := "self"
+
+/-- initialize の中で、作りかけのオブジェクトを入れておくローカル変数の名前。 -/
+def ctorKey : String := "%ctor"
+
+/-- クラス `c` のインスタンスメソッド `f` の、メソッド表での名前。 -/
+def methodKey (c f : String) : String := c ++ "#" ++ f
+
+/-- クラス `c` の initialize の、メソッド表での名前（`C.new` が呼ぶ）。 -/
+def ctorName (c : String) : String := methodKey c "initialize"
+
+/-- `self`。インスタンスメソッドの外（initialize の中を含む）では意味論の対象外。 -/
+def evalSelf (env : Env) : Except Error Value :=
+  match List.lookup selfKey env with
+  | some v => .ok v
+  | none => .error (.outOfModel "self outside an instance method (or inside initialize)")
+
+/-- いまのオブジェクトのインスタンス変数（initialize の中なら作りかけのもの）。 -/
+def curFields (env : Env) : Option (List (String × Value)) :=
+  match List.lookup ctorKey env with
+  | some (.obj _ fs) => some fs
+  | _ =>
+    match List.lookup selfKey env with
+    | some (.obj _ fs) => some fs
+    | _ => none
+
+/-- インスタンス変数 `@x` を読む。代入されていなければ nil（Ruby と同じ）。 -/
+def evalIvar (env : Env) (x : String) : Except Error Value :=
+  match curFields env with
+  | some fs => .ok (Env.lookup fs x)
+  | none => .error (.outOfModel "instance variable outside an instance method")
+
+/-- インスタンス変数 `@x` に代入する。initialize の中だけ（それ以外ではオブジェクトの変更になるので意味論の対象外）。 -/
+def setIvar (env : Env) (x : String) (v : Value) : Except Error Env :=
+  match List.lookup ctorKey env with
+  | some (.obj c fs) => .ok (env.set ctorKey (.obj c (Env.set fs x v)))
+  | _ => .error (.outOfModel "instance variable assignment outside initialize")
+
+/-- メソッド表にないメソッドを呼んだときの失敗。
+- `C#initialize`（`C.new`）: クラス `C` が定義されていない（NameError）
+- `C#m`: クラス `C` に `m` がない。Ruby では Object のメソッド（`to_s`・`inspect`・`object_id` など）が呼ばれうるので、意味論の対象外
+- それ以外（トップレベルのメソッド）: NoMethodError
+
+Spinel はクラスをコンパイル時に解決するので、定義より前の `C.new` も動く（2026-11-30 に実機で確認）。
+Spinel モードでは NameError の代わりに意味論の対象外にする。 -/
+def missingMethod (mode : IntMode) (f : String) : Error :=
+  if f.endsWith "#initialize" then
+    match mode with
+    | .cruby => .exc "NameError" s!"uninitialized constant ({f})"
+    | .spinel => .outOfModel s!"{f} before the class is defined (Spinel resolves classes at compile time)"
+  else if f.contains '#' then .outOfModel s!"method {f} is not defined (methods of Object are not in the semantics)"
+  else .exc "NoMethodError" s!"undefined method '{f}' for main"
+
+/-- 引数の数が合わないときの ArgumentError。インスタンスメソッドはレシーバの分を数えない。 -/
+def arityError (m : MethodDef) (vs : List Value) : Error :=
+  let d := if m.name.contains '#' then 1 else 0
+  .exc "ArgumentError" s!"wrong number of arguments (given {vs.length - d}, expected {m.params.length - d})"
+
 /-- 評価の状態: ローカル変数と、これまでの stdout（行の逆順）。 -/
 structure St where
   env : Env
@@ -242,6 +369,70 @@ abbrev Outcome (α : Type) := Except Error α × St
 def liftE (st : St) : Except Error α → Outcome α
   | .ok a => (.ok a, st)
   | .error e => (.error e, st)
+
+/-- `@x = v` の結果。 -/
+def ivarSetO (st : St) (x : String) (v : Value) : Outcome Value :=
+  match setIvar st.env x v with
+  | .ok env' => (.ok v, { st with env := env' })
+  | .error e => (.error e, st)
+
+/-- メソッド表 `ms` の中のメソッドを呼ぶ。本体は `run m` で実行し、呼び出しの後はローカル変数を元に戻す。
+引数の数が合わなければ ArgumentError、見つからなければ `missingMethod`（評価器の `call` と同じ）。 -/
+def invokeO (mode : IntMode) (ms : Methods) (run : MethodDef → St → Outcome Value) (f : String) (vs : List Value)
+    (st : St) : Outcome Value :=
+  match ms.find? f with
+  | none => (.error (missingMethod mode f), st)
+  | some m =>
+    if m.params.length = vs.length then
+      match run m { st with env := m.params.zip vs } with
+      | (.ok v, st2) => (.ok v, { st2 with env := st.env })
+      | (.error e, st2) => (.error e, st2)
+    else
+      (.error (arityError m vs), st)
+
+/-- `obj.initialize(...)`（Ruby では private なので NoMethodError だが、メッセージの形を決めずに意味論の対象外にする）。 -/
+def initPrivate : Error := .outOfModel "calling initialize directly (it is private)"
+
+/-- レシーバつきの呼び出し `v.f(vs)`。値オブジェクトならクラスのインスタンスメソッド `C#f` を、
+レシーバを1つ目の引数にして呼ぶ（`inv`）。それ以外は組み込みのメソッド（`evalSend`）。 -/
+def dispatchO (mode : IntMode) (inv : String → List Value → St → Outcome Value) (v : Value) (f : String)
+    (vs : List Value) (st : St) : Outcome Value :=
+  match v with
+  | .obj c _ => if f = "initialize" then (.error initPrivate, st) else inv (methodKey c f) (v :: vs) st
+  | _ => liftE st (evalSend mode v f vs)
+
+@[simp] theorem dispatchO_int (mode : IntMode) (inv : String → List Value → St → Outcome Value) (n : Int)
+    (f : String) (vs : List Value) (st : St) :
+    dispatchO mode inv (.int n) f vs st = liftE st (evalSend mode (.int n) f vs) := rfl
+@[simp] theorem dispatchO_bool (mode : IntMode) (inv : String → List Value → St → Outcome Value) (b : Bool)
+    (f : String) (vs : List Value) (st : St) :
+    dispatchO mode inv (.bool b) f vs st = liftE st (evalSend mode (.bool b) f vs) := rfl
+@[simp] theorem dispatchO_nil (mode : IntMode) (inv : String → List Value → St → Outcome Value)
+    (f : String) (vs : List Value) (st : St) :
+    dispatchO mode inv .nil f vs st = liftE st (evalSend mode .nil f vs) := rfl
+@[simp] theorem dispatchO_str (mode : IntMode) (inv : String → List Value → St → Outcome Value) (s : String)
+    (f : String) (vs : List Value) (st : St) :
+    dispatchO mode inv (.str s) f vs st = liftE st (evalSend mode (.str s) f vs) := rfl
+
+/-- `puts(vs)`。値オブジェクトを出力すると Ruby はアドレスを含む文字列（`#<C:0x...>`）を出すので、意味論の対象外（段階3）。 -/
+def putsO (vs : List Value) (st : St) : Outcome Value :=
+  if vs.any Value.isObj then (.error (.outOfModel "puts of an object (its to_s shows the address)"), st)
+  else
+    let lines := if vs.isEmpty then [""] else vs.map Value.putsLine
+    (.ok .nil, { st with out := lines.reverse ++ st.out })
+
+/-- 式展開。値オブジェクトを埋め込むのは `puts` と同じ理由で意味論の対象外（段階3）。 -/
+def interpO (vs : List Value) (st : St) : Outcome Value :=
+  if vs.any Value.isObj then (.error (.outOfModel "interpolation of an object (its to_s shows the address)"), st)
+  else (.ok (.str (interpStr vs)), st)
+
+@[simp] theorem putsO_of_noObj {vs : List Value} (h : vs.any Value.isObj = false) (st : St) :
+    putsO vs st = (.ok .nil, { st with out := (if vs.isEmpty then [""] else vs.map Value.putsLine).reverse ++ st.out }) := by
+  simp [putsO, h]
+
+@[simp] theorem interpO_of_noObj {vs : List Value} (h : vs.any Value.isObj = false) (st : St) :
+    interpO vs st = (.ok (.str (interpStr vs)), st) := by
+  simp [interpO, h]
 
 mutual
 /-- fuel 付きの big-step 評価器。fuel が尽きたら `Error.outOfFuel`。 -/
@@ -278,22 +469,18 @@ def eval (mode : IntMode) (ms : Methods) : Nat → Expr → St → Outcome Value
     match evalArgs mode ms fuel args st with
     | (.ok vs, st1) =>
       match ms.find? f with
-      | none =>
-        (.error (.exc "NoMethodError" s!"undefined method '{f}' for main"), st1)
+      | none => (.error (missingMethod mode f), st1)
       | some m =>
         if m.params.length = vs.length then
           match eval mode ms fuel m.body { st1 with env := m.params.zip vs } with
           | (.ok v, st2) => (.ok v, { st2 with env := st1.env })
           | (.error e, st2) => (.error e, st2)
         else
-          (.error (.exc "ArgumentError"
-            s!"wrong number of arguments (given {vs.length}, expected {m.params.length})"), st1)
+          (.error (arityError m vs), st1)
     | (.error e, st1) => (.error e, st1)
   | fuel + 1, .puts args, st =>
     match evalArgs mode ms fuel args st with
-    | (.ok vs, st1) =>
-      let lines := if vs.isEmpty then [""] else vs.map Value.putsLine
-      (.ok .nil, { st1 with out := lines.reverse ++ st1.out })
+    | (.ok vs, st1) => putsO vs st1
     | (.error e, st1) => (.error e, st1)
   | fuel + 1, .whileLoop c b, st =>
     match eval mode ms fuel c st with
@@ -307,15 +494,26 @@ def eval (mode : IntMode) (ms : Methods) : Nat → Expr → St → Outcome Value
   | _ + 1, .str s, st => liftE st (evalStr s)
   | fuel + 1, .interp parts, st =>
     match evalArgs mode ms fuel parts st with
-    | (.ok vs, st1) => (.ok (.str (interpStr vs)), st1)
+    | (.ok vs, st1) => interpO vs st1
     | (.error e, st1) => (.error e, st1)
   | fuel + 1, .send r f args, st =>
     match eval mode ms fuel r st with
     | (.ok v, st1) =>
       match evalArgs mode ms fuel args st1 with
-      | (.ok vs, st2) => liftE st2 (evalSend mode v f vs)
+      | (.ok vs, st2) =>
+        dispatchO mode (fun g ws s => invokeO mode ms (fun m s' => eval mode ms fuel m.body s') g ws s) v f vs st2
       | (.error e, st2) => (.error e, st2)
     | r => r
+  | _ + 1, .self, st => liftE st (evalSelf st.env)
+  | _ + 1, .ivar x, st => liftE st (evalIvar st.env x)
+  | fuel + 1, .ivarSet x e, st =>
+    match eval mode ms fuel e st with
+    | (.ok v, st') => ivarSetO st' x v
+    | r => r
+  | fuel + 1, .new c args, st =>
+    match evalArgs mode ms fuel args st with
+    | (.ok vs, st1) => invokeO mode ms (fun m s => eval mode ms fuel m.body s) (ctorName c) (.obj c [] :: vs) st1
+    | (.error e, st1) => (.error e, st1)
 
 /-- 引数を左から順に評価する。 -/
 def evalArgs (mode : IntMode) (ms : Methods) : Nat → List Expr → St → Outcome (List Value)
@@ -330,10 +528,73 @@ def evalArgs (mode : IntMode) (ms : Methods) : Nat → List Expr → St → Outc
     | (.error e, st1) => (.error e, st1)
 end
 
+/-! ## クラスの定義（段階3） -/
+
+/-- 識別子（英数字と `_`）。証明の中で `decide` が計算できるよう、文字のリストで書く。 -/
+def isIdentChars (cs : List Char) : Bool := !cs.isEmpty && cs.all (fun c => c.isAlphanum || c == '_')
+
+/-- BalasRuby のメソッド名: 小文字か `_` で始まる識別子で、末尾に `?` か `!` を1つ付けてよい。 -/
+def isMethodName (s : String) : Bool :=
+  let cs := s.toList
+  let core := if cs.getLast? = some '?' || cs.getLast? = some '!' then cs.dropLast else cs
+  isIdentChars core && (match core.head? with | some c => c.isLower || c == '_' | none => false)
+
+/-- クラスに定義させないメソッド名。Ruby が暗黙に呼ぶもの（変換 `to_str` / `coerce` など、`method_missing`、
+`respond_to?`）と、レシーバなしで書くと組み込みと区別できないもの（`puts` など）。 -/
+def reservedMethodNames : List String :=
+  ["coerce", "to_str", "to_int", "to_ary", "to_hash", "to_proc", "to_sym", "to_io", "to_path", "to_regexp",
+   "method_missing", "respond_to_missing?", "respond_to?", "initialize_copy", "initialize_clone", "initialize_dup",
+   "puts", "p", "print", "raise", "new", "allocate", "class", "send", "__send__", "public_send",
+   "instance_variable_get", "instance_variable_set", "freeze", "dup", "clone", "equal?", "object_id", "__id__",
+   "hash", "eql?", "inspect", "to_s"]
+
+/-- 組み込みのクラス（再オープンになるのでクラス名にさせない）。 -/
+def reservedClassNames : List String :=
+  ["Integer", "String", "NilClass", "TrueClass", "FalseClass", "Object", "BasicObject", "Kernel", "Comparable",
+   "Numeric", "Float", "Symbol", "Array", "Hash", "Class", "Module", "Struct", "Proc", "Range"]
+
+def ClassMember.ok : ClassMember → Bool
+  | .reader x => isMethodName x && !(reservedMethodNames.contains x) && x != "initialize"
+  | .defn m =>
+    isMethodName m.name && !(reservedMethodNames.contains m.name) &&
+      m.params.all (fun p => p != selfKey && p != ctorKey)
+
+/-- 意味論が扱えるクラスの定義か: 大文字で始まる識別子の名前、組み込みのクラスでない、まだ定義されていない
+（再オープンでない）、メンバーの名前が BalasRuby のメソッド名。 -/
+def ClassDef.ok (ms : Methods) (cd : ClassDef) : Bool :=
+  isIdentChars cd.name.toList && (match cd.name.toList.head? with | some c => c.isUpper | none => false) &&
+    !(reservedClassNames.contains cd.name) && (ms.find? (ctorName cd.name)).isNone &&
+    cd.members.all ClassMember.ok
+
+/-- クラス `c` のメンバーを、メソッド表に入れるメソッドにする。
+- `attr_reader :x` は `C#x(self)`、本体は `@x`
+- `def initialize(ps)` は `C#initialize(%ctor, ps)`、本体の後に作ったオブジェクト `%ctor` を返す
+- `def m(ps)` は `C#m(self, ps)` -/
+def ClassMember.toMethod (c : String) : ClassMember → MethodDef
+  | .reader x => { name := methodKey c x, params := [selfKey], body := .ivar ("@" ++ x) }
+  | .defn m =>
+    if m.name = "initialize" then { name := ctorName c, params := ctorKey :: m.params, body := .seq m.body (.var ctorKey) }
+    else { name := methodKey c m.name, params := selfKey :: m.params, body := m.body }
+
+def ClassMember.isInit : ClassMember → Bool
+  | .defn m => m.name == "initialize"
+  | .reader _ => false
+
+/-- クラスの定義でメソッド表の先頭に足すメソッド（後に書いたものが先頭）。initialize がなければ引数なしの initialize を足す。 -/
+def ClassDef.toMethods (cd : ClassDef) : Methods :=
+  let ms := cd.members.reverse.map (ClassMember.toMethod cd.name)
+  if cd.members.any ClassMember.isInit then ms
+  else ms ++ [{ name := ctorName cd.name, params := [ctorKey], body := .var ctorKey }]
+
+def classDefError : Error :=
+  .outOfModel "class definition outside BalasRuby (reopening, builtin class or reserved method name)"
+
 /-- トップレベルの文を順に実行する。`def` はその時点でメソッド表の先頭に入る（後の定義が優先）。 -/
 def runTop (mode : IntMode) (fuel : Nat) : Methods → Program → St → Outcome Unit
   | _, [], st => (.ok (), st)
   | ms, .defn m :: rest, st => runTop mode fuel (m :: ms) rest st
+  | ms, .classDef cd :: rest, st =>
+    if cd.ok ms then runTop mode fuel (cd.toMethods ++ ms) rest st else (.error classDefError, st)
   | ms, .expr e :: rest, st =>
     match eval mode ms fuel e st with
     | (.ok _, st1) => runTop mode fuel ms rest st1
@@ -351,11 +612,11 @@ def St.stdout (st : St) : String :=
 mutual
 /-- 式が `while` を含むか。 -/
 def Expr.hasWhile : Expr → Bool
-  | .int _ | .bool _ | .nil | .var _ | .str _ => false
-  | .assign _ e | .neg e => e.hasWhile
+  | .int _ | .bool _ | .nil | .var _ | .str _ | .self | .ivar _ => false
+  | .assign _ e | .neg e | .ivarSet _ e => e.hasWhile
   | .binop _ a b | .seq a b => a.hasWhile || b.hasWhile
   | .ite c t e => c.hasWhile || t.hasWhile || e.hasWhile
-  | .call _ args | .puts args | .interp args => Expr.hasWhileList args
+  | .call _ args | .puts args | .interp args | .new _ args => Expr.hasWhileList args
   | .send r _ args => r.hasWhile || Expr.hasWhileList args
   | .whileLoop _ _ => true
 
@@ -364,9 +625,14 @@ def Expr.hasWhileList : List Expr → Bool
   | e :: es => e.hasWhile || Expr.hasWhileList es
 end
 
+def ClassMember.hasWhile : ClassMember → Bool
+  | .defn m => m.body.hasWhile
+  | .reader _ => false
+
 def TopStmt.hasWhile : TopStmt → Bool
   | .defn m => m.body.hasWhile
   | .expr e => e.hasWhile
+  | .classDef cd => cd.members.any ClassMember.hasWhile
 
 def Program.hasWhile (p : Program) : Bool := p.any TopStmt.hasWhile
 

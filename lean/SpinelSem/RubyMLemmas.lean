@@ -76,9 +76,29 @@ theorem var_run (x : String) : var x c st = (.ok (st.env.lookup x), st) := rfl
 theorem assign_run (x : String) (v : Value) :
     assign x v c st = (.ok v, { st with env := st.env.set x v }) := rfl
 
-theorem puts_run (vs : List Value) :
+theorem puts_run {vs : List Value} (h : vs.any Value.isObj = false) :
     puts vs c st = (.ok .nil, { st with out := (if vs.isEmpty then [""] else vs.map Value.putsLine).reverse ++ st.out }) :=
-  rfl
+  putsO_of_noObj h st
+
+/-- レシーバが値オブジェクトでなければ、組み込みのメソッドの呼び出し（段階3）。 -/
+theorem dispatch_of_noObj (call : Callee) {v : Value} (h : v.isObj = false) (f : String) (vs : List Value) :
+    dispatch call v f vs c st = liftE st (evalSend c.mode v f vs) := by
+  cases v <;> first | rfl | simp at h
+
+theorem dispatch_int (call : Callee) (n : Int) (f : String) (vs : List Value) :
+    dispatch call (.int n) f vs c st = liftE st (evalSend c.mode (.int n) f vs) := rfl
+theorem dispatch_bool (call : Callee) (b : Bool) (f : String) (vs : List Value) :
+    dispatch call (.bool b) f vs c st = liftE st (evalSend c.mode (.bool b) f vs) := rfl
+theorem dispatch_nil (call : Callee) (f : String) (vs : List Value) :
+    dispatch call .nil f vs c st = liftE st (evalSend c.mode .nil f vs) := rfl
+theorem dispatch_str (call : Callee) (s : String) (f : String) (vs : List Value) :
+    dispatch call (.str s) f vs c st = liftE st (evalSend c.mode (.str s) f vs) := rfl
+
+/-- レシーバが値オブジェクトなら、クラスのメソッド `C#f` をレシーバを1つ目の引数にして呼ぶ（段階3）。 -/
+theorem dispatch_obj (call : Callee) (cls : String) (fs : List (String × Value)) {f : String}
+    (hf : (f = "initialize") = False) (vs : List Value) :
+    dispatch call (.obj cls fs) f vs c st = call (methodKey cls f) (.obj cls fs :: vs) c st := by
+  simp [dispatch, dispatchO, hf]
 
 theorem binop_run (op : BinOp) (a b : Value) :
     binop op a b c st = liftE st (evalBinOp c.mode op a b) := rfl
@@ -236,7 +256,7 @@ theorem whileM_run (cond body : RubyM Value) (c : Ctx) (st : St) :
     whileM cond body c st = whileLoop cond body c c.fuel st := rfl
 
 attribute [rubym] RubyM.bind_run RubyM.pure_run RubyM.ite_run bindO_ok bindO_error liftE_ok liftE_error
-  lit_run var_run assign_run puts_run binop_run fits_iff
+  lit_run var_run assign_run puts_run dispatch_int dispatch_bool dispatch_nil dispatch_str dispatch_obj binop_run fits_iff
   evalBinOp_add evalBinOp_sub evalBinOp_mul evalBinOp_div evalBinOp_mod
   evalBinOp_lt evalBinOp_le evalBinOp_gt evalBinOp_ge evalBinOp_eq evalBinOp_ne
   truthy_bool truthy_int truthy_nil
@@ -276,16 +296,17 @@ theorem denoteArgs_ints {call : Callee} {c : Ctx} {st : St} :
 /-- 呼び出しが値を返し状態を変えないなら、`puts` の列は値を順に出力する。 -/
 theorem denoteTop_calls (mode : IntMode) (ms : Methods) (k : Nat) :
     ∀ (calls : List (String × List Int)) (vs : List Value) (st : St),
-      (∀ fx ∈ calls, ∀ x ∈ fx.2, Fits mode x) →
+      (∀ fx ∈ calls, ∀ x ∈ fx.2, Fits mode x) → (∀ v ∈ vs, v.isObj = false) →
       Forall₂ (fun (fx : String × List Int) v => ∀ st, table ms k fx.1 (fx.2.map Value.int) ⟨mode, k⟩ st = (.ok v, st))
         calls vs →
       denoteTop k ms (calls.map fun fx => .expr (.puts [.call fx.1 (fx.2.map Expr.int)])) ⟨mode, k⟩ st =
         (.ok (), { st with out := (vs.map Value.putsLine).reverse ++ st.out })
-  | [], [], st, _, .nil => by simp [denoteTop]
-  | fx :: calls, v :: vs, st, hl, .cons hv hr => by
+  | [], [], st, _, _, .nil => by simp [denoteTop]
+  | fx :: calls, v :: vs, st, hl, ho, .cons hv hr => by
     simp only [List.map_cons, denoteTop_expr, denote_puts, denoteArgs_cons, denote_call,
-      denoteArgs_ints (c := ⟨mode, k⟩) fx.2 (hl fx (by simp)), bindO_ok, hv, denoteArgs_nil, puts_run]
-    rw [denoteTop_calls mode ms k calls vs _ (fun gx hg => hl gx (by simp [hg])) hr]
+      denoteArgs_ints (c := ⟨mode, k⟩) fx.2 (hl fx (by simp)), bindO_ok, hv, denoteArgs_nil,
+      puts_run (show [v].any Value.isObj = false by simp [ho v (by simp)])]
+    rw [denoteTop_calls mode ms k calls vs _ (fun gx hg => hl gx (by simp [hg])) (fun w hw => ho w (by simp [hw])) hr]
     simp
 
 /-- **呼び出しの列のプログラムの実行結果**: 各呼び出し `f(xs)` が（十分大きな深さで）値 `v` を返し状態を変えないなら、
@@ -295,13 +316,14 @@ theorem callsProgram_correct (mode : IntMode) (ds : List MethodDef) (calls : Lis
     (vs : List Value) (hl : ∀ fx ∈ calls, ∀ x ∈ fx.2, Fits mode x)
     (hv : ∃ N, ∀ k, N ≤ k →
       Forall₂ (fun (fx : String × List Int) v =>
-        ∀ st, table ds.reverse k fx.1 (fx.2.map Value.int) ⟨mode, k⟩ st = (.ok v, st)) calls vs) :
+        ∀ st, table ds.reverse k fx.1 (fx.2.map Value.int) ⟨mode, k⟩ st = (.ok v, st)) calls vs)
+    (ho : ∀ v ∈ vs, v.isObj = false := by simp) :
     ∃ N, ∀ fuel, N ≤ fuel → runProgram mode fuel (callsProgram ds calls) = expectedLines vs := by
   refine (runDenote_correct mode _ _ (by simp [expectedLines])).2 ?_
   obtain ⟨N, hN⟩ := hv
   refine ⟨N, fun k hk => ?_⟩
   rw [runDenote_eq, callsProgram, denoteTop_defs, List.append_nil,
-    denoteTop_calls mode _ k calls vs _ hl (hN k hk)]
+    denoteTop_calls mode _ k calls vs _ hl ho (hN k hk)]
   simp only [toRunResult, RunResult.adjust, expectedLines, St.stdout, List.reverse_reverse,
     List.append_nil, Option.map_none]
   rw [List.map_map]
