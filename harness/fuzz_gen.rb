@@ -34,7 +34,7 @@
 # - 比較（Float 同士と、Float と Integer）
 # - Integer への変換 `(f).to_i` などは、NaN・無限大・int64 の外で CRuby と Spinel が分かれるので、
 #   `(if f < 1.0e15 then (if f > -1.0e15 then (f).round else 0 end) else 0 end)` の形でだけ作る
-# - `%` は Float では意味論の対象外なので作らない。メソッドの引数と戻り値は Integer と真偽値のまま
+# - 段階9 で Float の `%`（右辺はリテラル）と `round(n)`（`[:send0, "round(3)", e]` の形）も作る。メソッドの引数と戻り値は Integer と真偽値のまま
 #
 # プログラムは小さな AST（配列）で持ち、shrink もこの AST の上で行う。
 # Ruby ソースへの変換は `render`。全部の部分式を括弧で囲み、優先順位に頼らない。
@@ -47,6 +47,7 @@ module Fuzz
   REC_MOD = 5
   FARITH = %w[+ - * /].freeze
   FTOI = %w[to_i floor ceil round].freeze
+  FMOD_DIVISORS = [360.0, 2.5, -3.0, 1.5, 1e10, -7.25, 1.0].freeze
   FLOAT_LITS = [0.0, -0.0, 0.1, 0.2, 0.5, 1.5, 2.0, 3.25, -7.5, 1e15, 1e16, 1e-5, 1e-4, 1e300, -1e300, 5e-324,
                 123.456, 1e22, 9007199254740993.0, 0.30000000000000004, 2.5, -2.5].freeze
 
@@ -284,7 +285,16 @@ module Fuzz
         chance(0.2) ? [:bin, pick(FARITH), b, a] : [:bin, pick(FARITH), a, b]
       when 0.5...0.6 then [:neg, expr(:float, d, ctx)]
       when 0.6...0.75 then [:if, expr(:bool, d, ctx), expr(:float, d, ctx), expr(:float, d, ctx)]
-      when 0.75...0.9 then [:send0, "to_f", expr(:int, d, ctx)]
+      when 0.75...0.85 then [:send0, "to_f", expr(:int, d, ctx)]
+      when 0.85...0.91
+        # 段階9: Float#%。右辺は絶対値が 1 以上の 0 でないリテラル（積 y * mod がアンダーフローしないので、
+        # CRuby と Spinel の符号の合わせ方が同じになる。docs/decisions/2026-11-30-float-mod-round.md）
+        [:bin, "%", expr(:float, d, ctx), [:float, pick(FMOD_DIVISORS)]]
+      when 0.91...0.95
+        # 段階9: Float#round(n)（1 ≦ n ≦ 14）。正の値だけを丸める（負の値が -0.0 になる場合、Spinel は
+        # 桁数がリテラルだと 0.0 を返す。reports/2026-11-30-float-round-literal-digits-negative-zero.md）
+        f = expr(:float, d, ctx)
+        [:send0, "round(#{@rng.rand(1..14)})", [:if, [:bin, ">", f, [:float, 0.0]], f, [:float, 1.5]]]
       else leaf(:float, ctx)
       end
     end

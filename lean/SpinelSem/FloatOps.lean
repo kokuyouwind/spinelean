@@ -184,4 +184,129 @@ def floatToS (f : Float.Model) : String :=
     let (ds, decpt) := shortestDigits (Float.Model.pack (.finite .positive m e (by assumption))) m e
     (match s with | .negative => "-" | .positive => "") ++ layoutDigits ds decpt
 
+/-! ## `Float#%`（段階9。docs/decisions/2026-11-30-float-mod-round.md）
+
+CRuby の `flodivmod`（numeric.c）と同じ手順:
+1. 右辺が NaN なら NaN
+2. 右辺が 0（`0.0` か `-0.0`）なら ZeroDivisionError（Ruby 4.0。`none` で表す）
+3. 左辺が 0 か、右辺だけが無限大なら `mod = x`。それ以外は C の `fmod(x, y)`
+4. `y * mod < 0` なら `mod + y`（ここだけ丸めが起こる）
+
+C の `fmod` は正確（`x - n·y`、`n` は `x / y` を 0 の方向に切り捨てた整数。結果は必ず倍精度で表せる）なので、
+有限の値どうしでは整数の剰余で計算する。 -/
+
+/-- 倍精度が 0（`0.0` か `-0.0`）か。 -/
+def isZero (f : Float.Model) : Bool :=
+  match f.unpack with
+  | .zero _ => true
+  | _ => false
+
+/-- 倍精度の `+0.0`。 -/
+def posZero : Float.Model := Float.Model.pack (.zero .positive)
+
+/-- 符号 `s` と整数の仮数 `n`・2の指数 `e` から倍精度を作る（`n = 0` なら符号 `s` の 0）。表せる値なら正確。 -/
+def ofSignedMant (s : UnpackedFloat.Sign) (n : Int) (e : Int) : Float.Model :=
+  Float.Model.pack (Float.Model.UnpackedFloat.normalize Float.Model.Format.binary64 n e s)
+
+/-- 有限で 0 でない `sx · mx · 2^ex` を `my · 2^ey` で割った余り（C の `fmod`。符号は左辺に従う）。 -/
+def fmodFinite (sx : UnpackedFloat.Sign) (mx : Nat) (ex : Int) (my : Nat) (ey : Int) : Float.Model :=
+  let e := min ex ey
+  let a := mx * 2 ^ (ex - e).toNat
+  let b := my * 2 ^ (ey - e).toNat
+  ofSignedMant sx (sx.apply (a % b : Nat)) e
+
+/-- C の `fmod(x, y)`（`y` が 0・NaN でないときだけ使う）。左辺が無限大か NaN なら NaN。 -/
+def cFmod (x y : Float.Model) : Float.Model :=
+  match x.unpack, y.unpack with
+  | .zero _, _ => x
+  | .finite _ _ _ _, .infinity _ => x
+  | .finite sx mx ex _, .finite _ my ey _ => fmodFinite sx mx ex my ey
+  | _, _ => Float.Model.nan
+
+/-- 符号の合わせ方。CRuby は `y * mod < 0` を倍精度の積で調べるので、積が 0 にアンダーフローすると合わせない
+（`-1000000.0 % 7.1e-247` が負になる）。Spinel は符号を直接比べる（`mod != 0 && (mod < 0) != (y < 0)`）。
+両者が違うのは、積がアンダーフローする場合だけ。 -/
+def modNeedsAdjust (cruby : Bool) (m y : Float.Model) : Bool :=
+  if cruby then Float.Model.lt (y * m) posZero
+  else !isZero m && (Float.Model.lt m posZero != Float.Model.lt y posZero)
+
+/-- `Float#%`（と `Integer % Float`・`Float % Integer`。Integer は先に倍精度にする）。
+右辺が 0 なら `none`（ZeroDivisionError）。`cruby` は符号の合わせ方（`modNeedsAdjust`）。 -/
+def floatMod (cruby : Bool) (x y : Float.Model) : Option Float.Model :=
+  match y.unpack with
+  | .notANumber => some y
+  | .zero _ => none
+  | _ =>
+    let m := cFmod x y
+    if modNeedsAdjust cruby m y then some (m + y) else some m
+
+/-! ## `Float#round(ndigits)`（段階9）
+
+CRuby の `flo_round`（numeric.c）:
+- `ndigits = 0`: 引数なしの `round` と同じ
+- `ndigits < 0`: `to_i`（0 の方向）してから、Integer として 10^(-ndigits) の倍数に丸める（ちょうど半分は 0 から遠い方。
+  `rb_int_round`）。正確な整数の計算なので、値は「正確な値を四捨五入した整数」と同じ
+- `ndigits > 0`: 0・無限大・NaN はそのまま。`frexp` の指数 `binexp` で、桁が倍精度の精度を超えるならそのまま
+  （`float_round_overflow`）、小さすぎるなら `0.0`（`float_round_underflow`）。それ以外は
+  `s = 10^ndigits` として `round_half_up(x, s) / s`（下の `roundHalfUp`）。`10^ndigits` が倍精度で正確でない桁数では
+  CRuby は有理数で計算する（`rb_flo_round_by_rational`）が、そこは意味論の対象外（`none`）にする -/
+
+/-- C の `round`（倍精度のまま。ちょうど半分は 0 から遠い方。`-0.3` は `-0.0`）。 -/
+def cRound (f : Float.Model) : Float.Model :=
+  match f.unpack with
+  | .finite s m e _ => ofSignedMant s (roundFinite .round (s.apply m) e) 0
+  | _ => f
+
+/-- `frexp` の指数: `2^(binexp-1) ≤ |x| < 2^binexp`（有限で 0 でない値 `m · 2^e`）。 -/
+def frexpExp (m : Nat) (e : Int) : Int := (Nat.log2 m : Int) + 1 + e
+
+/-- `float_round_overflow`（C の `/` は 0 の方向の割り算なので `Int.tdiv`）。`DBL_DIG + 2 = 17`。 -/
+def roundOverflow (nd binexp : Int) : Bool :=
+  decide (17 - (if 0 < binexp then binexp.tdiv 4 else binexp.tdiv 3 - 1) ≤ nd)
+
+/-- `float_round_underflow`。 -/
+def roundUnderflow (nd binexp : Int) : Bool :=
+  decide (nd < -(if 0 < binexp then binexp.tdiv 3 + 1 else binexp.tdiv 4))
+
+/-- `0.5` と `1.0`（倍精度で正確）。 -/
+def half : Float.Model := floatLit 5 (-1)
+def one : Float.Model := floatLit 1 0
+
+/-- CRuby の `round_half_up(x, s)`: `x · s` を C の `round` で丸め、その丸めが `x · s` の積の誤差で一つずれたときに直す
+（`2.675.round(2)` が `2.68` になる理由）。 -/
+def roundHalfUp (x s : Float.Model) : Float.Model :=
+  let f := cRound (x * s)
+  if Float.Model.lt posZero x then
+    if Float.Model.le ((f + half) / s) x then f + one else f
+  else
+    if Float.Model.le x ((f - half) / s) then f - one else f
+
+/-- 正確に倍精度で表せる `10^n` の上限（CRuby は `10^n` が正確でない桁数を有理数で計算する。そこは対象外）。 -/
+def maxScaledDigits : Int := 14
+
+/-- `Float#round(nd)`（`nd > 0`）。`none` は意味論の対象外（`nd` が 15 以上で、有理数で計算する場合）。 -/
+def floatRoundDigits (f : Float.Model) (nd : Int) : Option Float.Model :=
+  match f.unpack with
+  | .finite _ m e _ =>
+    let binexp := frexpExp m e
+    if roundOverflow nd binexp then some f
+    else if roundUnderflow nd binexp then some posZero
+    else if maxScaledDigits < nd then none
+    else
+      let s := intToFloat (10 ^ nd.toNat)
+      some (roundHalfUp f s / s)
+  | _ => some f
+
+/-- Integer を `10^k`（`k > 0`）の倍数に丸める（ちょうど半分は 0 から遠い方。CRuby の `rb_int_round` の `half: :up`）。 -/
+def intRoundPow10 (n : Int) (k : Nat) : Int :=
+  let d : Int := 10 ^ k
+  if 0 ≤ n then (n + d / 2).fdiv d * d else -(((-n) + d / 2).fdiv d * d)
+
+/-- 倍精度が `-0.0` か。 -/
+def isNegZero (f : Float.Model) : Bool :=
+  match f.unpack with
+  | .zero .negative => true
+  | _ => false
+
+
 end SpinelSem

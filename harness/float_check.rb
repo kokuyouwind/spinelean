@@ -71,7 +71,7 @@ def line(rng)
   a = rand_float(rng)
   b = rand_float(rng)
   n = rand_int(rng)
-  case rng.rand(14)
+  case rng.rand(18)
   when 0 then "puts #{lit(a)}"
   when 1 then "puts #{lit(a)} #{%w[+ - * /].sample(random: rng)} #{lit(b)}"
   when 2 then "puts #{lit(a)} #{%w[< <= > >= == !=].sample(random: rng)} #{lit(b)}"
@@ -87,8 +87,58 @@ def line(rng)
   when 10 then "puts -#{lit(a)}"
   when 11 then "puts #{lit(a)}.to_f == #{lit(a)}"
   when 12 then "puts((#{lit(a)} + #{lit(b)}) * #{lit(b)} - #{lit(a)} / #{lit(b)})"
+  when 14, 15
+    # 段階9: Float#%（右辺は 0 でない値。0 で割る例外は tests/programs/float_mod_zero.rb で見る）
+    b = 2.5 if b.zero?
+    m = n.zero? ? 7 : n
+    # CRuby と Spinel で符号の合わせ方が違う組（積 y * mod のアンダーフロー。tests/programs/float_mod_underflow.rb）は作らない
+    x, y, src = case rng.rand(4)
+                when 0, 1 then [a, b, "#{lit(a)} % #{lit(b)}"]
+                when 2 then [a, m.to_f, "#{lit(a)} % #{m}"]
+                else [m.to_f, b, "#{m} % #{lit(b)}"]
+                end
+    mod_sign_differs?(x, y) ? "puts #{lit(a)} % 3.0" : "puts #{src}"
+  when 16, 17
+    # 段階9: Float#round(nd)（1 ≦ nd ≦ 14 と、それを超える桁数がそのまま / 0.0 になる場合）。
+    # Spinel は 0 でない値から -0.0 になる結果を 0.0 にする（意味論の対象外）ので、その組は作らない
+    x = rng.rand(3).zero? ? a : round_target(rng)
+    nd = rng.rand(4).zero? ? rng.rand(15..40) : rng.rand(1..14)
+    nd = rng.rand(1..14) unless nd <= 14 || x.zero? || !x.finite? || round_short_circuit?(x, nd)
+    x = -x if x.finite? && !x.zero? && x.round(nd).zero? && (1.0 / x.round(nd)).negative?
+    "puts #{lit(x)}.round(#{nd})"
   else "puts #{n.to_f.to_s} == #{n}"
   end
+end
+
+# Spinel の符号の合わせ方（mod != 0 && (mod < 0) != (y < 0)）が CRuby（y * mod < 0）と違う結果になるか
+def mod_sign_differs?(x, y)
+  return false if y.nan? || x.nan? || x.infinite?
+  r = x.zero? || y.infinite? ? x : (x.to_r - y.to_r * (x.to_r / y.to_r).truncate).to_f  # C の fmod（正確）
+  (r != 0 && ((r < 0) != (y < 0))) != (y * r < 0)
+end
+
+# round の境目に近い値（x.xx5 の形と、その前後）
+def round_target(rng)
+  d = rng.rand(1..8)
+  base = rng.rand(-10**6..10**6) * 10 + 5
+  v = base.to_f / 10**(d + 1)
+  [v, v.next_float, v.prev_float, rand_float(rng)].sample(random: rng)
+end
+
+# nd ≧ 15 でも、CRuby が有理数の計算に入る前に（桁が精度を超えて）そのまま返すか 0.0 を返す場合
+def round_short_circuit?(x, nd)
+  _, binexp = Math.frexp(x)
+  over = nd >= 17 - (binexp > 0 ? binexp / 4 : -((-binexp) / 3) - 1)
+  under = nd < -(binexp > 0 ? binexp / 3 + 1 : -((-binexp) / 4))
+  over || under
+end
+
+# 負の桁数の round（Spinel は倍精度で計算するので Spinel モードでは対象外。CRuby と意味論の CRuby モードだけを比べる）
+def cruby_only_line(rng)
+  a = rand_float(rng)
+  a = rand_float(rng) % 1e30 unless a.finite?
+  a = 1.5 unless a.finite?
+  "puts #{lit(a)}.round(#{-rng.rand(1..25)})"
 end
 
 failed = false
@@ -120,6 +170,22 @@ opts[:files].times do |fi|
         break
       end
     end
+  end
+end
+# 負の桁数の round: CRuby と意味論（CRuby モード）だけ
+opts[:files].times do |fi|
+  src = File.join(BUILD, "float_neg_round_#{opts[:seed]}_#{fi}.rb")
+  n = [opts[:lines] / 4, 1].max
+  File.write(src, Array.new(n) { cruby_only_line(rng) }.join("\n") + "\n")
+  json = JSON.generate(SpinelAst.program(File.read(src), src))
+  base = run_cruby(src)
+  got = run_lean(json, "cruby")
+  total += n
+  if got.to_h == base.to_h
+    puts "float-check: PASS #{File.basename(src)} (#{n} lines, CRuby only)"
+  else
+    failed = true
+    puts "float-check: FAIL #{File.basename(src)}: #{got.show[0, 300]}"
   end
 end
 puts "float-check: #{failed ? 'FAILED' : 'ok'} (#{total} lines, seed #{opts[:seed]})"

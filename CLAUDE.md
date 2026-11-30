@@ -61,6 +61,8 @@
 │   ├── SpinelSem/BlockCtlExamples.lean # 段階7: break で早期終了する探索・block_given? で分岐するメソッドの定理
 │   ├── SpinelSem/ProcLemmas.lean    # 段階8: Proc（とらえた変数・call・&blk）の仕様の証明の補題
 │   ├── SpinelSem/ProcExamples.lean  # 段階8: クロージャがカウンタを共有する例・&blk で Proc を受け取るメソッドの定理
+│   ├── SpinelSem/FloatModLemmas.lean  # 段階9: Float の % と round(n) の仕様の証明の補題
+│   ├── SpinelSem/FloatModExamples.lean # 段階9: % と round(n) を使うプログラムの定理（角度の正規化・n 桁表示）
 │   ├── SpinelSem/NoWhile.lean   # DSL から生成したプログラムは while を含まない
 │   └── Checks.lean          # #print axioms を流す対象の定理一覧
 ├── harness/                 # Ruby: Prism → JSON、CRuby/Spinel/Lean の実行と比較、ランダム差分テスト（縮小を含む）

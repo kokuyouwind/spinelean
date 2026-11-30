@@ -220,7 +220,13 @@ module Fuzz
     case e[0]
     when :int then { t: "int", v: e[1].to_s }
     when :float then SpinelAst.float_lit_json(e[1].to_s) # 段階6
-    when :send0 then json_send(json_expr(e[2]), e[1], [])
+    when :send0
+      # 段階9: `round(3)` は桁数のリテラルを1つ取る round
+      if (nd = e[1][/\Around\((\d+)\)\z/, 1])
+        json_send(json_expr(e[2]), "round", [{ t: "int", v: nd }])
+      else
+        json_send(json_expr(e[2]), e[1], [])
+      end
     when :true, :false, :nil then { t: e[0].to_s }
     when :var then { t: "var", name: e[1] }
     when :bin then { t: "binop", op: e[1], lhs: json_expr(e[2]), rhs: json_expr(e[3]) }
@@ -316,7 +322,7 @@ module Fuzz
     when :int then :int
     when :neg then type_of(e[1], env, rets)
     when :float then :float
-    when :send0 then e[1] == "to_f" ? :float : :int
+    when :send0 then e[1] == "to_f" || e[1].start_with?("round(") ? :float : :int
     when :true, :false, :block_given then :bool
     when :var then env[e[1]]
     when :bin
