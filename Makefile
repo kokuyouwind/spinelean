@@ -1,7 +1,7 @@
 # make check = すべての検査（ローカル実行が基本。GitHub Actions には依存しない）
 CRUBY ?= $(shell command -v ruby)
 
-.PHONY: check lean proofs harness gen-check fuzz-smoke tla-smoke
+.PHONY: check lean proofs harness gen-check fuzz-smoke tla-smoke merge-scope
 check: lean proofs harness gen-check fuzz-smoke tla-smoke
 	@echo "make check: all ok"
 
@@ -27,3 +27,8 @@ tla-smoke:
 	cd tla/vendor && sha256sum -c SHA256SUMS
 	cd tla/vendor/smoke && java -cp "$(TLA2TOOLS)" tlc2.TLC -deadlock -metadir ../../../build/tlc-states -config Smoke.cfg Smoke.tla > ../../../build/tlc-smoke.log 2>&1 || (cat ../../../build/tlc-smoke.log; exit 1)
 	@echo "tla-smoke: ok"
+
+# スレッドが自分で PR をマージしてよい範囲かの判定（check には含めない。CLAUDE.md の「Git」節を参照）
+merge-scope:
+	git fetch -q origin main
+	scripts/check-merge-scope.sh origin/main HEAD
