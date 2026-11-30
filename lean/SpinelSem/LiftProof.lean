@@ -2,7 +2,7 @@ import SpinelSem.GenProof
 
 namespace SpinelSem.DSL
 
-open SpinelSem (IntMode Methods MethodDef St eval evalArgs Value)
+open SpinelSem (IntMode Methods MethodDef St eval evalArgs Value invokeO)
 
 /-!
 # 持ち上げの正しさ
@@ -148,7 +148,7 @@ theorem GenFn.call_evals (f : GenFn) (hwf : f.WF) (m : IntMode) (xs : List Int)
   obtain ⟨Nb, hNb⟩ := f.eval_body hwf m [f.codegen] hms k xs v hl hv st
   refine ⟨max Na Nb + 1, fun fuel hf => ?_⟩
   obtain ⟨j, rfl⟩ : ∃ j, fuel = j + 1 := ⟨fuel - 1, by omega⟩
-  simp only [eval, hNa j (by omega), hms]
+  simp only [eval, hNa j (by omega), invokeO, hms]
   have hlen' : f.codegen.params.length = (xs.map Value.int).length := by
     simp [GenFn.codegen, hl]
   simp only [hlen', ↓reduceIte]

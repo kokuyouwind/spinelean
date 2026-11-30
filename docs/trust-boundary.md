@@ -70,6 +70,8 @@
 | `arr_size_run` / `arr_set_run` / `arrGet_set_ne` / `each_arr_inv` / `runProgram_of_fuel` ほか | 段階4（ヒープ・Array・ブロック、`docs/decisions/2026-11-30-heap-array-block.md`）の仕様の証明の補題（`HeapLemmas.lean`）。分離論理は使わず、ヒープの番地と中身をそのまま書く |
 | **`Heap.bsearch_call` / `binary_search_rb_program`** | binary_search.rb の `bsearch(a, x)` は、整列済みの整数の配列で x の最初の位置か、なければ -1 を返し、ヒープも出力も変えない（Spinel モードは長さが 2^62 以下）。ファイル全体の出力は両モードで証明 |
 | **`Heap.insertion_sort_spec` / `insertion_sort_rb_program`** | insertion_sort.rb の `insertion_sort(a)` は、配列をその場で整列済みかつ元の要素の並べ替え（`List.Perm`）にし、ほかの番地を変えない。ファイル全体の出力は両モードで証明 |
+| `table_block_call` / `sendBlock_obj` / `callBlockO_ok` / `yieldM_run` / `yieldBlkO_cons` / `lookup_set_ne` ほか | 段階5（yield、`docs/decisions/2026-11-30-yield.md`）の仕様の証明の補題（`YieldLemmas.lean`）。ブロックを渡す呼び出し、`yield`、呼び出し元の変数を積む `frames` |
+| **`Yield.bag_each` / `bag_inject` / `bag_sum` / `bag_each_no_block` / `bag_rb_program`** | bag.rb の `Bag`（`each` と `inject` を `yield` で自作した袋のクラス）。`each` はブロックについての不変条件から繰り返し全体の結果を出す高階の仕様、`inject` はブロックが関数 `g` のようにふるまうなら `foldl g`、`sum` は要素の和（途中の和が Integer の範囲に収まるとき）。ブロックなしの `each` は LocalJumpError。ファイル全体の出力は両モードで証明 |
 | **`Heap.stack_new` / `stack_push` / `stack_pop` / `stack_peek` / `stack_empty` / `stack_size` / `stack_sum` / `stack_rb_program`** | stack.rb の `Stack`（配列を中に持つ、ヒープに置くクラス）。各メソッドはリストの操作どおりに動き、スタックの2つの番地以外を変えない。ファイル全体の出力は両モードで証明 |
 
 主張は `Correct.lean`（`docs/decisions/2026-11-29-codegen-theorem-statement.md`、
@@ -89,6 +91,10 @@
 
 段階4（2026-11-30、`docs/decisions/2026-11-30-heap-array-block.md`）で `Value`・`Expr`・`ClassMember` に構成子を、`St` にヒープを足した。
 `Correct.lean` の主張の文面は変えていない（全称の主張は強めの方向）。凍結していない補題 `table_call_pure` などには「ヒープを変えない」前提などを足した。
+
+段階5（2026-11-30、`docs/decisions/2026-11-30-yield.md`）で `Expr` に `yield` を、`St` に呼び出し元の変数を積む `frames` を、`eval` に省略できる引数
+（渡されたブロック。省略時 `none`）を足した。`Correct.lean` の主張の文面は変えていない（全称の主張は強めの方向）。凍結していない補題 `table_call` の結論の状態に
+`frames := st.frames` が増えた（情報が増える向き）。
 
 `DenoteCorrect` / `RunDenoteCorrect` は 2026-11-30 に足した新しい主張（`docs/decisions/2026-11-30-rubym.md`）。既存の主張は変えていない。
 `runProgram` の定義に Spinel の昇格の後処理を足したが、`while` を含まないプログラムでは何もしない（`runProgram_of_noWhile`）ので、
@@ -149,9 +155,16 @@
 - ヒープは番地の並び（消さない）。`attr_writer` / `attr_accessor` があるか、initialize の外でインスタンス変数に代入するクラスだけヒープに置き、
   ほかは段階3の値オブジェクトのまま
 - Array は `size`・`length`・`[]`・`[]=`・`push`・`pop` だけ。異なる配列同士の `==`（要素で比べる）と、ほかのメソッドは `outOfModel`
-- ブロックは `each`・`map`・`times` に渡す、外に出ないものだけ。引数は0個か1個。`yield` はまだない
+- ブロックは `each`・`map`・`times` に渡す、外に出ないものだけ。引数は0個か1個
 - テストプログラム: `array_basic.rb`、`array_index_error.rb`、`block_basic.rb`、`object_mutable.rb` と目標プログラム
   `binary_search.rb`、`insertion_sort.rb`、`stack.rb`
+
+### 意味論の yield（docs/decisions/2026-11-30-yield.md）
+
+- ユーザー定義のクラスのメソッドに、外に出ないブロックを渡せる（`yield` で呼ぶ）。`block_given?`・`&blk`・`proc` / `lambda`・`next` / `break` は読まない
+- ブロックなしで呼んだメソッドの `yield` は LocalJumpError。`yield` に配列を1つ渡し、ブロックの引数が2つ以上なら分解する（CRuby・Spinel とも確認）
+- **BalasRuby の外**: ブロックを使って自分を再帰で呼ぶメソッド。Spinel はコンパイルしない（制約。バグではない）が、意味論は検出せず CRuby と同じ結果を返す
+- テストプログラム: `yield_basic.rb`、`yield_no_block.rb`、`yield_splat.rb`、`yield_heap.rb`、`yield_recursive.rb`（`spinel-refuses`）と目標プログラム `bag.rb`
 
 ### 既知の差分・意味論の対象外（注釈つきで分類）
 
@@ -162,6 +175,7 @@
 | `# known-diff: spinel-to_i-0d-prefix` | `"0d12".to_i` は CRuby で 12、Spinel で 0。Lean の Spinel モードは対象外（`lean-out-of-model: spinel` も併記） | `string_to_i_0d.rb` |
 | `# known-diff: spinel-static-class` | 定義より前の `C.new` は CRuby で NameError、Spinel ではコンパイル時に解決されて動く。Lean の Spinel モードは対象外（`lean-out-of-model: spinel` も併記） | `object_undefined_class.rb` |
 | `# lean-out-of-model: spinel` | Lean の Spinel モードでは挙動を定めない | `big_literal.rb`, `while_promote.rb`（Spinel は昇格して CRuby と同じ値）, `while_overflow.rb`（昇格しない形。Spinel は `RangeError` なので `known-diff` も併記） |
+| `# spinel-refuses: <理由>` | CRuby では動くが Spinel がコンパイルしない（Spinel の制約で BalasRuby の外）。Spinel が `SpinelCompileError` になることを期待し、CRuby と Lean(cruby) の一致を確かめる（コンパイルできるようになったら STALE） | `yield_recursive.rb`（ブロックを使って再帰するメソッド） |
 | `# spinel-bug: <reports/ の下書き>` | 見つけた Spinel のバグの回帰用。Spinel が Lean(spinel) とも CRuby とも違うことを期待する（直ったら STALE） | `spinel_bug_call_arg_order.rb`, `spinel_bug_const_divisor.rb`, `spinel_bug_empty_interp.rb`（空の式展開でコンパイラが異常終了） |
 
 期待した差分が消えたら `STALE` として失敗するので、注釈の消し忘れも検出できる。
@@ -172,7 +186,7 @@
 - **CRuby 4.0.4 / Spinel 2026.10.25（2814693f6）** を差分テストの基準にしている。意味論の正しさの根拠はこの二つとの一致
 - **Ruby ソース → 意味論の AST の変換**（2026-11-30 から本命の定理の信頼する基盤。`docs/decisions/2026-11-30-ruby-lift.md`）:
   Prism 1.8.1（CRuby 4.0.4 同梱）、`harness/ast.rb`（Prism → JSON。段階2から文字列リテラルのエスケープの展開（Prism の `unescaped`）と
-  JSON の文字列の読み書きも含む。段階3からクラスの定義、レシーバのない呼び出しのうちクラスのメンバーと同じ名前のものを `self.f(...)` に読むこと、組み込みの定数と同じ名前のクラスを読まないことも含む。段階4から配列リテラル、`attr_writer` / `attr_accessor`、ブロックの引数と Prism が決めるブロックの中だけの変数も含む）、`SpinelRun.decodeProgram`（JSON → AST）、
+  JSON の文字列の読み書きも含む。段階3からクラスの定義、レシーバのない呼び出しのうちクラスのメンバーと同じ名前のものを `self.f(...)` に読むこと、組み込みの定数と同じ名前のクラスを読まないことも含む。段階4から配列リテラル、`attr_writer` / `attr_accessor`、ブロックの引数と Prism が決めるブロックの中だけの変数も含む。段階5から `yield` と、クラスのメソッドへのブロックつきの呼び出しも含む）、`SpinelRun.decodeProgram`（JSON → AST）、
   `spinel-sem lean-src`（AST → `lean/SpinelSem/FromRuby/*.lean` のソース）。
   `fib_rb_*` / `gcd_rb_*` / `Balas.*_rb` の定理は「生成した Lean の AST」についての定理なので、ここが間違うと別のプログラムについて述べていることになる。
   サブセット外の構文は `Unsupported` にするが、変換そのものの正しさは差分テスト（同じ JSON の読み込みを通した AST を CRuby / Spinel と突き合わせる）

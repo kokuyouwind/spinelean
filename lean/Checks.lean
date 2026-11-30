@@ -4,6 +4,7 @@ import SpinelSem.BalasExamples
 import SpinelSem.StringExamples
 import SpinelSem.ObjectExamples
 import SpinelSem.HeapExamples
+import SpinelSem.YieldExamples
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -407,3 +408,26 @@ import SpinelSem.HeapExamples
 #print axioms SpinelSem.Heap.stack_sum
 #print axioms SpinelSem.Heap.stack_new
 #print axioms SpinelSem.Heap.stack_rb_program
+-- 段階5: yield とブロックを渡すメソッド（YieldLemmas.lean・YieldExamples.lean）
+#print axioms SpinelSem.Env.set_set
+#print axioms SpinelSem.sendBlock_obj
+#print axioms SpinelSem.callBlockO_ok
+#print axioms SpinelSem.table_block_call
+#print axioms SpinelSem.yieldM_run
+#print axioms SpinelSem.yieldBlkO_cons
+#print axioms SpinelSem.lookup_filter_ne
+#print axioms SpinelSem.lookup_filter_self
+#print axioms SpinelSem.lookup_set_self
+#print axioms SpinelSem.lookup_set_ne
+#print axioms SpinelSem.Env.lookup_of_lookup
+#print axioms SpinelSem.arrIndex_of_lt
+#print axioms SpinelSem.Yield.bag_each
+#print axioms SpinelSem.Yield.foldPre_succ
+#print axioms SpinelSem.Yield.foldPre_length
+#print axioms SpinelSem.Yield.foldPre_zero
+#print axioms SpinelSem.Yield.bag_inject
+#print axioms SpinelSem.Yield.foldl_add_eq
+#print axioms SpinelSem.Yield.foldPre_add
+#print axioms SpinelSem.Yield.bag_sum
+#print axioms SpinelSem.Yield.bag_each_no_block
+#print axioms SpinelSem.Yield.bag_rb_program

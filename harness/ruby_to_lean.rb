@@ -31,6 +31,7 @@ TARGETS = {
   "tests/programs/binary_search.rb" => "BinarySearch",
   "tests/programs/insertion_sort.rb" => "InsertionSort",
   "tests/programs/stack.rb" => "Stack",
+  "tests/programs/bag.rb" => "Bag",
 }.freeze
 
 check = ARGV.delete("--check")

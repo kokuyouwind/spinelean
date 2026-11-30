@@ -420,6 +420,9 @@ structure St where
   env : Env
   out : List String
   heap : Heap := []
+  /-- ブロックを渡してメソッドを呼んでいる間、呼び出し元のローカル変数を積んでおく（段階5。先頭が最も内側の呼び出し）。
+  `yield` はここから呼び出し元の変数を取り出してブロックの本体を実行し、書き戻す（docs/decisions/2026-11-30-yield.md） -/
+  frames : List Env := []
   deriving Repr, Inhabited
 
 /-- 評価の結果。例外で止まっても、それまでの出力は状態に残る。 -/
@@ -526,16 +529,45 @@ theorem ivarSetO_of_ctor {st : St} {cls : String} {fs : List (String × Value)}
   have hr : curRef st.env = none := by simp [curRef, h]
   simp [ivarSetO, hr, setIvar, h]
 
-/-- メソッド表 `ms` の中のメソッドを呼ぶ。本体は `run m` で実行し、呼び出しの後はローカル変数を元に戻す。
-引数の数が合わなければ ArgumentError、見つからなければ `missingMethod`（評価器の `call` と同じ）。 -/
+/-- ブロックを渡されたメソッドの中で、ブロックがあることを示すローカル変数の名前（段階5。Ruby のローカル変数の名前にならない）。 -/
+def blockMarker : String := "%block"
+
+/-- ブロックを渡してメソッド `g` を呼ぶときに、呼び出し先として使う名前（段階5。`&` は Ruby のメソッド名に入らない）。 -/
+def blockName (g : String) : String := g ++ "&"
+
+/-- 名前 `f` が `blockName g` の形で、`g` がメソッド表にあれば、その `g`。
+（文字列を分解せずに、メソッド表の名前と比べる。`rfl` で計算できるようにするため） -/
+def blockTarget? (ms : Methods) (f : String) : Option String :=
+  (List.find? (fun (m : MethodDef) => blockName m.name == f) ms).map (·.name)
+
+/-- ブロックを渡してメソッド `g` を呼ぶ（段階5）。本体のローカル変数に `blockMarker` を足し、呼び出しの後は
+ローカル変数だけを元に戻す（呼び出し元の変数を積んだ `frames` は、`callBlockO` が戻す）。 -/
+def invokeBlockO (mode : IntMode) (ms : Methods) (run : MethodDef → St → Outcome Value) (g : String) (vs : List Value)
+    (st : St) : Outcome Value :=
+  match ms.find? g with
+  | none => (.error (missingMethod mode g), st)
+  | some m =>
+    if m.params.length = vs.length then
+      match run m { st with env := (blockMarker, .bool true) :: m.params.zip vs } with
+      | (.ok v, st2) => (.ok v, { st2 with env := st.env })
+      | (.error e, st2) => (.error e, st2)
+    else
+      (.error (arityError m vs), st)
+
+/-- メソッド表 `ms` の中のメソッドを呼ぶ。本体は `run m` で実行し、呼び出しの後はローカル変数（と段階5の `frames`）を元に戻す。
+引数の数が合わなければ ArgumentError、見つからなければ `missingMethod`。
+名前が `blockName g` の形なら、ブロックを渡して `g` を呼ぶ（`invokeBlockO`。段階5）。 -/
 def invokeO (mode : IntMode) (ms : Methods) (run : MethodDef → St → Outcome Value) (f : String) (vs : List Value)
     (st : St) : Outcome Value :=
   match ms.find? f with
-  | none => (.error (missingMethod mode f), st)
+  | none =>
+    match blockTarget? ms f with
+    | some g => invokeBlockO mode ms run g vs st
+    | none => (.error (missingMethod mode f), st)
   | some m =>
     if m.params.length = vs.length then
       match run m { st with env := m.params.zip vs } with
-      | (.ok v, st2) => (.ok v, { st2 with env := st.env })
+      | (.ok v, st2) => (.ok v, { st2 with env := st.env, frames := st.frames })
       | (.error e, st2) => (.error e, st2)
     else
       (.error (arityError m vs), st)
@@ -651,106 +683,172 @@ def blockSendO (blk : List Value → St → Outcome Value) (bound : Nat) (v : Va
   | .int n, "times", [] => bindO (blockLoop blk (timesNext n) 0 bound st) (fun _ st' => (.ok v, st'))
   | v, f, vs => (.error (.outOfModel s!"{v.className}#{f} with a block and {vs.length} argument(s) is not in the semantics"), st)
 
+/-! ## yield（段階5。docs/decisions/2026-11-30-yield.md）
+
+ユーザー定義のクラスのメソッドにはブロックを渡せる。ブロックは呼び出しの外に出ない（Proc にならない）ので、
+呼ばれたメソッドの中の `yield` だけが呼ぶ。
+
+- 評価器はブロックを「引数の値のリストと状態から結果を返す関数」（`Blk`）として、メソッドの本体の評価に渡す
+  （`eval` の最後の引数）。ブロックなしの呼び出しでも、いま持っているブロックをそのまま渡す（使われない）
+- ブロックを渡して呼んだメソッドのローカル変数には `blockMarker` が入る（`invokeBlockO`）。`yield` はこれがなければ
+  LocalJumpError（ブロックなしで呼ばれた）。ブロックなしの呼び出しはローカル変数を作り直すので、印は引き継がれない
+- ブロックの本体は呼び出し元のローカル変数の上で動く。メソッドを呼んでいる間、呼び出し元の変数は `St.frames` に積んでおき、
+  `yield` はそれを取り出して本体を実行し、終わったら書き戻す（`yieldBlkO`）。メソッドから戻ったら、積んだ変数を
+  呼び出し元の変数に戻す（`callBlockO`） -/
+
+/-- 渡されたブロック（引数の値のリストと状態から結果を返す）。 -/
+abbrev Blk := List Value → St → Outcome Value
+
+/-- ブロックなしで呼ばれたメソッドの中の `yield`（CRuby も Spinel も同じ例外。2026-11-30 に確認）。 -/
+def noBlockError : Error := .exc "LocalJumpError" "no block given (yield)"
+
+/-- `yield(vs)`: いまのメソッドに渡されたブロックを呼ぶ。 -/
+def yieldO (blk : Option Blk) (vs : List Value) (st : St) : Outcome Value :=
+  match List.lookup blockMarker st.env with
+  | none => (.error noBlockError, st)
+  | some _ =>
+    match blk with
+    | some b => b vs st
+    | none => (.error danglingError, st)
+
+/-- `yield` の引数を、ブロックの引数に束ねる値の並びにする。配列を1つだけ渡し、ブロックの引数が2つ以上なら、
+配列の要素に分解する（Ruby の Proc と同じ。CRuby も Spinel も同じことを 2026-11-30 に確認）。 -/
+def yieldArgs (ps : List String) (ws : List Value) (h : Heap) : List Value :=
+  match ws with
+  | [.ref "Array" a] => if 2 ≤ ps.length then (arrGet h a).getD ws else ws
+  | _ => ws
+
+/-- `yield` で呼ばれるブロック。呼び出し元のローカル変数（`frames` の先頭）に引数を束縛して本体 `run` を実行し、
+ブロックの中だけの変数を戻して `frames` に書き戻す。引数の数が合わなければ、足りない分は nil、多い分は捨てる
+（Ruby の Proc と同じ。配列1つの分解は `yieldArgs`）。 -/
+def yieldBlkO (ps ls : List String) (run : St → Outcome Value) (ws : List Value) (st : St) : Outcome Value :=
+  match st.frames with
+  | [] => (.error danglingError, st)
+  | E :: F =>
+    bindO (run { st with env := bindParams E ps (yieldArgs ps ws st.heap), frames := F })
+      (fun v s => (.ok v, { s with env := st.env, frames := restoreVars E ls s.env :: s.frames }))
+
+/-- ブロックを渡してメソッドを呼ぶ（`inv` がメソッドの呼び出し）。呼んでいる間は呼び出し元のローカル変数を
+`frames` に積み、戻ったら（ブロックが書き換えたかもしれない）積んだ変数を呼び出し元の変数にする。 -/
+def callBlockO (inv : St → Outcome Value) (st : St) : Outcome Value :=
+  match inv { st with frames := st.env :: st.frames } with
+  | (.ok v, s) =>
+    match s.frames with
+    | E :: F => (.ok v, { s with env := E, frames := F })
+    | [] => (.error danglingError, s)
+  | (.error e, s) => (.error e, s)
+
+/-- ブロックつきの呼び出し `v.f(vs) { ... }`。ユーザー定義のクラスのオブジェクトなら、ブロックを渡してメソッド `C#f` を呼ぶ
+（`inv`。レシーバを1つ目の引数にする）。それ以外（配列・整数など）は組み込みのメソッド（`blockSendO`）。 -/
+def blockDispatchO (inv : String → List Value → St → Outcome Value) (builtin : Blk) (bound : Nat) (v : Value) (f : String)
+    (vs : List Value) (st : St) : Outcome Value :=
+  match v with
+  | .obj c _ => if f = "initialize" then (.error initPrivate, st) else callBlockO (inv (blockName (methodKey c f)) (v :: vs)) st
+  | .ref c _ =>
+    if c = "Array" then blockSendO builtin bound v f vs st
+    else if f = "initialize" then (.error initPrivate, st) else callBlockO (inv (blockName (methodKey c f)) (v :: vs)) st
+  | _ => blockSendO builtin bound v f vs st
+
 mutual
-/-- fuel 付きの big-step 評価器。fuel が尽きたら `Error.outOfFuel`。 -/
-def eval (mode : IntMode) (ms : Methods) : Nat → Expr → St → Outcome Value
-  | 0, _, st => (.error .outOfFuel, st)
-  | _ + 1, .int n, st => liftE st (evalLit mode n)
-  | _ + 1, .bool b, st => (.ok (.bool b), st)
-  | _ + 1, .nil, st => (.ok .nil, st)
-  | _ + 1, .var x, st => (.ok (st.env.lookup x), st)
-  | fuel + 1, .assign x e, st =>
-    match eval mode ms fuel e st with
+/-- fuel 付きの big-step 評価器。fuel が尽きたら `Error.outOfFuel`。
+最後の引数 `blk` は、いま実行しているメソッドに渡されたブロック（段階5。省略すると `none`）。 -/
+def eval (mode : IntMode) (ms : Methods) : Nat → Expr → St → (blk : Option Blk := none) → Outcome Value
+  | 0, _, st, _ => (.error .outOfFuel, st)
+  | _ + 1, .int n, st, _ => liftE st (evalLit mode n)
+  | _ + 1, .bool b, st, _ => (.ok (.bool b), st)
+  | _ + 1, .nil, st, _ => (.ok .nil, st)
+  | _ + 1, .var x, st, _ => (.ok (st.env.lookup x), st)
+  | fuel + 1, .assign x e, st, blk =>
+    match eval mode ms fuel e st blk with
     | (.ok v, st') => (.ok v, { st' with env := st'.env.set x v })
     | r => r
-  | fuel + 1, .neg e, st =>
-    match eval mode ms fuel e st with
+  | fuel + 1, .neg e, st, blk =>
+    match eval mode ms fuel e st blk with
     | (.ok v, st') => liftE st' (evalNeg mode v)
     | r => r
-  | fuel + 1, .binop op a b, st =>
-    match eval mode ms fuel a st with
+  | fuel + 1, .binop op a b, st, blk =>
+    match eval mode ms fuel a st blk with
     | (.ok va, st1) =>
-      match eval mode ms fuel b st1 with
+      match eval mode ms fuel b st1 blk with
       | (.ok vb, st2) => liftE st2 (evalBinOp mode op va vb)
       | r => r
     | r => r
-  | fuel + 1, .ite c t e, st =>
-    match eval mode ms fuel c st with
-    | (.ok vc, st1) => eval mode ms fuel (if vc.truthy then t else e) st1
+  | fuel + 1, .ite c t e, st, blk =>
+    match eval mode ms fuel c st blk with
+    | (.ok vc, st1) => eval mode ms fuel (if vc.truthy then t else e) st1 blk
     | r => r
-  | fuel + 1, .seq a b, st =>
-    match eval mode ms fuel a st with
-    | (.ok _, st1) => eval mode ms fuel b st1
+  | fuel + 1, .seq a b, st, blk =>
+    match eval mode ms fuel a st blk with
+    | (.ok _, st1) => eval mode ms fuel b st1 blk
     | r => r
-  | fuel + 1, .call f args, st =>
-    match evalArgs mode ms fuel args st with
-    | (.ok vs, st1) =>
-      match ms.find? f with
-      | none => (.error (missingMethod mode f), st1)
-      | some m =>
-        if m.params.length = vs.length then
-          match eval mode ms fuel m.body { st1 with env := m.params.zip vs } with
-          | (.ok v, st2) => (.ok v, { st2 with env := st1.env })
-          | (.error e, st2) => (.error e, st2)
-        else
-          (.error (arityError m vs), st1)
+  | fuel + 1, .call f args, st, blk =>
+    match evalArgs mode ms fuel args st blk with
+    | (.ok vs, st1) => invokeO mode ms (fun m s => eval mode ms fuel m.body s blk) f vs st1
     | (.error e, st1) => (.error e, st1)
-  | fuel + 1, .puts args, st =>
-    match evalArgs mode ms fuel args st with
+  | fuel + 1, .puts args, st, blk =>
+    match evalArgs mode ms fuel args st blk with
     | (.ok vs, st1) => putsO vs st1
     | (.error e, st1) => (.error e, st1)
-  | fuel + 1, .whileLoop c b, st =>
-    match eval mode ms fuel c st with
+  | fuel + 1, .whileLoop c b, st, blk =>
+    match eval mode ms fuel c st blk with
     | (.ok vc, st1) =>
       if vc.truthy then
-        match eval mode ms fuel b st1 with
-        | (.ok _, st2) => eval mode ms fuel (.whileLoop c b) st2
+        match eval mode ms fuel b st1 blk with
+        | (.ok _, st2) => eval mode ms fuel (.whileLoop c b) st2 blk
         | r => r
       else (.ok .nil, st1)
     | r => r
-  | _ + 1, .str s, st => liftE st (evalStr s)
-  | fuel + 1, .interp parts, st =>
-    match evalArgs mode ms fuel parts st with
+  | _ + 1, .str s, st, _ => liftE st (evalStr s)
+  | fuel + 1, .interp parts, st, blk =>
+    match evalArgs mode ms fuel parts st blk with
     | (.ok vs, st1) => interpO vs st1
     | (.error e, st1) => (.error e, st1)
-  | fuel + 1, .send r f args, st =>
-    match eval mode ms fuel r st with
+  | fuel + 1, .send r f args, st, blk =>
+    match eval mode ms fuel r st blk with
     | (.ok v, st1) =>
-      match evalArgs mode ms fuel args st1 with
+      match evalArgs mode ms fuel args st1 blk with
       | (.ok vs, st2) =>
-        dispatchO mode (fun g ws s => invokeO mode ms (fun m s' => eval mode ms fuel m.body s') g ws s) v f vs st2
+        dispatchO mode (fun g ws s => invokeO mode ms (fun m s' => eval mode ms fuel m.body s' blk) g ws s) v f vs st2
       | (.error e, st2) => (.error e, st2)
     | r => r
-  | _ + 1, .self, st => liftE st (evalSelf st.env)
-  | _ + 1, .ivar x, st => ivarO st x
-  | fuel + 1, .ivarSet x e, st =>
-    match eval mode ms fuel e st with
+  | _ + 1, .self, st, _ => liftE st (evalSelf st.env)
+  | _ + 1, .ivar x, st, _ => ivarO st x
+  | fuel + 1, .ivarSet x e, st, blk =>
+    match eval mode ms fuel e st blk with
     | (.ok v, st') => ivarSetO st' x v
     | r => r
-  | fuel + 1, .new c args, st =>
-    match evalArgs mode ms fuel args st with
-    | (.ok vs, st1) => invokeO mode ms (fun m s => eval mode ms fuel m.body s) (ctorName c) (.obj c [] :: vs) st1
+  | fuel + 1, .new c args, st, blk =>
+    match evalArgs mode ms fuel args st blk with
+    | (.ok vs, st1) => invokeO mode ms (fun m s => eval mode ms fuel m.body s blk) (ctorName c) (.obj c [] :: vs) st1
     | (.error e, st1) => (.error e, st1)
-  | fuel + 1, .arr es, st =>
-    match evalArgs mode ms fuel es st with
+  | fuel + 1, .arr es, st, blk =>
+    match evalArgs mode ms fuel es st blk with
     | (.ok vs, st1) => allocO "Array" (.arr vs) st1
     | (.error e, st1) => (.error e, st1)
-  | fuel + 1, .sendBlock r f args ps ls body, st =>
-    match eval mode ms fuel r st with
+  | fuel + 1, .sendBlock r f args ps ls body, st, blk =>
+    match eval mode ms fuel r st blk with
     | (.ok v, st1) =>
-      match evalArgs mode ms fuel args st1 with
-      | (.ok vs, st2) => blockSendO (blockO ps ls (fun s => eval mode ms fuel body s)) fuel v f vs st2
+      match evalArgs mode ms fuel args st1 blk with
+      | (.ok vs, st2) =>
+        blockDispatchO
+          (fun g ws s => invokeO mode ms
+            (fun m s' => eval mode ms fuel m.body s' (some (yieldBlkO ps ls (fun s'' => eval mode ms fuel body s'' blk)))) g ws s)
+          (blockO ps ls (fun s => eval mode ms fuel body s blk)) fuel v f vs st2
       | (.error e, st2) => (.error e, st2)
     | r => r
+  | fuel + 1, .yield args, st, blk =>
+    match evalArgs mode ms fuel args st blk with
+    | (.ok vs, st1) => yieldO blk vs st1
+    | (.error e, st1) => (.error e, st1)
 
 /-- 引数を左から順に評価する。 -/
-def evalArgs (mode : IntMode) (ms : Methods) : Nat → List Expr → St → Outcome (List Value)
-  | 0, _, st => (.error .outOfFuel, st)
-  | _ + 1, [], st => (.ok [], st)
-  | fuel + 1, a :: as, st =>
-    match eval mode ms fuel a st with
+def evalArgs (mode : IntMode) (ms : Methods) : Nat → List Expr → St → (blk : Option Blk := none) → Outcome (List Value)
+  | 0, _, st, _ => (.error .outOfFuel, st)
+  | _ + 1, [], st, _ => (.ok [], st)
+  | fuel + 1, a :: as, st, blk =>
+    match eval mode ms fuel a st blk with
     | (.ok v, st1) =>
-      match evalArgs mode ms fuel as st1 with
+      match evalArgs mode ms fuel as st1 blk with
       | (.ok vs, st2) => (.ok (v :: vs), st2)
       | (.error e, st2) => (.error e, st2)
     | (.error e, st1) => (.error e, st1)
@@ -819,7 +917,7 @@ def Expr.hasIvarSet : Expr → Bool
   | .assign _ e | .neg e => e.hasIvarSet
   | .binop _ a b | .seq a b | .whileLoop a b => a.hasIvarSet || b.hasIvarSet
   | .ite c t e => c.hasIvarSet || t.hasIvarSet || e.hasIvarSet
-  | .call _ args | .puts args | .interp args | .new _ args | .arr args => Expr.hasIvarSetList args
+  | .call _ args | .puts args | .interp args | .new _ args | .arr args | .yield args => Expr.hasIvarSetList args
   | .send r _ args => r.hasIvarSet || Expr.hasIvarSetList args
   | .sendBlock r _ args _ _ body => r.hasIvarSet || Expr.hasIvarSetList args || body.hasIvarSet
 
@@ -878,7 +976,7 @@ def Expr.hasWhile : Expr → Bool
   | .assign _ e | .neg e | .ivarSet _ e => e.hasWhile
   | .binop _ a b | .seq a b => a.hasWhile || b.hasWhile
   | .ite c t e => c.hasWhile || t.hasWhile || e.hasWhile
-  | .call _ args | .puts args | .interp args | .new _ args | .arr args => Expr.hasWhileList args
+  | .call _ args | .puts args | .interp args | .new _ args | .arr args | .yield args => Expr.hasWhileList args
   | .send r _ args => r.hasWhile || Expr.hasWhileList args
   | .whileLoop _ _ => true
   -- ブロックつきの繰り返し（each など）も、Spinel の Bignum への昇格では while と同じに扱う（段階4）

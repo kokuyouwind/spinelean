@@ -200,13 +200,24 @@ theorem bindO_of_ok {x : Outcome α} {K : α → St → Outcome β} {R : Outcome
   rw [hx, bindO_ok]
   exact hk a s' hp
 
+/-! ## ブロックつきの呼び出し（段階4・5） -/
+
+/-- 配列へのブロックつきの呼び出しは、組み込みのメソッド（`each` など）。 -/
+theorem sendBlock_array (call : Callee) (a : Nat) (f : String) (vs : List Value) (blk : Block) (c : Ctx) (st : St) :
+    sendBlock call (.ref "Array" a) f vs blk c st = blockSendO (fun ws s => blk.run ws c s) c.fuel (.ref "Array" a) f vs st := by
+  simp [sendBlock, blockDispatchO]
+
+/-- 整数へのブロックつきの呼び出しは、組み込みのメソッド（`times`）。 -/
+theorem sendBlock_int (call : Callee) (n : Int) (f : String) (vs : List Value) (blk : Block) (c : Ctx) (st : St) :
+    sendBlock call (.int n) f vs blk c st = blockSendO (fun ws s => blk.run ws c s) c.fuel (.int n) f vs st := rfl
+
 /-! ## メソッド呼び出し -/
 
 /-- 呼び出しを本体の実行に書き換える: 本体が値 `v` を返すなら、呼び出しも `v` を返し、ローカル変数は元に戻る。 -/
 theorem table_call {ms : Methods} {k : Nat} {f : String} {m : MethodDef} {vs : List Value} {c : Ctx}
     {st st2 : St} {v : Value} (hf : ms.find? f = some m) (hl : m.params.length = vs.length)
     (hb : denote (table ms k) m.body c { st with env := m.params.zip vs } = (.ok v, st2)) :
-    table ms (k + 1) f vs c st = (.ok v, { st2 with env := st.env }) := by
+    table ms (k + 1) f vs c st = (.ok v, { st2 with env := st.env, frames := st.frames }) := by
   rw [table_succ]
   simp [invokeO, hf, hl, hb]
 
@@ -297,14 +308,14 @@ theorem denoteArgs_ints {call : Callee} {c : Ctx} {st : St} :
 theorem denoteTop_calls (mode : IntMode) (ms : Methods) (k : Nat) :
     ∀ (calls : List (String × List Int)) (vs : List Value) (st : St),
       (∀ fx ∈ calls, ∀ x ∈ fx.2, Fits mode x) → (∀ v ∈ vs, v.isObj = false) →
-      Forall₂ (fun (fx : String × List Int) v => ∀ st, table ms k fx.1 (fx.2.map Value.int) ⟨mode, k⟩ st = (.ok v, st))
+      Forall₂ (fun (fx : String × List Int) v => ∀ st, table ms k fx.1 (fx.2.map Value.int) { mode := mode, fuel := k } st = (.ok v, st))
         calls vs →
-      denoteTop k ms (calls.map fun fx => .expr (.puts [.call fx.1 (fx.2.map Expr.int)])) ⟨mode, k⟩ st =
+      denoteTop k ms (calls.map fun fx => .expr (.puts [.call fx.1 (fx.2.map Expr.int)])) { mode := mode, fuel := k } st =
         (.ok (), { st with out := (vs.map Value.putsLine).reverse ++ st.out })
   | [], [], st, _, _, .nil => by simp [denoteTop]
   | fx :: calls, v :: vs, st, hl, ho, .cons hv hr => by
     simp only [List.map_cons, denoteTop_expr, denote_puts, denoteArgs_cons, denote_call,
-      denoteArgs_ints (c := ⟨mode, k⟩) fx.2 (hl fx (by simp)), bindO_ok, hv, denoteArgs_nil,
+      denoteArgs_ints (c := { mode := mode, fuel := k }) fx.2 (hl fx (by simp)), bindO_ok, hv, denoteArgs_nil,
       puts_run (show [v].any Value.isObj = false by simp [ho v (by simp)])]
     rw [denoteTop_calls mode ms k calls vs _ (fun gx hg => hl gx (by simp [hg])) (fun w hw => ho w (by simp [hw])) hr]
     simp
@@ -316,7 +327,7 @@ theorem callsProgram_correct (mode : IntMode) (ds : List MethodDef) (calls : Lis
     (vs : List Value) (hl : ∀ fx ∈ calls, ∀ x ∈ fx.2, Fits mode x)
     (hv : ∃ N, ∀ k, N ≤ k →
       Forall₂ (fun (fx : String × List Int) v =>
-        ∀ st, table ds.reverse k fx.1 (fx.2.map Value.int) ⟨mode, k⟩ st = (.ok v, st)) calls vs)
+        ∀ st, table ds.reverse k fx.1 (fx.2.map Value.int) { mode := mode, fuel := k } st = (.ok v, st)) calls vs)
     (ho : ∀ v ∈ vs, v.isObj = false := by simp) :
     ∃ N, ∀ fuel, N ≤ fuel → runProgram mode fuel (callsProgram ds calls) = expectedLines vs := by
   refine (runDenote_correct mode _ _ (by simp [expectedLines])).2 ?_

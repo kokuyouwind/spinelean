@@ -23,10 +23,12 @@ Ruby ソース ─(Prism / harness/ast.rb)→ 意味論の AST（Expr）
 プログラムのメソッド表から作る `table ms k` が、深さ `k` までの呼び出しを表す。
 -/
 
-/-- 読むだけの文脈: Integer のモードと、while の繰り返しの上限。 -/
+/-- 読むだけの文脈: Integer のモードと、while の繰り返しの上限。段階5で、いまのメソッドに渡されたブロック `blk` を足した
+（docs/decisions/2026-11-30-yield.md。省略すると `none`）。 -/
 structure Ctx where
   mode : IntMode
   fuel : Nat
+  blk : Option Blk := none
 
 /-- Ruby のコードを表す Lean のコード。結果は評価器と同じ `Outcome`（例外で止まっても状態は残る）。 -/
 def RubyM (α : Type) : Type := Ctx → St → Outcome α
@@ -145,13 +147,26 @@ def newObj (call : Callee) (cls : String) (vs : List Value) : RubyM Value := cal
 /-- 配列リテラル `[v1, ...]`: 新しい配列をヒープに置く。段階4 -/
 def arrLit (vs : List Value) : RubyM Value := fun _ st => allocO "Array" (.arr vs) st
 
-/-- ブロック `{ |ps| body }`（`ls` はブロックの中だけの変数）。引数の値のリストを受け取る Lean の関数になる。段階4 -/
-def blockM (ps ls : List String) (body : RubyM Value) : List Value → RubyM Value := fun ws c st =>
-  blockO ps ls (body c) ws st
+/-- ブロック `{ |ps| body }`（`ps` は引数、`ls` はブロックの中だけの変数、`body` は本体の Lean のコード）。段階4 -/
+structure Block where
+  ps : List String
+  ls : List String
+  body : RubyM Value
 
-/-- ブロックつきの組み込みメソッドの呼び出し `v.f(vs) { ... }`（`each`・`map`・`times`）。繰り返しの上限は文脈の fuel。段階4 -/
-def sendBlock (v : Value) (f : String) (vs : List Value) (blk : List Value → RubyM Value) : RubyM Value := fun c st =>
-  blockSendO (fun ws s => blk ws c s) c.fuel v f vs st
+/-- ブロック `{ |ps| body }` を書くための関数（読める Lean のコードで使う）。段階4 -/
+def blockM (ps ls : List String) (body : RubyM Value) : Block := ⟨ps, ls, body⟩
+
+/-- 組み込みのメソッド（`each` など）から呼ぶときのブロック: 呼び出した側のローカル変数の上で本体を実行する。段階4 -/
+def Block.run (b : Block) : List Value → RubyM Value := fun ws c st => blockO b.ps b.ls (b.body c) ws st
+
+/-- ブロックつきの呼び出し `v.f(vs) { ... }`。段階4の組み込みのメソッド（`each`・`map`・`times`。繰り返しの上限は文脈の fuel）と、
+段階5のユーザー定義のクラスのメソッド（呼び出し先 `call` に、`yield` で呼ばれる形のブロックを文脈の `blk` に入れて渡す）。 -/
+def sendBlock (call : Callee) (v : Value) (f : String) (vs : List Value) (blk : Block) : RubyM Value := fun c st =>
+  blockDispatchO (fun g ws s => call g ws { c with blk := some (yieldBlkO blk.ps blk.ls (blk.body c)) } s)
+    (fun ws s => blk.run ws c s) c.fuel v f vs st
+
+/-- `yield(vs)`: いまのメソッドに渡されたブロックを呼ぶ（なければ LocalJumpError）。段階5 -/
+def yieldM (vs : List Value) : RubyM Value := fun c st => yieldO c.blk vs st
 
 /-! ## 翻訳: Ruby の AST → RubyM の Lean のコード -/
 
@@ -179,7 +194,8 @@ def denote (call : Callee) : Expr → RubyM Value
   | .new cls args => do newObj call cls (← denoteArgs call args)
   | .arr es => do arrLit (← denoteArgs call es)
   | .sendBlock r f args ps ls body => do
-    sendBlock (← denote call r) f (← denoteArgs call args) (blockM ps ls (denote call body))
+    sendBlock call (← denote call r) f (← denoteArgs call args) (blockM ps ls (denote call body))
+  | .yield args => do yieldM (← denoteArgs call args)
 
 /-- 引数を左から順に翻訳する。 -/
 def denoteArgs (call : Callee) : List Expr → RubyM (List Value)

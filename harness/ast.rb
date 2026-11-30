@@ -16,6 +16,8 @@ module SpinelAst
   SENDS = %w[length [] to_s to_i size []= push pop].freeze
   # ブロックつきで読む組み込みメソッド（段階4。docs/decisions/2026-11-30-heap-array-block.md）
   BLOCK_SENDS = %w[each map times].freeze
+  # ブロックを Proc にしたり、あるかを調べたりする Kernel のメソッド（段階5でも入れない。docs/decisions/2026-11-30-yield.md）
+  NO_BLOCK_KERNEL = %w[block_given? proc lambda iterator?].freeze
   ATTRS = %i[attr_reader attr_writer attr_accessor].freeze
 
   module_function
@@ -171,6 +173,12 @@ module SpinelAst
       # インスタンスメソッドの中だけ。initialize の外で書くクラスはヒープに置く（段階4。意味論の ClassDef.mutable）
       raise Unsupported, "instance variable assignment outside an instance method (#{loc(node)})" unless @ctx
       { t: "ivar_set", name: node.name.to_s, value: expr(node.value) }
+    when Prism::YieldNode
+      # ブロックを渡されたメソッドの中の yield（段階5）。トップレベルの yield は Prism が構文エラーにする
+      { t: "yield", args: (node.arguments&.arguments || []).map { |a|
+        raise Unsupported, "yield argument #{a.class} (#{loc(a)})" if a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) || a.is_a?(Prism::BlockArgumentNode)
+        expr(a)
+      } }
     when Prism::ArrayNode
       { t: "array", elems: node.elements.map { |e|
         raise Unsupported, "array element #{e.class} (#{loc(e)})" if e.is_a?(Prism::SplatNode) || e.is_a?(Prism::KeywordHashNode)
@@ -209,7 +217,9 @@ module SpinelAst
     end
   end
 
-  # ブロック `{ |x| ... }`（段階4）。引数は0個か1個の単純な名前だけ。ブロックの中だけの変数は Prism の locals
+  # ブロック `{ |x| ... }`（段階4）。引数は単純な名前だけ。ブロックの中だけの変数は Prism の locals。
+  # 引数が2つ以上のブロックは、ユーザー定義のメソッドに渡すとき（yield で呼ばれる）だけ意味がある（段階5）。
+  # 組み込みの each などに渡すと、意味論は対象外にする
   def block(node)
     raise Unsupported, "block argument (#{loc(node)})" unless node.is_a?(Prism::BlockNode)
     params =
@@ -220,23 +230,41 @@ module SpinelAst
         params(node.parameters.parameters)
       else raise Unsupported, "block parameters #{node.parameters.class} (#{loc(node)})"
       end
-    raise Unsupported, "block with two or more parameters (#{loc(node)})" if params.size > 1
     { params:, locals: node.locals.map(&:to_s), body: body(node.body) }
+  end
+
+  # ブロックつきの呼び出し。組み込みの each・map・times（段階4。引数なし）と、ユーザー定義のクラスのメソッド（段階5）。
+  # クラスの中でレシーバなしに書いたメンバーの呼び出しは self.m と同じ
+  def block_call(node)
+    name = node.name.to_s
+    raise Unsupported, "block on a constant (#{loc(node)})" if node.receiver.is_a?(Prism::ConstantReadNode)
+    recv =
+      if node.receiver
+        expr(node.receiver)
+      elsif @ctx && @ctx[:members].include?(name)
+        { t: "self" }
+      else
+        raise Unsupported, "block on #{name} without a receiver (#{loc(node)})"
+      end
+    user = @class_methods.include?(name)
+    raise Unsupported, "block on #{name} (#{loc(node)})" unless user || BLOCK_SENDS.include?(name)
+    raise Unsupported, "block on #{name} with arguments (#{loc(node)})" if !user && node.arguments
+    b = block(node.block)
+    { t: "send_block", recv:, name:, args: call_args(node), params: b[:params], locals: b[:locals], body: b[:body] }
+  end
+
+  def call_args(node)
+    (node.arguments&.arguments || []).map do |a|
+      raise Unsupported, "argument #{a.class} (#{loc(a)})" if a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) || a.is_a?(Prism::BlockArgumentNode)
+      expr(a)
+    end
   end
 
   def call(node)
     raise Unsupported, "safe navigation (#{loc(node)})" if node.safe_navigation?
-    if node.block
-      name = node.name.to_s
-      raise Unsupported, "block on #{name} (#{loc(node)})" unless node.receiver && BLOCK_SENDS.include?(name) && node.arguments.nil?
-      raise Unsupported, "block on a constant (#{loc(node)})" if node.receiver.is_a?(Prism::ConstantReadNode)
-      b = block(node.block)
-      return { t: "send_block", recv: expr(node.receiver), name:, args: [], params: b[:params], locals: b[:locals], body: b[:body] }
-    end
-    args = (node.arguments&.arguments || []).map do |a|
-      raise Unsupported, "argument #{a.class} (#{loc(a)})" if a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) || a.is_a?(Prism::BlockArgumentNode)
-      expr(a)
-    end
+    return block_call(node) if node.block
+    raise Unsupported, "#{node.name} (#{loc(node)})" if NO_BLOCK_KERNEL.include?(node.name.to_s) && node.receiver.nil?
+    args = call_args(node)
     name = node.name.to_s
 
     if node.receiver.nil?

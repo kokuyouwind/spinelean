@@ -135,7 +135,7 @@ theorem fizzbuzz_rb (m : IntMode) (n : Nat) (hm : m = .cruby ∨ n + 1 ≤ 92233
     (fizzLines n).reverse
     ⟨n + 2, fun k hk => by
       obtain ⟨k', rfl⟩ : ∃ k', k = k' + 2 := ⟨k - 2, by omega⟩
-      exact ⟨.nil, _, fizzbuzz_upto_call n k' ⟨m, k' + 2⟩ hm (by simp; omega) _, by simp⟩⟩
+      exact ⟨.nil, _, fizzbuzz_upto_call n k' { mode := m, fuel := k' + 2 } hm (by simp; omega) _, by simp⟩⟩
   refine h.imp fun N hN fuel hf => (hN fuel hf).trans ?_
   simp [outputLines, fizzOutput]
 
@@ -197,7 +197,7 @@ theorem digits_str_rb (m : IntMode) (n : Nat) (hm : m = .cruby ∨ n ≤ 9223372
   rw [← expectedLines_digits]
   exact callsProgram_correct m [DigitsStr.«digits_str»] [("digits_str", [(n : Int)])] [.str (toString (n : Int))]
     (fun fx hfx x hx => by simp at hfx; subst hfx; simp at hx; subst hx; exact hfit)
-    ⟨n + 1, fun k hk => .cons (fun st => digits_call n k hk ⟨m, k⟩ hfit st) .nil⟩
+    ⟨n + 1, fun k hk => .cons (fun st => digits_call n k hk { mode := m, fuel := k } hfit st) .nil⟩
 
 /-! ## palindrome.rb（String#[] と length と while で文字列を逆にする） -/
 
@@ -314,7 +314,7 @@ theorem palindrome_rb (m : IntMode) (s : String) (hs : isAscii s = true)
     ⟨s.length + 2, fun k hk => by
       obtain ⟨k', rfl⟩ : ∃ k', k = k' + 2 := ⟨k - 2, by omega⟩
       exact .cons ⟨[.str s], fun call st => denoteArgs_str hs call _ st,
-        fun st => palindrome_call s k' ⟨m, k' + 2⟩ hm (by simp; omega) st⟩ .nil⟩
+        fun st => palindrome_call s k' { mode := m, fuel := k' + 2 } hm (by simp; omega) st⟩ .nil⟩
   refine h.imp fun N hN fuel hf => (hN fuel hf).trans ?_
   by_cases hp : s.toList.reverse = s.toList <;> simp [expectedLines, Value.toS, hp]
 
@@ -330,7 +330,7 @@ theorem reverse_rb (m : IntMode) (s : String) (hs : isAscii s = true) (hn : s.to
     ⟨s.length + 2, fun k hk => by
       obtain ⟨k', rfl⟩ : ∃ k', k = k' + 1 := ⟨k - 1, by omega⟩
       exact .cons ⟨[.str s], fun call st => denoteArgs_str hs call _ st,
-        fun st => reverse_call s k' ⟨m, k' + 1⟩ hm (by simp; omega) st⟩ .nil⟩
+        fun st => reverse_call s k' { mode := m, fuel := k' + 1 } hm (by simp; omega) st⟩ .nil⟩
   refine h.imp fun N hN fuel hf => (hN fuel hf).trans ?_
   have hl : (Value.str (revStr s)).putsLine = revStr s := by
     apply putsLine_str
@@ -357,13 +357,13 @@ theorem palindrome_rb_program (m : IntMode) :
       obtain ⟨k', rfl⟩ : ∃ k', k = k' + 2 := ⟨k - 2, by omega⟩
       have hf : ∀ s : String, s.length ≤ 9 → s.length < k' + 2 := fun _ h => by omega
       exact .cons ⟨_, fun call st => denoteArgs_str (by decide) call _ st,
-          fun st => reverse_call "BalasRuby" (k' + 1) ⟨m, k' + 2⟩ (hm _ (by decide)) (hf _ (by decide)) st⟩
+          fun st => reverse_call "BalasRuby" (k' + 1) { mode := m, fuel := k' + 2 } (hm _ (by decide)) (hf _ (by decide)) st⟩
         (.cons ⟨_, fun call st => denoteArgs_str (by decide) call _ st,
-          fun st => reverse_call "" (k' + 1) ⟨m, k' + 2⟩ (hm _ (by decide)) (hf _ (by decide)) st⟩
+          fun st => reverse_call "" (k' + 1) { mode := m, fuel := k' + 2 } (hm _ (by decide)) (hf _ (by decide)) st⟩
         (.cons ⟨_, fun call st => denoteArgs_str (by decide) call _ st,
-          fun st => palindrome_call "level" k' ⟨m, k' + 2⟩ (hm _ (by decide)) (hf _ (by decide)) st⟩
+          fun st => palindrome_call "level" k' { mode := m, fuel := k' + 2 } (hm _ (by decide)) (hf _ (by decide)) st⟩
         (.cons ⟨_, fun call st => denoteArgs_str (by decide) call _ st,
-          fun st => palindrome_call "spinel" k' ⟨m, k' + 2⟩ (hm _ (by decide)) (hf _ (by decide)) st⟩ .nil)))⟩
+          fun st => palindrome_call "spinel" k' { mode := m, fuel := k' + 2 } (hm _ (by decide)) (hf _ (by decide)) st⟩ .nil)))⟩
   rw [palindrome_program_eq]
   refine h.imp fun N hN fuel hf => (hN fuel hf).trans ?_
   simp only [expectedLines]

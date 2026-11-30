@@ -5,7 +5,7 @@ namespace SpinelSem.DSL
 -- 相互再帰の定理を section の variable で書くため（引数を使わない側の定理にも入る）
 set_option linter.unusedSectionVars false
 
-open SpinelSem (IntMode Methods MethodDef St eval evalArgs evalLit evalBinOp intBinOp liftE inInt64 Value)
+open SpinelSem (IntMode Methods MethodDef St eval evalArgs evalLit evalBinOp intBinOp liftE inInt64 Value invokeO)
 
 /-!
 # `GenFn` のコード生成器の正しさの証明
@@ -113,7 +113,7 @@ theorem GExpr.eval_toExpr :
     obtain ⟨Nb, hNb⟩ := hcall vs v hlen hv st
     refine ⟨max Na Nb + 1, fun fuel hf => ?_⟩
     obtain ⟨j, rfl⟩ : ∃ j, fuel = j + 1 := ⟨fuel - 1, by omega⟩
-    simp only [GExpr.toExpr, eval, hNa j (by omega), hms]
+    simp only [GExpr.toExpr, eval, hNa j (by omega), invokeO, hms]
     have hlen' : md.params.length = (vs.map Value.int).length := by simp [hlen]
     simp only [hlen', ↓reduceIte]
     rw [hNb j (by omega)]
@@ -192,7 +192,7 @@ theorem GenFn.runProgram_correct (f : GenFn) (hwf : f.WF) (m : IntMode) (xs : Li
   have hcall : EvalsTo m [f.codegen] st0 (.call f.name (xs.map Expr.int)) (.int v) := by
     refine ⟨max Na Nb + 1, fun fuel hf => ?_⟩
     obtain ⟨j, rfl⟩ : ∃ j, fuel = j + 1 := ⟨fuel - 1, by omega⟩
-    simp only [eval, hNa j (by omega), hms]
+    simp only [eval, hNa j (by omega), invokeO, hms]
     have hlen' : f.codegen.params.length = (xs.map Value.int).length := by
       simp [GenFn.codegen, hl]
     simp only [hlen', ↓reduceIte]
