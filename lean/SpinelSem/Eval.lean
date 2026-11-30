@@ -710,23 +710,22 @@ def yieldO (blk : Option Blk) (vs : List Value) (st : St) : Outcome Value :=
     | some b => b vs st
     | none => (.error danglingError, st)
 
-/-- 配列を1つだけ渡したときに、引数が2つ以上のブロックで分解が起きるか（意味論の対象外にする）。 -/
-def yieldSplats (ps : List String) (ws : List Value) : Bool :=
+/-- `yield` の引数を、ブロックの引数に束ねる値の並びにする。配列を1つだけ渡し、ブロックの引数が2つ以上なら、
+配列の要素に分解する（Ruby の Proc と同じ。CRuby も Spinel も同じことを 2026-11-30 に確認）。 -/
+def yieldArgs (ps : List String) (ws : List Value) (h : Heap) : List Value :=
   match ws with
-  | [.ref "Array" _] => 2 ≤ ps.length
-  | _ => false
+  | [.ref "Array" a] => if 2 ≤ ps.length then (arrGet h a).getD ws else ws
+  | _ => ws
 
 /-- `yield` で呼ばれるブロック。呼び出し元のローカル変数（`frames` の先頭）に引数を束縛して本体 `run` を実行し、
 ブロックの中だけの変数を戻して `frames` に書き戻す。引数の数が合わなければ、足りない分は nil、多い分は捨てる
-（Ruby の Proc と同じ）。配列1つを引数が2つ以上のブロックに渡すと分解が起きるので、意味論の対象外。 -/
+（Ruby の Proc と同じ。配列1つの分解は `yieldArgs`）。 -/
 def yieldBlkO (ps ls : List String) (run : St → Outcome Value) (ws : List Value) (st : St) : Outcome Value :=
   match st.frames with
   | [] => (.error danglingError, st)
   | E :: F =>
-    if yieldSplats ps ws then (.error (.outOfModel "yield of one array to a block with two or more parameters"), st)
-    else
-      bindO (run { st with env := bindParams E ps ws, frames := F })
-        (fun v s => (.ok v, { s with env := st.env, frames := restoreVars E ls s.env :: s.frames }))
+    bindO (run { st with env := bindParams E ps (yieldArgs ps ws st.heap), frames := F })
+      (fun v s => (.ok v, { s with env := st.env, frames := restoreVars E ls s.env :: s.frames }))
 
 /-- ブロックを渡してメソッドを呼ぶ（`inv` がメソッドの呼び出し）。呼んでいる間は呼び出し元のローカル変数を
 `frames` に積み、戻ったら（ブロックが書き換えたかもしれない）積んだ変数を呼び出し元の変数にする。 -/

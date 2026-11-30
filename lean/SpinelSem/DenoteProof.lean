@@ -514,10 +514,7 @@ theorem yieldBlkO_congr {ps ls : List String} {run run' : St → Outcome Value} 
   | nil => rfl
   | cons E F =>
     simp only [hfr] at h ⊢
-    by_cases hs : yieldSplats ps ws = true
-    · simp only [hs, ite_true]
-    · simp only [hs] at h ⊢
-      exact bindO_congr (hr _) (fun _ _ _ _ => rfl) h
+    exact bindO_congr (hr _) (fun _ _ _ _ => rfl) h
 
 theorem yieldBlkO_eventually {ps ls : List String} {run : St → Outcome Value} {R : Nat → St → Outcome Value}
     {ws : List Value} {st : St}
@@ -528,10 +525,7 @@ theorem yieldBlkO_eventually {ps ls : List String} {run : St → Outcome Value} 
   | nil => exact Eventually.of fun _ => rfl
   | cons E F =>
     simp only [hfr] at h ⊢
-    by_cases hs : yieldSplats ps ws = true
-    · exact Eventually.of fun _ => by simp only [hs, ite_true]
-    · simp only [hs] at h ⊢
-      exact bindO_eventually (hr _) (fun _ _ _ _ => Eventually.of fun _ => rfl) h
+    exact bindO_eventually (hr _) (fun _ _ _ _ => Eventually.of fun _ => rfl) h
 
 theorem callBlockO_congr {inv inv' : St → Outcome Value} {st : St}
     (hi : Conv (inv { st with frames := st.env :: st.frames }) →

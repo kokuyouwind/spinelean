@@ -11,6 +11,8 @@
 #   - CRuby  vs Spinel       … `# known-diff: <理由>` 注釈つきは差分を期待する
 #   - `# spinel-bug: <reports/ の下書き>` 注釈つきは、Spinel が Lean(spinel) とも CRuby とも違うことを期待する
 #     （見つけた Spinel のバグの回帰用。直ったら STALE になる）
+#   - `# spinel-refuses: <理由>` 注釈つきは、Spinel がコンパイルを断ることを期待する（BalasRuby の外。
+#     CRuby と Lean(cruby) の一致だけを見る。例: ブロックを使う再帰のメソッド。docs/decisions/2026-11-30-yield.md）
 #
 # 注釈どおりにならなかったもの（期待した差分が消えた）は STALE で失敗にする。
 
@@ -45,17 +47,21 @@ files.each do |src|
   known = annotation(src, "known-diff")
   out_of_model = annotation(src, "lean-out-of-model") == "spinel"
   bug = annotation(src, "spinel-bug")
+  refuses = annotation(src, "spinel-refuses")
+  refused = s.exc.to_s.start_with?("SpinelCompileError")
 
   checks = []
   checks << ["cruby=lean", lc.to_h == c.to_h ? "OK" : "MISMATCH"]
   checks << ["spinel=lean",
-             if out_of_model then ls.exc == "LeanOutOfModel" ? "OUT-OF-MODEL" : "STALE"
+             if refuses then refused ? "REFUSED" : "STALE"
+             elsif out_of_model then ls.exc == "LeanOutOfModel" ? "OUT-OF-MODEL" : "STALE"
              elsif bug then ls.to_h == s.to_h ? "STALE" : "SPINEL-BUG"
              else ls.to_h == s.to_h ? "OK" : "MISMATCH"
              end]
   same = c.to_h == s.to_h
   checks << ["cruby=spinel",
-             if same && (known || bug) then "STALE"
+             if refuses then refused ? "REFUSED" : "STALE"
+             elsif same && (known || bug) then "STALE"
              elsif bug then "SPINEL-BUG"
              elsif same then "OK"
              elsif known then "KNOWN"
@@ -68,7 +74,8 @@ files.each do |src|
   counts[tag] += 1
   checks.each { |pair, t| counts["#{pair} #{t}"] += 1 }
 
-  notes = [known && "known-diff: #{known}", out_of_model && "lean-out-of-model: spinel", bug && "spinel-bug: #{bug}"].select(&:itself)
+  notes = [known && "known-diff: #{known}", out_of_model && "lean-out-of-model: spinel", bug && "spinel-bug: #{bug}",
+           refuses && "spinel-refuses: #{refuses}"].select(&:itself)
   puts format("%-11s %-28s %s%s", tag, name, checks.map { |p, t| "#{p}:#{t}" }.join(" "),
               notes.empty? ? "" : "  (#{notes.join(', ')})")
   next unless bad
