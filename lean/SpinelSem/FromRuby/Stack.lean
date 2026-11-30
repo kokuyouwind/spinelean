@@ -85,7 +85,7 @@ def Stack.«initialize» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem Stack.«initialize_eq» (call : Callee) : denote call Stack.Stack.«initialize».body = Stack.«initialize» call := by
-  simp only [Stack.Stack.«initialize», Stack.«initialize», denote, denoteArgs, bind_assoc, pure_bind,
+  simp only [Stack.Stack.«initialize», Stack.«initialize», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
     RubyM.ite_bind] <;> rfl
 
 /-- `class Stack` の `def push(x)` を翻訳した Lean のコード。 -/
@@ -96,7 +96,7 @@ def Stack.«push» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem Stack.«push_eq» (call : Callee) : denote call Stack.Stack.«push».body = Stack.«push» call := by
-  simp only [Stack.Stack.«push», Stack.«push», denote, denoteArgs, bind_assoc, pure_bind,
+  simp only [Stack.Stack.«push», Stack.«push», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
     RubyM.ite_bind] <;> rfl
 
 /-- `class Stack` の `def pop()` を翻訳した Lean のコード。 -/
@@ -109,7 +109,7 @@ def Stack.«pop» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem Stack.«pop_eq» (call : Callee) : denote call Stack.Stack.«pop».body = Stack.«pop» call := by
-  simp only [Stack.Stack.«pop», Stack.«pop», denote, denoteArgs, bind_assoc, pure_bind,
+  simp only [Stack.Stack.«pop», Stack.«pop», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
     RubyM.ite_bind] <;> rfl
 
 /-- `class Stack` の `def peek()` を翻訳した Lean のコード。 -/
@@ -121,7 +121,7 @@ def Stack.«peek» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem Stack.«peek_eq» (call : Callee) : denote call Stack.Stack.«peek».body = Stack.«peek» call := by
-  simp only [Stack.Stack.«peek», Stack.«peek», denote, denoteArgs, bind_assoc, pure_bind,
+  simp only [Stack.Stack.«peek», Stack.«peek», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
     RubyM.ite_bind] <;> rfl
 
 /-- `class Stack` の `def empty?()` を翻訳した Lean のコード。 -/
@@ -130,7 +130,7 @@ def Stack.«empty?» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem Stack.«empty?_eq» (call : Callee) : denote call Stack.Stack.«empty?».body = Stack.«empty?» call := by
-  simp only [Stack.Stack.«empty?», Stack.«empty?», denote, denoteArgs, bind_assoc, pure_bind,
+  simp only [Stack.Stack.«empty?», Stack.«empty?», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
     RubyM.ite_bind] <;> rfl
 
 /-- `class Stack` の `def sum()` を翻訳した Lean のコード。 -/
@@ -143,7 +143,7 @@ def Stack.«sum» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem Stack.«sum_eq» (call : Callee) : denote call Stack.Stack.«sum».body = Stack.«sum» call := by
-  simp only [Stack.Stack.«sum», Stack.«sum», denote, denoteArgs, bind_assoc, pure_bind,
+  simp only [Stack.Stack.«sum», Stack.«sum», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
     RubyM.ite_bind] <;> rfl
 
 end SpinelSem.FromRuby.Stack.Code

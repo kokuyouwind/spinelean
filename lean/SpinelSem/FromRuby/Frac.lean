@@ -86,7 +86,7 @@ def «gcd» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «gcd_eq» (call : Callee) : denote call Frac.«gcd».body = «gcd» call := by
-  simp only [Frac.«gcd», «gcd», denote, denoteArgs, bind_assoc, pure_bind,
+  simp only [Frac.«gcd», «gcd», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
     RubyM.ite_bind] <;> rfl
 
 /-- `def abs(x)` を翻訳した Lean のコード（引数はローカル変数 `x`）。 -/
@@ -98,7 +98,7 @@ def «abs» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «abs_eq» (call : Callee) : denote call Frac.«abs».body = «abs» call := by
-  simp only [Frac.«abs», «abs», denote, denoteArgs, bind_assoc, pure_bind,
+  simp only [Frac.«abs», «abs», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
     RubyM.ite_bind] <;> rfl
 
 /-- `class Fraction` の `def initialize(n, d)` を翻訳した Lean のコード。 -/
@@ -115,7 +115,7 @@ def Fraction.«initialize» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem Fraction.«initialize_eq» (call : Callee) : denote call Frac.Fraction.«initialize».body = Fraction.«initialize» call := by
-  simp only [Frac.Fraction.«initialize», Fraction.«initialize», denote, denoteArgs, bind_assoc, pure_bind,
+  simp only [Frac.Fraction.«initialize», Fraction.«initialize», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
     RubyM.ite_bind] <;> rfl
 
 /-- `class Fraction` の `def add(other)` を翻訳した Lean のコード。 -/
@@ -124,7 +124,7 @@ def Fraction.«add» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem Fraction.«add_eq» (call : Callee) : denote call Frac.Fraction.«add».body = Fraction.«add» call := by
-  simp only [Frac.Fraction.«add», Fraction.«add», denote, denoteArgs, bind_assoc, pure_bind,
+  simp only [Frac.Fraction.«add», Fraction.«add», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
     RubyM.ite_bind] <;> rfl
 
 /-- `class Fraction` の `def mul(other)` を翻訳した Lean のコード。 -/
@@ -133,7 +133,7 @@ def Fraction.«mul» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem Fraction.«mul_eq» (call : Callee) : denote call Frac.Fraction.«mul».body = Fraction.«mul» call := by
-  simp only [Frac.Fraction.«mul», Fraction.«mul», denote, denoteArgs, bind_assoc, pure_bind,
+  simp only [Frac.Fraction.«mul», Fraction.«mul», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
     RubyM.ite_bind] <;> rfl
 
 /-- `class Fraction` の `def show()` を翻訳した Lean のコード。 -/
@@ -142,7 +142,7 @@ def Fraction.«show» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem Fraction.«show_eq» (call : Callee) : denote call Frac.Fraction.«show».body = Fraction.«show» call := by
-  simp only [Frac.Fraction.«show», Fraction.«show», denote, denoteArgs, bind_assoc, pure_bind,
+  simp only [Frac.Fraction.«show», Fraction.«show», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
     RubyM.ite_bind] <;> rfl
 
 /-- `def harmonic(n)` を翻訳した Lean のコード（引数はローカル変数 `n`）。 -/
@@ -157,7 +157,7 @@ def «harmonic» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «harmonic_eq» (call : Callee) : denote call Frac.«harmonic».body = «harmonic» call := by
-  simp only [Frac.«harmonic», «harmonic», denote, denoteArgs, bind_assoc, pure_bind,
+  simp only [Frac.«harmonic», «harmonic», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
     RubyM.ite_bind] <;> rfl
 
 end SpinelSem.FromRuby.Frac.Code

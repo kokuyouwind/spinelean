@@ -21,6 +21,11 @@ def rubyStrBody (s : String) : String :=
       "\\x" ++ String.ofList (if h.length < 2 then '0' :: h else h)
     else String.singleton c
 
+/-- `when` のパターン（段階10）。 -/
+def CasePat.toRuby : CasePat → String
+  | .int n => if n < 0 then s!"({n})" else toString n
+  | .str s => s!"\"{rubyStrBody s}\""
+
 partial def Expr.toRuby : Expr → String
   | .int n => if n < 0 then s!"({n})" else toString n
   | .bool b => if b then "true" else "false"
@@ -59,6 +64,13 @@ partial def Expr.toRuby : Expr → String
     s!"{if lam then "lambda" else "proc"} \{ |{", ".intercalate ps}| {body.toRuby} }"
   | .callProc f args pe => s!"{f}({", ".intercalate ((args.map Expr.toRuby) ++ ["&" ++ pe.toRuby])})"
   | .sendProc r f args pe => s!"{r.toRuby}.{f}({", ".intercalate ((args.map Expr.toRuby) ++ ["&" ++ pe.toRuby])})"
+  | .andOp a b => s!"({a.toRuby} && {b.toRuby})"
+  | .orOp a b => s!"({a.toRuby} || {b.toRuby})"
+  | .notOp e => s!"(!{e.toRuby})"
+  | .caseWhen sub arms bodies =>
+    let whens := (arms.zip bodies).map fun (ps, b) => s!" when {", ".intercalate (ps.map CasePat.toRuby)} then {b.toRuby}"
+    let els := (bodies.drop arms.length).head?.map (fun e => s!" else {e.toRuby}") |>.getD ""
+    s!"(case {sub.toRuby}{String.join whens}{els} end)"
 where
   /-- 式展開の部分。リテラルはそのまま、それ以外は `#{...}` で囲む。 -/
   interpPart : Expr → String

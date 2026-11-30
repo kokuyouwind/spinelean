@@ -1051,6 +1051,45 @@ def procDispatchO (inv : String → List Value → St → Outcome Value) (v : Va
     else if f = "initialize" then (.error initPrivate, st) else inv (procArgName (methodKey c f)) (pv :: v :: vs) st
   | _ => (.error (.outOfModel s!"passing a Proc with & to {v.className}#{f}"), st)
 
+/-! ## case/when（段階10。docs/decisions/2026-12-01-logic-case.md） -/
+
+/-- `when` のパターン（リテラル）の値。 -/
+def CasePat.eval (mode : IntMode) : CasePat → Except Error Value
+  | .int n => evalLit mode n
+  | .str s => evalStr s
+
+/-- パターンを左から順に評価し、`pat === v`（リテラルでは `pat == v`）を調べる。どれかが合えば true。 -/
+def patsMatch (mode : IntMode) (v : Value) : List CasePat → Except Error Bool
+  | [] => .ok false
+  | p :: ps =>
+    match p.eval mode with
+    | .error e => .error e
+    | .ok pv =>
+      match evalBinOp mode .eq pv v with
+      | .error e => .error e
+      | .ok r => if r.truthy then .ok true else patsMatch mode v ps
+
+/-- 上の when から順に調べ、最初に合った when の番号。どれも合わなければ when の数（else の本体の番号）。 -/
+def caseSelect (mode : IntMode) (v : Value) : List (List CasePat) → Except Error Nat
+  | [] => .ok 0
+  | a :: as =>
+    match patsMatch mode v a with
+    | .error e => .error e
+    | .ok true => .ok 0
+    | .ok false => (caseSelect mode v as).map (· + 1)
+
+/-- 選んだ when の番号 `r` で続きの `k` を実行する（パターンの評価が止まったら、その例外）。 -/
+def caseO (r : Except Error Nat) (k : Nat → St → Outcome Value) (st : St) : Outcome Value :=
+  match r with
+  | .ok i => k i st
+  | .error e => (.error e, st)
+
+/-- 本体の並びの i 番目（なければ nil）。 -/
+def pickBody : List Expr → Nat → Expr
+  | [], _ => .nil
+  | b :: _, 0 => b
+  | _ :: bs, i + 1 => pickBody bs i
+
 mutual
 /-- fuel 付きの big-step 評価器。fuel が尽きたら `Error.outOfFuel`。
 最後の引数 `blk` は、いま実行しているメソッドに渡されたブロック（段階5。省略すると `none`）。 -/
@@ -1185,6 +1224,22 @@ def eval (mode : IntMode) (ms : Methods) : Nat → Expr → St → (blk : Option
         | r => r
       | (.error e, st2) => (.error e, st2)
     | r => r
+  | fuel + 1, .andOp a b, st, blk =>
+    match eval mode ms fuel a st blk with
+    | (.ok va, st1) => if va.truthy then eval mode ms fuel b st1 blk else (.ok va, st1)
+    | r => r
+  | fuel + 1, .orOp a b, st, blk =>
+    match eval mode ms fuel a st blk with
+    | (.ok va, st1) => if va.truthy then (.ok va, st1) else eval mode ms fuel b st1 blk
+    | r => r
+  | fuel + 1, .notOp e, st, blk =>
+    match eval mode ms fuel e st blk with
+    | (.ok v, st1) => (.ok (.bool !v.truthy), st1)
+    | r => r
+  | fuel + 1, .caseWhen sub arms bodies, st, blk =>
+    match eval mode ms fuel sub st blk with
+    | (.ok v, st1) => caseO (caseSelect mode v arms) (fun i s => eval mode ms fuel (pickBody bodies i) s blk) st1
+    | r => r
 
 /-- 引数を左から順に評価する。 -/
 def evalArgs (mode : IntMode) (ms : Methods) : Nat → List Expr → St → (blk : Option Blk := none) → Outcome (List Value)
@@ -1274,6 +1329,9 @@ def Expr.hasIvarSet : Expr → Bool
   | .procLit _ _ _ body => body.hasIvarSet
   | .callProc _ args pe => Expr.hasIvarSetList args || pe.hasIvarSet
   | .sendProc r _ args pe => r.hasIvarSet || Expr.hasIvarSetList args || pe.hasIvarSet
+  | .andOp a b | .orOp a b => a.hasIvarSet || b.hasIvarSet
+  | .notOp e => e.hasIvarSet
+  | .caseWhen sub _ bodies => sub.hasIvarSet || Expr.hasIvarSetList bodies
 
 def Expr.hasIvarSetList : List Expr → Bool
   | [] => false
@@ -1344,6 +1402,9 @@ def Expr.hasWhile : Expr → Bool
   | .procLit _ _ _ _ => true
   | .callProc _ _ _ => true
   | .sendProc _ _ _ _ => true
+  | .andOp a b | .orOp a b => a.hasWhile || b.hasWhile
+  | .notOp e => e.hasWhile
+  | .caseWhen sub _ bodies => sub.hasWhile || Expr.hasWhileList bodies
 
 def Expr.hasWhileList : List Expr → Bool
   | [] => false

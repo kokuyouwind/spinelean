@@ -47,7 +47,7 @@ def «even?» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «even?_eq» (call : Callee) : denote call EvenOdd.«even?».body = «even?» call := by
-  simp only [EvenOdd.«even?», «even?», denote, denoteArgs, bind_assoc, pure_bind,
+  simp only [EvenOdd.«even?», «even?», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
     RubyM.ite_bind] <;> rfl
 
 /-- `def odd?(n)` を翻訳した Lean のコード（引数はローカル変数 `n`）。 -/
@@ -59,7 +59,7 @@ def «odd?» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «odd?_eq» (call : Callee) : denote call EvenOdd.«odd?».body = «odd?» call := by
-  simp only [EvenOdd.«odd?», «odd?», denote, denoteArgs, bind_assoc, pure_bind,
+  simp only [EvenOdd.«odd?», «odd?», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
     RubyM.ite_bind] <;> rfl
 
 end SpinelSem.FromRuby.EvenOdd.Code

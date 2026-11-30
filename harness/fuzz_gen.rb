@@ -36,6 +36,12 @@
 #   `(if f < 1.0e15 then (if f > -1.0e15 then (f).round else 0 end) else 0 end)` の形でだけ作る
 # - 段階9 で Float の `%`（右辺はリテラル）と `round(n)`（`[:send0, "round(3)", e]` の形）も作る。メソッドの引数と戻り値は Integer と真偽値のまま
 #
+# 段階10（docs/decisions/2026-12-01-logic-case.md）で、`&&`・`||`・`!`・複合代入・`case/when` も作る:
+#
+# - 真偽値の式 `(b && b)`・`(b || b)`・`(!b)` と、Integer の式 `(i && i)`・`(i || i)`（Integer はいつも truthy）
+# - Integer の式 `(case s when 1, 2 then e ... else e end)`（パターンは -2..5 の Integer のリテラル）
+# - 文 `x op= e`（op は + - * / %。トップレベルと each・times のブロックの本体の、外の Integer の変数）
+#
 # プログラムは小さな AST（配列）で持ち、shrink もこの AST の上で行う。
 # Ruby ソースへの変換は `render`。全部の部分式を括弧で囲み、優先順位に頼らない。
 
@@ -68,6 +74,8 @@ module Fuzz
   #   [:float, x] [:send0, name, e]（`(e).to_f` / `(e).round` など。段階6）
   #   [:jump, "next"|"break", c, e or nil]  … ブロックの本体の文 `next (e) if c`（段階7）
   #   [:block_given] [:kcall, recv, name, [args]]（ブロックなしの呼び出し。段階7）
+  #   [:and, a, b] [:or, a, b] [:not, a] [:case, s, [[n, ...], ...], [e, ...], else]（段階10）
+  #   [:opassign, name, op, e]                 … 文 `name op= e`（段階10）
   # メソッド: { name:, params: [..], ret: :int|:bool, rec:, body: [文..., 式] }
   # クラス: { name: "K", methods: [{ name:, params: ["p0"], ret: :int, rec: false, body: [文..., 式] }] }
   # プログラム: { methods: [...], klass: クラス or nil, stmts: [...] }
@@ -169,7 +177,10 @@ module Fuzz
       return block_stmt(ctx, klass) if @blocks && chance(0.6)
 
       r = @rng.rand
-      if r < 0.3
+      ints = vars(ctx, :int)
+      if !ints.empty? && r < 0.1
+        [:opassign, pick(ints), pick(ARITH), expr(:int, @max_depth - 1, ctx)]
+      elsif r < 0.3
         t = chance(0.8) ? :int : :bool
         t = :float if @floats && chance(0.5)
         name = "x#{scope.size}"
@@ -231,7 +242,12 @@ module Fuzz
       outer = vars(ctx, :int)
       body = Array.new(@rng.rand(1..2)) do
         e = expr(:int, @max_depth - 1, inner)
-        !outer.empty? && chance(0.6) ? [:assign, pick(outer), e] : [:puts, e]
+        if !outer.empty? && chance(0.6)
+          # 段階10: 外の変数への複合代入 `x op= e`
+          chance(0.3) ? [:opassign, pick(outer), pick(ARITH), e] : [:assign, pick(outer), e]
+        else
+          [:puts, e]
+        end
       end
       body.insert(@rng.rand(0..body.size), [:jump, pick(%w[next break]), expr(:bool, @max_depth - 1, inner), nil]) if chance(0.35)
       body
@@ -327,9 +343,11 @@ module Fuzz
         return chance(0.4) ? [:size, a] : [:index, a, expr(:int, d, ctx), @lens.fetch(a)]
       end
       case @rng.rand
-      when 0...0.5 then [:bin, pick(ARITH), expr(:int, d, ctx), expr(:int, d, ctx)]
-      when 0.5...0.6 then [:neg, expr(:int, d, ctx)]
-      when 0.6...0.75 then [:if, expr(:bool, d, ctx), expr(:int, d, ctx), expr(:int, d, ctx)]
+      when 0...0.45 then [:bin, pick(ARITH), expr(:int, d, ctx), expr(:int, d, ctx)]
+      when 0.45...0.55 then [:neg, expr(:int, d, ctx)]
+      when 0.55...0.68 then [:if, expr(:bool, d, ctx), expr(:int, d, ctx), expr(:int, d, ctx)]
+      when 0.68...0.72 then [pick(%i[and or]), expr(:int, d, ctx), expr(:int, d, ctx)] # 段階10
+      when 0.72...0.78 then case_expr(d, ctx) # 段階10
       else call_expr(:int, d, ctx) || leaf(:int, ctx)
       end
     end
@@ -342,11 +360,21 @@ module Fuzz
         return chance(0.3) ? [:bin, pick(CMP), b, a] : [:bin, pick(CMP), a, b]
       end
       case @rng.rand
-      when 0...0.55 then [:bin, pick(CMP), expr(:int, d, ctx), expr(:int, d, ctx)]
-      when 0.55...0.65 then [:bin, pick(%w[== !=]), expr(:bool, d, ctx), expr(:bool, d, ctx)]
-      when 0.65...0.8 then [:if, expr(:bool, d, ctx), expr(:bool, d, ctx), expr(:bool, d, ctx)]
+      when 0...0.45 then [:bin, pick(CMP), expr(:int, d, ctx), expr(:int, d, ctx)]
+      when 0.45...0.53 then [:bin, pick(%w[== !=]), expr(:bool, d, ctx), expr(:bool, d, ctx)]
+      when 0.53...0.65 then [:if, expr(:bool, d, ctx), expr(:bool, d, ctx), expr(:bool, d, ctx)]
+      when 0.65...0.77 then [pick(%i[and or]), expr(:bool, d, ctx), expr(:bool, d, ctx)] # 段階10
+      when 0.77...0.83 then [:not, expr(:bool, d, ctx)] # 段階10
       else call_expr(:bool, d, ctx) || leaf(:bool, ctx)
       end
+    end
+
+    # `case/when`（段階10）。主語の半分は `(e % 5)` にして、パターンに当たりやすくする
+    def case_expr(d, ctx)
+      sub = expr(:int, d, ctx)
+      sub = [:bin, "%", sub, [:int, 5]] if chance(0.5)
+      arms = Array.new(@rng.rand(1..3)) { Array.new(@rng.rand(1..3)) { @rng.rand(-2..5) } }
+      [:case, sub, arms, arms.map { expr(:int, d, ctx) }, expr(:int, d, ctx)]
     end
 
     def call_expr(t, d, ctx)
@@ -391,6 +419,12 @@ module Fuzz
     when :new then "#{e[1]}.new"
     when :yield then "yield(#{render_expr(e[1])})"
     when :block_given then "block_given?"
+    when :and then "(#{render_expr(e[1])} && #{render_expr(e[2])})"
+    when :or then "(#{render_expr(e[1])} || #{render_expr(e[2])})"
+    when :not then "(!#{render_expr(e[1])})"
+    when :case
+      whens = e[2].zip(e[3]).map { |ps, b| "when #{ps.join(', ')} then #{render_expr(b)}" }.join(" ")
+      "(case #{render_expr(e[1])} #{whens} else #{render_expr(e[4])} end)"
     when :kcall then "#{e[1]}.#{e[2]}(#{e[3].map { render_expr(_1) }.join(', ')})"
     when :bcall
       body = e[5].map { render_stmt(_1) }.join("; ")
@@ -402,6 +436,7 @@ module Fuzz
   def render_stmt(s, indent = "")
     case s[0]
     when :assign then "#{indent}#{s[1]} = #{render_expr(s[2])}"
+    when :opassign then "#{indent}#{s[1]} #{s[2]}= #{render_expr(s[3])}"
     when :puts then "#{indent}puts(#{render_expr(s[1])})"
     when :ifputs then "#{indent}if #{render_expr(s[1])}\n#{indent}  puts(#{render_expr(s[2])})\n#{indent}end"
     when :jump then "#{indent}#{s[1]}#{s[3] ? " (#{render_expr(s[3])})" : ''} if #{render_expr(s[2])}"

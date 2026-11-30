@@ -51,7 +51,7 @@ def «fizzbuzz» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «fizzbuzz_eq» (call : Callee) : denote call FizzBuzz.«fizzbuzz».body = «fizzbuzz» call := by
-  simp only [FizzBuzz.«fizzbuzz», «fizzbuzz», denote, denoteArgs, bind_assoc, pure_bind,
+  simp only [FizzBuzz.«fizzbuzz», «fizzbuzz», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
     RubyM.ite_bind] <;> rfl
 
 /-- `def fizzbuzz_upto(n)` を翻訳した Lean のコード（引数はローカル変数 `n`）。 -/
@@ -64,7 +64,7 @@ def «fizzbuzz_upto» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «fizzbuzz_upto_eq» (call : Callee) : denote call FizzBuzz.«fizzbuzz_upto».body = «fizzbuzz_upto» call := by
-  simp only [FizzBuzz.«fizzbuzz_upto», «fizzbuzz_upto», denote, denoteArgs, bind_assoc, pure_bind,
+  simp only [FizzBuzz.«fizzbuzz_upto», «fizzbuzz_upto», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
     RubyM.ite_bind] <;> rfl
 
 end SpinelSem.FromRuby.FizzBuzz.Code

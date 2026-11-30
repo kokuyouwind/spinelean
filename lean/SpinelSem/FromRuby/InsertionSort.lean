@@ -56,7 +56,7 @@ def «insert» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «insert_eq» (call : Callee) : denote call InsertionSort.«insert».body = «insert» call := by
-  simp only [InsertionSort.«insert», «insert», denote, denoteArgs, bind_assoc, pure_bind,
+  simp only [InsertionSort.«insert», «insert», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
     RubyM.ite_bind] <;> rfl
 
 /-- `def insertion_sort(a)` を翻訳した Lean のコード（引数はローカル変数 `a`）。 -/
@@ -70,7 +70,7 @@ def «insertion_sort» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «insertion_sort_eq» (call : Callee) : denote call InsertionSort.«insertion_sort».body = «insertion_sort» call := by
-  simp only [InsertionSort.«insertion_sort», «insertion_sort», denote, denoteArgs, bind_assoc, pure_bind,
+  simp only [InsertionSort.«insertion_sort», «insertion_sort», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
     RubyM.ite_bind] <;> rfl
 
 end SpinelSem.FromRuby.InsertionSort.Code

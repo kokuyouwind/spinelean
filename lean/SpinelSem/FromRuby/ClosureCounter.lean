@@ -58,7 +58,7 @@ def «make_counter» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «make_counter_eq» (call : Callee) : denote call ClosureCounter.«make_counter».body = «make_counter» call := by
-  simp only [ClosureCounter.«make_counter», «make_counter», denote, denoteArgs, bind_assoc, pure_bind,
+  simp only [ClosureCounter.«make_counter», «make_counter», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
     RubyM.ite_bind] <;> rfl
 
 /-- `def apply_each(xs, &f)` を翻訳した Lean のコード（引数はローカル変数 `xs`, `f`）。 -/
@@ -72,7 +72,7 @@ def «apply_each» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «apply_each_eq» (call : Callee) : denote call ClosureCounter.«apply_each».body = «apply_each» call := by
-  simp only [ClosureCounter.«apply_each», «apply_each», denote, denoteArgs, bind_assoc, pure_bind,
+  simp only [ClosureCounter.«apply_each», «apply_each», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
     RubyM.ite_bind] <;> rfl
 
 end SpinelSem.FromRuby.ClosureCounter.Code

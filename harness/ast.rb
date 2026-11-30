@@ -259,6 +259,14 @@ module SpinelAst
       tag = cell?(node.name.to_s, node.depth) ? "cassign" : "assign"
       { t: tag, name: node.name.to_s, value: expr(node.value) }
     when Prism::LambdaNode then proc_lit(node, true)
+    # 段階10（docs/decisions/2026-12-01-logic-case.md）: `&&`・`||`（`and`・`or`）と、複合代入
+    when Prism::AndNode then { t: "and", lhs: expr(node.left), rhs: expr(node.right) }
+    when Prism::OrNode then { t: "or", lhs: expr(node.left), rhs: expr(node.right) }
+    when Prism::LocalVariableOperatorWriteNode, Prism::LocalVariableOrWriteNode, Prism::LocalVariableAndWriteNode,
+         Prism::InstanceVariableOperatorWriteNode, Prism::InstanceVariableOrWriteNode, Prism::InstanceVariableAndWriteNode
+      var_op_write(node)
+    when Prism::IndexOperatorWriteNode, Prism::CallOperatorWriteNode then call_op_write(node)
+    when Prism::CaseNode then case_node(node)
     when Prism::ParenthesesNode then node.body.nil? ? { t: "nil" } : body(node.body)
     when Prism::StatementsNode then stmts(node.body)
     when Prism::IfNode then if_node(node)
@@ -300,6 +308,91 @@ module SpinelAst
         expr(e)
       } }
     else raise Unsupported, "#{node.class} (#{loc(node)})"
+    end
+  end
+
+  # --- 複合代入（段階10。docs/decisions/2026-12-01-logic-case.md） ---
+  #
+  # Ruby の定義どおりに読み替える（意味論に新しい形は足さない）:
+  #   x op= e  → x = x op e      x ||= e → x || (x = e)      x &&= e → x && (x = e)
+  # （ローカル変数とインスタンス変数。`x` の読み出しは1回で、副作用がない）
+  OP_ASSIGN = %w[+ - * / %].freeze
+
+  def op_assign_name(node)
+    op = node.binary_operator.to_s
+    raise Unsupported, "compound assignment #{op}= (#{loc(node)})" unless OP_ASSIGN.include?(op)
+    op
+  end
+
+  def var_op_write(node)
+    name = node.name.to_s
+    if node.class.name.include?("InstanceVariable")
+      raise Unsupported, "instance variable assignment outside an instance method (#{loc(node)})" unless @ctx
+      read = { t: "ivar", name: }
+      write = ->(v) { { t: "ivar_set", name:, value: v } }
+    else
+      cell = cell?(name, node.depth)
+      read = { t: cell ? "cvar" : "var", name: }
+      write = ->(v) { { t: cell ? "cassign" : "assign", name:, value: v } }
+    end
+    case node
+    when Prism::LocalVariableOperatorWriteNode, Prism::InstanceVariableOperatorWriteNode
+      write.({ t: "binop", op: op_assign_name(node), lhs: read, rhs: expr(node.value) })
+    when Prism::LocalVariableOrWriteNode, Prism::InstanceVariableOrWriteNode
+      { t: "or", lhs: read, rhs: write.(expr(node.value)) }
+    else
+      { t: "and", lhs: read, rhs: write.(expr(node.value)) }
+    end
+  end
+
+  # 何度評価しても同じで、副作用も例外もない式（ローカル変数の読み出しと self、Integer のリテラル）
+  def pure_operand?(node)
+    node.is_a?(Prism::LocalVariableReadNode) || node.is_a?(Prism::SelfNode) ||
+      (node.is_a?(Prism::IntegerNode) && node.value.between?(-(2**63), 2**63 - 1))
+  end
+
+  # `a[i] op= e` → `a[i] = a[i] op e`、`o.x op= e` → `o.x = o.x op e`。レシーバと添字が pure_operand? のときだけ
+  # （読み替えでレシーバと添字を2回評価しても、観測できる違いがないように）。値は代入した値（`[]=`・`x=` の値と同じ）
+  def call_op_write(node)
+    raise Unsupported, "safe navigation (#{loc(node)})" if node.safe_navigation?
+    raise Unsupported, "compound assignment with a receiver that is not a variable (#{loc(node)})" unless pure_operand?(node.receiver)
+    op = op_assign_name(node)
+    if node.is_a?(Prism::IndexOperatorWriteNode)
+      args = node.arguments&.arguments || []
+      raise Unsupported, "index compound assignment with #{args.size} indices (#{loc(node)})" unless args.size == 1
+      raise Unsupported, "index compound assignment with a block (#{loc(node)})" if node.block
+      raise Unsupported, "index compound assignment with an index that is not a variable (#{loc(node)})" unless pure_operand?(args[0])
+      cur = { t: "send", recv: expr(node.receiver), name: "[]", args: [expr(args[0])] }
+      { t: "send", recv: expr(node.receiver), name: "[]=", args: [expr(args[0]), { t: "binop", op:, lhs: cur, rhs: expr(node.value) }] }
+    else
+      reader = node.read_name.to_s
+      writer = node.write_name.to_s
+      raise Unsupported, "compound assignment to #{reader} (#{loc(node)})" unless @class_methods.include?(reader) && @class_methods.include?(writer)
+      recv = expr(node.receiver)
+      { t: "send", recv:, name: writer, args: [{ t: "binop", op:, lhs: { t: "send", recv:, name: reader, args: [] }, rhs: expr(node.value) }] }
+    end
+  end
+
+  # --- case/when（段階10） ---
+  #
+  # `case s when p, ... then b ... else e end`。パターンは Integer と String のリテラルだけ（`pat === v` が `pat == v` と同じもの）。
+  # bodies は when ごとの本体のあとに else の本体（なければ nil）を足した並び
+  def case_node(node)
+    raise Unsupported, "case without a subject (#{loc(node)})" if node.predicate.nil?
+    arms = node.conditions.map do |w|
+      raise Unsupported, "case/in (#{loc(w)})" unless w.is_a?(Prism::WhenNode)
+      w.conditions.map { |c| case_pat(c) }
+    end
+    bodies = node.conditions.map { |w| w.statements.nil? ? { t: "nil" } : body(w.statements) }
+    bodies << (node.else_clause.nil? ? { t: "nil" } : else_branch(node.else_clause))
+    { t: "case", subject: expr(node.predicate), arms:, bodies: }
+  end
+
+  def case_pat(node)
+    case node
+    when Prism::IntegerNode then { t: "int", v: node.value.to_s }
+    when Prism::StringNode then { t: "str", v: string_value(node) }
+    else raise Unsupported, "when pattern #{node.class} (#{loc(node)})"
     end
   end
 
@@ -493,6 +586,10 @@ module SpinelAst
     end
 
     recv = expr(node.receiver)
+    # `!e`・`not e`（段階10）。BasicObject#! で、BalasRuby のクラスは再定義できない
+    if name == "!" && args.empty?
+      return { t: "not", arg: recv }
+    end
     if BINOPS.include?(name) && args.size == 1
       { t: "binop", op: name, lhs: recv, rhs: args[0] }
     elsif name == "-@" && args.empty?

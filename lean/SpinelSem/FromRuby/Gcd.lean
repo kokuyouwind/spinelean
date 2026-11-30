@@ -39,7 +39,7 @@ def «gcd» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «gcd_eq» (call : Callee) : denote call Gcd.«gcd».body = «gcd» call := by
-  simp only [Gcd.«gcd», «gcd», denote, denoteArgs, bind_assoc, pure_bind,
+  simp only [Gcd.«gcd», «gcd», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
     RubyM.ite_bind] <;> rfl
 
 end SpinelSem.FromRuby.Gcd.Code

@@ -206,6 +206,32 @@ def callProcM (call : Callee) (f : String) (vs : List Value) (pv : Value) : Ruby
 def sendProcM (call : Callee) (v : Value) (f : String) (vs : List Value) (pv : Value) : RubyM Value := fun c st =>
   procDispatchO (fun g ws s => call g ws c s) v f vs pv st
 
+/-! ## `&&`・`||`・`!`・`case/when`（段階10。docs/decisions/2026-12-01-logic-case.md） -/
+
+/-- `a && b`: a が truthy なら b の値、そうでなければ a の値（b は実行しない）。 -/
+def andM (a b : RubyM Value) : RubyM Value := do
+  let v ← a
+  if v.truthy then b else pure v
+
+/-- `a || b`: a が truthy なら a の値（b は実行しない）、そうでなければ b の値。 -/
+def orM (a b : RubyM Value) : RubyM Value := do
+  let v ← a
+  if v.truthy then pure v else b
+
+/-- `!v`: truthy なら false、そうでなければ true。 -/
+def notM (v : Value) : RubyM Value := pure (.bool !v.truthy)
+
+/-- 本体の並びの i 番目（なければ nil）。 -/
+def pickM : List (RubyM Value) → Nat → RubyM Value
+  | [], _ => pure .nil
+  | b :: _, 0 => b
+  | _ :: bs, i + 1 => pickM bs i
+
+/-- `case v when ... end`: 上の when から順にパターンを `pat === v` で調べ（`caseSelect`）、最初に合った when の本体を実行する。
+`bodies` は when ごとの本体のあとに else の本体を足した並び。 -/
+def caseM (v : Value) (arms : List (List CasePat)) (bodies : List (RubyM Value)) : RubyM Value := fun c st =>
+  caseO (caseSelect c.mode v arms) (fun i s => pickM bodies i c s) st
+
 /-! ## 翻訳: Ruby の AST → RubyM の Lean のコード -/
 
 mutual
@@ -245,6 +271,10 @@ def denote (call : Callee) : Expr → RubyM Value
   | .procLit lam ps cs body => procM lam ps cs body
   | .callProc f args pe => do callProcM call f (← denoteArgs call args) (← denote call pe)
   | .sendProc r f args pe => do sendProcM call (← denote call r) f (← denoteArgs call args) (← denote call pe)
+  | .andOp a b => andM (denote call a) (denote call b)
+  | .orOp a b => orM (denote call a) (denote call b)
+  | .notOp e => do notM (← denote call e)
+  | .caseWhen sub arms bodies => do caseM (← denote call sub) arms (denoteList call bodies)
 
 /-- 引数を左から順に翻訳する。 -/
 def denoteArgs (call : Callee) : List Expr → RubyM (List Value)
@@ -253,6 +283,11 @@ def denoteArgs (call : Callee) : List Expr → RubyM (List Value)
     let v ← denote call a
     let vs ← denoteArgs call as
     pure (v :: vs)
+
+/-- `case/when` の本体の並びを翻訳する（実行はしない。段階10）。 -/
+def denoteList (call : Callee) : List Expr → List (RubyM Value)
+  | [] => []
+  | b :: bs => denote call b :: denoteList call bs
 end
 
 /-- メソッド表 `ms` の中のメソッドを呼ぶ（`invokeO` は `Eval.lean`）。 -/

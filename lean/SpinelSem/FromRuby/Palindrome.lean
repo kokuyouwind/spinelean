@@ -51,7 +51,7 @@ def «reverse» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «reverse_eq» (call : Callee) : denote call Palindrome.«reverse».body = «reverse» call := by
-  simp only [Palindrome.«reverse», «reverse», denote, denoteArgs, bind_assoc, pure_bind,
+  simp only [Palindrome.«reverse», «reverse», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
     RubyM.ite_bind] <;> rfl
 
 /-- `def palindrome?(s)` を翻訳した Lean のコード（引数はローカル変数 `s`）。 -/
@@ -60,7 +60,7 @@ def «palindrome?» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «palindrome?_eq» (call : Callee) : denote call Palindrome.«palindrome?».body = «palindrome?» call := by
-  simp only [Palindrome.«palindrome?», «palindrome?», denote, denoteArgs, bind_assoc, pure_bind,
+  simp only [Palindrome.«palindrome?», «palindrome?», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
     RubyM.ite_bind] <;> rfl
 
 end SpinelSem.FromRuby.Palindrome.Code

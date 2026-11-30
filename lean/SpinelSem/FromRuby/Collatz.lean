@@ -46,7 +46,7 @@ def «collatz_steps» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «collatz_steps_eq» (call : Callee) : denote call Collatz.«collatz_steps».body = «collatz_steps» call := by
-  simp only [Collatz.«collatz_steps», «collatz_steps», denote, denoteArgs, bind_assoc, pure_bind,
+  simp only [Collatz.«collatz_steps», «collatz_steps», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
     RubyM.ite_bind] <;> rfl
 
 end SpinelSem.FromRuby.Collatz.Code
