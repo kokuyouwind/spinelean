@@ -530,13 +530,14 @@ end
 
 /-! ## クラスの定義（段階3） -/
 
-/-- 識別子（英数字と `_`）。 -/
-def isIdentChars (s : String) : Bool := !s.isEmpty && s.all (fun c => c.isAlphanum || c == '_')
+/-- 識別子（英数字と `_`）。証明の中で `decide` が計算できるよう、文字のリストで書く。 -/
+def isIdentChars (cs : List Char) : Bool := !cs.isEmpty && cs.all (fun c => c.isAlphanum || c == '_')
 
 /-- BalasRuby のメソッド名: 小文字か `_` で始まる識別子で、末尾に `?` か `!` を1つ付けてよい。 -/
 def isMethodName (s : String) : Bool :=
-  let core := if s.endsWith "?" || s.endsWith "!" then String.ofList s.toList.dropLast else s
-  isIdentChars core && (match core.toList.head? with | some c => c.isLower || c == '_' | none => false)
+  let cs := s.toList
+  let core := if cs.getLast? = some '?' || cs.getLast? = some '!' then cs.dropLast else cs
+  isIdentChars core && (match core.head? with | some c => c.isLower || c == '_' | none => false)
 
 /-- クラスに定義させないメソッド名。Ruby が暗黙に呼ぶもの（変換 `to_str` / `coerce` など、`method_missing`、
 `respond_to?`）と、レシーバなしで書くと組み込みと区別できないもの（`puts` など）。 -/
@@ -561,7 +562,7 @@ def ClassMember.ok : ClassMember → Bool
 /-- 意味論が扱えるクラスの定義か: 大文字で始まる識別子の名前、組み込みのクラスでない、まだ定義されていない
 （再オープンでない）、メンバーの名前が BalasRuby のメソッド名。 -/
 def ClassDef.ok (ms : Methods) (cd : ClassDef) : Bool :=
-  isIdentChars cd.name && (match cd.name.toList.head? with | some c => c.isUpper | none => false) &&
+  isIdentChars cd.name.toList && (match cd.name.toList.head? with | some c => c.isUpper | none => false) &&
     !(reservedClassNames.contains cd.name) && (ms.find? (ctorName cd.name)).isNone &&
     cd.members.all ClassMember.ok
 

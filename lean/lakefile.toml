@@ -16,4 +16,4 @@ root = "SpinelRun"
 # spinel-sem（生成器）は SpinelSem だけに依存するので、生成物が壊れていても生成し直せるように別のライブラリにする
 [[lean_lib]]
 name = "SpinelSemRuby"
-roots = ["SpinelSem.RubyExamples", "SpinelSem.BalasExamples", "SpinelSem.StringExamples"]
+roots = ["SpinelSem.RubyExamples", "SpinelSem.BalasExamples", "SpinelSem.StringExamples", "SpinelSem.ObjectExamples"]
