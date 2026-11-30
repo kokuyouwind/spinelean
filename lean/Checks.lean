@@ -18,6 +18,8 @@ import SpinelSem
 -- 主要定理（Correct.lean の主張）
 #print axioms SpinelSem.DSL.gen_codegen_correct
 #print axioms SpinelSem.DSL.gen_codegen_exact
+#print axioms SpinelSem.DSL.codegen_correct
+#print axioms SpinelSem.DSL.codegen_exact
 #print axioms SpinelSem.DSL.codegen_correct_cruby
 #print axioms SpinelSem.DSL.codegen_correct_spinel
 #print axioms SpinelSem.DSL.RecFn.runProgram_correct
@@ -62,3 +64,17 @@ import SpinelSem
 #print axioms SpinelSem.DSL.Examples.fib_litsInRange
 #print axioms SpinelSem.DSL.Examples.fib_not_inRange
 #print axioms SpinelSem.DSL.Examples.fib_codegen_spinel_overflow
+
+-- RecFn の遅延版のモデル（RecLazy.lean）: 統一版と境界の定理の部品と例
+#print axioms SpinelSem.DSL.RecFn.denoteL_cruby
+#print axioms SpinelSem.DSL.RecFn.denoteL_mono
+#print axioms SpinelSem.DSL.RecFn.inRangeLazy_of_inRange
+#print axioms SpinelSem.DSL.RecFn.eval_bodyL
+#print axioms SpinelSem.DSL.RecFn.runProgram_correctL
+#print axioms SpinelSem.DSL.IExpr.evalL_toExpr
+#print axioms SpinelSem.DSL.IExpr.raiseL_toExpr
+#print axioms SpinelSem.DSL.RecFn.raise_body
+#print axioms SpinelSem.DSL.RecFn.runProgram_raisesL
+#print axioms SpinelSem.DSL.Examples.lazyRec_wf
+#print axioms SpinelSem.DSL.Examples.lazyRec_strict
+#print axioms SpinelSem.DSL.Examples.lazyRec_codegen_spinel

@@ -103,4 +103,28 @@ def GenCodegenExact : Prop :=
       (f.InRangeIn m xs → runProgram m fuel (f.program xs) = expected v) ∧
       (¬ f.InRangeIn m xs → IsRangeError (runProgram m fuel (f.program xs)))
 
+/-! ## モードを引数にした統一版（RecFn）
+
+GenFn と同じ形。`f.InRangeIn m n xs` は CRuby で常に真、Spinel で `InRangeLazy`
+（Ruby と同じ順で評価して途中の値が int64 に収まる）。`InRangeLazy` は上の `InRange` より弱いので、
+`CodegenCorrectCRuby` / `CodegenCorrectSpinel` はここから従う（docs/decisions/2026-11-30-recfn-lazy-range.md）。 -/
+
+/-- **統一版の主要定理（RecFn）**: よい形の `RecFn` から生成したプログラムを、モード `m` の範囲の制限に
+収まる入力で `m` の意味論で評価すると、モデルの値を出力して正常終了する。 -/
+def CodegenCorrect : Prop :=
+  ∀ (f : RecFn) (n : Nat) (xs : List Int) (m : IntMode),
+    f.WF → xs.length = f.params.length → f.InRangeIn m n xs →
+    ∃ N, ∀ fuel, N ≤ fuel →
+      runProgram m fuel (f.program n xs) = expected (f.denote n xs)
+
+/-- **統一版の境界の定理（RecFn）**: 入力と本体のリテラルが int64 に収まるとき、モード `m` の範囲の制限に
+収まるならモデルの値、収まらないなら `RangeError`。CRuby モードは常に前者、Spinel モードは `InRangeLazy` で分かれる。 -/
+def CodegenExact : Prop :=
+  ∀ (f : RecFn) (n : Nat) (xs : List Int) (m : IntMode),
+    f.WF → xs.length = f.params.length → f.LitsInRange →
+    inInt64 n = true → (∀ x ∈ xs, inInt64 x = true) →
+    ∃ N, ∀ fuel, N ≤ fuel →
+      (f.InRangeIn m n xs → runProgram m fuel (f.program n xs) = expected (f.denote n xs)) ∧
+      (¬ f.InRangeIn m n xs → IsRangeError (runProgram m fuel (f.program n xs)))
+
 end SpinelSem.DSL

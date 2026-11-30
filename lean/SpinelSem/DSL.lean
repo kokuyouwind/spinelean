@@ -181,4 +181,66 @@ def RecFn.WF (f : RecFn) : Prop :=
 
 instance (f : RecFn) : Decidable f.WF := by unfold RecFn.WF; infer_instance
 
+/-! ## Ruby と同じ順で評価する検査つきのモデル（遅延の再帰）
+
+`denoteChecked` は step の前に再帰呼び出しを先に（正格に）計算するので、`recur` が選ばれない分岐にあると、
+Ruby が実行しない再帰の途中で int64 を超えただけで `none` になる。`denoteL` は Ruby と同じく、
+`recur` を評価する位置でだけ再帰の値を計算する（`r` は遅延した値。`r () = none` は「再帰呼び出しを評価すると止まる」）。
+遅延にしてあるので、`#eval` でも Ruby が実行しない再帰は計算しない。
+（docs/decisions/2026-11-30-recfn-lazy-range.md） -/
+
+/-- 再帰呼び出しのない場所（base と再帰の引数）に渡す、再帰の値。 -/
+def noRec : Unit → Option Int := fun _ => none
+
+mutual
+def IExpr.denoteL (m : SpinelSem.IntMode) (ρ : Env) (r : Unit → Option Int) : IExpr → Option Int
+  | .lit n => chkM m n
+  | .var x => some (ρ.get x)
+  | .add a b => do chkM m ((← a.denoteL m ρ r) + (← b.denoteL m ρ r))
+  | .sub a b => do chkM m ((← a.denoteL m ρ r) - (← b.denoteL m ρ r))
+  | .mul a b => do chkM m ((← a.denoteL m ρ r) * (← b.denoteL m ρ r))
+  | .ite c t e => do if (← c.denoteL m ρ r) then t.denoteL m ρ r else e.denoteL m ρ r
+  | .recur => r ()
+
+def BExpr.denoteL (m : SpinelSem.IntMode) (ρ : Env) (r : Unit → Option Int) : BExpr → Option Bool
+  | .lt a b => do pure (decide ((← a.denoteL m ρ r) < (← b.denoteL m ρ r)))
+  | .le a b => do pure (decide ((← a.denoteL m ρ r) ≤ (← b.denoteL m ρ r)))
+  | .eq a b => do pure (decide ((← a.denoteL m ρ r) = (← b.denoteL m ρ r)))
+end
+
+/-- 遅延の再帰つきの関数のモデル。再帰呼び出し（引数の評価を含む）は step が `recur` を評価したときだけ効く。 -/
+def RecFn.denoteL (f : RecFn) (m : SpinelSem.IntMode) : Nat → List Int → Option Int
+  | 0, xs => f.base.denoteL m (f.env 0 xs) noRec
+  | k + 1, xs =>
+    let ρ := f.env (k + 1) xs
+    f.step.denoteL m ρ (fun _ => do let as ← f.recArgs.mapM (·.denoteL m ρ noRec); f.denoteL m k as)
+
+/-- Spinel モードの範囲の前提（遅延版）: 入力が int64 に収まり、Ruby と同じ順で評価したときに
+途中の値がすべて int64 に収まる。`InRange` より弱い（`RecFn.inRangeLazy_of_inRange`）。 -/
+def RecFn.InRangeLazy (f : RecFn) (n : Nat) (xs : List Int) : Prop :=
+  inInt64 n = true ∧ (∀ x ∈ xs, inInt64 x = true) ∧ (f.denoteL .spinel n xs).isSome = true
+
+/-- モードごとの範囲条件。CRuby モード（多倍長）には範囲の制限がないので常に成り立つ。
+Spinel モードでは `InRangeLazy`。 -/
+def RecFn.InRangeIn (f : RecFn) : SpinelSem.IntMode → Nat → List Int → Prop
+  | .cruby, _, _ => True
+  | .spinel, n, xs => f.InRangeLazy n xs
+
+mutual
+def IExpr.lits : IExpr → List Int
+  | .lit n => [n]
+  | .var _ | .recur => []
+  | .add a b | .sub a b | .mul a b => a.lits ++ b.lits
+  | .ite c t e => c.lits ++ t.lits ++ e.lits
+
+def BExpr.lits : BExpr → List Int
+  | .lt a b | .le a b | .eq a b => a.lits ++ b.lits
+end
+
+/-- 本体のリテラルがすべて int64 に収まる（収まらないリテラルは Spinel が Bignum にするのでモデル外）。 -/
+def RecFn.LitsInRange (f : RecFn) : Prop :=
+  ∀ n ∈ f.base.lits ++ f.step.lits ++ f.recArgs.flatMap IExpr.lits, inInt64 n = true
+
+instance (f : RecFn) : Decidable f.LitsInRange := by unfold RecFn.LitsInRange; infer_instance
+
 end SpinelSem.DSL
