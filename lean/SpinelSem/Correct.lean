@@ -4,7 +4,7 @@ import SpinelSem.GenCodegen
 namespace SpinelSem.DSL
 
 /-!
-# 生成器の正しさ（主張）
+# コード生成器の正しさ（主張）
 
 **主張は凍結扱い。** 変更するときは PR 説明に「定理の主張の変更」節を作り、人間の承認を待つ。
 
@@ -20,7 +20,7 @@ fuel は「十分大きければいくつでも」とする（ハーネスは十
 /-- 期待する実行結果: `denote` の値を1行出力して正常終了。 -/
 def expected (v : Int) : RunResult := { stdout := toString v ++ "\n", error := none }
 
-/-- **主要定理（CRuby モード）**: よい形の DSL 関数から生成したプログラムを、CRuby モードの意味論で
+/-- **主要定理（CRuby モード）**: 整形式の DSL 関数から生成したプログラムを、CRuby モードの意味論で
 評価すると、モデルの値を出力して正常終了する。 -/
 def CodegenCorrectCRuby : Prop :=
   ∀ (f : RecFn) (n : Nat) (xs : List Int),
@@ -44,7 +44,7 @@ def CodegenCorrectSpinel : Prop :=
 （docs/decisions/2026-11-29-general-recursion-dsl.md）。
 モデルが部分関数なので、「モデルが値 `v` を持つなら」（`f.Denotes xs v`）を前提に置く。 -/
 
-/-- **主要定理（GenFn、CRuby モード）**: よい形の `GenFn` のモデルが値 `v` を持つなら、生成したプログラムを
+/-- **主要定理（GenFn、CRuby モード）**: 整形式の `GenFn` のモデルが値 `v` を持つなら、生成したプログラムを
 CRuby モードの意味論で評価すると、`v` を出力して正常終了する。 -/
 def GenCodegenCorrectCRuby : Prop :=
   ∀ (f : GenFn) (xs : List Int) (v : Int),
@@ -62,7 +62,7 @@ def GenCodegenCorrectSpinel : Prop :=
 
 /-- **範囲外の定理（GenFn、Spinel モード）**: CRuby モードのモデルが値を持つのに、途中の値が int64 に
 収まらない（`InRange` でない）なら、Spinel モードの意味論では何も出力せずに `RangeError` で止まる。
-入力と本体のリテラルは int64 に収まることを仮定する（収まらないリテラルは Spinel が Bignum にするのでモデル外）。 -/
+入力と本体のリテラルは int64 に収まることを仮定する（収まらないリテラルは Spinel が Bignum にするので意味論の対象外）。 -/
 def GenCodegenRangeErrorSpinel : Prop :=
   ∀ (f : GenFn) (xs : List Int) (v : Int),
     f.WF → xs.length = f.params.length → f.LitsInRange → (∀ x ∈ xs, inInt64 x = true) →
@@ -81,7 +81,7 @@ def GenCodegenRangeErrorSpinel : Prop :=
 
 上の3つはここから従う（主張は弱めていない。docs/decisions/2026-11-30-unify-gen-theorems.md）。 -/
 
-/-- **統一版の主要定理（GenFn）**: よい形の `GenFn` のモデルが値 `v` を持ち、モード `m` の範囲の制限に
+/-- **統一版の主要定理（GenFn）**: 整形式の `GenFn` のモデルが値 `v` を持ち、モード `m` の範囲の制限に
 収まるなら、生成したプログラムを `m` の意味論で評価すると、`v` を出力して正常終了する。 -/
 def GenCodegenCorrect : Prop :=
   ∀ (f : GenFn) (xs : List Int) (v : Int) (m : IntMode),
@@ -109,7 +109,7 @@ GenFn と同じ形。`f.InRangeIn m n xs` は CRuby で常に真、Spinel で `I
 （Ruby と同じ順で評価して途中の値が int64 に収まる）。`InRangeLazy` は上の `InRange` より弱いので、
 `CodegenCorrectCRuby` / `CodegenCorrectSpinel` はここから従う（docs/decisions/2026-11-30-recfn-lazy-range.md）。 -/
 
-/-- **統一版の主要定理（RecFn）**: よい形の `RecFn` から生成したプログラムを、モード `m` の範囲の制限に
+/-- **統一版の主要定理（RecFn）**: 整形式の `RecFn` から生成したプログラムを、モード `m` の範囲の制限に
 収まる入力で `m` の意味論で評価すると、モデルの値を出力して正常終了する。 -/
 def CodegenCorrect : Prop :=
   ∀ (f : RecFn) (n : Nat) (xs : List Int) (m : IntMode),

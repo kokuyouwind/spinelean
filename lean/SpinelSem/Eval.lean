@@ -47,7 +47,7 @@ def Value.className : Value → String
 - `exc`: Ruby の例外（クラス名とメッセージ）
 - `outOfFuel`: fuel 切れ
 - `outOfModel`: このモードの意味論ではプログラムの挙動を定めない（推測で埋めない）。
-  例: Spinel は int64 を超える整数リテラルを Bignum にするが、このモデルは Bignum を持たない -/
+  例: Spinel は int64 を超える整数リテラルを Bignum にするが、この意味論は Bignum を持たない -/
 inductive Error where
   | exc : String → String → Error
   | outOfFuel : Error
@@ -67,7 +67,7 @@ def IntMode.check (mode : IntMode) (opName : String) (n : Int) : Except Error Va
     if inInt64 n then .ok (.int n)
     else .error (.exc "RangeError" s!"integer overflow in {opName}")
 
-/-- 整数リテラル。Spinel モードで int64 の範囲外ならモデルの外。 -/
+/-- 整数リテラル。Spinel モードで int64 の範囲外なら意味論の対象外。 -/
 def evalLit (mode : IntMode) (n : Int) : Except Error Value :=
   match mode with
   | .cruby => .ok (.int n)

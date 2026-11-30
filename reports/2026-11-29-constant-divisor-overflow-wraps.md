@@ -1,9 +1,9 @@
 # 下書き: `/` `%` の右辺の定数式があふれると、RangeError にならずにラップアラウンドする
 
 > このファイルは matz/spinel への報告候補の**下書き**です（未提出。提出するかどうかは人間が判断する）。
-> 見つけ方: `harness/fuzz.rb`（seed 2 の 110 番と 220 番を縮小）。ファザーは
+> 見つけ方: `harness/fuzz.rb`（seed 2 の 110 番と 220 番を縮小）。ランダム差分テストは
 > `Fuzz::KNOWN_BUGS` の `const-divisor-wraps` として、この挙動で説明できる不一致を自動で分類する。
-> 回帰用の再現: `corpus/spinel_bug_const_divisor.rb`
+> 回帰用の再現: `tests/programs/spinel_bug_const_divisor.rb`
 
 ---
 

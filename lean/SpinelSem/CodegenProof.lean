@@ -6,7 +6,7 @@ namespace SpinelSem.DSL
 open SpinelSem (IntMode Methods St eval evalArgs evalLit evalBinOp intBinOp liftE inInt64 Value)
 
 /-!
-# 生成器の正しさの証明（関数・プログラムのレベル）
+# コード生成器の正しさの証明（関数・プログラムのレベル）
 
 `CodegenLemmas.lean` の式のレベルの補題を、n についての帰納法で再帰呼び出しまで広げる。
 -/

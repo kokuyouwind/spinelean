@@ -1,8 +1,8 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 
-# corpus/*.rb を CRuby・Spinel・Lean の意味論（CRuby モード / Spinel モード）で実行し、
-# stdout / 終了ステータス / 例外クラスを比較する（3者比較）。
+# tests/programs/*.rb を CRuby・Spinel・Lean の意味論（CRuby モード / Spinel モード）で実行し、
+# stdout / 終了ステータス / 例外クラスを比較する（CRuby・Spinel・意味論の差分テスト）。
 #
 # 比較するのは次の3組:
 #   - CRuby  vs Lean(cruby)  … 常に一致しなければならない
@@ -23,7 +23,7 @@ def annotation(src, key)
 end
 
 FileUtils.mkdir_p(BUILD)
-files = ARGV.empty? ? Dir[File.join(ROOT, "corpus", "*.rb")].sort : ARGV
+files = ARGV.empty? ? Dir[File.join(ROOT, "tests", "programs", "*.rb")].sort : ARGV
 counts = Hash.new(0)
 failed = false
 

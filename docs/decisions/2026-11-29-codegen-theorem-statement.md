@@ -1,4 +1,4 @@
-# 2026-11-29 生成器の正しさの定理: 主張（凍結）
+# 2026-11-29 コード生成器の正しさの定理: 主張（凍結）
 
 `lean/SpinelSem/Correct.lean` に、主張を `Prop` の定義として置いた。
 両方とも `lean/SpinelSem/CodegenProof.lean` で証明済み（`codegen_correct_cruby` / `codegen_correct_spinel`。
@@ -21,7 +21,7 @@ end
 - 式 `IExpr`: 整数リテラル、変数、`+ - *`、`if`（条件は `< <= ==`）、`recur`
 - モデルの意味 `RecFn.denote : Nat → List Int → Int`（n についての構造的再帰。Lean の普通の関数）
 - 例（`Examples.lean`）: `fact`、`fib_acc`、`alt_squares`。`fact.denote n [] = factSpec n` も証明済み
-- よい形の条件 `RecFn.WF`（名前が Ruby の識別子として正しく重ならない、使う変数が引数にある、
+- 整形式の条件 `RecFn.WF`（名前が Ruby の識別子として正しく重ならない、使う変数が引数にある、
   `recur` は step にだけ現れる、recArgs の数が合う）。具体的な関数では `decide +kernel` で確かめる
 
 ## 主張
