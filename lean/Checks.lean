@@ -6,6 +6,7 @@ import SpinelSem.ObjectExamples
 import SpinelSem.HeapExamples
 import SpinelSem.YieldExamples
 import SpinelSem.FloatExamples
+import SpinelSem.BlockCtlExamples
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -454,3 +455,41 @@ import SpinelSem.FloatExamples
 #print axioms SpinelSem.FloatEx.variance_call
 #print axioms SpinelSem.FloatEx.newton_sqrt_rb_program
 #print axioms SpinelSem.FloatEx.stats_rb_program
+-- 段階7: block_given?・next・break・トップレベルのメソッドへのブロック（docs/decisions/2026-11-30-block-control.md）
+#print axioms SpinelSem.handleO_ok
+#print axioms SpinelSem.handleO_next
+#print axioms SpinelSem.handleO_brk
+#print axioms SpinelSem.catchBrkO_ok
+#print axioms SpinelSem.catchBrkO_brk
+#print axioms SpinelSem.handleO_congr
+#print axioms SpinelSem.handleO_eventually
+#print axioms SpinelSem.catchBrkO_congr
+#print axioms SpinelSem.catchBrkO_eventually
+#print axioms SpinelSem.conv_of_callBlockO
+#print axioms SpinelSem.eval_next
+#print axioms SpinelSem.eval_brk
+#print axioms SpinelSem.eval_callBlock
+#print axioms SpinelSem.denote_callBlock
+#print axioms SpinelSem.handleO_error_other
+#print axioms SpinelSem.blockGivenM_run
+#print axioms SpinelSem.nextM_run
+#print axioms SpinelSem.breakM_run
+#print axioms SpinelSem.callBlockM_run
+#print axioms SpinelSem.callBlockO_brkOut
+#print axioms SpinelSem.yieldBlkO_brk
+#print axioms SpinelSem.yieldBlkO_ok
+#print axioms SpinelSem.table_block_call_error
+#print axioms SpinelSem.whileLoop_of_inv'
+#print axioms SpinelSem.whileM_of_inv'
+#print axioms SpinelSem.fits_nat_le
+#print axioms SpinelSem.BlockCtl.each_below_run
+#print axioms SpinelSem.BlockCtl.ioBlk_body
+#print axioms SpinelSem.BlockCtl.index_of_spec
+#print axioms SpinelSem.BlockCtl.index_of_found
+#print axioms SpinelSem.BlockCtl.index_of_missing
+#print axioms SpinelSem.BlockCtl.psum_succ
+#print axioms SpinelSem.BlockCtl.sum_below_block
+#print axioms SpinelSem.BlockCtl.sum_below_plain
+#print axioms SpinelSem.BlockCtl.psum_id_two
+#print axioms SpinelSem.BlockCtl.odd_sum_spec
+#print axioms SpinelSem.BlockCtl.search_break_rb_program
