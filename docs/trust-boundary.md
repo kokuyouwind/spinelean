@@ -53,7 +53,7 @@
 境界の定理が偽になるので、Ruby と同じ評価順の `InRangeLazy` を使う（`docs/decisions/2026-11-30-recfn-lazy-range.md`）。
 
 持ち上げの2本（`LiftMethodCorrect` / `LiftProgramCorrect`）は 2026-11-30 に足した（`docs/decisions/2026-11-30-ruby-lift.md`）。
-中身は `GenCodegenCorrect` の言い直しで、既存の主張は変えていない。
+中身は `GenCodegenCorrect` の言い直しで、既存の主張は変えていない。この2本も凍結済み（2026-11-30 黒曜さん承認）。
 
 `GenFn` のモデル（`GenFn.denoteM`）は深さの上限つきの部分関数で、DSL の小さなインタプリタ。
 モデルそのものが意図どおりかは、具体的な関数ごとに素朴な Lean の関数との一致を証明して確かめる（今は fib と gcd）。
