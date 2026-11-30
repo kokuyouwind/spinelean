@@ -12,6 +12,8 @@ module SpinelAst
   class Unsupported < StandardError; end
 
   BINOPS = %w[+ - * / % < <= > >= == !=].freeze
+  # レシーバつきで読む組み込みメソッド（段階2。docs/decisions/2026-11-30-string.md）
+  SENDS = %w[length [] to_s to_i].freeze
 
   module_function
 
@@ -77,7 +79,26 @@ module SpinelAst
       # `begin ... end while c`（本体を先に1回実行する形）は意味が違うので入れない
       raise Unsupported, "begin/end while (#{loc(node)})" if node.begin_modifier?
       { t: "while", cond: expr(node.predicate), body: body(node.statements) }
+    when Prism::StringNode then { t: "str", v: string_value(node) }
+    when Prism::InterpolatedStringNode
+      { t: "interp", parts: node.parts.map { |part| interp_part(part) } }
     else raise Unsupported, "#{node.class} (#{loc(node)})"
+    end
+  end
+
+  # 意味論が扱う文字列は ASCII（0〜127）だけ。エスケープを展開した後のバイト列で確かめる
+  def string_value(node)
+    bytes = node.unescaped.b
+    raise Unsupported, "non-ASCII string (#{loc(node)})" unless bytes.each_byte.all? { |b| b < 128 }
+    bytes.force_encoding(Encoding::UTF_8)
+  end
+
+  def interp_part(part)
+    case part
+    when Prism::StringNode then { t: "str", v: string_value(part) }
+    when Prism::InterpolatedStringNode then expr(part) # 隣り合うリテラルの連結 "a" "#{b}"
+    when Prism::EmbeddedStatementsNode then part.statements.nil? ? { t: "nil" } : body(part.statements)
+    else raise Unsupported, "interpolation part #{part.class} (#{loc(part)})"
     end
   end
 
@@ -113,6 +134,8 @@ module SpinelAst
       { t: "binop", op: name, lhs: recv, rhs: args[0] }
     elsif name == "-@" && args.empty?
       { t: "neg", arg: recv }
+    elsif SENDS.include?(name)
+      { t: "send", recv: recv, name: name, args: args }
     else
       raise Unsupported, "method call #{name} with receiver (#{loc(node)})"
     end

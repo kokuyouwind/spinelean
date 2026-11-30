@@ -305,7 +305,7 @@ theorem RecFn.runProgram_correct (f : RecFn) (hwf : f.WF) (m : IntMode) (n : Nat
   rw [SpinelSem.runProgram_of_noWhile (f.program_noWhile n xs)]
   simp only [RecFn.program, SpinelSem.runTop, eval, List.map_cons]
   rw [hNp j (by omega)]
-  simp [expected, SpinelSem.St.stdout, Value.toS, st0]
+  simp [expected, SpinelSem.St.stdout, st0]
 
 /-! 主要定理（統一版 `codegen_correct` と、その系 `codegen_correct_cruby` / `codegen_correct_spinel`）は
 `RecLazy.lean`。 -/

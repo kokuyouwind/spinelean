@@ -101,8 +101,18 @@ def neg (a : Value) : RubyM Value := fun c st => liftE st (evalNeg c.mode a)
 
 /-- `puts(v1, ...)`。値は nil。 -/
 def puts (vs : List Value) : RubyM Value := fun _ st =>
-  let lines := if vs.isEmpty then [""] else vs.map Value.toS
+  let lines := if vs.isEmpty then [""] else vs.map Value.putsLine
   (.ok .nil, { st with out := lines.reverse ++ st.out })
+
+/-- 文字列リテラル（ASCII でなければ意味論の対象外）。段階2 -/
+def strLit (s : String) : RubyM Value := fun _ st => liftE st (evalStr s)
+
+/-- 式展開 `"…#{v}…"`。部分の値の `to_s` をつなぐ。段階2 -/
+def interp (vs : List Value) : RubyM Value := fun _ st => (.ok (.str (interpStr vs)), st)
+
+/-- 組み込みメソッドの呼び出し `v.name(vs)`（`length`、`[]`、`to_s`、`to_i`）。段階2 -/
+def send (v : Value) (name : String) (vs : List Value) : RubyM Value := fun c st =>
+  liftE st (evalSend c.mode v name vs)
 
 /-- while の繰り返し。`i` 回まで繰り返し、尽きたら fuel 切れ。 -/
 def whileLoop (cond body : RubyM Value) (c : Ctx) : Nat → St → Outcome Value
@@ -140,6 +150,9 @@ def denote (call : Callee) : Expr → RubyM Value
   | .call f args => do call f (← denoteArgs call args)
   | .puts args => do puts (← denoteArgs call args)
   | .whileLoop c b => whileM (denote call c) (denote call b)
+  | .str s => strLit s
+  | .interp parts => do interp (← denoteArgs call parts)
+  | .send r f args => do send (← denote call r) f (← denoteArgs call args)
 
 /-- 引数を左から順に翻訳する。 -/
 def denoteArgs (call : Callee) : List Expr → RubyM (List Value)

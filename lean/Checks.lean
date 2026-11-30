@@ -1,6 +1,7 @@
 import SpinelSem
 import SpinelSem.RubyExamples
 import SpinelSem.BalasExamples
+import SpinelSem.StringExamples
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -170,3 +171,49 @@ import SpinelSem.BalasExamples
 #print axioms SpinelSem.Balas.collatz_call
 #print axioms SpinelSem.Balas.collatz_rb
 #print axioms SpinelSem.Balas.collatz_rb_program
+
+-- 段階2: String の補題（StringLemmas.lean、RubyMLemmas.lean の simp の集合 rubym）
+#print axioms SpinelSem.fits_iff
+#print axioms SpinelSem.Env.lookup_cons
+#print axioms SpinelSem.RubyM.ite_run
+#print axioms SpinelSem.evalStr_of_ascii
+#print axioms SpinelSem.strLit_run
+#print axioms SpinelSem.evalBinOp_eq_str
+#print axioms SpinelSem.evalBinOp_ne_str
+#print axioms SpinelSem.putsLine_str
+#print axioms SpinelSem.evalBinOp_mod_nat
+#print axioms SpinelSem.evalBinOp_div_nat
+#print axioms SpinelSem.strIndex_of_lt
+#print axioms SpinelSem.isDigit_toNat
+#print axioms SpinelSem.putsLine_toString_nat
+#print axioms SpinelSem.isAscii_toString_nat
+#print axioms SpinelSem.readDec_digits
+#print axioms SpinelSem.strToI_toString_nat
+#print axioms SpinelSem.callProgram_correct
+#print axioms SpinelSem.denoteTop_callsE
+#print axioms SpinelSem.callsProgramE_correct
+#print axioms SpinelSem.denoteArgs_str
+#print axioms SpinelSem.FromRuby.FizzBuzz.Code.«fizzbuzz_eq»
+#print axioms SpinelSem.FromRuby.FizzBuzz.Code.«fizzbuzz_upto_eq»
+#print axioms SpinelSem.FromRuby.DigitsStr.Code.«digits_str_eq»
+#print axioms SpinelSem.FromRuby.Palindrome.Code.«reverse_eq»
+#print axioms SpinelSem.FromRuby.Palindrome.Code.«palindrome?_eq»
+
+-- 段階2: String を使う Ruby のプログラムの定理（StringExamples.lean）
+#print axioms SpinelSem.Balas.putsLine_fizzSpec
+#print axioms SpinelSem.Balas.fizzbuzz_call
+#print axioms SpinelSem.Balas.fizzbuzz_upto_body
+#print axioms SpinelSem.Balas.fizzbuzz_upto_call
+#print axioms SpinelSem.Balas.fizzbuzz_rb
+#print axioms SpinelSem.Balas.fizzbuzz_program_eq
+#print axioms SpinelSem.Balas.fizzbuzz_rb_program
+#print axioms SpinelSem.Balas.digits_call
+#print axioms SpinelSem.Balas.digits_str_rb
+#print axioms SpinelSem.Balas.reverse_body
+#print axioms SpinelSem.Balas.reverse_call
+#print axioms SpinelSem.Balas.palindrome_call
+#print axioms SpinelSem.Balas.palindrome_rb
+#print axioms SpinelSem.Balas.reverse_rb
+#print axioms SpinelSem.Balas.palindrome_program_eq
+#print axioms SpinelSem.Balas.palindrome_rb_program
+#print axioms SpinelSem.Balas.to_s_to_i_rb

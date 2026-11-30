@@ -168,7 +168,7 @@ theorem GenFn.puts_call_evals (f : GenFn) (hwf : f.WF) (m : IntMode) (xs : List 
   obtain ⟨j, rfl⟩ : ∃ j, fuel = j + 1 := ⟨fuel - 1, by omega⟩
   simp only [eval]
   rw [hNp j (by omega)]
-  simp [Value.toS]
+  simp
 
 /-- 1回の呼び出しが評価できる条件（引数の数・引数がモードの範囲内・モデルの値）。 -/
 def GenFn.CallOK (f : GenFn) (m : IntMode) (xs : List Int) (v : Int) : Prop :=

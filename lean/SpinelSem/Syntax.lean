@@ -6,6 +6,7 @@ namespace SpinelSem
 最小の関数型サブセット（docs/decisions/2026-11-29-minimal-subset.md）:
 Integer・true/false・nil・ローカル変数・if・メソッド定義と再帰呼び出し・`puts`。
 段階1（docs/decisions/2026-11-30-while.md）で `while` を足した。
+段階2（docs/decisions/2026-11-30-string.md）で不変な String（リテラル・式展開・組み込みメソッドの呼び出し）を足した。
 
 Ruby の演算子はすべてメソッド呼び出しだが、このサブセットでは組み込みの二項演算として扱う
 （ユーザーが Integer#+ などを再定義することはサブセットに含めない）。
@@ -50,6 +51,14 @@ inductive Expr where
   | puts : List Expr → Expr
   /-- `while c do body end`。値は nil（docs/decisions/2026-11-30-while.md） -/
   | whileLoop : Expr → Expr → Expr
+  /-- 文字列リテラル（式展開なし。Prism の StringNode）。段階2 -/
+  | str : String → Expr
+  /-- 式展開つきの文字列 `"a#{e}b"`（Prism の InterpolatedStringNode）。部分を左から評価し、`to_s` をつなぐ。
+  リテラルの部分は `.str` になる。段階2 -/
+  | interp : List Expr → Expr
+  /-- レシーバつきの組み込みメソッドの呼び出し `recv.name(args)`（段階2: `length`、`[]`、`to_s`、`to_i`）。
+  レシーバ、引数の順に左から評価する -/
+  | send : Expr → String → List Expr → Expr
   deriving Repr, Inhabited
 
 /-- トップレベルで定義するメソッド。 -/

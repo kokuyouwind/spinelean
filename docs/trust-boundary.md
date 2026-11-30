@@ -57,6 +57,14 @@
 | **`Balas.collatz_rb` / `collatz_rb_program`** | collatz.rb の `collatz(n)` は、`CollatzSteps B n K`（n から 1 まで K 手、途中の値は B 以下）なら K を出力する（Spinel モードでは `3B + 1` と K が int64 に収まること）。停止は前提に置く |
 | **`Balas.even_rb` / `evenOdd_rb_program`** | even_odd.rb の相互再帰 `even?` / `odd?`。int64 に収まる非負の n で `even?(n)` は「n が偶数か」を出力する |
 
+| `strToI_toString_nat` | 段階2（不変な String、`docs/decisions/2026-11-30-string.md`）。0 以上の n の `to_s` を `String#to_i` で読むと n（Spinel モードは int64 に収まるとき） |
+| `putsLine_toString_nat` / `isAscii_toString_nat` / `strIndex_of_lt` / `evalBinOp_mod_nat` / `evalBinOp_div_nat` ほか | String を使う仕様の証明の補題（`StringLemmas.lean`）。simp の集合 `rubym`（`SimpAttr.lean`）に入れる |
+| `callProgram_correct` / `callsProgramE_correct` | 「`def` の列と、出力をするメソッドの呼び出し1つ」「`def` の列と、引数が文字列リテラルなどの `puts f(...)` の列」のプログラムの実行結果を、一般の定理から出す |
+| **`Balas.fizzbuzz_rb` / `fizzbuzz_rb_program`** | fizzbuzz.rb の `fizzbuzz_upto(n)` は 1〜n の FizzBuzz（`fizzSpec`）を1行ずつ出力して正常終了する（CRuby モードではどんな n でも、Spinel モードは n + 1 ≤ int64Max）。fizzbuzz.rb そのものは 1〜20 の出力 |
+| **`Balas.digits_str_rb`** | digits_str.rb の再帰の `digits_str(n)` は、0 以上の n（Spinel モードは int64 に収まる）で `n.to_s` と同じ文字列を出力する |
+| **`Balas.reverse_rb` / `palindrome_rb` / `palindrome_rb_program`** | palindrome.rb の `reverse(s)` は s を逆にした文字列を返し（改行で始まらない ASCII の s で、そのまま出力）、`palindrome?(s)` は「逆にしても同じか」を出力する |
+| **`Balas.to_s_to_i_rb`** | `puts n.to_s.to_i` は 0 以上の n を出力する |
+
 主張は `Correct.lean`（`docs/decisions/2026-11-29-codegen-theorem-statement.md`、
 `docs/decisions/2026-11-29-general-recursion-dsl.md`）。`RecFn` の2本と `GenFn` の3本（範囲外の定理を含む）は凍結済み（`docs/decisions/2026-11-29-freeze-gen-theorems.md`）。
 統一版の2本（`GenCodegenCorrect` / `GenCodegenExact`）は、この3本を弱めずに含む形で 2026-11-30 に足した（`docs/decisions/2026-11-30-unify-gen-theorems.md`）。
@@ -65,6 +73,9 @@
 
 持ち上げの2本（`LiftMethodCorrect` / `LiftProgramCorrect`）は 2026-11-30 に足した（`docs/decisions/2026-11-30-ruby-lift.md`）。
 中身は `GenCodegenCorrect` の言い直しで、既存の主張は変えていない。この2本も凍結済み（2026-11-30 黒曜さん承認）。
+
+段階2（2026-11-30、`docs/decisions/2026-11-30-string.md`）で `Value` と `Expr` に String の構成子を足した。`Correct.lean` の主張の文面は
+変えていないが、全称の主張（`DenoteCorrect` など）はより多くのプログラムについて述べるようになった（強めの方向）。既存の構成子の振る舞いは変えていない。
 
 `DenoteCorrect` / `RunDenoteCorrect` は 2026-11-30 に足した新しい主張（`docs/decisions/2026-11-30-rubym.md`）。既存の主張は変えていない。
 `runProgram` の定義に Spinel の昇格の後処理を足したが、`while` を含まないプログラムでは何もしない（`runProgram_of_noWhile`）ので、
@@ -101,13 +112,26 @@
   （`spinelPromotion`）。どの変数が昇格するかは Spinel の静的解析しだいなので、意味論では真似ない。
   `while` を含まないプログラムでは昇格は起きないことを確かめたが、証明やテストで保証しているわけではない
 
+### 意味論の String（docs/decisions/2026-11-30-string.md）
+
+- 不変で ASCII だけ。ASCII でない文字列リテラルは `ast.rb` が読まず、意味論も `outOfModel`
+- 入れたのは リテラル、式展開、`+`（連結）、`==` / `!=`、`length`、`[]`（Integer 1つ）、`Integer#to_s`、`String#to_i`（10進）。
+  Ruby にあっても範囲外の組（`String#*`、比較、`nil.to_s`、`s[i, n]` など）は `outOfModel`
+- `puts` は改行で終わる文字列に改行を足さない（`Value.putsLine`）
+- **`String#to_i` の Spinel モードの対象外**: `0d` / `0D` の接頭辞（CRuby は10進の接頭辞として読み、Spinel は 0）。
+  int64 を超える値は、Spinel と同じく Spinel モードで `RangeError`
+- テストプログラム: `string_basic.rb`、`string_to_i.rb`、`string_type_error.rb`、`string_int_type_error.rb`、`string_nil_index.rb` と
+  目標プログラム `fizzbuzz.rb`、`digits_str.rb`、`palindrome.rb`
+
 ### 既知の差分・意味論の対象外（注釈つきで分類）
 
 | 注釈 | 内容 | テストプログラム |
 | --- | --- | --- |
 | `# known-diff: spinel-int64-overflow` | CRuby と Spinel の差分。Spinel は int64 を超えると `RangeError` で exit 1。Lean の Spinel モードはこれを再現する | `fib_acc_92.rb`, `fact_25.rb`, `overflow_after_output.rb`, `div_overflow.rb` |
+| `# known-diff: spinel-to_i-overflow` | `String#to_i` の結果が int64 を超えると、Spinel は `RangeError`（CRuby は多倍長）。Lean の Spinel モードはこれを再現する | `string_to_i_overflow.rb` |
+| `# known-diff: spinel-to_i-0d-prefix` | `"0d12".to_i` は CRuby で 12、Spinel で 0。Lean の Spinel モードは対象外（`lean-out-of-model: spinel` も併記） | `string_to_i_0d.rb` |
 | `# lean-out-of-model: spinel` | Lean の Spinel モードでは挙動を定めない | `big_literal.rb`, `while_promote.rb`（Spinel は昇格して CRuby と同じ値）, `while_overflow.rb`（昇格しない形。Spinel は `RangeError` なので `known-diff` も併記） |
-| `# spinel-bug: <reports/ の下書き>` | 見つけた Spinel のバグの回帰用。Spinel が Lean(spinel) とも CRuby とも違うことを期待する（直ったら STALE） | `spinel_bug_call_arg_order.rb`, `spinel_bug_const_divisor.rb` |
+| `# spinel-bug: <reports/ の下書き>` | 見つけた Spinel のバグの回帰用。Spinel が Lean(spinel) とも CRuby とも違うことを期待する（直ったら STALE） | `spinel_bug_call_arg_order.rb`, `spinel_bug_const_divisor.rb`, `spinel_bug_empty_interp.rb`（空の式展開でコンパイラが異常終了） |
 
 期待した差分が消えたら `STALE` として失敗するので、注釈の消し忘れも検出できる。
 
@@ -116,7 +140,8 @@
 - **Lean 4.36.0 のカーネルと標準ライブラリ**（`lean/lean-toolchain` で固定）
 - **CRuby 4.0.4 / Spinel 2026.10.25（2814693f6）** を差分テストの基準にしている。意味論の正しさの根拠はこの二つとの一致
 - **Ruby ソース → 意味論の AST の変換**（2026-11-30 から本命の定理の信頼する基盤。`docs/decisions/2026-11-30-ruby-lift.md`）:
-  Prism 1.8.1（CRuby 4.0.4 同梱）、`harness/ast.rb`（Prism → JSON）、`SpinelRun.decodeProgram`（JSON → AST）、
+  Prism 1.8.1（CRuby 4.0.4 同梱）、`harness/ast.rb`（Prism → JSON。段階2から文字列リテラルのエスケープの展開（Prism の `unescaped`）と
+  JSON の文字列の読み書きも含む）、`SpinelRun.decodeProgram`（JSON → AST）、
   `spinel-sem lean-src`（AST → `lean/SpinelSem/FromRuby/*.lean` のソース）。
   `fib_rb_*` / `gcd_rb_*` / `Balas.*_rb` の定理は「生成した Lean の AST」についての定理なので、ここが間違うと別のプログラムについて述べていることになる。
   サブセット外の構文は `Unsupported` にするが、変換そのものの正しさは差分テスト（同じ JSON の読み込みを通した AST を CRuby / Spinel と突き合わせる）

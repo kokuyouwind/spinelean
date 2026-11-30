@@ -204,7 +204,7 @@ theorem GenFn.runProgram_correct (f : GenFn) (hwf : f.WF) (m : IntMode) (xs : Li
   rw [SpinelSem.runProgram_of_noWhile (f.program_noWhile xs)]
   simp only [GenFn.program, SpinelSem.runTop, eval]
   rw [hNp j (by omega)]
-  simp [expected, SpinelSem.St.stdout, Value.toS, st0]
+  simp [expected, SpinelSem.St.stdout, st0]
 
 /-! ## モデルの単調性 -/
 

@@ -139,6 +139,20 @@ theorem eval_while (c b : Expr) :
     · rcases eval mode ms F b st1 with ⟨_ | _, _⟩ <;> rfl
     · rfl
 
+theorem eval_interp (parts : List Expr) :
+    eval mode ms (F + 1) (.interp parts) st =
+      bindO (evalArgs mode ms F parts st) (fun vs st1 => interp vs ⟨mode, 0⟩ st1) := by
+  simp only [eval]; rcases evalArgs mode ms F parts st with ⟨_ | _, _⟩ <;> rfl
+
+theorem eval_send (r : Expr) (f : String) (args : List Expr) :
+    eval mode ms (F + 1) (.send r f args) st =
+      bindO (eval mode ms F r st) (fun v st1 =>
+        bindO (evalArgs mode ms F args st1) (fun vs st2 => liftE st2 (evalSend mode v f vs))) := by
+  simp only [eval]
+  rcases eval mode ms F r st with ⟨_ | _, st1⟩
+  · rfl
+  · simp only [bindO_ok]; rcases evalArgs mode ms F args st1 with ⟨_ | _, _⟩ <;> rfl
+
 theorem evalArgs_cons (a : Expr) (as : List Expr) :
     evalArgs mode ms (F + 1) (a :: as) st =
       bindO (eval mode ms F a st) (fun v st1 =>
@@ -221,7 +235,13 @@ theorem eval_succ : ∀ F,
     obtain ⟨ih, iha⟩ := eval_succ F
     refine ⟨fun e st h => ?_, fun as st h => ?_⟩
     · cases e with
-      | int _ | bool _ | nil | var _ => rfl
+      | int _ | bool _ | nil | var _ | str _ => rfl
+      | interp parts =>
+        rw [eval_interp] at h ⊢; rw [eval_interp]
+        exact bindO_congr (iha parts st) (fun _ _ _ _ => rfl) h
+      | send r f args =>
+        rw [eval_send] at h ⊢; rw [eval_send]
+        exact bindO_congr (ih r st) (fun _ s1 _ hk => bindO_congr (iha args s1) (fun _ _ _ _ => rfl) hk) h
       | assign x e =>
         rw [eval_assign] at h ⊢; rw [eval_assign]
         exact bindO_congr (ih e st) (fun _ _ _ _ => rfl) h
@@ -319,6 +339,13 @@ theorem denote_puts (args : List Expr) :
     denote call (.puts args) c st = bindO (denoteArgs call args c st) (fun vs st1 => puts vs c st1) := rfl
 theorem denote_while (cnd b : Expr) :
     denote call (.whileLoop cnd b) c st = whileLoop (denote call cnd) (denote call b) c c.fuel st := rfl
+theorem denote_str (s : String) : denote call (.str s) c st = liftE st (evalStr s) := rfl
+theorem denote_interp (parts : List Expr) :
+    denote call (.interp parts) c st = bindO (denoteArgs call parts c st) (fun vs st1 => interp vs c st1) := rfl
+theorem denote_send (r : Expr) (f : String) (args : List Expr) :
+    denote call (.send r f args) c st =
+      bindO (denote call r c st) (fun v st1 =>
+        bindO (denoteArgs call args c st1) (fun vs st2 => liftE st2 (evalSend c.mode v f vs))) := rfl
 theorem denoteArgs_nil : denoteArgs call [] c st = (.ok [], st) := rfl
 theorem denoteArgs_cons (a : Expr) (as : List Expr) :
     denoteArgs call (a :: as) c st =
@@ -367,7 +394,14 @@ theorem denote_of_eval_aux : ∀ F,
       · rfl
     refine ⟨fun e st k j hk hj h => ?_, fun as st k j hk hj h => ?_, ?_⟩
     · cases e with
-      | int _ | bool _ | nil | var _ => rfl
+      | int _ | bool _ | nil | var _ | str _ => rfl
+      | interp parts =>
+        rw [eval_interp] at h ⊢; rw [denote_interp]
+        exact bindO_congr (iha parts st k j (by omega) (by omega)) (fun _ _ _ _ => rfl) h
+      | send r f args =>
+        rw [eval_send] at h ⊢; rw [denote_send]
+        exact bindO_congr (ih r st k j (by omega) (by omega))
+          (fun _ s1 _ hc => bindO_congr (iha args s1 k j (by omega) (by omega)) (fun _ _ _ _ => rfl) hc) h
       | assign x e =>
         rw [eval_assign] at h ⊢; rw [denote_assign]
         exact bindO_congr (ih e st k j (by omega) (by omega)) (fun _ _ _ _ => rfl) h
@@ -451,6 +485,19 @@ theorem eval_of_denote_open
   | .bool _, _, _ => Eventually.shift (Eventually.of fun _ => rfl)
   | .nil, _, _ => Eventually.shift (Eventually.of fun _ => rfl)
   | .var _, _, _ => Eventually.shift (Eventually.of fun _ => rfl)
+  | .str _, _, _ => Eventually.shift (Eventually.of fun _ => rfl)
+  | .interp parts, st, h => by
+    rw [denote_interp] at h ⊢
+    refine Eventually.shift ?_
+    simp only [eval_interp]
+    exact bindO_eventually (eval_of_denote_openArgs hcall parts st) (fun _ _ _ _ => Eventually.of fun _ => rfl) h
+  | .send r f args, st, h => by
+    rw [denote_send] at h ⊢
+    refine Eventually.shift ?_
+    simp only [eval_send]
+    exact bindO_eventually (eval_of_denote_open hcall r st)
+      (fun _ s1 _ hc => bindO_eventually (eval_of_denote_openArgs hcall args s1)
+        (fun _ _ _ _ => Eventually.of fun _ => rfl) hc) h
   | .assign x e, st, h => by
     rw [denote_assign] at h ⊢
     refine Eventually.shift ?_
