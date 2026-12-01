@@ -481,6 +481,11 @@
   値が間違っていれば、`CallSpecs` から全体の出力を示す `program_output_of_calls`（`callsProgramE_correct` で自動で証明）か、
   手で書く `CallSpecs` の証明が通らない。手で書く部分のひな形（`sorry` を含む）も定理の正しさには関わらない
   （`sorry` は `scripts/check-proofs.sh` と `bin/balas specs` が止める）
+  段階28 で足した `spinel-sem lean-steps`（トップレベルの文を1つずつ意味論で実行し、文ごとの前後の状態・結果と、
+  文の中の呼び出しの引数・結果を Lean の項にする）も同じく、`--by-spec` の文ごとの仕様（`Step<i>`・`Call<i>`）の右辺と、
+  状態の項（`st<i>`）と、自動の証明に使う fuel を決めるだけ。項が間違っていれば、`topStep_of_eval`（`decide +kernel`）、
+  `step<i>_of_call`、`program_output_of_steps`（`program_output_of_top` で自動で証明）か、手で書く証明のどれかが通らない。
+  メソッドを呼ばない文かどうかの判定（深さ 0 の呼び出し先でも同じ結果になるか）も、どの証明の形を書くかを選ぶだけ
 - **TLC**: nightly 2026-11-28 ビルドと CommunityModules 202611191749 を `tla/vendor/` の jar で固定し、
   `SHA256SUMS` で照合する（TLC の探索結果が正しいことは信頼している）
 - **ランダム差分テストの「既知のバグ」の判定（`Fuzz::KNOWN_BUGS`）**: Spinel のバグを真似る書き換え（引数を右から評価、

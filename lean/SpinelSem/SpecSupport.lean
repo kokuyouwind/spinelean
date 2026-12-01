@@ -27,4 +27,144 @@ theorem program_output_of_run {m : IntMode} {p : Program} {F : Nat} {s : String}
 theorem expectedLines_int (v : Int) : expectedLines [.int v] = DSL.expected v := by
   simp [expectedLines, DSL.expected, Value.toS]
 
+/-! ## トップレベルの文ごとの仕様（段階28。docs/decisions/2026-12-01-balas-top-steps.md）
+
+`bin/balas add --by-spec` は、トップレベルに代入やループがあるプログラムでも、トップレベルの文ごとに
+「この状態でこの文を実行すると、この結果（値と次の状態）になる」（`TopStep`）の主張を作る。
+状態は意味論で計算した具体的な項で、それぞれの文の主張をつなぐと全体の出力が出る（`program_output_of_top`）。
+
+- メソッドを呼ばない文は、評価器で計算して `decide +kernel` で示す（`topStep_of_eval`）
+- `f(...)`・`x = f(...)`・`puts f(...)`（引数は状態を読むだけの式）の文は、呼び出しの結果（`TopCall`）から示す（`topStep_call` など）
+- ほかの文は、文の主張を手で示す -/
+
+/-- **トップレベルの文1つの仕様**: 呼び出しの深さと上限 `k` を十分大きくすると、メソッド表 `ms`・状態 `st` で式 `e` を実行した結果が `r`。 -/
+def TopStep (m : IntMode) (ms : Methods) (e : Expr) (st : St) (r : Outcome Value) : Prop :=
+  ∃ N, ∀ k, N ≤ k → denote (table ms k) e { mode := m, fuel := k } st = r
+
+/-- **トップレベルの呼び出し1つの仕様**: 深さ `k` を十分大きくすると、状態 `st` でメソッド `f` を引数の値 `vs` で呼んだ結果が `r`。 -/
+def TopCall (m : IntMode) (ms : Methods) (f : String) (vs : List Value) (st : St) (r : Outcome Value) : Prop :=
+  ∃ N, ∀ k, N ≤ k → table ms k f vs { mode := m, fuel := k } st = r
+
+/-- ヒープの中身の比較（Proc は本体の式を比べる手段がないので、いつも false）。 -/
+def HeapObj.beqNP : HeapObj → HeapObj → Bool
+  | .fields a, .fields b => decide (a = b)
+  | .arr a, .arr b => decide (a = b)
+  | .cell a, .cell b => decide (a = b)
+  | .home, .home => true
+  | .hash a d n, .hash b d' n' => decide (a = b) && decide (d = d') && decide (n = n')
+  | _, _ => false
+
+theorem HeapObj.eq_of_beqNP : ∀ {a b : HeapObj}, a.beqNP b = true → a = b
+  | .fields _, .fields _, h | .arr _, .arr _, h | .cell _, .cell _, h => by simp_all [HeapObj.beqNP]
+  | .home, .home, _ => rfl
+  | .hash _ _ _, .hash _ _ _, h => by simp_all [HeapObj.beqNP]
+  | .fields _, .arr _, h | .fields _, .cell _, h | .fields _, .proc _ _ _ _, h | .fields _, .home, h
+  | .fields _, .hash _ _ _, h | .arr _, .fields _, h | .arr _, .cell _, h | .arr _, .proc _ _ _ _, h
+  | .arr _, .home, h | .arr _, .hash _ _ _, h | .cell _, .fields _, h | .cell _, .arr _, h
+  | .cell _, .proc _ _ _ _, h | .cell _, .home, h | .cell _, .hash _ _ _, h | .proc _ _ _ _, _, h
+  | .home, .fields _, h | .home, .arr _, h | .home, .cell _, h | .home, .proc _ _ _ _, h | .home, .hash _ _ _, h
+  | .hash _ _ _, .fields _, h | .hash _ _ _, .arr _, h | .hash _ _ _, .cell _, h | .hash _ _ _, .proc _ _ _ _, h
+  | .hash _ _ _, .home, h => by simp [HeapObj.beqNP] at h
+
+def heapBeqNP : Heap → Heap → Bool
+  | [], [] => true
+  | a :: as, b :: bs => a.beqNP b && heapBeqNP as bs
+  | _, _ => false
+
+theorem eq_of_heapBeqNP : ∀ {a b : Heap}, heapBeqNP a b = true → a = b
+  | [], [], _ => rfl
+  | a :: as, b :: bs, h => by
+    simp only [heapBeqNP, Bool.and_eq_true] at h
+    rw [HeapObj.eq_of_beqNP h.1, eq_of_heapBeqNP h.2]
+  | [], _ :: _, h | _ :: _, [], h => by simp [heapBeqNP] at h
+
+def excBeq : Except Error Value → Except Error Value → Bool
+  | .ok a, .ok b => decide (a = b)
+  | .error a, .error b => decide (a = b)
+  | _, _ => false
+
+theorem eq_of_excBeq : ∀ {a b : Except Error Value}, excBeq a b = true → a = b
+  | .ok _, .ok _, h | .error _, .error _, h => by simp_all [excBeq]
+  | .ok _, .error _, h | .error _, .ok _, h => by simp [excBeq] at h
+
+/-- 評価の結果の比較（`decide +kernel` で計算できる形。ヒープに Proc があれば false）。 -/
+def outcomeBeqNP (a b : Outcome Value) : Bool :=
+  excBeq a.1 b.1 && decide (a.2.env = b.2.env) && decide (a.2.out = b.2.out) && heapBeqNP a.2.heap b.2.heap &&
+    decide (a.2.frames = b.2.frames)
+
+theorem eq_of_outcomeBeqNP {a b : Outcome Value} (h : outcomeBeqNP a b = true) : a = b := by
+  obtain ⟨a1, ⟨ae, ao, ah, af⟩⟩ := a
+  obtain ⟨b1, ⟨be, bo, bh, bf⟩⟩ := b
+  simp only [outcomeBeqNP, Bool.and_eq_true, decide_eq_true_eq] at h
+  obtain ⟨⟨⟨⟨h1, rfl⟩, rfl⟩, h4⟩, rfl⟩ := h
+  rw [eq_of_excBeq h1, eq_of_heapBeqNP h4]
+
+/-- **メソッドを呼ばない文などの仕様を評価器の計算から示す**: fuel `F` の評価器の結果が `r`（fuel 切れでない）なら、`TopStep`。
+`h` は `decide +kernel` で計算する。 -/
+theorem topStep_of_eval {m : IntMode} {ms : Methods} {e : Expr} {st : St} {r : Outcome Value} {F : Nat}
+    (h : outcomeBeqNP (eval m ms F e st) r = true) (hr : Conv r) : TopStep m ms e st r := by
+  have he := eq_of_outcomeBeqNP h
+  exact ⟨F, fun k hk => (denote_of_eval hk hk (he ▸ hr)).trans he⟩
+
+/-- 文 `f(args)` の仕様を、引数の評価と呼び出しの仕様から示す。 -/
+theorem topStep_call {m : IntMode} {ms : Methods} {f : String} {args : List Expr} {st st1 : St} {vs : List Value}
+    {r : Outcome Value} (ha : ∀ k, denoteArgs (table ms k) args { mode := m, fuel := k } st = (.ok vs, st1))
+    (hc : TopCall m ms f vs st1 r) : TopStep m ms (.call f args) st r := by
+  obtain ⟨N, hN⟩ := hc
+  exact ⟨N, fun k hk => by rw [denote_call, ha, bindO_ok, hN k hk]⟩
+
+/-- 文 `x = f(args)` の仕様を、引数の評価と呼び出しの仕様から示す。 -/
+theorem topStep_assign_call {m : IntMode} {ms : Methods} {x f : String} {args : List Expr} {st st1 : St}
+    {vs : List Value} {r r' : Outcome Value}
+    (ha : ∀ k, denoteArgs (table ms k) args { mode := m, fuel := k } st = (.ok vs, st1))
+    (hc : TopCall m ms f vs st1 r) (hr : bindO r (fun v st' => (.ok v, { st' with env := st'.env.set x v })) = r') :
+    TopStep m ms (.assign x (.call f args)) st r' := by
+  obtain ⟨N, hN⟩ := hc
+  exact ⟨N, fun k hk => by rw [denote_assign, denote_call, ha, bindO_ok, hN k hk, hr]⟩
+
+/-- 文 `puts f(args)` の仕様を、引数の評価と呼び出しの仕様から示す。 -/
+theorem topStep_puts_call {m : IntMode} {ms : Methods} {f : String} {args : List Expr} {st st1 : St}
+    {vs : List Value} {r r' : Outcome Value}
+    (ha : ∀ k, denoteArgs (table ms k) args { mode := m, fuel := k } st = (.ok vs, st1))
+    (hc : TopCall m ms f vs st1 r) (hr : bindO r (fun v st' => putsO [v] st') = r') :
+    TopStep m ms (.puts [.call f args]) st r' := by
+  obtain ⟨N, hN⟩ := hc
+  refine ⟨N, fun k hk => ?_⟩
+  rw [denote_puts, denoteArgs_cons, denote_call, ha, bindO_ok, hN k hk, ← hr]
+  rcases r with ⟨_ | v, st2⟩ <;> rfl
+
+theorem drop_eq_cons_of_getElem? {α : Type} : ∀ {p : List α} {n : Nat} {a : α}, p[n]? = some a → p.drop n = a :: p.drop (n + 1)
+  | _ :: _, 0, _, h => by simp at h; subst h; rfl
+  | _ :: _, n + 1, _, h => by simp only [List.getElem?_cons_succ] at h; simp [drop_eq_cons_of_getElem? h]
+  | [], _, _, h => by simp at h
+
+/-- トップレベルの文の列を1つ進める（`p.drop n` の先頭が式 `e` の文で、それが値を返したとき）。 -/
+theorem denoteTop_drop_step {k : Nat} {ms : Methods} {p : Program} {n : Nat} {e : Expr} {c : Ctx} {st st' : St}
+    {v : Value} (he : p[n]? = some (.expr e)) (h : denote (table ms k) e c st = (.ok v, st')) :
+    denoteTop k ms (p.drop n) c st = denoteTop k ms (p.drop (n + 1)) c st' := by
+  rw [drop_eq_cons_of_getElem? he, denoteTop_expr, h]; rfl
+
+/-- トップレベルの文が例外で止まったら、そこで終わる。 -/
+theorem denoteTop_drop_error {k : Nat} {ms : Methods} {p : Program} {n : Nat} {e : Expr} {c : Ctx} {st st' : St}
+    {err : Error} (he : p[n]? = some (.expr e)) (h : denote (table ms k) e c st = (.error err, st')) :
+    denoteTop k ms (p.drop n) c st = (.error err, st') := by
+  rw [drop_eq_cons_of_getElem? he, denoteTop_expr, h]; rfl
+
+/-- トップレベルの文が尽きたら正常に終わる。 -/
+theorem denoteTop_drop_end {k : Nat} {ms : Methods} {p : Program} {n : Nat} {c : Ctx} {st : St}
+    (h : p.length ≤ n) : denoteTop k ms (p.drop n) c st = (.ok (), st) := by
+  rw [List.drop_eq_nil_of_le h]; rfl
+
+/-- **トップレベルの文ごとの仕様から全体の出力を出す**: 先頭の `D` 個の定義の後のメソッド表が `ms` で、
+そこから先の文の実行（`denoteTop`）が十分大きな `k` で `r` になるなら、全体の出力が `r`。 -/
+theorem program_output_of_top {m : IntMode} {p : Program} {ms : Methods} {D : Nat} {r : RunResult}
+    (hp : ∀ k c st, denoteTop k [] p c st = denoteTop k ms (p.drop D) c st)
+    (h : ∃ N, ∀ k, N ≤ k →
+      (toRunResult (denoteTop k ms (p.drop D) { mode := m, fuel := k } { env := [], out := [] })).adjust m p = r)
+    (hr : r.error ≠ some .outOfFuel) :
+    ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel p = r := by
+  refine (runDenote_correct m p r hr).2 ?_
+  obtain ⟨N, hN⟩ := h
+  exact ⟨N, fun k hk => by rw [runDenote_eq, hp]; exact hN k hk⟩
+
 end SpinelSem
