@@ -1,19 +1,44 @@
-import SpinelSem.RangeLemmas
+import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.Grades
+import SpinelSem.RangeLemmas
 
 /-!
-# BalasRuby 段階11: Range・範囲のパターンの case・until・修飾子を使う Ruby のプログラムの定理
+# tests/programs/grades.rb の定理
 
-`tests/programs/grades.rb` を Ruby のまま書き、仕様をここで証明する（docs/decisions/2026-12-01-range-until.md）。
-流れは段階10（`LogicExamples.lean`）と同じで、翻訳した Lean のコード（`FromRuby/Grades.lean` の `Code.«m»`）について
-仕様を示し、一般の定理（`runDenote_correct`）で意味論（`runProgram`）の言葉にする。
+`bin/balas add` が作ったひな形。ファイル全体の出力の定理（`program_output`）は、
+意味論の評価器を決めた fuel で `decide +kernel` で計算して証明する。
+
+メソッドの仕様は「メソッドの仕様（ここから下は手で書き足す）」の見出しの下に書き足す。Ruby のメソッドを読める Lean のコードにしたもの（`Grades.Code.<メソッド名>`）と、
+それが評価器と一致すること（`Grades.Code.<メソッド名>_eq`）は `lean/SpinelSem/FromRuby/Grades.lean` にある。
+書き方の例は `lean/SpinelSem/Specs/Fib.lean`（fib）や `lean/SpinelSem/Specs/ShowTable.lean`。
+仕様の証明に使う補題のファイルは、2行目の import の下に足してよい。
+見出しより上は `bin/balas specs` が Ruby のファイルと一致するか確かめ、`bin/balas specs --update` が作り直す。
 -/
 
-set_option linter.unusedSimpArgs false
-
-namespace SpinelSem.RangeEx
+namespace SpinelSem.Specs.Grades
 
 open SpinelSem SpinelSem.FromRuby
+
+/-- **tests/programs/grades.rb 全体の出力**（CRuby モードと Spinel モードで同じ） -/
+theorem program_output (m : IntMode) :
+    ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel Grades.program =
+      { stdout := "A\nB\nC\ninvalid\ninvalid\ntrue\nfalse\n5050\n0\n0\n42\n100\n1\n4\n2030\n2030\n-10\n", error := none } := by
+  cases m
+  · exact program_output_of_run (F := 200) (by decide +kernel) (by simp)
+  · exact program_output_of_run (F := 200) (by decide +kernel) (by simp)
+
+/-! ## メソッドの仕様（ここから下は手で書き足す） -/
+
+set_option linter.unusedSimpArgs false
+open SpinelSem SpinelSem.FromRuby
+
+/-!
+### BalasRuby 段階11: Range・範囲のパターンの case・until・修飾子を使う Ruby のプログラムの定理
+
+`tests/programs/grades.rb` を Ruby のまま書き、仕様をここで証明する（docs/decisions/2026-12-01-range-until.md）。
+流れは段階10（`Specs/Calendar.lean`）と同じで、翻訳した Lean のコード（`FromRuby/Grades.lean` の `Code.«m»`）について
+仕様を示し、一般の定理（`runDenote_correct`）で意味論（`runProgram`）の言葉にする。
+-/
 
 /-- grades.rb のメソッド表（後に定義したものが先頭）。 -/
 def gMethods : Methods :=
@@ -367,4 +392,4 @@ theorem grades_rb_output (m : IntMode) :
   rw [← he]
   exact h
 
-end SpinelSem.RangeEx
+end SpinelSem.Specs.Grades

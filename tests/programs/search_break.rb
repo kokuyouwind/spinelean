@@ -1,5 +1,5 @@
 # 段階7（block_given?・next・break・トップレベルのメソッドへのブロック）の目標プログラム。
-# 定理は lean/SpinelSem/BlockCtlExamples.lean。docs/decisions/2026-11-30-block-control.md
+# 定理は lean/SpinelSem/Specs/SearchBreak.lean。docs/decisions/2026-11-30-block-control.md
 
 # 0 から n - 1 までを順にブロックに渡し、n を返す（ブロックから break で途中で抜けられる）
 def each_below(n)

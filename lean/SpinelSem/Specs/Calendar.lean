@@ -1,11 +1,42 @@
-import SpinelSem.LogicLemmas
+import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.Calendar
+import SpinelSem.LogicLemmas
 
 /-!
-# BalasRuby 段階10: `&&`・`||`・`!`・複合代入・`case/when` を使う Ruby のプログラムの定理
+# tests/programs/calendar.rb の定理
+
+`bin/balas add` が作ったひな形。ファイル全体の出力の定理（`program_output`）は、
+意味論の評価器を決めた fuel で `decide +kernel` で計算して証明する。
+
+メソッドの仕様は「メソッドの仕様（ここから下は手で書き足す）」の見出しの下に書き足す。Ruby のメソッドを読める Lean のコードにしたもの（`Calendar.Code.<メソッド名>`）と、
+それが評価器と一致すること（`Calendar.Code.<メソッド名>_eq`）は `lean/SpinelSem/FromRuby/Calendar.lean` にある。
+書き方の例は `lean/SpinelSem/Specs/Fib.lean`（fib）や `lean/SpinelSem/Specs/ShowTable.lean`。
+仕様の証明に使う補題のファイルは、2行目の import の下に足してよい。
+見出しより上は `bin/balas specs` が Ruby のファイルと一致するか確かめ、`bin/balas specs --update` が作り直す。
+-/
+
+namespace SpinelSem.Specs.Calendar
+
+open SpinelSem SpinelSem.FromRuby
+
+/-- **tests/programs/calendar.rb 全体の出力**（CRuby モードと Spinel モードで同じ） -/
+theorem program_output (m : IntMode) :
+    ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel Calendar.program =
+      { stdout := "true\nfalse\ntrue\ntrue\n30\n29\n0\n104\n366\n3\n0\n", error := none } := by
+  cases m
+  · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
+  · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
+
+/-! ## メソッドの仕様（ここから下は手で書き足す） -/
+
+set_option linter.unusedSimpArgs false
+open SpinelSem SpinelSem.FromRuby
+
+/-!
+### BalasRuby 段階10: `&&`・`||`・`!`・複合代入・`case/when` を使う Ruby のプログラムの定理
 
 `tests/programs/calendar.rb` を Ruby のまま書き、仕様をここで証明する（docs/decisions/2026-12-01-logic-case.md）。
-流れは段階2（`StringExamples.lean`）と同じで、翻訳した Lean のコード（`FromRuby/Calendar.lean` の `Code.«m»`）について
+流れは段階2（`Specs/FizzBuzz.lean・Specs/DigitsStr.lean・Specs/Palindrome.lean`）と同じで、翻訳した Lean のコード（`FromRuby/Calendar.lean` の `Code.«m»`）について
 仕様を示し、一般の定理（`runDenote_correct`）で意味論（`runProgram`）の言葉にする。
 
 - `leap_call`: `leap?(y)`（`&&` と `||`）は `leapSpec y` を返す（0 以上のどんな y でも、どちらのモードでも）
@@ -15,12 +46,6 @@ import SpinelSem.FromRuby.Calendar
 - `count_vowels_call`: `count_vowels(s)`（String のパターンの `case/when` と `+=`）は `vowelCount s`
 - `calendar_rb_program` / `calendar_rb_output`: ファイル全体の出力（両モード）
 -/
-
-set_option linter.unusedSimpArgs false
-
-namespace SpinelSem.LogicEx
-
-open SpinelSem SpinelSem.FromRuby
 
 /-- うるう年の仕様。 -/
 def leapSpec (y : Nat) : Bool := (y % 4 == 0 && y % 100 != 0) || y % 400 == 0
@@ -40,7 +65,6 @@ theorem leap_call (y k : Nat) (c : Ctx) (st : St) :
   have e400 : ((y : Int) % 400 = 0) = (y % 400 = 0) := by apply propext; omega
   simp only [e4, e100, e400, leapSpec]
   by_cases h4 : y % 4 = 0 <;> by_cases h100 : y % 100 = 0 <;> by_cases h400 : y % 400 = 0 <;> simp [h4, h100, h400]
-
 
 theorem common_year_call (y k : Nat) (c : Ctx) (st : St) :
     table calMethods (k + 2) "common_year?" [.int y] c st = (.ok (.bool (!leapSpec y)), st) := by
@@ -319,4 +343,4 @@ theorem calendar_rb_output (m : IntMode) :
   rw [← he]
   exact h
 
-end SpinelSem.LogicEx
+end SpinelSem.Specs.Calendar

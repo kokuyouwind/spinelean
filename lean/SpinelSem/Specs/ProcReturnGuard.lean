@@ -1,8 +1,39 @@
-import SpinelSem.ProcReturnLemmas
+import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.ProcReturnGuard
+import SpinelSem.ProcReturnLemmas
 
 /-!
-# BalasRuby 段階16: 作ったメソッドが動いている間の proc の `return` の定理
+# tests/programs/proc_return_guard.rb の定理
+
+`bin/balas add` が作ったひな形。ファイル全体の出力の定理（`program_output`）は、
+意味論の評価器を決めた fuel で `decide +kernel` で計算して証明する。
+
+メソッドの仕様は「メソッドの仕様（ここから下は手で書き足す）」の見出しの下に書き足す。Ruby のメソッドを読める Lean のコードにしたもの（`ProcReturnGuard.Code.<メソッド名>`）と、
+それが評価器と一致すること（`ProcReturnGuard.Code.<メソッド名>_eq`）は `lean/SpinelSem/FromRuby/ProcReturnGuard.lean` にある。
+書き方の例は `lean/SpinelSem/Specs/Fib.lean`（fib）や `lean/SpinelSem/Specs/ShowTable.lean`。
+仕様の証明に使う補題のファイルは、2行目の import の下に足してよい。
+見出しより上は `bin/balas specs` が Ruby のファイルと一致するか確かめ、`bin/balas specs --update` が作り直す。
+-/
+
+namespace SpinelSem.Specs.ProcReturnGuard
+
+open SpinelSem SpinelSem.FromRuby
+
+/-- **tests/programs/proc_return_guard.rb 全体の出力**（CRuby モードと Spinel モードで同じ） -/
+theorem program_output (m : IntMode) :
+    ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel ProcReturnGuard.program =
+      { stdout := "7\n-1\n-1\n5\n-1\nbefore\n", error := some (.exc "LocalJumpError" "unexpected return") } := by
+  cases m
+  · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
+  · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
+
+/-! ## メソッドの仕様（ここから下は手で書き足す） -/
+
+set_option linter.unusedSimpArgs false
+open SpinelSem SpinelSem.FromRuby
+
+/-!
+### BalasRuby 段階16: 作ったメソッドが動いている間の proc の `return` の定理
 
 `tests/programs/proc_return_guard.rb` を Ruby のまま書き、仕様をここで証明する（docs/decisions/2026-12-01-proc-return-home.md）。
 
@@ -10,15 +41,9 @@ import SpinelSem.FromRuby.ProcReturnGuard
   どちらかが負なら `check` の中の `return -1` で `checked_sum` が -1 を返す。そうでなければ `a + b`
 - `first_square_at_least_spec`: **別のメソッドに渡した proc の `return`**。`found` を `run_check` に渡して呼ばせ、
   `found` の中の `return x` が `run_check` を通り抜けて `first_square_at_least` の値になる。x² ≥ t になる最初の x、なければ -1
-- `proc_return_guard_rb_program`: ファイル全体の出力（両モード）。最後に、`make_guard` が返した proc を呼ぶと、
+- `program_output`: ファイル全体の出力（両モード）。最後に、`make_guard` が返した proc を呼ぶと、
   作った呼び出しが終わっているので LocalJumpError で止まる
 -/
-
-set_option linter.unusedSimpArgs false
-
-namespace SpinelSem.ProcReturnEx
-
-open SpinelSem SpinelSem.FromRuby
 
 /-- proc_return_guard.rb のメソッド表（トップレベルの `def` は、後に書いたものが先頭）。 -/
 def prMs : Methods := [ProcReturnGuard.«make_guard», ProcReturnGuard.«first_square_at_least», ProcReturnGuard.«run_check»,
@@ -306,15 +331,4 @@ theorem first_square_at_least_missing (k : Nat) (c : Ctx) (st : St) (n : Nat) (t
   rw [first_square_at_least_spec k c st n t n (Nat.le_refl _) hnone (fun h => absurd h (Nat.lt_irrefl _)) hfuel hn hsq,
     if_neg (Nat.lt_irrefl _)]
 
-/-! ## ファイル全体 -/
-
-/-- proc_return_guard.rb 全体の出力（両モード）。最後の `g.call` は、`g` を作った `make_guard` の呼び出しが終わっているので
-LocalJumpError で止まり、`"never"` は出力しない。 -/
-theorem proc_return_guard_rb_program (m : IntMode) :
-    ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel ProcReturnGuard.program =
-      { stdout := "7\n-1\n-1\n5\n-1\nbefore\n", error := some (.exc "LocalJumpError" "unexpected return") } := by
-  cases m
-  · exact runProgram_of_fuel (F := 200) (by rfl) (by simp)
-  · exact runProgram_of_fuel (F := 200) (by rfl) (by simp)
-
-end SpinelSem.ProcReturnEx
+end SpinelSem.Specs.ProcReturnGuard

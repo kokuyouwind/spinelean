@@ -1,5 +1,5 @@
 # 段階13（Float の floor(n) / ceil(n)）の目標プログラム: 小数点以下 n 桁での切り捨て・切り上げ、値を挟む区間、金額の切り上げ。
-# 定理は lean/SpinelSem/FloorCeilExamples.lean。
+# 定理は lean/SpinelSem/Specs/FloorCeil.lean。
 def floor_to(x, n)
   x.floor(n)
 end

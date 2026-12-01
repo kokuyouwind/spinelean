@@ -209,4 +209,7 @@ theorem runProgram_of_fuel {m : IntMode} {p : Program} {F : Nat} {r : RunResult}
   have hc := conv_of_adjust (h ▸ hr)
   rw [runTop_mono hf p [] _ hc, h]
 
+/-- 整数のリストが整列済み（小さい順。等しいものを許す）。`Specs/BinarySearch.lean` と `Specs/InsertionSort.lean` で使う。 -/
+def Sorted (xs : List Int) : Prop := ∀ i j, i ≤ j → j < xs.length → xs.getD i 0 ≤ xs.getD j 0
+
 end SpinelSem

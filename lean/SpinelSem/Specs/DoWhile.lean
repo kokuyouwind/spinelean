@@ -1,20 +1,46 @@
-import SpinelSem.DoWhileLemmas
-import SpinelSem.RangeExamples
+import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.DoWhile
+import SpinelSem.DoWhileLemmas
+import SpinelSem.Specs.Grades
 
 /-!
-# BalasRuby 段階15: `begin ... end while` / `begin ... end until` を使う Ruby のプログラムの定理
+# tests/programs/do_while.rb の定理
 
-`tests/programs/do_while.rb` を Ruby のまま書き、仕様をここで証明する（docs/decisions/2026-12-01-do-while-round15.md）。
-流れは段階11（`RangeExamples.lean`）と同じで、翻訳した Lean のコード（`FromRuby/DoWhile.lean` の `Code.«m»`）について
-仕様を示す。繰り返しは `doWhileM_inv_eq`（本体の直前の状態に置く不変条件）で扱う。
+`bin/balas add` が作ったひな形。ファイル全体の出力の定理（`program_output`）は、
+意味論の評価器を決めた fuel で `decide +kernel` で計算して証明する。
+
+メソッドの仕様は「メソッドの仕様（ここから下は手で書き足す）」の見出しの下に書き足す。Ruby のメソッドを読める Lean のコードにしたもの（`DoWhile.Code.<メソッド名>`）と、
+それが評価器と一致すること（`DoWhile.Code.<メソッド名>_eq`）は `lean/SpinelSem/FromRuby/DoWhile.lean` にある。
+書き方の例は `lean/SpinelSem/Specs/Fib.lean`（fib）や `lean/SpinelSem/Specs/ShowTable.lean`。
+仕様の証明に使う補題のファイルは、2行目の import の下に足してよい。
+見出しより上は `bin/balas specs` が Ruby のファイルと一致するか確かめ、`bin/balas specs --update` が作り直す。
 -/
 
-set_option linter.unusedSimpArgs false
-
-namespace SpinelSem.DoWhileEx
+namespace SpinelSem.Specs.DoWhile
 
 open SpinelSem SpinelSem.FromRuby
+
+/-- **tests/programs/do_while.rb 全体の出力**（CRuby モードと Spinel モードで同じ） -/
+theorem program_output (m : IntMode) :
+    ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel DoWhile.program =
+      { stdout := "1\n1\n2\n5\n0\n1\n8\n1\n1\n1\n5\n", error := none } := by
+  cases m
+  · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
+  · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
+
+/-! ## メソッドの仕様（ここから下は手で書き足す） -/
+
+set_option linter.unusedSimpArgs false
+open SpinelSem SpinelSem.FromRuby
+open SpinelSem.Specs.Grades (digitsSpec digitsSpec_lt10 digitsSpec_ge10 digitsSpec_le digitsSpec_pos)
+
+/-!
+### BalasRuby 段階15: `begin ... end while` / `begin ... end until` を使う Ruby のプログラムの定理
+
+`tests/programs/do_while.rb` を Ruby のまま書き、仕様をここで証明する（docs/decisions/2026-12-01-do-while-round15.md）。
+流れは段階11（`Specs/Grades.lean`）と同じで、翻訳した Lean のコード（`FromRuby/DoWhile.lean` の `Code.«m»`）について
+仕様を示す。繰り返しは `doWhileM_inv_eq`（本体の直前の状態に置く不変条件）で扱う。
+-/
 
 /-- do_while.rb のメソッド表（後に定義したものが先頭）。 -/
 def dwMethods : Methods := [DoWhile.«at_least_once», DoWhile.«popcount», DoWhile.«num_digits»]
@@ -72,8 +98,6 @@ theorem at_least_once_call (n : Int) (k : Nat) (c : Ctx) (hm : c.mode = .cruby �
   cases st; cases st'; simp_all
 
 /-! ## num_digits（begin ... end while） -/
-
-open SpinelSem.RangeEx (digitsSpec digitsSpec_lt10 digitsSpec_ge10 digitsSpec_le digitsSpec_pos)
 
 /-- `num_digits(n)` の本体（`begin ... end while`）は、段階11の `digits(n)`（`until` で書いたもの）と同じ
 `digitsSpec n` を返し、出力しない。Spinel モードでは n が int64 に収まること。繰り返しの上限は桁数より大きいこと。 -/
@@ -142,9 +166,9 @@ theorem num_digits_call (n k : Nat) (c : Ctx) (hm : c.mode = .cruby ∨ n < 9223
 0 以上のすべての n で同じ値を返す（どちらも `digitsSpec n`）。 -/
 theorem num_digits_eq_digits (n k : Nat) (c : Ctx) (hm : c.mode = .cruby ∨ n < 9223372036854775807)
     (hfuel : digitsSpec n < c.fuel) (st : St) :
-    table dwMethods (k + 1) "num_digits" [.int n] c st = table RangeEx.gMethods (k + 1) "digits" [.int n] c st := by
+    table dwMethods (k + 1) "num_digits" [.int n] c st = table Specs.Grades.gMethods (k + 1) "digits" [.int n] c st := by
   rw [num_digits_call n k c hm hfuel st,
-    RangeEx.digits_call n k c (by rcases hm with h | h; exact .inl h; exact .inr (by omega)) hfuel st]
+    Specs.Grades.digits_call n k c (by rcases hm with h | h; exact .inl h; exact .inr (by omega)) hfuel st]
 
 /-! ## popcount（begin ... end until） -/
 
@@ -241,14 +265,4 @@ theorem popcount_call (n k : Nat) (c : Ctx) (hm : c.mode = .cruby ∨ n ≤ 9223
   rw [table_call (m := DoWhile.«popcount») rfl rfl (by rw [DoWhile.Code.«popcount_eq»]; exact h)]
   cases st; cases st'; simp_all
 
-/-! ## ファイル全体の出力 -/
-
-/-- **do_while.rb をそのまま実行すると、どちらのモードでも次の出力で正常終了する。** -/
-theorem do_while_rb_output (m : IntMode) :
-    ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel DoWhile.program =
-      { stdout := "1\n1\n2\n5\n0\n1\n8\n1\n1\n1\n5\n", error := none } := by
-  cases m
-  · exact runProgram_of_fuel (F := 50) (by rfl) (by simp)
-  · exact runProgram_of_fuel (F := 50) (by rfl) (by simp)
-
-end SpinelSem.DoWhileEx
+end SpinelSem.Specs.DoWhile

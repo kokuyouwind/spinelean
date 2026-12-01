@@ -1,5 +1,5 @@
 # 段階4（ヒープ・Array・ブロック）の目標プログラム: 配列をその場で並べ替える挿入ソート。
-# 結果は整列済みで、元の要素の並べ替え。定理は lean/SpinelSem/HeapExamples.lean。
+# 結果は整列済みで、元の要素の並べ替え。定理は lean/SpinelSem/Specs/InsertionSort.lean。
 def insert(a, j)
   if j > 0
     if a[j - 1] > a[j]

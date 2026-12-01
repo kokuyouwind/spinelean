@@ -1,5 +1,5 @@
 # クロージャがカウンタを共有する（BalasRuby 段階8の目標。docs/decisions/2026-11-30-proc.md）
-# 仕様の証明: lean/SpinelSem/ProcExamples.lean
+# 仕様の証明: lean/SpinelSem/Specs/ClosureCounter.lean
 def make_counter(start)
   count = start
   [proc { |d| count = count + d }, proc { count }]

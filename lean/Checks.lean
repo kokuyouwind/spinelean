@@ -1,29 +1,39 @@
 import SpinelSem
 import SpinelSem.RubyExamples
-import SpinelSem.BalasExamples
-import SpinelSem.StringExamples
-import SpinelSem.ObjectExamples
-import SpinelSem.HeapExamples
-import SpinelSem.YieldExamples
-import SpinelSem.FloatExamples
-import SpinelSem.BlockCtlExamples
-import SpinelSem.ProcExamples
-import SpinelSem.FloatModExamples
-import SpinelSem.LogicExamples
-import SpinelSem.RangeExamples
-import SpinelSem.ReturnExamples
-import SpinelSem.FloorCeilExamples
-import SpinelSem.BlockReturnExamples
-import SpinelSem.DoWhileExamples
-import SpinelSem.Round15Examples
-import SpinelSem.ProcReturnExamples
-import SpinelSem.HashExamples
-import SpinelSem.EnumExamples
-import SpinelSem.FoldExamples
-import SpinelSem.IndexExamples
-import SpinelSem.ShowExamples
 import SpinelSem.SpecSupport
 import SpinelSem.Specs.Sieve
+import SpinelSem.Specs.Fib
+import SpinelSem.Specs.Gcd
+import SpinelSem.Specs.Prime
+import SpinelSem.Specs.Collatz
+import SpinelSem.Specs.EvenOdd
+import SpinelSem.Specs.FizzBuzz
+import SpinelSem.Specs.DigitsStr
+import SpinelSem.Specs.Palindrome
+import SpinelSem.Specs.Frac
+import SpinelSem.Specs.LinkedList
+import SpinelSem.Specs.BinarySearch
+import SpinelSem.Specs.InsertionSort
+import SpinelSem.Specs.Stack
+import SpinelSem.Specs.Bag
+import SpinelSem.Specs.Stats
+import SpinelSem.Specs.NewtonSqrt
+import SpinelSem.Specs.SearchBreak
+import SpinelSem.Specs.ClosureCounter
+import SpinelSem.Specs.Angle
+import SpinelSem.Specs.Calendar
+import SpinelSem.Specs.Grades
+import SpinelSem.Specs.EarlyReturn
+import SpinelSem.Specs.FloorCeil
+import SpinelSem.Specs.BlockReturnSearch
+import SpinelSem.Specs.DoWhile
+import SpinelSem.Specs.FloatRound15
+import SpinelSem.Specs.ProcReturnGuard
+import SpinelSem.Specs.Tally
+import SpinelSem.Specs.EnumStats
+import SpinelSem.Specs.FoldStats
+import SpinelSem.Specs.IndexStats
+import SpinelSem.Specs.ShowTable
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -169,30 +179,30 @@ import SpinelSem.Specs.Sieve
 #print axioms SpinelSem.FromRuby.EvenOdd.Code.«even?_eq»
 #print axioms SpinelSem.FromRuby.EvenOdd.Code.«odd?_eq»
 
--- 新しい土台からの Ruby のプログラムの定理（BalasExamples.lean）
-#print axioms SpinelSem.Balas.fib_call
-#print axioms SpinelSem.Balas.fib_call_overflow
-#print axioms SpinelSem.Balas.fib_rb_cruby
-#print axioms SpinelSem.Balas.fib_rb_spinel
-#print axioms SpinelSem.Balas.fib_rb_spinel_overflow
-#print axioms SpinelSem.Balas.fib_rb_program
-#print axioms SpinelSem.Balas.gcd_call
-#print axioms SpinelSem.Balas.gcd_rb_cruby
-#print axioms SpinelSem.Balas.gcd_rb_spinel
-#print axioms SpinelSem.Balas.gcd_rb_program
-#print axioms SpinelSem.Balas.evenOdd_call
-#print axioms SpinelSem.Balas.even_rb
-#print axioms SpinelSem.Balas.evenOdd_rb_program
-#print axioms SpinelSem.Balas.prime_iff
-#print axioms SpinelSem.Balas.prime_body
-#print axioms SpinelSem.Balas.prime_call
-#print axioms SpinelSem.Balas.prime_rb
-#print axioms SpinelSem.Balas.prime_rb_program
-#print axioms SpinelSem.Balas.collatzCheck_sound
-#print axioms SpinelSem.Balas.collatz_body
-#print axioms SpinelSem.Balas.collatz_call
-#print axioms SpinelSem.Balas.collatz_rb
-#print axioms SpinelSem.Balas.collatz_rb_program
+-- 新しい土台からの Ruby のプログラムの定理（Specs/Fib.lean・Specs/Gcd.lean・Specs/EvenOdd.lean・Specs/Prime.lean・Specs/Collatz.lean）
+#print axioms SpinelSem.Specs.Fib.fib_call
+#print axioms SpinelSem.Specs.Fib.fib_call_overflow
+#print axioms SpinelSem.Specs.Fib.fib_rb_cruby
+#print axioms SpinelSem.Specs.Fib.fib_rb_spinel
+#print axioms SpinelSem.Specs.Fib.fib_rb_spinel_overflow
+#print axioms SpinelSem.Specs.Fib.fib_rb_program
+#print axioms SpinelSem.Specs.Gcd.gcd_call
+#print axioms SpinelSem.Specs.Gcd.gcd_rb_cruby
+#print axioms SpinelSem.Specs.Gcd.gcd_rb_spinel
+#print axioms SpinelSem.Specs.Gcd.gcd_rb_program
+#print axioms SpinelSem.Specs.EvenOdd.evenOdd_call
+#print axioms SpinelSem.Specs.EvenOdd.even_rb
+#print axioms SpinelSem.Specs.EvenOdd.evenOdd_rb_program
+#print axioms SpinelSem.Specs.Prime.prime_iff
+#print axioms SpinelSem.Specs.Prime.prime_body
+#print axioms SpinelSem.Specs.Prime.prime_call
+#print axioms SpinelSem.Specs.Prime.prime_rb
+#print axioms SpinelSem.Specs.Prime.prime_rb_program
+#print axioms SpinelSem.Specs.Collatz.collatzCheck_sound
+#print axioms SpinelSem.Specs.Collatz.collatz_body
+#print axioms SpinelSem.Specs.Collatz.collatz_call
+#print axioms SpinelSem.Specs.Collatz.collatz_rb
+#print axioms SpinelSem.Specs.Collatz.collatz_rb_program
 
 -- 段階2: String の補題（StringLemmas.lean、RubyMLemmas.lean の simp の集合 rubym）
 #print axioms SpinelSem.fits_iff
@@ -221,24 +231,24 @@ import SpinelSem.Specs.Sieve
 #print axioms SpinelSem.FromRuby.Palindrome.Code.«reverse_eq»
 #print axioms SpinelSem.FromRuby.Palindrome.Code.«palindrome?_eq»
 
--- 段階2: String を使う Ruby のプログラムの定理（StringExamples.lean）
-#print axioms SpinelSem.Balas.putsLine_fizzSpec
-#print axioms SpinelSem.Balas.fizzbuzz_call
-#print axioms SpinelSem.Balas.fizzbuzz_upto_body
-#print axioms SpinelSem.Balas.fizzbuzz_upto_call
-#print axioms SpinelSem.Balas.fizzbuzz_rb
-#print axioms SpinelSem.Balas.fizzbuzz_program_eq
-#print axioms SpinelSem.Balas.fizzbuzz_rb_program
-#print axioms SpinelSem.Balas.digits_call
-#print axioms SpinelSem.Balas.digits_str_rb
-#print axioms SpinelSem.Balas.reverse_body
-#print axioms SpinelSem.Balas.reverse_call
-#print axioms SpinelSem.Balas.palindrome_call
-#print axioms SpinelSem.Balas.palindrome_rb
-#print axioms SpinelSem.Balas.reverse_rb
-#print axioms SpinelSem.Balas.palindrome_program_eq
-#print axioms SpinelSem.Balas.palindrome_rb_program
-#print axioms SpinelSem.Balas.to_s_to_i_rb
+-- 段階2: String を使う Ruby のプログラムの定理（Specs/FizzBuzz.lean・Specs/DigitsStr.lean・Specs/Palindrome.lean）
+#print axioms SpinelSem.Specs.FizzBuzz.putsLine_fizzSpec
+#print axioms SpinelSem.Specs.FizzBuzz.fizzbuzz_call
+#print axioms SpinelSem.Specs.FizzBuzz.fizzbuzz_upto_body
+#print axioms SpinelSem.Specs.FizzBuzz.fizzbuzz_upto_call
+#print axioms SpinelSem.Specs.FizzBuzz.fizzbuzz_rb
+#print axioms SpinelSem.Specs.FizzBuzz.fizzbuzz_program_eq
+#print axioms SpinelSem.Specs.FizzBuzz.fizzbuzz_rb_program
+#print axioms SpinelSem.Specs.DigitsStr.digits_call
+#print axioms SpinelSem.Specs.DigitsStr.digits_str_rb
+#print axioms SpinelSem.Specs.Palindrome.reverse_body
+#print axioms SpinelSem.Specs.Palindrome.reverse_call
+#print axioms SpinelSem.Specs.Palindrome.palindrome_call
+#print axioms SpinelSem.Specs.Palindrome.palindrome_rb
+#print axioms SpinelSem.Specs.Palindrome.reverse_rb
+#print axioms SpinelSem.Specs.Palindrome.palindrome_program_eq
+#print axioms SpinelSem.Specs.Palindrome.palindrome_rb_program
+#print axioms SpinelSem.to_s_to_i_rb
 
 -- 段階3: 値オブジェクト（Eval.lean・RubyMLemmas.lean・ObjectLemmas.lean）
 #print axioms SpinelSem.Value.beq_iff
@@ -277,59 +287,59 @@ import SpinelSem.Specs.Sieve
 #print axioms SpinelSem.FromRuby.LinkedList.Code.«range_list_eq»
 #print axioms SpinelSem.FromRuby.LinkedList.Code.«show_eq»
 
--- 段階3: 値オブジェクトを使う Ruby のプログラムの定理（ObjectExamples.lean）
-#print axioms SpinelSem.Balas.ll_find_head
-#print axioms SpinelSem.Balas.ll_find_tail
-#print axioms SpinelSem.Balas.ll_find_init
-#print axioms SpinelSem.Balas.node_new
-#print axioms SpinelSem.Balas.node_head
-#print axioms SpinelSem.Balas.node_tail
-#print axioms SpinelSem.Balas.listVal_eq_nil
-#print axioms SpinelSem.Balas.list_length_call
-#print axioms SpinelSem.Balas.append_call
-#print axioms SpinelSem.Balas.rev_onto_call
-#print axioms SpinelSem.Balas.ll_reverse_call
-#print axioms SpinelSem.Balas.descList_length
-#print axioms SpinelSem.Balas.range_list_call
-#print axioms SpinelSem.Balas.show_call
-#print axioms SpinelSem.Balas.llDefs_prefix
-#print axioms SpinelSem.Balas.node_ok
-#print axioms SpinelSem.Balas.denoteTop_llDefs
-#print axioms SpinelSem.Balas.llProgram_correct
-#print axioms SpinelSem.Balas.list_length_append_rb
-#print axioms SpinelSem.Balas.descList_reverse
-#print axioms SpinelSem.Balas.ascList_noObj
-#print axioms SpinelSem.Balas.show_reverse_rb
-#print axioms SpinelSem.Balas.linked_list_rb_program
-#print axioms SpinelSem.Balas.fracNorm_spec
-#print axioms SpinelSem.Balas.neg_run
-#print axioms SpinelSem.Balas.gcd_call_fr
-#print axioms SpinelSem.Balas.abs_call
-#print axioms SpinelSem.Balas.AbsFits.fits
-#print axioms SpinelSem.Balas.AbsFits.neg
-#print axioms SpinelSem.Balas.AbsFits.of_le
-#print axioms SpinelSem.Balas.fr_find_init
-#print axioms SpinelSem.Balas.fraction_new
-#print axioms SpinelSem.Balas.fr_find_num
-#print axioms SpinelSem.Balas.fr_find_den
-#print axioms SpinelSem.Balas.fr_find_add
-#print axioms SpinelSem.Balas.fr_find_mul
-#print axioms SpinelSem.Balas.fr_find_show
-#print axioms SpinelSem.Balas.frac_num
-#print axioms SpinelSem.Balas.frac_den
-#print axioms SpinelSem.Balas.dispatch_frac
-#print axioms SpinelSem.Balas.selfVal_frac
-#print axioms SpinelSem.Balas.frac_add
-#print axioms SpinelSem.Balas.frac_mul
-#print axioms SpinelSem.Balas.frac_show
-#print axioms SpinelSem.Balas.fracAdd_spec
-#print axioms SpinelSem.Balas.fracMul_spec
-#print axioms SpinelSem.Balas.frDefs_prefix
-#print axioms SpinelSem.Balas.fraction_ok
-#print axioms SpinelSem.Balas.denoteTop_frDefs
-#print axioms SpinelSem.Balas.fracNorm_le
-#print axioms SpinelSem.Balas.fracNorm_den_ne
-#print axioms SpinelSem.Balas.fraction_add_rb
+-- 段階3: 値オブジェクトを使う Ruby のプログラムの定理（Specs/LinkedList.lean・Specs/Frac.lean）
+#print axioms SpinelSem.Specs.LinkedList.ll_find_head
+#print axioms SpinelSem.Specs.LinkedList.ll_find_tail
+#print axioms SpinelSem.Specs.LinkedList.ll_find_init
+#print axioms SpinelSem.Specs.LinkedList.node_new
+#print axioms SpinelSem.Specs.LinkedList.node_head
+#print axioms SpinelSem.Specs.LinkedList.node_tail
+#print axioms SpinelSem.Specs.LinkedList.listVal_eq_nil
+#print axioms SpinelSem.Specs.LinkedList.list_length_call
+#print axioms SpinelSem.Specs.LinkedList.append_call
+#print axioms SpinelSem.Specs.LinkedList.rev_onto_call
+#print axioms SpinelSem.Specs.LinkedList.ll_reverse_call
+#print axioms SpinelSem.Specs.LinkedList.descList_length
+#print axioms SpinelSem.Specs.LinkedList.range_list_call
+#print axioms SpinelSem.Specs.LinkedList.show_call
+#print axioms SpinelSem.Specs.LinkedList.llDefs_prefix
+#print axioms SpinelSem.Specs.LinkedList.node_ok
+#print axioms SpinelSem.Specs.LinkedList.denoteTop_llDefs
+#print axioms SpinelSem.Specs.LinkedList.llProgram_correct
+#print axioms SpinelSem.Specs.LinkedList.list_length_append_rb
+#print axioms SpinelSem.Specs.LinkedList.descList_reverse
+#print axioms SpinelSem.Specs.LinkedList.ascList_noObj
+#print axioms SpinelSem.Specs.LinkedList.show_reverse_rb
+#print axioms SpinelSem.Specs.LinkedList.linked_list_rb_program
+#print axioms SpinelSem.Specs.Frac.fracNorm_spec
+#print axioms SpinelSem.Specs.Frac.neg_run
+#print axioms SpinelSem.Specs.Frac.gcd_call_fr
+#print axioms SpinelSem.Specs.Frac.abs_call
+#print axioms SpinelSem.Specs.Frac.AbsFits.fits
+#print axioms SpinelSem.Specs.Frac.AbsFits.neg
+#print axioms SpinelSem.Specs.Frac.AbsFits.of_le
+#print axioms SpinelSem.Specs.Frac.fr_find_init
+#print axioms SpinelSem.Specs.Frac.fraction_new
+#print axioms SpinelSem.Specs.Frac.fr_find_num
+#print axioms SpinelSem.Specs.Frac.fr_find_den
+#print axioms SpinelSem.Specs.Frac.fr_find_add
+#print axioms SpinelSem.Specs.Frac.fr_find_mul
+#print axioms SpinelSem.Specs.Frac.fr_find_show
+#print axioms SpinelSem.Specs.Frac.frac_num
+#print axioms SpinelSem.Specs.Frac.frac_den
+#print axioms SpinelSem.Specs.Frac.dispatch_frac
+#print axioms SpinelSem.Specs.Frac.selfVal_frac
+#print axioms SpinelSem.Specs.Frac.frac_add
+#print axioms SpinelSem.Specs.Frac.frac_mul
+#print axioms SpinelSem.Specs.Frac.frac_show
+#print axioms SpinelSem.Specs.Frac.fracAdd_spec
+#print axioms SpinelSem.Specs.Frac.fracMul_spec
+#print axioms SpinelSem.Specs.Frac.frDefs_prefix
+#print axioms SpinelSem.Specs.Frac.fraction_ok
+#print axioms SpinelSem.Specs.Frac.denoteTop_frDefs
+#print axioms SpinelSem.Specs.Frac.fracNorm_le
+#print axioms SpinelSem.Specs.Frac.fracNorm_den_ne
+#print axioms SpinelSem.Specs.Frac.fraction_add_rb
 
 -- 段階4: ヒープ・配列・ブロック（Eval.lean・DenoteProof.lean・HeapLemmas.lean）
 #print axioms SpinelSem.curRef_of_curFields
@@ -388,46 +398,43 @@ import SpinelSem.Specs.Sieve
 #print axioms SpinelSem.FromRuby.Stack.Code.Stack.«empty?_eq»
 #print axioms SpinelSem.FromRuby.Stack.Code.Stack.«sum_eq»
 
--- 段階4: ヒープ・配列・ブロックを使う Ruby のプログラムの定理（HeapExamples.lean）
-#print axioms SpinelSem.Heap.getD_mem
-#print axioms SpinelSem.Heap.mem_getD
-#print axioms SpinelSem.Heap.fdiv_two
-#print axioms SpinelSem.Heap.bsearch_final
-#print axioms SpinelSem.Heap.bsearch_body
-#print axioms SpinelSem.Heap.bsearch_call
-#print axioms SpinelSem.Heap.binary_search_rb_program
-#print axioms SpinelSem.Heap.ins_perm
-#print axioms SpinelSem.Heap.mem_ins
-#print axioms SpinelSem.Heap.ins_sorted
-#print axioms SpinelSem.Heap.isort_aux_perm
-#print axioms SpinelSem.Heap.isort_aux_sorted
-#print axioms SpinelSem.Heap.isort_sorted
-#print axioms SpinelSem.Heap.isort_perm
-#print axioms SpinelSem.Heap.isort_snoc
-#print axioms SpinelSem.Heap.ins_snoc_gt
-#print axioms SpinelSem.Heap.ins_of_le
-#print axioms SpinelSem.Heap.getD_mid
-#print axioms SpinelSem.Heap.getD_mid1
-#print axioms SpinelSem.Heap.set_mid
-#print axioms SpinelSem.Heap.set_mid1
-#print axioms SpinelSem.Heap.heap_set_same
-#print axioms SpinelSem.Heap.insert_call
-#print axioms SpinelSem.Heap.isort_length
-#print axioms SpinelSem.Heap.insertion_sort_call
-#print axioms SpinelSem.Heap.insertion_sort_spec
-#print axioms SpinelSem.Heap.insertion_sort_rb_program
-#print axioms SpinelSem.Heap.stack_push
-#print axioms SpinelSem.Heap.stack_pop_nil
-#print axioms SpinelSem.Heap.stack_pop
-#print axioms SpinelSem.Heap.stack_peek_nil
-#print axioms SpinelSem.Heap.stack_peek
-#print axioms SpinelSem.Heap.stack_empty
-#print axioms SpinelSem.Heap.stack_size
-#print axioms SpinelSem.Heap.sum_take_succ'
-#print axioms SpinelSem.Heap.stack_sum
-#print axioms SpinelSem.Heap.stack_new
-#print axioms SpinelSem.Heap.stack_rb_program
--- 段階5: yield とブロックを渡すメソッド（YieldLemmas.lean・YieldExamples.lean）
+-- 段階4: ヒープ・配列・ブロックを使う Ruby のプログラムの定理（Specs/BinarySearch.lean・Specs/InsertionSort.lean・Specs/Stack.lean）
+#print axioms SpinelSem.Specs.BinarySearch.getD_mem
+#print axioms SpinelSem.Specs.BinarySearch.mem_getD
+#print axioms SpinelSem.Specs.BinarySearch.fdiv_two
+#print axioms SpinelSem.Specs.BinarySearch.bsearch_final
+#print axioms SpinelSem.Specs.BinarySearch.bsearch_body
+#print axioms SpinelSem.Specs.BinarySearch.bsearch_call
+#print axioms SpinelSem.Specs.InsertionSort.ins_perm
+#print axioms SpinelSem.Specs.InsertionSort.mem_ins
+#print axioms SpinelSem.Specs.InsertionSort.ins_sorted
+#print axioms SpinelSem.Specs.InsertionSort.isort_aux_perm
+#print axioms SpinelSem.Specs.InsertionSort.isort_aux_sorted
+#print axioms SpinelSem.Specs.InsertionSort.isort_sorted
+#print axioms SpinelSem.Specs.InsertionSort.isort_perm
+#print axioms SpinelSem.Specs.InsertionSort.isort_snoc
+#print axioms SpinelSem.Specs.InsertionSort.ins_snoc_gt
+#print axioms SpinelSem.Specs.InsertionSort.ins_of_le
+#print axioms SpinelSem.Specs.InsertionSort.getD_mid
+#print axioms SpinelSem.Specs.InsertionSort.getD_mid1
+#print axioms SpinelSem.Specs.InsertionSort.set_mid
+#print axioms SpinelSem.Specs.InsertionSort.set_mid1
+#print axioms SpinelSem.Specs.InsertionSort.heap_set_same
+#print axioms SpinelSem.Specs.InsertionSort.insert_call
+#print axioms SpinelSem.Specs.InsertionSort.isort_length
+#print axioms SpinelSem.Specs.InsertionSort.insertion_sort_call
+#print axioms SpinelSem.Specs.InsertionSort.insertion_sort_spec
+#print axioms SpinelSem.Specs.Stack.stack_push
+#print axioms SpinelSem.Specs.Stack.stack_pop_nil
+#print axioms SpinelSem.Specs.Stack.stack_pop
+#print axioms SpinelSem.Specs.Stack.stack_peek_nil
+#print axioms SpinelSem.Specs.Stack.stack_peek
+#print axioms SpinelSem.Specs.Stack.stack_empty
+#print axioms SpinelSem.Specs.Stack.stack_size
+#print axioms SpinelSem.Specs.Stack.sum_take_succ'
+#print axioms SpinelSem.Specs.Stack.stack_sum
+#print axioms SpinelSem.Specs.Stack.stack_new
+-- 段階5: yield とブロックを渡すメソッド（YieldLemmas.lean・Specs/Bag.lean）
 #print axioms SpinelSem.Env.set_set
 #print axioms SpinelSem.sendBlock_obj
 #print axioms SpinelSem.callBlockO_ok
@@ -440,16 +447,15 @@ import SpinelSem.Specs.Sieve
 #print axioms SpinelSem.lookup_set_ne
 #print axioms SpinelSem.Env.lookup_of_lookup
 #print axioms SpinelSem.arrIndex_of_lt
-#print axioms SpinelSem.Yield.bag_each
-#print axioms SpinelSem.Yield.foldPre_succ
-#print axioms SpinelSem.Yield.foldPre_length
-#print axioms SpinelSem.Yield.foldPre_zero
-#print axioms SpinelSem.Yield.bag_inject
-#print axioms SpinelSem.Yield.foldl_add_eq
-#print axioms SpinelSem.Yield.foldPre_add
-#print axioms SpinelSem.Yield.bag_sum
-#print axioms SpinelSem.Yield.bag_each_no_block
-#print axioms SpinelSem.Yield.bag_rb_program
+#print axioms SpinelSem.Specs.Bag.bag_each
+#print axioms SpinelSem.Specs.Bag.foldPre_succ
+#print axioms SpinelSem.Specs.Bag.foldPre_length
+#print axioms SpinelSem.Specs.Bag.foldPre_zero
+#print axioms SpinelSem.Specs.Bag.bag_inject
+#print axioms SpinelSem.Specs.Bag.foldl_add_eq
+#print axioms SpinelSem.Specs.Bag.foldPre_add
+#print axioms SpinelSem.Specs.Bag.bag_sum
+#print axioms SpinelSem.Specs.Bag.bag_each_no_block
 -- 段階6: Float（docs/decisions/2026-11-30-float.md）
 #print axioms SpinelSem.floatLitM_run
 #print axioms SpinelSem.evalBinOp_ff_add
@@ -460,18 +466,16 @@ import SpinelSem.Specs.Sieve
 #print axioms SpinelSem.dispatch_float
 #print axioms SpinelSem.evalSend_int_to_f
 #print axioms SpinelSem.RunResult.ext'
-#print axioms SpinelSem.FloatEx.two_eq
-#print axioms SpinelSem.FloatEx.newton_body
-#print axioms SpinelSem.FloatEx.newton_call
-#print axioms SpinelSem.FloatEx.newton_9
-#print axioms SpinelSem.FloatEx.newton_2_fixed
-#print axioms SpinelSem.FloatEx.newton_2_not_sqrt
-#print axioms SpinelSem.FloatEx.sum_take_succ
-#print axioms SpinelSem.FloatEx.varAcc_take_succ
-#print axioms SpinelSem.FloatEx.average_call
-#print axioms SpinelSem.FloatEx.variance_call
-#print axioms SpinelSem.FloatEx.newton_sqrt_rb_program
-#print axioms SpinelSem.FloatEx.stats_rb_program
+#print axioms SpinelSem.Specs.NewtonSqrt.two_eq
+#print axioms SpinelSem.Specs.NewtonSqrt.newton_body
+#print axioms SpinelSem.Specs.NewtonSqrt.newton_call
+#print axioms SpinelSem.Specs.NewtonSqrt.newton_9
+#print axioms SpinelSem.Specs.NewtonSqrt.newton_2_fixed
+#print axioms SpinelSem.Specs.NewtonSqrt.newton_2_not_sqrt
+#print axioms SpinelSem.Specs.Stats.sum_take_succ
+#print axioms SpinelSem.Specs.Stats.varAcc_take_succ
+#print axioms SpinelSem.Specs.Stats.average_call
+#print axioms SpinelSem.Specs.Stats.variance_call
 -- 段階7: block_given?・next・break・トップレベルのメソッドへのブロック（docs/decisions/2026-11-30-block-control.md）
 #print axioms SpinelSem.handleO_ok
 #print axioms SpinelSem.handleO_next
@@ -499,17 +503,16 @@ import SpinelSem.Specs.Sieve
 #print axioms SpinelSem.whileLoop_of_inv'
 #print axioms SpinelSem.whileM_of_inv'
 #print axioms SpinelSem.fits_nat_le
-#print axioms SpinelSem.BlockCtl.each_below_run
-#print axioms SpinelSem.BlockCtl.ioBlk_body
-#print axioms SpinelSem.BlockCtl.index_of_spec
-#print axioms SpinelSem.BlockCtl.index_of_found
-#print axioms SpinelSem.BlockCtl.index_of_missing
-#print axioms SpinelSem.BlockCtl.psum_succ
-#print axioms SpinelSem.BlockCtl.sum_below_block
-#print axioms SpinelSem.BlockCtl.sum_below_plain
-#print axioms SpinelSem.BlockCtl.psum_id_two
-#print axioms SpinelSem.BlockCtl.odd_sum_spec
-#print axioms SpinelSem.BlockCtl.search_break_rb_program
+#print axioms SpinelSem.Specs.SearchBreak.each_below_run
+#print axioms SpinelSem.Specs.SearchBreak.ioBlk_body
+#print axioms SpinelSem.Specs.SearchBreak.index_of_spec
+#print axioms SpinelSem.Specs.SearchBreak.index_of_found
+#print axioms SpinelSem.Specs.SearchBreak.index_of_missing
+#print axioms SpinelSem.Specs.SearchBreak.psum_succ
+#print axioms SpinelSem.Specs.SearchBreak.sum_below_block
+#print axioms SpinelSem.Specs.SearchBreak.sum_below_plain
+#print axioms SpinelSem.Specs.SearchBreak.psum_id_two
+#print axioms SpinelSem.Specs.SearchBreak.odd_sum_spec
 
 -- 段階8: Proc（docs/decisions/2026-11-30-proc.md）
 #print axioms SpinelSem.eval_cassign
@@ -533,32 +536,30 @@ import SpinelSem.Specs.Sieve
 #print axioms SpinelSem.table_proc_call
 #print axioms SpinelSem.table_lambda_call
 #print axioms SpinelSem.table_procArg_call
-#print axioms SpinelSem.ProcEx.make_counter_run
-#print axioms SpinelSem.ProcEx.inc_call
-#print axioms SpinelSem.ProcEx.get_call
-#print axioms SpinelSem.ProcEx.callEach_inc
-#print axioms SpinelSem.ProcEx.counter_shared
-#print axioms SpinelSem.ProcEx.apply_each_run
-#print axioms SpinelSem.ProcEx.apply_each_inc
-#print axioms SpinelSem.ProcEx.closure_counter_rb_program
+#print axioms SpinelSem.Specs.ClosureCounter.make_counter_run
+#print axioms SpinelSem.Specs.ClosureCounter.inc_call
+#print axioms SpinelSem.Specs.ClosureCounter.get_call
+#print axioms SpinelSem.Specs.ClosureCounter.callEach_inc
+#print axioms SpinelSem.Specs.ClosureCounter.counter_shared
+#print axioms SpinelSem.Specs.ClosureCounter.apply_each_run
+#print axioms SpinelSem.Specs.ClosureCounter.apply_each_inc
 
 -- 段階9: Float の % と round(n)（docs/decisions/2026-11-30-float-mod-round.md）
 #print axioms SpinelSem.floatMod_of_ne
 #print axioms SpinelSem.evalBinOp_ff_mod_of
 #print axioms SpinelSem.evalBinOp_if_mod_of
-#print axioms SpinelSem.FloatModEx.floatMod_d360
-#print axioms SpinelSem.FloatModEx.normalize_call
-#print axioms SpinelSem.FloatModEx.normalize_int_call
-#print axioms SpinelSem.FloatModEx.angle_diff_call
-#print axioms SpinelSem.FloatModEx.show_fixed_call
-#print axioms SpinelSem.FloatModEx.floatRoundN_cruby_pos
-#print axioms SpinelSem.FloatModEx.normalize_tiny_neg
-#print axioms SpinelSem.FloatModEx.normalize_neg_720
-#print axioms SpinelSem.FloatModEx.lit_1005_below
-#print axioms SpinelSem.FloatModEx.round_1005_digits
-#print axioms SpinelSem.FloatModEx.round_1005
-#print axioms SpinelSem.FloatModEx.round_1005_naive
-#print axioms SpinelSem.FloatModEx.angle_rb_program
+#print axioms SpinelSem.Specs.Angle.floatMod_d360
+#print axioms SpinelSem.Specs.Angle.normalize_call
+#print axioms SpinelSem.Specs.Angle.normalize_int_call
+#print axioms SpinelSem.Specs.Angle.angle_diff_call
+#print axioms SpinelSem.Specs.Angle.show_fixed_call
+#print axioms SpinelSem.Specs.Angle.floatRoundN_cruby_pos
+#print axioms SpinelSem.Specs.Angle.normalize_tiny_neg
+#print axioms SpinelSem.Specs.Angle.normalize_neg_720
+#print axioms SpinelSem.Specs.Angle.lit_1005_below
+#print axioms SpinelSem.Specs.Angle.round_1005_digits
+#print axioms SpinelSem.Specs.Angle.round_1005
+#print axioms SpinelSem.Specs.Angle.round_1005_naive
 
 -- 段階10: &&・||・!・case/when（docs/decisions/2026-12-01-logic-case.md）
 #print axioms SpinelSem.eval_andOp
@@ -580,13 +581,13 @@ import SpinelSem.Specs.Sieve
 #print axioms SpinelSem.caseSelect_cons
 #print axioms SpinelSem.patsMatch_int_int
 #print axioms SpinelSem.patsMatch_str_str
-#print axioms SpinelSem.LogicEx.leap_call
-#print axioms SpinelSem.LogicEx.common_year_call
-#print axioms SpinelSem.LogicEx.days_call
-#print axioms SpinelSem.LogicEx.day_of_year_call
-#print axioms SpinelSem.LogicEx.count_vowels_call
-#print axioms SpinelSem.LogicEx.calendar_rb_program
-#print axioms SpinelSem.LogicEx.calendar_rb_output
+#print axioms SpinelSem.Specs.Calendar.leap_call
+#print axioms SpinelSem.Specs.Calendar.common_year_call
+#print axioms SpinelSem.Specs.Calendar.days_call
+#print axioms SpinelSem.Specs.Calendar.day_of_year_call
+#print axioms SpinelSem.Specs.Calendar.count_vowels_call
+#print axioms SpinelSem.Specs.Calendar.calendar_rb_program
+#print axioms SpinelSem.Specs.Calendar.calendar_rb_output
 
 -- 段階11: Range・範囲のパターン・until（docs/decisions/2026-12-01-range-until.md）
 #print axioms SpinelSem.eval_range
@@ -598,17 +599,17 @@ import SpinelSem.Specs.Sieve
 #print axioms SpinelSem.blockLoop_range_inv
 #print axioms SpinelSem.each_range_inv
 #print axioms SpinelSem.table_call_pure'
-#print axioms SpinelSem.RangeEx.grade_call
-#print axioms SpinelSem.RangeEx.valid_call
-#print axioms SpinelSem.RangeEx.clamp_call
-#print axioms SpinelSem.RangeEx.psum_formula
-#print axioms SpinelSem.RangeEx.rangeSum_formula
-#print axioms SpinelSem.RangeEx.range_sum_call
-#print axioms SpinelSem.RangeEx.digits_call
-#print axioms SpinelSem.RangeEx.roundUp10_spec
-#print axioms SpinelSem.RangeEx.round_up10_call
-#print axioms SpinelSem.RangeEx.grades_rb_program
-#print axioms SpinelSem.RangeEx.grades_rb_output
+#print axioms SpinelSem.Specs.Grades.grade_call
+#print axioms SpinelSem.Specs.Grades.valid_call
+#print axioms SpinelSem.Specs.Grades.clamp_call
+#print axioms SpinelSem.Specs.Grades.psum_formula
+#print axioms SpinelSem.Specs.Grades.rangeSum_formula
+#print axioms SpinelSem.Specs.Grades.range_sum_call
+#print axioms SpinelSem.Specs.Grades.digits_call
+#print axioms SpinelSem.Specs.Grades.roundUp10_spec
+#print axioms SpinelSem.Specs.Grades.round_up10_call
+#print axioms SpinelSem.Specs.Grades.grades_rb_program
+#print axioms SpinelSem.Specs.Grades.grades_rb_output
 
 -- 段階12: メソッドからの return（docs/decisions/2026-12-01-return.md）
 #print axioms SpinelSem.denote_correct
@@ -625,17 +626,17 @@ import SpinelSem.Specs.Sieve
 #print axioms SpinelSem.table_call_ret_pure
 #print axioms SpinelSem.blockLoop_range_stop
 #print axioms SpinelSem.each_range_stop
-#print axioms SpinelSem.BlockCtl.each_below_run
-#print axioms SpinelSem.ReturnEx.sign_call
-#print axioms SpinelSem.ReturnEx.double_positive_call
-#print axioms SpinelSem.ReturnEx.isqrtSpec_spec
-#print axioms SpinelSem.ReturnEx.IsIsqrt.unique
-#print axioms SpinelSem.ReturnEx.isqrt_call
-#print axioms SpinelSem.ReturnEx.firstIdx_some
-#print axioms SpinelSem.ReturnEx.firstIdx_none
-#print axioms SpinelSem.ReturnEx.first_multiple_call
-#print axioms SpinelSem.ReturnEx.early_return_rb_program
-#print axioms SpinelSem.ReturnEx.early_return_rb_output
+#print axioms SpinelSem.Specs.SearchBreak.each_below_run
+#print axioms SpinelSem.Specs.EarlyReturn.sign_call
+#print axioms SpinelSem.Specs.EarlyReturn.double_positive_call
+#print axioms SpinelSem.Specs.EarlyReturn.isqrtSpec_spec
+#print axioms SpinelSem.Specs.EarlyReturn.IsIsqrt.unique
+#print axioms SpinelSem.Specs.EarlyReturn.isqrt_call
+#print axioms SpinelSem.Specs.EarlyReturn.firstIdx_some
+#print axioms SpinelSem.Specs.EarlyReturn.firstIdx_none
+#print axioms SpinelSem.Specs.EarlyReturn.first_multiple_call
+#print axioms SpinelSem.Specs.EarlyReturn.early_return_rb_program
+#print axioms SpinelSem.Specs.EarlyReturn.early_return_rb_output
 -- 段階13: Float の floor(n) / ceil(n)（docs/decisions/2026-12-01-fuzz-proc-float-floor.md）
 #print axioms SpinelSem.floatFloorCeilDigits_some
 #print axioms SpinelSem.floatFloorCeilN_pos
@@ -643,18 +644,17 @@ import SpinelSem.Specs.Sieve
 #print axioms SpinelSem.intCeilPow10_spec
 #print axioms SpinelSem.floatFloor_neg_cruby
 #print axioms SpinelSem.floatCeil_neg_cruby
-#print axioms SpinelSem.FloorCeilEx.floor_to_call
-#print axioms SpinelSem.FloorCeilEx.ceil_to_call
-#print axioms SpinelSem.FloorCeilEx.bracket_call
-#print axioms SpinelSem.FloorCeilEx.total_ceil_call
-#print axioms SpinelSem.FloorCeilEx.floor_435_digits
-#print axioms SpinelSem.FloorCeilEx.floor_435
-#print axioms SpinelSem.FloorCeilEx.floor_435_naive
-#print axioms SpinelSem.FloorCeilEx.total_ceil_01_3_digits
-#print axioms SpinelSem.FloorCeilEx.total_ceil_01_3
-#print axioms SpinelSem.FloorCeilEx.ceil_neg_004_digits
-#print axioms SpinelSem.FloorCeilEx.ceil_neg_004
-#print axioms SpinelSem.FloorCeilEx.floor_ceil_rb_program
+#print axioms SpinelSem.Specs.FloorCeil.floor_to_call
+#print axioms SpinelSem.Specs.FloorCeil.ceil_to_call
+#print axioms SpinelSem.Specs.FloorCeil.bracket_call
+#print axioms SpinelSem.Specs.FloorCeil.total_ceil_call
+#print axioms SpinelSem.Specs.FloorCeil.floor_435_digits
+#print axioms SpinelSem.Specs.FloorCeil.floor_435
+#print axioms SpinelSem.Specs.FloorCeil.floor_435_naive
+#print axioms SpinelSem.Specs.FloorCeil.total_ceil_01_3_digits
+#print axioms SpinelSem.Specs.FloorCeil.total_ceil_01_3
+#print axioms SpinelSem.Specs.FloorCeil.ceil_neg_004_digits
+#print axioms SpinelSem.Specs.FloorCeil.ceil_neg_004
 -- 段階14: ブロックの中の return・proc の break / return・Integer の桁数つきの丸め（docs/decisions/2026-12-01-block-return.md）
 #print axioms SpinelSem.conv_of_retToO
 #print axioms SpinelSem.conv_of_homeO
@@ -668,15 +668,14 @@ import SpinelSem.Specs.Sieve
 #print axioms SpinelSem.table_procArg_call_error
 #print axioms SpinelSem.intRoundN_neg
 #print axioms SpinelSem.ceil_sub_floor_two
-#print axioms SpinelSem.BlockReturnEx.each_below_run
-#print axioms SpinelSem.BlockReturnEx.ioBody_run
-#print axioms SpinelSem.BlockReturnEx.index_of_spec
-#print axioms SpinelSem.BlockReturnEx.index_of_found
-#print axioms SpinelSem.BlockReturnEx.index_of_missing
-#print axioms SpinelSem.BlockReturnEx.bBody_run
-#print axioms SpinelSem.BlockReturnEx.bounded_call
-#print axioms SpinelSem.BlockReturnEx.round_gap_call
-#print axioms SpinelSem.BlockReturnEx.block_return_search_rb_program
+#print axioms SpinelSem.Specs.BlockReturnSearch.each_below_run
+#print axioms SpinelSem.Specs.BlockReturnSearch.ioBody_run
+#print axioms SpinelSem.Specs.BlockReturnSearch.index_of_spec
+#print axioms SpinelSem.Specs.BlockReturnSearch.index_of_found
+#print axioms SpinelSem.Specs.BlockReturnSearch.index_of_missing
+#print axioms SpinelSem.Specs.BlockReturnSearch.bBody_run
+#print axioms SpinelSem.Specs.BlockReturnSearch.bounded_call
+#print axioms SpinelSem.Specs.BlockReturnSearch.round_gap_call
 -- 段階15: begin ... end while / until と 15 桁以上の Float#round（docs/decisions/2026-12-01-do-while-round15.md）
 #print axioms SpinelSem.eval_doWhile
 #print axioms SpinelSem.denote_doWhile
@@ -687,22 +686,20 @@ import SpinelSem.Specs.Sieve
 #print axioms SpinelSem.doWhileM_inv_eq
 #print axioms SpinelSem.doWhileM_of_body_brk
 #print axioms SpinelSem.doWhileM_once
-#print axioms SpinelSem.DoWhileEx.at_least_once_body
-#print axioms SpinelSem.DoWhileEx.at_least_once_call
-#print axioms SpinelSem.DoWhileEx.num_digits_body
-#print axioms SpinelSem.DoWhileEx.num_digits_call
-#print axioms SpinelSem.DoWhileEx.num_digits_eq_digits
-#print axioms SpinelSem.DoWhileEx.popSpec_step
-#print axioms SpinelSem.DoWhileEx.popSpec_le
-#print axioms SpinelSem.DoWhileEx.binLen_lt
-#print axioms SpinelSem.DoWhileEx.popcount_body
-#print axioms SpinelSem.DoWhileEx.popcount_call
-#print axioms SpinelSem.DoWhileEx.do_while_rb_output
-#print axioms SpinelSem.FloatModEx.floatRoundN_cruby_pos_all
-#print axioms SpinelSem.Round15Ex.round15_10_6
-#print axioms SpinelSem.Round15Ex.round15_cruby_double_rounding
-#print axioms SpinelSem.Round15Ex.round15_spinel_out_of_model
-#print axioms SpinelSem.Round15Ex.float_round_digits15_rb_cruby
+#print axioms SpinelSem.Specs.DoWhile.at_least_once_body
+#print axioms SpinelSem.Specs.DoWhile.at_least_once_call
+#print axioms SpinelSem.Specs.DoWhile.num_digits_body
+#print axioms SpinelSem.Specs.DoWhile.num_digits_call
+#print axioms SpinelSem.Specs.DoWhile.num_digits_eq_digits
+#print axioms SpinelSem.Specs.DoWhile.popSpec_step
+#print axioms SpinelSem.Specs.DoWhile.popSpec_le
+#print axioms SpinelSem.Specs.DoWhile.binLen_lt
+#print axioms SpinelSem.Specs.DoWhile.popcount_body
+#print axioms SpinelSem.Specs.DoWhile.popcount_call
+#print axioms SpinelSem.Specs.Angle.floatRoundN_cruby_pos_all
+#print axioms SpinelSem.Specs.FloatRound15.round15_10_6
+#print axioms SpinelSem.Specs.FloatRound15.round15_cruby_double_rounding
+#print axioms SpinelSem.Specs.FloatRound15.round15_spinel_out_of_model
 -- 段階16: 作ったメソッドが動いている間の proc の return（docs/decisions/2026-12-01-proc-return-home.md）
 #print axioms SpinelSem.withHomeO_congr
 #print axioms SpinelSem.withHomeO_eventually
@@ -715,14 +712,13 @@ import SpinelSem.Specs.Sieve
 #print axioms SpinelSem.table_call_home_ret
 #print axioms SpinelSem.procRetErr_home
 #print axioms SpinelSem.table_proc_call_ret
-#print axioms SpinelSem.ProcReturnEx.check_call
-#print axioms SpinelSem.ProcReturnEx.checked_sum_call
-#print axioms SpinelSem.ProcReturnEx.found_call
-#print axioms SpinelSem.ProcReturnEx.run_check_found
-#print axioms SpinelSem.ProcReturnEx.first_square_at_least_spec
-#print axioms SpinelSem.ProcReturnEx.first_square_at_least_found
-#print axioms SpinelSem.ProcReturnEx.first_square_at_least_missing
-#print axioms SpinelSem.ProcReturnEx.proc_return_guard_rb_program
+#print axioms SpinelSem.Specs.ProcReturnGuard.check_call
+#print axioms SpinelSem.Specs.ProcReturnGuard.checked_sum_call
+#print axioms SpinelSem.Specs.ProcReturnGuard.found_call
+#print axioms SpinelSem.Specs.ProcReturnGuard.run_check_found
+#print axioms SpinelSem.Specs.ProcReturnGuard.first_square_at_least_spec
+#print axioms SpinelSem.Specs.ProcReturnGuard.first_square_at_least_found
+#print axioms SpinelSem.Specs.ProcReturnGuard.first_square_at_least_missing
 -- 段階17: Hash（docs/decisions/2026-12-01-hash.md）
 #print axioms SpinelSem.hashEntryBlk_congr
 #print axioms SpinelSem.hashEntryBlk_eventually
@@ -738,15 +734,14 @@ import SpinelSem.Specs.Sieve
 #print axioms SpinelSem.blockLoop_hash_inv
 #print axioms SpinelSem.each_hash_inv
 #print axioms SpinelSem.lookup_intEntries
-#print axioms SpinelSem.HashEx.tallyList_good
-#print axioms SpinelSem.HashEx.cnt_le
-#print axioms SpinelSem.HashEx.hashInsert_bump
-#print axioms SpinelSem.HashEx.tally_call
-#print axioms SpinelSem.HashEx.total_call
-#print axioms SpinelSem.HashEx.tallyList_length_le
-#print axioms SpinelSem.HashEx.total_tally
-#print axioms SpinelSem.HashEx.count_of_call
-#print axioms SpinelSem.HashEx.tally_rb_program
+#print axioms SpinelSem.Specs.Tally.tallyList_good
+#print axioms SpinelSem.Specs.Tally.cnt_le
+#print axioms SpinelSem.Specs.Tally.hashInsert_bump
+#print axioms SpinelSem.Specs.Tally.tally_call
+#print axioms SpinelSem.Specs.Tally.total_call
+#print axioms SpinelSem.Specs.Tally.tallyList_length_le
+#print axioms SpinelSem.Specs.Tally.total_tally
+#print axioms SpinelSem.Specs.Tally.count_of_call
 -- 段階18: map・select・reject・sum（docs/decisions/2026-12-01-map-select-sum.md）
 #print axioms SpinelSem.hashIterO_congr
 #print axioms SpinelSem.hashIterO_eventually
@@ -770,16 +765,15 @@ import SpinelSem.Specs.Sieve
 #print axioms SpinelSem.rangeSumE_cruby
 #print axioms SpinelSem.intRangeSum_one
 #print axioms SpinelSem.rangeSumE_one
-#print axioms SpinelSem.EnumEx.sum_squares_call
-#print axioms SpinelSem.EnumEx.filter_ints_ge
-#print axioms SpinelSem.EnumEx.filter_ints_lt
-#print axioms SpinelSem.EnumEx.at_least_call
-#print axioms SpinelSem.EnumEx.below_call
-#print axioms SpinelSem.EnumEx.at_least_below_sum
-#print axioms SpinelSem.EnumEx.filter_intEntries
-#print axioms SpinelSem.EnumEx.total_at_least_call
-#print axioms SpinelSem.EnumEx.triangle_call
-#print axioms SpinelSem.EnumEx.enum_stats_rb_program
+#print axioms SpinelSem.Specs.EnumStats.sum_squares_call
+#print axioms SpinelSem.Specs.EnumStats.filter_ints_ge
+#print axioms SpinelSem.Specs.EnumStats.filter_ints_lt
+#print axioms SpinelSem.Specs.EnumStats.at_least_call
+#print axioms SpinelSem.Specs.EnumStats.below_call
+#print axioms SpinelSem.Specs.EnumStats.at_least_below_sum
+#print axioms SpinelSem.Specs.EnumStats.filter_intEntries
+#print axioms SpinelSem.Specs.EnumStats.total_at_least_call
+#print axioms SpinelSem.Specs.EnumStats.triangle_call
 -- 段階19: count・min・max・sort・inject（docs/decisions/2026-12-01-count-sort-inject.md）
 #print axioms SpinelSem.injLoop_congr
 #print axioms SpinelSem.injLoop_eventually
@@ -805,20 +799,19 @@ import SpinelSem.Specs.Sieve
 #print axioms SpinelSem.injectO_pure
 #print axioms SpinelSem.arrNext_eq
 #print axioms SpinelSem.rangeNext_one
-#print axioms SpinelSem.FoldEx.countP_ints_ge
-#print axioms SpinelSem.FoldEx.count_at_least_call
-#print axioms SpinelSem.FoldEx.spread_call
-#print axioms SpinelSem.FoldEx.median_call
-#print axioms SpinelSem.FoldEx.arrIndex_ints_nat
-#print axioms SpinelSem.FoldEx.median_mem
-#print axioms SpinelSem.FoldEx.median_sorted
-#print axioms SpinelSem.FoldEx.injFold_fact
-#print axioms SpinelSem.FoldEx.fact_call
-#print axioms SpinelSem.FoldEx.injFold_max_some
-#print axioms SpinelSem.FoldEx.injFold_max
-#print axioms SpinelSem.FoldEx.my_max_call
-#print axioms SpinelSem.FoldEx.my_max_eq_max
-#print axioms SpinelSem.FoldEx.fold_stats_rb_program
+#print axioms SpinelSem.Specs.FoldStats.countP_ints_ge
+#print axioms SpinelSem.Specs.FoldStats.count_at_least_call
+#print axioms SpinelSem.Specs.FoldStats.spread_call
+#print axioms SpinelSem.Specs.FoldStats.median_call
+#print axioms SpinelSem.Specs.FoldStats.arrIndex_ints_nat
+#print axioms SpinelSem.Specs.FoldStats.median_mem
+#print axioms SpinelSem.Specs.FoldStats.median_sorted
+#print axioms SpinelSem.Specs.FoldStats.injFold_fact
+#print axioms SpinelSem.Specs.FoldStats.fact_call
+#print axioms SpinelSem.Specs.FoldStats.injFold_max_some
+#print axioms SpinelSem.Specs.FoldStats.injFold_max
+#print axioms SpinelSem.Specs.FoldStats.my_max_call
+#print axioms SpinelSem.Specs.FoldStats.my_max_eq_max
 
 -- 段階20: each_with_index・Hash の puts・Float の sum（docs/decisions/2026-12-01-each-with-index.md）
 #print axioms SpinelSem.blockLoop_idx_arr_inv
@@ -827,10 +820,9 @@ import SpinelSem.Specs.Sieve
 #print axioms SpinelSem.each_with_index_arr_stop
 #print axioms SpinelSem.idxSumFrom_append
 #print axioms SpinelSem.idxSum_take_succ
-#print axioms SpinelSem.IndexEx.even_pos_sum_call
-#print axioms SpinelSem.IndexEx.weighted_sum_call
-#print axioms SpinelSem.IndexEx.index_at_least_call
-#print axioms SpinelSem.IndexEx.index_stats_rb_program
+#print axioms SpinelSem.Specs.IndexStats.even_pos_sum_call
+#print axioms SpinelSem.Specs.IndexStats.weighted_sum_call
+#print axioms SpinelSem.Specs.IndexStats.index_at_least_call
 
 -- 段階21: 配列と入れ子のコレクションの表示（docs/decisions/2026-12-01-show-collections.md）
 #print axioms SpinelSem.inspectV_arr
@@ -852,13 +844,46 @@ import SpinelSem.Specs.Sieve
 #print axioms SpinelSem.putsLinesTop_rows
 #print axioms SpinelSem.arr_to_s_run
 #print axioms SpinelSem.puts_arr_run
-#print axioms SpinelSem.ShowEx.show_ints_call
-#print axioms SpinelSem.ShowEx.show_rows_call
-#print axioms SpinelSem.ShowEx.dump_body
-#print axioms SpinelSem.ShowEx.dump_ints_call
-#print axioms SpinelSem.ShowEx.dump_rows_call
-#print axioms SpinelSem.ShowEx.rowsLines_eq
-#print axioms SpinelSem.ShowEx.show_table_rb_program
+#print axioms SpinelSem.Specs.ShowTable.show_ints_call
+#print axioms SpinelSem.Specs.ShowTable.show_rows_call
+#print axioms SpinelSem.Specs.ShowTable.dump_body
+#print axioms SpinelSem.Specs.ShowTable.dump_ints_call
+#print axioms SpinelSem.Specs.ShowTable.dump_rows_call
+#print axioms SpinelSem.Specs.ShowTable.rowsLines_eq
 #print axioms SpinelSem.Specs.Sieve.program_output
 #print axioms SpinelSem.RunResult.eq_of_parts
 #print axioms SpinelSem.program_output_of_run
+
+-- bin/balas が作る、Ruby のファイルごとの全体の出力の定理（段階25 で全対象にそろえた）
+#print axioms SpinelSem.Specs.Fib.program_output
+#print axioms SpinelSem.Specs.Gcd.program_output
+#print axioms SpinelSem.Specs.Prime.program_output
+#print axioms SpinelSem.Specs.Collatz.program_output
+#print axioms SpinelSem.Specs.EvenOdd.program_output
+#print axioms SpinelSem.Specs.FizzBuzz.program_output
+#print axioms SpinelSem.Specs.DigitsStr.program_output
+#print axioms SpinelSem.Specs.Palindrome.program_output
+#print axioms SpinelSem.Specs.Frac.program_output
+#print axioms SpinelSem.Specs.LinkedList.program_output
+#print axioms SpinelSem.Specs.BinarySearch.program_output
+#print axioms SpinelSem.Specs.InsertionSort.program_output
+#print axioms SpinelSem.Specs.Stack.program_output
+#print axioms SpinelSem.Specs.Bag.program_output
+#print axioms SpinelSem.Specs.Stats.program_output
+#print axioms SpinelSem.Specs.NewtonSqrt.program_output
+#print axioms SpinelSem.Specs.SearchBreak.program_output
+#print axioms SpinelSem.Specs.ClosureCounter.program_output
+#print axioms SpinelSem.Specs.Angle.program_output
+#print axioms SpinelSem.Specs.Calendar.program_output
+#print axioms SpinelSem.Specs.Grades.program_output
+#print axioms SpinelSem.Specs.EarlyReturn.program_output
+#print axioms SpinelSem.Specs.FloorCeil.program_output
+#print axioms SpinelSem.Specs.BlockReturnSearch.program_output
+#print axioms SpinelSem.Specs.DoWhile.program_output
+#print axioms SpinelSem.Specs.FloatRound15.program_output_cruby
+#print axioms SpinelSem.Specs.ProcReturnGuard.program_output
+#print axioms SpinelSem.Specs.Tally.program_output
+#print axioms SpinelSem.Specs.EnumStats.program_output
+#print axioms SpinelSem.Specs.FoldStats.program_output
+#print axioms SpinelSem.Specs.IndexStats.program_output
+#print axioms SpinelSem.Specs.ShowTable.program_output

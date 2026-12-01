@@ -1,4 +1,4 @@
-# FizzBuzz（BalasRuby 段階2の目標プログラム。仕様の証明は lean/SpinelSem/StringExamples.lean）
+# FizzBuzz（BalasRuby 段階2の目標プログラム。仕様の証明は lean/SpinelSem/Specs/FizzBuzz.lean）
 def fizzbuzz(i)
   if i % 15 == 0
     "FizzBuzz"

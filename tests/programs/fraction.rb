@@ -1,5 +1,5 @@
 # 段階3（値オブジェクト）の目標プログラム: 約分つきの分数のクラス。
-# 定理は lean/SpinelSem/ObjectExamples.lean（足し算・掛け算の結果はいつも既約で、分母は正）。
+# 定理は lean/SpinelSem/Specs/Frac.lean（足し算・掛け算の結果はいつも既約で、分母は正）。
 def gcd(a, b)
   if b == 0
     a

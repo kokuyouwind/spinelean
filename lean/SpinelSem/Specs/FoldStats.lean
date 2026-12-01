@@ -1,8 +1,39 @@
-import SpinelSem.FoldLemmas
+import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.FoldStats
+import SpinelSem.FoldLemmas
 
 /-!
-# BalasRuby 段階19: count・min・max・sort・inject を使う Ruby のプログラムの定理
+# tests/programs/fold_stats.rb の定理
+
+`bin/balas add` が作ったひな形。ファイル全体の出力の定理（`program_output`）は、
+意味論の評価器を決めた fuel で `decide +kernel` で計算して証明する。
+
+メソッドの仕様は「メソッドの仕様（ここから下は手で書き足す）」の見出しの下に書き足す。Ruby のメソッドを読める Lean のコードにしたもの（`FoldStats.Code.<メソッド名>`）と、
+それが評価器と一致すること（`FoldStats.Code.<メソッド名>_eq`）は `lean/SpinelSem/FromRuby/FoldStats.lean` にある。
+書き方の例は `lean/SpinelSem/Specs/Fib.lean`（fib）や `lean/SpinelSem/Specs/ShowTable.lean`。
+仕様の証明に使う補題のファイルは、2行目の import の下に足してよい。
+見出しより上は `bin/balas specs` が Ruby のファイルと一致するか確かめ、`bin/balas specs --update` が作り直す。
+-/
+
+namespace SpinelSem.Specs.FoldStats
+
+open SpinelSem SpinelSem.FromRuby
+
+/-- **tests/programs/fold_stats.rb 全体の出力**（CRuby モードと Spinel モードで同じ） -/
+theorem program_output (m : IntMode) :
+    ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel FoldStats.program =
+      { stdout := "4\n8\n4\n3628800\n1\n9\ntrue\n0\n", error := none } := by
+  cases m
+  · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
+  · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
+
+/-! ## メソッドの仕様（ここから下は手で書き足す） -/
+
+set_option linter.unusedSimpArgs false
+open SpinelSem SpinelSem.FromRuby
+
+/-!
+### BalasRuby 段階19: count・min・max・sort・inject を使う Ruby のプログラムの定理
 
 `tests/programs/fold_stats.rb` を Ruby のまま書き、仕様をここで証明する（docs/decisions/2026-12-01-count-sort-inject.md）。
 
@@ -12,14 +43,8 @@ import SpinelSem.FromRuby.FoldStats
   `median_mem`・`median_sorted`: その値は xs の要素で、並べた配列は小さい順で xs の並べ替え
 - `fact_call`: `fact(n)`（`(1..n).inject(1) { |a, x| a * x }`）は n の階乗（Spinel モードでは途中の階乗が int64 に収まるとき）
 - `my_max_call`: `my_max(xs)`（`xs.inject { |a, x| a > x ? a : x }`）は組み込みの `xs.max` と同じ値（空なら nil）
-- `fold_stats_rb_program`: ファイル全体の出力（両モード）
+- `program_output`: ファイル全体の出力（両モード）
 -/
-
-set_option linter.unusedSimpArgs false
-
-namespace SpinelSem.FoldEx
-
-open SpinelSem SpinelSem.FromRuby
 
 /-! ## count_at_least(xs, t) -/
 
@@ -265,18 +290,4 @@ theorem my_max_eq_max (ms : Methods) (hms : ms.find? "my_max" = some FoldStats.�
     table ms (k + 1) "my_max" [.ref "Array" b] c st = arraySendO c.mode b "max" [] st := by
   rw [my_max_call ms hms b k xs c st ha hfuel, arr_max_run ha]
 
-/-! ## ファイル全体 -/
-
-theorem runResult_eq {r : RunResult} {s : String} {e : Option Error} (h : r.stdout = s ∧ r.error = e) :
-    r = { stdout := s, error := e } := by
-  cases r; simp_all
-
-/-- **fold_stats.rb 全体の出力**（両モード）。 -/
-theorem fold_stats_rb_program (m : IntMode) :
-    ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel FoldStats.program =
-      { stdout := "4\n8\n4\n3628800\n1\n9\ntrue\n0\n", error := none } := by
-  cases m
-  · exact runProgram_of_fuel (F := 200) (runResult_eq (by decide +kernel)) (by simp)
-  · exact runProgram_of_fuel (F := 200) (runResult_eq (by decide +kernel)) (by simp)
-
-end SpinelSem.FoldEx
+end SpinelSem.Specs.FoldStats

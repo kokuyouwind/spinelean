@@ -1,8 +1,39 @@
-import SpinelSem.YieldLemmas
+import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.Bag
+import SpinelSem.YieldLemmas
 
 /-!
-# BalasRuby 段階5: yield とブロックを渡すメソッドを使う Ruby のプログラムの定理
+# tests/programs/bag.rb の定理
+
+`bin/balas add` が作ったひな形。ファイル全体の出力の定理（`program_output`）は、
+意味論の評価器を決めた fuel で `decide +kernel` で計算して証明する。
+
+メソッドの仕様は「メソッドの仕様（ここから下は手で書き足す）」の見出しの下に書き足す。Ruby のメソッドを読める Lean のコードにしたもの（`Bag.Code.<メソッド名>`）と、
+それが評価器と一致すること（`Bag.Code.<メソッド名>_eq`）は `lean/SpinelSem/FromRuby/Bag.lean` にある。
+書き方の例は `lean/SpinelSem/Specs/Fib.lean`（fib）や `lean/SpinelSem/Specs/ShowTable.lean`。
+仕様の証明に使う補題のファイルは、2行目の import の下に足してよい。
+見出しより上は `bin/balas specs` が Ruby のファイルと一致するか確かめ、`bin/balas specs --update` が作り直す。
+-/
+
+namespace SpinelSem.Specs.Bag
+
+open SpinelSem SpinelSem.FromRuby
+
+/-- **tests/programs/bag.rb 全体の出力**（CRuby モードと Spinel モードで同じ） -/
+theorem program_output (m : IntMode) :
+    ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel Bag.program =
+      { stdout := "52\n14\n60\n3\n5\n", error := none } := by
+  cases m
+  · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
+  · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
+
+/-! ## メソッドの仕様（ここから下は手で書き足す） -/
+
+set_option linter.unusedSimpArgs false
+open SpinelSem.FromRuby
+
+/-!
+### BalasRuby 段階5: yield とブロックを渡すメソッドを使う Ruby のプログラムの定理
 
 `tests/programs/bag.rb`（整数を入れる袋のクラス。`each` と `inject` を `yield` で自作し、`sum` をその上に作る）を
 Ruby のまま書き、仕様をここで証明する。流れは段階1〜4と同じで、翻訳した Lean のコード（`FromRuby/Bag.lean` の `Code`）について示す。
@@ -11,16 +42,10 @@ Ruby のまま書き、仕様をここで証明する。流れは段階1〜4と�
 - `bag_inject`: 自作の `inject` の高階の仕様（ブロックが関数 `g` のようにふるまうなら `foldl g`）。`bag_each` を使って示す
 - `bag_sum`: `inject(0) { |s, x| s + x }` は要素の和。`bag_inject` を使って示す
 - `bag_each_no_block`: ブロックなしの `each` は LocalJumpError
-- `bag_rb_program`: bag.rb 全体の出力（両モード）
+- `program_output`: bag.rb 全体の出力（両モード）
 
 docs/decisions/2026-11-30-yield.md
 -/
-
-set_option linter.unusedSimpArgs false
-
-namespace SpinelSem.Yield
-
-open SpinelSem.FromRuby
 
 /-- bag.rb のメソッド表（クラス `Bag` のメソッド。`@items` は initialize の中でしか代入しないので、値オブジェクトのクラス）。 -/
 def bagMs : Methods := Bag.«Bag».toMethods
@@ -253,11 +278,4 @@ theorem bag_each_no_block (b k : Nat) (y : Value) (ys : List Value) (c : Ctx) (s
   exact ⟨_, table_call_error (m := { name := methodKey "Bag" "each", params := [selfKey], body := Bag.Bag.«each».body })
     rfl rfl hb⟩
 
-theorem bag_rb_program (m : IntMode) :
-    ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel Bag.program =
-      { stdout := "52\n14\n60\n3\n5\n", error := none } := by
-  cases m
-  · exact runProgram_of_fuel (F := 200) (by rfl) (by simp)
-  · exact runProgram_of_fuel (F := 200) (by rfl) (by simp)
-
-end SpinelSem.Yield
+end SpinelSem.Specs.Bag

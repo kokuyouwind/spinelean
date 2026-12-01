@@ -1,5 +1,5 @@
 # 段階11の目標プログラム（docs/decisions/2026-12-01-range-until.md）: Range・範囲のパターンの case・until・修飾子の if/unless/while
-# 仕様の証明は lean/SpinelSem/RangeExamples.lean
+# 仕様の証明は lean/SpinelSem/Specs/Grades.lean
 
 # 点数（0〜100）から成績。範囲の外は "invalid"
 def grade(score)

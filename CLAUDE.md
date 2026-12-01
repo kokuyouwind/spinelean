@@ -44,57 +44,36 @@
 │   ├── SpinelSem/RubyM.lean     # 段階1: Ruby の AST → 読める Lean のコード（RubyM）の翻訳 denote
 │   ├── SpinelSem/DenoteProof.lean   # 評価器と翻訳の一致（denote_correct / runDenote_correct）
 │   ├── SpinelSem/RubyMLemmas.lean   # 仕様を証明するための補題（while の不変条件など）
-│   ├── SpinelSem/BalasExamples.lean # 段階1: Ruby で書いたプログラムの定理（fib・gcd・prime・collatz・even_odd）
 │   ├── SpinelSem/SimpAttr.lean  # 仕様の証明でよく使う simp の集合 `rubym` の宣言
 │   ├── SpinelSem/StringLemmas.lean  # 段階2: String を使う仕様の証明の補題
-│   ├── SpinelSem/StringExamples.lean # 段階2: String を使うプログラムの定理（fizzbuzz・digits_str・palindrome）
 │   ├── SpinelSem/ObjectLemmas.lean  # 段階3: 値オブジェクトを使う仕様の証明の補題
-│   ├── SpinelSem/ObjectExamples.lean # 段階3: 値オブジェクトを使うプログラムの定理（分数・連結リスト）
 │   ├── SpinelSem/HeapLemmas.lean    # 段階4: ヒープ・配列・ブロックを使う仕様の証明の補題
-│   ├── SpinelSem/HeapExamples.lean  # 段階4: ヒープ・配列・ブロックを使うプログラムの定理（二分探索・挿入ソート・スタック）
 │   ├── SpinelSem/YieldLemmas.lean   # 段階5: yield とブロックを渡すメソッドの仕様の証明の補題
-│   ├── SpinelSem/YieldExamples.lean # 段階5: yield を使うプログラムの定理（自作の each・inject を持つ Bag）
 │   ├── SpinelSem/FloatOps.lean      # 段階6: Float（Float.Model）の操作（Integer との正確な比較・to_i・to_s など）
 │   ├── SpinelSem/FloatLemmas.lean   # 段階6: Float を使う仕様の証明の補題
-│   ├── SpinelSem/FloatExamples.lean # 段階6: Float を使うプログラムの定理（ニュートン法の平方根・平均と分散）
 │   ├── SpinelSem/BlockCtlLemmas.lean  # 段階7: block_given?・next・break の仕様の証明の補題
-│   ├── SpinelSem/BlockCtlExamples.lean # 段階7: break で早期終了する探索・block_given? で分岐するメソッドの定理
 │   ├── SpinelSem/ProcLemmas.lean    # 段階8: Proc（とらえた変数・call・&blk）の仕様の証明の補題
-│   ├── SpinelSem/ProcExamples.lean  # 段階8: クロージャがカウンタを共有する例・&blk で Proc を受け取るメソッドの定理
 │   ├── SpinelSem/FloatModLemmas.lean  # 段階9: Float の % と round(n) の仕様の証明の補題
-│   ├── SpinelSem/FloatModExamples.lean # 段階9: % と round(n) を使うプログラムの定理（角度の正規化・n 桁表示）
 │   ├── SpinelSem/LogicLemmas.lean   # 段階10: &&・||・!・case/when の仕様の証明の補題
-│   ├── SpinelSem/LogicExamples.lean # 段階10: &&・||・!・case/when・+= を使うプログラムの定理（暦の計算・母音の数）
 │   ├── SpinelSem/RangeLemmas.lean   # 段階11: Range・範囲のパターン・until の仕様の証明の補題
-│   ├── SpinelSem/RangeExamples.lean # 段階11: Range・範囲の case・until・修飾子を使うプログラムの定理（成績・範囲の和・桁数）
 │   ├── SpinelSem/ReturnLemmas.lean  # 段階12: メソッドからの return の仕様の証明の補題
-│   ├── SpinelSem/ReturnExamples.lean # 段階12: return を使うプログラムの定理（符号・整数の平方根・最初の倍数）
 │   ├── SpinelSem/FloorCeilLemmas.lean  # 段階13: Float の floor(n)・ceil(n) の仕様の証明の補題
-│   ├── SpinelSem/FloorCeilExamples.lean # 段階13: floor(n)・ceil(n) を使うプログラムの定理（切り捨て・切り上げ・区間・金額）
 │   ├── SpinelSem/BlockReturnLemmas.lean  # 段階14: ブロックの中の return・proc の break・Integer の桁数つきの丸めの補題
-│   ├── SpinelSem/BlockReturnExamples.lean # 段階14: ブロックの return で戻る探索・&blk のブロックの break・100 単位の丸めの定理
 │   ├── SpinelSem/DoWhileLemmas.lean  # 段階15: begin ... end while / until の仕様の証明の補題（本体の直前に置く不変条件）
-│   ├── SpinelSem/DoWhileExamples.lean # 段階15: begin ... end while / until を使うプログラムの定理（桁数・popcount）
-│   ├── SpinelSem/Round15Examples.lean # 段階15: 15 桁以上の Float#round(n)（CRuby の有理数の経路）の定理
 │   ├── SpinelSem/ProcReturnLemmas.lean  # 段階16: proc の return の行き先（呼び出しの印）の仕様の証明の補題
-│   ├── SpinelSem/ProcReturnExamples.lean # 段階16: proc の return で作ったメソッドから戻るプログラムの定理（checked_sum・first_square_at_least）
 │   ├── SpinelSem/HashLemmas.lean    # 段階17: Hash（Integer・String のキー）を使う仕様の証明の補題（each の不変条件など）
-│   ├── SpinelSem/HashExamples.lean  # 段階17: Hash を使うプログラムの定理（tally・total・count_of）
 │   ├── SpinelSem/EnumLemmas.lean    # 段階18: map・select・reject・sum の仕様の証明の補題（状態を変えないブロック）
-│   ├── SpinelSem/EnumExamples.lean  # 段階18: map・select・reject・sum を使うプログラムの定理（二乗の和・絞り込み・Hash の合計・(1..n).sum）
 │   ├── SpinelSem/FoldLemmas.lean    # 段階19: count・min・max・sort・inject の仕様の証明の補題（挿入ソートの性質・inject の畳み込み）
-│   ├── SpinelSem/FoldExamples.lean  # 段階19: count・min・max・sort・inject を使うプログラムの定理（数える・差・中央値・階乗・inject の最大値）
 │   ├── SpinelSem/IndexLemmas.lean   # 段階20: each_with_index の仕様の証明の補題（添字つきの不変条件・途中で止まる形・添字つきの和）
-│   ├── SpinelSem/IndexExamples.lean # 段階20: each_with_index・Hash の puts・Float の sum を使うプログラムの定理（偶数位置の和・重みつきの和・最初の添字）
 │   ├── SpinelSem/ShowLemmas.lean    # 段階21: 配列と入れ子のコレクションの表示（to_s・inspect・puts）の仕様の証明の補題
-│   ├── SpinelSem/ShowExamples.lean  # 段階21: 配列を表示するプログラムの定理（整数の配列と行の配列の to_s・puts）
 │   ├── SpinelSem/SpecSupport.lean   # 段階22: bin/balas が作る全体の出力の定理の補題（program_output_of_run）
-│   ├── SpinelSem/Specs/         # 段階22: bin/balas add が作る Ruby ファイルごとの定理（仕様は書き足してよい）
+│   ├── SpinelSem/Specs/         # Ruby のファイルごとの定理（harness/targets.txt の全対象。段階25 で既存の *Examples.lean を移した）
+│   │                            #   見出し「メソッドの仕様」より上は bin/balas が作る生成部分（全体の出力の定理）、下は手で書き足す仕様
 │   ├── SpinelSem/NoWhile.lean   # DSL から生成したプログラムは while を含まない
 │   └── Checks.lean          # #print axioms を流す対象の定理一覧
-├── bin/balas                # BalasRuby のコマンド（check・run・lean・add・spec。docs/decisions/2026-12-01-balas-cli.md）
+├── bin/balas                # BalasRuby のコマンド（check・run・lean・add・spec・specs。docs/decisions/2026-12-01-balas-cli.md）
 ├── harness/                 # Ruby: Prism → JSON、CRuby/Spinel/Lean の実行と比較、ランダム差分テスト（縮小を含む）
-│   └── targets.txt          # 定理の対象にする Ruby ファイルとモジュール名（bin/balas add が足す）
+│   └── targets.txt          # 定理の対象にする Ruby ファイルとモジュール名（bin/balas add が足す。3列目の output-by-spec は全体の出力を手で証明する印）
 ├── tests/programs/          # 手書きのテストプログラム（Spinel のテスト由来のものは出典を明記）
 ├── tla/                     # TLA+ 仕様とトレース検証 gem
 ├── reports/                 # Spinel への報告候補（下書きのみ。自動で issue を立てない）
@@ -158,7 +137,8 @@
 - AST → Ruby ソースへの文字列化は証明の外。出力を Prism で再パースし、元の AST と一致するかを必ず検査する
 - Ruby ソース → 意味論の AST（Prism・`harness/ast.rb`・`spinel-sem lean-src`）は証明の外で、信頼する基盤。
   定理の対象にする Ruby ファイルは `bin/balas add FILE.rb Module` で `harness/targets.txt` に足し、生成物 `lean/SpinelSem/FromRuby/*.lean` をコミットする。
-  `make check`（`ruby-lean`）が生成物と Ruby ファイルの一致を検査する。Ruby ファイルを変えたら `make ruby-lean-update`
+  `make check`（`ruby-lean` と `balas-smoke` の `bin/balas specs`）が生成物・`Specs/<Module>.lean` の生成部分と Ruby ファイルの一致を検査する。
+  Ruby ファイルを変えたら `make ruby-lean-update` と `bin/balas specs --update`
 - 持ち上げは推測で近い形に直さない（例: `a > b` を `b < a` に読み替えると評価順が変わる）。中間表現にない形は `none` にする
 
 ## 差分テストのルール

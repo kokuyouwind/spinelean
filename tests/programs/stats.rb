@@ -1,5 +1,5 @@
 # 段階6（Float）の目標プログラム: 整数の配列の平均と分散を Float で求める。
-# 定理は lean/SpinelSem/FloatExamples.lean（平均は「整数の和を Float にして要素数で割った値」ちょうど、など）。
+# 定理は lean/SpinelSem/Specs/Stats.lean（平均は「整数の和を Float にして要素数で割った値」ちょうど、など）。
 def average(xs)
   sum = 0
   xs.each { |x| sum = sum + x }

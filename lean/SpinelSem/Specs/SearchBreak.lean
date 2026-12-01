@@ -1,8 +1,39 @@
-import SpinelSem.BlockCtlLemmas
+import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.SearchBreak
+import SpinelSem.BlockCtlLemmas
 
 /-!
-# BalasRuby 段階7: block_given?・next・break を使う Ruby のプログラムの定理
+# tests/programs/search_break.rb の定理
+
+`bin/balas add` が作ったひな形。ファイル全体の出力の定理（`program_output`）は、
+意味論の評価器を決めた fuel で `decide +kernel` で計算して証明する。
+
+メソッドの仕様は「メソッドの仕様（ここから下は手で書き足す）」の見出しの下に書き足す。Ruby のメソッドを読める Lean のコードにしたもの（`SearchBreak.Code.<メソッド名>`）と、
+それが評価器と一致すること（`SearchBreak.Code.<メソッド名>_eq`）は `lean/SpinelSem/FromRuby/SearchBreak.lean` にある。
+書き方の例は `lean/SpinelSem/Specs/Fib.lean`（fib）や `lean/SpinelSem/Specs/ShowTable.lean`。
+仕様の証明に使う補題のファイルは、2行目の import の下に足してよい。
+見出しより上は `bin/balas specs` が Ruby のファイルと一致するか確かめ、`bin/balas specs --update` が作り直す。
+-/
+
+namespace SpinelSem.Specs.SearchBreak
+
+open SpinelSem SpinelSem.FromRuby
+
+/-- **tests/programs/search_break.rb 全体の出力**（CRuby モードと Spinel モードで同じ） -/
+theorem program_output (m : IntMode) :
+    ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel SearchBreak.program =
+      { stdout := "3\n\n10\n30\n25\n200\n", error := none } := by
+  cases m
+  · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
+  · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
+
+/-! ## メソッドの仕様（ここから下は手で書き足す） -/
+
+set_option linter.unusedSimpArgs false
+open SpinelSem.FromRuby
+
+/-!
+### BalasRuby 段階7: block_given?・next・break を使う Ruby のプログラムの定理
 
 `tests/programs/search_break.rb`（0 から n - 1 までをブロックに渡すトップレベルのメソッド `each_below` と、その上の
 探索・和）を Ruby のまま書き、仕様をここで証明する。流れは段階1〜6と同じで、翻訳した Lean のコード
@@ -14,16 +45,10 @@ import SpinelSem.FromRuby.SearchBreak
 - `sum_below_block` / `sum_below_plain`: **`block_given?` で分岐するメソッド**。ブロックがあればブロックの値の和、
   なければ 0 + 1 + ... + (n - 1)
 - `odd_sum_spec`: `next` で偶数を飛ばした和
-- `search_break_rb_program`: search_break.rb 全体の出力（両モード）
+- `program_output`: search_break.rb 全体の出力（両モード）
 
 docs/decisions/2026-11-30-block-control.md
 -/
-
-set_option linter.unusedSimpArgs false
-
-namespace SpinelSem.BlockCtl
-
-open SpinelSem.FromRuby
 
 /-- search_break.rb のメソッド表（トップレベルの `def` は、後に書いたものが先頭）。 -/
 def sbMs : Methods := [SearchBreak.«odd_sum», SearchBreak.«sum_below», SearchBreak.«index_of», SearchBreak.«each_below»]
@@ -434,12 +459,4 @@ theorem odd_sum_spec (k n : Nat) (c : Ctx) (st : St)
   rw [hcb', bindO_ok]
   simp [plainEnv, Env.lookup_cons]
 
-/-- search_break.rb 全体の出力（両モード）。 -/
-theorem search_break_rb_program (m : IntMode) :
-    ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel SearchBreak.program =
-      { stdout := "3\n\n10\n30\n25\n200\n", error := none } := by
-  cases m
-  · exact runProgram_of_fuel (F := 200) (by rfl) (by simp)
-  · exact runProgram_of_fuel (F := 200) (by rfl) (by simp)
-
-end SpinelSem.BlockCtl
+end SpinelSem.Specs.SearchBreak

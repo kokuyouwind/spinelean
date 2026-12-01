@@ -19,7 +19,7 @@ abort "#{LEAN_SEM} がありません（cd lean && lake build）" unless File.ex
 # Ruby のファイル => Lean のモジュール名（lean/SpinelSem/FromRuby/<名前>.lean）。一覧は harness/targets.txt（段階22 で移した）
 TARGETS = File.readlines(File.join(ROOT, "harness", "targets.txt"), chomp: true, encoding: "UTF-8")
                 .reject { _1.strip.empty? || _1.start_with?("#") }
-                .to_h { _1.split(/\s+/, 2) }.freeze
+                .to_h { _1.split(/\s+/).first(2) }.freeze
 
 # `ruby harness/ruby_to_lean.rb [--check] [path ...]` でパスを渡すと、そのファイルだけを扱う（bin/balas add が使う）
 

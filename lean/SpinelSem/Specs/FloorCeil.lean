@@ -1,8 +1,39 @@
-import SpinelSem.FloorCeilLemmas
+import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.FloorCeil
+import SpinelSem.FloorCeilLemmas
 
 /-!
-# BalasRuby 段階13: Float の `floor(n)` / `ceil(n)` を使う Ruby のプログラムの定理
+# tests/programs/floor_ceil.rb の定理
+
+`bin/balas add` が作ったひな形。ファイル全体の出力の定理（`program_output`）は、
+意味論の評価器を決めた fuel で `decide +kernel` で計算して証明する。
+
+メソッドの仕様は「メソッドの仕様（ここから下は手で書き足す）」の見出しの下に書き足す。Ruby のメソッドを読める Lean のコードにしたもの（`FloorCeil.Code.<メソッド名>`）と、
+それが評価器と一致すること（`FloorCeil.Code.<メソッド名>_eq`）は `lean/SpinelSem/FromRuby/FloorCeil.lean` にある。
+書き方の例は `lean/SpinelSem/Specs/Fib.lean`（fib）や `lean/SpinelSem/Specs/ShowTable.lean`。
+仕様の証明に使う補題のファイルは、2行目の import の下に足してよい。
+見出しより上は `bin/balas specs` が Ruby のファイルと一致するか確かめ、`bin/balas specs --update` が作り直す。
+-/
+
+namespace SpinelSem.Specs.FloorCeil
+
+open SpinelSem SpinelSem.FromRuby
+
+/-- **tests/programs/floor_ceil.rb 全体の出力**（CRuby モードと Spinel モードで同じ） -/
+theorem program_output (m : IntMode) :
+    ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel FloorCeil.program =
+      { stdout := "4.35\n1.24\n-0.01\n-0.0\n3.141 <= 3.14159 <= 3.142\n-2.5 <= -2.5 <= -2.5\n0.31\n139.93\n", error := none } := by
+  cases m
+  · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
+  · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
+
+/-! ## メソッドの仕様（ここから下は手で書き足す） -/
+
+set_option linter.unusedSimpArgs false
+open SpinelSem.FromRuby
+
+/-!
+### BalasRuby 段階13: Float の `floor(n)` / `ceil(n)` を使う Ruby のプログラムの定理
 
 `tests/programs/floor_ceil.rb`（小数点以下 n 桁での切り捨て・切り上げ、値を挟む区間、金額の切り上げ）を Ruby のまま書き、
 仕様をここで証明する（docs/decisions/2026-12-01-fuzz-proc-float-floor.md）。
@@ -17,14 +48,8 @@ import SpinelSem.FromRuby.FloorCeil
 - `total_ceil_call`: `total_ceil(price, qty)` は `(price * qty.to_f).ceil(2)`
 - 具体的な値: `4.35.floor(2)` は `4.35`（`4.35 * 100.0` は丸めで `434.99999999999994` になり、補正がなければ `4.34`）、
   `0.1 * 3` の小数点以下2桁の切り上げは `0.31`（`0.1 * 3` は `0.30000000000000004`）、`-0.04.ceil(1)` は `-0.0`
-- `floor_ceil_rb_program`: ファイル全体の出力（両モード）
+- `program_output`: ファイル全体の出力（両モード）
 -/
-
-set_option linter.unusedSimpArgs false
-
-namespace SpinelSem.FloorCeilEx
-
-open SpinelSem.FromRuby
 
 /-- **`floor_to(x, n)` の仕様**: `x.floor(n)` が値 `v` を返すなら、`floor_to(x, n)` も `v` を返し、状態を変えない。 -/
 theorem floor_to_call (x : Float.Model) (n : Int) (k : Nat) (c : Ctx) (st : St) (ms : Methods)
@@ -107,14 +132,4 @@ theorem ceil_neg_004 (m : IntMode) :
     rw [h] at h2
     exact ⟨r, by simp [floatFloorCeilN, hz, h], by simpa using h2⟩
 
-/-! ## ファイル全体の出力 -/
-
-/-- **floor_ceil.rb 全体の出力**（両モード）。 -/
-theorem floor_ceil_rb_program (m : IntMode) :
-    ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel FloorCeil.program =
-      { stdout := "4.35\n1.24\n-0.01\n-0.0\n3.141 <= 3.14159 <= 3.142\n-2.5 <= -2.5 <= -2.5\n0.31\n139.93\n", error := none } := by
-  cases m
-  · exact runProgram_of_fuel (F := 50) (RunResult.ext' (by decide +kernel) (by decide +kernel)) (by simp)
-  · exact runProgram_of_fuel (F := 50) (RunResult.ext' (by decide +kernel) (by decide +kernel)) (by simp)
-
-end SpinelSem.FloorCeilEx
+end SpinelSem.Specs.FloorCeil

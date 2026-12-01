@@ -15,6 +15,7 @@ bin/balas run   tests/programs/sieve.rb        # CRuby・Spinel・意味論（CR
 bin/balas lean  tests/programs/sieve.rb Sieve  # 意味論の AST と、読める Lean のコード（RubyM）を表示する
 bin/balas add   tests/programs/sieve.rb Sieve  # 定理の対象に登録し、ファイル全体の出力の定理を証明する
 bin/balas spec  tests/programs/sieve.rb Sieve  # add が書く定理を表示するだけ
+bin/balas specs [--update]                     # 全対象の Specs/<Module>.lean の生成部分が Ruby ファイルとそろっているか（--update で作り直す）
 ```
 
 `add` は次のことをする。
@@ -48,8 +49,12 @@ balas: tests/balas/nested_out_of_model.rb は BalasRuby として読めます
   ...
 ```
 
-メソッドの仕様（どんな入力でも成り立つ定理）は `Specs/<Module>.lean` に書き足す。書き方の例は
-`lean/SpinelSem/BalasExamples.lean`（fib・gcd）や `lean/SpinelSem/ShowExamples.lean`。
+メソッドの仕様（どんな入力でも成り立つ定理）は `Specs/<Module>.lean` の「メソッドの仕様（ここから下は手で書き足す）」の
+見出しの下に書き足す。`harness/targets.txt` の全 33 対象に `Specs/<Module>.lean` があり、書き方の例は
+`lean/SpinelSem/Specs/Fib.lean`（fib）や `lean/SpinelSem/Specs/ShowTable.lean`。
+Ruby のファイルを書き換えて出力が変わったら `bin/balas specs --update` で見出しより上（全体の出力の定理）を作り直す
+（見出しの下と、足した import は残る）。全体の出力を評価器で計算すると重いもの（fib.rb の `fib(20)`）は、
+`harness/targets.txt` の3列目に `output-by-spec` と書くと主張（`ProgramOutput`）だけが生成され、証明はメソッドの仕様から手で書く。
 
 ## 検査
 

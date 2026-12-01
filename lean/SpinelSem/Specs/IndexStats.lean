@@ -1,22 +1,47 @@
-import SpinelSem.IndexLemmas
+import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.IndexStats
+import SpinelSem.IndexLemmas
 
 /-!
-# BalasRuby 段階20: each_with_index・Hash の puts・Float の sum を使う Ruby のプログラムの定理
+# tests/programs/index_stats.rb の定理
+
+`bin/balas add` が作ったひな形。ファイル全体の出力の定理（`program_output`）は、
+意味論の評価器を決めた fuel で `decide +kernel` で計算して証明する。
+
+メソッドの仕様は「メソッドの仕様（ここから下は手で書き足す）」の見出しの下に書き足す。Ruby のメソッドを読める Lean のコードにしたもの（`IndexStats.Code.<メソッド名>`）と、
+それが評価器と一致すること（`IndexStats.Code.<メソッド名>_eq`）は `lean/SpinelSem/FromRuby/IndexStats.lean` にある。
+書き方の例は `lean/SpinelSem/Specs/Fib.lean`（fib）や `lean/SpinelSem/Specs/ShowTable.lean`。
+仕様の証明に使う補題のファイルは、2行目の import の下に足してよい。
+見出しより上は `bin/balas specs` が Ruby のファイルと一致するか確かめ、`bin/balas specs --update` が作り直す。
+-/
+
+namespace SpinelSem.Specs.IndexStats
+
+open SpinelSem SpinelSem.FromRuby
+
+/-- **tests/programs/index_stats.rb 全体の出力**（CRuby モードと Spinel モードで同じ） -/
+theorem program_output (m : IntMode) :
+    ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel IndexStats.program =
+      { stdout := "14\n131\n4\ntrue\n{3 => 0, 1 => 3, 4 => 2, 5 => 4, 9 => 5, 2 => 6, 6 => 7}\n{\"one\" => 1, \"two\" => 0.6, \"none\" => nil}\n", error := none } := by
+  cases m
+  · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
+  · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
+
+/-! ## メソッドの仕様（ここから下は手で書き足す） -/
+
+set_option linter.unusedSimpArgs false
+open SpinelSem SpinelSem.FromRuby
+
+/-!
+### BalasRuby 段階20: each_with_index・Hash の puts・Float の sum を使う Ruby のプログラムの定理
 
 `tests/programs/index_stats.rb` を Ruby のまま書き、仕様をここで証明する（docs/decisions/2026-12-01-each-with-index.md）。
 
 - `even_pos_sum_call`: `even_pos_sum(xs)` は添字が偶数の位置の要素の和を返し、状態を変えない
 - `weighted_sum_call`: `weighted_sum(xs)` は要素と添字の積の和を返し、状態を変えない
 - `index_at_least_call`: `index_at_least(xs, t)` は t 以上の最初の要素の添字（`List.findIdx?`）を返す。なければ nil
-- `index_stats_rb_program`: ファイル全体の出力（両モード。`last_index` の Hash の `puts` と、Float の `sum` を値に持つ Hash の `puts` を含む）
+- `program_output`: ファイル全体の出力（両モード。`last_index` の Hash の `puts` と、Float の `sum` を値に持つ Hash の `puts` を含む）
 -/
-
-set_option linter.unusedSimpArgs false
-
-namespace SpinelSem.IndexEx
-
-open SpinelSem SpinelSem.FromRuby
 
 /-! ## 添字つきの和を返すメソッドの共通の形 -/
 
@@ -183,19 +208,4 @@ theorem index_at_least_call (ms : Methods) (hms : ms.find? "index_at_least" = so
     rw [h, he, hs']
     simp [indexAtLeastSpec, hf]
 
-/-! ## ファイル全体 -/
-
-theorem runResult_eq {r : RunResult} {s : String} {e : Option Error} (h : r.stdout = s ∧ r.error = e) :
-    r = { stdout := s, error := e } := by
-  cases r; simp_all
-
-/-- **index_stats.rb 全体の出力**（両モード）。`last_index(xs)` の Hash と、Float の `sum` を値に持つ Hash を `puts` で出す。 -/
-theorem index_stats_rb_program (m : IntMode) :
-    ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel IndexStats.program =
-      { stdout := "14\n131\n4\ntrue\n{3 => 0, 1 => 3, 4 => 2, 5 => 4, 9 => 5, 2 => 6, 6 => 7}\n{\"one\" => 1, \"two\" => 0.6, \"none\" => nil}\n",
-        error := none } := by
-  cases m
-  · exact runProgram_of_fuel (F := 200) (runResult_eq (by decide +kernel)) (by simp)
-  · exact runProgram_of_fuel (F := 200) (runResult_eq (by decide +kernel)) (by simp)
-
-end SpinelSem.IndexEx
+end SpinelSem.Specs.IndexStats

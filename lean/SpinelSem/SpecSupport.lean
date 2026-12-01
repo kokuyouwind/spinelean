@@ -23,4 +23,8 @@ theorem program_output_of_run {m : IntMode} {p : Program} {F : Nat} {s : String}
     ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel p = { stdout := s, error := e } :=
   runProgram_of_fuel (RunResult.eq_of_parts h) he
 
+/-- 整数1つを `puts` した行は、DSL の `expected` と同じ。 -/
+theorem expectedLines_int (v : Int) : expectedLines [.int v] = DSL.expected v := by
+  simp [expectedLines, DSL.expected, Value.toS]
+
 end SpinelSem
