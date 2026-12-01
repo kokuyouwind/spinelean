@@ -18,10 +18,14 @@ module SpinelAst
   # 段階11（docs/decisions/2026-12-01-range-until.md）で Range のもの（include? member? cover? === first last）を足した
   # 段階14（docs/decisions/2026-12-01-block-return.md）で truncate（Integer と Float）を足した
   # 段階17 で Hash のメソッド（empty? key? has_key? fetch delete keys values）を足した（docs/decisions/2026-12-01-hash.md）
+  # 段階18 で sum を足した（docs/decisions/2026-12-01-map-select-sum.md）
   SENDS = %w[length [] to_s to_i size []= push pop to_f floor ceil round call include? member? cover? === first last truncate
-             empty? key? has_key? fetch delete keys values].freeze
-  # ブロックつきで読む組み込みメソッド（段階4。docs/decisions/2026-11-30-heap-array-block.md。each_pair は段階17）
-  BLOCK_SENDS = %w[each map times each_pair].freeze
+             empty? key? has_key? fetch delete keys values sum].freeze
+  # ブロックつきで読む組み込みメソッド（段階4。docs/decisions/2026-11-30-heap-array-block.md。each_pair は段階17、
+  # select filter reject sum は段階18）
+  BLOCK_SENDS = %w[each map times each_pair select filter reject sum].freeze
+  # 引数をとるブロックつきの組み込みメソッド（`sum(init) { ... }`。段階18）
+  BLOCK_SENDS_WITH_ARGS = %w[sum].freeze
   # ブロックなしでは読まない Kernel のメソッド。proc / lambda は段階8（docs/decisions/2026-11-30-proc.md）で、
   # ブロックつきのときだけ読む。block_given? は段階7で入れた（引数なし・レシーバなし・ブロックなしだけ）
   NO_BLOCK_KERNEL = %w[proc lambda iterator?].freeze
@@ -621,7 +625,9 @@ module SpinelAst
       end
     user = @class_methods.include?(name)
     raise Unsupported, "block on #{name} (#{loc(node)})" unless user || BLOCK_SENDS.include?(name)
-    raise Unsupported, "block on #{name} with arguments (#{loc(node)})" if !user && node.arguments
+    if !user && node.arguments && !BLOCK_SENDS_WITH_ARGS.include?(name)
+      raise Unsupported, "block on #{name} with arguments (#{loc(node)})"
+    end
     b = block(node.block)
     { t: "send_block", recv:, name:, args: call_args(node), params: b[:params], locals: b[:locals], body: b[:body] }
   end

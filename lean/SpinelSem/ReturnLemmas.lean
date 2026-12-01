@@ -69,7 +69,7 @@ theorem each_range_stop {blk : List Value → St → Outcome Value} {a b : Int} 
     (R : Error → St → Prop)
     (hstop : ∀ s, I j s → ∃ e s', blk [.int (a + j)] s = (.error e, s') ∧ (∀ v, e ≠ .brk v) ∧ R e s')
     (hbound : rangeLen a b x < bound) (h0 : I 0 st) :
-    ∃ e s', blockSendO blk bound (.range a b x) "each" [] st = (.error e, s') ∧ R e s' := by
+    ∃ e s', blockSendO m blk bound (.range a b x) "each" [] st = (.error e, s') ∧ R e s' := by
   obtain ⟨e, s', h, hb, hR⟩ := blockLoop_range_stop I hj hstep (fun e s => (∀ v, e ≠ .brk v) ∧ R e s) hstop
     bound 0 st (by omega) (by omega) h0
   refine ⟨e, s', ?_, hR⟩

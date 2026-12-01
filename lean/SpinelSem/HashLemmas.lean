@@ -18,7 +18,7 @@ set_option linter.unusedSimpArgs false
 namespace SpinelSem
 
 section Run
-variable {c : Ctx} {st : St}
+variable {c : Ctx} {st : St} {mode : IntMode}
 
 theorem dispatch_hash (call : Callee) (a : Nat) (f : String) (vs : List Value) :
     dispatch call (.ref "Hash" a) f vs c st = hashSendO a f vs st := by
@@ -26,7 +26,7 @@ theorem dispatch_hash (call : Callee) (a : Nat) (f : String) (vs : List Value) :
 
 /-- Hash へのブロックつきの呼び出しは、組み込みのメソッド（`each`・`each_pair`）。 -/
 theorem sendBlock_hash (call : Callee) (a : Nat) (f : String) (vs : List Value) (blk : Block) :
-    sendBlock call (.ref "Hash" a) f vs blk c st = blockSendO (fun ws s => blk.run ws c s) c.fuel (.ref "Hash" a) f vs st := by
+    sendBlock call (.ref "Hash" a) f vs blk c st = blockSendO c.mode (fun ws s => blk.run ws c s) c.fuel (.ref "Hash" a) f vs st := by
   simp [sendBlock, blockDispatchO]
 
 /-- 組のない Hash（`Hash.new(d)`）を作ると、ヒープの末尾に置く。 -/
@@ -111,11 +111,11 @@ theorem each_hash_inv {blk : List Value → St → Outcome Value} {a : Nat} {es 
     (hh : ∀ i s, I i s → hashGet s.heap a = some (es, d, m + 1))
     (hstep : ∀ i (hi : i < es.length) s, I i s → ∃ v s', blk [es[i].1, es[i].2] s = (.ok v, s') ∧ I (i + 1) s')
     (hbound : es.length < bound) (hI0 : I 0 (hashIterSet (· + 1) a st)) :
-    ∃ s', blockSendO blk bound (.ref "Hash" a) "each" [] st = (.ok (.ref "Hash" a), hashIterSet (· - 1) a s') ∧
+    ∃ s', blockSendO mode blk bound (.ref "Hash" a) "each" [] st = (.ok (.ref "Hash" a), hashIterSet (· - 1) a s') ∧
       I es.length s' := by
   obtain ⟨ws, s', h, hI⟩ := blockLoop_hash_inv I hh hstep bound 0 _ (by omega) (by omega) hI0
   refine ⟨s', ?_, hI⟩
-  simp [blockSendO, hashEachO, h0, h]
+  simp [blockSendO, hashEachO, hashIterO, h0, h]
 
 /-! ## キーも値も Integer の組 -/
 

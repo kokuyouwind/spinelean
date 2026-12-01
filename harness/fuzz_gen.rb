@@ -83,6 +83,12 @@
 # - Integer をキーと値にした Hash `hN = {((e) % 5) => (e), ...}`（ときどき `Hash.new(e)`）と、それを使う文を 2〜4 個:
 #   `hN[((e) % 5)] = (e)`、`hN.delete(((e) % 5))`、`puts(hN.fetch(((e) % 5), (e)))`、`puts(hN.size)`、
 #   `hN.each do |k, v| 文... end`（本体は each・times と同じで、k と v を読める）
+#
+# 段階18（docs/decisions/2026-12-01-map-select-sum.md）で、段階17の後にさらに次を足す（3割くらい）:
+#
+# - Integer の配列 `aN = [e, ...]` と Hash `hN = {((e) % 5) => (e), ...}` を作り、`puts` を 2〜4 個:
+#   `aN.sum`・`aN.sum { |x| e }`・`aN.select { |x| c }.sum`・`aN.reject { |x| c }.sum`・
+#   `hN.map { |k, v| e }.sum`・`hN.select { |k, v| c }.size`・`hN.sum { |k, v| e }`（ブロックは式1つ）
 
 # プログラムは小さな AST（配列）で持ち、shrink もこの AST の上で行う。
 # Ruby ソースへの変換は `render`。全部の部分式を括弧で囲み、優先順位に頼らない。
@@ -98,6 +104,12 @@ module Fuzz
   FMOD_DIVISORS = [360.0, 2.5, -3.0, 1.5, 1e10, -7.25, 1.0].freeze
   FLOAT_LITS = [0.0, -0.0, 0.1, 0.2, 0.5, 1.5, 2.0, 3.25, -7.5, 1e15, 1e16, 1e-5, 1e-4, 1e300, -1e300, 5e-324,
                 123.456, 1e22, 9007199254740993.0, 0.30000000000000004, 2.5, -2.5].freeze
+
+  # 段階18 の `[:enum, kind, ...]` の種類: [受け手が Hash か, ブロックの引数の数, ブロックの式の型（nil ならブロックなし）]
+  ENUM_KINDS = {
+    "sum" => [false, 0, nil], "bsum" => [false, 1, :int], "selsum" => [false, 1, :bool], "rejsum" => [false, 1, :bool],
+    "hmapsum" => [true, 2, :int], "hselsize" => [true, 2, :bool], "hsum" => [true, 2, :int]
+  }.freeze
 
   BOUNDARY = [
     INT64_MAX, INT64_MIN, INT64_MAX - 1, INT64_MIN + 1,
@@ -130,6 +142,7 @@ module Fuzz
   #   [:hfetch, h, k, d] [:hsize, h]          … `h.fetch(((k) % 5), (d))`・`h.size`（段階17）
   #   [:hset, h, k, v] [:hdel, h, k]           … 文 `h[((k) % 5)] = (v)`・`h.delete(((k) % 5))`（段階17）
   #   [:heach, h, k, v, [文...]]               … 文 `h.each do |k, v| ... end`（段階17）
+  #   [:enum, kind, recv, [params], e or nil]  … `recv.sum`・`recv.sum { |x| e }`・`recv.select { |x| e }.sum` など（段階18。ENUM_KINDS）
   # メソッド: { name:, params: [..], ret: :int|:bool, rec:, body: [文..., 式], blk: true（`&b` を受け取る。段階13） }
   # クラス: { name: "K", methods: [{ name:, params: ["p0"], ret: :int, rec: false, body: [文..., 式] }] }
   # プログラム: { methods: [...], klass: クラス or nil, stmts: [...] }
@@ -165,6 +178,7 @@ module Fuzz
       callable = methods.dup # 段階16 の hN・rN（proc を受け取る・作る）は、段階17 の式からも呼ばない
       extend_stage16(methods, scope, stmts) if @ext_rng
       extend_stage17(scope, callable, stmts) if @ext_rng
+      extend_stage18(scope, callable, stmts) if @ext_rng
       { methods:, klass:, stmts: }
     end
 
@@ -236,6 +250,26 @@ module Fuzz
             v = fresh("v")
             [:heach, h, k, v, block_body(ctx.merge(scope: scope.merge(k => :int)), v)]
           end
+      end
+    end
+
+    # 段階18: 配列と Hash の map・select・reject・sum（3割くらい）
+    def extend_stage18(scope, methods, stmts)
+      return unless @ext_rng.rand < 0.3
+      ctx = { methods:, scope: }
+      e = -> { expr(:int, @max_depth - 1, ctx) }
+      a = fresh("aa")
+      stmts << [:assign, a, [:arr, Array.new(@ext_rng.rand(0..4)) { e.call }]]
+      h = fresh("hh")
+      # 空の `{}` は Spinel がキーを String と決めてしまい、Integer として使うとコンパイルを断る（reports/2026-12-01-empty-hash-literal-string-key.md）
+      stmts << [:assign, h, [:hlit, Array.new(@ext_rng.rand(1..3)) { [e.call, e.call] }, nil]]
+      @ext_rng.rand(2..4).times do
+        kind = ENUM_KINDS.keys[@ext_rng.rand(ENUM_KINDS.size)]
+        recv_hash, nparams, body_type = ENUM_KINDS[kind]
+        params = Array.new(nparams) { fresh(_1.zero? ? "x" : "y") }
+        inner = ctx.merge(scope: scope.merge(params.to_h { [_1, :int] }))
+        body = body_type && expr(body_type, @max_depth - 1, inner)
+        stmts << [:puts, [:enum, kind, recv_hash ? h : a, params, body]]
       end
     end
 
@@ -744,6 +778,17 @@ module Fuzz
       end
     when :hfetch then "#{e[1]}.fetch(((#{render_expr(e[2])}) % 5), (#{render_expr(e[3])}))"
     when :hsize then "#{e[1]}.size"
+    # 段階18
+    when :enum
+      blk = e[3].empty? ? "" : " { |#{e[3].join(', ')}| #{render_expr(e[4])} }"
+      case e[1]
+      when "sum" then "#{e[2]}.sum"
+      when "bsum", "hsum" then "#{e[2]}.sum#{blk}"
+      when "selsum" then "#{e[2]}.select#{blk}.sum"
+      when "rejsum" then "#{e[2]}.reject#{blk}.sum"
+      when "hmapsum" then "#{e[2]}.map#{blk}.sum"
+      when "hselsize" then "#{e[2]}.select#{blk}.size"
+      end
     else raise ArgumentError, "not an expression: #{e.inspect}"
     end
   end

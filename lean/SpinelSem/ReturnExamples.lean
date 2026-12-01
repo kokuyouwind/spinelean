@@ -279,7 +279,7 @@ theorem first_multiple_call (a b k : Int) (n : Nat) (c : Ctx) (st : St) (hk : 0 
     fun st2 h ho hh => table_call_ret_pure (m := EarlyReturn.«first_multiple») rfl rfl
       ⟨st2, by rw [EarlyReturn.Code.«first_multiple_eq»]; exact h, ho, hh⟩
   have hcode : EarlyReturn.Code.«first_multiple» (table erMethods n) c S =
-      bindO (blockSendO blk c.fuel (.range a b false) "each" [] S) (fun _ s => (.ok .nil, s)) := by
+      bindO (blockSendO c.mode blk c.fuel (.range a b false) "each" [] S) (fun _ s => (.ok .nil, s)) := by
     simp only [EarlyReturn.Code.«first_multiple», RubyM.bind_run, var_run, S, Env.lookup_cons, ite_true, ite_false,
       bindO_ok, rangeM_run, sendBlock_range]
     rfl

@@ -18,6 +18,7 @@ import SpinelSem.DoWhileExamples
 import SpinelSem.Round15Examples
 import SpinelSem.ProcReturnExamples
 import SpinelSem.HashExamples
+import SpinelSem.EnumExamples
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -741,3 +742,36 @@ import SpinelSem.HashExamples
 #print axioms SpinelSem.HashEx.total_tally
 #print axioms SpinelSem.HashEx.count_of_call
 #print axioms SpinelSem.HashEx.tally_rb_program
+-- 段階18: map・select・reject・sum（docs/decisions/2026-12-01-map-select-sum.md）
+#print axioms SpinelSem.hashIterO_congr
+#print axioms SpinelSem.hashIterO_eventually
+#print axioms SpinelSem.postBlk_congr
+#print axioms SpinelSem.postBlk_eventually
+#print axioms SpinelSem.hashSelO_congr
+#print axioms SpinelSem.hashSelO_eventually
+#print axioms SpinelSem.sumInts_ints
+#print axioms SpinelSem.selVals_map
+#print axioms SpinelSem.selPairs_map
+#print axioms SpinelSem.blockLoop_arr_pure
+#print axioms SpinelSem.blockLoop_arr_select
+#print axioms SpinelSem.blockLoop_arr_reject
+#print axioms SpinelSem.select_arr_pure
+#print axioms SpinelSem.reject_arr_pure
+#print axioms SpinelSem.sum_arr_pure
+#print axioms SpinelSem.blockLoop_hash_select
+#print axioms SpinelSem.select_hash_pure
+#print axioms SpinelSem.blockLoop_hash_pure
+#print axioms SpinelSem.sum_hash_pure
+#print axioms SpinelSem.rangeSumE_cruby
+#print axioms SpinelSem.intRangeSum_one
+#print axioms SpinelSem.rangeSumE_one
+#print axioms SpinelSem.EnumEx.sum_squares_call
+#print axioms SpinelSem.EnumEx.filter_ints_ge
+#print axioms SpinelSem.EnumEx.filter_ints_lt
+#print axioms SpinelSem.EnumEx.at_least_call
+#print axioms SpinelSem.EnumEx.below_call
+#print axioms SpinelSem.EnumEx.at_least_below_sum
+#print axioms SpinelSem.EnumEx.filter_intEntries
+#print axioms SpinelSem.EnumEx.total_at_least_call
+#print axioms SpinelSem.EnumEx.triangle_call
+#print axioms SpinelSem.EnumEx.enum_stats_rb_program
