@@ -196,6 +196,43 @@ def IntMode.check (mode : IntMode) (opName : String) (n : Int) : Except Error Va
     if inInt64 n then .ok (.int n)
     else .error (.exc "RangeError" s!"integer overflow in {opName}")
 
+/-! ## sum（段階18。docs/decisions/2026-12-01-map-select-sum.md）
+
+`sum` は初期値（なければ 0）に要素を左から順に `+` で足す。Spinel も1つずつ足して、途中であふれたら RangeError（2026-12-01 に確認）。
+Integer 以外の要素や初期値は意味論の対象外（Float は CRuby も Spinel も Kahan-Babuska の補正つきで足すので `+` の繰り返しと違う）。 -/
+
+/-- Integer 以外を `sum` で足すとき。 -/
+def sumNonInt : Error := .outOfModel "sum of a non-Integer value (Float sum is compensated)"
+
+/-- `sum` の足し算: `acc` に `xs` を左から順に足す（Spinel モードは途中であふれたら RangeError）。 -/
+def sumInts (mode : IntMode) : Value → List Value → Except Error Value
+  | .int acc, [] => .ok (.int acc)
+  | .int acc, .int x :: xs =>
+    match mode.check "+" (acc + x) with
+    | .ok v => sumInts mode v xs
+    | .error e => .error e
+  | _, _ => .error sumNonInt
+
+/-- `lo` から `hi` までの Integer の和（`hi < lo` なら 0）。 -/
+def intRangeSum (lo hi : Int) : Int := if hi < lo then 0 else (hi - lo + 1) * (lo + hi) / 2
+
+/-- Spinel が `Range#sum` で配列にできる要素の数の上限（これを超えると黙って 2^30 個に切り詰める。2026-12-01 に確認） -/
+def spinelRangeSumMax : Int := 2 ^ 30
+
+/-- `(a..b).sum(s)`（`x` なら `a...b`）。CRuby は閉じた式で計算する。Spinel モードは、要素の数が 2^30 以下で、
+0 からの途中の和・`s` からの途中の和・結果がすべて int64 に収まるときだけ扱う（Spinel は範囲を配列にして 0 から足し、最後に `s` を足すので、
+あふれ方が CRuby の左からの和と違う場合がある。あふれるときは意味論の対象外）。 -/
+def rangeSumE (mode : IntMode) (a b : Int) (x : Bool) (s : Int) : Except Error Value :=
+  let hi := if x then b - 1 else b
+  let total := intRangeSum a hi
+  match mode with
+  | .cruby => .ok (.int (s + total))
+  | .spinel =>
+    let neg := if a < 0 then intRangeSum a (min hi (-1)) else 0
+    if hi - a + 1 ≤ spinelRangeSumMax ∧ inInt64 neg ∧ inInt64 total ∧ inInt64 (s + neg) ∧ inInt64 (s + total) then
+      .ok (.int (s + total))
+    else .error (.outOfModel "Range#sum that overflows int64 or has more than 2**30 elements (Spinel mode)")
+
 /-- 整数リテラル。Spinel モードで int64 の範囲外なら意味論の対象外。 -/
 def evalLit (mode : IntMode) (n : Int) : Except Error Value :=
   match mode with
@@ -534,6 +571,9 @@ def evalSend (mode : IntMode) : Value → String → List Value → Except Error
   | .range a b x, "===", [v] => (rangeCover a b x v).map .bool
   | .range a _ _, "first", [] => .ok (.int a)
   | .range _ b _, "last", [] => .ok (.int b)
+  -- 段階18
+  | .range a b x, "sum", [] => rangeSumE mode a b x 0
+  | .range a b x, "sum", [.int s] => rangeSumE mode a b x s
   | v, f, vs => .error (.outOfModel s!"{v.className}#{f} with {vs.length} argument(s) is not in the semantics")
 
 abbrev Env := List (String × Value)
@@ -727,11 +767,14 @@ def arrSet (xs : List Value) (i : Int) (v : Value) : Except Error (List Value) :
 
 /-- 配列のメソッド（段階4: `size`・`length`・`[]`・`[]=`・`push`・`pop`）。添字が Integer でないものなど、
 これ以外の組は Ruby では定義されていても意味論の対象外にする。 -/
-def arraySendO (a : Nat) (f : String) (vs : List Value) (st : St) : Outcome Value :=
+def arraySendO (mode : IntMode) (a : Nat) (f : String) (vs : List Value) (st : St) : Outcome Value :=
   match arrGet st.heap a with
   | none => (.error danglingError, st)
   | some xs =>
     match f, vs with
+    -- 段階18: `sum`・`sum(s)`（Integer だけ）
+    | "sum", [] => liftE st (sumInts mode (.int 0) xs)
+    | "sum", [s] => liftE st (sumInts mode s xs)
     | "size", [] => (.ok (.int xs.length), st)
     | "length", [] => (.ok (.int xs.length), st)
     | "[]", [.int i] => (.ok (arrIndex xs i), st)
@@ -1272,7 +1315,7 @@ def dispatchO (mode : IntMode) (inv : String → List Value → St → Outcome V
     if f = allocName then allocO c (.fields fs) st
     else if f = "initialize" then (.error initPrivate, st) else inv (methodKey c f) (v :: vs) st
   | .ref c a =>
-    if c = "Array" then arraySendO a f vs st
+    if c = "Array" then arraySendO mode a f vs st
     else if c = "Hash" then hashSendO a f vs st
     else if c = "Proc" then
       -- Proc のメソッドは `call` だけ（段階8）
@@ -1388,23 +1431,107 @@ def hashIterSet (f : Nat → Nat) (a : Nat) (st : St) : St :=
   | some (.hash es d n) => st.setHeap a (.hash es d (f n))
   | _ => st
 
-/-- `h.each { |k, v| ... }`（段階17）: 組ごとにキーと値をブロックに渡し、`h` を返す。始める前に `each` の数を1つ増やし、
-終わったら（`break`・例外・`return` で抜けても）1つ減らす（Ruby の `hash_foreach_ensure` と同じ）。 -/
-def hashEachO (blk : List Value → St → Outcome Value) (bound : Nat) (v : Value) (a : Nat) (st : St) : Outcome Value :=
+/-- Hash の組ごとの繰り返しの共通の形（段階17・18）: `W` に `[.int i]`（`i` 回目）を渡して組の数だけ呼び、集めた値を `k` に渡す。
+始める前に `each` の数を1つ増やし、終わったら（`break`・例外・`return` で抜けても）1つ減らす（Ruby の `hash_foreach_ensure` と同じ）。
+`map`・`select`・`sum` も CRuby では `each` と同じ `rb_hash_foreach` で回るので、中で新しいキーを足すと RuntimeError になる。 -/
+def hashIterO (W : List Value → St → Outcome Value) (bound : Nat) (a : Nat) (k : List Value → St → Outcome Value)
+    (st : St) : Outcome Value :=
   match hashGet st.heap a with
   | none => (.error danglingError, st)
   | some (es, _, _) =>
-    let x := catchBrkO (blockLoop (hashEntryBlk blk a) (timesNext es.length) 0 bound (hashIterSet (· + 1) a st))
-      (fun _ st' => (.ok v, st'))
+    let x := catchBrkO (blockLoop W (timesNext es.length) 0 bound (hashIterSet (· + 1) a st)) k
     (x.1, hashIterSet (· - 1) a x.2)
+
+/-- `h.each { |k, v| ... }`（段階17）: 組ごとにキーと値をブロックに渡し、`h` を返す。 -/
+def hashEachO (blk : List Value → St → Outcome Value) (bound : Nat) (v : Value) (a : Nat) (st : St) : Outcome Value :=
+  hashIterO (hashEntryBlk blk a) bound a (fun _ st' => (.ok v, st')) st
+
+/-! ## map・select・reject・sum（段階18。docs/decisions/2026-12-01-map-select-sum.md） -/
+
+/-- ブロックの前後に手を加える（段階18）。`pre` は繰り返しが渡すもの（添字など）からブロックに渡す値を作り、
+`post` はブロックの値から繰り返しが集める値を作る（繰り返しが渡したもの・ブロックに渡した値・ブロックの値・ブロックの後の状態から）。 -/
+def postBlk (blk : List Value → St → Outcome Value) (pre : List Value → St → Option (List Value))
+    (post : List Value → List Value → Value → St → Value) (ws : List Value) (st : St) : Outcome Value :=
+  match pre ws st with
+  | some xs => bindO (blk xs st) (fun r s => (.ok (post ws xs r s), s))
+  | none => (.error danglingError, st)
+
+/-- `select`・`reject` で残す値の印（繰り返しが集める値の中だけで使い、外には出ない）。残さないものは nil。 -/
+def selMark (xs : List Value) : Value := .obj "%sel" (xs.map (fun x => ("", x)))
+
+/-- 集めた値から、残す値（印の中身）を順に取り出す。 -/
+def selPicks (rs : List Value) : List (List Value) :=
+  rs.filterMap (fun r => match r with
+    | .obj "%sel" fs => some (fs.map (·.2))
+    | _ => none)
+
+/-- 残す要素（配列・Range の `select`・`reject`）。 -/
+def selVals (rs : List Value) : List Value := (selPicks rs).filterMap List.head?
+
+/-- 残す組（Hash の `select`・`reject`）。 -/
+def selPairs (rs : List Value) : List (Value × Value) :=
+  (selPicks rs).filterMap (fun xs => match xs with
+    | [k, v] => some (k, v)
+    | _ => none)
+
+/-- 渡されたものをそのままブロックに渡す。 -/
+def preId (ws : List Value) (_ : St) : Option (List Value) := some ws
+
+/-- 配列の `i` 番目を添字ごと渡す繰り返し（`select` はブロックの後で要素を読み直すため）。 -/
+def arrIdxNext (a : Nat) (i : Nat) (st : St) : Option Value := (arrNext a i st).map (fun _ => .int i)
+
+/-- 添字 `[.int i]` から配列の `i` 番目をブロックに渡す。 -/
+def arrIdxPre (a : Nat) (ws : List Value) (st : St) : Option (List Value) :=
+  match ws with
+  | [.int i] => (arrNext a i.toNat st).map (fun x => [x])
+  | _ => none
+
+/-- `ary.select`: ブロックの値が真なら、ブロックの後の `i` 番目（なければ nil）を残す（CRuby の `rb_ary_select` は `rb_ary_elt` で読み直す）。 -/
+def arrSelPost (a : Nat) (ws _ : List Value) (r : Value) (st : St) : Value :=
+  if r.truthy then
+    match ws with
+    | [.int i] => selMark [((arrNext a i.toNat st).getD .nil)]
+    | _ => .nil
+  else .nil
+
+/-- `reject` と Hash・Range の `select`: ブロックに渡した値を、ブロックの値の真偽が `keep` のとき残す
+（CRuby の `ary_reject` はブロックの前に読んだ値を使う。Hash は写しを回す。`hashSelO`）。 -/
+def keepPost (keep : Bool) (_ xs : List Value) (r : Value) (_ : St) : Value :=
+  if r.truthy = keep then selMark xs else .nil
+
+/-- 写しの組の `i` 番目をキーと値の2つにしてブロックに渡す。 -/
+def snapPre (es : List (Value × Value)) (ws : List Value) (_ : St) : Option (List Value) :=
+  match ws with
+  | [.int i] => es[i.toNat]?.map (fun p => [p.1, p.2])
+  | _ => none
+
+/-- Hash の `select`・`reject`（`keep` が true なら `select`）。CRuby の `rb_hash_select`・`rb_hash_reject` は Hash の写しを作って、
+写しの組を回しながら写しから消していく。だから元の Hash は `each` の数が増えず（ブロックの中で新しいキーを足せる）、
+ブロックの中で元の Hash を書き換えても、渡される組と結果は始めたときのまま（2026-12-01 に CRuby 4.0.4 で確認）。
+結果は新しい Hash で、既定値は nil。 -/
+def hashSelO (blk : List Value → St → Outcome Value) (bound : Nat) (a : Nat) (keep : Bool) (st : St) : Outcome Value :=
+  match hashGet st.heap a with
+  | none => (.error danglingError, st)
+  | some (es, _, _) =>
+    catchBrkO (blockLoop (postBlk blk (snapPre es) (keepPost keep)) (timesNext es.length) 0 bound st)
+      (fun rs st' => allocO "Hash" (.hash (selPairs rs) .nil 0) st')
+
+/-- ブロックつきの `sum`: ブロックの値を初期値に足す。Spinel モードで途中であふれると、Spinel はそこで止まって後のブロックを呼ばないが、
+意味論はブロックを全部呼んでから足すので、あふれる場合は意味論の対象外にする（CRuby モードではあふれない）。 -/
+def blockSumO (mode : IntMode) (init : Value) (rs : List Value) (st : St) : Outcome Value :=
+  match sumInts mode init rs with
+  | .ok v => (.ok v, st)
+  | .error (.exc _ _) => (.error (.outOfModel "sum with a block that overflows int64 (Spinel mode)"), st)
+  | .error e => (.error e, st)
 
 /-- ブロックつきの組み込みメソッド（段階4）。`bound` は繰り返しの上限（尽きたら fuel 切れ）。
 - `ary.each { |x| ... }`: 要素ごとにブロックを呼び、`ary` を返す
 - `ary.map { |x| ... }`: ブロックの値を集めた新しい配列を返す
 - `n.times { |i| ... }`: 0 から n - 1 までブロックを呼び、`n` を返す
-- `(a..b).each { |i| ... }`・`(a..b).map { |i| ... }`（段階11） -/
-def blockSendO (blk : List Value → St → Outcome Value) (bound : Nat) (v : Value) (f : String) (vs : List Value)
-    (st : St) : Outcome Value :=
+- `(a..b).each { |i| ... }`・`(a..b).map { |i| ... }`（段階11）
+- 段階18: 配列・Range・Hash の `select`（別名 `filter`）・`reject`・`sum`、Hash の `map` -/
+def blockSendO (mode : IntMode) (blk : List Value → St → Outcome Value) (bound : Nat) (v : Value) (f : String)
+    (vs : List Value) (st : St) : Outcome Value :=
   match v, f, vs with
   | .ref "Array" a, "each", [] => catchBrkO (blockLoop blk (arrNext a) 0 bound st) (fun _ st' => (.ok v, st'))
   | .ref "Array" a, "map", [] => catchBrkO (blockLoop blk (arrNext a) 0 bound st) (fun ws st' => allocO "Array" (.arr ws) st')
@@ -1416,6 +1543,39 @@ def blockSendO (blk : List Value → St → Outcome Value) (bound : Nat) (v : Va
   -- 段階17: `h.each { |k, v| ... }`・`h.each_pair { |k, v| ... }`
   | .ref "Hash" a, "each", [] => hashEachO blk bound v a st
   | .ref "Hash" a, "each_pair", [] => hashEachO blk bound v a st
+  -- 段階18: 配列の `select`・`filter`・`reject`・`sum`
+  | .ref "Array" a, "select", [] =>
+    catchBrkO (blockLoop (postBlk blk (arrIdxPre a) (arrSelPost a)) (arrIdxNext a) 0 bound st)
+      (fun rs st' => allocO "Array" (.arr (selVals rs)) st')
+  | .ref "Array" a, "filter", [] =>
+    catchBrkO (blockLoop (postBlk blk (arrIdxPre a) (arrSelPost a)) (arrIdxNext a) 0 bound st)
+      (fun rs st' => allocO "Array" (.arr (selVals rs)) st')
+  | .ref "Array" a, "reject", [] =>
+    catchBrkO (blockLoop (postBlk blk preId (keepPost false)) (arrNext a) 0 bound st)
+      (fun rs st' => allocO "Array" (.arr (selVals rs)) st')
+  | .ref "Array" a, "sum", [] => catchBrkO (blockLoop blk (arrNext a) 0 bound st) (fun rs st' => blockSumO mode (.int 0) rs st')
+  | .ref "Array" a, "sum", [i] => catchBrkO (blockLoop blk (arrNext a) 0 bound st) (fun rs st' => blockSumO mode i rs st')
+  -- 段階18: Range の `select`・`filter`・`reject`・`sum`
+  | .range a b x, "select", [] =>
+    catchBrkO (blockLoop (postBlk blk preId (keepPost true)) (rangeNext a b x) 0 bound st)
+      (fun rs st' => allocO "Array" (.arr (selVals rs)) st')
+  | .range a b x, "filter", [] =>
+    catchBrkO (blockLoop (postBlk blk preId (keepPost true)) (rangeNext a b x) 0 bound st)
+      (fun rs st' => allocO "Array" (.arr (selVals rs)) st')
+  | .range a b x, "reject", [] =>
+    catchBrkO (blockLoop (postBlk blk preId (keepPost false)) (rangeNext a b x) 0 bound st)
+      (fun rs st' => allocO "Array" (.arr (selVals rs)) st')
+  | .range a b x, "sum", [] =>
+    catchBrkO (blockLoop blk (rangeNext a b x) 0 bound st) (fun rs st' => blockSumO mode (.int 0) rs st')
+  | .range a b x, "sum", [i] =>
+    catchBrkO (blockLoop blk (rangeNext a b x) 0 bound st) (fun rs st' => blockSumO mode i rs st')
+  -- 段階18: Hash の `map`（配列）・`select`・`filter`・`reject`（新しい Hash。既定値は nil）・`sum`
+  | .ref "Hash" a, "map", [] => hashIterO (hashEntryBlk blk a) bound a (fun rs st' => allocO "Array" (.arr rs) st') st
+  | .ref "Hash" a, "select", [] => hashSelO blk bound a true st
+  | .ref "Hash" a, "filter", [] => hashSelO blk bound a true st
+  | .ref "Hash" a, "reject", [] => hashSelO blk bound a false st
+  | .ref "Hash" a, "sum", [] => hashIterO (hashEntryBlk blk a) bound a (fun rs st' => blockSumO mode (.int 0) rs st') st
+  | .ref "Hash" a, "sum", [i] => hashIterO (hashEntryBlk blk a) bound a (fun rs st' => blockSumO mode i rs st') st
   | v, f, vs => (.error (.outOfModel s!"{v.className}#{f} with a block and {vs.length} argument(s) is not in the semantics"), st)
 
 /-! ## yield（段階5。docs/decisions/2026-11-30-yield.md）
@@ -1476,14 +1636,14 @@ def callBlockO (inv : St → Outcome Value) (st : St) : Outcome Value :=
 
 /-- ブロックつきの呼び出し `v.f(vs) { ... }`。ユーザー定義のクラスのオブジェクトなら、ブロックを渡してメソッド `C#f` を呼ぶ
 （`inv`。レシーバを1つ目の引数にする）。それ以外（配列・整数など）は組み込みのメソッド（`blockSendO`）。 -/
-def blockDispatchO (inv : String → List Value → St → Outcome Value) (builtin : Blk) (bound : Nat) (v : Value) (f : String)
-    (vs : List Value) (st : St) : Outcome Value :=
+def blockDispatchO (mode : IntMode) (inv : String → List Value → St → Outcome Value) (builtin : Blk) (bound : Nat) (v : Value)
+    (f : String) (vs : List Value) (st : St) : Outcome Value :=
   match v with
   | .obj c _ => if f = "initialize" then (.error initPrivate, st) else callBlockO (inv (blockName (methodKey c f)) (v :: vs)) st
   | .ref c _ =>
-    if c = "Array" ∨ c = "Hash" then blockSendO builtin bound v f vs st
+    if c = "Array" ∨ c = "Hash" then blockSendO mode builtin bound v f vs st
     else if f = "initialize" then (.error initPrivate, st) else callBlockO (inv (blockName (methodKey c f)) (v :: vs)) st
-  | _ => blockSendO builtin bound v f vs st
+  | _ => blockSendO mode builtin bound v f vs st
 
 /-- Proc を `&` で渡す、レシーバつきの呼び出し `v.f(vs, &pv)`（段階8）。ユーザー定義のクラスのオブジェクトなら、
 `C#f` を `procArgName` の名前で呼ぶ（`inv`。渡すもの、レシーバ、引数の順）。組み込みのメソッドに渡すのは意味論の対象外。 -/
@@ -1641,7 +1801,7 @@ def eval (mode : IntMode) (ms : Methods) : Nat → Expr → St → (blk : Option
     | (.ok v, st1) =>
       match evalArgs mode ms fuel args st1 blk with
       | (.ok vs, st2) =>
-        blockDispatchO
+        blockDispatchO mode
           (fun g ws s => invokeO mode ms
             (fun m s' => eval mode ms fuel m.body s' (some (yieldBlkO ps ls (fun s'' => eval mode ms fuel body s'' blk)))) g ws s)
           (blockO ps ls (fun s => eval mode ms fuel body s blk)) fuel v f vs st2

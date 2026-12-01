@@ -15,7 +15,7 @@ docs/decisions/2026-12-01-range-until.md。
 -/
 
 section Run
-variable {c : Ctx} {st : St} {m : IntMode}
+variable {c : Ctx} {st : St} {mode : IntMode} {m : IntMode}
 
 theorem rangeM_run (x : Bool) (a b : Int) : rangeM x (.int a) (.int b) c st = (.ok (.range a b x), st) := rfl
 
@@ -26,7 +26,7 @@ theorem dispatch_range (call : Callee) (a b : Int) (x : Bool) (f : String) (vs :
 /-- Range へのブロックつきの呼び出しは組み込みのメソッド（`each`・`map`）。 -/
 theorem sendBlock_range (call : Callee) (a b : Int) (x : Bool) (f : String) (vs : List Value) (blk : Block) :
     sendBlock call (.range a b x) f vs blk c st =
-      blockSendO (fun ws s => blk.run ws c s) c.fuel (.range a b x) f vs st := rfl
+      blockSendO c.mode (fun ws s => blk.run ws c s) c.fuel (.range a b x) f vs st := rfl
 
 /-- `(lo..hi).include?(n)`（`lo...hi` も）。 -/
 theorem evalSend_range_include (a b : Int) (x : Bool) (n : Int) :
@@ -102,7 +102,7 @@ theorem each_range_inv {blk : List Value → St → Outcome Value} {a b : Int} {
     (I : Nat → St → Prop)
     (hstep : ∀ i, i < rangeLen a b x → ∀ s, I i s → ∃ v s', blk [.int (a + i)] s = (.ok v, s') ∧ I (i + 1) s')
     (hbound : rangeLen a b x < bound) (h0 : I 0 st) :
-    ∃ s', blockSendO blk bound (.range a b x) "each" [] st = (.ok (.range a b x), s') ∧ I (rangeLen a b x) s' := by
+    ∃ s', blockSendO mode blk bound (.range a b x) "each" [] st = (.ok (.range a b x), s') ∧ I (rangeLen a b x) s' := by
   obtain ⟨ws, s', h, hI⟩ := blockLoop_range_inv I hstep bound 0 st (by omega) (by omega) h0
   exact ⟨s', by simp [blockSendO, h], hI⟩
 

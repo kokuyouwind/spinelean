@@ -179,7 +179,7 @@ def Block.run (b : Block) : List Value → RubyM Value := fun ws c st => blockO 
 /-- ブロックつきの呼び出し `v.f(vs) { ... }`。段階4の組み込みのメソッド（`each`・`map`・`times`。繰り返しの上限は文脈の fuel）と、
 段階5のユーザー定義のクラスのメソッド（呼び出し先 `call` に、`yield` で呼ばれる形のブロックを文脈の `blk` に入れて渡す）。 -/
 def sendBlock (call : Callee) (v : Value) (f : String) (vs : List Value) (blk : Block) : RubyM Value := fun c st =>
-  blockDispatchO (fun g ws s => call g ws { c with blk := some (yieldBlkO blk.ps blk.ls (blk.body c)) } s)
+  blockDispatchO c.mode (fun g ws s => call g ws { c with blk := some (yieldBlkO blk.ps blk.ls (blk.body c)) } s)
     (fun ws s => blk.run ws c s) c.fuel v f vs st
 
 /-- `yield(vs)`: いまのメソッドに渡されたブロックを呼ぶ（なければ LocalJumpError）。段階5 -/

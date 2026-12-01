@@ -103,6 +103,8 @@ module Fuzz
       report: "（上の2つの組み合わせ）" },
     { id: "blockless-yield-skips-args", transforms: %i[skip_blockless_yield_args],
       report: "reports/2026-12-01-blockless-yield-skips-args.md" },
+    { id: "hash-fetch-default-lazy", transforms: %i[lazy_fetch_default],
+      report: "reports/2026-12-01-hash-fetch-default-lazy.md" },
   ].freeze
 
   def explain_known_bug(prog, spinel)
@@ -223,6 +225,7 @@ module Fuzz
          when :ppass then [:ppass, e[1], e[2].map { map_expr(_1, &f) }, e[3]]
          when :hlit then [:hlit, e[1].map { |k, v| [map_expr(k, &f), map_expr(v, &f)] }, e[2] && map_expr(e[2], &f)]
          when :hfetch then [:hfetch, e[1], map_expr(e[2], &f), map_expr(e[3], &f)]
+         when :enum then [:enum, e[1], e[2], e[3], e[4] && map_expr(e[4], &f)]
          else e
          end
     f.call(e2)
@@ -265,6 +268,18 @@ module Fuzz
       next e unless e[0] == :yield && e[1] != [:int, 0]
 
       [:if, [:block_given], e, [:yield, [:int, 0]]]
+    end
+  end
+
+  # 段階18 で見つけた: キーがあるとき、Spinel は `h.fetch(k, d)` の既定値 d で起きる例外を出さない
+  # （reports/2026-12-01-hash-fetch-default-lazy.md）。`h.key?(k) ? h[k] : d` に書き換える（k は2回評価するが、
+  # 生成するプログラムのメソッドは出力をしないので、例外が同じなら結果は同じ）
+  def lazy_fetch_default(prog)
+    map_prog(prog) do |e|
+      next e unless e[0] == :hfetch
+
+      k = [:bin, "%", e[2], [:int, 5]]
+      [:if, [:kcall, e[1], "key?", [k]], [:kcall, e[1], "[]", [k]], e[3]]
     end
   end
 
@@ -374,6 +389,18 @@ module Fuzz
     when :heach
       { t: "send_block", recv: { t: "var", name: e[1] }, name: "each", args: [], params: [e[2], e[3]], locals: [e[2], e[3]],
         body: json_seq(e[4]) }
+    # 段階18
+    when :enum
+      recv = { t: "var", name: e[2] }
+      blk = ->(name) { { t: "send_block", recv:, name:, args: [], params: e[3], locals: e[3], body: json_expr(e[4]) } }
+      case e[1]
+      when "sum" then json_send(recv, "sum", [])
+      when "bsum", "hsum" then blk.("sum")
+      when "selsum" then json_send(blk.("select"), "sum", [])
+      when "rejsum" then json_send(blk.("reject"), "sum", [])
+      when "hmapsum" then json_send(blk.("map"), "sum", [])
+      when "hselsize" then json_send(blk.("select"), "size", [])
+      end
     end
   end
 
@@ -509,7 +536,7 @@ module Fuzz
     when :not, :incl then :bool
     when :arr, :map then :arr
     when :hlit then :hash
-    when :hfetch, :hsize then :int
+    when :hfetch, :hsize, :enum then :int
     end
   end
 
@@ -543,6 +570,7 @@ module Fuzz
         e[1].each_index { |i| (0..1).each { |j| walk.(-> { get.call[1][i][j] }, ->(v) { get.call[1][i][j] = v }, env) } }
         walk.(-> { get.call[2] }, ->(v) { get.call[2] = v }, env) if e[2]
       when :hfetch then (2..3).each { |i| walk.(-> { get.call[i] }, ->(v) { get.call[i] = v }, env) }
+      when :enum then walk.(-> { get.call[4] }, ->(v) { get.call[4] = v }, env.merge(e[3].to_h { [_1, :int] })) if e[4] # 段階18
       when :pcall, :bpcall, :ppass # 段階13
         e[2].each_index { |i| walk.(-> { get.call[2][i] }, ->(v) { get.call[2][i] = v }, env) }
         stmt_walk.(e[4], env.merge(e[3] => :int)) if e[0] == :bpcall

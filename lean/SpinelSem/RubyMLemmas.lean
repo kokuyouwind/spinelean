@@ -204,12 +204,12 @@ theorem bindO_of_ok {x : Outcome α} {K : α → St → Outcome β} {R : Outcome
 
 /-- 配列へのブロックつきの呼び出しは、組み込みのメソッド（`each` など）。 -/
 theorem sendBlock_array (call : Callee) (a : Nat) (f : String) (vs : List Value) (blk : Block) (c : Ctx) (st : St) :
-    sendBlock call (.ref "Array" a) f vs blk c st = blockSendO (fun ws s => blk.run ws c s) c.fuel (.ref "Array" a) f vs st := by
+    sendBlock call (.ref "Array" a) f vs blk c st = blockSendO c.mode (fun ws s => blk.run ws c s) c.fuel (.ref "Array" a) f vs st := by
   simp [sendBlock, blockDispatchO]
 
 /-- 整数へのブロックつきの呼び出しは、組み込みのメソッド（`times`）。 -/
 theorem sendBlock_int (call : Callee) (n : Int) (f : String) (vs : List Value) (blk : Block) (c : Ctx) (st : St) :
-    sendBlock call (.int n) f vs blk c st = blockSendO (fun ws s => blk.run ws c s) c.fuel (.int n) f vs st := rfl
+    sendBlock call (.int n) f vs blk c st = blockSendO c.mode (fun ws s => blk.run ws c s) c.fuel (.int n) f vs st := rfl
 
 /-! ## メソッド呼び出し -/
 

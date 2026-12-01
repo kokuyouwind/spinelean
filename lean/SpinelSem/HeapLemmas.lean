@@ -17,10 +17,10 @@ namespace SpinelSem
 /-! ## 配列のメソッド -/
 
 section Run
-variable {c : Ctx} {st : St}
+variable {c : Ctx} {st : St} {mode : IntMode}
 
 theorem dispatch_array (call : Callee) (a : Nat) (f : String) (vs : List Value) :
-    dispatch call (.ref "Array" a) f vs c st = arraySendO a f vs st := by
+    dispatch call (.ref "Array" a) f vs c st = arraySendO c.mode a f vs st := by
   simp [dispatch, dispatchO]
 
 /-- ヒープに置いたオブジェクト（配列でない）への呼び出しは、クラスのメソッド `C#f` をレシーバを1つ目の引数にして呼ぶ。
@@ -32,29 +32,29 @@ theorem dispatch_ref (call : Callee) {cls : String} (a : Nat) {f : String} (hc :
   simp [dispatch, dispatchO, hc, hp, hf, hh]
 
 theorem arr_size_run {a : Nat} {ys : List Value} {hp : Heap} (hh : st.heap = hp) (h : arrGet hp a = some ys) :
-    arraySendO a "size" [] st = (.ok (.int ys.length), st) := by
+    arraySendO mode a "size" [] st = (.ok (.int ys.length), st) := by
   subst hh
   simp [arraySendO, h]
 
 theorem arr_index_run {a : Nat} {ys : List Value} {hp : Heap} (hh : st.heap = hp) (h : arrGet hp a = some ys) (i : Int) :
-    arraySendO a "[]" [.int i] st = (.ok (arrIndex ys i), st) := by
+    arraySendO mode a "[]" [.int i] st = (.ok (arrIndex ys i), st) := by
   subst hh
   simp [arraySendO, h]
 
 theorem arr_set_run {a : Nat} {ys zs : List Value} {hp : Heap} (hh : st.heap = hp) (h : arrGet hp a = some ys) {i : Int} {v : Value}
     (hs : arrSet ys i v = .ok zs) :
-    arraySendO a "[]=" [.int i, v] st = (.ok v, st.setHeap a (.arr zs)) := by
+    arraySendO mode a "[]=" [.int i, v] st = (.ok v, st.setHeap a (.arr zs)) := by
   subst hh
   simp [arraySendO, h, hs]
 
 theorem arr_push_run {a : Nat} {ys : List Value} {hp : Heap} (hh : st.heap = hp) (h : arrGet hp a = some ys) (v : Value) :
-    arraySendO a "push" [v] st = (.ok (.ref "Array" a), st.setHeap a (.arr (ys ++ [v]))) := by
+    arraySendO mode a "push" [v] st = (.ok (.ref "Array" a), st.setHeap a (.arr (ys ++ [v]))) := by
   subst hh
   simp [arraySendO, h]
 
 /-- 空でない配列の `pop` は、最後の要素を返して取り除く。 -/
 theorem arr_pop_run_snoc {a : Nat} {ys : List Value} {v : Value} {hp : Heap} (hh : st.heap = hp) (h : arrGet hp a = some (ys ++ [v])) :
-    arraySendO a "pop" [] st = (.ok v, st.setHeap a (.arr ys)) := by
+    arraySendO mode a "pop" [] st = (.ok v, st.setHeap a (.arr ys)) := by
   subst hh
   simp [arraySendO, h]
 
@@ -172,7 +172,7 @@ theorem each_arr_inv {blk : List Value → St → Outcome Value} {b : Nat} {ys :
     (I : Nat → St → Prop) (hh : ∀ i s, I i s → arrGet s.heap b = some ys)
     (hstep : ∀ i (hi : i < ys.length) s, I i s → ∃ v s', blk [ys[i]] s = (.ok v, s') ∧ I (i + 1) s')
     (hbound : ys.length < bound) (h0 : I 0 st) :
-    ∃ s', blockSendO blk bound (.ref "Array" b) "each" [] st = (.ok (.ref "Array" b), s') ∧ I ys.length s' := by
+    ∃ s', blockSendO mode blk bound (.ref "Array" b) "each" [] st = (.ok (.ref "Array" b), s') ∧ I ys.length s' := by
   obtain ⟨ws, s', h, hI⟩ := blockLoop_arr_inv I hh hstep bound 0 st (by omega) (by omega) h0
   exact ⟨s', by simp [blockSendO, h], hI⟩
 

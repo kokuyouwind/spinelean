@@ -159,7 +159,7 @@ theorem ioBlk_body (k b : Nat) (xs : List Int) (t : Int) (c : Ctx) (s : St) (i :
       if xs[i] = t then
         (.error (.brk .nil), { s with env := [("found", .int i), ("i", .int i), ("xs", .ref "Array" b), ("t", .int t)], frames := F })
       else (.ok .nil, { s with env := [("i", .int i), ("found", .nil), ("xs", .ref "Array" b), ("t", .int t)], frames := F }) := by
-  have hidx : arraySendO b "[]" [.int i]
+  have hidx : arraySendO c.mode b "[]" [.int i]
       { s with env := [("i", .int i), ("found", .nil), ("xs", .ref "Array" b), ("t", .int t)], frames := F } =
       (.ok (.int xs[i]), { s with env := [("i", .int i), ("found", .nil), ("xs", .ref "Array" b), ("t", .int t)], frames := F }) := by
     rw [arr_index_run (st := { s with env := [("i", .int i), ("found", .nil), ("xs", .ref "Array" b), ("t", .int t)], frames := F })
