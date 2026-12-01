@@ -1,0 +1,252 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# BalasRuby のコマンド（段階22。docs/decisions/2026-12-01-balas-cli.md）
+#
+#   bin/balas check FILE.rb            BalasRuby として読めるか（読めないところを行番号つきで出す）
+#   bin/balas run FILE.rb              CRuby・Spinel・意味論（CRuby モード / Spinel モード）で実行して比べる
+#   bin/balas lean FILE.rb [Module]    意味論の AST と、読める Lean のコード（RubyM）を表示する（書き込まない）
+#   bin/balas add FILE.rb Module       定理の対象に登録する: harness/targets.txt に足し、
+#                                      lean/SpinelSem/FromRuby/<Module>.lean を生成し、
+#                                      ファイル全体の出力の定理を lean/SpinelSem/Specs/<Module>.lean に書いて、
+#                                      lean/Checks.lean に #print axioms を足し、Lean で確かめる
+#   bin/balas spec FILE.rb Module      add のうち、全体の出力の定理を stdout に出すだけ（何も書き込まない）
+#
+# 環境変数 CRUBY・SPINEL が要る（harness/runners.rb と同じ）。run・add の前に `cd lean && lake build` しておく。
+# このコマンド自体は証明の外の道具。定理の正しさは Lean が確かめる（add の最後の手順）。
+
+# harness と同じく CRUBY（Prism の版を固定した CRuby）で動かす。別の ruby で起動されたら CRUBY で起動し直す
+if (cruby = ENV["CRUBY"]) && File.exist?(cruby) && File.realpath(RbConfig.ruby) != File.realpath(cruby)
+  exec(cruby, __FILE__, *ARGV)
+end
+
+Encoding.default_external = Encoding::UTF_8
+require_relative "../harness/runners"
+
+module Balas
+  module_function
+
+  BUILD = File.join(ROOT, "build", "balas")
+  TARGETS_FILE = File.join(ROOT, "harness", "targets.txt")
+  SPECS_DIR = File.join(ROOT, "lean", "SpinelSem", "Specs")
+  CHECKS = File.join(ROOT, "lean", "Checks.lean")
+  FUELS = [100, 200, 400, 800, 1600, 3200, 6400, 12_800, 25_600, 51_200, 102_400].freeze
+
+  def die(msg)
+    warn "balas: #{msg}"
+    exit 1
+  end
+
+  def rel(path) = File.expand_path(path).delete_prefix("#{ROOT}/")
+
+  def read_program(file)
+    die "#{file} がありません" unless File.file?(file)
+    SpinelAst.program(File.read(file), rel(file))
+  rescue SpinelAst::Unsupported => e
+    die "#{rel(file)} は BalasRuby の外です: #{e.message}\n" \
+        "  BalasRuby で書けるものは docs/trust-boundary.md と「Ruby の文法と Lean での意味」の対応表を見てください"
+  end
+
+  def check(file)
+    prog = read_program(file)
+    defs = prog.select { _1[:t] == "def" }.map { "#{_1[:name]}(#{_1[:params].join(', ')})" }
+    classes = prog.select { _1[:t] == "class" }.map { _1[:name] }
+    puts "balas: #{rel(file)} は BalasRuby として読めます"
+    puts "  メソッド: #{defs.empty? ? '(なし)' : defs.join(', ')}"
+    puts "  クラス: #{classes.join(', ')}" unless classes.empty?
+  end
+
+  def run_all(file)
+    json = JSON.generate(read_program(file))
+    FileUtils.mkdir_p(BUILD)
+    r = {
+      "CRuby" => run_cruby(file, timeout: 60),
+      "Spinel" => run_spinel(file, BUILD, timeout: 60),
+      "Lean(cruby)" => run_lean(json, "cruby", timeout: 60),
+      "Lean(spinel)" => run_lean(json, "spinel", timeout: 60),
+    }
+    r.each { |k, v| puts format("%-16s exit=%-3s exc=%-18s stdout=%s", k, v.status, v.exc.inspect, v.stdout.inspect) }
+    c, s, lc, ls = r.values
+    ok = true
+    if lc.to_h == c.to_h
+      puts "CRuby と意味論(cruby): 一致"
+    else
+      puts "CRuby と意味論(cruby): 不一致（意味論の誤りの候補）"
+      ok = false
+    end
+    if ls.exc == "LeanOutOfModel"
+      puts "Spinel と意味論(spinel): 意味論の対象外（Spinel モードでは挙動を定めない）"
+    elsif ls.to_h == s.to_h
+      puts "Spinel と意味論(spinel): 一致"
+    else
+      puts "Spinel と意味論(spinel): 不一致（Spinel のバグか意味論の誤りの候補。harness/fuzz.rb の分類も参考に）"
+      ok = false
+    end
+    puts(c.to_h == s.to_h ? "CRuby と Spinel: 一致" : "CRuby と Spinel: 違う")
+    exit 1 unless ok
+  end
+
+  def lean_src(file, mod)
+    json = JSON.generate(read_program(file))
+    src, err, st = Open3.capture3(LEAN_SEM, "lean-src", mod, rel(file), stdin_data: json)
+    die "Lean のソースにできません: #{err}" unless st.success?
+    src
+  end
+
+  def module_name!(mod)
+    die "モジュール名は英大文字で始まる英数字にしてください（例: WordStats）: #{mod.inspect}" unless mod.to_s.match?(/\A[A-Z][A-Za-z0-9]*\z/)
+    mod
+  end
+
+  # 意味論で実行した結果（Lean の `RunResult` の項）。fuel 切れなら fuel を倍にして試す。対象外なら nil
+  def lean_result(json, mode)
+    FUELS.each do |f|
+      out, err, st = Open3.capture3(LEAN_SEM, "lean-result", mode, f.to_s, stdin_data: json)
+      return [f, out.strip] if st.success?
+      next if err.include?("LeanOutOfFuel")
+      return [nil, err.strip.sub(/\Aspinel-sem: /, "")] if err.include?("LeanOutOfModel")
+
+      die "意味論で実行できません（#{mode}）: #{err}"
+    end
+    die "fuel #{FUELS.last} でも終わりません（#{mode}）。止まらないプログラムの全体の出力の定理は作れません"
+  end
+
+  def spec_source(file, mod)
+    json = JSON.generate(read_program(file))
+    fc, rc = lean_result(json, "cruby")
+    fs, rs = lean_result(json, "spinel")
+    path = rel(file)
+    proof = ->(f) { "program_output_of_run (F := #{f}) (by decide +kernel) (by simp)" }
+    thms =
+      if fs && rc == rs
+        <<~LEAN
+          /-- **#{path} 全体の出力**（CRuby モードと Spinel モードで同じ） -/
+          theorem program_output (m : IntMode) :
+              ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel #{mod}.program =
+                #{rc} := by
+            cases m
+            · exact #{proof.(fc)}
+            · exact #{proof.(fs)}
+        LEAN
+      else
+        cr = <<~LEAN
+          /-- **#{path} 全体の出力**（CRuby モード） -/
+          theorem program_output_cruby :
+              ∃ N, ∀ fuel, N ≤ fuel → runProgram .cruby fuel #{mod}.program =
+                #{rc} :=
+            #{proof.(fc)}
+        LEAN
+        sp =
+          if fs
+            <<~LEAN
+
+              /-- **#{path} 全体の出力**（Spinel モード。CRuby モードと違う） -/
+              theorem program_output_spinel :
+                  ∃ N, ∀ fuel, N ≤ fuel → runProgram .spinel fuel #{mod}.program =
+                    #{rs} :=
+                #{proof.(fs)}
+            LEAN
+          else
+            "\n-- Spinel モードでは意味論の対象外なので、全体の出力の定理は CRuby モードだけ（#{rs}）\n"
+          end
+        cr + sp
+      end
+    names = fs && rc == rs ? ["program_output"] : ["program_output_cruby", *(fs ? ["program_output_spinel"] : [])]
+    src = <<~LEAN
+      import SpinelSem.SpecSupport
+      import SpinelSem.FromRuby.#{mod}
+
+      /-!
+      # #{path} の定理
+
+      `bin/balas add` が作ったひな形。ファイル全体の出力の定理（#{names.map { "`#{_1}`" }.join('・')}）は、
+      意味論の評価器を決めた fuel で `decide +kernel` で計算して証明する。
+
+      メソッドの仕様はこの下に書き足す。Ruby のメソッドを読める Lean のコードにしたもの（`#{mod}.Code.<メソッド名>`）と、
+      それが評価器と一致すること（`#{mod}.Code.<メソッド名>_eq`）は `lean/SpinelSem/FromRuby/#{mod}.lean` にある。
+      書き方の例は `lean/SpinelSem/BalasExamples.lean`（fib・gcd）や `lean/SpinelSem/ShowExamples.lean`。
+      -/
+
+      namespace SpinelSem.Specs.#{mod}
+
+      open SpinelSem SpinelSem.FromRuby
+
+      #{thms.rstrip}
+
+      end SpinelSem.Specs.#{mod}
+    LEAN
+    [src, names.map { "SpinelSem.Specs.#{mod}.#{_1}" }]
+  end
+
+  def spec(file, mod)
+    print spec_source(file, module_name!(mod))[0]
+  end
+
+  def add(file, mod)
+    module_name!(mod)
+    read_program(file)
+    path = rel(file)
+    die "#{path} はこのリポジトリの中に置いてください" if path.start_with?("/")
+    targets = File.readlines(TARGETS_FILE, chomp: true, encoding: "UTF-8").reject { _1.strip.empty? || _1.start_with?("#") }.to_h { _1.split(/\s+/, 2) }
+    if targets.key?(path) && targets[path] != mod
+      die "#{path} はもう #{targets[path]} として登録されています"
+    end
+    if (other = targets.key(mod)) && other != path
+      die "モジュール名 #{mod} はもう #{other} に使われています"
+    end
+    spec_file = File.join(SPECS_DIR, "#{mod}.lean")
+    die "#{rel(spec_file)} がもうあります（全体の出力の定理だけ見たいなら bin/balas spec）" if File.exist?(spec_file)
+
+    # 1. 定理の対象に登録して、意味論の AST を生成する（make ruby-lean が一致を検査する）
+    File.open(TARGETS_FILE, "a") { _1.puts "#{path} #{mod}" } unless targets.key?(path)
+    system(CRUBY, File.join(ROOT, "harness", "ruby_to_lean.rb"), path, exception: true)
+
+    # 2. 全体の出力の定理
+    src, names = spec_source(file, mod)
+    FileUtils.mkdir_p(SPECS_DIR)
+    File.write(spec_file, src)
+    puts "balas: wrote #{rel(spec_file)}"
+
+    # 3. Checks.lean に import と #print axioms を足す
+    checks = File.read(CHECKS)
+    imp = "import SpinelSem.Specs.#{mod}\n"
+    unless checks.include?(imp)
+      last_import = checks.lines.rindex { _1.start_with?("import ") }
+      lines = checks.lines.insert(last_import + 1, imp)
+      checks = lines.join
+    end
+    names.each { |n| checks += "#print axioms #{n}\n" unless checks.include?("#print axioms #{n}\n") }
+    File.write(CHECKS, checks)
+    puts "balas: updated lean/Checks.lean"
+
+    # 4. Lean で確かめる
+    puts "balas: Lean で確かめています（lake build SpinelSem.Specs.#{mod}）"
+    ok = system("lake", "build", "-q", "--log-level=error", "SpinelSem.Specs.#{mod}", chdir: File.join(ROOT, "lean"))
+    die "Lean の証明が通りませんでした。#{rel(spec_file)} を見てください" unless ok
+    puts "balas: #{path} の全体の出力の定理を証明しました（#{names.join(', ')}）"
+  end
+
+  USAGE = <<~TXT
+    usage: bin/balas check FILE.rb
+           bin/balas run FILE.rb
+           bin/balas lean FILE.rb [Module]
+           bin/balas add FILE.rb Module
+           bin/balas spec FILE.rb Module
+  TXT
+
+  def main(argv)
+    cmd, file, mod = argv
+    case [cmd, argv.size]
+    in ["check", 2] then check(file)
+    in ["run", 2] then run_all(file)
+    in ["lean", 2 | 3] then print lean_src(file, module_name!(mod || "Program"))
+    in ["add", 3] then add(file, mod)
+    in ["spec", 3] then spec(file, mod)
+    else
+      warn USAGE
+      exit 2
+    end
+  end
+end
+
+Balas.main(ARGV)

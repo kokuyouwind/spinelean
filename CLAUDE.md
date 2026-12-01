@@ -88,9 +88,13 @@
 │   ├── SpinelSem/IndexExamples.lean # 段階20: each_with_index・Hash の puts・Float の sum を使うプログラムの定理（偶数位置の和・重みつきの和・最初の添字）
 │   ├── SpinelSem/ShowLemmas.lean    # 段階21: 配列と入れ子のコレクションの表示（to_s・inspect・puts）の仕様の証明の補題
 │   ├── SpinelSem/ShowExamples.lean  # 段階21: 配列を表示するプログラムの定理（整数の配列と行の配列の to_s・puts）
+│   ├── SpinelSem/SpecSupport.lean   # 段階22: bin/balas が作る全体の出力の定理の補題（program_output_of_run）
+│   ├── SpinelSem/Specs/         # 段階22: bin/balas add が作る Ruby ファイルごとの定理（仕様は書き足してよい）
 │   ├── SpinelSem/NoWhile.lean   # DSL から生成したプログラムは while を含まない
 │   └── Checks.lean          # #print axioms を流す対象の定理一覧
+├── bin/balas                # BalasRuby のコマンド（check・run・lean・add・spec。docs/decisions/2026-12-01-balas-cli.md）
 ├── harness/                 # Ruby: Prism → JSON、CRuby/Spinel/Lean の実行と比較、ランダム差分テスト（縮小を含む）
+│   └── targets.txt          # 定理の対象にする Ruby ファイルとモジュール名（bin/balas add が足す）
 ├── tests/programs/          # 手書きのテストプログラム（Spinel のテスト由来のものは出典を明記）
 ├── tla/                     # TLA+ 仕様とトレース検証 gem
 ├── reports/                 # Spinel への報告候補（下書きのみ。自動で issue を立てない）
@@ -153,7 +157,7 @@
 - 評価器は実行可能に保つ。差分テストで CRuby / Spinel と突き合わせられることが意味論の正しさの根拠になる
 - AST → Ruby ソースへの文字列化は証明の外。出力を Prism で再パースし、元の AST と一致するかを必ず検査する
 - Ruby ソース → 意味論の AST（Prism・`harness/ast.rb`・`spinel-sem lean-src`）は証明の外で、信頼する基盤。
-  定理の対象にする Ruby ファイルは `harness/ruby_to_lean.rb` の `TARGETS` に足し、生成物 `lean/SpinelSem/FromRuby/*.lean` をコミットする。
+  定理の対象にする Ruby ファイルは `bin/balas add FILE.rb Module` で `harness/targets.txt` に足し、生成物 `lean/SpinelSem/FromRuby/*.lean` をコミットする。
   `make check`（`ruby-lean`）が生成物と Ruby ファイルの一致を検査する。Ruby ファイルを変えたら `make ruby-lean-update`
 - 持ち上げは推測で近い形に直さない（例: `a > b` を `b < a` に読み替えると評価順が変わる）。中間表現にない形は `none` にする
 

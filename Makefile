@@ -1,8 +1,8 @@
 # make check = すべての検査（ローカル実行が基本。GitHub Actions には依存しない）
 CRUBY ?= $(shell command -v ruby)
 
-.PHONY: check lean proofs ruby-lean ruby-lean-update harness gen-check float-check fuzz-smoke tla-smoke
-check: lean proofs ruby-lean harness gen-check float-check fuzz-smoke tla-smoke
+.PHONY: check lean proofs ruby-lean ruby-lean-update harness gen-check float-check fuzz-smoke tla-smoke balas-smoke
+check: lean proofs ruby-lean harness gen-check float-check fuzz-smoke balas-smoke tla-smoke
 	@echo "make check: all ok"
 
 lean:
@@ -34,6 +34,14 @@ float-check: lean
 # 意味論をオラクルにした差分テスト（固定シードの軽い版）。既知でない分類が出たら失敗
 fuzz-smoke: lean
 	$(CRUBY) harness/fuzz.rb --smoke --no-shrink --seed 1 --count 60
+
+# bin/balas（BalasRuby のコマンド。段階22）が動くことと、bin/balas add で作った全体の出力の定理が
+# いまの Ruby ファイルから作り直したものと一致することの確認
+balas-smoke: lean
+	$(CRUBY) bin/balas check tests/programs/sieve.rb > /dev/null
+	$(CRUBY) bin/balas run tests/programs/sieve.rb > /dev/null
+	$(CRUBY) bin/balas spec tests/programs/sieve.rb Sieve | diff -u lean/SpinelSem/Specs/Sieve.lean -
+	@echo "balas-smoke: ok"
 
 # TLC が固定した jar で動くことの確認（tla/vendor/SHA256SUMS の照合と smoke 仕様）
 tla-smoke:

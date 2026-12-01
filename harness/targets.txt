@@ -1,0 +1,35 @@
+# 定理の対象にする Ruby のファイルと、生成する Lean のモジュール名（lean/SpinelSem/FromRuby/<名前>.lean）。
+# 1行に「パス モジュール名」。bin/balas add が行を足す。harness/ruby_to_lean.rb が読む。
+tests/programs/fib.rb Fib
+tests/programs/gcd.rb Gcd
+tests/programs/prime.rb Prime
+tests/programs/collatz.rb Collatz
+tests/programs/even_odd.rb EvenOdd
+tests/programs/fizzbuzz.rb FizzBuzz
+tests/programs/digits_str.rb DigitsStr
+tests/programs/palindrome.rb Palindrome
+tests/programs/fraction.rb Frac
+tests/programs/linked_list.rb LinkedList
+tests/programs/binary_search.rb BinarySearch
+tests/programs/insertion_sort.rb InsertionSort
+tests/programs/stack.rb Stack
+tests/programs/bag.rb Bag
+tests/programs/stats.rb Stats
+tests/programs/newton_sqrt.rb NewtonSqrt
+tests/programs/search_break.rb SearchBreak
+tests/programs/closure_counter.rb ClosureCounter
+tests/programs/angle.rb Angle
+tests/programs/calendar.rb Calendar
+tests/programs/grades.rb Grades
+tests/programs/early_return.rb EarlyReturn
+tests/programs/floor_ceil.rb FloorCeil
+tests/programs/block_return_search.rb BlockReturnSearch
+tests/programs/do_while.rb DoWhile
+tests/programs/float_round_digits15.rb FloatRound15
+tests/programs/proc_return_guard.rb ProcReturnGuard
+tests/programs/tally.rb Tally
+tests/programs/enum_stats.rb EnumStats
+tests/programs/fold_stats.rb FoldStats
+tests/programs/index_stats.rb IndexStats
+tests/programs/show_table.rb ShowTable
+tests/programs/sieve.rb Sieve
