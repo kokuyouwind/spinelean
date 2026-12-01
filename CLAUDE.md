@@ -86,6 +86,8 @@
 │   ├── SpinelSem/FoldExamples.lean  # 段階19: count・min・max・sort・inject を使うプログラムの定理（数える・差・中央値・階乗・inject の最大値）
 │   ├── SpinelSem/IndexLemmas.lean   # 段階20: each_with_index の仕様の証明の補題（添字つきの不変条件・途中で止まる形・添字つきの和）
 │   ├── SpinelSem/IndexExamples.lean # 段階20: each_with_index・Hash の puts・Float の sum を使うプログラムの定理（偶数位置の和・重みつきの和・最初の添字）
+│   ├── SpinelSem/ShowLemmas.lean    # 段階21: 配列と入れ子のコレクションの表示（to_s・inspect・puts）の仕様の証明の補題
+│   ├── SpinelSem/ShowExamples.lean  # 段階21: 配列を表示するプログラムの定理（整数の配列と行の配列の to_s・puts）
 │   ├── SpinelSem/NoWhile.lean   # DSL から生成したプログラムは while を含まない
 │   └── Checks.lean          # #print axioms を流す対象の定理一覧
 ├── harness/                 # Ruby: Prism → JSON、CRuby/Spinel/Lean の実行と比較、ランダム差分テスト（縮小を含む）

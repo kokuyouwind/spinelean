@@ -89,6 +89,9 @@
 # - Integer の配列 `aN = [e, ...]` と Hash `hN = {((e) % 5) => (e), ...}` を作り、`puts` を 2〜4 個:
 #   `aN.sum`・`aN.sum { |x| e }`・`aN.select { |x| c }.sum`・`aN.reject { |x| c }.sum`・
 #   `hN.map { |k, v| e }.sum`・`hN.select { |k, v| c }.size`・`hN.sum { |k, v| e }`（ブロックは式1つ）
+#
+# 段階21（docs/decisions/2026-12-01-show-collections.md）で、段階18の文の後に3割くらい、配列をそのまま出す `puts(aN)` と、
+# 配列と Hash を入れ子にした配列の `puts(([aN, [e], hN]).to_s)` を足す
 
 # プログラムは小さな AST（配列）で持ち、shrink もこの AST の上で行う。
 # Ruby ソースへの変換は `render`。全部の部分式を括弧で囲み、優先順位に頼らない。
@@ -278,6 +281,10 @@ module Fuzz
       end
       # 段階20: Hash をそのまま puts する（`{k => v}` の形）
       stmts << [:puts, [:var, h]] if @ext_rng.rand < 0.3
+      # 段階21: 配列をそのまま puts する（1要素1行）のと、配列と Hash を入れ子にした配列の to_s
+      return unless @ext_rng.rand < 0.3
+      stmts << [:puts, [:var, a]]
+      stmts << [:puts, [:send0, "to_s", [:arr, [[:var, a], [:arr, [e.call]], [:var, h]]]]]
     end
 
     # 段階16: 作ったメソッドが動いている間の proc の return（3割くらい）
