@@ -119,21 +119,41 @@ module Fuzz
     nil
   end
 
-  # バグ4: ブロックなしでしか呼ばないメソッドの `yield` の値の型が決まらず、その値を `puts` の引数や演算に使うと
-  # Spinel がコンパイルを断るか、型の合わない C を出す（reports/2026-12-01-blockless-yield-untyped.md）。
-  # ブロックなしの呼び出し `k.yN(e)` をすべて `k.yN(e) { |__y| 0 }` に書き換えたプログラムを Spinel がコンパイルできるなら、
-  # このバグとみなす（書き換えたプログラムは実行結果を比べない。コンパイルできるかだけを見る）
+  # コンパイルエラーを、プログラムを書き換えるとコンパイルできるかで既知のバグに分類する（書き換えたプログラムは実行結果を比べない。
+  # コンパイルできるかだけを見る）。
+  #
+  # - バグ4: ブロックなしでしか呼ばないメソッドの `yield` の値の型が決まらず、その値を `puts` の引数や演算に使うと
+  #   Spinel がコンパイルを断るか、型の合わない C を出す（reports/2026-12-01-blockless-yield-untyped.md）。
+  #   ブロックなしの呼び出し `k.yN(e)` をすべて `k.yN(e) { |__y| 0 }` に書き換える
+  # - バグ5（段階17）: yield の値が nil になりうる Integer などのとき、`return` するブロックを渡すと、Spinel が
+  #   return の後に int の 0 を置いて型の合わない C を出す（reports/2026-12-01-yield-block-return-nilable.md）。
+  #   `yield` で呼ばれるブロックの `return (e) if c` をすべて外す
+  # - バグ6（段階17）: 別のメソッドに渡した proc の引数は Spinel では型が決まらず（sp_RbVal）、それを `yield` するメソッドに渡すと、
+  #   `n / yield(x)` などの結果を Integer の変数に入れる型の合わない C を出す（reports/2026-12-01-proc-arg-yield-poly.md）。
+  #   段階16 の `hN(q, e)` を `q.call(e)` に書き換える（proc をほかのメソッドに渡さなくする）
+  COMPILE_BUGS = [
+    { id: "blockless-yield-untyped", report: "reports/2026-12-01-blockless-yield-untyped.md",
+      rewrite: ->(e) { e[0] == :kcall ? [:bcall, e[1], e[2], e[3], "__y", [[:int, 0]]] : e } },
+    { id: "yield-block-return-nilable", report: "reports/2026-12-01-yield-block-return-nilable.md",
+      rewrite: ->(e) { e[0] == :bcall ? [:bcall, e[1], e[2], e[3], e[4], e[5].reject { _1[0] == :ret }] : e } },
+    { id: "proc-arg-yield-poly", report: "reports/2026-12-01-proc-arg-yield-poly.md",
+      rewrite: ->(e) { e[0] == :call && e[2][0] == [:var, "q"] ? [:pcall, "q", e[2][1..]] : e } },
+  ].freeze
+
   def explain_compile_error(prog, dir, name)
-    p2 = map_prog(prog) { |e| e[0] == :kcall ? [:bcall, e[1], e[2], e[3], "__y", [[:int, 0]]] : e }
-    return nil if p2 == prog
+    COMPILE_BUGS.each do |bug|
+      p2 = map_prog(prog, &bug[:rewrite])
+      next if p2 == prog
 
-    src = File.join(dir, "#{name}-blocked.rb")
-    File.write(src, render(p2))
-    s2 = run_spinel(src, dir, timeout: TIMEOUT)
-    return nil if s2.exc.to_s.start_with?("SpinelCompileError")
+      src = File.join(dir, "#{name}-#{bug[:id]}.rb")
+      File.write(src, render(p2))
+      s2 = run_spinel(src, dir, timeout: TIMEOUT)
+      next if s2.exc.to_s.start_with?("SpinelCompileError")
 
-    Verdict.new(kind: :known, name: "spinel-bug:blockless-yield-untyped",
-                category: "Spinel のバグ（既知。下書き: reports/2026-12-01-blockless-yield-untyped.md）", detail: "")
+      return Verdict.new(kind: :known, name: "spinel-bug:#{bug[:id]}",
+                         category: "Spinel のバグ（既知。下書き: #{bug[:report]}）", detail: "")
+    end
+    nil
   end
 
   # 書き換えでは再現できないが、評価順のバグ（バグ1）の変種らしいもの。
