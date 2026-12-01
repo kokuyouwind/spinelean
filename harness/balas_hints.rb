@@ -1,0 +1,143 @@
+# frozen_string_literal: true
+
+# bin/balas が「BalasRuby の外」を知らせるときの説明と書き換えの案（段階33。docs/decisions/2026-12-01-balas-hints.md）。
+# harness/ast.rb の Unsupported のメッセージ（「理由 (line N)」）を、日本語の説明と、いまの BalasRuby で書ける形の案にする。
+# 証明の外の道具で、読み方（harness/ast.rb）は変えない。案は意味論で CRuby・Spinel と一致することを
+# tests/balas/rewrites.rb（make check の balas-smoke）で確かめたものだけを書く。
+
+require_relative "ast"
+
+module BalasHints
+  module_function
+
+  ROOT = File.expand_path("..", __dir__)
+  EVAL_LEAN = File.join(ROOT, "lean", "SpinelSem", "Eval.lean")
+
+  BLOCK_LIST = SpinelAst::BLOCK_SENDS.join("・")
+
+  # 組み込みメソッドごとの書き換えの案（レシーバつき）
+  SEND_HINTS = {
+    "<<" => "配列の末尾に足すのは `xs.push(v)` で書けます（String の `<<` はありません。`s = s + t` で書けます）",
+    "even?" => "`n % 2 == 0` で書けます",
+    "odd?" => "`n % 2 == 1` で書けます（負の数でも Ruby の % は 0 か 1 を返します）",
+    "zero?" => "`n == 0` で書けます",
+    "abs" => "`n < 0 ? -n : n` で書けます",
+    "shift" => "先頭から取り出すのはまだありません。添字を進める変数と `xs[i]` で書けます",
+    "unshift" => "先頭に足すのはまだありません。新しい配列を作って `push` で書けます",
+    "upto" => "`(a..b).each { |i| ... }` で書けます",
+    "downto" => "`while` で書けます（`i = b` から `i -= 1`）",
+    "step" => "`while` で書けます",
+    "each_char" => "`i = 0` から `while i < s.length` で `s[i]` を読む形で書けます",
+    "chars" => "`s[i]` で1文字ずつ読めます",
+    "split" => "文字列を分けるメソッドはまだありません。`s[i]` で1文字ずつ読む形なら書けます",
+    "reverse" => "String なら `s[i]` を後ろから足し、配列なら `push` で書けます",
+    "uniq" => "Hash のキーに入れると重複を除けます",
+    "index" => "`each_with_index` で探せます",
+    "each_with_object" => "`each` と外のローカル変数で書けます",
+    "join" => "`each` で `s = s + ...` と足していけます",
+    "nil?" => "`x == nil` で書けます"
+  }.freeze
+
+  # Kernel のメソッド（レシーバなし）ごとの案
+  KERNEL_HINTS = {
+    "print" => "`puts` を使ってください（print は $, に依存するのでまだありません）",
+    "format" => "`\"#{'#{'}x}\"` の式展開で書けます",
+    "sprintf" => "`\"#{'#{'}x}\"` の式展開で書けます",
+    "raise" => "例外を投げる・捕まえるのはまだありません",
+    "loop" => "`while true` と `break` で書けます",
+    "rand" => "乱数はまだありません（出力が決まらないので定理にできません）",
+    "gets" => "入力を読むのはまだありません"
+  }.freeze
+
+  # 意味論の対象外「C#m with n argument(s) is not in the semantics」の案（組み込みのクラスごとに使えるメソッドが違う）
+  SEM_HINTS = {
+    "Array#first" => "`xs[0]` で書けます",
+    "Array#last" => "`xs[-1]` で書けます",
+    "Array#empty?" => "`xs.length == 0` で書けます",
+    "Array#include?" => "`xs.count(v) > 0` で書けます",
+    "String#empty?" => "`s.length == 0` で書けます"
+  }.freeze
+
+  # 意味論の対象外の理由から案を出す（なければ nil）
+  def sem_hint(reason)
+    return nil unless reason =~ /\A(\w+#\S+) with \d+ argument\(s\) is not in the semantics/
+    SEM_HINTS[$1]
+  end
+
+  # 1つのメッセージを [説明, 案 or nil] にする
+  def explain(msg)
+    reason = msg.sub(/ \(line \d+\)\z/, "")
+    case reason
+    when /\Aparse error: (.*)\z/m
+      ["Ruby として読めません: #{$1}", nil]
+    when /\Amethod call (\S+) with receiver\z/
+      m = $1
+      ["組み込みメソッド `#{m}` は BalasRuby にありません", SEND_HINTS[m] || "レシーバつきで書ける組み込みメソッドは #{SpinelAst::SENDS.join('・')} です（クラスによって違います）"]
+    when /\Ablock on (\S+?)( with arguments)?\z/
+      m = $1
+      ["ブロックつきの `#{m}`#{$2 ? '（引数つき）' : ''} は BalasRuby にありません",
+       SEND_HINTS[m] || "ブロックつきで書ける組み込みメソッドは #{BLOCK_LIST} です"]
+    when /\Ablock on (\S+) without a receiver\z/
+      ["`#{$1}` はこのファイルで定義したメソッドではないので、ブロックを渡せません", nil]
+    when /\AKernel method (\S+) without a receiver\z/
+      m = $1
+      ["Kernel のメソッド `#{m}` は BalasRuby にありません（出力は `puts` と `p`）", KERNEL_HINTS[m]]
+    when /\Aundefined method (\S+) without a receiver\z/
+      ["`#{$1}` はこのファイルで定義されていません",
+       "BalasRuby では、呼ぶメソッドをファイルの中で `def` で定義します（ローカル変数なら、使う前に代入してください）"]
+    when /\APrism::ConstantWriteNode\z/, /\APrism::ConstantReadNode\z/, /\APrism::ConstantPathNode\z/
+      ["定数（`LIMIT = 10` など）はまだありません", "値を返すメソッド（`def limit` の本体に `10`）にするか、ローカル変数にしてください"]
+    when /\APrism::MultiWriteNode\z/
+      ["多重代入（`a, b = b, a + b`）はまだありません", "一時変数を使って1つずつ代入してください（`t = a + b`、`a = b`、`b = t`）"]
+    when /\APrism::SymbolNode\z/, /\Awhen pattern Prism::SymbolNode\z/
+      ["Symbol（`:red` など）はまだありません", "String か Integer で表してください"]
+    when /\Asuperclass\z/
+      ["クラスの継承（`class B < A`）はまだありません", "共通の部分をトップレベルのメソッドにするか、継承せずに書いてください"]
+    when /\Amethod body Prism::BeginNode\z/, /\Abegin with rescue/
+      ["例外を捕まえる（rescue・ensure）のはまだありません", "例外になる前に `if` で調べる形にしてください（例: `b == 0` なら別の値を返す）"]
+    when /\Aparameters other than required: (.*)\z/
+      ["必須の引数のほかの引数（#{$1}）はまだありません", "既定値つきの引数は、呼ぶ側で値を渡す形にしてください"]
+    when /\Asafe navigation\z/
+      ["`&.` はまだありません", "`x == nil` を `if` で調べてください"]
+    when /\Anon-ASCII string\z/
+      ["ASCII 以外の文字を含む文字列はまだありません", nil]
+    when /\Aclass (\S+) reopens a builtin constant\z/
+      ["`#{$1}` は Ruby の組み込みの名前なので、クラス名にできません", "別の名前にしてください"]
+    else
+      [reason, nil]
+    end
+  end
+
+  def line_of(msg) = msg[/\(line (\d+)\)\z/, 1]&.to_i
+
+  # --- 意味論が受け付けないクラスの定義（Eval.lean の ClassDef.ok） ---
+  #
+  # 予約したメソッド名・組み込みのクラス名は意味論（Lean）が決めているので、Eval.lean の定義から読む（写しを持たない）
+
+  def lean_string_list(name)
+    src = File.read(EVAL_LEAN)
+    body = src[/^def #{Regexp.escape(name)} : List String :=\s*\[(.*?)\]/m, 1] or return []
+    body.scan(/"((?:[^"\\]|\\.)*)"/).flatten
+  end
+
+  def reserved_method_names = (@reserved_method_names ||= lean_string_list("reservedMethodNames"))
+
+  # 読めたプログラム（harness/ast.rb の JSON）のクラスで、意味論が受け付けない名前のメンバーを [クラス名, メンバー名, 行] で返す
+  def reserved_members(source, prog)
+    lines = source.lines
+    prog.select { _1[:t] == "class" }.flat_map do |c|
+      c[:members].filter_map do |m|
+        name = m[:name]
+        next unless reserved_method_names.include?(name)
+        line = lines.index { |l| l =~ /\A\s*def\s+#{Regexp.escape(name)}\b/ || l =~ /\A\s*attr_\w+.*:#{Regexp.escape(name)}\b/ }
+        [c[:name], name, line && line + 1]
+      end
+    end
+  end
+
+  # 同じファイルで2度定義したクラス（再オープン）の名前
+  def reopened_classes(prog)
+    names = prog.select { _1[:t] == "class" }.map { _1[:name] }
+    names.select { names.count(_1) > 1 }.uniq
+  end
+end

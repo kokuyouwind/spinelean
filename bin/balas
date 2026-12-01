@@ -49,6 +49,7 @@ end
 Encoding.default_external = Encoding::UTF_8
 require_relative "../harness/runners"
 require_relative "../harness/locate"
+require_relative "../harness/balas_hints"
 
 module Balas
   module_function
@@ -69,12 +70,48 @@ module Balas
 
   def rel(path) = File.expand_path(path).delete_prefix("#{ROOT}/")
 
+  GUIDE_HINT = "  BalasRuby で書けるものと書き換え方は docs/balas-getting-started.md（入門）と「Ruby の文法と Lean での意味」の対応表を見てください"
+
+  # 読めないところを全部、行と日本語の説明と書き換えの案つきで出して終わる（段階33。harness/balas_hints.rb）
   def read_program(file)
     die "#{file} がありません" unless File.file?(file)
-    SpinelAst.program(File.read(file), rel(file))
-  rescue SpinelAst::Unsupported => e
-    die "#{rel(file)} は BalasRuby の外です: #{e.message}\n" \
-        "  BalasRuby で書けるものは docs/trust-boundary.md と「Ruby の文法と Lean での意味」の対応表を見てください"
+    source = File.read(file)
+    prog = SpinelAst.program(source, rel(file))
+    class_problems(file, source, prog)
+    prog
+  rescue SpinelAst::Unsupported
+    probs = SpinelAst.problems(source, rel(file))
+    lines = File.readlines(file, chomp: true, encoding: "UTF-8")
+    out = ["#{rel(file)} は BalasRuby の外です（#{probs.size} か所）"]
+    probs.each do |msg|
+      what, hint = BalasHints.explain(msg)
+      n = BalasHints.line_of(msg)
+      out << "  #{n ? "#{n} 行目: " : ''}#{what}"
+      out << format("    %4d | %s", n, lines[n - 1]) if n && lines[n - 1]
+      out << "         → #{hint}" if hint
+    end
+    out << GUIDE_HINT
+    die out.join("\n")
+  end
+
+  # 読めるが、意味論がクラスの定義を受け付けない（Eval.lean の ClassDef.ok）ものを、名前と行つきで知らせて終わる（段階33）。
+  # 意味論で実行すると「class definition outside BalasRuby」とだけ出て、どの名前が理由かわからないので
+  def class_problems(file, source, prog)
+    out = []
+    count = 0
+    lines = source.lines(chomp: true)
+    BalasHints.reserved_members(source, prog).each do |cname, m, n|
+      count += 1
+      out << "  #{n ? "#{n} 行目: " : ''}クラス #{cname} のメソッド名 `#{m}` は、Ruby が暗黙に呼ぶか組み込みと区別できない名前なので使えません"
+      out << format("    %4d | %s", n, lines[n - 1]) if n && lines[n - 1]
+      out << "         → 別の名前（例: `#{m == 'to_s' ? 'describe' : "my_#{m.delete('?!=')}"}`）にしてください"
+    end
+    BalasHints.reopened_classes(prog).each do |cname|
+      count += 1
+      out << "  クラス #{cname} を2度定義しています（クラスを開き直すのはまだありません）。1つにまとめてください"
+    end
+    return if out.empty?
+    die (["#{rel(file)} は BalasRuby の外です（#{count} か所）"] + out + [GUIDE_HINT]).join("\n")
   end
 
   # トップレベルの文の行番号（harness/ast.rb はトップレベルの文を1つずつ意味論の TopStmt にするので、並びは同じ）
@@ -171,6 +208,8 @@ module Balas
       puts "  意味論（#{mode_label(sem.mode)}）: #{describe_sem(sem)}"
       src = source_line(file, sem) unless sem.settled?
       puts src if src
+      hint = BalasHints.sem_hint(sem.reason.to_s) if sem.exc == "LeanOutOfModel"
+      puts "         → #{hint}" if hint
     end
     if !c.settled?
       puts "balas: CRuby モードで挙動が定まらないので、bin/balas add で全体の出力の定理を作れません"

@@ -7,6 +7,8 @@ RubyKaigi 2027 に向けて、Lean 4 で証明したモデルと Ruby / Spinel �
 
 ## BalasRuby のコマンド `bin/balas`
 
+はじめて使うときは [docs/balas-getting-started.md](docs/balas-getting-started.md)（ふつうの Ruby からの書き換え方と、まだ書けないもの）。
+
 環境変数 `CRUBY`・`SPINEL` を設定し、先に `cd lean && lake build` しておく。
 
 ```sh

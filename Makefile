@@ -38,6 +38,8 @@ fuzz-smoke: lean
 # bin/balas（BalasRuby のコマンド。段階22）が動くことと、harness/targets.txt の全対象の Specs/<Module>.lean の生成部分
 # （全体の出力の定理）がいまの Ruby ファイルから作り直したものと一致することの確認（bin/balas specs。段階25）。
 # tests/balas/*.rb は、check が意味論の対象外・fuel 切れを理由と止まった行つきで知らせることの確認（段階23。期待する出力は *.check）。
+# 段階33 から、BalasRuby の外のところをまとめて説明と書き換えの案つきで出すことも確かめる。tests/balas/rewrites.rb は、その案で書いた
+# プログラムが CRuby・Spinel・意味論で一致することの確認
 # 段階24 から止まった行はメソッドやブロックの中まで出す。harness/locate_check.rb は、場所を探すために印を入れたプログラムが
 # tests/programs/*.rb で元と同じに動くことの確認。harness/balas_add_check.rb は、add が重すぎる証明を上限で止めて変更を元に戻し
 # --by-spec を案内すること、--by-spec で主張だけを作ること、ふつうの add が定理を証明することの確認（段階26。終わったら変更を元に戻す）
@@ -52,6 +54,7 @@ balas-smoke: lean
 	  diff -u $${f%.rb}.check $$out || exit 1; \
 	done
 	$(CRUBY) bin/balas run tests/balas/cruby_out_of_model.rb > /dev/null
+	$(CRUBY) bin/balas run tests/balas/rewrites.rb > /dev/null
 	$(CRUBY) harness/locate_check.rb
 	$(CRUBY) harness/balas_add_check.rb
 	@echo "balas-smoke: ok"

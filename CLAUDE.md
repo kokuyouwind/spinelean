@@ -74,12 +74,15 @@
 │   └── Checks.lean          # #print axioms を流す対象の定理一覧
 ├── bin/balas                # BalasRuby のコマンド（check・run・lean・add・spec・specs。docs/decisions/2026-12-01-balas-cli.md）
 ├── harness/                 # Ruby: Prism → JSON、CRuby/Spinel/Lean の実行と比較、ランダム差分テスト（縮小を含む）
+│   ├── balas_hints.rb       # bin/balas が BalasRuby の外を知らせるときの説明と書き換えの案（段階33）
 │   └── targets.txt          # 定理の対象にする Ruby ファイルとモジュール名（bin/balas add が足す。3列目の output-by-spec は全体の出力を手で証明する印）
 ├── tests/programs/          # 手書きのテストプログラム（Spinel のテスト由来のものは出典を明記）
+├── tests/balas_survey/      # ふつうに書いた Ruby（harness/balas_survey.rb で BalasRuby に通るかを調べる。rewritten/ は書き換えた版。段階33）
 ├── tla/                     # TLA+ 仕様とトレース検証 gem
 ├── reports/                 # Spinel への報告候補（下書きのみ。自動で issue を立てない）
 ├── docs/decisions/          # 設計判断の記録（1判断1ファイル、日付入り）
 ├── docs/trust-boundary.md   # 何が「証明済み / テスト済み / 信頼する基盤」かの一覧
+├── docs/balas-getting-started.md # はじめての BalasRuby（ふつうの Ruby からの書き換え・まだ書けないもの。段階33）
 ├── docs/balas-spec-guide.md # メソッドの仕様の書き方（bin/balas add --by-spec が作るひな形の埋め方。段階27）
 └── scripts/check-proofs.sh  # sorry・axiom などの検査
 ```

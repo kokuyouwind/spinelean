@@ -1,0 +1,5 @@
+balas: tests/balas/rewrites.rb は BalasRuby として読めます
+  メソッド: reverse_str(s), reverse_arr(xs), uniq(xs), index_of(xs, v), join_with(xs, sep), limit(), fib(n), safe_div(a, b)
+  意味論（CRuby モード）: 定まる（正常に終わる。出力 29 行）
+  意味論（Spinel モード）: 定まる（正常に終わる。出力 29 行）
+exit=0
