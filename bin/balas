@@ -7,6 +7,7 @@
 # 段階25 で既存の定理を Specs/ にそろえ、specs を足した。docs/decisions/2026-12-01-balas-specs.md。
 # 段階26 で add が重い証明を上限つきで確かめ、--by-spec を足した。docs/decisions/2026-12-01-balas-by-spec.md。
 # 段階27 で --by-spec が呼び出しの仕様と証明のひな形を作るようにした。docs/decisions/2026-12-01-balas-call-specs.md。
+# 段階28 で、それ以外の形でもトップレベルの文ごとの仕様と証明のひな形を作るようにした。docs/decisions/2026-12-01-balas-top-steps.md。
 # 仕様の書き方の手引きは docs/balas-spec-guide.md）
 #
 #   bin/balas check FILE.rb            BalasRuby として読めるか（読めないところを行番号つきで出す）と、
@@ -24,6 +25,8 @@
 #                                      証明（theorem program_output : ProgramOutput）はメソッドの仕様から手で書く。
 #                                      トップレベルが def と puts f(リテラル, ...) だけなら、呼び出しの仕様（CallSpecs）と
 #                                      それから全体の出力を示す定理（自動で証明）を作り、手で書く部分に sorry を含むひな形を書く（段階27）
+#                                      それ以外（代入・ループ・クラスなどがある）なら、トップレベルの文ごとの仕様（Step<i>・Call<i>）と
+#                                      それから全体の出力を示す定理を作る。メソッドを呼ばない文の仕様は自動で証明する（段階28）
 #   bin/balas spec FILE.rb Module [--by-spec]
 #                                      add のうち、全体の出力の定理を stdout に出すだけ（何も書き込まない）
 #                                      （--by-spec か harness/targets.txt の3列目が output-by-spec なら、全体の出力の主張だけを作る）
@@ -312,12 +315,29 @@ module Balas
 
   # add --by-spec が「#{SPEC_MARK}」の下に書くひな形（sorry を含む。埋めるまで make check は通らない）
   def scaffold_source(prog, mod, calls, claims)
+    stubs = method_stubs(prog, mod, calls["calls"])
+    finals = claims.map do |c, t|
+      sfx = c.delete_prefix("ProgramOutput")
+      cs = sfx.empty? ? "call_specs" : "call_specs_#{sfx.downcase}"
+      <<~LEAN
+        /-- トップレベルの呼び出しの仕様（ひな形）。上のメソッドの仕様から示す（例: `lean/SpinelSem/Specs/Fib.lean` の `call_specs`）。 -/
+        theorem #{cs}#{sfx.empty? ? ' (m : IntMode)' : ''} : CallSpecs#{sfx}#{sfx.empty? ? ' m' : ''} := by
+          sorry
+
+        theorem #{t} : #{c} := #{t}_of_calls #{cs}
+      LEAN
+    end
+    "\n" + (stubs + finals).join("\n")
+  end
+
+  # メソッドごとの仕様のひな形（calls は [{ "method", "args" }]。引数の型は最初の呼び出しの引数の項から決める）
+  def method_stubs(prog, mod, calls)
     types = { ".int" => ["Int", ".int"], ".str" => ["String", ".str"], ".bool" => ["Bool", ".bool"] }
-    stubs = prog.select { _1[:t] == "def" }.map do |d|
+    prog.select { _1[:t] == "def" }.map do |d|
       name = d[:name]
-      first = calls["calls"].find { _1["method"] == name }
+      first = calls.find { _1["method"] == name }
       params = d[:params].each_with_index.map do |x, i|
-        kind = first && first["args"][i].to_s[/\A\.\w+/]
+        kind = first && first["args"][i].to_s.delete_prefix("(")[/\A\.\w+/]
         ty, ctor = types[kind] || ["Value", nil]
         [x, ty, ctor ? "#{ctor} #{lean_var(x)}" : lean_var(x)]
       end
@@ -337,18 +357,166 @@ module Balas
           sorry
       LEAN
     end
-    finals = claims.map do |c, t|
-      sfx = c.delete_prefix("ProgramOutput")
-      cs = sfx.empty? ? "call_specs" : "call_specs_#{sfx.downcase}"
-      <<~LEAN
-        /-- トップレベルの呼び出しの仕様（ひな形）。上のメソッドの仕様から示す（例: `lean/SpinelSem/Specs/Fib.lean` の `call_specs`）。 -/
-        theorem #{cs}#{sfx.empty? ? ' (m : IntMode)' : ''} : CallSpecs#{sfx}#{sfx.empty? ? ' m' : ''} := by
-          sorry
+  end
 
-        theorem #{t} : #{c} := #{t}_of_calls #{cs}
-      LEAN
+  # output-by-spec の手助け（段階28。docs/decisions/2026-12-01-balas-top-steps.md）:
+  # 定義の後にトップレベルの文が続くプログラムなら、文を1つずつ意味論で実行し、文ごとの前後の状態と結果を Lean の項で得る
+  # （spinel-sem lean-steps）。{ "defs", "methods", "steps" => [{ "kind", "expr", "before", "value", "after", ... }] }。
+  # 形が違えば [nil, 理由]
+  def lean_steps(json, mode)
+    FUELS.each do |f|
+      out, err, st = Open3.capture3(LEAN_SEM, "lean-steps", mode, f.to_s, stdin_data: json)
+      return [JSON.parse(out), nil] if st.success?
+      next if err.include?("LeanOutOfFuel")
+
+      return [nil, err.strip.delete_prefix("spinel-sem: ")]
     end
-    "\n" + (stubs + finals).join("\n")
+    [nil, "fuel が足りない"]
+  end
+
+  # 文ごとの仕様（Step<i>・Call<i>）と、それから全体の出力の主張を示す定理。[生成部分, 手で書く部分のひな形]
+  def steps_source(file, prog, mod, info)
+    path = rel(file)
+    steps = info["steps"]
+    defs = info["defs"]
+    lines = top_lines(file)
+    src_lines = File.readlines(file, chomp: true, encoding: "UTF-8")
+    label = lambda do |i|
+      n = lines[defs + i - 1]
+      text = src_lines[n - 1].to_s.strip
+      text = "#{text[0, 60]}…" if text.size > 60
+      "#{n} 行目 `#{text}`"
+    end
+    # メソッド表（後に定義したものが先頭）
+    ms = info["methods"].reduce("[]") do |acc, h|
+      kind, name = h.split(":", 2)
+      kind == "defn" ? "#{mod}.#{lean_name(name)} :: #{acc}" : "#{mod}.#{lean_name(name)}.toMethods ++ #{acc}"
+    end
+    ms = "[#{info['methods'].reverse.map { "#{mod}.#{lean_name(_1.split(':', 2)[1])}" }.join(', ')}]" if info["methods"].all? { _1.start_with?("defn:") }
+    # 状態に名前をつける（同じ項には同じ名前）
+    names = {}
+    state_defs = []
+    name_of = lambda do |term, name, what|
+      names[term] ||= begin
+        state_defs << "/-- #{what} -/\ndef #{name} : St :=\n  #{term}\n"
+        name
+      end
+    end
+    name_of.(steps[0]["before"], "st0", "トップレベルの文を実行する前の状態")
+    steps.each_with_index do |s, j|
+      i = j + 1
+      name_of.(s["mid"], "st#{i - 1}a", "#{i} 番目の文（#{label.(i)}）の呼び出しの引数を評価した後の状態") if s["kind"] == "call"
+      name_of.(s["call_after"], "st#{i - 1}b", "#{i} 番目の文（#{label.(i)}）の呼び出しの後の状態") if s["kind"] == "call"
+      name_of.(s["after"], "st#{i}", "#{i} 番目の文（#{label.(i)}）の後の状態")
+    end
+    paren = ->(t) { t.include?(" ") && !t.start_with?("(") ? "(#{t})" : t }
+    specs = []
+    autos = []
+    hyps = []
+    stubs_calls = []
+    hand = []
+    steps.each_with_index do |s, j|
+      i = j + 1
+      before = names[s["before"]]
+      after = names[s["after"]]
+      specs << <<~LEAN
+        /-- #{i} 番目の文（#{label.(i)}）の仕様: 状態 `#{before}` で実行すると、`#{s['value']}` で状態 `#{after}` になる。 -/
+        def Step#{i} (m : IntMode) : Prop :=
+          TopStep m methods #{s['expr']}
+            #{before} (#{s['value']}, #{after})
+      LEAN
+      eval_line = s["fuel"] && "cases m <;> exact topStep_of_eval (F := #{s['fuel']}) (by decide +kernel) (by simp [Conv])"
+      case s["kind"]
+      when "eval"
+        autos << <<~LEAN
+          /-- #{i} 番目の文はメソッドを呼ばないので、評価器で計算して示した。 -/
+          theorem step#{i} (m : IntMode) : Step#{i} m := by
+            #{eval_line}
+        LEAN
+      when "call"
+        mid = names[s["mid"]]
+        cafter = names[s["call_after"]]
+        args = s["args"]
+        stubs_calls << { "method" => s["method"], "args" => args }
+        specs << <<~LEAN
+          /-- #{i} 番目の文の呼び出し `#{s['method']}` の仕様: 状態 `#{mid}` で引数 #{args.join(', ')} で呼ぶと、`#{s['call_value']}` で状態 `#{cafter}` になる。 -/
+          def Call#{i} (m : IntMode) : Prop :=
+            TopCall m methods #{s['method'].inspect} [#{args.join(', ')}] #{mid} (#{s['call_value']}, #{cafter})
+        LEAN
+        wrap = s["wrap"]
+        lemma =
+          if wrap == "puts" then "topStep_puts_call (fun _ => rfl) (h _) rfl"
+          elsif wrap.start_with?("assign") then "topStep_assign_call (fun _ => rfl) (h _) rfl"
+          else "topStep_call (fun _ => rfl) (h _)"
+          end
+        autos << <<~LEAN
+          /-- #{i} 番目の文の仕様は、呼び出しの仕様 `Call#{i}` から出る（自動で証明した）。 -/
+          theorem step#{i}_of_call (h : ∀ m, Call#{i} m) (m : IntMode) : Step#{i} m := by
+            cases m <;> exact #{lemma}
+        LEAN
+        hyps << ["s#{i}", i, "step#{i}_of_call call#{i}"]
+        hand << <<~LEAN
+          /-- #{i} 番目の文（#{label.(i)}）の呼び出しの仕様（ひな形）。上のメソッドの仕様を状態 `#{mid}` で使って示す。
+          #{eval_line ? "（軽い呼び出しなら、`step#{i}_of_call call#{i}` の代わりに `Step#{i}` を評価器で示してもよい: `#{eval_line}`）" : ''} -/
+          theorem call#{i} (m : IntMode) : Call#{i} m := by
+            sorry
+        LEAN
+      else
+        hyps << ["s#{i}", i, "step#{i}"]
+        hand << <<~LEAN
+          /-- #{i} 番目の文（#{label.(i)}）の仕様（ひな形）。`simp [Step#{i}, TopStep, denote_puts, ...]` で文を計算し、メソッドの仕様を使う。
+          #{eval_line ? "（軽い文なら評価器で示してもよい: `#{eval_line}`）" : ''} -/
+          theorem step#{i} (m : IntMode) : Step#{i} m := by
+            sorry
+        LEAN
+      end
+    end
+    n = steps.size
+    last = steps.last
+    obtains = steps.each_with_index.map do |s, j|
+      i = j + 1
+      src = s["kind"] == "eval" ? "step#{i} m" : "s#{i} m"
+      "obtain ⟨N#{i}, h#{i}⟩ := #{src}"
+    end
+    sum = (1..n).map { "N#{_1}" }.join(" + ")
+    rws = steps.each_with_index.map do |s, j|
+      i = j + 1
+      lem = s["value"].start_with?(".error") ? "denoteTop_drop_error" : "denoteTop_drop_step"
+      "#{lem} (p := #{mod}.program) (n := #{defs + j}) rfl (h#{i} k (by omega))"
+    end
+    rws << "denoteTop_drop_end (p := #{mod}.program) (n := #{defs + n}) (by decide)" unless last["value"].start_with?(".error")
+    binders = hyps.map { |h, i, _| "(#{h} : ∀ m, Step#{i} m)" }.join(" ")
+    gen = <<~LEAN
+
+      /-- トップレベルの文の時点のメソッド表（後に定義したものが先頭）。 -/
+      abbrev methods : Methods := #{ms}
+
+      /-! ### トップレベルの文ごとの状態（意味論で計算したもの） -/
+
+      #{state_defs.join("\n").rstrip}
+
+      /-! ### トップレベルの文ごとの仕様
+
+      `Step<i>`: i 番目の文の前の状態で文を実行した結果。`Call<i>`: i 番目の文の中の呼び出し `f(...)` の結果。
+      メソッドを呼ばない文の `Step<i>` は自動で証明した（`step<i>`）。`f(...)`・`x = f(...)`・`puts f(...)` の文の `Step<i>` は
+      `Call<i>` から自動で出る（`step<i>_of_call`）。手で書くのは、残りの `Step<i>` と `Call<i>` の証明だけ。 -/
+
+      #{specs.join("\n").rstrip}
+
+      #{autos.join("\n").rstrip}
+
+      /-- **文ごとの仕様から #{path} 全体の出力が出る**（自動で証明した。手で書くのは仮定の `Step<i>` の証明だけ）。 -/
+      theorem program_output_of_steps #{binders} : ProgramOutput := by
+        intro m
+        #{obtains.join("\n  ")}
+        refine program_output_of_top (ms := methods) (D := #{defs}) (fun _ _ _ => rfl) ⟨#{sum}, fun k hk => ?_⟩ (by simp)
+        rw [show ({ env := [], out := [] } : St) = st0 from rfl,
+          #{rws.join(",\n    ")}]
+        cases m <;> exact RunResult.eq_of_parts (by decide +kernel)
+    LEAN
+    final = "theorem program_output : ProgramOutput :=\n  program_output_of_steps #{hyps.map { |_, _, t| t.include?(' ') ? "(#{t})" : t }.join(' ')}\n".sub(/ +\n/, "\n")
+    stubs = method_stubs(prog, mod, stubs_calls.map { |c| { "method" => c["method"], "args" => c["args"].map { _1.delete_prefix("(").delete_suffix(")") } } })
+    [gen, "\n" + (stubs + hand + [final]).join("\n")]
   end
 
   def spec_source(file, mod, by_spec: false, quiet: false)
@@ -429,6 +597,7 @@ module Balas
     # output-by-spec で、プログラムが「def の列と puts f(リテラル, ...) の列」の形なら、呼び出しの仕様と、
     # それから全体の出力の主張を示す定理も作る（段階27）
     calls = nil
+    steps_scaffold = nil
     if by_spec
       cc = lean_calls(json, "cruby")
       cs = fs && lean_calls(json, "spinel")
@@ -439,6 +608,17 @@ module Balas
         calls = cc
         thms += methods_source(mod, cc) + call_specs_source(path, mod, cc, "ProgramOutputCruby", "program_output_cruby", "cruby")
         thms += call_specs_source(path, mod, cs, "ProgramOutputSpinel", "program_output_spinel", "spinel") if fs && cs
+      end
+      # 呼び出しの形でなければ、トップレベルの文ごとの仕様を作る（段階28。両モードで同じ結果・同じ状態のときだけ）
+      if !calls && same
+        sc, why = lean_steps(json, "cruby")
+        ss, = lean_steps(json, "spinel")
+        if sc && sc == ss
+          gen, steps_scaffold = steps_source(file, prog, mod, sc)
+          thms += gen
+        elsif !quiet
+          warn "balas: トップレベルの文ごとの仕様のひな形は作りません（#{sc ? 'CRuby モードと Spinel モードで途中の状態が違う' : why}）"
+        end
       end
     end
     names = claims.map(&:last)
@@ -475,7 +655,7 @@ module Balas
 
       end SpinelSem.Specs.#{mod}
     LEAN
-    scaffold = calls && scaffold_source(prog, mod, calls, claims.select { |c, _| thms.include?("CallSpecs#{c.delete_prefix('ProgramOutput')}") })
+    scaffold = steps_scaffold || calls && scaffold_source(prog, mod, calls, claims.select { |c, _| thms.include?("CallSpecs#{c.delete_prefix('ProgramOutput')}") })
     [src, names.map { "SpinelSem.Specs.#{mod}.#{_1}" }, claims, scaffold]
   end
 
@@ -558,7 +738,13 @@ module Balas
     end
     case res
     when :ok
-      if by_spec && scaffold
+      if by_spec && scaffold && src.include?("theorem program_output_of_steps")
+        puts "balas: #{path} の全体の出力の主張（#{claims.map(&:first).join(', ')}）と、トップレベルの文ごとの仕様（Step<i>・Call<i>）から"
+        puts "  全体の出力を示す定理を作りました（メソッドを呼ばない文と、文ごとの仕様から先は自動で証明済み）"
+        puts "  #{rel(spec_file)} の「#{SPEC_MARK}」の下に、メソッドの仕様と、手で示す文・呼び出しの仕様のひな形を書きました。"
+        puts "  sorry を埋めて、bin/balas specs --update で lean/Checks.lean に #print axioms を足してください"
+        puts "  （書き方は docs/balas-spec-guide.md。sorry が残っている間は make check が通りません）"
+      elsif by_spec && scaffold
         puts "balas: #{path} の全体の出力の主張（#{claims.map(&:first).join(', ')}）と、トップレベルの呼び出しの仕様（CallSpecs）から"
         puts "  全体の出力を示す定理を作りました（呼び出しの仕様から先は自動で証明済み）"
         puts "  #{rel(spec_file)} の「#{SPEC_MARK}」の下に、メソッドの仕様と call_specs のひな形を書きました。"
@@ -572,7 +758,7 @@ module Balas
         puts "  次に #{rel(spec_file)} の「#{SPEC_MARK}」の下に、メソッドの仕様と"
         claims.each { |c, t| puts "    theorem #{t} : #{c}" }
         puts "  を書き、lean/Checks.lean に #print axioms を足してください（bin/balas specs が確かめます。書くまで make check は通りません）"
-        puts "  （トップレベルが def と puts f(リテラル, ...) だけのプログラムなら、呼び出しの仕様のひな形も作ります。書き方は docs/balas-spec-guide.md）"
+        puts "  （ふつうはトップレベルの文ごとの仕様のひな形も作ります。作れなかった理由は上に出しています。書き方は docs/balas-spec-guide.md）"
       else
         puts "balas: #{path} の全体の出力の定理を証明しました（#{names.join(', ')}）"
       end

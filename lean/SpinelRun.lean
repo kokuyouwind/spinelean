@@ -14,6 +14,7 @@ import SpinelSem.RubyM
     spinel-sem lean-src <Module> <path> < program.json   # AST を Lean のソースにする
     spinel-sem lean-result <cruby|spinel> [fuel] < program.json   # 結果を Lean の `RunResult` の項で出す
     spinel-sem lean-calls <cruby|spinel> <fuel> < program.json   # トップレベルの呼び出しの引数と値を Lean の項で出す
+    spinel-sem lean-steps <cruby|spinel> <fuel> < program.json   # トップレベルの文ごとの状態と結果を Lean の項で出す（段階28）
 
 出力の約束（CRuby の振る舞いに合わせ、ハーネスが同じ方法で比較できるようにする）:
 - プログラムの stdout をそのまま stdout に出す
@@ -635,6 +636,116 @@ def callsJson (mode : IntMode) (fuel : Nat) (p : Program) : Except String Json :
     | _ => throw s!"{f} が値を返さない"
   pure (Json.mkObj [("methods", Json.arr (ms.toArray.map fun m => Json.str m.name)), ("calls", Json.arr items.toArray)])
 
+/-! ## `bin/balas spec --by-spec` 用: トップレベルの文ごとの状態と結果（段階28）
+
+定義（`def`・`class`）を並べた後にトップレベルの式の文が続くプログラムについて、文を1つずつ意味論（`denote`）で実行し、
+それぞれの文の前後の状態・結果を Lean の項で出す。`bin/balas` はこれから文ごとの仕様（`TopStep`）を作る。
+ここで出す項は証明の外の道具の計算で、作った定理は Lean が確かめる（項が違えば証明が通らない）。 -/
+
+def leanList (xs : List String) : String := "[" ++ ", ".intercalate xs ++ "]"
+
+def floatTerm (f : Float.Model) : String := s!"(Float.Model.ofBits {f.toBits.toNat})"
+
+partial def valueTermFull : Value → String
+  | .int n => if n < 0 then s!"(.int ({n}))" else s!"(.int {n})"
+  | .bool b => s!"(.bool {b})"
+  | .nil => ".nil"
+  | .str s => s!"(.str {s.quote})"
+  | .obj c fs => s!"(.obj {c.quote} {leanList (fs.map fun (x, v) => s!"({x.quote}, {valueTermFull v})")})"
+  | .ref c a => s!"(.ref {c.quote} {a})"
+  | .float f => s!"(.float {floatTerm f})"
+  | .range lo hi x => s!"(.range {leanInt lo} {leanInt hi} {x})"
+
+def envTerm (env : Env) : String := leanList (env.map fun (x, v) => s!"({x.quote}, {valueTermFull v})")
+
+def heapObjTerm : HeapObj → String
+  | .fields fs => s!"(.fields {envTerm fs})"
+  | .arr vs => s!"(.arr {leanList (vs.map valueTermFull)})"
+  | .cell v => s!"(.cell {valueTermFull v})"
+  | .proc lam ps body env => s!"(.proc {lam} {leanList (ps.map String.quote)} ({exprToLean body}) {envTerm env})"
+  | .home => ".home"
+  | .hash kvs d n => s!"(.hash {leanList (kvs.map fun (k, v) => s!"({valueTermFull k}, {valueTermFull v})")} {valueTermFull d} {n})"
+
+def stTerm (st : St) : String :=
+  s!"\{ env := {envTerm st.env}, out := {leanList (st.out.map String.quote)}, heap := {leanList (st.heap.map heapObjTerm)}, frames := {leanList (st.frames.map envTerm)} }"
+
+def hasProc (st : St) : Bool := st.heap.any fun | .proc .. => true | _ => false
+
+/-- 結果の項（値か例外の項と、後の状態の項）。例外は `exc` だけ（ほかの止まり方は項にしない）。 -/
+def outcomeTerm : Outcome Value → Except String (String × String)
+  | (.ok v, st) => pure (s!".ok {valueTermFull v}", stTerm st)
+  | (.error (.exc c m), st) => pure (s!".error (.exc {c.quote} {m.quote})", stTerm st)
+  | (.error .outOfFuel, _) => throw "fuel"
+  | _ => throw "トップレベルの文が意味論の対象外か、例外以外で止まる"
+
+/-- 呼び出しの引数に書ける、状態を読むだけで fuel にもメソッド表にもよらない式。 -/
+partial def simpleArg : Expr → Bool
+  | .int _ | .bool _ | .nil | .str _ | .float _ _ | .var _ => true
+  | .neg (.int _) | .neg (.float _ _) => true
+  | .arr es => es.all simpleArg
+  | .hash es => es.all simpleArg
+  | _ => false
+
+/-- 呼び出しの形の文: (包み方, メソッド名, 引数)。包み方は "call"・"assign:x"・"puts"。 -/
+def callForm : Expr → Option (String × String × List Expr)
+  | .call f args => if args.all simpleArg then some ("call", f, args) else none
+  | .assign x (.call f args) => if args.all simpleArg then some ("assign", f, args) else none
+  | .puts [.call f args] => if args.all simpleArg then some ("puts", f, args) else none
+  | _ => none
+
+def stepsJson (mode : IntMode) (fuel : Nat) (p : Program) : Except String Json := do
+  let defsN := (p.takeWhile fun | .expr _ => false | _ => true).length
+  let rest := p.drop defsN
+  let es ← rest.mapM fun | .expr e => pure e | _ => throw "定義（def・class）がトップレベルの文の間にある"
+  if es.isEmpty then throw "トップレベルの文がありません"
+  -- 定義の後のメソッド表と、その作り方（defn:名前・class:名前。プログラムの順）
+  let mut ms : Methods := []
+  let mut how : Array Json := #[]
+  for t in p.take defsN do
+    match t with
+    | .defn m => ms := m :: ms; how := how.push (Json.str s!"defn:{m.name}")
+    | .classDef cd =>
+      unless cd.ok ms do throw s!"class {cd.name} の定義が意味論で通らない"
+      ms := cd.toMethods ++ ms; how := how.push (Json.str s!"class:{cd.name}")
+    | .expr _ => pure ()
+  let c : Ctx := { mode := mode, fuel := fuel }
+  let mut st : St := { env := [], out := [] }
+  let mut steps : Array Json := #[]
+  let mut ended := false
+  for e in es do
+    if ended then break
+    let r := denote (table ms fuel) e c st
+    let (rv, after) ← outcomeTerm r
+    -- 評価器で同じ結果になる fuel（Proc を含む状態は比べられないので探さない）
+    let evalF := if hasProc st || hasProc r.2 then none else
+      [fuel, 2 * fuel, 4 * fuel, 8 * fuel, 16 * fuel].find? fun f =>
+        match outcomeTerm (eval mode ms f e st) with
+        | .ok (rv', after') => rv' == rv && after' == after
+        | .error _ => false
+    let base := [("expr", Json.str (exprToLean e)), ("before", Json.str (stTerm st)), ("value", Json.str rv),
+      ("after", Json.str after)] ++ (match evalF with | some f => [("fuel", Json.num f)] | none => [])
+    -- メソッドを呼ばない文（深さ 0 の呼び出し先でも同じ結果）は、評価器の計算で示す
+    let r0 := denote (table ms 0) e c st
+    let noCall := match r0.1 with | .error .outOfFuel => false | _ => true
+    let item ←
+      if noCall && evalF.isSome then pure (Json.mkObj (base ++ [("kind", Json.str "eval")]))
+      else match callForm e with
+        | some (wrap, f, args) =>
+          match denoteArgs (table ms fuel) args c st with
+          | (.ok avs, st1) =>
+            let (cv, cafter) ← outcomeTerm (table ms fuel f avs c st1)
+            let wrap := match e with | .assign x _ => s!"assign:{x}" | _ => wrap
+            pure (Json.mkObj (base ++ [("kind", Json.str "call"), ("wrap", Json.str wrap), ("method", Json.str f),
+              ("args", Json.arr (avs.toArray.map fun v => Json.str (valueTermFull v))), ("mid", Json.str (stTerm st1)),
+              ("call_value", Json.str cv), ("call_after", Json.str cafter)]))
+          | _ => pure (Json.mkObj (base ++ [("kind", Json.str "hand")]))
+        | none => pure (Json.mkObj (base ++ [("kind", Json.str "hand")]))
+    steps := steps.push item
+    match r with
+    | (.ok _, st') => st := st'
+    | _ => ended := true
+  pure (Json.mkObj [("defs", Json.num defsN), ("methods", Json.arr how), ("steps", Json.arr steps)])
+
 end SpinelRun
 
 def main (args : List String) : IO UInt32 := do
@@ -679,6 +790,20 @@ def main (args : List String) : IO UInt32 := do
       | .ok p => pure p
       | .error e => IO.eprintln s!"spinel-sem: cannot read program: {e}"; return 4
     match SpinelRun.callsJson mode f.toNat! prog with
+    | .ok j => IO.println j.compress; return 0
+    | .error "fuel" => IO.eprintln "spinel-sem: out of fuel (LeanOutOfFuel)"; return 3
+    | .error why => IO.eprintln s!"spinel-sem: {why}"; return 5
+  -- `bin/balas spec --by-spec` 用: トップレベルの文ごとの状態と結果を Lean の項で出す（段階28）
+  if let ["lean-steps", m, f] := args then
+    let mode ← match m with
+      | "cruby" => pure IntMode.cruby
+      | "spinel" => pure IntMode.spinel
+      | m => IO.eprintln s!"unknown mode: {m}"; return 4
+    let input ← (← IO.getStdin).readToEnd
+    let prog ← match Json.parse input >>= SpinelRun.decodeProgram with
+      | .ok p => pure p
+      | .error e => IO.eprintln s!"spinel-sem: cannot read program: {e}"; return 4
+    match SpinelRun.stepsJson mode f.toNat! prog with
     | .ok j => IO.println j.compress; return 0
     | .error "fuel" => IO.eprintln "spinel-sem: out of fuel (LeanOutOfFuel)"; return 3
     | .error why => IO.eprintln s!"spinel-sem: {why}"; return 5

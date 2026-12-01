@@ -856,6 +856,16 @@ import SpinelSem.Specs.ShowTable
 #print axioms SpinelSem.Specs.Sieve.program_output
 #print axioms SpinelSem.RunResult.eq_of_parts
 #print axioms SpinelSem.program_output_of_run
+-- 段階28: bin/balas add --by-spec が作るトップレベルの文ごとの仕様の補題
+#print axioms SpinelSem.eq_of_outcomeBeqNP
+#print axioms SpinelSem.topStep_of_eval
+#print axioms SpinelSem.topStep_call
+#print axioms SpinelSem.topStep_assign_call
+#print axioms SpinelSem.topStep_puts_call
+#print axioms SpinelSem.denoteTop_drop_step
+#print axioms SpinelSem.denoteTop_drop_error
+#print axioms SpinelSem.denoteTop_drop_end
+#print axioms SpinelSem.program_output_of_top
 
 -- bin/balas が作る、Ruby のファイルごとの全体の出力の定理（段階25 で全対象にそろえた）
 #print axioms SpinelSem.Specs.Fib.program_output

@@ -1,7 +1,7 @@
 # メソッドの仕様の書き方（BalasRuby）
 
 BalasRuby の Ruby のファイルについて、`lean/SpinelSem/Specs/<Module>.lean` の「メソッドの仕様（ここから下は手で書き足す）」に
-仕様の証明を書くための手引き（段階27。docs/decisions/2026-12-01-balas-call-specs.md）。
+仕様の証明を書くための手引き（段階27・28。docs/decisions/2026-12-01-balas-call-specs.md・docs/decisions/2026-12-01-balas-top-steps.md）。
 
 ## 1. 全体の流れ
 
@@ -14,6 +14,7 @@ BalasRuby の Ruby のファイルについて、`lean/SpinelSem/Specs/<Module>.
    - **呼び出しの仕様** `CallSpecs`: トップレベルの呼び出し `f(...)` がそれぞれ、状態を変えずに意味論で計算した値を返すこと
    - **`program_output_of_calls`**: `CallSpecs` から全体の出力 `ProgramOutput` が出ること（自動で証明済み）
    さらに手で書く部分に、メソッドごとの仕様のひな形（`<メソッド名>_call`）と `call_specs`・`program_output` が `sorry` つきで入る。
+   それ以外の形（変数への代入・配列・ループ・クラスなどがある）なら、**トップレベルの文ごとの仕様**ができる（段階28。5 節）。
 4. `sorry` を埋める。`bin/balas specs` が `sorry` の残りと、手で書く定理がそろっているかを知らせる。
 5. 埋めたら `bin/balas specs --update`（`lean/Checks.lean` に `#print axioms` を足す）と `make check`。
 
@@ -107,14 +108,48 @@ simp [rubym, Fib.Code.«fib», Fib.«fib», binop_run, lit_run h1, evalBinOp_sub
 
 不変条件 `P`、ループを抜けたときの性質 `Q`、減っていく量 `μ` を決め、1 回分の本体を `simp` で計算して `P` が保たれることを示す。
 
-## 4. ひな形が作れないとき
+## 4. トップレベルの文ごとの仕様（段階28）
 
-次のときは `CallSpecs` とひな形を作らず、全体の出力の主張だけを作る（従来どおり手で書く）。
+トップレベルが `def` と `puts f(リテラル, ...)` だけでないプログラムでは、`--by-spec` が生成部分に次を作る（例: `tests/balas_add/steps.rb`、
+埋めた例は `tests/balas_add/BalasSteps.hand.lean`）。
 
-- トップレベルに `def` と `puts f(リテラル, ...)` 以外の文がある（変数の代入・ループ・クラス定義など）
-- 呼び出しの引数がリテラル（整数・文字列・true/false/nil）でない
-- 呼び出しが状態を変える（出力する・配列などのオブジェクトを作る）か、返す値がオブジェクトか Float
-- Spinel モードで呼び出しが例外で止まる（CRuby モードの `CallSpecsCruby` だけ作り、`program_output_spinel` は手で書く）
+- **状態** `st0`・`st1`・…: トップレベルの文を i 個実行した後の状態（ローカル変数・出力の行・ヒープ）。意味論で計算したもの。
+- **文の仕様** `Step<i> m`: i 番目の文を状態 `st<i-1>` で実行すると、値（か例外）と状態 `st<i>` になること（`TopStep`）。
+- **呼び出しの仕様** `Call<i> m`: 文が `f(...)`・`x = f(...)`・`puts f(...)`（引数は変数・リテラル・配列やハッシュのリテラル）のとき、
+  その呼び出しが返す値と呼び出しの後の状態（`TopCall`）。
+- 自動で証明する定理:
+  - メソッドを呼ばない文の `step<i>`（評価器で計算して `decide +kernel`。`topStep_of_eval`）
+  - `step<i>_of_call : (∀ m, Call<i> m) → ∀ m, Step<i> m`（引数の評価と `puts`・代入は `rfl` で計算する）
+  - `program_output_of_steps`: 残りの `Step<i>` から全体の出力 `ProgramOutput`（`program_output_of_top`）
+
+手で書く部分のひな形は、メソッドの仕様（`<メソッド名>_call`）と、`call<i>`（`Call<i>` の証明）、`step<i>`（呼び出しの形でない文の
+`Step<i>` の証明）と、それらをつないだ `program_output`。
+
+```lean
+/-- `y = big(5)` の呼び出しは、メソッドの仕様 `big_call` を状態 `st2` で使う。 -/
+theorem call3 (m : IntMode) : Call3 m := by
+  refine ⟨1, fun k hk => ?_⟩
+  obtain ⟨k, rfl⟩ : ∃ k', k = k' + 1 := ⟨k - 1, by omega⟩
+  exact big_call 5 k _ (fits_of_nonneg (by omega) (by decide)) st2
+```
+
+- 呼び出しの引数に配列があると、引数の値は `.ref "Array" 0` のような番地になる。メソッドの仕様は、ヒープのその番地に何があるか
+  （`st.heap[0]? = some (.arr ...)` など）を前提にして書き、状態 `st<i>` で使う（`st<i>` を `simp [st<i>]` で開くと前提が示せる）。
+- 呼び出しの形でない文（`puts f(x) + 1`、ブロックつきの呼び出し、オブジェクトのメソッドなど）は、`refine ⟨N, fun k hk => ?_⟩` の後
+  `simp only [denote_puts, denoteArgs_cons, denoteArgs_nil, denote_binop, denote_call, denote_var, ...]` で文を計算し、
+  途中の呼び出しにメソッドの仕様を使う（`BalasSteps.hand.lean` の `step5`）。
+- **軽い文は評価器で示してよい**: ひな形のコメントにある `cases m <;> exact topStep_of_eval (F := ...) (by decide +kernel) (by simp [Conv])`
+  で `Step<i>` を示せる（呼び出しの形の文なら、`program_output` の `step<i>_of_call call<i>` をこの `step<i>` に置き換える）。
+  重い呼び出し（`fib(30)` など）だけをメソッドの仕様から示せばよい。
+- Proc を含む状態は評価器の結果と比べられないので、その文は自動では証明せず、手で書く `step<i>` になる。
+
+## 5. ひな形が作れないとき
+
+次のときは文ごとの仕様も作らず、全体の出力の主張だけを作る（`bin/balas add` が理由を出す。手で書く）。
+
+- CRuby モードと Spinel モードで、全体の出力か途中の状態が違う（例: Spinel モードだけ例外で止まる）
+- 定義（`def`・`class`）がトップレベルの文の間にある
+- トップレベルの文が例外（`raise` されたもの）以外の形で止まる（例: `proc` の外まで出た `return`）
 
 そのときは、トップレベルの文を `simp [runDenote_eq, denoteTop_defn, denoteTop_expr, ...]` で順に計算する（例: `Specs/Fib.lean` の
 `fib_rb_spinel_overflow`）か、`decide +kernel` で済む小さい部分に分ける。

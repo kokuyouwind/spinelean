@@ -11,6 +11,9 @@
 #    呼び出しの仕様（CallSpecs）と、それから全体の出力を示す定理（自動で証明）と、sorry を含むひな形ができて Lean が通り、
 #    bin/balas specs が sorry を知らせること。ひな形を埋めた例（tests/balas_add/BalasCalls.hand.lean）に置き換えると、
 #    Lean が通り、bin/balas specs --update が #print axioms を足して bin/balas specs が通ること（段階27）
+# 5. トップレベルに代入があるプログラム（tests/balas_add/steps.rb）を --by-spec で add すると、トップレベルの文ごとの仕様
+#    （Step<i>・Call<i>）と、それから全体の出力を示す定理（自動で証明）と、sorry を含むひな形ができて Lean が通ること。
+#    ひな形を埋めた例（tests/balas_add/BalasSteps.hand.lean）に置き換えると、Lean と bin/balas specs が通ること（段階28）
 #
 # add はリポジトリのファイルを書き換えるので、終わったら（失敗しても）元に戻す。
 
@@ -23,7 +26,7 @@ CRUBY = ENV.fetch("CRUBY")
 BALAS = File.join(ROOT, "bin", "balas")
 TARGETS = File.join(ROOT, "harness", "targets.txt")
 CHECKS = File.join(ROOT, "lean", "Checks.lean")
-MODS = %w[HeavyFib Overflow BalasCalls].freeze
+MODS = %w[HeavyFib Overflow BalasCalls BalasSteps].freeze
 MARK = "/-! ## メソッドの仕様（ここから下は手で書き足す） -/\n"
 
 def gen_files(mod) = [File.join(ROOT, "lean", "SpinelSem", "FromRuby", "#{mod}.lean"), File.join(ROOT, "lean", "SpinelSem", "Specs", "#{mod}.lean")]
@@ -98,6 +101,26 @@ begin
   out, err, st = balas("specs", "--update")
   check(st.success? && File.read(CHECKS).include?("#print axioms SpinelSem.Specs.BalasCalls.program_output\n"),
         "ひな形を埋めたあと bin/balas specs --update が通らないか #print axioms を足しません", out + err)
+  restore.()
+
+  # 5. --by-spec でトップレベルの文ごとの仕様とひな形ができる
+  out, err, st = balas("add", "tests/balas_add/steps.rb", "BalasSteps", "--by-spec")
+  check(st.success?, "文ごとの仕様を作る --by-spec の add が失敗しました", out + err)
+  spec_file = gen_files("BalasSteps").last
+  spec = File.read(spec_file)
+  ["def Step1 (m : IntMode) : Prop", "def Call3 (m : IntMode) : Prop", "theorem step1 (m : IntMode) : Step1 m",
+   "theorem step3_of_call (h : ∀ m, Call3 m)", "theorem program_output_of_steps (s3 : ∀ m, Step3 m) (s4 : ∀ m, Step4 m) (s5 : ∀ m, Step5 m)",
+   "theorem «big_call» (n : Int)", "theorem call3 (m : IntMode) : Call3 m", "theorem step5 (m : IntMode) : Step5 m",
+   "program_output_of_steps (step3_of_call call3) (step4_of_call call4) step5"].each do |want|
+    check(spec.include?(want), "生成した Specs に #{want} がありません", spec)
+  end
+  hand = File.read(File.join(ROOT, "tests", "balas_add", "BalasSteps.hand.lean")).lines.drop(3).join
+  File.write(spec_file, spec[0...(spec.index(MARK) + MARK.size)] + "\n" + hand + "\nend SpinelSem.Specs.BalasSteps\n")
+  out, st = Open3.capture2e("lake", "env", "lean", "SpinelSem/Specs/BalasSteps.lean", chdir: File.join(ROOT, "lean"))
+  check(st.success? && !out.include?("sorry"), "文ごとの仕様のひな形を埋めた例が Lean で通りません", out)
+  out, err, st = balas("specs", "--update")
+  check(st.success? && File.read(CHECKS).include?("#print axioms SpinelSem.Specs.BalasSteps.program_output\n"),
+        "文ごとの仕様のひな形を埋めたあと bin/balas specs --update が通らないか #print axioms を足しません", out + err)
 ensure
   restore.()
 end
