@@ -256,6 +256,159 @@ theorem topStep_puts {m : IntMode} {ms : Methods} {e : Expr} {st : St} {r r' : O
   rw [denote_puts, denoteArgs_cons, hN k hk, ← hr]
   rcases r with ⟨_ | v, st2⟩ <;> rfl
 
+/-! ### 入れ子の呼び出しの文（段階31。docs/decisions/2026-12-01-balas-nested-calls.md）
+
+`puts f(x) + 1`・`s.push(2).push(3)`・`puts Fraction.new(1, 2).add(Fraction.new(1, 3)).show` のように、呼び出しが
+式の中に入れ子になった文も、呼び出しごとの仕様（`TopCall`・`TopCallBlock`）から示す。式の木を評価の順にたどり、
+部分式ごとに `TopStep`（引数の並びは `TopArgs`）を組み立てる。メソッドを呼ばない部分式は、深さによらず同じ結果になることを
+`rfl` で示す（`topStep_pure`）。呼び出しの後に残る計算（`+`・`puts`・組み込みのメソッドなど）は、値と状態が決まった後の
+計算なので `rfl` で示す。部分式の結果は値（`.ok`）のときだけ扱う（途中で例外が出る文は手で書く）。 -/
+
+/-- **トップレベルの引数の並びの仕様**: 深さ `k` を十分大きくすると、状態 `st` で引数の式の並び `args` を左から評価した結果が `r`。 -/
+def TopArgs (m : IntMode) (ms : Methods) (args : List Expr) (st : St) (r : Outcome (List Value)) : Prop :=
+  ∃ N, ∀ k, N ≤ k → denoteArgs (table ms k) args { mode := m, fuel := k } st = r
+
+/-- メソッドを呼ばない式は、深さによらず同じ結果（`rfl` で示す）。 -/
+theorem topStep_pure {m : IntMode} {ms : Methods} {e : Expr} {st : St} {r : Outcome Value}
+    (h : ∀ k, denote (table ms k) e { mode := m, fuel := k } st = r) : TopStep m ms e st r :=
+  ⟨0, fun k _ => h k⟩
+
+/-- メソッドを呼ばない引数の並びは、深さによらず同じ結果（`rfl` で示す）。 -/
+theorem topArgs_pure {m : IntMode} {ms : Methods} {args : List Expr} {st : St} {r : Outcome (List Value)}
+    (h : ∀ k, denoteArgs (table ms k) args { mode := m, fuel := k } st = r) : TopArgs m ms args st r :=
+  ⟨0, fun k _ => h k⟩
+
+theorem topArgs_nil {m : IntMode} {ms : Methods} {st : St} : TopArgs m ms [] st (.ok [], st) :=
+  ⟨0, fun _ _ => rfl⟩
+
+theorem topArgs_cons {m : IntMode} {ms : Methods} {a : Expr} {as : List Expr} {st st1 st2 : St} {v : Value}
+    {vs : List Value} (ha : TopStep m ms a st (.ok v, st1)) (hs : TopArgs m ms as st1 (.ok vs, st2)) :
+    TopArgs m ms (a :: as) st (.ok (v :: vs), st2) := by
+  obtain ⟨N1, h1⟩ := ha
+  obtain ⟨N2, h2⟩ := hs
+  exact ⟨N1 + N2, fun k hk => by rw [denoteArgs_cons, h1 k (by omega), bindO_ok, h2 k (by omega)]; rfl⟩
+
+/-- `f(args)`（引数に呼び出しがあってもよい）。 -/
+theorem topStep_of_call {m : IntMode} {ms : Methods} {f : String} {args : List Expr} {st st1 : St} {vs : List Value}
+    {r : Outcome Value} (ha : TopArgs m ms args st (.ok vs, st1)) (hc : TopCall m ms f vs st1 r) :
+    TopStep m ms (.call f args) st r := by
+  obtain ⟨N1, h1⟩ := ha
+  obtain ⟨N2, h2⟩ := hc
+  exact ⟨N1 + N2, fun k hk => by rw [denote_call, h1 k (by omega), bindO_ok, h2 k (by omega)]⟩
+
+/-- `C.new(args)`（引数に呼び出しがあってもよい）。 -/
+theorem topStep_of_new {m : IntMode} {ms : Methods} {cls : String} {args : List Expr} {st st1 : St}
+    {vs : List Value} {r : Outcome Value} (ha : TopArgs m ms args st (.ok vs, st1))
+    (hc : TopCall m ms (ctorName cls) (.obj cls [] :: vs) st1 r) : TopStep m ms (.new cls args) st r := by
+  obtain ⟨N1, h1⟩ := ha
+  obtain ⟨N2, h2⟩ := hc
+  exact ⟨N1 + N2, fun k hk => by rw [denote_new, h1 k (by omega), bindO_ok, h2 k (by omega)]⟩
+
+/-- `obj.f(args)`（`obj` はユーザー定義のクラスのオブジェクト。レシーバと引数に呼び出しがあってもよい）。 -/
+theorem topStep_of_send {m : IntMode} {ms : Methods} {r : Expr} {f g : String} {args : List Expr} {st st1 st2 : St}
+    {v : Value} {vs : List Value} {res : Outcome Value} (hr : TopStep m ms r st (.ok v, st1))
+    (ha : TopArgs m ms args st1 (.ok vs, st2)) (hg : userTarget v f = some g) (hc : TopCall m ms g (v :: vs) st2 res) :
+    TopStep m ms (.send r f args) st res := by
+  obtain ⟨N1, h1⟩ := hr
+  obtain ⟨N2, h2⟩ := ha
+  obtain ⟨N3, h3⟩ := hc
+  exact ⟨N1 + N2 + N3, fun k hk => by
+    rw [denote_send, h1 k (by omega), bindO_ok, h2 k (by omega), bindO_ok, dispatchO_of_userTarget hg, h3 k (by omega)]⟩
+
+/-- 組み込みのメソッドの呼び出し `v.f(args)`（レシーバが整数・文字列・配列・Hash など。メソッド表を使わない）。
+`hd` は、値が決まった後の組み込みのメソッドの計算（`fun _ => rfl` で示す）。 -/
+theorem topStep_of_builtin {m : IntMode} {ms : Methods} {r : Expr} {f : String} {args : List Expr} {st st1 st2 : St}
+    {v : Value} {vs : List Value} {res : Outcome Value} (hr : TopStep m ms r st (.ok v, st1))
+    (ha : TopArgs m ms args st1 (.ok vs, st2)) (hd : ∀ inv, dispatchO m inv v f vs st2 = res) :
+    TopStep m ms (.send r f args) st res := by
+  obtain ⟨N1, h1⟩ := hr
+  obtain ⟨N2, h2⟩ := ha
+  exact ⟨N1 + N2, fun k hk => by rw [denote_send, h1 k (by omega), bindO_ok, h2 k (by omega), bindO_ok, hd]⟩
+
+/-- Proc の呼び出し `pr.call(args)`: メソッド表の呼び出し先を名前 `procCallName` で、Proc を先頭の引数にして呼ぶ。 -/
+theorem topStep_of_procCall {m : IntMode} {ms : Methods} {r : Expr} {args : List Expr} {st st1 st2 : St} {p : Nat}
+    {vs : List Value} {res : Outcome Value} (hr : TopStep m ms r st (.ok (.ref "Proc" p), st1))
+    (ha : TopArgs m ms args st1 (.ok vs, st2)) (hc : TopCall m ms procCallName (.ref "Proc" p :: vs) st2 res) :
+    TopStep m ms (.send r "call" args) st res := by
+  obtain ⟨N1, h1⟩ := hr
+  obtain ⟨N2, h2⟩ := ha
+  obtain ⟨N3, h3⟩ := hc
+  refine ⟨N1 + N2 + N3, fun k hk => ?_⟩
+  rw [denote_send, h1 k (by omega), bindO_ok, h2 k (by omega), bindO_ok]
+  simp only [dispatchO, show ("Proc" = "Array") = False by decide, show ("Proc" = "Hash") = False by decide, if_true, if_false]
+  exact h3 k (by omega)
+
+/-- `f(args) { |ps| body }`（引数に呼び出しがあってもよい）。 -/
+theorem topStep_of_callBlock {m : IntMode} {ms : Methods} {f : String} {args : List Expr} {ps ls : List String}
+    {body : Expr} {st st1 : St} {vs : List Value} {r0 r : Outcome Value} (ha : TopArgs m ms args st (.ok vs, st1))
+    (hc : TopCallBlock m ms (blockName f) vs ps ls body st1 r0) (hr : callBlockO (fun _ => r0) st1 = r) :
+    TopStep m ms (.callBlock f args ps ls body) st r := by
+  obtain ⟨N1, h1⟩ := ha
+  obtain ⟨N2, h2⟩ := hc
+  exact ⟨N1 + N2, fun k hk => by
+    rw [denote_callBlock, h1 k (by omega), bindO_ok]; exact callBlockO_of_eq (h2 k (by omega)) hr⟩
+
+/-- `obj.f(args) { |ps| body }`（`obj` はユーザー定義のクラスのオブジェクト。レシーバと引数に呼び出しがあってもよい）。 -/
+theorem topStep_of_sendBlock {m : IntMode} {ms : Methods} {r : Expr} {f g : String} {args : List Expr}
+    {ps ls : List String} {body : Expr} {st st1 st2 : St} {v : Value} {vs : List Value} {r0 res : Outcome Value}
+    (hr : TopStep m ms r st (.ok v, st1)) (ha : TopArgs m ms args st1 (.ok vs, st2))
+    (hg : userBlockTarget v f = some g) (hc : TopCallBlock m ms g (v :: vs) ps ls body st2 r0)
+    (hres : callBlockO (fun _ => r0) st2 = res) : TopStep m ms (.sendBlock r f args ps ls body) st res := by
+  obtain ⟨N1, h1⟩ := hr
+  obtain ⟨N2, h2⟩ := ha
+  obtain ⟨N3, h3⟩ := hc
+  exact ⟨N1 + N2 + N3, fun k hk => by
+    rw [denote_sendBlock, h1 k (by omega), bindO_ok, h2 k (by omega), bindO_ok, blockDispatchO_of_userBlockTarget hg]
+    exact callBlockO_of_eq (h3 k (by omega)) hres⟩
+
+/-- `a op b`（両辺に呼び出しがあってもよい）。 -/
+theorem topStep_of_binop {m : IntMode} {ms : Methods} {op : BinOp} {a b : Expr} {st st1 st2 : St} {va vb : Value}
+    {r : Outcome Value} (ha : TopStep m ms a st (.ok va, st1)) (hb : TopStep m ms b st1 (.ok vb, st2))
+    (h : liftE st2 (evalBinOp m op va vb) = r) : TopStep m ms (.binop op a b) st r := by
+  obtain ⟨N1, h1⟩ := ha
+  obtain ⟨N2, h2⟩ := hb
+  exact ⟨N1 + N2, fun k hk => by rw [denote_binop, h1 k (by omega), bindO_ok, h2 k (by omega), bindO_ok]; exact h⟩
+
+/-- `-e`。 -/
+theorem topStep_of_neg {m : IntMode} {ms : Methods} {e : Expr} {st st1 : St} {v : Value} {r : Outcome Value}
+    (he : TopStep m ms e st (.ok v, st1)) (h : liftE st1 (evalNeg m v) = r) : TopStep m ms (.neg e) st r := by
+  obtain ⟨N, hN⟩ := he
+  exact ⟨N, fun k hk => by rw [denote_neg, hN k hk, bindO_ok]; exact h⟩
+
+/-- `!e`。 -/
+theorem topStep_of_not {m : IntMode} {ms : Methods} {e : Expr} {st st1 : St} {v : Value}
+    (he : TopStep m ms e st (.ok v, st1)) : TopStep m ms (.notOp e) st (.ok (.bool !v.truthy), st1) := by
+  obtain ⟨N, hN⟩ := he
+  exact ⟨N, fun k hk => by rw [denote_notOp, hN k hk, bindO_ok]⟩
+
+/-- `puts args`（引数に呼び出しがあってもよい）。 -/
+theorem topStep_of_puts {m : IntMode} {ms : Methods} {args : List Expr} {st st1 : St} {vs : List Value}
+    {r : Outcome Value} (ha : TopArgs m ms args st (.ok vs, st1)) (h : putsO vs st1 = r) :
+    TopStep m ms (.puts args) st r := by
+  obtain ⟨N, hN⟩ := ha
+  exact ⟨N, fun k hk => by rw [denote_puts, hN k hk, bindO_ok]; exact h⟩
+
+/-- `p args`（引数に呼び出しがあってもよい）。 -/
+theorem topStep_of_p {m : IntMode} {ms : Methods} {args : List Expr} {st st1 : St} {vs : List Value}
+    {r : Outcome Value} (ha : TopArgs m ms args st (.ok vs, st1)) (h : pO vs st1 = r) :
+    TopStep m ms (.pOut args) st r := by
+  obtain ⟨N, hN⟩ := ha
+  exact ⟨N, fun k hk => by rw [denote_pOut, hN k hk, bindO_ok]; exact h⟩
+
+/-- 文字列の式展開 `"...#{e}..."`（中の式に呼び出しがあってもよい）。 -/
+theorem topStep_of_interp {m : IntMode} {ms : Methods} {parts : List Expr} {st st1 : St} {vs : List Value}
+    {r : Outcome Value} (ha : TopArgs m ms parts st (.ok vs, st1)) (h : interpO vs st1 = r) :
+    TopStep m ms (.interp parts) st r := by
+  obtain ⟨N, hN⟩ := ha
+  exact ⟨N, fun k hk => by rw [denote_interp, hN k hk, bindO_ok]; exact h⟩
+
+/-- 配列リテラル `[e, ...]`（要素に呼び出しがあってもよい）。 -/
+theorem topStep_of_arr {m : IntMode} {ms : Methods} {es : List Expr} {st st1 : St} {vs : List Value}
+    {r : Outcome Value} (ha : TopArgs m ms es st (.ok vs, st1)) (h : allocO "Array" (.arr vs) st1 = r) :
+    TopStep m ms (.arr es) st r := by
+  obtain ⟨N, hN⟩ := ha
+  exact ⟨N, fun k hk => by rw [denote_arr, hN k hk, bindO_ok]; exact h⟩
+
 theorem drop_eq_cons_of_getElem? {α : Type} : ∀ {p : List α} {n : Nat} {a : α}, p[n]? = some a → p.drop n = a :: p.drop (n + 1)
   | _ :: _, 0, _, h => by simp at h; subst h; rfl
   | _ :: _, n + 1, _, h => by simp only [List.getElem?_cons_succ] at h; simp [drop_eq_cons_of_getElem? h]

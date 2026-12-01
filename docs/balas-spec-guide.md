@@ -136,13 +136,15 @@ theorem call3 (m : IntMode) : Call3 m := by
 
 - 呼び出しの引数に配列があると、引数の値は `.ref "Array" 0` のような番地になる。メソッドの仕様は、ヒープのその番地に何があるか
   （`st.heap[0]? = some (.arr ...)` など）を前提にして書き、状態 `st<i>` で使う（`st<i>` を `simp [st<i>]` で開くと前提が示せる）。
-- 呼び出しの形でない文（`puts f(x) + 1`、`s.push(2).push(3)` のような入れ子の呼び出しなど）は、`refine ⟨N, fun k hk => ?_⟩` の後
-  `simp only [denote_puts, denoteArgs_cons, denoteArgs_nil, denote_binop, denote_call, denote_var, ...]` で文を計算し、
-  途中の呼び出しにメソッドの仕様を使う（`BalasSteps.hand.lean` の `step5`）。
+- 呼び出しが式の中に入れ子になった文（`puts f(x) + 1`、`s.push(2).push(3)` など）は、段階31 から呼び出しごとの仕様に分ける
+  （下の「入れ子の呼び出し」）。それでも自動で出せない文（組み込みのメソッドへのブロックつきの呼び出し `xs.each { ... }` など）は、
+  `refine ⟨N, fun k hk => ?_⟩` の後 `simp only [denote_puts, denoteArgs_cons, denoteArgs_nil, denote_binop, denote_call, denote_var, ...]`
+  で文を計算し、途中の呼び出しにメソッドの仕様を使う。
 - **軽い文は評価器で示してよい**: ひな形のコメントにある `cases m <;> exact topStep_of_eval (F := ...) (by decide +kernel) (by simp [Conv])`
   で `Step<i>` を示せる（呼び出しの形の文なら、`program_output` の `step<i>_of_call call<i>` をこの `step<i>` に置き換える）。
   重い呼び出し（`fib(30)` など）だけをメソッドの仕様から示せばよい。
-- Proc を含む状態は評価器の結果と比べられないので、その文は自動では証明せず、手で書く `step<i>` になる。
+- Proc を含む状態は評価器の結果と比べられないので、メソッドを呼ばない文でも評価器では示さない。段階31 から、そういう文は
+  深さによらない計算として `rfl` で示す（`topStep_pure`）。
 
 ### オブジェクトのメソッド・`C.new`・ブロックつきの呼び出し（段階30）
 
@@ -170,6 +172,22 @@ theorem call3 (m : IntMode) : Call3 m := by
   `Specs/SearchBreak.lean` の `each_below_run` や `Specs/Bag.lean` を参考にする。軽い呼び出しなら、深さを `k + 2` の形にして
   `cases m <;> rfl` で計算できることもある（`BalasObjects.hand.lean` の `call5`）。
 - ブロックつきでだけ呼ぶトップレベルのメソッドには、ブロックなしのメソッドの仕様のひな形（`<メソッド名>_call`）を作らない。
+
+### 入れ子の呼び出し（段階31）
+
+呼び出しが式の中に入れ子になった文（例: `puts Point.new(1, 2).add(Point.new(3, 4)).sum`、`y = sq(3) + 1`、`puts sq(sq(2)) - y`、
+`puts "#{sq(y)} and #{y}"`、`s.push(2).push(3)`、`puts inc.call(5)`）は、文の中の呼び出しを評価の順に並べ、j 番目の呼び出しの仕様
+`Call<i>_<j>` を作る（例: `tests/balas_add/nested.rb`、埋めた例は `tests/balas_add/BalasNested.hand.lean`）。
+`Step<i>` は `step<i>_of_calls : (∀ m, Call<i>_1 m) → … → ∀ m, Step<i> m` が自動で出す。手で書くのは `call<i>_<j>` だけで、
+書き方は `Call<i>` と同じ（呼び出しの前の状態 `st<i-1>_<j>a` でメソッドの仕様を使う）。
+
+- 呼び出しの間の計算（`+`・`==`・`puts`・`p`・文字列の式展開・配列のリテラル・代入・組み込みのメソッド `sum`・`to_s` など）は、
+  値が決まった後の計算なので `rfl` で済ませる（`SpecSupport.lean` の `topStep_of_binop`・`topStep_of_puts`・`topStep_of_builtin` など）。
+- Proc の `pr.call(args)` は、メソッド表の名前 `procCallName` を Proc を1つ目の引数にして呼ぶ仕様になる（`topStep_of_procCall`。
+  証明は `ProcLemmas.lean` の補題を使う）。
+- 同じメソッドを何度も呼ぶなら、`TopCall` の形の補題を1つ書いて使い回すと短い（`BalasNested.hand.lean` の `sq_top`）。
+- 途中の部分式が例外で止まる文と、組み込みのメソッドへのブロックつきの呼び出し（`insertion_sort(c).each { |x| puts x }`）、
+  `&blk` で Proc を渡す呼び出しは自動では分けない（手で書く `step<i>`）。
 
 ## 5. ひな形が作れないとき
 

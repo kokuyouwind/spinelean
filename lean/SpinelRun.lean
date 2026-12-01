@@ -742,6 +742,161 @@ def callTarget (call : Callee) (c : Ctx) (st : St) :
     | _ => none
   | _ => none
 
+/-! ### 入れ子の呼び出しの文（段階31。docs/decisions/2026-12-01-balas-nested-calls.md）
+
+呼び出しの形（`callForm`）でない文でも、式の木を評価の順にたどり、メソッドの呼び出しごとの結果と、
+呼び出しの仕様から文の仕様を示す証明の項（`SpecSupport.lean` の `topStep_of_*`）を作る。証明の項の中の `(h<j> _)` は
+j 番目の呼び出しの仕様（`bin/balas` が `Call<i>_<j>` にする）。項にできない形なら理由を返し、その文は手で書く文にする。 -/
+
+/-- 結果の比較（項の文字列で比べる）。 -/
+def sameOutcome (a b : Outcome Value) : Bool :=
+  match outcomeTerm a, outcomeTerm b with
+  | .ok x, .ok y => x == y
+  | _, _ => false
+
+/-- メソッドも繰り返しの上限も使わない式なら、その結果（深さ 0・上限 0 でも同じ結果になるか比べる）。 -/
+def pureOutcome (ms : Methods) (c : Ctx) (st : St) (e : Expr) : Option (Outcome Value) :=
+  let r := denote (table ms c.fuel) e c st
+  let r0 := denote (table ms 0) e { c with fuel := 0 } st
+  if sameOutcome r r0 then some r else none
+
+def pureArgsOutcome (ms : Methods) (c : Ctx) (st : St) (args : List Expr) : Option (Outcome (List Value)) :=
+  let r := denoteArgs (table ms c.fuel) args c st
+  let r0 := denoteArgs (table ms 0) args { c with fuel := 0 } st
+  match r, r0 with
+  | (.ok vs, s), (.ok vs', s') =>
+    if leanList (vs.map valueTermFull) == leanList (vs'.map valueTermFull) && stTerm s == stTerm s' then some r else none
+  | _, _ => none
+
+/-- 組み込みのメソッドだけを持つレシーバ（メソッド表を使わない）。 -/
+def builtinRecv : Value → Bool
+  | .obj .. => false
+  | .ref c _ => c == "Array" || c == "Hash"
+  | _ => true
+
+/-- 呼び出しを1つ記録する（j 番目。1 から）。 -/
+def recordCall (inner f : String) (avs : List Value) (st1 : St) (r : Outcome Value)
+    (blk : Option (List String × List String × Expr)) : StateT (Array Json) (Except String) Nat := do
+  let (cv, cafter) ← match rawOutcomeTerm r with
+    | .ok t => pure t
+    | .error "fuel" => throw "fuel"
+    | .error _ => throw s!"{f} の結果を項にできない"
+  let blkJson := match blk with
+    | none => []
+    | some (ps, ls, body) => [("block", Json.mkObj [("ps", Json.str (leanList (ps.map String.quote))),
+        ("ls", Json.str (leanList (ls.map String.quote))), ("body", Json.str (exprToLean body))])]
+  modify fun a => a.push (Json.mkObj ([("inner", Json.str inner), ("method", Json.str f),
+    ("args", Json.arr (avs.toArray.map fun v => Json.str (valueTermFull v))), ("mid", Json.str (stTerm st1)),
+    ("call_value", Json.str cv), ("call_after", Json.str cafter)] ++ blkJson))
+  return (← get).size
+
+/-- 部分式の結果が値でなければ、ここでは扱わない。 -/
+def okOf (r : Outcome Value) : StateT (Array Json) (Except String) (Value × St) :=
+  match r with
+  | (.ok v, s) => pure (v, s)
+  | (.error .outOfFuel, _) => throw "fuel"
+  | _ => throw "途中の部分式が値を返さない"
+
+mutual
+/-- 式 `e` を状態 `st` で実行した結果と、その `TopStep` の証明の項。呼び出しは状態に記録する。 -/
+partial def nestStep (ms : Methods) (c : Ctx) (st : St) (e : Expr) :
+    StateT (Array Json) (Except String) (String × Outcome Value) := do
+  if let some r := pureOutcome ms c st e then
+    if (match r.1 with | .error .outOfFuel => false | _ => true) then
+      return ("(topStep_pure (fun _ => rfl))", r)
+  let call := table ms c.fuel
+  match e with
+  | .call f args =>
+    let (pa, (vs, st1)) ← nestArgs ms c st args
+    let r := call f vs c st1
+    let j ← recordCall "call" f vs st1 r none
+    return (s!"(topStep_of_call {pa} (h{j} _))", r)
+  | .new cls args =>
+    let (pa, (vs, st1)) ← nestArgs ms c st args
+    let r := call (ctorName cls) (.obj cls [] :: vs) c st1
+    let j ← recordCall "new" (ctorName cls) (.obj cls [] :: vs) st1 r none
+    return (s!"(topStep_of_new {pa} (h{j} _))", r)
+  | .send recv f args =>
+    let (pr, rr) ← nestStep ms c st recv
+    let (v, st1) ← okOf rr
+    let (pa, (vs, st2)) ← nestArgs ms c st1 args
+    match userTarget v f with
+    | some g =>
+      let r := call g (v :: vs) c st2
+      let j ← recordCall "send" g (v :: vs) st2 r none
+      return (s!"(topStep_of_send {pr} {pa} (by decide) (h{j} _))", r)
+    | none =>
+      if let .ref "Proc" _ := v then
+        if f == "call" then
+          let r := call procCallName (v :: vs) c st2
+          let j ← recordCall "proc" procCallName (v :: vs) st2 r none
+          return (s!"(topStep_of_procCall {pr} {pa} (h{j} _))", r)
+      unless builtinRecv v do throw s!"{f} のレシーバを扱えない"
+      let r := dispatchO c.mode (fun _ _ s => (.error .outOfFuel, s)) v f vs st2
+      if (match r.1 with | .error .outOfFuel => true | _ => false) then throw "組み込みのメソッドが止まらない"
+      return (s!"(topStep_of_builtin {pr} {pa} (fun _ => rfl))", r)
+  | .callBlock f args ps ls body =>
+    let (pa, (vs, st1)) ← nestArgs ms c st args
+    let r0 := call (blockName f) vs { c with blk := some (yieldBlkO ps ls (fun s => denote call body c s)) }
+      { st1 with frames := st1.env :: st1.frames }
+    let j ← recordCall "callBlock" (blockName f) vs st1 r0 (some (ps, ls, body))
+    return (s!"(topStep_of_callBlock {pa} (h{j} _) rfl)", callBlockO (fun _ => r0) st1)
+  | .sendBlock recv f args ps ls body =>
+    let (pr, rr) ← nestStep ms c st recv
+    let (v, st1) ← okOf rr
+    let (pa, (vs, st2)) ← nestArgs ms c st1 args
+    match userBlockTarget v f with
+    | some g =>
+      let r0 := call g (v :: vs) { c with blk := some (yieldBlkO ps ls (fun s => denote call body c s)) }
+        { st2 with frames := st2.env :: st2.frames }
+      let j ← recordCall "sendBlock" g (v :: vs) st2 r0 (some (ps, ls, body))
+      return (s!"(topStep_of_sendBlock {pr} {pa} (by decide) (h{j} _) rfl)", callBlockO (fun _ => r0) st2)
+    | none => throw s!"組み込みのメソッド {f} へのブロックつきの呼び出し"
+  | .binop op a b =>
+    let (pa, ra) ← nestStep ms c st a
+    let (va, st1) ← okOf ra
+    let (pb, rb) ← nestStep ms c st1 b
+    let (vb, st2) ← okOf rb
+    return (s!"(topStep_of_binop {pa} {pb} rfl)", liftE st2 (evalBinOp c.mode op va vb))
+  | .neg a =>
+    let (pa, ra) ← nestStep ms c st a
+    let (v, st1) ← okOf ra
+    return (s!"(topStep_of_neg {pa} rfl)", liftE st1 (evalNeg c.mode v))
+  | .notOp a =>
+    let (pa, ra) ← nestStep ms c st a
+    let (v, st1) ← okOf ra
+    return (s!"(topStep_of_not {pa})", (.ok (.bool !v.truthy), st1))
+  | .puts args =>
+    let (pa, (vs, st1)) ← nestArgs ms c st args
+    return (s!"(topStep_of_puts {pa} rfl)", putsO vs st1)
+  | .pOut args =>
+    let (pa, (vs, st1)) ← nestArgs ms c st args
+    return (s!"(topStep_of_p {pa} rfl)", pO vs st1)
+  | .interp parts =>
+    let (pa, (vs, st1)) ← nestArgs ms c st parts
+    return (s!"(topStep_of_interp {pa} rfl)", interpO vs st1)
+  | .arr es =>
+    let (pa, (vs, st1)) ← nestArgs ms c st es
+    return (s!"(topStep_of_arr {pa} rfl)", allocO "Array" (.arr vs) st1)
+  | .assign x a =>
+    let (pa, ra) ← nestStep ms c st a
+    return (s!"(topStep_assign {pa} rfl)", bindO ra (fun v st' => (.ok v, { st' with env := st'.env.set x v })))
+  | _ => throw "入れ子の呼び出しとして扱えない形"
+
+/-- 引数の並びの `TopArgs` の証明の項と、値の並びと後の状態。 -/
+partial def nestArgs (ms : Methods) (c : Ctx) (st : St) (args : List Expr) :
+    StateT (Array Json) (Except String) (String × (List Value × St)) := do
+  if let some (.ok vs, s) := pureArgsOutcome ms c st args then
+    return (if args.isEmpty then "topArgs_nil" else "(topArgs_pure (fun _ => rfl))", (vs, s))
+  match args with
+  | [] => return ("topArgs_nil", ([], st))
+  | a :: as =>
+    let (pa, ra) ← nestStep ms c st a
+    let (v, st1) ← okOf ra
+    let (ps, (vs, st2)) ← nestArgs ms c st1 as
+    return (s!"(topArgs_cons {pa} {ps})", (v :: vs, st2))
+end
+
 def stepsJson (mode : IntMode) (fuel : Nat) (p : Program) : Except String Json := do
   let defsN := (p.takeWhile fun | .expr _ => false | _ => true).length
   let rest := p.drop defsN
@@ -776,6 +931,14 @@ def stepsJson (mode : IntMode) (fuel : Nat) (p : Program) : Except String Json :
     -- メソッドを呼ばない文（深さ 0 の呼び出し先でも同じ結果）は、評価器の計算で示す
     let r0 := denote (table ms 0) e c st
     let noCall := match r0.1 with | .error .outOfFuel => false | _ => true
+    -- 入れ子の呼び出し（段階31）: 呼び出しごとの仕様から示す証明の項を作る。作れなければ手で書く文
+    let nested : Json := match (nestStep ms c st e).run #[] with
+      | .ok ((proof, r'), calls) =>
+        if !sameOutcome r r' then Json.mkObj (base ++ [("kind", Json.str "hand")])
+        -- メソッドを呼ばないが評価器で示せない文（Proc を含む状態など）は、深さによらない計算として `rfl` で示す
+        else if calls.isEmpty then Json.mkObj (base ++ [("kind", Json.str "pure"), ("proof", Json.str proof)])
+        else Json.mkObj (base ++ [("kind", Json.str "nested"), ("proof", Json.str proof), ("calls", Json.arr calls)])
+      | .error _ => Json.mkObj (base ++ [("kind", Json.str "hand")])
     let item ←
       if noCall && evalF.isSome then pure (Json.mkObj (base ++ [("kind", Json.str "eval")]))
       else match callForm e with
@@ -789,7 +952,7 @@ def stepsJson (mode : IntMode) (fuel : Nat) (p : Program) : Except String Json :
                 table ms fuel f avs { c with blk := some (yieldBlkO ps ls (fun s => denote (table ms fuel) body c s)) }
                   { st1 with frames := st1.env :: st1.frames }
             match rawOutcomeTerm r0 with
-            | .error _ => pure (Json.mkObj (base ++ [("kind", Json.str "hand")]))
+            | .error _ => pure nested
             | .ok (cv, cafter) =>
             let wrap := match e with | .assign x _ => s!"assign:{x}" | _ => wrap
             let blkJson := match blk with
@@ -800,8 +963,8 @@ def stepsJson (mode : IntMode) (fuel : Nat) (p : Program) : Except String Json :
               ("method", Json.str f),
               ("args", Json.arr (avs.toArray.map fun v => Json.str (valueTermFull v))), ("mid", Json.str (stTerm st1)),
               ("call_value", Json.str cv), ("call_after", Json.str cafter)] ++ blkJson))
-          | none => pure (Json.mkObj (base ++ [("kind", Json.str "hand")]))
-        | none => pure (Json.mkObj (base ++ [("kind", Json.str "hand")]))
+          | none => pure nested
+        | none => pure nested
     steps := steps.push item
     match r with
     | (.ok _, st') => st := st'

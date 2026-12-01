@@ -877,6 +877,26 @@ import SpinelSem.Specs.PTrace
 #print axioms SpinelSem.topStep_assign
 #print axioms SpinelSem.topStep_puts
 
+-- 段階31: 入れ子の呼び出しの文（docs/decisions/2026-12-01-balas-nested-calls.md）
+#print axioms SpinelSem.topStep_pure
+#print axioms SpinelSem.topArgs_pure
+#print axioms SpinelSem.topArgs_nil
+#print axioms SpinelSem.topArgs_cons
+#print axioms SpinelSem.topStep_of_call
+#print axioms SpinelSem.topStep_of_new
+#print axioms SpinelSem.topStep_of_send
+#print axioms SpinelSem.topStep_of_builtin
+#print axioms SpinelSem.topStep_of_procCall
+#print axioms SpinelSem.topStep_of_callBlock
+#print axioms SpinelSem.topStep_of_sendBlock
+#print axioms SpinelSem.topStep_of_binop
+#print axioms SpinelSem.topStep_of_neg
+#print axioms SpinelSem.topStep_of_not
+#print axioms SpinelSem.topStep_of_puts
+#print axioms SpinelSem.topStep_of_p
+#print axioms SpinelSem.topStep_of_interp
+#print axioms SpinelSem.topStep_of_arr
+
 -- 段階29: p（docs/decisions/2026-12-01-p.md）
 #print axioms SpinelSem.eval_pOut
 #print axioms SpinelSem.denote_pOut
