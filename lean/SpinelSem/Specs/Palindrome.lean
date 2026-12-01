@@ -59,7 +59,7 @@ theorem reverse_body (s : String) (c : Ctx) (hm : c.mode = .cruby ∨ s.length �
     · exact fits_small h0 (by omega)
   have hsub : Fits c.mode ((s.length : Int) - 1) := hfitz _ (by omega) (by omega)
   simp only [Palindrome.Code.«reverse», RubyM.bind_run, bindO_ok, strLit_run (by decide : isAscii "" = true),
-    assign_run, var_run, dispatch_str, evalSend_length, liftE_ok, lit_run (fits_small (by omega) (by omega) : Fits c.mode 1),
+    assign_run, var_run, dispatch_str, reduceStrLitEq, evalSend_length, liftE_ok, lit_run (fits_small (by omega) (by omega) : Fits c.mode 1),
     binop_run, evalBinOp_sub hsub, Env.lookup_set_of_ne _ _ (show "s" ≠ "r" by decide), Env.lookup_cons, ite_true]
   generalize hW : whileM _ _ c _ = W
   let cs := s.toList

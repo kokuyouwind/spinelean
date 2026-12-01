@@ -17,24 +17,15 @@ module BalasHints
 
   # 組み込みメソッドごとの書き換えの案（レシーバつき）
   SEND_HINTS = {
-    "<<" => "配列の末尾に足すのは `xs.push(v)` で書けます（String の `<<` はありません。`s = s + t` で書けます）",
-    "even?" => "`n % 2 == 0` で書けます",
-    "odd?" => "`n % 2 == 1` で書けます（負の数でも Ruby の % は 0 か 1 を返します）",
-    "zero?" => "`n == 0` で書けます",
-    "abs" => "`n < 0 ? -n : n` で書けます",
     "shift" => "先頭から取り出すのはまだありません。添字を進める変数と `xs[i]` で書けます",
     "unshift" => "先頭に足すのはまだありません。新しい配列を作って `push` で書けます",
     "upto" => "`(a..b).each { |i| ... }` で書けます",
     "downto" => "`while` で書けます（`i = b` から `i -= 1`）",
     "step" => "`while` で書けます",
-    "each_char" => "`i = 0` から `while i < s.length` で `s[i]` を読む形で書けます",
-    "chars" => "`s[i]` で1文字ずつ読めます",
-    "split" => "文字列を分けるメソッドはまだありません。`s[i]` で1文字ずつ読む形なら書けます",
-    "reverse" => "String なら `s[i]` を後ろから足し、配列なら `push` で書けます",
+    "each_char" => "`s.chars.each { |ch| ... }` で書けます",
     "uniq" => "Hash のキーに入れると重複を除けます",
     "index" => "`each_with_index` で探せます",
     "each_with_object" => "`each` と外のローカル変数で書けます",
-    "join" => "`each` で `s = s + ...` と足していけます",
     "nil?" => "`x == nil` で書けます"
   }.freeze
 
@@ -51,11 +42,8 @@ module BalasHints
 
   # 意味論の対象外「C#m with n argument(s) is not in the semantics」の案（組み込みのクラスごとに使えるメソッドが違う）
   SEM_HINTS = {
-    "Array#first" => "`xs[0]` で書けます",
-    "Array#last" => "`xs[-1]` で書けます",
-    "Array#empty?" => "`xs.length == 0` で書けます",
-    "Array#include?" => "`xs.count(v) > 0` で書けます",
-    "String#empty?" => "`s.length == 0` で書けます"
+    "String#<<" => "BalasRuby の String は書き換えられない値なので、`s = s + t` で書けます",
+    "String#split" => "区切りは String 1つまでです（`s.split`・`s.split(\",\")`。回数の上限と正規表現はまだありません）"
   }.freeze
 
   # 意味論の対象外の理由から案を出す（なければ nil）

@@ -377,13 +377,19 @@ def evalStr (s : String) : Except Error Value :=
 
 /-- 左辺が String の二項演算（`==` / `!=` は `evalBinOp` が先に扱う）。
 `+` は連結、右辺が String でなければ TypeError。String にない `-` と `/` は NoMethodError。
-String にあるが段階2に入れていない `*`・`%`・比較は意味論の対象外。 -/
+`*`（右辺が Integer）は段階34 で足した。String にあるがまだ入れていない `%`・比較と、`*` の右辺が Integer でないものは意味論の対象外。 -/
 def strBinOp (op : BinOp) (a : String) (w : Value) : Except Error Value :=
   match op, w with
   | .add, .str b => .ok (.str (a ++ b))
   | .add, .nil => .error (.exc "TypeError" "no implicit conversion of nil into String")
   | .add, w => .error (.exc "TypeError" s!"no implicit conversion of {w.className} into String")
   | .sub, _ | .div, _ => .error (.exc "NoMethodError" s!"undefined method '{op.name}' for an instance of String")
+  -- 段階34: `s * n`（n 回つなぐ。負なら ArgumentError。結果が 2^30 文字を超えるものは、CRuby が長さの上限で
+  -- ArgumentError にしうるので意味論の対象外）
+  | .mul, .int n =>
+    if n < 0 then .error (.exc "ArgumentError" "negative argument")
+    else if a.length * n.toNat > 2 ^ 30 then .error (.outOfModel "String#* with a result longer than 2^30 characters")
+    else .ok (.str (String.join (List.replicate n.toNat a)))
   | _, _ => .error (.outOfModel s!"String#{op.name} is not in the semantics")
 
 /-- 両辺が値オブジェクトの `==` / `!=`。Ruby の既定（`BasicObject#==`）は同一性で比べるので、意味論の対象外（段階3）。
@@ -696,6 +702,65 @@ def valInspect? : Value → Option String
   | .range a b x => some (toString a ++ (if x then "..." else "..") ++ toString b)
   | _ => none
 
+/-! ## よく使う組み込みメソッド（段階34。docs/decisions/2026-12-01-common-builtins.md） -/
+
+/-- `Integer#chr` で、inspect が CRuby と Spinel で同じになる文字（印字できる ASCII と、名前のある制御文字 `\a \b \t \n \v \f \r \e`）。
+CRuby の `n.chr` は US-ASCII の文字列で、名前のない制御文字の inspect は `"\x00"`、Spinel は `"\u0000"` になる（2026-12-01 に確認）。 -/
+def chrShown (n : Nat) : Bool :=
+  (32 ≤ n && n < 127) || n = 7 || n = 8 || n = 9 || n = 10 || n = 11 || n = 12 || n = 13 || n = 27
+
+/-- `Integer#chr`（引数なし）。0〜127 は1文字の文字列（名前のない制御文字は意味論の対象外）、128〜255 は ASCII-8BIT の文字列に
+なるので意味論の対象外、ほかは RangeError（CRuby と Spinel で同じ）。 -/
+def intChr (n : Int) : Except Error Value :=
+  if 0 ≤ n ∧ n < 128 then
+    if chrShown n.toNat then .ok (.str (String.singleton (Char.ofNat n.toNat)))
+    else .error (.outOfModel "Integer#chr of a control character without a name (its inspect differs between CRuby and Spinel)")
+  else if 0 ≤ n ∧ n < 256 then .error (.outOfModel "Integer#chr above 127 (an ASCII-8BIT string)")
+  else .error (.exc "RangeError" s!"{n} out of char range")
+
+/-- `String#include?(t)`: `t` が `s` のどこかに続けて現れるか（空の `t` は真）。 -/
+def charsHas (t : List Char) : List Char → Bool
+  | [] => t.isEmpty
+  | c :: cs => t.isPrefixOf (c :: cs) || charsHas t cs
+
+/-- `String#split`（引数なし・`" "`）: 空白（`isRubySpace`）の並びで分け、空の部分は作らない（awk の分け方）。
+`cur` は読みかけの部分（逆順）。 -/
+def splitWs (cur : List Char) : List Char → List (List Char)
+  | [] => if cur.isEmpty then [] else [cur.reverse]
+  | c :: cs =>
+    if isRubySpace c then (if cur.isEmpty then splitWs [] cs else cur.reverse :: splitWs [] cs)
+    else splitWs (c :: cur) cs
+
+/-- 空でない区切り `sep` で分ける（末尾の空の部分は残したまま）。`skip` は読み飛ばし中の区切りの残りの文字数、`cur` は読みかけの部分（逆順）。 -/
+def splitSep (sep : List Char) (skip : Nat) (cur : List Char) : List Char → List (List Char)
+  | [] => [cur.reverse]
+  | c :: cs =>
+    match skip with
+    | k + 1 => splitSep sep k cur cs
+    | 0 => if sep.isPrefixOf (c :: cs) then cur.reverse :: splitSep sep (sep.length - 1) [] cs
+           else splitSep sep 0 (c :: cur) cs
+
+/-- `String#split(sep)` の部分（Ruby の既定の limit 0 なので、末尾の空の部分を除く）。
+`sep` が `" "` なら空白で分け、`""` なら1文字ずつにする。 -/
+def strSplit (s : String) (sep : Option String) : List String :=
+  let cs := s.toList
+  let parts : List (List Char) :=
+    match sep with
+    | none => splitWs [] cs
+    | some t =>
+      if t = " " then splitWs [] cs
+      else if t.toList.isEmpty then cs.map (fun c => [c])
+      else ((splitSep t.toList 0 [] cs).reverse.dropWhile List.isEmpty).reverse
+  parts.map String.ofList
+
+/-- `String#chars`。 -/
+def strChars (s : String) : List String := s.toList.map String.singleton
+
+/-- `Array#join(sep)`: 要素の `to_s` を `sep` でつなぐ。オブジェクト（入れ子の配列・Hash など）の要素は意味論の対象外。 -/
+def arrJoin (xs : List Value) (sep : String) : Except Error Value :=
+  if xs.any Value.isObj then .error (.outOfModel "Array#join of an array with an object element")
+  else .ok (.str (sep.intercalate (xs.map Value.toS)))
+
 /-- レシーバつきの組み込みメソッド（段階2。段階6で Float のものを足した）。これ以外の組（`nil.to_s`、`String#*`、`s[i, n]` など）は
 Ruby では定義されていても意味論の対象外にする（推測で埋めない。docs/decisions/2026-11-30-string.md）。 -/
 def evalSend (mode : IntMode) : Value → String → List Value → Except Error Value
@@ -752,6 +817,24 @@ def evalSend (mode : IntMode) : Value → String → List Value → Except Error
   | .bool b, "to_s", [] => .ok (.str (Value.bool b).toS)
   | .str s, "to_s", [] => .ok (.str s)
   | .range a b x, "to_s", [] => .ok (.str (Value.range a b x).toS)
+  -- 段階34（docs/decisions/2026-12-01-common-builtins.md）
+  | .int n, "even?", [] => .ok (.bool (n % 2 == 0))
+  | .int n, "odd?", [] => .ok (.bool (n % 2 == 1))
+  | .int n, "zero?", [] => .ok (.bool (n == 0))
+  | .int n, "abs", [] => mode.check "abs" (n.natAbs : Int)
+  | .int n, "chr", [] => intChr n
+  | .str s, "ord", [] => match s.toList with
+    | c :: _ => .ok (.int c.toNat)
+    | [] => .error (.exc "ArgumentError" "empty string")
+  | .str s, "empty?", [] => .ok (.bool s.toList.isEmpty)
+  | .str s, "include?", [.str t] => .ok (.bool (charsHas t.toList s.toList))
+  | .str s, "reverse", [] => .ok (.str (String.ofList s.toList.reverse))
+  | .str s, "upcase", [] =>
+    if isAscii s then .ok (.str (String.ofList (s.toList.map Char.toUpper)))
+    else .error (.outOfModel "String#upcase of a string with a non-ASCII character")
+  | .str s, "downcase", [] =>
+    if isAscii s then .ok (.str (String.ofList (s.toList.map Char.toLower)))
+    else .error (.outOfModel "String#downcase of a string with a non-ASCII character")
   | v, f, vs => .error (.outOfModel s!"{v.className}#{f} with {vs.length} argument(s) is not in the semantics")
 
 abbrev Env := List (String × Value)
@@ -1064,6 +1147,15 @@ def arraySendO (mode : IntMode) (a : Nat) (f : String) (vs : List Value) (st : S
       | .ok ys => (.ok v, st.setHeap a (.arr ys))
       | .error e => (.error e, st)
     | "push", [v] => (.ok (.ref "Array" a), st.setHeap a (.arr (xs ++ [v])))
+    -- 段階34: `<<`（`push` と同じ）・`first`・`last`・`empty?`・`include?`（`count(x)` と同じ比べ方）・`reverse`（新しい配列）・`join`
+    | "<<", [v] => (.ok (.ref "Array" a), st.setHeap a (.arr (xs ++ [v])))
+    | "first", [] => (.ok (xs.head?.getD .nil), st)
+    | "last", [] => (.ok (xs.getLast?.getD .nil), st)
+    | "empty?", [] => (.ok (.bool xs.isEmpty), st)
+    | "include?", [x] => liftE st ((countEqE mode x xs).map (fun n => .bool (decide (0 < n))))
+    | "reverse", [] => allocO "Array" (.arr xs.reverse) st
+    | "join", [] => liftE st (arrJoin xs "")
+    | "join", [.str sep] => liftE st (arrJoin xs sep)
     | "pop", [] =>
       match xs.getLast? with
       | some v => (.ok v, st.setHeap a (.arr xs.dropLast))
@@ -1588,6 +1680,14 @@ def allocName : String := "%alloc"
 /-- `obj.initialize(...)`（Ruby では private なので NoMethodError だが、メッセージの形を決めずに意味論の対象外にする）。 -/
 def initPrivate : Error := .outOfModel "calling initialize directly (it is private)"
 
+/-- 配列を作る String のメソッド（段階34）: `split`・`split(sep)`（sep は String）・`chars`。 -/
+def strAllocO (s : String) (f : String) (vs : List Value) (st : St) : Outcome Value :=
+  match f, vs with
+  | "split", [] => allocO "Array" (.arr ((strSplit s none).map .str)) st
+  | "split", [.str t] => allocO "Array" (.arr ((strSplit s (some t)).map .str)) st
+  | "chars", [] => allocO "Array" (.arr ((strChars s).map .str)) st
+  | f, vs => (.error (.outOfModel s!"String#{f} with {vs.length} argument(s) is not in the semantics"), st)
+
 /-- レシーバつきの呼び出し `v.f(vs)`。値オブジェクトならクラスのインスタンスメソッド `C#f` を、
 レシーバを1つ目の引数にして呼ぶ（`inv`）。それ以外は組み込みのメソッド（`evalSend`）。 -/
 def dispatchO (mode : IntMode) (inv : String → List Value → St → Outcome Value) (v : Value) (f : String)
@@ -1606,6 +1706,9 @@ def dispatchO (mode : IntMode) (inv : String → List Value → St → Outcome V
       if f = "call" then inv procCallName (v :: vs) st
       else (.error (.outOfModel s!"Proc#{f} is not in the semantics"), st)
     else if f = "initialize" then (.error initPrivate, st) else inv (methodKey c f) (v :: vs) st
+  | .str s =>
+    -- 段階34: 配列を作る String のメソッド（`split`・`chars`）。ほかは `evalSend`
+    if f = "split" ∨ f = "chars" then strAllocO s f vs st else liftE st (evalSend mode (.str s) f vs)
   | _ => liftE st (evalSend mode v f vs)
 
 /-- レシーバの値 `v` でメソッド `f` を呼ぶと、メソッド表のどの名前のメソッドを呼ぶか（ユーザー定義のクラスのオブジェクトのときだけ。
@@ -1626,8 +1729,14 @@ def userTarget : Value → String → Option String
     (f : String) (vs : List Value) (st : St) :
     dispatchO mode inv .nil f vs st = liftE st (evalSend mode .nil f vs) := rfl
 @[simp] theorem dispatchO_str (mode : IntMode) (inv : String → List Value → St → Outcome Value) (s : String)
-    (f : String) (vs : List Value) (st : St) :
-    dispatchO mode inv (.str s) f vs st = liftE st (evalSend mode (.str s) f vs) := rfl
+    (f : String) (vs : List Value) (st : St) (h1 : (f = "split") = False) (h2 : (f = "chars") = False) :
+    dispatchO mode inv (.str s) f vs st = liftE st (evalSend mode (.str s) f vs) := by
+  simp only [dispatchO, h1, h2, or_self, ite_false]
+/-- 配列を作る String のメソッド（段階34）。 -/
+theorem dispatchO_str_alloc (mode : IntMode) (inv : String → List Value → St → Outcome Value) (s : String)
+    (f : String) (vs : List Value) (st : St) (h : f = "split" ∨ f = "chars") :
+    dispatchO mode inv (.str s) f vs st = strAllocO s f vs st := by
+  simp only [dispatchO, h, ite_true]
 
 /-- `puts(vs)`。値オブジェクトを出力すると Ruby はアドレスを含む文字列（`#<C:0x...>`）を出すので、意味論の対象外（段階3）。
 段階20: Hash は `inspect` の文字列（`objToS?`）を1行として出す。

@@ -1,5 +1,6 @@
 import SpinelSem.DenoteProof
 import SpinelSem.SimpAttr
+import SpinelSem.StrLitSimp
 import SpinelSem.Correct
 
 namespace SpinelSem
@@ -81,9 +82,10 @@ theorem puts_run {vs : List Value} (h : vs.any Value.isObj = false) :
   putsO_of_noObj h st
 
 /-- レシーバが値オブジェクトでなければ、組み込みのメソッドの呼び出し（段階3）。 -/
-theorem dispatch_of_noObj (call : Callee) {v : Value} (h : v.isObj = false) (f : String) (vs : List Value) :
+theorem dispatch_of_noObj (call : Callee) {v : Value} (h : v.isObj = false) (f : String) (vs : List Value)
+    (h1 : (f = "split") = False := by simp) (h2 : (f = "chars") = False := by simp) :
     dispatch call v f vs c st = liftE st (evalSend c.mode v f vs) := by
-  cases v <;> first | rfl | simp at h
+  cases v <;> first | rfl | exact dispatchO_str _ _ _ _ _ _ h1 h2 | simp at h
 
 theorem dispatch_int (call : Callee) (n : Int) (f : String) (vs : List Value) :
     dispatch call (.int n) f vs c st = liftE st (evalSend c.mode (.int n) f vs) := rfl
@@ -91,8 +93,13 @@ theorem dispatch_bool (call : Callee) (b : Bool) (f : String) (vs : List Value) 
     dispatch call (.bool b) f vs c st = liftE st (evalSend c.mode (.bool b) f vs) := rfl
 theorem dispatch_nil (call : Callee) (f : String) (vs : List Value) :
     dispatch call .nil f vs c st = liftE st (evalSend c.mode .nil f vs) := rfl
-theorem dispatch_str (call : Callee) (s : String) (f : String) (vs : List Value) :
-    dispatch call (.str s) f vs c st = liftE st (evalSend c.mode (.str s) f vs) := rfl
+theorem dispatch_str (call : Callee) (s : String) (f : String) (vs : List Value)
+    (h1 : (f = "split") = False := by simp) (h2 : (f = "chars") = False := by simp) :
+    dispatch call (.str s) f vs c st = liftE st (evalSend c.mode (.str s) f vs) := dispatchO_str _ _ _ _ _ _ h1 h2
+/-- 配列を作る String のメソッド（`split`・`chars`。段階34）。 -/
+theorem dispatch_str_alloc (call : Callee) (s : String) (f : String) (vs : List Value)
+    (hf : f = "split" ∨ f = "chars" := by simp) :
+    dispatch call (.str s) f vs c st = strAllocO s f vs st := dispatchO_str_alloc _ _ _ _ _ _ hf
 
 /-- レシーバが値オブジェクトなら、クラスのメソッド `C#f` をレシーバを1つ目の引数にして呼ぶ（段階3）。 -/
 theorem dispatch_obj (call : Callee) (cls : String) (fs : List (String × Value)) {f : String}
