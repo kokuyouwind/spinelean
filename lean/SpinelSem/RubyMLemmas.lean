@@ -230,11 +230,21 @@ theorem table_call_pure {ms : Methods} {k : Nat} {f : String} {m : MethodDef} {v
   rw [table_call hf hl hb]
   cases st; cases st2; simp_all
 
-/-- 本体が例外で止まるなら、呼び出しも同じ例外で止まる。 -/
+/-- 本体が例外で止まるなら、呼び出しも同じ例外で止まる。段階12で、`return` でないこと（`he`。具体的な例外なら自動で示す）を
+前提に足した（`return v` で止まった本体は、呼び出しとしては値 v を返す。`table_call_ret`）。 -/
 theorem table_call_error {ms : Methods} {k : Nat} {f : String} {m : MethodDef} {vs : List Value} {c : Ctx}
     {st st2 : St} {e : Error} (hf : ms.find? f = some m) (hl : m.params.length = vs.length)
-    (hb : denote (table ms k) m.body c { st with env := m.params.zip vs } = (.error e, st2)) :
+    (hb : denote (table ms k) m.body c { st with env := m.params.zip vs } = (.error e, st2))
+    (he : ∀ v, e ≠ .ret v := by intro _ h; cases h) :
     table ms (k + 1) f vs c st = (.error e, st2) := by
+  rw [table_succ]
+  cases e <;> simp_all [invokeO, catchRetO]
+
+/-- 本体が `return v` で止まるなら、呼び出しは値 v を返し、ローカル変数は元に戻る（段階12）。 -/
+theorem table_call_ret {ms : Methods} {k : Nat} {f : String} {m : MethodDef} {vs : List Value} {c : Ctx}
+    {st st2 : St} {v : Value} (hf : ms.find? f = some m) (hl : m.params.length = vs.length)
+    (hb : denote (table ms k) m.body c { st with env := m.params.zip vs } = (.error (.ret v), st2)) :
+    table ms (k + 1) f vs c st = (.ok v, { st2 with env := st.env, frames := st.frames }) := by
   rw [table_succ]
   simp [invokeO, hf, hl, hb]
 

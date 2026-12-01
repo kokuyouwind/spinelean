@@ -97,6 +97,7 @@ partial def decodeExpr (j : Json) : Except String Expr := do
   | "block_given" => pure .blockGiven
   | "next" => pure (.next (← decodeExpr (← field j "value")))
   | "break" => pure (.brk (← decodeExpr (← field j "value")))
+  | "return" => pure (.ret (← decodeExpr (← field j "value")))
   | "call_block" =>
     pure (.callBlock (← str j "name") (← (← arr j "args").toList.mapM decodeExpr)
       (← (← arr j "params").toList.mapM (·.getStr?)) (← (← arr j "locals").toList.mapM (·.getStr?))
@@ -188,6 +189,7 @@ partial def encodeExpr : Expr → Json
   | .blockGiven => Json.mkObj [("t", "block_given")]
   | .next e => Json.mkObj [("t", "next"), ("value", encodeExpr e)]
   | .brk e => Json.mkObj [("t", "break"), ("value", encodeExpr e)]
+  | .ret e => Json.mkObj [("t", "return"), ("value", encodeExpr e)]
   | .callBlock f args ps ls body => Json.mkObj [("t", "call_block"), ("name", f),
       ("args", Json.arr (args.map encodeExpr).toArray), ("params", Json.arr (ps.map Json.str).toArray),
       ("locals", Json.arr (ls.map Json.str).toArray), ("body", encodeExpr body)]
@@ -272,6 +274,7 @@ partial def exprToLean : Expr → String
   | .blockGiven => ".blockGiven"
   | .next e => s!"(.next {exprToLean e})"
   | .brk e => s!"(.brk {exprToLean e})"
+  | .ret e => s!"(.ret {exprToLean e})"
   | .callBlock f args ps ls body =>
     s!"(.callBlock {leanStr f} [{", ".intercalate (args.map exprToLean)}] [{", ".intercalate (ps.map leanStr)}] [{", ".intercalate (ls.map leanStr)}] {exprToLean body})"
   | .cvar x => s!"(.cvar {leanStr x})"
@@ -338,6 +341,7 @@ partial def exprCode (lv : Nat) : Expr → Except String String
   | .blockGiven => pure "blockGivenM"
   | .next e => do pure s!"nextM {← liftCode lv e}"
   | .brk e => do pure s!"breakM {← liftCode lv e}"
+  | .ret e => do pure s!"returnM {← liftCode lv e}"
   | .callBlock f args ps ls body => do
     pure s!"callBlockM call {leanStr f} {← argsCode lv args} (blockM [{", ".intercalate (ps.map leanStr)}] [{", ".intercalate (ls.map leanStr)}] (do\n{← blockCode (lv + 1) body}{indent lv}))"
   | .cvar x => pure s!"cvar {leanStr x}"
@@ -590,3 +594,5 @@ def main (args : List String) : IO UInt32 := do
   -- ブロックか while の外まで出た next / break（BalasRuby のプログラムでは起きない。Prism が構文エラーにする）
   | some (.next _) | some (.brk _) | some (.brkOut _ _) =>
     IO.eprintln "spinel-sem: next/break outside a block or loop (LeanOutOfModel)"; return 3
+  -- メソッドの外まで出た return（harness/ast.rb はトップレベルの return を読まないので起きない）
+  | some (.ret _) => IO.eprintln "spinel-sem: return outside a method (LeanOutOfModel)"; return 3

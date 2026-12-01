@@ -186,6 +186,9 @@ def nextM (v : Value) : RubyM Value := RubyM.throw (.next v)
 /-- `break v`: いちばん内側のブロックを渡した呼び出し（か while）を値 v で終える。段階7 -/
 def breakM (v : Value) : RubyM Value := RubyM.throw (.brk v)
 
+/-- `return v`: いまのメソッドを値 v で終える（`invoke` が受け止める）。段階12 -/
+def returnM (v : Value) : RubyM Value := RubyM.throw (.ret v)
+
 /-- トップレベルのメソッドへのブロックつきの呼び出し `f(vs) { ... }`（呼び出し先 `call` に、`yield` で呼ばれる形のブロックを
 文脈の `blk` に入れて渡す）。段階7 -/
 def callBlockM (call : Callee) (f : String) (vs : List Value) (blk : Block) : RubyM Value := fun c st =>
@@ -267,6 +270,7 @@ def denote (call : Callee) : Expr → RubyM Value
   | .blockGiven => blockGivenM
   | .next e => do nextM (← denote call e)
   | .brk e => do breakM (← denote call e)
+  | .ret e => do returnM (← denote call e)
   | .callBlock f args ps ls body => do
     callBlockM call f (← denoteArgs call args) (blockM ps ls (denote call body))
   | .cvar x => cvar x

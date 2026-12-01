@@ -84,6 +84,7 @@ module Fuzz
   #   [:opassign, name, op, e]                 … 文 `name op= e`（段階10）
   #   [:incl, lo, hi, excl, e]                 … `((lo..hi).include?(e))`（段階11。case のパターンは Integer か [lo, hi, excl]）
   #   [:reach, a, b, excl, i, [文...]]          … 文 `(((a) % 4)..((b) % 4)).each do |i| ... end`（段階11）
+  #   [:ret, c, e]                             … メソッドの本体の文 `return (e) if c`（段階12）
   # メソッド: { name:, params: [..], ret: :int|:bool, rec:, body: [文..., 式] }
   # クラス: { name: "K", methods: [{ name:, params: ["p0"], ret: :int, rec: false, body: [文..., 式] }] }
   # プログラム: { methods: [...], klass: クラス or nil, stmts: [...] }
@@ -150,6 +151,7 @@ module Fuzz
       else
         body << expr(ret, @max_depth, ctx)
       end
+      insert_return(body, ret, ctx)
       me.merge(body:)
     end
 
@@ -171,9 +173,22 @@ module Fuzz
         end
         scope["v#{body.size - 1}"] = :int if body.last && body.last[0] == :assign
         body << expr(:int, @max_depth, ctx)
+        insert_return(body, :int, ctx)
         { name: "y#{j}", params: ["p0"], ret: :int, rec: false, body: }
       end
       { name: "K", methods: ms }
+    end
+
+    # 段階12: メソッドの本体の最後の式より前に、`return (e) if c` を1つ置く（e はメソッドの戻り値と同じ型）。
+    # 置いた位置より後で代入する変数は、まだ代入されていない（nil）ので、e と c には使わない
+    def insert_return(body, ret, ctx)
+      return unless chance(0.3)
+
+      pos = @rng.rand(0..(body.size - 1))
+      assigned = body[0...pos].filter_map { _1[1] if _1[0] == :assign }
+      scope = ctx[:scope].reject { |name, _| name.start_with?("v") && !assigned.include?(name) }
+      c2 = ctx.merge(scope:)
+      body.insert(pos, [:ret, expr(:bool, @max_depth - 1, c2), expr(ret, @max_depth - 1, c2)])
     end
 
     def has_yield?(e) = e.is_a?(Array) && (e[0] == :yield || e.any? { has_yield?(_1) })
@@ -463,6 +478,7 @@ module Fuzz
     when :puts then "#{indent}puts(#{render_expr(s[1])})"
     when :ifputs then "#{indent}if #{render_expr(s[1])}\n#{indent}  puts(#{render_expr(s[2])})\n#{indent}end"
     when :jump then "#{indent}#{s[1]}#{s[3] ? " (#{render_expr(s[3])})" : ''} if #{render_expr(s[2])}"
+    when :ret then "#{indent}return (#{render_expr(s[2])}) if #{render_expr(s[1])}"
     when :push then "#{indent}#{s[1]}.push(#{render_expr(s[2])})"
     when :each, :times
       recv = s[0] == :each ? s[1] : "(#{render_expr(s[1])} % 4)"

@@ -20,6 +20,7 @@ Proc にとらえられる変数（ヒープのセルに置くローカル変数
 リテラルを並べた `case/when` を足した（複合代入 `x += e` などは `harness/ast.rb` が `x = x + e` の形にして読む）。
 段階11（docs/decisions/2026-12-01-range-until.md）で Integer の Range（`a..b`・`a...b`）と `case` の範囲のパターンを足した
 （`until` は `harness/ast.rb` が `while !c` の形にして読む）。
+段階12（docs/decisions/2026-12-01-return.md）でメソッドからの `return` を足した。
 
 Ruby の演算子はすべてメソッド呼び出しだが、このサブセットでは組み込みの二項演算として扱う
 （ユーザーが Integer#+ などを再定義することはサブセットに含めない）。
@@ -139,6 +140,9 @@ inductive Expr where
   /-- 範囲 `lo..hi`（`excl = true` なら `lo...hi`）。lo、hi の順に評価する。両端が Integer の Range だけを扱う。段階11
   （docs/decisions/2026-12-01-range-until.md） -/
   | range : Expr → Expr → Bool → Expr
+  /-- `return e`（`return` だけなら `e = nil`）: いまのメソッドを値 e で終える。段階12（docs/decisions/2026-12-01-return.md）。
+  `yield` で呼ばれるブロックと proc の本体の中では意味論の対象外、lambda の本体の中では lambda の値になる -/
+  | ret : Expr → Expr
   deriving Repr, Inhabited
 
 /-- トップレベルで定義するメソッド。 -/

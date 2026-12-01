@@ -98,6 +98,8 @@ module Fuzz
       report: "reports/2026-11-29-constant-divisor-overflow-wraps.md" },
     { id: "call-args-right-to-left+const-divisor-wraps", transforms: %i[wrap_const_divisor rtl_calls],
       report: "（上の2つの組み合わせ）" },
+    { id: "blockless-yield-skips-args", transforms: %i[skip_blockless_yield_args],
+      report: "reports/2026-12-01-blockless-yield-skips-args.md" },
   ].freeze
 
   def explain_known_bug(prog, spinel)
@@ -112,6 +114,23 @@ module Fuzz
                          category: "Spinel のバグ（既知。下書き: #{bug[:report]}）", detail: "")
     end
     nil
+  end
+
+  # バグ4: ブロックなしでしか呼ばないメソッドの `yield` の値の型が決まらず、その値を `puts` の引数や演算に使うと
+  # Spinel がコンパイルを断るか、型の合わない C を出す（reports/2026-12-01-blockless-yield-untyped.md）。
+  # ブロックなしの呼び出し `k.yN(e)` をすべて `k.yN(e) { |__y| 0 }` に書き換えたプログラムを Spinel がコンパイルできるなら、
+  # このバグとみなす（書き換えたプログラムは実行結果を比べない。コンパイルできるかだけを見る）
+  def explain_compile_error(prog, dir, name)
+    p2 = map_prog(prog) { |e| e[0] == :kcall ? [:bcall, e[1], e[2], e[3], "__y", [[:int, 0]]] : e }
+    return nil if p2 == prog
+
+    src = File.join(dir, "#{name}-blocked.rb")
+    File.write(src, render(p2))
+    s2 = run_spinel(src, dir, timeout: TIMEOUT)
+    return nil if s2.exc.to_s.start_with?("SpinelCompileError")
+
+    Verdict.new(kind: :known, name: "spinel-bug:blockless-yield-untyped",
+                category: "Spinel のバグ（既知。下書き: reports/2026-12-01-blockless-yield-untyped.md）", detail: "")
   end
 
   # 書き換えでは再現できないが、評価順のバグ（バグ1）の変種らしいもの。
@@ -145,6 +164,7 @@ module Fuzz
     when :times then [:times, map_expr(s[1], &f), s[2], s[3].map { map_stmt(_1, &f) }]
     when :reach then [:reach, map_expr(s[1], &f), map_expr(s[2], &f), s[3], s[4], s[5].map { map_stmt(_1, &f) }]
     when :jump then [:jump, s[1], map_expr(s[2], &f), s[3] && map_expr(s[3], &f)]
+    when :ret then [:ret, map_expr(s[1], &f), map_expr(s[2], &f)]
     when :opassign then [:opassign, s[1], s[2], map_expr(s[3], &f)]
     else map_expr(s, &f)
     end
@@ -203,6 +223,16 @@ module Fuzz
     end
   end
 
+  # バグ5: ブロックなしで呼ばれたメソッドの `yield(e)` は、e を評価せずに LocalJumpError になる
+  #   yield(e)  →  (if block_given? then yield(e) else yield(0) end)
+  def skip_blockless_yield_args(prog)
+    map_prog(prog) do |e|
+      next e unless e[0] == :yield && e[1] != [:int, 0]
+
+      [:if, [:block_given], e, [:yield, [:int, 0]]]
+    end
+  end
+
   def wrap64(x) = ((x + 2**63) % 2**64) - 2**63
 
   def fold_wrapping(e)
@@ -255,6 +285,7 @@ module Fuzz
     when :kcall then json_send({ t: "var", name: e[1] }, e[2], e[3].map { json_expr(_1) })
     when :jump
       { t: "if", cond: json_expr(e[2]), then: { t: e[1], value: e[3] ? json_expr(e[3]) : { t: "nil" } }, else: { t: "nil" } }
+    when :ret then { t: "if", cond: json_expr(e[1]), then: { t: "return", value: json_expr(e[2]) }, else: { t: "nil" } }
     when :map then json_block({ t: "var", name: e[1] }, "map", [], e[2], json_expr(e[3]))
     when :each then json_block({ t: "var", name: e[1] }, "each", [], e[2], json_seq(e[3]))
     when :times
@@ -320,6 +351,7 @@ module Fuzz
     v = classify(r)
     v = explain_known_bug(prog, r[:spinel]) || v if v.kind == :finding && r[:spinel].to_h != r[:lean_spinel].to_h
     v = order_like(r) || v if v.kind == :finding
+    v = explain_compile_error(prog, dir, name) || v if v.name == "spinel-compile-error"
     [r, v, src]
   end
 
@@ -413,6 +445,7 @@ module Fuzz
         when :jump
           walk.(-> { stmts[i][2] }, ->(v) { stmts[i][2] = v }, env)
           walk.(-> { stmts[i][3] }, ->(v) { stmts[i][3] = v }, env) if s[3]
+        when :ret then (1..2).each { |j| walk.(-> { stmts[i][j] }, ->(v) { stmts[i][j] = v }, env) }
         else walk.(-> { stmts[i] }, ->(v) { stmts[i] = v }, env)
         end
       end

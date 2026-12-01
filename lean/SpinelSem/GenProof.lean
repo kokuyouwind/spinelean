@@ -117,6 +117,7 @@ theorem GExpr.eval_toExpr :
     have hlen' : md.params.length = (vs.map Value.int).length := by simp [hlen]
     simp only [hlen', ↓reduceIte]
     rw [hNb j (by omega)]
+    rfl
 
 theorem GCond.eval_toExpr :
     (c : GCond) → (v : Bool) →
@@ -198,6 +199,7 @@ theorem GenFn.runProgram_correct (f : GenFn) (hwf : f.WF) (m : IntMode) (xs : Li
     simp only [hlen', ↓reduceIte]
     have hz : f.codegen.params = f.params := rfl
     rw [hz, hNb j (by omega)]
+    rfl
   obtain ⟨Np, hNp⟩ := evalArgs_of_forall2 m [f.codegen] st0 (.cons hcall .nil)
   refine ⟨Np + 1, fun fuel hf => ?_⟩
   obtain ⟨j, rfl⟩ : ∃ j, fuel = j + 1 := ⟨fuel - 1, by omega⟩

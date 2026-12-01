@@ -258,6 +258,7 @@ theorem RecFn.eval_body (f : RecFn) (hwf : f.WF) (m : IntMode) (ms : Methods)
         have hz : ({ st' with env := f.codegen.params.zip (Value.int (k : Int) :: as.map Value.int) } : St) =
             { st' with env := f.bodyEnv k as } := by simp [RecFn.codegen, RecFn.bodyEnv]
         rw [hz, hNr j (by omega)]
+        rfl
       obtain ⟨Ns, hNs⟩ := IExpr.eval_toExpr m ms st' (f.env (k + 1) xs) r f.recCall f.step v
         (fun x hx => hρ x (hvars x (by simp [hx]))) (fun _ => hrec) hv
       have hne : decide ((k : Int) + 1 = 0) = false := by simp; omega
@@ -298,6 +299,7 @@ theorem RecFn.runProgram_correct (f : RecFn) (hwf : f.WF) (m : IntMode) (n : Nat
     have hz : ({ st0 with env := f.codegen.params.zip (((n : Int) :: xs).map Value.int) } : St) =
         { st0 with env := f.bodyEnv n xs } := by simp [RecFn.codegen, RecFn.bodyEnv]
     rw [hz, hNb j (by omega)]
+    rfl
   obtain ⟨Np, hNp⟩ := evalArgs_of_forall2 m [f.codegen] st0 (.cons hcall .nil)
   simp only [List.map_cons] at hNp
   refine ⟨Np + 1, fun fuel hf => ?_⟩

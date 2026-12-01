@@ -244,6 +244,7 @@ theorem RecFn.recCall_evals (f : RecFn) (hwf : f.WF) (m : IntMode) (ms : Methods
   have hz : ({ st with env := f.codegen.params.zip (Value.int (k : Int) :: as.map Value.int) } : St) =
       { st with env := f.bodyEnv k as } := by simp [RecFn.codegen, RecFn.bodyEnv]
   rw [hz, hNr j (by omega)]
+  rfl
 
 /-- 生成した本体の条件 `n == 0` の評価。 -/
 theorem RecFn.cond_evals (f : RecFn) (m : IntMode) (ms : Methods) (n : Nat) (xs : List Int)
@@ -317,6 +318,7 @@ theorem RecFn.runProgram_correctL (f : RecFn) (hwf : f.WF) (m : IntMode) (n : Na
     have hz : ({ st0 with env := f.codegen.params.zip (((n : Int) :: xs).map Value.int) } : St) =
         { st0 with env := f.bodyEnv n xs } := by simp [RecFn.codegen, RecFn.bodyEnv]
     rw [hz, hNb j (by omega)]
+    rfl
   obtain ⟨Np, hNp⟩ := evalArgs_of_forall2 m [f.codegen] st0 (.cons hcall .nil)
   simp only [List.map_cons] at hNp
   refine ⟨Np + 1, fun fuel hf => ?_⟩

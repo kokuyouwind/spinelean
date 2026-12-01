@@ -39,6 +39,7 @@ TARGETS = {
   "tests/programs/angle.rb" => "Angle",
   "tests/programs/calendar.rb" => "Calendar",
   "tests/programs/grades.rb" => "Grades",
+  "tests/programs/early_return.rb" => "EarlyReturn",
 }.freeze
 
 check = ARGV.delete("--check")
