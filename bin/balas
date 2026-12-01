@@ -4,7 +4,8 @@
 # BalasRuby のコマンド（段階22。docs/decisions/2026-12-01-balas-cli.md。
 # 段階23 で対象外の知らせ方を足した。docs/decisions/2026-12-01-balas-out-of-model.md。
 # 段階24 で止まった場所をメソッドやブロックの中まで知らせるようにした。docs/decisions/2026-12-01-balas-locate.md。
-# 段階25 で既存の定理を Specs/ にそろえ、specs を足した。docs/decisions/2026-12-01-balas-specs.md）
+# 段階25 で既存の定理を Specs/ にそろえ、specs を足した。docs/decisions/2026-12-01-balas-specs.md。
+# 段階26 で add が重い証明を上限つきで確かめ、--by-spec を足した。docs/decisions/2026-12-01-balas-by-spec.md）
 #
 #   bin/balas check FILE.rb            BalasRuby として読めるか（読めないところを行番号つきで出す）と、
 #                                      意味論で両モードの挙動が定まるか（対象外・fuel 切れなら理由と止まった行）
@@ -14,11 +15,18 @@
 #                                      lean/SpinelSem/FromRuby/<Module>.lean を生成し、
 #                                      ファイル全体の出力の定理を lean/SpinelSem/Specs/<Module>.lean に書いて、
 #                                      lean/Checks.lean に #print axioms を足し、Lean で確かめる
-#   bin/balas spec FILE.rb Module      add のうち、全体の出力の定理を stdout に出すだけ（何も書き込まない）
-#                                      （harness/targets.txt の3列目が output-by-spec の対象は、全体の出力の主張 ProgramOutput だけを作る）
+#                                      Lean で確かめるときはメモリと時間に上限をつけ（BALAS_LEAN_MEMORY MB・BALAS_LEAN_TIMEOUT 秒）、
+#                                      decide +kernel が重すぎて止まったら変更を元に戻して --by-spec を案内する（段階26）
+#   bin/balas add FILE.rb Module --by-spec
+#                                      全体の出力の主張（ProgramOutput）だけを作り、harness/targets.txt の3列目に output-by-spec と書く。
+#                                      証明（theorem program_output : ProgramOutput）はメソッドの仕様から手で書く
+#   bin/balas spec FILE.rb Module [--by-spec]
+#                                      add のうち、全体の出力の定理を stdout に出すだけ（何も書き込まない）
+#                                      （--by-spec か harness/targets.txt の3列目が output-by-spec なら、全体の出力の主張だけを作る）
 #   bin/balas specs [--update]         harness/targets.txt の対象ごとに、Specs/<Module>.lean の生成部分（「メソッドの仕様」の
-#                                      見出しより上）が今の Ruby のファイルから作ったものと一致するか確かめる。
-#                                      --update なら生成部分を作り直す（足した import と見出しの下の手で書いた部分は残す）
+#                                      見出しより上）が今の Ruby のファイルから作ったものと一致するか、output-by-spec の対象に手で書く定理が
+#                                      あるか、lean/Checks.lean に import と #print axioms があるかを確かめる。
+#                                      --update なら生成部分を作り直し（足した import と見出しの下の手で書いた部分は残す）、Checks.lean に足りない行を足す
 #
 # 環境変数 CRUBY・SPINEL が要る（harness/runners.rb と同じ）。run・add の前に `cd lean && lake build` しておく。
 # このコマンド自体は証明の外の道具。定理の正しさは Lean が確かめる（add の最後の手順）。
@@ -238,18 +246,37 @@ module Balas
     end
     path = rel(file)
     proof = ->(f) { "program_output_of_run (F := #{f}) (by decide +kernel) (by simp)" }
+    same = fs && rc == rs
+    # output-by-spec で作る主張（def の名前・手で証明する定理の名前）。両モードで同じなら1つ、違えば CRuby モードと Spinel モードに分ける
+    claims =
+      if same then [%w[ProgramOutput program_output]]
+      else [%w[ProgramOutputCruby program_output_cruby], *(fs ? [%w[ProgramOutputSpinel program_output_spinel]] : [])]
+      end
+    claim = lambda do |name, thm, what, stmt|
+      <<~LEAN
+        /-- **#{path} 全体の出力**（#{what}）の主張。
+        評価器で計算すると重いので（harness/targets.txt の `#{BY_SPEC}`）、証明（`#{thm} : #{name}`）は
+        下の「#{SPEC_MARK}」でメソッドの仕様から書く。 -/
+        def #{name} : Prop :=
+          #{stmt}
+      LEAN
+    end
     thms =
-      if by_spec
-        die "#{path}: output-by-spec は両モードで出力が同じプログラムにだけ使えます" unless fs && rc == rs
-        <<~LEAN
-          /-- **#{path} 全体の出力**（CRuby モードと Spinel モードで同じ）の主張。
-          評価器で計算すると重いので（harness/targets.txt の `#{BY_SPEC}`）、証明（`program_output : ProgramOutput`）は
-          下の「#{SPEC_MARK}」でメソッドの仕様から書く。 -/
-          def ProgramOutput : Prop :=
-            ∀ m : IntMode, ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel #{mod}.program =
-              #{rc}
-        LEAN
-      elsif fs && rc == rs
+      if by_spec && same
+        claim.("ProgramOutput", "program_output", "CRuby モードと Spinel モードで同じ",
+               "∀ m : IntMode, ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel #{mod}.program =\n    #{rc}")
+      elsif by_spec
+        cr = claim.("ProgramOutputCruby", "program_output_cruby", "CRuby モード",
+                    "∃ N, ∀ fuel, N ≤ fuel → runProgram .cruby fuel #{mod}.program =\n    #{rc}")
+        sp =
+          if fs
+            "\n" + claim.("ProgramOutputSpinel", "program_output_spinel", "Spinel モード。CRuby モードと違う",
+                          "∃ N, ∀ fuel, N ≤ fuel → runProgram .spinel fuel #{mod}.program =\n    #{rs}")
+          else
+            "\n-- Spinel モードでは意味論の対象外なので、全体の出力の主張は CRuby モードだけ（#{rs}）\n"
+          end
+        cr + sp
+      elsif same
         <<~LEAN
           /-- **#{path} 全体の出力**（CRuby モードと Spinel モードで同じ） -/
           theorem program_output (m : IntMode) :
@@ -282,10 +309,10 @@ module Balas
           end
         cr + sp
       end
-    names = fs && rc == rs ? ["program_output"] : ["program_output_cruby", *(fs ? ["program_output_spinel"] : [])]
+    names = claims.map(&:last)
     head =
       if by_spec
-        "ファイル全体の出力の主張（`ProgramOutput`）だけを作り、証明は手で書く。"
+        "ファイル全体の出力の主張（#{claims.map { "`#{_1.first}`" }.join('・')}）だけを作り、証明は手で書く。"
       else
         "ファイル全体の出力の定理（#{names.map { "`#{_1}`" }.join('・')}）は、\n" \
           "意味論の評価器を決めた fuel で `decide +kernel` で計算して証明する。"
@@ -316,15 +343,41 @@ module Balas
 
       end SpinelSem.Specs.#{mod}
     LEAN
-    [src, names.map { "SpinelSem.Specs.#{mod}.#{_1}" }]
+    [src, names.map { "SpinelSem.Specs.#{mod}.#{_1}" }, claims]
   end
 
-  def spec(file, mod)
+  def spec(file, mod, by_spec: false)
     opts = read_targets.find { |p, m, _| p == rel(file) && m == mod }&.last || []
-    print spec_source(file, module_name!(mod), by_spec: opts.include?(BY_SPEC))[0]
+    print spec_source(file, module_name!(mod), by_spec: by_spec || opts.include?(BY_SPEC))[0]
   end
 
-  def add(file, mod)
+  # add が Lean で確かめるときの上限（環境変数で変えられる）。decide +kernel が重すぎるときに、
+  # 機械のメモリを使い切ったり何十分も待たせたりせずに output-by-spec を案内するため（段階26）
+  LEAN_MEMORY = Integer(ENV.fetch("BALAS_LEAN_MEMORY", "4096")) # MB（lean -M）
+  LEAN_TIMEOUT = Integer(ENV.fetch("BALAS_LEAN_TIMEOUT", "300")) # 秒
+
+  # Lean の出力のうち、証明が重すぎて止まったことを表すもの
+  HEAVY = ["excessive memory consumption", "deterministic timeout", "maximum recursion depth", "out of memory"].freeze
+
+  # Specs/<Module>.lean を上限つきで Lean にかける。[:ok | :heavy | :error, Lean の出力]
+  def lean_check(spec_file, mod)
+    lean_dir = File.join(ROOT, "lean")
+    deps = ["SpinelSem.SpecSupport", "SpinelSem.FromRuby.#{mod}"]
+    out, st = Open3.capture2e("lake", "build", "-q", "--log-level=error", *deps, chdir: lean_dir)
+    return [:error, out] unless st.success?
+
+    out, st = Open3.capture2e("timeout", "-k", "5", LEAN_TIMEOUT.to_s, "lake", "env", "lean", "-M", LEAN_MEMORY.to_s,
+                              rel(spec_file).delete_prefix("lean/"), chdir: lean_dir)
+    return [:ok, out] if st.success?
+    return [:heavy, "#{LEAN_TIMEOUT} 秒で終わりませんでした"] if [124, 137].include?(st.exitstatus)
+    return [:heavy, out] if HEAVY.any? { out.include?(_1) }
+
+    [:error, out]
+  end
+
+  # add: 定理の対象に登録する。by_spec なら全体の出力の主張だけを作る（harness/targets.txt の3列目に output-by-spec）。
+  # 途中で失敗したら、書き換えたファイル（targets.txt・FromRuby・Specs・Checks.lean）を元に戻す
+  def add(file, mod, by_spec: false)
     module_name!(mod)
     read_program(file)
     path = rel(file)
@@ -339,33 +392,76 @@ module Balas
     spec_file = File.join(SPECS_DIR, "#{mod}.lean")
     die "#{rel(spec_file)} がもうあります（全体の出力の定理だけ見たいなら bin/balas spec）" if File.exist?(spec_file)
 
-    # 1. 定理の対象に登録して、意味論の AST を生成する（make ruby-lean が一致を検査する）
-    File.open(TARGETS_FILE, "a") { _1.puts "#{path} #{mod}" } unless targets.key?(path)
-    system(CRUBY, File.join(ROOT, "harness", "ruby_to_lean.rb"), path, exception: true)
+    # 1. 全体の出力の定理（意味論で実行するだけで、まだ何も書き込まない。対象外などで止まっても後片付けは要らない）
+    src, names, claims = spec_source(file, mod, by_spec:)
 
-    # 2. 全体の出力の定理
-    src, names = spec_source(file, mod)
-    FileUtils.mkdir_p(SPECS_DIR)
-    File.write(spec_file, src)
-    puts "balas: wrote #{rel(spec_file)}"
+    from_ruby = File.join(ROOT, "lean", "SpinelSem", "FromRuby", "#{mod}.lean")
+    saved = { TARGETS_FILE => File.read(TARGETS_FILE), CHECKS => File.read(CHECKS),
+              from_ruby => (File.read(from_ruby) if File.exist?(from_ruby)), spec_file => nil }
+    restore = lambda do
+      saved.each { |f, text| text ? File.write(f, text) : FileUtils.rm_f(f) }
+    end
+    begin
+      # 2. 定理の対象に登録して、意味論の AST を生成する（make ruby-lean が一致を検査する）
+      targets_text = File.read(TARGETS_FILE).sub(/^#{Regexp.escape(path)} .*\n/, "")
+      File.write(TARGETS_FILE, targets_text + "#{path} #{mod}#{by_spec ? " #{BY_SPEC}" : ''}\n")
+      system(CRUBY, File.join(ROOT, "harness", "ruby_to_lean.rb"), path, exception: true)
+      FileUtils.mkdir_p(SPECS_DIR)
+      File.write(spec_file, src)
+      puts "balas: wrote #{rel(spec_file)}"
 
-    # 3. Checks.lean に import と #print axioms を足す
-    checks = File.read(CHECKS)
+      # 3. Checks.lean に import と #print axioms を足す（output-by-spec は定理を手で書いてから足す）
+      File.write(CHECKS, checks_with(File.read(CHECKS), mod, by_spec ? [] : names))
+      puts "balas: updated lean/Checks.lean"
+
+      # 4. Lean で確かめる（上限つき）
+      puts "balas: Lean で確かめています（上限 #{LEAN_MEMORY} MB・#{LEAN_TIMEOUT} 秒）"
+      res, out = lean_check(spec_file, mod)
+    rescue StandardError, Interrupt
+      restore.()
+      raise
+    end
+    case res
+    when :ok
+      if by_spec
+        puts "balas: #{path} の全体の出力の主張（#{claims.map(&:first).join(', ')}）を作りました"
+        puts "  次に #{rel(spec_file)} の「#{SPEC_MARK}」の下に、メソッドの仕様と"
+        claims.each { |c, t| puts "    theorem #{t} : #{c}" }
+        puts "  を書き、lean/Checks.lean に #print axioms を足してください（bin/balas specs が確かめます。書くまで make check は通りません）"
+      else
+        puts "balas: #{path} の全体の出力の定理を証明しました（#{names.join(', ')}）"
+      end
+    when :heavy
+      restore.()
+      keep = File.join(BUILD, "#{mod}.lean")
+      FileUtils.mkdir_p(BUILD)
+      File.write(keep, src)
+      warn "balas: 全体の出力の定理を decide +kernel で証明しようとしましたが、重すぎて止まりました: #{out.lines.grep(/error|秒/).first.to_s.strip}"
+      warn "  変更は元に戻しました（作った定理は #{rel(keep)} に残しています）"
+      warn "  意味論で計算した出力を Lean のカーネルでもう一度計算するので、呼び出しやループの回数が多いと重くなります。次のどちらかを選べます:"
+      warn "  - 主張だけを作り、証明はメソッドの仕様から手で書く: bin/balas add #{path} #{mod} --by-spec"
+      warn "    （書き方の例は lean/SpinelSem/Specs/Fib.lean の program_output）"
+      warn "  - 上限を上げて試す: BALAS_LEAN_MEMORY=<MB> BALAS_LEAN_TIMEOUT=<秒> bin/balas add #{path} #{mod}"
+      exit 1
+    else
+      restore.()
+      keep = File.join(BUILD, "#{mod}.lean")
+      FileUtils.mkdir_p(BUILD)
+      File.write(keep, src)
+      warn out
+      die "Lean の証明が通りませんでした。変更は元に戻しました（作った定理は #{rel(keep)} に残しています）"
+    end
+  end
+
+  # Checks.lean に Specs/<Module> の import と、names の #print axioms を足したもの
+  def checks_with(checks, mod, names)
     imp = "import SpinelSem.Specs.#{mod}\n"
     unless checks.include?(imp)
       last_import = checks.lines.rindex { _1.start_with?("import ") }
-      lines = checks.lines.insert(last_import + 1, imp)
-      checks = lines.join
+      checks = checks.lines.insert(last_import + 1, imp).join
     end
     names.each { |n| checks += "#print axioms #{n}\n" unless checks.include?("#print axioms #{n}\n") }
-    File.write(CHECKS, checks)
-    puts "balas: updated lean/Checks.lean"
-
-    # 4. Lean で確かめる
-    puts "balas: Lean で確かめています（lake build SpinelSem.Specs.#{mod}）"
-    ok = system("lake", "build", "-q", "--log-level=error", "SpinelSem.Specs.#{mod}", chdir: File.join(ROOT, "lean"))
-    die "Lean の証明が通りませんでした。#{rel(spec_file)} を見てください" unless ok
-    puts "balas: #{path} の全体の出力の定理を証明しました（#{names.join(', ')}）"
+    checks
   end
 
   def read_targets
@@ -383,14 +479,16 @@ module Balas
     [imports, rest[0..i].join, rest[(i + 1)..].join]
   end
 
-  # 対象ごとに、Specs/<Module>.lean があり、生成部分が今の Ruby のファイルから作ったものと一致するかを確かめる。
-  # update なら、生成部分を作り直し、足した import と手で書いた部分はそのまま残す
+  # 対象ごとに、Specs/<Module>.lean があり、生成部分が今の Ruby のファイルから作ったものと一致するか、
+  # output-by-spec なら手で書く定理があるか、lean/Checks.lean に import と #print axioms があるかを確かめる。
+  # update なら、生成部分を作り直し（足した import と手で書いた部分はそのまま残す）、Checks.lean に足りない行を足す
   def specs(update: false)
     bad = []
+    checks = File.read(CHECKS)
     read_targets.each do |path, mod, opts|
       spec_file = File.join(SPECS_DIR, "#{mod}.lean")
       by_spec = opts.include?(BY_SPEC)
-      gen, = spec_source(File.join(ROOT, path), mod, by_spec:, quiet: true)
+      gen, names, claims = spec_source(File.join(ROOT, path), mod, by_spec:, quiet: true)
       g_imports, g_body, = split_spec(gen, mod)
       unless File.exist?(spec_file)
         bad << "#{rel(spec_file)} がありません（bin/balas add #{path} #{mod} で作れます）"
@@ -402,9 +500,20 @@ module Balas
         next
       end
       imports, body, hand = parts
-      if by_spec && !hand.include?("theorem program_output : ProgramOutput")
-        bad << "#{rel(spec_file)} に theorem program_output : ProgramOutput がありません（#{BY_SPEC} の対象）"
-        next
+      proved = names
+      if by_spec
+        missing = claims.reject { |c, t| hand.include?("theorem #{t} : #{c}") }
+        missing.each { |c, t| bad << "#{rel(spec_file)} に theorem #{t} : #{c} がありません（#{BY_SPEC} の対象。手で証明を書きます）" }
+        proved = names.reject { |n| missing.any? { |_, t| n.end_with?(".#{t}") } }
+      end
+      want = checks_with(checks, mod, proved)
+      if want != checks
+        if update
+          checks = want
+          puts "balas: lean/Checks.lean に #{mod} の import か #print axioms を足しました"
+        else
+          bad << "lean/Checks.lean に #{mod} の import か #print axioms（#{proved.join(', ')}）がありません（bin/balas specs --update で足せます）"
+        end
       end
       next if body == g_body && (g_imports - imports).empty?
 
@@ -415,6 +524,7 @@ module Balas
         bad << "#{rel(spec_file)} の生成部分が #{path} から作ったものと違います（bin/balas specs --update で作り直せます）"
       end
     end
+    File.write(CHECKS, checks) if update && checks != File.read(CHECKS)
     bad.each { warn "balas: #{_1}" }
     exit 1 unless bad.empty?
     puts "balas: Specs/ は #{read_targets.size} 件の対象とそろっています"
@@ -424,21 +534,22 @@ module Balas
     usage: bin/balas check FILE.rb
            bin/balas run FILE.rb
            bin/balas lean FILE.rb [Module]
-           bin/balas add FILE.rb Module
-           bin/balas spec FILE.rb Module
+           bin/balas add FILE.rb Module [--by-spec]
+           bin/balas spec FILE.rb Module [--by-spec]
            bin/balas specs [--update]
   TXT
 
   def main(argv)
+    by_spec = !argv.delete("--by-spec").nil?
     cmd, file, mod = argv
     case [cmd, argv.size]
-    in ["check", 2] then check(file)
-    in ["run", 2] then run_all(file)
-    in ["lean", 2 | 3] then print lean_src(file, module_name!(mod || "Program"))
-    in ["add", 3] then add(file, mod)
-    in ["spec", 3] then spec(file, mod)
-    in ["specs", 1] then specs
-    in ["specs", 2] if file == "--update" then specs(update: true)
+    in ["check", 2] if !by_spec then check(file)
+    in ["run", 2] if !by_spec then run_all(file)
+    in ["lean", 2 | 3] if !by_spec then print lean_src(file, module_name!(mod || "Program"))
+    in ["add", 3] then add(file, mod, by_spec:)
+    in ["spec", 3] then spec(file, mod, by_spec:)
+    in ["specs", 1] if !by_spec then specs
+    in ["specs", 2] if !by_spec && file == "--update" then specs(update: true)
     else
       warn USAGE
       exit 2

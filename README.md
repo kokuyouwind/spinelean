@@ -14,7 +14,8 @@ bin/balas check tests/programs/sieve.rb        # BalasRuby として読めるか
 bin/balas run   tests/programs/sieve.rb        # CRuby・Spinel・意味論（CRuby / Spinel モード）で実行して比べる
 bin/balas lean  tests/programs/sieve.rb Sieve  # 意味論の AST と、読める Lean のコード（RubyM）を表示する
 bin/balas add   tests/programs/sieve.rb Sieve  # 定理の対象に登録し、ファイル全体の出力の定理を証明する
-bin/balas spec  tests/programs/sieve.rb Sieve  # add が書く定理を表示するだけ
+bin/balas add   tests/balas_add/heavy_fib.rb HeavyFib --by-spec  # 全体の出力の主張だけを作る（証明は手で書く）
+bin/balas spec  tests/programs/sieve.rb Sieve  # add が書く定理を表示するだけ（--by-spec も付けられる）
 bin/balas specs [--update]                     # 全対象の Specs/<Module>.lean の生成部分が Ruby ファイルとそろっているか（--update で作り直す）
 ```
 
@@ -24,7 +25,26 @@ bin/balas specs [--update]                     # 全対象の Specs/<Module>.lea
    `Sieve.Code.«m»`、それが評価器と一致する定理 `Sieve.Code.«m_eq»`）を生成する
 2. 意味論でファイルを実行し、ファイル全体の出力の定理 `SpinelSem.Specs.Sieve.program_output` を
    `lean/SpinelSem/Specs/Sieve.lean` に書く（CRuby モードと Spinel モードで結果が違えば別々の定理、Spinel モードで対象外なら CRuby モードだけ）
-3. `lean/Checks.lean` に `#print axioms` を足し、`lake build` で証明が通ることを確かめる
+3. `lean/Checks.lean` に `#print axioms` を足し、Lean で証明が通ることを確かめる。メモリと時間に上限をつけて確かめ
+   （`BALAS_LEAN_MEMORY` MB・`BALAS_LEAN_TIMEOUT` 秒、既定は 4096 と 300）、通らなければ 1〜3 の変更を元に戻す
+
+全体の出力の定理は、意味論で計算した出力を Lean のカーネルで `decide +kernel` でもう一度計算して証明するので、
+呼び出しやループの回数が多いと重い（fib.rb の `fib(20)` は約 2 万回の呼び出しで、カーネルがメモリ不足で止まる）。
+上限で止まったら `add` は変更を元に戻し、`--by-spec` を案内する（段階26）。
+
+```
+$ bin/balas add tests/balas_add/heavy_fib.rb HeavyFib
+...
+balas: 全体の出力の定理を decide +kernel で証明しようとしましたが、重すぎて止まりました: ...: error: (kernel) excessive memory consumption detected
+  変更は元に戻しました（作った定理は build/balas/HeavyFib.lean に残しています）
+  ...
+  - 主張だけを作り、証明はメソッドの仕様から手で書く: bin/balas add tests/balas_add/heavy_fib.rb HeavyFib --by-spec
+  - 上限を上げて試す: BALAS_LEAN_MEMORY=<MB> BALAS_LEAN_TIMEOUT=<秒> bin/balas add tests/balas_add/heavy_fib.rb HeavyFib
+```
+
+`--by-spec` は全体の出力の主張（両モードで同じなら `ProgramOutput`、違えば `ProgramOutputCruby`・`ProgramOutputSpinel`）だけを作り、
+`harness/targets.txt` の3列目に `output-by-spec` と書く。証明（`theorem program_output : ProgramOutput` など）は見出しの下に手で書き、
+書いたら `bin/balas specs --update` で `lean/Checks.lean` に `#print axioms` を足す（書くまで `bin/balas specs` と `make check` は通らない）。
 
 `check`・`run`・`add` は、意味論が挙動を定めないとき（意味論の対象外・fuel 切れ）に、その理由と止まった場所を出す。
 メソッドやブロックの中で止まったら、その行と、そこまでの呼び出しの並びを出す（段階24。`harness/locate.rb`）。
@@ -53,8 +73,7 @@ balas: tests/balas/nested_out_of_model.rb は BalasRuby として読めます
 見出しの下に書き足す。`harness/targets.txt` の全 33 対象に `Specs/<Module>.lean` があり、書き方の例は
 `lean/SpinelSem/Specs/Fib.lean`（fib）や `lean/SpinelSem/Specs/ShowTable.lean`。
 Ruby のファイルを書き換えて出力が変わったら `bin/balas specs --update` で見出しより上（全体の出力の定理）を作り直す
-（見出しの下と、足した import は残る）。全体の出力を評価器で計算すると重いもの（fib.rb の `fib(20)`）は、
-`harness/targets.txt` の3列目に `output-by-spec` と書くと主張（`ProgramOutput`）だけが生成され、証明はメソッドの仕様から手で書く。
+（見出しの下と、足した import は残る）。`bin/balas specs` は `lean/Checks.lean` に各対象の import と `#print axioms` があることも確かめる。
 
 ## 検査
 
