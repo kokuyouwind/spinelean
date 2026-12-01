@@ -1,0 +1,96 @@
+# はじめての BalasRuby
+
+BalasRuby は、CRuby と Spinel の両方で動く Ruby のサブセット。BalasRuby で書いた Ruby のファイルについて、
+「このファイルを実行すると、こう出力する」という定理と、メソッドごとの仕様の定理を Lean で証明できる。
+この文書は、ふつうに書いた Ruby を BalasRuby に通すまでの手引き（段階33）。仕様の証明の書き方は
+[balas-spec-guide.md](balas-spec-guide.md)、何が証明済みで何を信頼しているかは [trust-boundary.md](trust-boundary.md)。
+
+## 1. 流れ
+
+```sh
+cd lean && lake build && cd ..                 # 最初に1回
+bin/balas check my.rb                          # BalasRuby として読めるか・意味論で挙動が定まるか
+bin/balas run   my.rb                          # CRuby・Spinel・意味論で実行して比べる
+bin/balas add   my.rb MyProg                   # 定理の対象にして、全体の出力の定理を証明する
+bin/balas add   my.rb MyProg --by-spec         # 計算が重いとき。主張とひな形だけを作り、仕様の証明を手で書く
+```
+
+`check` は、BalasRuby の外のところを**まとめて**、行と説明と書き換えの案つきで出す（段階33）。
+
+```
+$ bin/balas check tests/balas/many_problems.rb
+balas: tests/balas/many_problems.rb は BalasRuby の外です（7 か所）
+  2 行目: 定数（`LIMIT = 10` など）はまだありません
+       2 | LIMIT = 10
+         → 値を返すメソッド（`def limit` の本体に `10`）にするか、ローカル変数にしてください
+  ...
+  19 行目: 組み込みメソッド `<<` は BalasRuby にありません
+      19 | xs << fib(10)
+         → 配列の末尾に足すのは `xs.push(v)` で書けます（String の `<<` はありません。`s = s + t` で書けます）
+```
+
+1つの文の中に読めないところが2つあれば、先に見つかった1つだけを出す。直して `check` をもう一度流す。
+
+## 2. 書けるもの（おおまかに）
+
+細かい対応は「Ruby の文法と Lean での意味」の対応表（Artifact）と `docs/decisions/` を見る。
+
+- **値**: Integer（CRuby は多倍長、Spinel は int64）、Float、String（ASCII）、`true` / `false` / `nil`、Array、Hash、Range（`a..b`・`a...b`）
+- **式と文**: ローカル変数、複合代入（`+=` など、`||=`）、`if` / `unless` / `elsif` / 三項演算子 / 修飾子の `if`・`unless`、`case/when`（値と範囲）、
+  `while` / `until` / `begin ... end while`、`&&` / `||` / `!`、式展開 `"#{x}"`
+- **メソッド**: トップレベルの `def`（必須の引数と `&blk`）、再帰、`return`、`yield` / `block_given?`
+- **クラス**: `class C`（継承なし）、`initialize`、インスタンス変数、`attr_reader` / `attr_writer` / `attr_accessor`
+- **ブロック**: `each`・`map`・`times`・`each_pair`・`select`・`filter`・`reject`・`sum`・`count`・`inject`・`reduce`・`each_with_index`、
+  `next` / `break`、`proc` / `lambda` / `Proc.new` と `call`、`&` で Proc を渡す
+- **組み込みメソッド（レシーバつき）**: クラスによって使えるものが違う。使えない組み合わせは `check` が「意味論の対象外」と知らせ、
+  書き換えの案があれば出す
+  - Array: `length`・`size`・`[]`・`[]=`・`push`・`pop`・`sum`・`count`・`min`・`max`・`sort`・`to_s`・`inspect`（`first`・`last`・`empty?`・`include?` はまだない）
+  - Hash: `[]`・`[]=`・`fetch`・`key?`・`has_key?`・`include?`・`member?`・`delete`・`keys`・`values`・`empty?`・`length`・`size`・`count`・`to_s`・`inspect`
+  - String: `length`・`[]`・`to_i`・`to_s`・`inspect`、`+`・`==`・`!=`（`*`・大小の比較・`include?` はまだない）
+  - Integer・Float: 四則と比較、`to_s`・`to_f`・`to_i`・`floor`・`ceil`・`round`・`truncate`（Float は桁数つきも）
+  - Range: `include?`・`member?`・`cover?`・`===`・`first`・`last`・`sum`・`count`・`min`・`max`
+- **出力**: `puts` と `p`
+
+## 3. ふつうの Ruby からの書き換え
+
+`check` が出す案と同じもの。どれも `tests/balas/rewrites.rb` で CRuby・Spinel・意味論の一致を `make check` が確かめている。
+
+| ふつうの Ruby | BalasRuby での書き方 |
+|---|---|
+| `xs << v` | `xs.push(v)` |
+| `s << t`（String） | `s = s + t` |
+| `n.even?` / `n.odd?` / `n.zero?` | `n % 2 == 0` / `n % 2 == 1` / `n == 0` |
+| `n.abs` | `n < 0 ? -n : n` |
+| `x.nil?` | `x == nil` |
+| `1.upto(3) { ... }` | `(1..3).each { ... }` |
+| `5.downto(1) { ... }` | `while`（`i -= 1`） |
+| `s.each_char { ... }` / `s.chars` | `while i < s.length` で `s[i]` |
+| `s.reverse` / `xs.reverse` | 後ろから `s[i]` を足す / `push` する |
+| `xs.first` / `xs.last`（Array） | `xs[0]` / `xs[-1]` |
+| `xs.empty?` / `s.empty?` | `xs.length == 0` / `s.length == 0` |
+| `xs.include?(v)`（Array） | `xs.count(v) > 0` |
+| `xs.uniq` | Hash のキーに入れて `keys` |
+| `xs.index(v)` | `each_with_index` で探す |
+| `xs.join("-")` | `each_with_index` と `s = s + ...` |
+| `format("%d", x)` | `"#{x}"` |
+| `loop do ... end` | `while true` と `break` |
+| `LIMIT = 10` | `def limit` の本体に `10` |
+| `a, b = b, a + b` | `t = a + b`、`a = b`、`b = t` |
+| `rescue ZeroDivisionError` | 先に `if b == 0` で調べる |
+| クラスの `def to_s` | 別の名前（`describe` など）。`to_s`・`inspect`・`hash` などは Ruby が暗黙に呼ぶので定義できない |
+
+## 4. まだ書けないもの
+
+段階33 に、ふつうに書いた Ruby のプログラム 17 本（`tests/balas_survey/`）を `check` に通した。そのまま通ったのは 0 本で、
+3 節の書き換えで通るようになったのが 11 本（`tests/balas_survey/rewritten/`。CRuby・Spinel・意味論で一致）、
+機能を足さないと書けないものが 6 本だった（`$CRUBY harness/balas_survey.rb [DIR]` で流し直せる）。
+書き換えでは済まないもの、済むがよく使うもの:
+
+- String のメソッド（`split`・`upcase`・`downcase`・`reverse`・`ord`・`chr`・`each_char` など）
+- Symbol、定数、多重代入（書き換えはできるが、よく使う）
+- クラスの継承、`Struct`
+- 例外（`raise`・`rescue`）
+- `format`・`print`、`upto` / `downto` / `each_slice` / `each_with_object` などのブロックつきのメソッド
+
+ファイルの中で定義していないメソッドをレシーバなしで呼ぶ形（`format(...)`・`rand`・定義していない `foo`）は読まない（段階33）。
+意味論ではこれを NoMethodError にしていたが、CRuby では Kernel のメソッドが動いたり NameError になったりして食い違うため。

@@ -41,6 +41,36 @@ module SpinelAst
   METHOD_NAME = /\A[a-z_][A-Za-z0-9_]*[?!]?\z/
 
   def program(source, path = "(source)")
+    @problems = nil
+    read_program(source, path)
+  end
+
+  # BalasRuby として読めないところを全部集める（段階33）。トップレベルの文・クラスのメンバー・文の並びの文ごとに読み、
+  # 読めない文は飛ばして次を読む（1つの文の中では最初の1つだけ）。メッセージは Unsupported と同じ「理由 (line N)」の形
+  def problems(source, path = "(source)")
+    @problems = []
+    begin
+      read_program(source, path)
+    rescue Unsupported => e
+      @problems << e.message
+    end
+    @problems.uniq.sort_by.with_index { |m, i| [m[/\(line (\d+)\)\z/, 1].to_i, i] }
+  ensure
+    @problems = nil
+  end
+
+  # problems のとき、読めない文を記録して nil を読んだことにする（結果の AST は使わない）
+  def guard
+    return yield unless @problems
+    begin
+      yield
+    rescue Unsupported => e
+      @problems << e.message
+      { t: "nil" }
+    end
+  end
+
+  def read_program(source, path)
     result = Prism.parse(source, filepath: path)
     raise Unsupported, "parse error: #{result.errors.map(&:message).join('; ')}" unless result.success?
 
@@ -67,7 +97,7 @@ module SpinelAst
     # initialize の本体の中か（lambda の本体を除く）。`&blk` を受け取るメソッドに書いたブロックの return は、
     # ブロックを書いたメソッドから戻るので、initialize の中では読まない。段階14
     @in_init = false
-    stmts.map { |n| top(n) }
+    stmts.map { |n| guard { top(n) } }
   end
 
   # --- Proc にとらえられる変数の解析（段階8。docs/decisions/2026-11-30-proc.md） ---
@@ -212,30 +242,34 @@ module SpinelAst
     raise Unsupported, "class #{name} reopens a builtin constant (#{loc(node)})" if Object.const_defined?(name)
     names = class_member_names(node)
     members = class_body(node).map do |n|
-      case n
-      when Prism::CallNode
-        raise Unsupported, "class body call #{n.name} (#{loc(n)})" unless ATTRS.include?(n.name) && n.receiver.nil? && n.block.nil?
-        reader_names(n).flat_map do |x|
-          case n.name
-          when :attr_reader then [{ t: "reader", name: x }]
-          when :attr_writer then [{ t: "writer", name: x }]
-          else [{ t: "reader", name: x }, { t: "writer", name: x }]
-          end
-        end
-      when Prism::DefNode
-        raise Unsupported, "def with receiver (#{loc(n)})" if n.receiver
-        mname = n.name.to_s
-        raise Unsupported, "method name #{mname} (#{loc(n)})" unless METHOD_NAME.match?(mname)
-        @ctx = { members: names, init: mname == "initialize" }
-        begin
-          def_json(n)
-        ensure
-          @ctx = nil
-        end
-      else raise Unsupported, "class body #{n.class} (#{loc(n)})"
-      end
+      guard { class_member(n, names) }
     end.flatten
     { t: "class", name:, members: }
+  end
+
+  def class_member(n, names)
+    case n
+    when Prism::CallNode
+      raise Unsupported, "class body call #{n.name} (#{loc(n)})" unless ATTRS.include?(n.name) && n.receiver.nil? && n.block.nil?
+      reader_names(n).flat_map do |x|
+        case n.name
+        when :attr_reader then [{ t: "reader", name: x }]
+        when :attr_writer then [{ t: "writer", name: x }]
+        else [{ t: "reader", name: x }, { t: "writer", name: x }]
+        end
+      end
+    when Prism::DefNode
+      raise Unsupported, "def with receiver (#{loc(n)})" if n.receiver
+      mname = n.name.to_s
+      raise Unsupported, "method name #{mname} (#{loc(n)})" unless METHOD_NAME.match?(mname)
+      @ctx = { members: names, init: mname == "initialize" }
+      begin
+        def_json(n)
+      ensure
+        @ctx = nil
+      end
+    else raise Unsupported, "class body #{n.class} (#{loc(n)})"
+    end
   end
 
   def params(node, allow_block: false)
@@ -263,7 +297,7 @@ module SpinelAst
 
   def stmts(nodes)
     return { t: "nil" } if nodes.empty?
-    nodes[0..-2].reverse.reduce(expr(nodes.last)) { |acc, n| { t: "seq", first: expr(n), second: acc } }
+    nodes[0..-2].reverse.reduce(guard { expr(nodes.last) }) { |acc, n| { t: "seq", first: guard { expr(n) }, second: acc } }
   end
 
   def expr(node)
@@ -689,6 +723,13 @@ module SpinelAst
       return { t: "p", args: args } if name == "p"
       # クラスの中で、そのクラスのメンバーをレシーバなしで呼ぶのは self.m（initialize の中では意味論の対象外になる）
       return { t: "send", recv: { t: "self" }, name: name, args: args } if @ctx && @ctx[:members].include?(name)
+      # ファイルの中で定義していないメソッドをレシーバなしで呼ぶ形は読まない（段階33）。意味論はこれを NoMethodError にするが、
+      # CRuby では Kernel のメソッド（format・rand・print など）が動き、引数も括弧もない `foo` は NameError になり、
+      # Spinel はコンパイルを断る。どれも意味論と食い違うので、BalasRuby では呼ぶメソッドをファイルの中で定義する
+      unless @top_methods.include?(name)
+        kind = Object.private_method_defined?(name) || Object.method_defined?(name) ? "Kernel method" : "undefined method"
+        raise Unsupported, "#{kind} #{name} without a receiver (#{loc(node)})"
+      end
       return { t: "call", name: name, args: args }
     end
 
