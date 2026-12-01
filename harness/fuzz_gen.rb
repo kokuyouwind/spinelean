@@ -77,6 +77,12 @@
 # - proc を受け取って呼ぶメソッド `def hN(f, x) v = f.call(x); (v + 1) end` と、proc の return を使うメソッド
 #   `def rN(p0) q = proc { |y| return (e) if c; e }; v0 = q.call(e); v1 = hN(q, e); e end`、その呼び出し `puts(rN(e))`。
 #   q の return は、q を作った rN の呼び出しから戻る（hN の中で呼んでも hN を通り抜ける）
+#
+# 段階17（docs/decisions/2026-12-01-hash.md）で、段階16の後にさらに次を足す（3割くらい。足さないプログラムは段階16までと同じ）:
+#
+# - Integer をキーと値にした Hash `hN = {((e) % 5) => (e), ...}`（ときどき `Hash.new(e)`）と、それを使う文を 2〜4 個:
+#   `hN[((e) % 5)] = (e)`、`hN.delete(((e) % 5))`、`puts(hN.fetch(((e) % 5), (e)))`、`puts(hN.size)`、
+#   `hN.each do |k, v| 文... end`（本体は each・times と同じで、k と v を読める）
 
 # プログラムは小さな AST（配列）で持ち、shrink もこの AST の上で行う。
 # Ruby ソースへの変換は `render`。全部の部分式を括弧で囲み、優先順位に頼らない。
@@ -120,6 +126,10 @@ module Fuzz
   #   [:bpcall, m, [args], y, [文..., 式]]       … `m(args) { |y| ... }`（&b を受け取るメソッド。段階13）
   #   [:ppass, m, [args], q]                   … `m(args, &q)`（段階13）
   #   [:dowhile, w, until, [文...]]             … 文 `begin w -= 1; 文...; end while (w > 0)` / `end until (w <= 0)`（段階15）
+  #   [:hlit, [[k, v], ...], d]                … `{((k) % 5) => (v), ...}`（d が nil でなければ `Hash.new(d)`。段階17）
+  #   [:hfetch, h, k, d] [:hsize, h]          … `h.fetch(((k) % 5), (d))`・`h.size`（段階17）
+  #   [:hset, h, k, v] [:hdel, h, k]           … 文 `h[((k) % 5)] = (v)`・`h.delete(((k) % 5))`（段階17）
+  #   [:heach, h, k, v, [文...]]               … 文 `h.each do |k, v| ... end`（段階17）
   # メソッド: { name:, params: [..], ret: :int|:bool, rec:, body: [文..., 式], blk: true（`&b` を受け取る。段階13） }
   # クラス: { name: "K", methods: [{ name:, params: ["p0"], ret: :int, rec: false, body: [文..., 式] }] }
   # プログラム: { methods: [...], klass: クラス or nil, stmts: [...] }
@@ -152,7 +162,9 @@ module Fuzz
       stmts << [:puts, expr(:int, @max_depth, { methods:, scope: })] unless stmts.any? { !%i[assign push].include?(_1[0]) }
       extend_stage14(methods, klass, scope, stmts) if @ext_rng
       extend_stage15(methods, scope, stmts) if @ext_rng
+      callable = methods.dup # 段階16 の hN・rN（proc を受け取る・作る）は、段階17 の式からも呼ばない
       extend_stage16(methods, scope, stmts) if @ext_rng
+      extend_stage17(scope, callable, stmts) if @ext_rng
       { methods:, klass:, stmts: }
     end
 
@@ -202,6 +214,29 @@ module Fuzz
       w = fresh("w")
       stmts << [:assign, w, [:bin, "%", expr(:int, @max_depth - 1, ctx), [:int, 4]]]
       stmts << [:dowhile, w, chance(0.5), block_body(ctx, w)]
+    end
+
+    # 段階17: Integer をキーと値にした Hash（3割くらい）
+    def extend_stage17(scope, methods, stmts)
+      return unless @ext_rng.rand < 0.3
+      ctx = { methods:, scope: }
+      e = -> { expr(:int, @max_depth - 1, ctx) }
+      h = fresh("hh")
+      lit = @ext_rng.rand < 0.2 ? [:hlit, [], e.call] : [:hlit, Array.new(@ext_rng.rand(0..3)) { [e.call, e.call] }, nil]
+      stmts << [:assign, h, lit]
+      @ext_rng.rand(2..4).times do
+        stmts <<
+          case @ext_rng.rand(6)
+          when 0 then [:hset, h, e.call, e.call]
+          when 1 then [:hdel, h, e.call]
+          when 2 then [:puts, [:hfetch, h, e.call, e.call]]
+          when 3 then [:puts, [:hsize, h]]
+          else
+            k = fresh("k")
+            v = fresh("v")
+            [:heach, h, k, v, block_body(ctx.merge(scope: scope.merge(k => :int)), v)]
+          end
+      end
     end
 
     # 段階16: 作ったメソッドが動いている間の proc の return（3割くらい）
@@ -702,6 +737,13 @@ module Fuzz
     when :bpcall
       "#{e[1]}(#{e[2].map { render_expr(_1) }.join(', ')}) { |#{e[3]}| #{e[4].map { render_stmt(_1) }.join('; ')} }"
     when :ppass then "#{e[1]}(#{[*e[2].map { render_expr(_1) }, "&#{e[3]}"].join(', ')})"
+    # 段階17
+    when :hlit
+      if e[2] then "Hash.new(#{render_expr(e[2])})"
+      else "{#{e[1].map { |k, v| "((#{render_expr(k)}) % 5) => (#{render_expr(v)})" }.join(', ')}}"
+      end
+    when :hfetch then "#{e[1]}.fetch(((#{render_expr(e[2])}) % 5), (#{render_expr(e[3])}))"
+    when :hsize then "#{e[1]}.size"
     else raise ArgumentError, "not an expression: #{e.inspect}"
     end
   end
@@ -722,6 +764,11 @@ module Fuzz
     when :dowhile
       body = [[:opassign, s[1], "-", [:int, 1]], *s[3]].map { render_stmt(_1, "#{indent}  ") }.join("\n")
       "#{indent}begin\n#{body}\n#{indent}end #{s[2] ? "until (#{s[1]} <= 0)" : "while (#{s[1]} > 0)"}"
+    when :hset then "#{indent}#{s[1]}[((#{render_expr(s[2])}) % 5)] = (#{render_expr(s[3])})"
+    when :hdel then "#{indent}#{s[1]}.delete(((#{render_expr(s[2])}) % 5))"
+    when :heach
+      body = s[4].map { render_stmt(_1, "#{indent}  ") }.join("\n")
+      "#{indent}#{s[1]}.each do |#{s[2]}, #{s[3]}|\n#{body}\n#{indent}end"
     when :reach
       body = s[5].map { render_stmt(_1, "#{indent}  ") }.join("\n")
       "#{indent}((#{render_expr(s[1])} % 4)#{s[3] ? '...' : '..'}(#{render_expr(s[2])} % 4)).each do |#{s[4]}|\n#{body}\n#{indent}end"

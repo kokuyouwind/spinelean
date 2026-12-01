@@ -119,21 +119,43 @@ module Fuzz
     nil
   end
 
-  # バグ4: ブロックなしでしか呼ばないメソッドの `yield` の値の型が決まらず、その値を `puts` の引数や演算に使うと
-  # Spinel がコンパイルを断るか、型の合わない C を出す（reports/2026-12-01-blockless-yield-untyped.md）。
-  # ブロックなしの呼び出し `k.yN(e)` をすべて `k.yN(e) { |__y| 0 }` に書き換えたプログラムを Spinel がコンパイルできるなら、
-  # このバグとみなす（書き換えたプログラムは実行結果を比べない。コンパイルできるかだけを見る）
+  # コンパイルエラーを、プログラムを書き換えるとコンパイルできるかで既知のバグに分類する（書き換えたプログラムは実行結果を比べない。
+  # コンパイルできるかだけを見る）。
+  #
+  # - バグ4: ブロックなしでしか呼ばないメソッドの `yield` の値の型が決まらず、その値を `puts` の引数や演算に使うと
+  #   Spinel がコンパイルを断るか、型の合わない C を出す（reports/2026-12-01-blockless-yield-untyped.md）。
+  #   ブロックなしの呼び出し `k.yN(e)` をすべて `k.yN(e) { |__y| 0 }` に書き換える
+  # - バグ5（段階17）: yield の値が nil になりうる Integer などのとき、`return` するブロックを渡すと、Spinel が
+  #   return の後に int の 0 を置いて型の合わない C を出す（reports/2026-12-01-yield-block-return-nilable.md）。
+  #   `yield` で呼ばれるブロックの `return (e) if c` をすべて外す
+  # - バグ6（段階17）: 別のメソッドに渡した proc の引数は Spinel では型が決まらず（sp_RbVal）、それを `yield` するメソッドに渡すと、
+  #   `n / yield(x)` などの結果を Integer の変数に入れる型の合わない C を出す（reports/2026-12-01-proc-arg-yield-poly.md）。
+  #   段階16 の `hN(q, e)` を `q.call(e)` に書き換える（proc をほかのメソッドに渡さなくする）
+  COMPILE_BUGS = [
+    { id: "blockless-yield-untyped", report: "reports/2026-12-01-blockless-yield-untyped.md",
+      rewrite: ->(e) { e[0] == :kcall ? [:bcall, e[1], e[2], e[3], "__y", [[:int, 0]]] : e } },
+    { id: "yield-block-return-nilable", report: "reports/2026-12-01-yield-block-return-nilable.md",
+      rewrite: ->(e) { e[0] == :bcall ? [:bcall, e[1], e[2], e[3], e[4], e[5].reject { _1[0] == :ret }] : e } },
+    { id: "proc-arg-yield-poly", report: "reports/2026-12-01-proc-arg-yield-poly.md",
+      rewrite: ->(e) { e[0] == :call && e[2][0] == [:var, "q"] ? [:pcall, "q", e[2][1..]] : e } },
+    { id: "hash-fetch-nilable-default", report: "reports/2026-12-01-hash-fetch-nilable-default.md",
+      rewrite: ->(e) { e[0] == :hfetch ? [:hfetch, e[1], e[2], [:int, 0]] : e } },
+  ].freeze
+
   def explain_compile_error(prog, dir, name)
-    p2 = map_prog(prog) { |e| e[0] == :kcall ? [:bcall, e[1], e[2], e[3], "__y", [[:int, 0]]] : e }
-    return nil if p2 == prog
+    COMPILE_BUGS.each do |bug|
+      p2 = map_prog(prog, &bug[:rewrite])
+      next if p2 == prog
 
-    src = File.join(dir, "#{name}-blocked.rb")
-    File.write(src, render(p2))
-    s2 = run_spinel(src, dir, timeout: TIMEOUT)
-    return nil if s2.exc.to_s.start_with?("SpinelCompileError")
+      src = File.join(dir, "#{name}-#{bug[:id]}.rb")
+      File.write(src, render(p2))
+      s2 = run_spinel(src, dir, timeout: TIMEOUT)
+      next if s2.exc.to_s.start_with?("SpinelCompileError")
 
-    Verdict.new(kind: :known, name: "spinel-bug:blockless-yield-untyped",
-                category: "Spinel のバグ（既知。下書き: reports/2026-12-01-blockless-yield-untyped.md）", detail: "")
+      return Verdict.new(kind: :known, name: "spinel-bug:#{bug[:id]}",
+                         category: "Spinel のバグ（既知。下書き: #{bug[:report]}）", detail: "")
+    end
+    nil
   end
 
   # 書き換えでは再現できないが、評価順のバグ（バグ1）の変種らしいもの。
@@ -167,6 +189,9 @@ module Fuzz
     when :times then [:times, map_expr(s[1], &f), s[2], s[3].map { map_stmt(_1, &f) }]
     when :reach then [:reach, map_expr(s[1], &f), map_expr(s[2], &f), s[3], s[4], s[5].map { map_stmt(_1, &f) }]
     when :dowhile then [:dowhile, s[1], s[2], s[3].map { map_stmt(_1, &f) }]
+    when :hset then [:hset, s[1], map_expr(s[2], &f), map_expr(s[3], &f)]
+    when :hdel then [:hdel, s[1], map_expr(s[2], &f)]
+    when :heach then [:heach, s[1], s[2], s[3], s[4].map { map_stmt(_1, &f) }]
     when :jump then [:jump, s[1], map_expr(s[2], &f), s[3] && map_expr(s[3], &f)]
     when :ret then [:ret, map_expr(s[1], &f), map_expr(s[2], &f)]
     when :opassign then [:opassign, s[1], s[2], map_expr(s[3], &f)]
@@ -196,6 +221,8 @@ module Fuzz
          when :pcall then [:pcall, e[1], e[2].map { map_expr(_1, &f) }]
          when :bpcall then [:bpcall, e[1], e[2].map { map_expr(_1, &f) }, e[3], e[4].map { map_stmt(_1, &f) }]
          when :ppass then [:ppass, e[1], e[2].map { map_expr(_1, &f) }, e[3]]
+         when :hlit then [:hlit, e[1].map { |k, v| [map_expr(k, &f), map_expr(v, &f)] }, e[2] && map_expr(e[2], &f)]
+         when :hfetch then [:hfetch, e[1], map_expr(e[2], &f), map_expr(e[3], &f)]
          else e
          end
     f.call(e2)
@@ -329,6 +356,24 @@ module Fuzz
       { t: "call_proc", name: e[1], args: e[2].map { json_expr(_1) },
         block: { t: "proc", lambda: false, params: [e[3]], captures: [], body: json_seq(e[4]) } }
     when :ppass then { t: "call_proc", name: e[1], args: e[2].map { json_expr(_1) }, block: { t: "var", name: e[3] } }
+    # 段階17: Hash（キーは `% 5`）
+    when :hlit
+      m5 = ->(x) { { t: "binop", op: "%", lhs: json_expr(x), rhs: json_expr([:int, 5]) } }
+      if e[2] then { t: "hash", elems: [json_expr(e[2])] }
+      else { t: "hash", elems: [{ t: "nil" }] + e[1].flat_map { |k, v| [m5.(k), json_expr(v)] } }
+      end
+    when :hfetch
+      json_send({ t: "var", name: e[1] }, "fetch",
+                [{ t: "binop", op: "%", lhs: json_expr(e[2]), rhs: json_expr([:int, 5]) }, json_expr(e[3])])
+    when :hsize then json_send({ t: "var", name: e[1] }, "size", [])
+    when :hset
+      json_send({ t: "var", name: e[1] }, "[]=",
+                [{ t: "binop", op: "%", lhs: json_expr(e[2]), rhs: json_expr([:int, 5]) }, json_expr(e[3])])
+    when :hdel
+      json_send({ t: "var", name: e[1] }, "delete", [{ t: "binop", op: "%", lhs: json_expr(e[2]), rhs: json_expr([:int, 5]) }])
+    when :heach
+      { t: "send_block", recv: { t: "var", name: e[1] }, name: "each", args: [], params: [e[2], e[3]], locals: [e[2], e[3]],
+        body: json_seq(e[4]) }
     end
   end
 
@@ -463,6 +508,8 @@ module Fuzz
     when :and, :or then type_of(e[1], env, rets)
     when :not, :incl then :bool
     when :arr, :map then :arr
+    when :hlit then :hash
+    when :hfetch, :hsize then :int
     end
   end
 
@@ -492,6 +539,10 @@ module Fuzz
       when :and, :or then (1..2).each { |i| walk.(-> { get.call[i] }, ->(v) { get.call[i] = v }, env) }
       when :not then walk.(-> { get.call[1] }, ->(v) { get.call[1] = v }, env)
       when :incl then walk.(-> { get.call[4] }, ->(v) { get.call[4] = v }, env)
+      when :hlit # 段階17
+        e[1].each_index { |i| (0..1).each { |j| walk.(-> { get.call[1][i][j] }, ->(v) { get.call[1][i][j] = v }, env) } }
+        walk.(-> { get.call[2] }, ->(v) { get.call[2] = v }, env) if e[2]
+      when :hfetch then (2..3).each { |i| walk.(-> { get.call[i] }, ->(v) { get.call[i] = v }, env) }
       when :pcall, :bpcall, :ppass # 段階13
         e[2].each_index { |i| walk.(-> { get.call[2][i] }, ->(v) { get.call[2][i] = v }, env) }
         stmt_walk.(e[4], env.merge(e[3] => :int)) if e[0] == :bpcall
@@ -520,6 +571,9 @@ module Fuzz
           (1..2).each { |j| walk.(-> { stmts[i][j] }, ->(v) { stmts[i][j] = v }, env) }
           stmt_walk.(s[5], env.merge(s[4] => :int))
         when :dowhile then stmt_walk.(s[3], env.merge(s[1] => :int))
+        when :hset then (2..3).each { |j| walk.(-> { stmts[i][j] }, ->(v) { stmts[i][j] = v }, env) }
+        when :hdel then walk.(-> { stmts[i][2] }, ->(v) { stmts[i][2] = v }, env)
+        when :heach then stmt_walk.(s[4], env.merge(s[2] => :int, s[3] => :int))
         when :jump
           walk.(-> { stmts[i][2] }, ->(v) { stmts[i][2] = v }, env)
           walk.(-> { stmts[i][3] }, ->(v) { stmts[i][3] = v }, env) if s[3]

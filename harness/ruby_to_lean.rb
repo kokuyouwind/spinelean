@@ -45,6 +45,7 @@ TARGETS = {
   "tests/programs/do_while.rb" => "DoWhile",
   "tests/programs/float_round_digits15.rb" => "FloatRound15",
   "tests/programs/proc_return_guard.rb" => "ProcReturnGuard",
+  "tests/programs/tally.rb" => "Tally",
 }.freeze
 
 check = ARGV.delete("--check")

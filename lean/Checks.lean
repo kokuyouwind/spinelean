@@ -17,6 +17,7 @@ import SpinelSem.BlockReturnExamples
 import SpinelSem.DoWhileExamples
 import SpinelSem.Round15Examples
 import SpinelSem.ProcReturnExamples
+import SpinelSem.HashExamples
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -716,3 +717,27 @@ import SpinelSem.ProcReturnExamples
 #print axioms SpinelSem.ProcReturnEx.first_square_at_least_found
 #print axioms SpinelSem.ProcReturnEx.first_square_at_least_missing
 #print axioms SpinelSem.ProcReturnEx.proc_return_guard_rb_program
+-- 段階17: Hash（docs/decisions/2026-12-01-hash.md）
+#print axioms SpinelSem.hashEntryBlk_congr
+#print axioms SpinelSem.hashEntryBlk_eventually
+#print axioms SpinelSem.hashEachO_congr
+#print axioms SpinelSem.hashEachO_eventually
+#print axioms SpinelSem.dispatch_hash
+#print axioms SpinelSem.sendBlock_hash
+#print axioms SpinelSem.hashLit_run
+#print axioms SpinelSem.hash_get
+#print axioms SpinelSem.hash_set
+#print axioms SpinelSem.hash_key
+#print axioms SpinelSem.hashIterSet_back
+#print axioms SpinelSem.blockLoop_hash_inv
+#print axioms SpinelSem.each_hash_inv
+#print axioms SpinelSem.lookup_intEntries
+#print axioms SpinelSem.HashEx.tallyList_good
+#print axioms SpinelSem.HashEx.cnt_le
+#print axioms SpinelSem.HashEx.hashInsert_bump
+#print axioms SpinelSem.HashEx.tally_call
+#print axioms SpinelSem.HashEx.total_call
+#print axioms SpinelSem.HashEx.tallyList_length_le
+#print axioms SpinelSem.HashEx.total_tally
+#print axioms SpinelSem.HashEx.count_of_call
+#print axioms SpinelSem.HashEx.tally_rb_program

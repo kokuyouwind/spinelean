@@ -17,9 +17,11 @@ module SpinelAst
   # 段階8（docs/decisions/2026-11-30-proc.md）で Proc の call を足した
   # 段階11（docs/decisions/2026-12-01-range-until.md）で Range のもの（include? member? cover? === first last）を足した
   # 段階14（docs/decisions/2026-12-01-block-return.md）で truncate（Integer と Float）を足した
-  SENDS = %w[length [] to_s to_i size []= push pop to_f floor ceil round call include? member? cover? === first last truncate].freeze
-  # ブロックつきで読む組み込みメソッド（段階4。docs/decisions/2026-11-30-heap-array-block.md）
-  BLOCK_SENDS = %w[each map times].freeze
+  # 段階17 で Hash のメソッド（empty? key? has_key? fetch delete keys values）を足した（docs/decisions/2026-12-01-hash.md）
+  SENDS = %w[length [] to_s to_i size []= push pop to_f floor ceil round call include? member? cover? === first last truncate
+             empty? key? has_key? fetch delete keys values].freeze
+  # ブロックつきで読む組み込みメソッド（段階4。docs/decisions/2026-11-30-heap-array-block.md。each_pair は段階17）
+  BLOCK_SENDS = %w[each map times each_pair].freeze
   # ブロックなしでは読まない Kernel のメソッド。proc / lambda は段階8（docs/decisions/2026-11-30-proc.md）で、
   # ブロックつきのときだけ読む。block_given? は段階7で入れた（引数なし・レシーバなし・ブロックなしだけ）
   NO_BLOCK_KERNEL = %w[proc lambda iterator?].freeze
@@ -336,6 +338,13 @@ module SpinelAst
         raise Unsupported, "array element #{e.class} (#{loc(e)})" if e.is_a?(Prism::SplatNode) || e.is_a?(Prism::KeywordHashNode)
         expr(e)
       } }
+    when Prism::HashNode
+      # Hash リテラル（段階17。docs/decisions/2026-12-01-hash.md）。並びの先頭は既定値の nil、その後にキーと値を交互に
+      # （`{k => v}` だけ。`**h` と、`{k:}` のような値の省略は読まない。Symbol のキーは Symbol を読まないので読めない）
+      { t: "hash", elems: [{ t: "nil" }] + node.elements.flat_map { |e|
+        raise Unsupported, "hash element #{e.class} (#{loc(e)})" unless e.is_a?(Prism::AssocNode) && !e.value.nil? && !e.value.is_a?(Prism::ImplicitNode)
+        [expr(e.key), expr(e.value)]
+      } }
     else raise Unsupported, "#{node.class} (#{loc(node)})"
     end
   end
@@ -374,10 +383,12 @@ module SpinelAst
     end
   end
 
-  # 何度評価しても同じで、副作用も例外もない式（ローカル変数の読み出しと self、Integer のリテラル）
+  # 何度評価しても同じで、副作用も例外もない式（ローカル変数の読み出しと self、Integer のリテラル、
+  # 段階17 から式展開のない String のリテラル。`h["a"] += 1` のため。String は不変で同一性を見る操作もないので、2回作っても違いは見えない）
   def pure_operand?(node)
     node.is_a?(Prism::LocalVariableReadNode) || node.is_a?(Prism::SelfNode) ||
-      (node.is_a?(Prism::IntegerNode) && node.value.between?(-(2**63), 2**63 - 1))
+      (node.is_a?(Prism::IntegerNode) && node.value.between?(-(2**63), 2**63 - 1)) ||
+      (node.is_a?(Prism::StringNode) && node.unescaped.ascii_only?)
   end
 
   # `a[i] op= e` → `a[i] = a[i] op e`、`o.x op= e` → `o.x = o.x op e`。レシーバと添字が pure_operand? のときだけ
@@ -673,6 +684,11 @@ module SpinelAst
 
     if node.receiver.is_a?(Prism::ConstantReadNode)
       raise Unsupported, "constant method #{node.receiver.name}.#{name} (#{loc(node)})" unless name == "new"
+      # `Hash.new`・`Hash.new(d)`（段階17）。既定値 d の後にキーと値はない。ブロックつきは上で読まない
+      if node.receiver.name == :Hash
+        raise Unsupported, "Hash.new with #{args.size} arguments (#{loc(node)})" if args.size > 1
+        return { t: "hash", elems: [args[0] || { t: "nil" }] }
+      end
       return { t: "new", class: node.receiver.name.to_s, args: args }
     end
 

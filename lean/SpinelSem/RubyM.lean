@@ -161,6 +161,9 @@ def newObj (call : Callee) (cls : String) (vs : List Value) : RubyM Value := cal
 /-- 配列リテラル `[v1, ...]`: 新しい配列をヒープに置く。段階4 -/
 def arrLit (vs : List Value) : RubyM Value := fun _ st => allocO "Array" (.arr vs) st
 
+/-- Hash を作る（段階17）: `vs` は既定値、キー、値、キー、値…（`{k => v, ...}` の既定値は nil）。 -/
+def hashLit (vs : List Value) : RubyM Value := fun _ st => hashLitO vs st
+
 /-- ブロック `{ |ps| body }`（`ps` は引数、`ls` はブロックの中だけの変数、`body` は本体の Lean のコード）。段階4 -/
 structure Block where
   ps : List String
@@ -270,6 +273,7 @@ def denote (call : Callee) : Expr → RubyM Value
   | .ivarSet x e => do ivarSet x (← denote call e)
   | .new cls args => do newObj call cls (← denoteArgs call args)
   | .arr es => do arrLit (← denoteArgs call es)
+  | .hash es => do hashLit (← denoteArgs call es)
   | .sendBlock r f args ps ls body => do
     sendBlock call (← denote call r) f (← denoteArgs call args) (blockM ps ls (denote call body))
   | .yield args => do yieldM (← denoteArgs call args)
