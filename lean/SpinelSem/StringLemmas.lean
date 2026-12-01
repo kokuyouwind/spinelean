@@ -271,7 +271,7 @@ theorem to_s_to_i_rb (m : IntMode) (n : Nat) (hm : m = .cruby ∨ n ≤ 92233720
   refine (runDenote_correct m _ _ (by simp)).2 ⟨0, fun k _ => ?_⟩
   rw [runDenote_eq]
   simp only [denoteTop_expr, denote_puts, denoteArgs_cons, denote_send, denote_int, evalLit_of_fits hfit, liftE_ok,
-    bindO_ok, denoteArgs_nil, dispatchO_int, dispatchO_str, evalSend_to_s, evalSend_to_i, strToI_toString_nat n hm,
+    bindO_ok, denoteArgs_nil, dispatchO_int, dispatchO_str (f := "to_i") (h1 := by simp) (h2 := by simp), evalSend_to_s, evalSend_to_i, strToI_toString_nat n hm,
     puts_run (show [Value.int n].any Value.isObj = false by simp), denoteTop_nil]
   simp [toRunResult, RunResult.adjust, St.stdout]
 

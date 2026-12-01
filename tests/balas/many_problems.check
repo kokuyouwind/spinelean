@@ -1,24 +1,21 @@
-balas: tests/balas/many_problems.rb は BalasRuby の外です（7 か所）
-  2 行目: 定数（`LIMIT = 10` など）はまだありません
-       2 | LIMIT = 10
+balas: tests/balas/many_problems.rb は BalasRuby の外です（6 か所）
+  3 行目: 定数（`LIMIT = 10` など）はまだありません
+       3 | LIMIT = 10
          → 値を返すメソッド（`def limit` の本体に `10`）にするか、ローカル変数にしてください
-  6 行目: 組み込みメソッド `split` は BalasRuby にありません
-       6 |   text.split(" ").each do |w|
-         → 文字列を分けるメソッドはまだありません。`s[i]` で1文字ずつ読む形なら書けます
-  13 行目: 多重代入（`a, b = b, a + b`）はまだありません
-      13 |   a, b = 0, 1
-         → 一時変数を使って1つずつ代入してください（`t = a + b`、`a = b`、`b = t`）
   14 行目: 多重代入（`a, b = b, a + b`）はまだありません
-      14 |   n.times { a, b = b, a + b }
+      14 |   a, b = 0, 1
          → 一時変数を使って1つずつ代入してください（`t = a + b`、`a = b`、`b = t`）
-  19 行目: 組み込みメソッド `<<` は BalasRuby にありません
-      19 | xs << fib(10)
-         → 配列の末尾に足すのは `xs.push(v)` で書けます（String の `<<` はありません。`s = s + t` で書けます）
-  20 行目: 組み込みメソッド `even?` は BalasRuby にありません
-      20 | puts xs.first.even?
-         → `n % 2 == 0` で書けます
-  21 行目: ブロックつきの `upto` は BalasRuby にありません
-      21 | 1.upto(3) { |i| print i }
+  15 行目: 多重代入（`a, b = b, a + b`）はまだありません
+      15 |   n.times { a, b = b, a + b }
+         → 一時変数を使って1つずつ代入してください（`t = a + b`、`a = b`、`b = t`）
+  21 行目: 組み込みメソッド `shift` は BalasRuby にありません
+      21 | puts xs.shift.even?
+         → 先頭から取り出すのはまだありません。添字を進める変数と `xs[i]` で書けます
+  22 行目: ブロックつきの `each_char` は BalasRuby にありません
+      22 | "abc".each_char { |c| puts c }
+         → `s.chars.each { |ch| ... }` で書けます
+  23 行目: ブロックつきの `upto` は BalasRuby にありません
+      23 | 1.upto(3) { |i| print i }
          → `(a..b).each { |i| ... }` で書けます
   BalasRuby で書けるものと書き換え方は docs/balas-getting-started.md（入門）と「Ruby の文法と Lean での意味」の対応表を見てください
 exit=1

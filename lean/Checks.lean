@@ -35,6 +35,7 @@ import SpinelSem.Specs.FoldStats
 import SpinelSem.Specs.IndexStats
 import SpinelSem.Specs.ShowTable
 import SpinelSem.Specs.PTrace
+import SpinelSem.Specs.WordTools
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -957,3 +958,48 @@ import SpinelSem.Specs.PTrace
 #print axioms SpinelSem.Specs.IndexStats.program_output
 #print axioms SpinelSem.Specs.ShowTable.program_output
 #print axioms SpinelSem.Specs.PTrace.program_output
+#print axioms SpinelSem.Specs.WordTools.program_output
+#print axioms SpinelSem.Specs.WordTools.palindrome_call
+#print axioms SpinelSem.Specs.WordTools.parity_call
+#print axioms SpinelSem.Specs.WordTools.count_words_call
+#print axioms SpinelSem.Specs.WordTools.count_words_words
+#print axioms SpinelSem.Specs.WordTools.evensOf_take_succ
+#print axioms SpinelSem.Specs.WordTools.evens_call
+
+-- 段階34: よく使う組み込みメソッド（docs/decisions/2026-12-01-common-builtins.md）
+#print axioms SpinelSem.evalSend_even
+#print axioms SpinelSem.evalSend_odd
+#print axioms SpinelSem.evalSend_zero
+#print axioms SpinelSem.evalSend_abs
+#print axioms SpinelSem.even_odd_exclusive
+#print axioms SpinelSem.evalSend_chr
+#print axioms SpinelSem.evalSend_chr_range
+#print axioms SpinelSem.evalSend_reverse
+#print axioms SpinelSem.evalSend_str_empty
+#print axioms SpinelSem.evalSend_str_include
+#print axioms SpinelSem.evalSend_upcase
+#print axioms SpinelSem.evalSend_downcase
+#print axioms SpinelSem.evalSend_ord
+#print axioms SpinelSem.evalSend_ord_empty
+#print axioms SpinelSem.evalBinOp_str_mul
+#print axioms SpinelSem.charsHas_iff
+#print axioms SpinelSem.strChars_join
+#print axioms SpinelSem.strChars_length
+#print axioms SpinelSem.splitWs_words
+#print axioms SpinelSem.dispatch_split
+#print axioms SpinelSem.dispatch_split_sep
+#print axioms SpinelSem.dispatch_chars
+#print axioms SpinelSem.strSplit_space
+#print axioms SpinelSem.strSplit_words
+#print axioms SpinelSem.arr_shovel_run
+#print axioms SpinelSem.arr_first_run
+#print axioms SpinelSem.arr_last_run
+#print axioms SpinelSem.arr_empty_run
+#print axioms SpinelSem.arr_reverse_run
+#print axioms SpinelSem.arr_join_run
+#print axioms SpinelSem.countEqE_ints
+#print axioms SpinelSem.countEqE_strs
+#print axioms SpinelSem.arr_include_ints_run
+#print axioms SpinelSem.arr_include_strs_run
+#print axioms SpinelSem.dispatchO_str_alloc
+#print axioms SpinelSem.dispatch_str_alloc

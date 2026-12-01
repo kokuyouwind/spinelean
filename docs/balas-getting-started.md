@@ -19,14 +19,14 @@ bin/balas add   my.rb MyProg --by-spec         # 計算が重いとき。主張�
 
 ```
 $ bin/balas check tests/balas/many_problems.rb
-balas: tests/balas/many_problems.rb は BalasRuby の外です（7 か所）
-  2 行目: 定数（`LIMIT = 10` など）はまだありません
-       2 | LIMIT = 10
+balas: tests/balas/many_problems.rb は BalasRuby の外です（6 か所）
+  3 行目: 定数（`LIMIT = 10` など）はまだありません
+       3 | LIMIT = 10
          → 値を返すメソッド（`def limit` の本体に `10`）にするか、ローカル変数にしてください
   ...
-  19 行目: 組み込みメソッド `<<` は BalasRuby にありません
-      19 | xs << fib(10)
-         → 配列の末尾に足すのは `xs.push(v)` で書けます（String の `<<` はありません。`s = s + t` で書けます）
+  22 行目: ブロックつきの `each_char` は BalasRuby にありません
+      22 | "abc".each_char { |c| puts c }
+         → `s.chars.each { |ch| ... }` で書けます
 ```
 
 1つの文の中に読めないところが2つあれば、先に見つかった1つだけを出す。直して `check` をもう一度流す。
@@ -44,10 +44,12 @@ balas: tests/balas/many_problems.rb は BalasRuby の外です（7 か所）
   `next` / `break`、`proc` / `lambda` / `Proc.new` と `call`、`&` で Proc を渡す
 - **組み込みメソッド（レシーバつき）**: クラスによって使えるものが違う。使えない組み合わせは `check` が「意味論の対象外」と知らせ、
   書き換えの案があれば出す
-  - Array: `length`・`size`・`[]`・`[]=`・`push`・`pop`・`sum`・`count`・`min`・`max`・`sort`・`to_s`・`inspect`（`first`・`last`・`empty?`・`include?` はまだない）
+  - Array: `length`・`size`・`[]`・`[]=`・`push`・`<<`・`pop`・`first`・`last`・`empty?`・`include?`・`reverse`・`join`・`sum`・`count`・`min`・`max`・`sort`・`to_s`・`inspect`
   - Hash: `[]`・`[]=`・`fetch`・`key?`・`has_key?`・`include?`・`member?`・`delete`・`keys`・`values`・`empty?`・`length`・`size`・`count`・`to_s`・`inspect`
-  - String: `length`・`[]`・`to_i`・`to_s`・`inspect`、`+`・`==`・`!=`（`*`・大小の比較・`include?` はまだない）
-  - Integer・Float: 四則と比較、`to_s`・`to_f`・`to_i`・`floor`・`ceil`・`round`・`truncate`（Float は桁数つきも）
+  - String: `length`・`[]`・`to_i`・`to_s`・`inspect`・`reverse`・`upcase`・`downcase`・`split`（引数なしか区切りの String 1つ）・`chars`・`empty?`・`include?`・`ord`、
+    `+`・`*`・`==`・`!=`（大小の比較・`<<`・`each_char` はまだない）
+  - Integer・Float: 四則と比較、`to_s`・`to_f`・`to_i`・`floor`・`ceil`・`round`・`truncate`（Float は桁数つきも）、
+    Integer の `even?`・`odd?`・`zero?`・`abs`・`chr`（印字できる ASCII と `\n` などの名前のある制御文字）
   - Range: `include?`・`member?`・`cover?`・`===`・`first`・`last`・`sum`・`count`・`min`・`max`
 - **出力**: `puts` と `p`
 
@@ -57,21 +59,13 @@ balas: tests/balas/many_problems.rb は BalasRuby の外です（7 か所）
 
 | ふつうの Ruby | BalasRuby での書き方 |
 |---|---|
-| `xs << v` | `xs.push(v)` |
 | `s << t`（String） | `s = s + t` |
-| `n.even?` / `n.odd?` / `n.zero?` | `n % 2 == 0` / `n % 2 == 1` / `n == 0` |
-| `n.abs` | `n < 0 ? -n : n` |
 | `x.nil?` | `x == nil` |
 | `1.upto(3) { ... }` | `(1..3).each { ... }` |
 | `5.downto(1) { ... }` | `while`（`i -= 1`） |
-| `s.each_char { ... }` / `s.chars` | `while i < s.length` で `s[i]` |
-| `s.reverse` / `xs.reverse` | 後ろから `s[i]` を足す / `push` する |
-| `xs.first` / `xs.last`（Array） | `xs[0]` / `xs[-1]` |
-| `xs.empty?` / `s.empty?` | `xs.length == 0` / `s.length == 0` |
-| `xs.include?(v)`（Array） | `xs.count(v) > 0` |
+| `s.each_char { ... }` | `s.chars.each { ... }` |
 | `xs.uniq` | Hash のキーに入れて `keys` |
 | `xs.index(v)` | `each_with_index` で探す |
-| `xs.join("-")` | `each_with_index` と `s = s + ...` |
 | `format("%d", x)` | `"#{x}"` |
 | `loop do ... end` | `while true` と `break` |
 | `LIMIT = 10` | `def limit` の本体に `10` |
@@ -84,13 +78,19 @@ balas: tests/balas/many_problems.rb は BalasRuby の外です（7 か所）
 段階33 に、ふつうに書いた Ruby のプログラム 17 本（`tests/balas_survey/`）を `check` に通した。そのまま通ったのは 0 本で、
 3 節の書き換えで通るようになったのが 11 本（`tests/balas_survey/rewritten/`。CRuby・Spinel・意味論で一致）、
 機能を足さないと書けないものが 6 本だった（`$CRUBY harness/balas_survey.rb [DIR]` で流し直せる）。
+
+段階34 でよく使う組み込みメソッド（Array の `<<`・`first`・`last`・`empty?`・`include?`・`reverse`・`join`、Integer の `even?`・`odd?`・`zero?`・`abs`・`chr`、
+String の `split`・`upcase`・`downcase`・`reverse`・`chars`・`ord`・`include?`・`empty?`・`*`）を足し、
+そのまま通るのが 4 本（`reverse_str.rb`・`wordcount.rb` が新しく通る）、書き換えを含めて通るのが 14 本になった
+（`caesar.rb` は `each_char` を `chars.each` に書き換えて通る）。機能を足さないと書けないのは 3 本（`each_slice`・`format`・`Struct`）。
+
 書き換えでは済まないもの、済むがよく使うもの:
 
-- String のメソッド（`split`・`upcase`・`downcase`・`reverse`・`ord`・`chr`・`each_char` など）
 - Symbol、定数、多重代入（書き換えはできるが、よく使う）
 - クラスの継承、`Struct`
 - 例外（`raise`・`rescue`）
-- `format`・`print`、`upto` / `downto` / `each_slice` / `each_with_object` などのブロックつきのメソッド
+- `format`・`print`、`upto` / `downto` / `each_char` / `each_slice` / `each_with_object` などのブロックつきのメソッド
+- Array の `shift`・`unshift`・`uniq`・`index`、String の `<<`（書き換え）・大小の比較・正規表現
 
 ファイルの中で定義していないメソッドをレシーバなしで呼ぶ形（`format(...)`・`rand`・定義していない `foo`）は読まない（段階33）。
 意味論ではこれを NoMethodError にしていたが、CRuby では Kernel のメソッドが動いたり NameError になったりして食い違うため。

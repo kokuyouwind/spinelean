@@ -101,10 +101,13 @@
 | **`Specs.ShowTable.show_ints_call` / `show_rows_call` / `dump_ints_call` / `dump_rows_call` / `program_output`** | 配列を表示するプログラム（段階21）。`show(xs)`（`xs.to_s`）は整数の配列なら `[x1, x2]`、行の配列なら入れ子の表示を返し、状態を変えない。`dump(xs)`（`puts xs; xs.size`）は入れ子を平らにして整数を1つ1行で出し、要素の数を返す。show_table.rb 全体の出力（掛け算の表の `to_s`・`puts`・式展開と、配列と Hash を値に持つ Hash の `puts`）は両モードで証明 |
 | `RunResult.eq_of_parts` / `program_output_of_run` | 段階22（`bin/balas`、`docs/decisions/2026-12-01-balas-cli.md`）の補題（`SpecSupport.lean`）。決めた fuel で計算した stdout と止まった理由（fuel 切れでない）から、十分大きいすべての fuel での `runProgram` の結果を出す。`bin/balas add` が作るファイル全体の出力の定理が使う |
 | **`Specs.Sieve.program_output`** | `bin/balas add` で定理の対象にした sieve.rb（エラトステネスのふるい、段階22）。ファイル全体の出力（両モード。`decide +kernel`） |
-| **`Specs.<Module>.program_output`**（`harness/targets.txt` の全 34 対象。float_round_digits15.rb は `program_output_cruby`、fib.rb は `ProgramOutput` の主張を、段階27 で `bin/balas` が作る `program_output_of_calls`（呼び出しの仕様 `CallSpecs` から全体の出力）と手で書いた `call_specs`（`fib_call` から）で証明） | 段階25 で、既存の `*Examples.lean` の定理を Ruby のファイルごとの `Specs/<Module>.lean` に移し、どの対象にも `bin/balas` が作る全体の出力の定理をそろえた。評価器で計算して `decide +kernel` で示していた全体の出力の定理（`*_rb_program` のうちメソッドの仕様を使わないもの）は、同じ主張の `program_output` に置き換えた。生成部分が Ruby のファイルと一致することは `bin/balas specs`（`make check`）が確かめる（証明の外の道具。定理そのものは Lean が確かめる） |
+| **`Specs.<Module>.program_output`**（`harness/targets.txt` の全 35 対象。float_round_digits15.rb は `program_output_cruby`、fib.rb は `ProgramOutput` の主張を、段階27 で `bin/balas` が作る `program_output_of_calls`（呼び出しの仕様 `CallSpecs` から全体の出力）と手で書いた `call_specs`（`fib_call` から）で証明） | 段階25 で、既存の `*Examples.lean` の定理を Ruby のファイルごとの `Specs/<Module>.lean` に移し、どの対象にも `bin/balas` が作る全体の出力の定理をそろえた。評価器で計算して `decide +kernel` で示していた全体の出力の定理（`*_rb_program` のうちメソッドの仕様を使わないもの）は、同じ主張の `program_output` に置き換えた。生成部分が Ruby のファイルと一致することは `bin/balas specs`（`make check`）が確かめる（証明の外の道具。定理そのものは Lean が確かめる） |
 | `eval_pOut` / `denote_pOut` | 段階29（`p`、`docs/decisions/2026-12-01-p.md`）で `Expr.pOut` を足したときの、評価器と翻訳の1段の形（`DenoteProof.lean`）。凍結した `DenoteCorrect` / `RunDenoteCorrect` は主張を変えず、`puts` と同じ形の場合を足して通した |
 | `pM_run` / `pM_nil_run` / `pM_one_run` / `pM_int_run` / `pM_str_run` / `pM_many_run` / `pM_outOfModel` / `inspectTop_of_scalar` ほか | 段階29 の補題（`PLemmas.lean`）。`p` は各引数の `inspect` を1行ずつ出し、引数なしなら nil、1つならその値（同じ参照）、2つ以上なら新しい配列を返す。`inspect` が定まらない値があれば何も出さずに対象外 |
 | **`Specs.PTrace.tri_call` / `tri_value` / `program_output`** | `p` でデバッグ出力しながら計算するプログラム（段階29）。`tri(n)`（`p(n + tri(n - 1))`）は値が 1 + ... + n（2 倍が n(n+1)）で、途中の和を小さい方から1行ずつ出し、ほかの状態を変えない（CRuby モードはどんな n でも、Spinel モードは n ≤ 10⁶）。p_trace.rb 全体の出力（`p "tri", tri(2)` の配列の値を含む）は両モードで証明 |
+| `reduceStrLitEq` | 段階34（`docs/decisions/2026-12-01-common-builtins.md`）の simp の手続き（`StrLitSimp.lean`）。文字列リテラルどうしの等式を `True`・`False` に書き換え、証明の項は `decide`（カーネルが計算する。`native_decide` ではない）なので信頼する基盤は増えない。`dispatch_str` などの前提 `(f = "split") = False` を `simp only [rubym]` が示すために使う |
+| `evalSend_even` / `evalSend_odd` / `evalSend_abs` / `evalSend_chr` / `evalSend_upcase` / `evalSend_ord` / `evalBinOp_str_mul` / `dispatch_split` / `dispatch_chars` / `arr_shovel_run` / `arr_first_run` / `arr_include_ints_run` / `arr_join_run` / `charsHas_iff` / `strChars_join` / `strSplit_words` / `countEqE_ints` ほか | 段階34 の補題（`BuiltinLemmas.lean`）。よく使う組み込みメソッドを状態に当てた形と、仕様に使う性質（`include?` は「続けて現れる」こと、`chars` をつなぐと元に戻る、引数なしの `split` の単語は空でなく空白を含まない、整数・文字列の配列の `include?(x)` は `x ∈ xs`） |
+| **`Specs.WordTools.palindrome_call` / `parity_call` / `count_words_call` / `count_words_words` / `evens_call` / `program_output`** | よく使う組み込みメソッドを使うプログラム（段階34）。`palindrome?(s)` は ASCII の `s` を小文字にして逆から読んでも同じかを返し、`parity(n)` は `n % 2 = 0` で `"even"`・`"odd"` を返し、`count_words(text)` は空白で分けた単語の数を返して `split` の配列をヒープの末尾に置き、`evens(xs)` は整数の配列の偶数だけを順に `<<` で集めた新しい配列を返す。word_tools.rb 全体の出力（両モード。`decide +kernel`） |
 | `floatFloorCeilN_pos` / `floatFloorCeilDigits_some` / `intFloorPow10_spec` / `intCeilPow10_spec` / `floatFloor_neg_cruby` / `floatCeil_neg_cruby` ほか | 段階13（Float の `floor(n)` / `ceil(n)`、`docs/decisions/2026-12-01-fuzz-proc-float-floor.md`）の補題（`FloorCeilLemmas.lean`）。1 ≦ n ≦ 22 の `floor(n)` / `ceil(n)` はどのモード・どの Float でも Float を返す。CRuby モードの負の桁数は floor / ceil で Integer にしてから `10^k` の倍数に切り捨て / 切り上げ、結果は元の値との差が `10^k` 未満の `10^k` の倍数 |
 | **`Specs.FloorCeil.floor_to_call` / `ceil_to_call` / `bracket_call` / `total_ceil_call` / `floor_435` / `floor_435_naive` / `total_ceil_01_3` / `ceil_neg_004` / `program_output`** | floor_ceil.rb。`floor_to(x, n)`・`ceil_to(x, n)` は `x.floor(n)`・`x.ceil(n)` の値、`bracket(x, n)` は 1 ≦ n ≦ 22 で `"lo <= x <= hi"`、`total_ceil(price, qty)` は `(price * qty.to_f).ceil(2)`。`4.35.floor(2)` は `4.35`（補正なしなら `4.34`）、`0.1 * 3` の2桁の切り上げは `0.31`、`-0.04.ceil(1)` は `-0.0`（`decide +kernel`）。ファイル全体の出力は両モードで証明 |
 | `callBlockO_brkOut` / `yieldBlkO_brk` / `yieldBlkO_ok` / `table_block_call_error` / `whileM_of_inv'` / `handleO_error_other` ほか | 段階7（block_given?・next・break、`docs/decisions/2026-11-30-block-control.md`）の仕様の証明の補題（`BlockCtlLemmas.lean`）。`break` が `brkOut` になってブロックを渡した呼び出しで値になること、本体が途中で止まる while の不変条件 |
@@ -363,6 +366,23 @@
 `Correct.lean` の主張の文面と凍結した主張は変えていない（`DenoteProof.lean` に `eval_pOut`・`denote_pOut` と、帰納法の3か所の場合を `puts` と同じ形で足した）。
 振る舞いが変わるのは、これまで `harness/ast.rb` が読まなかった `p` を使うプログラムだけ。既存の補題の文面は変えていない。
 
+段階34（2026-12-01、`docs/decisions/2026-12-01-common-builtins.md`）でも `Expr`・`HeapObj` は変えず、よく使う組み込みのメソッドを足した（サブセットへの追加はユーザーが承認済み）。
+`Correct.lean` の主張の文面と凍結した主張は変えていない（評価器と翻訳がどちらも `evalSend`・`arraySendO`・`dispatchO` を呼ぶので、一般の定理はそのまま通った）。
+振る舞いが変わるのは、これまで `outOfModel` だったもの（下のメソッド）と、これまで `harness/ast.rb` が読まなかったメソッド名を使うプログラムだけ。
+`dispatchO` の String の場合が「配列を作る `split`・`chars` か」で分かれたので、凍結していない補題 `dispatchO_str`・`dispatch_str`・`dispatch_of_noObj` に
+前提 `(f = "split") = False`・`(f = "chars") = False` を足した（具体的なメソッド名なら `simp` か既定の引数が自動で示す）。
+
+### 意味論のよく使う組み込みメソッド（docs/decisions/2026-12-01-common-builtins.md）
+
+- Integer: `even?`・`odd?`・`zero?`・`abs`（Spinel モードであふれると RangeError）・`chr`（印字できる ASCII と名前のある制御文字は1文字の String、0〜255 の外は RangeError）
+- String: `reverse`・`upcase`・`downcase`（ASCII だけ）・`empty?`・`include?(String)`・`ord`（空なら ArgumentError）・`* n`（負なら ArgumentError）、
+  配列を作る `split`（引数なしか `" "` は空白で、`""` は1文字ずつ、ほかは区切りの文字列で分け、末尾の空の部分を除く）・`chars`
+- Array: `<<`（`push` と同じ）・`first`・`last`（空なら nil）・`empty?`・`include?`（`count(x)` と同じ比べ方）・`reverse`（新しい配列）・`join`・`join(String)`
+- **意味論の対象外**: 名前のない制御文字（0〜6・14〜26・28〜31・127）と 128〜255 の `chr`（CRuby の `0.chr.inspect` は `"\x00"`、Spinel は `"\u0000"`）、
+  オブジェクト（入れ子の配列など）を要素に持つ配列の `join`、Float を含む配列の `include?`、`split` の回数の上限と正規表現、結果が 2^30 文字を超える `*`、String の `<<`
+- テストプログラム: `builtins_array.rb`・`builtins_string.rb`・`builtins_int.rb`・`builtins_ord_empty.rb`・`builtins_chr_range.rb`・`builtins_chr_negative.rb`・
+  `builtins_abs_overflow.rb`（known-diff）・`builtins_str_mul_negative.rb`、目標プログラム `word_tools.rb`
+
 ### 意味論の p（docs/decisions/2026-12-01-p.md）
 
 - `p(a, ...)`: 引数を左から評価し、それぞれの `inspect`（段階21 の `inspectTop?`）を1行ずつ出す。値は、引数なしなら nil、1つならその値（同じ参照）、2つ以上なら引数を並べた新しい配列（`pO`）
@@ -471,7 +491,7 @@
   Integer と Float の `truncate` も含む。段階15から、`begin … end while c`（Prism の `begin_modifier`）を `doWhile` に読むこと、
   **`begin … end until c` の読み替え（→ `doWhile body (!c)`）**、rescue / else / ensure のない `begin … end` を中の文の並びとして読むことも含む。
   段階16から、`initialize` の中（lambda の本体を除く）に書いた proc の `return` を読まない判定（段階14の `&blk` のブロックだけの判定を広げた）も含む。
-  段階17から、Hash のリテラル（`=>` の組だけ）と引数が0か1つの `Hash.new` を `Expr.hash` に読むこと、`a[i] op= e` の添字に ASCII の String リテラルも受け付けること（`h["a"] += 1`）も含む。段階18から、`select`・`filter`・`reject`・`sum` のブロックつきの呼び出しと、`sum(s) { ... }` の引数を読むことも含む。段階19から、`count`・`min`・`max`・`sort` の呼び出しと、`count`・`inject`・`reduce` のブロックつきの呼び出し、`inject(init) { ... }` の引数を読むことも含む。段階20から、`each_with_index` のブロックつきの呼び出しを読むことも含む。段階21から、`inspect` の呼び出しを読むことも含む。段階29から、レシーバなしの `p(...)` を `Expr.pOut` に読むことも含む。段階33から、ファイルの中で `def` していないメソッドをレシーバなしで呼ぶ形（`format(...)`・`rand`・定義していない `foo`）を読まない判定も含む。それまでは読んで意味論が NoMethodError にしていたが、CRuby では Kernel のメソッドが動くか NameError になり食い違っていた）、`SpinelRun.decodeProgram`（JSON → AST）、
+  段階17から、Hash のリテラル（`=>` の組だけ）と引数が0か1つの `Hash.new` を `Expr.hash` に読むこと、`a[i] op= e` の添字に ASCII の String リテラルも受け付けること（`h["a"] += 1`）も含む。段階18から、`select`・`filter`・`reject`・`sum` のブロックつきの呼び出しと、`sum(s) { ... }` の引数を読むことも含む。段階19から、`count`・`min`・`max`・`sort` の呼び出しと、`count`・`inject`・`reduce` のブロックつきの呼び出し、`inject(init) { ... }` の引数を読むことも含む。段階20から、`each_with_index` のブロックつきの呼び出しを読むことも含む。段階21から、`inspect` の呼び出しを読むことも含む。段階29から、レシーバなしの `p(...)` を `Expr.pOut` に読むことも含む。段階34から、`<<`・`join`・`reverse`・`even?`・`odd?`・`zero?`・`abs`・`chr`・`ord`・`upcase`・`downcase`・`split`・`chars` の呼び出しを読むことも含む。段階33から、ファイルの中で `def` していないメソッドをレシーバなしで呼ぶ形（`format(...)`・`rand`・定義していない `foo`）を読まない判定も含む。それまでは読んで意味論が NoMethodError にしていたが、CRuby では Kernel のメソッドが動くか NameError になり食い違っていた）、`SpinelRun.decodeProgram`（JSON → AST）、
   `spinel-sem lean-src`（AST → `lean/SpinelSem/FromRuby/*.lean` のソース）。
   `fib_rb_*` / `gcd_rb_*` / `Balas.*_rb` の定理は「生成した Lean の AST」についての定理なので、ここが間違うと別のプログラムについて述べていることになる。
   サブセット外の構文は `Unsupported` にするが、変換そのものの正しさは差分テスト（同じ JSON の読み込みを通した AST を CRuby / Spinel と突き合わせる）
