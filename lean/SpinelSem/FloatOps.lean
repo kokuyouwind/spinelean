@@ -297,6 +297,51 @@ def floatRoundDigits (f : Float.Model) (nd : Int) : Option Float.Model :=
       some (roundHalfUp f s / s)
   | _ => some f
 
+/-! ## `Float#floor(ndigits)` / `Float#ceil(ndigits)`（段階13）
+
+CRuby の `rb_float_floor` / `rb_float_ceil`（numeric.c）。`ndigits > 0` のときは `round(ndigits)` と同じ `frexp` の判定
+（`float_round_overflow` ならそのまま、小さすぎるなら `0.0`。ただし floor は正の値だけ、ceil は負の値だけ）のあと、
+`s = 10^ndigits` として
+- floor: `mul = floor(x · s)`、`res = (mul + 1) / s` が `x` を超えるなら `mul / s`、超えなければ `res`
+  （`x · s` の丸めで1つ下にずれた `mul` を上に直す。`4.35.floor(2)` が `4.34` でなく `4.35` になる理由）
+- ceil: `ceil(x · s) / s`（直さない）
+CRuby は `10^ndigits` を C の `pow` で求めるので、`10^ndigits` が倍精度で正確な `ndigits ≤ 22` だけを扱い、それより大きい桁数は
+意味論の対象外（`none`）にする（Spinel も同じ式で計算する。`lib/sp_core.c` の `sp_float_prec_op`）。 -/
+
+/-- C の `floor` / `ceil` / `round`（倍精度のまま。`ceil(-0.4)` は `-0.0`）。 -/
+def cRoundWith (r : FloatRound) (f : Float.Model) : Float.Model :=
+  match f.unpack with
+  | .finite s m e _ => ofSignedMant s (roundFinite r (s.apply m) e) 0
+  | _ => f
+
+/-- `10^n` が倍精度で正確な上限（`5^22 < 2^53`）。 -/
+def maxFloorDigits : Int := 22
+
+/-- `Float#floor(nd)`（`ceil = false`）/ `Float#ceil(nd)`（`ceil = true`）の `nd > 0` の場合。
+`none` は意味論の対象外（`nd` が 23 以上で、`10^nd` が倍精度で正確でない場合）。 -/
+def floatFloorCeilDigits (ceil : Bool) (f : Float.Model) (nd : Int) : Option Float.Model :=
+  match f.unpack with
+  | .finite _ m e _ =>
+    let binexp := frexpExp m e
+    if roundOverflow nd binexp then some f
+    else if roundUnderflow nd binexp &&
+        (if ceil then Float.Model.lt f posZero else Float.Model.lt posZero f) then some posZero
+    else if maxFloorDigits < nd then none
+    else
+      let s := intToFloat (10 ^ nd.toNat)
+      if ceil then some (cRoundWith .ceil (f * s) / s)
+      else
+        let mul := cRoundWith .floor (f * s)
+        let res := (mul + one) / s
+        some (if Float.Model.lt f res then mul / s else res)
+  | _ => some f
+
+/-- Integer `n` 以下で最大の `10^k` の倍数（CRuby の `rb_int_floor`）。 -/
+def intFloorPow10 (n : Int) (k : Nat) : Int := n.fdiv (10 ^ k) * 10 ^ k
+
+/-- Integer `n` 以上で最小の `10^k` の倍数（CRuby の `rb_int_ceil`）。 -/
+def intCeilPow10 (n : Int) (k : Nat) : Int := -((-n).fdiv (10 ^ k) * 10 ^ k)
+
 /-- Integer を `10^k`（`k > 0`）の倍数に丸める（ちょうど半分は 0 から遠い方。CRuby の `rb_int_round` の `half: :up`）。 -/
 def intRoundPow10 (n : Int) (k : Nat) : Int :=
   let d : Int := 10 ^ k

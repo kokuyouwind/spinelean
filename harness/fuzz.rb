@@ -5,6 +5,7 @@
 #
 #   ruby harness/fuzz.rb [--seed S] [--count N] [--jobs J] [--depth D] [--no-shrink] [--smoke]
 #   ruby harness/fuzz.rb --replay S:I        # 1つだけ生成して結果を詳しく出す
+#   ruby harness/fuzz.rb --procs ...         # すべてのプログラムで Proc を作る（段階13）
 #
 # 1. harness/fuzz_gen.rb でサブセット内のランダムなプログラムを作る（シードで再現できる）
 # 2. Ruby ソースに直し、Prism で JSON にしたものがプログラム生成器の AST と一致するかを確かめる
@@ -73,7 +74,9 @@ module Fuzz
     end
     # Lean(spinel) と Spinel が違う
     # Lean の Spinel モードが対象外（昇格しうるあふれ）で、Spinel が RangeError か CRuby と同じ（昇格した）なら既知
-    if ls.exc == "LeanOutOfModel" && (s.exc == "RangeError" || h[s] == h[c])
+    # 段階13: RangeError までの出力は CRuby の出力の先頭と一致しなければならない（Proc を含むプログラムはいつもここに来るので、
+    # 出力の比較を落とさない）
+    if ls.exc == "LeanOutOfModel" && (h[s] == h[c] || (s.exc == "RangeError" && c.stdout.start_with?(s.stdout)))
       return verdict(:known, "spinel-out-of-model")
     end
     if h[s] == h[c]
@@ -188,6 +191,10 @@ module Fuzz
          when :not then [:not, map_expr(e[1], &f)]
          when :incl then [:incl, e[1], e[2], e[3], map_expr(e[4], &f)]
          when :case then [:case, map_expr(e[1], &f), e[2], e[3].map { map_expr(_1, &f) }, map_expr(e[4], &f)]
+         when :proc then [:proc, e[1], e[2], e[3].map { map_stmt(_1, &f) }]
+         when :pcall then [:pcall, e[1], e[2].map { map_expr(_1, &f) }]
+         when :bpcall then [:bpcall, e[1], e[2].map { map_expr(_1, &f) }, e[3], e[4].map { map_stmt(_1, &f) }]
+         when :ppass then [:ppass, e[1], e[2].map { map_expr(_1, &f) }, e[3]]
          else e
          end
     f.call(e2)
@@ -258,8 +265,8 @@ module Fuzz
     when :float then SpinelAst.float_lit_json(e[1].to_s) # 段階6
     when :send0
       # 段階9: `round(3)` は桁数のリテラルを1つ取る round
-      if (nd = e[1][/\Around\((\d+)\)\z/, 1])
-        json_send(json_expr(e[2]), "round", [{ t: "int", v: nd }])
+      if (m = e[1].match(/\A(round|floor|ceil)\((\d+)\)\z/)) # 段階13: floor(n)・ceil(n)
+        json_send(json_expr(e[2]), m[1], [{ t: "int", v: m[2] }])
       else
         json_send(json_expr(e[2]), e[1], [])
       end
@@ -308,6 +315,58 @@ module Fuzz
         bodies: e[3].map { json_expr(_1) } + [json_expr(e[4])] }
     when :opassign
       { t: "assign", name: e[1], value: { t: "binop", op: e[2], lhs: { t: "var", name: e[1] }, rhs: json_expr(e[3]) } }
+    # 段階13: Proc（とらえる変数 captures と cvar / cassign は json_program の cellify が埋める）
+    when :proc then { t: "proc", lambda: e[1], params: e[2], captures: [], body: json_seq(e[3]) }
+    when :pcall then json_send({ t: "var", name: e[1] }, "call", e[2].map { json_expr(_1) })
+    when :bpcall
+      { t: "call_proc", name: e[1], args: e[2].map { json_expr(_1) },
+        block: { t: "proc", lambda: false, params: [e[3]], captures: [], body: json_seq(e[4]) } }
+    when :ppass then { t: "call_proc", name: e[1], args: e[2].map { json_expr(_1) }, block: { t: "var", name: e[3] } }
+    end
+  end
+
+  # 段階13: harness/ast.rb の「Proc にとらえられる変数」の解析と同じことを、1つのスコープ（トップレベルかメソッドの本体）の JSON にする。
+  # Proc の本体が参照する外の変数（Proc の引数以外。名前はすべて重ならないように作っている）を、出てきた順にその Proc の captures にし、
+  # スコープの中のその変数の読み書きをすべて cvar / cassign にする
+  def cellify(nodes)
+    cells = []
+    collect = lambda do |x, bound|
+      case x
+      when Array then x.each { collect.(_1, bound) }
+      when Hash
+        if x["t"] == "proc"
+          inner = bound + x["params"]
+          names = []
+          walk_names(x["body"]) { |n| names << n unless inner.include?(n) }
+          x["captures"] = names.uniq
+          cells.concat(names)
+        end
+        x.each_value { collect.(_1, bound) }
+      end
+    end
+    collect.(nodes, [])
+    cells = cells.uniq
+    return nodes if cells.empty?
+
+    rename = lambda do |x|
+      case x
+      when Array then x.each { rename.(_1) }
+      when Hash
+        x["t"] = "cvar" if x["t"] == "var" && cells.include?(x["name"])
+        x["t"] = "cassign" if x["t"] == "assign" && cells.include?(x["name"])
+        x.each_value { rename.(_1) }
+      end
+    end
+    rename.(nodes)
+    nodes
+  end
+
+  def walk_names(x, &blk)
+    case x
+    when Array then x.each { walk_names(_1, &blk) }
+    when Hash
+      blk.call(x["name"]) if %w[var assign cvar cassign].include?(x["t"])
+      x.each_value { walk_names(_1, &blk) }
     end
   end
 
@@ -323,12 +382,17 @@ module Fuzz
   end
 
   def json_program(prog)
-    defs = prog[:methods].map { |m| { t: "def", name: m[:name], params: m[:params], body: json_seq(m[:body]) } }
+    jp = ->(x) { JSON.parse(JSON.generate(x)) }
+    defs = prog[:methods].map do |m|
+      d = { t: "def", name: m[:name], params: m[:params], body: cellify(jp.(json_seq(m[:body]))) }
+      d[:block] = "b" if m[:blk]
+      d
+    end
     if (k = prog[:klass])
       members = k[:methods].map { |m| { t: "def", name: m[:name], params: m[:params], body: json_seq(m[:body]) } }
       defs << { t: "class", name: k[:name], members: }
     end
-    JSON.parse(JSON.generate(defs + prog[:stmts].map { { t: "expr", e: json_expr(_1) } }))
+    jp.(defs + cellify(jp.(prog[:stmts].map { { t: "expr", e: json_expr(_1) } })))
   end
 
   # ---- 実行 ----
@@ -376,7 +440,7 @@ module Fuzz
     when :int then :int
     when :neg then type_of(e[1], env, rets)
     when :float then :float
-    when :send0 then e[1] == "to_f" || e[1].start_with?("round(") ? :float : :int
+    when :send0 then e[1] == "to_f" || e[1].include?("(") ? :float : :int
     when :true, :false, :block_given then :bool
     when :var then env[e[1]]
     when :bin
@@ -386,7 +450,9 @@ module Fuzz
       end
     when :if then type_of(e[2], env, rets)
     when :call then rets[e[1]]
-    when :size, :index, :yield, :bcall, :kcall, :case then :int
+    when :size, :index, :yield, :bcall, :kcall, :case, :pcall then :int
+    when :bpcall, :ppass then rets[e[1]]
+    when :proc then :proc
     when :and, :or then type_of(e[1], env, rets)
     when :not, :incl then :bool
     when :arr, :map then :arr
@@ -419,6 +485,10 @@ module Fuzz
       when :and, :or then (1..2).each { |i| walk.(-> { get.call[i] }, ->(v) { get.call[i] = v }, env) }
       when :not then walk.(-> { get.call[1] }, ->(v) { get.call[1] = v }, env)
       when :incl then walk.(-> { get.call[4] }, ->(v) { get.call[4] = v }, env)
+      when :pcall, :bpcall, :ppass # 段階13
+        e[2].each_index { |i| walk.(-> { get.call[2][i] }, ->(v) { get.call[2][i] = v }, env) }
+        stmt_walk.(e[4], env.merge(e[3] => :int)) if e[0] == :bpcall
+      when :proc then stmt_walk.(e[3], env.merge(e[2].to_h { [_1, :int] }))
       when :case
         walk.(-> { get.call[1] }, ->(v) { get.call[1] = v }, env)
         e[3].each_index { |i| walk.(-> { get.call[3][i] }, ->(v) { get.call[3][i] = v }, env) }
@@ -450,7 +520,7 @@ module Fuzz
         end
       end
     end
-    prog[:methods].each { |m| stmt_walk.(m[:body], m[:params].to_h { [_1, :int] }) }
+    prog[:methods].each { |m| stmt_walk.(m[:body], m[:params].to_h { [_1, :int] }.merge(m[:blk] ? { "b" => :proc } : {})) }
     prog[:klass]&.dig(:methods)&.each { |m| stmt_walk.(m[:body], m[:params].to_h { [_1, :int] }) }
     stmt_walk.(prog[:stmts], {})
     slots
@@ -482,7 +552,7 @@ module Fuzz
       when :case then repl.concat(e[3] + [e[4]])
       when :int then repl.concat(literal_shrinks(e[1]).map { [:int, _1] })
       end
-      if e[0] != :int && e[0] != :true && e[0] != :false && e[0] != :float
+      if e[0] != :int && e[0] != :true && e[0] != :false && e[0] != :float && %i[int float bool].include?(ty)
         repl.concat(case ty
                     when :int then [[:int, 0], [:int, 1]]
                     when :float then [[:float, 0.0], [:float, 1.0]]
@@ -534,7 +604,7 @@ module Fuzz
 end
 
 if $PROGRAM_NAME == __FILE__
-  opts = { seed: 1, count: 50, jobs: 4, depth: 3, shrink: true, smoke: false }
+  opts = { seed: 1, count: 50, jobs: 4, depth: 3, shrink: true, smoke: false, procs: nil }
   OptionParser.new do |o|
     o.on("--seed S", Integer) { opts[:seed] = _1 }
     o.on("--count N", Integer) { opts[:count] = _1 }
@@ -542,6 +612,7 @@ if $PROGRAM_NAME == __FILE__
     o.on("--depth D", Integer) { opts[:depth] = _1 }
     o.on("--no-shrink") { opts[:shrink] = false }
     o.on("--smoke") { opts[:smoke] = true }
+    o.on("--procs") { opts[:procs] = true } # 段階13: すべてのプログラムで Proc を作る
     o.on("--only I,J", Array) { opts[:only] = _1.map(&:to_i) } # 指定した番号だけ実行する
     o.on("--replay S:I") { opts[:replay] = _1.split(":").map(&:to_i) }
   end.parse!
@@ -552,7 +623,7 @@ if $PROGRAM_NAME == __FILE__
     seed, i = opts[:replay]
     dir = File.join(ROOT, "build", "fuzz", "replay")
     FileUtils.mkdir_p(dir)
-    prog = Fuzz.generate(program_seed.(seed, i), max_depth: opts[:depth])
+    prog = Fuzz.generate(program_seed.(seed, i), max_depth: opts[:depth], procs: opts[:procs])
     r, v, src = Fuzz.execute(prog, dir, "case-#{seed}-#{i}")
     puts File.read(src)
     puts "#{v.name} (#{v.category}) #{v.detail}"
@@ -560,11 +631,11 @@ if $PROGRAM_NAME == __FILE__
     exit 0
   end
 
-  dir = File.join(ROOT, "build", "fuzz", "seed-#{opts[:seed]}")
+  dir = File.join(ROOT, "build", "fuzz", "seed-#{opts[:seed]}#{opts[:procs] ? '-procs' : ''}")
   findings_dir = File.join(ROOT, "build", "fuzz", "findings")
   FileUtils.mkdir_p([dir, findings_dir])
   indices = opts[:only] || (0...opts[:count]).to_a
-  progs = indices.map { Fuzz.generate(program_seed.(opts[:seed], _1), max_depth: opts[:depth]) }
+  progs = indices.map { Fuzz.generate(program_seed.(opts[:seed], _1), max_depth: opts[:depth], procs: opts[:procs]) }
   results = Fuzz.parallel_map(progs, opts[:jobs]) { |p, k| Fuzz.execute(p, dir, format("case-%04d", indices[k])) }
 
   counts = Hash.new(0)
