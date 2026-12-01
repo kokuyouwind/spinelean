@@ -17,6 +17,9 @@
 # 6. トップレベルに C.new・obj.f(...)・ブロックつきの呼び出しがあるプログラム（tests/balas_add/objects.rb）を --by-spec で add すると、
 #    それらの文の仕様が呼び出しの仕様（Call<i>）から自動で出る形になり、ひな形を埋めた例（tests/balas_add/BalasObjects.hand.lean）に
 #    置き換えると、Lean と bin/balas specs が通ること（段階30）
+# 7. 呼び出しが式の中に入れ子になった文（tests/balas_add/nested.rb）を --by-spec で add すると、文の中の呼び出しごとの仕様
+#    （Call<i>_<j>）から文の仕様が自動で出る形になり、ひな形を埋めた例（tests/balas_add/BalasNested.hand.lean）に置き換えると、
+#    Lean と bin/balas specs が通ること（段階31）
 #
 # add はリポジトリのファイルを書き換えるので、終わったら（失敗しても）元に戻す。
 
@@ -29,7 +32,7 @@ CRUBY = ENV.fetch("CRUBY")
 BALAS = File.join(ROOT, "bin", "balas")
 TARGETS = File.join(ROOT, "harness", "targets.txt")
 CHECKS = File.join(ROOT, "lean", "Checks.lean")
-MODS = %w[HeavyFib Overflow BalasCalls BalasSteps BalasObjects].freeze
+MODS = %w[HeavyFib Overflow BalasCalls BalasSteps BalasObjects BalasNested].freeze
 MARK = "/-! ## メソッドの仕様（ここから下は手で書き足す） -/\n"
 
 def gen_files(mod) = [File.join(ROOT, "lean", "SpinelSem", "FromRuby", "#{mod}.lean"), File.join(ROOT, "lean", "SpinelSem", "Specs", "#{mod}.lean")]
@@ -113,8 +116,8 @@ begin
   spec = File.read(spec_file)
   ["def Step1 (m : IntMode) : Prop", "def Call3 (m : IntMode) : Prop", "theorem step1 (m : IntMode) : Step1 m",
    "theorem step3_of_call (h : ∀ m, Call3 m)", "theorem program_output_of_steps (s3 : ∀ m, Step3 m) (s4 : ∀ m, Step4 m) (s5 : ∀ m, Step5 m)",
-   "theorem «big_call» (n : Int)", "theorem call3 (m : IntMode) : Call3 m", "theorem step5 (m : IntMode) : Step5 m",
-   "program_output_of_steps (step3_of_call call3) (step4_of_call call4) step5"].each do |want|
+   "theorem «big_call» (n : Int)", "theorem call3 (m : IntMode) : Call3 m", "theorem call5_1 (m : IntMode) : Call5_1 m",
+   "theorem step5_of_calls (h1 : ∀ m, Call5_1 m)", "program_output_of_steps (step3_of_call call3) (step4_of_call call4) (step5_of_calls call5_1)"].each do |want|
     check(spec.include?(want), "生成した Specs に #{want} がありません", spec)
   end
   hand = File.read(File.join(ROOT, "tests", "balas_add", "BalasSteps.hand.lean")).lines.drop(3).join
@@ -145,6 +148,27 @@ begin
   out, err, st = balas("specs", "--update")
   check(st.success? && File.read(CHECKS).include?("#print axioms SpinelSem.Specs.BalasObjects.program_output\n"),
         "オブジェクトとブロックの呼び出しのひな形を埋めたあと bin/balas specs --update が通らないか #print axioms を足しません", out + err)
+  restore.()
+
+  # 7. 呼び出しが式の中に入れ子になった文も、文の中の呼び出しごとの仕様（Call<i>_<j>）から自動で出る（段階31）
+  out, err, st = balas("add", "tests/balas_add/nested.rb", "BalasNested", "--by-spec")
+  check(st.success?, "入れ子の呼び出しがある --by-spec の add が失敗しました", out + err)
+  spec_file = gen_files("BalasNested").last
+  spec = File.read(spec_file)
+  ["def Call1_3 (m : IntMode) : Prop :=\n  TopCall m methods \"Point#add\"", "def Call3_2 (m : IntMode) : Prop :=\n  TopCall m methods \"sq\" [(.int 4)]",
+   "theorem step1_of_calls (h1 : ∀ m, Call1_1 m) (h2 : ∀ m, Call1_2 m) (h3 : ∀ m, Call1_3 m) (h4 : ∀ m, Call1_4 m)",
+   "topStep_of_interp", "theorem call1_4 (m : IntMode) : Call1_4 m", "theorem «sq_call» (x : Int)",
+   "program_output_of_steps (step1_of_calls call1_1 call1_2 call1_3 call1_4) (step2_of_calls call2_1) " \
+   "(step3_of_calls call3_1 call3_2) (step4_of_calls call4_1)"].each do |want|
+    check(spec.include?(want), "生成した Specs に #{want} がありません", spec)
+  end
+  hand = File.read(File.join(ROOT, "tests", "balas_add", "BalasNested.hand.lean")).lines.drop(3).join
+  File.write(spec_file, spec[0...(spec.index(MARK) + MARK.size)] + "\n" + hand + "\nend SpinelSem.Specs.BalasNested\n")
+  out, st = Open3.capture2e("lake", "env", "lean", "SpinelSem/Specs/BalasNested.lean", chdir: File.join(ROOT, "lean"))
+  check(st.success? && !out.include?("sorry"), "入れ子の呼び出しのひな形を埋めた例が Lean で通りません", out)
+  out, err, st = balas("specs", "--update")
+  check(st.success? && File.read(CHECKS).include?("#print axioms SpinelSem.Specs.BalasNested.program_output\n"),
+        "入れ子の呼び出しのひな形を埋めたあと bin/balas specs --update が通らないか #print axioms を足しません", out + err)
 ensure
   restore.()
 end

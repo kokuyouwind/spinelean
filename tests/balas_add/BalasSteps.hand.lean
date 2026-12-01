@@ -29,18 +29,12 @@ theorem call4 (m : IntMode) : Call4 m := by
   obtain ⟨k, rfl⟩ : ∃ k', k = k' + 1 := ⟨k - 1, by omega⟩
   exact twice_call "ab" k _ st3
 
-/-- `puts big(2) + y` は、文を計算して、途中の呼び出しにメソッドの仕様 `big_call` を使う。 -/
-theorem step5 (m : IntMode) : Step5 m := by
+/-- `puts big(2) + y` の中の呼び出し `big(2)` は、メソッドの仕様 `big_call` を状態 `st4` で使う
+（文の仕様 `Step5` は、入れ子の呼び出しの文として `Call5_1` から自動で出る。段階31）。 -/
+theorem call5_1 (m : IntMode) : Call5_1 m := by
   refine ⟨1, fun k hk => ?_⟩
   obtain ⟨k, rfl⟩ : ∃ k', k = k' + 1 := ⟨k - 1, by omega⟩
-  have h2 : Fits m 2 := fits_of_nonneg (by omega) (by decide)
-  have h8 : Fits m (2 * 4) := fits_of_nonneg (by omega) (by decide)
-  have e28 : evalBinOp m .add (.int 8) (.int 20) = .ok (.int 28) :=
-    evalBinOp_add (fits_of_nonneg (by omega) (by decide))
-  simp only [denote_puts, denoteArgs_cons, denoteArgs_nil, denote_binop, denote_call, denote_int, denote_var,
-    evalLit_of_fits h2, liftE_ok, bindO_ok, big_call 2 k { mode := m, fuel := k + 1 } h8]
-  simp [st4, st5, Env.lookup, e28, puts]
-  rfl
+  exact big_call 2 k _ (fits_of_nonneg (by omega) (by decide)) st4
 
 theorem program_output : ProgramOutput :=
-  program_output_of_steps (step3_of_call call3) (step4_of_call call4) step5
+  program_output_of_steps (step3_of_call call3) (step4_of_call call4) (step5_of_calls call5_1)

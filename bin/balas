@@ -409,6 +409,10 @@ module Balas
       i = j + 1
       name_of.(s["mid"], "st#{i - 1}a", "#{i} 番目の文（#{label.(i)}）の呼び出しの引数を評価した後の状態") if s["kind"] == "call"
       name_of.(s["call_after"], "st#{i - 1}b", "#{i} 番目の文（#{label.(i)}）の呼び出しの後の状態") if s["kind"] == "call"
+      (s["calls"] || []).each_with_index do |c, k|
+        name_of.(c["mid"], "st#{i - 1}_#{k + 1}a", "#{i} 番目の文（#{label.(i)}）の #{k + 1} 番目の呼び出しの前の状態")
+        name_of.(c["call_after"], "st#{i - 1}_#{k + 1}b", "#{i} 番目の文（#{label.(i)}）の #{k + 1} 番目の呼び出しの後の状態")
+      end
       name_of.(s["after"], "st#{i}", "#{i} 番目の文（#{label.(i)}）の後の状態")
     end
     paren = ->(t) { t.include?(" ") && !t.start_with?("(") ? "(#{t})" : t }
@@ -417,6 +421,46 @@ module Balas
     hyps = []
     stubs_calls = []
     hand = []
+    # 呼び出し1つの仕様（Call<名前>）の主張の本文と説明
+    call_what = lambda do |c|
+      {
+        "call" => "呼び出し `#{c['method']}`",
+        "new" => "`#{c['method'].delete_suffix('#initialize')}.new` が呼ぶ `#{c['method']}`（1つ目の引数は空のオブジェクト）",
+        "send" => "メソッドの呼び出し `#{c['method']}`（1つ目の引数はレシーバ）",
+        "callBlock" => "ブロックつきの呼び出し `#{c['method'].delete_suffix('&')}`（メソッド表では `#{c['method']}`）",
+        "sendBlock" => "ブロックつきのメソッドの呼び出し `#{c['method'].delete_suffix('&')}`（メソッド表では `#{c['method']}`。1つ目の引数はレシーバ）",
+        "proc" => "Proc の呼び出し `call`（メソッド表では `procCallName`。1つ目の引数は Proc）"
+      }[c["inner"] || "call"]
+    end
+    call_spec = lambda do |c, cname, intro|
+      mid = names[c["mid"]]
+      cafter = names[c["call_after"]]
+      args = c["args"]
+      blk = c["block"]
+      claim =
+        if blk
+          "TopCallBlock m methods #{c['method'].inspect} [#{args.join(', ')}]
+    #{blk['ps']} #{blk['ls']}
+    #{blk['body']}
+    #{mid} (#{c['call_value']}, #{cafter})"
+        else
+          "TopCall m methods #{c['inner'] == 'proc' ? 'procCallName' : c['method'].inspect} [#{args.join(', ')}] #{mid} (#{c['call_value']}, #{cafter})"
+        end
+      <<~LEAN
+        /-- #{intro} #{call_what.(c)} の仕様: 状態 `#{mid}` で引数 #{args.join(', ')} #{blk ? 'とブロックを渡して呼ぶと' : 'で呼ぶと'}、`#{c['call_value']}` で状態 `#{cafter}` になる。#{blk ? "\n（ブロックつきの呼び出しは、呼び出した側のローカル変数を `frames` に積んだ状態で呼ぶ。`TopCallBlock`）" : ''} -/
+        def #{cname} (m : IntMode) : Prop :=
+          #{claim}
+      LEAN
+    end
+    call_how = lambda do |c|
+      mid = names[c["mid"]]
+      case c["inner"] || "call"
+      when "call" then "上のメソッドの仕様を状態 `#{mid}` で使って示す。"
+      when "proc" then "Proc の呼び出しの補題（`lean/SpinelSem/ProcLemmas.lean`）を状態 `#{mid}` で使って示す。"
+      when "new", "send" then "クラスのメソッド `#{c['method']}` の仕様（`table methods (k + 1) #{c['method'].inspect} (レシーバ :: 引数) c st = ...`）を書いて、状態 `#{mid}` で使う（docs/balas-spec-guide.md）。"
+      else "ブロックを渡したメソッドの仕様を、ブロックの本体の仕様を仮定に取る形で書いて使う（docs/balas-spec-guide.md）。"
+      end
+    end
     steps.each_with_index do |s, j|
       i = j + 1
       before = names[s["before"]]
@@ -436,33 +480,10 @@ module Balas
             #{eval_line}
         LEAN
       when "call"
-        mid = names[s["mid"]]
-        cafter = names[s["call_after"]]
         args = s["args"]
         inner = s["inner"] || "call"
-        blk = s["block"]
         stubs_calls << { "method" => s["method"], "args" => args } if inner == "call"
-        what = {
-          "call" => "呼び出し `#{s['method']}`",
-          "new" => "`#{s['method'].delete_suffix('#initialize')}.new` が呼ぶ `#{s['method']}`（1つ目の引数は空のオブジェクト）",
-          "send" => "メソッドの呼び出し `#{s['method']}`（1つ目の引数はレシーバ）",
-          "callBlock" => "ブロックつきの呼び出し `#{s['method'].delete_suffix('&')}`（メソッド表では `#{s['method']}`）",
-          "sendBlock" => "ブロックつきのメソッドの呼び出し `#{s['method'].delete_suffix('&')}`（メソッド表では `#{s['method']}`。1つ目の引数はレシーバ）"
-        }[inner]
-        claim =
-          if blk
-            "TopCallBlock m methods #{s['method'].inspect} [#{args.join(', ')}]
-    #{blk['ps']} #{blk['ls']}
-    #{blk['body']}
-    #{mid} (#{s['call_value']}, #{cafter})"
-          else
-            "TopCall m methods #{s['method'].inspect} [#{args.join(', ')}] #{mid} (#{s['call_value']}, #{cafter})"
-          end
-        specs << <<~LEAN
-          /-- #{i} 番目の文の #{what} の仕様: 状態 `#{mid}` で引数 #{args.join(', ')} #{blk ? 'とブロックを渡して' : ''}呼ぶと、`#{s['call_value']}` で状態 `#{cafter}` になる。#{blk ? "\n（ブロックつきの呼び出しは、呼び出した側のローカル変数を `frames` に積んだ状態で呼ぶ。`TopCallBlock`）" : ''} -/
-          def Call#{i} (m : IntMode) : Prop :=
-            #{claim}
-        LEAN
+        specs << call_spec.(s, "Call#{i}", "#{i} 番目の文の")
         wrap = s["wrap"]
         lemma =
           if inner == "call"
@@ -488,18 +509,39 @@ module Balas
             cases m <;> exact #{lemma}
         LEAN
         hyps << ["s#{i}", i, "step#{i}_of_call call#{i}"]
-        how =
-          case inner
-          when "call" then "上のメソッドの仕様を状態 `#{mid}` で使って示す。"
-          when "new", "send" then "クラスのメソッド `#{s['method']}` の仕様（`table methods (k + 1) #{s['method'].inspect} (レシーバ :: 引数) c st = ...`）を書いて、状態 `#{mid}` で使う（docs/balas-spec-guide.md）。"
-          else "ブロックを渡したメソッドの仕様を、ブロックの本体の仕様を仮定に取る形で書いて使う（docs/balas-spec-guide.md）。"
-          end
         hand << <<~LEAN
-          /-- #{i} 番目の文（#{label.(i)}）の呼び出しの仕様（ひな形）。#{how}
+          /-- #{i} 番目の文（#{label.(i)}）の呼び出しの仕様（ひな形）。#{call_how.(s)}
           #{eval_line ? "（軽い呼び出しなら、`step#{i}_of_call call#{i}` の代わりに `Step#{i}` を評価器で示してもよい: `#{eval_line}`）" : ''} -/
           theorem call#{i} (m : IntMode) : Call#{i} m := by
             sorry
         LEAN
+      when "pure"
+        autos << <<~LEAN
+          /-- #{i} 番目の文はメソッドを呼ばないので、深さによらない計算として示した。 -/
+          theorem step#{i} (m : IntMode) : Step#{i} m := by
+            cases m <;> exact #{s['proof']}
+        LEAN
+      when "nested"
+        # 入れ子の呼び出し（段階31）: 呼び出しごとの仕様 Call<i>_<j>（評価の順）から Step<i> を出す
+        cs = s["calls"]
+        cs.each_with_index do |c, k|
+          stubs_calls << { "method" => c["method"], "args" => c["args"] } if c["inner"] == "call"
+          specs << call_spec.(c, "Call#{i}_#{k + 1}", "#{i} 番目の文の #{k + 1} 番目（評価の順）の")
+        end
+        hs = (1..cs.size).map { "(h#{_1} : ∀ m, Call#{i}_#{_1} m)" }.join(" ")
+        autos << <<~LEAN
+          /-- #{i} 番目の文の仕様は、文の中の呼び出しの仕様 #{(1..cs.size).map { "`Call#{i}_#{_1}`" }.join('・')} から出る（自動で証明した）。 -/
+          theorem step#{i}_of_calls #{hs} (m : IntMode) : Step#{i} m := by
+            cases m <;> exact #{s['proof']}
+        LEAN
+        hyps << ["s#{i}", i, "step#{i}_of_calls #{(1..cs.size).map { "call#{i}_#{_1}" }.join(' ')}"]
+        cs.each_with_index do |c, k|
+          hand << <<~LEAN
+            /-- #{i} 番目の文（#{label.(i)}）の #{k + 1} 番目の呼び出しの仕様（ひな形）。#{call_how.(c)} -/
+            theorem call#{i}_#{k + 1} (m : IntMode) : Call#{i}_#{k + 1} m := by
+              sorry
+          LEAN
+        end
       else
         hyps << ["s#{i}", i, "step#{i}"]
         hand << <<~LEAN
@@ -514,7 +556,7 @@ module Balas
     last = steps.last
     obtains = steps.each_with_index.map do |s, j|
       i = j + 1
-      src = s["kind"] == "eval" ? "step#{i} m" : "s#{i} m"
+      src = %w[eval pure].include?(s["kind"]) ? "step#{i} m" : "s#{i} m"
       "obtain ⟨N#{i}, h#{i}⟩ := #{src}"
     end
     sum = (1..n).map { "N#{_1}" }.join(" + ")
@@ -536,10 +578,12 @@ module Balas
 
       /-! ### トップレベルの文ごとの仕様
 
-      `Step<i>`: i 番目の文の前の状態で文を実行した結果。`Call<i>`: i 番目の文の中の呼び出し `f(...)` の結果。
+      `Step<i>`: i 番目の文の前の状態で文を実行した結果。`Call<i>`・`Call<i>_<j>`: i 番目の文の中の（j 番目の）呼び出しの結果。
       メソッドを呼ばない文の `Step<i>` は自動で証明した（`step<i>`）。呼び出しの形の文（`f(...)`・`obj.f(...)`・`C.new(...)`・
       ブロックつきの `f(...) { ... }`・`obj.f(...) { ... }` と、それを `x = ...`・`puts ...` にしたもの）の `Step<i>` は
-      `Call<i>` から自動で出る（`step<i>_of_call`）。手で書くのは、残りの `Step<i>` と `Call<i>` の証明だけ。 -/
+      `Call<i>` から自動で出る（`step<i>_of_call`）。呼び出しが式の中に入れ子になった文（`puts f(x) + 1`・`s.push(2).push(3)` など）の
+      `Step<i>` は、文の中の呼び出しごとの仕様 `Call<i>_<j>`（j は評価の順）から自動で出る（`step<i>_of_calls`）。
+      手で書くのは、残りの `Step<i>` と `Call<i>`・`Call<i>_<j>` の証明だけ。 -/
 
       #{specs.join("\n").rstrip}
 
@@ -555,7 +599,8 @@ module Balas
         cases m <;> exact RunResult.eq_of_parts (by decide +kernel)
     LEAN
     final = "theorem program_output : ProgramOutput :=\n  program_output_of_steps #{hyps.map { |_, _, t| t.include?(' ') ? "(#{t})" : t }.join(' ')}\n".sub(/ +\n/, "\n")
-    block_only = steps.filter_map { _1["method"].delete_suffix("&") if _1["inner"] == "callBlock" }.uniq - stubs_calls.map { _1["method"] }
+    block_only = steps.flat_map { [_1, *(_1["calls"] || [])] }.filter_map { _1["method"].delete_suffix("&") if _1["inner"] == "callBlock" }.uniq -
+                 stubs_calls.map { _1["method"] }
     stubs = method_stubs(prog, mod, stubs_calls.map { |c| { "method" => c["method"], "args" => c["args"].map { _1.delete_prefix("(").delete_suffix(")") } } },
                          skip: block_only)
     [gen, "\n" + (stubs + hand + [final]).join("\n")]

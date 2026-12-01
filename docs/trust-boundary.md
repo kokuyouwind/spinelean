@@ -503,6 +503,10 @@
   （`userTarget`・`userBlockTarget`。`Eval.lean` にあるが意味論の定義には使わない）は、`step<i>_of_call` の証明の中で
   `decide` で確かめ、`dispatchO_of_userTarget`・`blockDispatchO_of_userBlockTarget` で意味論の `dispatchO`・`blockDispatchO` とつなぐので、
   信頼する基盤は増えていない
+  段階31 で `lean-steps` が、呼び出しが式の中に入れ子になった文について、呼び出しを評価の順に並べた呼び出しごとの結果（`Call<i>_<j>`）と、
+  それから文の仕様を示す証明の項（`topStep_of_*` の組み合わせ）を作るようにした。証明の項は Lean が確かめるので、
+  項や判定（メソッドを呼ばない部分式かどうか、組み込みのメソッドかどうか）が間違っていれば `step<i>_of_calls` が通らないだけで、
+  信頼する基盤は増えていない
 - **TLC**: nightly 2026-11-28 ビルドと CommunityModules 202611191749 を `tla/vendor/` の jar で固定し、
   `SHA256SUMS` で照合する（TLC の探索結果が正しいことは信頼している）
 - **ランダム差分テストの「既知のバグ」の判定（`Fuzz::KNOWN_BUGS`）**: Spinel のバグを真似る書き換え（引数を右から評価、
