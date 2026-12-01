@@ -11,7 +11,7 @@ import SpinelSem.GenExamples
 
 メソッドの仕様は「メソッドの仕様（ここから下は手で書き足す）」の見出しの下に書き足す。Ruby のメソッドを読める Lean のコードにしたもの（`Fib.Code.<メソッド名>`）と、
 それが評価器と一致すること（`Fib.Code.<メソッド名>_eq`）は `lean/SpinelSem/FromRuby/Fib.lean` にある。
-書き方の例は `lean/SpinelSem/Specs/Fib.lean`（fib）や `lean/SpinelSem/Specs/ShowTable.lean`。
+書き方は docs/balas-spec-guide.md、例は `lean/SpinelSem/Specs/Fib.lean`（fib）や `lean/SpinelSem/Specs/ShowTable.lean`。
 仕様の証明に使う補題のファイルは、2行目の import の下に足してよい。
 見出しより上は `bin/balas specs` が Ruby のファイルと一致するか確かめ、`bin/balas specs --update` が作り直す。
 -/
@@ -26,6 +26,27 @@ open SpinelSem SpinelSem.FromRuby
 def ProgramOutput : Prop :=
   ∀ m : IntMode, ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel Fib.program =
     { stdout := "6765\n", error := none }
+
+/-- トップレベルの呼び出しの時点のメソッド表（後に定義したものが先頭）。 -/
+abbrev methods : Methods := [Fib.«fib»]
+
+/-- **トップレベルの呼び出しの仕様**（CRuby モードと Spinel モードで同じ）: `fib(20)` がそれぞれ、状態を変えずに次の値を返すこと
+（値は意味論で計算したもの）。メソッドの仕様から示す。`N` は呼び出しの入れ子の深さより大きければよい。 -/
+def CallSpecs (m : IntMode) : Prop :=
+  ∃ N, ∀ k, N ≤ k →
+    (∀ st : St, table methods k "fib" [.int 20] { mode := m, fuel := k } st =
+      (.ok (.int 6765), st))
+
+/-- **呼び出しの仕様から tests/programs/fib.rb 全体の出力が出る**（自動で証明した。手で書くのは `CallSpecs` の証明だけ）。 -/
+theorem program_output_of_calls (h : ∀ m, CallSpecs m) : ProgramOutput := by
+  intro m
+  obtain ⟨N, hN⟩ := h m
+  refine callsProgramE_correct m [Fib.«fib»]
+    [("fib", [.int 20])]
+    [.int 6765] ⟨N, fun k hk => ?_⟩
+  obtain h1 := hN k hk
+  exact .cons ⟨_, fun _ _ => by cases m <;> rfl, h1⟩ <|
+    .nil
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
@@ -197,7 +218,21 @@ example : type_of% @FromRuby.fib_rb_spinel = type_of% @fib_rb_spinel := rfl
 example : type_of% @FromRuby.fib_rb_spinel_overflow = type_of% @fib_rb_spinel_overflow := rfl
 example : type_of% @FromRuby.fib_rb_program = type_of% @fib_rb_program := rfl
 
-/-- **fib.rb 全体の出力**（`ProgramOutput`）を、上の `fib_rb_program`（メソッドの仕様 `fib_call` から出したもの）で示す。 -/
-theorem program_output : ProgramOutput := fib_rb_program
+/-- **トップレベルの呼び出しの仕様**: `fib(20)` は 6765 を返す（メソッドの仕様 `fib_call` から。段階27）。 -/
+theorem call_specs (m : IntMode) : CallSpecs m := by
+  have h20 : fibSpec 20 = 6765 := by
+    have := DSL.Examples.fibIter_eq 20 0
+    simp only [Nat.zero_add] at this
+    rw [← this]; decide
+  refine ⟨21, fun k hk st => ?_⟩
+  have := fib_call m 20 (by cases m <;> simp) k (by omega) { mode := m, fuel := k } rfl st
+  rw [h20] at this
+  exact this
+
+/-- **fib.rb 全体の出力**（`ProgramOutput`）を、呼び出しの仕様から示す（呼び出しの仕様から先は `bin/balas` が作った
+`program_output_of_calls`）。上の `fib_rb_program` と同じ主張。 -/
+theorem program_output : ProgramOutput := program_output_of_calls call_specs
+
+example : ProgramOutput := fib_rb_program
 
 end SpinelSem.Specs.Fib

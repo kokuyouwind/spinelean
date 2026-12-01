@@ -101,7 +101,7 @@
 | **`Specs.ShowTable.show_ints_call` / `show_rows_call` / `dump_ints_call` / `dump_rows_call` / `program_output`** | 配列を表示するプログラム（段階21）。`show(xs)`（`xs.to_s`）は整数の配列なら `[x1, x2]`、行の配列なら入れ子の表示を返し、状態を変えない。`dump(xs)`（`puts xs; xs.size`）は入れ子を平らにして整数を1つ1行で出し、要素の数を返す。show_table.rb 全体の出力（掛け算の表の `to_s`・`puts`・式展開と、配列と Hash を値に持つ Hash の `puts`）は両モードで証明 |
 | `RunResult.eq_of_parts` / `program_output_of_run` | 段階22（`bin/balas`、`docs/decisions/2026-12-01-balas-cli.md`）の補題（`SpecSupport.lean`）。決めた fuel で計算した stdout と止まった理由（fuel 切れでない）から、十分大きいすべての fuel での `runProgram` の結果を出す。`bin/balas add` が作るファイル全体の出力の定理が使う |
 | **`Specs.Sieve.program_output`** | `bin/balas add` で定理の対象にした sieve.rb（エラトステネスのふるい、段階22）。ファイル全体の出力（両モード。`decide +kernel`） |
-| **`Specs.<Module>.program_output`**（`harness/targets.txt` の全 33 対象。float_round_digits15.rb は `program_output_cruby`、fib.rb は `ProgramOutput` の主張を `fib_rb_program` から証明） | 段階25 で、既存の `*Examples.lean` の定理を Ruby のファイルごとの `Specs/<Module>.lean` に移し、どの対象にも `bin/balas` が作る全体の出力の定理をそろえた。評価器で計算して `decide +kernel` で示していた全体の出力の定理（`*_rb_program` のうちメソッドの仕様を使わないもの）は、同じ主張の `program_output` に置き換えた。生成部分が Ruby のファイルと一致することは `bin/balas specs`（`make check`）が確かめる（証明の外の道具。定理そのものは Lean が確かめる） |
+| **`Specs.<Module>.program_output`**（`harness/targets.txt` の全 33 対象。float_round_digits15.rb は `program_output_cruby`、fib.rb は `ProgramOutput` の主張を、段階27 で `bin/balas` が作る `program_output_of_calls`（呼び出しの仕様 `CallSpecs` から全体の出力）と手で書いた `call_specs`（`fib_call` から）で証明） | 段階25 で、既存の `*Examples.lean` の定理を Ruby のファイルごとの `Specs/<Module>.lean` に移し、どの対象にも `bin/balas` が作る全体の出力の定理をそろえた。評価器で計算して `decide +kernel` で示していた全体の出力の定理（`*_rb_program` のうちメソッドの仕様を使わないもの）は、同じ主張の `program_output` に置き換えた。生成部分が Ruby のファイルと一致することは `bin/balas specs`（`make check`）が確かめる（証明の外の道具。定理そのものは Lean が確かめる） |
 | `floatFloorCeilN_pos` / `floatFloorCeilDigits_some` / `intFloorPow10_spec` / `intCeilPow10_spec` / `floatFloor_neg_cruby` / `floatCeil_neg_cruby` ほか | 段階13（Float の `floor(n)` / `ceil(n)`、`docs/decisions/2026-12-01-fuzz-proc-float-floor.md`）の補題（`FloorCeilLemmas.lean`）。1 ≦ n ≦ 22 の `floor(n)` / `ceil(n)` はどのモード・どの Float でも Float を返す。CRuby モードの負の桁数は floor / ceil で Integer にしてから `10^k` の倍数に切り捨て / 切り上げ、結果は元の値との差が `10^k` 未満の `10^k` の倍数 |
 | **`Specs.FloorCeil.floor_to_call` / `ceil_to_call` / `bracket_call` / `total_ceil_call` / `floor_435` / `floor_435_naive` / `total_ceil_01_3` / `ceil_neg_004` / `program_output`** | floor_ceil.rb。`floor_to(x, n)`・`ceil_to(x, n)` は `x.floor(n)`・`x.ceil(n)` の値、`bracket(x, n)` は 1 ≦ n ≦ 22 で `"lo <= x <= hi"`、`total_ceil(price, qty)` は `(price * qty.to_f).ceil(2)`。`4.35.floor(2)` は `4.35`（補正なしなら `4.34`）、`0.1 * 3` の2桁の切り上げは `0.31`、`-0.04.ceil(1)` は `-0.0`（`decide +kernel`）。ファイル全体の出力は両モードで証明 |
 | `callBlockO_brkOut` / `yieldBlkO_brk` / `yieldBlkO_ok` / `table_block_call_error` / `whileM_of_inv'` / `handleO_error_other` ほか | 段階7（block_given?・next・break、`docs/decisions/2026-11-30-block-control.md`）の仕様の証明の補題（`BlockCtlLemmas.lean`）。`break` が `brkOut` になってブロックを渡した呼び出しで値になること、本体が途中で止まる while の不変条件 |
@@ -476,6 +476,11 @@
   印の並びからメソッドやブロックの中の止まった行と呼び出しの並びを組み立てる）も同じで、場所を知らせるためだけに使う。
   `harness/ast.rb` は変えず、`@trace` が立っているときだけ `SpinelAst` のメソッドを包むので、定理の対象の AST には印が入らない
   （`make ruby-lean` が生成物と Ruby ファイルの一致を検査する）
+  段階27 で足した `spinel-sem lean-calls`（`def` の列と `puts f(リテラル, ...)` の列のプログラムで、トップレベルの呼び出しの引数と
+  返す値を評価器で計算して Lean の項にする）も同じく、`--by-spec` の呼び出しの仕様（`CallSpecs`）の右辺を決めるだけ。
+  値が間違っていれば、`CallSpecs` から全体の出力を示す `program_output_of_calls`（`callsProgramE_correct` で自動で証明）か、
+  手で書く `CallSpecs` の証明が通らない。手で書く部分のひな形（`sorry` を含む）も定理の正しさには関わらない
+  （`sorry` は `scripts/check-proofs.sh` と `bin/balas specs` が止める）
 - **TLC**: nightly 2026-11-28 ビルドと CommunityModules 202611191749 を `tla/vendor/` の jar で固定し、
   `SHA256SUMS` で照合する（TLC の探索結果が正しいことは信頼している）
 - **ランダム差分テストの「既知のバグ」の判定（`Fuzz::KNOWN_BUGS`）**: Spinel のバグを真似る書き換え（引数を右から評価、

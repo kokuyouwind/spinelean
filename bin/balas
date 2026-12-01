@@ -5,7 +5,9 @@
 # 段階23 で対象外の知らせ方を足した。docs/decisions/2026-12-01-balas-out-of-model.md。
 # 段階24 で止まった場所をメソッドやブロックの中まで知らせるようにした。docs/decisions/2026-12-01-balas-locate.md。
 # 段階25 で既存の定理を Specs/ にそろえ、specs を足した。docs/decisions/2026-12-01-balas-specs.md。
-# 段階26 で add が重い証明を上限つきで確かめ、--by-spec を足した。docs/decisions/2026-12-01-balas-by-spec.md）
+# 段階26 で add が重い証明を上限つきで確かめ、--by-spec を足した。docs/decisions/2026-12-01-balas-by-spec.md。
+# 段階27 で --by-spec が呼び出しの仕様と証明のひな形を作るようにした。docs/decisions/2026-12-01-balas-call-specs.md。
+# 仕様の書き方の手引きは docs/balas-spec-guide.md）
 #
 #   bin/balas check FILE.rb            BalasRuby として読めるか（読めないところを行番号つきで出す）と、
 #                                      意味論で両モードの挙動が定まるか（対象外・fuel 切れなら理由と止まった行）
@@ -19,7 +21,9 @@
 #                                      decide +kernel が重すぎて止まったら変更を元に戻して --by-spec を案内する（段階26）
 #   bin/balas add FILE.rb Module --by-spec
 #                                      全体の出力の主張（ProgramOutput）だけを作り、harness/targets.txt の3列目に output-by-spec と書く。
-#                                      証明（theorem program_output : ProgramOutput）はメソッドの仕様から手で書く
+#                                      証明（theorem program_output : ProgramOutput）はメソッドの仕様から手で書く。
+#                                      トップレベルが def と puts f(リテラル, ...) だけなら、呼び出しの仕様（CallSpecs）と
+#                                      それから全体の出力を示す定理（自動で証明）を作り、手で書く部分に sorry を含むひな形を書く（段階27）
 #   bin/balas spec FILE.rb Module [--by-spec]
 #                                      add のうち、全体の出力の定理を stdout に出すだけ（何も書き込まない）
 #                                      （--by-spec か harness/targets.txt の3列目が output-by-spec なら、全体の出力の主張だけを作る）
@@ -234,6 +238,119 @@ module Balas
     die "fuel #{FUELS.last} でも終わりません（#{mode}）。止まらないプログラムの全体の出力の定理は作れません"
   end
 
+  # output-by-spec の手助け（段階27。docs/decisions/2026-12-01-balas-call-specs.md）:
+  # `def` を並べた後に `puts f(リテラル, ...)` を並べたプログラムなら、トップレベルの呼び出しがそれぞれ返す値を意味論で計算する
+  # （spinel-sem lean-calls）。{ "methods" => [...], "calls" => [{ "method", "args", "value" }] }。形が違う・状態を変えるなら nil
+  def lean_calls(json, mode)
+    FUELS.each do |f|
+      out, err, st = Open3.capture3(LEAN_SEM, "lean-calls", mode, f.to_s, stdin_data: json)
+      return JSON.parse(out) if st.success?
+      next if err.include?("LeanOutOfFuel")
+
+      return nil
+    end
+    nil
+  end
+
+  def lean_name(name) = "«#{name}»"
+
+  # 呼び出しの仕様（CallSpecs）の主張と、それから全体の出力の主張を示す定理（自動で証明する）。
+  # mode が nil なら両モードで同じ（`CallSpecs (m : IntMode)`）、"cruby"/"spinel" ならそのモードだけ
+  def call_specs_source(path, mod, calls, claim, thm, mode)
+    defs = "[#{calls['methods'].reverse.map { "#{mod}.#{lean_name(_1)}" }.join(', ')}]"
+    sfx = { nil => "", "cruby" => "Cruby", "spinel" => "Spinel" }[mode]
+    m = mode ? ".#{mode}" : "m"
+    what = { nil => "CRuby モードと Spinel モードで同じ", "cruby" => "CRuby モード", "spinel" => "Spinel モード" }[mode]
+    cs = calls["calls"]
+    paren = ->(t) { t.include?(" ") ? "(#{t})" : t }
+    lines = cs.map do |c|
+      "(∀ st : St, table methods k #{c['method'].inspect} [#{c['args'].join(', ')}] { mode := #{m}, fuel := k } st =\n" \
+        "      (.ok #{paren.(c['value'])}, st))"
+    end
+    shown = cs.first(3).map { "`#{_1['method']}(#{_1['args'].map { |a| a.sub(/\A\.\w+ /, '').delete('()') }.join(', ')})`" }.join("・")
+    shown += " など" if cs.size > 3
+    hs = (1..cs.size).map { "h#{_1}" }
+    args_proof = mode ? "rfl" : "by cases m <;> rfl"
+    elems = hs.map { ".cons ⟨_, fun _ _ => #{args_proof}, #{_1}⟩ <|\n    " }.join + ".nil"
+    pat = hs.size == 1 ? hs.first : "⟨#{hs.join(', ')}⟩"
+    # 引数はリテラルなので、値の項（.int 20・.str "a" など）がそのまま式（Expr）の項になる
+    calls_term = cs.map { "(#{_1['method'].inspect}, [#{_1['args'].join(', ')}])" }.join(",\n      ")
+    vals = cs.map { _1["value"] }.join(", ")
+    <<~LEAN
+
+      /-- **トップレベルの呼び出しの仕様**（#{what}）: #{shown} がそれぞれ、状態を変えずに次の値を返すこと
+      （値は意味論で計算したもの）。メソッドの仕様から示す。`N` は呼び出しの入れ子の深さより大きければよい。 -/
+      def CallSpecs#{sfx}#{mode ? '' : ' (m : IntMode)'} : Prop :=
+        ∃ N, ∀ k, N ≤ k →
+          #{lines.join(" ∧\n    ")}
+
+      /-- **呼び出しの仕様から #{path} 全体の出力が出る**（自動で証明した。手で書くのは `CallSpecs#{sfx}` の証明だけ）。 -/
+      theorem #{thm}_of_calls (h : #{mode ? "CallSpecs#{sfx}" : '∀ m, CallSpecs m'}) : #{claim} := by
+        #{mode ? '' : "intro m\n  "}obtain ⟨N, hN⟩ := h#{mode ? '' : ' m'}
+        refine callsProgramE_correct #{m} #{defs}
+          [#{calls_term}]
+          [#{vals}] ⟨N, fun k hk => ?_⟩
+        obtain #{pat} := hN k hk
+        exact #{elems}
+    LEAN
+  end
+
+  # 呼び出しの仕様に使うメソッド表（後に定義したものが先頭。トップレベルの呼び出しの時点の表）
+  def methods_source(mod, calls)
+    <<~LEAN
+
+      /-- トップレベルの呼び出しの時点のメソッド表（後に定義したものが先頭）。 -/
+      abbrev methods : Methods := [#{calls['methods'].map { "#{mod}.#{lean_name(_1)}" }.join(', ')}]
+    LEAN
+  end
+
+  # Lean の予約語と重なる引数の名前は «» で囲む
+  LEAN_KEYWORDS = %w[at by fun have show from let match with where open import theorem def end in do then else if
+                     return for mut deriving instance namespace section variable universe example abbrev structure
+                     class inductive calc suffices obtain sorry].freeze
+  def lean_var(x) = LEAN_KEYWORDS.include?(x) ? "«#{x}»" : x
+
+  # add --by-spec が「#{SPEC_MARK}」の下に書くひな形（sorry を含む。埋めるまで make check は通らない）
+  def scaffold_source(prog, mod, calls, claims)
+    types = { ".int" => ["Int", ".int"], ".str" => ["String", ".str"], ".bool" => ["Bool", ".bool"] }
+    stubs = prog.select { _1[:t] == "def" }.map do |d|
+      name = d[:name]
+      first = calls["calls"].find { _1["method"] == name }
+      params = d[:params].each_with_index.map do |x, i|
+        kind = first && first["args"][i].to_s[/\A\.\w+/]
+        ty, ctor = types[kind] || ["Value", nil]
+        [x, ty, ctor ? "#{ctor} #{lean_var(x)}" : lean_var(x)]
+      end
+      # 深さ・文脈・状態の変数の名前が Ruby の引数の名前と重なったら ' をつける（Ruby の名前は ' を含まない）
+      fresh = ->(v) { d[:params].include?(v) ? "#{v}'" : v }
+      k, c, st = fresh.("k"), fresh.("c"), fresh.("st")
+      binders = params.map { |x, ty, _| "(#{lean_var(x)} : #{ty})" }.join(" ")
+      env = params.map { |x, _, v| "(#{x.inspect}, #{v})" }.join(", ")
+      <<~LEAN
+        /-- `#{name}(#{d[:params].join(', ')})` の仕様（ひな形）。返す値の `sorry` を引数で表した値に書き換えて証明する。
+        本体がローカル変数に代入するなら `table_call_pure'`、再帰するなら引数についての帰納法を使う（docs/balas-spec-guide.md）。 -/
+        theorem #{lean_name("#{name}_call")} #{binders} (#{k} : Nat) (#{c} : Ctx) (#{st} : St) :
+            table methods (#{k} + 1) #{name.inspect} [#{params.map(&:last).join(', ')}] #{c} #{st} = (.ok sorry, #{st}) := by
+          refine table_call_pure { #{st} with env := [#{env}] } (m := #{mod}.#{lean_name(name)}) rfl rfl ?_ rfl
+          rw [#{mod}.Code.#{lean_name("#{name}_eq")}]
+          -- 次は simp [rubym, #{mod}.Code.#{lean_name(name)}, #{mod}.#{lean_name(name)}] などで本体を計算する
+          sorry
+      LEAN
+    end
+    finals = claims.map do |c, t|
+      sfx = c.delete_prefix("ProgramOutput")
+      cs = sfx.empty? ? "call_specs" : "call_specs_#{sfx.downcase}"
+      <<~LEAN
+        /-- トップレベルの呼び出しの仕様（ひな形）。上のメソッドの仕様から示す（例: `lean/SpinelSem/Specs/Fib.lean` の `call_specs`）。 -/
+        theorem #{cs}#{sfx.empty? ? ' (m : IntMode)' : ''} : CallSpecs#{sfx}#{sfx.empty? ? ' m' : ''} := by
+          sorry
+
+        theorem #{t} : #{c} := #{t}_of_calls #{cs}
+      LEAN
+    end
+    "\n" + (stubs + finals).join("\n")
+  end
+
   def spec_source(file, mod, by_spec: false, quiet: false)
     prog = read_program(file)
     json = JSON.generate(prog)
@@ -309,6 +426,21 @@ module Balas
           end
         cr + sp
       end
+    # output-by-spec で、プログラムが「def の列と puts f(リテラル, ...) の列」の形なら、呼び出しの仕様と、
+    # それから全体の出力の主張を示す定理も作る（段階27）
+    calls = nil
+    if by_spec
+      cc = lean_calls(json, "cruby")
+      cs = fs && lean_calls(json, "spinel")
+      if same && cc && cc == cs
+        calls = cc
+        thms += methods_source(mod, cc) + call_specs_source(path, mod, cc, "ProgramOutput", "program_output", nil)
+      elsif !same && cc
+        calls = cc
+        thms += methods_source(mod, cc) + call_specs_source(path, mod, cc, "ProgramOutputCruby", "program_output_cruby", "cruby")
+        thms += call_specs_source(path, mod, cs, "ProgramOutputSpinel", "program_output_spinel", "spinel") if fs && cs
+      end
+    end
     names = claims.map(&:last)
     head =
       if by_spec
@@ -328,7 +460,7 @@ module Balas
 
       メソッドの仕様は「#{SPEC_MARK}」の見出しの下に書き足す。Ruby のメソッドを読める Lean のコードにしたもの（`#{mod}.Code.<メソッド名>`）と、
       それが評価器と一致すること（`#{mod}.Code.<メソッド名>_eq`）は `lean/SpinelSem/FromRuby/#{mod}.lean` にある。
-      書き方の例は `lean/SpinelSem/Specs/Fib.lean`（fib）や `lean/SpinelSem/Specs/ShowTable.lean`。
+      書き方は docs/balas-spec-guide.md、例は `lean/SpinelSem/Specs/Fib.lean`（fib）や `lean/SpinelSem/Specs/ShowTable.lean`。
       仕様の証明に使う補題のファイルは、2行目の import の下に足してよい。
       見出しより上は `bin/balas specs` が Ruby のファイルと一致するか確かめ、`bin/balas specs --update` が作り直す。
       -/
@@ -343,7 +475,8 @@ module Balas
 
       end SpinelSem.Specs.#{mod}
     LEAN
-    [src, names.map { "SpinelSem.Specs.#{mod}.#{_1}" }, claims]
+    scaffold = calls && scaffold_source(prog, mod, calls, claims.select { |c, _| thms.include?("CallSpecs#{c.delete_prefix('ProgramOutput')}") })
+    [src, names.map { "SpinelSem.Specs.#{mod}.#{_1}" }, claims, scaffold]
   end
 
   def spec(file, mod, by_spec: false)
@@ -393,7 +526,9 @@ module Balas
     die "#{rel(spec_file)} がもうあります（全体の出力の定理だけ見たいなら bin/balas spec）" if File.exist?(spec_file)
 
     # 1. 全体の出力の定理（意味論で実行するだけで、まだ何も書き込まない。対象外などで止まっても後片付けは要らない）
-    src, names, claims = spec_source(file, mod, by_spec:)
+    src, names, claims, scaffold = spec_source(file, mod, by_spec:)
+    # --by-spec で呼び出しの仕様が作れたら、手で書く部分にひな形（sorry を含む）を入れる（段階27）
+    src = src.sub(/^end SpinelSem\.Specs\.#{mod}\n\z/) { "#{scaffold}\n#{_1}" } if scaffold
 
     from_ruby = File.join(ROOT, "lean", "SpinelSem", "FromRuby", "#{mod}.lean")
     saved = { TARGETS_FILE => File.read(TARGETS_FILE), CHECKS => File.read(CHECKS),
@@ -423,11 +558,21 @@ module Balas
     end
     case res
     when :ok
-      if by_spec
+      if by_spec && scaffold
+        puts "balas: #{path} の全体の出力の主張（#{claims.map(&:first).join(', ')}）と、トップレベルの呼び出しの仕様（CallSpecs）から"
+        puts "  全体の出力を示す定理を作りました（呼び出しの仕様から先は自動で証明済み）"
+        puts "  #{rel(spec_file)} の「#{SPEC_MARK}」の下に、メソッドの仕様と call_specs のひな形を書きました。"
+        claims.reject { |c, _| src.include?("CallSpecs#{c.delete_prefix('ProgramOutput')} ") }.each do |c, t|
+          puts "  #{c} は呼び出しが値を返さないので（例外で止まるなど）ひな形がありません。theorem #{t} : #{c} を手で書いてください"
+        end
+        puts "  sorry を埋めて、bin/balas specs --update で lean/Checks.lean に #print axioms を足してください"
+        puts "  （書き方は docs/balas-spec-guide.md。sorry が残っている間は make check が通りません）"
+      elsif by_spec
         puts "balas: #{path} の全体の出力の主張（#{claims.map(&:first).join(', ')}）を作りました"
         puts "  次に #{rel(spec_file)} の「#{SPEC_MARK}」の下に、メソッドの仕様と"
         claims.each { |c, t| puts "    theorem #{t} : #{c}" }
         puts "  を書き、lean/Checks.lean に #print axioms を足してください（bin/balas specs が確かめます。書くまで make check は通りません）"
+        puts "  （トップレベルが def と puts f(リテラル, ...) だけのプログラムなら、呼び出しの仕様のひな形も作ります。書き方は docs/balas-spec-guide.md）"
       else
         puts "balas: #{path} の全体の出力の定理を証明しました（#{names.join(', ')}）"
       end
@@ -500,6 +645,7 @@ module Balas
         next
       end
       imports, body, hand = parts
+      bad << "#{rel(spec_file)} の手で書く部分に sorry が残っています（docs/balas-spec-guide.md）" if hand.match?(/\bsorry\b/)
       proved = names
       if by_spec
         missing = claims.reject { |c, t| hand.include?("theorem #{t} : #{c}") }

@@ -13,6 +13,7 @@ import SpinelSem.RubyM
     spinel-sem gen     # DSL の例から生成したプログラムを JSON で出す
     spinel-sem lean-src <Module> <path> < program.json   # AST を Lean のソースにする
     spinel-sem lean-result <cruby|spinel> [fuel] < program.json   # 結果を Lean の `RunResult` の項で出す
+    spinel-sem lean-calls <cruby|spinel> <fuel> < program.json   # トップレベルの呼び出しの引数と値を Lean の項で出す
 
 出力の約束（CRuby の振る舞いに合わせ、ハーネスが同じ方法で比較できるようにする）:
 - プログラムの stdout をそのまま stdout に出す
@@ -577,6 +578,63 @@ def genJson : Json :=
       ("in_range", Json.bool c.inRange),
       ("range_error", Json.bool c.rangeError)]
 
+/-! ## `bin/balas spec --by-spec` 用: トップレベルの呼び出しが返す値（段階27）
+
+`def` を並べた後に `puts f(リテラル, ...)` を並べたプログラム（`callsProgramE` の形）について、
+それぞれの呼び出しを評価器（`table`）で実行し、引数と返した値を Lean の項で出す。
+`bin/balas` はこれから「呼び出しの仕様」（`CallSpecs`）と、それから全体の出力を示す定理を作る。
+ここで出す値は証明の外の道具の計算で、作った定理は Lean が確かめる（値が違えば証明が通らない）。 -/
+
+/-- 呼び出しの引数に書けるリテラル（状態を変えず、どの呼び出し先でも同じ値になる式）。 -/
+def litArg : Expr → Bool
+  | .int _ | .bool _ | .nil | .str _ => true
+  | _ => false
+
+/-- 値を Lean の項にする（呼び出しの仕様に書ける、オブジェクトでない値だけ）。 -/
+def valueTerm : Value → Option String
+  | .int n => some (if n < 0 then s!".int ({n})" else s!".int {n}")
+  | .bool b => some s!".bool {b}"
+  | .nil => some ".nil"
+  | .str s => some s!".str {repr s}"
+  | _ => none
+
+/-- プログラムを「メソッド定義の列」と「puts f(リテラル, ...) の列」に分ける。形が違えば理由を返す。 -/
+def splitCalls (p : Program) : Except String (List MethodDef × List (String × List Expr)) := do
+  let ds := p.takeWhile fun | .defn _ => true | _ => false
+  let rest := p.drop ds.length
+  let ds := ds.filterMap fun | .defn m => some m | _ => none
+  if ds.isEmpty then throw "メソッドの定義がありません"
+  let calls ← rest.mapM fun
+    | .expr (.puts [.call f args]) =>
+      if args.all litArg then pure (f, args) else throw s!"{f} の引数がリテラルでない"
+    | _ => throw "トップレベルに def と puts f(...) 以外の文がある"
+  if calls.isEmpty then throw "トップレベルの呼び出しがありません"
+  pure (ds, calls)
+
+/-- それぞれの呼び出しを実行して、引数と返した値の項を JSON で出す。状態を変えた（出力した・オブジェクトを作った）ら理由を返す。 -/
+def callsJson (mode : IntMode) (fuel : Nat) (p : Program) : Except String Json := do
+  let (ds, calls) ← splitCalls p
+  let ms := ds.reverse
+  let c : Ctx := { mode := mode, fuel := fuel }
+  let st0 : St := { env := [], out := [] }
+  let items ← calls.mapM fun (f, args) => do
+    let avs ← match denoteArgs (table ms fuel) args c st0 with
+      | (.ok avs, _) => pure avs
+      | _ => throw s!"{f} の引数を評価できない"
+    let avTerms ← match avs.mapM valueTerm with
+      | some ts => pure ts
+      | none => throw s!"{f} の引数を項にできない"
+    match table ms fuel f avs c st0 with
+    | (.ok v, st) =>
+      if !(st.out.isEmpty && st.heap.isEmpty && st.env.isEmpty && st.frames.isEmpty) then
+        throw s!"{f} が状態を変える（出力するかオブジェクトを作る）"
+      match valueTerm v with
+      | some t => pure (Json.mkObj [("method", Json.str f), ("args", Json.arr (avTerms.toArray.map Json.str)), ("value", Json.str t)])
+      | none => throw s!"{f} の返す値がオブジェクトか Float"
+    | (.error .outOfFuel, _) => throw "fuel"
+    | _ => throw s!"{f} が値を返さない"
+  pure (Json.mkObj [("methods", Json.arr (ms.toArray.map fun m => Json.str m.name)), ("calls", Json.arr items.toArray)])
+
 end SpinelRun
 
 def main (args : List String) : IO UInt32 := do
@@ -610,6 +668,20 @@ def main (args : List String) : IO UInt32 := do
     | some .outOfFuel => IO.eprintln "spinel-sem: out of fuel (LeanOutOfFuel)"; return 3
     | some (.outOfModel why) => IO.eprintln s!"spinel-sem: {why} (LeanOutOfModel)"; return 3
     | some _ => IO.eprintln "spinel-sem: control flow escaped (LeanOutOfModel)"; return 3
+  -- `bin/balas spec --by-spec` 用: トップレベルの呼び出しが返す値を Lean の項で出す（段階27）
+  if let ["lean-calls", m, f] := args then
+    let mode ← match m with
+      | "cruby" => pure IntMode.cruby
+      | "spinel" => pure IntMode.spinel
+      | m => IO.eprintln s!"unknown mode: {m}"; return 4
+    let input ← (← IO.getStdin).readToEnd
+    let prog ← match Json.parse input >>= SpinelRun.decodeProgram with
+      | .ok p => pure p
+      | .error e => IO.eprintln s!"spinel-sem: cannot read program: {e}"; return 4
+    match SpinelRun.callsJson mode f.toNat! prog with
+    | .ok j => IO.println j.compress; return 0
+    | .error "fuel" => IO.eprintln "spinel-sem: out of fuel (LeanOutOfFuel)"; return 3
+    | .error why => IO.eprintln s!"spinel-sem: {why}"; return 5
   let (mode, fuel) ← match args with
     | [m] => pure (m, 1000000)
     | [m, f] => pure (m, f.toNat!)
