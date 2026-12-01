@@ -62,10 +62,11 @@ theorem table_proc_call_brk {ms : Methods} {k : Nat} {p : Nat} {ps : List String
     (hf : ms.find? procCallName = none) (hbt : blockTarget? ms procCallName = none)
     (hpt : procArgTarget? ms procCallName = none)
     (hh : st.heap[p]? = some (.proc false ps body env))
-    (hb : denote (table ms k) body c { st with env := bindParams env ps (yieldArgs ps ws st.heap) } = (.error (.brk v), st2)) :
+    (hb : denote (table ms k) body c { st with env := bindParams env ps (yieldArgs ps ws st.heap) } = (.error (.brk v), st2))
+    (hp : body.hasProcRet = false := by no_proc_ret) :
     table ms (k + 1) procCallName (.ref "Proc" p :: ws) c st = (.error (.brkProc p v), st2) := by
   rw [table_succ]
-  simp [invokeO, hf, hbt, hpt, invokeProcO, hh, hb]
+  simp [invokeO, hf, hbt, hpt, invokeProcO, hh, hb, hp]
 
 /-- `&blk` を受け取るメソッドの本体が（`return` でない失敗で）止まると、呼び出しも同じ失敗で止まる。 -/
 theorem table_procArg_call_error {ms : Methods} {k : Nat} {g b : String} {m : MethodDef} {pv : Value} {ws : List Value}
@@ -74,10 +75,11 @@ theorem table_procArg_call_error {ms : Methods} {k : Nat} {g b : String} {m : Me
     (hpt : procArgTarget? ms (procArgName g) = some g) (hg : ms.find? g = some m) (hbp : m.blockParam = some b)
     (hok : procArgOk pv = true) (hl : m.params.length = ws.length)
     (hb : denote (table ms k) m.body c { st with env := (b, pv) :: m.params.zip ws } = (.error e, st2))
-    (he : ∀ v, e ≠ .ret v := by intro _ h; cases h) :
+    (he : ∀ v, e ≠ .ret v := by intro _ h; cases h)
+    (hp : m.body.hasProcRet = false := by no_proc_ret) :
     table ms (k + 1) (procArgName g) (pv :: ws) c st = (.error e, st2) := by
   rw [table_succ]
-  cases e <;> simp_all [invokeO, invokeProcArgO, catchRetO]
+  cases e <;> simp_all [invokeO, invokeProcArgO, catchRetO, hp]
 
 /-! ## Integer の桁数つきの丸め -/
 

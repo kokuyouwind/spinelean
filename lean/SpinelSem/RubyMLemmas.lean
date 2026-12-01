@@ -213,21 +213,30 @@ theorem sendBlock_int (call : Callee) (n : Int) (f : String) (vs : List Value) (
 
 /-! ## メソッド呼び出し -/
 
+/-- 段階16: メソッドの本体が、`return` を含む proc を書いていない（呼び出しの印を置かない）ことを示す。
+具体的な本体なら `decide`、クラスのメソッドに直したものなら展開して示す。 -/
+macro "no_proc_ret" : tactic =>
+  `(tactic| first
+    | decide
+    | simp [ClassMember.toMethod, Expr.hasProcRet, Expr.hasProcRetList, *])
+
 /-- 呼び出しを本体の実行に書き換える: 本体が値 `v` を返すなら、呼び出しも `v` を返し、ローカル変数は元に戻る。 -/
 theorem table_call {ms : Methods} {k : Nat} {f : String} {m : MethodDef} {vs : List Value} {c : Ctx}
     {st st2 : St} {v : Value} (hf : ms.find? f = some m) (hl : m.params.length = vs.length)
-    (hb : denote (table ms k) m.body c { st with env := m.params.zip vs } = (.ok v, st2)) :
+    (hb : denote (table ms k) m.body c { st with env := m.params.zip vs } = (.ok v, st2))
+    (hp : m.body.hasProcRet = false := by no_proc_ret) :
     table ms (k + 1) f vs c st = (.ok v, { st2 with env := st.env, frames := st.frames }) := by
   rw [table_succ]
-  simp [invokeO, hf, hl, hb]
+  simp [invokeO, hf, hl, hb, hp]
 
 /-- 本体が出力をせずに値 `v` を返すなら、呼び出しは状態を変えずに `v` を返す。 -/
 theorem table_call_pure {ms : Methods} {k : Nat} {f : String} {m : MethodDef} {vs : List Value} {c : Ctx}
     {st : St} (st2 : St) {v : Value} (hf : ms.find? f = some m) (hl : m.params.length = vs.length)
     (hb : denote (table ms k) m.body c { st with env := m.params.zip vs } = (.ok v, st2))
-    (hout : st2.out = st.out) (hheap : st2.heap = st.heap := by rfl) :
+    (hout : st2.out = st.out) (hheap : st2.heap = st.heap := by rfl)
+    (hp : m.body.hasProcRet = false := by no_proc_ret) :
     table ms (k + 1) f vs c st = (.ok v, st) := by
-  rw [table_call hf hl hb]
+  rw [table_call hf hl hb hp]
   cases st; cases st2; simp_all
 
 /-- 本体が例外で止まるなら、呼び出しも同じ例外で止まる。段階12で、`return` でないこと（`he`。具体的な例外なら自動で示す）を
@@ -235,7 +244,8 @@ theorem table_call_pure {ms : Methods} {k : Nat} {f : String} {m : MethodDef} {v
 theorem table_call_error {ms : Methods} {k : Nat} {f : String} {m : MethodDef} {vs : List Value} {c : Ctx}
     {st st2 : St} {e : Error} (hf : ms.find? f = some m) (hl : m.params.length = vs.length)
     (hb : denote (table ms k) m.body c { st with env := m.params.zip vs } = (.error e, st2))
-    (he : ∀ v, e ≠ .ret v := by intro _ h; cases h) :
+    (he : ∀ v, e ≠ .ret v := by intro _ h; cases h)
+    (hp : m.body.hasProcRet = false := by no_proc_ret) :
     table ms (k + 1) f vs c st = (.error e, st2) := by
   rw [table_succ]
   cases e <;> simp_all [invokeO, catchRetO]
@@ -243,10 +253,11 @@ theorem table_call_error {ms : Methods} {k : Nat} {f : String} {m : MethodDef} {
 /-- 本体が `return v` で止まるなら、呼び出しは値 v を返し、ローカル変数は元に戻る（段階12）。 -/
 theorem table_call_ret {ms : Methods} {k : Nat} {f : String} {m : MethodDef} {vs : List Value} {c : Ctx}
     {st st2 : St} {v : Value} (hf : ms.find? f = some m) (hl : m.params.length = vs.length)
-    (hb : denote (table ms k) m.body c { st with env := m.params.zip vs } = (.error (.ret v), st2)) :
+    (hb : denote (table ms k) m.body c { st with env := m.params.zip vs } = (.error (.ret v), st2))
+    (hp : m.body.hasProcRet = false := by no_proc_ret) :
     table ms (k + 1) f vs c st = (.ok v, { st2 with env := st.env, frames := st.frames }) := by
   rw [table_succ]
-  simp [invokeO, hf, hl, hb]
+  simp [invokeO, hf, hl, hb, hp]
 
 /-! ## simp の集合 `rubym`（段階2で整理。`SimpAttr.lean`）
 

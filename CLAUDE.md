@@ -76,6 +76,8 @@
 │   ├── SpinelSem/DoWhileLemmas.lean  # 段階15: begin ... end while / until の仕様の証明の補題（本体の直前に置く不変条件）
 │   ├── SpinelSem/DoWhileExamples.lean # 段階15: begin ... end while / until を使うプログラムの定理（桁数・popcount）
 │   ├── SpinelSem/Round15Examples.lean # 段階15: 15 桁以上の Float#round(n)（CRuby の有理数の経路）の定理
+│   ├── SpinelSem/ProcReturnLemmas.lean  # 段階16: proc の return の行き先（呼び出しの印）の仕様の証明の補題
+│   ├── SpinelSem/ProcReturnExamples.lean # 段階16: proc の return で作ったメソッドから戻るプログラムの定理（checked_sum・first_square_at_least）
 │   ├── SpinelSem/NoWhile.lean   # DSL から生成したプログラムは while を含まない
 │   └── Checks.lean          # #print axioms を流す対象の定理一覧
 ├── harness/                 # Ruby: Prism → JSON、CRuby/Spinel/Lean の実行と比較、ランダム差分テスト（縮小を含む）

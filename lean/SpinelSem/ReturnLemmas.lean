@@ -31,11 +31,12 @@ theorem table_call_ret_pure {ms : Methods} {k : Nat} {f : String} {m : MethodDef
     {st : St} {v : Value} (hf : ms.find? f = some m) (hl : m.params.length = vs.length)
     (hb : ∃ st2, (denote (table ms k) m.body c { st with env := m.params.zip vs } = (.ok v, st2) ∨
         denote (table ms k) m.body c { st with env := m.params.zip vs } = (.error (.ret v), st2)) ∧
-      st2.out = st.out ∧ st2.heap = st.heap) :
+      st2.out = st.out ∧ st2.heap = st.heap)
+    (hp : m.body.hasProcRet = false := by no_proc_ret) :
     table ms (k + 1) f vs c st = (.ok v, st) := by
   obtain ⟨st2, h | h, ho, hh⟩ := hb
-  · exact table_call_pure st2 hf hl h ho hh
-  · rw [table_call_ret hf hl h]
+  · exact table_call_pure st2 hf hl h ho hh hp
+  · rw [table_call_ret hf hl h hp]
     cases st; cases st2; simp_all
 
 /-- Range の要素についての繰り返しで、`j` 回目にブロックが（`break` 以外の失敗で）止まる形。`j` 回目より前は

@@ -503,10 +503,11 @@ module SpinelAst
 
   # Proc を作るブロック（`proc { }`・`lambda { }`・`Proc.new { }`・`->() { }`、`&blk` に渡すブロック）。段階8。
   # 本体の中の yield と block_given? は読まない（block_given? は CRuby と Spinel で値が違う）
-  # `&blk` に渡すブロック（block_lit）の return は、ブロックを書いたメソッドから戻る（段階14）ので、initialize の中では読まない。
+  # proc（lambda でないもの。`&blk` に渡すブロックを含む）の return は、proc を作ったメソッドから戻る（段階14・16）ので、
+  # initialize の中では読まない（CRuby では new の値に影響しないが、意味論ではメソッドの値になってしまう）。
   # トップレベルに書いたものはプログラムを終える（意味論の topError）。lambda の return は lambda から戻るので、いつも読む
   def proc_lit(node, lam, block_lit: false)
-    ret_ok = !(block_lit && @in_init)
+    ret_ok = !(!lam && @in_init)
     b = with_scope(node) do
       with_init(lam ? false : @in_init) do
         with_flags(in_proc: true) { with_ret(ret_ok) { with_jump(:block) { body(node.body) } } }
@@ -551,7 +552,8 @@ module SpinelAst
   # メソッドの本体（initialize を除く）と Proc の本体の中だけ読む。トップレベルの return（CRuby ではプログラムを終える）と、
   # initialize の中の return（CRuby では new の値に影響しない）は読まない。
   # yield で呼ばれるブロックの中の return は、ブロックを書いたメソッドから戻る（段階14。評価器の retOut と callBlockO）。
-  # proc の本体の中の return は、`&blk` に渡すブロックなら呼び出しを書いたメソッドから戻り（homeO）、それ以外は意味論の対象外（topError）
+  # proc の本体の中の return は、proc を作ったメソッド（か lambda）から戻る（段階16。評価器の retHome と withHomeO）。
+  # 作った呼び出しが終わっていれば LocalJumpError、トップレベルで作った proc ならプログラムを終える（topError）
   def return_node(node)
     raise Unsupported, "return outside a method body, or in initialize (#{loc(node)})" unless @ret_ok
     args = node.arguments&.arguments || []

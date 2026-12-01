@@ -65,10 +65,11 @@ theorem table_block_call_error {ms : Methods} {k : Nat} {g : String} {m : Method
     {st st2 : St} {e : Error} (hn : ms.find? (blockName g) = none) (ht : blockTarget? ms (blockName g) = some g)
     (hf : ms.find? g = some m) (hl : m.params.length = vs.length)
     (hb : denote (table ms k) m.body c { st with env := (blockMarker, .bool true) :: m.params.zip vs } = (.error e, st2))
-    (he : ∀ v, e ≠ .ret v := by intro _ h; cases h) :
+    (he : ∀ v, e ≠ .ret v := by intro _ h; cases h)
+    (hp : m.body.hasProcRet = false := by no_proc_ret) :
     table ms (k + 1) (blockName g) vs c st = (.error e, st2) := by
   rw [table_succ]
-  cases e <;> simp_all [invokeO, invokeBlockO, catchRetO]
+  cases e <;> simp_all [invokeO, invokeBlockO, catchRetO, hp]
 
 /-- **while の不変条件**（本体が途中で止まる場合を含む形）: 不変条件 `P` のもとで、条件の計算が成功し、真なら本体が
 成功して `P` を保ち `μ` が減るか、`next`・`break` 以外の失敗で止まって `Q` が成り立ち、偽なら `Q` が成り立つ。

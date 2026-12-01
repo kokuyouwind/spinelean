@@ -237,7 +237,7 @@ theorem RecFn.recCall_evals (f : RecFn) (hwf : f.WF) (m : IntMode) (ms : Methods
   obtain ⟨Nr, hNr⟩ := hbody
   refine ⟨max Na Nr + 1, fun fuel hf => ?_⟩
   obtain ⟨j, rfl⟩ : ∃ j, fuel = j + 1 := ⟨fuel - 1, by omega⟩
-  simp only [RecFn.recCall, eval, hNa j (by omega), invokeO, hms]
+  simp only [RecFn.recCall, eval, hNa j (by omega), invokeO, hms, f.codegen_noProcRet, SpinelSem.withHomeO_false]
   have hlen' : (f.codegen.params.length = (Value.int (k : Int) :: as.map Value.int).length) := by
     simp [RecFn.codegen, hasl]
   simp only [hlen', ↓reduceIte]
@@ -311,7 +311,7 @@ theorem RecFn.runProgram_correctL (f : RecFn) (hwf : f.WF) (m : IntMode) (n : Na
   have hcall : EvalsTo m [f.codegen] st0 (.call f.name (((n : Int) :: xs).map Expr.int)) (.int v) := by
     refine ⟨max Na Nb + 1, fun fuel hf => ?_⟩
     obtain ⟨j, rfl⟩ : ∃ j, fuel = j + 1 := ⟨fuel - 1, by omega⟩
-    simp only [eval, hNa j (by omega), invokeO, hms]
+    simp only [eval, hNa j (by omega), invokeO, hms, f.codegen_noProcRet, SpinelSem.withHomeO_false]
     have hlen' : f.codegen.params.length = (((n : Int) :: xs).map Value.int).length := by
       simp [RecFn.codegen, hl]
     simp only [hlen', ↓reduceIte]
@@ -538,7 +538,7 @@ theorem RecFn.raise_body (f : RecFn) (hwf : f.WF) (hlits : f.LitsInRange) (ms : 
           have hbody := f.raise_body hwf hlits ms hms k as hasl (chkM_pred hn) hsw st'
           have hz : ({ st' with env := f.codegen.params.zip (Value.int (k : Int) :: as.map Value.int) } : St) =
               { st' with env := f.bodyEnv k as } := by simp [RecFn.codegen, RecFn.bodyEnv]
-          exact raises_call_body hms hargs (by simp [RecFn.codegen, hasl]) (by rw [hz]; exact hbody)
+          exact raises_call_body hms f.codegen_noProcRet hargs (by simp [RecFn.codegen, hasl]) (by rw [hz]; exact hbody)
       have hb := IExpr.raiseL_toExpr ms st' ρ f.recCall _ _ hagree hSr hRr f.step _
         (fun x hx => f.bodyEnv_lookup (k + 1) xs hl x (hvars x (by simp [hx])))
         (fun n h => hlits n (by simp [h])) hc hs
@@ -558,7 +558,7 @@ theorem RecFn.runProgram_raisesL (f : RecFn) (hwf : f.WF) (hlits : f.LitsInRange
   have hz : ({ st0 with env := f.codegen.params.zip (((n : Int) :: xs).map Value.int) } : St) =
       { st0 with env := f.bodyEnv n xs } := by simp [RecFn.codegen, RecFn.bodyEnv]
   have hcall : RaisesRange [f.codegen] st0 (.call f.name (((n : Int) :: xs).map Expr.int)) :=
-    raises_call_body hms hargs (by simp [RecFn.codegen, hl]) (by rw [hz]; exact hbody)
+    raises_call_body hms f.codegen_noProcRet hargs (by simp [RecFn.codegen, hl]) (by rw [hz]; exact hbody)
   obtain ⟨N, hN⟩ := raises_puts_args (raises_args_head (as := []) hcall)
   refine ⟨N, fun fuel hf => ?_⟩
   obtain ⟨msg, st', h, hout⟩ := hN fuel hf

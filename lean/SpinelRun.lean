@@ -607,7 +607,7 @@ def main (args : List String) : IO UInt32 := do
     IO.eprintln "spinel-sem: next/break outside a block or loop (LeanOutOfModel)"; return 3
   -- メソッドの外まで出た return（harness/ast.rb はトップレベルの return を読まないので起きない）
   | some (.ret _) => IO.eprintln "spinel-sem: return outside a method (LeanOutOfModel)"; return 3
-  -- 段階14: ブロックを渡した呼び出しの外まで出た return・受け止められなかった proc の break / return
+  -- 段階14・16: ブロックを渡した呼び出しの外まで出た return・受け止められなかった proc の break / return
   -- （topError が読み替えるので、while もブロックも Proc も含まないプログラムでしか起きない）
-  | some (.retOut _ _) | some (.brkProc _ _) | some (.retProc _ _) =>
+  | some (.retOut _ _) | some (.brkProc _ _) | some (.retProc _ _) | some (.retHome _ _) =>
     IO.eprintln "spinel-sem: return/break escaped from a block (LeanOutOfModel)"; return 3

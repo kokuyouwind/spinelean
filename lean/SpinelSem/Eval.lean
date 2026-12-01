@@ -176,6 +176,11 @@ inductive Error where
   `&blk` を受け取るメソッドにブロックを書いた呼び出し（`homeO`）が、その番地のものなら `ret v` に戻す（呼び出しを書いたメソッドから戻る）。
   受け止められずにトップレベルまで来たら意味論の対象外（`topError`） -/
   | retProc : Nat → Value → Error
+  /-- proc の本体の `return v` が、その proc を作ったメソッド（か lambda）の呼び出しまで伝わっているところ（段階16。
+  docs/decisions/2026-12-01-proc-return-home.md）。`k` は、作ったときに動いていた呼び出しの印（ヒープの `HeapObj.home` の番地）。
+  印 `k` の呼び出し（`withHomeO`）が値 v で戻る。どこにも受け止められずにトップレベルまで来たら、作った呼び出しがもう終わっているので
+  LocalJumpError（`topError`）。トップレベルで作った proc（印がない）の `return` は `retProc` のまま -/
+  | retHome : Nat → Value → Error
   deriving Repr, DecidableEq, Inhabited
 
 def int64Min : Int := -9223372036854775808
@@ -645,6 +650,9 @@ inductive HeapObj where
   | cell : Value → HeapObj
   /-- Proc（段階8）: lambda か、引数、本体、作った時点の環境（とらえた変数はセルへの参照、ほかに `self` など） -/
   | proc : Bool → List String → Expr → Env → HeapObj
+  /-- メソッド（か lambda）の呼び出しの印（段階16。docs/decisions/2026-12-01-proc-return-home.md）。本体に `return` を含む proc を
+  書いたメソッドを呼ぶたびに1つ置き、番地を呼び出しの印にする（番地は置くたびに新しいので、呼び出しごとに違う） -/
+  | home : HeapObj
   deriving Repr, Inhabited
 
 /-- ヒープ。番地はリストの位置で、置いたものは消さない（GC は観測できない）。 -/
@@ -803,11 +811,19 @@ def ensureCell (st : St) (x : String) : St :=
 
 def ensureCells (st : St) (cs : List String) : St := cs.foldl ensureCell st
 
-/-- Proc の環境: `self`（と、ヒープに置くクラスの initialize の中なら作りかけのオブジェクト）と、とらえる変数。
+/-- いまの呼び出しの印（`HeapObj.home` への参照）を入れておくローカル変数の名前（段階16。Ruby のローカル変数の名前にならない）。
+本体に `return` を含む proc を書いたメソッド（か lambda）の呼び出しの中でだけ環境にある。 -/
+@[simp] def homeKey : String := "%home"
+
+/-- 呼び出しの印への参照のクラス名（Ruby の値としては外に出ない）。 -/
+def homeClass : String := "%home"
+
+/-- Proc の環境: `self`（と、ヒープに置くクラスの initialize の中なら作りかけのオブジェクト）と、呼び出しの印（段階16）と、とらえる変数。
 ブロックの印（`blockMarker`）は入れない（Proc の本体の `yield` と `block_given?` は `harness/ast.rb` が読まない）。 -/
 def procEnv (env : Env) (cs : List String) : Env :=
   (match List.lookup selfKey env with | some v => [(selfKey, v)] | none => []) ++
   (match List.lookup ctorKey env with | some v => [(ctorKey, v)] | none => []) ++
+  (match List.lookup homeKey env with | some v => [(homeKey, v)] | none => []) ++
   cs.map (fun x => (x, env.lookup x))
 
 /-- Proc を作る（`proc { }`・`lambda { }`）。とらえる変数 `cs` をセルにしてから、環境ごとヒープに置く。
@@ -931,6 +947,92 @@ def noRetO (x : Outcome Value) : Outcome Value :=
 @[simp] theorem noRetO_brkOut (d : Nat) (v : Value) (s : St) :
     noRetO (.error (.brkOut d v), s) = (.error (.brkOut d v), s) := rfl
 
+/-! ## proc の `return` の行き先（段階16。docs/decisions/2026-12-01-proc-return-home.md）
+
+proc（lambda でない Proc）の本体の `return v` は、Ruby では proc を作ったメソッド（か lambda）から戻る。作った呼び出しがもう
+終わっていれば LocalJumpError（`unexpected return`）、トップレベルで作った proc ならプログラムを終える。
+
+本体に `return` を含む proc を書いたメソッド（`Expr.hasProcRet`）を呼ぶたびに、ヒープに印 `HeapObj.home` を置き、その番地を
+ローカル変数 `homeKey` に入れる（`withHomeO`）。Proc はそれを環境に写す（`procEnv`）。proc の本体の `return v` は、印 `k` があれば
+`retHome k v` になり（`procRetErr`）、印 `k` の呼び出しが値 v で戻る（`catchHomeO`）。そうでないメソッドの呼び出しは、
+段階15 までと同じ（ヒープも環境も変えない）。 -/
+
+mutual
+/-- 式が `return` を含むか（入れ子の Proc の本体の中も数える）。 -/
+def Expr.hasRet : Expr → Bool
+  | .int _ | .bool _ | .nil | .var _ | .str _ | .self | .ivar _ | .float _ _ | .blockGiven | .cvar _ => false
+  | .assign _ e | .neg e | .ivarSet _ e | .next e | .brk e | .cassign _ e | .notOp e => e.hasRet
+  | .binop _ a b | .seq a b | .whileLoop a b | .doWhile a b | .andOp a b | .orOp a b | .range a b _ => a.hasRet || b.hasRet
+  | .ite c t e => c.hasRet || t.hasRet || e.hasRet
+  | .call _ args | .puts args | .interp args | .new _ args | .arr args | .yield args => Expr.hasRetList args
+  | .send r _ args => r.hasRet || Expr.hasRetList args
+  | .sendBlock r _ args _ _ body => r.hasRet || Expr.hasRetList args || body.hasRet
+  | .callBlock _ args _ _ body => Expr.hasRetList args || body.hasRet
+  | .procLit _ _ _ body => body.hasRet
+  | .callProc _ args pe => Expr.hasRetList args || pe.hasRet
+  | .sendProc r _ args pe => r.hasRet || Expr.hasRetList args || pe.hasRet
+  | .caseWhen sub _ bodies => sub.hasRet || Expr.hasRetList bodies
+  | .ret _ => true
+
+def Expr.hasRetList : List Expr → Bool
+  | [] => false
+  | e :: es => e.hasRet || Expr.hasRetList es
+end
+
+mutual
+/-- 式が、本体に `return` を含む proc（lambda でない `procLit`。`&blk` に渡すブロックを含む）を含むか（段階16）。
+入れ子の Proc の本体の中も数える。 -/
+def Expr.hasProcRet : Expr → Bool
+  | .int _ | .bool _ | .nil | .var _ | .str _ | .self | .ivar _ | .float _ _ | .blockGiven | .cvar _ => false
+  | .assign _ e | .neg e | .ivarSet _ e | .next e | .brk e | .cassign _ e | .notOp e | .ret e => e.hasProcRet
+  | .binop _ a b | .seq a b | .whileLoop a b | .doWhile a b | .andOp a b | .orOp a b | .range a b _ =>
+    a.hasProcRet || b.hasProcRet
+  | .ite c t e => c.hasProcRet || t.hasProcRet || e.hasProcRet
+  | .call _ args | .puts args | .interp args | .new _ args | .arr args | .yield args => Expr.hasProcRetList args
+  | .send r _ args => r.hasProcRet || Expr.hasProcRetList args
+  | .sendBlock r _ args _ _ body => r.hasProcRet || Expr.hasProcRetList args || body.hasProcRet
+  | .callBlock _ args _ _ body => Expr.hasProcRetList args || body.hasProcRet
+  | .procLit lam _ _ body => (!lam && body.hasRet) || body.hasProcRet
+  | .callProc _ args pe => Expr.hasProcRetList args || pe.hasProcRet
+  | .sendProc r _ args pe => r.hasProcRet || Expr.hasProcRetList args || pe.hasProcRet
+  | .caseWhen sub _ bodies => sub.hasProcRet || Expr.hasProcRetList bodies
+
+def Expr.hasProcRetList : List Expr → Bool
+  | [] => false
+  | e :: es => e.hasProcRet || Expr.hasProcRetList es
+end
+
+/-- 呼び出しの結果 `x` で、印 `k` の呼び出しへの proc の `return v`（`retHome k v`）が伝わってきたら値 v で正常に終える。 -/
+def catchHomeO (k : Nat) (x : Outcome Value) : Outcome Value :=
+  match x with
+  | (.error (.retHome j v), s) => if j = k then (.ok v, s) else (.error (.retHome j v), s)
+  | x => x
+
+/-- メソッド（か lambda）の本体 `k` を、ローカル変数 `env` で始める。`b`（本体に `return` を含む proc を書いたか）が true なら、
+ヒープに呼び出しの印を置いて `homeKey` に入れ、その印への proc の `return` を受け止める（段階16）。false なら何もしない。 -/
+def withHomeO (b : Bool) (env : Env) (st : St) (k : St → Outcome Value) : Outcome Value :=
+  match b with
+  | false => k { st with env := env }
+  | true =>
+    catchHomeO st.heap.length
+      (k { st with env := (homeKey, .ref homeClass st.heap.length) :: env, heap := st.heap ++ [.home] })
+
+@[simp] theorem withHomeO_false (env : Env) (st : St) (k : St → Outcome Value) :
+    withHomeO false env st k = k { st with env := env } := rfl
+
+/-- 番地 `a` の proc（作った時点の環境 `env`）の本体の `return v` を伝える失敗（段階16）。作った呼び出しの印があれば `retHome`、
+なければ（トップレベルで作った proc）`retProc`。 -/
+def procRetErr (env : Env) (a : Nat) (v : Value) : Error :=
+  match List.lookup homeKey env with
+  | some (.ref _ k) => .retHome k v
+  | _ => .retProc a v
+
+/-- Spinel モードで意味論の対象外にする、Proc の本体の中で作る proc の `return`（段階16）。
+CRuby では proc を作ったメソッド（か lambda）から戻るが、Spinel は proc と lambda の本体の中で作った proc の `return` を
+その proc から戻るだけにする（`reports/` に下書き）。 -/
+def nestedProcRetSpinel : Error :=
+  .outOfModel "return in a proc made inside a proc or lambda body (Spinel returns only from the inner proc)"
+
 /-- ブロックを渡してメソッド `g` を呼ぶ（段階5）。本体のローカル変数に `blockMarker` を足し、呼び出しの後は
 ローカル変数だけを元に戻す（呼び出し元の変数を積んだ `frames` は、`callBlockO` が戻す）。 -/
 def invokeBlockO (mode : IntMode) (ms : Methods) (run : MethodDef → St → Outcome Value) (g : String) (vs : List Value)
@@ -939,7 +1041,7 @@ def invokeBlockO (mode : IntMode) (ms : Methods) (run : MethodDef → St → Out
   | none => (.error (missingMethod mode g), st)
   | some m =>
     if m.params.length = vs.length then
-      match catchRetO (run m { st with env := (blockMarker, .bool true) :: m.params.zip vs }) with
+      match withHomeO m.body.hasProcRet ((blockMarker, .bool true) :: m.params.zip vs) st (fun s => catchRetO (run m s)) with
       | (.ok v, st2) => (.ok v, { st2 with env := st.env })
       | (.error e, st2) => (.error e, st2)
     else
@@ -969,16 +1071,20 @@ def procBreakError : Error := .outOfModel "break in a proc (not a lambda)"
 - proc: 引数の数が合わなければ足りない分は nil、多い分は捨てる。配列1つで引数が2つ以上なら分解する（`yieldArgs`）
 - lambda: 引数の数が合わなければ ArgumentError
 - 本体の `next v` は Proc の値を v にする。`break v` は lambda なら値 v で戻り、proc なら意味論の対象外
-- 本体の `return v`（段階12）は lambda なら値 v で戻り、proc なら意味論の対象外 -/
-def invokeProcO (run : MethodDef → St → Outcome Value) (vs : List Value) (st : St) : Outcome Value :=
+- 本体の `return v`（段階12）は lambda なら値 v で戻る。proc なら、作った呼び出しの印があれば `retHome`、なければ `retProc`
+  にして伝える（段階14・16。`procRetErr`）
+- 本体が、`return` を含む proc を書いた lambda なら、呼び出しの印を置く（段階16。`withHomeO`）。Spinel モードでは、
+  本体が `return` を含む proc を書いた Proc の呼び出しを意味論の対象外にする（`nestedProcRetSpinel`） -/
+def invokeProcO (mode : IntMode) (run : MethodDef → St → Outcome Value) (vs : List Value) (st : St) : Outcome Value :=
   match vs with
   | .ref _ a :: ws =>
     match st.heap[a]? with
     | some (.proc lam ps body env) =>
       if lam && ps.length != ws.length then (.error (procArityError ps ws), st)
+      else if mode = .spinel ∧ body.hasProcRet = true then (.error nestedProcRetSpinel, st)
       else
-        handleO ((if lam then catchRetO else retToO (.retProc a)) (run { name := procCallName, params := ps, body }
-            { st with env := bindParams env ps (if lam then ws else yieldArgs ps ws st.heap) }))
+        handleO (withHomeO (lam && body.hasProcRet) (bindParams env ps (if lam then ws else yieldArgs ps ws st.heap)) st
+            (fun s => (if lam then catchRetO else retToO (procRetErr env a)) (run { name := procCallName, params := ps, body } s)))
           (fun v s => (.ok v, { s with env := st.env, frames := st.frames }))
           (fun v s => if lam then (.ok v, { s with env := st.env, frames := st.frames }) else (.error (.brkProc a v), s))
     | _ => (.error danglingError, st)
@@ -1000,7 +1106,7 @@ def invokeProcArgO (mode : IntMode) (ms : Methods) (run : MethodDef → St → O
     | some b =>
       if procArgOk pv then
         if m.params.length = ws.length then
-          match catchRetO (run m { st with env := (b, pv) :: m.params.zip ws }) with
+          match withHomeO m.body.hasProcRet ((b, pv) :: m.params.zip ws) st (fun s => catchRetO (run m s)) with
           | (.ok v, st2) => (.ok v, { st2 with env := st.env, frames := st.frames })
           | (.error e, st2) => (.error e, st2)
         else (.error (arityError m ws), st)
@@ -1046,10 +1152,10 @@ def invokeO (mode : IntMode) (ms : Methods) (run : MethodDef → St → Outcome 
     | none =>
       match procArgTarget? ms f with
       | some g => invokeProcArgO mode ms run g vs st
-      | none => if f = procCallName then invokeProcO run vs st else (.error (missingMethod mode f), st)
+      | none => if f = procCallName then invokeProcO mode run vs st else (.error (missingMethod mode f), st)
   | some m =>
     if m.params.length = vs.length then
-      match catchRetO (run m { st with env := m.params.zip vs }) with
+      match withHomeO m.body.hasProcRet (m.params.zip vs) st (fun s => catchRetO (run m s)) with
       | (.ok v, st2) => (.ok v, { st2 with env := st.env, frames := st.frames })
       | (.error e, st2) => (.error e, st2)
     else
@@ -1691,15 +1797,18 @@ def runProgramRaw (mode : IntMode) (fuel : Nat) (p : Program) : RunResult :=
   CRuby も Spinel もプログラムをそこで正常に終える（`harness/ast.rb` はほかのトップレベルの `return` を読まない）
 - `brkProc`: どの呼び出しにも受け止められなかった proc の `break`（作った呼び出しがもう終わっているか、`proc { }` で作ったもの）。
   Ruby では `break` を実行したところで LocalJumpError になる。`rescue` を持たない意味論では、ここまで伝えても出力は同じ
-- `retProc`: 受け止められなかった proc の `return`。作ったメソッドがまだ動いていれば Ruby ではそこから戻るが、
-  意味論は Proc を作ったメソッドを覚えていないので対象外にする
+- `retProc`: トップレベルで作った proc（呼び出しの印がない）の `return`（段階16）。CRuby も Spinel も、メソッドの中で呼んでも
+  プログラムを正常に終える（段階14・15 では意味論の対象外にしていた）
+- `retHome`: 作った呼び出しがもう終わっている proc の `return`（段階16）。LocalJumpError（`unexpected return`）。
+  `brkProc` と同じく、ここまで伝えても出力は同じ
 
 この3つは `&blk` を受け取るメソッドへのブロック・Proc を含むプログラムでしか起きない。そうしたプログラムでは `hasWhile` が true なので、
 読み替えは `hasWhile` が true のプログラムにだけ当てる（while もブロックも Proc も含まないプログラムでは結果を何も変えない。`runProgram_of_noWhile`） -/
 def topError : Error → Option Error
   | .ret _ => none
   | .brkProc _ _ => some (.exc "LocalJumpError" "break from proc-closure")
-  | .retProc _ _ => some (.outOfModel "return in a proc whose caller cannot be determined (the method that made it may still be running)")
+  | .retProc _ _ => none
+  | .retHome _ _ => some (.exc "LocalJumpError" "unexpected return")
   | e => some e
 
 def RunResult.adjust (mode : IntMode) (p : Program) (r : RunResult) : RunResult :=
