@@ -858,7 +858,7 @@ import SpinelSem.Specs.PTrace
 #print axioms SpinelSem.RunResult.eq_of_parts
 #print axioms SpinelSem.program_output_of_run
 
--- 段階28: p（docs/decisions/2026-12-01-p.md）
+-- 段階29: p（docs/decisions/2026-12-01-p.md）
 #print axioms SpinelSem.eval_pOut
 #print axioms SpinelSem.denote_pOut
 #print axioms SpinelSem.inspectTop_of_scalar

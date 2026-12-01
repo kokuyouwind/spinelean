@@ -685,7 +685,7 @@ module SpinelAst
 
     if node.receiver.nil?
       return { t: "puts", args: args } if name == "puts"
-      # `p(a, ...)`（段階28）: inspect を1行ずつ出し、引数なしは nil、1つはその値、2つ以上は配列を返す
+      # `p(a, ...)`（段階29）: inspect を1行ずつ出し、引数なしは nil、1つはその値、2つ以上は配列を返す
       return { t: "p", args: args } if name == "p"
       # クラスの中で、そのクラスのメンバーをレシーバなしで呼ぶのは self.m（initialize の中では意味論の対象外になる）
       return { t: "send", recv: { t: "self" }, name: name, args: args } if @ctx && @ctx[:members].include?(name)

@@ -150,7 +150,7 @@ inductive Expr where
   `{k₁ => v₁, ...}` は `d = nil`、`Hash.new` は `[nil]`、`Hash.new(d)` は `[d]`。左から評価し、新しい Hash をヒープに置く。
   キーは Integer と String だけを扱う -/
   | hash : List Expr → Expr
-  /-- `p(a, ...)`（段階28。docs/decisions/2026-12-01-p.md）。引数を左から評価し、それぞれの `inspect` を1行ずつ出す。
+  /-- `p(a, ...)`（段階29。docs/decisions/2026-12-01-p.md）。引数を左から評価し、それぞれの `inspect` を1行ずつ出す。
   値は、引数なしなら nil、1つならその値（同じ参照）、2つ以上なら引数を並べた新しい配列。
   名前を `p` にしないのは、パターンの変数 `p` と取り違えないため -/
   | pOut : List Expr → Expr

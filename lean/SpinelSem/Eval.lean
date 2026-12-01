@@ -1642,14 +1642,14 @@ def interpO (vs : List Value) (st : St) : Outcome Value :=
     | none => (.error (.outOfModel "interpolation of an object (its to_s shows the address)"), st)
   else (.ok (.str (interpStr vs)), st)
 
-/-- `p` の値（段階28）: 引数なしなら nil、1つならその値、2つ以上なら引数を並べた新しい配列（CRuby の `rb_f_p`）。 -/
+/-- `p` の値（段階29）: 引数なしなら nil、1つならその値、2つ以上なら引数を並べた新しい配列（CRuby の `rb_f_p`）。 -/
 def pResultO (vs : List Value) (st : St) : Outcome Value :=
   match vs with
   | [] => (.ok .nil, st)
   | [v] => (.ok v, st)
   | vs => allocO "Array" (.arr vs) st
 
-/-- `p(vs)`（段階28。docs/decisions/2026-12-01-p.md）。それぞれの `inspect`（`inspectTop?`）を1行ずつ出してから、
+/-- `p(vs)`（段階29。docs/decisions/2026-12-01-p.md）。それぞれの `inspect`（`inspectTop?`）を1行ずつ出してから、
 `pResultO` の値を返す。`inspect` が意味論で定まらない値（値オブジェクト・Proc・非 ASCII の文字列、
 それらを含む配列・Hash）があれば、何も出さずに意味論の対象外にする。 -/
 def pO (vs : List Value) (st : St) : Outcome Value :=

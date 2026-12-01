@@ -1,4 +1,4 @@
-# 段階28: p（引数の inspect を1行ずつ出し、引数なしは nil、1つはその値、2つ以上は配列を返す）。docs/decisions/2026-12-01-p.md
+# 段階29: p（引数の inspect を1行ずつ出し、引数なしは nil、1つはその値、2つ以上は配列を返す）。docs/decisions/2026-12-01-p.md
 def debug_sum(xs)
   total = 0
   xs.each do |x|

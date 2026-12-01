@@ -67,7 +67,7 @@
 │   ├── SpinelSem/IndexLemmas.lean   # 段階20: each_with_index の仕様の証明の補題（添字つきの不変条件・途中で止まる形・添字つきの和）
 │   ├── SpinelSem/ShowLemmas.lean    # 段階21: 配列と入れ子のコレクションの表示（to_s・inspect・puts）の仕様の証明の補題
 │   ├── SpinelSem/SpecSupport.lean   # 段階22: bin/balas が作る全体の出力の定理の補題（program_output_of_run）
-│   ├── SpinelSem/PLemmas.lean       # 段階28: p（inspect を1行ずつ出して引数を返す）の仕様の証明の補題
+│   ├── SpinelSem/PLemmas.lean       # 段階29: p（inspect を1行ずつ出して引数を返す）の仕様の証明の補題
 │   ├── SpinelSem/Specs/         # Ruby のファイルごとの定理（harness/targets.txt の全対象。段階25 で既存の *Examples.lean を移した）
 │   │                            #   見出し「メソッドの仕様」より上は bin/balas が作る生成部分（全体の出力の定理）、下は手で書き足す仕様
 │   ├── SpinelSem/NoWhile.lean   # DSL から生成したプログラムは while を含まない

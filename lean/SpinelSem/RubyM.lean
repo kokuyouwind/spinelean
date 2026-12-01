@@ -101,7 +101,7 @@ def neg (a : Value) : RubyM Value := fun c st => liftE st (evalNeg c.mode a)
 /-- `puts(v1, ...)`。値は nil。 -/
 def puts (vs : List Value) : RubyM Value := fun _ st => putsO vs st
 
-/-- `p(v1, ...)`（段階28）。それぞれの `inspect` を1行ずつ出し、引数なしなら nil、1つならその値、2つ以上なら配列を返す。 -/
+/-- `p(v1, ...)`（段階29）。それぞれの `inspect` を1行ずつ出し、引数なしなら nil、1つならその値、2つ以上なら配列を返す。 -/
 def pM (vs : List Value) : RubyM Value := fun _ st => pO vs st
 
 /-- 文字列リテラル（ASCII でなければ意味論の対象外）。段階2 -/

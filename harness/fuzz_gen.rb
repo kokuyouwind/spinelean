@@ -150,7 +150,7 @@ module Fuzz
   #   [:hfetch, h, k, d] [:hsize, h]          … `h.fetch(((k) % 5), (d))`・`h.size`（段階17）
   #   [:hset, h, k, v] [:hdel, h, k]           … 文 `h[((k) % 5)] = (v)`・`h.delete(((k) % 5))`（段階17）
   #   [:heach, h, k, v, [文...]]               … 文 `h.each do |k, v| ... end`（段階17）
-  #   [:p, e]                                  … `p(e)`（値は e。段階28）
+  #   [:p, e]                                  … `p(e)`（値は e。段階29）
   #   [:enum, kind, recv, [params], e or nil]  … `recv.sum`・`recv.sum { |x| e }`・`recv.select { |x| e }.sum` など（段階18。ENUM_KINDS）
   # メソッド: { name:, params: [..], ret: :int|:bool, rec:, body: [文..., 式], blk: true（`&b` を受け取る。段階13） }
   # クラス: { name: "K", methods: [{ name:, params: ["p0"], ret: :int, rec: false, body: [文..., 式] }] }
@@ -667,7 +667,7 @@ module Fuzz
       d = depth - 1
       return [:yield, expr(:int, d, ctx)] if ctx[:yield] && chance(0.15)
 
-      # 段階28: 式の途中の p（出力して値をそのまま返す）。ext_rng がないときは作らない（それまでのシードの形を変えない）
+      # 段階29: 式の途中の p（出力して値をそのまま返す）。ext_rng がないときは作らない（それまでのシードの形を変えない）
       return [:p, expr(:int, d, ctx)] if @ext_rng && @ext_rng.rand < 0.04
 
       return float_to_int(d, ctx) if @floats && chance(0.1)
