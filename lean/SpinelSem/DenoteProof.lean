@@ -1111,6 +1111,7 @@ theorem blockSendO_congr {mode : IntMode} {blk blk' : List Value → St → Outc
     | exact hashIterO_congr (hashEntryBlk_congr hb) hn h
     | exact hashSelO_congr hb hn h
     | exact injectO_congr hb hn h
+    | exact catchBrkO_congr (blockLoop_congr (postBlk_congr hb) n n' 0 st hn) (fun _ _ _ => rfl) (by unfold eachIdxO at h; exact h)
     | rfl
 
 theorem blockSendO_eventually {mode : IntMode} {blk : List Value → St → Outcome Value}
@@ -1128,6 +1129,7 @@ theorem blockSendO_eventually {mode : IntMode} {blk : List Value → St → Outc
     | exact hashIterO_eventually (hashEntryBlk_eventually hb) h
     | exact hashSelO_eventually hb h
     | exact injectO_eventually hb h
+    | exact catchBrkO_eventually (fun hc => blockLoop_eventually' (postBlk_eventually hb) hc) (by unfold eachIdxO at h; exact h)
     | exact Eventually.of fun _ => rfl
 
 /-! ## yield の補題（段階5） -/

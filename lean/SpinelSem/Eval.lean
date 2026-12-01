@@ -199,19 +199,82 @@ def IntMode.check (mode : IntMode) (opName : String) (n : Int) : Except Error Va
 /-! ## sum（段階18。docs/decisions/2026-12-01-map-select-sum.md）
 
 `sum` は初期値（なければ 0）に要素を左から順に `+` で足す。Spinel も1つずつ足して、途中であふれたら RangeError（2026-12-01 に確認）。
-Integer 以外の要素や初期値は意味論の対象外（Float は CRuby も Spinel も Kahan-Babuska の補正つきで足すので `+` の繰り返しと違う）。 -/
+Integer 以外の要素や初期値は意味論の対象外だった（Float は CRuby も Spinel も Kahan-Babuska の補正つきで足すので `+` の繰り返しと違う）。
+段階20 で Float を補正つきで足せるようにした（下の `kbSum`）。 -/
 
-/-- Integer 以外を `sum` で足すとき。 -/
-def sumNonInt : Error := .outOfModel "sum of a non-Integer value (Float sum is compensated)"
+/-- Integer と Float 以外を `sum` で足すとき。 -/
+def sumNonInt : Error := .outOfModel "sum of a value other than Integer and Float"
 
-/-- `sum` の足し算: `acc` に `xs` を左から順に足す（Spinel モードは途中であふれたら RangeError）。 -/
+/-! ### Float の sum（段階20。docs/decisions/2026-12-01-each-with-index.md）
+
+CRuby の `rb_ary_sum`（Array）と `sum_iter_Kahan_Babuska`（Enumerable）は、最初の Float から先を Kahan-Babuska の補正つきで足す。
+`f` が途中の和、`c` が補正。最後に `f + c` を返す。Spinel も同じ式で足す（2026-12-01 に確認）。 -/
+
+/-- Kahan-Babuska の1歩（`x` は足す値を double にしたもの）。NaN と無限大は補正をせず、CRuby と同じ順に場合を分ける:
+`f` が NaN ならそのまま、`x` が NaN なら NaN、`x` が無限大なら（`f` が逆の符号の無限大なら NaN、そうでなければ）`x`、
+`f` が無限大ならそのまま。そうでなければ `t = f + x` とし、絶対値の大きい方から落ちた分を `c` に足す。 -/
+def kbStep (f c x : Float.Model) : Float.Model × Float.Model :=
+  if f.isNaN then (f, c)
+  else if x.isNaN then (x, c)
+  else if x.isInf then
+    match f.unpack, x.unpack with
+    | .infinity sf, .infinity sx => (if sf = sx then x else Float.Model.nan, c)
+    | _, _ => (x, c)
+  else if f.isInf then (f, c)
+  else
+    let t := f + x
+    if Float.Model.abs x ≤ Float.Model.abs f then (t, c + ((f - t) + x)) else (t, c + ((x - t) + f))
+
+/-- 補正つきで足していく。Integer は double にする（C の `(double)` と `rb_big2dbl`。`intToFloat`）。
+Integer と Float 以外の値が来たら none（CRuby は補正を捨てて `+` を呼ぶ。意味論の対象外）。 -/
+def kbLoop (f c : Float.Model) : List Value → Option (Float.Model × Float.Model)
+  | [] => some (f, c)
+  | x :: xs =>
+    match x with
+    | .float y => let r := kbStep f c y; kbLoop r.1 r.2 xs
+    | .int n => let r := kbStep f c (intToFloat n); kbLoop r.1 r.2 xs
+    | _ => none
+
+/-- 途中の和 `f`（補正 0.0）から、残りを補正つきで足した値。 -/
+def kbSum (f : Float.Model) (xs : List Value) : Except Error Value :=
+  match kbLoop f posZero xs with
+  | some r => .ok (.float (r.1 + r.2))
+  | none => .error sumNonInt
+
+/-- `sum` の足し算: `acc` に `xs` を左から順に足す（Spinel モードは途中であふれたら RangeError）。
+段階20: Integer の途中の和に Float が来たら、そこから先は Kahan-Babuska の補正つきで足す（`kbSum`）。
+初期値が Float の場合はここでは扱わない（Array と Enumerable で違う。`sumArrInit`・`sumEnumInit`）。 -/
 def sumInts (mode : IntMode) : Value → List Value → Except Error Value
   | .int acc, [] => .ok (.int acc)
   | .int acc, .int x :: xs =>
     match mode.check "+" (acc + x) with
     | .ok v => sumInts mode v xs
     | .error e => .error e
+  | .int acc, .float x :: xs => kbSum (intToFloat acc) (.float x :: xs)
   | _, _ => .error sumNonInt
+
+/-- 初期値が Float の `+` の繰り返し（CRuby の `Array#sum(0.0)` は補正をしない。`rb_ary_sum` の `init_is_a_value`）。 -/
+def plainFloatSum : Float.Model → List Value → Except Error Value
+  | f, [] => .ok (.float f)
+  | f, .float y :: xs => plainFloatSum (f + y) xs
+  | f, .int n :: xs => plainFloatSum (f + intToFloat n) xs
+  | _, _ :: _ => .error sumNonInt
+
+/-- `Array#sum(init)`。初期値が Float なら、CRuby は補正せずに `+` で足す。Spinel は補正つきで足す（2026-12-01 に確認。
+`reports/2026-12-01-array-sum-float-init.md`）ので、Spinel モードでは意味論の対象外。 -/
+def sumArrInit (mode : IntMode) (init : Value) (xs : List Value) : Except Error Value :=
+  match init with
+  | .float f =>
+    match mode with
+    | .cruby => plainFloatSum f xs
+    | .spinel => .error (.outOfModel "Array#sum with a Float initial value (Spinel compensates, CRuby does not)")
+  | _ => sumInts mode init xs
+
+/-- Enumerable の `sum(init)`（Range・Hash のブロックつき）。初期値が Float なら、CRuby も Spinel も最初から補正つきで足す。 -/
+def sumEnumInit (mode : IntMode) (init : Value) (xs : List Value) : Except Error Value :=
+  match init with
+  | .float f => kbSum f xs
+  | _ => sumInts mode init xs
 
 /-- `lo` から `hi` までの Integer の和（`hi < lo` なら 0）。 -/
 def intRangeSum (lo hi : Int) : Int := if hi < lo then 0 else (hi - lo + 1) * (lo + hi) / 2
@@ -842,7 +905,7 @@ def arraySendO (mode : IntMode) (a : Nat) (f : String) (vs : List Value) (st : S
     match f, vs with
     -- 段階18: `sum`・`sum(s)`（Integer だけ）
     | "sum", [] => liftE st (sumInts mode (.int 0) xs)
-    | "sum", [s] => liftE st (sumInts mode s xs)
+    | "sum", [s] => liftE st (sumArrInit mode s xs)
     -- 段階19: `count`・`count(x)`・`min`・`max`（Integer だけ）・`sort`（Integer だけ。新しい配列）
     | "count", [] => (.ok (.int xs.length), st)
     | "count", [x] => liftE st ((countEqE mode x xs).map (fun n => .int n))
@@ -916,6 +979,69 @@ def hashKeyInspect : Value → String
   | .str s => "\"" ++ s ++ "\""
   | v => v.toS
 
+/-! ## Hash の to_s・inspect（段階20。docs/decisions/2026-12-01-each-with-index.md） -/
+
+/-- 16進の1桁（大文字）。 -/
+def hexDigitU (n : Nat) : Char := if n < 10 then Char.ofNat (48 + n) else Char.ofNat (55 + n)
+
+/-- `String#inspect` の1文字（ASCII だけ。CRuby の `rb_str_inspect`）。`"` と `\` は `\` を前に置き、`#` は次が `$`・`@`・`{` なら
+`\#` にする。名前のある制御文字は `\n` などに、ほかの制御文字（0x00〜0x1f と 0x7f）は `\u00XX` にする
+（UTF-8 の文字列の場合。US-ASCII の文字列は `\xXX` になるが、意味論の文字列で制御文字を含みうるのは UTF-8 のリテラル由来だけ）。
+ASCII でない文字は、CRuby では表示できるかどうかがロケールで変わるので none（意味論の対象外）。 -/
+def inspectChar? (c : Char) (nxt : Option Char) : Option String :=
+  let n := c.toNat
+  if c = '"' then some "\\\""
+  else if c = '\\' then some "\\\\"
+  else if c = '#' then
+    if nxt = some '$' ∨ nxt = some '@' ∨ nxt = some '{' then some "\\#" else some "#"
+  else if n = 10 then some "\\n"
+  else if n = 13 then some "\\r"
+  else if n = 9 then some "\\t"
+  else if n = 12 then some "\\f"
+  else if n = 11 then some "\\v"
+  else if n = 8 then some "\\b"
+  else if n = 7 then some "\\a"
+  else if n = 27 then some "\\e"
+  else if n < 32 ∨ n = 127 then some ("\\u00" ++ String.singleton (hexDigitU (n / 16)) ++ String.singleton (hexDigitU (n % 16)))
+  else if n < 127 then some (String.singleton c)
+  else none
+
+/-- 文字の並びの `inspect`（引用符の内側）。 -/
+def inspectChars? : List Char → Option String
+  | [] => some ""
+  | c :: cs => do
+    let a ← inspectChar? c cs.head?
+    let b ← inspectChars? cs
+    pure (a ++ b)
+
+/-- `String#inspect`（ASCII だけの文字列）。 -/
+def strInspect? (s : String) : Option String := (inspectChars? s.toList).map (fun t => "\"" ++ t ++ "\"")
+
+/-- Hash の中に置いた値の `inspect`（段階20）。Integer・true・false・nil・String（ASCII）・Float・Range だけ。
+オブジェクト（配列・Hash・値オブジェクトなど）を値に持つ Hash は意味論の対象外（none）。 -/
+def valInspect? : Value → Option String
+  | .int n => some (toString n)
+  | .bool true => some "true"
+  | .bool false => some "false"
+  | .nil => some "nil"
+  | .str s => strInspect? s
+  | .float f => some (floatToS f)
+  | .range a b x => some (toString a ++ (if x then "..." else "..") ++ toString b)
+  | _ => none
+
+/-- Hash の組の `inspect`: `{k1 => v1, k2 => v2}`（CRuby 3.4 からの形。空なら `{}`）。 -/
+def hashInspect? (es : List (Value × Value)) : Option String := do
+  let ps ← es.mapM (fun p => do
+    let k ← valInspect? p.1
+    let v ← valInspect? p.2
+    pure (k ++ " => " ++ v))
+  pure ("{" ++ ", ".intercalate ps ++ "}")
+
+/-- オブジェクトの `to_s`（`puts` と式展開が使う）。Hash は `inspect` と同じ。ほかのオブジェクトは none（意味論の対象外）。 -/
+def objToS? (h : Heap) : Value → Option String
+  | .ref "Hash" a => (hashGet h a).bind (fun e => hashInspect? e.1)
+  | _ => none
+
 /-- `each` の間に新しいキーを足したとき（CRuby も Spinel も同じ。2026-12-01 に確認）。 -/
 def hashIterAddError : Error := .exc "RuntimeError" "can't add a new key into hash during iteration"
 
@@ -937,6 +1063,10 @@ def hashSendO (a : Nat) (f : String) (vs : List Value) (st : St) : Outcome Value
     | "size", [] => (.ok (.int es.length), st)
     | "length", [] => (.ok (.int es.length), st)
     | "count", [] => (.ok (.int es.length), st)
+    -- 段階20: `to_s`（`inspect` と同じ。値が意味論で表示できるものだけ）
+    | "to_s", [] => match hashInspect? es with
+      | some t => (.ok (.str t), st)
+      | none => (.error (.outOfModel "Hash#to_s of a Hash with a value that is not shown in the semantics"), st)
     | "empty?", [] => (.ok (.bool es.isEmpty), st)
     | "key?", [k] => if hashKeyOk k then (.ok (.bool (es.lookup k).isSome), st) else badKey
     | "has_key?", [k] => if hashKeyOk k then (.ok (.bool (es.lookup k).isSome), st) else badKey
@@ -1418,16 +1548,24 @@ def dispatchO (mode : IntMode) (inv : String → List Value → St → Outcome V
     (f : String) (vs : List Value) (st : St) :
     dispatchO mode inv (.str s) f vs st = liftE st (evalSend mode (.str s) f vs) := rfl
 
-/-- `puts(vs)`。値オブジェクトを出力すると Ruby はアドレスを含む文字列（`#<C:0x...>`）を出すので、意味論の対象外（段階3）。 -/
+/-- `puts(vs)`。値オブジェクトを出力すると Ruby はアドレスを含む文字列（`#<C:0x...>`）を出すので、意味論の対象外（段階3）。
+段階20: Hash は `inspect` の文字列（`objToS?`）を1行として出す。それ以外のオブジェクト（配列を含む）は、これまでどおり対象外。 -/
 def putsO (vs : List Value) (st : St) : Outcome Value :=
-  if vs.any Value.isObj then (.error (.outOfModel "puts of an object (its to_s shows the address)"), st)
+  if vs.any Value.isObj then
+    match vs.mapM (fun v => if v.isObj then objToS? st.heap v else some v.putsLine) with
+    | some lines => (.ok .nil, { st with out := lines.reverse ++ st.out })
+    | none => (.error (.outOfModel "puts of an object (its to_s shows the address)"), st)
   else
     let lines := if vs.isEmpty then [""] else vs.map Value.putsLine
     (.ok .nil, { st with out := lines.reverse ++ st.out })
 
 /-- 式展開。値オブジェクトを埋め込むのは `puts` と同じ理由で意味論の対象外（段階3）。 -/
 def interpO (vs : List Value) (st : St) : Outcome Value :=
-  if vs.any Value.isObj then (.error (.outOfModel "interpolation of an object (its to_s shows the address)"), st)
+  if vs.any Value.isObj then
+    -- 段階20: Hash は `inspect` の文字列を埋め込む
+    match vs.mapM (fun v => if v.isObj then objToS? st.heap v else some v.toS) with
+    | some ss => (.ok (.str (String.join ss)), st)
+    | none => (.error (.outOfModel "interpolation of an object (its to_s shows the address)"), st)
   else (.ok (.str (interpStr vs)), st)
 
 @[simp] theorem putsO_of_noObj {vs : List Value} (h : vs.any Value.isObj = false) (st : St) :
@@ -1605,6 +1743,13 @@ def blockSumO (mode : IntMode) (init : Value) (rs : List Value) (st : St) : Outc
   | .error (.exc _ _) => (.error (.outOfModel "sum with a block that overflows int64 (Spinel mode)"), st)
   | .error e => (.error e, st)
 
+/-- 初期値つきのブロックつきの `sum`（段階20）。初期値が Float のときは、配列（`rb_ary_sum`）と Range・Hash（Enumerable）で足し方が違う
+（`sumArrInit`・`sumEnumInit`）。それ以外は `blockSumO`。 -/
+def blockSumInitO (mode : IntMode) (enum : Bool) (init : Value) (rs : List Value) (st : St) : Outcome Value :=
+  match init with
+  | .float _ => liftE st (if enum then sumEnumInit mode init rs else sumArrInit mode init rs)
+  | _ => blockSumO mode init rs st
+
 /-! ## count・inject（段階19。docs/decisions/2026-12-01-count-sort-inject.md） -/
 
 /-- ブロックの値のうち真のものの数（`count { ... }`）。 -/
@@ -1629,13 +1774,34 @@ def injectO (blk : List Value → St → Outcome Value) (next : Nat → St → O
     (st : St) : Outcome Value :=
   catchBrkO (injLoop blk next 0 bound init st) (fun v st' => (.ok v, st'))
 
+/-! ## each_with_index（段階20。docs/decisions/2026-12-01-each-with-index.md） -/
+
+/-- 繰り返し `next` の `i` 回目があれば、渡すものを添字 `[.int i]` にする（`each_with_index`）。 -/
+def idxNext (next : Nat → St → Option Value) (i : Nat) (st : St) : Option Value := (next i st).map (fun _ => .int i)
+
+/-- 添字 `[.int i]` から、`next` の `i` 回目の要素と添字の2つをブロックに渡す（CRuby の `each_with_index_i` は
+`rb_yield_values(2, 要素, 添字)`。添字は `each` が要素を渡した回数で、ここでは `i` と同じ）。 -/
+def idxPairPre (next : Nat → St → Option Value) (ws : List Value) (st : St) : Option (List Value) :=
+  match ws with
+  | [.int i] => (next i.toNat st).map (fun x => [x, .int i])
+  | _ => none
+
+/-- ブロックの値をそのまま集める。 -/
+def valPost (_ _ : List Value) (r : Value) (_ : St) : Value := r
+
+/-- `each_with_index { |x, i| ... }`: `next` の要素ごとに要素と添字をブロックに渡し、`recv` を返す。 -/
+def eachIdxO (blk : List Value → St → Outcome Value) (next : Nat → St → Option Value) (bound : Nat) (recv : Value)
+    (st : St) : Outcome Value :=
+  catchBrkO (blockLoop (postBlk blk (idxPairPre next) valPost) (idxNext next) 0 bound st) (fun _ st' => (.ok recv, st'))
+
 /-- ブロックつきの組み込みメソッド（段階4）。`bound` は繰り返しの上限（尽きたら fuel 切れ）。
 - `ary.each { |x| ... }`: 要素ごとにブロックを呼び、`ary` を返す
 - `ary.map { |x| ... }`: ブロックの値を集めた新しい配列を返す
 - `n.times { |i| ... }`: 0 から n - 1 までブロックを呼び、`n` を返す
 - `(a..b).each { |i| ... }`・`(a..b).map { |i| ... }`（段階11）
 - 段階18: 配列・Range・Hash の `select`（別名 `filter`）・`reject`・`sum`、Hash の `map`
-- 段階19: 配列・Range・Hash の `count`、配列・Range の `inject`（別名 `reduce`） -/
+- 段階19: 配列・Range・Hash の `count`、配列・Range の `inject`（別名 `reduce`）
+- 段階20: 配列・Range の `each_with_index` -/
 def blockSendO (mode : IntMode) (blk : List Value → St → Outcome Value) (bound : Nat) (v : Value) (f : String)
     (vs : List Value) (st : St) : Outcome Value :=
   match v, f, vs with
@@ -1660,7 +1826,7 @@ def blockSendO (mode : IntMode) (blk : List Value → St → Outcome Value) (bou
     catchBrkO (blockLoop (postBlk blk preId (keepPost false)) (arrNext a) 0 bound st)
       (fun rs st' => allocO "Array" (.arr (selVals rs)) st')
   | .ref "Array" a, "sum", [] => catchBrkO (blockLoop blk (arrNext a) 0 bound st) (fun rs st' => blockSumO mode (.int 0) rs st')
-  | .ref "Array" a, "sum", [i] => catchBrkO (blockLoop blk (arrNext a) 0 bound st) (fun rs st' => blockSumO mode i rs st')
+  | .ref "Array" a, "sum", [i] => catchBrkO (blockLoop blk (arrNext a) 0 bound st) (fun rs st' => blockSumInitO mode false i rs st')
   -- 段階18: Range の `select`・`filter`・`reject`・`sum`
   | .range a b x, "select", [] =>
     catchBrkO (blockLoop (postBlk blk preId (keepPost true)) (rangeNext a b x) 0 bound st)
@@ -1674,14 +1840,14 @@ def blockSendO (mode : IntMode) (blk : List Value → St → Outcome Value) (bou
   | .range a b x, "sum", [] =>
     catchBrkO (blockLoop blk (rangeNext a b x) 0 bound st) (fun rs st' => blockSumO mode (.int 0) rs st')
   | .range a b x, "sum", [i] =>
-    catchBrkO (blockLoop blk (rangeNext a b x) 0 bound st) (fun rs st' => blockSumO mode i rs st')
+    catchBrkO (blockLoop blk (rangeNext a b x) 0 bound st) (fun rs st' => blockSumInitO mode true i rs st')
   -- 段階18: Hash の `map`（配列）・`select`・`filter`・`reject`（新しい Hash。既定値は nil）・`sum`
   | .ref "Hash" a, "map", [] => hashIterO (hashEntryBlk blk a) bound a (fun rs st' => allocO "Array" (.arr rs) st') st
   | .ref "Hash" a, "select", [] => hashSelO blk bound a true st
   | .ref "Hash" a, "filter", [] => hashSelO blk bound a true st
   | .ref "Hash" a, "reject", [] => hashSelO blk bound a false st
   | .ref "Hash" a, "sum", [] => hashIterO (hashEntryBlk blk a) bound a (fun rs st' => blockSumO mode (.int 0) rs st') st
-  | .ref "Hash" a, "sum", [i] => hashIterO (hashEntryBlk blk a) bound a (fun rs st' => blockSumO mode i rs st') st
+  | .ref "Hash" a, "sum", [i] => hashIterO (hashEntryBlk blk a) bound a (fun rs st' => blockSumInitO mode true i rs st') st
   -- 段階19: `count { ... }`（配列・Range・Hash）、`inject`・`reduce`（配列・Range。初期値はあってもなくてもよい）
   | .ref "Array" a, "count", [] => catchBrkO (blockLoop blk (arrNext a) 0 bound st) countTruthy
   | .range a b x, "count", [] => catchBrkO (blockLoop blk (rangeNext a b x) 0 bound st) countTruthy
@@ -1694,6 +1860,9 @@ def blockSendO (mode : IntMode) (blk : List Value → St → Outcome Value) (bou
   | .range a b x, "inject", [i] => injectO blk (rangeNext a b x) bound (some i) st
   | .range a b x, "reduce", [] => injectO blk (rangeNext a b x) bound none st
   | .range a b x, "reduce", [i] => injectO blk (rangeNext a b x) bound (some i) st
+  -- 段階20: `each_with_index { |x, i| ... }`（配列・Range。レシーバを返す）
+  | .ref "Array" a, "each_with_index", [] => eachIdxO blk (arrNext a) bound v st
+  | .range a b x, "each_with_index", [] => eachIdxO blk (rangeNext a b x) bound v st
   | v, f, vs => (.error (.outOfModel s!"{v.className}#{f} with a block and {vs.length} argument(s) is not in the semantics"), st)
 
 /-! ## yield（段階5。docs/decisions/2026-11-30-yield.md）

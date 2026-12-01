@@ -111,7 +111,9 @@ module Fuzz
     "hmapsum" => [true, 2, :int], "hselsize" => [true, 2, :bool], "hsum" => [true, 2, :int],
     # 段階19（docs/decisions/2026-12-01-count-sort-inject.md）
     "count" => [false, 0, nil], "bcount" => [false, 1, :bool], "hcount" => [true, 2, :bool], "min" => [false, 0, nil],
-    "max" => [false, 0, nil], "sort0" => [false, 0, nil], "inj" => [false, 2, :int], "inj1" => [false, 2, :int]
+    "max" => [false, 0, nil], "sort0" => [false, 0, nil], "inj" => [false, 2, :int], "inj1" => [false, 2, :int],
+    # 段階20（docs/decisions/2026-12-01-each-with-index.md）。`a.each_with_index { |x, y| e }.size`
+    "ewi" => [false, 2, :int]
   }.freeze
 
   BOUNDARY = [
@@ -274,6 +276,8 @@ module Fuzz
         body = body_type && expr(body_type, @max_depth - 1, inner)
         stmts << [:puts, [:enum, kind, recv_hash ? h : a, params, body]]
       end
+      # 段階20: Hash をそのまま puts する（`{k => v}` の形）
+      stmts << [:puts, [:var, h]] if @ext_rng.rand < 0.3
     end
 
     # 段階16: 作ったメソッドが動いている間の proc の return（3割くらい）
@@ -797,6 +801,8 @@ module Fuzz
       when "sort0" then "#{e[2]}.sort[0]"
       when "inj" then "#{e[2]}.inject#{blk}"
       when "inj1" then "#{e[2]}.inject(1)#{blk}"
+      # 段階20
+      when "ewi" then "#{e[2]}.each_with_index#{blk}.size"
       end
     else raise ArgumentError, "not an expression: #{e.inspect}"
     end
