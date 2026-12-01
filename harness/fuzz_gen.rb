@@ -34,7 +34,7 @@
 # - 比較（Float 同士と、Float と Integer）
 # - Integer への変換 `(f).to_i` などは、NaN・無限大・int64 の外で CRuby と Spinel が分かれるので、
 #   `(if f < 1.0e15 then (if f > -1.0e15 then (f).round else 0 end) else 0 end)` の形でだけ作る
-# - 段階9 で Float の `%`（右辺はリテラル）と `round(n)`（`[:send0, "round(3)", e]` の形）も作る。メソッドの引数と戻り値は Integer と真偽値のまま
+# - 段階9 で Float の `%`（右辺はリテラル）と `round(n)`（`[:send0, "round(3)", e]` の形）も作る。段階13 で `floor(n)`・`ceil(n)` も。メソッドの引数と戻り値は Integer と真偽値のまま
 #
 # 段階10（docs/decisions/2026-12-01-logic-case.md）で、`&&`・`||`・`!`・複合代入・`case/when` も作る:
 #
@@ -47,6 +47,16 @@
 # - `case/when` のパターンに範囲 `lo..hi`・`lo...hi`（両端は -2..5 の Integer のリテラル）
 # - 真偽値の式 `((lo..hi).include?(e))`（両端は -3..6 の Integer のリテラル）
 # - 文 `(((e) % 4)..((e) % 4)).each do |i| ... end`（両端が式の Range。`times` の文の一部をこの形にする）
+#
+# 段階13（docs/decisions/2026-12-01-fuzz-proc-float-floor.md）で、Proc も作る（プログラムの約 1/3。有無は別の乱数で決めるので、
+# Proc を作らないプログラムは段階12までと同じ）:
+#
+# - `q = proc { |r1, r2| 文...; 式 }` / `lambda { ... }`（引数 0〜2 個、値は Integer）。本体は外の Integer の変数への代入・複合代入と puts、
+#   `next (e) if c`、lambda だけ `return (e) if c`。外の変数（Float の変数を含む）は参照でとらえるので、作った後の代入も見える
+# - 呼び出し `q.call(e, ...)`（引数の数は合わせる）。外の変数を書き換えるか puts する Proc の呼び出しは、文の直下（代入の右辺か puts の引数）にだけ置く
+# - `&b` を受け取るメソッド `def m(p0, &b)`（本体で `b.call(e)`、再帰は `m(p0 - 1, &b)`）と、ブロックを書いた呼び出し `m(e) { |y| ... }`・
+#   `m(e, &q)`（どちらも文の直下）
+# - メソッドの本体の中でも Proc を作って呼ぶ（引数とメソッドの変数をとらえる）
 #
 # プログラムは小さな AST（配列）で持ち、shrink もこの AST の上で行う。
 # Ruby ソースへの変換は `render`。全部の部分式を括弧で囲み、優先順位に頼らない。
@@ -85,14 +95,23 @@ module Fuzz
   #   [:incl, lo, hi, excl, e]                 … `((lo..hi).include?(e))`（段階11。case のパターンは Integer か [lo, hi, excl]）
   #   [:reach, a, b, excl, i, [文...]]          … 文 `(((a) % 4)..((b) % 4)).each do |i| ... end`（段階11）
   #   [:ret, c, e]                             … メソッドの本体の文 `return (e) if c`（段階12）
-  # メソッド: { name:, params: [..], ret: :int|:bool, rec:, body: [文..., 式] }
+  #   [:proc, lam, [params], [文..., 式]]       … `proc { |r1| ... }` / `lambda { |r1| ... }`（段階13）
+  #   [:pcall, q, [args]]                      … `q.call(args)`（段階13）
+  #   [:bpcall, m, [args], y, [文..., 式]]       … `m(args) { |y| ... }`（&b を受け取るメソッド。段階13）
+  #   [:ppass, m, [args], q]                   … `m(args, &q)`（段階13）
+  # メソッド: { name:, params: [..], ret: :int|:bool, rec:, body: [文..., 式], blk: true（`&b` を受け取る。段階13） }
   # クラス: { name: "K", methods: [{ name:, params: ["p0"], ret: :int, rec: false, body: [文..., 式] }] }
   # プログラム: { methods: [...], klass: クラス or nil, stmts: [...] }
 
   class Gen
-    def initialize(rng, max_depth: 3)
+    def initialize(rng, max_depth: 3, proc_rng: nil, procs: nil)
       @rng = rng
       @max_depth = max_depth
+      # 段階13: Proc を作るかどうかだけは別の乱数で決める（作らないプログラムは段階12までと同じになる）。
+      # procs: true なら必ず作る（harness/fuzz.rb --procs）
+      @procs_on = procs.nil? ? (proc_rng ? proc_rng.rand < 0.35 : false) : procs
+      @pinfo = {}
+      @pfresh = 0
     end
 
     def program
@@ -135,9 +154,20 @@ module Fuzz
       params = Array.new(nparams) { "p#{_1}" }
       scope = params.to_h { [_1, :int] }
       me = { name:, params:, ret:, rec: }
+      # 段階13: `&b` を受け取るメソッド（b は引数1つの Proc。b が書き換えるのはトップレベルの変数で、
+      # メソッドの中からは見えないので、式の中でも呼ぶ）
+      if @procs_on && chance(0.3)
+        me[:blk] = true
+        scope["b"] = :proc
+        @pinfo["b"] = { arity: 1, mut: false, lam: false }
+      end
       ctx = { methods: callees, scope: }
       body = []
       @rng.rand(0..2).times do |i|
+        if @procs_on && chance(0.3)
+          body << method_proc_stmt(ctx, "v#{i}")
+          next
+        end
         t = chance(0.8) ? :int : :bool
         body << [:assign, "v#{i}", expr(t, @max_depth - 1, ctx)]
         scope["v#{i}"] = t
@@ -185,8 +215,9 @@ module Fuzz
       return unless chance(0.3)
 
       pos = @rng.rand(0..(body.size - 1))
+      later = body[pos..].filter_map { _1[1] if _1[0] == :assign }
       assigned = body[0...pos].filter_map { _1[1] if _1[0] == :assign }
-      scope = ctx[:scope].reject { |name, _| name.start_with?("v") && !assigned.include?(name) }
+      scope = ctx[:scope].reject { |name, _| later.include?(name) && !assigned.include?(name) }
       c2 = ctx.merge(scope:)
       body.insert(pos, [:ret, expr(:bool, @max_depth - 1, c2), expr(ret, @max_depth - 1, c2)])
     end
@@ -197,6 +228,7 @@ module Fuzz
 
     def top_stmt(methods, scope, klass = nil)
       ctx = { methods:, scope: }
+      return proc_stmt(ctx) if @procs_on && chance(0.35)
       return block_stmt(ctx, klass) if @blocks && chance(0.6)
 
       r = @rng.rand
@@ -216,6 +248,95 @@ module Fuzz
         [:puts, expr(t, @max_depth, ctx)]
       else
         [:ifputs, expr(:bool, @max_depth - 1, ctx), expr(:int, @max_depth - 1, ctx)]
+      end
+    end
+
+    # ---- Proc（段階13） ----
+
+    def pfresh(prefix) = "#{prefix}#{@pfresh += 1}"
+
+    # Proc を作る式。本体は外の Integer の変数への代入・複合代入・puts と、`next (e) if c`（lambda なら `return (e) if c` も）、
+    # 最後に Integer の式。外の変数を書き換えるか puts するなら mut（呼び出しは文の直下だけ）
+    def proc_lit(ctx, block: false)
+      lam = block ? false : chance(0.4)
+      params = Array.new(block ? 1 : @rng.rand(0..2)) { pfresh(block ? "y" : "r") }
+      inner = ctx.merge(scope: ctx[:scope].merge(params.to_h { [_1, :int] }))
+      # 再帰の停止を保証する第1引数 p0 には代入しない（メソッドの中の Proc が p0 を書き換えると再帰が止まらない）
+      outer = vars(ctx, :int) - ["p0"]
+      body = []
+      mut = false
+      @rng.rand(0..2).times do
+        e = expr(:int, @max_depth - 1, inner)
+        if !outer.empty? && chance(0.7)
+          body << (chance(0.3) ? [:opassign, pick(outer), pick(ARITH), e] : [:assign, pick(outer), e])
+        else
+          body << [:puts, e]
+        end
+        mut = true
+      end
+      if chance(0.3)
+        c = expr(:bool, @max_depth - 1, inner)
+        v = expr(:int, @max_depth - 1, inner)
+        body.insert(@rng.rand(0..body.size), lam && chance(0.5) ? [:ret, c, v] : [:jump, "next", c, v])
+      end
+      body << expr(:int, @max_depth - 1, inner)
+      [[:proc, lam, params, body], { arity: params.size, mut:, lam: }]
+    end
+
+    def pcall(q, ctx)
+      [:pcall, q, Array.new(@pinfo.fetch(q)[:arity]) { expr(:int, @max_depth - 1, ctx) }]
+    end
+
+    def method_proc_stmt(ctx, name)
+      scope = ctx[:scope]
+      procs = vars(ctx, :proc)
+      if procs.empty? || chance(0.5)
+        e, info = proc_lit(ctx)
+        q = pfresh("q")
+        @pinfo[q] = info
+        scope[q] = :proc
+        return [:assign, q, e]
+      end
+      scope[name] = :int
+      [:assign, name, pcall(pick(procs), ctx)]
+    end
+
+    # トップレベルの Proc の文: 作る・呼ぶ（代入の右辺か puts の引数）・&b を受け取るメソッドを呼ぶ
+    def proc_stmt(ctx)
+      scope = ctx[:scope]
+      procs = vars(ctx, :proc)
+      blks = ctx[:methods].select { _1[:blk] }
+      r = @rng.rand
+      call =
+        if procs.empty? || r < 0.4
+          e, info = proc_lit(ctx)
+          q = pfresh("q")
+          @pinfo[q] = info
+          scope[q] = :proc
+          return [:assign, q, e]
+        elsif !blks.empty? && r < 0.7
+          m = pick(blks)
+          args = m[:params].each_with_index.map do |_, i|
+            a = expr(:int, @max_depth - 1, ctx)
+            m[:rec] && i.zero? ? [:bin, "%", a, [:int, REC_MOD]] : a
+          end
+          ones = procs.select { @pinfo[_1][:arity] == 1 }
+          if !ones.empty? && chance(0.4)
+            [m[:ret], [:ppass, m[:name], args, pick(ones)]]
+          else
+            e, = proc_lit(ctx, block: true)
+            [m[:ret], [:bpcall, m[:name], args, e[2][0], e[3]]]
+          end
+        else
+          [:int, pcall(pick(procs), ctx)]
+        end
+      t, c = call
+      if chance(0.5)
+        name = "x#{scope.size}"
+        scope[name] = t
+        [:assign, name, c]
+      else
+        [:puts, c]
       end
     end
 
@@ -336,6 +457,9 @@ module Fuzz
         # 段階9: Float#round(n)（1 ≦ n ≦ 14）。正の値だけを丸める（負の値が -0.0 になる場合、Spinel は
         # 桁数がリテラルだと 0.0 を返す。reports/2026-11-30-float-round-literal-digits-negative-zero.md）
         f = expr(:float, d, ctx)
+        # 段階13: 半分は Float#floor(n) / Float#ceil(n)（1 ≦ n ≦ 22。負の値もそのまま。-0.0 を 0.0 に直す違いはない）
+        return [:send0, "#{pick(%w[floor ceil])}(#{@rng.rand(1..22)})", f] if chance(0.5)
+
         [:send0, "round(#{@rng.rand(1..14)})", [:if, [:bin, ">", f, [:float, 0.0]], f, [:float, 1.5]]]
       else leaf(:float, ctx)
       end
@@ -362,6 +486,11 @@ module Fuzz
       return [:yield, expr(:int, d, ctx)] if ctx[:yield] && chance(0.15)
 
       return float_to_int(d, ctx) if @floats && chance(0.1)
+
+      if @procs_on && chance(0.12)
+        pure = vars(ctx, :proc).reject { @pinfo[_1][:mut] }
+        return pcall(pick(pure), ctx) unless pure.empty?
+      end
 
       arrs = vars(ctx, :arr)
       if !arrs.empty? && chance(0.15)
@@ -415,12 +544,13 @@ module Fuzz
 
     def call_expr(t, d, ctx)
       me = ctx[:self]
-      cands = ctx[:methods].select { _1[:ret] == t }
+      cands = ctx[:methods].select { _1[:ret] == t && !_1[:blk] }
       use_self = me && me[:ret] == t && @self_budget.positive? && chance(0.6)
       if use_self
         @self_budget -= 1
         rest = me[:params].drop(1).map { expr(:int, d, ctx) }
-        return [:call, me[:name], [[:bin, "-", [:var, "p0"], [:int, 1]], *rest]]
+        args = [[:bin, "-", [:var, "p0"], [:int, 1]], *rest]
+        return me[:blk] ? [:ppass, me[:name], args, "b"] : [:call, me[:name], args]
       end
       return nil if cands.empty?
 
@@ -467,6 +597,13 @@ module Fuzz
     when :bcall
       body = e[5].map { render_stmt(_1) }.join("; ")
       "#{e[1]}.#{e[2]}(#{e[3].map { render_expr(_1) }.join(', ')}) { |#{e[4]}| #{body} }"
+    when :proc
+      ps = e[2].empty? ? "" : "|#{e[2].join(', ')}| "
+      "#{e[1] ? 'lambda' : 'proc'} { #{ps}#{e[3].map { render_stmt(_1) }.join('; ')} }"
+    when :pcall then "#{e[1]}.call(#{e[2].map { render_expr(_1) }.join(', ')})"
+    when :bpcall
+      "#{e[1]}(#{e[2].map { render_expr(_1) }.join(', ')}) { |#{e[3]}| #{e[4].map { render_stmt(_1) }.join('; ')} }"
+    when :ppass then "#{e[1]}(#{[*e[2].map { render_expr(_1) }, "&#{e[3]}"].join(', ')})"
     else raise ArgumentError, "not an expression: #{e.inspect}"
     end
   end
@@ -494,7 +631,7 @@ module Fuzz
   def render(prog)
     defs = prog[:methods].map do |m|
       body = m[:body].map { render_stmt(_1, "  ") }.join("\n")
-      "def #{m[:name]}(#{m[:params].join(', ')})\n#{body}\nend\n"
+      "def #{m[:name]}(#{[*m[:params], *(m[:blk] ? ['&b'] : [])].join(', ')})\n#{body}\nend\n"
     end
     if (k = prog[:klass])
       ms = k[:methods].map do |m|
@@ -506,7 +643,7 @@ module Fuzz
     (defs + [prog[:stmts].map { render_stmt(_1) }.join("\n") + "\n"]).join("\n")
   end
 
-  def generate(seed, max_depth: 3)
-    Gen.new(Random.new(seed), max_depth:).program
+  def generate(seed, max_depth: 3, procs: nil)
+    Gen.new(Random.new(seed), max_depth:, proc_rng: Random.new(seed ^ 0x5eed_13), procs:).program
   end
 end

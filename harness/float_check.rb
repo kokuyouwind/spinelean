@@ -71,7 +71,7 @@ def line(rng)
   a = rand_float(rng)
   b = rand_float(rng)
   n = rand_int(rng)
-  case rng.rand(18)
+  case rng.rand(21)
   when 0 then "puts #{lit(a)}"
   when 1 then "puts #{lit(a)} #{%w[+ - * /].sample(random: rng)} #{lit(b)}"
   when 2 then "puts #{lit(a)} #{%w[< <= > >= == !=].sample(random: rng)} #{lit(b)}"
@@ -106,8 +106,31 @@ def line(rng)
     nd = rng.rand(1..14) unless nd <= 14 || x.zero? || !x.finite? || round_short_circuit?(x, nd)
     x = -x if x.finite? && !x.zero? && x.round(nd).zero? && (1.0 / x.round(nd)).negative?
     "puts #{lit(x)}.round(#{nd})"
+  when 18, 19, 20
+    # 段階13: Float#floor(nd) / Float#ceil(nd)（1 ≦ nd ≦ 22 と、それを超える桁数がそのまま / 0.0 になる場合）。
+    # 桁数は半分ほどリテラルでない式 `(nd + 0)` にする（Spinel は別の経路でコンパイルする）
+    m = %w[floor ceil].sample(random: rng)
+    x = rng.rand(3).zero? ? a : floor_target(rng)
+    nd = rng.rand(4).zero? ? rng.rand(23..40) : rng.rand(1..22)
+    nd = rng.rand(1..22) unless nd <= 22 || x.zero? || !x.finite? || floor_short_circuit?(x, nd, m == "ceil")
+    "puts #{lit(x)}.#{m}(#{rng.rand(2).zero? ? nd : "(#{nd} + 0)"})"
   else "puts #{n.to_f.to_s} == #{n}"
   end
+end
+
+# floor / ceil の境目に近い値（k / 10^d の形と、その前後）
+def floor_target(rng)
+  d = rng.rand(1..12)
+  v = rng.rand(-10**7..10**7).to_f / 10**d
+  [v, v.next_float, v.prev_float, rand_float(rng)].sample(random: rng)
+end
+
+# nd ≧ 23 でも、CRuby が 10^nd を使う前にそのまま返すか 0.0 を返す場合（0.0 は floor なら正の値、ceil なら負の値だけ）
+def floor_short_circuit?(x, nd, ceil)
+  _, binexp = Math.frexp(x)
+  over = nd >= 17 - (binexp > 0 ? binexp / 4 : -((-binexp) / 3) - 1)
+  under = nd < -(binexp > 0 ? binexp / 3 + 1 : -((-binexp) / 4))
+  over || (under && (ceil ? x < 0 : x > 0))
 end
 
 # Spinel の符号の合わせ方（mod != 0 && (mod < 0) != (y < 0)）が CRuby（y * mod < 0）と違う結果になるか
@@ -133,12 +156,12 @@ def round_short_circuit?(x, nd)
   over || under
 end
 
-# 負の桁数の round（Spinel は倍精度で計算するので Spinel モードでは対象外。CRuby と意味論の CRuby モードだけを比べる）
+# 負の桁数の round・floor・ceil（段階13 で floor・ceil を足した。Spinel は倍精度で計算するので Spinel モードでは対象外。CRuby と意味論の CRuby モードだけを比べる）
 def cruby_only_line(rng)
   a = rand_float(rng)
   a = rand_float(rng) % 1e30 unless a.finite?
   a = 1.5 unless a.finite?
-  "puts #{lit(a)}.round(#{-rng.rand(1..25)})"
+  "puts #{lit(a)}.#{%w[round floor ceil].sample(random: rng)}(#{-rng.rand(1..25)})"
 end
 
 failed = false

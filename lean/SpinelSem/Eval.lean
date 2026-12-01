@@ -400,6 +400,34 @@ def floatRoundN (mode : IntMode) (f : Float.Model) (nd : Int) : Except Error Val
                    else .ok (.float r)
       | .cruby => .ok (.float r)
 
+/-- `Float#floor(nd)` / `Float#ceil(nd)`（段階13。docs/decisions/2026-12-01-fuzz-proc-float-floor.md）。
+CRuby の `rb_float_floor` / `rb_float_ceil` と同じ（`floatFloorCeilDigits`）。
+- `nd` が C の `int` に収まらないとき: 対象外（`round(nd)` と同じ）
+- 値が 0: `nd > 0` なら値そのもの（`-0.0` を保つ）、それ以外は Integer の 0
+- `nd = 0`: 引数なしの `floor` / `ceil`
+- `nd < 0`: floor / ceil で Integer にしてから、Integer として `10^(-nd)` の倍数に切り捨て / 切り上げる（正確な整数の計算）。
+  Spinel は倍精度の `floor(x / 10^k) * 10^k` で計算する（2^53 を超えると CRuby と違う）ので、Spinel モードでは対象外。
+  `-nd > 400` も対象外（どの有限の倍精度の値より `10^400` が大きく、CRuby の `10 ** k` の計算に頼る桁数は読んでいない）
+- `nd > 0`: Float。Spinel も同じ式（`sp_float_prec_op`）で、`round(nd)` と違って `-0.0` を `0.0` に直さない -/
+def floatFloorCeilN (mode : IntMode) (ceil : Bool) (f : Float.Model) (nd : Int) : Except Error Value :=
+  let r : FloatRound := if ceil then .ceil else .floor
+  if ¬(-2147483648 ≤ nd ∧ nd < 2147483648) then .error (.outOfModel "Float#floor/ceil with digits outside C int")
+  else if isZero f then .ok (if 0 < nd then .float f else .int 0)
+  else if nd = 0 then floatToInt mode r f
+  else if nd < 0 then
+    match mode with
+    | .spinel => .error (.outOfModel "Float#floor/ceil with negative digits (Spinel computes in double arithmetic)")
+    | .cruby =>
+      if nd < -400 then .error (.outOfModel "Float#floor/ceil with more than 400 negative digits")
+      else
+        match floatToIntWith r f with
+        | none => .error (.exc "FloatDomainError" (floatDomainMsg f))
+        | some n => .ok (.int (if ceil then intCeilPow10 n (-nd).toNat else intFloorPow10 n (-nd).toNat))
+  else
+    match floatFloorCeilDigits ceil f nd with
+    | none => .error (.outOfModel "Float#floor/ceil with 23 or more digits (10^n is not exact)")
+    | some x => .ok (.float x)
+
 /-- `String#[]` に Integer を1つ渡した形。負の添字は後ろから数え、範囲外なら nil。 -/
 def strIndex (s : String) (i : Int) : Value :=
   let cs := s.toList
@@ -438,6 +466,9 @@ def evalSend (mode : IntMode) : Value → String → List Value → Except Error
   | .float f, "ceil", [] => floatToInt mode .ceil f
   | .float f, "round", [] => floatToInt mode .round f
   | .float f, "round", [.int nd] => floatRoundN mode f nd
+  -- 段階13
+  | .float f, "floor", [.int nd] => floatFloorCeilN mode false f nd
+  | .float f, "ceil", [.int nd] => floatFloorCeilN mode true f nd
   -- 段階11（docs/decisions/2026-12-01-range-until.md）
   | .range a b x, "include?", [v] => (rangeCover a b x v).map .bool
   | .range a b x, "member?", [v] => (rangeCover a b x v).map .bool

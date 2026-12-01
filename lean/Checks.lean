@@ -12,6 +12,7 @@ import SpinelSem.FloatModExamples
 import SpinelSem.LogicExamples
 import SpinelSem.RangeExamples
 import SpinelSem.ReturnExamples
+import SpinelSem.FloorCeilExamples
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -624,3 +625,22 @@ import SpinelSem.ReturnExamples
 #print axioms SpinelSem.ReturnEx.first_multiple_call
 #print axioms SpinelSem.ReturnEx.early_return_rb_program
 #print axioms SpinelSem.ReturnEx.early_return_rb_output
+-- 段階13: Float の floor(n) / ceil(n)（docs/decisions/2026-12-01-fuzz-proc-float-floor.md）
+#print axioms SpinelSem.floatFloorCeilDigits_some
+#print axioms SpinelSem.floatFloorCeilN_pos
+#print axioms SpinelSem.intFloorPow10_spec
+#print axioms SpinelSem.intCeilPow10_spec
+#print axioms SpinelSem.floatFloor_neg_cruby
+#print axioms SpinelSem.floatCeil_neg_cruby
+#print axioms SpinelSem.FloorCeilEx.floor_to_call
+#print axioms SpinelSem.FloorCeilEx.ceil_to_call
+#print axioms SpinelSem.FloorCeilEx.bracket_call
+#print axioms SpinelSem.FloorCeilEx.total_ceil_call
+#print axioms SpinelSem.FloorCeilEx.floor_435_digits
+#print axioms SpinelSem.FloorCeilEx.floor_435
+#print axioms SpinelSem.FloorCeilEx.floor_435_naive
+#print axioms SpinelSem.FloorCeilEx.total_ceil_01_3_digits
+#print axioms SpinelSem.FloorCeilEx.total_ceil_01_3
+#print axioms SpinelSem.FloorCeilEx.ceil_neg_004_digits
+#print axioms SpinelSem.FloorCeilEx.ceil_neg_004
+#print axioms SpinelSem.FloorCeilEx.floor_ceil_rb_program
