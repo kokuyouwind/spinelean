@@ -36,7 +36,7 @@ example : sbMs.find? (blockName "each_below") = none := by rfl
 def ebEnv (n i : Nat) : Env := [("i", .int i), (blockMarker, .bool true), ("n", .int n)]
 
 /-- **`each_below`**（高階の仕様）: ブロック `y` が、`i < j` 回目（引数 `i`）では成功して不変条件 `J i` を `J (i + 1)` に進め、
-ローカル変数を変えず、`j < n` なら `j` 回目で `next`・`break` 以外の失敗（`yield` で呼ばれたブロックの `break` は `brkOut`）で
+ローカル変数を変えず、`j < n` なら `j` 回目で `next`・`break`・`return`（段階12で足した前提）以外の失敗（`yield` で呼ばれたブロックの `break` は `brkOut`）で
 止まって `R` が成り立つとする。このとき `j = n` なら `each_below(n)` は `n` を返して `J n` で終わり、`j < n` ならブロックと
 同じ失敗で止まる。`J` はローカル変数によらない性質。繰り返しの上限は `n` より大きく、`n` は Integer の範囲に収まること。 -/
 theorem each_below_run (k n j : Nat) (c : Ctx) (y : Blk) (st : St) (hj : j ≤ n)
@@ -44,7 +44,8 @@ theorem each_below_run (k n j : Nat) (c : Ctx) (y : Blk) (st : St) (hj : j ≤ n
     (J : Nat → St → Prop) (hJ : ∀ i s (e : Env), J i s → J i { s with env := e }) (h0 : J 0 st)
     (hstep : ∀ i, i < j → ∀ s, J i s → ∃ v s', y [.int i] s = (.ok v, s') ∧ s'.env = s.env ∧ J (i + 1) s')
     (R : Error → St → Prop)
-    (hstop : j < n → ∀ s, J j s → ∃ e s', y [.int j] s = (.error e, s') ∧ (∀ v, e ≠ .next v) ∧ (∀ v, e ≠ .brk v) ∧ R e s') :
+    (hstop : j < n → ∀ s, J j s → ∃ e s', y [.int j] s = (.error e, s') ∧ (∀ v, e ≠ .next v) ∧ (∀ v, e ≠ .brk v) ∧
+      (∀ v, e ≠ .ret v) ∧ R e s') :
     (j = n → ∃ s', table sbMs (k + 1) (blockName "each_below") [.int n] { c with blk := some y } st =
       (.ok (.int n), s') ∧ s'.env = st.env ∧ J n s') ∧
     (j < n → ∃ e s', table sbMs (k + 1) (blockName "each_below") [.int n] { c with blk := some y } st =
@@ -65,7 +66,7 @@ theorem each_below_run (k n j : Nat) (c : Ctx) (y : Blk) (st : St) (hj : j ≤ n
   -- 本体の結果についての性質
   let Q : Outcome Value → Prop := fun r =>
     (j = n → ∃ s', r = (.ok .nil, s') ∧ (∃ i, s'.env = ebEnv n i) ∧ J n s') ∧
-    (j < n → ∃ e s', r = (.error e, s') ∧ R e s')
+    (j < n → ∃ e s', r = (.error e, s') ∧ (∀ v, e ≠ .ret v) ∧ R e s')
   let P : St → Prop := fun s => ∃ i, i ≤ j ∧ s.env = ebEnv n i ∧ J i s
   let μ : St → Nat := fun s => match s.env.lookup "i" with
     | .int m => (n - m).toNat
@@ -98,8 +99,8 @@ theorem each_below_run (k n j : Nat) (c : Ctx) (y : Blk) (st : St) (hj : j ≤ n
         · right
           have hij' : i = j := by omega
           subst hij'
-          obtain ⟨e, s', hys, hn, hb, hR⟩ := hstop (by omega) s hJi
-          refine ⟨e, s', ?_, hn, hb, fun h => absurd h (by omega), fun _ => ⟨e, s', rfl, hR⟩⟩
+          obtain ⟨e, s', hys, hn, hb, hr, hR⟩ := hstop (by omega) s hJi
+          refine ⟨e, s', ?_, hn, hb, fun h => absurd h (by omega), fun _ => ⟨e, s', rfl, hr, hR⟩⟩
           simp only [RubyM.bind_run, var_run, hli, bindO_ok, yieldM_run hcb hm', hys, bindO_error]
       · intro hc
         simp only [truthy_bool, decide_eq_false_iff_not] at hc
@@ -122,14 +123,14 @@ theorem each_below_run (k n j : Nat) (c : Ctx) (y : Blk) (st : St) (hj : j ≤ n
       rw [hw]
       simp [hse, ebEnv, Env.lookup_cons, blockMarker, var_run]
     exact ⟨_, table_block_call (m := SearchBreak.«each_below») rfl rfl rfl rfl hb, rfl, hJ _ _ _ hJn⟩
-  · obtain ⟨e, s', hw, hR⟩ := hQs hjn
+  · obtain ⟨e, s', hw, hr, hR⟩ := hQs hjn
     have hb : denote (table sbMs k) SearchBreak.«each_below».body c'
         { st with env := (blockMarker, .bool true) :: ["n"].zip [.int n] } = (.error e, s') := by
       rw [SearchBreak.Code.«each_below_eq»]
       simp only [SearchBreak.Code.«each_below», RubyM.bind_run, bindO_ok, lit_run hc0, assign_run, he0]
       rw [hw]
       rfl
-    exact ⟨e, s', table_block_call_error (m := SearchBreak.«each_below») rfl rfl rfl rfl hb, hR⟩
+    exact ⟨e, s', table_block_call_error (m := SearchBreak.«each_below») rfl rfl rfl rfl hb hr, hR⟩
 
 /-! ## break で早期終了する探索（`index_of`） -/
 
@@ -195,7 +196,7 @@ theorem index_of_spec (k b : Nat) (xs : List Int) (t : Int) (c : Ctx) (st : St) 
     rintro hjl s ⟨hsh, hso, hsf⟩
     have hb := ioBlk_body (k + 1) b xs t c s j hjl (hsh ▸ ha) st.frames
     rw [if_pos (hat hjl)] at hb
-    refine ⟨_, _, yieldBlkO_brk hsf hb, brkOut_ne_next _ _, brkOut_ne_brk _ _, rfl, ?_, hsh, hso⟩
+    refine ⟨_, _, yieldBlkO_brk hsf hb, brkOut_ne_next _ _, brkOut_ne_brk _ _, brkOut_ne_ret _ _, rfl, ?_, hsh, hso⟩
     simp [E0, ioEnv, restoreVars, Env.set, List.lookup]
   -- `each_below` を呼んだ後の、`index_of` の残り
   have hcall : ∃ v s', callBlockO (table sbMs (k + 1) (blockName "each_below") [.int xs.length]

@@ -161,6 +161,10 @@ inductive Error where
   /-- `yield` で呼ばれたブロックの `break v` が、ブロックを渡した呼び出し（`callBlockO`）まで伝わっているところ（段階7）。
   `d` は、ブロックを渡した呼び出しの直前の `frames` の長さ（どの呼び出しで止まるかの印） -/
   | brkOut : Nat → Value → Error
+  /-- `return v` が、いまのメソッドの呼び出し（`invokeO`）まで伝わっているところ（段階12。docs/decisions/2026-12-01-return.md）。
+  while とブロックつきの組み込みメソッド（`each` など）の本体はそのまま通す。lambda の本体なら lambda の値になり、
+  `yield` で呼ばれるブロックと proc の本体からは意味論の対象外にする。トップレベルの `return` は `harness/ast.rb` が読まない -/
+  | ret : Value → Error
   deriving Repr, DecidableEq, Inhabited
 
 def int64Min : Int := -9223372036854775808
@@ -789,6 +793,43 @@ def blockName (g : String) : String := g ++ "&"
 def blockTarget? (ms : Methods) (f : String) : Option String :=
   (List.find? (fun (m : MethodDef) => blockName m.name == f) ms).map (·.name)
 
+/-- メソッドの本体の結果 `x` で、`return v` が伝わってきたら値 v で正常に終わったことにする（段階12）。 -/
+def catchRetO (x : Outcome Value) : Outcome Value :=
+  match x with
+  | (.error (.ret v), s) => (.ok v, s)
+  | x => x
+
+@[simp] theorem catchRetO_ok (v : Value) (s : St) : catchRetO (.ok v, s) = (.ok v, s) := rfl
+@[simp] theorem catchRetO_ret (v : Value) (s : St) : catchRetO (.error (.ret v), s) = (.ok v, s) := rfl
+@[simp] theorem catchRetO_exc (c m : String) (s : St) : catchRetO (.error (.exc c m), s) = (.error (.exc c m), s) := rfl
+@[simp] theorem catchRetO_outOfFuel (s : St) : catchRetO (.error .outOfFuel, s) = (.error .outOfFuel, s) := rfl
+@[simp] theorem catchRetO_outOfModel (m : String) (s : St) :
+    catchRetO (.error (.outOfModel m), s) = (.error (.outOfModel m), s) := rfl
+@[simp] theorem catchRetO_next (v : Value) (s : St) : catchRetO (.error (.next v), s) = (.error (.next v), s) := rfl
+@[simp] theorem catchRetO_brk (v : Value) (s : St) : catchRetO (.error (.brk v), s) = (.error (.brk v), s) := rfl
+@[simp] theorem catchRetO_brkOut (d : Nat) (v : Value) (s : St) :
+    catchRetO (.error (.brkOut d v), s) = (.error (.brkOut d v), s) := rfl
+
+/-- `yield` で呼ばれるブロックと proc の本体の `return`（Ruby ではブロックを書いたメソッドから戻る）。段階12では入れない。 -/
+def retInBlockError : Error := .outOfModel "return in a block passed with yield or in a proc"
+
+/-- ブロック（`yield` で呼ばれるものか proc）の本体の結果 `x` で、`return` が伝わってきたら意味論の対象外にする（段階12）。 -/
+def noRetO (x : Outcome Value) : Outcome Value :=
+  match x with
+  | (.error (.ret _), s) => (.error retInBlockError, s)
+  | x => x
+
+@[simp] theorem noRetO_ok (v : Value) (s : St) : noRetO (.ok v, s) = (.ok v, s) := rfl
+@[simp] theorem noRetO_ret (v : Value) (s : St) : noRetO (.error (.ret v), s) = (.error retInBlockError, s) := rfl
+@[simp] theorem noRetO_exc (c m : String) (s : St) : noRetO (.error (.exc c m), s) = (.error (.exc c m), s) := rfl
+@[simp] theorem noRetO_outOfFuel (s : St) : noRetO (.error .outOfFuel, s) = (.error .outOfFuel, s) := rfl
+@[simp] theorem noRetO_outOfModel (m : String) (s : St) :
+    noRetO (.error (.outOfModel m), s) = (.error (.outOfModel m), s) := rfl
+@[simp] theorem noRetO_next (v : Value) (s : St) : noRetO (.error (.next v), s) = (.error (.next v), s) := rfl
+@[simp] theorem noRetO_brk (v : Value) (s : St) : noRetO (.error (.brk v), s) = (.error (.brk v), s) := rfl
+@[simp] theorem noRetO_brkOut (d : Nat) (v : Value) (s : St) :
+    noRetO (.error (.brkOut d v), s) = (.error (.brkOut d v), s) := rfl
+
 /-- ブロックを渡してメソッド `g` を呼ぶ（段階5）。本体のローカル変数に `blockMarker` を足し、呼び出しの後は
 ローカル変数だけを元に戻す（呼び出し元の変数を積んだ `frames` は、`callBlockO` が戻す）。 -/
 def invokeBlockO (mode : IntMode) (ms : Methods) (run : MethodDef → St → Outcome Value) (g : String) (vs : List Value)
@@ -797,7 +838,7 @@ def invokeBlockO (mode : IntMode) (ms : Methods) (run : MethodDef → St → Out
   | none => (.error (missingMethod mode g), st)
   | some m =>
     if m.params.length = vs.length then
-      match run m { st with env := (blockMarker, .bool true) :: m.params.zip vs } with
+      match catchRetO (run m { st with env := (blockMarker, .bool true) :: m.params.zip vs }) with
       | (.ok v, st2) => (.ok v, { st2 with env := st.env })
       | (.error e, st2) => (.error e, st2)
     else
@@ -825,7 +866,8 @@ def procBreakError : Error := .outOfModel "break in a proc (not a lambda)"
 `frames` を元に戻す（とらえた変数の書き換えはセルに残る）。
 - proc: 引数の数が合わなければ足りない分は nil、多い分は捨てる。配列1つで引数が2つ以上なら分解する（`yieldArgs`）
 - lambda: 引数の数が合わなければ ArgumentError
-- 本体の `next v` は Proc の値を v にする。`break v` は lambda なら値 v で戻り、proc なら意味論の対象外 -/
+- 本体の `next v` は Proc の値を v にする。`break v` は lambda なら値 v で戻り、proc なら意味論の対象外
+- 本体の `return v`（段階12）は lambda なら値 v で戻り、proc なら意味論の対象外 -/
 def invokeProcO (run : MethodDef → St → Outcome Value) (vs : List Value) (st : St) : Outcome Value :=
   match vs with
   | .ref _ a :: ws =>
@@ -833,8 +875,8 @@ def invokeProcO (run : MethodDef → St → Outcome Value) (vs : List Value) (st
     | some (.proc lam ps body env) =>
       if lam && ps.length != ws.length then (.error (procArityError ps ws), st)
       else
-        handleO (run { name := procCallName, params := ps, body }
-            { st with env := bindParams env ps (if lam then ws else yieldArgs ps ws st.heap) })
+        handleO ((if lam then catchRetO else noRetO) (run { name := procCallName, params := ps, body }
+            { st with env := bindParams env ps (if lam then ws else yieldArgs ps ws st.heap) }))
           (fun v s => (.ok v, { s with env := st.env, frames := st.frames }))
           (fun v s => if lam then (.ok v, { s with env := st.env, frames := st.frames }) else (.error procBreakError, s))
     | _ => (.error danglingError, st)
@@ -856,7 +898,7 @@ def invokeProcArgO (mode : IntMode) (ms : Methods) (run : MethodDef → St → O
     | some b =>
       if procArgOk pv then
         if m.params.length = ws.length then
-          match run m { st with env := (b, pv) :: m.params.zip ws } with
+          match catchRetO (run m { st with env := (b, pv) :: m.params.zip ws }) with
           | (.ok v, st2) => (.ok v, { st2 with env := st.env, frames := st.frames })
           | (.error e, st2) => (.error e, st2)
         else (.error (arityError m ws), st)
@@ -881,7 +923,7 @@ def invokeO (mode : IntMode) (ms : Methods) (run : MethodDef → St → Outcome 
       | none => if f = procCallName then invokeProcO run vs st else (.error (missingMethod mode f), st)
   | some m =>
     if m.params.length = vs.length then
-      match run m { st with env := m.params.zip vs } with
+      match catchRetO (run m { st with env := m.params.zip vs }) with
       | (.ok v, st2) => (.ok v, { st2 with env := st.env, frames := st.frames })
       | (.error e, st2) => (.error e, st2)
     else
@@ -1052,7 +1094,7 @@ def yieldBlkO (ps ls : List String) (run : St → Outcome Value) (ws : List Valu
   match st.frames with
   | [] => (.error danglingError, st)
   | E :: F =>
-    handleO (run { st with env := bindParams E ps (yieldArgs ps ws st.heap), frames := F })
+    handleO (noRetO (run { st with env := bindParams E ps (yieldArgs ps ws st.heap), frames := F }))
       (fun v s => (.ok v, { s with env := st.env, frames := restoreVars E ls s.env :: s.frames }))
       (fun v s => (.error (.brkOut F.length v), { s with env := st.env, frames := restoreVars E ls s.env :: s.frames }))
 
@@ -1248,6 +1290,10 @@ def eval (mode : IntMode) (ms : Methods) : Nat → Expr → St → (blk : Option
     match eval mode ms fuel e st blk with
     | (.ok v, st') => (.error (.brk v), st')
     | r => r
+  | fuel + 1, .ret e, st, blk =>
+    match eval mode ms fuel e st blk with
+    | (.ok v, st') => (.error (.ret v), st')
+    | r => r
   | fuel + 1, .callBlock f args ps ls body, st, blk =>
     match evalArgs mode ms fuel args st blk with
     | (.ok vs, st1) =>
@@ -1384,7 +1430,7 @@ def Expr.hasIvarSet : Expr → Bool
   | .send r _ args => r.hasIvarSet || Expr.hasIvarSetList args
   | .sendBlock r _ args _ _ body => r.hasIvarSet || Expr.hasIvarSetList args || body.hasIvarSet
   | .blockGiven => false
-  | .next e | .brk e => e.hasIvarSet
+  | .next e | .brk e | .ret e => e.hasIvarSet
   | .callBlock _ args _ _ body => Expr.hasIvarSetList args || body.hasIvarSet
   | .cvar _ => false
   | .cassign _ e => e.hasIvarSet
@@ -1458,7 +1504,7 @@ def Expr.hasWhile : Expr → Bool
   | .sendBlock _ _ _ _ _ _ => true
   | .callBlock _ _ _ _ _ => true
   | .blockGiven => false
-  | .next e | .brk e => e.hasWhile
+  | .next e | .brk e | .ret e => e.hasWhile
   -- Proc もブロックと同じに扱う（段階8）
   | .cvar _ => false
   | .cassign _ e => e.hasWhile

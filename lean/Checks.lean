@@ -11,6 +11,7 @@ import SpinelSem.ProcExamples
 import SpinelSem.FloatModExamples
 import SpinelSem.LogicExamples
 import SpinelSem.RangeExamples
+import SpinelSem.ReturnExamples
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -596,3 +597,30 @@ import SpinelSem.RangeExamples
 #print axioms SpinelSem.RangeEx.round_up10_call
 #print axioms SpinelSem.RangeEx.grades_rb_program
 #print axioms SpinelSem.RangeEx.grades_rb_output
+
+-- 段階12: メソッドからの return（docs/decisions/2026-12-01-return.md）
+#print axioms SpinelSem.denote_correct
+#print axioms SpinelSem.runDenote_correct
+#print axioms SpinelSem.eval_ret
+#print axioms SpinelSem.denote_ret
+#print axioms SpinelSem.conv_of_catchRetO
+#print axioms SpinelSem.conv_of_noRetO
+#print axioms SpinelSem.conv_of_retSel
+#print axioms SpinelSem.table_call_error
+#print axioms SpinelSem.table_call_ret
+#print axioms SpinelSem.table_block_call_error
+#print axioms SpinelSem.yieldBlkO_cons
+#print axioms SpinelSem.table_call_ret_pure
+#print axioms SpinelSem.blockLoop_range_stop
+#print axioms SpinelSem.each_range_stop
+#print axioms SpinelSem.BlockCtl.each_below_run
+#print axioms SpinelSem.ReturnEx.sign_call
+#print axioms SpinelSem.ReturnEx.double_positive_call
+#print axioms SpinelSem.ReturnEx.isqrtSpec_spec
+#print axioms SpinelSem.ReturnEx.IsIsqrt.unique
+#print axioms SpinelSem.ReturnEx.isqrt_call
+#print axioms SpinelSem.ReturnEx.firstIdx_some
+#print axioms SpinelSem.ReturnEx.firstIdx_none
+#print axioms SpinelSem.ReturnEx.first_multiple_call
+#print axioms SpinelSem.ReturnEx.early_return_rb_program
+#print axioms SpinelSem.ReturnEx.early_return_rb_output

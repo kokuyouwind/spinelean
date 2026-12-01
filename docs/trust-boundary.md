@@ -81,6 +81,8 @@
 | **`LogicEx.leap_call` / `common_year_call` / `days_call` / `day_of_year_call` / `count_vowels_call` / `calendar_rb_program` / `calendar_rb_output`** | calendar.rb。0 以上のどんな y でも `leap?(y)` はうるう年の仕様、`days_in_month(y, m)` は月の日数（1〜12 月以外は 0）、`day_of_year(y, m, d)` は `d + daysBefore y m`（Spinel モードでは d + 31m ≤ int64Max）、`count_vowels(s)` は母音の数（Spinel モードでは長さが int64 に収まる）。ファイル全体の出力は両モードで証明 |
 | `rangeM_run` / `patsMatch_int_range_incl` / `patsMatch_int_range_excl` / `evalSend_range_include` / `blockLoop_range_inv` / `each_range_inv` / `table_call_pure'` ほか | 段階11（Range・範囲のパターン・until、`docs/decisions/2026-12-01-range-until.md`）の仕様の証明の補題（`RangeLemmas.lean`）。Integer の値と範囲のパターンの照合は `lo ≤ v ∧ v ≤ hi`（`...` は `v < hi`）、`(a..b).each` は i 回目にブロックへ `a + i` を渡す繰り返しの不変条件 |
 | **`RangeEx.grade_call` / `valid_call` / `clamp_call` / `range_sum_call` / `rangeSum_formula` / `digits_call` / `round_up10_call` / `grades_rb_program` / `grades_rb_output`** | grades.rb。どんな Integer でも `grade(x)` は範囲のパターンの成績（範囲の外は "invalid"）、`valid?(x)` は `0 ≤ x ≤ 100`、`clamp(x)`（修飾子の if・unless）は 0〜100 に丸めた値。`range_sum(a, b)`（`(a..b).each`）は a から b までの和で、`2 × 和 = (a + b)(b - a + 1)`（Spinel モードでは a ≥ 0 で和が int64 に収まる）。`digits(n)`（until）は 0 以上の n の10進の桁数、`round_up10(n)`（修飾子の while）は n 以上の最小の 10 の倍数（Spinel モードでは n + 9 が int64 に収まる）。ファイル全体の出力は両モードで証明 |
+| `table_call_ret` / `table_call_ret_pure` / `blockLoop_range_stop` / `each_range_stop` / `returnM_run` ほか | 段階12（メソッドからの return、`docs/decisions/2026-12-01-return.md`）の仕様の証明の補題（`ReturnLemmas.lean`）。`return v` で止まった本体は、呼び出しとしては値 v の正常な戻りになる。`(a..b).each` のブロックが j 回目に止まる繰り返し |
+| **`ReturnEx.sign_call` / `double_positive_call` / `isqrt_call` / `isqrtSpec_spec` / `IsIsqrt.unique` / `first_multiple_call` / `early_return_rb_program` / `early_return_rb_output`** | early_return.rb。どんな Integer でも `sign(x)`（ガード節の return）は符号、`double_positive(x)`（値なしの return）は正なら 2x でそれ以外は nil（Spinel モードでは 2x が int64 に収まる）、`isqrt(n)`（`while true` の中の return）は `r² ≤ max n 0 < (r + 1)²` を満たすただ1つの r（Spinel モードでは n ≤ 2⁶² - 1）、`first_multiple(a, b, k)`（`(a..b).each` のブロックの中の return）は k > 0 のとき a 以上 b 以下で最初の k の倍数か nil。ファイル全体の出力は両モードで証明 |
 | `callBlockO_brkOut` / `yieldBlkO_brk` / `yieldBlkO_ok` / `table_block_call_error` / `whileM_of_inv'` / `handleO_error_other` ほか | 段階7（block_given?・next・break、`docs/decisions/2026-11-30-block-control.md`）の仕様の証明の補題（`BlockCtlLemmas.lean`）。`break` が `brkOut` になってブロックを渡した呼び出しで値になること、本体が途中で止まる while の不変条件 |
 | **`BlockCtl.each_below_run` / `index_of_found` / `index_of_missing` / `sum_below_block` / `sum_below_plain` / `odd_sum_spec` / `search_break_rb_program`** | search_break.rb。`each_below` はブロックについての不変条件から結果を出す高階の仕様（ブロックが途中で `break` などで止まる場合を含む）、`index_of` は `break` で探索をやめて最初の位置か nil を返す、`sum_below` は `block_given?` でブロックの値の和か `0 + ... + (n - 1)` を返す、`odd_sum` は `next` で偶数を飛ばした和。ファイル全体の出力は両モードで証明 |
 | `table_proc_call` / `table_lambda_call` / `table_procArg_call` / `dispatch_proc` / `cassign_cell` / `cellRead_cell` ほか | 段階8（Proc、`docs/decisions/2026-11-30-proc.md`）の仕様の証明の補題（`ProcLemmas.lean`）。Proc の呼び出しを、Proc の環境に引数を束縛した本体の実行に書き換える。`&blk` を受け取るメソッドの呼び出し。とらえられる変数（セル）の読み書き |
@@ -123,6 +125,15 @@
 `Correct.lean` の主張の文面は変えていない（全称の主張は強めの方向）。`DenoteProof.lean` は `binop` と同じ形の枝を足しただけ。
 既存の定義のうち `evalSend`（Range のメソッド）・`blockSendO`（Range の `each`・`map`）・`patsMatch`（`===` を `caseEq` に分けた。Integer と String のリテラルは
 これまでどおり `==`）は、これまで `outOfModel` だった Range の場合にだけ枝を足した。ほかのプログラムの振る舞いは同じ。
+
+段階12（2026-12-01、`docs/decisions/2026-12-01-return.md`）で `Expr` に `ret`、`Error` に `ret` を足した。`Correct.lean` の主張の文面は変えていない
+（全称の主張は強めの方向）。`DenoteProof.lean` は `brk` と同じ形の枝と、`catchRetO`・`noRetO` を通す補題を足した。既存の定義のうち
+`invokeO`・`invokeBlockO`・`invokeProcArgO`（本体の結果に `catchRetO`）、`invokeProcO`（lambda は `catchRetO`、proc は `noRetO`）、`yieldBlkO`（`noRetO`）は、
+`Error.ret` が来たときだけ振る舞いが変わる。段階11までのプログラムでは同じ。
+凍結していない補題のうち、`table_call_error`（`RubyMLemmas.lean`）と `table_block_call_error`（`BlockCtlLemmas.lean`）に「本体の失敗が `return` でない」前提を
+（具体的な例外なら自動で示す既定の引数として）足し、`yieldBlkO_cons`（`YieldLemmas.lean`）の右辺を `noRetO` を通す形にした。
+`BlockCtl.each_below_run`（`BlockCtlExamples.lean`）は、ブロックが j 回目で止まる失敗に「`return` でない」前提を足した（ブロックの `return` は今は呼び出しの値になるので、
+前提がないと主張が偽になる。使っている `index_of` では `brkOut` なので成り立つ）。
 
 段階10（2026-12-01、`docs/decisions/2026-12-01-logic-case.md`）で `Expr` に `andOp`・`orOp`・`notOp`・`caseWhen` を（`CasePat` は Integer と String のリテラル）足した。
 `Correct.lean` の主張の文面は変えていない（全称の主張は強めの方向）。`DenoteProof.lean` に本体の並びについての `eval_of_denote_openList` を相互再帰で足した。
@@ -208,7 +219,7 @@
 ### 意味論の block_given?・next・break（docs/decisions/2026-11-30-block-control.md）
 
 - `block_given?`、ブロック（組み込み・`yield` で呼ぶもの）と while の中の `next` / `break`（値は0個か1個）、トップレベルの `def` へのブロックつきの呼び出し。
-  `next` / `break` をブロックと while の外に書くと `harness/ast.rb` が `Unsupported` にする。`&blk`・`proc` / `lambda`・`return`・`redo` は読まない
+  `next` / `break` をブロックと while の外に書くと `harness/ast.rb` が `Unsupported` にする。`&blk`・`proc` / `lambda`・`return`・`redo` は読まない（`&blk`・Proc は段階8、`return` は段階12で足した）
 - **CRuby と Spinel で一致を確かめたこと**（2026-11-30）: `each`・`map`・`times`・while の `next` / `break`（値つきを含む）、`yield` で呼ばれたブロックの
   `break` が「そのブロックを書いた呼び出し」だけを終えること（入れ子を含む）、`block_given?`、トップレベルのメソッドの `yield` とブロックなしの LocalJumpError
 - **段階5との違い**: ブロックを使って自分を再帰で呼ぶ **トップレベルの** メソッドは Spinel もコンパイルする（コンパイルしないのはクラスのメソッドだけ）
@@ -264,6 +275,15 @@
 - テストプログラム: `range_basic.rb`、`range_cover.rb`、`range_int64_edge.rb`、`case_range.rb`、`case_range_big_pattern.rb`、`until_modifier.rb` と目標プログラム `grades.rb`。
   ランダム差分テストも範囲のパターン・`(lo..hi).include?(e)`・両端が式の `(a..b).each` を作る
 
+### 意味論の return（docs/decisions/2026-12-01-return.md）
+
+- メソッドの本体（トップレベルのメソッドとクラスのインスタンスメソッド。ブロックを受け取るメソッド自身の本体を含む）の `return` / `return e`。
+  if・case・while・until・組み込みのブロック（`each`・`map`・`times`、Range の `each`・`map`）の中からも、いまのメソッドを抜ける。lambda の本体の `return` は lambda の値
+- **意味論の対象外**: `yield` で呼ばれるブロックの中の `return`（Ruby ではブロックを書いたメソッドから戻る）と、proc の本体の `return`（評価器の `noRetO`）
+- **読まないもの**（`harness/ast.rb` が `Unsupported`）: トップレベルの `return`（CRuby ではプログラムを終える）、`initialize` の中の `return`（`new` の値は変わらない）、値が2つ以上の `return`
+- **CRuby と Spinel で一致を確かめたこと**（2026-12-01）: 上の形すべてと、`yield` で呼ばれるブロックの `return`・トップレベルの `return`・`initialize` の `return`（読まない形も含む）
+- テストプログラム: `return_basic.rb`、`return_overflow.rb`（`known-diff`）と目標プログラム `early_return.rb`。ランダム差分テストもメソッドの本体に `return (e) if c` を作る
+
 ### 既知の差分・意味論の対象外（注釈つきで分類）
 
 | 注釈 | 内容 | テストプログラム |
@@ -277,7 +297,7 @@
 | `# known-diff: spinel-static-class` | 定義より前の `C.new` は CRuby で NameError、Spinel ではコンパイル時に解決されて動く。Lean の Spinel モードは対象外（`lean-out-of-model: spinel` も併記） | `object_undefined_class.rb` |
 | `# lean-out-of-model: spinel` | Lean の Spinel モードでは挙動を定めない | `big_literal.rb`, `case_big_pattern.rb`, `while_promote.rb`（Spinel は昇格して CRuby と同じ値）, `while_overflow.rb`（昇格しない形。Spinel は `RangeError` なので `known-diff` も併記） |
 | `# spinel-refuses: <理由>` | CRuby では動くが Spinel がコンパイルしない（Spinel の制約で BalasRuby の外）。Spinel が `SpinelCompileError` になることを期待し、CRuby と Lean(cruby) の一致を確かめる（コンパイルできるようになったら STALE） | `yield_recursive.rb`（ブロックを使って再帰するメソッド）, `case_range_big_pattern.rb`（int64 の外を端にした Range。Spinel は Range の両端を int64 で持つ） |
-| `# spinel-bug: <reports/ の下書き>` | 見つけた Spinel のバグの回帰用。Spinel が Lean(spinel) とも CRuby とも違うことを期待する（直ったら STALE） | `spinel_bug_call_arg_order.rb`, `spinel_bug_const_divisor.rb`, `spinel_bug_empty_interp.rb`（空の式展開でコンパイラが異常終了）, `spinel_bug_times_receiver.rb`（`n.times` のブロックで n を書き換えると回数が変わる）, `float_round_neg_zero.rb`（桁数がリテラルの `round(n)` が `-0.0` を `0.0` にする）, `float_round_poly.rb`（poly の `round(n)` が CRuby の補正をしない） |
+| `# spinel-bug: <reports/ の下書き>` | 見つけた Spinel のバグの回帰用。Spinel が Lean(spinel) とも CRuby とも違うことを期待する（直ったら STALE） | `spinel_bug_call_arg_order.rb`, `spinel_bug_const_divisor.rb`, `spinel_bug_empty_interp.rb`（空の式展開でコンパイラが異常終了）, `spinel_bug_times_receiver.rb`（`n.times` のブロックで n を書き換えると回数が変わる）, `spinel_bug_blockless_yield.rb`（ブロックなしでしか呼ばないメソッドの `yield` の値の型が決まらず、C がコンパイルできない）, `spinel_bug_yield_args_skipped.rb`（ブロックなしで呼ばれたメソッドの `yield(e)` が e を評価しない）, `float_round_neg_zero.rb`（桁数がリテラルの `round(n)` が `-0.0` を `0.0` にする）, `float_round_poly.rb`（poly の `round(n)` が CRuby の補正をしない） |
 
 期待した差分が消えたら `STALE` として失敗するので、注釈の消し忘れも検出できる。
 
@@ -294,7 +314,8 @@
   トップレベルのメソッドへのブロックつきの呼び出しも含む。段階8から Proc を作るブロックと `&blk`・`&p`、
   **Proc にとらえられる変数の判定（Prism の depth から、どの変数をセルで読み書きするか、Proc ごとにどの変数をとらえるか）** も含む。段階10から `&&`・`||`・`!`・`case/when` と、
   **複合代入の読み替え（`x op= e` → `x = x op e`、`x ||= e` → `x || (x = e)`、`x &&= e` → `x && (x = e)`。`a[i] op= e`・`o.x op= e` はレシーバと添字がローカル変数・`self`・int64 の中の Integer のリテラルのときだけ）** も含む。
-  段階11から Range のリテラルと範囲のパターン、**`until` の読み替え（`until c ... end`・`b until c` → `while !c ... end`）** も含む）、`SpinelRun.decodeProgram`（JSON → AST）、
+  段階11から Range のリテラルと範囲のパターン、**`until` の読み替え（`until c ... end`・`b until c` → `while !c ... end`）** も含む。
+  段階12から `return`（メソッドの本体と Proc の本体の中だけ読み、トップレベルと `initialize` の中は読まない判定を含む）も含む）、`SpinelRun.decodeProgram`（JSON → AST）、
   `spinel-sem lean-src`（AST → `lean/SpinelSem/FromRuby/*.lean` のソース）。
   `fib_rb_*` / `gcd_rb_*` / `Balas.*_rb` の定理は「生成した Lean の AST」についての定理なので、ここが間違うと別のプログラムについて述べていることになる。
   サブセット外の構文は `Unsupported` にするが、変換そのものの正しさは差分テスト（同じ JSON の読み込みを通した AST を CRuby / Spinel と突き合わせる）

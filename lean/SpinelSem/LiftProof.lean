@@ -159,6 +159,7 @@ theorem GenFn.call_evals (f : GenFn) (hwf : f.WF) (m : IntMode) (xs : List Int)
   simp only [hlen', ↓reduceIte]
   have hz : f.codegen.params = f.params := rfl
   rw [hz, hNb j (by omega)]
+  rfl
 
 /-- `puts f(xs)` は `v` を1行出力する。 -/
 theorem GenFn.puts_call_evals (f : GenFn) (hwf : f.WF) (m : IntMode) (xs : List Int)

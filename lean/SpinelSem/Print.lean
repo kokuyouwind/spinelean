@@ -59,6 +59,7 @@ partial def Expr.toRuby : Expr → String
   | .blockGiven => "block_given?"
   | .next e => s!"(next ({e.toRuby}))"
   | .brk e => s!"(break ({e.toRuby}))"
+  | .ret e => s!"(return ({e.toRuby}))"
   | .callBlock f args ps _ body =>
     s!"{f}({", ".intercalate (args.map Expr.toRuby)}) \{ |{", ".intercalate ps}| {body.toRuby} }"
   | .cvar x => x

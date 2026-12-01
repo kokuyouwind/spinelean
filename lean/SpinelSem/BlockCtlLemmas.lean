@@ -48,7 +48,7 @@ theorem yieldBlkO_brk {ps ls : List String} {run : St → Outcome Value} {ws : L
     (hr : run { st with env := bindParams E ps (yieldArgs ps ws st.heap), frames := F } = (.error (.brk v), s)) :
     yieldBlkO ps ls run ws st =
       (.error (.brkOut F.length v), { s with env := st.env, frames := restoreVars E ls s.env :: s.frames }) := by
-  rw [yieldBlkO_cons h, hr, handleO_brk]
+  rw [yieldBlkO_cons h, hr, noRetO_brk, handleO_brk]
 
 /-- `yield` で呼ばれたブロックの本体が正常に終わるか `next v` で終わると、値 v を返す。 -/
 theorem yieldBlkO_ok {ps ls : List String} {run : St → Outcome Value} {ws : List Value} {st : St} {E : Env}
@@ -59,14 +59,16 @@ theorem yieldBlkO_ok {ps ls : List String} {run : St → Outcome Value} {ws : Li
       (.ok v, { s with env := st.env, frames := restoreVars E ls s.env :: s.frames }) := by
   rcases hr with hr | hr <;> rw [yieldBlkO_cons h, hr] <;> rfl
 
-/-- ブロックを渡してメソッド `g` を呼ぶ: 本体が例外（や `brkOut`）で止まると、呼び出しも同じもので止まる（状態もそのまま）。 -/
+/-- ブロックを渡してメソッド `g` を呼ぶ: 本体が例外（や `brkOut`）で止まると、呼び出しも同じもので止まる（状態もそのまま）。
+段階12で、`return` でないこと（`he`。具体的な例外なら自動で示す）を前提に足した。 -/
 theorem table_block_call_error {ms : Methods} {k : Nat} {g : String} {m : MethodDef} {vs : List Value} {c : Ctx}
     {st st2 : St} {e : Error} (hn : ms.find? (blockName g) = none) (ht : blockTarget? ms (blockName g) = some g)
     (hf : ms.find? g = some m) (hl : m.params.length = vs.length)
-    (hb : denote (table ms k) m.body c { st with env := (blockMarker, .bool true) :: m.params.zip vs } = (.error e, st2)) :
+    (hb : denote (table ms k) m.body c { st with env := (blockMarker, .bool true) :: m.params.zip vs } = (.error e, st2))
+    (he : ∀ v, e ≠ .ret v := by intro _ h; cases h) :
     table ms (k + 1) (blockName g) vs c st = (.error e, st2) := by
   rw [table_succ]
-  simp [invokeO, invokeBlockO, hn, ht, hf, hl, hb]
+  cases e <;> simp_all [invokeO, invokeBlockO, catchRetO]
 
 /-- **while の不変条件**（本体が途中で止まる場合を含む形）: 不変条件 `P` のもとで、条件の計算が成功し、真なら本体が
 成功して `P` を保ち `μ` が減るか、`next`・`break` 以外の失敗で止まって `Q` が成り立ち、偽なら `Q` が成り立つ。
@@ -106,5 +108,6 @@ theorem fits_nat_le {m : IntMode} {n : Int} (h : Fits m n) {x : Nat} (hx : (x : 
 
 theorem brkOut_ne_next (d : Nat) (w : Value) : ∀ v, Error.brkOut d w ≠ .next v := fun _ h => by cases h
 theorem brkOut_ne_brk (d : Nat) (w : Value) : ∀ v, Error.brkOut d w ≠ .brk v := fun _ h => by cases h
+theorem brkOut_ne_ret (d : Nat) (w : Value) : ∀ v, Error.brkOut d w ≠ .ret v := fun _ h => by cases h
 
 end SpinelSem

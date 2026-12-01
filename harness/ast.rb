@@ -53,6 +53,8 @@ module SpinelAst
     @ctx = nil
     # いちばん内側の、next / break が抜ける先（:block か :while。メソッドの本体やトップレベルでは nil）。段階7
     @jump = nil
+    # return を読んでよいか（メソッドの本体と Proc の本体。initialize の本体とトップレベルでは読まない）。段階12
+    @ret_ok = false
     stmts.map { |n| top(n) }
   end
 
@@ -126,7 +128,10 @@ module SpinelAst
   # def の JSON（段階8で `&blk` の引数 `block` を足した）
   def def_json(node)
     ps, blk = def_params(node.parameters)
-    b = with_scope(node, reset: true) { with_flags(in_proc: false, in_blk_method: !blk.nil?) { with_jump(nil) { body(node.body) } } }
+    ret_ok = !@ctx&.dig(:init)
+    b = with_scope(node, reset: true) do
+      with_flags(in_proc: false, in_blk_method: !blk.nil?) { with_ret(ret_ok) { with_jump(nil) { body(node.body) } } }
+    end
     h = { t: "def", name: node.name.to_s, params: ps, body: b }
     h[:block] = blk if blk
     h
@@ -291,6 +296,7 @@ module SpinelAst
       { t: "range", lo: expr(node.left), hi: expr(node.right), excl: node.exclude_end? }
     when Prism::NextNode then jump_node(node, "next")
     when Prism::BreakNode then jump_node(node, "break")
+    when Prism::ReturnNode then return_node(node)
     when Prism::StringNode then { t: "str", v: string_value(node) }
     when Prism::InterpolatedStringNode
       { t: "interp", parts: node.parts.map { |part| interp_part(part) } }
@@ -486,7 +492,7 @@ module SpinelAst
   # Proc を作るブロック（`proc { }`・`lambda { }`・`Proc.new { }`・`->() { }`、`&blk` に渡すブロック）。段階8。
   # 本体の中の yield と block_given? は読まない（block_given? は CRuby と Spinel で値が違う）
   def proc_lit(node, lam)
-    b = with_scope(node) { with_flags(in_proc: true) { with_jump(:block) { body(node.body) } } }
+    b = with_scope(node) { with_flags(in_proc: true) { with_ret(true) { with_jump(:block) { body(node.body) } } } }
     { t: "proc", lambda: lam, params: block_params(node), captures: (@captures[node] || []).uniq, body: b }
   end
 
@@ -498,6 +504,26 @@ module SpinelAst
     raise Unsupported, "#{tag} with #{args.size} values (#{loc(node)})" if args.size > 1
     raise Unsupported, "#{tag} argument #{args[0].class} (#{loc(node)})" if args[0].is_a?(Prism::SplatNode)
     { t: tag, value: args.empty? ? { t: "nil" } : expr(args[0]) }
+  end
+
+  # return（段階12。docs/decisions/2026-12-01-return.md）。値は0個（nil）か1個。
+  # メソッドの本体（initialize を除く）と Proc の本体の中だけ読む。トップレベルの return（CRuby ではプログラムを終える）と、
+  # initialize の中の return（CRuby では new の値に影響しない）は読まない。
+  # yield で呼ばれるブロックと proc の本体の中の return は、意味論が対象外にする（評価器の noRetO）
+  def return_node(node)
+    raise Unsupported, "return outside a method body, or in initialize (#{loc(node)})" unless @ret_ok
+    args = node.arguments&.arguments || []
+    raise Unsupported, "return with #{args.size} values (#{loc(node)})" if args.size > 1
+    raise Unsupported, "return argument #{args[0].class} (#{loc(node)})" if args[0].is_a?(Prism::SplatNode)
+    { t: "return", value: args.empty? ? { t: "nil" } : expr(args[0]) }
+  end
+
+  def with_ret(ok)
+    saved = @ret_ok
+    @ret_ok = ok
+    yield
+  ensure
+    @ret_ok = saved
   end
 
   def with_jump(kind)
