@@ -1,7 +1,7 @@
 # 2026-11-30 値オブジェクト（class・initialize・インスタンス変数・attr_reader・self）を足す（BalasRuby 段階3）
 
 段階3の計画（class、initialize、インスタンス変数、attr_reader、インスタンスメソッド、self、nil になりうるフィールド）は
-2026-11-30 に黒曜さんが承認した。制限も計画どおり: インスタンス変数に代入できるのは initialize の中だけ、
+2026-11-30 にユーザーが承認した。制限も計画どおり: インスタンス変数に代入できるのは initialize の中だけ、
 同一性の操作（`equal?`、`object_id`、`inspect`）は入れない、オブジェクトはヒープを持たない値として扱う。
 
 ## 決めたこと

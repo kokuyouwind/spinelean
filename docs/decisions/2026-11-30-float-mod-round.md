@@ -1,7 +1,7 @@
 # 2026-11-30 Float の `%` と `round(ndigits)` を足す（BalasRuby 段階9）
 
 段階6（docs/decisions/2026-11-30-float.md）で外した Float の `%` と桁数つきの `round` を足す。
-段階8（Proc）の完了時に挙げた次の候補のうちの残り。着手は 2026-11-30 に黒曜さんが「つづきよろしく」で承認した
+段階8（Proc）の完了時に挙げた次の候補のうちの残り。着手は 2026-11-30 にユーザーが「つづきよろしく」で承認した
 （サブセットへの機能追加の承認を含む）。
 
 CRuby の挙動は `numeric.c`（`flodivmod`・`flo_mod`・`flo_round`・`round_half_up`・`float_round_overflow`・`float_round_underflow`・

@@ -867,6 +867,15 @@ import SpinelSem.Specs.PTrace
 #print axioms SpinelSem.denoteTop_drop_error
 #print axioms SpinelSem.denoteTop_drop_end
 #print axioms SpinelSem.program_output_of_top
+#print axioms SpinelSem.dispatchO_of_userTarget
+#print axioms SpinelSem.blockDispatchO_of_userBlockTarget
+#print axioms SpinelSem.callBlockO_of_eq
+#print axioms SpinelSem.topStep_send
+#print axioms SpinelSem.topStep_new
+#print axioms SpinelSem.topStep_callBlock
+#print axioms SpinelSem.topStep_sendBlock
+#print axioms SpinelSem.topStep_assign
+#print axioms SpinelSem.topStep_puts
 
 -- 段階29: p（docs/decisions/2026-12-01-p.md）
 #print axioms SpinelSem.eval_pOut

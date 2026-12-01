@@ -3,7 +3,7 @@
 ## 背景
 
 GenFn の統一版（`GenCodegenCorrect` / `GenCodegenExact`、`2026-11-30-unify-gen-theorems.md`）と同じ形を
-RecFn にも足すことになった（2026-11-30、黒曜さんの承認のもと、推奨案で進めてよいという方針）。
+RecFn にも足すことになった（2026-11-30、ユーザーの承認のもと、推奨案で進めてよいという方針）。
 
 ## 問題: 今の `RecFn.InRange` のままでは境界の定理が偽
 

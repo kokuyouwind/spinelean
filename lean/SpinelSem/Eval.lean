@@ -1608,6 +1608,14 @@ def dispatchO (mode : IntMode) (inv : String → List Value → St → Outcome V
     else if f = "initialize" then (.error initPrivate, st) else inv (methodKey c f) (v :: vs) st
   | _ => liftE st (evalSend mode v f vs)
 
+/-- レシーバの値 `v` でメソッド `f` を呼ぶと、メソッド表のどの名前のメソッドを呼ぶか（ユーザー定義のクラスのオブジェクトのときだけ。
+組み込みのクラス・`initialize`・`%alloc` は `none`）。`decide` で計算できる。
+`dispatchO` と同じ場合分けで、`bin/balas` の文ごとの仕様（段階30）が使う。意味論の定義には使わない。 -/
+def userTarget : Value → String → Option String
+  | .obj c _, f => if f = allocName ∨ f = "initialize" then none else some (methodKey c f)
+  | .ref c _, f => if c = "Array" ∨ c = "Hash" ∨ c = "Proc" ∨ f = "initialize" then none else some (methodKey c f)
+  | _, _ => none
+
 @[simp] theorem dispatchO_int (mode : IntMode) (inv : String → List Value → St → Outcome Value) (n : Int)
     (f : String) (vs : List Value) (st : St) :
     dispatchO mode inv (.int n) f vs st = liftE st (evalSend mode (.int n) f vs) := rfl
@@ -2020,6 +2028,14 @@ def blockDispatchO (mode : IntMode) (inv : String → List Value → St → Outc
     if c = "Array" ∨ c = "Hash" then blockSendO mode builtin bound v f vs st
     else if f = "initialize" then (.error initPrivate, st) else callBlockO (inv (blockName (methodKey c f)) (v :: vs)) st
   | _ => blockSendO mode builtin bound v f vs st
+
+/-- ブロックつきの呼び出し `v.f(vs) { ... }` で、レシーバの値 `v` がユーザー定義のクラスのオブジェクトなら、メソッド表のどの名前の
+メソッドを呼ぶか（`blockDispatchO` と同じ場合分け。組み込みのメソッドと `initialize` は `none`）。`decide` で計算できる。
+`bin/balas` の文ごとの仕様（段階30）が使う。意味論の定義には使わない。 -/
+def userBlockTarget : Value → String → Option String
+  | .obj c _, f => if f = "initialize" then none else some (blockName (methodKey c f))
+  | .ref c _, f => if c = "Array" ∨ c = "Hash" ∨ f = "initialize" then none else some (blockName (methodKey c f))
+  | _, _ => none
 
 /-- Proc を `&` で渡す、レシーバつきの呼び出し `v.f(vs, &pv)`（段階8）。ユーザー定義のクラスのオブジェクトなら、
 `C#f` を `procArgName` の名前で呼ぶ（`inv`。渡すもの、レシーバ、引数の順）。組み込みのメソッドに渡すのは意味論の対象外。 -/

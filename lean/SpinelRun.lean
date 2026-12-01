@@ -690,11 +690,56 @@ partial def simpleArg : Expr → Bool
   | .hash es => es.all simpleArg
   | _ => false
 
-/-- 呼び出しの形の文: (包み方, メソッド名, 引数)。包み方は "call"・"assign:x"・"puts"。 -/
-def callForm : Expr → Option (String × String × List Expr)
-  | .call f args => if args.all simpleArg then some ("call", f, args) else none
-  | .assign x (.call f args) => if args.all simpleArg then some ("assign", f, args) else none
-  | .puts [.call f args] => if args.all simpleArg then some ("puts", f, args) else none
+/-- 呼び出しそのものの結果の項。ブロックつきの呼び出しは、ブロックの `break`・`return` が呼び出しの外へ出る途中の形
+（`brkOut`・`retOut`）で返ることがあるので、それも項にする（`callBlockO` が受け止める）。 -/
+def rawOutcomeTerm : Outcome Value → Except String (String × String)
+  | (.error (.brkOut d v), st) => pure (s!".error (.brkOut {d} {valueTermFull v})", stTerm st)
+  | (.error (.retOut d v), st) => pure (s!".error (.retOut {d} {valueTermFull v})", stTerm st)
+  | r => outcomeTerm r
+
+/-- 呼び出しの形の文: (包み方, 中の式)。包み方は "call"（式の文そのもの）・"assign"・"puts"。
+中の式は `f(args)`・`obj.f(args)`（レシーバも状態を読むだけの式。段階30）・`C.new(args)`（段階30）・
+ブロックつきの `f(args) { ... }`・`obj.f(args) { ... }`（段階30）。 -/
+def callForm (e : Expr) : Option (String × Expr) :=
+  let inner : Expr → Bool
+    | .call _ args | .new _ args | .callBlock _ args _ _ _ => args.all simpleArg
+    | .send r _ args | .sendBlock r _ args _ _ _ => simpleArg r && args.all simpleArg
+    | _ => false
+  match e with
+  | .assign _ i => if inner i then some ("assign", i) else none
+  | .puts [i] => if inner i then some ("puts", i) else none
+  | i => if inner i then some ("call", i) else none
+
+/-- 呼び出しの形の中の式を、呼ぶメソッドの名前と引数の値にする（引数を評価した後の状態と、ブロックつきならブロックとともに）。
+`obj.f(...)` はレシーバがユーザー定義のクラスのオブジェクトのときだけ（組み込みのメソッドはメソッド表にない）。 -/
+def callTarget (call : Callee) (c : Ctx) (st : St) :
+    Expr → Option (String × String × List Value × St × Option (List String × List String × Expr))
+  | .call f args =>
+    match denoteArgs call args c st with
+    | (.ok vs, st1) => some ("call", f, vs, st1, none)
+    | _ => none
+  | .new cls args =>
+    match denoteArgs call args c st with
+    | (.ok vs, st1) => some ("new", ctorName cls, .obj cls [] :: vs, st1, none)
+    | _ => none
+  | .send r f args =>
+    match denoteArgs call (r :: args) c st with
+    | (.ok (v :: vs), st1) =>
+      match userTarget v f with
+      | some g => some ("send", g, v :: vs, st1, none)
+      | none => none
+    | _ => none
+  | .callBlock f args ps ls body =>
+    match denoteArgs call args c st with
+    | (.ok vs, st1) => some ("callBlock", blockName f, vs, st1, some (ps, ls, body))
+    | _ => none
+  | .sendBlock r f args ps ls body =>
+    match denoteArgs call (r :: args) c st with
+    | (.ok (v :: vs), st1) =>
+      match userBlockTarget v f with
+      | some g => some ("sendBlock", g, v :: vs, st1, some (ps, ls, body))
+      | none => none
+    | _ => none
   | _ => none
 
 def stepsJson (mode : IntMode) (fuel : Nat) (p : Program) : Except String Json := do
@@ -734,15 +779,28 @@ def stepsJson (mode : IntMode) (fuel : Nat) (p : Program) : Except String Json :
     let item ←
       if noCall && evalF.isSome then pure (Json.mkObj (base ++ [("kind", Json.str "eval")]))
       else match callForm e with
-        | some (wrap, f, args) =>
-          match denoteArgs (table ms fuel) args c st with
-          | (.ok avs, st1) =>
-            let (cv, cafter) ← outcomeTerm (table ms fuel f avs c st1)
+        | some (wrap, i) =>
+          match callTarget (table ms fuel) c st i with
+          | some (inner, f, avs, st1, blk) =>
+            -- ブロックつきなら、呼び出した側のローカル変数を frames に積んで、ブロックを文脈に入れて呼ぶ（callBlockO と同じ）
+            let r0 := match blk with
+              | none => table ms fuel f avs c st1
+              | some (ps, ls, body) =>
+                table ms fuel f avs { c with blk := some (yieldBlkO ps ls (fun s => denote (table ms fuel) body c s)) }
+                  { st1 with frames := st1.env :: st1.frames }
+            match rawOutcomeTerm r0 with
+            | .error _ => pure (Json.mkObj (base ++ [("kind", Json.str "hand")]))
+            | .ok (cv, cafter) =>
             let wrap := match e with | .assign x _ => s!"assign:{x}" | _ => wrap
-            pure (Json.mkObj (base ++ [("kind", Json.str "call"), ("wrap", Json.str wrap), ("method", Json.str f),
+            let blkJson := match blk with
+              | none => []
+              | some (ps, ls, body) => [("block", Json.mkObj [("ps", Json.str (leanList (ps.map String.quote))),
+                  ("ls", Json.str (leanList (ls.map String.quote))), ("body", Json.str (exprToLean body))])]
+            pure (Json.mkObj (base ++ [("kind", Json.str "call"), ("wrap", Json.str wrap), ("inner", Json.str inner),
+              ("method", Json.str f),
               ("args", Json.arr (avs.toArray.map fun v => Json.str (valueTermFull v))), ("mid", Json.str (stTerm st1)),
-              ("call_value", Json.str cv), ("call_after", Json.str cafter)]))
-          | _ => pure (Json.mkObj (base ++ [("kind", Json.str "hand")]))
+              ("call_value", Json.str cv), ("call_after", Json.str cafter)] ++ blkJson))
+          | none => pure (Json.mkObj (base ++ [("kind", Json.str "hand")]))
         | none => pure (Json.mkObj (base ++ [("kind", Json.str "hand")]))
     steps := steps.push item
     match r with

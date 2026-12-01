@@ -66,7 +66,7 @@
 │   ├── SpinelSem/FoldLemmas.lean    # 段階19: count・min・max・sort・inject の仕様の証明の補題（挿入ソートの性質・inject の畳み込み）
 │   ├── SpinelSem/IndexLemmas.lean   # 段階20: each_with_index の仕様の証明の補題（添字つきの不変条件・途中で止まる形・添字つきの和）
 │   ├── SpinelSem/ShowLemmas.lean    # 段階21: 配列と入れ子のコレクションの表示（to_s・inspect・puts）の仕様の証明の補題
-│   ├── SpinelSem/SpecSupport.lean   # 段階22: bin/balas が作る全体の出力の定理の補題（program_output_of_run）
+│   ├── SpinelSem/SpecSupport.lean   # 段階22: bin/balas が作る全体の出力の定理の補題（program_output_of_run。段階28・30 で文ごとの仕様 TopStep・TopCall・TopCallBlock）
 │   ├── SpinelSem/PLemmas.lean       # 段階29: p（inspect を1行ずつ出して引数を返す）の仕様の証明の補題
 │   ├── SpinelSem/Specs/         # Ruby のファイルごとの定理（harness/targets.txt の全対象。段階25 で既存の *Examples.lean を移した）
 │   │                            #   見出し「メソッドの仕様」より上は bin/balas が作る生成部分（全体の出力の定理）、下は手で書き足す仕様
@@ -84,9 +84,9 @@
 └── scripts/check-proofs.sh  # sorry・axiom などの検査
 ```
 
-## 用語（2026-11-30 に黒曜さんが承認。詳細は docs/decisions/2026-11-30-terminology.md）
+## 用語（2026-11-30 にユーザーが承認。詳細は docs/decisions/2026-11-30-terminology.md）
 
-- **BalasRuby**: 人が書いて証明の対象にする Ruby のサブセット（2026-11-30 黒曜さんが命名。MicroSpinel / microSpinel とは呼ばない）
+- **BalasRuby**: 人が書いて証明の対象にする Ruby のサブセット（2026-11-30 ユーザーが命名。MicroSpinel / microSpinel とは呼ばない）
 - **持ち上げ**: Ruby の AST から内部の中間表現（`GenFn`）を取り出すこと（`liftMethod` / `liftProgram`）
 - **検証済みコード生成**: コード生成器の正しさを一度証明したもの（出力ごとに証明をつける方式ではない）
 - **モデル（仕様）**: DSL で書いた Lean の関数だけを指す。Lean 上の Spinel サブセットの定義は **意味論** と呼ぶ
@@ -124,7 +124,7 @@
     変更前後と理由を書いて人間の承認を待つ
   - 一般化・強化（既存の主張を系として含む主張を足す、結論を強める）は、既存の主張を消さずに系として残し、
     同じ節に変更前後と「既存の主張が系として従う」ことを書いて報告する。承認を待たなくてよい
-  - 弱めか強めか判断に迷うときは、弱める変更として扱う（2026-11-30 に黒曜さんが承認した運用）
+  - 弱めか強めか判断に迷うときは、弱める変更として扱う（2026-11-30 にユーザーが承認した運用）
 - 詰まったら、補題に分けて進捗を報告する。主張を変えて逃げない
 - Mathlib などの依存を追加しない（追加したいときは理由を書いて承認を待つ）
 
@@ -161,3 +161,4 @@
 - main から分岐し、スレッドごとに draft PR を1つ作る
 - CI 設定、`lean-toolchain`、Spinel の固定コミットを変えるときは承認を待つ
 - 識別子とコミットメッセージは英語、ドキュメントとコメントは日本語でもよい
+- PR の説明・ドキュメント・コメントでは個人名を書かず「ユーザー」と書く（2026-12-01 ユーザーの依頼。PR 冒頭の必須の attribution 行は除く）

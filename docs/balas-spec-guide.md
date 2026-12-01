@@ -136,13 +136,40 @@ theorem call3 (m : IntMode) : Call3 m := by
 
 - 呼び出しの引数に配列があると、引数の値は `.ref "Array" 0` のような番地になる。メソッドの仕様は、ヒープのその番地に何があるか
   （`st.heap[0]? = some (.arr ...)` など）を前提にして書き、状態 `st<i>` で使う（`st<i>` を `simp [st<i>]` で開くと前提が示せる）。
-- 呼び出しの形でない文（`puts f(x) + 1`、ブロックつきの呼び出し、オブジェクトのメソッドなど）は、`refine ⟨N, fun k hk => ?_⟩` の後
+- 呼び出しの形でない文（`puts f(x) + 1`、`s.push(2).push(3)` のような入れ子の呼び出しなど）は、`refine ⟨N, fun k hk => ?_⟩` の後
   `simp only [denote_puts, denoteArgs_cons, denoteArgs_nil, denote_binop, denote_call, denote_var, ...]` で文を計算し、
   途中の呼び出しにメソッドの仕様を使う（`BalasSteps.hand.lean` の `step5`）。
 - **軽い文は評価器で示してよい**: ひな形のコメントにある `cases m <;> exact topStep_of_eval (F := ...) (by decide +kernel) (by simp [Conv])`
   で `Step<i>` を示せる（呼び出しの形の文なら、`program_output` の `step<i>_of_call call<i>` をこの `step<i>` に置き換える）。
   重い呼び出し（`fib(30)` など）だけをメソッドの仕様から示せばよい。
 - Proc を含む状態は評価器の結果と比べられないので、その文は自動では証明せず、手で書く `step<i>` になる。
+
+### オブジェクトのメソッド・`C.new`・ブロックつきの呼び出し（段階30）
+
+段階30 から、次の形の文（とそれを `x = ...`・`puts ...` にしたもの。レシーバと引数は変数・リテラル・配列やハッシュのリテラル）も
+呼び出しの形として扱い、`Call<i>` から `Step<i>` を自動で出す（例: `tests/balas_add/objects.rb`、埋めた例は
+`tests/balas_add/BalasObjects.hand.lean`）。
+
+| 文 | `Call<i>` で呼ぶメソッド（メソッド表の名前） | 引数 |
+| --- | --- | --- |
+| `obj.f(args)`（`obj` はユーザー定義のクラスのオブジェクト） | `C#f` | レシーバ :: 引数 |
+| `C.new(args)` | `C#initialize` | 空のオブジェクト `.obj "C" []` :: 引数 |
+| `f(args) { \|ps\| body }` | `f&`（`TopCallBlock`） | 引数 |
+| `obj.f(args) { \|ps\| body }` | `C#f&`（`TopCallBlock`） | レシーバ :: 引数 |
+
+- **クラスのメソッドの仕様**は、`table methods (k + 1) "C#f" (レシーバ :: 引数) c st = ...` の形で書く。
+  値オブジェクトの読むだけのメソッドは `table_call_pure` に、レシーバを `selfKey` に入れた状態を渡し、
+  `ivar_run_of "@x" rfl` でインスタンス変数を読む（`BalasObjects.hand.lean` の `point_sum`）。`attr_reader` は `dispatch_reader`、
+  `C.new` は `C#initialize` の呼び出しを `show newObj (table methods (k + 1)) "C" args c st = _` と言い直して
+  `newObj_of_body'` を使う（`point_new`）。中で別のメソッドを呼ぶメソッドは、深さを `k + 2` にする（`point_add`）。
+  ヒープに置くクラス（`Stack` など）のレシーバは `.ref "C" 番地` で、メソッドはヒープを書き換える。
+  仕様は「ヒープのその番地に何があるか」を前提にし、呼び出しの後のヒープも結論に書く。
+- **ブロックつきの呼び出し**の `Call<i>`（`TopCallBlock`）は、呼び出した側のローカル変数を `frames` に積み、
+  文脈の `blk` にブロックを入れて `f&` を呼んだ結果。`break` で抜けたときは `.error (.brkOut ...)` のような途中の形のまま書き、
+  `frames` を戻す計算は `step<i>_of_call` が `rfl` で済ませる。高階の仕様（ブロックの仕様を仮定に取る形）は
+  `Specs/SearchBreak.lean` の `each_below_run` や `Specs/Bag.lean` を参考にする。軽い呼び出しなら、深さを `k + 2` の形にして
+  `cases m <;> rfl` で計算できることもある（`BalasObjects.hand.lean` の `call5`）。
+- ブロックつきでだけ呼ぶトップレベルのメソッドには、ブロックなしのメソッドの仕様のひな形（`<メソッド名>_call`）を作らない。
 
 ## 5. ひな形が作れないとき
 

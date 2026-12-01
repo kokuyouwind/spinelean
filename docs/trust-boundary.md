@@ -120,7 +120,7 @@
 境界の定理が偽になるので、Ruby と同じ評価順の `InRangeLazy` を使う（`docs/decisions/2026-11-30-recfn-lazy-range.md`）。
 
 持ち上げの2本（`LiftMethodCorrect` / `LiftProgramCorrect`）は 2026-11-30 に足した（`docs/decisions/2026-11-30-ruby-lift.md`）。
-中身は `GenCodegenCorrect` の言い直しで、既存の主張は変えていない。この2本も凍結済み（2026-11-30 黒曜さん承認）。
+中身は `GenCodegenCorrect` の言い直しで、既存の主張は変えていない。この2本も凍結済み（2026-11-30 ユーザー承認）。
 
 段階2（2026-11-30、`docs/decisions/2026-11-30-string.md`）で `Value` と `Expr` に String の構成子を足した。`Correct.lean` の主張の文面は
 変えていないが、全称の主張（`DenoteCorrect` など）はより多くのプログラムについて述べるようになった（強めの方向）。既存の構成子の振る舞いは変えていない。
@@ -200,7 +200,7 @@
 
 `DenoteCorrect` / `RunDenoteCorrect` は 2026-11-30 に足した新しい主張（`docs/decisions/2026-11-30-rubym.md`）。既存の主張は変えていない。
 `runProgram` の定義に Spinel の昇格の後処理を足したが、`while` を含まないプログラムでは何もしない（`runProgram_of_noWhile`）ので、
-凍結済みの主張の意味は変わらない（`docs/decisions/2026-11-30-while.md`）。この2本も凍結済み（2026-11-30 黒曜さん承認）。
+凍結済みの主張の意味は変わらない（`docs/decisions/2026-11-30-while.md`）。この2本も凍結済み（2026-11-30 ユーザー承認）。
 
 `GenFn` のモデル（`GenFn.denoteM`）は深さの上限つきの部分関数で、DSL の小さなインタプリタ。
 モデルそのものが意図どおりかは、具体的な関数ごとに素朴な Lean の関数との一致を証明して確かめる（今は fib と gcd）。
@@ -359,7 +359,7 @@
 `Correct.lean` の主張の文面と凍結した主張は変えていない（`DenoteProof.lean` に `injLoop_congr` / `injectO_congr` などを足して枝を延ばした）。
 振る舞いが変わるのは、これまで `outOfModel` だったもの（下のメソッド）だけ。既存の補題の文面は変えていない。
 
-段階29（2026-12-01、`docs/decisions/2026-12-01-p.md`）で `Expr` に `pOut`（`p(...)`）を足した（サブセットへの追加は黒曜さんが承認済み）。
+段階29（2026-12-01、`docs/decisions/2026-12-01-p.md`）で `Expr` に `pOut`（`p(...)`）を足した（サブセットへの追加はユーザーが承認済み）。
 `Correct.lean` の主張の文面と凍結した主張は変えていない（`DenoteProof.lean` に `eval_pOut`・`denote_pOut` と、帰納法の3か所の場合を `puts` と同じ形で足した）。
 振る舞いが変わるのは、これまで `harness/ast.rb` が読まなかった `p` を使うプログラムだけ。既存の補題の文面は変えていない。
 
@@ -498,7 +498,11 @@
   文の中の呼び出しの引数・結果を Lean の項にする）も同じく、`--by-spec` の文ごとの仕様（`Step<i>`・`Call<i>`）の右辺と、
   状態の項（`st<i>`）と、自動の証明に使う fuel を決めるだけ。項が間違っていれば、`topStep_of_eval`（`decide +kernel`）、
   `step<i>_of_call`、`program_output_of_steps`（`program_output_of_top` で自動で証明）か、手で書く証明のどれかが通らない。
-  メソッドを呼ばない文かどうかの判定（深さ 0 の呼び出し先でも同じ結果になるか）も、どの証明の形を書くかを選ぶだけ
+  メソッドを呼ばない文かどうかの判定（深さ 0 の呼び出し先でも同じ結果になるか）も、どの証明の形を書くかを選ぶだけ。
+  段階30 で `lean-steps` が `obj.f(...)`・`C.new(...)`・ブロックつきの呼び出しの文も呼び出しの形にした。どのメソッドを呼ぶかの判定
+  （`userTarget`・`userBlockTarget`。`Eval.lean` にあるが意味論の定義には使わない）は、`step<i>_of_call` の証明の中で
+  `decide` で確かめ、`dispatchO_of_userTarget`・`blockDispatchO_of_userBlockTarget` で意味論の `dispatchO`・`blockDispatchO` とつなぐので、
+  信頼する基盤は増えていない
 - **TLC**: nightly 2026-11-28 ビルドと CommunityModules 202611191749 を `tla/vendor/` の jar で固定し、
   `SHA256SUMS` で照合する（TLC の探索結果が正しいことは信頼している）
 - **ランダム差分テストの「既知のバグ」の判定（`Fuzz::KNOWN_BUGS`）**: Spinel のバグを真似る書き換え（引数を右から評価、
