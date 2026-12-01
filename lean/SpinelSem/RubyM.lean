@@ -142,6 +142,11 @@ def whileLoop (cond body : RubyM Value) (c : Ctx) : Nat → St → Outcome Value
 繰り返しの上限は文脈の fuel。 -/
 def whileM (cond body : RubyM Value) : RubyM Value := fun c st => whileLoop cond body c c.fuel st
 
+/-- `begin body end while cond`（段階15）。本体を1回実行し（`next` なら条件へ、`break v` なら v で終わる）、
+そのあとは `while cond do body end` と同じ。 -/
+def doWhileM (body cond : RubyM Value) : RubyM Value := fun c st =>
+  handleO (body c st) (fun _ st1 => whileLoop cond body c c.fuel st1) (fun v st1 => (.ok v, st1))
+
 /-- メソッドの呼び出し先: メソッド名と引数の値から、呼び出しの結果。 -/
 abbrev Callee := String → List Value → RubyM Value
 
@@ -256,6 +261,7 @@ def denote (call : Callee) : Expr → RubyM Value
   | .call f args => do call f (← denoteArgs call args)
   | .puts args => do puts (← denoteArgs call args)
   | .whileLoop c b => whileM (denote call c) (denote call b)
+  | .doWhile b c => doWhileM (denote call b) (denote call c)
   | .str s => strLit s
   | .interp parts => do interp (← denoteArgs call parts)
   | .send r f args => do dispatch call (← denote call r) f (← denoteArgs call args)

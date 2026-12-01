@@ -74,6 +74,9 @@ inductive Expr where
   | puts : List Expr → Expr
   /-- `while c do body end`。値は nil（docs/decisions/2026-11-30-while.md） -/
   | whileLoop : Expr → Expr → Expr
+  /-- `begin body end while c`（本体を先に1回実行してから条件を見る）。`begin body end until c` は条件を `!c` にする。
+  値は nil（`break v` で抜けたら v）。段階15（docs/decisions/2026-12-01-do-while-round15.md） -/
+  | doWhile : Expr → Expr → Expr
   /-- 文字列リテラル（式展開なし。Prism の StringNode）。段階2 -/
   | str : String → Expr
   /-- 式展開つきの文字列 `"a#{e}b"`（Prism の InterpolatedStringNode）。部分を左から評価し、`to_s` をつなぐ。

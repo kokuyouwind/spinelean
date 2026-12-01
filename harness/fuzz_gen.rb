@@ -66,6 +66,12 @@
 # - `&b` を受け取る Integer のメソッドがあれば、ブロックの break を使う呼び出し `puts(m(e) { |y| break (e) if c; e })`
 # - Integer の桁数つきの丸め `puts(((e) % 10^15).floor(-k))`（floor・ceil・round・truncate、k は 1〜18）
 #
+# 段階15（docs/decisions/2026-12-01-do-while-round15.md）で、段階14の後にさらに次を足す（3割くらい。足さないプログラムは段階14までと同じ）:
+#
+# - `w = ((e) % 4)` と `begin w -= 1; 文...; end while (w > 0)`（か `end until (w <= 0)`）。本体は each・times と同じ
+#   （外の Integer の変数への代入・複合代入と puts、ときどき `next if c` / `break if c`）。数を減らす文を本体の先頭に置くので、
+#   next でも必ず終わる。w が 0 でも本体は1回実行される
+#
 # プログラムは小さな AST（配列）で持ち、shrink もこの AST の上で行う。
 # Ruby ソースへの変換は `render`。全部の部分式を括弧で囲み、優先順位に頼らない。
 
@@ -107,6 +113,7 @@ module Fuzz
   #   [:pcall, q, [args]]                      … `q.call(args)`（段階13）
   #   [:bpcall, m, [args], y, [文..., 式]]       … `m(args) { |y| ... }`（&b を受け取るメソッド。段階13）
   #   [:ppass, m, [args], q]                   … `m(args, &q)`（段階13）
+  #   [:dowhile, w, until, [文...]]             … 文 `begin w -= 1; 文...; end while (w > 0)` / `end until (w <= 0)`（段階15）
   # メソッド: { name:, params: [..], ret: :int|:bool, rec:, body: [文..., 式], blk: true（`&b` を受け取る。段階13） }
   # クラス: { name: "K", methods: [{ name:, params: ["p0"], ret: :int, rec: false, body: [文..., 式] }] }
   # プログラム: { methods: [...], klass: クラス or nil, stmts: [...] }
@@ -138,6 +145,7 @@ module Fuzz
       @rng.rand(@blocks ? 2..7 : 1..5).times { stmts << top_stmt(methods, scope, klass) }
       stmts << [:puts, expr(:int, @max_depth, { methods:, scope: })] unless stmts.any? { !%i[assign push].include?(_1[0]) }
       extend_stage14(methods, klass, scope, stmts) if @ext_rng
+      extend_stage15(methods, scope, stmts) if @ext_rng
       { methods:, klass:, stmts: }
     end
 
@@ -178,6 +186,15 @@ module Fuzz
         # reports/2026-12-01-int-round-digits-overflow.md。意味論の Spinel モードは対象外にするので、比べても意味がない）
         stmts << [:puts, [:send0, "#{f}(-#{@rng.rand(1..18)})", [:bin, "%", expr(:int, @max_depth - 1, ctx), [:int, 10**15]]]]
       end
+    end
+
+    # 段階15: begin ... end while / until（3割くらい。while を含むプログラムは Spinel モードのあふれが対象外になるので多くしない）
+    def extend_stage15(methods, scope, stmts)
+      return unless @ext_rng.rand < 0.3
+      ctx = { methods:, scope: }
+      w = fresh("w")
+      stmts << [:assign, w, [:bin, "%", expr(:int, @max_depth - 1, ctx), [:int, 4]]]
+      stmts << [:dowhile, w, chance(0.5), block_body(ctx, w)]
     end
 
     private
@@ -671,6 +688,9 @@ module Fuzz
       recv = s[0] == :each ? s[1] : "(#{render_expr(s[1])} % 4)"
       body = s[3].map { render_stmt(_1, "#{indent}  ") }.join("\n")
       "#{indent}#{recv}.#{s[0]} do |#{s[2]}|\n#{body}\n#{indent}end"
+    when :dowhile
+      body = [[:opassign, s[1], "-", [:int, 1]], *s[3]].map { render_stmt(_1, "#{indent}  ") }.join("\n")
+      "#{indent}begin\n#{body}\n#{indent}end #{s[2] ? "until (#{s[1]} <= 0)" : "while (#{s[1]} > 0)"}"
     when :reach
       body = s[5].map { render_stmt(_1, "#{indent}  ") }.join("\n")
       "#{indent}((#{render_expr(s[1])} % 4)#{s[3] ? '...' : '..'}(#{render_expr(s[2])} % 4)).each do |#{s[4]}|\n#{body}\n#{indent}end"

@@ -25,3 +25,4 @@ import SpinelSem.FloatLemmas
 import SpinelSem.ReturnLemmas
 import SpinelSem.FloorCeilLemmas
 import SpinelSem.BlockReturnLemmas
+import SpinelSem.DoWhileLemmas

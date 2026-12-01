@@ -80,6 +80,7 @@ partial def decodeExpr (j : Json) : Except String Expr := do
   | "call" => pure (.call (← str j "name") (← (← arr j "args").toList.mapM decodeExpr))
   | "puts" => pure (.puts (← (← arr j "args").toList.mapM decodeExpr))
   | "while" => pure (.whileLoop (← decodeExpr (← field j "cond")) (← decodeExpr (← field j "body")))
+  | "do_while" => pure (.doWhile (← decodeExpr (← field j "body")) (← decodeExpr (← field j "cond")))
   | "str" => pure (.str (← str j "v"))
   | "interp" => pure (.interp (← (← arr j "parts").toList.mapM decodeExpr))
   | "send" =>
@@ -172,6 +173,7 @@ partial def encodeExpr : Expr → Json
   | .call f args => Json.mkObj [("t", "call"), ("name", f), ("args", Json.arr (args.map encodeExpr).toArray)]
   | .puts args => Json.mkObj [("t", "puts"), ("args", Json.arr (args.map encodeExpr).toArray)]
   | .whileLoop c b => Json.mkObj [("t", "while"), ("cond", encodeExpr c), ("body", encodeExpr b)]
+  | .doWhile b c => Json.mkObj [("t", "do_while"), ("body", encodeExpr b), ("cond", encodeExpr c)]
   | .str s => Json.mkObj [("t", "str"), ("v", s)]
   | .interp parts => Json.mkObj [("t", "interp"), ("parts", Json.arr (parts.map encodeExpr).toArray)]
   | .send r f args => Json.mkObj [("t", "send"), ("recv", encodeExpr r), ("name", f),
@@ -259,6 +261,7 @@ partial def exprToLean : Expr → String
   | .call f args => s!"(.call {leanStr f} [{", ".intercalate (args.map exprToLean)}])"
   | .puts args => s!"(.puts [{", ".intercalate (args.map exprToLean)}])"
   | .whileLoop c b => s!"(.whileLoop {exprToLean c} {exprToLean b})"
+  | .doWhile b c => s!"(.doWhile {exprToLean b} {exprToLean c})"
   | .str s => s!"(.str {leanStr s})"
   | .interp parts => s!"(.interp [{", ".intercalate (parts.map exprToLean)}])"
   | .send r f args => s!"(.send {exprToLean r} {leanStr f} [{", ".intercalate (args.map exprToLean)}])"
@@ -364,7 +367,7 @@ partial def exprCode (lv : Nat) : Expr → Except String String
     let bs ← bodies.mapM fun b => do pure s!"(do\n{← blockCode (lv + 2) b}{indent (lv + 1)})"
     pure s!"caseM {← liftCode lv sub} {armsToLean arms} [\n{indent (lv + 1)}{(",\n" ++ indent (lv + 1)).intercalate bs}]"
   | .seq _ _ => throw "lean-code: `a; b` in expression position is not supported"
-  | .whileLoop _ _ => throw "lean-code: while in expression position is not supported"
+  | .whileLoop _ _ | .doWhile _ _ => throw "lean-code: while in expression position is not supported"
 
 partial def argsCode (lv : Nat) (args : List Expr) : Except String String := do
   let xs ← args.mapM fun a => do
@@ -379,6 +382,7 @@ partial def blockCode (lv : Nat) : Expr → Except String String
   | .ite c t e => do
     pure s!"{indent lv}if (← {← exprCode lv c}).truthy then\n{← blockCode (lv + 1) t}{indent lv}else\n{← blockCode (lv + 1) e}"
   | .whileLoop c b => do pure s!"{indent lv}{← whileCode lv c b}\n"
+  | .doWhile b c => do pure s!"{indent lv}{← doWhileCode lv b c}\n"
   | e => do pure s!"{indent lv}{← exprCode lv e}\n"
 
 /-- 値を捨てる文。 -/
@@ -386,11 +390,16 @@ partial def stmtCode (lv : Nat) : Expr → Except String String
   | .ite c t e => do
     pure s!"{indent lv}let _ ← if (← {← exprCode lv c}).truthy then (do\n{← blockCode (lv + 2) t}{indent (lv + 1)}) else (do\n{← blockCode (lv + 2) e}{indent (lv + 1)})\n"
   | .whileLoop c b => do pure s!"{indent lv}let _ ← {← whileCode lv c b}\n"
+  | .doWhile b c => do pure s!"{indent lv}let _ ← {← doWhileCode lv b c}\n"
   | .seq _ _ => throw "lean-code: nested sequence"
   | e => do pure s!"{indent lv}let _ ← {← exprCode lv e}\n"
 
 partial def whileCode (lv : Nat) (c b : Expr) : Except String String := do
   pure s!"whileM (do {← exprCode lv c}) (do\n{← blockCode (lv + 1) b}{indent lv})"
+
+/-- `begin ... end while c`（段階15）: 本体が先。 -/
+partial def doWhileCode (lv : Nat) (b c : Expr) : Except String String := do
+  pure s!"doWhileM (do\n{← blockCode (lv + 1) b}{indent lv}) (do {← exprCode lv c})"
 end
 
 /-- Lean の識別子として `«name»` で書けるメソッド名か（Ruby の識別子の形だけ許す。末尾の `?` / `!` は可）。 -/

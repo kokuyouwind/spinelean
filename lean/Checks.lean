@@ -14,6 +14,8 @@ import SpinelSem.RangeExamples
 import SpinelSem.ReturnExamples
 import SpinelSem.FloorCeilExamples
 import SpinelSem.BlockReturnExamples
+import SpinelSem.DoWhileExamples
+import SpinelSem.Round15Examples
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -667,3 +669,29 @@ import SpinelSem.BlockReturnExamples
 #print axioms SpinelSem.BlockReturnEx.bounded_call
 #print axioms SpinelSem.BlockReturnEx.round_gap_call
 #print axioms SpinelSem.BlockReturnEx.block_return_search_rb_program
+-- 段階15: begin ... end while / until と 15 桁以上の Float#round（docs/decisions/2026-12-01-do-while-round15.md）
+#print axioms SpinelSem.eval_doWhile
+#print axioms SpinelSem.denote_doWhile
+#print axioms SpinelSem.doWhileM_run
+#print axioms SpinelSem.doWhileM_of_body_ok
+#print axioms SpinelSem.doWhileLoop_of_inv
+#print axioms SpinelSem.doWhileM_of_inv
+#print axioms SpinelSem.doWhileM_inv_eq
+#print axioms SpinelSem.doWhileM_of_body_brk
+#print axioms SpinelSem.doWhileM_once
+#print axioms SpinelSem.DoWhileEx.at_least_once_body
+#print axioms SpinelSem.DoWhileEx.at_least_once_call
+#print axioms SpinelSem.DoWhileEx.num_digits_body
+#print axioms SpinelSem.DoWhileEx.num_digits_call
+#print axioms SpinelSem.DoWhileEx.num_digits_eq_digits
+#print axioms SpinelSem.DoWhileEx.popSpec_step
+#print axioms SpinelSem.DoWhileEx.popSpec_le
+#print axioms SpinelSem.DoWhileEx.binLen_lt
+#print axioms SpinelSem.DoWhileEx.popcount_body
+#print axioms SpinelSem.DoWhileEx.popcount_call
+#print axioms SpinelSem.DoWhileEx.do_while_rb_output
+#print axioms SpinelSem.FloatModEx.floatRoundN_cruby_pos_all
+#print axioms SpinelSem.Round15Ex.round15_10_6
+#print axioms SpinelSem.Round15Ex.round15_cruby_double_rounding
+#print axioms SpinelSem.Round15Ex.round15_spinel_out_of_model
+#print axioms SpinelSem.Round15Ex.float_round_digits15_rb_cruby
