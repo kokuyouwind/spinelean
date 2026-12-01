@@ -42,6 +42,8 @@ TARGETS = {
   "tests/programs/early_return.rb" => "EarlyReturn",
   "tests/programs/floor_ceil.rb" => "FloorCeil",
   "tests/programs/block_return_search.rb" => "BlockReturnSearch",
+  "tests/programs/do_while.rb" => "DoWhile",
+  "tests/programs/float_round_digits15.rb" => "FloatRound15",
 }.freeze
 
 check = ARGV.delete("--check")

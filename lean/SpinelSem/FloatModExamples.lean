@@ -95,26 +95,21 @@ theorem show_fixed_call (x : Float.Model) (n : Int) (k : Nat) (c : Ctx) (st : St
   rw [Angle.Code.«show_fixed_eq»]
   simp [rubym, Angle.Code.«show_fixed», Angle.«show_fixed», Env.lookup_cons, hv, interp_run, hobj, interpStr, dispatch_float]
 
-/-- CRuby モードで 1 ≦ n ≦ 14 の桁数なら、`round(n)` は例外にならず Float を返す（`floatRoundDigits` の値）。 -/
-theorem floatRoundN_cruby_pos (x : Float.Model) (n : Int) (h1 : 1 ≤ n) (h14 : n ≤ 14) :
+/-- CRuby モードで正の桁数（C の `int` に収まるもの）なら、`round(n)` は例外にならず Float を返す（`floatRoundDigits` の値）。
+段階15 で 15 桁以上も有理数の経路（`floatRoundRational`）で定まるようになったので、桁数の上限 14 を外した。 -/
+theorem floatRoundN_cruby_pos_all (x : Float.Model) (n : Int) (h1 : 1 ≤ n) (hn : n < 2147483648) :
     ∃ r, floatRoundN .cruby x n = .ok (.float r) := by
-  have hd : ∃ r, floatRoundDigits x n = some r := by
-    unfold floatRoundDigits
-    split
-    · simp only
-      split; · exact ⟨_, rfl⟩
-      split; · exact ⟨_, rfl⟩
-      split
-      · rename_i h; simp [maxScaledDigits] at h; omega
-      · exact ⟨_, rfl⟩
-    · exact ⟨_, rfl⟩
-  obtain ⟨r, hr⟩ := hd
   unfold floatRoundN
   have hr1 : ¬ n = 0 := by omega
   have hr2 : ¬ n < 0 := by omega
   by_cases hz : isZero x = true
-  · exact ⟨x, by simp [hz, show (-2147483648 : Int) ≤ n by omega, show n < 2147483648 by omega, show (0 : Int) < n by omega]⟩
-  · exact ⟨r, by simp [hz, hr, hr1, hr2, show (-2147483648 : Int) ≤ n by omega, show n < 2147483648 by omega]⟩
+  · exact ⟨x, by simp [hz, show (-2147483648 : Int) ≤ n by omega, hn, show (0 : Int) < n by omega]⟩
+  · exact ⟨floatRoundDigits x n, by simp [hz, hr1, hr2, show (-2147483648 : Int) ≤ n by omega, hn]⟩
+
+/-- CRuby モードで 1 ≦ n ≦ 14 の桁数なら、`round(n)` は例外にならず Float を返す（段階9 の主張。`floatRoundN_cruby_pos_all` の系）。 -/
+theorem floatRoundN_cruby_pos (x : Float.Model) (n : Int) (h1 : 1 ≤ n) (h14 : n ≤ 14) :
+    ∃ r, floatRoundN .cruby x n = .ok (.float r) :=
+  floatRoundN_cruby_pos_all x n h1 (by omega)
 
 /-! ## 具体的な値 -/
 
@@ -138,12 +133,13 @@ theorem lit_1005_below : belowExact (floatLit 1005 (-3)) 1005 3 = true := by dec
 /-- 正確な値を四捨五入するなら `1.00`（= `1.0`）のはずだが、`1.005.round(2)` は `1.01`（両モード）。
 `1.005 * 100.0` は丸めで `100.49999999999999` になり、C の `round` は `100.0` を返すが、CRuby の `round_half_up` が
 `(100.0 + 0.5) / 100.0 ≤ 1.005`（左辺も丸めて `1.005` と同じ倍精度になる）を見て1つ上げる。Spinel も同じ補正をする。 -/
-theorem round_1005_digits : floatRoundDigits (floatLit 1005 (-3)) 2 = some (floatLit 101 (-2)) := by decide +kernel
+theorem round_1005_digits : floatRoundDigits (floatLit 1005 (-3)) 2 = floatLit 101 (-2) := by decide +kernel
 
 theorem round_1005 (m : IntMode) : floatRoundN m (floatLit 1005 (-3)) 2 = .ok (.float (floatLit 101 (-2))) := by
   have hz : isZero (floatLit 1005 (-3)) = false := by decide +kernel
   have hn : isNegZero (floatLit 101 (-2)) = false := by decide +kernel
-  cases m <;> simp [floatRoundN, hz, round_1005_digits, hn]
+  have hu : usesRationalRound (floatLit 1005 (-3)) 2 = false := by decide +kernel
+  cases m <;> simp [floatRoundN, hz, round_1005_digits, hn, hu]
 
 /-- 補正がなければ（`x * 100.0` を C の `round` で丸めて `100.0` で割るだけなら）`1.0` になる。 -/
 theorem round_1005_naive :

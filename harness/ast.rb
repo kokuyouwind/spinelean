@@ -280,22 +280,28 @@ module SpinelAst
     when Prism::IndexOperatorWriteNode, Prism::CallOperatorWriteNode then call_op_write(node)
     when Prism::CaseNode then case_node(node)
     when Prism::ParenthesesNode then node.body.nil? ? { t: "nil" } : body(node.body)
+    # 段階15: rescue / else / ensure のない `begin ... end` は文の並びをまとめるだけ（括弧と同じ）
+    when Prism::BeginNode
+      if node.rescue_clause || node.else_clause || node.ensure_clause
+        raise Unsupported, "begin with rescue/else/ensure (#{loc(node)})"
+      end
+      body(node.statements)
     when Prism::StatementsNode then stmts(node.body)
     when Prism::IfNode then if_node(node)
     when Prism::UnlessNode
       { t: "if", cond: expr(node.predicate), then: else_branch(node.else_clause), else: body(node.statements) }
     when Prism::CallNode then call(node)
     when Prism::WhileNode
-      # `begin ... end while c`（本体を先に1回実行する形）は意味が違うので入れない
-      raise Unsupported, "begin/end while (#{loc(node)})" if node.begin_modifier?
+      # 段階15（docs/decisions/2026-12-01-do-while-round15.md）: `begin ... end while c` は本体を先に1回実行する形（do_while）
+      return do_while(node, with_jump(nil) { expr(node.predicate) }) if node.begin_modifier?
       # 条件の中の next / break は入れない（段階7）
       { t: "while", cond: with_jump(nil) { expr(node.predicate) }, body: with_jump(:while) { body(node.statements) } }
     when Prism::UntilNode
       # 段階11（docs/decisions/2026-12-01-range-until.md）: `until c ... end`（修飾子の `b until c` も）は `while !c ... end`。
-      # `!` は BasicObject#! で再定義できないので、Ruby の until と同じ意味になる
-      raise Unsupported, "begin/end until (#{loc(node)})" if node.begin_modifier?
-      { t: "while", cond: { t: "not", arg: with_jump(nil) { expr(node.predicate) } },
-        body: with_jump(:while) { body(node.statements) } }
+      # `!` は BasicObject#! で再定義できないので、Ruby の until と同じ意味になる。`begin ... end until c` も同じ（段階15）
+      cond = { t: "not", arg: with_jump(nil) { expr(node.predicate) } }
+      return do_while(node, cond) if node.begin_modifier?
+      { t: "while", cond:, body: with_jump(:while) { body(node.statements) } }
     when Prism::RangeNode
       # 段階11: `a..b`・`a...b`。両端のない Range（`1..`・`..5`）は読まない
       raise Unsupported, "endless or beginless range (#{loc(node)})" if node.left.nil? || node.right.nil?
@@ -515,6 +521,20 @@ module SpinelAst
     yield
   ensure
     @in_init = saved
+  end
+
+  # `begin ... end while c` / `begin ... end until c`（段階15）。Prism は本体を BeginNode 1つの文の並びにする。
+  # rescue / else / ensure のついた begin は入れない（例外の扱いはまだ意味論にない）
+  def do_while(node, cond)
+    stmts = node.statements&.body || []
+    b = stmts.first
+    unless stmts.size == 1 && b.is_a?(Prism::BeginNode)
+      raise Unsupported, "begin/end while without a begin block (#{loc(node)})"
+    end
+    if b.rescue_clause || b.else_clause || b.ensure_clause
+      raise Unsupported, "begin/end while with rescue/else/ensure (#{loc(node)})"
+    end
+    { t: "do_while", body: with_jump(:while) { body(b.statements) }, cond: }
   end
 
   # next / break（段階7。docs/decisions/2026-11-30-block-control.md）。値は0個（nil）か1個。

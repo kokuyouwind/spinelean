@@ -390,7 +390,9 @@ def floatToInt (mode : IntMode) (r : FloatRound) (f : Float.Model) : Except Erro
 - `nd < 0`: `to_i` してから Integer として丸める。Spinel は倍精度の割り算と掛け算で計算する（2^53 を超えると CRuby と違う値になる）
   ので、Spinel モードでは対象外
 - `nd > 0`: Spinel は `nd` がリテラルのとき `-0.0` の結果を `0.0` にする（`-0.001.round(2)`。変数なら `-0.0`）ので、
-  Spinel モードでは 0 でない値から `-0.0` になる場合を対象外にする（reports/ に下書き） -/
+  Spinel モードでは 0 でない値から `-0.0` になる場合を対象外にする（reports/ に下書き）。
+  `nd ≥ 15` で CRuby が有理数で計算する場合（`usesRationalRound`。段階15）、Spinel は10進の文字列に直して丸める別の計算
+  （`sp_prec_decimal_round`）で、CRuby と違う値になることがある（reports/ に下書き）ので、Spinel モードでは対象外 -/
 def floatRoundN (mode : IntMode) (f : Float.Model) (nd : Int) : Except Error Value :=
   if ¬(-2147483648 ≤ nd ∧ nd < 2147483648) then .error (.outOfModel "Float#round with digits outside C int")
   else if isZero f then .ok (if 0 < nd then .float f else .int 0)
@@ -403,13 +405,14 @@ def floatRoundN (mode : IntMode) (f : Float.Model) (nd : Int) : Except Error Val
       | none => .error (.exc "FloatDomainError" (floatDomainMsg f))
       | some n => .ok (.int (intRoundPow10 n (-nd).toNat))
   else
-    match floatRoundDigits f nd with
-    | none => .error (.outOfModel "Float#round with 15 or more digits (CRuby rounds by Rational)")
-    | some r =>
-      match mode with
-      | .spinel => if isNegZero r then .error (.outOfModel "Float#round giving -0.0 (Spinel answers 0.0 for literal digits)")
-                   else .ok (.float r)
-      | .cruby => .ok (.float r)
+    let r := floatRoundDigits f nd
+    match mode with
+    | .spinel =>
+      if usesRationalRound f nd then
+        .error (.outOfModel "Float#round with 15 or more digits (Spinel rounds by decimal conversion, not by Rational)")
+      else if isNegZero r then .error (.outOfModel "Float#round giving -0.0 (Spinel answers 0.0 for literal digits)")
+      else .ok (.float r)
+    | .cruby => .ok (.float r)
 
 /-- `Float#floor(nd)` / `Float#ceil(nd)`（段階13。docs/decisions/2026-12-01-fuzz-proc-float-floor.md）。
 CRuby の `rb_float_floor` / `rb_float_ceil` と同じ（`floatFloorCeilDigits`）。
@@ -1362,6 +1365,12 @@ def eval (mode : IntMode) (ms : Methods) : Nat → Expr → St → (blk : Option
         | r => r
       else (.ok .nil, st1)
     | r => r
+  | fuel + 1, .doWhile b c, st, blk =>
+    match eval mode ms fuel b st blk with
+    | (.ok _, st1) => eval mode ms fuel (.whileLoop c b) st1 blk
+    | (.error (.next _), st1) => eval mode ms fuel (.whileLoop c b) st1 blk
+    | (.error (.brk v), st1) => (.ok v, st1)
+    | r => r
   | _ + 1, .str s, st, _ => liftE st (evalStr s)
   | _ + 1, .float m e, st, _ => (.ok (.float (floatLit m e)), st)
   | fuel + 1, .interp parts, st, blk =>
@@ -1550,7 +1559,7 @@ def Expr.hasIvarSet : Expr → Bool
   | .int _ | .bool _ | .nil | .var _ | .str _ | .self | .ivar _ | .float _ _ => false
   | .ivarSet _ _ => true
   | .assign _ e | .neg e => e.hasIvarSet
-  | .binop _ a b | .seq a b | .whileLoop a b => a.hasIvarSet || b.hasIvarSet
+  | .binop _ a b | .seq a b | .whileLoop a b | .doWhile a b => a.hasIvarSet || b.hasIvarSet
   | .ite c t e => c.hasIvarSet || t.hasIvarSet || e.hasIvarSet
   | .call _ args | .puts args | .interp args | .new _ args | .arr args | .yield args => Expr.hasIvarSetList args
   | .send r _ args => r.hasIvarSet || Expr.hasIvarSetList args
@@ -1625,7 +1634,7 @@ def Expr.hasWhile : Expr → Bool
   | .ite c t e => c.hasWhile || t.hasWhile || e.hasWhile
   | .call _ args | .puts args | .interp args | .new _ args | .arr args | .yield args => Expr.hasWhileList args
   | .send r _ args => r.hasWhile || Expr.hasWhileList args
-  | .whileLoop _ _ => true
+  | .whileLoop _ _ | .doWhile _ _ => true
   -- ブロックつきの繰り返し（each など）も、Spinel の Bignum への昇格では while と同じに扱う（段階4）
   | .sendBlock _ _ _ _ _ _ => true
   | .callBlock _ _ _ _ _ => true

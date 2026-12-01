@@ -156,8 +156,24 @@ def round_short_circuit?(x, nd)
   over || under
 end
 
+# 段階15: 15 桁以上の round（CRuby は有理数で計算する。docs/decisions/2026-12-01-do-while-round15.md）。
+# Spinel は別の計算で CRuby と違う値になることがある（reports/2026-12-01-float-round-15-digits.md）ので、CRuby とだけ比べる。
+# 桁が精度を超えない（そのまま返さない）・小さすぎない（0.0 にしない）桁数を選ぶ。指数はふつうの大きさと、非正規化数の近くの両方
+def round15_line(rng)
+  be = rng.rand(3).zero? ? rng.rand(-1074..-900) : rng.rand(-70..7)
+  x = Math.ldexp(1.0 + rng.rand, be)
+  x = x.round(rng.rand(1..20)) if rng.rand(3).zero? && x.abs > 1e-300
+  x = -x if rng.rand(2).zero?
+  bin = Math.frexp(x)[1]
+  lo = [15, bin <= 0 ? -bin / 4 : 0].max
+  hi = 16 - (bin > 0 ? bin / 4 : -((-bin) / 3) - 1)
+  return "puts #{lit(x)}.round(15)" if x.zero? || hi < lo
+  "puts #{lit(x)}.round(#{rng.rand(lo..hi)})"
+end
+
 # 負の桁数の round・floor・ceil（段階13 で floor・ceil を足した。Spinel は倍精度で計算するので Spinel モードでは対象外。CRuby と意味論の CRuby モードだけを比べる）
 def cruby_only_line(rng)
+  return round15_line(rng) if rng.rand(2).zero?
   a = rand_float(rng)
   a = rand_float(rng) % 1e30 unless a.finite?
   a = 1.5 unless a.finite?
@@ -195,7 +211,7 @@ opts[:files].times do |fi|
     end
   end
 end
-# 負の桁数の round: CRuby と意味論（CRuby モード）だけ
+# 負の桁数の round と 15 桁以上の round: CRuby と意味論（CRuby モード）だけ
 opts[:files].times do |fi|
   src = File.join(BUILD, "float_neg_round_#{opts[:seed]}_#{fi}.rb")
   n = [opts[:lines] / 4, 1].max

@@ -84,6 +84,9 @@
 | `table_call_ret` / `table_call_ret_pure` / `blockLoop_range_stop` / `each_range_stop` / `returnM_run` ほか | 段階12（メソッドからの return、`docs/decisions/2026-12-01-return.md`）の仕様の証明の補題（`ReturnLemmas.lean`）。`return v` で止まった本体は、呼び出しとしては値 v の正常な戻りになる。`(a..b).each` のブロックが j 回目に止まる繰り返し |
 | **`ReturnEx.sign_call` / `double_positive_call` / `isqrt_call` / `isqrtSpec_spec` / `IsIsqrt.unique` / `first_multiple_call` / `early_return_rb_program` / `early_return_rb_output`** | early_return.rb。どんな Integer でも `sign(x)`（ガード節の return）は符号、`double_positive(x)`（値なしの return）は正なら 2x でそれ以外は nil（Spinel モードでは 2x が int64 に収まる）、`isqrt(n)`（`while true` の中の return）は `r² ≤ max n 0 < (r + 1)²` を満たすただ1つの r（Spinel モードでは n ≤ 2⁶² - 1）、`first_multiple(a, b, k)`（`(a..b).each` のブロックの中の return）は k > 0 のとき a 以上 b 以下で最初の k の倍数か nil。ファイル全体の出力は両モードで証明 |
 | `yieldBlkO_ret` / `callBlockO_retOut` / `homeO_brkProc` / `table_proc_call_brk` / `table_procArg_call_error` / `intRoundN_neg` / `ceil_sub_floor_two` ほか | 段階14（ブロックの中の return・proc の break / return・Integer の桁数つきの丸め、`docs/decisions/2026-12-01-block-return.md`）の補題（`BlockReturnLemmas.lean`）。`yield` で呼ばれたブロックの `return v` は `retOut` で伝わり、ブロックを渡した呼び出しが `return v` に戻す。`&blk` に渡したブロックの `break v` は、そのブロックを書いた呼び出しの値になる |
+| `doWhileM_of_inv` / `doWhileM_inv_eq` / `doWhileM_once` / `doWhileM_of_body_brk` / `doWhileM_of_body_ok` | 段階15（`begin … end while` / `until`、`docs/decisions/2026-12-01-do-while-round15.md`）の補題（`DoWhileLemmas.lean`）。不変条件を本体の直前の状態に置く繰り返しの推論と、条件がはじめから偽でも本体が1回実行されること |
+| **`DoWhileEx.num_digits_call` / `num_digits_eq_digits` / `popcount_call` / `at_least_once_call` / `do_while_rb_output`** | do_while.rb。0 以上のどんな n でも `num_digits(n)`（`begin … end while`）は10進の桁数（0 も 1 桁）で、段階11の `until` で書いた `digits(n)` と同じ値、`popcount(n)`（`begin … end until`）は 2 進で 1 の桁の数、どんな Integer でも `at_least_once(n)` は `max n 1`（Spinel モードでは n が int64 に収まる）。ファイル全体の出力は両モードで証明 |
+| **`Round15Ex.round15_10_6` / `round15_cruby_double_rounding` / `round15_spinel_out_of_model` / `float_round_digits15_rb_cruby`**、`FloatModEx.floatRoundN_cruby_pos_all` | 15 桁以上の `Float#round(n)`（段階15）。CRuby モードの `10.6.round(15)` は `10.6`、`-10.184399793733979.round(15)` は CRuby の計算の手順どおり `-10.18439979373398`（もとの値と違う）、Spinel モードは対象外。float_round_digits15.rb 全体の出力は CRuby モードで証明。CRuby モードの正の桁数の `round(n)` はどの Float でも Float を返す（段階9の 1 ≦ n ≦ 14 の主張はその系） |
 | `floatFloorCeilN_pos` / `floatFloorCeilDigits_some` / `intFloorPow10_spec` / `intCeilPow10_spec` / `floatFloor_neg_cruby` / `floatCeil_neg_cruby` ほか | 段階13（Float の `floor(n)` / `ceil(n)`、`docs/decisions/2026-12-01-fuzz-proc-float-floor.md`）の補題（`FloorCeilLemmas.lean`）。1 ≦ n ≦ 22 の `floor(n)` / `ceil(n)` はどのモード・どの Float でも Float を返す。CRuby モードの負の桁数は floor / ceil で Integer にしてから `10^k` の倍数に切り捨て / 切り上げ、結果は元の値との差が `10^k` 未満の `10^k` の倍数 |
 | **`FloorCeilEx.floor_to_call` / `ceil_to_call` / `bracket_call` / `total_ceil_call` / `floor_435` / `floor_435_naive` / `total_ceil_01_3` / `ceil_neg_004` / `floor_ceil_rb_program`** | floor_ceil.rb。`floor_to(x, n)`・`ceil_to(x, n)` は `x.floor(n)`・`x.ceil(n)` の値、`bracket(x, n)` は 1 ≦ n ≦ 22 で `"lo <= x <= hi"`、`total_ceil(price, qty)` は `(price * qty.to_f).ceil(2)`。`4.35.floor(2)` は `4.35`（補正なしなら `4.34`）、`0.1 * 3` の2桁の切り上げは `0.31`、`-0.04.ceil(1)` は `-0.0`（`decide +kernel`）。ファイル全体の出力は両モードで証明 |
 | `callBlockO_brkOut` / `yieldBlkO_brk` / `yieldBlkO_ok` / `table_block_call_error` / `whileM_of_inv'` / `handleO_error_other` ほか | 段階7（block_given?・next・break、`docs/decisions/2026-11-30-block-control.md`）の仕様の証明の補題（`BlockCtlLemmas.lean`）。`break` が `brkOut` になってブロックを渡した呼び出しで値になること、本体が途中で止まる while の不変条件 |
@@ -141,6 +144,10 @@
 段階13（2026-12-01、`docs/decisions/2026-12-01-fuzz-proc-float-floor.md`）で、これまで `outOfModel` だった Float の `floor` / `ceil` に Integer を1つ渡す形に
 評価器の枝を足した（`evalSend`）。`Correct.lean` の主張の文面と、凍結していない補題の主張は変えていない。ほかのプログラムの振る舞いは同じ。
 
+段階15（2026-12-01、`docs/decisions/2026-12-01-do-while-round15.md`）で `Expr` に `doWhile` を足した（評価器は本体を1回評価してから `whileLoop` に進む）。
+`denote_correct` などの証明に場合を足しただけで、`Correct.lean` の主張の文面と凍結した主張は変えていない。15 桁以上の `Float#round(n)` は、
+これまで `outOfModel` だった CRuby モードの場合に値を与えた（`floatRoundDigits` は `Option` を返さなくなった。Spinel モードは引き続き対象外）。
+
 段階14（2026-12-01、`docs/decisions/2026-12-01-block-return.md`）で `Error` に `retOut`・`brkProc`・`retProc` を足し、`yield` で呼ばれるブロックと proc の本体の
 `return`（段階12の `noRetO` で対象外にしていたもの）と proc の `break`（段階8の `procBreakError`）に意味を与えた。`Correct.lean` の主張の文面は変えていない
 （全称の主張は強めの方向）。`DenoteProof.lean` は `retToO`・`homeO` を通す補題を足し、`callProc`・`sendProc` の枝を `homeO` の分だけ延ばした。
@@ -181,8 +188,8 @@
 | CRuby と Spinel の挙動の一致 | 同じテストプログラム集を両方で実行して比較 |
 | AST → Ruby ソースの文字列化（`lean/SpinelSem/Print.lean`） | `harness/gen_check.rb` が生成ソースを Prism で再パースし、Lean が生成した AST と一致するか検査 |
 | DSL から生成したコードの振る舞い | `harness/gen_check.rb` がモデルの値・Lean(cruby/spinel)・CRuby・Spinel を比較。int64 に収まる例ではすべてが一致。境界の定理（`CodegenExact` / `GenCodegenExact`）の前提を満たす範囲外の例では、Spinel と Lean(spinel) がともに出力なしの RangeError になることも確かめる。RecFn の fact・fib_acc・alt_squares・lazy_rec（範囲は `InRangeLazy` で判定）に加えて GenFn の fib・ack・pow2・gcd・digits |
-| Float（リテラルの丸め・四則演算・比較・変換・`to_s`） | `harness/float_check.rb` がランダムな倍精度の値と演算を並べたプログラムを CRuby・Spinel・Lean(cruby)・Lean(spinel) で実行して比較（`make check` では 1,200 行の `float-check`。2026-11-30 に 30,000 行で全一致）。段階9から `%` と `round(n)` も作り、負の桁数の `round` は CRuby と Lean(cruby) だけで比べる（2026-11-30 に 10 万行あまりで全一致）。段階13から `floor(n)` / `ceil(n)` も作る（負の桁数は CRuby と Lean(cruby) だけ。2026-12-01 に 3 万行あまりで全一致） |
-| サブセット内のランダムなプログラムでの振る舞い | `harness/fuzz.rb`（docs/decisions/2026-11-29-fuzzer.md）が型の付くランダムなプログラムを CRuby・Spinel・Lean(cruby)・Lean(spinel) で実行して分類し、不一致を縮小する。`make check` では固定シードの 60 本（`fuzz-smoke`）。プログラム生成器の AST と Prism での再パース結果の一致も毎回確かめる。段階13から Proc（とらえた変数を共有する proc / lambda、`call`、`&b` を受け取るメソッドとブロック・`&q` での呼び出し、lambda の `return`）も作り、とらえる変数の解析（`cvar` / `cassign`）を生成器の側でも行って Prism の結果と照合する（2026-12-01 に Proc を含むプログラム 1100 本で新しい種類の不一致なし）。段階14から、yield で呼ばれるブロックの `return (e) if c`、`&b` のブロックの `break (e) if c`、`((e) % 10**15).floor(-k)` などの Integer の丸めも足す（2026-12-01 にシード 41 の 300 本とシード 42 の Proc ありの 300 本で新しい種類の不一致なし） |
+| Float（リテラルの丸め・四則演算・比較・変換・`to_s`） | `harness/float_check.rb` がランダムな倍精度の値と演算を並べたプログラムを CRuby・Spinel・Lean(cruby)・Lean(spinel) で実行して比較（`make check` では 1,200 行の `float-check`。2026-11-30 に 30,000 行で全一致）。段階9から `%` と `round(n)` も作り、負の桁数の `round` は CRuby と Lean(cruby) だけで比べる（2026-11-30 に 10 万行あまりで全一致）。段階13から `floor(n)` / `ceil(n)` も作る（負の桁数は CRuby と Lean(cruby) だけ。2026-12-01 に 3 万行あまりで全一致）。段階15から 15 桁以上の `round(n)` も CRuby と Lean(cruby) だけで比べる（2026-12-01 にランダムな 12,161 件と float-check の 4,500 行で全一致） |
+| サブセット内のランダムなプログラムでの振る舞い | `harness/fuzz.rb`（docs/decisions/2026-11-29-fuzzer.md）が型の付くランダムなプログラムを CRuby・Spinel・Lean(cruby)・Lean(spinel) で実行して分類し、不一致を縮小する。`make check` では固定シードの 60 本（`fuzz-smoke`）。プログラム生成器の AST と Prism での再パース結果の一致も毎回確かめる。段階13から Proc（とらえた変数を共有する proc / lambda、`call`、`&b` を受け取るメソッドとブロック・`&q` での呼び出し、lambda の `return`）も作り、とらえる変数の解析（`cvar` / `cassign`）を生成器の側でも行って Prism の結果と照合する（2026-12-01 に Proc を含むプログラム 1100 本で新しい種類の不一致なし）。段階14から、yield で呼ばれるブロックの `return (e) if c`、`&b` のブロックの `break (e) if c`、`((e) % 10**15).floor(-k)` などの Integer の丸めも足す（2026-12-01 にシード 41 の 300 本とシード 42 の Proc ありの 300 本で新しい種類の不一致なし）。段階15から、3割くらいのプログラムに `begin w -= 1; ...; end while (w > 0)`（か `until`）も足す（2026-12-01 にシード 41 の 300 本で新しい種類の不一致なし） |
 
 比較するのは stdout・終了ステータス・例外クラス。
 
@@ -268,8 +275,13 @@
   比較（Integer と Float は正確に比べる）、単項マイナス、`Integer#to_f`、`Float#to_f`・`to_s`・`to_i`・`floor`・`ceil`・`round`（引数なし）
 - **`Float#to_s` は自前の実装**（往復できる最短の数字の並びと、Ruby の固定小数点 / 指数表記の切り替え）。正しさは証明しておらず、差分テストで確かめる
 - 段階9（docs/decisions/2026-11-30-float-mod-round.md）で `%`（CRuby の `flodivmod`。右辺が 0 なら ZeroDivisionError）と `round(ndigits)`
-  （CRuby の `flo_round` と `round_half_up`）を足した。`round` の桁数が 15 以上で有理数の計算に入る場合、Spinel モードの負の桁数、
+  （CRuby の `flo_round` と `round_half_up`）を足した。Spinel モードの負の桁数、
   Spinel モードで 0 でない値が `-0.0` になる場合は対象外。`**`・`Math`・文字列との変換などは読まない
+- 段階15（docs/decisions/2026-12-01-do-while-round15.md）で、`round` の桁数が 15 以上で有理数の計算に入る場合（段階9では対象外）を、
+  CRuby モードでは CRuby の `rb_flo_round_by_rational` の計算の手順（有理数の四捨五入、約分した分子・分母を Fixnum / Bignum で分ける
+  `rb_int_fdiv_double`、BDIGIT 32 ビットの `big_fdiv_int`）を写して定めた。`big2dbl` は最近接偶数への丸めとして写す（bignum.c を読んで確かめた。
+  差分テストでも確かめる）。Spinel モードでは対象外（Spinel は10進の文字列に直して丸める別の計算で、CRuby と違う値になることがある。
+  `reports/2026-12-01-float-round-15-digits.md`）。テストプログラム: `float_round_digits15.rb`（known-diff）
 - 段階13（docs/decisions/2026-12-01-fuzz-proc-float-floor.md）で `floor(ndigits)` / `ceil(ndigits)`（CRuby の `rb_float_floor` / `rb_float_ceil`。floor は `x * 10^n` の丸めの誤差を上に直し、
   ceil は直さない）を足した。23 以上の桁数（`10^n` が倍精度で正確でない。判定でそのまま / `0.0` になるものを除く）、Spinel モードの負の桁数
   （Spinel は `round(n)` と同じく倍精度で計算する）、`-n > 400` は対象外。正の桁数は Spinel も同じ式で、`-0.0` もそのまま（`round(n)` と違う）。
@@ -318,6 +330,7 @@
 | `# known-diff: spinel-float-to-i-bignum` | int64 に収まらない Float を `to_i`・`round` などで Integer にすると、CRuby は多倍長、Spinel は `RangeError`。Lean はモードごとに再現する | `float_to_i_big.rb` |
 | `# known-diff: spinel-float-mod-sign-underflow` | `Float#%` で積 `y * mod` が 0 にアンダーフローすると、CRuby は符号を合わせず（右辺が正でも負の結果）、Spinel は合わせる。Lean はモードごとに再現する | `float_mod_underflow.rb` |
 | `# known-diff: spinel-float-round-negative-digits-double` | 負の桁数の `Float#round` を Spinel は倍精度で計算するので、2^53 を超える値などで CRuby と違う。Lean の Spinel モードは対象外（`lean-out-of-model: spinel` も併記） | `float_round_neg_digits.rb`, `float_floor_ceil_neg_digits.rb`（負の桁数の `floor` / `ceil` も同じ） |
+| `# known-diff: spinel-float-round-15-digits-decimal` | 15 桁以上の `Float#round(n)` を Spinel は10進の文字列に直して丸めるので、CRuby（有理数）と違う値になることがある。Lean の Spinel モードは対象外（`lean-out-of-model: spinel` も併記） | `float_round_digits15.rb` |
 | `# known-diff: spinel-static-class` | 定義より前の `C.new` は CRuby で NameError、Spinel ではコンパイル時に解決されて動く。Lean の Spinel モードは対象外（`lean-out-of-model: spinel` も併記） | `object_undefined_class.rb` |
 | `# lean-out-of-model: spinel` | Lean の Spinel モードでは挙動を定めない | `big_literal.rb`, `case_big_pattern.rb`, `while_promote.rb`（Spinel は昇格して CRuby と同じ値）, `while_overflow.rb`（昇格しない形。Spinel は `RangeError` なので `known-diff` も併記） |
 | `# spinel-refuses: <理由>` | CRuby では動くが Spinel がコンパイルしない（Spinel の制約で BalasRuby の外）。Spinel が `SpinelCompileError` になることを期待し、CRuby と Lean(cruby) の一致を確かめる（コンパイルできるようになったら STALE） | `yield_recursive.rb`（ブロックを使って再帰するメソッド）, `case_range_big_pattern.rb`（int64 の外を端にした Range。Spinel は Range の両端を int64 で持つ） |
@@ -341,7 +354,8 @@
   段階11から Range のリテラルと範囲のパターン、**`until` の読み替え（`until c ... end`・`b until c` → `while !c ... end`）** も含む。
   段階12から `return`（メソッドの本体と Proc の本体の中だけ読み、トップレベルと `initialize` の中は読まない判定を含む）も含む。
   段階14から、`initialize` の中で `&blk` に書いたブロックの `return` を読まない判定、`f(&proc { ... })` を読まない判定（`f { ... }` と同じ AST になるため）、
-  Integer と Float の `truncate` も含む）、`SpinelRun.decodeProgram`（JSON → AST）、
+  Integer と Float の `truncate` も含む。段階15から、`begin … end while c`（Prism の `begin_modifier`）を `doWhile` に読むこと、
+  **`begin … end until c` の読み替え（→ `doWhile body (!c)`）**、rescue / else / ensure のない `begin … end` を中の文の並びとして読むことも含む）、`SpinelRun.decodeProgram`（JSON → AST）、
   `spinel-sem lean-src`（AST → `lean/SpinelSem/FromRuby/*.lean` のソース）。
   `fib_rb_*` / `gcd_rb_*` / `Balas.*_rb` の定理は「生成した Lean の AST」についての定理なので、ここが間違うと別のプログラムについて述べていることになる。
   サブセット外の構文は `Unsupported` にするが、変換そのものの正しさは差分テスト（同じ JSON の読み込みを通した AST を CRuby / Spinel と突き合わせる）

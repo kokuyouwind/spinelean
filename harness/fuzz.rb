@@ -166,6 +166,7 @@ module Fuzz
     when :each then [:each, s[1], s[2], s[3].map { map_stmt(_1, &f) }]
     when :times then [:times, map_expr(s[1], &f), s[2], s[3].map { map_stmt(_1, &f) }]
     when :reach then [:reach, map_expr(s[1], &f), map_expr(s[2], &f), s[3], s[4], s[5].map { map_stmt(_1, &f) }]
+    when :dowhile then [:dowhile, s[1], s[2], s[3].map { map_stmt(_1, &f) }]
     when :jump then [:jump, s[1], map_expr(s[2], &f), s[3] && map_expr(s[3], &f)]
     when :ret then [:ret, map_expr(s[1], &f), map_expr(s[2], &f)]
     when :opassign then [:opassign, s[1], s[2], map_expr(s[3], &f)]
@@ -314,6 +315,11 @@ module Fuzz
       pat = ->(p) { p.is_a?(Array) ? { t: "range", lo: p[0].to_s, hi: p[1].to_s, excl: p[2] } : { t: "int", v: p.to_s } }
       { t: "case", subject: json_expr(e[1]), arms: e[2].map { |ps| ps.map(&pat) },
         bodies: e[3].map { json_expr(_1) } + [json_expr(e[4])] }
+    # 段階15
+    when :dowhile
+      cnt = [:var, e[1]]
+      cond = e[2] ? { t: "not", arg: json_expr([:bin, "<=", cnt, [:int, 0]]) } : json_expr([:bin, ">", cnt, [:int, 0]])
+      { t: "do_while", body: json_seq([[:opassign, e[1], "-", [:int, 1]], *e[3]]), cond: }
     when :opassign
       { t: "assign", name: e[1], value: { t: "binop", op: e[2], lhs: { t: "var", name: e[1] }, rhs: json_expr(e[3]) } }
     # 段階13: Proc（とらえる変数 captures と cvar / cassign は json_program の cellify が埋める）
@@ -513,6 +519,7 @@ module Fuzz
         when :reach
           (1..2).each { |j| walk.(-> { stmts[i][j] }, ->(v) { stmts[i][j] = v }, env) }
           stmt_walk.(s[5], env.merge(s[4] => :int))
+        when :dowhile then stmt_walk.(s[3], env.merge(s[1] => :int))
         when :jump
           walk.(-> { stmts[i][2] }, ->(v) { stmts[i][2] = v }, env)
           walk.(-> { stmts[i][3] }, ->(v) { stmts[i][3] = v }, env) if s[3]

@@ -284,6 +284,14 @@ theorem eval_while (c b : Expr) :
       · rfl
     · rfl
 
+theorem eval_doWhile (b c : Expr) :
+    eval mode ms (F + 1) (.doWhile b c) st bk =
+      handleO (eval mode ms F b st bk) (fun _ st1 => eval mode ms F (.whileLoop c b) st1 bk) (fun v st1 => (.ok v, st1)) := by
+  simp only [eval]
+  rcases eval mode ms F b st bk with ⟨e | _, _⟩
+  · cases e <;> rfl
+  · rfl
+
 theorem eval_interp (parts : List Expr) :
     eval mode ms (F + 1) (.interp parts) st bk =
       bindO (evalArgs mode ms F parts st bk) (fun vs st1 => interp vs { mode, fuel := 0 } st1) := by
@@ -1177,6 +1185,9 @@ theorem eval_succ : ∀ F,
           simp only [hv, ite_true] at hk
           exact handleO_congr (ih y s1 b b' hb) (fun _ s2 hw => ih _ s2 b b' hb hw) (fun _ _ _ => rfl) hk
         · rfl
+      | doWhile y cnd =>
+        rw [eval_doWhile] at h ⊢; rw [eval_doWhile]
+        exact handleO_congr (ih y st b b' hb) (fun _ s1 hw => ih _ s1 b b' hb hw) (fun _ _ _ => rfl) h
     · cases as with
       | nil => rfl
       | cons a as =>
@@ -1256,6 +1267,10 @@ theorem denote_puts (args : List Expr) :
     denote call (.puts args) c st = bindO (denoteArgs call args c st) (fun vs st1 => puts vs c st1) := rfl
 theorem denote_while (cnd b : Expr) :
     denote call (.whileLoop cnd b) c st = whileLoop (denote call cnd) (denote call b) c c.fuel st := rfl
+theorem denote_doWhile (b cnd : Expr) :
+    denote call (.doWhile b cnd) c st =
+      handleO (denote call b c st) (fun _ st1 => whileLoop (denote call cnd) (denote call b) c c.fuel st1)
+        (fun v st1 => (.ok v, st1)) := rfl
 theorem denote_str (s : String) : denote call (.str s) c st = liftE st (evalStr s) := rfl
 theorem denote_interp (parts : List Expr) :
     denote call (.interp parts) c st = bindO (denoteArgs call parts c st) (fun vs st1 => interp vs c st1) := rfl
@@ -1513,6 +1528,10 @@ theorem denote_of_eval_aux : ∀ F,
       | whileLoop cnd y =>
         rw [denote_while]
         exact hw cnd y st b bd k j j hk hj hj hb h
+      | doWhile y cnd =>
+        rw [eval_doWhile] at h ⊢; rw [denote_doWhile]
+        exact handleO_congr (ih y st b bd k j (by omega) (by omega) hb)
+          (fun _ s1 hc => ihw cnd y s1 b bd k j j (by omega) (by omega) (by omega) hb hc) (fun _ _ _ => rfl) h
     · cases as with
       | nil => rfl
       | cons a as =>
@@ -1742,6 +1761,13 @@ theorem eval_of_denote_open
   | .whileLoop cnd y, bd, B, hB, st, h => by
     rw [denote_while] at h ⊢
     exact eval_of_whileLoop (eval_of_denote_open hcall cnd bd) (eval_of_denote_open hcall y bd) j B hB st h
+  | .doWhile y cnd, bd, B, hB, st, h => by
+    rw [denote_doWhile] at h ⊢
+    refine Eventually.shift ?_
+    simp only [eval_doWhile]
+    exact handleO_eventually (KB := fun _ => _) (eval_of_denote_open hcall y bd _ hB.shift st)
+      (fun _ s1 hw => eval_of_whileLoop (eval_of_denote_open hcall cnd bd) (eval_of_denote_open hcall y bd) j _ hB.shift s1 hw)
+      (fun _ _ _ => Eventually.of fun _ => rfl) h
 
 theorem eval_of_denote_openArgs
     (hcall : ∀ (bd : Option Blk) (P : Nat → Option Blk), BlkEv P bd → ∀ f vs st, Conv (call f vs ⟨mode, j, bd⟩ st) →

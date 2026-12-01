@@ -73,6 +73,9 @@
 │   ├── SpinelSem/FloorCeilExamples.lean # 段階13: floor(n)・ceil(n) を使うプログラムの定理（切り捨て・切り上げ・区間・金額）
 │   ├── SpinelSem/BlockReturnLemmas.lean  # 段階14: ブロックの中の return・proc の break・Integer の桁数つきの丸めの補題
 │   ├── SpinelSem/BlockReturnExamples.lean # 段階14: ブロックの return で戻る探索・&blk のブロックの break・100 単位の丸めの定理
+│   ├── SpinelSem/DoWhileLemmas.lean  # 段階15: begin ... end while / until の仕様の証明の補題（本体の直前に置く不変条件）
+│   ├── SpinelSem/DoWhileExamples.lean # 段階15: begin ... end while / until を使うプログラムの定理（桁数・popcount）
+│   ├── SpinelSem/Round15Examples.lean # 段階15: 15 桁以上の Float#round(n)（CRuby の有理数の経路）の定理
 │   ├── SpinelSem/NoWhile.lean   # DSL から生成したプログラムは while を含まない
 │   └── Checks.lean          # #print axioms を流す対象の定理一覧
 ├── harness/                 # Ruby: Prism → JSON、CRuby/Spinel/Lean の実行と比較、ランダム差分テスト（縮小を含む）

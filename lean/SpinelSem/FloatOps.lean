@@ -281,21 +281,89 @@ def roundHalfUp (x s : Float.Model) : Float.Model :=
   else
     if Float.Model.le x ((f - half) / s) then f - one else f
 
-/-- 正確に倍精度で表せる `10^n` の上限（CRuby は `10^n` が正確でない桁数を有理数で計算する。そこは対象外）。 -/
+/-- CRuby が `10^n` を倍精度で計算する桁数の上限（`ndigits > 14` は有理数で計算する。`rb_flo_round_by_rational`）。 -/
 def maxScaledDigits : Int := 14
 
-/-- `Float#round(nd)`（`nd > 0`）。`none` は意味論の対象外（`nd` が 15 以上で、有理数で計算する場合）。 -/
-def floatRoundDigits (f : Float.Model) (nd : Int) : Option Float.Model :=
+/-! ### 15 桁以上: CRuby の `rb_flo_round_by_rational`（段階15。docs/decisions/2026-12-01-do-while-round15.md）
+
+`nurat_to_f(nurat_round_n(float_to_r(x)))`:
+1. `float_to_r`: 倍精度の正確な値の有理数
+2. `f_round_common` と `nurat_round_half_up`: `q = round_half_up(x · 10^nd)`（正確な整数。ちょうど半分は 0 から遠い方）、
+   `q / 10^nd` を約分した有理数 `a / b`
+3. `nurat_to_double` → `rb_int_fdiv_double(a, b)`: 分子・分母が Fixnum か Bignum かで計算が変わる（下の `intFdivDouble`）。
+   どの経路も「正確な `a / b` を正しく丸めた値」とは限らない（Fixnum の分子が 2^53 を超えると倍精度に直す時点で丸まる。
+   Bignum の割り算は分母を 64 ビットに切り詰めてから割る）ので、CRuby の計算の手順をそのまま写す。
+
+Bignum の桁（BDIGIT）は 32 ビット（`SIZEOF_INT * 2 <= SIZEOF_LONG_LONG` の環境。x86_64 の CRuby はこれ）、
+Fixnum は `-2^62 ≤ n < 2^62`、`big2dbl` は最近接偶数への丸め（`intToFloat` と同じ）として写す。 -/
+
+/-- 自然数のビット長（0 なら 0）。 -/
+def bitLen (n : Nat) : Nat := if n = 0 then 0 else Nat.log2 n + 1
+
+/-- CRuby の Fixnum の範囲（64 ビット環境）。 -/
+def isFixnum (n : Int) : Bool := decide (-(2 ^ 62) ≤ n ∧ n < 2 ^ 62)
+
+/-- C の `ldexp(d, l)`（`d · 2^l` を倍精度に丸める。非正規化数になるときだけ丸めが起きる）。 -/
+def ldexpF (d : Float.Model) (l : Int) : Float.Model :=
+  match d.unpack with
+  | .finite s m e _ => ofSignedMant s (s.apply m) (e + l)
+  | _ => d
+
+/-- CRuby の `big_fdiv_int(x, y)`（bignum.c）: 分母 `y` を上位 64 ビットに切り詰め（`ey` だけ右にずらす。足りなければ左に）、
+分子 `x` を 128 ビット前後にそろえて（`ex`）から 0 の方向に割り、商を倍精度にして `2^(ex - ey)` 倍する。
+右にずらすのは `>>` と同じ床関数の割り算（負の分子でも）、割り算は 0 の方向（`bigdivrem`）。 -/
+def bigFdivInt (x : Int) (y : Nat) : Float.Model :=
+  let ey : Int := (bitLen y : Int) - 64
+  let y' : Int := if 0 < ey then ((y / 2 ^ ey.toNat : Nat) : Int) else ((y * 2 ^ (-ey).toNat : Nat) : Int)
+  let ex0 : Int := (bitLen x.natAbs : Int) - 128
+  let ex : Int := if 32 < ex0 then ex0 - 32 else if 0 < ex0 then 0 else ex0
+  let x' : Int := if 0 < ex then x.fdiv (2 ^ ex.toNat) else x * 2 ^ (-ex).toNat
+  ldexpF (intToFloat (x'.tdiv y')) (ex - ey)
+
+/-- CRuby の `rb_int_fdiv_double(a, b)`（`b > 0`、約分済み）:
+- 分子が Fixnum: 分母が Fixnum で `2^53` 未満なら `(double)a / (double)b`（`fix_fdiv_double`）、それ以外は `big_fdiv_int`
+- 分子が Bignum: 分母が Fixnum なら `big2dbl(a) / (double)b`（`big2dbl(a)` が無限大なら `big_fdiv_int`）、
+  分母も Bignum なら `big_fdiv_int`（`rb_big_fdiv_double`） -/
+def intFdivDouble (a : Int) (b : Nat) : Float.Model :=
+  if isFixnum a then
+    if isFixnum b && decide (b < 2 ^ 53) then intToFloat a / intToFloat b else bigFdivInt a b
+  else if isFixnum b then
+    match (intToFloat a).unpack with
+    | .infinity _ => bigFdivInt a b
+    | _ => intToFloat a / intToFloat b
+  else bigFdivInt a b
+
+/-- 有理数 `n / d`（`d > 0`）を整数に丸める。ちょうど半分は 0 から遠い方（`nurat_round_half_up`）。 -/
+def ratRoundHalfUp (n : Int) (d : Nat) : Int :=
+  if 0 ≤ n then (2 * n + d).fdiv (2 * d) else -((2 * (-n) + d).fdiv (2 * d))
+
+/-- `Float#round(nd)` の有理数の経路（有限で 0 でない `sign · m · 2^e`）。 -/
+def floatRoundRational (s : UnpackedFloat.Sign) (m : Nat) (e : Int) (nd : Nat) : Float.Model :=
+  let num : Int := s.apply (m * 2 ^ e.toNat * 10 ^ nd : Nat)
+  let q := ratRoundHalfUp num (2 ^ (-e).toNat)
+  let g := Nat.gcd q.natAbs (10 ^ nd)
+  intFdivDouble (q / g) (10 ^ nd / g)
+
+/-- `Float#round(nd)`（`nd > 0`）が有理数の経路に入るか（有限で 0 でなく、桁がはみ出さず、`nd ≥ 15`）。 -/
+def usesRationalRound (f : Float.Model) (nd : Int) : Bool :=
   match f.unpack with
   | .finite _ m e _ =>
     let binexp := frexpExp m e
-    if roundOverflow nd binexp then some f
-    else if roundUnderflow nd binexp then some posZero
-    else if maxScaledDigits < nd then none
+    !roundOverflow nd binexp && !roundUnderflow nd binexp && decide (maxScaledDigits < nd)
+  | _ => false
+
+/-- `Float#round(nd)`（`nd > 0`）。`nd ≤ 14` は倍精度の `round_half_up`、15 以上は有理数の経路（段階15）。 -/
+def floatRoundDigits (f : Float.Model) (nd : Int) : Float.Model :=
+  match f.unpack with
+  | .finite s m e _ =>
+    let binexp := frexpExp m e
+    if roundOverflow nd binexp then f
+    else if roundUnderflow nd binexp then posZero
+    else if maxScaledDigits < nd then floatRoundRational s m e nd.toNat
     else
       let s := intToFloat (10 ^ nd.toNat)
-      some (roundHalfUp f s / s)
-  | _ => some f
+      roundHalfUp f s / s
+  | _ => f
 
 /-! ## `Float#floor(ndigits)` / `Float#ceil(ndigits)`（段階13）
 
