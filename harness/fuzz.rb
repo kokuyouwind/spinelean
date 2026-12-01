@@ -400,6 +400,13 @@ module Fuzz
       when "rejsum" then json_send(blk.("reject"), "sum", [])
       when "hmapsum" then json_send(blk.("map"), "sum", [])
       when "hselsize" then json_send(blk.("select"), "size", [])
+      # 段階19
+      when "count", "min", "max" then json_send(recv, e[1], [])
+      when "bcount", "hcount" then blk.("count")
+      when "sort0" then json_send(json_send(recv, "sort", []), "[]", [json_expr([:int, 0])])
+      when "inj" then blk.("inject")
+      when "inj1" then { t: "send_block", recv:, name: "inject", args: [json_expr([:int, 1])], params: e[3], locals: e[3],
+                         body: json_expr(e[4]) }
       end
     end
   end

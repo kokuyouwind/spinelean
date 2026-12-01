@@ -108,7 +108,10 @@ module Fuzz
   # 段階18 の `[:enum, kind, ...]` の種類: [受け手が Hash か, ブロックの引数の数, ブロックの式の型（nil ならブロックなし）]
   ENUM_KINDS = {
     "sum" => [false, 0, nil], "bsum" => [false, 1, :int], "selsum" => [false, 1, :bool], "rejsum" => [false, 1, :bool],
-    "hmapsum" => [true, 2, :int], "hselsize" => [true, 2, :bool], "hsum" => [true, 2, :int]
+    "hmapsum" => [true, 2, :int], "hselsize" => [true, 2, :bool], "hsum" => [true, 2, :int],
+    # 段階19（docs/decisions/2026-12-01-count-sort-inject.md）
+    "count" => [false, 0, nil], "bcount" => [false, 1, :bool], "hcount" => [true, 2, :bool], "min" => [false, 0, nil],
+    "max" => [false, 0, nil], "sort0" => [false, 0, nil], "inj" => [false, 2, :int], "inj1" => [false, 2, :int]
   }.freeze
 
   BOUNDARY = [
@@ -788,6 +791,12 @@ module Fuzz
       when "rejsum" then "#{e[2]}.reject#{blk}.sum"
       when "hmapsum" then "#{e[2]}.map#{blk}.sum"
       when "hselsize" then "#{e[2]}.select#{blk}.size"
+      # 段階19
+      when "count", "min", "max" then "#{e[2]}.#{e[1]}"
+      when "bcount", "hcount" then "#{e[2]}.count#{blk}"
+      when "sort0" then "#{e[2]}.sort[0]"
+      when "inj" then "#{e[2]}.inject#{blk}"
+      when "inj1" then "#{e[2]}.inject(1)#{blk}"
       end
     else raise ArgumentError, "not an expression: #{e.inspect}"
     end

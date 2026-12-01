@@ -47,6 +47,7 @@ TARGETS = {
   "tests/programs/proc_return_guard.rb" => "ProcReturnGuard",
   "tests/programs/tally.rb" => "Tally",
   "tests/programs/enum_stats.rb" => "EnumStats",
+  "tests/programs/fold_stats.rb" => "FoldStats",
 }.freeze
 
 check = ARGV.delete("--check")

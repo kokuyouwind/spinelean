@@ -19,6 +19,7 @@ import SpinelSem.Round15Examples
 import SpinelSem.ProcReturnExamples
 import SpinelSem.HashExamples
 import SpinelSem.EnumExamples
+import SpinelSem.FoldExamples
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -775,3 +776,42 @@ import SpinelSem.EnumExamples
 #print axioms SpinelSem.EnumEx.total_at_least_call
 #print axioms SpinelSem.EnumEx.triangle_call
 #print axioms SpinelSem.EnumEx.enum_stats_rb_program
+-- 段階19: count・min・max・sort・inject（docs/decisions/2026-12-01-count-sort-inject.md）
+#print axioms SpinelSem.injLoop_congr
+#print axioms SpinelSem.injLoop_eventually
+#print axioms SpinelSem.injectO_congr
+#print axioms SpinelSem.injectO_eventually
+#print axioms SpinelSem.intsOf?_ints
+#print axioms SpinelSem.arr_count_run
+#print axioms SpinelSem.arr_min_run
+#print axioms SpinelSem.arr_max_run
+#print axioms SpinelSem.arr_sort_run
+#print axioms SpinelSem.intInsert_perm
+#print axioms SpinelSem.intSort_perm
+#print axioms SpinelSem.intInsert_sorted
+#print axioms SpinelSem.intSort_sorted
+#print axioms SpinelSem.intSort_length
+#print axioms SpinelSem.foldl_max_mem
+#print axioms SpinelSem.le_foldl_max
+#print axioms SpinelSem.foldl_min_mem
+#print axioms SpinelSem.foldl_min_le
+#print axioms SpinelSem.count_arr_pure
+#print axioms SpinelSem.injFold_snoc
+#print axioms SpinelSem.injLoop_pure
+#print axioms SpinelSem.injectO_pure
+#print axioms SpinelSem.arrNext_eq
+#print axioms SpinelSem.rangeNext_one
+#print axioms SpinelSem.FoldEx.countP_ints_ge
+#print axioms SpinelSem.FoldEx.count_at_least_call
+#print axioms SpinelSem.FoldEx.spread_call
+#print axioms SpinelSem.FoldEx.median_call
+#print axioms SpinelSem.FoldEx.arrIndex_ints_nat
+#print axioms SpinelSem.FoldEx.median_mem
+#print axioms SpinelSem.FoldEx.median_sorted
+#print axioms SpinelSem.FoldEx.injFold_fact
+#print axioms SpinelSem.FoldEx.fact_call
+#print axioms SpinelSem.FoldEx.injFold_max_some
+#print axioms SpinelSem.FoldEx.injFold_max
+#print axioms SpinelSem.FoldEx.my_max_call
+#print axioms SpinelSem.FoldEx.my_max_eq_max
+#print axioms SpinelSem.FoldEx.fold_stats_rb_program

@@ -233,6 +233,54 @@ def rangeSumE (mode : IntMode) (a b : Int) (x : Bool) (s : Int) : Except Error V
       .ok (.int (s + total))
     else .error (.outOfModel "Range#sum that overflows int64 or has more than 2**30 elements (Spinel mode)")
 
+/-! ## count・min・max・sort（段階19。docs/decisions/2026-12-01-count-sort-inject.md） -/
+
+/-- 要素がすべて Integer なら、その整数の並び。 -/
+def intsOf? : List Value → Option (List Int)
+  | [] => some []
+  | .int n :: vs => (intsOf? vs).map (n :: ·)
+  | _ :: _ => none
+
+/-- Integer でない要素を含む配列の `min`・`max`・`sort`（`<=>` が要る。段階19 に入れていない）。 -/
+def minMaxNonInt (f : String) : Error := .outOfModel s!"Array#{f} of an array with a non-Integer element"
+
+/-- 整数の配列の `min`（空なら nil）。 -/
+def intsMin : List Int → Value
+  | [] => .nil
+  | n :: ns => .int (ns.foldl min n)
+
+/-- 整数の配列の `max`（空なら nil）。 -/
+def intsMax : List Int → Value
+  | [] => .nil
+  | n :: ns => .int (ns.foldl max n)
+
+/-- 小さい順の並びに整数を入れる。 -/
+def intInsert (x : Int) : List Int → List Int
+  | [] => [x]
+  | y :: ys => if x ≤ y then x :: y :: ys else y :: intInsert x ys
+
+/-- 整数を小さい順に並べる（挿入ソート。Integer だけなので、CRuby の並べ方（安定でない）との違いは結果に現れない）。 -/
+def intSort : List Int → List Int
+  | [] => []
+  | x :: xs => intInsert x (intSort xs)
+
+/-- Range `a..b`（`x` なら `a...b`）の要素の数。 -/
+def rangeSize (a b : Int) (x : Bool) : Int :=
+  let hi := if x then b - 1 else b
+  if hi < a then 0 else hi - a + 1
+
+/-- `(a..b).count`。CRuby は要素の数を返す。Spinel モードで int64 に収まらなければ意味論の対象外。 -/
+def rangeCountE (mode : IntMode) (a b : Int) (x : Bool) : Except Error Value :=
+  match mode with
+  | .cruby => .ok (.int (rangeSize a b x))
+  | .spinel =>
+    if inInt64 (rangeSize a b x) then .ok (.int (rangeSize a b x))
+    else .error (.outOfModel "Range#count that overflows int64 (Spinel mode)")
+
+/-- `(a..b).min`・`(a..b).max`（空なら nil。`a...b` の `max` は `b - 1`）。 -/
+def rangeMin (a b : Int) (x : Bool) : Value := if rangeSize a b x = 0 then .nil else .int a
+def rangeMax (a b : Int) (x : Bool) : Value := if rangeSize a b x = 0 then .nil else .int (if x then b - 1 else b)
+
 /-- 整数リテラル。Spinel モードで int64 の範囲外なら意味論の対象外。 -/
 def evalLit (mode : IntMode) (n : Int) : Except Error Value :=
   match mode with
@@ -574,6 +622,10 @@ def evalSend (mode : IntMode) : Value → String → List Value → Except Error
   -- 段階18
   | .range a b x, "sum", [] => rangeSumE mode a b x 0
   | .range a b x, "sum", [.int s] => rangeSumE mode a b x s
+  -- 段階19
+  | .range a b x, "count", [] => rangeCountE mode a b x
+  | .range a b x, "min", [] => .ok (rangeMin a b x)
+  | .range a b x, "max", [] => .ok (rangeMax a b x)
   | v, f, vs => .error (.outOfModel s!"{v.className}#{f} with {vs.length} argument(s) is not in the semantics")
 
 abbrev Env := List (String × Value)
@@ -765,6 +817,22 @@ def arrSet (xs : List Value) (i : Int) (v : Value) : Except Error (List Value) :
   else if j < xs.length then .ok (xs.set j.toNat v)
   else .ok (xs ++ List.replicate (j.toNat - xs.length) .nil ++ [v])
 
+/-- `ary.count(x)`（段階19）: 要素 `e` ごとに `e == x` を左から評価し、真の数を数える（CRuby の `rb_ary_count` は `rb_equal(e, x)`）。
+Float を含む比較は、`rb_equal` が先に同一性で比べる（同じ NaN のオブジェクトは等しい）ので意味論の対象外。 -/
+def countEqE (mode : IntMode) (x : Value) : List Value → Except Error Nat
+  | [] => .ok 0
+  | e :: es =>
+    match e, x with
+    | .float _, _ => .error (.outOfModel "count(x) comparing a Float")
+    | _, .float _ => .error (.outOfModel "count(x) comparing a Float")
+    | _, _ =>
+      match evalBinOp mode .eq e x with
+      | .ok v =>
+        match countEqE mode x es with
+        | .ok n => .ok (if v.truthy then n + 1 else n)
+        | .error err => .error err
+      | .error err => .error err
+
 /-- 配列のメソッド（段階4: `size`・`length`・`[]`・`[]=`・`push`・`pop`）。添字が Integer でないものなど、
 これ以外の組は Ruby では定義されていても意味論の対象外にする。 -/
 def arraySendO (mode : IntMode) (a : Nat) (f : String) (vs : List Value) (st : St) : Outcome Value :=
@@ -775,6 +843,18 @@ def arraySendO (mode : IntMode) (a : Nat) (f : String) (vs : List Value) (st : S
     -- 段階18: `sum`・`sum(s)`（Integer だけ）
     | "sum", [] => liftE st (sumInts mode (.int 0) xs)
     | "sum", [s] => liftE st (sumInts mode s xs)
+    -- 段階19: `count`・`count(x)`・`min`・`max`（Integer だけ）・`sort`（Integer だけ。新しい配列）
+    | "count", [] => (.ok (.int xs.length), st)
+    | "count", [x] => liftE st ((countEqE mode x xs).map (fun n => .int n))
+    | "min", [] => match intsOf? xs with
+      | some ns => (.ok (intsMin ns), st)
+      | none => (.error (minMaxNonInt "min"), st)
+    | "max", [] => match intsOf? xs with
+      | some ns => (.ok (intsMax ns), st)
+      | none => (.error (minMaxNonInt "max"), st)
+    | "sort", [] => match intsOf? xs with
+      | some ns => allocO "Array" (.arr ((intSort ns).map .int)) st
+      | none => (.error (minMaxNonInt "sort"), st)
     | "size", [] => (.ok (.int xs.length), st)
     | "length", [] => (.ok (.int xs.length), st)
     | "[]", [.int i] => (.ok (arrIndex xs i), st)
@@ -856,6 +936,7 @@ def hashSendO (a : Nat) (f : String) (vs : List Value) (st : St) : Outcome Value
       else badKey
     | "size", [] => (.ok (.int es.length), st)
     | "length", [] => (.ok (.int es.length), st)
+    | "count", [] => (.ok (.int es.length), st)
     | "empty?", [] => (.ok (.bool es.isEmpty), st)
     | "key?", [k] => if hashKeyOk k then (.ok (.bool (es.lookup k).isSome), st) else badKey
     | "has_key?", [k] => if hashKeyOk k then (.ok (.bool (es.lookup k).isSome), st) else badKey
@@ -1524,12 +1605,37 @@ def blockSumO (mode : IntMode) (init : Value) (rs : List Value) (st : St) : Outc
   | .error (.exc _ _) => (.error (.outOfModel "sum with a block that overflows int64 (Spinel mode)"), st)
   | .error e => (.error e, st)
 
+/-! ## count・inject（段階19。docs/decisions/2026-12-01-count-sort-inject.md） -/
+
+/-- ブロックの値のうち真のものの数（`count { ... }`）。 -/
+def countTruthy (rs : List Value) (st : St) : Outcome Value := (.ok (.int (rs.countP Value.truthy)), st)
+
+/-- `inject` の繰り返し（段階19）: `acc` は途中の値（初期値がなく、まだ要素を1つも見ていなければ none）。
+最初の要素は（初期値がなければ）ブロックを呼ばずに途中の値にし、あとは途中の値と要素の2つをブロックに渡して、ブロックの値を次の途中の値にする
+（CRuby の `inject_i`。`each` で回るので、配列は毎回いまの長さを読み直す）。終わったら途中の値（空なら nil）。 -/
+def injLoop (blk : List Value → St → Outcome Value) (next : Nat → St → Option Value) (i : Nat) :
+    Nat → Option Value → St → Outcome Value
+  | 0, _, st => (.error .outOfFuel, st)
+  | n + 1, acc, st =>
+    match next i st with
+    | none => (.ok (acc.getD .nil), st)
+    | some x =>
+      match acc with
+      | none => injLoop blk next (i + 1) n (some x) st
+      | some m => bindO (blk [m, x] st) (fun v st1 => injLoop blk next (i + 1) n (some v) st1)
+
+/-- `break` を受け止めた `inject` の値。 -/
+def injectO (blk : List Value → St → Outcome Value) (next : Nat → St → Option Value) (bound : Nat) (init : Option Value)
+    (st : St) : Outcome Value :=
+  catchBrkO (injLoop blk next 0 bound init st) (fun v st' => (.ok v, st'))
+
 /-- ブロックつきの組み込みメソッド（段階4）。`bound` は繰り返しの上限（尽きたら fuel 切れ）。
 - `ary.each { |x| ... }`: 要素ごとにブロックを呼び、`ary` を返す
 - `ary.map { |x| ... }`: ブロックの値を集めた新しい配列を返す
 - `n.times { |i| ... }`: 0 から n - 1 までブロックを呼び、`n` を返す
 - `(a..b).each { |i| ... }`・`(a..b).map { |i| ... }`（段階11）
-- 段階18: 配列・Range・Hash の `select`（別名 `filter`）・`reject`・`sum`、Hash の `map` -/
+- 段階18: 配列・Range・Hash の `select`（別名 `filter`）・`reject`・`sum`、Hash の `map`
+- 段階19: 配列・Range・Hash の `count`、配列・Range の `inject`（別名 `reduce`） -/
 def blockSendO (mode : IntMode) (blk : List Value → St → Outcome Value) (bound : Nat) (v : Value) (f : String)
     (vs : List Value) (st : St) : Outcome Value :=
   match v, f, vs with
@@ -1576,6 +1682,18 @@ def blockSendO (mode : IntMode) (blk : List Value → St → Outcome Value) (bou
   | .ref "Hash" a, "reject", [] => hashSelO blk bound a false st
   | .ref "Hash" a, "sum", [] => hashIterO (hashEntryBlk blk a) bound a (fun rs st' => blockSumO mode (.int 0) rs st') st
   | .ref "Hash" a, "sum", [i] => hashIterO (hashEntryBlk blk a) bound a (fun rs st' => blockSumO mode i rs st') st
+  -- 段階19: `count { ... }`（配列・Range・Hash）、`inject`・`reduce`（配列・Range。初期値はあってもなくてもよい）
+  | .ref "Array" a, "count", [] => catchBrkO (blockLoop blk (arrNext a) 0 bound st) countTruthy
+  | .range a b x, "count", [] => catchBrkO (blockLoop blk (rangeNext a b x) 0 bound st) countTruthy
+  | .ref "Hash" a, "count", [] => hashIterO (hashEntryBlk blk a) bound a countTruthy st
+  | .ref "Array" a, "inject", [] => injectO blk (arrNext a) bound none st
+  | .ref "Array" a, "inject", [i] => injectO blk (arrNext a) bound (some i) st
+  | .ref "Array" a, "reduce", [] => injectO blk (arrNext a) bound none st
+  | .ref "Array" a, "reduce", [i] => injectO blk (arrNext a) bound (some i) st
+  | .range a b x, "inject", [] => injectO blk (rangeNext a b x) bound none st
+  | .range a b x, "inject", [i] => injectO blk (rangeNext a b x) bound (some i) st
+  | .range a b x, "reduce", [] => injectO blk (rangeNext a b x) bound none st
+  | .range a b x, "reduce", [i] => injectO blk (rangeNext a b x) bound (some i) st
   | v, f, vs => (.error (.outOfModel s!"{v.className}#{f} with a block and {vs.length} argument(s) is not in the semantics"), st)
 
 /-! ## yield（段階5。docs/decisions/2026-11-30-yield.md）
