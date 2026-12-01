@@ -20,8 +20,9 @@ module SpinelAst
   # 段階17 で Hash のメソッド（empty? key? has_key? fetch delete keys values）を足した（docs/decisions/2026-12-01-hash.md）
   # 段階18 で sum を足した（docs/decisions/2026-12-01-map-select-sum.md）
   # 段階19 で count min max sort を足した（docs/decisions/2026-12-01-count-sort-inject.md）
+  # 段階21 で inspect を足した（docs/decisions/2026-12-01-show-collections.md）
   SENDS = %w[length [] to_s to_i size []= push pop to_f floor ceil round call include? member? cover? === first last truncate
-             empty? key? has_key? fetch delete keys values sum count min max sort].freeze
+             empty? key? has_key? fetch delete keys values sum count min max sort inspect].freeze
   # ブロックつきで読む組み込みメソッド（段階4。docs/decisions/2026-11-30-heap-array-block.md。each_pair は段階17、
   # select filter reject sum は段階18、count inject reduce は段階19、each_with_index は段階20）
   BLOCK_SENDS = %w[each map times each_pair select filter reject sum count inject reduce each_with_index].freeze

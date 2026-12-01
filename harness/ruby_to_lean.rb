@@ -49,6 +49,7 @@ TARGETS = {
   "tests/programs/enum_stats.rb" => "EnumStats",
   "tests/programs/fold_stats.rb" => "FoldStats",
   "tests/programs/index_stats.rb" => "IndexStats",
+  "tests/programs/show_table.rb" => "ShowTable",
 }.freeze
 
 check = ARGV.delete("--check")

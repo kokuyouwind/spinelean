@@ -21,6 +21,7 @@ import SpinelSem.HashExamples
 import SpinelSem.EnumExamples
 import SpinelSem.FoldExamples
 import SpinelSem.IndexExamples
+import SpinelSem.ShowExamples
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -828,3 +829,31 @@ import SpinelSem.IndexExamples
 #print axioms SpinelSem.IndexEx.weighted_sum_call
 #print axioms SpinelSem.IndexEx.index_at_least_call
 #print axioms SpinelSem.IndexEx.index_stats_rb_program
+
+-- 段階21: 配列と入れ子のコレクションの表示（docs/decisions/2026-12-01-show-collections.md）
+#print axioms SpinelSem.inspectV_arr
+#print axioms SpinelSem.inspectV_int
+#print axioms SpinelSem.mapM_inspect_ints
+#print axioms SpinelSem.inspectV_ints
+#print axioms SpinelSem.mapM_inspect_rows
+#print axioms SpinelSem.inspectV_rows
+#print axioms SpinelSem.inspectTop_ints
+#print axioms SpinelSem.inspectTop_rows
+#print axioms SpinelSem.putsLinesV_arr
+#print axioms SpinelSem.putsLinesV_int
+#print axioms SpinelSem.mapM_putsLines_ints
+#print axioms SpinelSem.flatten_singletons
+#print axioms SpinelSem.putsLinesV_ints
+#print axioms SpinelSem.mapM_putsLines_rows
+#print axioms SpinelSem.putsLinesV_rows
+#print axioms SpinelSem.putsLinesTop_ints
+#print axioms SpinelSem.putsLinesTop_rows
+#print axioms SpinelSem.arr_to_s_run
+#print axioms SpinelSem.puts_arr_run
+#print axioms SpinelSem.ShowEx.show_ints_call
+#print axioms SpinelSem.ShowEx.show_rows_call
+#print axioms SpinelSem.ShowEx.dump_body
+#print axioms SpinelSem.ShowEx.dump_ints_call
+#print axioms SpinelSem.ShowEx.dump_rows_call
+#print axioms SpinelSem.ShowEx.rowsLines_eq
+#print axioms SpinelSem.ShowEx.show_table_rb_program

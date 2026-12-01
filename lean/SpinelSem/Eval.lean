@@ -646,6 +646,56 @@ def rangeCover (lo hi : Int) (excl : Bool) : Value → Except Error Bool
   | .float f => .ok (ordLe (cmpIntFloat lo f) && (if excl then ordGt (cmpIntFloat hi f) else ordGe (cmpIntFloat hi f)))
   | v => if v.isObj then .error (.outOfModel "Range#cover? with an object") else .ok false
 
+/-! ## 値の inspect（段階20。Hash の表示のために入れ、段階21 で `inspect` メソッドにも使う。docs/decisions/2026-12-01-each-with-index.md） -/
+
+/-- 16進の1桁（大文字）。 -/
+def hexDigitU (n : Nat) : Char := if n < 10 then Char.ofNat (48 + n) else Char.ofNat (55 + n)
+
+/-- `String#inspect` の1文字（ASCII だけ。CRuby の `rb_str_inspect`）。`"` と `\` は `\` を前に置き、`#` は次が `$`・`@`・`{` なら
+`\#` にする。名前のある制御文字は `\n` などに、ほかの制御文字（0x00〜0x1f と 0x7f）は `\u00XX` にする
+（UTF-8 の文字列の場合。US-ASCII の文字列は `\xXX` になるが、意味論の文字列で制御文字を含みうるのは UTF-8 のリテラル由来だけ）。
+ASCII でない文字は、CRuby では表示できるかどうかがロケールで変わるので none（意味論の対象外）。 -/
+def inspectChar? (c : Char) (nxt : Option Char) : Option String :=
+  let n := c.toNat
+  if c = '"' then some "\\\""
+  else if c = '\\' then some "\\\\"
+  else if c = '#' then
+    if nxt = some '$' ∨ nxt = some '@' ∨ nxt = some '{' then some "\\#" else some "#"
+  else if n = 10 then some "\\n"
+  else if n = 13 then some "\\r"
+  else if n = 9 then some "\\t"
+  else if n = 12 then some "\\f"
+  else if n = 11 then some "\\v"
+  else if n = 8 then some "\\b"
+  else if n = 7 then some "\\a"
+  else if n = 27 then some "\\e"
+  else if n < 32 ∨ n = 127 then some ("\\u00" ++ String.singleton (hexDigitU (n / 16)) ++ String.singleton (hexDigitU (n % 16)))
+  else if n < 127 then some (String.singleton c)
+  else none
+
+/-- 文字の並びの `inspect`（引用符の内側）。 -/
+def inspectChars? : List Char → Option String
+  | [] => some ""
+  | c :: cs => do
+    let a ← inspectChar? c cs.head?
+    let b ← inspectChars? cs
+    pure (a ++ b)
+
+/-- `String#inspect`（ASCII だけの文字列）。 -/
+def strInspect? (s : String) : Option String := (inspectChars? s.toList).map (fun t => "\"" ++ t ++ "\"")
+
+/-- Hash の中に置いた値の `inspect`（段階20）。Integer・true・false・nil・String（ASCII）・Float・Range だけ。
+オブジェクト（配列・Hash・値オブジェクトなど）を値に持つ Hash は意味論の対象外（none）。 -/
+def valInspect? : Value → Option String
+  | .int n => some (toString n)
+  | .bool true => some "true"
+  | .bool false => some "false"
+  | .nil => some "nil"
+  | .str s => strInspect? s
+  | .float f => some (floatToS f)
+  | .range a b x => some (toString a ++ (if x then "..." else "..") ++ toString b)
+  | _ => none
+
 /-- レシーバつきの組み込みメソッド（段階2。段階6で Float のものを足した）。これ以外の組（`nil.to_s`、`String#*`、`s[i, n]` など）は
 Ruby では定義されていても意味論の対象外にする（推測で埋めない。docs/decisions/2026-11-30-string.md）。 -/
 def evalSend (mode : IntMode) : Value → String → List Value → Except Error Value
@@ -689,6 +739,19 @@ def evalSend (mode : IntMode) : Value → String → List Value → Except Error
   | .range a b x, "count", [] => rangeCountE mode a b x
   | .range a b x, "min", [] => .ok (rangeMin a b x)
   | .range a b x, "max", [] => .ok (rangeMax a b x)
+  -- 段階21（docs/decisions/2026-12-01-show-collections.md）: `inspect` と、nil・true・false・String・Range の `to_s`
+  | .int n, "inspect", [] => .ok (.str (toString n))
+  | .float f, "inspect", [] => .ok (.str (floatToS f))
+  | .str s, "inspect", [] => match strInspect? s with
+    | some t => .ok (.str t)
+    | none => .error (.outOfModel "String#inspect of a string with a non-ASCII character")
+  | .nil, "inspect", [] => .ok (.str "nil")
+  | .bool b, "inspect", [] => .ok (.str (Value.bool b).toS)
+  | .range a b x, "inspect", [] => .ok (.str (Value.range a b x).toS)
+  | .nil, "to_s", [] => .ok (.str "")
+  | .bool b, "to_s", [] => .ok (.str (Value.bool b).toS)
+  | .str s, "to_s", [] => .ok (.str s)
+  | .range a b x, "to_s", [] => .ok (.str (Value.range a b x).toS)
   | v, f, vs => .error (.outOfModel s!"{v.className}#{f} with {vs.length} argument(s) is not in the semantics")
 
 abbrev Env := List (String × Value)
@@ -880,6 +943,74 @@ def arrSet (xs : List Value) (i : Int) (v : Value) : Except Error (List Value) :
   else if j < xs.length then .ok (xs.set j.toNat v)
   else .ok (xs ++ List.replicate (j.toNat - xs.length) .nil ++ [v])
 
+/-- 番地 `a` の Hash の中身（組、既定値、動いている `each` の数）。 -/
+def hashGet (h : Heap) (a : Nat) : Option (List (Value × Value) × Value × Nat) :=
+  match h[a]? with
+  | some (.hash es d n) => some (es, d, n)
+  | _ => none
+
+/-! ## 配列と入れ子のコレクションの表示（段階21。docs/decisions/2026-12-01-show-collections.md） -/
+
+/-- 要素の文字列を `[a, b]` の形につなぐ。 -/
+def arrBrackets (ps : List String) : String := "[" ++ ", ".intercalate ps ++ "]"
+
+/-- 組の文字列を `{a, b}` の形につなぐ。 -/
+def hashBraces (ps : List String) : String := "{" ++ ", ".intercalate ps ++ "}"
+
+/-- `inspect`（段階21）。配列は `[e1, e2]`、Hash は `{k1 => v1}` で、要素を入れ子まで表示する。
+`stk` は表示している途中の配列・Hash の番地（CRuby の `rb_exec_recursive` が `inspect` ごとに持つ表）で、
+もう一度出てきたら `[...]`・`{...}` と書く（自分を含む配列）。値オブジェクト・Proc などは none（意味論の対象外）。
+fuel は入れ子の深さの上限で、`inspectTop?` はヒープの大きさ + 1 を渡す（表示している途中の番地はどれも違うので、深さはそれで足りる）。 -/
+def inspectV? (h : Heap) : Nat → List Nat → Value → Option String
+  | 0, _, _ => none
+  | fuel + 1, stk, v =>
+    match v with
+    | .ref "Array" a =>
+      if a ∈ stk then some "[...]" else
+      match arrGet h a with
+      | some xs => (xs.mapM (inspectV? h fuel (a :: stk))).map arrBrackets
+      | none => none
+    | .ref "Hash" a =>
+      if a ∈ stk then some "{...}" else
+      match hashGet h a with
+      | some (es, _, _) =>
+        (es.mapM (fun (p : Value × Value) => do
+          let k ← valInspect? p.1
+          let w ← inspectV? h fuel (a :: stk) p.2
+          pure (k ++ " => " ++ w))).map hashBraces
+      | none => none
+    | v => valInspect? v
+
+/-- いちばん外側の `inspect`（段階21）。 -/
+def inspectTop? (h : Heap) (v : Value) : Option String := inspectV? h (h.length + 1) [] v
+
+/-- `puts` が配列を出すときの行（段階21）。CRuby の `io_puts_ary` は要素ごとに `puts` を呼ぶので、入れ子の配列は平らにして
+1要素1行で出す（空の配列は何も出さない）。表示している途中の配列がまた出てきたら、CRuby は `[...]` の1行を出す
+（Spinel は1段深く出してから `[...]` を出す。Spinel のバグとして reports/2026-12-01-puts-recursive-array.md に下書きした）。
+Hash の要素は `to_s`（= `inspect`。`puts` の表とは別に数えるので、新しい表から始める）を1行で出す。 -/
+def putsLinesV? (h : Heap) : Nat → List Nat → Value → Option (List String)
+  | 0, _, _ => none
+  | fuel + 1, stk, v =>
+    match v with
+    | .ref "Array" a =>
+      if a ∈ stk then some ["[...]"] else
+      match arrGet h a with
+      | some xs => (xs.mapM (putsLinesV? h fuel (a :: stk))).map List.flatten
+      | none => none
+    | .ref "Hash" _ => (inspectTop? h v).map (fun t => [t])
+    | v => if v.isObj then none else some [v.putsLine]
+
+/-- `puts v` の行（段階21）。 -/
+def putsLinesTop? (h : Heap) (v : Value) : Option (List String) :=
+  putsLinesV? h (h.length + 1) [] v
+
+/-- オブジェクトの `to_s`（`puts` と式展開が使う）。Hash（段階20）と配列（段階21）は `inspect` と同じ。
+ほかのオブジェクトは none（意味論の対象外）。 -/
+def objToS? (h : Heap) : Value → Option String
+  | .ref "Hash" a => inspectTop? h (.ref "Hash" a)
+  | .ref "Array" a => inspectTop? h (.ref "Array" a)
+  | _ => none
+
 /-- `ary.count(x)`（段階19）: 要素 `e` ごとに `e == x` を左から評価し、真の数を数える（CRuby の `rb_ary_count` は `rb_equal(e, x)`）。
 Float を含む比較は、`rb_equal` が先に同一性で比べる（同じ NaN のオブジェクトは等しい）ので意味論の対象外。 -/
 def countEqE (mode : IntMode) (x : Value) : List Value → Except Error Nat
@@ -920,6 +1051,13 @@ def arraySendO (mode : IntMode) (a : Nat) (f : String) (vs : List Value) (st : S
       | none => (.error (minMaxNonInt "sort"), st)
     | "size", [] => (.ok (.int xs.length), st)
     | "length", [] => (.ok (.int xs.length), st)
+    -- 段階21: `to_s`・`inspect`（`[e1, e2]`。入れ子の配列・Hash も表示する）
+    | "to_s", [] => match inspectTop? st.heap (.ref "Array" a) with
+      | some t => (.ok (.str t), st)
+      | none => (.error (.outOfModel "Array#to_s of an array with an element that is not shown in the semantics"), st)
+    | "inspect", [] => match inspectTop? st.heap (.ref "Array" a) with
+      | some t => (.ok (.str t), st)
+      | none => (.error (.outOfModel "Array#inspect of an array with an element that is not shown in the semantics"), st)
     | "[]", [.int i] => (.ok (arrIndex xs i), st)
     | "[]=", [.int i, v] =>
       match arrSet xs i v with
@@ -936,12 +1074,6 @@ def arraySendO (mode : IntMode) (a : Nat) (f : String) (vs : List Value) (st : S
 
 キーは Integer と String だけを扱う（`hashKeyOk`）。どちらも Ruby の `eql?` と `hash` が値で決まるので、キーの比較は値の等しさでよい。
 組は挿入した順に並べ、すでにあるキーへの代入は位置を変えない（Ruby の Hash と同じ）。 -/
-
-/-- 番地 `a` の Hash の中身（組、既定値、動いている `each` の数）。 -/
-def hashGet (h : Heap) (a : Nat) : Option (List (Value × Value) × Value × Nat) :=
-  match h[a]? with
-  | some (.hash es d n) => some (es, d, n)
-  | _ => none
 
 /-- 意味論が扱う Hash のキー: Integer と String。 -/
 def hashKeyOk : Value → Bool
@@ -979,69 +1111,6 @@ def hashKeyInspect : Value → String
   | .str s => "\"" ++ s ++ "\""
   | v => v.toS
 
-/-! ## Hash の to_s・inspect（段階20。docs/decisions/2026-12-01-each-with-index.md） -/
-
-/-- 16進の1桁（大文字）。 -/
-def hexDigitU (n : Nat) : Char := if n < 10 then Char.ofNat (48 + n) else Char.ofNat (55 + n)
-
-/-- `String#inspect` の1文字（ASCII だけ。CRuby の `rb_str_inspect`）。`"` と `\` は `\` を前に置き、`#` は次が `$`・`@`・`{` なら
-`\#` にする。名前のある制御文字は `\n` などに、ほかの制御文字（0x00〜0x1f と 0x7f）は `\u00XX` にする
-（UTF-8 の文字列の場合。US-ASCII の文字列は `\xXX` になるが、意味論の文字列で制御文字を含みうるのは UTF-8 のリテラル由来だけ）。
-ASCII でない文字は、CRuby では表示できるかどうかがロケールで変わるので none（意味論の対象外）。 -/
-def inspectChar? (c : Char) (nxt : Option Char) : Option String :=
-  let n := c.toNat
-  if c = '"' then some "\\\""
-  else if c = '\\' then some "\\\\"
-  else if c = '#' then
-    if nxt = some '$' ∨ nxt = some '@' ∨ nxt = some '{' then some "\\#" else some "#"
-  else if n = 10 then some "\\n"
-  else if n = 13 then some "\\r"
-  else if n = 9 then some "\\t"
-  else if n = 12 then some "\\f"
-  else if n = 11 then some "\\v"
-  else if n = 8 then some "\\b"
-  else if n = 7 then some "\\a"
-  else if n = 27 then some "\\e"
-  else if n < 32 ∨ n = 127 then some ("\\u00" ++ String.singleton (hexDigitU (n / 16)) ++ String.singleton (hexDigitU (n % 16)))
-  else if n < 127 then some (String.singleton c)
-  else none
-
-/-- 文字の並びの `inspect`（引用符の内側）。 -/
-def inspectChars? : List Char → Option String
-  | [] => some ""
-  | c :: cs => do
-    let a ← inspectChar? c cs.head?
-    let b ← inspectChars? cs
-    pure (a ++ b)
-
-/-- `String#inspect`（ASCII だけの文字列）。 -/
-def strInspect? (s : String) : Option String := (inspectChars? s.toList).map (fun t => "\"" ++ t ++ "\"")
-
-/-- Hash の中に置いた値の `inspect`（段階20）。Integer・true・false・nil・String（ASCII）・Float・Range だけ。
-オブジェクト（配列・Hash・値オブジェクトなど）を値に持つ Hash は意味論の対象外（none）。 -/
-def valInspect? : Value → Option String
-  | .int n => some (toString n)
-  | .bool true => some "true"
-  | .bool false => some "false"
-  | .nil => some "nil"
-  | .str s => strInspect? s
-  | .float f => some (floatToS f)
-  | .range a b x => some (toString a ++ (if x then "..." else "..") ++ toString b)
-  | _ => none
-
-/-- Hash の組の `inspect`: `{k1 => v1, k2 => v2}`（CRuby 3.4 からの形。空なら `{}`）。 -/
-def hashInspect? (es : List (Value × Value)) : Option String := do
-  let ps ← es.mapM (fun p => do
-    let k ← valInspect? p.1
-    let v ← valInspect? p.2
-    pure (k ++ " => " ++ v))
-  pure ("{" ++ ", ".intercalate ps ++ "}")
-
-/-- オブジェクトの `to_s`（`puts` と式展開が使う）。Hash は `inspect` と同じ。ほかのオブジェクトは none（意味論の対象外）。 -/
-def objToS? (h : Heap) : Value → Option String
-  | .ref "Hash" a => (hashGet h a).bind (fun e => hashInspect? e.1)
-  | _ => none
-
 /-- `each` の間に新しいキーを足したとき（CRuby も Spinel も同じ。2026-12-01 に確認）。 -/
 def hashIterAddError : Error := .exc "RuntimeError" "can't add a new key into hash during iteration"
 
@@ -1064,9 +1133,13 @@ def hashSendO (a : Nat) (f : String) (vs : List Value) (st : St) : Outcome Value
     | "length", [] => (.ok (.int es.length), st)
     | "count", [] => (.ok (.int es.length), st)
     -- 段階20: `to_s`（`inspect` と同じ。値が意味論で表示できるものだけ）
-    | "to_s", [] => match hashInspect? es with
+    | "to_s", [] => match inspectTop? st.heap (.ref "Hash" a) with
       | some t => (.ok (.str t), st)
       | none => (.error (.outOfModel "Hash#to_s of a Hash with a value that is not shown in the semantics"), st)
+    -- 段階21: `inspect`（`to_s` と同じ）
+    | "inspect", [] => match inspectTop? st.heap (.ref "Hash" a) with
+      | some t => (.ok (.str t), st)
+      | none => (.error (.outOfModel "Hash#inspect of a Hash with a value that is not shown in the semantics"), st)
     | "empty?", [] => (.ok (.bool es.isEmpty), st)
     | "key?", [k] => if hashKeyOk k then (.ok (.bool (es.lookup k).isSome), st) else badKey
     | "has_key?", [k] => if hashKeyOk k then (.ok (.bool (es.lookup k).isSome), st) else badKey
@@ -1549,11 +1622,12 @@ def dispatchO (mode : IntMode) (inv : String → List Value → St → Outcome V
     dispatchO mode inv (.str s) f vs st = liftE st (evalSend mode (.str s) f vs) := rfl
 
 /-- `puts(vs)`。値オブジェクトを出力すると Ruby はアドレスを含む文字列（`#<C:0x...>`）を出すので、意味論の対象外（段階3）。
-段階20: Hash は `inspect` の文字列（`objToS?`）を1行として出す。それ以外のオブジェクト（配列を含む）は、これまでどおり対象外。 -/
+段階20: Hash は `inspect` の文字列（`objToS?`）を1行として出す。
+段階21: 配列は要素ごとの行（入れ子は平らにする。`putsLinesTop?`）。ほかのオブジェクトは、これまでどおり対象外。 -/
 def putsO (vs : List Value) (st : St) : Outcome Value :=
   if vs.any Value.isObj then
-    match vs.mapM (fun v => if v.isObj then objToS? st.heap v else some v.putsLine) with
-    | some lines => (.ok .nil, { st with out := lines.reverse ++ st.out })
+    match vs.mapM (fun v => if v.isObj then putsLinesTop? st.heap v else some [v.putsLine]) with
+    | some ls => (.ok .nil, { st with out := ls.flatten.reverse ++ st.out })
     | none => (.error (.outOfModel "puts of an object (its to_s shows the address)"), st)
   else
     let lines := if vs.isEmpty then [""] else vs.map Value.putsLine
@@ -1562,7 +1636,7 @@ def putsO (vs : List Value) (st : St) : Outcome Value :=
 /-- 式展開。値オブジェクトを埋め込むのは `puts` と同じ理由で意味論の対象外（段階3）。 -/
 def interpO (vs : List Value) (st : St) : Outcome Value :=
   if vs.any Value.isObj then
-    -- 段階20: Hash は `inspect` の文字列を埋め込む
+    -- 段階20: Hash は `inspect` の文字列を埋め込む（段階21: 配列も）
     match vs.mapM (fun v => if v.isObj then objToS? st.heap v else some v.toS) with
     | some ss => (.ok (.str (String.join ss)), st)
     | none => (.error (.outOfModel "interpolation of an object (its to_s shows the address)"), st)
