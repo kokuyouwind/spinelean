@@ -2,7 +2,8 @@
 # frozen_string_literal: true
 
 # BalasRuby のコマンド（段階22。docs/decisions/2026-12-01-balas-cli.md。
-# 段階23 で対象外の知らせ方を足した。docs/decisions/2026-12-01-balas-out-of-model.md）
+# 段階23 で対象外の知らせ方を足した。docs/decisions/2026-12-01-balas-out-of-model.md。
+# 段階24 で止まった場所をメソッドやブロックの中まで知らせるようにした。docs/decisions/2026-12-01-balas-locate.md）
 #
 #   bin/balas check FILE.rb            BalasRuby として読めるか（読めないところを行番号つきで出す）と、
 #                                      意味論で両モードの挙動が定まるか（対象外・fuel 切れなら理由と止まった行）
@@ -24,6 +25,7 @@ end
 
 Encoding.default_external = Encoding::UTF_8
 require_relative "../harness/runners"
+require_relative "../harness/locate"
 
 module Balas
   module_function
@@ -54,11 +56,22 @@ module Balas
     Prism.parse(File.read(file), filepath: rel(file)).value.statements.body.map { _1.location.start_line }
   end
 
-  # 意味論（spinel-sem）で実行した結果。exc は harness と同じ分類（"LeanOutOfModel" など）、reason は stderr に出た理由
-  Sem = Struct.new(:mode, :status, :exc, :stdout, :reason, :line, keyword_init: true) do
+  # 意味論（spinel-sem）で実行した結果。exc は harness と同じ分類（"LeanOutOfModel" など）、reason は stderr に出た理由。
+  # line は止まったときに実行していたトップレベルの文の行、frames は止まったときの呼び出しの並び（内側から。SpinelLocate::Frame）
+  Sem = Struct.new(:mode, :status, :exc, :stdout, :reason, :line, :frames, keyword_init: true) do
     def to_h = { stdout:, status:, exc: }
     def settled? = !%w[LeanOutOfModel LeanOutOfFuel Timeout].include?(exc)
-    def where = line ? "（#{line} 行目の文を実行している途中）" : ""
+    def nested? = frames && frames.size > 1
+
+    def where
+      if nested?
+        "（#{frames.first.line} 行目を実行している途中。呼び出しの並び: #{frames.map(&:label).join(' ← ')}）"
+      elsif line
+        "（#{line} 行目の文を実行している途中）"
+      else
+        ""
+      end
+    end
   end
 
   def sem_run(prog, mode, timeout: 60)
@@ -69,19 +82,41 @@ module Balas
     Sem.new(mode:, status: st.exitstatus, exc: exception_class(err), stdout: out, reason:)
   end
 
-  # 意味論で実行し、対象外・fuel 切れになったら、どのトップレベルの文で止まったかを探す。
-  # 先頭から k 個の文だけのプログラムを順に実行し、はじめて正常に終わらなかった k 個目の文が止まった場所。
-  # 意味論はトップレベルの文を順に実行するので、それより前の文までは元のプログラムと同じに動く
-  # （止まり方は違うことがある。例: while を含まない先頭だけだと、Spinel モードのオーバーフローは対象外ではなく RangeError）。
-  # 場所を知らせるためだけの道具で、定理にも差分テストの判定にも使わない
+  # 意味論で実行し、対象外・fuel 切れになったら、どこで止まったかを探す。場所を知らせるためだけの道具で、
+  # 定理にも差分テストの判定にも使わない。
+  #
+  # 1. 印を入れたプログラム（harness/locate.rb）を意味論で実行し、止まり方（例外のクラスと理由）が同じなら、
+  #    印の並びから止まったときの呼び出しの並び（メソッドやブロックの中の行まで）を組み立てる
+  # 2. 止まり方が違えば（印の分だけ fuel を多く使うので、対象外の前に fuel が切れることがある）、段階23 のやり方に戻る:
+  #    先頭から k 個の文だけのプログラムを順に実行し、はじめて正常に終わらなかった k 個目の文が止まった場所。
+  #    意味論はトップレベルの文を順に実行するので、それより前の文までは元のプログラムと同じに動く
+  #    （止まり方は違うことがある。例: while を含まない先頭だけだと、Spinel モードのオーバーフローは対象外ではなく RangeError）
   def sem_locate(file, prog, mode)
     sem = sem_run(prog, mode)
     return sem if sem.settled? || sem.exc == "Timeout"
+
+    traced = sem_run(SpinelLocate.program(File.read(file), rel(file)), mode)
+    if traced.exc == sem.exc && traced.reason == sem.reason
+      _, frames = SpinelLocate.frames(traced.stdout)
+      unless frames.empty?
+        sem.frames = frames
+        sem.line = frames.last.line
+        return sem
+      end
+    end
 
     lines = top_lines(file)
     k = (1...prog.size).find { |n| !sem_run(prog.first(n), mode).status.zero? } || prog.size
     sem.line = lines[k - 1]
     sem
+  end
+
+  # 止まった行のソース（いちばん内側の段の行）
+  def source_line(file, sem)
+    n = sem.frames ? sem.frames.first.line : sem.line
+    return nil unless n
+    text = File.readlines(file, chomp: true, encoding: "UTF-8")[n - 1] or return nil
+    format("    %4d | %s", n, text)
   end
 
   def mode_label(mode) = mode == "cruby" ? "CRuby モード" : "Spinel モード"
@@ -106,7 +141,11 @@ module Balas
     puts "  メソッド: #{defs.empty? ? '(なし)' : defs.join(', ')}"
     puts "  クラス: #{classes.join(', ')}" unless classes.empty?
     c, s = %w[cruby spinel].map { sem_locate(file, prog, _1) }
-    [c, s].each { puts "  意味論（#{mode_label(_1.mode)}）: #{describe_sem(_1)}" }
+    [c, s].each do |sem|
+      puts "  意味論（#{mode_label(sem.mode)}）: #{describe_sem(sem)}"
+      src = source_line(file, sem) unless sem.settled?
+      puts src if src
+    end
     if !c.settled?
       puts "balas: CRuby モードで挙動が定まらないので、bin/balas add で全体の出力の定理を作れません"
       exit 1

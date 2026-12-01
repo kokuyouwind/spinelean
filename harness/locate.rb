@@ -1,0 +1,148 @@
+# frozen_string_literal: true
+
+# 意味論で止まった場所（意味論の対象外・fuel 切れ）を、メソッドやブロックの中まで探す（段階24。
+# docs/decisions/2026-12-01-balas-locate.md）。bin/balas check・run が使う。
+#
+# 評価器は位置を持たないので、意味論の AST に「印」を入れたプログラムを作って意味論で実行し、
+# stdout に出た印の並びから、止まったときに実行していた文と、そこまでの呼び出しの並びを組み立てる。
+#
+#   文の前:            puts "\x01balas:s <行>\x01"
+#   メソッドの本体の前: puts "\x01balas:d <行> <名前>\x01"
+#   ブロック・Proc の本体の前: puts "\x01balas:b <行> <メソッドの名前>\x01"
+#   ユーザーのコードを呼びうる呼び出し e: [puts("\x01balas:c <番号>\x01"), e, puts("\x01balas:r <番号>\x01")][1]
+#
+# 印は BalasRuby の中の式（puts と ASCII の文字列、配列のリテラルと [] ）だけで書くので、印を入れたプログラムも
+# 意味論で実行できる。印の分だけ fuel を多く使うので、止まり方（例外のクラスと理由）が元のプログラムと同じときだけ使う。
+#
+# harness/ast.rb（信頼する基盤）は変えない。ここでは SpinelAst のメソッドを、@trace が立っているときだけ包む。
+# 場所を知らせるためだけの道具で、定理にも差分テストの判定にも使わない（信頼する基盤の外）。
+
+require_relative "ast"
+
+module SpinelLocate
+  MARK = "\u0001balas:"
+  MARK_RE = /\u0001balas:([^\u0001]*)\u0001\n/
+
+  # 呼び出しの並びの1段。kind は :top・:def・:block、owner はメソッドの名前（トップレベルなら nil）、
+  # line はその段でいま実行している文の行
+  Frame = Struct.new(:kind, :owner, :start, :line, keyword_init: true) do
+    def label
+      where = owner ? "#{owner} の" : "トップレベルの"
+      kind == :block ? "#{where}ブロックの #{line} 行目" : "#{where} #{line} 行目"
+    end
+  end
+  Pending = Struct.new(:id)
+
+  module_function
+
+  def mark(payload) = { t: "puts", args: [{ t: "str", v: "#{MARK}#{payload}\u0001" }] }
+  def seq(a, b) = { t: "seq", first: a, second: b }
+
+  # 印を入れた意味論の AST（JSON にする前のハッシュの並び）
+  def program(source, path)
+    SpinelAst.instance_variable_set(:@trace, true)
+    SpinelAst.instance_variable_set(:@trace_id, 0)
+    SpinelAst.program(source, path)
+  ensure
+    SpinelAst.instance_variable_set(:@trace, false)
+  end
+
+  # 印の並びを読んで、[印を除いた stdout, 止まったときの呼び出しの並び（内側から）] を返す
+  def frames(stdout)
+    events = []
+    clean = stdout.gsub(MARK_RE) { events << ::Regexp.last_match(1); "" }
+    stack = [Frame.new(kind: :top)]
+    events.each do |ev|
+      kind, *rest = ev.split(" ")
+      case kind
+      when "s" then stack.reverse_each.find { _1.is_a?(Frame) }.line = rest[0].to_i
+      when "d" then stack << Frame.new(kind: :def, start: rest[0].to_i, owner: rest[1])
+      when "b"
+        # 組み込みのメソッド（each など）はブロックを何度も呼ぶ。呼び出しの印 c と r は組み込みのメソッドの呼び出しの外側にしか
+        # ないので、終わったブロックの段がすぐ上に残っている。ブロックはいつも印のついた呼び出しから呼ばれるので、
+        # すぐ上のブロックの段は終わったもの
+        stack.pop while stack.last.is_a?(Frame) && stack.last.kind == :block
+        stack << Frame.new(kind: :block, start: rest[0].to_i, owner: rest[1])
+      when "c" then stack << Pending.new(rest[0])
+      when "r"
+        # 対応する c までを取り除く（その間の段は、終わったメソッドやブロック。break で抜けたものも含む）
+        if stack.any? { _1.is_a?(Pending) && _1.id == rest[0] }
+          stack.pop until stack.last.is_a?(Pending) && stack.last.id == rest[0]
+          stack.pop
+        end
+      end
+    end
+    [clean, stack.grep(Frame).select(&:line).reverse]
+  end
+
+  # SpinelAst のメソッドを包む。@trace が立っていなければ元のまま
+  module Tracer
+    CALL_TAGS = %w[call call_block call_proc yield new send_block send_proc].freeze
+
+    def stmts(nodes)
+      return super unless @trace
+      return { t: "nil" } if nodes.empty?
+      traced = ->(n) { SpinelLocate.seq(SpinelLocate.mark("s #{n.location.start_line}"), expr(n)) }
+      nodes[0..-2].reverse.reduce(traced.(nodes.last)) { |acc, n| { t: "seq", first: traced.(n), second: acc } }
+    end
+
+    def top(node)
+      j = super
+      return j unless @trace && j[:t] == "expr"
+      j.merge(e: SpinelLocate.seq(SpinelLocate.mark("s #{node.location.start_line}"), j[:e]))
+    end
+
+    def class_node(node)
+      return super unless @trace
+      saved = @trace_class
+      @trace_class = node.constant_path.name.to_s
+      super
+    ensure
+      @trace_class = saved if @trace
+    end
+
+    def def_json(node)
+      return super unless @trace
+      saved = @trace_owner
+      @trace_owner = @trace_class ? "#{@trace_class}##{node.name}" : node.name.to_s
+      h = super
+      h.merge(body: SpinelLocate.seq(SpinelLocate.mark("d #{node.location.start_line} #{@trace_owner}"), h[:body]))
+    ensure
+      @trace_owner = saved if @trace
+    end
+
+    def block(node)
+      h = super
+      return h unless @trace
+      h.merge(body: SpinelLocate.seq(block_mark(node), h[:body]))
+    end
+
+    def proc_lit(node, lam, block_lit: false)
+      h = super
+      return h unless @trace
+      h.merge(body: SpinelLocate.seq(block_mark(node), h[:body]))
+    end
+
+    def block_mark(node) = SpinelLocate.mark(["b", node.location.start_line, @trace_owner].compact.join(" "))
+
+    def expr(node)
+      j = super
+      return j unless @trace && (node.is_a?(Prism::CallNode) || node.is_a?(Prism::YieldNode)) && user_code?(j)
+      id = (@trace_id += 1)
+      { t: "send", name: "[]", args: [{ t: "int", v: "1" }],
+        recv: { t: "array", elems: [SpinelLocate.mark("c #{id}"), j, SpinelLocate.mark("r #{id}")] } }
+    end
+
+    # ユーザーのメソッド・ブロック・Proc を呼びうる呼び出しか（組み込みのメソッドだけを呼ぶものは包まない）
+    def user_code?(j)
+      case j[:t]
+      when *CALL_TAGS then true
+      when "send" then j[:name] == "call" || @class_methods.include?(j[:name])
+      when "binop" then @class_methods.include?(j[:op])
+      else false
+      end
+    end
+  end
+
+  SpinelAst.singleton_class.prepend(Tracer)
+end
