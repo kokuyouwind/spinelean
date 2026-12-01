@@ -36,11 +36,19 @@ fuzz-smoke: lean
 	$(CRUBY) harness/fuzz.rb --smoke --no-shrink --seed 1 --count 60
 
 # bin/balas（BalasRuby のコマンド。段階22）が動くことと、bin/balas add で作った全体の出力の定理が
-# いまの Ruby ファイルから作り直したものと一致することの確認
+# いまの Ruby ファイルから作り直したものと一致することの確認。
+# tests/balas/*.rb は、check が意味論の対象外・fuel 切れを理由と止まった行つきで知らせることの確認（段階23。期待する出力は *.check）
 balas-smoke: lean
 	$(CRUBY) bin/balas check tests/programs/sieve.rb > /dev/null
 	$(CRUBY) bin/balas run tests/programs/sieve.rb > /dev/null
 	$(CRUBY) bin/balas spec tests/programs/sieve.rb Sieve | diff -u lean/SpinelSem/Specs/Sieve.lean -
+	@mkdir -p build/balas
+	@for f in tests/balas/*.rb; do \
+	  out=build/balas/$$(basename $$f .rb).check; \
+	  ($(CRUBY) bin/balas check $$f; echo "exit=$$?") > $$out 2>&1; \
+	  diff -u $${f%.rb}.check $$out || exit 1; \
+	done
+	$(CRUBY) bin/balas run tests/balas/cruby_out_of_model.rb > /dev/null
 	@echo "balas-smoke: ok"
 
 # TLC が固定した jar で動くことの確認（tla/vendor/SHA256SUMS の照合と smoke 仕様）

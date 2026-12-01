@@ -468,7 +468,9 @@
 - **`bin/balas`（段階22）**: BalasRuby のコマンド。`harness/ast.rb`・`spinel-sem lean-src` を呼んで `harness/targets.txt`・`FromRuby/*.lean` を作るほか、
   `spinel-sem lean-result`（評価器をコンパイルして実行した結果を Lean の項にする）で全体の出力の定理の右辺と fuel を決める。
   右辺が間違っていれば `lake build` の `decide +kernel` が失敗するので、定理の正しさについては信頼する基盤に入らない
-  （入るのは、上の Ruby ソース → AST の変換だけ）
+  （入るのは、上の Ruby ソース → AST の変換だけ）。
+  段階23 で足した、意味論の対象外・fuel 切れで止まったトップレベルの文の行を探す処理（先頭から k 個の文だけを実行する）は、
+  利用者に場所を知らせるだけで、定理にも差分テストの判定にも使わない
 - **TLC**: nightly 2026-11-28 ビルドと CommunityModules 202611191749 を `tla/vendor/` の jar で固定し、
   `SHA256SUMS` で照合する（TLC の探索結果が正しいことは信頼している）
 - **ランダム差分テストの「既知のバグ」の判定（`Fuzz::KNOWN_BUGS`）**: Spinel のバグを真似る書き換え（引数を右から評価、
