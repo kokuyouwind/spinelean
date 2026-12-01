@@ -89,6 +89,7 @@ simp [rubym, Fib.Code.«fib», Fib.«fib», binop_run, lit_run h1, evalBinOp_sub
 | `return` で抜ける | `table_call_ret_pure` | `Specs/EarlyReturn.lean` |
 | 例外で止まる | `table_call_error` | `Specs/Fib.lean` の `fib_call_overflow` |
 | ほかのメソッドを呼ぶ | 呼ばれるメソッドの仕様を先に証明し、`simp [..., g_call]` に渡す | `Specs/Calendar.lean` の `common_year_call` |
+| `puts`・`p` で出力する | `table_call`（本体の後の状態 `st2` を書いて示し、出力が増えた状態を結論にする）。`p` の1回分は `pM_int_run` など（`lean/SpinelSem/PLemmas.lean`） | `Specs/PTrace.lean` の `tri_call`（段階28） |
 
 ### 再帰
 

@@ -27,3 +27,4 @@ import SpinelSem.FloorCeilLemmas
 import SpinelSem.BlockReturnLemmas
 import SpinelSem.DoWhileLemmas
 import SpinelSem.ProcReturnLemmas
+import SpinelSem.PLemmas

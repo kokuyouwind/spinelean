@@ -208,6 +208,7 @@ module Fuzz
     e2 = case e[0]
          when :bin then [:bin, e[1], map_expr(e[2], &f), map_expr(e[3], &f)]
          when :neg then [:neg, map_expr(e[1], &f)]
+         when :p then [:p, map_expr(e[1], &f)]
          when :if then [:if, *e[1..3].map { map_expr(_1, &f) }]
          when :call then [:call, e[1], e[2].map { map_expr(_1, &f) }]
          when :arr then [:arr, e[1].map { map_expr(_1, &f) }]
@@ -328,6 +329,7 @@ module Fuzz
     when :var then { t: "var", name: e[1] }
     when :bin then { t: "binop", op: e[1], lhs: json_expr(e[2]), rhs: json_expr(e[3]) }
     when :neg then { t: "neg", arg: json_expr(e[1]) }
+    when :p then { t: "p", args: [json_expr(e[1])] }
     when :if then { t: "if", cond: json_expr(e[1]), then: json_expr(e[2]), else: json_expr(e[3]) }
     when :call then { t: "call", name: e[1], args: e[2].map { json_expr(_1) } }
     when :assign then { t: "assign", name: e[1], value: json_expr(e[2]) }
@@ -542,7 +544,7 @@ module Fuzz
   def type_of(e, env, rets)
     case e[0]
     when :int then :int
-    when :neg then type_of(e[1], env, rets)
+    when :neg, :p then type_of(e[1], env, rets)
     when :float then :float
     when :send0 then e[1] == "to_f" || (e[1].include?("(") && !e[1].include?("(-")) ? :float : :int
     when :true, :false, :block_given then :bool
@@ -575,7 +577,7 @@ module Fuzz
       slots << [get, set, type_of(e, env, rets)]
       case e[0]
       when :bin then (2..3).each { |i| walk.(-> { get.call[i] }, ->(v) { get.call[i] = v }, env) }
-      when :neg then walk.(-> { get.call[1] }, ->(v) { get.call[1] = v }, env)
+      when :neg, :p then walk.(-> { get.call[1] }, ->(v) { get.call[1] = v }, env)
       when :if then (1..3).each { |i| walk.(-> { get.call[i] }, ->(v) { get.call[i] = v }, env) }
       when :call
         e[2].each_index { |i| walk.(-> { get.call[2][i] }, ->(v) { get.call[2][i] = v }, env) }
@@ -660,7 +662,7 @@ module Fuzz
       repl = []
       case e[0]
       when :bin then repl.concat([e[2], e[3]]) if ty == :int
-      when :neg then repl << e[1]
+      when :neg, :p then repl << e[1]
       when :if then repl.concat([e[2], e[3]])
       when :call then repl.concat(e[2]) if ty == :int
       when :and, :or then repl.concat([e[1], e[2]])
