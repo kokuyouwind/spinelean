@@ -1,7 +1,7 @@
 # 2026-12-01 Integer の Range・`case` の範囲のパターン・`until` を足す（BalasRuby 段階11）
 
 段階10（`&&`・`||`・`!`・`case/when`）の次の候補として、`case` の範囲のパターン（`when 90..100`）と、`until`・修飾子の
-`if` / `unless` / `while` を足した。着手は 2026-12-01 に黒曜さんが「マージしたので次お願い」で承認した（サブセットへの機能追加の承認を含む）。
+`if` / `unless` / `while` を足した。着手は 2026-12-01 にユーザーが「マージしたので次お願い」で承認した（サブセットへの機能追加の承認を含む）。
 
 CRuby 4.0.4 と固定した Spinel で、Range のリテラル・`puts` と式展開・`include?`・`member?`・`cover?`・`===`・`==`・`first`・`last`・`each`・`map`、
 `each` の中の `break` と `next`、int64 の端の Range の `each`、Float や数でない値を渡した `include?`・`===`、範囲のパターンの `case`、

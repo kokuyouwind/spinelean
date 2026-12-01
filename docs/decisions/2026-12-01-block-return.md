@@ -1,7 +1,7 @@
 # 2026-12-01 ブロックの中の return、proc の break と return、Integer の桁数つきの丸めを足す（BalasRuby 段階14）
 
 段階13（PR #27）の「次の候補」のうち、(a) `yield` で呼ばれるブロックと proc の本体の `return`、(b) proc の `break`、
-(c) `Integer#floor(n)` / `truncate(n)` を進めた。着手はコーディネーター経由の黒曜さんの方針（ツールとして使える完成を優先、
+(c) `Integer#floor(n)` / `truncate(n)` を進めた。着手はコーディネーター経由のユーザーの方針（ツールとして使える完成を優先、
 サブセット外の大きな機能追加は承認を待つ）に沿い、段階12・8 で「必要になったら足す」としていたものを埋める範囲にとどめた。
 `begin … end while` は入れていない（次の候補）。
 

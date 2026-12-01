@@ -133,6 +133,129 @@ theorem topStep_puts_call {m : IntMode} {ms : Methods} {f : String} {args : List
   rw [denote_puts, denoteArgs_cons, denote_call, ha, bindO_ok, hN k hk, ← hr]
   rcases r with ⟨_ | v, st2⟩ <;> rfl
 
+/-! ### オブジェクトのメソッドの呼び出しと `C.new`（段階30。docs/decisions/2026-12-01-balas-send-steps.md）
+
+`obj.f(args)`・`C.new(args)` の文も、`f(args)` と同じく呼び出しの仕様（`TopCall`）から示す。呼ぶメソッドは、レシーバが
+ユーザー定義のクラス `C` のオブジェクトなら表の `C#f`（レシーバを1つ目の引数にする）、`C.new` なら `C#initialize`
+（空のオブジェクト `.obj C []` を1つ目の引数にする）。 -/
+
+/-- ユーザー定義のクラスのオブジェクトへの呼び出しは、表のメソッド `C#f` をレシーバを1つ目の引数にして呼ぶ。 -/
+theorem dispatchO_of_userTarget {mode : IntMode} {inv : String → List Value → St → Outcome Value} {v : Value}
+    {f g : String} (h : userTarget v f = some g) (vs : List Value) (st : St) :
+    dispatchO mode inv v f vs st = inv g (v :: vs) st := by
+  cases v with
+  | obj c fs =>
+    simp only [userTarget] at h
+    by_cases h1 : f = allocName ∨ f = "initialize"
+    · simp [h1] at h
+    · simp only [h1, if_false, Option.some.injEq] at h
+      subst h
+      have ha : ¬ f = allocName := fun e => h1 (.inl e)
+      have hi : ¬ f = "initialize" := fun e => h1 (.inr e)
+      simp [dispatchO, ha, hi]
+  | ref c a =>
+    simp only [userTarget] at h
+    by_cases h1 : c = "Array" ∨ c = "Hash" ∨ c = "Proc" ∨ f = "initialize"
+    · simp [h1] at h
+    · simp only [h1, if_false, Option.some.injEq] at h
+      subst h
+      simp only [not_or] at h1
+      obtain ⟨h1, h2, h3, h4⟩ := h1
+      simp [dispatchO, h1, h2, h3, h4]
+  | _ => simp [userTarget] at h
+
+/-- 式の文 `obj.f(args)` の仕様を、レシーバと引数の評価と呼び出しの仕様から示す。 -/
+theorem topStep_send {m : IntMode} {ms : Methods} {r : Expr} {f g : String} {args : List Expr} {st st1 st2 : St}
+    {v : Value} {vs : List Value} {res : Outcome Value}
+    (hr : ∀ k, denote (table ms k) r { mode := m, fuel := k } st = (.ok v, st1))
+    (ha : ∀ k, denoteArgs (table ms k) args { mode := m, fuel := k } st1 = (.ok vs, st2))
+    (hg : userTarget v f = some g) (hc : TopCall m ms g (v :: vs) st2 res) : TopStep m ms (.send r f args) st res := by
+  obtain ⟨N, hN⟩ := hc
+  exact ⟨N, fun k hk => by rw [denote_send, hr, bindO_ok, ha, bindO_ok, dispatchO_of_userTarget hg, hN k hk]⟩
+
+/-- 式の文 `C.new(args)` の仕様を、引数の評価と initialize の呼び出しの仕様から示す。 -/
+theorem topStep_new {m : IntMode} {ms : Methods} {cls : String} {args : List Expr} {st st1 : St} {vs : List Value}
+    {res : Outcome Value} (ha : ∀ k, denoteArgs (table ms k) args { mode := m, fuel := k } st = (.ok vs, st1))
+    (hc : TopCall m ms (ctorName cls) (.obj cls [] :: vs) st1 res) : TopStep m ms (.new cls args) st res := by
+  obtain ⟨N, hN⟩ := hc
+  exact ⟨N, fun k hk => by rw [denote_new, ha, bindO_ok, hN k hk]⟩
+
+/-- **ブロックつきのトップレベルの呼び出し1つの仕様**（段階30）: 深さ `k` を十分大きくすると、状態 `st` でブロック
+`{ |ps| body }`（`ls` はブロックの中だけの変数）を渡してメソッド `g`（`f&` の形の名前）を引数の値 `vs` で呼んだ結果が `r`。
+呼び出しの間は呼び出した側のローカル変数を `frames` に積む（`callBlockO`）ので、状態はその形で渡す。 -/
+def TopCallBlock (m : IntMode) (ms : Methods) (g : String) (vs : List Value) (ps ls : List String) (body : Expr)
+    (st : St) (r : Outcome Value) : Prop :=
+  ∃ N, ∀ k, N ≤ k → table ms k g vs
+    { mode := m, fuel := k, blk := some (yieldBlkO ps ls (fun s => denote (table ms k) body { mode := m, fuel := k } s)) }
+    { st with frames := st.env :: st.frames } = r
+
+/-- ブロックつきの呼び出しがユーザー定義のクラスのオブジェクトへのものなら、表のメソッドをブロックを渡して呼ぶ。 -/
+theorem blockDispatchO_of_userBlockTarget {mode : IntMode} {inv : String → List Value → St → Outcome Value} {b : Blk}
+    {bound : Nat} {v : Value} {f g : String} (h : userBlockTarget v f = some g) (vs : List Value) (st : St) :
+    blockDispatchO mode inv b bound v f vs st = callBlockO (inv g (v :: vs)) st := by
+  cases v with
+  | obj c fs =>
+    simp only [userBlockTarget] at h
+    by_cases h1 : f = "initialize"
+    · simp [h1] at h
+    · simp only [h1, if_false, Option.some.injEq] at h
+      subst h
+      simp [blockDispatchO, h1]
+  | ref c a =>
+    simp only [userBlockTarget] at h
+    by_cases h1 : c = "Array" ∨ c = "Hash" ∨ f = "initialize"
+    · simp [h1] at h
+    · simp only [h1, if_false, Option.some.injEq] at h
+      subst h
+      simp only [not_or] at h1
+      obtain ⟨h1, h2, h3⟩ := h1
+      simp [blockDispatchO, h1, h2, h3]
+  | _ => simp [userBlockTarget] at h
+
+theorem callBlockO_of_eq {inv : St → Outcome Value} {st : St} {r0 r : Outcome Value}
+    (hc : inv { st with frames := st.env :: st.frames } = r0) (hr : callBlockO (fun _ => r0) st = r) :
+    callBlockO inv st = r := by
+  rw [← hr]; unfold callBlockO; rw [hc]
+
+/-- 式の文 `f(args) { |ps| body }` の仕様を、引数の評価とブロックつきの呼び出しの仕様から示す。
+`hr` は、呼び出しの結果から `frames` を戻す計算（`callBlockO`。`rfl` で示せる）。 -/
+theorem topStep_callBlock {m : IntMode} {ms : Methods} {f : String} {args : List Expr} {ps ls : List String}
+    {body : Expr} {st st1 : St} {vs : List Value} {r0 r : Outcome Value}
+    (ha : ∀ k, denoteArgs (table ms k) args { mode := m, fuel := k } st = (.ok vs, st1))
+    (hc : TopCallBlock m ms (blockName f) vs ps ls body st1 r0) (hr : callBlockO (fun _ => r0) st1 = r) :
+    TopStep m ms (.callBlock f args ps ls body) st r := by
+  obtain ⟨N, hN⟩ := hc
+  exact ⟨N, fun k hk => by rw [denote_callBlock, ha, bindO_ok]; exact callBlockO_of_eq (hN k hk) hr⟩
+
+/-- 式の文 `obj.f(args) { |ps| body }`（`obj` はユーザー定義のクラスのオブジェクト）の仕様を、レシーバと引数の評価と
+ブロックつきの呼び出しの仕様から示す。 -/
+theorem topStep_sendBlock {m : IntMode} {ms : Methods} {r : Expr} {f g : String} {args : List Expr}
+    {ps ls : List String} {body : Expr} {st st1 st2 : St} {v : Value} {vs : List Value} {r0 res : Outcome Value}
+    (hr : ∀ k, denote (table ms k) r { mode := m, fuel := k } st = (.ok v, st1))
+    (ha : ∀ k, denoteArgs (table ms k) args { mode := m, fuel := k } st1 = (.ok vs, st2))
+    (hg : userBlockTarget v f = some g) (hc : TopCallBlock m ms g (v :: vs) ps ls body st2 r0)
+    (hres : callBlockO (fun _ => r0) st2 = res) : TopStep m ms (.sendBlock r f args ps ls body) st res := by
+  obtain ⟨N, hN⟩ := hc
+  exact ⟨N, fun k hk => by
+    rw [denote_sendBlock, hr, bindO_ok, ha, bindO_ok, blockDispatchO_of_userBlockTarget hg]
+    exact callBlockO_of_eq (hN k hk) hres⟩
+
+/-- 文 `x = e` の仕様を、`e` の仕様から示す。 -/
+theorem topStep_assign {m : IntMode} {ms : Methods} {x : String} {e : Expr} {st : St} {r r' : Outcome Value}
+    (h : TopStep m ms e st r) (hr : bindO r (fun v st' => (.ok v, { st' with env := st'.env.set x v })) = r') :
+    TopStep m ms (.assign x e) st r' := by
+  obtain ⟨N, hN⟩ := h
+  exact ⟨N, fun k hk => by rw [denote_assign, hN k hk, hr]⟩
+
+/-- 文 `puts e` の仕様を、`e` の仕様から示す。 -/
+theorem topStep_puts {m : IntMode} {ms : Methods} {e : Expr} {st : St} {r r' : Outcome Value}
+    (h : TopStep m ms e st r) (hr : bindO r (fun v st' => putsO [v] st') = r') :
+    TopStep m ms (.puts [e]) st r' := by
+  obtain ⟨N, hN⟩ := h
+  refine ⟨N, fun k hk => ?_⟩
+  rw [denote_puts, denoteArgs_cons, hN k hk, ← hr]
+  rcases r with ⟨_ | v, st2⟩ <;> rfl
+
 theorem drop_eq_cons_of_getElem? {α : Type} : ∀ {p : List α} {n : Nat} {a : α}, p[n]? = some a → p.drop n = a :: p.drop (n + 1)
   | _ :: _, 0, _, h => by simp at h; subst h; rfl
   | _ :: _, n + 1, _, h => by simp only [List.getElem?_cons_succ] at h; simp [drop_eq_cons_of_getElem? h]
