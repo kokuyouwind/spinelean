@@ -407,6 +407,8 @@ module Fuzz
       when "inj" then blk.("inject")
       when "inj1" then { t: "send_block", recv:, name: "inject", args: [json_expr([:int, 1])], params: e[3], locals: e[3],
                          body: json_expr(e[4]) }
+      # 段階20
+      when "ewi" then json_send(blk.("each_with_index"), "size", [])
       end
     end
   end

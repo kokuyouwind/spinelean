@@ -20,6 +20,7 @@ import SpinelSem.ProcReturnExamples
 import SpinelSem.HashExamples
 import SpinelSem.EnumExamples
 import SpinelSem.FoldExamples
+import SpinelSem.IndexExamples
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -815,3 +816,15 @@ import SpinelSem.FoldExamples
 #print axioms SpinelSem.FoldEx.my_max_call
 #print axioms SpinelSem.FoldEx.my_max_eq_max
 #print axioms SpinelSem.FoldEx.fold_stats_rb_program
+
+-- 段階20: each_with_index・Hash の puts・Float の sum（docs/decisions/2026-12-01-each-with-index.md）
+#print axioms SpinelSem.blockLoop_idx_arr_inv
+#print axioms SpinelSem.each_with_index_arr_inv
+#print axioms SpinelSem.blockLoop_idx_arr_stop
+#print axioms SpinelSem.each_with_index_arr_stop
+#print axioms SpinelSem.idxSumFrom_append
+#print axioms SpinelSem.idxSum_take_succ
+#print axioms SpinelSem.IndexEx.even_pos_sum_call
+#print axioms SpinelSem.IndexEx.weighted_sum_call
+#print axioms SpinelSem.IndexEx.index_at_least_call
+#print axioms SpinelSem.IndexEx.index_stats_rb_program
