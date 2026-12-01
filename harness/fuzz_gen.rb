@@ -58,6 +58,14 @@
 #   `m(e, &q)`（どちらも文の直下）
 # - メソッドの本体の中でも Proc を作って呼ぶ（引数とメソッドの変数をとらえる）
 #
+# 段階14（docs/decisions/2026-12-01-block-return.md）で、プログラムの最後に次を足す（足すかどうかは別の乱数で決め、
+# 生成はそれまでの生成の後で行うので、足さないプログラムは段階13までと同じ）:
+#
+# - クラス K があれば、yield で呼ばれるブロックの中の return を使うメソッド
+#   `def r0(p0) k = K.new; v0 = k.yN(e) { |y| return (e) if c; e }; e end` と、その呼び出し `puts(r0(e))`
+# - `&b` を受け取る Integer のメソッドがあれば、ブロックの break を使う呼び出し `puts(m(e) { |y| break (e) if c; e })`
+# - Integer の桁数つきの丸め `puts(((e) % 10^15).floor(-k))`（floor・ceil・round・truncate、k は 1〜18）
+#
 # プログラムは小さな AST（配列）で持ち、shrink もこの AST の上で行う。
 # Ruby ソースへの変換は `render`。全部の部分式を括弧で囲み、優先順位に頼らない。
 
@@ -104,8 +112,10 @@ module Fuzz
   # プログラム: { methods: [...], klass: クラス or nil, stmts: [...] }
 
   class Gen
-    def initialize(rng, max_depth: 3, proc_rng: nil, procs: nil)
+    def initialize(rng, max_depth: 3, proc_rng: nil, procs: nil, ext_rng: nil)
       @rng = rng
+      # 段階14: プログラムの最後に足すものを決める乱数（nil なら足さない）
+      @ext_rng = ext_rng
       @max_depth = max_depth
       # 段階13: Proc を作るかどうかだけは別の乱数で決める（作らないプログラムは段階12までと同じになる）。
       # procs: true なら必ず作る（harness/fuzz.rb --procs）
@@ -127,7 +137,47 @@ module Fuzz
       scope["k"] = :obj if klass
       @rng.rand(@blocks ? 2..7 : 1..5).times { stmts << top_stmt(methods, scope, klass) }
       stmts << [:puts, expr(:int, @max_depth, { methods:, scope: })] unless stmts.any? { !%i[assign push].include?(_1[0]) }
+      extend_stage14(methods, klass, scope, stmts) if @ext_rng
       { methods:, klass:, stmts: }
+    end
+
+    # 段階14: yield で呼ばれるブロックの return、`&b` に渡すブロックの break、Integer の桁数つきの丸め（それぞれ半分くらい）
+    def extend_stage14(methods, klass, scope, stmts)
+      ctx = { methods:, scope: }
+      if klass && @ext_rng.rand < 0.5
+        name = "r#{methods.size}"
+        mscope = { "p0" => :int, "k" => :obj }
+        mctx = { methods:, scope: mscope }
+        km = pick(klass[:methods])
+        y = fresh("y")
+        inner = mctx.merge(scope: mscope.merge(y => :int))
+        blk = [[:ret, expr(:bool, @max_depth - 1, inner), expr(:int, @max_depth - 1, inner)], expr(:int, @max_depth - 1, inner)]
+        body = [[:assign, "k", [:new, klass[:name]]],
+                [:assign, "v0", [:bcall, "k", km[:name], [expr(:int, @max_depth - 1, mctx)], y, blk]]]
+        mscope["v0"] = :int
+        body << expr(:int, @max_depth - 1, mctx)
+        methods << { name:, params: ["p0"], ret: :int, rec: false, body: }
+        stmts << [:puts, [:call, name, [expr(:int, @max_depth - 1, ctx)]]]
+      end
+      blks = methods.select { _1[:blk] && _1[:ret] == :int }
+      if !blks.empty? && @ext_rng.rand < 0.5
+        m = pick(blks)
+        args = m[:params].each_with_index.map do |_, i|
+          a = expr(:int, @max_depth - 1, ctx)
+          m[:rec] && i.zero? ? [:bin, "%", a, [:int, REC_MOD]] : a
+        end
+        y = pfresh("y")
+        inner = ctx.merge(scope: scope.merge(y => :int))
+        body = [[:jump, "break", expr(:bool, @max_depth - 1, inner), expr(:int, @max_depth - 1, inner)],
+                expr(:int, @max_depth - 1, inner)]
+        stmts << [:puts, [:bpcall, m[:name], args, y, body]]
+      end
+      if @ext_rng.rand < 0.5
+        f = pick(%w[floor ceil round truncate])
+        # 受け手は 10^15 で割った余りにする（結果が int64 を超える丸めは、Spinel が例外にせず違う値を返す既知の差。
+        # reports/2026-12-01-int-round-digits-overflow.md。意味論の Spinel モードは対象外にするので、比べても意味がない）
+        stmts << [:puts, [:send0, "#{f}(-#{@rng.rand(1..18)})", [:bin, "%", expr(:int, @max_depth - 1, ctx), [:int, 10**15]]]]
+      end
     end
 
     private
@@ -644,6 +694,7 @@ module Fuzz
   end
 
   def generate(seed, max_depth: 3, procs: nil)
-    Gen.new(Random.new(seed), max_depth:, proc_rng: Random.new(seed ^ 0x5eed_13), procs:).program
+    Gen.new(Random.new(seed), max_depth:, proc_rng: Random.new(seed ^ 0x5eed_13), procs:,
+            ext_rng: Random.new(seed ^ 0x5eed_14)).program
   end
 end

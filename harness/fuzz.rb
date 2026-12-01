@@ -265,7 +265,8 @@ module Fuzz
     when :float then SpinelAst.float_lit_json(e[1].to_s) # 段階6
     when :send0
       # 段階9: `round(3)` は桁数のリテラルを1つ取る round
-      if (m = e[1].match(/\A(round|floor|ceil)\((\d+)\)\z/)) # 段階13: floor(n)・ceil(n)
+      # 段階14: Integer の `floor(-k)`・`ceil(-k)`・`round(-k)`・`truncate(-k)`（負の桁数。値は Integer）
+      if (m = e[1].match(/\A(round|floor|ceil|truncate)\((-?\d+)\)\z/)) # 段階13: floor(n)・ceil(n)
         json_send(json_expr(e[2]), m[1], [{ t: "int", v: m[2] }])
       else
         json_send(json_expr(e[2]), e[1], [])
@@ -440,7 +441,7 @@ module Fuzz
     when :int then :int
     when :neg then type_of(e[1], env, rets)
     when :float then :float
-    when :send0 then e[1] == "to_f" || e[1].include?("(") ? :float : :int
+    when :send0 then e[1] == "to_f" || (e[1].include?("(") && !e[1].include?("(-")) ? :float : :int
     when :true, :false, :block_given then :bool
     when :var then env[e[1]]
     when :bin

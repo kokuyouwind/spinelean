@@ -249,7 +249,7 @@ theorem callsProgramE_correct (mode : IntMode) (ds : List MethodDef) (calls : Li
   obtain ⟨N, hN⟩ := hv
   refine ⟨N, fun k hk => ?_⟩
   rw [runDenote_eq, callsProgramE, denoteTop_defs, List.append_nil, denoteTop_callsE mode _ k calls vs _ ho (hN k hk)]
-  simp only [toRunResult, RunResult.adjust, expectedLines, St.stdout, List.reverse_reverse,
+  simp only [toRunResult, RunResult.adjust, expectedLines, St.stdout, List.reverse_reverse, Option.bind_none, ite_self,
     List.append_nil, Option.map_none]
   rw [List.map_map]
   rfl

@@ -345,7 +345,7 @@ theorem callsProgram_correct (mode : IntMode) (ds : List MethodDef) (calls : Lis
   refine ⟨N, fun k hk => ?_⟩
   rw [runDenote_eq, callsProgram, denoteTop_defs, List.append_nil,
     denoteTop_calls mode _ k calls vs _ hl ho (hN k hk)]
-  simp only [toRunResult, RunResult.adjust, expectedLines, St.stdout, List.reverse_reverse,
+  simp only [toRunResult, RunResult.adjust, expectedLines, St.stdout, List.reverse_reverse, Option.bind_none, ite_self,
     List.append_nil, Option.map_none]
   rw [List.map_map]
   rfl

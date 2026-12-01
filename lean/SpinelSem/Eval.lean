@@ -165,6 +165,17 @@ inductive Error where
   while とブロックつきの組み込みメソッド（`each` など）の本体はそのまま通す。lambda の本体なら lambda の値になり、
   `yield` で呼ばれるブロックと proc の本体からは意味論の対象外にする。トップレベルの `return` は `harness/ast.rb` が読まない -/
   | ret : Value → Error
+  /-- `yield` で呼ばれるブロックの `return v` が、そのブロックを渡した呼び出し（`callBlockO`）まで伝わっているところ（段階14。
+  docs/decisions/2026-12-01-block-return.md）。`d` は `brkOut` と同じ印。`callBlockO` が `ret v` に戻し、ブロックを書いたメソッドから戻る -/
+  | retOut : Nat → Value → Error
+  /-- proc（lambda でない Proc）の本体の `break v` が伝わっているところ（段階14）。`a` は Proc のヒープの番地。
+  `&blk` を受け取るメソッドにブロックを書いた呼び出し（`homeO`）が、その番地のものなら値 v で終える。
+  どこにも受け止められずにトップレベルまで来たら LocalJumpError（`topError`） -/
+  | brkProc : Nat → Value → Error
+  /-- proc の本体の `return v` が伝わっているところ（段階14）。`a` は Proc のヒープの番地。
+  `&blk` を受け取るメソッドにブロックを書いた呼び出し（`homeO`）が、その番地のものなら `ret v` に戻す（呼び出しを書いたメソッドから戻る）。
+  受け止められずにトップレベルまで来たら意味論の対象外（`topError`） -/
+  | retProc : Nat → Value → Error
   deriving Repr, DecidableEq, Inhabited
 
 def int64Min : Int := -9223372036854775808
@@ -428,6 +439,32 @@ def floatFloorCeilN (mode : IntMode) (ceil : Bool) (f : Float.Model) (nd : Int) 
     | none => .error (.outOfModel "Float#floor/ceil with 23 or more digits (10^n is not exact)")
     | some x => .ok (.float x)
 
+/-- 丸め方 `r` で Integer `n` を `10^k` の倍数にする（正確な整数の計算。`trunc` は 0 の方向、`round` はちょうど半分なら 0 から遠い方）。 -/
+def intRoundTo (r : FloatRound) (n : Int) (k : Nat) : Int :=
+  match r with
+  | .floor => intFloorPow10 n k
+  | .ceil => intCeilPow10 n k
+  | .round => intRoundPow10 n k
+  | .trunc => if 0 ≤ n then intFloorPow10 n k else intCeilPow10 n k
+
+/-- `Integer#floor(nd)`・`ceil(nd)`・`round(nd)`・`truncate(nd)`（段階14。docs/decisions/2026-12-01-block-return.md）。
+- `nd` が C の `int` に収まらないとき: 対象外（CRuby は RangeError、Spinel はそのまま計算する）
+- `nd ≥ 0`: 値そのもの
+- `nd < 0`: `10^(-nd)` の倍数に丸める。CRuby モードは正確な整数（Bignum になりうる）。`-nd > 400` は対象外（Float のものと同じ線引き）。
+  Spinel モードは `-nd ≤ 18` で結果が int64 に収まるときだけ（2026-12-01 に確かめた。`-nd ≥ 19` で Spinel は 0 を返し、
+  結果が int64 を超えるとき例外にならず違う値を返すので、どちらも対象外。`reports/2026-12-01-int-round-digits-overflow.md`） -/
+def intRoundN (mode : IntMode) (r : FloatRound) (n nd : Int) : Except Error Value :=
+  if ¬(-2147483648 ≤ nd ∧ nd < 2147483648) then .error (.outOfModel "Integer#floor/ceil/round/truncate with digits outside C int")
+  else if 0 ≤ nd then .ok (.int n)
+  else if nd < -400 then .error (.outOfModel "Integer#floor/ceil/round/truncate with more than 400 negative digits")
+  else
+    let x := intRoundTo r n (-nd).toNat
+    match mode with
+    | .cruby => .ok (.int x)
+    | .spinel =>
+      if -18 ≤ nd ∧ inInt64 x = true then .ok (.int x)
+      else .error (.outOfModel "Integer#floor/ceil/round/truncate whose result or 10^digits leaves int64 (Spinel returns a different value)")
+
 /-- `String#[]` に Integer を1つ渡した形。負の添字は後ろから数え、範囲外なら nil。 -/
 def strIndex (s : String) (i : Int) : Value :=
   let cs := s.toList
@@ -469,6 +506,16 @@ def evalSend (mode : IntMode) : Value → String → List Value → Except Error
   -- 段階13
   | .float f, "floor", [.int nd] => floatFloorCeilN mode false f nd
   | .float f, "ceil", [.int nd] => floatFloorCeilN mode true f nd
+  -- 段階14（docs/decisions/2026-12-01-block-return.md）
+  | .int n, "floor", [] => .ok (.int n)
+  | .int n, "ceil", [] => .ok (.int n)
+  | .int n, "round", [] => .ok (.int n)
+  | .int n, "truncate", [] => .ok (.int n)
+  | .int n, "floor", [.int nd] => intRoundN mode .floor n nd
+  | .int n, "ceil", [.int nd] => intRoundN mode .ceil n nd
+  | .int n, "round", [.int nd] => intRoundN mode .round n nd
+  | .int n, "truncate", [.int nd] => intRoundN mode .trunc n nd
+  | .float f, "truncate", [] => floatToInt mode .trunc f
   -- 段階11（docs/decisions/2026-12-01-range-until.md）
   | .range a b x, "include?", [v] => (rangeCover a b x v).map .bool
   | .range a b x, "member?", [v] => (rangeCover a b x v).map .bool
@@ -841,7 +888,27 @@ def catchRetO (x : Outcome Value) : Outcome Value :=
 @[simp] theorem catchRetO_brkOut (d : Nat) (v : Value) (s : St) :
     catchRetO (.error (.brkOut d v), s) = (.error (.brkOut d v), s) := rfl
 
-/-- `yield` で呼ばれるブロックと proc の本体の `return`（Ruby ではブロックを書いたメソッドから戻る）。段階12では入れない。 -/
+/-- ブロックの本体の結果 `x` で、`return v` が伝わってきたら `f v` にする（段階14。`yield` で呼ばれるブロックは `retOut`、
+proc は `retProc`）。 -/
+def retToO (f : Value → Error) (x : Outcome Value) : Outcome Value :=
+  match x with
+  | (.error (.ret v), s) => (.error (f v), s)
+  | x => x
+
+@[simp] theorem retToO_ok (f : Value → Error) (v : Value) (s : St) : retToO f (.ok v, s) = (.ok v, s) := rfl
+@[simp] theorem retToO_ret (f : Value → Error) (v : Value) (s : St) : retToO f (.error (.ret v), s) = (.error (f v), s) := rfl
+@[simp] theorem retToO_exc (f : Value → Error) (c m : String) (s : St) :
+    retToO f (.error (.exc c m), s) = (.error (.exc c m), s) := rfl
+@[simp] theorem retToO_outOfFuel (f : Value → Error) (s : St) : retToO f (.error .outOfFuel, s) = (.error .outOfFuel, s) := rfl
+@[simp] theorem retToO_outOfModel (f : Value → Error) (m : String) (s : St) :
+    retToO f (.error (.outOfModel m), s) = (.error (.outOfModel m), s) := rfl
+@[simp] theorem retToO_next (f : Value → Error) (v : Value) (s : St) : retToO f (.error (.next v), s) = (.error (.next v), s) := rfl
+@[simp] theorem retToO_brk (f : Value → Error) (v : Value) (s : St) : retToO f (.error (.brk v), s) = (.error (.brk v), s) := rfl
+@[simp] theorem retToO_brkOut (f : Value → Error) (d : Nat) (v : Value) (s : St) :
+    retToO f (.error (.brkOut d v), s) = (.error (.brkOut d v), s) := rfl
+
+/-- `yield` で呼ばれるブロックと proc の本体の `return`（Ruby ではブロックを書いたメソッドから戻る）。段階12では入れなかった
+（段階14からは `retToO` を使い、`noRetO` はどこからも使わない）。 -/
 def retInBlockError : Error := .outOfModel "return in a block passed with yield or in a proc"
 
 /-- ブロック（`yield` で呼ばれるものか proc）の本体の結果 `x` で、`return` が伝わってきたら意味論の対象外にする（段階12）。 -/
@@ -890,7 +957,8 @@ def procArgTarget? (ms : Methods) (f : String) : Option String :=
 def procArityError (ps : List String) (ws : List Value) : Error :=
   .exc "ArgumentError" s!"wrong number of arguments (given {ws.length}, expected {ps.length})"
 
-/-- Proc の本体の `break`（Ruby では LocalJumpError か、`&blk` で渡したブロックならそれを渡した呼び出しから抜ける）。 -/
+/-- Proc の本体の `break`（Ruby では LocalJumpError か、`&blk` で渡したブロックならそれを渡した呼び出しから抜ける）。
+段階8〜13 は意味論の対象外にしていた（段階14からは `brkProc` を使い、これはどこからも使わない）。 -/
 def procBreakError : Error := .outOfModel "break in a proc (not a lambda)"
 
 /-- Proc を呼ぶ（段階8）。`vs` の先頭が Proc。作った時点の環境に引数を束縛して本体を実行し、呼び出しの後はローカル変数と
@@ -906,10 +974,10 @@ def invokeProcO (run : MethodDef → St → Outcome Value) (vs : List Value) (st
     | some (.proc lam ps body env) =>
       if lam && ps.length != ws.length then (.error (procArityError ps ws), st)
       else
-        handleO ((if lam then catchRetO else noRetO) (run { name := procCallName, params := ps, body }
+        handleO ((if lam then catchRetO else retToO (.retProc a)) (run { name := procCallName, params := ps, body }
             { st with env := bindParams env ps (if lam then ws else yieldArgs ps ws st.heap) }))
           (fun v s => (.ok v, { s with env := st.env, frames := st.frames }))
-          (fun v s => if lam then (.ok v, { s with env := st.env, frames := st.frames }) else (.error procBreakError, s))
+          (fun v s => if lam then (.ok v, { s with env := st.env, frames := st.frames }) else (.error (.brkProc a v), s))
     | _ => (.error danglingError, st)
   | _ => (.error danglingError, st)
 
@@ -937,6 +1005,30 @@ def invokeProcArgO (mode : IntMode) (ms : Methods) (run : MethodDef → St → O
     | none => (.error (.outOfModel "passing a Proc with & to a method without a &block parameter"), st)
   | none, _ => (.error (missingMethod mode g), st)
   | some _, [] => (.error danglingError, st)
+
+/-- 式が `&blk` を受け取るメソッドに書いたブロック（`harness/ast.rb` が lambda でない `procLit` にして渡す）か（段階14）。
+`f(&proc { ... })` と書いた形は `harness/ast.rb` が読まないので、`&` の後ろの lambda でない `procLit` はいつもこれ。 -/
+def Expr.isBlockLit : Expr → Bool
+  | .procLit false _ _ _ => true
+  | _ => false
+
+/-- `&blk` を受け取るメソッドにブロックを書いた呼び出し（`lit`）の結果 `x` で、そのブロック（番地 `a` の Proc。`pv`）の
+`break v` が伝わってきたら値 v で終え、`return v` が伝わってきたら、呼び出しを書いたメソッドの `return v` にする（段階14。
+docs/decisions/2026-12-01-block-return.md）。`st` は呼び出す直前の状態（`break` のときはローカル変数と `frames` をそこに戻す）。 -/
+def homeO (lit : Bool) (pv : Value) (st : St) (x : Outcome Value) : Outcome Value :=
+  match lit with
+  | false => x
+  | true =>
+    match pv with
+    | .ref _ a =>
+      match x with
+      | (.error (.brkProc b v), s) =>
+        if b = a then (.ok v, { s with env := st.env, frames := st.frames }) else (.error (.brkProc b v), s)
+      | (.error (.retProc b v), s) => if b = a then (.error (.ret v), s) else (.error (.retProc b v), s)
+      | x => x
+    | _ => x
+
+@[simp] theorem homeO_false (pv : Value) (st : St) (x : Outcome Value) : homeO false pv st x = x := rfl
 
 /-- メソッド表 `ms` の中のメソッドを呼ぶ。本体は `run m` で実行し、呼び出しの後はローカル変数（と段階5の `frames`）を元に戻す。
 引数の数が合わなければ ArgumentError、見つからなければ `missingMethod`。
@@ -1125,7 +1217,7 @@ def yieldBlkO (ps ls : List String) (run : St → Outcome Value) (ws : List Valu
   match st.frames with
   | [] => (.error danglingError, st)
   | E :: F =>
-    handleO (noRetO (run { st with env := bindParams E ps (yieldArgs ps ws st.heap), frames := F }))
+    handleO (retToO (.retOut F.length) (run { st with env := bindParams E ps (yieldArgs ps ws st.heap), frames := F }))
       (fun v s => (.ok v, { s with env := st.env, frames := restoreVars E ls s.env :: s.frames }))
       (fun v s => (.error (.brkOut F.length v), { s with env := st.env, frames := restoreVars E ls s.env :: s.frames }))
 
@@ -1143,6 +1235,7 @@ def callBlockO (inv : St → Outcome Value) (st : St) : Outcome Value :=
   match inv { st with frames := st.env :: st.frames } with
   | (.ok v, s) => popFrameO v s
   | (.error (.brkOut d v), s) => if d = st.frames.length then popFrameO v s else (.error (.brkOut d v), s)
+  | (.error (.retOut d v), s) => if d = st.frames.length then (.error (.ret v), s) else (.error (.retOut d v), s)
   | (.error e, s) => (.error e, s)
 
 /-- ブロックつきの呼び出し `v.f(vs) { ... }`。ユーザー定義のクラスのオブジェクトなら、ブロックを渡してメソッド `C#f` を呼ぶ
@@ -1342,7 +1435,8 @@ def eval (mode : IntMode) (ms : Methods) : Nat → Expr → St → (blk : Option
     match evalArgs mode ms fuel args st blk with
     | (.ok vs, st1) =>
       match eval mode ms fuel pe st1 blk with
-      | (.ok pv, st2) => invokeO mode ms (fun m s => eval mode ms fuel m.body s blk) (procArgName f) (pv :: vs) st2
+      | (.ok pv, st2) =>
+        homeO pe.isBlockLit pv st2 (invokeO mode ms (fun m s => eval mode ms fuel m.body s blk) (procArgName f) (pv :: vs) st2)
       | r => r
     | (.error e, st1) => (.error e, st1)
   | fuel + 1, .sendProc r f args pe, st, blk =>
@@ -1352,7 +1446,8 @@ def eval (mode : IntMode) (ms : Methods) : Nat → Expr → St → (blk : Option
       | (.ok vs, st2) =>
         match eval mode ms fuel pe st2 blk with
         | (.ok pv, st3) =>
-          procDispatchO (fun g ws s => invokeO mode ms (fun m s' => eval mode ms fuel m.body s' blk) g ws s) v f vs pv st3
+          homeO pe.isBlockLit pv st3
+            (procDispatchO (fun g ws s => invokeO mode ms (fun m s' => eval mode ms fuel m.body s' blk) g ws s) v f vs pv st3)
         | r => r
       | (.error e, st2) => (.error e, st2)
     | r => r
@@ -1582,8 +1677,24 @@ def runProgramRaw (mode : IntMode) (fuel : Nat) (p : Program) : RunResult :=
   | (.ok (), st) => { stdout := st.stdout, error := none }
   | (.error e, st) => { stdout := st.stdout, error := some e }
 
+/-- トップレベルまで伝わってきた失敗の読み替え（段階14。docs/decisions/2026-12-01-block-return.md）。
+- `ret v`: トップレベルに書いた、`&blk` を受け取るメソッドへのブロックの `return`（`homeO` が `ret` に戻したもの）。
+  CRuby も Spinel もプログラムをそこで正常に終える（`harness/ast.rb` はほかのトップレベルの `return` を読まない）
+- `brkProc`: どの呼び出しにも受け止められなかった proc の `break`（作った呼び出しがもう終わっているか、`proc { }` で作ったもの）。
+  Ruby では `break` を実行したところで LocalJumpError になる。`rescue` を持たない意味論では、ここまで伝えても出力は同じ
+- `retProc`: 受け止められなかった proc の `return`。作ったメソッドがまだ動いていれば Ruby ではそこから戻るが、
+  意味論は Proc を作ったメソッドを覚えていないので対象外にする
+
+この3つは `&blk` を受け取るメソッドへのブロック・Proc を含むプログラムでしか起きない。そうしたプログラムでは `hasWhile` が true なので、
+読み替えは `hasWhile` が true のプログラムにだけ当てる（while もブロックも Proc も含まないプログラムでは結果を何も変えない。`runProgram_of_noWhile`） -/
+def topError : Error → Option Error
+  | .ret _ => none
+  | .brkProc _ _ => some (.exc "LocalJumpError" "break from proc-closure")
+  | .retProc _ _ => some (.outOfModel "return in a proc whose caller cannot be determined (the method that made it may still be running)")
+  | e => some e
+
 def RunResult.adjust (mode : IntMode) (p : Program) (r : RunResult) : RunResult :=
-  { r with error := r.error.map (spinelPromotion mode p) }
+  { r with error := (if p.hasWhile then r.error.bind topError else r.error).map (spinelPromotion mode p) }
 
 def runProgram (mode : IntMode) (fuel : Nat) (p : Program) : RunResult :=
   (runProgramRaw mode fuel p).adjust mode p
@@ -1601,6 +1712,6 @@ theorem runProgram_of_noWhile {p : Program} (h : p.hasWhile = false) (mode : Int
     · simp [h]
     · rfl
   unfold runProgram runProgramRaw RunResult.adjust
-  split <;> simp [hs]
+  split <;> simp [hs, h]
 
 end SpinelSem
