@@ -1033,6 +1033,72 @@ theorem hashSelO_eventually {blk : List Value → St → Outcome Value} {BLK : N
     rw [heq] at h
     exact catchBrkO_eventually (fun hc => blockLoop_eventually' (postBlk_eventually hb) hc) h
 
+/-! ## inject（段階19） -/
+
+theorem injLoop_congr {blk blk' : List Value → St → Outcome Value} {next : Nat → St → Option Value}
+    (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) :
+    ∀ (n n' i : Nat) (acc : Option Value) (st : St), n ≤ n' → Conv (injLoop blk next i n acc st) →
+      injLoop blk' next i n' acc st = injLoop blk next i n acc st
+  | 0, _, _, _, _, _, h => absurd rfl h
+  | n + 1, n', i, acc, st, hn, h => by
+    obtain ⟨n', rfl⟩ : ∃ m, n' = m + 1 := ⟨n' - 1, by omega⟩
+    simp only [injLoop] at h ⊢
+    split
+    · rfl
+    · rename_i x hx
+      simp only [hx] at h
+      cases acc with
+      | none => exact injLoop_congr hb n n' (i + 1) (some x) st (by omega) h
+      | some m =>
+        exact bindO_congr (hb _ _) (fun _ s1 _ hc => injLoop_congr hb n n' (i + 1) _ s1 (by omega) hc) h
+
+theorem injLoop_eventually {blk : List Value → St → Outcome Value} {BLK : Nat → List Value → St → Outcome Value}
+    {next : Nat → St → Option Value}
+    (hb : ∀ ws s, Conv (blk ws s) → Eventually (fun F => BLK F ws s = blk ws s)) :
+    ∀ (n i : Nat) (acc : Option Value) (st : St), Conv (injLoop blk next i n acc st) →
+      ∃ N, ∀ F G, N ≤ F → N ≤ G → injLoop (BLK G) next i F acc st = injLoop blk next i n acc st
+  | 0, _, _, _, h => absurd rfl h
+  | n + 1, i, acc, st, h => by
+    simp only [injLoop] at h
+    cases hx : next i st with
+    | none => exact ⟨1, fun F G hF _ => by
+        obtain ⟨F, rfl⟩ : ∃ m, F = m + 1 := ⟨F - 1, by omega⟩
+        simp only [injLoop, hx]⟩
+    | some x =>
+      simp only [hx] at h
+      cases acc with
+      | none =>
+        obtain ⟨N, hN⟩ := injLoop_eventually hb n (i + 1) (some x) st h
+        refine ⟨N + 1, fun F G hF hG => ?_⟩
+        obtain ⟨F, rfl⟩ : ∃ m, F = m + 1 := ⟨F - 1, by omega⟩
+        simp only [injLoop, hx, hN F G (by omega) (by omega)]
+      | some m =>
+        obtain ⟨hc1, hk⟩ := conv_bindO h
+        obtain ⟨N1, hN1⟩ := hb [m, x] st hc1
+        rcases hbx : blk [m, x] st with ⟨_ | v, st1⟩
+        · refine ⟨N1 + 1, fun F G hF hG => ?_⟩
+          obtain ⟨F, rfl⟩ : ∃ m, F = m + 1 := ⟨F - 1, by omega⟩
+          simp only [injLoop, hx, hN1 G (by omega), hbx, bindO_error]
+        · have hc2 := hk v st1 hbx
+          obtain ⟨N2, hN2⟩ := injLoop_eventually hb n (i + 1) (some v) st1 hc2
+          refine ⟨N1 + N2 + 1, fun F G hF hG => ?_⟩
+          obtain ⟨F, rfl⟩ : ∃ m, F = m + 1 := ⟨F - 1, by omega⟩
+          simp only [injLoop, hx, hN1 G (by omega), hbx, bindO_ok, hN2 F G (by omega) (by omega)]
+
+theorem injectO_congr {blk blk' : List Value → St → Outcome Value} {next : Nat → St → Option Value} {n n' : Nat}
+    {init : Option Value} {st : St} (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) (hn : n ≤ n')
+    (h : Conv (injectO blk next n init st)) : injectO blk' next n' init st = injectO blk next n init st :=
+  catchBrkO_congr (injLoop_congr hb n n' 0 init st hn) (fun _ _ _ => rfl) h
+
+theorem injectO_eventually {blk : List Value → St → Outcome Value} {BLK : Nat → List Value → St → Outcome Value}
+    {next : Nat → St → Option Value} {n : Nat} {init : Option Value} {st : St}
+    (hb : ∀ ws s, Conv (blk ws s) → Eventually (fun F => BLK F ws s = blk ws s))
+    (h : Conv (injectO blk next n init st)) :
+    Eventually (fun F => injectO (BLK F) next F init st = injectO blk next n init st) :=
+  catchBrkO_eventually (fun hc => by
+    obtain ⟨N, hN⟩ := injLoop_eventually hb n 0 init st hc
+    exact ⟨N, fun F hF => hN F F hF hF⟩) h
+
 theorem blockSendO_congr {mode : IntMode} {blk blk' : List Value → St → Outcome Value} {n n' : Nat} {v : Value} {f : String}
     {vs : List Value} {st : St} (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) (hn : n ≤ n')
     (h : Conv (blockSendO mode blk n v f vs st)) : blockSendO mode blk' n' v f vs st = blockSendO mode blk n v f vs st := by
@@ -1044,6 +1110,7 @@ theorem blockSendO_congr {mode : IntMode} {blk blk' : List Value → St → Outc
     | exact hashEachO_congr hb hn h
     | exact hashIterO_congr (hashEntryBlk_congr hb) hn h
     | exact hashSelO_congr hb hn h
+    | exact injectO_congr hb hn h
     | rfl
 
 theorem blockSendO_eventually {mode : IntMode} {blk : List Value → St → Outcome Value}
@@ -1060,6 +1127,7 @@ theorem blockSendO_eventually {mode : IntMode} {blk : List Value → St → Outc
     | exact hashEachO_eventually hb h
     | exact hashIterO_eventually (hashEntryBlk_eventually hb) h
     | exact hashSelO_eventually hb h
+    | exact injectO_eventually hb h
     | exact Eventually.of fun _ => rfl
 
 /-! ## yield の補題（段階5） -/
