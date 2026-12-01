@@ -42,6 +42,12 @@
 # - Integer の式 `(case s when 1, 2 then e ... else e end)`（パターンは -2..5 の Integer のリテラル）
 # - 文 `x op= e`（op は + - * / %。トップレベルと each・times のブロックの本体の、外の Integer の変数）
 #
+# 段階11（docs/decisions/2026-12-01-range-until.md）で、Range も作る:
+#
+# - `case/when` のパターンに範囲 `lo..hi`・`lo...hi`（両端は -2..5 の Integer のリテラル）
+# - 真偽値の式 `((lo..hi).include?(e))`（両端は -3..6 の Integer のリテラル）
+# - 文 `(((e) % 4)..((e) % 4)).each do |i| ... end`（両端が式の Range。`times` の文の一部をこの形にする）
+#
 # プログラムは小さな AST（配列）で持ち、shrink もこの AST の上で行う。
 # Ruby ソースへの変換は `render`。全部の部分式を括弧で囲み、優先順位に頼らない。
 
@@ -76,6 +82,8 @@ module Fuzz
   #   [:block_given] [:kcall, recv, name, [args]]（ブロックなしの呼び出し。段階7）
   #   [:and, a, b] [:or, a, b] [:not, a] [:case, s, [[n, ...], ...], [e, ...], else]（段階10）
   #   [:opassign, name, op, e]                 … 文 `name op= e`（段階10）
+  #   [:incl, lo, hi, excl, e]                 … `((lo..hi).include?(e))`（段階11。case のパターンは Integer か [lo, hi, excl]）
+  #   [:reach, a, b, excl, i, [文...]]          … 文 `(((a) % 4)..((b) % 4)).each do |i| ... end`（段階11）
   # メソッド: { name:, params: [..], ret: :int|:bool, rec:, body: [文..., 式] }
   # クラス: { name: "K", methods: [{ name:, params: ["p0"], ret: :int, rec: false, body: [文..., 式] }] }
   # プログラム: { methods: [...], klass: クラス or nil, stmts: [...] }
@@ -222,7 +230,10 @@ module Fuzz
         case @rng.rand
         when 0...0.2 then [:push, a, expr(:int, @max_depth - 1, ctx)]
         when 0.2...0.5 then x = fresh("e"); [:each, a, x, block_body(ctx, x)]
-        when 0.5...0.7 then i = fresh("i"); [:times, expr(:int, @max_depth - 1, ctx), i, block_body(ctx, i)]
+        when 0.5...0.6 then i = fresh("i"); [:times, expr(:int, @max_depth - 1, ctx), i, block_body(ctx, i)]
+        when 0.6...0.7 # 段階11
+          i = fresh("i")
+          [:reach, expr(:int, @max_depth - 1, ctx), expr(:int, @max_depth - 1, ctx), chance(0.5), i, block_body(ctx, i)]
         when 0.7...0.85
           x = fresh("e")
           e = expr(:int, @max_depth - 1, ctx.merge(scope: scope.merge(x => :int)))
@@ -365,6 +376,9 @@ module Fuzz
       when 0.53...0.65 then [:if, expr(:bool, d, ctx), expr(:bool, d, ctx), expr(:bool, d, ctx)]
       when 0.65...0.77 then [pick(%i[and or]), expr(:bool, d, ctx), expr(:bool, d, ctx)] # 段階10
       when 0.77...0.83 then [:not, expr(:bool, d, ctx)] # 段階10
+      when 0.83...0.88 # 段階11
+        lo = @rng.rand(-3..3)
+        [:incl, lo, lo + @rng.rand(-1..4), chance(0.5), expr(:int, d, ctx)]
       else call_expr(:bool, d, ctx) || leaf(:bool, ctx)
       end
     end
@@ -373,7 +387,14 @@ module Fuzz
     def case_expr(d, ctx)
       sub = expr(:int, d, ctx)
       sub = [:bin, "%", sub, [:int, 5]] if chance(0.5)
-      arms = Array.new(@rng.rand(1..3)) { Array.new(@rng.rand(1..3)) { @rng.rand(-2..5) } }
+      arms = Array.new(@rng.rand(1..3)) do
+        Array.new(@rng.rand(1..3)) do
+          next @rng.rand(-2..5) unless chance(0.4)
+          # 段階11: 範囲のパターン
+          lo = @rng.rand(-2..4)
+          [lo, lo + @rng.rand(-1..3), chance(0.5)]
+        end
+      end
       [:case, sub, arms, arms.map { expr(:int, d, ctx) }, expr(:int, d, ctx)]
     end
 
@@ -422,8 +443,10 @@ module Fuzz
     when :and then "(#{render_expr(e[1])} && #{render_expr(e[2])})"
     when :or then "(#{render_expr(e[1])} || #{render_expr(e[2])})"
     when :not then "(!#{render_expr(e[1])})"
+    when :incl then "((#{e[1]}#{e[3] ? '...' : '..'}#{e[2]}).include?(#{render_expr(e[4])}))"
     when :case
-      whens = e[2].zip(e[3]).map { |ps, b| "when #{ps.join(', ')} then #{render_expr(b)}" }.join(" ")
+      pat = ->(p) { p.is_a?(Array) ? "#{p[0]}#{p[2] ? '...' : '..'}#{p[1]}" : p.to_s }
+      whens = e[2].zip(e[3]).map { |ps, b| "when #{ps.map(&pat).join(', ')} then #{render_expr(b)}" }.join(" ")
       "(case #{render_expr(e[1])} #{whens} else #{render_expr(e[4])} end)"
     when :kcall then "#{e[1]}.#{e[2]}(#{e[3].map { render_expr(_1) }.join(', ')})"
     when :bcall
@@ -445,6 +468,9 @@ module Fuzz
       recv = s[0] == :each ? s[1] : "(#{render_expr(s[1])} % 4)"
       body = s[3].map { render_stmt(_1, "#{indent}  ") }.join("\n")
       "#{indent}#{recv}.#{s[0]} do |#{s[2]}|\n#{body}\n#{indent}end"
+    when :reach
+      body = s[5].map { render_stmt(_1, "#{indent}  ") }.join("\n")
+      "#{indent}((#{render_expr(s[1])} % 4)#{s[3] ? '...' : '..'}(#{render_expr(s[2])} % 4)).each do |#{s[4]}|\n#{body}\n#{indent}end"
     else "#{indent}#{render_expr(s)}"
     end
   end

@@ -143,6 +143,7 @@ module Fuzz
     when :push then [:push, s[1], map_expr(s[2], &f)]
     when :each then [:each, s[1], s[2], s[3].map { map_stmt(_1, &f) }]
     when :times then [:times, map_expr(s[1], &f), s[2], s[3].map { map_stmt(_1, &f) }]
+    when :reach then [:reach, map_expr(s[1], &f), map_expr(s[2], &f), s[3], s[4], s[5].map { map_stmt(_1, &f) }]
     when :jump then [:jump, s[1], map_expr(s[2], &f), s[3] && map_expr(s[3], &f)]
     when :opassign then [:opassign, s[1], s[2], map_expr(s[3], &f)]
     else map_expr(s, &f)
@@ -165,6 +166,7 @@ module Fuzz
          when :kcall then [:kcall, e[1], e[2], e[3].map { map_expr(_1, &f) }]
          when :and, :or then [e[0], map_expr(e[1], &f), map_expr(e[2], &f)]
          when :not then [:not, map_expr(e[1], &f)]
+         when :incl then [:incl, e[1], e[2], e[3], map_expr(e[4], &f)]
          when :case then [:case, map_expr(e[1], &f), e[2], e[3].map { map_expr(_1, &f) }, map_expr(e[4], &f)]
          else e
          end
@@ -258,13 +260,20 @@ module Fuzz
     when :times
       recv = { t: "binop", op: "%", lhs: json_expr(e[1]), rhs: json_expr([:int, 4]) }
       json_block(recv, "times", [], e[2], json_seq(e[3]))
+    # 段階11
+    when :reach
+      m4 = ->(x) { { t: "binop", op: "%", lhs: json_expr(x), rhs: json_expr([:int, 4]) } }
+      json_block({ t: "range", lo: m4.(e[1]), hi: m4.(e[2]), excl: e[3] }, "each", [], e[4], json_seq(e[5]))
+    when :incl
+      json_send({ t: "range", lo: json_expr([:int, e[1]]), hi: json_expr([:int, e[2]]), excl: e[3] }, "include?", [json_expr(e[4])])
     when :bcall then json_block({ t: "var", name: e[1] }, e[2], e[3].map { json_expr(_1) }, e[4], json_seq(e[5]))
     # 段階10
     when :and then { t: "and", lhs: json_expr(e[1]), rhs: json_expr(e[2]) }
     when :or then { t: "or", lhs: json_expr(e[1]), rhs: json_expr(e[2]) }
     when :not then { t: "not", arg: json_expr(e[1]) }
     when :case
-      { t: "case", subject: json_expr(e[1]), arms: e[2].map { |ps| ps.map { { t: "int", v: _1.to_s } } },
+      pat = ->(p) { p.is_a?(Array) ? { t: "range", lo: p[0].to_s, hi: p[1].to_s, excl: p[2] } : { t: "int", v: p.to_s } }
+      { t: "case", subject: json_expr(e[1]), arms: e[2].map { |ps| ps.map(&pat) },
         bodies: e[3].map { json_expr(_1) } + [json_expr(e[4])] }
     when :opassign
       { t: "assign", name: e[1], value: { t: "binop", op: e[2], lhs: { t: "var", name: e[1] }, rhs: json_expr(e[3]) } }
@@ -347,7 +356,7 @@ module Fuzz
     when :call then rets[e[1]]
     when :size, :index, :yield, :bcall, :kcall, :case then :int
     when :and, :or then type_of(e[1], env, rets)
-    when :not then :bool
+    when :not, :incl then :bool
     when :arr, :map then :arr
     end
   end
@@ -377,6 +386,7 @@ module Fuzz
         e[3].each_index { |i| walk.(-> { get.call[3][i] }, ->(v) { get.call[3][i] = v }, env) }
       when :and, :or then (1..2).each { |i| walk.(-> { get.call[i] }, ->(v) { get.call[i] = v }, env) }
       when :not then walk.(-> { get.call[1] }, ->(v) { get.call[1] = v }, env)
+      when :incl then walk.(-> { get.call[4] }, ->(v) { get.call[4] = v }, env)
       when :case
         walk.(-> { get.call[1] }, ->(v) { get.call[1] = v }, env)
         e[3].each_index { |i| walk.(-> { get.call[3][i] }, ->(v) { get.call[3][i] = v }, env) }
@@ -397,6 +407,9 @@ module Fuzz
           walk.(-> { stmts[i][1] }, ->(v) { stmts[i][1] = v }, env) if s[0] == :times
           stmt_walk.(s[3], env.merge(s[2] => :int))
         when :opassign then walk.(-> { stmts[i][3] }, ->(v) { stmts[i][3] = v }, env)
+        when :reach
+          (1..2).each { |j| walk.(-> { stmts[i][j] }, ->(v) { stmts[i][j] = v }, env) }
+          stmt_walk.(s[5], env.merge(s[4] => :int))
         when :jump
           walk.(-> { stmts[i][2] }, ->(v) { stmts[i][2] = v }, env)
           walk.(-> { stmts[i][3] }, ->(v) { stmts[i][3] = v }, env) if s[3]

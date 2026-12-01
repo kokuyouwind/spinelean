@@ -42,11 +42,18 @@ def decodePat (j : Json) : Except String CasePat := do
     | some n => pure (.int n)
     | none => throw s!"bad integer pattern: {s}"
   | "str" => pure (.str (← str j "v"))
+  | "range" =>
+    let lo ← str j "lo"
+    let hi ← str j "hi"
+    match lo.toInt?, hi.toInt? with
+    | some a, some b => pure (.range a b (← (← field j "excl").getBool?))
+    | _, _ => throw s!"bad range pattern: {lo}..{hi}"
   | t => throw s!"unknown case pattern tag: {t}"
 
 def encodePat : CasePat → Json
   | .int n => Json.mkObj [("t", "int"), ("v", toString n)]
   | .str s => Json.mkObj [("t", "str"), ("v", s)]
+  | .range a b x => Json.mkObj [("t", "range"), ("lo", toString a), ("hi", toString b), ("excl", Json.bool x)]
 
 partial def decodeExpr (j : Json) : Except String Expr := do
   match ← str j "t" with
@@ -116,6 +123,8 @@ partial def decodeExpr (j : Json) : Except String Expr := do
   | "and" => pure (.andOp (← decodeExpr (← field j "lhs")) (← decodeExpr (← field j "rhs")))
   | "or" => pure (.orOp (← decodeExpr (← field j "lhs")) (← decodeExpr (← field j "rhs")))
   | "not" => pure (.notOp (← decodeExpr (← field j "arg")))
+  | "range" =>
+    pure (.range (← decodeExpr (← field j "lo")) (← decodeExpr (← field j "hi")) (← (← field j "excl").getBool?))
   | "case" =>
     let arms ← (← arr j "arms").toList.mapM fun a => do (← a.getArr?).toList.mapM decodePat
     pure (.caseWhen (← decodeExpr (← field j "subject")) arms (← (← arr j "bodies").toList.mapM decodeExpr))
@@ -194,6 +203,7 @@ partial def encodeExpr : Expr → Json
   | .andOp a b => Json.mkObj [("t", "and"), ("lhs", encodeExpr a), ("rhs", encodeExpr b)]
   | .orOp a b => Json.mkObj [("t", "or"), ("lhs", encodeExpr a), ("rhs", encodeExpr b)]
   | .notOp e => Json.mkObj [("t", "not"), ("arg", encodeExpr e)]
+  | .range a b x => Json.mkObj [("t", "range"), ("lo", encodeExpr a), ("hi", encodeExpr b), ("excl", Json.bool x)]
   | .caseWhen sub arms bodies => Json.mkObj [("t", "case"), ("subject", encodeExpr sub),
       ("arms", Json.arr (arms.map fun ps => Json.arr (ps.map encodePat).toArray).toArray),
       ("bodies", Json.arr (bodies.map encodeExpr).toArray)]
@@ -228,6 +238,7 @@ def binOpLeanName : BinOp → String
 def patToLean : CasePat → String
   | .int n => s!"(.int {leanInt n})"
   | .str s => s!"(.str {leanStr s})"
+  | .range a b x => s!"(.range {leanInt a} {leanInt b} {x})"
 
 /-- `when` のパターンの並び（段階10）。 -/
 def armsToLean (arms : List (List CasePat)) : String :=
@@ -273,6 +284,7 @@ partial def exprToLean : Expr → String
   | .andOp a b => s!"(.andOp {exprToLean a} {exprToLean b})"
   | .orOp a b => s!"(.orOp {exprToLean a} {exprToLean b})"
   | .notOp e => s!"(.notOp {exprToLean e})"
+  | .range a b x => s!"(.range {exprToLean a} {exprToLean b} {x})"
   | .caseWhen sub arms bodies =>
     s!"(.caseWhen {exprToLean sub} {armsToLean arms} [{", ".intercalate (bodies.map exprToLean)}])"
 
@@ -341,6 +353,7 @@ partial def exprCode (lv : Nat) : Expr → Except String String
   | .andOp a b => do pure s!"andM (do {← exprCode lv a}) (do {← exprCode lv b})"
   | .orOp a b => do pure s!"orM (do {← exprCode lv a}) (do {← exprCode lv b})"
   | .notOp e => do pure s!"notM {← liftCode lv e}"
+  | .range a b x => do pure s!"rangeM {x} {← liftCode lv a} {← liftCode lv b}"
   | .caseWhen sub arms bodies => do
     let bs ← bodies.mapM fun b => do pure s!"(do\n{← blockCode (lv + 2) b}{indent (lv + 1)})"
     pure s!"caseM {← liftCode lv sub} {armsToLean arms} [\n{indent (lv + 1)}{(",\n" ++ indent (lv + 1)).intercalate bs}]"

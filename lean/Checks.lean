@@ -10,6 +10,7 @@ import SpinelSem.BlockCtlExamples
 import SpinelSem.ProcExamples
 import SpinelSem.FloatModExamples
 import SpinelSem.LogicExamples
+import SpinelSem.RangeExamples
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -573,3 +574,25 @@ import SpinelSem.LogicExamples
 #print axioms SpinelSem.LogicEx.count_vowels_call
 #print axioms SpinelSem.LogicEx.calendar_rb_program
 #print axioms SpinelSem.LogicEx.calendar_rb_output
+
+-- 段階11: Range・範囲のパターン・until（docs/decisions/2026-12-01-range-until.md）
+#print axioms SpinelSem.eval_range
+#print axioms SpinelSem.denote_range
+#print axioms SpinelSem.rangeM_run
+#print axioms SpinelSem.evalSend_range_include
+#print axioms SpinelSem.patsMatch_int_range_incl
+#print axioms SpinelSem.patsMatch_int_range_excl
+#print axioms SpinelSem.blockLoop_range_inv
+#print axioms SpinelSem.each_range_inv
+#print axioms SpinelSem.table_call_pure'
+#print axioms SpinelSem.RangeEx.grade_call
+#print axioms SpinelSem.RangeEx.valid_call
+#print axioms SpinelSem.RangeEx.clamp_call
+#print axioms SpinelSem.RangeEx.psum_formula
+#print axioms SpinelSem.RangeEx.rangeSum_formula
+#print axioms SpinelSem.RangeEx.range_sum_call
+#print axioms SpinelSem.RangeEx.digits_call
+#print axioms SpinelSem.RangeEx.roundUp10_spec
+#print axioms SpinelSem.RangeEx.round_up10_call
+#print axioms SpinelSem.RangeEx.grades_rb_program
+#print axioms SpinelSem.RangeEx.grades_rb_output

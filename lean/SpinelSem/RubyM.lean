@@ -92,6 +92,9 @@ def assign (x : String) (v : Value) : RubyM Value := fun _ st => (.ok v, { st wi
 /-- 二項演算（`+ - * / % < <= > >= == !=`）。 -/
 def binop (op : BinOp) (a b : Value) : RubyM Value := fun c st => liftE st (evalBinOp c.mode op a b)
 
+/-- 範囲 `a..b`（`x` なら `a...b`。段階11）。 -/
+def rangeM (x : Bool) (a b : Value) : RubyM Value := fun _ st => liftE st (evalRange x a b)
+
 /-- 単項マイナス。 -/
 def neg (a : Value) : RubyM Value := fun c st => liftE st (evalNeg c.mode a)
 
@@ -275,6 +278,7 @@ def denote (call : Callee) : Expr → RubyM Value
   | .orOp a b => orM (denote call a) (denote call b)
   | .notOp e => do notM (← denote call e)
   | .caseWhen sub arms bodies => do caseM (← denote call sub) arms (denoteList call bodies)
+  | .range lo hi x => do rangeM x (← denote call lo) (← denote call hi)
 
 /-- 引数を左から順に翻訳する。 -/
 def denoteArgs (call : Callee) : List Expr → RubyM (List Value)

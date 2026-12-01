@@ -15,7 +15,8 @@ module SpinelAst
   # レシーバつきで読む組み込みメソッド（段階2。docs/decisions/2026-11-30-string.md。段階4で配列のものを足した）
   # 段階6（docs/decisions/2026-11-30-float.md）で Float のもの（to_f floor ceil round）を足した
   # 段階8（docs/decisions/2026-11-30-proc.md）で Proc の call を足した
-  SENDS = %w[length [] to_s to_i size []= push pop to_f floor ceil round call].freeze
+  # 段階11（docs/decisions/2026-12-01-range-until.md）で Range のもの（include? member? cover? === first last）を足した
+  SENDS = %w[length [] to_s to_i size []= push pop to_f floor ceil round call include? member? cover? === first last].freeze
   # ブロックつきで読む組み込みメソッド（段階4。docs/decisions/2026-11-30-heap-array-block.md）
   BLOCK_SENDS = %w[each map times].freeze
   # ブロックなしでは読まない Kernel のメソッド。proc / lambda は段階8（docs/decisions/2026-11-30-proc.md）で、
@@ -278,6 +279,16 @@ module SpinelAst
       raise Unsupported, "begin/end while (#{loc(node)})" if node.begin_modifier?
       # 条件の中の next / break は入れない（段階7）
       { t: "while", cond: with_jump(nil) { expr(node.predicate) }, body: with_jump(:while) { body(node.statements) } }
+    when Prism::UntilNode
+      # 段階11（docs/decisions/2026-12-01-range-until.md）: `until c ... end`（修飾子の `b until c` も）は `while !c ... end`。
+      # `!` は BasicObject#! で再定義できないので、Ruby の until と同じ意味になる
+      raise Unsupported, "begin/end until (#{loc(node)})" if node.begin_modifier?
+      { t: "while", cond: { t: "not", arg: with_jump(nil) { expr(node.predicate) } },
+        body: with_jump(:while) { body(node.statements) } }
+    when Prism::RangeNode
+      # 段階11: `a..b`・`a...b`。両端のない Range（`1..`・`..5`）は読まない
+      raise Unsupported, "endless or beginless range (#{loc(node)})" if node.left.nil? || node.right.nil?
+      { t: "range", lo: expr(node.left), hi: expr(node.right), excl: node.exclude_end? }
     when Prism::NextNode then jump_node(node, "next")
     when Prism::BreakNode then jump_node(node, "break")
     when Prism::StringNode then { t: "str", v: string_value(node) }
@@ -375,7 +386,8 @@ module SpinelAst
 
   # --- case/when（段階10） ---
   #
-  # `case s when p, ... then b ... else e end`。パターンは Integer と String のリテラルだけ（`pat === v` が `pat == v` と同じもの）。
+  # `case s when p, ... then b ... else e end`。パターンは Integer と String のリテラル（`pat === v` が `pat == v` と同じもの）と、
+  # Integer のリテラルを両端にした範囲（段階11）。
   # bodies は when ごとの本体のあとに else の本体（なければ nil）を足した並び
   def case_node(node)
     raise Unsupported, "case without a subject (#{loc(node)})" if node.predicate.nil?
@@ -392,6 +404,12 @@ module SpinelAst
     case node
     when Prism::IntegerNode then { t: "int", v: node.value.to_s }
     when Prism::StringNode then { t: "str", v: string_value(node) }
+    when Prism::RangeNode
+      # 段階11: Integer のリテラルを両端にした範囲（`1..5`・`-5...0`）。`pat === v` は Range#===（cover?）
+      unless node.left.is_a?(Prism::IntegerNode) && node.right.is_a?(Prism::IntegerNode)
+        raise Unsupported, "when range pattern whose ends are not Integer literals (#{loc(node)})"
+      end
+      { t: "range", lo: node.left.value.to_s, hi: node.right.value.to_s, excl: node.exclude_end? }
     else raise Unsupported, "when pattern #{node.class} (#{loc(node)})"
     end
   end
