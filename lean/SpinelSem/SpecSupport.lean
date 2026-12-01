@@ -409,6 +409,61 @@ theorem topStep_of_arr {m : IntMode} {ms : Methods} {es : List Expr} {st st1 : S
   obtain ⟨N, hN⟩ := ha
   exact ⟨N, fun k hk => by rw [denote_arr, hN k hk, bindO_ok]; exact h⟩
 
+/-! ### 組み込みのメソッドへのブロックつきの呼び出しと、`&` で Proc を渡す呼び出し（段階32。docs/decisions/2026-12-01-balas-block-proc-steps.md）
+
+`insertion_sort(c).each { |x| puts x }` のように、組み込みのメソッド（配列の `each`・`map`・`times` など）にブロックを渡す
+部分式は、ブロックの本体を繰り返す回数の上限が深さ `k` によるので `rfl` では示せない。値と状態が決まった後の組み込みの
+メソッドの計算を、決めた fuel `F` の評価器で計算し（`decide +kernel`）、評価器と Lean のコードの一致（`denote_of_eval`）で
+十分大きいすべての深さに広げる。ブロックの本体の中の呼び出しも評価器が計算する（本体の呼び出しごとには分けない）。
+
+`apply_each([1, 2, 3], &inc)`・`apply_each([4, 5]) { |v| ... }`（`&f` を受け取るメソッドへのブロックは Proc にして渡す）は、
+メソッド表の `procArgName f` を Proc を1つ目の引数にして呼ぶ（`TopCall`）。 -/
+
+/-- 組み込みのメソッドへのブロックつきの呼び出し `v.f(args) { |ps| body }`（レシーバと引数に呼び出しがあってもよい）。
+`h` は、値が決まった後の組み込みのメソッドを fuel `F` の評価器で計算したもの（呼び出し先 `inv` は使わない形にする）。 -/
+theorem topStep_of_blockSend {m : IntMode} {ms : Methods} {r : Expr} {f : String} {args : List Expr}
+    {ps ls : List String} {body : Expr} {st st1 st2 : St} {v : Value} {vs : List Value} {res : Outcome Value} (F : Nat)
+    (hr : TopStep m ms r st (.ok v, st1)) (ha : TopArgs m ms args st1 (.ok vs, st2))
+    (h : blockDispatchO m (fun _ _ s => (.error .outOfFuel, s)) (blockO ps ls (fun s => eval m ms F body s)) F v f vs st2 = res)
+    (hc : Conv res) : TopStep m ms (.sendBlock r f args ps ls body) st res := by
+  obtain ⟨N1, h1⟩ := hr
+  obtain ⟨N2, h2⟩ := ha
+  refine ⟨N1 + N2 + F, fun k hk => ?_⟩
+  rw [denote_sendBlock, h1 k (by omega), bindO_ok, h2 k (by omega), bindO_ok]
+  subst h
+  exact blockDispatchO_congr (fun _ _ _ hc' => absurd rfl hc')
+    (fun ws s hb => blockO_congr (fun s' hs => denote_of_eval (by omega) (by omega) hs) hb) (show F ≤ k by omega) hc
+
+/-- `f(args, &pe)`（`f` が `&blk` を受け取るメソッドなら `f(args) { ... }` もこの形。引数と `pe` に呼び出しがあってもよい）。
+`hr` は、呼び出しの結果から Proc の `break`・`return` を受け止める計算（`homeO`。`rfl` で示せる）。 -/
+theorem topStep_of_callProc {m : IntMode} {ms : Methods} {f : String} {args : List Expr} {pe : Expr}
+    {st st1 st2 : St} {vs : List Value} {pv : Value} {r0 r : Outcome Value}
+    (ha : TopArgs m ms args st (.ok vs, st1)) (hp : TopStep m ms pe st1 (.ok pv, st2))
+    (hc : TopCall m ms (procArgName f) (pv :: vs) st2 r0) (hr : homeO pe.isBlockLit pv st2 r0 = r) :
+    TopStep m ms (.callProc f args pe) st r := by
+  obtain ⟨N1, h1⟩ := ha
+  obtain ⟨N2, h2⟩ := hp
+  obtain ⟨N3, h3⟩ := hc
+  exact ⟨N1 + N2 + N3, fun k hk => by
+    rw [denote_callProc, h1 k (by omega), bindO_ok, h2 k (by omega), bindO_ok, h3 k (by omega)]; exact hr⟩
+
+/-- `obj.f(args, &pe)`（`obj` はユーザー定義のクラスのオブジェクト）。`hd` は、呼ぶメソッドが表の `g` であること
+（`fun _ => rfl` で示せる）。 -/
+theorem topStep_of_sendProc {m : IntMode} {ms : Methods} {r : Expr} {f g : String} {args : List Expr} {pe : Expr}
+    {st st1 st2 st3 : St} {v pv : Value} {vs : List Value} {r0 res : Outcome Value}
+    (hr : TopStep m ms r st (.ok v, st1)) (ha : TopArgs m ms args st1 (.ok vs, st2))
+    (hp : TopStep m ms pe st2 (.ok pv, st3))
+    (hd : ∀ inv : String → List Value → St → Outcome Value, procDispatchO inv v f vs pv st3 = inv g (pv :: v :: vs) st3)
+    (hc : TopCall m ms g (pv :: v :: vs) st3 r0) (hres : homeO pe.isBlockLit pv st3 r0 = res) :
+    TopStep m ms (.sendProc r f args pe) st res := by
+  obtain ⟨N1, h1⟩ := hr
+  obtain ⟨N2, h2⟩ := ha
+  obtain ⟨N3, h3⟩ := hp
+  obtain ⟨N4, h4⟩ := hc
+  exact ⟨N1 + N2 + N3 + N4, fun k hk => by
+    rw [denote_sendProc, h1 k (by omega), bindO_ok, h2 k (by omega), bindO_ok, h3 k (by omega), bindO_ok, hd,
+      h4 k (by omega)]; exact hres⟩
+
 theorem drop_eq_cons_of_getElem? {α : Type} : ∀ {p : List α} {n : Nat} {a : α}, p[n]? = some a → p.drop n = a :: p.drop (n + 1)
   | _ :: _, 0, _, h => by simp at h; subst h; rfl
   | _ :: _, n + 1, _, h => by simp only [List.getElem?_cons_succ] at h; simp [drop_eq_cons_of_getElem? h]

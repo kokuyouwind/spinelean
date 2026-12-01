@@ -695,6 +695,9 @@ partial def simpleArg : Expr → Bool
 def rawOutcomeTerm : Outcome Value → Except String (String × String)
   | (.error (.brkOut d v), st) => pure (s!".error (.brkOut {d} {valueTermFull v})", stTerm st)
   | (.error (.retOut d v), st) => pure (s!".error (.retOut {d} {valueTermFull v})", stTerm st)
+  -- 段階32: `&` で渡した Proc の `break`・`return`（`homeO` が受け止める）
+  | (.error (.brkProc a v), st) => pure (s!".error (.brkProc {a} {valueTermFull v})", stTerm st)
+  | (.error (.retProc a v), st) => pure (s!".error (.retProc {a} {valueTermFull v})", stTerm st)
   | r => outcomeTerm r
 
 /-- 呼び出しの形の文: (包み方, 中の式)。包み方は "call"（式の文そのもの）・"assign"・"puts"。
@@ -851,7 +854,41 @@ partial def nestStep (ms : Methods) (c : Ctx) (st : St) (e : Expr) :
         { st2 with frames := st2.env :: st2.frames }
       let j ← recordCall "sendBlock" g (v :: vs) st2 r0 (some (ps, ls, body))
       return (s!"(topStep_of_sendBlock {pr} {pa} (by decide) (h{j} _) rfl)", callBlockO (fun _ => r0) st2)
-    | none => throw s!"組み込みのメソッド {f} へのブロックつきの呼び出し"
+    | none =>
+      -- 段階32: 組み込みのメソッドへのブロックつきの呼び出し。値が決まった後の計算を、評価器で同じ結果になる fuel `F` で
+      -- 計算して示す（`topStep_of_blockSend`。呼び出し先は使わない形にする）。Proc を含む状態は評価器の結果と比べられないので扱わない
+      unless builtinRecv v do throw s!"{f} のレシーバを扱えない"
+      let noInv : String → List Value → St → Outcome Value := fun _ _ s => (.error .outOfFuel, s)
+      let r := blockDispatchO c.mode noInv (blockO ps ls (fun s => denote call body c s)) c.fuel v f vs st2
+      if (match r.1 with | .error .outOfFuel => true | _ => false) then throw "fuel"
+      if hasProc st2 || hasProc r.2 then throw "Proc を含む状態での組み込みのメソッドへのブロックつきの呼び出し"
+      let some F := [c.fuel, 2 * c.fuel, 4 * c.fuel, 8 * c.fuel].find? fun F =>
+          sameOutcome r (blockDispatchO c.mode noInv (blockO ps ls (fun s => eval c.mode ms F body s)) F v f vs st2)
+        | throw "評価器で同じ結果にならない"
+      let (rv, rs) ← match outcomeTerm r with
+        | .ok t => pure t
+        | .error e => throw e
+      return (s!"(topStep_of_blockSend (res := ({rv}, {rs})) {F} {pr} {pa} (eq_of_outcomeBeqNP (by decide +kernel)) (by simp [Conv]))", r)
+  | .callProc f args pe =>
+    -- 段階32: `f(args, &pe)`（`&blk` を受け取るメソッドへのブロックも、ブロックの Proc を渡すこの形）
+    let (pa, (vs, st1)) ← nestArgs ms c st args
+    let (pp, rp) ← nestStep ms c st1 pe
+    let (pv, st2) ← okOf rp
+    let r0 := call (procArgName f) (pv :: vs) c st2
+    let j ← recordCall "callProc" (procArgName f) (pv :: vs) st2 r0 none
+    return (s!"(topStep_of_callProc {pa} {pp} (h{j} _) rfl)", homeO pe.isBlockLit pv st2 r0)
+  | .sendProc recv f args pe =>
+    -- 段階32: `obj.f(args, &pe)`（`obj` はユーザー定義のクラスのオブジェクト）
+    let (pr, rr) ← nestStep ms c st recv
+    let (v, st1) ← okOf rr
+    let (pa, (vs, st2)) ← nestArgs ms c st1 args
+    let (pp, rp) ← nestStep ms c st2 pe
+    let (pv, st3) ← okOf rp
+    let some key := userTarget v f | throw s!"{f} のレシーバを扱えない"
+    let g := procArgName key
+    let r0 := call g (pv :: v :: vs) c st3
+    let j ← recordCall "sendProc" g (pv :: v :: vs) st3 r0 none
+    return (s!"(topStep_of_sendProc {pr} {pa} {pp} (fun _ => rfl) (h{j} _) rfl)", homeO pe.isBlockLit pv st3 r0)
   | .binop op a b =>
     let (pa, ra) ← nestStep ms c st a
     let (va, st1) ← okOf ra
