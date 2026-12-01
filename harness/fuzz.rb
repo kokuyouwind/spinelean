@@ -101,6 +101,8 @@ module Fuzz
       report: "reports/2026-11-29-constant-divisor-overflow-wraps.md" },
     { id: "call-args-right-to-left+const-divisor-wraps", transforms: %i[wrap_const_divisor rtl_calls],
       report: "（上の2つの組み合わせ）" },
+    { id: "binop-nil-arg-checked-first", transforms: %i[rtl_calls_checked],
+      report: "reports/2026-12-01-binop-nil-arg-checked-first.md" },
     { id: "blockless-yield-skips-args", transforms: %i[skip_blockless_yield_args],
       report: "reports/2026-12-01-blockless-yield-skips-args.md" },
     { id: "hash-fetch-default-lazy", transforms: %i[lazy_fetch_default],
@@ -236,7 +238,7 @@ module Fuzz
   #   gcc 13 では + - * と比較は左から評価されていた）。
   #   f(a, b)  →  (t2 = b; t1 = a; f(t1, t2))
   #   a % b    →  (t2 = b; t1 = a; t1 % t2)
-  def rtl_calls(prog)
+  def rtl_calls(prog, check_arg: false)
     n = 0
     map_prog(prog) do |e|
       args, rebuild =
@@ -246,10 +248,18 @@ module Fuzz
       next e unless args
 
       temps = args.map { "__rtl#{n += 1}" }
-      temps.zip(args).reverse.reduce(nil) { |acc, (t, a)| acc ? [:seq, acc, [:assign, t, a]] : [:assign, t, a] }
+      steps = temps.zip(args).reverse.map { |t, a| [:assign, t, a] }
+      # 段階22: `/` `%` の右辺が nil なら、受け手を確かめる前に右辺を Integer に直そうとして TypeError になる
+      # （sp_imod(sp_oint_val(a, "%"), sp_oint_arg(b)) の第2引数が先に評価される）。`0 + t2` で同じ TypeError を起こす
+      steps.insert(1, [:bin, "+", [:int, 0], [:var, temps[1]]]) if check_arg && e[0] == :bin
+      steps.reduce { |acc, st| [:seq, acc, st] }
            .then { [:seq, _1, rebuild.(temps.map { |t| [:var, t] })] }
     end
   end
+
+  # 段階22: nil を受け手にした `nil % nil` などが、NoMethodError ではなく TypeError になる
+  # （reports/2026-12-01-binop-nil-arg-checked-first.md。バグ1と同じく C の引数の評価順が原因）
+  def rtl_calls_checked(prog) = rtl_calls(prog, check_arg: true)
 
   # バグ2: `/` `%` の右辺が変数も呼び出しも含まない式なら、コンパイル時に int64 のラップアラウンドで畳み込む
   # （あふれても RangeError にならない）。
@@ -488,8 +498,14 @@ module Fuzz
   def execute(prog, dir, name)
     src = File.join(dir, "#{name}.rb")
     File.write(src, render(prog))
-    parsed = JSON.parse(JSON.generate(SpinelAst.program(File.read(src), src)))
-    if parsed != json_program(prog)
+    parsed =
+      begin
+        JSON.parse(JSON.generate(SpinelAst.program(File.read(src), src)))
+      rescue SpinelAst::Unsupported
+        # 縮小の途中で、呼び出しを残したままメソッドの定義を消した候補などは読めない。分類を変えたものとして捨てる
+        nil
+      end
+    if parsed.nil? || parsed != json_program(prog)
       bad = Result.new(stdout: "", status: -1, exc: "HarnessMismatch")
       return [{ cruby: bad, spinel: bad, lean_cruby: bad, lean_spinel: bad }, verdict(:finding, "harness", "reparse"), src]
     end

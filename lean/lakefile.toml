@@ -1,5 +1,5 @@
 name = "spinel_sem"
-defaultTargets = ["SpinelSem", "SpinelSemRuby", "spinel-sem"]
+defaultTargets = ["SpinelSem", "SpinelSemRuby", "SpinelSemSpecs", "spinel-sem"]
 
 [[lean_lib]]
 name = "SpinelSem"
@@ -17,3 +17,8 @@ root = "SpinelRun"
 [[lean_lib]]
 name = "SpinelSemRuby"
 roots = ["SpinelSem.RubyExamples", "SpinelSem.BalasExamples", "SpinelSem.StringExamples", "SpinelSem.ObjectExamples", "SpinelSem.HeapExamples", "SpinelSem.YieldExamples", "SpinelSem.FloatExamples", "SpinelSem.BlockCtlExamples", "SpinelSem.ProcExamples", "SpinelSem.FloatModExamples", "SpinelSem.LogicExamples", "SpinelSem.RangeExamples", "SpinelSem.ReturnExamples", "SpinelSem.FloorCeilExamples", "SpinelSem.BlockReturnExamples", "SpinelSem.DoWhileExamples", "SpinelSem.Round15Examples", "SpinelSem.ProcReturnExamples", "SpinelSem.HashExamples", "SpinelSem.EnumExamples", "SpinelSem.FoldExamples", "SpinelSem.IndexExamples", "SpinelSem.ShowExamples"]
+
+# bin/balas add が作る、Ruby のファイルごとの定理（SpinelSem/Specs/<Module>.lean。段階22）
+[[lean_lib]]
+name = "SpinelSemSpecs"
+globs = ["SpinelSem.Specs.+"]

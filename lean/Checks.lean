@@ -22,6 +22,8 @@ import SpinelSem.EnumExamples
 import SpinelSem.FoldExamples
 import SpinelSem.IndexExamples
 import SpinelSem.ShowExamples
+import SpinelSem.SpecSupport
+import SpinelSem.Specs.Sieve
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -857,3 +859,6 @@ import SpinelSem.ShowExamples
 #print axioms SpinelSem.ShowEx.dump_rows_call
 #print axioms SpinelSem.ShowEx.rowsLines_eq
 #print axioms SpinelSem.ShowEx.show_table_rb_program
+#print axioms SpinelSem.Specs.Sieve.program_output
+#print axioms SpinelSem.RunResult.eq_of_parts
+#print axioms SpinelSem.program_output_of_run

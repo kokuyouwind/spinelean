@@ -16,46 +16,22 @@ ROOT = File.expand_path("..", __dir__)
 LEAN_SEM = File.join(ROOT, "lean", ".lake", "build", "bin", "spinel-sem")
 abort "#{LEAN_SEM} がありません（cd lean && lake build）" unless File.executable?(LEAN_SEM)
 
-# Ruby のファイル => Lean のモジュール名（lean/SpinelSem/FromRuby/<名前>.lean）
-TARGETS = {
-  "tests/programs/fib.rb" => "Fib",
-  "tests/programs/gcd.rb" => "Gcd",
-  "tests/programs/prime.rb" => "Prime",
-  "tests/programs/collatz.rb" => "Collatz",
-  "tests/programs/even_odd.rb" => "EvenOdd",
-  "tests/programs/fizzbuzz.rb" => "FizzBuzz",
-  "tests/programs/digits_str.rb" => "DigitsStr",
-  "tests/programs/palindrome.rb" => "Palindrome",
-  "tests/programs/fraction.rb" => "Frac",
-  "tests/programs/linked_list.rb" => "LinkedList",
-  "tests/programs/binary_search.rb" => "BinarySearch",
-  "tests/programs/insertion_sort.rb" => "InsertionSort",
-  "tests/programs/stack.rb" => "Stack",
-  "tests/programs/bag.rb" => "Bag",
-  "tests/programs/stats.rb" => "Stats",
-  "tests/programs/newton_sqrt.rb" => "NewtonSqrt",
-  "tests/programs/search_break.rb" => "SearchBreak",
-  "tests/programs/closure_counter.rb" => "ClosureCounter",
-  "tests/programs/angle.rb" => "Angle",
-  "tests/programs/calendar.rb" => "Calendar",
-  "tests/programs/grades.rb" => "Grades",
-  "tests/programs/early_return.rb" => "EarlyReturn",
-  "tests/programs/floor_ceil.rb" => "FloorCeil",
-  "tests/programs/block_return_search.rb" => "BlockReturnSearch",
-  "tests/programs/do_while.rb" => "DoWhile",
-  "tests/programs/float_round_digits15.rb" => "FloatRound15",
-  "tests/programs/proc_return_guard.rb" => "ProcReturnGuard",
-  "tests/programs/tally.rb" => "Tally",
-  "tests/programs/enum_stats.rb" => "EnumStats",
-  "tests/programs/fold_stats.rb" => "FoldStats",
-  "tests/programs/index_stats.rb" => "IndexStats",
-  "tests/programs/show_table.rb" => "ShowTable",
-}.freeze
+# Ruby のファイル => Lean のモジュール名（lean/SpinelSem/FromRuby/<名前>.lean）。一覧は harness/targets.txt（段階22 で移した）
+TARGETS = File.readlines(File.join(ROOT, "harness", "targets.txt"), chomp: true, encoding: "UTF-8")
+                .reject { _1.strip.empty? || _1.start_with?("#") }
+                .to_h { _1.split(/\s+/, 2) }.freeze
+
+# `ruby harness/ruby_to_lean.rb [--check] [path ...]` でパスを渡すと、そのファイルだけを扱う（bin/balas add が使う）
 
 check = ARGV.delete("--check")
 stale = []
+only = ARGV.map { File.expand_path(_1).delete_prefix("#{ROOT}/") }
+unknown = only - TARGETS.keys
+abort "ruby-to-lean: harness/targets.txt にないファイル: #{unknown.join(', ')}" unless unknown.empty?
 
 TARGETS.each do |rel, mod|
+  next unless only.empty? || only.include?(rel)
+
   json = JSON.generate(SpinelAst.program(File.read(File.join(ROOT, rel)), rel))
   src, err, st = Open3.capture3(LEAN_SEM, "lean-src", mod, rel, stdin_data: json)
   abort "ruby-to-lean: #{rel}: #{err}" unless st.success?

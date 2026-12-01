@@ -12,6 +12,7 @@ import SpinelSem.RubyM
     spinel-sem <cruby|spinel> [fuel] < program.json
     spinel-sem gen     # DSL の例から生成したプログラムを JSON で出す
     spinel-sem lean-src <Module> <path> < program.json   # AST を Lean のソースにする
+    spinel-sem lean-result <cruby|spinel> [fuel] < program.json   # 結果を Lean の `RunResult` の項で出す
 
 出力の約束（CRuby の振る舞いに合わせ、ハーネスが同じ方法で比較できるようにする）:
 - プログラムの stdout をそのまま stdout に出す
@@ -587,6 +588,28 @@ def main (args : List String) : IO UInt32 := do
     match Json.parse input >>= SpinelRun.decodeProgram >>= SpinelRun.programToLean modName srcPath with
     | .ok src => IO.print src; return 0
     | .error e => IO.eprintln s!"spinel-sem: cannot convert program: {e}"; return 4
+  -- `bin/balas spec` 用: 実行した結果を Lean の項（`RunResult`）として出す。証明のひな形の右辺にそのまま使う
+  if let "lean-result" :: rest := args then
+    let (mode, fuel) ← match rest with
+      | [m] => pure (m, 1000000)
+      | [m, f] => pure (m, f.toNat!)
+      | _ => IO.eprintln "usage: spinel-sem lean-result <cruby|spinel> [fuel] < program.json"; return 4
+    let mode ← match mode with
+      | "cruby" => pure IntMode.cruby
+      | "spinel" => pure IntMode.spinel
+      | m => IO.eprintln s!"unknown mode: {m}"; return 4
+    let input ← (← IO.getStdin).readToEnd
+    let prog ← match Json.parse input >>= SpinelRun.decodeProgram with
+      | .ok p => pure p
+      | .error e => IO.eprintln s!"spinel-sem: cannot read program: {e}"; return 4
+    let r := runProgram mode fuel prog
+    match r.error with
+    | none => IO.println s!"\{ stdout := {repr r.stdout}, error := none }"; return 0
+    | some (.exc cls msg) =>
+      IO.println s!"\{ stdout := {repr r.stdout}, error := some (.exc {repr cls} {repr msg}) }"; return 0
+    | some .outOfFuel => IO.eprintln "spinel-sem: out of fuel (LeanOutOfFuel)"; return 3
+    | some (.outOfModel why) => IO.eprintln s!"spinel-sem: {why} (LeanOutOfModel)"; return 3
+    | some _ => IO.eprintln "spinel-sem: control flow escaped (LeanOutOfModel)"; return 3
   let (mode, fuel) ← match args with
     | [m] => pure (m, 1000000)
     | [m, f] => pure (m, f.toNat!)
