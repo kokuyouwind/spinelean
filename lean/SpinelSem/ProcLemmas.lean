@@ -49,10 +49,11 @@ theorem table_proc_call {ms : Methods} {k : Nat} {p : Nat} {ps : List String} {b
     (hf : ms.find? procCallName = none) (hbt : blockTarget? ms procCallName = none)
     (hpt : procArgTarget? ms procCallName = none)
     (hh : st.heap[p]? = some (.proc false ps body env))
-    (hb : denote (table ms k) body c { st with env := bindParams env ps (yieldArgs ps ws st.heap) } = (.ok v, st2)) :
+    (hb : denote (table ms k) body c { st with env := bindParams env ps (yieldArgs ps ws st.heap) } = (.ok v, st2))
+    (hp : body.hasProcRet = false := by no_proc_ret) :
     table ms (k + 1) procCallName (.ref "Proc" p :: ws) c st = (.ok v, { st2 with env := st.env, frames := st.frames }) := by
   rw [table_succ]
-  simp [invokeO, hf, hbt, hpt, invokeProcO, hh, hb]
+  simp [invokeO, hf, hbt, hpt, invokeProcO, hh, hb, hp]
 
 /-- lambda の呼び出し（引数の数が合うとき）。 -/
 theorem table_lambda_call {ms : Methods} {k : Nat} {p : Nat} {ps : List String} {body : Expr} {env : Env}
@@ -60,10 +61,11 @@ theorem table_lambda_call {ms : Methods} {k : Nat} {p : Nat} {ps : List String} 
     (hf : ms.find? procCallName = none) (hbt : blockTarget? ms procCallName = none)
     (hpt : procArgTarget? ms procCallName = none)
     (hh : st.heap[p]? = some (.proc true ps body env)) (hl : ps.length = ws.length)
-    (hb : denote (table ms k) body c { st with env := bindParams env ps ws } = (.ok v, st2)) :
+    (hb : denote (table ms k) body c { st with env := bindParams env ps ws } = (.ok v, st2))
+    (hp : body.hasProcRet = false := by no_proc_ret) :
     table ms (k + 1) procCallName (.ref "Proc" p :: ws) c st = (.ok v, { st2 with env := st.env, frames := st.frames }) := by
   rw [table_succ]
-  simp [invokeO, hf, hbt, hpt, invokeProcO, hh, hb, hl]
+  simp [invokeO, hf, hbt, hpt, invokeProcO, hh, hb, hl, hp]
 
 /-- **`&blk` を受け取るメソッドの呼び出し**: Proc（か nil）`pv` を `&blk` の引数に入れて本体を実行する。 -/
 theorem table_procArg_call {ms : Methods} {k : Nat} {g b : String} {m : MethodDef} {pv : Value} {ws : List Value}
@@ -71,9 +73,10 @@ theorem table_procArg_call {ms : Methods} {k : Nat} {g b : String} {m : MethodDe
     (hf : ms.find? (procArgName g) = none) (hbt : blockTarget? ms (procArgName g) = none)
     (hpt : procArgTarget? ms (procArgName g) = some g) (hg : ms.find? g = some m) (hbp : m.blockParam = some b)
     (hok : procArgOk pv = true) (hl : m.params.length = ws.length)
-    (hb : denote (table ms k) m.body c { st with env := (b, pv) :: m.params.zip ws } = (.ok v, st2)) :
+    (hb : denote (table ms k) m.body c { st with env := (b, pv) :: m.params.zip ws } = (.ok v, st2))
+    (hp : m.body.hasProcRet = false := by no_proc_ret) :
     table ms (k + 1) (procArgName g) (pv :: ws) c st = (.ok v, { st2 with env := st.env, frames := st.frames }) := by
   rw [table_succ]
-  simp [invokeO, hf, hbt, hpt, invokeProcArgO, hg, hbp, hok, hl, hb]
+  simp [invokeO, hf, hbt, hpt, invokeProcArgO, hg, hbp, hok, hl, hb, hp]
 
 end SpinelSem

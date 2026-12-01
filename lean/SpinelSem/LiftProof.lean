@@ -153,7 +153,7 @@ theorem GenFn.call_evals (f : GenFn) (hwf : f.WF) (m : IntMode) (xs : List Int)
   obtain ⟨Nb, hNb⟩ := f.eval_body hwf m [f.codegen] hms k xs v hl hv st
   refine ⟨max Na Nb + 1, fun fuel hf => ?_⟩
   obtain ⟨j, rfl⟩ : ∃ j, fuel = j + 1 := ⟨fuel - 1, by omega⟩
-  simp only [eval, hNa j (by omega), invokeO, hms]
+  simp only [eval, hNa j (by omega), invokeO, hms, GenFn.codegen_noProcRet, SpinelSem.withHomeO_false]
   have hlen' : f.codegen.params.length = (xs.map Value.int).length := by
     simp [GenFn.codegen, hl]
   simp only [hlen', ↓reduceIte]

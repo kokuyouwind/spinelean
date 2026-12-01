@@ -112,7 +112,7 @@ theorem raises_call_args {fn : String} {args : List Expr} (h : ArgsRaiseRange ms
   exact ⟨msg, st', by simp only [eval, h], hout⟩
 
 theorem raises_call_body {fn : String} {md : MethodDef} {args : List Expr} {vs : List Value}
-    (hms : SpinelSem.Methods.find? ms fn = some md)
+    (hms : SpinelSem.Methods.find? ms fn = some md) (hmd : md.body.hasProcRet = false)
     (hargs : ∃ N, ∀ fuel, N ≤ fuel → evalArgs .spinel ms fuel args st = (.ok vs, st))
     (hlen : md.params.length = vs.length)
     (hbody : RaisesRange ms { st with env := md.params.zip vs } md.body) :
@@ -122,7 +122,7 @@ theorem raises_call_body {fn : String} {md : MethodDef} {args : List Expr} {vs :
   refine ⟨max Na N + 1, fun fuel hf => ?_⟩
   obtain ⟨j, rfl⟩ : ∃ j, fuel = j + 1 := ⟨fuel - 1, by omega⟩
   obtain ⟨msg, st', h, hout⟩ := hN j (by omega)
-  exact ⟨msg, st', by simp only [eval, hNa j (by omega), invokeO, hms, hlen, ↓reduceIte, h, catchRetO_exc], hout⟩
+  exact ⟨msg, st', by simp only [eval, hNa j (by omega), invokeO, hms, hmd, SpinelSem.withHomeO_false, hlen, ↓reduceIte, h, catchRetO_exc], hout⟩
 
 theorem raises_puts_args {args : List Expr} (h : ArgsRaiseRange ms st args) :
     RaisesRange ms st (.puts args) := by
@@ -159,6 +159,7 @@ end
 section
 variable (ms : Methods) (md : MethodDef) (fn : String)
   (hms : SpinelSem.Methods.find? ms fn = some md)
+  (hmd : md.body.hasProcRet = false)
   (cC cS : List Int → Option Int)
   (hagree : ∀ vs w, cS vs = some w → cC vs = some w)
   (hcallS : ∀ (vs : List Int) (v : Int), vs.length = md.params.length → cS vs = some v →
@@ -167,7 +168,7 @@ variable (ms : Methods) (md : MethodDef) (fn : String)
     ∀ st : St, RaisesRange ms { st with env := md.params.zip (vs.map Value.int) } md.body)
   (st : St) (ρ : Env)
 
-include hms hagree hcallS hcallR in
+include hms hmd hagree hcallS hcallR in
 mutual
 theorem GExpr.raise_toExpr :
     (e : GExpr) → (v : Int) →
@@ -194,12 +195,12 @@ theorem GExpr.raise_toExpr :
     | none => exact raises_binop_left (GExpr.raise_toExpr a va hxa hara hla ha hsa)
     | some va' =>
       obtain rfl := GExpr.den_agree hagree hsa ha
-      have Ea := GExpr.eval_toExpr .spinel ms md fn hms cS hcallS st ρ a va' hxa hara hsa
+      have Ea := GExpr.eval_toExpr .spinel ms md fn hms hmd cS hcallS st ρ a va' hxa hara hsa
       cases hsb : b.den .spinel cS ρ with
       | none => exact raises_binop_right Ea (GExpr.raise_toExpr b vb hxb harb hlb hb hsb)
       | some vb' =>
         obtain rfl := GExpr.den_agree hagree hsb hb
-        have Eb := GExpr.eval_toExpr .spinel ms md fn hms cS hcallS st ρ b vb' hxb harb hsb
+        have Eb := GExpr.eval_toExpr .spinel ms md fn hms hmd cS hcallS st ρ b vb' hxb harb hsb
         have hn := hs
         simp only [GExpr.den, bind, Option.bind, hsa, hsb] at hn
         exact raises_binop_op Ea Eb (by simp [evalBinOp, intBinOp, chkM_spinel_none hn])
@@ -218,12 +219,12 @@ theorem GExpr.raise_toExpr :
     | none => exact raises_binop_left (GExpr.raise_toExpr a va hxa hara hla ha hsa)
     | some va' =>
       obtain rfl := GExpr.den_agree hagree hsa ha
-      have Ea := GExpr.eval_toExpr .spinel ms md fn hms cS hcallS st ρ a va' hxa hara hsa
+      have Ea := GExpr.eval_toExpr .spinel ms md fn hms hmd cS hcallS st ρ a va' hxa hara hsa
       cases hsb : b.den .spinel cS ρ with
       | none => exact raises_binop_right Ea (GExpr.raise_toExpr b vb hxb harb hlb hb hsb)
       | some vb' =>
         obtain rfl := GExpr.den_agree hagree hsb hb
-        have Eb := GExpr.eval_toExpr .spinel ms md fn hms cS hcallS st ρ b vb' hxb harb hsb
+        have Eb := GExpr.eval_toExpr .spinel ms md fn hms hmd cS hcallS st ρ b vb' hxb harb hsb
         have hn := hs
         simp only [GExpr.den, bind, Option.bind, hsa, hsb, hb0, ↓reduceIte] at hn
         exact raises_binop_op Ea Eb (by simp [evalBinOp, intBinOp, hb0, chkM_spinel_none hn])
@@ -238,7 +239,7 @@ theorem GExpr.raise_toExpr :
     | none => exact raises_ite_cond (GCond.raise_toExpr c bc hxc harc hlc hcc hsc)
     | some bc' =>
       obtain rfl := GCond.den_agree hagree hsc hcc
-      have Ec := GCond.eval_toExpr .spinel ms md fn hms cS hcallS st ρ c bc' hxc harc hsc
+      have Ec := GCond.eval_toExpr .spinel ms md fn hms hmd cS hcallS st ρ c bc' hxc harc hsc
       have hn := hs
       simp only [GExpr.den, bind, Option.bind, hsc] at hn
       cases bc' with
@@ -265,12 +266,12 @@ theorem GExpr.raise_toExpr :
       obtain rfl := GArgs.den_agree hagree hss hvs
       have hn := hs
       simp only [GExpr.den, bind, Option.bind, hss] at hn
-      have hF := GArgs.eval_toExprs .spinel ms md fn hms cS hcallS st ρ as vs' hxs hars hss
+      have hF := GArgs.eval_toExprs .spinel ms md fn hms hmd cS hcallS st ρ as vs' hxs hars hss
       have hlen : vs'.length = md.params.length := by
         have h1 := Forall2.length_eq hF
         simp only [GArgs.toExprs_length, List.length_map] at h1
         rw [← h1]; exact har as.len (by simp [GExpr.arities])
-      exact raises_call_body hms (evalArgs_of_forall2 .spinel ms st hF) (by simp [hlen])
+      exact raises_call_body hms hmd (evalArgs_of_forall2 .spinel ms st hF) (by simp [hlen])
         (hcallR vs' v hlen hv hn st)
 
 theorem GCond.raise_toExpr :
@@ -294,7 +295,7 @@ theorem GCond.raise_toExpr :
     cases hsa : a.den .spinel cS ρ with
     | none => exact raises_binop_left (GExpr.raise_toExpr a va hxa hara hla ha hsa)
     | some va' =>
-      have Ea := GExpr.eval_toExpr .spinel ms md fn hms cS hcallS st ρ a va' hxa hara hsa
+      have Ea := GExpr.eval_toExpr .spinel ms md fn hms hmd cS hcallS st ρ a va' hxa hara hsa
       cases hsb : b.den .spinel cS ρ with
       | none => exact raises_binop_right Ea (GExpr.raise_toExpr b vb hxb harb hlb hb hsb)
       | some vb' => simp [GCond.den, hsa, hsb] at hs
@@ -320,7 +321,7 @@ theorem GArgs.raise_toExprs :
     cases hsa : a.den .spinel cS ρ with
     | none => exact raises_args_head (GExpr.raise_toExpr a v hxa hara hla hva hsa)
     | some v' =>
-      have Ea := GExpr.eval_toExpr .spinel ms md fn hms cS hcallS st ρ a v' hxa hara hsa
+      have Ea := GExpr.eval_toExpr .spinel ms md fn hms hmd cS hcallS st ρ a v' hxa hara hsa
       cases hss : as.den .spinel cS ρ with
       | none => exact raises_args_tail Ea (GArgs.raise_toExprs as vs' hxs hars hls hvs hss)
       | some _ => simp [GArgs.den, hsa, hss] at hs
@@ -337,7 +338,7 @@ theorem GenFn.raise_body (f : GenFn) (hwf : f.WF) (hlits : f.LitsInRange) (ms : 
   | 0, _, _, _, hc, _, _ => by simp [GenFn.denoteM] at hc
   | k + 1, vs, v, hl, hc, hs, st => by
     simp only [GenFn.denoteM] at hc hs
-    exact GExpr.raise_toExpr ms f.codegen f.name hms (f.denoteM .cruby k) (f.denoteM .spinel k)
+    exact GExpr.raise_toExpr ms f.codegen f.name hms f.codegen_noProcRet (f.denoteM .cruby k) (f.denoteM .spinel k)
       (fun _ _ h => f.denoteM_mono chkM_spinel_cruby k k (Nat.le_refl _) h)
       (fun vs' v' hl' hv' st' => f.eval_body hwf .spinel ms hms k vs' v' hl' hv' st')
       (fun vs' v' hl' hc' hs' st' => f.raise_body hwf hlits ms hms k vs' v' hl' hc' hs' st')
@@ -359,7 +360,7 @@ theorem GenFn.runProgram_raises (f : GenFn) (hwf : f.WF) (hlits : f.LitsInRange)
   have hargs := evalArgs_of_forall2 .spinel [f.codegen] st0 (lits_evals .spinel [f.codegen] st0 _ hin)
   have hbody := f.raise_body hwf hlits [f.codegen] hms k xs v hl hc hs st0
   have hcall : RaisesRange [f.codegen] st0 (.call f.name (xs.map Expr.int)) :=
-    raises_call_body hms hargs (by simp [GenFn.codegen, hl]) hbody
+    raises_call_body hms f.codegen_noProcRet hargs (by simp [GenFn.codegen, hl]) hbody
   obtain ⟨N, hN⟩ := raises_puts_args (raises_args_head (as := []) hcall)
   refine ⟨N, fun fuel hf => ?_⟩
   obtain ⟨msg, st', h, hout⟩ := hN fuel hf

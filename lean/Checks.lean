@@ -16,6 +16,7 @@ import SpinelSem.FloorCeilExamples
 import SpinelSem.BlockReturnExamples
 import SpinelSem.DoWhileExamples
 import SpinelSem.Round15Examples
+import SpinelSem.ProcReturnExamples
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -695,3 +696,23 @@ import SpinelSem.Round15Examples
 #print axioms SpinelSem.Round15Ex.round15_cruby_double_rounding
 #print axioms SpinelSem.Round15Ex.round15_spinel_out_of_model
 #print axioms SpinelSem.Round15Ex.float_round_digits15_rb_cruby
+-- 段階16: 作ったメソッドが動いている間の proc の return（docs/decisions/2026-12-01-proc-return-home.md）
+#print axioms SpinelSem.withHomeO_congr
+#print axioms SpinelSem.withHomeO_eventually
+#print axioms SpinelSem.conv_of_catchHomeO
+#print axioms SpinelSem.DSL.RecFn.codegen_noProcRet
+#print axioms SpinelSem.DSL.GenFn.codegen_noProcRet
+#print axioms SpinelSem.table_call_home
+#print axioms SpinelSem.table_call_home_ok
+#print axioms SpinelSem.table_call_home_retHome
+#print axioms SpinelSem.table_call_home_ret
+#print axioms SpinelSem.procRetErr_home
+#print axioms SpinelSem.table_proc_call_ret
+#print axioms SpinelSem.ProcReturnEx.check_call
+#print axioms SpinelSem.ProcReturnEx.checked_sum_call
+#print axioms SpinelSem.ProcReturnEx.found_call
+#print axioms SpinelSem.ProcReturnEx.run_check_found
+#print axioms SpinelSem.ProcReturnEx.first_square_at_least_spec
+#print axioms SpinelSem.ProcReturnEx.first_square_at_least_found
+#print axioms SpinelSem.ProcReturnEx.first_square_at_least_missing
+#print axioms SpinelSem.ProcReturnEx.proc_return_guard_rb_program

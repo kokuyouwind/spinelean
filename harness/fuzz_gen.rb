@@ -72,6 +72,12 @@
 #   （外の Integer の変数への代入・複合代入と puts、ときどき `next if c` / `break if c`）。数を減らす文を本体の先頭に置くので、
 #   next でも必ず終わる。w が 0 でも本体は1回実行される
 #
+# 段階16（docs/decisions/2026-12-01-proc-return-home.md）で、段階15の後にさらに次を足す（3割くらい。足さないプログラムは段階15までと同じ）:
+#
+# - proc を受け取って呼ぶメソッド `def hN(f, x) v = f.call(x); (v + 1) end` と、proc の return を使うメソッド
+#   `def rN(p0) q = proc { |y| return (e) if c; e }; v0 = q.call(e); v1 = hN(q, e); e end`、その呼び出し `puts(rN(e))`。
+#   q の return は、q を作った rN の呼び出しから戻る（hN の中で呼んでも hN を通り抜ける）
+
 # プログラムは小さな AST（配列）で持ち、shrink もこの AST の上で行う。
 # Ruby ソースへの変換は `render`。全部の部分式を括弧で囲み、優先順位に頼らない。
 
@@ -146,6 +152,7 @@ module Fuzz
       stmts << [:puts, expr(:int, @max_depth, { methods:, scope: })] unless stmts.any? { !%i[assign push].include?(_1[0]) }
       extend_stage14(methods, klass, scope, stmts) if @ext_rng
       extend_stage15(methods, scope, stmts) if @ext_rng
+      extend_stage16(methods, scope, stmts) if @ext_rng
       { methods:, klass:, stmts: }
     end
 
@@ -195,6 +202,30 @@ module Fuzz
       w = fresh("w")
       stmts << [:assign, w, [:bin, "%", expr(:int, @max_depth - 1, ctx), [:int, 4]]]
       stmts << [:dowhile, w, chance(0.5), block_body(ctx, w)]
+    end
+
+    # 段階16: 作ったメソッドが動いている間の proc の return（3割くらい）
+    def extend_stage16(methods, scope, stmts)
+      return unless @ext_rng.rand < 0.3
+      # 式の中から呼ぶメソッドには hN・rN を入れない（hN は proc を受け取る）
+      ctx = { methods: methods.dup, scope: }
+      h = "h#{methods.size}"
+      methods << { name: h, params: %w[f x], ret: :int, rec: false,
+                   body: [[:assign, "v", [:pcall, "f", [[:var, "x"]]]], [:bin, "+", [:var, "v"], [:int, 1]]] }
+      name = "r#{methods.size}"
+      mscope = { "p0" => :int }
+      mctx = { methods: ctx[:methods], scope: mscope }
+      y = pfresh("y")
+      inner = mctx.merge(scope: mscope.merge(y => :int))
+      pbody = [[:ret, expr(:bool, @max_depth - 1, inner), expr(:int, @max_depth - 1, inner)], expr(:int, @max_depth - 1, inner)]
+      body = [[:assign, "q", [:proc, false, [y], pbody]],
+              [:assign, "v0", [:pcall, "q", [expr(:int, @max_depth - 1, mctx)]]]]
+      mscope["v0"] = :int
+      body << [:assign, "v1", [:call, h, [[:var, "q"], expr(:int, @max_depth - 1, mctx)]]]
+      mscope["v1"] = :int
+      body << expr(:int, @max_depth - 1, mctx)
+      methods << { name:, params: ["p0"], ret: :int, rec: false, body: }
+      stmts << [:puts, [:call, name, [expr(:int, @max_depth - 1, ctx)]]]
     end
 
     private

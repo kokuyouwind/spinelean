@@ -79,4 +79,60 @@ theorem GenFn.programMany_noWhile (f : GenFn) (calls : List (List Int)) :
   intro xs _
   simp [Function.comp, TopStmt.hasWhile, Expr.hasWhile, Expr.hasWhileList, hasWhileList_map_int]
 
+/-! ## DSL から生成したメソッドは、`return` を含む proc を書かない（段階16）
+
+本体に `return` を含む proc を書いたメソッドだけが、呼び出しの印を置く（`withHomeO`）。生成したメソッドは置かないので、
+呼び出しは段階15 までと同じ。 -/
+
+mutual
+theorem IExpr.toExpr_noProcRet {r : Expr} (hr : r.hasProcRet = false) :
+    (e : IExpr) → (e.toExpr r).hasProcRet = false
+  | .lit _ | .var _ => rfl
+  | .add a b | .sub a b | .mul a b => by
+    simp [IExpr.toExpr, Expr.hasProcRet, a.toExpr_noProcRet hr, b.toExpr_noProcRet hr]
+  | .ite c t e => by
+    simp [IExpr.toExpr, Expr.hasProcRet, c.toExpr_noProcRet hr, t.toExpr_noProcRet hr, e.toExpr_noProcRet hr]
+  | .recur => hr
+
+theorem BExpr.toExpr_noProcRet {r : Expr} (hr : r.hasProcRet = false) :
+    (c : BExpr) → (c.toExpr r).hasProcRet = false
+  | .lt a b | .le a b | .eq a b => by
+    simp [BExpr.toExpr, Expr.hasProcRet, a.toExpr_noProcRet hr, b.toExpr_noProcRet hr]
+end
+
+theorem hasProcRetList_map_nil (as : List IExpr) :
+    Expr.hasProcRetList (as.map (·.toExpr .nil)) = false := by
+  induction as with
+  | nil => rfl
+  | cons a as ih => simp [Expr.hasProcRetList, ih, a.toExpr_noProcRet (r := .nil) rfl]
+
+theorem RecFn.codegen_noProcRet (f : RecFn) : f.codegen.body.hasProcRet = false := by
+  have hr : f.recCall.hasProcRet = false := by
+    simp [RecFn.recCall, Expr.hasProcRet, Expr.hasProcRetList, hasProcRetList_map_nil]
+  have hb := f.base.toExpr_noProcRet (r := .nil) rfl
+  have hs := f.step.toExpr_noProcRet hr
+  simp [RecFn.codegen, Expr.hasProcRet, hb, hs]
+
+mutual
+theorem GExpr.toExpr_noProcRet (fn : String) : (e : GExpr) → (e.toExpr fn).hasProcRet = false
+  | .lit _ | .var _ => rfl
+  | .add a b | .sub a b | .mul a b | .div a b | .mod a b => by
+    simp [GExpr.toExpr, Expr.hasProcRet, a.toExpr_noProcRet fn, b.toExpr_noProcRet fn]
+  | .ite c t e => by
+    simp [GExpr.toExpr, Expr.hasProcRet, c.toExpr_noProcRet fn, t.toExpr_noProcRet fn, e.toExpr_noProcRet fn]
+  | .call as => by simp [GExpr.toExpr, Expr.hasProcRet, as.toExprs_noProcRet fn]
+
+theorem GCond.toExpr_noProcRet (fn : String) : (c : GCond) → (c.toExpr fn).hasProcRet = false
+  | .lt a b | .le a b | .eq a b => by
+    simp [GCond.toExpr, Expr.hasProcRet, a.toExpr_noProcRet fn, b.toExpr_noProcRet fn]
+
+theorem GArgs.toExprs_noProcRet (fn : String) : (as : GArgs) → Expr.hasProcRetList (as.toExprs fn) = false
+  | .nil => rfl
+  | .cons a as => by
+    simp [GArgs.toExprs, Expr.hasProcRetList, a.toExpr_noProcRet fn, as.toExprs_noProcRet fn]
+end
+
+theorem GenFn.codegen_noProcRet (f : GenFn) : f.codegen.body.hasProcRet = false :=
+  f.body.toExpr_noProcRet f.name
+
 end SpinelSem.DSL

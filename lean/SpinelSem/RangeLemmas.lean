@@ -110,10 +110,11 @@ theorem each_range_inv {blk : List Value → St → Outcome Value} {a b : Int} {
 theorem table_call_pure' {ms : Methods} {k : Nat} {f : String} {m : MethodDef} {vs : List Value} {c : Ctx}
     {st : St} {v : Value} (hf : ms.find? f = some m) (hl : m.params.length = vs.length)
     (hb : ∃ st2, denote (table ms k) m.body c { st with env := m.params.zip vs } = (.ok v, st2) ∧
-      st2.out = st.out ∧ st2.heap = st.heap) :
+      st2.out = st.out ∧ st2.heap = st.heap)
+    (hp : m.body.hasProcRet = false := by no_proc_ret) :
     table ms (k + 1) f vs c st = (.ok v, st) := by
   obtain ⟨st2, h, ho, hh⟩ := hb
-  exact table_call_pure st2 hf hl h ho hh
+  exact table_call_pure st2 hf hl h ho hh hp
 
 attribute [rubym] rangeM_run dispatch_range evalSend_range_include patsMatch_int_range_incl patsMatch_int_range_excl
 
