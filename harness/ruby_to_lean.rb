@@ -38,6 +38,7 @@ TARGETS = {
   "tests/programs/closure_counter.rb" => "ClosureCounter",
   "tests/programs/angle.rb" => "Angle",
   "tests/programs/calendar.rb" => "Calendar",
+  "tests/programs/grades.rb" => "Grades",
 }.freeze
 
 check = ARGV.delete("--check")

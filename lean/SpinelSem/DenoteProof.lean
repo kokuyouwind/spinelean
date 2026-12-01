@@ -196,6 +196,15 @@ theorem eval_binop (op : BinOp) (a b : Expr) :
   · rfl
   · simp only [bindO_ok]; rcases eval mode ms F b st1 bk with ⟨_ | _, _⟩ <;> rfl
 
+theorem eval_range (a b : Expr) (x : Bool) :
+    eval mode ms (F + 1) (.range a b x) st bk =
+      bindO (eval mode ms F a st bk) (fun va st1 =>
+        bindO (eval mode ms F b st1 bk) (fun vb st2 => liftE st2 (evalRange x va vb))) := by
+  simp only [eval]
+  rcases eval mode ms F a st bk with ⟨_ | _, st1⟩
+  · rfl
+  · simp only [bindO_ok]; rcases eval mode ms F b st1 bk with ⟨_ | _, _⟩ <;> rfl
+
 theorem eval_ite (c t e : Expr) :
     eval mode ms (F + 1) (.ite c t e) st bk =
       bindO (eval mode ms F c st bk) (fun vc st1 => eval mode ms F (if vc.truthy then t else e) st1 bk) := by
@@ -800,6 +809,8 @@ theorem blockSendO_congr {blk blk' : List Value → St → Outcome Value} {n n' 
   · exact catchBrkO_congr (blockLoop_congr hb n n' 0 st hn) (fun _ _ _ => rfl) h
   · exact catchBrkO_congr (blockLoop_congr hb n n' 0 st hn) (fun _ _ _ => rfl) h
   · exact catchBrkO_congr (blockLoop_congr hb n n' 0 st hn) (fun _ _ _ => rfl) h
+  · exact catchBrkO_congr (blockLoop_congr hb n n' 0 st hn) (fun _ _ _ => rfl) h
+  · exact catchBrkO_congr (blockLoop_congr hb n n' 0 st hn) (fun _ _ _ => rfl) h
   · rfl
 
 theorem blockLoop_eventually' {blk : List Value → St → Outcome Value} {BLK : Nat → List Value → St → Outcome Value}
@@ -817,6 +828,8 @@ theorem blockSendO_eventually {blk : List Value → St → Outcome Value} {BLK :
     Eventually (fun F => blockSendO (BLK F) F v f vs st = blockSendO blk n v f vs st) := by
   unfold blockSendO at h ⊢
   split
+  · exact catchBrkO_eventually (fun hc => blockLoop_eventually' hb hc) h
+  · exact catchBrkO_eventually (fun hc => blockLoop_eventually' hb hc) h
   · exact catchBrkO_eventually (fun hc => blockLoop_eventually' hb hc) h
   · exact catchBrkO_eventually (fun hc => blockLoop_eventually' hb hc) h
   · exact catchBrkO_eventually (fun hc => blockLoop_eventually' hb hc) h
@@ -945,7 +958,7 @@ theorem blockDispatchO_congr {inv inv' : String → List Value → St → Outcom
       · simp [hf]
       · simp only [hf, ite_false] at h ⊢
         exact callBlockO_congr (hi _ _ _) h
-  | int _ | bool _ | nil | str _ | float _ => exact blockSendO_congr hb hn h
+  | int _ | bool _ | nil | str _ | float _ | range _ _ _ => exact blockSendO_congr hb hn h
 
 theorem blockDispatchO_eventually {inv : String → List Value → St → Outcome Value}
     {I : Nat → String → List Value → St → Outcome Value} {blk : Blk} {BLK : Nat → Blk} {n : Nat}
@@ -972,7 +985,7 @@ theorem blockDispatchO_eventually {inv : String → List Value → St → Outcom
       · exact Eventually.of fun _ => by simp only [hf, ite_true]
       · simp only [hf, ite_false] at h ⊢
         exact callBlockO_eventually (hi _ _ _) h
-  | int _ | bool _ | nil | str _ | float _ => exact blockSendO_eventually hb h
+  | int _ | bool _ | nil | str _ | float _ | range _ _ _ => exact blockSendO_eventually hb h
 
 theorem whileLoop_succ (cond body : RubyM Value) (c : Ctx) (i : Nat) (st : St) :
     whileLoop cond body c (i + 1) st =
@@ -1085,6 +1098,9 @@ theorem eval_succ : ∀ F,
       | binop op x y =>
         rw [eval_binop] at h ⊢; rw [eval_binop]
         exact bindO_congr (ih x st b b' hb) (fun _ s1 _ hk => bindO_congr (ih y s1 b b' hb) (fun _ _ _ _ => rfl) hk) h
+      | range x y ex =>
+        rw [eval_range] at h ⊢; rw [eval_range]
+        exact bindO_congr (ih x st b b' hb) (fun _ s1 _ hk => bindO_congr (ih y s1 b b' hb) (fun _ _ _ _ => rfl) hk) h
       | ite c t e =>
         rw [eval_ite] at h ⊢; rw [eval_ite]
         exact bindO_congr (ih c st b b' hb) (fun _ s1 _ hk => ih _ s1 b b' hb hk) h
@@ -1167,6 +1183,10 @@ theorem denote_binop (op : BinOp) (a b : Expr) :
     denote call (.binop op a b) c st =
       bindO (denote call a c st) (fun va st1 =>
         bindO (denote call b c st1) (fun vb st2 => liftE st2 (evalBinOp c.mode op va vb))) := rfl
+theorem denote_range (a b : Expr) (x : Bool) :
+    denote call (.range a b x) c st =
+      bindO (denote call a c st) (fun va st1 =>
+        bindO (denote call b c st1) (fun vb st2 => liftE st2 (evalRange x va vb))) := rfl
 theorem denote_ite (cnd t e : Expr) :
     denote call (.ite cnd t e) c st =
       bindO (denote call cnd c st) (fun vc st1 => denote call (if vc.truthy then t else e) c st1) := by
@@ -1407,6 +1427,10 @@ theorem denote_of_eval_aux : ∀ F,
         rw [eval_binop] at h ⊢; rw [denote_binop]
         exact bindO_congr (ih x st b bd k j (by omega) (by omega) hb)
           (fun _ s1 _ hc => bindO_congr (ih y s1 b bd k j (by omega) (by omega) hb) (fun _ _ _ _ => rfl) hc) h
+      | range x y ex =>
+        rw [eval_range] at h ⊢; rw [denote_range]
+        exact bindO_congr (ih x st b bd k j (by omega) (by omega) hb)
+          (fun _ s1 _ hc => bindO_congr (ih y s1 b bd k j (by omega) (by omega) hb) (fun _ _ _ _ => rfl) hc) h
       | ite cnd t e =>
         rw [eval_ite] at h ⊢; rw [denote_ite]
         exact bindO_congr (ih cnd st b bd k j (by omega) (by omega) hb)
@@ -1613,6 +1637,13 @@ theorem eval_of_denote_open
     rw [denote_binop] at h ⊢
     refine Eventually.shift ?_
     simp only [eval_binop]
+    exact bindO_eventually (eval_of_denote_open hcall x bd _ hB.shift st)
+      (fun _ s1 _ hc => bindO_eventually (eval_of_denote_open hcall y bd _ hB.shift s1)
+        (fun _ _ _ _ => Eventually.of fun _ => rfl) hc) h
+  | .range x y ex, bd, B, hB, st, h => by
+    rw [denote_range] at h ⊢
+    refine Eventually.shift ?_
+    simp only [eval_range]
     exact bindO_eventually (eval_of_denote_open hcall x bd _ hB.shift st)
       (fun _ s1 _ hc => bindO_eventually (eval_of_denote_open hcall y bd _ hB.shift s1)
         (fun _ _ _ _ => Eventually.of fun _ => rfl) hc) h

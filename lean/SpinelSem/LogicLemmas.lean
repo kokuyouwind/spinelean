@@ -73,13 +73,13 @@ theorem patsMatch_nil (v : Value) : patsMatch m v [] = .ok false := rfl
 /-- Integer の値を Integer のリテラルと照合する（リテラルはモードの範囲に収まる）。 -/
 theorem patsMatch_int_int {n : Int} (h : Fits m n) (x : Int) (ps : List CasePat) :
     patsMatch m (.int x) (.int n :: ps) = if n = x then .ok true else patsMatch m (.int x) ps := by
-  simp only [patsMatch, CasePat.eval, evalLit_of_fits h, evalBinOp_eq, truthy_bool]
+  simp only [patsMatch, CasePat.eval, evalLit_of_fits h, caseEq, evalBinOp_eq, truthy_bool]
   by_cases hx : n = x <;> simp [hx]
 
 /-- String の値を String のリテラルと照合する（リテラルは ASCII）。 -/
 theorem patsMatch_str_str {s : String} (h : isAscii s = true) (t : String) (ps : List CasePat) :
     patsMatch m (.str t) (.str s :: ps) = if s = t then .ok true else patsMatch m (.str t) ps := by
-  simp only [patsMatch, CasePat.eval, evalStr_of_ascii h, evalBinOp_eq_str, truthy_bool]
+  simp only [patsMatch, CasePat.eval, evalStr_of_ascii h, caseEq, evalBinOp_eq_str, truthy_bool]
   by_cases hx : s = t <;> simp [hx]
 
 /-- `&&`・`||` の後ろの続きを、if の両方の枝に入れる。 -/

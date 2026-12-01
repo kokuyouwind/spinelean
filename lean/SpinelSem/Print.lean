@@ -21,10 +21,13 @@ def rubyStrBody (s : String) : String :=
       "\\x" ++ String.ofList (if h.length < 2 then '0' :: h else h)
     else String.singleton c
 
-/-- `when` のパターン（段階10）。 -/
+def intToRuby (n : Int) : String := if n < 0 then s!"({n})" else toString n
+
+/-- `when` のパターン（段階10。範囲は段階11）。 -/
 def CasePat.toRuby : CasePat → String
-  | .int n => if n < 0 then s!"({n})" else toString n
+  | .int n => intToRuby n
   | .str s => s!"\"{rubyStrBody s}\""
+  | .range lo hi x => s!"{intToRuby lo}{if x then "..." else ".."}{intToRuby hi}"
 
 partial def Expr.toRuby : Expr → String
   | .int n => if n < 0 then s!"({n})" else toString n
@@ -71,6 +74,7 @@ partial def Expr.toRuby : Expr → String
     let whens := (arms.zip bodies).map fun (ps, b) => s!" when {", ".intercalate (ps.map CasePat.toRuby)} then {b.toRuby}"
     let els := (bodies.drop arms.length).head?.map (fun e => s!" else {e.toRuby}") |>.getD ""
     s!"(case {sub.toRuby}{String.join whens}{els} end)"
+  | .range a b x => s!"({a.toRuby}{if x then "..." else ".."}{b.toRuby})"
 where
   /-- 式展開の部分。リテラルはそのまま、それ以外は `#{...}` で囲む。 -/
   interpPart : Expr → String

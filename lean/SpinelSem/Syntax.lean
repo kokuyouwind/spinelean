@@ -18,6 +18,8 @@ initialize の外でのインスタンス変数の代入）、Array（リテラ�
 Proc にとらえられる変数（ヒープのセルに置くローカル変数）を足した。
 段階10（docs/decisions/2026-12-01-logic-case.md）で `&&`・`||`・`!`（短絡評価と truthy の判定）と、
 リテラルを並べた `case/when` を足した（複合代入 `x += e` などは `harness/ast.rb` が `x = x + e` の形にして読む）。
+段階11（docs/decisions/2026-12-01-range-until.md）で Integer の Range（`a..b`・`a...b`）と `case` の範囲のパターンを足した
+（`until` は `harness/ast.rb` が `while !c` の形にして読む）。
 
 Ruby の演算子はすべてメソッド呼び出しだが、このサブセットでは組み込みの二項演算として扱う
 （ユーザーが Integer#+ などを再定義することはサブセットに含めない）。
@@ -45,6 +47,8 @@ def BinOp.ofName? : String → Option BinOp
 inductive CasePat where
   | int : Int → CasePat
   | str : String → CasePat
+  /-- Integer のリテラルを両端にした範囲 `lo..hi`（`excl = true` なら `lo...hi`）。`pat === v` は `Range#===`（`cover?`）。段階11 -/
+  | range : Int → Int → Bool → CasePat
   deriving Repr, DecidableEq, Inhabited
 
 /-- 式。Ruby では文も式なので、`seq` で並べる。 -/
@@ -132,6 +136,9 @@ inductive Expr where
   when ごとの本体のあとに else の本体を1つ足した並び（else がなければ nil）。s を1回だけ評価し、
   上の when から順にパターンを `pat === v` で調べ、最初に合った when の本体を評価する。どれも合わなければ else の本体 -/
   | caseWhen : Expr → List (List CasePat) → List Expr → Expr
+  /-- 範囲 `lo..hi`（`excl = true` なら `lo...hi`）。lo、hi の順に評価する。両端が Integer の Range だけを扱う。段階11
+  （docs/decisions/2026-12-01-range-until.md） -/
+  | range : Expr → Expr → Bool → Expr
   deriving Repr, Inhabited
 
 /-- トップレベルで定義するメソッド。 -/

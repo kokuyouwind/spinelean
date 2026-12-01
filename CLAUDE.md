@@ -65,6 +65,8 @@
 │   ├── SpinelSem/FloatModExamples.lean # 段階9: % と round(n) を使うプログラムの定理（角度の正規化・n 桁表示）
 │   ├── SpinelSem/LogicLemmas.lean   # 段階10: &&・||・!・case/when の仕様の証明の補題
 │   ├── SpinelSem/LogicExamples.lean # 段階10: &&・||・!・case/when・+= を使うプログラムの定理（暦の計算・母音の数）
+│   ├── SpinelSem/RangeLemmas.lean   # 段階11: Range・範囲のパターン・until の仕様の証明の補題
+│   ├── SpinelSem/RangeExamples.lean # 段階11: Range・範囲の case・until・修飾子を使うプログラムの定理（成績・範囲の和・桁数）
 │   ├── SpinelSem/NoWhile.lean   # DSL から生成したプログラムは while を含まない
 │   └── Checks.lean          # #print axioms を流す対象の定理一覧
 ├── harness/                 # Ruby: Prism → JSON、CRuby/Spinel/Lean の実行と比較、ランダム差分テスト（縮小を含む）

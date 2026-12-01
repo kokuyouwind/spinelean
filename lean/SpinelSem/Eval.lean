@@ -34,6 +34,9 @@ inductive Value where
   /-- 倍精度の浮動小数点数（段階6）。IEEE 754 binary64 の論理モデル `Float.Model`（Lean のコア。`@[extern]` を使わない）。
   NaN は1つにまとめてある（Ruby から NaN のビット列は観測できない）（docs/decisions/2026-11-30-float.md） -/
   | float : Float.Model → Value
+  /-- Integer を両端にした Range `lo..hi`（`excl = true` なら `lo...hi`）（段階11）。Range は不変で、同一性を見る操作も
+  入れていないので、ヒープに置かずに値として扱う（docs/decisions/2026-12-01-range-until.md） -/
+  | range : Int → Int → Bool → Value
   deriving Repr, Inhabited
 
 mutual
@@ -46,6 +49,7 @@ def Value.beq : Value → Value → Bool
   | .obj c fs, .obj d gs => c == d && Value.beqFields fs gs
   | .ref c a, .ref d b => c == d && a == b
   | .float a, .float b => decide (a = b)
+  | .range a b x, .range c d y => a == c && b == d && x == y
   | _, _ => false
 
 def Value.beqFields : List (String × Value) → List (String × Value) → Bool
@@ -63,13 +67,15 @@ theorem Value.beq_iff : ∀ a b : Value, Value.beq a b = true ↔ a = b
   | .obj c fs, .obj d gs => by simp [Value.beq, Value.beqFields_iff fs gs]
   | .ref c a, .ref d b => by simp [Value.beq]
   | .float a, .float b => by simp [Value.beq]
-  | .int _, .bool _ | .int _, .nil | .int _, .str _ | .int _, .obj _ _ | .int _, .ref _ _ | .int _, .float _
-  | .bool _, .int _ | .bool _, .nil | .bool _, .str _ | .bool _, .obj _ _ | .bool _, .ref _ _ | .bool _, .float _
-  | .nil, .int _ | .nil, .bool _ | .nil, .str _ | .nil, .obj _ _ | .nil, .ref _ _ | .nil, .float _
-  | .str _, .int _ | .str _, .bool _ | .str _, .nil | .str _, .obj _ _ | .str _, .ref _ _ | .str _, .float _
-  | .obj _ _, .int _ | .obj _ _, .bool _ | .obj _ _, .nil | .obj _ _, .str _ | .obj _ _, .ref _ _ | .obj _ _, .float _
-  | .ref _ _, .int _ | .ref _ _, .bool _ | .ref _ _, .nil | .ref _ _, .str _ | .ref _ _, .obj _ _ | .ref _ _, .float _
-  | .float _, .int _ | .float _, .bool _ | .float _, .nil | .float _, .str _ | .float _, .obj _ _ | .float _, .ref _ _ => by
+  | .range a b x, .range c d y => by simp [Value.beq, and_assoc]
+  | .int _, .bool _ | .int _, .nil | .int _, .str _ | .int _, .obj _ _ | .int _, .ref _ _ | .int _, .float _ | .int _, .range _ _ _
+  | .bool _, .int _ | .bool _, .nil | .bool _, .str _ | .bool _, .obj _ _ | .bool _, .ref _ _ | .bool _, .float _ | .bool _, .range _ _ _
+  | .nil, .int _ | .nil, .bool _ | .nil, .str _ | .nil, .obj _ _ | .nil, .ref _ _ | .nil, .float _ | .nil, .range _ _ _
+  | .str _, .int _ | .str _, .bool _ | .str _, .nil | .str _, .obj _ _ | .str _, .ref _ _ | .str _, .float _ | .str _, .range _ _ _
+  | .obj _ _, .int _ | .obj _ _, .bool _ | .obj _ _, .nil | .obj _ _, .str _ | .obj _ _, .ref _ _ | .obj _ _, .float _ | .obj _ _, .range _ _ _
+  | .ref _ _, .int _ | .ref _ _, .bool _ | .ref _ _, .nil | .ref _ _, .str _ | .ref _ _, .obj _ _ | .ref _ _, .float _ | .ref _ _, .range _ _ _
+  | .float _, .int _ | .float _, .bool _ | .float _, .nil | .float _, .str _ | .float _, .obj _ _ | .float _, .ref _ _ | .float _, .range _ _ _
+  | .range _ _ _, .int _ | .range _ _ _, .bool _ | .range _ _ _, .nil | .range _ _ _, .str _ | .range _ _ _, .obj _ _ | .range _ _ _, .ref _ _ | .range _ _ _, .float _ => by
     simp [Value.beq]
 
 theorem Value.beqFields_iff : ∀ fs gs : List (String × Value), Value.beqFields fs gs = true ↔ fs = gs
@@ -93,6 +99,7 @@ def Value.isObj : Value → Bool
 @[simp] theorem Value.isObj_obj (c : String) (fs : List (String × Value)) : (Value.obj c fs).isObj = true := rfl
 @[simp] theorem Value.isObj_ref (c : String) (a : Nat) : (Value.ref c a).isObj = true := rfl
 @[simp] theorem Value.isObj_float (f : Float.Model) : (Value.float f).isObj = false := rfl
+@[simp] theorem Value.isObj_range (a b : Int) (x : Bool) : (Value.range a b x).isObj = false := rfl
 
 /-- `puts` と式展開が使う文字列（Ruby の `to_s`）。 -/
 def Value.toS : Value → String
@@ -106,6 +113,8 @@ def Value.toS : Value → String
   | .ref _ _ => ""
   -- 往復できる最短の10進表記（段階6。`floatToS`）
   | .float f => floatToS f
+  -- `1..5`・`1...5`（段階11。Range#to_s は両端の to_s を `..` か `...` でつなぐ）
+  | .range a b x => toString a ++ (if x then "..." else "..") ++ toString b
 
 /-- `puts` が1行として出す文字列。Ruby の `puts` は、文字列が改行で終わっていれば改行を足さないので、
 最後の改行を落としておく（`St.stdout` が行ごとに改行を足す）。 -/
@@ -133,6 +142,7 @@ def Value.className : Value → String
   | .obj c _ => c
   | .ref c _ => c
   | .float _ => "Float"
+  | .range _ _ _ => "Range"
 
 /-- 評価の失敗。
 - `exc`: Ruby の例外（クラス名とメッセージ）
@@ -392,6 +402,22 @@ def strIndex (s : String) (i : Int) : Value :=
   let j : Int := if i < 0 then i + cs.length else i
   if 0 ≤ j ∧ j < cs.length then .str (String.singleton (cs.getD j.toNat 'a')) else .nil
 
+/-! ## Range（段階11。docs/decisions/2026-12-01-range-until.md） -/
+
+/-- `lo..hi`（`excl` なら `lo...hi`）を作る。両端が Integer のものだけを扱う（`1..nil`・`1.0..2`・`"a".."z"` などは
+Ruby では作れても意味論の対象外）。 -/
+def evalRange (excl : Bool) : Value → Value → Except Error Value
+  | .int a, .int b => .ok (.range a b excl)
+  | _, _ => .error (.outOfModel "a range whose ends are not both Integer")
+
+/-- `Range#cover?`（`include?`・`member?`・`===` も Integer の Range では同じ）。Integer と Float は正確に比べる
+（`lo <=> v` と `v <=> hi`。NaN は false）。数でない値は `<=>` が nil なので false（2026-12-01 に CRuby と Spinel で確認）。
+ユーザー定義のクラスのオブジェクトは `coerce` を定義できるので意味論の対象外。 -/
+def rangeCover (lo hi : Int) (excl : Bool) : Value → Except Error Bool
+  | .int n => .ok (decide (lo ≤ n) && (if excl then decide (n < hi) else decide (n ≤ hi)))
+  | .float f => .ok (ordLe (cmpIntFloat lo f) && (if excl then ordGt (cmpIntFloat hi f) else ordGe (cmpIntFloat hi f)))
+  | v => if v.isObj then .error (.outOfModel "Range#cover? with an object") else .ok false
+
 /-- レシーバつきの組み込みメソッド（段階2。段階6で Float のものを足した）。これ以外の組（`nil.to_s`、`String#*`、`s[i, n]` など）は
 Ruby では定義されていても意味論の対象外にする（推測で埋めない。docs/decisions/2026-11-30-string.md）。 -/
 def evalSend (mode : IntMode) : Value → String → List Value → Except Error Value
@@ -408,6 +434,13 @@ def evalSend (mode : IntMode) : Value → String → List Value → Except Error
   | .float f, "ceil", [] => floatToInt mode .ceil f
   | .float f, "round", [] => floatToInt mode .round f
   | .float f, "round", [.int nd] => floatRoundN mode f nd
+  -- 段階11（docs/decisions/2026-12-01-range-until.md）
+  | .range a b x, "include?", [v] => (rangeCover a b x v).map .bool
+  | .range a b x, "member?", [v] => (rangeCover a b x v).map .bool
+  | .range a b x, "cover?", [v] => (rangeCover a b x v).map .bool
+  | .range a b x, "===", [v] => (rangeCover a b x v).map .bool
+  | .range a _ _, "first", [] => .ok (.int a)
+  | .range _ b _, "last", [] => .ok (.int b)
   | v, f, vs => .error (.outOfModel s!"{v.className}#{f} with {vs.length} argument(s) is not in the semantics")
 
 abbrev Env := List (String × Value)
@@ -666,6 +699,7 @@ def cellRead (h : Heap) : Value → Value
 @[simp] theorem cellRead_str (h : Heap) (s : String) : cellRead h (.str s) = .str s := rfl
 @[simp] theorem cellRead_obj (h : Heap) (c : String) (fs : List (String × Value)) : cellRead h (.obj c fs) = .obj c fs := rfl
 @[simp] theorem cellRead_float (h : Heap) (f : Float.Model) : cellRead h (.float f) = .float f := rfl
+@[simp] theorem cellRead_range (h : Heap) (a b : Int) (x : Bool) : cellRead h (.range a b x) = .range a b x := rfl
 
 /-- `cvar x` の結果。 -/
 def cvarO (st : St) (x : String) : Outcome Value := (.ok (cellRead st.heap (st.env.lookup x)), st)
@@ -945,6 +979,10 @@ def arrNext (a : Nat) (i : Nat) (st : St) : Option Value :=
 /-- `n.times` の `i` 回目。 -/
 def timesNext (n : Int) (i : Nat) (_ : St) : Option Value := if (i : Int) < n then some (.int i) else none
 
+/-- Range `a..b`（`x` なら `a...b`）の `i` 回目（段階11）。 -/
+def rangeNext (a b : Int) (x : Bool) (i : Nat) (_ : St) : Option Value :=
+  if (if x then a + i < b else a + i ≤ b) then some (.int (a + i)) else none
+
 /-- 繰り返しの結果 `x` が正常なら `k` に続け、ブロックの `break v` なら値 v で終える（段階7）。 -/
 def catchBrkO (x : Outcome α) (k : α → St → Outcome Value) : Outcome Value :=
   match x with
@@ -965,13 +1003,18 @@ def catchBrkO (x : Outcome α) (k : α → St → Outcome Value) : Outcome Value
 /-- ブロックつきの組み込みメソッド（段階4）。`bound` は繰り返しの上限（尽きたら fuel 切れ）。
 - `ary.each { |x| ... }`: 要素ごとにブロックを呼び、`ary` を返す
 - `ary.map { |x| ... }`: ブロックの値を集めた新しい配列を返す
-- `n.times { |i| ... }`: 0 から n - 1 までブロックを呼び、`n` を返す -/
+- `n.times { |i| ... }`: 0 から n - 1 までブロックを呼び、`n` を返す
+- `(a..b).each { |i| ... }`・`(a..b).map { |i| ... }`（段階11） -/
 def blockSendO (blk : List Value → St → Outcome Value) (bound : Nat) (v : Value) (f : String) (vs : List Value)
     (st : St) : Outcome Value :=
   match v, f, vs with
   | .ref "Array" a, "each", [] => catchBrkO (blockLoop blk (arrNext a) 0 bound st) (fun _ st' => (.ok v, st'))
   | .ref "Array" a, "map", [] => catchBrkO (blockLoop blk (arrNext a) 0 bound st) (fun ws st' => allocO "Array" (.arr ws) st')
   | .int n, "times", [] => catchBrkO (blockLoop blk (timesNext n) 0 bound st) (fun _ st' => (.ok v, st'))
+  -- 段階11: `(a..b).each { |i| ... }` は a から b まで（`a...b` なら b の手前まで）ブロックを呼び、Range を返す。`map` は値を集めた配列
+  | .range a b x, "each", [] => catchBrkO (blockLoop blk (rangeNext a b x) 0 bound st) (fun _ st' => (.ok v, st'))
+  | .range a b x, "map", [] =>
+    catchBrkO (blockLoop blk (rangeNext a b x) 0 bound st) (fun ws st' => allocO "Array" (.arr ws) st')
   | v, f, vs => (.error (.outOfModel s!"{v.className}#{f} with a block and {vs.length} argument(s) is not in the semantics"), st)
 
 /-! ## yield（段階5。docs/decisions/2026-11-30-yield.md）
@@ -1053,19 +1096,31 @@ def procDispatchO (inv : String → List Value → St → Outcome Value) (v : Va
 
 /-! ## case/when（段階10。docs/decisions/2026-12-01-logic-case.md） -/
 
-/-- `when` のパターン（リテラル）の値。 -/
+/-- `when` のパターン（リテラル）の値。範囲（段階11）の両端は Integer のリテラルと同じく、Spinel モードで int64 の外なら
+意味論の対象外。 -/
 def CasePat.eval (mode : IntMode) : CasePat → Except Error Value
   | .int n => evalLit mode n
   | .str s => evalStr s
+  | .range lo hi x =>
+    match evalLit mode lo, evalLit mode hi with
+    | .error e, _ => .error e
+    | _, .error e => .error e
+    | .ok _, .ok _ => .ok (.range lo hi x)
 
-/-- パターンを左から順に評価し、`pat === v`（リテラルでは `pat == v`）を調べる。どれかが合えば true。 -/
+/-- `pat === v`。Integer と String のリテラルは `==` の別名（段階10）、Range は `Range#===`（`cover?`。段階11）。 -/
+def caseEq (mode : IntMode) (pv v : Value) : Except Error Value :=
+  match pv with
+  | .range a b x => (rangeCover a b x v).map .bool
+  | _ => evalBinOp mode .eq pv v
+
+/-- パターンを左から順に評価し、`pat === v`（`caseEq`）を調べる。どれかが合えば true。 -/
 def patsMatch (mode : IntMode) (v : Value) : List CasePat → Except Error Bool
   | [] => .ok false
   | p :: ps =>
     match p.eval mode with
     | .error e => .error e
     | .ok pv =>
-      match evalBinOp mode .eq pv v with
+      match caseEq mode pv v with
       | .error e => .error e
       | .ok r => if r.truthy then .ok true else patsMatch mode v ps
 
@@ -1240,6 +1295,13 @@ def eval (mode : IntMode) (ms : Methods) : Nat → Expr → St → (blk : Option
     match eval mode ms fuel sub st blk with
     | (.ok v, st1) => caseO (caseSelect mode v arms) (fun i s => eval mode ms fuel (pickBody bodies i) s blk) st1
     | r => r
+  | fuel + 1, .range lo hi x, st, blk =>
+    match eval mode ms fuel lo st blk with
+    | (.ok va, st1) =>
+      match eval mode ms fuel hi st1 blk with
+      | (.ok vb, st2) => liftE st2 (evalRange x va vb)
+      | r => r
+    | r => r
 
 /-- 引数を左から順に評価する。 -/
 def evalArgs (mode : IntMode) (ms : Methods) : Nat → List Expr → St → (blk : Option Blk := none) → Outcome (List Value)
@@ -1332,6 +1394,7 @@ def Expr.hasIvarSet : Expr → Bool
   | .andOp a b | .orOp a b => a.hasIvarSet || b.hasIvarSet
   | .notOp e => e.hasIvarSet
   | .caseWhen sub _ bodies => sub.hasIvarSet || Expr.hasIvarSetList bodies
+  | .range a b _ => a.hasIvarSet || b.hasIvarSet
 
 def Expr.hasIvarSetList : List Expr → Bool
   | [] => false
@@ -1405,6 +1468,7 @@ def Expr.hasWhile : Expr → Bool
   | .andOp a b | .orOp a b => a.hasWhile || b.hasWhile
   | .notOp e => e.hasWhile
   | .caseWhen sub _ bodies => sub.hasWhile || Expr.hasWhileList bodies
+  | .range a b _ => a.hasWhile || b.hasWhile
 
 def Expr.hasWhileList : List Expr → Bool
   | [] => false
