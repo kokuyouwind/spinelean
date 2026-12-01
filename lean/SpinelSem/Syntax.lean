@@ -146,6 +146,10 @@ inductive Expr where
   /-- `return e`（`return` だけなら `e = nil`）: いまのメソッドを値 e で終える。段階12（docs/decisions/2026-12-01-return.md）。
   `yield` で呼ばれるブロックと proc の本体の中では意味論の対象外、lambda の本体の中では lambda の値になる -/
   | ret : Expr → Expr
+  /-- Hash を作る式（段階17。docs/decisions/2026-12-01-hash.md）。並びは `d :: k₁ :: v₁ :: k₂ :: v₂ :: ...` で、`d` は既定値。
+  `{k₁ => v₁, ...}` は `d = nil`、`Hash.new` は `[nil]`、`Hash.new(d)` は `[d]`。左から評価し、新しい Hash をヒープに置く。
+  キーは Integer と String だけを扱う -/
+  | hash : List Expr → Expr
   deriving Repr, Inhabited
 
 /-- トップレベルで定義するメソッド。 -/

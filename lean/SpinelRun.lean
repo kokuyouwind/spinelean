@@ -90,6 +90,7 @@ partial def decodeExpr (j : Json) : Except String Expr := do
   | "ivar_set" => pure (.ivarSet (← str j "name") (← decodeExpr (← field j "value")))
   | "new" => pure (.new (← str j "class") (← (← arr j "args").toList.mapM decodeExpr))
   | "array" => pure (.arr (← (← arr j "elems").toList.mapM decodeExpr))
+  | "hash" => pure (.hash (← (← arr j "elems").toList.mapM decodeExpr))
   | "send_block" =>
     pure (.sendBlock (← decodeExpr (← field j "recv")) (← str j "name") (← (← arr j "args").toList.mapM decodeExpr)
       (← (← arr j "params").toList.mapM (·.getStr?)) (← (← arr j "locals").toList.mapM (·.getStr?))
@@ -183,6 +184,7 @@ partial def encodeExpr : Expr → Json
   | .ivarSet x e => Json.mkObj [("t", "ivar_set"), ("name", x), ("value", encodeExpr e)]
   | .new c args => Json.mkObj [("t", "new"), ("class", c), ("args", Json.arr (args.map encodeExpr).toArray)]
   | .arr es => Json.mkObj [("t", "array"), ("elems", Json.arr (es.map encodeExpr).toArray)]
+  | .hash es => Json.mkObj [("t", "hash"), ("elems", Json.arr (es.map encodeExpr).toArray)]
   | .sendBlock r f args ps ls body => Json.mkObj [("t", "send_block"), ("recv", encodeExpr r), ("name", f),
       ("args", Json.arr (args.map encodeExpr).toArray), ("params", Json.arr (ps.map Json.str).toArray),
       ("locals", Json.arr (ls.map Json.str).toArray), ("body", encodeExpr body)]
@@ -270,6 +272,7 @@ partial def exprToLean : Expr → String
   | .ivarSet x e => s!"(.ivarSet {leanStr x} {exprToLean e})"
   | .new c args => s!"(.new {leanStr c} [{", ".intercalate (args.map exprToLean)}])"
   | .arr es => s!"(.arr [{", ".intercalate (es.map exprToLean)}])"
+  | .hash es => s!"(.hash [{", ".intercalate (es.map exprToLean)}])"
   | .sendBlock r f args ps ls body =>
     s!"(.sendBlock {exprToLean r} {leanStr f} [{", ".intercalate (args.map exprToLean)}] [{", ".intercalate (ps.map leanStr)}] [{", ".intercalate (ls.map leanStr)}] {exprToLean body})"
   | .yield args => s!"(.yield [{", ".intercalate (args.map exprToLean)}])"
@@ -337,6 +340,7 @@ partial def exprCode (lv : Nat) : Expr → Except String String
   | .ivarSet x e => do pure s!"ivarSet {leanStr x} {← liftCode lv e}"
   | .new c args => do pure s!"newObj call {leanStr c} {← argsCode lv args}"
   | .arr es => do pure s!"arrLit {← argsCode lv es}"
+  | .hash es => do pure s!"hashLit {← argsCode lv es}"
   | .sendBlock r f args ps ls body => do
     pure s!"sendBlock call {← liftCode lv r} {leanStr f} {← argsCode lv args} (blockM [{", ".intercalate (ps.map leanStr)}] [{", ".intercalate (ls.map leanStr)}] (do\n{← blockCode (lv + 1) body}{indent lv}))"
   | .yield args => do pure s!"yieldM {← argsCode lv args}"

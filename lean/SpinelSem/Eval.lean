@@ -249,6 +249,7 @@ def objEqOutOfModel : Except Error Value :=
 def objEq : Value → Value → Except Error Bool
   | .ref c a, .ref d b =>
     if c = "Array" ∧ d = "Array" ∧ a ≠ b then .error (.outOfModel "== between different arrays compares elements, which the semantics does not model")
+    else if c = "Hash" ∧ d = "Hash" ∧ a ≠ b then .error (.outOfModel "== between different hashes compares entries, which the semantics does not model")
     else .ok (decide (a = b))
   | _, _ => .error (.outOfModel "== between objects compares identity, which the semantics does not model")
 
@@ -311,6 +312,8 @@ def evalBinOp (mode : IntMode) (op : BinOp) : Value → Value → Except Error V
       | .str a => strBinOp op a w
       -- 配列は `+`・`-`・`*` などを持つが、段階4に入れていない
       | .ref "Array" _ => .error (.outOfModel s!"Array#{op.name} is not in the semantics")
+      -- Hash は `<`・`<=` など（部分集合の比較）を持つが、段階17に入れていない
+      | .ref "Hash" _ => .error (.outOfModel s!"Hash#{op.name} is not in the semantics")
       | .int _ =>
         match op with
         | .lt | .le | .gt | .ge =>
@@ -653,6 +656,9 @@ inductive HeapObj where
   /-- メソッド（か lambda）の呼び出しの印（段階16。docs/decisions/2026-12-01-proc-return-home.md）。本体に `return` を含む proc を
   書いたメソッドを呼ぶたびに1つ置き、番地を呼び出しの印にする（番地は置くたびに新しいので、呼び出しごとに違う） -/
   | home : HeapObj
+  /-- Hash（段階17。docs/decisions/2026-12-01-hash.md）: 挿入した順のキーと値の組、既定値（`Hash.new(d)` の d。ふつうは nil）、
+  いま動いている `each` の数（Ruby の `iter_lev`。0 でなければ新しいキーを足すと RuntimeError） -/
+  | hash : List (Value × Value) → Value → Nat → HeapObj
   deriving Repr, Inhabited
 
 /-- ヒープ。番地はリストの位置で、置いたものは消さない（GC は観測できない）。 -/
@@ -739,6 +745,94 @@ def arraySendO (a : Nat) (f : String) (vs : List Value) (st : St) : Outcome Valu
       | some v => (.ok v, st.setHeap a (.arr xs.dropLast))
       | none => (.ok .nil, st)
     | f, vs => (.error (.outOfModel s!"Array#{f} with {vs.length} argument(s) is not in the semantics"), st)
+
+/-! ## Hash（段階17。docs/decisions/2026-12-01-hash.md）
+
+キーは Integer と String だけを扱う（`hashKeyOk`）。どちらも Ruby の `eql?` と `hash` が値で決まるので、キーの比較は値の等しさでよい。
+組は挿入した順に並べ、すでにあるキーへの代入は位置を変えない（Ruby の Hash と同じ）。 -/
+
+/-- 番地 `a` の Hash の中身（組、既定値、動いている `each` の数）。 -/
+def hashGet (h : Heap) (a : Nat) : Option (List (Value × Value) × Value × Nat) :=
+  match h[a]? with
+  | some (.hash es d n) => some (es, d, n)
+  | _ => none
+
+/-- 意味論が扱う Hash のキー: Integer と String。 -/
+def hashKeyOk : Value → Bool
+  | .int _ => true
+  | .str _ => true
+  | _ => false
+
+/-- `h[k] = v` の後の組: キーがあれば値だけを置き換え（位置は変えない）、なければ末尾に足す。 -/
+def hashInsert (es : List (Value × Value)) (k v : Value) : List (Value × Value) :=
+  if (es.lookup k).isSome then es.map (fun p => if p.1 = k then (k, v) else p) else es ++ [(k, v)]
+
+/-- `h.delete(k)` の後の組。 -/
+def hashErase (es : List (Value × Value)) (k : Value) : List (Value × Value) := es.filter (fun p => p.1 ≠ k)
+
+/-- Hash リテラルの並び `k₁ :: v₁ :: ...` を組にする（長さが奇数なら none。`harness/ast.rb` は作らない）。 -/
+def hashPairs : List Value → Option (List (Value × Value))
+  | [] => some []
+  | k :: v :: r => (hashPairs r).map ((k, v) :: ·)
+  | [_] => none
+
+/-- Hash を作る（`Expr.hash` の値。並びは既定値、キー、値、キー、値…）。同じキーが2回あれば後の値（Ruby と同じ）。 -/
+def hashLitO (vs : List Value) (st : St) : Outcome Value :=
+  match vs with
+  | d :: kvs =>
+    match hashPairs kvs with
+    | some ps =>
+      if ps.all (fun p => hashKeyOk p.1) then
+        allocO "Hash" (.hash (ps.foldl (fun es p => hashInsert es p.1 p.2) []) d 0) st
+      else (.error (.outOfModel "a Hash key other than Integer or String"), st)
+    | none => (.error danglingError, st)
+  | [] => (.error danglingError, st)
+
+/-- KeyError のメッセージに出すキー（`inspect`）。 -/
+def hashKeyInspect : Value → String
+  | .str s => "\"" ++ s ++ "\""
+  | v => v.toS
+
+/-- `each` の間に新しいキーを足したとき（CRuby も Spinel も同じ。2026-12-01 に確認）。 -/
+def hashIterAddError : Error := .exc "RuntimeError" "can't add a new key into hash during iteration"
+
+/-- Hash のメソッド（段階17: `[]`・`[]=`・`size`・`length`・`empty?`・`key?`・`has_key?`・`include?`・`member?`・`fetch`・
+`delete`・`keys`・`values`）。キーが Integer と String でないものや、これ以外の組は意味論の対象外。
+`each` の間の `delete` も対象外（Ruby は消した組を飛ばしながら続けるが、意味論は位置で数えているため）。 -/
+def hashSendO (a : Nat) (f : String) (vs : List Value) (st : St) : Outcome Value :=
+  match hashGet st.heap a with
+  | none => (.error danglingError, st)
+  | some (es, d, n) =>
+    let badKey : Outcome Value := (.error (.outOfModel "a Hash key other than Integer or String"), st)
+    match f, vs with
+    | "[]", [k] => if hashKeyOk k then (.ok ((es.lookup k).getD d), st) else badKey
+    | "[]=", [k, v] =>
+      if hashKeyOk k then
+        if n ≠ 0 ∧ (es.lookup k).isNone then (.error hashIterAddError, st)
+        else (.ok v, st.setHeap a (.hash (hashInsert es k v) d n))
+      else badKey
+    | "size", [] => (.ok (.int es.length), st)
+    | "length", [] => (.ok (.int es.length), st)
+    | "empty?", [] => (.ok (.bool es.isEmpty), st)
+    | "key?", [k] => if hashKeyOk k then (.ok (.bool (es.lookup k).isSome), st) else badKey
+    | "has_key?", [k] => if hashKeyOk k then (.ok (.bool (es.lookup k).isSome), st) else badKey
+    | "include?", [k] => if hashKeyOk k then (.ok (.bool (es.lookup k).isSome), st) else badKey
+    | "member?", [k] => if hashKeyOk k then (.ok (.bool (es.lookup k).isSome), st) else badKey
+    | "fetch", [k] =>
+      if hashKeyOk k then
+        match es.lookup k with
+        | some v => (.ok v, st)
+        | none => (.error (.exc "KeyError" s!"key not found: {hashKeyInspect k}"), st)
+      else badKey
+    | "fetch", [k, dv] => if hashKeyOk k then (.ok ((es.lookup k).getD dv), st) else badKey
+    | "delete", [k] =>
+      if hashKeyOk k then
+        if n ≠ 0 then (.error (.outOfModel "Hash#delete during each"), st)
+        else (.ok ((es.lookup k).getD .nil), st.setHeap a (.hash (hashErase es k) d n))
+      else badKey
+    | "keys", [] => allocO "Array" (.arr (es.map (·.1))) st
+    | "values", [] => allocO "Array" (.arr (es.map (·.2))) st
+    | f, vs => (.error (.outOfModel s!"Hash#{f} with {vs.length} argument(s) is not in the semantics"), st)
 
 /-- `@x = v` の結果。いまのオブジェクトがヒープにあればヒープを書き換える（段階4。どのメソッドの中でもよい）。
 値オブジェクトなら initialize の中だけ（段階3）。 -/
@@ -964,7 +1058,7 @@ def Expr.hasRet : Expr → Bool
   | .assign _ e | .neg e | .ivarSet _ e | .next e | .brk e | .cassign _ e | .notOp e => e.hasRet
   | .binop _ a b | .seq a b | .whileLoop a b | .doWhile a b | .andOp a b | .orOp a b | .range a b _ => a.hasRet || b.hasRet
   | .ite c t e => c.hasRet || t.hasRet || e.hasRet
-  | .call _ args | .puts args | .interp args | .new _ args | .arr args | .yield args => Expr.hasRetList args
+  | .call _ args | .puts args | .interp args | .new _ args | .arr args | .yield args | .hash args => Expr.hasRetList args
   | .send r _ args => r.hasRet || Expr.hasRetList args
   | .sendBlock r _ args _ _ body => r.hasRet || Expr.hasRetList args || body.hasRet
   | .callBlock _ args _ _ body => Expr.hasRetList args || body.hasRet
@@ -988,7 +1082,7 @@ def Expr.hasProcRet : Expr → Bool
   | .binop _ a b | .seq a b | .whileLoop a b | .doWhile a b | .andOp a b | .orOp a b | .range a b _ =>
     a.hasProcRet || b.hasProcRet
   | .ite c t e => c.hasProcRet || t.hasProcRet || e.hasProcRet
-  | .call _ args | .puts args | .interp args | .new _ args | .arr args | .yield args => Expr.hasProcRetList args
+  | .call _ args | .puts args | .interp args | .new _ args | .arr args | .yield args | .hash args => Expr.hasProcRetList args
   | .send r _ args => r.hasProcRet || Expr.hasProcRetList args
   | .sendBlock r _ args _ _ body => r.hasProcRet || Expr.hasProcRetList args || body.hasProcRet
   | .callBlock _ args _ _ body => Expr.hasProcRetList args || body.hasProcRet
@@ -1179,6 +1273,7 @@ def dispatchO (mode : IntMode) (inv : String → List Value → St → Outcome V
     else if f = "initialize" then (.error initPrivate, st) else inv (methodKey c f) (v :: vs) st
   | .ref c a =>
     if c = "Array" then arraySendO a f vs st
+    else if c = "Hash" then hashSendO a f vs st
     else if c = "Proc" then
       -- Proc のメソッドは `call` だけ（段階8）
       if f = "call" then inv procCallName (v :: vs) st
@@ -1225,10 +1320,11 @@ def interpO (vs : List Value) (st : St) : Outcome Value :=
 ブロックの引数とブロックの中だけの変数（`ls`、Prism が決める）は、本体の後で呼び出し前の状態に戻す。 -/
 
 /-- ブロックを1回呼ぶ。引数を束縛して本体 `run` を実行し、ブロックの中だけの変数を戻す。
-引数が2つ以上のブロックは、配列の分解（`|a, b|`）が絡むので意味論の対象外。
+引数が2つ以上のブロックは、配列の分解（`|a, b|`）が絡むので意味論の対象外。ただし Hash の `each` が渡すキーと値の2つを
+引数2つのブロックで受けるものは扱う（段階17）。
 本体の `next v` は値 v で本体を終え、`break v` は変数を戻してから外（`blockSendO`）に伝える（段階7）。 -/
 def blockO (ps ls : List String) (run : St → Outcome Value) (ws : List Value) (st : St) : Outcome Value :=
-  if ps.length ≤ 1 then
+  if ps.length ≤ 1 ∧ ws.length ≤ 1 ∨ ps.length = 2 ∧ ws.length = 2 then
     handleO (run { st with env := bindParams st.env ps ws })
       (fun v st' => (.ok v, { st' with env := restoreVars st.env ls st'.env }))
       (fun v st' => (.error (.brk v), { st' with env := restoreVars st.env ls st'.env }))
@@ -1274,6 +1370,34 @@ def catchBrkO (x : Outcome α) (k : α → St → Outcome Value) : Outcome Value
 @[simp] theorem catchBrkO_outOfModel (m : String) (s : St) (k : α → St → Outcome Value) :
     catchBrkO (.error (.outOfModel m), s) k = (.error (.outOfModel m), s) := rfl
 
+/-- Hash の `each` の `i` 回目（段階17）: いまの `i` 番目の組のキーと値をブロックに渡す（値の書き換えは後の回に見える）。
+`each` の間はキーを足せず（RuntimeError）、消せない（対象外）ので、組の数は変わらない。 -/
+def hashEntry? (a : Nat) (ws : List Value) (st : St) : Option (Value × Value) :=
+  match ws, hashGet st.heap a with
+  | [.int i], some (es, _, _) => es[i.toNat]?
+  | _, _ => none
+
+def hashEntryBlk (blk : List Value → St → Outcome Value) (a : Nat) (ws : List Value) (st : St) : Outcome Value :=
+  match hashEntry? a ws st with
+  | some (k, v) => blk [k, v] st
+  | none => (.error danglingError, st)
+
+/-- 番地 `a` の Hash の動いている `each` の数を `f` で変える。 -/
+def hashIterSet (f : Nat → Nat) (a : Nat) (st : St) : St :=
+  match st.heap[a]? with
+  | some (.hash es d n) => st.setHeap a (.hash es d (f n))
+  | _ => st
+
+/-- `h.each { |k, v| ... }`（段階17）: 組ごとにキーと値をブロックに渡し、`h` を返す。始める前に `each` の数を1つ増やし、
+終わったら（`break`・例外・`return` で抜けても）1つ減らす（Ruby の `hash_foreach_ensure` と同じ）。 -/
+def hashEachO (blk : List Value → St → Outcome Value) (bound : Nat) (v : Value) (a : Nat) (st : St) : Outcome Value :=
+  match hashGet st.heap a with
+  | none => (.error danglingError, st)
+  | some (es, _, _) =>
+    let x := catchBrkO (blockLoop (hashEntryBlk blk a) (timesNext es.length) 0 bound (hashIterSet (· + 1) a st))
+      (fun _ st' => (.ok v, st'))
+    (x.1, hashIterSet (· - 1) a x.2)
+
 /-- ブロックつきの組み込みメソッド（段階4）。`bound` は繰り返しの上限（尽きたら fuel 切れ）。
 - `ary.each { |x| ... }`: 要素ごとにブロックを呼び、`ary` を返す
 - `ary.map { |x| ... }`: ブロックの値を集めた新しい配列を返す
@@ -1289,6 +1413,9 @@ def blockSendO (blk : List Value → St → Outcome Value) (bound : Nat) (v : Va
   | .range a b x, "each", [] => catchBrkO (blockLoop blk (rangeNext a b x) 0 bound st) (fun _ st' => (.ok v, st'))
   | .range a b x, "map", [] =>
     catchBrkO (blockLoop blk (rangeNext a b x) 0 bound st) (fun ws st' => allocO "Array" (.arr ws) st')
+  -- 段階17: `h.each { |k, v| ... }`・`h.each_pair { |k, v| ... }`
+  | .ref "Hash" a, "each", [] => hashEachO blk bound v a st
+  | .ref "Hash" a, "each_pair", [] => hashEachO blk bound v a st
   | v, f, vs => (.error (.outOfModel s!"{v.className}#{f} with a block and {vs.length} argument(s) is not in the semantics"), st)
 
 /-! ## yield（段階5。docs/decisions/2026-11-30-yield.md）
@@ -1354,7 +1481,7 @@ def blockDispatchO (inv : String → List Value → St → Outcome Value) (built
   match v with
   | .obj c _ => if f = "initialize" then (.error initPrivate, st) else callBlockO (inv (blockName (methodKey c f)) (v :: vs)) st
   | .ref c _ =>
-    if c = "Array" then blockSendO builtin bound v f vs st
+    if c = "Array" ∨ c = "Hash" then blockSendO builtin bound v f vs st
     else if f = "initialize" then (.error initPrivate, st) else callBlockO (inv (blockName (methodKey c f)) (v :: vs)) st
   | _ => blockSendO builtin bound v f vs st
 
@@ -1365,7 +1492,7 @@ def procDispatchO (inv : String → List Value → St → Outcome Value) (v : Va
   match v with
   | .obj c _ => if f = "initialize" then (.error initPrivate, st) else inv (procArgName (methodKey c f)) (pv :: v :: vs) st
   | .ref c _ =>
-    if c = "Array" ∨ c = "Proc" then (.error (.outOfModel s!"passing a Proc with & to {c}#{f}"), st)
+    if c = "Array" ∨ c = "Proc" ∨ c = "Hash" then (.error (.outOfModel s!"passing a Proc with & to {c}#{f}"), st)
     else if f = "initialize" then (.error initPrivate, st) else inv (procArgName (methodKey c f)) (pv :: v :: vs) st
   | _ => (.error (.outOfModel s!"passing a Proc with & to {v.className}#{f}"), st)
 
@@ -1504,6 +1631,10 @@ def eval (mode : IntMode) (ms : Methods) : Nat → Expr → St → (blk : Option
   | fuel + 1, .arr es, st, blk =>
     match evalArgs mode ms fuel es st blk with
     | (.ok vs, st1) => allocO "Array" (.arr vs) st1
+    | (.error e, st1) => (.error e, st1)
+  | fuel + 1, .hash es, st, blk =>
+    match evalArgs mode ms fuel es st blk with
+    | (.ok vs, st1) => hashLitO vs st1
     | (.error e, st1) => (.error e, st1)
   | fuel + 1, .sendBlock r f args ps ls body, st, blk =>
     match eval mode ms fuel r st blk with
@@ -1667,7 +1798,7 @@ def Expr.hasIvarSet : Expr → Bool
   | .assign _ e | .neg e => e.hasIvarSet
   | .binop _ a b | .seq a b | .whileLoop a b | .doWhile a b => a.hasIvarSet || b.hasIvarSet
   | .ite c t e => c.hasIvarSet || t.hasIvarSet || e.hasIvarSet
-  | .call _ args | .puts args | .interp args | .new _ args | .arr args | .yield args => Expr.hasIvarSetList args
+  | .call _ args | .puts args | .interp args | .new _ args | .arr args | .yield args | .hash args => Expr.hasIvarSetList args
   | .send r _ args => r.hasIvarSet || Expr.hasIvarSetList args
   | .sendBlock r _ args _ _ body => r.hasIvarSet || Expr.hasIvarSetList args || body.hasIvarSet
   | .blockGiven => false
@@ -1738,7 +1869,7 @@ def Expr.hasWhile : Expr → Bool
   | .assign _ e | .neg e | .ivarSet _ e => e.hasWhile
   | .binop _ a b | .seq a b => a.hasWhile || b.hasWhile
   | .ite c t e => c.hasWhile || t.hasWhile || e.hasWhile
-  | .call _ args | .puts args | .interp args | .new _ args | .arr args | .yield args => Expr.hasWhileList args
+  | .call _ args | .puts args | .interp args | .new _ args | .arr args | .yield args | .hash args => Expr.hasWhileList args
   | .send r _ args => r.hasWhile || Expr.hasWhileList args
   | .whileLoop _ _ | .doWhile _ _ => true
   -- ブロックつきの繰り返し（each など）も、Spinel の Bignum への昇格では while と同じに扱う（段階4）

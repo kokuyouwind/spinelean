@@ -23,11 +23,13 @@ theorem dispatch_array (call : Callee) (a : Nat) (f : String) (vs : List Value) 
     dispatch call (.ref "Array" a) f vs c st = arraySendO a f vs st := by
   simp [dispatch, dispatchO]
 
-/-- ヒープに置いたオブジェクト（配列でない）への呼び出しは、クラスのメソッド `C#f` をレシーバを1つ目の引数にして呼ぶ。 -/
+/-- ヒープに置いたオブジェクト（配列でない）への呼び出しは、クラスのメソッド `C#f` をレシーバを1つ目の引数にして呼ぶ。
+段階17 で Hash でないことを、具体的なクラス名なら自動で示す既定の引数 `hh` として足した。 -/
 theorem dispatch_ref (call : Callee) {cls : String} (a : Nat) {f : String} (hc : (cls = "Array") = False)
-    (hp : (cls = "Proc") = False) (hf : (f = "initialize") = False) (vs : List Value) :
+    (hp : (cls = "Proc") = False) (hf : (f = "initialize") = False) (vs : List Value)
+    (hh : (cls = "Hash") = False := by simp) :
     dispatch call (.ref cls a) f vs c st = call (methodKey cls f) (.ref cls a :: vs) c st := by
-  simp [dispatch, dispatchO, hc, hp, hf]
+  simp [dispatch, dispatchO, hc, hp, hf, hh]
 
 theorem arr_size_run {a : Nat} {ys : List Value} {hp : Heap} (hh : st.heap = hp) (h : arrGet hp a = some ys) :
     arraySendO a "size" [] st = (.ok (.int ys.length), st) := by
