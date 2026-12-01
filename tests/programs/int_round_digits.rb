@@ -1,0 +1,27 @@
+# 段階14: Integer#floor・ceil・round・truncate の桁数つき（docs/decisions/2026-12-01-block-return.md）
+puts 1234.floor(-2)
+puts 1250.floor(-2)
+puts -1234.floor(-2)
+puts 1234.floor(2)
+puts 1234.truncate(-2)
+puts -1234.truncate(-2)
+puts -1234.ceil(-2)
+puts 1234.ceil(-2)
+puts 15.round(-1)
+puts 25.round(-1)
+puts -25.round(-1)
+puts 1249.round(-2)
+puts 5.floor(-1)
+puts 1234.floor(-10)
+puts -1234.floor(-10)
+puts 1234.ceil(-18)
+puts 1234.floor(0)
+puts 1234.floor
+puts 1234.ceil
+puts 1234.round
+puts 1234.truncate
+puts 9223372036854775807.floor(-1)
+puts 9223372036854775807.truncate(-3)
+puts -9223372036854775807.truncate(-3)
+puts 2.5.truncate
+puts -2.5.truncate

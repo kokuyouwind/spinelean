@@ -41,6 +41,7 @@ TARGETS = {
   "tests/programs/grades.rb" => "Grades",
   "tests/programs/early_return.rb" => "EarlyReturn",
   "tests/programs/floor_ceil.rb" => "FloorCeil",
+  "tests/programs/block_return_search.rb" => "BlockReturnSearch",
 }.freeze
 
 check = ARGV.delete("--check")

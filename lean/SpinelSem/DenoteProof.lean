@@ -136,10 +136,37 @@ theorem conv_of_noRetO {x : Outcome Value} (h : Conv (noRetO x)) : Conv x := by
   · cases e <;> simp_all [noRetO, Conv]
   · exact conv_ok _ _
 
-theorem conv_of_retSel {lam : Bool} {x : Outcome Value} (h : Conv ((if lam then catchRetO else noRetO) x)) : Conv x := by
+/-- 段階14: `return` を別の失敗 `f v` にする `retToO`（`f v` が fuel 切れでなければ）。 -/
+theorem conv_of_retToO {f : Value → Error} (hf : ∀ v, f v ≠ .outOfFuel) {x : Outcome Value} (h : Conv (retToO f x)) :
+    Conv x := by
+  rcases x with ⟨e | v, s⟩
+  · intro he
+    cases he
+    exact h rfl
+  · exact conv_ok _ _
+
+theorem conv_of_retSel {lam : Bool} {a : Nat} {x : Outcome Value}
+    (h : Conv ((if lam then catchRetO else retToO (.retProc a)) x)) : Conv x := by
   cases lam
-  · exact conv_of_noRetO h
+  · exact conv_of_retToO (fun _ h => by cases h) h
   · exact conv_of_catchRetO h
+
+/-- 段階14: `&blk` を受け取るメソッドにブロックを書いた呼び出しの `homeO`。 -/
+theorem conv_of_homeO {lit : Bool} {pv : Value} {st : St} {x : Outcome Value} (h : Conv (homeO lit pv st x)) : Conv x := by
+  rcases x with ⟨e | v, s⟩
+  · intro he
+    cases he
+    cases lit <;> cases pv <;> exact h rfl
+  · exact conv_ok _ _
+
+theorem homeO_congr {lit : Bool} {pv : Value} {st : St} {x x' : Outcome Value} (hx : Conv x → x' = x)
+    (h : Conv (homeO lit pv st x)) : homeO lit pv st x' = homeO lit pv st x := by
+  rw [hx (conv_of_homeO h)]
+
+theorem homeO_eventually {lit : Bool} {pv : Value} {st : St} {x : Outcome Value} {X : Nat → Outcome Value}
+    (hx : Conv x → Eventually (fun F => X F = x)) (h : Conv (homeO lit pv st x)) :
+    Eventually (fun F => homeO lit pv st (X F) = homeO lit pv st x) :=
+  (hx (conv_of_homeO h)).mono fun _ hF => by rw [hF]
 
 theorem conv_of_catchBrkO {x : Outcome α} {k : α → St → Outcome Value} (h : Conv (catchBrkO x k)) : Conv x := by
   rcases x with ⟨e | v, s⟩
@@ -331,7 +358,7 @@ theorem eval_callProc (f : String) (args : List Expr) (pe : Expr) :
     eval mode ms (F + 1) (.callProc f args pe) st bk =
       bindO (evalArgs mode ms F args st bk) (fun vs st1 =>
         bindO (eval mode ms F pe st1 bk) (fun pv st2 =>
-          invokeO mode ms (fun m s => eval mode ms F m.body s bk) (procArgName f) (pv :: vs) st2)) := by
+          homeO pe.isBlockLit pv st2 (invokeO mode ms (fun m s => eval mode ms F m.body s bk) (procArgName f) (pv :: vs) st2))) := by
   simp only [eval]
   rcases evalArgs mode ms F args st bk with ⟨_ | _, st1⟩
   · rfl
@@ -342,7 +369,8 @@ theorem eval_sendProc (r : Expr) (f : String) (args : List Expr) (pe : Expr) :
       bindO (eval mode ms F r st bk) (fun v st1 =>
         bindO (evalArgs mode ms F args st1 bk) (fun vs st2 =>
           bindO (eval mode ms F pe st2 bk) (fun pv st3 =>
-            procDispatchO (fun g ws s => invokeO mode ms (fun m s' => eval mode ms F m.body s' bk) g ws s) v f vs pv st3))) := by
+            homeO pe.isBlockLit pv st3
+              (procDispatchO (fun g ws s => invokeO mode ms (fun m s' => eval mode ms F m.body s' bk) g ws s) v f vs pv st3)))) := by
   simp only [eval]
   rcases eval mode ms F r st bk with ⟨_ | _, st1⟩
   · rfl
@@ -474,7 +502,7 @@ theorem invokeProcO_eventually {run : MethodDef → St → Outcome Value} {R : N
       · exact Eventually.of fun _ => rfl
       · rename_i hl
         simp only [hl] at h
-        exact handleO_eventually (X := fun F' => (if lam then catchRetO else noRetO) (R F' _ _))
+        exact handleO_eventually (X := fun F' => (if lam then catchRetO else retToO (.retProc a)) (R F' _ _))
           (fun hc => (hr _ _ (conv_of_retSel hc)).mono fun F' hF => by simp only [hF])
           (fun _ _ _ => Eventually.of fun _ => rfl) (fun _ _ _ => Eventually.of fun _ => rfl) h
     | _ => exact Eventually.of fun _ => rfl
@@ -918,7 +946,8 @@ theorem yieldBlkO_congr {ps ls : List String} {run run' : St → Outcome Value} 
   | nil => rfl
   | cons E F =>
     simp only [hfr] at h ⊢
-    exact handleO_congr (fun hc => by rw [hr _ (conv_of_noRetO hc)]) (fun _ _ _ => rfl) (fun _ _ _ => rfl) h
+    exact handleO_congr (fun hc => by rw [hr _ (conv_of_retToO (fun _ h => by cases h) hc)]) (fun _ _ _ => rfl)
+      (fun _ _ _ => rfl) h
 
 theorem yieldBlkO_eventually {ps ls : List String} {run : St → Outcome Value} {R : Nat → St → Outcome Value}
     {ws : List Value} {st : St}
@@ -929,8 +958,8 @@ theorem yieldBlkO_eventually {ps ls : List String} {run : St → Outcome Value} 
   | nil => exact Eventually.of fun _ => rfl
   | cons E F =>
     simp only [hfr] at h ⊢
-    exact handleO_eventually (X := fun F' => noRetO (R F' _)) (K := fun _ => _) (KB := fun _ => _)
-      (fun hc => (hr _ (conv_of_noRetO hc)).mono fun F' hF => by simp only [hF])
+    exact handleO_eventually (X := fun F' => retToO (.retOut F.length) (R F' _)) (K := fun _ => _) (KB := fun _ => _)
+      (fun hc => (hr _ (conv_of_retToO (fun _ h => by cases h) hc)).mono fun F' hF => by simp only [hF])
       (fun _ _ _ => Eventually.of fun _ => rfl) (fun _ _ _ => Eventually.of fun _ => rfl) h
 
 theorem conv_of_callBlockO {inv : St → Outcome Value} {st : St} (h : Conv (callBlockO inv st)) :
@@ -1046,13 +1075,13 @@ theorem eval_succ : ∀ F,
       | callProc f args pe =>
         rw [eval_callProc] at h ⊢; rw [eval_callProc]
         exact bindO_congr (iha args st b b' hb) (fun _ s1 _ hk => bindO_congr (ih pe s1 b b' hb)
-          (fun _ _ _ hd => invokeO_congr (fun m s hm => ih m.body s b b' hb hm) hd) hk) h
+          (fun _ _ _ hd => homeO_congr (fun hd' => invokeO_congr (fun m s hm => ih m.body s b b' hb hm) hd') hd) hk) h
       | sendProc r f args pe =>
         rw [eval_sendProc] at h ⊢; rw [eval_sendProc]
         exact bindO_congr (ih r st b b' hb) (fun _ s1 _ hk => bindO_congr (iha args s1 b b' hb)
           (fun _ s2 _ hk2 => bindO_congr (ih pe s2 b b' hb)
-            (fun _ _ _ hd => procDispatchO_congr (fun _ _ _ hc =>
-              invokeO_congr (fun m s hm => ih m.body s b b' hb hm) hc) hd) hk2) hk) h
+            (fun _ _ _ hd => homeO_congr (fun hd' => procDispatchO_congr (fun _ _ _ hc =>
+              invokeO_congr (fun m s hm => ih m.body s b b' hb hm) hc) hd') hd) hk2) hk) h
       | andOp x y =>
         rw [eval_andOp] at h ⊢; rw [eval_andOp]
         exact bindO_congr (ih x st b b' hb)
@@ -1272,13 +1301,13 @@ theorem denote_procLit (lam : Bool) (ps cs : List String) (body : Expr) :
 theorem denote_callProc (f : String) (args : List Expr) (pe : Expr) :
     denote call (.callProc f args pe) c st =
       bindO (denoteArgs call args c st) (fun vs st1 =>
-        bindO (denote call pe c st1) (fun pv st2 => call (procArgName f) (pv :: vs) c st2)) := rfl
+        bindO (denote call pe c st1) (fun pv st2 => homeO pe.isBlockLit pv st2 (call (procArgName f) (pv :: vs) c st2))) := rfl
 theorem denote_sendProc (r : Expr) (f : String) (args : List Expr) (pe : Expr) :
     denote call (.sendProc r f args pe) c st =
       bindO (denote call r c st) (fun v st1 =>
         bindO (denoteArgs call args c st1) (fun vs st2 =>
           bindO (denote call pe c st2) (fun pv st3 =>
-            procDispatchO (fun g ws s => call g ws c s) v f vs pv st3))) := rfl
+            homeO pe.isBlockLit pv st3 (procDispatchO (fun g ws s => call g ws c s) v f vs pv st3)))) := rfl
 theorem denote_andOp (a b : Expr) :
     denote call (.andOp a b) c st =
       bindO (denote call a c st) (fun va st1 => if va.truthy then denote call b c st1 else (.ok va, st1)) := by
@@ -1364,17 +1393,18 @@ theorem denote_of_eval_aux : ∀ F,
         obtain ⟨k, rfl⟩ : ∃ k', k = k' + 1 := ⟨k - 1, by omega⟩
         refine bindO_congr (iha args st b bd (k + 1) j (by omega) (by omega) hb) (fun vs s1 _ hc => ?_) h
         refine bindO_congr (ih pe s1 b bd (k + 1) j (by omega) (by omega) hb) (fun pv s2 _ hc2 => ?_) hc
+        refine homeO_congr (fun hc3 => ?_) hc2
         rw [table_succ]
-        exact invokeO_congr (fun m s hm => ih m.body s b bd k j (by omega) (by omega) hb hm) hc2
+        exact invokeO_congr (fun m s hm => ih m.body s b bd k j (by omega) (by omega) hb hm) hc3
       | sendProc r f args pe =>
         rw [eval_sendProc] at h ⊢; rw [denote_sendProc]
         obtain ⟨k, rfl⟩ : ∃ k', k = k' + 1 := ⟨k - 1, by omega⟩
         exact bindO_congr (ih r st b bd (k + 1) j (by omega) (by omega) hb)
           (fun _ s1 _ hc => bindO_congr (iha args s1 b bd (k + 1) j (by omega) (by omega) hb)
             (fun _ s2 _ hc2 => bindO_congr (ih pe s2 b bd (k + 1) j (by omega) (by omega) hb)
-              (fun _ _ _ hd => procDispatchO_congr (fun g ws s hi => by
+              (fun _ _ _ hd => homeO_congr (fun hd' => procDispatchO_congr (fun g ws s hi => by
                 rw [table_succ]
-                exact invokeO_congr (fun m s hm => ih m.body s b bd k j (by omega) (by omega) hb hm) hi) hd) hc2) hc) h
+                exact invokeO_congr (fun m s hm => ih m.body s b bd k j (by omega) (by omega) hb hm) hi) hd') hd) hc2) hc) h
       | andOp x y =>
         rw [eval_andOp] at h ⊢; rw [denote_andOp]
         exact bindO_congr (ih x st b bd k j (by omega) (by omega) hb)
@@ -1557,7 +1587,7 @@ theorem eval_of_denote_open
     simp only [eval_callProc]
     exact bindO_eventually (eval_of_denote_openArgs hcall args bd _ hB.shift st)
       (fun _ s1 _ hc => bindO_eventually (eval_of_denote_open hcall pe bd _ hB.shift s1)
-        (fun _ s2 _ hc2 => hcall bd _ hB.shift _ _ s2 hc2) hc) h
+        (fun _ s2 _ hc2 => homeO_eventually (fun hc3 => hcall bd _ hB.shift _ _ s2 hc3) hc2) hc) h
   | .sendProc r f args pe, bd, B, hB, st, h => by
     rw [denote_sendProc] at h ⊢
     refine Eventually.shift ?_
@@ -1565,7 +1595,7 @@ theorem eval_of_denote_open
     exact bindO_eventually (eval_of_denote_open hcall r bd _ hB.shift st)
       (fun _ s1 _ hc => bindO_eventually (eval_of_denote_openArgs hcall args bd _ hB.shift s1)
         (fun _ s2 _ hc2 => bindO_eventually (eval_of_denote_open hcall pe bd _ hB.shift s2)
-          (fun _ _ _ hd => procDispatchO_eventually (fun g ws s hi => hcall bd _ hB.shift g ws s hi) hd) hc2) hc) h
+          (fun _ _ _ hd => homeO_eventually (fun hd' => procDispatchO_eventually (fun g ws s hi => hcall bd _ hB.shift g ws s hi) hd') hd) hc2) hc) h
   | .andOp a b, bd, B, hB, st, h => by
     rw [denote_andOp] at h ⊢
     refine Eventually.shift ?_
@@ -1857,7 +1887,7 @@ theorem conv_of_adjust {p : Program} {x : Outcome Unit}
   rcases x with ⟨e | ⟨⟩, st⟩
   · intro he
     cases he
-    simp [toRunResult, RunResult.adjust, spinelPromotion] at h
+    by_cases hw : p.hasWhile <;> simp [toRunResult, RunResult.adjust, spinelPromotion, topError, hw] at h
   · exact conv_ok _ _
 
 /-- **一般の定理（プログラム全体）**: fuel 切れで止まったのでない実行結果 `r` について、

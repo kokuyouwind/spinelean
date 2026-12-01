@@ -83,6 +83,7 @@
 | **`RangeEx.grade_call` / `valid_call` / `clamp_call` / `range_sum_call` / `rangeSum_formula` / `digits_call` / `round_up10_call` / `grades_rb_program` / `grades_rb_output`** | grades.rb。どんな Integer でも `grade(x)` は範囲のパターンの成績（範囲の外は "invalid"）、`valid?(x)` は `0 ≤ x ≤ 100`、`clamp(x)`（修飾子の if・unless）は 0〜100 に丸めた値。`range_sum(a, b)`（`(a..b).each`）は a から b までの和で、`2 × 和 = (a + b)(b - a + 1)`（Spinel モードでは a ≥ 0 で和が int64 に収まる）。`digits(n)`（until）は 0 以上の n の10進の桁数、`round_up10(n)`（修飾子の while）は n 以上の最小の 10 の倍数（Spinel モードでは n + 9 が int64 に収まる）。ファイル全体の出力は両モードで証明 |
 | `table_call_ret` / `table_call_ret_pure` / `blockLoop_range_stop` / `each_range_stop` / `returnM_run` ほか | 段階12（メソッドからの return、`docs/decisions/2026-12-01-return.md`）の仕様の証明の補題（`ReturnLemmas.lean`）。`return v` で止まった本体は、呼び出しとしては値 v の正常な戻りになる。`(a..b).each` のブロックが j 回目に止まる繰り返し |
 | **`ReturnEx.sign_call` / `double_positive_call` / `isqrt_call` / `isqrtSpec_spec` / `IsIsqrt.unique` / `first_multiple_call` / `early_return_rb_program` / `early_return_rb_output`** | early_return.rb。どんな Integer でも `sign(x)`（ガード節の return）は符号、`double_positive(x)`（値なしの return）は正なら 2x でそれ以外は nil（Spinel モードでは 2x が int64 に収まる）、`isqrt(n)`（`while true` の中の return）は `r² ≤ max n 0 < (r + 1)²` を満たすただ1つの r（Spinel モードでは n ≤ 2⁶² - 1）、`first_multiple(a, b, k)`（`(a..b).each` のブロックの中の return）は k > 0 のとき a 以上 b 以下で最初の k の倍数か nil。ファイル全体の出力は両モードで証明 |
+| `yieldBlkO_ret` / `callBlockO_retOut` / `homeO_brkProc` / `table_proc_call_brk` / `table_procArg_call_error` / `intRoundN_neg` / `ceil_sub_floor_two` ほか | 段階14（ブロックの中の return・proc の break / return・Integer の桁数つきの丸め、`docs/decisions/2026-12-01-block-return.md`）の補題（`BlockReturnLemmas.lean`）。`yield` で呼ばれたブロックの `return v` は `retOut` で伝わり、ブロックを渡した呼び出しが `return v` に戻す。`&blk` に渡したブロックの `break v` は、そのブロックを書いた呼び出しの値になる |
 | `floatFloorCeilN_pos` / `floatFloorCeilDigits_some` / `intFloorPow10_spec` / `intCeilPow10_spec` / `floatFloor_neg_cruby` / `floatCeil_neg_cruby` ほか | 段階13（Float の `floor(n)` / `ceil(n)`、`docs/decisions/2026-12-01-fuzz-proc-float-floor.md`）の補題（`FloorCeilLemmas.lean`）。1 ≦ n ≦ 22 の `floor(n)` / `ceil(n)` はどのモード・どの Float でも Float を返す。CRuby モードの負の桁数は floor / ceil で Integer にしてから `10^k` の倍数に切り捨て / 切り上げ、結果は元の値との差が `10^k` 未満の `10^k` の倍数 |
 | **`FloorCeilEx.floor_to_call` / `ceil_to_call` / `bracket_call` / `total_ceil_call` / `floor_435` / `floor_435_naive` / `total_ceil_01_3` / `ceil_neg_004` / `floor_ceil_rb_program`** | floor_ceil.rb。`floor_to(x, n)`・`ceil_to(x, n)` は `x.floor(n)`・`x.ceil(n)` の値、`bracket(x, n)` は 1 ≦ n ≦ 22 で `"lo <= x <= hi"`、`total_ceil(price, qty)` は `(price * qty.to_f).ceil(2)`。`4.35.floor(2)` は `4.35`（補正なしなら `4.34`）、`0.1 * 3` の2桁の切り上げは `0.31`、`-0.04.ceil(1)` は `-0.0`（`decide +kernel`）。ファイル全体の出力は両モードで証明 |
 | `callBlockO_brkOut` / `yieldBlkO_brk` / `yieldBlkO_ok` / `table_block_call_error` / `whileM_of_inv'` / `handleO_error_other` ほか | 段階7（block_given?・next・break、`docs/decisions/2026-11-30-block-control.md`）の仕様の証明の補題（`BlockCtlLemmas.lean`）。`break` が `brkOut` になってブロックを渡した呼び出しで値になること、本体が途中で止まる while の不変条件 |
@@ -140,6 +141,16 @@
 段階13（2026-12-01、`docs/decisions/2026-12-01-fuzz-proc-float-floor.md`）で、これまで `outOfModel` だった Float の `floor` / `ceil` に Integer を1つ渡す形に
 評価器の枝を足した（`evalSend`）。`Correct.lean` の主張の文面と、凍結していない補題の主張は変えていない。ほかのプログラムの振る舞いは同じ。
 
+段階14（2026-12-01、`docs/decisions/2026-12-01-block-return.md`）で `Error` に `retOut`・`brkProc`・`retProc` を足し、`yield` で呼ばれるブロックと proc の本体の
+`return`（段階12の `noRetO` で対象外にしていたもの）と proc の `break`（段階8の `procBreakError`）に意味を与えた。`Correct.lean` の主張の文面は変えていない
+（全称の主張は強めの方向）。`DenoteProof.lean` は `retToO`・`homeO` を通す補題を足し、`callProc`・`sendProc` の枝を `homeO` の分だけ延ばした。
+既存の定義のうち振る舞いが変わるのは、`yieldBlkO`・`invokeProcO`（`return` と proc の `break`）、`callBlockO`（`retOut`）、`callProc`・`sendProc` の評価
+（`&blk` に書いたブロックなら `homeO`）、`RunResult.adjust`（while・ブロック・Proc を含むプログラムで、トップレベルまで来た `ret`・`brkProc`・`retProc` を読み替える
+`topError`）。段階13までのプログラムで結果が変わるのは、これまで `outOfModel` だったものだけ。`evalSend` には、これまで `outOfModel` だった Integer の
+`floor`・`ceil`・`round`・`truncate`（引数なしと桁数1つ）と Float の `truncate` の枝を足した。
+凍結していない補題のうち、`runProgram_of_noWhile`（`Eval.lean`）は主張を変えずに証明を直し、`yieldBlkO_cons`（`YieldLemmas.lean`）は右辺を `noRetO` から
+`retToO` を通す形にした（定義を展開した形を言い直しただけ）。
+
 段階10（2026-12-01、`docs/decisions/2026-12-01-logic-case.md`）で `Expr` に `andOp`・`orOp`・`notOp`・`caseWhen` を（`CasePat` は Integer と String のリテラル）足した。
 `Correct.lean` の主張の文面は変えていない（全称の主張は強めの方向）。`DenoteProof.lean` に本体の並びについての `eval_of_denote_openList` を相互再帰で足した。
 既存の定義の振る舞いは変えていない。
@@ -171,7 +182,7 @@
 | AST → Ruby ソースの文字列化（`lean/SpinelSem/Print.lean`） | `harness/gen_check.rb` が生成ソースを Prism で再パースし、Lean が生成した AST と一致するか検査 |
 | DSL から生成したコードの振る舞い | `harness/gen_check.rb` がモデルの値・Lean(cruby/spinel)・CRuby・Spinel を比較。int64 に収まる例ではすべてが一致。境界の定理（`CodegenExact` / `GenCodegenExact`）の前提を満たす範囲外の例では、Spinel と Lean(spinel) がともに出力なしの RangeError になることも確かめる。RecFn の fact・fib_acc・alt_squares・lazy_rec（範囲は `InRangeLazy` で判定）に加えて GenFn の fib・ack・pow2・gcd・digits |
 | Float（リテラルの丸め・四則演算・比較・変換・`to_s`） | `harness/float_check.rb` がランダムな倍精度の値と演算を並べたプログラムを CRuby・Spinel・Lean(cruby)・Lean(spinel) で実行して比較（`make check` では 1,200 行の `float-check`。2026-11-30 に 30,000 行で全一致）。段階9から `%` と `round(n)` も作り、負の桁数の `round` は CRuby と Lean(cruby) だけで比べる（2026-11-30 に 10 万行あまりで全一致）。段階13から `floor(n)` / `ceil(n)` も作る（負の桁数は CRuby と Lean(cruby) だけ。2026-12-01 に 3 万行あまりで全一致） |
-| サブセット内のランダムなプログラムでの振る舞い | `harness/fuzz.rb`（docs/decisions/2026-11-29-fuzzer.md）が型の付くランダムなプログラムを CRuby・Spinel・Lean(cruby)・Lean(spinel) で実行して分類し、不一致を縮小する。`make check` では固定シードの 60 本（`fuzz-smoke`）。プログラム生成器の AST と Prism での再パース結果の一致も毎回確かめる。段階13から Proc（とらえた変数を共有する proc / lambda、`call`、`&b` を受け取るメソッドとブロック・`&q` での呼び出し、lambda の `return`）も作り、とらえる変数の解析（`cvar` / `cassign`）を生成器の側でも行って Prism の結果と照合する（2026-12-01 に Proc を含むプログラム 1100 本で新しい種類の不一致なし） |
+| サブセット内のランダムなプログラムでの振る舞い | `harness/fuzz.rb`（docs/decisions/2026-11-29-fuzzer.md）が型の付くランダムなプログラムを CRuby・Spinel・Lean(cruby)・Lean(spinel) で実行して分類し、不一致を縮小する。`make check` では固定シードの 60 本（`fuzz-smoke`）。プログラム生成器の AST と Prism での再パース結果の一致も毎回確かめる。段階13から Proc（とらえた変数を共有する proc / lambda、`call`、`&b` を受け取るメソッドとブロック・`&q` での呼び出し、lambda の `return`）も作り、とらえる変数の解析（`cvar` / `cassign`）を生成器の側でも行って Prism の結果と照合する（2026-12-01 に Proc を含むプログラム 1100 本で新しい種類の不一致なし）。段階14から、yield で呼ばれるブロックの `return (e) if c`、`&b` のブロックの `break (e) if c`、`((e) % 10**15).floor(-k)` などの Integer の丸めも足す（2026-12-01 にシード 41 の 300 本とシード 42 の Proc ありの 300 本で新しい種類の不一致なし） |
 
 比較するのは stdout・終了ステータス・例外クラス。
 
@@ -238,7 +249,10 @@
 - **CRuby と Spinel で一致を確かめたこと**（2026-11-30）: 変数を参照でとらえること（作った後の代入も見える、2つの Proc が同じ変数を共有する、
   メソッドから返した Proc がメソッドの変数を持ち続ける、`times` のブロックの引数は回ごとに別の変数、while の中の変数は1つ）、proc の引数の数のゆるさと配列1つの分解、
   lambda の引数の数の ArgumentError、`next` で Proc の値を返すこと、lambda の `break`、`&blk` の受け渡し、インスタンス変数を読み書きする Proc
-- **意味論の対象外**: proc の `break`（CRuby・Spinel とも LocalJumpError か、`&blk` で渡したブロックなら呼び出しから抜ける）、`nil.call`、
+- **意味論の対象外**: 段階8〜13 は proc の `break`（CRuby・Spinel とも LocalJumpError か、`&blk` で渡したブロックなら呼び出しから抜ける）。
+  段階14（`docs/decisions/2026-12-01-block-return.md`）から、`&blk` に書いたブロックの `break` はその呼び出しの値、受け止められない `break` は LocalJumpError、
+  `&blk` に書いたブロックの `return` は呼び出しを書いたメソッドから戻る（トップレベルならプログラムを終える）。対象外に残るのは、
+  `proc { }` で作った Proc の `return`（作ったメソッドが動いているかを意味論が覚えていない）。`nil.call`、
   Proc の `call` 以外のメソッド、組み込みのメソッド（`each` など）に `&p` で渡すこと、値オブジェクトの initialize の中で Proc を作ること
 - **読まないもの**（`harness/ast.rb` が `Unsupported`）: Proc の本体の `yield` と `block_given?`、`&blk` を受け取るメソッドの `yield` と `block_given?`、
   名前のない `&`
@@ -325,7 +339,9 @@
   **Proc にとらえられる変数の判定（Prism の depth から、どの変数をセルで読み書きするか、Proc ごとにどの変数をとらえるか）** も含む。段階10から `&&`・`||`・`!`・`case/when` と、
   **複合代入の読み替え（`x op= e` → `x = x op e`、`x ||= e` → `x || (x = e)`、`x &&= e` → `x && (x = e)`。`a[i] op= e`・`o.x op= e` はレシーバと添字がローカル変数・`self`・int64 の中の Integer のリテラルのときだけ）** も含む。
   段階11から Range のリテラルと範囲のパターン、**`until` の読み替え（`until c ... end`・`b until c` → `while !c ... end`）** も含む。
-  段階12から `return`（メソッドの本体と Proc の本体の中だけ読み、トップレベルと `initialize` の中は読まない判定を含む）も含む）、`SpinelRun.decodeProgram`（JSON → AST）、
+  段階12から `return`（メソッドの本体と Proc の本体の中だけ読み、トップレベルと `initialize` の中は読まない判定を含む）も含む。
+  段階14から、`initialize` の中で `&blk` に書いたブロックの `return` を読まない判定、`f(&proc { ... })` を読まない判定（`f { ... }` と同じ AST になるため）、
+  Integer と Float の `truncate` も含む）、`SpinelRun.decodeProgram`（JSON → AST）、
   `spinel-sem lean-src`（AST → `lean/SpinelSem/FromRuby/*.lean` のソース）。
   `fib_rb_*` / `gcd_rb_*` / `Balas.*_rb` の定理は「生成した Lean の AST」についての定理なので、ここが間違うと別のプログラムについて述べていることになる。
   サブセット外の構文は `Unsupported` にするが、変換そのものの正しさは差分テスト（同じ JSON の読み込みを通した AST を CRuby / Spinel と突き合わせる）

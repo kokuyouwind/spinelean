@@ -16,7 +16,8 @@ module SpinelAst
   # 段階6（docs/decisions/2026-11-30-float.md）で Float のもの（to_f floor ceil round）を足した
   # 段階8（docs/decisions/2026-11-30-proc.md）で Proc の call を足した
   # 段階11（docs/decisions/2026-12-01-range-until.md）で Range のもの（include? member? cover? === first last）を足した
-  SENDS = %w[length [] to_s to_i size []= push pop to_f floor ceil round call include? member? cover? === first last].freeze
+  # 段階14（docs/decisions/2026-12-01-block-return.md）で truncate（Integer と Float）を足した
+  SENDS = %w[length [] to_s to_i size []= push pop to_f floor ceil round call include? member? cover? === first last truncate].freeze
   # ブロックつきで読む組み込みメソッド（段階4。docs/decisions/2026-11-30-heap-array-block.md）
   BLOCK_SENDS = %w[each map times].freeze
   # ブロックなしでは読まない Kernel のメソッド。proc / lambda は段階8（docs/decisions/2026-11-30-proc.md）で、
@@ -55,6 +56,9 @@ module SpinelAst
     @jump = nil
     # return を読んでよいか（メソッドの本体と Proc の本体。initialize の本体とトップレベルでは読まない）。段階12
     @ret_ok = false
+    # initialize の本体の中か（lambda の本体を除く）。`&blk` を受け取るメソッドに書いたブロックの return は、
+    # ブロックを書いたメソッドから戻るので、initialize の中では読まない。段階14
+    @in_init = false
     stmts.map { |n| top(n) }
   end
 
@@ -130,7 +134,9 @@ module SpinelAst
     ps, blk = def_params(node.parameters)
     ret_ok = !@ctx&.dig(:init)
     b = with_scope(node, reset: true) do
-      with_flags(in_proc: false, in_blk_method: !blk.nil?) { with_ret(ret_ok) { with_jump(nil) { body(node.body) } } }
+      with_init(!ret_ok) do
+        with_flags(in_proc: false, in_blk_method: !blk.nil?) { with_ret(ret_ok) { with_jump(nil) { body(node.body) } } }
+      end
     end
     h = { t: "def", name: node.name.to_s, params: ps, body: b }
     h[:block] = blk if blk
@@ -491,9 +497,24 @@ module SpinelAst
 
   # Proc を作るブロック（`proc { }`・`lambda { }`・`Proc.new { }`・`->() { }`、`&blk` に渡すブロック）。段階8。
   # 本体の中の yield と block_given? は読まない（block_given? は CRuby と Spinel で値が違う）
-  def proc_lit(node, lam)
-    b = with_scope(node) { with_flags(in_proc: true) { with_ret(true) { with_jump(:block) { body(node.body) } } } }
+  # `&blk` に渡すブロック（block_lit）の return は、ブロックを書いたメソッドから戻る（段階14）ので、initialize の中では読まない。
+  # トップレベルに書いたものはプログラムを終える（意味論の topError）。lambda の return は lambda から戻るので、いつも読む
+  def proc_lit(node, lam, block_lit: false)
+    ret_ok = !(block_lit && @in_init)
+    b = with_scope(node) do
+      with_init(lam ? false : @in_init) do
+        with_flags(in_proc: true) { with_ret(ret_ok) { with_jump(:block) { body(node.body) } } }
+      end
+    end
     { t: "proc", lambda: lam, params: block_params(node), captures: (@captures[node] || []).uniq, body: b }
+  end
+
+  def with_init(v)
+    saved = @in_init
+    @in_init = v
+    yield
+  ensure
+    @in_init = saved
   end
 
   # next / break（段階7。docs/decisions/2026-11-30-block-control.md）。値は0個（nil）か1個。
@@ -509,7 +530,8 @@ module SpinelAst
   # return（段階12。docs/decisions/2026-12-01-return.md）。値は0個（nil）か1個。
   # メソッドの本体（initialize を除く）と Proc の本体の中だけ読む。トップレベルの return（CRuby ではプログラムを終える）と、
   # initialize の中の return（CRuby では new の値に影響しない）は読まない。
-  # yield で呼ばれるブロックと proc の本体の中の return は、意味論が対象外にする（評価器の noRetO）
+  # yield で呼ばれるブロックの中の return は、ブロックを書いたメソッドから戻る（段階14。評価器の retOut と callBlockO）。
+  # proc の本体の中の return は、`&blk` に渡すブロックなら呼び出しを書いたメソッドから戻り（homeO）、それ以外は意味論の対象外（topError）
   def return_node(node)
     raise Unsupported, "return outside a method body, or in initialize (#{loc(node)})" unless @ret_ok
     args = node.arguments&.arguments || []
@@ -581,9 +603,12 @@ module SpinelAst
     pe =
       if node.block.is_a?(Prism::BlockArgumentNode)
         raise Unsupported, "anonymous block argument (#{loc(node)})" if node.block.expression.nil?
-        expr(node.block.expression)
+        e = expr(node.block.expression)
+        # `f(&proc { ... })` は、意味論の AST では `f { ... }` と区別できない（break / return の行き先が違う）ので読まない。段階14
+        raise Unsupported, "& with a proc literal (#{loc(node)})" if e[:t] == "proc" && !e[:lambda]
+        e
       else
-        proc_lit(node.block, false)
+        proc_lit(node.block, false, block_lit: true)
       end
     if recv
       { t: "send_proc", recv:, name:, args:, block: pe }

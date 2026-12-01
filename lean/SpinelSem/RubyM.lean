@@ -206,11 +206,12 @@ def cassign (x : String) (v : Value) : RubyM Value := fun _ st => cassignO st x 
 def procM (lam : Bool) (ps cs : List String) (body : Expr) : RubyM Value := fun _ st => procLitO lam ps cs body st
 
 /-- トップレベルのメソッドに Proc を `&` で渡す呼び出し `f(vs, &pv)`。 -/
-def callProcM (call : Callee) (f : String) (vs : List Value) (pv : Value) : RubyM Value := call (procArgName f) (pv :: vs)
+def callProcM (call : Callee) (f : String) (vs : List Value) (pv : Value) (lit : Bool := false) : RubyM Value :=
+  fun c st => homeO lit pv st (call (procArgName f) (pv :: vs) c st)
 
 /-- レシーバつきの、Proc を `&` で渡す呼び出し `v.f(vs, &pv)`。 -/
-def sendProcM (call : Callee) (v : Value) (f : String) (vs : List Value) (pv : Value) : RubyM Value := fun c st =>
-  procDispatchO (fun g ws s => call g ws c s) v f vs pv st
+def sendProcM (call : Callee) (v : Value) (f : String) (vs : List Value) (pv : Value) (lit : Bool := false) : RubyM Value :=
+  fun c st => homeO lit pv st (procDispatchO (fun g ws s => call g ws c s) v f vs pv st)
 
 /-! ## `&&`・`||`・`!`・`case/when`（段階10。docs/decisions/2026-12-01-logic-case.md） -/
 
@@ -276,8 +277,8 @@ def denote (call : Callee) : Expr → RubyM Value
   | .cvar x => cvar x
   | .cassign x e => do cassign x (← denote call e)
   | .procLit lam ps cs body => procM lam ps cs body
-  | .callProc f args pe => do callProcM call f (← denoteArgs call args) (← denote call pe)
-  | .sendProc r f args pe => do sendProcM call (← denote call r) f (← denoteArgs call args) (← denote call pe)
+  | .callProc f args pe => do callProcM call f (← denoteArgs call args) (← denote call pe) pe.isBlockLit
+  | .sendProc r f args pe => do sendProcM call (← denote call r) f (← denoteArgs call args) (← denote call pe) pe.isBlockLit
   | .andOp a b => andM (denote call a) (denote call b)
   | .orOp a b => orM (denote call a) (denote call b)
   | .notOp e => do notM (← denote call e)

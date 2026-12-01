@@ -71,6 +71,8 @@
 │   ├── SpinelSem/ReturnExamples.lean # 段階12: return を使うプログラムの定理（符号・整数の平方根・最初の倍数）
 │   ├── SpinelSem/FloorCeilLemmas.lean  # 段階13: Float の floor(n)・ceil(n) の仕様の証明の補題
 │   ├── SpinelSem/FloorCeilExamples.lean # 段階13: floor(n)・ceil(n) を使うプログラムの定理（切り捨て・切り上げ・区間・金額）
+│   ├── SpinelSem/BlockReturnLemmas.lean  # 段階14: ブロックの中の return・proc の break・Integer の桁数つきの丸めの補題
+│   ├── SpinelSem/BlockReturnExamples.lean # 段階14: ブロックの return で戻る探索・&blk のブロックの break・100 単位の丸めの定理
 │   ├── SpinelSem/NoWhile.lean   # DSL から生成したプログラムは while を含まない
 │   └── Checks.lean          # #print axioms を流す対象の定理一覧
 ├── harness/                 # Ruby: Prism → JSON、CRuby/Spinel/Lean の実行と比較、ランダム差分テスト（縮小を含む）

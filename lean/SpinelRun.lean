@@ -349,9 +349,11 @@ partial def exprCode (lv : Nat) : Expr → Except String String
   -- Proc の本体は意味論の AST のまま（呼ぶときに翻訳する）
   | .procLit lam ps cs body =>
     pure s!"procM {lam} [{", ".intercalate (ps.map leanStr)}] [{", ".intercalate (cs.map leanStr)}] {exprToLean body}"
-  | .callProc f args pe => do pure s!"callProcM call {leanStr f} {← argsCode lv args} {← liftCode lv pe}"
+  -- `&blk` を受け取るメソッドに書いたブロックなら、最後に `true`（`homeO` がその break / return を受け止める。段階14）
+  | .callProc f args pe => do
+    pure s!"callProcM call {leanStr f} {← argsCode lv args} {← liftCode lv pe}{if pe.isBlockLit then " true" else ""}"
   | .sendProc r f args pe => do
-    pure s!"sendProcM call {← liftCode lv r} {leanStr f} {← argsCode lv args} {← liftCode lv pe}"
+    pure s!"sendProcM call {← liftCode lv r} {leanStr f} {← argsCode lv args} {← liftCode lv pe}{if pe.isBlockLit then " true" else ""}"
   | .ite c t e => do
     pure s!"(if (← {← exprCode lv c}).truthy then (do {← exprCode lv t}) else (do {← exprCode lv e}))"
   | .andOp a b => do pure s!"andM (do {← exprCode lv a}) (do {← exprCode lv b})"
@@ -596,3 +598,7 @@ def main (args : List String) : IO UInt32 := do
     IO.eprintln "spinel-sem: next/break outside a block or loop (LeanOutOfModel)"; return 3
   -- メソッドの外まで出た return（harness/ast.rb はトップレベルの return を読まないので起きない）
   | some (.ret _) => IO.eprintln "spinel-sem: return outside a method (LeanOutOfModel)"; return 3
+  -- 段階14: ブロックを渡した呼び出しの外まで出た return・受け止められなかった proc の break / return
+  -- （topError が読み替えるので、while もブロックも Proc も含まないプログラムでしか起きない）
+  | some (.retOut _ _) | some (.brkProc _ _) | some (.retProc _ _) =>
+    IO.eprintln "spinel-sem: return/break escaped from a block (LeanOutOfModel)"; return 3

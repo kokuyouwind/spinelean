@@ -48,7 +48,7 @@ theorem yieldBlkO_brk {ps ls : List String} {run : St → Outcome Value} {ws : L
     (hr : run { st with env := bindParams E ps (yieldArgs ps ws st.heap), frames := F } = (.error (.brk v), s)) :
     yieldBlkO ps ls run ws st =
       (.error (.brkOut F.length v), { s with env := st.env, frames := restoreVars E ls s.env :: s.frames }) := by
-  rw [yieldBlkO_cons h, hr, noRetO_brk, handleO_brk]
+  rw [yieldBlkO_cons h, hr, retToO_brk, handleO_brk]
 
 /-- `yield` で呼ばれたブロックの本体が正常に終わるか `next v` で終わると、値 v を返す。 -/
 theorem yieldBlkO_ok {ps ls : List String} {run : St → Outcome Value} {ws : List Value} {st : St} {E : Env}

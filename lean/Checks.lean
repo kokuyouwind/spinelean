@@ -13,6 +13,7 @@ import SpinelSem.LogicExamples
 import SpinelSem.RangeExamples
 import SpinelSem.ReturnExamples
 import SpinelSem.FloorCeilExamples
+import SpinelSem.BlockReturnExamples
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -644,3 +645,25 @@ import SpinelSem.FloorCeilExamples
 #print axioms SpinelSem.FloorCeilEx.ceil_neg_004_digits
 #print axioms SpinelSem.FloorCeilEx.ceil_neg_004
 #print axioms SpinelSem.FloorCeilEx.floor_ceil_rb_program
+-- 段階14: ブロックの中の return・proc の break / return・Integer の桁数つきの丸め（docs/decisions/2026-12-01-block-return.md）
+#print axioms SpinelSem.conv_of_retToO
+#print axioms SpinelSem.conv_of_homeO
+#print axioms SpinelSem.homeO_congr
+#print axioms SpinelSem.homeO_eventually
+#print axioms SpinelSem.yieldBlkO_ret
+#print axioms SpinelSem.callBlockO_retOut
+#print axioms SpinelSem.homeO_brkProc
+#print axioms SpinelSem.homeO_ok
+#print axioms SpinelSem.table_proc_call_brk
+#print axioms SpinelSem.table_procArg_call_error
+#print axioms SpinelSem.intRoundN_neg
+#print axioms SpinelSem.ceil_sub_floor_two
+#print axioms SpinelSem.BlockReturnEx.each_below_run
+#print axioms SpinelSem.BlockReturnEx.ioBody_run
+#print axioms SpinelSem.BlockReturnEx.index_of_spec
+#print axioms SpinelSem.BlockReturnEx.index_of_found
+#print axioms SpinelSem.BlockReturnEx.index_of_missing
+#print axioms SpinelSem.BlockReturnEx.bBody_run
+#print axioms SpinelSem.BlockReturnEx.bounded_call
+#print axioms SpinelSem.BlockReturnEx.round_gap_call
+#print axioms SpinelSem.BlockReturnEx.block_return_search_rb_program
