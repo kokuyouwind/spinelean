@@ -897,6 +897,11 @@ import SpinelSem.Specs.PTrace
 #print axioms SpinelSem.topStep_of_interp
 #print axioms SpinelSem.topStep_of_arr
 
+-- 段階32: 組み込みのメソッドへのブロックつきの呼び出しと、& で Proc を渡す呼び出し（docs/decisions/2026-12-01-balas-block-proc-steps.md）
+#print axioms SpinelSem.topStep_of_blockSend
+#print axioms SpinelSem.topStep_of_callProc
+#print axioms SpinelSem.topStep_of_sendProc
+
 -- 段階29: p（docs/decisions/2026-12-01-p.md）
 #print axioms SpinelSem.eval_pOut
 #print axioms SpinelSem.denote_pOut

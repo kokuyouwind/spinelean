@@ -137,7 +137,7 @@ theorem call3 (m : IntMode) : Call3 m := by
 - 呼び出しの引数に配列があると、引数の値は `.ref "Array" 0` のような番地になる。メソッドの仕様は、ヒープのその番地に何があるか
   （`st.heap[0]? = some (.arr ...)` など）を前提にして書き、状態 `st<i>` で使う（`st<i>` を `simp [st<i>]` で開くと前提が示せる）。
 - 呼び出しが式の中に入れ子になった文（`puts f(x) + 1`、`s.push(2).push(3)` など）は、段階31 から呼び出しごとの仕様に分ける
-  （下の「入れ子の呼び出し」）。それでも自動で出せない文（組み込みのメソッドへのブロックつきの呼び出し `xs.each { ... }` など）は、
+  （下の「入れ子の呼び出し」）。それでも自動で出せない文（途中の部分式が例外で止まる文など）は、
   `refine ⟨N, fun k hk => ?_⟩` の後 `simp only [denote_puts, denoteArgs_cons, denoteArgs_nil, denote_binop, denote_call, denote_var, ...]`
   で文を計算し、途中の呼び出しにメソッドの仕様を使う。
 - **軽い文は評価器で示してよい**: ひな形のコメントにある `cases m <;> exact topStep_of_eval (F := ...) (by decide +kernel) (by simp [Conv])`
@@ -186,8 +186,26 @@ theorem call3 (m : IntMode) : Call3 m := by
 - Proc の `pr.call(args)` は、メソッド表の名前 `procCallName` を Proc を1つ目の引数にして呼ぶ仕様になる（`topStep_of_procCall`。
   証明は `ProcLemmas.lean` の補題を使う）。
 - 同じメソッドを何度も呼ぶなら、`TopCall` の形の補題を1つ書いて使い回すと短い（`BalasNested.hand.lean` の `sq_top`）。
-- 途中の部分式が例外で止まる文と、組み込みのメソッドへのブロックつきの呼び出し（`insertion_sort(c).each { |x| puts x }`）、
-  `&blk` で Proc を渡す呼び出しは自動では分けない（手で書く `step<i>`）。
+- 途中の部分式が例外で止まる文は自動では分けない（手で書く `step<i>`）。
+
+### 組み込みのメソッドへのブロックつきの呼び出しと、`&` で Proc を渡す呼び出し（段階32）
+
+例: `tests/balas_add/blocks.rb`、埋めた例は `tests/balas_add/BalasBlocks.hand.lean`。
+
+- **組み込みのメソッドへのブロックつきの呼び出し**（`insertion_sort(c).each { |x| puts x }`・`pair(3).each { |v| puts v * 10 }`
+  のように、配列・Range・Hash・整数の `each`・`map`・`select`・`times` などにブロックを渡す）は、レシーバと引数の中の呼び出しだけを
+  `Call<i>_<j>` にする。組み込みのメソッドの計算（ブロックの本体の繰り返し）は、`step<i>_of_calls` の中で評価器を
+  `decide +kernel` で計算して示す（`topStep_of_blockSend`）。ブロックの本体の中のメソッドの呼び出しも評価器が計算する
+  （呼び出しごとには分けない）ので、本体で重いメソッドを呼ぶなら、本体を `def` に分けて `f(xs)` の形で呼ぶほうがよい。
+  Proc を含む状態では評価器の結果と比べられないので、自動では分けない（手で書く `step<i>`）。
+- **`&` で Proc を渡す呼び出し**（`apply_each([1, 2, 3], &inc)`。`&f` を受け取るメソッドに書いたブロック
+  `apply_each([4, 5]) { |v| ... }` も、ブロックの Proc を作って渡すこの形）は、メソッド表の `f&proc` を、渡す Proc を
+  1つ目の引数にして呼ぶ仕様 `Call<i>_<j>`（`TopCall`）になる（`topStep_of_callProc`）。`obj.f(args, &pr)` は `C#f&proc` を
+  渡す Proc・レシーバ・引数の順で呼ぶ（`topStep_of_sendProc`）。ブロックの Proc を作る部分（`proc { ... }`）は深さによらない
+  計算として `rfl` で済ませる。呼び出しの仕様の書き方は、受け取った Proc の呼び出しの仕様を仮定に取る形
+  （`Specs/ClosureCounter.lean` の `apply_each_run`）。本体が繰り返しを含まない軽い呼び出しなら、深さを `k + 2` の形にして
+  `cases m <;> exact ⟨2, fun k hk => ...; rfl⟩` で計算できる（`BalasBlocks.hand.lean` の `call4_1`）。
+- `&` で Proc を渡してだけ呼ぶメソッドにも、ブロックなしのメソッドの仕様のひな形（`<メソッド名>_call`）を作らない。
 
 ## 5. ひな形が作れないとき
 

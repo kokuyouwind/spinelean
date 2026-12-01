@@ -9,6 +9,8 @@
 # 段階27 で --by-spec が呼び出しの仕様と証明のひな形を作るようにした。docs/decisions/2026-12-01-balas-call-specs.md。
 # 段階28 で、それ以外の形でもトップレベルの文ごとの仕様と証明のひな形を作るようにした。docs/decisions/2026-12-01-balas-top-steps.md。
 # 段階30 で、obj.f(...)・C.new(...)・ブロックつきの呼び出しの文も呼び出しの仕様から自動で出すようにした。docs/decisions/2026-12-01-balas-send-steps.md。
+# 段階31 で入れ子の呼び出しの文を呼び出しごとの仕様に分けた。docs/decisions/2026-12-01-balas-nested-calls.md。
+# 段階32 で組み込みのメソッドへのブロックつきの呼び出しと & で Proc を渡す呼び出しも分けた。docs/decisions/2026-12-01-balas-block-proc-steps.md。
 # 仕様の書き方の手引きは docs/balas-spec-guide.md）
 #
 #   bin/balas check FILE.rb            BalasRuby として読めるか（読めないところを行番号つきで出す）と、
@@ -429,7 +431,9 @@ module Balas
         "send" => "メソッドの呼び出し `#{c['method']}`（1つ目の引数はレシーバ）",
         "callBlock" => "ブロックつきの呼び出し `#{c['method'].delete_suffix('&')}`（メソッド表では `#{c['method']}`）",
         "sendBlock" => "ブロックつきのメソッドの呼び出し `#{c['method'].delete_suffix('&')}`（メソッド表では `#{c['method']}`。1つ目の引数はレシーバ）",
-        "proc" => "Proc の呼び出し `call`（メソッド表では `procCallName`。1つ目の引数は Proc）"
+        "proc" => "Proc の呼び出し `call`（メソッド表では `procCallName`。1つ目の引数は Proc）",
+        "callProc" => "Proc を `&` で渡す呼び出し `#{c['method'].delete_suffix('&proc')}`（メソッド表では `#{c['method']}`。1つ目の引数は渡す Proc）",
+        "sendProc" => "Proc を `&` で渡すメソッドの呼び出し `#{c['method'].delete_suffix('&proc')}`（メソッド表では `#{c['method']}`。引数は渡す Proc、レシーバの順）"
       }[c["inner"] || "call"]
     end
     call_spec = lambda do |c, cname, intro|
@@ -457,6 +461,7 @@ module Balas
       case c["inner"] || "call"
       when "call" then "上のメソッドの仕様を状態 `#{mid}` で使って示す。"
       when "proc" then "Proc の呼び出しの補題（`lean/SpinelSem/ProcLemmas.lean`）を状態 `#{mid}` で使って示す。"
+      when "callProc", "sendProc" then "`&` で受け取った Proc の呼び出しの仕様を仮定に取る形でメソッドの仕様を書き、Proc の呼び出しの補題（`lean/SpinelSem/ProcLemmas.lean`）と合わせて状態 `#{mid}` で使う（例: `lean/SpinelSem/Specs/ClosureCounter.lean` の `apply_each_run`）。"
       when "new", "send" then "クラスのメソッド `#{c['method']}` の仕様（`table methods (k + 1) #{c['method'].inspect} (レシーバ :: 引数) c st = ...`）を書いて、状態 `#{mid}` で使う（docs/balas-spec-guide.md）。"
       else "ブロックを渡したメソッドの仕様を、ブロックの本体の仕様を仮定に取る形で書いて使う（docs/balas-spec-guide.md）。"
       end
@@ -583,6 +588,7 @@ module Balas
       ブロックつきの `f(...) { ... }`・`obj.f(...) { ... }` と、それを `x = ...`・`puts ...` にしたもの）の `Step<i>` は
       `Call<i>` から自動で出る（`step<i>_of_call`）。呼び出しが式の中に入れ子になった文（`puts f(x) + 1`・`s.push(2).push(3)` など）の
       `Step<i>` は、文の中の呼び出しごとの仕様 `Call<i>_<j>`（j は評価の順）から自動で出る（`step<i>_of_calls`）。
+      組み込みのメソッドへのブロックつきの呼び出し（`f(x).each { ... }`）と `&` で Proc を渡す呼び出し（`f(xs, &pr)`）も同じ。
       手で書くのは、残りの `Step<i>` と `Call<i>`・`Call<i>_<j>` の証明だけ。 -/
 
       #{specs.join("\n").rstrip}
@@ -599,8 +605,10 @@ module Balas
         cases m <;> exact RunResult.eq_of_parts (by decide +kernel)
     LEAN
     final = "theorem program_output : ProgramOutput :=\n  program_output_of_steps #{hyps.map { |_, _, t| t.include?(' ') ? "(#{t})" : t }.join(' ')}\n".sub(/ +\n/, "\n")
-    block_only = steps.flat_map { [_1, *(_1["calls"] || [])] }.filter_map { _1["method"].delete_suffix("&") if _1["inner"] == "callBlock" }.uniq -
-                 stubs_calls.map { _1["method"] }
+    # ブロックつきか、`&` で Proc を渡してだけ呼ぶメソッドには、ブロックなしの仕様のひな形を作らない
+    block_only = steps.flat_map { [_1, *(_1["calls"] || [])] }.filter_map do |c|
+      { "callBlock" => "&", "callProc" => "&proc" }[c["inner"]]&.then { c["method"].delete_suffix(_1) }
+    end.uniq - stubs_calls.map { _1["method"] }
     stubs = method_stubs(prog, mod, stubs_calls.map { |c| { "method" => c["method"], "args" => c["args"].map { _1.delete_prefix("(").delete_suffix(")") } } },
                          skip: block_only)
     [gen, "\n" + (stubs + hand + [final]).join("\n")]
