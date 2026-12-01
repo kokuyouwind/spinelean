@@ -1385,7 +1385,7 @@ def Expr.hasRet : Expr → Bool
   | .assign _ e | .neg e | .ivarSet _ e | .next e | .brk e | .cassign _ e | .notOp e => e.hasRet
   | .binop _ a b | .seq a b | .whileLoop a b | .doWhile a b | .andOp a b | .orOp a b | .range a b _ => a.hasRet || b.hasRet
   | .ite c t e => c.hasRet || t.hasRet || e.hasRet
-  | .call _ args | .puts args | .interp args | .new _ args | .arr args | .yield args | .hash args => Expr.hasRetList args
+  | .call _ args | .puts args | .interp args | .new _ args | .arr args | .yield args | .hash args | .pOut args => Expr.hasRetList args
   | .send r _ args => r.hasRet || Expr.hasRetList args
   | .sendBlock r _ args _ _ body => r.hasRet || Expr.hasRetList args || body.hasRet
   | .callBlock _ args _ _ body => Expr.hasRetList args || body.hasRet
@@ -1409,7 +1409,7 @@ def Expr.hasProcRet : Expr → Bool
   | .binop _ a b | .seq a b | .whileLoop a b | .doWhile a b | .andOp a b | .orOp a b | .range a b _ =>
     a.hasProcRet || b.hasProcRet
   | .ite c t e => c.hasProcRet || t.hasProcRet || e.hasProcRet
-  | .call _ args | .puts args | .interp args | .new _ args | .arr args | .yield args | .hash args => Expr.hasProcRetList args
+  | .call _ args | .puts args | .interp args | .new _ args | .arr args | .yield args | .hash args | .pOut args => Expr.hasProcRetList args
   | .send r _ args => r.hasProcRet || Expr.hasProcRetList args
   | .sendBlock r _ args _ _ body => r.hasProcRet || Expr.hasProcRetList args || body.hasProcRet
   | .callBlock _ args _ _ body => Expr.hasProcRetList args || body.hasProcRet
@@ -1641,6 +1641,21 @@ def interpO (vs : List Value) (st : St) : Outcome Value :=
     | some ss => (.ok (.str (String.join ss)), st)
     | none => (.error (.outOfModel "interpolation of an object (its to_s shows the address)"), st)
   else (.ok (.str (interpStr vs)), st)
+
+/-- `p` の値（段階29）: 引数なしなら nil、1つならその値、2つ以上なら引数を並べた新しい配列（CRuby の `rb_f_p`）。 -/
+def pResultO (vs : List Value) (st : St) : Outcome Value :=
+  match vs with
+  | [] => (.ok .nil, st)
+  | [v] => (.ok v, st)
+  | vs => allocO "Array" (.arr vs) st
+
+/-- `p(vs)`（段階29。docs/decisions/2026-12-01-p.md）。それぞれの `inspect`（`inspectTop?`）を1行ずつ出してから、
+`pResultO` の値を返す。`inspect` が意味論で定まらない値（値オブジェクト・Proc・非 ASCII の文字列、
+それらを含む配列・Hash）があれば、何も出さずに意味論の対象外にする。 -/
+def pO (vs : List Value) (st : St) : Outcome Value :=
+  match vs.mapM (inspectTop? st.heap) with
+  | some ls => pResultO vs { st with out := ls.reverse ++ st.out }
+  | none => (.error (.outOfModel "p of a value whose inspect is not in the semantics"), st)
 
 @[simp] theorem putsO_of_noObj {vs : List Value} (h : vs.any Value.isObj = false) (st : St) :
     putsO vs st = (.ok .nil, { st with out := (if vs.isEmpty then [""] else vs.map Value.putsLine).reverse ++ st.out }) := by
@@ -2108,6 +2123,10 @@ def eval (mode : IntMode) (ms : Methods) : Nat → Expr → St → (blk : Option
     match evalArgs mode ms fuel args st blk with
     | (.ok vs, st1) => putsO vs st1
     | (.error e, st1) => (.error e, st1)
+  | fuel + 1, .pOut args, st, blk =>
+    match evalArgs mode ms fuel args st blk with
+    | (.ok vs, st1) => pO vs st1
+    | (.error e, st1) => (.error e, st1)
   | fuel + 1, .whileLoop c b, st, blk =>
     match eval mode ms fuel c st blk with
     | (.ok vc, st1) =>
@@ -2319,7 +2338,7 @@ def Expr.hasIvarSet : Expr → Bool
   | .assign _ e | .neg e => e.hasIvarSet
   | .binop _ a b | .seq a b | .whileLoop a b | .doWhile a b => a.hasIvarSet || b.hasIvarSet
   | .ite c t e => c.hasIvarSet || t.hasIvarSet || e.hasIvarSet
-  | .call _ args | .puts args | .interp args | .new _ args | .arr args | .yield args | .hash args => Expr.hasIvarSetList args
+  | .call _ args | .puts args | .interp args | .new _ args | .arr args | .yield args | .hash args | .pOut args => Expr.hasIvarSetList args
   | .send r _ args => r.hasIvarSet || Expr.hasIvarSetList args
   | .sendBlock r _ args _ _ body => r.hasIvarSet || Expr.hasIvarSetList args || body.hasIvarSet
   | .blockGiven => false
@@ -2390,7 +2409,7 @@ def Expr.hasWhile : Expr → Bool
   | .assign _ e | .neg e | .ivarSet _ e => e.hasWhile
   | .binop _ a b | .seq a b => a.hasWhile || b.hasWhile
   | .ite c t e => c.hasWhile || t.hasWhile || e.hasWhile
-  | .call _ args | .puts args | .interp args | .new _ args | .arr args | .yield args | .hash args => Expr.hasWhileList args
+  | .call _ args | .puts args | .interp args | .new _ args | .arr args | .yield args | .hash args | .pOut args => Expr.hasWhileList args
   | .send r _ args => r.hasWhile || Expr.hasWhileList args
   | .whileLoop _ _ | .doWhile _ _ => true
   -- ブロックつきの繰り返し（each など）も、Spinel の Bignum への昇格では while と同じに扱う（段階4）

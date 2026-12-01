@@ -34,6 +34,7 @@ import SpinelSem.Specs.EnumStats
 import SpinelSem.Specs.FoldStats
 import SpinelSem.Specs.IndexStats
 import SpinelSem.Specs.ShowTable
+import SpinelSem.Specs.PTrace
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -867,6 +868,27 @@ import SpinelSem.Specs.ShowTable
 #print axioms SpinelSem.denoteTop_drop_end
 #print axioms SpinelSem.program_output_of_top
 
+-- 段階29: p（docs/decisions/2026-12-01-p.md）
+#print axioms SpinelSem.eval_pOut
+#print axioms SpinelSem.denote_pOut
+#print axioms SpinelSem.inspectTop_of_scalar
+#print axioms SpinelSem.inspectTop_int
+#print axioms SpinelSem.inspectTop_nil
+#print axioms SpinelSem.inspectTop_bool
+#print axioms SpinelSem.inspectTop_str
+#print axioms SpinelSem.inspectTop_float
+#print axioms SpinelSem.pM_run
+#print axioms SpinelSem.pM_nil_run
+#print axioms SpinelSem.pM_one_run
+#print axioms SpinelSem.pM_int_run
+#print axioms SpinelSem.pM_str_run
+#print axioms SpinelSem.pM_many_run
+#print axioms SpinelSem.pM_outOfModel
+#print axioms SpinelSem.Specs.PTrace.triSpec_le
+#print axioms SpinelSem.Specs.PTrace.two_mul_triSpec
+#print axioms SpinelSem.Specs.PTrace.tri_call
+#print axioms SpinelSem.Specs.PTrace.tri_value
+
 -- bin/balas が作る、Ruby のファイルごとの全体の出力の定理（段階25 で全対象にそろえた）
 #print axioms SpinelSem.Specs.Fib.program_output
 #print axioms SpinelSem.Specs.Gcd.program_output
@@ -900,3 +922,4 @@ import SpinelSem.Specs.ShowTable
 #print axioms SpinelSem.Specs.FoldStats.program_output
 #print axioms SpinelSem.Specs.IndexStats.program_output
 #print axioms SpinelSem.Specs.ShowTable.program_output
+#print axioms SpinelSem.Specs.PTrace.program_output

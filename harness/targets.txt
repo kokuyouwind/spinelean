@@ -35,3 +35,4 @@ tests/programs/fold_stats.rb FoldStats
 tests/programs/index_stats.rb IndexStats
 tests/programs/show_table.rb ShowTable
 tests/programs/sieve.rb Sieve
+tests/programs/p_trace.rb PTrace

@@ -638,7 +638,7 @@ module SpinelAst
   def proc_call(node)
     name = node.name.to_s
     raise Unsupported, "& on a constant receiver (#{loc(node)})" if node.receiver.is_a?(Prism::ConstantReadNode)
-    raise Unsupported, "& on #{name} (#{loc(node)})" if BINOPS.include?(name) || name == "puts"
+    raise Unsupported, "& on #{name} (#{loc(node)})" if BINOPS.include?(name) || %w[puts p].include?(name)
     recv = node.receiver ? expr(node.receiver) : nil
     args = call_args(node)
     pe =
@@ -685,6 +685,8 @@ module SpinelAst
 
     if node.receiver.nil?
       return { t: "puts", args: args } if name == "puts"
+      # `p(a, ...)`（段階29）: inspect を1行ずつ出し、引数なしは nil、1つはその値、2つ以上は配列を返す
+      return { t: "p", args: args } if name == "p"
       # クラスの中で、そのクラスのメンバーをレシーバなしで呼ぶのは self.m（initialize の中では意味論の対象外になる）
       return { t: "send", recv: { t: "self" }, name: name, args: args } if @ctx && @ctx[:members].include?(name)
       return { t: "call", name: name, args: args }

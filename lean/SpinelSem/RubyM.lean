@@ -101,6 +101,9 @@ def neg (a : Value) : RubyM Value := fun c st => liftE st (evalNeg c.mode a)
 /-- `puts(v1, ...)`。値は nil。 -/
 def puts (vs : List Value) : RubyM Value := fun _ st => putsO vs st
 
+/-- `p(v1, ...)`（段階29）。それぞれの `inspect` を1行ずつ出し、引数なしなら nil、1つならその値、2つ以上なら配列を返す。 -/
+def pM (vs : List Value) : RubyM Value := fun _ st => pO vs st
+
 /-- 文字列リテラル（ASCII でなければ意味論の対象外）。段階2 -/
 def strLit (s : String) : RubyM Value := fun _ st => liftE st (evalStr s)
 
@@ -263,6 +266,7 @@ def denote (call : Callee) : Expr → RubyM Value
   | .seq a b => do let _ ← denote call a; denote call b
   | .call f args => do call f (← denoteArgs call args)
   | .puts args => do puts (← denoteArgs call args)
+  | .pOut args => do pM (← denoteArgs call args)
   | .whileLoop c b => whileM (denote call c) (denote call b)
   | .doWhile b c => doWhileM (denote call b) (denote call c)
   | .str s => strLit s

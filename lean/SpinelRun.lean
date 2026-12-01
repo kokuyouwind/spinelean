@@ -82,6 +82,7 @@ partial def decodeExpr (j : Json) : Except String Expr := do
   | "seq" => pure (.seq (← decodeExpr (← field j "first")) (← decodeExpr (← field j "second")))
   | "call" => pure (.call (← str j "name") (← (← arr j "args").toList.mapM decodeExpr))
   | "puts" => pure (.puts (← (← arr j "args").toList.mapM decodeExpr))
+  | "p" => pure (.pOut (← (← arr j "args").toList.mapM decodeExpr))
   | "while" => pure (.whileLoop (← decodeExpr (← field j "cond")) (← decodeExpr (← field j "body")))
   | "do_while" => pure (.doWhile (← decodeExpr (← field j "body")) (← decodeExpr (← field j "cond")))
   | "str" => pure (.str (← str j "v"))
@@ -176,6 +177,7 @@ partial def encodeExpr : Expr → Json
   | .seq a b => Json.mkObj [("t", "seq"), ("first", encodeExpr a), ("second", encodeExpr b)]
   | .call f args => Json.mkObj [("t", "call"), ("name", f), ("args", Json.arr (args.map encodeExpr).toArray)]
   | .puts args => Json.mkObj [("t", "puts"), ("args", Json.arr (args.map encodeExpr).toArray)]
+  | .pOut args => Json.mkObj [("t", "p"), ("args", Json.arr (args.map encodeExpr).toArray)]
   | .whileLoop c b => Json.mkObj [("t", "while"), ("cond", encodeExpr c), ("body", encodeExpr b)]
   | .doWhile b c => Json.mkObj [("t", "do_while"), ("body", encodeExpr b), ("cond", encodeExpr c)]
   | .str s => Json.mkObj [("t", "str"), ("v", s)]
@@ -265,6 +267,7 @@ partial def exprToLean : Expr → String
   | .seq a b => s!"(.seq {exprToLean a} {exprToLean b})"
   | .call f args => s!"(.call {leanStr f} [{", ".intercalate (args.map exprToLean)}])"
   | .puts args => s!"(.puts [{", ".intercalate (args.map exprToLean)}])"
+  | .pOut args => s!"(.pOut [{", ".intercalate (args.map exprToLean)}])"
   | .whileLoop c b => s!"(.whileLoop {exprToLean c} {exprToLean b})"
   | .doWhile b c => s!"(.doWhile {exprToLean b} {exprToLean c})"
   | .str s => s!"(.str {leanStr s})"
@@ -335,6 +338,7 @@ partial def exprCode (lv : Nat) : Expr → Except String String
   | .binop op a b => do pure s!"binop .{binOpCodeName op} {← liftCode lv a} {← liftCode lv b}"
   | .call f args => do pure s!"call {leanStr f} {← argsCode lv args}"
   | .puts args => do pure s!"puts {← argsCode lv args}"
+  | .pOut args => do pure s!"pM {← argsCode lv args}"
   | .str s => pure s!"strLit {leanStr s}"
   | .interp parts => do pure s!"interp {← argsCode lv parts}"
   | .send r f args => do pure s!"dispatch call {← liftCode lv r} {leanStr f} {← argsCode lv args}"
