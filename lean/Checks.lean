@@ -186,6 +186,9 @@ import SpinelSem.Specs.ShowTable
 #print axioms SpinelSem.Specs.Fib.fib_rb_spinel
 #print axioms SpinelSem.Specs.Fib.fib_rb_spinel_overflow
 #print axioms SpinelSem.Specs.Fib.fib_rb_program
+-- 段階27: bin/balas が作る「呼び出しの仕様から全体の出力」の定理と、fib.rb の呼び出しの仕様
+#print axioms SpinelSem.Specs.Fib.program_output_of_calls
+#print axioms SpinelSem.Specs.Fib.call_specs
 #print axioms SpinelSem.Specs.Gcd.gcd_call
 #print axioms SpinelSem.Specs.Gcd.gcd_rb_cruby
 #print axioms SpinelSem.Specs.Gcd.gcd_rb_spinel
