@@ -1,22 +1,47 @@
-import SpinelSem.ShowLemmas
+import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.ShowTable
+import SpinelSem.ShowLemmas
 
 /-!
-# BalasRuby 段階21: 配列と入れ子のコレクションを表示する Ruby のプログラムの定理
+# tests/programs/show_table.rb の定理
+
+`bin/balas add` が作ったひな形。ファイル全体の出力の定理（`program_output`）は、
+意味論の評価器を決めた fuel で `decide +kernel` で計算して証明する。
+
+メソッドの仕様は「メソッドの仕様（ここから下は手で書き足す）」の見出しの下に書き足す。Ruby のメソッドを読める Lean のコードにしたもの（`ShowTable.Code.<メソッド名>`）と、
+それが評価器と一致すること（`ShowTable.Code.<メソッド名>_eq`）は `lean/SpinelSem/FromRuby/ShowTable.lean` にある。
+書き方の例は `lean/SpinelSem/Specs/Fib.lean`（fib）や `lean/SpinelSem/Specs/ShowTable.lean`。
+仕様の証明に使う補題のファイルは、2行目の import の下に足してよい。
+見出しより上は `bin/balas specs` が Ruby のファイルと一致するか確かめ、`bin/balas specs --update` が作り直す。
+-/
+
+namespace SpinelSem.Specs.ShowTable
+
+open SpinelSem SpinelSem.FromRuby
+
+/-- **tests/programs/show_table.rb 全体の出力**（CRuby モードと Spinel モードで同じ） -/
+theorem program_output (m : IntMode) :
+    ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel ShowTable.program =
+      { stdout := "[[1, 2, 3], [2, 4, 6], [3, 6, 9]]\n1\n2\n3\n2\n4\n6\n3\n6\n9\n3\n[1, -2, 30]\n1: [1, 2, 3]\n2: [2, 4, 6]\n3: [3, 6, 9]\n{\"rows\" => 3, \"last\" => [3, 6, 9], \"empty\" => [], \"nested\" => {1 => [nil, \"a\"]}}\n", error := none } := by
+  cases m
+  · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
+  · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
+
+/-! ## メソッドの仕様（ここから下は手で書き足す） -/
+
+set_option linter.unusedSimpArgs false
+open SpinelSem SpinelSem.FromRuby
+
+/-!
+### BalasRuby 段階21: 配列と入れ子のコレクションを表示する Ruby のプログラムの定理
 
 `tests/programs/show_table.rb` を Ruby のまま書き、仕様をここで証明する（docs/decisions/2026-12-01-show-collections.md）。
 
 - `show_ints_call`: `show(xs)`（`xs.to_s`）は整数の配列の表示 `[1, 2, 3]` を返し、状態を変えない
 - `show_rows_call`: 整数の配列を並べた配列（行の配列）なら、入れ子の表示 `[[1, 2], [3]]` を返し、状態を変えない
 - `dump_ints_call`・`dump_rows_call`: `dump(xs)`（`puts xs` のあと `xs.size`）は、入れ子を平らにした1要素1行を出し、要素の数を返す
-- `show_table_rb_program`: ファイル全体の出力（両モード。掛け算の表の `to_s`・`puts`・式展開と、配列と Hash を値に持つ Hash の `puts`）
+- `program_output`: ファイル全体の出力（両モード。掛け算の表の `to_s`・`puts`・式展開と、配列と Hash を値に持つ Hash の `puts`）
 -/
-
-set_option linter.unusedSimpArgs false
-
-namespace SpinelSem.ShowEx
-
-open SpinelSem SpinelSem.FromRuby
 
 /-! ## show(xs) -/
 
@@ -81,19 +106,4 @@ theorem dump_rows_call (ms : Methods) (hms : ms.find? "dump" = some ShowTable.«
 theorem rowsLines_eq (rs : List (Nat × List Int)) : rowsLines rs = (rs.map (·.2)).flatten.map toString := by
   simp [rowsLines, List.map_flatten, Function.comp_def]
 
-/-! ## ファイル全体 -/
-
-theorem runResult_eq {r : RunResult} {s : String} {e : Option Error} (h : r.stdout = s ∧ r.error = e) :
-    r = { stdout := s, error := e } := by
-  cases r; simp_all
-
-/-- **show_table.rb 全体の出力**（両モード）。 -/
-theorem show_table_rb_program (m : IntMode) :
-    ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel ShowTable.program =
-      { stdout := "[[1, 2, 3], [2, 4, 6], [3, 6, 9]]\n1\n2\n3\n2\n4\n6\n3\n6\n9\n3\n[1, -2, 30]\n1: [1, 2, 3]\n2: [2, 4, 6]\n3: [3, 6, 9]\n{\"rows\" => 3, \"last\" => [3, 6, 9], \"empty\" => [], \"nested\" => {1 => [nil, \"a\"]}}\n",
-        error := none } := by
-  cases m
-  · exact runProgram_of_fuel (F := 200) (runResult_eq (by decide +kernel)) (by simp)
-  · exact runProgram_of_fuel (F := 200) (runResult_eq (by decide +kernel)) (by simp)
-
-end SpinelSem.ShowEx
+end SpinelSem.Specs.ShowTable

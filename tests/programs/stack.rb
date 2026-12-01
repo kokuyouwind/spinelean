@@ -1,5 +1,5 @@
 # 段階4（ヒープ・Array・ブロック）の目標プログラム: 配列を中に持つスタックのクラス。
-# push / pop / peek はリストの末尾への追加・取り出しと同じ。定理は lean/SpinelSem/HeapExamples.lean。
+# push / pop / peek はリストの末尾への追加・取り出しと同じ。定理は lean/SpinelSem/Specs/Stack.lean。
 class Stack
   attr_reader :size
 

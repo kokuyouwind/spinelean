@@ -1,19 +1,44 @@
-import SpinelSem.ReturnLemmas
+import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.EarlyReturn
+import SpinelSem.ReturnLemmas
 
 /-!
-# BalasRuby 段階12: メソッドからの早期 return を使う Ruby のプログラムの定理
+# tests/programs/early_return.rb の定理
 
-`tests/programs/early_return.rb` を Ruby のまま書き、仕様をここで証明する（docs/decisions/2026-12-01-return.md）。
-流れは段階11（`RangeExamples.lean`）と同じで、翻訳した Lean のコード（`FromRuby/EarlyReturn.lean` の `Code.«m»`）について
-仕様を示し、一般の定理（`runDenote_correct`）で意味論（`runProgram`）の言葉にする。
+`bin/balas add` が作ったひな形。ファイル全体の出力の定理（`program_output`）は、
+意味論の評価器を決めた fuel で `decide +kernel` で計算して証明する。
+
+メソッドの仕様は「メソッドの仕様（ここから下は手で書き足す）」の見出しの下に書き足す。Ruby のメソッドを読める Lean のコードにしたもの（`EarlyReturn.Code.<メソッド名>`）と、
+それが評価器と一致すること（`EarlyReturn.Code.<メソッド名>_eq`）は `lean/SpinelSem/FromRuby/EarlyReturn.lean` にある。
+書き方の例は `lean/SpinelSem/Specs/Fib.lean`（fib）や `lean/SpinelSem/Specs/ShowTable.lean`。
+仕様の証明に使う補題のファイルは、2行目の import の下に足してよい。
+見出しより上は `bin/balas specs` が Ruby のファイルと一致するか確かめ、`bin/balas specs --update` が作り直す。
 -/
 
-set_option linter.unusedSimpArgs false
-
-namespace SpinelSem.ReturnEx
+namespace SpinelSem.Specs.EarlyReturn
 
 open SpinelSem SpinelSem.FromRuby
+
+/-- **tests/programs/early_return.rb 全体の出力**（CRuby モードと Spinel モードで同じ） -/
+theorem program_output (m : IntMode) :
+    ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel EarlyReturn.program =
+      { stdout := "-1\n0\n1\n14\n\n0\n3\n4\n1000\n14\n\n-8\n", error := none } := by
+  cases m
+  · exact program_output_of_run (F := 1600) (by decide +kernel) (by simp)
+  · exact program_output_of_run (F := 1600) (by decide +kernel) (by simp)
+
+/-! ## メソッドの仕様（ここから下は手で書き足す） -/
+
+set_option linter.unusedSimpArgs false
+open SpinelSem SpinelSem.FromRuby
+
+/-!
+### BalasRuby 段階12: メソッドからの早期 return を使う Ruby のプログラムの定理
+
+`tests/programs/early_return.rb` を Ruby のまま書き、仕様をここで証明する（docs/decisions/2026-12-01-return.md）。
+流れは段階11（`Specs/Grades.lean`）と同じで、翻訳した Lean のコード（`FromRuby/EarlyReturn.lean` の `Code.«m»`）について
+仕様を示し、一般の定理（`runDenote_correct`）で意味論（`runProgram`）の言葉にする。
+-/
 
 /-- early_return.rb のメソッド表（後に定義したものが先頭）。 -/
 def erMethods : Methods :=
@@ -395,4 +420,4 @@ theorem early_return_rb_output (m : IntMode) :
   rw [← he]
   exact h
 
-end SpinelSem.ReturnEx
+end SpinelSem.Specs.EarlyReturn

@@ -1,5 +1,5 @@
 # 段階3（値オブジェクト）の目標プログラム: 不変な連結リスト（空のリストは nil）。
-# 定理は lean/SpinelSem/ObjectExamples.lean（長さ・連結・反転）。
+# 定理は lean/SpinelSem/Specs/LinkedList.lean（長さ・連結・反転）。
 class Node
   attr_reader :head, :tail
 

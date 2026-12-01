@@ -1,28 +1,53 @@
+import SpinelSem.SpecSupport
+import SpinelSem.FromRuby.BlockReturnSearch
 import SpinelSem.BlockReturnLemmas
 import SpinelSem.BlockCtlLemmas
-import SpinelSem.FromRuby.BlockReturnSearch
 
 /-!
-# BalasRuby 段階14: ブロックの中の return・`&blk` に渡すブロックの break・Integer の桁数つきの丸めの定理
+# tests/programs/block_return_search.rb の定理
+
+`bin/balas add` が作ったひな形。ファイル全体の出力の定理（`program_output`）は、
+意味論の評価器を決めた fuel で `decide +kernel` で計算して証明する。
+
+メソッドの仕様は「メソッドの仕様（ここから下は手で書き足す）」の見出しの下に書き足す。Ruby のメソッドを読める Lean のコードにしたもの（`BlockReturnSearch.Code.<メソッド名>`）と、
+それが評価器と一致すること（`BlockReturnSearch.Code.<メソッド名>_eq`）は `lean/SpinelSem/FromRuby/BlockReturnSearch.lean` にある。
+書き方の例は `lean/SpinelSem/Specs/Fib.lean`（fib）や `lean/SpinelSem/Specs/ShowTable.lean`。
+仕様の証明に使う補題のファイルは、2行目の import の下に足してよい。
+見出しより上は `bin/balas specs` が Ruby のファイルと一致するか確かめ、`bin/balas specs --update` が作り直す。
+-/
+
+namespace SpinelSem.Specs.BlockReturnSearch
+
+open SpinelSem SpinelSem.FromRuby
+
+/-- **tests/programs/block_return_search.rb 全体の出力**（CRuby モードと Spinel モードで同じ） -/
+theorem program_output (m : IntMode) :
+    ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel BlockReturnSearch.program =
+      { stdout := "3\n\n21\n50\n100\n0\n1200\n-1200\n", error := none } := by
+  cases m
+  · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
+  · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
+
+/-! ## メソッドの仕様（ここから下は手で書き足す） -/
+
+set_option linter.unusedSimpArgs false
+open SpinelSem SpinelSem.FromRuby
+
+/-!
+### BalasRuby 段階14: ブロックの中の return・`&blk` に渡すブロックの break・Integer の桁数つきの丸めの定理
 
 `tests/programs/block_return_search.rb` を Ruby のまま書き、仕様をここで証明する（docs/decisions/2026-12-01-block-return.md）。
 流れは段階1〜13と同じで、翻訳した Lean のコード（`FromRuby/BlockReturnSearch.lean` の `Code`）について示す。
 
-- `each_below_run`: 段階7（`BlockCtlExamples.lean`）と同じ `each_below` の高階の仕様（このファイルのメソッド表で言い直したもの）
+- `each_below_run`: 段階7（`Specs/SearchBreak.lean`）と同じ `each_below` の高階の仕様（このファイルのメソッド表で言い直したもの）
 - `index_of_found` / `index_of_missing`: **ブロックの中の `return` で早期に戻る探索**。`each_below` に渡したブロックの
   `return i` が、`each_below` を通り抜けて `index_of` の値になる。`t` が最初に現れる位置を返し、なければ nil
 - `bounded_call`: **`&blk` に渡したブロックの `break`**。`apply_plus1(x) { |y| break cap if y > cap; y * 2 }` は、
   `x > cap` なら `apply_plus1` の `+ 1` を飛ばして `cap`、そうでなければ `2x + 1`
 - `round_gap_call`: `n.ceil(-2) - n.floor(-2)` は、n が 100 の倍数なら 0、そうでなければ 100（両モード。Spinel モードでは
   切り上げ・切り捨てた値が int64 に収まること）
-- `block_return_search_rb_program`: ファイル全体の出力（両モード）
+- `program_output`: ファイル全体の出力（両モード）
 -/
-
-set_option linter.unusedSimpArgs false
-
-namespace SpinelSem.BlockReturnEx
-
-open SpinelSem SpinelSem.FromRuby
 
 /-- block_return_search.rb のメソッド表（トップレベルの `def` は、後に書いたものが先頭）。 -/
 def brMs : Methods := [BlockReturnSearch.«round_gap», BlockReturnSearch.«bounded», BlockReturnSearch.«apply_plus1»,
@@ -360,12 +385,4 @@ theorem round_gap_call (k : Nat) (c : Ctx) (st : St) (n : Int)
   simp [rubym, BlockReturnSearch.Code.«round_gap», BlockReturnSearch.«round_gap», Env.lookup_cons, lit_run hm2,
     dispatch_int, evalSend, hce, hfl, liftE, evalBinOp_sub hsub, ceil_sub_floor_two]
 
-/-- block_return_search.rb 全体の出力（両モード）。 -/
-theorem block_return_search_rb_program (m : IntMode) :
-    ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel BlockReturnSearch.program =
-      { stdout := "3\n\n21\n50\n100\n0\n1200\n-1200\n", error := none } := by
-  cases m
-  · exact runProgram_of_fuel (F := 200) (by rfl) (by simp)
-  · exact runProgram_of_fuel (F := 200) (by rfl) (by simp)
-
-end SpinelSem.BlockReturnEx
+end SpinelSem.Specs.BlockReturnSearch

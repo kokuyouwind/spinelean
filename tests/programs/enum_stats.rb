@@ -1,4 +1,4 @@
-# 段階18（map・select・reject・sum）の目標プログラム。定理は lean/SpinelSem/EnumExamples.lean。
+# 段階18（map・select・reject・sum）の目標プログラム。定理は lean/SpinelSem/Specs/EnumStats.lean。
 # docs/decisions/2026-12-01-map-select-sum.md
 
 # 二乗の和

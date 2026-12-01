@@ -1,5 +1,5 @@
 # 段階14（ブロックの中の return・&blk に渡すブロックの break・Integer の桁数つきの丸め）の目標プログラム。
-# 定理は lean/SpinelSem/BlockReturnExamples.lean。docs/decisions/2026-12-01-block-return.md
+# 定理は lean/SpinelSem/Specs/BlockReturnSearch.lean。docs/decisions/2026-12-01-block-return.md
 
 # 0 から n - 1 までを順にブロックに渡し、n を返す
 def each_below(n)

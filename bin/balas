@@ -3,7 +3,8 @@
 
 # BalasRuby のコマンド（段階22。docs/decisions/2026-12-01-balas-cli.md。
 # 段階23 で対象外の知らせ方を足した。docs/decisions/2026-12-01-balas-out-of-model.md。
-# 段階24 で止まった場所をメソッドやブロックの中まで知らせるようにした。docs/decisions/2026-12-01-balas-locate.md）
+# 段階24 で止まった場所をメソッドやブロックの中まで知らせるようにした。docs/decisions/2026-12-01-balas-locate.md。
+# 段階25 で既存の定理を Specs/ にそろえ、specs を足した。docs/decisions/2026-12-01-balas-specs.md）
 #
 #   bin/balas check FILE.rb            BalasRuby として読めるか（読めないところを行番号つきで出す）と、
 #                                      意味論で両モードの挙動が定まるか（対象外・fuel 切れなら理由と止まった行）
@@ -14,6 +15,10 @@
 #                                      ファイル全体の出力の定理を lean/SpinelSem/Specs/<Module>.lean に書いて、
 #                                      lean/Checks.lean に #print axioms を足し、Lean で確かめる
 #   bin/balas spec FILE.rb Module      add のうち、全体の出力の定理を stdout に出すだけ（何も書き込まない）
+#                                      （harness/targets.txt の3列目が output-by-spec の対象は、全体の出力の主張 ProgramOutput だけを作る）
+#   bin/balas specs [--update]         harness/targets.txt の対象ごとに、Specs/<Module>.lean の生成部分（「メソッドの仕様」の
+#                                      見出しより上）が今の Ruby のファイルから作ったものと一致するか確かめる。
+#                                      --update なら生成部分を作り直す（足した import と見出しの下の手で書いた部分は残す）
 #
 # 環境変数 CRUBY・SPINEL が要る（harness/runners.rb と同じ）。run・add の前に `cd lean && lake build` しておく。
 # このコマンド自体は証明の外の道具。定理の正しさは Lean が確かめる（add の最後の手順）。
@@ -34,6 +39,9 @@ module Balas
   TARGETS_FILE = File.join(ROOT, "harness", "targets.txt")
   SPECS_DIR = File.join(ROOT, "lean", "SpinelSem", "Specs")
   CHECKS = File.join(ROOT, "lean", "Checks.lean")
+  SPEC_MARK = "メソッドの仕様（ここから下は手で書き足す）"
+  # harness/targets.txt の3列目に書くと、全体の出力の定理を decide で証明せず、主張だけを生成する（評価器での計算が重いもの）
+  BY_SPEC = "output-by-spec"
   FUELS = [100, 200, 400, 800, 1600, 3200, 6400, 12_800, 25_600, 51_200, 102_400].freeze
 
   def die(msg)
@@ -218,20 +226,30 @@ module Balas
     die "fuel #{FUELS.last} でも終わりません（#{mode}）。止まらないプログラムの全体の出力の定理は作れません"
   end
 
-  def spec_source(file, mod)
+  def spec_source(file, mod, by_spec: false, quiet: false)
     prog = read_program(file)
     json = JSON.generate(prog)
     fc, rc = lean_result(json, "cruby")
     die "CRuby モードで意味論の対象外なので、全体の出力の定理を作れません: #{rc}#{sem_locate(file, prog, 'cruby').where}" unless fc
     fs, rs = lean_result(json, "spinel")
-    unless fs
+    unless fs || quiet
       warn "balas: Spinel モードでは意味論の対象外なので、CRuby モードの定理だけを作ります: " \
            "#{rs}#{sem_locate(file, prog, 'spinel').where}"
     end
     path = rel(file)
     proof = ->(f) { "program_output_of_run (F := #{f}) (by decide +kernel) (by simp)" }
     thms =
-      if fs && rc == rs
+      if by_spec
+        die "#{path}: output-by-spec は両モードで出力が同じプログラムにだけ使えます" unless fs && rc == rs
+        <<~LEAN
+          /-- **#{path} 全体の出力**（CRuby モードと Spinel モードで同じ）の主張。
+          評価器で計算すると重いので（harness/targets.txt の `#{BY_SPEC}`）、証明（`program_output : ProgramOutput`）は
+          下の「#{SPEC_MARK}」でメソッドの仕様から書く。 -/
+          def ProgramOutput : Prop :=
+            ∀ m : IntMode, ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel #{mod}.program =
+              #{rc}
+        LEAN
+      elsif fs && rc == rs
         <<~LEAN
           /-- **#{path} 全体の出力**（CRuby モードと Spinel モードで同じ） -/
           theorem program_output (m : IntMode) :
@@ -265,6 +283,13 @@ module Balas
         cr + sp
       end
     names = fs && rc == rs ? ["program_output"] : ["program_output_cruby", *(fs ? ["program_output_spinel"] : [])]
+    head =
+      if by_spec
+        "ファイル全体の出力の主張（`ProgramOutput`）だけを作り、証明は手で書く。"
+      else
+        "ファイル全体の出力の定理（#{names.map { "`#{_1}`" }.join('・')}）は、\n" \
+          "意味論の評価器を決めた fuel で `decide +kernel` で計算して証明する。"
+      end
     src = <<~LEAN
       import SpinelSem.SpecSupport
       import SpinelSem.FromRuby.#{mod}
@@ -272,12 +297,13 @@ module Balas
       /-!
       # #{path} の定理
 
-      `bin/balas add` が作ったひな形。ファイル全体の出力の定理（#{names.map { "`#{_1}`" }.join('・')}）は、
-      意味論の評価器を決めた fuel で `decide +kernel` で計算して証明する。
+      `bin/balas add` が作ったひな形。#{head}
 
-      メソッドの仕様はこの下に書き足す。Ruby のメソッドを読める Lean のコードにしたもの（`#{mod}.Code.<メソッド名>`）と、
+      メソッドの仕様は「#{SPEC_MARK}」の見出しの下に書き足す。Ruby のメソッドを読める Lean のコードにしたもの（`#{mod}.Code.<メソッド名>`）と、
       それが評価器と一致すること（`#{mod}.Code.<メソッド名>_eq`）は `lean/SpinelSem/FromRuby/#{mod}.lean` にある。
-      書き方の例は `lean/SpinelSem/BalasExamples.lean`（fib・gcd）や `lean/SpinelSem/ShowExamples.lean`。
+      書き方の例は `lean/SpinelSem/Specs/Fib.lean`（fib）や `lean/SpinelSem/Specs/ShowTable.lean`。
+      仕様の証明に使う補題のファイルは、2行目の import の下に足してよい。
+      見出しより上は `bin/balas specs` が Ruby のファイルと一致するか確かめ、`bin/balas specs --update` が作り直す。
       -/
 
       namespace SpinelSem.Specs.#{mod}
@@ -286,13 +312,16 @@ module Balas
 
       #{thms.rstrip}
 
+      /-! ## #{SPEC_MARK} -/
+
       end SpinelSem.Specs.#{mod}
     LEAN
     [src, names.map { "SpinelSem.Specs.#{mod}.#{_1}" }]
   end
 
   def spec(file, mod)
-    print spec_source(file, module_name!(mod))[0]
+    opts = read_targets.find { |p, m, _| p == rel(file) && m == mod }&.last || []
+    print spec_source(file, module_name!(mod), by_spec: opts.include?(BY_SPEC))[0]
   end
 
   def add(file, mod)
@@ -300,7 +329,7 @@ module Balas
     read_program(file)
     path = rel(file)
     die "#{path} はこのリポジトリの中に置いてください" if path.start_with?("/")
-    targets = File.readlines(TARGETS_FILE, chomp: true, encoding: "UTF-8").reject { _1.strip.empty? || _1.start_with?("#") }.to_h { _1.split(/\s+/, 2) }
+    targets = read_targets.to_h { [_1, _2] }
     if targets.key?(path) && targets[path] != mod
       die "#{path} はもう #{targets[path]} として登録されています"
     end
@@ -339,12 +368,65 @@ module Balas
     puts "balas: #{path} の全体の出力の定理を証明しました（#{names.join(', ')}）"
   end
 
+  def read_targets
+    File.readlines(TARGETS_FILE, chomp: true, encoding: "UTF-8").reject { _1.strip.empty? || _1.start_with?("#") }.map { |l| p, m, *o = l.split(/\s+/); [p, m, o] }
+  end
+
+  # Specs/<Module>.lean を「import の行」「生成部分（見出しまで）」「手で書いた部分（見出しの下）」に分ける。形が違えば nil
+  def split_spec(text, mod)
+    lines = text.lines
+    imports = lines.take_while { _1.start_with?("import ") || _1.strip.empty? }.select { _1.start_with?("import ") }
+    rest = lines.drop_while { _1.start_with?("import ") || _1.strip.empty? }
+    i = rest.index { _1.strip == "/-! ## #{SPEC_MARK} -/" }
+    return nil unless i
+
+    [imports, rest[0..i].join, rest[(i + 1)..].join]
+  end
+
+  # 対象ごとに、Specs/<Module>.lean があり、生成部分が今の Ruby のファイルから作ったものと一致するかを確かめる。
+  # update なら、生成部分を作り直し、足した import と手で書いた部分はそのまま残す
+  def specs(update: false)
+    bad = []
+    read_targets.each do |path, mod, opts|
+      spec_file = File.join(SPECS_DIR, "#{mod}.lean")
+      by_spec = opts.include?(BY_SPEC)
+      gen, = spec_source(File.join(ROOT, path), mod, by_spec:, quiet: true)
+      g_imports, g_body, = split_spec(gen, mod)
+      unless File.exist?(spec_file)
+        bad << "#{rel(spec_file)} がありません（bin/balas add #{path} #{mod} で作れます）"
+        next
+      end
+      parts = split_spec(File.read(spec_file), mod)
+      unless parts && parts[2].rstrip.end_with?("end SpinelSem.Specs.#{mod}")
+        bad << "#{rel(spec_file)} に「#{SPEC_MARK}」の見出しか最後の end SpinelSem.Specs.#{mod} がありません"
+        next
+      end
+      imports, body, hand = parts
+      if by_spec && !hand.include?("theorem program_output : ProgramOutput")
+        bad << "#{rel(spec_file)} に theorem program_output : ProgramOutput がありません（#{BY_SPEC} の対象）"
+        next
+      end
+      next if body == g_body && (g_imports - imports).empty?
+
+      if update
+        File.write(spec_file, (g_imports + (imports - g_imports)).join + "\n" + g_body + hand)
+        puts "balas: #{rel(spec_file)} の生成部分を作り直しました"
+      else
+        bad << "#{rel(spec_file)} の生成部分が #{path} から作ったものと違います（bin/balas specs --update で作り直せます）"
+      end
+    end
+    bad.each { warn "balas: #{_1}" }
+    exit 1 unless bad.empty?
+    puts "balas: Specs/ は #{read_targets.size} 件の対象とそろっています"
+  end
+
   USAGE = <<~TXT
     usage: bin/balas check FILE.rb
            bin/balas run FILE.rb
            bin/balas lean FILE.rb [Module]
            bin/balas add FILE.rb Module
            bin/balas spec FILE.rb Module
+           bin/balas specs [--update]
   TXT
 
   def main(argv)
@@ -355,6 +437,8 @@ module Balas
     in ["lean", 2 | 3] then print lean_src(file, module_name!(mod || "Program"))
     in ["add", 3] then add(file, mod)
     in ["spec", 3] then spec(file, mod)
+    in ["specs", 1] then specs
+    in ["specs", 2] if file == "--update" then specs(update: true)
     else
       warn USAGE
       exit 2

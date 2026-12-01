@@ -3,7 +3,7 @@ import SpinelSem.FloatLemmas
 /-!
 # BalasRuby 段階9: Float の `%` と `round(n)` を使う仕様の証明の補題
 
-`FloatModExamples.lean` の証明で使う書き換え（docs/decisions/2026-11-30-float-mod-round.md）。
+`Specs/Angle.lean` の証明で使う書き換え（docs/decisions/2026-11-30-float-mod-round.md）。
 -/
 
 namespace SpinelSem

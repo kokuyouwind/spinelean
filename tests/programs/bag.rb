@@ -1,5 +1,5 @@
 # 段階5（yield）の目標プログラム: 整数を入れる袋のクラス。each と inject（畳み込み）を yield で自作し、
-# sum と count_if をその上に作る。定理は lean/SpinelSem/YieldExamples.lean。
+# sum と count_if をその上に作る。定理は lean/SpinelSem/Specs/Bag.lean。
 class Bag
   def initialize
     @items = []

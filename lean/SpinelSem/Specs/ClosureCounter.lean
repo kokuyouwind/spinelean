@@ -1,9 +1,40 @@
+import SpinelSem.SpecSupport
+import SpinelSem.FromRuby.ClosureCounter
 import SpinelSem.ProcLemmas
 import SpinelSem.HeapLemmas
-import SpinelSem.FromRuby.ClosureCounter
 
 /-!
-# BalasRuby 段階8: Proc を使う Ruby のプログラムの定理
+# tests/programs/closure_counter.rb の定理
+
+`bin/balas add` が作ったひな形。ファイル全体の出力の定理（`program_output`）は、
+意味論の評価器を決めた fuel で `decide +kernel` で計算して証明する。
+
+メソッドの仕様は「メソッドの仕様（ここから下は手で書き足す）」の見出しの下に書き足す。Ruby のメソッドを読める Lean のコードにしたもの（`ClosureCounter.Code.<メソッド名>`）と、
+それが評価器と一致すること（`ClosureCounter.Code.<メソッド名>_eq`）は `lean/SpinelSem/FromRuby/ClosureCounter.lean` にある。
+書き方の例は `lean/SpinelSem/Specs/Fib.lean`（fib）や `lean/SpinelSem/Specs/ShowTable.lean`。
+仕様の証明に使う補題のファイルは、2行目の import の下に足してよい。
+見出しより上は `bin/balas specs` が Ruby のファイルと一致するか確かめ、`bin/balas specs --update` が作り直す。
+-/
+
+namespace SpinelSem.Specs.ClosureCounter
+
+open SpinelSem SpinelSem.FromRuby
+
+/-- **tests/programs/closure_counter.rb 全体の出力**（CRuby モードと Spinel モードで同じ） -/
+theorem program_output (m : IntMode) :
+    ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel ClosureCounter.program =
+      { stdout := "22\n28\n41\n101\n28\n", error := none } := by
+  cases m
+  · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
+  · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
+
+/-! ## メソッドの仕様（ここから下は手で書き足す） -/
+
+set_option linter.unusedSimpArgs false
+open SpinelSem SpinelSem.FromRuby
+
+/-!
+### BalasRuby 段階8: Proc を使う Ruby のプログラムの定理
 
 `tests/programs/closure_counter.rb`（カウンタを共有する2つの Proc を返す `make_counter` と、`&f` で受け取った Proc を
 配列の要素ごとに呼ぶ `apply_each`）を Ruby のまま書き、仕様をここで証明する。流れは段階1〜7と同じで、翻訳した Lean のコード
@@ -16,16 +47,10 @@ import SpinelSem.FromRuby.ClosureCounter
   `get` は `s + ds.sum` を返す（2つの Proc が同じ変数を参照でとらえている）
 - `apply_each_run`: `&f` で受け取った Proc を配列の要素ごとに呼ぶ `apply_each` の高階の仕様（不変条件 `J`）
 - `apply_each_inc`: `apply_each(xs, &inc)` はカウンタに `xs` の和を足す
-- `closure_counter_rb_program`: closure_counter.rb 全体の出力（両モード）
+- `program_output`: closure_counter.rb 全体の出力（両モード）
 
 docs/decisions/2026-11-30-proc.md
 -/
-
-set_option linter.unusedSimpArgs false
-
-namespace SpinelSem.ProcEx
-
-open SpinelSem SpinelSem.FromRuby
 
 /-- closure_counter.rb のメソッド表（トップレベルの `def` は、後に書いたものが先頭）。 -/
 def ccMs : Methods := [ClosureCounter.«apply_each», ClosureCounter.«make_counter»]
@@ -261,12 +286,4 @@ theorem apply_each_inc (k : Nat) (c : Ctx) (st : St) {p a b : Nat} {v : Int} (xs
       · simp [List.getElem?_set, hal, hsum, Int.add_assoc])
   refine ⟨s', by simpa using h1, h2, by simpa using h4, h3, h5⟩
 
-/-- closure_counter.rb 全体の出力（両モード）。 -/
-theorem closure_counter_rb_program (m : IntMode) :
-    ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel ClosureCounter.program =
-      { stdout := "22\n28\n41\n101\n28\n", error := none } := by
-  cases m
-  · exact runProgram_of_fuel (F := 200) (by rfl) (by simp)
-  · exact runProgram_of_fuel (F := 200) (by rfl) (by simp)
-
-end SpinelSem.ProcEx
+end SpinelSem.Specs.ClosureCounter

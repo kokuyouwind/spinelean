@@ -259,4 +259,20 @@ theorem denoteArgs_str {s : String} (h : isAscii s = true) (call : Callee) (c : 
     denoteArgs call [.str s] c st = (.ok [.str s], st) := by
   simp [denoteArgs_cons, denote_str, evalStr_of_ascii h, liftE, denoteArgs_nil]
 
+/-! ## Integer#to_s と String#to_i -/
+
+/-- **`puts n.to_s.to_i` は、0 以上の n を出力する**（CRuby モードではどんな n でも、Spinel モードでは n ≤ int64Max）。
+`strToI_toString_nat` を Ruby のコードの言葉にしたもの。 -/
+theorem to_s_to_i_rb (m : IntMode) (n : Nat) (hm : m = .cruby ∨ n ≤ 9223372036854775807) :
+    ∃ N, ∀ fuel, N ≤ fuel →
+      runProgram m fuel [.expr (.puts [.send (.send (.int n) "to_s" []) "to_i" []])] =
+        { stdout := toString (n : Int) ++ "\n", error := none } := by
+  have hfit : Fits m (n : Int) := fits_of_or (by rcases hm with h | h; exact .inl h; exact .inr ⟨by omega, by omega⟩)
+  refine (runDenote_correct m _ _ (by simp)).2 ⟨0, fun k _ => ?_⟩
+  rw [runDenote_eq]
+  simp only [denoteTop_expr, denote_puts, denoteArgs_cons, denote_send, denote_int, evalLit_of_fits hfit, liftE_ok,
+    bindO_ok, denoteArgs_nil, dispatchO_int, dispatchO_str, evalSend_to_s, evalSend_to_i, strToI_toString_nat n hm,
+    puts_run (show [Value.int n].any Value.isObj = false by simp), denoteTop_nil]
+  simp [toRunResult, RunResult.adjust, St.stdout]
+
 end SpinelSem

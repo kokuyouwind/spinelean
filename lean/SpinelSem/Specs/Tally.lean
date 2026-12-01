@@ -1,8 +1,39 @@
-import SpinelSem.HashLemmas
+import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.Tally
+import SpinelSem.HashLemmas
 
 /-!
-# BalasRuby 段階17: Hash を使う Ruby のプログラムの定理
+# tests/programs/tally.rb の定理
+
+`bin/balas add` が作ったひな形。ファイル全体の出力の定理（`program_output`）は、
+意味論の評価器を決めた fuel で `decide +kernel` で計算して証明する。
+
+メソッドの仕様は「メソッドの仕様（ここから下は手で書き足す）」の見出しの下に書き足す。Ruby のメソッドを読める Lean のコードにしたもの（`Tally.Code.<メソッド名>`）と、
+それが評価器と一致すること（`Tally.Code.<メソッド名>_eq`）は `lean/SpinelSem/FromRuby/Tally.lean` にある。
+書き方の例は `lean/SpinelSem/Specs/Fib.lean`（fib）や `lean/SpinelSem/Specs/ShowTable.lean`。
+仕様の証明に使う補題のファイルは、2行目の import の下に足してよい。
+見出しより上は `bin/balas specs` が Ruby のファイルと一致するか確かめ、`bin/balas specs --update` が作り直す。
+-/
+
+namespace SpinelSem.Specs.Tally
+
+open SpinelSem SpinelSem.FromRuby
+
+/-- **tests/programs/tally.rb 全体の出力**（CRuby モードと Spinel モードで同じ） -/
+theorem program_output (m : IntMode) :
+    ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel Tally.program =
+      { stdout := "3\n3\n2\n0\n6\n1\n-1\n3\n", error := some (.exc "KeyError" "key not found: 4") } := by
+  cases m
+  · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
+  · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
+
+/-! ## メソッドの仕様（ここから下は手で書き足す） -/
+
+set_option linter.unusedSimpArgs false
+open SpinelSem SpinelSem.FromRuby
+
+/-!
+### BalasRuby 段階17: Hash を使う Ruby のプログラムの定理
 
 `tests/programs/tally.rb`（要素ごとに出てきた回数を数える `tally`、値の合計 `total`、キーがあればその値の `count_of`）を
 Ruby のまま書き、仕様をここで証明する（docs/decisions/2026-12-01-hash.md）。
@@ -12,14 +43,8 @@ Ruby のまま書き、仕様をここで証明する（docs/decisions/2026-12-0
 - `total_call`: キーも値も Integer の Hash について、`total(h)` は値の合計を返し、状態を変えない
 - `total_tally`: `total(tally(xs))` は `xs` の長さ（回数の合計は要素の数）
 - `count_of_call`: `count_of(h, k, d)` はキーがあればその値、なければ `d`
-- `tally_rb_program`: ファイル全体の出力（両モード）。最後の `t.fetch(4)` は KeyError
+- `program_output`: ファイル全体の出力（両モード）。最後の `t.fetch(4)` は KeyError
 -/
-
-set_option linter.unusedSimpArgs false
-
-namespace SpinelSem.HashEx
-
-open SpinelSem SpinelSem.FromRuby
 
 /-! ## 回数の表の仕様（Lean の関数） -/
 
@@ -402,21 +427,4 @@ theorem count_of_call (ms : Methods) (hms : ms.find? "count_of" = some Tally.«c
   | none =>
     simp [rubym, var_run, Env.lookup_cons, List.zip, dispatch_hash, hashSendO, hg, hashKeyOk, lookup_intEntries, hl]
 
-/-! ## ファイル全体 -/
-
-/-- 実行結果が出力と失敗で決まる（`RunResult` は `DecidableEq` を持たないので、2つを `decide +kernel` で比べてから組み立てる）。 -/
-theorem runResult_eq {r : RunResult} {s : String} {e : Option Error} (h : r.stdout = s ∧ r.error = e) :
-    r = { stdout := s, error := e } := by
-  cases r; simp_all
-
-/-- **tally.rb 全体の出力**（両モード）: 回数の表の大きさ・回数・既定値・合計・`count_of`・最初のキーを出し、
-最後の `t.fetch(4)` はキーがないので KeyError で止まる。 -/
-theorem tally_rb_program (m : IntMode) :
-    ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel Tally.program =
-      { stdout := "3\n3\n2\n0\n6\n1\n-1\n3\n", error := some (.exc "KeyError" "key not found: 4") } := by
-  -- Hash のキーの比較（`Value` の `DecidableEq`）を elaborator の `rfl` が展開すると重いので、カーネルに計算させる
-  cases m
-  · exact runProgram_of_fuel (F := 200) (runResult_eq (by decide +kernel)) (by simp)
-  · exact runProgram_of_fuel (F := 200) (runResult_eq (by decide +kernel)) (by simp)
-
-end SpinelSem.HashEx
+end SpinelSem.Specs.Tally

@@ -1,8 +1,39 @@
-import SpinelSem.FloatModLemmas
+import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.Angle
+import SpinelSem.FloatModLemmas
 
 /-!
-# BalasRuby 段階9: Float の `%` と `round(n)` を使う Ruby のプログラムの定理
+# tests/programs/angle.rb の定理
+
+`bin/balas add` が作ったひな形。ファイル全体の出力の定理（`program_output`）は、
+意味論の評価器を決めた fuel で `decide +kernel` で計算して証明する。
+
+メソッドの仕様は「メソッドの仕様（ここから下は手で書き足す）」の見出しの下に書き足す。Ruby のメソッドを読める Lean のコードにしたもの（`Angle.Code.<メソッド名>`）と、
+それが評価器と一致すること（`Angle.Code.<メソッド名>_eq`）は `lean/SpinelSem/FromRuby/Angle.lean` にある。
+書き方の例は `lean/SpinelSem/Specs/Fib.lean`（fib）や `lean/SpinelSem/Specs/ShowTable.lean`。
+仕様の証明に使う補題のファイルは、2行目の import の下に足してよい。
+見出しより上は `bin/balas specs` が Ruby のファイルと一致するか確かめ、`bin/balas specs --update` が作り直す。
+-/
+
+namespace SpinelSem.Specs.Angle
+
+open SpinelSem SpinelSem.FromRuby
+
+/-- **tests/programs/angle.rb 全体の出力**（CRuby モードと Spinel モードで同じ） -/
+theorem program_output (m : IntMode) :
+    ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel Angle.program =
+      { stdout := "10.0\n329.5\n360.0\n-0.0\n20.0\n-20.0\n180.0\n3.14\n1.01\n329.8\n0.0\n", error := none } := by
+  cases m
+  · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
+  · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
+
+/-! ## メソッドの仕様（ここから下は手で書き足す） -/
+
+set_option linter.unusedSimpArgs false
+open SpinelSem.FromRuby
+
+/-!
+### BalasRuby 段階9: Float の `%` と `round(n)` を使う Ruby のプログラムの定理
 
 `tests/programs/angle.rb`（角度の正規化・2つの角度の差・小数点以下 n 桁の表示）を Ruby のまま書き、
 仕様をここで証明する（docs/decisions/2026-11-30-float-mod-round.md）。
@@ -17,14 +48,8 @@ import SpinelSem.FromRuby.Angle
 - `show_fixed_call`: `show_fixed(x, n)` は `x.round(n)` の `to_s`（例外も含めて `floatRoundN` のとおり）
 - 具体的な値: `-1.0e-14` の正規化は `360.0` になる（区間 [0, 360) に入るとは限らない）、`-720` の正規化は `-0.0`、
   `1.005` の倍精度は 1.005 より小さいのに `round(2)` は `1.01`（CRuby の `round_half_up` の補正）
-- `angle_rb_program`: ファイル全体の出力（両モード）
+- `program_output`: ファイル全体の出力（両モード）
 -/
-
-set_option linter.unusedSimpArgs false
-
-namespace SpinelSem.FloatModEx
-
-open SpinelSem.FromRuby
 
 /-- Ruby のリテラル `360.0`。 -/
 def d360 : Float.Model := floatLit 3600 (-1)
@@ -146,14 +171,4 @@ theorem round_1005_naive :
     floatToS (cRound (floatLit 1005 (-3) * intToFloat 100) / intToFloat 100) = "1.0" := by
   decide +kernel
 
-/-! ## ファイル全体の出力 -/
-
-/-- **angle.rb 全体の出力**（両モード）。 -/
-theorem angle_rb_program (m : IntMode) :
-    ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel Angle.program =
-      { stdout := "10.0\n329.5\n360.0\n-0.0\n20.0\n-20.0\n180.0\n3.14\n1.01\n329.8\n0.0\n", error := none } := by
-  cases m
-  · exact runProgram_of_fuel (F := 50) (RunResult.ext' (by decide +kernel) (by decide +kernel)) (by simp)
-  · exact runProgram_of_fuel (F := 50) (RunResult.ext' (by decide +kernel) (by decide +kernel)) (by simp)
-
-end SpinelSem.FloatModEx
+end SpinelSem.Specs.Angle

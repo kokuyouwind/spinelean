@@ -1,8 +1,39 @@
-import SpinelSem.EnumLemmas
+import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.EnumStats
+import SpinelSem.EnumLemmas
 
 /-!
-# BalasRuby 段階18: map・select・reject・sum を使う Ruby のプログラムの定理
+# tests/programs/enum_stats.rb の定理
+
+`bin/balas add` が作ったひな形。ファイル全体の出力の定理（`program_output`）は、
+意味論の評価器を決めた fuel で `decide +kernel` で計算して証明する。
+
+メソッドの仕様は「メソッドの仕様（ここから下は手で書き足す）」の見出しの下に書き足す。Ruby のメソッドを読める Lean のコードにしたもの（`EnumStats.Code.<メソッド名>`）と、
+それが評価器と一致すること（`EnumStats.Code.<メソッド名>_eq`）は `lean/SpinelSem/FromRuby/EnumStats.lean` にある。
+書き方の例は `lean/SpinelSem/Specs/Fib.lean`（fib）や `lean/SpinelSem/Specs/ShowTable.lean`。
+仕様の証明に使う補題のファイルは、2行目の import の下に足してよい。
+見出しより上は `bin/balas specs` が Ruby のファイルと一致するか確かめ、`bin/balas specs --update` が作り直す。
+-/
+
+namespace SpinelSem.Specs.EnumStats
+
+open SpinelSem SpinelSem.FromRuby
+
+/-- **tests/programs/enum_stats.rb 全体の出力**（CRuby モードと Spinel モードで同じ） -/
+theorem program_output (m : IntMode) :
+    ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel EnumStats.program =
+      { stdout := "173\n4\n24\n7\n50\n140\n5050\n0\n", error := none } := by
+  cases m
+  · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
+  · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
+
+/-! ## メソッドの仕様（ここから下は手で書き足す） -/
+
+set_option linter.unusedSimpArgs false
+open SpinelSem SpinelSem.FromRuby
+
+/-!
+### BalasRuby 段階18: map・select・reject・sum を使う Ruby のプログラムの定理
 
 `tests/programs/enum_stats.rb` を Ruby のまま書き、仕様をここで証明する（docs/decisions/2026-12-01-map-select-sum.md）。
 
@@ -12,14 +43,8 @@ import SpinelSem.FromRuby.EnumStats
 - `at_least_below_sum`: 2つの結果の和を足すと、元の配列の和（`select` と `reject` は要素を分ける）
 - `total_at_least_call`: `total_at_least(h, t)`（`h.select { ... }.sum { ... }`）は値が t 以上の組の値の合計
 - `triangle_call`: `triangle(n)`（`(1..n).sum`）は n(n+1)/2（n が 1 より小さければ 0）
-- `enum_stats_rb_program`: ファイル全体の出力（両モード）
+- `program_output`: ファイル全体の出力（両モード）
 -/
-
-set_option linter.unusedSimpArgs false
-
-namespace SpinelSem.EnumEx
-
-open SpinelSem SpinelSem.FromRuby
 
 /-! ## sum_squares(xs) -/
 
@@ -209,18 +234,4 @@ theorem triangle_call (ms : Methods) (hms : ms.find? "triangle" = some EnumStats
     Env.lookup_cons, ite_true, bindO_ok, lit_run hc1, rangeM_run, dispatch_range]
   simp only [evalSend, rangeSumE_one c.mode n hm, liftE]
 
-/-! ## ファイル全体 -/
-
-theorem runResult_eq {r : RunResult} {s : String} {e : Option Error} (h : r.stdout = s ∧ r.error = e) :
-    r = { stdout := s, error := e } := by
-  cases r; simp_all
-
-/-- **enum_stats.rb 全体の出力**（両モード）。 -/
-theorem enum_stats_rb_program (m : IntMode) :
-    ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel EnumStats.program =
-      { stdout := "173\n4\n24\n7\n50\n140\n5050\n0\n", error := none } := by
-  cases m
-  · exact runProgram_of_fuel (F := 200) (runResult_eq (by decide +kernel)) (by simp)
-  · exact runProgram_of_fuel (F := 200) (runResult_eq (by decide +kernel)) (by simp)
-
-end SpinelSem.EnumEx
+end SpinelSem.Specs.EnumStats

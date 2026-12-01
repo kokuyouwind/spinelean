@@ -3,7 +3,7 @@ import SpinelSem.FloatModLemmas
 /-!
 # BalasRuby 段階13: Float の `floor(n)` / `ceil(n)` を使う仕様の証明の補題
 
-`FloorCeilExamples.lean` の証明で使う書き換えと、桁数ごとの一般の性質
+`Specs/FloorCeil.lean` の証明で使う書き換えと、桁数ごとの一般の性質
 （docs/decisions/2026-12-01-fuzz-proc-float-floor.md）。
 
 - `floatFloorCeilN_pos`: 1 ≦ n ≦ 22 なら、どのモード・どの Float でも `floor(n)` / `ceil(n)` は例外にならず Float を返す
