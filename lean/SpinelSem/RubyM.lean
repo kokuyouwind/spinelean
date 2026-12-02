@@ -111,7 +111,7 @@ def constSetM (x : String) (v : Value) : RubyM Value := fun _ st => constSetO st
 def masgnM (ts : List MTarget) (vs : List Value) : RubyM Value := fun _ st => masgnO ts vs st
 
 /-- `v.is_a?(C)`（段階39）。 -/
-def isAM (c : String) (v : Value) : RubyM Value := pure (.bool (isAV v c))
+def isAM (c : String) (v : Value) : RubyM Value := fun _ st => (.ok (.bool (isAVH st.heap v c)), st)
 
 /-- `raise C, msg`（段階39）。 -/
 def raiseCM (c : String) (v : Value) : RubyM Value := fun _ st => liftE st (raiseCE c v)
@@ -367,8 +367,9 @@ def table (ms : Methods) : Nat → Callee
 def denoteTop (k : Nat) : Methods → Program → RubyM Unit
   | _, [] => pure ()
   | ms, .defn m :: rest => denoteTop k (m :: ms) rest
-  | ms, .classDef cd :: rest =>
-    if cd.ok ms then denoteTop k (cd.toMethods ++ ms) rest else RubyM.throw classDefError
+  | ms, .classDef cd :: rest => fun c st =>
+    -- 段階40: 継承したクラスの印をヒープに置く（`ClassDef.register`）
+    if cd.ok ms then denoteTop k (cd.methodsIn ms ++ ms) rest c (cd.register st) else (.error classDefError, st)
   | ms, .expr e :: rest => do let _ ← denote (table ms k) e; denoteTop k ms rest
 
 /-- プログラム全体を翻訳した Lean のコードで実行した結果（`runProgram` と同じ形。`k` は呼び出しの深さと while の上限）。 -/

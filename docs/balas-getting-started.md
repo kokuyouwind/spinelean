@@ -44,7 +44,7 @@ balas: tests/balas/many_problems.rb は BalasRuby の外です（6 か所）
 - **例外**（段階39）: `raise "m"`・`raise C`・`raise C, m`・`raise C.new(m)`・`raise e`（C は組み込みの例外クラス）、
   `begin ... rescue C1, C2 => e ... rescue => e ... ensure ... end`、メソッドとブロックの本体に書く `rescue`・`ensure`、`x rescue y`、
   `e.message`。クラスの判定 `x.is_a?(C)`・`x.kind_of?(C)`（組み込みのクラス・モジュールと、ファイルで定義したクラス）
-- **クラス**: `class C`（継承なし）、`initialize`、インスタンス変数、`attr_reader` / `attr_writer` / `attr_accessor`
+- **クラス**: `class C`、`initialize`、インスタンス変数、`attr_reader` / `attr_writer` / `attr_accessor`。段階40 から、継承 `class C < P`（P はファイルで前に定義したクラスか例外クラス）・`super`・自前の例外クラス（`class MyError < StandardError; end`）と、Integer・Float・String を開いてメソッドを足す形（`class Integer; def gcd(other) ... end; end`。意味論の組み込みのメソッドの名前は足せない）
 - **ブロック**: `each`・`map`・`times`・`each_pair`・`select`・`filter`・`reject`・`sum`・`count`・`inject`・`reduce`・`each_with_index`、
   Integer の `upto`・`downto`、String の `each_char`、Array の `each_slice`（段階35）、
   `next` / `break`、`proc` / `lambda` / `Proc.new` と `call`、`&` で Proc を渡す
@@ -109,8 +109,8 @@ Spinel では nil のままなので、ローカル変数で受けるとよい�
 
 - 段階38 で Symbol・定数・多重代入が入った。まだないのは、`A::B` の形の定数・定数の再代入・`*` を使う多重代入・
   左辺が変数でない多重代入（`xs[i]`・`obj.x`・入れ子）・多重代入の値を使う形・識別子でない Symbol（`:"a b"`・`:+`）・Symbol の大小の比較
-- クラスの継承、`Struct`
-- 段階39 で例外が入った。まだないのは、自分で定義した例外クラス（継承がないため）・引数なしの `raise`・`rescue` の `else` と `retry`・
+- `Struct`、module の include、自前のクラスの開き直し
+- 段階39 で例外が入った。まだないのは、引数なしの `raise`・`rescue` の `else` と `retry`・
   `e.class`・`e.inspect`・`p e`・`e.backtrace`、Spinel モードで整数のあふれ（RangeError）を `rescue` する形（意味論の対象外）
 - `format`・`print`、`step` / `each_with_object`・Range の `each_slice` などのブロックつきのメソッド
 - Array の `shift`・`unshift`・`uniq`・`index`、String の `<<`（書き換え）・大小の比較・正規表現

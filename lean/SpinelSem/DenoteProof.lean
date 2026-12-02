@@ -291,7 +291,7 @@ theorem rescueO_congr {mode : IntMode} {arms : List RescueArm} {x x' : Outcome V
   · cases e with
     | exc c m =>
       simp only [rescueO] at h ⊢
-      cases hsel : rescueSelect c arms with
+      cases hsel : rescueSelect s.heap c arms with
       | none => rfl
       | some p =>
         obtain ⟨i, t⟩ := p
@@ -314,7 +314,7 @@ theorem rescueO_eventually {mode : IntMode} {arms : List RescueArm} {x : Outcome
   rcases x with ⟨e | v, s⟩
   · cases e with
     | exc c m =>
-      cases hsel : rescueSelect c arms with
+      cases hsel : rescueSelect s.heap c arms with
       | none => exact hX.mono fun F hF => by rw [hF]; simp only [rescueO, hsel]
       | some p =>
         obtain ⟨i, t⟩ := p
@@ -584,7 +584,7 @@ theorem eval_caseWhen (sub : Expr) (arms : List (List CasePat)) (bodies : List E
   simp only [eval]; rcases eval mode ms F sub st bk with ⟨_ | _, _⟩ <;> rfl
 
 theorem eval_isA (e : Expr) (cls : String) :
-    eval mode ms (F + 1) (.isA e cls) st bk = bindO (eval mode ms F e st bk) (fun v st1 => (.ok (.bool (isAV v cls)), st1)) := by
+    eval mode ms (F + 1) (.isA e cls) st bk = bindO (eval mode ms F e st bk) (fun v st1 => (.ok (.bool (isAVH st1.heap v cls)), st1)) := by
   simp only [eval]; rcases eval mode ms F e st bk with ⟨_ | _, _⟩ <;> rfl
 
 theorem eval_raiseC (cls : String) (e : Expr) :
@@ -956,9 +956,13 @@ theorem dispatchO_congr {mode : IntMode} {inv inv' : String → List Value → S
           simp only [hp, ite_false] at h
           split
           · rfl
-          · rename_i hf
-            simp only [hf, ite_false] at h
-            exact hi _ _ _ h
+          · rename_i ha'
+            simp only [ha', ite_false] at h
+            split
+            · rfl
+            · rename_i hf
+              simp only [hf, ite_false] at h
+              exact hi _ _ _ h
   | str s =>
     simp only at h ⊢
     split
@@ -1009,9 +1013,13 @@ theorem dispatchO_eventually {mode : IntMode} {inv : String → List Value → S
           simp only [hp, ite_false] at h
           split
           · exact Eventually.of fun _ => rfl
-          · rename_i hf
-            simp only [hf, ite_false] at h
-            exact hi _ _ _ h
+          · rename_i ha'
+            simp only [ha', ite_false] at h
+            split
+            · exact Eventually.of fun _ => rfl
+            · rename_i hf
+              simp only [hf, ite_false] at h
+              exact hi _ _ _ h
   | str s =>
     simp only at h ⊢
     split
@@ -1768,7 +1776,7 @@ theorem runTop_mono {F F' : Nat} (hF : F ≤ F') :
     split
     · rename_i hok
       simp only [hok, ite_true] at h
-      exact runTop_mono hF rest _ st h
+      exact runTop_mono hF rest _ _ h
     · rfl
   | .expr e :: rest, ms, st, h => by
     rw [runTop_expr] at h ⊢; rw [runTop_expr]
@@ -1898,7 +1906,7 @@ theorem pickM_denoteList : ∀ (bodies : List Expr) (i : Nat),
   | _ :: _, 0 => rfl
   | _ :: bs, i + 1 => pickM_denoteList bs i
 theorem denote_isA (e : Expr) (cls : String) :
-    denote call (.isA e cls) c st = bindO (denote call e c st) (fun v st1 => (.ok (.bool (isAV v cls)), st1)) := rfl
+    denote call (.isA e cls) c st = bindO (denote call e c st) (fun v st1 => (.ok (.bool (isAVH st1.heap v cls)), st1)) := rfl
 theorem denote_raiseC (cls : String) (e : Expr) :
     denote call (.raiseC cls e) c st = bindO (denote call e c st) (fun v st1 => liftE st1 (raiseCE cls v)) := rfl
 theorem denote_raiseV (e : Expr) :
@@ -2505,7 +2513,7 @@ theorem denoteTop_of_runTop {F k : Nat} (hk : F ≤ k) :
     split
     · rename_i hok
       simp only [hok, ite_true] at h
-      exact denoteTop_of_runTop hk rest _ st h
+      exact denoteTop_of_runTop hk rest _ _ h
     · rfl
   | .expr e :: rest, ms, st, h => by
     rw [runTop_expr] at h ⊢; rw [denoteTop_expr]
@@ -2524,7 +2532,7 @@ theorem runTop_of_denoteTop {k : Nat} :
     split
     · rename_i hok
       simp only [hok, ite_true] at h
-      exact runTop_of_denoteTop rest _ st h
+      exact runTop_of_denoteTop rest _ _ h
     · exact Eventually.of fun _ => rfl
   | .expr e :: rest, ms, st, h => by
     rw [denoteTop_expr] at h ⊢

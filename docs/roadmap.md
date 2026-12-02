@@ -14,7 +14,7 @@
 | ライン | 中身 | 状態 |
 | --- | --- | --- |
 | L0 | Integer・Float・ASCII の String・Array・Hash・Range・ブロック・Proc・継承なしのクラス・return・よく使う組み込み（段階0〜36） | 到達 |
-| L1 | Symbol・定数・多重代入（段階38 で入った）・`raise` / `rescue`・`is_a?`・既定引数（段階39 で入った）・継承・Data / Struct・module の include・組み込みクラスを開いてメソッドを足す形 | 進行中 |
+| L1 | Symbol・定数・多重代入（段階38 で入った）・`raise` / `rescue`・`is_a?`・既定引数（段階39 で入った）・継承・組み込みクラスを開いてメソッドを足す形（段階40 で入った）・Data / Struct・module の include | 進行中 |
 | L2 | ビット演算・バイナリの String・`bytes` / `pack`・変更できる String | その次 |
 | L3 | 入出力・正規表現・スレッド・メタプログラミング | 意味論に入れない（入れないものは CLAUDE.md と拡張計画のとおり） |
 
@@ -44,7 +44,7 @@ Claude Doc「証明する価値のある Ruby の土台（裏とり）」にあ�
 
 | 題材 | 出どころ | 証明したい性質 | 難しさ |
 | --- | --- | --- | --- |
-| gcd・lcm・gcdlcm | Spinel `builtins/integer.rb`（Spinel での唯一の定義） | 任意の Integer で `Int.gcd`・`Int.lcm` と同じ | 低（約 200 行）。**一部済み**（2026-12-02 段階39。受け手を第1引数にした形で gcd・lcm と、Integer でない引数の TypeError。`tests/programs/int_gcd.rb`・`Specs/IntGcd.lean`、約 200 行。組み込みクラスを開く形はまだ） |
+| gcd・lcm・gcdlcm | Spinel `builtins/integer.rb`（Spinel での唯一の定義） | 任意の Integer で `Int.gcd`・`Int.lcm` と同じ | 低（約 200 行）。**一部済み**（2026-12-02 段階39。受け手を第1引数にした形で gcd・lcm と、Integer でない引数の TypeError。`tests/programs/int_gcd.rb`・`Specs/IntGcd.lean`、約 200 行。組み込みクラスを開く形はまだ）。**段階40 で、組み込みクラスを開く形のまま証明した**（`tests/programs/int_gcd_open.rb`・`Specs/IntGcdOpen.lean`。`x.gcd(y)`・`x.lcm(y)` と TypeError） |
 | ceildiv | 同上 | b > 0 なら `b·(q−1) < a ≤ b·q` | 低（約 40 行） |
 | digits | 同上 | 各桁は base 未満で `Σ dᵢ·baseⁱ = n`、0 は `[0]` | 低〜中（約 150 行） |
 | 型の検査の枝 | 同上 | Integer でない引数で CRuby と同じ例外クラスとメッセージ | 低（約 50 行）。gcd は**済み**（`int_gcd_type_error`） |

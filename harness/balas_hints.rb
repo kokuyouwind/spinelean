@@ -93,8 +93,28 @@ module BalasHints
       ["識別子の形でない Symbol（`:\"a b\"`・`:+` など）はまだありません", "`:red`・`:ok?` のような名前にするか、String で表してください"]
     when /\APrism::InterpolatedSymbolNode\z/
       ["式展開を含む Symbol（`:\"a\#{x}\"`）はまだありません", "`\"a\#{x}\".to_sym` で書けます"]
-    when /\Asuperclass\z/
-      ["クラスの継承（`class B < A`）はまだありません", "共通の部分をトップレベルのメソッドにするか、継承せずに書いてください"]
+    # 段階40（docs/decisions/2026-12-02-open-class-inherit.md）で継承と組み込みのクラスを開く形が入った。残るのはその外の形
+    when /\Asuperclass (\S+) \(only a class defined earlier in this file, or an exception class\)\z/
+      ["継承できるのは、このファイルで前に定義したクラスと例外クラスです（`#{$1}` は継承できません）",
+       "`#{$1}` を先に定義するか、継承せずに書いてください"]
+    when /\Asuperclass Prism::(\w+)\z/
+      ["`class B < A` の A に書けるのはクラスの名前だけです（`A::B` や式は書けません）", nil]
+    when /\Abody of the exception class (\S+) \(only an empty body\)\z/
+      ["例外クラスを継承したクラス `#{$1}` の本体にはまだ何も書けません（`initialize`・メソッドはまだありません）",
+       "`class #{$1} < StandardError; end` のように空にして、メッセージは `raise #{$1}, \"...\"` で渡してください"]
+    when /\Aclass (\S+) defined twice\z/
+      ["自分で定義したクラス `#{$1}` を開き直す形はまだありません", "1つの `class #{$1} ... end` にまとめてください"]
+    when /\Asuper outside an instance method of a subclass\z/
+      ["`super` は、継承したクラスのメソッドの中でだけ書けます", nil]
+    when /\Asuper with a block\z/, /\Asuper inside a block or a proc\z/
+      ["ブロックを渡す `super` と、ブロックの中の `super` はまだありません", nil]
+    when /\Avalue of super in initialize\z/
+      ["`initialize` の中の `super` の値は使えません", "`super(...)` を1つの文として書いてください"]
+    when /\Aredefining the builtin method (\S+)\z/
+      ["組み込みのメソッド `#{$1}` を定義し直す形はまだありません（意味論が組み込みとして扱う名前です）", "別の名前のメソッドにしてください"]
+    when /\Aonly def in a reopened (\S+)\z/, /\Ainstance variable in a reopened (\S+)\z/, /\A&block parameter in a reopened (\S+)\z/,
+         /\Asuperclass of a reopened (\S+)\z/
+      ["組み込みのクラス `#{$1}` を開いて書けるのは、インスタンス変数と `&blk` を使わない `def` だけです", nil]
     # 段階39（docs/decisions/2026-12-02-raise-rescue-defaults.md）で既定引数・is_a?・raise・rescue・ensure が入った。残るのはその外の形
     when /\Abegin with else\z/
       ["`rescue` の `else` 節はまだありません", nil]
@@ -102,9 +122,9 @@ module BalasHints
       ["`begin ... end while` に `rescue`・`ensure` をつける形はまだありません", "`while` の本体の中に `begin ... rescue ... end` を書いてください"]
     when /\Araise without arguments\z/
       ["引数なしの `raise`（いま捕まえている例外の投げ直し）はまだありません", "`rescue => e` で受けて `raise e` と書けます"]
-    when /\Araise (\S+) \(only builtin exception classes\)\z/, /\Arescue class (\S+) \(only builtin exception classes\)\z/
-      ["`#{$1}` は組み込みの例外クラスではありません（自分で定義した例外クラスはまだありません）",
-       "組み込みの例外クラス（`ArgumentError`・`TypeError`・`RuntimeError` など）とメッセージで書けます（例: `raise ArgumentError, \"invalid input\"`）"]
+    when /\Araise (\S+) \(only exception classes\)\z/, /\Arescue class (\S+) \(only builtin exception classes\)\z/
+      ["`#{$1}` は例外クラスではありません",
+       "組み込みの例外クラス（`ArgumentError`・`TypeError` など）か、それを継承したクラス（`class MyError < StandardError; end`）を書いてください"]
     when /\Araise with \d+ arguments\z/, /\A\S+\.new with \d+ arguments\z/
       ["この形の `raise` はまだありません（書けるのは `raise \"m\"`・`raise C`・`raise C, m`・`raise C.new(m)`・`raise e`）", nil]
     when /\Araise argument /

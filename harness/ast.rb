@@ -108,6 +108,16 @@ module SpinelAst
     # ファイルの中のクラスの名前と、代入している定数の名前（段階38。どちらでもない定数の参照は読まない）
     @class_names = stmts.grep(Prism::ClassNode).map { |c| c.constant_path.name.to_s rescue nil }.compact - OPEN_CLASSES.keys
     @const_names = const_writes(result.value).uniq
+    # 段階40: 継承（class C < P）。クラスの名前から、本体のノードとすぐ上のクラスの名前
+    @class_nodes = {}
+    @class_parents = {}
+    stmts.grep(Prism::ClassNode).each do |c|
+      next unless c.constant_path.is_a?(Prism::ConstantReadNode)
+      n = c.constant_path.name.to_s
+      @class_nodes[n] ||= c
+      @class_parents[n] = c.superclass.name.to_s if c.superclass.is_a?(Prism::ConstantReadNode)
+    end
+    @defined_classes = []
     # `&blk` を受け取るメソッドの名前（段階8）。この名前にブロックを書いた呼び出しは、ブロックを Proc にして渡す
     @blk_methods = (stmts.grep(Prism::DefNode) + stmts.grep(Prism::ClassNode).flat_map { |c| class_body(c).grep(Prism::DefNode) })
       .select { |d| d.parameters&.block }.map { |d| d.name.to_s }.uniq
@@ -294,17 +304,60 @@ module SpinelAst
 
   # class C ... end（段階3。docs/decisions/2026-11-30-value-object.md）。継承・入れ子・再オープンは入れない
   def class_node(node)
-    raise Unsupported, "superclass (#{loc(node)})" if node.superclass
     raise Unsupported, "class path #{node.constant_path.class} (#{loc(node)})" unless node.constant_path.is_a?(Prism::ConstantReadNode)
     name = node.constant_path.name.to_s
-    return open_class_node(node, name) if OPEN_CLASSES.key?(name)
+    if OPEN_CLASSES.key?(name)
+      raise Unsupported, "superclass of a reopened #{name} (#{loc(node)})" if node.superclass
+      return open_class_node(node, name)
+    end
     # 組み込みのクラスや定数を開き直さない（意味論の reservedClassNames より広く、実行中の Ruby の定数で見る）
     raise Unsupported, "class #{name} reopens a builtin constant (#{loc(node)})" if Object.const_defined?(name)
-    names = class_member_names(node)
+    raise Unsupported, "class #{name} defined twice (#{loc(node)})" if @defined_classes.include?(name)
+    # 段階40: 継承。すぐ上のクラスは、このファイルで前に定義したクラスか、例外クラス（組み込みか、このファイルで定義したもの）
+    parent = nil
+    if node.superclass
+      raise Unsupported, "superclass #{node.superclass.class} (#{loc(node)})" unless node.superclass.is_a?(Prism::ConstantReadNode)
+      parent = node.superclass.name.to_s
+      if exc_class_name?(parent)
+        raise Unsupported, "body of the exception class #{name} (only an empty body) (#{loc(node)})" unless class_body(node).empty?
+        @defined_classes << name
+        return { t: "class", name:, members: [], parent: }
+      end
+      unless @defined_classes.include?(parent)
+        raise Unsupported, "superclass #{parent} (only a class defined earlier in this file, or an exception class) (#{loc(node)})"
+      end
+    end
+    @defined_classes << name
+    names = inherited_member_names(name)
     members = class_body(node).map do |n|
-      guard { class_member(n, names) }
+      guard { class_member(n, names, parent) }
     end.flatten
-    { t: "class", name:, members: }
+    h = { t: "class", name:, members: }
+    h[:parent] = parent if parent
+    h
+  end
+
+  # 段階40: クラス `name` とその祖先（このファイルで定義したもの）のメンバーの名前
+  def inherited_member_names(name)
+    names = []
+    seen = []
+    while name && @class_nodes[name] && !seen.include?(name)
+      seen << name
+      names |= class_member_names(@class_nodes[name])
+      name = @class_parents[name]
+    end
+    names
+  end
+
+  # 段階40: 例外クラスの名前か（組み込みの例外クラスか、それを継承してこのファイルで定義したクラス）
+  def exc_class_name?(name)
+    seen = []
+    while name && !seen.include?(name)
+      return true if EXC_CLASSES.include?(name)
+      seen << name
+      name = @class_parents[name]
+    end
+    false
   end
 
   # 段階40: 組み込みのクラス（Integer・Float・String）を開いてメソッドを足す形。def だけで、initialize・意味論の組み込みの
@@ -338,7 +391,7 @@ module SpinelAst
     node.compact_child_nodes.any? { |c| ivar_inside?(c) }
   end
 
-  def class_member(n, names)
+  def class_member(n, names, parent = nil)
     case n
     when Prism::CallNode
       raise Unsupported, "class body call #{n.name} (#{loc(n)})" unless ATTRS.include?(n.name) && n.receiver.nil? && n.block.nil?
@@ -353,7 +406,7 @@ module SpinelAst
       raise Unsupported, "def with receiver (#{loc(n)})" if n.receiver
       mname = n.name.to_s
       raise Unsupported, "method name #{mname} (#{loc(n)})" unless METHOD_NAME.match?(mname)
-      @ctx = { members: names, init: mname == "initialize" }
+      @ctx = { members: names, init: mname == "initialize", parent:, mname:, node: n }
       begin
         def_json(n)
       ensure
@@ -407,7 +460,30 @@ module SpinelAst
         else: body(node.statements, discard: true) }
     when Prism::CaseNode then case_node(node, discard: true)
     when Prism::BeginNode then begin_node(node, discard: true)
+    when Prism::SuperNode, Prism::ForwardingSuperNode then super_node(node, discard: true)
     else expr(node)
+    end
+  end
+
+  # 段階40: `super(args)`・`super`（引数をそのまま渡す）。すぐ上のクラスのメソッド `P#m` を、レシーバを1つ目の引数にした
+  # 呼び出し（`P#m(self, args)`）として読む。initialize の中では、値を使わない文として `%ctor = P#initialize(%ctor, args)`
+  # （作りかけのオブジェクトを渡して受け取り直す）。ブロックを渡す形と、ブロック・Proc の中の super は読まない
+  def super_node(node, discard: false)
+    raise Unsupported, "super outside an instance method of a subclass (#{loc(node)})" unless @ctx && @ctx[:parent]
+    raise Unsupported, "super with a block (#{loc(node)})" if node.block
+    raise Unsupported, "super inside a block or a proc (#{loc(node)})" if @jump == :block || @in_proc
+    args =
+      if node.is_a?(Prism::ForwardingSuperNode)
+        def_params(@ctx[:node].parameters)[0].map { |x| { t: "var", name: x } }
+      else
+        call_args(node)
+      end
+    key = "#{@ctx[:parent]}##{@ctx[:mname]}"
+    if @ctx[:init]
+      raise Unsupported, "value of super in initialize (#{loc(node)})" unless discard
+      { t: "assign", name: "%ctor", value: { t: "call", name: key, args: [{ t: "var", name: "%ctor" }] + args } }
+    else
+      { t: "call", name: key, args: [{ t: "self" }] + args }
     end
   end
 
@@ -438,7 +514,7 @@ module SpinelAst
 
   def rescue_arm(rc)
     classes = rc.exceptions.map do |c|
-      unless c.is_a?(Prism::ConstantReadNode) && EXC_CLASSES.include?(c.name.to_s)
+      unless c.is_a?(Prism::ConstantReadNode) && exc_class_name?(c.name.to_s)
         raise Unsupported, "rescue class #{c.is_a?(Prism::ConstantReadNode) ? c.name : c.class} (only builtin exception classes) (#{loc(c)})"
       end
       c.name.to_s
@@ -465,7 +541,7 @@ module SpinelAst
     end
     first = raw[0]
     exc_class = lambda do |c|
-      raise Unsupported, "raise #{c.name} (only builtin exception classes) (#{loc(c)})" unless EXC_CLASSES.include?(c.name.to_s)
+      raise Unsupported, "raise #{c.name} (only exception classes) (#{loc(c)})" unless exc_class_name?(c.name.to_s)
       c.name.to_s
     end
     if first.is_a?(Prism::ConstantReadNode) && class_receiver?(first)
@@ -603,6 +679,7 @@ module SpinelAst
     when Prism::StringNode then { t: "str", v: string_value(node) }
     when Prism::InterpolatedStringNode
       { t: "interp", parts: node.parts.map { |part| interp_part(part) } }
+    when Prism::SuperNode, Prism::ForwardingSuperNode then super_node(node)
     when Prism::SelfNode
       raise Unsupported, "self outside an instance method (#{loc(node)})" unless @ctx
       { t: "self" }

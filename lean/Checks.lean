@@ -44,6 +44,9 @@ import SpinelSem.Specs.DateJd
 import SpinelSem.Specs.LightFib
 import SpinelSem.Specs.IntGcd
 import SpinelSem.Specs.IntGcdOpen
+import SpinelSem.Specs.Inherit
+import SpinelSem.Specs.InheritExc
+import SpinelSem.Specs.OpenClass
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -1168,3 +1171,6 @@ import SpinelSem.Specs.IntGcdOpen
 #print axioms SpinelSem.Specs.IntGcdOpen.gcd_send
 #print axioms SpinelSem.Specs.IntGcdOpen.gcd_send_type_error
 #print axioms SpinelSem.Specs.IntGcdOpen.lcm_send
+#print axioms SpinelSem.Specs.Inherit.program_output
+#print axioms SpinelSem.Specs.InheritExc.program_output
+#print axioms SpinelSem.Specs.OpenClass.program_output
