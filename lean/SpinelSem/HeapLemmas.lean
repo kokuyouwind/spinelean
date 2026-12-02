@@ -19,9 +19,10 @@ namespace SpinelSem
 section Run
 variable {c : Ctx} {st : St} {mode : IntMode}
 
-theorem dispatch_array (call : Callee) (a : Nat) (f : String) (vs : List Value) :
+theorem dispatch_array (call : Callee) (a : Nat) (f : String) (vs : List Value)
+    [hf : EnumBuiltin "Array" f false] :
     dispatch call (.ref "Array" a) f vs c st = arraySendO c.mode a f vs st := by
-  simp [dispatch, dispatchO]
+  simp [dispatch, dispatchO, hf.ok]
 
 /-- ヒープに置いたオブジェクト（配列でない）への呼び出しは、クラスのメソッド `C#f` をレシーバを1つ目の引数にして呼ぶ。
 段階17 で Hash でないことを、具体的なクラス名なら自動で示す既定の引数 `hh` として足した。 -/

@@ -14,15 +14,15 @@ module BalasHints
   EVAL_LEAN = File.join(ROOT, "lean", "SpinelSem", "Eval.lean")
 
   BLOCK_LIST = SpinelAst::BLOCK_SENDS.join("・")
+  # 段階46: Array・Range・Hash で使える Enumerable のメソッド
+  ENUM_LIST = (SpinelAst::BUILTIN_ENUM_SENDS - SpinelAst::BLOCK_SENDS - SpinelAst::SENDS).join("・")
 
   # 組み込みメソッドごとの書き換えの案（レシーバつき）
   SEND_HINTS = {
     "shift" => "先頭から取り出すのはまだありません。添字を進める変数と `xs[i]` で書けます",
     "unshift" => "先頭に足すのはまだありません。新しい配列を作って `push` で書けます",
     "step" => "ブロックつきの `step`（Integer だけ。`(a..b).step(s) { |i| ... }`・`a.step(b, s) { |i| ... }`）が使えます",
-    "uniq" => "Hash のキーに入れると重複を除けます",
-    "index" => "`each_with_index` で探せます",
-    "each_with_object" => "ブロックつきの `each_with_object(memo) { |x, memo| ... }`（Array・Range）が使えます",
+    "index" => "`find_index(x)`・`find_index { |x| ... }` で探せます",
     "nil?" => "`x == nil` で書けます"
   }.freeze
 
@@ -56,11 +56,11 @@ module BalasHints
       ["Ruby として読めません: #{$1}", nil]
     when /\Amethod call (\S+) with receiver\z/
       m = $1
-      ["組み込みメソッド `#{m}` は BalasRuby にありません", SEND_HINTS[m] || "レシーバつきで書ける組み込みメソッドは #{SpinelAst::SENDS.join('・')} です（クラスによって違います）"]
+      ["組み込みメソッド `#{m}` は BalasRuby にありません", SEND_HINTS[m] || "レシーバつきで書ける組み込みメソッドは #{SpinelAst::SENDS.join('・')} と、Array・Range・Hash の Enumerable のメソッド #{ENUM_LIST} です（クラスによって違います）"]
     when /\Ablock on (\S+?)( with arguments)?\z/
       m = $1
       ["ブロックつきの `#{m}`#{$2 ? '（引数つき）' : ''} は BalasRuby にありません",
-       SEND_HINTS[m] || "ブロックつきで書ける組み込みメソッドは #{BLOCK_LIST} です"]
+       SEND_HINTS[m] || "ブロックつきで書ける組み込みメソッドは #{BLOCK_LIST} と、Array・Range・Hash の Enumerable のメソッド #{ENUM_LIST} です"]
     when /\Ablock on (\S+) without a receiver\z/
       ["`#{$1}` はこのファイルで定義したメソッドではないので、ブロックを渡せません", nil]
     when /\AKernel method (\S+) without a receiver\z/

@@ -126,11 +126,16 @@ Spinel では nil のままなので、ローカル変数で受けるとよい�
   `reverse_each` と、Array・Range の `each_with_object(memo) { |x, memo| ... }`、Integer の `(a..b).step(s) { ... }`・`a.step(b, s) { ... }` が入った。
   `sort_by` は、キーがどれも違う Integer か、どれも違う String のときだけ（同じキーがあると CRuby の並びが決まらない）。
   `group_by`・`tally`・`uniq` のキーは Hash と同じく Integer・String・Symbol。`size` を定義したクラスの `each_slice`・`each_cons` はまだない。
-  Array・Hash の組み込みの `sort_by`・`group_by`・`tally`・`uniq` と、Hash の `each_with_object`、Float の `step` もまだない
+  Float の `step` はまだない
+- 段階46 で、組み込みの Array・Range・Hash でも Enumerable のメソッド（`sort_by`・`min_by`・`max_by`・`group_by`・`tally`・`uniq`・`partition`・
+  `filter_map`・`flat_map`・`each_cons`・`find`・`find_index`・`any?`・`all?`・`none?` など）が使える（Enumerable の本体が `each` を呼んで動く）。
+  Hash では、ブロックに組の配列 `[k, v]` が1つ渡る（`|k, v|` で分けて受け取れる）。Hash の `each_with_index`・`each_with_object`・`inject` も使える
+  （`h.each_with_object(memo) { |pair, memo| ... }`。`|(k, v), memo|` はまだ読まない）。Array の `take_while`・`reverse_each`・`to_h`、
+  ブロックつきの Array の `uniq`、Hash の `to_h`・`min`・`max`・`sort` はまだない
 - 段階39 で例外が入った。まだないのは、引数なしの `raise`（`rescue` の `else` と `retry` は段階41 で入った）・
   `e.class`・`e.inspect`・`p e`・`e.backtrace`、Spinel モードで整数のあふれ（RangeError）を `rescue` する形（意味論の対象外）
-- `format`・`print`、Range の `each_slice` などのブロックつきのメソッド
-- Array の `shift`・`unshift`・`uniq`・`index`、String の `<<`（書き換え）・大小の比較・正規表現
+- `format`・`print`
+- Array の `shift`・`unshift`・`index`（`find_index` は段階46 で入った）、String の `<<`（書き換え）・大小の比較・正規表現
 
 ファイルの中で定義していないメソッドをレシーバなしで呼ぶ形（`format(...)`・`rand`・定義していない `foo`）は読まない（段階33）。
 意味論ではこれを NoMethodError にしていたが、CRuby では Kernel のメソッドが動いたり NameError になったりして食い違うため。

@@ -880,6 +880,64 @@ theorem invokeProcArgO_eventually {mode : IntMode} {ms : Methods} {run : MethodD
           · exact Eventually.of fun _ => by simp only [ho, Bool.false_eq_true, ite_false]
       · exact Eventually.of fun _ => by simp only [hp, Bool.false_eq_true, ite_false]
 
+theorem invokeDefO_congr {run run' : MethodDef → St → Outcome Value} {m : MethodDef} {vs : List Value} {st : St}
+    (hr : ∀ m s, Conv (run m s) → run' m s = run m s) (h : Conv (invokeDefO run m vs st)) :
+    invokeDefO run' m vs st = invokeDefO run m vs st := by
+  unfold invokeDefO at h ⊢
+  by_cases hl : m.params.length = vs.length
+  · simp only [hl, ite_true] at h ⊢
+    have hc : Conv (withHomeO m.body.hasProcRet (m.params.zip vs) st (fun s => catchRetO (run m s))) :=
+      conv_of_restoreMatch h
+    rw [withHomeO_congr (fun s hs => by rw [hr m s (conv_of_catchRetO hs)]) hc]
+  · simp only [hl, ite_false] at h ⊢
+    by_cases ho : m.optOk vs.length = true
+    · simp only [ho, ite_true] at h ⊢
+      have hc := conv_of_restoreMatch h
+      rw [withHomeO_congr (fun s hs => by rw [hr _ s (conv_of_catchRetO hs)]) hc]
+    · simp only [ho, Bool.false_eq_true, ite_false]
+
+theorem invokeDefO_eventually {run : MethodDef → St → Outcome Value}
+    {R : Nat → MethodDef → St → Outcome Value} {m : MethodDef} {vs : List Value} {st : St}
+    (hr : ∀ m s, Conv (run m s) → Eventually (fun F => R F m s = run m s))
+    (h : Conv (invokeDefO run m vs st)) :
+    Eventually (fun F => invokeDefO (R F) m vs st = invokeDefO run m vs st) := by
+  unfold invokeDefO at h ⊢
+  by_cases hl : m.params.length = vs.length
+  · simp only [hl, ite_true] at h ⊢
+    have hc : Conv (withHomeO m.body.hasProcRet (m.params.zip vs) st (fun s => catchRetO (run m s))) :=
+      conv_of_restoreMatch h
+    exact (withHomeO_eventually (K := fun F s => catchRetO (R F m s))
+      (fun s hs => (hr m s (conv_of_catchRetO hs)).mono fun F hF => by simp only [hF]) hc).mono
+      fun F hF => by rw [hF]
+  · simp only [hl, ite_false] at h ⊢
+    by_cases ho : m.optOk vs.length = true
+    · simp only [ho, ite_true] at h ⊢
+      have hc := conv_of_restoreMatch h
+      exact (withHomeO_eventually (K := fun F s => catchRetO (R F (m.withDefaults vs.length) s))
+        (fun s hs => (hr _ s (conv_of_catchRetO hs)).mono fun F hF => by simp only [hF]) hc).mono
+        fun F hF => by rw [hF]
+    · exact Eventually.of fun _ => by simp only [ho, Bool.false_eq_true, ite_false]
+
+/-- 段階46: 組み込みのクラスの Enumerable の本体の呼び出し。 -/
+theorem invokeBuiltinO_congr {mode : IntMode} {run run' : MethodDef → St → Outcome Value} {m : MethodDef} {b : Bool}
+    {vs : List Value} {st : St}
+    (hr : ∀ m s, Conv (run m s) → run' m s = run m s) (h : Conv (invokeBuiltinO mode run m b vs st)) :
+    invokeBuiltinO mode run' m b vs st = invokeBuiltinO mode run m b vs st := by
+  unfold invokeBuiltinO at h ⊢
+  cases b
+  · exact invokeDefO_congr hr h
+  · exact invokeBlockO_congr hr h
+
+theorem invokeBuiltinO_eventually {mode : IntMode} {run : MethodDef → St → Outcome Value}
+    {R : Nat → MethodDef → St → Outcome Value} {m : MethodDef} {b : Bool} {vs : List Value} {st : St}
+    (hr : ∀ m s, Conv (run m s) → Eventually (fun F => R F m s = run m s))
+    (h : Conv (invokeBuiltinO mode run m b vs st)) :
+    Eventually (fun F => invokeBuiltinO mode (R F) m b vs st = invokeBuiltinO mode run m b vs st) := by
+  unfold invokeBuiltinO at h ⊢
+  cases b
+  · exact invokeDefO_eventually hr h
+  · exact invokeBlockO_eventually hr h
+
 theorem invokeO_congr {mode : IntMode} {ms : Methods} {run run' : MethodDef → St → Outcome Value} {f : String}
     {vs : List Value} {st : St}
     (hr : ∀ m s, Conv (run m s) → run' m s = run m s) (h : Conv (invokeO mode ms run f vs st)) :
@@ -900,7 +958,13 @@ theorem invokeO_congr {mode : IntMode} {ms : Methods} {run run' : MethodDef → 
         by_cases hc : f = procCallName
         · simp only [hc, ite_true] at h ⊢
           exact invokeProcO_congr hr h
-        · simp only [hc, ite_false]
+        · simp only [hc, ite_false] at h ⊢
+          cases ht : builtinEnumTarget? f with
+          | none => rfl
+          | some p =>
+            obtain ⟨m, b⟩ := p
+            simp only [ht] at h ⊢
+            exact invokeBuiltinO_congr hr h
       | some g =>
         rw [hp] at h
         exact invokeProcArgO_congr hr h
@@ -942,7 +1006,13 @@ theorem invokeO_eventually {mode : IntMode} {ms : Methods} {run : MethodDef → 
         by_cases hc : f = procCallName
         · simp only [hc, ite_true] at h ⊢
           exact invokeProcO_eventually hr h
-        · exact Eventually.of fun _ => by simp only [hc, ite_false]
+        · simp only [hc, ite_false] at h ⊢
+          cases ht : builtinEnumTarget? f with
+          | none => exact Eventually.of fun _ => rfl
+          | some p =>
+            obtain ⟨m, b⟩ := p
+            simp only [ht] at h ⊢
+            exact invokeBuiltinO_eventually hr h
       | some g =>
         rw [hp] at h
         exact invokeProcArgO_eventually hr h
@@ -1075,14 +1145,22 @@ theorem dispatchO_congr {mode : IntMode} {inv inv' : String → List Value → S
         exact hi _ _ _ h
   | ref c a =>
     simp only at h ⊢
-    split
-    · rfl
-    · rename_i ha
-      simp only [ha, ite_false] at h
-      split
-      · rfl
-      · rename_i hh
-        simp only [hh, ite_false] at h
+    by_cases hA : c = "Array"
+    · subst hA
+      simp only [ite_true] at h ⊢
+      by_cases hf : enumFallback "Array" f false = true
+      · simp only [hf, ite_true] at h ⊢
+        exact hi _ _ _ h
+      · simp only [hf, Bool.false_eq_true, ite_false]
+    · simp only [hA, ite_false] at h ⊢
+      by_cases hH : c = "Hash"
+      · subst hH
+        simp only [ite_true] at h ⊢
+        by_cases hf : enumFallback "Hash" f false = true
+        · simp only [hf, ite_true] at h ⊢
+          exact hi _ _ _ h
+        · simp only [hf, Bool.false_eq_true, ite_false]
+      · simp only [hH, ite_false] at h ⊢
         split
         · rename_i hp
           subst hp
@@ -1110,6 +1188,13 @@ theorem dispatchO_congr {mode : IntMode} {inv inv' : String → List Value → S
     · rename_i ha
       simp only [ha, ite_false] at h
       exact primSendO_congr hi h
+  | range x y z =>
+    simp only at h ⊢
+    by_cases hf : enumFallback "Range" f false = true
+    · simp only [hf, ite_true] at h ⊢
+      exact hi _ _ _ h
+    · simp only [hf, Bool.false_eq_true, ite_false] at h ⊢
+      exact primSendO_congr hi h
   | _ => exact primSendO_congr hi h
 
 theorem dispatchO_eventually {mode : IntMode} {inv : String → List Value → St → Outcome Value}
@@ -1132,14 +1217,22 @@ theorem dispatchO_eventually {mode : IntMode} {inv : String → List Value → S
         exact hi _ _ _ h
   | ref c a =>
     simp only at h ⊢
-    split
-    · exact Eventually.of fun _ => rfl
-    · rename_i ha
-      simp only [ha, ite_false] at h
-      split
-      · exact Eventually.of fun _ => rfl
-      · rename_i hh
-        simp only [hh, ite_false] at h
+    by_cases hA : c = "Array"
+    · subst hA
+      simp only [ite_true] at h ⊢
+      by_cases hf : enumFallback "Array" f false = true
+      · simp only [hf, ite_true] at h ⊢
+        exact hi _ _ _ h
+      · exact Eventually.of fun _ => by simp only [hf, Bool.false_eq_true, ite_false]
+    · simp only [hA, ite_false] at h ⊢
+      by_cases hH : c = "Hash"
+      · subst hH
+        simp only [ite_true] at h ⊢
+        by_cases hf : enumFallback "Hash" f false = true
+        · simp only [hf, ite_true] at h ⊢
+          exact hi _ _ _ h
+        · exact Eventually.of fun _ => by simp only [hf, Bool.false_eq_true, ite_false]
+      · simp only [hH, ite_false] at h ⊢
         split
         · rename_i hp
           subst hp
@@ -1166,6 +1259,13 @@ theorem dispatchO_eventually {mode : IntMode} {inv : String → List Value → S
     · exact Eventually.of fun _ => rfl
     · rename_i ha
       simp only [ha, ite_false] at h
+      exact primSendO_eventually hi h
+  | range x y z =>
+    simp only at h ⊢
+    by_cases hf : enumFallback "Range" f false = true
+    · simp only [hf, ite_true] at h ⊢
+      exact hi _ _ _ h
+    · simp only [hf, Bool.false_eq_true, ite_false] at h ⊢
       exact primSendO_eventually hi h
   | _ => exact primSendO_eventually hi h
 
@@ -1362,6 +1462,31 @@ theorem hashEachO_eventually {blk : List Value → St → Outcome Value} {BLK : 
     (h : Conv (hashEachO blk n v a st)) :
     Eventually (fun F => hashEachO (BLK F) F v a st = hashEachO blk n v a st) :=
   hashIterO_eventually (hashEntryBlk_eventually hb) h
+
+/-- 段階46: Enumerable の本体から呼ぶ Hash の `each`（組の配列を1つ渡す）。 -/
+theorem hashAssocBlk_congr {blk blk' : List Value → St → Outcome Value} {a : Nat}
+    (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) :
+    ∀ ws s, Conv (hashAssocBlk blk a ws s) → hashAssocBlk blk' a ws s = hashAssocBlk blk a ws s := by
+  intro ws s h
+  unfold hashAssocBlk at h ⊢
+  cases hk : hashEntry? a ws s with
+  | none => rfl
+  | some p =>
+    obtain ⟨k, v⟩ := p
+    simp only [hk] at h ⊢
+    exact bindO_congr (fun _ => rfl) (fun _ _ _ hc => hb _ _ hc) h
+
+theorem hashAssocBlk_eventually {blk : List Value → St → Outcome Value} {BLK : Nat → List Value → St → Outcome Value}
+    {a : Nat} (hb : ∀ ws s, Conv (blk ws s) → Eventually (fun F => BLK F ws s = blk ws s)) :
+    ∀ ws s, Conv (hashAssocBlk blk a ws s) → Eventually (fun F => hashAssocBlk (BLK F) a ws s = hashAssocBlk blk a ws s) := by
+  intro ws s h
+  unfold hashAssocBlk at h ⊢
+  cases hk : hashEntry? a ws s with
+  | none => exact Eventually.of fun _ => rfl
+  | some p =>
+    obtain ⟨k, v⟩ := p
+    simp only [hk] at h ⊢
+    exact bindO_eventually (fun _ => Eventually.of fun _ => rfl) (fun _ _ _ hc => hb _ _ hc) h
 
 /-! ## map・select・reject・sum（段階18） -/
 
@@ -1568,6 +1693,7 @@ theorem blockSendO_congr {mode : IntMode} {blk blk' : List Value → St → Outc
     | exact catchBrkO_congr (blockLoop_congr hb n n' 0 st hn) (fun _ _ _ => rfl) h
     | exact catchBrkO_congr (blockLoop_congr (postBlk_congr hb) n n' 0 st hn) (fun _ _ _ => rfl) h
     | exact hashEachO_congr hb hn h
+    | exact hashIterO_congr (hashAssocBlk_congr hb) hn h
     | exact hashIterO_congr (hashEntryBlk_congr hb) hn h
     | exact hashSelO_congr hb hn h
     | exact injectO_congr hb hn h
@@ -1589,6 +1715,7 @@ theorem blockSendO_eventually {mode : IntMode} {blk : List Value → St → Outc
     | exact catchBrkO_eventually (fun hc => blockLoop_eventually' hb hc) h
     | exact catchBrkO_eventually (fun hc => blockLoop_eventually' (postBlk_eventually hb) hc) h
     | exact hashEachO_eventually hb h
+    | exact hashIterO_eventually (hashAssocBlk_eventually hb) h
     | exact hashIterO_eventually (hashEntryBlk_eventually hb) h
     | exact hashSelO_eventually hb h
     | exact injectO_eventually hb h
@@ -1717,13 +1844,24 @@ theorem blockDispatchO_congr {mode : IntMode} {inv inv' : String → List Value 
     simp only [blockDispatchO] at h ⊢
     by_cases ha : c = "Array" ∨ c = "Hash"
     · simp only [ha, ite_true] at h ⊢
-      exact blockSendO_congr hb hn h
+      by_cases he : enumFallback c f true = true
+      · simp only [he, ite_true] at h ⊢
+        exact callBlockO_congr (hi _ _ _) h
+      · simp only [he, Bool.false_eq_true, ite_false] at h ⊢
+        exact blockSendO_congr hb hn h
     · simp only [ha, ite_false] at h ⊢
       by_cases hf : f = "initialize"
       · simp [hf]
       · simp only [hf, ite_false] at h ⊢
         exact callBlockO_congr (hi _ _ _) h
-  | int _ | bool _ | nil | str _ | float _ | range _ _ _ | sym _ | exc _ _ => exact blockSendO_congr hb hn h
+  | range x y z =>
+    simp only [blockDispatchO] at h ⊢
+    by_cases he : enumFallback "Range" f true = true
+    · simp only [he, ite_true] at h ⊢
+      exact callBlockO_congr (hi _ _ _) h
+    · simp only [he, Bool.false_eq_true, ite_false] at h ⊢
+      exact blockSendO_congr hb hn h
+  | int _ | bool _ | nil | str _ | float _ | sym _ | exc _ _ => exact blockSendO_congr hb hn h
 
 theorem blockDispatchO_eventually {mode : IntMode} {inv : String → List Value → St → Outcome Value}
     {I : Nat → String → List Value → St → Outcome Value} {blk : Blk} {BLK : Nat → Blk} {n : Nat}
@@ -1743,13 +1881,24 @@ theorem blockDispatchO_eventually {mode : IntMode} {inv : String → List Value 
     simp only [blockDispatchO] at h ⊢
     by_cases ha : c = "Array" ∨ c = "Hash"
     · simp only [ha, ite_true] at h ⊢
-      exact blockSendO_eventually hb h
+      by_cases he : enumFallback c f true = true
+      · simp only [he, ite_true] at h ⊢
+        exact callBlockO_eventually (hi _ _ _) h
+      · simp only [he, Bool.false_eq_true, ite_false] at h ⊢
+        exact blockSendO_eventually hb h
     · simp only [ha, ite_false] at h ⊢
       by_cases hf : f = "initialize"
       · exact Eventually.of fun _ => by simp only [hf, ite_true]
       · simp only [hf, ite_false] at h ⊢
         exact callBlockO_eventually (hi _ _ _) h
-  | int _ | bool _ | nil | str _ | float _ | range _ _ _ | sym _ | exc _ _ => exact blockSendO_eventually hb h
+  | range x y z =>
+    simp only [blockDispatchO] at h ⊢
+    by_cases he : enumFallback "Range" f true = true
+    · simp only [he, ite_true] at h ⊢
+      exact callBlockO_eventually (hi _ _ _) h
+    · simp only [he, Bool.false_eq_true, ite_false] at h ⊢
+      exact blockSendO_eventually hb h
+  | int _ | bool _ | nil | str _ | float _ | sym _ | exc _ _ => exact blockSendO_eventually hb h
 
 theorem whileLoop_succ (cond body : RubyM Value) (c : Ctx) (i : Nat) (st : St) :
     whileLoop cond body c (i + 1) st =

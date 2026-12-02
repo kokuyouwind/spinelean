@@ -20,14 +20,16 @@ namespace SpinelSem
 section Run
 variable {c : Ctx} {st : St} {mode : IntMode}
 
-theorem dispatch_hash (call : Callee) (a : Nat) (f : String) (vs : List Value) :
+theorem dispatch_hash (call : Callee) (a : Nat) (f : String) (vs : List Value)
+    [hf : EnumBuiltin "Hash" f false] :
     dispatch call (.ref "Hash" a) f vs c st = hashSendO a f vs st := by
-  simp [dispatch, dispatchO]
+  simp [dispatch, dispatchO, hf.ok]
 
 /-- Hash へのブロックつきの呼び出しは、組み込みのメソッド（`each`・`each_pair`）。 -/
-theorem sendBlock_hash (call : Callee) (a : Nat) (f : String) (vs : List Value) (blk : Block) :
+theorem sendBlock_hash (call : Callee) (a : Nat) (f : String) (vs : List Value) (blk : Block)
+    [hf : EnumBuiltin "Hash" f true] :
     sendBlock call (.ref "Hash" a) f vs blk c st = blockSendO c.mode (fun ws s => blk.run ws c s) c.fuel (.ref "Hash" a) f vs st := by
-  simp [sendBlock, blockDispatchO]
+  simp [sendBlock, blockDispatchO, hf.ok]
 
 /-- 組のない Hash（`Hash.new(d)`）を作ると、ヒープの末尾に置く。 -/
 theorem hashLit_run (d : Value) :

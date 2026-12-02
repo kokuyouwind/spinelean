@@ -2,6 +2,7 @@ import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.ScoreCard
 import SpinelSem.EnumerableLemmas
 import SpinelSem.EnumMoreLemmas
+import SpinelSem.BuiltinEnumLemmas
 import SpinelSem.ObjectLemmas
 
 /-!
@@ -210,5 +211,49 @@ theorem find_call (x y z : Int) (k : Nat) (c : Ctx) (st : St) (ub : Blk) (q : Va
   rw [e1, e2, e3] at h
   exact enum_find_call (by with_unfolding_all rfl) (by with_unfolding_all rfl) (by with_unfolding_all rfl) hc h
     (fun v _ s => hq v s)
+
+/-- 段階46: **`card.any? { ... }` の仕様**: ブロック（状態を変えずに点 `n` について `q n` を返す）の値が真になる点があるかを返し、
+状態を変えない。 -/
+theorem any_call (x y z : Int) (k : Nat) (c : Ctx) (st : St) (ub : Blk) (q : Value → Value) (hc : c.blk = some ub)
+    (hq : ∀ v s, ub [v] s = (.ok (q v), s)) :
+    table methods (k + 2) (blockName (methodKey "ScoreCard" "any?")) [card x y z] c st =
+      (.ok (.bool ([Value.int x, .int y, .int z].any (fun v => (q v).truthy))), st) := by
+  have h := each_stops [("@first", .int x), ("@second", .int y), ("@third", .int z)] k c
+  have e1 : Env.lookup [("@first", .int x), ("@second", .int y), ("@third", .int z)] "@first" = .int x := rfl
+  have e2 : Env.lookup [("@first", .int x), ("@second", .int y), ("@third", .int z)] "@second" = .int y := rfl
+  have e3 : Env.lookup [("@first", .int x), ("@second", .int y), ("@third", .int z)] "@third" = .int z := rfl
+  rw [e1, e2, e3] at h
+  exact enum_any_call (by with_unfolding_all rfl) (by with_unfolding_all rfl) (by with_unfolding_all rfl) hc h
+    (fun v _ s => hq v s)
+
+/-- 段階46: **`card.first` の仕様**: 1つ目の点を返し、状態を変えない（`each` は1つ目の点を渡したところで止まる）。 -/
+theorem first_call (x y z : Int) (k : Nat) (c : Ctx) (st : St) :
+    table methods (k + 2) (methodKey "ScoreCard" "first") [card x y z] c st = (.ok (.int x), st) := by
+  have h := each_stops [("@first", .int x), ("@second", .int y), ("@third", .int z)] k c
+  have e1 : Env.lookup [("@first", .int x), ("@second", .int y), ("@third", .int z)] "@first" = .int x := rfl
+  have e2 : Env.lookup [("@first", .int x), ("@second", .int y), ("@third", .int z)] "@second" = .int y := rfl
+  have e3 : Env.lookup [("@first", .int x), ("@second", .int y), ("@third", .int z)] "@third" = .int z := rfl
+  rw [e1, e2, e3] at h
+  exact enum_first_call (by with_unfolding_all rfl) h
+
+/-- 段階46: **`card.include?(n)` の仕様**（n は Integer）: n と等しい点があるかを返し、状態を変えない。 -/
+theorem include_call (x y z n : Int) (k : Nat) (c : Ctx) (st : St) :
+    table methods (k + 2) (methodKey "ScoreCard" "include?") [card x y z, .int n] c st =
+      (.ok (.bool ([x, y, z].any (fun m => decide (m = n)))), st) := by
+  have h := each_stops [("@first", .int x), ("@second", .int y), ("@third", .int z)] k c
+  have e1 : Env.lookup [("@first", .int x), ("@second", .int y), ("@third", .int z)] "@first" = .int x := rfl
+  have e2 : Env.lookup [("@first", .int x), ("@second", .int y), ("@third", .int z)] "@second" = .int y := rfl
+  have e3 : Env.lookup [("@first", .int x), ("@second", .int y), ("@third", .int z)] "@third" = .int z := rfl
+  rw [e1, e2, e3] at h
+  let eq : Value → Bool := fun v => match v with
+    | .int m => decide (m = n)
+    | _ => false
+  have hr := enum_include_call (st := st) (obj := .int n) (eq := eq) (by with_unfolding_all rfl) h (by
+    intro v hv c' s
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hv
+    rcases hv with rfl | rfl | rfl <;>
+      (rw [binopM_int _ _ _ _ (fun d y h => Value.noConfusion h), binop_int]; simp [liftE, evalBinOp, intBinOp, eq]))
+  rw [hr]
+  simp [eq]
 
 end SpinelSem.Specs.ScoreCard

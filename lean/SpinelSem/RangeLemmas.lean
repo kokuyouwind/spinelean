@@ -20,14 +20,17 @@ variable {c : Ctx} {st : St} {mode : IntMode} {m : IntMode}
 theorem rangeM_run (x : Bool) (a b : Int) : rangeM x (.int a) (.int b) c st = (.ok (.range a b x), st) := rfl
 
 /-- Range へのレシーバつきの呼び出しは組み込みのメソッド。 -/
-theorem dispatch_range (call : Callee) (a b : Int) (x : Bool) (f : String) (vs : List Value) (hf : (f = "<=>") = False := by simp) :
+theorem dispatch_range (call : Callee) (a b : Int) (x : Bool) (f : String) (vs : List Value) (hf : (f = "<=>") = False := by simp)
+    [he : EnumBuiltin "Range" f false] :
     dispatch call (.range a b x) f vs c st = liftE st (evalSend c.mode (.range a b x) f vs) := by
-  simp only [dispatch, dispatchO, primSendO, hf, ite_false]
+  simp only [dispatch, dispatchO, primSendO, hf, he.ok, Bool.false_eq_true, ite_false]
 
 /-- Range へのブロックつきの呼び出しは組み込みのメソッド（`each`・`map`）。 -/
-theorem sendBlock_range (call : Callee) (a b : Int) (x : Bool) (f : String) (vs : List Value) (blk : Block) :
+theorem sendBlock_range (call : Callee) (a b : Int) (x : Bool) (f : String) (vs : List Value) (blk : Block)
+    [he : EnumBuiltin "Range" f true] :
     sendBlock call (.range a b x) f vs blk c st =
-      blockSendO c.mode (fun ws s => blk.run ws c s) c.fuel (.range a b x) f vs st := rfl
+      blockSendO c.mode (fun ws s => blk.run ws c s) c.fuel (.range a b x) f vs st := by
+  simp only [sendBlock, blockDispatchO, he.ok, Bool.false_eq_true, ite_false]
 
 /-- `(lo..hi).include?(n)`（`lo...hi` も）。 -/
 theorem evalSend_range_include (a b : Int) (x : Bool) (n : Int) :
