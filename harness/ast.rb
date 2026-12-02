@@ -25,10 +25,13 @@ module SpinelAst
              empty? key? has_key? fetch delete keys values sum count min max sort inspect
              << join reverse even? odd? zero? abs chr ord upcase downcase split chars].freeze
   # ブロックつきで読む組み込みメソッド（段階4。docs/decisions/2026-11-30-heap-array-block.md。each_pair は段階17、
-  # select filter reject sum は段階18、count inject reduce は段階19、each_with_index は段階20）
-  BLOCK_SENDS = %w[each map times each_pair select filter reject sum count inject reduce each_with_index].freeze
-  # 引数をとるブロックつきの組み込みメソッド（`sum(init) { ... }`。段階18。`inject(init) { ... }` は段階19）
-  BLOCK_SENDS_WITH_ARGS = %w[sum inject reduce].freeze
+  # select filter reject sum は段階18、count inject reduce は段階19、each_with_index は段階20、
+  # upto downto each_char each_slice は段階35）
+  BLOCK_SENDS = %w[each map times each_pair select filter reject sum count inject reduce each_with_index
+                   upto downto each_char each_slice].freeze
+  # 引数をとるブロックつきの組み込みメソッド（`sum(init) { ... }`。段階18。`inject(init) { ... }` は段階19。
+  # `upto(m)`・`downto(m)`・`each_slice(k)` は段階35）
+  BLOCK_SENDS_WITH_ARGS = %w[sum inject reduce upto downto each_slice].freeze
   # ブロックなしでは読まない Kernel のメソッド。proc / lambda は段階8（docs/decisions/2026-11-30-proc.md）で、
   # ブロックつきのときだけ読む。block_given? は段階7で入れた（引数なし・レシーバなし・ブロックなしだけ）
   NO_BLOCK_KERNEL = %w[proc lambda iterator?].freeze

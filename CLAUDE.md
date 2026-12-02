@@ -68,6 +68,7 @@
 │   ├── SpinelSem/ShowLemmas.lean    # 段階21: 配列と入れ子のコレクションの表示（to_s・inspect・puts）の仕様の証明の補題
 │   ├── SpinelSem/BuiltinLemmas.lean # 段階34: よく使う組み込みメソッド（Array の <<・first・include?・join、String の split・upcase・reverse、Integer の even?・chr など）の補題
 │   ├── SpinelSem/StrLitSimp.lean    # 段階34: 文字列リテラルどうしの等しさを決める simp の手続き（rubym に入れる。証明の項は decide）
+│   ├── SpinelSem/BlockBuiltinLemmas.lean  # 段階35: ブロックつきの upto・downto・each_char・each_slice の補題（繰り返しの不変条件）
 │   ├── SpinelSem/SpecSupport.lean   # 段階22: bin/balas が作る全体の出力の定理の補題（program_output_of_run。段階28・30 で文ごとの仕様 TopStep・TopCall・TopCallBlock、段階31 で入れ子の呼び出しの TopArgs・topStep_of_*）
 │   ├── SpinelSem/PLemmas.lean       # 段階29: p（inspect を1行ずつ出して引数を返す）の仕様の証明の補題
 │   ├── SpinelSem/Specs/         # Ruby のファイルごとの定理（harness/targets.txt の全対象。段階25 で既存の *Examples.lean を移した）

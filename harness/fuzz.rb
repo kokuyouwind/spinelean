@@ -107,6 +107,11 @@ module Fuzz
       report: "reports/2026-12-01-blockless-yield-skips-args.md" },
     { id: "hash-fetch-default-lazy", transforms: %i[lazy_fetch_default],
       report: "reports/2026-12-01-hash-fetch-default-lazy.md" },
+    # 段階35 で見つけた
+    { id: "neg-proc-call-twice", transforms: %i[neg_pcall_twice],
+      report: "reports/2026-12-02-neg-proc-call-twice.md" },
+    { id: "range-each-break-endpoints", transforms: %i[range_endpoints_rtl],
+      report: "reports/2026-12-02-range-each-break-endpoints.md" },
   ].freeze
 
   def explain_known_bug(prog, spinel)
@@ -115,7 +120,10 @@ module Fuzz
       next if p2 == prog
 
       r = run_lean(JSON.generate(json_program(p2)), "spinel", timeout: TIMEOUT)
-      next unless r.to_h == spinel.to_h
+      # 段階35: Proc を含むプログラムでは、書き換えた後のあふれも Lean(spinel) の対象外になる（昇格しうるので）。
+      # そこまでの出力が同じで Spinel が RangeError なら、そのバグで説明できたとみなす
+      oom = r.exc == "LeanOutOfModel" && spinel.exc == "RangeError" && r.stdout == spinel.stdout
+      next unless r.to_h == spinel.to_h || oom
 
       return Verdict.new(kind: :known, name: "spinel-bug:#{bug[:id]}",
                          category: "Spinel のバグ（既知。下書き: #{bug[:report]}）", detail: "")
@@ -144,6 +152,17 @@ module Fuzz
       rewrite: ->(e) { e[0] == :call && e[2][0] == [:var, "q"] ? [:pcall, "q", e[2][1..]] : e } },
     { id: "hash-fetch-nilable-default", report: "reports/2026-12-01-hash-fetch-nilable-default.md",
       rewrite: ->(e) { e[0] == :hfetch ? [:hfetch, e[1], e[2], [:int, 0]] : e } },
+    # 段階35: 段階17 の空の `{}`（段階18 は避けているが、段階17 は `{}` を作る）
+    { id: "empty-hash-literal-string-key", report: "reports/2026-12-01-empty-hash-literal-string-key.md",
+      rewrite: ->(e) { e[0] == :hlit && e[1].empty? && e[2].nil? ? [:hlit, [[[:int, 0], [:int, 0]]], nil] : e } },
+    # 段階35: Bignum に昇格しうる Integer への chr・upto・downto（受け手と終わりを 0 に書き換えて、コンパイルできるかを見る）
+    { id: "promoted-int-methods-refused", report: "reports/2026-12-02-promoted-int-methods-refused.md",
+      rewrite: lambda { |e|
+        if e[0] == :msend && e[3] == "chr" then [:str, "a"]
+        elsif e[0] == :bloop && %w[upto downto].include?(e[2]) then [:bloop, [:int, 0], e[2], [[:int, 0]], *e[4..]]
+        else e
+        end
+      } },
   ].freeze
 
   def explain_compile_error(prog, dir, name)
@@ -192,6 +211,7 @@ module Fuzz
     when :each then [:each, s[1], s[2], s[3].map { map_stmt(_1, &f) }]
     when :times then [:times, map_expr(s[1], &f), s[2], s[3].map { map_stmt(_1, &f) }]
     when :reach then [:reach, map_expr(s[1], &f), map_expr(s[2], &f), s[3], s[4], s[5].map { map_stmt(_1, &f) }]
+    when :bloop then f.call([:bloop, map_expr(s[1], &f), s[2], s[3].map { map_expr(_1, &f) }, s[4], s[5].map { map_stmt(_1, &f) }])
     when :dowhile then [:dowhile, s[1], s[2], s[3].map { map_stmt(_1, &f) }]
     when :hset then [:hset, s[1], map_expr(s[2], &f), map_expr(s[3], &f)]
     when :hdel then [:hdel, s[1], map_expr(s[2], &f)]
@@ -229,6 +249,8 @@ module Fuzz
          when :hlit then [:hlit, e[1].map { |k, v| [map_expr(k, &f), map_expr(v, &f)] }, e[2] && map_expr(e[2], &f)]
          when :hfetch then [:hfetch, e[1], map_expr(e[2], &f), map_expr(e[3], &f)]
          when :enum then [:enum, e[1], e[2], e[3], e[4] && map_expr(e[4], &f)]
+         when :sbin then [:sbin, e[1], map_expr(e[2], &f), map_expr(e[3], &f)]
+         when :msend then [:msend, e[1], map_expr(e[2], &f), e[3], e[4].map { map_expr(_1, &f) }]
          else e
          end
     f.call(e2)
@@ -292,6 +314,33 @@ module Fuzz
       k = [:bin, "%", e[2], [:int, 5]]
       [:if, [:kcall, e[1], "key?", [k]], [:kcall, e[1], "[]", [k]], e[3]]
     end
+  end
+
+  # 段階35 で見つけた: `-q.call(e)` は Proc の呼び出しを2回行う（reports/2026-12-02-neg-proc-call-twice.md）
+  #   -(q.call(e))  →  (q.call(e); -(q.call(e)))
+  def neg_pcall_twice(prog)
+    map_prog(prog) { |e| e[0] == :neg && e[1][0] == :pcall ? [:seq, e[1], e] : e }
+  end
+
+  # 段階35 で見つけた: `(a..b).each` の両端を右から評価し、ブロックに break があれば、繰り返しの後でもう一度両端を評価する
+  # （reports/2026-12-02-range-each-break-endpoints.md。break で抜けたときは評価し直さないので、その場合は説明できない）
+  #   (a..b).each { ... }  →  (t2 = b; t1 = a; (t1..t2).each { ... }; [b; a])
+  def range_endpoints_rtl(prog)
+    n = 0
+    tr = lambda do |stmts|
+      stmts.map do |s|
+        next s unless s[0] == :reach
+
+        t1 = "__rng#{n += 1}"
+        t2 = "__rng#{n += 1}"
+        body = s[5]
+        steps = [[:assign, t2, s[2]], [:assign, t1, s[1]], [:reach, [:var, t1], [:var, t2], s[3], s[4], body]]
+        steps += [s[2], s[1]] if body.any? { _1[0] == :jump && _1[1] == "break" }
+        steps.reduce { |acc, st| [:seq, acc, st] }
+      end
+    end
+    m = prog[:methods].map { |d| d.merge(body: tr.(d[:body])) }
+    prog.merge(methods: m, stmts: tr.(prog[:stmts]))
   end
 
   def wrap64(x) = ((x + 2**63) % 2**64) - 2**63
@@ -401,6 +450,11 @@ module Fuzz
     when :heach
       { t: "send_block", recv: { t: "var", name: e[1] }, name: "each", args: [], params: [e[2], e[3]], locals: [e[2], e[3]],
         body: json_seq(e[4]) }
+    # 段階35
+    when :str then { t: "str", v: e[1] }
+    when :sbin then { t: "binop", op: e[1], lhs: json_expr(e[2]), rhs: json_expr(e[3]) }
+    when :msend then json_send(json_expr(e[2]), e[3], e[4].map { json_expr(_1) })
+    when :bloop then json_block(json_expr(e[1]), e[2], e[3].map { json_expr(_1) }, e[4], json_seq(e[5]))
     # 段階18
     when :enum
       recv = { t: "var", name: e[2] }
@@ -564,6 +618,8 @@ module Fuzz
     when :arr, :map then :arr
     when :hlit then :hash
     when :hfetch, :hsize, :enum then :int
+    when :str, :sbin then :str
+    when :msend then e[1]
     end
   end
 
@@ -597,6 +653,10 @@ module Fuzz
         e[1].each_index { |i| (0..1).each { |j| walk.(-> { get.call[1][i][j] }, ->(v) { get.call[1][i][j] = v }, env) } }
         walk.(-> { get.call[2] }, ->(v) { get.call[2] = v }, env) if e[2]
       when :hfetch then (2..3).each { |i| walk.(-> { get.call[i] }, ->(v) { get.call[i] = v }, env) }
+      when :sbin then (2..3).each { |i| walk.(-> { get.call[i] }, ->(v) { get.call[i] = v }, env) } # 段階35
+      when :msend
+        walk.(-> { get.call[2] }, ->(v) { get.call[2] = v }, env)
+        e[4].each_index { |i| walk.(-> { get.call[4][i] }, ->(v) { get.call[4][i] = v }, env) }
       when :enum then walk.(-> { get.call[4] }, ->(v) { get.call[4] = v }, env.merge(e[3].to_h { [_1, :int] })) if e[4] # 段階18
       when :pcall, :bpcall, :ppass # 段階13
         e[2].each_index { |i| walk.(-> { get.call[2][i] }, ->(v) { get.call[2][i] = v }, env) }
@@ -626,6 +686,10 @@ module Fuzz
           (1..2).each { |j| walk.(-> { stmts[i][j] }, ->(v) { stmts[i][j] = v }, env) }
           stmt_walk.(s[5], env.merge(s[4] => :int))
         when :dowhile then stmt_walk.(s[3], env.merge(s[1] => :int))
+        when :bloop # 段階35
+          walk.(-> { stmts[i][1] }, ->(v) { stmts[i][1] = v }, env)
+          s[3].each_index { |j| walk.(-> { stmts[i][3][j] }, ->(v) { stmts[i][3][j] = v }, env) }
+          stmt_walk.(s[5], env.merge(s[4] => s[2] == "each_char" ? :str : (s[2] == "each_slice" ? :arr : :int)))
         when :hset then (2..3).each { |j| walk.(-> { stmts[i][j] }, ->(v) { stmts[i][j] = v }, env) }
         when :hdel then walk.(-> { stmts[i][2] }, ->(v) { stmts[i][2] = v }, env)
         when :heach then stmt_walk.(s[4], env.merge(s[2] => :int, s[3] => :int))
@@ -668,6 +732,9 @@ module Fuzz
       when :and, :or then repl.concat([e[1], e[2]])
       when :case then repl.concat(e[3] + [e[4]])
       when :int then repl.concat(literal_shrinks(e[1]).map { [:int, _1] })
+      when :sbin then repl << e[2] # 段階35: String の式は左の String に
+      when :msend then repl << e[2] if ty == :str && type_of(e[2], {}, {}) == :str
+      when :str then repl << [:str, ""] unless e[1].empty?
       end
       if e[0] != :int && e[0] != :true && e[0] != :false && e[0] != :float && %i[int float bool].include?(ty)
         repl.concat(case ty
@@ -721,7 +788,7 @@ module Fuzz
 end
 
 if $PROGRAM_NAME == __FILE__
-  opts = { seed: 1, count: 50, jobs: 4, depth: 3, shrink: true, smoke: false, procs: nil }
+  opts = { seed: 1, count: 50, jobs: 4, depth: 3, shrink: true, smoke: false, procs: nil, builtins: nil }
   OptionParser.new do |o|
     o.on("--seed S", Integer) { opts[:seed] = _1 }
     o.on("--count N", Integer) { opts[:count] = _1 }
@@ -730,6 +797,7 @@ if $PROGRAM_NAME == __FILE__
     o.on("--no-shrink") { opts[:shrink] = false }
     o.on("--smoke") { opts[:smoke] = true }
     o.on("--procs") { opts[:procs] = true } # 段階13: すべてのプログラムで Proc を作る
+    o.on("--builtins") { opts[:builtins] = true } # 段階35: すべてのプログラムに段階34 の組み込みメソッドの文を足す
     o.on("--only I,J", Array) { opts[:only] = _1.map(&:to_i) } # 指定した番号だけ実行する
     o.on("--replay S:I") { opts[:replay] = _1.split(":").map(&:to_i) }
   end.parse!
@@ -740,7 +808,7 @@ if $PROGRAM_NAME == __FILE__
     seed, i = opts[:replay]
     dir = File.join(ROOT, "build", "fuzz", "replay")
     FileUtils.mkdir_p(dir)
-    prog = Fuzz.generate(program_seed.(seed, i), max_depth: opts[:depth], procs: opts[:procs])
+    prog = Fuzz.generate(program_seed.(seed, i), max_depth: opts[:depth], procs: opts[:procs], builtins: opts[:builtins])
     r, v, src = Fuzz.execute(prog, dir, "case-#{seed}-#{i}")
     puts File.read(src)
     puts "#{v.name} (#{v.category}) #{v.detail}"
@@ -748,11 +816,11 @@ if $PROGRAM_NAME == __FILE__
     exit 0
   end
 
-  dir = File.join(ROOT, "build", "fuzz", "seed-#{opts[:seed]}#{opts[:procs] ? '-procs' : ''}")
+  dir = File.join(ROOT, "build", "fuzz", "seed-#{opts[:seed]}#{opts[:procs] ? '-procs' : ''}#{opts[:builtins] ? '-builtins' : ''}")
   findings_dir = File.join(ROOT, "build", "fuzz", "findings")
   FileUtils.mkdir_p([dir, findings_dir])
   indices = opts[:only] || (0...opts[:count]).to_a
-  progs = indices.map { Fuzz.generate(program_seed.(opts[:seed], _1), max_depth: opts[:depth], procs: opts[:procs]) }
+  progs = indices.map { Fuzz.generate(program_seed.(opts[:seed], _1), max_depth: opts[:depth], procs: opts[:procs], builtins: opts[:builtins]) }
   results = Fuzz.parallel_map(progs, opts[:jobs]) { |p, k| Fuzz.execute(p, dir, format("case-%04d", indices[k])) }
 
   counts = Hash.new(0)

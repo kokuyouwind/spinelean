@@ -2000,6 +2000,34 @@ def eachIdxO (blk : List Value → St → Outcome Value) (next : Nat → St → 
     (st : St) : Outcome Value :=
   catchBrkO (blockLoop (postBlk blk (idxPairPre next) valPost) (idxNext next) 0 bound st) (fun _ st' => (.ok recv, st'))
 
+/-! ## upto・downto・each_char・each_slice（段階35。docs/decisions/2026-12-02-block-builtins.md） -/
+
+/-- `n.downto(m)` の `i` 回目（n から1つずつ減らして m まで）。 -/
+def downNext (n m : Int) (i : Nat) (_ : St) : Option Value := if m ≤ n - i then some (.int (n - i)) else none
+
+/-- `s.each_char` の `i` 回目（1文字の String）。意味論の String はいつも ASCII なので、1文字は1バイト。 -/
+def charNext (s : String) (i : Nat) (_ : St) : Option Value := (strChars s)[i]?.map .str
+
+/-- `ary.each_slice(k)` の `i` 回目があれば、渡すものを添字 `[.int i]` にする（`i * k` が、いまの長さより小さいとき）。
+CRuby の `each_slice` は `each` で要素を集め、k 個たまるたびにブロックを呼ぶ（最後に残りがあれば残りで呼ぶ）。
+要素はブロックを呼ぶ前に読むので、`i` 回目のブロックに渡すのは「`i` 回目の直前のいまの配列」の `i * k` 番目から k 個と同じになる。 -/
+def sliceNext (a k : Nat) (i : Nat) (st : St) : Option Value :=
+  match arrGet st.heap a with
+  | some xs => if i * k < xs.length then some (.int i) else none
+  | none => none
+
+/-- 添字 `[.int i]` から、いまの配列の `i * k` 番目から k 個の新しい配列を作ってブロックに渡す（CRuby も毎回新しい配列を渡す）。 -/
+def sliceBlk (blk : List Value → St → Outcome Value) (a k : Nat) (ws : List Value) (st : St) : Outcome Value :=
+  match ws, arrGet st.heap a with
+  | [.int i], some xs => bindO (allocO "Array" (.arr ((xs.drop (i.toNat * k)).take k)) st) (fun r st1 => blk [r] st1)
+  | _, _ => (.error danglingError, st)
+
+/-- `ary.each_slice(k) { |sl| ... }`: k が正でなければ ArgumentError、そうでなければ受け手を返す（Ruby 3.1 から）。 -/
+def eachSliceO (blk : List Value → St → Outcome Value) (bound : Nat) (recv : Value) (a : Nat) (k : Int) (st : St) :
+    Outcome Value :=
+  if k ≤ 0 then (.error (.exc "ArgumentError" "invalid slice size"), st)
+  else catchBrkO (blockLoop (sliceBlk blk a k.toNat) (sliceNext a k.toNat) 0 bound st) (fun _ st' => (.ok recv, st'))
+
 /-- ブロックつきの組み込みメソッド（段階4）。`bound` は繰り返しの上限（尽きたら fuel 切れ）。
 - `ary.each { |x| ... }`: 要素ごとにブロックを呼び、`ary` を返す
 - `ary.map { |x| ... }`: ブロックの値を集めた新しい配列を返す
@@ -2007,7 +2035,8 @@ def eachIdxO (blk : List Value → St → Outcome Value) (next : Nat → St → 
 - `(a..b).each { |i| ... }`・`(a..b).map { |i| ... }`（段階11）
 - 段階18: 配列・Range・Hash の `select`（別名 `filter`）・`reject`・`sum`、Hash の `map`
 - 段階19: 配列・Range・Hash の `count`、配列・Range の `inject`（別名 `reduce`）
-- 段階20: 配列・Range の `each_with_index` -/
+- 段階20: 配列・Range の `each_with_index`
+- 段階35: Integer の `upto`・`downto`、String の `each_char`、配列の `each_slice` -/
 def blockSendO (mode : IntMode) (blk : List Value → St → Outcome Value) (bound : Nat) (v : Value) (f : String)
     (vs : List Value) (st : St) : Outcome Value :=
   match v, f, vs with
@@ -2069,6 +2098,12 @@ def blockSendO (mode : IntMode) (blk : List Value → St → Outcome Value) (bou
   -- 段階20: `each_with_index { |x, i| ... }`（配列・Range。レシーバを返す）
   | .ref "Array" a, "each_with_index", [] => eachIdxO blk (arrNext a) bound v st
   | .range a b x, "each_with_index", [] => eachIdxO blk (rangeNext a b x) bound v st
+  -- 段階35: `n.upto(m) { |i| ... }`・`n.downto(m) { |i| ... }`（受け手を返す）、`s.each_char { |c| ... }`（受け手を返す）、
+  -- `ary.each_slice(k) { |sl| ... }`
+  | .int n, "upto", [.int m] => catchBrkO (blockLoop blk (rangeNext n m false) 0 bound st) (fun _ st' => (.ok v, st'))
+  | .int n, "downto", [.int m] => catchBrkO (blockLoop blk (downNext n m) 0 bound st) (fun _ st' => (.ok v, st'))
+  | .str s, "each_char", [] => catchBrkO (blockLoop blk (charNext s) 0 bound st) (fun _ st' => (.ok v, st'))
+  | .ref "Array" a, "each_slice", [.int k] => eachSliceO blk bound v a k st
   | v, f, vs => (.error (.outOfModel s!"{v.className}#{f} with a block and {vs.length} argument(s) is not in the semantics"), st)
 
 /-! ## yield（段階5。docs/decisions/2026-11-30-yield.md）

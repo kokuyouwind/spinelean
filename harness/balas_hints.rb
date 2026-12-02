@@ -19,10 +19,7 @@ module BalasHints
   SEND_HINTS = {
     "shift" => "先頭から取り出すのはまだありません。添字を進める変数と `xs[i]` で書けます",
     "unshift" => "先頭に足すのはまだありません。新しい配列を作って `push` で書けます",
-    "upto" => "`(a..b).each { |i| ... }` で書けます",
-    "downto" => "`while` で書けます（`i = b` から `i -= 1`）",
     "step" => "`while` で書けます",
-    "each_char" => "`s.chars.each { |ch| ... }` で書けます",
     "uniq" => "Hash のキーに入れると重複を除けます",
     "index" => "`each_with_index` で探せます",
     "each_with_object" => "`each` と外のローカル変数で書けます",

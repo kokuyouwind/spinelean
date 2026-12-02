@@ -1104,6 +1104,52 @@ theorem injectO_eventually {blk : List Value → St → Outcome Value} {BLK : Na
     obtain ⟨N, hN⟩ := injLoop_eventually hb n 0 init st hc
     exact ⟨N, fun F hF => hN F F hF hF⟩) h
 
+/-! ## each_slice（段階35） -/
+
+theorem sliceBlk_congr {blk blk' : List Value → St → Outcome Value} {a k : Nat}
+    (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) :
+    ∀ ws s, Conv (sliceBlk blk a k ws s) → sliceBlk blk' a k ws s = sliceBlk blk a k ws s := by
+  intro ws s h
+  unfold sliceBlk at h ⊢
+  split
+  · rename_i heq
+    simp only [heq] at h
+    exact bindO_congr (fun _ => rfl) (fun _ _ _ hc => hb _ _ hc) h
+  · rfl
+
+theorem sliceBlk_eventually {blk : List Value → St → Outcome Value} {BLK : Nat → List Value → St → Outcome Value}
+    {a k : Nat} (hb : ∀ ws s, Conv (blk ws s) → Eventually (fun F => BLK F ws s = blk ws s)) :
+    ∀ ws s, Conv (sliceBlk blk a k ws s) → Eventually (fun F => sliceBlk (BLK F) a k ws s = sliceBlk blk a k ws s) := by
+  intro ws s h
+  unfold sliceBlk at h ⊢
+  split
+  · rename_i heq
+    simp only [heq] at h
+    exact bindO_eventually (fun _ => Eventually.of fun _ => rfl) (fun _ _ _ hc => hb _ _ hc) h
+  · exact Eventually.of fun _ => rfl
+
+theorem eachSliceO_congr {blk blk' : List Value → St → Outcome Value} {n n' : Nat} {v : Value} {a : Nat} {k : Int}
+    {st : St} (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) (hn : n ≤ n')
+    (h : Conv (eachSliceO blk n v a k st)) : eachSliceO blk' n' v a k st = eachSliceO blk n v a k st := by
+  unfold eachSliceO at h ⊢
+  split
+  · rfl
+  · rename_i hk
+    simp only [hk, ite_false] at h
+    exact catchBrkO_congr (blockLoop_congr (sliceBlk_congr hb) n n' 0 st hn) (fun _ _ _ => rfl) h
+
+theorem eachSliceO_eventually {blk : List Value → St → Outcome Value} {BLK : Nat → List Value → St → Outcome Value}
+    {n : Nat} {v : Value} {a : Nat} {k : Int} {st : St}
+    (hb : ∀ ws s, Conv (blk ws s) → Eventually (fun F => BLK F ws s = blk ws s))
+    (h : Conv (eachSliceO blk n v a k st)) :
+    Eventually (fun F => eachSliceO (BLK F) F v a k st = eachSliceO blk n v a k st) := by
+  unfold eachSliceO at h ⊢
+  split
+  · exact Eventually.of fun _ => rfl
+  · rename_i hk
+    simp only [hk, ite_false] at h
+    exact catchBrkO_eventually (fun hc => blockLoop_eventually' (sliceBlk_eventually hb) hc) h
+
 theorem blockSendO_congr {mode : IntMode} {blk blk' : List Value → St → Outcome Value} {n n' : Nat} {v : Value} {f : String}
     {vs : List Value} {st : St} (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) (hn : n ≤ n')
     (h : Conv (blockSendO mode blk n v f vs st)) : blockSendO mode blk' n' v f vs st = blockSendO mode blk n v f vs st := by
@@ -1117,6 +1163,7 @@ theorem blockSendO_congr {mode : IntMode} {blk blk' : List Value → St → Outc
     | exact hashSelO_congr hb hn h
     | exact injectO_congr hb hn h
     | exact catchBrkO_congr (blockLoop_congr (postBlk_congr hb) n n' 0 st hn) (fun _ _ _ => rfl) (by unfold eachIdxO at h; exact h)
+    | exact eachSliceO_congr hb hn h
     | rfl
 
 theorem blockSendO_eventually {mode : IntMode} {blk : List Value → St → Outcome Value}
@@ -1135,6 +1182,7 @@ theorem blockSendO_eventually {mode : IntMode} {blk : List Value → St → Outc
     | exact hashSelO_eventually hb h
     | exact injectO_eventually hb h
     | exact catchBrkO_eventually (fun hc => blockLoop_eventually' (postBlk_eventually hb) hc) (by unfold eachIdxO at h; exact h)
+    | exact eachSliceO_eventually hb h
     | exact Eventually.of fun _ => rfl
 
 /-! ## yield の補題（段階5） -/

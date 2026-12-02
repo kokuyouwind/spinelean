@@ -37,3 +37,4 @@ tests/programs/show_table.rb ShowTable
 tests/programs/sieve.rb Sieve
 tests/programs/p_trace.rb PTrace
 tests/programs/word_tools.rb WordTools
+tests/programs/block_tools.rb BlockTools

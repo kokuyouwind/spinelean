@@ -29,3 +29,4 @@ import SpinelSem.DoWhileLemmas
 import SpinelSem.ProcReturnLemmas
 import SpinelSem.PLemmas
 import SpinelSem.BuiltinLemmas
+import SpinelSem.BlockBuiltinLemmas

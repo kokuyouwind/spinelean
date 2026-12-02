@@ -92,6 +92,16 @@
 #
 # 段階21（docs/decisions/2026-12-01-show-collections.md）で、段階18の文の後に3割くらい、配列をそのまま出す `puts(aN)` と、
 # 配列と Hash を入れ子にした配列の `puts(([aN, [e], hN]).to_s)` を足す
+#
+# 段階35（docs/decisions/2026-12-02-block-builtins.md）で、段階34 の組み込みメソッドを使う文をプログラムの最後に足す
+# （足すかどうかと中身は別の乱数で決めるので、足さないプログラムは段階34までと同じ。`--builtins` で全部のプログラムに足す）:
+#
+# - Integer の `(e).even?`・`odd?`・`zero?`・`abs`・`(((e) % 95) + 32).chr`（chr は印字できる ASCII だけ）
+# - Integer の配列 `aN = [e, ...]` と `(aN << (e))`・`first`・`last`・`empty?`・`include?(e)`・`reverse`・`join`・`join(sep)`
+# - String の式（リテラル・chr・`+`・`s * ((e) % 4)`・reverse・upcase・downcase）と `empty?`・`include?(s)`・`ord`・
+#   `split`・`split(sep)`・`chars`（String の配列にも first・include?・reverse・join・length を続ける）
+# - 段階35 のブロックつきのメソッド `((e) % 3).upto(uN) do |i| ... end`・`downto`（uN は新しい変数）・`sN.each_char do |c| ... end`・
+#   `aN.each_slice(k) do |sl| ... end`。本体は外の Integer の変数への代入と puts、ときどき next・break
 
 # プログラムは小さな AST（配列）で持ち、shrink もこの AST の上で行う。
 # Ruby ソースへの変換は `render`。全部の部分式を括弧で囲み、優先順位に頼らない。
@@ -152,13 +162,20 @@ module Fuzz
   #   [:heach, h, k, v, [文...]]               … 文 `h.each do |k, v| ... end`（段階17）
   #   [:p, e]                                  … `p(e)`（値は e。段階29）
   #   [:enum, kind, recv, [params], e or nil]  … `recv.sum`・`recv.sum { |x| e }`・`recv.select { |x| e }.sum` など（段階18。ENUM_KINDS）
+  #   [:str, s]                                … String のリテラル（段階35）
+  #   [:sbin, op, a, b]                        … `(a + b)`（String どうし）・`(a * n)`（n は Integer）（段階35）
+  #   [:msend, ty, recv, name, [args]]         … `(recv).name`・`(recv).name(args)`・`(recv << arg)`。ty は値の型（段階35）
+  #   [:bloop, recv, name, [args], x, [文...]]   … 文 `(recv).name(args) do |x| ... end`（upto・downto・each_char・each_slice。段階35）
   # メソッド: { name:, params: [..], ret: :int|:bool, rec:, body: [文..., 式], blk: true（`&b` を受け取る。段階13） }
   # クラス: { name: "K", methods: [{ name:, params: ["p0"], ret: :int, rec: false, body: [文..., 式] }] }
   # プログラム: { methods: [...], klass: クラス or nil, stmts: [...] }
 
   class Gen
-    def initialize(rng, max_depth: 3, proc_rng: nil, procs: nil, ext_rng: nil)
+    def initialize(rng, max_depth: 3, proc_rng: nil, procs: nil, ext_rng: nil, builtin_rng: nil, builtins: nil)
       @rng = rng
+      # 段階35: 段階34 の組み込みメソッドの文を足すかどうかと中身を決める乱数（nil なら足さない）
+      @builtin_rng = builtin_rng
+      @builtins_on = builtins.nil? ? (builtin_rng ? builtin_rng.rand < 0.35 : false) : builtins
       # 段階14: プログラムの最後に足すものを決める乱数（nil なら足さない）
       @ext_rng = ext_rng
       @max_depth = max_depth
@@ -188,7 +205,107 @@ module Fuzz
       extend_stage16(methods, scope, stmts) if @ext_rng
       extend_stage17(scope, callable, stmts) if @ext_rng
       extend_stage18(scope, callable, stmts) if @ext_rng
+      extend_stage35(scope, callable, stmts) if @builtins_on
       { methods:, klass:, stmts: }
+    end
+
+    # 段階35: 段階34 の組み込みメソッド（Integer・Array・String）を使う文
+    STR_LITS = ["", "a", "ab c", "  x  y ", "Hello World", "a,b,,c,", ",", "--", "Ruby", "a-b-c"].freeze
+    SEPS = [",", " ", "", "-", "ab", "--"].freeze
+
+    def extend_stage35(scope, methods, stmts)
+      r = @builtin_rng
+      ctx = { methods:, scope: }
+      e = -> { expr(:int, @max_depth - 1, ctx) }
+      ms = ->(ty, recv, name, args = []) { [:msend, ty, recv, name, args] }
+      a = fresh("aa")
+      av = [:var, a]
+      stmts << [:assign, a, [:arr, Array.new(r.rand(0..4)) { e.call }]]
+      s = fresh("ss")
+      sv = [:var, s]
+      stmts << [:assign, s, str_expr(r, e, 2)]
+      sep = -> { [:str, SEPS[r.rand(SEPS.size)]] }
+      sarr = lambda do
+        case r.rand(3)
+        when 0 then ms.(:arr, sv, "split")
+        when 1 then ms.(:arr, str_expr(r, e, 1), "split", [sep.call])
+        else ms.(:arr, sv, "chars")
+        end
+      end
+      r.rand(3..7).times do
+        if r.rand < 0.3
+          stmts.concat(block_builtin(r, ctx, e, av, sv))
+          next
+        end
+        stmts <<
+          case r.rand(14)
+          when 0 then ms.(:arr, av, "<<", [e.call])
+          when 1 then [:puts, ms.(:bool, e.call, %w[even? odd? zero?][r.rand(3)])]
+          when 2 then [:puts, ms.(:int, e.call, "abs")]
+          when 3 then [:puts, ms.(:str, chr_arg(e), "chr")]
+          when 4 then [:puts, ms.(:any, av, %w[first last][r.rand(2)])]
+          when 5 then [:puts, r.rand < 0.5 ? ms.(:bool, av, "empty?") : ms.(:bool, av, "include?", [e.call])]
+          when 6 then [:puts, r.rand < 0.5 ? ms.(:arr, av, "reverse") : ms.(:str, av, "join", r.rand < 0.5 ? [] : [sep.call])]
+          when 7 then [:puts, ms.(:str, sv, %w[reverse upcase downcase][r.rand(3)])]
+          when 8 then [:puts, r.rand < 0.5 ? ms.(:bool, sv, "empty?") : ms.(:bool, sv, "include?", [str_expr(r, e, 1)])]
+          when 9 then [:puts, ms.(:int, str_expr(r, e, 1), "ord")]
+          when 10 then [:puts, sarr.call]
+          when 11
+            xs = sarr.call
+            case r.rand(4)
+            when 0 then [:puts, ms.(:int, xs, "length")]
+            when 1 then [:puts, ms.(:str, ms.(:arr, xs, "reverse"), "join", [sep.call])]
+            when 2 then [:puts, ms.(:bool, xs, "include?", [str_expr(r, e, 1)])]
+            else [:puts, ms.(:any, xs, %w[first last][r.rand(2)])]
+            end
+          when 12 then [:assign, s, str_expr(r, e, 2)]
+          else [:puts, ms.(:any, ms.(:arr, av, "reverse"), "first")]
+          end
+      end
+    end
+
+    # 段階35: ブロックつきの upto・downto・each_char・each_slice の文。upto・downto の終わりは、ブロックの中で書き換えない新しい変数にする
+    # （終わりの変数をブロックの中で書き換えると Spinel だけ回数が変わる。reports/2026-12-02-upto-limit-reread.md）
+    def block_builtin(r, ctx, e, av, sv)
+      outer = vars(ctx, :int)
+      case r.rand(4)
+      when 0, 1
+        lim = fresh("u")
+        i = fresh("i")
+        name = r.rand(2).zero? ? "upto" : "downto"
+        start = name == "upto" ? [:bin, "%", e.call, [:int, 3]] : [:bin, "+", [:bin, "%", e.call, [:int, 3]], [:int, 2]]
+        [[:assign, lim, [:bin, "%", e.call, [:int, 4]]],
+         [:bloop, start, name, [[:var, lim]], i, block_body(ctx, i)]]
+      when 2
+        c = fresh("c")
+        cv = [:var, c]
+        body = [[:puts, [:msend, :str, cv, %w[upcase reverse downcase][r.rand(3)], []]]]
+        body << [:opassign, outer[r.rand(outer.size)], "+", [:msend, :int, cv, "ord", []]] unless outer.empty?
+        body.insert(r.rand(0..body.size), [:jump, r.rand(2).zero? ? "next" : "break", [:msend, :bool, sv, "include?", [cv]], nil]) if r.rand < 0.3
+        [[:bloop, sv, "each_char", [], c, body]]
+      else
+        sl = fresh("sl")
+        slv = [:var, sl]
+        body = [[:puts, r.rand < 0.5 ? slv : [:msend, :int, slv, "sum", []]]]
+        body << [:opassign, outer[r.rand(outer.size)], "+", [:msend, :int, slv, "size", []]] unless outer.empty?
+        body << [:jump, "break", [:msend, :bool, slv, "include?", [e.call]], nil] if r.rand < 0.3
+        [[:bloop, av, "each_slice", [[:int, r.rand(1..3)]], sl, body]]
+      end
+    end
+
+    # `(((e) % 95) + 32)`（印字できる ASCII。chr の引数）
+    def chr_arg(e) = [:bin, "+", [:bin, "%", e.call, [:int, 95]], [:int, 32]]
+
+    def str_expr(r, e, d)
+      return [:str, STR_LITS[r.rand(STR_LITS.size)]] if d <= 0 || r.rand < 0.35
+
+      ms = ->(recv, name) { [:msend, :str, recv, name, []] }
+      case r.rand(5)
+      when 0 then ms.(chr_arg(e), "chr")
+      when 1 then [:sbin, "+", str_expr(r, e, d - 1), str_expr(r, e, d - 1)]
+      when 2 then [:sbin, "*", str_expr(r, e, d - 1), [:bin, "%", e.call, [:int, 4]]]
+      else ms.(str_expr(r, e, d - 1), %w[reverse upcase downcase][r.rand(3)])
+      end
     end
 
     # 段階14: yield で呼ばれるブロックの return、`&b` に渡すブロックの break、Integer の桁数つきの丸め（それぞれ半分くらい）
@@ -275,7 +392,8 @@ module Fuzz
       @ext_rng.rand(2..4).times do
         kind = ENUM_KINDS.keys[@ext_rng.rand(ENUM_KINDS.size)]
         recv_hash, nparams, body_type = ENUM_KINDS[kind]
-        params = Array.new(nparams) { fresh(_1.zero? ? "x" : "y") }
+        # 段階35: トップレベルの変数 `x<n>` と重ならない名前にする（重なると Prism の読み直しと合わない。seed 605:44）
+        params = Array.new(nparams) { fresh(_1.zero? ? "bx" : "by") }
         inner = ctx.merge(scope: scope.merge(params.to_h { [_1, :int] }))
         body = body_type && expr(body_type, @max_depth - 1, inner)
         stmts << [:puts, [:enum, kind, recv_hash ? h : a, params, body]]
@@ -797,6 +915,13 @@ module Fuzz
       end
     when :hfetch then "#{e[1]}.fetch(((#{render_expr(e[2])}) % 5), (#{render_expr(e[3])}))"
     when :hsize then "#{e[1]}.size"
+    # 段階35
+    when :str then e[1].inspect
+    when :sbin then "(#{render_expr(e[2])} #{e[1]} #{render_expr(e[3])})"
+    when :msend
+      if e[3] == "<<" then "(#{render_expr(e[2])} << #{render_expr(e[4][0])})"
+      else "(#{render_expr(e[2])}).#{e[3]}#{e[4].empty? ? '' : "(#{e[4].map { render_expr(_1) }.join(', ')})"}"
+      end
     # 段階18
     when :enum
       blk = e[3].empty? ? "" : " { |#{e[3].join(', ')}| #{render_expr(e[4])} }"
@@ -841,6 +966,10 @@ module Fuzz
     when :heach
       body = s[4].map { render_stmt(_1, "#{indent}  ") }.join("\n")
       "#{indent}#{s[1]}.each do |#{s[2]}, #{s[3]}|\n#{body}\n#{indent}end"
+    when :bloop # 段階35
+      body = s[5].map { render_stmt(_1, "#{indent}  ") }.join("\n")
+      args = s[3].empty? ? "" : "(#{s[3].map { render_expr(_1) }.join(', ')})"
+      "#{indent}(#{render_expr(s[1])}).#{s[2]}#{args} do |#{s[4]}|\n#{body}\n#{indent}end"
     when :reach
       body = s[5].map { render_stmt(_1, "#{indent}  ") }.join("\n")
       "#{indent}((#{render_expr(s[1])} % 4)#{s[3] ? '...' : '..'}(#{render_expr(s[2])} % 4)).each do |#{s[4]}|\n#{body}\n#{indent}end"
@@ -863,8 +992,8 @@ module Fuzz
     (defs + [prog[:stmts].map { render_stmt(_1) }.join("\n") + "\n"]).join("\n")
   end
 
-  def generate(seed, max_depth: 3, procs: nil)
+  def generate(seed, max_depth: 3, procs: nil, builtins: nil)
     Gen.new(Random.new(seed), max_depth:, proc_rng: Random.new(seed ^ 0x5eed_13), procs:,
-            ext_rng: Random.new(seed ^ 0x5eed_14)).program
+            ext_rng: Random.new(seed ^ 0x5eed_14), builtin_rng: Random.new(seed ^ 0x5eed_35), builtins:).program
   end
 end
