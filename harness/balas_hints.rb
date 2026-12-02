@@ -70,12 +70,30 @@ module BalasHints
     when /\Aundefined method (\S+) without a receiver\z/
       ["`#{$1}` はこのファイルで定義されていません",
        "BalasRuby では、呼ぶメソッドをファイルの中で `def` で定義します（ローカル変数なら、使う前に代入してください）"]
-    when /\APrism::ConstantWriteNode\z/, /\APrism::ConstantReadNode\z/, /\APrism::ConstantPathNode\z/
-      ["定数（`LIMIT = 10` など）はまだありません", "値を返すメソッド（`def limit` の本体に `10`）にするか、ローカル変数にしてください"]
-    when /\APrism::MultiWriteNode\z/
-      ["多重代入（`a, b = b, a + b`）はまだありません", "一時変数を使って1つずつ代入してください（`t = a + b`、`a = b`、`b = t`）"]
-    when /\APrism::SymbolNode\z/, /\Awhen pattern Prism::SymbolNode\z/
-      ["Symbol（`:red` など）はまだありません", "String か Integer で表してください"]
+    # 段階38（docs/decisions/2026-12-02-symbol-const-masgn.md）で Symbol・定数・多重代入が入った。残るのはその外の形
+    when /\APrism::ConstantPathNode\z/
+      ["`A::B` の形の定数（`Float::INFINITY` など）はまだありません", "トップレベルに `LIMIT = 10` のように代入した定数を使ってください"]
+    when /\APrism::Constant(Operator|Or|And)WriteNode\z/
+      ["定数への複合代入（`X += 1`・`X ||= 1`）はまだありません", "定数は1回だけ代入できます。変わる値はローカル変数にしてください"]
+    when /\Aconstant (\S+) that is not assigned in this file\z/
+      ["定数 `#{$1}` はこのファイルで代入していません（組み込みの定数はまだありません）",
+       "BalasRuby では、使う定数をトップレベルで `#{$1} = ...` と代入します"]
+    when /\Aclass (\S+) used as a value\z/
+      ["クラス `#{$1}` を値として使うのはまだありません（`#{$1}.new` で作るのは書けます）", nil]
+    when /\Aconstant (\S+) that names a class or a builtin constant\z/
+      ["`#{$1}` はクラスか組み込みの定数の名前なので、定数の名前にできません", "別の名前にしてください"]
+    when /\Amultiple assignment whose value is used\z/
+      ["多重代入の値（右辺の配列）を使う形はまだありません（メソッドやブロックの最後の多重代入など）",
+       "多重代入の次の行に、返したい値を書いてください（例: `a, b = b, a` の次に `[a, b]`）"]
+    when /\Asplat in multiple assignment\z/
+      ["`*` を使う多重代入（`a, *rest = xs`）はまだありません", "`xs[0]` のような添字で1つずつ取り出してください"]
+    when /\Amultiple assignment target Prism::(\w+)\z/
+      ["左辺に変数でないもの（`xs[i]`・`obj.x`・`(a, b)`）を書く多重代入はまだありません",
+       "一時変数を使って1つずつ代入してください（`t = xs[i]`、`xs[i] = xs[j]`、`xs[j] = t`）"]
+    when /\Asymbol :(.*) \(only identifier-like names\)\z/
+      ["識別子の形でない Symbol（`:\"a b\"`・`:+` など）はまだありません", "`:red`・`:ok?` のような名前にするか、String で表してください"]
+    when /\APrism::InterpolatedSymbolNode\z/
+      ["式展開を含む Symbol（`:\"a\#{x}\"`）はまだありません", "`\"a\#{x}\".to_sym` で書けます"]
     when /\Asuperclass\z/
       ["クラスの継承（`class B < A`）はまだありません", "共通の部分をトップレベルのメソッドにするか、継承せずに書いてください"]
     when /\Amethod body Prism::BeginNode\z/, /\Abegin with rescue/

@@ -51,12 +51,27 @@ def decodePat (j : Json) : Except String CasePat := do
     match lo.toInt?, hi.toInt? with
     | some a, some b => pure (.range a b (← (← field j "excl").getBool?))
     | _, _ => throw s!"bad range pattern: {lo}..{hi}"
+  | "sym" => pure (.sym (← str j "v"))
   | t => throw s!"unknown case pattern tag: {t}"
+
+/-- 多重代入の左辺（段階38）。 -/
+def decodeTarget (j : Json) : Except String MTarget := do
+  match ← str j "t" with
+  | "var" => pure (.var (← str j "name"))
+  | "cvar" => pure (.cvar (← str j "name"))
+  | "ivar" => pure (.ivar (← str j "name"))
+  | t => throw s!"unknown assignment target tag: {t}"
+
+def encodeTarget : MTarget → Json
+  | .var x => Json.mkObj [("t", "var"), ("name", x)]
+  | .cvar x => Json.mkObj [("t", "cvar"), ("name", x)]
+  | .ivar x => Json.mkObj [("t", "ivar"), ("name", x)]
 
 def encodePat : CasePat → Json
   | .int n => Json.mkObj [("t", "int"), ("v", toString n)]
   | .str s => Json.mkObj [("t", "str"), ("v", s)]
   | .range a b x => Json.mkObj [("t", "range"), ("lo", toString a), ("hi", toString b), ("excl", Json.bool x)]
+  | .sym s => Json.mkObj [("t", "sym"), ("v", s)]
 
 partial def decodeExpr (j : Json) : Except String Expr := do
   match ← str j "t" with
@@ -135,6 +150,11 @@ partial def decodeExpr (j : Json) : Except String Expr := do
   | "case" =>
     let arms ← (← arr j "arms").toList.mapM fun a => do (← a.getArr?).toList.mapM decodePat
     pure (.caseWhen (← decodeExpr (← field j "subject")) arms (← (← arr j "bodies").toList.mapM decodeExpr))
+  | "sym" => pure (.sym (← str j "v"))
+  | "const" => pure (.const (← str j "name"))
+  | "const_set" => pure (.constSet (← str j "name") (← decodeExpr (← field j "value")))
+  | "masgn" =>
+    pure (.masgn (← (← arr j "targets").toList.mapM decodeTarget) (← (← arr j "values").toList.mapM decodeExpr))
   | t => throw s!"unknown expression tag: {t}"
 
 def decodeDef (j : Json) : Except String MethodDef := do
@@ -215,6 +235,11 @@ partial def encodeExpr : Expr → Json
   | .orOp a b => Json.mkObj [("t", "or"), ("lhs", encodeExpr a), ("rhs", encodeExpr b)]
   | .notOp e => Json.mkObj [("t", "not"), ("arg", encodeExpr e)]
   | .range a b x => Json.mkObj [("t", "range"), ("lo", encodeExpr a), ("hi", encodeExpr b), ("excl", Json.bool x)]
+  | .sym s => Json.mkObj [("t", "sym"), ("v", s)]
+  | .const x => Json.mkObj [("t", "const"), ("name", x)]
+  | .constSet x e => Json.mkObj [("t", "const_set"), ("name", x), ("value", encodeExpr e)]
+  | .masgn ts es =>
+    Json.mkObj [("t", "masgn"), ("targets", Json.arr (ts.map encodeTarget).toArray), ("values", Json.arr (es.map encodeExpr).toArray)]
   | .caseWhen sub arms bodies => Json.mkObj [("t", "case"), ("subject", encodeExpr sub),
       ("arms", Json.arr (arms.map fun ps => Json.arr (ps.map encodePat).toArray).toArray),
       ("bodies", Json.arr (bodies.map encodeExpr).toArray)]
@@ -250,6 +275,15 @@ def patToLean : CasePat → String
   | .int n => s!"(.int {leanInt n})"
   | .str s => s!"(.str {leanStr s})"
   | .range a b x => s!"(.range {leanInt a} {leanInt b} {x})"
+  | .sym s => s!"(.sym {leanStr s})"
+
+/-- 多重代入の左辺（段階38）。 -/
+def targetToLean : MTarget → String
+  | .var x => s!"(.var {leanStr x})"
+  | .cvar x => s!"(.cvar {leanStr x})"
+  | .ivar x => s!"(.ivar {leanStr x})"
+
+def targetsToLean (ts : List MTarget) : String := s!"[{", ".intercalate (ts.map targetToLean)}]"
 
 /-- `when` のパターンの並び（段階10）。 -/
 def armsToLean (arms : List (List CasePat)) : String :=
@@ -300,6 +334,10 @@ partial def exprToLean : Expr → String
   | .orOp a b => s!"(.orOp {exprToLean a} {exprToLean b})"
   | .notOp e => s!"(.notOp {exprToLean e})"
   | .range a b x => s!"(.range {exprToLean a} {exprToLean b} {x})"
+  | .sym s => s!"(.sym {leanStr s})"
+  | .const x => s!"(.const {leanStr x})"
+  | .constSet x e => s!"(.constSet {leanStr x} {exprToLean e})"
+  | .masgn ts es => s!"(.masgn {targetsToLean ts} [{", ".intercalate (es.map exprToLean)}])"
   | .caseWhen sub arms bodies =>
     s!"(.caseWhen {exprToLean sub} {armsToLean arms} [{", ".intercalate (bodies.map exprToLean)}])"
 
@@ -374,6 +412,10 @@ partial def exprCode (lv : Nat) : Expr → Except String String
   | .orOp a b => do pure s!"orM (do {← exprCode lv a}) (do {← exprCode lv b})"
   | .notOp e => do pure s!"notM {← liftCode lv e}"
   | .range a b x => do pure s!"rangeM {x} {← liftCode lv a} {← liftCode lv b}"
+  | .sym s => pure s!"symLit {leanStr s}"
+  | .const x => pure s!"constM {leanStr x}"
+  | .constSet x e => do pure s!"constSetM {leanStr x} {← liftCode lv e}"
+  | .masgn ts es => do pure s!"masgnM {targetsToLean ts} {← argsCode lv es}"
   | .caseWhen sub arms bodies => do
     let bs ← bodies.mapM fun b => do pure s!"(do\n{← blockCode (lv + 2) b}{indent (lv + 1)})"
     pure s!"caseM {← liftCode lv sub} {armsToLean arms} [\n{indent (lv + 1)}{(",\n" ++ indent (lv + 1)).intercalate bs}]"
@@ -659,6 +701,7 @@ partial def valueTermFull : Value → String
   | .ref c a => s!"(.ref {c.quote} {a})"
   | .float f => s!"(.float {floatTerm f})"
   | .range lo hi x => s!"(.range {leanInt lo} {leanInt hi} {x})"
+  | .sym s => s!"(.sym {s.quote})"
 
 def envTerm (env : Env) : String := leanList (env.map fun (x, v) => s!"({x.quote}, {valueTermFull v})")
 
@@ -669,6 +712,7 @@ def heapObjTerm : HeapObj → String
   | .proc lam ps body env => s!"(.proc {lam} {leanList (ps.map String.quote)} ({exprToLean body}) {envTerm env})"
   | .home => ".home"
   | .hash kvs d n => s!"(.hash {leanList (kvs.map fun (k, v) => s!"({valueTermFull k}, {valueTermFull v})")} {valueTermFull d} {n})"
+  | .const x v => s!"(.const {x.quote} {valueTermFull v})"
 
 def stTerm (st : St) : String :=
   s!"\{ env := {envTerm st.env}, out := {leanList (st.out.map String.quote)}, heap := {leanList (st.heap.map heapObjTerm)}, frames := {leanList (st.frames.map envTerm)} }"
@@ -684,7 +728,7 @@ def outcomeTerm : Outcome Value → Except String (String × String)
 
 /-- 呼び出しの引数に書ける、状態を読むだけで fuel にもメソッド表にもよらない式。 -/
 partial def simpleArg : Expr → Bool
-  | .int _ | .bool _ | .nil | .str _ | .float _ _ | .var _ => true
+  | .int _ | .bool _ | .nil | .str _ | .float _ _ | .var _ | .sym _ => true
   | .neg (.int _) | .neg (.float _ _) => true
   | .arr es => es.all simpleArg
   | .hash es => es.all simpleArg

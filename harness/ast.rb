@@ -21,9 +21,10 @@ module SpinelAst
   # 段階18 で sum を足した（docs/decisions/2026-12-01-map-select-sum.md）
   # 段階19 で count min max sort を足した（docs/decisions/2026-12-01-count-sort-inject.md）
   # 段階21 で inspect を足した（docs/decisions/2026-12-01-show-collections.md）
+  # 段階38 で to_sym を足した（docs/decisions/2026-12-02-symbol-const-masgn.md）
   SENDS = %w[length [] to_s to_i size []= push pop to_f floor ceil round call include? member? cover? === first last truncate
              empty? key? has_key? fetch delete keys values sum count min max sort inspect
-             << join reverse even? odd? zero? abs chr ord upcase downcase split chars].freeze
+             << join reverse even? odd? zero? abs chr ord upcase downcase split chars to_sym].freeze
   # ブロックつきで読む組み込みメソッド（段階4。docs/decisions/2026-11-30-heap-array-block.md。each_pair は段階17、
   # select filter reject sum は段階18、count inject reduce は段階19、each_with_index は段階20、
   # upto downto each_char each_slice は段階35）
@@ -32,6 +33,8 @@ module SpinelAst
   # 引数をとるブロックつきの組み込みメソッド（`sum(init) { ... }`。段階18。`inject(init) { ... }` は段階19。
   # `upto(m)`・`downto(m)`・`each_slice(k)` は段階35）
   BLOCK_SENDS_WITH_ARGS = %w[sum inject reduce upto downto each_slice].freeze
+  # ブロックの値を使わない組み込みメソッド（段階38）
+  BLOCK_VALUE_UNUSED = %w[each times each_pair each_with_index upto downto each_char each_slice].freeze
   # ブロックなしでは読まない Kernel のメソッド。proc / lambda は段階8（docs/decisions/2026-11-30-proc.md）で、
   # ブロックつきのときだけ読む。block_given? は段階7で入れた（引数なし・レシーバなし・ブロックなしだけ）
   NO_BLOCK_KERNEL = %w[proc lambda iterator?].freeze
@@ -43,6 +46,8 @@ module SpinelAst
 
   # BalasRuby のメソッド名（段階3。意味論の isMethodName と同じ形。予約した名前は意味論の ClassDef.ok が外す）
   METHOD_NAME = /\A[a-z_][A-Za-z0-9_]*[?!]?\z/
+  # 段階38: Symbol のリテラルとして読む名前（意味論の symSimple と同じ形。`:"a b"`・`:+` などは読まない）
+  SYMBOL_NAME = /\A[A-Za-z_][A-Za-z0-9_]*[?!=]?\z/
 
   def program(source, path = "(source)")
     @problems = nil
@@ -83,6 +88,9 @@ module SpinelAst
     @class_methods = stmts.grep(Prism::ClassNode).flat_map { |c| class_member_names(c) }.uniq
     # ブロックつきの呼び出し `f(...) { }` をトップレベルのメソッドとして読む名前（段階7）
     @top_methods = stmts.grep(Prism::DefNode).map { |d| d.name.to_s }.uniq
+    # ファイルの中のクラスの名前と、代入している定数の名前（段階38。どちらでもない定数の参照は読まない）
+    @class_names = stmts.grep(Prism::ClassNode).map { |c| c.constant_path.name.to_s rescue nil }.compact
+    @const_names = const_writes(result.value).uniq
     # `&blk` を受け取るメソッドの名前（段階8）。この名前にブロックを書いた呼び出しは、ブロックを Proc にして渡す
     @blk_methods = (stmts.grep(Prism::DefNode) + stmts.grep(Prism::ClassNode).flat_map { |c| class_body(c).grep(Prism::DefNode) })
       .select { |d| d.parameters&.block }.map { |d| d.name.to_s }.uniq
@@ -102,6 +110,13 @@ module SpinelAst
     # ブロックを書いたメソッドから戻るので、initialize の中では読まない。段階14
     @in_init = false
     stmts.map { |n| guard { top(n) } }
+  end
+
+  # 段階38: プログラムの中の定数への代入の名前
+  def const_writes(node)
+    return [] if node.nil?
+    own = node.is_a?(Prism::ConstantWriteNode) ? [node.name.to_s] : []
+    own + node.compact_child_nodes.flat_map { |c| const_writes(c) }
   end
 
   # --- Proc にとらえられる変数の解析（段階8。docs/decisions/2026-11-30-proc.md） ---
@@ -177,7 +192,8 @@ module SpinelAst
     ret_ok = !@ctx&.dig(:init)
     b = with_scope(node, reset: true) do
       with_init(!ret_ok) do
-        with_flags(in_proc: false, in_blk_method: !blk.nil?) { with_ret(ret_ok) { with_jump(nil) { body(node.body) } } }
+        # initialize の本体の値は使わない（new の値は作ったオブジェクト。段階38: 多重代入を最後に書ける）
+        with_flags(in_proc: false, in_blk_method: !blk.nil?) { with_ret(ret_ok) { with_jump(nil) { body(node.body, discard: !ret_ok) } } }
       end
     end
     h = { t: "def", name: node.name.to_s, params: ps, body: b }
@@ -200,7 +216,8 @@ module SpinelAst
       def_json(node)
     when Prism::ClassNode then class_node(node)
     else
-      { t: "expr", e: expr(node) }
+      # トップレベルの文の値は使わない（段階38: 多重代入をこの位置に書ける）
+      { t: "expr", e: stmt(node, true) }
     end
   end
 
@@ -290,18 +307,62 @@ module SpinelAst
     end
   end
 
-  # 空の本体は nil、複数の文は seq で右に畳む
-  def body(node)
+  # 空の本体は nil、複数の文は seq で右に畳む。discard は、並びの値（最後の文の値）を使わない位置か（段階38）
+  def body(node, discard: false)
     case node
     when nil then { t: "nil" }
-    when Prism::StatementsNode then stmts(node.body)
+    when Prism::StatementsNode then stmts(node.body, discard:)
     else raise Unsupported, "method body #{node.class} (#{loc(node)})"
     end
   end
 
-  def stmts(nodes)
+  def stmts(nodes, discard: false)
     return { t: "nil" } if nodes.empty?
-    nodes[0..-2].reverse.reduce(guard { expr(nodes.last) }) { |acc, n| { t: "seq", first: guard { expr(n) }, second: acc } }
+    nodes[0..-2].reverse.reduce(guard { stmt(nodes.last, discard) }) { |acc, n| { t: "seq", first: guard { stmt(n, true) }, second: acc } }
+  end
+
+  # 文。discard なら値を使わない位置で、多重代入（段階38）を読む。値を使わない位置は、文の並びの最後でない文・トップレベルの文・
+  # while / until の本体と、そういう位置にある if / unless / case の枝（その枝の値も使われない）
+  def stmt(node, discard)
+    return expr(node) unless discard
+    case node
+    when Prism::MultiWriteNode then multi_write(node)
+    when Prism::IfNode then if_node(node, discard: true)
+    when Prism::UnlessNode
+      { t: "if", cond: expr(node.predicate), then: else_branch(node.else_clause, discard: true),
+        else: body(node.statements, discard: true) }
+    when Prism::CaseNode then case_node(node, discard: true)
+    else expr(node)
+    end
+  end
+
+  # --- 多重代入（段階38。docs/decisions/2026-12-02-symbol-const-masgn.md） ---
+  #
+  # `a, b = e1, e2` と `a, b = e`。左辺はローカル変数とインスタンス変数だけ（`a[i], b.x`・`*rest`・入れ子の `(a, b)` は読まない）。
+  # 意味論の masgn は値を nil にするので、値を使わない位置（stmt の discard）でだけ読む
+  def multi_write(node)
+    raise Unsupported, "splat in multiple assignment (#{loc(node)})" if node.rest || !node.rights.empty?
+    targets = node.lefts.map do |t|
+      case t
+      when Prism::LocalVariableTargetNode
+        { t: cell?(t.name.to_s, t.depth) ? "cvar" : "var", name: t.name.to_s }
+      when Prism::InstanceVariableTargetNode
+        raise Unsupported, "instance variable assignment outside an instance method (#{loc(t)})" unless @ctx
+        { t: "ivar", name: t.name.to_s }
+      else raise Unsupported, "multiple assignment target #{t.class} (#{loc(t)})"
+      end
+    end
+    v = node.value
+    values =
+      if v.is_a?(Prism::ArrayNode) && v.opening_loc.nil?
+        v.elements.map do |e|
+          raise Unsupported, "splat in multiple assignment (#{loc(e)})" if e.is_a?(Prism::SplatNode) || e.is_a?(Prism::KeywordHashNode)
+          expr(e)
+        end
+      else
+        [expr(v)]
+      end
+    { t: "masgn", targets:, values: }
   end
 
   def expr(node)
@@ -311,6 +372,21 @@ module SpinelAst
     when Prism::TrueNode then { t: "true" }
     when Prism::FalseNode then { t: "false" }
     when Prism::NilNode then { t: "nil" }
+    # 段階38（docs/decisions/2026-12-02-symbol-const-masgn.md）: Symbol・定数・多重代入
+    when Prism::SymbolNode then { t: "sym", v: symbol_name(node) }
+    when Prism::ConstantReadNode
+      name = node.name.to_s
+      raise Unsupported, "class #{name} used as a value (#{loc(node)})" if @class_names.include?(name)
+      raise Unsupported, "constant #{name} that is not assigned in this file (#{loc(node)})" unless @const_names.include?(name)
+      { t: "const", name: }
+    when Prism::ConstantWriteNode
+      name = node.name.to_s
+      if @class_names.include?(name) || Object.const_defined?(name)
+        raise Unsupported, "constant #{name} that names a class or a builtin constant (#{loc(node)})"
+      end
+      { t: "const_set", name:, value: expr(node.value) }
+    when Prism::MultiWriteNode
+      raise Unsupported, "multiple assignment whose value is used (#{loc(node)})"
     when Prism::LocalVariableReadNode
       cell?(node.name.to_s, node.depth) ? { t: "cvar", name: node.name.to_s } : { t: "var", name: node.name.to_s }
     when Prism::LocalVariableWriteNode
@@ -340,14 +416,14 @@ module SpinelAst
     when Prism::WhileNode
       # 段階15（docs/decisions/2026-12-01-do-while-round15.md）: `begin ... end while c` は本体を先に1回実行する形（do_while）
       return do_while(node, with_jump(nil) { expr(node.predicate) }) if node.begin_modifier?
-      # 条件の中の next / break は入れない（段階7）
-      { t: "while", cond: with_jump(nil) { expr(node.predicate) }, body: with_jump(:while) { body(node.statements) } }
+      # 条件の中の next / break は入れない（段階7）。本体の値は使わない（段階38）
+      { t: "while", cond: with_jump(nil) { expr(node.predicate) }, body: with_jump(:while) { body(node.statements, discard: true) } }
     when Prism::UntilNode
       # 段階11（docs/decisions/2026-12-01-range-until.md）: `until c ... end`（修飾子の `b until c` も）は `while !c ... end`。
       # `!` は BasicObject#! で再定義できないので、Ruby の until と同じ意味になる。`begin ... end until c` も同じ（段階15）
       cond = { t: "not", arg: with_jump(nil) { expr(node.predicate) } }
       return do_while(node, cond) if node.begin_modifier?
-      { t: "while", cond:, body: with_jump(:while) { body(node.statements) } }
+      { t: "while", cond:, body: with_jump(:while) { body(node.statements, discard: true) } }
     when Prism::RangeNode
       # 段階11: `a..b`・`a...b`。両端のない Range（`1..`・`..5`）は読まない
       raise Unsupported, "endless or beginless range (#{loc(node)})" if node.left.nil? || node.right.nil?
@@ -384,7 +460,7 @@ module SpinelAst
       } }
     when Prism::HashNode
       # Hash リテラル（段階17。docs/decisions/2026-12-01-hash.md）。並びの先頭は既定値の nil、その後にキーと値を交互に
-      # （`{k => v}` だけ。`**h` と、`{k:}` のような値の省略は読まない。Symbol のキーは Symbol を読まないので読めない）
+      # （`{k => v}` だけ。`**h` と、`{k:}` のような値の省略は読まない。段階38 から Symbol のキー `{a: 1}` も読む）
       { t: "hash", elems: [{ t: "nil" }] + node.elements.flat_map { |e|
         raise Unsupported, "hash element #{e.class} (#{loc(e)})" unless e.is_a?(Prism::AssocNode) && !e.value.nil? && !e.value.is_a?(Prism::ImplicitNode)
         [expr(e.key), expr(e.value)]
@@ -462,19 +538,20 @@ module SpinelAst
   # `case s when p, ... then b ... else e end`。パターンは Integer と String のリテラル（`pat === v` が `pat == v` と同じもの）と、
   # Integer のリテラルを両端にした範囲（段階11）。
   # bodies は when ごとの本体のあとに else の本体（なければ nil）を足した並び
-  def case_node(node)
+  def case_node(node, discard: false)
     raise Unsupported, "case without a subject (#{loc(node)})" if node.predicate.nil?
     arms = node.conditions.map do |w|
       raise Unsupported, "case/in (#{loc(w)})" unless w.is_a?(Prism::WhenNode)
       w.conditions.map { |c| case_pat(c) }
     end
-    bodies = node.conditions.map { |w| w.statements.nil? ? { t: "nil" } : body(w.statements) }
-    bodies << (node.else_clause.nil? ? { t: "nil" } : else_branch(node.else_clause))
+    bodies = node.conditions.map { |w| w.statements.nil? ? { t: "nil" } : body(w.statements, discard:) }
+    bodies << (node.else_clause.nil? ? { t: "nil" } : else_branch(node.else_clause, discard:))
     { t: "case", subject: expr(node.predicate), arms:, bodies: }
   end
 
   def case_pat(node)
     case node
+    when Prism::SymbolNode then { t: "sym", v: symbol_name(node) }
     when Prism::IntegerNode then { t: "int", v: node.value.to_s }
     when Prism::StringNode then { t: "str", v: string_value(node) }
     when Prism::RangeNode
@@ -524,15 +601,15 @@ module SpinelAst
     end
   end
 
-  def if_node(node)
-    { t: "if", cond: expr(node.predicate), then: body(node.statements), else: else_branch(node.subsequent) }
+  def if_node(node, discard: false)
+    { t: "if", cond: expr(node.predicate), then: body(node.statements, discard:), else: else_branch(node.subsequent, discard:) }
   end
 
-  def else_branch(node)
+  def else_branch(node, discard: false)
     case node
     when nil then { t: "nil" }
-    when Prism::ElseNode then body(node.statements)
-    when Prism::IfNode then if_node(node) # elsif
+    when Prism::ElseNode then body(node.statements, discard:)
+    when Prism::IfNode then if_node(node, discard:) # elsif
     else raise Unsupported, "else branch #{node.class} (#{loc(node)})"
     end
   end
@@ -540,10 +617,10 @@ module SpinelAst
   # ブロック `{ |x| ... }`（段階4）。引数は単純な名前だけ。ブロックの中だけの変数は Prism の locals。
   # 引数が2つ以上のブロックは、ユーザー定義のメソッドに渡すとき（yield で呼ばれる）だけ意味がある（段階5）。
   # 組み込みの each などに渡すと、意味論は対象外にする
-  def block(node)
+  def block(node, discard: false)
     raise Unsupported, "block argument (#{loc(node)})" unless node.is_a?(Prism::BlockNode)
     { params: block_params(node), locals: node.locals.map(&:to_s),
-      body: with_scope(node) { with_jump(:block) { body(node.body) } } }
+      body: with_scope(node) { with_jump(:block) { body(node.body, discard:) } } }
   end
 
   def block_params(node)
@@ -590,7 +667,7 @@ module SpinelAst
     if b.rescue_clause || b.else_clause || b.ensure_clause
       raise Unsupported, "begin/end while with rescue/else/ensure (#{loc(node)})"
     end
-    { t: "do_while", body: with_jump(:while) { body(b.statements) }, cond: }
+    { t: "do_while", body: with_jump(:while) { body(b.statements, discard: true) }, cond: }
   end
 
   # next / break（段階7。docs/decisions/2026-11-30-block-control.md）。値は0個（nil）か1個。
@@ -650,7 +727,7 @@ module SpinelAst
     end
     # `&blk` を受け取るメソッドへのブロック、`&p` で渡す Proc（段階8）
     return proc_call(node) if node.block.is_a?(Prism::BlockArgumentNode) || @blk_methods.include?(name)
-    raise Unsupported, "block on a constant (#{loc(node)})" if node.receiver.is_a?(Prism::ConstantReadNode)
+    raise Unsupported, "block on a constant (#{loc(node)})" if class_receiver?(node.receiver)
     recv =
       if node.receiver
         expr(node.receiver)
@@ -668,14 +745,16 @@ module SpinelAst
     if !user && node.arguments && !BLOCK_SENDS_WITH_ARGS.include?(name)
       raise Unsupported, "block on #{name} with arguments (#{loc(node)})"
     end
-    b = block(node.block)
+    # 組み込みの each などはブロックの値を使わない（段階38: ブロックの最後に多重代入を書ける）。
+    # 同じ名前のメソッドをクラスに定義していれば、yield の値として使われうるので外す
+    b = block(node.block, discard: !user && BLOCK_VALUE_UNUSED.include?(name))
     { t: "send_block", recv:, name:, args: call_args(node), params: b[:params], locals: b[:locals], body: b[:body] }
   end
 
   # Proc を `&` で渡す呼び出し `f(args, &pe)`・`recv.f(args, &pe)`（段階8）。ブロックを書いたなら、それを Proc にして渡す
   def proc_call(node)
     name = node.name.to_s
-    raise Unsupported, "& on a constant receiver (#{loc(node)})" if node.receiver.is_a?(Prism::ConstantReadNode)
+    raise Unsupported, "& on a constant receiver (#{loc(node)})" if class_receiver?(node.receiver)
     raise Unsupported, "& on #{name} (#{loc(node)})" if BINOPS.include?(name) || %w[puts p].include?(name)
     recv = node.receiver ? expr(node.receiver) : nil
     args = call_args(node)
@@ -737,7 +816,7 @@ module SpinelAst
       return { t: "call", name: name, args: args }
     end
 
-    if node.receiver.is_a?(Prism::ConstantReadNode)
+    if class_receiver?(node.receiver)
       raise Unsupported, "constant method #{node.receiver.name}.#{name} (#{loc(node)})" unless name == "new"
       # `Hash.new`・`Hash.new(d)`（段階17）。既定値 d の後にキーと値はない。ブロックつきは上で読まない
       if node.receiver.name == :Hash
@@ -761,6 +840,18 @@ module SpinelAst
     else
       raise Unsupported, "method call #{name} with receiver (#{loc(node)})"
     end
+  end
+
+  # レシーバがクラス（の名前の定数）か。ファイルの中で代入した定数（段階38）は値なので、ふつうのレシーバとして読む
+  def class_receiver?(recv)
+    recv.is_a?(Prism::ConstantReadNode) && !(@const_names.include?(recv.name.to_s) && !@class_names.include?(recv.name.to_s))
+  end
+
+  # Symbol のリテラルの名前（段階38）。識別子の形（末尾に ? ! = を1つまで）の ASCII の名前だけ
+  def symbol_name(node)
+    name = node.unescaped
+    raise Unsupported, "symbol :#{name} (only identifier-like names) (#{loc(node)})" unless name.ascii_only? && SYMBOL_NAME.match?(name)
+    name
   end
 
   def loc(node) = "line #{node.location.start_line}"

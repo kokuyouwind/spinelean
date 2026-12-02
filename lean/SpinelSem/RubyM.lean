@@ -98,6 +98,18 @@ def rangeM (x : Bool) (a b : Value) : RubyM Value := fun _ st => liftE st (evalR
 /-- 単項マイナス。 -/
 def neg (a : Value) : RubyM Value := fun c st => liftE st (evalNeg c.mode a)
 
+/-- Symbol のリテラル `:s`（段階38）。 -/
+def symLit (s : String) : RubyM Value := fun _ st => (.ok (.sym s), st)
+
+/-- 定数 `X` の参照（段階38）。まだ代入されていなければ NameError。 -/
+def constM (x : String) : RubyM Value := fun _ st => constO st x
+
+/-- 定数への代入 `X = v`（段階38）。 -/
+def constSetM (x : String) (v : Value) : RubyM Value := fun _ st => constSetO st x v
+
+/-- 多重代入（段階38）。右辺は評価ずみ。値は nil。 -/
+def masgnM (ts : List MTarget) (vs : List Value) : RubyM Value := fun _ st => masgnO ts vs st
+
 /-- `puts(v1, ...)`。値は nil。 -/
 def puts (vs : List Value) : RubyM Value := fun _ st => putsO vs st
 
@@ -298,6 +310,10 @@ def denote (call : Callee) : Expr → RubyM Value
   | .notOp e => do notM (← denote call e)
   | .caseWhen sub arms bodies => do caseM (← denote call sub) arms (denoteList call bodies)
   | .range lo hi x => do rangeM x (← denote call lo) (← denote call hi)
+  | .sym s => symLit s
+  | .const x => constM x
+  | .constSet x e => do constSetM x (← denote call e)
+  | .masgn ts rhs => do masgnM ts (← denoteArgs call rhs)
 
 /-- 引数を左から順に翻訳する。 -/
 def denoteArgs (call : Callee) : List Expr → RubyM (List Value)

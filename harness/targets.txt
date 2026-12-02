@@ -41,3 +41,4 @@ tests/programs/block_tools.rb BlockTools
 tests/programs/int_base.rb IntBase
 tests/programs/int_times.rb IntTimes
 tests/programs/date_jd.rb DateJd
+tests/programs/light_fib.rb LightFib

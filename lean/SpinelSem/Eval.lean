@@ -37,6 +37,9 @@ inductive Value where
   /-- Integer を両端にした Range `lo..hi`（`excl = true` なら `lo...hi`）（段階11）。Range は不変で、同一性を見る操作も
   入れていないので、ヒープに置かずに値として扱う（docs/decisions/2026-12-01-range-until.md） -/
   | range : Int → Int → Bool → Value
+  /-- Symbol（段階38。docs/decisions/2026-12-02-symbol-const-masgn.md）。名前で決まる不変の値で、同じ名前の Symbol は
+  同じオブジェクトなので、ヒープに置かずに値として扱う -/
+  | sym : String → Value
   deriving Repr, Inhabited
 
 mutual
@@ -50,6 +53,7 @@ def Value.beq : Value → Value → Bool
   | .ref c a, .ref d b => c == d && a == b
   | .float a, .float b => decide (a = b)
   | .range a b x, .range c d y => a == c && b == d && x == y
+  | .sym a, .sym b => a == b
   | _, _ => false
 
 def Value.beqFields : List (String × Value) → List (String × Value) → Bool
@@ -68,14 +72,16 @@ theorem Value.beq_iff : ∀ a b : Value, Value.beq a b = true ↔ a = b
   | .ref c a, .ref d b => by simp [Value.beq]
   | .float a, .float b => by simp [Value.beq]
   | .range a b x, .range c d y => by simp [Value.beq, and_assoc]
-  | .int _, .bool _ | .int _, .nil | .int _, .str _ | .int _, .obj _ _ | .int _, .ref _ _ | .int _, .float _ | .int _, .range _ _ _
-  | .bool _, .int _ | .bool _, .nil | .bool _, .str _ | .bool _, .obj _ _ | .bool _, .ref _ _ | .bool _, .float _ | .bool _, .range _ _ _
-  | .nil, .int _ | .nil, .bool _ | .nil, .str _ | .nil, .obj _ _ | .nil, .ref _ _ | .nil, .float _ | .nil, .range _ _ _
-  | .str _, .int _ | .str _, .bool _ | .str _, .nil | .str _, .obj _ _ | .str _, .ref _ _ | .str _, .float _ | .str _, .range _ _ _
-  | .obj _ _, .int _ | .obj _ _, .bool _ | .obj _ _, .nil | .obj _ _, .str _ | .obj _ _, .ref _ _ | .obj _ _, .float _ | .obj _ _, .range _ _ _
-  | .ref _ _, .int _ | .ref _ _, .bool _ | .ref _ _, .nil | .ref _ _, .str _ | .ref _ _, .obj _ _ | .ref _ _, .float _ | .ref _ _, .range _ _ _
-  | .float _, .int _ | .float _, .bool _ | .float _, .nil | .float _, .str _ | .float _, .obj _ _ | .float _, .ref _ _ | .float _, .range _ _ _
-  | .range _ _ _, .int _ | .range _ _ _, .bool _ | .range _ _ _, .nil | .range _ _ _, .str _ | .range _ _ _, .obj _ _ | .range _ _ _, .ref _ _ | .range _ _ _, .float _ => by
+  | .sym a, .sym b => by simp [Value.beq]
+  | .int _, .bool _ | .int _, .nil | .int _, .str _ | .int _, .obj _ _ | .int _, .ref _ _ | .int _, .float _ | .int _, .range _ _ _ | .int _, .sym _
+  | .bool _, .int _ | .bool _, .nil | .bool _, .str _ | .bool _, .obj _ _ | .bool _, .ref _ _ | .bool _, .float _ | .bool _, .range _ _ _ | .bool _, .sym _
+  | .nil, .int _ | .nil, .bool _ | .nil, .str _ | .nil, .obj _ _ | .nil, .ref _ _ | .nil, .float _ | .nil, .range _ _ _ | .nil, .sym _
+  | .str _, .int _ | .str _, .bool _ | .str _, .nil | .str _, .obj _ _ | .str _, .ref _ _ | .str _, .float _ | .str _, .range _ _ _ | .str _, .sym _
+  | .obj _ _, .int _ | .obj _ _, .bool _ | .obj _ _, .nil | .obj _ _, .str _ | .obj _ _, .ref _ _ | .obj _ _, .float _ | .obj _ _, .range _ _ _ | .obj _ _, .sym _
+  | .ref _ _, .int _ | .ref _ _, .bool _ | .ref _ _, .nil | .ref _ _, .str _ | .ref _ _, .obj _ _ | .ref _ _, .float _ | .ref _ _, .range _ _ _ | .ref _ _, .sym _
+  | .float _, .int _ | .float _, .bool _ | .float _, .nil | .float _, .str _ | .float _, .obj _ _ | .float _, .ref _ _ | .float _, .range _ _ _ | .float _, .sym _
+  | .range _ _ _, .int _ | .range _ _ _, .bool _ | .range _ _ _, .nil | .range _ _ _, .str _ | .range _ _ _, .obj _ _ | .range _ _ _, .ref _ _ | .range _ _ _, .float _ | .range _ _ _, .sym _
+  | .sym _, .int _ | .sym _, .bool _ | .sym _, .nil | .sym _, .str _ | .sym _, .obj _ _ | .sym _, .ref _ _ | .sym _, .float _ | .sym _, .range _ _ _ => by
     simp [Value.beq]
 
 theorem Value.beqFields_iff : ∀ fs gs : List (String × Value), Value.beqFields fs gs = true ↔ fs = gs
@@ -100,6 +106,7 @@ def Value.isObj : Value → Bool
 @[simp] theorem Value.isObj_ref (c : String) (a : Nat) : (Value.ref c a).isObj = true := rfl
 @[simp] theorem Value.isObj_float (f : Float.Model) : (Value.float f).isObj = false := rfl
 @[simp] theorem Value.isObj_range (a b : Int) (x : Bool) : (Value.range a b x).isObj = false := rfl
+@[simp] theorem Value.isObj_sym (s : String) : (Value.sym s).isObj = false := rfl
 
 /-- `puts` と式展開が使う文字列（Ruby の `to_s`）。 -/
 def Value.toS : Value → String
@@ -115,6 +122,8 @@ def Value.toS : Value → String
   | .float f => floatToS f
   -- `1..5`・`1...5`（段階11。Range#to_s は両端の to_s を `..` か `...` でつなぐ）
   | .range a b x => toString a ++ (if x then "..." else "..") ++ toString b
+  -- `Symbol#to_s` は名前（段階38）
+  | .sym s => s
 
 /-- `puts` が1行として出す文字列。Ruby の `puts` は、文字列が改行で終わっていれば改行を足さないので、
 最後の改行を落としておく（`St.stdout` が行ごとに改行を足す）。 -/
@@ -143,6 +152,7 @@ def Value.className : Value → String
   | .ref c _ => c
   | .float _ => "Float"
   | .range _ _ _ => "Range"
+  | .sym _ => "Symbol"
 
 /-- 評価の失敗。
 - `exc`: Ruby の例外（クラス名とメッセージ）
@@ -468,6 +478,11 @@ def evalBinOp (mode : IntMode) (op : BinOp) : Value → Value → Except Error V
       | .ref "Array" _ => .error (.outOfModel s!"Array#{op.name} is not in the semantics")
       -- Hash は `<`・`<=` など（部分集合の比較）を持つが、段階17に入れていない
       | .ref "Hash" _ => .error (.outOfModel s!"Hash#{op.name} is not in the semantics")
+      -- Symbol は `<`・`<=` など（Comparable。名前の比較）を持つが、段階38に入れていない。`+` などは持たない（NoMethodError）
+      | .sym _ =>
+        match op with
+        | .lt | .le | .gt | .ge => .error (.outOfModel s!"Symbol#{op.name} is not in the semantics")
+        | _ => .error (.exc "NoMethodError" s!"undefined method '{op.name}' for an instance of Symbol")
       | .int _ =>
         match op with
         | .lt | .le | .gt | .ge =>
@@ -690,6 +705,24 @@ def inspectChars? : List Char → Option String
 /-- `String#inspect`（ASCII だけの文字列）。 -/
 def strInspect? (s : String) : Option String := (inspectChars? s.toList).map (fun t => "\"" ++ t ++ "\"")
 
+/-! ## Symbol（段階38。docs/decisions/2026-12-02-symbol-const-masgn.md） -/
+
+/-- 識別子の文字の並び: 英字か `_` で始まり、英数字と `_` が続く（ASCII）。 -/
+def symIdent : List Char → Bool
+  | c :: r => (c.isAlpha || c == '_') && r.all (fun c => c.isAlphanum || c == '_')
+  | [] => false
+
+/-- `inspect` が `:name` と引用符なしになる Symbol の名前（段階38）: 識別子と、その後に `?`・`!`・`=` を1つまで。
+これ以外の名前（`:"a b"`・`:+` など）の表示は意味論の対象外にする。 -/
+def symSimple (s : String) : Bool :=
+  let cs := s.toList
+  match cs.getLast? with
+  | some '?' | some '!' | some '=' => symIdent cs.dropLast
+  | _ => symIdent cs
+
+/-- `Symbol#inspect`（段階38）。 -/
+def symInspect? (s : String) : Option String := if symSimple s then some (":" ++ s) else none
+
 /-- Hash の中に置いた値の `inspect`（段階20）。Integer・true・false・nil・String（ASCII）・Float・Range だけ。
 オブジェクト（配列・Hash・値オブジェクトなど）を値に持つ Hash は意味論の対象外（none）。 -/
 def valInspect? : Value → Option String
@@ -700,6 +733,7 @@ def valInspect? : Value → Option String
   | .str s => strInspect? s
   | .float f => some (floatToS f)
   | .range a b x => some (toString a ++ (if x then "..." else "..") ++ toString b)
+  | .sym s => symInspect? s
   | _ => none
 
 /-! ## よく使う組み込みメソッド（段階34。docs/decisions/2026-12-01-common-builtins.md） -/
@@ -835,6 +869,15 @@ def evalSend (mode : IntMode) : Value → String → List Value → Except Error
   | .str s, "downcase", [] =>
     if isAscii s then .ok (.str (String.ofList (s.toList.map Char.toLower)))
     else .error (.outOfModel "String#downcase of a string with a non-ASCII character")
+  -- 段階38（docs/decisions/2026-12-02-symbol-const-masgn.md）
+  | .sym s, "to_s", [] => .ok (.str s)
+  | .sym s, "to_sym", [] => .ok (.sym s)
+  | .sym s, "inspect", [] => match symInspect? s with
+    | some t => .ok (.str t)
+    | none => .error (.outOfModel "Symbol#inspect of a name that needs quotes")
+  | .sym s, "length", [] => .ok (.int s.length)
+  | .sym s, "size", [] => .ok (.int s.length)
+  | .str s, "to_sym", [] => .ok (.sym s)
   | v, f, vs => .error (.outOfModel s!"{v.className}#{f} with {vs.length} argument(s) is not in the semantics")
 
 abbrev Env := List (String × Value)
@@ -960,6 +1003,10 @@ inductive HeapObj where
   /-- Hash（段階17。docs/decisions/2026-12-01-hash.md）: 挿入した順のキーと値の組、既定値（`Hash.new(d)` の d。ふつうは nil）、
   いま動いている `each` の数（Ruby の `iter_lev`。0 でなければ新しいキーを足すと RuntimeError） -/
   | hash : List (Value × Value) → Value → Nat → HeapObj
+  /-- 定数 `X = v`（段階38。docs/decisions/2026-12-02-symbol-const-masgn.md）。定数の表はヒープに置く。ヒープは消さないので、
+  代入した定数はプログラムの終わりまで残り、メソッドの呼び出しやブロックをまたいでも同じものが見える。
+  Ruby の値としては指されない（この番地への参照は作らない） -/
+  | const : String → Value → HeapObj
   deriving Repr, Inhabited
 
 /-- ヒープ。番地はリストの位置で、置いたものは消さない（GC は観測できない）。 -/
@@ -1034,6 +1081,15 @@ def hashGet (h : Heap) (a : Nat) : Option (List (Value × Value) × Value × Nat
 
 /-! ## 配列と入れ子のコレクションの表示（段階21。docs/decisions/2026-12-01-show-collections.md） -/
 
+/-- Hash の `inspect` でのキーの部分（段階21。段階38 で Symbol を足した）。CRuby 3.4 から、Symbol のキーは `a: 1`
+（`=` で終わる名前は `"a=": 1`）、ほかのキーは `k => 1` の形（CRuby 4.0.4 と Spinel で同じ。2026-12-02 に確認）。 -/
+def hashKeyShow? : Value → Option String
+  | .sym s =>
+    if symSimple s then
+      if s.toList.getLast? = some '=' then some ("\"" ++ s ++ "\": ") else some (s ++ ": ")
+    else none
+  | v => (valInspect? v).map (· ++ " => ")
+
 /-- 要素の文字列を `[a, b]` の形につなぐ。 -/
 def arrBrackets (ps : List String) : String := "[" ++ ", ".intercalate ps ++ "]"
 
@@ -1058,9 +1114,9 @@ def inspectV? (h : Heap) : Nat → List Nat → Value → Option String
       match hashGet h a with
       | some (es, _, _) =>
         (es.mapM (fun (p : Value × Value) => do
-          let k ← valInspect? p.1
+          let k ← hashKeyShow? p.1
           let w ← inspectV? h fuel (a :: stk) p.2
-          pure (k ++ " => " ++ w))).map hashBraces
+          pure (k ++ w))).map hashBraces
       | none => none
     | v => valInspect? v
 
@@ -1167,10 +1223,12 @@ def arraySendO (mode : IntMode) (a : Nat) (f : String) (vs : List Value) (st : S
 キーは Integer と String だけを扱う（`hashKeyOk`）。どちらも Ruby の `eql?` と `hash` が値で決まるので、キーの比較は値の等しさでよい。
 組は挿入した順に並べ、すでにあるキーへの代入は位置を変えない（Ruby の Hash と同じ）。 -/
 
-/-- 意味論が扱う Hash のキー: Integer と String。 -/
+/-- 意味論が扱う Hash のキー: Integer と String（段階38 から Symbol も）。 -/
 def hashKeyOk : Value → Bool
   | .int _ => true
   | .str _ => true
+  -- 段階38
+  | .sym _ => true
   | _ => false
 
 /-- `h[k] = v` の後の組: キーがあれば値だけを置き換え（位置は変えない）、なければ末尾に足す。 -/
@@ -1194,13 +1252,14 @@ def hashLitO (vs : List Value) (st : St) : Outcome Value :=
     | some ps =>
       if ps.all (fun p => hashKeyOk p.1) then
         allocO "Hash" (.hash (ps.foldl (fun es p => hashInsert es p.1 p.2) []) d 0) st
-      else (.error (.outOfModel "a Hash key other than Integer or String"), st)
+      else (.error (.outOfModel "a Hash key other than Integer, String or Symbol"), st)
     | none => (.error danglingError, st)
   | [] => (.error danglingError, st)
 
 /-- KeyError のメッセージに出すキー（`inspect`）。 -/
 def hashKeyInspect : Value → String
   | .str s => "\"" ++ s ++ "\""
+  | .sym s => ":" ++ s
   | v => v.toS
 
 /-- `each` の間に新しいキーを足したとき（CRuby も Spinel も同じ。2026-12-01 に確認）。 -/
@@ -1213,7 +1272,7 @@ def hashSendO (a : Nat) (f : String) (vs : List Value) (st : St) : Outcome Value
   match hashGet st.heap a with
   | none => (.error danglingError, st)
   | some (es, d, n) =>
-    let badKey : Outcome Value := (.error (.outOfModel "a Hash key other than Integer or String"), st)
+    let badKey : Outcome Value := (.error (.outOfModel "a Hash key other than Integer, String or Symbol"), st)
     match f, vs with
     | "[]", [k] => if hashKeyOk k then (.ok ((es.lookup k).getD d), st) else badKey
     | "[]=", [k, v] =>
@@ -1473,11 +1532,12 @@ proc（lambda でない Proc）の本体の `return v` は、Ruby では proc �
 mutual
 /-- 式が `return` を含むか（入れ子の Proc の本体の中も数える）。 -/
 def Expr.hasRet : Expr → Bool
-  | .int _ | .bool _ | .nil | .var _ | .str _ | .self | .ivar _ | .float _ _ | .blockGiven | .cvar _ => false
-  | .assign _ e | .neg e | .ivarSet _ e | .next e | .brk e | .cassign _ e | .notOp e => e.hasRet
+  | .int _ | .bool _ | .nil | .var _ | .str _ | .self | .ivar _ | .float _ _ | .blockGiven | .cvar _ | .sym _ | .const _ => false
+  | .assign _ e | .neg e | .ivarSet _ e | .next e | .brk e | .cassign _ e | .notOp e | .constSet _ e => e.hasRet
   | .binop _ a b | .seq a b | .whileLoop a b | .doWhile a b | .andOp a b | .orOp a b | .range a b _ => a.hasRet || b.hasRet
   | .ite c t e => c.hasRet || t.hasRet || e.hasRet
-  | .call _ args | .puts args | .interp args | .new _ args | .arr args | .yield args | .hash args | .pOut args => Expr.hasRetList args
+  | .call _ args | .puts args | .interp args | .new _ args | .arr args | .yield args | .hash args | .pOut args
+  | .masgn _ args => Expr.hasRetList args
   | .send r _ args => r.hasRet || Expr.hasRetList args
   | .sendBlock r _ args _ _ body => r.hasRet || Expr.hasRetList args || body.hasRet
   | .callBlock _ args _ _ body => Expr.hasRetList args || body.hasRet
@@ -1496,12 +1556,13 @@ mutual
 /-- 式が、本体に `return` を含む proc（lambda でない `procLit`。`&blk` に渡すブロックを含む）を含むか（段階16）。
 入れ子の Proc の本体の中も数える。 -/
 def Expr.hasProcRet : Expr → Bool
-  | .int _ | .bool _ | .nil | .var _ | .str _ | .self | .ivar _ | .float _ _ | .blockGiven | .cvar _ => false
-  | .assign _ e | .neg e | .ivarSet _ e | .next e | .brk e | .cassign _ e | .notOp e | .ret e => e.hasProcRet
+  | .int _ | .bool _ | .nil | .var _ | .str _ | .self | .ivar _ | .float _ _ | .blockGiven | .cvar _ | .sym _ | .const _ => false
+  | .assign _ e | .neg e | .ivarSet _ e | .next e | .brk e | .cassign _ e | .notOp e | .ret e | .constSet _ e => e.hasProcRet
   | .binop _ a b | .seq a b | .whileLoop a b | .doWhile a b | .andOp a b | .orOp a b | .range a b _ =>
     a.hasProcRet || b.hasProcRet
   | .ite c t e => c.hasProcRet || t.hasProcRet || e.hasProcRet
-  | .call _ args | .puts args | .interp args | .new _ args | .arr args | .yield args | .hash args | .pOut args => Expr.hasProcRetList args
+  | .call _ args | .puts args | .interp args | .new _ args | .arr args | .yield args | .hash args | .pOut args
+  | .masgn _ args => Expr.hasProcRetList args
   | .send r _ args => r.hasProcRet || Expr.hasProcRetList args
   | .sendBlock r _ args _ _ body => r.hasProcRet || Expr.hasProcRetList args || body.hasProcRet
   | .callBlock _ args _ _ body => Expr.hasProcRetList args || body.hasProcRet
@@ -2204,6 +2265,7 @@ def CasePat.eval (mode : IntMode) : CasePat → Except Error Value
     | .error e, _ => .error e
     | _, .error e => .error e
     | .ok _, .ok _ => .ok (.range lo hi x)
+  | .sym s => .ok (.sym s)
 
 /-- `pat === v`。Integer と String のリテラルは `==` の別名（段階10）、Range は `Range#===`（`cover?`。段階11）。 -/
 def caseEq (mode : IntMode) (pv v : Value) : Except Error Value :=
@@ -2242,6 +2304,52 @@ def pickBody : List Expr → Nat → Expr
   | [], _ => .nil
   | b :: _, 0 => b
   | _ :: bs, i + 1 => pickBody bs i
+
+/-! ## 定数と多重代入（段階38。docs/decisions/2026-12-02-symbol-const-masgn.md） -/
+
+/-- ヒープに置いた定数 `x` の値（最初に見つかったもの。代入は1回だけなので1つしかない）。 -/
+def constGet : Heap → String → Option Value
+  | [], _ => none
+  | .const y v :: h, x => if y = x then some v else constGet h x
+  | _ :: h, x => constGet h x
+
+/-- 定数 `X` の参照。まだ代入されていなければ NameError（CRuby と Spinel で同じ。メソッドの中から、定数の代入より前に
+参照したときも）。 -/
+def constO (st : St) (x : String) : Outcome Value :=
+  match constGet st.heap x with
+  | some v => (.ok v, st)
+  | none => (.error (.exc "NameError" s!"uninitialized constant {x}"), st)
+
+/-- 定数への代入 `X = v`。ヒープの末尾に `HeapObj.const x v` を置く。代入ずみの定数への代入は意味論の対象外
+（CRuby は警告を stderr に出して書き換える）。 -/
+def constSetO (st : St) (x : String) (v : Value) : Outcome Value :=
+  match constGet st.heap x with
+  | some _ => (.error (.outOfModel s!"reassigning the constant {x}"), st)
+  | none => (.ok v, { st with heap := st.heap ++ [.const x v] })
+
+/-- 多重代入の右辺の値を、左辺に配る値の並びにする。右辺が1つなら、配列はその要素、ほかの値はその値1つ
+（`to_ary` を持つのは配列だけ。BalasRuby のクラスは `to_ary` を定義できない）。 -/
+def masgnVals (h : Heap) : List Value → List Value
+  | [.ref c a] => match arrGet h a with
+    | some xs => xs
+    | none => [.ref c a]
+  | vs => vs
+
+/-- 多重代入の左辺の1つに代入する。 -/
+def mtargetO (t : MTarget) (v : Value) (st : St) : Outcome Value :=
+  match t with
+  | .var x => (.ok v, { st with env := st.env.set x v })
+  | .cvar x => cassignO st x v
+  | .ivar x => ivarSetO st x v
+
+/-- 左辺に左から代入する（左辺が余れば nil）。値は nil（`Expr.masgn` の説明を参照）。 -/
+def masgnLoop : List MTarget → List Value → St → Outcome Value
+  | [], _, st => (.ok .nil, st)
+  | t :: ts, ws, st => bindO (mtargetO t (ws.headD .nil) st) (fun _ st' => masgnLoop ts ws.tail st')
+
+/-- 多重代入 `ts = vs`（右辺は評価ずみ）。 -/
+def masgnO (ts : List MTarget) (vs : List Value) (st : St) : Outcome Value :=
+  masgnLoop ts (masgnVals st.heap vs) st
 
 mutual
 /-- fuel 付きの big-step 評価器。fuel が尽きたら `Error.outOfFuel`。
@@ -2420,6 +2528,16 @@ def eval (mode : IntMode) (ms : Methods) : Nat → Expr → St → (blk : Option
       | (.ok vb, st2) => liftE st2 (evalRange x va vb)
       | r => r
     | r => r
+  | _ + 1, .sym s, st, _ => (.ok (.sym s), st)
+  | _ + 1, .const x, st, _ => constO st x
+  | fuel + 1, .constSet x e, st, blk =>
+    match eval mode ms fuel e st blk with
+    | (.ok v, st') => constSetO st' x v
+    | r => r
+  | fuel + 1, .masgn ts rhs, st, blk =>
+    match evalArgs mode ms fuel rhs st blk with
+    | (.ok vs, st1) => masgnO ts vs st1
+    | (.error e, st1) => (.error e, st1)
 
 /-- 引数を左から順に評価する。 -/
 def evalArgs (mode : IntMode) (ms : Methods) : Nat → List Expr → St → (blk : Option Blk := none) → Outcome (List Value)
@@ -2513,6 +2631,9 @@ def Expr.hasIvarSet : Expr → Bool
   | .notOp e => e.hasIvarSet
   | .caseWhen sub _ bodies => sub.hasIvarSet || Expr.hasIvarSetList bodies
   | .range a b _ => a.hasIvarSet || b.hasIvarSet
+  | .sym _ | .const _ => false
+  | .constSet _ e => e.hasIvarSet
+  | .masgn ts args => ts.any (fun t => match t with | .ivar _ => true | _ => false) || Expr.hasIvarSetList args
 
 def Expr.hasIvarSetList : List Expr → Bool
   | [] => false
@@ -2587,6 +2708,9 @@ def Expr.hasWhile : Expr → Bool
   | .notOp e => e.hasWhile
   | .caseWhen sub _ bodies => sub.hasWhile || Expr.hasWhileList bodies
   | .range a b _ => a.hasWhile || b.hasWhile
+  | .sym _ | .const _ => false
+  | .constSet _ e => e.hasWhile
+  | .masgn _ args => Expr.hasWhileList args
 
 def Expr.hasWhileList : List Expr → Bool
   | [] => false
