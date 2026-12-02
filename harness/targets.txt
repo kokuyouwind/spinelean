@@ -61,3 +61,4 @@ tests/programs/enumerator_chunk.rb EnumeratorChunk
 tests/programs/enumerator_next.rb EnumeratorNext
 tests/programs/enum_ext_sum.rb EnumExtSum
 tests/programs/enum_range_peek.rb EnumRangePeek
+tests/programs/enum_prim_next.rb EnumPrimNext

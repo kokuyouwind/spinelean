@@ -61,6 +61,7 @@ import SpinelSem.Specs.EnumeratorChunk
 import SpinelSem.Specs.EnumeratorNext
 import SpinelSem.Specs.EnumExtSum
 import SpinelSem.Specs.EnumRangePeek
+import SpinelSem.Specs.EnumPrimNext
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -1400,3 +1401,4 @@ import SpinelSem.Specs.EnumRangePeek
 #print axioms SpinelSem.range_each_enumr
 #print axioms SpinelSem.Specs.EnumRangePeek.erMs_free
 #print axioms SpinelSem.Specs.EnumRangePeek.twice_sum_call
+#print axioms SpinelSem.Specs.EnumPrimNext.program_output
