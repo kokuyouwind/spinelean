@@ -75,6 +75,7 @@
 │   ├── SpinelSem/StructLemmas.lean  # 段階41: Struct のメンバーの読み書きの補題
 │   ├── SpinelSem/DataLemmas.lean    # 段階42: Data・Struct の new（ヒープの末尾にメンバーのフィールドを置く）の補題
 │   ├── SpinelSem/ComparableLemmas.lean  # 段階43: include Comparable の clamp・between? と組み込みの <=> の補題
+│   ├── SpinelSem/EnumerableLemmas.lean  # 段階44: include Enumerable の補題（each の高階の仕様 EachYields から sum・count・max）
 │   ├── SpinelSem/WhileBreakLemmas.lean  # 実証「to_s と to_i の往復」: break で抜ける while の不変条件の補題
 │   ├── SpinelSem/BlockRunLemmas.lean    # 実証「Integer#times の裏づけ」: ブロックの本体がよく振る舞うこと（BlockRunOk）とその範囲（tame）
 │   ├── SpinelSem/SpecSupport.lean   # 段階22: bin/balas が作る全体の出力の定理の補題（program_output_of_run。段階28・30 で文ごとの仕様 TopStep・TopCall・TopCallBlock、段階31 で入れ子の呼び出しの TopArgs・topStep_of_*）

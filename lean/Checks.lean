@@ -51,6 +51,7 @@ import SpinelSem.Specs.RetryAttempts
 import SpinelSem.Specs.StructVec
 import SpinelSem.Specs.DataVec
 import SpinelSem.Specs.MoneyClamp
+import SpinelSem.Specs.ScoreCard
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -1257,3 +1258,17 @@ import SpinelSem.Specs.MoneyClamp
 #print axioms SpinelSem.Specs.MoneyClamp.cmp_call
 #print axioms SpinelSem.Specs.MoneyClamp.clamp_call
 #print axioms SpinelSem.Specs.MoneyClamp.between_call
+#print axioms SpinelSem.Specs.ScoreCard.program_output
+
+-- 段階44: include Enumerable
+#print axioms SpinelSem.yieldArgs_one
+#print axioms SpinelSem.enum_sum_call
+#print axioms SpinelSem.enum_count_call
+#print axioms SpinelSem.foldl_optMaxStep_some
+#print axioms SpinelSem.foldl_optMaxStep_none
+#print axioms SpinelSem.enum_max_call
+#print axioms SpinelSem.Specs.ScoreCard.each_yields
+#print axioms SpinelSem.Specs.ScoreCard.each_yields_int
+#print axioms SpinelSem.Specs.ScoreCard.sum_call
+#print axioms SpinelSem.Specs.ScoreCard.count_call
+#print axioms SpinelSem.Specs.ScoreCard.max_call

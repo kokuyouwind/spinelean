@@ -1,7 +1,7 @@
 # reports/ — Spinel への報告候補の一覧（段階37 で整理）
 
 ここにあるのは matz/spinel への報告の**下書きだけ**です。未提出で、自動で issue や PR は立てません。提出はユーザーが判断します。
-対象は Spinel 2026.10.25 (2814693f6)、比較の基準は CRuby 4.0.4。40件の下書きを、原因が同じとみられるものにまとめ、優先度をつけました。
+対象は Spinel 2026.10.25 (2814693f6)、比較の基準は CRuby 4.0.4。41件の下書きを、原因が同じとみられるものにまとめ、優先度をつけました。
 `make check` の `reports-check`（`harness/check_reports.rb`）が、`reports/*.md` がこの一覧に1つずつ載っていることを検査します。
 
 ## 優先度の付け方
@@ -31,6 +31,7 @@
 | T12 | C | 小さな違い（質問として出す） | to_i-0d-prefix, empty-range-inject, puts-recursive-array, class-before-definition, chr-control-inspect, array-sum-float-init | 独立した端の違い。chr-control-inspect と array-sum-float-init は意図的な仕様差かもしれないので、まず質問にする。to_i-0d-prefix と empty-range-inject は直しが小さいので、単独で出してもよい |
 | T13 | B | `rescue => @ivar` がインスタンス変数に代入しない | rescue-ivar-reference | 段階39 で見つけた1件。ローカル変数なら正しく動く |
 | T14 | C | ユーザーのクラスの Comparable の端の違い | integer-eq-comparable-reverse, comparable-clamp-arity | 段階43 で見つけた2件。どちらも include Comparable したクラスで、ふつうの書き方（2引数の clamp・`obj == 1`）は CRuby と一致する |
+| T15 | B | ユーザーのクラスの Enumerable の打ち切り | enumerable-each-not-stopped | 段階44 で見つけた。include Enumerable したクラスで、map・select・inject の break、引数なしの any?・all?・none? の打ち切り、min・sum の例外が each を最後まで回してから効く。each に副作用がなければ結果は同じ |
 
 おすすめの提出順: T1 → T4 → T3（poly-receiver）→ T7 → T2 → T5 → T6 → T11 → 残り。
 T1 は再現が3行で、`n.times { n -= 1 }` のような書き方は実際のコードにもありうる。T4 は件数が多いので、1本にまとめると直す側にも原因が見えやすい。
@@ -82,6 +83,7 @@ T1 は再現が3行で、`n.times { n -= 1 }` のような書き方は実際の�
 | 2026-12-02-yield-break-poly-result | T4 | A | 値つき `break` のブロックがあると別の呼び出しの結果が型なしになり C のコンパイルエラー | yield_break_poly_result | yield-break-poly-result |
 | 2026-12-02-integer-eq-comparable-reverse | T14 | C | `1 == obj`（obj は Comparable）が obj の `==` を呼ばない | comparable_spinel_bugs | なし |
 | 2026-12-02-comparable-clamp-arity | T14 | C | 引数の数が違う `clamp` が NoMethodError | comparable_spinel_bugs | なし |
+| 2026-12-02-enumerable-each-not-stopped | T15 | B | include Enumerable のクラスで break・打ち切り・例外が each を止めない | enumerable_spinel_bugs | なし |
 
 ## 整理の方針と注意
 

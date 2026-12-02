@@ -3207,6 +3207,43 @@ def Expr.hasIvarSetList : List Expr → Bool
   | e :: es => e.hasIvarSet || Expr.hasIvarSetList es
 end
 
+mutual
+/-- 式の中の `yield` が、どれも値を1つ以下しか渡さないか（段階44: Enumerable を include したクラスの `each`）。 -/
+def Expr.yieldsOk : Expr → Bool
+  | .int _ | .bool _ | .nil | .var _ | .str _ | .self | .ivar _ | .float _ _ => true
+  | .ivarSet _ e | .assign _ e | .neg e => e.yieldsOk
+  | .binop _ a b | .opCall _ a b | .seq a b | .whileLoop a b | .doWhile a b => a.yieldsOk && b.yieldsOk
+  | .ite c t e => c.yieldsOk && t.yieldsOk && e.yieldsOk
+  | .yield args => args.length ≤ 1 && Expr.yieldsOkList args
+  | .call _ args | .puts args | .interp args | .new _ args | .arr args | .hash args | .pOut args => Expr.yieldsOkList args
+  | .send r _ args => r.yieldsOk && Expr.yieldsOkList args
+  | .sendBlock r _ args _ _ body => r.yieldsOk && Expr.yieldsOkList args && body.yieldsOk
+  | .blockGiven => true
+  | .next e | .brk e | .ret e => e.yieldsOk
+  | .callBlock _ args _ _ body => Expr.yieldsOkList args && body.yieldsOk
+  | .cvar _ => true
+  | .cassign _ e => e.yieldsOk
+  | .procLit _ _ _ body => body.yieldsOk
+  | .callProc _ args pe => Expr.yieldsOkList args && pe.yieldsOk
+  | .sendProc r _ args pe => r.yieldsOk && Expr.yieldsOkList args && pe.yieldsOk
+  | .andOp a b | .orOp a b => a.yieldsOk && b.yieldsOk
+  | .notOp e => e.yieldsOk
+  | .caseWhen sub _ bodies => sub.yieldsOk && Expr.yieldsOkList bodies
+  | .range a b _ => a.yieldsOk && b.yieldsOk
+  | .sym _ | .const _ => true
+  | .constSet _ e => e.yieldsOk
+  | .masgn _ args => Expr.yieldsOkList args
+  | .isA e _ | .raiseC _ e | .raiseV e => e.yieldsOk
+  | .rescue b _ hs => b.yieldsOk && Expr.yieldsOkList hs
+  | .ensure b e => b.yieldsOk && e.yieldsOk
+  | .rescueEx b _ hs e _ => b.yieldsOk && Expr.yieldsOkList hs && e.yieldsOk
+  | .retry => true
+
+def Expr.yieldsOkList : List Expr → Bool
+  | [] => true
+  | e :: es => e.yieldsOk && Expr.yieldsOkList es
+end
+
 /-- 例外クラスを継承したクラス C の、メソッド表での印の名前（段階40。呼べるメソッドではない）。 -/
 def excMarker (c : String) : String := c ++ "<Exception"
 
@@ -3244,8 +3281,27 @@ def ClassDef.comparableOk (ms : Methods) (cd : ClassDef) : Bool :=
     (cd.members.any (fun m => match m with | .defn d => d.name == "<=>" | _ => false) ||
       cd.includes.any (fun m => (ms.find? (methodKey m "<=>")).isSome))
 
+/-- Enumerable を include するクラスの `each` として扱えるか（段階44）: 引数をとらず（メソッド表の形では self だけ）、`&blk` を受け取らず、
+`yield` に値を2つ以上渡さない。 -/
+def MethodDef.enumEachOk (m : MethodDef) : Bool :=
+  m.params.length == 1 && m.defaults.isEmpty && m.blockParam.isNone && m.body.yieldsOk
+
+/-- Enumerable を include するクラスの条件（段階44。docs/decisions/2026-12-02-enumerable.md）: Struct・Data でなく、継承せず、
+本体で `each` を定義するか（`MethodDef.enumEachOk`）、本体で定義せずに include したモジュールのどれかが定義する（定義するものはどれも
+`enumEachOk`）。Enumerable を include したクラスを継承するのは `ClassDef.ok` が断る。 -/
+def ClassDef.enumerableOk (ms : Methods) (cd : ClassDef) : Bool :=
+  cd.struct.isNone && cd.parent.isNone &&
+    (let own := cd.members.filterMap (fun m => match m with
+        | .defn d => if d.name == "each" then some (ClassMember.toMethod cd.name (.defn d)) else none
+        | _ => none)
+     let mods := cd.includes.filterMap (fun m => ms.find? (methodKey m "each"))
+     if own.isEmpty then !mods.isEmpty && mods.all MethodDef.enumEachOk else own.all MethodDef.enumEachOk)
+
 /-- Comparable を include したクラスの印（段階43）。メソッド表に `C#%comparable` を置く（`%` を含むので Ruby からは呼べない）。 -/
 def cmpMarker (c : String) : String := methodKey c "%comparable"
+
+/-- Enumerable を include したクラスの印（段階44）。継承させないため。 -/
+def enumMarker (c : String) : String := methodKey c "%enumerable"
 
 /-- モジュールの関数 `def self.f` として書けるか（段階43）: BalasRuby のメソッド名で、`&blk` を取らず、インスタンス変数に代入しない。 -/
 def MethodDef.moduleFnOk (m : MethodDef) : Bool :=
@@ -3258,8 +3314,10 @@ def MethodDef.moduleFnOk (m : MethodDef) : Bool :=
 def ClassDef.includesOk (ms : Methods) (cd : ClassDef) : Bool :=
   cd.includes.eraseDups.length == cd.includes.length &&
     -- 段階43: 組み込みのモジュール Comparable も include できる（`ClassDef.comparableOk`）
-    cd.includes.all (fun m => m == "Comparable" || (ms.find? (modMarker m)).isSome) &&
+    cd.includes.all (fun m => m == "Comparable" || m == "Enumerable" || (ms.find? (modMarker m)).isSome) &&
     (!(cd.includes.contains "Comparable") || cd.comparableOk ms) &&
+    -- 段階44: 組み込みのモジュール Enumerable も include できる（`ClassDef.enumerableOk`）
+    (!(cd.includes.contains "Enumerable") || cd.enumerableOk ms) &&
     (match cd.struct with
      | some xs => cd.includes.all (fun m => xs.all (fun x =>
          (ms.find? (methodKey m x)).isNone && (ms.find? (methodKey m (x ++ "="))).isNone))
@@ -3306,7 +3364,8 @@ def ClassDef.ok (ms : Methods) (cd : ClassDef) : Bool :=
         -- 段階41: Struct のクラス（initialize の引数の数の誤りのメッセージが Struct のもの）は継承しない
         match ms.find? (ctorName p) with
         -- 段階43: Comparable を include したクラスは継承しない
-        | some m => m.arityMsg.isNone && (ms.find? (cmpMarker p)).isNone
+        -- 段階44: Enumerable を include したクラスも継承しない
+        | some m => m.arityMsg.isNone && (ms.find? (cmpMarker p)).isNone && (ms.find? (enumMarker p)).isNone
         | none => false) &&
     -- 段階42: 例外クラスを継承したクラスには include しない
     (match cd.parent with
@@ -3425,6 +3484,165 @@ def comparableMethods (c : String) : Methods :=
    cmpBetweenMethod c, cmpClampMethod c,
    { name := cmpMarker c, params := [], body := .nil }]
 
+/-! ### Enumerable（段階44。docs/decisions/2026-12-02-enumerable.md）
+
+`include Enumerable` を書いたクラス `C`（`each` を定義する）には、CRuby の enum.c と同じ手順のメソッドを `C#map` などの名前で、
+意味論の式（`Expr`）の本体で写す。どれも `self.each { |%x| ... }` で要素を1つずつ受け取り、ユーザーのブロックは `yield` で呼ぶ。
+`break` で `each` を途中で止めるもの（`find`・`first`・`include?` など）は、CRuby の `rb_iter_break` と同じく `each` の呼び出しを終える。
+`each` が `yield` に2つ以上の値を渡すクラスは扱わない（CRuby は値を配列にまとめるかどうかをメソッドごとに変えるため。`ClassDef.enumerableOk`）。 -/
+
+/-- Enumerable のメソッドの中で使う変数の名前（Ruby のローカル変数の名前にならない）。 -/
+def enumX : String := "%x"
+def enumR : String := "%r"
+def enumS : String := "%s"
+def enumI : String := "%i"
+def enumF : String := "%f"
+def enumY : String := "%y"
+/-- 省略できる引数を省略したときに true を入れる変数（既定値の式が代入する）。 -/
+def enumU : String := "%u"
+def enumV : String := "%v"
+
+/-- `self.each { |%x| body }`。 -/
+def enumEachE (body : Expr) : Expr := .sendBlock .self "each" [] [enumX] [enumX, enumY, cmpVar] body
+
+/-- `r << e`。 -/
+def enumPushE (r : String) (e : Expr) : Expr := .send (.var r) "<<" [e]
+
+/-- ブロックがなければ（CRuby は Enumerator を返す）意味論の対象外。 -/
+def enumNeedBlockE (f : String) (e : Expr) : Expr :=
+  .ite .blockGiven e (outOfModelE s!"Enumerable#{f} without a block (an Enumerator)")
+
+/-- 省略できる引数の既定値の式: 省略したら `%u`（2つ目は `%v`）に true を入れる。 -/
+def enumOptU : Expr := .seq (.assign enumU (.bool true)) .nil
+def enumOptV : Expr := .seq (.assign enumV (.bool true)) .nil
+
+/-- 要素 `%x` を集めた新しい配列（`enum_to_a`）。 -/
+def enumToAE : Expr :=
+  .seq (.assign enumR (.arr [])) (.seq (enumEachE (enumPushE enumR (.var enumX))) (.var enumR))
+
+/-- 要素ごとの条件: ブロックがあれば `yield(%x)`、なければ `%x`（`any?`・`all?`・`none?`）。 -/
+def enumCondE : Expr := .ite .blockGiven (.yield [.var enumX]) (.var enumX)
+
+/-- `%r = init; each { |%x| if cond then upd end }; %r` の形。 -/
+def enumFoldE (init : Expr) (body : Expr) : Expr :=
+  .seq (.assign enumR init) (.seq (enumEachE body) (.var enumR))
+
+/-- `first(n)`・`take(n)`（`enum_take`）: n は Integer だけを扱う。負なら ArgumentError、0 なら `each` を呼ばずに空の配列、
+そうでなければ n 個集めたところで `each` を止める。 -/
+def enumTakeE (n : Expr) : Expr :=
+  .ite (.notOp (.isA n "Integer")) (outOfModelE "Enumerable#first or #take with a non-Integer count")
+    (.ite (.binop .lt n (.int 0)) (.raiseC "ArgumentError" (.str "attempt to take negative size"))
+      (.ite (.binop .eq n (.int 0)) (.arr [])
+        (enumFoldE (.arr []) (.seq (enumPushE enumR (.var enumX))
+          (.ite (.binop .eq (.send (.var enumR) "length" []) n) (.brk .nil) .nil)))))
+
+/-- `min`・`max`（`min_i`・`max_i`）: 最初の要素を `%r` に入れ、次からは `%x <=> %r` の符号が `op`（`<` なら負、`>` なら正）なら
+入れ替える。`<=>` が nil なら ArgumentError（`rb_cmperr(%x, %r)`）。空なら nil。 -/
+def enumMinMaxE (c : String) (op : BinOp) : Expr :=
+  .seq (.assign enumF (.bool true)) (enumFoldE .nil
+    (.ite (.var enumF) (.seq (.assign enumF (.bool false)) (.assign enumR (.var enumX)))
+      (cmpChkE c (.var enumX) (.var enumR) (cmpClassE c (.var enumX))
+        (.ite (.binop op (cmpIntE (.var cmpVar)) (.int 0)) (.assign enumR (.var enumX)) .nil))))
+
+/-- `sum`（`enum_sum`）: `%r` に初期値 `%a` を入れ、要素（ブロックがあればその値）を `+` で足す。Float が絡む足し算は、CRuby が
+Kahan-Babuska の加算に切り替えるので意味論の対象外（`%r` が Float か、`%r` が Integer で要素が Float のとき）。 -/
+def enumSumE : Expr :=
+  enumFoldE (.var cmpA)
+    (.seq (.assign enumY (.ite .blockGiven (.yield [.var enumX]) (.var enumX)))
+      (.ite (.orOp (.isA (.var enumR) "Float") (.andOp (.isA (.var enumY) "Float") (.isA (.var enumR) "Integer")))
+        (outOfModelE "Enumerable#sum with a Float (Kahan-Babuska summation)")
+        (.assign enumR (.binop .add (.var enumR) (.var enumY)))))
+
+/-- `inject`・`reduce`（`inject_i`）: 初期値がなければ最初の要素を `%r` に入れ、次からは `%r = yield(%r, %x)`。
+`inject(:+)` などの Symbol の形（ブロックなし）と、引数2つは意味論の対象外。 -/
+def enumInjectE : Expr :=
+  .ite (.notOp (.var enumV)) (outOfModelE "Enumerable#inject with an initial value and a Symbol")
+    (enumNeedBlockE "inject"
+      (.ite (.var enumU)
+        (.seq (.assign enumF (.bool true)) (enumFoldE .nil
+          (.ite (.var enumF) (.seq (.assign enumF (.bool false)) (.assign enumR (.var enumX)))
+            (.assign enumR (.yield [.var enumR, .var enumX])))))
+        (enumFoldE (.var cmpA) (.assign enumR (.yield [.var enumR, .var enumX])))))
+
+/-- Enumerable のメソッドの本体（名前ごと）。引数は `%a`・`%b`、省略できる引数は `enumOptU`・`enumOptV` を既定値にする。 -/
+def enumMethod (c : String) (f : String) (ps : List String) (ds : List Expr) (body : Expr) : MethodDef :=
+  { name := methodKey c f, params := selfKey :: ps, defaults := ds, body := body }
+
+/-- `sum`・`count`・`min`・`max` のメソッド（段階44。仕様の補題 `EnumerableLemmas.lean` が名前で指す）。 -/
+def enumSumM (c : String) : MethodDef := enumMethod c "sum" [cmpA] [.int 0] enumSumE
+def enumCountM (c : String) : MethodDef :=
+  enumMethod c "count" [cmpA] [enumOptU] (.ite (.var enumU)
+     (enumFoldE (.int 0) (.ite (.ite .blockGiven (.yield [.var enumX]) (.bool true)) (.assign enumR (.binop .add (.var enumR) (.int 1))) .nil))
+     (.ite .blockGiven (outOfModelE "Enumerable#count with both a value and a block")
+       (enumFoldE (.int 0) (.ite (.opCall .eq (.var enumX) (.var cmpA)) (.assign enumR (.binop .add (.var enumR) (.int 1))) .nil))))
+def enumMinM (c : String) : MethodDef :=
+  enumMethod c "min" [cmpA] [enumOptU] (.ite (.andOp (.var enumU) (.notOp .blockGiven)) (enumMinMaxE c .lt)
+     (outOfModelE "Enumerable#min with an argument or a block"))
+def enumMaxM (c : String) : MethodDef :=
+  enumMethod c "max" [cmpA] [enumOptU] (.ite (.andOp (.var enumU) (.notOp .blockGiven)) (enumMinMaxE c .gt)
+     (outOfModelE "Enumerable#max with an argument or a block"))
+
+/-- Enumerable を include したクラス `c` に写すメソッド（段階44。docs/decisions/2026-12-02-enumerable.md）:
+- `to_a`・`entries`: 要素を集めた新しい配列。`sort`: その配列の `sort`（`enum_sort`。ブロックつきは意味論の対象外）
+- `map`・`collect`: `yield(%x)` の値を集める。`select`・`filter`・`find_all`・`reject`・`filter_map`・`partition`・`take_while`
+- `find`・`detect`（`ifnone` は意味論の対象外）・`find_index`（ブロックか値）: 見つけたら `each` を止める
+- `include?`・`member?`: `%x == obj` が真になったら止める（`rb_equal`）。`count`: 全部・ブロックが真・`%x == obj` の数
+- `sum`（Float が絡むものは意味論の対象外）・`min`・`max`（引数とブロックは意味論の対象外）・`inject`・`reduce`
+- `each_with_index`（`yield(%x, i)`、self を返す）・`each_with_object(memo)`（`yield(%x, memo)`、memo を返す）
+- `first`・`first(n)`・`take(n)`、`any?`・`all?`・`none?`（パターンの引数は意味論の対象外）
+- 印 `C#%enumerable`
+ブロックが要るメソッドをブロックなしで呼ぶと（CRuby は Enumerator を返す）意味論の対象外。 -/
+def enumerableMethods (c : String) : Methods :=
+  let toA := fun f => enumMethod c f [] [] enumToAE
+  let mapM := fun f => enumMethod c f [] [] (enumNeedBlockE f (enumFoldE (.arr []) (enumPushE enumR (.yield [.var enumX]))))
+  let selM := fun f => enumMethod c f [] [] (enumNeedBlockE f
+    (enumFoldE (.arr []) (.ite (.yield [.var enumX]) (enumPushE enumR (.var enumX)) .nil)))
+  let findM := fun f => enumMethod c f [cmpA] [enumOptU] (.ite (.var enumU)
+    (enumNeedBlockE f (enumFoldE .nil (.ite (.yield [.var enumX]) (.seq (.assign enumR (.var enumX)) (.brk .nil)) .nil)))
+    (outOfModelE "Enumerable#find with ifnone"))
+  let inclM := fun f => enumMethod c f [cmpA] []
+    (enumFoldE (.bool false) (.ite (.opCall .eq (.var enumX) (.var cmpA)) (.seq (.assign enumR (.bool true)) (.brk .nil)) .nil))
+  let injM := fun f => enumMethod c f [cmpA, cmpB] [enumOptU, enumOptV] enumInjectE
+  let firstM := fun f => enumMethod c f [cmpA] [enumOptU] (.ite (.var enumU)
+    (enumFoldE .nil (.seq (.assign enumR (.var enumX)) (.brk .nil))) (enumTakeE (.var cmpA)))
+  let predM := fun f (pre : Expr) (body : Expr) => enumMethod c f [cmpA] [enumOptU]
+    (.ite (.var enumU) (enumFoldE pre body) (outOfModelE s!"Enumerable#{f} with a pattern"))
+  [toA "to_a", toA "entries",
+   mapM "map", mapM "collect",
+   selM "select", selM "filter", selM "find_all",
+   enumMethod c "reject" [] [] (enumNeedBlockE "reject"
+     (enumFoldE (.arr []) (.ite (.yield [.var enumX]) .nil (enumPushE enumR (.var enumX))))),
+   enumMethod c "filter_map" [] [] (enumNeedBlockE "filter_map"
+     (enumFoldE (.arr []) (.seq (.assign enumY (.yield [.var enumX])) (.ite (.var enumY) (enumPushE enumR (.var enumY)) .nil)))),
+   enumMethod c "partition" [] [] (enumNeedBlockE "partition"
+     (.seq (.assign enumS (.arr [])) (.seq (enumFoldE (.arr [])
+       (.ite (.yield [.var enumX]) (enumPushE enumR (.var enumX)) (enumPushE enumS (.var enumX))))
+       (.arr [.var enumR, .var enumS])))),
+   enumMethod c "take_while" [] [] (enumNeedBlockE "take_while"
+     (enumFoldE (.arr []) (.ite (.yield [.var enumX]) (enumPushE enumR (.var enumX)) (.brk .nil)))),
+   findM "find", findM "detect",
+   enumMethod c "find_index" [cmpA] [enumOptU] (.seq (.assign enumI (.int 0)) (.ite (.var enumU)
+     (enumNeedBlockE "find_index" (enumFoldE .nil
+       (.ite (.yield [.var enumX]) (.seq (.assign enumR (.var enumI)) (.brk .nil)) (.assign enumI (.binop .add (.var enumI) (.int 1))))))
+     (.ite .blockGiven (outOfModelE "Enumerable#find_index with both a value and a block") (enumFoldE .nil
+       (.ite (.opCall .eq (.var enumX) (.var cmpA)) (.seq (.assign enumR (.var enumI)) (.brk .nil))
+         (.assign enumI (.binop .add (.var enumI) (.int 1)))))))),
+   inclM "include?", inclM "member?",
+   enumCountM c, enumSumM c, enumMinM c, enumMaxM c,
+   enumMethod c "sort" [] [] (.ite .blockGiven (outOfModelE "Enumerable#sort with a block") (.send enumToAE "sort" [])),
+   injM "inject", injM "reduce",
+   enumMethod c "each_with_index" [] [] (enumNeedBlockE "each_with_index"
+     (.seq (.assign enumI (.int 0)) (.seq (enumEachE (.seq (.yield [.var enumX, .var enumI])
+       (.assign enumI (.binop .add (.var enumI) (.int 1))))) .self))),
+   enumMethod c "each_with_object" [cmpA] [] (enumNeedBlockE "each_with_object"
+     (.seq (enumEachE (.yield [.var enumX, .var cmpA])) (.var cmpA))),
+   firstM "first",
+   enumMethod c "take" [cmpA] [] (enumTakeE (.var cmpA)),
+   predM "any?" (.bool false) (.ite enumCondE (.seq (.assign enumR (.bool true)) (.brk .nil)) .nil),
+   predM "all?" (.bool true) (.ite enumCondE .nil (.seq (.assign enumR (.bool false)) (.brk .nil))),
+   predM "none?" (.bool true) (.ite enumCondE (.seq (.assign enumR (.bool false)) (.brk .nil)) .nil),
+   { name := enumMarker c, params := [], body := .nil }]
+
 /-- `Data#with` のキーワード引数を受け取る引数の名前（段階42）。 -/
 def withKw : String := "%kw"
 
@@ -3488,7 +3706,9 @@ def MethodDef.inheritTo (p c : String) (m : MethodDef) : Option MethodDef :=
 def ClassDef.inclMethods (cd : ClassDef) (ms : Methods) : Methods :=
   cd.includes.reverse.flatMap (fun m =>
     -- 段階43: 組み込みのモジュール Comparable
-    if m = "Comparable" then comparableMethods cd.name else ms.filterMap (MethodDef.inheritTo m cd.name))
+    if m = "Comparable" then comparableMethods cd.name else
+    -- 段階44: 組み込みのモジュール Enumerable
+    if m = "Enumerable" then enumerableMethods cd.name else ms.filterMap (MethodDef.inheritTo m cd.name))
 
 /-- ヒープに置くクラスか（段階43: Comparable を include したクラスも、`==` が同一性を見るのでヒープに置く）。 -/
 def ClassDef.onHeap (cd : ClassDef) : Bool := cd.mutable || cd.includes.contains "Comparable"
