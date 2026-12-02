@@ -1,8 +1,8 @@
 # make check = すべての検査（ローカル実行が基本。GitHub Actions には依存しない）
 CRUBY ?= $(shell command -v ruby)
 
-.PHONY: check int-base-check int-times-check date-jd-check reports-check lean proofs ruby-lean ruby-lean-update harness gen-check float-check fuzz-smoke tla-smoke balas-smoke
-check: lean proofs ruby-lean harness gen-check float-check fuzz-smoke balas-smoke int-base-check int-times-check date-jd-check tla-smoke reports-check
+.PHONY: check float-step-check int-base-check int-times-check date-jd-check reports-check lean proofs ruby-lean ruby-lean-update harness gen-check float-check fuzz-smoke tla-smoke balas-smoke
+check: lean proofs ruby-lean harness gen-check float-check float-step-check fuzz-smoke balas-smoke int-base-check int-times-check date-jd-check tla-smoke reports-check
 	@echo "make check: all ok"
 
 lean:
@@ -47,6 +47,10 @@ date-jd-check: lean
 	$(CRUBY) harness/date_jd_check.rb --seed 1 --count 200
 
 # reports/ の下書きが reports/README.md の一覧に1つずつ載っているか（段階37）
+# Float の step の CRuby・Spinel・意味論の一致（段階47。docs/decisions/2026-12-02-float-step.md）
+float-step-check: lean
+	$(CRUBY) harness/float_step_check.rb --seed 1 --count 120
+
 reports-check:
 	$(CRUBY) harness/check_reports.rb
 

@@ -54,6 +54,7 @@ import SpinelSem.Specs.MoneyClamp
 import SpinelSem.Specs.ScoreCard
 import SpinelSem.Specs.WordStats
 import SpinelSem.Specs.VoteTally
+import SpinelSem.Specs.ScorePairs
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -1290,3 +1291,9 @@ import SpinelSem.Specs.VoteTally
 #print axioms SpinelSem.Specs.ScoreCard.first_call
 #print axioms SpinelSem.Specs.ScoreCard.include_call
 #print axioms SpinelSem.Specs.VoteTally.program_output
+-- 段階47: Float の step・zip・minmax（docs/decisions/2026-12-02-float-step.md・docs/decisions/2026-12-02-zip-minmax.md）
+#print axioms SpinelSem.floatModel_lt_irrefl
+#print axioms SpinelSem.fstepNext_not_past_end
+#print axioms SpinelSem.fstepNext_not_below_end
+#print axioms SpinelSem.floatStepSize_tenths
+#print axioms SpinelSem.Specs.ScorePairs.program_output

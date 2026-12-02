@@ -21,7 +21,7 @@ module BalasHints
   SEND_HINTS = {
     "shift" => "先頭から取り出すのはまだありません。添字を進める変数と `xs[i]` で書けます",
     "unshift" => "先頭に足すのはまだありません。新しい配列を作って `push` で書けます",
-    "step" => "ブロックつきの `step`（Integer だけ。`(a..b).step(s) { |i| ... }`・`a.step(b, s) { |i| ... }`）が使えます",
+    "step" => "ブロックつきの `step`（`(a..b).step(s) { |i| ... }`・`a.step(b, s) { |i| ... }`。段階47 から Float も）が使えます",
     "index" => "`find_index(x)`・`find_index { |x| ... }` で探せます",
     "nil?" => "`x == nil` で書けます"
   }.freeze

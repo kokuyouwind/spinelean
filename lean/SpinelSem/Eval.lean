@@ -2563,6 +2563,143 @@ def enumMoreMethods (c : String) (sized : Bool) : Methods :=
          .self))))]
 
 
+/-! ### zip・minmax（段階47。docs/decisions/2026-12-02-zip-minmax.md） -/
+
+def enumE3 : String := "%e"
+def enumU3 : String := "%g"
+def enumN : String := "%n"
+def enumL : String := "%l"
+def enumH : String := "%h"
+def enumMn : String := "%m"
+def enumMx : String := "%o"
+
+/-- 式の並び（右に畳む）。 -/
+def enumSeqs : List Expr → Expr
+  | [] => .nil
+  | [e] => e
+  | e :: es => .seq e (enumSeqs es)
+
+/-- 3つ目の省略できる引数の既定値の式: 省略したら `%g` に true を入れる。 -/
+def enumOptU3 : Expr := .seq (.assign enumU3 (.bool true)) .nil
+
+/-- `zip` の引数 `e` を、配列でなければ意味論の対象外にし、配列なら `%s` に足す。`snap` なら（Array#zip の `take_items`）
+はじめの長さ `%n` までの写しを足す（`rb_ary_subseq(e, 0, n)`）。 -/
+def zipArgE (snap : Bool) (e : String) : Expr :=
+  .ite (.notOp (.isA (.var e) "Array")) (outOfModelE "zip with an argument that is not an Array")
+    (if snap then
+      .seq (.assign enumW (.arr [])) (.seq (.assign enumJ (.int 0))
+        (.seq (.whileLoop (.andOp (.binop .lt (.var enumJ) (.send (.var e) "length" [])) (.binop .lt (.var enumJ) (.var enumN)))
+            (.seq (enumPushE enumW (.send (.var e) "[]" [.var enumJ])) (.assign enumJ (.binop .add (.var enumJ) (.int 1)))))
+          (enumPushE enumS (.var enumW))))
+    else enumPushE enumS (.var e))
+
+/-- `zip(a, b, c)`（引数は 0〜3 個の配列）。`snap` は Array#zip（`rb_ary_zip`）か Enumerable#zip（`enum_zip` と `zip_ary`）か:
+- 引数を `%s` に集める（Array#zip は、はじめの長さまでの写し。Enumerable#zip は配列そのもの）
+- `each` の要素 `%x` ごとに、`[%x, a[i], b[i], ...]`（`i` は何番目の要素か。引数の配列が短ければ nil）を作る
+- ブロックがあればそれを渡し（Enumerable#zip は引数がなければ要素そのものを渡す。`enum_yield_array`）、nil を返す。
+  なければ集めた配列を返す
+Array#zip の繰り返しは、ブロックがあれば毎回いまの長さを読み直す（`Array#each` と同じ）。 -/
+def enumZipE (snap : Bool) : Expr :=
+  enumSeqs [
+    .assign enumN (.send .self "length" []),
+    .assign enumS (.arr []),
+    .ite (.var enumU) .nil (enumSeqs [zipArgE snap cmpA,
+      .ite (.var enumV) .nil (enumSeqs [zipArgE snap cmpB, .ite (.var enumU3) .nil (zipArgE snap enumE3)])]),
+    .assign enumR (.ite .blockGiven .nil (.arr [])),
+    .assign enumI (.int 0),
+    enumEachE (enumSeqs [
+      .assign enumW (.arr [.var enumX]),
+      .assign enumJ (.int 0),
+      .whileLoop (.binop .lt (.var enumJ) (.send (.var enumS) "length" []))
+        (enumSeqs [enumPushE enumW (.send (.send (.var enumS) "[]" [.var enumJ]) "[]" [.var enumI]),
+          .assign enumJ (.binop .add (.var enumJ) (.int 1))]),
+      .ite .blockGiven
+        (if snap then .yield [.var enumW]
+         else .ite (.binop .eq (.send (.var enumS) "length" []) (.int 0)) (.yield [.var enumX]) (.yield [.var enumW]))
+        (enumPushE enumR (.var enumW)),
+      .assign enumI (.binop .add (.var enumI) (.int 1))]),
+    .var enumR]
+
+/-- `zip` のメソッド（段階47）。`snap` は上の `enumZipE`。Array#zip でない（Enumerable#zip の）ときは、`%n` を使わないので
+`self.length` を呼ばない。 -/
+def enumZipM (c : String) (snap : Bool) : MethodDef :=
+  enumMethod c "zip" [cmpA, cmpB, enumE3] [enumOptU, enumOptV, enumOptU3]
+    (if snap then enumZipE true else
+      match enumZipE false with
+      | .seq _ rest => rest
+      | e => e)
+
+/-- `minmax_i_update(i, j)`: まだなければ min を `i`、max を `j` にする。あれば `i <=> min` が負なら min を `i`、
+`j <=> max` が正なら max を `j` にする（`OPTIMIZED_CMP`。nil なら ArgumentError）。 -/
+def minmaxUpdE (c : String) (i j : Expr) : Expr :=
+  .ite (.var enumF) (.seq (.assign enumF (.bool false)) (.seq (.assign enumMn i) (.assign enumMx j)))
+    (cmpChkE c i (.var enumMn) (cmpClassE c i)
+      (.seq (.ite (.binop .lt (cmpIntE (.var cmpVar)) (.int 0)) (.assign enumMn i) .nil)
+        (cmpChkE c j (.var enumMx) (cmpClassE c j)
+          (.ite (.binop .gt (cmpIntE (.var cmpVar)) (.int 0)) (.assign enumMx j) .nil))))
+
+/-- Enumerable#minmax（ブロックなし。`enum_minmax` と `minmax_i`）: 要素を2つずつ組にし、組の中で比べて（`last <=> %x`）、
+小さい方を min と、大きい方を max と比べる。最後に1つ残れば、それを min とも max とも比べる。空なら `[nil, nil]`。 -/
+def enumMinmaxE (c : String) : Expr :=
+  enumSeqs [
+    .assign enumF (.bool true), .assign enumMn .nil, .assign enumMx .nil, .assign enumH (.bool false),
+    enumEachE
+      (.ite (.notOp (.var enumH)) (enumSeqs [.assign enumL (.var enumX), .assign enumH (.bool true)])
+        (enumSeqs [.assign enumH (.bool false), .assign enumY (.var enumL),
+          cmpChkE c (.var enumY) (.var enumX) (cmpClassE c (.var enumY))
+            (enumSeqs [
+              .ite (.binop .eq (cmpIntE (.var cmpVar)) (.int 0)) (.assign enumX (.var enumY))
+                (.ite (.binop .lt (cmpIntE (.var cmpVar)) (.int 0))
+                  (enumSeqs [.assign enumW (.var enumX), .assign enumX (.var enumY), .assign enumY (.var enumW)]) .nil),
+              minmaxUpdE c (.var enumX) (.var enumY)])])),
+    .ite (.var enumH) (minmaxUpdE c (.var enumL) (.var enumL)) .nil,
+    .arr [.var enumMn, .var enumMx]]
+
+/-- `minmax` のメソッド（段階47）。`own` なら Array#minmax・Range#minmax（`rb_ary_minmax`・`range_minmax`）で、
+ブロックがなければ `[self.min, self.max]`。ブロックつき（CRuby は Enumerable#minmax を呼ぶ）と、Enumerable#minmax の
+ブロックつきは意味論の対象外。 -/
+def enumMinmaxM (c : String) (own : Bool) : MethodDef :=
+  enumMethod c "minmax" [] [] (.ite .blockGiven (outOfModelE "Enumerable#minmax with a block")
+    (if own then .arr [.send .self "min" [], .send .self "max" []] else enumMinmaxE c))
+
+def enumQ : String := "%q"
+def enumP : String := "%p"
+def enumT : String := "%t"
+
+/-- `minmax_by_i_update(v1, v2, i1, i2)`: まだなければ min のキーと要素を `v1`・`i1`、max を `v2`・`i2` にする。あれば
+`v1 <=> min のキー` が負なら min を、`v2 <=> max のキー` が正なら max を入れ替える。 -/
+def minmaxByUpdE (c : String) (v1 v2 i1 i2 : Expr) : Expr :=
+  .ite (.var enumF) (enumSeqs [.assign enumF (.bool false), .assign enumP v1, .assign enumT v2, .assign enumMn i1, .assign enumMx i2])
+    (cmpChkE c v1 (.var enumP) (cmpClassE c v1)
+      (.seq (.ite (.binop .lt (cmpIntE (.var cmpVar)) (.int 0)) (.seq (.assign enumP v1) (.assign enumMn i1)) .nil)
+        (cmpChkE c v2 (.var enumT) (cmpClassE c v2)
+          (.ite (.binop .gt (cmpIntE (.var cmpVar)) (.int 0)) (.seq (.assign enumT v2) (.assign enumMx i2)) .nil))))
+
+/-- Enumerable#minmax_by（`enum_minmax_by` と `minmax_by_i`）: `minmax` と同じく2つずつ組にして、キー（ブロックの値）で比べる。
+組の中ではキーが等しければ前の要素を両方に使う。空なら `[nil, nil]`。 -/
+def enumMinmaxByE (c : String) : Expr :=
+  enumSeqs [
+    .assign enumF (.bool true), .assign enumMn .nil, .assign enumMx .nil, .assign enumH (.bool false),
+    enumEachE (enumSeqs [
+      .assign enumY (.yield [.var enumX]),
+      .ite (.notOp (.var enumH)) (enumSeqs [.assign enumL (.var enumX), .assign enumQ (.var enumY), .assign enumH (.bool true)])
+        (enumSeqs [.assign enumH (.bool false), .assign enumW (.var enumL), .assign enumK (.var enumQ),
+          cmpChkE c (.var enumK) (.var enumY) (cmpClassE c (.var enumK))
+            (enumSeqs [
+              .ite (.binop .eq (cmpIntE (.var cmpVar)) (.int 0)) (.seq (.assign enumX (.var enumW)) (.assign enumY (.var enumK)))
+                (.ite (.binop .lt (cmpIntE (.var cmpVar)) (.int 0))
+                  (enumSeqs [.assign enumJ (.var enumX), .assign enumX (.var enumW), .assign enumW (.var enumJ),
+                    .assign enumJ (.var enumY), .assign enumY (.var enumK), .assign enumK (.var enumJ)]) .nil),
+              minmaxByUpdE c (.var enumY) (.var enumK) (.var enumX) (.var enumW)])])]),
+    .ite (.var enumH) (minmaxByUpdE c (.var enumQ) (.var enumQ) (.var enumL) (.var enumL)) .nil,
+    .arr [.var enumMn, .var enumMx]]
+
+def enumMinmaxByM (c : String) : MethodDef :=
+  enumMethod c "minmax_by" [] [] (enumNeedBlockE "minmax_by" (enumMinmaxByE c))
+
+/-- 段階47 で足した Enumerable のメソッド（`include Enumerable` したクラスと Hash）: `zip`・`minmax`。 -/
+def enumZipMinmaxMethods (c : String) : Methods := [enumZipM c false, enumMinmaxM c false, enumMinmaxByM c]
+
 /-! ### 組み込みのクラスの Enumerable（段階46。docs/decisions/2026-12-02-builtin-enum.md）
 
 CRuby の Array・Range・Hash は Enumerable を include していて、自分で定義しないメソッド（`sort_by`・`group_by`・`tally` など）は
@@ -2592,13 +2729,13 @@ def Expr.assocEach : Expr → Expr
 /-- 組み込みのクラス `c` で、ブロックつきの呼び出しを Enumerable の本体に渡すメソッドの名前（段階46）。 -/
 def builtinEnumBlockNames : String → List String
   | "Array" => ["collect", "find_all", "filter_map", "partition", "find", "detect", "find_index", "any?", "all?", "none?",
-      "min_by", "max_by", "sort_by", "group_by", "each_cons", "flat_map", "collect_concat"]
+      "min_by", "max_by", "sort_by", "group_by", "each_cons", "flat_map", "collect_concat", "zip", "minmax", "minmax_by"]
   | "Range" => ["collect", "find_all", "filter_map", "partition", "take_while", "find", "detect", "find_index", "any?", "all?",
       "none?", "min_by", "max_by", "sort_by", "group_by", "uniq", "to_h", "each_slice", "each_cons", "flat_map", "collect_concat",
-      "reverse_each"]
+      "reverse_each", "zip", "minmax", "minmax_by"]
   | "Hash" => ["collect", "find_all", "filter_map", "partition", "take_while", "find", "detect", "find_index", "any?", "all?",
       "none?", "min_by", "max_by", "sort_by", "group_by", "uniq", "each_slice", "each_cons", "flat_map", "collect_concat",
-      "reverse_each", "each_with_index", "each_with_object", "inject", "reduce"]
+      "reverse_each", "each_with_index", "each_with_object", "inject", "reduce", "zip", "minmax", "minmax_by"]
   | _ => []
 
 /-- 組み込みのクラス `c` で、ブロックなしの呼び出しを Enumerable の本体に渡すメソッドの名前（段階46）。ブロックが要るものは、
@@ -2606,13 +2743,13 @@ def builtinEnumBlockNames : String → List String
 def builtinEnumPlainNames : String → List String
   | "Array" => ["entries", "member?", "tally", "uniq", "take", "any?", "all?", "none?", "find_index",
       "collect", "find_all", "filter_map", "partition", "find", "detect", "min_by", "max_by", "sort_by", "group_by", "each_cons",
-      "flat_map", "collect_concat"]
+      "flat_map", "collect_concat", "zip", "minmax", "minmax_by"]
   | "Range" => ["to_a", "entries", "tally", "uniq", "to_h", "take", "sort", "any?", "all?", "none?", "find_index",
       "collect", "find_all", "filter_map", "partition", "take_while", "find", "detect", "min_by", "max_by", "sort_by", "group_by",
-      "each_slice", "each_cons", "flat_map", "collect_concat", "reverse_each"]
+      "each_slice", "each_cons", "flat_map", "collect_concat", "reverse_each", "zip", "minmax", "minmax_by"]
   | "Hash" => ["to_a", "entries", "first", "take", "any?", "all?", "none?", "find_index",
       "collect", "find_all", "filter_map", "partition", "take_while", "find", "detect", "min_by", "max_by", "sort_by", "group_by",
-      "uniq", "each_slice", "each_cons", "flat_map", "collect_concat", "reverse_each", "each_with_index", "each_with_object"]
+      "uniq", "each_slice", "each_cons", "flat_map", "collect_concat", "reverse_each", "each_with_index", "each_with_object", "zip", "minmax", "minmax_by"]
   | _ => []
 
 /-- 組み込みのクラス `c` のメソッド `f` の呼び出し（`blk` はブロックつきか）を Enumerable の本体に渡すか（段階46）。 -/
@@ -2621,7 +2758,10 @@ def enumFallback (c f : String) (blk : Bool) : Bool :=
 
 /-- 組み込みのクラス `c` に使う Enumerable の本体（段階46）。Hash は `each` を `%each_assoc` に置き換える。 -/
 def builtinEnumMethods (c : String) : Methods :=
-  let ms := enumerableMethods c ++ enumMoreMethods c false
+  -- 段階47: Array・Range は自分の zip・minmax（Range の zip は Enumerable#zip）
+  let own := if c = "Array" then [enumZipM c true, enumMinmaxM c true, enumMinmaxByM c]
+    else if c = "Range" then [enumZipM c false, enumMinmaxM c true, enumMinmaxByM c] else enumZipMinmaxMethods c
+  let ms := enumerableMethods c ++ enumMoreMethods c false ++ own
   if c = "Hash" then ms.map (fun m => { m with body := m.body.assocEach }) else ms
 
 /-- 組み込みのクラスの Enumerable の本体の表（段階46）。 -/
@@ -3097,6 +3237,20 @@ def stepO (blk : List Value → St → Outcome Value) (bound : Nat) (recv : Valu
   if s = 0 then (.error (.exc "ArgumentError" "step can't be 0"), st)
   else catchBrkO (blockLoop blk (stepNext a b x s) 0 bound st) (fun _ st' => (.ok recv, st'))
 
+/-- Float の `step` の `i` 回目（段階47。`floatStepAt`）。 -/
+def fstepNext (beg fin unit n : Float.Model) (i : Nat) (_ : St) : Option Value := (floatStepAt beg fin unit n i).map .float
+
+/-- Float が絡む `step` のブロックつきの呼び出し（段階47。docs/decisions/2026-12-02-float-step.md）: 始まり `b`・終わり `e`・幅 `s` の
+どれかが Float のとき、CRuby は `ruby_float_step` で回す（Integer は倍精度にする）。幅が 0（`0.0`・`-0.0` を含む）なら
+ArgumentError「step can't be 0」（`rb_equal(step, 0)`）。どれかが数でなければ意味論の対象外。受け手を返す。 -/
+def fstepO (blk : List Value → St → Outcome Value) (bound : Nat) (recv : Value) (b e s : Value) (x : Bool) (st : St) :
+    Outcome Value :=
+  match b.toFloat?, e.toFloat?, s.toFloat? with
+  | some b', some e', some s' =>
+    if isZero s' then (.error (.exc "ArgumentError" "step can't be 0"), st)
+    else catchBrkO (blockLoop blk (fstepNext b' e' s' (floatStepSize b' e' s' x)) 0 bound st) (fun _ st' => (.ok recv, st'))
+  | _, _, _ => (.error (.outOfModel "step with a non-numeric argument"), st)
+
 /-- `each_with_object(memo)` のブロック（段階45）: 要素と memo の2つを渡す（CRuby の `rb_yield_values(2, i, memo)`）。 -/
 def memoBlk (blk : List Value → St → Outcome Value) (m : Value) (ws : List Value) (st : St) : Outcome Value := blk (ws ++ [m]) st
 
@@ -3187,6 +3341,19 @@ def blockSendO (mode : IntMode) (blk : List Value → St → Outcome Value) (bou
   | .range a b x, "step", [.int s] => stepO blk bound v a b x s st
   | .int n, "step", [.int m] => stepO blk bound v n m false 1 st
   | .int n, "step", [.int m, .int s] => stepO blk bound v n m false s st
+  -- 段階47: Float が絡む `step`（`ruby_float_step`）。`(a..b).step(0.5)`・`n.step(2.0)`・`1.0.step(2.0, 0.5)` など
+  -- （引数の組み合わせごとに書く。数でない引数は最後の場合で意味論の対象外）
+  | .range a b x, "step", [.float s] => fstepO blk bound v (.int a) (.int b) (.float s) x st
+  | .int n, "step", [.float m] => fstepO blk bound v (.int n) (.float m) (.int 1) false st
+  | .int n, "step", [.int m, .float s] => fstepO blk bound v (.int n) (.int m) (.float s) false st
+  | .int n, "step", [.float m, .int s] => fstepO blk bound v (.int n) (.float m) (.int s) false st
+  | .int n, "step", [.float m, .float s] => fstepO blk bound v (.int n) (.float m) (.float s) false st
+  | .float f, "step", [.int m] => fstepO blk bound v (.float f) (.int m) (.int 1) false st
+  | .float f, "step", [.float m] => fstepO blk bound v (.float f) (.float m) (.int 1) false st
+  | .float f, "step", [.int m, .int s] => fstepO blk bound v (.float f) (.int m) (.int s) false st
+  | .float f, "step", [.int m, .float s] => fstepO blk bound v (.float f) (.int m) (.float s) false st
+  | .float f, "step", [.float m, .int s] => fstepO blk bound v (.float f) (.float m) (.int s) false st
+  | .float f, "step", [.float m, .float s] => fstepO blk bound v (.float f) (.float m) (.float s) false st
   | v, f, vs => (.error (.outOfModel s!"{v.className}#{f} with a block and {vs.length} argument(s) is not in the semantics"), st)
 
 /-! ## yield（段階5。docs/decisions/2026-11-30-yield.md）
@@ -4032,7 +4199,7 @@ def ClassDef.inclMethods (cd : ClassDef) (ms : Methods) : Methods :=
     if m = "Comparable" then comparableMethods cd.name else
     -- 段階44: 組み込みのモジュール Enumerable
     -- 段階45: 残りの Enumerable（`size` を定義するクラスかどうかで each_slice・each_cons が変わる）
-    if m = "Enumerable" then enumerableMethods cd.name ++ enumMoreMethods cd.name (cd.definesSize ms)
+    if m = "Enumerable" then enumerableMethods cd.name ++ enumMoreMethods cd.name (cd.definesSize ms) ++ enumZipMinmaxMethods cd.name
     else ms.filterMap (MethodDef.inheritTo m cd.name))
 
 /-- ヒープに置くクラスか（段階43: Comparable を include したクラスも、`==` が同一性を見るのでヒープに置く）。 -/
