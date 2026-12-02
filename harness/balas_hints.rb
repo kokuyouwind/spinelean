@@ -31,7 +31,6 @@ module BalasHints
     "print" => "`puts` を使ってください（print は $, に依存するのでまだありません）",
     "format" => "`\"#{'#{'}x}\"` の式展開で書けます",
     "sprintf" => "`\"#{'#{'}x}\"` の式展開で書けます",
-    "raise" => "例外を投げる・捕まえるのはまだありません",
     "loop" => "`while true` と `break` で書けます",
     "rand" => "乱数はまだありません（出力が決まらないので定理にできません）",
     "gets" => "入力を読むのはまだありません"
@@ -96,10 +95,30 @@ module BalasHints
       ["式展開を含む Symbol（`:\"a\#{x}\"`）はまだありません", "`\"a\#{x}\".to_sym` で書けます"]
     when /\Asuperclass\z/
       ["クラスの継承（`class B < A`）はまだありません", "共通の部分をトップレベルのメソッドにするか、継承せずに書いてください"]
-    when /\Amethod body Prism::BeginNode\z/, /\Abegin with rescue/
-      ["例外を捕まえる（rescue・ensure）のはまだありません", "例外になる前に `if` で調べる形にしてください（例: `b == 0` なら別の値を返す）"]
+    # 段階39（docs/decisions/2026-12-02-raise-rescue-defaults.md）で既定引数・is_a?・raise・rescue・ensure が入った。残るのはその外の形
+    when /\Abegin with else\z/
+      ["`rescue` の `else` 節はまだありません", nil]
+    when /\Abegin\/end while with rescue\/else\/ensure\z/
+      ["`begin ... end while` に `rescue`・`ensure` をつける形はまだありません", "`while` の本体の中に `begin ... rescue ... end` を書いてください"]
+    when /\Araise without arguments\z/
+      ["引数なしの `raise`（いま捕まえている例外の投げ直し）はまだありません", "`rescue => e` で受けて `raise e` と書けます"]
+    when /\Araise (\S+) \(only builtin exception classes\)\z/, /\Arescue class (\S+) \(only builtin exception classes\)\z/
+      ["`#{$1}` は組み込みの例外クラスではありません（自分で定義した例外クラスはまだありません）",
+       "組み込みの例外クラス（`ArgumentError`・`TypeError`・`RuntimeError` など）とメッセージで書けます（例: `raise ArgumentError, \"invalid input\"`）"]
+    when /\Araise with \d+ arguments\z/, /\A\S+\.new with \d+ arguments\z/
+      ["この形の `raise` はまだありません（書けるのは `raise \"m\"`・`raise C`・`raise C, m`・`raise C.new(m)`・`raise e`）", nil]
+    when /\Araise argument /
+      ["`raise` の引数に `*`・キーワード引数・ブロックは書けません", nil]
+    when /\Arescue reference Prism::(\w+)\z/
+      ["`rescue => ` の後ろに書けるのはローカル変数かインスタンス変数です", nil]
+    when /\Adefault argument with (\S+)\z/
+      ["既定引数の式に #{$1} は書けません（ブロック・proc・yield・return・例外・代入などはまだありません）", nil]
+    when /\A(is_a\?|kind_of\?)\((\S+)\)\z/
+      ["`#{$1}` に書けるのは組み込みのクラス（`Integer`・`String`・`Numeric` など）・組み込みの例外クラスと、このファイルで定義したクラスです（`#{$2}` は書けません）", nil]
+    when /\A(is_a\?|kind_of\?) without a single class argument\z/
+      ["`#{$1}` の引数はクラスの名前1つにしてください", nil]
     when /\Aparameters other than required: (.*)\z/
-      ["必須の引数のほかの引数（#{$1}）はまだありません", "既定値つきの引数は、呼ぶ側で値を渡す形にしてください"]
+      ["必須の引数と既定値つきの引数のほかの引数（#{$1}）はまだありません", nil]
     when /\Asafe navigation\z/
       ["`&.` はまだありません", "`x == nil` を `if` で調べてください"]
     when /\Anon-ASCII string\z/

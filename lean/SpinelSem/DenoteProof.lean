@@ -181,14 +181,31 @@ theorem withHomeO_eventually {b : Bool} {env : Env} {st : St} {k : St → Outcom
     exact (hk _ (conv_of_catchHomeO h)).mono fun F hF => by rw [hF]
 
 /-- 段階16: メソッドの呼び出しの結果を戻す `match`（正常ならローカル変数を戻す）が fuel 切れでなければ、中身もそう。 -/
-theorem conv_of_restoreMatch {x : Outcome Value} {f : St → St}
+theorem conv_of_restoreMatch {x : Outcome Value} {f : St → St} {g : Error → St → St}
     (h : Conv (match x with
       | (.ok v, st2) => ((.ok v, f st2) : Outcome Value)
-      | (.error e, st2) => (.error e, st2))) : Conv x := by
+      | (.error e, st2) => (.error e, g e st2))) : Conv x := by
   revert h
   rcases x with ⟨e | _, _⟩
   · cases e <;> simp [Conv]
   · intro _; exact conv_ok _ _
+
+/-- 段階39: 例外で抜けたときに状態を戻す `excO`。 -/
+theorem conv_of_excO {f : St → St} {x : Outcome Value} (h : Conv (excO f x)) : Conv x := by
+  rcases x with ⟨e | v, s⟩
+  · intro he
+    cases he
+    exact h rfl
+  · exact conv_ok _ _
+
+theorem excO_congr {f : St → St} {x x' : Outcome Value} (hx : Conv x → x' = x) (h : Conv (excO f x)) :
+    excO f x' = excO f x := by
+  rw [hx (conv_of_excO h)]
+
+theorem excO_eventually {f : St → St} {x : Outcome Value} {X : Nat → Outcome Value}
+    (hx : Conv x → Eventually (fun F => X F = x)) (h : Conv (excO f x)) :
+    Eventually (fun F => excO f (X F) = excO f x) :=
+  (hx (conv_of_excO h)).mono fun _ hF => by rw [hF]
 
 /-- 段階14: `&blk` を受け取るメソッドにブロックを書いた呼び出しの `homeO`。 -/
 theorem conv_of_homeO {lit : Bool} {pv : Value} {st : St} {x : Outcome Value} (h : Conv (homeO lit pv st x)) : Conv x := by
@@ -255,6 +272,107 @@ theorem caseO_eventually {r : Except Error Nat} {k : Nat → St → Outcome Valu
   cases r with
   | error e => exact Eventually.of fun _ => rfl
   | ok i => exact hk i st h
+
+/-! ## rescueO と ensureO の一般の補題（段階39） -/
+
+theorem conv_of_rescueO {mode : IntMode} {arms : List RescueArm} {x : Outcome Value} {k : Nat → St → Outcome Value}
+    (h : Conv (rescueO mode arms x k)) : Conv x := by
+  rcases x with ⟨e | v, s⟩
+  · intro he
+    cases he
+    simp [rescueO, Error.procJump, Conv] at h
+  · exact conv_ok _ _
+
+theorem rescueO_congr {mode : IntMode} {arms : List RescueArm} {x x' : Outcome Value} {k k' : Nat → St → Outcome Value}
+    (hx : Conv x → x' = x) (hk : ∀ i s, Conv (k i s) → k' i s = k i s)
+    (h : Conv (rescueO mode arms x k)) : rescueO mode arms x' k' = rescueO mode arms x k := by
+  rw [hx (conv_of_rescueO h)]
+  rcases x with ⟨e | v, s⟩
+  · cases e with
+    | exc c m =>
+      simp only [rescueO] at h ⊢
+      cases hsel : rescueSelect c arms with
+      | none => rfl
+      | some p =>
+        obtain ⟨i, t⟩ := p
+        rw [hsel] at h
+        simp only at h ⊢
+        by_cases hsp : (mode = .spinel ∧ c = "RangeError" ∧ m.startsWith "integer overflow" = true)
+        · simp only [hsp, and_self, ite_true]
+        · simp only [hsp, ite_false] at h ⊢
+          cases t with
+          | none => exact hk i s h
+          | some t => exact bindO_congr (fun _ => rfl) (fun _ s' _ hc => hk i s' hc) h
+    | _ => rfl
+  · rfl
+
+theorem rescueO_eventually {mode : IntMode} {arms : List RescueArm} {x : Outcome Value} {X : Nat → Outcome Value}
+    {k : Nat → St → Outcome Value} {K : Nat → Nat → St → Outcome Value}
+    (hx : Conv x → Eventually (fun F => X F = x)) (hk : ∀ i s, Conv (k i s) → Eventually (fun F => K F i s = k i s))
+    (h : Conv (rescueO mode arms x k)) : Eventually (fun F => rescueO mode arms (X F) (K F) = rescueO mode arms x k) := by
+  have hX := hx (conv_of_rescueO h)
+  rcases x with ⟨e | v, s⟩
+  · cases e with
+    | exc c m =>
+      cases hsel : rescueSelect c arms with
+      | none => exact hX.mono fun F hF => by rw [hF]; simp only [rescueO, hsel]
+      | some p =>
+        obtain ⟨i, t⟩ := p
+        by_cases hsp : (mode = .spinel ∧ c = "RangeError" ∧ m.startsWith "integer overflow" = true)
+        · exact hX.mono fun F hF => by rw [hF]; simp only [rescueO, hsel, hsp, and_self, ite_true]
+        · cases t with
+          | none =>
+            have h' : Conv (k i s) := by simpa only [rescueO, hsel, hsp, ite_false] using h
+            exact (hX.and (hk i s h')).mono fun F ⟨h1, h2⟩ => by
+              rw [h1]
+              simp only [rescueO, hsel, hsp, ite_false]
+              exact h2
+          | some t =>
+            have h' : Conv (bindO (mtargetO t (.exc c m) s) (fun _ s' => k i s')) := by
+              simpa only [rescueO, hsel, hsp, ite_false] using h
+            exact (hX.and (bindO_eventually (fun _ => Eventually.of fun _ => rfl) (fun _ s' _ hc => hk i s' hc) h')).mono
+              fun F ⟨h1, h2⟩ => by
+                rw [h1]
+                simp only [rescueO, hsel, hsp, ite_false]
+                exact h2
+    | _ => exact hX.mono fun F hF => by rw [hF]; rfl
+  · exact hX.mono fun F hF => by rw [hF]; rfl
+
+theorem conv_of_ensureO {x : Outcome Value} {k : St → Outcome Value} (h : Conv (ensureO x k)) : Conv x := by
+  rcases x with ⟨e | v, s⟩
+  · intro he
+    cases he
+    exact h rfl
+  · exact conv_ok _ _
+
+theorem ensureO_congr {x x' : Outcome Value} {k k' : St → Outcome Value}
+    (hx : Conv x → x' = x) (hk : ∀ s, Conv (k s) → k' s = k s)
+    (h : Conv (ensureO x k)) : ensureO x' k' = ensureO x k := by
+  rw [hx (conv_of_ensureO h)]
+  rcases x with ⟨e | v, s⟩
+  · simp only [ensureO] at h ⊢
+    cases he : e.stops
+    · simp only [he, Bool.false_eq_true, ite_false] at h ⊢
+      exact bindO_congr (hk s) (fun _ _ _ _ => rfl) h
+    · rfl
+  · exact bindO_congr (hk s) (fun _ _ _ _ => rfl) h
+
+theorem ensureO_eventually {x : Outcome Value} {X : Nat → Outcome Value} {k : St → Outcome Value}
+    {K : Nat → St → Outcome Value}
+    (hx : Conv x → Eventually (fun F => X F = x)) (hk : ∀ s, Conv (k s) → Eventually (fun F => K F s = k s))
+    (h : Conv (ensureO x k)) : Eventually (fun F => ensureO (X F) (K F) = ensureO x k) := by
+  have hX := hx (conv_of_ensureO h)
+  rcases x with ⟨e | v, s⟩
+  · cases he : e.stops
+    · have h' : Conv (bindO (k s) (fun _ s' => ((.error e, s') : Outcome Value))) := by
+        simpa only [ensureO, he, Bool.false_eq_true, ite_false] using h
+      exact (hX.and (bindO_eventually (k := fun _ s' => ((.error e, s') : Outcome Value)) (K := fun _ _ s' => (.error e, s'))
+        (hk s) (fun _ _ _ _ => Eventually.of fun _ => rfl) h')).mono
+        fun F ⟨h1, h2⟩ => by rw [h1]; simp only [ensureO, he, Bool.false_eq_true, ite_false]; exact h2
+    · exact hX.mono fun F hF => by rw [hF]; simp only [ensureO, he, ite_true]
+  · exact (hX.and (bindO_eventually (k := fun _ s' => ((.ok v, s') : Outcome Value)) (K := fun _ _ s' => (.ok v, s'))
+      (hk s) (fun _ _ _ _ => Eventually.of fun _ => rfl) h)).mono
+      fun F ⟨h1, h2⟩ => by rw [h1]; exact h2
 
 /-! ## 評価器を bindO の形に書き直す -/
 
@@ -465,6 +583,27 @@ theorem eval_caseWhen (sub : Expr) (arms : List (List CasePat)) (bodies : List E
         caseO (caseSelect mode v arms) (fun i s => eval mode ms F (pickBody bodies i) s bk) st1) := by
   simp only [eval]; rcases eval mode ms F sub st bk with ⟨_ | _, _⟩ <;> rfl
 
+theorem eval_isA (e : Expr) (cls : String) :
+    eval mode ms (F + 1) (.isA e cls) st bk = bindO (eval mode ms F e st bk) (fun v st1 => (.ok (.bool (isAV v cls)), st1)) := by
+  simp only [eval]; rcases eval mode ms F e st bk with ⟨_ | _, _⟩ <;> rfl
+
+theorem eval_raiseC (cls : String) (e : Expr) :
+    eval mode ms (F + 1) (.raiseC cls e) st bk = bindO (eval mode ms F e st bk) (fun v st1 => liftE st1 (raiseCE cls v)) := by
+  simp only [eval]; rcases eval mode ms F e st bk with ⟨_ | _, _⟩ <;> rfl
+
+theorem eval_raiseV (e : Expr) :
+    eval mode ms (F + 1) (.raiseV e) st bk = bindO (eval mode ms F e st bk) (fun v st1 => liftE st1 (raiseVE v)) := by
+  simp only [eval]; rcases eval mode ms F e st bk with ⟨_ | _, _⟩ <;> rfl
+
+theorem eval_rescue (body : Expr) (arms : List RescueArm) (hs : List Expr) :
+    eval mode ms (F + 1) (.rescue body arms hs) st bk =
+      rescueO mode arms (eval mode ms F body st bk) (fun i s => eval mode ms F (pickBody hs i) s bk) := by
+  simp only [eval]
+
+theorem eval_ensure (body e : Expr) :
+    eval mode ms (F + 1) (.ensure body e) st bk = ensureO (eval mode ms F body st bk) (fun s => eval mode ms F e s bk) := by
+  simp only [eval]
+
 theorem evalArgs_cons (a : Expr) (as : List Expr) :
     evalArgs mode ms (F + 1) (a :: as) st bk =
       bindO (eval mode ms F a st bk) (fun v st1 =>
@@ -496,7 +635,12 @@ theorem invokeBlockO_congr {mode : IntMode} {ms : Methods} {run run' : MethodDef
       have hc : Conv (withHomeO m.body.hasProcRet ((blockMarker, .bool true) :: m.params.zip vs) st (fun s => catchRetO (run m s))) :=
         conv_of_restoreMatch h
       rw [withHomeO_congr (fun s hs => by rw [hr m s (conv_of_catchRetO hs)]) hc]
-    · simp only [hl, ite_false]
+    · simp only [hl, ite_false] at h ⊢
+      by_cases ho : m.optOk vs.length = true
+      · simp only [ho, ite_true] at h ⊢
+        have hc := conv_of_restoreMatch h
+        rw [withHomeO_congr (fun s hs => by rw [hr _ s (conv_of_catchRetO hs)]) hc]
+      · simp only [ho, Bool.false_eq_true, ite_false]
 
 theorem invokeBlockO_eventually {mode : IntMode} {ms : Methods} {run : MethodDef → St → Outcome Value}
     {R : Nat → MethodDef → St → Outcome Value} {g : String} {vs : List Value} {st : St}
@@ -515,7 +659,14 @@ theorem invokeBlockO_eventually {mode : IntMode} {ms : Methods} {run : MethodDef
       exact (withHomeO_eventually (K := fun F s => catchRetO (R F m s))
         (fun s hs => (hr m s (conv_of_catchRetO hs)).mono fun F hF => by simp only [hF]) hc).mono
         fun F hF => by rw [hF]
-    · exact Eventually.of fun _ => by simp only [hl, ite_false]
+    · simp only [hl, ite_false] at h ⊢
+      by_cases ho : m.optOk vs.length = true
+      · simp only [ho, ite_true] at h ⊢
+        have hc := conv_of_restoreMatch h
+        exact (withHomeO_eventually (K := fun F s => catchRetO (R F (m.withDefaults vs.length) s))
+          (fun s hs => (hr _ s (conv_of_catchRetO hs)).mono fun F hF => by simp only [hF]) hc).mono
+          fun F hF => by rw [hF]
+      · exact Eventually.of fun _ => by simp only [ho, Bool.false_eq_true, ite_false]
 
 /-! ### Proc の呼び出し（段階8） -/
 
@@ -543,9 +694,9 @@ theorem invokeProcO_congr {mode : IntMode} {run run' : MethodDef → St → Outc
         · rfl
         · rename_i hs
           simp only [hs] at h
-          exact handleO_congr
+          exact excO_congr (fun h => handleO_congr
             (fun hc => withHomeO_congr (fun s hs' => by rw [hr _ _ (conv_of_retSel hs')]) hc)
-            (fun _ _ _ => rfl) (fun _ _ _ => rfl) h
+            (fun _ _ _ => rfl) (fun _ _ _ => rfl) h) h
     | _ => rfl
 
 theorem invokeProcO_eventually {mode : IntMode} {run : MethodDef → St → Outcome Value}
@@ -573,12 +724,12 @@ theorem invokeProcO_eventually {mode : IntMode} {run : MethodDef → St → Outc
         · exact Eventually.of fun _ => rfl
         · rename_i hs
           simp only [hs] at h
-          exact handleO_eventually
+          exact excO_eventually (fun h => handleO_eventually
             (X := fun F' => withHomeO (lam && body.hasProcRet) _ st
               (fun s => (if lam then catchRetO else retToO (procRetErr env a)) (R F' _ s)))
             (fun hc => withHomeO_eventually (K := fun F' s => (if lam then catchRetO else retToO (procRetErr env a)) (R F' _ s))
               (fun s hs' => (hr _ _ (conv_of_retSel hs')).mono fun F' hF => by simp only [hF]) hc)
-            (fun _ _ _ => Eventually.of fun _ => rfl) (fun _ _ _ => Eventually.of fun _ => rfl) h
+            (fun _ _ _ => Eventually.of fun _ => rfl) (fun _ _ _ => Eventually.of fun _ => rfl) h) h
     | _ => exact Eventually.of fun _ => rfl
 
 theorem invokeProcArgO_congr {mode : IntMode} {ms : Methods} {run run' : MethodDef → St → Outcome Value} {g : String}
@@ -604,7 +755,12 @@ theorem invokeProcArgO_congr {mode : IntMode} {ms : Methods} {run run' : MethodD
           have hc : Conv (withHomeO m.body.hasProcRet ((b, pv) :: m.params.zip ws) st (fun s => catchRetO (run m s))) :=
             conv_of_restoreMatch h
           rw [withHomeO_congr (fun s hs => by rw [hr m s (conv_of_catchRetO hs)]) hc]
-        · simp only [hp, hl, ite_true, ite_false]
+        · simp only [hp, hl, ite_true, ite_false] at h ⊢
+          by_cases ho : m.optOk ws.length = true
+          · simp only [ho, ite_true] at h ⊢
+            have hc := conv_of_restoreMatch h
+            rw [withHomeO_congr (fun s hs => by rw [hr _ s (conv_of_catchRetO hs)]) hc]
+          · simp only [ho, Bool.false_eq_true, ite_false]
       · simp only [hp, Bool.false_eq_true, ite_false]
 
 theorem invokeProcArgO_eventually {mode : IntMode} {ms : Methods} {run : MethodDef → St → Outcome Value}
@@ -633,7 +789,14 @@ theorem invokeProcArgO_eventually {mode : IntMode} {ms : Methods} {run : MethodD
           exact (withHomeO_eventually (K := fun F s => catchRetO (R F m s))
             (fun s hs => (hr m s (conv_of_catchRetO hs)).mono fun F hF => by simp only [hF]) hc).mono
             fun F hF => by rw [hF]
-        · exact Eventually.of fun _ => by simp only [hp, hl, ite_true, ite_false]
+        · simp only [hp, hl, ite_true, ite_false] at h ⊢
+          by_cases ho : m.optOk ws.length = true
+          · simp only [ho, ite_true] at h ⊢
+            have hc := conv_of_restoreMatch h
+            exact (withHomeO_eventually (K := fun F s => catchRetO (R F (m.withDefaults ws.length) s))
+              (fun s hs => (hr _ s (conv_of_catchRetO hs)).mono fun F hF => by simp only [hF]) hc).mono
+              fun F hF => by rw [hF]
+          · exact Eventually.of fun _ => by simp only [ho, Bool.false_eq_true, ite_false]
       · exact Eventually.of fun _ => by simp only [hp, Bool.false_eq_true, ite_false]
 
 theorem invokeO_congr {mode : IntMode} {ms : Methods} {run run' : MethodDef → St → Outcome Value} {f : String}
@@ -670,7 +833,12 @@ theorem invokeO_congr {mode : IntMode} {ms : Methods} {run run' : MethodDef → 
       have hc : Conv (withHomeO m.body.hasProcRet (m.params.zip vs) st (fun s => catchRetO (run m s))) :=
         conv_of_restoreMatch h
       rw [withHomeO_congr (fun s hs => by rw [hr m s (conv_of_catchRetO hs)]) hc]
-    · simp only [hl, ite_false]
+    · simp only [hl, ite_false] at h ⊢
+      by_cases ho : m.optOk vs.length = true
+      · simp only [ho, ite_true] at h ⊢
+        have hc := conv_of_restoreMatch h
+        rw [withHomeO_congr (fun s hs => by rw [hr _ s (conv_of_catchRetO hs)]) hc]
+      · simp only [ho, Bool.false_eq_true, ite_false]
 
 theorem invokeO_eventually {mode : IntMode} {ms : Methods} {run : MethodDef → St → Outcome Value}
     {R : Nat → MethodDef → St → Outcome Value} {f : String} {vs : List Value} {st : St}
@@ -709,7 +877,14 @@ theorem invokeO_eventually {mode : IntMode} {ms : Methods} {run : MethodDef → 
       exact (withHomeO_eventually (K := fun F s => catchRetO (R F m s))
         (fun s hs => (hr m s (conv_of_catchRetO hs)).mono fun F hF => by simp only [hF]) hc).mono
         fun F hF => by rw [hF]
-    · exact Eventually.of fun _ => by simp only [hl, ite_false]
+    · simp only [hl, ite_false] at h ⊢
+      by_cases ho : m.optOk vs.length = true
+      · simp only [ho, ite_true] at h ⊢
+        have hc := conv_of_restoreMatch h
+        exact (withHomeO_eventually (K := fun F s => catchRetO (R F (m.withDefaults vs.length) s))
+          (fun s hs => (hr _ s (conv_of_catchRetO hs)).mono fun F hF => by simp only [hF]) hc).mono
+          fun F hF => by rw [hF]
+      · exact Eventually.of fun _ => by simp only [ho, Bool.false_eq_true, ite_false]
 
 /-- レシーバつきの呼び出しは、呼び出し先が（fuel 切れでなければ）等しいなら等しい。 -/
 theorem dispatchO_congr {mode : IntMode} {inv inv' : String → List Value → St → Outcome Value} {v : Value}
@@ -866,7 +1041,7 @@ theorem blockO_congr {ps ls : List String} {run run' : St → Outcome Value} {ws
   split
   · rename_i hp
     simp only [hp, ite_true] at h
-    exact handleO_congr (hr _) (fun _ _ _ => rfl) (fun _ _ _ => rfl) h
+    exact excO_congr (fun h => handleO_congr (hr _) (fun _ _ _ => rfl) (fun _ _ _ => rfl) h) h
   · rfl
 
 theorem blockO_eventually {ps ls : List String} {run : St → Outcome Value} {R : Nat → St → Outcome Value}
@@ -877,8 +1052,8 @@ theorem blockO_eventually {ps ls : List String} {run : St → Outcome Value} {R 
   split
   · rename_i hp
     simp only [hp, ite_true] at h
-    exact handleO_eventually (K := fun _ => _) (KB := fun _ => _) (hr _) (fun _ _ _ => Eventually.of fun _ => rfl)
-      (fun _ _ _ => Eventually.of fun _ => rfl) h
+    exact excO_eventually (fun h => handleO_eventually (K := fun _ => _) (KB := fun _ => _) (hr _)
+      (fun _ _ _ => Eventually.of fun _ => rfl) (fun _ _ _ => Eventually.of fun _ => rfl) h) h
   · exact Eventually.of fun _ => rfl
 
 /-- 繰り返しは、ブロックが（fuel 切れでなければ）等しく、上限が大きければ等しい。 -/
@@ -1255,8 +1430,8 @@ theorem yieldBlkO_congr {ps ls : List String} {run run' : St → Outcome Value} 
   | nil => rfl
   | cons E F =>
     simp only [hfr] at h ⊢
-    exact handleO_congr (fun hc => by rw [hr _ (conv_of_retToO (fun _ h => by cases h) hc)]) (fun _ _ _ => rfl)
-      (fun _ _ _ => rfl) h
+    exact excO_congr (fun h => handleO_congr (fun hc => by rw [hr _ (conv_of_retToO (fun _ h => by cases h) hc)])
+      (fun _ _ _ => rfl) (fun _ _ _ => rfl) h) h
 
 theorem yieldBlkO_eventually {ps ls : List String} {run : St → Outcome Value} {R : Nat → St → Outcome Value}
     {ws : List Value} {st : St}
@@ -1267,9 +1442,10 @@ theorem yieldBlkO_eventually {ps ls : List String} {run : St → Outcome Value} 
   | nil => exact Eventually.of fun _ => rfl
   | cons E F =>
     simp only [hfr] at h ⊢
-    exact handleO_eventually (X := fun F' => retToO (.retOut F.length) (R F' _)) (K := fun _ => _) (KB := fun _ => _)
+    exact excO_eventually (fun h => handleO_eventually (X := fun F' => retToO (.retOut F.length) (R F' _)) (K := fun _ => _)
+      (KB := fun _ => _)
       (fun hc => (hr _ (conv_of_retToO (fun _ h => by cases h) hc)).mono fun F' hF => by simp only [hF])
-      (fun _ _ _ => Eventually.of fun _ => rfl) (fun _ _ _ => Eventually.of fun _ => rfl) h
+      (fun _ _ _ => Eventually.of fun _ => rfl) (fun _ _ _ => Eventually.of fun _ => rfl) h) h
 
 theorem conv_of_callBlockO {inv : St → Outcome Value} {st : St} (h : Conv (callBlockO inv st)) :
     Conv (inv { st with frames := st.env :: st.frames }) := by
@@ -1318,7 +1494,7 @@ theorem blockDispatchO_congr {mode : IntMode} {inv inv' : String → List Value 
       · simp [hf]
       · simp only [hf, ite_false] at h ⊢
         exact callBlockO_congr (hi _ _ _) h
-  | int _ | bool _ | nil | str _ | float _ | range _ _ _ | sym _ => exact blockSendO_congr hb hn h
+  | int _ | bool _ | nil | str _ | float _ | range _ _ _ | sym _ | exc _ _ => exact blockSendO_congr hb hn h
 
 theorem blockDispatchO_eventually {mode : IntMode} {inv : String → List Value → St → Outcome Value}
     {I : Nat → String → List Value → St → Outcome Value} {blk : Blk} {BLK : Nat → Blk} {n : Nat}
@@ -1344,7 +1520,7 @@ theorem blockDispatchO_eventually {mode : IntMode} {inv : String → List Value 
       · exact Eventually.of fun _ => by simp only [hf, ite_true]
       · simp only [hf, ite_false] at h ⊢
         exact callBlockO_eventually (hi _ _ _) h
-  | int _ | bool _ | nil | str _ | float _ | range _ _ _ | sym _ => exact blockSendO_eventually hb h
+  | int _ | bool _ | nil | str _ | float _ | range _ _ _ | sym _ | exc _ _ => exact blockSendO_eventually hb h
 
 theorem whileLoop_succ (cond body : RubyM Value) (c : Ctx) (i : Nat) (st : St) :
     whileLoop cond body c (i + 1) st =
@@ -1404,6 +1580,21 @@ theorem eval_succ : ∀ F,
         rw [eval_caseWhen] at h ⊢; rw [eval_caseWhen]
         exact bindO_congr (ih sub st b b' hb)
           (fun _ s1 _ hk => caseO_congr (fun _ s hc => ih _ s b b' hb hc) hk) h
+      | isA e cls =>
+        rw [eval_isA] at h ⊢; rw [eval_isA]
+        exact bindO_congr (ih e st b b' hb) (fun _ _ _ _ => rfl) h
+      | raiseC cls e =>
+        rw [eval_raiseC] at h ⊢; rw [eval_raiseC]
+        exact bindO_congr (ih e st b b' hb) (fun _ _ _ _ => rfl) h
+      | raiseV e =>
+        rw [eval_raiseV] at h ⊢; rw [eval_raiseV]
+        exact bindO_congr (ih e st b b' hb) (fun _ _ _ _ => rfl) h
+      | rescue body arms hs =>
+        rw [eval_rescue] at h ⊢; rw [eval_rescue]
+        exact rescueO_congr (ih body st b b' hb) (fun _ s hc => ih _ s b b' hb hc) h
+      | ensure body e =>
+        rw [eval_ensure] at h ⊢; rw [eval_ensure]
+        exact ensureO_congr (ih body st b b' hb) (fun s hc => ih e s b b' hb hc) h
       | next e =>
         rw [eval_next] at h ⊢; rw [eval_next]
         exact bindO_congr (ih e st b b' hb) (fun _ _ _ _ => rfl) h
@@ -1663,6 +1854,19 @@ theorem pickM_denoteList : ∀ (bodies : List Expr) (i : Nat),
   | [], _ => rfl
   | _ :: _, 0 => rfl
   | _ :: bs, i + 1 => pickM_denoteList bs i
+theorem denote_isA (e : Expr) (cls : String) :
+    denote call (.isA e cls) c st = bindO (denote call e c st) (fun v st1 => (.ok (.bool (isAV v cls)), st1)) := rfl
+theorem denote_raiseC (cls : String) (e : Expr) :
+    denote call (.raiseC cls e) c st = bindO (denote call e c st) (fun v st1 => liftE st1 (raiseCE cls v)) := rfl
+theorem denote_raiseV (e : Expr) :
+    denote call (.raiseV e) c st = bindO (denote call e c st) (fun v st1 => liftE st1 (raiseVE v)) := rfl
+theorem denote_rescue (body : Expr) (arms : List RescueArm) (hs : List Expr) :
+    denote call (.rescue body arms hs) c st =
+      rescueO c.mode arms (denote call body c st) (fun i s => denote call (pickBody hs i) c s) := by
+  show rescueO c.mode arms (denote call body c st) (fun i s => pickM (denoteList call hs) i c s) = _
+  simp only [pickM_denoteList]
+theorem denote_ensure (body e : Expr) :
+    denote call (.ensure body e) c st = ensureO (denote call body c st) (fun s => denote call e c s) := rfl
 theorem denote_caseWhen (sub : Expr) (arms : List (List CasePat)) (bodies : List Expr) :
     denote call (.caseWhen sub arms bodies) c st =
       bindO (denote call sub c st) (fun v st1 =>
@@ -1756,6 +1960,23 @@ theorem denote_of_eval_aux : ∀ F,
         rw [eval_caseWhen] at h ⊢; rw [denote_caseWhen]
         exact bindO_congr (ih sub st b bd k j (by omega) (by omega) hb)
           (fun _ s1 _ hc => caseO_congr (fun _ s hc' => ih _ s b bd k j (by omega) (by omega) hb hc') hc) h
+      | isA e cls =>
+        rw [eval_isA] at h ⊢; rw [denote_isA]
+        exact bindO_congr (ih e st b bd k j (by omega) (by omega) hb) (fun _ _ _ _ => rfl) h
+      | raiseC cls e =>
+        rw [eval_raiseC] at h ⊢; rw [denote_raiseC]
+        exact bindO_congr (ih e st b bd k j (by omega) (by omega) hb) (fun _ _ _ _ => rfl) h
+      | raiseV e =>
+        rw [eval_raiseV] at h ⊢; rw [denote_raiseV]
+        exact bindO_congr (ih e st b bd k j (by omega) (by omega) hb) (fun _ _ _ _ => rfl) h
+      | rescue body arms hs =>
+        rw [eval_rescue] at h ⊢; rw [denote_rescue]
+        exact rescueO_congr (ih body st b bd k j (by omega) (by omega) hb)
+          (fun _ s hc => ih _ s b bd k j (by omega) (by omega) hb hc) h
+      | ensure body e =>
+        rw [eval_ensure] at h ⊢; rw [denote_ensure]
+        exact ensureO_congr (ih body st b bd k j (by omega) (by omega) hb)
+          (fun s hc => ih e s b bd k j (by omega) (by omega) hb hc) h
       | next e =>
         rw [eval_next] at h ⊢; rw [denote_next]
         exact bindO_congr (ih e st b bd k j (by omega) (by omega) hb) (fun _ _ _ _ => rfl) h
@@ -1975,6 +2196,33 @@ theorem eval_of_denote_open
     simp only [eval_caseWhen]
     exact bindO_eventually (eval_of_denote_open hcall sub bd _ hB.shift st)
       (fun _ s1 _ hc => caseO_eventually (fun i s hc' => eval_of_denote_openList hcall bodies i bd _ hB.shift s hc') hc) h
+  | .isA e cls, bd, B, hB, st, h => by
+    rw [denote_isA] at h ⊢
+    refine Eventually.shift ?_
+    simp only [eval_isA]
+    exact bindO_eventually (eval_of_denote_open hcall e bd _ hB.shift st) (fun _ _ _ _ => Eventually.of fun _ => rfl) h
+  | .raiseC cls e, bd, B, hB, st, h => by
+    rw [denote_raiseC] at h ⊢
+    refine Eventually.shift ?_
+    simp only [eval_raiseC]
+    exact bindO_eventually (eval_of_denote_open hcall e bd _ hB.shift st) (fun _ _ _ _ => Eventually.of fun _ => rfl) h
+  | .raiseV e, bd, B, hB, st, h => by
+    rw [denote_raiseV] at h ⊢
+    refine Eventually.shift ?_
+    simp only [eval_raiseV]
+    exact bindO_eventually (eval_of_denote_open hcall e bd _ hB.shift st) (fun _ _ _ _ => Eventually.of fun _ => rfl) h
+  | .rescue body arms hs, bd, B, hB, st, h => by
+    rw [denote_rescue] at h ⊢
+    refine Eventually.shift ?_
+    simp only [eval_rescue]
+    exact rescueO_eventually (eval_of_denote_open hcall body bd _ hB.shift st)
+      (fun i s hc => eval_of_denote_openList hcall hs i bd _ hB.shift s hc) h
+  | .ensure body e, bd, B, hB, st, h => by
+    rw [denote_ensure] at h ⊢
+    refine Eventually.shift ?_
+    simp only [eval_ensure]
+    exact ensureO_eventually (eval_of_denote_open hcall body bd _ hB.shift st)
+      (fun s hc => eval_of_denote_open hcall e bd _ hB.shift s hc) h
   | .next e, bd, B, hB, st, h => by
     rw [denote_next] at h ⊢
     refine Eventually.shift ?_

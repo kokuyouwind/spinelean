@@ -22,7 +22,7 @@ theorem table_call_home {ms : Methods} {k : Nat} {f : String} {m : MethodDef} {v
       match catchHomeO st.heap.length (catchRetO (denote (table ms k) m.body c
           { st with env := (homeKey, .ref homeClass st.heap.length) :: m.params.zip vs, heap := st.heap ++ [.home] })) with
       | (.ok v, st2) => (.ok v, { st2 with env := st.env, frames := st.frames })
-      | (.error e, st2) => (.error e, st2) := by
+      | (.error e, st2) => (.error e, excFix (fun s => { s with env := st.env, frames := st.frames }) e st2) := by
   rw [table_succ]
   simp only [invokeO, hf, hl, hp, ite_true, withHomeO]
   rfl
@@ -81,8 +81,10 @@ theorem table_proc_call_ret {ms : Methods} {k : Nat} {p : Nat} {ps : List String
     unfold procRetErr at h; split at h <;> cases h
   simp only [invokeO, hf, hbt, hpt, ite_true, invokeProcO, hh, hp]
   simp only [Bool.false_and, Bool.and_false, Bool.false_eq_true, ite_false, and_false, withHomeO_false, hb, retToO_ret]
-  generalize procRetErr env p v = E at hne hnb
-  cases E <;> first | rfl | (exfalso; exact hne _ rfl) | (exfalso; exact hnb _ rfl)
+  have hnx : ∀ c m, procRetErr env p v ≠ .exc c m := fun c m h => by
+    unfold procRetErr at h; split at h <;> cases h
+  generalize procRetErr env p v = E at hne hnb hnx
+  cases E <;> first | rfl | (exfalso; exact hne _ rfl) | (exfalso; exact hnb _ rfl) | (exfalso; exact hnx _ _ rfl)
 
 /-- `retHome` は `return`・`next`・`break` ではない。 -/
 theorem retHome_ne_ret (h : Nat) (w : Value) : ∀ v, Error.retHome h w ≠ .ret v := fun _ e => by cases e

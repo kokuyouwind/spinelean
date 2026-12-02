@@ -114,6 +114,9 @@
 | `eval_constSet` / `eval_masgn` / `denote_sym` / `denote_const` / `denote_constSet` / `denote_masgn` | 段階38（`docs/decisions/2026-12-02-symbol-const-masgn.md`）で `Expr.sym`・`const`・`constSet`・`masgn` を足したときの、評価器と翻訳の1段の形（`DenoteProof.lean`）。凍結した `DenoteCorrect`・`RunDenoteCorrect` の主張は変えず、帰納法の3か所に場合を足した |
 | `symLit_run` / `evalBinOp_eq_sym` / `evalBinOp_ne_sym` / `patsMatch_sym_sym` / `constM_run` / `constSetM_run` / `constGet_append_of_some` / `constGet_append_const` / `masgnLoop_vars` / `masgnM_vars` / `masgnM_var2` / `masgnM_vars_arr` | 段階38 の補題（`SymConstLemmas.lean`）。Symbol のリテラルと `==`・`!=`・`when :a`、定数の読み書き（ヒープの末尾に足した定数は後から読める）、左辺がローカル変数だけの多重代入（右辺が値の並びのときと配列1つのとき）を状態に当てた形 |
 | **`Specs.LightFib.next_light_call` / `cycle_call` / `cycle_three` / `fib_pair_call` / `fib_pair_cruby` / `program_output`** | Symbol・定数・多重代入を使うプログラム（段階38、light_fib.rb）。`next_light(s)` は信号の Symbol を次に進め（`nextLight`）、`cycle(s, n)` は `while` で `n` 回進めた `lightN n s` を返し、`fib_pair(n)` は `a, b = b, a + b` の多重代入で `fibN n` を返す（Spinel モードは途中の値が範囲に入る前提、CRuby モードは前提なし）。定数 `STEPS` を読む呼び出しを含む light_fib.rb 全体の出力（両モード。`decide +kernel`） |
+| `conv_of_excO` / `excO_congr` / `excO_eventually` / `conv_of_rescueO` / `rescueO_congr` / `rescueO_eventually` / `conv_of_ensureO` / `ensureO_congr` / `ensureO_eventually` / `eval_isA` / `eval_raiseC` / `eval_raiseV` / `eval_rescue` / `eval_ensure` / `denote_isA` / `denote_raiseC` / `denote_raiseV` / `denote_rescue` / `denote_ensure` | 段階39（`docs/decisions/2026-12-02-raise-rescue-defaults.md`）で `Expr.isA`・`raiseC`・`raiseV`・`rescue`・`ensure`、既定引数、例外で呼び出しを抜けるときに変数を戻す包み `excO` を足したときの、評価器と翻訳の一致の部品（`DenoteProof.lean`）。凍結した `DenoteCorrect`・`RunDenoteCorrect` の主張は変えず、帰納法の3か所に場合を足した |
+| `isAM_run` / `raiseCM_str` / `raiseVM_str` / `raiseVM_exc` / `rescueM_ok` / `rescueM_uncaught` / `rescueM_caught` / `rescueM_caught_var` / `ensureM_ok` / `ensureM_exc` / `negM_run` | 段階39 の補題（`ExcLemmas.lean`）。`is_a?`・`raise` の値、本体が正常に終わる・捕まえない例外・節が捕まえる例外（変数なしと `=> e`）の rescue、本体が正常に終わる・例外で止まる ensure、`-x` を状態に当てた形 |
+| **`Specs.IntGcd.int_gcd_call` / `int_gcd_type_error` / `int_lcm_call` / `int_gcd_loop` / `program_output`** | Spinel の `builtins/integer.rb` の `Integer#gcd`・`lcm`・`gcdlcm` を受け手を第1引数にして書き写したプログラム（段階39、int_gcd.rb）。整数 x, y について `int_gcd(x, y)` は `Int.gcd x y`、`int_lcm(x, y)` は `Int.lcm x y` を返し（\|x\|・\|y\| と lcm がモードの範囲に入り、\|y\| が while の上限より小さい前提）、`is_a?(Integer)` が偽の y では TypeError「not an integer」で止まる。`rescue => e` と `e.message` を含む int_gcd.rb 全体の出力（両モード。`decide +kernel`） |
 | `whileLoop_of_inv_brk` / `whileM_inv_brk_eq` | 実証「to_s と to_i の往復」の補題（`WhileBreakLemmas.lean`）。本体が `break` で抜けることもある while の不変条件（成功して不変条件を保つか、`break` で止まって終わりの性質が成り立つ） |
 | **`Specs.IntBase.roundtrip_call` / `roundtrip_rb` / `strToIB_intToS` / `int_to_s_call` / `str_to_i_call` / `int_to_s_rb` / `str_to_i_rb` / `natToS_digits` / `natToS_head` / `strToIB_ten`** | 実証「to_s と to_i の往復」（int_base.rb。`docs/decisions/2026-12-02-int-base-demo.md`）。BalasRuby で書いた `int_to_s(n, base)` は base 進表記 `intToS`（base の数字だけで先頭に 0 がない）を、`str_to_i(s, base)` は `String#to_i(base)` の読み方 `strToIB`（先頭の空白・符号・数字の間の `_` を1つ。接頭辞 0x などは読まない）を返し、**2 ≤ base ≤ 36 なら `str_to_i(int_to_s(n, base), base)` は n**（CRuby モードではどんな n でも、Spinel モードでは n の絶対値が int64 に収まるとき）。10 進の `strToIB` は意味論の組み込みの `String#to_i` と同じ値（`0d` の接頭辞を除く）。ファイル全体の出力（両モード。`decide +kernel`） |
 | `BlockRun.BlockRunOk` / `blockRunOk_of_tame` / `tame_good` / `evalBinOp_noOut` | 実証「Integer#times の裏づけ」の補題（`BlockRunLemmas.lean`）。ブロックの本体が「正常・`next`・`break` で終わるなら `frames` を変えず、この呼び出しの印の `brkOut`・`retOut` を出さない」こと（`BlockRunOk`）を、リテラル・変数・代入・演算・`if`・並び・`&&`・`||`・`!`・`puts`・式展開・`next`・`break`・`return` でできた本体（`tame`）について証明。純粋な計算（`evalBinOp` など）は呼び出しの印を出さない |
@@ -396,6 +399,25 @@
 `denote_*` と帰納法の場合を足した）。`Value` の場合が増えたので、凍結していない補題 `truthy_eq_false_iff` の証明に Symbol の場合を足した（主張は同じ）。
 振る舞いが変わるのは、これまで `harness/ast.rb` が読まなかった Symbol・定数・多重代入を使うプログラムと、`Hash` のキーに Symbol を使うプログラムだけ。
 
+段階39（2026-12-02、`docs/decisions/2026-12-02-raise-rescue-defaults.md`）で `Expr` に `isA`・`raiseC`・`raiseV`・`rescue`・`ensure`、`Value` に `exc`、
+`MethodDef` に `defaults`、`RescueArm` を足した（L1 の機能追加はユーザーが承認済み）。`Correct.lean` の主張の文面と凍結した主張は変えていない。
+例外で呼び出しを抜けるときに呼び出した側の変数を戻すようにしたので、凍結していない補題 `table_call_error`・`table_procArg_call_error`・`table_call_home`・
+`yieldBlkO_cons` の結論の状態を `excFix ...` の形に変えた（Ruby の例外 `.exc` のときだけ変数とフレームを戻す。ほかの失敗では同じ）。
+`Specs/IntTimes.lean` は補題の中の関係に例外の場合を足して、主張はそのまま通した。`Specs/*.lean` の主張は変えていない。
+振る舞いが変わるのは、これまで `harness/ast.rb` が読まなかった形を使うプログラムだけ（例外を捕まえないプログラムでは、抜けたあとの変数を誰も読まない）。
+
+### 意味論の既定引数・is_a?・raise・rescue・ensure（docs/decisions/2026-12-02-raise-rescue-defaults.md）
+
+- `raise "m"` は RuntimeError、`raise C` はメッセージがクラス名、`raise C, m`・`raise C.new(m)`、`raise e` は投げ直し、ほかの値は TypeError。C は組み込みの例外クラス 15 個
+- `rescue` は上から、例外のクラスの祖先（`excParent`）に節のクラスが入る最初の節。クラスなしと `x rescue y` は StandardError。`ensure` は fuel 切れと意味論の対象外のほかは必ず実行する
+- 例外で呼び出し・ブロック・proc を抜けるとき、呼び出した側の変数とフレームに戻す
+- 既定引数は呼び出したメソッドの中で左から代入する。引数の数のエラーは `expected 1..2` の形
+- `is_a?` の祖先は CRuby 4.0 の `ancestors` に合わせた
+- **意味論の対象外**: Spinel モードで整数のオーバーフローの RangeError を rescue したとき、proc の `break`・`return` が LocalJumpError を捕まえる rescue を通り抜けるとき、
+  String でないメッセージの `raise C, m`、例外の `inspect`（`p e`）
+- テストプログラム: `default_args.rb`・`raise_rescue.rb`・`rescue_control.rb`・`rescue_class.rb`・`is_a.rb`・`raise_uncaught.rb`・`rescue_overflow.rb`（lean-out-of-model: spinel）・
+  `spinel_bug_rescue_ivar.rb`（spinel-bug）、目標プログラム `int_gcd.rb`。ランダム差分テストは `harness/fuzz.rb --l1`
+
 ### 意味論の Symbol・定数・多重代入（docs/decisions/2026-12-02-symbol-const-masgn.md）
 
 - Symbol: `==`・`!=` は名前の一致、`to_s`・`to_sym`・`inspect`・`length`・`size`、String の `to_sym`、`when :a`、Hash のキー（表示は `{a: 1}`、`=` で終わる名前は `{"c=": 1}`）。
@@ -532,7 +554,7 @@
   Integer と Float の `truncate` も含む。段階15から、`begin … end while c`（Prism の `begin_modifier`）を `doWhile` に読むこと、
   **`begin … end until c` の読み替え（→ `doWhile body (!c)`）**、rescue / else / ensure のない `begin … end` を中の文の並びとして読むことも含む。
   段階16から、`initialize` の中（lambda の本体を除く）に書いた proc の `return` を読まない判定（段階14の `&blk` のブロックだけの判定を広げた）も含む。
-  段階17から、Hash のリテラル（`=>` の組だけ）と引数が0か1つの `Hash.new` を `Expr.hash` に読むこと、`a[i] op= e` の添字に ASCII の String リテラルも受け付けること（`h["a"] += 1`）も含む。段階18から、`select`・`filter`・`reject`・`sum` のブロックつきの呼び出しと、`sum(s) { ... }` の引数を読むことも含む。段階19から、`count`・`min`・`max`・`sort` の呼び出しと、`count`・`inject`・`reduce` のブロックつきの呼び出し、`inject(init) { ... }` の引数を読むことも含む。段階20から、`each_with_index` のブロックつきの呼び出しを読むことも含む。段階21から、`inspect` の呼び出しを読むことも含む。段階29から、レシーバなしの `p(...)` を `Expr.pOut` に読むことも含む。段階34から、`<<`・`join`・`reverse`・`even?`・`odd?`・`zero?`・`abs`・`chr`・`ord`・`upcase`・`downcase`・`split`・`chars` の呼び出しを読むことも含む。段階35から、`upto`・`downto`・`each_char`・`each_slice` のブロックつきの呼び出しと、`upto(m)`・`downto(m)`・`each_slice(k)` の引数を読むことも含む。段階38から、識別子の名前の Symbol のリテラルと `when :a`、`to_sym`、トップレベルの定数の代入と読み出し（`A::B`・複合代入・クラス名を値として使う形は読まない判定を含む）、**多重代入を値を捨てる位置（最後でない文・トップレベルの文・ループの本体・値を捨てる位置の `if`・`case` の枝・`initialize` の本体・ブロックの値を使わない組み込みのブロック）でだけ読む判定**も含む（意味論は多重代入の値を nil にしているので、値を使う位置で読むと CRuby と食い違う）。段階33から、ファイルの中で `def` していないメソッドをレシーバなしで呼ぶ形（`format(...)`・`rand`・定義していない `foo`）を読まない判定も含む。それまでは読んで意味論が NoMethodError にしていたが、CRuby では Kernel のメソッドが動くか NameError になり食い違っていた）、`SpinelRun.decodeProgram`（JSON → AST）、
+  段階17から、Hash のリテラル（`=>` の組だけ）と引数が0か1つの `Hash.new` を `Expr.hash` に読むこと、`a[i] op= e` の添字に ASCII の String リテラルも受け付けること（`h["a"] += 1`）も含む。段階18から、`select`・`filter`・`reject`・`sum` のブロックつきの呼び出しと、`sum(s) { ... }` の引数を読むことも含む。段階19から、`count`・`min`・`max`・`sort` の呼び出しと、`count`・`inject`・`reduce` のブロックつきの呼び出し、`inject(init) { ... }` の引数を読むことも含む。段階20から、`each_with_index` のブロックつきの呼び出しを読むことも含む。段階21から、`inspect` の呼び出しを読むことも含む。段階29から、レシーバなしの `p(...)` を `Expr.pOut` に読むことも含む。段階34から、`<<`・`join`・`reverse`・`even?`・`odd?`・`zero?`・`abs`・`chr`・`ord`・`upcase`・`downcase`・`split`・`chars` の呼び出しを読むことも含む。段階35から、`upto`・`downto`・`each_char`・`each_slice` のブロックつきの呼び出しと、`upto(m)`・`downto(m)`・`each_slice(k)` の引数を読むことも含む。段階38から、識別子の名前の Symbol のリテラルと `when :a`、`to_sym`、トップレベルの定数の代入と読み出し（`A::B`・複合代入・クラス名を値として使う形は読まない判定を含む）、**多重代入を値を捨てる位置（最後でない文・トップレベルの文・ループの本体・値を捨てる位置の `if`・`case` の枝・`initialize` の本体・ブロックの値を使わない組み込みのブロック）でだけ読む判定**も含む（意味論は多重代入の値を nil にしているので、値を使う位置で読むと CRuby と食い違う）。段階39から、後ろの引数の既定値（既定値の式にブロック・制御の移動・例外を書かない判定を含む）、`is_a?`・`kind_of?`（組み込みのクラスとファイルで定義したクラスだけ）、`raise` の5つの形（組み込みの例外クラスだけ）、`begin`・メソッド・ブロックの本体の `rescue`・`ensure`（`else`・`retry` は読まない）、`x rescue y`、`message` の呼び出しを読むことも含む。段階33から、ファイルの中で `def` していないメソッドをレシーバなしで呼ぶ形（`format(...)`・`rand`・定義していない `foo`）を読まない判定も含む。それまでは読んで意味論が NoMethodError にしていたが、CRuby では Kernel のメソッドが動くか NameError になり食い違っていた）、`SpinelRun.decodeProgram`（JSON → AST）、
   `spinel-sem lean-src`（AST → `lean/SpinelSem/FromRuby/*.lean` のソース）。
   `fib_rb_*` / `gcd_rb_*` / `Balas.*_rb` の定理は「生成した Lean の AST」についての定理なので、ここが間違うと別のプログラムについて述べていることになる。
   サブセット外の構文は `Unsupported` にするが、変換そのものの正しさは差分テスト（同じ JSON の読み込みを通した AST を CRuby / Spinel と突き合わせる）

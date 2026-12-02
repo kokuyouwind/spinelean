@@ -22,6 +22,7 @@ Proc にとらえられる変数（ヒープのセルに置くローカル変数
 （`until` は `harness/ast.rb` が `while !c` の形にして読む）。
 段階12（docs/decisions/2026-12-01-return.md）でメソッドからの `return` を足した。
 段階38（docs/decisions/2026-12-02-symbol-const-masgn.md）で Symbol・定数・多重代入を足した。
+段階39（docs/decisions/2026-12-02-raise-rescue-defaults.md）で既定引数・`is_a?`・`raise`・`rescue`・`ensure` を足した。
 
 Ruby の演算子はすべてメソッド呼び出しだが、このサブセットでは組み込みの二項演算として扱う
 （ユーザーが Integer#+ などを再定義することはサブセットに含めない）。
@@ -61,6 +62,13 @@ inductive MTarget where
   | var : String → MTarget
   | cvar : String → MTarget
   | ivar : String → MTarget
+  deriving Repr, DecidableEq, Inhabited
+
+/-- `rescue` の節の1つ（段階39。docs/decisions/2026-12-02-raise-rescue-defaults.md）。`classes` は捕まえる例外のクラス名
+（組み込みの例外クラスだけ。空なら `StandardError`）、`var` は `=> e` の左辺（なければ none）。 -/
+structure RescueArm where
+  classes : List String
+  var : Option MTarget
   deriving Repr, DecidableEq, Inhabited
 
 /-- 式。Ruby では文も式なので、`seq` で並べる。 -/
@@ -179,6 +187,22 @@ inductive Expr where
   Ruby では多重代入の値は右辺（2つ以上なら新しい配列）だが、ここでは値を nil にし、`harness/ast.rb` は値を使わない位置
   （文の並びの最後でない文・トップレベルの文・while の本体など）にだけこの形を作る -/
   | masgn : List MTarget → List Expr → Expr
+  /-- `e.is_a?(C)`（`kind_of?` も同じ。段階39）。`C` は組み込みのクラスかモジュールの名前か、プログラムで定義したクラスの名前
+  （`harness/ast.rb` が、`class C` の文より後の文の中にだけこの形を作る） -/
+  | isA : Expr → String → Expr
+  /-- `raise C, msg`（`raise C` は `msg` を `"C"` にし、`raise C.new(msg)` も同じ形。段階39）。`C` は組み込みの例外クラスの名前。
+  `msg` を評価し、String なら例外 `C`（メッセージ `msg`）を起こす -/
+  | raiseC : String → Expr → Expr
+  /-- `raise v`（段階39）。v が String なら RuntimeError（メッセージ v）、`rescue => e` で受けた例外ならその例外を起こし直す。
+  ほかの値なら TypeError（`exception class/object expected`） -/
+  | raiseV : Expr → Expr
+  /-- `begin body rescue ... end`（段階39）。`arms` は節ごとの捕まえるクラスと変数、`handlers` は節ごとの本体（同じ長さ）。
+  本体が例外で止まったら、上の節から順に例外のクラスが合うか調べ、最初に合った節の変数に例外を入れて本体を評価する。
+  `x rescue y`（`StandardError` を捕まえる）と、メソッドの本体とブロックに書いた `rescue` も同じ形 -/
+  | rescue : Expr → List RescueArm → List Expr → Expr
+  /-- `begin body ensure e end`（段階39）。本体を評価し、どう終わっても（例外・`break`・`next`・`return` でも）`e` を評価する。
+  `e` が正常に終われば本体の結果、`e` が止まればその失敗 -/
+  | ensure : Expr → Expr → Expr
   deriving Repr, Inhabited
 
 /-- トップレベルで定義するメソッド。 -/
@@ -189,6 +213,9 @@ structure MethodDef where
   /-- `&blk` の引数の名前（段階8。docs/decisions/2026-11-30-proc.md）。`f(args, &p)` の形で呼ぶと Proc `p` が、
   ふつうに呼ぶと nil（未代入の変数）が入る -/
   blockParam : Option String := none
+  /-- 既定引数の式（段階39。docs/decisions/2026-12-02-raise-rescue-defaults.md）。`params` の後ろから `defaults.length` 個の引数は
+  省略でき、省略した引数には、本体の前で左から順に既定値の式を評価して代入する（前の引数を参照できる） -/
+  defaults : List Expr := []
   deriving Repr, Inhabited
 
 /-- クラスの本体に書けるもの（段階3）。 -/

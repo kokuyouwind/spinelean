@@ -525,6 +525,16 @@ module Fuzz
         bodies: e[2].map { |_, b| json_expr(b) } + [json_expr(e[3])] }
     when :shlit then { t: "hash", elems: [{ t: "nil" }] + e[1].flat_map { |k, v| [{ t: "sym", v: k }, json_expr(v)] } }
     when :sfetch then json_send({ t: "var", name: e[1] }, "fetch", [json_expr(e[2]), json_expr(e[3])])
+    # 段階39
+    when :isa then { t: "is_a", recv: json_expr(e[1]), class: e[2] }
+    when :resmod then { t: "rescue", body: json_expr(e[1]), arms: [{ classes: [], var: nil }], handlers: [json_expr(e[2])] }
+    when :exmsg then json_send({ t: "var", name: e[1] }, "message", [])
+    when :raiseif
+      r = e[2] ? { t: "raise_c", class: e[2], msg: json_expr(e[3]) } : { t: "raise_v", value: json_expr(e[3]) }
+      { t: "if", cond: json_expr(e[1]), then: r, else: { t: "nil" } }
+    when :begres
+      b = json_rescue(json_seq(e[1]), e[2])
+      e[3] ? { t: "ensure", body: b, ensure: json_seq(e[3]) } : b
     # 段階35
     when :str then { t: "str", v: e[1] }
     when :sbin then { t: "binop", op: e[1], lhs: json_expr(e[2]), rhs: json_expr(e[3]) }
@@ -601,6 +611,12 @@ module Fuzz
 
   def json_send(recv, name, args) = { t: "send", recv:, name:, args: }
 
+  # 段階39: rescue の節（[[クラス...], 変数 or nil, [文...]]...）
+  def json_rescue(body, arms)
+    { t: "rescue", body:, arms: arms.map { |cs, ex, _| { classes: cs, var: ex ? { t: "var", name: ex } : nil } },
+      handlers: arms.map { |_, _, hs| json_seq(hs) } }
+  end
+
   # ブロックの中で代入するのは外の変数だけなので、ブロックの中だけの変数は引数だけ
   def json_block(recv, name, args, param, body)
     { t: "send_block", recv:, name:, args:, params: [param], locals: [param], body: }
@@ -613,8 +629,11 @@ module Fuzz
   def json_program(prog)
     jp = ->(x) { JSON.parse(JSON.generate(x)) }
     defs = prog[:methods].map do |m|
-      d = { t: "def", name: m[:name], params: m[:params], body: cellify(jp.(json_seq(m[:body]))) }
+      b = json_seq(m[:body])
+      b = json_rescue(b, [m[:rescue]]) if m[:rescue] # 段階39
+      d = { t: "def", name: m[:name], params: m[:params], body: cellify(jp.(b)) }
       d[:block] = "b" if m[:blk]
+      d[:defaults] = m[:defaults].map { json_expr(_1) } if m[:defaults] # 段階39
       d
     end
     if (k = prog[:klass])
@@ -873,7 +892,7 @@ if $PROGRAM_NAME == __FILE__
     o.on("--smoke") { opts[:smoke] = true }
     o.on("--procs") { opts[:procs] = true } # 段階13: すべてのプログラムで Proc を作る
     o.on("--builtins") { opts[:builtins] = true } # 段階35: すべてのプログラムに段階34 の組み込みメソッドの文を足す
-    o.on("--l1") { opts[:l1] = true } # 段階38: すべてのプログラムに Symbol・定数・多重代入の文を足す
+    o.on("--l1") { opts[:l1] = true } # 段階38・39: すべてのプログラムに L1 の文（Symbol・定数・多重代入、既定引数・is_a?・raise・rescue・ensure）を足す
     o.on("--only I,J", Array) { opts[:only] = _1.map(&:to_i) } # 指定した番号だけ実行する
     o.on("--replay S:I") { opts[:replay] = _1.split(":").map(&:to_i) }
   end.parse!

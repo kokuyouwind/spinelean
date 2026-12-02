@@ -40,6 +40,9 @@ inductive Value where
   /-- Symbol（段階38。docs/decisions/2026-12-02-symbol-const-masgn.md）。名前で決まる不変の値で、同じ名前の Symbol は
   同じオブジェクトなので、ヒープに置かずに値として扱う -/
   | sym : String → Value
+  /-- 例外のオブジェクト（段階39。docs/decisions/2026-12-02-raise-rescue-defaults.md）: クラス名とメッセージ。`rescue => e` で受け取る。
+  メソッドは `message`・`to_s`・`is_a?` だけで、同一性を見る操作（`==` など）は意味論の対象外なので、ヒープに置かずに値として扱う -/
+  | exc : String → String → Value
   deriving Repr, Inhabited
 
 mutual
@@ -54,6 +57,7 @@ def Value.beq : Value → Value → Bool
   | .float a, .float b => decide (a = b)
   | .range a b x, .range c d y => a == c && b == d && x == y
   | .sym a, .sym b => a == b
+  | .exc c m, .exc d n => c == d && m == n
   | _, _ => false
 
 def Value.beqFields : List (String × Value) → List (String × Value) → Bool
@@ -73,15 +77,17 @@ theorem Value.beq_iff : ∀ a b : Value, Value.beq a b = true ↔ a = b
   | .float a, .float b => by simp [Value.beq]
   | .range a b x, .range c d y => by simp [Value.beq, and_assoc]
   | .sym a, .sym b => by simp [Value.beq]
-  | .int _, .bool _ | .int _, .nil | .int _, .str _ | .int _, .obj _ _ | .int _, .ref _ _ | .int _, .float _ | .int _, .range _ _ _ | .int _, .sym _
-  | .bool _, .int _ | .bool _, .nil | .bool _, .str _ | .bool _, .obj _ _ | .bool _, .ref _ _ | .bool _, .float _ | .bool _, .range _ _ _ | .bool _, .sym _
-  | .nil, .int _ | .nil, .bool _ | .nil, .str _ | .nil, .obj _ _ | .nil, .ref _ _ | .nil, .float _ | .nil, .range _ _ _ | .nil, .sym _
-  | .str _, .int _ | .str _, .bool _ | .str _, .nil | .str _, .obj _ _ | .str _, .ref _ _ | .str _, .float _ | .str _, .range _ _ _ | .str _, .sym _
-  | .obj _ _, .int _ | .obj _ _, .bool _ | .obj _ _, .nil | .obj _ _, .str _ | .obj _ _, .ref _ _ | .obj _ _, .float _ | .obj _ _, .range _ _ _ | .obj _ _, .sym _
-  | .ref _ _, .int _ | .ref _ _, .bool _ | .ref _ _, .nil | .ref _ _, .str _ | .ref _ _, .obj _ _ | .ref _ _, .float _ | .ref _ _, .range _ _ _ | .ref _ _, .sym _
-  | .float _, .int _ | .float _, .bool _ | .float _, .nil | .float _, .str _ | .float _, .obj _ _ | .float _, .ref _ _ | .float _, .range _ _ _ | .float _, .sym _
-  | .range _ _ _, .int _ | .range _ _ _, .bool _ | .range _ _ _, .nil | .range _ _ _, .str _ | .range _ _ _, .obj _ _ | .range _ _ _, .ref _ _ | .range _ _ _, .float _ | .range _ _ _, .sym _
-  | .sym _, .int _ | .sym _, .bool _ | .sym _, .nil | .sym _, .str _ | .sym _, .obj _ _ | .sym _, .ref _ _ | .sym _, .float _ | .sym _, .range _ _ _ => by
+  | .exc c m, .exc d n => by simp [Value.beq]
+  | .int _, .bool _ | .int _, .nil | .int _, .str _ | .int _, .obj _ _ | .int _, .ref _ _ | .int _, .float _ | .int _, .range _ _ _ | .int _, .sym _ | .int _, .exc _ _
+  | .bool _, .int _ | .bool _, .nil | .bool _, .str _ | .bool _, .obj _ _ | .bool _, .ref _ _ | .bool _, .float _ | .bool _, .range _ _ _ | .bool _, .sym _ | .bool _, .exc _ _
+  | .nil, .int _ | .nil, .bool _ | .nil, .str _ | .nil, .obj _ _ | .nil, .ref _ _ | .nil, .float _ | .nil, .range _ _ _ | .nil, .sym _ | .nil, .exc _ _
+  | .str _, .int _ | .str _, .bool _ | .str _, .nil | .str _, .obj _ _ | .str _, .ref _ _ | .str _, .float _ | .str _, .range _ _ _ | .str _, .sym _ | .str _, .exc _ _
+  | .obj _ _, .int _ | .obj _ _, .bool _ | .obj _ _, .nil | .obj _ _, .str _ | .obj _ _, .ref _ _ | .obj _ _, .float _ | .obj _ _, .range _ _ _ | .obj _ _, .sym _ | .obj _ _, .exc _ _
+  | .ref _ _, .int _ | .ref _ _, .bool _ | .ref _ _, .nil | .ref _ _, .str _ | .ref _ _, .obj _ _ | .ref _ _, .float _ | .ref _ _, .range _ _ _ | .ref _ _, .sym _ | .ref _ _, .exc _ _
+  | .float _, .int _ | .float _, .bool _ | .float _, .nil | .float _, .str _ | .float _, .obj _ _ | .float _, .ref _ _ | .float _, .range _ _ _ | .float _, .sym _ | .float _, .exc _ _
+  | .range _ _ _, .int _ | .range _ _ _, .bool _ | .range _ _ _, .nil | .range _ _ _, .str _ | .range _ _ _, .obj _ _ | .range _ _ _, .ref _ _ | .range _ _ _, .float _ | .range _ _ _, .sym _ | .range _ _ _, .exc _ _
+  | .sym _, .int _ | .sym _, .bool _ | .sym _, .nil | .sym _, .str _ | .sym _, .obj _ _ | .sym _, .ref _ _ | .sym _, .float _ | .sym _, .range _ _ _ | .sym _, .exc _ _
+  | .exc _ _, .int _ | .exc _ _, .bool _ | .exc _ _, .nil | .exc _ _, .str _ | .exc _ _, .obj _ _ | .exc _ _, .ref _ _ | .exc _ _, .float _ | .exc _ _, .range _ _ _ | .exc _ _, .sym _ => by
     simp [Value.beq]
 
 theorem Value.beqFields_iff : ∀ fs gs : List (String × Value), Value.beqFields fs gs = true ↔ fs = gs
@@ -96,6 +102,8 @@ instance : DecidableEq Value := fun a b => decidable_of_iff _ (Value.beq_iff a b
 def Value.isObj : Value → Bool
   | .obj _ _ => true
   | .ref _ _ => true
+  -- 段階39: 例外のオブジェクト（`==` は同一性とバックトレースを見るので対象外。`puts` と式展開はメッセージ）
+  | .exc _ _ => true
   | _ => false
 
 @[simp] theorem Value.isObj_int (n : Int) : (Value.int n).isObj = false := rfl
@@ -107,6 +115,7 @@ def Value.isObj : Value → Bool
 @[simp] theorem Value.isObj_float (f : Float.Model) : (Value.float f).isObj = false := rfl
 @[simp] theorem Value.isObj_range (a b : Int) (x : Bool) : (Value.range a b x).isObj = false := rfl
 @[simp] theorem Value.isObj_sym (s : String) : (Value.sym s).isObj = false := rfl
+@[simp] theorem Value.isObj_exc (c m : String) : (Value.exc c m).isObj = true := rfl
 
 /-- `puts` と式展開が使う文字列（Ruby の `to_s`）。 -/
 def Value.toS : Value → String
@@ -124,6 +133,8 @@ def Value.toS : Value → String
   | .range a b x => toString a ++ (if x then "..." else "..") ++ toString b
   -- `Symbol#to_s` は名前（段階38）
   | .sym s => s
+  -- `Exception#to_s` はメッセージ（段階39。使われない: `puts` と式展開は `objToS?` を使う）
+  | .exc _ m => m
 
 /-- `puts` が1行として出す文字列。Ruby の `puts` は、文字列が改行で終わっていれば改行を足さないので、
 最後の改行を落としておく（`St.stdout` が行ごとに改行を足す）。 -/
@@ -153,6 +164,66 @@ def Value.className : Value → String
   | .float _ => "Float"
   | .range _ _ _ => "Range"
   | .sym _ => "Symbol"
+  | .exc c _ => c
+
+/-! ## クラスの継承関係（段階39。docs/decisions/2026-12-02-raise-rescue-defaults.md）
+
+`is_a?` と `rescue` が使う。組み込みのクラスは、CRuby 4.0 の `ancestors` のうち意味論が扱うクラスとモジュールだけを並べる
+（例外クラスは、意味論が起こすものと `raise` で書けるもの）。ユーザーが定義したクラス（継承なし）は `C, Object, Kernel, BasicObject`。 -/
+
+/-- 組み込みの例外クラスと、そのすぐ上のクラス。 -/
+def excParent : String → Option String
+  | "Exception" => some "Object"
+  | "StandardError" => some "Exception"
+  | "RuntimeError" => some "StandardError"
+  | "FrozenError" => some "RuntimeError"
+  | "ArgumentError" => some "StandardError"
+  | "TypeError" => some "StandardError"
+  | "ZeroDivisionError" => some "StandardError"
+  | "NameError" => some "StandardError"
+  | "NoMethodError" => some "NameError"
+  | "IndexError" => some "StandardError"
+  | "KeyError" => some "IndexError"
+  | "StopIteration" => some "IndexError"
+  | "RangeError" => some "StandardError"
+  | "FloatDomainError" => some "RangeError"
+  | "LocalJumpError" => some "StandardError"
+  | _ => none
+
+/-- 組み込みの例外クラスの名前か（`raise C` と `rescue C` に書ける）。 -/
+def isExcClass (c : String) : Bool := (excParent c).isSome
+
+/-- 例外クラス `c` の祖先（`c` から `Exception` まで。例外クラスでなければ `[c]`）。深さは 5 段まで。 -/
+def excChain : Nat → String → List String
+  | 0, c => [c]
+  | n + 1, c =>
+    match excParent c with
+    | some "Object" => [c]
+    | some p => c :: excChain n p
+    | none => [c]
+
+/-- `Object` から上（`Kernel` は `Object` に include されたモジュール）。 -/
+def objectTail : List String := ["Object", "Kernel", "BasicObject"]
+
+/-- クラス `c` のインスタンスの祖先（`ancestors`）。 -/
+def classAncestors (c : String) : List String :=
+  match c with
+  | "Integer" => ["Integer", "Numeric", "Comparable"] ++ objectTail
+  | "Float" => ["Float", "Numeric", "Comparable"] ++ objectTail
+  | "String" => ["String", "Comparable"] ++ objectTail
+  | "Symbol" => ["Symbol", "Comparable"] ++ objectTail
+  | "Array" => ["Array", "Enumerable"] ++ objectTail
+  | "Hash" => ["Hash", "Enumerable"] ++ objectTail
+  | "Range" => ["Range", "Enumerable"] ++ objectTail
+  | c => if isExcClass c then excChain 5 c ++ objectTail else c :: objectTail
+
+/-- `v.is_a?(c)`。 -/
+def isAV (v : Value) (c : String) : Bool := (classAncestors v.className).contains c
+
+/-- `is_a?` に書ける組み込みのクラスとモジュールの名前（`harness/ast.rb` がこれとプログラムで定義したクラスだけを読む）。 -/
+def builtinClassNames : List String :=
+  ["Integer", "Float", "String", "Symbol", "Array", "Hash", "Range", "Proc", "NilClass", "TrueClass", "FalseClass",
+   "Numeric", "Comparable", "Enumerable", "Object", "Kernel", "BasicObject"]
 
 /-- 評価の失敗。
 - `exc`: Ruby の例外（クラス名とメッセージ）
@@ -878,6 +949,9 @@ def evalSend (mode : IntMode) : Value → String → List Value → Except Error
   | .sym s, "length", [] => .ok (.int s.length)
   | .sym s, "size", [] => .ok (.int s.length)
   | .str s, "to_sym", [] => .ok (.sym s)
+  -- 段階39（docs/decisions/2026-12-02-raise-rescue-defaults.md）
+  | .exc _ m, "message", [] => .ok (.str m)
+  | .exc _ m, "to_s", [] => .ok (.str m)
   | v, f, vs => .error (.outOfModel s!"{v.className}#{f} with {vs.length} argument(s) is not in the semantics")
 
 abbrev Env := List (String × Value)
@@ -987,7 +1061,26 @@ def missingMethod (mode : IntMode) (f : String) : Error :=
 /-- 引数の数が合わないときの ArgumentError。インスタンスメソッドはレシーバの分を数えない。 -/
 def arityError (m : MethodDef) (vs : List Value) : Error :=
   let d := if m.name.contains '#' then 1 else 0
-  .exc "ArgumentError" s!"wrong number of arguments (given {vs.length - d}, expected {m.params.length - d})"
+  if m.defaults.isEmpty then
+    .exc "ArgumentError" s!"wrong number of arguments (given {vs.length - d}, expected {m.params.length - d})"
+  else
+    -- 段階39: 既定引数があれば `expected 1..2` の形
+    .exc "ArgumentError"
+      s!"wrong number of arguments (given {vs.length - d}, expected {m.params.length - m.defaults.length - d}..{m.params.length - d})"
+
+/-- 既定引数の代入を本体の前に足す（段階39。docs/decisions/2026-12-02-raise-rescue-defaults.md）。 -/
+def defaultsPrefix : List (String × Expr) → Expr → Expr
+  | [], b => b
+  | (x, d) :: r, b => .seq (.assign x d) (defaultsPrefix r b)
+
+/-- 引数 `n` 個で、既定引数を使って呼べるか（必須の引数の数以上で、全部の引数の数より少ない。ちょうどの数は別に扱う）。 -/
+def MethodDef.optOk (m : MethodDef) (n : Nat) : Bool :=
+  decide (m.params.length - m.defaults.length ≤ n) && decide (n < m.params.length)
+
+/-- 引数 `n` 個で呼ぶときのメソッド: 省略した引数に、既定値の式を左から順に代入してから、もとの本体を実行する。 -/
+def MethodDef.withDefaults (m : MethodDef) (n : Nat) : MethodDef :=
+  { m with body := defaultsPrefix ((m.params.drop n).zip (m.defaults.drop (n - (m.params.length - m.defaults.length)))) m.body }
+
 
 /-- ヒープに置くもの（段階4）: インスタンス変数の表を持つオブジェクトか、配列。 -/
 inductive HeapObj where
@@ -1036,6 +1129,32 @@ def liftE (st : St) : Except Error α → Outcome α
   | (.error e, st') => (.error e, st')
 
 /-! ## ヒープ（段階4。docs/decisions/2026-11-30-heap-array-block.md） -/
+
+/-- 例外（`.exc`）で呼び出しやブロックを抜けるときに、状態を `f` で戻す（段階39）。ほかの失敗はそのまま。
+意味論は `rescue` を持つようになったので、例外で抜けた呼び出しのローカル変数を、正常に戻ったときと同じように戻す。 -/
+def excFix (f : St → St) : Error → St → St
+  | .exc _ _, s => f s
+  | _, s => s
+
+@[simp] theorem excFix_exc (f : St → St) (c m : String) (s : St) : excFix f (.exc c m) s = f s := rfl
+@[simp] theorem excFix_outOfFuel (f : St → St) (s : St) : excFix f .outOfFuel s = s := rfl
+@[simp] theorem excFix_outOfModel (f : St → St) (m : String) (s : St) : excFix f (.outOfModel m) s = s := rfl
+@[simp] theorem excFix_next (f : St → St) (v : Value) (s : St) : excFix f (.next v) s = s := rfl
+@[simp] theorem excFix_brk (f : St → St) (v : Value) (s : St) : excFix f (.brk v) s = s := rfl
+@[simp] theorem excFix_brkOut (f : St → St) (d : Nat) (v : Value) (s : St) : excFix f (.brkOut d v) s = s := rfl
+@[simp] theorem excFix_ret (f : St → St) (v : Value) (s : St) : excFix f (.ret v) s = s := rfl
+@[simp] theorem excFix_retOut (f : St → St) (d : Nat) (v : Value) (s : St) : excFix f (.retOut d v) s = s := rfl
+@[simp] theorem excFix_brkProc (f : St → St) (a : Nat) (v : Value) (s : St) : excFix f (.brkProc a v) s = s := rfl
+@[simp] theorem excFix_retProc (f : St → St) (a : Nat) (v : Value) (s : St) : excFix f (.retProc a v) s = s := rfl
+@[simp] theorem excFix_retHome (f : St → St) (k : Nat) (v : Value) (s : St) : excFix f (.retHome k v) s = s := rfl
+
+/-- 結果が例外（`.exc`）なら状態を `f` で戻す（段階39）。 -/
+def excO (f : St → St) : Outcome Value → Outcome Value
+  | (.ok v, s) => (.ok v, s)
+  | (.error e, s) => (.error e, excFix f e s)
+
+@[simp] theorem excO_ok (f : St → St) (v : Value) (s : St) : excO f (.ok v, s) = (.ok v, s) := rfl
+@[simp] theorem excO_error (f : St → St) (e : Error) (s : St) : excO f (.error e, s) = (.error e, excFix f e s) := rfl
 
 /-- 新しい番地にものを置き、その参照を返す。 -/
 def allocO (cls : String) (o : HeapObj) (st : St) : Outcome Value :=
@@ -1137,6 +1256,8 @@ def putsLinesV? (h : Heap) : Nat → List Nat → Value → Option (List String)
       | some xs => (xs.mapM (putsLinesV? h fuel (a :: stk))).map List.flatten
       | none => none
     | .ref "Hash" _ => (inspectTop? h v).map (fun t => [t])
+    -- 段階39: 例外のオブジェクトは `to_s`（メッセージ）を1行
+    | .exc _ m => some [(Value.str m).putsLine]
     | v => if v.isObj then none else some [v.putsLine]
 
 /-- `puts v` の行（段階21）。 -/
@@ -1148,6 +1269,8 @@ def putsLinesTop? (h : Heap) (v : Value) : Option (List String) :=
 def objToS? (h : Heap) : Value → Option String
   | .ref "Hash" a => inspectTop? h (.ref "Hash" a)
   | .ref "Array" a => inspectTop? h (.ref "Array" a)
+  -- 段階39: 例外のオブジェクトの `to_s` はメッセージ
+  | .exc _ m => some m
   | _ => none
 
 /-- `ary.count(x)`（段階19）: 要素 `e` ごとに `e == x` を左から評価し、真の数を数える（CRuby の `rb_ary_count` は `rb_equal(e, x)`）。
@@ -1546,6 +1669,9 @@ def Expr.hasRet : Expr → Bool
   | .sendProc r _ args pe => r.hasRet || Expr.hasRetList args || pe.hasRet
   | .caseWhen sub _ bodies => sub.hasRet || Expr.hasRetList bodies
   | .ret _ => true
+  | .isA e _ | .raiseC _ e | .raiseV e => e.hasRet
+  | .rescue b _ hs => b.hasRet || Expr.hasRetList hs
+  | .ensure b e => b.hasRet || e.hasRet
 
 def Expr.hasRetList : List Expr → Bool
   | [] => false
@@ -1570,6 +1696,9 @@ def Expr.hasProcRet : Expr → Bool
   | .callProc _ args pe => Expr.hasProcRetList args || pe.hasProcRet
   | .sendProc r _ args pe => r.hasProcRet || Expr.hasProcRetList args || pe.hasProcRet
   | .caseWhen sub _ bodies => sub.hasProcRet || Expr.hasProcRetList bodies
+  | .isA e _ | .raiseC _ e | .raiseV e => e.hasProcRet
+  | .rescue b _ hs => b.hasProcRet || Expr.hasProcRetList hs
+  | .ensure b e => b.hasProcRet || e.hasProcRet
 
 def Expr.hasProcRetList : List Expr → Bool
   | [] => false
@@ -1618,6 +1747,12 @@ def invokeBlockO (mode : IntMode) (ms : Methods) (run : MethodDef → St → Out
       match withHomeO m.body.hasProcRet ((blockMarker, .bool true) :: m.params.zip vs) st (fun s => catchRetO (run m s)) with
       | (.ok v, st2) => (.ok v, { st2 with env := st.env })
       | (.error e, st2) => (.error e, st2)
+    else if m.optOk vs.length then
+      -- 段階39: 既定引数
+      match withHomeO (m.withDefaults vs.length).body.hasProcRet ((blockMarker, .bool true) :: m.params.zip vs) st
+          (fun s => catchRetO (run (m.withDefaults vs.length) s)) with
+      | (.ok v, st2) => (.ok v, { st2 with env := st.env })
+      | (.error e, st2) => (.error e, st2)
     else
       (.error (arityError m vs), st)
 
@@ -1657,10 +1792,11 @@ def invokeProcO (mode : IntMode) (run : MethodDef → St → Outcome Value) (vs 
       if lam && ps.length != ws.length then (.error (procArityError ps ws), st)
       else if mode = .spinel ∧ body.hasProcRet = true then (.error nestedProcRetSpinel, st)
       else
-        handleO (withHomeO (lam && body.hasProcRet) (bindParams env ps (if lam then ws else yieldArgs ps ws st.heap)) st
+        excO (fun s => { s with env := st.env, frames := st.frames })
+          (handleO (withHomeO (lam && body.hasProcRet) (bindParams env ps (if lam then ws else yieldArgs ps ws st.heap)) st
             (fun s => (if lam then catchRetO else retToO (procRetErr env a)) (run { name := procCallName, params := ps, body } s)))
           (fun v s => (.ok v, { s with env := st.env, frames := st.frames }))
-          (fun v s => if lam then (.ok v, { s with env := st.env, frames := st.frames }) else (.error (.brkProc a v), s))
+          (fun v s => if lam then (.ok v, { s with env := st.env, frames := st.frames }) else (.error (.brkProc a v), s)))
     | _ => (.error danglingError, st)
   | _ => (.error danglingError, st)
 
@@ -1682,7 +1818,13 @@ def invokeProcArgO (mode : IntMode) (ms : Methods) (run : MethodDef → St → O
         if m.params.length = ws.length then
           match withHomeO m.body.hasProcRet ((b, pv) :: m.params.zip ws) st (fun s => catchRetO (run m s)) with
           | (.ok v, st2) => (.ok v, { st2 with env := st.env, frames := st.frames })
-          | (.error e, st2) => (.error e, st2)
+          | (.error e, st2) => (.error e, excFix (fun s => { s with env := st.env, frames := st.frames }) e st2)
+        else if m.optOk ws.length then
+          -- 段階39: 既定引数
+          match withHomeO (m.withDefaults ws.length).body.hasProcRet ((b, pv) :: m.params.zip ws) st
+              (fun s => catchRetO (run (m.withDefaults ws.length) s)) with
+          | (.ok v, st2) => (.ok v, { st2 with env := st.env, frames := st.frames })
+          | (.error e, st2) => (.error e, excFix (fun s => { s with env := st.env, frames := st.frames }) e st2)
         else (.error (arityError m ws), st)
       else (.error (.outOfModel "passing a non-Proc value with &"), st)
     | none => (.error (.outOfModel "passing a Proc with & to a method without a &block parameter"), st)
@@ -1731,7 +1873,13 @@ def invokeO (mode : IntMode) (ms : Methods) (run : MethodDef → St → Outcome 
     if m.params.length = vs.length then
       match withHomeO m.body.hasProcRet (m.params.zip vs) st (fun s => catchRetO (run m s)) with
       | (.ok v, st2) => (.ok v, { st2 with env := st.env, frames := st.frames })
-      | (.error e, st2) => (.error e, st2)
+      | (.error e, st2) => (.error e, excFix (fun s => { s with env := st.env, frames := st.frames }) e st2)
+    else if m.optOk vs.length then
+      -- 段階39: 既定引数。省略した引数は、本体の前で既定値の式を評価して代入する（`MethodDef.withDefaults`）
+      match withHomeO (m.withDefaults vs.length).body.hasProcRet (m.params.zip vs) st
+          (fun s => catchRetO (run (m.withDefaults vs.length) s)) with
+      | (.ok v, st2) => (.ok v, { st2 with env := st.env, frames := st.frames })
+      | (.error e, st2) => (.error e, excFix (fun s => { s with env := st.env, frames := st.frames }) e st2)
     else
       (.error (arityError m vs), st)
 
@@ -1854,9 +2002,10 @@ def pO (vs : List Value) (st : St) : Outcome Value :=
 本体の `next v` は値 v で本体を終え、`break v` は変数を戻してから外（`blockSendO`）に伝える（段階7）。 -/
 def blockO (ps ls : List String) (run : St → Outcome Value) (ws : List Value) (st : St) : Outcome Value :=
   if ps.length ≤ 1 ∧ ws.length ≤ 1 ∨ ps.length = 2 ∧ ws.length = 2 then
-    handleO (run { st with env := bindParams st.env ps ws })
-      (fun v st' => (.ok v, { st' with env := restoreVars st.env ls st'.env }))
-      (fun v st' => (.error (.brk v), { st' with env := restoreVars st.env ls st'.env }))
+    excO (fun st' => { st' with env := restoreVars st.env ls st'.env, frames := st.frames })
+      (handleO (run { st with env := bindParams st.env ps ws })
+        (fun v st' => (.ok v, { st' with env := restoreVars st.env ls st'.env }))
+        (fun v st' => (.error (.brk v), { st' with env := restoreVars st.env ls st'.env })))
   else (.error (.outOfModel "a block with two or more parameters"), st)
 
 /-- 繰り返しでブロックに渡す次の値（`i` 回目）。なければ繰り返しを終える。 -/
@@ -2202,9 +2351,13 @@ def yieldBlkO (ps ls : List String) (run : St → Outcome Value) (ws : List Valu
   match st.frames with
   | [] => (.error danglingError, st)
   | E :: F =>
-    handleO (retToO (.retOut F.length) (run { st with env := bindParams E ps (yieldArgs ps ws st.heap), frames := F }))
-      (fun v s => (.ok v, { s with env := st.env, frames := restoreVars E ls s.env :: s.frames }))
-      (fun v s => (.error (.brkOut F.length v), { s with env := st.env, frames := restoreVars E ls s.env :: s.frames }))
+    excO (fun s => { s with env := st.env, frames := restoreVars E ls s.env :: F })
+      (handleO (retToO (.retOut F.length) (run { st with env := bindParams E ps (yieldArgs ps ws st.heap), frames := F }))
+        (fun v s => (.ok v, { s with env := st.env, frames := restoreVars E ls s.env :: s.frames }))
+        (fun v s => (.error (.brkOut F.length v), { s with env := st.env, frames := restoreVars E ls s.env :: s.frames })))
+
+/-- 積んだ呼び出し元の変数を戻した状態（段階39。例外で抜けたとき）。`frames` は呼び出す前のものに戻す。 -/
+def popFrameSt (st s : St) : St := { s with env := s.frames.headD st.env, frames := st.frames }
 
 /-- ブロックを渡した呼び出しから値 `v` で戻る: 積んだ（ブロックが書き換えたかもしれない）呼び出し元の変数を戻す。 -/
 def popFrameO (v : Value) (s : St) : Outcome Value :=
@@ -2221,7 +2374,8 @@ def callBlockO (inv : St → Outcome Value) (st : St) : Outcome Value :=
   | (.ok v, s) => popFrameO v s
   | (.error (.brkOut d v), s) => if d = st.frames.length then popFrameO v s else (.error (.brkOut d v), s)
   | (.error (.retOut d v), s) => if d = st.frames.length then (.error (.ret v), s) else (.error (.retOut d v), s)
-  | (.error e, s) => (.error e, s)
+  -- 段階39: 例外で抜けたら、積んだ呼び出し元の変数を戻す（ブロックを渡したメソッドのローカル変数は `invokeBlockO` では戻さず、ここで戻す）
+  | (.error e, s) => (.error e, excFix (popFrameSt st) e s)
 
 /-- ブロックつきの呼び出し `v.f(vs) { ... }`。ユーザー定義のクラスのオブジェクトなら、ブロックを渡してメソッド `C#f` を呼ぶ
 （`inv`。レシーバを1つ目の引数にする）。それ以外（配列・整数など）は組み込みのメソッド（`blockSendO`）。 -/
@@ -2350,6 +2504,71 @@ def masgnLoop : List MTarget → List Value → St → Outcome Value
 /-- 多重代入 `ts = vs`（右辺は評価ずみ）。 -/
 def masgnO (ts : List MTarget) (vs : List Value) (st : St) : Outcome Value :=
   masgnLoop ts (masgnVals st.heap vs) st
+
+/-! ## raise・rescue・ensure（段階39。docs/decisions/2026-12-02-raise-rescue-defaults.md） -/
+
+/-- `raise C, msg`。メッセージが String でなければ意味論の対象外（CRuby は `to_s` を呼ぶが、Spinel との一致を確かめていない）。 -/
+def raiseCE (c : String) : Value → Except Error Value
+  | .str m => .error (.exc c m)
+  | _ => .error (.outOfModel "raise with a message that is not a String")
+
+/-- `raise v`: String なら RuntimeError、例外のオブジェクトならその例外、ほかの値なら TypeError。 -/
+def raiseVE : Value → Except Error Value
+  | .str m => .error (.exc "RuntimeError" m)
+  | .exc c m => .error (.exc c m)
+  | _ => .error (.exc "TypeError" "exception class/object expected")
+
+/-- `rescue` の節が、クラス `c` の例外を捕まえるか（クラスを書かない節は `StandardError`）。 -/
+def RescueArm.catches (c : String) (a : RescueArm) : Bool :=
+  (if a.classes.isEmpty then ["StandardError"] else a.classes).any (fun d => (classAncestors c).contains d)
+
+/-- クラス `c` の例外を捕まえる最初の節の番号と、その節の変数。 -/
+def rescueSelect (c : String) : List RescueArm → Option (Nat × Option MTarget)
+  | [] => none
+  | a :: as => if a.catches c then some (0, a.var) else (rescueSelect c as).map (fun p => (p.1 + 1, p.2))
+
+/-- Spinel モードで `rescue` が整数のオーバーフローの RangeError を捕まえたとき。Spinel は `while` やブロックの中で増える変数を
+Bignum にすることがある（`spinelPromotion`）ので、その RangeError が起きるとは限らない。 -/
+def spinelOverflowRescue : Error :=
+  .outOfModel "rescue of an integer overflow in Spinel mode (Spinel may promote the local to a Bignum)"
+
+/-- `rescue` が LocalJumpError を捕まえる節を持つときに、proc の `break`・`return` が通り抜けようとしたとき。
+受け止める呼び出しがなければ Ruby では `break`・`return` のところで LocalJumpError になるが、意味論はトップレベルで読み替える
+（`topError`）ので、ここでは決めない。 -/
+def ljeRescue : Error := .outOfModel "break or return of a proc through a rescue that catches LocalJumpError"
+
+/-- proc の `break`・`return` が伝わっているところか（受け止められなければ LocalJumpError になりうるもの）。 -/
+def Error.procJump : Error → Bool
+  | .brkProc _ _ | .retHome _ _ => true
+  | _ => false
+
+/-- `begin body rescue ... end` の結果。本体の結果 `x` が例外で、合う節があれば、その節の変数に例外のオブジェクトを入れてから
+節の本体 `k i` を実行する。 -/
+def rescueO (mode : IntMode) (arms : List RescueArm) (x : Outcome Value) (k : Nat → St → Outcome Value) : Outcome Value :=
+  match x with
+  | (.error (.exc c m), s) =>
+    match rescueSelect c arms with
+    | none => (.error (.exc c m), s)
+    | some (i, t) =>
+      if mode = .spinel ∧ c = "RangeError" ∧ m.startsWith "integer overflow" then (.error spinelOverflowRescue, s)
+      else
+        match t with
+        | none => k i s
+        | some t => bindO (mtargetO t (.exc c m) s) (fun _ s' => k i s')
+  | (.error e, s) => if e.procJump && (rescueSelect "LocalJumpError" arms).isSome then (.error ljeRescue, s) else (.error e, s)
+  | (.ok v, s) => (.ok v, s)
+
+/-- fuel 切れと意味論の対象外（`ensure` も実行しない）。 -/
+def Error.stops : Error → Bool
+  | .outOfFuel | .outOfModel _ => true
+  | _ => false
+
+/-- `begin body ensure e end` の結果。本体の結果 `x` のあとで `k`（`e` の評価）を実行し、正常に終われば `x` の結果。
+fuel 切れと意味論の対象外は、そのまま（`e` を実行しない）。 -/
+def ensureO (x : Outcome Value) (k : St → Outcome Value) : Outcome Value :=
+  match x with
+  | (.error e, s) => if e.stops then (.error e, s) else bindO (k s) (fun _ s' => (.error e, s'))
+  | (.ok v, s) => bindO (k s) (fun _ s' => (.ok v, s'))
 
 mutual
 /-- fuel 付きの big-step 評価器。fuel が尽きたら `Error.outOfFuel`。
@@ -2538,6 +2757,22 @@ def eval (mode : IntMode) (ms : Methods) : Nat → Expr → St → (blk : Option
     match evalArgs mode ms fuel rhs st blk with
     | (.ok vs, st1) => masgnO ts vs st1
     | (.error e, st1) => (.error e, st1)
+  | fuel + 1, .isA e c, st, blk =>
+    match eval mode ms fuel e st blk with
+    | (.ok v, st1) => (.ok (.bool (isAV v c)), st1)
+    | r => r
+  | fuel + 1, .raiseC c e, st, blk =>
+    match eval mode ms fuel e st blk with
+    | (.ok v, st1) => liftE st1 (raiseCE c v)
+    | r => r
+  | fuel + 1, .raiseV e, st, blk =>
+    match eval mode ms fuel e st blk with
+    | (.ok v, st1) => liftE st1 (raiseVE v)
+    | r => r
+  | fuel + 1, .rescue body arms handlers, st, blk =>
+    rescueO mode arms (eval mode ms fuel body st blk) (fun i s => eval mode ms fuel (pickBody handlers i) s blk)
+  | fuel + 1, .ensure body e, st, blk =>
+    ensureO (eval mode ms fuel body st blk) (fun s => eval mode ms fuel e s blk)
 
 /-- 引数を左から順に評価する。 -/
 def evalArgs (mode : IntMode) (ms : Methods) : Nat → List Expr → St → (blk : Option Blk := none) → Outcome (List Value)
@@ -2634,6 +2869,10 @@ def Expr.hasIvarSet : Expr → Bool
   | .sym _ | .const _ => false
   | .constSet _ e => e.hasIvarSet
   | .masgn ts args => ts.any (fun t => match t with | .ivar _ => true | _ => false) || Expr.hasIvarSetList args
+  | .isA e _ | .raiseC _ e | .raiseV e => e.hasIvarSet
+  | .rescue b arms hs =>
+    b.hasIvarSet || arms.any (fun a => match a.var with | some (.ivar _) => true | _ => false) || Expr.hasIvarSetList hs
+  | .ensure b e => b.hasIvarSet || e.hasIvarSet
 
 def Expr.hasIvarSetList : List Expr → Bool
   | [] => false
@@ -2711,6 +2950,9 @@ def Expr.hasWhile : Expr → Bool
   | .sym _ | .const _ => false
   | .constSet _ e => e.hasWhile
   | .masgn _ args => Expr.hasWhileList args
+  | .isA e _ | .raiseC _ e | .raiseV e => e.hasWhile
+  | .rescue b _ hs => b.hasWhile || Expr.hasWhileList hs
+  | .ensure b e => b.hasWhile || e.hasWhile
 
 def Expr.hasWhileList : List Expr → Bool
   | [] => false

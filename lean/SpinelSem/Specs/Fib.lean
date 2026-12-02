@@ -127,8 +127,8 @@ theorem fib_call_overflow (d : Nat) (h2 : ((93 + d : Nat) : Int) ≤ int64Max) (
       rw [fibSpec_92] at this ⊢
       have h93 : fibSpec 93 = 12200160415121876738 := by rw [fibSpec_93]
       omega
-    refine ⟨{ st with env := [("n", .int ((93 + 0 : Nat) : Int))] },
-      table_call_error (m := Fib.fib) rfl rfl ?_, rfl⟩
+    refine ⟨_, table_call_error (m := Fib.fib) (e := .exc "RangeError" s!"integer overflow in {"+"}")
+      (st2 := { st with env := [("n", .int ((93 + 0 : Nat) : Int))] }) rfl rfl ?_, rfl⟩
     rw [hbase]
     simp only [Fib.Code.fib, hp, RubyM.bind_run, var_run, Env.lookup, List.zip, List.zipWith, List.lookup,
       beq_self_eq_true, bindO_ok, lit_run (hfs 2 (by omega) (by omega)), lit_run (hfs 1 (by omega) (by omega)),
@@ -141,7 +141,8 @@ theorem fib_call_overflow (d : Nat) (h2 : ((93 + d : Nat) : Int) ≤ int64Max) (
     rfl
   · have e1 : ((93 + (d + 1) : Nat) : Int) - 1 = ((93 + d : Nat) : Int) := by omega
     obtain ⟨st', hst', hout⟩ := ih (by omega) k (by omega) { st with env := [("n", .int ((93 + (d + 1) : Nat) : Int))] }
-    refine ⟨st', table_call_error (m := Fib.fib) rfl rfl ?_, hout⟩
+    refine ⟨_, table_call_error (m := Fib.fib) (e := .exc "RangeError" s!"integer overflow in {"+"}") (st2 := st')
+      rfl rfl ?_, by simpa using hout⟩
     rw [hbase]
     simp only [Fib.Code.fib, hp, RubyM.bind_run, var_run, Env.lookup, List.zip, List.zipWith, List.lookup,
       beq_self_eq_true, bindO_ok, lit_run (hfs 2 (by omega) (by omega)), lit_run (hfs 1 (by omega) (by omega)),
