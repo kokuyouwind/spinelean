@@ -37,6 +37,8 @@ import SpinelSem.Specs.ShowTable
 import SpinelSem.Specs.PTrace
 import SpinelSem.Specs.WordTools
 import SpinelSem.Specs.BlockTools
+import SpinelSem.Specs.IntBase
+import SpinelSem.WhileBreakLemmas
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -1036,3 +1038,27 @@ import SpinelSem.Specs.BlockTools
 #print axioms SpinelSem.le_sliceLen_mul
 #print axioms SpinelSem.sliceAt_join
 #print axioms SpinelSem.sliceAt_length
+#print axioms SpinelSem.Specs.IntBase.program_output
+#print axioms SpinelSem.whileLoop_of_inv_brk
+#print axioms SpinelSem.whileM_inv_brk_eq
+#print axioms SpinelSem.Specs.IntBase.digitValue_digitChar
+#print axioms SpinelSem.Specs.IntBase.readB_natToS
+#print axioms SpinelSem.Specs.IntBase.natToS_head
+#print axioms SpinelSem.Specs.IntBase.natToS_digits
+#print axioms SpinelSem.Specs.IntBase.strToIB_intToS
+#print axioms SpinelSem.Specs.IntBase.natToS_length_pow
+#print axioms SpinelSem.Specs.IntBase.digit_char_call
+#print axioms SpinelSem.Specs.IntBase.digit_value_call
+#print axioms SpinelSem.Specs.IntBase.nat_to_s_call
+#print axioms SpinelSem.Specs.IntBase.int_to_s_call
+#print axioms SpinelSem.Specs.IntBase.space_call
+#print axioms SpinelSem.Specs.IntBase.skip_spaces_call
+#print axioms SpinelSem.Specs.IntBase.read_digits_call
+#print axioms SpinelSem.Specs.IntBase.str_to_i_call
+#print axioms SpinelSem.Specs.IntBase.roundtrip_call
+#print axioms SpinelSem.Specs.IntBase.roundtrip_rb
+#print axioms SpinelSem.Specs.IntBase.int_to_s_rb
+#print axioms SpinelSem.Specs.IntBase.str_to_i_rb
+#print axioms SpinelSem.Specs.IntBase.readB_ten
+#print axioms SpinelSem.Specs.IntBase.readVal_ten
+#print axioms SpinelSem.Specs.IntBase.strToIB_ten

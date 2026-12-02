@@ -36,7 +36,7 @@ Claude Doc「証明する価値のある Ruby の土台（裏とり）」にあ�
 | 題材 | 出どころ | 証明したい性質 | 難しさ |
 | --- | --- | --- | --- |
 | `Integer#times` の裏づけ | CRuby 4.0.4 `numeric.rb`（`while` と `yield` で書かれた本物の定義） | 意味論が Lean で直接定めた `times` は、この Ruby の定義を評価した結果とどんなブロックでも一致する（break・next・例外・出力を含む）。系として「ブロックが受け手の変数を変えても回数は最初の値」 | 中（約 250 行） |
-| `Integer#to_s(base)` と `String#to_i(base)` | Spinel では C（`lib/sp_cold.c`・`lib/sp_core.c`）。Ruby で書き直す | `to_s` の結果は base の数字だけで先頭に 0 がない。`to_i(to_s(n, b), b) = n` | 中（約 400 行） |
+| `Integer#to_s(base)` と `String#to_i(base)` | Spinel では C（`lib/sp_cold.c`・`lib/sp_core.c`）。Ruby で書き直す | `to_s` の結果は base の数字だけで先頭に 0 がない。`to_i(to_s(n, b), b) = n` | 中（約 400 行）。**済み**（2026-12-02。`tests/programs/int_base.rb`・`Specs/IntBase.lean`、実際は約 800 行。docs/decisions/2026-12-02-int-base-demo.md） |
 | 暦の計算 | Spinel `packages/date/date/core.rb`（ruby/date の pure Ruby 版、Feature #21264） | 通日 → 年月日 → 通日、有効な年月日 → 通日 → 年月日がもとに戻る（グレゴリオ暦の範囲） | 中〜高（約 400〜600 行。omega 1回では通らず、400 年・100 年・4 年・月の段ごとの補題が要る） |
 | Enumerator の helper | Spinel `builtins/enumerator.rb` の 8 個 | `__enumw_map(a)` は `a.map` と同じ、など | 低（1個 50 行前後） |
 
