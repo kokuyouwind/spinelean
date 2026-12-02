@@ -55,6 +55,7 @@ partial def Expr.toRuby : Expr → String
   | .call f args => s!"{f}({", ".intercalate (args.map Expr.toRuby)})"
   | .puts args => s!"puts({", ".intercalate (args.map Expr.toRuby)})"
   | .pOut args => s!"p({", ".intercalate (args.map Expr.toRuby)})"
+  | .printOut args => s!"print({", ".intercalate (args.map Expr.toRuby)})"
   | .whileLoop c b => s!"(while {c.toRuby} do {b.toRuby} end)"
   | .doWhile b c => s!"(begin; {b.toRuby}; end while {c.toRuby})"
   | .str s => s!"\"{rubyStrBody s}\""

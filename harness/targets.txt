@@ -56,3 +56,4 @@ tests/programs/word_stats.rb WordStats
 tests/programs/vote_tally.rb VoteTally
 tests/programs/score_pairs.rb ScorePairs
 tests/programs/run_ranges.rb RunRanges
+tests/programs/format_print.rb FormatPrint

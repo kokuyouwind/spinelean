@@ -1,8 +1,8 @@
 # make check = すべての検査（ローカル実行が基本。GitHub Actions には依存しない）
 CRUBY ?= $(shell command -v ruby)
 
-.PHONY: check float-step-check int-base-check int-times-check date-jd-check reports-check lean proofs ruby-lean ruby-lean-update harness gen-check float-check fuzz-smoke tla-smoke balas-smoke
-check: lean proofs ruby-lean harness gen-check float-check float-step-check fuzz-smoke balas-smoke int-base-check int-times-check date-jd-check tla-smoke reports-check
+.PHONY: check format-check float-step-check int-base-check int-times-check date-jd-check reports-check lean proofs ruby-lean ruby-lean-update harness gen-check float-check fuzz-smoke tla-smoke balas-smoke
+check: lean proofs ruby-lean harness gen-check float-check float-step-check format-check fuzz-smoke balas-smoke int-base-check int-times-check date-jd-check tla-smoke reports-check
 	@echo "make check: all ok"
 
 lean:
@@ -30,6 +30,10 @@ gen-check: lean
 # Float の差分テスト（ランダムな倍精度の値と演算。固定シードの軽い版。docs/decisions/2026-11-30-float.md）
 float-check: lean
 	$(CRUBY) harness/float_check.rb --seed 1 --lines 400 --files 3
+
+# format・String#%・print の差分テスト（ランダムな書式と値。固定シードの軽い版。段階49。docs/decisions/2026-12-03-format-print.md）
+format-check: lean
+	$(CRUBY) harness/format_check.rb --seed 1 --lines 300 --files 2
 
 # 実証「to_s と to_i の往復」（tests/programs/int_base.rb）の差分テスト（固定シードの軽い版）。
 # CRuby・Spinel・意味論の一致と、CRuby・Spinel で組み込みの to_s(base)・to_i(base) との一致（docs/decisions/2026-12-02-int-base-demo.md）

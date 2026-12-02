@@ -501,6 +501,11 @@ theorem eval_pOut (args : List Expr) :
       bindO (evalArgs mode ms F args st bk) (fun vs st1 => pM vs { mode, fuel := 0 } st1) := by
   simp only [eval]; rcases evalArgs mode ms F args st bk with ⟨_ | _, _⟩ <;> rfl
 
+theorem eval_printOut (args : List Expr) :
+    eval mode ms (F + 1) (.printOut args) st bk =
+      bindO (evalArgs mode ms F args st bk) (fun vs st1 => printM vs { mode, fuel := 0 } st1) := by
+  simp only [eval]; rcases evalArgs mode ms F args st bk with ⟨_ | _, _⟩ <;> rfl
+
 theorem eval_while (c b : Expr) :
     eval mode ms (F + 1) (.whileLoop c b) st bk =
       bindO (eval mode ms F c st bk) (fun vc st1 =>
@@ -2116,6 +2121,9 @@ theorem eval_succ : ∀ F,
       | constSet x e =>
         rw [eval_constSet] at h ⊢; rw [eval_constSet]
         exact bindO_congr (ih e st b b' hb) (fun _ _ _ _ => rfl) h
+      | printOut args =>
+        rw [eval_printOut] at h ⊢; rw [eval_printOut]
+        exact bindO_congr (iha args st b b' hb) (fun _ _ _ _ => rfl) h
       | whileLoop c y =>
         rw [eval_while] at h ⊢; rw [eval_while]
         refine bindO_congr (ih c st b b' hb) (fun vc s1 _ hk => ?_) h
@@ -2210,6 +2218,9 @@ theorem denote_puts (args : List Expr) :
     denote call (.puts args) c st = bindO (denoteArgs call args c st) (fun vs st1 => puts vs c st1) := rfl
 theorem denote_pOut (args : List Expr) :
     denote call (.pOut args) c st = bindO (denoteArgs call args c st) (fun vs st1 => pM vs c st1) := rfl
+
+theorem denote_printOut (args : List Expr) :
+    denote call (.printOut args) c st = bindO (denoteArgs call args c st) (fun vs st1 => printM vs c st1) := rfl
 theorem denote_while (cnd b : Expr) :
     denote call (.whileLoop cnd b) c st = whileLoop (denote call cnd) (denote call b) c c.fuel st := rfl
 theorem denote_doWhile (b cnd : Expr) :
@@ -2558,6 +2569,9 @@ theorem denote_of_eval_aux : ∀ F,
       | constSet x e =>
         rw [eval_constSet] at h ⊢; rw [denote_constSet]
         exact bindO_congr (ih e st b bd k j (by omega) (by omega) hb) (fun _ _ _ _ => rfl) h
+      | printOut args =>
+        rw [eval_printOut] at h ⊢; rw [denote_printOut]
+        exact bindO_congr (iha args st b bd k j (by omega) (by omega) hb) (fun _ _ _ _ => rfl) h
       | whileLoop cnd y =>
         rw [denote_while]
         exact hw cnd y st b bd k j j hk hj hj hb h
@@ -2881,6 +2895,11 @@ theorem eval_of_denote_open
     refine Eventually.shift ?_
     simp only [eval_constSet]
     exact bindO_eventually (eval_of_denote_open hcall e bd _ hB.shift st) (fun _ _ _ _ => Eventually.of fun _ => rfl) h
+  | .printOut args, bd, B, hB, st, h => by
+    rw [denote_printOut] at h ⊢
+    refine Eventually.shift ?_
+    simp only [eval_printOut]
+    exact bindO_eventually (eval_of_denote_openArgs hcall args bd _ hB.shift st) (fun _ _ _ _ => Eventually.of fun _ => rfl) h
   | .whileLoop cnd y, bd, B, hB, st, h => by
     rw [denote_while] at h ⊢
     exact eval_of_whileLoop (eval_of_denote_open hcall cnd bd) (eval_of_denote_open hcall y bd) j B hB st h

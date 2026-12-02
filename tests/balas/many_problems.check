@@ -11,8 +11,8 @@ balas: tests/balas/many_problems.rb は BalasRuby の外です（5 か所）
   25 行目: 組み込みメソッド `shift` は BalasRuby にありません
       25 | puts xs.shift.even?
          → 先頭から取り出すのはまだありません。添字を進める変数と `xs[i]` で書けます
-  27 行目: Kernel のメソッド `print` は BalasRuby にありません（出力は `puts` と `p`）
-      27 | [1, 2].each_with_object([]) { |x, acc| print x }
-         → `puts` を使ってください（print は $, に依存するのでまだありません）
+  27 行目: Kernel のメソッド `rand` は BalasRuby にありません（出力は `puts`・`p`・`print`・`printf`）
+      27 | [1, 2].each_with_object([]) { |x, acc| rand(x) }
+         → 乱数はまだありません（出力が決まらないので定理にできません）
   BalasRuby で書けるものと書き換え方は docs/balas-getting-started.md（入門）と「Ruby の文法と Lean での意味」の対応表を見てください
 exit=1

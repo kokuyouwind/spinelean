@@ -457,12 +457,12 @@ theorem denoteTop_calls_heap (mode : IntMode) (ms : Methods) (k : Nat) :
           table ms k fx.1 (fx.2.map Value.int) { mode := mode, fuel := k } st = (.ok v, { st with heap := h }))
         calls vs →
       ∃ h : Heap, denoteTop k ms (calls.map fun fx => .expr (.puts [.call fx.1 (fx.2.map Expr.int)])) { mode := mode, fuel := k } st =
-        (.ok (), { st with out := (vs.map Value.putsLine).reverse ++ st.out, heap := h })
+        (.ok (), { st with out := (vs.map (Value.putsLine · ++ "\n")).reverse ++ st.out, heap := h })
   | [], [], st, _, _, .nil => ⟨st.heap, by simp [denoteTop]⟩
   | fx :: calls, v :: vs, st, hl, ho, .cons hv hr => by
     obtain ⟨h1, hv1⟩ := hv st
     obtain ⟨h2, ih⟩ := denoteTop_calls_heap mode ms k calls vs
-      { st with heap := h1, out := [v.putsLine] ++ st.out }
+      { st with heap := h1, out := [v.putsLine ++ "\n"] ++ st.out }
       (fun gx hg => hl gx (by simp [hg])) (fun w hw => ho w (by simp [hw])) hr
     refine ⟨h2, ?_⟩
     simp only [List.map_cons, denoteTop_expr, denote_puts, denoteArgs_cons, denote_call,
@@ -489,8 +489,6 @@ theorem callsProgram_correct_heap (mode : IntMode) (ds : List MethodDef) (calls 
   rw [runDenote_eq, callsProgram, denoteTop_defs, List.append_nil, hd]
   simp only [toRunResult, RunResult.adjust, expectedLines, St.stdout, List.reverse_reverse, Option.bind_none, ite_self,
     List.append_nil, Option.map_none]
-  rw [List.map_map]
-  rfl
 
 /-- **date_jd.rb の `jd_roundtrip(jd)` は jd を出力する**（通日 → 年月日 → 通日。CRuby モードではどんな整数 jd でも、
 Spinel モードでは |jd| ≤ 10^15）。 -/

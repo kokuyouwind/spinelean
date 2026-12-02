@@ -1577,6 +1577,24 @@ module SpinelAst
       # ファイルの中で定義していないメソッドをレシーバなしで呼ぶ形は読まない（段階33）。意味論はこれを NoMethodError にするが、
       # CRuby では Kernel のメソッド（format・rand・print など）が動き、引数も括弧もない `foo` は NameError になり、
       # Spinel はコンパイルを断る。どれも意味論と食い違うので、BalasRuby では呼ぶメソッドをファイルの中で定義する
+      # `print`・`format`・`sprintf`・`printf`（段階49。docs/decisions/2026-12-03-format-print.md）。同じ名前のメソッドを
+      # ファイルの中で定義していれば、Ruby と同じくそちらを呼ぶ（トップレベルの def は Object の private メソッドで、Kernel より先に見つかる）
+      unless @top_methods.include?(name)
+        case name
+        when "print"
+          # 引数なしの print は $_ を出す。BalasRuby では読まない
+          raise Unsupported, "print without arguments (#{loc(node)})" if args.empty?
+          return { t: "print", args: args }
+        when "format", "sprintf"
+          raise Unsupported, "#{name} without arguments (#{loc(node)})" if args.empty?
+          # format(fmt, a, ...) は fmt.%format(a, ...)。評価の順（fmt、a、...）は同じ
+          return { t: "send", recv: args[0], name: "%format", args: args[1..] }
+        when "printf"
+          raise Unsupported, "printf without arguments (#{loc(node)})" if args.empty?
+          # printf(fmt, a, ...) は print(format(fmt, a, ...))（printf の値も nil）
+          return { t: "print", args: [{ t: "send", recv: args[0], name: "%format", args: args[1..] }] }
+        end
+      end
       unless @top_methods.include?(name)
         kind = Object.private_method_defined?(name) || Object.method_defined?(name) ? "Kernel method" : "undefined method"
         raise Unsupported, "#{kind} #{name} without a receiver (#{loc(node)})"
@@ -1613,6 +1631,12 @@ module SpinelAst
     # `!e`・`not e`（段階10）。BasicObject#! で、BalasRuby のクラスは再定義できない
     if name == "!" && args.empty?
       return { t: "not", arg: recv }
+    end
+    # 段階49: 文字列リテラル % 配列リテラル（`"%d-%d" % [a, b]`）は format(fmt, a, b) と同じ形に読む。
+    # 左辺が文字列だとわかっているときだけで、配列を作らない点のほかは評価の順も同じ（ほかの `s % x` は二項演算のまま）
+    if name == "%" && args.size == 1 && args[0][:t] == "array" &&
+       (node.receiver.is_a?(Prism::StringNode) || node.receiver.is_a?(Prism::InterpolatedStringNode))
+      return { t: "send", recv: recv, name: "%format", args: args[0][:elems] }
     end
     if BINOPS.include?(name) && args.size == 1
       # 段階43: Comparable を include するクラスがあるプログラムでは、比較の演算子を左辺のメソッドの呼び出しとして読む

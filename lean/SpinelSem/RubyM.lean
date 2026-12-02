@@ -125,6 +125,9 @@ def puts (vs : List Value) : RubyM Value := fun _ st => putsO vs st
 /-- `p(v1, ...)`（段階29）。それぞれの `inspect` を1行ずつ出し、引数なしなら nil、1つならその値、2つ以上なら配列を返す。 -/
 def pM (vs : List Value) : RubyM Value := fun _ st => pO vs st
 
+/-- `print(v1, ...)`（段階49）。それぞれの `to_s` を改行なしで続けて出し、nil を返す。 -/
+def printM (vs : List Value) : RubyM Value := fun _ st => printO vs st
+
 /-- 文字列リテラル（ASCII でなければ意味論の対象外）。段階2 -/
 def strLit (s : String) : RubyM Value := fun _ st => liftE st (evalStr s)
 
@@ -321,6 +324,7 @@ def denote (call : Callee) : Expr → RubyM Value
   | .call f args => do call f (← denoteArgs call args)
   | .puts args => do puts (← denoteArgs call args)
   | .pOut args => do pM (← denoteArgs call args)
+  | .printOut args => do printM (← denoteArgs call args)
   | .whileLoop c b => whileM (denote call c) (denote call b)
   | .doWhile b c => doWhileM (denote call b) (denote call c)
   | .str s => strLit s

@@ -21,6 +21,7 @@ import SpinelSem.RubyMLemmas
 import SpinelSem.SimpAttr
 import SpinelSem.StringLemmas
 import SpinelSem.FloatOps
+import SpinelSem.FormatOps
 import SpinelSem.FloatLemmas
 import SpinelSem.ReturnLemmas
 import SpinelSem.FloorCeilLemmas
@@ -28,6 +29,7 @@ import SpinelSem.BlockReturnLemmas
 import SpinelSem.DoWhileLemmas
 import SpinelSem.ProcReturnLemmas
 import SpinelSem.PLemmas
+import SpinelSem.FormatLemmas
 import SpinelSem.BuiltinLemmas
 import SpinelSem.BlockBuiltinLemmas
 import SpinelSem.SymConstLemmas

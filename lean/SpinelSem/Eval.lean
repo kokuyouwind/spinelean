@@ -1,5 +1,6 @@
 import SpinelSem.Syntax
 import SpinelSem.FloatOps
+import SpinelSem.FormatOps
 
 namespace SpinelSem
 
@@ -137,7 +138,7 @@ def Value.toS : Value → String
   | .exc _ m => m
 
 /-- `puts` が1行として出す文字列。Ruby の `puts` は、文字列が改行で終わっていれば改行を足さないので、
-最後の改行を落としておく（`St.stdout` が行ごとに改行を足す）。 -/
+最後の改行を落としておく（`putsO` が行ごとに改行を足す）。 -/
 def Value.putsLine : Value → String
   | .str s => if s.toList.getLast? = some '\n' then String.ofList s.toList.dropLast else s
   | v => v.toS
@@ -501,6 +502,61 @@ def isAscii (s : String) : Bool := s.toList.all (·.toNat < 128)
 def evalStr (s : String) : Except Error Value :=
   if isAscii s then .ok (.str s) else .error (.outOfModel "non-ASCII string literal")
 
+/-! ## `format`・`String#%`（段階49。docs/decisions/2026-12-03-format-print.md） -/
+
+/-- 整数の指示子に渡す値: Integer はそのまま、Float は 0 の方へ切り捨てる（int64 に収まらないものは意味論の対象外。
+NaN・無限大は FloatDomainError）、nil は TypeError。文字列（CRuby は `Integer(s)` で読む）などは意味論の対象外。 -/
+def fmtIntArg : Value → Except Error Int
+  | .int n => .ok n
+  | .float f =>
+    match floatToIntWith .trunc f with
+    | none => .error (.exc "FloatDomainError" (floatDomainMsg f))
+    | some n => if inInt64 n then .ok n else .error (.outOfModel "format %d of a Float out of the int64 range")
+  | .nil => .error (.exc "TypeError" "can't convert nil into Integer")
+  | v => .error (.outOfModel s!"format %d of {v.className}")
+
+/-- `%f` に渡す値: Float はそのまま、Integer は Float にする、nil は TypeError。ほかは意味論の対象外。 -/
+def fmtFloatArg : Value → Except Error Float.Model
+  | .float f => .ok f
+  | .int n => .ok (intToFloat n)
+  | .nil => .error (.exc "TypeError" "can't convert nil into Float")
+  | v => .error (.outOfModel s!"format %f of {v.className}")
+
+/-- 指示子1つで値を1つ出す。 -/
+def fmtOne (sp : FmtSpec) (v : Value) : Except Error String :=
+  if sp.conv = 's' then
+    if v.isObj then .error (.outOfModel "format %s of an object") else .ok (fmtStr sp v.toS)
+  else if sp.conv = 'f' then
+    match fmtFloatArg v with
+    | .ok f =>
+      match fmtFixed sp f with
+      | some s => .ok s
+      | none => .error (.outOfModel "format %f of Infinity or NaN")
+    | .error e => .error e
+  else
+    match fmtIntArg v with
+    | .ok n =>
+      match fmtInt sp n with
+      | some s => .ok s
+      | none => .error (.outOfModel "format %x/%o/%b of a negative number without a sign flag")
+    | .error e => .error e
+
+/-- 読んだ書式に、引数を左から1つずつ当てはめる。足りなければ ArgumentError、余った引数は使わない（CRuby は `$DEBUG` のときだけ例外）。 -/
+def fmtPieces : List FmtPiece → List Value → Except Error String
+  | [], _ => .ok ""
+  | .lit s :: ps, vs => (fmtPieces ps vs).map (s ++ ·)
+  | .spec _ :: _, [] => .error (.exc "ArgumentError" "too few arguments")
+  | .spec sp :: ps, v :: vs =>
+    match fmtOne sp v with
+    | .ok s => (fmtPieces ps vs).map (s ++ ·)
+    | .error e => .error e
+
+/-- `format(fmt, *args)`（`fmt % [args]` も）。書式の文字列に意味論の外の指示子があれば対象外。 -/
+def formatE (fmt : String) (vs : List Value) : Except Error Value :=
+  match parseFmt fmt with
+  | .ok ps => (fmtPieces ps vs).map .str
+  | .error msg => .error (.outOfModel s!"format: {msg}")
+
 /-- 左辺が String の二項演算（`==` / `!=` は `evalBinOp` が先に扱う）。
 `+` は連結、右辺が String でなければ TypeError。String にない `-` と `/` は NoMethodError。
 `*`（右辺が Integer）は段階34 で足した。String にあるがまだ入れていない `%`・比較と、`*` の右辺が Integer でないものは意味論の対象外。 -/
@@ -516,6 +572,9 @@ def strBinOp (op : BinOp) (a : String) (w : Value) : Except Error Value :=
     if n < 0 then .error (.exc "ArgumentError" "negative argument")
     else if a.length * n.toNat > 2 ^ 30 then .error (.outOfModel "String#* with a result longer than 2^30 characters")
     else .ok (.str (String.join (List.replicate n.toNat a)))
+  -- 段階49: `fmt % v`（`v` が配列なら要素を引数にする。配列はヒープにあり、ここでは読めないので意味論の対象外。
+  -- 配列のリテラルを右辺に書いた形は `harness/ast.rb` が `format` と同じ形に読む）
+  | .mod, w => if w.isObj then .error (.outOfModel "String#% with an object argument") else formatE a [w]
   | _, _ => .error (.outOfModel s!"String#{op.name} is not in the semantics")
 
 /-- 両辺が値オブジェクトの `==` / `!=`。Ruby の既定（`BasicObject#==`）は同一性で比べるので、意味論の対象外（段階3）。
@@ -1061,6 +1120,8 @@ def evalSend (mode : IntMode) : Value → String → List Value → Except Error
   -- 段階39（docs/decisions/2026-12-02-raise-rescue-defaults.md）
   | .exc _ m, "message", [] => .ok (.str m)
   | .exc _ m, "to_s", [] => .ok (.str m)
+  -- 段階49: `format(fmt, ...)`（`harness/ast.rb` が `fmt.%format(...)` に読む。`%` を含む名前は Ruby からは呼べない）
+  | .str s, "%format", vs => formatE s vs
   | v, f, vs => .error (.outOfModel s!"{v.className}#{f} with {vs.length} argument(s) is not in the semantics")
 
 abbrev Env := List (String × Value)
@@ -1118,7 +1179,9 @@ def builtinMethodNames : String → List String
       "abs", "chr", "times", "upto", "downto", "succ", "pred"]
   | "Float" => ["initialize", "to_f", "to_s", "to_i", "floor", "ceil", "round", "truncate", "inspect"]
   | "String" => ["initialize", "length", "[]", "to_i", "inspect", "to_s", "ord", "empty?", "include?", "reverse", "upcase",
-      "downcase", "to_sym", "split", "chars", "each_char"]
+      "downcase", "to_sym", "split", "chars", "each_char",
+      -- 段階49: `format(fmt, ...)` を読んだ形（`%` を含む名前は Ruby では定義できない）
+      "%format"]
   | _ => []
 
 /-- 組み込みのクラス `c` の値への呼び出し `v.f` が、組み込みのメソッドか（`false` なら開いたクラスに足したメソッドを探す）。 -/
@@ -1319,7 +1382,8 @@ def isAVH (heap : Heap) (v : Value) (c : String) : Bool :=
 /-- クラス `c` が例外クラスか（組み込みの例外クラスか、それを継承したクラス）。 -/
 def isExcClassH (heap : Heap) (c : String) : Bool := (classAncestorsH heap c).contains "Exception"
 
-/-- 評価の状態: ローカル変数と、これまでの stdout（行の逆順）と、ヒープ（段階4）。 -/
+/-- 評価の状態: ローカル変数と、これまでの stdout（書き出した文字列の逆順。段階49 までは行の逆順で、`St.stdout` が改行を足していた。
+`print` が改行なしで書くので、段階49 から `puts`・`p` は1行ごとに改行つきの文字列を書く）と、ヒープ（段階4）。 -/
 structure St where
   env : Env
   out : List String
@@ -2002,7 +2066,7 @@ def Expr.hasRet : Expr → Bool
   | .assign _ e | .neg e | .ivarSet _ e | .next e | .brk e | .cassign _ e | .notOp e | .constSet _ e => e.hasRet
   | .binop _ a b | .opCall _ a b | .seq a b | .whileLoop a b | .doWhile a b | .andOp a b | .orOp a b | .range a b _ => a.hasRet || b.hasRet
   | .ite c t e => c.hasRet || t.hasRet || e.hasRet
-  | .call _ args | .puts args | .interp args | .new _ args | .arr args | .yield args | .hash args | .pOut args
+  | .call _ args | .puts args | .interp args | .new _ args | .arr args | .yield args | .hash args | .pOut args | .printOut args
   | .masgn _ args => Expr.hasRetList args
   | .send r _ args => r.hasRet || Expr.hasRetList args
   | .sendBlock r _ args _ _ body => r.hasRet || Expr.hasRetList args || body.hasRet
@@ -2032,7 +2096,7 @@ def Expr.hasProcRet : Expr → Bool
   | .binop _ a b | .opCall _ a b | .seq a b | .whileLoop a b | .doWhile a b | .andOp a b | .orOp a b | .range a b _ =>
     a.hasProcRet || b.hasProcRet
   | .ite c t e => c.hasProcRet || t.hasProcRet || e.hasProcRet
-  | .call _ args | .puts args | .interp args | .new _ args | .arr args | .yield args | .hash args | .pOut args
+  | .call _ args | .puts args | .interp args | .new _ args | .arr args | .yield args | .hash args | .pOut args | .printOut args
   | .masgn _ args => Expr.hasProcRetList args
   | .send r _ args => r.hasProcRet || Expr.hasProcRetList args
   | .sendBlock r _ args _ _ body => r.hasProcRet || Expr.hasProcRetList args || body.hasProcRet
@@ -2995,11 +3059,11 @@ theorem dispatchO_str_alloc (mode : IntMode) (inv : String → List Value → St
 def putsO (vs : List Value) (st : St) : Outcome Value :=
   if vs.any Value.isObj then
     match vs.mapM (fun v => if v.isObj then putsLinesTop? st.heap v else some [v.putsLine]) with
-    | some ls => (.ok .nil, { st with out := ls.flatten.reverse ++ st.out })
+    | some ls => (.ok .nil, { st with out := (ls.flatten.map (· ++ "\n")).reverse ++ st.out })
     | none => (.error (.outOfModel "puts of an object (its to_s shows the address)"), st)
   else
     let lines := if vs.isEmpty then [""] else vs.map Value.putsLine
-    (.ok .nil, { st with out := lines.reverse ++ st.out })
+    (.ok .nil, { st with out := (lines.map (· ++ "\n")).reverse ++ st.out })
 
 /-- 式展開。値オブジェクトを埋め込むのは `puts` と同じ理由で意味論の対象外（段階3）。 -/
 def interpO (vs : List Value) (st : St) : Outcome Value :=
@@ -3022,11 +3086,18 @@ def pResultO (vs : List Value) (st : St) : Outcome Value :=
 それらを含む配列・Hash）があれば、何も出さずに意味論の対象外にする。 -/
 def pO (vs : List Value) (st : St) : Outcome Value :=
   match vs.mapM (inspectTop? st.heap) with
-  | some ls => pResultO vs { st with out := ls.reverse ++ st.out }
+  | some ls => pResultO vs { st with out := (ls.map (· ++ "\n")).reverse ++ st.out }
   | none => (.error (.outOfModel "p of a value whose inspect is not in the semantics"), st)
 
+/-- `print(vs)`（段階49。docs/decisions/2026-12-03-format-print.md）。それぞれの `to_s`（式展開と同じ。配列と Hash は `inspect`、
+値オブジェクトなどは意味論の対象外で何も出さない）を、改行を足さずに続けて出す。値は nil。 -/
+def printO (vs : List Value) (st : St) : Outcome Value :=
+  match vs.mapM (fun v => if v.isObj then objToS? st.heap v else some v.toS) with
+  | some ss => (.ok .nil, { st with out := ss.reverse ++ st.out })
+  | none => (.error (.outOfModel "print of an object (its to_s shows the address)"), st)
+
 @[simp] theorem putsO_of_noObj {vs : List Value} (h : vs.any Value.isObj = false) (st : St) :
-    putsO vs st = (.ok .nil, { st with out := (if vs.isEmpty then [""] else vs.map Value.putsLine).reverse ++ st.out }) := by
+    putsO vs st = (.ok .nil, { st with out := ((if vs.isEmpty then [""] else vs.map Value.putsLine).map (· ++ "\n")).reverse ++ st.out }) := by
   simp [putsO, h]
 
 @[simp] theorem interpO_of_noObj {vs : List Value} (h : vs.any Value.isObj = false) (st : St) :
@@ -3754,6 +3825,10 @@ def eval (mode : IntMode) (ms : Methods) : Nat → Expr → St → (blk : Option
     match evalArgs mode ms fuel args st blk with
     | (.ok vs, st1) => pO vs st1
     | (.error e, st1) => (.error e, st1)
+  | fuel + 1, .printOut args, st, blk =>
+    match evalArgs mode ms fuel args st blk with
+    | (.ok vs, st1) => printO vs st1
+    | (.error e, st1) => (.error e, st1)
   | fuel + 1, .whileLoop c b, st, blk =>
     match eval mode ms fuel c st blk with
     | (.ok vc, st1) =>
@@ -3985,7 +4060,7 @@ def Expr.hasIvarSet : Expr → Bool
   | .assign _ e | .neg e => e.hasIvarSet
   | .binop _ a b | .opCall _ a b | .seq a b | .whileLoop a b | .doWhile a b => a.hasIvarSet || b.hasIvarSet
   | .ite c t e => c.hasIvarSet || t.hasIvarSet || e.hasIvarSet
-  | .call _ args | .puts args | .interp args | .new _ args | .arr args | .yield args | .hash args | .pOut args => Expr.hasIvarSetList args
+  | .call _ args | .puts args | .interp args | .new _ args | .arr args | .yield args | .hash args | .pOut args | .printOut args => Expr.hasIvarSetList args
   | .send r _ args => r.hasIvarSet || Expr.hasIvarSetList args
   | .sendBlock r _ args _ _ body => r.hasIvarSet || Expr.hasIvarSetList args || body.hasIvarSet
   | .blockGiven => false
@@ -4025,7 +4100,7 @@ def Expr.yieldsOk : Expr → Bool
   | .binop _ a b | .opCall _ a b | .seq a b | .whileLoop a b | .doWhile a b => a.yieldsOk && b.yieldsOk
   | .ite c t e => c.yieldsOk && t.yieldsOk && e.yieldsOk
   | .yield args => args.length ≤ 1 && Expr.yieldsOkList args
-  | .call _ args | .puts args | .interp args | .new _ args | .arr args | .hash args | .pOut args => Expr.yieldsOkList args
+  | .call _ args | .puts args | .interp args | .new _ args | .arr args | .hash args | .pOut args | .printOut args => Expr.yieldsOkList args
   | .send r _ args => r.yieldsOk && Expr.yieldsOkList args
   | .sendBlock r _ args _ _ body => r.yieldsOk && Expr.yieldsOkList args && body.yieldsOk
   | .blockGiven => true
@@ -4342,7 +4417,7 @@ structure RunResult where
   deriving Repr
 
 def St.stdout (st : St) : String :=
-  String.join (st.out.reverse.map (· ++ "\n"))
+  String.join st.out.reverse
 
 mutual
 /-- 式が `while` を含むか。 -/
@@ -4351,7 +4426,7 @@ def Expr.hasWhile : Expr → Bool
   | .assign _ e | .neg e | .ivarSet _ e => e.hasWhile
   | .binop _ a b | .opCall _ a b | .seq a b => a.hasWhile || b.hasWhile
   | .ite c t e => c.hasWhile || t.hasWhile || e.hasWhile
-  | .call _ args | .puts args | .interp args | .new _ args | .arr args | .yield args | .hash args | .pOut args => Expr.hasWhileList args
+  | .call _ args | .puts args | .interp args | .new _ args | .arr args | .yield args | .hash args | .pOut args | .printOut args => Expr.hasWhileList args
   | .send r _ args => r.hasWhile || Expr.hasWhileList args
   | .whileLoop _ _ | .doWhile _ _ => true
   -- ブロックつきの繰り返し（each など）も、Spinel の Bignum への昇格では while と同じに扱う（段階4）

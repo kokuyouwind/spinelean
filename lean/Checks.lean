@@ -56,6 +56,7 @@ import SpinelSem.Specs.WordStats
 import SpinelSem.Specs.VoteTally
 import SpinelSem.Specs.ScorePairs
 import SpinelSem.Specs.RunRanges
+import SpinelSem.Specs.FormatPrint
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -1311,3 +1312,33 @@ import SpinelSem.Specs.RunRanges
 #print axioms SpinelSem.strSort_perm
 #print axioms SpinelSem.strSort_sorted
 #print axioms SpinelSem.Specs.RunRanges.program_output
+#print axioms SpinelSem.Specs.FormatPrint.program_output
+-- 段階49: print と format・String#%（docs/decisions/2026-12-03-format-print.md）
+#print axioms SpinelSem.eval_printOut
+#print axioms SpinelSem.denote_printOut
+#print axioms SpinelSem.topStep_of_print
+#print axioms SpinelSem.BlockRun.noOut_map
+#print axioms SpinelSem.BlockRun.fmtIntArg_noOut
+#print axioms SpinelSem.BlockRun.fmtFloatArg_noOut
+#print axioms SpinelSem.BlockRun.fmtOne_noOut
+#print axioms SpinelSem.BlockRun.fmtPieces_noOut
+#print axioms SpinelSem.BlockRun.formatE_noOut
+#print axioms SpinelSem.St.stdout_cons
+#print axioms SpinelSem.St.stdout_append
+#print axioms SpinelSem.mapM_toS_of_noObj
+#print axioms SpinelSem.printM_run
+#print axioms SpinelSem.printM_stdout
+#print axioms SpinelSem.puts_stdout
+#print axioms SpinelSem.formatE_one
+#print axioms SpinelSem.fmtOne_int
+#print axioms SpinelSem.fmtOne_str
+#print axioms SpinelSem.fmtInt_nonneg
+#print axioms SpinelSem.toString_nat_eq_natDigits
+#print axioms SpinelSem.fmtInt_d_plain
+#print axioms SpinelSem.padField_length
+#print axioms SpinelSem.padField_none
+#print axioms SpinelSem.fmtStr_length
+#print axioms SpinelSem.fixedDigits_frac_length
+#print axioms SpinelSem.Specs.FormatPrint.parse_04x
+#print axioms SpinelSem.Specs.FormatPrint.hex_call
+#print axioms SpinelSem.Specs.FormatPrint.hexSpec_length

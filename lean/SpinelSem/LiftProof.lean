@@ -169,7 +169,7 @@ theorem GenFn.puts_call_evals (f : GenFn) (hwf : f.WF) (m : IntMode) (xs : List 
     {k : Nat} {v : Int} (hv : f.denoteM m k xs = some v) (st : St) :
     ∃ N, ∀ fuel, N ≤ fuel →
       eval m [f.codegen] fuel (.puts [.call f.name (xs.map Expr.int)]) st =
-        (.ok .nil, { st with out := toString v :: st.out }) := by
+        (.ok .nil, { st with out := (toString v ++ "\n") :: st.out }) := by
   obtain ⟨Np, hNp⟩ := evalArgs_of_forall2 m [f.codegen] st
     (.cons (f.call_evals hwf m xs hl hin hv st) .nil)
   refine ⟨Np + 1, fun fuel hf => ?_⟩
@@ -187,11 +187,11 @@ theorem GenFn.runTop_calls (f : GenFn) (hwf : f.WF) (m : IntMode) :
     ∀ st : St, ∃ N, ∀ fuel, N ≤ fuel →
       SpinelSem.runTop m fuel [f.codegen]
           (calls.map fun xs => .expr (.puts [.call f.name (xs.map Expr.int)])) st =
-        (.ok (), { st with out := (vs.map toString).reverse ++ st.out })
+        (.ok (), { st with out := (vs.map (toString · ++ "\n")).reverse ++ st.out })
   | [], [], .nil, st => ⟨0, fun fuel _ => by simp [SpinelSem.runTop]⟩
   | xs :: calls, v :: vs, .cons ⟨hl, hin, k, hv⟩ hrest, st => by
     obtain ⟨N1, hN1⟩ := f.puts_call_evals hwf m xs hl hin hv st
-    obtain ⟨N2, hN2⟩ := f.runTop_calls hwf m hrest { st with out := toString v :: st.out }
+    obtain ⟨N2, hN2⟩ := f.runTop_calls hwf m hrest { st with out := (toString v ++ "\n") :: st.out }
     refine ⟨max N1 N2, fun fuel hf => ?_⟩
     simp only [List.map_cons, SpinelSem.runTop]
     rw [hN1 fuel (by omega)]
