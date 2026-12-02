@@ -55,3 +55,4 @@ tests/programs/score_card.rb ScoreCard
 tests/programs/word_stats.rb WordStats
 tests/programs/vote_tally.rb VoteTally
 tests/programs/score_pairs.rb ScorePairs
+tests/programs/run_ranges.rb RunRanges

@@ -40,3 +40,4 @@ import SpinelSem.EnumerableLemmas
 import SpinelSem.EnumMoreLemmas
 import SpinelSem.BuiltinEnumLemmas
 import SpinelSem.FloatStepLemmas
+import SpinelSem.BlockSplatLemmas

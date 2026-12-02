@@ -1,7 +1,7 @@
 # reports/ — Spinel への報告候補の一覧（段階37 で整理）
 
 ここにあるのは matz/spinel への報告の**下書きだけ**です。未提出で、自動で issue や PR は立てません。提出はユーザーが判断します。
-対象は Spinel 2026.10.25 (2814693f6)、比較の基準は CRuby 4.0.4。48件の下書きを、原因が同じとみられるものにまとめ、優先度をつけました。
+対象は Spinel 2026.10.25 (2814693f6)、比較の基準は CRuby 4.0.4。50件の下書きを、原因が同じとみられるものにまとめ、優先度をつけました。
 `make check` の `reports-check`（`harness/check_reports.rb`）が、`reports/*.md` がこの一覧に1つずつ載っていることを検査します。
 
 ## 優先度の付け方
@@ -13,7 +13,7 @@
 
 ## 提出のまとめ方（案）
 
-同じ原因とみられるものは issue 1本にして、再現コードを並べるのがよさそうです。下の「束」が1本の issue の単位で、48件が16本になります。
+同じ原因とみられるものは issue 1本にして、再現コードを並べるのがよさそうです。下の「束」が1本の issue の単位で、50件が17本になります。
 
 | 束 | 優先度 | 題の案 | 含む下書き | 一緒にする理由 |
 |---|---|---|---|---|
@@ -33,11 +33,12 @@
 | T14 | C | ユーザーのクラスの Comparable の端の違い | integer-eq-comparable-reverse, comparable-clamp-arity | 段階43 で見つけた2件。どちらも include Comparable したクラスで、ふつうの書き方（2引数の clamp・`obj == 1`）は CRuby と一致する |
 | T15 | B | ユーザーのクラスの Enumerable の打ち切り | enumerable-each-not-stopped, enum-slice-break-value, enum-to-h-message | 段階44 で見つけた。include Enumerable したクラスで、map・select・inject の break、引数なしの any?・all?・none? の打ち切り、min・sum の例外が each を最後まで回してから効く。each に副作用がなければ結果は同じ。段階45 で、each_slice・each_cons の break の値が捨てられることと、to_h のメッセージの違いを足した。段階46 で、to_h のメッセージの違いが組み込みの Range にもあることを確かめた |
 | T16 | A | 組み込みのコレクションの Enumerable のブロックの値つき break | enum-break-value-refused | 段階46 で見つけた。inject(init)・find_index・any? のブロックの `break v` をコンパイルで断り、いつも break する sort_by は NoMethodError になる |
+| T17 | S | chunk_while・slice_when のブロックの扱い | chunk-while-next-value, slice-when-one-param | 段階48 で見つけた。条件つきの `next v` の値が使われず、エラーなしに違う区切りになる（S）。引数1つのブロックは実行時の NoMethodError（こちらは C 相当なので本文で分ける） |
 
 おすすめの提出順: T1 → T4 → T3（poly-receiver）→ T7 → T2 → T5 → T6 → T11 → 残り。
 T1 は再現が3行で、`n.times { n -= 1 }` のような書き方は実際のコードにもありうる。T4 は件数が多いので、1本にまとめると直す側にも原因が見えやすい。
 
-## すべての下書き（48件）
+## すべての下書き（50件）
 
 「回帰」は `tests/programs/` の `# spinel-bug:` つきの再現（`make check` の `harness` が、Spinel がまだ違う結果を出すことを確かめる）。
 「分類」は `harness/fuzz.rb` の `KNOWN_BUGS` / `COMPILE_BUGS` の id（ランダム差分テストが既知として扱う）。
@@ -92,6 +93,8 @@ T1 は再現が3行で、`n.times { n -= 1 }` のような書き方は実際の�
 | 2026-12-02-range-to-h-blockless | T12 | C | ブロックなしの Range#to_h が NoMethodError | builtin_enum_range_to_h | なし |
 | 2026-12-02-zip-arg-not-copied | T10 | B | Array#zip がブロックの中での引数の配列の書き換えを見る | spinel_bug_zip_arg_copy | なし |
 | 2026-12-02-enum-zip-noarg-yields-array | T12 | C | 引数なしの Enumerable#zip が要素でなく1要素の配列を渡す | spinel_bug_enum_zip_noarg | なし |
+| 2026-12-03-chunk-while-next-value | T17 | S | chunk_while・slice_when のブロックの条件つきの `next v` の値が使われない | spinel_bug_chunk_while_next | なし |
+| 2026-12-03-slice-when-one-param | T17 | C | 引数1つのブロックの slice_when・chunk_while が NoMethodError | spinel_bug_slice_when_one_param | なし |
 
 ## 整理の方針と注意
 

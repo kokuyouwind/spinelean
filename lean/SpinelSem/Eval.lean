@@ -918,6 +918,30 @@ def charsCmp : List Char → List Char → Int
   | _ :: _, [] => 1
   | a :: as, b :: bs => if a.toNat < b.toNat then -1 else if b.toNat < a.toNat then 1 else charsCmp as bs
 
+/-- 文字列の辞書順の比べ方（段階48）: `t` が `s` より前なら true。意味論の文字列は ASCII だけなので、文字の番号の辞書順は
+CRuby の `rb_str_cmp`（バイトの辞書順）と同じ。 -/
+def strBefore (t s : String) : Bool := decide (charsCmp t.toList s.toList < 0)
+
+/-- 文字列の配列の `min`（段階48。空なら nil）。CRuby の `ary_min_opt_string` と同じく、前のものより真に小さいときだけ入れ替える。 -/
+def strsMin : List String → Value
+  | [] => .nil
+  | s :: ss => .str (ss.foldl (fun m t => if strBefore t m then t else m) s)
+
+/-- 文字列の配列の `max`（段階48。空なら nil）。 -/
+def strsMax : List String → Value
+  | [] => .nil
+  | s :: ss => .str (ss.foldl (fun m t => if strBefore m t then t else m) s)
+
+/-- 小さい順の文字列の並びに入れる（段階48）。 -/
+def strInsert (x : String) : List String → List String
+  | [] => [x]
+  | y :: ys => if strBefore y x then y :: strInsert x ys else x :: y :: ys
+
+/-- 文字列を辞書順に並べる（段階48。挿入ソート）。同じ文字列は値として区別できないので、CRuby の並べ方（安定でない）との違いは結果に現れない。 -/
+def strSort : List String → List String
+  | [] => []
+  | x :: xs => strInsert x (strSort xs)
+
 /-- 数どうしの `v <=> w`（段階43）: `<`・`>`・`==` で決める（NaN との比較はどれも false なので nil）。 -/
 def numCmp (mode : IntMode) (v w : Value) : Except Error Value := do
   let lt ← evalBinOp mode .lt v w
@@ -1607,15 +1631,22 @@ def arraySendO (mode : IntMode) (a : Nat) (f : String) (vs : List Value) (st : S
     -- 段階19: `count`・`count(x)`・`min`・`max`（Integer だけ）・`sort`（Integer だけ。新しい配列）
     | "count", [] => (.ok (.int xs.length), st)
     | "count", [x] => liftE st ((countEqE mode st.heap x xs).map (fun n => .int n))
+    -- 段階48: 要素がどれも String の配列の `min`・`max`・`sort`（`ary_min_opt_string` など。`rb_str_cmp` で比べる）
     | "min", [] => match intsOf? xs with
       | some ns => (.ok (intsMin ns), st)
-      | none => (.error (minMaxNonInt "min"), st)
+      | none => match strsOf? xs with
+        | some ss => (.ok (strsMin ss), st)
+        | none => (.error (minMaxNonInt "min"), st)
     | "max", [] => match intsOf? xs with
       | some ns => (.ok (intsMax ns), st)
-      | none => (.error (minMaxNonInt "max"), st)
+      | none => match strsOf? xs with
+        | some ss => (.ok (strsMax ss), st)
+        | none => (.error (minMaxNonInt "max"), st)
     | "sort", [] => match intsOf? xs with
       | some ns => allocO "Array" (.arr ((intSort ns).map .int)) st
-      | none => (.error (minMaxNonInt "sort"), st)
+      | none => match strsOf? xs with
+        | some ss => allocO "Array" (.arr ((strSort ss).map .str)) st
+        | none => (.error (minMaxNonInt "sort"), st)
     | "size", [] => (.ok (.int xs.length), st)
     | "length", [] => (.ok (.int xs.length), st)
     -- 段階21: `to_s`・`inspect`（`[e1, e2]`。入れ子の配列・Hash も表示する）
@@ -2700,6 +2731,37 @@ def enumMinmaxByM (c : String) : MethodDef :=
 /-- 段階47 で足した Enumerable のメソッド（`include Enumerable` したクラスと Hash）: `zip`・`minmax`。 -/
 def enumZipMinmaxMethods (c : String) : Methods := [enumZipM c false, enumMinmaxM c false, enumMinmaxByM c]
 
+/-! ### chunk_while・slice_when（段階48。docs/decisions/2026-12-03-block-splat.md）
+
+CRuby の `chunk_while`・`slice_when` は Enumerator を返し、`to_a` などで回したときにブロックを呼ぶ。意味論は Enumerator を持たないので、
+`harness/ast.rb` が `x.chunk_while { |a, b| ... }.to_a` の形だけを、内部のメソッド `x.%chunk_while { |a, b| ... }` に読み替える
+（`to_a` はすぐに全部を回すので、ブロックを呼ぶ順は CRuby と同じ）。 -/
+
+/-- `chunk_while` の内部のメソッドの名前（`%` を含むので Ruby からは呼べない）。 -/
+def chunkWhileName : String := "%chunk_while"
+/-- `slice_when` の内部のメソッドの名前。 -/
+def sliceWhenName : String := "%slice_when"
+
+/-- `slicewhen_ii` と `slicewhen_i`（enum.c）: 最初の要素で `%s = [x]`。次からは `yield(前の要素, x)` の値（`inverted` なら
+`chunk_while` で、真偽を逆にする）が真なら、`%s` を結果に足して `%s = [x]`、偽なら `%s` に x を足す。最後に `%s` が nil でなければ
+結果に足す。ブロックには値を2つ渡す（ブロックの引数が1つなら前の要素だけを受ける）。 -/
+def enumSliceWhenE (inverted : Bool) : Expr :=
+  .seq (.assign enumS .nil) (.seq (.assign enumR (.arr []))
+    (.seq (enumEachE
+        (.ite (.isA (.var enumS) "NilClass")
+          (.seq (.assign enumW (.var enumX)) (.assign enumS (.arr [.var enumX])))
+          (.seq (.assign enumY (.yield [.var enumW, .var enumX]))
+            (.seq (.ite (if inverted then .notOp (.var enumY) else .var enumY)
+                (.seq (enumPushE enumR (.var enumS)) (.assign enumS (.arr [.var enumX])))
+                (enumPushE enumS (.var enumX)))
+              (.assign enumW (.var enumX))))))
+      (.seq (.ite (.isA (.var enumS) "NilClass") .nil (enumPushE enumR (.var enumS))) (.var enumR))))
+
+/-- 段階48 で足した Enumerable のメソッド: `chunk_while`・`slice_when`（`to_a` まで。内部の名前）。 -/
+def enumSliceWhenMethods (c : String) : Methods :=
+  [enumMethod c chunkWhileName [] [] (enumNeedBlockE "chunk_while" (enumSliceWhenE true)),
+   enumMethod c sliceWhenName [] [] (enumNeedBlockE "slice_when" (enumSliceWhenE false))]
+
 /-! ### 組み込みのクラスの Enumerable（段階46。docs/decisions/2026-12-02-builtin-enum.md）
 
 CRuby の Array・Range・Hash は Enumerable を include していて、自分で定義しないメソッド（`sort_by`・`group_by`・`tally` など）は
@@ -2729,13 +2791,15 @@ def Expr.assocEach : Expr → Expr
 /-- 組み込みのクラス `c` で、ブロックつきの呼び出しを Enumerable の本体に渡すメソッドの名前（段階46）。 -/
 def builtinEnumBlockNames : String → List String
   | "Array" => ["collect", "find_all", "filter_map", "partition", "find", "detect", "find_index", "any?", "all?", "none?",
-      "min_by", "max_by", "sort_by", "group_by", "each_cons", "flat_map", "collect_concat", "zip", "minmax", "minmax_by"]
+      "min_by", "max_by", "sort_by", "group_by", "each_cons", "flat_map", "collect_concat", "zip", "minmax", "minmax_by",
+      chunkWhileName, sliceWhenName]
   | "Range" => ["collect", "find_all", "filter_map", "partition", "take_while", "find", "detect", "find_index", "any?", "all?",
       "none?", "min_by", "max_by", "sort_by", "group_by", "uniq", "to_h", "each_slice", "each_cons", "flat_map", "collect_concat",
-      "reverse_each", "zip", "minmax", "minmax_by"]
+      "reverse_each", "zip", "minmax", "minmax_by", chunkWhileName, sliceWhenName]
   | "Hash" => ["collect", "find_all", "filter_map", "partition", "take_while", "find", "detect", "find_index", "any?", "all?",
       "none?", "min_by", "max_by", "sort_by", "group_by", "uniq", "each_slice", "each_cons", "flat_map", "collect_concat",
-      "reverse_each", "each_with_index", "each_with_object", "inject", "reduce", "zip", "minmax", "minmax_by"]
+      "reverse_each", "each_with_index", "each_with_object", "inject", "reduce", "zip", "minmax", "minmax_by",
+      chunkWhileName, sliceWhenName]
   | _ => []
 
 /-- 組み込みのクラス `c` で、ブロックなしの呼び出しを Enumerable の本体に渡すメソッドの名前（段階46）。ブロックが要るものは、
@@ -2761,7 +2825,7 @@ def builtinEnumMethods (c : String) : Methods :=
   -- 段階47: Array・Range は自分の zip・minmax（Range の zip は Enumerable#zip）
   let own := if c = "Array" then [enumZipM c true, enumMinmaxM c true, enumMinmaxByM c]
     else if c = "Range" then [enumZipM c false, enumMinmaxM c true, enumMinmaxByM c] else enumZipMinmaxMethods c
-  let ms := enumerableMethods c ++ enumMoreMethods c false ++ own
+  let ms := enumerableMethods c ++ enumMoreMethods c false ++ own ++ enumSliceWhenMethods c
   if c = "Hash" then ms.map (fun m => { m with body := m.body.assocEach }) else ms
 
 /-- 組み込みのクラスの Enumerable の本体の表（段階46）。 -/
@@ -2975,8 +3039,11 @@ def pO (vs : List Value) (st : St) : Outcome Value :=
 ブロックの引数とブロックの中だけの変数（`ls`、Prism が決める）は、本体の後で呼び出し前の状態に戻す。 -/
 
 /-- ブロックを1回呼ぶ。引数を束縛して本体 `run` を実行し、ブロックの中だけの変数を戻す。
-引数が2つ以上のブロックは、配列の分解（`|a, b|`）が絡むので意味論の対象外。ただし Hash の `each` が渡すキーと値の2つを
-引数2つのブロックで受けるものは扱う（段階17）。
+Hash の `each` が渡すキーと値の2つを引数2つのブロックで受けるものは段階17 から扱う。
+段階48（docs/decisions/2026-12-03-block-splat.md）: 引数が2つ以上のブロックは、`yield` で呼ばれるブロックと同じく、
+配列を1つだけ渡されたら要素に分解し（`yieldArgs`。`[[1, 2]].map { |a, b| ... }`）、足りない引数は nil、多い値は捨てる（Ruby の Proc と同じ）。
+引数のないブロックは値を捨てる。引数が1つのブロックに値を2つ以上渡す形（Hash の `each { |pair| ... }` は CRuby では組の配列を渡す）は、
+今までどおり意味論の対象外。
 本体の `next v` は値 v で本体を終え、`break v` は変数を戻してから外（`blockSendO`）に伝える（段階7）。 -/
 def blockO (ps ls : List String) (run : St → Outcome Value) (ws : List Value) (st : St) : Outcome Value :=
   if ps.length ≤ 1 ∧ ws.length ≤ 1 ∨ ps.length = 2 ∧ ws.length = 2 then
@@ -2984,7 +3051,12 @@ def blockO (ps ls : List String) (run : St → Outcome Value) (ws : List Value) 
       (handleO (run { st with env := bindParams st.env ps ws })
         (fun v st' => (.ok v, { st' with env := restoreVars st.env ls st'.env }))
         (fun v st' => (.error (.brk v), { st' with env := restoreVars st.env ls st'.env })))
-  else (.error (.outOfModel "a block with two or more parameters"), st)
+  else if ps.length ≠ 1 then
+    excO (fun st' => { st' with env := restoreVars st.env ls st'.env, frames := st.frames })
+      (handleO (run { st with env := bindParams st.env ps (yieldArgs ps ws st.heap) })
+        (fun v st' => (.ok v, { st' with env := restoreVars st.env ls st'.env }))
+        (fun v st' => (.error (.brk v), { st' with env := restoreVars st.env ls st'.env })))
+  else (.error (.outOfModel "a block with one parameter given two or more values"), st)
 
 /-- 繰り返しでブロックに渡す次の値（`i` 回目）。なければ繰り返しを終える。 -/
 def blockLoop (blk : List Value → St → Outcome Value) (next : Nat → St → Option Value) (i : Nat) :
@@ -4200,6 +4272,7 @@ def ClassDef.inclMethods (cd : ClassDef) (ms : Methods) : Methods :=
     -- 段階44: 組み込みのモジュール Enumerable
     -- 段階45: 残りの Enumerable（`size` を定義するクラスかどうかで each_slice・each_cons が変わる）
     if m = "Enumerable" then enumerableMethods cd.name ++ enumMoreMethods cd.name (cd.definesSize ms) ++ enumZipMinmaxMethods cd.name
+      ++ enumSliceWhenMethods cd.name
     else ms.filterMap (MethodDef.inheritTo m cd.name))
 
 /-- ヒープに置くクラスか（段階43: Comparable を include したクラスも、`==` が同一性を見るのでヒープに置く）。 -/

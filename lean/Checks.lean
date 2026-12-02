@@ -55,6 +55,7 @@ import SpinelSem.Specs.ScoreCard
 import SpinelSem.Specs.WordStats
 import SpinelSem.Specs.VoteTally
 import SpinelSem.Specs.ScorePairs
+import SpinelSem.Specs.RunRanges
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -1297,3 +1298,16 @@ import SpinelSem.Specs.ScorePairs
 #print axioms SpinelSem.fstepNext_not_below_end
 #print axioms SpinelSem.floatStepSize_tenths
 #print axioms SpinelSem.Specs.ScorePairs.program_output
+-- 段階48: 配列を分解して受け取るブロック・chunk_while・slice_when・String の配列の min・max・sort（docs/decisions/2026-12-03-block-splat.md）
+#print axioms SpinelSem.blockO_splat
+#print axioms SpinelSem.blockO_splat_eq
+#print axioms SpinelSem.charsCmp_swap
+#print axioms SpinelSem.charsCmp_trans
+#print axioms SpinelSem.arr_min_strs_run
+#print axioms SpinelSem.arr_max_strs_run
+#print axioms SpinelSem.arr_sort_strs_run
+#print axioms SpinelSem.strsMin_spec
+#print axioms SpinelSem.strsMax_spec
+#print axioms SpinelSem.strSort_perm
+#print axioms SpinelSem.strSort_sorted
+#print axioms SpinelSem.Specs.RunRanges.program_output

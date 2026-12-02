@@ -1333,7 +1333,13 @@ theorem blockO_congr {ps ls : List String} {run run' : St → Outcome Value} {ws
   · rename_i hp
     simp only [hp, ite_true] at h
     exact excO_congr (fun h => handleO_congr (hr _) (fun _ _ _ => rfl) (fun _ _ _ => rfl) h) h
-  · rfl
+  · rename_i hp
+    rw [if_neg hp] at h
+    split
+    · rename_i hq
+      rw [if_pos hq] at h
+      exact excO_congr (fun h => handleO_congr (hr _) (fun _ _ _ => rfl) (fun _ _ _ => rfl) h) h
+    · rfl
 
 theorem blockO_eventually {ps ls : List String} {run : St → Outcome Value} {R : Nat → St → Outcome Value}
     {ws : List Value} {st : St}
@@ -1345,7 +1351,14 @@ theorem blockO_eventually {ps ls : List String} {run : St → Outcome Value} {R 
     simp only [hp, ite_true] at h
     exact excO_eventually (fun h => handleO_eventually (K := fun _ => _) (KB := fun _ => _) (hr _)
       (fun _ _ _ => Eventually.of fun _ => rfl) (fun _ _ _ => Eventually.of fun _ => rfl) h) h
-  · exact Eventually.of fun _ => rfl
+  · rename_i hp
+    rw [if_neg hp] at h
+    split
+    · rename_i hq
+      rw [if_pos hq] at h
+      exact excO_eventually (fun h => handleO_eventually (K := fun _ => _) (KB := fun _ => _) (hr _)
+        (fun _ _ _ => Eventually.of fun _ => rfl) (fun _ _ _ => Eventually.of fun _ => rfl) h) h
+    · exact Eventually.of fun _ => rfl
 
 /-- 繰り返しは、ブロックが（fuel 切れでなければ）等しく、上限が大きければ等しい。 -/
 theorem blockLoop_congr {blk blk' : List Value → St → Outcome Value} {next : Nat → St → Option Value}

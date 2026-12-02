@@ -14,7 +14,7 @@
 | ライン | 中身 | 状態 |
 | --- | --- | --- |
 | L0 | Integer・Float・ASCII の String・Array・Hash・Range・ブロック・Proc・継承なしのクラス・return・よく使う組み込み（段階0〜36） | 到達 |
-| L1 | Symbol・定数・多重代入（段階38 で入った）・`raise` / `rescue`・`is_a?`・既定引数（段階39 で入った）・継承・組み込みクラスを開いてメソッドを足す形（段階40 で入った）・`rescue` の `else`・`retry`・Struct（段階41 で入った）・Data・module の include（段階42 で入った）・module の関数 `def self.f`・`M::K`・`include Comparable`・組み込みの `<=>`（段階43 で入った）・`include Enumerable`（段階44 で入った）・残りの Enumerable（`sort_by`・`group_by`・`tally` など）・Array と Range の `each_with_object`・Integer の `step`（段階45 で入った。組み込みの Array・Range・Hash の Enumerable は段階46 で、Float の `step`・`zip`・`minmax`・`minmax_by`・ブロックの引数の入れ子の分解は段階47 で入った） | 進行中 |
+| L1 | Symbol・定数・多重代入（段階38 で入った）・`raise` / `rescue`・`is_a?`・既定引数（段階39 で入った）・継承・組み込みクラスを開いてメソッドを足す形（段階40 で入った）・`rescue` の `else`・`retry`・Struct（段階41 で入った）・Data・module の include（段階42 で入った）・module の関数 `def self.f`・`M::K`・`include Comparable`・組み込みの `<=>`（段階43 で入った）・`include Enumerable`（段階44 で入った）・残りの Enumerable（`sort_by`・`group_by`・`tally` など）・Array と Range の `each_with_object`・Integer の `step`（段階45 で入った。組み込みの Array・Range・Hash の Enumerable は段階46 で、Float の `step`・`zip`・`minmax`・`minmax_by`・ブロックの引数の入れ子の分解は段階47 で、配列を分解して受け取るブロック・`chunk_while`・`slice_when`・String の配列の `min`・`max`・`sort` は段階48 で入った） | 進行中 |
 | L2 | ビット演算・バイナリの String・`bytes` / `pack`・変更できる String | その次 |
 | L3 | 入出力・正規表現・スレッド・メタプログラミング | 意味論に入れない（入れないものは CLAUDE.md と拡張計画のとおり） |
 
