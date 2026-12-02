@@ -458,6 +458,16 @@ theorem eval_binop (op : BinOp) (a b : Expr) :
   · rfl
   · simp only [bindO_ok]; rcases eval mode ms F b st1 bk with ⟨_ | _, _⟩ <;> rfl
 
+theorem eval_opCall (op : BinOp) (a b : Expr) :
+    eval mode ms (F + 1) (.opCall op a b) st bk =
+      bindO (eval mode ms F a st bk) (fun va st1 =>
+        bindO (eval mode ms F b st1 bk) (fun vb st2 =>
+          binopD mode (fun g ws s => invokeO mode ms (fun m s' => eval mode ms F m.body s' bk) g ws s) op va vb st2)) := by
+  simp only [eval]
+  rcases eval mode ms F a st bk with ⟨_ | _, st1⟩
+  · rfl
+  · simp only [bindO_ok]; rcases eval mode ms F b st1 bk with ⟨_ | _, _⟩ <;> rfl
+
 theorem eval_range (a b : Expr) (x : Bool) :
     eval mode ms (F + 1) (.range a b x) st bk =
       bindO (eval mode ms F a st bk) (fun va st1 =>
@@ -969,7 +979,12 @@ theorem primSendO_congr {mode : IntMode} {inv inv' : String → List Value → S
        · rfl
        · rename_i hb
          simp only [hb, Bool.false_eq_true, ite_false] at h
-         exact hi _ _ _ h)
+         split
+         · rfl
+         · rename_i hf
+           simp only [hf, ite_false] at h
+           exact hi _ _ _ h)
+    | (split <;> rfl)
 
 theorem primSendO_eventually {mode : IntMode} {inv : String → List Value → St → Outcome Value}
     {I : Nat → String → List Value → St → Outcome Value} {v : Value} {f : String} {vs : List Value} {st : St}
@@ -984,7 +999,61 @@ theorem primSendO_eventually {mode : IntMode} {inv : String → List Value → S
        · exact Eventually.of fun _ => rfl
        · rename_i hb
          simp only [hb, Bool.false_eq_true, ite_false] at h
-         exact hi _ _ _ h)
+         split
+         · exact Eventually.of fun _ => rfl
+         · rename_i hf
+           simp only [hf, ite_false] at h
+           exact hi _ _ _ h)
+    | (split <;> exact Eventually.of fun _ => rfl)
+
+/-- 二項演算の呼び出し（段階43）は、呼び出し先を1回呼ぶか、呼び出し先によらないかのどちらか。 -/
+theorem binopD_cases (mode : IntMode) (op : BinOp) (v w : Value) (st : St) :
+    (∃ g ws, ∀ inv, binopD mode inv op v w st = inv g ws st) ∨
+    (∀ inv inv', binopD mode inv op v w st = binopD mode inv' op v w st) := by
+  unfold binopD
+  split
+  · split
+    · split
+      · split
+        · split
+          · exact .inr fun _ _ => rfl
+          · exact .inl ⟨_, _, fun _ => rfl⟩
+        · exact .inl ⟨_, _, fun _ => rfl⟩
+      · exact .inr fun _ _ => rfl
+    · exact .inr fun _ _ => rfl
+  · split
+    · split
+      · exact .inl ⟨_, _, fun _ => rfl⟩
+      · exact .inr fun _ _ => rfl
+    · split
+      · exact .inl ⟨_, _, fun _ => rfl⟩
+      · exact .inr fun _ _ => rfl
+    · exact .inr fun _ _ => rfl
+  · split
+    · split
+      · exact .inl ⟨_, _, fun _ => rfl⟩
+      · exact .inr fun _ _ => rfl
+    · split
+      · exact .inl ⟨_, _, fun _ => rfl⟩
+      · exact .inr fun _ _ => rfl
+    · exact .inr fun _ _ => rfl
+  · exact .inr fun _ _ => rfl
+
+theorem binopD_congr {mode : IntMode} {inv inv' : String → List Value → St → Outcome Value} {op : BinOp} {v w : Value}
+    {st : St} (hi : ∀ g ws s, Conv (inv g ws s) → inv' g ws s = inv g ws s) (h : Conv (binopD mode inv op v w st)) :
+    binopD mode inv' op v w st = binopD mode inv op v w st := by
+  rcases binopD_cases mode op v w st with ⟨g, ws, hg⟩ | hr
+  · rw [hg] at h ⊢; rw [hg]; exact hi _ _ _ h
+  · exact hr _ _
+
+theorem binopD_eventually {mode : IntMode} {inv : String → List Value → St → Outcome Value}
+    {I : Nat → String → List Value → St → Outcome Value} {op : BinOp} {v w : Value} {st : St}
+    (hi : ∀ g ws s, Conv (inv g ws s) → Eventually (fun F => I F g ws s = inv g ws s))
+    (h : Conv (binopD mode inv op v w st)) :
+    Eventually (fun F => binopD mode (I F) op v w st = binopD mode inv op v w st) := by
+  rcases binopD_cases mode op v w st with ⟨g, ws, hg⟩ | hr
+  · rw [hg] at h; simp only [hg]; exact hi _ _ _ h
+  · exact Eventually.of fun _ => hr _ _
 
 /-- レシーバつきの呼び出しは、呼び出し先が（fuel 切れでなければ）等しいなら等しい。 -/
 theorem dispatchO_congr {mode : IntMode} {inv inv' : String → List Value → St → Outcome Value} {v : Value}
@@ -1785,6 +1854,11 @@ theorem eval_succ : ∀ F,
       | binop op x y =>
         rw [eval_binop] at h ⊢; rw [eval_binop]
         exact bindO_congr (ih x st b b' hb) (fun _ s1 _ hk => bindO_congr (ih y s1 b b' hb) (fun _ _ _ _ => rfl) hk) h
+      | opCall op x y =>
+        rw [eval_opCall] at h ⊢; rw [eval_opCall]
+        exact bindO_congr (ih x st b b' hb) (fun _ s1 _ hk => bindO_congr (ih y s1 b b' hb)
+          (fun _ _ _ hd => binopD_congr (fun _ _ _ hc =>
+            invokeO_congr (fun m s hm => ih m.body s b b' hb hm) hc) hd) hk) h
       | range x y ex =>
         rw [eval_range] at h ⊢; rw [eval_range]
         exact bindO_congr (ih x st b b' hb) (fun _ s1 _ hk => bindO_congr (ih y s1 b b' hb) (fun _ _ _ _ => rfl) hk) h
@@ -1882,6 +1956,10 @@ theorem denote_binop (op : BinOp) (a b : Expr) :
     denote call (.binop op a b) c st =
       bindO (denote call a c st) (fun va st1 =>
         bindO (denote call b c st1) (fun vb st2 => binopO c.mode op va vb st2)) := rfl
+theorem denote_opCall (op : BinOp) (a b : Expr) :
+    denote call (.opCall op a b) c st =
+      bindO (denote call a c st) (fun va st1 =>
+        bindO (denote call b c st1) (fun vb st2 => binopD c.mode (fun g ws s => call g ws c s) op va vb st2)) := rfl
 theorem denote_range (a b : Expr) (x : Bool) :
     denote call (.range a b x) c st =
       bindO (denote call a c st) (fun va st1 =>
@@ -2210,6 +2288,14 @@ theorem denote_of_eval_aux : ∀ F,
         rw [eval_binop] at h ⊢; rw [denote_binop]
         exact bindO_congr (ih x st b bd k j (by omega) (by omega) hb)
           (fun _ s1 _ hc => bindO_congr (ih y s1 b bd k j (by omega) (by omega) hb) (fun _ _ _ _ => rfl) hc) h
+      | opCall op x y =>
+        rw [eval_opCall] at h ⊢; rw [denote_opCall]
+        obtain ⟨k, rfl⟩ : ∃ k', k = k' + 1 := ⟨k - 1, by omega⟩
+        exact bindO_congr (ih x st b bd (k + 1) j (by omega) (by omega) hb)
+          (fun _ s1 _ hc => bindO_congr (ih y s1 b bd (k + 1) j (by omega) (by omega) hb)
+            (fun _ _ _ hd => binopD_congr (fun g ws s hi => by
+              rw [table_succ]
+              exact invokeO_congr (fun m s hm => ih m.body s b bd k j (by omega) (by omega) hb hm) hi) hd) hc) h
       | range x y ex =>
         rw [eval_range] at h ⊢; rw [denote_range]
         exact bindO_congr (ih x st b bd k j (by omega) (by omega) hb)
@@ -2509,6 +2595,13 @@ theorem eval_of_denote_open
     exact bindO_eventually (eval_of_denote_open hcall x bd _ hB.shift st)
       (fun _ s1 _ hc => bindO_eventually (eval_of_denote_open hcall y bd _ hB.shift s1)
         (fun _ _ _ _ => Eventually.of fun _ => rfl) hc) h
+  | .opCall op x y, bd, B, hB, st, h => by
+    rw [denote_opCall] at h ⊢
+    refine Eventually.shift ?_
+    simp only [eval_opCall]
+    exact bindO_eventually (eval_of_denote_open hcall x bd _ hB.shift st)
+      (fun _ s1 _ hc => bindO_eventually (eval_of_denote_open hcall y bd _ hB.shift s1)
+        (fun _ _ _ hd => binopD_eventually (fun g ws s hi => hcall bd _ hB.shift g ws s hi) hd) hc) h
   | .range x y ex, bd, B, hB, st, h => by
     rw [denote_range] at h ⊢
     refine Eventually.shift ?_

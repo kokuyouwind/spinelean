@@ -87,7 +87,8 @@ def Value.builtinSend (v : Value) (f : String) : Bool :=
   | .int _ => isBuiltinMethod "Integer" f
   | .float _ => isBuiltinMethod "Float" f
   | .str _ => isBuiltinMethod "String" f
-  | _ => true
+  -- 段階43: `<=>` は組み込みの `spaceship`
+  | _ => f != "<=>"
 
 /-- レシーバが値オブジェクトでなければ、組み込みのメソッドの呼び出し（段階3。段階40: 開いたクラスに足したメソッドの名前でないとき）。 -/
 theorem dispatch_of_noObj (call : Callee) {v : Value} (h : v.isObj = false) (f : String) (vs : List Value)
@@ -100,20 +101,26 @@ theorem dispatch_of_noObj (call : Callee) {v : Value} (h : v.isObj = false) (f :
   | str s => exact dispatchO_str _ _ _ _ _ _ h1 h2 hb
   | obj _ _ => simp at h
   | ref _ _ => simp at h
-  | _ => rfl
+  | _ =>
+    have hf : (f = "<=>") = False := by simpa [Value.builtinSend] using hb
+    simp only [dispatch, dispatchO, primSendO, hf, ite_false]
 
 theorem dispatch_int (call : Callee) (n : Int) (f : String) (vs : List Value)
     (hb : isBuiltinMethod "Integer" f = true := by decide) :
     dispatch call (.int n) f vs c st = liftE st (evalSend c.mode (.int n) f vs) := dispatchO_int _ _ _ _ _ _ hb
 /-- 段階40: Integer を開いて足したメソッドは、表のメソッド `Integer#f` をレシーバを1つ目の引数にして呼ぶ。 -/
 theorem dispatch_int_open (call : Callee) (n : Int) (f : String) (vs : List Value)
-    (hb : isBuiltinMethod "Integer" f = false := by decide) :
+    (hb : isBuiltinMethod "Integer" f = false := by decide) (hf : (f = "<=>") = False := by simp) :
     dispatch call (.int n) f vs c st = call (methodKey "Integer" f) (.int n :: vs) c st :=
-  dispatchO_int_open _ _ _ _ _ _ hb
-theorem dispatch_bool (call : Callee) (b : Bool) (f : String) (vs : List Value) :
-    dispatch call (.bool b) f vs c st = liftE st (evalSend c.mode (.bool b) f vs) := rfl
-theorem dispatch_nil (call : Callee) (f : String) (vs : List Value) :
-    dispatch call .nil f vs c st = liftE st (evalSend c.mode .nil f vs) := rfl
+  dispatchO_int_open _ _ _ _ _ _ hb hf
+theorem dispatch_bool (call : Callee) (b : Bool) (f : String) (vs : List Value) (hf : (f = "<=>") = False := by simp) :
+    dispatch call (.bool b) f vs c st = liftE st (evalSend c.mode (.bool b) f vs) := dispatchO_bool _ _ _ _ _ _ hf
+theorem dispatch_nil (call : Callee) (f : String) (vs : List Value) (hf : (f = "<=>") = False := by simp) :
+    dispatch call .nil f vs c st = liftE st (evalSend c.mode .nil f vs) := dispatchO_nil _ _ _ _ _ hf
+/-- 段階43: 組み込みの値の `<=>`（Integer・Float・String・Symbol・nil・true・false）。 -/
+theorem dispatch_cmp (call : Callee) (v : Value) (w : Value) (hv : v.isObj = false) :
+    dispatch call v "<=>" [w] c st = liftE st (spaceship c.mode v w) := by
+  cases v <;> simp_all [dispatch, dispatchO, primSendO, Value.isObj, isBuiltinMethod, builtinMethodNames, spaceshipL, Value.className]
 theorem dispatch_str (call : Callee) (s : String) (f : String) (vs : List Value)
     (h1 : (f = "split") = False := by simp) (h2 : (f = "chars") = False := by simp)
     (hb : isBuiltinMethod "String" f = true := by decide) :
@@ -169,6 +176,60 @@ theorem binop_r_str (op : BinOp) (a : Value) (x : String) :
 theorem binop_r_bool (op : BinOp) (a : Value) (x : Bool) :
     binop op a (.bool x) c st = liftE st (evalBinOp c.mode op a (.bool x)) := by
   cases a <;> rfl
+
+/-! 二項演算の呼び出し `binopM`（段階43）。Comparable を include したクラスのオブジェクトがかかわらなければ `binop` と同じ -/
+theorem binopM_eq_binop (call : Callee) (op : BinOp) (a b : Value)
+    (h : binopD c.mode (fun g ws s => call g ws c s) op a b st = binopO c.mode op a b st) :
+    binopM call op a b c st = binop op a b c st := h
+/-- 左辺が数でもヒープのオブジェクトでもなければ `binop`。 -/
+theorem binopM_run (call : Callee) (op : BinOp) (a b : Value) (ha : ∀ cls x, a ≠ .ref cls x)
+    (hi : ∀ n, a ≠ .int n) (hf : ∀ x, a ≠ .float x) :
+    binopM call op a b c st = binop op a b c st := by
+  cases a <;> first | rfl | exact absurd rfl (ha _ _) | exact absurd rfl (hi _) | exact absurd rfl (hf _)
+/-- 左辺が数で、右辺がヒープのオブジェクトでなければ `binop`。 -/
+theorem binopM_int (call : Callee) (op : BinOp) (n : Int) (b : Value) (hb : ∀ d y, b ≠ .ref d y) :
+    binopM call op (.int n) b c st = binop op (.int n) b c st := by
+  cases b <;> first | (cases op <;> rfl) | exact absurd rfl (hb _ _)
+theorem binopM_float (call : Callee) (op : BinOp) (x : Float.Model) (b : Value) (hb : ∀ d y, b ≠ .ref d y) :
+    binopM call op (.float x) b c st = binop op (.float x) b c st := by
+  cases b <;> first | (cases op <;> rfl) | exact absurd rfl (hb _ _)
+/-- 左辺が数で、演算子が `==`・`!=` でなければ `binop`。 -/
+theorem binopM_int_noeq (call : Callee) (op : BinOp) (n : Int) (b : Value) (h1 : (op = .eq) = False) (h2 : (op = .ne) = False) :
+    binopM call op (.int n) b c st = binop op (.int n) b c st := by
+  cases op <;> simp at h1 h2 <;> rfl
+theorem binopM_bool (call : Callee) (op : BinOp) (x : Bool) (b : Value) : binopM call op (.bool x) b c st = binop op (.bool x) b c st := rfl
+theorem binopM_nil (call : Callee) (op : BinOp) (b : Value) : binopM call op .nil b c st = binop op .nil b c st := rfl
+theorem binopM_str (call : Callee) (op : BinOp) (x : String) (b : Value) : binopM call op (.str x) b c st = binop op (.str x) b c st := rfl
+theorem binopM_obj (call : Callee) (op : BinOp) (cls : String) (fs : List (String × Value)) (b : Value) :
+    binopM call op (.obj cls fs) b c st = binop op (.obj cls fs) b c st := rfl
+theorem binopM_range (call : Callee) (op : BinOp) (x y : Int) (e : Bool) (b : Value) :
+    binopM call op (.range x y e) b c st = binop op (.range x y e) b c st := rfl
+theorem binopM_sym (call : Callee) (op : BinOp) (x : String) (b : Value) : binopM call op (.sym x) b c st = binop op (.sym x) b c st := rfl
+theorem binopM_exc (call : Callee) (op : BinOp) (x m : String) (b : Value) :
+    binopM call op (.exc x m) b c st = binop op (.exc x m) b c st := rfl
+/-- 左辺が Comparable を include していないクラスのオブジェクトなら `binop`。 -/
+theorem binopM_ref (call : Callee) (op : BinOp) (cls : String) (a : Nat) (b : Value) (h : cmpClassH st.heap cls = false) :
+    binopM call op (.ref cls a) b c st = binop op (.ref cls a) b c st := by
+  simp only [binopM, binopD, h, Bool.false_eq_true, ite_false]
+  split <;> rfl
+/-- 左辺がヒープのオブジェクトで、演算子が比較でなければ `binop`。 -/
+theorem binopM_ref_arith (call : Callee) (op : BinOp) (cls : String) (a : Nat) (b : Value) (h : op.cmpName? = none) :
+    binopM call op (.ref cls a) b c st = binop op (.ref cls a) b c st := by
+  simp only [binopM, binopD, h]; rfl
+/-- 右辺の形ごと（左辺が数でも、右辺がオブジェクトでなければ `binop`）。 -/
+theorem binopM_r_int (call : Callee) (op : BinOp) (a : Value) (n : Int) (ha : ∀ cls x, a ≠ .ref cls x) :
+    binopM call op a (.int n) c st = binop op a (.int n) c st := by
+  cases a <;> first | (cases op <;> rfl) | exact absurd rfl (ha _ _)
+/-- Comparable を include したクラスのオブジェクトの比較は、クラスのメソッドを呼ぶ。 -/
+theorem binopM_cmp (call : Callee) (op : BinOp) (cls : String) (a : Nat) (b : Value) (f : String)
+    (hf : op.cmpName? = some f) (h : cmpClassH st.heap cls = true) (hne : op = .eq → ∀ d, b ≠ .ref d a) :
+    binopM call op (.ref cls a) b c st = call (methodKey cls f) [.ref cls a, b] c st := by
+  unfold binopM binopD; simp only [hf, h, ite_true]
+  cases op <;> try rfl
+  cases b <;> try rfl
+  rename_i d y
+  have : a ≠ y := fun hy => hne rfl d (by rw [hy])
+  simp only [this, ite_false]
 
 theorem liftE_ok (a : α) : liftE st (.ok a) = (.ok a, st) := rfl
 theorem liftE_error (e : Error) : liftE st (.error e : Except Error α) = (.error e, st) := rfl
@@ -357,6 +418,8 @@ theorem whileM_run (cond body : RubyM Value) (c : Ctx) (st : St) :
 attribute [rubym] RubyM.bind_run RubyM.pure_run RubyM.ite_run bindO_ok bindO_error liftE_ok liftE_error
   lit_run var_run assign_run puts_run dispatch_int dispatch_bool dispatch_nil dispatch_str dispatch_obj binop_int binop_bool binop_nil binop_str binop_float binop_obj binop_range
   binop_sym binop_exc binop_ref_nil binop_r_nil binop_r_int binop_r_str binop_r_bool fits_iff
+  binopM_bool binopM_nil binopM_str binopM_obj binopM_range binopM_sym binopM_exc binopM_int binopM_float binopM_r_int
+  binopM_int_noeq
   evalBinOp_add evalBinOp_sub evalBinOp_mul evalBinOp_div evalBinOp_mod
   evalBinOp_lt evalBinOp_le evalBinOp_gt evalBinOp_ge evalBinOp_eq evalBinOp_ne
   truthy_bool truthy_int truthy_nil

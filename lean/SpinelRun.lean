@@ -101,6 +101,12 @@ partial def decodeExpr (j : Json) : Except String Expr := do
     match BinOp.ofName? op with
     | some o => pure (.binop o (← decodeExpr (← field j "lhs")) (← decodeExpr (← field j "rhs")))
     | none => throw s!"unknown operator: {op}"
+  -- 段階43: 比較の演算子を左辺のメソッドとして呼ぶ形
+  | "op_call" =>
+    let op ← str j "op"
+    match BinOp.ofName? op with
+    | some o => pure (.opCall o (← decodeExpr (← field j "lhs")) (← decodeExpr (← field j "rhs")))
+    | none => throw s!"unknown operator: {op}"
   | "if" =>
     pure (.ite (← decodeExpr (← field j "cond")) (← decodeExpr (← field j "then"))
       (← decodeExpr (← field j "else")))
@@ -219,10 +225,15 @@ def decodeTop (j : Json) : Except String TopStmt := do
       | .ok .null => pure []
       | .ok a => (← a.getArr?).toList.mapM (·.getStr?)
       | .error _ => pure []
+    -- 段階43: モジュールの関数 `def self.f`
+    let smethods ← match j.getObjVal? "smethods" with
+      | .ok .null => pure []
+      | .ok a => (← a.getArr?).toList.mapM decodeDef
+      | .error _ => pure []
     let name ← str j "name"
     let members ← (← arr j "members").toList.mapM decodeMember
     let cd : ClassDef := { name, members, parent, struct }
-    pure (.classDef { cd with data, isModule, includes })
+    pure (.classDef { cd with data, isModule, includes, smethods })
   | t => throw s!"unknown top-level tag: {t}"
 
 def decodeProgram (j : Json) : Except String Program := do
@@ -239,6 +250,7 @@ partial def encodeExpr : Expr → Json
   | .assign x e => Json.mkObj [("t", "assign"), ("name", x), ("value", encodeExpr e)]
   | .neg e => Json.mkObj [("t", "neg"), ("arg", encodeExpr e)]
   | .binop op a b => Json.mkObj [("t", "binop"), ("op", op.name), ("lhs", encodeExpr a), ("rhs", encodeExpr b)]
+  | .opCall op a b => Json.mkObj [("t", "op_call"), ("op", op.name), ("lhs", encodeExpr a), ("rhs", encodeExpr b)]
   | .ite c t e => Json.mkObj [("t", "if"), ("cond", encodeExpr c), ("then", encodeExpr t), ("else", encodeExpr e)]
   | .seq a b => Json.mkObj [("t", "seq"), ("first", encodeExpr a), ("second", encodeExpr b)]
   | .call f args => Json.mkObj [("t", "call"), ("name", f), ("args", Json.arr (args.map encodeExpr).toArray)]
@@ -317,7 +329,8 @@ def encodeTop : TopStmt → Json
       | .defn m => encodeDef m).toArray)] ++ (match cd.parent with | some p => [("parent", Json.str p)] | none => []) ++
       (match cd.struct with | some xs => [("struct", Json.arr (xs.map Json.str).toArray)] | none => []) ++
       (if cd.data then [("data", Json.bool true)] else []) ++ (if cd.isModule then [("module", Json.bool true)] else []) ++
-      (if cd.includes.isEmpty then [] else [("includes", Json.arr (cd.includes.map Json.str).toArray)]))
+      (if cd.includes.isEmpty then [] else [("includes", Json.arr (cd.includes.map Json.str).toArray)]) ++
+      (if cd.smethods.isEmpty then [] else [("smethods", Json.arr (cd.smethods.map encodeDef).toArray)]))
 
 def encodeProgram (p : Program) : Json := Json.arr (p.map encodeTop).toArray
 
@@ -367,6 +380,7 @@ partial def exprToLean : Expr → String
   | .assign x e => s!"(.assign {leanStr x} {exprToLean e})"
   | .neg e => s!"(.neg {exprToLean e})"
   | .binop op a b => s!"(.binop .{binOpLeanName op} {exprToLean a} {exprToLean b})"
+  | .opCall op a b => s!"(.opCall .{binOpLeanName op} {exprToLean a} {exprToLean b})"
   | .ite c t e => s!"(.ite {exprToLean c} {exprToLean t} {exprToLean e})"
   | .seq a b => s!"(.seq {exprToLean a} {exprToLean b})"
   | .call f args => s!"(.call {leanStr f} [{", ".intercalate (args.map exprToLean)}])"
@@ -452,6 +466,7 @@ partial def exprCode (lv : Nat) : Expr → Except String String
   | .assign x e => do pure s!"assign {leanStr x} {← liftCode lv e}"
   | .neg e => do pure s!"neg {← liftCode lv e}"
   | .binop op a b => do pure s!"binop .{binOpCodeName op} {← liftCode lv a} {← liftCode lv b}"
+  | .opCall op a b => do pure s!"binopM call .{binOpCodeName op} {← liftCode lv a} {← liftCode lv b}"
   | .call f args => do pure s!"call {leanStr f} {← argsCode lv args}"
   | .puts args => do pure s!"puts {← argsCode lv args}"
   | .pOut args => do pure s!"pM {← argsCode lv args}"
@@ -549,7 +564,8 @@ end
 /-- Lean の識別子として `«name»` で書けるメソッド名か（Ruby の識別子の形だけ許す。末尾の `?` / `!` は可）。 -/
 def leanSafeName (s : String) : Bool :=
   let core := if s.endsWith "?" || s.endsWith "!" then String.ofList s.toList.dropLast else s
-  !core.isEmpty && core.all (fun c => c.isAlphanum || c == '_') && s != "program"
+  -- 段階43: `<=>`（Lean の名前は `«<=>»`）
+  s == "<=>" || (!core.isEmpty && core.all (fun c => c.isAlphanum || c == '_') && s != "program")
 
 /-- コメントに書く引数の並び（`&blk` を含む）。 -/
 def rubyParams (m : MethodDef) : String :=
@@ -604,6 +620,28 @@ theorem {cd.name}.«{m.name}_eq» (call : Callee) : denote call {modName}.{q}.bo
     RubyM.ite_bind] <;> rfl
 "
           mems := mems.push s!".defn {q}"
+      -- 段階43: モジュールの関数 `def self.f`
+      let mut sms : Array String := #[]
+      for m in cd.smethods do
+        unless leanSafeName m.name do throw s!"method name not supported by lean-src: {cd.name}.{m.name}"
+        if mseen.contains ("self." ++ m.name) then throw s!"method defined twice: {cd.name}.{m.name}"
+        mseen := ("self." ++ m.name) :: mseen
+        let q := s!"{cd.name}.«self.{m.name}»"
+        defs := defs.push s!"/-- `module {cd.name}` の `def self.{m.name}({rubyParams m})` -/
+def {q} : MethodDef where
+  name := {leanStr m.name}
+  params := [{", ".intercalate (m.params.map leanStr)}]
+  body := {exprToLean m.body}{blockParamLean m}{defaultsLean m}
+"
+        codes := codes.push s!"/-- `module {cd.name}` の `def self.{m.name}({rubyParams m})` を翻訳した Lean のコード。 -/
+def {q} (call : Callee) : RubyM Value := do
+{← blockCode 1 m.body}
+/-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
+theorem {cd.name}.«self.{m.name}_eq» (call : Callee) : denote call {modName}.{q}.body = {q} call := by
+  simp only [{modName}.{q}, {q}, denote, denoteArgs, denoteList, bind_assoc, pure_bind,
+    RubyM.ite_bind] <;> rfl
+"
+        sms := sms.push q
       let parentLine := match cd.parent with
         | some p => s!"\n  parent := some {leanStr p}"
         | none => ""
@@ -617,7 +655,8 @@ theorem {cd.name}.«{m.name}_eq» (call : Callee) : denote call {modName}.{q}.bo
       -- 段階42
       let structLine := structLine ++ (if cd.data then "\n  data := true" else "") ++
         (if cd.isModule then "\n  isModule := true" else "") ++
-        (if cd.includes.isEmpty then "" else s!"\n  includes := [{", ".intercalate (cd.includes.map leanStr)}]")
+        (if cd.includes.isEmpty then "" else s!"\n  includes := [{", ".intercalate (cd.includes.map leanStr)}]") ++
+        (if sms.isEmpty then "" else s!"\n  smethods := [{", ".intercalate sms.toList}]")
       defs := defs.push s!"/-- `{header}` -/
 def «{cd.name}» : ClassDef where
   name := {leanStr cd.name}
@@ -1053,6 +1092,7 @@ partial def nestStep (ms : Methods) (c : Ctx) (st : St) (e : Expr) :
     let (pb, rb) ← nestStep ms c st1 b
     let (vb, st2) ← okOf rb
     return (s!"(topStep_of_binop {pa} {pb} rfl)", liftE st2 (evalBinOp c.mode op va vb))
+  | .opCall .. => throw "Comparable を include したプログラムの比較は、文ごとの仕様（--by-spec）でまだ扱わない"
   | .neg a =>
     let (pa, ra) ← nestStep ms c st a
     let (v, st1) ← okOf ra

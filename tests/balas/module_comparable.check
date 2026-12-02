@@ -1,0 +1,20 @@
+balas: tests/balas/module_comparable.rb は BalasRuby の外です（6 か所）
+  4 行目: モジュールの関数（`def self.f`）ではインスタンス変数を使えません
+       4 |   def self.area(w)
+         → 引数か定数で渡してください
+  7 行目: モジュールの関数に `new` という名前は使えません
+       7 |   def self.new
+         → 別の名前にしてください
+  12 行目: `include Comparable` するクラスには `def <=>(other)` が要ります
+      12 | class Plain
+         → 比べ方を `<=>` に書いてください（-1・0・1 か nil を返す）
+  30 行目: `include Comparable` するクラスの継承（する側もされる側も）はまだありません
+      30 | class Child < Base
+  33 行目: Struct のクラスに `include Comparable` する形はまだありません
+      33 | Pair = Struct.new(:a, :b) do
+         → ふつうのクラスにしてください
+  38 行目: `A::B` の形の定数（`Float::INFINITY` など）は、モジュール `M` の本体で代入した定数の `M::K` だけ書けます
+      38 |   Shapes::MISSING
+         → トップレベルに `LIMIT = 10` のように代入した定数か、モジュールの本体で代入した定数を使ってください
+  BalasRuby で書けるものと書き換え方は docs/balas-getting-started.md（入門）と「Ruby の文法と Lean での意味」の対応表を見てください
+exit=1

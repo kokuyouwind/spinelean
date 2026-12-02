@@ -179,6 +179,11 @@ abbrev Callee := String → List Value → RubyM Value
 def dispatch (call : Callee) (v : Value) (f : String) (vs : List Value) : RubyM Value := fun c st =>
   dispatchO c.mode (fun g ws s => call g ws c s) v f vs st
 
+/-- 二項演算の呼び出し（段階43）: Comparable を include したクラスのオブジェクトの比較は、クラスのメソッドを呼び出し先 `call` で呼ぶ。
+ほかは `binop`（`binopD`）。 -/
+def binopM (call : Callee) (op : BinOp) (a b : Value) : RubyM Value := fun c st =>
+  binopD c.mode (fun g ws s => call g ws c s) op a b st
+
 /-- `C.new(vs)`: `C#initialize` を、空のオブジェクトを1つ目の引数にして呼ぶ。段階3 -/
 def newObj (call : Callee) (cls : String) (vs : List Value) : RubyM Value := call (ctorName cls) (.obj cls [] :: vs)
 
@@ -310,6 +315,7 @@ def denote (call : Callee) : Expr → RubyM Value
   | .assign x e => do assign x (← denote call e)
   | .neg e => do neg (← denote call e)
   | .binop op a b => do binop op (← denote call a) (← denote call b)
+  | .opCall op a b => do binopM call op (← denote call a) (← denote call b)
   | .ite c t e => do if (← denote call c).truthy then denote call t else denote call e
   | .seq a b => do let _ ← denote call a; denote call b
   | .call f args => do call f (← denoteArgs call args)

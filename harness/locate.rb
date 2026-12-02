@@ -89,7 +89,8 @@ module SpinelLocate
 
     def top(node)
       j = super
-      return j unless @trace && j[:t] == "expr"
+      # 段階43: モジュールの定義はクラスの文と定数の代入の文の並び
+      return j unless @trace && j.is_a?(Hash) && j[:t] == "expr"
       j.merge(e: SpinelLocate.seq(SpinelLocate.mark("s #{node.location.start_line}"), j[:e]))
     end
 
@@ -102,10 +103,24 @@ module SpinelLocate
       @trace_class = saved if @trace
     end
 
+    # 段階43: モジュールの関数の持ち主は `M.f`、インスタンスメソッドは `M#f`
+    def module_node(node)
+      return super unless @trace
+      saved = @trace_class
+      @trace_class = node.constant_path.name.to_s
+      super
+    ensure
+      @trace_class = saved if @trace
+    end
+
     def def_json(node)
       return super unless @trace
       saved = @trace_owner
-      @trace_owner = @trace_class ? "#{@trace_class}##{node.name}" : node.name.to_s
+      @trace_owner = if @trace_class
+                       node.receiver ? "#{@trace_class}.#{node.name}" : "#{@trace_class}##{node.name}"
+                     else
+                       node.name.to_s
+                     end
       h = super
       h.merge(body: SpinelLocate.seq(SpinelLocate.mark("d #{node.location.start_line} #{@trace_owner}"), h[:body]))
     ensure

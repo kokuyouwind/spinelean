@@ -45,7 +45,7 @@ partial def Expr.toRuby : Expr → String
     else s!"({x} = {f}({", ".intercalate ((a :: args).map Expr.toRuby)}))"
   | .assign x e => s!"({x} = {e.toRuby})"
   | .neg e => s!"(-({e.toRuby}))"
-  | .binop op a b => s!"({a.toRuby} {op.name} {b.toRuby})"
+  | .binop op a b | .opCall op a b => s!"({a.toRuby} {op.name} {b.toRuby})"
   | .ite c t e => s!"(if {c.toRuby} then {t.toRuby} else {e.toRuby} end)"
   | .seq a b => s!"({a.toRuby}; {b.toRuby})"
   -- 段階40: `super(args)`（`P#m(self, args)` と読んだもの）
@@ -156,7 +156,9 @@ def TopStmt.toRuby : TopStmt → String
       | none, none => s!"{if cd.isModule then "module" else "class"} {cd.name}"
     -- 段階42: include は本体の先頭に書く
     let incs := String.join (cd.includes.map (fun m => s!"  include {m}\n"))
-    s!"{header}\n{incs}{String.join (cd.members.map mem)}end\n"
+    -- 段階43: モジュールの関数 `def self.f`
+    let sfs := String.join (cd.smethods.map (fun m => s!"  def self.{m.name}({m.paramsRuby})\n{m.body.toRubyStmt 2}  end\n"))
+    s!"{header}\n{incs}{sfs}{String.join (cd.members.map mem)}end\n"
 
 def Program.toRuby (p : Program) : String := "\n".intercalate (p.map TopStmt.toRuby)
 

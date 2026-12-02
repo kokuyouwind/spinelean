@@ -50,6 +50,7 @@ import SpinelSem.Specs.OpenClass
 import SpinelSem.Specs.RetryAttempts
 import SpinelSem.Specs.StructVec
 import SpinelSem.Specs.DataVec
+import SpinelSem.Specs.MoneyClamp
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -1245,3 +1246,14 @@ import SpinelSem.Specs.DataVec
 #print axioms SpinelSem.Specs.DataVec.norm1_call
 #print axioms SpinelSem.Specs.DataVec.new_call
 #print axioms SpinelSem.Specs.DataVec.add_call
+#print axioms SpinelSem.Specs.MoneyClamp.program_output
+
+-- 段階43: モジュールの関数と include Comparable
+#print axioms SpinelSem.spaceship_int
+#print axioms SpinelSem.clamp_call
+#print axioms SpinelSem.between_call
+#print axioms SpinelSem.Specs.MoneyClamp.cents_call
+#print axioms SpinelSem.Specs.MoneyClamp.reader_cents
+#print axioms SpinelSem.Specs.MoneyClamp.cmp_call
+#print axioms SpinelSem.Specs.MoneyClamp.clamp_call
+#print axioms SpinelSem.Specs.MoneyClamp.between_call

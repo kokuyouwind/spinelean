@@ -1,7 +1,4 @@
-balas: tests/balas/data_module.rb は BalasRuby の外です（7 か所）
-  3 行目: モジュールの関数（`def self.twice`）はまだありません
-       3 |   def self.twice(x)
-         → トップレベルの `def` にしてください
+balas: tests/balas/data_module.rb は BalasRuby の外です（6 か所）
   7 行目: モジュールのメソッドではインスタンス変数に代入できません（読むのはかまいません）
        7 |   def bump
          → 代入はクラスのメソッドに書いてください
@@ -17,7 +14,7 @@ balas: tests/balas/data_module.rb は BalasRuby の外です（7 か所）
   22 行目: `Rect.new` のキーワード引数は、メンバーの順（w, h）に前から並べた形だけ書けます
       22 |   r = Rect.new(h: 1, w: 2)
          → メンバーの順に並べ替えるか、位置の引数で書いてください
-  27 行目: `include Missing` は、このファイルでそれより前に定義したモジュールだけ書けます
+  27 行目: `include Missing` は、`Comparable` と、このファイルでそれより前に定義したモジュールだけ書けます
       27 |   include Missing
          → モジュールの定義をクラスより前に書いてください
   BalasRuby で書けるものと書き換え方は docs/balas-getting-started.md（入門）と「Ruby の文法と Lean での意味」の対応表を見てください
