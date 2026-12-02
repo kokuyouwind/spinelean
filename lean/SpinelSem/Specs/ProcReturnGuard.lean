@@ -121,7 +121,7 @@ theorem checked_sum_call (k : Nat) (c : Ctx) (st : St) (a b : Int) (hfit : 0 ≤
     · simp [ha, assign_run, var_run, Env.set, Env.lookup_cons, hcall, st1, E1]
     · by_cases hb : b < 0
       · simp [ha, hb, assign_run, var_run, Env.set, Env.lookup_cons, hcall, st1, E1]
-      · simp [ha, hb, assign_run, var_run, Env.set, Env.lookup_cons, hcall, st1, E1, binop_run,
+      · simp [ha, hb, assign_run, var_run, Env.set, Env.lookup_cons, hcall, st1, E1, binop_int, binop_str, binop_float, binop_bool, binop_nil, binop_ref_nil, binop_r_nil, binop_r_int,
           evalBinOp_add (hfit (by omega) (by omega)), liftE_ok]
   by_cases ha : a < 0
   · rw [if_pos ha] at hb
@@ -255,7 +255,7 @@ theorem first_square_at_least_spec (k : Nat) (c : Ctx) (st : St) (n : Nat) (t : 
           have hnx : ¬ t ≤ (i : Int) * i := by have := hpre i hij; omega
           rw [if_neg hnx] at hrc
           refine ⟨.int ((i : Int) + 1), { s with env := LE (i + 1) }, ?_, ⟨i + 1, hij, rfl, hsh, hso⟩, ?_⟩
-          · simp only [RubyM.bind_run, var_run, hlf, hli, bindO_ok, hrc, lit_run hc1, binop_run,
+          · simp only [RubyM.bind_run, var_run, hlf, hli, bindO_ok, hrc, lit_run hc1, binop_int, binop_str, binop_float, binop_bool, binop_nil, binop_ref_nil, binop_r_nil, binop_r_int,
               evalBinOp_add (hfit i hlt), liftE_ok, assign_run]
             simp [hse, LE, Env.set]
           · simp [μ, hse, LE, Env.lookup_cons]; omega

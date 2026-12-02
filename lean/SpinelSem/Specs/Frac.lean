@@ -106,7 +106,7 @@ theorem gcd_call_fr (m : IntMode) (b : Nat) : ∀ (a : Nat),
   rw [Frac.Code.gcd_eq]
   have hab' : ("b" == "a") = false := by decide
   simp only [Frac.Code.gcd, hp, RubyM.bind_run, var_run, Env.lookup, List.zip, List.zipWith, List.lookup,
-    beq_self_eq_true, hab', bindO_ok, lit_run (hfs 0 (by omega) (by omega)), binop_run, evalBinOp_eq, liftE_ok,
+    beq_self_eq_true, hab', bindO_ok, lit_run (hfs 0 (by omega) (by omega)), binop_int, binop_str, binop_float, binop_bool, binop_nil, binop_ref_nil, binop_r_nil, binop_r_int, evalBinOp_eq, liftE_ok,
     truthy_bool]
   cases b with
   | zero => simp [var_run, Env.lookup, List.lookup]
@@ -121,7 +121,7 @@ theorem gcd_call_fr (m : IntMode) (b : Nat) : ∀ (a : Nat),
     have hg : Nat.gcd a (b + 1) = Nat.gcd (b + 1) (a % (b + 1)) := by
       rw [Nat.gcd_comm, Nat.gcd_rec, Nat.gcd_comm]
     simp only [show ¬ (((b + 1 : Nat) : Int) = 0) by omega, decide_false, Bool.false_eq_true, ite_false,
-      RubyM.bind_run, var_run, Env.lookup, List.lookup, beq_self_eq_true, hab', bindO_ok, binop_run,
+      RubyM.bind_run, var_run, Env.lookup, List.lookup, beq_self_eq_true, hab', bindO_ok, binop_int, binop_str, binop_float, binop_bool, binop_nil, binop_ref_nil, binop_r_nil, binop_r_int,
       evalBinOp_mod (show ((b + 1 : Nat) : Int) ≠ 0 by omega) (hmod ▸ hfit), hmod, liftE_ok, ih', hg]
 
 /-- `abs(x)` は |x| を返し、状態を変えない（Spinel モードでは x ≠ int64Min）。 -/

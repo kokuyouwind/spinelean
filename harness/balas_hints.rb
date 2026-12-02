@@ -116,8 +116,26 @@ module BalasHints
          /\Asuperclass of a reopened (\S+)\z/
       ["組み込みのクラス `#{$1}` を開いて書けるのは、インスタンス変数と `&blk` を使わない `def` だけです", nil]
     # 段階39（docs/decisions/2026-12-02-raise-rescue-defaults.md）で既定引数・is_a?・raise・rescue・ensure が入った。残るのはその外の形
-    when /\Abegin with else\z/
-      ["`rescue` の `else` 節はまだありません", nil]
+    # 段階41（docs/decisions/2026-12-02-struct-retry.md）で rescue の else・retry と Struct が入った
+    when /\Abegin with else but without rescue\z/
+      ["`rescue` のない `begin ... else ... end` は書けません（Ruby でも警告になる形です）", "`else` の中身を `begin` の本体の最後に書いてください"]
+    when /\Aretry outside a rescue clause, or inside a block or a proc\z/
+      ["`retry` は `rescue` の節の本体（ブロック・proc・メソッドの定義の中を除く）にだけ書けます", nil]
+    when /\AStruct\.new outside a top-level constant/, /\AStruct\.new outside a top-level constant or a class definition\z/
+      ["`Struct.new` はトップレベルの定数への代入（`P = Struct.new(:x, :y)`）か `class P < Struct.new(:x, :y)` にだけ書けます", nil]
+    when /\AStruct\.new argument /, /\AStruct\.new without members\z/, /\AStruct\.new with a repeated member\z/,
+         /\Ablock (argument|parameters) on Struct\.new\z/, /\Ablock on Struct\.new in a class definition\z/
+      ["書ける `Struct.new` は、重ならない Symbol を1つ以上並べた形（`keyword_init:` なし）と、引数のない `do ... end` だけです", nil]
+    when /\AStruct member :(\S+)\z/
+      ["Struct のメンバーに `#{$1}` は使えません（識別子の名前で、Struct がすでに持つメソッドの名前でないもの）", "別の名前にしてください"]
+    when /\Aredefining (\S+) in a Struct\z/
+      ["Struct の中で `#{$1}` を定義し直す形はまだありません", "別の名前のメソッドにしてください"]
+    when /\Ainstance variable in a Struct/
+      ["Struct の中ではインスタンス変数を使えません（メンバーはインスタンス変数ではありません）", "`@x` ではなく `x`・`self.x = v` と書いてください"]
+    when /\Aonly def in a Struct body\z/, /\A&block parameter in a Struct\z/
+      ["Struct の本体に書けるのは、`&blk` を使わない `def` だけです", nil]
+    when /\Asuperclass (\S+) made by Struct\.new\z/
+      ["`Struct.new` で作ったクラス `#{$1}` を継承する形はまだありません", nil]
     when /\Abegin\/end while with rescue\/else\/ensure\z/
       ["`begin ... end while` に `rescue`・`ensure` をつける形はまだありません", "`while` の本体の中に `begin ... rescue ... end` を書いてください"]
     when /\Araise without arguments\z/

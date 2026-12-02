@@ -220,6 +220,7 @@ def classAncestors (c : String) : List String :=
   | "Array" => ["Array", "Enumerable"] ++ objectTail
   | "Hash" => ["Hash", "Enumerable"] ++ objectTail
   | "Range" => ["Range", "Enumerable"] ++ objectTail
+  | "Struct" => ["Struct", "Enumerable"] ++ objectTail
   | c => if isExcClass c then excChain 5 c ++ objectTail else c :: objectTail
 
 /-- `v.is_a?(c)`。 -/
@@ -228,7 +229,7 @@ def isAV (v : Value) (c : String) : Bool := (classAncestors v.className).contain
 /-- `is_a?` に書ける組み込みのクラスとモジュールの名前（`harness/ast.rb` がこれとプログラムで定義したクラスだけを読む）。 -/
 def builtinClassNames : List String :=
   ["Integer", "Float", "String", "Symbol", "Array", "Hash", "Range", "Proc", "NilClass", "TrueClass", "FalseClass",
-   "Numeric", "Comparable", "Enumerable", "Object", "Kernel", "BasicObject"]
+   "Numeric", "Comparable", "Enumerable", "Object", "Kernel", "BasicObject", "Struct"]
 
 /-- 評価の失敗。
 - `exc`: Ruby の例外（クラス名とメッセージ）
@@ -267,6 +268,10 @@ inductive Error where
   印 `k` の呼び出し（`withHomeO`）が値 v で戻る。どこにも受け止められずにトップレベルまで来たら、作った呼び出しがもう終わっているので
   LocalJumpError（`topError`）。トップレベルで作った proc（印がない）の `return` は `retProc` のまま -/
   | retHome : Nat → Value → Error
+  /-- `retry` が、それを書いた `rescue` の節を囲む `begin`（`rescueEx`）まで伝わっているところ（段階41。
+  docs/decisions/2026-12-02-struct-retry.md）。BalasRuby のプログラム（`harness/ast.rb` が `rescue` の節の中にだけ `retry` を作る）では、
+  外まで出てこない -/
+  | retry : Error
   deriving Repr, DecidableEq, Inhabited
 
 def int64Min : Int := -9223372036854775808
@@ -1089,6 +1094,8 @@ def missingMethod (mode : IntMode) (f : String) : Error :=
 /-- 引数の数が合わないときの ArgumentError。インスタンスメソッドはレシーバの分を数えない。 -/
 def arityError (m : MethodDef) (vs : List Value) : Error :=
   let d := if m.name.contains '#' then 1 else 0
+  -- 段階41: Struct の new に多すぎる引数を渡したとき
+  if let some msg := m.arityMsg then .exc "ArgumentError" msg else
   if m.defaults.isEmpty then
     .exc "ArgumentError" s!"wrong number of arguments (given {vs.length - d}, expected {m.params.length - d})"
   else
@@ -1131,6 +1138,9 @@ inductive HeapObj where
   /-- 継承したクラス `class C < P` の印（段階40。docs/decisions/2026-12-02-open-class-inherit.md）: クラス C と、すぐ上のクラス P。
   クラスの定義を実行したときにヒープの末尾に置き、`is_a?` と `rescue` が祖先を調べるときに読む（`classAncestorsH`） -/
   | cls : String → String → HeapObj
+  /-- Struct のクラス `C = Struct.new(:a, :b)` の印（段階41。docs/decisions/2026-12-02-struct-retry.md）: クラス C とメンバーの名前。
+  クラスの定義を実行したときにヒープの末尾に置き、`==`・`inspect`・`is_a?` が読む。すぐ上のクラスは Struct -/
+  | strct : String → List String → HeapObj
   deriving Repr, Inhabited
 
 /-- ヒープ。番地はリストの位置で、置いたものは消さない（GC は観測できない）。 -/
@@ -1142,6 +1152,7 @@ abbrev Heap := List HeapObj
 def userParent : Heap → String → Option String
   | [], _ => none
   | .cls c p :: h, x => if c = x then some p else userParent h x
+  | .strct c _ :: h, x => if c = x then some "Struct" else userParent h x
   | _ :: h, x => userParent h x
 
 /-- クラス `c` のインスタンスの祖先（継承をたどる）。組み込みのクラス・組み込みの例外クラスと、印のないクラスは
@@ -1153,7 +1164,10 @@ def ancestorsH (heap : Heap) : Nat → String → List String
     if reservedClassNames.contains c || isExcClass c then classAncestors c
     else
       match userParent heap c with
-      | some p => if reservedClassNames.contains p then classAncestors c else c :: ancestorsH heap n p
+      | some p =>
+        -- 段階41: Struct のクラスの祖先は C・Struct・Enumerable・Object・Kernel・BasicObject
+        if p = "Struct" then c :: classAncestors "Struct"
+        else if reservedClassNames.contains p then classAncestors c else c :: ancestorsH heap n p
       | none => classAncestors c
 
 def classAncestorsH (heap : Heap) (c : String) : List String := ancestorsH heap heap.length c
@@ -1162,7 +1176,8 @@ def classAncestorsH (heap : Heap) (c : String) : List String := ancestorsH heap 
 `isAV` と同じ（ファイルで定義したクラスは組み込みのクラスを継承できないので、祖先に入る組み込みのクラスは
 `Object`・`Kernel`・`BasicObject` だけで、それは `isAV` でも入っている）。 -/
 def isAVH (heap : Heap) (v : Value) (c : String) : Bool :=
-  if reservedClassNames.contains c then isAV v c else (classAncestorsH heap v.className).contains c
+  if reservedClassNames.contains c && !(c = "Struct" || c = "Enumerable") then isAV v c
+  else (classAncestorsH heap v.className).contains c
 
 /-- クラス `c` が例外クラスか（組み込みの例外クラスか、それを継承したクラス）。 -/
 def isExcClassH (heap : Heap) (c : String) : Bool := (classAncestorsH heap c).contains "Exception"
@@ -1208,6 +1223,7 @@ def excFix (f : St → St) : Error → St → St
 @[simp] theorem excFix_retOut (f : St → St) (d : Nat) (v : Value) (s : St) : excFix f (.retOut d v) s = s := rfl
 @[simp] theorem excFix_brkProc (f : St → St) (a : Nat) (v : Value) (s : St) : excFix f (.brkProc a v) s = s := rfl
 @[simp] theorem excFix_retProc (f : St → St) (a : Nat) (v : Value) (s : St) : excFix f (.retProc a v) s = s := rfl
+@[simp] theorem excFix_retry (f : St → St) (s : St) : excFix f .retry s = s := rfl
 @[simp] theorem excFix_retHome (f : St → St) (k : Nat) (v : Value) (s : St) : excFix f (.retHome k v) s = s := rfl
 
 /-- 結果が例外（`.exc`）なら状態を `f` で戻す（段階39）。 -/
@@ -1233,6 +1249,54 @@ def fieldsGet (h : Heap) (a : Nat) : Option (List (String × Value)) :=
   match h[a]? with
   | some (.fields fs) => some fs
   | _ => none
+
+/-! ## Struct（段階41。docs/decisions/2026-12-02-struct-retry.md） -/
+
+/-- クラス `c` が Struct のクラスなら、そのメンバーの名前（ヒープの印 `HeapObj.strct` から）。 -/
+def structMembersH : Heap → String → Option (List String)
+  | [], _ => none
+  | .strct c xs :: h, x => if c = x then some xs else structMembersH h x
+  | _ :: h, x => structMembersH h x
+
+/-- Struct のオブジェクト（番地 `a`）のメンバー `x` の値（インスタンス変数 `@x` に置く。未代入なら nil）。 -/
+def structField (h : Heap) (a : Nat) (x : String) : Value :=
+  match fieldsGet h a with
+  | some fs => (fs.lookup ("@" ++ x)).getD .nil
+  | none => .nil
+
+/-- `v == w`（段階41: Struct のオブジェクトはメンバーごとに `==` で比べる。CRuby の `rb_struct_equal`）。
+Struct でない値は、これまでの `==`（`evalBinOp`）と同じ。同じクラスの別の Struct なら、メンバーを前から順に比べ、
+違うものが見つかったら false。クラスが違えば false、同じオブジェクトなら true。
+`n` は入れ子の深さの上限（自分を含む Struct は CRuby が再帰を見て true にするが、ここでは上限で意味論の対象外にする）。 -/
+def eqH (mode : IntMode) (h : Heap) : Nat → Value → Value → Except Error Bool
+  | 0, _, _ => .error (.outOfModel "== between structs nested too deep (or containing themselves)")
+  | n + 1, v, w =>
+    match v, w with
+    | .ref c a, .ref d b =>
+      match structMembersH h c with
+      | some xs =>
+        if a = b then .ok true else if c ≠ d then .ok false
+        else xs.allM (fun x => eqH mode h n (structField h a x) (structField h b x))
+      | none => objEq v w
+    | _, _ => (evalBinOp mode .eq v w).map Value.truthy
+
+/-- ヒープのオブジェクトへの参照か（段階41。`binop_run` の前提を `rfl` で示せるように reducible にする）。 -/
+@[reducible] def Value.isRef : Value → Bool
+  | .ref _ _ => true
+  | _ => false
+
+/-- 二項演算（段階41: 両辺がヒープのオブジェクトの `==`・`!=` は `eqH` で比べる。ほかは `evalBinOp`）。
+左辺がヒープのオブジェクトでなければ `evalBinOp` そのもの。 -/
+def binopO (mode : IntMode) (op : BinOp) (v w : Value) (st : St) : Outcome Value :=
+  match v with
+  | .ref c a =>
+    match w with
+    | .ref d b =>
+      if op = .eq then liftE st ((eqH mode st.heap (st.heap.length + 1) (.ref c a) (.ref d b)).map .bool)
+      else if op = .ne then liftE st ((eqH mode st.heap (st.heap.length + 1) (.ref c a) (.ref d b)).map (fun x => .bool !x))
+      else liftE st (evalBinOp mode op (.ref c a) (.ref d b))
+    | w => liftE st (evalBinOp mode op (.ref c a) w)
+  | v => liftE st (evalBinOp mode op v w)
 
 /-- 番地 `a` の中身を置き換える。 -/
 def St.setHeap (st : St) (a : Nat) (o : HeapObj) : St := { st with heap := st.heap.set a o }
@@ -1299,6 +1363,14 @@ def inspectV? (h : Heap) : Nat → List Nat → Value → Option String
           let w ← inspectV? h fuel (a :: stk) p.2
           pure (k ++ w))).map hashBraces
       | none => none
+    -- 段階41: Struct は `#<struct C a=1, b=nil>`（メンバーの値は inspect。自分を含むものは意味論の対象外）
+    | .ref c a =>
+      match structMembersH h c with
+      | some xs =>
+        if a ∈ stk then none else
+        (xs.mapM (fun x => (inspectV? h fuel (a :: stk) (structField h a x)).map (fun t => x ++ "=" ++ t))).map
+          (fun ps => "#<struct " ++ c ++ " " ++ ", ".intercalate ps ++ ">")
+      | none => valInspect? (.ref c a)
     | v => valInspect? v
 
 /-- いちばん外側の `inspect`（段階21）。 -/
@@ -1320,6 +1392,8 @@ def putsLinesV? (h : Heap) : Nat → List Nat → Value → Option (List String)
     | .ref "Hash" _ => (inspectTop? h v).map (fun t => [t])
     -- 段階39: 例外のオブジェクトは `to_s`（メッセージ）を1行
     | .exc _ m => some [(Value.str m).putsLine]
+    -- 段階41: Struct は `to_s`（= `inspect`）を1行
+    | .ref c a => if (structMembersH h c).isSome then (inspectTop? h (.ref c a)).map (fun t => [t]) else none
     | v => if v.isObj then none else some [v.putsLine]
 
 /-- `puts v` の行（段階21）。 -/
@@ -1333,20 +1407,30 @@ def objToS? (h : Heap) : Value → Option String
   | .ref "Array" a => inspectTop? h (.ref "Array" a)
   -- 段階39: 例外のオブジェクトの `to_s` はメッセージ
   | .exc _ m => some m
+  -- 段階41: Struct の `to_s` は `inspect` と同じ
+  | .ref c a => if (structMembersH h c).isSome then inspectTop? h (.ref c a) else none
   | _ => none
 
 /-- `ary.count(x)`（段階19）: 要素 `e` ごとに `e == x` を左から評価し、真の数を数える（CRuby の `rb_ary_count` は `rb_equal(e, x)`）。
 Float を含む比較は、`rb_equal` が先に同一性で比べる（同じ NaN のオブジェクトは等しい）ので意味論の対象外。 -/
-def countEqE (mode : IntMode) (x : Value) : List Value → Except Error Nat
+def countEqE (mode : IntMode) (h : Heap) (x : Value) : List Value → Except Error Nat
   | [] => .ok 0
   | e :: es =>
     match e, x with
     | .float _, _ => .error (.outOfModel "count(x) comparing a Float")
     | _, .float _ => .error (.outOfModel "count(x) comparing a Float")
+    -- 段階41: ヒープのオブジェクトどうしは `eqH`（Struct はメンバーで比べる）
+    | .ref c a, .ref d b =>
+      match eqH mode h (h.length + 1) (.ref c a) (.ref d b) with
+      | .ok t =>
+        match countEqE mode h x es with
+        | .ok n => .ok (if t then n + 1 else n)
+        | .error err => .error err
+      | .error err => .error err
     | _, _ =>
       match evalBinOp mode .eq e x with
       | .ok v =>
-        match countEqE mode x es with
+        match countEqE mode h x es with
         | .ok n => .ok (if v.truthy then n + 1 else n)
         | .error err => .error err
       | .error err => .error err
@@ -1363,7 +1447,7 @@ def arraySendO (mode : IntMode) (a : Nat) (f : String) (vs : List Value) (st : S
     | "sum", [s] => liftE st (sumArrInit mode s xs)
     -- 段階19: `count`・`count(x)`・`min`・`max`（Integer だけ）・`sort`（Integer だけ。新しい配列）
     | "count", [] => (.ok (.int xs.length), st)
-    | "count", [x] => liftE st ((countEqE mode x xs).map (fun n => .int n))
+    | "count", [x] => liftE st ((countEqE mode st.heap x xs).map (fun n => .int n))
     | "min", [] => match intsOf? xs with
       | some ns => (.ok (intsMin ns), st)
       | none => (.error (minMaxNonInt "min"), st)
@@ -1393,7 +1477,7 @@ def arraySendO (mode : IntMode) (a : Nat) (f : String) (vs : List Value) (st : S
     | "first", [] => (.ok (xs.head?.getD .nil), st)
     | "last", [] => (.ok (xs.getLast?.getD .nil), st)
     | "empty?", [] => (.ok (.bool xs.isEmpty), st)
-    | "include?", [x] => liftE st ((countEqE mode x xs).map (fun n => .bool (decide (0 < n))))
+    | "include?", [x] => liftE st ((countEqE mode st.heap x xs).map (fun n => .bool (decide (0 < n))))
     | "reverse", [] => allocO "Array" (.arr xs.reverse) st
     | "join", [] => liftE st (arrJoin xs "")
     | "join", [.str sep] => liftE st (arrJoin xs sep)
@@ -1734,6 +1818,8 @@ def Expr.hasRet : Expr → Bool
   | .isA e _ | .raiseC _ e | .raiseV e => e.hasRet
   | .rescue b _ hs => b.hasRet || Expr.hasRetList hs
   | .ensure b e => b.hasRet || e.hasRet
+  | .rescueEx b _ hs e _ => b.hasRet || Expr.hasRetList hs || e.hasRet
+  | .retry => false
 
 def Expr.hasRetList : List Expr → Bool
   | [] => false
@@ -1761,6 +1847,8 @@ def Expr.hasProcRet : Expr → Bool
   | .isA e _ | .raiseC _ e | .raiseV e => e.hasProcRet
   | .rescue b _ hs => b.hasProcRet || Expr.hasProcRetList hs
   | .ensure b e => b.hasProcRet || e.hasProcRet
+  | .rescueEx b _ hs e _ => b.hasProcRet || Expr.hasProcRetList hs || e.hasProcRet
+  | .retry => false
 
 def Expr.hasProcRetList : List Expr → Bool
   | [] => false
@@ -2648,6 +2736,21 @@ def rescueO (mode : IntMode) (arms : List RescueArm) (x : Outcome Value) (k : Na
   | (.error e, s) => if e.procJump && (rescueSelect s.heap "LocalJumpError" arms).isSome then (.error ljeRescue, s) else (.error e, s)
   | (.ok v, s) => (.ok v, s)
 
+/-- `rescue` の節の本体の結果 `y` が `retry` なら、`k`（本体からやり直す）を続ける（段階41）。 -/
+def retryO (y : Outcome Value) (k : St → Outcome Value) : Outcome Value :=
+  match y with
+  | (.error .retry, s) => k s
+  | r => r
+
+/-- `begin body rescue ... else els end`（`retry` を含む形。段階41）の結果。本体の結果 `x` が正常なら `kElse`（`else` の節。
+なければ本体の値）、例外なら `rescueO` と同じに節を選び、節の本体が `retry` で終わったら `kRetry`（本体からやり直す）。
+本体から出てきた `retry`（外側の `rescue` の節に書いたもの）は、そのまま外へ伝える。 -/
+def rescueExO (mode : IntMode) (arms : List RescueArm) (x : Outcome Value) (k : Nat → St → Outcome Value)
+    (kElse : Value → St → Outcome Value) (kRetry : St → Outcome Value) : Outcome Value :=
+  match x with
+  | (.ok v, s) => kElse v s
+  | (.error e, s) => rescueO mode arms (.error e, s) (fun i s' => retryO (k i s') kRetry)
+
 /-- fuel 切れと意味論の対象外（`ensure` も実行しない）。 -/
 def Error.stops : Error → Bool
   | .outOfFuel | .outOfModel _ => true
@@ -2681,7 +2784,7 @@ def eval (mode : IntMode) (ms : Methods) : Nat → Expr → St → (blk : Option
     match eval mode ms fuel a st blk with
     | (.ok va, st1) =>
       match eval mode ms fuel b st1 blk with
-      | (.ok vb, st2) => liftE st2 (evalBinOp mode op va vb)
+      | (.ok vb, st2) => binopO mode op va vb st2
       | r => r
     | r => r
   | fuel + 1, .ite c t e, st, blk =>
@@ -2861,6 +2964,11 @@ def eval (mode : IntMode) (ms : Methods) : Nat → Expr → St → (blk : Option
     | r => r
   | fuel + 1, .rescue body arms handlers, st, blk =>
     rescueO mode arms (eval mode ms fuel body st blk) (fun i s => eval mode ms fuel (pickBody handlers i) s blk)
+  | fuel + 1, .rescueEx body arms handlers els hasElse, st, blk =>
+    rescueExO mode arms (eval mode ms fuel body st blk) (fun i s => eval mode ms fuel (pickBody handlers i) s blk)
+      (fun v s => if hasElse then eval mode ms fuel els s blk else (.ok v, s))
+      (fun s => eval mode ms fuel (.rescueEx body arms handlers els hasElse) s blk)
+  | _ + 1, .retry, st, _ => (.error .retry, st)
   | fuel + 1, .ensure body e, st, blk =>
     ensureO (eval mode ms fuel body st blk) (fun s => eval mode ms fuel e s blk)
 
@@ -2951,6 +3059,10 @@ def Expr.hasIvarSet : Expr → Bool
   | .rescue b arms hs =>
     b.hasIvarSet || arms.any (fun a => match a.var with | some (.ivar _) => true | _ => false) || Expr.hasIvarSetList hs
   | .ensure b e => b.hasIvarSet || e.hasIvarSet
+  | .rescueEx b arms hs e _ =>
+    b.hasIvarSet || arms.any (fun a => match a.var with | some (.ivar _) => true | _ => false) || Expr.hasIvarSetList hs ||
+      e.hasIvarSet
+  | .retry => false
 
 def Expr.hasIvarSetList : List Expr → Bool
   | [] => false
@@ -2971,6 +3083,18 @@ def ClassMember.openOk (c : String) : ClassMember → Bool
       !m.body.hasIvarSet
   | _ => false
 
+/-- Struct のメンバーの名前と、本体に書いたメソッドの組が意味論の扱える形か（段階41）: メンバーは1つ以上で重ならず、
+小文字か `_` で始まる識別子で、予約した名前でない。本体は `def` だけで、`initialize` を定義せず、インスタンス変数に代入せず、
+メンバーの読み書きのメソッドと `to_a` の名前を使わない（Ruby では上書きになるが、意味論では決めない）。 -/
+def ClassDef.structOk (cd : ClassDef) (xs : List String) : Bool :=
+  !xs.isEmpty && xs.eraseDups.length == xs.length &&
+    xs.all (fun x => isIdentChars x.toList && isMethodName x && !(reservedMethodNames.contains x) && x != "initialize") &&
+    cd.parent.isNone &&
+    cd.members.all (fun m => match m with
+      | .defn d => ClassMember.ok (.defn d) && d.name != "initialize" && !d.body.hasIvarSet &&
+          !(xs.contains d.name) && !(xs.any (fun x => x ++ "=" == d.name)) && d.name != "to_a"
+      | _ => false)
+
 /-- 意味論が扱えるクラスの定義か: 大文字で始まる識別子の名前、組み込みのクラスでない、まだ定義されていない
 （再オープンでない）、メンバーの名前が BalasRuby のメソッド名。 -/
 def ClassDef.ok (ms : Methods) (cd : ClassDef) : Bool :=
@@ -2980,10 +3104,16 @@ def ClassDef.ok (ms : Methods) (cd : ClassDef) : Bool :=
     !(reservedClassNames.contains cd.name) && (ms.find? (ctorName cd.name)).isNone &&
     (ms.find? (excMarker cd.name)).isNone && !(isExcClass cd.name) &&
     cd.members.all ClassMember.ok &&
+    -- 段階41: Struct のクラス
+    (match cd.struct with | some xs => cd.structOk xs | none => true) &&
     -- 段階40: 継承するクラスは、前に定義したクラスか、例外クラス（例外クラスを継承したクラスの本体は空）
     (match cd.parent with
      | none => true
-     | some p => if excBased ms p then cd.members.isEmpty else (ms.find? (ctorName p)).isSome)
+     | some p => if excBased ms p then cd.members.isEmpty else
+        -- 段階41: Struct のクラス（initialize の引数の数の誤りのメッセージが Struct のもの）は継承しない
+        match ms.find? (ctorName p) with
+        | some m => m.arityMsg.isNone
+        | none => false)
 
 /-- ヒープに置くクラスか（段階4）: `attr_writer` / `attr_accessor` があるか、initialize の外でインスタンス変数に代入する。
 そうでないクラスは段階3と同じ値オブジェクト（作った後にインスタンス変数が変わらないので、同一性を見る操作がなければ値と区別できない）。 -/
@@ -3005,6 +3135,21 @@ def ClassDef.toMethods (cd : ClassDef) : Methods :=
     else ms ++ [{ name := ctorName cd.name, params := [ctorKey], body := .var ctorKey }]
   if cd.mutable then ms.map (MethodDef.allocFirst cd.name) else ms
 
+/-- Struct のクラス `c`（メンバー `xs`）に、`Struct.new` が作るメソッド（段階41）:
+- `C#initialize(%ctor, x₁ = nil, ...)`: オブジェクトをヒープに移してから、メンバーごとに `@x = x`。引数が多すぎれば
+  ArgumentError「struct size differs」
+- メンバーごとの読み書き `C#x`・`C#x=`（`attr_accessor` と同じ。メンバーの値はインスタンス変数 `@x` に置く）
+- `C#to_a`（メンバーの値を並べた新しい配列）、`C#to_s`・`C#inspect`（`#<struct C x=1, y=2>`。式展開の `objToS?` と同じ） -/
+def structMethods (c : String) (xs : List String) : Methods :=
+  { name := ctorName c, params := ctorKey :: xs, defaults := xs.map (fun _ => .nil),
+    body := .seq (.assign ctorKey (.send (.var ctorKey) allocName []))
+      (xs.foldr (fun x b => .seq (.ivarSet ("@" ++ x) (.var x)) b) (.var ctorKey)),
+    arityMsg := some "struct size differs" } ::
+  { name := methodKey c "to_a", params := [selfKey], body := .arr (xs.map (fun x => .ivar ("@" ++ x))) } ::
+  { name := methodKey c "to_s", params := [selfKey], body := .interp [.self] } ::
+  { name := methodKey c "inspect", params := [selfKey], body := .interp [.self] } ::
+  xs.flatMap (fun x => [ClassMember.toMethod c (.reader x), ClassMember.toMethod c (.writer x)])
+
 /-- 名前が `p#` で始まるメソッドを、クラス `c` のメソッド `c#...` にしたもの（段階40: 継承したメソッド）。 -/
 def MethodDef.inheritTo (p c : String) (m : MethodDef) : Option MethodDef :=
   if m.name.startsWith (p ++ "#") then some { m with name := c ++ "#" ++ String.ofList (m.name.toList.drop (p.length + 1)) }
@@ -3016,6 +3161,8 @@ def MethodDef.inheritTo (p c : String) (m : MethodDef) : Option MethodDef :=
 作りかけのオブジェクトをヒープに移す（P の initialize がすでに移していれば何もしない）。
 例外クラスを継承したクラスは、印 `excMarker C` だけを足す。 -/
 def ClassDef.methodsIn (cd : ClassDef) (ms : Methods) : Methods :=
+  -- 段階41: Struct のクラスは、本体に書いたメソッドの後に `Struct.new` が作るメソッド
+  if let some xs := cd.struct then cd.members.reverse.map (ClassMember.toMethod cd.name) ++ structMethods cd.name xs else
   match cd.parent with
   | none => cd.toMethods
   | some p =>
@@ -3026,6 +3173,8 @@ def ClassDef.methodsIn (cd : ClassDef) (ms : Methods) : Methods :=
 
 /-- クラスの定義を実行したときの状態（段階40）: 継承したクラスなら、ヒープの末尾に印 `HeapObj.cls C P` を置く。 -/
 def ClassDef.register (cd : ClassDef) (st : St) : St :=
+  -- 段階41: Struct のクラスは印 `HeapObj.strct C xs`
+  if let some xs := cd.struct then { st with heap := st.heap ++ [.strct cd.name xs] } else
   match cd.parent with
   | none => st
   | some p => { st with heap := st.heap ++ [.cls cd.name p] }
@@ -3084,6 +3233,9 @@ def Expr.hasWhile : Expr → Bool
   | .isA e _ | .raiseC _ e | .raiseV e => e.hasWhile
   | .rescue b _ hs => b.hasWhile || Expr.hasWhileList hs
   | .ensure b e => b.hasWhile || e.hasWhile
+  | .rescueEx b _ hs e _ => b.hasWhile || Expr.hasWhileList hs || e.hasWhile
+  -- 段階41: retry は本体をやり直すので、while と同じく繰り返しとして扱う（Spinel の昇格の扱いも while と同じに保守的にする）
+  | .retry => true
 
 def Expr.hasWhileList : List Expr → Bool
   | [] => false

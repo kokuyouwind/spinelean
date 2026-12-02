@@ -203,6 +203,14 @@ inductive Expr where
   /-- `begin body ensure e end`（段階39）。本体を評価し、どう終わっても（例外・`break`・`next`・`return` でも）`e` を評価する。
   `e` が正常に終われば本体の結果、`e` が止まればその失敗 -/
   | ensure : Expr → Expr → Expr
+  /-- `begin body rescue ... else els end` と、節の本体に `retry` を書いた `begin ... rescue ... end`（段階41。
+  docs/decisions/2026-12-02-struct-retry.md）。`arms`・`handlers` は `rescue` と同じ。`hasElse` なら、本体が正常に終わったときに
+  `els` を評価してその値にする（`els` の例外はこの節では捕まえない）。`hasElse` でなければ本体の値で、`els` は使わない（nil を置く）。
+  節の本体が `retry` で終わったら、本体からやり直す（fuel を1つ使う）。`else` も `retry` もない `begin` は `rescue` の形のまま -/
+  | rescueEx : Expr → List RescueArm → List Expr → Expr → Bool → Expr
+  /-- `retry`（段階41）: いちばん内側の `rescue` の節を囲む `begin`（`rescueEx`）を、本体からやり直す。
+  `harness/ast.rb` は `rescue` の節の中（ブロック・proc・メソッドの定義の中を除く）にだけこの形を作る -/
+  | retry : Expr
   deriving Repr, Inhabited
 
 /-- トップレベルで定義するメソッド。 -/
@@ -216,6 +224,9 @@ structure MethodDef where
   /-- 既定引数の式（段階39。docs/decisions/2026-12-02-raise-rescue-defaults.md）。`params` の後ろから `defaults.length` 個の引数は
   省略でき、省略した引数には、本体の前で左から順に既定値の式を評価して代入する（前の引数を参照できる） -/
   defaults : List Expr := []
+  /-- 引数の数が合わないときの ArgumentError のメッセージ（段階41。Struct の new の `struct size differs`）。
+  なければ `wrong number of arguments (...)` -/
+  arityMsg : Option String := none
   deriving Repr, Inhabited
 
 /-- クラスの本体に書けるもの（段階3）。 -/
@@ -236,6 +247,9 @@ structure ClassDef where
   members : List ClassMember
   /-- 継承するクラス（`class C < P` の P。段階40）。ファイルで前に定義したクラスか、例外クラス -/
   parent : Option String := none
+  /-- `C = Struct.new(:a, :b) do ... end` と `class C < Struct.new(:a, :b) ... end` のメンバーの名前（段階41。
+  docs/decisions/2026-12-02-struct-retry.md）。`members` は `def` で足すメソッド -/
+  struct : Option (List String) := none
   deriving Repr, Inhabited
 
 /-- トップレベルの文。Ruby と同じく、`def` は実行された時点でメソッド表に入る。 -/

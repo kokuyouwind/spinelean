@@ -46,7 +46,12 @@ module SpinelAst
   EXC_CLASSES = %w[Exception StandardError RuntimeError FrozenError ArgumentError TypeError ZeroDivisionError NameError
                    NoMethodError IndexError KeyError StopIteration RangeError FloatDomainError LocalJumpError].freeze
   IS_A_CLASSES = %w[Integer Float String Symbol Array Hash Range Proc NilClass TrueClass FalseClass
-                    Numeric Comparable Enumerable Object Kernel BasicObject].freeze
+                    Numeric Comparable Enumerable Object Kernel BasicObject Struct].freeze
+  # 段階41: Struct のメンバーの名前（Ruby の識別子。? ! = で終わる名前と、Struct や Object がすでに持つ名前は入れない）
+  STRUCT_MEMBER = /\A[a-z_][A-Za-z0-9_]*\z/
+  STRUCT_RESERVED = %w[initialize to_a to_s inspect to_h members values size length each select filter dig hash eql?
+                       deconstruct deconstruct_keys class object_id send freeze frozen? dup clone tap then display
+                       method methods nil? is_a? kind_of? instance_of? respond_to? equal? itself].freeze
   # 既定引数の式に書かないもの（段階39）。既定値はメソッドの本体の前に代入として足すので、本体の中と同じに読めるが、
   # ブロック・Proc・制御の移動・例外の扱いは、引数の並びの中で CRuby と同じに振る舞うかを確かめていないので入れない
   DEFAULT_FORBIDDEN = %w[proc send_block call_block call_proc send_proc yield block_given next break return
@@ -107,6 +112,28 @@ module SpinelAst
     @top_methods = stmts.grep(Prism::DefNode).map { |d| d.name.to_s }.uniq
     # ファイルの中のクラスの名前と、代入している定数の名前（段階38。どちらでもない定数の参照は読まない）
     @class_names = stmts.grep(Prism::ClassNode).map { |c| c.constant_path.name.to_s rescue nil }.compact - OPEN_CLASSES.keys
+    # 段階41（docs/decisions/2026-12-02-struct-retry.md）: Struct のクラス。トップレベルの `C = Struct.new(:a, ...)`（do ... end の
+    # 中に def を書ける）と `class C < Struct.new(:a, ...) ... end`。クラスの名前から、Struct.new の呼び出しと本体の def の並び
+    @struct_defs = {}
+    stmts.each do |n|
+      if n.is_a?(Prism::ConstantWriteNode) && struct_new_call?(n.value)
+        @struct_defs[n.name.to_s] ||= [n.value, struct_block_body(n.value)]
+      elsif n.is_a?(Prism::ClassNode) && struct_new_call?(n.superclass) && n.constant_path.is_a?(Prism::ConstantReadNode)
+        raise Unsupported, "block on Struct.new in a class definition (#{loc(n)})" if n.superclass.block
+        @struct_defs[n.constant_path.name.to_s] ||= [n.superclass, class_body(n)]
+      end
+    end
+    @class_names |= @struct_defs.keys
+    @struct_defs.each_value do |call, body|
+      # 読めない引数はここでは飛ばす（Struct のクラスを読むときに、場所つきで知らせる）
+      names = begin
+        struct_member_list(call)
+      rescue Unsupported
+        []
+      end
+      @class_methods |= names + names.map { |x| "#{x}=" } + %w[to_a]
+      @class_methods |= body.grep(Prism::DefNode).map { |d| d.name.to_s }
+    end
     @const_names = const_writes(result.value).uniq
     # 段階40: 継承（class C < P）。クラスの名前から、本体のノードとすぐ上のクラスの名前
     @class_nodes = {}
@@ -136,6 +163,10 @@ module SpinelAst
     # initialize の本体の中か（lambda の本体を除く）。`&blk` を受け取るメソッドに書いたブロックの return は、
     # ブロックを書いたメソッドから戻るので、initialize の中では読まない。段階14
     @in_init = false
+    # retry を読んでよいか（rescue の節の本体の中。ブロック・proc・メソッドの定義・while の条件の中を除く）と、
+    # いま読んでいる rescue の節で読んだ retry の数（段階41）
+    @retry_ok = false
+    @retry_hits = 0
     stmts.map { |n| guard { top(n) } }
   end
 
@@ -263,6 +294,9 @@ module SpinelAst
       raise Unsupported, "def with receiver (#{loc(node)})" if node.receiver
       def_json(node)
     when Prism::ClassNode then class_node(node)
+    when Prism::ConstantWriteNode
+      return { t: "expr", e: stmt(node, true) } unless struct_new_call?(node.value)
+      struct_class(node.name.to_s, node.value, struct_block_body(node.value), node)
     else
       # トップレベルの文の値は使わない（段階38: 多重代入をこの位置に書ける）
       { t: "expr", e: stmt(node, true) }
@@ -315,9 +349,12 @@ module SpinelAst
     raise Unsupported, "class #{name} defined twice (#{loc(node)})" if @defined_classes.include?(name)
     # 段階40: 継承。すぐ上のクラスは、このファイルで前に定義したクラスか、例外クラス（組み込みか、このファイルで定義したもの）
     parent = nil
+    # 段階41: `class C < Struct.new(:a, ...)`
+    return struct_class(name, node.superclass, class_body(node), node) if struct_new_call?(node.superclass)
     if node.superclass
       raise Unsupported, "superclass #{node.superclass.class} (#{loc(node)})" unless node.superclass.is_a?(Prism::ConstantReadNode)
       parent = node.superclass.name.to_s
+      raise Unsupported, "superclass #{parent} made by Struct.new (#{loc(node)})" if @struct_defs.key?(parent)
       if exc_class_name?(parent)
         raise Unsupported, "body of the exception class #{name} (only an empty body) (#{loc(node)})" unless class_body(node).empty?
         @defined_classes << name
@@ -335,6 +372,70 @@ module SpinelAst
     h = { t: "class", name:, members: }
     h[:parent] = parent if parent
     h
+  end
+
+  # 段階41: `Struct.new(...)` の呼び出しか（レシーバが定数 Struct）
+  def struct_new_call?(node)
+    node.is_a?(Prism::CallNode) && node.name == :new && node.receiver.is_a?(Prism::ConstantReadNode) &&
+      node.receiver.name == :Struct
+  end
+
+  # 段階41: Struct.new の引数（Symbol だけ。1つ以上、重なりなし。keyword_init などは読まない）
+  def struct_member_list(call)
+    args = call.arguments&.arguments || []
+    raise Unsupported, "Struct.new without members (#{loc(call)})" if args.empty?
+    names = args.map do |a|
+      raise Unsupported, "Struct.new argument #{a.class} (only symbols) (#{loc(call)})" unless a.is_a?(Prism::SymbolNode)
+      x = a.unescaped
+      raise Unsupported, "Struct member :#{x} (#{loc(call)})" unless STRUCT_MEMBER.match?(x) && !STRUCT_RESERVED.include?(x)
+      x
+    end
+    raise Unsupported, "Struct.new with a repeated member (#{loc(call)})" unless names.uniq.size == names.size
+    names
+  end
+
+  # 段階41: `Struct.new(...) do ... end` のブロックの本体の文（引数のないブロックだけ）
+  def struct_block_body(call)
+    blk = call.block
+    return [] if blk.nil?
+    raise Unsupported, "block argument on Struct.new (#{loc(call)})" unless blk.is_a?(Prism::BlockNode)
+    raise Unsupported, "block parameters on Struct.new (#{loc(call)})" if blk.parameters
+    case blk.body
+    when nil then []
+    when Prism::StatementsNode then blk.body.body
+    else raise Unsupported, "Struct.new block body #{blk.body.class} (#{loc(call)})"
+    end
+  end
+
+  # 段階41: Struct のクラス。本体には def だけを書ける（initialize・インスタンス変数・&blk・メンバーと同じ名前・
+  # Struct が作るメソッド（to_a・to_s・inspect）は書かない。メンバーはインスタンス変数ではないので、本体で @x は読まない）
+  def struct_class(name, call, defs, node)
+    raise Unsupported, "class #{name} reopens a builtin constant (#{loc(node)})" if Object.const_defined?(name)
+    raise Unsupported, "class #{name} defined twice (#{loc(node)})" if @defined_classes.include?(name)
+    raise Unsupported, "#{name} is both a Struct and another class (#{loc(node)})" unless @struct_defs[name]&.first.equal?(call)
+    xs = struct_member_list(call)
+    @defined_classes << name
+    all_names = xs + xs.map { |x| "#{x}=" } + %w[to_a] + defs.grep(Prism::DefNode).map { |d| d.name.to_s }
+    members = defs.map do |n|
+      guard do
+        raise Unsupported, "only def in a Struct body (#{loc(n)})" unless n.is_a?(Prism::DefNode)
+        raise Unsupported, "def with receiver (#{loc(n)})" if n.receiver
+        mname = n.name.to_s
+        raise Unsupported, "method name #{mname} (#{loc(n)})" unless METHOD_NAME.match?(mname)
+        if mname == "initialize" || %w[to_a to_s inspect].include?(mname) || xs.include?(mname) || xs.include?(mname.chomp("="))
+          raise Unsupported, "redefining #{mname} in a Struct (#{loc(n)})"
+        end
+        raise Unsupported, "&block parameter in a Struct (#{loc(n)})" if n.parameters&.block
+        raise Unsupported, "instance variable in a Struct (members are not instance variables) (#{loc(n)})" if ivar_inside?(n)
+        @ctx = { members: all_names, init: false, parent: nil, mname:, node: n }
+        begin
+          def_json(n)
+        ensure
+          @ctx = nil
+        end
+      end
+    end
+    { t: "class", name:, members:, struct: xs }
   end
 
   # 段階40: クラス `name` とその祖先（このファイルで定義したもの）のメンバーの名前
@@ -491,20 +592,29 @@ module SpinelAst
   #
   # `begin body rescue C => e; h ... ensure e2 end`。rescue の節は捕まえるクラス（組み込みの例外クラスだけ。書かなければ
   # StandardError）と、例外を受ける変数（ローカル変数かインスタンス変数）。ensure は rescue の節も囲む。
-  # else と retry は読まない
+  # 段階41（docs/decisions/2026-12-02-struct-retry.md）: else の節と、rescue の節の中の retry。どちらかがあれば rescue_ex の形にする
+  # （どちらもなければ段階39 と同じ rescue の形）
   def begin_node(node, discard: false)
-    raise Unsupported, "begin with else (#{loc(node)})" if node.else_clause
-    b = body(node.statements, discard:)
+    raise Unsupported, "begin with else but without rescue (#{loc(node)})" if node.else_clause && !node.rescue_clause
+    b = body(node.statements, discard: discard || !node.else_clause.nil?)
     if node.rescue_clause
       arms = []
       handlers = []
+      retried = false
       rc = node.rescue_clause
       while rc
         arms << rescue_arm(rc)
-        handlers << body(rc.statements, discard:)
+        h, r = rescue_handler(rc.statements, discard:)
+        handlers << h
+        retried ||= r
         rc = rc.subsequent
       end
-      b = { t: "rescue", body: b, arms:, handlers: }
+      if node.else_clause || retried
+        els = node.else_clause ? body(node.else_clause.statements, discard:) : nil
+        b = { t: "rescue_ex", body: b, arms:, handlers:, else: els }
+      else
+        b = { t: "rescue", body: b, arms:, handlers: }
+      end
     end
     if node.ensure_clause
       b = { t: "ensure", body: b, ensure: body(node.ensure_clause.statements, discard: true) }
@@ -621,6 +731,7 @@ module SpinelAst
       { t: "const", name: }
     when Prism::ConstantWriteNode
       name = node.name.to_s
+      raise Unsupported, "Struct.new outside a top-level constant assignment (#{loc(node)})" if struct_new_call?(node.value)
       if @class_names.include?(name) || Object.const_defined?(name)
         raise Unsupported, "constant #{name} that names a class or a builtin constant (#{loc(node)})"
       end
@@ -674,6 +785,7 @@ module SpinelAst
       raise Unsupported, "endless or beginless range (#{loc(node)})" if node.left.nil? || node.right.nil?
       { t: "range", lo: expr(node.left), hi: expr(node.right), excl: node.exclude_end? }
     when Prism::NextNode then jump_node(node, "next")
+    when Prism::RetryNode then retry_node(node)
     when Prism::BreakNode then jump_node(node, "break")
     when Prism::ReturnNode then return_node(node)
     when Prism::StringNode then { t: "str", v: string_value(node) }
@@ -949,11 +1061,31 @@ module SpinelAst
   end
 
   def with_jump(kind)
-    saved = @jump
+    saved = [@jump, @retry_ok]
     @jump = kind
+    # 段階41: ブロック・メソッドの定義・proc の中では retry を読まない（while の本体はそのまま）
+    @retry_ok = false unless kind == :while
     yield
   ensure
-    @jump = saved
+    @jump, @retry_ok = saved
+  end
+
+  # 段階41: rescue の節の本体を読む。読んだ retry があったか（入れ子の begin の rescue の節の中のものは数えない）も返す
+  def rescue_handler(stmts, discard:)
+    saved = [@retry_ok, @retry_hits]
+    @retry_ok = true
+    @retry_hits = 0
+    h = body(stmts, discard:)
+    [h, @retry_hits > 0]
+  ensure
+    @retry_ok, @retry_hits = saved
+  end
+
+  # retry（段階41）: いちばん内側の rescue の節を囲む begin を、本体からやり直す
+  def retry_node(node)
+    raise Unsupported, "retry outside a rescue clause, or inside a block or a proc (#{loc(node)})" unless @retry_ok
+    @retry_hits += 1
+    { t: "retry" }
   end
 
   # ブロックつきの呼び出し。組み込みの each・map・times（段階4。引数なし）と、ユーザー定義のクラスのメソッド（段階5）。
@@ -1075,6 +1207,7 @@ module SpinelAst
 
     if class_receiver?(node.receiver)
       raise Unsupported, "constant method #{node.receiver.name}.#{name} (#{loc(node)})" unless name == "new"
+      raise Unsupported, "Struct.new outside a top-level constant or a class definition (#{loc(node)})" if node.receiver.name == :Struct
       # `Hash.new`・`Hash.new(d)`（段階17）。既定値 d の後にキーと値はない。ブロックつきは上で読まない
       if node.receiver.name == :Hash
         raise Unsupported, "Hash.new with #{args.size} arguments (#{loc(node)})" if args.size > 1

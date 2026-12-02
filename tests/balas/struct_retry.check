@@ -1,0 +1,18 @@
+balas: tests/balas/struct_retry.rb は BalasRuby の外です（6 か所）
+  2 行目: Struct のメンバーに `size` は使えません（識別子の名前で、Struct がすでに持つメソッドの名前でないもの）
+       2 | Point = Struct.new(:x, :size)
+         → 別の名前にしてください
+  5 行目: Struct の中ではインスタンス変数を使えません（メンバーはインスタンス変数ではありません）
+       5 |   def total
+         → `@x` ではなく `x`・`self.x = v` と書いてください
+  9 行目: Struct の中で `to_s` を定義し直す形はまだありません
+       9 |   def to_s
+         → 別の名前のメソッドにしてください
+  14 行目: `Struct.new` で作ったクラス `Pair` を継承する形はまだありません
+      14 | class Triple < Pair
+  18 行目: `Struct.new` はトップレベルの定数への代入（`P = Struct.new(:x, :y)`）か `class P < Struct.new(:x, :y)` にだけ書けます
+      18 |   Struct.new(:z)
+  26 行目: `retry` は `rescue` の節の本体（ブロック・proc・メソッドの定義の中を除く）にだけ書けます
+      26 |       retry
+  BalasRuby で書けるものと書き換え方は docs/balas-getting-started.md（入門）と「Ruby の文法と Lean での意味」の対応表を見てください
+exit=1

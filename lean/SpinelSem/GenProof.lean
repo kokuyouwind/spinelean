@@ -66,7 +66,7 @@ theorem GExpr.eval_toExpr :
     refine ⟨max Na Nb + 1, fun fuel hf => ?_⟩
     obtain ⟨k, rfl⟩ : ∃ k, fuel = k + 1 := ⟨fuel - 1, by omega⟩
     simp only [GExpr.toExpr, eval, hNa k (by omega), hNb k (by omega)]
-    simp [liftE, evalBinOp, intBinOp, check_of_chkM hv]
+    simp [SpinelSem.binopO, liftE, evalBinOp, intBinOp, check_of_chkM hv]
   | .div a b, v, hx, har, hv | .mod a b, v, hx, har, hv => by
     simp only [GExpr.den, bind, Option.bind_eq_some_iff] at hv
     obtain ⟨va, ha, vb, hb, hv⟩ := hv
@@ -79,7 +79,7 @@ theorem GExpr.eval_toExpr :
     refine ⟨max Na Nb + 1, fun fuel hf => ?_⟩
     obtain ⟨k, rfl⟩ : ∃ k, fuel = k + 1 := ⟨fuel - 1, by omega⟩
     simp only [GExpr.toExpr, eval, hNa k (by omega), hNb k (by omega)]
-    simp [liftE, evalBinOp, intBinOp, hb0, check_of_chkM hv]
+    simp [SpinelSem.binopO, liftE, evalBinOp, intBinOp, hb0, check_of_chkM hv]
   | .ite c t e, v, hx, har, hv => by
     simp only [GExpr.den, bind, Option.bind_eq_some_iff] at hv
     obtain ⟨bc, hc, hv⟩ := hv
@@ -137,7 +137,7 @@ theorem GCond.eval_toExpr :
     refine ⟨max Na Nb + 1, fun fuel hf => ?_⟩
     obtain ⟨k, rfl⟩ : ∃ k, fuel = k + 1 := ⟨fuel - 1, by omega⟩
     simp only [GCond.toExpr, eval, hNa k (by omega), hNb k (by omega)]
-    simp_all [liftE, evalBinOp, intBinOp]
+    simp_all [SpinelSem.binopO, liftE, evalBinOp, intBinOp]
 
 theorem GArgs.eval_toExprs :
     (as : GArgs) → (vs : List Int) →

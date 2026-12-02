@@ -47,6 +47,8 @@ import SpinelSem.Specs.IntGcdOpen
 import SpinelSem.Specs.Inherit
 import SpinelSem.Specs.InheritExc
 import SpinelSem.Specs.OpenClass
+import SpinelSem.Specs.RetryAttempts
+import SpinelSem.Specs.StructVec
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -1174,3 +1176,56 @@ import SpinelSem.Specs.OpenClass
 #print axioms SpinelSem.Specs.Inherit.program_output
 #print axioms SpinelSem.Specs.InheritExc.program_output
 #print axioms SpinelSem.Specs.OpenClass.program_output
+#print axioms SpinelSem.Specs.RetryAttempts.program_output
+-- 段階41: rescue の else と retry（docs/decisions/2026-12-02-struct-retry.md）
+#print axioms SpinelSem.conv_of_retryO
+#print axioms SpinelSem.retryO_congr
+#print axioms SpinelSem.retryO_eventually
+#print axioms SpinelSem.conv_of_rescueExO
+#print axioms SpinelSem.rescueExO_congr
+#print axioms SpinelSem.rescueExO_eventually
+#print axioms SpinelSem.eval_rescueEx
+#print axioms SpinelSem.eval_retry
+#print axioms SpinelSem.denote_rescueEx
+#print axioms SpinelSem.denote_retry
+#print axioms SpinelSem.rescueLoop_succ_denote
+#print axioms SpinelSem.eval_of_rescueLoop
+#print axioms SpinelSem.rescueLoop_ok
+#print axioms SpinelSem.rescueLoop_caught
+#print axioms SpinelSem.rescueLoop_retry
+#print axioms SpinelSem.rescueLoop_uncaught
+#print axioms SpinelSem.Specs.RetryAttempts.flaky_call
+#print axioms SpinelSem.Specs.RetryAttempts.select_arg
+#print axioms SpinelSem.Specs.RetryAttempts.attempts_loop
+#print axioms SpinelSem.Specs.RetryAttempts.attempts_call
+#print axioms SpinelSem.Specs.StructVec.program_output
+-- 段階41: Struct（docs/decisions/2026-12-02-struct-retry.md）。== がヒープを見るので二項演算は binopO を通る
+#print axioms SpinelSem.binop_run
+#print axioms SpinelSem.binop_int
+#print axioms SpinelSem.binop_ref_nonref
+#print axioms SpinelSem.binop_r_int
+#print axioms SpinelSem.BlockRun.allM_noOut
+#print axioms SpinelSem.BlockRun.eqH_noOut
+#print axioms SpinelSem.BlockRun.Good.binopO
+#print axioms SpinelSem.struct_reader_call
+#print axioms SpinelSem.struct_writer_call
+#print axioms SpinelSem.Specs.StructVec.reader_x
+#print axioms SpinelSem.Specs.StructVec.writer_x
+#print axioms SpinelSem.Specs.StructVec.dot_call
+#print axioms SpinelSem.Specs.StructVec.scale_call
+#print axioms SpinelSem.binop_bool
+#print axioms SpinelSem.binop_exc
+#print axioms SpinelSem.binop_float
+#print axioms SpinelSem.binop_nil
+#print axioms SpinelSem.binop_obj
+#print axioms SpinelSem.binop_r_bool
+#print axioms SpinelSem.binop_r_nil
+#print axioms SpinelSem.binop_r_str
+#print axioms SpinelSem.binop_range
+#print axioms SpinelSem.binop_ref_nil
+#print axioms SpinelSem.binop_str
+#print axioms SpinelSem.binop_sym
+#print axioms SpinelSem.rescueExM_run
+#print axioms SpinelSem.retryM_run
+#print axioms SpinelSem.Specs.StructVec.reader_y
+#print axioms SpinelSem.Specs.StructVec.writer_y

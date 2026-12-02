@@ -167,7 +167,7 @@ theorem IExpr.evalL_toExpr (m : IntMode) (ms : Methods) (st : St) (ρ : Env) (r 
     refine ⟨max Na Nb + 1, fun fuel hf => ?_⟩
     obtain ⟨k, rfl⟩ : ∃ k, fuel = k + 1 := ⟨fuel - 1, by omega⟩
     simp only [IExpr.toExpr, eval, hNa k (by omega), hNb k (by omega)]
-    simp [liftE, evalBinOp, intBinOp, check_of_chkM hv]
+    simp [SpinelSem.binopO, liftE, evalBinOp, intBinOp, check_of_chkM hv]
   | .ite c t e, v, hρ, hv => by
     simp only [IExpr.denoteL, bind, Option.bind_eq_some_iff] at hv
     obtain ⟨bc, hc, hv⟩ := hv
@@ -203,7 +203,7 @@ theorem BExpr.evalL_toExpr (m : IntMode) (ms : Methods) (st : St) (ρ : Env) (r 
     refine ⟨max Na Nb + 1, fun fuel hf => ?_⟩
     obtain ⟨k, rfl⟩ : ∃ k, fuel = k + 1 := ⟨fuel - 1, by omega⟩
     simp only [BExpr.toExpr, eval, hNa k (by omega), hNb k (by omega)]
-    simp_all [liftE, evalBinOp, intBinOp]
+    simp_all [SpinelSem.binopO, liftE, evalBinOp, intBinOp]
 end
 
 /-! ## 関数のレベル -/

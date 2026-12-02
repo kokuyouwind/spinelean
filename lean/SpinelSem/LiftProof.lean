@@ -78,8 +78,8 @@ theorem liftMethod_sound {d : MethodDef} {f : GenFn} (h : liftMethod d = some f)
     cases d
     simp only [Bool.or_eq_true, Option.isSome_iff_ne_none, ne_eq, Bool.not_eq_true', List.isEmpty_eq_false_iff,
       not_or, Classical.not_not] at hbp
-    obtain ⟨hbp, hdf⟩ := hbp
-    simp [GenFn.codegen, liftExpr_sound _ _ hb, hbp, hdf]
+    obtain ⟨⟨hbp, hdf⟩, har⟩ := hbp
+    simp [GenFn.codegen, liftExpr_sound _ _ hb, hbp, hdf, har]
   · simp at h
 
 theorem liftInts_sound : (es : List Expr) → {xs : List Int} → liftInts es = some xs → xs.map Expr.int = es

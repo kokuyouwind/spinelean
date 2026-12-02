@@ -108,7 +108,7 @@ theorem spread_call (ms : Methods) (hms : ms.find? "spread" = some FoldStats.«s
     simp only [hl, dispatch_array, arr_size_run rfl ha', lit_run hc0, bindO_ok]
     have hne : ((ints (n :: ns)).length : Int) ≠ 0 := by simp [ints]; omega
     simp only [rubym, hne, decide_false, Bool.false_eq_true, ite_false]
-    simp only [hl, dispatch_array, arr_max_run ha', arr_min_run ha', intsMax, intsMin, bindO_ok,
+    simp only [hl, dispatch_array, arr_max_run ha', arr_min_run ha', intsMax, intsMin, bindO_ok, binop_int,
       evalBinOp_sub (by simpa [spreadSpec] using hfit), liftE, spreadSpec]
 
 /-! ## median(xs) -/
