@@ -1,6 +1,24 @@
 import SpinelSem.EnumPeekLemmas
 import SpinelSem.BlockBuiltinLemmas
 
+/-!
+# 段階54: Integer・String の Enumerator の `next`・`peek`・`rewind`
+
+docs/decisions/2026-12-03-enumerator-int-str.md。段階53 の一般の仕様（`enum_next`・`enum_peek`・`enum_rewind` など）は、
+`%each_pack` が値の列を順に渡すこと（`PackSeq`）と `%next_ok` が nil を返すこと（`NextOkNil`）を前提にしている。
+ここでは Integer の `times`・`upto`・`downto` と String の `each_char` の Enumerator がその前提を満たすことを示す。
+
+- `blockLoop_seq_stops`: 繰り返しの `i` 回目が値の列の `i` 番目なら、途中で止まりうる繰り返しの不変条件が使える（Range の
+  `blockLoop_range_stops` を一般にしたもの）
+- `seq_enum_pack_stops`: 覚えたメソッド（`enumrKinds` の `j` 番目）の呼び出しが値の列を渡す組み込みの繰り返しなら、
+  `%each_pack` もその列を渡す（覚えたメソッドごとの違いは、`case` の何番目か（`hcs`）と、本体が `blockLoop` になること（`hrun`）だけ）
+- 値の列: `times` は `0, 1, ..., n-1`（`timesVals`）、`upto` は `n, n+1, ..., m`（`rangeVals`）、`downto` は `n, n-1, ..., m`（`downVals`）、
+  `each_char` は1文字の String の列（`charVals`）
+- `plain_nextOkNil`: レシーバが Enumerator・Hash・配列でなければ `%next_ok` は nil
+- `times_enumr`・`upto_enumr`・`downto_enumr`・`each_char_enumr`: ブロックなしの呼び出しが位置 0 の Enumerator を作る
+- `times_enum_src` など: Enumerator の状態 `EnumObj` から一般の仕様の前提が出る
+-/
+
 namespace SpinelSem
 
 set_option linter.unusedSimpArgs false
