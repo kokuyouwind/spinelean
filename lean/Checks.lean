@@ -61,6 +61,8 @@ import SpinelSem.Specs.EnumeratorChunk
 import SpinelSem.Specs.EnumeratorNext
 import SpinelSem.Specs.EnumExtSum
 import SpinelSem.Specs.EnumRangePeek
+import SpinelSem.Specs.EnumPrimNext
+import SpinelSem.Specs.ArrFindAny
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -1400,3 +1402,52 @@ import SpinelSem.Specs.EnumRangePeek
 #print axioms SpinelSem.range_each_enumr
 #print axioms SpinelSem.Specs.EnumRangePeek.erMs_free
 #print axioms SpinelSem.Specs.EnumRangePeek.twice_sum_call
+#print axioms SpinelSem.Specs.EnumPrimNext.program_output
+#print axioms SpinelSem.Specs.ArrFindAny.program_output
+-- 段階54: Integer・String の Enumerator が next・peek の一般の仕様の前提を満たす（EnumPrimLemmas.lean）と、組み込みの Array の find・any? の一般の仕様（ArrFindLemmas.lean）
+#print axioms SpinelSem.blockLoop_seq_stops
+#print axioms SpinelSem.timesNext_eq
+#print axioms SpinelSem.pickM_denoteList_append
+#print axioms SpinelSem.seq_enum_pack_stops
+#print axioms SpinelSem.times_packSeq
+#print axioms SpinelSem.rangeNext_eq
+#print axioms SpinelSem.upto_packSeq
+#print axioms SpinelSem.downNext_eq
+#print axioms SpinelSem.downto_packSeq
+#print axioms SpinelSem.charNext_eq
+#print axioms SpinelSem.char_packSeq
+#print axioms SpinelSem.plain_nextOkNil
+#print axioms SpinelSem.builtinEnumTarget_intTimes
+#print axioms SpinelSem.times_enumr
+#print axioms SpinelSem.builtinEnumTarget_intUpto
+#print axioms SpinelSem.upto_enumr
+#print axioms SpinelSem.builtinEnumTarget_intDownto
+#print axioms SpinelSem.downto_enumr
+#print axioms SpinelSem.builtinEnumTarget_strEachChar
+#print axioms SpinelSem.each_char_enumr
+#print axioms SpinelSem.times_enum_src
+#print axioms SpinelSem.upto_enum_src
+#print axioms SpinelSem.downto_enum_src
+#print axioms SpinelSem.each_char_enum_src
+#print axioms SpinelSem.builtinEnumTarget_arrFind
+#print axioms SpinelSem.arr_find_call
+#print axioms SpinelSem.builtinEnumTarget_arrAny
+#print axioms SpinelSem.arr_any_call
+#print axioms SpinelSem.filter_ne_of_lookup_none
+#print axioms SpinelSem.restore_set_of_none
+#print axioms SpinelSem.Specs.EnumPrimNext.epMs_free
+#print axioms SpinelSem.Specs.EnumPrimNext.epMs_loop
+#print axioms SpinelSem.Specs.EnumPrimNext.epMs_char
+#print axioms SpinelSem.Specs.EnumPrimNext.epMs_down
+#print axioms SpinelSem.Specs.EnumPrimNext.char_count_call
+#print axioms SpinelSem.Specs.EnumPrimNext.dv_length
+#print axioms SpinelSem.Specs.EnumPrimNext.dv_take_succ
+#print axioms SpinelSem.Specs.EnumPrimNext.dv_take_len
+#print axioms SpinelSem.Specs.EnumPrimNext.down_sum_call
+#print axioms SpinelSem.Specs.ArrFindAny.afMs_find
+#print axioms SpinelSem.Specs.ArrFindAny.afMs_any
+#print axioms SpinelSem.Specs.ArrFindAny.gt_block
+#print axioms SpinelSem.Specs.ArrFindAny.find_gtv
+#print axioms SpinelSem.Specs.ArrFindAny.any_gtv
+#print axioms SpinelSem.Specs.ArrFindAny.first_over_call
+#print axioms SpinelSem.Specs.ArrFindAny.any_over_call

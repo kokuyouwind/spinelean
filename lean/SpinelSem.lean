@@ -46,3 +46,5 @@ import SpinelSem.BlockSplatLemmas
 import SpinelSem.NumMixLemmas
 import SpinelSem.EnumNextLemmas
 import SpinelSem.EnumPeekLemmas
+import SpinelSem.EnumPrimLemmas
+import SpinelSem.ArrFindLemmas
