@@ -47,6 +47,7 @@ import SpinelSem.Specs.IntGcdOpen
 import SpinelSem.Specs.Inherit
 import SpinelSem.Specs.InheritExc
 import SpinelSem.Specs.OpenClass
+import SpinelSem.Specs.RetryAttempts
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -1174,3 +1175,25 @@ import SpinelSem.Specs.OpenClass
 #print axioms SpinelSem.Specs.Inherit.program_output
 #print axioms SpinelSem.Specs.InheritExc.program_output
 #print axioms SpinelSem.Specs.OpenClass.program_output
+#print axioms SpinelSem.Specs.RetryAttempts.program_output
+-- 段階41: rescue の else と retry（docs/decisions/2026-12-02-struct-retry.md）
+#print axioms SpinelSem.conv_of_retryO
+#print axioms SpinelSem.retryO_congr
+#print axioms SpinelSem.retryO_eventually
+#print axioms SpinelSem.conv_of_rescueExO
+#print axioms SpinelSem.rescueExO_congr
+#print axioms SpinelSem.rescueExO_eventually
+#print axioms SpinelSem.eval_rescueEx
+#print axioms SpinelSem.eval_retry
+#print axioms SpinelSem.denote_rescueEx
+#print axioms SpinelSem.denote_retry
+#print axioms SpinelSem.rescueLoop_succ_denote
+#print axioms SpinelSem.eval_of_rescueLoop
+#print axioms SpinelSem.rescueLoop_ok
+#print axioms SpinelSem.rescueLoop_caught
+#print axioms SpinelSem.rescueLoop_retry
+#print axioms SpinelSem.rescueLoop_uncaught
+#print axioms SpinelSem.Specs.RetryAttempts.flaky_call
+#print axioms SpinelSem.Specs.RetryAttempts.select_arg
+#print axioms SpinelSem.Specs.RetryAttempts.attempts_loop
+#print axioms SpinelSem.Specs.RetryAttempts.attempts_call

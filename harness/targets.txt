@@ -47,3 +47,4 @@ tests/programs/int_gcd_open.rb IntGcdOpen
 tests/programs/inherit.rb Inherit
 tests/programs/inherit_exc.rb InheritExc
 tests/programs/open_class.rb OpenClass
+tests/programs/retry_attempts.rb RetryAttempts
