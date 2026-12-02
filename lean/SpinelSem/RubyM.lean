@@ -110,6 +110,15 @@ def constSetM (x : String) (v : Value) : RubyM Value := fun _ st => constSetO st
 /-- 多重代入（段階38）。右辺は評価ずみ。値は nil。 -/
 def masgnM (ts : List MTarget) (vs : List Value) : RubyM Value := fun _ st => masgnO ts vs st
 
+/-- `v.is_a?(C)`（段階39）。 -/
+def isAM (c : String) (v : Value) : RubyM Value := pure (.bool (isAV v c))
+
+/-- `raise C, msg`（段階39）。 -/
+def raiseCM (c : String) (v : Value) : RubyM Value := fun _ st => liftE st (raiseCE c v)
+
+/-- `raise v`（段階39）。 -/
+def raiseVM (v : Value) : RubyM Value := fun _ st => liftE st (raiseVE v)
+
 /-- `puts(v1, ...)`。値は nil。 -/
 def puts (vs : List Value) : RubyM Value := fun _ st => putsO vs st
 
@@ -262,6 +271,15 @@ def pickM : List (RubyM Value) → Nat → RubyM Value
 def caseM (v : Value) (arms : List (List CasePat)) (bodies : List (RubyM Value)) : RubyM Value := fun c st =>
   caseO (caseSelect c.mode v arms) (fun i s => pickM bodies i c s) st
 
+/-! ## raise・rescue・ensure（段階39） -/
+
+/-- `begin body rescue ... end`（段階39）。`handlers` は節ごとの本体。 -/
+def rescueM (body : RubyM Value) (arms : List RescueArm) (handlers : List (RubyM Value)) : RubyM Value := fun c st =>
+  rescueO c.mode arms (body c st) (fun i s => pickM handlers i c s)
+
+/-- `begin body ensure e end`（段階39）。 -/
+def ensureM (body e : RubyM Value) : RubyM Value := fun c st => ensureO (body c st) (fun s => e c s)
+
 /-! ## 翻訳: Ruby の AST → RubyM の Lean のコード -/
 
 mutual
@@ -314,6 +332,11 @@ def denote (call : Callee) : Expr → RubyM Value
   | .const x => constM x
   | .constSet x e => do constSetM x (← denote call e)
   | .masgn ts rhs => do masgnM ts (← denoteArgs call rhs)
+  | .isA e cls => do isAM cls (← denote call e)
+  | .raiseC cls e => do raiseCM cls (← denote call e)
+  | .raiseV e => do raiseVM (← denote call e)
+  | .rescue b arms hs => rescueM (denote call b) arms (denoteList call hs)
+  | .ensure b e => ensureM (denote call b) (denote call e)
 
 /-- 引数を左から順に翻訳する。 -/
 def denoteArgs (call : Callee) : List Expr → RubyM (List Value)

@@ -42,6 +42,7 @@ import SpinelSem.WhileBreakLemmas
 import SpinelSem.Specs.IntTimes
 import SpinelSem.Specs.DateJd
 import SpinelSem.Specs.LightFib
+import SpinelSem.Specs.IntGcd
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -1115,3 +1116,41 @@ import SpinelSem.Specs.LightFib
 #print axioms SpinelSem.Specs.LightFib.cycle_three
 #print axioms SpinelSem.Specs.LightFib.fib_pair_call
 #print axioms SpinelSem.Specs.LightFib.fib_pair_cruby
+#print axioms SpinelSem.Specs.IntGcd.program_output
+-- 段階39: 既定引数・is_a?・raise・rescue・ensure（docs/decisions/2026-12-02-raise-rescue-defaults.md）
+#print axioms SpinelSem.conv_of_restoreMatch
+#print axioms SpinelSem.conv_of_excO
+#print axioms SpinelSem.excO_congr
+#print axioms SpinelSem.excO_eventually
+#print axioms SpinelSem.conv_of_rescueO
+#print axioms SpinelSem.rescueO_congr
+#print axioms SpinelSem.rescueO_eventually
+#print axioms SpinelSem.conv_of_ensureO
+#print axioms SpinelSem.ensureO_congr
+#print axioms SpinelSem.ensureO_eventually
+#print axioms SpinelSem.eval_isA
+#print axioms SpinelSem.eval_raiseC
+#print axioms SpinelSem.eval_raiseV
+#print axioms SpinelSem.eval_rescue
+#print axioms SpinelSem.eval_ensure
+#print axioms SpinelSem.denote_isA
+#print axioms SpinelSem.denote_raiseC
+#print axioms SpinelSem.denote_raiseV
+#print axioms SpinelSem.denote_rescue
+#print axioms SpinelSem.denote_ensure
+#print axioms SpinelSem.isAM_run
+#print axioms SpinelSem.raiseCM_str
+#print axioms SpinelSem.raiseVM_str
+#print axioms SpinelSem.raiseVM_exc
+#print axioms SpinelSem.rescueM_ok
+#print axioms SpinelSem.rescueM_uncaught
+#print axioms SpinelSem.rescueM_caught
+#print axioms SpinelSem.rescueM_caught_var
+#print axioms SpinelSem.ensureM_ok
+#print axioms SpinelSem.ensureM_exc
+#print axioms SpinelSem.negM_run
+#print axioms SpinelSem.Specs.IntGcd.int_gcd_loop
+#print axioms SpinelSem.Specs.IntGcd.fits_of_natAbs
+#print axioms SpinelSem.Specs.IntGcd.int_gcd_call
+#print axioms SpinelSem.Specs.IntGcd.int_gcd_type_error
+#print axioms SpinelSem.Specs.IntGcd.int_lcm_call

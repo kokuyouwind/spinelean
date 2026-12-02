@@ -52,9 +52,10 @@ theorem yieldM_run {c : Ctx} {y : Blk} (hc : c.blk = some y) {st : St} {u : Valu
 theorem yieldBlkO_cons {ps ls : List String} {run : St → Outcome Value} {ws : List Value} {st : St} {E : Env}
     {F : List Env} (h : st.frames = E :: F) :
     yieldBlkO ps ls run ws st =
-      handleO (retToO (.retOut F.length) (run { st with env := bindParams E ps (yieldArgs ps ws st.heap), frames := F }))
-        (fun v s => (.ok v, { s with env := st.env, frames := restoreVars E ls s.env :: s.frames }))
-        (fun v s => (.error (.brkOut F.length v), { s with env := st.env, frames := restoreVars E ls s.env :: s.frames })) := by
+      excO (fun s => { s with env := st.env, frames := restoreVars E ls s.env :: F })
+        (handleO (retToO (.retOut F.length) (run { st with env := bindParams E ps (yieldArgs ps ws st.heap), frames := F }))
+          (fun v s => (.ok v, { s with env := st.env, frames := restoreVars E ls s.env :: s.frames }))
+          (fun v s => (.error (.brkOut F.length v), { s with env := st.env, frames := restoreVars E ls s.env :: s.frames }))) := by
   simp [yieldBlkO, h]
 
 /-! ## ローカル変数の表（`List.lookup` の形。`yield` の印 `blockMarker` を見るため） -/

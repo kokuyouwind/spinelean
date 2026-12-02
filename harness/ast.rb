@@ -24,7 +24,7 @@ module SpinelAst
   # 段階38 で to_sym を足した（docs/decisions/2026-12-02-symbol-const-masgn.md）
   SENDS = %w[length [] to_s to_i size []= push pop to_f floor ceil round call include? member? cover? === first last truncate
              empty? key? has_key? fetch delete keys values sum count min max sort inspect
-             << join reverse even? odd? zero? abs chr ord upcase downcase split chars to_sym].freeze
+             << join reverse even? odd? zero? abs chr ord upcase downcase split chars to_sym message].freeze
   # ブロックつきで読む組み込みメソッド（段階4。docs/decisions/2026-11-30-heap-array-block.md。each_pair は段階17、
   # select filter reject sum は段階18、count inject reduce は段階19、each_with_index は段階20、
   # upto downto each_char each_slice は段階35）
@@ -41,6 +41,16 @@ module SpinelAst
   # ブロックを Proc にする Kernel のメソッド（段階8）。`lambda` は引数の数を厳しく見る
   PROC_KERNEL = %w[proc lambda].freeze
   ATTRS = %i[attr_reader attr_writer attr_accessor].freeze
+  # 段階39（docs/decisions/2026-12-02-raise-rescue-defaults.md）: `raise C` と `rescue C` に書ける組み込みの例外クラス
+  # （意味論の excParent と同じ並び）と、`is_a?` に書ける組み込みのクラスとモジュール（意味論の builtinClassNames）
+  EXC_CLASSES = %w[Exception StandardError RuntimeError FrozenError ArgumentError TypeError ZeroDivisionError NameError
+                   NoMethodError IndexError KeyError StopIteration RangeError FloatDomainError LocalJumpError].freeze
+  IS_A_CLASSES = %w[Integer Float String Symbol Array Hash Range Proc NilClass TrueClass FalseClass
+                    Numeric Comparable Enumerable Object Kernel BasicObject].freeze
+  # 既定引数の式に書かないもの（段階39）。既定値はメソッドの本体の前に代入として足すので、本体の中と同じに読めるが、
+  # ブロック・Proc・制御の移動・例外の扱いは、引数の並びの中で CRuby と同じに振る舞うかを確かめていないので入れない
+  DEFAULT_FORBIDDEN = %w[proc send_block call_block call_proc send_proc yield block_given next break return
+                         rescue ensure raise_c raise_v masgn ivar_set cassign].freeze
 
   module_function
 
@@ -190,6 +200,7 @@ module SpinelAst
   def def_json(node)
     ps, blk = def_params(node.parameters)
     ret_ok = !@ctx&.dig(:init)
+    defaults = with_scope(node, reset: true) { default_exprs(node.parameters) }
     b = with_scope(node, reset: true) do
       with_init(!ret_ok) do
         # initialize の本体の値は使わない（new の値は作ったオブジェクト。段階38: 多重代入を最後に書ける）
@@ -198,7 +209,27 @@ module SpinelAst
     end
     h = { t: "def", name: node.name.to_s, params: ps, body: b }
     h[:block] = blk if blk
+    h[:defaults] = defaults unless defaults.empty?
     h
+  end
+
+  # 既定引数の式（段階39）。必須の引数の後ろに並ぶものだけ（`def f(a = 1, b)` の形は params が断る）
+  def default_exprs(node)
+    return [] if node.nil?
+    node.optionals.map do |o|
+      d = with_flags(in_proc: true) { with_ret(false) { with_jump(nil) { expr(o.value) } } }
+      bad = json_tags(d) & DEFAULT_FORBIDDEN
+      raise Unsupported, "default argument with #{bad.first} (#{loc(o)})" unless bad.empty?
+      d
+    end
+  end
+
+  def json_tags(j)
+    case j
+    when Hash then [j[:t]].compact + j.values.flat_map { |v| json_tags(v) }
+    when Array then j.flat_map { |v| json_tags(v) }
+    else []
+    end
   end
 
   # メソッドの引数: 必須の引数と、`&blk`（名前つきだけ）
@@ -206,7 +237,7 @@ module SpinelAst
     return [[], nil] if node.nil?
     blk = node.block
     raise Unsupported, "anonymous block parameter (#{loc(node)})" if blk && blk.name.nil?
-    [params(node, allow_block: true), blk&.name&.to_s]
+    [params(node, allow_block: true, allow_optional: true), blk&.name&.to_s]
   end
 
   def top(node)
@@ -293,10 +324,12 @@ module SpinelAst
     end
   end
 
-  def params(node, allow_block: false)
+  # 必須の引数（メソッドの引数では、その後ろに既定引数 `b = e` も。段階39）
+  def params(node, allow_block: false, allow_optional: false)
     return [] if node.nil?
     others = %i[optionals rest posts keywords keyword_rest block].reject do |k|
       next true if k == :block && allow_block
+      next true if k == :optionals && allow_optional
       v = node.public_send(k)
       v.nil? || (v.respond_to?(:empty?) && v.empty?)
     end
@@ -304,7 +337,7 @@ module SpinelAst
     node.requireds.map do |p|
       raise Unsupported, "destructuring parameter (#{loc(p)})" unless p.is_a?(Prism::RequiredParameterNode)
       p.name.to_s
-    end
+    end + (allow_optional ? node.optionals.map { |o| o.name.to_s } : [])
   end
 
   # 空の本体は nil、複数の文は seq で右に畳む。discard は、並びの値（最後の文の値）を使わない位置か（段階38）
@@ -312,6 +345,8 @@ module SpinelAst
     case node
     when nil then { t: "nil" }
     when Prism::StatementsNode then stmts(node.body, discard:)
+    # メソッドの本体とブロックの本体に書いた rescue / ensure（段階39）
+    when Prism::BeginNode then begin_node(node, discard:)
     else raise Unsupported, "method body #{node.class} (#{loc(node)})"
     end
   end
@@ -332,8 +367,98 @@ module SpinelAst
       { t: "if", cond: expr(node.predicate), then: else_branch(node.else_clause, discard: true),
         else: body(node.statements, discard: true) }
     when Prism::CaseNode then case_node(node, discard: true)
+    when Prism::BeginNode then begin_node(node, discard: true)
     else expr(node)
     end
+  end
+
+  # --- 例外（段階39。docs/decisions/2026-12-02-raise-rescue-defaults.md） ---
+  #
+  # `begin body rescue C => e; h ... ensure e2 end`。rescue の節は捕まえるクラス（組み込みの例外クラスだけ。書かなければ
+  # StandardError）と、例外を受ける変数（ローカル変数かインスタンス変数）。ensure は rescue の節も囲む。
+  # else と retry は読まない
+  def begin_node(node, discard: false)
+    raise Unsupported, "begin with else (#{loc(node)})" if node.else_clause
+    b = body(node.statements, discard:)
+    if node.rescue_clause
+      arms = []
+      handlers = []
+      rc = node.rescue_clause
+      while rc
+        arms << rescue_arm(rc)
+        handlers << body(rc.statements, discard:)
+        rc = rc.subsequent
+      end
+      b = { t: "rescue", body: b, arms:, handlers: }
+    end
+    if node.ensure_clause
+      b = { t: "ensure", body: b, ensure: body(node.ensure_clause.statements, discard: true) }
+    end
+    b
+  end
+
+  def rescue_arm(rc)
+    classes = rc.exceptions.map do |c|
+      unless c.is_a?(Prism::ConstantReadNode) && EXC_CLASSES.include?(c.name.to_s)
+        raise Unsupported, "rescue class #{c.is_a?(Prism::ConstantReadNode) ? c.name : c.class} (only builtin exception classes) (#{loc(c)})"
+      end
+      c.name.to_s
+    end
+    var =
+      case rc.reference
+      when nil then nil
+      when Prism::LocalVariableTargetNode
+        { t: cell?(rc.reference.name.to_s, rc.reference.depth) ? "cvar" : "var", name: rc.reference.name.to_s }
+      when Prism::InstanceVariableTargetNode
+        raise Unsupported, "instance variable assignment outside an instance method (#{loc(rc)})" unless @ctx
+        { t: "ivar", name: rc.reference.name.to_s }
+      else raise Unsupported, "rescue reference #{rc.reference.class} (#{loc(rc)})"
+      end
+    { classes:, var: }
+  end
+
+  # `raise`（段階39）: `raise "m"`・`raise e`（式の値）、`raise C`・`raise C, m`・`raise C.new`・`raise C.new(m)`（組み込みの例外クラス）
+  def raise_node(node)
+    raw = node.arguments&.arguments || []
+    raise Unsupported, "raise without arguments (#{loc(node)})" if raw.empty?
+    raw.each do |a|
+      raise Unsupported, "raise argument #{a.class} (#{loc(a)})" if a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) || a.is_a?(Prism::BlockArgumentNode)
+    end
+    first = raw[0]
+    exc_class = lambda do |c|
+      raise Unsupported, "raise #{c.name} (only builtin exception classes) (#{loc(c)})" unless EXC_CLASSES.include?(c.name.to_s)
+      c.name.to_s
+    end
+    if first.is_a?(Prism::ConstantReadNode) && class_receiver?(first)
+      raise Unsupported, "raise with #{raw.size} arguments (#{loc(node)})" if raw.size > 2
+      c = exc_class.call(first)
+      msg = raw.size == 2 ? expr(raw[1]) : { t: "str", v: c }
+      return { t: "raise_c", class: c, msg: }
+    end
+    if first.is_a?(Prism::CallNode) && first.name == :new && first.receiver.is_a?(Prism::ConstantReadNode) &&
+       class_receiver?(first.receiver) && first.block.nil?
+      raise Unsupported, "raise with #{raw.size} arguments (#{loc(node)})" if raw.size > 1
+      c = exc_class.call(first.receiver)
+      args = call_args(first)
+      raise Unsupported, "#{c}.new with #{args.size} arguments (#{loc(first)})" if args.size > 1
+      return { t: "raise_c", class: c, msg: args[0] || { t: "str", v: c } }
+    end
+    raise Unsupported, "raise with #{raw.size} arguments (#{loc(node)})" if raw.size > 1
+    { t: "raise_v", value: expr(first) }
+  end
+
+  # `x.is_a?(C)`・`x.kind_of?(C)`（段階39）。C は組み込みのクラス・モジュール・例外クラスか、このファイルで定義したクラス
+  def is_a_node(node)
+    raw = node.arguments&.arguments || []
+    c = raw[0]
+    unless raw.size == 1 && c.is_a?(Prism::ConstantReadNode)
+      raise Unsupported, "#{node.name} without a single class argument (#{loc(node)})"
+    end
+    name = c.name.to_s
+    unless IS_A_CLASSES.include?(name) || EXC_CLASSES.include?(name) || @class_names.include?(name)
+      raise Unsupported, "#{node.name}(#{name}) (#{loc(c)})"
+    end
+    { t: "is_a", recv: expr(node.receiver), class: name }
   end
 
   # --- 多重代入（段階38。docs/decisions/2026-12-02-symbol-const-masgn.md） ---
@@ -403,11 +528,16 @@ module SpinelAst
     when Prism::CaseNode then case_node(node)
     when Prism::ParenthesesNode then node.body.nil? ? { t: "nil" } : body(node.body)
     # 段階15: rescue / else / ensure のない `begin ... end` は文の並びをまとめるだけ（括弧と同じ）
+    # 段階39: rescue / ensure のついた begin
     when Prism::BeginNode
       if node.rescue_clause || node.else_clause || node.ensure_clause
-        raise Unsupported, "begin with rescue/else/ensure (#{loc(node)})"
+        begin_node(node)
+      else
+        body(node.statements)
       end
-      body(node.statements)
+    # `x rescue y`（段階39）: StandardError を捕まえる
+    when Prism::RescueModifierNode
+      { t: "rescue", body: expr(node.expression), arms: [{ classes: [], var: nil }], handlers: [expr(node.rescue_expression)] }
     when Prism::StatementsNode then stmts(node.body)
     when Prism::IfNode then if_node(node)
     when Prism::UnlessNode
@@ -790,6 +920,13 @@ module SpinelAst
     raise Unsupported, "safe navigation (#{loc(node)})" if node.safe_navigation?
     return block_call(node) if node.block
     raise Unsupported, "#{node.name} (#{loc(node)})" if NO_BLOCK_KERNEL.include?(node.name.to_s) && node.receiver.nil?
+    # 段階39: raise と is_a?・kind_of?（引数にクラスの名前を書くので、ふつうの引数としては読まない）
+    if node.receiver.nil? && node.name == :raise && !@top_methods.include?("raise") && !(@ctx && @ctx[:members].include?("raise"))
+      return raise_node(node)
+    end
+    if node.receiver && %i[is_a? kind_of?].include?(node.name) && !@class_methods.include?(node.name.to_s)
+      return is_a_node(node)
+    end
     args = call_args(node)
     name = node.name.to_s
     if name == "block_given?" && node.receiver.nil?

@@ -155,6 +155,19 @@ partial def decodeExpr (j : Json) : Except String Expr := do
   | "const_set" => pure (.constSet (← str j "name") (← decodeExpr (← field j "value")))
   | "masgn" =>
     pure (.masgn (← (← arr j "targets").toList.mapM decodeTarget) (← (← arr j "values").toList.mapM decodeExpr))
+  | "is_a" => pure (.isA (← decodeExpr (← field j "recv")) (← str j "class"))
+  | "raise_c" => pure (.raiseC (← str j "class") (← decodeExpr (← field j "msg")))
+  | "raise_v" => pure (.raiseV (← decodeExpr (← field j "value")))
+  | "rescue" =>
+    let arms ← (← arr j "arms").toList.mapM fun a => do
+      let classes ← (← arr a "classes").toList.mapM (·.getStr?)
+      let var ← match a.getObjVal? "var" with
+        | .ok .null => pure none
+        | .ok t => pure (some (← decodeTarget t))
+        | .error _ => pure none
+      pure ({ classes, var } : RescueArm)
+    pure (.rescue (← decodeExpr (← field j "body")) arms (← (← arr j "handlers").toList.mapM decodeExpr))
+  | "ensure" => pure (.ensure (← decodeExpr (← field j "body")) (← decodeExpr (← field j "ensure")))
   | t => throw s!"unknown expression tag: {t}"
 
 def decodeDef (j : Json) : Except String MethodDef := do
@@ -162,7 +175,10 @@ def decodeDef (j : Json) : Except String MethodDef := do
   let blockParam ← match j.getObjVal? "block" with
     | .ok (.str b) => pure (some b)
     | _ => pure none
-  pure { name := ← str j "name", params, body := ← decodeExpr (← field j "body"), blockParam }
+  let defaults ← match j.getObjVal? "defaults" with
+    | .ok (.arr ds) => ds.toList.mapM decodeExpr
+    | _ => pure []
+  pure { name := ← str j "name", params, body := ← decodeExpr (← field j "body"), blockParam, defaults }
 
 def decodeMember (j : Json) : Except String ClassMember := do
   match ← str j "t" with
@@ -243,10 +259,19 @@ partial def encodeExpr : Expr → Json
   | .caseWhen sub arms bodies => Json.mkObj [("t", "case"), ("subject", encodeExpr sub),
       ("arms", Json.arr (arms.map fun ps => Json.arr (ps.map encodePat).toArray).toArray),
       ("bodies", Json.arr (bodies.map encodeExpr).toArray)]
+  | .isA e c => Json.mkObj [("t", "is_a"), ("recv", encodeExpr e), ("class", c)]
+  | .raiseC c e => Json.mkObj [("t", "raise_c"), ("class", c), ("msg", encodeExpr e)]
+  | .raiseV e => Json.mkObj [("t", "raise_v"), ("value", encodeExpr e)]
+  | .rescue b arms hs => Json.mkObj [("t", "rescue"), ("body", encodeExpr b),
+      ("arms", Json.arr (arms.map fun a => Json.mkObj [("classes", Json.arr (a.classes.map Json.str).toArray),
+        ("var", match a.var with | some t => encodeTarget t | none => Json.null)]).toArray),
+      ("handlers", Json.arr (hs.map encodeExpr).toArray)]
+  | .ensure b e => Json.mkObj [("t", "ensure"), ("body", encodeExpr b), ("ensure", encodeExpr e)]
 
 def encodeDef (m : MethodDef) : Json :=
   Json.mkObj ([("t", Json.str "def"), ("name", Json.str m.name), ("params", Json.arr (m.params.map Json.str).toArray),
-    ("body", encodeExpr m.body)] ++ (match m.blockParam with | some b => [("block", Json.str b)] | none => []))
+    ("body", encodeExpr m.body)] ++ (match m.blockParam with | some b => [("block", Json.str b)] | none => [])
+    ++ (if m.defaults.isEmpty then [] else [("defaults", Json.arr (m.defaults.map encodeExpr).toArray)]))
 
 def encodeTop : TopStmt → Json
   | .defn m => encodeDef m
@@ -288,6 +313,13 @@ def targetsToLean (ts : List MTarget) : String := s!"[{", ".intercalate (ts.map 
 /-- `when` のパターンの並び（段階10）。 -/
 def armsToLean (arms : List (List CasePat)) : String :=
   s!"[{", ".intercalate (arms.map fun ps => s!"[{", ".intercalate (ps.map patToLean)}]")}]"
+
+/-- `rescue` の節の並び（段階39）。 -/
+def rescueArmsToLean (arms : List RescueArm) : String :=
+  let one (a : RescueArm) : String :=
+    let v := match a.var with | some t => s!"some {targetToLean t}" | none => "none"
+    s!"\{ classes := [{", ".intercalate (a.classes.map leanStr)}], var := {v} }"
+  s!"[{", ".intercalate (arms.map one)}]"
 
 partial def exprToLean : Expr → String
   | .int n => s!"(.int {leanInt n})"
@@ -340,6 +372,11 @@ partial def exprToLean : Expr → String
   | .masgn ts es => s!"(.masgn {targetsToLean ts} [{", ".intercalate (es.map exprToLean)}])"
   | .caseWhen sub arms bodies =>
     s!"(.caseWhen {exprToLean sub} {armsToLean arms} [{", ".intercalate (bodies.map exprToLean)}])"
+  | .isA e c => s!"(.isA {exprToLean e} {leanStr c})"
+  | .raiseC c e => s!"(.raiseC {leanStr c} {exprToLean e})"
+  | .raiseV e => s!"(.raiseV {exprToLean e})"
+  | .rescue b arms hs => s!"(.rescue {exprToLean b} {rescueArmsToLean arms} [{", ".intercalate (hs.map exprToLean)}])"
+  | .ensure b e => s!"(.ensure {exprToLean b} {exprToLean e})"
 
 /-! ## AST → 読める Lean のコード（`RubyM` の do 記法）
 
@@ -419,6 +456,14 @@ partial def exprCode (lv : Nat) : Expr → Except String String
   | .caseWhen sub arms bodies => do
     let bs ← bodies.mapM fun b => do pure s!"(do\n{← blockCode (lv + 2) b}{indent (lv + 1)})"
     pure s!"caseM {← liftCode lv sub} {armsToLean arms} [\n{indent (lv + 1)}{(",\n" ++ indent (lv + 1)).intercalate bs}]"
+  | .isA e c => do pure s!"isAM {leanStr c} {← liftCode lv e}"
+  | .raiseC c e => do pure s!"raiseCM {leanStr c} {← liftCode lv e}"
+  | .raiseV e => do pure s!"raiseVM {← liftCode lv e}"
+  | .rescue b arms hs => do
+    let bs ← hs.mapM fun h => do pure s!"(do\n{← blockCode (lv + 2) h}{indent (lv + 1)})"
+    pure s!"rescueM (do\n{← blockCode (lv + 1) b}{indent lv}) {rescueArmsToLean arms} [\n{indent (lv + 1)}{(",\n" ++ indent (lv + 1)).intercalate bs}]"
+  | .ensure b e => do
+    pure s!"ensureM (do\n{← blockCode (lv + 1) b}{indent lv}) (do\n{← blockCode (lv + 1) e}{indent lv})"
   | .seq _ _ => throw "lean-code: `a; b` in expression position is not supported"
   | .whileLoop _ _ | .doWhile _ _ => throw "lean-code: while in expression position is not supported"
 
@@ -462,13 +507,17 @@ def leanSafeName (s : String) : Bool :=
 
 /-- コメントに書く引数の並び（`&blk` を含む）。 -/
 def rubyParams (m : MethodDef) : String :=
-  ", ".intercalate (m.params ++ (match m.blockParam with | some b => ["&" ++ b] | none => []))
+  ", ".intercalate ((if m.params.isEmpty then [] else [m.paramsRuby]) ++ (match m.blockParam with | some b => ["&" ++ b] | none => []))
 
 /-- `&blk` の引数（段階8）。なければ何も書かない。 -/
 def blockParamLean (m : MethodDef) : String :=
   match m.blockParam with
   | some b => s!"\n  blockParam := some {leanStr b}"
   | none => ""
+
+/-- 既定引数の式（段階39）。なければ何も書かない。 -/
+def defaultsLean (m : MethodDef) : String :=
+  if m.defaults.isEmpty then "" else s!"\n  defaults := [{", ".intercalate (m.defaults.map exprToLean)}]"
 
 def programToLean (modName srcPath : String) (p : Program) : Except String String := do
   let mut defs : Array String := #[]
@@ -498,7 +547,7 @@ def programToLean (modName srcPath : String) (p : Program) : Except String Strin
 def {q} : MethodDef where
   name := {leanStr m.name}
   params := [{", ".intercalate (m.params.map leanStr)}]
-  body := {exprToLean m.body}{blockParamLean m}
+  body := {exprToLean m.body}{blockParamLean m}{defaultsLean m}
 "
           codes := codes.push s!"/-- `class {cd.name}` の `def {m.name}({rubyParams m})` を翻訳した Lean のコード。 -/
 def {q} (call : Callee) : RubyM Value := do
@@ -523,7 +572,7 @@ def «{cd.name}» : ClassDef where
 def «{m.name}» : MethodDef where
   name := {leanStr m.name}
   params := [{", ".intercalate (m.params.map leanStr)}]
-  body := {exprToLean m.body}{blockParamLean m}
+  body := {exprToLean m.body}{blockParamLean m}{defaultsLean m}
 "
       codes := codes.push s!"/-- `def {m.name}({rubyParams m})` を翻訳した Lean のコード（引数はローカル変数 {", ".intercalate ((m.params ++ m.blockParam.toList).map fun x => s!"`{x}`")}）。 -/
 def «{m.name}» (call : Callee) : RubyM Value := do
@@ -702,6 +751,7 @@ partial def valueTermFull : Value → String
   | .float f => s!"(.float {floatTerm f})"
   | .range lo hi x => s!"(.range {leanInt lo} {leanInt hi} {x})"
   | .sym s => s!"(.sym {s.quote})"
+  | .exc c m => s!"(.exc {c.quote} {m.quote})"
 
 def envTerm (env : Env) : String := leanList (env.map fun (x, v) => s!"({x.quote}, {valueTermFull v})")
 

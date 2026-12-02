@@ -70,6 +70,7 @@
 │   ├── SpinelSem/StrLitSimp.lean    # 段階34: 文字列リテラルどうしの等しさを決める simp の手続き（rubym に入れる。証明の項は decide）
 │   ├── SpinelSem/BlockBuiltinLemmas.lean  # 段階35: ブロックつきの upto・downto・each_char・each_slice の補題（繰り返しの不変条件）
 │   ├── SpinelSem/SymConstLemmas.lean # 段階38: Symbol・定数・多重代入の仕様の証明の補題
+│   ├── SpinelSem/ExcLemmas.lean     # 段階39: 既定引数・is_a?・raise・rescue・ensure の仕様の証明の補題
 │   ├── SpinelSem/WhileBreakLemmas.lean  # 実証「to_s と to_i の往復」: break で抜ける while の不変条件の補題
 │   ├── SpinelSem/BlockRunLemmas.lean    # 実証「Integer#times の裏づけ」: ブロックの本体がよく振る舞うこと（BlockRunOk）とその範囲（tame）
 │   ├── SpinelSem/SpecSupport.lean   # 段階22: bin/balas が作る全体の出力の定理の補題（program_output_of_run。段階28・30 で文ごとの仕様 TopStep・TopCall・TopCallBlock、段階31 で入れ子の呼び出しの TopArgs・topStep_of_*）

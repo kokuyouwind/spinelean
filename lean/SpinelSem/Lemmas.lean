@@ -35,5 +35,6 @@ theorem Value.truthy_eq_false_iff (v : Value) :
   | float f => simp [Value.truthy]
   | range a b x => simp [Value.truthy]
   | sym s => simp [Value.truthy]
+  | exc c m => simp [Value.truthy]
 
 end SpinelSem

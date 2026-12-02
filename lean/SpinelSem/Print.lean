@@ -94,6 +94,15 @@ partial def Expr.toRuby : Expr → String
   | .const x => x
   | .constSet x e => s!"({x} = {e.toRuby})"
   | .masgn ts es => s!"({", ".intercalate (ts.map MTarget.toRuby)} = {", ".intercalate (es.map Expr.toRuby)}; nil)"
+  | .isA e c => s!"{e.toRuby}.is_a?({c})"
+  | .raiseC c e => s!"raise({c}, {e.toRuby})"
+  | .raiseV e => s!"raise({e.toRuby})"
+  | .rescue b arms hs =>
+    let arm : RescueArm × Expr → String := fun (a, h) =>
+      let v := (a.var.map fun t => s!" => {t.toRuby}").getD ""
+      s!" rescue {", ".intercalate a.classes}{v}; {h.toRuby}"
+    s!"(begin; {b.toRuby}{String.join ((arms.zip hs).map arm)}; end)"
+  | .ensure b e => s!"(begin; {b.toRuby}; ensure; {e.toRuby}; end)"
 where
   /-- 式展開の部分。リテラルはそのまま、それ以外は `#{...}` で囲む。 -/
   interpPart : Expr → String
@@ -111,14 +120,20 @@ partial def Expr.toRubyStmt (lv : Nat) : Expr → String
   | .doWhile b c => s!"{indent lv}begin\n{b.toRubyStmt (lv + 1)}{indent lv}end while {c.toRuby}\n"
   | e => s!"{indent lv}{e.toRuby}\n"
 
+/-- 引数の並び（段階39: 後ろの `defaults.length` 個は `x = 既定値`）。 -/
+def MethodDef.paramsRuby (m : MethodDef) : String :=
+  let req := m.params.length - m.defaults.length
+  let ps := (m.params.take req) ++ ((m.params.drop req).zip m.defaults).map (fun (x, d) => s!"{x} = {d.toRuby}")
+  ", ".intercalate ps
+
 def TopStmt.toRuby : TopStmt → String
-  | .defn m => s!"def {m.name}({", ".intercalate m.params})\n{m.body.toRubyStmt 1}end\n"
+  | .defn m => s!"def {m.name}({m.paramsRuby})\n{m.body.toRubyStmt 1}end\n"
   | .expr e => e.toRubyStmt 0
   | .classDef cd =>
     let mem : ClassMember → String
       | .reader x => s!"  attr_reader :{x}\n"
       | .writer x => s!"  attr_writer :{x}\n"
-      | .defn m => s!"  def {m.name}({", ".intercalate m.params})\n{m.body.toRubyStmt 2}  end\n"
+      | .defn m => s!"  def {m.name}({m.paramsRuby})\n{m.body.toRubyStmt 2}  end\n"
     s!"class {cd.name}\n{String.join (cd.members.map mem)}end\n"
 
 def Program.toRuby (p : Program) : String := "\n".intercalate (p.map TopStmt.toRuby)

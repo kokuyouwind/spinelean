@@ -48,7 +48,7 @@ theorem yieldBlkO_brk {ps ls : List String} {run : St → Outcome Value} {ws : L
     (hr : run { st with env := bindParams E ps (yieldArgs ps ws st.heap), frames := F } = (.error (.brk v), s)) :
     yieldBlkO ps ls run ws st =
       (.error (.brkOut F.length v), { s with env := st.env, frames := restoreVars E ls s.env :: s.frames }) := by
-  rw [yieldBlkO_cons h, hr, retToO_brk, handleO_brk]
+  rw [yieldBlkO_cons h, hr, retToO_brk, handleO_brk]; rfl
 
 /-- `yield` で呼ばれたブロックの本体が正常に終わるか `next v` で終わると、値 v を返す。 -/
 theorem yieldBlkO_ok {ps ls : List String} {run : St → Outcome Value} {ws : List Value} {st : St} {E : Env}
@@ -59,7 +59,8 @@ theorem yieldBlkO_ok {ps ls : List String} {run : St → Outcome Value} {ws : Li
       (.ok v, { s with env := st.env, frames := restoreVars E ls s.env :: s.frames }) := by
   rcases hr with hr | hr <;> rw [yieldBlkO_cons h, hr] <;> rfl
 
-/-- ブロックを渡してメソッド `g` を呼ぶ: 本体が例外（や `brkOut`）で止まると、呼び出しも同じもので止まる（状態もそのまま）。
+/-- ブロックを渡してメソッド `g` を呼ぶ: 本体が例外（や `brkOut`）で止まると、呼び出しも同じもので止まる（状態もそのまま。
+Ruby の例外で抜けたときにローカル変数を戻すのは、`callBlockO`。段階39）。
 段階12で、`return` でないこと（`he`。具体的な例外なら自動で示す）を前提に足した。 -/
 theorem table_block_call_error {ms : Methods} {k : Nat} {g : String} {m : MethodDef} {vs : List Value} {c : Ctx}
     {st st2 : St} {e : Error} (hn : ms.find? (blockName g) = none) (ht : blockTarget? ms (blockName g) = some g)

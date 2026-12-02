@@ -59,13 +59,14 @@ def lift (n : Int) (bs : St) (k : Nat) : St := { bs with env := tenv n k, frames
 /-- 失敗のうち、ループやブロックの呼び出しが受け止めないもの。 -/
 def Plain (F : List Env) (e : Error) : Prop :=
   (∀ v, e ≠ .brk v) ∧ (∀ v, e ≠ .ret v) ∧ (∀ v, e ≠ .next v) ∧ (∀ v, e ≠ .brkOut F.length v) ∧
-    (∀ v, e ≠ .retOut F.length v)
+    (∀ v, e ≠ .retOut F.length v) ∧ (∀ c m, e ≠ .exc c m)
 
 def StepRel (F : List Env) (n : Int) (k : Nat) (ry bx : Outcome Value) : Prop :=
   (∃ v s, bx = (.ok v, s) ∧ ry = (.ok v, lift n s k) ∧ s.frames = F) ∨
   (∃ v s, bx = (.error (.brk v), s) ∧ ry = (.error (.brkOut F.length v), lift n s k) ∧ s.frames = F) ∨
   (∃ v s, bx = (.error (.ret v), s) ∧ ry = (.error (.retOut F.length v), s)) ∨
-  (∃ e s, bx = (.error e, s) ∧ ry = (.error e, s) ∧ Plain F e)
+  (∃ e s, bx = (.error e, s) ∧ ry = (.error e, s) ∧ Plain F e) ∨
+  (∃ c m s, bx = (.error (.exc c m), s) ∧ ry = (.error (.exc c m), lift n s k) ∧ s.frames = F)
 
 theorem step {F : List Env} {run : St → Outcome Value} (hrun : BlockRunOk F run) {ps ls : List String}
     (hps : ps.length ≤ 1) (n : Int) (k : Nat) (bs : St) (hF : bs.frames = F) :
@@ -88,16 +89,20 @@ theorem step {F : List Env} {run : St → Outcome Value} (hrun : BlockRunOk F ru
       cases s; rfl
     | ret v => exact Or.inr (Or.inr (Or.inl ⟨v, s, rfl, rfl⟩))
     | brkOut d v =>
-      refine Or.inr (Or.inr (Or.inr ⟨.brkOut d v, s, rfl, rfl, ?_⟩))
+      refine Or.inr (Or.inr (Or.inr (Or.inl ⟨.brkOut d v, s, rfl, rfl, ?_⟩)))
       have := hbo d v s hr
-      refine ⟨by simp, by simp, by simp, ?_, by simp⟩
+      refine ⟨by simp, by simp, by simp, ?_, by simp, by simp⟩
       intro w h; cases h; exact this rfl
     | retOut d v =>
-      refine Or.inr (Or.inr (Or.inr ⟨.retOut d v, s, rfl, rfl, ?_⟩))
+      refine Or.inr (Or.inr (Or.inr (Or.inl ⟨.retOut d v, s, rfl, rfl, ?_⟩)))
       have := hro d v s hr
-      refine ⟨by simp, by simp, by simp, by simp, ?_⟩
+      refine ⟨by simp, by simp, by simp, by simp, ?_, by simp⟩
       intro w h; cases h; exact this rfl
-    | _ => exact Or.inr (Or.inr (Or.inr ⟨_, s, rfl, rfl, by simp [Plain]⟩))
+    | exc c m =>
+      refine Or.inr (Or.inr (Or.inr (Or.inr ⟨c, m, { s with env := restoreVars bs.env ls s.env, frames := bs.frames },
+        rfl, ?_, rfl⟩)))
+      cases s; rfl
+    | _ => exact Or.inr (Or.inr (Or.inr (Or.inl ⟨_, s, rfl, rfl, by simp [Plain]⟩)))
   · refine Or.inl ⟨v, { s with env := restoreVars bs.env ls s.env }, rfl, ?_, hok v s hr⟩
     cases s; rfl
 
@@ -112,15 +117,18 @@ def LoopRel (F : List Env) (n : Int) (ry : Outcome Value) (bx : Outcome (List Va
   (∃ vs s j, bx = (.ok vs, s) ∧ ry = (.ok .nil, lift n s j) ∧ s.frames = F) ∨
   (∃ v s j, bx = (.error (.brk v), s) ∧ ry = (.error (.brkOut F.length v), lift n s j) ∧ s.frames = F) ∨
   (∃ v s, bx = (.error (.ret v), s) ∧ ry = (.error (.retOut F.length v), s)) ∨
-  (∃ e s, bx = (.error e, s) ∧ ry = (.error e, s) ∧ Plain F e)
+  (∃ e s, bx = (.error e, s) ∧ ry = (.error e, s) ∧ Plain F e) ∨
+  (∃ c m s j, bx = (.error (.exc c m), s) ∧ ry = (.error (.exc c m), lift n s j) ∧ s.frames = F)
 
 theorem LoopRel.cons {F : List Env} {n : Int} {ry : Outcome Value} {bx : Outcome (List Value)} (h : LoopRel F n ry bx)
     (v : Value) : LoopRel F n ry (bindO bx (fun vs s => (.ok (v :: vs), s))) := by
-  rcases h with ⟨vs, s, j, rfl, rfl, hF⟩ | ⟨w, s, j, rfl, rfl, hF⟩ | ⟨w, s, rfl, rfl⟩ | ⟨e, s, rfl, rfl, hp⟩
+  rcases h with ⟨vs, s, j, rfl, rfl, hF⟩ | ⟨w, s, j, rfl, rfl, hF⟩ | ⟨w, s, rfl, rfl⟩ | ⟨e, s, rfl, rfl, hp⟩ |
+    ⟨c, m, s, j, rfl, rfl, hF⟩
   · exact Or.inl ⟨v :: vs, s, j, rfl, rfl, hF⟩
   · exact Or.inr (Or.inl ⟨w, s, j, rfl, rfl, hF⟩)
   · exact Or.inr (Or.inr (Or.inl ⟨w, s, rfl, rfl⟩))
-  · exact Or.inr (Or.inr (Or.inr ⟨e, s, rfl, rfl, hp⟩))
+  · exact Or.inr (Or.inr (Or.inr (Or.inl ⟨e, s, rfl, rfl, hp⟩)))
+  · exact Or.inr (Or.inr (Or.inr (Or.inr ⟨c, m, s, j, rfl, rfl, hF⟩)))
 
 @[simp] theorem lift_env (n : Int) (bs : St) (k : Nat) : (lift n bs k).env = tenv n k := rfl
 
@@ -191,7 +199,8 @@ theorem loop {F : List Env} {run : St → Outcome Value} (hrun : BlockRunOk F ru
       simp only [Value.truthy, ite_true]
       rw [bdy, eval_seq, hy]
       simp only [blockLoop, timesNext, if_pos hnk]
-      rcases hstep with ⟨v, s, hb, hr, hsF⟩ | ⟨v, s, hb, hr, hsF⟩ | ⟨v, s, hb, hr⟩ | ⟨e, s, hb, hr, hp⟩
+      rcases hstep with ⟨v, s, hb, hr, hsF⟩ | ⟨v, s, hb, hr, hsF⟩ | ⟨v, s, hb, hr⟩ | ⟨e, s, hb, hr, hp⟩ |
+        ⟨c, m, s, hb, hr, hsF⟩
       · rw [hr, hb, bindO_ok, bindO_ok, ha, handleO_ok]
         exact (ih (k + 1) s (H + 7) B (by push_cast; omega) (by omega) (by omega) hsF).cons v
       · rw [hr, hb, bindO_error, bindO_error, handleO_brkOut]
@@ -200,7 +209,9 @@ theorem loop {F : List Env} {run : St → Outcome Value} (hrun : BlockRunOk F ru
         rw [handleO_plain (by simp) (by simp)]
         exact Or.inr (Or.inr (Or.inl ⟨v, s, rfl, rfl⟩))
       · rw [hr, hb, bindO_error, bindO_error, handleO_plain hp.2.2.1 hp.1]
-        exact Or.inr (Or.inr (Or.inr ⟨e, s, rfl, rfl, hp⟩))
+        exact Or.inr (Or.inr (Or.inr (Or.inl ⟨e, s, rfl, rfl, hp⟩)))
+      · rw [hr, hb, bindO_error, bindO_error, handleO_exc]
+        exact Or.inr (Or.inr (Or.inr (Or.inr ⟨c, m, s, k, rfl, rfl, hsF⟩)))
     · simp only [eval_while, eval_binop, eval_var_succ, bindO_ok]
       simp only [lift, tenv_i, tenv_n, evalBinOp, intBinOp, liftE, bindO_ok, Value.truthy, hnk,
         ite_false, blockLoop, timesNext]
@@ -208,7 +219,7 @@ theorem loop {F : List Env} {run : St → Outcome Value} (hrun : BlockRunOk F ru
 
 theorem callBlockO_plain {inv : St → Outcome Value} {st s : St} {e : Error} (hp : Plain st.frames e)
     (h : inv { st with frames := st.env :: st.frames } = (.error e, s)) : callBlockO inv st = (.error e, s) := by
-  obtain ⟨_, _, _, h4, h5⟩ := hp
+  obtain ⟨_, _, _, h4, h5, h6⟩ := hp
   simp only [callBlockO, h]
   cases e with
   | brkOut d v =>
@@ -217,6 +228,7 @@ theorem callBlockO_plain {inv : St → Outcome Value} {st s : St} {e : Error} (h
   | retOut d v =>
     have : d ≠ st.frames.length := fun hd => h5 v (by rw [hd])
     simp [this]
+  | exc c m => exact absurd rfl (h6 c m)
   | _ => rfl
 
 /-- **Ruby で書いた `int_times` と意味論の組み込みの `times` は同じ結果**（値の段階）。 -/
@@ -254,16 +266,20 @@ theorem int_times_call {F : List Env} {run : St → Outcome Value} {ps ls : List
   rw [hbody]
   case a => rfl
   subst hF
-  rcases hL with ⟨vs, s, j, hb, hr, hsF⟩ | ⟨v, s, j, hb, hr, hsF⟩ | ⟨v, s, hb, hr⟩ | ⟨e, s, hb, hr, hp⟩
+  rcases hL with ⟨vs, s, j, hb, hr, hsF⟩ | ⟨v, s, j, hb, hr, hsF⟩ | ⟨v, s, hb, hr⟩ | ⟨e, s, hb, hr, hp⟩ |
+    ⟨c, m, s, j, hb, hr, hsF⟩
   · rw [hb, hr, bindO_ok, eval_var_succ]
     simp only [tenv_n, catchRetO_ok, catchBrkO_ok, popFrameO, lift]
   · rw [hb, hr, bindO_error, catchRetO_brkOut]
-    simp only [catchBrkO_brk, popFrameO, lift, ite_true]
+    simp only [catchBrkO_brk, popFrameO, lift, ite_true, excFix_brkOut]
   · rw [hb, hr, bindO_error, catchRetO_plain (by simp), catchBrkO_plain (by simp)]
     simp
   · rw [hb, hr, bindO_error, catchRetO_plain hp.2.1, catchBrkO_plain hp.1]
-    obtain ⟨h1, h2, h3, h4, h5⟩ := hp
+    obtain ⟨h1, h2, h3, h4, h5, h6⟩ := hp
     cases e <;> simp_all
+  · rw [hb, hr, bindO_error]
+    simp only [catchRetO_exc, catchBrkO_exc, excFix_exc, popFrameSt, lift, List.headD_cons]
+    cases s; simp_all
 
 /-- **式の段階**: 受け手の式 `e` が Integer `n` に評価されるなら、`int_times(e) { |ps| body }` と組み込みの
 `e.times { |ps| body }` は、十分大きなすべての fuel で同じ結果（出力・`break`・`next`・`return`・例外を含む）。 -/

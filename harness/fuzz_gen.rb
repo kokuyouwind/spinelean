@@ -174,11 +174,21 @@ module Fuzz
   #   [:masgn, [名前...], [e...]]               … 文 `a, b = e1, e2`（段階38）
   # メソッド: { name:, params: [..], ret: :int|:bool, rec:, body: [文..., 式], blk: true（`&b` を受け取る。段階13） }
   # クラス: { name: "K", methods: [{ name:, params: ["p0"], ret: :int, rec: false, body: [文..., 式] }] }
+  #   [:begres, [文...], [[[クラス...], 変数 or nil, [文...]]...], [文...] or nil]
+  #                                            … 文 `begin ... rescue C => ex ... ensure ... end`（段階39）
+  #   [:raiseif, cond, クラス or nil, msg]      … 文 `raise C, (msg) if cond`（クラスが nil なら `raise (msg) if cond`。段階39）
+  #   [:isa, e, クラス]                         … `(e).is_a?(C)`（段階39）
+  #   [:resmod, e1, e2]                         … `(e1 rescue e2)`（段階39）
+  #   [:exmsg, 変数]                            … `ex.message`（段階39）
+  # メソッドの defaults: [e...]（後ろの引数の既定値）と rescue: [[クラス...], 変数 or nil, [文...]]（メソッドの本体の rescue。段階39）
   # プログラム: { methods: [...], klass: クラス or nil, stmts: [...] }
 
   class Gen
-    def initialize(rng, max_depth: 3, proc_rng: nil, procs: nil, ext_rng: nil, builtin_rng: nil, builtins: nil, l1_rng: nil, l1: nil)
+    def initialize(rng, max_depth: 3, proc_rng: nil, procs: nil, ext_rng: nil, builtin_rng: nil, builtins: nil, l1_rng: nil, l1: nil,
+                   exc_rng: nil)
       @rng = rng
+      # 段階39: 既定引数・is_a?・raise・rescue・ensure の文の中身を決める乱数（L1 の文を足すプログラムだけ。nil なら足さない）
+      @exc_rng = exc_rng
       # 段階38: Symbol・定数・多重代入の文を足すかどうかと中身を決める乱数（nil なら足さない。`--l1` で全部のプログラムに足す）
       @l1_rng = l1_rng
       @l1_on = l1.nil? ? (l1_rng ? l1_rng.rand < 0.35 : false) : l1
@@ -216,7 +226,72 @@ module Fuzz
       extend_stage18(scope, callable, stmts) if @ext_rng
       extend_stage35(scope, callable, stmts) if @builtins_on
       extend_stage38(methods, callable, scope, stmts) if @l1_on
+      extend_stage39(methods, callable, scope, stmts) if @l1_on && @exc_rng
       { methods:, klass:, stmts: }
+    end
+
+    # 段階39（docs/decisions/2026-12-02-raise-rescue-defaults.md）: 既定引数（引数の数のエラーを含む）・is_a?・raise・rescue・ensure。
+    # Spinel モードの整数のあふれ（RangeError）を rescue すると意味論の対象外なので、生成した式を含む本体は StandardError
+    # （クラスなしの rescue と `x rescue y`）で捕まえない
+    EXC_RAISE = %w[ArgumentError TypeError KeyError IndexError RuntimeError].freeze
+    EXC_RESCUE = %w[ArgumentError TypeError KeyError IndexError RuntimeError ZeroDivisionError].freeze
+    ISA_CLASSES = %w[Integer Numeric Comparable Float String Object].freeze
+
+    def extend_stage39(methods, callable, scope, stmts)
+      r = @exc_rng
+      ctx = { methods: callable, scope: }
+      e = -> { expr(:int, @max_depth - 1, ctx) }
+      small = -> { [:int, r.rand(-3..9)] }
+      # 既定引数のメソッド（既定値は前の引数を使ってよい）。本体の ZeroDivisionError をメソッドの rescue で捕まえることもある
+      dn = "dm#{methods.size}"
+      m1 = { methods: callable, scope: { "p0" => :int } }
+      dflt = r.rand < 0.5 ? [:bin, "+", [:var, "p0"], small.call] : expr(:int, 1, m1)
+      body = [expr(:int, 2, { methods: callable, scope: { "p0" => :int, "p1" => :int } })]
+      dm = { name: dn, params: %w[p0 p1], ret: :int, rec: false, body:, defaults: [dflt] }
+      dm[:rescue] = [["ZeroDivisionError"], nil, [small.call]] if r.rand < 0.5
+      methods << dm
+      stmts << [:puts, [:call, dn, [e.call]]]
+      stmts << [:puts, [:call, dn, [e.call, e.call]]] if r.rand < 0.6
+      if r.rand < 0.3
+        ex = fresh("ex")
+        args = r.rand < 0.5 ? [] : [e.call, e.call, e.call]
+        stmts << [:begres, [[:puts, [:call, dn, args]]], [[["ArgumentError"], ex, [[:puts, [:exmsg, ex]]]]], nil]
+      end
+      # 例外を起こすメソッド（呼び出しの外で捕まえると、呼び出した側の変数に戻る）
+      if r.rand < 0.5
+        rn = "rm#{methods.size}"
+        cls = EXC_RAISE[r.rand(EXC_RAISE.size)]
+        methods << { name: rn, params: ["p0"], ret: :int, rec: false,
+                     body: [[:raiseif, [:bin, "<", [:var, "p0"], [:int, 0]], cls, [:str, "neg"]], [:bin, "-", [:var, "p0"], [:int, 1]]] }
+        ex = fresh("ex")
+        stmts << [:begres, [[:puts, [:call, rn, [e.call]]]], [[[cls], ex, [[:puts, [:exmsg, ex]]]]], nil]
+      end
+      # begin ... rescue ... ensure
+      r.rand(1..2).times do
+        risky = false
+        bd = []
+        if r.rand < 0.5
+          bd << [:puts, e.call]
+          risky = true
+        end
+        cls = EXC_RAISE[r.rand(EXC_RAISE.size)]
+        msg = r.rand < 0.5 ? [:str, "m#{r.rand(10)}"] : [:send0, "to_s", small.call]
+        bd << [:raiseif, r.rand < 0.3 ? [:true] : expr(:bool, @max_depth - 1, ctx), cls == "RuntimeError" && r.rand < 0.5 ? nil : cls, msg]
+        bd << [:puts, [:bin, "/", small.call, small.call]] if r.rand < 0.4
+        bd << [:puts, [:str, "after"]]
+        pool = EXC_RESCUE.shuffle(random: r)
+        arms = Array.new(r.rand(1..2)) do
+          cs = pool.shift(r.rand(1..2))
+          ex = r.rand < 0.6 ? fresh("ex") : nil
+          [cs, ex, [[:puts, ex ? [:exmsg, ex] : [:str, "rescued #{cs.join(' ')}"]]]]
+        end
+        arms << [[], nil, [[:puts, [:str, "other"]]]] if !risky && r.rand < 0.4
+        ens = r.rand < 0.4 ? [[:puts, [:str, "ensure"]]] : nil
+        stmts << [:begres, bd, arms, ens]
+      end
+      # `x rescue y`（オーバーフローしない式だけ）と is_a?
+      stmts << [:puts, [:resmod, [:bin, r.rand < 0.5 ? "/" : "%", small.call, small.call], small.call]] if r.rand < 0.5
+      r.rand(1..2).times { stmts << [:puts, [:isa, r.rand < 0.8 ? e.call : [:str, "s"], ISA_CLASSES[r.rand(ISA_CLASSES.size)]]] }
     end
 
     # 段階38（docs/decisions/2026-12-02-symbol-const-masgn.md）: 定数（メソッドの中からの参照と、代入より前の参照の NameError）・
@@ -992,6 +1067,10 @@ module Fuzz
       "(case #{render_expr(e[1])} #{whens} else #{render_expr(e[3])} end)"
     when :shlit then "{#{e[1].map { |k, v| "#{k}: (#{render_expr(v)})" }.join(', ')}}"
     when :sfetch then "#{e[1]}.fetch(#{render_expr(e[2])}, (#{render_expr(e[3])}))"
+    # 段階39
+    when :isa then "(#{render_expr(e[1])}).is_a?(#{e[2]})"
+    when :resmod then "(#{render_expr(e[1])} rescue #{render_expr(e[2])})"
+    when :exmsg then "#{e[1]}.message"
     # 段階35
     when :str then e[1].inspect
     when :sbin then "(#{render_expr(e[2])} #{e[1]} #{render_expr(e[3])})"
@@ -1042,6 +1121,21 @@ module Fuzz
     when :hdel then "#{indent}#{s[1]}.delete(((#{render_expr(s[2])}) % 5))"
     when :const_set then "#{indent}#{s[1]} = #{render_expr(s[2])}"
     when :masgn then "#{indent}#{s[1].join(', ')} = #{s[2].map { render_expr(_1) }.join(', ')}"
+    # 段階39
+    when :raiseif then "#{indent}raise #{s[2] ? "#{s[2]}, " : ''}(#{render_expr(s[3])}) if #{render_expr(s[1])}"
+    when :begres
+      inner = "#{indent}  "
+      out = ["#{indent}begin", *s[1].map { render_stmt(_1, inner) }]
+      s[2].each do |cs, ex, hs|
+        out << "#{indent}rescue#{cs.empty? ? '' : " #{cs.join(', ')}"}#{ex ? " => #{ex}" : ''}"
+        out.concat(hs.map { render_stmt(_1, inner) })
+      end
+      if s[3]
+        out << "#{indent}ensure"
+        out.concat(s[3].map { render_stmt(_1, inner) })
+      end
+      out << "#{indent}end"
+      out.join("\n")
     when :heach
       body = s[4].map { render_stmt(_1, "#{indent}  ") }.join("\n")
       "#{indent}#{s[1]}.each do |#{s[2]}, #{s[3]}|\n#{body}\n#{indent}end"
@@ -1059,7 +1153,15 @@ module Fuzz
   def render(prog)
     defs = prog[:methods].map do |m|
       body = m[:body].map { render_stmt(_1, "  ") }.join("\n")
-      "def #{m[:name]}(#{[*m[:params], *(m[:blk] ? ['&b'] : [])].join(', ')})\n#{body}\nend\n"
+      # 段階39: 既定引数（後ろの引数）とメソッドの本体の rescue
+      ps = m[:params].dup
+      (m[:defaults] || []).each_with_index { |d, i| j = ps.size - m[:defaults].size + i; ps[j] = "#{ps[j]} = (#{render_expr(d)})" }
+      res = ""
+      if (rc = m[:rescue])
+        res = "rescue#{rc[0].empty? ? '' : " #{rc[0].join(', ')}"}#{rc[1] ? " => #{rc[1]}" : ''}\n" +
+              rc[2].map { render_stmt(_1, "  ") }.join("\n") + "\n"
+      end
+      "def #{m[:name]}(#{[*ps, *(m[:blk] ? ['&b'] : [])].join(', ')})\n#{body}\n#{res}end\n"
     end
     if (k = prog[:klass])
       ms = k[:methods].map do |m|
@@ -1074,6 +1176,6 @@ module Fuzz
   def generate(seed, max_depth: 3, procs: nil, builtins: nil, l1: nil)
     Gen.new(Random.new(seed), max_depth:, proc_rng: Random.new(seed ^ 0x5eed_13), procs:,
             ext_rng: Random.new(seed ^ 0x5eed_14), builtin_rng: Random.new(seed ^ 0x5eed_35), builtins:,
-            l1_rng: Random.new(seed ^ 0x5eed_38), l1:).program
+            l1_rng: Random.new(seed ^ 0x5eed_38), l1:, exc_rng: Random.new(seed ^ 0x5eed_39)).program
   end
 end

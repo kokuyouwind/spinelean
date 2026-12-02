@@ -122,7 +122,9 @@ theorem raises_call_body {fn : String} {md : MethodDef} {args : List Expr} {vs :
   refine ⟨max Na N + 1, fun fuel hf => ?_⟩
   obtain ⟨j, rfl⟩ : ∃ j, fuel = j + 1 := ⟨fuel - 1, by omega⟩
   obtain ⟨msg, st', h, hout⟩ := hN j (by omega)
-  exact ⟨msg, st', by simp only [eval, hNa j (by omega), invokeO, hms, hmd, SpinelSem.withHomeO_false, hlen, ↓reduceIte, h, catchRetO_exc], hout⟩
+  exact ⟨msg, { st' with env := st.env, frames := st.frames },
+    by simp only [eval, hNa j (by omega), invokeO, hms, hmd, SpinelSem.withHomeO_false, hlen, ↓reduceIte, h, catchRetO_exc,
+      SpinelSem.excFix_exc], hout⟩
 
 theorem raises_puts_args {args : List Expr} (h : ArgsRaiseRange ms st args) :
     RaisesRange ms st (.puts args) := by

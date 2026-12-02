@@ -68,16 +68,28 @@ def fib(n)
 end
 puts fib(30)
 
-# rescue → 先に if で調べる
-def safe_div(a, b)
-  if b == 0
-    0
-  else
-    a / b
+# 段階39: 引数なしの raise（投げ直し）→ rescue => e で受けて raise e
+def check(n)
+  begin
+    raise ArgumentError, "negative" if n < 0
+    n
+  rescue ArgumentError => e
+    puts "log: #{e.message}"
+    raise e
   end
 end
-puts safe_div(10, 2)
-puts safe_div(1, 0)
+begin
+  check(-1)
+rescue ArgumentError => e
+  puts e.message
+end
+
+# 段階39: 自分で定義した例外クラス → 組み込みの例外クラスとメッセージ
+begin
+  raise ArgumentError, "invalid input"
+rescue ArgumentError => e
+  puts e.message
+end
 
 # 段階38: 多重代入の値を使う → 次の行に返したい値を書く
 def swap(a, b)

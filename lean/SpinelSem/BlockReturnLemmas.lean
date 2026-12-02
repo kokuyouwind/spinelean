@@ -32,7 +32,7 @@ theorem yieldBlkO_ret {ps ls : List String} {run : St → Outcome Value} {ws : L
     {F : List Env} (h : st.frames = E :: F) {v : Value} {s : St}
     (hr : run { st with env := bindParams E ps (yieldArgs ps ws st.heap), frames := F } = (.error (.ret v), s)) :
     yieldBlkO ps ls run ws st = (.error (.retOut F.length v), s) := by
-  rw [yieldBlkO_cons h, hr, retToO_ret, handleO_retOut]
+  rw [yieldBlkO_cons h, hr, retToO_ret, handleO_retOut]; rfl
 
 /-- ブロックの `return v` で戻る: メソッドが `retOut d v`（`d` はこの呼び出しの直前の `frames` の長さ）で止まると、
 呼び出しは `return v` で止まる（ブロックを書いたメソッドから戻る）。 -/
@@ -68,7 +68,7 @@ theorem table_proc_call_brk {ms : Methods} {k : Nat} {p : Nat} {ps : List String
   rw [table_succ]
   simp [invokeO, hf, hbt, hpt, invokeProcO, hh, hb, hp]
 
-/-- `&blk` を受け取るメソッドの本体が（`return` でない失敗で）止まると、呼び出しも同じ失敗で止まる。 -/
+/-- `&blk` を受け取るメソッドの本体が（`return` でない失敗で）止まると、呼び出しも同じ失敗で止まる（段階39 から、Ruby の例外ならローカル変数を戻す）。 -/
 theorem table_procArg_call_error {ms : Methods} {k : Nat} {g b : String} {m : MethodDef} {pv : Value} {ws : List Value}
     {c : Ctx} {st st2 : St} {e : Error}
     (hf : ms.find? (procArgName g) = none) (hbt : blockTarget? ms (procArgName g) = none)
@@ -77,7 +77,8 @@ theorem table_procArg_call_error {ms : Methods} {k : Nat} {g b : String} {m : Me
     (hb : denote (table ms k) m.body c { st with env := (b, pv) :: m.params.zip ws } = (.error e, st2))
     (he : ∀ v, e ≠ .ret v := by intro _ h; cases h)
     (hp : m.body.hasProcRet = false := by no_proc_ret) :
-    table ms (k + 1) (procArgName g) (pv :: ws) c st = (.error e, st2) := by
+    table ms (k + 1) (procArgName g) (pv :: ws) c st =
+      (.error e, excFix (fun s => { s with env := st.env, frames := st.frames }) e st2) := by
   rw [table_succ]
   cases e <;> simp_all [invokeO, invokeProcArgO, catchRetO, hp]
 

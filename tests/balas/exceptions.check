@@ -1,0 +1,15 @@
+balas: tests/balas/exceptions.rb は BalasRuby の外です（5 か所）
+  5 行目: 必須の引数と既定値つきの引数のほかの引数（rest）はまだありません
+       5 | def parse(s, *rest)
+  10 行目: `MyError` は組み込みの例外クラスではありません（自分で定義した例外クラスはまだありません）
+      10 |   raise MyError if s == ""
+         → 組み込みの例外クラス（`ArgumentError`・`TypeError`・`RuntimeError` など）とメッセージで書けます（例: `raise ArgumentError, "invalid input"`）
+  18 行目: 引数なしの `raise`（いま捕まえている例外の投げ直し）はまだありません
+      18 |     raise
+         → `rescue => e` で受けて `raise e` と書けます
+  23 行目: `rescue` の `else` 節はまだありません
+      23 |   begin
+  32 行目: `is_a?` に書けるのは組み込みのクラス（`Integer`・`String`・`Numeric` など）・組み込みの例外クラスと、このファイルで定義したクラスです（`Struct` は書けません）
+      32 | puts 1.is_a?(Struct)
+  BalasRuby で書けるものと書き換え方は docs/balas-getting-started.md（入門）と「Ruby の文法と Lean での意味」の対応表を見てください
+exit=1
