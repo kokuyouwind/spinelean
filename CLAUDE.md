@@ -78,6 +78,7 @@
 │   ├── SpinelSem/EnumerableLemmas.lean  # 段階44: include Enumerable の補題（each の高階の仕様 EachYields から sum・count・max）
 │   ├── SpinelSem/EnumMoreLemmas.lean    # 段階45: 途中で止まりうる each の高階の仕様 EachStops と find の一般の仕様（enum_find_call）
 │   ├── SpinelSem/BuiltinEnumLemmas.lean # 段階46: EachStops から any?・first・include? の一般の仕様（組み込みの Array・Range・Hash の Enumerable は Eval の builtinEnumTable）
+│   ├── SpinelSem/FloatStepLemmas.lean   # 段階47: Float の step（ruby_float_step）の性質（終わりを越えない・回数の誤差の扱い）
 │   ├── SpinelSem/WhileBreakLemmas.lean  # 実証「to_s と to_i の往復」: break で抜ける while の不変条件の補題
 │   ├── SpinelSem/BlockRunLemmas.lean    # 実証「Integer#times の裏づけ」: ブロックの本体がよく振る舞うこと（BlockRunOk）とその範囲（tame）
 │   ├── SpinelSem/SpecSupport.lean   # 段階22: bin/balas が作る全体の出力の定理の補題（program_output_of_run。段階28・30 で文ごとの仕様 TopStep・TopCall・TopCallBlock、段階31 で入れ子の呼び出しの TopArgs・topStep_of_*）
@@ -91,6 +92,7 @@
 │   ├── int_base_check.rb    # 実証「to_s と to_i の往復」の差分テスト（CRuby・Spinel・意味論と、組み込みの to_s(base)・to_i(base)）
 │   ├── int_times_check.rb   # 実証「Integer#times の裏づけ」の差分テスト（int_times と組み込みの times）
 │   ├── date_jd_check.rb     # 実証「暦の往復」の差分テスト（CRuby・Spinel・意味論と、CRuby の date ライブラリ）
+│   ├── float_step_check.rb  # 段階47: Float の step のランダムな差分テスト（CRuby・Spinel・意味論）
 │   ├── balas_hints.rb       # bin/balas が BalasRuby の外を知らせるときの説明と書き換えの案（段階33）
 │   └── targets.txt          # 定理の対象にする Ruby ファイルとモジュール名（bin/balas add が足す。3列目の output-by-spec は全体の出力を手で証明する印）
 ├── tests/programs/          # 手書きのテストプログラム（Spinel のテスト由来のものは出典を明記）

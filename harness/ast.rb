@@ -34,7 +34,7 @@ module SpinelAst
                           find_index include? member? count sum min max sort inject reduce each_with_index each_with_object
                           first take any? all? none?
                           min_by max_by sort_by group_by tally uniq to_h each_slice each_cons flat_map collect_concat
-                          reverse_each].freeze
+                          reverse_each zip minmax minmax_by].freeze
   # 段階46（docs/decisions/2026-12-02-builtin-enum.md）: Array・Range・Hash の値に、ブロックあり・なしで呼べる Enumerable のメソッド。
   # 組み込みのメソッドが扱わない名前は、意味論が Enumerable の本体（enumFallback）を呼ぶ。クラスによって扱わない名前は意味論の対象外
   BUILTIN_ENUM_SENDS = ENUMERABLE_METHODS
@@ -810,7 +810,7 @@ module SpinelAst
   end
 
   # 必須の引数（メソッドの引数では、その後ろに既定引数 `b = e` も。段階39）
-  def params(node, allow_block: false, allow_optional: false)
+  def params(node, allow_block: false, allow_optional: false, destructure: nil)
     return [] if node.nil?
     others = %i[optionals rest posts keywords keyword_rest block].reject do |k|
       next true if k == :block && allow_block
@@ -819,7 +819,8 @@ module SpinelAst
       v.nil? || (v.respond_to?(:empty?) && v.empty?)
     end
     raise Unsupported, "parameters other than required: #{others.join(', ')} (#{loc(node)})" unless others.empty?
-    node.requireds.map do |p|
+    node.requireds.each_with_index.map do |p, i|
+      next destructure.call(p, i) if destructure && p.is_a?(Prism::MultiTargetNode)
       raise Unsupported, "destructuring parameter (#{loc(p)})" unless p.is_a?(Prism::RequiredParameterNode)
       p.name.to_s
     end + (allow_optional ? node.optionals.map { |o| o.name.to_s } : [])
@@ -1277,19 +1278,44 @@ module SpinelAst
   # ブロック `{ |x| ... }`（段階4）。引数は単純な名前だけ。ブロックの中だけの変数は Prism の locals。
   # 引数が2つ以上のブロックは、ユーザー定義のメソッドに渡すとき（yield で呼ばれる）だけ意味がある（段階5）。
   # 組み込みの each などに渡すと、意味論は対象外にする
+  #
+  # 段階47（docs/decisions/2026-12-02-zip-minmax.md）: 引数の入れ子の分解 `|(k, v), memo|` は、その位置の引数を名前 `%d<i>` で受け取り、
+  # 本体の前に多重代入 `k, v = %d<i>` を置く形に読み替える（信頼する基盤）。k・v はブロックの中だけの変数（Prism の locals）で、
+  # `%d<i>` もブロックの中だけの変数にする。入れ子の中の入れ子と `*` は読まない
   def block(node, discard: false)
     raise Unsupported, "block argument (#{loc(node)})" unless node.is_a?(Prism::BlockNode)
-    { params: block_params(node), locals: node.locals.map(&:to_s),
-      body: with_scope(node) { with_jump(:block) { body(node.body, discard:) } } }
+    ps, pre = block_params(node, destructure: true)
+    b = with_scope(node) do
+      with_jump(:block) do
+        main = body(node.body, discard:)
+        pre.reverse.reduce(main) do |acc, (name, targets)|
+          ts = targets.map { |t| { t: cell?(t, 0) ? "cvar" : "var", name: t } }
+          { t: "seq", first: { t: "masgn", targets: ts, values: [{ t: "var", name: }] }, second: acc }
+        end
+      end
+    end
+    { params: ps, locals: node.locals.map(&:to_s) + pre.map(&:first), body: b }
   end
 
-  def block_params(node)
+  def block_params(node, destructure: false)
     case node.parameters
-    when nil then []
+    when nil then destructure ? [[], []] : []
     when Prism::BlockParametersNode
       raise Unsupported, "block-local variable declaration (#{loc(node)})" unless node.parameters.locals.empty?
-      params(node.parameters.parameters)
+      return params(node.parameters.parameters) unless destructure
+      pre = []
+      ps = params(node.parameters.parameters, destructure: ->(m, i) { pre << ["%d#{i}", multi_target_names(m)]; "%d#{i}" })
+      [ps, pre]
     else raise Unsupported, "block parameters #{node.parameters.class} (#{loc(node)})"
+    end
+  end
+
+  # 入れ子の分解の引数 `(k, v)` の名前（段階47）。中の入れ子と `*` は読まない
+  def multi_target_names(m)
+    raise Unsupported, "splat in a destructuring parameter (#{loc(m)})" if m.rest || !m.rights.empty?
+    m.lefts.map do |t|
+      raise Unsupported, "nested destructuring parameter (#{loc(t)})" unless t.is_a?(Prism::RequiredParameterNode)
+      t.name.to_s
     end
   end
 

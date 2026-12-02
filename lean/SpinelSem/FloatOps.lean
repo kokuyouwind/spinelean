@@ -421,5 +421,64 @@ def isNegZero (f : Float.Model) : Bool :=
   | .zero .negative => true
   | _ => false
 
+/-! ## Float の `step`（段階47。docs/decisions/2026-12-02-float-step.md）
+
+CRuby 4.0.4 の `ruby_float_step_size`・`ruby_float_step`（numeric.c）を倍精度の演算のまま写す。回数を先に計算し、
+`i` 回目の値は足し込まずに `i * unit + beg` で計算する（終わりを越えたら終わりの値にする）。 -/
+
+/-- C の `DBL_EPSILON`（`2^-52`。10進で正確に `5^52 × 10^-52`）。 -/
+def dblEpsilon : Float.Model := floatLit (5 ^ 52) (-52)
+
+/-- 倍精度の `1.0`・`0.5`・`+Infinity`。 -/
+def floatOne : Float.Model := floatLit 1 0
+def floatHalf : Float.Model := floatLit 5 (-1)
+
+/-- C の `floor`（倍精度のまま）。NaN と無限大はそのまま。有限の値の床は整数で、倍精度で正確に表せる
+（`-0.5` の床は `-1.0`。`-0.0` は `+0.0` になるが、ここでは比べるだけなので違いは出ない）。 -/
+def floatFloor (f : Float.Model) : Float.Model :=
+  match floatToIntWith .floor f with
+  | some k => intToFloat k
+  | none => f
+
+/-- C の真偽値を倍精度にする（`1.0` か `0.0`）。 -/
+def boolToFloat (b : Bool) : Float.Model := if b then floatOne else posZero
+
+/-- `ruby_float_step_size(beg, end, unit, excl)`: `beg.step(end, unit)` が渡す値の数（倍精度）。
+`unit` が 0 なら無限大、無限大なら `beg` を1回渡すかどうか（1 か 0）。NaN が絡むと NaN（1回も渡さない）。 -/
+def floatStepSize (beg fin unit : Float.Model) (excl : Bool) : Float.Model :=
+  if isZero unit then Float.Model.inf
+  else if unit.isInf then
+    boolToFloat (if Float.Model.lt posZero unit then Float.Model.le beg fin else Float.Model.le fin beg)
+  else
+    let n := (fin - beg) / unit
+    let err0 := (Float.Model.abs beg + Float.Model.abs fin + Float.Model.abs (fin - beg)) / Float.Model.abs unit * dblEpsilon
+    let err := if Float.Model.lt floatHalf err0 then floatHalf else err0
+    if excl then
+      if Float.Model.le n posZero then posZero
+      else
+        let n1 := if Float.Model.lt n floatOne then posZero else floatFloor (n - err)
+        let d := (n1 + floatOne) * unit + beg
+        let n2 := if Float.Model.lt beg fin then (if Float.Model.lt d fin then n1 + floatOne else n1)
+          else if Float.Model.lt fin beg then (if Float.Model.lt fin d then n1 + floatOne else n1) else n1
+        n2 + floatOne
+    else
+      if Float.Model.lt n posZero then posZero
+      else
+        let n1 := floatFloor (n + err)
+        let d := (n1 + floatOne) * unit + beg
+        let n2 := if Float.Model.lt beg fin then (if Float.Model.le d fin then n1 + floatOne else n1)
+          else if Float.Model.lt fin beg then (if Float.Model.le fin d then n1 + floatOne else n1) else n1
+        n2 + floatOne
+
+/-- `ruby_float_step` の `i` 回目の値（`i` が回数 `n` より小さいとき）。`unit` が無限大なら `beg` を1回だけ
+（`n` が 0 でなければ）、0 ならいつも `beg`（`step` は先に ArgumentError にするので使わない）。そうでなければ `i * unit + beg`（`i` は倍精度にしてから掛ける）を、終わりを越えたら終わりの値にする。 -/
+def floatStepAt (beg fin unit n : Float.Model) (i : Nat) : Option Float.Model :=
+  if unit.isInf then (if i = 0 && !isZero n then some beg else none)
+  else if isZero unit then some beg
+  else if Float.Model.lt (intToFloat i) n then
+    let d := intToFloat i * unit + beg
+    some (if (if Float.Model.le posZero unit then Float.Model.lt fin d else Float.Model.lt d fin) then fin else d)
+  else none
+
 
 end SpinelSem
