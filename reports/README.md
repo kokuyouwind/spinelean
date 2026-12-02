@@ -35,11 +35,12 @@
 | T16 | A | 組み込みのコレクションの Enumerable のブロックの値つき break | enum-break-value-refused | 段階46 で見つけた。inject(init)・find_index・any? のブロックの `break v` をコンパイルで断り、いつも break する sort_by は NoMethodError になる |
 | T17 | S | chunk_while・slice_when のブロックの扱い | chunk-while-next-value, slice-when-one-param | 段階48 で見つけた。条件つきの `next v` の値が使われず、エラーなしに違う区切りになる（S）。引数1つのブロックは実行時の NoMethodError（こちらは C 相当なので本文で分ける） |
 | T18 | S | chunk の特別なキーと Enumerator・NaN の端の違い | chunk-special-keys, enumerator-map-each-with-index, array-min-nan | 段階50 で見つけた。chunk のブロックの nil・:_separator・:_alone をふつうのキーにしてエラーなしに違う区切りになる（S）。map の Enumerator の each_with_index の NoMethodError と、NaN を含む Float の配列の min・max は C 相当なので本文で分ける |
+| T19 | A | Enumerator の外部イテレータ（next）の端の違い | enumerator-next-live-array, stop-iteration-result-map | 段階51 で見つけた。`next` のあいだに配列を書き換えると、作ったときの要素を返してエラーなしに違う値になる（A）。map の Enumerator の StopIteration#result の違いは C 相当なので本文で分ける |
 
 おすすめの提出順: T1 → T4 → T3（poly-receiver）→ T7 → T2 → T5 → T6 → T11 → 残り。
 T1 は再現が3行で、`n.times { n -= 1 }` のような書き方は実際のコードにもありうる。T4 は件数が多いので、1本にまとめると直す側にも原因が見えやすい。
 
-## すべての下書き（50件）
+## すべての下書き（55件）
 
 「回帰」は `tests/programs/` の `# spinel-bug:` つきの再現（`make check` の `harness` が、Spinel がまだ違う結果を出すことを確かめる）。
 「分類」は `harness/fuzz.rb` の `KNOWN_BUGS` / `COMPILE_BUGS` の id（ランダム差分テストが既知として扱う）。
@@ -99,6 +100,8 @@ T1 は再現が3行で、`n.times { n -= 1 }` のような書き方は実際の�
 | 2026-12-03-chunk-special-keys | T18 | S | chunk のブロックの nil・:_separator・:_alone・_ で始まる Symbol をふつうのキーにする | spinel_bug_chunk_keys, spinel_bug_chunk_reserved_key | なし |
 | 2026-12-03-enumerator-map-each-with-index | T18 | C | `ary.map.each_with_index { ... }` が NoMethodError | なし | なし |
 | 2026-12-03-array-min-nan | T18 | C | NaN を含む Float の配列の min・max が ArgumentError にならない | なし | なし |
+| 2026-12-03-enumerator-next-live-array | T19 | A | Array#each の Enumerator の next が、作ったときの配列の要素を返す | spinel_bug_enumerator_next_live_array | なし |
+| 2026-12-03-stop-iteration-result-map | T19 | C | map の Enumerator の StopIteration#result が要素の配列になる | なし | なし |
 
 ## 整理の方針と注意
 

@@ -29,7 +29,9 @@ module SpinelAst
   SLICE_WHEN = %w[chunk_while slice_when chunk].freeze
   # 段階50（docs/decisions/2026-12-03-enumerator-chunk.md）: ブロックなしで呼ぶと Enumerator を返す組み込みのメソッドのうち、
   # ほかの一覧にないもの。`with_index` は Enumerator のメソッド
-  ENUMERATOR_SENDS = %w[each times upto downto each_char with_index].freeze
+  ENUMERATOR_SENDS0 = %w[each times upto downto each_char with_index].freeze
+  # 段階51（docs/decisions/2026-12-03-enumerator-next.md）: 外部イテレータの next・peek・rewind（Integer#next などは意味論の対象外）
+  ENUMERATOR_SENDS = (ENUMERATOR_SENDS0 + %w[next peek rewind]).freeze
   # 段階43（docs/decisions/2026-12-02-module-comparable.md）: Comparable が定義する比較の演算子と、レシーバつきで呼ぶメソッド
   CMP_OPS = %w[< <= > >= == !=].freeze
   COMPARABLE_METHODS = %w[between? clamp].freeze
@@ -860,8 +862,23 @@ module SpinelAst
     when Prism::CaseNode then case_node(node, discard: true)
     when Prism::BeginNode then begin_node(node, discard: true)
     when Prism::SuperNode, Prism::ForwardingSuperNode then super_node(node, discard: true)
+    when Prism::CallNode then loop_call?(node) ? loop_call(node, discard: true) : expr(node)
     else expr(node)
     end
+  end
+
+  # 段階51（docs/decisions/2026-12-03-enumerator-next.md）: レシーバなしのブロックつきの `loop`（同じ名前のメソッドを定義していないとき）
+  def loop_call?(node)
+    node.name == :loop && node.receiver.nil? && node.block.is_a?(Prism::BlockNode) && node.arguments.nil? &&
+      !@top_methods.include?("loop") && !(@ctx && @ctx[:members].include?("loop"))
+  end
+
+  # `loop { ... }` を意味論の内部のトップレベルのメソッド `%loop`（値を使わない位置）・`%loop_v`（値を使う位置）にブロックを
+  # 渡す呼び出しに読む。ブロックなので、ブロックの中で初めて代入した変数は回るたびに新しくなる（while と違う）。
+  # 意味論の例外は StopIteration#result を持たないので、値を使う位置で StopIteration で終わると意味論の対象外になる
+  def loop_call(node, discard: false)
+    b = block(node.block, discard: true)
+    { t: "call_block", name: discard ? "%loop" : "%loop_v", args: [], params: b[:params], locals: b[:locals], body: b[:body] }
   end
 
   # 段階40: `super(args)`・`super`（引数をそのまま渡す）。すぐ上のクラスのメソッド `P#m` を、レシーバを1つ目の引数にした
@@ -1451,6 +1468,7 @@ module SpinelAst
       raise Unsupported, "Enumerator.new (#{loc(node)})"
     end
     raise Unsupported, "block on a constant (#{loc(node)})" if class_receiver?(node.receiver)
+    return loop_call(node) if loop_call?(node)
     recv =
       if node.receiver
         expr(node.receiver)

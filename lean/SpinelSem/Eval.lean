@@ -2922,7 +2922,7 @@ CRuby は、ブロックが要るメソッドをブロックなしで呼ぶと E
   Hash の `each` は、Enumerable の本体と同じく組の配列を1つ渡す `%each_assoc` を覚える
 - `each` は覚えたメソッドに、受けた値をそのまま `yield` するブロックを渡す（値が2つのもの、`each_with_index` などは2つのまま）
 - Enumerable の本体からは、値が2つのものを配列1つにまとめて渡す `%each_pack` を呼ぶ（CRuby の `rb_enum_values_pack`）
-- `next`・`peek`・`rewind`・`size` などの外部イテレータとしての使い方、`Enumerator.new { |y| ... }`、`inspect` は意味論の対象外 -/
+- `size`、`Enumerator.new { |y| ... }`、`inspect` は意味論の対象外。`next`・`peek`・`rewind`（外部イテレータ）は段階51 で足した -/
 
 /-- Enumerator のインスタンス変数の名前（`%` を含むので Ruby からは書けない）。 -/
 def enumrRecv : String := "@%recv"
@@ -2987,9 +2987,76 @@ def enumrWithIndexE (off : Expr) : Expr :=
             (.seq (.assign enumI (.binop .add (.var enumI) (.int 1))) (.var enumY))))
         (.new "Enumerator" [.self, .sym "with_index", .var enumI])))
 
+/-! #### 外部イテレータ（段階51。docs/decisions/2026-12-03-enumerator-next.md）
+
+CRuby の `next` は Fiber の中で `each` を回し、値を1つ渡すたびに止まる。意味論は Fiber を持たないので、`next` のたびに
+`%each_pack` を最初から回し直し、`@%pos` 番目（0 から）に渡された値で止める（`break`）。回し直しても同じ値になるのは、
+回す本体に副作用がなく（組み込みのメソッドだけ）、配列の `each` 系は「i 番目に渡すのは、そのときの配列の i 番目」なので、
+`next` のあいだに配列が変わっても Fiber と同じ値になるから。そうならないものは意味論の対象外にする（`enumrNextOkE`）:
+Hash を回すもの（CRuby は回しているあいだの Hash にキーを足すと RuntimeError）と、配列の `each_slice`・`each_cons`
+（Fiber の中の組み立てかけの塊が、そのときの配列と食い違いうる）。
+
+- `peek` は値を `@%peek` に覚え（`@%has_peek`）、続く `next` は同じ値（同じオブジェクト）を返す（CRuby の `lookahead`）
+- 最後まで回ると StopIteration（"iteration reached an end"）。そのあとは `rewind` まで StopIteration のまま（`@%done`。CRuby の
+  Fiber は終わっていて、配列が伸びても値を渡さない）
+- `rewind` は位置を 0 に戻し、覚えた値と終わった印を消して self を返す -/
+
+def enumrPos : String := "@%pos"
+def enumrDone : String := "@%done"
+def enumrPeek : String := "@%peek"
+def enumrHasPeek : String := "@%has_peek"
+/-- `next` が回し直すときに止める位置を入れる変数。 -/
+def enumrK : String := "%k"
+
+/-- StopIteration を起こす式。 -/
+def stopIterE : Expr := .raiseC "StopIteration" (.str "iteration reached an end")
+
+/-- `next`・`peek` を意味論で扱えるか（扱えなければ意味論の対象外）。レシーバが Enumerator（`with_index` など）ならその Enumerator に聞く。 -/
+def enumrNextOkE : Expr :=
+  .ite (.isA (.ivar enumrRecv) "Enumerator") (.send (.ivar enumrRecv) "%next_ok" [])
+    (.ite (.isA (.ivar enumrRecv) "Hash") (outOfModelE "Enumerator#next on a Hash (adding a key while a Fiber iterates it)")
+      (.ite (.isA (.ivar enumrRecv) "Array")
+        (.caseWhen (.ivar enumrMeth) [[CasePat.sym "each_slice", CasePat.sym "each_cons"]]
+          [outOfModelE "Enumerator#next on each_slice/each_cons of an Array", .nil])
+        .nil))
+
+/-- 次の値（`@%pos` 番目）。`peek` で覚えた値があればそれ。なければ回し直して探し、`@%peek` に覚える。
+最後まで回ったら `@%done` を立てて StopIteration。 -/
+def enumrFetchE : Expr :=
+  .seq (.send .self "%next_ok" [])
+  (.ite (.ivar enumrDone) stopIterE
+    (.ite (.ivar enumrHasPeek) (.ivar enumrPeek)
+      (.seq (.assign enumrK (.orOp (.ivar enumrPos) (.int 0)))
+      (.seq (.assign enumI (.int 0))
+      (.seq (.assign enumF (.bool false))
+      (.seq (.assign enumR .nil)
+      (.seq (.sendBlock .self "%each_pack" [] [enumX] [enumX, enumY, cmpVar]
+              (.ite (.binop .eq (.var enumI) (.var enumrK))
+                (.seq (.assign enumR (.var enumX)) (.seq (.assign enumF (.bool true)) (.brk .nil)))
+                (.assign enumI (.binop .add (.var enumI) (.int 1)))))
+        (.ite (.var enumF)
+          (.seq (.ivarSet enumrHasPeek (.bool true)) (.ivarSet enumrPeek (.var enumR)))
+          (.seq (.ivarSet enumrDone (.bool true)) stopIterE)))))))))
+
+/-- `next`: 次の値を返し、位置を1つ進める。 -/
+def enumrNextE : Expr :=
+  .seq (.assign enumV enumrFetchE)
+    (.seq (.ivarSet enumrHasPeek (.bool false))
+      (.seq (.ivarSet enumrPos (.binop .add (.orOp (.ivar enumrPos) (.int 0)) (.int 1))) (.var enumV)))
+
+/-- `rewind`: 位置・覚えた値・終わった印を消して self を返す。 -/
+def enumrRewindE : Expr :=
+  .seq (.ivarSet enumrPos (.int 0))
+    (.seq (.ivarSet enumrHasPeek (.bool false)) (.seq (.ivarSet enumrPeek .nil) (.seq (.ivarSet enumrDone (.bool false)) .self)))
+
 /-- Enumerator のメソッド（Enumerable の本体の前に置き、同じ名前なら先に見つかる）。 -/
 def enumrOwnMethods : Methods :=
   [enumrInitM,
+   -- 段階51: 外部イテレータ
+   enumMethod "Enumerator" "%next_ok" [] [] enumrNextOkE,
+   enumMethod "Enumerator" "next" [] [] enumrNextE,
+   enumMethod "Enumerator" "peek" [] [] enumrFetchE,
+   enumMethod "Enumerator" "rewind" [] [] enumrRewindE,
    enumMethod "Enumerator" "each" [] [] (enumrEachE false),
    enumMethod "Enumerator" "%each_pack" [] [] (enumrEachE true),
    enumMethod "Enumerator" "with_index" [cmpA] [enumOptU] (enumrWithIndexE (.ite (.var enumU) (.int 0) (.var cmpA))),
@@ -3119,11 +3186,22 @@ def builtinEnumMethods (c : String) : Methods :=
     (enumerableMethods c ++ enumMoreMethods c false ++ own ++ enumSliceWhenMethods c).map (enumrWrapM c)
   if c = "Hash" then ms.map (fun m => { m with body := m.body.assocEach }) else ms
 
+/-- 段階51: `Kernel#loop`（`harness/ast.rb` がブロックつきの `loop` を内部の名前 `%loop`・`%loop_v` のトップレベルの
+呼び出しに読む）。ブロックを繰り返し呼び、StopIteration で止まる。CRuby の値は StopIteration の `result`（`next` なら `each` の値）
+だが、意味論の例外は値を持たないので、値を使う位置（`%loop_v`）でそう終わったら意味論の対象外、値を使わない位置（`%loop`）なら nil。
+`break v` の値はどちらも v（ブロックの `break` は呼び出しまで抜ける）。 -/
+def loopM (used : Bool) : MethodDef :=
+  { name := if used then "%loop_v" else "%loop", params := [],
+    body := .rescue (.whileLoop (.bool true) (.yield [])) [{ classes := ["StopIteration"], var := none }]
+      [if used then .call "Kernel#%oom:the value of loop ended by StopIteration (StopIteration#result)" [] else .nil] }
+
 /-- 組み込みのクラスの Enumerable の本体の表（段階46）。 -/
 def builtinEnumTable : Methods :=
   builtinEnumMethods "Array" ++ builtinEnumMethods "Range" ++ builtinEnumMethods "Hash" ++
     -- 段階50: Enumerator と、Integer・String の Enumerator を作るメソッド
-    enumrMethods ++ enumrPrimMethods
+    enumrMethods ++ enumrPrimMethods ++
+    -- 段階51: Kernel#loop
+    [loopM false, loopM true]
 
 /-- 名前 `f` の呼び出し先を組み込みのクラスの Enumerable の本体から探す（段階46）。`blockName g` の形ならブロックつき（`true`）。 -/
 def builtinEnumTarget? (f : String) : Option (MethodDef × Bool) :=

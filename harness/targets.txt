@@ -58,3 +58,4 @@ tests/programs/score_pairs.rb ScorePairs
 tests/programs/run_ranges.rb RunRanges
 tests/programs/format_print.rb FormatPrint
 tests/programs/enumerator_chunk.rb EnumeratorChunk
+tests/programs/enumerator_next.rb EnumeratorNext
