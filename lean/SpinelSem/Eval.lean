@@ -206,7 +206,7 @@ def excChain : Nat → String → List String
 /-- 組み込みのクラス（再オープンになるのでクラス名にさせない）。 -/
 def reservedClassNames : List String :=
   ["Integer", "String", "NilClass", "TrueClass", "FalseClass", "Object", "BasicObject", "Kernel", "Comparable",
-   "Numeric", "Float", "Symbol", "Array", "Hash", "Class", "Module", "Struct", "Proc", "Range", "Data"]
+   "Numeric", "Float", "Symbol", "Array", "Hash", "Class", "Module", "Struct", "Proc", "Range", "Data", "Enumerator"]
 
 /-- `Object` から上（`Kernel` は `Object` に include されたモジュール）。 -/
 def objectTail : List String := ["Object", "Kernel", "BasicObject"]
@@ -221,6 +221,8 @@ def classAncestors (c : String) : List String :=
   | "Array" => ["Array", "Enumerable"] ++ objectTail
   | "Hash" => ["Hash", "Enumerable"] ++ objectTail
   | "Range" => ["Range", "Enumerable"] ++ objectTail
+  -- 段階50
+  | "Enumerator" => ["Enumerator", "Enumerable"] ++ objectTail
   | "Struct" => ["Struct", "Enumerable"] ++ objectTail
   -- 段階42: Data のクラスのすぐ上
   | "Data" => ["Data"] ++ objectTail
@@ -232,7 +234,7 @@ def isAV (v : Value) (c : String) : Bool := (classAncestors v.className).contain
 /-- `is_a?` に書ける組み込みのクラスとモジュールの名前（`harness/ast.rb` がこれとプログラムで定義したクラスだけを読む）。 -/
 def builtinClassNames : List String :=
   ["Integer", "Float", "String", "Symbol", "Array", "Hash", "Range", "Proc", "NilClass", "TrueClass", "FalseClass",
-   "Numeric", "Comparable", "Enumerable", "Object", "Kernel", "BasicObject", "Struct", "Data"]
+   "Numeric", "Comparable", "Enumerable", "Object", "Kernel", "BasicObject", "Struct", "Data", "Enumerator"]
 
 /-- 評価の失敗。
 - `exc`: Ruby の例外（クラス名とメッセージ）
@@ -420,6 +422,44 @@ def intInsert (x : Int) : List Int → List Int
 def intSort : List Int → List Int
   | [] => []
   | x :: xs => intInsert x (intSort xs)
+
+/-! ### Integer と Float の混ざった配列の `min`・`max`・`sort`（段階50。docs/decisions/2026-12-03-enumerator-chunk.md）
+
+CRuby の `ary_min`・`ary_max` は、要素がどれも Integer（Float）のあいだは速い道で、ほかの数が出てきたら `OPTIMIZED_CMP`（`<=>`）で
+比べ続ける。どれも「前の結果より真に小さい（大きい）ときだけ入れ替える」ので、Integer と Float を正確に比べて（`cmpIntFloat`）
+同じ手順で求める。等しい値どうし（`1` と `1.0`、`0.0` と `-0.0`）は前のものが残る（CRuby 4.0.4・Spinel で確かめた）。
+NaN を含む配列は `<=>` が nil になる場合と速い道の比べ方が違うので意味論の対象外。
+`sort` は CRuby の並べ方が安定でないので、値として区別できる等しい要素（`1` と `1.0`、`0.0` と `-0.0`）があれば意味論の対象外。 -/
+
+/-- 数どうしの正確な比較（段階50）。数でないか NaN を含めば none。 -/
+def numOrd : Value → Value → Option Ordering
+  | .int a, .int b => some (compare a b)
+  | .int a, .float f => cmpIntFloat a f
+  | .float f, .int b => (cmpIntFloat b f).map Ordering.swap
+  | .float f, .float g => cmpFloat f g
+  | _, _ => none
+
+/-- 要素がどれも数（NaN でない Integer か Float）か。 -/
+def numsOk (xs : List Value) : Bool := xs.all (fun v => (numOrd v v).isSome)
+
+/-- 数の配列の `min`（`lt = true`）・`max`: 真に小さい（大きい）ときだけ入れ替える。空なら nil。 -/
+def numsPick (lt : Bool) : List Value → Value
+  | [] => .nil
+  | x :: xs => xs.foldl (fun m v => if numOrd v m = some (if lt then .lt else .gt) then v else m) x
+
+/-- 数を小さい順の位置に入れる（挿入ソート）。 -/
+def numInsert (x : Value) : List Value → List Value
+  | [] => [x]
+  | y :: ys => if numOrd y x = some .lt then y :: numInsert x ys else x :: y :: ys
+
+def numSort : List Value → List Value
+  | [] => []
+  | x :: xs => numInsert x (numSort xs)
+
+/-- 値として区別できる等しい数の組があるか（`sort` の並べ方が CRuby の手順に依存する）。 -/
+def numsTie : List Value → Bool
+  | [] => false
+  | x :: xs => xs.any (fun y => numOrd x y = some .eq && !Value.beq x y) || numsTie xs
 
 /-- 文字列の配列の要素（段階45。String でない要素があれば none）。 -/
 def strsOf? : List Value → Option (List String)
@@ -1176,16 +1216,26 @@ def openableClasses : List String := ["Integer", "Float", "String"]
 この名前の呼び出しは組み込みのメソッド（`evalSend` など）になり、ほかの名前は開いたクラスに足したメソッドを探す。 -/
 def builtinMethodNames : String → List String
   | "Integer" => ["initialize", "to_s", "to_f", "floor", "ceil", "round", "truncate", "inspect", "even?", "odd?", "zero?",
-      "abs", "chr", "times", "upto", "downto", "succ", "pred"]
+      "abs", "chr", "succ", "pred"]
   | "Float" => ["initialize", "to_f", "to_s", "to_i", "floor", "ceil", "round", "truncate", "inspect"]
   | "String" => ["initialize", "length", "[]", "to_i", "inspect", "to_s", "ord", "empty?", "include?", "reverse", "upcase",
-      "downcase", "to_sym", "split", "chars", "each_char",
+      "downcase", "to_sym", "split", "chars",
       -- 段階49: `format(fmt, ...)` を読んだ形（`%` を含む名前は Ruby では定義できない）
       "%format"]
   | _ => []
 
 /-- 組み込みのクラス `c` の値への呼び出し `v.f` が、組み込みのメソッドか（`false` なら開いたクラスに足したメソッドを探す）。 -/
 def isBuiltinMethod (c f : String) : Bool := (builtinMethodNames c).contains f
+
+/-- 段階50: ブロックなしで呼ぶと Enumerator を返す、Integer・String の組み込みのメソッド（ブロックつきは `blockSendO`）。
+ブロックなしの呼び出しは開いたクラスのメソッドと同じ道（`primSendO` の `inv`）を通り、`builtinEnumTable` の本体が Enumerator を作る。 -/
+def primEnumrNames : String → List String
+  | "Integer" => ["times", "upto", "downto"]
+  | "String" => ["each_char"]
+  | _ => []
+
+/-- 組み込みのクラス `c` を開いて定義させない名前か（段階40 の組み込みのメソッドと、段階50 の Enumerator を作るもの）。 -/
+def isReservedOpen (c f : String) : Bool := isBuiltinMethod c f || (primEnumrNames c).contains f
 
 /-- `self`。インスタンスメソッドの外（initialize の中を含む）では意味論の対象外。 -/
 def evalSelf (env : Env) : Except Error Value :=
@@ -1250,6 +1300,8 @@ def missingMethod (mode : IntMode) (f : String) : Error :=
     match mode with
     | .cruby => .exc "NameError" s!"uninitialized constant ({f})"
     | .spinel => .outOfModel s!"{f} before the class is defined (Spinel resolves classes at compile time)"
+  -- 段階50: オブジェクト（Enumerator など）の本体の中の `outOfModelE` は、その理由をそのまま出す
+  else if (f.splitOn "#%oom:").length = 2 then .outOfModel ((f.splitOn "#%oom:").getD 1 f)
   else if f.contains '#' then .outOfModel s!"method {f} is not defined (methods of Object are not in the semantics)"
   -- 段階43: モジュールの関数 `M.f`（モジュールを定義する前の呼び出し。CRuby は NameError）
   else if f.contains '.' then .outOfModel s!"module function {f} before the module is defined"
@@ -1700,17 +1752,19 @@ def arraySendO (mode : IntMode) (a : Nat) (f : String) (vs : List Value) (st : S
       | some ns => (.ok (intsMin ns), st)
       | none => match strsOf? xs with
         | some ss => (.ok (strsMin ss), st)
-        | none => (.error (minMaxNonInt "min"), st)
+        | none => if numsOk xs then (.ok (numsPick true xs), st) else (.error (minMaxNonInt "min"), st)
     | "max", [] => match intsOf? xs with
       | some ns => (.ok (intsMax ns), st)
       | none => match strsOf? xs with
         | some ss => (.ok (strsMax ss), st)
-        | none => (.error (minMaxNonInt "max"), st)
+        | none => if numsOk xs then (.ok (numsPick false xs), st) else (.error (minMaxNonInt "max"), st)
     | "sort", [] => match intsOf? xs with
       | some ns => allocO "Array" (.arr ((intSort ns).map .int)) st
       | none => match strsOf? xs with
         | some ss => allocO "Array" (.arr ((strSort ss).map .str)) st
-        | none => (.error (minMaxNonInt "sort"), st)
+        | none =>
+          -- 段階50: Integer と Float の混ざった配列（等しくて区別できる要素がないとき）
+          if numsOk xs && !numsTie xs then allocO "Array" (.arr (numSort xs)) st else (.error (minMaxNonInt "sort"), st)
     | "size", [] => (.ok (.int xs.length), st)
     | "length", [] => (.ok (.int xs.length), st)
     -- 段階21: `to_s`・`inspect`（`[e1, e2]`。入れ子の配列・Hash も表示する）
@@ -2821,10 +2875,175 @@ def enumSliceWhenE (inverted : Bool) : Expr :=
               (.assign enumW (.var enumX))))))
       (.seq (.ite (.isA (.var enumS) "NilClass") .nil (enumPushE enumR (.var enumS))) (.var enumR))))
 
-/-- 段階48 で足した Enumerable のメソッド: `chunk_while`・`slice_when`（`to_a` まで。内部の名前）。 -/
+/-- `chunk` の内部のメソッドの名前（段階50。`x.chunk { ... }.to_a` を `harness/ast.rb` がこの名前に読む）。 -/
+def chunkName : String := "%chunk"
+
+/-- `e` が Symbol の `name` か。 -/
+def symIsE (e : Expr) (name : String) : Expr := .andOp (.isA e "Symbol") (.binop .eq e (.sym name))
+
+/-- `chunk_ii`（enum.c。段階50）: 要素ごとに `%y = yield(%x)` でキーを求める。
+- `:_alone` なら、ためている区切り（`%s`）があれば `[%w, %s]` を結果に足し、`[:_alone, [%x]]` を足す
+- nil か `:_separator` なら、ためている区切りがあれば結果に足して捨てる（要素は捨てる）
+- ほかの `_` で始まる Symbol は RuntimeError
+- ためている区切りがなければ `%w = %y`・`%s = [%x]`。あれば `%w == %y`（`rb_equal`）なら `%s` に足し、違えば結果に足して新しく始める
+最後にためている区切りがあれば足す。 -/
+def enumChunkE : Expr :=
+  let flush := .ite (.isA (.var enumS) "NilClass") .nil (enumPushE enumR (.arr [.var enumW, .var enumS]))
+  enumSeqs [.assign enumS .nil, .assign enumW .nil, .assign enumR (.arr []),
+    enumEachE (.seq (.assign enumY (.yield [.var enumX]))
+      (.ite (symIsE (.var enumY) "_alone")
+        (enumSeqs [flush, enumPushE enumR (.arr [.sym "_alone", .arr [.var enumX]]), .assign enumS .nil])
+        (.ite (.orOp (.isA (.var enumY) "NilClass") (symIsE (.var enumY) "_separator"))
+          (.seq flush (.assign enumS .nil))
+          (.ite (.andOp (.isA (.var enumY) "Symbol") (.binop .eq (.send (.send (.var enumY) "to_s" []) "[]" [.int 0]) (.str "_")))
+            (.raiseC "RuntimeError" (.str "symbols beginning with an underscore are reserved"))
+            (.ite (.isA (.var enumS) "NilClass") (.seq (.assign enumW (.var enumY)) (.assign enumS (.arr [.var enumX])))
+              (.ite (.opCall .eq (.var enumW) (.var enumY)) (enumPushE enumS (.var enumX))
+                (enumSeqs [flush, .assign enumW (.var enumY), .assign enumS (.arr [.var enumX])]))))))),
+    flush, .var enumR]
+
+/-- 段階48 で足した Enumerable のメソッド: `chunk_while`・`slice_when`（`to_a` まで。内部の名前）。段階50 で `chunk` を足した。 -/
 def enumSliceWhenMethods (c : String) : Methods :=
   [enumMethod c chunkWhileName [] [] (enumNeedBlockE "chunk_while" (enumSliceWhenE true)),
-   enumMethod c sliceWhenName [] [] (enumNeedBlockE "slice_when" (enumSliceWhenE false))]
+   enumMethod c sliceWhenName [] [] (enumNeedBlockE "slice_when" (enumSliceWhenE false)),
+   enumMethod c chunkName [] [] (enumNeedBlockE "chunk" enumChunkE)]
+
+/-! ### Enumerator（段階50。docs/decisions/2026-12-03-enumerator-chunk.md）
+
+CRuby は、ブロックが要るメソッドをブロックなしで呼ぶと Enumerator を返す（`RETURN_SIZED_ENUMERATOR`）。Enumerator は
+レシーバとメソッドの名前と引数を覚えておき、`each { ... }` でそのメソッドにブロックを渡して呼ぶ（`enumerator_each`）。
+`map`・`to_a` などは Enumerable の本体が `each` を呼んで動き、`with_index`・`each_with_index` は元のメソッドに渡すブロックの中で
+添字を足す（`enumerator_with_index`。ブロックの値は元のメソッドに返るので、`map.with_index { ... }` は値を集めた配列になる）。
+
+意味論では、Enumerator をヒープのオブジェクト（クラス `Enumerator`、インスタンス変数 `@%recv`・`@%meth`・`@%arg`）にし、
+メソッドは組み込みのクラスの Enumerable の本体と同じ表（`builtinEnumTable`）に意味論の式で書く。新しい評価の規則は要らない。
+
+- 作るのは、ブロックが要る組み込みのメソッドをブロックなしで呼んだとき（`enumrKinds` の名前。引数は 0 個か 1 個）。
+  Hash の `each` は、Enumerable の本体と同じく組の配列を1つ渡す `%each_assoc` を覚える
+- `each` は覚えたメソッドに、受けた値をそのまま `yield` するブロックを渡す（値が2つのもの、`each_with_index` などは2つのまま）
+- Enumerable の本体からは、値が2つのものを配列1つにまとめて渡す `%each_pack` を呼ぶ（CRuby の `rb_enum_values_pack`）
+- `next`・`peek`・`rewind`・`size` などの外部イテレータとしての使い方、`Enumerator.new { |y| ... }`、`inspect` は意味論の対象外 -/
+
+/-- Enumerator のインスタンス変数の名前（`%` を含むので Ruby からは書けない）。 -/
+def enumrRecv : String := "@%recv"
+def enumrMeth : String := "@%meth"
+def enumrArg : String := "@%arg"
+
+/-- Enumerator が覚えられるメソッド: 名前、引数を1つとるか、ブロックに値を2つ渡すか。 -/
+def enumrKinds : List (String × Bool × Bool) :=
+  [("each", false, false), ("map", false, false), ("collect", false, false), ("select", false, false),
+   ("filter", false, false), ("find_all", false, false), ("reject", false, false), ("filter_map", false, false),
+   ("flat_map", false, false), ("each_with_index", false, true), ("each_slice", true, false), ("each_cons", true, false),
+   ("each_with_object", true, true), ("times", false, false), ("upto", true, false), ("downto", true, false),
+   ("each_char", false, false), ("with_index", true, true), ("%each_assoc", false, false)]
+
+/-- `Enumerator.new(recv, meth, arg)` の式（意味論の中だけで使う。`harness/ast.rb` は Ruby の `Enumerator.new` を読まない）。 -/
+def enumrNewE (f : String) (arg : Expr) : Expr := .new "Enumerator" [.self, .sym f, arg]
+
+/-- Enumerator の initialize: オブジェクトをヒープに移し、レシーバ・メソッドの名前・引数を覚える。 -/
+def enumrInitM : MethodDef :=
+  { name := ctorName "Enumerator", params := [ctorKey, cmpA, cmpB, enumE3],
+    body := .seq (.assign ctorKey (.send (.var ctorKey) "%alloc" []))
+      (.seq (.ivarSet enumrRecv (.var cmpA)) (.seq (.ivarSet enumrMeth (.var cmpB))
+        (.seq (.ivarSet enumrArg (.var enumE3)) (.var ctorKey)))) }
+
+/-- ブロックの値を使うメソッド。この Enumerator の `each { ... }`・`each_with_index { ... }` は意味論の対象外にする
+（`harness/ast.rb` は `each` などのブロックの値を使わないとみなし、最後の多重代入の値を nil に読むため。`map.with_index { ... }` は読む）。 -/
+def enumrValueKinds : List String :=
+  ["map", "collect", "select", "filter", "find_all", "reject", "filter_map", "flat_map", "with_index"]
+
+/-- 覚えたメソッドを、受けた値を `yield` するブロックをつけて呼ぶ式（`pack` なら2つの値を配列にまとめる）。 -/
+def enumrCallE (pack : Bool) : String × Bool × Bool → Expr
+  | (f, a, two) =>
+    if !pack && enumrValueKinds.contains f then outOfModelE "Enumerator#each on a method that uses the block value" else
+    .sendBlock (.ivar enumrRecv) f (if a then [.ivar enumrArg] else [])
+      (if two then [enumX, enumY] else [enumX]) [enumX, enumY]
+      (if two then (if pack then .yield [.arr [.var enumX, .var enumY]] else .yield [.var enumX, .var enumY])
+       else .yield [.var enumX])
+
+/-- `Enumerator#each`（`pack` なら `%each_pack`）: 覚えたメソッドの名前で分ける。ブロックがなければ self。 -/
+def enumrEachE (pack : Bool) : Expr :=
+  .ite .blockGiven
+    (.caseWhen (.ivar enumrMeth) (enumrKinds.map (fun k => [CasePat.sym k.1]))
+      (enumrKinds.map (enumrCallE pack) ++ [outOfModelE "Enumerator of this method"]))
+    .self
+
+/-- Enumerable の本体の `self.each { ... }` を `self.g { ... }` に置き換える（段階46 の `Expr.assocEach` を名前で一般にしたもの）。 -/
+def Expr.eachTo (g : String) : Expr → Expr
+  | .sendBlock .self "each" args ps ls body => .sendBlock .self g args ps ls body
+  | .seq a b => .seq (a.eachTo g) (b.eachTo g)
+  | .ite c t e => .ite c (t.eachTo g) (e.eachTo g)
+  | .send r f args => .send (r.eachTo g) f args
+  | e => e
+
+/-- `with_index(offset)`・`each_with_index`（`enumerator_with_index`）: 添字 `%i` を offset から数え、`yield(値, 添字)` の値を
+元のメソッドに返す。ブロックがなければ `with_index` の Enumerator。offset は Integer だけ（nil や Float は意味論の対象外）。 -/
+def enumrWithIndexE (off : Expr) : Expr :=
+  .ite (.notOp (.isA off "Integer")) (outOfModelE "Enumerator#with_index with a non-Integer offset")
+    (.seq (.assign enumI off)
+      (.ite .blockGiven
+        (.sendBlock .self "%each_pack" [] [enumX] [enumX, enumY, cmpVar]
+          (.seq (.assign enumY (.yield [.var enumX, .var enumI]))
+            (.seq (.assign enumI (.binop .add (.var enumI) (.int 1))) (.var enumY))))
+        (.new "Enumerator" [.self, .sym "with_index", .var enumI])))
+
+/-- Enumerator のメソッド（Enumerable の本体の前に置き、同じ名前なら先に見つかる）。 -/
+def enumrOwnMethods : Methods :=
+  [enumrInitM,
+   enumMethod "Enumerator" "each" [] [] (enumrEachE false),
+   enumMethod "Enumerator" "%each_pack" [] [] (enumrEachE true),
+   enumMethod "Enumerator" "with_index" [cmpA] [enumOptU] (enumrWithIndexE (.ite (.var enumU) (.int 0) (.var cmpA))),
+   enumMethod "Enumerator" "each_with_index" [] []
+     (.caseWhen (.ivar enumrMeth) [enumrValueKinds.map CasePat.sym]
+       [outOfModelE "Enumerator#each_with_index on a method that uses the block value", enumrWithIndexE (.int 0)])]
+
+/-- Enumerator のメソッドの表: 自分のメソッドと、`each` を `%each_pack` にした Enumerable の本体。 -/
+def enumrMethods : Methods :=
+  enumrOwnMethods ++
+    (enumerableMethods "Enumerator" ++ enumMoreMethods "Enumerator" false ++ enumZipMinmaxMethods "Enumerator" ++
+      enumSliceWhenMethods "Enumerator").map (fun m => { m with body := m.body.eachTo "%each_pack" })
+
+/-- ブロックの要る本体の、ブロックがないときの枝を `mk`（Enumerator を作る式）にする。`enumNeedBlockE` の形と、
+その前に `enumSizeArgE` の引数の検査がある形（`each_slice`・`each_cons`）をたどる。 -/
+def Expr.withEnumr1 : Expr → Expr → Expr
+  | .ite .blockGiven e _, mk => .ite .blockGiven e mk
+  | e, _ => e
+
+def Expr.withEnumr : Expr → Expr → Expr
+  | .ite .blockGiven e _, mk => .ite .blockGiven e mk
+  | .ite c t (.ite c2 t2 k), mk => .ite c t (.ite c2 t2 (k.withEnumr1 mk))
+  | e, _ => e
+
+/-- Enumerable の本体のうち、組み込みのクラスでブロックなしの呼び出しが Enumerator を返すようにするもの。 -/
+def enumrWrapNames : List String :=
+  ["map", "collect", "select", "filter", "find_all", "reject", "filter_map", "flat_map", "each_with_index", "each_slice",
+   "each_cons", "each_with_object"]
+
+/-- Enumerable の本体 `m`（組み込みのクラス `c` のもの）を、ブロックなしなら Enumerator を返すようにする。引数は `%a` の1つまで。 -/
+def enumrWrapM (c : String) (m : MethodDef) : MethodDef :=
+  match enumrWrapNames.find? (fun f => methodKey c f == m.name) with
+  | some f => { m with body := m.body.withEnumr (enumrNewE f (if m.params.length ≥ 2 then .var cmpA else .nil)) }
+  | none => m
+
+/-- 組み込みのクラス `c` で、Enumerable の本体にない（自分で定義する）メソッドの、ブロックなしの呼び出しが作る Enumerator。
+名前と覚えるメソッドの名前、引数を1つとるか。 -/
+def enumrMakers : String → List (String × String × Bool)
+  | "Array" => [("each", "each", false)]
+  | "Range" => [("each", "each", false)]
+  | "Hash" => [("each", "%each_assoc", false)]
+  | "Integer" => [("times", "times", false), ("upto", "upto", true), ("downto", "downto", true)]
+  | "String" => [("each_char", "each_char", false)]
+  | _ => []
+
+/-- `enumrMakers c` の名前。 -/
+def enumrMakerNames (c : String) : List String := (enumrMakers c).map (·.1)
+
+/-- Enumerator を作るメソッド。 -/
+def enumrMakerM (c : String) : String × String × Bool → MethodDef
+  | (f, g, a) => enumMethod c f (if a then [cmpA] else []) [] (enumrNewE g (if a then .var cmpA else .nil))
+
+/-- Integer・String の Enumerator を作るメソッドの表（Array・Range・Hash は `builtinEnumMethods`）。 -/
+def enumrPrimMethods : Methods := (enumrMakers "Integer").map (enumrMakerM "Integer") ++ (enumrMakers "String").map (enumrMakerM "String")
 
 /-! ### 組み込みのクラスの Enumerable（段階46。docs/decisions/2026-12-02-builtin-enum.md）
 
@@ -2856,14 +3075,14 @@ def Expr.assocEach : Expr → Expr
 def builtinEnumBlockNames : String → List String
   | "Array" => ["collect", "find_all", "filter_map", "partition", "find", "detect", "find_index", "any?", "all?", "none?",
       "min_by", "max_by", "sort_by", "group_by", "each_cons", "flat_map", "collect_concat", "zip", "minmax", "minmax_by",
-      chunkWhileName, sliceWhenName]
+      chunkWhileName, sliceWhenName, chunkName]
   | "Range" => ["collect", "find_all", "filter_map", "partition", "take_while", "find", "detect", "find_index", "any?", "all?",
       "none?", "min_by", "max_by", "sort_by", "group_by", "uniq", "to_h", "each_slice", "each_cons", "flat_map", "collect_concat",
-      "reverse_each", "zip", "minmax", "minmax_by", chunkWhileName, sliceWhenName]
+      "reverse_each", "zip", "minmax", "minmax_by", chunkWhileName, sliceWhenName, chunkName]
   | "Hash" => ["collect", "find_all", "filter_map", "partition", "take_while", "find", "detect", "find_index", "any?", "all?",
       "none?", "min_by", "max_by", "sort_by", "group_by", "uniq", "each_slice", "each_cons", "flat_map", "collect_concat",
       "reverse_each", "each_with_index", "each_with_object", "inject", "reduce", "zip", "minmax", "minmax_by",
-      chunkWhileName, sliceWhenName]
+      chunkWhileName, sliceWhenName, chunkName]
   | _ => []
 
 /-- 組み込みのクラス `c` で、ブロックなしの呼び出しを Enumerable の本体に渡すメソッドの名前（段階46）。ブロックが要るものは、
@@ -2871,13 +3090,19 @@ def builtinEnumBlockNames : String → List String
 def builtinEnumPlainNames : String → List String
   | "Array" => ["entries", "member?", "tally", "uniq", "take", "any?", "all?", "none?", "find_index",
       "collect", "find_all", "filter_map", "partition", "find", "detect", "min_by", "max_by", "sort_by", "group_by", "each_cons",
-      "flat_map", "collect_concat", "zip", "minmax", "minmax_by"]
+      "flat_map", "collect_concat", "zip", "minmax", "minmax_by",
+      -- 段階50: ブロックなしで Enumerator を返すもの
+      "each", "map", "select", "filter", "reject", "each_with_index", "each_slice", "each_with_object"]
   | "Range" => ["to_a", "entries", "tally", "uniq", "to_h", "take", "sort", "any?", "all?", "none?", "find_index",
       "collect", "find_all", "filter_map", "partition", "take_while", "find", "detect", "min_by", "max_by", "sort_by", "group_by",
-      "each_slice", "each_cons", "flat_map", "collect_concat", "reverse_each", "zip", "minmax", "minmax_by"]
+      "each_slice", "each_cons", "flat_map", "collect_concat", "reverse_each", "zip", "minmax", "minmax_by",
+      -- 段階50: ブロックなしで Enumerator を返すもの
+      "each", "map", "select", "filter", "reject", "each_with_index", "each_with_object"]
   | "Hash" => ["to_a", "entries", "first", "take", "any?", "all?", "none?", "find_index",
       "collect", "find_all", "filter_map", "partition", "take_while", "find", "detect", "min_by", "max_by", "sort_by", "group_by",
-      "uniq", "each_slice", "each_cons", "flat_map", "collect_concat", "reverse_each", "each_with_index", "each_with_object", "zip", "minmax", "minmax_by"]
+      "uniq", "each_slice", "each_cons", "flat_map", "collect_concat", "reverse_each", "each_with_index", "each_with_object", "zip", "minmax", "minmax_by",
+      -- 段階50: ブロックなしで Enumerator を返す
+      "each"]
   | _ => []
 
 /-- 組み込みのクラス `c` のメソッド `f` の呼び出し（`blk` はブロックつきか）を Enumerable の本体に渡すか（段階46）。 -/
@@ -2889,11 +3114,16 @@ def builtinEnumMethods (c : String) : Methods :=
   -- 段階47: Array・Range は自分の zip・minmax（Range の zip は Enumerable#zip）
   let own := if c = "Array" then [enumZipM c true, enumMinmaxM c true, enumMinmaxByM c]
     else if c = "Range" then [enumZipM c false, enumMinmaxM c true, enumMinmaxByM c] else enumZipMinmaxMethods c
-  let ms := enumerableMethods c ++ enumMoreMethods c false ++ own ++ enumSliceWhenMethods c
+  -- 段階50: Enumerator を作るメソッドを先に置き、ブロックの要る本体はブロックなしなら Enumerator を返す
+  let ms := (enumrMakers c).map (enumrMakerM c) ++
+    (enumerableMethods c ++ enumMoreMethods c false ++ own ++ enumSliceWhenMethods c).map (enumrWrapM c)
   if c = "Hash" then ms.map (fun m => { m with body := m.body.assocEach }) else ms
 
 /-- 組み込みのクラスの Enumerable の本体の表（段階46）。 -/
-def builtinEnumTable : Methods := builtinEnumMethods "Array" ++ builtinEnumMethods "Range" ++ builtinEnumMethods "Hash"
+def builtinEnumTable : Methods :=
+  builtinEnumMethods "Array" ++ builtinEnumMethods "Range" ++ builtinEnumMethods "Hash" ++
+    -- 段階50: Enumerator と、Integer・String の Enumerator を作るメソッド
+    enumrMethods ++ enumrPrimMethods
 
 /-- 名前 `f` の呼び出し先を組み込みのクラスの Enumerable の本体から探す（段階46）。`blockName g` の形ならブロックつき（`true`）。 -/
 def builtinEnumTarget? (f : String) : Option (MethodDef × Bool) :=
@@ -4139,7 +4369,7 @@ def excBased (ms : Methods) (p : String) : Bool := isExcClass p || (ms.find? (ex
 意味論の組み込みのメソッドの名前でもない、`&blk` を受け取らない、インスタンス変数に代入しない。 -/
 def ClassMember.openOk (c : String) : ClassMember → Bool
   | .defn m =>
-    ClassMember.ok (.defn m) && m.name != "initialize" && m.name != "<=>" && !(isBuiltinMethod c m.name) && m.blockParam.isNone &&
+    ClassMember.ok (.defn m) && m.name != "initialize" && m.name != "<=>" && !(isReservedOpen c m.name) && m.blockParam.isNone &&
       !m.body.hasIvarSet
   | _ => false
 

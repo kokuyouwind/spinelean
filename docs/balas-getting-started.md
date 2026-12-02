@@ -139,6 +139,12 @@ Spinel では nil のままなので、ローカル変数で受けるとよい�
   足りない引数は nil、多い要素は捨てる）、`chunk_while`・`slice_when`（`xs.chunk_while { |a, b| b == a + 1 }.to_a` のように、すぐに `.to_a` を
   つけた形だけ。ブロックの中の `break` はまだない）、要素がどれも String の配列の `min`・`max`・`minmax`・`sort`（辞書順）が入った。
   Integer と String がまざった配列の `min` などと、Hash の `each { |pair| ... }`（引数1つのブロックに組を渡す形）はまだない
+- 段階50 で Enumerator が入った。ブロックが要る組み込みのメソッドをブロックなしで呼ぶと Enumerator になり、`xs.each_with_index.map { |x, i| ... }`・
+  `xs.map.with_index(1) { |x, i| ... }`・`xs.each_slice(2).to_a`・`4.times.map { |i| ... }`・`"abc".each_char.with_index { ... }` のように
+  `map`・`to_a`・`with_index` などにつなげられる。`chunk`（`xs.chunk { |x| ... }.to_a`。`chunk_while` と同じく `.to_a` をつけた形だけ）と、
+  Integer と Float の混ざった配列の `min`・`max`・`sort` も入った。まだないのは、`next`・`peek`・`size` などの外部イテレータとしての使い方、
+  `Enumerator.new { |y| ... }`、`p` で Enumerator を出す形、`map` などの Enumerator にそのまま `each { ... }`・`each_with_index { ... }` を
+  つなぐ形（`map.with_index { ... }` と書ける）、`chunk { ... }.each { ... }`（`.to_a.each { ... }` と書ける）、`step` の Enumerator
 - 段階39 で例外が入った。まだないのは、引数なしの `raise`（`rescue` の `else` と `retry` は段階41 で入った）・
   `e.class`・`e.inspect`・`p e`・`e.backtrace`、Spinel モードで整数のあふれ（RangeError）を `rescue` する形（意味論の対象外）
 - 段階49 で `format`・`sprintf`・`printf`・`String#%`・`print` が入った。まだないのは、`%e`・`%g`・`%c`・`%p`・`#` フラグ・`*` の幅・`%<name>d`・`%{name}`・`1$`、

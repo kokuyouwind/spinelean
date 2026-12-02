@@ -57,6 +57,7 @@ import SpinelSem.Specs.VoteTally
 import SpinelSem.Specs.ScorePairs
 import SpinelSem.Specs.RunRanges
 import SpinelSem.Specs.FormatPrint
+import SpinelSem.Specs.EnumeratorChunk
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -1342,3 +1343,16 @@ import SpinelSem.Specs.FormatPrint
 #print axioms SpinelSem.Specs.FormatPrint.parse_04x
 #print axioms SpinelSem.Specs.FormatPrint.hex_call
 #print axioms SpinelSem.Specs.FormatPrint.hexSpec_length
+-- 段階50: Integer と Float の混ざった配列の min・max・sort と、途中で止まる Array#each（NumMixLemmas.lean）
+#print axioms SpinelSem.numsPick_ints_min
+#print axioms SpinelSem.numsPick_ints_max
+#print axioms SpinelSem.numSort_ints
+#print axioms SpinelSem.numSort_perm
+#print axioms SpinelSem.numsPick_mem
+#print axioms SpinelSem.arr_min_nums_run
+#print axioms SpinelSem.arr_max_nums_run
+#print axioms SpinelSem.arr_sort_nums_run
+#print axioms SpinelSem.blockLoop_arr_stops
+#print axioms SpinelSem.each_arr_stops
+#print axioms SpinelSem.each_arr_inv_of_stops
+#print axioms SpinelSem.Specs.EnumeratorChunk.program_output
