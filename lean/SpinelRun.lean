@@ -212,7 +212,17 @@ def decodeTop (j : Json) : Except String TopStmt := do
       | .ok .null => pure none
       | .ok a => pure (some (← (← a.getArr?).toList.mapM (·.getStr?)))
       | .error _ => pure none
-    pure (.classDef { name := ← str j "name", members := ← (← arr j "members").toList.mapM decodeMember, parent, struct })
+    -- 段階42: Data のクラス・モジュール・include
+    let data := match j.getObjValAs? Bool "data" with | .ok b => b | .error _ => false
+    let isModule := match j.getObjValAs? Bool "module" with | .ok b => b | .error _ => false
+    let includes ← match j.getObjVal? "includes" with
+      | .ok .null => pure []
+      | .ok a => (← a.getArr?).toList.mapM (·.getStr?)
+      | .error _ => pure []
+    let name ← str j "name"
+    let members ← (← arr j "members").toList.mapM decodeMember
+    let cd : ClassDef := { name, members, parent, struct }
+    pure (.classDef { cd with data, isModule, includes })
   | t => throw s!"unknown top-level tag: {t}"
 
 def decodeProgram (j : Json) : Except String Program := do
@@ -305,7 +315,9 @@ def encodeTop : TopStmt → Json
       | .reader x => Json.mkObj [("t", "reader"), ("name", x)]
       | .writer x => Json.mkObj [("t", "writer"), ("name", x)]
       | .defn m => encodeDef m).toArray)] ++ (match cd.parent with | some p => [("parent", Json.str p)] | none => []) ++
-      (match cd.struct with | some xs => [("struct", Json.arr (xs.map Json.str).toArray)] | none => []))
+      (match cd.struct with | some xs => [("struct", Json.arr (xs.map Json.str).toArray)] | none => []) ++
+      (if cd.data then [("data", Json.bool true)] else []) ++ (if cd.isModule then [("module", Json.bool true)] else []) ++
+      (if cd.includes.isEmpty then [] else [("includes", Json.arr (cd.includes.map Json.str).toArray)]))
 
 def encodeProgram (p : Program) : Json := Json.arr (p.map encodeTop).toArray
 
@@ -577,13 +589,13 @@ def programToLean (modName srcPath : String) (p : Program) : Except String Strin
           if mseen.contains m.name then throw s!"method defined twice: {cd.name}#{m.name}"
           mseen := m.name :: mseen
           let q := s!"{cd.name}.«{m.name}»"
-          defs := defs.push s!"/-- `class {cd.name}` の `def {m.name}({rubyParams m})` -/
+          defs := defs.push s!"/-- `{if cd.isModule then "module" else "class"} {cd.name}` の `def {m.name}({rubyParams m})` -/
 def {q} : MethodDef where
   name := {leanStr m.name}
   params := [{", ".intercalate (m.params.map leanStr)}]
   body := {exprToLean m.body}{blockParamLean m}{defaultsLean m}
 "
-          codes := codes.push s!"/-- `class {cd.name}` の `def {m.name}({rubyParams m})` を翻訳した Lean のコード。 -/
+          codes := codes.push s!"/-- `{if cd.isModule then "module" else "class"} {cd.name}` の `def {m.name}({rubyParams m})` を翻訳した Lean のコード。 -/
 def {q} (call : Callee) : RubyM Value := do
 {← blockCode 1 m.body}
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
@@ -596,12 +608,16 @@ theorem {cd.name}.«{m.name}_eq» (call : Callee) : denote call {modName}.{q}.bo
         | some p => s!"\n  parent := some {leanStr p}"
         | none => ""
       let header := match cd.parent, cd.struct with
-        | _, some xs => s!"{cd.name} = Struct.new({", ".intercalate (xs.map (":" ++ ·))})"
+        | _, some xs => s!"{cd.name} = {if cd.data then "Data.define" else "Struct.new"}({", ".intercalate (xs.map (":" ++ ·))})"
         | some p, none => s!"class {cd.name} < {p}"
-        | none, none => s!"class {cd.name}"
+        | none, none => s!"{if cd.isModule then "module" else "class"} {cd.name}"
       let structLine := match cd.struct with
         | some xs => s!"\n  struct := some [{", ".intercalate (xs.map leanStr)}]"
         | none => ""
+      -- 段階42
+      let structLine := structLine ++ (if cd.data then "\n  data := true" else "") ++
+        (if cd.isModule then "\n  isModule := true" else "") ++
+        (if cd.includes.isEmpty then "" else s!"\n  includes := [{", ".intercalate (cd.includes.map leanStr)}]")
       defs := defs.push s!"/-- `{header}` -/
 def «{cd.name}» : ClassDef where
   name := {leanStr cd.name}
@@ -809,6 +825,8 @@ def heapObjTerm : HeapObj → String
   | .const x v => s!"(.const {x.quote} {valueTermFull v})"
   | .cls c p => s!"(.cls {c.quote} {p.quote})"
   | .strct c xs => s!"(.strct {c.quote} {leanList (xs.map String.quote)})"
+  | .dataC c xs => s!"(.dataC {c.quote} {leanList (xs.map String.quote)})"
+  | .incl c ms => s!"(.incl {c.quote} {leanList (ms.map String.quote)})"
 
 def stTerm (st : St) : String :=
   s!"\{ env := {envTerm st.env}, out := {leanList (st.out.map String.quote)}, heap := {leanList (st.heap.map heapObjTerm)}, frames := {leanList (st.frames.map envTerm)} }"
@@ -1089,6 +1107,7 @@ def stepsJson (mode : IntMode) (fuel : Nat) (p : Program) : Except String Json :
       unless cd.ok ms do throw s!"class {cd.name} の定義が意味論で通らない"
       if cd.parent.isSome then throw s!"継承したクラス {cd.name} は、文ごとの仕様（--by-spec）でまだ扱わない"
       if cd.struct.isSome then throw s!"Struct のクラス {cd.name} は、文ごとの仕様（--by-spec）でまだ扱わない"
+      if cd.isModule || !cd.includes.isEmpty then throw s!"モジュール {cd.name}・include は、文ごとの仕様（--by-spec）でまだ扱わない"
       ms := cd.toMethods ++ ms; how := how.push (Json.str s!"class:{cd.name}")
     | .expr _ => pure ()
   let c : Ctx := { mode := mode, fuel := fuel }

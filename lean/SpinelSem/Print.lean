@@ -151,10 +151,12 @@ def TopStmt.toRuby : TopStmt → String
       | .defn m => s!"  def {m.name}({m.paramsRuby})\n{m.body.toRubyStmt 2}  end\n"
     let header := match cd.parent, cd.struct with
       -- 段階41: Struct のクラスは `class C < Struct.new(:a, :b)` の形で書く（`harness/ast.rb` は `C = Struct.new(...) do ... end` と同じに読む）
-      | _, some xs => s!"class {cd.name} < Struct.new({", ".intercalate (xs.map (":" ++ ·))})"
+      | _, some xs => s!"class {cd.name} < {if cd.data then "Data.define" else "Struct.new"}({", ".intercalate (xs.map (":" ++ ·))})"
       | some p, none => s!"class {cd.name} < {p}"
-      | none, none => s!"class {cd.name}"
-    s!"{header}\n{String.join (cd.members.map mem)}end\n"
+      | none, none => s!"{if cd.isModule then "module" else "class"} {cd.name}"
+    -- 段階42: include は本体の先頭に書く
+    let incs := String.join (cd.includes.map (fun m => s!"  include {m}\n"))
+    s!"{header}\n{incs}{String.join (cd.members.map mem)}end\n"
 
 def Program.toRuby (p : Program) : String := "\n".intercalate (p.map TopStmt.toRuby)
 

@@ -49,6 +49,7 @@ import SpinelSem.Specs.InheritExc
 import SpinelSem.Specs.OpenClass
 import SpinelSem.Specs.RetryAttempts
 import SpinelSem.Specs.StructVec
+import SpinelSem.Specs.DataVec
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -1229,3 +1230,18 @@ import SpinelSem.Specs.StructVec
 #print axioms SpinelSem.retryM_run
 #print axioms SpinelSem.Specs.StructVec.reader_y
 #print axioms SpinelSem.Specs.StructVec.writer_y
+#print axioms SpinelSem.Specs.DataVec.program_output
+-- 段階42: Data・module の include（docs/decisions/2026-12-02-data-module.md）
+#print axioms SpinelSem.withIncl_nil
+#print axioms SpinelSem.heap_set_of_fieldsGet
+#print axioms SpinelSem.ivar_chain_hasProcRet
+#print axioms SpinelSem.recordCtorBody_hasProcRet
+#print axioms SpinelSem.ivar_chain_run
+#print axioms SpinelSem.record_new_call
+#print axioms SpinelSem.isAVH_reserved
+#print axioms SpinelSem.Specs.DataVec.norm1_found
+#print axioms SpinelSem.Specs.DataVec.reader_x
+#print axioms SpinelSem.Specs.DataVec.reader_y
+#print axioms SpinelSem.Specs.DataVec.norm1_call
+#print axioms SpinelSem.Specs.DataVec.new_call
+#print axioms SpinelSem.Specs.DataVec.add_call

@@ -49,3 +49,4 @@ tests/programs/inherit_exc.rb InheritExc
 tests/programs/open_class.rb OpenClass
 tests/programs/retry_attempts.rb RetryAttempts
 tests/programs/struct_vec.rb StructVec
+tests/programs/data_vec.rb DataVec

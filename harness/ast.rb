@@ -46,12 +46,16 @@ module SpinelAst
   EXC_CLASSES = %w[Exception StandardError RuntimeError FrozenError ArgumentError TypeError ZeroDivisionError NameError
                    NoMethodError IndexError KeyError StopIteration RangeError FloatDomainError LocalJumpError].freeze
   IS_A_CLASSES = %w[Integer Float String Symbol Array Hash Range Proc NilClass TrueClass FalseClass
-                    Numeric Comparable Enumerable Object Kernel BasicObject Struct].freeze
+                    Numeric Comparable Enumerable Object Kernel BasicObject Struct Data].freeze
   # 段階41: Struct のメンバーの名前（Ruby の識別子。? ! = で終わる名前と、Struct や Object がすでに持つ名前は入れない）
   STRUCT_MEMBER = /\A[a-z_][A-Za-z0-9_]*\z/
   STRUCT_RESERVED = %w[initialize to_a to_s inspect to_h members values size length each select filter dig hash eql?
                        deconstruct deconstruct_keys class object_id send freeze frozen? dup clone tap then display
                        method methods nil? is_a? kind_of? instance_of? respond_to? equal? itself].freeze
+  # 段階42: Struct・Data が作るメソッドのうち、本体の def と module で定義し直させない名前（意味論の structGenNames）
+  GEN_NAMES = %w[to_a to_h members each with to_s inspect].freeze
+  # 段階42: Data のメンバーにしない名前（Struct の分に加えて、Data が持つ with）
+  DATA_RESERVED = (STRUCT_RESERVED + %w[with]).freeze
   # 既定引数の式に書かないもの（段階39）。既定値はメソッドの本体の前に代入として足すので、本体の中と同じに読めるが、
   # ブロック・Proc・制御の移動・例外の扱いは、引数の並びの中で CRuby と同じに振る舞うかを確かめていないので入れない
   DEFAULT_FORBIDDEN = %w[proc send_block call_block call_proc send_proc yield block_given next break return
@@ -106,6 +110,13 @@ module SpinelAst
     raise Unsupported, "parse error: #{result.errors.map(&:message).join('; ')}" unless result.success?
 
     stmts = result.value.statements.body
+    # 段階42（docs/decisions/2026-12-02-data-module.md）: トップレベルの `module M ... end`。名前から、本体のノード
+    @module_defs = {}
+    stmts.grep(Prism::ModuleNode).each do |m|
+      next unless m.constant_path.is_a?(Prism::ConstantReadNode)
+      @module_defs[m.constant_path.name.to_s] ||= m
+    end
+    @defined_modules = []
     # レシーバつきの呼び出し `x.m` として読むメソッド名（どれかのクラスのメンバー）
     @class_methods = stmts.grep(Prism::ClassNode).flat_map { |c| class_member_names(c) }.uniq
     # ブロックつきの呼び出し `f(...) { }` をトップレベルのメソッドとして読む名前（段階7）
@@ -116,10 +127,10 @@ module SpinelAst
     # 中に def を書ける）と `class C < Struct.new(:a, ...) ... end`。クラスの名前から、Struct.new の呼び出しと本体の def の並び
     @struct_defs = {}
     stmts.each do |n|
-      if n.is_a?(Prism::ConstantWriteNode) && struct_new_call?(n.value)
+      if n.is_a?(Prism::ConstantWriteNode) && record_call?(n.value)
         @struct_defs[n.name.to_s] ||= [n.value, struct_block_body(n.value)]
-      elsif n.is_a?(Prism::ClassNode) && struct_new_call?(n.superclass) && n.constant_path.is_a?(Prism::ConstantReadNode)
-        raise Unsupported, "block on Struct.new in a class definition (#{loc(n)})" if n.superclass.block
+      elsif n.is_a?(Prism::ClassNode) && record_call?(n.superclass) && n.constant_path.is_a?(Prism::ConstantReadNode)
+        raise Unsupported, "block on #{record_label(n.superclass)} in a class definition (#{loc(n)})" if n.superclass.block
         @struct_defs[n.constant_path.name.to_s] ||= [n.superclass, class_body(n)]
       end
     end
@@ -131,9 +142,12 @@ module SpinelAst
       rescue Unsupported
         []
       end
-      @class_methods |= names + names.map { |x| "#{x}=" } + %w[to_a]
+      @class_methods |= names + (data_define_call?(call) ? [] : names.map { |x| "#{x}=" }) + GEN_NAMES
       @class_methods |= body.grep(Prism::DefNode).map { |d| d.name.to_s }
+      @class_methods |= body_includes(body).flat_map { |m| module_method_names(m) }
     end
+    # 段階42: モジュールのメソッドもレシーバつきで呼べる
+    @class_methods |= @module_defs.keys.flat_map { |m| module_method_names(m) }
     @const_names = const_writes(result.value).uniq
     # 段階40: 継承（class C < P）。クラスの名前から、本体のノードとすぐ上のクラスの名前
     @class_nodes = {}
@@ -294,8 +308,9 @@ module SpinelAst
       raise Unsupported, "def with receiver (#{loc(node)})" if node.receiver
       def_json(node)
     when Prism::ClassNode then class_node(node)
+    when Prism::ModuleNode then module_node(node)
     when Prism::ConstantWriteNode
-      return { t: "expr", e: stmt(node, true) } unless struct_new_call?(node.value)
+      return { t: "expr", e: stmt(node, true) } unless record_call?(node.value)
       struct_class(node.name.to_s, node.value, struct_block_body(node.value), node)
     else
       # トップレベルの文の値は使わない（段階38: 多重代入をこの位置に書ける）
@@ -316,7 +331,9 @@ module SpinelAst
     class_body(node).flat_map do |n|
       case n
       when Prism::DefNode then [n.name.to_s]
+      # 段階42: include したモジュールのメソッド
       when Prism::CallNode
+        next body_includes([n]).flat_map { |m| module_method_names(m) } if n.name == :include
         names = ATTRS.include?(n.name) ? reader_names(n) : []
         case n.name
         when :attr_reader then names
@@ -349,8 +366,9 @@ module SpinelAst
     raise Unsupported, "class #{name} defined twice (#{loc(node)})" if @defined_classes.include?(name)
     # 段階40: 継承。すぐ上のクラスは、このファイルで前に定義したクラスか、例外クラス（組み込みか、このファイルで定義したもの）
     parent = nil
-    # 段階41: `class C < Struct.new(:a, ...)`
-    return struct_class(name, node.superclass, class_body(node), node) if struct_new_call?(node.superclass)
+    raise Unsupported, "class #{name} has the name of a module (#{loc(node)})" if @module_defs.key?(name)
+    # 段階41: `class C < Struct.new(:a, ...)`（段階42: `class C < Data.define(:a, ...)`）
+    return struct_class(name, node.superclass, class_body(node), node) if record_call?(node.superclass)
     if node.superclass
       raise Unsupported, "superclass #{node.superclass.class} (#{loc(node)})" unless node.superclass.is_a?(Prism::ConstantReadNode)
       parent = node.superclass.name.to_s
@@ -366,12 +384,129 @@ module SpinelAst
     end
     @defined_classes << name
     names = inherited_member_names(name)
-    members = class_body(node).map do |n|
+    body_nodes = class_body(node)
+    incs = guard_list { read_includes(body_nodes) }
+    members = body_nodes.reject { |n| include_call?(n) }.map do |n|
       guard { class_member(n, names, parent) }
     end.flatten
     h = { t: "class", name:, members: }
     h[:parent] = parent if parent
+    h[:includes] = incs unless incs.empty?
     h
+  end
+
+  # --- module と include（段階42。docs/decisions/2026-12-02-data-module.md） ---
+
+  # `include M` の文か（レシーバなし）
+  def include_call?(n)
+    n.is_a?(Prism::CallNode) && n.name == :include && n.receiver.nil?
+  end
+
+  # 文の並びの中の `include M` のモジュールの名前（読めない形は飛ばす。読むときに知らせる）
+  def body_includes(nodes)
+    nodes.select { |n| include_call?(n) }.flat_map do |n|
+      args = n.arguments&.arguments || []
+      args.size == 1 && args[0].is_a?(Prism::ConstantReadNode) ? [args[0].name.to_s] : []
+    end
+  end
+
+  # モジュール `m` の本体の def の名前
+  def module_method_names(m)
+    node = @module_defs[m]
+    return [] unless node
+    class_body(node).grep(Prism::DefNode).map { |d| d.name.to_s }
+  end
+
+  # 本体の `include M` を読む。M はこのファイルで前に定義したモジュールで、重ならない。引数は1つ、ブロックなし
+  def read_includes(nodes)
+    incs = nodes.select { |n| include_call?(n) }.map do |n|
+      args = n.arguments&.arguments || []
+      unless args.size == 1 && args[0].is_a?(Prism::ConstantReadNode) && n.block.nil?
+        raise Unsupported, "include without a single module name (#{loc(n)})"
+      end
+      m = args[0].name.to_s
+      raise Unsupported, "include #{m} (only a module defined earlier in this file) (#{loc(n)})" unless @defined_modules.include?(m)
+      m
+    end
+    raise Unsupported, "including the same module twice (#{loc(nodes.find { |n| include_call?(n) })})" unless incs.uniq.size == incs.size
+    incs
+  end
+
+  # guard のように、読めなければ知らせて空の並びにする
+  def guard_list
+    return yield unless @problems
+    begin
+      yield
+    rescue Unsupported => e
+      @problems << e.message
+      []
+    end
+  end
+
+  # モジュール `name` のメソッドの中で、レシーバなしで呼べる名前: モジュール自身のメソッドと、このモジュールを include した
+  # クラス（とその祖先）のメンバーの名前。どのクラスのオブジェクトが self になるかはわからないので、self の名前として広く読む
+  # （持たないクラスで呼べば、意味論ではメソッドが見つからず意味論の対象外になる）
+  def module_self_names(name)
+    names = module_method_names(name)
+    @class_nodes.each do |cname, cnode|
+      names |= inherited_member_names(cname) if body_includes(class_body(cnode)).include?(name)
+    end
+    @struct_defs.each do |cname, (call, body)|
+      next unless body_includes(body).include?(name)
+      xs = begin
+        struct_member_list(call)
+      rescue Unsupported
+        []
+      end
+      names |= xs + (data_define_call?(call) ? [] : xs.map { |x| "#{x}=" }) + GEN_NAMES + class_member_names_of(body)
+    end
+    names
+  end
+
+  # 文の並び（Struct.new・Data.define のブロックの本体）の def と include したモジュールのメソッドの名前
+  def class_member_names_of(nodes)
+    nodes.grep(Prism::DefNode).map { |d| d.name.to_s } + body_includes(nodes).flat_map { |m| module_method_names(m) }
+  end
+
+  # `module M ... end`: 本体には def だけを書ける（`def self.f`・initialize・&blk・インスタンス変数への代入・`==`・
+  # Struct や Data が作るメソッドの名前は書かない）。インスタンスを作らないので、`M.new` は読まない
+  def module_node(node)
+    raise Unsupported, "module path #{node.constant_path.class} (#{loc(node)})" unless node.constant_path.is_a?(Prism::ConstantReadNode)
+    name = node.constant_path.name.to_s
+    raise Unsupported, "module #{name} reopens a builtin constant (#{loc(node)})" if Object.const_defined?(name)
+    if @defined_modules.include?(name) || @defined_classes.include?(name) || !@module_defs[name].equal?(node)
+      raise Unsupported, "module #{name} defined twice (#{loc(node)})"
+    end
+    raise Unsupported, "module #{name} has the name of a class (#{loc(node)})" if @class_names.include?(name)
+    @defined_modules << name
+    names = module_self_names(name)
+    members = class_body(node).map do |n|
+      guard do
+        raise Unsupported, "include inside a module (#{loc(n)})" if include_call?(n)
+        raise Unsupported, "only def in a module body (#{loc(n)})" unless n.is_a?(Prism::DefNode)
+        raise Unsupported, "def self.#{n.name} in a module (module functions) (#{loc(n)})" if n.receiver
+        mname = n.name.to_s
+        raise Unsupported, "method name #{mname} (#{loc(n)})" unless METHOD_NAME.match?(mname)
+        if mname == "initialize" || GEN_NAMES.include?(mname) || %w[== !=].include?(mname)
+          raise Unsupported, "defining #{mname} in a module (#{loc(n)})"
+        end
+        raise Unsupported, "&block parameter in a module (#{loc(n)})" if n.parameters&.block
+        raise Unsupported, "instance variable assignment in a module (#{loc(n)})" if ivar_write_inside?(n)
+        @ctx = { members: names, init: false, parent: nil, mname:, node: n }
+        begin
+          def_json(n)
+        ensure
+          @ctx = nil
+        end
+      end
+    end
+    { t: "class", name:, members:, module: true }
+  end
+
+  def ivar_write_inside?(node)
+    return false if node.nil?
+    return true if node.class.name.start_with?("Prism::InstanceVariable") && !node.is_a?(Prism::InstanceVariableReadNode)
+    node.compact_child_nodes.any? { |c| ivar_write_inside?(c) }
   end
 
   # 段階41: `Struct.new(...)` の呼び出しか（レシーバが定数 Struct）
@@ -380,17 +515,30 @@ module SpinelAst
       node.receiver.name == :Struct
   end
 
+  # 段階42: `Data.define(...)` の呼び出しか
+  def data_define_call?(node)
+    node.is_a?(Prism::CallNode) && node.name == :define && node.receiver.is_a?(Prism::ConstantReadNode) &&
+      node.receiver.name == :Data
+  end
+
+  def record_call?(node) = struct_new_call?(node) || data_define_call?(node)
+
+  def record_label(call) = data_define_call?(call) ? "Data.define" : "Struct.new"
+
   # 段階41: Struct.new の引数（Symbol だけ。1つ以上、重なりなし。keyword_init などは読まない）
   def struct_member_list(call)
     args = call.arguments&.arguments || []
-    raise Unsupported, "Struct.new without members (#{loc(call)})" if args.empty?
+    label = record_label(call)
+    kind = data_define_call?(call) ? "Data" : "Struct"
+    reserved = data_define_call?(call) ? DATA_RESERVED : STRUCT_RESERVED
+    raise Unsupported, "#{label} without members (#{loc(call)})" if args.empty?
     names = args.map do |a|
-      raise Unsupported, "Struct.new argument #{a.class} (only symbols) (#{loc(call)})" unless a.is_a?(Prism::SymbolNode)
+      raise Unsupported, "#{label} argument #{a.class} (only symbols) (#{loc(call)})" unless a.is_a?(Prism::SymbolNode)
       x = a.unescaped
-      raise Unsupported, "Struct member :#{x} (#{loc(call)})" unless STRUCT_MEMBER.match?(x) && !STRUCT_RESERVED.include?(x)
+      raise Unsupported, "#{kind} member :#{x} (#{loc(call)})" unless STRUCT_MEMBER.match?(x) && !reserved.include?(x)
       x
     end
-    raise Unsupported, "Struct.new with a repeated member (#{loc(call)})" unless names.uniq.size == names.size
+    raise Unsupported, "#{label} with a repeated member (#{loc(call)})" unless names.uniq.size == names.size
     names
   end
 
@@ -398,12 +546,12 @@ module SpinelAst
   def struct_block_body(call)
     blk = call.block
     return [] if blk.nil?
-    raise Unsupported, "block argument on Struct.new (#{loc(call)})" unless blk.is_a?(Prism::BlockNode)
-    raise Unsupported, "block parameters on Struct.new (#{loc(call)})" if blk.parameters
+    raise Unsupported, "block argument on #{record_label(call)} (#{loc(call)})" unless blk.is_a?(Prism::BlockNode)
+    raise Unsupported, "block parameters on #{record_label(call)} (#{loc(call)})" if blk.parameters
     case blk.body
     when nil then []
     when Prism::StatementsNode then blk.body.body
-    else raise Unsupported, "Struct.new block body #{blk.body.class} (#{loc(call)})"
+    else raise Unsupported, "#{record_label(call)} block body #{blk.body.class} (#{loc(call)})"
     end
   end
 
@@ -412,21 +560,31 @@ module SpinelAst
   def struct_class(name, call, defs, node)
     raise Unsupported, "class #{name} reopens a builtin constant (#{loc(node)})" if Object.const_defined?(name)
     raise Unsupported, "class #{name} defined twice (#{loc(node)})" if @defined_classes.include?(name)
-    raise Unsupported, "#{name} is both a Struct and another class (#{loc(node)})" unless @struct_defs[name]&.first.equal?(call)
+    raise Unsupported, "class #{name} has the name of a module (#{loc(node)})" if @module_defs.key?(name)
+    kind = data_define_call?(call) ? "Data" : "Struct"
+    raise Unsupported, "#{name} is both a #{kind} and another class (#{loc(node)})" unless @struct_defs[name]&.first.equal?(call)
     xs = struct_member_list(call)
     @defined_classes << name
-    all_names = xs + xs.map { |x| "#{x}=" } + %w[to_a] + defs.grep(Prism::DefNode).map { |d| d.name.to_s }
+    # 段階42: 本体の `include M`。モジュールのメソッドはメンバーの読み書きと同じ名前を持たない
+    incs = guard_list { read_includes(defs) }
+    incs.each do |m|
+      clash = module_method_names(m) & (xs + xs.map { |x| "#{x}=" })
+      raise Unsupported, "module #{m} defines #{clash.first}, a member of #{kind} #{name} (#{loc(node)})" unless clash.empty?
+    end
+    defs = defs.reject { |n| include_call?(n) }
+    all_names = xs + (kind == "Data" ? [] : xs.map { |x| "#{x}=" }) + GEN_NAMES + defs.grep(Prism::DefNode).map { |d| d.name.to_s } +
+                incs.flat_map { |m| module_method_names(m) }
     members = defs.map do |n|
       guard do
-        raise Unsupported, "only def in a Struct body (#{loc(n)})" unless n.is_a?(Prism::DefNode)
+        raise Unsupported, "only def in a #{kind} body (#{loc(n)})" unless n.is_a?(Prism::DefNode)
         raise Unsupported, "def with receiver (#{loc(n)})" if n.receiver
         mname = n.name.to_s
         raise Unsupported, "method name #{mname} (#{loc(n)})" unless METHOD_NAME.match?(mname)
-        if mname == "initialize" || %w[to_a to_s inspect].include?(mname) || xs.include?(mname) || xs.include?(mname.chomp("="))
-          raise Unsupported, "redefining #{mname} in a Struct (#{loc(n)})"
+        if mname == "initialize" || GEN_NAMES.include?(mname) || xs.include?(mname) || xs.include?(mname.chomp("="))
+          raise Unsupported, "redefining #{mname} in a #{kind} (#{loc(n)})"
         end
-        raise Unsupported, "&block parameter in a Struct (#{loc(n)})" if n.parameters&.block
-        raise Unsupported, "instance variable in a Struct (members are not instance variables) (#{loc(n)})" if ivar_inside?(n)
+        raise Unsupported, "&block parameter in a #{kind} (#{loc(n)})" if n.parameters&.block
+        raise Unsupported, "instance variable in a #{kind} (members are not instance variables) (#{loc(n)})" if ivar_inside?(n)
         @ctx = { members: all_names, init: false, parent: nil, mname:, node: n }
         begin
           def_json(n)
@@ -435,7 +593,10 @@ module SpinelAst
         end
       end
     end
-    { t: "class", name:, members:, struct: xs }
+    h = { t: "class", name:, members:, struct: xs }
+    h[:data] = true if kind == "Data"
+    h[:includes] = incs unless incs.empty?
+    h
   end
 
   # 段階40: クラス `name` とその祖先（このファイルで定義したもの）のメンバーの名前
@@ -680,7 +841,7 @@ module SpinelAst
       raise Unsupported, "#{node.name} without a single class argument (#{loc(node)})"
     end
     name = c.name.to_s
-    unless IS_A_CLASSES.include?(name) || EXC_CLASSES.include?(name) || @class_names.include?(name)
+    unless IS_A_CLASSES.include?(name) || EXC_CLASSES.include?(name) || @class_names.include?(name) || @module_defs.key?(name)
       raise Unsupported, "#{node.name}(#{name}) (#{loc(c)})"
     end
     { t: "is_a", recv: expr(node.receiver), class: name }
@@ -731,7 +892,7 @@ module SpinelAst
       { t: "const", name: }
     when Prism::ConstantWriteNode
       name = node.name.to_s
-      raise Unsupported, "Struct.new outside a top-level constant assignment (#{loc(node)})" if struct_new_call?(node.value)
+      raise Unsupported, "#{record_label(node.value)} outside a top-level constant assignment (#{loc(node)})" if record_call?(node.value)
       if @class_names.include?(name) || Object.const_defined?(name)
         raise Unsupported, "constant #{name} that names a class or a builtin constant (#{loc(node)})"
       end
@@ -1175,6 +1336,13 @@ module SpinelAst
     if node.receiver && %i[is_a? kind_of?].include?(node.name) && !@class_methods.include?(node.name.to_s)
       return is_a_node(node)
     end
+    # 段階42: `v.with(x: e, ...)`（Data#with）は Hash を1つ渡す呼び出しに読む
+    return with_call(node) if node.receiver && node.name == :with && keyword_args?(node)
+    # 段階42: Data のクラスの `C.new(x: e, ...)`。キーがメンバーを前から順に並べたものなら、位置の引数と同じ
+    if node.receiver && node.name == :new && class_receiver?(node.receiver) && keyword_args?(node) &&
+       (d = @struct_defs[node.receiver.name.to_s]) && data_define_call?(d[0])
+      return data_kw_new(node, struct_member_list(d[0]))
+    end
     args = call_args(node)
     name = node.name.to_s
     if name == "block_given?" && node.receiver.nil?
@@ -1206,8 +1374,12 @@ module SpinelAst
     end
 
     if class_receiver?(node.receiver)
+      if node.receiver.name == :Data && name == "define"
+        raise Unsupported, "Data.define outside a top-level constant or a class definition (#{loc(node)})"
+      end
       raise Unsupported, "constant method #{node.receiver.name}.#{name} (#{loc(node)})" unless name == "new"
       raise Unsupported, "Struct.new outside a top-level constant or a class definition (#{loc(node)})" if node.receiver.name == :Struct
+      raise Unsupported, "#{node.receiver.name}.new on a module (#{loc(node)})" if @module_defs.key?(node.receiver.name.to_s)
       # `Hash.new`・`Hash.new(d)`（段階17）。既定値 d の後にキーと値はない。ブロックつきは上で読まない
       if node.receiver.name == :Hash
         raise Unsupported, "Hash.new with #{args.size} arguments (#{loc(node)})" if args.size > 1
@@ -1230,6 +1402,41 @@ module SpinelAst
     else
       raise Unsupported, "method call #{name} with receiver (#{loc(node)})"
     end
+  end
+
+  # 段階42: 引数が `k: v, ...`（Symbol のキーのキーワード引数）だけか
+  def keyword_args?(node)
+    args = node.arguments&.arguments || []
+    args.size == 1 && args[0].is_a?(Prism::KeywordHashNode)
+  end
+
+  # キーワード引数のキーと値の組（Symbol のキーだけ。重なりなし）
+  def keyword_pairs(node)
+    kh = node.arguments.arguments[0]
+    pairs = kh.elements.map do |e|
+      unless e.is_a?(Prism::AssocNode) && e.key.is_a?(Prism::SymbolNode) && !e.value.nil? && !e.value.is_a?(Prism::ImplicitNode)
+        raise Unsupported, "keyword argument #{e.class} (only k: v with a symbol key) (#{loc(e)})"
+      end
+      [symbol_name(e.key), e.value]
+    end
+    keys = pairs.map(&:first)
+    raise Unsupported, "repeated keyword argument (#{loc(kh)})" unless keys.uniq.size == keys.size
+    pairs
+  end
+
+  def with_call(node)
+    pairs = keyword_pairs(node)
+    { t: "send", recv: expr(node.receiver), name: "with",
+      args: [{ t: "hash", elems: [{ t: "nil" }] + pairs.flat_map { |k, v| [{ t: "sym", v: k }, expr(v)] } }] }
+  end
+
+  def data_kw_new(node, xs)
+    pairs = keyword_pairs(node)
+    keys = pairs.map(&:first)
+    unless keys == xs.take(keys.size)
+      raise Unsupported, "#{node.receiver.name}.new with keywords not in the member order #{xs.join(', ')} (#{loc(node)})"
+    end
+    { t: "new", class: node.receiver.name.to_s, args: pairs.map { |_, v| expr(v) } }
   end
 
   # レシーバがクラス（の名前の定数）か。ファイルの中で代入した定数（段階38）は値なので、ふつうのレシーバとして読む

@@ -112,7 +112,10 @@ Spinel では nil のままなので、ローカル変数で受けるとよい�
 - 段階38 で Symbol・定数・多重代入が入った。まだないのは、`A::B` の形の定数・定数の再代入・`*` を使う多重代入・
   左辺が変数でない多重代入（`xs[i]`・`obj.x`・入れ子）・多重代入の値を使う形・識別子でない Symbol（`:"a b"`・`:+`）・Symbol の大小の比較
 - 段階41 で `Struct` が入った（`P = Struct.new(:x, :y)`・`do ... end` の中の `def`・`class P < Struct.new(...)`・`==`・`to_a`・表示）。
-  まだないのは、`keyword_init:`・`to_h`・`members`・`each` などの Struct のメソッド、Struct の継承。module の include、自前のクラスの開き直し
+  段階42 で Struct の `to_h`・`members`・`each`（ブロックつき）と、`Data`（`P = Data.define(:x, :y)`・`P.new(1, 2)`・メンバーの順の
+  `P.new(x: 1, y: 2)`・`==`・`to_h`・`with(y: 3)`・表示）、`module M`（インスタンスメソッドの `def` だけ）とクラス・Struct・Data の本体の
+  `include M`・`is_a?(M)` が入った。まだないのは、`keyword_init:`、Struct・Data の継承、メンバーの順でない `P.new(y: 2, x: 1)`、
+  module の関数（`def self.f`）・`M::K`・`Comparable` などの組み込みのモジュールの include、自前のクラスの開き直し
 - 段階39 で例外が入った。まだないのは、引数なしの `raise`（`rescue` の `else` と `retry` は段階41 で入った）・
   `e.class`・`e.inspect`・`p e`・`e.backtrace`、Spinel モードで整数のあふれ（RangeError）を `rescue` する形（意味論の対象外）
 - `format`・`print`、`step` / `each_with_object`・Range の `each_slice` などのブロックつきのメソッド
