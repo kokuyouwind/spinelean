@@ -28,14 +28,13 @@ module BalasHints
     "chunk_while" => "`xs.chunk_while { |a, b| ... }.to_a` のように、すぐに `.to_a` をつけて配列にしてください（ブロックを覚える Enumerator はまだありません。続けて `.map { ... }` などは `.to_a` のあとに書けます）",
     "slice_when" => "`xs.slice_when { |a, b| ... }.to_a` のように、すぐに `.to_a` をつけて配列にしてください（ブロックを覚える Enumerator はまだありません。続けて `.map { ... }` などは `.to_a` のあとに書けます）",
     "chunk" => "`xs.chunk { |x| ... }.to_a` のように、すぐに `.to_a` をつけて配列にしてください（ブロックを覚える Enumerator はまだありません。続けて `.each { |k, ys| ... }` などは `.to_a` のあとに書けます）",
-    # 段階50: Enumerator の外部イテレータとしての使い方
-    "next" => "Enumerator の `next`（外部イテレータ）はまだありません。`each`・`each_with_index`・`with_index` などのブロックで書けます",
     "with_object" => "`each_with_object(memo) { |x, memo| ... }` で書けます"
   }.freeze
 
   # Kernel のメソッド（レシーバなし）ごとの案
   KERNEL_HINTS = {
-    "loop" => "`while true` と `break` で書けます",
+    # 段階51: ブロックつきの loop は読む（ブロックなしは Enumerator を返すのでまだない）
+    "loop" => "ブロックつきの `loop do ... end` が使えます（ブロックなしの `loop` はまだありません）",
     "rand" => "乱数はまだありません（出力が決まらないので定理にできません）",
     "gets" => "入力を読むのはまだありません"
   }.freeze
@@ -48,6 +47,13 @@ module BalasHints
 
   # 意味論の対象外の理由から案を出す（なければ nil）
   def sem_hint(reason)
+    # 段階51: 値を使う位置の loop が StopIteration で終わった
+    if reason.start_with?("the value of loop ended by StopIteration")
+      return "`x = loop do ... end` の値は、StopIteration で終わると StopIteration#result になり、意味論はまだ持ちません。値は `break v` で返すか、loop を値を使わない文にしてください"
+    end
+    if reason.start_with?("Enumerator#next on")
+      return "Hash と、配列の each_slice・each_cons の Enumerator の next はまだありません。`to_a` で配列にしてから `each` の Enumerator の next を使えます"
+    end
     return nil unless reason =~ /\A(\w+#\S+) with \d+ argument\(s\) is not in the semantics/
     SEM_HINTS[$1]
   end

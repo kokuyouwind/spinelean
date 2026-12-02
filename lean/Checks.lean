@@ -58,6 +58,7 @@ import SpinelSem.Specs.ScorePairs
 import SpinelSem.Specs.RunRanges
 import SpinelSem.Specs.FormatPrint
 import SpinelSem.Specs.EnumeratorChunk
+import SpinelSem.Specs.EnumeratorNext
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -1356,3 +1357,4 @@ import SpinelSem.Specs.EnumeratorChunk
 #print axioms SpinelSem.each_arr_stops
 #print axioms SpinelSem.each_arr_inv_of_stops
 #print axioms SpinelSem.Specs.EnumeratorChunk.program_output
+#print axioms SpinelSem.Specs.EnumeratorNext.program_output

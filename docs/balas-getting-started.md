@@ -73,7 +73,6 @@ balas: tests/balas/many_problems.rb は BalasRuby の外です（6 か所）
 | `xs.each_with_object([]) { ... }` | `each` と外のローカル変数 |
 | `xs.uniq` | Hash のキーに入れて `keys` |
 | `xs.index(v)` | `each_with_index` で探す |
-| `loop do ... end` | `while true` と `break` |
 | `Float::INFINITY` などの `A::B` | トップレベルに代入した定数（`LIMIT = 10`） |
 | `x = (a, b = b, a)`（多重代入の値を使う） | 多重代入を1つの文にして、次の文で使う |
 | `first, *rest = xs` | `xs[0]` のような添字で1つずつ取り出す |
@@ -142,9 +141,13 @@ Spinel では nil のままなので、ローカル変数で受けるとよい�
 - 段階50 で Enumerator が入った。ブロックが要る組み込みのメソッドをブロックなしで呼ぶと Enumerator になり、`xs.each_with_index.map { |x, i| ... }`・
   `xs.map.with_index(1) { |x, i| ... }`・`xs.each_slice(2).to_a`・`4.times.map { |i| ... }`・`"abc".each_char.with_index { ... }` のように
   `map`・`to_a`・`with_index` などにつなげられる。`chunk`（`xs.chunk { |x| ... }.to_a`。`chunk_while` と同じく `.to_a` をつけた形だけ）と、
-  Integer と Float の混ざった配列の `min`・`max`・`sort` も入った。まだないのは、`next`・`peek`・`size` などの外部イテレータとしての使い方、
+  Integer と Float の混ざった配列の `min`・`max`・`sort` も入った。まだないのは、`size`、
   `Enumerator.new { |y| ... }`、`p` で Enumerator を出す形、`map` などの Enumerator にそのまま `each { ... }`・`each_with_index { ... }` を
   つなぐ形（`map.with_index { ... }` と書ける）、`chunk { ... }.each { ... }`（`.to_a.each { ... }` と書ける）、`step` の Enumerator
+- 段階51 で外部イテレータの `next`・`peek`・`rewind` と、ブロックつきの `loop do ... end` が入った。`loop` は StopIteration で止まるので、
+  `a = xs.each` から `loop do ... a.next ... end` で1つずつ取り出せる（例: `tests/programs/enumerator_next.rb` の2つの並びのマージ）。
+  まだないのは、Hash の Enumerator と配列の `each_slice`・`each_cons` の Enumerator の `next`、`x = loop do ... end` のように値を使う `loop` が
+  StopIteration で終わる形（値は StopIteration#result。`break v` で返す形は書ける）、`e.result`、ブロックなしの `loop`
 - 段階39 で例外が入った。まだないのは、引数なしの `raise`（`rescue` の `else` と `retry` は段階41 で入った）・
   `e.class`・`e.inspect`・`p e`・`e.backtrace`、Spinel モードで整数のあふれ（RangeError）を `rescue` する形（意味論の対象外）
 - 段階49 で `format`・`sprintf`・`printf`・`String#%`・`print` が入った。まだないのは、`%e`・`%g`・`%c`・`%p`・`#` フラグ・`*` の幅・`%<name>d`・`%{name}`・`1$`、
