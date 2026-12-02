@@ -14,7 +14,7 @@
 | ライン | 中身 | 状態 |
 | --- | --- | --- |
 | L0 | Integer・Float・ASCII の String・Array・Hash・Range・ブロック・Proc・継承なしのクラス・return・よく使う組み込み（段階0〜36） | 到達 |
-| L1 | Symbol・定数・多重代入（段階38 で入った）・`raise` / `rescue`・`is_a?`・既定引数（段階39 で入った）・継承・組み込みクラスを開いてメソッドを足す形（段階40 で入った）・`rescue` の `else`・`retry`・Struct（段階41 で入った）・Data・module の include（段階42 で入った）・module の関数 `def self.f`・`M::K`・`include Comparable`・組み込みの `<=>`（段階43 で入った。`Enumerable` の include はまだ） | 進行中 |
+| L1 | Symbol・定数・多重代入（段階38 で入った）・`raise` / `rescue`・`is_a?`・既定引数（段階39 で入った）・継承・組み込みクラスを開いてメソッドを足す形（段階40 で入った）・`rescue` の `else`・`retry`・Struct（段階41 で入った）・Data・module の include（段階42 で入った）・module の関数 `def self.f`・`M::K`・`include Comparable`・組み込みの `<=>`（段階43 で入った）・`include Enumerable`（段階44 で入った） | 進行中 |
 | L2 | ビット演算・バイナリの String・`bytes` / `pack`・変更できる String | その次 |
 | L3 | 入出力・正規表現・スレッド・メタプログラミング | 意味論に入れない（入れないものは CLAUDE.md と拡張計画のとおり） |
 
@@ -53,7 +53,7 @@ Claude Doc「証明する価値のある Ruby の土台（裏とり）」にあ�
 
 | 題材 | 出どころ | 証明したい性質 | 難しさ |
 | --- | --- | --- | --- |
-| Enumerable | Spinel `builtins/enumerable.rb`（26 個のうち 6〜8 個、受け手は Array から） | tally は各要素の個数、partition は `(filter p, filter ¬p)`、min_by は最初の最小、any?・all?・find は List の関数、inject は foldl | 1個あたり低〜中 |
+| Enumerable | Spinel `builtins/enumerable.rb`（26 個のうち 6〜8 個、受け手は Array から） | tally は各要素の個数、partition は `(filter p, filter ¬p)`、min_by は最初の最小、any?・all?・find は List の関数、inject は foldl | 1個あたり低〜中。段階44 で、`each` の高階の仕様 `EachYields` から `sum`・`count`・`max` を出す一般の補題と、3つの点のスコアカードの例（`Specs/ScoreCard.lean`）は**済み** |
 | Comparable | Spinel `builtins/comparable.rb` | lo ≤ hi なら `clamp` は `min(max(x, lo), hi)`、lo > hi なら ArgumentError。`between?` は `lo ≤ x ≤ hi` | Integer は低、Float は中。段階43 で、`<=>` が整数を返すクラスの一般の補題 `clamp_call`・`between_call` と、Integer の金額で比べる例（`Specs/MoneyClamp.lean`）は**済み** |
 
 ### L1 を越えたら

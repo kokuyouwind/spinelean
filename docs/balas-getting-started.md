@@ -116,8 +116,12 @@ Spinel では nil のままなので、ローカル変数で受けるとよい�
   `P.new(x: 1, y: 2)`・`==`・`to_h`・`with(y: 3)`・表示）、`module M`（インスタンスメソッドの `def` だけ）とクラス・Struct・Data の本体の
   `include M`・`is_a?(M)` が入った。段階43 で module の関数（`def self.f` と `M.f(...)`）・module の本体の定数と `M::K`・`include Comparable`
   （`def <=>` を書くと `<`・`<=`・`>`・`>=`・`==`・`between?`・`clamp(lo, hi)` が使える）・組み込みの `<=>` が入った。
-  まだないのは、`keyword_init:`、Struct・Data の継承、メンバーの順でない `P.new(y: 2, x: 1)`、`Enumerable` の include、
-  Comparable を include したクラスの継承・Struct や Data への include・`clamp(range)`、自前のクラスの開き直し
+  段階44 で `include Enumerable` が入った（引数のない `def each` を書くと、`to_a`・`map`・`select`・`reject`・`filter_map`・`partition`・
+  `take_while`・`find`・`find_index`・`include?`・`count`・`sum`・`min`・`max`・`sort`・`inject`・`each_with_index`・`each_with_object`・
+  `first`・`take`・`any?`・`all?`・`none?` などが使える。`each` は `yield` に値を1つだけ渡す。2つ渡したいときは `yield [a, b]`）。
+  まだないのは、`keyword_init:`、Struct・Data の継承、メンバーの順でない `P.new(y: 2, x: 1)`、
+  Comparable・Enumerable を include したクラスの継承・Struct や Data への include・`clamp(range)`、Enumerable の `sort_by`・`min_by`・
+  `group_by`・`tally`・`zip`・`each_slice` など、Float を足す `sum`、自前のクラスの開き直し
 - 段階39 で例外が入った。まだないのは、引数なしの `raise`（`rescue` の `else` と `retry` は段階41 で入った）・
   `e.class`・`e.inspect`・`p e`・`e.backtrace`、Spinel モードで整数のあふれ（RangeError）を `rescue` する形（意味論の対象外）
 - `format`・`print`、`step` / `each_with_object`・Range の `each_slice` などのブロックつきのメソッド

@@ -36,3 +36,4 @@ import SpinelSem.RetryLemmas
 import SpinelSem.StructLemmas
 import SpinelSem.DataLemmas
 import SpinelSem.ComparableLemmas
+import SpinelSem.EnumerableLemmas

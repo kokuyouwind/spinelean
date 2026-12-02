@@ -182,8 +182,19 @@ module BalasHints
       ["モジュールの本体に書けるのは、`&blk` を使わない `def`・`def self.f` と定数の代入だけです（モジュールの中の `include` もまだありません）", nil]
     when /\A(\S+)\.new on a module\z/
       ["`#{$1}` はモジュールなので `new` できません", "クラスに `include #{$1}` して、そのクラスの `new` を使ってください"]
-    when /\Ainclude (\S+) \(only Comparable, or a module defined earlier in this file\)\z/
-      ["`include #{$1}` は、`Comparable` と、このファイルでそれより前に定義したモジュールだけ書けます", "モジュールの定義をクラスより前に書いてください"]
+    when /\Ainclude (\S+) \(only Comparable, Enumerable, or a module defined earlier in this file\)\z/
+      ["`include #{$1}` は、`Comparable`・`Enumerable` と、このファイルでそれより前に定義したモジュールだけ書けます", "モジュールの定義をクラスより前に書いてください"]
+    # 段階44（docs/decisions/2026-12-02-enumerable.md）で include Enumerable が入った
+    when /\Ainclude Enumerable in a class with a superclass\z/, /\Asuperclass (\S+) includes Enumerable\z/
+      ["`include Enumerable` するクラスの継承（する側もされる側も）はまだありません", nil]
+    when /\Ainclude Enumerable without def each\z/
+      ["`include Enumerable` するクラスには `def each` が要ります", "要素を1つずつ `yield` する `each` を書いてください"]
+    when /\Aeach with parameters in a class that includes Enumerable\z/
+      ["`include Enumerable` するクラスの `each` は引数をとれません", "引数は `initialize` で受け取ってインスタンス変数に入れてください"]
+    when /\Ayield with two or more values in each of a class that includes Enumerable/
+      ["`include Enumerable` するクラスの `each` では、`yield` に値を2つ以上渡せません", "`yield [a, b]` のように配列1つにまとめてください（ブロックの `|a, b|` で分けて受け取れます）"]
+    when /\Ainclude Enumerable in (Struct|Data)/
+      ["#{$1} のクラスに `include Enumerable` する形はまだありません", "ふつうのクラスにしてください"]
     when /\Ainclude without a single module name\z/, /\Aincluding the same module twice\z/
       ["`include` は、モジュールの名前を1つ書いた形を、モジュールごとに1回だけ書けます", nil]
     when /\Amodule (\S+) defines (\S+), a member of (Struct|Data) (\S+)\z/

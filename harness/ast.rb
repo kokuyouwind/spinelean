@@ -28,6 +28,10 @@ module SpinelAst
   # 段階43（docs/decisions/2026-12-02-module-comparable.md）: Comparable が定義する比較の演算子と、レシーバつきで呼ぶメソッド
   CMP_OPS = %w[< <= > >= == !=].freeze
   COMPARABLE_METHODS = %w[between? clamp].freeze
+  # 段階44（docs/decisions/2026-12-02-enumerable.md）: Enumerable を include したクラスに意味論が写すメソッド（enumerableMethods）
+  ENUMERABLE_METHODS = %w[to_a entries map collect select filter find_all reject filter_map partition take_while find detect
+                          find_index include? member? count sum min max sort inject reduce each_with_index each_with_object
+                          first take any? all? none?].freeze
   # ブロックつきで読む組み込みメソッド（段階4。docs/decisions/2026-11-30-heap-array-block.md。each_pair は段階17、
   # select filter reject sum は段階18、count inject reduce は段階19、each_with_index は段階20、
   # upto downto each_char each_slice は段階35）
@@ -410,6 +414,17 @@ module SpinelAst
     if parent && @class_nodes[parent] && body_includes(class_body(@class_nodes[parent])).include?("Comparable")
       raise Unsupported, "superclass #{parent} includes Comparable (#{loc(node)})"
     end
+    if incs.include?("Enumerable")
+      # 段階44: Enumerable を include するクラスは、継承せず、本体か include したモジュールで引数のない each を定義する
+      raise Unsupported, "include Enumerable in a class with a superclass (#{loc(node)})" if parent
+      own = body_nodes.select { |n| n.is_a?(Prism::DefNode) && n.name == :each && n.receiver.nil? }
+      defs = own.empty? ? incs.filter_map { |m| @module_defs[m] && class_body(@module_defs[m]).find { |d| d.is_a?(Prism::DefNode) && d.name == :each && d.receiver.nil? } } : own
+      raise Unsupported, "include Enumerable without def each (#{loc(node)})" if defs.empty?
+      defs.each { |d| enum_each_check(d) }
+    end
+    if parent && @class_nodes[parent] && body_includes(class_body(@class_nodes[parent])).include?("Enumerable")
+      raise Unsupported, "superclass #{parent} includes Enumerable (#{loc(node)})"
+    end
     h = { t: "class", name:, members: }
     h[:parent] = parent if parent
     h[:includes] = incs unless incs.empty?
@@ -417,6 +432,26 @@ module SpinelAst
   end
 
   # --- module と include（段階42。docs/decisions/2026-12-02-data-module.md） ---
+
+  # 段階44: Enumerable が呼ぶ each は、引数と &blk をとらず、yield に値を2つ以上渡さない
+  # （CRuby の Enumerable は、each が yield に渡した値の並びを、メソッドごとに配列にまとめたりまとめなかったりする）
+  def enum_each_check(d)
+    unless d.parameters.nil?
+      raise Unsupported, "each with parameters in a class that includes Enumerable (#{loc(d)})"
+    end
+    multi = find_nodes(d.body) { |n| n.is_a?(Prism::YieldNode) && (n.arguments&.arguments || []).size > 1 }
+    unless multi.empty?
+      raise Unsupported, "yield with two or more values in each of a class that includes Enumerable (yield one array instead) (#{loc(multi.first)})"
+    end
+  end
+
+  # ノード以下で条件に合うものを集める
+  def find_nodes(node, acc = [], &pred)
+    return acc if node.nil?
+    acc << node if pred.call(node)
+    node.compact_child_nodes.each { |c| find_nodes(c, acc, &pred) }
+    acc
+  end
 
   # `include M` の文か（レシーバなし）
   def include_call?(n)
@@ -434,6 +469,7 @@ module SpinelAst
   # モジュール `m` の本体の def の名前
   def module_method_names(m)
     return COMPARABLE_METHODS if m == "Comparable"
+    return ENUMERABLE_METHODS if m == "Enumerable"
     node = @module_defs[m]
     return [] unless node
     class_body(node).grep(Prism::DefNode).reject(&:receiver).map { |d| d.name.to_s }
@@ -461,8 +497,8 @@ module SpinelAst
         raise Unsupported, "include without a single module name (#{loc(n)})"
       end
       m = args[0].name.to_s
-      unless @defined_modules.include?(m) || m == "Comparable"
-        raise Unsupported, "include #{m} (only Comparable, or a module defined earlier in this file) (#{loc(n)})"
+      unless @defined_modules.include?(m) || m == "Comparable" || m == "Enumerable"
+        raise Unsupported, "include #{m} (only Comparable, Enumerable, or a module defined earlier in this file) (#{loc(n)})"
       end
       m
     end
@@ -653,6 +689,7 @@ module SpinelAst
     # 段階42: 本体の `include M`。モジュールのメソッドはメンバーの読み書きと同じ名前を持たない
     incs = guard_list { read_includes(defs) }
     raise Unsupported, "include Comparable in #{record_label(call)} (#{loc(node)})" if incs.include?("Comparable")
+    raise Unsupported, "include Enumerable in #{record_label(call)} (#{loc(node)})" if incs.include?("Enumerable")
     incs.each do |m|
       clash = module_method_names(m) & (xs + xs.map { |x| "#{x}=" })
       raise Unsupported, "module #{m} defines #{clash.first}, a member of #{kind} #{name} (#{loc(node)})" unless clash.empty?
