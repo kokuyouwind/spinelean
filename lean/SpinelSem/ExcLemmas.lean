@@ -16,7 +16,7 @@ theorem isAM_run (cls : String) (v : Value) : isAM cls v c st = (.ok (.bool (isA
 
 /-- 組み込みのクラスへの `is_a?` はヒープ（継承の印）によらない（段階40）。 -/
 @[simp] theorem isAVH_reserved (h : Heap) (v : Value) {cls : String} (hc : reservedClassNames.contains cls = true)
-    (hs : (cls = "Struct" || cls = "Enumerable" || cls = "Data") = false := by decide) :
+    (hs : (cls = "Struct" || cls = "Enumerable" || cls = "Data" || cls = "Comparable") = false := by decide) :
     isAVH h v cls = isAV v cls := by
   simp only [isAVH, hc, hs, Bool.not_false, Bool.and_self, ite_true]
 

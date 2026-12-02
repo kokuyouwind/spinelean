@@ -231,7 +231,7 @@ theorem triangle_call (ms : Methods) (hms : ms.find? "triangle" = some EnumStats
   rw [EnumStats.Code.«triangle_eq»]
   have hp : EnumStats.«triangle».params = ["n"] := rfl
   simp only [EnumStats.Code.«triangle», hp, RubyM.bind_run, var_run, List.zip_cons_cons, List.zip_nil_left,
-    Env.lookup_cons, ite_true, bindO_ok, lit_run hc1, rangeM_run, dispatch_range]
+    Env.lookup_cons, ite_true, bindO_ok, lit_run hc1, rangeM_run, dispatch_range (f := "sum") (hf := by simp)]
   simp only [evalSend, rangeSumE_one c.mode n hm, liftE]
 
 end SpinelSem.Specs.EnumStats

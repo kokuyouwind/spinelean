@@ -211,6 +211,11 @@ inductive Expr where
   /-- `retry`（段階41）: いちばん内側の `rescue` の節を囲む `begin`（`rescueEx`）を、本体からやり直す。
   `harness/ast.rb` は `rescue` の節の中（ブロック・proc・メソッドの定義の中を除く）にだけこの形を作る -/
   | retry : Expr
+  /-- 比較の演算子 `a < b`・`a <= b`・`a > b`・`a >= b`・`a == b`・`a != b` を、Ruby と同じく左辺のメソッドの呼び出しとして
+  評価する形（段階43。docs/decisions/2026-12-02-module-comparable.md）。左辺が Comparable を include したクラスのオブジェクトなら
+  そのクラスの `C#<` などを呼び、ほかは `binop` と同じ（`binopD`）。`harness/ast.rb` は、Comparable を include するクラスがある
+  プログラムの比較の演算子をすべてこの形に読む（ないプログラムでは `binop` と同じ値になる） -/
+  | opCall : BinOp → Expr → Expr → Expr
   deriving Repr, Inhabited
 
 /-- トップレベルで定義するメソッド。 -/
@@ -257,6 +262,9 @@ structure ClassDef where
   isModule : Bool := false
   /-- 本体に書いた `include M`（段階42）。書いた順 -/
   includes : List String := []
+  /-- モジュールの関数 `def self.f`（段階43。docs/decisions/2026-12-02-module-comparable.md）。`isModule` のときだけ。
+  メソッド表に `M.f` の名前で入り、`M.f(args)` はレシーバなしの呼び出し `call "M.f" args` と同じ -/
+  smethods : List MethodDef := []
   deriving Repr, Inhabited
 
 /-- トップレベルの文。Ruby と同じく、`def` は実行された時点でメソッド表に入る。 -/

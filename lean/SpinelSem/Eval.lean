@@ -878,6 +878,46 @@ def arrJoin (xs : List Value) (sep : String) : Except Error Value :=
   if xs.any Value.isObj then .error (.outOfModel "Array#join of an array with an object element")
   else .ok (.str (sep.intercalate (xs.map Value.toS)))
 
+/-- 文字の並びを辞書順で比べる（段階43。String#<=>。BalasRuby の文字列は ASCII なのでバイトの順と同じ）。 -/
+def charsCmp : List Char → List Char → Int
+  | [], [] => 0
+  | [], _ :: _ => -1
+  | _ :: _, [] => 1
+  | a :: as, b :: bs => if a.toNat < b.toNat then -1 else if b.toNat < a.toNat then 1 else charsCmp as bs
+
+/-- 数どうしの `v <=> w`（段階43）: `<`・`>`・`==` で決める（NaN との比較はどれも false なので nil）。 -/
+def numCmp (mode : IntMode) (v w : Value) : Except Error Value := do
+  let lt ← evalBinOp mode .lt v w
+  let gt ← evalBinOp mode .gt v w
+  let eq ← evalBinOp mode .eq v w
+  if lt.truthy then pure (.int (-1)) else if gt.truthy then pure (.int 1) else if eq.truthy then pure (.int 0) else pure .nil
+
+/-- 組み込みの値の `v <=> w`（段階43。docs/decisions/2026-12-02-module-comparable.md）。
+- Integer・Float: 相手が数なら -1・0・1（NaN なら nil）。Integer は相手が数でなければ nil（BalasRuby のクラスは `coerce` を定義できない）。
+  Float の相手が数でないときは、無限大で相手の `infinite?` を呼ぶ場合があるので意味論の対象外
+- String: 相手が String なら辞書順。相手がオブジェクトなら CRuby は相手の `<=>` を呼んで符号を反転するので意味論の対象外、ほかは nil
+- Symbol: 相手が Symbol なら名前の辞書順、ほかは nil
+- nil・true・false: 同じ値なら 0、ほかは nil（`Object#<=>`） -/
+def spaceship (mode : IntMode) (v w : Value) : Except Error Value :=
+  match v, w with
+  | .int _, .int _ | .int _, .float _ | .float _, .int _ | .float _, .float _ => numCmp mode v w
+  | .int _, _ => .ok .nil
+  | .float _, _ => .error (.outOfModel "Float#<=> with a non-numeric argument")
+  | .str a, .str b => .ok (.int (charsCmp a.toList b.toList))
+  | .str _, .obj _ _ | .str _, .ref _ _ => .error (.outOfModel "String#<=> with an object (CRuby calls the other's <=>)")
+  | .str _, _ => .ok .nil
+  | .sym a, .sym b => .ok (.int (charsCmp a.toList b.toList))
+  | .sym _, _ => .ok .nil
+  | .nil, .nil => .ok (.int 0)
+  | .bool a, .bool b => .ok (if a = b then .int 0 else .nil)
+  | .nil, _ | .bool _, _ => .ok .nil
+  | v, _ => .error (.outOfModel s!"{v.className}#<=> is not in the semantics")
+
+/-- 組み込みの値への `v.<=>(args)`（段階43）。引数は1つ。 -/
+def spaceshipL (mode : IntMode) (v : Value) : List Value → Except Error Value
+  | [w] => spaceship mode v w
+  | vs => .error (.exc "ArgumentError" s!"wrong number of arguments (given {vs.length}, expected 1)")
+
 /-- レシーバつきの組み込みメソッド（段階2。段階6で Float のものを足した）。これ以外の組（`nil.to_s`、`String#*`、`s[i, n]` など）は
 Ruby では定義されていても意味論の対象外にする（推測で埋めない。docs/decisions/2026-11-30-string.md）。 -/
 def evalSend (mode : IntMode) : Value → String → List Value → Except Error Value
@@ -1091,6 +1131,8 @@ def missingMethod (mode : IntMode) (f : String) : Error :=
     | .cruby => .exc "NameError" s!"uninitialized constant ({f})"
     | .spinel => .outOfModel s!"{f} before the class is defined (Spinel resolves classes at compile time)"
   else if f.contains '#' then .outOfModel s!"method {f} is not defined (methods of Object are not in the semantics)"
+  -- 段階43: モジュールの関数 `M.f`（モジュールを定義する前の呼び出し。CRuby は NameError）
+  else if f.contains '.' then .outOfModel s!"module function {f} before the module is defined"
   else .exc "NoMethodError" s!"undefined method '{f}' for main"
 
 /-- Data の new の引数の数の誤りの印（段階42。`MethodDef.arityMsg` に置く。Ruby のメッセージにはならない文字列）。 -/
@@ -1214,7 +1256,7 @@ def classAncestorsH (heap : Heap) (c : String) : List String := ancestorsH heap 
 `isAV` と同じ（ファイルで定義したクラスは組み込みのクラスを継承できないので、祖先に入る組み込みのクラスは
 `Object`・`Kernel`・`BasicObject` だけで、それは `isAV` でも入っている）。 -/
 def isAVH (heap : Heap) (v : Value) (c : String) : Bool :=
-  if reservedClassNames.contains c && !(c = "Struct" || c = "Enumerable" || c = "Data") then isAV v c
+  if reservedClassNames.contains c && !(c = "Struct" || c = "Enumerable" || c = "Data" || c = "Comparable") then isAV v c
   else (classAncestorsH heap v.className).contains c
 
 /-- クラス `c` が例外クラスか（組み込みの例外クラスか、それを継承したクラス）。 -/
@@ -1346,6 +1388,41 @@ def binopO (mode : IntMode) (op : BinOp) (v w : Value) (st : St) : Outcome Value
       else liftE st (evalBinOp mode op (.ref c a) (.ref d b))
     | w => liftE st (evalBinOp mode op (.ref c a) w)
   | v => liftE st (evalBinOp mode op v w)
+
+/-- Comparable が定義する比較の演算子のメソッド名（段階43）。`!=` は Ruby では BasicObject#!=（`!(a == b)`）だが、
+Comparable を include したクラスでは `==` が Comparable#== になるので、同じ形のメソッドを Comparable の側に置く。 -/
+def BinOp.cmpName? : BinOp → Option String
+  | .lt => some "<" | .le => some "<=" | .gt => some ">" | .ge => some ">="
+  | .eq => some "==" | .ne => some "!="
+  | _ => none
+
+/-- クラス `c` が Comparable を include したか（段階43。印 `HeapObj.incl` を見る）。 -/
+def cmpClassH (h : Heap) (c : String) : Bool := (includedH h c).contains "Comparable"
+
+/-- 二項演算の呼び出し（段階43。docs/decisions/2026-12-02-module-comparable.md）。
+- 左辺が Comparable を include したクラスのオブジェクトで、演算子が比較（`< <= > >= == !=`）なら、そのクラスのメソッド
+  `C#<` などを呼ぶ（`inv`）。ただし `a == a`（同じオブジェクト）は Comparable#== と同じく `<=>` を呼ばずに true
+- 左辺が Integer・Float で右辺が Comparable のオブジェクトの `==`・`!=` は、CRuby の `Integer#==`（`num_equal`）と同じく
+  右辺の `==` を左右を入れ替えて呼ぶ（`!=` は `!(a == b)`）
+- ほかは `binopO` -/
+def binopD (mode : IntMode) (inv : String → List Value → St → Outcome Value) (op : BinOp) (v w : Value) (st : St) :
+    Outcome Value :=
+  match v with
+  | .ref c a =>
+    match op.cmpName? with
+    | some f =>
+      if cmpClassH st.heap c then
+        match op, w with
+        | .eq, .ref _ b => if a = b then (.ok (.bool true), st) else inv (methodKey c f) [v, w] st
+        | _, _ => inv (methodKey c f) [v, w] st
+      else binopO mode op v w st
+    | none => binopO mode op v w st
+  | .int _ | .float _ =>
+    match op, w with
+    | .eq, .ref d _ => if cmpClassH st.heap d then inv (methodKey d "==") [w, v] st else binopO mode op v w st
+    | .ne, .ref d _ => if cmpClassH st.heap d then inv (methodKey d "!=") [w, v] st else binopO mode op v w st
+    | _, _ => binopO mode op v w st
+  | _ => binopO mode op v w st
 
 /-- 番地 `a` の中身を置き換える。 -/
 def St.setHeap (st : St) (a : Nat) (o : HeapObj) : St := { st with heap := st.heap.set a o }
@@ -1852,7 +1929,7 @@ mutual
 def Expr.hasRet : Expr → Bool
   | .int _ | .bool _ | .nil | .var _ | .str _ | .self | .ivar _ | .float _ _ | .blockGiven | .cvar _ | .sym _ | .const _ => false
   | .assign _ e | .neg e | .ivarSet _ e | .next e | .brk e | .cassign _ e | .notOp e | .constSet _ e => e.hasRet
-  | .binop _ a b | .seq a b | .whileLoop a b | .doWhile a b | .andOp a b | .orOp a b | .range a b _ => a.hasRet || b.hasRet
+  | .binop _ a b | .opCall _ a b | .seq a b | .whileLoop a b | .doWhile a b | .andOp a b | .orOp a b | .range a b _ => a.hasRet || b.hasRet
   | .ite c t e => c.hasRet || t.hasRet || e.hasRet
   | .call _ args | .puts args | .interp args | .new _ args | .arr args | .yield args | .hash args | .pOut args
   | .masgn _ args => Expr.hasRetList args
@@ -1881,7 +1958,7 @@ mutual
 def Expr.hasProcRet : Expr → Bool
   | .int _ | .bool _ | .nil | .var _ | .str _ | .self | .ivar _ | .float _ _ | .blockGiven | .cvar _ | .sym _ | .const _ => false
   | .assign _ e | .neg e | .ivarSet _ e | .next e | .brk e | .cassign _ e | .notOp e | .ret e | .constSet _ e => e.hasProcRet
-  | .binop _ a b | .seq a b | .whileLoop a b | .doWhile a b | .andOp a b | .orOp a b | .range a b _ =>
+  | .binop _ a b | .opCall _ a b | .seq a b | .whileLoop a b | .doWhile a b | .andOp a b | .orOp a b | .range a b _ =>
     a.hasProcRet || b.hasProcRet
   | .ite c t e => c.hasProcRet || t.hasProcRet || e.hasProcRet
   | .call _ args | .puts args | .interp args | .new _ args | .arr args | .yield args | .hash args | .pOut args
@@ -2103,8 +2180,10 @@ def primSendO (mode : IntMode) (inv : String → List Value → St → Outcome V
   match v with
   | .int _ | .float _ | .str _ =>
     if isBuiltinMethod v.className f then liftE st (evalSend mode v f vs)
+    -- 段階43: 組み込みの `<=>`（開いたクラスでは定義させない）
+    else if f = "<=>" then liftE st (spaceshipL mode v vs)
     else inv (methodKey v.className f) (v :: vs) st
-  | _ => liftE st (evalSend mode v f vs)
+  | _ => if f = "<=>" then liftE st (spaceshipL mode v vs) else liftE st (evalSend mode v f vs)
 
 /-- レシーバつきの呼び出し `v.f(vs)`。値オブジェクトならクラスのインスタンスメソッド `C#f` を、
 レシーバを1つ目の引数にして呼ぶ（`inv`）。それ以外は組み込みのメソッド（`evalSend`）。 -/
@@ -2139,9 +2218,9 @@ def userTarget : Value → String → Option String
   | .ref c _, f =>
     if c = "Array" ∨ c = "Hash" ∨ c = "Proc" ∨ f = allocName ∨ f = "initialize" then none else some (methodKey c f)
   -- 段階40: 組み込みのクラスを開いて足したメソッド
-  | .int _, f => if isBuiltinMethod "Integer" f then none else some (methodKey "Integer" f)
-  | .float _, f => if isBuiltinMethod "Float" f then none else some (methodKey "Float" f)
-  | .str _, f => if f = "split" ∨ f = "chars" ∨ isBuiltinMethod "String" f then none else some (methodKey "String" f)
+  | .int _, f => if isBuiltinMethod "Integer" f ∨ f = "<=>" then none else some (methodKey "Integer" f)
+  | .float _, f => if isBuiltinMethod "Float" f ∨ f = "<=>" then none else some (methodKey "Float" f)
+  | .str _, f => if f = "split" ∨ f = "chars" ∨ isBuiltinMethod "String" f ∨ f = "<=>" then none else some (methodKey "String" f)
   | _, _ => none
 
 @[simp] theorem dispatchO_int (mode : IntMode) (inv : String → List Value → St → Outcome Value) (n : Int)
@@ -2150,19 +2229,21 @@ def userTarget : Value → String → Option String
   simp only [dispatchO, primSendO, Value.className, hb, ite_true]
 /-- 段階40: Integer を開いて足したメソッド。 -/
 theorem dispatchO_int_open (mode : IntMode) (inv : String → List Value → St → Outcome Value) (n : Int)
-    (f : String) (vs : List Value) (st : St) (hb : isBuiltinMethod "Integer" f = false) :
+    (f : String) (vs : List Value) (st : St) (hb : isBuiltinMethod "Integer" f = false) (hf : (f = "<=>") = False) :
     dispatchO mode inv (.int n) f vs st = inv (methodKey "Integer" f) (.int n :: vs) st := by
-  simp only [dispatchO, primSendO, Value.className, hb, Bool.false_eq_true, ite_false]
+  simp only [dispatchO, primSendO, Value.className, hb, hf, Bool.false_eq_true, ite_false]
 @[simp] theorem dispatchO_float (mode : IntMode) (inv : String → List Value → St → Outcome Value) (x : Float.Model)
     (f : String) (vs : List Value) (st : St) (hb : isBuiltinMethod "Float" f = true) :
     dispatchO mode inv (.float x) f vs st = liftE st (evalSend mode (.float x) f vs) := by
   simp only [dispatchO, primSendO, Value.className, hb, ite_true]
 @[simp] theorem dispatchO_bool (mode : IntMode) (inv : String → List Value → St → Outcome Value) (b : Bool)
-    (f : String) (vs : List Value) (st : St) :
-    dispatchO mode inv (.bool b) f vs st = liftE st (evalSend mode (.bool b) f vs) := rfl
+    (f : String) (vs : List Value) (st : St) (hf : (f = "<=>") = False) :
+    dispatchO mode inv (.bool b) f vs st = liftE st (evalSend mode (.bool b) f vs) := by
+  simp only [dispatchO, primSendO, hf, ite_false]
 @[simp] theorem dispatchO_nil (mode : IntMode) (inv : String → List Value → St → Outcome Value)
-    (f : String) (vs : List Value) (st : St) :
-    dispatchO mode inv .nil f vs st = liftE st (evalSend mode .nil f vs) := rfl
+    (f : String) (vs : List Value) (st : St) (hf : (f = "<=>") = False) :
+    dispatchO mode inv .nil f vs st = liftE st (evalSend mode .nil f vs) := by
+  simp only [dispatchO, primSendO, hf, ite_false]
 @[simp] theorem dispatchO_str (mode : IntMode) (inv : String → List Value → St → Outcome Value) (s : String)
     (f : String) (vs : List Value) (st : St) (h1 : (f = "split") = False) (h2 : (f = "chars") = False)
     (hb : isBuiltinMethod "String" f = true) :
@@ -2836,6 +2917,13 @@ def eval (mode : IntMode) (ms : Methods) : Nat → Expr → St → (blk : Option
       | (.ok vb, st2) => binopO mode op va vb st2
       | r => r
     | r => r
+  | fuel + 1, .opCall op a b, st, blk =>
+    match eval mode ms fuel a st blk with
+    | (.ok va, st1) =>
+      match eval mode ms fuel b st1 blk with
+      | (.ok vb, st2) => binopD mode (fun g ws s => invokeO mode ms (fun m s' => eval mode ms fuel m.body s' blk) g ws s) op va vb st2
+      | r => r
+    | r => r
   | fuel + 1, .ite c t e, st, blk =>
     match eval mode ms fuel c st blk with
     | (.ok vc, st1) => eval mode ms fuel (if vc.truthy then t else e) st1 blk
@@ -3058,7 +3146,8 @@ def ClassMember.ok : ClassMember → Bool
   | .reader x => isMethodName x && !(reservedMethodNames.contains x) && x != "initialize"
   | .writer x => isMethodName x && !(reservedMethodNames.contains x) && x != "initialize"
   | .defn m =>
-    isMethodName m.name && !(reservedMethodNames.contains m.name) &&
+    -- 段階43: `<=>` も定義できる（Comparable が呼ぶ）
+    (isMethodName m.name || m.name == "<=>") && !(reservedMethodNames.contains m.name) &&
       m.params.all (fun p => p != selfKey && p != ctorKey)
 
 /-- クラス `c` のメンバーを、メソッド表に入れるメソッドにする。
@@ -3084,7 +3173,7 @@ def Expr.hasIvarSet : Expr → Bool
   | .int _ | .bool _ | .nil | .var _ | .str _ | .self | .ivar _ | .float _ _ => false
   | .ivarSet _ _ => true
   | .assign _ e | .neg e => e.hasIvarSet
-  | .binop _ a b | .seq a b | .whileLoop a b | .doWhile a b => a.hasIvarSet || b.hasIvarSet
+  | .binop _ a b | .opCall _ a b | .seq a b | .whileLoop a b | .doWhile a b => a.hasIvarSet || b.hasIvarSet
   | .ite c t e => c.hasIvarSet || t.hasIvarSet || e.hasIvarSet
   | .call _ args | .puts args | .interp args | .new _ args | .arr args | .yield args | .hash args | .pOut args => Expr.hasIvarSetList args
   | .send r _ args => r.hasIvarSet || Expr.hasIvarSetList args
@@ -3128,7 +3217,7 @@ def excBased (ms : Methods) (p : String) : Bool := isExcClass p || (ms.find? (ex
 意味論の組み込みのメソッドの名前でもない、`&blk` を受け取らない、インスタンス変数に代入しない。 -/
 def ClassMember.openOk (c : String) : ClassMember → Bool
   | .defn m =>
-    ClassMember.ok (.defn m) && m.name != "initialize" && !(isBuiltinMethod c m.name) && m.blockParam.isNone &&
+    ClassMember.ok (.defn m) && m.name != "initialize" && m.name != "<=>" && !(isBuiltinMethod c m.name) && m.blockParam.isNone &&
       !m.body.hasIvarSet
   | _ => false
 
@@ -3147,12 +3236,30 @@ def ClassMember.moduleOk : ClassMember → Bool
       !(structGenNames.contains m.name) && m.name != "==" && m.name != "!="
   | _ => false
 
+/-- Comparable を include するクラスの条件（段階43。docs/decisions/2026-12-02-module-comparable.md）:
+Struct・Data でなく、継承せず、本体か include したモジュールで `<=>` を定義する（`Object#<=>` は意味論に入れていない）。
+Comparable を include したクラスを継承するのは `ClassDef.ok` が断る。 -/
+def ClassDef.comparableOk (ms : Methods) (cd : ClassDef) : Bool :=
+  cd.struct.isNone && cd.parent.isNone &&
+    (cd.members.any (fun m => match m with | .defn d => d.name == "<=>" | _ => false) ||
+      cd.includes.any (fun m => (ms.find? (methodKey m "<=>")).isSome))
+
+/-- Comparable を include したクラスの印（段階43）。メソッド表に `C#%comparable` を置く（`%` を含むので Ruby からは呼べない）。 -/
+def cmpMarker (c : String) : String := methodKey c "%comparable"
+
+/-- モジュールの関数 `def self.f` として書けるか（段階43）: BalasRuby のメソッド名で、`&blk` を取らず、インスタンス変数に代入しない。 -/
+def MethodDef.moduleFnOk (m : MethodDef) : Bool :=
+  isMethodName m.name && !(reservedMethodNames.contains m.name) && m.name != "initialize" && m.blockParam.isNone &&
+    !m.body.hasIvarSet && m.params.all (fun p => p != selfKey && p != ctorKey)
+
 /-- include の並びが意味論の扱える形か（段階42）: どれも前に定義したモジュールで、重ならない。Struct・Data のクラスに include するなら、
 モジュールのメソッドはメンバーの読み書きと同じ名前を持たない（Ruby では `C = Struct.new` と `class C < Struct.new` で
 どちらが先に見つかるかが変わるため）。 -/
 def ClassDef.includesOk (ms : Methods) (cd : ClassDef) : Bool :=
   cd.includes.eraseDups.length == cd.includes.length &&
-    cd.includes.all (fun m => (ms.find? (modMarker m)).isSome) &&
+    -- 段階43: 組み込みのモジュール Comparable も include できる（`ClassDef.comparableOk`）
+    cd.includes.all (fun m => m == "Comparable" || (ms.find? (modMarker m)).isSome) &&
+    (!(cd.includes.contains "Comparable") || cd.comparableOk ms) &&
     (match cd.struct with
      | some xs => cd.includes.all (fun m => xs.all (fun x =>
          (ms.find? (methodKey m x)).isNone && (ms.find? (methodKey m (x ++ "="))).isNone))
@@ -3175,7 +3282,7 @@ def ClassDef.structOk (cd : ClassDef) (xs : List String) : Bool :=
 def ClassDef.ok (ms : Methods) (cd : ClassDef) : Bool :=
   -- 段階40: 組み込みのクラスを開く形（何度開いてもよい）
   if openableClasses.contains cd.name then
-    cd.parent.isNone && cd.includes.isEmpty && !cd.isModule && cd.members.all (ClassMember.openOk cd.name) else
+    cd.parent.isNone && cd.includes.isEmpty && !cd.isModule && cd.smethods.isEmpty && cd.members.all (ClassMember.openOk cd.name) else
   isIdentChars cd.name.toList && (match cd.name.toList.head? with | some c => c.isUpper | none => false) &&
     !(reservedClassNames.contains cd.name) && (ms.find? (ctorName cd.name)).isNone &&
     (ms.find? (excMarker cd.name)).isNone && !(isExcClass cd.name) &&
@@ -3183,8 +3290,12 @@ def ClassDef.ok (ms : Methods) (cd : ClassDef) : Bool :=
     (ms.find? (modMarker cd.name)).isNone &&
     (if cd.isModule then
       -- 段階42: モジュールは `def` だけ（継承・include・Struct・Data にしない）
-      cd.parent.isNone && cd.includes.isEmpty && cd.struct.isNone && !cd.data && cd.members.all ClassMember.moduleOk
+      cd.parent.isNone && cd.includes.isEmpty && cd.struct.isNone && !cd.data && cd.members.all ClassMember.moduleOk &&
+        -- 段階43: モジュールの関数
+        cd.smethods.all MethodDef.moduleFnOk
     else
+    -- 段階43: モジュールの関数はモジュールだけ
+    cd.smethods.isEmpty &&
     cd.members.all ClassMember.ok && cd.includesOk ms && (!cd.data || cd.struct.isSome) &&
     -- 段階41: Struct のクラス
     (match cd.struct with | some xs => cd.structOk xs | none => true) &&
@@ -3194,7 +3305,8 @@ def ClassDef.ok (ms : Methods) (cd : ClassDef) : Bool :=
      | some p => if excBased ms p then cd.members.isEmpty else
         -- 段階41: Struct のクラス（initialize の引数の数の誤りのメッセージが Struct のもの）は継承しない
         match ms.find? (ctorName p) with
-        | some m => m.arityMsg.isNone
+        -- 段階43: Comparable を include したクラスは継承しない
+        | some m => m.arityMsg.isNone && (ms.find? (cmpMarker p)).isNone
         | none => false) &&
     -- 段階42: 例外クラスを継承したクラスには include しない
     (match cd.parent with
@@ -3224,6 +3336,94 @@ def ClassDef.toMethods (cd : ClassDef) : Methods :=
 /-- 意味論の対象外にする式（段階42）。`self.%oom` を呼ぶ（Ruby のメソッド名にならないので定義はなく、
 ヒープのオブジェクトの中では `missingMethod` が意味論の対象外にする）。`what` は説明のためだけの名前。 -/
 def outOfModelE (what : String) : Expr := .send .self ("%oom:" ++ what) []
+
+/-! ### Comparable（段階43。docs/decisions/2026-12-02-module-comparable.md）
+
+`include Comparable` を書いたクラス `C` には、CRuby の compar.c と同じ手順のメソッドを `C#<` などの名前で写す。
+`<=>` の結果 `c` は `%c` に入れ、nil なら ArgumentError（`rb_cmperr`）、そうでなければ `rb_cmpint` で符号にして比べる。 -/
+
+/-- Comparable のメソッドの中で `<=>` の結果を入れる変数と、引数の名前（Ruby のローカル変数の名前にならない）。 -/
+def cmpVar : String := "%c"
+def cmpA : String := "%a"
+def cmpB : String := "%b"
+
+/-- `rb_cmpint(c)`: Integer ならそのまま、そうでなければ `c > 0` なら 1、`c < 0` なら -1、どちらでもなければ 0
+（`c > 0`・`c < 0` は c のメソッドの呼び出し）。 -/
+def cmpIntE (c : Expr) : Expr :=
+  .ite (.isA c "Integer") c (.ite (.opCall .gt c (.int 0)) (.int 1) (.ite (.opCall .lt c (.int 0)) (.int (-1)) (.int 0)))
+
+/-- 値 `e` のクラスの名前（`rb_cmperr` のメッセージ用）。組み込みのクラスと、Comparable を include したクラス `own` の名前だけを作り、
+ほかのクラスのオブジェクトは意味論の対象外。 -/
+def cmpClassE (own : String) (e : Expr) : Expr :=
+  (["Integer", "Float", "String", "Symbol", "NilClass", "TrueClass", "FalseClass", "Array", "Hash", "Range", "Proc", own]).foldr
+    (fun k r => .ite (.isA e k) (.str k) r) (outOfModelE "comparison failure with an object of another class")
+
+/-- `rb_cmperr` の相手の書き方: 即値（fixnum の範囲の Integer・Symbol・nil・true・false）と Float は `inspect`、ほかはクラスの名前。 -/
+def cmpReprE (own : String) (e : Expr) : Expr :=
+  .ite (.isA e "Integer")
+    (.ite (.andOp (.binop .ge e (.int (-(2 ^ 62)))) (.binop .lt e (.int (2 ^ 62)))) (.send e "inspect" []) (.str "Integer"))
+    (.ite (.orOp (.isA e "Float") (.orOp (.isA e "Symbol") (.orOp (.isA e "NilClass") (.orOp (.isA e "TrueClass") (.isA e "FalseClass")))))
+      (.send e "inspect" []) (cmpClassE own e))
+
+/-- `x <=> y` を `%c` に入れ、nil なら ArgumentError「comparison of X with Y failed」（X は `xcls`）、そうでなければ `k`。 -/
+def cmpChkE (own : String) (x y xcls : Expr) (k : Expr) : Expr :=
+  .seq (.assign cmpVar (.send x "<=>" [y]))
+    (.ite (.isA (.var cmpVar) "NilClass")
+      (.raiseC "ArgumentError" (.interp [.str "comparison of ", xcls, .str " with ", cmpReprE own y, .str " failed"])) k)
+
+/-- `self <=> %a` の符号と 0 を `op` で比べる Comparable の演算子（`<`・`<=`・`>`・`>=`）。 -/
+def cmpOpMethod (c : String) (f : String) (op : BinOp) : MethodDef :=
+  { name := methodKey c f, params := [selfKey, cmpA],
+    body := cmpChkE c .self (.var cmpA) (.str c) (.binop op (cmpIntE (.var cmpVar)) (.int 0)) }
+
+/-- `clamp` の上側（`%b` が nil でなければ `self <=> %b` が正なら `%b`）。 -/
+def clampHiE (c : String) : Expr :=
+  .ite (.notOp (.isA (.var cmpB) "NilClass"))
+    (cmpChkE c .self (.var cmpB) (.str c) (.ite (.binop .gt (cmpIntE (.var cmpVar)) (.int 0)) (.var cmpB) .self)) .self
+
+/-- Comparable#==（段階43）。 -/
+def cmpEqMethod (c : String) : MethodDef :=
+  { name := methodKey c "==", params := [selfKey, cmpA],
+    body := .seq (.assign cmpVar (.send .self "<=>" [.var cmpA]))
+      (.ite (.isA (.var cmpVar) "NilClass") (.bool false) (.binop .eq (cmpIntE (.var cmpVar)) (.int 0))) }
+
+/-- Comparable#between?（段階43）。 -/
+def cmpBetweenMethod (c : String) : MethodDef :=
+  { name := methodKey c "between?", params := [selfKey, cmpA, cmpB],
+    body := cmpChkE c .self (.var cmpA) (.str c)
+      (.ite (.binop .lt (cmpIntE (.var cmpVar)) (.int 0)) (.bool false)
+        (cmpChkE c .self (.var cmpB) (.str c) (.notOp (.binop .gt (cmpIntE (.var cmpVar)) (.int 0))))) }
+
+/-- Comparable#clamp（段階43）。 -/
+def cmpClampMethod (c : String) : MethodDef :=
+  { name := methodKey c "clamp", params := [selfKey, cmpA, cmpB],
+    defaults := [outOfModelE "Comparable#clamp with a Range"],
+    body := .seq
+      (.ite (.andOp (.notOp (.isA (.var cmpA) "NilClass")) (.notOp (.isA (.var cmpB) "NilClass")))
+        (cmpChkE c (.var cmpA) (.var cmpB) (cmpClassE c (.var cmpA))
+          (.ite (.binop .gt (cmpIntE (.var cmpVar)) (.int 0))
+            (.raiseC "ArgumentError" (.str "min argument must be less than or equal to max argument")) .nil))
+        .nil)
+      (.ite (.notOp (.isA (.var cmpA) "NilClass"))
+        (cmpChkE c .self (.var cmpA) (.str c)
+          (.ite (.binop .eq (cmpIntE (.var cmpVar)) (.int 0)) .self
+            (.ite (.binop .lt (cmpIntE (.var cmpVar)) (.int 0)) (.var cmpA) (clampHiE c))))
+        (clampHiE c)) }
+
+/-- Comparable を include したクラス `c` に写すメソッド（段階43）:
+- `<`・`<=`・`>`・`>=`: `self <=> o` が nil なら ArgumentError、そうでなければ符号を 0 と比べる（`cmp_lt` など）
+- `==`: `self <=> o` が nil なら false、そうでなければ符号が 0 か（`cmp_equal`。同じオブジェクトなら `binopD` が先に true にする）
+- `!=`: `!(self == o)`（BasicObject#!=）
+- `between?(min, max)`: `self <=> min` の符号が負なら false、`self <=> max` の符号が正なら false、そうでなければ true（`cmp_between`）
+- `clamp(min, max)`: 両方 nil でなく `min <=> max` の符号が正なら ArgumentError。min が nil でなく `self <=> min` が 0 なら self、
+  負なら min。max が nil でなく `self <=> max` が正なら max。そうでなければ self（`cmp_clamp`）。引数1つ（Range）は意味論の対象外
+- 印 `C#%comparable`（継承させないため） -/
+def comparableMethods (c : String) : Methods :=
+  [cmpOpMethod c "<" .lt, cmpOpMethod c "<=" .le, cmpOpMethod c ">" .gt, cmpOpMethod c ">=" .ge,
+   cmpEqMethod c,
+   { name := methodKey c "!=", params := [selfKey, cmpA], body := .notOp (.opCall .eq .self (.var cmpA)) },
+   cmpBetweenMethod c, cmpClampMethod c,
+   { name := cmpMarker c, params := [], body := .nil }]
 
 /-- `Data#with` のキーワード引数を受け取る引数の名前（段階42）。 -/
 def withKw : String := "%kw"
@@ -3286,7 +3486,12 @@ def MethodDef.inheritTo (p c : String) (m : MethodDef) : Option MethodDef :=
 /-- include したモジュールのメソッドを、クラスのメソッド `C#m` の名前で写したもの（段階42）。後に include したモジュールが先
 （Ruby の祖先の順）。モジュールのメソッドは本体の `self` をクラスのオブジェクトにして動くので、写せばそのクラスのメソッドとして呼べる。 -/
 def ClassDef.inclMethods (cd : ClassDef) (ms : Methods) : Methods :=
-  cd.includes.reverse.flatMap (fun m => ms.filterMap (MethodDef.inheritTo m cd.name))
+  cd.includes.reverse.flatMap (fun m =>
+    -- 段階43: 組み込みのモジュール Comparable
+    if m = "Comparable" then comparableMethods cd.name else ms.filterMap (MethodDef.inheritTo m cd.name))
+
+/-- ヒープに置くクラスか（段階43: Comparable を include したクラスも、`==` が同一性を見るのでヒープに置く）。 -/
+def ClassDef.onHeap (cd : ClassDef) : Bool := cd.mutable || cd.includes.contains "Comparable"
 
 /-- 継承しない・Struct でないクラスに include したとき（段階42）: `toMethods` の本体のメソッドの直後にモジュールのメソッドを入れる。
 モジュールのメソッドはインスタンス変数に代入しない（`ClassMember.moduleOk`）ので、ヒープに置くかどうかは本体だけで決まる。 -/
@@ -3294,7 +3499,7 @@ def ClassDef.inclToMethods (cd : ClassDef) (ms : Methods) : Methods :=
   let own := cd.members.reverse.map (ClassMember.toMethod cd.name)
   let ctor := if cd.members.any ClassMember.isInit then [] else [{ name := ctorName cd.name, params := [ctorKey], body := .var ctorKey }]
   let all := own ++ cd.inclMethods ms ++ ctor
-  if cd.mutable then all.map (MethodDef.allocFirst cd.name) else all
+  if cd.onHeap then all.map (MethodDef.allocFirst cd.name) else all
 
 /-- クラスの定義を実行したときにメソッド表の先頭に足すメソッド（段階40）。継承しないクラスは `toMethods`。
 `class C < P` は、C で定義したメソッドの後に、P のメソッド（P が継承したものを含む）を `C#m` の名前で写したものを並べる
@@ -3303,7 +3508,10 @@ def ClassDef.inclToMethods (cd : ClassDef) (ms : Methods) : Methods :=
 例外クラスを継承したクラスは、印 `excMarker C` だけを足す。 -/
 def ClassDef.methodsIn (cd : ClassDef) (ms : Methods) : Methods :=
   -- 段階42: モジュールは、本体のメソッド `M#m` と印
-  if cd.isModule then cd.members.reverse.map (ClassMember.toMethod cd.name) ++ [{ name := modMarker cd.name, params := [], body := .nil }] else
+  -- 段階43: モジュールの関数 `M.f`
+  if cd.isModule then
+    cd.smethods.reverse.map (fun m => { m with name := cd.name ++ "." ++ m.name }) ++
+    cd.members.reverse.map (ClassMember.toMethod cd.name) ++ [{ name := modMarker cd.name, params := [], body := .nil }] else
   -- 段階41: Struct のクラスは、本体に書いたメソッドの後に `Struct.new` が作るメソッド
   -- 段階42: include したモジュールのメソッドは、本体のメソッドの後、Struct・Data が作るメソッドの前
   if let some xs := cd.struct then
@@ -3356,7 +3564,7 @@ mutual
 def Expr.hasWhile : Expr → Bool
   | .int _ | .bool _ | .nil | .var _ | .str _ | .self | .ivar _ | .float _ _ => false
   | .assign _ e | .neg e | .ivarSet _ e => e.hasWhile
-  | .binop _ a b | .seq a b => a.hasWhile || b.hasWhile
+  | .binop _ a b | .opCall _ a b | .seq a b => a.hasWhile || b.hasWhile
   | .ite c t e => c.hasWhile || t.hasWhile || e.hasWhile
   | .call _ args | .puts args | .interp args | .new _ args | .arr args | .yield args | .hash args | .pOut args => Expr.hasWhileList args
   | .send r _ args => r.hasWhile || Expr.hasWhileList args

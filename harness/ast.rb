@@ -24,7 +24,10 @@ module SpinelAst
   # 段階38 で to_sym を足した（docs/decisions/2026-12-02-symbol-const-masgn.md）
   SENDS = %w[length [] to_s to_i size []= push pop to_f floor ceil round call include? member? cover? === first last truncate
              empty? key? has_key? fetch delete keys values sum count min max sort inspect
-             << join reverse even? odd? zero? abs chr ord upcase downcase split chars to_sym message].freeze
+             << join reverse even? odd? zero? abs chr ord upcase downcase split chars to_sym message <=>].freeze
+  # 段階43（docs/decisions/2026-12-02-module-comparable.md）: Comparable が定義する比較の演算子と、レシーバつきで呼ぶメソッド
+  CMP_OPS = %w[< <= > >= == !=].freeze
+  COMPARABLE_METHODS = %w[between? clamp].freeze
   # ブロックつきで読む組み込みメソッド（段階4。docs/decisions/2026-11-30-heap-array-block.md。each_pair は段階17、
   # select filter reject sum は段階18、count inject reduce は段階19、each_with_index は段階20、
   # upto downto each_char each_slice は段階35）
@@ -158,6 +161,13 @@ module SpinelAst
       @class_nodes[n] ||= c
       @class_parents[n] = c.superclass.name.to_s if c.superclass.is_a?(Prism::ConstantReadNode)
     end
+    # 段階43: Comparable を include するクラスがあるか（あれば比較の演算子を op_call に読む）
+    @comparable = @class_nodes.values.any? do |c|
+      body_includes(class_body(c)).include?("Comparable")
+    rescue Unsupported
+      false
+    end
+    @comparable ||= @struct_defs.values.any? { |_, body| body_includes(body).include?("Comparable") }
     @defined_classes = []
     # `&blk` を受け取るメソッドの名前（段階8）。この名前にブロックを書いた呼び出しは、ブロックを Proc にして渡す
     @blk_methods = (stmts.grep(Prism::DefNode) + stmts.grep(Prism::ClassNode).flat_map { |c| class_body(c).grep(Prism::DefNode) })
@@ -181,7 +191,8 @@ module SpinelAst
     # いま読んでいる rescue の節で読んだ retry の数（段階41）
     @retry_ok = false
     @retry_hits = 0
-    stmts.map { |n| guard { top(n) } }
+    # 段階43: モジュールの定義は、クラスの文と、本体の定数の代入の文の並びになる
+    stmts.flat_map { |n| r = guard { top(n) }; r.is_a?(Array) ? r : [r] }
   end
 
   # 段階38: プログラムの中の定数への代入の名前
@@ -389,6 +400,16 @@ module SpinelAst
     members = body_nodes.reject { |n| include_call?(n) }.map do |n|
       guard { class_member(n, names, parent) }
     end.flatten
+    if incs.include?("Comparable")
+      # 段階43: Comparable を include するクラスは、継承せず、本体か include したモジュールで <=> を定義する
+      raise Unsupported, "include Comparable in a class with a superclass (#{loc(node)})" if parent
+      has_cmp = body_nodes.any? { |n| n.is_a?(Prism::DefNode) && n.name == :<=> } ||
+                incs.any? { |m| module_method_names(m).include?("<=>") }
+      raise Unsupported, "include Comparable without def <=> (#{loc(node)})" unless has_cmp
+    end
+    if parent && @class_nodes[parent] && body_includes(class_body(@class_nodes[parent])).include?("Comparable")
+      raise Unsupported, "superclass #{parent} includes Comparable (#{loc(node)})"
+    end
     h = { t: "class", name:, members: }
     h[:parent] = parent if parent
     h[:includes] = incs unless incs.empty?
@@ -412,9 +433,24 @@ module SpinelAst
 
   # モジュール `m` の本体の def の名前
   def module_method_names(m)
+    return COMPARABLE_METHODS if m == "Comparable"
     node = @module_defs[m]
     return [] unless node
-    class_body(node).grep(Prism::DefNode).map { |d| d.name.to_s }
+    class_body(node).grep(Prism::DefNode).reject(&:receiver).map { |d| d.name.to_s }
+  end
+
+  # 段階43: モジュール `m` の関数 `def self.f` の名前
+  def module_function_names(m)
+    node = @module_defs[m]
+    return [] unless node
+    class_body(node).grep(Prism::DefNode).select { |d| d.receiver.is_a?(Prism::SelfNode) }.map { |d| d.name.to_s }
+  end
+
+  # 段階43: モジュール `m` の本体で代入する定数の名前
+  def module_const_names(m)
+    node = @module_defs[m]
+    return [] unless node
+    class_body(node).grep(Prism::ConstantWriteNode).map { |c| c.name.to_s }
   end
 
   # 本体の `include M` を読む。M はこのファイルで前に定義したモジュールで、重ならない。引数は1つ、ブロックなし
@@ -425,7 +461,9 @@ module SpinelAst
         raise Unsupported, "include without a single module name (#{loc(n)})"
       end
       m = args[0].name.to_s
-      raise Unsupported, "include #{m} (only a module defined earlier in this file) (#{loc(n)})" unless @defined_modules.include?(m)
+      unless @defined_modules.include?(m) || m == "Comparable"
+        raise Unsupported, "include #{m} (only Comparable, or a module defined earlier in this file) (#{loc(n)})"
+      end
       m
     end
     raise Unsupported, "including the same module twice (#{loc(nodes.find { |n| include_call?(n) })})" unless incs.uniq.size == incs.size
@@ -480,27 +518,74 @@ module SpinelAst
     raise Unsupported, "module #{name} has the name of a class (#{loc(node)})" if @class_names.include?(name)
     @defined_modules << name
     names = module_self_names(name)
-    members = class_body(node).map do |n|
-      guard do
-        raise Unsupported, "include inside a module (#{loc(n)})" if include_call?(n)
-        raise Unsupported, "only def in a module body (#{loc(n)})" unless n.is_a?(Prism::DefNode)
-        raise Unsupported, "def self.#{n.name} in a module (module functions) (#{loc(n)})" if n.receiver
-        mname = n.name.to_s
-        raise Unsupported, "method name #{mname} (#{loc(n)})" unless METHOD_NAME.match?(mname)
-        if mname == "initialize" || GEN_NAMES.include?(mname) || %w[== !=].include?(mname)
-          raise Unsupported, "defining #{mname} in a module (#{loc(n)})"
-        end
-        raise Unsupported, "&block parameter in a module (#{loc(n)})" if n.parameters&.block
-        raise Unsupported, "instance variable assignment in a module (#{loc(n)})" if ivar_write_inside?(n)
-        @ctx = { members: names, init: false, parent: nil, mname:, node: n }
-        begin
-          def_json(n)
-        ensure
-          @ctx = nil
+    funcs = module_function_names(name)
+    members = []
+    smethods = []
+    consts = []
+    defined_funcs = []
+    @mod = name
+    begin
+      class_body(node).each do |n|
+        guard do
+          raise Unsupported, "include inside a module (#{loc(n)})" if include_call?(n)
+          # 段階43: 定数の代入 `K = e`（モジュールの定義の後に `M::K = e` として読む。e の中で呼べるのは、前に定義した関数だけ）
+          if n.is_a?(Prism::ConstantWriteNode)
+            kname = n.name.to_s
+            raise Unsupported, "#{record_label(n.value)} in a module (#{loc(n)})" if record_call?(n.value)
+            raise Unsupported, "constant #{kname} assigned twice in module #{name} (#{loc(n)})" if consts.any? { |c| c[:e][:name] == "#{name}::#{kname}" }
+            @ctx = { members: [], init: false, parent: nil, mname: nil, node: n, sfuncs: defined_funcs.dup, mod: name }
+            begin
+              v = with_flags(in_proc: true) { with_ret(false) { with_jump(nil) { expr(n.value) } } }
+            ensure
+              @ctx = nil
+            end
+            consts << { t: "expr", e: { t: "const_set", name: "#{name}::#{kname}", value: v } }
+            next
+          end
+          raise Unsupported, "only def and constant assignments in a module body (#{loc(n)})" unless n.is_a?(Prism::DefNode)
+          mname = n.name.to_s
+          raise Unsupported, "method name #{mname} (#{loc(n)})" unless METHOD_NAME.match?(mname)
+          raise Unsupported, "&block parameter in a module (#{loc(n)})" if n.parameters&.block
+          raise Unsupported, "instance variable assignment in a module (#{loc(n)})" if ivar_write_inside?(n)
+          if n.receiver
+            # 段階43: モジュールの関数 `def self.f`。本体の中でレシーバなしに呼ぶ名前は、モジュールの関数を先に探す
+            raise Unsupported, "def with receiver #{n.receiver.class} (#{loc(n)})" unless n.receiver.is_a?(Prism::SelfNode)
+            raise Unsupported, "defining self.#{mname} in a module (#{loc(n)})" if %w[initialize new].include?(mname)
+            raise Unsupported, "module function #{name}.#{mname} defined twice (#{loc(n)})" if defined_funcs.include?(mname)
+            raise Unsupported, "instance variable in a module function (#{loc(n)})" if ivar_inside?(n.body)
+            defined_funcs << mname
+            @ctx = { members: [], init: false, parent: nil, mname:, node: n, sfuncs: funcs, mod: name }
+            begin
+              smethods << def_json(n)
+            ensure
+              @ctx = nil
+            end
+            next
+          end
+          if mname == "initialize" || GEN_NAMES.include?(mname) || %w[== !=].include?(mname)
+            raise Unsupported, "defining #{mname} in a module (#{loc(n)})"
+          end
+          @ctx = { members: names, init: false, parent: nil, mname:, node: n, mod: name }
+          begin
+            members << def_json(n)
+          ensure
+            @ctx = nil
+          end
         end
       end
+    ensure
+      @mod = nil
     end
-    { t: "class", name:, members:, module: true }
+    h = { t: "class", name:, members:, module: true }
+    h[:smethods] = smethods unless smethods.empty?
+    [h] + consts
+  end
+
+  # インスタンス変数を読み書きする式を含むか（段階43: モジュールの関数の本体）
+  def ivar_inside?(node)
+    return false if node.nil?
+    return true if node.class.name.start_with?("Prism::InstanceVariable")
+    node.compact_child_nodes.any? { |c| ivar_inside?(c) }
   end
 
   def ivar_write_inside?(node)
@@ -567,6 +652,7 @@ module SpinelAst
     @defined_classes << name
     # 段階42: 本体の `include M`。モジュールのメソッドはメンバーの読み書きと同じ名前を持たない
     incs = guard_list { read_includes(defs) }
+    raise Unsupported, "include Comparable in #{record_label(call)} (#{loc(node)})" if incs.include?("Comparable")
     incs.each do |m|
       clash = module_method_names(m) & (xs + xs.map { |x| "#{x}=" })
       raise Unsupported, "module #{m} defines #{clash.first}, a member of #{kind} #{name} (#{loc(node)})" unless clash.empty?
@@ -667,7 +753,8 @@ module SpinelAst
     when Prism::DefNode
       raise Unsupported, "def with receiver (#{loc(n)})" if n.receiver
       mname = n.name.to_s
-      raise Unsupported, "method name #{mname} (#{loc(n)})" unless METHOD_NAME.match?(mname)
+      # 段階43: `def <=>(other)`（Comparable が呼ぶ）
+      raise Unsupported, "method name #{mname} (#{loc(n)})" unless METHOD_NAME.match?(mname) || mname == "<=>"
       @ctx = { members: names, init: mname == "initialize", parent:, mname:, node: n }
       begin
         def_json(n)
@@ -887,9 +974,19 @@ module SpinelAst
     when Prism::SymbolNode then { t: "sym", v: symbol_name(node) }
     when Prism::ConstantReadNode
       name = node.name.to_s
+      # 段階43: モジュールの本体の中では、モジュールの定数を先に探す（字句のスコープ）
+      return { t: "const", name: "#{@mod}::#{name}" } if @mod && module_const_names(@mod).include?(name)
       raise Unsupported, "class #{name} used as a value (#{loc(node)})" if @class_names.include?(name)
       raise Unsupported, "constant #{name} that is not assigned in this file (#{loc(node)})" unless @const_names.include?(name)
       { t: "const", name: }
+    # 段階43: モジュールの定数 `M::K`
+    when Prism::ConstantPathNode
+      par = node.parent
+      unless par.is_a?(Prism::ConstantReadNode) && @module_defs.key?(par.name.to_s) &&
+             module_const_names(par.name.to_s).include?(node.name.to_s)
+        raise Unsupported, "constant path #{node.slice} (only M::K for a constant K assigned in module M) (#{loc(node)})"
+      end
+      { t: "const", name: "#{par.name}::#{node.name}" }
     when Prism::ConstantWriteNode
       name = node.name.to_s
       raise Unsupported, "#{record_label(node.value)} outside a top-level constant assignment (#{loc(node)})" if record_call?(node.value)
@@ -1357,6 +1454,8 @@ module SpinelAst
       return { t: "puts", args: args } if name == "puts"
       # `p(a, ...)`（段階29）: inspect を1行ずつ出し、引数なしは nil、1つはその値、2つ以上は配列を返す
       return { t: "p", args: args } if name == "p"
+      # 段階43: モジュールの関数の本体（と本体の定数の式）では、モジュールの関数を先に探す
+      return { t: "call", name: "#{@ctx[:mod]}.#{name}", args: args } if @ctx && @ctx[:sfuncs]&.include?(name)
       # クラスの中で、そのクラスのメンバーをレシーバなしで呼ぶのは self.m（initialize の中では意味論の対象外になる）
       return { t: "send", recv: { t: "self" }, name: name, args: args } if @ctx && @ctx[:members].include?(name)
       # 段階40: 開いた組み込みのクラスの中で、組み込みのメソッドをレシーバなしで呼ぶ（`to_s + "x"` は `self.to_s + "x"`）
@@ -1373,6 +1472,16 @@ module SpinelAst
       return { t: "call", name: name, args: args }
     end
 
+    # 段階43: モジュールの関数の本体の中の `self.g(...)`
+    if node.receiver.is_a?(Prism::SelfNode) && @ctx && @ctx[:sfuncs]
+      raise Unsupported, "self.#{name} in a module function (only a module function) (#{loc(node)})" unless @ctx[:sfuncs].include?(name)
+      return { t: "call", name: "#{@ctx[:mod]}.#{name}", args: args }
+    end
+    # 段階43: モジュールの関数の呼び出し `M.f(args)`
+    if node.receiver.is_a?(Prism::ConstantReadNode) && @module_defs.key?(node.receiver.name.to_s) &&
+       module_function_names(node.receiver.name.to_s).include?(name)
+      return { t: "call", name: "#{node.receiver.name}.#{name}", args: args }
+    end
     if class_receiver?(node.receiver)
       if node.receiver.name == :Data && name == "define"
         raise Unsupported, "Data.define outside a top-level constant or a class definition (#{loc(node)})"
@@ -1394,7 +1503,8 @@ module SpinelAst
       return { t: "not", arg: recv }
     end
     if BINOPS.include?(name) && args.size == 1
-      { t: "binop", op: name, lhs: recv, rhs: args[0] }
+      # 段階43: Comparable を include するクラスがあるプログラムでは、比較の演算子を左辺のメソッドの呼び出しとして読む
+      { t: @comparable && CMP_OPS.include?(name) ? "op_call" : "binop", op: name, lhs: recv, rhs: args[0] }
     elsif name == "-@" && args.empty?
       { t: "neg", arg: recv }
     elsif SENDS.include?(name) || @class_methods.include?(name)

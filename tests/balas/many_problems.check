@@ -1,7 +1,7 @@
 balas: tests/balas/many_problems.rb は BalasRuby の外です（6 か所）
-  4 行目: `A::B` の形の定数（`Float::INFINITY` など）はまだありません
+  4 行目: `A::B` の形の定数（`Float::INFINITY` など）は、モジュール `M` の本体で代入した定数の `M::K` だけ書けます
        4 | LIMIT = Float::INFINITY
-         → トップレベルに `LIMIT = 10` のように代入した定数を使ってください
+         → トップレベルに `LIMIT = 10` のように代入した定数か、モジュールの本体で代入した定数を使ってください
   17 行目: `*` を使う多重代入（`a, *rest = xs`）はまだありません
       17 |   first, *rest = [a, b]
          → `xs[0]` のような添字で1つずつ取り出してください

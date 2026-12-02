@@ -20,8 +20,9 @@ variable {c : Ctx} {st : St} {mode : IntMode} {m : IntMode}
 theorem rangeM_run (x : Bool) (a b : Int) : rangeM x (.int a) (.int b) c st = (.ok (.range a b x), st) := rfl
 
 /-- Range へのレシーバつきの呼び出しは組み込みのメソッド。 -/
-theorem dispatch_range (call : Callee) (a b : Int) (x : Bool) (f : String) (vs : List Value) :
-    dispatch call (.range a b x) f vs c st = liftE st (evalSend c.mode (.range a b x) f vs) := rfl
+theorem dispatch_range (call : Callee) (a b : Int) (x : Bool) (f : String) (vs : List Value) (hf : (f = "<=>") = False := by simp) :
+    dispatch call (.range a b x) f vs c st = liftE st (evalSend c.mode (.range a b x) f vs) := by
+  simp only [dispatch, dispatchO, primSendO, hf, ite_false]
 
 /-- Range へのブロックつきの呼び出しは組み込みのメソッド（`each`・`map`）。 -/
 theorem sendBlock_range (call : Callee) (a b : Int) (x : Bool) (f : String) (vs : List Value) (blk : Block) :

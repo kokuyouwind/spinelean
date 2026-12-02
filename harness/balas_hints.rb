@@ -154,18 +154,36 @@ module BalasHints
       ["`#{$1}.new` のキーワード引数は、メンバーの順（#{$2}）に前から並べた形だけ書けます", "メンバーの順に並べ替えるか、位置の引数で書いてください"]
     when /\Akeyword argument /, /\Arepeated keyword argument\z/
       ["キーワード引数は `k: v`（Symbol のキーで、重ならないもの）だけ書けます", nil]
-    when /\Adef self\.(\S+) in a module/
-      ["モジュールの関数（`def self.#{$1}`）はまだありません", "トップレベルの `def` にしてください"]
+    # 段階43（docs/decisions/2026-12-02-module-comparable.md）でモジュールの関数・M::K・include Comparable が入った
+    when /\Adef with receiver/
+      ["`def` のレシーバに書けるのは、モジュールの本体の中の `self`（`def self.f`）だけです", nil]
+    when /\Adefining self\.(\S+) in a module\z/
+      ["モジュールの関数に `#{$1}` という名前は使えません", "別の名前にしてください"]
+    when /\Amodule function (\S+) defined twice\z/, /\Aconstant (\S+) assigned twice in module (\S+)\z/
+      ["モジュールの中で同じ名前を2回定義する形はまだありません", "どちらかの名前を変えてください"]
+    when /\Ainstance variable in a module function\z/
+      ["モジュールの関数（`def self.f`）ではインスタンス変数を使えません", "引数か定数で渡してください"]
+    when /\Aself\.(\S+) in a module function/
+      ["モジュールの関数の中の `self.#{$1}` は、同じモジュールの関数だけ呼べます", nil]
+    when /\Aconstant path /
+      ["`A::B` の形の定数（`Float::INFINITY` など）は、モジュール `M` の本体で代入した定数の `M::K` だけ書けます",
+       "トップレベルに `LIMIT = 10` のように代入した定数か、モジュールの本体で代入した定数を使ってください"]
+    when /\Ainclude Comparable in a class with a superclass\z/, /\Asuperclass (\S+) includes Comparable\z/
+      ["`include Comparable` するクラスの継承（する側もされる側も）はまだありません", nil]
+    when /\Ainclude Comparable without def <=>\z/
+      ["`include Comparable` するクラスには `def <=>(other)` が要ります", "比べ方を `<=>` に書いてください（-1・0・1 か nil を返す）"]
+    when /\Ainclude Comparable in (Struct|Data)/
+      ["#{$1} のクラスに `include Comparable` する形はまだありません", "ふつうのクラスにしてください"]
     when /\Ainstance variable assignment in a module\z/
       ["モジュールのメソッドではインスタンス変数に代入できません（読むのはかまいません）", "代入はクラスのメソッドに書いてください"]
     when /\Adefining (\S+) in a module\z/
       ["モジュールで `#{$1}` を定義する形はまだありません", "別の名前のメソッドにしてください"]
-    when /\Aonly def in a module body\z/, /\A&block parameter in a module\z/, /\Ainclude inside a module\z/
-      ["モジュールの本体に書けるのは、`&blk` を使わない `def` だけです（モジュールの中の `include` もまだありません）", nil]
+    when /\Aonly def and constant assignments in a module body\z/, /\A&block parameter in a module\z/, /\Ainclude inside a module\z/
+      ["モジュールの本体に書けるのは、`&blk` を使わない `def`・`def self.f` と定数の代入だけです（モジュールの中の `include` もまだありません）", nil]
     when /\A(\S+)\.new on a module\z/
       ["`#{$1}` はモジュールなので `new` できません", "クラスに `include #{$1}` して、そのクラスの `new` を使ってください"]
-    when /\Ainclude (\S+) \(only a module defined earlier in this file\)\z/
-      ["`include #{$1}` は、このファイルでそれより前に定義したモジュールだけ書けます", "モジュールの定義をクラスより前に書いてください"]
+    when /\Ainclude (\S+) \(only Comparable, or a module defined earlier in this file\)\z/
+      ["`include #{$1}` は、`Comparable` と、このファイルでそれより前に定義したモジュールだけ書けます", "モジュールの定義をクラスより前に書いてください"]
     when /\Ainclude without a single module name\z/, /\Aincluding the same module twice\z/
       ["`include` は、モジュールの名前を1つ書いた形を、モジュールごとに1回だけ書けます", nil]
     when /\Amodule (\S+) defines (\S+), a member of (Struct|Data) (\S+)\z/
