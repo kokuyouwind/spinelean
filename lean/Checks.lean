@@ -52,6 +52,7 @@ import SpinelSem.Specs.StructVec
 import SpinelSem.Specs.DataVec
 import SpinelSem.Specs.MoneyClamp
 import SpinelSem.Specs.ScoreCard
+import SpinelSem.Specs.WordStats
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -1272,3 +1273,11 @@ import SpinelSem.Specs.ScoreCard
 #print axioms SpinelSem.Specs.ScoreCard.sum_call
 #print axioms SpinelSem.Specs.ScoreCard.count_call
 #print axioms SpinelSem.Specs.ScoreCard.max_call
+-- 段階45: 残りの Enumerable・途中で止まる each（docs/decisions/2026-12-02-enum-more.md）
+#print axioms SpinelSem.eachYields_of_eachStops
+#print axioms SpinelSem.find?_of_take_none
+#print axioms SpinelSem.find?_take_succ_none
+#print axioms SpinelSem.enum_find_call
+#print axioms SpinelSem.Specs.ScoreCard.each_stops
+#print axioms SpinelSem.Specs.ScoreCard.find_call
+#print axioms SpinelSem.Specs.WordStats.program_output

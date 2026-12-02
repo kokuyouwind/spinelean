@@ -420,6 +420,39 @@ def intSort : List Int → List Int
   | [] => []
   | x :: xs => intInsert x (intSort xs)
 
+/-- 文字列の配列の要素（段階45。String でない要素があれば none）。 -/
+def strsOf? : List Value → Option (List String)
+  | [] => some []
+  | .str s :: vs => (strsOf? vs).map (s :: ·)
+  | _ :: _ => none
+
+/-- キーと値の組を、キーが `lt` で小さい順になる位置に入れる（段階45。`sort_by`）。 -/
+def keyInsert (lt : α → α → Bool) (p : α × Value) : List (α × Value) → List (α × Value)
+  | [] => [p]
+  | q :: qs => if lt q.1 p.1 then q :: keyInsert lt p qs else p :: q :: qs
+
+/-- キーの小さい順に値を並べる（段階45。挿入ソート）。キーがどれも違うときだけ使うので、CRuby の並べ方（安定でない）との違いは結果に現れない。 -/
+def keySort (lt : α → α → Bool) (ps : List (α × Value)) : List Value :=
+  (ps.foldr (keyInsert lt) []).map (·.2)
+
+/-- `sort_by` の並べ替え（段階45。docs/decisions/2026-12-02-enum-more.md）: キー `ks` の小さい順に値 `xs` を並べる。
+要素が1つ以下なら CRuby はキーを比べない（どんなキーでもよい）。2つ以上なら、キーがどれも Integer かどれも String で、
+どれも違うときだけを扱う（同じキーがあると、CRuby の並べ方が安定でないため結果が決まらない。ほかのキーは `<=>` を呼ぶ順が CRuby の
+クイックソートの手順で決まるため）。 -/
+def sortByKeys (ks xs : List Value) : Except Error (List Value) :=
+  if xs.length ≤ 1 then .ok xs else
+  match intsOf? ks, strsOf? ks with
+  | some ns, _ =>
+    if ns.eraseDups.length = ns.length then .ok (keySort (fun a b => decide (a < b)) (ns.zip xs))
+    else .error (.outOfModel "sort_by with equal keys (CRuby's sort is not stable)")
+  | none, some ss =>
+    if ss.eraseDups.length = ss.length then .ok (keySort (fun a b => decide (a < b)) (ss.zip xs))
+    else .error (.outOfModel "sort_by with equal keys (CRuby's sort is not stable)")
+  | none, none => .error (.outOfModel "sort_by with keys other than Integers or Strings")
+
+/-- `sort_by` が使う配列の内部のメソッドの名前（段階45。`%` を含むので Ruby からは呼べない）。 -/
+def sortByName : String := "%sort_by"
+
 /-- Range `a..b`（`x` なら `a...b`）の要素の数。 -/
 def rangeSize (a b : Int) (x : Bool) : Int :=
   let hi := if x then b - 1 else b
@@ -1611,6 +1644,13 @@ def arraySendO (mode : IntMode) (a : Nat) (f : String) (vs : List Value) (st : S
       match xs.getLast? with
       | some v => (.ok v, st.setHeap a (.arr xs.dropLast))
       | none => (.ok .nil, st)
+    -- 段階45: Enumerable#sort_by の並べ替え（キーの配列を渡す。Ruby からは呼べない名前）
+    | "%sort_by", [.ref "Array" k] =>
+      match arrGet st.heap k with
+      | some ks => match sortByKeys ks xs with
+        | .ok ys => allocO "Array" (.arr ys) st
+        | .error e => (.error e, st)
+      | none => (.error danglingError, st)
     | f, vs => (.error (.outOfModel s!"Array#{f} with {vs.length} argument(s) is not in the semantics"), st)
 
 /-! ## Hash（段階17。docs/decisions/2026-12-01-hash.md）
@@ -2546,6 +2586,23 @@ def eachSliceO (blk : List Value → St → Outcome Value) (bound : Nat) (recv :
   if k ≤ 0 then (.error (.exc "ArgumentError" "invalid slice size"), st)
   else catchBrkO (blockLoop (sliceBlk blk a k.toNat) (sliceNext a k.toNat) 0 bound st) (fun _ st' => (.ok recv, st'))
 
+/-! ## step・each_with_object（段階45。docs/decisions/2026-12-02-enum-more.md） -/
+
+/-- `(a..b).step(s)`（`x` なら `a...b`）・`a.step(b, s)` の `i` 回目（Integer だけ）: `a + i * s`。s が正なら b 以下（`a...b` なら b 未満）の
+あいだ、負なら b 以上（`a...b` なら b より大きい）あいだ（CRuby の range_step・num_step の fixnum の場合）。値はいつも a と b のあいだにある。 -/
+def stepNext (a b : Int) (x : Bool) (s : Int) (i : Nat) (_ : St) : Option Value :=
+  let v := a + i * s
+  if (if 0 < s then (if x then v < b else v ≤ b) else (if x then b < v else b ≤ v)) then some (.int v) else none
+
+/-- `step` のブロックつきの呼び出し（段階45）: s が 0 なら ArgumentError「step can't be 0」、そうでなければ値を順にブロックに渡し、受け手を返す。 -/
+def stepO (blk : List Value → St → Outcome Value) (bound : Nat) (recv : Value) (a b : Int) (x : Bool) (s : Int) (st : St) :
+    Outcome Value :=
+  if s = 0 then (.error (.exc "ArgumentError" "step can't be 0"), st)
+  else catchBrkO (blockLoop blk (stepNext a b x s) 0 bound st) (fun _ st' => (.ok recv, st'))
+
+/-- `each_with_object(memo)` のブロック（段階45）: 要素と memo の2つを渡す（CRuby の `rb_yield_values(2, i, memo)`）。 -/
+def memoBlk (blk : List Value → St → Outcome Value) (m : Value) (ws : List Value) (st : St) : Outcome Value := blk (ws ++ [m]) st
+
 /-- ブロックつきの組み込みメソッド（段階4）。`bound` は繰り返しの上限（尽きたら fuel 切れ）。
 - `ary.each { |x| ... }`: 要素ごとにブロックを呼び、`ary` を返す
 - `ary.map { |x| ... }`: ブロックの値を集めた新しい配列を返す
@@ -2622,6 +2679,15 @@ def blockSendO (mode : IntMode) (blk : List Value → St → Outcome Value) (bou
   | .int n, "downto", [.int m] => catchBrkO (blockLoop blk (downNext n m) 0 bound st) (fun _ st' => (.ok v, st'))
   | .str s, "each_char", [] => catchBrkO (blockLoop blk (charNext s) 0 bound st) (fun _ st' => (.ok v, st'))
   | .ref "Array" a, "each_slice", [.int k] => eachSliceO blk bound v a k st
+  -- 段階45: `each_with_object(memo) { |x, memo| ... }`（配列・Range。memo を返す）、`(a..b).step(s) { |i| ... }`・
+  -- `n.step(m) { |i| ... }`・`n.step(m, s) { |i| ... }`（Integer だけ。受け手を返す）
+  | .ref "Array" a, "each_with_object", [m] =>
+    catchBrkO (blockLoop (memoBlk blk m) (arrNext a) 0 bound st) (fun _ st' => (.ok m, st'))
+  | .range a b x, "each_with_object", [m] =>
+    catchBrkO (blockLoop (memoBlk blk m) (rangeNext a b x) 0 bound st) (fun _ st' => (.ok m, st'))
+  | .range a b x, "step", [.int s] => stepO blk bound v a b x s st
+  | .int n, "step", [.int m] => stepO blk bound v n m false 1 st
+  | .int n, "step", [.int m, .int s] => stepO blk bound v n m false s st
   | v, f, vs => (.error (.outOfModel s!"{v.className}#{f} with a block and {vs.length} argument(s) is not in the semantics"), st)
 
 /-! ## yield（段階5。docs/decisions/2026-11-30-yield.md）
@@ -3297,6 +3363,15 @@ def ClassDef.enumerableOk (ms : Methods) (cd : ClassDef) : Bool :=
      let mods := cd.includes.filterMap (fun m => ms.find? (methodKey m "each"))
      if own.isEmpty then !mods.isEmpty && mods.all MethodDef.enumEachOk else own.all MethodDef.enumEachOk)
 
+/-- クラスが `size` を定義するか（段階45）: 本体の `def size`・`attr_reader :size` などか、include したモジュールの `size`。
+CRuby の `each_slice`・`each_cons` は `size` があれば呼ぶ（`limit_by_enum_size`・`enum_size_over_p`）。 -/
+def ClassDef.definesSize (ms : Methods) (cd : ClassDef) : Bool :=
+  cd.members.any (fun m => match m with
+    | .defn d => d.name == "size"
+    | .reader x => x == "size"
+    | .writer _ => false) ||
+  cd.includes.any (fun m => (ms.find? (methodKey m "size")).isSome)
+
 /-- Comparable を include したクラスの印（段階43）。メソッド表に `C#%comparable` を置く（`%` を含むので Ruby からは呼べない）。 -/
 def cmpMarker (c : String) : String := methodKey c "%comparable"
 
@@ -3582,6 +3657,12 @@ def enumMaxM (c : String) : MethodDef :=
   enumMethod c "max" [cmpA] [enumOptU] (.ite (.andOp (.var enumU) (.notOp .blockGiven)) (enumMinMaxE c .gt)
      (outOfModelE "Enumerable#max with an argument or a block"))
 
+/-- `find`・`detect`（段階44）: ブロックが真になった最初の要素で `each` を止める（段階45 で名前をつけた。仕様の補題 `enum_find_call` が指す）。 -/
+def enumFindM (c f : String) : MethodDef :=
+  enumMethod c f [cmpA] [enumOptU] (.ite (.var enumU)
+    (enumNeedBlockE f (enumFoldE .nil (.ite (.yield [.var enumX]) (.seq (.assign enumR (.var enumX)) (.brk .nil)) .nil)))
+    (outOfModelE "Enumerable#find with ifnone"))
+
 /-- Enumerable を include したクラス `c` に写すメソッド（段階44。docs/decisions/2026-12-02-enumerable.md）:
 - `to_a`・`entries`: 要素を集めた新しい配列。`sort`: その配列の `sort`（`enum_sort`。ブロックつきは意味論の対象外）
 - `map`・`collect`: `yield(%x)` の値を集める。`select`・`filter`・`find_all`・`reject`・`filter_map`・`partition`・`take_while`
@@ -3597,9 +3678,7 @@ def enumerableMethods (c : String) : Methods :=
   let mapM := fun f => enumMethod c f [] [] (enumNeedBlockE f (enumFoldE (.arr []) (enumPushE enumR (.yield [.var enumX]))))
   let selM := fun f => enumMethod c f [] [] (enumNeedBlockE f
     (enumFoldE (.arr []) (.ite (.yield [.var enumX]) (enumPushE enumR (.var enumX)) .nil)))
-  let findM := fun f => enumMethod c f [cmpA] [enumOptU] (.ite (.var enumU)
-    (enumNeedBlockE f (enumFoldE .nil (.ite (.yield [.var enumX]) (.seq (.assign enumR (.var enumX)) (.brk .nil)) .nil)))
-    (outOfModelE "Enumerable#find with ifnone"))
+  let findM := fun f => enumFindM c f
   let inclM := fun f => enumMethod c f [cmpA] []
     (enumFoldE (.bool false) (.ite (.opCall .eq (.var enumX) (.var cmpA)) (.seq (.assign enumR (.bool true)) (.brk .nil)) .nil))
   let injM := fun f => enumMethod c f [cmpA, cmpB] [enumOptU, enumOptV] enumInjectE
@@ -3642,6 +3721,118 @@ def enumerableMethods (c : String) : Methods :=
    predM "all?" (.bool true) (.ite enumCondE .nil (.seq (.assign enumR (.bool false)) (.brk .nil))),
    predM "none?" (.bool true) (.ite enumCondE (.seq (.assign enumR (.bool false)) (.brk .nil)) .nil),
    { name := enumMarker c, params := [], body := .nil }]
+
+/-! ### 残りの Enumerable（段階45。docs/decisions/2026-12-02-enum-more.md）
+
+段階44 と同じく、CRuby 4.0.4 の enum.c と同じ手順を意味論の式で書く。 -/
+
+def enumK : String := "%k"
+def enumW : String := "%w"
+def enumJ : String := "%j"
+
+/-- `min_by`・`max_by` の本体（`min_by_i`・`max_by_i`）: 最初の要素とそのキー（ブロックの値）を取り、次からはキー `%y` と
+いまのキー `%k` の `<=>` の符号が `op`（`<` なら負、`>` なら正）なら入れ替える。`<=>` が nil なら ArgumentError（`rb_cmperr(%y, %k)`）。
+空なら nil。 -/
+def enumByE (c : String) (op : BinOp) : Expr :=
+  .seq (.assign enumF (.bool true)) (enumFoldE .nil
+    (.seq (.assign enumY (.yield [.var enumX]))
+      (.ite (.var enumF) (.seq (.assign enumF (.bool false)) (.seq (.assign enumK (.var enumY)) (.assign enumR (.var enumX))))
+        (cmpChkE c (.var enumY) (.var enumK) (cmpClassE c (.var enumY))
+          (.ite (.binop op (cmpIntE (.var cmpVar)) (.int 0)) (.seq (.assign enumK (.var enumY)) (.assign enumR (.var enumX))) .nil)))))
+
+/-- `min_by`・`max_by`（段階45）。数の引数（nil でないもの）は意味論の対象外（`rb_nmin_run`）。 -/
+def enumByM (c f : String) (op : BinOp) : MethodDef :=
+  enumMethod c f [cmpA] [enumOptU] (enumNeedBlockE f
+    (.ite (.orOp (.var enumU) (.isA (.var cmpA) "NilClass")) (enumByE c op) (outOfModelE s!"Enumerable#{f} with a count")))
+
+/-- `dst` に、配列 `src` の `start` 番目から後ろの要素を並べた新しい配列を入れる（`%j` で数える）。 -/
+def enumCopyE (dst src : String) (start : Int) : Expr :=
+  .seq (.assign dst (.arr [])) (.seq (.assign enumJ (.int start))
+    (.whileLoop (.binop .lt (.var enumJ) (.send (.var src) "length" []))
+      (.seq (enumPushE dst (.send (.var src) "[]" [.var enumJ])) (.assign enumJ (.binop .add (.var enumJ) (.int 1))))))
+
+/-- 配列 `r` の後ろに配列 `y` の要素を足す（`rb_ary_concat`。`%j` で数える）。 -/
+def enumConcatE (r y : String) : Expr :=
+  .seq (.assign enumJ (.int 0))
+    (.whileLoop (.binop .lt (.var enumJ) (.send (.var y) "length" []))
+      (.seq (enumPushE r (.send (.var y) "[]" [.var enumJ])) (.assign enumJ (.binop .add (.var enumJ) (.int 1)))))
+
+/-- `each_slice(n)`・`each_cons(n)` の n の検査: Integer でないか、大きすぎる（CRuby の `NUM2LONG` が RangeError にしうる）なら
+意味論の対象外。0 以下なら ArgumentError `msg`。 -/
+def enumSizeArgE (f msg : String) (k : Expr) : Expr :=
+  .ite (.orOp (.notOp (.isA (.var cmpA) "Integer")) (.binop .ge (.var cmpA) (.int (2 ^ 62))))
+    (outOfModelE s!"Enumerable#{f} with a size that is not a small Integer")
+    (.ite (.binop .le (.var cmpA) (.int 0)) (.raiseC "ArgumentError" (.str msg)) k)
+
+/-- `rb_builtin_class_name`（`to_h` のメッセージ用）: nil・true・false はその名前、ほかはクラスの名前。 -/
+def builtinClassNameE (own : String) (e : Expr) : Expr :=
+  .ite (.isA e "NilClass") (.str "nil") (.ite (.isA e "TrueClass") (.str "true") (.ite (.isA e "FalseClass") (.str "false")
+    (cmpClassE own e)))
+
+/-- 段階45 で足した Enumerable のメソッド（docs/decisions/2026-12-02-enum-more.md）。`sized` はクラスが `size` を定義するか
+（CRuby の `each_slice`・`each_cons` は `size` を呼ぶので、そのときは意味論の対象外）:
+- `min_by`・`max_by`: キーが最小・最大の最初の要素（`<=>` で比べる。空なら nil）
+- `sort_by`: キーの小さい順（キーがどれも違う Integer か、どれも違う String のときだけ。`sortByKeys`）
+- `group_by`: キーごとに要素を集めた新しい Hash（キーの順は最初に出た順）。`tally`: 要素ごとの数の新しい Hash（引数の Hash は対象外）
+- `uniq`（ブロックがあればその値で比べる）: 最初に出た要素だけを並べた新しい配列（Hash のキーと同じ比べ方）
+- `to_h`（ブロックがあればその値）: 要素（2つの要素の配列）を組にした新しい Hash。配列でなければ TypeError、長さが 2 でなければ ArgumentError
+- `each_slice(n)`・`each_cons(n)`: n 個ずつ・n 個の窓を新しい配列で渡す。self を返す
+- `flat_map`・`collect_concat`: ブロックの値が配列なら要素を、そうでなければその値を足す（BalasRuby のクラスは `to_ary` を定義できない）
+- `reverse_each`: 要素を集めた配列を後ろから渡す。self を返す
+ブロックが要るメソッドをブロックなしで呼ぶと（CRuby は Enumerator を返す）意味論の対象外。 -/
+def enumMoreMethods (c : String) (sized : Bool) : Methods :=
+  let flatM := fun f => enumMethod c f [] [] (enumNeedBlockE f (enumFoldE (.arr [])
+    (.seq (.assign enumY (.yield [.var enumX]))
+      (.ite (.isA (.var enumY) "Array") (enumConcatE enumR enumY) (enumPushE enumR (.var enumY))))))
+  [enumByM c "min_by" .lt, enumByM c "max_by" .gt,
+   enumMethod c "sort_by" [] [] (enumNeedBlockE "sort_by"
+     (.seq (.assign enumS (.arr [])) (.seq (.assign enumR (.arr []))
+       (.seq (enumEachE (.seq (enumPushE enumS (.yield [.var enumX])) (enumPushE enumR (.var enumX))))
+         (.send (.var enumR) sortByName [.var enumS]))))),
+   enumMethod c "group_by" [] [] (enumNeedBlockE "group_by" (enumFoldE (.hash [.nil])
+     (.seq (.assign enumY (.yield [.var enumX]))
+       (.seq (.assign enumW (.send (.var enumR) "[]" [.var enumY]))
+         (.ite (.isA (.var enumW) "Array") (enumPushE enumW (.var enumX))
+           (.send (.var enumR) "[]=" [.var enumY, .arr [.var enumX]])))))),
+   enumMethod c "tally" [cmpA] [enumOptU] (.ite (.var enumU)
+     (enumFoldE (.hash [.nil])
+       (.send (.var enumR) "[]=" [.var enumX, .binop .add (.send (.var enumR) "fetch" [.var enumX, .int 0]) (.int 1)]))
+     (outOfModelE "Enumerable#tally with a Hash")),
+   enumMethod c "uniq" [] [] (.seq (.assign enumS (.hash [.nil])) (enumFoldE (.arr [])
+     (.seq (.assign enumY (.ite .blockGiven (.yield [.var enumX]) (.var enumX)))
+       (.ite (.send (.var enumS) "key?" [.var enumY]) .nil
+         (.seq (.send (.var enumS) "[]=" [.var enumY, .bool true]) (enumPushE enumR (.var enumX))))))),
+   enumMethod c "to_h" [] [] (enumFoldE (.hash [.nil])
+     (.seq (.assign enumY (.ite .blockGiven (.yield [.var enumX]) (.var enumX)))
+       (.ite (.notOp (.isA (.var enumY) "Array"))
+         (.raiseC "TypeError" (.interp [.str "wrong element type ", builtinClassNameE c (.var enumY), .str " (expected array)"]))
+         (.ite (.binop .ne (.send (.var enumY) "length" []) (.int 2))
+           (.raiseC "ArgumentError"
+             (.interp [.str "element has wrong array length (expected 2, was ", .send (.var enumY) "length" [], .str ")"]))
+           (.send (.var enumR) "[]=" [.send (.var enumY) "[]" [.int 0], .send (.var enumY) "[]" [.int 1]]))))),
+   enumMethod c "each_slice" [cmpA] [] (enumSizeArgE "each_slice" "invalid slice size" (enumNeedBlockE "each_slice"
+     (if sized then outOfModelE "Enumerable#each_slice in a class that defines size" else
+     (.seq (.assign enumR (.arr []))
+       (.seq (enumEachE (.seq (enumPushE enumR (.var enumX))
+           (.ite (.binop .eq (.send (.var enumR) "length" []) (.var cmpA))
+             (.seq (.yield [.var enumR]) (.assign enumR (.arr []))) .nil)))
+         (.seq (.ite (.binop .gt (.send (.var enumR) "length" []) (.int 0)) (.yield [.var enumR]) .nil) .self)))))),
+   enumMethod c "each_cons" [cmpA] [] (enumSizeArgE "each_cons" "invalid size" (enumNeedBlockE "each_cons"
+     (if sized then outOfModelE "Enumerable#each_cons in a class that defines size" else
+     (.seq (.assign enumR (.arr []))
+       (.seq (enumEachE
+           (.seq (.ite (.binop .eq (.send (.var enumR) "length" []) (.var cmpA))
+               (.seq (enumCopyE enumW enumR 1) (.assign enumR (.var enumW))) .nil)
+             (.seq (enumPushE enumR (.var enumX))
+               (.ite (.binop .eq (.send (.var enumR) "length" []) (.var cmpA))
+                 (.seq (enumCopyE enumW enumR 0) (.yield [.var enumW])) .nil))))
+         .self))))),
+   flatM "flat_map", flatM "collect_concat",
+   enumMethod c "reverse_each" [] [] (enumNeedBlockE "reverse_each"
+     (.seq enumToAE (.seq (.assign enumJ (.send (.var enumR) "length" []))
+       (.seq (.whileLoop (.binop .gt (.var enumJ) (.int 0))
+           (.seq (.assign enumJ (.binop .sub (.var enumJ) (.int 1))) (.yield [.send (.var enumR) "[]" [.var enumJ]])))
+         .self))))]
 
 /-- `Data#with` のキーワード引数を受け取る引数の名前（段階42）。 -/
 def withKw : String := "%kw"
@@ -3708,7 +3899,9 @@ def ClassDef.inclMethods (cd : ClassDef) (ms : Methods) : Methods :=
     -- 段階43: 組み込みのモジュール Comparable
     if m = "Comparable" then comparableMethods cd.name else
     -- 段階44: 組み込みのモジュール Enumerable
-    if m = "Enumerable" then enumerableMethods cd.name else ms.filterMap (MethodDef.inheritTo m cd.name))
+    -- 段階45: 残りの Enumerable（`size` を定義するクラスかどうかで each_slice・each_cons が変わる）
+    if m = "Enumerable" then enumerableMethods cd.name ++ enumMoreMethods cd.name (cd.definesSize ms)
+    else ms.filterMap (MethodDef.inheritTo m cd.name))
 
 /-- ヒープに置くクラスか（段階43: Comparable を include したクラスも、`==` が同一性を見るのでヒープに置く）。 -/
 def ClassDef.onHeap (cd : ClassDef) : Bool := cd.mutable || cd.includes.contains "Comparable"

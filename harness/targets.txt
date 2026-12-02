@@ -52,3 +52,4 @@ tests/programs/struct_vec.rb StructVec
 tests/programs/data_vec.rb DataVec
 tests/programs/money_clamp.rb MoneyClamp
 tests/programs/score_card.rb ScoreCard
+tests/programs/word_stats.rb WordStats

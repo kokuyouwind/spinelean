@@ -28,20 +28,24 @@ module SpinelAst
   # 段階43（docs/decisions/2026-12-02-module-comparable.md）: Comparable が定義する比較の演算子と、レシーバつきで呼ぶメソッド
   CMP_OPS = %w[< <= > >= == !=].freeze
   COMPARABLE_METHODS = %w[between? clamp].freeze
-  # 段階44（docs/decisions/2026-12-02-enumerable.md）: Enumerable を include したクラスに意味論が写すメソッド（enumerableMethods）
+  # 段階44（docs/decisions/2026-12-02-enumerable.md）: Enumerable を include したクラスに意味論が写すメソッド（enumerableMethods）。
+  # min_by 以降は段階45（docs/decisions/2026-12-02-enum-more.md。enumMoreMethods）
   ENUMERABLE_METHODS = %w[to_a entries map collect select filter find_all reject filter_map partition take_while find detect
                           find_index include? member? count sum min max sort inject reduce each_with_index each_with_object
-                          first take any? all? none?].freeze
+                          first take any? all? none?
+                          min_by max_by sort_by group_by tally uniq to_h each_slice each_cons flat_map collect_concat
+                          reverse_each].freeze
   # ブロックつきで読む組み込みメソッド（段階4。docs/decisions/2026-11-30-heap-array-block.md。each_pair は段階17、
   # select filter reject sum は段階18、count inject reduce は段階19、each_with_index は段階20、
   # upto downto each_char each_slice は段階35）
   BLOCK_SENDS = %w[each map times each_pair select filter reject sum count inject reduce each_with_index
-                   upto downto each_char each_slice].freeze
+                   upto downto each_char each_slice each_with_object step].freeze
   # 引数をとるブロックつきの組み込みメソッド（`sum(init) { ... }`。段階18。`inject(init) { ... }` は段階19。
   # `upto(m)`・`downto(m)`・`each_slice(k)` は段階35）
-  BLOCK_SENDS_WITH_ARGS = %w[sum inject reduce upto downto each_slice].freeze
+  # `each_with_object(memo)`・`step(s)`・`step(m, s)` は段階45（docs/decisions/2026-12-02-enum-more.md）
+  BLOCK_SENDS_WITH_ARGS = %w[sum inject reduce upto downto each_slice each_with_object step].freeze
   # ブロックの値を使わない組み込みメソッド（段階38）
-  BLOCK_VALUE_UNUSED = %w[each times each_pair each_with_index upto downto each_char each_slice].freeze
+  BLOCK_VALUE_UNUSED = %w[each times each_pair each_with_index upto downto each_char each_slice each_with_object step].freeze
   # ブロックなしでは読まない Kernel のメソッド。proc / lambda は段階8（docs/decisions/2026-11-30-proc.md）で、
   # ブロックつきのときだけ読む。block_given? は段階7で入れた（引数なし・レシーバなし・ブロックなしだけ）
   NO_BLOCK_KERNEL = %w[proc lambda iterator?].freeze
