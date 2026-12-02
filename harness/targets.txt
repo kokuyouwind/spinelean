@@ -59,3 +59,4 @@ tests/programs/run_ranges.rb RunRanges
 tests/programs/format_print.rb FormatPrint
 tests/programs/enumerator_chunk.rb EnumeratorChunk
 tests/programs/enumerator_next.rb EnumeratorNext
+tests/programs/enum_ext_sum.rb EnumExtSum

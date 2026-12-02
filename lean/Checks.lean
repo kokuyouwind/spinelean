@@ -59,6 +59,7 @@ import SpinelSem.Specs.RunRanges
 import SpinelSem.Specs.FormatPrint
 import SpinelSem.Specs.EnumeratorChunk
 import SpinelSem.Specs.EnumeratorNext
+import SpinelSem.Specs.EnumExtSum
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -1358,3 +1359,17 @@ import SpinelSem.Specs.EnumeratorNext
 #print axioms SpinelSem.each_arr_inv_of_stops
 #print axioms SpinelSem.Specs.EnumeratorChunk.program_output
 #print axioms SpinelSem.Specs.EnumeratorNext.program_output
+#print axioms SpinelSem.Specs.EnumExtSum.program_output
+-- 段階52: Enumerator#next と loop の一般の仕様（EnumNextLemmas.lean）と、外部イテレータで足す ext_sum の仕様
+#print axioms SpinelSem.arr_enum_pack_stops
+#print axioms SpinelSem.arr_enum_nextOk
+#print axioms SpinelSem.arr_enum_scan
+#print axioms SpinelSem.arr_enum_scan_end
+#print axioms SpinelSem.arr_enum_next
+#print axioms SpinelSem.arr_enum_next_end
+#print axioms SpinelSem.arr_each_enumr
+#print axioms SpinelSem.stopIter_catches
+#print axioms SpinelSem.loop_while
+#print axioms SpinelSem.loop_stops
+#print axioms SpinelSem.Specs.EnumExtSum.esMs_free
+#print axioms SpinelSem.Specs.EnumExtSum.ext_sum_call
