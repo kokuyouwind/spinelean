@@ -81,6 +81,7 @@
 ├── harness/                 # Ruby: Prism → JSON、CRuby/Spinel/Lean の実行と比較、ランダム差分テスト（縮小を含む）
 │   ├── int_base_check.rb    # 実証「to_s と to_i の往復」の差分テスト（CRuby・Spinel・意味論と、組み込みの to_s(base)・to_i(base)）
 │   ├── int_times_check.rb   # 実証「Integer#times の裏づけ」の差分テスト（int_times と組み込みの times）
+│   ├── date_jd_check.rb     # 実証「暦の往復」の差分テスト（CRuby・Spinel・意味論と、CRuby の date ライブラリ）
 │   ├── balas_hints.rb       # bin/balas が BalasRuby の外を知らせるときの説明と書き換えの案（段階33）
 │   └── targets.txt          # 定理の対象にする Ruby ファイルとモジュール名（bin/balas add が足す。3列目の output-by-spec は全体の出力を手で証明する印）
 ├── tests/programs/          # 手書きのテストプログラム（Spinel のテスト由来のものは出典を明記）

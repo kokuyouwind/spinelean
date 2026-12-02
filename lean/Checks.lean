@@ -40,6 +40,7 @@ import SpinelSem.Specs.BlockTools
 import SpinelSem.Specs.IntBase
 import SpinelSem.WhileBreakLemmas
 import SpinelSem.Specs.IntTimes
+import SpinelSem.Specs.DateJd
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -1074,3 +1075,21 @@ import SpinelSem.Specs.IntTimes
 #print axioms SpinelSem.Specs.IntTimes.int_times_eq_times_tame
 #print axioms SpinelSem.Specs.IntTimes.timesNext_indep
 #print axioms SpinelSem.Specs.IntTimes.program_methods
+#print axioms SpinelSem.Specs.DateJd.program_output
+#print axioms SpinelSem.Specs.DateJd.g2jd_parts
+#print axioms SpinelSem.Specs.DateJd.g2jd_march_roundtrip
+#print axioms SpinelSem.Specs.DateJd.g2jd_jd2g
+#print axioms SpinelSem.Specs.DateJd.jd2g_g2jd
+#print axioms SpinelSem.Specs.DateJd.jd2g_valid
+#print axioms SpinelSem.Specs.DateJd.jd2g_bound
+#print axioms SpinelSem.Specs.DateJd.leap_call
+#print axioms SpinelSem.Specs.DateJd.days_call
+#print axioms SpinelSem.Specs.DateJd.valid_call
+#print axioms SpinelSem.Specs.DateJd.g2jd_call
+#print axioms SpinelSem.Specs.DateJd.jd2g_call
+#print axioms SpinelSem.Specs.DateJd.jd_roundtrip_call
+#print axioms SpinelSem.Specs.DateJd.civil_roundtrip_call
+#print axioms SpinelSem.Specs.DateJd.jd_to_gregorian_valid_call
+#print axioms SpinelSem.Specs.DateJd.valid_civil_rb
+#print axioms SpinelSem.Specs.DateJd.callsProgram_correct_heap
+#print axioms SpinelSem.Specs.DateJd.jd_roundtrip_rb
