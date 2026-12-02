@@ -39,6 +39,7 @@ import SpinelSem.Specs.WordTools
 import SpinelSem.Specs.BlockTools
 import SpinelSem.Specs.IntBase
 import SpinelSem.WhileBreakLemmas
+import SpinelSem.Specs.IntTimes
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -1062,3 +1063,14 @@ import SpinelSem.WhileBreakLemmas
 #print axioms SpinelSem.Specs.IntBase.readB_ten
 #print axioms SpinelSem.Specs.IntBase.readVal_ten
 #print axioms SpinelSem.Specs.IntBase.strToIB_ten
+#print axioms SpinelSem.Specs.IntTimes.program_output
+#print axioms SpinelSem.BlockRun.evalBinOp_noOut
+#print axioms SpinelSem.BlockRun.tame_good
+#print axioms SpinelSem.BlockRun.blockRunOk_of_tame
+#print axioms SpinelSem.Specs.IntTimes.step
+#print axioms SpinelSem.Specs.IntTimes.loop
+#print axioms SpinelSem.Specs.IntTimes.int_times_call
+#print axioms SpinelSem.Specs.IntTimes.int_times_eq_times
+#print axioms SpinelSem.Specs.IntTimes.int_times_eq_times_tame
+#print axioms SpinelSem.Specs.IntTimes.timesNext_indep
+#print axioms SpinelSem.Specs.IntTimes.program_methods

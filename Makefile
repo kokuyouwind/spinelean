@@ -1,8 +1,8 @@
 # make check = すべての検査（ローカル実行が基本。GitHub Actions には依存しない）
 CRUBY ?= $(shell command -v ruby)
 
-.PHONY: check int-base-check reports-check lean proofs ruby-lean ruby-lean-update harness gen-check float-check fuzz-smoke tla-smoke balas-smoke
-check: lean proofs ruby-lean harness gen-check float-check fuzz-smoke balas-smoke int-base-check tla-smoke reports-check
+.PHONY: check int-base-check int-times-check reports-check lean proofs ruby-lean ruby-lean-update harness gen-check float-check fuzz-smoke tla-smoke balas-smoke
+check: lean proofs ruby-lean harness gen-check float-check fuzz-smoke balas-smoke int-base-check int-times-check tla-smoke reports-check
 	@echo "make check: all ok"
 
 lean:
@@ -35,6 +35,11 @@ float-check: lean
 # CRuby・Spinel・意味論の一致と、CRuby・Spinel で組み込みの to_s(base)・to_i(base) との一致（docs/decisions/2026-12-02-int-base-demo.md）
 int-base-check: lean
 	$(CRUBY) harness/int_base_check.rb --seed 1 --count 300
+
+# 実証「Integer#times の裏づけ」（tests/programs/int_times.rb）の差分テスト（固定シードの軽い版）。
+# int_times の CRuby・Spinel・意味論の一致と、組み込みの times との一致（docs/decisions/2026-12-02-int-times-demo.md）
+int-times-check: lean
+	$(CRUBY) harness/int_times_check.rb --seed 1 --count 60
 
 # reports/ の下書きが reports/README.md の一覧に1つずつ載っているか（段階37）
 reports-check:
