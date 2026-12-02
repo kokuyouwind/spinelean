@@ -83,6 +83,7 @@
 ├── tests/balas_survey/      # ふつうに書いた Ruby（harness/balas_survey.rb で BalasRuby に通るかを調べる。rewritten/ は書き換えた版。段階33）
 ├── tla/                     # TLA+ 仕様とトレース検証 gem
 ├── reports/                 # Spinel への報告候補（下書きのみ。自動で issue を立てない）
+├── docs/roadmap.md           # 今後の計画（目的は Spinel の文法要素の網羅。ライン L0〜L3 と、ラインを越えたら証明する実証の題材）
 ├── docs/decisions/          # 設計判断の記録（1判断1ファイル、日付入り）
 ├── docs/trust-boundary.md   # 何が「証明済み / テスト済み / 信頼する基盤」かの一覧
 ├── docs/balas-getting-started.md # はじめての BalasRuby（ふつうの Ruby からの書き換え・まだ書けないもの。段階33）

@@ -1,0 +1,86 @@
+# 今後の計画（BalasRuby）
+
+2026-12-02 時点の計画です。決めた経緯は docs/decisions/2026-12-02-roadmap-demos.md。
+
+## 目的
+
+**BalasRuby を、Spinel が扱う Ruby の文法要素を網羅するところまで広げる。** 計画の目標はこれ1つです。
+証明は、その途中で「意味論の上で実用的な性質が証明できる」ことを示す題材（実証）として扱います。
+実証のためにライン（下の L0〜L3）の順番や中身を変えることはしません。あるラインを越えたら、そのラインで書けるようになった
+実物の Ruby のコードを題材にして、決めておいた性質を証明します。
+
+## ライン
+
+| ライン | 中身 | 状態 |
+| --- | --- | --- |
+| L0 | Integer・Float・ASCII の String・Array・Hash・Range・ブロック・Proc・継承なしのクラス・return・よく使う組み込み（段階0〜36） | 到達 |
+| L1 | Symbol・定数・多重代入・`raise` / `rescue`・継承・Data / Struct・`is_a?`・既定引数・module の include・組み込みクラスを開いてメソッドを足す形 | 次 |
+| L2 | ビット演算・バイナリの String・`bytes` / `pack`・変更できる String | その次 |
+| L3 | 入出力・正規表現・スレッド・メタプログラミング | 意味論に入れない（入れないものは CLAUDE.md と拡張計画のとおり） |
+
+「組み込みクラスを開いてメソッドを足す形」（`class Integer; def gcd(other) ... end; end`）は、今回の調査で L1 に足しました。
+Spinel 自身が `builtins/*.rb` をこの形で書き、受け手を第1引数にした関数に書き換えて使っているので、Spinel の文法要素としても網羅の対象です。
+L1 の中の順番は、これまでどおり段階ごとにユーザーが選びます。
+
+## 実証（ラインを越えたら証明する性質）
+
+題材は「Ruby で書く意味がある、または Ruby の側で完結している、Ruby の実行の土台になるコード」から選びました。
+アプリケーションではなく、Spinel や CRuby が実際に Ruby で書いている組み込みとライブラリです。調査の詳細と表は
+Claude Doc「証明する価値のある Ruby の土台（裏とり）」にあります。
+
+難しさは、必要な機能が入ったあとに手で書く仕様の証明の量の見積もりです。物差しは `Specs/Gcd.lean`（106 行）、
+`Specs/InsertionSort.lean`（319 行）、`Specs/Tally.lean`（419 行）。低は 150 行まで、中は 150〜400 行、高はそれ以上か新しい補題の層が要るもの。
+
+### L0 で（いつでも始められる）
+
+| 題材 | 出どころ | 証明したい性質 | 難しさ |
+| --- | --- | --- | --- |
+| `Integer#times` の裏づけ | CRuby 4.0.4 `numeric.rb`（`while` と `yield` で書かれた本物の定義） | 意味論が Lean で直接定めた `times` は、この Ruby の定義を評価した結果とどんなブロックでも一致する（break・next・例外・出力を含む）。系として「ブロックが受け手の変数を変えても回数は最初の値」 | 中（約 250 行） |
+| `Integer#to_s(base)` と `String#to_i(base)` | Spinel では C（`lib/sp_cold.c`・`lib/sp_core.c`）。Ruby で書き直す | `to_s` の結果は base の数字だけで先頭に 0 がない。`to_i(to_s(n, b), b) = n` | 中（約 400 行） |
+| 暦の計算 | Spinel `packages/date/date/core.rb`（ruby/date の pure Ruby 版、Feature #21264） | 通日 → 年月日 → 通日、有効な年月日 → 通日 → 年月日がもとに戻る（グレゴリオ暦の範囲） | 中〜高（約 400〜600 行。omega 1回では通らず、400 年・100 年・4 年・月の段ごとの補題が要る） |
+| Enumerator の helper | Spinel `builtins/enumerator.rb` の 8 個 | `__enumw_map(a)` は `a.map` と同じ、など | 低（1個 50 行前後） |
+
+### L1 の「組み込みクラスを開く形・`is_a?`・`raise`・既定引数・多重代入」を越えたら
+
+| 題材 | 出どころ | 証明したい性質 | 難しさ |
+| --- | --- | --- | --- |
+| gcd・lcm・gcdlcm | Spinel `builtins/integer.rb`（Spinel での唯一の定義） | 任意の Integer で `Int.gcd`・`Int.lcm` と同じ | 低（約 200 行） |
+| ceildiv | 同上 | b > 0 なら `b·(q−1) < a ≤ b·q` | 低（約 40 行） |
+| digits | 同上 | 各桁は base 未満で `Σ dᵢ·baseⁱ = n`、0 は `[0]` | 低〜中（約 150 行） |
+| 型の検査の枝 | 同上 | Integer でない引数で CRuby と同じ例外クラスとメッセージ | 低（約 50 行） |
+
+### L1 の module の include を越えたら
+
+| 題材 | 出どころ | 証明したい性質 | 難しさ |
+| --- | --- | --- | --- |
+| Enumerable | Spinel `builtins/enumerable.rb`（26 個のうち 6〜8 個、受け手は Array から） | tally は各要素の個数、partition は `(filter p, filter ¬p)`、min_by は最初の最小、any?・all?・find は List の関数、inject は foldl | 1個あたり低〜中 |
+| Comparable | Spinel `builtins/comparable.rb` | lo ≤ hi なら `clamp` は `min(max(x, lo), hi)`、lo > hi なら ArgumentError。`between?` は `lo ≤ x ≤ hi` | Integer は低、Float は中 |
+
+### L1 を越えたら
+
+| 題材 | 出どころ | 証明したい性質 | 難しさ |
+| --- | --- | --- | --- |
+| Set | Spinel `packages/set/set.rb`（CRuby 4.0 では C のコアのクラスを、Spinel が配列で書き直したもの） | 要素が重複しない不変条件、`include?` は要素であること、和・積・差の所属の法則（Integer の要素から） | 中〜高（約 500 行） |
+
+### L2 を越えたら
+
+| 題材 | 出どころ | 証明したい性質 | 難しさ |
+| --- | --- | --- | --- |
+| bit_length | Spinel `builtins/integer.rb` | n > 0 なら `2^(r−1) ≤ n < 2^r` | 中（約 200 行） |
+| IPAddr の核 | Spinel `packages/ipaddr`（CRuby の ipaddr 1.2.8） | `include?(x)` は `x & mask == net` と同値、など | 高（Int のビット演算の補題を自前で揃える） |
+
+### 実証にしないもの
+
+shellwords・uri・time などは本体が正規表現なので L3 で、意味論に入れない以上は実証の対象にしません。
+`Float#round(n)` の Ruby 版は、意味論の `floatRoundN` と一致させるだけなら中〜高ですが、`Math.frexp` が要り、
+「十進で最も近い値」という数学的な正しさは今の道具では見通しが立たないので、候補に留めます。
+
+## 実証の進め方
+
+- 機能を足す段階とは分けて、実証だけのスレッドで行う。ラインの完了条件には入れない
+- 題材は実物から写して `tests/programs/` に置き、出典（ファイルとコミット）とライセンスを残す（Spinel は MIT、
+  ruby/date・ipaddr は Ruby のライセンスか BSD-2-Clause、CRuby は Ruby のライセンスか BSD-2-Clause）。
+  `bin/balas add` で定理の対象にし、仕様は `Specs/<Module>.lean` の「メソッドの仕様」より下に書く
+- 写すときに書き換えた箇所（受け手を引数にする、`div` を `/` にするなど）はファイルの先頭に書く。書き換えは意味を変えないものに限る
+- Spinel の C の実装を Ruby に置き換える提案（`to_s(base)`・`to_i(base)` など）は、`reports/` に下書きするだけで、提出は人が判断する
+- 題材を写した結果が CRuby と Spinel で違えば、ふつうの差分テストの不一致と同じく分類して `reports/` に下書きする
