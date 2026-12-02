@@ -12,18 +12,12 @@ puts s
 # x.nil?
 puts xs[10] == nil
 
-# 1.upto(3) → (1..3).each、5.downto(3) → while
-(1..3).each { |i| puts i }
-i = 5
-while i >= 3
+# 1.step(9, 3) → while（段階35 で upto・downto・each_char が入ったので、その案は外した）
+i = 1
+while i <= 9
   puts i
-  i -= 1
+  i += 3
 end
-
-# s.each_char { ... } → s.chars.each { ... }（段階34 で chars が入った）
-out = ""
-"abc".chars.each { |ch| out = out + ch.upcase }
-puts out
 
 # xs.uniq → Hash のキー
 def uniq(xs)

@@ -41,13 +41,14 @@ balas: tests/balas/many_problems.rb は BalasRuby の外です（6 か所）
 - **メソッド**: トップレベルの `def`（必須の引数と `&blk`）、再帰、`return`、`yield` / `block_given?`
 - **クラス**: `class C`（継承なし）、`initialize`、インスタンス変数、`attr_reader` / `attr_writer` / `attr_accessor`
 - **ブロック**: `each`・`map`・`times`・`each_pair`・`select`・`filter`・`reject`・`sum`・`count`・`inject`・`reduce`・`each_with_index`、
+  Integer の `upto`・`downto`、String の `each_char`、Array の `each_slice`（段階35）、
   `next` / `break`、`proc` / `lambda` / `Proc.new` と `call`、`&` で Proc を渡す
 - **組み込みメソッド（レシーバつき）**: クラスによって使えるものが違う。使えない組み合わせは `check` が「意味論の対象外」と知らせ、
   書き換えの案があれば出す
   - Array: `length`・`size`・`[]`・`[]=`・`push`・`<<`・`pop`・`first`・`last`・`empty?`・`include?`・`reverse`・`join`・`sum`・`count`・`min`・`max`・`sort`・`to_s`・`inspect`
   - Hash: `[]`・`[]=`・`fetch`・`key?`・`has_key?`・`include?`・`member?`・`delete`・`keys`・`values`・`empty?`・`length`・`size`・`count`・`to_s`・`inspect`
   - String: `length`・`[]`・`to_i`・`to_s`・`inspect`・`reverse`・`upcase`・`downcase`・`split`（引数なしか区切りの String 1つ）・`chars`・`empty?`・`include?`・`ord`、
-    `+`・`*`・`==`・`!=`（大小の比較・`<<`・`each_char` はまだない）
+    `+`・`*`・`==`・`!=`（大小の比較・`<<` はまだない）
   - Integer・Float: 四則と比較、`to_s`・`to_f`・`to_i`・`floor`・`ceil`・`round`・`truncate`（Float は桁数つきも）、
     Integer の `even?`・`odd?`・`zero?`・`abs`・`chr`（印字できる ASCII と `\n` などの名前のある制御文字）
   - Range: `include?`・`member?`・`cover?`・`===`・`first`・`last`・`sum`・`count`・`min`・`max`
@@ -61,9 +62,9 @@ balas: tests/balas/many_problems.rb は BalasRuby の外です（6 か所）
 |---|---|
 | `s << t`（String） | `s = s + t` |
 | `x.nil?` | `x == nil` |
-| `1.upto(3) { ... }` | `(1..3).each { ... }` |
-| `5.downto(1) { ... }` | `while`（`i -= 1`） |
-| `s.each_char { ... }` | `s.chars.each { ... }` |
+| `1.step(9, 3) { ... }` | `while`（`i += 3`） |
+| `(1..10).each_slice(3) { ... }` | 配列に集めてから `xs.each_slice(3) { ... }` |
+| `xs.each_with_object([]) { ... }` | `each` と外のローカル変数 |
 | `xs.uniq` | Hash のキーに入れて `keys` |
 | `xs.index(v)` | `each_with_index` で探す |
 | `format("%d", x)` | `"#{x}"` |
@@ -84,12 +85,16 @@ String の `split`・`upcase`・`downcase`・`reverse`・`chars`・`ord`・`incl
 そのまま通るのが 4 本（`reverse_str.rb`・`wordcount.rb` が新しく通る）、書き換えを含めて通るのが 14 本になった
 （`caesar.rb` は `each_char` を `chars.each` に書き換えて通る）。機能を足さないと書けないのは 3 本（`each_slice`・`format`・`Struct`）。
 
+段階35 でブロックつきの `upto`・`downto`・`each_char`・`each_slice`（配列）を足し、`each_slice.rb` も書き換えで通るようになった
+（Range の `each_slice` と `each_with_object` はまだないので、配列に集めてから分け、外の変数に集める）。書き換えを含めて通るのは 15 本、
+機能を足さないと書けないのは 2 本（`format`・`Struct`）。
+
 書き換えでは済まないもの、済むがよく使うもの:
 
 - Symbol、定数、多重代入（書き換えはできるが、よく使う）
 - クラスの継承、`Struct`
 - 例外（`raise`・`rescue`）
-- `format`・`print`、`upto` / `downto` / `each_char` / `each_slice` / `each_with_object` などのブロックつきのメソッド
+- `format`・`print`、`step` / `each_with_object`・Range の `each_slice` などのブロックつきのメソッド
 - Array の `shift`・`unshift`・`uniq`・`index`、String の `<<`（書き換え）・大小の比較・正規表現
 
 ファイルの中で定義していないメソッドをレシーバなしで呼ぶ形（`format(...)`・`rand`・定義していない `foo`）は読まない（段階33）。

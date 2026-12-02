@@ -36,6 +36,7 @@ import SpinelSem.Specs.IndexStats
 import SpinelSem.Specs.ShowTable
 import SpinelSem.Specs.PTrace
 import SpinelSem.Specs.WordTools
+import SpinelSem.Specs.BlockTools
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -1003,3 +1004,35 @@ import SpinelSem.Specs.WordTools
 #print axioms SpinelSem.arr_include_strs_run
 #print axioms SpinelSem.dispatchO_str_alloc
 #print axioms SpinelSem.dispatch_str_alloc
+#print axioms SpinelSem.Specs.BlockTools.program_output
+#print axioms SpinelSem.Specs.BlockTools.sum_upto_call
+#print axioms SpinelSem.Specs.BlockTools.dsum_eq_psum
+#print axioms SpinelSem.Specs.BlockTools.downSum_eq_rangeSum
+#print axioms SpinelSem.Specs.BlockTools.dsum_nonneg_mono
+#print axioms SpinelSem.Specs.BlockTools.sum_downto_call
+#print axioms SpinelSem.Specs.BlockTools.count_take_succ
+#print axioms SpinelSem.Specs.BlockTools.count_char_call
+#print axioms SpinelSem.Specs.BlockTools.count_slices_call
+-- 段階35: ブロックつきの upto・downto・each_char・each_slice（docs/decisions/2026-12-02-block-builtins.md）
+#print axioms SpinelSem.sliceBlk_congr
+#print axioms SpinelSem.sliceBlk_eventually
+#print axioms SpinelSem.eachSliceO_congr
+#print axioms SpinelSem.eachSliceO_eventually
+#print axioms SpinelSem.sendBlock_str
+#print axioms SpinelSem.upto_inv
+#print axioms SpinelSem.downNext_lt
+#print axioms SpinelSem.downNext_ge
+#print axioms SpinelSem.blockLoop_down_inv
+#print axioms SpinelSem.downto_inv
+#print axioms SpinelSem.charNext_lt
+#print axioms SpinelSem.charNext_ge
+#print axioms SpinelSem.blockLoop_char_inv
+#print axioms SpinelSem.each_char_inv
+#print axioms SpinelSem.lt_sliceLen_iff
+#print axioms SpinelSem.blockLoop_slice_inv
+#print axioms SpinelSem.each_slice_inv
+#print axioms SpinelSem.each_slice_nonpos
+#print axioms SpinelSem.sliceAt_flatten_take
+#print axioms SpinelSem.le_sliceLen_mul
+#print axioms SpinelSem.sliceAt_join
+#print axioms SpinelSem.sliceAt_length

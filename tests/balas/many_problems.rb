@@ -1,5 +1,6 @@
 # BalasRuby の外のところが何か所もあるプログラム。check がまとめて、説明と書き換えの案つきで出す（段階33。段階34 で
-# split・<<・even? が BalasRuby に入ったので、まだないメソッド shift・each_char に入れ替えた）
+# split・<<・even? が BalasRuby に入ったので、まだないメソッド shift・each_char に入れ替えた。段階35 で each_char・upto が入ったので
+# step・each_with_object に入れ替えた）
 LIMIT = 10
 
 def count_words(text)
@@ -19,5 +20,5 @@ end
 xs = []
 xs << fib(10)
 puts xs.shift.even?
-"abc".each_char { |c| puts c }
-1.upto(3) { |i| print i }
+1.step(9, 3) { |i| puts i }
+[1, 2].each_with_object([]) { |x, acc| print x }
