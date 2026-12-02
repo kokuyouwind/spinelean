@@ -112,6 +112,9 @@ module Fuzz
       report: "reports/2026-12-02-neg-proc-call-twice.md" },
     { id: "range-each-break-endpoints", transforms: %i[range_endpoints_rtl],
       report: "reports/2026-12-02-range-each-break-endpoints.md" },
+    # 段階36 で見つけた
+    { id: "hash-literal-value-call-before-key", transforms: %i[hlit_value_call_arg_first],
+      report: "reports/2026-12-02-hash-literal-value-call-before-key.md" },
   ].freeze
 
   def explain_known_bug(prog, spinel)
@@ -163,6 +166,25 @@ module Fuzz
         else e
         end
       } },
+    # 段階36: 次の3つ。どれも reports/2026-12-02-*.md に下書きがある
+    # - ブロックに値つきの break があり、そのメソッドが `p(yield(e))` を使うとき、break を返す呼び出しの結果を別のメソッド呼び出しに
+    #   渡して代入すると、Integer の変数に RbVal を入れる C を出す。ブロックの break を外す
+    { id: "yield-break-poly-result", report: "reports/2026-12-02-yield-break-poly-result.md",
+      rewrite: lambda { |e|
+        e[0] == :bcall ? [:bcall, e[1], e[2], e[3], e[4], e[5].reject { _1[0] == :jump && _1[1] == "break" }] : e
+      } },
+    # - `&b` の Proc の呼び出しの引数に、同じ Proc の呼び出しを含む式を入れ、そのメソッドを複数のブロックで呼ぶと、
+    #   RbVal と int の型の合わない C を出す。入れ子の呼び出しを含む引数を 0 にする
+    { id: "nested-block-call-arg", report: "reports/2026-12-02-nested-block-call-arg.md",
+      rewrite: lambda { |e|
+        next e unless e[0] == :pcall && e[2].any? { |a| a[0] == :bin && a.flatten(1).include?(:pcall) }
+
+        [:pcall, e[1], e[2].map { |a| a[0] == :bin && a.flatten(1).include?(:pcall) ? [:int, 0] : a }]
+      } },
+    # - 昇格しうる Integer に `x *= a[i]`（配列の要素を op-assign）すると、sp_bigint_mul に int を渡す C を出す（`x = x * a[i]` は通る）。
+    #   `x op= e` を `x = x op e` に書き換える
+    { id: "opassign-promoted-index", report: "reports/2026-12-02-opassign-promoted-index.md",
+      rewrite: ->(e) { e[0] == :opassign && e[3][0] == :index ? [:assign, e[1], [:bin, e[2], [:var, e[1]], e[3]]] : e } },
   ].freeze
 
   def explain_compile_error(prog, dir, name)
@@ -218,7 +240,7 @@ module Fuzz
     when :heach then [:heach, s[1], s[2], s[3], s[4].map { map_stmt(_1, &f) }]
     when :jump then [:jump, s[1], map_expr(s[2], &f), s[3] && map_expr(s[3], &f)]
     when :ret then [:ret, map_expr(s[1], &f), map_expr(s[2], &f)]
-    when :opassign then [:opassign, s[1], s[2], map_expr(s[3], &f)]
+    when :opassign then f.call([:opassign, s[1], s[2], map_expr(s[3], &f)])
     else map_expr(s, &f)
     end
   end
@@ -313,6 +335,37 @@ module Fuzz
 
       k = [:bin, "%", e[2], [:int, 5]]
       [:if, [:kcall, e[1], "key?", [k]], [:kcall, e[1], "[]", [k]], e[3]]
+    end
+  end
+
+  # 段階36 で見つけた: Hash リテラルで、値が引数を2つ以上とる呼び出しのとき、Spinel はその最初の引数を、同じ組のキーより先に評価する
+  # （reports/2026-12-02-hash-literal-value-call-before-key.md。Spinel が出す C の評価順の違いで、バグ1と同じ根）。
+  # 手前の組は今までどおりの順に評価してから（temp に入れる）、その組の最初の引数、キー、値の残りの順にする。
+  #   {k1 => v1, k2 => f(a, b)}  →  (t1 = k1; t2 = v1; t3 = a; t4 = k2; t5 = f(t3, b); {t1 => t2, t4 => t5})
+  def hlit_value_call_arg_first(prog)
+    n = 0
+    map_prog(prog) do |e|
+      next e unless e[0] == :hlit && e[2].nil?
+
+      last = e[1].rindex { |_, v| v[0] == :call && v[2].size >= 2 }
+      next e unless last
+
+      steps = []
+      pairs = e[1].each_with_index.map do |(k, v), i|
+        next [k, v] if i > last
+
+        v = v.dup
+        if v[0] == :call && v[2].size >= 2
+          t = "__hl#{n += 1}"
+          steps << [:assign, t, v[2][0]]
+          v = [:call, v[1], [[:var, t], *v[2][1..]]]
+        end
+        tk = "__hl#{n += 1}"
+        tv = "__hl#{n += 1}"
+        steps << [:assign, tk, k] << [:assign, tv, v]
+        [[:var, tk], [:var, tv]]
+      end
+      steps.reduce { |acc, st| [:seq, acc, st] }.then { [:seq, _1, [:hlit, pairs, nil]] }
     end
   end
 
