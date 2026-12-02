@@ -192,7 +192,10 @@ def decodeTop (j : Json) : Except String TopStmt := do
   | "def" => pure (.defn (← decodeDef j))
   | "expr" => pure (.expr (← decodeExpr (← field j "e")))
   | "class" =>
-    pure (.classDef { name := ← str j "name", members := ← (← arr j "members").toList.mapM decodeMember })
+    let parent : Option String := match j.getObjValAs? String "parent" with
+      | .ok p => some p
+      | .error _ => none
+    pure (.classDef { name := ← str j "name", members := ← (← arr j "members").toList.mapM decodeMember, parent })
   | t => throw s!"unknown top-level tag: {t}"
 
 def decodeProgram (j : Json) : Except String Program := do
@@ -276,10 +279,10 @@ def encodeDef (m : MethodDef) : Json :=
 def encodeTop : TopStmt → Json
   | .defn m => encodeDef m
   | .expr e => Json.mkObj [("t", "expr"), ("e", encodeExpr e)]
-  | .classDef cd => Json.mkObj [("t", "class"), ("name", cd.name), ("members", Json.arr (cd.members.map fun
+  | .classDef cd => Json.mkObj ([("t", Json.str "class"), ("name", Json.str cd.name), ("members", Json.arr (cd.members.map fun
       | .reader x => Json.mkObj [("t", "reader"), ("name", x)]
       | .writer x => Json.mkObj [("t", "writer"), ("name", x)]
-      | .defn m => encodeDef m).toArray)]
+      | .defn m => encodeDef m).toArray)] ++ (match cd.parent with | some p => [("parent", Json.str p)] | none => []))
 
 def encodeProgram (p : Program) : Json := Json.arr (p.map encodeTop).toArray
 
@@ -558,10 +561,16 @@ theorem {cd.name}.«{m.name}_eq» (call : Callee) : denote call {modName}.{q}.bo
     RubyM.ite_bind] <;> rfl
 "
           mems := mems.push s!".defn {q}"
-      defs := defs.push s!"/-- `class {cd.name}` -/
+      let parentLine := match cd.parent with
+        | some p => s!"\n  parent := some {leanStr p}"
+        | none => ""
+      let header := match cd.parent with
+        | some p => s!"class {cd.name} < {p}"
+        | none => s!"class {cd.name}"
+      defs := defs.push s!"/-- `{header}` -/
 def «{cd.name}» : ClassDef where
   name := {leanStr cd.name}
-  members := [{", ".intercalate mems.toList}]
+  members := [{", ".intercalate mems.toList}]{parentLine}
 "
       stmts := stmts.push s!".classDef «{cd.name}»"
     | .defn m =>
@@ -763,6 +772,7 @@ def heapObjTerm : HeapObj → String
   | .home => ".home"
   | .hash kvs d n => s!"(.hash {leanList (kvs.map fun (k, v) => s!"({valueTermFull k}, {valueTermFull v})")} {valueTermFull d} {n})"
   | .const x v => s!"(.const {x.quote} {valueTermFull v})"
+  | .cls c p => s!"(.cls {c.quote} {p.quote})"
 
 def stTerm (st : St) : String :=
   s!"\{ env := {envTerm st.env}, out := {leanList (st.out.map String.quote)}, heap := {leanList (st.heap.map heapObjTerm)}, frames := {leanList (st.frames.map envTerm)} }"
@@ -1041,6 +1051,7 @@ def stepsJson (mode : IntMode) (fuel : Nat) (p : Program) : Except String Json :
     | .defn m => ms := m :: ms; how := how.push (Json.str s!"defn:{m.name}")
     | .classDef cd =>
       unless cd.ok ms do throw s!"class {cd.name} の定義が意味論で通らない"
+      if cd.parent.isSome then throw s!"継承したクラス {cd.name} は、文ごとの仕様（--by-spec）でまだ扱わない"
       ms := cd.toMethods ++ ms; how := how.push (Json.str s!"class:{cd.name}")
     | .expr _ => pure ()
   let c : Ctx := { mode := mode, fuel := fuel }

@@ -1,5 +1,6 @@
 import Lean
 import SpinelSem.SimpAttr
+import SpinelSem.Eval
 
 /-!
 # 文字列リテラルどうしの等しさを決める simp の手続き（BalasRuby 段階34）
@@ -25,5 +26,17 @@ simproc [rubym] reduceStrLitEq ((_ : String) = _) := fun e => do
     let p ← mkEq a b
     let hne ← mkDecideProof (mkNot p)
     return .done { expr := mkConst ``False, proof? := some (mkApp2 (mkConst ``eq_false) p hne) }
+
+/-- `isBuiltinMethod "Integer" "gcd"` のように、引数が文字列リテラルの `isBuiltinMethod` を `true` か `false` に書き換える（段階40）。
+`dispatch_int` などの前提（呼び出しが組み込みのメソッドか、開いたクラスに足したメソッドか）を `simp` が自分で示せるようにする。
+証明の項は `decide` の形（カーネルが計算する）。 -/
+simproc [simp, rubym] reduceIsBuiltinMethod (isBuiltinMethod _ _) := fun e => do
+  let_expr isBuiltinMethod a b := e | return .continue
+  let .lit (.strVal x) := a.consumeMData | return .continue
+  let .lit (.strVal y) := b.consumeMData | return .continue
+  let r := isBuiltinMethod x y
+  let p ← mkEq e (toExpr r)
+  let h ← mkDecideProof p
+  return .done { expr := toExpr r, proof? := some h }
 
 end SpinelSem

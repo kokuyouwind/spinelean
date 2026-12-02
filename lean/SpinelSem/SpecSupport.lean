@@ -155,13 +155,36 @@ theorem dispatchO_of_userTarget {mode : IntMode} {inv : String → List Value �
       simp [dispatchO, ha, hi]
   | ref c a =>
     simp only [userTarget] at h
-    by_cases h1 : c = "Array" ∨ c = "Hash" ∨ c = "Proc" ∨ f = "initialize"
-    · simp [h1] at h
+    by_cases h1 : c = "Array" ∨ c = "Hash" ∨ c = "Proc" ∨ f = allocName ∨ f = "initialize"
+    · rcases h1 with h1 | h1 | h1 | h1 | h1 <;> simp [h1] at h
     · simp only [h1, if_false, Option.some.injEq] at h
       subst h
       simp only [not_or] at h1
-      obtain ⟨h1, h2, h3, h4⟩ := h1
-      simp [dispatchO, h1, h2, h3, h4]
+      obtain ⟨h1, h2, h3, h5, h4⟩ := h1
+      simp [dispatchO, h1, h2, h3, h4, h5]
+  | int n =>
+    simp only [userTarget] at h
+    cases hb : isBuiltinMethod "Integer" f
+    · simp only [hb, Bool.false_eq_true, if_false, Option.some.injEq] at h
+      subst h
+      exact dispatchO_int_open _ _ _ _ _ _ hb
+    · simp [hb] at h
+  | float x =>
+    simp only [userTarget] at h
+    cases hb : isBuiltinMethod "Float" f
+    · simp only [hb, Bool.false_eq_true, if_false, Option.some.injEq] at h
+      subst h
+      simp only [dispatchO, primSendO, Value.className, hb, Bool.false_eq_true, if_false]
+    · simp [hb] at h
+  | str s =>
+    simp only [userTarget] at h
+    by_cases h1 : f = "split" ∨ f = "chars"
+    · rcases h1 with h1 | h1 <;> simp [h1] at h
+    · cases hb : isBuiltinMethod "String" f
+      · simp only [h1, hb, Bool.false_eq_true, or_false, if_false, Option.some.injEq] at h
+        subst h
+        simp only [dispatchO, primSendO, Value.className, h1, hb, Bool.false_eq_true, if_false]
+      · simp [hb] at h
   | _ => simp [userTarget] at h
 
 /-- 式の文 `obj.f(args)` の仕様を、レシーバと引数の評価と呼び出しの仕様から示す。 -/

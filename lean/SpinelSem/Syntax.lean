@@ -228,10 +228,14 @@ inductive ClassMember where
   | writer : String → ClassMember
   deriving Repr, Inhabited
 
-/-- `class C ... end`（継承・モジュール・クラスの再オープンはない）。段階3 -/
+/-- `class C ... end`（モジュールとユーザー定義のクラスの再オープンはない）。段階3。
+段階40 で、組み込みのクラス（Integer・Float・String）を開く形と、継承 `class C < P`（`parent`）を足した
+（docs/decisions/2026-12-02-open-class-inherit.md）。 -/
 structure ClassDef where
   name : String
   members : List ClassMember
+  /-- 継承するクラス（`class C < P` の P。段階40）。ファイルで前に定義したクラスか、例外クラス -/
+  parent : Option String := none
   deriving Repr, Inhabited
 
 /-- トップレベルの文。Ruby と同じく、`def` は実行された時点でメソッド表に入る。 -/

@@ -1,9 +1,9 @@
 balas: tests/balas/exceptions.rb は BalasRuby の外です（5 か所）
   5 行目: 必須の引数と既定値つきの引数のほかの引数（rest）はまだありません
        5 | def parse(s, *rest)
-  10 行目: `MyError` は組み込みの例外クラスではありません（自分で定義した例外クラスはまだありません）
+  10 行目: `MyError` は例外クラスではありません
       10 |   raise MyError if s == ""
-         → 組み込みの例外クラス（`ArgumentError`・`TypeError`・`RuntimeError` など）とメッセージで書けます（例: `raise ArgumentError, "invalid input"`）
+         → 組み込みの例外クラス（`ArgumentError`・`TypeError` など）か、それを継承したクラス（`class MyError < StandardError; end`）を書いてください
   18 行目: 引数なしの `raise`（いま捕まえている例外の投げ直し）はまだありません
       18 |     raise
          → `rescue => e` で受けて `raise e` と書けます

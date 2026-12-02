@@ -39,11 +39,19 @@ partial def Expr.toRuby : Expr → String
   | .bool b => if b then "true" else "false"
   | .nil => "nil"
   | .var x => x
+  -- 段階40: initialize の中の `super(args)`（`%ctor = P#initialize(%ctor, args)` と読んだもの）
+  | .assign x (.call f (a :: args)) =>
+    if x = "%ctor" ∧ f.contains '#' then s!"super({", ".intercalate (args.map Expr.toRuby)})"
+    else s!"({x} = {f}({", ".intercalate ((a :: args).map Expr.toRuby)}))"
   | .assign x e => s!"({x} = {e.toRuby})"
   | .neg e => s!"(-({e.toRuby}))"
   | .binop op a b => s!"({a.toRuby} {op.name} {b.toRuby})"
   | .ite c t e => s!"(if {c.toRuby} then {t.toRuby} else {e.toRuby} end)"
   | .seq a b => s!"({a.toRuby}; {b.toRuby})"
+  -- 段階40: `super(args)`（`P#m(self, args)` と読んだもの）
+  | .call f (a :: args) =>
+    if f.contains '#' then s!"super({", ".intercalate (args.map Expr.toRuby)})"
+    else s!"{f}({", ".intercalate ((a :: args).map Expr.toRuby)})"
   | .call f args => s!"{f}({", ".intercalate (args.map Expr.toRuby)})"
   | .puts args => s!"puts({", ".intercalate (args.map Expr.toRuby)})"
   | .pOut args => s!"p({", ".intercalate (args.map Expr.toRuby)})"
@@ -134,7 +142,10 @@ def TopStmt.toRuby : TopStmt → String
       | .reader x => s!"  attr_reader :{x}\n"
       | .writer x => s!"  attr_writer :{x}\n"
       | .defn m => s!"  def {m.name}({m.paramsRuby})\n{m.body.toRubyStmt 2}  end\n"
-    s!"class {cd.name}\n{String.join (cd.members.map mem)}end\n"
+    let header := match cd.parent with
+      | some p => s!"class {cd.name} < {p}"
+      | none => s!"class {cd.name}"
+    s!"{header}\n{String.join (cd.members.map mem)}end\n"
 
 def Program.toRuby (p : Program) : String := "\n".intercalate (p.map TopStmt.toRuby)
 

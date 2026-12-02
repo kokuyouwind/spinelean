@@ -43,6 +43,10 @@ import SpinelSem.Specs.IntTimes
 import SpinelSem.Specs.DateJd
 import SpinelSem.Specs.LightFib
 import SpinelSem.Specs.IntGcd
+import SpinelSem.Specs.IntGcdOpen
+import SpinelSem.Specs.Inherit
+import SpinelSem.Specs.InheritExc
+import SpinelSem.Specs.OpenClass
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -1154,3 +1158,19 @@ import SpinelSem.Specs.IntGcd
 #print axioms SpinelSem.Specs.IntGcd.int_gcd_call
 #print axioms SpinelSem.Specs.IntGcd.int_gcd_type_error
 #print axioms SpinelSem.Specs.IntGcd.int_lcm_call
+#print axioms SpinelSem.Specs.IntGcdOpen.program_output
+-- 段階40: 組み込みクラスを開く形（docs/decisions/2026-12-02-open-class-inherit.md）
+#print axioms SpinelSem.dispatchO_int
+#print axioms SpinelSem.dispatchO_int_open
+#print axioms SpinelSem.dispatchO_float
+#print axioms SpinelSem.primSendO_congr
+#print axioms SpinelSem.primSendO_eventually
+#print axioms SpinelSem.dispatch_int_open
+#print axioms SpinelSem.Specs.IntGcdOpen.gcd_loop
+#print axioms SpinelSem.Specs.IntGcdOpen.gcd_table
+#print axioms SpinelSem.Specs.IntGcdOpen.gcd_send
+#print axioms SpinelSem.Specs.IntGcdOpen.gcd_send_type_error
+#print axioms SpinelSem.Specs.IntGcdOpen.lcm_send
+#print axioms SpinelSem.Specs.Inherit.program_output
+#print axioms SpinelSem.Specs.InheritExc.program_output
+#print axioms SpinelSem.Specs.OpenClass.program_output

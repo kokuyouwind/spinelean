@@ -202,6 +202,11 @@ def excChain : Nat → String → List String
     | some p => c :: excChain n p
     | none => [c]
 
+/-- 組み込みのクラス（再オープンになるのでクラス名にさせない）。 -/
+def reservedClassNames : List String :=
+  ["Integer", "String", "NilClass", "TrueClass", "FalseClass", "Object", "BasicObject", "Kernel", "Comparable",
+   "Numeric", "Float", "Symbol", "Array", "Hash", "Class", "Module", "Struct", "Proc", "Range"]
+
 /-- `Object` から上（`Kernel` は `Object` に include されたモジュール）。 -/
 def objectTail : List String := ["Object", "Kernel", "BasicObject"]
 
@@ -992,6 +997,29 @@ def methodKey (c f : String) : String := c ++ "#" ++ f
 /-- クラス `c` の initialize の、メソッド表での名前（`C.new` が呼ぶ）。 -/
 def ctorName (c : String) : String := methodKey c "initialize"
 
+/-! ## 組み込みのクラスを開いて足すメソッド（段階40。docs/decisions/2026-12-02-open-class-inherit.md）
+
+`class Integer; def gcd(other) ... end; end` のように、組み込みのクラスを開いてメソッドを足す形。
+足したメソッドは、ユーザー定義のクラスと同じくメソッド表に `Integer#gcd` の名前で入り、レシーバを1つ目の引数 `self` にして呼ぶ。
+意味論が組み込みとして扱うメソッドの名前（`builtinMethodNames`）は足せない（足すと CRuby では足したほうが呼ばれるが、
+意味論では組み込みのほうになって食い違うため。`ClassDef.ok` が断る）。 -/
+
+/-- 開いてメソッドを足せる組み込みのクラス。 -/
+def openableClasses : List String := ["Integer", "Float", "String"]
+
+/-- 組み込みのクラス `c` のメソッドのうち、意味論が組み込みとして扱う名前（ブロックつきのものと、呼べない `initialize` を含む）。
+この名前の呼び出しは組み込みのメソッド（`evalSend` など）になり、ほかの名前は開いたクラスに足したメソッドを探す。 -/
+def builtinMethodNames : String → List String
+  | "Integer" => ["initialize", "to_s", "to_f", "floor", "ceil", "round", "truncate", "inspect", "even?", "odd?", "zero?",
+      "abs", "chr", "times", "upto", "downto", "succ", "pred"]
+  | "Float" => ["initialize", "to_f", "to_s", "to_i", "floor", "ceil", "round", "truncate", "inspect"]
+  | "String" => ["initialize", "length", "[]", "to_i", "inspect", "to_s", "ord", "empty?", "include?", "reverse", "upcase",
+      "downcase", "to_sym", "split", "chars", "each_char"]
+  | _ => []
+
+/-- 組み込みのクラス `c` の値への呼び出し `v.f` が、組み込みのメソッドか（`false` なら開いたクラスに足したメソッドを探す）。 -/
+def isBuiltinMethod (c f : String) : Bool := (builtinMethodNames c).contains f
+
 /-- `self`。インスタンスメソッドの外（initialize の中を含む）では意味論の対象外。 -/
 def evalSelf (env : Env) : Except Error Value :=
   match List.lookup selfKey env with
@@ -1100,10 +1128,44 @@ inductive HeapObj where
   代入した定数はプログラムの終わりまで残り、メソッドの呼び出しやブロックをまたいでも同じものが見える。
   Ruby の値としては指されない（この番地への参照は作らない） -/
   | const : String → Value → HeapObj
+  /-- 継承したクラス `class C < P` の印（段階40。docs/decisions/2026-12-02-open-class-inherit.md）: クラス C と、すぐ上のクラス P。
+  クラスの定義を実行したときにヒープの末尾に置き、`is_a?` と `rescue` が祖先を調べるときに読む（`classAncestorsH`） -/
+  | cls : String → String → HeapObj
   deriving Repr, Inhabited
 
 /-- ヒープ。番地はリストの位置で、置いたものは消さない（GC は観測できない）。 -/
 abbrev Heap := List HeapObj
+
+/-! ## 継承したクラスの祖先（段階40。docs/decisions/2026-12-02-open-class-inherit.md） -/
+
+/-- ヒープに置いた印から、クラス `x` のすぐ上のクラス（`class x < P` の P）。 -/
+def userParent : Heap → String → Option String
+  | [], _ => none
+  | .cls c p :: h, x => if c = x then some p else userParent h x
+  | _ :: h, x => userParent h x
+
+/-- クラス `c` のインスタンスの祖先（継承をたどる）。組み込みのクラス・組み込みの例外クラスと、印のないクラスは
+`classAncestors` と同じ。すぐ上のクラスが組み込みのクラス（`reservedClassNames`）の印はたどらない（クラスの定義が作らない）。
+`n` はたどる段数の上限（`classAncestorsH` はヒープの長さを渡す）。 -/
+def ancestorsH (heap : Heap) : Nat → String → List String
+  | 0, c => classAncestors c
+  | n + 1, c =>
+    if reservedClassNames.contains c || isExcClass c then classAncestors c
+    else
+      match userParent heap c with
+      | some p => if reservedClassNames.contains p then classAncestors c else c :: ancestorsH heap n p
+      | none => classAncestors c
+
+def classAncestorsH (heap : Heap) (c : String) : List String := ancestorsH heap heap.length c
+
+/-- `v.is_a?(c)`（段階40: 継承したクラスの祖先も見る）。`c` が組み込みのクラス（`reservedClassNames`）なら、ヒープを見ない
+`isAV` と同じ（ファイルで定義したクラスは組み込みのクラスを継承できないので、祖先に入る組み込みのクラスは
+`Object`・`Kernel`・`BasicObject` だけで、それは `isAV` でも入っている）。 -/
+def isAVH (heap : Heap) (v : Value) (c : String) : Bool :=
+  if reservedClassNames.contains c then isAV v c else (classAncestorsH heap v.className).contains c
+
+/-- クラス `c` が例外クラスか（組み込みの例外クラスか、それを継承したクラス）。 -/
+def isExcClassH (heap : Heap) (c : String) : Bool := (classAncestorsH heap c).contains "Exception"
 
 /-- 評価の状態: ローカル変数と、これまでの stdout（行の逆順）と、ヒープ（段階4）。 -/
 structure St where
@@ -1897,6 +1959,16 @@ def strAllocO (s : String) (f : String) (vs : List Value) (st : St) : Outcome Va
   | "chars", [] => allocO "Array" (.arr ((strChars s).map .str)) st
   | f, vs => (.error (.outOfModel s!"String#{f} with {vs.length} argument(s) is not in the semantics"), st)
 
+/-- 組み込みのクラスの値への呼び出し（段階40）。Integer・Float・String の値で、組み込みのメソッドの名前でなければ、
+そのクラスを開いて足したメソッド `C#f` をレシーバを1つ目の引数にして呼ぶ（`inv`）。ほかは組み込みのメソッド（`evalSend`）。 -/
+def primSendO (mode : IntMode) (inv : String → List Value → St → Outcome Value) (v : Value) (f : String)
+    (vs : List Value) (st : St) : Outcome Value :=
+  match v with
+  | .int _ | .float _ | .str _ =>
+    if isBuiltinMethod v.className f then liftE st (evalSend mode v f vs)
+    else inv (methodKey v.className f) (v :: vs) st
+  | _ => liftE st (evalSend mode v f vs)
+
 /-- レシーバつきの呼び出し `v.f(vs)`。値オブジェクトならクラスのインスタンスメソッド `C#f` を、
 レシーバを1つ目の引数にして呼ぶ（`inv`）。それ以外は組み込みのメソッド（`evalSend`）。 -/
 def dispatchO (mode : IntMode) (inv : String → List Value → St → Outcome Value) (v : Value) (f : String)
@@ -1914,23 +1986,40 @@ def dispatchO (mode : IntMode) (inv : String → List Value → St → Outcome V
       -- Proc のメソッドは `call` だけ（段階8）
       if f = "call" then inv procCallName (v :: vs) st
       else (.error (.outOfModel s!"Proc#{f} is not in the semantics"), st)
+    -- 段階40: すでにヒープにあるオブジェクトの `%alloc`（継承したクラスの initialize が2度移そうとしたとき）は何もしない
+    else if f = allocName then (.ok v, st)
     else if f = "initialize" then (.error initPrivate, st) else inv (methodKey c f) (v :: vs) st
   | .str s =>
     -- 段階34: 配列を作る String のメソッド（`split`・`chars`）。ほかは `evalSend`
-    if f = "split" ∨ f = "chars" then strAllocO s f vs st else liftE st (evalSend mode (.str s) f vs)
-  | _ => liftE st (evalSend mode v f vs)
+    if f = "split" ∨ f = "chars" then strAllocO s f vs st else primSendO mode inv v f vs st
+  | _ => primSendO mode inv v f vs st
 
 /-- レシーバの値 `v` でメソッド `f` を呼ぶと、メソッド表のどの名前のメソッドを呼ぶか（ユーザー定義のクラスのオブジェクトのときだけ。
 組み込みのクラス・`initialize`・`%alloc` は `none`）。`decide` で計算できる。
 `dispatchO` と同じ場合分けで、`bin/balas` の文ごとの仕様（段階30）が使う。意味論の定義には使わない。 -/
 def userTarget : Value → String → Option String
   | .obj c _, f => if f = allocName ∨ f = "initialize" then none else some (methodKey c f)
-  | .ref c _, f => if c = "Array" ∨ c = "Hash" ∨ c = "Proc" ∨ f = "initialize" then none else some (methodKey c f)
+  | .ref c _, f =>
+    if c = "Array" ∨ c = "Hash" ∨ c = "Proc" ∨ f = allocName ∨ f = "initialize" then none else some (methodKey c f)
+  -- 段階40: 組み込みのクラスを開いて足したメソッド
+  | .int _, f => if isBuiltinMethod "Integer" f then none else some (methodKey "Integer" f)
+  | .float _, f => if isBuiltinMethod "Float" f then none else some (methodKey "Float" f)
+  | .str _, f => if f = "split" ∨ f = "chars" ∨ isBuiltinMethod "String" f then none else some (methodKey "String" f)
   | _, _ => none
 
 @[simp] theorem dispatchO_int (mode : IntMode) (inv : String → List Value → St → Outcome Value) (n : Int)
-    (f : String) (vs : List Value) (st : St) :
-    dispatchO mode inv (.int n) f vs st = liftE st (evalSend mode (.int n) f vs) := rfl
+    (f : String) (vs : List Value) (st : St) (hb : isBuiltinMethod "Integer" f = true) :
+    dispatchO mode inv (.int n) f vs st = liftE st (evalSend mode (.int n) f vs) := by
+  simp only [dispatchO, primSendO, Value.className, hb, ite_true]
+/-- 段階40: Integer を開いて足したメソッド。 -/
+theorem dispatchO_int_open (mode : IntMode) (inv : String → List Value → St → Outcome Value) (n : Int)
+    (f : String) (vs : List Value) (st : St) (hb : isBuiltinMethod "Integer" f = false) :
+    dispatchO mode inv (.int n) f vs st = inv (methodKey "Integer" f) (.int n :: vs) st := by
+  simp only [dispatchO, primSendO, Value.className, hb, Bool.false_eq_true, ite_false]
+@[simp] theorem dispatchO_float (mode : IntMode) (inv : String → List Value → St → Outcome Value) (x : Float.Model)
+    (f : String) (vs : List Value) (st : St) (hb : isBuiltinMethod "Float" f = true) :
+    dispatchO mode inv (.float x) f vs st = liftE st (evalSend mode (.float x) f vs) := by
+  simp only [dispatchO, primSendO, Value.className, hb, ite_true]
 @[simp] theorem dispatchO_bool (mode : IntMode) (inv : String → List Value → St → Outcome Value) (b : Bool)
     (f : String) (vs : List Value) (st : St) :
     dispatchO mode inv (.bool b) f vs st = liftE st (evalSend mode (.bool b) f vs) := rfl
@@ -1938,9 +2027,10 @@ def userTarget : Value → String → Option String
     (f : String) (vs : List Value) (st : St) :
     dispatchO mode inv .nil f vs st = liftE st (evalSend mode .nil f vs) := rfl
 @[simp] theorem dispatchO_str (mode : IntMode) (inv : String → List Value → St → Outcome Value) (s : String)
-    (f : String) (vs : List Value) (st : St) (h1 : (f = "split") = False) (h2 : (f = "chars") = False) :
+    (f : String) (vs : List Value) (st : St) (h1 : (f = "split") = False) (h2 : (f = "chars") = False)
+    (hb : isBuiltinMethod "String" f = true) :
     dispatchO mode inv (.str s) f vs st = liftE st (evalSend mode (.str s) f vs) := by
-  simp only [dispatchO, h1, h2, or_self, ite_false]
+  simp only [dispatchO, primSendO, Value.className, h1, h2, hb, or_self, ite_false, ite_true]
 /-- 配列を作る String のメソッド（段階34）。 -/
 theorem dispatchO_str_alloc (mode : IntMode) (inv : String → List Value → St → Outcome Value) (s : String)
     (f : String) (vs : List Value) (st : St) (h : f = "split" ∨ f = "chars") :
@@ -2519,13 +2609,13 @@ def raiseVE : Value → Except Error Value
   | _ => .error (.exc "TypeError" "exception class/object expected")
 
 /-- `rescue` の節が、クラス `c` の例外を捕まえるか（クラスを書かない節は `StandardError`）。 -/
-def RescueArm.catches (c : String) (a : RescueArm) : Bool :=
-  (if a.classes.isEmpty then ["StandardError"] else a.classes).any (fun d => (classAncestors c).contains d)
+def RescueArm.catches (heap : Heap) (c : String) (a : RescueArm) : Bool :=
+  (if a.classes.isEmpty then ["StandardError"] else a.classes).any (fun d => (classAncestorsH heap c).contains d)
 
-/-- クラス `c` の例外を捕まえる最初の節の番号と、その節の変数。 -/
-def rescueSelect (c : String) : List RescueArm → Option (Nat × Option MTarget)
+/-- クラス `c` の例外を捕まえる最初の節の番号と、その節の変数（段階40: 継承した例外クラスの祖先はヒープの印で調べる）。 -/
+def rescueSelect (heap : Heap) (c : String) : List RescueArm → Option (Nat × Option MTarget)
   | [] => none
-  | a :: as => if a.catches c then some (0, a.var) else (rescueSelect c as).map (fun p => (p.1 + 1, p.2))
+  | a :: as => if a.catches heap c then some (0, a.var) else (rescueSelect heap c as).map (fun p => (p.1 + 1, p.2))
 
 /-- Spinel モードで `rescue` が整数のオーバーフローの RangeError を捕まえたとき。Spinel は `while` やブロックの中で増える変数を
 Bignum にすることがある（`spinelPromotion`）ので、その RangeError が起きるとは限らない。 -/
@@ -2547,7 +2637,7 @@ def Error.procJump : Error → Bool
 def rescueO (mode : IntMode) (arms : List RescueArm) (x : Outcome Value) (k : Nat → St → Outcome Value) : Outcome Value :=
   match x with
   | (.error (.exc c m), s) =>
-    match rescueSelect c arms with
+    match rescueSelect s.heap c arms with
     | none => (.error (.exc c m), s)
     | some (i, t) =>
       if mode = .spinel ∧ c = "RangeError" ∧ m.startsWith "integer overflow" then (.error spinelOverflowRescue, s)
@@ -2555,7 +2645,7 @@ def rescueO (mode : IntMode) (arms : List RescueArm) (x : Outcome Value) (k : Na
         match t with
         | none => k i s
         | some t => bindO (mtargetO t (.exc c m) s) (fun _ s' => k i s')
-  | (.error e, s) => if e.procJump && (rescueSelect "LocalJumpError" arms).isSome then (.error ljeRescue, s) else (.error e, s)
+  | (.error e, s) => if e.procJump && (rescueSelect s.heap "LocalJumpError" arms).isSome then (.error ljeRescue, s) else (.error e, s)
   | (.ok v, s) => (.ok v, s)
 
 /-- fuel 切れと意味論の対象外（`ensure` も実行しない）。 -/
@@ -2759,7 +2849,7 @@ def eval (mode : IntMode) (ms : Methods) : Nat → Expr → St → (blk : Option
     | (.error e, st1) => (.error e, st1)
   | fuel + 1, .isA e c, st, blk =>
     match eval mode ms fuel e st blk with
-    | (.ok v, st1) => (.ok (.bool (isAV v c)), st1)
+    | (.ok v, st1) => (.ok (.bool (isAVH st1.heap v c)), st1)
     | r => r
   | fuel + 1, .raiseC c e, st, blk =>
     match eval mode ms fuel e st blk with
@@ -2807,24 +2897,12 @@ def reservedMethodNames : List String :=
    "instance_variable_get", "instance_variable_set", "freeze", "dup", "clone", "equal?", "object_id", "__id__",
    "hash", "eql?", "inspect", "to_s"]
 
-/-- 組み込みのクラス（再オープンになるのでクラス名にさせない）。 -/
-def reservedClassNames : List String :=
-  ["Integer", "String", "NilClass", "TrueClass", "FalseClass", "Object", "BasicObject", "Kernel", "Comparable",
-   "Numeric", "Float", "Symbol", "Array", "Hash", "Class", "Module", "Struct", "Proc", "Range"]
-
 def ClassMember.ok : ClassMember → Bool
   | .reader x => isMethodName x && !(reservedMethodNames.contains x) && x != "initialize"
   | .writer x => isMethodName x && !(reservedMethodNames.contains x) && x != "initialize"
   | .defn m =>
     isMethodName m.name && !(reservedMethodNames.contains m.name) &&
       m.params.all (fun p => p != selfKey && p != ctorKey)
-
-/-- 意味論が扱えるクラスの定義か: 大文字で始まる識別子の名前、組み込みのクラスでない、まだ定義されていない
-（再オープンでない）、メンバーの名前が BalasRuby のメソッド名。 -/
-def ClassDef.ok (ms : Methods) (cd : ClassDef) : Bool :=
-  isIdentChars cd.name.toList && (match cd.name.toList.head? with | some c => c.isUpper | none => false) &&
-    !(reservedClassNames.contains cd.name) && (ms.find? (ctorName cd.name)).isNone &&
-    cd.members.all ClassMember.ok
 
 /-- クラス `c` のメンバーを、メソッド表に入れるメソッドにする。
 - `attr_reader :x` は `C#x(self)`、本体は `@x`
@@ -2879,6 +2957,34 @@ def Expr.hasIvarSetList : List Expr → Bool
   | e :: es => e.hasIvarSet || Expr.hasIvarSetList es
 end
 
+/-- 例外クラスを継承したクラス C の、メソッド表での印の名前（段階40。呼べるメソッドではない）。 -/
+def excMarker (c : String) : String := c ++ "<Exception"
+
+/-- クラス `p` が例外クラスか（組み込みの例外クラスか、例外クラスを継承してファイルで定義したクラス）。 -/
+def excBased (ms : Methods) (p : String) : Bool := isExcClass p || (ms.find? (excMarker p)).isSome
+
+/-- 組み込みのクラス `c` を開いて足せるメンバーか（段階40）: `def` だけで、BalasRuby のメソッド名、`initialize` でも
+意味論の組み込みのメソッドの名前でもない、`&blk` を受け取らない、インスタンス変数に代入しない。 -/
+def ClassMember.openOk (c : String) : ClassMember → Bool
+  | .defn m =>
+    ClassMember.ok (.defn m) && m.name != "initialize" && !(isBuiltinMethod c m.name) && m.blockParam.isNone &&
+      !m.body.hasIvarSet
+  | _ => false
+
+/-- 意味論が扱えるクラスの定義か: 大文字で始まる識別子の名前、組み込みのクラスでない、まだ定義されていない
+（再オープンでない）、メンバーの名前が BalasRuby のメソッド名。 -/
+def ClassDef.ok (ms : Methods) (cd : ClassDef) : Bool :=
+  -- 段階40: 組み込みのクラスを開く形（何度開いてもよい）
+  if openableClasses.contains cd.name then cd.parent.isNone && cd.members.all (ClassMember.openOk cd.name) else
+  isIdentChars cd.name.toList && (match cd.name.toList.head? with | some c => c.isUpper | none => false) &&
+    !(reservedClassNames.contains cd.name) && (ms.find? (ctorName cd.name)).isNone &&
+    (ms.find? (excMarker cd.name)).isNone && !(isExcClass cd.name) &&
+    cd.members.all ClassMember.ok &&
+    -- 段階40: 継承するクラスは、前に定義したクラスか、例外クラス（例外クラスを継承したクラスの本体は空）
+    (match cd.parent with
+     | none => true
+     | some p => if excBased ms p then cd.members.isEmpty else (ms.find? (ctorName p)).isSome)
+
 /-- ヒープに置くクラスか（段階4）: `attr_writer` / `attr_accessor` があるか、initialize の外でインスタンス変数に代入する。
 そうでないクラスは段階3と同じ値オブジェクト（作った後にインスタンス変数が変わらないので、同一性を見る操作がなければ値と区別できない）。 -/
 def ClassMember.mutates : ClassMember → Bool
@@ -2895,9 +3001,34 @@ def MethodDef.allocFirst (c : String) (m : MethodDef) : MethodDef :=
 /-- クラスの定義でメソッド表の先頭に足すメソッド（後に書いたものが先頭）。initialize がなければ引数なしの initialize を足す。 -/
 def ClassDef.toMethods (cd : ClassDef) : Methods :=
   let ms := cd.members.reverse.map (ClassMember.toMethod cd.name)
-  let ms := if cd.members.any ClassMember.isInit then ms
+  let ms := if cd.members.any ClassMember.isInit || openableClasses.contains cd.name then ms
     else ms ++ [{ name := ctorName cd.name, params := [ctorKey], body := .var ctorKey }]
   if cd.mutable then ms.map (MethodDef.allocFirst cd.name) else ms
+
+/-- 名前が `p#` で始まるメソッドを、クラス `c` のメソッド `c#...` にしたもの（段階40: 継承したメソッド）。 -/
+def MethodDef.inheritTo (p c : String) (m : MethodDef) : Option MethodDef :=
+  if m.name.startsWith (p ++ "#") then some { m with name := c ++ "#" ++ String.ofList (m.name.toList.drop (p.length + 1)) }
+  else none
+
+/-- クラスの定義を実行したときにメソッド表の先頭に足すメソッド（段階40）。継承しないクラスは `toMethods`。
+`class C < P` は、C で定義したメソッドの後に、P のメソッド（P が継承したものを含む）を `C#m` の名前で写したものを並べる
+（C で定義した名前は先に見つかる）。initialize がなければ P のものを使う。ヒープに置くクラスなら、initialize の先頭で
+作りかけのオブジェクトをヒープに移す（P の initialize がすでに移していれば何もしない）。
+例外クラスを継承したクラスは、印 `excMarker C` だけを足す。 -/
+def ClassDef.methodsIn (cd : ClassDef) (ms : Methods) : Methods :=
+  match cd.parent with
+  | none => cd.toMethods
+  | some p =>
+    if excBased ms p then [{ name := excMarker cd.name, params := [], body := .nil }]
+    else
+      let all := cd.members.reverse.map (ClassMember.toMethod cd.name) ++ ms.filterMap (MethodDef.inheritTo p cd.name)
+      if cd.mutable then all.map (MethodDef.allocFirst cd.name) else all
+
+/-- クラスの定義を実行したときの状態（段階40）: 継承したクラスなら、ヒープの末尾に印 `HeapObj.cls C P` を置く。 -/
+def ClassDef.register (cd : ClassDef) (st : St) : St :=
+  match cd.parent with
+  | none => st
+  | some p => { st with heap := st.heap ++ [.cls cd.name p] }
 
 def classDefError : Error :=
   .outOfModel "class definition outside BalasRuby (reopening, builtin class or reserved method name)"
@@ -2907,7 +3038,7 @@ def runTop (mode : IntMode) (fuel : Nat) : Methods → Program → St → Outcom
   | _, [], st => (.ok (), st)
   | ms, .defn m :: rest, st => runTop mode fuel (m :: ms) rest st
   | ms, .classDef cd :: rest, st =>
-    if cd.ok ms then runTop mode fuel (cd.toMethods ++ ms) rest st else (.error classDefError, st)
+    if cd.ok ms then runTop mode fuel (cd.methodsIn ms ++ ms) rest (cd.register st) else (.error classDefError, st)
   | ms, .expr e :: rest, st =>
     match eval mode ms fuel e st with
     | (.ok _, st1) => runTop mode fuel ms rest st1

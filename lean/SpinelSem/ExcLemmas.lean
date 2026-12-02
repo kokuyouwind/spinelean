@@ -12,7 +12,16 @@ variable {c : Ctx} {st : St} {m : IntMode}
 
 /-! ## is_a? -/
 
-theorem isAM_run (cls : String) (v : Value) : isAM cls v c st = (.ok (.bool (isAV v cls)), st) := rfl
+theorem isAM_run (cls : String) (v : Value) : isAM cls v c st = (.ok (.bool (isAVH st.heap v cls)), st) := rfl
+
+/-- 組み込みのクラスへの `is_a?` はヒープ（継承の印）によらない（段階40）。 -/
+@[simp] theorem isAVH_reserved (h : Heap) (v : Value) {cls : String} (hc : reservedClassNames.contains cls = true) :
+    isAVH h v cls = isAV v cls := by
+  simp only [isAVH, hc, ite_true]
+
+/-- `is_a?(Integer)` はヒープによらない（段階40）。 -/
+@[simp] theorem isAVH_Integer (h : Heap) (v : Value) : isAVH h v "Integer" = isAV v "Integer" :=
+  isAVH_reserved h v (by decide)
 
 @[simp] theorem isAV_int_Integer (n : Int) : isAV (.int n) "Integer" = true := rfl
 @[simp] theorem isAV_float_Integer (f : Float.Model) : isAV (.float f) "Integer" = false := rfl
@@ -34,21 +43,21 @@ theorem rescueM_ok {body : RubyM Value} {arms : List RescueArm} {hs : List (Ruby
 
 /-- 本体が例外 `cls` で止まり、どの節も捕まえなければ、同じ例外で止まる。 -/
 theorem rescueM_uncaught {body : RubyM Value} {arms : List RescueArm} {hs : List (RubyM Value)} {cls msg : String} {s : St}
-    (h : body c st = (.error (.exc cls msg), s)) (hn : rescueSelect cls arms = none) :
+    (h : body c st = (.error (.exc cls msg), s)) (hn : rescueSelect s.heap cls arms = none) :
     rescueM body arms hs c st = (.error (.exc cls msg), s) := by
   simp [rescueM, rescueO, h, hn]
 
 /-- 本体が例外 `cls` で止まり、`i` 番目の節（変数なし）が捕まえるなら、その節の本体を実行する
 （Spinel モードの整数のオーバーフローを除く）。 -/
 theorem rescueM_caught {body : RubyM Value} {arms : List RescueArm} {hs : List (RubyM Value)} {cls msg : String} {s : St}
-    {i : Nat} (h : body c st = (.error (.exc cls msg), s)) (hsel : rescueSelect cls arms = some (i, none))
+    {i : Nat} (h : body c st = (.error (.exc cls msg), s)) (hsel : rescueSelect s.heap cls arms = some (i, none))
     (hov : ¬ (c.mode = .spinel ∧ cls = "RangeError" ∧ msg.startsWith "integer overflow")) :
     rescueM body arms hs c st = pickM hs i c s := by
   simp only [rescueM, rescueO, h, hsel, ite_eq_right_of_eq_false _ _ (eq_false hov)]
 
 /-- `rescue => e` の節が捕まえるなら、ローカル変数 `e` に例外を入れてから、その節の本体を実行する。 -/
 theorem rescueM_caught_var {body : RubyM Value} {arms : List RescueArm} {hs : List (RubyM Value)} {cls msg x : String}
-    {s : St} {i : Nat} (h : body c st = (.error (.exc cls msg), s)) (hsel : rescueSelect cls arms = some (i, some (.var x)))
+    {s : St} {i : Nat} (h : body c st = (.error (.exc cls msg), s)) (hsel : rescueSelect s.heap cls arms = some (i, some (.var x)))
     (hov : ¬ (c.mode = .spinel ∧ cls = "RangeError" ∧ msg.startsWith "integer overflow")) :
     rescueM body arms hs c st = pickM hs i c { s with env := s.env.set x (.exc cls msg) } := by
   simp only [rescueM, rescueO, h, hsel, ite_eq_right_of_eq_false _ _ (eq_false hov), mtargetO, bindO]
