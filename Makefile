@@ -1,8 +1,8 @@
 # make check = すべての検査（ローカル実行が基本。GitHub Actions には依存しない）
 CRUBY ?= $(shell command -v ruby)
 
-.PHONY: check reports-check lean proofs ruby-lean ruby-lean-update harness gen-check float-check fuzz-smoke tla-smoke balas-smoke
-check: lean proofs ruby-lean harness gen-check float-check fuzz-smoke balas-smoke tla-smoke reports-check
+.PHONY: check int-base-check reports-check lean proofs ruby-lean ruby-lean-update harness gen-check float-check fuzz-smoke tla-smoke balas-smoke
+check: lean proofs ruby-lean harness gen-check float-check fuzz-smoke balas-smoke int-base-check tla-smoke reports-check
 	@echo "make check: all ok"
 
 lean:
@@ -30,6 +30,11 @@ gen-check: lean
 # Float の差分テスト（ランダムな倍精度の値と演算。固定シードの軽い版。docs/decisions/2026-11-30-float.md）
 float-check: lean
 	$(CRUBY) harness/float_check.rb --seed 1 --lines 400 --files 3
+
+# 実証「to_s と to_i の往復」（tests/programs/int_base.rb）の差分テスト（固定シードの軽い版）。
+# CRuby・Spinel・意味論の一致と、CRuby・Spinel で組み込みの to_s(base)・to_i(base) との一致（docs/decisions/2026-12-02-int-base-demo.md）
+int-base-check: lean
+	$(CRUBY) harness/int_base_check.rb --seed 1 --count 300
 
 # reports/ の下書きが reports/README.md の一覧に1つずつ載っているか（段階37）
 reports-check:
