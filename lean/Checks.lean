@@ -1204,9 +1204,9 @@ import SpinelSem.Specs.StructVec
 #print axioms SpinelSem.binop_int
 #print axioms SpinelSem.binop_ref_nonref
 #print axioms SpinelSem.binop_r_int
-#print axioms SpinelSem.allM_noOut
-#print axioms SpinelSem.eqH_noOut
-#print axioms SpinelSem.Good.binopO
+#print axioms SpinelSem.BlockRun.allM_noOut
+#print axioms SpinelSem.BlockRun.eqH_noOut
+#print axioms SpinelSem.BlockRun.Good.binopO
 #print axioms SpinelSem.struct_reader_call
 #print axioms SpinelSem.struct_writer_call
 #print axioms SpinelSem.Specs.StructVec.reader_x

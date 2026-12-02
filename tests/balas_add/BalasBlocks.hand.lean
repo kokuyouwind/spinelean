@@ -10,7 +10,7 @@ theorem «pair_call» (x : Int) (k : Nat) (c : Ctx) (h : Fits c.mode (x + 1)) (s
       (.ok (.ref "Array" st.heap.length),
         { st with env := [("x", .int x)], heap := st.heap ++ [.arr [.int x, .int (x + 1)]] }) := by
     rw [BalasBlocks.Code.«pair_eq»]
-    simp [rubym, BalasBlocks.Code.«pair», var_run, binop_run, evalBinOp_add h, arrLit, allocO]
+    simp [rubym, BalasBlocks.Code.«pair», var_run, binop_int, evalBinOp_add h, arrLit, allocO]
   rw [table_call rfl rfl hb]
 
 /-- 1 番目の文の呼び出し `pair(3)` は、メソッドの仕様 `pair_call` を状態 `st0` で使う。 -/

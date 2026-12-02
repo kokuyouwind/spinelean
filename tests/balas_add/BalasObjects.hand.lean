@@ -19,10 +19,10 @@ theorem point_sum (a b : Int) (k : Nat) (c : Ctx) (h : Fits c.mode (a + b)) (st 
   have hy := ivar_run_of (st := s0) (c := c) "@y" (fs := [("@y", .int b), ("@x", .int a)]) rfl
   show denote _ BalasObjects.Point.«sum».body c s0 = _
   rw [BalasObjects.Code.Point.«sum_eq»]
-  simp only [BalasObjects.Code.Point.«sum», bind, RubyM.bind, hx, hy, bindO_ok, binop_run]
+  simp only [BalasObjects.Code.Point.«sum», bind, RubyM.bind, hx, hy, bindO_ok, binop_int]
   have e1 : Env.lookup [("@y", Value.int b), ("@x", .int a)] "@x" = .int a := rfl
   have e2 : Env.lookup [("@y", Value.int b), ("@x", .int a)] "@y" = .int b := rfl
-  rw [e1, e2, evalBinOp_add h]; rfl
+  rw [e1, e2, binop_int, evalBinOp_add h]; rfl
 
 /-- `p.add(q)` は、座標ごとの和の新しい `Point`（Spinel モードでは和が int64 に収まるとき）。 -/
 theorem point_add (a b a' b' : Int) (k : Nat) (c : Ctx) (hx : Fits c.mode (a + a')) (hy : Fits c.mode (b + b')) (st : St) :
@@ -44,7 +44,7 @@ theorem point_add (a b a' b' : Int) (k : Nat) (c : Ctx) (hx : Fits c.mode (a + a
   show denote _ BalasObjects.Point.«add».body c s0 = _
   rw [BalasObjects.Code.Point.«add_eq»]
   have hv : var "o" c s0 = (.ok (.obj "Point" [("@y", .int b'), ("@x", .int a')]), s0) := rfl
-  simp only [BalasObjects.Code.Point.«add», bind, RubyM.bind, h1, bindO_ok, binop_run, e1, hv, rx, e3,
+  simp only [BalasObjects.Code.Point.«add», bind, RubyM.bind, h1, bindO_ok, binop_int, e1, hv, rx, e3,
     evalBinOp_add hx, liftE_ok, h2, e2, ry, e4, evalBinOp_add hy]
   exact point_new _ _ k c s0
 

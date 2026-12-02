@@ -125,7 +125,12 @@ module SpinelAst
     end
     @class_names |= @struct_defs.keys
     @struct_defs.each_value do |call, body|
-      names = struct_member_list(call)
+      # 読めない引数はここでは飛ばす（Struct のクラスを読むときに、場所つきで知らせる）
+      names = begin
+        struct_member_list(call)
+      rescue Unsupported
+        []
+      end
       @class_methods |= names + names.map { |x| "#{x}=" } + %w[to_a]
       @class_methods |= body.grep(Prism::DefNode).map { |d| d.name.to_s }
     end
@@ -290,7 +295,7 @@ module SpinelAst
       def_json(node)
     when Prism::ClassNode then class_node(node)
     when Prism::ConstantWriteNode
-      return expr(node) unless struct_new_call?(node.value)
+      return { t: "expr", e: stmt(node, true) } unless struct_new_call?(node.value)
       struct_class(node.name.to_s, node.value, struct_block_body(node.value), node)
     else
       # トップレベルの文の値は使わない（段階38: 多重代入をこの位置に書ける）

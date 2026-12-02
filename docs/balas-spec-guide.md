@@ -73,7 +73,7 @@ theorem call_specs (m : IntMode) : CallSpecs m := by
 多くは次の `simp` で進む。
 
 ```lean
-simp [rubym, Fib.Code.«fib», Fib.«fib», binop_run, lit_run h1, evalBinOp_sub h2]
+simp [rubym, Fib.Code.«fib», Fib.«fib», binop_int, lit_run h1, evalBinOp_sub h2]
 ```
 
 - `rubym`: よく使う補題の集合（`SpinelSem/SimpAttr.lean`。中身は各段階の `*Lemmas.lean` が `attribute [rubym]` で足す）。
