@@ -134,8 +134,11 @@ Spinel では nil のままなので、ローカル変数で受けるとよい�
   ブロックつきの Array の `uniq`、Hash の `to_h`・`min`・`max`・`sort` はまだない
 - 段階47 で Float の `step`（`1.0.step(2.0, 0.5) { |x| ... }`・`(1..2).step(0.5) { ... }`。CRuby と同じく回数を先に計算し、
   `i` 回目の値は足し込まずに `i * 幅 + 始まり` で作る）、`zip`（引数は 0〜3 個の配列）、`minmax`、`minmax_by` と、ブロックの引数の入れ子の分解
-  `|(k, v), memo|`・`|(a, b)|` が入った。入れ子の中の入れ子 `|(a, (b, c))|` と `*` はまだない。組み込みの `each`・`map` などに
-  `|a, b|` のように引数が2つ以上のブロックを渡して配列を分ける形もまだない（`|(a, b)|` と書けば読める）。`minmax` は Array では Integer だけ
+  `|(k, v), memo|`・`|(a, b)|` が入った。入れ子の中の入れ子 `|(a, (b, c))|` と `*` はまだない
+- 段階48 で、組み込みの `each`・`map` などに `|a, b|` のように引数が2つ以上のブロックを渡して配列を分ける形（`[[1, 2]].map { |a, b| a + b }`。
+  足りない引数は nil、多い要素は捨てる）、`chunk_while`・`slice_when`（`xs.chunk_while { |a, b| b == a + 1 }.to_a` のように、すぐに `.to_a` を
+  つけた形だけ。ブロックの中の `break` はまだない）、要素がどれも String の配列の `min`・`max`・`minmax`・`sort`（辞書順）が入った。
+  Integer と String がまざった配列の `min` などと、Hash の `each { |pair| ... }`（引数1つのブロックに組を渡す形）はまだない
 - 段階39 で例外が入った。まだないのは、引数なしの `raise`（`rescue` の `else` と `retry` は段階41 で入った）・
   `e.class`・`e.inspect`・`p e`・`e.backtrace`、Spinel モードで整数のあふれ（RangeError）を `rescue` する形（意味論の対象外）
 - `format`・`print`

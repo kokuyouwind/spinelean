@@ -23,7 +23,10 @@ module BalasHints
     "unshift" => "先頭に足すのはまだありません。新しい配列を作って `push` で書けます",
     "step" => "ブロックつきの `step`（`(a..b).step(s) { |i| ... }`・`a.step(b, s) { |i| ... }`。段階47 から Float も）が使えます",
     "index" => "`find_index(x)`・`find_index { |x| ... }` で探せます",
-    "nil?" => "`x == nil` で書けます"
+    "nil?" => "`x == nil` で書けます",
+    # 段階48: Enumerator を返すので、すぐに to_a をつけた形だけを読む
+    "chunk_while" => "`xs.chunk_while { |a, b| ... }.to_a` のように、すぐに `.to_a` をつけて配列にしてください（Enumerator はまだありません）",
+    "slice_when" => "`xs.slice_when { |a, b| ... }.to_a` のように、すぐに `.to_a` をつけて配列にしてください（Enumerator はまだありません）"
   }.freeze
 
   # Kernel のメソッド（レシーバなし）ごとの案
@@ -61,6 +64,9 @@ module BalasHints
       m = $1
       ["ブロックつきの `#{m}`#{$2 ? '（引数つき）' : ''} は BalasRuby にありません",
        SEND_HINTS[m] || "ブロックつきで書ける組み込みメソッドは #{BLOCK_LIST} と、Array・Range・Hash の Enumerable のメソッド #{ENUM_LIST} です"]
+    when /\Abreak in a chunk_while or slice_when block\z/
+      ["`chunk_while`・`slice_when` のブロックの `break` はまだありません（CRuby では LocalJumpError、Spinel はコンパイルを断ります）",
+       "区切るかどうかの真偽だけを返してください。途中で止めたいときは、先に `take(n)` などで配列を短くしてから区切れます"]
     when /\Ablock on (\S+) without a receiver\z/
       ["`#{$1}` はこのファイルで定義したメソッドではないので、ブロックを渡せません", nil]
     when /\AKernel method (\S+) without a receiver\z/

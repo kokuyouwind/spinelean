@@ -79,6 +79,7 @@
 │   ├── SpinelSem/EnumMoreLemmas.lean    # 段階45: 途中で止まりうる each の高階の仕様 EachStops と find の一般の仕様（enum_find_call）
 │   ├── SpinelSem/BuiltinEnumLemmas.lean # 段階46: EachStops から any?・first・include? の一般の仕様（組み込みの Array・Range・Hash の Enumerable は Eval の builtinEnumTable）
 │   ├── SpinelSem/FloatStepLemmas.lean   # 段階47: Float の step（ruby_float_step）の性質（終わりを越えない・回数の誤差の扱い）
+│   ├── SpinelSem/BlockSplatLemmas.lean  # 段階48: 配列を分解して受け取る組み込みのブロック（blockO_splat）と String の配列の min・max・sort の補題
 │   ├── SpinelSem/WhileBreakLemmas.lean  # 実証「to_s と to_i の往復」: break で抜ける while の不変条件の補題
 │   ├── SpinelSem/BlockRunLemmas.lean    # 実証「Integer#times の裏づけ」: ブロックの本体がよく振る舞うこと（BlockRunOk）とその範囲（tame）
 │   ├── SpinelSem/SpecSupport.lean   # 段階22: bin/balas が作る全体の出力の定理の補題（program_output_of_run。段階28・30 で文ごとの仕様 TopStep・TopCall・TopCallBlock、段階31 で入れ子の呼び出しの TopArgs・topStep_of_*）

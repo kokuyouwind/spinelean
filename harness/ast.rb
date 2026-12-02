@@ -25,6 +25,8 @@ module SpinelAst
   SENDS = %w[length [] to_s to_i size []= push pop to_f floor ceil round call include? member? cover? === first last truncate
              empty? key? has_key? fetch delete keys values sum count min max sort inspect
              << join reverse even? odd? zero? abs chr ord upcase downcase split chars to_sym message <=>].freeze
+  # 段階48: `to_a` をつけた形だけを読む Enumerator のメソッド
+  SLICE_WHEN = %w[chunk_while slice_when].freeze
   # 段階43（docs/decisions/2026-12-02-module-comparable.md）: Comparable が定義する比較の演算子と、レシーバつきで呼ぶメソッド
   CMP_OPS = %w[< <= > >= == !=].freeze
   COMPARABLE_METHODS = %w[between? clamp].freeze
@@ -1276,8 +1278,8 @@ module SpinelAst
   end
 
   # ブロック `{ |x| ... }`（段階4）。引数は単純な名前だけ。ブロックの中だけの変数は Prism の locals。
-  # 引数が2つ以上のブロックは、ユーザー定義のメソッドに渡すとき（yield で呼ばれる）だけ意味がある（段階5）。
-  # 組み込みの each などに渡すと、意味論は対象外にする
+  # 引数が2つ以上のブロックは、ユーザー定義のメソッドに渡すとき（yield で呼ばれる）は段階5 から、組み込みの each などに渡して
+  # 配列を1つ受け取って分解する形（`[[1, 2]].map { |a, b| ... }`）は段階48 から意味論が扱う
   #
   # 段階47（docs/decisions/2026-12-02-zip-minmax.md）: 引数の入れ子の分解 `|(k, v), memo|` は、その位置の引数を名前 `%d<i>` で受け取り、
   # 本体の前に多重代入 `k, v = %d<i>` を置く形に読み替える（信頼する基盤）。k・v はブロックの中だけの変数（Prism の locals）で、
@@ -1285,6 +1287,11 @@ module SpinelAst
   def block(node, discard: false)
     raise Unsupported, "block argument (#{loc(node)})" unless node.is_a?(Prism::BlockNode)
     ps, pre = block_params(node, destructure: true)
+    # 段階48: chunk_while・slice_when のブロックそのものか（その中に書いたブロックは違う）
+    pred = @pred_next
+    @pred_next = false
+    saved_pred = @in_pred
+    @in_pred = pred
     b = with_scope(node) do
       with_jump(:block) do
         main = body(node.body, discard:)
@@ -1295,6 +1302,8 @@ module SpinelAst
       end
     end
     { params: ps, locals: node.locals.map(&:to_s) + pre.map(&:first), body: b }
+  ensure
+    @in_pred = saved_pred
   end
 
   def block_params(node, destructure: false)
@@ -1360,6 +1369,8 @@ module SpinelAst
   # ブロックか while の本体の中だけ（それ以外は Prism も構文エラーにする）
   def jump_node(node, tag)
     raise Unsupported, "#{tag} outside a block or while body (#{loc(node)})" unless @jump
+    # 段階48: chunk_while・slice_when のブロックの break（while の中のものは while を抜けるので読む）
+    raise Unsupported, "break in a chunk_while or slice_when block (#{loc(node)})" if tag == "break" && @in_pred && @jump == :block
     args = node.arguments&.arguments || []
     raise Unsupported, "#{tag} with #{args.size} values (#{loc(node)})" if args.size > 1
     raise Unsupported, "#{tag} argument #{args[0].class} (#{loc(node)})" if args[0].is_a?(Prism::SplatNode)
@@ -1458,6 +1469,33 @@ module SpinelAst
     { t: "send_block", recv:, name:, args: call_args(node), params: b[:params], locals: b[:locals], body: b[:body] }
   end
 
+  # 段階48: `chunk_while`・`slice_when` に `to_a` をつけた形か
+  def slice_when_to_a?(node)
+    r = node.receiver
+    node.name == :to_a && node.arguments.nil? && node.block.nil? && r.is_a?(Prism::CallNode) &&
+      SLICE_WHEN.include?(r.name.to_s) && r.receiver && r.arguments.nil? && r.block.is_a?(Prism::BlockNode) && !r.safe_navigation?
+  end
+
+  # 段階48: `x.chunk_while { |a, b| ... }.to_a` を `x.%chunk_while { |a, b| ... }` に読む。ブロックは CRuby では Proc になって
+  # Enumerator から呼ばれるので、本体の `break` は LocalJumpError（Spinel はコンパイルを拒む）。`break` と `return` は読まない
+  def slice_when_call(node)
+    r = node.receiver
+    raise Unsupported, "#{r.name} on a constant (#{loc(r)})" if class_receiver?(r.receiver)
+    recv = expr(r.receiver)
+    b = with_pred { block(r.block) }
+    { t: "send_block", recv:, name: "%#{r.name}", args: [], params: b[:params], locals: b[:locals], body: b[:body] }
+  end
+
+  # 段階48: chunk_while・slice_when のブロックを読むあいだ、break と return を読まない
+  def with_pred
+    saved = [@pred_next, @ret_ok]
+    @pred_next = true
+    @ret_ok = false
+    yield
+  ensure
+    @pred_next, @ret_ok = saved
+  end
+
   # Proc を `&` で渡す呼び出し `f(args, &pe)`・`recv.f(args, &pe)`（段階8）。ブロックを書いたなら、それを Proc にして渡す
   def proc_call(node)
     name = node.name.to_s
@@ -1504,6 +1542,9 @@ module SpinelAst
     if node.receiver && %i[is_a? kind_of?].include?(node.name) && !@class_methods.include?(node.name.to_s)
       return is_a_node(node)
     end
+    # 段階48（docs/decisions/2026-12-03-block-splat.md）: `x.chunk_while { |a, b| ... }.to_a`・`x.slice_when { ... }.to_a` は、
+    # 内部のメソッド `x.%chunk_while { ... }`・`x.%slice_when { ... }` に読む（CRuby は Enumerator を作り、to_a で回す）
+    return slice_when_call(node) if slice_when_to_a?(node)
     # 段階42: `v.with(x: e, ...)`（Data#with）は Hash を1つ渡す呼び出しに読む
     return with_call(node) if node.receiver && node.name == :with && keyword_args?(node)
     # 段階42: Data のクラスの `C.new(x: e, ...)`。キーがメンバーを前から順に並べたものなら、位置の引数と同じ
