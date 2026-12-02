@@ -554,6 +554,8 @@
 - **ランダム差分テストの「既知のバグ」の判定（`Fuzz::KNOWN_BUGS`）**: Spinel のバグを真似る書き換え（引数を右から評価、
   `/` `%` の右辺の定数式をラップアラウンドで畳み込む）をしたプログラムを Lean(spinel) で評価し、Spinel と一致したら既知扱いにする。
   段階22から、`nil % nil` などで右辺の nil を受け手より先に調べるバグ（`binop-nil-arg-checked-first`）を、右から評価したうえで右辺に `0 + t` を足して真似る。
+  段階36から、Hash リテラルの値の呼び出しの最初の引数をキーより先に評価するバグ（`hash-literal-value-call-before-key`）も真似る。
+  コンパイルエラーの分類（`COMPILE_BUGS`）には、ブロックの `break` を外す・入れ子の `b.call` の引数を 0 にする・`x op= a[i]` を `x = x op a[i]` にする書き換えも足した
   書き換えは診断用で意味論には入れない。書き換えが Spinel の本当のバグの形とずれていると、別のバグを既知として見逃しうる
 - 現状 `make check` は、Lean のビルド、禁止構文と axiom の検査、Ruby ファイルから生成した Lean の AST の鮮度、CRuby・Spinel・意味論の差分テスト、生成コードの検査、固定シードのランダム差分テスト、TLC の smoke 仕様を流す。
   CI（GitHub Actions）は使わず、ローカル実行が基本
