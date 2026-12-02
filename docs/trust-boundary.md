@@ -151,6 +151,9 @@
 | **`arr_enum_next` / `arr_enum_next_end` / `arr_each_enumr` / `arr_enum_pack_stops`**（と `arr_enum_scan`・`arr_enum_scan_end`・`arr_enum_nextOk`） | 段階52（EnumNextLemmas.lean）。組み込みの配列の `each` の Enumerator の外部イテレータの一般の仕様: 位置 `i` が長さより小さければ `next` は `ys[i]` を返して位置を `i + 1` に進め（Enumerator の番地だけを書き換える）、長さ以上なら StopIteration。ブロックなしの `xs.each` はヒープの末尾に位置 0 の Enumerator を作る。`%each_pack` は配列の `each` と同じに要素を渡す（Enumerator のメソッドの呼び出しを2段たどる補題） |
 | **`loop_stops` / `loop_while`** | 段階52（EnumNextLemmas.lean）。値を使わない位置の `loop do ... end` は、本体が回るたびに不変条件を進めるか StopIteration で止まるなら、nil を返して止まる（回る回数は文脈の上限より少ない） |
 | **`Specs.EnumExtSum.ext_sum_call`** | 段階52（enum_ext_sum.rb）。`xs.each` の Enumerator を `loop` の中で `next` して足す `ext_sum` は、どんな整数の配列 `xs` でも `xs.sum` を返し、出力を変えない（前提: 途中の和が整数のモードに収まる、長さが繰り返しの上限より小さい、Spinel モードでは長さが Integer に収まる）。上の一般の仕様を組み合わせた例 |
+| **`enum_next` / `enum_next_end` / `enum_peek` / `enum_peek_end` / `enum_peek_peeked` / `enum_next_peeked` / `enum_next_done` / `enum_peek_done` / `enum_rewind`**（と `enum_scan`・`enum_scan_end`） | 段階53（EnumPeekLemmas.lean）。覚えたメソッドによらない外部イテレータの一般の仕様: `%each_pack` が値の列 `ys` を順に渡し（`PackSeq`）、`%next_ok` が nil を返す（`NextOkNil`）なら、`next`・`peek` は `ys[i]` を返すか StopIteration（終わった印を立てる）。`peek` は値を覚えて位置を進めず、覚えた値があれば `peek` はそれを返して何も変えず、`next` はそれを返して位置を進める。終わった印があれば StopIteration のまま。`rewind` は位置 0・覚えた値なし・終わった印なしに戻して self を返す。どれもヒープは Enumerator の番地だけを書き換える |
+| **`arr_enum_src` / `range_enum_src` / `range_each_enumr` / `range_enum_pack_stops` / `each_range_stops`**（と `arr_packSeq`・`arr_nextOkNil`・`range_packSeq`・`range_nextOkNil`・`range_enum_nextOk`・`blockLoop_range_stops`） | 段階53（EnumPeekLemmas.lean）。配列と Range の `each` の Enumerator が上の一般の仕様の前提を満たす（Range の値の列は `lo + i`）。ブロックなしの `(lo..hi).each` は位置 0 の Enumerator を作る。途中で止まる組み込みの `Range#each` |
+| **`Specs.EnumRangePeek.twice_sum_call`** | 段階53（enum_range_peek.rb）。Range の Enumerator を `peek` と `next` で回し、`rewind` してから `next` でもう一度回す `twice_sum` は、どんな Range `lo..hi` でも要素の和の2倍を返し、出力を変えない（前提: 途中の和が整数のモードに収まる、要素の数が繰り返しの上限より小さい、Spinel モードでは要素の数が Integer に収まる） |
 | **`Specs.EnumeratorChunk.program_output`** | Enumerator（`each_with_index.map`・`map.with_index`・`each_slice(2).map`・`select.with_index`・`times.map`・`upto(m).with_index`・`each_char.with_index`・Hash の `each.with_index`）・`chunk`・`chunk_while`・`each_cons`・Integer と Float の混ざった配列の `min`・`max`・`sort`（段階50、enumerator_chunk.rb）。全体の出力（両モード。`decide +kernel`） |
 | **`Specs.EnumeratorNext.program_output`** | Enumerator の外部イテレータ（`next`・`peek`・`rewind`）と `loop`（段階51、enumerator_next.rb）: `peek` と `next` で2つの配列をマージするメソッド、`each.with_index(1)` の `next` と `rewind`、`times`・`each_char` の Enumerator を `loop` で回す形、`break v` で値を返す `loop` とブロックの中の変数が回るたびに新しくなること、最後の `next` の StopIteration。全体の出力（両モード。`decide +kernel`） |
 | **`Specs.DataVec.norm1_found` / `reader_x` / `reader_y` / `norm1_call` / `new_call` / `add_call` / `program_output`** | Data と module の include（段階42、data_vec.rb）。include したモジュールのメソッド `norm1` は Vec2 のメソッド表でモジュールの本体そのものとして見つかり、|x| + |y| を返す（Spinel モードでは int64 に収まる）。`Vec2.new(x, y)` はフィールド `@x`・`@y` の新しいオブジェクト、`add` はメンバーごとの和の新しい Vec2 を返す。全体の出力（両モード。`decide +kernel`） |
@@ -512,6 +515,10 @@ CRuby の array.c・enumerator.c の手順の読みと差分テスト（`next` �
 **`loop { ... }` を `%loop`（値を使わない位置）・`%loop_v`（値を使う位置）のブロックつきの呼び出しに読むのは `harness/ast.rb` の読み替え**で、
 信頼する基盤に入る（意味論の例外は StopIteration#result を持たないので、値を使う位置の `loop` が StopIteration で終わると意味論の対象外）。
 振る舞いが変わるのは、`next`・`peek`・`rewind` と `loop` を使うプログラムだけ（それまでは `harness/ast.rb` が読まなかった）。
+
+段階53（2026-12-03、`docs/decisions/2026-12-03-enumerator-peek-range.md`）で、`next`・`peek`・`rewind` の一般の仕様を、覚えたメソッドによらない形
+（`%each_pack` が渡す値の列 `PackSeq` と `%next_ok` の検査 `NextOkNil` を前提にした形）で証明し、配列と Range の Enumerator に当てはめた
+（`EnumPeekLemmas.lean`）。意味論・`harness/ast.rb`・凍結した主張は変えていない。どれも**意味論の定義についての証明**で、信頼する基盤は増えも減りもしていない。
 
 段階52（2026-12-03、`docs/decisions/2026-12-03-enumerator-next-spec.md`）で、段階51 の外部イテレータの一般の仕様を証明した
 （`EnumNextLemmas.lean`）。意味論・`harness/ast.rb`・凍結した主張は変えていない。`next` が配列の `i` 番目を返して位置を進めること

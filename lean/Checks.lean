@@ -60,6 +60,7 @@ import SpinelSem.Specs.FormatPrint
 import SpinelSem.Specs.EnumeratorChunk
 import SpinelSem.Specs.EnumeratorNext
 import SpinelSem.Specs.EnumExtSum
+import SpinelSem.Specs.EnumRangePeek
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -1373,3 +1374,29 @@ import SpinelSem.Specs.EnumExtSum
 #print axioms SpinelSem.loop_stops
 #print axioms SpinelSem.Specs.EnumExtSum.esMs_free
 #print axioms SpinelSem.Specs.EnumExtSum.ext_sum_call
+#print axioms SpinelSem.Specs.EnumRangePeek.program_output
+-- 段階53: Enumerator#next・peek・rewind の一般の仕様（EnumPeekLemmas.lean）と、Range の Enumerator を2周する twice_sum の仕様
+#print axioms SpinelSem.enum_scan
+#print axioms SpinelSem.enum_scan_end
+#print axioms SpinelSem.enum_next
+#print axioms SpinelSem.enum_next_end
+#print axioms SpinelSem.enum_peek
+#print axioms SpinelSem.enum_peek_end
+#print axioms SpinelSem.enum_peek_peeked
+#print axioms SpinelSem.enum_next_peeked
+#print axioms SpinelSem.enum_next_done
+#print axioms SpinelSem.enum_peek_done
+#print axioms SpinelSem.enum_rewind
+#print axioms SpinelSem.arr_packSeq
+#print axioms SpinelSem.arr_nextOkNil
+#print axioms SpinelSem.arr_enum_src
+#print axioms SpinelSem.blockLoop_range_stops
+#print axioms SpinelSem.each_range_stops
+#print axioms SpinelSem.range_enum_pack_stops
+#print axioms SpinelSem.range_packSeq
+#print axioms SpinelSem.range_enum_nextOk
+#print axioms SpinelSem.range_nextOkNil
+#print axioms SpinelSem.range_enum_src
+#print axioms SpinelSem.range_each_enumr
+#print axioms SpinelSem.Specs.EnumRangePeek.erMs_free
+#print axioms SpinelSem.Specs.EnumRangePeek.twice_sum_call
