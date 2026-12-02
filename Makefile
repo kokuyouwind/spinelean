@@ -1,8 +1,8 @@
 # make check = すべての検査（ローカル実行が基本。GitHub Actions には依存しない）
 CRUBY ?= $(shell command -v ruby)
 
-.PHONY: check int-base-check int-times-check reports-check lean proofs ruby-lean ruby-lean-update harness gen-check float-check fuzz-smoke tla-smoke balas-smoke
-check: lean proofs ruby-lean harness gen-check float-check fuzz-smoke balas-smoke int-base-check int-times-check tla-smoke reports-check
+.PHONY: check int-base-check int-times-check date-jd-check reports-check lean proofs ruby-lean ruby-lean-update harness gen-check float-check fuzz-smoke tla-smoke balas-smoke
+check: lean proofs ruby-lean harness gen-check float-check fuzz-smoke balas-smoke int-base-check int-times-check date-jd-check tla-smoke reports-check
 	@echo "make check: all ok"
 
 lean:
@@ -40,6 +40,11 @@ int-base-check: lean
 # int_times の CRuby・Spinel・意味論の一致と、組み込みの times との一致（docs/decisions/2026-12-02-int-times-demo.md）
 int-times-check: lean
 	$(CRUBY) harness/int_times_check.rb --seed 1 --count 60
+
+# 実証「暦の往復」（tests/programs/date_jd.rb）の差分テスト（固定シードの軽い版）。
+# CRuby・Spinel・意味論の一致と、CRuby の date ライブラリとの一致（docs/decisions/2026-12-02-date-jd-demo.md）
+date-jd-check: lean
+	$(CRUBY) harness/date_jd_check.rb --seed 1 --count 200
 
 # reports/ の下書きが reports/README.md の一覧に1つずつ載っているか（段階37）
 reports-check:
