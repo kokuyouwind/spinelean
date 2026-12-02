@@ -75,10 +75,10 @@ theorem show_rows_call (ms : Methods) (hms : ms.find? "show" = some ShowTable.«
 theorem dump_body (ms : Methods) (hms : ms.find? "dump" = some ShowTable.«dump») (b k : Nat) (ys : List Value)
     (ls : List String) (c : Ctx) (st : St) (ha : arrGet st.heap b = some ys)
     (hl : putsLinesTop? st.heap (.ref "Array" b) = some ls) :
-    table ms (k + 1) "dump" [.ref "Array" b] c st = (.ok (.int ys.length), { st with out := ls.reverse ++ st.out }) := by
+    table ms (k + 1) "dump" [.ref "Array" b] c st = (.ok (.int ys.length), { st with out := (ls.map (· ++ "\n")).reverse ++ st.out }) := by
   have hp : ShowTable.«dump».params = ["xs"] := rfl
   have h := table_call (ms := ms) (k := k) (c := c) (st := st) (vs := [.ref "Array" b]) (m := ShowTable.«dump»)
-    (st2 := { st with env := [("xs", .ref "Array" b)], out := ls.reverse ++ st.out }) (v := .int ys.length) hms rfl (by
+    (st2 := { st with env := [("xs", .ref "Array" b)], out := (ls.map (· ++ "\n")).reverse ++ st.out }) (v := .int ys.length) hms rfl (by
       rw [ShowTable.Code.«dump_eq»]
       simp only [ShowTable.Code.«dump», hp, RubyM.bind_run, var_run, List.zip_cons_cons, List.zip_nil_left, bindO_ok,
         Env.lookup_cons, ite_true, dispatch_array, puts]
@@ -91,15 +91,15 @@ theorem dump_body (ms : Methods) (hms : ms.find? "dump" = some ShowTable.«dump�
 theorem dump_ints_call (ms : Methods) (hms : ms.find? "dump" = some ShowTable.«dump») (b k : Nat) (xs : List Int)
     (c : Ctx) (st : St) (ha : arrGet st.heap b = some (ints xs)) :
     table ms (k + 1) "dump" [.ref "Array" b] c st =
-      (.ok (.int xs.length), { st with out := (xs.map toString).reverse ++ st.out }) := by
-  simpa using dump_body ms hms b k (ints xs) _ c st ha (putsLinesTop_ints ha)
+      (.ok (.int xs.length), { st with out := (xs.map (toString · ++ "\n")).reverse ++ st.out }) := by
+  simpa [Function.comp_def] using dump_body ms hms b k (ints xs) _ c st ha (putsLinesTop_ints ha)
 
 /-- **`dump(xs)` の仕様（行の配列）**: 入れ子を平らにして、整数を1つ1行で出し（`rowsLines`）、行の数を返す。 -/
 theorem dump_rows_call (ms : Methods) (hms : ms.find? "dump" = some ShowTable.«dump») (b k : Nat)
     (rs : List (Nat × List Int)) (c : Ctx) (st : St) (ha : arrGet st.heap b = some (rowRefs rs))
     (hr : ∀ r ∈ rs, arrGet st.heap r.1 = some (ints r.2) ∧ r.1 ≠ b) :
     table ms (k + 1) "dump" [.ref "Array" b] c st =
-      (.ok (.int rs.length), { st with out := (rowsLines rs).reverse ++ st.out }) := by
+      (.ok (.int rs.length), { st with out := ((rowsLines rs).map (· ++ "\n")).reverse ++ st.out }) := by
   simpa [rowRefs] using dump_body ms hms b k (rowRefs rs) _ c st ha (putsLinesTop_rows ha hr)
 
 /-- 行の配列を `puts` で出した行は、行をつないだ整数の並びの1つ1行（`rowsLines` の言い換え）。 -/

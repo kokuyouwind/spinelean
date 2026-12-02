@@ -114,6 +114,7 @@ partial def decodeExpr (j : Json) : Except String Expr := do
   | "call" => pure (.call (← str j "name") (← (← arr j "args").toList.mapM decodeExpr))
   | "puts" => pure (.puts (← (← arr j "args").toList.mapM decodeExpr))
   | "p" => pure (.pOut (← (← arr j "args").toList.mapM decodeExpr))
+  | "print" => pure (.printOut (← (← arr j "args").toList.mapM decodeExpr))
   | "while" => pure (.whileLoop (← decodeExpr (← field j "cond")) (← decodeExpr (← field j "body")))
   | "do_while" => pure (.doWhile (← decodeExpr (← field j "body")) (← decodeExpr (← field j "cond")))
   | "str" => pure (.str (← str j "v"))
@@ -256,6 +257,7 @@ partial def encodeExpr : Expr → Json
   | .call f args => Json.mkObj [("t", "call"), ("name", f), ("args", Json.arr (args.map encodeExpr).toArray)]
   | .puts args => Json.mkObj [("t", "puts"), ("args", Json.arr (args.map encodeExpr).toArray)]
   | .pOut args => Json.mkObj [("t", "p"), ("args", Json.arr (args.map encodeExpr).toArray)]
+  | .printOut args => Json.mkObj [("t", "print"), ("args", Json.arr (args.map encodeExpr).toArray)]
   | .whileLoop c b => Json.mkObj [("t", "while"), ("cond", encodeExpr c), ("body", encodeExpr b)]
   | .doWhile b c => Json.mkObj [("t", "do_while"), ("body", encodeExpr b), ("cond", encodeExpr c)]
   | .str s => Json.mkObj [("t", "str"), ("v", s)]
@@ -386,6 +388,7 @@ partial def exprToLean : Expr → String
   | .call f args => s!"(.call {leanStr f} [{", ".intercalate (args.map exprToLean)}])"
   | .puts args => s!"(.puts [{", ".intercalate (args.map exprToLean)}])"
   | .pOut args => s!"(.pOut [{", ".intercalate (args.map exprToLean)}])"
+  | .printOut args => s!"(.printOut [{", ".intercalate (args.map exprToLean)}])"
   | .whileLoop c b => s!"(.whileLoop {exprToLean c} {exprToLean b})"
   | .doWhile b c => s!"(.doWhile {exprToLean b} {exprToLean c})"
   | .str s => s!"(.str {leanStr s})"
@@ -470,6 +473,7 @@ partial def exprCode (lv : Nat) : Expr → Except String String
   | .call f args => do pure s!"call {leanStr f} {← argsCode lv args}"
   | .puts args => do pure s!"puts {← argsCode lv args}"
   | .pOut args => do pure s!"pM {← argsCode lv args}"
+  | .printOut args => do pure s!"printM {← argsCode lv args}"
   | .str s => pure s!"strLit {leanStr s}"
   | .interp parts => do pure s!"interp {← argsCode lv parts}"
   | .send r f args => do pure s!"dispatch call {← liftCode lv r} {leanStr f} {← argsCode lv args}"
@@ -1107,6 +1111,9 @@ partial def nestStep (ms : Methods) (c : Ctx) (st : St) (e : Expr) :
   | .pOut args =>
     let (pa, (vs, st1)) ← nestArgs ms c st args
     return (s!"(topStep_of_p {pa} rfl)", pO vs st1)
+  | .printOut args =>
+    let (pa, (vs, st1)) ← nestArgs ms c st args
+    return (s!"(topStep_of_print {pa} rfl)", printO vs st1)
   | .interp parts =>
     let (pa, (vs, st1)) ← nestArgs ms c st parts
     return (s!"(topStep_of_interp {pa} rfl)", interpO vs st1)

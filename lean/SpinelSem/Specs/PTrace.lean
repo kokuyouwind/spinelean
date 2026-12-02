@@ -36,10 +36,10 @@ def triSpec : Nat → Nat
   | 0 => 0
   | n + 1 => (n + 1) + triSpec n
 
-/-- `tri(n)` が `p` で出す行（出力は新しい行が先頭の並びで持つので、`triSpec n` の行が先頭）。 -/
+/-- `tri(n)` が `p` で出す行（改行つき。出力は新しい行が先頭の並びで持つので、`triSpec n` の行が先頭）。 -/
 def triOut : Nat → List String
   | 0 => []
-  | n + 1 => toString ((triSpec (n + 1) : Nat) : Int) :: triOut n
+  | n + 1 => (toString ((triSpec (n + 1) : Nat) : Int) ++ "\n") :: triOut n
 
 theorem triSpec_le (n : Nat) : triSpec n ≤ n * n := by
   induction n with

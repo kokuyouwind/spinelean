@@ -216,6 +216,9 @@ inductive Expr where
   そのクラスの `C#<` などを呼び、ほかは `binop` と同じ（`binopD`）。`harness/ast.rb` は、Comparable を include するクラスがある
   プログラムの比較の演算子をすべてこの形に読む（ないプログラムでは `binop` と同じ値になる） -/
   | opCall : BinOp → Expr → Expr → Expr
+  /-- `print(a, ...)`（段階49。docs/decisions/2026-12-03-format-print.md）。引数を左から評価し、それぞれの `to_s` を
+  改行なしで続けて出す。値は nil。`printf(fmt, ...)` は `print(format(fmt, ...))` と読む -/
+  | printOut : List Expr → Expr
   deriving Repr, Inhabited
 
 /-- トップレベルで定義するメソッド。 -/

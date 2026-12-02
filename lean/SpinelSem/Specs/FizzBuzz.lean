@@ -56,6 +56,12 @@ def fizzLines (n : Nat) : List String := (List.range n).map fun j => fizzSpec (j
 theorem fizzLines_succ (n : Nat) : fizzLines (n + 1) = fizzLines n ++ [fizzSpec (n + 1)] := by
   simp [fizzLines, List.range_succ]
 
+/-- `puts` が書き出す文字列（1行ずつ改行つき。段階49 から stdout は書き出した文字列の列）。 -/
+def fizzOut (n : Nat) : List String := (fizzLines n).map (· ++ "\n")
+
+theorem fizzOut_succ (n : Nat) : fizzOut (n + 1) = fizzOut n ++ [fizzSpec (n + 1) ++ "\n"] := by
+  simp [fizzOut, fizzLines_succ]
+
 /-- fizzbuzz.rb のメソッド表（後に定義したものが先頭）。 -/
 def fizzMethods : Methods := [FizzBuzz.«fizzbuzz_upto», FizzBuzz.«fizzbuzz»]
 
@@ -95,18 +101,18 @@ Spinel モードでは `i + 1` が int64 に収まるよう n + 1 ≤ int64Max�
 theorem fizzbuzz_upto_body (n k : Nat) (c : Ctx) (hm : c.mode = .cruby ∨ n + 1 ≤ 9223372036854775807)
     (hfuel : n < c.fuel) (st : St) :
     ∃ st', FizzBuzz.Code.«fizzbuzz_upto» (table fizzMethods (k + 1)) c { st with env := [("n", .int n)] } =
-      (.ok .nil, st') ∧ (st'.out, st'.heap) = ((fizzLines n).reverse ++ st.out, st.heap) := by
+      (.ok .nil, st') ∧ (st'.out, st'.heap) = ((fizzOut n).reverse ++ st.out, st.heap) := by
   simp only [FizzBuzz.Code.«fizzbuzz_upto», RubyM.bind_run, bindO_ok, lit_run (fits_of_nonneg (by omega) (by omega) : Fits c.mode 1), assign_run]
   generalize hW : whileM _ _ c _ = W
   let P : St → Prop := fun s => ∃ x : Nat, 1 ≤ x ∧ x ≤ n + 1 ∧ s.env.lookup "i" = .int x ∧
-      s.env.lookup "n" = .int n ∧ (s.out, s.heap) = ((fizzLines (x - 1)).reverse ++ st.out, st.heap)
-  let Q : St → Prop := fun s => (s.out, s.heap) = ((fizzLines n).reverse ++ st.out, st.heap)
+      s.env.lookup "n" = .int n ∧ (s.out, s.heap) = ((fizzOut (x - 1)).reverse ++ st.out, st.heap)
+  let Q : St → Prop := fun s => (s.out, s.heap) = ((fizzOut n).reverse ++ st.out, st.heap)
   let μ : St → Nat := fun s => match s.env.lookup "i" with
     | .int x => ((n : Int) + 1 - x).toNat
     | _ => 0
   have hres := whileM_inv_eq hW P Q μ ?step ?p0 ?μ0
   case p0 =>
-    refine ⟨1, Nat.le_refl _, by omega, by simp [rubym], by simp [rubym], by simp [fizzLines]⟩
+    refine ⟨1, Nat.le_refl _, by omega, by simp [rubym], by simp [rubym], by simp [fizzOut, fizzLines]⟩
   case μ0 => simp only [μ, Env.lookup_set_self]; omega
   case step =>
     clear hW
@@ -118,12 +124,12 @@ theorem fizzbuzz_upto_body (n k : Nat) (c : Ctx) (hm : c.mode = .cruby ∨ n + 1
       have hadd : Fits c.mode ((x : Int) + 1) :=
         fits_of_or (by rcases hm with h | h; exact .inl h; exact .inr ⟨by omega, by omega⟩)
       refine ⟨.int ((x : Int) + 1),
-        { s with env := s.env.set "i" (.int ((x : Int) + 1)), out := fizzSpec x :: s.out }, ?_, ?_, ?_⟩
+        { s with env := s.env.set "i" (.int ((x : Int) + 1)), out := (fizzSpec x ++ "\n") :: s.out }, ?_, ?_, ?_⟩
       · simp [rubym, hi, fizzbuzz_call, putsLine_fizzSpec, evalBinOp_add hadd]
       · refine ⟨x + 1, by omega, by omega, by simp [rubym], by simp [rubym, hn], ?_⟩
         obtain ⟨y, rfl⟩ : ∃ y, x = y + 1 := ⟨x - 1, by omega⟩
         simp only [Prod.mk.injEq] at hout
-        simp [hout.1, hout.2, fizzLines_succ]
+        simp [hout.1, hout.2, fizzOut_succ]
       · simp only [μ, hi, Env.lookup_set_self]; omega
     · intro hc
       simp only [truthy_bool, decide_eq_false_iff_not, Int.not_le] at hc
@@ -137,7 +143,7 @@ theorem fizzbuzz_upto_body (n k : Nat) (c : Ctx) (hm : c.mode = .cruby ∨ n + 1
 theorem fizzbuzz_upto_call (n k : Nat) (c : Ctx) (hm : c.mode = .cruby ∨ n + 1 ≤ 9223372036854775807)
     (hfuel : n < c.fuel) (st : St) :
     table fizzMethods (k + 2) "fizzbuzz_upto" [.int n] c st =
-      (.ok .nil, { st with out := (fizzLines n).reverse ++ st.out }) := by
+      (.ok .nil, { st with out := (fizzOut n).reverse ++ st.out }) := by
   obtain ⟨st', h, hout⟩ := fizzbuzz_upto_body n k c hm hfuel st
   rw [table_call (m := FizzBuzz.«fizzbuzz_upto») rfl rfl (by rw [FizzBuzz.Code.«fizzbuzz_upto_eq»]; exact h)]
   cases st'; simp_all
@@ -155,12 +161,12 @@ theorem fizzbuzz_rb (m : IntMode) (n : Nat) (hm : m = .cruby ∨ n + 1 ≤ 92233
     (fun x hx => by
       simp at hx; subst hx
       exact fits_of_or (by rcases hm with h | h; exact .inl h; exact .inr ⟨by omega, by omega⟩))
-    (fizzLines n).reverse
+    (fizzOut n).reverse
     ⟨n + 2, fun k hk => by
       obtain ⟨k', rfl⟩ : ∃ k', k = k' + 2 := ⟨k - 2, by omega⟩
       exact ⟨.nil, _, fizzbuzz_upto_call n k' { mode := m, fuel := k' + 2 } hm (by simp; omega) _, by simp⟩⟩
   refine h.imp fun N hN fuel hf => (hN fuel hf).trans ?_
-  simp [outputLines, fizzOutput]
+  simp [outputLines, fizzOutput, fizzOut]
 
 /-- fizzbuzz.rb そのものは `fizzbuzz_upto(20)` を呼ぶ形。 -/
 theorem fizzbuzz_program_eq :

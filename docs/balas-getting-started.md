@@ -58,7 +58,7 @@ balas: tests/balas/many_problems.rb は BalasRuby の外です（6 か所）
     Integer の `even?`・`odd?`・`zero?`・`abs`・`chr`（印字できる ASCII と `\n` などの名前のある制御文字）
   - Symbol: `==`・`!=`・`to_s`・`to_sym`・`inspect`・`length`・`size`（String の `to_sym` も）、`case/when` の `when :a`
   - Range: `include?`・`member?`・`cover?`・`===`・`first`・`last`・`sum`・`count`・`min`・`max`
-- **出力**: `puts` と `p`
+- **出力**: `puts`・`p`・`print`・`printf`（段階49）。書式は `format`・`sprintf`・`"%05.2f" % x`・`"%d-%d" % [a, b]`（`%d`・`%i`・`%u`・`%x`・`%X`・`%o`・`%b`・`%f`・`%s`・`%%` と、フラグ `-`・`0`・`+`・空白、幅、精度）
 
 ## 3. ふつうの Ruby からの書き換え
 
@@ -73,7 +73,6 @@ balas: tests/balas/many_problems.rb は BalasRuby の外です（6 か所）
 | `xs.each_with_object([]) { ... }` | `each` と外のローカル変数 |
 | `xs.uniq` | Hash のキーに入れて `keys` |
 | `xs.index(v)` | `each_with_index` で探す |
-| `format("%d", x)` | `"#{x}"` |
 | `loop do ... end` | `while true` と `break` |
 | `Float::INFINITY` などの `A::B` | トップレベルに代入した定数（`LIMIT = 10`） |
 | `x = (a, b = b, a)`（多重代入の値を使う） | 多重代入を1つの文にして、次の文で使う |
@@ -100,6 +99,7 @@ String の `split`・`upcase`・`downcase`・`reverse`・`chars`・`ord`・`incl
 機能を足さないと書けないのは 2 本（`format`・`Struct`）。
 
 段階41 で `Struct` を足し、`struct_point.rb` がそのまま通るようになった。機能を足さないと書けないのは 1 本（`format`）。
+段階49 で `format`・`String#%` を足し、`format.rb` は `255.to_s(2)`（基数つきの `to_s`）の行だけが残った。
 
 段階38 で Symbol・定数・多重代入を足し、そのまま通るのが 7 本になった（`symbols.rb`・`multi_assign.rb`・`matrix.rb` が新しく通る）。
 
@@ -141,8 +141,10 @@ Spinel では nil のままなので、ローカル変数で受けるとよい�
   Integer と String がまざった配列の `min` などと、Hash の `each { |pair| ... }`（引数1つのブロックに組を渡す形）はまだない
 - 段階39 で例外が入った。まだないのは、引数なしの `raise`（`rescue` の `else` と `retry` は段階41 で入った）・
   `e.class`・`e.inspect`・`p e`・`e.backtrace`、Spinel モードで整数のあふれ（RangeError）を `rescue` する形（意味論の対象外）
-- `format`・`print`
+- 段階49 で `format`・`sprintf`・`printf`・`String#%`・`print` が入った。まだないのは、`%e`・`%g`・`%c`・`%p`・`#` フラグ・`*` の幅・`%<name>d`・`%{name}`・`1$`、
+  負の数を符号のフラグなしで `%x`・`%o`・`%b` に出す形（CRuby は `..f01` のように出す）、`%d` に文字列を渡す形、`%f` の無限大・NaN、
+  左辺が文字列のリテラルでない `s % [a, b]`（配列を渡す形。値を1つ渡す `s % x` は読む）、引数なしの `print`、`Integer#to_s(base)`
 - Array の `shift`・`unshift`・`index`（`find_index` は段階46 で入った）、String の `<<`（書き換え）・大小の比較・正規表現
 
-ファイルの中で定義していないメソッドをレシーバなしで呼ぶ形（`format(...)`・`rand`・定義していない `foo`）は読まない（段階33）。
+ファイルの中で定義していないメソッドをレシーバなしで呼ぶ形（`rand`・`gets`・定義していない `foo`）は読まない（段階33。`format`・`print` などは段階49 から読む）。
 意味論ではこれを NoMethodError にしていたが、CRuby では Kernel のメソッドが動いたり NameError になったりして食い違うため。

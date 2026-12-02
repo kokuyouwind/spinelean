@@ -204,7 +204,7 @@ theorem arr_to_s_run {a : Nat} {ys : List Value} {t : String} (h : arrGet st.hea
 
 /-- 配列1つの `puts` は、その行を出す。 -/
 theorem puts_arr_run {a : Nat} {ls : List String} (h : putsLinesTop? st.heap (.ref "Array" a) = some ls) :
-    putsO [.ref "Array" a] st = (.ok .nil, { st with out := ls.reverse ++ st.out }) := by
+    putsO [.ref "Array" a] st = (.ok .nil, { st with out := (ls.map (· ++ "\n")).reverse ++ st.out }) := by
   simp [putsO, h]
 
 end Run

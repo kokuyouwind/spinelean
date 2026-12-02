@@ -424,6 +424,13 @@ theorem topStep_of_p {m : IntMode} {ms : Methods} {args : List Expr} {st st1 : S
   obtain ⟨N, hN⟩ := ha
   exact ⟨N, fun k hk => by rw [denote_pOut, hN k hk, bindO_ok]; exact h⟩
 
+/-- `print args`（段階49。引数に呼び出しがあってもよい）。 -/
+theorem topStep_of_print {m : IntMode} {ms : Methods} {args : List Expr} {st st1 : St} {vs : List Value}
+    {r : Outcome Value} (ha : TopArgs m ms args st (.ok vs, st1)) (h : printO vs st1 = r) :
+    TopStep m ms (.printOut args) st r := by
+  obtain ⟨N, hN⟩ := ha
+  exact ⟨N, fun k hk => by rw [denote_printOut, hN k hk, bindO_ok]; exact h⟩
+
 /-- 文字列の式展開 `"...#{e}..."`（中の式に呼び出しがあってもよい）。 -/
 theorem topStep_of_interp {m : IntMode} {ms : Methods} {parts : List Expr} {st st1 : St} {vs : List Value}
     {r : Outcome Value} (ha : TopArgs m ms parts st (.ok vs, st1)) (h : interpO vs st1 = r) :

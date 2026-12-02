@@ -78,7 +78,7 @@ theorem assign_run (x : String) (v : Value) :
     assign x v c st = (.ok v, { st with env := st.env.set x v }) := rfl
 
 theorem puts_run {vs : List Value} (h : vs.any Value.isObj = false) :
-    puts vs c st = (.ok .nil, { st with out := (if vs.isEmpty then [""] else vs.map Value.putsLine).reverse ++ st.out }) :=
+    puts vs c st = (.ok .nil, { st with out := ((if vs.isEmpty then [""] else vs.map Value.putsLine).map (· ++ "\n")).reverse ++ st.out }) :=
   putsO_of_noObj h st
 
 /-- 組み込みのメソッドの呼び出しになる名前か（段階40: Integer・Float・String は、開いたクラスに足したメソッドでない名前）。 -/
@@ -563,7 +563,7 @@ theorem denoteTop_calls (mode : IntMode) (ms : Methods) (k : Nat) :
       Forall₂ (fun (fx : String × List Int) v => ∀ st, table ms k fx.1 (fx.2.map Value.int) { mode := mode, fuel := k } st = (.ok v, st))
         calls vs →
       denoteTop k ms (calls.map fun fx => .expr (.puts [.call fx.1 (fx.2.map Expr.int)])) { mode := mode, fuel := k } st =
-        (.ok (), { st with out := (vs.map Value.putsLine).reverse ++ st.out })
+        (.ok (), { st with out := (vs.map (Value.putsLine · ++ "\n")).reverse ++ st.out })
   | [], [], st, _, _, .nil => by simp [denoteTop]
   | fx :: calls, v :: vs, st, hl, ho, .cons hv hr => by
     simp only [List.map_cons, denoteTop_expr, denote_puts, denoteArgs_cons, denote_call,
@@ -589,7 +589,5 @@ theorem callsProgram_correct (mode : IntMode) (ds : List MethodDef) (calls : Lis
     denoteTop_calls mode _ k calls vs _ hl ho (hN k hk)]
   simp only [toRunResult, RunResult.adjust, expectedLines, St.stdout, List.reverse_reverse, Option.bind_none, ite_self,
     List.append_nil, Option.map_none]
-  rw [List.map_map]
-  rfl
 
 end SpinelSem

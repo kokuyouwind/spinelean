@@ -195,12 +195,12 @@ theorem strToI_toString_nat (n : Nat) (hn : m = .cruby ∨ n ≤ 922337203685477
 def callProgram (ds : List MethodDef) (f : String) (xs : List Int) : Program :=
   ds.map .defn ++ [.expr (.call f (xs.map Expr.int))]
 
-/-- 出力の行（逆順）から、正常終了した実行結果を作る。 -/
+/-- 書き出した文字列（逆順。段階49 からは `puts` の1行が改行つきの1つ）から、正常終了した実行結果を作る。 -/
 def outputLines (out : List String) : RunResult :=
-  { stdout := String.join (out.reverse.map (· ++ "\n")), error := none }
+  { stdout := String.join out.reverse, error := none }
 
 /-- **呼び出し1つのプログラムの実行結果**: 呼び出し `f(xs)` が（十分大きな深さで）正常に終わり、
-出力の行（逆順）が `out` なら、`callProgram ds f xs` を意味論で実行すると `out` を出力して正常終了する。
+書き出した文字列（逆順）が `out` なら、`callProgram ds f xs` を意味論で実行すると `out` を出力して正常終了する。
 中身は一般の定理（`runDenote_correct`）。 -/
 theorem callProgram_correct (mode : IntMode) (ds : List MethodDef) (f : String) (xs : List Int)
     (hl : ∀ x ∈ xs, Fits mode x) (out : List String)
@@ -231,7 +231,7 @@ theorem denoteTop_callsE (mode : IntMode) (ms : Methods) (k : Nat) :
     ∀ (calls : List (String × List Expr)) (vs : List Value) (st : St), (∀ v ∈ vs, v.isObj = false) →
       Forall₂ (CallReturns mode ms k) calls vs →
       denoteTop k ms (calls.map fun fx => .expr (.puts [.call fx.1 fx.2])) { mode := mode, fuel := k } st =
-        (.ok (), { st with out := (vs.map Value.putsLine).reverse ++ st.out })
+        (.ok (), { st with out := (vs.map (Value.putsLine · ++ "\n")).reverse ++ st.out })
   | [], [], st, _, .nil => by simp [denoteTop]
   | fx :: calls, v :: vs, st, ho, .cons ⟨avs, ha, hv⟩ hr => by
     simp only [List.map_cons, denoteTop_expr, denote_puts, denoteArgs_cons, denote_call, ha, bindO_ok, hv,
@@ -251,8 +251,6 @@ theorem callsProgramE_correct (mode : IntMode) (ds : List MethodDef) (calls : Li
   rw [runDenote_eq, callsProgramE, denoteTop_defs, List.append_nil, denoteTop_callsE mode _ k calls vs _ ho (hN k hk)]
   simp only [toRunResult, RunResult.adjust, expectedLines, St.stdout, List.reverse_reverse, Option.bind_none, ite_self,
     List.append_nil, Option.map_none]
-  rw [List.map_map]
-  rfl
 
 /-- 文字列リテラル1つの引数は、状態を変えずにその文字列になる。 -/
 theorem denoteArgs_str {s : String} (h : isAscii s = true) (call : Callee) (c : Ctx) (st : St) :

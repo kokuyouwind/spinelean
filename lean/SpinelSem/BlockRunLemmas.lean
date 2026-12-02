@@ -77,8 +77,53 @@ theorem intBinOp_noOut (mode : IntMode) (op : BinOp) (a b : Int) : NoOut (intBin
   unfold intBinOp
   cases op <;> simp only <;> first | exact check_noOut _ _ _ | (intro e h; (repeat' split at h) <;> first | exact check_noOut _ _ _ e h | (cases h; rfl) | simp_all)
 
+theorem noOut_map {α β : Type} {x : Except Error α} (f : α → β) (h : NoOut x) : NoOut (x.map f) := by
+  intro e he
+  cases x with
+  | ok a => simp [Except.map] at he
+  | error e' => simp [Except.map] at he; subst he; exact h _ rfl
+
+theorem fmtIntArg_noOut (v : Value) : NoOut (fmtIntArg v) := by
+  unfold fmtIntArg; noout_tac
+
+theorem fmtFloatArg_noOut (v : Value) : NoOut (fmtFloatArg v) := by
+  unfold fmtFloatArg; noout_tac
+
+theorem fmtOne_noOut (sp : FmtSpec) (v : Value) : NoOut (fmtOne sp v) := by
+  intro e h
+  unfold fmtOne at h
+  split at h
+  · split at h <;> cases h; rfl
+  · split at h
+    · split at h
+      · split at h <;> cases h; rfl
+      · rename_i he; cases h; exact fmtFloatArg_noOut v _ he
+    · split at h
+      · split at h <;> cases h; rfl
+      · rename_i he; cases h; exact fmtIntArg_noOut v _ he
+
+theorem fmtPieces_noOut : ∀ (ps : List FmtPiece) (vs : List Value), NoOut (fmtPieces ps vs)
+  | [], _ => by intro e h; simp [fmtPieces] at h
+  | .lit _ :: ps, vs => by rw [fmtPieces]; exact noOut_map _ (fmtPieces_noOut ps vs)
+  | .spec _ :: _, [] => by intro e h; simp [fmtPieces] at h; subst h; rfl
+  | .spec sp :: ps, v :: vs => by
+    intro e h
+    rw [fmtPieces] at h
+    split at h
+    · exact noOut_map _ (fmtPieces_noOut ps vs) e h
+    · rename_i e' he; cases h; exact fmtOne_noOut sp v _ he
+
+theorem formatE_noOut (fmt : String) (vs : List Value) : NoOut (formatE fmt vs) := by
+  intro e h
+  unfold formatE at h
+  split at h
+  · exact noOut_map _ (fmtPieces_noOut _ vs) e h
+  · cases h; rfl
+
 theorem strBinOp_noOut (op : BinOp) (a : String) (w : Value) : NoOut (strBinOp op a w) := by
-  unfold strBinOp; noout_tac
+  unfold strBinOp
+  intro e h
+  (repeat' split at h) <;> first | exact formatE_noOut _ _ e h | (cases h; rfl) | simp_all [isOut] | (injection h with h; subst h; rfl)
 
 theorem floatBinOp_noOut (mode : IntMode) (op : BinOp) (v w : Value) : NoOut (floatBinOp mode op v w) := by
   unfold floatBinOp; noout_tac

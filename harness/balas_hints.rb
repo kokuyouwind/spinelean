@@ -31,9 +31,6 @@ module BalasHints
 
   # Kernel のメソッド（レシーバなし）ごとの案
   KERNEL_HINTS = {
-    "print" => "`puts` を使ってください（print は $, に依存するのでまだありません）",
-    "format" => "`\"#{'#{'}x}\"` の式展開で書けます",
-    "sprintf" => "`\"#{'#{'}x}\"` の式展開で書けます",
     "loop" => "`while true` と `break` で書けます",
     "rand" => "乱数はまだありません（出力が決まらないので定理にできません）",
     "gets" => "入力を読むのはまだありません"
@@ -71,7 +68,10 @@ module BalasHints
       ["`#{$1}` はこのファイルで定義したメソッドではないので、ブロックを渡せません", nil]
     when /\AKernel method (\S+) without a receiver\z/
       m = $1
-      ["Kernel のメソッド `#{m}` は BalasRuby にありません（出力は `puts` と `p`）", KERNEL_HINTS[m]]
+      ["Kernel のメソッド `#{m}` は BalasRuby にありません（出力は `puts`・`p`・`print`・`printf`）", KERNEL_HINTS[m]]
+    when /\A(print|format|sprintf|printf) without arguments\z/
+      ["引数のない `#{$1}` は BalasRuby にありません（`print` は `$_` を出し、`format` は ArgumentError）",
+       "出す値や書式の文字列を引数に書いてください（`print x, \"\\n\"`・`format(\"%05d\", x)`）"]
     when /\Aundefined method (\S+) without a receiver\z/
       ["`#{$1}` はこのファイルで定義されていません",
        "BalasRuby では、呼ぶメソッドをファイルの中で `def` で定義します（ローカル変数なら、使う前に代入してください）"]
