@@ -43,3 +43,4 @@ tests/programs/int_times.rb IntTimes
 tests/programs/date_jd.rb DateJd
 tests/programs/light_fib.rb LightFib
 tests/programs/int_gcd.rb IntGcd
+tests/programs/int_gcd_open.rb IntGcdOpen

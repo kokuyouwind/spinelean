@@ -992,6 +992,29 @@ def methodKey (c f : String) : String := c ++ "#" ++ f
 /-- クラス `c` の initialize の、メソッド表での名前（`C.new` が呼ぶ）。 -/
 def ctorName (c : String) : String := methodKey c "initialize"
 
+/-! ## 組み込みのクラスを開いて足すメソッド（段階40。docs/decisions/2026-12-02-open-class-inherit.md）
+
+`class Integer; def gcd(other) ... end; end` のように、組み込みのクラスを開いてメソッドを足す形。
+足したメソッドは、ユーザー定義のクラスと同じくメソッド表に `Integer#gcd` の名前で入り、レシーバを1つ目の引数 `self` にして呼ぶ。
+意味論が組み込みとして扱うメソッドの名前（`builtinMethodNames`）は足せない（足すと CRuby では足したほうが呼ばれるが、
+意味論では組み込みのほうになって食い違うため。`ClassDef.ok` が断る）。 -/
+
+/-- 開いてメソッドを足せる組み込みのクラス。 -/
+def openableClasses : List String := ["Integer", "Float", "String"]
+
+/-- 組み込みのクラス `c` のメソッドのうち、意味論が組み込みとして扱う名前（ブロックつきのものと、呼べない `initialize` を含む）。
+この名前の呼び出しは組み込みのメソッド（`evalSend` など）になり、ほかの名前は開いたクラスに足したメソッドを探す。 -/
+def builtinMethodNames : String → List String
+  | "Integer" => ["initialize", "to_s", "to_f", "floor", "ceil", "round", "truncate", "inspect", "even?", "odd?", "zero?",
+      "abs", "chr", "times", "upto", "downto", "succ", "pred"]
+  | "Float" => ["initialize", "to_f", "to_s", "to_i", "floor", "ceil", "round", "truncate", "inspect"]
+  | "String" => ["initialize", "length", "[]", "to_i", "inspect", "to_s", "ord", "empty?", "include?", "reverse", "upcase",
+      "downcase", "to_sym", "split", "chars", "each_char"]
+  | _ => []
+
+/-- 組み込みのクラス `c` の値への呼び出し `v.f` が、組み込みのメソッドか（`false` なら開いたクラスに足したメソッドを探す）。 -/
+def isBuiltinMethod (c f : String) : Bool := (builtinMethodNames c).contains f
+
 /-- `self`。インスタンスメソッドの外（initialize の中を含む）では意味論の対象外。 -/
 def evalSelf (env : Env) : Except Error Value :=
   match List.lookup selfKey env with
@@ -1897,6 +1920,16 @@ def strAllocO (s : String) (f : String) (vs : List Value) (st : St) : Outcome Va
   | "chars", [] => allocO "Array" (.arr ((strChars s).map .str)) st
   | f, vs => (.error (.outOfModel s!"String#{f} with {vs.length} argument(s) is not in the semantics"), st)
 
+/-- 組み込みのクラスの値への呼び出し（段階40）。Integer・Float・String の値で、組み込みのメソッドの名前でなければ、
+そのクラスを開いて足したメソッド `C#f` をレシーバを1つ目の引数にして呼ぶ（`inv`）。ほかは組み込みのメソッド（`evalSend`）。 -/
+def primSendO (mode : IntMode) (inv : String → List Value → St → Outcome Value) (v : Value) (f : String)
+    (vs : List Value) (st : St) : Outcome Value :=
+  match v with
+  | .int _ | .float _ | .str _ =>
+    if isBuiltinMethod v.className f then liftE st (evalSend mode v f vs)
+    else inv (methodKey v.className f) (v :: vs) st
+  | _ => liftE st (evalSend mode v f vs)
+
 /-- レシーバつきの呼び出し `v.f(vs)`。値オブジェクトならクラスのインスタンスメソッド `C#f` を、
 レシーバを1つ目の引数にして呼ぶ（`inv`）。それ以外は組み込みのメソッド（`evalSend`）。 -/
 def dispatchO (mode : IntMode) (inv : String → List Value → St → Outcome Value) (v : Value) (f : String)
@@ -1917,8 +1950,8 @@ def dispatchO (mode : IntMode) (inv : String → List Value → St → Outcome V
     else if f = "initialize" then (.error initPrivate, st) else inv (methodKey c f) (v :: vs) st
   | .str s =>
     -- 段階34: 配列を作る String のメソッド（`split`・`chars`）。ほかは `evalSend`
-    if f = "split" ∨ f = "chars" then strAllocO s f vs st else liftE st (evalSend mode (.str s) f vs)
-  | _ => liftE st (evalSend mode v f vs)
+    if f = "split" ∨ f = "chars" then strAllocO s f vs st else primSendO mode inv v f vs st
+  | _ => primSendO mode inv v f vs st
 
 /-- レシーバの値 `v` でメソッド `f` を呼ぶと、メソッド表のどの名前のメソッドを呼ぶか（ユーザー定義のクラスのオブジェクトのときだけ。
 組み込みのクラス・`initialize`・`%alloc` は `none`）。`decide` で計算できる。
@@ -1926,11 +1959,25 @@ def dispatchO (mode : IntMode) (inv : String → List Value → St → Outcome V
 def userTarget : Value → String → Option String
   | .obj c _, f => if f = allocName ∨ f = "initialize" then none else some (methodKey c f)
   | .ref c _, f => if c = "Array" ∨ c = "Hash" ∨ c = "Proc" ∨ f = "initialize" then none else some (methodKey c f)
+  -- 段階40: 組み込みのクラスを開いて足したメソッド
+  | .int _, f => if isBuiltinMethod "Integer" f then none else some (methodKey "Integer" f)
+  | .float _, f => if isBuiltinMethod "Float" f then none else some (methodKey "Float" f)
+  | .str _, f => if f = "split" ∨ f = "chars" ∨ isBuiltinMethod "String" f then none else some (methodKey "String" f)
   | _, _ => none
 
 @[simp] theorem dispatchO_int (mode : IntMode) (inv : String → List Value → St → Outcome Value) (n : Int)
-    (f : String) (vs : List Value) (st : St) :
-    dispatchO mode inv (.int n) f vs st = liftE st (evalSend mode (.int n) f vs) := rfl
+    (f : String) (vs : List Value) (st : St) (hb : isBuiltinMethod "Integer" f = true) :
+    dispatchO mode inv (.int n) f vs st = liftE st (evalSend mode (.int n) f vs) := by
+  simp only [dispatchO, primSendO, Value.className, hb, ite_true]
+/-- 段階40: Integer を開いて足したメソッド。 -/
+theorem dispatchO_int_open (mode : IntMode) (inv : String → List Value → St → Outcome Value) (n : Int)
+    (f : String) (vs : List Value) (st : St) (hb : isBuiltinMethod "Integer" f = false) :
+    dispatchO mode inv (.int n) f vs st = inv (methodKey "Integer" f) (.int n :: vs) st := by
+  simp only [dispatchO, primSendO, Value.className, hb, Bool.false_eq_true, ite_false]
+@[simp] theorem dispatchO_float (mode : IntMode) (inv : String → List Value → St → Outcome Value) (x : Float.Model)
+    (f : String) (vs : List Value) (st : St) (hb : isBuiltinMethod "Float" f = true) :
+    dispatchO mode inv (.float x) f vs st = liftE st (evalSend mode (.float x) f vs) := by
+  simp only [dispatchO, primSendO, Value.className, hb, ite_true]
 @[simp] theorem dispatchO_bool (mode : IntMode) (inv : String → List Value → St → Outcome Value) (b : Bool)
     (f : String) (vs : List Value) (st : St) :
     dispatchO mode inv (.bool b) f vs st = liftE st (evalSend mode (.bool b) f vs) := rfl
@@ -1938,9 +1985,10 @@ def userTarget : Value → String → Option String
     (f : String) (vs : List Value) (st : St) :
     dispatchO mode inv .nil f vs st = liftE st (evalSend mode .nil f vs) := rfl
 @[simp] theorem dispatchO_str (mode : IntMode) (inv : String → List Value → St → Outcome Value) (s : String)
-    (f : String) (vs : List Value) (st : St) (h1 : (f = "split") = False) (h2 : (f = "chars") = False) :
+    (f : String) (vs : List Value) (st : St) (h1 : (f = "split") = False) (h2 : (f = "chars") = False)
+    (hb : isBuiltinMethod "String" f = true) :
     dispatchO mode inv (.str s) f vs st = liftE st (evalSend mode (.str s) f vs) := by
-  simp only [dispatchO, h1, h2, or_self, ite_false]
+  simp only [dispatchO, primSendO, Value.className, h1, h2, hb, or_self, ite_false, ite_true]
 /-- 配列を作る String のメソッド（段階34）。 -/
 theorem dispatchO_str_alloc (mode : IntMode) (inv : String → List Value → St → Outcome Value) (s : String)
     (f : String) (vs : List Value) (st : St) (h : f = "split" ∨ f = "chars") :
@@ -2819,13 +2867,6 @@ def ClassMember.ok : ClassMember → Bool
     isMethodName m.name && !(reservedMethodNames.contains m.name) &&
       m.params.all (fun p => p != selfKey && p != ctorKey)
 
-/-- 意味論が扱えるクラスの定義か: 大文字で始まる識別子の名前、組み込みのクラスでない、まだ定義されていない
-（再オープンでない）、メンバーの名前が BalasRuby のメソッド名。 -/
-def ClassDef.ok (ms : Methods) (cd : ClassDef) : Bool :=
-  isIdentChars cd.name.toList && (match cd.name.toList.head? with | some c => c.isUpper | none => false) &&
-    !(reservedClassNames.contains cd.name) && (ms.find? (ctorName cd.name)).isNone &&
-    cd.members.all ClassMember.ok
-
 /-- クラス `c` のメンバーを、メソッド表に入れるメソッドにする。
 - `attr_reader :x` は `C#x(self)`、本体は `@x`
 - `def initialize(ps)` は `C#initialize(%ctor, ps)`、本体の後に作ったオブジェクト `%ctor` を返す
@@ -2879,6 +2920,23 @@ def Expr.hasIvarSetList : List Expr → Bool
   | e :: es => e.hasIvarSet || Expr.hasIvarSetList es
 end
 
+/-- 組み込みのクラス `c` を開いて足せるメンバーか（段階40）: `def` だけで、BalasRuby のメソッド名、`initialize` でも
+意味論の組み込みのメソッドの名前でもない、`&blk` を受け取らない、インスタンス変数に代入しない。 -/
+def ClassMember.openOk (c : String) : ClassMember → Bool
+  | .defn m =>
+    ClassMember.ok (.defn m) && m.name != "initialize" && !(isBuiltinMethod c m.name) && m.blockParam.isNone &&
+      !m.body.hasIvarSet
+  | _ => false
+
+/-- 意味論が扱えるクラスの定義か: 大文字で始まる識別子の名前、組み込みのクラスでない、まだ定義されていない
+（再オープンでない）、メンバーの名前が BalasRuby のメソッド名。 -/
+def ClassDef.ok (ms : Methods) (cd : ClassDef) : Bool :=
+  -- 段階40: 組み込みのクラスを開く形（何度開いてもよい）
+  if openableClasses.contains cd.name then cd.members.all (ClassMember.openOk cd.name) else
+  isIdentChars cd.name.toList && (match cd.name.toList.head? with | some c => c.isUpper | none => false) &&
+    !(reservedClassNames.contains cd.name) && (ms.find? (ctorName cd.name)).isNone &&
+    cd.members.all ClassMember.ok
+
 /-- ヒープに置くクラスか（段階4）: `attr_writer` / `attr_accessor` があるか、initialize の外でインスタンス変数に代入する。
 そうでないクラスは段階3と同じ値オブジェクト（作った後にインスタンス変数が変わらないので、同一性を見る操作がなければ値と区別できない）。 -/
 def ClassMember.mutates : ClassMember → Bool
@@ -2895,7 +2953,7 @@ def MethodDef.allocFirst (c : String) (m : MethodDef) : MethodDef :=
 /-- クラスの定義でメソッド表の先頭に足すメソッド（後に書いたものが先頭）。initialize がなければ引数なしの initialize を足す。 -/
 def ClassDef.toMethods (cd : ClassDef) : Methods :=
   let ms := cd.members.reverse.map (ClassMember.toMethod cd.name)
-  let ms := if cd.members.any ClassMember.isInit then ms
+  let ms := if cd.members.any ClassMember.isInit || openableClasses.contains cd.name then ms
     else ms ++ [{ name := ctorName cd.name, params := [ctorKey], body := .var ctorKey }]
   if cd.mutable then ms.map (MethodDef.allocFirst cd.name) else ms
 

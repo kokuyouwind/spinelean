@@ -56,6 +56,13 @@ module SpinelAst
 
   # BalasRuby のメソッド名（段階3。意味論の isMethodName と同じ形。予約した名前は意味論の ClassDef.ok が外す）
   METHOD_NAME = /\A[a-z_][A-Za-z0-9_]*[?!]?\z/
+  # 段階40: 開いてメソッドを足せる組み込みのクラスと、意味論が組み込みとして扱うメソッドの名前（Eval.lean の
+  # openableClasses・builtinMethodNames と同じ。この名前のメソッドは足せない）
+  OPEN_CLASSES = {
+    "Integer" => %w[initialize to_s to_f floor ceil round truncate inspect even? odd? zero? abs chr times upto downto succ pred],
+    "Float" => %w[initialize to_f to_s to_i floor ceil round truncate inspect],
+    "String" => %w[initialize length [] to_i inspect to_s ord empty? include? reverse upcase downcase to_sym split chars each_char]
+  }.freeze
   # 段階38: Symbol のリテラルとして読む名前（意味論の symSimple と同じ形。`:"a b"`・`:+` などは読まない）
   SYMBOL_NAME = /\A[A-Za-z_][A-Za-z0-9_]*[?!=]?\z/
 
@@ -99,7 +106,7 @@ module SpinelAst
     # ブロックつきの呼び出し `f(...) { }` をトップレベルのメソッドとして読む名前（段階7）
     @top_methods = stmts.grep(Prism::DefNode).map { |d| d.name.to_s }.uniq
     # ファイルの中のクラスの名前と、代入している定数の名前（段階38。どちらでもない定数の参照は読まない）
-    @class_names = stmts.grep(Prism::ClassNode).map { |c| c.constant_path.name.to_s rescue nil }.compact
+    @class_names = stmts.grep(Prism::ClassNode).map { |c| c.constant_path.name.to_s rescue nil }.compact - OPEN_CLASSES.keys
     @const_names = const_writes(result.value).uniq
     # `&blk` を受け取るメソッドの名前（段階8）。この名前にブロックを書いた呼び出しは、ブロックを Proc にして渡す
     @blk_methods = (stmts.grep(Prism::DefNode) + stmts.grep(Prism::ClassNode).flat_map { |c| class_body(c).grep(Prism::DefNode) })
@@ -290,6 +297,7 @@ module SpinelAst
     raise Unsupported, "superclass (#{loc(node)})" if node.superclass
     raise Unsupported, "class path #{node.constant_path.class} (#{loc(node)})" unless node.constant_path.is_a?(Prism::ConstantReadNode)
     name = node.constant_path.name.to_s
+    return open_class_node(node, name) if OPEN_CLASSES.key?(name)
     # 組み込みのクラスや定数を開き直さない（意味論の reservedClassNames より広く、実行中の Ruby の定数で見る）
     raise Unsupported, "class #{name} reopens a builtin constant (#{loc(node)})" if Object.const_defined?(name)
     names = class_member_names(node)
@@ -297,6 +305,37 @@ module SpinelAst
       guard { class_member(n, names) }
     end.flatten
     { t: "class", name:, members: }
+  end
+
+  # 段階40: 組み込みのクラス（Integer・Float・String）を開いてメソッドを足す形。def だけで、initialize・意味論の組み込みの
+  # メソッドの名前・&blk・インスタンス変数は書かない。中では、足したメソッドと組み込みのメソッドをレシーバなしで呼べる（self.m）
+  def open_class_node(node, name)
+    members = class_body(node).map do |n|
+      guard do
+        raise Unsupported, "only def in a reopened #{name} (#{loc(n)})" unless n.is_a?(Prism::DefNode)
+        raise Unsupported, "def with receiver (#{loc(n)})" if n.receiver
+        mname = n.name.to_s
+        raise Unsupported, "method name #{mname} (#{loc(n)})" unless METHOD_NAME.match?(mname)
+        if OPEN_CLASSES[name].include?(mname)
+          raise Unsupported, "redefining the builtin method #{name}##{mname} (#{loc(n)})"
+        end
+        raise Unsupported, "&block parameter in a reopened #{name} (#{loc(n)})" if n.parameters&.block
+        raise Unsupported, "instance variable in a reopened #{name} (#{loc(n)})" if ivar_inside?(n)
+        @ctx = { members: class_member_names(node), init: false, builtin: name }
+        begin
+          def_json(n)
+        ensure
+          @ctx = nil
+        end
+      end
+    end
+    { t: "class", name:, members: }
+  end
+
+  def ivar_inside?(node)
+    return false if node.nil?
+    return true if node.class.name.include?("InstanceVariable")
+    node.compact_child_nodes.any? { |c| ivar_inside?(c) }
   end
 
   def class_member(n, names)
@@ -943,6 +982,10 @@ module SpinelAst
       return { t: "p", args: args } if name == "p"
       # クラスの中で、そのクラスのメンバーをレシーバなしで呼ぶのは self.m（initialize の中では意味論の対象外になる）
       return { t: "send", recv: { t: "self" }, name: name, args: args } if @ctx && @ctx[:members].include?(name)
+      # 段階40: 開いた組み込みのクラスの中で、組み込みのメソッドをレシーバなしで呼ぶ（`to_s + "x"` は `self.to_s + "x"`）
+      if @ctx && @ctx[:builtin] && SENDS.include?(name) && !@top_methods.include?(name)
+        return { t: "send", recv: { t: "self" }, name: name, args: args }
+      end
       # ファイルの中で定義していないメソッドをレシーバなしで呼ぶ形は読まない（段階33）。意味論はこれを NoMethodError にするが、
       # CRuby では Kernel のメソッド（format・rand・print など）が動き、引数も括弧もない `foo` は NameError になり、
       # Spinel はコンパイルを断る。どれも意味論と食い違うので、BalasRuby では呼ぶメソッドをファイルの中で定義する

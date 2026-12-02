@@ -81,21 +81,43 @@ theorem puts_run {vs : List Value} (h : vs.any Value.isObj = false) :
     puts vs c st = (.ok .nil, { st with out := (if vs.isEmpty then [""] else vs.map Value.putsLine).reverse ++ st.out }) :=
   putsO_of_noObj h st
 
-/-- レシーバが値オブジェクトでなければ、組み込みのメソッドの呼び出し（段階3）。 -/
+/-- 組み込みのメソッドの呼び出しになる名前か（段階40: Integer・Float・String は、開いたクラスに足したメソッドでない名前）。 -/
+def Value.builtinSend (v : Value) (f : String) : Bool :=
+  match v with
+  | .int _ => isBuiltinMethod "Integer" f
+  | .float _ => isBuiltinMethod "Float" f
+  | .str _ => isBuiltinMethod "String" f
+  | _ => true
+
+/-- レシーバが値オブジェクトでなければ、組み込みのメソッドの呼び出し（段階3。段階40: 開いたクラスに足したメソッドの名前でないとき）。 -/
 theorem dispatch_of_noObj (call : Callee) {v : Value} (h : v.isObj = false) (f : String) (vs : List Value)
+    (hb : v.builtinSend f = true)
     (h1 : (f = "split") = False := by simp) (h2 : (f = "chars") = False := by simp) :
     dispatch call v f vs c st = liftE st (evalSend c.mode v f vs) := by
-  cases v <;> first | rfl | exact dispatchO_str _ _ _ _ _ _ h1 h2 | simp at h
+  cases v with
+  | int n => exact dispatchO_int _ _ _ _ _ _ hb
+  | float x => exact dispatchO_float _ _ _ _ _ _ hb
+  | str s => exact dispatchO_str _ _ _ _ _ _ h1 h2 hb
+  | obj _ _ => simp at h
+  | ref _ _ => simp at h
+  | _ => rfl
 
-theorem dispatch_int (call : Callee) (n : Int) (f : String) (vs : List Value) :
-    dispatch call (.int n) f vs c st = liftE st (evalSend c.mode (.int n) f vs) := rfl
+theorem dispatch_int (call : Callee) (n : Int) (f : String) (vs : List Value)
+    (hb : isBuiltinMethod "Integer" f = true := by decide) :
+    dispatch call (.int n) f vs c st = liftE st (evalSend c.mode (.int n) f vs) := dispatchO_int _ _ _ _ _ _ hb
+/-- 段階40: Integer を開いて足したメソッドは、表のメソッド `Integer#f` をレシーバを1つ目の引数にして呼ぶ。 -/
+theorem dispatch_int_open (call : Callee) (n : Int) (f : String) (vs : List Value)
+    (hb : isBuiltinMethod "Integer" f = false := by decide) :
+    dispatch call (.int n) f vs c st = call (methodKey "Integer" f) (.int n :: vs) c st :=
+  dispatchO_int_open _ _ _ _ _ _ hb
 theorem dispatch_bool (call : Callee) (b : Bool) (f : String) (vs : List Value) :
     dispatch call (.bool b) f vs c st = liftE st (evalSend c.mode (.bool b) f vs) := rfl
 theorem dispatch_nil (call : Callee) (f : String) (vs : List Value) :
     dispatch call .nil f vs c st = liftE st (evalSend c.mode .nil f vs) := rfl
 theorem dispatch_str (call : Callee) (s : String) (f : String) (vs : List Value)
-    (h1 : (f = "split") = False := by simp) (h2 : (f = "chars") = False := by simp) :
-    dispatch call (.str s) f vs c st = liftE st (evalSend c.mode (.str s) f vs) := dispatchO_str _ _ _ _ _ _ h1 h2
+    (h1 : (f = "split") = False := by simp) (h2 : (f = "chars") = False := by simp)
+    (hb : isBuiltinMethod "String" f = true := by decide) :
+    dispatch call (.str s) f vs c st = liftE st (evalSend c.mode (.str s) f vs) := dispatchO_str _ _ _ _ _ _ h1 h2 hb
 /-- 配列を作る String のメソッド（`split`・`chars`。段階34）。 -/
 theorem dispatch_str_alloc (call : Callee) (s : String) (f : String) (vs : List Value)
     (hf : f = "split" ∨ f = "chars" := by simp) :

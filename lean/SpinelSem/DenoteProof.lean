@@ -886,6 +886,35 @@ theorem invokeO_eventually {mode : IntMode} {ms : Methods} {run : MethodDef → 
           fun F hF => by rw [hF]
       · exact Eventually.of fun _ => by simp only [ho, Bool.false_eq_true, ite_false]
 
+/-- 組み込みのクラスの値への呼び出し（段階40）は、呼び出し先が（fuel 切れでなければ）等しいなら等しい。 -/
+theorem primSendO_congr {mode : IntMode} {inv inv' : String → List Value → St → Outcome Value} {v : Value}
+    {f : String} {vs : List Value} {st : St}
+    (hi : ∀ g ws s, Conv (inv g ws s) → inv' g ws s = inv g ws s) (h : Conv (primSendO mode inv v f vs st)) :
+    primSendO mode inv' v f vs st = primSendO mode inv v f vs st := by
+  cases v <;> simp only [primSendO] at h ⊢
+  all_goals first
+    | rfl
+    | (split
+       · rfl
+       · rename_i hb
+         simp only [hb, Bool.false_eq_true, ite_false] at h
+         exact hi _ _ _ h)
+
+theorem primSendO_eventually {mode : IntMode} {inv : String → List Value → St → Outcome Value}
+    {I : Nat → String → List Value → St → Outcome Value} {v : Value} {f : String} {vs : List Value} {st : St}
+    (hi : ∀ g ws s, Conv (inv g ws s) → Eventually (fun F => I F g ws s = inv g ws s))
+    (h : Conv (primSendO mode inv v f vs st)) :
+    Eventually (fun F => primSendO mode (I F) v f vs st = primSendO mode inv v f vs st) := by
+  cases v <;> simp only [primSendO] at h ⊢
+  all_goals first
+    | exact Eventually.of fun _ => rfl
+    | exact Eventually.of fun _ => trivial
+    | (split
+       · exact Eventually.of fun _ => rfl
+       · rename_i hb
+         simp only [hb, Bool.false_eq_true, ite_false] at h
+         exact hi _ _ _ h)
+
 /-- レシーバつきの呼び出しは、呼び出し先が（fuel 切れでなければ）等しいなら等しい。 -/
 theorem dispatchO_congr {mode : IntMode} {inv inv' : String → List Value → St → Outcome Value} {v : Value}
     {f : String} {vs : List Value} {st : St}
@@ -930,7 +959,14 @@ theorem dispatchO_congr {mode : IntMode} {inv inv' : String → List Value → S
           · rename_i hf
             simp only [hf, ite_false] at h
             exact hi _ _ _ h
-  | _ => rfl
+  | str s =>
+    simp only at h ⊢
+    split
+    · rfl
+    · rename_i ha
+      simp only [ha, ite_false] at h
+      exact primSendO_congr hi h
+  | _ => exact primSendO_congr hi h
 
 theorem dispatchO_eventually {mode : IntMode} {inv : String → List Value → St → Outcome Value}
     {I : Nat → String → List Value → St → Outcome Value} {v : Value} {f : String} {vs : List Value} {st : St}
@@ -976,7 +1012,14 @@ theorem dispatchO_eventually {mode : IntMode} {inv : String → List Value → S
           · rename_i hf
             simp only [hf, ite_false] at h
             exact hi _ _ _ h
-  | _ => exact Eventually.of fun _ => rfl
+  | str s =>
+    simp only at h ⊢
+    split
+    · exact Eventually.of fun _ => rfl
+    · rename_i ha
+      simp only [ha, ite_false] at h
+      exact primSendO_eventually hi h
+  | _ => exact primSendO_eventually hi h
 
 /-- Proc を `&` で渡すレシーバつきの呼び出しは、呼び出し先が（fuel 切れでなければ）等しいなら等しい（段階8）。 -/
 theorem procDispatchO_congr {inv inv' : String → List Value → St → Outcome Value} {v : Value}

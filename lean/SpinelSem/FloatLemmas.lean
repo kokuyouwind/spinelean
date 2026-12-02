@@ -60,8 +60,9 @@ end BinOp
 section Send
 variable {c : Ctx} {st : St}
 
-theorem dispatch_float (call : Callee) (f : Float.Model) (g : String) (vs : List Value) :
-    dispatch call (.float f) g vs c st = liftE st (evalSend c.mode (.float f) g vs) := rfl
+theorem dispatch_float (call : Callee) (f : Float.Model) (g : String) (vs : List Value)
+    (hb : isBuiltinMethod "Float" g = true) :
+    dispatch call (.float f) g vs c st = liftE st (evalSend c.mode (.float f) g vs) := dispatchO_float _ _ _ _ _ _ hb
 
 @[simp] theorem evalSend_int_to_f (mode : IntMode) (n : Int) :
     evalSend mode (.int n) "to_f" [] = .ok (.float (intToFloat n)) := rfl
