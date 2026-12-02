@@ -70,6 +70,7 @@
 │   ├── SpinelSem/StrLitSimp.lean    # 段階34: 文字列リテラルどうしの等しさを決める simp の手続き（rubym に入れる。証明の項は decide）
 │   ├── SpinelSem/BlockBuiltinLemmas.lean  # 段階35: ブロックつきの upto・downto・each_char・each_slice の補題（繰り返しの不変条件）
 │   ├── SpinelSem/WhileBreakLemmas.lean  # 実証「to_s と to_i の往復」: break で抜ける while の不変条件の補題
+│   ├── SpinelSem/BlockRunLemmas.lean    # 実証「Integer#times の裏づけ」: ブロックの本体がよく振る舞うこと（BlockRunOk）とその範囲（tame）
 │   ├── SpinelSem/SpecSupport.lean   # 段階22: bin/balas が作る全体の出力の定理の補題（program_output_of_run。段階28・30 で文ごとの仕様 TopStep・TopCall・TopCallBlock、段階31 で入れ子の呼び出しの TopArgs・topStep_of_*）
 │   ├── SpinelSem/PLemmas.lean       # 段階29: p（inspect を1行ずつ出して引数を返す）の仕様の証明の補題
 │   ├── SpinelSem/Specs/         # Ruby のファイルごとの定理（harness/targets.txt の全対象。段階25 で既存の *Examples.lean を移した）
@@ -79,6 +80,7 @@
 ├── bin/balas                # BalasRuby のコマンド（check・run・lean・add・spec・specs。docs/decisions/2026-12-01-balas-cli.md）
 ├── harness/                 # Ruby: Prism → JSON、CRuby/Spinel/Lean の実行と比較、ランダム差分テスト（縮小を含む）
 │   ├── int_base_check.rb    # 実証「to_s と to_i の往復」の差分テスト（CRuby・Spinel・意味論と、組み込みの to_s(base)・to_i(base)）
+│   ├── int_times_check.rb   # 実証「Integer#times の裏づけ」の差分テスト（int_times と組み込みの times）
 │   ├── balas_hints.rb       # bin/balas が BalasRuby の外を知らせるときの説明と書き換えの案（段階33）
 │   └── targets.txt          # 定理の対象にする Ruby ファイルとモジュール名（bin/balas add が足す。3列目の output-by-spec は全体の出力を手で証明する印）
 ├── tests/programs/          # 手書きのテストプログラム（Spinel のテスト由来のものは出典を明記）

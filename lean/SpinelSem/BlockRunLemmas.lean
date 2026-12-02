@@ -1,0 +1,270 @@
+import SpinelSem.DenoteProof
+
+/-!
+# ブロックの本体がよく振る舞うこと（実証「Integer#times の裏づけ」。docs/decisions/2026-12-02-int-times-demo.md）
+
+`yield` で呼ぶブロック（`yieldBlkO`）は、ブロックの `break` と `return` を、呼び出しの印 `d`（`frames` の長さ）をつけた
+`brkOut d`・`retOut d` にして伝え、ブロックを渡した呼び出し（`callBlockO`）が印を見て受け止める。組み込みのブロック（`blockO`）は
+印を使わない。二つが同じに振る舞うのは、ブロックの本体が「正常に終わるか `next`・`break` で終わるときは `frames` を変えず、
+外側の呼び出しの印 `brkOut d`・`retOut d`（`d` がこの呼び出しのもの）を自分から出さない」とき（`BlockRunOk`）。
+
+Ruby のソースから読んだブロックの本体はいつもそうだと考えているが、意味論のすべての式について一般には証明していない
+（メソッドの本体に直接 `break` を書いた AST では成り立たない。Ruby はそれを構文エラーにする）。
+ここでは、リテラル・変数・代入・演算・`if`・並び・`&&`・`||`・`!`・`puts`・式展開・`next`・`break`・`return` でできた本体（`tame`）
+について証明する（`blockRunOk_of_tame`）。
+-/
+
+namespace SpinelSem.BlockRun
+
+open SpinelSem
+
+/-- ブロックの本体 `run` が、`frames` が `F` の状態から始めたとき、よく振る舞う: 正常に終わるか `next`・`break` で終わるなら
+`frames` は `F` のまま、`brkOut d`・`retOut d` を出すなら `d` は `F` の長さ（この呼び出しの印）でない。 -/
+def BlockRunOk (F : List Env) (run : St → Outcome Value) : Prop :=
+  ∀ s, s.frames = F →
+    (∀ v s', run s = (.ok v, s') → s'.frames = F) ∧
+    (∀ v s', run s = (.error (.next v), s') → s'.frames = F) ∧
+    (∀ v s', run s = (.error (.brk v), s') → s'.frames = F) ∧
+    (∀ d v s', run s = (.error (.brkOut d v), s') → d ≠ F.length) ∧
+    (∀ d v s', run s = (.error (.retOut d v), s') → d ≠ F.length)
+
+section Shape
+variable {mode : IntMode} {ms : Methods}
+
+theorem eval_var_succ {F : Nat} {x : String} {st : St} {bk : Option Blk} :
+    eval mode ms (F + 1) (.var x) st bk = (.ok (st.env.lookup x), st) := by
+  simp only [eval]
+
+theorem eval_int_succ {F : Nat} {n : Int} {st : St} {bk : Option Blk} :
+    eval mode ms (F + 1) (.int n) st bk = liftE st (evalLit mode n) := by
+  simp only [eval]
+
+theorem evalArgs_nil_succ {F : Nat} {st : St} {bk : Option Blk} :
+    evalArgs mode ms (F + 1) [] st bk = (.ok [], st) := by
+  simp only [evalArgs]
+
+theorem handleO_plain {e : Error} (h1 : ∀ v, e ≠ .next v) (h2 : ∀ v, e ≠ .brk v) (s : St)
+    (k kb : Value → St → Outcome Value) : handleO (.error e, s) k kb = (.error e, s) := by
+  cases e <;> simp_all [handleO]
+
+
+theorem catchRetO_plain {e : Error} (h : ∀ v, e ≠ .ret v) (s : St) : catchRetO (.error e, s) = (.error e, s) := by
+  cases e <;> simp_all [catchRetO]
+
+theorem catchBrkO_plain {α : Type} {e : Error} (h : ∀ v, e ≠ .brk v) (s : St) (k : α → St → Outcome Value) :
+    catchBrkO (.error e, s) k = (.error e, s) := by
+  cases e <;> simp_all [catchBrkO]
+
+
+end Shape
+
+/-! ## 純粋な計算は呼び出しの印を出さない -/
+
+/-- 呼び出しの印をつけた失敗（`brkOut`・`retOut`）。 -/
+def isOut : Error → Bool
+  | .brkOut _ _ | .retOut _ _ => true
+  | _ => false
+
+/-- 失敗しても、呼び出しの印をつけた失敗ではない。 -/
+def NoOut (x : Except Error α) : Prop := ∀ e, x = .error e → isOut e = false
+
+macro "noout_tac" : tactic => `(tactic| (intro e h; (repeat' split at h) <;> first | (cases h; rfl) | simp_all [isOut] | (injection h with h; subst h; rfl)))
+
+theorem check_noOut (mode : IntMode) (o : String) (n : Int) : NoOut (mode.check o n) := by
+  unfold IntMode.check; noout_tac
+
+theorem intBinOp_noOut (mode : IntMode) (op : BinOp) (a b : Int) : NoOut (intBinOp mode op a b) := by
+  unfold intBinOp
+  cases op <;> simp only <;> first | exact check_noOut _ _ _ | (intro e h; (repeat' split at h) <;> first | exact check_noOut _ _ _ e h | (cases h; rfl) | simp_all)
+
+theorem strBinOp_noOut (op : BinOp) (a : String) (w : Value) : NoOut (strBinOp op a w) := by
+  unfold strBinOp; noout_tac
+
+theorem floatBinOp_noOut (mode : IntMode) (op : BinOp) (v w : Value) : NoOut (floatBinOp mode op v w) := by
+  unfold floatBinOp; noout_tac
+
+theorem objEq_noOut (v w : Value) : NoOut (objEq v w) := by
+  unfold objEq; noout_tac
+
+theorem evalBinOp_noOut (mode : IntMode) (op : BinOp) (a b : Value) : NoOut (evalBinOp mode op a b) := by
+  unfold evalBinOp
+  split
+  · exact intBinOp_noOut _ _ _ _
+  · exact floatBinOp_noOut _ _ _ _
+  · exact floatBinOp_noOut _ _ _ _
+  · intro e h
+    split at h
+    · split at h
+      · cases hq : objEq _ _ <;> rw [hq] at h <;> simp [Except.map] at h
+        subst h; exact objEq_noOut _ _ _ hq
+      · simp at h
+    · split at h
+      · cases hq : objEq _ _ <;> rw [hq] at h <;> simp [Except.map] at h
+        subst h; exact objEq_noOut _ _ _ hq
+      · simp at h
+    · split at h
+      · exact strBinOp_noOut _ _ _ e h
+      all_goals (repeat' split at h) <;> first | (cases h; rfl) | simp_all [isOut]
+
+theorem evalLit_noOut (mode : IntMode) (n : Int) : NoOut (evalLit mode n) := by
+  unfold evalLit; noout_tac
+
+theorem evalStr_noOut (s : String) : NoOut (evalStr s) := by
+  unfold evalStr; noout_tac
+
+theorem evalNeg_noOut (mode : IntMode) (v : Value) : NoOut (evalNeg mode v) := by
+  unfold evalNeg
+  split
+  · exact check_noOut _ _ _
+  · noout_tac
+  · noout_tac
+
+/-! ## frames を変えず、呼び出しの印を出さない結果 -/
+
+/-- frames を変えず、`brkOut`・`retOut` を出さない結果。 -/
+def Good (F : List Env) (r : Outcome α) : Prop :=
+  r.2.frames = F ∧ ∀ d v, r.1 ≠ .error (.brkOut d v) ∧ r.1 ≠ .error (.retOut d v)
+
+theorem Good.bindO {F : List Env} {x : Outcome α} {k : α → St → Outcome β} (hx : Good F x)
+    (hk : ∀ a s, s.frames = F → Good F (k a s)) : Good F (bindO x k) := by
+  rcases x with ⟨_ | a, s⟩
+  · exact ⟨hx.1, fun d v => ⟨fun h => (hx.2 d v).1 (by cases h; rfl), fun h => (hx.2 d v).2 (by cases h; rfl)⟩⟩
+  · exact hk a s hx.1
+
+theorem Good.liftE {F : List Env} {st : St} (h : st.frames = F) {x : Except Error α} (hx : NoOut x) :
+    Good F (liftE st x) := by
+  cases x with
+  | ok a => exact ⟨h, fun _ _ => ⟨by simp [SpinelSem.liftE], by simp [SpinelSem.liftE]⟩⟩
+  | error e =>
+    have := hx e rfl
+    refine ⟨h, fun d v => ⟨fun h' => ?_, fun h' => ?_⟩⟩ <;> simp [SpinelSem.liftE] at h' <;> subst h' <;> simp [isOut] at this
+
+theorem Good.ok {F : List Env} {st : St} (h : st.frames = F) (a : α) : Good F ((.ok a, st) : Outcome α) :=
+  ⟨h, fun _ _ => ⟨by simp, by simp⟩⟩
+
+theorem Good.err {F : List Env} {st : St} (h : st.frames = F) {e : Error} (he : ∀ d v, e ≠ .brkOut d v ∧ e ≠ .retOut d v) :
+    Good F ((.error e, st) : Outcome α) :=
+  ⟨h, fun d v => ⟨fun h' => (he d v).1 (by cases h'; rfl), fun h' => (he d v).2 (by cases h'; rfl)⟩⟩
+
+mutual
+/-- ブロックの本体として、BlockRunOk を確かめた式の範囲: リテラル・変数・代入・演算・`if`・並び・`&&`・`||`・`!`・
+`puts`・式展開と、`next`・`break`・`return`。 -/
+def tame : Expr → Bool
+  | .int _ | .bool _ | .nil | .var _ | .str _ => true
+  | .assign _ e | .neg e | .notOp e | .next e | .brk e | .ret e => tame e
+  | .binop _ a b | .seq a b | .andOp a b | .orOp a b => tame a && tame b
+  | .ite c t e => tame c && tame t && tame e
+  | .puts args | .interp args => tameList args
+  | _ => false
+
+def tameList : List Expr → Bool
+  | [] => true
+  | a :: as => tame a && tameList as
+end
+
+section Tame
+variable {mode : IntMode} {ms : Methods}
+
+theorem putsO_frames (vs : List Value) (st : St) : Good st.frames (putsO vs st) := by
+  unfold putsO
+  split
+  · split
+    · exact Good.ok rfl _
+    · exact Good.err rfl (fun _ _ => ⟨by simp, by simp⟩)
+  · exact Good.ok rfl _
+
+theorem interpO_frames (vs : List Value) (st : St) : Good st.frames (interpO vs st) := by
+  unfold interpO
+  split
+  · split
+    · exact Good.ok rfl _
+    · exact Good.err rfl (fun _ _ => ⟨by simp, by simp⟩)
+  · exact Good.ok rfl _
+
+theorem tame_good : ∀ G,
+    (∀ e st blk, tame e = true → Good st.frames (eval mode ms G e st blk)) ∧
+    (∀ as st blk, tameList as = true → Good st.frames (evalArgs mode ms G as st blk))
+  | 0 => ⟨fun _ st _ _ => Good.err rfl (fun _ _ => ⟨by simp, by simp⟩),
+      fun _ st _ _ => Good.err rfl (fun _ _ => ⟨by simp, by simp⟩)⟩
+  | G + 1 => by
+    obtain ⟨ih, iha⟩ := tame_good G
+    refine ⟨fun e st blk h => ?_, fun as st blk h => ?_⟩
+    · cases e with
+      | int _ => rw [eval_int_succ]; exact Good.liftE rfl (evalLit_noOut _ _)
+      | bool _ => exact Good.ok rfl _
+      | nil => exact Good.ok rfl _
+      | var _ => rw [eval_var_succ]; exact Good.ok rfl _
+      | str _ => simp only [eval]; exact Good.liftE rfl (evalStr_noOut _)
+      | assign x e =>
+        rw [eval_assign]; exact (ih e st blk h).bindO (fun _ s hs => Good.ok hs _)
+      | neg e =>
+        rw [eval_neg]; exact (ih e st blk h).bindO (fun v s hs => Good.liftE hs (evalNeg_noOut _ v))
+      | notOp e =>
+        rw [eval_notOp]; exact (ih e st blk h).bindO (fun _ s hs => Good.ok hs _)
+      | next e =>
+        rw [eval_next]; exact (ih e st blk h).bindO (fun _ s hs => Good.err hs (fun _ _ => ⟨by simp, by simp⟩))
+      | brk e =>
+        rw [eval_brk]; exact (ih e st blk h).bindO (fun _ s hs => Good.err hs (fun _ _ => ⟨by simp, by simp⟩))
+      | ret e =>
+        rw [eval_ret]; exact (ih e st blk h).bindO (fun _ s hs => Good.err hs (fun _ _ => ⟨by simp, by simp⟩))
+      | binop op a b =>
+        simp only [tame, Bool.and_eq_true] at h
+        rw [eval_binop]
+        exact (ih a st blk h.1).bindO (fun _ s hs => by
+          rw [← hs]; exact (ih b s blk h.2).bindO (fun _ s' hs' => Good.liftE hs' (evalBinOp_noOut _ _ _ _)))
+      | seq a b =>
+        simp only [tame, Bool.and_eq_true] at h
+        rw [eval_seq]
+        exact (ih a st blk h.1).bindO (fun _ s hs => hs ▸ ih b s blk h.2)
+      | andOp a b =>
+        simp only [tame, Bool.and_eq_true] at h
+        rw [eval_andOp]
+        refine (ih a st blk h.1).bindO (fun va s hs => ?_)
+        split
+        · exact hs ▸ ih b s blk h.2
+        · exact Good.ok hs _
+      | orOp a b =>
+        simp only [tame, Bool.and_eq_true] at h
+        rw [eval_orOp]
+        refine (ih a st blk h.1).bindO (fun va s hs => ?_)
+        split
+        · exact Good.ok hs _
+        · exact hs ▸ ih b s blk h.2
+      | ite c t e =>
+        simp only [tame, Bool.and_eq_true] at h
+        rw [eval_ite]
+        refine (ih c st blk h.1.1).bindO (fun vc s hs => ?_)
+        split
+        · exact hs ▸ ih t s blk h.1.2
+        · exact hs ▸ ih e s blk h.2
+      | puts args =>
+        rw [eval_puts]
+        exact (iha args st blk h).bindO (fun vs s hs => hs ▸ putsO_frames vs s)
+      | interp args =>
+        rw [eval_interp]
+        exact (iha args st blk h).bindO (fun vs s hs => hs ▸ interpO_frames vs s)
+      | _ => simp [tame] at h
+    · cases as with
+      | nil => rw [evalArgs_nil_succ]; exact Good.ok rfl _
+      | cons a as =>
+        simp only [tameList, Bool.and_eq_true] at h
+        rw [evalArgs_cons]
+        exact (ih a st blk h.1).bindO (fun _ s hs => by
+          rw [← hs]; exact (iha as s blk h.2).bindO (fun _ s' hs' => Good.ok hs' _))
+
+theorem blockRunOk_of_tame {body : Expr} (h : tame body = true) (G : Nat) (blk : Option Blk) (F : List Env) :
+    BlockRunOk F (fun s => eval mode ms G body s blk) := by
+  intro s hs
+  have hg := (tame_good (mode := mode) (ms := ms) G).1 body s blk h
+  rw [hs] at hg
+  refine ⟨fun v s' he => ?_, fun v s' he => ?_, fun v s' he => ?_, fun d v s' he => ?_, fun d v s' he => ?_⟩
+  all_goals (simp only at he; rw [he] at hg)
+  · exact hg.1
+  · exact hg.1
+  · exact hg.1
+  · exact absurd rfl ((hg.2 d v).1)
+  · exact absurd rfl ((hg.2 d v).2)
+
+end Tame
+
+end SpinelSem.BlockRun
