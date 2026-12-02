@@ -247,6 +247,8 @@ module Fuzz
     when :jump then [:jump, s[1], map_expr(s[2], &f), s[3] && map_expr(s[3], &f)]
     when :ret then [:ret, map_expr(s[1], &f), map_expr(s[2], &f)]
     when :opassign then f.call([:opassign, s[1], s[2], map_expr(s[3], &f)])
+    when :const_set then [:const_set, s[1], map_expr(s[2], &f)] # 段階38
+    when :masgn then [:masgn, s[1], s[2].map { map_expr(_1, &f) }]
     else map_expr(s, &f)
     end
   end
@@ -279,6 +281,10 @@ module Fuzz
          when :enum then [:enum, e[1], e[2], e[3], e[4] && map_expr(e[4], &f)]
          when :sbin then [:sbin, e[1], map_expr(e[2], &f), map_expr(e[3], &f)]
          when :msend then [:msend, e[1], map_expr(e[2], &f), e[3], e[4].map { map_expr(_1, &f) }]
+         # 段階38
+         when :symcase then [:symcase, map_expr(e[1], &f), e[2].map { |ps, b| [ps, map_expr(b, &f)] }, map_expr(e[3], &f)]
+         when :shlit then [:shlit, e[1].map { |k, v| [k, map_expr(v, &f)] }]
+         when :sfetch then [:sfetch, e[1], map_expr(e[2], &f), map_expr(e[3], &f)]
          else e
          end
     f.call(e2)
@@ -509,6 +515,16 @@ module Fuzz
     when :heach
       { t: "send_block", recv: { t: "var", name: e[1] }, name: "each", args: [], params: [e[2], e[3]], locals: [e[2], e[3]],
         body: json_seq(e[4]) }
+    # 段階38
+    when :sym then { t: "sym", v: e[1] }
+    when :const then { t: "const", name: e[1] }
+    when :const_set then { t: "const_set", name: e[1], value: json_expr(e[2]) }
+    when :masgn then { t: "masgn", targets: e[1].map { { t: "var", name: _1 } }, values: e[2].map { json_expr(_1) } }
+    when :symcase
+      { t: "case", subject: json_expr(e[1]), arms: e[2].map { |ps, _| ps.map { { t: "sym", v: _1 } } },
+        bodies: e[2].map { |_, b| json_expr(b) } + [json_expr(e[3])] }
+    when :shlit then { t: "hash", elems: [{ t: "nil" }] + e[1].flat_map { |k, v| [{ t: "sym", v: k }, json_expr(v)] } }
+    when :sfetch then json_send({ t: "var", name: e[1] }, "fetch", [json_expr(e[2]), json_expr(e[3])])
     # 段階35
     when :str then { t: "str", v: e[1] }
     when :sbin then { t: "binop", op: e[1], lhs: json_expr(e[2]), rhs: json_expr(e[3]) }
@@ -847,7 +863,7 @@ module Fuzz
 end
 
 if $PROGRAM_NAME == __FILE__
-  opts = { seed: 1, count: 50, jobs: 4, depth: 3, shrink: true, smoke: false, procs: nil, builtins: nil }
+  opts = { seed: 1, count: 50, jobs: 4, depth: 3, shrink: true, smoke: false, procs: nil, builtins: nil, l1: nil }
   OptionParser.new do |o|
     o.on("--seed S", Integer) { opts[:seed] = _1 }
     o.on("--count N", Integer) { opts[:count] = _1 }
@@ -857,6 +873,7 @@ if $PROGRAM_NAME == __FILE__
     o.on("--smoke") { opts[:smoke] = true }
     o.on("--procs") { opts[:procs] = true } # 段階13: すべてのプログラムで Proc を作る
     o.on("--builtins") { opts[:builtins] = true } # 段階35: すべてのプログラムに段階34 の組み込みメソッドの文を足す
+    o.on("--l1") { opts[:l1] = true } # 段階38: すべてのプログラムに Symbol・定数・多重代入の文を足す
     o.on("--only I,J", Array) { opts[:only] = _1.map(&:to_i) } # 指定した番号だけ実行する
     o.on("--replay S:I") { opts[:replay] = _1.split(":").map(&:to_i) }
   end.parse!
@@ -867,7 +884,7 @@ if $PROGRAM_NAME == __FILE__
     seed, i = opts[:replay]
     dir = File.join(ROOT, "build", "fuzz", "replay")
     FileUtils.mkdir_p(dir)
-    prog = Fuzz.generate(program_seed.(seed, i), max_depth: opts[:depth], procs: opts[:procs], builtins: opts[:builtins])
+    prog = Fuzz.generate(program_seed.(seed, i), max_depth: opts[:depth], procs: opts[:procs], builtins: opts[:builtins], l1: opts[:l1])
     r, v, src = Fuzz.execute(prog, dir, "case-#{seed}-#{i}")
     puts File.read(src)
     puts "#{v.name} (#{v.category}) #{v.detail}"
@@ -875,11 +892,11 @@ if $PROGRAM_NAME == __FILE__
     exit 0
   end
 
-  dir = File.join(ROOT, "build", "fuzz", "seed-#{opts[:seed]}#{opts[:procs] ? '-procs' : ''}#{opts[:builtins] ? '-builtins' : ''}")
+  dir = File.join(ROOT, "build", "fuzz", "seed-#{opts[:seed]}#{opts[:procs] ? '-procs' : ''}#{opts[:builtins] ? '-builtins' : ''}#{opts[:l1] ? '-l1' : ''}")
   findings_dir = File.join(ROOT, "build", "fuzz", "findings")
   FileUtils.mkdir_p([dir, findings_dir])
   indices = opts[:only] || (0...opts[:count]).to_a
-  progs = indices.map { Fuzz.generate(program_seed.(opts[:seed], _1), max_depth: opts[:depth], procs: opts[:procs], builtins: opts[:builtins]) }
+  progs = indices.map { Fuzz.generate(program_seed.(opts[:seed], _1), max_depth: opts[:depth], procs: opts[:procs], builtins: opts[:builtins], l1: opts[:l1]) }
   results = Fuzz.parallel_map(progs, opts[:jobs]) { |p, k| Fuzz.execute(p, dir, format("case-%04d", indices[k])) }
 
   counts = Hash.new(0)

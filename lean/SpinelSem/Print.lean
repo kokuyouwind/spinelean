@@ -28,6 +28,11 @@ def CasePat.toRuby : CasePat → String
   | .int n => intToRuby n
   | .str s => s!"\"{rubyStrBody s}\""
   | .range lo hi x => s!"{intToRuby lo}{if x then "..." else ".."}{intToRuby hi}"
+  | .sym s => s!":{s}"
+
+/-- 多重代入の左辺（段階38）。 -/
+def MTarget.toRuby : MTarget → String
+  | .var x | .cvar x | .ivar x => x
 
 partial def Expr.toRuby : Expr → String
   | .int n => if n < 0 then s!"({n})" else toString n
@@ -85,6 +90,10 @@ partial def Expr.toRuby : Expr → String
     let els := (bodies.drop arms.length).head?.map (fun e => s!" else {e.toRuby}") |>.getD ""
     s!"(case {sub.toRuby}{String.join whens}{els} end)"
   | .range a b x => s!"({a.toRuby}{if x then "..." else ".."}{b.toRuby})"
+  | .sym s => s!":{s}"
+  | .const x => x
+  | .constSet x e => s!"({x} = {e.toRuby})"
+  | .masgn ts es => s!"({", ".intercalate (ts.map MTarget.toRuby)} = {", ".intercalate (es.map Expr.toRuby)}; nil)"
 where
   /-- 式展開の部分。リテラルはそのまま、それ以外は `#{...}` で囲む。 -/
   interpPart : Expr → String

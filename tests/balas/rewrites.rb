@@ -78,3 +78,21 @@ def safe_div(a, b)
 end
 puts safe_div(10, 2)
 puts safe_div(1, 0)
+
+# 段階38: 多重代入の値を使う → 次の行に返したい値を書く
+def swap(a, b)
+  a, b = b, a
+  [a, b]
+end
+p swap(1, 2)
+
+# 段階38: 式展開を含む Symbol → "...".to_sym
+k = 3
+p "key#{k}".to_sym
+
+# 段階38: 添字への多重代入 → 一時変数で1つずつ
+ys = [1, 2]
+t = ys[0]
+ys[0] = ys[1]
+ys[1] = t
+p ys

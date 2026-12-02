@@ -79,11 +79,12 @@ module SpinelLocate
   module Tracer
     CALL_TAGS = %w[call call_block call_proc yield new send_block send_proc].freeze
 
-    def stmts(nodes)
+    def stmts(nodes, discard: false)
       return super unless @trace
       return { t: "nil" } if nodes.empty?
-      traced = ->(n) { SpinelLocate.seq(SpinelLocate.mark("s #{n.location.start_line}"), expr(n)) }
-      nodes[0..-2].reverse.reduce(traced.(nodes.last)) { |acc, n| { t: "seq", first: traced.(n), second: acc } }
+      # 段階38: 値を使わない位置（discard）の文は stmt で読む（多重代入を読むため）
+      traced = ->(n, d) { SpinelLocate.seq(SpinelLocate.mark("s #{n.location.start_line}"), stmt(n, d)) }
+      nodes[0..-2].reverse.reduce(traced.(nodes.last, discard)) { |acc, n| { t: "seq", first: traced.(n, true), second: acc } }
     end
 
     def top(node)
@@ -111,7 +112,7 @@ module SpinelLocate
       @trace_owner = saved if @trace
     end
 
-    def block(node)
+    def block(node, discard: false)
       h = super
       return h unless @trace
       h.merge(body: SpinelLocate.seq(block_mark(node), h[:body]))

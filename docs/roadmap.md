@@ -14,7 +14,7 @@
 | ライン | 中身 | 状態 |
 | --- | --- | --- |
 | L0 | Integer・Float・ASCII の String・Array・Hash・Range・ブロック・Proc・継承なしのクラス・return・よく使う組み込み（段階0〜36） | 到達 |
-| L1 | Symbol・定数・多重代入・`raise` / `rescue`・継承・Data / Struct・`is_a?`・既定引数・module の include・組み込みクラスを開いてメソッドを足す形 | 次 |
+| L1 | Symbol・定数・多重代入（段階38 で入った）・`raise` / `rescue`・継承・Data / Struct・`is_a?`・既定引数・module の include・組み込みクラスを開いてメソッドを足す形 | 進行中 |
 | L2 | ビット演算・バイナリの String・`bytes` / `pack`・変更できる String | その次 |
 | L3 | 入出力・正規表現・スレッド・メタプログラミング | 意味論に入れない（入れないものは CLAUDE.md と拡張計画のとおり） |
 

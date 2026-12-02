@@ -21,6 +21,7 @@ Proc にとらえられる変数（ヒープのセルに置くローカル変数
 段階11（docs/decisions/2026-12-01-range-until.md）で Integer の Range（`a..b`・`a...b`）と `case` の範囲のパターンを足した
 （`until` は `harness/ast.rb` が `while !c` の形にして読む）。
 段階12（docs/decisions/2026-12-01-return.md）でメソッドからの `return` を足した。
+段階38（docs/decisions/2026-12-02-symbol-const-masgn.md）で Symbol・定数・多重代入を足した。
 
 Ruby の演算子はすべてメソッド呼び出しだが、このサブセットでは組み込みの二項演算として扱う
 （ユーザーが Integer#+ などを再定義することはサブセットに含めない）。
@@ -50,6 +51,16 @@ inductive CasePat where
   | str : String → CasePat
   /-- Integer のリテラルを両端にした範囲 `lo..hi`（`excl = true` なら `lo...hi`）。`pat === v` は `Range#===`（`cover?`）。段階11 -/
   | range : Int → Int → Bool → CasePat
+  /-- Symbol のリテラル `:a`（段階38）。`Symbol#===` は `==` と同じ -/
+  | sym : String → CasePat
+  deriving Repr, DecidableEq, Inhabited
+
+/-- 多重代入 `a, @b = ...` の左辺の1つ（段階38。docs/decisions/2026-12-02-symbol-const-masgn.md）。
+ローカル変数（Proc にとらえられる変数は `cvar`）とインスタンス変数だけ。 -/
+inductive MTarget where
+  | var : String → MTarget
+  | cvar : String → MTarget
+  | ivar : String → MTarget
   deriving Repr, DecidableEq, Inhabited
 
 /-- 式。Ruby では文も式なので、`seq` で並べる。 -/
@@ -154,6 +165,20 @@ inductive Expr where
   値は、引数なしなら nil、1つならその値（同じ参照）、2つ以上なら引数を並べた新しい配列。
   名前を `p` にしないのは、パターンの変数 `p` と取り違えないため -/
   | pOut : List Expr → Expr
+  /-- Symbol のリテラル `:name`（段階38。docs/decisions/2026-12-02-symbol-const-masgn.md）。`harness/ast.rb` は
+  識別子の形の名前（`:a`・`:a?`・`:a!`・`:a=`）だけを読む -/
+  | sym : String → Expr
+  /-- 定数の参照 `X`（段階38）。トップレベルの定数だけ。まだ代入されていなければ NameError -/
+  | const : String → Expr
+  /-- 定数への代入 `X = e`（段階38）。メソッドの本体の外（Ruby はメソッドの中の定数の代入を構文エラーにする）。
+  値は e の値。代入ずみの定数にもう一度代入するのは意味論の対象外（CRuby は警告して書き換える） -/
+  | constSet : String → Expr → Expr
+  /-- 多重代入 `t₁, t₂, ... = e₁, e₂, ...`（段階38）。右辺を左から評価してから、左辺に左から代入する。
+  右辺が1つなら、その値が配列なら要素を、そうでなければその値1つを並べたものを分ける（`to_ary`。BalasRuby のクラスは
+  `to_ary` を定義できない）。左辺が余れば nil、右辺が余れば捨てる。
+  Ruby では多重代入の値は右辺（2つ以上なら新しい配列）だが、ここでは値を nil にし、`harness/ast.rb` は値を使わない位置
+  （文の並びの最後でない文・トップレベルの文・while の本体など）にだけこの形を作る -/
+  | masgn : List MTarget → List Expr → Expr
   deriving Repr, Inhabited
 
 /-- トップレベルで定義するメソッド。 -/

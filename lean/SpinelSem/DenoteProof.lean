@@ -355,6 +355,15 @@ theorem eval_ivarSet (x : String) (e : Expr) :
     eval mode ms (F + 1) (.ivarSet x e) st bk = bindO (eval mode ms F e st bk) (fun v st' => ivarSetO st' x v) := by
   simp only [eval]; rcases eval mode ms F e st bk with ⟨_ | _, _⟩ <;> rfl
 
+theorem eval_constSet (x : String) (e : Expr) :
+    eval mode ms (F + 1) (.constSet x e) st bk = bindO (eval mode ms F e st bk) (fun v st' => constSetO st' x v) := by
+  simp only [eval]; rcases eval mode ms F e st bk with ⟨_ | _, _⟩ <;> rfl
+
+theorem eval_masgn (ts : List MTarget) (args : List Expr) :
+    eval mode ms (F + 1) (.masgn ts args) st bk =
+      bindO (evalArgs mode ms F args st bk) (fun vs st1 => masgnO ts vs st1) := by
+  simp only [eval]; rcases evalArgs mode ms F args st bk with ⟨_ | _, _⟩ <;> rfl
+
 theorem eval_new (cls : String) (args : List Expr) :
     eval mode ms (F + 1) (.new cls args) st bk =
       bindO (evalArgs mode ms F args st bk) (fun vs st1 =>
@@ -1309,7 +1318,7 @@ theorem blockDispatchO_congr {mode : IntMode} {inv inv' : String → List Value 
       · simp [hf]
       · simp only [hf, ite_false] at h ⊢
         exact callBlockO_congr (hi _ _ _) h
-  | int _ | bool _ | nil | str _ | float _ | range _ _ _ => exact blockSendO_congr hb hn h
+  | int _ | bool _ | nil | str _ | float _ | range _ _ _ | sym _ => exact blockSendO_congr hb hn h
 
 theorem blockDispatchO_eventually {mode : IntMode} {inv : String → List Value → St → Outcome Value}
     {I : Nat → String → List Value → St → Outcome Value} {blk : Blk} {BLK : Nat → Blk} {n : Nat}
@@ -1335,7 +1344,7 @@ theorem blockDispatchO_eventually {mode : IntMode} {inv : String → List Value 
       · exact Eventually.of fun _ => by simp only [hf, ite_true]
       · simp only [hf, ite_false] at h ⊢
         exact callBlockO_eventually (hi _ _ _) h
-  | int _ | bool _ | nil | str _ | float _ | range _ _ _ => exact blockSendO_eventually hb h
+  | int _ | bool _ | nil | str _ | float _ | range _ _ _ | sym _ => exact blockSendO_eventually hb h
 
 theorem whileLoop_succ (cond body : RubyM Value) (c : Ctx) (i : Nat) (st : St) :
     whileLoop cond body c (i + 1) st =
@@ -1366,7 +1375,7 @@ theorem eval_succ : ∀ F,
     obtain ⟨ih, iha⟩ := eval_succ F
     refine ⟨fun e st b b' hb h => ?_, fun as st b b' hb h => ?_⟩
     · cases e with
-      | int _ | bool _ | nil | var _ | str _ | self | ivar _ | float _ _ | blockGiven | cvar _ | procLit _ _ _ _ => rfl
+      | int _ | bool _ | nil | var _ | str _ | self | ivar _ | float _ _ | blockGiven | cvar _ | procLit _ _ _ _ | sym _ | const _ => rfl
       | cassign x e =>
         rw [eval_cassign] at h ⊢; rw [eval_cassign]
         exact bindO_congr (ih e st b b' hb) (fun _ _ _ _ => rfl) h
@@ -1473,6 +1482,12 @@ theorem eval_succ : ∀ F,
       | pOut args =>
         rw [eval_pOut] at h ⊢; rw [eval_pOut]
         exact bindO_congr (iha args st b b' hb) (fun _ _ _ _ => rfl) h
+      | masgn ts args =>
+        rw [eval_masgn] at h ⊢; rw [eval_masgn]
+        exact bindO_congr (iha args st b b' hb) (fun _ _ _ _ => rfl) h
+      | constSet x e =>
+        rw [eval_constSet] at h ⊢; rw [eval_constSet]
+        exact bindO_congr (ih e st b b' hb) (fun _ _ _ _ => rfl) h
       | whileLoop c y =>
         rw [eval_while] at h ⊢; rw [eval_while]
         refine bindO_congr (ih c st b b' hb) (fun vc s1 _ hk => ?_) h
@@ -1605,6 +1620,12 @@ theorem denote_callBlock (f : String) (args : List Expr) (ps ls : List String) (
         callBlockO (call (blockName f) vs { c with blk := some (yieldBlkO ps ls (fun s => denote call body c s)) }) st1) := rfl
 theorem denote_ivarSet (x : String) (e : Expr) :
     denote call (.ivarSet x e) c st = bindO (denote call e c st) (fun v st' => ivarSetO st' x v) := rfl
+theorem denote_sym (s : String) : denote call (.sym s) c st = (.ok (.sym s), st) := rfl
+theorem denote_const (x : String) : denote call (.const x) c st = constO st x := rfl
+theorem denote_constSet (x : String) (e : Expr) :
+    denote call (.constSet x e) c st = bindO (denote call e c st) (fun v st' => constSetO st' x v) := rfl
+theorem denote_masgn (ts : List MTarget) (args : List Expr) :
+    denote call (.masgn ts args) c st = bindO (denoteArgs call args c st) (fun vs st1 => masgnO ts vs st1) := rfl
 theorem denote_new (cls : String) (args : List Expr) :
     denote call (.new cls args) c st =
       bindO (denoteArgs call args c st) (fun vs st1 => call (ctorName cls) (.obj cls [] :: vs) c st1) := rfl
@@ -1699,7 +1720,7 @@ theorem denote_of_eval_aux : ∀ F,
       · rfl
     refine ⟨fun e st b bd k j hk hj hb h => ?_, fun as st b bd k j hk hj hb h => ?_, ?_⟩
     · cases e with
-      | int _ | bool _ | nil | var _ | str _ | self | ivar _ | float _ _ | blockGiven | cvar _ | procLit _ _ _ _ => rfl
+      | int _ | bool _ | nil | var _ | str _ | self | ivar _ | float _ _ | blockGiven | cvar _ | procLit _ _ _ _ | sym _ | const _ => rfl
       | cassign x e =>
         rw [eval_cassign] at h ⊢; rw [denote_cassign]
         exact bindO_congr (ih e st b bd k j (by omega) (by omega) hb) (fun _ _ _ _ => rfl) h
@@ -1831,6 +1852,12 @@ theorem denote_of_eval_aux : ∀ F,
       | pOut args =>
         rw [eval_pOut] at h ⊢; rw [denote_pOut]
         exact bindO_congr (iha args st b bd k j (by omega) (by omega) hb) (fun _ _ _ _ => rfl) h
+      | masgn ts args =>
+        rw [eval_masgn] at h ⊢; rw [denote_masgn]
+        exact bindO_congr (iha args st b bd k j (by omega) (by omega) hb) (fun _ _ _ _ => rfl) h
+      | constSet x e =>
+        rw [eval_constSet] at h ⊢; rw [denote_constSet]
+        exact bindO_congr (ih e st b bd k j (by omega) (by omega) hb) (fun _ _ _ _ => rfl) h
       | whileLoop cnd y =>
         rw [denote_while]
         exact hw cnd y st b bd k j j hk hj hj hb h
@@ -1901,6 +1928,8 @@ theorem eval_of_denote_open
   | .blockGiven, _, _, _, _, _ => Eventually.shift (Eventually.of fun _ => rfl)
   | .cvar _, _, _, _, _, _ => Eventually.shift (Eventually.of fun _ => rfl)
   | .procLit _ _ _ _, _, _, _, _, _ => Eventually.shift (Eventually.of fun _ => rfl)
+  | .sym _, _, _, _, _, _ => Eventually.shift (Eventually.of fun _ => rfl)
+  | .const _, _, _, _, _, _ => Eventually.shift (Eventually.of fun _ => rfl)
   | .cassign x e, bd, B, hB, st, h => by
     rw [denote_cassign] at h ⊢
     refine Eventually.shift ?_
@@ -2074,6 +2103,16 @@ theorem eval_of_denote_open
     refine Eventually.shift ?_
     simp only [eval_pOut]
     exact bindO_eventually (eval_of_denote_openArgs hcall args bd _ hB.shift st) (fun _ _ _ _ => Eventually.of fun _ => rfl) h
+  | .masgn ts args, bd, B, hB, st, h => by
+    rw [denote_masgn] at h ⊢
+    refine Eventually.shift ?_
+    simp only [eval_masgn]
+    exact bindO_eventually (eval_of_denote_openArgs hcall args bd _ hB.shift st) (fun _ _ _ _ => Eventually.of fun _ => rfl) h
+  | .constSet x e, bd, B, hB, st, h => by
+    rw [denote_constSet] at h ⊢
+    refine Eventually.shift ?_
+    simp only [eval_constSet]
+    exact bindO_eventually (eval_of_denote_open hcall e bd _ hB.shift st) (fun _ _ _ _ => Eventually.of fun _ => rfl) h
   | .whileLoop cnd y, bd, B, hB, st, h => by
     rw [denote_while] at h ⊢
     exact eval_of_whileLoop (eval_of_denote_open hcall cnd bd) (eval_of_denote_open hcall y bd) j B hB st h

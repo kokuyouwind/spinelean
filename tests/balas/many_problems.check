@@ -1,21 +1,21 @@
 balas: tests/balas/many_problems.rb は BalasRuby の外です（6 か所）
-  4 行目: 定数（`LIMIT = 10` など）はまだありません
-       4 | LIMIT = 10
-         → 値を返すメソッド（`def limit` の本体に `10`）にするか、ローカル変数にしてください
-  15 行目: 多重代入（`a, b = b, a + b`）はまだありません
-      15 |   a, b = 0, 1
-         → 一時変数を使って1つずつ代入してください（`t = a + b`、`a = b`、`b = t`）
-  16 行目: 多重代入（`a, b = b, a + b`）はまだありません
-      16 |   n.times { a, b = b, a + b }
-         → 一時変数を使って1つずつ代入してください（`t = a + b`、`a = b`、`b = t`）
-  22 行目: 組み込みメソッド `shift` は BalasRuby にありません
-      22 | puts xs.shift.even?
+  4 行目: `A::B` の形の定数（`Float::INFINITY` など）はまだありません
+       4 | LIMIT = Float::INFINITY
+         → トップレベルに `LIMIT = 10` のように代入した定数を使ってください
+  17 行目: `*` を使う多重代入（`a, *rest = xs`）はまだありません
+      17 |   first, *rest = [a, b]
+         → `xs[0]` のような添字で1つずつ取り出してください
+  19 行目: 左辺に変数でないもの（`xs[i]`・`obj.x`・`(a, b)`）を書く多重代入はまだありません
+      19 |   xs[0], xs[1] = xs[1], xs[0]
+         → 一時変数を使って1つずつ代入してください（`t = xs[i]`、`xs[i] = xs[j]`、`xs[j] = t`）
+  25 行目: 組み込みメソッド `shift` は BalasRuby にありません
+      25 | puts xs.shift.even?
          → 先頭から取り出すのはまだありません。添字を進める変数と `xs[i]` で書けます
-  23 行目: ブロックつきの `step` は BalasRuby にありません
-      23 | 1.step(9, 3) { |i| puts i }
+  26 行目: ブロックつきの `step` は BalasRuby にありません
+      26 | 1.step(9, 3) { |i| puts i }
          → `while` で書けます
-  24 行目: ブロックつきの `each_with_object` は BalasRuby にありません
-      24 | [1, 2].each_with_object([]) { |x, acc| print x }
+  27 行目: ブロックつきの `each_with_object` は BalasRuby にありません
+      27 | [1, 2].each_with_object([]) { |x, acc| print x }
          → `each` と外のローカル変数で書けます
   BalasRuby で書けるものと書き換え方は docs/balas-getting-started.md（入門）と「Ruby の文法と Lean での意味」の対応表を見てください
 exit=1

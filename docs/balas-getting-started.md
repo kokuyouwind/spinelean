@@ -20,13 +20,13 @@ bin/balas add   my.rb MyProg --by-spec         # 計算が重いとき。主張�
 ```
 $ bin/balas check tests/balas/many_problems.rb
 balas: tests/balas/many_problems.rb は BalasRuby の外です（6 か所）
-  3 行目: 定数（`LIMIT = 10` など）はまだありません
-       3 | LIMIT = 10
-         → 値を返すメソッド（`def limit` の本体に `10`）にするか、ローカル変数にしてください
+  4 行目: `A::B` の形の定数（`Float::INFINITY` など）はまだありません
+       4 | LIMIT = Float::INFINITY
+         → トップレベルに `LIMIT = 10` のように代入した定数を使ってください
   ...
-  22 行目: ブロックつきの `each_char` は BalasRuby にありません
-      22 | "abc".each_char { |c| puts c }
-         → `s.chars.each { |ch| ... }` で書けます
+  27 行目: ブロックつきの `each_with_object` は BalasRuby にありません
+      27 | [1, 2].each_with_object([]) { |x, acc| print x }
+         → `each` と外のローカル変数で書けます
 ```
 
 1つの文の中に読めないところが2つあれば、先に見つかった1つだけを出す。直して `check` をもう一度流す。
@@ -35,8 +35,10 @@ balas: tests/balas/many_problems.rb は BalasRuby の外です（6 か所）
 
 細かい対応は「Ruby の文法と Lean での意味」の対応表（Artifact）と `docs/decisions/` を見る。
 
-- **値**: Integer（CRuby は多倍長、Spinel は int64）、Float、String（ASCII）、`true` / `false` / `nil`、Array、Hash、Range（`a..b`・`a...b`）
-- **式と文**: ローカル変数、複合代入（`+=` など、`||=`）、`if` / `unless` / `elsif` / 三項演算子 / 修飾子の `if`・`unless`、`case/when`（値と範囲）、
+- **値**: Integer（CRuby は多倍長、Spinel は int64）、Float、String（ASCII）、Symbol（`:name` の形。段階38）、`true` / `false` / `nil`、Array、Hash（キーは Integer・String・Symbol）、Range（`a..b`・`a...b`）
+- **式と文**: ローカル変数、トップレベルの定数（`LIMIT = 10` を1回だけ代入し、メソッドの中からも読める。段階38）、
+  多重代入（`a, b = b, a + b`・`a, b = xs`。左辺はローカル変数・インスタンス変数・クラス変数で、値を使わない位置だけ。段階38）、
+  複合代入（`+=` など、`||=`）、`if` / `unless` / `elsif` / 三項演算子 / 修飾子の `if`・`unless`、`case/when`（値と範囲）、
   `while` / `until` / `begin ... end while`、`&&` / `||` / `!`、式展開 `"#{x}"`
 - **メソッド**: トップレベルの `def`（必須の引数と `&blk`）、再帰、`return`、`yield` / `block_given?`
 - **クラス**: `class C`（継承なし）、`initialize`、インスタンス変数、`attr_reader` / `attr_writer` / `attr_accessor`
@@ -51,6 +53,7 @@ balas: tests/balas/many_problems.rb は BalasRuby の外です（6 か所）
     `+`・`*`・`==`・`!=`（大小の比較・`<<` はまだない）
   - Integer・Float: 四則と比較、`to_s`・`to_f`・`to_i`・`floor`・`ceil`・`round`・`truncate`（Float は桁数つきも）、
     Integer の `even?`・`odd?`・`zero?`・`abs`・`chr`（印字できる ASCII と `\n` などの名前のある制御文字）
+  - Symbol: `==`・`!=`・`to_s`・`to_sym`・`inspect`・`length`・`size`（String の `to_sym` も）、`case/when` の `when :a`
   - Range: `include?`・`member?`・`cover?`・`===`・`first`・`last`・`sum`・`count`・`min`・`max`
 - **出力**: `puts` と `p`
 
@@ -69,8 +72,11 @@ balas: tests/balas/many_problems.rb は BalasRuby の外です（6 か所）
 | `xs.index(v)` | `each_with_index` で探す |
 | `format("%d", x)` | `"#{x}"` |
 | `loop do ... end` | `while true` と `break` |
-| `LIMIT = 10` | `def limit` の本体に `10` |
-| `a, b = b, a + b` | `t = a + b`、`a = b`、`b = t` |
+| `Float::INFINITY` などの `A::B` | トップレベルに代入した定数（`LIMIT = 10`） |
+| `x = (a, b = b, a)`（多重代入の値を使う） | 多重代入を1つの文にして、次の文で使う |
+| `first, *rest = xs` | `xs[0]` のような添字で1つずつ取り出す |
+| `xs[i], xs[j] = xs[j], xs[i]` | `t = xs[i]`、`xs[i] = xs[j]`、`xs[j] = t` |
+| `:"key#{k}"` | `"key#{k}".to_sym` |
 | `rescue ZeroDivisionError` | 先に `if b == 0` で調べる |
 | クラスの `def to_s` | 別の名前（`describe` など）。`to_s`・`inspect`・`hash` などは Ruby が暗黙に呼ぶので定義できない |
 
@@ -89,9 +95,12 @@ String の `split`・`upcase`・`downcase`・`reverse`・`chars`・`ord`・`incl
 （Range の `each_slice` と `each_with_object` はまだないので、配列に集めてから分け、外の変数に集める）。書き換えを含めて通るのは 15 本、
 機能を足さないと書けないのは 2 本（`format`・`Struct`）。
 
+段階38 で Symbol・定数・多重代入を足し、そのまま通るのが 7 本になった（`symbols.rb`・`multi_assign.rb`・`matrix.rb` が新しく通る）。
+
 書き換えでは済まないもの、済むがよく使うもの:
 
-- Symbol、定数、多重代入（書き換えはできるが、よく使う）
+- 段階38 で Symbol・定数・多重代入が入った。まだないのは、`A::B` の形の定数・定数の再代入・`*` を使う多重代入・
+  左辺が変数でない多重代入（`xs[i]`・`obj.x`・入れ子）・多重代入の値を使う形・識別子でない Symbol（`:"a b"`・`:+`）・Symbol の大小の比較
 - クラスの継承、`Struct`
 - 例外（`raise`・`rescue`）
 - `format`・`print`、`step` / `each_with_object`・Range の `each_slice` などのブロックつきのメソッド

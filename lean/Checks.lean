@@ -41,6 +41,7 @@ import SpinelSem.Specs.IntBase
 import SpinelSem.WhileBreakLemmas
 import SpinelSem.Specs.IntTimes
 import SpinelSem.Specs.DateJd
+import SpinelSem.Specs.LightFib
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -1093,3 +1094,24 @@ import SpinelSem.Specs.DateJd
 #print axioms SpinelSem.Specs.DateJd.valid_civil_rb
 #print axioms SpinelSem.Specs.DateJd.callsProgram_correct_heap
 #print axioms SpinelSem.Specs.DateJd.jd_roundtrip_rb
+#print axioms SpinelSem.Specs.LightFib.program_output
+#print axioms SpinelSem.symLit_run
+#print axioms SpinelSem.evalBinOp_eq_sym
+#print axioms SpinelSem.evalBinOp_ne_sym
+#print axioms SpinelSem.patsMatch_sym_sym
+#print axioms SpinelSem.constM_run
+#print axioms SpinelSem.constSetM_run
+#print axioms SpinelSem.constGet_append_of_some
+#print axioms SpinelSem.constGet_append_const
+#print axioms SpinelSem.masgnLoop_vars
+#print axioms SpinelSem.masgnM_vars
+#print axioms SpinelSem.masgnM_var2
+#print axioms SpinelSem.masgnM_vars_arr
+#print axioms SpinelSem.eval_constSet
+#print axioms SpinelSem.eval_masgn
+#print axioms SpinelSem.Specs.LightFib.next_light_call
+#print axioms SpinelSem.Specs.LightFib.fits_of_le_nonneg
+#print axioms SpinelSem.Specs.LightFib.cycle_call
+#print axioms SpinelSem.Specs.LightFib.cycle_three
+#print axioms SpinelSem.Specs.LightFib.fib_pair_call
+#print axioms SpinelSem.Specs.LightFib.fib_pair_cruby

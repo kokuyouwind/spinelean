@@ -166,13 +166,22 @@ module Fuzz
   #   [:sbin, op, a, b]                        … `(a + b)`（String どうし）・`(a * n)`（n は Integer）（段階35）
   #   [:msend, ty, recv, name, [args]]         … `(recv).name`・`(recv).name(args)`・`(recv << arg)`。ty は値の型（段階35）
   #   [:bloop, recv, name, [args], x, [文...]]   … 文 `(recv).name(args) do |x| ... end`（upto・downto・each_char・each_slice。段階35）
+  #   [:sym, name] [:const, name]              … Symbol のリテラル `:name`・定数 `NAME`（段階38）
+  #   [:symcase, e, [[[名前...], e]...], e]     … `(case e when :a, :b then e ... else e end)`（段階38）
+  #   [:shlit, [[名前, e]...]]                  … Symbol をキーにした Hash `{a: (e), ...}`（段階38）
+  #   [:sfetch, h, e, d]                       … `h.fetch(e, (d))`（段階38）
+  #   [:const_set, name, e]                    … 文 `NAME = e`（段階38）
+  #   [:masgn, [名前...], [e...]]               … 文 `a, b = e1, e2`（段階38）
   # メソッド: { name:, params: [..], ret: :int|:bool, rec:, body: [文..., 式], blk: true（`&b` を受け取る。段階13） }
   # クラス: { name: "K", methods: [{ name:, params: ["p0"], ret: :int, rec: false, body: [文..., 式] }] }
   # プログラム: { methods: [...], klass: クラス or nil, stmts: [...] }
 
   class Gen
-    def initialize(rng, max_depth: 3, proc_rng: nil, procs: nil, ext_rng: nil, builtin_rng: nil, builtins: nil)
+    def initialize(rng, max_depth: 3, proc_rng: nil, procs: nil, ext_rng: nil, builtin_rng: nil, builtins: nil, l1_rng: nil, l1: nil)
       @rng = rng
+      # 段階38: Symbol・定数・多重代入の文を足すかどうかと中身を決める乱数（nil なら足さない。`--l1` で全部のプログラムに足す）
+      @l1_rng = l1_rng
+      @l1_on = l1.nil? ? (l1_rng ? l1_rng.rand < 0.35 : false) : l1
       # 段階35: 段階34 の組み込みメソッドの文を足すかどうかと中身を決める乱数（nil なら足さない）
       @builtin_rng = builtin_rng
       @builtins_on = builtins.nil? ? (builtin_rng ? builtin_rng.rand < 0.35 : false) : builtins
@@ -206,7 +215,67 @@ module Fuzz
       extend_stage17(scope, callable, stmts) if @ext_rng
       extend_stage18(scope, callable, stmts) if @ext_rng
       extend_stage35(scope, callable, stmts) if @builtins_on
+      extend_stage38(methods, callable, scope, stmts) if @l1_on
       { methods:, klass:, stmts: }
+    end
+
+    # 段階38（docs/decisions/2026-12-02-symbol-const-masgn.md）: 定数（メソッドの中からの参照と、代入より前の参照の NameError）・
+    # Symbol（変数・==・case・Symbol をキーにした Hash）・多重代入（右辺が複数・入れ替え・配列の分解・繰り返しの中）
+    SYMS = %w[a b c ok ng x? y!].freeze
+
+    def extend_stage38(methods, callable, scope, stmts)
+      r = @l1_rng
+      ctx = { methods: callable, scope: }
+      e = -> { expr(:int, @max_depth - 1, ctx) }
+      sym = -> { [:sym, SYMS[r.rand(SYMS.size)]] }
+      c = fresh("LIM")
+      cm = nil
+      if r.rand < 0.4
+        cm = "cm#{methods.size}"
+        methods << { name: cm, params: ["p0"], ret: :int, rec: false, body: [[:bin, "+", [:var, "p0"], [:const, c]]] }
+        # 代入より前に呼ぶと NameError（CRuby と Spinel で同じ）
+        stmts << [:puts, [:call, cm, [e.call]]] if r.rand < 0.15
+      end
+      stmts << [:const_set, c, e.call]
+      stmts << [:puts, [:bin, "-", [:const, c], e.call]]
+      stmts << [:puts, [:call, cm, [e.call]]] if cm
+      sv = fresh("sy")
+      stmts << [:assign, sv, [:if, expr(:bool, @max_depth - 1, ctx), sym.call, sym.call]]
+      r.rand(1..3).times do
+        stmts <<
+          case r.rand(5)
+          when 0 then [:puts, [:var, sv]]
+          when 1 then [:p, [:var, sv]]
+          when 2 then [:puts, [:bin, r.rand < 0.5 ? "==" : "!=", [:var, sv], sym.call]]
+          when 3
+            # 同じパターンや同じキーを2回書くと CRuby が stderr に警告を出し、例外のクラスの読み取りとずれるので、重ならないように選ぶ
+            pats = SYMS.sample(r.rand(1..4), random: r)
+            arms = pats.size >= 2 && r.rand < 0.5 ? [[pats[0..0], e.call], [pats[1..], e.call]] : [[pats, e.call]]
+            [:puts, [:symcase, [:var, sv], arms, e.call]]
+          else
+            h = fresh("hs")
+            stmts << [:assign, h, [:shlit, SYMS.sample(r.rand(1..3), random: r).map { [_1, e.call] }]]
+            stmts << [:p, [:var, h]] if r.rand < 0.3
+            [:puts, [:sfetch, h, [:var, sv], e.call]]
+          end
+      end
+      x = fresh("mx")
+      y = fresh("my")
+      if r.rand < 0.5
+        stmts << [:masgn, [x, y], [e.call, e.call]]
+      else
+        z = fresh("mz")
+        stmts << [:masgn, [x, y, z], [[:arr, Array.new(r.rand(2..4)) { e.call }]]]
+        stmts << [:p, [:var, z]]
+      end
+      stmts << [:masgn, [x, y], [[:var, y], [:var, x]]] if r.rand < 0.5
+      if r.rand < 0.4
+        v = fresh("mv")
+        stmts << [:times, e.call, v, [[:masgn, [x, y], [[:var, y], [:bin, "-", [:var, x], [:var, y]]]]]]
+      end
+      stmts << [:puts, [:bin, "-", [:var, x], [:var, y]]]
+      scope[x] = :int
+      scope[y] = :int
     end
 
     # 段階35: 段階34 の組み込みメソッド（Integer・Array・String）を使う文
@@ -915,6 +984,14 @@ module Fuzz
       end
     when :hfetch then "#{e[1]}.fetch(((#{render_expr(e[2])}) % 5), (#{render_expr(e[3])}))"
     when :hsize then "#{e[1]}.size"
+    # 段階38
+    when :sym then ":#{e[1]}"
+    when :const then e[1]
+    when :symcase
+      whens = e[2].map { |ps, b| "when #{ps.map { ":#{_1}" }.join(', ')} then #{render_expr(b)}" }.join(" ")
+      "(case #{render_expr(e[1])} #{whens} else #{render_expr(e[3])} end)"
+    when :shlit then "{#{e[1].map { |k, v| "#{k}: (#{render_expr(v)})" }.join(', ')}}"
+    when :sfetch then "#{e[1]}.fetch(#{render_expr(e[2])}, (#{render_expr(e[3])}))"
     # 段階35
     when :str then e[1].inspect
     when :sbin then "(#{render_expr(e[2])} #{e[1]} #{render_expr(e[3])})"
@@ -963,6 +1040,8 @@ module Fuzz
       "#{indent}begin\n#{body}\n#{indent}end #{s[2] ? "until (#{s[1]} <= 0)" : "while (#{s[1]} > 0)"}"
     when :hset then "#{indent}#{s[1]}[((#{render_expr(s[2])}) % 5)] = (#{render_expr(s[3])})"
     when :hdel then "#{indent}#{s[1]}.delete(((#{render_expr(s[2])}) % 5))"
+    when :const_set then "#{indent}#{s[1]} = #{render_expr(s[2])}"
+    when :masgn then "#{indent}#{s[1].join(', ')} = #{s[2].map { render_expr(_1) }.join(', ')}"
     when :heach
       body = s[4].map { render_stmt(_1, "#{indent}  ") }.join("\n")
       "#{indent}#{s[1]}.each do |#{s[2]}, #{s[3]}|\n#{body}\n#{indent}end"
@@ -992,8 +1071,9 @@ module Fuzz
     (defs + [prog[:stmts].map { render_stmt(_1) }.join("\n") + "\n"]).join("\n")
   end
 
-  def generate(seed, max_depth: 3, procs: nil, builtins: nil)
+  def generate(seed, max_depth: 3, procs: nil, builtins: nil, l1: nil)
     Gen.new(Random.new(seed), max_depth:, proc_rng: Random.new(seed ^ 0x5eed_13), procs:,
-            ext_rng: Random.new(seed ^ 0x5eed_14), builtin_rng: Random.new(seed ^ 0x5eed_35), builtins:).program
+            ext_rng: Random.new(seed ^ 0x5eed_14), builtin_rng: Random.new(seed ^ 0x5eed_35), builtins:,
+            l1_rng: Random.new(seed ^ 0x5eed_38), l1:).program
   end
 end
