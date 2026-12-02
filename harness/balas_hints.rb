@@ -24,9 +24,13 @@ module BalasHints
     "step" => "ブロックつきの `step`（`(a..b).step(s) { |i| ... }`・`a.step(b, s) { |i| ... }`。段階47 から Float も）が使えます",
     "index" => "`find_index(x)`・`find_index { |x| ... }` で探せます",
     "nil?" => "`x == nil` で書けます",
-    # 段階48: Enumerator を返すので、すぐに to_a をつけた形だけを読む
-    "chunk_while" => "`xs.chunk_while { |a, b| ... }.to_a` のように、すぐに `.to_a` をつけて配列にしてください（Enumerator はまだありません）",
-    "slice_when" => "`xs.slice_when { |a, b| ... }.to_a` のように、すぐに `.to_a` をつけて配列にしてください（Enumerator はまだありません）"
+    # 段階48: Enumerator を返すので、すぐに to_a をつけた形だけを読む（段階50 で chunk も。ブロックを覚えた Enumerator はまだない）
+    "chunk_while" => "`xs.chunk_while { |a, b| ... }.to_a` のように、すぐに `.to_a` をつけて配列にしてください（ブロックを覚える Enumerator はまだありません。続けて `.map { ... }` などは `.to_a` のあとに書けます）",
+    "slice_when" => "`xs.slice_when { |a, b| ... }.to_a` のように、すぐに `.to_a` をつけて配列にしてください（ブロックを覚える Enumerator はまだありません。続けて `.map { ... }` などは `.to_a` のあとに書けます）",
+    "chunk" => "`xs.chunk { |x| ... }.to_a` のように、すぐに `.to_a` をつけて配列にしてください（ブロックを覚える Enumerator はまだありません。続けて `.each { |k, ys| ... }` などは `.to_a` のあとに書けます）",
+    # 段階50: Enumerator の外部イテレータとしての使い方
+    "next" => "Enumerator の `next`（外部イテレータ）はまだありません。`each`・`each_with_index`・`with_index` などのブロックで書けます",
+    "with_object" => "`each_with_object(memo) { |x, memo| ... }` で書けます"
   }.freeze
 
   # Kernel のメソッド（レシーバなし）ごとの案
@@ -61,8 +65,11 @@ module BalasHints
       m = $1
       ["ブロックつきの `#{m}`#{$2 ? '（引数つき）' : ''} は BalasRuby にありません",
        SEND_HINTS[m] || "ブロックつきで書ける組み込みメソッドは #{BLOCK_LIST} と、Array・Range・Hash の Enumerable のメソッド #{ENUM_LIST} です"]
+    when /\AEnumerator\.new\z/
+      ["`Enumerator.new { |y| ... }` は BalasRuby にありません（Enumerator は、ブロックが要る組み込みのメソッドをブロックなしで呼んで作れます）",
+       "`xs.each_slice(2)`・`xs.each_with_index`・`n.times` などで作り、`map`・`to_a`・`with_index` などにつなげてください"]
     when /\Abreak in a chunk_while or slice_when block\z/
-      ["`chunk_while`・`slice_when` のブロックの `break` はまだありません（CRuby では LocalJumpError、Spinel はコンパイルを断ります）",
+      ["`chunk_while`・`slice_when`・`chunk` のブロックの `break` はまだありません（CRuby では LocalJumpError、Spinel はコンパイルを断ります）",
        "区切るかどうかの真偽だけを返してください。途中で止めたいときは、先に `take(n)` などで配列を短くしてから区切れます"]
     when /\Ablock on (\S+) without a receiver\z/
       ["`#{$1}` はこのファイルで定義したメソッドではないので、ブロックを渡せません", nil]

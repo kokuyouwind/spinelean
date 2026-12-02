@@ -1,7 +1,7 @@
 # reports/ — Spinel への報告候補の一覧（段階37 で整理）
 
 ここにあるのは matz/spinel への報告の**下書きだけ**です。未提出で、自動で issue や PR は立てません。提出はユーザーが判断します。
-対象は Spinel 2026.10.25 (2814693f6)、比較の基準は CRuby 4.0.4。50件の下書きを、原因が同じとみられるものにまとめ、優先度をつけました。
+対象は Spinel 2026.10.25 (2814693f6)、比較の基準は CRuby 4.0.4。53件の下書きを、原因が同じとみられるものにまとめ、優先度をつけました。
 `make check` の `reports-check`（`harness/check_reports.rb`）が、`reports/*.md` がこの一覧に1つずつ載っていることを検査します。
 
 ## 優先度の付け方
@@ -13,7 +13,7 @@
 
 ## 提出のまとめ方（案）
 
-同じ原因とみられるものは issue 1本にして、再現コードを並べるのがよさそうです。下の「束」が1本の issue の単位で、50件が17本になります。
+同じ原因とみられるものは issue 1本にして、再現コードを並べるのがよさそうです。下の「束」が1本の issue の単位で、53件が18本になります。
 
 | 束 | 優先度 | 題の案 | 含む下書き | 一緒にする理由 |
 |---|---|---|---|---|
@@ -34,6 +34,7 @@
 | T15 | B | ユーザーのクラスの Enumerable の打ち切り | enumerable-each-not-stopped, enum-slice-break-value, enum-to-h-message | 段階44 で見つけた。include Enumerable したクラスで、map・select・inject の break、引数なしの any?・all?・none? の打ち切り、min・sum の例外が each を最後まで回してから効く。each に副作用がなければ結果は同じ。段階45 で、each_slice・each_cons の break の値が捨てられることと、to_h のメッセージの違いを足した。段階46 で、to_h のメッセージの違いが組み込みの Range にもあることを確かめた |
 | T16 | A | 組み込みのコレクションの Enumerable のブロックの値つき break | enum-break-value-refused | 段階46 で見つけた。inject(init)・find_index・any? のブロックの `break v` をコンパイルで断り、いつも break する sort_by は NoMethodError になる |
 | T17 | S | chunk_while・slice_when のブロックの扱い | chunk-while-next-value, slice-when-one-param | 段階48 で見つけた。条件つきの `next v` の値が使われず、エラーなしに違う区切りになる（S）。引数1つのブロックは実行時の NoMethodError（こちらは C 相当なので本文で分ける） |
+| T18 | S | chunk の特別なキーと Enumerator・NaN の端の違い | chunk-special-keys, enumerator-map-each-with-index, array-min-nan | 段階50 で見つけた。chunk のブロックの nil・:_separator・:_alone をふつうのキーにしてエラーなしに違う区切りになる（S）。map の Enumerator の each_with_index の NoMethodError と、NaN を含む Float の配列の min・max は C 相当なので本文で分ける |
 
 おすすめの提出順: T1 → T4 → T3（poly-receiver）→ T7 → T2 → T5 → T6 → T11 → 残り。
 T1 は再現が3行で、`n.times { n -= 1 }` のような書き方は実際のコードにもありうる。T4 は件数が多いので、1本にまとめると直す側にも原因が見えやすい。
@@ -95,6 +96,9 @@ T1 は再現が3行で、`n.times { n -= 1 }` のような書き方は実際の�
 | 2026-12-02-enum-zip-noarg-yields-array | T12 | C | 引数なしの Enumerable#zip が要素でなく1要素の配列を渡す | spinel_bug_enum_zip_noarg | なし |
 | 2026-12-03-chunk-while-next-value | T17 | S | chunk_while・slice_when のブロックの条件つきの `next v` の値が使われない | spinel_bug_chunk_while_next | なし |
 | 2026-12-03-slice-when-one-param | T17 | C | 引数1つのブロックの slice_when・chunk_while が NoMethodError | spinel_bug_slice_when_one_param | なし |
+| 2026-12-03-chunk-special-keys | T18 | S | chunk のブロックの nil・:_separator・:_alone・_ で始まる Symbol をふつうのキーにする | spinel_bug_chunk_keys, spinel_bug_chunk_reserved_key | なし |
+| 2026-12-03-enumerator-map-each-with-index | T18 | C | `ary.map.each_with_index { ... }` が NoMethodError | なし | なし |
+| 2026-12-03-array-min-nan | T18 | C | NaN を含む Float の配列の min・max が ArgumentError にならない | なし | なし |
 
 ## 整理の方針と注意
 

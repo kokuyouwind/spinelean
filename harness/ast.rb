@@ -26,7 +26,10 @@ module SpinelAst
              empty? key? has_key? fetch delete keys values sum count min max sort inspect
              << join reverse even? odd? zero? abs chr ord upcase downcase split chars to_sym message <=>].freeze
   # 段階48: `to_a` をつけた形だけを読む Enumerator のメソッド
-  SLICE_WHEN = %w[chunk_while slice_when].freeze
+  SLICE_WHEN = %w[chunk_while slice_when chunk].freeze
+  # 段階50（docs/decisions/2026-12-03-enumerator-chunk.md）: ブロックなしで呼ぶと Enumerator を返す組み込みのメソッドのうち、
+  # ほかの一覧にないもの。`with_index` は Enumerator のメソッド
+  ENUMERATOR_SENDS = %w[each times upto downto each_char with_index].freeze
   # 段階43（docs/decisions/2026-12-02-module-comparable.md）: Comparable が定義する比較の演算子と、レシーバつきで呼ぶメソッド
   CMP_OPS = %w[< <= > >= == !=].freeze
   COMPARABLE_METHODS = %w[between? clamp].freeze
@@ -44,11 +47,11 @@ module SpinelAst
   # select filter reject sum は段階18、count inject reduce は段階19、each_with_index は段階20、
   # upto downto each_char each_slice は段階35）
   BLOCK_SENDS = %w[each map times each_pair select filter reject sum count inject reduce each_with_index
-                   upto downto each_char each_slice each_with_object step].freeze
+                   upto downto each_char each_slice each_with_object step with_index].freeze
   # 引数をとるブロックつきの組み込みメソッド（`sum(init) { ... }`。段階18。`inject(init) { ... }` は段階19。
   # `upto(m)`・`downto(m)`・`each_slice(k)` は段階35）
   # `each_with_object(memo)`・`step(s)`・`step(m, s)` は段階45（docs/decisions/2026-12-02-enum-more.md）
-  BLOCK_SENDS_WITH_ARGS = %w[sum inject reduce upto downto each_slice each_with_object step].freeze
+  BLOCK_SENDS_WITH_ARGS = %w[sum inject reduce upto downto each_slice each_with_object step with_index].freeze
   # ブロックの値を使わない組み込みメソッド（段階38）
   BLOCK_VALUE_UNUSED = %w[each times each_pair each_with_index upto downto each_char each_slice each_with_object step].freeze
   # ブロックなしでは読まない Kernel のメソッド。proc / lambda は段階8（docs/decisions/2026-11-30-proc.md）で、
@@ -62,7 +65,7 @@ module SpinelAst
   EXC_CLASSES = %w[Exception StandardError RuntimeError FrozenError ArgumentError TypeError ZeroDivisionError NameError
                    NoMethodError IndexError KeyError StopIteration RangeError FloatDomainError LocalJumpError].freeze
   IS_A_CLASSES = %w[Integer Float String Symbol Array Hash Range Proc NilClass TrueClass FalseClass
-                    Numeric Comparable Enumerable Object Kernel BasicObject Struct Data].freeze
+                    Numeric Comparable Enumerable Object Kernel BasicObject Struct Data Enumerator].freeze
   # 段階41: Struct のメンバーの名前（Ruby の識別子。? ! = で終わる名前と、Struct や Object がすでに持つ名前は入れない）
   STRUCT_MEMBER = /\A[a-z_][A-Za-z0-9_]*\z/
   STRUCT_RESERVED = %w[initialize to_a to_s inspect to_h members values size length each select filter dig hash eql?
@@ -1444,6 +1447,9 @@ module SpinelAst
     end
     # `&blk` を受け取るメソッドへのブロック、`&p` で渡す Proc（段階8）
     return proc_call(node) if node.block.is_a?(Prism::BlockArgumentNode) || @blk_methods.include?(name)
+    if class_receiver?(node.receiver) && node.receiver.name == :Enumerator && name == "new"
+      raise Unsupported, "Enumerator.new (#{loc(node)})"
+    end
     raise Unsupported, "block on a constant (#{loc(node)})" if class_receiver?(node.receiver)
     recv =
       if node.receiver
@@ -1617,6 +1623,8 @@ module SpinelAst
         raise Unsupported, "Data.define outside a top-level constant or a class definition (#{loc(node)})"
       end
       raise Unsupported, "constant method #{node.receiver.name}.#{name} (#{loc(node)})" unless name == "new"
+      # 段階50: 意味論の Enumerator は組み込みのメソッドがブロックなしで作るものだけ（`Enumerator.new { |y| ... }` は読まない）
+      raise Unsupported, "Enumerator.new (#{loc(node)})" if node.receiver.name == :Enumerator
       raise Unsupported, "Struct.new outside a top-level constant or a class definition (#{loc(node)})" if node.receiver.name == :Struct
       raise Unsupported, "#{node.receiver.name}.new on a module (#{loc(node)})" if @module_defs.key?(node.receiver.name.to_s)
       # `Hash.new`・`Hash.new(d)`（段階17）。既定値 d の後にキーと値はない。ブロックつきは上で読まない
@@ -1643,7 +1651,8 @@ module SpinelAst
       { t: @comparable && CMP_OPS.include?(name) ? "op_call" : "binop", op: name, lhs: recv, rhs: args[0] }
     elsif name == "-@" && args.empty?
       { t: "neg", arg: recv }
-    elsif SENDS.include?(name) || @class_methods.include?(name) || BUILTIN_ENUM_SENDS.include?(name)
+    elsif SENDS.include?(name) || @class_methods.include?(name) || BUILTIN_ENUM_SENDS.include?(name) ||
+          ENUMERATOR_SENDS.include?(name)
       { t: "send", recv: recv, name: name, args: args }
     else
       raise Unsupported, "method call #{name} with receiver (#{loc(node)})"

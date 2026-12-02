@@ -82,6 +82,7 @@
 │   ├── SpinelSem/BlockSplatLemmas.lean  # 段階48: 配列を分解して受け取る組み込みのブロック（blockO_splat）と String の配列の min・max・sort の補題
 │   ├── SpinelSem/FormatOps.lean     # 段階49: format の書式の読み方と並べ方（%f は CRuby の BSD__dtoa のモード3の近道を Float.Model で写す）
 │   ├── SpinelSem/FormatLemmas.lean  # 段階49: print（改行なしで書く）と format・String#% の仕様の証明の補題（stdout は書き出した文字列の列）
+│   ├── SpinelSem/NumMixLemmas.lean  # 段階50: Integer と Float の混ざった配列の min・max・sort と、途中で止まる組み込みの Array#each（each_arr_stops）の補題
 │   ├── SpinelSem/WhileBreakLemmas.lean  # 実証「to_s と to_i の往復」: break で抜ける while の不変条件の補題
 │   ├── SpinelSem/BlockRunLemmas.lean    # 実証「Integer#times の裏づけ」: ブロックの本体がよく振る舞うこと（BlockRunOk）とその範囲（tame）
 │   ├── SpinelSem/SpecSupport.lean   # 段階22: bin/balas が作る全体の出力の定理の補題（program_output_of_run。段階28・30 で文ごとの仕様 TopStep・TopCall・TopCallBlock、段階31 で入れ子の呼び出しの TopArgs・topStep_of_*）

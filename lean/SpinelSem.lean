@@ -43,3 +43,4 @@ import SpinelSem.EnumMoreLemmas
 import SpinelSem.BuiltinEnumLemmas
 import SpinelSem.FloatStepLemmas
 import SpinelSem.BlockSplatLemmas
+import SpinelSem.NumMixLemmas
