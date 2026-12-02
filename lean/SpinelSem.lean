@@ -38,3 +38,4 @@ import SpinelSem.DataLemmas
 import SpinelSem.ComparableLemmas
 import SpinelSem.EnumerableLemmas
 import SpinelSem.EnumMoreLemmas
+import SpinelSem.BuiltinEnumLemmas

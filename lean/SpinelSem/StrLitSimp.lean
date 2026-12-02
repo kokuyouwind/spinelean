@@ -39,4 +39,18 @@ simproc [simp, rubym] reduceIsBuiltinMethod (isBuiltinMethod _ _) := fun e => do
   let h ← mkDecideProof p
   return .done { expr := toExpr r, proof? := some h }
 
+/-- `enumFallback "Array" "size" false` のように、引数がリテラルの `enumFallback` を `true` か `false` に書き換える（段階46）。
+`dispatch_array`・`sendBlock_array` などの前提（呼び出しが組み込みのメソッドか、Enumerable の本体か）を `simp` が自分で示せるようにする。
+証明の項は `decide` の形（カーネルが計算する）。 -/
+simproc [simp, rubym] reduceEnumFallback (enumFallback _ _ _) := fun e => do
+  let_expr enumFallback a b c := e | return .continue
+  let .lit (.strVal x) := a.consumeMData | return .continue
+  let .lit (.strVal y) := b.consumeMData | return .continue
+  let some bb := (c.consumeMData.isConstOf ``true, c.consumeMData.isConstOf ``false) |>
+    (fun (t, f) => if t then some true else if f then some false else none) | return .continue
+  let r := enumFallback x y bb
+  let p ← mkEq e (toExpr r)
+  let h ← mkDecideProof p
+  return .done { expr := toExpr r, proof? := some h }
+
 end SpinelSem

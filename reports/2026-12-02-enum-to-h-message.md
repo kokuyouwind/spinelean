@@ -38,3 +38,7 @@ end
 The exception classes match. CRuby's `Enumerable#to_h` goes through `rb_hash_set_pair`, which does not print the
 index and writes `nil` / `true` / `false` by name (`rb_builtin_class_name`). Spinel uses the wording of `Array#to_h`
 (which does have `at 0`). Low priority: only the message differs.
+
+> 段階46（2026-12-02）の追記: 組み込みの Range の `to_h`（ブロックつき）でも同じメッセージの違いが出る
+> （`(1..3).to_h { |x| x }` が Spinel では `wrong element type Integer at 0 (expected array)`）。
+> テスト: `tests/programs/builtin_enum_to_h_message.rb`。

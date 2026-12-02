@@ -87,6 +87,8 @@ def Value.builtinSend (v : Value) (f : String) : Bool :=
   | .int _ => isBuiltinMethod "Integer" f
   | .float _ => isBuiltinMethod "Float" f
   | .str _ => isBuiltinMethod "String" f
+  -- 段階46: Range の Enumerable のメソッド（`enumFallback`）は組み込みでない
+  | .range _ _ _ => f != "<=>" && !enumFallback "Range" f false
   -- 段階43: `<=>` は組み込みの `spaceship`
   | _ => f != "<=>"
 
@@ -101,6 +103,10 @@ theorem dispatch_of_noObj (call : Callee) {v : Value} (h : v.isObj = false) (f :
   | str s => exact dispatchO_str _ _ _ _ _ _ h1 h2 hb
   | obj _ _ => simp at h
   | ref _ _ => simp at h
+  | range x y z =>
+    simp only [Value.builtinSend, Bool.and_eq_true, bne_iff_ne, ne_eq, Bool.not_eq_eq_eq_not, Bool.not_true] at hb
+    have hf : (f = "<=>") = False := by simp [hb.1]
+    simp only [dispatch, dispatchO, primSendO, hf, hb.2, Bool.false_eq_true, ite_false]
   | _ =>
     have hf : (f = "<=>") = False := by simpa [Value.builtinSend] using hb
     simp only [dispatch, dispatchO, primSendO, hf, ite_false]
@@ -120,7 +126,8 @@ theorem dispatch_nil (call : Callee) (f : String) (vs : List Value) (hf : (f = "
 /-- 段階43: 組み込みの値の `<=>`（Integer・Float・String・Symbol・nil・true・false）。 -/
 theorem dispatch_cmp (call : Callee) (v : Value) (w : Value) (hv : v.isObj = false) :
     dispatch call v "<=>" [w] c st = liftE st (spaceship c.mode v w) := by
-  cases v <;> simp_all [dispatch, dispatchO, primSendO, Value.isObj, isBuiltinMethod, builtinMethodNames, spaceshipL, Value.className]
+  cases v <;> simp_all [dispatch, dispatchO, primSendO, Value.isObj, isBuiltinMethod, builtinMethodNames, spaceshipL, Value.className,
+    enumFallback, builtinEnumPlainNames]
 theorem dispatch_str (call : Callee) (s : String) (f : String) (vs : List Value)
     (h1 : (f = "split") = False := by simp) (h2 : (f = "chars") = False := by simp)
     (hb : isBuiltinMethod "String" f = true := by decide) :
@@ -330,10 +337,103 @@ theorem bindO_of_ok {x : Outcome α} {K : α → St → Outcome β} {R : Outcome
 
 /-! ## ブロックつきの呼び出し（段階4・5） -/
 
+/-! ## 組み込みのメソッドの呼び出しか（段階46）
+
+段階46 から、Array・Range・Hash の Enumerable のメソッド（`enumFallback`）は Enumerable の本体を呼ぶ。
+`dispatch_array`・`sendBlock_array` などの補題は、呼ぶのが組み込みのメソッドであること（`EnumBuiltin`）を前提にする。
+前提は型クラスにして、意味論が組み込みとして扱う名前ごとにインスタンスを置く（`rw`・`simp` がメソッド名を決めた後に探す）。 -/
+
+/-- クラス `c` のメソッド `f`（`b` はブロックつきか）の呼び出しが、Enumerable の本体でなく組み込みのメソッドになる。 -/
+class EnumBuiltin (c f : String) (b : Bool) : Prop where
+  ok : enumFallback c f b = false
+
+instance : EnumBuiltin "Array" "%sort_by" false := ⟨by decide⟩
+instance : EnumBuiltin "Array" "<<" false := ⟨by decide⟩
+instance : EnumBuiltin "Array" "[]" false := ⟨by decide⟩
+instance : EnumBuiltin "Array" "[]=" false := ⟨by decide⟩
+instance : EnumBuiltin "Array" "count" false := ⟨by decide⟩
+instance : EnumBuiltin "Array" "empty?" false := ⟨by decide⟩
+instance : EnumBuiltin "Array" "first" false := ⟨by decide⟩
+instance : EnumBuiltin "Array" "include?" false := ⟨by decide⟩
+instance : EnumBuiltin "Array" "inspect" false := ⟨by decide⟩
+instance : EnumBuiltin "Array" "join" false := ⟨by decide⟩
+instance : EnumBuiltin "Array" "last" false := ⟨by decide⟩
+instance : EnumBuiltin "Array" "length" false := ⟨by decide⟩
+instance : EnumBuiltin "Array" "max" false := ⟨by decide⟩
+instance : EnumBuiltin "Array" "min" false := ⟨by decide⟩
+instance : EnumBuiltin "Array" "pop" false := ⟨by decide⟩
+instance : EnumBuiltin "Array" "push" false := ⟨by decide⟩
+instance : EnumBuiltin "Array" "reverse" false := ⟨by decide⟩
+instance : EnumBuiltin "Array" "size" false := ⟨by decide⟩
+instance : EnumBuiltin "Array" "sort" false := ⟨by decide⟩
+instance : EnumBuiltin "Array" "sum" false := ⟨by decide⟩
+instance : EnumBuiltin "Array" "to_s" false := ⟨by decide⟩
+instance : EnumBuiltin "Array" "count" true := ⟨by decide⟩
+instance : EnumBuiltin "Array" "each" true := ⟨by decide⟩
+instance : EnumBuiltin "Array" "each_slice" true := ⟨by decide⟩
+instance : EnumBuiltin "Array" "each_with_index" true := ⟨by decide⟩
+instance : EnumBuiltin "Array" "each_with_object" true := ⟨by decide⟩
+instance : EnumBuiltin "Array" "filter" true := ⟨by decide⟩
+instance : EnumBuiltin "Array" "inject" true := ⟨by decide⟩
+instance : EnumBuiltin "Array" "map" true := ⟨by decide⟩
+instance : EnumBuiltin "Array" "reduce" true := ⟨by decide⟩
+instance : EnumBuiltin "Array" "reject" true := ⟨by decide⟩
+instance : EnumBuiltin "Array" "select" true := ⟨by decide⟩
+instance : EnumBuiltin "Array" "sum" true := ⟨by decide⟩
+instance : EnumBuiltin "Hash" "[]" false := ⟨by decide⟩
+instance : EnumBuiltin "Hash" "[]=" false := ⟨by decide⟩
+instance : EnumBuiltin "Hash" "count" false := ⟨by decide⟩
+instance : EnumBuiltin "Hash" "delete" false := ⟨by decide⟩
+instance : EnumBuiltin "Hash" "empty?" false := ⟨by decide⟩
+instance : EnumBuiltin "Hash" "fetch" false := ⟨by decide⟩
+instance : EnumBuiltin "Hash" "has_key?" false := ⟨by decide⟩
+instance : EnumBuiltin "Hash" "include?" false := ⟨by decide⟩
+instance : EnumBuiltin "Hash" "inspect" false := ⟨by decide⟩
+instance : EnumBuiltin "Hash" "key?" false := ⟨by decide⟩
+instance : EnumBuiltin "Hash" "keys" false := ⟨by decide⟩
+instance : EnumBuiltin "Hash" "length" false := ⟨by decide⟩
+instance : EnumBuiltin "Hash" "member?" false := ⟨by decide⟩
+instance : EnumBuiltin "Hash" "size" false := ⟨by decide⟩
+instance : EnumBuiltin "Hash" "to_s" false := ⟨by decide⟩
+instance : EnumBuiltin "Hash" "values" false := ⟨by decide⟩
+instance : EnumBuiltin "Hash" "count" true := ⟨by decide⟩
+instance : EnumBuiltin "Hash" "each" true := ⟨by decide⟩
+instance : EnumBuiltin "Hash" "each_pair" true := ⟨by decide⟩
+instance : EnumBuiltin "Hash" "filter" true := ⟨by decide⟩
+instance : EnumBuiltin "Hash" "map" true := ⟨by decide⟩
+instance : EnumBuiltin "Hash" "reject" true := ⟨by decide⟩
+instance : EnumBuiltin "Hash" "select" true := ⟨by decide⟩
+instance : EnumBuiltin "Hash" "sum" true := ⟨by decide⟩
+instance : EnumBuiltin "Range" "===" false := ⟨by decide⟩
+instance : EnumBuiltin "Range" "count" false := ⟨by decide⟩
+instance : EnumBuiltin "Range" "cover?" false := ⟨by decide⟩
+instance : EnumBuiltin "Range" "first" false := ⟨by decide⟩
+instance : EnumBuiltin "Range" "include?" false := ⟨by decide⟩
+instance : EnumBuiltin "Range" "inspect" false := ⟨by decide⟩
+instance : EnumBuiltin "Range" "last" false := ⟨by decide⟩
+instance : EnumBuiltin "Range" "max" false := ⟨by decide⟩
+instance : EnumBuiltin "Range" "member?" false := ⟨by decide⟩
+instance : EnumBuiltin "Range" "min" false := ⟨by decide⟩
+instance : EnumBuiltin "Range" "sum" false := ⟨by decide⟩
+instance : EnumBuiltin "Range" "to_s" false := ⟨by decide⟩
+instance : EnumBuiltin "Range" "count" true := ⟨by decide⟩
+instance : EnumBuiltin "Range" "each" true := ⟨by decide⟩
+instance : EnumBuiltin "Range" "each_with_index" true := ⟨by decide⟩
+instance : EnumBuiltin "Range" "each_with_object" true := ⟨by decide⟩
+instance : EnumBuiltin "Range" "filter" true := ⟨by decide⟩
+instance : EnumBuiltin "Range" "inject" true := ⟨by decide⟩
+instance : EnumBuiltin "Range" "map" true := ⟨by decide⟩
+instance : EnumBuiltin "Range" "reduce" true := ⟨by decide⟩
+instance : EnumBuiltin "Range" "reject" true := ⟨by decide⟩
+instance : EnumBuiltin "Range" "select" true := ⟨by decide⟩
+instance : EnumBuiltin "Range" "step" true := ⟨by decide⟩
+instance : EnumBuiltin "Range" "sum" true := ⟨by decide⟩
+
 /-- 配列へのブロックつきの呼び出しは、組み込みのメソッド（`each` など）。 -/
-theorem sendBlock_array (call : Callee) (a : Nat) (f : String) (vs : List Value) (blk : Block) (c : Ctx) (st : St) :
+theorem sendBlock_array (call : Callee) (a : Nat) (f : String) (vs : List Value) (blk : Block) (c : Ctx) (st : St)
+    [hf : EnumBuiltin "Array" f true] :
     sendBlock call (.ref "Array" a) f vs blk c st = blockSendO c.mode (fun ws s => blk.run ws c s) c.fuel (.ref "Array" a) f vs st := by
-  simp [sendBlock, blockDispatchO]
+  simp [sendBlock, blockDispatchO, hf.ok]
 
 /-- 整数へのブロックつきの呼び出しは、組み込みのメソッド（`times`）。 -/
 theorem sendBlock_int (call : Callee) (n : Int) (f : String) (vs : List Value) (blk : Block) (c : Ctx) (st : St) :

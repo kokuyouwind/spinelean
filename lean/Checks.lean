@@ -53,6 +53,7 @@ import SpinelSem.Specs.DataVec
 import SpinelSem.Specs.MoneyClamp
 import SpinelSem.Specs.ScoreCard
 import SpinelSem.Specs.WordStats
+import SpinelSem.Specs.VoteTally
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -1281,3 +1282,11 @@ import SpinelSem.Specs.WordStats
 #print axioms SpinelSem.Specs.ScoreCard.each_stops
 #print axioms SpinelSem.Specs.ScoreCard.find_call
 #print axioms SpinelSem.Specs.WordStats.program_output
+-- 段階46: 組み込みのクラスの Enumerable・途中で止まるメソッドの一般の仕様（docs/decisions/2026-12-02-builtin-enum.md）
+#print axioms SpinelSem.enum_any_call
+#print axioms SpinelSem.enum_first_call
+#print axioms SpinelSem.enum_include_call
+#print axioms SpinelSem.Specs.ScoreCard.any_call
+#print axioms SpinelSem.Specs.ScoreCard.first_call
+#print axioms SpinelSem.Specs.ScoreCard.include_call
+#print axioms SpinelSem.Specs.VoteTally.program_output

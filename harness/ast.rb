@@ -35,6 +35,9 @@ module SpinelAst
                           first take any? all? none?
                           min_by max_by sort_by group_by tally uniq to_h each_slice each_cons flat_map collect_concat
                           reverse_each].freeze
+  # 段階46（docs/decisions/2026-12-02-builtin-enum.md）: Array・Range・Hash の値に、ブロックあり・なしで呼べる Enumerable のメソッド。
+  # 組み込みのメソッドが扱わない名前は、意味論が Enumerable の本体（enumFallback）を呼ぶ。クラスによって扱わない名前は意味論の対象外
+  BUILTIN_ENUM_SENDS = ENUMERABLE_METHODS
   # ブロックつきで読む組み込みメソッド（段階4。docs/decisions/2026-11-30-heap-array-block.md。each_pair は段階17、
   # select filter reject sum は段階18、count inject reduce は段階19、each_with_index は段階20、
   # upto downto each_char each_slice は段階35）
@@ -1418,8 +1421,9 @@ module SpinelAst
         raise Unsupported, "block on #{name} without a receiver (#{loc(node)})"
       end
     user = @class_methods.include?(name)
-    raise Unsupported, "block on #{name} (#{loc(node)})" unless user || BLOCK_SENDS.include?(name)
-    if !user && node.arguments && !BLOCK_SENDS_WITH_ARGS.include?(name)
+    enum = BUILTIN_ENUM_SENDS.include?(name)
+    raise Unsupported, "block on #{name} (#{loc(node)})" unless user || enum || BLOCK_SENDS.include?(name)
+    if !user && !enum && node.arguments && !BLOCK_SENDS_WITH_ARGS.include?(name)
       raise Unsupported, "block on #{name} with arguments (#{loc(node)})"
     end
     # 組み込みの each などはブロックの値を使わない（段階38: ブロックの最後に多重代入を書ける）。
@@ -1548,7 +1552,7 @@ module SpinelAst
       { t: @comparable && CMP_OPS.include?(name) ? "op_call" : "binop", op: name, lhs: recv, rhs: args[0] }
     elsif name == "-@" && args.empty?
       { t: "neg", arg: recv }
-    elsif SENDS.include?(name) || @class_methods.include?(name)
+    elsif SENDS.include?(name) || @class_methods.include?(name) || BUILTIN_ENUM_SENDS.include?(name)
       { t: "send", recv: recv, name: name, args: args }
     else
       raise Unsupported, "method call #{name} with receiver (#{loc(node)})"
