@@ -170,7 +170,7 @@ theorem loop {F : List Env} {run : St → Outcome Value} (hrun : BlockRunOk F ru
     obtain ⟨H, rfl⟩ : ∃ H', H = H' + 7 + 1 := ⟨H - 8, by omega⟩
     obtain ⟨B, rfl⟩ : ∃ B', B = B' + 1 := ⟨B - 1, by omega⟩
     have hnk : ¬ ((k : Int) < n) := by omega
-    simp only [eval_while, eval_binop, eval_var_succ, bindO_ok]
+    simp only [eval_while, eval_binop, binopO, eval_var_succ, bindO_ok]
     simp only [lift, tenv_i, tenv_n, evalBinOp, intBinOp, liftE, bindO_ok, Value.truthy, hnk,
       ite_false, blockLoop, timesNext]
     exact Or.inl ⟨[], bs, k, rfl, rfl, hF⟩
@@ -183,7 +183,7 @@ theorem loop {F : List Env} {run : St → Outcome Value} (hrun : BlockRunOk F ru
       have hstep := step (ls := ls) hrun hps n k bs hF
       have hc : eval mode ms (H + 7) cnd (lift n bs k) (some (yieldBlkO ps ls run)) =
           (.ok (.bool true), lift n bs k) := by
-        simp only [cnd, eval_binop, eval_var_succ, bindO_ok, lift_env, tenv_i, tenv_n, evalBinOp, intBinOp, liftE,
+        simp only [cnd, eval_binop, binopO, eval_var_succ, bindO_ok, lift_env, tenv_i, tenv_n, evalBinOp, intBinOp, liftE,
           decide_eq_true hnk]
       have hy : eval mode ms (H + 6) (.yield [.var "i"]) (lift n bs k) (some (yieldBlkO ps ls run)) =
           yieldBlkO ps ls run [.int k] (lift n bs k) := by
@@ -192,7 +192,7 @@ theorem loop {F : List Env} {run : St → Outcome Value} (hrun : BlockRunOk F ru
       have ha : ∀ s : St, eval mode ms (H + 6) (.assign "i" (.binop .add (.var "i") (.int 1))) (lift n s k)
           (some (yieldBlkO ps ls run)) = (.ok (.int ((k + 1 : Nat) : Int)), lift n s (k + 1)) := by
         intro s
-        simp only [eval_assign, eval_binop, eval_var_succ, eval_int_succ, bindO_ok, lift_env, tenv_i, evalLit_one, liftE,
+        simp only [eval_assign, eval_binop, binopO, eval_var_succ, eval_int_succ, bindO_ok, lift_env, tenv_i, evalLit_one, liftE,
           add_one_ok hn hnk]
         rw [← lift_set]; rfl
       rw [eval_while, hc, bindO_ok]
@@ -212,7 +212,7 @@ theorem loop {F : List Env} {run : St → Outcome Value} (hrun : BlockRunOk F ru
         exact Or.inr (Or.inr (Or.inr (Or.inl ⟨e, s, rfl, rfl, hp⟩)))
       · rw [hr, hb, bindO_error, bindO_error, handleO_exc]
         exact Or.inr (Or.inr (Or.inr (Or.inr ⟨c, m, s, k, rfl, rfl, hsF⟩)))
-    · simp only [eval_while, eval_binop, eval_var_succ, bindO_ok]
+    · simp only [eval_while, eval_binop, binopO, eval_var_succ, bindO_ok]
       simp only [lift, tenv_i, tenv_n, evalBinOp, intBinOp, liftE, bindO_ok, Value.truthy, hnk,
         ite_false, blockLoop, timesNext]
       exact Or.inl ⟨[], bs, k, rfl, rfl, hF⟩

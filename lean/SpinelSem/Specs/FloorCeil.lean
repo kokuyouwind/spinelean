@@ -92,7 +92,7 @@ theorem total_ceil_call (price : Float.Model) (qty : Int) (k : Nat) (c : Ctx) (s
   refine table_call_pure { st with env := [("price", .float price), ("qty", .int qty)] } (m := FloorCeil.«total_ceil»)
     hms rfl ?_ rfl
   rw [FloorCeil.Code.«total_ceil_eq»]
-  simp [rubym, FloorCeil.Code.«total_ceil», FloorCeil.«total_ceil», Env.lookup_cons, hr, dispatch_float, liftE, binop_run]
+  simp [rubym, FloorCeil.Code.«total_ceil», FloorCeil.«total_ceil», Env.lookup_cons, hr, dispatch_float, liftE, binop_int, binop_str, binop_float, binop_bool, binop_nil, binop_ref_nil, binop_r_nil, binop_r_int]
 
 /-! ## 具体的な値 -/
 

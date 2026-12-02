@@ -48,6 +48,7 @@ import SpinelSem.Specs.Inherit
 import SpinelSem.Specs.InheritExc
 import SpinelSem.Specs.OpenClass
 import SpinelSem.Specs.RetryAttempts
+import SpinelSem.Specs.StructVec
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -1197,3 +1198,34 @@ import SpinelSem.Specs.RetryAttempts
 #print axioms SpinelSem.Specs.RetryAttempts.select_arg
 #print axioms SpinelSem.Specs.RetryAttempts.attempts_loop
 #print axioms SpinelSem.Specs.RetryAttempts.attempts_call
+#print axioms SpinelSem.Specs.StructVec.program_output
+-- 段階41: Struct（docs/decisions/2026-12-02-struct-retry.md）。== がヒープを見るので二項演算は binopO を通る
+#print axioms SpinelSem.binop_run
+#print axioms SpinelSem.binop_int
+#print axioms SpinelSem.binop_ref_nonref
+#print axioms SpinelSem.binop_r_int
+#print axioms SpinelSem.allM_noOut
+#print axioms SpinelSem.eqH_noOut
+#print axioms SpinelSem.Good.binopO
+#print axioms SpinelSem.struct_reader_call
+#print axioms SpinelSem.struct_writer_call
+#print axioms SpinelSem.Specs.StructVec.reader_x
+#print axioms SpinelSem.Specs.StructVec.writer_x
+#print axioms SpinelSem.Specs.StructVec.dot_call
+#print axioms SpinelSem.Specs.StructVec.scale_call
+#print axioms SpinelSem.binop_bool
+#print axioms SpinelSem.binop_exc
+#print axioms SpinelSem.binop_float
+#print axioms SpinelSem.binop_nil
+#print axioms SpinelSem.binop_obj
+#print axioms SpinelSem.binop_r_bool
+#print axioms SpinelSem.binop_r_nil
+#print axioms SpinelSem.binop_r_str
+#print axioms SpinelSem.binop_range
+#print axioms SpinelSem.binop_ref_nil
+#print axioms SpinelSem.binop_str
+#print axioms SpinelSem.binop_sym
+#print axioms SpinelSem.rescueExM_run
+#print axioms SpinelSem.retryM_run
+#print axioms SpinelSem.Specs.StructVec.reader_y
+#print axioms SpinelSem.Specs.StructVec.writer_y

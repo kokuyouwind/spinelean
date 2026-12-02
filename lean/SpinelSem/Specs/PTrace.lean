@@ -72,7 +72,7 @@ theorem tri_call (m : IntMode) (n : Nat) (hn : m = .cruby ∨ n ≤ 1000000) (k 
         (.ok (.int (triSpec 0)), { st with env := [("n", .int ((0 : Nat) : Int))] }) := by
       rw [PTrace.Code.tri_eq]
       simp [PTrace.Code.tri, hp, RubyM.bind_run, var_run, Env.lookup, lit_run (hf 0 (by omega) (by omega)),
-        binop_run, evalBinOp_eq, liftE_ok, truthy_bool, triSpec]
+        binop_int, binop_str, binop_float, binop_bool, binop_nil, binop_ref_nil, binop_r_nil, binop_r_int, evalBinOp_eq, liftE_ok, truthy_bool, triSpec]
     rw [table_call rfl rfl hb]
     cases st; rfl
   · have hle : triSpec (n + 1) ≤ 1000001 * 1000001 ∨ m = .cruby := by
@@ -93,7 +93,7 @@ theorem tri_call (m : IntMode) (n : Nat) (hn : m = .cruby ∨ n ≤ 1000000) (k 
       rw [PTrace.Code.tri_eq]
       simp only [PTrace.Code.tri, hp, RubyM.bind_run, var_run, Env.lookup, List.zip, List.zipWith, List.lookup,
         beq_self_eq_true, bindO_ok, lit_run (hf 0 (by omega) (by omega)), lit_run (hf 1 (by omega) (by omega)),
-        binop_run, evalBinOp_eq, liftE_ok, truthy_bool, show ¬ (((n + 1 : Nat) : Int) = 0) by omega, decide_false,
+        binop_int, binop_str, binop_float, binop_bool, binop_nil, binop_ref_nil, binop_r_nil, binop_r_int, evalBinOp_eq, liftE_ok, truthy_bool, show ¬ (((n + 1 : Nat) : Int) = 0) by omega, decide_false,
         Bool.false_eq_true, ite_false,
         evalBinOp_sub (hfm (((n + 1 : Nat) : Int) - 1) (by omega) (by simp only [triSpec]; omega)), e1, ihn,
         evalBinOp_add (hfm (((n + 1 : Nat) : Int) + ((triSpec n : Nat) : Int)) (by omega) (Int.le_of_eq hsum)), hsum,

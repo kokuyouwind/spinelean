@@ -116,7 +116,7 @@ theorem attempts_loop (n limit : Int) (k : Nat) (c : Ctx) (st : St) (hlim : Fits
     have hbody : bodyM (table methods (k + 1)) c (triesSt st n limit t) =
         if t + 1 < n then (.error (.exc "ArgumentError" "not yet"), triesSt st n limit (t + 1))
         else (.ok (.int (t + 1)), triesSt st n limit (t + 1)) := by
-      simp only [bodyM, rubym, var_run, lit_run h1', binop_run, triesSt, Env.lookup, List.lookup, beq_self_eq_true,
+      simp only [bodyM, rubym, var_run, lit_run h1', binop_int, binop_str, binop_float, binop_bool, binop_nil, binop_ref_nil, binop_r_nil, binop_r_int, triesSt, Env.lookup, List.lookup, beq_self_eq_true,
         evalBinOp_add hadd, assign_run, Env.set]
       simp [flaky_call, Env.lookup]
     by_cases hn : t + 1 < n

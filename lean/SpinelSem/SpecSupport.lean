@@ -387,7 +387,7 @@ theorem topStep_of_sendBlock {m : IntMode} {ms : Methods} {r : Expr} {f g : Stri
 /-- `a op b`（両辺に呼び出しがあってもよい）。 -/
 theorem topStep_of_binop {m : IntMode} {ms : Methods} {op : BinOp} {a b : Expr} {st st1 st2 : St} {va vb : Value}
     {r : Outcome Value} (ha : TopStep m ms a st (.ok va, st1)) (hb : TopStep m ms b st1 (.ok vb, st2))
-    (h : liftE st2 (evalBinOp m op va vb) = r) : TopStep m ms (.binop op a b) st r := by
+    (h : binopO m op va vb st2 = r) : TopStep m ms (.binop op a b) st r := by
   obtain ⟨N1, h1⟩ := ha
   obtain ⟨N2, h2⟩ := hb
   exact ⟨N1 + N2, fun k hk => by rw [denote_binop, h1 k (by omega), bindO_ok, h2 k (by omega), bindO_ok]; exact h⟩

@@ -90,7 +90,7 @@ def var (x : String) : RubyM Value := fun _ st => (.ok (st.env.lookup x), st)
 def assign (x : String) (v : Value) : RubyM Value := fun _ st => (.ok v, { st with env := st.env.set x v })
 
 /-- 二項演算（`+ - * / % < <= > >= == !=`）。 -/
-def binop (op : BinOp) (a b : Value) : RubyM Value := fun c st => liftE st (evalBinOp c.mode op a b)
+def binop (op : BinOp) (a b : Value) : RubyM Value := fun c st => binopO c.mode op a b st
 
 /-- 範囲 `a..b`（`x` なら `a...b`。段階11）。 -/
 def rangeM (x : Bool) (a b : Value) : RubyM Value := fun _ st => liftE st (evalRange x a b)

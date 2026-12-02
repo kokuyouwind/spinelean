@@ -146,6 +146,56 @@ theorem Good.err {F : List Env} {st : St} (h : st.frames = F) {e : Error} (he : 
     Good F ((.error e, st) : Outcome α) :=
   ⟨h, fun d v => ⟨fun h' => (he d v).1 (by cases h'; rfl), fun h' => (he d v).2 (by cases h'; rfl)⟩⟩
 
+theorem allM_noOut {f : String → Except Error Bool} (hf : ∀ x, NoOut (f x)) : ∀ xs : List String, NoOut (xs.allM f)
+  | [] => by intro e h; simp [List.allM] at h; cases h
+  | x :: xs => by
+    intro e h
+    simp only [List.allM] at h
+    cases hx : f x with
+    | error e' => rw [hx] at h; injection h with h; rw [← h]; exact hf x e' hx
+    | ok b =>
+      rw [hx] at h
+      cases b
+      · cases h
+      · exact allM_noOut hf xs e h
+
+/-- 段階41: Struct をメンバーで比べる `==` も、呼び出しの印をつけた失敗を出さない。 -/
+theorem eqH_noOut (mode : IntMode) (hp : Heap) : ∀ n v w, NoOut (eqH mode hp n v w)
+  | 0, _, _ => by intro e h; simp only [eqH] at h; cases h; rfl
+  | n + 1, v, w => by
+    intro e h
+    simp only [eqH] at h
+    split at h
+    · split at h
+      · split at h
+        · cases h
+        · split at h
+          · cases h
+          · exact allM_noOut (fun x => eqH_noOut mode hp n _ _) _ e h
+      · exact objEq_noOut _ _ e h
+    · cases hq : evalBinOp mode .eq v w with
+      | error e' => rw [hq] at h; injection h with h; rw [← h]; exact evalBinOp_noOut _ _ _ _ e' hq
+      | ok _ => rw [hq] at h; cases h
+
+theorem Good.binopO {F : List Env} {mode : IntMode} {op : BinOp} {v w : Value} {st : St} (h : st.frames = F) :
+    Good F (SpinelSem.binopO mode op v w st) := by
+  unfold SpinelSem.binopO
+  split
+  · split
+    · split
+      · exact Good.liftE h (fun e he => by
+          cases hq : eqH mode st.heap (st.heap.length + 1) _ _ with
+          | error e' => rw [hq] at he; injection he with he; rw [← he]; exact eqH_noOut _ _ _ _ _ e' hq
+          | ok _ => rw [hq] at he; cases he)
+      · split
+        · exact Good.liftE h (fun e he => by
+            cases hq : eqH mode st.heap (st.heap.length + 1) _ _ with
+            | error e' => rw [hq] at he; injection he with he; rw [← he]; exact eqH_noOut _ _ _ _ _ e' hq
+            | ok _ => rw [hq] at he; cases he)
+        · exact Good.liftE h (evalBinOp_noOut _ _ _ _)
+    · exact Good.liftE h (evalBinOp_noOut _ _ _ _)
+  · exact Good.liftE h (evalBinOp_noOut _ _ _ _)
+
 mutual
 /-- ブロックの本体として、BlockRunOk を確かめた式の範囲: リテラル・変数・代入・演算・`if`・並び・`&&`・`||`・`!`・
 `puts`・式展開と、`next`・`break`・`return`。 -/
@@ -211,7 +261,7 @@ theorem tame_good : ∀ G,
         simp only [tame, Bool.and_eq_true] at h
         rw [eval_binop]
         exact (ih a st blk h.1).bindO (fun _ s hs => by
-          rw [← hs]; exact (ih b s blk h.2).bindO (fun _ s' hs' => Good.liftE hs' (evalBinOp_noOut _ _ _ _)))
+          rw [← hs]; exact (ih b s blk h.2).bindO (fun _ s' hs' => Good.binopO hs'))
       | seq a b =>
         simp only [tame, Bool.and_eq_true] at h
         rw [eval_seq]

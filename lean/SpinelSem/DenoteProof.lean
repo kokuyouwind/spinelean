@@ -452,7 +452,7 @@ theorem eval_neg (e : Expr) :
 theorem eval_binop (op : BinOp) (a b : Expr) :
     eval mode ms (F + 1) (.binop op a b) st bk =
       bindO (eval mode ms F a st bk) (fun va st1 =>
-        bindO (eval mode ms F b st1 bk) (fun vb st2 => liftE st2 (evalBinOp mode op va vb))) := by
+        bindO (eval mode ms F b st1 bk) (fun vb st2 => binopO mode op va vb st2)) := by
   simp only [eval]
   rcases eval mode ms F a st bk with ⟨_ | _, st1⟩
   · rfl
@@ -1881,7 +1881,7 @@ theorem denote_neg (e : Expr) :
 theorem denote_binop (op : BinOp) (a b : Expr) :
     denote call (.binop op a b) c st =
       bindO (denote call a c st) (fun va st1 =>
-        bindO (denote call b c st1) (fun vb st2 => liftE st2 (evalBinOp c.mode op va vb))) := rfl
+        bindO (denote call b c st1) (fun vb st2 => binopO c.mode op va vb st2)) := rfl
 theorem denote_range (a b : Expr) (x : Bool) :
     denote call (.range a b x) c st =
       bindO (denote call a c st) (fun va st1 =>

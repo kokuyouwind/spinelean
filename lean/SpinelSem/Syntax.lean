@@ -224,6 +224,9 @@ structure MethodDef where
   /-- 既定引数の式（段階39。docs/decisions/2026-12-02-raise-rescue-defaults.md）。`params` の後ろから `defaults.length` 個の引数は
   省略でき、省略した引数には、本体の前で左から順に既定値の式を評価して代入する（前の引数を参照できる） -/
   defaults : List Expr := []
+  /-- 引数の数が合わないときの ArgumentError のメッセージ（段階41。Struct の new の `struct size differs`）。
+  なければ `wrong number of arguments (...)` -/
+  arityMsg : Option String := none
   deriving Repr, Inhabited
 
 /-- クラスの本体に書けるもの（段階3）。 -/
@@ -244,6 +247,9 @@ structure ClassDef where
   members : List ClassMember
   /-- 継承するクラス（`class C < P` の P。段階40）。ファイルで前に定義したクラスか、例外クラス -/
   parent : Option String := none
+  /-- `C = Struct.new(:a, :b) do ... end` と `class C < Struct.new(:a, :b) ... end` のメンバーの名前（段階41。
+  docs/decisions/2026-12-02-struct-retry.md）。`members` は `def` で足すメソッド -/
+  struct : Option (List String) := none
   deriving Repr, Inhabited
 
 /-- トップレベルの文。Ruby と同じく、`def` は実行された時点でメソッド表に入る。 -/

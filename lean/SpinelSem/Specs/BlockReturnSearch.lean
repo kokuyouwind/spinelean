@@ -116,7 +116,7 @@ theorem each_below_run (k n j : Nat) (c : Ctx) (y : Blk) (st : St) (hj : j ≤ n
         · left
           obtain ⟨v, s', hys, hse', hJ'⟩ := hstep i hij s hJi
           refine ⟨.int ((i : Int) + 1), { s' with env := ebEnv n (i + 1) }, ?_, ⟨i + 1, hij, rfl, hJ _ _ _ hJ'⟩, ?_⟩
-          · simp only [RubyM.bind_run, var_run, hli, bindO_ok, yieldM_run hcb hm', hys, lit_run hc1, binop_run,
+          · simp only [RubyM.bind_run, var_run, hli, bindO_ok, yieldM_run hcb hm', hys, lit_run hc1, binop_int, binop_str, binop_float, binop_bool, binop_nil, binop_ref_nil, binop_r_nil, binop_r_int,
               hse', evalBinOp_add (hfit i hlt), liftE_ok, assign_run]
             simp [hse, ebEnv, Env.set, blockMarker]
           · simp [μ, hse, ebEnv, Env.lookup_cons]; omega
@@ -341,7 +341,7 @@ theorem bounded_call (k : Nat) (c : Ctx) (st : St) (x cap : Int) (hfit : x ≤ c
         from dispatch_proc _ _ _, hpcs]
       by_cases hx : cap < x
       · simp [hx]
-      · simp [hx, lit_run hc1, binop_run, evalBinOp_add (hfit (by omega)), liftE_ok]
+      · simp [hx, lit_run hc1, binop_int, binop_str, binop_float, binop_bool, binop_nil, binop_ref_nil, binop_r_nil, binop_r_int, evalBinOp_add (hfit (by omega)), liftE_ok]
     by_cases hx : cap < x
     · rw [if_pos hx] at hb ⊢
       exact table_procArg_call_error br_pa_find br_pa_bt br_pa_pt rfl rfl rfl rfl hb

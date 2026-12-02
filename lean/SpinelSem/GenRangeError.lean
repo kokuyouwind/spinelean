@@ -67,7 +67,7 @@ theorem raises_binop_op {op : BinOp} {a b : Expr} {x y : Int}
   obtain ⟨Nb, hNb⟩ := hb
   refine ⟨max Na Nb + 1, fun fuel hf => ?_⟩
   obtain ⟨j, rfl⟩ : ∃ j, fuel = j + 1 := ⟨fuel - 1, by omega⟩
-  exact ⟨msg, st, by simp only [eval, hNa j (by omega), hNb j (by omega), h, liftE], rfl⟩
+  exact ⟨msg, st, by simp only [eval, hNa j (by omega), hNb j (by omega), binopO, h, liftE], rfl⟩
 
 theorem raises_ite_cond {c t e : Expr} (hc : RaisesRange ms st c) : RaisesRange ms st (.ite c t e) := by
   obtain ⟨N, hN⟩ := hc

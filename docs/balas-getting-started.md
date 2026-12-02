@@ -99,6 +99,8 @@ String の `split`・`upcase`・`downcase`・`reverse`・`chars`・`ord`・`incl
 （Range の `each_slice` と `each_with_object` はまだないので、配列に集めてから分け、外の変数に集める）。書き換えを含めて通るのは 15 本、
 機能を足さないと書けないのは 2 本（`format`・`Struct`）。
 
+段階41 で `Struct` を足し、`struct_point.rb` がそのまま通るようになった。機能を足さないと書けないのは 1 本（`format`）。
+
 段階38 で Symbol・定数・多重代入を足し、そのまま通るのが 7 本になった（`symbols.rb`・`multi_assign.rb`・`matrix.rb` が新しく通る）。
 
 段階39 で既定引数・`is_a?`・`raise`・`rescue`・`ensure` を足し、そのまま通るのが 8 本になった（`rescue_div.rb` が新しく通る）。
@@ -109,8 +111,9 @@ Spinel では nil のままなので、ローカル変数で受けるとよい�
 
 - 段階38 で Symbol・定数・多重代入が入った。まだないのは、`A::B` の形の定数・定数の再代入・`*` を使う多重代入・
   左辺が変数でない多重代入（`xs[i]`・`obj.x`・入れ子）・多重代入の値を使う形・識別子でない Symbol（`:"a b"`・`:+`）・Symbol の大小の比較
-- `Struct`、module の include、自前のクラスの開き直し
-- 段階39 で例外が入った。まだないのは、引数なしの `raise`・`rescue` の `else` と `retry`・
+- 段階41 で `Struct` が入った（`P = Struct.new(:x, :y)`・`do ... end` の中の `def`・`class P < Struct.new(...)`・`==`・`to_a`・表示）。
+  まだないのは、`keyword_init:`・`to_h`・`members`・`each` などの Struct のメソッド、Struct の継承。module の include、自前のクラスの開き直し
+- 段階39 で例外が入った。まだないのは、引数なしの `raise`（`rescue` の `else` と `retry` は段階41 で入った）・
   `e.class`・`e.inspect`・`p e`・`e.backtrace`、Spinel モードで整数のあふれ（RangeError）を `rescue` する形（意味論の対象外）
 - `format`・`print`、`step` / `each_with_object`・Range の `each_slice` などのブロックつきのメソッド
 - Array の `shift`・`unshift`・`uniq`・`index`、String の `<<`（書き換え）・大小の比較・正規表現

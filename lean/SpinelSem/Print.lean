@@ -149,9 +149,11 @@ def TopStmt.toRuby : TopStmt → String
       | .reader x => s!"  attr_reader :{x}\n"
       | .writer x => s!"  attr_writer :{x}\n"
       | .defn m => s!"  def {m.name}({m.paramsRuby})\n{m.body.toRubyStmt 2}  end\n"
-    let header := match cd.parent with
-      | some p => s!"class {cd.name} < {p}"
-      | none => s!"class {cd.name}"
+    let header := match cd.parent, cd.struct with
+      -- 段階41: Struct のクラスは `class C < Struct.new(:a, :b)` の形で書く（`harness/ast.rb` は `C = Struct.new(...) do ... end` と同じに読む）
+      | _, some xs => s!"class {cd.name} < Struct.new({", ".intercalate (xs.map (":" ++ ·))})"
+      | some p, none => s!"class {cd.name} < {p}"
+      | none, none => s!"class {cd.name}"
     s!"{header}\n{String.join (cd.members.map mem)}end\n"
 
 def Program.toRuby (p : Program) : String := "\n".intercalate (p.map TopStmt.toRuby)

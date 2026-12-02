@@ -129,8 +129,46 @@ theorem dispatch_obj (call : Callee) (cls : String) (fs : List (String × Value)
     dispatch call (.obj cls fs) f vs c st = call (methodKey cls f) (.obj cls fs :: vs) c st := by
   simp [dispatch, dispatchO, hf, allocName, ha]
 
-theorem binop_run (op : BinOp) (a b : Value) :
-    binop op a b c st = liftE st (evalBinOp c.mode op a b) := rfl
+/-- 二項演算（段階41 から、左辺がヒープのオブジェクトでないとき。左辺が `.int` などの形なら `ha` は自動で示す）。 -/
+theorem binop_run (op : BinOp) (a b : Value) (ha : ∀ cls x, a ≠ .ref cls x) :
+    binop op a b c st = liftE st (evalBinOp c.mode op a b) := by
+  cases a <;> first | rfl | exact absurd rfl (ha _ _)
+
+/-! 左辺の形ごとの二項演算（段階41。`rubym` に入れる。左辺がヒープのオブジェクトでなければ `evalBinOp` そのもの） -/
+theorem binop_int (op : BinOp) (n : Int) (b : Value) : binop op (.int n) b c st = liftE st (evalBinOp c.mode op (.int n) b) := rfl
+theorem binop_bool (op : BinOp) (x : Bool) (b : Value) :
+    binop op (.bool x) b c st = liftE st (evalBinOp c.mode op (.bool x) b) := rfl
+theorem binop_nil (op : BinOp) (b : Value) : binop op .nil b c st = liftE st (evalBinOp c.mode op .nil b) := rfl
+theorem binop_str (op : BinOp) (x : String) (b : Value) :
+    binop op (.str x) b c st = liftE st (evalBinOp c.mode op (.str x) b) := rfl
+theorem binop_float (op : BinOp) (x : Float.Model) (b : Value) :
+    binop op (.float x) b c st = liftE st (evalBinOp c.mode op (.float x) b) := rfl
+theorem binop_obj (op : BinOp) (cls : String) (fs : List (String × Value)) (b : Value) :
+    binop op (.obj cls fs) b c st = liftE st (evalBinOp c.mode op (.obj cls fs) b) := rfl
+theorem binop_range (op : BinOp) (x y : Int) (e : Bool) (b : Value) :
+    binop op (.range x y e) b c st = liftE st (evalBinOp c.mode op (.range x y e) b) := rfl
+theorem binop_sym (op : BinOp) (x : String) (b : Value) :
+    binop op (.sym x) b c st = liftE st (evalBinOp c.mode op (.sym x) b) := rfl
+theorem binop_exc (op : BinOp) (x m : String) (b : Value) :
+    binop op (.exc x m) b c st = liftE st (evalBinOp c.mode op (.exc x m) b) := rfl
+/-- 左辺がヒープのオブジェクトで、右辺がそうでなければ `evalBinOp`（`x == nil` など）。 -/
+theorem binop_ref_nonref (op : BinOp) (cls : String) (a : Nat) (b : Value) (hb : ∀ d y, b ≠ .ref d y) :
+    binop op (.ref cls a) b c st = liftE st (evalBinOp c.mode op (.ref cls a) b) := by
+  cases b <;> first | rfl | exact absurd rfl (hb _ _)
+theorem binop_ref_nil (op : BinOp) (cls : String) (a : Nat) :
+    binop op (.ref cls a) .nil c st = liftE st (evalBinOp c.mode op (.ref cls a) .nil) := rfl
+/-- 右辺がヒープのオブジェクトでなければ、左辺によらず `evalBinOp`。 -/
+theorem binop_r_nil (op : BinOp) (a : Value) : binop op a .nil c st = liftE st (evalBinOp c.mode op a .nil) := by
+  cases a <;> rfl
+theorem binop_r_int (op : BinOp) (a : Value) (n : Int) :
+    binop op a (.int n) c st = liftE st (evalBinOp c.mode op a (.int n)) := by
+  cases a <;> rfl
+theorem binop_r_str (op : BinOp) (a : Value) (x : String) :
+    binop op a (.str x) c st = liftE st (evalBinOp c.mode op a (.str x)) := by
+  cases a <;> rfl
+theorem binop_r_bool (op : BinOp) (a : Value) (x : Bool) :
+    binop op a (.bool x) c st = liftE st (evalBinOp c.mode op a (.bool x)) := by
+  cases a <;> rfl
 
 theorem liftE_ok (a : α) : liftE st (.ok a) = (.ok a, st) := rfl
 theorem liftE_error (e : Error) : liftE st (.error e : Except Error α) = (.error e, st) := rfl
@@ -317,7 +355,8 @@ theorem whileM_run (cond body : RubyM Value) (c : Ctx) (st : St) :
     whileM cond body c st = whileLoop cond body c c.fuel st := rfl
 
 attribute [rubym] RubyM.bind_run RubyM.pure_run RubyM.ite_run bindO_ok bindO_error liftE_ok liftE_error
-  lit_run var_run assign_run puts_run dispatch_int dispatch_bool dispatch_nil dispatch_str dispatch_obj binop_run fits_iff
+  lit_run var_run assign_run puts_run dispatch_int dispatch_bool dispatch_nil dispatch_str dispatch_obj binop_int binop_bool binop_nil binop_str binop_float binop_obj binop_range
+  binop_sym binop_exc binop_ref_nil binop_r_nil binop_r_int binop_r_str binop_r_bool fits_iff
   evalBinOp_add evalBinOp_sub evalBinOp_mul evalBinOp_div evalBinOp_mod
   evalBinOp_lt evalBinOp_le evalBinOp_gt evalBinOp_ge evalBinOp_eq evalBinOp_ne
   truthy_bool truthy_int truthy_nil

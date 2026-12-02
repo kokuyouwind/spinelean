@@ -19,12 +19,15 @@ section Run
 variable {st : St} {c : Ctx}
 
 /-- 配列・Hash でない値の `inspect` は、ヒープによらない `valInspect?`。 -/
-theorem inspectTop_of_scalar (h : Heap) {v : Value} (ha : ∀ a, v ≠ .ref "Array" a) (hh : ∀ a, v ≠ .ref "Hash" a) :
+theorem inspectTop_of_scalar (h : Heap) {v : Value} (ha : ∀ a, v ≠ .ref "Array" a) (hh : ∀ a, v ≠ .ref "Hash" a)
+    (hs : ∀ c a, v = .ref c a → structMembersH h c = none) :
     inspectTop? h v = valInspect? v := by
   unfold inspectTop?
   cases v with
   | ref cls a =>
+    have hs' := hs cls a rfl
     simp only [inspectV?]
+    split <;> simp_all
   | _ => rfl
 
 @[simp] theorem inspectTop_int (h : Heap) (n : Int) : inspectTop? h (.int n) = some (toString n) := rfl

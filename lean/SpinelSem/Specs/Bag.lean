@@ -119,7 +119,7 @@ theorem bag_each (b k : Nat) (ys : List Value) (c : Ctx) (y : Blk) (st : St)
             arr_index_run (st := s) hsh ha, arrIndex_of_lt ys hlt, bindO_ok, yieldM_run hcb hm', hys, lit_run hc1,
             var_run, hse', hse]
           have hl : (E i).lookup "i" = .int i := by simp [E, Env.lookup_cons]
-          simp only [hl, binop_run, evalBinOp_add (hfit i hlt), liftE_ok, bindO_ok, assign_run, hse', hse]
+          simp only [hl, binop_int, binop_str, binop_float, binop_bool, binop_nil, binop_ref_nil, binop_r_nil, binop_r_int, evalBinOp_add (hfit i hlt), liftE_ok, bindO_ok, assign_run, hse', hse]
           simp [E, Env.set, blockMarker, selfKey]
         · simp [μ, hse, E, Env.lookup_cons]; omega
       · intro hc
@@ -239,7 +239,7 @@ theorem bag_sum (b k : Nat) (xs : List Int) (c : Ctx) (st : St)
       have := hfit (i + 1)
       rwa [← foldPre_add, foldPre_succ _ _ _ hi] at this
     simp only [blockM, yieldArgs, bindParams, List.headD, List.tail, RubyM.bind_run, var_run, bindO_ok,
-      Env.lookup_set_self, Env.lookup_set_of_ne _ _ (show "s" ≠ "x" by decide), binop_run, evalBinOp_add hadd, liftE_ok,
+      Env.lookup_set_self, Env.lookup_set_of_ne _ _ (show "s" ≠ "x" by decide), binop_int, binop_str, binop_float, binop_bool, binop_nil, binop_ref_nil, binop_r_nil, binop_r_int, evalBinOp_add hadd, liftE_ok,
       foldPre_succ _ _ _ hi]
     obtain ⟨se, so, sh, sf⟩ := s
     simp only at hsf
@@ -272,7 +272,7 @@ theorem bag_each_no_block (b k : Nat) (y : Value) (ys : List Value) (c : Ctx) (s
     have hit : Env.lookup [("@items", Value.ref "Array" b)] "@items" = .ref "Array" b := rfl
     have hi0 : Env.lookup E "i" = .int 0 := rfl
     simp only [RubyM.bind_run, var_run, ivar_run_of (st := { st with env := E }) "@items" hcur, bindO_ok, dispatch_array, hit, hi0,
-      liftE_ok, binop_run, evalBinOp_lt,
+      liftE_ok, binop_int, binop_str, binop_float, binop_bool, binop_nil, binop_ref_nil, binop_r_nil, binop_r_int, evalBinOp_lt,
       arr_size_run (st := { st with env := E }) rfl ha, arr_index_run (st := { st with env := E }) rfl ha]
     simp [rubym, Env.lookup_cons, evalBinOp_lt, yieldM, yieldO, List.lookup, blockMarker, E, selfKey, noBlockError]
   exact ⟨_, table_call_error (m := { name := methodKey "Bag" "each", params := [selfKey], body := Bag.Bag.«each».body })

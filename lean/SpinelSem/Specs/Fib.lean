@@ -67,7 +67,7 @@ theorem fib_call (m : IntMode) (n : Nat) (hn : m = .cruby ∨ n ≤ 92) (k : Nat
   refine table_call_pure { st with env := [("n", .int n)] } (m := Fib.fib) rfl rfl ?_ rfl
   rw [Fib.Code.fib_eq]
   simp only [Fib.Code.fib, hp, RubyM.bind_run, var_run, Env.lookup, List.zip, List.zipWith, List.lookup,
-    bindO_ok, lit_run (hf 2 (by omega) (by omega)), lit_run (hf 1 (by omega) (by omega)), binop_run, evalBinOp_lt,
+    bindO_ok, lit_run (hf 2 (by omega) (by omega)), lit_run (hf 1 (by omega) (by omega)), binop_int, binop_str, binop_float, binop_bool, binop_nil, binop_ref_nil, binop_r_nil, binop_r_int, evalBinOp_lt,
     liftE_ok, truthy_bool, beq_self_eq_true]
   by_cases h2 : n < 2
   · have : fibSpec n = n := by
@@ -93,7 +93,7 @@ theorem fib_call (m : IntMode) (n : Nat) (hn : m = .cruby ∨ n ≤ 92) (k : Nat
     have ih0 := ih j (by omega) (by rcases hn with h | h; exact .inl h; exact .inr (by omega)) k (by omega)
     simp only [show ¬ ((j + 2 : Nat) : Int) < 2 by omega, decide_false, Bool.false_eq_true, ite_false,
       RubyM.bind_run, var_run, Env.lookup, List.lookup, beq_self_eq_true, bindO_ok,
-      lit_run (hf 1 (by omega) (by omega)), lit_run (hf 2 (by omega) (by omega)), binop_run,
+      lit_run (hf 1 (by omega) (by omega)), lit_run (hf 2 (by omega) (by omega)), binop_int, binop_str, binop_float, binop_bool, binop_nil, binop_ref_nil, binop_r_nil, binop_r_int,
       evalBinOp_sub (fits_of_or (by rw [hc]; rcases hn with h | h; exact .inl h; exact .inr (by omega)) :
         Fits c.mode (((j + 2 : Nat) : Int) - 1)),
       evalBinOp_sub (fits_of_or (by rw [hc]; rcases hn with h | h; exact .inl h; exact .inr (by omega)) :
@@ -132,7 +132,7 @@ theorem fib_call_overflow (d : Nat) (h2 : ((93 + d : Nat) : Int) ≤ int64Max) (
     rw [hbase]
     simp only [Fib.Code.fib, hp, RubyM.bind_run, var_run, Env.lookup, List.zip, List.zipWith, List.lookup,
       beq_self_eq_true, bindO_ok, lit_run (hfs 2 (by omega) (by omega)), lit_run (hfs 1 (by omega) (by omega)),
-      binop_run, evalBinOp_lt, liftE_ok, truthy_bool, show ¬ ((93 + 0 : Nat) : Int) < 2 by omega, decide_false,
+      binop_int, binop_str, binop_float, binop_bool, binop_nil, binop_ref_nil, binop_r_nil, binop_r_int, evalBinOp_lt, liftE_ok, truthy_bool, show ¬ ((93 + 0 : Nat) : Int) < 2 by omega, decide_false,
       Bool.false_eq_true, ite_false,
       evalBinOp_sub (hfs (((93 + 0 : Nat) : Int) - 1) (by omega) (by omega)),
       evalBinOp_sub (hfs (((93 + 0 : Nat) : Int) - 2) (by omega) (by omega)), e1, e2, h92, h91]
@@ -146,7 +146,7 @@ theorem fib_call_overflow (d : Nat) (h2 : ((93 + d : Nat) : Int) ≤ int64Max) (
     rw [hbase]
     simp only [Fib.Code.fib, hp, RubyM.bind_run, var_run, Env.lookup, List.zip, List.zipWith, List.lookup,
       beq_self_eq_true, bindO_ok, lit_run (hfs 2 (by omega) (by omega)), lit_run (hfs 1 (by omega) (by omega)),
-      binop_run, evalBinOp_lt, liftE_ok, truthy_bool, show ¬ ((93 + (d + 1) : Nat) : Int) < 2 by omega,
+      binop_int, binop_str, binop_float, binop_bool, binop_nil, binop_ref_nil, binop_r_nil, binop_r_int, evalBinOp_lt, liftE_ok, truthy_bool, show ¬ ((93 + (d + 1) : Nat) : Int) < 2 by omega,
       decide_false, Bool.false_eq_true, ite_false,
       evalBinOp_sub (hfs (((93 + (d + 1) : Nat) : Int) - 1) (by omega) (by omega)), e1, hst', bindO_error]
 
