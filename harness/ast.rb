@@ -136,6 +136,10 @@ module SpinelAst
     # initialize の本体の中か（lambda の本体を除く）。`&blk` を受け取るメソッドに書いたブロックの return は、
     # ブロックを書いたメソッドから戻るので、initialize の中では読まない。段階14
     @in_init = false
+    # retry を読んでよいか（rescue の節の本体の中。ブロック・proc・メソッドの定義・while の条件の中を除く）と、
+    # いま読んでいる rescue の節で読んだ retry の数（段階41）
+    @retry_ok = false
+    @retry_hits = 0
     stmts.map { |n| guard { top(n) } }
   end
 
@@ -491,20 +495,29 @@ module SpinelAst
   #
   # `begin body rescue C => e; h ... ensure e2 end`。rescue の節は捕まえるクラス（組み込みの例外クラスだけ。書かなければ
   # StandardError）と、例外を受ける変数（ローカル変数かインスタンス変数）。ensure は rescue の節も囲む。
-  # else と retry は読まない
+  # 段階41（docs/decisions/2026-12-02-struct-retry.md）: else の節と、rescue の節の中の retry。どちらかがあれば rescue_ex の形にする
+  # （どちらもなければ段階39 と同じ rescue の形）
   def begin_node(node, discard: false)
-    raise Unsupported, "begin with else (#{loc(node)})" if node.else_clause
-    b = body(node.statements, discard:)
+    raise Unsupported, "begin with else but without rescue (#{loc(node)})" if node.else_clause && !node.rescue_clause
+    b = body(node.statements, discard: discard || !node.else_clause.nil?)
     if node.rescue_clause
       arms = []
       handlers = []
+      retried = false
       rc = node.rescue_clause
       while rc
         arms << rescue_arm(rc)
-        handlers << body(rc.statements, discard:)
+        h, r = rescue_handler(rc.statements, discard:)
+        handlers << h
+        retried ||= r
         rc = rc.subsequent
       end
-      b = { t: "rescue", body: b, arms:, handlers: }
+      if node.else_clause || retried
+        els = node.else_clause ? body(node.else_clause.statements, discard:) : nil
+        b = { t: "rescue_ex", body: b, arms:, handlers:, else: els }
+      else
+        b = { t: "rescue", body: b, arms:, handlers: }
+      end
     end
     if node.ensure_clause
       b = { t: "ensure", body: b, ensure: body(node.ensure_clause.statements, discard: true) }
@@ -674,6 +687,7 @@ module SpinelAst
       raise Unsupported, "endless or beginless range (#{loc(node)})" if node.left.nil? || node.right.nil?
       { t: "range", lo: expr(node.left), hi: expr(node.right), excl: node.exclude_end? }
     when Prism::NextNode then jump_node(node, "next")
+    when Prism::RetryNode then retry_node(node)
     when Prism::BreakNode then jump_node(node, "break")
     when Prism::ReturnNode then return_node(node)
     when Prism::StringNode then { t: "str", v: string_value(node) }
@@ -949,11 +963,31 @@ module SpinelAst
   end
 
   def with_jump(kind)
-    saved = @jump
+    saved = [@jump, @retry_ok]
     @jump = kind
+    # 段階41: ブロック・メソッドの定義・proc の中では retry を読まない（while の本体はそのまま）
+    @retry_ok = false unless kind == :while
     yield
   ensure
-    @jump = saved
+    @jump, @retry_ok = saved
+  end
+
+  # 段階41: rescue の節の本体を読む。読んだ retry があったか（入れ子の begin の rescue の節の中のものは数えない）も返す
+  def rescue_handler(stmts, discard:)
+    saved = [@retry_ok, @retry_hits]
+    @retry_ok = true
+    @retry_hits = 0
+    h = body(stmts, discard:)
+    [h, @retry_hits > 0]
+  ensure
+    @retry_ok, @retry_hits = saved
+  end
+
+  # retry（段階41）: いちばん内側の rescue の節を囲む begin を、本体からやり直す
+  def retry_node(node)
+    raise Unsupported, "retry outside a rescue clause, or inside a block or a proc (#{loc(node)})" unless @retry_ok
+    @retry_hits += 1
+    { t: "retry" }
   end
 
   # ブロックつきの呼び出し。組み込みの each・map・times（段階4。引数なし）と、ユーザー定義のクラスのメソッド（段階5）。

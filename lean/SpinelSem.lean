@@ -32,3 +32,4 @@ import SpinelSem.BuiltinLemmas
 import SpinelSem.BlockBuiltinLemmas
 import SpinelSem.SymConstLemmas
 import SpinelSem.ExcLemmas
+import SpinelSem.RetryLemmas

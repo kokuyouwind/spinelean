@@ -267,6 +267,10 @@ inductive Error where
   印 `k` の呼び出し（`withHomeO`）が値 v で戻る。どこにも受け止められずにトップレベルまで来たら、作った呼び出しがもう終わっているので
   LocalJumpError（`topError`）。トップレベルで作った proc（印がない）の `return` は `retProc` のまま -/
   | retHome : Nat → Value → Error
+  /-- `retry` が、それを書いた `rescue` の節を囲む `begin`（`rescueEx`）まで伝わっているところ（段階41。
+  docs/decisions/2026-12-02-struct-retry.md）。BalasRuby のプログラム（`harness/ast.rb` が `rescue` の節の中にだけ `retry` を作る）では、
+  外まで出てこない -/
+  | retry : Error
   deriving Repr, DecidableEq, Inhabited
 
 def int64Min : Int := -9223372036854775808
@@ -1208,6 +1212,7 @@ def excFix (f : St → St) : Error → St → St
 @[simp] theorem excFix_retOut (f : St → St) (d : Nat) (v : Value) (s : St) : excFix f (.retOut d v) s = s := rfl
 @[simp] theorem excFix_brkProc (f : St → St) (a : Nat) (v : Value) (s : St) : excFix f (.brkProc a v) s = s := rfl
 @[simp] theorem excFix_retProc (f : St → St) (a : Nat) (v : Value) (s : St) : excFix f (.retProc a v) s = s := rfl
+@[simp] theorem excFix_retry (f : St → St) (s : St) : excFix f .retry s = s := rfl
 @[simp] theorem excFix_retHome (f : St → St) (k : Nat) (v : Value) (s : St) : excFix f (.retHome k v) s = s := rfl
 
 /-- 結果が例外（`.exc`）なら状態を `f` で戻す（段階39）。 -/
@@ -1734,6 +1739,8 @@ def Expr.hasRet : Expr → Bool
   | .isA e _ | .raiseC _ e | .raiseV e => e.hasRet
   | .rescue b _ hs => b.hasRet || Expr.hasRetList hs
   | .ensure b e => b.hasRet || e.hasRet
+  | .rescueEx b _ hs e _ => b.hasRet || Expr.hasRetList hs || e.hasRet
+  | .retry => false
 
 def Expr.hasRetList : List Expr → Bool
   | [] => false
@@ -1761,6 +1768,8 @@ def Expr.hasProcRet : Expr → Bool
   | .isA e _ | .raiseC _ e | .raiseV e => e.hasProcRet
   | .rescue b _ hs => b.hasProcRet || Expr.hasProcRetList hs
   | .ensure b e => b.hasProcRet || e.hasProcRet
+  | .rescueEx b _ hs e _ => b.hasProcRet || Expr.hasProcRetList hs || e.hasProcRet
+  | .retry => false
 
 def Expr.hasProcRetList : List Expr → Bool
   | [] => false
@@ -2648,6 +2657,21 @@ def rescueO (mode : IntMode) (arms : List RescueArm) (x : Outcome Value) (k : Na
   | (.error e, s) => if e.procJump && (rescueSelect s.heap "LocalJumpError" arms).isSome then (.error ljeRescue, s) else (.error e, s)
   | (.ok v, s) => (.ok v, s)
 
+/-- `rescue` の節の本体の結果 `y` が `retry` なら、`k`（本体からやり直す）を続ける（段階41）。 -/
+def retryO (y : Outcome Value) (k : St → Outcome Value) : Outcome Value :=
+  match y with
+  | (.error .retry, s) => k s
+  | r => r
+
+/-- `begin body rescue ... else els end`（`retry` を含む形。段階41）の結果。本体の結果 `x` が正常なら `kElse`（`else` の節。
+なければ本体の値）、例外なら `rescueO` と同じに節を選び、節の本体が `retry` で終わったら `kRetry`（本体からやり直す）。
+本体から出てきた `retry`（外側の `rescue` の節に書いたもの）は、そのまま外へ伝える。 -/
+def rescueExO (mode : IntMode) (arms : List RescueArm) (x : Outcome Value) (k : Nat → St → Outcome Value)
+    (kElse : Value → St → Outcome Value) (kRetry : St → Outcome Value) : Outcome Value :=
+  match x with
+  | (.ok v, s) => kElse v s
+  | (.error e, s) => rescueO mode arms (.error e, s) (fun i s' => retryO (k i s') kRetry)
+
 /-- fuel 切れと意味論の対象外（`ensure` も実行しない）。 -/
 def Error.stops : Error → Bool
   | .outOfFuel | .outOfModel _ => true
@@ -2861,6 +2885,11 @@ def eval (mode : IntMode) (ms : Methods) : Nat → Expr → St → (blk : Option
     | r => r
   | fuel + 1, .rescue body arms handlers, st, blk =>
     rescueO mode arms (eval mode ms fuel body st blk) (fun i s => eval mode ms fuel (pickBody handlers i) s blk)
+  | fuel + 1, .rescueEx body arms handlers els hasElse, st, blk =>
+    rescueExO mode arms (eval mode ms fuel body st blk) (fun i s => eval mode ms fuel (pickBody handlers i) s blk)
+      (fun v s => if hasElse then eval mode ms fuel els s blk else (.ok v, s))
+      (fun s => eval mode ms fuel (.rescueEx body arms handlers els hasElse) s blk)
+  | _ + 1, .retry, st, _ => (.error .retry, st)
   | fuel + 1, .ensure body e, st, blk =>
     ensureO (eval mode ms fuel body st blk) (fun s => eval mode ms fuel e s blk)
 
@@ -2951,6 +2980,10 @@ def Expr.hasIvarSet : Expr → Bool
   | .rescue b arms hs =>
     b.hasIvarSet || arms.any (fun a => match a.var with | some (.ivar _) => true | _ => false) || Expr.hasIvarSetList hs
   | .ensure b e => b.hasIvarSet || e.hasIvarSet
+  | .rescueEx b arms hs e _ =>
+    b.hasIvarSet || arms.any (fun a => match a.var with | some (.ivar _) => true | _ => false) || Expr.hasIvarSetList hs ||
+      e.hasIvarSet
+  | .retry => false
 
 def Expr.hasIvarSetList : List Expr → Bool
   | [] => false
@@ -3084,6 +3117,9 @@ def Expr.hasWhile : Expr → Bool
   | .isA e _ | .raiseC _ e | .raiseV e => e.hasWhile
   | .rescue b _ hs => b.hasWhile || Expr.hasWhileList hs
   | .ensure b e => b.hasWhile || e.hasWhile
+  | .rescueEx b _ hs e _ => b.hasWhile || Expr.hasWhileList hs || e.hasWhile
+  -- 段階41: retry は本体をやり直すので、while と同じく繰り返しとして扱う（Spinel の昇格の扱いも while と同じに保守的にする）
+  | .retry => true
 
 def Expr.hasWhileList : List Expr → Bool
   | [] => false

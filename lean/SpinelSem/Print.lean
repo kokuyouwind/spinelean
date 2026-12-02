@@ -111,6 +111,13 @@ partial def Expr.toRuby : Expr → String
       s!" rescue {", ".intercalate a.classes}{v}; {h.toRuby}"
     s!"(begin; {b.toRuby}{String.join ((arms.zip hs).map arm)}; end)"
   | .ensure b e => s!"(begin; {b.toRuby}; ensure; {e.toRuby}; end)"
+  | .rescueEx b arms hs e he =>
+    let arm : RescueArm × Expr → String := fun (a, h) =>
+      let v := (a.var.map fun t => s!" => {t.toRuby}").getD ""
+      s!" rescue {", ".intercalate a.classes}{v}; {h.toRuby}"
+    let els := if he then s!"; else; {e.toRuby}" else ""
+    s!"(begin; {b.toRuby}{String.join ((arms.zip hs).map arm)}{els}; end)"
+  | .retry => "retry"
 where
   /-- 式展開の部分。リテラルはそのまま、それ以外は `#{...}` で囲む。 -/
   interpPart : Expr → String

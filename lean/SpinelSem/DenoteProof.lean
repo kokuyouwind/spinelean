@@ -338,6 +338,67 @@ theorem rescueO_eventually {mode : IntMode} {arms : List RescueArm} {x : Outcome
     | _ => exact hX.mono fun F hF => by rw [hF]; rfl
   · exact hX.mono fun F hF => by rw [hF]; rfl
 
+/-! ## retryO と rescueExO の一般の補題（段階41） -/
+
+theorem conv_of_retryO {y : Outcome Value} {k : St → Outcome Value} (h : Conv (retryO y k)) : Conv y := by
+  rcases y with ⟨e | v, s⟩
+  · cases e <;> simp_all [retryO, Conv]
+  · exact conv_ok _ _
+
+theorem retryO_congr {y y' : Outcome Value} {k k' : St → Outcome Value}
+    (hy : Conv y → y' = y) (hk : ∀ s, Conv (k s) → k' s = k s) (h : Conv (retryO y k)) : retryO y' k' = retryO y k := by
+  rw [hy (conv_of_retryO h)]
+  rcases y with ⟨e | v, s⟩
+  · cases e with
+    | retry => exact hk s h
+    | _ => rfl
+  · rfl
+
+theorem retryO_eventually {y : Outcome Value} {Y : Nat → Outcome Value} {k : St → Outcome Value} {K : Nat → St → Outcome Value}
+    (hy : Conv y → Eventually (fun F => Y F = y)) (hk : ∀ s, Conv (k s) → Eventually (fun F => K F s = k s))
+    (h : Conv (retryO y k)) : Eventually (fun F => retryO (Y F) (K F) = retryO y k) := by
+  have hY := hy (conv_of_retryO h)
+  rcases y with ⟨e | v, s⟩
+  · cases e with
+    | retry => exact (hY.and (hk s h)).mono fun F ⟨h1, h2⟩ => by rw [h1]; exact h2
+    | _ => exact hY.mono fun F hF => by rw [hF]; rfl
+  · exact hY.mono fun F hF => by rw [hF]; rfl
+
+theorem conv_of_rescueExO {mode : IntMode} {arms : List RescueArm} {x : Outcome Value} {k : Nat → St → Outcome Value}
+    {ke : Value → St → Outcome Value} {kr : St → Outcome Value}
+    (h : Conv (rescueExO mode arms x k ke kr)) : Conv x := by
+  rcases x with ⟨e | v, s⟩
+  · exact conv_of_rescueO (k := fun i s' => retryO (k i s') kr) h
+  · exact conv_ok _ _
+
+theorem rescueExO_congr {mode : IntMode} {arms : List RescueArm} {x x' : Outcome Value} {k k' : Nat → St → Outcome Value}
+    {ke ke' : Value → St → Outcome Value} {kr kr' : St → Outcome Value}
+    (hx : Conv x → x' = x) (hk : ∀ i s, Conv (k i s) → k' i s = k i s)
+    (hke : ∀ v s, Conv (ke v s) → ke' v s = ke v s) (hkr : ∀ s, Conv (kr s) → kr' s = kr s)
+    (h : Conv (rescueExO mode arms x k ke kr)) : rescueExO mode arms x' k' ke' kr' = rescueExO mode arms x k ke kr := by
+  rw [hx (conv_of_rescueExO h)]
+  rcases x with ⟨e | v, s⟩
+  · simp only [rescueExO] at h ⊢
+    exact rescueO_congr (fun _ => rfl) (fun i s' hc => retryO_congr (hk i s') hkr hc) h
+  · exact hke v s h
+
+theorem rescueExO_eventually {mode : IntMode} {arms : List RescueArm} {x : Outcome Value} {X : Nat → Outcome Value}
+    {k : Nat → St → Outcome Value} {K : Nat → Nat → St → Outcome Value}
+    {ke : Value → St → Outcome Value} {KE : Nat → Value → St → Outcome Value}
+    {kr : St → Outcome Value} {KR : Nat → St → Outcome Value}
+    (hx : Conv x → Eventually (fun F => X F = x)) (hk : ∀ i s, Conv (k i s) → Eventually (fun F => K F i s = k i s))
+    (hke : ∀ v s, Conv (ke v s) → Eventually (fun F => KE F v s = ke v s))
+    (hkr : ∀ s, Conv (kr s) → Eventually (fun F => KR F s = kr s))
+    (h : Conv (rescueExO mode arms x k ke kr)) :
+    Eventually (fun F => rescueExO mode arms (X F) (K F) (KE F) (KR F) = rescueExO mode arms x k ke kr) := by
+  have hX := hx (conv_of_rescueExO h)
+  rcases x with ⟨e | v, s⟩
+  · simp only [rescueExO] at h
+    have hR := rescueO_eventually (X := fun _ => (.error e, s)) (fun _ => Eventually.of fun _ => rfl)
+      (fun i s' hc => retryO_eventually (hk i s') hkr hc) h
+    exact (hX.and hR).mono fun F ⟨h1, h2⟩ => by rw [h1]; exact h2
+  · exact (hX.and (hke v s h)).mono fun F ⟨h1, h2⟩ => by rw [h1]; exact h2
+
 theorem conv_of_ensureO {x : Outcome Value} {k : St → Outcome Value} (h : Conv (ensureO x k)) : Conv x := by
   rcases x with ⟨e | v, s⟩
   · intro he
@@ -602,6 +663,16 @@ theorem eval_rescue (body : Expr) (arms : List RescueArm) (hs : List Expr) :
 
 theorem eval_ensure (body e : Expr) :
     eval mode ms (F + 1) (.ensure body e) st bk = ensureO (eval mode ms F body st bk) (fun s => eval mode ms F e s bk) := by
+  simp only [eval]
+
+theorem eval_rescueEx (body : Expr) (arms : List RescueArm) (hs : List Expr) (els : Expr) (he : Bool) :
+    eval mode ms (F + 1) (.rescueEx body arms hs els he) st bk =
+      rescueExO mode arms (eval mode ms F body st bk) (fun i s => eval mode ms F (pickBody hs i) s bk)
+        (fun v s => if he then eval mode ms F els s bk else (.ok v, s))
+        (fun s => eval mode ms F (.rescueEx body arms hs els he) s bk) := by
+  simp only [eval]
+
+theorem eval_retry : eval mode ms (F + 1) .retry st bk = (.error .retry, st) := by
   simp only [eval]
 
 theorem evalArgs_cons (a : Expr) (as : List Expr) :
@@ -1646,6 +1717,15 @@ theorem eval_succ : ∀ F,
       | ensure body e =>
         rw [eval_ensure] at h ⊢; rw [eval_ensure]
         exact ensureO_congr (ih body st b b' hb) (fun s hc => ih e s b b' hb hc) h
+      | rescueEx body arms hs els he =>
+        rw [eval_rescueEx] at h ⊢; rw [eval_rescueEx]
+        exact rescueExO_congr (ih body st b b' hb) (fun _ s hc => ih _ s b b' hb hc)
+          (fun v s hc => by
+            cases he
+            · rfl
+            · exact ih els s b b' hb hc)
+          (fun s hc => ih _ s b b' hb hc) h
+      | retry => rfl
       | next e =>
         rw [eval_next] at h ⊢; rw [eval_next]
         exact bindO_congr (ih e st b b' hb) (fun _ _ _ _ => rfl) h
@@ -1918,6 +1998,16 @@ theorem denote_rescue (body : Expr) (arms : List RescueArm) (hs : List Expr) :
   simp only [pickM_denoteList]
 theorem denote_ensure (body e : Expr) :
     denote call (.ensure body e) c st = ensureO (denote call body c st) (fun s => denote call e c s) := rfl
+theorem denote_rescueEx (body : Expr) (arms : List RescueArm) (hs : List Expr) (els : Expr) (he : Bool) :
+    denote call (.rescueEx body arms hs els he) c st =
+      rescueLoop (denote call body) arms (denoteList call hs) (denote call els) he c c.fuel st := rfl
+theorem denote_retry : denote call .retry c st = (.error .retry, st) := rfl
+theorem rescueLoop_succ_denote (body : Expr) (arms : List RescueArm) (hs : List Expr) (els : Expr) (he : Bool) (i : Nat) :
+    rescueLoop (denote call body) arms (denoteList call hs) (denote call els) he c (i + 1) st =
+      rescueExO c.mode arms (denote call body c st) (fun j s => denote call (pickBody hs j) c s)
+        (fun v s => if he then denote call els c s else (.ok v, s))
+        (fun s => rescueLoop (denote call body) arms (denoteList call hs) (denote call els) he c i s) := by
+  simp only [rescueLoop, pickM_denoteList]
 theorem denote_caseWhen (sub : Expr) (arms : List (List CasePat)) (bodies : List Expr) :
     denote call (.caseWhen sub arms bodies) c st =
       bindO (denote call sub c st) (fun v st1 =>
@@ -1953,11 +2043,15 @@ theorem denote_of_eval_aux : ∀ F,
       denoteArgs (table ms k) as ⟨mode, j, bd⟩ st = evalArgs mode ms F as st b) ∧
     (∀ cnd y st b bd k j i, F ≤ k → F ≤ j → F ≤ i → BlkAgree b bd → Conv (eval mode ms F (.whileLoop cnd y) st b) →
       whileLoop (denote (table ms k) cnd) (denote (table ms k) y) ⟨mode, j, bd⟩ i st =
-        eval mode ms F (.whileLoop cnd y) st b)
+        eval mode ms F (.whileLoop cnd y) st b) ∧
+    (∀ body arms hs els he st b bd k j i, F ≤ k → F ≤ j → F ≤ i → BlkAgree b bd →
+      Conv (eval mode ms F (.rescueEx body arms hs els he) st b) →
+      rescueLoop (denote (table ms k) body) arms (denoteList (table ms k) hs) (denote (table ms k) els) he ⟨mode, j, bd⟩ i st =
+        eval mode ms F (.rescueEx body arms hs els he) st b)
   | 0 => ⟨fun _ _ _ _ _ _ _ _ _ h => absurd rfl h, fun _ _ _ _ _ _ _ _ _ h => absurd rfl h,
-      fun _ _ _ _ _ _ _ _ _ _ _ _ h => absurd rfl h⟩
+      fun _ _ _ _ _ _ _ _ _ _ _ _ h => absurd rfl h, fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ h => absurd rfl h⟩
   | F + 1 => by
-    obtain ⟨ih, iha, ihw⟩ := denote_of_eval_aux F
+    obtain ⟨ih, iha, ihw, ihr⟩ := denote_of_eval_aux F
     have hw : ∀ cnd y st b bd k j i, F + 1 ≤ k → F + 1 ≤ j → F + 1 ≤ i → BlkAgree b bd →
         Conv (eval mode ms (F + 1) (.whileLoop cnd y) st b) →
         whileLoop (denote (table ms k) cnd) (denote (table ms k) y) ⟨mode, j, bd⟩ i st =
@@ -1973,9 +2067,25 @@ theorem denote_of_eval_aux : ∀ F,
         exact handleO_congr (ih y s1 b bd k j (by omega) (by omega) hb)
           (fun _ s2 hc2 => ihw cnd y s2 b bd k j i (by omega) (by omega) (by omega) hb hc2) (fun _ _ _ => rfl) hc
       · rfl
-    refine ⟨fun e st b bd k j hk hj hb h => ?_, fun as st b bd k j hk hj hb h => ?_, ?_⟩
+    have hr : ∀ body arms hs els he st b bd k j i, F + 1 ≤ k → F + 1 ≤ j → F + 1 ≤ i → BlkAgree b bd →
+        Conv (eval mode ms (F + 1) (.rescueEx body arms hs els he) st b) →
+        rescueLoop (denote (table ms k) body) arms (denoteList (table ms k) hs) (denote (table ms k) els) he ⟨mode, j, bd⟩ i st =
+          eval mode ms (F + 1) (.rescueEx body arms hs els he) st b := by
+      intro body arms hs els he st b bd k j i hk hj hi hb h
+      obtain ⟨i, rfl⟩ : ∃ i', i = i' + 1 := ⟨i - 1, by omega⟩
+      rw [eval_rescueEx] at h ⊢
+      rw [rescueLoop_succ_denote]
+      exact rescueExO_congr (ih body st b bd k j (by omega) (by omega) hb)
+        (fun _ s hc => ih _ s b bd k j (by omega) (by omega) hb hc)
+        (fun v s hc => by
+          cases he
+          · rfl
+          · exact ih els s b bd k j (by omega) (by omega) hb hc)
+        (fun s hc => ihr body arms hs els he s b bd k j i (by omega) (by omega) (by omega) hb hc) h
+    refine ⟨fun e st b bd k j hk hj hb h => ?_, fun as st b bd k j hk hj hb h => ?_, ?_, ?_⟩
     · cases e with
-      | int _ | bool _ | nil | var _ | str _ | self | ivar _ | float _ _ | blockGiven | cvar _ | procLit _ _ _ _ | sym _ | const _ => rfl
+      | int _ | bool _ | nil | var _ | str _ | self | ivar _ | float _ _ | blockGiven | cvar _ | procLit _ _ _ _ | sym _ | const _
+      | retry => rfl
       | cassign x e =>
         rw [eval_cassign] at h ⊢; rw [denote_cassign]
         exact bindO_congr (ih e st b bd k j (by omega) (by omega) hb) (fun _ _ _ _ => rfl) h
@@ -2133,6 +2243,9 @@ theorem denote_of_eval_aux : ∀ F,
       | whileLoop cnd y =>
         rw [denote_while]
         exact hw cnd y st b bd k j j hk hj hj hb h
+      | rescueEx body arms hs els he =>
+        rw [denote_rescueEx]
+        exact hr body arms hs els he st b bd k j j hk hj hj hb h
       | doWhile y cnd =>
         rw [eval_doWhile] at h ⊢; rw [denote_doWhile]
         exact handleO_congr (ih y st b bd k j (by omega) (by omega) hb)
@@ -2144,6 +2257,7 @@ theorem denote_of_eval_aux : ∀ F,
         exact bindO_congr (ih a st b bd k j (by omega) (by omega) hb)
           (fun _ s1 _ hc => bindO_congr (iha as s1 b bd k j (by omega) (by omega) hb) (fun _ _ _ _ => rfl) hc) h
     · exact hw
+    · exact hr
 
 end EvalToDenote
 
@@ -2175,6 +2289,28 @@ theorem eval_of_whileLoop {mode : IntMode} {ms : Methods} {c : Ctx} {cnd y : Exp
         (fun _ s2 hw => eval_of_whileLoop hc hy i _ hB.shift s2 hw) (fun _ _ _ => Eventually.of fun _ => rfl) hk
     · simp only [hv] at hk ⊢
       exact Eventually.of fun _ => rfl
+
+/-- `rescue` の else と retry の繰り返しについて（段階41）: 本体・節の本体・else の節が評価器と一致するなら、繰り返し全体も一致する。 -/
+theorem eval_of_rescueLoop {mode : IntMode} {ms : Methods} {c : Ctx} {body : Expr} {arms : List RescueArm} {hs : List Expr}
+    {els : Expr} {he : Bool} {bd : Option Blk} {db de : RubyM Value} {dhs : List (RubyM Value)} (hm : c.mode = mode)
+    (hb : ∀ B, BlkEv B bd → ∀ st, Conv (db c st) → Eventually (fun F => eval mode ms F body st (B F) = db c st))
+    (hh : ∀ i B, BlkEv B bd → ∀ st, Conv (pickM dhs i c st) →
+      Eventually (fun F => eval mode ms F (pickBody hs i) st (B F) = pickM dhs i c st))
+    (hel : ∀ B, BlkEv B bd → ∀ st, Conv (de c st) → Eventually (fun F => eval mode ms F els st (B F) = de c st)) :
+    ∀ i (B : Nat → Option Blk), BlkEv B bd → ∀ st, Conv (rescueLoop db arms dhs de he c i st) →
+      Eventually (fun F => eval mode ms F (.rescueEx body arms hs els he) st (B F) = rescueLoop db arms dhs de he c i st)
+  | 0, _, _, _, h => absurd rfl h
+  | i + 1, B, hB, st, h => by
+    simp only [rescueLoop, hm] at h ⊢
+    refine Eventually.shift ?_
+    simp only [eval_rescueEx]
+    exact rescueExO_eventually (KE := fun F v s => if he then eval mode ms F els s (B (F + 1)) else (.ok v, s))
+      (hb _ hB.shift st) (fun i' s hc => hh i' _ hB.shift s hc)
+      (fun v s hc => by
+        cases he
+        · exact Eventually.of fun _ => rfl
+        · exact hel _ hB.shift s hc)
+      (fun s hc => eval_of_rescueLoop hm hb hh hel i _ hB.shift s hc) h
 
 section DenoteToEval
 variable {mode : IntMode} {ms : Methods} {j : Nat} {call : Callee}
@@ -2268,6 +2404,14 @@ theorem eval_of_denote_open
     simp only [eval_rescue]
     exact rescueO_eventually (eval_of_denote_open hcall body bd _ hB.shift st)
       (fun i s hc => eval_of_denote_openList hcall hs i bd _ hB.shift s hc) h
+  | .rescueEx body arms hs els he, bd, B, hB, st, h => by
+    rw [denote_rescueEx] at h ⊢
+    exact eval_of_rescueLoop rfl (eval_of_denote_open hcall body bd)
+      (fun i B' hB' s hc => by
+        rw [pickM_denoteList] at hc ⊢
+        exact eval_of_denote_openList hcall hs i bd B' hB' s hc)
+      (eval_of_denote_open hcall els bd) j B hB st h
+  | .retry, _, _, _, _, _ => Eventually.shift (Eventually.of fun _ => rfl)
   | .ensure body e, bd, B, hB, st, h => by
     rw [denote_ensure] at h ⊢
     refine Eventually.shift ?_

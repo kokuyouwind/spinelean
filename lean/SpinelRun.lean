@@ -62,6 +62,16 @@ def decodeTarget (j : Json) : Except String MTarget := do
   | "ivar" => pure (.ivar (← str j "name"))
   | t => throw s!"unknown assignment target tag: {t}"
 
+/-- `rescue` の節の並び（段階39。段階41 で else と retry の形と共有するために分けた）。 -/
+def decodeArms (j : Json) : Except String (List RescueArm) :=
+  do (← arr j "arms").toList.mapM fun a => do
+    let classes ← (← arr a "classes").toList.mapM (·.getStr?)
+    let var ← match a.getObjVal? "var" with
+      | .ok .null => pure none
+      | .ok t => pure (some (← decodeTarget t))
+      | .error _ => pure none
+    pure ({ classes, var } : RescueArm)
+
 def encodeTarget : MTarget → Json
   | .var x => Json.mkObj [("t", "var"), ("name", x)]
   | .cvar x => Json.mkObj [("t", "cvar"), ("name", x)]
@@ -159,14 +169,16 @@ partial def decodeExpr (j : Json) : Except String Expr := do
   | "raise_c" => pure (.raiseC (← str j "class") (← decodeExpr (← field j "msg")))
   | "raise_v" => pure (.raiseV (← decodeExpr (← field j "value")))
   | "rescue" =>
-    let arms ← (← arr j "arms").toList.mapM fun a => do
-      let classes ← (← arr a "classes").toList.mapM (·.getStr?)
-      let var ← match a.getObjVal? "var" with
-        | .ok .null => pure none
-        | .ok t => pure (some (← decodeTarget t))
-        | .error _ => pure none
-      pure ({ classes, var } : RescueArm)
-    pure (.rescue (← decodeExpr (← field j "body")) arms (← (← arr j "handlers").toList.mapM decodeExpr))
+    pure (.rescue (← decodeExpr (← field j "body")) (← decodeArms j) (← (← arr j "handlers").toList.mapM decodeExpr))
+  -- 段階41: else と retry のある rescue
+  | "rescue_ex" =>
+    let he ← match j.getObjVal? "else" with
+      | .ok .null => pure false
+      | .ok _ => pure true
+      | .error _ => pure false
+    let els ← if he then decodeExpr (← field j "else") else pure .nil
+    pure (.rescueEx (← decodeExpr (← field j "body")) (← decodeArms j) (← (← arr j "handlers").toList.mapM decodeExpr) els he)
+  | "retry" => pure .retry
   | "ensure" => pure (.ensure (← decodeExpr (← field j "body")) (← decodeExpr (← field j "ensure")))
   | t => throw s!"unknown expression tag: {t}"
 
@@ -270,6 +282,11 @@ partial def encodeExpr : Expr → Json
         ("var", match a.var with | some t => encodeTarget t | none => Json.null)]).toArray),
       ("handlers", Json.arr (hs.map encodeExpr).toArray)]
   | .ensure b e => Json.mkObj [("t", "ensure"), ("body", encodeExpr b), ("ensure", encodeExpr e)]
+  | .rescueEx b arms hs e he => Json.mkObj [("t", "rescue_ex"), ("body", encodeExpr b),
+      ("arms", Json.arr (arms.map fun a => Json.mkObj [("classes", Json.arr (a.classes.map Json.str).toArray),
+        ("var", match a.var with | some t => encodeTarget t | none => Json.null)]).toArray),
+      ("handlers", Json.arr (hs.map encodeExpr).toArray), ("else", if he then encodeExpr e else Json.null)]
+  | .retry => Json.mkObj [("t", "retry")]
 
 def encodeDef (m : MethodDef) : Json :=
   Json.mkObj ([("t", Json.str "def"), ("name", Json.str m.name), ("params", Json.arr (m.params.map Json.str).toArray),
@@ -380,6 +397,9 @@ partial def exprToLean : Expr → String
   | .raiseV e => s!"(.raiseV {exprToLean e})"
   | .rescue b arms hs => s!"(.rescue {exprToLean b} {rescueArmsToLean arms} [{", ".intercalate (hs.map exprToLean)}])"
   | .ensure b e => s!"(.ensure {exprToLean b} {exprToLean e})"
+  | .rescueEx b arms hs e he =>
+    s!"(.rescueEx {exprToLean b} {rescueArmsToLean arms} [{", ".intercalate (hs.map exprToLean)}] {exprToLean e} {he})"
+  | .retry => ".retry"
 
 /-! ## AST → 読める Lean のコード（`RubyM` の do 記法）
 
@@ -467,6 +487,11 @@ partial def exprCode (lv : Nat) : Expr → Except String String
     pure s!"rescueM (do\n{← blockCode (lv + 1) b}{indent lv}) {rescueArmsToLean arms} [\n{indent (lv + 1)}{(",\n" ++ indent (lv + 1)).intercalate bs}]"
   | .ensure b e => do
     pure s!"ensureM (do\n{← blockCode (lv + 1) b}{indent lv}) (do\n{← blockCode (lv + 1) e}{indent lv})"
+  | .rescueEx b arms hs e he => do
+    let bs ← hs.mapM fun h => do pure s!"(do\n{← blockCode (lv + 2) h}{indent (lv + 1)})"
+    let es ← if he then pure s!"(do\n{← blockCode (lv + 1) e}{indent lv})" else pure "(pure .nil)"
+    pure s!"rescueExM (do\n{← blockCode (lv + 1) b}{indent lv}) {rescueArmsToLean arms} [\n{indent (lv + 1)}{(",\n" ++ indent (lv + 1)).intercalate bs}] {es} {he}"
+  | .retry => pure "retryM"
   | .seq _ _ => throw "lean-code: `a; b` in expression position is not supported"
   | .whileLoop _ _ | .doWhile _ _ => throw "lean-code: while in expression position is not supported"
 
@@ -1198,6 +1223,8 @@ def main (args : List String) : IO UInt32 := do
     IO.eprintln "spinel-sem: next/break outside a block or loop (LeanOutOfModel)"; return 3
   -- メソッドの外まで出た return（harness/ast.rb はトップレベルの return を読まないので起きない）
   | some (.ret _) => IO.eprintln "spinel-sem: return outside a method (LeanOutOfModel)"; return 3
+  -- rescue の節の外まで出た retry（harness/ast.rb は rescue の節の中にだけ retry を作るので起きない。段階41）
+  | some .retry => IO.eprintln "spinel-sem: retry outside a rescue clause (LeanOutOfModel)"; return 3
   -- 段階14・16: ブロックを渡した呼び出しの外まで出た return・受け止められなかった proc の break / return
   -- （topError が読み替えるので、while もブロックも Proc も含まないプログラムでしか起きない）
   | some (.retOut _ _) | some (.brkProc _ _) | some (.retProc _ _) | some (.retHome _ _) =>

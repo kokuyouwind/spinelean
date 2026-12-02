@@ -203,6 +203,14 @@ inductive Expr where
   /-- `begin body ensure e end`（段階39）。本体を評価し、どう終わっても（例外・`break`・`next`・`return` でも）`e` を評価する。
   `e` が正常に終われば本体の結果、`e` が止まればその失敗 -/
   | ensure : Expr → Expr → Expr
+  /-- `begin body rescue ... else els end` と、節の本体に `retry` を書いた `begin ... rescue ... end`（段階41。
+  docs/decisions/2026-12-02-struct-retry.md）。`arms`・`handlers` は `rescue` と同じ。`hasElse` なら、本体が正常に終わったときに
+  `els` を評価してその値にする（`els` の例外はこの節では捕まえない）。`hasElse` でなければ本体の値で、`els` は使わない（nil を置く）。
+  節の本体が `retry` で終わったら、本体からやり直す（fuel を1つ使う）。`else` も `retry` もない `begin` は `rescue` の形のまま -/
+  | rescueEx : Expr → List RescueArm → List Expr → Expr → Bool → Expr
+  /-- `retry`（段階41）: いちばん内側の `rescue` の節を囲む `begin`（`rescueEx`）を、本体からやり直す。
+  `harness/ast.rb` は `rescue` の節の中（ブロック・proc・メソッドの定義の中を除く）にだけこの形を作る -/
+  | retry : Expr
   deriving Repr, Inhabited
 
 /-- トップレベルで定義するメソッド。 -/

@@ -280,6 +280,24 @@ def rescueM (body : RubyM Value) (arms : List RescueArm) (handlers : List (RubyM
 /-- `begin body ensure e end`（段階39）。 -/
 def ensureM (body e : RubyM Value) : RubyM Value := fun c st => ensureO (body c st) (fun s => e c s)
 
+/-! ## rescue の else と retry（段階41。docs/decisions/2026-12-02-struct-retry.md） -/
+
+/-- `begin body rescue ... else els end`（`retry` を含む形）の繰り返し。節の本体が `retry` で終わるたびに本体からやり直し、
+`i` 回まで（while と同じく、繰り返しの上限は文脈の fuel）。`hasElse` でなければ本体の値で終わる（`els` は使わない）。 -/
+def rescueLoop (body : RubyM Value) (arms : List RescueArm) (handlers : List (RubyM Value)) (els : RubyM Value)
+    (hasElse : Bool) (c : Ctx) : Nat → St → Outcome Value
+  | 0, st => (.error .outOfFuel, st)
+  | i + 1, st =>
+    rescueExO c.mode arms (body c st) (fun j s => pickM handlers j c s)
+      (fun v s => if hasElse then els c s else (.ok v, s)) (fun s => rescueLoop body arms handlers els hasElse c i s)
+
+/-- `begin body rescue ... else els end`・`retry` を含む `begin ... rescue ... end`（段階41）。 -/
+def rescueExM (body : RubyM Value) (arms : List RescueArm) (handlers : List (RubyM Value)) (els : RubyM Value)
+    (hasElse : Bool) : RubyM Value := fun c st => rescueLoop body arms handlers els hasElse c c.fuel st
+
+/-- `retry`（段階41）。 -/
+def retryM : RubyM Value := fun _ st => (.error .retry, st)
+
 /-! ## 翻訳: Ruby の AST → RubyM の Lean のコード -/
 
 mutual
@@ -337,6 +355,8 @@ def denote (call : Callee) : Expr → RubyM Value
   | .raiseV e => do raiseVM (← denote call e)
   | .rescue b arms hs => rescueM (denote call b) arms (denoteList call hs)
   | .ensure b e => ensureM (denote call b) (denote call e)
+  | .rescueEx b arms hs e he => rescueExM (denote call b) arms (denoteList call hs) (denote call e) he
+  | .retry => retryM
 
 /-- 引数を左から順に翻訳する。 -/
 def denoteArgs (call : Callee) : List Expr → RubyM (List Value)
