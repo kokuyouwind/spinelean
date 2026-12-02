@@ -136,6 +136,42 @@ module BalasHints
       ["Struct の本体に書けるのは、`&blk` を使わない `def` だけです", nil]
     when /\Asuperclass (\S+) made by Struct\.new\z/
       ["`Struct.new` で作ったクラス `#{$1}` を継承する形はまだありません", nil]
+    # 段階42（docs/decisions/2026-12-02-data-module.md）で Data・module の include・Struct の to_h・members・each が入った
+    when /\AData\.define outside a top-level constant/
+      ["`Data.define` はトップレベルの定数への代入（`P = Data.define(:x, :y)`）か `class P < Data.define(:x, :y)` にだけ書けます", nil]
+    when /\AData\.define argument /, /\AData\.define without members\z/, /\AData\.define with a repeated member\z/,
+         /\Ablock (argument|parameters) on Data\.define\z/, /\Ablock on Data\.define in a class definition\z/
+      ["書ける `Data.define` は、重ならない Symbol を1つ以上並べた形と、引数のない `do ... end` だけです", nil]
+    when /\AData member :(\S+)\z/
+      ["Data のメンバーに `#{$1}` は使えません（識別子の名前で、Data がすでに持つメソッドの名前でないもの）", "別の名前にしてください"]
+    when /\Aredefining (\S+) in a Data\z/
+      ["Data の中で `#{$1}` を定義し直す形はまだありません", "別の名前のメソッドにしてください"]
+    when /\Ainstance variable in a Data/
+      ["Data の中ではインスタンス変数を使えません（メンバーはインスタンス変数ではありません）", "`@x` ではなく `x` と書いてください"]
+    when /\Aonly def in a Data body\z/, /\A&block parameter in a Data\z/
+      ["Data の本体に書けるのは、`&blk` を使わない `def` と `include` だけです", nil]
+    when /\A(\S+)\.new with keywords not in the member order (.+)\z/
+      ["`#{$1}.new` のキーワード引数は、メンバーの順（#{$2}）に前から並べた形だけ書けます", "メンバーの順に並べ替えるか、位置の引数で書いてください"]
+    when /\Akeyword argument /, /\Arepeated keyword argument\z/
+      ["キーワード引数は `k: v`（Symbol のキーで、重ならないもの）だけ書けます", nil]
+    when /\Adef self\.(\S+) in a module/
+      ["モジュールの関数（`def self.#{$1}`）はまだありません", "トップレベルの `def` にしてください"]
+    when /\Ainstance variable assignment in a module\z/
+      ["モジュールのメソッドではインスタンス変数に代入できません（読むのはかまいません）", "代入はクラスのメソッドに書いてください"]
+    when /\Adefining (\S+) in a module\z/
+      ["モジュールで `#{$1}` を定義する形はまだありません", "別の名前のメソッドにしてください"]
+    when /\Aonly def in a module body\z/, /\A&block parameter in a module\z/, /\Ainclude inside a module\z/
+      ["モジュールの本体に書けるのは、`&blk` を使わない `def` だけです（モジュールの中の `include` もまだありません）", nil]
+    when /\A(\S+)\.new on a module\z/
+      ["`#{$1}` はモジュールなので `new` できません", "クラスに `include #{$1}` して、そのクラスの `new` を使ってください"]
+    when /\Ainclude (\S+) \(only a module defined earlier in this file\)\z/
+      ["`include #{$1}` は、このファイルでそれより前に定義したモジュールだけ書けます", "モジュールの定義をクラスより前に書いてください"]
+    when /\Ainclude without a single module name\z/, /\Aincluding the same module twice\z/
+      ["`include` は、モジュールの名前を1つ書いた形を、モジュールごとに1回だけ書けます", nil]
+    when /\Amodule (\S+) defines (\S+), a member of (Struct|Data) (\S+)\z/
+      ["モジュール `#{$1}` のメソッド `#{$2}` が #{$3} `#{$4}` のメンバーと同じ名前です", "どちらかの名前を変えてください"]
+    when /\Amodule (\S+) defined twice\z/, /\Amodule (\S+) has the name of a class\z/, /\Aclass (\S+) has the name of a module\z/
+      ["モジュール `#{$1}` を開き直す形や、クラスと同じ名前のモジュールはまだありません", nil]
     when /\Abegin\/end while with rescue\/else\/ensure\z/
       ["`begin ... end while` に `rescue`・`ensure` をつける形はまだありません", "`while` の本体の中に `begin ... rescue ... end` を書いてください"]
     when /\Araise without arguments\z/

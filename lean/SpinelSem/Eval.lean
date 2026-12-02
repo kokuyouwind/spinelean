@@ -205,7 +205,7 @@ def excChain : Nat → String → List String
 /-- 組み込みのクラス（再オープンになるのでクラス名にさせない）。 -/
 def reservedClassNames : List String :=
   ["Integer", "String", "NilClass", "TrueClass", "FalseClass", "Object", "BasicObject", "Kernel", "Comparable",
-   "Numeric", "Float", "Symbol", "Array", "Hash", "Class", "Module", "Struct", "Proc", "Range"]
+   "Numeric", "Float", "Symbol", "Array", "Hash", "Class", "Module", "Struct", "Proc", "Range", "Data"]
 
 /-- `Object` から上（`Kernel` は `Object` に include されたモジュール）。 -/
 def objectTail : List String := ["Object", "Kernel", "BasicObject"]
@@ -221,6 +221,8 @@ def classAncestors (c : String) : List String :=
   | "Hash" => ["Hash", "Enumerable"] ++ objectTail
   | "Range" => ["Range", "Enumerable"] ++ objectTail
   | "Struct" => ["Struct", "Enumerable"] ++ objectTail
+  -- 段階42: Data のクラスのすぐ上
+  | "Data" => ["Data"] ++ objectTail
   | c => if isExcClass c then excChain 5 c ++ objectTail else c :: objectTail
 
 /-- `v.is_a?(c)`。 -/
@@ -229,7 +231,7 @@ def isAV (v : Value) (c : String) : Bool := (classAncestors v.className).contain
 /-- `is_a?` に書ける組み込みのクラスとモジュールの名前（`harness/ast.rb` がこれとプログラムで定義したクラスだけを読む）。 -/
 def builtinClassNames : List String :=
   ["Integer", "Float", "String", "Symbol", "Array", "Hash", "Range", "Proc", "NilClass", "TrueClass", "FalseClass",
-   "Numeric", "Comparable", "Enumerable", "Object", "Kernel", "BasicObject", "Struct"]
+   "Numeric", "Comparable", "Enumerable", "Object", "Kernel", "BasicObject", "Struct", "Data"]
 
 /-- 評価の失敗。
 - `exc`: Ruby の例外（クラス名とメッセージ）
@@ -1091,11 +1093,24 @@ def missingMethod (mode : IntMode) (f : String) : Error :=
   else if f.contains '#' then .outOfModel s!"method {f} is not defined (methods of Object are not in the semantics)"
   else .exc "NoMethodError" s!"undefined method '{f}' for main"
 
+/-- Data の new の引数の数の誤りの印（段階42。`MethodDef.arityMsg` に置く。Ruby のメッセージにはならない文字列）。 -/
+def dataArityTag : String := "%data"
+
+/-- Data の new に `n` 個の引数を渡したときの ArgumentError のメッセージ（段階42。CRuby の `rb_data_initialize_m`）。 -/
+def dataArityMsg (xs : List String) (n : Nat) : String :=
+  if xs.length < n then s!"wrong number of arguments (given {n}, expected 0..{xs.length})"
+  else
+    let miss := xs.drop n
+    (if miss.length = 1 then "missing keyword: " else "missing keywords: ") ++ ", ".intercalate (miss.map (":" ++ ·))
+
 /-- 引数の数が合わないときの ArgumentError。インスタンスメソッドはレシーバの分を数えない。 -/
 def arityError (m : MethodDef) (vs : List Value) : Error :=
   let d := if m.name.contains '#' then 1 else 0
   -- 段階41: Struct の new に多すぎる引数を渡したとき
-  if let some msg := m.arityMsg then .exc "ArgumentError" msg else
+  if let some msg := m.arityMsg then
+    -- 段階42: Data の new は、足りなければ `missing keyword(s)`、多すぎれば `expected 0..n`
+    if msg = dataArityTag then .exc "ArgumentError" (dataArityMsg (m.params.drop 1) (vs.length - 1))
+    else .exc "ArgumentError" msg else
   if m.defaults.isEmpty then
     .exc "ArgumentError" s!"wrong number of arguments (given {vs.length - d}, expected {m.params.length - d})"
   else
@@ -1141,6 +1156,11 @@ inductive HeapObj where
   /-- Struct のクラス `C = Struct.new(:a, :b)` の印（段階41。docs/decisions/2026-12-02-struct-retry.md）: クラス C とメンバーの名前。
   クラスの定義を実行したときにヒープの末尾に置き、`==`・`inspect`・`is_a?` が読む。すぐ上のクラスは Struct -/
   | strct : String → List String → HeapObj
+  /-- Data のクラス `C = Data.define(:a, :b)` の印（段階42。docs/decisions/2026-12-02-data-module.md）。`strct` と同じく
+  クラスの定義を実行したときにヒープの末尾に置く。すぐ上のクラスは Data -/
+  | dataC : String → List String → HeapObj
+  /-- `include M` を書いたクラスの印（段階42）: クラス C と、祖先に入るモジュール（後に include したものが先） -/
+  | incl : String → List String → HeapObj
   deriving Repr, Inhabited
 
 /-- ヒープ。番地はリストの位置で、置いたものは消さない（GC は観測できない）。 -/
@@ -1153,7 +1173,21 @@ def userParent : Heap → String → Option String
   | [], _ => none
   | .cls c p :: h, x => if c = x then some p else userParent h x
   | .strct c _ :: h, x => if c = x then some "Struct" else userParent h x
+  | .dataC c _ :: h, x => if c = x then some "Data" else userParent h x
   | _ :: h, x => userParent h x
+
+/-- クラス `x` に include したモジュール（祖先に入る順。段階42）。 -/
+def includedH : Heap → String → List String
+  | [], _ => []
+  | .incl c ms :: h, x => if c = x then ms else includedH h x
+  | _ :: h, x => includedH h x
+
+/-- 祖先の並びの先頭（クラス自身）の直後に、include したモジュールを入れる（段階42）。 -/
+def withIncl (inc : List String) : List String → List String
+  | [] => []
+  | c :: r => c :: (inc ++ r)
+
+@[simp] theorem withIncl_nil (l : List String) : withIncl [] l = l := by cases l <;> rfl
 
 /-- クラス `c` のインスタンスの祖先（継承をたどる）。組み込みのクラス・組み込みの例外クラスと、印のないクラスは
 `classAncestors` と同じ。すぐ上のクラスが組み込みのクラス（`reservedClassNames`）の印はたどらない（クラスの定義が作らない）。
@@ -1163,10 +1197,14 @@ def ancestorsH (heap : Heap) : Nat → String → List String
   | n + 1, c =>
     if reservedClassNames.contains c || isExcClass c then classAncestors c
     else
+      -- 段階42: include したモジュールはクラス自身の直後
+      withIncl (includedH heap c) <|
       match userParent heap c with
       | some p =>
         -- 段階41: Struct のクラスの祖先は C・Struct・Enumerable・Object・Kernel・BasicObject
         if p = "Struct" then c :: classAncestors "Struct"
+        -- 段階42: Data のクラスの祖先は C・Data・Object・Kernel・BasicObject
+        else if p = "Data" then c :: classAncestors "Data"
         else if reservedClassNames.contains p then classAncestors c else c :: ancestorsH heap n p
       | none => classAncestors c
 
@@ -1176,7 +1214,7 @@ def classAncestorsH (heap : Heap) (c : String) : List String := ancestorsH heap 
 `isAV` と同じ（ファイルで定義したクラスは組み込みのクラスを継承できないので、祖先に入る組み込みのクラスは
 `Object`・`Kernel`・`BasicObject` だけで、それは `isAV` でも入っている）。 -/
 def isAVH (heap : Heap) (v : Value) (c : String) : Bool :=
-  if reservedClassNames.contains c && !(c = "Struct" || c = "Enumerable") then isAV v c
+  if reservedClassNames.contains c && !(c = "Struct" || c = "Enumerable" || c = "Data") then isAV v c
   else (classAncestorsH heap v.className).contains c
 
 /-- クラス `c` が例外クラスか（組み込みの例外クラスか、それを継承したクラス）。 -/
@@ -1256,7 +1294,18 @@ def fieldsGet (h : Heap) (a : Nat) : Option (List (String × Value)) :=
 def structMembersH : Heap → String → Option (List String)
   | [], _ => none
   | .strct c xs :: h, x => if c = x then some xs else structMembersH h x
+  -- 段階42: Data のクラスも同じ（メンバーの値はフィールド `@x`）
+  | .dataC c xs :: h, x => if c = x then some xs else structMembersH h x
   | _ :: h, x => structMembersH h x
+
+/-- クラス `c` が Data のクラスか（段階42）。 -/
+def isDataH : Heap → String → Bool
+  | [], _ => false
+  | .dataC c _ :: h, x => if c = x then true else isDataH h x
+  | _ :: h, x => isDataH h x
+
+/-- Struct・Data の `inspect` の頭（段階42）。 -/
+def structHead (h : Heap) (c : String) : String := if isDataH h c then "#<data " else "#<struct "
 
 /-- Struct のオブジェクト（番地 `a`）のメンバー `x` の値（インスタンス変数 `@x` に置く。未代入なら nil）。 -/
 def structField (h : Heap) (a : Nat) (x : String) : Value :=
@@ -1369,7 +1418,7 @@ def inspectV? (h : Heap) : Nat → List Nat → Value → Option String
       | some xs =>
         if a ∈ stk then none else
         (xs.mapM (fun x => (inspectV? h fuel (a :: stk) (structField h a x)).map (fun t => x ++ "=" ++ t))).map
-          (fun ps => "#<struct " ++ c ++ " " ++ ", ".intercalate ps ++ ">")
+          (fun ps => structHead h c ++ c ++ " " ++ ", ".intercalate ps ++ ">")
       | none => valInspect? (.ref c a)
     | v => valInspect? v
 
@@ -3083,6 +3132,32 @@ def ClassMember.openOk (c : String) : ClassMember → Bool
       !m.body.hasIvarSet
   | _ => false
 
+/-- Struct・Data が作るメソッドのうち、本体の `def` と include したモジュールで定義し直させない名前（段階41・42）。
+`to_s`・`inspect` は `puts`・式展開が直接見るので、モジュールでも定義させない。 -/
+def structGenNames : List String := ["to_a", "to_h", "members", "each", "with", "to_s", "inspect"]
+
+/-- モジュールの印（段階42）。`module M` を定義したときメソッド表に置く（`%` を含むので Ruby からは呼べない）。 -/
+def modMarker (m : String) : String := m ++ "%module"
+
+/-- モジュールの本体のメソッドとして書けるか（段階42）: `def` だけで、`initialize`・`&blk`・インスタンス変数への代入・
+`structGenNames`・`==` を書かない。 -/
+def ClassMember.moduleOk : ClassMember → Bool
+  | .defn m =>
+    ClassMember.ok (.defn m) && m.name != "initialize" && m.blockParam.isNone && !m.body.hasIvarSet &&
+      !(structGenNames.contains m.name) && m.name != "==" && m.name != "!="
+  | _ => false
+
+/-- include の並びが意味論の扱える形か（段階42）: どれも前に定義したモジュールで、重ならない。Struct・Data のクラスに include するなら、
+モジュールのメソッドはメンバーの読み書きと同じ名前を持たない（Ruby では `C = Struct.new` と `class C < Struct.new` で
+どちらが先に見つかるかが変わるため）。 -/
+def ClassDef.includesOk (ms : Methods) (cd : ClassDef) : Bool :=
+  cd.includes.eraseDups.length == cd.includes.length &&
+    cd.includes.all (fun m => (ms.find? (modMarker m)).isSome) &&
+    (match cd.struct with
+     | some xs => cd.includes.all (fun m => xs.all (fun x =>
+         (ms.find? (methodKey m x)).isNone && (ms.find? (methodKey m (x ++ "="))).isNone))
+     | none => true)
+
 /-- Struct のメンバーの名前と、本体に書いたメソッドの組が意味論の扱える形か（段階41）: メンバーは1つ以上で重ならず、
 小文字か `_` で始まる識別子で、予約した名前でない。本体は `def` だけで、`initialize` を定義せず、インスタンス変数に代入せず、
 メンバーの読み書きのメソッドと `to_a` の名前を使わない（Ruby では上書きになるが、意味論では決めない）。 -/
@@ -3092,18 +3167,25 @@ def ClassDef.structOk (cd : ClassDef) (xs : List String) : Bool :=
     cd.parent.isNone &&
     cd.members.all (fun m => match m with
       | .defn d => ClassMember.ok (.defn d) && d.name != "initialize" && !d.body.hasIvarSet &&
-          !(xs.contains d.name) && !(xs.any (fun x => x ++ "=" == d.name)) && d.name != "to_a"
+          !(xs.contains d.name) && !(xs.any (fun x => x ++ "=" == d.name)) && !(structGenNames.contains d.name)
       | _ => false)
 
 /-- 意味論が扱えるクラスの定義か: 大文字で始まる識別子の名前、組み込みのクラスでない、まだ定義されていない
 （再オープンでない）、メンバーの名前が BalasRuby のメソッド名。 -/
 def ClassDef.ok (ms : Methods) (cd : ClassDef) : Bool :=
   -- 段階40: 組み込みのクラスを開く形（何度開いてもよい）
-  if openableClasses.contains cd.name then cd.parent.isNone && cd.members.all (ClassMember.openOk cd.name) else
+  if openableClasses.contains cd.name then
+    cd.parent.isNone && cd.includes.isEmpty && !cd.isModule && cd.members.all (ClassMember.openOk cd.name) else
   isIdentChars cd.name.toList && (match cd.name.toList.head? with | some c => c.isUpper | none => false) &&
     !(reservedClassNames.contains cd.name) && (ms.find? (ctorName cd.name)).isNone &&
     (ms.find? (excMarker cd.name)).isNone && !(isExcClass cd.name) &&
-    cd.members.all ClassMember.ok &&
+    -- 段階42: モジュールと同じ名前は使わない
+    (ms.find? (modMarker cd.name)).isNone &&
+    (if cd.isModule then
+      -- 段階42: モジュールは `def` だけ（継承・include・Struct・Data にしない）
+      cd.parent.isNone && cd.includes.isEmpty && cd.struct.isNone && !cd.data && cd.members.all ClassMember.moduleOk
+    else
+    cd.members.all ClassMember.ok && cd.includesOk ms && (!cd.data || cd.struct.isSome) &&
     -- 段階41: Struct のクラス
     (match cd.struct with | some xs => cd.structOk xs | none => true) &&
     -- 段階40: 継承するクラスは、前に定義したクラスか、例外クラス（例外クラスを継承したクラスの本体は空）
@@ -3113,7 +3195,11 @@ def ClassDef.ok (ms : Methods) (cd : ClassDef) : Bool :=
         -- 段階41: Struct のクラス（initialize の引数の数の誤りのメッセージが Struct のもの）は継承しない
         match ms.find? (ctorName p) with
         | some m => m.arityMsg.isNone
-        | none => false)
+        | none => false) &&
+    -- 段階42: 例外クラスを継承したクラスには include しない
+    (match cd.parent with
+     | some p => !(excBased ms p) || cd.includes.isEmpty
+     | none => true))
 
 /-- ヒープに置くクラスか（段階4）: `attr_writer` / `attr_accessor` があるか、initialize の外でインスタンス変数に代入する。
 そうでないクラスは段階3と同じ値オブジェクト（作った後にインスタンス変数が変わらないので、同一性を見る操作がなければ値と区別できない）。 -/
@@ -3135,6 +3221,23 @@ def ClassDef.toMethods (cd : ClassDef) : Methods :=
     else ms ++ [{ name := ctorName cd.name, params := [ctorKey], body := .var ctorKey }]
   if cd.mutable then ms.map (MethodDef.allocFirst cd.name) else ms
 
+/-- 意味論の対象外にする式（段階42）。`self.%oom` を呼ぶ（Ruby のメソッド名にならないので定義はなく、
+ヒープのオブジェクトの中では `missingMethod` が意味論の対象外にする）。`what` は説明のためだけの名前。 -/
+def outOfModelE (what : String) : Expr := .send .self ("%oom:" ++ what) []
+
+/-- `Data#with` のキーワード引数を受け取る引数の名前（段階42）。 -/
+def withKw : String := "%kw"
+
+/-- Struct・Data の `to_h`（段階42）: メンバーの Symbol をキーにした新しい Hash。ブロックつきは意味論の対象外。 -/
+def structToH (c : String) (xs : List String) : MethodDef :=
+  { name := methodKey c "to_h", params := [selfKey],
+    body := .ite .blockGiven (outOfModelE "to_h with a block")
+      (.hash (.nil :: xs.flatMap (fun x => [.sym x, .ivar ("@" ++ x)]))) }
+
+/-- Struct・Data の `members`（段階42）: メンバーの Symbol の配列。 -/
+def structMembersM (c : String) (xs : List String) : MethodDef :=
+  { name := methodKey c "members", params := [selfKey], body := .arr (xs.map .sym) }
+
 /-- Struct のクラス `c`（メンバー `xs`）に、`Struct.new` が作るメソッド（段階41）:
 - `C#initialize(%ctor, x₁ = nil, ...)`: オブジェクトをヒープに移してから、メンバーごとに `@x = x`。引数が多すぎれば
   ArgumentError「struct size differs」
@@ -3148,12 +3251,50 @@ def structMethods (c : String) (xs : List String) : Methods :=
   { name := methodKey c "to_a", params := [selfKey], body := .arr (xs.map (fun x => .ivar ("@" ++ x))) } ::
   { name := methodKey c "to_s", params := [selfKey], body := .interp [.self] } ::
   { name := methodKey c "inspect", params := [selfKey], body := .interp [.self] } ::
+  -- 段階42: `to_h`・`members`・`each`
+  structToH c xs :: structMembersM c xs ::
+  { name := methodKey c "each", params := [selfKey],
+    body := .ite .blockGiven (xs.foldr (fun x b => .seq (.yield [.ivar ("@" ++ x)]) b) .self) (outOfModelE "Struct#each without a block") } ::
   xs.flatMap (fun x => [ClassMember.toMethod c (.reader x), ClassMember.toMethod c (.writer x)])
+
+/-- Data のクラス `c`（メンバー `xs`）に、`Data.define` が作るメソッド（段階42。docs/decisions/2026-12-02-data-module.md）:
+- `C#initialize(%ctor, x₁, ...)`: オブジェクトをヒープに移してから、メンバーごとに `@x = x`。引数の数の誤りは `dataArityMsg`
+- メンバーごとの読み出し `C#x`（書き込みはない）、`C#to_h`・`C#members`・`C#to_s`・`C#inspect`（`#<data C x=1, y=2>`）
+- `C#with(%kw)`: `harness/ast.rb` は `v.with(x: e, ...)` を Hash を1つ渡す呼び出しに読む。キーがどれもメンバーなら、
+  渡したメンバーを置き換えた新しいオブジェクト（`C.new(%kw.fetch(:x, @x), ...)`）。メンバーでないキーがあれば意味論の対象外 -/
+def dataMethods (c : String) (xs : List String) : Methods :=
+  { name := ctorName c, params := ctorKey :: xs,
+    body := .seq (.assign ctorKey (.send (.var ctorKey) allocName []))
+      (xs.foldr (fun x b => .seq (.ivarSet ("@" ++ x) (.var x)) b) (.var ctorKey)),
+    arityMsg := some dataArityTag } ::
+  { name := methodKey c "to_s", params := [selfKey], body := .interp [.self] } ::
+  { name := methodKey c "inspect", params := [selfKey], body := .interp [.self] } ::
+  structToH c xs :: structMembersM c xs ::
+  { name := methodKey c "with", params := [selfKey, withKw],
+    body := .ite (.binop .eq (xs.foldl (fun n x =>
+        .binop .add n (.ite (.send (.var withKw) "key?" [.sym x]) (.int 1) (.int 0))) (.int 0))
+        (.send (.var withKw) "size" []))
+      (.new c (xs.map (fun x => .send (.var withKw) "fetch" [.sym x, .ivar ("@" ++ x)])))
+      (outOfModelE "Data#with with a keyword that is not a member") } ::
+  xs.map (fun x => ClassMember.toMethod c (.reader x))
 
 /-- 名前が `p#` で始まるメソッドを、クラス `c` のメソッド `c#...` にしたもの（段階40: 継承したメソッド）。 -/
 def MethodDef.inheritTo (p c : String) (m : MethodDef) : Option MethodDef :=
   if m.name.startsWith (p ++ "#") then some { m with name := c ++ "#" ++ String.ofList (m.name.toList.drop (p.length + 1)) }
   else none
+
+/-- include したモジュールのメソッドを、クラスのメソッド `C#m` の名前で写したもの（段階42）。後に include したモジュールが先
+（Ruby の祖先の順）。モジュールのメソッドは本体の `self` をクラスのオブジェクトにして動くので、写せばそのクラスのメソッドとして呼べる。 -/
+def ClassDef.inclMethods (cd : ClassDef) (ms : Methods) : Methods :=
+  cd.includes.reverse.flatMap (fun m => ms.filterMap (MethodDef.inheritTo m cd.name))
+
+/-- 継承しない・Struct でないクラスに include したとき（段階42）: `toMethods` の本体のメソッドの直後にモジュールのメソッドを入れる。
+モジュールのメソッドはインスタンス変数に代入しない（`ClassMember.moduleOk`）ので、ヒープに置くかどうかは本体だけで決まる。 -/
+def ClassDef.inclToMethods (cd : ClassDef) (ms : Methods) : Methods :=
+  let own := cd.members.reverse.map (ClassMember.toMethod cd.name)
+  let ctor := if cd.members.any ClassMember.isInit then [] else [{ name := ctorName cd.name, params := [ctorKey], body := .var ctorKey }]
+  let all := own ++ cd.inclMethods ms ++ ctor
+  if cd.mutable then all.map (MethodDef.allocFirst cd.name) else all
 
 /-- クラスの定義を実行したときにメソッド表の先頭に足すメソッド（段階40）。継承しないクラスは `toMethods`。
 `class C < P` は、C で定義したメソッドの後に、P のメソッド（P が継承したものを含む）を `C#m` の名前で写したものを並べる
@@ -3161,20 +3302,28 @@ def MethodDef.inheritTo (p c : String) (m : MethodDef) : Option MethodDef :=
 作りかけのオブジェクトをヒープに移す（P の initialize がすでに移していれば何もしない）。
 例外クラスを継承したクラスは、印 `excMarker C` だけを足す。 -/
 def ClassDef.methodsIn (cd : ClassDef) (ms : Methods) : Methods :=
+  -- 段階42: モジュールは、本体のメソッド `M#m` と印
+  if cd.isModule then cd.members.reverse.map (ClassMember.toMethod cd.name) ++ [{ name := modMarker cd.name, params := [], body := .nil }] else
   -- 段階41: Struct のクラスは、本体に書いたメソッドの後に `Struct.new` が作るメソッド
-  if let some xs := cd.struct then cd.members.reverse.map (ClassMember.toMethod cd.name) ++ structMethods cd.name xs else
+  -- 段階42: include したモジュールのメソッドは、本体のメソッドの後、Struct・Data が作るメソッドの前
+  if let some xs := cd.struct then
+    cd.members.reverse.map (ClassMember.toMethod cd.name) ++ cd.inclMethods ms ++
+      (if cd.data then dataMethods cd.name xs else structMethods cd.name xs) else
   match cd.parent with
-  | none => cd.toMethods
+  | none => if cd.includes.isEmpty then cd.toMethods else cd.inclToMethods ms
   | some p =>
     if excBased ms p then [{ name := excMarker cd.name, params := [], body := .nil }]
     else
-      let all := cd.members.reverse.map (ClassMember.toMethod cd.name) ++ ms.filterMap (MethodDef.inheritTo p cd.name)
+      let all := cd.members.reverse.map (ClassMember.toMethod cd.name) ++ cd.inclMethods ms ++
+        ms.filterMap (MethodDef.inheritTo p cd.name)
       if cd.mutable then all.map (MethodDef.allocFirst cd.name) else all
 
 /-- クラスの定義を実行したときの状態（段階40）: 継承したクラスなら、ヒープの末尾に印 `HeapObj.cls C P` を置く。 -/
 def ClassDef.register (cd : ClassDef) (st : St) : St :=
-  -- 段階41: Struct のクラスは印 `HeapObj.strct C xs`
-  if let some xs := cd.struct then { st with heap := st.heap ++ [.strct cd.name xs] } else
+  -- 段階42: include したモジュールの印 `HeapObj.incl C Ms`（include がなければ置かない）
+  let st := if cd.includes.isEmpty then st else { st with heap := st.heap ++ [.incl cd.name cd.includes.reverse] }
+  -- 段階41: Struct のクラスは印 `HeapObj.strct C xs`（段階42: Data のクラスは `HeapObj.dataC C xs`）
+  if let some xs := cd.struct then { st with heap := st.heap ++ [if cd.data then .dataC cd.name xs else .strct cd.name xs] } else
   match cd.parent with
   | none => st
   | some p => { st with heap := st.heap ++ [.cls cd.name p] }

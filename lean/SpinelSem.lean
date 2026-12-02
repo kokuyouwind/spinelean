@@ -34,3 +34,4 @@ import SpinelSem.SymConstLemmas
 import SpinelSem.ExcLemmas
 import SpinelSem.RetryLemmas
 import SpinelSem.StructLemmas
+import SpinelSem.DataLemmas

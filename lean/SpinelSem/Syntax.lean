@@ -250,6 +250,13 @@ structure ClassDef where
   /-- `C = Struct.new(:a, :b) do ... end` と `class C < Struct.new(:a, :b) ... end` のメンバーの名前（段階41。
   docs/decisions/2026-12-02-struct-retry.md）。`members` は `def` で足すメソッド -/
   struct : Option (List String) := none
+  /-- `C = Data.define(:a, :b) do ... end` と `class C < Data.define(:a, :b)`（段階42。docs/decisions/2026-12-02-data-module.md）。
+  `struct` にメンバーの名前を置き、これを true にする -/
+  data : Bool := false
+  /-- `module M ... end`（段階42）。インスタンスメソッドの `def` だけを持ち、インスタンスを作らない -/
+  isModule : Bool := false
+  /-- 本体に書いた `include M`（段階42）。書いた順 -/
+  includes : List String := []
   deriving Repr, Inhabited
 
 /-- トップレベルの文。Ruby と同じく、`def` は実行された時点でメソッド表に入る。 -/
