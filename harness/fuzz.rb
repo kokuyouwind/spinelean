@@ -166,6 +166,10 @@ module Fuzz
         else e
         end
       } },
+    # 段階37: メソッドが受け取ったブロックを一度も呼ばないとき、ブロックの引数の型が決まらず、それをほかで Integer で呼ばれる
+    # メソッドに渡すと C がコンパイルできない（reports/2026-12-02-block-param-never-yielded.md）。ブロックの本体を 0 にする
+    { id: "block-param-never-yielded", report: "reports/2026-12-02-block-param-never-yielded.md",
+      rewrite: ->(e) { e[0] == :bpcall ? [:bpcall, e[1], e[2], e[3], [[:int, 0]]] : e } },
     # 段階36: 次の3つ。どれも reports/2026-12-02-*.md に下書きがある
     # - ブロックに値つきの break があり、そのメソッドが `p(yield(e))` を使うとき、break を返す呼び出しの結果を別のメソッド呼び出しに
     #   渡して代入すると、Integer の変数に RbVal を入れる C を出す。ブロックの break を外す
@@ -188,17 +192,19 @@ module Fuzz
   ].freeze
 
   def explain_compile_error(prog, dir, name)
-    COMPILE_BUGS.each do |bug|
-      p2 = map_prog(prog, &bug[:rewrite])
+    # 1つの書き換えでコンパイルできるようになれば、そのバグ。だめなら2つの書き換えを重ねる（段階37: 複数のバグが重なるプログラム）
+    COMPILE_BUGS.map { [_1] }.concat(COMPILE_BUGS.combination(2).to_a).each do |bugs|
+      p2 = bugs.reduce(prog) { |acc, bug| map_prog(acc, &bug[:rewrite]) }
       next if p2 == prog
 
-      src = File.join(dir, "#{name}-#{bug[:id]}.rb")
+      id = bugs.map { _1[:id] }.join("+")
+      src = File.join(dir, "#{name}-#{id}.rb")
       File.write(src, render(p2))
       s2 = run_spinel(src, dir, timeout: TIMEOUT)
       next if s2.exc.to_s.start_with?("SpinelCompileError")
 
-      return Verdict.new(kind: :known, name: "spinel-bug:#{bug[:id]}",
-                         category: "Spinel のバグ（既知。下書き: #{bug[:report]}）", detail: "")
+      return Verdict.new(kind: :known, name: "spinel-bug:#{id}",
+                         category: "Spinel のバグ（既知。下書き: #{bugs.map { _1[:report] }.join(", ")}）", detail: "")
     end
     nil
   end

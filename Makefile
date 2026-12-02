@@ -1,8 +1,8 @@
 # make check = すべての検査（ローカル実行が基本。GitHub Actions には依存しない）
 CRUBY ?= $(shell command -v ruby)
 
-.PHONY: check lean proofs ruby-lean ruby-lean-update harness gen-check float-check fuzz-smoke tla-smoke balas-smoke
-check: lean proofs ruby-lean harness gen-check float-check fuzz-smoke balas-smoke tla-smoke
+.PHONY: check reports-check lean proofs ruby-lean ruby-lean-update harness gen-check float-check fuzz-smoke tla-smoke balas-smoke
+check: lean proofs ruby-lean harness gen-check float-check fuzz-smoke balas-smoke tla-smoke reports-check
 	@echo "make check: all ok"
 
 lean:
@@ -30,6 +30,10 @@ gen-check: lean
 # Float の差分テスト（ランダムな倍精度の値と演算。固定シードの軽い版。docs/decisions/2026-11-30-float.md）
 float-check: lean
 	$(CRUBY) harness/float_check.rb --seed 1 --lines 400 --files 3
+
+# reports/ の下書きが reports/README.md の一覧に1つずつ載っているか（段階37）
+reports-check:
+	$(CRUBY) harness/check_reports.rb
 
 # 意味論をオラクルにした差分テスト（固定シードの軽い版）。既知でない分類が出たら失敗
 fuzz-smoke: lean

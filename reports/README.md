@@ -1,0 +1,86 @@
+# reports/ — Spinel への報告候補の一覧（段階37 で整理）
+
+ここにあるのは matz/spinel への報告の**下書きだけ**です。未提出で、自動で issue や PR は立てません。提出はユーザーが判断します。
+対象は Spinel 2026.10.25 (2814693f6)、比較の基準は CRuby 4.0.4。37件の下書きを、原因が同じとみられるものにまとめ、優先度をつけました。
+`make check` の `reports-check`（`harness/check_reports.rb`）が、`reports/*.md` がこの一覧に1つずつ載っていることを検査します。
+
+## 優先度の付け方
+
+- **S**: CRuby と同じに動くふつうの書き方で、エラーなしに違う結果が出る（気づきにくく、実害が大きい）
+- **A**: Spinel のコンパイラがクラッシュする、またはふつうの書き方が C のコンパイルエラーや拒否になる（気づける）
+- **B**: 副作用のある引数や端の値など、少し変わった書き方で結果や順番が変わる
+- **C**: 端の値・表示の違い、または意図的な仕様差かもしれないもの（報告ではなく質問の形がよい）
+
+## 提出のまとめ方（案）
+
+同じ原因とみられるものは issue 1本にして、再現コードを並べるのがよさそうです。下の「束」が1本の issue の単位で、37件が12本になります。
+
+| 束 | 優先度 | 題の案 | 含む下書き | 一緒にする理由 |
+|---|---|---|---|---|
+| T1 | S | ブロックの中で受け手・上限の変数を書き換えると回数が変わる | times-receiver-reevaluated, upto-limit-reread | 同じ形。`n.times { n = 1 }` と `1.upto(n) { n = 1 }`。受け手・上限を毎回読み直す |
+| T2 | S | proc の中の `return`・`block_given?` が外側のメソッドの文脈を見失う | nested-proc-return, block-given-in-proc | どちらも proc / lambda の中で外側のメソッドの文脈を見失う |
+| T3 | S | `Float#round` が型の分からない値や特定の桁数で CRuby と違う | float-round-poly-receiver, float-round-literal-digits-negative-zero, float-round-15-digits, float-round-negative-digits | `Float#round` の実装の差。poly-receiver は半分切り上げの補正を飛ばす（最も影響が大きい）。残りは端の桁数。poly-receiver だけ先に別 issue にしてもよい |
+| T4 | A | yield の結果の型が呼び出しごとに違うとき C がコンパイルエラーになる | blockless-yield-untyped, yield-block-return-nilable, proc-arg-yield-poly, nested-block-call-arg, yield-break-poly-result, block-param-never-yielded | どれも「同じメソッドを違う型の呼び出しから使うと yield / b.call の結果の型が決まらず、sp_RbVal と sp_int が混ざる」形（block-param-never-yielded は、呼ばれないブロックの引数の型が決まらない形）。型推論の同じ欠陥の可能性が高い |
+| T5 | A | 自動で Bignum に昇格しうる Integer で、op-assign や `chr`・`upto`・`downto` が使えない | opassign-promoted-index, promoted-int-methods-refused | どちらも「昇格しうる Integer」の経路が一部のメソッド・代入に対応していない |
+| T6 | A | 空のコレクションと nilable の型推論 | empty-hash-literal-string-key, hash-fetch-nilable-default | どちらも `{}` や nilable の値の型推論で、Integer のはずが String や RbVal になる |
+| T7 | A | コンパイラが `"#{}"`（空の埋め込み）でクラッシュする | empty-interpolation-crash | 1行で再現でき、直し方も小さい。出しやすい |
+| T8 | B | 引数・Hash リテラル・Range の端の評価の順番と回数 | call-argument-evaluation-order, binop-nil-arg-checked-first, hash-literal-value-call-before-key, range-each-break-endpoints, neg-proc-call-twice | 副作用や例外のある式の順番・回数が CRuby と違う。call-argument-evaluation-order と binop-nil-arg-checked-first は同根（C の引数評価順任せ）。neg-proc-call-twice と range-each-break-endpoints の「2回評価」は別の原因の可能性があるので、本文で分けて書く |
+| T9 | B | 呼び出しの前に評価されるはずの引数が評価されない | blockless-yield-skips-args, hash-fetch-default-lazy | どちらも引数が評価されず、CRuby が出す例外や出力が出ない |
+| T10 | B | 反復の最中のコレクションの書き換え | select-reject-reread, hash-map-add-key | どちらも反復中に元のコレクションを書き換えたときの扱い（値の読み直し、新しいキーの追加を検出しない） |
+| T11 | B | Integer のあふれを検出しない経路 | constant-divisor-overflow-wraps, int-round-digits-overflow, range-sum-truncated | README の「int64 を超えたら RangeError」に反して、静かにラップ・切り捨てする経路 |
+| T12 | C | 小さな違い（質問として出す） | to_i-0d-prefix, empty-range-inject, puts-recursive-array, class-before-definition, chr-control-inspect, array-sum-float-init | 独立した端の違い。chr-control-inspect と array-sum-float-init は意図的な仕様差かもしれないので、まず質問にする。to_i-0d-prefix と empty-range-inject は直しが小さいので、単独で出してもよい |
+
+おすすめの提出順: T1 → T4 → T3（poly-receiver）→ T7 → T2 → T5 → T6 → T11 → 残り。
+T1 は再現が3行で、`n.times { n -= 1 }` のような書き方は実際のコードにもありうる。T4 は件数が多いので、1本にまとめると直す側にも原因が見えやすい。
+
+## すべての下書き（37件）
+
+「回帰」は `tests/programs/` の `# spinel-bug:` つきの再現（`make check` の `harness` が、Spinel がまだ違う結果を出すことを確かめる）。
+「分類」は `harness/fuzz.rb` の `KNOWN_BUGS` / `COMPILE_BUGS` の id（ランダム差分テストが既知として扱う）。
+
+| 下書き | 束 | 優先度 | 症状 | 回帰 | 分類 |
+|---|---|---|---|---|---|
+| 2026-11-29-call-argument-evaluation-order | T8 | B | 引数が右から左に評価され、例外の種類が変わる | spinel_bug_call_arg_order | call-args-right-to-left |
+| 2026-11-29-constant-divisor-overflow-wraps | T11 | B | 定数の除数が int64 をあふれるとラップする | spinel_bug_const_divisor | const-divisor-wraps |
+| 2026-11-30-block-given-in-proc | T2 | S | proc / lambda の中の `block_given?` が常に false | なし | なし |
+| 2026-11-30-class-before-definition | T12 | C | 定義前の `C.new` が NameError にならない | なし | なし |
+| 2026-11-30-empty-interpolation-crash | T7 | A | `"#{}"` でコンパイラがクラッシュ | spinel_bug_empty_interp | なし |
+| 2026-11-30-float-round-literal-digits-negative-zero | T3 | B | 桁数がリテラルのとき `-0.0` の符号を落とす | float_round_neg_zero | なし |
+| 2026-11-30-float-round-negative-digits | T3 | C | 負の桁数の `Float#round` が double で丸める | なし | なし |
+| 2026-11-30-float-round-poly-receiver | T3 | S | 型が分からない値の `round(n)` が半分切り上げの補正を飛ばす | float_round_poly | なし |
+| 2026-11-30-times-receiver-reevaluated | T1 | S | `n.times { n = 1 }` で受け手を読み直す | spinel_bug_times_receiver | なし |
+| 2026-11-30-to_i-0d-prefix | T12 | C | `"0d12".to_i` が 0 | なし | なし |
+| 2026-12-01-array-sum-float-init | T12 | C | `sum(0.0)` が補正つきで CRuby と違う（仕様差の扱い） | なし | なし |
+| 2026-12-01-binop-nil-arg-checked-first | T8 | B | `nil % nil` が NoMethodError でなく TypeError | spinel_bug_binop_nil_arg | binop-nil-arg-checked-first |
+| 2026-12-01-blockless-yield-skips-args | T9 | B | ブロックなしの `yield(e)` が `e` を評価しない | spinel_bug_yield_args_skipped | blockless-yield-skips-args |
+| 2026-12-01-blockless-yield-untyped | T4 | A | ブロックなしでしか呼ばれないメソッドの yield が C のコンパイルエラー | spinel_bug_blockless_yield | blockless-yield-untyped |
+| 2026-12-01-chr-control-inspect | T12 | C | `0.chr.inspect` が UTF-8 の `"\u0000"`（CRuby は `"\x00"`） | なし | なし |
+| 2026-12-01-empty-hash-literal-string-key | T6 | A | 空の Hash リテラルのキーが String になり Integer として使えない | empty_hash_literal_key | empty-hash-literal-string-key |
+| 2026-12-01-empty-range-inject | T12 | B | 空の Range の `inject`（初期値なし）が nil でなく始点を返す | empty_range_inject | なし |
+| 2026-12-01-float-round-15-digits | T3 | C | `round(15)` 以上の桁数で 1 ulp 違う | なし | なし |
+| 2026-12-01-hash-fetch-default-lazy | T9 | B | `Hash#fetch` の既定値の引数が、キーがあると評価されない | hash_fetch_default_lazy | hash-fetch-default-lazy |
+| 2026-12-01-hash-fetch-nilable-default | T6 | A | nilable の既定値の `Hash#fetch` が C のコンパイルエラー | hash_fetch_nilable_default | hash-fetch-nilable-default |
+| 2026-12-01-hash-map-add-key | T10 | B | `Hash#map` の中でキーを足しても RuntimeError にならない | hash_map_add_key | なし |
+| 2026-12-01-int-round-digits-overflow | T11 | B | 負の桁数の `ceil`・`floor`・`round` が int64 を超えると違う値 | int_round_digits_big, int_round_digits_overflow | なし |
+| 2026-12-01-nested-proc-return | T2 | S | proc の中の proc の `return` が内側だけ抜ける | なし | なし |
+| 2026-12-01-proc-arg-yield-poly | T4 | A | proc の中から yield するメソッドを呼ぶと C のコンパイルエラー | proc_arg_yield_poly | proc-arg-yield-poly |
+| 2026-12-01-puts-recursive-array | T12 | C | 自分自身を含む配列の `puts` が1段多く出す | spinel_bug_puts_recursive_array | なし |
+| 2026-12-01-range-sum-truncated | T11 | B | 2**30 個を超える `Range#sum` が違う値 | range_sum_huge | なし |
+| 2026-12-01-select-reject-reread | T10 | B | `reject`・`Hash#select`・`Hash#reject` が値をブロックの後に読む | enum_capture_spinel | なし |
+| 2026-12-01-yield-block-return-nilable | T4 | A | nilable の yield の値と、`return` で終わるブロックが C のコンパイルエラー | yield_block_return_nilable | yield-block-return-nilable |
+| 2026-12-02-block-param-never-yielded | T4 | A | 一度も呼ばれないブロックの引数を、Integer でも呼ばれるメソッドに渡すと C のコンパイルエラー | block_param_never_yielded | block-param-never-yielded |
+| 2026-12-02-hash-literal-value-call-before-key | T8 | B | Hash リテラルで値の呼び出しの最初の引数がキーより先 | spinel_bug_hash_literal_order | hash-literal-value-call-before-key |
+| 2026-12-02-neg-proc-call-twice | T8 | B | `-q.call(x)` が呼び出しを2回行う | なし | neg-proc-call-twice |
+| 2026-12-02-nested-block-call-arg | T4 | A | `b.call(x / b.call(x))` を2回呼ぶと C のコンパイルエラー | nested_block_call_arg | nested-block-call-arg |
+| 2026-12-02-opassign-promoted-index | T5 | A | 昇格する Integer への `x *= a[i]` が C のコンパイルエラー | opassign_promoted_index | opassign-promoted-index |
+| 2026-12-02-promoted-int-methods-refused | T5 | A | 昇格しうる Integer の `chr`・`upto`・`downto` をコンパイル拒否 | なし | promoted-int-methods-refused |
+| 2026-12-02-range-each-break-endpoints | T8 | B | `break` つきの `(a..b).each` が両端を右から2回評価 | なし | range-each-break-endpoints |
+| 2026-12-02-upto-limit-reread | T1 | S | `1.upto(n) { n = 1 }` で回数が変わる | spinel_bug_upto_limit | なし |
+| 2026-12-02-yield-break-poly-result | T4 | A | 値つき `break` のブロックがあると別の呼び出しの結果が型なしになり C のコンパイルエラー | yield_break_poly_result | yield-break-poly-result |
+
+## 整理の方針と注意
+
+- 下書きのファイルは、回帰テスト・ファザー・ドキュメントから参照されているので、まとめても消したり名前を変えたりしない。まとめ方はこの一覧だけに書く
+- 束の「同根」は、再現コードの形からの見立てで、Spinel のソースで確かめたわけではない。提出前に、束の中の再現コードを1つずつ最小の形で再確認すること
+- 優先度は、書き方の自然さと、結果が静かに違うかどうかで決めた。Spinel 側の直しやすさは見ていない
+- 新しいバグを下書きにしたら、この一覧に1行足す（足し忘れは `reports-check` が検出する）
