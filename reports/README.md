@@ -31,12 +31,12 @@
 | T12 | C | 小さな違い（質問として出す） | to_i-0d-prefix, empty-range-inject, puts-recursive-array, class-before-definition, chr-control-inspect, array-sum-float-init | 独立した端の違い。chr-control-inspect と array-sum-float-init は意図的な仕様差かもしれないので、まず質問にする。to_i-0d-prefix と empty-range-inject は直しが小さいので、単独で出してもよい |
 | T13 | B | `rescue => @ivar` がインスタンス変数に代入しない | rescue-ivar-reference | 段階39 で見つけた1件。ローカル変数なら正しく動く |
 | T14 | C | ユーザーのクラスの Comparable の端の違い | integer-eq-comparable-reverse, comparable-clamp-arity | 段階43 で見つけた2件。どちらも include Comparable したクラスで、ふつうの書き方（2引数の clamp・`obj == 1`）は CRuby と一致する |
-| T15 | B | ユーザーのクラスの Enumerable の打ち切り | enumerable-each-not-stopped | 段階44 で見つけた。include Enumerable したクラスで、map・select・inject の break、引数なしの any?・all?・none? の打ち切り、min・sum の例外が each を最後まで回してから効く。each に副作用がなければ結果は同じ |
+| T15 | B | ユーザーのクラスの Enumerable の打ち切り | enumerable-each-not-stopped, enum-slice-break-value, enum-to-h-message | 段階44 で見つけた。include Enumerable したクラスで、map・select・inject の break、引数なしの any?・all?・none? の打ち切り、min・sum の例外が each を最後まで回してから効く。each に副作用がなければ結果は同じ。段階45 で、each_slice・each_cons の break の値が捨てられることと、to_h のメッセージの違いを足した |
 
 おすすめの提出順: T1 → T4 → T3（poly-receiver）→ T7 → T2 → T5 → T6 → T11 → 残り。
 T1 は再現が3行で、`n.times { n -= 1 }` のような書き方は実際のコードにもありうる。T4 は件数が多いので、1本にまとめると直す側にも原因が見えやすい。
 
-## すべての下書き（40件）
+## すべての下書き（43件）
 
 「回帰」は `tests/programs/` の `# spinel-bug:` つきの再現（`make check` の `harness` が、Spinel がまだ違う結果を出すことを確かめる）。
 「分類」は `harness/fuzz.rb` の `KNOWN_BUGS` / `COMPILE_BUGS` の id（ランダム差分テストが既知として扱う）。
@@ -84,6 +84,8 @@ T1 は再現が3行で、`n.times { n -= 1 }` のような書き方は実際の�
 | 2026-12-02-integer-eq-comparable-reverse | T14 | C | `1 == obj`（obj は Comparable）が obj の `==` を呼ばない | comparable_spinel_bugs | なし |
 | 2026-12-02-comparable-clamp-arity | T14 | C | 引数の数が違う `clamp` が NoMethodError | comparable_spinel_bugs | なし |
 | 2026-12-02-enumerable-each-not-stopped | T15 | B | include Enumerable のクラスで break・打ち切り・例外が each を止めない | enumerable_spinel_bugs | なし |
+| 2026-12-02-enum-slice-break-value | T15 | B | include Enumerable のクラスの each_slice・each_cons で break の値が捨てられる | enum_more_spinel_bugs | なし |
+| 2026-12-02-enum-to-h-message | T15 | C | include Enumerable のクラスの to_h のメッセージが Array#to_h の古い書き方 | enum_more_spinel_bugs | なし |
 
 ## 整理の方針と注意
 

@@ -120,11 +120,16 @@ Spinel では nil のままなので、ローカル変数で受けるとよい�
   `take_while`・`find`・`find_index`・`include?`・`count`・`sum`・`min`・`max`・`sort`・`inject`・`each_with_index`・`each_with_object`・
   `first`・`take`・`any?`・`all?`・`none?` などが使える。`each` は `yield` に値を1つだけ渡す。2つ渡したいときは `yield [a, b]`）。
   まだないのは、`keyword_init:`、Struct・Data の継承、メンバーの順でない `P.new(y: 2, x: 1)`、
-  Comparable・Enumerable を include したクラスの継承・Struct や Data への include・`clamp(range)`、Enumerable の `sort_by`・`min_by`・
-  `group_by`・`tally`・`zip`・`each_slice` など、Float を足す `sum`、自前のクラスの開き直し
+  Comparable・Enumerable を include したクラスの継承・Struct や Data への include・`clamp(range)`、Enumerable の `zip`・`minmax`・`min(n)` など、
+  Float を足す `sum`、自前のクラスの開き直し
+- 段階45 で Enumerable の `min_by`・`max_by`・`sort_by`・`group_by`・`tally`・`uniq`・`to_h`・`each_slice`・`each_cons`・`flat_map`・
+  `reverse_each` と、Array・Range の `each_with_object(memo) { |x, memo| ... }`、Integer の `(a..b).step(s) { ... }`・`a.step(b, s) { ... }` が入った。
+  `sort_by` は、キーがどれも違う Integer か、どれも違う String のときだけ（同じキーがあると CRuby の並びが決まらない）。
+  `group_by`・`tally`・`uniq` のキーは Hash と同じく Integer・String・Symbol。`size` を定義したクラスの `each_slice`・`each_cons` はまだない。
+  Array・Hash の組み込みの `sort_by`・`group_by`・`tally`・`uniq` と、Hash の `each_with_object`、Float の `step` もまだない
 - 段階39 で例外が入った。まだないのは、引数なしの `raise`（`rescue` の `else` と `retry` は段階41 で入った）・
   `e.class`・`e.inspect`・`p e`・`e.backtrace`、Spinel モードで整数のあふれ（RangeError）を `rescue` する形（意味論の対象外）
-- `format`・`print`、`step` / `each_with_object`・Range の `each_slice` などのブロックつきのメソッド
+- `format`・`print`、Range の `each_slice` などのブロックつきのメソッド
 - Array の `shift`・`unshift`・`uniq`・`index`、String の `<<`（書き換え）・大小の比較・正規表現
 
 ファイルの中で定義していないメソッドをレシーバなしで呼ぶ形（`format(...)`・`rand`・定義していない `foo`）は読まない（段階33）。

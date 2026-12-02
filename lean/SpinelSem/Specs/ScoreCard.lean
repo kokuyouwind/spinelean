@@ -1,6 +1,7 @@
 import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.ScoreCard
 import SpinelSem.EnumerableLemmas
+import SpinelSem.EnumMoreLemmas
 import SpinelSem.ObjectLemmas
 
 /-!
@@ -121,5 +122,93 @@ theorem max_call (x y z : Int) (k : Nat) (c : Ctx) (st : St) :
     table methods (k + 2) (methodKey "ScoreCard" "max") [card x y z] c st = (.ok (.int (max (max x y) z)), st) := by
   rw [enum_max_call (by with_unfolding_all rfl) (each_yields_int x y z k c)]
   simp [List.max?, optIntV]
+
+/-!
+### BalasRuby 段階45: 途中で止まる each と find
+
+docs/decisions/2026-12-02-enum-more.md。`each_stops` は、`each` がブロックの失敗（`break` など）をそのまま伝えることも含めた
+高階の仕様 `EachStops`。`find_call` は、それを一般の補題 `enum_find_call`（`EnumMoreLemmas.lean`）に渡して、`card.find { ... }` が
+ブロックの値が真になった最初の点（なければ nil）を返すことを示す。
+-/
+
+/-- **`each` の仕様**（高階、途中で止まる形）: 3つの点を順にブロックに渡し、ブロックが失敗したらそこで同じ失敗で終わる。 -/
+theorem each_stops (fs : List (String × Value)) (k : Nat) (c : Ctx) :
+    EachStops methods k "ScoreCard" (.obj "ScoreCard" fs)
+      [Env.lookup fs "@first", Env.lookup fs "@second", Env.lookup fs "@third"] c := by
+  intro y st J Q hJ h0 hy
+  have hcb : ({ c with blk := some y } : Ctx).blk = some y := rfl
+  let S0 : St := { st with env := (blockMarker, .bool true) :: [selfKey].zip [Value.obj "ScoreCard" fs] }
+  have hcur : ∀ s : St, s.env = S0.env → curFields s.env = some fs := fun s h => by
+    rw [h]; simp [S0, curFields, List.lookup, ctorKey, blockMarker, selfKey]
+  have hmk : ∀ s : St, s.env = S0.env → List.lookup blockMarker s.env = some (.bool true) := fun s h => by
+    rw [h]; simp [S0, List.lookup]
+  rcases hy 0 (by simp) S0 (hJ 0 st _ h0) rfl with ⟨v1, s1, h1, he1, hh1, hJ1⟩ | ⟨e, s1, h1, hne, hQ⟩
+  · rcases hy 1 (by simp) s1 hJ1 (by rw [hh1]) with ⟨v2, s2, h2, he2, hh2, hJ2⟩ | ⟨e, s2, h2, hne, hQ⟩
+    · rcases hy 2 (by simp) s2 hJ2 (by rw [hh2, hh1]) with ⟨v3, s3, h3, he3, hh3, hJ3⟩ | ⟨e, s3, h3, hne, hQ⟩
+      · have hb : denote (table methods k) ScoreCard.ScoreCard.«each».body { c with blk := some y } S0 =
+            (.ok (.obj "ScoreCard" fs), s3) := by
+          rw [ScoreCard.Code.ScoreCard.«each_eq»]
+          simp only [ScoreCard.Code.ScoreCard.«each», RubyM.bind_run, ivar_run_of (st := S0) "@first" (hcur S0 rfl), bindO_ok,
+            yieldM_run hcb (hmk S0 rfl)]
+          simp only [List.getElem_cons_zero] at h1
+          rw [h1]; simp only [bindO_ok]
+          rw [ivar_run_of (st := s1) "@second" (hcur s1 he1)]; simp only [bindO_ok]
+          rw [yieldM_run hcb (hmk s1 he1)]
+          simp only [List.getElem_cons_succ, List.getElem_cons_zero] at h2
+          rw [h2]; simp only [bindO_ok]
+          rw [ivar_run_of (st := s2) "@third" (hcur s2 (he2.trans he1))]; simp only [bindO_ok]
+          rw [yieldM_run hcb (hmk s2 (he2.trans he1))]
+          simp only [List.getElem_cons_succ, List.getElem_cons_zero] at h3
+          rw [h3]; simp only [bindO_ok]
+          simp [selfVal, evalSelf, he3, he2, he1, S0, List.lookup, liftE, selfKey, ctorKey, blockMarker]
+        exact ⟨_, { s3 with env := st.env }, table_block_call rfl rfl (by with_unfolding_all rfl) rfl hb,
+          .inl ⟨_, rfl, rfl, by simp [hh3, hh2, hh1, S0], hJ _ _ _ hJ3⟩⟩
+      · have hb : denote (table methods k) ScoreCard.ScoreCard.«each».body { c with blk := some y } S0 = (.error e, s3) := by
+          rw [ScoreCard.Code.ScoreCard.«each_eq»]
+          simp only [ScoreCard.Code.ScoreCard.«each», RubyM.bind_run, ivar_run_of (st := S0) "@first" (hcur S0 rfl), bindO_ok,
+            yieldM_run hcb (hmk S0 rfl)]
+          simp only [List.getElem_cons_zero] at h1
+          rw [h1]; simp only [bindO_ok]
+          rw [ivar_run_of (st := s1) "@second" (hcur s1 he1)]; simp only [bindO_ok]
+          rw [yieldM_run hcb (hmk s1 he1)]
+          simp only [List.getElem_cons_succ, List.getElem_cons_zero] at h2
+          rw [h2]; simp only [bindO_ok]
+          rw [ivar_run_of (st := s2) "@third" (hcur s2 (he2.trans he1))]; simp only [bindO_ok]
+          rw [yieldM_run hcb (hmk s2 (he2.trans he1))]
+          simp only [List.getElem_cons_succ, List.getElem_cons_zero] at h3
+          rw [h3]; rfl
+        exact ⟨_, _, table_block_call_error rfl rfl (by with_unfolding_all rfl) rfl hb hne, .inr ⟨e, rfl, hQ⟩⟩
+    · have hb : denote (table methods k) ScoreCard.ScoreCard.«each».body { c with blk := some y } S0 = (.error e, s2) := by
+        rw [ScoreCard.Code.ScoreCard.«each_eq»]
+        simp only [ScoreCard.Code.ScoreCard.«each», RubyM.bind_run, ivar_run_of (st := S0) "@first" (hcur S0 rfl), bindO_ok,
+          yieldM_run hcb (hmk S0 rfl)]
+        simp only [List.getElem_cons_zero] at h1
+        rw [h1]; simp only [bindO_ok]
+        rw [ivar_run_of (st := s1) "@second" (hcur s1 he1)]; simp only [bindO_ok]
+        rw [yieldM_run hcb (hmk s1 he1)]
+        simp only [List.getElem_cons_succ, List.getElem_cons_zero] at h2
+        rw [h2]; rfl
+      exact ⟨_, _, table_block_call_error rfl rfl (by with_unfolding_all rfl) rfl hb hne, .inr ⟨e, rfl, hQ⟩⟩
+  · have hb : denote (table methods k) ScoreCard.ScoreCard.«each».body { c with blk := some y } S0 = (.error e, s1) := by
+      rw [ScoreCard.Code.ScoreCard.«each_eq»]
+      simp only [ScoreCard.Code.ScoreCard.«each», RubyM.bind_run, ivar_run_of (st := S0) "@first" (hcur S0 rfl), bindO_ok,
+        yieldM_run hcb (hmk S0 rfl)]
+      simp only [List.getElem_cons_zero] at h1
+      rw [h1]; rfl
+    exact ⟨_, _, table_block_call_error rfl rfl (by with_unfolding_all rfl) rfl hb hne, .inr ⟨e, rfl, hQ⟩⟩
+
+/-- **`card.find { ... }` の仕様**: ブロック（状態を変えずに点 `n` について `q n` を返す）の値が真になった最初の点
+（なければ nil）を返し、状態を変えない。真になった点より後ろの点では、ブロックも `each` の続きも動かない。 -/
+theorem find_call (x y z : Int) (k : Nat) (c : Ctx) (st : St) (ub : Blk) (q : Value → Value) (hc : c.blk = some ub)
+    (hq : ∀ v s, ub [v] s = (.ok (q v), s)) :
+    table methods (k + 2) (blockName (methodKey "ScoreCard" "find")) [card x y z] c st =
+      (.ok (([Value.int x, .int y, .int z].find? (fun v => (q v).truthy)).getD .nil), st) := by
+  have h := each_stops [("@first", .int x), ("@second", .int y), ("@third", .int z)] k c
+  have e1 : Env.lookup [("@first", .int x), ("@second", .int y), ("@third", .int z)] "@first" = .int x := rfl
+  have e2 : Env.lookup [("@first", .int x), ("@second", .int y), ("@third", .int z)] "@second" = .int y := rfl
+  have e3 : Env.lookup [("@first", .int x), ("@second", .int y), ("@third", .int z)] "@third" = .int z := rfl
+  rw [e1, e2, e3] at h
+  exact enum_find_call (by with_unfolding_all rfl) (by with_unfolding_all rfl) (by with_unfolding_all rfl) hc h
+    (fun v _ s => hq v s)
 
 end SpinelSem.Specs.ScoreCard

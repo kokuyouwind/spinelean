@@ -1525,6 +1525,40 @@ theorem eachSliceO_eventually {blk : List Value → St → Outcome Value} {BLK :
     simp only [hk, ite_false] at h
     exact catchBrkO_eventually (fun hc => blockLoop_eventually' (sliceBlk_eventually hb) hc) h
 
+/-! ## each_with_object・step（段階45） -/
+
+theorem memoBlk_congr {blk blk' : List Value → St → Outcome Value} {m : Value}
+    (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) :
+    ∀ ws s, Conv (memoBlk blk m ws s) → memoBlk blk' m ws s = memoBlk blk m ws s :=
+  fun ws s h => hb (ws ++ [m]) s h
+
+theorem memoBlk_eventually {blk : List Value → St → Outcome Value} {BLK : Nat → List Value → St → Outcome Value}
+    {m : Value} (hb : ∀ ws s, Conv (blk ws s) → Eventually (fun F => BLK F ws s = blk ws s)) :
+    ∀ ws s, Conv (memoBlk blk m ws s) → Eventually (fun F => memoBlk (BLK F) m ws s = memoBlk blk m ws s) :=
+  fun ws s h => hb (ws ++ [m]) s h
+
+theorem stepO_congr {blk blk' : List Value → St → Outcome Value} {n n' : Nat} {v : Value} {a b : Int} {x : Bool} {s : Int}
+    {st : St} (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) (hn : n ≤ n')
+    (h : Conv (stepO blk n v a b x s st)) : stepO blk' n' v a b x s st = stepO blk n v a b x s st := by
+  unfold stepO at h ⊢
+  split
+  · rfl
+  · rename_i hk
+    simp only [hk, ite_false] at h
+    exact catchBrkO_congr (blockLoop_congr hb n n' 0 st hn) (fun _ _ _ => rfl) h
+
+theorem stepO_eventually {blk : List Value → St → Outcome Value} {BLK : Nat → List Value → St → Outcome Value}
+    {n : Nat} {v : Value} {a b : Int} {x : Bool} {s : Int} {st : St}
+    (hb : ∀ ws s, Conv (blk ws s) → Eventually (fun F => BLK F ws s = blk ws s))
+    (h : Conv (stepO blk n v a b x s st)) :
+    Eventually (fun F => stepO (BLK F) F v a b x s st = stepO blk n v a b x s st) := by
+  unfold stepO at h ⊢
+  split
+  · exact Eventually.of fun _ => rfl
+  · rename_i hk
+    simp only [hk, ite_false] at h
+    exact catchBrkO_eventually (fun hc => blockLoop_eventually' hb hc) h
+
 theorem blockSendO_congr {mode : IntMode} {blk blk' : List Value → St → Outcome Value} {n n' : Nat} {v : Value} {f : String}
     {vs : List Value} {st : St} (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) (hn : n ≤ n')
     (h : Conv (blockSendO mode blk n v f vs st)) : blockSendO mode blk' n' v f vs st = blockSendO mode blk n v f vs st := by
@@ -1539,6 +1573,8 @@ theorem blockSendO_congr {mode : IntMode} {blk blk' : List Value → St → Outc
     | exact injectO_congr hb hn h
     | exact catchBrkO_congr (blockLoop_congr (postBlk_congr hb) n n' 0 st hn) (fun _ _ _ => rfl) (by unfold eachIdxO at h; exact h)
     | exact eachSliceO_congr hb hn h
+    | exact catchBrkO_congr (blockLoop_congr (memoBlk_congr hb) n n' 0 st hn) (fun _ _ _ => rfl) h
+    | exact stepO_congr hb hn h
     | rfl
 
 theorem blockSendO_eventually {mode : IntMode} {blk : List Value → St → Outcome Value}
@@ -1558,6 +1594,8 @@ theorem blockSendO_eventually {mode : IntMode} {blk : List Value → St → Outc
     | exact injectO_eventually hb h
     | exact catchBrkO_eventually (fun hc => blockLoop_eventually' (postBlk_eventually hb) hc) (by unfold eachIdxO at h; exact h)
     | exact eachSliceO_eventually hb h
+    | exact catchBrkO_eventually (fun hc => blockLoop_eventually' (memoBlk_eventually hb) hc) h
+    | exact stepO_eventually hb h
     | exact Eventually.of fun _ => rfl
 
 /-! ## yield の補題（段階5） -/
