@@ -79,6 +79,7 @@ import SpinelSem.Specs.DropWhile
 import SpinelSem.Specs.ChunkTakeWhile
 import SpinelSem.Specs.ChunkKeys
 import SpinelSem.Specs.RangeHashWhile
+import SpinelSem.Specs.ChunkKeyWhile
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -2000,3 +2001,21 @@ import SpinelSem.Specs.RangeHashWhile
 #print axioms SpinelSem.Specs.RangeHashWhile.val_over_prefix_call
 #print axioms SpinelSem.Specs.RangeHashWhile.after_val_over_call
 #print axioms SpinelSem.Specs.RangeHashWhile.index_of_r_call
+#print axioms SpinelSem.Specs.ChunkKeyWhile.program_output
+-- 段階72: キーが Symbol・nil の chunk の Enumerator の partition・drop_while・take_while
+#print axioms SpinelSem.chunkRunsK_mem
+#print axioms SpinelSem.enumr_chunk_packPK
+#print axioms SpinelSem.enumr_chunk_partitionK
+#print axioms SpinelSem.enumr_chunk_partition_selK
+#print axioms SpinelSem.enumr_chunk_drop_whileK
+#print axioms SpinelSem.arr_chunk_p_stopsK
+#print axioms SpinelSem.arr_chunk_y_stopsK
+#print axioms SpinelSem.enumr_chunk_pack_stopsK
+#print axioms SpinelSem.enumr_chunk_packSK
+#print axioms SpinelSem.enumr_chunk_take_whileK
+#print axioms SpinelSem.Specs.ChunkKeyWhile.head_pos_runs_call
+#print axioms SpinelSem.Specs.ChunkKeyWhile.head_pos_runs_spec
+#print axioms SpinelSem.Specs.ChunkKeyWhile.after_pos_runs_call
+#print axioms SpinelSem.Specs.ChunkKeyWhile.after_pos_runs_spec
+#print axioms SpinelSem.Specs.ChunkKeyWhile.split_runs_call
+#print axioms SpinelSem.Specs.ChunkKeyWhile.split_runs_spec

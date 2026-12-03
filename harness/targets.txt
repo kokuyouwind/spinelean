@@ -79,3 +79,4 @@ tests/programs/drop_while.rb DropWhile
 tests/programs/chunk_take_while.rb ChunkTakeWhile
 tests/programs/chunk_keys.rb ChunkKeys
 tests/programs/range_hash_while.rb RangeHashWhile
+tests/programs/chunk_key_while.rb ChunkKeyWhile
