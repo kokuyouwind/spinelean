@@ -76,3 +76,4 @@ tests/programs/slice_map.rb SliceMap
 tests/programs/enumr_partition.rb EnumrPartition
 tests/programs/truthy_proc.rb TruthyProc
 tests/programs/drop_while.rb DropWhile
+tests/programs/chunk_take_while.rb ChunkTakeWhile
