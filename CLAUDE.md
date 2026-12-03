@@ -95,6 +95,7 @@
 │   ├── SpinelSem/EnumrSelectLemmas.lean # 段階64: Enumerator の to_a・select・reject の一般の仕様（enumr_select_yieldsW など）と chunk の場合（区切りの配列が新しい番地にある runRF）
 │   ├── SpinelSem/SliceMapLemmas.lean    # 段階65: chunk_while・slice_when の Enumerator の map・select・reject・to_a（sliceRF・SliceAtF）と Enumerator の filter_map の一般の仕様（enumr_filter_map_yieldsW）
 │   ├── SpinelSem/PartitionLemmas.lean   # 段階66: Enumerator の partition（2つの結果の配列を書き換えてよい PartW）と take_while（break で止まりうる %each_pack の形 PackStopsW。配列・Range の each の Enumerator）の一般の仕様
+│   ├── SpinelSem/DropWhileLemmas.lean   # 段階68: 組み込みの Array の take_while・drop_while（最後に切り出す %take・%drop）と Enumerator の drop_while の一般の仕様（配列・Range・chunk・slice_when の場合）
 │   ├── SpinelSem/WhileBreakLemmas.lean  # 実証「to_s と to_i の往復」: break で抜ける while の不変条件の補題
 │   ├── SpinelSem/BlockRunLemmas.lean    # 実証「Integer#times の裏づけ」: ブロックの本体がよく振る舞うこと（BlockRunOk）とその範囲（tame）
 │   ├── SpinelSem/SpecSupport.lean   # 段階22: bin/balas が作る全体の出力の定理の補題（program_output_of_run。段階28・30 で文ごとの仕様 TopStep・TopCall・TopCallBlock、段階31 で入れ子の呼び出しの TopArgs・topStep_of_*）

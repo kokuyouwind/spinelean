@@ -1,7 +1,7 @@
 # reports/ — Spinel への報告候補の一覧（段階37 で整理）
 
 ここにあるのは matz/spinel への報告の**下書きだけ**です。未提出で、自動で issue や PR は立てません。提出はユーザーが判断します。
-対象は Spinel 2026.10.25 (2814693f6)、比較の基準は CRuby 4.0.4。57件の下書きを、原因が同じとみられるものにまとめ、優先度をつけました。
+対象は Spinel 2026.10.25 (2814693f6)、比較の基準は CRuby 4.0.4。58件の下書きを、原因が同じとみられるものにまとめ、優先度をつけました。
 `make check` の `reports-check`（`harness/check_reports.rb`）が、`reports/*.md` がこの一覧に1つずつ載っていることを検査します。
 
 ## 優先度の付け方
@@ -13,7 +13,7 @@
 
 ## 提出のまとめ方（案）
 
-同じ原因とみられるものは issue 1本にして、再現コードを並べるのがよさそうです。下の「束」が1本の issue の単位で、57件が20本になります。
+同じ原因とみられるものは issue 1本にして、再現コードを並べるのがよさそうです。下の「束」が1本の issue の単位で、58件が20本になります。
 
 | 束 | 優先度 | 題の案 | 含む下書き | 一緒にする理由 |
 |---|---|---|---|---|
@@ -26,7 +26,7 @@
 | T7 | A | コンパイラが `"#{}"`（空の埋め込み）でクラッシュする | empty-interpolation-crash | 1行で再現でき、直し方も小さい。出しやすい |
 | T8 | B | 引数・Hash リテラル・Range の端の評価の順番と回数 | call-argument-evaluation-order, binop-nil-arg-checked-first, hash-literal-value-call-before-key, range-each-break-endpoints, neg-proc-call-twice | 副作用や例外のある式の順番・回数が CRuby と違う。call-argument-evaluation-order と binop-nil-arg-checked-first は同根（C の引数評価順任せ）。neg-proc-call-twice と range-each-break-endpoints の「2回評価」は別の原因の可能性があるので、本文で分けて書く |
 | T9 | B | 呼び出しの前に評価されるはずの引数が評価されない | blockless-yield-skips-args, hash-fetch-default-lazy | どちらも引数が評価されず、CRuby が出す例外や出力が出ない |
-| T10 | B | 反復の最中のコレクションの書き換え | select-reject-reread, hash-map-add-key, hash-each-add-key-kept, zip-arg-not-copied | どれも反復中に元のコレクションを書き換えたときの扱い（値の読み直し、新しいキーの追加を検出しない）。段階46 で、Hash#each の RuntimeError のあとにキーが残ることを足した。段階47 で、Array#zip が引数の配列を写さずに読むことを足した |
+| T10 | B | 反復の最中のコレクションの書き換え | select-reject-reread, hash-map-add-key, hash-each-add-key-kept, zip-arg-not-copied, array-take-while-live | どれも反復中に元のコレクションを書き換えたときの扱い（値の読み直し、新しいキーの追加を検出しない）。段階46 で、Hash#each の RuntimeError のあとにキーが残ることを足した。段階47 で、Array#zip が引数の配列を写さずに読むことを足した。段階68 で、Array#take_while・drop_while がブロックの書き換えを結果に映さないことを足した |
 | T11 | B | Integer のあふれを検出しない経路 | constant-divisor-overflow-wraps, int-round-digits-overflow, range-sum-truncated | README の「int64 を超えたら RangeError」に反して、静かにラップ・切り捨てする経路 |
 | T12 | C | 小さな違い（質問として出す） | to_i-0d-prefix, empty-range-inject, puts-recursive-array, class-before-definition, chr-control-inspect, array-sum-float-init, range-to-h-blockless, enum-zip-noarg-yields-array | 独立した端の違い。chr-control-inspect と array-sum-float-init は意図的な仕様差かもしれないので、まず質問にする。to_i-0d-prefix と empty-range-inject は直しが小さいので、単独で出してもよい |
 | T13 | B | `rescue => @ivar` がインスタンス変数に代入しない | rescue-ivar-reference | 段階39 で見つけた1件。ローカル変数なら正しく動く |
@@ -41,7 +41,7 @@
 おすすめの提出順: T1 → T4 → T3（poly-receiver）→ T7 → T2 → T5 → T6 → T11 → 残り。
 T1 は再現が3行で、`n.times { n -= 1 }` のような書き方は実際のコードにもありうる。T4 は件数が多いので、1本にまとめると直す側にも原因が見えやすい。
 
-## すべての下書き（57件）
+## すべての下書き（58件）
 
 「回帰」は `tests/programs/` の `# spinel-bug:` つきの再現（`make check` の `harness` が、Spinel がまだ違う結果を出すことを確かめる）。
 「分類」は `harness/fuzz.rb` の `KNOWN_BUGS` / `COMPILE_BUGS` の id（ランダム差分テストが既知として扱う）。
@@ -105,6 +105,7 @@ T1 は再現が3行で、`n.times { n -= 1 }` のような書き方は実際の�
 | 2026-12-03-stop-iteration-result-map | T19 | C | map・select の Enumerator の StopIteration#result が要素の配列になる | spinel_bug_stop_iteration_result_map | なし |
 | 2026-12-03-chunk-each-eager | T20 | B | ブロックを覚えた chunk・slice_when の Enumerator の each が先に全部の区切りを作り、区切りの配列を返す | spinel_bug_chunk_each_order | なし |
 | 2026-12-03-hash-chunk-missing | T20 | C | Hash#chunk が NoMethodError | spinel_bug_hash_chunk | なし |
+| 2026-12-03-array-take-while-live | T10 | B | Array#take_while・drop_while がブロックの書き換えを結果に映さず、渡した要素を集める | spinel_bug_array_take_while_live | なし |
 
 ## 整理の方針と注意
 

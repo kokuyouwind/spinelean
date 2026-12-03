@@ -75,6 +75,7 @@ import SpinelSem.Specs.ChunkSelect
 import SpinelSem.Specs.SliceMap
 import SpinelSem.Specs.EnumrPartition
 import SpinelSem.Specs.TruthyProc
+import SpinelSem.Specs.DropWhile
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -1915,3 +1916,18 @@ import SpinelSem.Specs.TruthyProc
 #print axioms SpinelSem.enumr_slice_partition_sel_v
 #print axioms SpinelSem.Specs.TruthyProc.count_same_runs_call
 #print axioms SpinelSem.Specs.TruthyProc.count_desc_cuts_call
+#print axioms SpinelSem.Specs.DropWhile.program_output
+-- 段階68: take_while・drop_while
+#print axioms SpinelSem.arr_while_call
+#print axioms SpinelSem.arr_take_while_call
+#print axioms SpinelSem.arr_drop_while_call
+#print axioms SpinelSem.enumr_drop_while_yieldsW
+#print axioms SpinelSem.enumr_drop_while_sel
+#print axioms SpinelSem.enumr_arr_drop_while
+#print axioms SpinelSem.enumr_range_drop_while
+#print axioms SpinelSem.enumr_chunk_drop_while
+#print axioms SpinelSem.enumr_slice_drop_while_v
+#print axioms SpinelSem.Specs.DropWhile.over_prefix_call
+#print axioms SpinelSem.Specs.DropWhile.after_over_call
+#print axioms SpinelSem.Specs.DropWhile.from_non_positive_call
+#print axioms SpinelSem.Specs.DropWhile.runs_from_short_call

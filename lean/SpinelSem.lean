@@ -58,3 +58,4 @@ import SpinelSem.ChunkMapLemmas
 import SpinelSem.EnumrSelectLemmas
 import SpinelSem.SliceMapLemmas
 import SpinelSem.PartitionLemmas
+import SpinelSem.DropWhileLemmas

@@ -1804,6 +1804,9 @@ def arraySendO (mode : IntMode) (a : Nat) (f : String) (vs : List Value) (st : S
     | "reverse", [] => allocO "Array" (.arr xs.reverse) st
     | "join", [] => liftE st (arrJoin xs "")
     | "join", [.str sep] => liftE st (arrJoin xs sep)
+    -- 段階68: Array#take_while・drop_while の最後の切り出し（`rb_ary_subseq`。Ruby からは呼べない名前）
+    | "%take", [.int i] => allocO "Array" (.arr (xs.take i.toNat)) st
+    | "%drop", [.int i] => allocO "Array" (.arr (xs.drop i.toNat)) st
     | "pop", [] =>
       match xs.getLast? with
       | some v => (.ok v, st.setHeap a (.arr xs.dropLast))
@@ -2558,6 +2561,13 @@ def enumIncludeM (c f : String) : MethodDef :=
 def enumAnyM (c : String) : MethodDef :=
   enumPredM c "any?" (.bool false) (.ite enumCondE (.seq (.assign enumR (.bool true)) (.brk .nil)) .nil)
 
+/-- `drop_while` の本体（段階68。CRuby 4.0.4 の enum.c の `drop_while_i`）: 印 `%f` が立つまではブロックを呼び、値が truthy で
+なければ印を立てる。印が立っていれば要素を集める（印が立ったあとはブロックを呼ばない）。 -/
+def enumDropWhileBody : Expr :=
+  enumNeedBlockE "drop_while" (.seq (.assign enumF (.bool false)) (enumFoldE (.arr [])
+    (.ite (.var enumF) (enumPushE enumR (.var enumX))
+      (.ite (.yield [.var enumX]) .nil (.seq (.assign enumF (.bool true)) (enumPushE enumR (.var enumX)))))))
+
 /-- Enumerable を include したクラス `c` に写すメソッド（段階44。docs/decisions/2026-12-02-enumerable.md）:
 - `to_a`・`entries`: 要素を集めた新しい配列。`sort`: その配列の `sort`（`enum_sort`。ブロックつきは意味論の対象外）
 - `map`・`collect`: `yield(%x)` の値を集める。`select`・`filter`・`find_all`・`reject`・`filter_map`・`partition`・`take_while`
@@ -2591,6 +2601,8 @@ def enumerableMethods (c : String) : Methods :=
        (.arr [.var enumR, .var enumS])))),
    enumMethod c "take_while" [] [] (enumNeedBlockE "take_while"
      (enumFoldE (.arr []) (.ite (.yield [.var enumX]) (enumPushE enumR (.var enumX)) (.brk .nil)))),
+   -- 段階68: `drop_while`（`drop_while_i`）: ブロックの値が truthy でない要素が来たら印 `%f` を立て、それから後ろは全部集める
+   enumMethod c "drop_while" [] [] enumDropWhileBody,
    findM "find", findM "detect",
    enumMethod c "find_index" [cmpA] [enumOptU] (.seq (.assign enumI (.int 0)) (.ite (.var enumU)
      (enumNeedBlockE "find_index" (enumFoldE .nil
@@ -3255,16 +3267,16 @@ def Expr.assocEach : Expr → Expr
 
 /-- 組み込みのクラス `c` で、ブロックつきの呼び出しを Enumerable の本体に渡すメソッドの名前（段階46）。 -/
 def builtinEnumBlockNames : String → List String
-  | "Array" => ["collect", "find_all", "filter_map", "partition", "find", "detect", "find_index", "any?", "all?", "none?",
+  | "Array" => ["collect", "find_all", "filter_map", "partition", "take_while", "drop_while", "find", "detect", "find_index", "any?", "all?", "none?",
       "min_by", "max_by", "sort_by", "group_by", "each_cons", "flat_map", "collect_concat", "zip", "minmax", "minmax_by",
       chunkWhileName, sliceWhenName, chunkName,
       -- 段階60: ブロックを覚える chunk などの本体と、組の配列のメソッド
       "%chunk_p", "%chunk_while_p", "%slice_when_p", "%chunk_y", "%chunk_while_y", "%slice_when_y"]
-  | "Range" => ["collect", "find_all", "filter_map", "partition", "take_while", "find", "detect", "find_index", "any?", "all?",
+  | "Range" => ["collect", "find_all", "filter_map", "partition", "take_while", "drop_while", "find", "detect", "find_index", "any?", "all?",
       "none?", "min_by", "max_by", "sort_by", "group_by", "uniq", "to_h", "each_slice", "each_cons", "flat_map", "collect_concat",
       "reverse_each", "zip", "minmax", "minmax_by", chunkWhileName, sliceWhenName, chunkName,
       "%chunk_p", "%chunk_while_p", "%slice_when_p"]
-  | "Hash" => ["collect", "find_all", "filter_map", "partition", "take_while", "find", "detect", "find_index", "any?", "all?",
+  | "Hash" => ["collect", "find_all", "filter_map", "partition", "take_while", "drop_while", "find", "detect", "find_index", "any?", "all?",
       "none?", "min_by", "max_by", "sort_by", "group_by", "uniq", "each_slice", "each_cons", "flat_map", "collect_concat",
       "reverse_each", "each_with_index", "each_with_object", "inject", "reduce", "zip", "minmax", "minmax_by",
       chunkWhileName, sliceWhenName, chunkName, "%chunk_p", "%chunk_while_p", "%slice_when_p"]
@@ -3273,7 +3285,7 @@ def builtinEnumBlockNames : String → List String
 /-- 組み込みのクラス `c` で、ブロックなしの呼び出しを Enumerable の本体に渡すメソッドの名前（段階46）。ブロックが要るものは、
 本体が意味論の対象外にする（CRuby は Enumerator を返す）。 -/
 def builtinEnumPlainNames : String → List String
-  | "Array" => ["entries", "member?", "tally", "uniq", "take", "any?", "all?", "none?", "find_index",
+  | "Array" => ["entries", "member?", "tally", "uniq", "take", "any?", "all?", "none?", "find_index", "take_while", "drop_while",
       "collect", "find_all", "filter_map", "partition", "find", "detect", "min_by", "max_by", "sort_by", "group_by", "each_cons",
       "flat_map", "collect_concat", "zip", "minmax", "minmax_by",
       -- 段階50: ブロックなしで Enumerator を返すもの
@@ -3281,13 +3293,13 @@ def builtinEnumPlainNames : String → List String
       -- 段階60: ブロックを覚える chunk などの Enumerator を作る
       "%chunk_e", "%chunk_while_e", "%slice_when_e"]
   | "Range" => ["to_a", "entries", "tally", "uniq", "to_h", "take", "sort", "any?", "all?", "none?", "find_index",
-      "collect", "find_all", "filter_map", "partition", "take_while", "find", "detect", "min_by", "max_by", "sort_by", "group_by",
+      "collect", "find_all", "filter_map", "partition", "take_while", "drop_while", "find", "detect", "min_by", "max_by", "sort_by", "group_by",
       "each_slice", "each_cons", "flat_map", "collect_concat", "reverse_each", "zip", "minmax", "minmax_by",
       -- 段階50: ブロックなしで Enumerator を返すもの
       "each", "map", "select", "filter", "reject", "each_with_index", "each_with_object",
       "%chunk_e", "%chunk_while_e", "%slice_when_e"]
   | "Hash" => ["to_a", "entries", "first", "take", "any?", "all?", "none?", "find_index",
-      "collect", "find_all", "filter_map", "partition", "take_while", "find", "detect", "min_by", "max_by", "sort_by", "group_by",
+      "collect", "find_all", "filter_map", "partition", "take_while", "drop_while", "find", "detect", "min_by", "max_by", "sort_by", "group_by",
       "uniq", "each_slice", "each_cons", "flat_map", "collect_concat", "reverse_each", "each_with_index", "each_with_object", "zip", "minmax", "minmax_by",
       -- 段階50: ブロックなしで Enumerator を返す
       "each", "%chunk_e", "%chunk_while_e", "%slice_when_e"]
@@ -3297,6 +3309,19 @@ def builtinEnumPlainNames : String → List String
 def enumFallback (c f : String) (blk : Bool) : Bool :=
   (if blk then builtinEnumBlockNames c else builtinEnumPlainNames c).contains f
 
+/-- Array の `take_while`・`drop_while` の本体（段階68。CRuby 4.0.4 の array.c の `rb_ary_take_while`・`rb_ary_drop_while`）:
+先頭から順にブロックを呼び、値が truthy でない最初の添字 `%i` で止め、**最後に** いまの配列から `%take`（`0...%i`）か
+`%drop`（`%i` から後ろ）で切り出す。Enumerable の本体と違い、ブロックが配列を書き換えると結果が変わる（切り出すのは最後）。 -/
+def aryWhileBody (f g : String) : Expr :=
+  enumNeedBlockE f (.seq (.assign enumI (.int 0))
+    (.seq (enumEachE (.ite (.yield [.var enumX]) (.assign enumI (.binop .add (.var enumI) (.int 1))) (.brk .nil)))
+      (.send .self g [.var enumI])))
+
+/-- Array が自分で定義する `take_while`・`drop_while`（段階68）。Enumerable の本体より先に置く。 -/
+def aryWhileMethods : Methods :=
+  [enumMethod "Array" "take_while" [] [] (aryWhileBody "take_while" "%take"),
+   enumMethod "Array" "drop_while" [] [] (aryWhileBody "drop_while" "%drop")]
+
 /-- 組み込みのクラス `c` に使う Enumerable の本体（段階46）。Hash は `each` を `%each_assoc` に置き換える。 -/
 def builtinEnumMethods (c : String) : Methods :=
   -- 段階47: Array・Range は自分の zip・minmax（Range の zip は Enumerable#zip）
@@ -3304,6 +3329,8 @@ def builtinEnumMethods (c : String) : Methods :=
     else if c = "Range" then [enumZipM c false, enumMinmaxM c true, enumMinmaxByM c] else enumZipMinmaxMethods c
   -- 段階50: Enumerator を作るメソッドを先に置き、ブロックの要る本体はブロックなしなら Enumerator を返す
   let ms := (enumrMakers c).map (enumrMakerM c) ++
+    -- 段階68: Array の自分の take_while・drop_while
+    (if c = "Array" then aryWhileMethods else []) ++
     (enumerableMethods c ++ enumMoreMethods c false ++ own ++ enumSliceWhenMethods c).map (enumrWrapM c) ++
     -- 段階60: 組の配列 `[x, pr]` のメソッド（Array だけ）
     (if c = "Array" then enumChunkFwdMethods else [])
