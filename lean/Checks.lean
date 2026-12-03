@@ -64,6 +64,7 @@ import SpinelSem.Specs.EnumRangePeek
 import SpinelSem.Specs.EnumPrimNext
 import SpinelSem.Specs.ArrFindAny
 import SpinelSem.Specs.EnumWithIndex
+import SpinelSem.Specs.LoopResult
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -1496,3 +1497,22 @@ import SpinelSem.Specs.EnumWithIndex
 #print axioms SpinelSem.Specs.EnumWithIndex.arrGet_of_getElem?
 #print axioms SpinelSem.Specs.EnumWithIndex.restoreVars_one_lookup
 #print axioms SpinelSem.Specs.EnumWithIndex.weighted_sum_call
+#print axioms SpinelSem.Specs.LoopResult.program_output
+
+-- 段階56: StopIteration#result（例外の値）と、値を返す loop（EnumNextLemmas.lean・Specs/LoopResult.lean）
+#print axioms SpinelSem.evalSend_stop_iteration
+#print axioms SpinelSem.primSendO_stop_iteration
+#print axioms SpinelSem.dispatchO_stop_iteration
+#print axioms SpinelSem.evalSend_exc_result
+#print axioms SpinelSem.dispatchO_exc_result
+#print axioms SpinelSem.arr_enum_pack_stops_v
+#print axioms SpinelSem.lookup_filter1
+#print axioms SpinelSem.lookup_filter2
+#print axioms SpinelSem.env_lookup_filter1
+#print axioms SpinelSem.env_lookup_filter2
+#print axioms SpinelSem.builtinEnumTarget_loopV
+#print axioms SpinelSem.stopIter_catches_var
+#print axioms SpinelSem.loop_value
+#print axioms SpinelSem.Specs.LoopResult.lrMs_free
+#print axioms SpinelSem.Specs.LoopResult.lrMs_loop
+#print axioms SpinelSem.Specs.LoopResult.drain_call

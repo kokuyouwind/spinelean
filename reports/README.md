@@ -101,7 +101,7 @@ T1 は再現が3行で、`n.times { n -= 1 }` のような書き方は実際の�
 | 2026-12-03-enumerator-map-each-with-index | T18 | C | `ary.map.each_with_index { ... }` が NoMethodError | なし | なし |
 | 2026-12-03-array-min-nan | T18 | C | NaN を含む Float の配列の min・max が ArgumentError にならない | なし | なし |
 | 2026-12-03-enumerator-next-live-array | T19 | A | Array#each の Enumerator の next が、作ったときの配列の要素を返す | spinel_bug_enumerator_next_live_array | なし |
-| 2026-12-03-stop-iteration-result-map | T19 | C | map の Enumerator の StopIteration#result が要素の配列になる | なし | なし |
+| 2026-12-03-stop-iteration-result-map | T19 | C | map・select の Enumerator の StopIteration#result が要素の配列になる | spinel_bug_stop_iteration_result_map | なし |
 
 ## 整理の方針と注意
 
