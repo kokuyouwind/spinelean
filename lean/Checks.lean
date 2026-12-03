@@ -71,6 +71,7 @@ import SpinelSem.Specs.EachWithIndexEnum
 import SpinelSem.Specs.ChunkEach
 import SpinelSem.Specs.SliceEach
 import SpinelSem.Specs.ChunkMap
+import SpinelSem.Specs.ChunkSelect
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -1763,3 +1764,46 @@ import SpinelSem.Specs.ChunkMap
 #print axioms SpinelSem.Specs.ChunkMap.run_keys_call
 #print axioms SpinelSem.Specs.ChunkMap.run_keys_spec
 #print axioms SpinelSem.Specs.ChunkMap.run_pairs_call
+#print axioms SpinelSem.Specs.ChunkSelect.program_output
+-- 段階64: Enumerator の to_a・entries・select・filter・find_all・reject（EnumrSelectLemmas.lean）と chunk の区切りが新しい番地にあること（runRF）
+#print axioms SpinelSem.ChunkYieldsW.mono_R
+#print axioms SpinelSem.runRF_runR
+#print axioms SpinelSem.arr_chunk_p_yieldsF
+#print axioms SpinelSem.arr_chunk_y_yieldsF
+#print axioms SpinelSem.enumr_chunk_pack_yieldsF
+#print axioms SpinelSem.builtinEnumTarget_enumrToA
+#print axioms SpinelSem.builtinEnumTarget_enumrEntries
+#print axioms SpinelSem.builtinEnumTarget_enumrSelect
+#print axioms SpinelSem.builtinEnumTarget_enumrFilter
+#print axioms SpinelSem.builtinEnumTarget_enumrFindAll
+#print axioms SpinelSem.builtinEnumTarget_enumrReject
+#print axioms SpinelSem.enumr_to_a_yieldsW
+#print axioms SpinelSem.enumr_select_yieldsW
+#print axioms SpinelSem.enumr_reject_yieldsW
+#print axioms SpinelSem.RunsAtF.append
+#print axioms SpinelSem.RunsAtF.set_lt
+#print axioms SpinelSem.RunsAtF.snoc
+#print axioms SpinelSem.enumr_chunk_packF
+#print axioms SpinelSem.enumr_chunk_to_a
+#print axioms SpinelSem.enumr_chunk_select
+#print axioms SpinelSem.enumr_chunk_reject
+#print axioms SpinelSem.chunk_pair_blk_step
+#print axioms SpinelSem.even_proc_call_of
+#print axioms SpinelSem.chunkStep_pairMem
+#print axioms SpinelSem.chunkRuns_mem_pair
+#print axioms SpinelSem.Specs.ChunkSelect.csMs_free
+#print axioms SpinelSem.Specs.ChunkSelect.csMs_nodef
+#print axioms SpinelSem.Specs.ChunkSelect.even_procM
+#print axioms SpinelSem.Specs.ChunkSelect.even_chunk_enumr
+#print axioms SpinelSem.Specs.ChunkSelect.RunsAtF.toRunsAt
+#print axioms SpinelSem.Specs.ChunkSelect.even_chunk_select
+#print axioms SpinelSem.Specs.ChunkSelect.even_chunk_reject
+#print axioms SpinelSem.Specs.ChunkSelect.long_runs_call
+#print axioms SpinelSem.Specs.ChunkSelect.odd_runs_call
+#print axioms SpinelSem.Specs.ChunkSelect.runs_of_call
+#print axioms SpinelSem.Specs.ChunkSelect.zip_even_int
+#print axioms SpinelSem.Specs.ChunkSelect.evenRuns_mem
+#print axioms SpinelSem.Specs.ChunkSelect.evenRuns_parity
+#print axioms SpinelSem.Specs.ChunkSelect.runs_of_spec
+#print axioms SpinelSem.Specs.ChunkSelect.long_runs_spec
+#print axioms SpinelSem.Specs.ChunkSelect.odd_runs_spec

@@ -243,14 +243,33 @@ def ChunkCur : Option (Value × List Value) → Nat → St → Prop
   | some (wk, run), L, s => PlainKey wk ∧ List.lookup enumW s.env = some wk ∧
       ∃ q, List.lookup enumS s.env = some (.ref "Array" q) ∧ L ≤ q ∧ arrGet s.heap q = some run
 
-theorem arr_chunk_p_yieldsW {W : Nat → Prop} {ms : Methods} {k b p : Nat} {c : Ctx} {h : Heap} {ys ks : List Value}
+/-- 段階64: `runR` に、渡す配列 `[キー, 区切りの配列]` と区切りの配列がどちらも番地 `lo` 以降（呼び出しの中で新しく作ったもの）に
+あることを足したもの。`to_a`・`select` が渡された値そのものを結果の配列に入れるとき、結果の配列の書き換えで中身が変わらないことに使う。 -/
+def runRF (lo : Nat) (runs : List (Value × List Value)) : Nat → Heap → Value → Prop := fun i H v =>
+  ∃ hi : i < runs.length, ∃ q r, v = .ref "Array" q ∧ lo ≤ q ∧ lo ≤ r ∧
+    arrGet H q = some [runs[i].1, .ref "Array" r] ∧ arrGet H r = some runs[i].2
+
+theorem runRF_runR {lo : Nat} {runs : List (Value × List Value)} {i : Nat} {H : Heap} {v : Value}
+    (h : runRF lo runs i H v) : runR runs i H v := by
+  obtain ⟨hi, q, r, h1, -, -, h2, h3⟩ := h
+  exact ⟨hi, q, r, h1, h2, h3⟩
+
+/-- 渡す値についての性質 `R'` が `R` より強ければ、`R'` の `ChunkYieldsW` から `R` の `ChunkYieldsW` が従う。 -/
+theorem ChunkYieldsW.mono_R {W : Nat → Prop} {run : Blk → St → Outcome Value} {P : St → Prop} {h : Heap} {n : Nat}
+    {R R' : Nat → Heap → Value → Prop} (hRR : ∀ i H v, R' i H v → R i H v) (hw : ChunkYieldsW W run P h n R') :
+    ChunkYieldsW W run P h n R := by
+  intro y st J hP hst hJe hJh hJ0 hy
+  exact hw y st J hP hst hJe hJh hJ0 (fun i hi s v hJ hs hR => hy i hi s v hJ hs (hRR i s.heap v hR))
+
+/-- 段階64: `arr_chunk_p_yieldsW` の、渡す配列が新しい番地にあること（`runRF`）まで述べる形。 -/
+theorem arr_chunk_p_yieldsF {W : Nat → Prop} {ms : Methods} {k b p : Nat} {c : Ctx} {h : Heap} {ys ks : List Value}
     (hms : NoDef ms "Array#%chunk_p&") (hbW : ¬ W b)
     (ha : arrGet h b = some ys) (hlen : ks.length = ys.length) (hfuel : ys.length < c.fuel)
     (hkey : ∀ i (hi : i < ys.length) k' (c' : Ctx) (s : St), c'.mode = c.mode → HeapUpd W h s.heap →
       table ms (k' + 1) procCallName [.ref "Proc" p, ys[i]] c' s = (.ok (ks[i]'(by omega)), s))
     (hplain : ∀ v ∈ ks, PlainKey v) :
     ChunkYieldsW W (fun y s => table ms (k + 2) (blockName (methodKey "Array" chunkPName)) [.ref "Array" b, .ref "Proc" p]
-      { c with blk := some y } s) (fun _ => True) h (chunkRuns (ks.zip ys)).length (runR (chunkRuns (ks.zip ys))) := by
+      { c with blk := some y } s) (fun _ => True) h (chunkRuns (ks.zip ys)).length (runRF h.length (chunkRuns (ks.zip ys))) := by
   intro y st J _ hst hJe hJh hJ0 hy
   obtain ⟨h1, h2, h3⟩ := hms
   dsimp only
@@ -371,8 +390,8 @@ theorem arr_chunk_p_yieldsW {W : Nat → Prop} {ms : Methods} {k b p : Nat} {c :
             have := hJh _ _ (t ++ [.arr [wk, .ref "Array" q]]) hJs
             have := hJe _ _ ((s.env.set "%x" ys[i]).set "%y" ks[i]) this
             simpa [hH] using this
-          have hR : runR (chunkRuns kxs) acc.length (s.heap ++ [.arr [wk, .ref "Array" q]]) (.ref "Array" s.heap.length) :=
-            ⟨hlt, s.heap.length, q, rfl, by simp [hget], by rw [hget]; exact arrGet_append_list hqa _⟩
+          have hR : runRF h.length (chunkRuns kxs) acc.length (s.heap ++ [.arr [wk, .ref "Array" q]]) (.ref "Array" s.heap.length) :=
+            ⟨hlt, s.heap.length, q, rfl, hext.1, by omega, by simp [hget], by rw [hget]; exact arrGet_append_list hqa _⟩
           obtain ⟨v3, s3, hy3, he3, hu3, hJ3⟩ := hy acc.length hlt _ _ hJ2 (hext.trans (HeapUpd.append _ _ _)) hR
           simp only [yieldM, yieldO, hm2, hy3]
           simp [bindO, he3, Env.lookup_set_of_ne, Env.lookup_set_self]
@@ -433,8 +452,8 @@ theorem arr_chunk_p_yieldsW {W : Nat → Prop} {ms : Methods} {k b p : Nat} {c :
       have hJ2 : J acc.length (St.mk s'.env s'.out (s'.heap ++ [.arr [wk, .ref "Array" q]]) s'.frames) := by
         have := hJh _ _ (t ++ [.arr [wk, .ref "Array" q]]) hJs
         simpa [hH] using this
-      have hR : runR (chunkRuns kxs) acc.length (s'.heap ++ [.arr [wk, .ref "Array" q]]) (.ref "Array" s'.heap.length) :=
-        ⟨hlt, s'.heap.length, q, rfl, by simp [hget], by rw [hget]; exact arrGet_append_list hqa _⟩
+      have hR : runRF h.length (chunkRuns kxs) acc.length (s'.heap ++ [.arr [wk, .ref "Array" q]]) (.ref "Array" s'.heap.length) :=
+        ⟨hlt, s'.heap.length, q, rfl, hext.1, by have := hH0.1; omega, by simp [hget], by rw [hget]; exact arrGet_append_list hqa _⟩
       obtain ⟨v3, s3, hy3, he3, hu3, hJ3⟩ := hy acc.length hlt _ _ hJ2 (hext.trans (HeapUpd.append _ _ _)) hR
       simp only [Functor.map, RubyM.bind, yieldM, yieldO, hm, hy3, bindO, Function.comp, RubyM.pure]
       refine ⟨_, rfl, (hext.trans (HeapUpd.append _ _ _)).trans hu3, ?_⟩
@@ -444,6 +463,17 @@ theorem arr_chunk_p_yieldsW {W : Nat → Prop} {ms : Methods} {k b p : Nat} {c :
   rw [hS]
   exact ⟨_, _, rfl, rfl, hSh, by simpa using hJe _ _ st.env hSJ⟩
 
+
+/-- 段階63 の形。段階64 で `arr_chunk_p_yieldsF` の系にした（主張は変えていない）。 -/
+theorem arr_chunk_p_yieldsW {W : Nat → Prop} {ms : Methods} {k b p : Nat} {c : Ctx} {h : Heap} {ys ks : List Value}
+    (hms : NoDef ms "Array#%chunk_p&") (hbW : ¬ W b)
+    (ha : arrGet h b = some ys) (hlen : ks.length = ys.length) (hfuel : ys.length < c.fuel)
+    (hkey : ∀ i (hi : i < ys.length) k' (c' : Ctx) (s : St), c'.mode = c.mode → HeapUpd W h s.heap →
+      table ms (k' + 1) procCallName [.ref "Proc" p, ys[i]] c' s = (.ok (ks[i]'(by omega)), s))
+    (hplain : ∀ v ∈ ks, PlainKey v) :
+    ChunkYieldsW W (fun y s => table ms (k + 2) (blockName (methodKey "Array" chunkPName)) [.ref "Array" b, .ref "Proc" p]
+      { c with blk := some y } s) (fun _ => True) h (chunkRuns (ks.zip ys)).length (runR (chunkRuns (ks.zip ys))) :=
+  ChunkYieldsW.mono_R (fun _ _ _ h => runRF_runR h) (arr_chunk_p_yieldsF hms hbW ha hlen hfuel hkey hplain)
 
 /-- 段階60 の形（ブロックはヒープを末尾に伸ばすだけ）。段階63 で `arr_chunk_p_yieldsW` の系にした。 -/
 theorem arr_chunk_p_yields {ms : Methods} {k b p : Nat} {c : Ctx} {h : Heap} {ys ks : List Value}

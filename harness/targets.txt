@@ -71,3 +71,4 @@ tests/programs/each_with_index_enum.rb EachWithIndexEnum
 tests/programs/chunk_each.rb ChunkEach
 tests/programs/slice_each.rb SliceEach
 tests/programs/chunk_map.rb ChunkMap
+tests/programs/chunk_select.rb ChunkSelect
