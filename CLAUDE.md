@@ -84,6 +84,7 @@
 │   ├── SpinelSem/FormatLemmas.lean  # 段階49: print（改行なしで書く）と format・String#% の仕様の証明の補題（stdout は書き出した文字列の列）
 │   ├── SpinelSem/NumMixLemmas.lean  # 段階50: Integer と Float の混ざった配列の min・max・sort と、途中で止まる組み込みの Array#each（each_arr_stops）の補題
 │   ├── SpinelSem/EnumNextLemmas.lean  # 段階52: 配列の each の Enumerator の next（i 番目を返す・最後で StopIteration）と loop の一般の仕様（段階56 で値を使う loop と StopIteration#result の loop_value）
+│   ├── SpinelSem/RangeHashFindLemmas.lean  # 段階57: 組み込みの Range・Hash の find・any? の一般の仕様（Hash の %each_assoc の途中で止まる繰り返し each_assoc_stops）
 │   ├── SpinelSem/WhileBreakLemmas.lean  # 実証「to_s と to_i の往復」: break で抜ける while の不変条件の補題
 │   ├── SpinelSem/BlockRunLemmas.lean    # 実証「Integer#times の裏づけ」: ブロックの本体がよく振る舞うこと（BlockRunOk）とその範囲（tame）
 │   ├── SpinelSem/SpecSupport.lean   # 段階22: bin/balas が作る全体の出力の定理の補題（program_output_of_run。段階28・30 で文ごとの仕様 TopStep・TopCall・TopCallBlock、段階31 で入れ子の呼び出しの TopArgs・topStep_of_*）
