@@ -197,6 +197,9 @@
 | **`enumr_take_while_sel` / `enumr_chunk_take_while` / `enumr_slice_take_while_v`**（と `takeWhile_eq_take_of`） | 段階69（ChunkTakeWhileLemmas.lean）。ブロックの値の真偽が渡す値ごとに決まる（`sel rs[i]`）なら、Enumerator の `take_while { ... }` は `rs.takeWhile sel` を表す新しい配列を返す。`chunk`・`chunk_while`・`slice_when` の Enumerator の場合も（区切りの列は `RunsAtF`・`SliceAtF`） |
 | **`sliceRuns_bnd` / `sliceRuns_maximal`**（と `SliceBnd`・`sliceStep_bnd`） | 段階69（ChunkTakeWhileLemmas.lean）。`slice_when`・`chunk_while` の区切りは、となりあう区切りの境目でいつも `cut` が真。どの区切りも、元の列を `l ++ r ++ m` と分けたとき両どなりで切れていて、それ以上どちらにも伸ばせない |
 | **`Specs.ChunkTakeWhile.long_head_runs_call` / `long_ascent_prefix_call` / `ascRuns_maximal` / `long_ascent_prefix_spec` / `long_ascents_maximal`** | 段階69（chunk_take_while.rb）。どんな Integer の配列でも、`xs.chunk { |x| x.even? }.take_while { |_k, v| v.size >= 2 }`・`xs.slice_when { |a, b| b <= a }.take_while { |r| r.size >= 2 }` は区切りの先頭から続く長さ2以上のものを新しい配列で返す。返す増えていく区切りは（段階65 の `long_ascents` の `select` も）どれも、どちらにも伸ばせない極大な狭義に増えていく部分 |
+| **`arr_chunk_p_yieldsK` / `arr_chunk_y_yieldsK` / `enumr_chunk_pack_yieldsK` / `enumr_chunk_each_yieldsK` / `enumr_chunk_to_aK` / `enumr_chunk_selectK` / `enumr_chunk_rejectK` / `enumr_chunk_mapK`**（と `chunkRunsK`・`NormKey`・`ChunkKey`・`normKey_eq`・`ordSym_index`・`arr_chunk_p_yieldsF_of_K`） | 段階70（ChunkKeyLemmas.lean）。`chunk` のキーの Proc が `_` で始まらない Symbol や、特別な値 nil・`:_separator`（要素を捨てて区切りを閉じる）・`:_alone`（要素1つの区切り）を返しても、`chunk` の Enumerator の `each`・`to_a`・`select`・`reject`・`map` は区切り `chunkRunsK` を順に渡す。キーがすべてふつうなら `chunkRunsK = chunkRuns`（`chunkRunsK_eq_of_norm`） |
+| **`chunkRunsK_flatten` / `chunkRunsK_key_not_drop` / `chunkRunsK_ne_nil` / `chunkRunsK_alone`** | 段階70（ChunkKeyLemmas.lean）。区切りをつなぐとキーが nil・`:_separator` でない要素の列になり、区切りのキーは nil・`:_separator` にならず、どの区切りも空でなく、`:_alone` の区切りは要素1つ |
+| **`Specs.ChunkKeys.nonzero_sizes_spec` / `parity_keys_spec` / `alone_sizes_spec`**（と `*_call`・`key_chunk_map`） | 段階70（chunk_keys.rb）。どんな Integer の配列でも、`xs.chunk { |x| x == 0 ? nil : true }.map { |_k, v| v.size }` は和が 0 でない要素の数の正の数の列、`xs.chunk { |x| x.even? ? :even : :odd }.map { |k, _v| k }` は `:even`・`:odd` がとなりどうし違う列、`xs.chunk { |x| x == 0 ? :_alone : x > 0 }.map { |_k, v| v.size }` は和が要素の数の正の数の列を新しい配列で返す |
 | **`Specs.AllNoneIndex.all_over_call` ほか 8 個** | 段階58（all_none_index.rb）。Integer の配列で `xs.all? { |x| x > t }`・`none?`・`find_index` は `ns.all`・`!ns.any`・`ns.findIdx?`、`(lo..hi).all? { |x| x > t }` は `hi < lo ∨ t < lo`、`(lo..hi).find_index { |x| x > t }` は `max lo (t + 1) - lo`（それが範囲の中のとき。でなければ nil）、キーも値も Integer の Hash で `h.all? { |k, v| v > t }`・`none?`・`find_index` は組の列 `ps` の `all`・`!any`・`findIdx?`（前提: 要素の数が繰り返しの上限より小さい） |
 | **`Specs.EnumeratorChunk.program_output`** | Enumerator（`each_with_index.map`・`map.with_index`・`each_slice(2).map`・`select.with_index`・`times.map`・`upto(m).with_index`・`each_char.with_index`・Hash の `each.with_index`）・`chunk`・`chunk_while`・`each_cons`・Integer と Float の混ざった配列の `min`・`max`・`sort`（段階50、enumerator_chunk.rb）。全体の出力（両モード。`decide +kernel`） |
 | **`Specs.EnumeratorNext.program_output`** | Enumerator の外部イテレータ（`next`・`peek`・`rewind`）と `loop`（段階51、enumerator_next.rb）: `peek` と `next` で2つの配列をマージするメソッド、`each.with_index(1)` の `next` と `rewind`、`times`・`each_char` の Enumerator を `loop` で回す形、`break v` で値を返す `loop` とブロックの中の変数が回るたびに新しくなること、最後の `next` の StopIteration。全体の出力（両モード。`decide +kernel`） |
@@ -562,6 +565,10 @@ CRuby の array.c・enumerator.c の手順の読みと差分テスト（`next` �
 
 段階57（2026-12-03、`docs/decisions/2026-12-03-range-hash-find.md`）で、組み込みの Range・Hash の `find`・`any?` の一般の仕様
 （`RangeHashFindLemmas.lean`）を証明した。意味論・`harness/ast.rb`・凍結した主張は変えていない。どれも**意味論の定義についての証明**で、
+信頼する基盤は増えも減りもしていない。
+
+段階70（2026-12-03、`docs/decisions/2026-12-03-chunk-keys.md`）で、`chunk` のキーに Symbol と特別な値（nil・`:_separator`・`:_alone`）を許す一般の仕様
+（`ChunkKeyLemmas.lean`）を証明した。意味論・`harness/ast.rb`・凍結した主張は変えていない。どれも**意味論の定義についての証明**で、
 信頼する基盤は増えも減りもしていない。
 
 段階69（2026-12-03、`docs/decisions/2026-12-03-chunk-take-while.md`）で、`chunk`・`chunk_while`・`slice_when` の Enumerator の `take_while` と

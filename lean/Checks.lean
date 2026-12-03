@@ -77,6 +77,7 @@ import SpinelSem.Specs.EnumrPartition
 import SpinelSem.Specs.TruthyProc
 import SpinelSem.Specs.DropWhile
 import SpinelSem.Specs.ChunkTakeWhile
+import SpinelSem.Specs.ChunkKeys
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -1953,3 +1954,33 @@ import SpinelSem.Specs.ChunkTakeWhile
 #print axioms SpinelSem.Specs.ChunkTakeWhile.ascRuns_maximal
 #print axioms SpinelSem.Specs.ChunkTakeWhile.long_ascent_prefix_spec
 #print axioms SpinelSem.Specs.ChunkTakeWhile.long_ascents_maximal
+#print axioms SpinelSem.Specs.ChunkKeys.program_output
+-- 段階70: chunk のキーが Symbol・nil・:_separator・:_alone の場合（ChunkKeyLemmas）
+#print axioms SpinelSem.arr_chunk_p_yieldsK
+#print axioms SpinelSem.chunkRunsK_eq_of_norm
+#print axioms SpinelSem.normKey_eq
+#print axioms SpinelSem.ordSym_index
+#print axioms SpinelSem.arr_chunk_p_yieldsF_of_K
+#print axioms SpinelSem.chunkRunsK_flatten
+#print axioms SpinelSem.chunkRunsK_ok
+#print axioms SpinelSem.chunkRunsK_key_not_drop
+#print axioms SpinelSem.chunkRunsK_ne_nil
+#print axioms SpinelSem.chunkRunsK_alone
+#print axioms SpinelSem.arr_chunk_y_yieldsK
+#print axioms SpinelSem.enumr_chunk_pack_yieldsK
+#print axioms SpinelSem.arr_chunk_y_yieldsK0
+#print axioms SpinelSem.enumr_chunk_pack_yieldsWK
+#print axioms SpinelSem.enumr_chunk_each_yieldsK
+#print axioms SpinelSem.enumr_chunk_packK
+#print axioms SpinelSem.enumr_chunk_to_aK
+#print axioms SpinelSem.enumr_chunk_selectK
+#print axioms SpinelSem.enumr_chunk_rejectK
+#print axioms SpinelSem.enumr_chunk_mapK
+#print axioms SpinelSem.Specs.ChunkKeys.key_chunk_map
+#print axioms SpinelSem.Specs.ChunkKeys.keyRuns_sum_length
+#print axioms SpinelSem.Specs.ChunkKeys.nonzero_sizes_call
+#print axioms SpinelSem.Specs.ChunkKeys.nonzero_sizes_spec
+#print axioms SpinelSem.Specs.ChunkKeys.parity_keys_call
+#print axioms SpinelSem.Specs.ChunkKeys.parity_keys_spec
+#print axioms SpinelSem.Specs.ChunkKeys.alone_sizes_call
+#print axioms SpinelSem.Specs.ChunkKeys.alone_sizes_spec
