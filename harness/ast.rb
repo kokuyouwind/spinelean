@@ -45,7 +45,8 @@ module SpinelAst
                           reverse_each zip minmax minmax_by].freeze
   # 段階46（docs/decisions/2026-12-02-builtin-enum.md）: Array・Range・Hash の値に、ブロックあり・なしで呼べる Enumerable のメソッド。
   # 組み込みのメソッドが扱わない名前は、意味論が Enumerable の本体（enumFallback）を呼ぶ。クラスによって扱わない名前は意味論の対象外
-  BUILTIN_ENUM_SENDS = ENUMERABLE_METHODS
+  # 段階77（docs/decisions/2026-12-03-array-index-delete-uniq.md）: Array#index（`find_index` と同じ）とブロックつきの Array#delete
+  BUILTIN_ENUM_SENDS = (ENUMERABLE_METHODS + %w[index delete]).freeze
   # ブロックつきで読む組み込みメソッド（段階4。docs/decisions/2026-11-30-heap-array-block.md。each_pair は段階17、
   # select filter reject sum は段階18、count inject reduce は段階19、each_with_index は段階20、
   # upto downto each_char each_slice は段階35）

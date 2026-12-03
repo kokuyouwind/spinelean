@@ -91,6 +91,7 @@ import SpinelSem.Specs.ChunkErrMore
 import SpinelSem.Specs.SliceIndex
 import SpinelSem.ChunkErrMoreLemmas
 import SpinelSem.HashEqLemmas
+import SpinelSem.Specs.ArrayIndexDelete
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -2110,3 +2111,36 @@ import SpinelSem.HashEqLemmas
 #print axioms SpinelSem.Specs.ChunkErrMore.cemMs_nodef
 #print axioms SpinelSem.Specs.ChunkErrMore.neg_proc_call
 #print axioms SpinelSem.Specs.ChunkErrMore.odd_runs_err
+#print axioms SpinelSem.Specs.ArrayIndexDelete.program_output
+#print axioms SpinelSem.builtinEnumTarget_arrIndexNB
+#print axioms SpinelSem.builtinEnumTarget_arrIndex
+#print axioms SpinelSem.arr_index_val_call
+#print axioms SpinelSem.arr_index_int_call
+#print axioms SpinelSem.arr_index_call
+#print axioms SpinelSem.deleteEqE_ints
+#print axioms SpinelSem.arr_delete_int_run
+#print axioms SpinelSem.arr_diff_run
+#print axioms SpinelSem.arr_diff_ints
+#print axioms SpinelSem.uniqAux_mem
+#print axioms SpinelSem.uniqAux_nodup
+#print axioms SpinelSem.mem_uniqL
+#print axioms SpinelSem.uniqL_nodup
+#print axioms SpinelSem.uniqAux_map
+#print axioms SpinelSem.uniqL_map_int
+#print axioms SpinelSem.uniqL_short
+#print axioms SpinelSem.uniqL_snoc
+#print axioms SpinelSem.lookup_map_pair
+#print axioms SpinelSem.heap_set_pair1
+#print axioms SpinelSem.heap_set_pair2
+#print axioms SpinelSem.arrGet_pair2
+#print axioms SpinelSem.builtinEnumTarget_arrUniqNB
+#print axioms SpinelSem.arr_uniq_call
+#print axioms SpinelSem.BlockRun.Good.arrDiffO
+#print axioms SpinelSem.Specs.ArrayIndexDelete.aidMs_idx
+#print axioms SpinelSem.Specs.ArrayIndexDelete.aidMs_idxb
+#print axioms SpinelSem.Specs.ArrayIndexDelete.aidMs_uniq
+#print axioms SpinelSem.Specs.ArrayIndexDelete.pos_call
+#print axioms SpinelSem.Specs.ArrayIndexDelete.first_above_call
+#print axioms SpinelSem.Specs.ArrayIndexDelete.remove_call
+#print axioms SpinelSem.Specs.ArrayIndexDelete.dedup_call
+#print axioms SpinelSem.Specs.ArrayIndexDelete.without_call

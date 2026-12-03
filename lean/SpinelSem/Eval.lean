@@ -1612,6 +1612,22 @@ def eqH (mode : IntMode) (h : Heap) : Nat → Value → Value → Except Error B
   | .ref _ _ => true
   | _ => false
 
+/-- 段階77: `Array#-` が値で比べてよい要素（`eql?` と `hash` が値で決まり、同一性を見ても値で比べても同じになるもの）:
+Integer・String・Symbol・nil・true・false。Float（NaN の同一性）・配列・Struct などは意味論の対象外にする。 -/
+def eqlPlain : Value → Bool
+  | .int _ | .str _ | .sym _ | .nil | .bool _ => true
+  | _ => false
+
+/-- 段階77: `ary1 - ary2`（CRuby 4.0.4 の `rb_ary_diff`）: `ary2` が空なら `ary1` の写しを、そうでなければ `ary2` に `eql?` で
+等しい要素がない `ary1` の要素を順に並べた新しい配列を返す。要素がどれも `eqlPlain` なら `eql?` は値の等しさ。 -/
+def arrDiffO (a b : Nat) (st : St) : Outcome Value :=
+  match arrGet st.heap a, arrGet st.heap b with
+  | some xs, some ys =>
+    if ys = [] then allocO "Array" (.arr xs) st
+    else if xs.all eqlPlain && ys.all eqlPlain then allocO "Array" (.arr (xs.filter (fun x => !ys.contains x))) st
+    else (.error (.outOfModel "Array#- with an element other than Integer, String, Symbol, nil, true or false"), st)
+  | _, _ => (.error (.outOfModel "dangling reference (cannot happen for programs run from the start)"), st)
+
 /-- 二項演算（段階41: 両辺がヒープのオブジェクトの `==`・`!=` は `eqH` で比べる。ほかは `evalBinOp`）。
 左辺がヒープのオブジェクトでなければ `evalBinOp` そのもの。 -/
 def binopO (mode : IntMode) (op : BinOp) (v w : Value) (st : St) : Outcome Value :=
@@ -1621,6 +1637,8 @@ def binopO (mode : IntMode) (op : BinOp) (v w : Value) (st : St) : Outcome Value
     | .ref d b =>
       if op = .eq then liftE st ((eqH mode st.heap (st.heap.length + 1) (.ref c a) (.ref d b)).map .bool)
       else if op = .ne then liftE st ((eqH mode st.heap (st.heap.length + 1) (.ref c a) (.ref d b)).map (fun x => .bool !x))
+      -- 段階77: 配列どうしの `-`
+      else if op = .sub ∧ c = "Array" ∧ d = "Array" then arrDiffO a b st
       else liftE st (evalBinOp mode op (.ref c a) (.ref d b))
     | w => liftE st (evalBinOp mode op (.ref c a) w)
   | v => liftE st (evalBinOp mode op v w)
@@ -1788,6 +1806,28 @@ def countEqE (mode : IntMode) (h : Heap) (x : Value) : List Value → Except Err
         | .error err => .error err
       | .error err => .error err
 
+/-- 段階77: `ary.delete(x)` の1要素ぶんの比べ方 `e == x`（`countEqE` と同じ。Float を含む比較は意味論の対象外、
+ヒープのオブジェクトどうしは `eqH`、ほかは `evalBinOp`）。 -/
+def delEqE (mode : IntMode) (h : Heap) (x e : Value) : Except Error Bool :=
+  match e, x with
+  | .float _, _ => .error (.outOfModel "delete(x) comparing a Float")
+  | _, .float _ => .error (.outOfModel "delete(x) comparing a Float")
+  | .ref c a, .ref d b => eqH mode h (h.length + 1) (.ref c a) (.ref d b)
+  | _, _ => (evalBinOp mode .eq e x).map Value.truthy
+
+/-- 段階77: `ary.delete(x)`（CRuby 4.0.4 の `rb_ary_delete`）の結果: `e == x` が偽の要素を順に残した列と、真になった最後の要素
+（なければ none）。`rb_ary_delete` は要素を前から1つずつ `rb_equal(e, x)` で比べ、等しいものを飛ばして詰め、最後に等しかった
+要素を返す。 -/
+def deleteEqE (mode : IntMode) (h : Heap) (x : Value) : List Value → Except Error (List Value × Option Value)
+  | [] => .ok ([], none)
+  | e :: es =>
+    match delEqE mode h x e with
+    | .ok t =>
+      match deleteEqE mode h x es with
+      | .ok (ys, r) => .ok (if t then (ys, some (r.getD e)) else (e :: ys, r))
+      | .error err => .error err
+    | .error err => .error err
+
 /-- 配列のメソッド（段階4: `size`・`length`・`[]`・`[]=`・`push`・`pop`）。添字が Integer でないものなど、
 これ以外の組は Ruby では定義されていても意味論の対象外にする。 -/
 def arraySendO (mode : IntMode) (a : Nat) (f : String) (vs : List Value) (st : St) : Outcome Value :=
@@ -1846,6 +1886,13 @@ def arraySendO (mode : IntMode) (a : Nat) (f : String) (vs : List Value) (st : S
     -- 段階68: Array#take_while・drop_while の最後の切り出し（`rb_ary_subseq`。Ruby からは呼べない名前）
     | "%take", [.int i] => allocO "Array" (.arr (xs.take i.toNat)) st
     | "%drop", [.int i] => allocO "Array" (.arr (xs.drop i.toNat)) st
+    -- 段階77: `delete(x)`（ブロックなし。`rb_ary_delete`）: `e == x` が真の要素を取り除き、最後に取り除いた要素を返す。
+    -- 1つもなければ配列を変えずに nil（ブロックつきは Enumerable の表の `Array#delete` が `include?` と組み合わせて呼ぶ）
+    | "delete", [x] =>
+      match deleteEqE mode st.heap x xs with
+      | .ok (ys, some r) => (.ok r, st.setHeap a (.arr ys))
+      | .ok (_, none) => (.ok .nil, st)
+      | .error e => (.error e, st)
     | "pop", [] =>
       match xs.getLast? with
       | some v => (.ok v, st.setHeap a (.arr xs.dropLast))
@@ -2558,6 +2605,23 @@ def enumInjectE : Expr :=
             (.assign enumR (.yield [.var enumR, .var enumX])))))
         (enumFoldE (.var cmpA) (.assign enumR (.yield [.var enumR, .var enumX])))))
 
+/-- `find_index` の本体（段階77 で Array#index と共有するために名前をつけた。中身は段階46・59 のまま）。 -/
+def enumFindIndexE : Expr :=
+  .seq (.assign enumI (.int 0)) (.ite (.var enumU)
+     (enumNeedBlockE "find_index" (enumFoldE .nil
+       (.ite (.yield [.var enumX]) (.seq (.assign enumR (.var enumI)) (.brk .nil)) (.assign enumI (.binop .add (.var enumI) (.int 1))))))
+     (.ite .blockGiven (outOfModelE "Enumerable#find_index with both a value and a block") (enumFoldE .nil
+       (.ite (.opCall .eq (.var enumX) (.var cmpA)) (.seq (.assign enumR (.var enumI)) (.brk .nil))
+         (.assign enumI (.binop .add (.var enumI) (.int 1)))))))
+
+/-- `uniq` の本体（段階77 で Array#uniq と共有するために名前をつけた。中身は段階46 のまま）: ブロックの値（なければ要素）を Hash の
+キーにして、はじめて出たものだけを集める。 -/
+def enumUniqE : Expr :=
+  .seq (.assign enumS (.hash [.nil])) (enumFoldE (.arr [])
+     (.seq (.assign enumY (.ite .blockGiven (.yield [.var enumX]) (.var enumX)))
+       (.ite (.send (.var enumS) "key?" [.var enumY]) .nil
+         (.seq (.send (.var enumS) "[]=" [.var enumY, .bool true]) (enumPushE enumR (.var enumX))))))
+
 /-- Enumerable のメソッドの本体（名前ごと）。引数は `%a`・`%b`、省略できる引数は `enumOptU`・`enumOptV` を既定値にする。 -/
 def enumMethod (c : String) (f : String) (ps : List String) (ds : List Expr) (body : Expr) : MethodDef :=
   { name := methodKey c f, params := selfKey :: ps, defaults := ds, body := body }
@@ -2643,12 +2707,7 @@ def enumerableMethods (c : String) : Methods :=
    -- 段階68: `drop_while`（`drop_while_i`）: ブロックの値が truthy でない要素が来たら印 `%f` を立て、それから後ろは全部集める
    enumMethod c "drop_while" [] [] enumDropWhileBody,
    findM "find", findM "detect",
-   enumMethod c "find_index" [cmpA] [enumOptU] (.seq (.assign enumI (.int 0)) (.ite (.var enumU)
-     (enumNeedBlockE "find_index" (enumFoldE .nil
-       (.ite (.yield [.var enumX]) (.seq (.assign enumR (.var enumI)) (.brk .nil)) (.assign enumI (.binop .add (.var enumI) (.int 1))))))
-     (.ite .blockGiven (outOfModelE "Enumerable#find_index with both a value and a block") (enumFoldE .nil
-       (.ite (.opCall .eq (.var enumX) (.var cmpA)) (.seq (.assign enumR (.var enumI)) (.brk .nil))
-         (.assign enumI (.binop .add (.var enumI) (.int 1)))))))),
+   enumMethod c "find_index" [cmpA] [enumOptU] enumFindIndexE,
    inclM "include?", inclM "member?",
    enumCountM c, enumSumM c, enumMinM c, enumMaxM c,
    enumMethod c "sort" [] [] (.ite .blockGiven (outOfModelE "Enumerable#sort with a block") (.send enumToAE "sort" [])),
@@ -2741,10 +2800,7 @@ def enumMoreMethods (c : String) (sized : Bool) : Methods :=
      (enumFoldE (.hash [.nil])
        (.send (.var enumR) "[]=" [.var enumX, .binop .add (.send (.var enumR) "fetch" [.var enumX, .int 0]) (.int 1)]))
      (outOfModelE "Enumerable#tally with a Hash")),
-   enumMethod c "uniq" [] [] (.seq (.assign enumS (.hash [.nil])) (enumFoldE (.arr [])
-     (.seq (.assign enumY (.ite .blockGiven (.yield [.var enumX]) (.var enumX)))
-       (.ite (.send (.var enumS) "key?" [.var enumY]) .nil
-         (.seq (.send (.var enumS) "[]=" [.var enumY, .bool true]) (enumPushE enumR (.var enumX))))))),
+   enumMethod c "uniq" [] [] enumUniqE,
    enumMethod c "to_h" [] [] (enumFoldE (.hash [.nil])
      (.seq (.assign enumY (.ite .blockGiven (.yield [.var enumX]) (.var enumX)))
        (.ite (.notOp (.isA (.var enumY) "Array"))
@@ -3308,6 +3364,8 @@ def Expr.assocEach : Expr → Expr
 def builtinEnumBlockNames : String → List String
   | "Array" => ["collect", "find_all", "filter_map", "partition", "take_while", "drop_while", "find", "detect", "find_index", "any?", "all?", "none?",
       "min_by", "max_by", "sort_by", "group_by", "each_cons", "flat_map", "collect_concat", "zip", "minmax", "minmax_by",
+      -- 段階77: Array#index・ブロックつきの delete・uniq
+      "index", "delete", "uniq",
       chunkWhileName, sliceWhenName, chunkName,
       -- 段階60: ブロックを覚える chunk などの本体と、組の配列のメソッド
       "%chunk_p", "%chunk_while_p", "%slice_when_p", "%chunk_y", "%chunk_while_y", "%slice_when_y"]
@@ -3324,7 +3382,7 @@ def builtinEnumBlockNames : String → List String
 /-- 組み込みのクラス `c` で、ブロックなしの呼び出しを Enumerable の本体に渡すメソッドの名前（段階46）。ブロックが要るものは、
 本体が意味論の対象外にする（CRuby は Enumerator を返す）。 -/
 def builtinEnumPlainNames : String → List String
-  | "Array" => ["entries", "member?", "tally", "uniq", "take", "any?", "all?", "none?", "find_index", "take_while", "drop_while",
+  | "Array" => ["entries", "member?", "tally", "uniq", "take", "any?", "all?", "none?", "find_index", "index", "take_while", "drop_while",
       "collect", "find_all", "filter_map", "partition", "find", "detect", "min_by", "max_by", "sort_by", "group_by", "each_cons",
       "flat_map", "collect_concat", "zip", "minmax", "minmax_by",
       -- 段階50: ブロックなしで Enumerator を返すもの
@@ -3356,10 +3414,25 @@ def aryWhileBody (f g : String) : Expr :=
     (.seq (enumEachE (.ite (.yield [.var enumX]) (.assign enumI (.binop .add (.var enumI) (.int 1))) (.brk .nil)))
       (.send .self g [.var enumI])))
 
+/-- 段階77: Array#index（CRuby 4.0.4 では `find_index` と同じ `rb_ary_index`）。本体は Enumerable#find_index と同じ
+（`enumFindIndexE`。値を渡す形は `x == obj`、ブロックの形はブロックの値で決める）。 -/
+def aryIndexM : MethodDef := enumMethod "Array" "index" [cmpA] [enumOptU] enumFindIndexE
+
+/-- 段階77: ブロックつきの Array#delete（`rb_ary_delete`）: `e == x` の要素がなければブロックに `x` を渡してその値を返す。
+あればブロックを呼ばずに取り除く（ブロックなしの `delete` は `arraySendO`。比べ方は `include?` と同じ）。 -/
+def aryDeleteBlkM : MethodDef :=
+  enumMethod "Array" "delete" [cmpA] [] (.ite (.send .self "include?" [.var cmpA]) (.send .self "delete" [.var cmpA])
+    (.yield [.var cmpA]))
+
+/-- 段階77: Array#uniq（`rb_ary_uniq`）: 長さが1以下なら（ブロックを呼ばずに）写しを返す。ほかは Enumerable#uniq と同じ本体。 -/
+def aryUniqM : MethodDef :=
+  enumMethod "Array" "uniq" [] [] (.ite (.binop .le (.send .self "length" []) (.int 1)) (.send .self "%drop" [.int 0]) enumUniqE)
+
 /-- Array が自分で定義する `take_while`・`drop_while`（段階68）。Enumerable の本体より先に置く。 -/
 def aryWhileMethods : Methods :=
   [enumMethod "Array" "take_while" [] [] (aryWhileBody "take_while" "%take"),
-   enumMethod "Array" "drop_while" [] [] (aryWhileBody "drop_while" "%drop")]
+   enumMethod "Array" "drop_while" [] [] (aryWhileBody "drop_while" "%drop"),
+   aryIndexM, aryDeleteBlkM, aryUniqM]
 
 /-- 組み込みのクラス `c` に使う Enumerable の本体（段階46）。Hash は `each` を `%each_assoc` に置き換える。 -/
 def builtinEnumMethods (c : String) : Methods :=
