@@ -41,7 +41,7 @@
 `tests/balas/` に3つの例と、`check` の期待する出力（`*.check`、最後の行が終了ステータス）を置き、`make check` の `balas-smoke` で比べる。
 
 - `spinel_out_of_model.rb`: `Float#round(16)` で Spinel モードだけ対象外（8 行目）
-- `cruby_out_of_model.rb`: 違う配列どうしの `==` で両モード対象外（8 行目）
+- `cruby_out_of_model.rb`: 違う配列どうしの `==` で両モード対象外（8 行目）。段階75 で `Array#==` を足したので、NaN どうしの `==`（10 行目）に差し替えた
 - `out_of_fuel.rb`: 既定の fuel（1000000）では終わらない `while`（12 行目）
 
 `tests/programs/` ではなく `tests/balas/` に置くのは、`harness/compare.rb` が CRuby モードの対象外を不一致として数えるため
