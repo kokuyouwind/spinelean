@@ -38,7 +38,7 @@ module SpinelAst
   COMPARABLE_METHODS = %w[between? clamp].freeze
   # 段階44（docs/decisions/2026-12-02-enumerable.md）: Enumerable を include したクラスに意味論が写すメソッド（enumerableMethods）。
   # min_by 以降は段階45（docs/decisions/2026-12-02-enum-more.md。enumMoreMethods）
-  ENUMERABLE_METHODS = %w[to_a entries map collect select filter find_all reject filter_map partition take_while find detect
+  ENUMERABLE_METHODS = %w[to_a entries map collect select filter find_all reject filter_map partition take_while drop_while find detect
                           find_index include? member? count sum min max sort inject reduce each_with_index each_with_object
                           first take any? all? none?
                           min_by max_by sort_by group_by tally uniq to_h each_slice each_cons flat_map collect_concat

@@ -75,3 +75,4 @@ tests/programs/chunk_select.rb ChunkSelect
 tests/programs/slice_map.rb SliceMap
 tests/programs/enumr_partition.rb EnumrPartition
 tests/programs/truthy_proc.rb TruthyProc
+tests/programs/drop_while.rb DropWhile

@@ -116,7 +116,7 @@ Spinel では nil のままなので、ローカル変数で受けるとよい�
   `include M`・`is_a?(M)` が入った。段階43 で module の関数（`def self.f` と `M.f(...)`）・module の本体の定数と `M::K`・`include Comparable`
   （`def <=>` を書くと `<`・`<=`・`>`・`>=`・`==`・`between?`・`clamp(lo, hi)` が使える）・組み込みの `<=>` が入った。
   段階44 で `include Enumerable` が入った（引数のない `def each` を書くと、`to_a`・`map`・`select`・`reject`・`filter_map`・`partition`・
-  `take_while`・`find`・`find_index`・`include?`・`count`・`sum`・`min`・`max`・`sort`・`inject`・`each_with_index`・`each_with_object`・
+  `take_while`・`drop_while`（段階68）・`find`・`find_index`・`include?`・`count`・`sum`・`min`・`max`・`sort`・`inject`・`each_with_index`・`each_with_object`・
   `first`・`take`・`any?`・`all?`・`none?` などが使える。`each` は `yield` に値を1つだけ渡す。2つ渡したいときは `yield [a, b]`）。
   まだないのは、`keyword_init:`、Struct・Data の継承、メンバーの順でない `P.new(y: 2, x: 1)`、
   Comparable・Enumerable を include したクラスの継承・Struct や Data への include・`clamp(range)`、Enumerable の `min(n)` など、
@@ -129,8 +129,8 @@ Spinel では nil のままなので、ローカル変数で受けるとよい�
 - 段階46 で、組み込みの Array・Range・Hash でも Enumerable のメソッド（`sort_by`・`min_by`・`max_by`・`group_by`・`tally`・`uniq`・`partition`・
   `filter_map`・`flat_map`・`each_cons`・`find`・`find_index`・`any?`・`all?`・`none?` など）が使える（Enumerable の本体が `each` を呼んで動く）。
   Hash では、ブロックに組の配列 `[k, v]` が1つ渡る（`|k, v|` で分けて受け取れる）。Hash の `each_with_index`・`each_with_object`・`inject` も使える
-  （段階47 から `h.each_with_object(memo) { |(k, v), memo| ... }` と書ける）。Array の `take_while`・`reverse_each`・`to_h`、
-  ブロックつきの Array の `uniq`、Hash の `to_h`・`min`・`max`・`sort` はまだない
+  （段階47 から `h.each_with_object(memo) { |(k, v), memo| ... }` と書ける）。Array の `reverse_each`・`to_h`、
+  ブロックつきの Array の `uniq`、Hash の `to_h`・`min`・`max`・`sort` はまだない（Array の `take_while` と、`drop_while` は段階68 で入った）
 - 段階47 で Float の `step`（`1.0.step(2.0, 0.5) { |x| ... }`・`(1..2).step(0.5) { ... }`。CRuby と同じく回数を先に計算し、
   `i` 回目の値は足し込まずに `i * 幅 + 始まり` で作る）、`zip`（引数は 0〜3 個の配列）、`minmax`、`minmax_by` と、ブロックの引数の入れ子の分解
   `|(k, v), memo|`・`|(a, b)|` が入った。入れ子の中の入れ子 `|(a, (b, c))|` と `*` はまだない
