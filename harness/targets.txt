@@ -73,3 +73,4 @@ tests/programs/slice_each.rb SliceEach
 tests/programs/chunk_map.rb ChunkMap
 tests/programs/chunk_select.rb ChunkSelect
 tests/programs/slice_map.rb SliceMap
+tests/programs/enumr_partition.rb EnumrPartition
