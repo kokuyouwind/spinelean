@@ -53,3 +53,5 @@ import SpinelSem.EwiEnumLemmas
 import SpinelSem.FindIndexValLemmas
 import SpinelSem.ChunkEachLemmas
 import SpinelSem.SliceEachLemmas
+import SpinelSem.SliceRunLemmas
+import SpinelSem.ChunkMapLemmas
