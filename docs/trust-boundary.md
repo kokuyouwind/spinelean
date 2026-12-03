@@ -166,6 +166,8 @@
 | **`Specs.LoopResult.drain_call`** | 段階56（loop_result.rb）。`e = xs.each; loop { e.next }` の値は、どんな配列でも `xs` そのもの（同じ番地の参照）で、出力と配列の中身を変えない（前提: 長さが繰り返しの上限より小さい、Spinel モードでは長さが Integer に収まる） |
 | **`range_find_call` / `range_any_call` / `hash_find_call` / `hash_any_call` / `each_assoc_stops`**（と `each_range_stops'`・`blockLoop_assoc_stops`・`hashIterSet_back_append`・`arrGet_hashIterSet`・`HashFound`） | 段階57（RangeHashFindLemmas.lean）。組み込みの Range・Hash の `find`・`any?`（ブロックつき）の一般の仕様。Range は `arr_find_call` と同じ形で状態を変えない。Hash は Enumerable の本体の `%each_assoc` が組ごとに配列 `[k, v]` をヒープの末尾に作るので、ブロックが組の配列について `q k v` を返すなら、`find` は `q k v` が真になる最初の組の配列（番地の中身が `[k, v]`）か nil、`any?` はそういう組があるかを返し、状態はヒープの末尾が伸びるだけ |
 | **`Specs.RangeHashFind.first_over_r_call` / `any_over_r_call` / `first_val_over_call` / `any_val_over_call`** | 段階57（range_hash_find.rb）。`(lo..hi).find { |x| x > t }` は `max lo (t + 1)`（それが `hi` 以下のとき。でなければ nil）、`(lo..hi).any? { |x| x > t }` は `lo ≤ hi ∧ t < hi`。キーも値も Integer の Hash で `h.find { |k, v| v > t }` は値が `t` より大きい最初の組の配列（なければ nil）、`h.any? { |k, v| v > t }` はそういう組があるか（前提: 範囲の長さ・組の数が繰り返しの上限より小さい） |
+| **`enum_all_call` / `enum_none_call` / `arr_all_call` / `arr_none_call` / `arr_find_index_call` / `range_all_call` / `range_none_call` / `range_find_index_call` / `hash_all_call` / `hash_none_call` / `hash_find_index_call`** | 段階58（PredIndexLemmas.lean）。`all?`・`none?`・`find_index`（ブロックつき）の一般の仕様。ブロックが状態を変えずに要素 `x`（Hash は組の配列 `[k, v]`）について `q x` を返すなら、`all?` は全部で真か、`none?` は真になるものがないか、`find_index` は真になる最初の添字（なければ nil）を返す。include したクラスは `EachStops`、Array・Range は状態を変えず、Hash はヒープの末尾が伸びるだけ。`find_index` は添字を足すので、Spinel のモードでは要素の数が `2^63 - 1` より小さいことを前提にする |
+| **`Specs.AllNoneIndex.all_over_call` ほか 8 個** | 段階58（all_none_index.rb）。Integer の配列で `xs.all? { |x| x > t }`・`none?`・`find_index` は `ns.all`・`!ns.any`・`ns.findIdx?`、`(lo..hi).all? { |x| x > t }` は `hi < lo ∨ t < lo`、`(lo..hi).find_index { |x| x > t }` は `max lo (t + 1) - lo`（それが範囲の中のとき。でなければ nil）、キーも値も Integer の Hash で `h.all? { |k, v| v > t }`・`none?`・`find_index` は組の列 `ps` の `all`・`!any`・`findIdx?`（前提: 要素の数が繰り返しの上限より小さい） |
 | **`Specs.EnumeratorChunk.program_output`** | Enumerator（`each_with_index.map`・`map.with_index`・`each_slice(2).map`・`select.with_index`・`times.map`・`upto(m).with_index`・`each_char.with_index`・Hash の `each.with_index`）・`chunk`・`chunk_while`・`each_cons`・Integer と Float の混ざった配列の `min`・`max`・`sort`（段階50、enumerator_chunk.rb）。全体の出力（両モード。`decide +kernel`） |
 | **`Specs.EnumeratorNext.program_output`** | Enumerator の外部イテレータ（`next`・`peek`・`rewind`）と `loop`（段階51、enumerator_next.rb）: `peek` と `next` で2つの配列をマージするメソッド、`each.with_index(1)` の `next` と `rewind`、`times`・`each_char` の Enumerator を `loop` で回す形、`break v` で値を返す `loop` とブロックの中の変数が回るたびに新しくなること、最後の `next` の StopIteration。全体の出力（両モード。`decide +kernel`） |
 | **`Specs.DataVec.norm1_found` / `reader_x` / `reader_y` / `norm1_call` / `new_call` / `add_call` / `program_output`** | Data と module の include（段階42、data_vec.rb）。include したモジュールのメソッド `norm1` は Vec2 のメソッド表でモジュールの本体そのものとして見つかり、|x| + |y| を返す（Spinel モードでは int64 に収まる）。`Vec2.new(x, y)` はフィールド `@x`・`@y` の新しいオブジェクト、`add` はメンバーごとの和の新しい Vec2 を返す。全体の出力（両モード。`decide +kernel`） |
@@ -530,6 +532,10 @@ CRuby の array.c・enumerator.c の手順の読みと差分テスト（`next` �
 
 段階57（2026-12-03、`docs/decisions/2026-12-03-range-hash-find.md`）で、組み込みの Range・Hash の `find`・`any?` の一般の仕様
 （`RangeHashFindLemmas.lean`）を証明した。意味論・`harness/ast.rb`・凍結した主張は変えていない。どれも**意味論の定義についての証明**で、
+信頼する基盤は増えも減りもしていない。
+
+段階58（2026-12-03、`docs/decisions/2026-12-03-all-none-find-index.md`）で、`all?`・`none?`・`find_index` の一般の仕様
+（`PredIndexLemmas.lean`）を証明した。意味論・`harness/ast.rb`・凍結した主張は変えていない。どれも**意味論の定義についての証明**で、
 信頼する基盤は増えも減りもしていない。
 
 段階56（2026-12-03、`docs/decisions/2026-12-03-stop-iteration-result.md`）で、意味論の例外 `Error.exc`・`Value.exc` に3つ目の値 result（既定値 nil）を

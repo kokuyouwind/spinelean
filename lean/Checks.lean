@@ -66,6 +66,7 @@ import SpinelSem.Specs.ArrFindAny
 import SpinelSem.Specs.EnumWithIndex
 import SpinelSem.Specs.LoopResult
 import SpinelSem.Specs.RangeHashFind
+import SpinelSem.Specs.AllNoneIndex
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -1548,3 +1549,50 @@ import SpinelSem.Specs.RangeHashFind
 #print axioms SpinelSem.Specs.RangeHashFind.any_intEntries
 #print axioms SpinelSem.Specs.RangeHashFind.first_val_over_call
 #print axioms SpinelSem.Specs.RangeHashFind.any_val_over_call
+#print axioms SpinelSem.Specs.AllNoneIndex.program_output
+#print axioms SpinelSem.all_of_find_not_none
+#print axioms SpinelSem.all_false_of_mem
+#print axioms SpinelSem.any_false_of_find_none
+#print axioms SpinelSem.findIdx?_of_take_none
+#print axioms SpinelSem.findIdx?_none_of_find_none
+#print axioms SpinelSem.enum_all_call
+#print axioms SpinelSem.enum_none_call
+#print axioms SpinelSem.builtinEnumTarget_arrAll
+#print axioms SpinelSem.arr_all_call
+#print axioms SpinelSem.builtinEnumTarget_arrNone
+#print axioms SpinelSem.arr_none_call
+#print axioms SpinelSem.builtinEnumTarget_arrFindIndex
+#print axioms SpinelSem.arr_find_index_call
+#print axioms SpinelSem.builtinEnumTarget_rangeAll
+#print axioms SpinelSem.range_all_call
+#print axioms SpinelSem.builtinEnumTarget_rangeNone
+#print axioms SpinelSem.range_none_call
+#print axioms SpinelSem.builtinEnumTarget_rangeFindIndex
+#print axioms SpinelSem.range_find_index_call
+#print axioms SpinelSem.builtinEnumTarget_hashAll
+#print axioms SpinelSem.hash_all_call
+#print axioms SpinelSem.builtinEnumTarget_hashNone
+#print axioms SpinelSem.hash_none_call
+#print axioms SpinelSem.builtinEnumTarget_hashFindIndex
+#print axioms SpinelSem.hash_find_index_call
+#print axioms SpinelSem.Specs.AllNoneIndex.aniMs_aall
+#print axioms SpinelSem.Specs.AllNoneIndex.aniMs_anone
+#print axioms SpinelSem.Specs.AllNoneIndex.aniMs_aidx
+#print axioms SpinelSem.Specs.AllNoneIndex.aniMs_rall
+#print axioms SpinelSem.Specs.AllNoneIndex.aniMs_ridx
+#print axioms SpinelSem.Specs.AllNoneIndex.aniMs_hall
+#print axioms SpinelSem.Specs.AllNoneIndex.aniMs_hnone
+#print axioms SpinelSem.Specs.AllNoneIndex.aniMs_hidx
+#print axioms SpinelSem.Specs.AllNoneIndex.gtv_comp
+#print axioms SpinelSem.Specs.AllNoneIndex.kv_gtv_comp
+#print axioms SpinelSem.Specs.AllNoneIndex.all_over_call
+#print axioms SpinelSem.Specs.AllNoneIndex.none_over_call
+#print axioms SpinelSem.Specs.AllNoneIndex.index_over_call
+#print axioms SpinelSem.Specs.AllNoneIndex.gtv_comp'
+#print axioms SpinelSem.Specs.AllNoneIndex.rangeVals_all_gt
+#print axioms SpinelSem.Specs.AllNoneIndex.rangeVals_findIdx_gt
+#print axioms SpinelSem.Specs.AllNoneIndex.all_over_r_call
+#print axioms SpinelSem.Specs.AllNoneIndex.index_over_r_call
+#print axioms SpinelSem.Specs.AllNoneIndex.all_val_over_call
+#print axioms SpinelSem.Specs.AllNoneIndex.none_val_over_call
+#print axioms SpinelSem.Specs.AllNoneIndex.index_val_over_call
