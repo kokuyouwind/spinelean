@@ -173,6 +173,8 @@
 | **`Specs.ChunkEach.count_runs_call`** | 段階60（chunk_each.rb）。どんな Integer の配列でも、`xs.chunk { |x| x.even? }.each { |_k, _v| n += 1 }` で数えた数は偶奇をキーにした区切り `evenRuns xs` の長さで、出力は変えない（前提: 要素の数が繰り返しの上限より小さく、Spinel のモードでは `2^63 - 1` より小さい） |
 | **`arr_slice_p_yields` / `arr_slice_y_yields` / `enumr_slice_each_yields` / `arr_slice_enumr`**（と `sliceRuns_flatten`・`sliceRuns_sum_length`・`sliceRuns_ne_nil`・`sliceRuns_length_le`・`sliceAcc_take_*`） | 段階61（SliceEachLemmas.lean）。ブロックを覚えた `chunk_while`・`slice_when` の Enumerator（`x.%chunk_while_e(pr)`・`x.%slice_when_e(pr)`）の `each` は、Proc が状態を変えずに `x` の要素どうしで true / false を返すなら、となりどうしで切った区切り（`sliceRuns`。`chunk_while` は Proc の値の否定で切る `sliceCut`）の配列を順にブロックに渡す（段階60 の `ChunkYields` の形）。区切りはつなぐと元の列に戻り、どれも空でない |
 | **`Specs.SliceEach.count_equal_runs_call` / `Specs.SliceEach.total_slice_size_call`** | 段階61（slice_each.rb）。どんな Integer の配列でも、`xs.chunk_while { |a, b| a == b }.each { |_r| n += 1 }` で数えた数はとなりが等しいあいだ続く区切り `equalRuns xs` の長さ、`xs.slice_when { |a, b| b < a }.each { |r| t += r.size }` で足した長さの和は `xs.length` で、どちらも出力は変えない（前提: 要素の数が繰り返しの上限より小さく、Spinel のモードでは `2^63 - 1` より小さい） |
+| **`sliceRuns_adj` / `sliceRuns_infix` / `sliceRuns_covers` / `maxLen_mem` / `le_maxLen`**（と `AdjAll`・`adjAll_*`・`infix_concat_split`・`suffix_concat_split`） | 段階62（SliceRunLemmas.lean）。`sliceRuns cut xs` のどの区切りも、元の列の連続した部分で、中のとなりどうしで `cut` が偽。元の列の連続した空でない部分で、となりどうしで `cut` が偽のものは、どれかの区切りより長くない（区切りは極大）。`maxLen` は区切りの長さの最大で、どの区切りもそれより長くなく、空でなければどれかの区切りの長さに等しい。どれも List の上の証明 |
+| **`Specs.SliceEach.longest_ascending_call` / `Specs.SliceEach.longest_ascending_spec` / `Specs.SliceEach.equalRuns_contents`** | 段階62（slice_each.rb）。どんな Integer の配列 `xs` でも、`xs.slice_when { |a, b| b <= a }.each { |r| best = r.size if r.size > best }` が返す値は増えていく区切りの長さの最大で、それは「`xs` の連続した部分で狭義に増えていくものの長さの最大」（どの狭義に増えていく連続した部分もそれより長くなく、その長さの部分がある）。出力は変えない（前提: 要素の数が繰り返しの上限より小さいことだけ。足し算をしないので Spinel のモードの数の範囲の前提はいらない）。`equalRuns xs` のどの区切りも `xs` の連続した部分で、中のとなりどうしが等しい |
 | **`Specs.AllNoneIndex.all_over_call` ほか 8 個** | 段階58（all_none_index.rb）。Integer の配列で `xs.all? { |x| x > t }`・`none?`・`find_index` は `ns.all`・`!ns.any`・`ns.findIdx?`、`(lo..hi).all? { |x| x > t }` は `hi < lo ∨ t < lo`、`(lo..hi).find_index { |x| x > t }` は `max lo (t + 1) - lo`（それが範囲の中のとき。でなければ nil）、キーも値も Integer の Hash で `h.all? { |k, v| v > t }`・`none?`・`find_index` は組の列 `ps` の `all`・`!any`・`findIdx?`（前提: 要素の数が繰り返しの上限より小さい） |
 | **`Specs.EnumeratorChunk.program_output`** | Enumerator（`each_with_index.map`・`map.with_index`・`each_slice(2).map`・`select.with_index`・`times.map`・`upto(m).with_index`・`each_char.with_index`・Hash の `each.with_index`）・`chunk`・`chunk_while`・`each_cons`・Integer と Float の混ざった配列の `min`・`max`・`sort`（段階50、enumerator_chunk.rb）。全体の出力（両モード。`decide +kernel`） |
 | **`Specs.EnumeratorNext.program_output`** | Enumerator の外部イテレータ（`next`・`peek`・`rewind`）と `loop`（段階51、enumerator_next.rb）: `peek` と `next` で2つの配列をマージするメソッド、`each.with_index(1)` の `next` と `rewind`、`times`・`each_char` の Enumerator を `loop` で回す形、`break v` で値を返す `loop` とブロックの中の変数が回るたびに新しくなること、最後の `next` の StopIteration。全体の出力（両モード。`decide +kernel`） |
@@ -538,6 +540,10 @@ CRuby の array.c・enumerator.c の手順の読みと差分テスト（`next` �
 
 段階57（2026-12-03、`docs/decisions/2026-12-03-range-hash-find.md`）で、組み込みの Range・Hash の `find`・`any?` の一般の仕様
 （`RangeHashFindLemmas.lean`）を証明した。意味論・`harness/ast.rb`・凍結した主張は変えていない。どれも**意味論の定義についての証明**で、
+信頼する基盤は増えも減りもしていない。
+
+段階62（2026-12-03、`docs/decisions/2026-12-03-slice-runs-contents.md`）で、`slice_when`・`chunk_while` の区切りの中身の性質（`SliceRunLemmas.lean`）と、
+それを使う `longest_ascending` の仕様を証明した。意味論・`harness/ast.rb`・凍結した主張は変えていない。どれも**意味論の定義についての証明**で、
 信頼する基盤は増えも減りもしていない。
 
 段階60（2026-12-03、`docs/decisions/2026-12-03-chunk-each.md`）で、`.to_a` をすぐにつけない `x.chunk { ... }`・`chunk_while`・`slice_when` を入れた。
