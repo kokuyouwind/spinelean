@@ -1,7 +1,7 @@
 # reports/ — Spinel への報告候補の一覧（段階37 で整理）
 
 ここにあるのは matz/spinel への報告の**下書きだけ**です。未提出で、自動で issue や PR は立てません。提出はユーザーが判断します。
-対象は Spinel 2026.10.25 (2814693f6)、比較の基準は CRuby 4.0.4。53件の下書きを、原因が同じとみられるものにまとめ、優先度をつけました。
+対象は Spinel 2026.10.25 (2814693f6)、比較の基準は CRuby 4.0.4。57件の下書きを、原因が同じとみられるものにまとめ、優先度をつけました。
 `make check` の `reports-check`（`harness/check_reports.rb`）が、`reports/*.md` がこの一覧に1つずつ載っていることを検査します。
 
 ## 優先度の付け方
@@ -13,7 +13,7 @@
 
 ## 提出のまとめ方（案）
 
-同じ原因とみられるものは issue 1本にして、再現コードを並べるのがよさそうです。下の「束」が1本の issue の単位で、53件が18本になります。
+同じ原因とみられるものは issue 1本にして、再現コードを並べるのがよさそうです。下の「束」が1本の issue の単位で、57件が20本になります。
 
 | 束 | 優先度 | 題の案 | 含む下書き | 一緒にする理由 |
 |---|---|---|---|---|
@@ -36,11 +36,12 @@
 | T17 | S | chunk_while・slice_when のブロックの扱い | chunk-while-next-value, slice-when-one-param | 段階48 で見つけた。条件つきの `next v` の値が使われず、エラーなしに違う区切りになる（S）。引数1つのブロックは実行時の NoMethodError（こちらは C 相当なので本文で分ける） |
 | T18 | S | chunk の特別なキーと Enumerator・NaN の端の違い | chunk-special-keys, enumerator-map-each-with-index, array-min-nan | 段階50 で見つけた。chunk のブロックの nil・:_separator・:_alone をふつうのキーにしてエラーなしに違う区切りになる（S）。map の Enumerator の each_with_index の NoMethodError と、NaN を含む Float の配列の min・max は C 相当なので本文で分ける |
 | T19 | A | Enumerator の外部イテレータ（next）の端の違い | enumerator-next-live-array, stop-iteration-result-map | 段階51 で見つけた。`next` のあいだに配列を書き換えると、作ったときの要素を返してエラーなしに違う値になる（A）。map の Enumerator の StopIteration#result の違いは C 相当なので本文で分ける |
+| T20 | B | ブロックを覚えた chunk の Enumerator と Hash#chunk | chunk-each-eager, hash-chunk-missing | 段階60 で見つけた。`chunk { }.each { }` が先に全部のキーを求めてから区切りを渡し、each の値が区切りの配列になる（キーのブロックに副作用があると順番が違う。B）。Hash#chunk の NoMethodError は C 相当なので本文で分ける |
 
 おすすめの提出順: T1 → T4 → T3（poly-receiver）→ T7 → T2 → T5 → T6 → T11 → 残り。
 T1 は再現が3行で、`n.times { n -= 1 }` のような書き方は実際のコードにもありうる。T4 は件数が多いので、1本にまとめると直す側にも原因が見えやすい。
 
-## すべての下書き（55件）
+## すべての下書き（57件）
 
 「回帰」は `tests/programs/` の `# spinel-bug:` つきの再現（`make check` の `harness` が、Spinel がまだ違う結果を出すことを確かめる）。
 「分類」は `harness/fuzz.rb` の `KNOWN_BUGS` / `COMPILE_BUGS` の id（ランダム差分テストが既知として扱う）。
@@ -102,6 +103,8 @@ T1 は再現が3行で、`n.times { n -= 1 }` のような書き方は実際の�
 | 2026-12-03-array-min-nan | T18 | C | NaN を含む Float の配列の min・max が ArgumentError にならない | なし | なし |
 | 2026-12-03-enumerator-next-live-array | T19 | A | Array#each の Enumerator の next が、作ったときの配列の要素を返す | spinel_bug_enumerator_next_live_array | なし |
 | 2026-12-03-stop-iteration-result-map | T19 | C | map・select の Enumerator の StopIteration#result が要素の配列になる | spinel_bug_stop_iteration_result_map | なし |
+| 2026-12-03-chunk-each-eager | T20 | B | ブロックを覚えた chunk・slice_when の Enumerator の each が先に全部の区切りを作り、区切りの配列を返す | spinel_bug_chunk_each_order | なし |
+| 2026-12-03-hash-chunk-missing | T20 | C | Hash#chunk が NoMethodError | spinel_bug_hash_chunk | なし |
 
 ## 整理の方針と注意
 
