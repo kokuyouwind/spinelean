@@ -58,7 +58,7 @@ theorem chunkYieldsW_fwd {W : Nat → Prop} {inner : Blk → St → Outcome Valu
   simpa using hJe _ _ E0 hJn
 
 /-- 組の配列 `[xs, pr]` の `%chunk_y`（書き換えてよい番地つき）。 -/
-theorem arr_chunk_y_yieldsW {W : Nat → Prop} {ms : Methods} {k w b p : Nat} {c : Ctx} {h : Heap} {ys ks : List Value}
+theorem arr_chunk_y_yieldsF {W : Nat → Prop} {ms : Methods} {k w b p : Nat} {c : Ctx} {h : Heap} {ys ks : List Value}
     (hms1 : NoDef ms "Array#%chunk_y&") (hms2 : NoDef ms "Array#%chunk_p&") (hwW : ¬ W w) (hbW : ¬ W b)
     (hw : arrGet h w = some [.ref "Array" b, .ref "Proc" p])
     (ha : arrGet h b = some ys) (hlen : ks.length = ys.length) (hfuel : ys.length < c.fuel)
@@ -66,7 +66,7 @@ theorem arr_chunk_y_yieldsW {W : Nat → Prop} {ms : Methods} {k w b p : Nat} {c
       table ms (k' + 1) procCallName [.ref "Proc" p, ys[i]] c' s = (.ok (ks[i]'(by omega)), s))
     (hplain : ∀ v ∈ ks, PlainKey v) :
     ChunkYieldsW W (fun y s => table ms (k + 3) (blockName (methodKey "Array" chunkYName)) [.ref "Array" w]
-      { c with blk := some y } s) (fun _ => True) h (chunkRuns (ks.zip ys)).length (runR (chunkRuns (ks.zip ys))) := by
+      { c with blk := some y } s) (fun _ => True) h (chunkRuns (ks.zip ys)).length (runRF h.length (chunkRuns (ks.zip ys))) := by
   intro Y st J _ hst hJe hJh hJ0 hY
   obtain ⟨h1, h2, h3⟩ := hms1
   dsimp only
@@ -78,7 +78,7 @@ theorem arr_chunk_y_yieldsW {W : Nat → Prop} {ms : Methods} {k w b p : Nat} {c
   simp [denote, rubym, selfVal, evalSelf, liftE, List.lookup, Env.lookup, selfKey, denoteArgs_cons, denoteArgs_nil,
     dispatch_array, arraySendO, hw', arrIndex, blockMarker, normIndex]
   rw [sendBlock_array_enum _ _ (by decide)]
-  have hin := arr_chunk_p_yieldsW (k := k) hms2 hbW ha hlen hfuel hkey hplain
+  have hin := arr_chunk_p_yieldsF (k := k) hms2 hbW ha hlen hfuel hkey hplain
   have hfw := chunkYieldsW_fwd (ls := [enumX]) (fun E v hx _ => restore_x_set hx v) hin (table ms (k + 2))
     { c with blk := some Y }
   obtain ⟨r, s', hr, he', hh', hJn⟩ := hfw Y (St.mk [("%block", .bool true), ("self", .ref "Array" w)] st.out
@@ -90,7 +90,7 @@ theorem arr_chunk_y_yieldsW {W : Nat → Prop} {ms : Methods} {k w b p : Nat} {c
 
 /-- **`chunk` の Enumerator の `%each_pack`**（Enumerable の本体が呼ぶ `each`。書き換えてよい番地つき）: 番地 `a` の Enumerator が
 組の配列 `[xs, pr]`（番地 `w`）の `%chunk_y` を覚えていれば、`xs` の区切りを順にブロックに渡す。 -/
-theorem enumr_chunk_pack_yieldsW {W : Nat → Prop} {ms : Methods} {k a w b p : Nat} {fs : List (String × Value)} {c : Ctx}
+theorem enumr_chunk_pack_yieldsF {W : Nat → Prop} {ms : Methods} {k a w b p : Nat} {fs : List (String × Value)} {c : Ctx}
     {h : Heap} {ys ks : List Value}
     (hms0 : NoDef ms "Enumerator#%each_pack&") (hms1 : NoDef ms "Array#%chunk_y&") (hms2 : NoDef ms "Array#%chunk_p&")
     (haW : ¬ W a) (hwW : ¬ W w) (hbW : ¬ W b)
@@ -102,7 +102,7 @@ theorem enumr_chunk_pack_yieldsW {W : Nat → Prop} {ms : Methods} {k a w b p : 
       table ms (k' + 1) procCallName [.ref "Proc" p, ys[i]] c' s = (.ok (ks[i]'(by omega)), s))
     (hplain : ∀ v ∈ ks, PlainKey v) :
     ChunkYieldsW W (fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a]
-      { c with blk := some y } s) (fun _ => True) h (chunkRuns (ks.zip ys)).length (runR (chunkRuns (ks.zip ys))) := by
+      { c with blk := some y } s) (fun _ => True) h (chunkRuns (ks.zip ys)).length (runRF h.length (chunkRuns (ks.zip ys))) := by
   intro Y st J _ hst hJe hJh hJ0 hY
   obtain ⟨h1, h2, h3⟩ := hms0
   dsimp only
@@ -123,7 +123,7 @@ theorem enumr_chunk_pack_yieldsW {W : Nat → Prop} {ms : Methods} {k a w b p : 
   simp [enumrKinds, enumrCallE, enumrValueKinds, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf', hrecv,
     denoteArgs_nil, List.lookup]
   rw [sendBlock_array_enum _ _ (by decide)]
-  have hin := arr_chunk_y_yieldsW (k := k) (c := c) hms1 hms2 hwW hbW hw ha hlen hfuel hkey hplain
+  have hin := arr_chunk_y_yieldsF (k := k) (c := c) hms1 hms2 hwW hbW hw ha hlen hfuel hkey hplain
   have hfw := chunkYieldsW_fwd (ls := [enumX, enumY]) (fun E v hx hls => restore_xy_set hx (hls "%y" (by simp [enumY])) v)
     hin (table ms (k + 3)) { c with blk := some Y }
   obtain ⟨r, s', hr, he', hh', hJn⟩ := hfw Y (St.mk [("%block", .bool true), ("self", .ref "Enumerator" a)] st.out
@@ -133,6 +133,35 @@ theorem enumr_chunk_pack_yieldsW {W : Nat → Prop} {ms : Methods} {k a w b p : 
   dsimp only [chunkYName] at hr
   rw [hr]
   exact ⟨r, _, rfl, rfl, hh', by simpa using hJe _ _ st.env hJn⟩
+
+/-- 段階63 の形（`runR`）。段階64 で `arr_chunk_y_yieldsF` の系にした（主張は変えていない）。 -/
+theorem arr_chunk_y_yieldsW {W : Nat → Prop} {ms : Methods} {k w b p : Nat} {c : Ctx} {h : Heap} {ys ks : List Value}
+    (hms1 : NoDef ms "Array#%chunk_y&") (hms2 : NoDef ms "Array#%chunk_p&") (hwW : ¬ W w) (hbW : ¬ W b)
+    (hw : arrGet h w = some [.ref "Array" b, .ref "Proc" p])
+    (ha : arrGet h b = some ys) (hlen : ks.length = ys.length) (hfuel : ys.length < c.fuel)
+    (hkey : ∀ i (hi : i < ys.length) k' (c' : Ctx) (s : St), c'.mode = c.mode → HeapUpd W h s.heap →
+      table ms (k' + 1) procCallName [.ref "Proc" p, ys[i]] c' s = (.ok (ks[i]'(by omega)), s))
+    (hplain : ∀ v ∈ ks, PlainKey v) :
+    ChunkYieldsW W (fun y s => table ms (k + 3) (blockName (methodKey "Array" chunkYName)) [.ref "Array" w]
+      { c with blk := some y } s) (fun _ => True) h (chunkRuns (ks.zip ys)).length (runR (chunkRuns (ks.zip ys))) :=
+  ChunkYieldsW.mono_R (fun _ _ _ h => runRF_runR h) (arr_chunk_y_yieldsF hms1 hms2 hwW hbW hw ha hlen hfuel hkey hplain)
+
+/-- 段階63 の形（`runR`）。段階64 で `enumr_chunk_pack_yieldsF` の系にした（主張は変えていない）。 -/
+theorem enumr_chunk_pack_yieldsW {W : Nat → Prop} {ms : Methods} {k a w b p : Nat} {fs : List (String × Value)} {c : Ctx}
+    {h : Heap} {ys ks : List Value}
+    (hms0 : NoDef ms "Enumerator#%each_pack&") (hms1 : NoDef ms "Array#%chunk_y&") (hms2 : NoDef ms "Array#%chunk_p&")
+    (haW : ¬ W a) (hwW : ¬ W w) (hbW : ¬ W b)
+    (hf : fieldsGet h a = some fs) (hrecv : Env.lookup fs enumrRecv = .ref "Array" w)
+    (hmeth : Env.lookup fs enumrMeth = .sym "%chunk_y")
+    (hw : arrGet h w = some [.ref "Array" b, .ref "Proc" p])
+    (ha : arrGet h b = some ys) (hlen : ks.length = ys.length) (hfuel : ys.length < c.fuel)
+    (hkey : ∀ i (hi : i < ys.length) k' (c' : Ctx) (s : St), c'.mode = c.mode → HeapUpd W h s.heap →
+      table ms (k' + 1) procCallName [.ref "Proc" p, ys[i]] c' s = (.ok (ks[i]'(by omega)), s))
+    (hplain : ∀ v ∈ ks, PlainKey v) :
+    ChunkYieldsW W (fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a]
+      { c with blk := some y } s) (fun _ => True) h (chunkRuns (ks.zip ys)).length (runR (chunkRuns (ks.zip ys))) :=
+  ChunkYieldsW.mono_R (fun _ _ _ h => runRF_runR h)
+    (enumr_chunk_pack_yieldsF hms0 hms1 hms2 haW hwW hbW hf hrecv hmeth hw ha hlen hfuel hkey hplain)
 
 /-- Enumerator の `map` の本体（Enumerable の `map` の `each` を `%each_pack` にしたもの）。 -/
 def enumrMapBody : Expr :=
