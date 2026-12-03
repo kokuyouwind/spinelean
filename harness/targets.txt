@@ -66,3 +66,4 @@ tests/programs/arr_find_any.rb ArrFindAny
 tests/programs/enum_with_index.rb EnumWithIndex
 tests/programs/loop_result.rb LoopResult
 tests/programs/range_hash_find.rb RangeHashFind
+tests/programs/all_none_index.rb AllNoneIndex
