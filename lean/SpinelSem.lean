@@ -64,3 +64,4 @@ import SpinelSem.ChunkKeyLemmas
 import SpinelSem.RangeHashWhileLemmas
 import SpinelSem.ChunkKeyWhileLemmas
 import SpinelSem.ChunkReservedLemmas
+import SpinelSem.ChunkKeyIndexLemmas
