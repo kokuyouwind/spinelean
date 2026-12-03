@@ -92,6 +92,9 @@ import SpinelSem.Specs.SliceIndex
 import SpinelSem.ChunkErrMoreLemmas
 import SpinelSem.HashEqLemmas
 import SpinelSem.Specs.ArrayIndexDelete
+import SpinelSem.Specs.ArrayShiftUniq
+import SpinelSem.ShiftUniqLemmas
+import SpinelSem.TakeWhileErrLemmas
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -2144,3 +2147,27 @@ import SpinelSem.Specs.ArrayIndexDelete
 #print axioms SpinelSem.Specs.ArrayIndexDelete.remove_call
 #print axioms SpinelSem.Specs.ArrayIndexDelete.dedup_call
 #print axioms SpinelSem.Specs.ArrayIndexDelete.without_call
+#print axioms SpinelSem.Specs.ArrayShiftUniq.program_output
+#print axioms SpinelSem.uniqByL_keys_nodup
+#print axioms SpinelSem.uniqByL_sublist
+#print axioms SpinelSem.uniqByL_covers
+#print axioms SpinelSem.uniqByL_id
+#print axioms SpinelSem.uniqByL_map
+#print axioms SpinelSem.uniqByL_comp_inj
+#print axioms SpinelSem.arr_uniq_blk_call
+#print axioms SpinelSem.arr_delete_blk_int_call
+#print axioms SpinelSem.arr_shift_run
+#print axioms SpinelSem.arr_shift_n_run
+#print axioms SpinelSem.arr_shift_neg_run
+#print axioms SpinelSem.Specs.ArrayShiftUniq.pop_front_call
+#print axioms SpinelSem.Specs.ArrayShiftUniq.take_front_call
+#print axioms SpinelSem.Specs.ArrayShiftUniq.drain_sum_call
+#print axioms SpinelSem.Specs.ArrayShiftUniq.dedup_mod3_call
+#print axioms SpinelSem.Specs.ArrayShiftUniq.remove_or_call
+#print axioms SpinelSem.arr_chunk_p_errStopsK
+#print axioms SpinelSem.chunkErrStopsW_fwd
+#print axioms SpinelSem.arr_chunk_y_errStopsK
+#print axioms SpinelSem.enumr_chunk_pack_errStopsK
+#print axioms SpinelSem.enumr_chunk_pack_errStopsKF
+#print axioms SpinelSem.enumr_take_while_errStopsW
+#print axioms SpinelSem.enumr_chunk_take_while_errStopsK

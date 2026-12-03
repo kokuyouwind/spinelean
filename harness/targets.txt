@@ -87,3 +87,4 @@ tests/programs/hash_eq.rb HashEq
 tests/programs/chunk_err_more.rb ChunkErrMore
 tests/programs/slice_index.rb SliceIndex
 tests/programs/array_index_delete.rb ArrayIndexDelete
+tests/programs/array_shift_uniq.rb ArrayShiftUniq
