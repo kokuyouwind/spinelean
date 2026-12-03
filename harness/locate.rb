@@ -133,7 +133,7 @@ module SpinelLocate
       h.merge(body: SpinelLocate.seq(block_mark(node), h[:body]))
     end
 
-    def proc_lit(node, lam, block_lit: false)
+    def proc_lit(node, lam, block_lit: false, pred: false)
       h = super
       return h unless @trace
       h.merge(body: SpinelLocate.seq(block_mark(node), h[:body]))

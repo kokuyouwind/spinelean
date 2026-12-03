@@ -2917,11 +2917,96 @@ def enumChunkE : Expr :=
                 (enumSeqs [flush, .assign enumW (.var enumY), .assign enumS (.arr [.var enumX])]))))))),
     flush, .var enumR]
 
-/-- 段階48 で足した Enumerable のメソッド: `chunk_while`・`slice_when`（`to_a` まで。内部の名前）。段階50 で `chunk` を足した。 -/
+/-! #### ブロックを覚える `chunk`・`chunk_while`・`slice_when` の Enumerator（段階60。docs/decisions/2026-12-03-chunk-each.md）
+
+CRuby の `x.chunk { |e| ... }`（`.to_a` をすぐにつけない形）は、ブロックを Proc にして覚えた Enumerator を返す（`enum_chunk` は
+`rb_block_proc()` を `chunk_categorize` に入れる）。その Enumerator を `each { |k, v| ... }` で回すと、`chunk_i` が `x.each` を回し、
+要素ごとに覚えた Proc を `call` し（`chunk_ii`）、区切りが決まるたびに外のブロックに `[キー, 要素の配列]` を1つ渡す。中のブロックと
+外のブロックの呼び出しは交互になり、`each` の値は nil（`chunk_i` が nil を返す）。`chunk_while`・`slice_when` も同じ（`slicewhen_i`）。
+
+意味論では `harness/ast.rb` が `x.chunk { |e| ... }` をブロックを Proc にした呼び出し `x.%chunk_e(proc { |e| ... })` に読む。
+
+- `%chunk_e(pr)` は、組の配列 `[x, pr]` を受け手にし、`%chunk_y` を覚えた Enumerator を作る（`Enumerator#each` は覚えたメソッドを
+  受け手に呼ぶので、組の配列のメソッド `Array#%chunk_y` が `x.%chunk_p(pr) { |e| yield e }` を呼ぶ）
+- `%chunk_p(pr)` は段階50 の `chunk`（`enumChunkE`）と同じ手順で、`yield(%x)` を `pr.call(%x)` に、結果に足すところを
+  `yield([キー, 要素の配列])` にしたもの。値は nil
+- 受け手を組の配列にするのは、外部イテレータ（`next`・`peek`）を意味論の対象外にするため（`enumrNextOkE` の配列の枝が
+  覚えたメソッドの名前で断る）。`next` は `%each_pack` を回し直すので、覚えた Proc を何度も呼んでしまう -/
+
+/-- 組の配列のメソッドの名前（Enumerator が覚えるメソッド）。 -/
+def chunkYName : String := "%chunk_y"
+def chunkWhileYName : String := "%chunk_while_y"
+def sliceWhenYName : String := "%slice_when_y"
+/-- Proc を受けて区切りを yield する本体の名前。 -/
+def chunkPName : String := "%chunk_p"
+def chunkWhilePName : String := "%chunk_while_p"
+def sliceWhenPName : String := "%slice_when_p"
+/-- Enumerator を作るメソッドの名前（`harness/ast.rb` が `x.chunk { ... }` をこの名前の呼び出しに読む）。 -/
+def chunkEName : String := "%chunk_e"
+def chunkWhileEName : String := "%chunk_while_e"
+def sliceWhenEName : String := "%slice_when_e"
+
+/-- `pr.call(args)`（`%a` に入れた Proc を呼ぶ）。 -/
+def enumProcCallE (args : List Expr) : Expr := .send (.var cmpA) "call" args
+
+/-- `chunk_i`・`chunk_ii`（Proc を呼ぶ形）: `enumChunkE` の `yield(%x)` を `%a.call(%x)` に、結果に足すところを `yield` にしたもの。値は nil。 -/
+def enumChunkPE : Expr :=
+  let flush := .ite (.isA (.var enumS) "NilClass") .nil (.yield [.arr [.var enumW, .var enumS]])
+  enumSeqs [.assign enumS .nil, .assign enumW .nil,
+    enumEachE (.seq (.assign enumY (enumProcCallE [.var enumX]))
+      (.ite (symIsE (.var enumY) "_alone")
+        (enumSeqs [flush, .yield [.arr [.sym "_alone", .arr [.var enumX]]], .assign enumS .nil])
+        (.ite (.orOp (.isA (.var enumY) "NilClass") (symIsE (.var enumY) "_separator"))
+          (.seq flush (.assign enumS .nil))
+          (.ite (.andOp (.isA (.var enumY) "Symbol") (.binop .eq (.send (.send (.var enumY) "to_s" []) "[]" [.int 0]) (.str "_")))
+            (.raiseC "RuntimeError" (.str "symbols beginning with an underscore are reserved"))
+            (.ite (.isA (.var enumS) "NilClass") (.seq (.assign enumW (.var enumY)) (.assign enumS (.arr [.var enumX])))
+              (.ite (.opCall .eq (.var enumW) (.var enumY)) (enumPushE enumS (.var enumX))
+                (enumSeqs [flush, .assign enumW (.var enumY), .assign enumS (.arr [.var enumX])]))))))),
+    flush, .nil]
+
+/-- `slicewhen_i`・`slicewhen_ii`（Proc を呼ぶ形）: `enumSliceWhenE` の `yield(前, x)` を `%a.call(前, x)` に、結果に足すところを
+`yield` にしたもの。値は nil。 -/
+def enumSliceWhenPE (inverted : Bool) : Expr :=
+  .seq (.assign enumS .nil)
+    (.seq (enumEachE
+        (.ite (.isA (.var enumS) "NilClass")
+          (.seq (.assign enumW (.var enumX)) (.assign enumS (.arr [.var enumX])))
+          (.seq (.assign enumY (enumProcCallE [.var enumW, .var enumX]))
+            (.seq (.ite (if inverted then .notOp (.var enumY) else .var enumY)
+                (.seq (.yield [.var enumS]) (.assign enumS (.arr [.var enumX])))
+                (enumPushE enumS (.var enumX)))
+              (.assign enumW (.var enumX))))))
+      (.seq (.ite (.isA (.var enumS) "NilClass") .nil (.yield [.var enumS])) .nil))
+
+/-- `%chunk_e(pr)` など: 組の配列 `[self, pr]` を受け手にし、`g`（`%chunk_y` など）を覚えた Enumerator を作る。 -/
+def enumChunkEnumrE (g : String) : Expr := .new "Enumerator" [.arr [.self, .var cmpA], .sym g, .nil]
+
+/-- 組の配列 `[x, pr]` のメソッド `%chunk_y` など: `x.f(pr) { |e| yield e }`。 -/
+def enumChunkFwdE (f : String) : Expr :=
+  .sendBlock (.send .self "[]" [.int 0]) f [.send .self "[]" [.int 1]] [enumX] [enumX] (.yield [.var enumX])
+
+/-- 段階60: Proc を受けて区切りを yield する本体と、Enumerator を作るメソッド（どのクラスにも写す）。 -/
+def enumChunkProcMethods (c : String) : Methods :=
+  [enumMethod c chunkPName [cmpA] [] enumChunkPE,
+   enumMethod c chunkWhilePName [cmpA] [] (enumSliceWhenPE true),
+   enumMethod c sliceWhenPName [cmpA] [] (enumSliceWhenPE false),
+   enumMethod c chunkEName [cmpA] [] (enumChunkEnumrE chunkYName),
+   enumMethod c chunkWhileEName [cmpA] [] (enumChunkEnumrE chunkWhileYName),
+   enumMethod c sliceWhenEName [cmpA] [] (enumChunkEnumrE sliceWhenYName)]
+
+/-- 段階60: 組の配列（Array）のメソッド `%chunk_y` など。 -/
+def enumChunkFwdMethods : Methods :=
+  [enumMethod "Array" chunkYName [] [] (enumChunkFwdE chunkPName),
+   enumMethod "Array" chunkWhileYName [] [] (enumChunkFwdE chunkWhilePName),
+   enumMethod "Array" sliceWhenYName [] [] (enumChunkFwdE sliceWhenPName)]
+
+/-- 段階48 で足した Enumerable のメソッド: `chunk_while`・`slice_when`（`to_a` まで。内部の名前）。段階50 で `chunk` を足した。
+段階60 で、ブロックを覚える Enumerator の本体（`enumChunkProcMethods`）を足した。 -/
 def enumSliceWhenMethods (c : String) : Methods :=
   [enumMethod c chunkWhileName [] [] (enumNeedBlockE "chunk_while" (enumSliceWhenE true)),
    enumMethod c sliceWhenName [] [] (enumNeedBlockE "slice_when" (enumSliceWhenE false)),
-   enumMethod c chunkName [] [] (enumNeedBlockE "chunk" enumChunkE)]
+   enumMethod c chunkName [] [] (enumNeedBlockE "chunk" enumChunkE)] ++ enumChunkProcMethods c
 
 /-! ### Enumerator（段階50。docs/decisions/2026-12-03-enumerator-chunk.md）
 
@@ -2950,7 +3035,9 @@ def enumrKinds : List (String × Bool × Bool) :=
    ("filter", false, false), ("find_all", false, false), ("reject", false, false), ("filter_map", false, false),
    ("flat_map", false, false), ("each_with_index", false, true), ("each_slice", true, false), ("each_cons", true, false),
    ("each_with_object", true, true), ("times", false, false), ("upto", true, false), ("downto", true, false),
-   ("each_char", false, false), ("with_index", true, true), ("%each_assoc", false, false)]
+   ("each_char", false, false), ("with_index", true, true), ("%each_assoc", false, false),
+   -- 段階60: ブロックを覚える chunk・chunk_while・slice_when（受け手は組の配列 `[x, pr]`）
+   ("%chunk_y", false, false), ("%chunk_while_y", false, false), ("%slice_when_y", false, false)]
 
 /-- `Enumerator.new(recv, meth, arg)` の式（意味論の中だけで使う。`harness/ast.rb` は Ruby の `Enumerator.new` を読まない）。 -/
 def enumrNewE (f : String) (arg : Expr) : Expr := .new "Enumerator" [.self, .sym f, arg]
@@ -3040,8 +3127,9 @@ def enumrNextOkE : Expr :=
   .ite (.isA (.ivar enumrRecv) "Enumerator") (.send (.ivar enumrRecv) "%next_ok" [])
     (.ite (.isA (.ivar enumrRecv) "Hash") (outOfModelE "Enumerator#next on a Hash (adding a key while a Fiber iterates it)")
       (.ite (.isA (.ivar enumrRecv) "Array")
-        (.caseWhen (.ivar enumrMeth) [[CasePat.sym "each_slice", CasePat.sym "each_cons"]]
-          [outOfModelE "Enumerator#next on each_slice/each_cons of an Array", .nil])
+        (.caseWhen (.ivar enumrMeth) [[CasePat.sym "each_slice", CasePat.sym "each_cons", CasePat.sym "%chunk_y",
+            CasePat.sym "%chunk_while_y", CasePat.sym "%slice_when_y"]]
+          [outOfModelE "Enumerator#next on each_slice/each_cons of an Array, or on chunk/chunk_while/slice_when with a stored block", .nil])
         .nil))
 
 /-- 次の値（`@%pos` 番目）。`peek` で覚えた値があればそれ。なければ回し直して探し、`@%peek` に覚える。
@@ -3169,14 +3257,17 @@ def Expr.assocEach : Expr → Expr
 def builtinEnumBlockNames : String → List String
   | "Array" => ["collect", "find_all", "filter_map", "partition", "find", "detect", "find_index", "any?", "all?", "none?",
       "min_by", "max_by", "sort_by", "group_by", "each_cons", "flat_map", "collect_concat", "zip", "minmax", "minmax_by",
-      chunkWhileName, sliceWhenName, chunkName]
+      chunkWhileName, sliceWhenName, chunkName,
+      -- 段階60: ブロックを覚える chunk などの本体と、組の配列のメソッド
+      "%chunk_p", "%chunk_while_p", "%slice_when_p", "%chunk_y", "%chunk_while_y", "%slice_when_y"]
   | "Range" => ["collect", "find_all", "filter_map", "partition", "take_while", "find", "detect", "find_index", "any?", "all?",
       "none?", "min_by", "max_by", "sort_by", "group_by", "uniq", "to_h", "each_slice", "each_cons", "flat_map", "collect_concat",
-      "reverse_each", "zip", "minmax", "minmax_by", chunkWhileName, sliceWhenName, chunkName]
+      "reverse_each", "zip", "minmax", "minmax_by", chunkWhileName, sliceWhenName, chunkName,
+      "%chunk_p", "%chunk_while_p", "%slice_when_p"]
   | "Hash" => ["collect", "find_all", "filter_map", "partition", "take_while", "find", "detect", "find_index", "any?", "all?",
       "none?", "min_by", "max_by", "sort_by", "group_by", "uniq", "each_slice", "each_cons", "flat_map", "collect_concat",
       "reverse_each", "each_with_index", "each_with_object", "inject", "reduce", "zip", "minmax", "minmax_by",
-      chunkWhileName, sliceWhenName, chunkName]
+      chunkWhileName, sliceWhenName, chunkName, "%chunk_p", "%chunk_while_p", "%slice_when_p"]
   | _ => []
 
 /-- 組み込みのクラス `c` で、ブロックなしの呼び出しを Enumerable の本体に渡すメソッドの名前（段階46）。ブロックが要るものは、
@@ -3186,17 +3277,20 @@ def builtinEnumPlainNames : String → List String
       "collect", "find_all", "filter_map", "partition", "find", "detect", "min_by", "max_by", "sort_by", "group_by", "each_cons",
       "flat_map", "collect_concat", "zip", "minmax", "minmax_by",
       -- 段階50: ブロックなしで Enumerator を返すもの
-      "each", "map", "select", "filter", "reject", "each_with_index", "each_slice", "each_with_object"]
+      "each", "map", "select", "filter", "reject", "each_with_index", "each_slice", "each_with_object",
+      -- 段階60: ブロックを覚える chunk などの Enumerator を作る
+      "%chunk_e", "%chunk_while_e", "%slice_when_e"]
   | "Range" => ["to_a", "entries", "tally", "uniq", "to_h", "take", "sort", "any?", "all?", "none?", "find_index",
       "collect", "find_all", "filter_map", "partition", "take_while", "find", "detect", "min_by", "max_by", "sort_by", "group_by",
       "each_slice", "each_cons", "flat_map", "collect_concat", "reverse_each", "zip", "minmax", "minmax_by",
       -- 段階50: ブロックなしで Enumerator を返すもの
-      "each", "map", "select", "filter", "reject", "each_with_index", "each_with_object"]
+      "each", "map", "select", "filter", "reject", "each_with_index", "each_with_object",
+      "%chunk_e", "%chunk_while_e", "%slice_when_e"]
   | "Hash" => ["to_a", "entries", "first", "take", "any?", "all?", "none?", "find_index",
       "collect", "find_all", "filter_map", "partition", "take_while", "find", "detect", "min_by", "max_by", "sort_by", "group_by",
       "uniq", "each_slice", "each_cons", "flat_map", "collect_concat", "reverse_each", "each_with_index", "each_with_object", "zip", "minmax", "minmax_by",
       -- 段階50: ブロックなしで Enumerator を返す
-      "each"]
+      "each", "%chunk_e", "%chunk_while_e", "%slice_when_e"]
   | _ => []
 
 /-- 組み込みのクラス `c` のメソッド `f` の呼び出し（`blk` はブロックつきか）を Enumerable の本体に渡すか（段階46）。 -/
@@ -3210,7 +3304,9 @@ def builtinEnumMethods (c : String) : Methods :=
     else if c = "Range" then [enumZipM c false, enumMinmaxM c true, enumMinmaxByM c] else enumZipMinmaxMethods c
   -- 段階50: Enumerator を作るメソッドを先に置き、ブロックの要る本体はブロックなしなら Enumerator を返す
   let ms := (enumrMakers c).map (enumrMakerM c) ++
-    (enumerableMethods c ++ enumMoreMethods c false ++ own ++ enumSliceWhenMethods c).map (enumrWrapM c)
+    (enumerableMethods c ++ enumMoreMethods c false ++ own ++ enumSliceWhenMethods c).map (enumrWrapM c) ++
+    -- 段階60: 組の配列 `[x, pr]` のメソッド（Array だけ）
+    (if c = "Array" then enumChunkFwdMethods else [])
   if c = "Hash" then ms.map (fun m => { m with body := m.body.assocEach }) else ms
 
 /-- 段階51: `Kernel#loop`（`harness/ast.rb` がブロックつきの `loop` を内部の名前 `%loop`・`%loop_v` のトップレベルの

@@ -194,6 +194,7 @@ module SpinelAst
     # Proc にとらえられる変数（段階8）: スコープ（ノード）ごとの変数名と、Proc ごとのとらえる変数の並び
     @cells = {}.compare_by_identity
     @captures = {}.compare_by_identity
+    @slice_to_a = {}.compare_by_identity
     analyze(result.value, [[result.value, false]])
     @scopes = [result.value]
     @in_proc = false
@@ -231,7 +232,15 @@ module SpinelAst
     name = node.name.to_s
     (node.receiver.nil? && PROC_KERNEL.include?(name)) ||
       (node.receiver.is_a?(Prism::ConstantReadNode) && node.receiver.name == :Proc && name == "new") ||
-      @blk_methods.include?(name)
+      @blk_methods.include?(name) || chunk_enum?(node)
+  end
+
+  # 段階60（docs/decisions/2026-12-03-chunk-each.md）: `.to_a` をすぐにつけない `x.chunk { |e| ... }`・`chunk_while`・`slice_when`。
+  # CRuby はブロックを Proc にして覚えた Enumerator を返すので、ブロックを Proc にして内部のメソッド `x.%chunk_e(pr)` に渡す
+  def chunk_enum?(node)
+    node.is_a?(Prism::CallNode) && SLICE_WHEN.include?(node.name.to_s) && node.receiver && node.arguments.nil? &&
+      node.block.is_a?(Prism::BlockNode) && !node.safe_navigation? && !@slice_to_a.key?(node) &&
+      !@class_methods.include?(node.name.to_s)
   end
 
   def analyze(node, scopes)
@@ -242,6 +251,8 @@ module SpinelAst
     when Prism::LambdaNode
       node.compact_child_nodes.each { |c| analyze(c, scopes + [[node, true]]) }
     when Prism::CallNode
+      # 段階60: `x.chunk { ... }.to_a` の chunk は Proc にしない（段階48 の読み替え）
+      @slice_to_a[node.receiver] = true if slice_when_to_a?(node)
       ([node.receiver, node.arguments]).each { |c| analyze(c, scopes) }
       if node.block.is_a?(Prism::BlockNode)
         node.block.compact_child_nodes.each { |c| analyze(c, scopes + [[node.block, proc_call?(node)]]) }
@@ -1354,14 +1365,18 @@ module SpinelAst
   # proc（lambda でないもの。`&blk` に渡すブロックを含む）の return は、proc を作ったメソッドから戻る（段階14・16）ので、
   # initialize の中では読まない（CRuby では new の値に影響しないが、意味論ではメソッドの値になってしまう）。
   # トップレベルに書いたものはプログラムを終える（意味論の topError）。lambda の return は lambda から戻るので、いつも読む
-  def proc_lit(node, lam, block_lit: false)
-    ret_ok = !(!lam && @in_init)
+  def proc_lit(node, lam, block_lit: false, pred: false)
+    ret_ok = !(!lam && @in_init) && !pred
+    saved_pred = @in_pred
+    @in_pred = true if pred
     b = with_scope(node) do
       with_init(lam ? false : @in_init) do
         with_flags(in_proc: true) { with_ret(ret_ok) { with_jump(:block) { body(node.body) } } }
       end
     end
     { t: "proc", lambda: lam, params: block_params(node), captures: (@captures[node] || []).uniq, body: b }
+  ensure
+    @in_pred = saved_pred
   end
 
   def with_init(v)
@@ -1391,7 +1406,7 @@ module SpinelAst
   def jump_node(node, tag)
     raise Unsupported, "#{tag} outside a block or while body (#{loc(node)})" unless @jump
     # 段階48: chunk_while・slice_when のブロックの break（while の中のものは while を抜けるので読む）
-    raise Unsupported, "break in a chunk_while or slice_when block (#{loc(node)})" if tag == "break" && @in_pred && @jump == :block
+    raise Unsupported, "break in a chunk, chunk_while or slice_when block (#{loc(node)})" if tag == "break" && @in_pred && @jump == :block
     args = node.arguments&.arguments || []
     raise Unsupported, "#{tag} with #{args.size} values (#{loc(node)})" if args.size > 1
     raise Unsupported, "#{tag} argument #{args[0].class} (#{loc(node)})" if args[0].is_a?(Prism::SplatNode)
@@ -1470,6 +1485,7 @@ module SpinelAst
     end
     raise Unsupported, "block on a constant (#{loc(node)})" if class_receiver?(node.receiver)
     return loop_call(node) if loop_call?(node)
+    return chunk_enum_call(node) if chunk_enum?(node)
     recv =
       if node.receiver
         expr(node.receiver)
@@ -1509,6 +1525,14 @@ module SpinelAst
     recv = expr(r.receiver)
     b = with_pred { block(r.block) }
     { t: "send_block", recv:, name: "%#{r.name}", args: [], params: b[:params], locals: b[:locals], body: b[:body] }
+  end
+
+  # 段階60: `x.chunk { |e| ... }`（`.to_a` をすぐにつけない形）を `x.%chunk_e(proc { |e| ... })` に読む。段階48 と同じく、
+  # ブロックの本体の break と return は読まない（CRuby では Proc の break は LocalJumpError、Spinel はコンパイルを拒む）
+  def chunk_enum_call(node)
+    recv = expr(node.receiver)
+    pr = proc_lit(node.block, false, pred: true)
+    { t: "send", recv:, name: "%#{node.name}_e", args: [pr] }
   end
 
   # 段階48: chunk_while・slice_when のブロックを読むあいだ、break と return を読まない

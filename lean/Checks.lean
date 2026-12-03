@@ -68,6 +68,7 @@ import SpinelSem.Specs.LoopResult
 import SpinelSem.Specs.RangeHashFind
 import SpinelSem.Specs.AllNoneIndex
 import SpinelSem.Specs.EachWithIndexEnum
+import SpinelSem.Specs.ChunkEach
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -1624,3 +1625,4 @@ import SpinelSem.Specs.EachWithIndexEnum
 #print axioms SpinelSem.Specs.EachWithIndexEnum.ipart_succ
 #print axioms SpinelSem.Specs.EachWithIndexEnum.idx_sum_call
 #print axioms SpinelSem.Specs.EachWithIndexEnum.position_call
+#print axioms SpinelSem.Specs.ChunkEach.program_output
