@@ -71,8 +71,6 @@ balas: tests/balas/many_problems.rb は BalasRuby の外です（6 か所）
 | `1.step(9, 3) { ... }` | `while`（`i += 3`） |
 | `(1..10).each_slice(3) { ... }` | 配列に集めてから `xs.each_slice(3) { ... }` |
 | `xs.each_with_object([]) { ... }` | `each` と外のローカル変数 |
-| `xs.uniq` | Hash のキーに入れて `keys` |
-| `xs.index(v)` | `each_with_index` で探す |
 | `Float::INFINITY` などの `A::B` | トップレベルに代入した定数（`LIMIT = 10`） |
 | `x = (a, b = b, a)`（多重代入の値を使う） | 多重代入を1つの文にして、次の文で使う |
 | `first, *rest = xs` | `xs[0]` のような添字で1つずつ取り出す |
@@ -130,7 +128,7 @@ Spinel では nil のままなので、ローカル変数で受けるとよい�
   `filter_map`・`flat_map`・`each_cons`・`find`・`find_index`・`any?`・`all?`・`none?` など）が使える（Enumerable の本体が `each` を呼んで動く）。
   Hash では、ブロックに組の配列 `[k, v]` が1つ渡る（`|k, v|` で分けて受け取れる）。Hash の `each_with_index`・`each_with_object`・`inject` も使える
   （段階47 から `h.each_with_object(memo) { |(k, v), memo| ... }` と書ける）。Array の `reverse_each`・`to_h`、
-  ブロックつきの Array の `uniq`、Hash の `to_h`・`min`・`max`・`sort` はまだない（Array の `take_while` と、`drop_while` は段階68 で入った）
+  Hash の `to_h`・`min`・`max`・`sort` はまだない（Array の `take_while` と、`drop_while` は段階68 で、ブロックつきの Array の `uniq` は段階77 で入った）
 - 段階47 で Float の `step`（`1.0.step(2.0, 0.5) { |x| ... }`・`(1..2).step(0.5) { ... }`。CRuby と同じく回数を先に計算し、
   `i` 回目の値は足し込まずに `i * 幅 + 始まり` で作る）、`zip`（引数は 0〜3 個の配列）、`minmax`、`minmax_by` と、ブロックの引数の入れ子の分解
   `|(k, v), memo|`・`|(a, b)|` が入った。入れ子の中の入れ子 `|(a, (b, c))|` と `*` はまだない
@@ -153,7 +151,7 @@ Spinel では nil のままなので、ローカル変数で受けるとよい�
 - 段階49 で `format`・`sprintf`・`printf`・`String#%`・`print` が入った。まだないのは、`%e`・`%g`・`%c`・`%p`・`#` フラグ・`*` の幅・`%<name>d`・`%{name}`・`1$`、
   負の数を符号のフラグなしで `%x`・`%o`・`%b` に出す形（CRuby は `..f01` のように出す）、`%d` に文字列を渡す形、`%f` の無限大・NaN、
   左辺が文字列のリテラルでない `s % [a, b]`（配列を渡す形。値を1つ渡す `s % x` は読む）、引数なしの `print`、`Integer#to_s(base)`
-- Array の `shift`・`unshift`・`index`（`find_index` は段階46 で入った）、String の `<<`（書き換え）・大小の比較・正規表現
+- Array の `shift`・`unshift`（`index`・`delete`・`uniq`・`-` は段階77 で入った）、String の `<<`（書き換え）・大小の比較・正規表現
 
 ファイルの中で定義していないメソッドをレシーバなしで呼ぶ形（`rand`・`gets`・定義していない `foo`）は読まない（段階33。`format`・`print` などは段階49 から読む）。
 意味論ではこれを NoMethodError にしていたが、CRuby では Kernel のメソッドが動いたり NameError になったりして食い違うため。

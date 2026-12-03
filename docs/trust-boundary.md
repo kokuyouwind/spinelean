@@ -223,6 +223,9 @@
 | **`Specs.SliceIndex.program_output`** | 段階76（slice_index.rb）。`chunk_while`・`slice_when` の Enumerator の `each_with_index` を使うファイル全体の出力は両モードで証明（`decide +kernel`） |
 | **`eqH_hash_plain` / `binopM_hash_eq` / `binop_hash_eq` / `eqH_hash_self`**（と `HashOk`・`HashSame`・`lookup_mem_snd`・`allM_decide_ok`） | 段階76（HashEqLemmas.lean）。別の番地の Hash どうしで、値がどれも Integer・true/false・nil・String・Symbol・Integer の Range なら、`==` は組の数が等しく左辺のどの組も右辺で同じキーに同じ値が対応しているかどうか（`HashSame`。前提 `HashOk`: `Hash` という名前の Struct も、`Hash` への Comparable の include もない）。同じ番地なら true |
 | **`Specs.HashEq.same_map_call` / `program_output`** | 段階76（hash_eq.rb）。別の番地の Hash（値が上の値）で `a == b` は `HashSame` かどうか。Hash どうし・値が配列や Hash の Hash・既定値つきの Hash・Struct のメンバーの Hash の `==` と、Hash の配列の `include?`・`count`・`find_index` を使うファイル全体の出力は両モードで証明（`decide +kernel`） |
+| **`arr_index_val_call` / `arr_index_int_call` / `arr_index_call`**（と `builtinEnumTarget_arrIndexNB`・`builtinEnumTarget_arrIndex`） | 段階77（ArrayIndexLemmas.lean）。組み込みの Array の `index(obj)`・`index { ... }`（CRuby では `find_index` と同じ `rb_ary_index`。意味論の本体も `find_index` と同じ `enumFindIndexE`）。`x == obj`（ブロックの形はブロック）が状態を変えずに `q x` を返すなら、`q x` が真になる最初の添字（なければ nil）を返し、状態を変えない。Spinel のモードでは要素の数が `2^63 - 1` より小さいことを前提にする |
+| **`arr_delete_int_run` / `arr_diff_run` / `arr_diff_ints` / `arr_uniq_call`**（と `deleteEqE_ints`・`uniqL`・`uniqL_nodup`・`mem_uniqL`・`uniqL_map_int`・`lookup_map_pair`・`heap_set_pair1`・`heap_set_pair2`） | 段階77（ArrayIndexLemmas.lean）。Integer の配列の `delete(n)` は `n` があれば `n` に等しい要素を全部取り除いた列をその番地に書いて `n` を返し、なければ状態を変えずに nil。配列どうしの `a - b` は、要素がどれも Integer・String・Symbol・nil・true・false なら、右辺にない左辺の要素を順に並べた新しい配列。`uniq`（ブロックなし）は、要素がどれも Hash のキーにできる値なら、はじめて出た要素だけを残した列 `uniqL xs`（同じ要素が2度出ず、要素は元と同じ）の新しい配列を返し、ヒープは末尾が伸びるだけ |
+| **`Specs.ArrayIndexDelete.pos_call` / `first_above_call` / `remove_call` / `dedup_call` / `without_call` / `program_output`** | 段階77（array_index_delete.rb）。Integer の配列で `xs.index(v)` は `ns.findIdx? (· = v)`、`xs.index { |x| x > t }` は `ns.findIdx? (· > t)`、`xs.delete(v)` は上の形、`xs.uniq` は `uniqL ns`、`a - b` は `ns.filter (· ∉ ms)`。ファイル全体の出力（String・Symbol・入れ子の配列の `delete`、ブロックつきの `delete`・`uniq`、nil・true を含む `-` など）は両モードで証明 |
 | **`Specs.AllNoneIndex.all_over_call` ほか 8 個** | 段階58（all_none_index.rb）。Integer の配列で `xs.all? { |x| x > t }`・`none?`・`find_index` は `ns.all`・`!ns.any`・`ns.findIdx?`、`(lo..hi).all? { |x| x > t }` は `hi < lo ∨ t < lo`、`(lo..hi).find_index { |x| x > t }` は `max lo (t + 1) - lo`（それが範囲の中のとき。でなければ nil）、キーも値も Integer の Hash で `h.all? { |k, v| v > t }`・`none?`・`find_index` は組の列 `ps` の `all`・`!any`・`findIdx?`（前提: 要素の数が繰り返しの上限より小さい） |
 | **`Specs.EnumeratorChunk.program_output`** | Enumerator（`each_with_index.map`・`map.with_index`・`each_slice(2).map`・`select.with_index`・`times.map`・`upto(m).with_index`・`each_char.with_index`・Hash の `each.with_index`）・`chunk`・`chunk_while`・`each_cons`・Integer と Float の混ざった配列の `min`・`max`・`sort`（段階50、enumerator_chunk.rb）。全体の出力（両モード。`decide +kernel`） |
 | **`Specs.EnumeratorNext.program_output`** | Enumerator の外部イテレータ（`next`・`peek`・`rewind`）と `loop`（段階51、enumerator_next.rb）: `peek` と `next` で2つの配列をマージするメソッド、`each.with_index(1)` の `next` と `rewind`、`times`・`each_char` の Enumerator を `loop` で回す形、`break v` で値を返す `loop` とブロックの中の変数が回るたびに新しくなること、最後の `next` の StopIteration。全体の出力（両モード。`decide +kernel`） |
@@ -391,6 +394,10 @@
   （段階75 で、異なる配列同士の `==` は要素で比べるようにした。両方が NaN の Float と、Comparable を include したクラスのオブジェクトを
   比べる組だけ `outOfModel`。`docs/decisions/2026-12-03-array-eq.md`。テストプログラム `array_eq.rb`。段階76 で、異なる Hash 同士の
   `==` も組で比べるようにした。`docs/decisions/2026-12-03-hash-eq.md`。テストプログラム `hash_eq.rb`）
+- 段階77 で、`index`（`find_index` と同じ本体）・`delete`（ブロックなしは `rb_ary_delete` と同じく `e == x` で比べ、Float を含む比べ方は
+  `outOfModel`。ブロックつきは見つからないときだけブロックを呼ぶ）・ブロックつきの `uniq`（要素が1つ以下ならブロックを呼ばずに写し）・
+  配列どうしの `-`（要素がどれも Integer・String・Symbol・nil・true・false のときだけ。ほかは `outOfModel`）を足した。
+  `docs/decisions/2026-12-03-array-index-delete-uniq.md`。テストプログラム `array_index_delete.rb`
 - ブロックは `each`・`map`・`times` に渡す、外に出ないものだけ。引数は0個か1個
 - テストプログラム: `array_basic.rb`、`array_index_error.rb`、`block_basic.rb`、`object_mutable.rb` と目標プログラム
   `binary_search.rb`、`insertion_sort.rb`、`stack.rb`
@@ -592,6 +599,12 @@ CRuby の array.c・enumerator.c の手順の読みと差分テスト（`next` �
 段階57（2026-12-03、`docs/decisions/2026-12-03-range-hash-find.md`）で、組み込みの Range・Hash の `find`・`any?` の一般の仕様
 （`RangeHashFindLemmas.lean`）を証明した。意味論・`harness/ast.rb`・凍結した主張は変えていない。どれも**意味論の定義についての証明**で、
 信頼する基盤は増えも減りもしていない。
+
+段階77（2026-12-03、`docs/decisions/2026-12-03-array-index-delete-uniq.md`）で、意味論に Array#index・Array#delete（ブロックつきも）・
+ブロックつきの Array#uniq（要素が1つ以下ならブロックを呼ばない）・配列どうしの `-` を足し、その一般の仕様（`ArrayIndexLemmas.lean`）を
+証明した。意味論の定義は変わったが、正しさの根拠はこれまでどおり CRuby・Spinel との差分テスト（`tests/programs/` 全体と
+`array_index_delete.rb`）で、信頼する基盤は増えも減りもしていない。`harness/ast.rb`（信頼する基盤）は、`index` とブロックつきの
+`delete` を Enumerable のメソッドと同じ呼び出しとして読むように名前の一覧を足しただけで、読み方の形は変えていない。凍結した主張は変えていない。
 
 段階76（2026-12-03、`docs/decisions/2026-12-03-hash-eq.md`・`docs/decisions/2026-12-03-chunk-err-more.md`）で、意味論の `eqH` に
 `Hash#==`（別の番地の Hash どうしを組で比べる。既定値は比べない）を足し、その性質（`HashEqLemmas.lean`）と、予約された Symbol の

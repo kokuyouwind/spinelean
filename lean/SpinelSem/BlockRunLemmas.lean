@@ -256,6 +256,17 @@ theorem eqH_noOut (mode : IntMode) (hp : Heap) : ∀ n v w, NoOut (eqH mode hp n
       | error e' => rw [hq] at h; injection h with h; rw [← h]; exact evalBinOp_noOut _ _ _ _ e' hq
       | ok _ => rw [hq] at h; cases h
 
+/-- 段階77: 配列どうしの `-`（`arrDiffO`）は、新しい配列を作るか意味論の対象外で止まるだけ。 -/
+theorem Good.arrDiffO {F : List Env} {a b : Nat} {st : St} (h : st.frames = F) : Good F (SpinelSem.arrDiffO a b st) := by
+  unfold SpinelSem.arrDiffO
+  split
+  · split
+    · exact Good.ok (st := { st with heap := _ }) h _
+    · split
+      · exact Good.ok (st := { st with heap := _ }) h _
+      · exact Good.err h (fun d v => ⟨by simp, by simp⟩)
+  · exact Good.err h (fun d v => ⟨by simp, by simp⟩)
+
 theorem Good.binopO {F : List Env} {mode : IntMode} {op : BinOp} {v w : Value} {st : St} (h : st.frames = F) :
     Good F (SpinelSem.binopO mode op v w st) := by
   unfold SpinelSem.binopO
@@ -271,7 +282,9 @@ theorem Good.binopO {F : List Env} {mode : IntMode} {op : BinOp} {v w : Value} {
             cases hq : eqH mode st.heap (st.heap.length + 1) _ _ with
             | error e' => rw [hq] at he; injection he with he; rw [← he]; exact eqH_noOut _ _ _ _ _ e' hq
             | ok _ => rw [hq] at he; cases he)
-        · exact Good.liftE h (evalBinOp_noOut _ _ _ _)
+        · split
+          · exact Good.arrDiffO h
+          · exact Good.liftE h (evalBinOp_noOut _ _ _ _)
     · exact Good.liftE h (evalBinOp_noOut _ _ _ _)
   · exact Good.liftE h (evalBinOp_noOut _ _ _ _)
 

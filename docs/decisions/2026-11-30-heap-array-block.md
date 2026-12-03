@@ -19,7 +19,7 @@ Array（リテラル・`[]`・`[]=`・size・push）、外に出ないブロッ�
    を返すように直した（`%ctor` が参照のときに `self` を見に行かないため）
 5. **`==`**: ヒープの参照同士は番地で比べる（`BasicObject#==`）。ただし配列同士は `Array#==` が要素を比べるので、
    番地が違えば意味論の対象外にした（同じ番地なら true）。（段階75 で要素で比べるようにした。docs/decisions/2026-12-03-array-eq.md）値オブジェクトを含む組は段階3と同じく対象外。配列が左辺の
-   `+` などは対象外（NoMethodError ではなく、Array に定義のあるメソッドなので）
+   `+` などは対象外（NoMethodError ではなく、Array に定義のあるメソッドなので）（段階77 で配列どうしの `-` を足した。docs/decisions/2026-12-03-array-index-delete-uniq.md）
 6. **Array のメソッド**（`arraySendO`）: `size`・`length`・`[]`（Integer 1つ。範囲外は nil、負は後ろから）・
    `[]=`（末尾より後ろは nil で埋める。先頭より前は IndexError で、メッセージも CRuby / Spinel と同じ）・`push`（1つ。配列を返す）・
    `pop`（空なら nil）。計画にない `length` と `pop` はスタックの例で使うので足した。これ以外の組は対象外
