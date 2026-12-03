@@ -67,6 +67,7 @@ import SpinelSem.Specs.EnumWithIndex
 import SpinelSem.Specs.LoopResult
 import SpinelSem.Specs.RangeHashFind
 import SpinelSem.Specs.AllNoneIndex
+import SpinelSem.Specs.EachWithIndexEnum
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -1596,3 +1597,30 @@ import SpinelSem.Specs.AllNoneIndex
 #print axioms SpinelSem.Specs.AllNoneIndex.all_val_over_call
 #print axioms SpinelSem.Specs.AllNoneIndex.none_val_over_call
 #print axioms SpinelSem.Specs.AllNoneIndex.index_val_over_call
+#print axioms SpinelSem.Specs.EachWithIndexEnum.program_output
+-- 段階59: ブロックなしの each_with_index の Enumerator（EwiEnumLemmas.lean）と find_index(obj)（FindIndexValLemmas.lean）
+#print axioms SpinelSem.blockLoop_idx_stops
+#print axioms SpinelSem.ewiR_mono
+#print axioms SpinelSem.ewiBlk_pre
+#print axioms SpinelSem.ewiBlk_ok
+#print axioms SpinelSem.ewiBlk_brkOut
+#print axioms SpinelSem.arr_ewi_packSeqR
+#print axioms SpinelSem.range_ewi_packSeqR
+#print axioms SpinelSem.arr_ewi_nextOk
+#print axioms SpinelSem.arr_ewi_nextOkNil
+#print axioms SpinelSem.arr_ewi_enum_src
+#print axioms SpinelSem.range_ewi_enum_src
+#print axioms SpinelSem.builtinEnumTarget_arrEwi
+#print axioms SpinelSem.arr_each_with_index_enumr
+#print axioms SpinelSem.builtinEnumTarget_rangeEwi
+#print axioms SpinelSem.range_each_with_index_enumr
+#print axioms SpinelSem.builtinEnumTarget_arrFindIndexNB
+#print axioms SpinelSem.arr_find_index_val_call
+#print axioms SpinelSem.arr_find_index_int_call
+#print axioms SpinelSem.Specs.EachWithIndexEnum.ewiMs_free
+#print axioms SpinelSem.Specs.EachWithIndexEnum.ewiMs_loop
+#print axioms SpinelSem.Specs.EachWithIndexEnum.ewiMs_ewi
+#print axioms SpinelSem.Specs.EachWithIndexEnum.ewiMs_fi
+#print axioms SpinelSem.Specs.EachWithIndexEnum.ipart_succ
+#print axioms SpinelSem.Specs.EachWithIndexEnum.idx_sum_call
+#print axioms SpinelSem.Specs.EachWithIndexEnum.position_call

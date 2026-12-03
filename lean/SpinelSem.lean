@@ -49,3 +49,5 @@ import SpinelSem.EnumPeekLemmas
 import SpinelSem.EnumPrimLemmas
 import SpinelSem.ArrFindLemmas
 import SpinelSem.WithIndexLemmas
+import SpinelSem.EwiEnumLemmas
+import SpinelSem.FindIndexValLemmas
