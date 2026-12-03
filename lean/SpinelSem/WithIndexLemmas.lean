@@ -202,13 +202,13 @@ theorem enum_next_r {ms : Methods} {k a d i n : Nat} {r m g : Value} {R : Nat �
   · simp [enumrNextE, enumrFetchE, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, List.lookup, denoteArgs_nil,
       selfVal, evalSelf, liftE, dispatch, dispatchO, methodKey, allocName, hok, hdone, hpeek, hp, show (Value.int (i : Int)).truthy = true from rfl,
       Env.set, List.filter, enumrK, enumrRes, enumrResult, enumI, enumF, enumR, enumX, enumY, cmpVar, hscan, hEf, hEr]
-    simp [lookup_filter1, lookup_filter2, env_lookup_filter1, env_lookup_filter2, ivarSet, ivarSetO, ivar, ivarO, curRef, lookup_filter_ite, ctorKey, selfKey, hC, hS, hf', hEr, List.lookup, enumV, St.setHeap, fieldsGet_set_self hal]
+    simp [lookup_filter1, lookup_filter2, env_lookup_filter1, env_lookup_filter2, ivarSet, ivarSetO, ivar, ivarO, curRef, lookup_filter_ite, ctorKey, selfKey, hC, hS, hf', hEr, hEf, List.lookup, enumV, St.setHeap, fieldsGet_set_self hal]
     have hfi : Fits c.mode ((i : Int) + 1) := by have := hfits (i + 1) (by omega); simpa using this
     have hp' : Env.lookup fs "@%pos" = .int i := hp
-    simp [lookup_filter1, lookup_filter2, env_lookup_filter1, env_lookup_filter2, env_lookup_set_ite, enumrHasPeek, enumrPeek, enumrPos, enumrDone, hp', evalBinOp_add hfi,
+    simp [hEf, hEr, lookup_filter1, lookup_filter2, env_lookup_filter1, env_lookup_filter2, env_lookup_set_ite, enumrHasPeek, enumrPeek, enumrPos, enumrDone, hp', evalBinOp_add hfi,
       show (Value.int (i : Int)).truthy = true from rfl, ivarSet, ivarSetO,
       curRef, List.lookup, ctorKey, selfKey, lookup_filter_ite, hC, hS, fieldsGet_set_self hal]
-    refine ⟨_, ⟨by simp [Env.lookup, List.lookup], rfl⟩, hRv, rfl, rfl, rfl, ⟨_, fieldsGet_set_self hal _, ?_, ?_, ?_, ?_, ?_, ?_⟩,
+    refine ⟨_, ⟨by simp [Env.lookup, List.lookup, lookup_filter1, hR], rfl⟩, hRv, rfl, rfl, rfl, ⟨_, fieldsGet_set_self hal _, ?_, ?_, ?_, ?_, ?_, ?_⟩,
       by simp, fun q hq => by simp [List.getElem?_set, Ne.symm hq]⟩
     all_goals simp only [enumrRecv, enumrMeth, enumrArg, enumrPos, enumrDone, enumrHasPeek] at hrecv hmeth harg hdone ⊢
     all_goals simp [env_lookup_set_ite, hrecv, hmeth, harg, hdone]
@@ -216,13 +216,13 @@ theorem enum_next_r {ms : Methods} {k a d i n : Nat} {r m g : Value} {R : Nat �
     simp [enumrNextE, enumrFetchE, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, List.lookup, denoteArgs_nil,
       selfVal, evalSelf, liftE, dispatch, dispatchO, methodKey, allocName, hok, hdone, hpeek, hp, lit_run (hfits 0 (Nat.zero_le _)),
       Env.set, List.filter, enumrK, enumrRes, enumrResult, enumI, enumF, enumR, enumX, enumY, cmpVar, hscan, hEf, hEr]
-    simp [lookup_filter1, lookup_filter2, env_lookup_filter1, env_lookup_filter2, ivarSet, ivarSetO, ivar, ivarO, curRef, lookup_filter_ite, ctorKey, selfKey, hC, hS, hf', hEr, List.lookup, enumV, St.setHeap, fieldsGet_set_self hal]
+    simp [lookup_filter1, lookup_filter2, env_lookup_filter1, env_lookup_filter2, ivarSet, ivarSetO, ivar, ivarO, curRef, lookup_filter_ite, ctorKey, selfKey, hC, hS, hf', hEr, hEf, List.lookup, enumV, St.setHeap, fieldsGet_set_self hal]
     have hfi : Fits c.mode ((0 : Int) + 1) := by have := hfits 1 (by omega); simpa using this
     have hp' : Env.lookup fs "@%pos" = .nil := hp
-    simp [lookup_filter1, lookup_filter2, env_lookup_filter1, env_lookup_filter2, env_lookup_set_ite, enumrHasPeek, enumrPeek, enumrPos, enumrDone, hp', evalBinOp_add hfi, lit_run (hfits 0 (Nat.zero_le _)),
+    simp [hEf, hEr, lookup_filter1, lookup_filter2, env_lookup_filter1, env_lookup_filter2, env_lookup_set_ite, enumrHasPeek, enumrPeek, enumrPos, enumrDone, hp', evalBinOp_add hfi, lit_run (hfits 0 (Nat.zero_le _)),
        ivarSet, ivarSetO,
       curRef, List.lookup, ctorKey, selfKey, lookup_filter_ite, hC, hS, fieldsGet_set_self hal]
-    refine ⟨_, ⟨by simp [Env.lookup, List.lookup], rfl⟩, hRv, rfl, rfl, rfl, ⟨_, fieldsGet_set_self hal _, ?_, ?_, ?_, ?_, ?_, ?_⟩,
+    refine ⟨_, ⟨by simp [Env.lookup, List.lookup, lookup_filter1, hR], rfl⟩, hRv, rfl, rfl, rfl, ⟨_, fieldsGet_set_self hal _, ?_, ?_, ?_, ?_, ?_, ?_⟩,
       by simp, fun q hq => by simp [List.getElem?_set, Ne.symm hq]⟩
     all_goals simp only [enumrRecv, enumrMeth, enumrArg, enumrPos, enumrDone, enumrHasPeek] at hrecv hmeth harg hdone ⊢
     all_goals simp [env_lookup_set_ite, hrecv, hmeth, harg, hdone]
@@ -235,9 +235,10 @@ theorem fits_of_n {m : IntMode} {n : Nat} (hm : m = .cruby ∨ n < 9223372036854
 theorem enum_next_end_r {ms : Methods} {k a d i n : Nat} {r m g : Value} {R : Nat → Heap → Value → Prop} {c : Ctx} {st : St}
     (hms : EnumrFree ms) (hE : EnumSt st.heap a r m g i none) (hpack : PackSeqR ms c st.heap a d n R) (hok : NextOkNilD ms st.heap a d)
     (hi : n ≤ i) (hm : c.mode = .cruby ∨ n < 9223372036854775807) :
-    ∃ t st', table ms (k + d + 3) "Enumerator#next" [.ref "Enumerator" a] c st =
-        (.error (.exc "StopIteration" "iteration reached an end"), st') ∧
+    ∃ t res st', table ms (k + d + 3) "Enumerator#next" [.ref "Enumerator" a] c st =
+        (.error (.exc "StopIteration" "iteration reached an end" res), st') ∧
       st'.env = st.env ∧ st'.out = st.out ∧ st'.frames = st.frames ∧ EnumDone st'.heap a r m g ∧
+      enumResultOf st'.heap a = res ∧
       st'.heap.length = (st.heap ++ t).length ∧ ∀ q, q ≠ a → st'.heap[q]? = (st.heap ++ t)[q]? := by
   obtain ⟨fs, hf, hrecv, hmeth, harg, hpos, hdone, hpeek⟩ := hE
   simp only at hpeek
@@ -261,8 +262,11 @@ theorem enum_next_end_r {ms : Methods} {k a d i n : Nat} {r m g : Value} {R : Na
       selfVal, evalSelf, liftE, dispatch, dispatchO, methodKey, allocName, hok, hdone, hpeek, hp, show (Value.int (i : Int)).truthy = true from rfl,
       Env.set, List.filter, enumrK, enumrRes, enumrResult, enumI, enumF, enumR, enumX, enumY, cmpVar, hscan, hEf]
     simp [lookup_filter1, lookup_filter2, env_lookup_filter1, env_lookup_filter2, ivarSet, ivarSetO, ivar, ivarO, curRef, lookup_filter_ite, ctorKey, selfKey, hC, hS, hf', List.lookup, enumV,
-      St.setHeap, fieldsGet_set_self hal, stopIterE, raiseCM, raiseCE, strLit, evalStr, denote, rubym]
-    refine ⟨⟨_, fieldsGet_set_self hal _, ?_, ?_, ?_, ?_⟩, fun q hq => by simp [List.getElem?_set, Ne.symm hq]⟩
+      St.setHeap, fieldsGet_set_self hal, stopIterE, stopIterRE, raiseCM, raiseCE, strLit, evalStr, denote, rubym, denoteArgs_cons,
+      dispatchO_stop_iteration, denoteArgs_nil, evalSend_stop_iteration, primSendO_stop_iteration, liftE, hEf]
+    refine ⟨v, _, ⟨rfl, rfl⟩, rfl, rfl, rfl, ⟨_, fieldsGet_set_self hal _, ?_, ?_, ?_, ?_⟩,
+      by simp [enumResultOf, fieldsGet_set_self hal, env_lookup_set_ite, enumrResult], by simp,
+      fun q hq => by simp [List.getElem?_set, Ne.symm hq]⟩
     all_goals simp only [enumrRecv, enumrMeth, enumrArg, enumrDone] at hrecv hmeth harg ⊢
     all_goals simp [env_lookup_set_ite, hrecv, hmeth, harg]
   · simp only [Int.natCast_zero] at hscan
@@ -270,8 +274,11 @@ theorem enum_next_end_r {ms : Methods} {k a d i n : Nat} {r m g : Value} {R : Na
       selfVal, evalSelf, liftE, dispatch, dispatchO, methodKey, allocName, hok, hdone, hpeek, hp, lit_run (hfits 0 (Nat.zero_le _)),
       Env.set, List.filter, enumrK, enumrRes, enumrResult, enumI, enumF, enumR, enumX, enumY, cmpVar, hscan, hEf]
     simp [lookup_filter1, lookup_filter2, env_lookup_filter1, env_lookup_filter2, ivarSet, ivarSetO, ivar, ivarO, curRef, lookup_filter_ite, ctorKey, selfKey, hC, hS, hf', List.lookup, enumV,
-      St.setHeap, fieldsGet_set_self hal, stopIterE, raiseCM, raiseCE, strLit, evalStr, denote, rubym]
-    refine ⟨⟨_, fieldsGet_set_self hal _, ?_, ?_, ?_, ?_⟩, fun q hq => by simp [List.getElem?_set, Ne.symm hq]⟩
+      St.setHeap, fieldsGet_set_self hal, stopIterE, stopIterRE, raiseCM, raiseCE, strLit, evalStr, denote, rubym, denoteArgs_cons,
+      dispatchO_stop_iteration, denoteArgs_nil, evalSend_stop_iteration, primSendO_stop_iteration, liftE, hEf]
+    refine ⟨v, _, ⟨rfl, rfl⟩, rfl, rfl, rfl, ⟨_, fieldsGet_set_self hal _, ?_, ?_, ?_, ?_⟩,
+      by simp [enumResultOf, fieldsGet_set_self hal, env_lookup_set_ite, enumrResult], by simp,
+      fun q hq => by simp [List.getElem?_set, Ne.symm hq]⟩
     all_goals simp only [enumrRecv, enumrMeth, enumrArg, enumrDone] at hrecv hmeth harg ⊢
     all_goals simp [env_lookup_set_ite, hrecv, hmeth, harg]
 
@@ -300,12 +307,14 @@ theorem enum_peek_r {ms : Methods} {k a d i n : Nat} {r m g : Value} {R : Nat �
   have hEr : E.lookup "%r" = v := by simp [env_lookup_eq, hR]
   have hf' := fieldsGet_append_list hf t
   have hal := fieldsGet_lt hf'
+  have hEr2 : Env.lookup (("%res", Value.nil) :: List.filter (fun x => x.fst != "%res") E) "%r" = v := by
+    simp [Env.lookup, List.lookup, lookup_filter1, hR]
   refine ⟨v, t, ?_⟩
   rcases hpos with hp | ⟨rfl, hp⟩
   · simp [enumrFetchE, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, List.lookup, denoteArgs_nil,
       selfVal, evalSelf, liftE, dispatch, dispatchO, methodKey, allocName, hok, hdone, hpeek, hp, show (Value.int (i : Int)).truthy = true from rfl,
       Env.set, List.filter, enumrK, enumrRes, enumrResult, enumI, enumF, enumR, enumX, enumY, cmpVar, hscan, hEf, hEr]
-    simp [lookup_filter1, lookup_filter2, env_lookup_filter1, env_lookup_filter2, ivarSet, ivarSetO, ivar, ivarO, curRef, lookup_filter_ite, ctorKey, selfKey, hC, hS, hf', hEr, List.lookup, enumV, St.setHeap, fieldsGet_set_self hal]
+    simp [lookup_filter1, lookup_filter2, env_lookup_filter1, env_lookup_filter2, ivarSet, ivarSetO, ivar, ivarO, curRef, lookup_filter_ite, ctorKey, selfKey, hC, hS, hf', hEr, hEf, hEr2, List.lookup, enumV, St.setHeap, fieldsGet_set_self hal]
     refine ⟨hRv, ⟨_, fieldsGet_set_self hal _, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩, fun q hq => by simp [List.getElem?_set, Ne.symm hq]⟩
     all_goals simp only [enumrRecv, enumrMeth, enumrArg, enumrPos, enumrDone, enumrHasPeek, enumrPeek] at hrecv hmeth harg hdone hp ⊢
     all_goals simp [env_lookup_set_ite, hrecv, hmeth, harg, hdone, hp]
@@ -313,7 +322,7 @@ theorem enum_peek_r {ms : Methods} {k a d i n : Nat} {r m g : Value} {R : Nat �
     simp [enumrFetchE, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, List.lookup, denoteArgs_nil,
       selfVal, evalSelf, liftE, dispatch, dispatchO, methodKey, allocName, hok, hdone, hpeek, hp, lit_run (hfits 0 (Nat.zero_le _)),
       Env.set, List.filter, enumrK, enumrRes, enumrResult, enumI, enumF, enumR, enumX, enumY, cmpVar, hscan, hEf, hEr]
-    simp [lookup_filter1, lookup_filter2, env_lookup_filter1, env_lookup_filter2, ivarSet, ivarSetO, ivar, ivarO, curRef, lookup_filter_ite, ctorKey, selfKey, hC, hS, hf', hEr, List.lookup, enumV, St.setHeap, fieldsGet_set_self hal]
+    simp [lookup_filter1, lookup_filter2, env_lookup_filter1, env_lookup_filter2, ivarSet, ivarSetO, ivar, ivarO, curRef, lookup_filter_ite, ctorKey, selfKey, hC, hS, hf', hEr, hEf, hEr2, List.lookup, enumV, St.setHeap, fieldsGet_set_self hal]
     refine ⟨hRv, ⟨_, fieldsGet_set_self hal _, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩, fun q hq => by simp [List.getElem?_set, Ne.symm hq]⟩
     all_goals simp only [enumrRecv, enumrMeth, enumrArg, enumrPos, enumrDone, enumrHasPeek, enumrPeek] at hrecv hmeth harg hdone hp ⊢
     all_goals simp [env_lookup_set_ite, hrecv, hmeth, harg, hdone, hp]
@@ -322,9 +331,10 @@ theorem enum_peek_r {ms : Methods} {k a d i n : Nat} {r m g : Value} {R : Nat �
 theorem enum_peek_end_r {ms : Methods} {k a d i n : Nat} {r m g : Value} {R : Nat → Heap → Value → Prop} {c : Ctx} {st : St}
     (hms : EnumrFree ms) (hE : EnumSt st.heap a r m g i none) (hpack : PackSeqR ms c st.heap a d n R) (hok : NextOkNilD ms st.heap a d)
     (hi : n ≤ i) (hm : c.mode = .cruby ∨ n < 9223372036854775807) :
-    ∃ t st', table ms (k + d + 3) "Enumerator#peek" [.ref "Enumerator" a] c st =
-        (.error (.exc "StopIteration" "iteration reached an end"), st') ∧
+    ∃ t res st', table ms (k + d + 3) "Enumerator#peek" [.ref "Enumerator" a] c st =
+        (.error (.exc "StopIteration" "iteration reached an end" res), st') ∧
       st'.env = st.env ∧ st'.out = st.out ∧ st'.frames = st.frames ∧ EnumDone st'.heap a r m g ∧
+      enumResultOf st'.heap a = res ∧
       st'.heap.length = (st.heap ++ t).length ∧ ∀ q, q ≠ a → st'.heap[q]? = (st.heap ++ t)[q]? := by
   obtain ⟨fs, hf, hrecv, hmeth, harg, hpos, hdone, hpeek⟩ := hE
   simp only at hpeek
@@ -348,8 +358,11 @@ theorem enum_peek_end_r {ms : Methods} {k a d i n : Nat} {r m g : Value} {R : Na
       selfVal, evalSelf, liftE, dispatch, dispatchO, methodKey, allocName, hok, hdone, hpeek, hp, show (Value.int (i : Int)).truthy = true from rfl,
       Env.set, List.filter, enumrK, enumrRes, enumrResult, enumI, enumF, enumR, enumX, enumY, cmpVar, hscan, hEf]
     simp [lookup_filter1, lookup_filter2, env_lookup_filter1, env_lookup_filter2, ivarSet, ivarSetO, ivar, ivarO, curRef, lookup_filter_ite, ctorKey, selfKey, hC, hS, hf', List.lookup, enumV,
-      St.setHeap, fieldsGet_set_self hal, stopIterE, raiseCM, raiseCE, strLit, evalStr, denote, rubym]
-    refine ⟨⟨_, fieldsGet_set_self hal _, ?_, ?_, ?_, ?_⟩, fun q hq => by simp [List.getElem?_set, Ne.symm hq]⟩
+      St.setHeap, fieldsGet_set_self hal, stopIterE, stopIterRE, raiseCM, raiseCE, strLit, evalStr, denote, rubym, denoteArgs_cons,
+      dispatchO_stop_iteration, denoteArgs_nil, evalSend_stop_iteration, primSendO_stop_iteration, liftE, hEf]
+    refine ⟨v, _, ⟨rfl, rfl⟩, rfl, rfl, rfl, ⟨_, fieldsGet_set_self hal _, ?_, ?_, ?_, ?_⟩,
+      by simp [enumResultOf, fieldsGet_set_self hal, env_lookup_set_ite, enumrResult], by simp,
+      fun q hq => by simp [List.getElem?_set, Ne.symm hq]⟩
     all_goals simp only [enumrRecv, enumrMeth, enumrArg, enumrDone] at hrecv hmeth harg ⊢
     all_goals simp [env_lookup_set_ite, hrecv, hmeth, harg]
   · simp only [Int.natCast_zero] at hscan
@@ -357,8 +370,11 @@ theorem enum_peek_end_r {ms : Methods} {k a d i n : Nat} {r m g : Value} {R : Na
       selfVal, evalSelf, liftE, dispatch, dispatchO, methodKey, allocName, hok, hdone, hpeek, hp, lit_run (hfits 0 (Nat.zero_le _)),
       Env.set, List.filter, enumrK, enumrRes, enumrResult, enumI, enumF, enumR, enumX, enumY, cmpVar, hscan, hEf]
     simp [lookup_filter1, lookup_filter2, env_lookup_filter1, env_lookup_filter2, ivarSet, ivarSetO, ivar, ivarO, curRef, lookup_filter_ite, ctorKey, selfKey, hC, hS, hf', List.lookup, enumV,
-      St.setHeap, fieldsGet_set_self hal, stopIterE, raiseCM, raiseCE, strLit, evalStr, denote, rubym]
-    refine ⟨⟨_, fieldsGet_set_self hal _, ?_, ?_, ?_, ?_⟩, fun q hq => by simp [List.getElem?_set, Ne.symm hq]⟩
+      St.setHeap, fieldsGet_set_self hal, stopIterE, stopIterRE, raiseCM, raiseCE, strLit, evalStr, denote, rubym, denoteArgs_cons,
+      dispatchO_stop_iteration, denoteArgs_nil, evalSend_stop_iteration, primSendO_stop_iteration, liftE, hEf]
+    refine ⟨v, _, ⟨rfl, rfl⟩, rfl, rfl, rfl, ⟨_, fieldsGet_set_self hal _, ?_, ?_, ?_, ?_⟩,
+      by simp [enumResultOf, fieldsGet_set_self hal, env_lookup_set_ite, enumrResult], by simp,
+      fun q hq => by simp [List.getElem?_set, Ne.symm hq]⟩
     all_goals simp only [enumrRecv, enumrMeth, enumrArg, enumrDone] at hrecv hmeth harg ⊢
     all_goals simp [env_lookup_set_ite, hrecv, hmeth, harg]
 
