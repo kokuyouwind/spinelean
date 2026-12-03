@@ -87,6 +87,84 @@ def ChunkYields (run : Blk → St → Outcome Value) (P : St → Prop) (h : Heap
 theorem set_append_ext {H0 t : Heap} {q : Nat} (hq : H0.length ≤ q) (o : HeapObj) :
     ∃ t', (H0 ++ t).set q o = H0 ++ t' := ⟨t.set (q - H0.length) o, by rw [List.set_append_right _ _ hq]⟩
 
+/-! ### 段階63: ブロックがヒープの決まった番地を書き換えてよい形（docs/decisions/2026-12-03-chunk-map.md）
+
+`map` の本体は、`each` に渡すブロックの中で、呼び出しの前に作った結果の配列に `<<` で足す。これはヒープの末尾に足すのではなく、
+決まった番地のオブジェクトを書き換えるので、`ChunkYields` のブロックの条件（ヒープは末尾に伸びるだけ）に収まらない。
+そこで、書き換えてよい番地の集まり `W` を引数にした形 `ChunkYieldsW` を足す。`W` が空なら `ChunkYields` と同じ（`chunkYields_of_W`）。 -/
+
+/-- **ヒープの書き換え**: `H'` は `H` を末尾に伸ばし、`W` の番地だけを書き換えたもの（`W` の外の番地のオブジェクトは同じ）。 -/
+def HeapUpd (W : Nat → Prop) (H H' : Heap) : Prop :=
+  H.length ≤ H'.length ∧ ∀ i, i < H.length → ¬ W i → H'[i]? = H[i]?
+
+theorem HeapUpd.refl (W : Nat → Prop) (H : Heap) : HeapUpd W H H := ⟨Nat.le_refl _, fun _ _ _ => rfl⟩
+
+theorem HeapUpd.trans {W : Nat → Prop} {H1 H2 H3 : Heap} (a : HeapUpd W H1 H2) (b : HeapUpd W H2 H3) : HeapUpd W H1 H3 :=
+  ⟨Nat.le_trans a.1 b.1, fun i hi hw => by rw [b.2 i (Nat.lt_of_lt_of_le hi a.1) hw, a.2 i hi hw]⟩
+
+theorem HeapUpd.append (W : Nat → Prop) (H t : Heap) : HeapUpd W H (H ++ t) :=
+  ⟨by simp, fun i hi _ => List.getElem?_append_left hi⟩
+
+theorem HeapUpd.set {W : Nat → Prop} {H : Heap} {q : Nat} (hq : W q) (o : HeapObj) : HeapUpd W H (H.set q o) := by
+  refine ⟨by simp, fun i _ hw => ?_⟩
+  have : q ≠ i := fun h => hw (h ▸ hq)
+  simp [List.getElem?_set, this]
+
+theorem HeapUpd.arrGet {W : Nat → Prop} {H H' : Heap} {b : Nat} {ys : List Value} (hu : HeapUpd W H H') (hb : ¬ W b)
+    (ha : arrGet H b = some ys) : arrGet H' b = some ys := by
+  have hl := arrGet_lt ha
+  unfold SpinelSem.arrGet at ha ⊢; rw [hu.2 b hl hb]; exact ha
+
+theorem HeapUpd.fieldsGet {W : Nat → Prop} {H H' : Heap} {b : Nat} {fs : List (String × Value)} (hu : HeapUpd W H H')
+    (hb : ¬ W b) (ha : fieldsGet H b = some fs) : fieldsGet H' b = some fs := by
+  have hl := fieldsGet_lt ha
+  unfold SpinelSem.fieldsGet at ha ⊢; rw [hu.2 b hl hb]; exact ha
+
+theorem HeapUpd.getElem? {W : Nat → Prop} {H H' : Heap} {b : Nat} {o : HeapObj} (hu : HeapUpd W H H') (hb : ¬ W b)
+    (ha : H[b]? = some o) : H'[b]? = some o := by
+  have hl : b < H.length := by
+    rcases Nat.lt_or_ge b H.length with h | h
+    · exact h
+    · rw [List.getElem?_eq_none h] at ha; cases ha
+  rw [hu.2 b hl hb]; exact ha
+
+/-- 書き換えてよい番地がなければ、ヒープは末尾に伸びるだけ。 -/
+theorem heapUpd_false_iff {H H' : Heap} : HeapUpd (fun _ => False) H H' ↔ ∃ t, H' = H ++ t := by
+  constructor
+  · intro ⟨hl, he⟩
+    have htake : H'.take H.length = H := by
+      apply List.ext_getElem?
+      intro i
+      rw [List.getElem?_take]
+      by_cases hi : i < H.length
+      · simp only [hi, if_true]; exact he i hi id
+      · simp only [hi, if_false]; rw [List.getElem?_eq_none (by omega)]
+    refine ⟨H'.drop H.length, ?_⟩
+    calc H' = H'.take H.length ++ H'.drop H.length := (List.take_append_drop _ _).symm
+      _ = H ++ H'.drop H.length := by rw [htake]
+  · rintro ⟨t, rfl⟩; exact HeapUpd.append _ _ _
+
+/-- **区切りを順にブロックに渡す呼び出しの仕様（書き換えてよい番地つき）**: `ChunkYields` の、ブロックがヒープの `W` の番地を
+書き換えてよい形。呼び出し全体もヒープを末尾に伸ばし、`W` の番地だけを書き換える。 -/
+def ChunkYieldsW (W : Nat → Prop) (run : Blk → St → Outcome Value) (P : St → Prop) (h : Heap) (n : Nat)
+    (R : Nat → Heap → Value → Prop) : Prop :=
+  ∀ (y : Blk) (st : St) (J : Nat → St → Prop), P st → HeapUpd W h st.heap →
+    (∀ i s (e : Env), J i s → J i { s with env := e }) →
+    (∀ i s (t : Heap), J i s → J i { s with heap := s.heap ++ t }) → J 0 st →
+    (∀ i (_ : i < n) s v, J i s → HeapUpd W h s.heap → R i s.heap v →
+      ∃ v' s', y [v] s = (.ok v', s') ∧ s'.env = s.env ∧ HeapUpd W s.heap s'.heap ∧ J (i + 1) s') →
+    ∃ r s', run y st = (.ok r, s') ∧ s'.env = st.env ∧ HeapUpd W h s'.heap ∧ J n s'
+
+/-- 書き換えてよい番地がない `ChunkYieldsW` は `ChunkYields`。 -/
+theorem chunkYields_of_W {run : Blk → St → Outcome Value} {P : St → Prop} {h : Heap} {n : Nat}
+    {R : Nat → Heap → Value → Prop} (hw : ChunkYieldsW (fun _ => False) run P h n R) : ChunkYields run P h n R := by
+  intro y st J hP hst hJe hJh hJ0 hy
+  obtain ⟨r, s', hr, he, hu, hJ⟩ := hw y st J hP (heapUpd_false_iff.2 hst) hJe hJh hJ0 (by
+    intro i hi s v hJ hs hR
+    obtain ⟨v', s', h1, h2, ⟨t, ht⟩, h4⟩ := hy i hi s v hJ (heapUpd_false_iff.1 hs) hR
+    exact ⟨v', s', h1, h2, heapUpd_false_iff.2 ⟨t, ht⟩, h4⟩)
+  exact ⟨r, s', hr, he, heapUpd_false_iff.1 hu, hJ⟩
+
 end SpinelSem
 
 namespace SpinelSem
@@ -165,13 +243,13 @@ def ChunkCur : Option (Value × List Value) → Nat → St → Prop
   | some (wk, run), L, s => PlainKey wk ∧ List.lookup enumW s.env = some wk ∧
       ∃ q, List.lookup enumS s.env = some (.ref "Array" q) ∧ L ≤ q ∧ arrGet s.heap q = some run
 
-theorem arr_chunk_p_yields {ms : Methods} {k b p : Nat} {c : Ctx} {h : Heap} {ys ks : List Value}
-    (hms : NoDef ms "Array#%chunk_p&")
+theorem arr_chunk_p_yieldsW {W : Nat → Prop} {ms : Methods} {k b p : Nat} {c : Ctx} {h : Heap} {ys ks : List Value}
+    (hms : NoDef ms "Array#%chunk_p&") (hbW : ¬ W b)
     (ha : arrGet h b = some ys) (hlen : ks.length = ys.length) (hfuel : ys.length < c.fuel)
-    (hkey : ∀ i (hi : i < ys.length) k' (c' : Ctx) (s : St), c'.mode = c.mode → (∃ t, s.heap = h ++ t) →
+    (hkey : ∀ i (hi : i < ys.length) k' (c' : Ctx) (s : St), c'.mode = c.mode → HeapUpd W h s.heap →
       table ms (k' + 1) procCallName [.ref "Proc" p, ys[i]] c' s = (.ok (ks[i]'(by omega)), s))
     (hplain : ∀ v ∈ ks, PlainKey v) :
-    ChunkYields (fun y s => table ms (k + 2) (blockName (methodKey "Array" chunkPName)) [.ref "Array" b, .ref "Proc" p]
+    ChunkYieldsW W (fun y s => table ms (k + 2) (blockName (methodKey "Array" chunkPName)) [.ref "Array" b, .ref "Proc" p]
       { c with blk := some y } s) (fun _ => True) h (chunkRuns (ks.zip ys)).length (runR (chunkRuns (ks.zip ys))) := by
   intro y st J _ hst hJe hJh hJ0 hy
   obtain ⟨h1, h2, h3⟩ := hms
@@ -185,7 +263,7 @@ theorem arr_chunk_p_yields {ms : Methods} {k b p : Nat} {c : Ctx} {h : Heap} {ys
   have key : ∃ S, denote (table ms (k+1)) B { c with blk := some y }
       { env := [(blockMarker, Value.bool true), (selfKey, Value.ref "Array" b), (cmpA, Value.ref "Proc" p)],
         out := st.out, heap := st.heap, frames := st.frames } = (.ok .nil, S) ∧
-      (∃ t, S.heap = h ++ t) ∧ J (chunkRuns (ks.zip ys)).length S := by
+      HeapUpd W h S.heap ∧ J (chunkRuns (ks.zip ys)).length S := by
     subst hB
     simp [rubym, denote, selfVal, evalSelf, liftE, Env.set, List.lookup, Env.lookup, selfKey, cmpA, enumS, enumW,
       denoteArgs_nil, blockMarker]
@@ -196,7 +274,7 @@ theorem arr_chunk_p_yields {ms : Methods} {k b p : Nat} {c : Ctx} {h : Heap} {ys
       List.lookup selfKey s.env = some (.ref "Array" b) ∧ List.lookup cmpA s.env = some (.ref "Proc" p) ∧
       List.lookup blockMarker s.env = some (.bool true) ∧
       List.lookup enumX s.env = none ∧ List.lookup enumY s.env = none ∧ List.lookup cmpVar s.env = none ∧
-      ∃ H0 t, s.heap = H0 ++ t ∧ (∃ t0, H0 = h ++ t0) ∧ J (chunkAcc (kxs.take i)).2.length { s with heap := H0 } ∧
+      ∃ H0 t, s.heap = H0 ++ t ∧ HeapUpd W h H0 ∧ J (chunkAcc (kxs.take i)).2.length { s with heap := H0 } ∧
         ChunkCur (chunkAcc (kxs.take i)).1 H0.length s
     have hstep : ∀ i (hi : i < ys.length) s, I i s →
         (∃ v s', BK.run [ys[i]] { c with blk := some y } s = (.ok v, s') ∧ I (i + 1) s') ∨
@@ -208,7 +286,7 @@ theorem arr_chunk_p_yields {ms : Methods} {k b p : Nat} {c : Ctx} {h : Heap} {ys
         rw [lookup_set_ne _ _ (by decide)]; exact hm
       have hil : i < ks.length := by omega
       have hκ : PlainKey ks[i] := hplain _ (List.getElem_mem hil)
-      have hext : ∃ t', s.heap = h ++ t' := by obtain ⟨t0, rfl⟩ := hH0; exact ⟨t0 ++ t, by simp [hH]⟩
+      have hext : HeapUpd W h s.heap := by rw [hH]; exact hH0.trans (HeapUpd.append _ _ _)
       have hdisp : dispatch (table ms (k + 1)) (s.env.lookup "%a") "call" [ys[i]] { mode := c.mode, fuel := c.fuel, blk := some y }
           { env := s.env.set "%x" ys[i], out := s.out, heap := s.heap, frames := s.frames } =
           (.ok ks[i], { env := s.env.set "%x" ys[i], out := s.out, heap := s.heap, frames := s.frames }) := by
@@ -250,7 +328,7 @@ theorem arr_chunk_p_yields {ms : Methods} {k b p : Nat} {c : Ctx} {h : Heap} {ys
         have hs0 : s.env.lookup "%s" = .ref "Array" q := Env.lookup_of_lookup hsq
         have hw0 : s.env.lookup "%w" = wk := Env.lookup_of_lookup hw
         have hbl : b < h.length := arrGet_lt ha
-        have hH0l : h.length ≤ H0.length := by obtain ⟨t0, rfl⟩ := hH0; simp
+        have hH0l : h.length ≤ H0.length := hH0.1
         have hbq : b ≠ q := by omega
         have hql : q < s.heap.length := arrGet_lt hqa
         simp [hs0, hw0, arrLit, allocO, isAVH_arr_nil, plainKey_eq hκ hwk]
@@ -295,15 +373,13 @@ theorem arr_chunk_p_yields {ms : Methods} {k b p : Nat} {c : Ctx} {h : Heap} {ys
             simpa [hH] using this
           have hR : runR (chunkRuns kxs) acc.length (s.heap ++ [.arr [wk, .ref "Array" q]]) (.ref "Array" s.heap.length) :=
             ⟨hlt, s.heap.length, q, rfl, by simp [hget], by rw [hget]; exact arrGet_append_list hqa _⟩
-          obtain ⟨t2, ht2⟩ := hext
-          obtain ⟨v3, s3, hy3, he3, ⟨t3, hh3⟩, hJ3⟩ := hy acc.length hlt _ _ hJ2 ⟨t2 ++ [.arr [wk, .ref "Array" q]], by simp [ht2]⟩ hR
+          obtain ⟨v3, s3, hy3, he3, hu3, hJ3⟩ := hy acc.length hlt _ _ hJ2 (hext.trans (HeapUpd.append _ _ _)) hR
           simp only [yieldM, yieldO, hm2, hy3]
           simp [bindO, he3, Env.lookup_set_of_ne, Env.lookup_set_self]
           refine ⟨_, _, ⟨rfl, rfl⟩, ?_⟩
-          have hs3 : s3.heap = s.heap ++ [.arr [wk, .ref "Array" q]] ++ t3 := hh3
           refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, s3.heap, [.arr [ys[i]]], rfl,
-            ⟨t2 ++ [.arr [wk, .ref "Array" q]] ++ t3, by simp [hs3, ht2]⟩, ?_, ?_⟩
-          · simp only; rw [hs3]; exact arrGet_append_list (arrGet_append_list (arrGet_append_list hb _) _) _
+            (hext.trans (HeapUpd.append _ _ _)).trans hu3, ?_, ?_⟩
+          · simp only; exact arrGet_append_list (hu3.arrGet hbW (arrGet_append_list hb _)) _
           all_goals try simp only [lookup_restore_xyc hx hyv hcv, he3]
           · simp [lookup_set_ne, selfKey] at hself ⊢; exact hself
           · simp [lookup_set_ne, cmpA] at ha' ⊢; exact ha'
@@ -319,9 +395,8 @@ theorem arr_chunk_p_yields {ms : Methods} {k b p : Nat} {c : Ctx} {h : Heap} {ys
             simp [arrGet]
     have h0 : I 0 { env := [("%w", Value.nil), ("%s", Value.nil), ("%block", Value.bool true), ("self", Value.ref "Array" b),
         ("%a", Value.ref "Proc" p)], out := st.out, heap := st.heap, frames := st.frames } := by
-      obtain ⟨t0, ht0⟩ := hst
-      refine ⟨by rw [ht0]; exact arrGet_append_list ha _, rfl, rfl, rfl, rfl, rfl, rfl, st.heap, [], by simp,
-        ⟨t0, ht0⟩, ?_, rfl⟩
+      refine ⟨hst.arrGet hbW ha, rfl, rfl, rfl, rfl, rfl, rfl, st.heap, [], by simp,
+        hst, ?_, rfl⟩
       simpa [chunkAcc] using hJe _ _ _ hJ0
     obtain ⟨s', hloop, hI⟩ := (each_arr_stops (mode := c.mode) I (fun _ _ => False) (fun i s hI => hI.1) hstep hfuel h0).resolve_right
       (fun ⟨_, _, _, hF⟩ => hF)
@@ -334,7 +409,7 @@ theorem arr_chunk_p_yields {ms : Methods} {k b p : Nat} {c : Ctx} {h : Heap} {ys
     generalize hcs : chunkAcc kxs = cs at hJs hcur
     have hruns : chunkRuns kxs = cs.2 ++ cs.1.toList := by simp [chunkRuns, hcs]
     obtain ⟨cur, acc⟩ := cs
-    have hext : ∃ t', s'.heap = h ++ t' := by obtain ⟨t0, rfl⟩ := hH0; exact ⟨t0 ++ t, by simp [hH]⟩
+    have hext : HeapUpd W h s'.heap := by rw [hH]; exact hH0.trans (HeapUpd.append _ _ _)
     cases cur with
     | none =>
       have hs0 : List.lookup "%s" s'.env = some .nil := hcur
@@ -360,15 +435,27 @@ theorem arr_chunk_p_yields {ms : Methods} {k b p : Nat} {c : Ctx} {h : Heap} {ys
         simpa [hH] using this
       have hR : runR (chunkRuns kxs) acc.length (s'.heap ++ [.arr [wk, .ref "Array" q]]) (.ref "Array" s'.heap.length) :=
         ⟨hlt, s'.heap.length, q, rfl, by simp [hget], by rw [hget]; exact arrGet_append_list hqa _⟩
-      obtain ⟨t2, ht2⟩ := hext
-      obtain ⟨v3, s3, hy3, he3, ⟨t3, hh3⟩, hJ3⟩ := hy acc.length hlt _ _ hJ2 ⟨t2 ++ [.arr [wk, .ref "Array" q]], by simp [ht2]⟩ hR
+      obtain ⟨v3, s3, hy3, he3, hu3, hJ3⟩ := hy acc.length hlt _ _ hJ2 (hext.trans (HeapUpd.append _ _ _)) hR
       simp only [Functor.map, RubyM.bind, yieldM, yieldO, hm, hy3, bindO, Function.comp, RubyM.pure]
-      refine ⟨_, rfl, ⟨t2 ++ [.arr [wk, .ref "Array" q]] ++ t3, by simp [hh3, ht2]⟩, ?_⟩
+      refine ⟨_, rfl, (hext.trans (HeapUpd.append _ _ _)).trans hu3, ?_⟩
       show J (chunkRuns kxs).length s3
       rw [hruns']; simpa using hJ3
   obtain ⟨S, hS, hSh, hSJ⟩ := key
   rw [hS]
   exact ⟨_, _, rfl, rfl, hSh, by simpa using hJe _ _ st.env hSJ⟩
+
+
+/-- 段階60 の形（ブロックはヒープを末尾に伸ばすだけ）。段階63 で `arr_chunk_p_yieldsW` の系にした。 -/
+theorem arr_chunk_p_yields {ms : Methods} {k b p : Nat} {c : Ctx} {h : Heap} {ys ks : List Value}
+    (hms : NoDef ms "Array#%chunk_p&")
+    (ha : arrGet h b = some ys) (hlen : ks.length = ys.length) (hfuel : ys.length < c.fuel)
+    (hkey : ∀ i (hi : i < ys.length) k' (c' : Ctx) (s : St), c'.mode = c.mode → (∃ t, s.heap = h ++ t) →
+      table ms (k' + 1) procCallName [.ref "Proc" p, ys[i]] c' s = (.ok (ks[i]'(by omega)), s))
+    (hplain : ∀ v ∈ ks, PlainKey v) :
+    ChunkYields (fun y s => table ms (k + 2) (blockName (methodKey "Array" chunkPName)) [.ref "Array" b, .ref "Proc" p]
+      { c with blk := some y } s) (fun _ => True) h (chunkRuns (ks.zip ys)).length (runR (chunkRuns (ks.zip ys))) :=
+  chunkYields_of_W (arr_chunk_p_yieldsW (W := fun _ => False) hms id ha hlen hfuel
+    (fun i hi k' c' s hm hs => hkey i hi k' c' s hm (heapUpd_false_iff.1 hs)) hplain)
 
 end SpinelSem
 

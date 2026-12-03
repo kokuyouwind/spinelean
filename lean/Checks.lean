@@ -70,6 +70,7 @@ import SpinelSem.Specs.AllNoneIndex
 import SpinelSem.Specs.EachWithIndexEnum
 import SpinelSem.Specs.ChunkEach
 import SpinelSem.Specs.SliceEach
+import SpinelSem.Specs.ChunkMap
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -1721,3 +1722,44 @@ import SpinelSem.Specs.SliceEach
 #print axioms SpinelSem.Specs.SliceEach.ascRuns_maxLen_spec
 #print axioms SpinelSem.Specs.SliceEach.longest_ascending_spec
 #print axioms SpinelSem.Specs.SliceEach.equalRuns_contents
+#print axioms SpinelSem.Specs.ChunkMap.program_output
+-- 段階63: ブロックを覚える chunk の Enumerator の map（ChunkEachLemmas.lean の ChunkYieldsW・ChunkMapLemmas.lean）
+#print axioms SpinelSem.HeapUpd.refl
+#print axioms SpinelSem.HeapUpd.trans
+#print axioms SpinelSem.HeapUpd.append
+#print axioms SpinelSem.HeapUpd.set
+#print axioms SpinelSem.HeapUpd.arrGet
+#print axioms SpinelSem.HeapUpd.fieldsGet
+#print axioms SpinelSem.HeapUpd.getElem?
+#print axioms SpinelSem.heapUpd_false_iff
+#print axioms SpinelSem.chunkYields_of_W
+#print axioms SpinelSem.arr_chunk_p_yieldsW
+#print axioms SpinelSem.HeapUpd.mono
+#print axioms SpinelSem.chunkYieldsW_fwd
+#print axioms SpinelSem.arr_chunk_y_yieldsW
+#print axioms SpinelSem.enumr_chunk_pack_yieldsW
+#print axioms SpinelSem.builtinEnumTarget_enumrMap
+#print axioms SpinelSem.enumr_map_yieldsW
+#print axioms SpinelSem.heapUpd_alloc_mono
+#print axioms SpinelSem.enumr_chunk_map
+#print axioms SpinelSem.chunkStep_flat
+#print axioms SpinelSem.foldl_chunkStep_flat
+#print axioms SpinelSem.chunkRuns_flatten
+#print axioms SpinelSem.chunkRuns_sum_length
+#print axioms SpinelSem.chunkStep_ne
+#print axioms SpinelSem.chunkRuns_ne_nil
+#print axioms SpinelSem.chunkStep_keys
+#print axioms SpinelSem.chunkRuns_keys_adj
+#print axioms SpinelSem.chunkStep_keyMem
+#print axioms SpinelSem.chunkRuns_key_mem
+#print axioms SpinelSem.Specs.ChunkMap.cmMs_free
+#print axioms SpinelSem.Specs.ChunkMap.cmMs_nodef
+#print axioms SpinelSem.Specs.ChunkMap.pair_blk_step
+#print axioms SpinelSem.Specs.ChunkMap.even_proc_call
+#print axioms SpinelSem.Specs.ChunkMap.even_chunk_map
+#print axioms SpinelSem.Specs.ChunkMap.even_chunk_map_alloc
+#print axioms SpinelSem.Specs.ChunkMap.run_sizes_call
+#print axioms SpinelSem.Specs.ChunkMap.run_sizes_spec
+#print axioms SpinelSem.Specs.ChunkMap.run_keys_call
+#print axioms SpinelSem.Specs.ChunkMap.run_keys_spec
+#print axioms SpinelSem.Specs.ChunkMap.run_pairs_call
