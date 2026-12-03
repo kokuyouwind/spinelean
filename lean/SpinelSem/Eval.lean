@@ -1074,6 +1074,19 @@ def spaceshipL (mode : IntMode) (v : Value) : List Value → Except Error Value
   | [w] => spaceship mode v w
   | vs => .error (.exc "ArgumentError" s!"wrong number of arguments (given {vs.length}, expected 1)")
 
+/-- `evalSend` の残り（段階56）。StopIteration の `result` と、`next` が使う内部のメソッド。ほかは意味論の対象外。
+`evalSend` の `match` に場合を足すと、その展開が重くなるので分けた。 -/
+def evalSendMore : Value → String → List Value → Except Error Value
+  -- StopIteration#result（`next`・`peek` が最後まで回ったときの `each` の値。`raise StopIteration` なら nil）
+  | .exc c m r, f, [] =>
+    if f = "result" ∧ c = "StopIteration" then .ok r
+    -- 値を使う位置の `loop` が使う内部の名前（StopIteration を継承したユーザーのクラスの例外の `result` は nil）
+    else if f = "%result" then .ok r
+    else .error (.outOfModel s!"{c}#{f} with 0 argument(s) is not in the semantics")
+  -- `"iteration reached an end".%stop_iteration(r)` は、`result` が r の StopIteration を起こす（Enumerator#next の内部）
+  | .str m, "%stop_iteration", [r] => .error (.exc "StopIteration" m r)
+  | v, f, vs => .error (.outOfModel s!"{v.className}#{f} with {vs.length} argument(s) is not in the semantics")
+
 /-- レシーバつきの組み込みメソッド（段階2。段階6で Float のものを足した）。これ以外の組（`nil.to_s`、`String#*`、`s[i, n]` など）は
 Ruby では定義されていても意味論の対象外にする（推測で埋めない。docs/decisions/2026-11-30-string.md）。 -/
 def evalSend (mode : IntMode) : Value → String → List Value → Except Error Value
@@ -1162,7 +1175,7 @@ def evalSend (mode : IntMode) : Value → String → List Value → Except Error
   | .exc _ m _, "to_s", [] => .ok (.str m)
   -- 段階49: `format(fmt, ...)`（`harness/ast.rb` が `fmt.%format(...)` に読む。`%` を含む名前は Ruby からは呼べない）
   | .str s, "%format", vs => formatE s vs
-  | v, f, vs => .error (.outOfModel s!"{v.className}#{f} with {vs.length} argument(s) is not in the semantics")
+  | v, f, vs => evalSendMore v f vs
 
 abbrev Env := List (String × Value)
 
@@ -1221,7 +1234,9 @@ def builtinMethodNames : String → List String
   | "String" => ["initialize", "length", "[]", "to_i", "inspect", "to_s", "ord", "empty?", "include?", "reverse", "upcase",
       "downcase", "to_sym", "split", "chars",
       -- 段階49: `format(fmt, ...)` を読んだ形（`%` を含む名前は Ruby では定義できない）
-      "%format"]
+      "%format",
+      -- 段階56: `result` を持つ StopIteration のオブジェクトを作る（Enumerator#next の内部）
+      "%stop_iteration"]
   | _ => []
 
 /-- 組み込みのクラス `c` の値への呼び出し `v.f` が、組み込みのメソッドか（`false` なら開いたクラスに足したメソッドを探す）。 -/
@@ -3008,8 +3023,17 @@ def enumrHasPeek : String := "@%has_peek"
 /-- `next` が回し直すときに止める位置を入れる変数。 -/
 def enumrK : String := "%k"
 
-/-- StopIteration を起こす式。 -/
+/-- StopIteration を起こす式（`result` は nil。段階56 からは Enumerator は `stopIterRE` を使う）。 -/
 def stopIterE : Expr := .raiseC "StopIteration" (.str "iteration reached an end")
+
+/-- 段階56: `each` を最後まで回した値（StopIteration#result）を覚えるインスタンス変数。 -/
+def enumrResult : String := "@%result"
+/-- 段階56: `next` が回し直した `%each_pack` の値を入れる変数。 -/
+def enumrRes : String := "%res"
+
+/-- 段階56: `result` が `r` の StopIteration を起こす式（CRuby の `next` が Fiber の終わりで起こすもの。`result` は `each` の値）。 -/
+def stopIterRE (r : Expr) : Expr :=
+  .send (.str "iteration reached an end") "%stop_iteration" [r]
 
 /-- `next`・`peek` を意味論で扱えるか（扱えなければ意味論の対象外）。レシーバが Enumerator（`with_index` など）ならその Enumerator に聞く。 -/
 def enumrNextOkE : Expr :=
@@ -3021,22 +3045,25 @@ def enumrNextOkE : Expr :=
         .nil))
 
 /-- 次の値（`@%pos` 番目）。`peek` で覚えた値があればそれ。なければ回し直して探し、`@%peek` に覚える。
-最後まで回ったら `@%done` を立てて StopIteration。 -/
+最後まで回ったら `@%done` を立てて StopIteration。段階56: 回し直すブロックは、止めないときは nil を返し（CRuby の Fiber の
+`yield` は nil を返す）、最後まで回った `%each_pack` の値を `@%result` に覚えて StopIteration の `result` にする。
+終わったあとの StopIteration も同じ `result`（CRuby は覚えた例外をもう一度起こす）。 -/
 def enumrFetchE : Expr :=
   .seq (.send .self "%next_ok" [])
-  (.ite (.ivar enumrDone) stopIterE
+  (.ite (.ivar enumrDone) (stopIterRE (.ivar enumrResult))
     (.ite (.ivar enumrHasPeek) (.ivar enumrPeek)
       (.seq (.assign enumrK (.orOp (.ivar enumrPos) (.int 0)))
       (.seq (.assign enumI (.int 0))
       (.seq (.assign enumF (.bool false))
       (.seq (.assign enumR .nil)
-      (.seq (.sendBlock .self "%each_pack" [] [enumX] [enumX, enumY, cmpVar]
+      (.seq (.assign enumrRes (.sendBlock .self "%each_pack" [] [enumX] [enumX, enumY, cmpVar]
               (.ite (.binop .eq (.var enumI) (.var enumrK))
                 (.seq (.assign enumR (.var enumX)) (.seq (.assign enumF (.bool true)) (.brk .nil)))
-                (.assign enumI (.binop .add (.var enumI) (.int 1)))))
+                (.seq (.assign enumI (.binop .add (.var enumI) (.int 1))) .nil))))
         (.ite (.var enumF)
           (.seq (.ivarSet enumrHasPeek (.bool true)) (.ivarSet enumrPeek (.var enumR)))
-          (.seq (.ivarSet enumrDone (.bool true)) stopIterE)))))))))
+          (.seq (.ivarSet enumrDone (.bool true))
+            (.seq (.ivarSet enumrResult (.var enumrRes)) (stopIterRE (.ivar enumrResult))))))))))))
 
 /-- `next`: 次の値を返し、位置を1つ進める。 -/
 def enumrNextE : Expr :=
@@ -3187,13 +3214,17 @@ def builtinEnumMethods (c : String) : Methods :=
   if c = "Hash" then ms.map (fun m => { m with body := m.body.assocEach }) else ms
 
 /-- 段階51: `Kernel#loop`（`harness/ast.rb` がブロックつきの `loop` を内部の名前 `%loop`・`%loop_v` のトップレベルの
-呼び出しに読む）。ブロックを繰り返し呼び、StopIteration で止まる。CRuby の値は StopIteration の `result`（`next` なら `each` の値）
-だが、意味論の例外は値を持たないので、値を使う位置（`%loop_v`）でそう終わったら意味論の対象外、値を使わない位置（`%loop`）なら nil。
+呼び出しに読む）。ブロックを繰り返し呼び、StopIteration で止まる。値を使わない位置（`%loop`）なら nil。
+段階56: 値を使う位置（`%loop_v`）は、CRuby と同じく StopIteration の `result`（`next` なら `each` の値、`raise StopIteration` なら nil）。
 `break v` の値はどちらも v（ブロックの `break` は呼び出しまで抜ける）。 -/
+def loopStopVar : String := "%stop"
+
 def loopM (used : Bool) : MethodDef :=
   { name := if used then "%loop_v" else "%loop", params := [],
-    body := .rescue (.whileLoop (.bool true) (.yield [])) [{ classes := ["StopIteration"], var := none }]
-      [if used then .call "Kernel#%oom:the value of loop ended by StopIteration (StopIteration#result)" [] else .nil] }
+    body := if used then
+        .rescue (.whileLoop (.bool true) (.yield [])) [{ classes := ["StopIteration"], var := some (.var loopStopVar) }]
+          [.send (.var loopStopVar) "%result" []]
+      else .rescue (.whileLoop (.bool true) (.yield [])) [{ classes := ["StopIteration"], var := none }] [.nil] }
 
 /-- 組み込みのクラスの Enumerable の本体の表（段階46）。 -/
 def builtinEnumTable : Methods :=
