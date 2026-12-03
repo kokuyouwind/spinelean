@@ -69,6 +69,7 @@ import SpinelSem.Specs.RangeHashFind
 import SpinelSem.Specs.AllNoneIndex
 import SpinelSem.Specs.EachWithIndexEnum
 import SpinelSem.Specs.ChunkEach
+import SpinelSem.Specs.SliceEach
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -1661,3 +1662,36 @@ import SpinelSem.Specs.ChunkEach
 #print axioms SpinelSem.Specs.ChunkEach.ceMs_nodef
 #print axioms SpinelSem.Specs.ChunkEach.count_blk_step
 #print axioms SpinelSem.Specs.ChunkEach.count_runs_call
+#print axioms SpinelSem.Specs.SliceEach.program_output
+-- 段階61: ブロックを覚える chunk_while・slice_when の Enumerator の each（SliceEachLemmas.lean）
+#print axioms SpinelSem.sliceStep_acc
+#print axioms SpinelSem.foldl_sliceStep_acc
+#print axioms SpinelSem.sliceAcc_take_prefix
+#print axioms SpinelSem.sliceAcc_take_succ
+#print axioms SpinelSem.sliceStep_flat
+#print axioms SpinelSem.foldl_sliceStep_flat
+#print axioms SpinelSem.sliceRuns_flatten
+#print axioms SpinelSem.sliceRuns_sum_length
+#print axioms SpinelSem.sliceStep_ne
+#print axioms SpinelSem.sliceRuns_ne_nil
+#print axioms SpinelSem.sliceRuns_length_le
+#print axioms SpinelSem.builtinEnumTarget_arrSliceP
+#print axioms SpinelSem.slicePName_ne
+#print axioms SpinelSem.slice_cond_run
+#print axioms SpinelSem.lookup_restore_xyc'
+#print axioms SpinelSem.arr_slice_p_yields
+#print axioms SpinelSem.builtinEnumTarget_arrSliceY
+#print axioms SpinelSem.sliceYName_ne
+#print axioms SpinelSem.arr_slice_y_yields
+#print axioms SpinelSem.enumr_slice_each_yields
+#print axioms SpinelSem.builtinEnumTarget_arrSliceE
+#print axioms SpinelSem.arr_slice_enumr
+#print axioms SpinelSem.Specs.SliceEach.program_output
+#print axioms SpinelSem.Specs.SliceEach.seMs_free
+#print axioms SpinelSem.Specs.SliceEach.seMs_nodef
+#print axioms SpinelSem.Specs.SliceEach.count_blk_step
+#print axioms SpinelSem.Specs.SliceEach.count_equal_runs_call
+#print axioms SpinelSem.Specs.SliceEach.size_blk_step
+#print axioms SpinelSem.Specs.SliceEach.sum_take_succ
+#print axioms SpinelSem.Specs.SliceEach.sum_take_le
+#print axioms SpinelSem.Specs.SliceEach.total_slice_size_call

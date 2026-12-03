@@ -89,6 +89,7 @@
 │   ├── SpinelSem/EwiEnumLemmas.lean    # 段階59: ブロックなしの each_with_index（配列・Range）の Enumerator の next・peek の前提（PackSeqR、値は新しい配列 [x, i]）
 │   ├── SpinelSem/FindIndexValLemmas.lean  # 段階59: 値を渡す find_index(obj)（組み込みの Array）の一般の仕様
 │   ├── SpinelSem/ChunkEachLemmas.lean   # 段階60: ブロックを覚える chunk の Enumerator（x.%chunk_e(pr)）の each の一般の仕様（ChunkYields。区切りを順に渡す）
+│   ├── SpinelSem/SliceEachLemmas.lean   # 段階61: ブロックを覚える chunk_while・slice_when の Enumerator の each の一般の仕様（区切り sliceRuns を順に渡す。ChunkYields の形）
 │   ├── SpinelSem/WhileBreakLemmas.lean  # 実証「to_s と to_i の往復」: break で抜ける while の不変条件の補題
 │   ├── SpinelSem/BlockRunLemmas.lean    # 実証「Integer#times の裏づけ」: ブロックの本体がよく振る舞うこと（BlockRunOk）とその範囲（tame）
 │   ├── SpinelSem/SpecSupport.lean   # 段階22: bin/balas が作る全体の出力の定理の補題（program_output_of_run。段階28・30 で文ごとの仕様 TopStep・TopCall・TopCallBlock、段階31 で入れ子の呼び出しの TopArgs・topStep_of_*）
