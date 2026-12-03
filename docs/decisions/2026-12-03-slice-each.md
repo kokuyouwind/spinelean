@@ -27,7 +27,7 @@
 - `arr_slice_enumr inv`: `x.%chunk_while_e(pr)`・`x.%slice_when_e(pr)` がヒープの末尾に組の配列と Enumerator を作る
 
 `chunk` と違い、キーを `==` で比べないので `PlainKey` の前提はいらない（Proc の値の真偽だけを使う）。Proc の値は true / false に限った
-（`nil` やほかの値を返すブロックは、真偽の扱いの補題を足せば広げられる）。
+（`nil` やほかの値を返すブロックは、真偽の扱いの補題を足せば広げられる）。段階67 で広げた（2026-12-03-truthy-proc.md の `_v` 版）。
 
 ### 例（`tests/programs/slice_each.rb`、`Specs/SliceEach.lean`）
 

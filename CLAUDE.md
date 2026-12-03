@@ -89,7 +89,7 @@
 │   ├── SpinelSem/EwiEnumLemmas.lean    # 段階59: ブロックなしの each_with_index（配列・Range）の Enumerator の next・peek の前提（PackSeqR、値は新しい配列 [x, i]）
 │   ├── SpinelSem/FindIndexValLemmas.lean  # 段階59: 値を渡す find_index(obj)（組み込みの Array）の一般の仕様
 │   ├── SpinelSem/ChunkEachLemmas.lean   # 段階60: ブロックを覚える chunk の Enumerator（x.%chunk_e(pr)）の each の一般の仕様（ChunkYields。区切りを順に渡す）
-│   ├── SpinelSem/SliceEachLemmas.lean   # 段階61: ブロックを覚える chunk_while・slice_when の Enumerator の each の一般の仕様（区切り sliceRuns を順に渡す。ChunkYields の形）
+│   ├── SpinelSem/SliceEachLemmas.lean   # 段階61: ブロックを覚える chunk_while・slice_when の Enumerator の each の一般の仕様（区切り sliceRuns を順に渡す。ChunkYields の形。段階67 で Proc の値は真偽だけを使う _v 版）
 │   ├── SpinelSem/SliceRunLemmas.lean    # 段階62: 区切りの中身の性質（区切りの中のとなりどうし AdjAll・元の列の連続した部分・区切りの極大性 sliceRuns_covers・長さの最大 maxLen）
 │   ├── SpinelSem/ChunkMapLemmas.lean    # 段階63: ブロックを覚える chunk の Enumerator の map（ブロックが決まった番地を書き換えてよい ChunkYieldsW・Enumerator の map の一般の仕様 enumr_map_yieldsW・chunk の区切りの中身）
 │   ├── SpinelSem/EnumrSelectLemmas.lean # 段階64: Enumerator の to_a・select・reject の一般の仕様（enumr_select_yieldsW など）と chunk の場合（区切りの配列が新しい番地にある runRF）
