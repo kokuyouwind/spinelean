@@ -73,6 +73,7 @@ import SpinelSem.Specs.SliceEach
 import SpinelSem.Specs.ChunkMap
 import SpinelSem.Specs.ChunkSelect
 import SpinelSem.Specs.SliceMap
+import SpinelSem.Specs.EnumrPartition
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -1858,3 +1859,37 @@ import SpinelSem.Specs.SliceMap
 #print axioms SpinelSem.Specs.SliceMap.repeat_counts_spec
 #print axioms SpinelSem.Specs.SliceMap.ascents_of_call
 #print axioms SpinelSem.Specs.SliceMap.ascents_of_spec
+#print axioms SpinelSem.Specs.EnumrPartition.program_output
+-- 段階66: Enumerator の partition・take_while（PartitionLemmas.lean）
+#print axioms SpinelSem.builtinEnumTarget_enumrPartition
+#print axioms SpinelSem.enumr_partition_yieldsW
+#print axioms SpinelSem.enumr_chunk_packP
+#print axioms SpinelSem.enumr_slice_packP
+#print axioms SpinelSem.enumr_chunk_partition
+#print axioms SpinelSem.enumr_slice_partition
+#print axioms SpinelSem.enumr_slice_partition_sel
+#print axioms SpinelSem.chunkYieldsW_of_packStopsW
+#print axioms SpinelSem.builtinEnumTarget_enumrTakeWhile
+#print axioms SpinelSem.enumr_take_while_stopsW
+#print axioms SpinelSem.arr_packStopsW
+#print axioms SpinelSem.enumr_arr_take_while
+#print axioms SpinelSem.range_packStopsW
+#print axioms SpinelSem.enumr_range_take_while
+#print axioms SpinelSem.Specs.EnumrPartition.pmMs_free
+#print axioms SpinelSem.Specs.EnumrPartition.pmMs_nodef
+#print axioms SpinelSem.Specs.EnumrPartition.blk_step1
+#print axioms SpinelSem.Specs.EnumrPartition.leProc_okP
+#print axioms SpinelSem.Specs.EnumrPartition.pm_slice_enumr
+#print axioms SpinelSem.Specs.EnumrPartition.size_ge2_bodyP
+#print axioms SpinelSem.Specs.EnumrPartition.split_ascents_call
+#print axioms SpinelSem.Specs.EnumrPartition.filter_len_add
+#print axioms SpinelSem.Specs.EnumrPartition.split_ascents_spec
+#print axioms SpinelSem.Specs.EnumrPartition.takeWhile_eq_take
+#print axioms SpinelSem.Specs.EnumrPartition.takeWhile_eq_self
+#print axioms SpinelSem.Specs.EnumrPartition.take_succ_getElem
+#print axioms SpinelSem.Specs.EnumrPartition.tw_step
+#print axioms SpinelSem.Specs.EnumrPartition.tw_end
+#print axioms SpinelSem.Specs.EnumrPartition.gt0_body
+#print axioms SpinelSem.Specs.EnumrPartition.positive_prefix_call
+#print axioms SpinelSem.Specs.EnumrPartition.notMul3_body
+#print axioms SpinelSem.Specs.EnumrPartition.before_multiple_of_3_call
