@@ -63,3 +63,4 @@ tests/programs/enum_ext_sum.rb EnumExtSum
 tests/programs/enum_range_peek.rb EnumRangePeek
 tests/programs/enum_prim_next.rb EnumPrimNext
 tests/programs/arr_find_any.rb ArrFindAny
+tests/programs/enum_with_index.rb EnumWithIndex

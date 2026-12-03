@@ -63,6 +63,7 @@ import SpinelSem.Specs.EnumExtSum
 import SpinelSem.Specs.EnumRangePeek
 import SpinelSem.Specs.EnumPrimNext
 import SpinelSem.Specs.ArrFindAny
+import SpinelSem.Specs.EnumWithIndex
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -1451,3 +1452,47 @@ import SpinelSem.Specs.ArrFindAny
 #print axioms SpinelSem.Specs.ArrFindAny.any_gtv
 #print axioms SpinelSem.Specs.ArrFindAny.first_over_call
 #print axioms SpinelSem.Specs.ArrFindAny.any_over_call
+#print axioms SpinelSem.Specs.EnumWithIndex.program_output
+-- 段階55: ヒープが伸びてよい形の Enumerator の一般の仕様（PackSeqR）と with_index で重ねた Enumerator（WithIndexLemmas.lean）
+#print axioms SpinelSem.nextOkNilD_of
+#print axioms SpinelSem.enum_scan_r
+#print axioms SpinelSem.enum_scan_end_r
+#print axioms SpinelSem.fieldsGet_append_list
+#print axioms SpinelSem.arrGet_append_list
+#print axioms SpinelSem.EnumSt.append
+#print axioms SpinelSem.EnumObj.append
+#print axioms SpinelSem.enum_next_r
+#print axioms SpinelSem.fits_of_n
+#print axioms SpinelSem.enum_next_end_r
+#print axioms SpinelSem.enum_peek_r
+#print axioms SpinelSem.enum_peek_end_r
+#print axioms SpinelSem.arr_packSeqR
+#print axioms SpinelSem.range_packSeqR
+#print axioms SpinelSem.seq_enum_pack_r
+#print axioms SpinelSem.times_packSeqR
+#print axioms SpinelSem.upto_packSeqR
+#print axioms SpinelSem.downto_packSeqR
+#print axioms SpinelSem.char_packSeqR
+#print axioms SpinelSem.builtinEnumTarget_withIndex
+#print axioms SpinelSem.wi_packSeqR
+#print axioms SpinelSem.wi_nextOkNil
+#print axioms SpinelSem.builtinEnumTarget_withIndexNB
+#print axioms SpinelSem.with_index_enumr
+#print axioms SpinelSem.nextOkNilD_mono
+#print axioms SpinelSem.seqR_mono
+#print axioms SpinelSem.arr_enum_srcR
+#print axioms SpinelSem.range_enum_srcR
+#print axioms SpinelSem.times_enum_srcR
+#print axioms SpinelSem.upto_enum_srcR
+#print axioms SpinelSem.downto_enum_srcR
+#print axioms SpinelSem.each_char_enum_srcR
+#print axioms SpinelSem.wi_enum_src
+#print axioms SpinelSem.Specs.EnumWithIndex.ewMs_free
+#print axioms SpinelSem.Specs.EnumWithIndex.ewMs_loop
+#print axioms SpinelSem.Specs.EnumWithIndex.ewMs_wi
+#print axioms SpinelSem.Specs.EnumWithIndex.ewMs_wi2
+#print axioms SpinelSem.Specs.EnumWithIndex.wpart_succ
+#print axioms SpinelSem.Specs.EnumWithIndex.fieldsGet_of_getElem?
+#print axioms SpinelSem.Specs.EnumWithIndex.arrGet_of_getElem?
+#print axioms SpinelSem.Specs.EnumWithIndex.restoreVars_one_lookup
+#print axioms SpinelSem.Specs.EnumWithIndex.weighted_sum_call
