@@ -82,6 +82,8 @@ import SpinelSem.Specs.RangeHashWhile
 import SpinelSem.Specs.ChunkKeyWhile
 import SpinelSem.Specs.ChunkReserved
 import SpinelSem.ChunkReservedLemmas
+import SpinelSem.Specs.ChunkKeyIndex
+import SpinelSem.ChunkKeyIndexLemmas
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -2035,3 +2037,23 @@ import SpinelSem.ChunkReservedLemmas
 #print axioms SpinelSem.enumr_chunk_map_errK
 #print axioms SpinelSem.Specs.ChunkReserved.neg_proc_call
 #print axioms SpinelSem.Specs.ChunkReserved.run_sizes_err
+#print axioms SpinelSem.Specs.ChunkKeyIndex.program_output
+#print axioms SpinelSem.builtinEnumTarget_enumrEachWithIndex
+#print axioms SpinelSem.enumr_each_with_index_yields
+#print axioms SpinelSem.length_le_flatten_of_ne_nil
+#print axioms SpinelSem.chunkRunsK_length_le
+#print axioms SpinelSem.enumr_chunk_each_with_indexK
+#print axioms SpinelSem.enumr_chunk_filter_mapK
+#print axioms SpinelSem.enumr_to_a_errW
+#print axioms SpinelSem.enumr_select_errW
+#print axioms SpinelSem.enumr_filter_map_errW
+#print axioms SpinelSem.enumr_partition_errW
+#print axioms SpinelSem.enumr_chunk_pack_errKF
+#print axioms SpinelSem.enumr_chunk_to_a_errK
+#print axioms SpinelSem.enumr_chunk_select_errK
+#print axioms SpinelSem.enumr_chunk_filter_map_errK
+#print axioms SpinelSem.enumr_chunk_partition_errK
+#print axioms SpinelSem.Specs.ChunkKeyIndex.ckiMs_free
+#print axioms SpinelSem.Specs.ChunkKeyIndex.ckiMs_nodef
+#print axioms SpinelSem.Specs.ChunkKeyIndex.neg_proc_call
+#print axioms SpinelSem.Specs.ChunkKeyIndex.runs_of_err

@@ -81,3 +81,4 @@ tests/programs/chunk_keys.rb ChunkKeys
 tests/programs/range_hash_while.rb RangeHashWhile
 tests/programs/chunk_key_while.rb ChunkKeyWhile
 tests/programs/chunk_reserved.rb ChunkReserved
+tests/programs/chunk_key_index.rb ChunkKeyIndex
