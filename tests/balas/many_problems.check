@@ -8,9 +8,9 @@ balas: tests/balas/many_problems.rb は BalasRuby の外です（5 か所）
   20 行目: 左辺に変数でないもの（`xs[i]`・`obj.x`・`(a, b)`）を書く多重代入はまだありません
       20 |   xs[0], xs[1] = xs[1], xs[0]
          → 一時変数を使って1つずつ代入してください（`t = xs[i]`、`xs[i] = xs[j]`、`xs[j] = t`）
-  26 行目: 組み込みメソッド `unshift` は BalasRuby にありません
-      26 | puts xs.unshift(1).size
-         → 先頭に足すのはまだありません。新しい配列を作って `push` で書けます
+  26 行目: 組み込みメソッド `rotate` は BalasRuby にありません
+      26 | puts xs.rotate.size
+         → レシーバつきで書ける組み込みメソッドは length・[]・to_s・to_i・size・[]=・push・pop・shift・unshift・prepend・insert・to_f・floor・ceil・round・call・include?・member?・cover?・===・first・last・truncate・empty?・key?・has_key?・fetch・delete・keys・values・sum・count・min・max・sort・inspect・<<・join・reverse・even?・odd?・zero?・abs・chr・ord・upcase・downcase・split・chars・to_sym・message・<=> と、Array・Range・Hash の Enumerable のメソッド to_a・entries・collect・find_all・filter_map・partition・take_while・drop_while・find・detect・find_index・take・any?・all?・none?・min_by・max_by・sort_by・group_by・tally・uniq・to_h・each_cons・flat_map・collect_concat・reverse_each・zip・minmax・minmax_by・index です（クラスによって違います）
   28 行目: Kernel のメソッド `rand` は BalasRuby にありません（出力は `puts`・`p`・`print`・`printf`）
       28 | [1, 2].each_with_object([]) { |x, acc| rand(x) }
          → 乱数はまだありません（出力が決まらないので定理にできません）

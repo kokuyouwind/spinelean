@@ -35,7 +35,7 @@ balas: tests/balas/many_problems.rb は BalasRuby の外です（6 か所）
 
 細かい対応は「Ruby の文法と Lean での意味」の対応表（Artifact）と `docs/decisions/` を見る。
 
-- **値**: Integer（CRuby は多倍長、Spinel は int64）、Float、String（ASCII）、Symbol（`:name` の形。段階38）、`true` / `false` / `nil`、Array、Hash（キーは Integer・String・Symbol・nil・true・false。nil・true・false は段階78）、Range（`a..b`・`a...b`）
+- **値**: Integer（CRuby は多倍長、Spinel は int64）、Float、String（ASCII）、Symbol（`:name` の形。段階38）、`true` / `false` / `nil`、Array、Hash（キーは Integer・String・Symbol・nil・true・false・Float。nil・true・false は段階78、Float は段階79 で NaN と -0.0 を除く）、Range（`a..b`・`a...b`）
 - **式と文**: ローカル変数、トップレベルの定数（`LIMIT = 10` を1回だけ代入し、メソッドの中からも読める。段階38）、
   多重代入（`a, b = b, a + b`・`a, b = xs`。左辺はローカル変数・インスタンス変数・クラス変数で、値を使わない位置だけ。段階38）、
   複合代入（`+=` など、`||=`）、`if` / `unless` / `elsif` / 三項演算子 / 修飾子の `if`・`unless`、`case/when`（値と範囲）、
@@ -50,7 +50,7 @@ balas: tests/balas/many_problems.rb は BalasRuby の外です（6 か所）
   `next` / `break`、`proc` / `lambda` / `Proc.new` と `call`、`&` で Proc を渡す
 - **組み込みメソッド（レシーバつき）**: クラスによって使えるものが違う。使えない組み合わせは `check` が「意味論の対象外」と知らせ、
   書き換えの案があれば出す
-  - Array: `length`・`size`・`[]`・`[]=`・`push`・`<<`・`pop`・`first`・`last`・`empty?`・`include?`・`reverse`・`join`・`sum`・`count`・`min`・`max`・`sort`・`to_s`・`inspect`
+  - Array: `length`・`size`・`[]`・`[]=`・`push`・`<<`・`pop`・`first`・`last`・`empty?`・`include?`・`reverse`・`join`・`sum`・`count`・`min`・`max`・`sort`・`to_s`・`inspect`、`shift`（段階78）・`unshift`・`prepend`・`insert`（段階79）
   - Hash: `[]`・`[]=`・`fetch`・`key?`・`has_key?`・`include?`・`member?`・`delete`・`keys`・`values`・`empty?`・`length`・`size`・`count`・`to_s`・`inspect`
   - String: `length`・`[]`・`to_i`・`to_s`・`inspect`・`reverse`・`upcase`・`downcase`・`split`（引数なしか区切りの String 1つ）・`chars`・`empty?`・`include?`・`ord`、
     `+`・`*`・`==`・`!=`（大小の比較・`<<` はまだない）
@@ -153,7 +153,8 @@ Spinel では nil のままなので、ローカル変数で受けるとよい�
 - 段階49 で `format`・`sprintf`・`printf`・`String#%`・`print` が入った。まだないのは、`%e`・`%g`・`%c`・`%p`・`#` フラグ・`*` の幅・`%<name>d`・`%{name}`・`1$`、
   負の数を符号のフラグなしで `%x`・`%o`・`%b` に出す形（CRuby は `..f01` のように出す）、`%d` に文字列を渡す形、`%f` の無限大・NaN、
   左辺が文字列のリテラルでない `s % [a, b]`（配列を渡す形。値を1つ渡す `s % x` は読む）、引数なしの `print`、`Integer#to_s(base)`
-- Array の `unshift`（`index`・`delete`・`uniq`・`-` は段階77、`shift` は段階78 で入った）、String の `<<`（書き換え）・大小の比較・正規表現
+- Array の `rotate` など（`index`・`delete`・`uniq`・`-` は段階77、`shift` は段階78、`unshift`・`prepend`・`insert` は段階79 で入った）、
+  NaN と -0.0 を Hash のキー・`uniq`・`-` の要素にする形（段階79）、String の `<<`（書き換え）・大小の比較・正規表現
 
 ファイルの中で定義していないメソッドをレシーバなしで呼ぶ形（`rand`・`gets`・定義していない `foo`）は読まない（段階33。`format`・`print` などは段階49 から読む）。
 意味論ではこれを NoMethodError にしていたが、CRuby では Kernel のメソッドが動いたり NameError になったりして食い違うため。

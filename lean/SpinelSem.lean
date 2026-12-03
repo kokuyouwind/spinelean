@@ -70,4 +70,5 @@ import SpinelSem.ChunkErrMoreLemmas
 import SpinelSem.HashEqLemmas
 import SpinelSem.ArrayIndexLemmas
 import SpinelSem.ShiftUniqLemmas
+import SpinelSem.UnshiftInsertLemmas
 import SpinelSem.TakeWhileErrLemmas
