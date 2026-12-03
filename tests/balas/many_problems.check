@@ -1,18 +1,18 @@
 balas: tests/balas/many_problems.rb は BalasRuby の外です（5 か所）
-  4 行目: `A::B` の形の定数（`Float::INFINITY` など）は、モジュール `M` の本体で代入した定数の `M::K` だけ書けます
-       4 | LIMIT = Float::INFINITY
+  5 行目: `A::B` の形の定数（`Float::INFINITY` など）は、モジュール `M` の本体で代入した定数の `M::K` だけ書けます
+       5 | LIMIT = Float::INFINITY
          → トップレベルに `LIMIT = 10` のように代入した定数か、モジュールの本体で代入した定数を使ってください
-  17 行目: `*` を使う多重代入（`a, *rest = xs`）はまだありません
-      17 |   first, *rest = [a, b]
+  18 行目: `*` を使う多重代入（`a, *rest = xs`）はまだありません
+      18 |   first, *rest = [a, b]
          → `xs[0]` のような添字で1つずつ取り出してください
-  19 行目: 左辺に変数でないもの（`xs[i]`・`obj.x`・`(a, b)`）を書く多重代入はまだありません
-      19 |   xs[0], xs[1] = xs[1], xs[0]
+  20 行目: 左辺に変数でないもの（`xs[i]`・`obj.x`・`(a, b)`）を書く多重代入はまだありません
+      20 |   xs[0], xs[1] = xs[1], xs[0]
          → 一時変数を使って1つずつ代入してください（`t = xs[i]`、`xs[i] = xs[j]`、`xs[j] = t`）
-  25 行目: 組み込みメソッド `shift` は BalasRuby にありません
-      25 | puts xs.shift.even?
-         → 先頭から取り出すのはまだありません。添字を進める変数と `xs[i]` で書けます
-  27 行目: Kernel のメソッド `rand` は BalasRuby にありません（出力は `puts`・`p`・`print`・`printf`）
-      27 | [1, 2].each_with_object([]) { |x, acc| rand(x) }
+  26 行目: 組み込みメソッド `unshift` は BalasRuby にありません
+      26 | puts xs.unshift(1).size
+         → 先頭に足すのはまだありません。新しい配列を作って `push` で書けます
+  28 行目: Kernel のメソッド `rand` は BalasRuby にありません（出力は `puts`・`p`・`print`・`printf`）
+      28 | [1, 2].each_with_object([]) { |x, acc| rand(x) }
          → 乱数はまだありません（出力が決まらないので定理にできません）
   BalasRuby で書けるものと書き換え方は docs/balas-getting-started.md（入門）と「Ruby の文法と Lean での意味」の対応表を見てください
 exit=1

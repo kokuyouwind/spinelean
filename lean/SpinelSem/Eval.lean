@@ -1893,6 +1893,15 @@ def arraySendO (mode : IntMode) (a : Nat) (f : String) (vs : List Value) (st : S
       | .ok (ys, some r) => (.ok r, st.setHeap a (.arr ys))
       | .ok (_, none) => (.ok .nil, st)
       | .error e => (.error e, st)
+    -- 段階78: `shift`（`rb_ary_shift`）: 先頭の要素を取り除いて返す。空なら配列を変えずに nil
+    | "shift", [] =>
+      match xs with
+      | v :: ys => (.ok v, st.setHeap a (.arr ys))
+      | [] => (.ok .nil, st)
+    -- 段階78: `shift(n)`（`rb_ary_shift_m`）: 先頭の n 個を新しい配列にして返し、残りをその番地に書く。負なら ArgumentError
+    | "shift", [.int n] =>
+      if n < 0 then (.error (.exc "ArgumentError" "negative array size"), st)
+      else allocO "Array" (.arr (xs.take n.toNat)) (st.setHeap a (.arr (xs.drop n.toNat)))
     | "pop", [] =>
       match xs.getLast? with
       | some v => (.ok v, st.setHeap a (.arr xs.dropLast))
@@ -1908,15 +1917,18 @@ def arraySendO (mode : IntMode) (a : Nat) (f : String) (vs : List Value) (st : S
 
 /-! ## Hash（段階17。docs/decisions/2026-12-01-hash.md）
 
-キーは Integer と String だけを扱う（`hashKeyOk`）。どちらも Ruby の `eql?` と `hash` が値で決まるので、キーの比較は値の等しさでよい。
+キーは Integer と String だけを扱う（`hashKeyOk`。のちに Symbol・nil・true・false を足した）。どれも Ruby の `eql?` と `hash` が値で決まるので、キーの比較は値の等しさでよい。
 組は挿入した順に並べ、すでにあるキーへの代入は位置を変えない（Ruby の Hash と同じ）。 -/
 
-/-- 意味論が扱う Hash のキー: Integer と String（段階38 から Symbol も）。 -/
+/-- 意味論が扱う Hash のキー: Integer と String（段階38 から Symbol、段階78 から nil・true・false も）。 -/
 def hashKeyOk : Value → Bool
   | .int _ => true
   | .str _ => true
   -- 段階38
   | .sym _ => true
+  -- 段階78: nil・true・false（`eql?` と `hash` が値で決まる。CRuby では特別な定数で、同一性で比べても値で比べても同じ）
+  | .nil => true
+  | .bool _ => true
   | _ => false
 
 /-- `h[k] = v` の後の組: キーがあれば値だけを置き換え（位置は変えない）、なければ末尾に足す。 -/
