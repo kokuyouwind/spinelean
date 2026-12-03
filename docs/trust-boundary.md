@@ -158,6 +158,10 @@
 | **`arr_find_call` / `arr_any_call`**（と `filter_ne_of_lookup_none`・`restore_set_of_none`） | 段階54（ArrFindLemmas.lean）。組み込みの Array の `find`・`any?`（ブロックつき）の一般の仕様: ブロックが状態を変えずに要素 `x` について `q x` を返すなら、`find` は `q x` が真になる最初の要素（なければ nil）、`any?` はそういう要素があるかを返し、状態を変えない |
 | **`Specs.EnumPrimNext.char_count_call` / `down_sum_call`** | 段階54（enum_prim_next.rb）。`s.each_char` の Enumerator を `next` で最後まで回して数える `char_count` は文字の数を、`hi.downto(lo)` の Enumerator を `next` で回して足す `down_sum` は `hi, hi-1, ..., lo` の和を返し、出力を変えない（前提: 回数が繰り返しの上限より小さい、Spinel モードでは Integer に収まる、`down_sum` は途中の和が整数のモードに収まる） |
 | **`Specs.ArrFindAny.first_over_call` / `any_over_call`** | 段階54（arr_find_any.rb）。`xs.find { |x| x > t }`・`xs.any? { |x| x > t }` は、どんな Integer の配列でも、`t` より大きい最初の要素（なければ nil）・そういう要素があるか、を返し、状態を変えない（前提: 要素の数が繰り返しの上限より小さい） |
+| **`enum_next_r` / `enum_next_end_r` / `enum_peek_r` / `enum_peek_end_r`**（と `enum_scan_r`・`enum_scan_end_r`・`nextOkNilD_of`・`nextOkNilD_mono`） | 段階55（WithIndexLemmas.lean）。ヒープが伸びてよい形の外部イテレータの一般の仕様: `%each_pack` が `i` 番目にそのときのヒープで `R i` を満たす値を渡し、ブロックと `%each_pack` がヒープの末尾に足すだけで、ブロックの `break` が `%each_pack` の外へ抜けるなら（`PackSeqR`）、`next`・`peek` は回し直したあとのヒープ `st.heap ++ t` で `R i` を満たす値を返すか StopIteration。ヒープは末尾に足したうえで Enumerator の番地だけを書き換える。段階53 の `PackSeq` より強い前提で、段階53 の定理は変えずに残した |
+| **`arr_packSeqR` / `range_packSeqR` / `seq_enum_pack_r` / `times_packSeqR` / `upto_packSeqR` / `downto_packSeqR` / `char_packSeqR`**（と `*_enum_srcR`・`seqR_mono`） | 段階55（WithIndexLemmas.lean）。配列・Range・Integer・String の Enumerator が `PackSeqR`（値は `ys[i]`）を満たす（段階52〜54 の `%each_pack` の補題を、ブロックがヒープを伸ばしてよい形で示し直したもの） |
+| **`wi_packSeqR` / `wi_nextOkNil` / `wi_enum_src` / `with_index_enumr`** | 段階55（WithIndexLemmas.lean）。`e.with_index(off)` の Enumerator は、元の Enumerator が `PackSeqR`（深さ `d`）と `NextOkNilD` を満たせば、深さ `d + 2` で両方を満たす（`i` 番目の値はヒープの新しい番地の配列 `[x, off + i]`）。ブロックなしの `e.with_index(off)` は位置 0 の Enumerator を作る |
+| **`Specs.EnumWithIndex.weighted_sum_call`** | 段階55（enum_with_index.rb）。`xs.each.with_index(1)` の Enumerator を `next` で最後まで回して `pair[0] * pair[1]` を足す `weighted_sum` は、どんな Integer の配列でも `xs[0]*1 + xs[1]*2 + ...` を返し、出力を変えない（前提: 要素の数が繰り返しの上限より小さい、Spinel モードでは添字が Integer に収まる、途中の積と和が整数のモードに収まる） |
 | **`Specs.EnumeratorChunk.program_output`** | Enumerator（`each_with_index.map`・`map.with_index`・`each_slice(2).map`・`select.with_index`・`times.map`・`upto(m).with_index`・`each_char.with_index`・Hash の `each.with_index`）・`chunk`・`chunk_while`・`each_cons`・Integer と Float の混ざった配列の `min`・`max`・`sort`（段階50、enumerator_chunk.rb）。全体の出力（両モード。`decide +kernel`） |
 | **`Specs.EnumeratorNext.program_output`** | Enumerator の外部イテレータ（`next`・`peek`・`rewind`）と `loop`（段階51、enumerator_next.rb）: `peek` と `next` で2つの配列をマージするメソッド、`each.with_index(1)` の `next` と `rewind`、`times`・`each_char` の Enumerator を `loop` で回す形、`break v` で値を返す `loop` とブロックの中の変数が回るたびに新しくなること、最後の `next` の StopIteration。全体の出力（両モード。`decide +kernel`） |
 | **`Specs.DataVec.norm1_found` / `reader_x` / `reader_y` / `norm1_call` / `new_call` / `add_call` / `program_output`** | Data と module の include（段階42、data_vec.rb）。include したモジュールのメソッド `norm1` は Vec2 のメソッド表でモジュールの本体そのものとして見つかり、|x| + |y| を返す（Spinel モードでは int64 に収まる）。`Vec2.new(x, y)` はフィールド `@x`・`@y` の新しいオブジェクト、`add` はメンバーごとの和の新しい Vec2 を返す。全体の出力（両モード。`decide +kernel`） |
@@ -519,6 +523,10 @@ CRuby の array.c・enumerator.c の手順の読みと差分テスト（`next` �
 **`loop { ... }` を `%loop`（値を使わない位置）・`%loop_v`（値を使う位置）のブロックつきの呼び出しに読むのは `harness/ast.rb` の読み替え**で、
 信頼する基盤に入る（意味論の例外は StopIteration#result を持たないので、値を使う位置の `loop` が StopIteration で終わると意味論の対象外）。
 振る舞いが変わるのは、`next`・`peek`・`rewind` と `loop` を使うプログラムだけ（それまでは `harness/ast.rb` が読まなかった）。
+
+段階55（2026-12-03、`docs/decisions/2026-12-03-enumerator-with-index.md`）で、ヒープが伸びてよい形の `next`・`peek` の一般の仕様
+（`PackSeqR`）と、`with_index` で重ねた Enumerator がその前提を満たすこと（`WithIndexLemmas.lean`）を証明した。意味論・`harness/ast.rb`・凍結した主張は
+変えていない。どれも**意味論の定義についての証明**で、信頼する基盤は増えも減りもしていない。
 
 段階54（2026-12-03、`docs/decisions/2026-12-03-enumerator-int-str.md`）で、Integer・String の Enumerator（`times`・`upto`・`downto`・`each_char`）が
 段階53 の一般の仕様の前提を満たすこと（`EnumPrimLemmas.lean`）と、組み込みの Array の `find`・`any?` の一般の仕様（`ArrFindLemmas.lean`）を証明した。
