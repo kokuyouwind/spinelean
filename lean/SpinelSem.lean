@@ -51,3 +51,4 @@ import SpinelSem.ArrFindLemmas
 import SpinelSem.WithIndexLemmas
 import SpinelSem.EwiEnumLemmas
 import SpinelSem.FindIndexValLemmas
+import SpinelSem.ChunkEachLemmas
