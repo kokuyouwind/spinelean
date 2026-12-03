@@ -61,3 +61,4 @@ import SpinelSem.PartitionLemmas
 import SpinelSem.DropWhileLemmas
 import SpinelSem.ChunkTakeWhileLemmas
 import SpinelSem.ChunkKeyLemmas
+import SpinelSem.RangeHashWhileLemmas

@@ -78,6 +78,7 @@ import SpinelSem.Specs.TruthyProc
 import SpinelSem.Specs.DropWhile
 import SpinelSem.Specs.ChunkTakeWhile
 import SpinelSem.Specs.ChunkKeys
+import SpinelSem.Specs.RangeHashWhile
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -1984,3 +1985,18 @@ import SpinelSem.Specs.ChunkKeys
 #print axioms SpinelSem.Specs.ChunkKeys.parity_keys_spec
 #print axioms SpinelSem.Specs.ChunkKeys.alone_sizes_call
 #print axioms SpinelSem.Specs.ChunkKeys.alone_sizes_spec
+#print axioms SpinelSem.Specs.RangeHashWhile.program_output
+-- 段階71: 組み込みの Range・Hash の take_while・drop_while と Range の find_index(obj)
+#print axioms SpinelSem.range_take_while_call
+#print axioms SpinelSem.range_drop_while_call
+#print axioms SpinelSem.range_find_index_val_call
+#print axioms SpinelSem.range_find_index_int_call
+#print axioms SpinelSem.hash_take_while_call
+#print axioms SpinelSem.hash_drop_while_call
+#print axioms SpinelSem.Specs.RangeHashWhile.rangeVals_takeWhile_lt
+#print axioms SpinelSem.Specs.RangeHashWhile.rangeVals_dropWhile_lt
+#print axioms SpinelSem.Specs.RangeHashWhile.below_prefix_r_call
+#print axioms SpinelSem.Specs.RangeHashWhile.from_r_call
+#print axioms SpinelSem.Specs.RangeHashWhile.val_over_prefix_call
+#print axioms SpinelSem.Specs.RangeHashWhile.after_val_over_call
+#print axioms SpinelSem.Specs.RangeHashWhile.index_of_r_call
