@@ -74,6 +74,7 @@ import SpinelSem.Specs.ChunkMap
 import SpinelSem.Specs.ChunkSelect
 import SpinelSem.Specs.SliceMap
 import SpinelSem.Specs.EnumrPartition
+import SpinelSem.Specs.TruthyProc
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -1893,3 +1894,24 @@ import SpinelSem.Specs.EnumrPartition
 #print axioms SpinelSem.Specs.EnumrPartition.positive_prefix_call
 #print axioms SpinelSem.Specs.EnumrPartition.notMul3_body
 #print axioms SpinelSem.Specs.EnumrPartition.before_multiple_of_3_call
+#print axioms SpinelSem.Specs.TruthyProc.program_output
+
+-- 段階67: 真偽値以外を返す Proc（chunk_while・slice_when の補題の _v 版と truthy_proc.rb の仕様）
+#print axioms SpinelSem.slice_cond_run_v
+#print axioms SpinelSem.arr_slice_p_yieldsF_v
+#print axioms SpinelSem.arr_slice_p_yields_v
+#print axioms SpinelSem.arr_slice_y_yields_v
+#print axioms SpinelSem.enumr_slice_each_yields_v
+#print axioms SpinelSem.arr_slice_y_yieldsF_v
+#print axioms SpinelSem.enumr_slice_pack_yieldsF_v
+#print axioms SpinelSem.enumr_slice_packF_v
+#print axioms SpinelSem.enumr_slice_map_v
+#print axioms SpinelSem.enumr_slice_to_a_v
+#print axioms SpinelSem.enumr_slice_select_v
+#print axioms SpinelSem.enumr_slice_reject_v
+#print axioms SpinelSem.enumr_slice_filter_map_v
+#print axioms SpinelSem.enumr_slice_packP_v
+#print axioms SpinelSem.enumr_slice_partition_v
+#print axioms SpinelSem.enumr_slice_partition_sel_v
+#print axioms SpinelSem.Specs.TruthyProc.count_same_runs_call
+#print axioms SpinelSem.Specs.TruthyProc.count_desc_cuts_call

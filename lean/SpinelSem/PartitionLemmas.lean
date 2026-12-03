@@ -197,8 +197,35 @@ theorem enumr_chunk_packP {ms : Methods} {k a w b p : Nat} {fs : List (String ×
     (fun i hi k' c' s hm hu => hkey i hi k' c' s hm (hmono hu)) hplain
   simpa [Nat.add_assoc] using this
 
+/-- `enumr_slice_packP` の、Proc が真偽値以外も返してよい形（段階67）: 呼び出しの値 `v` は何でもよく、その真偽（`v.truthy`）が `g a x` であればよい。 -/
+theorem enumr_slice_packP_v (inv : Bool) {ms : Methods} {k a w b p : Nat} {fs : List (String × Value)} {c : Ctx} {h : Heap}
+    {ys : List Value} {g : Value → Value → Bool}
+    (hms0 : NoDef ms "Enumerator#%each_pack&") (hms1 : NoDef ms (blockName (methodKey "Array" (sliceYName inv))))
+    (hms2 : NoDef ms (blockName (methodKey "Array" (slicePName inv))))
+    (hf : fieldsGet h a = some fs) (hrecv : Env.lookup fs enumrRecv = .ref "Array" w)
+    (hmeth : Env.lookup fs enumrMeth = .sym (sliceYName inv))
+    (hw : arrGet h w = some [.ref "Array" b, .ref "Proc" p])
+    (ha : arrGet h b = some ys) (hfuel : ys.length < c.fuel)
+    (hcall : ∀ a, a ∈ ys → ∀ x, x ∈ ys → ∀ k' (c' : Ctx) (s : St), c'.mode = c.mode →
+      HeapUpd (fun j => h.length ≤ j) h s.heap →
+      ∃ v, table ms (k' + 1) procCallName [.ref "Proc" p, a, x] c' s = (.ok v, s) ∧ v.truthy = g a x) :
+    ChunkYieldsW (PartW h) (fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack")
+      [.ref "Enumerator" a] { c with blk := some y } s) (fun _ => True) (h ++ [.arr [], .arr []])
+      (sliceRuns (sliceCut inv g) ys).length (sliceRF (h.length + 2) (sliceRuns (sliceCut inv g) ys)) := by
+  have hal : a < h.length := fieldsGet_lt hf
+  have hwl : w < h.length := arrGet_lt hw
+  have hbl : b < h.length := arrGet_lt ha
+  have hmono : ∀ {H}, HeapUpd (PartW h) (h ++ [.arr [], .arr []]) H → HeapUpd (fun j => h.length ≤ j) h H :=
+    fun hu => HeapUpd.mono (fun j (hj : PartW h j) => by rcases hj with hj | hj <;> omega) ((HeapUpd.append _ _ _).trans hu)
+  have := enumr_slice_pack_yieldsF_v inv (W := PartW h) (k := k) (c := c) hms0 hms1 hms2
+    (by simp [PartW]; omega) (by simp [PartW]; omega) (by simp [PartW]; omega)
+    (fieldsGet_append_list hf [HeapObj.arr [], HeapObj.arr []]) hrecv hmeth (arrGet_append_list hw _)
+    (arrGet_append_list ha _) hfuel
+    (fun a ha x hx k' c' s hm hu => hcall a ha x hx k' c' s hm (hmono hu))
+  simpa [Nat.add_assoc] using this
+
 /-- `chunk_while`・`slice_when` の Enumerator の `%each_pack` は、`partition` の2つの結果の配列を書き換えてよい形で、新しい番地
-（`h.length + 2` 以降）にある区切りの配列を順に渡す。 -/
+（`h.length + 2` 以降）にある区切りの配列を順に渡す。 段階67 で `enumr_slice_packP_v` の系にした（主張は変えていない）。 -/
 theorem enumr_slice_packP (inv : Bool) {ms : Methods} {k a w b p : Nat} {fs : List (String × Value)} {c : Ctx} {h : Heap}
     {ys : List Value} {g : Value → Value → Bool}
     (hms0 : NoDef ms "Enumerator#%each_pack&") (hms1 : NoDef ms (blockName (methodKey "Array" (sliceYName inv))))
@@ -212,18 +239,8 @@ theorem enumr_slice_packP (inv : Bool) {ms : Methods} {k a w b p : Nat} {fs : Li
       table ms (k' + 1) procCallName [.ref "Proc" p, a, x] c' s = (.ok (.bool (g a x)), s)) :
     ChunkYieldsW (PartW h) (fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack")
       [.ref "Enumerator" a] { c with blk := some y } s) (fun _ => True) (h ++ [.arr [], .arr []])
-      (sliceRuns (sliceCut inv g) ys).length (sliceRF (h.length + 2) (sliceRuns (sliceCut inv g) ys)) := by
-  have hal : a < h.length := fieldsGet_lt hf
-  have hwl : w < h.length := arrGet_lt hw
-  have hbl : b < h.length := arrGet_lt ha
-  have hmono : ∀ {H}, HeapUpd (PartW h) (h ++ [.arr [], .arr []]) H → HeapUpd (fun j => h.length ≤ j) h H :=
-    fun hu => HeapUpd.mono (fun j (hj : PartW h j) => by rcases hj with hj | hj <;> omega) ((HeapUpd.append _ _ _).trans hu)
-  have := enumr_slice_pack_yieldsF inv (W := PartW h) (k := k) (c := c) hms0 hms1 hms2
-    (by simp [PartW]; omega) (by simp [PartW]; omega) (by simp [PartW]; omega)
-    (fieldsGet_append_list hf [HeapObj.arr [], HeapObj.arr []]) hrecv hmeth (arrGet_append_list hw _)
-    (arrGet_append_list ha _) hfuel
-    (fun a ha x hx k' c' s hm hu => hcall a ha x hx k' c' s hm (hmono hu))
-  simpa [Nat.add_assoc] using this
+      (sliceRuns (sliceCut inv g) ys).length (sliceRF (h.length + 2) (sliceRuns (sliceCut inv g) ys)) :=
+  enumr_slice_packP_v (inv := inv) (ms := ms) (k := k) (a := a) (w := w) (b := b) (p := p) (fs := fs) (c := c) (h := h) (ys := ys) (g := g) (hms0 := hms0) (hms1 := hms1) (hms2 := hms2) (hf := hf) (hrecv := hrecv) (hmeth := hmeth) (hw := hw) (ha := ha) (hfuel := hfuel) (hcall := fun a ha x hx k' c' s hm hs => ⟨_, hcall a ha x hx k' c' s hm hs, by cases g a x <;> rfl⟩)
 
 /-- **`chunk` の Enumerator の `partition`**: 区切り `[キー, 要素の配列]` を順にブロックに渡し、ブロックの値が truthy な区切りと
 そうでない区切りに分けた2つの配列の組を返す。 -/
@@ -258,8 +275,41 @@ theorem enumr_chunk_partition {ms : Methods} {k a w b p : Nat} {fs : List (Strin
   enumr_partition_yieldsW hms (enumr_chunk_packP (k := k) hms0 hms1 hms2 hf hrecv hmeth hw ha hlen hfuel hkey hplain)
     Y st J hst hJe hJh hJq hJ0 hY
 
+/-- `enumr_slice_partition` の、Proc が真偽値以外も返してよい形（段階67）: 呼び出しの値 `v` は何でもよく、その真偽（`v.truthy`）が `g a x` であればよい。 -/
+theorem enumr_slice_partition_v (inv : Bool) {ms : Methods} {k a w b p : Nat} {fs : List (String × Value)} {c : Ctx} {h : Heap}
+    {ys : List Value} {g : Value → Value → Bool}
+    (hms : NoDef ms "Enumerator#partition&")
+    (hms0 : NoDef ms "Enumerator#%each_pack&") (hms1 : NoDef ms (blockName (methodKey "Array" (sliceYName inv))))
+    (hms2 : NoDef ms (blockName (methodKey "Array" (slicePName inv))))
+    (hf : fieldsGet h a = some fs) (hrecv : Env.lookup fs enumrRecv = .ref "Array" w)
+    (hmeth : Env.lookup fs enumrMeth = .sym (sliceYName inv))
+    (hw : arrGet h w = some [.ref "Array" b, .ref "Proc" p])
+    (ha : arrGet h b = some ys) (hfuel : ys.length < c.fuel)
+    (hcall : ∀ a, a ∈ ys → ∀ x, x ∈ ys → ∀ k' (c' : Ctx) (s : St), c'.mode = c.mode →
+      HeapUpd (fun j => h.length ≤ j) h s.heap →
+      ∃ v, table ms (k' + 1) procCallName [.ref "Proc" p, a, x] c' s = (.ok v, s) ∧ v.truthy = g a x)
+    (Y : Blk) (st : St) (J : Nat → List Value → List Value → St → Prop) (hst : st.heap = h)
+    (hJe : ∀ i ts fs s (e : Env), J i ts fs s → J i ts fs { s with env := e })
+    (hJh : ∀ i ts fs s (t : Heap), J i ts fs s → J i ts fs { s with heap := s.heap ++ t })
+    (hJq : ∀ i ts fs s j (o : HeapObj), PartW h j → J i ts fs s → J i ts fs { s with heap := s.heap.set j o })
+    (hJ0 : J 0 [] [] st)
+    (hY : ∀ i (_ : i < (sliceRuns (sliceCut inv g) ys).length) ts fs s v, J i ts fs s →
+      HeapUpd (fun j => h.length ≤ j) h s.heap → h.length + 1 < s.heap.length →
+      sliceRF (h.length + 2) (sliceRuns (sliceCut inv g) ys) i s.heap v →
+      ∃ v' s', Y [v] s = (.ok v', s') ∧ s'.env = s.env ∧ (∃ t, s'.heap = s.heap ++ t) ∧
+        J (i + 1) (if v'.truthy then ts ++ [v] else ts) (if v'.truthy then fs else fs ++ [v]) s') :
+    ∃ p ts fs s', table ms (k + 5) (blockName "Enumerator#partition") [.ref "Enumerator" a] { c with blk := some Y } st =
+        (.ok (.ref "Array" p), s') ∧
+      s'.env = st.env ∧ h.length + 2 ≤ p ∧
+      arrGet s'.heap p = some [.ref "Array" (h.length + 1), .ref "Array" h.length] ∧
+      arrGet s'.heap (h.length + 1) = some ts ∧ arrGet s'.heap h.length = some fs ∧
+      ts.length + fs.length = (sliceRuns (sliceCut inv g) ys).length ∧
+      HeapUpd (fun j => h.length ≤ j) h s'.heap ∧ J (sliceRuns (sliceCut inv g) ys).length ts fs s' :=
+  enumr_partition_yieldsW hms (enumr_slice_packP_v inv (k := k) hms0 hms1 hms2 hf hrecv hmeth hw ha hfuel hcall)
+    Y st J hst hJe hJh hJq hJ0 hY
+
 /-- **`chunk_while`・`slice_when` の Enumerator の `partition`**: 区切りの配列を順にブロックに渡し、ブロックの値が truthy な区切りと
-そうでない区切りに分けた2つの配列の組を返す。 -/
+そうでない区切りに分けた2つの配列の組を返す。 段階67 で `enumr_slice_partition_v` の系にした（主張は変えていない）。 -/
 theorem enumr_slice_partition (inv : Bool) {ms : Methods} {k a w b p : Nat} {fs : List (String × Value)} {c : Ctx} {h : Heap}
     {ys : List Value} {g : Value → Value → Bool}
     (hms : NoDef ms "Enumerator#partition&")
@@ -289,12 +339,70 @@ theorem enumr_slice_partition (inv : Bool) {ms : Methods} {k a w b p : Nat} {fs 
       arrGet s'.heap (h.length + 1) = some ts ∧ arrGet s'.heap h.length = some fs ∧
       ts.length + fs.length = (sliceRuns (sliceCut inv g) ys).length ∧
       HeapUpd (fun j => h.length ≤ j) h s'.heap ∧ J (sliceRuns (sliceCut inv g) ys).length ts fs s' :=
-  enumr_partition_yieldsW hms (enumr_slice_packP inv (k := k) hms0 hms1 hms2 hf hrecv hmeth hw ha hfuel hcall)
-    Y st J hst hJe hJh hJq hJ0 hY
+  enumr_slice_partition_v (inv := inv) (ms := ms) (k := k) (a := a) (w := w) (b := b) (p := p) (fs := fs) (c := c) (h := h) (ys := ys) (g := g) (hms := hms) (hms0 := hms0) (hms1 := hms1) (hms2 := hms2) (hf := hf) (hrecv := hrecv) (hmeth := hmeth) (hw := hw) (ha := ha) (hfuel := hfuel) (Y := Y) (st := st) (J := J) (hst := hst) (hJe := hJe) (hJh := hJh) (hJq := hJq) (hJ0 := hJ0) (hY := hY) (hcall := fun a ha x hx k' c' s hm hs => ⟨_, hcall a ha x hx k' c' s hm hs, by cases g a x <;> rfl⟩)
+
+/-- `enumr_slice_partition_sel` の、Proc が真偽値以外も返してよい形（段階67）: 呼び出しの値 `v` は何でもよく、その真偽（`v.truthy`）が `g a x` であればよい。 -/
+theorem enumr_slice_partition_sel_v (inv : Bool) {ms : Methods} {k a w b p : Nat} {fs : List (String × Value)} {c : Ctx}
+    {h : Heap} {ys : List Value} {g : Value → Value → Bool} {sel : List Value → Bool}
+    (hms : NoDef ms "Enumerator#partition&")
+    (hms0 : NoDef ms "Enumerator#%each_pack&") (hms1 : NoDef ms (blockName (methodKey "Array" (sliceYName inv))))
+    (hms2 : NoDef ms (blockName (methodKey "Array" (slicePName inv))))
+    (hf : fieldsGet h a = some fs) (hrecv : Env.lookup fs enumrRecv = .ref "Array" w)
+    (hmeth : Env.lookup fs enumrMeth = .sym (sliceYName inv))
+    (hw : arrGet h w = some [.ref "Array" b, .ref "Proc" p])
+    (ha : arrGet h b = some ys) (hfuel : ys.length < c.fuel)
+    (hcall : ∀ a, a ∈ ys → ∀ x, x ∈ ys → ∀ k' (c' : Ctx) (s : St), c'.mode = c.mode →
+      HeapUpd (fun j => h.length ≤ j) h s.heap →
+      ∃ v, table ms (k' + 1) procCallName [.ref "Proc" p, a, x] c' s = (.ok v, s) ∧ v.truthy = g a x)
+    (Y : Blk) (st : St) (I : St → Prop) (hst : st.heap = h)
+    (hIe : ∀ s (e : Env), I s → I { s with env := e })
+    (hIh : ∀ s (t : Heap), I s → I { s with heap := s.heap ++ t })
+    (hIq : ∀ s j (o : HeapObj), PartW h j → I s → I { s with heap := s.heap.set j o })
+    (hI0 : I st)
+    (hY : ∀ i (hi : i < (sliceRuns (sliceCut inv g) ys).length) s v, I s → HeapUpd (fun j => h.length ≤ j) h s.heap →
+      h.length + 1 < s.heap.length → sliceRF (h.length + 2) (sliceRuns (sliceCut inv g) ys) i s.heap v →
+      ∃ v' s', Y [v] s = (.ok v', s') ∧ s'.env = s.env ∧ (∃ t, s'.heap = s.heap ++ t) ∧ I s' ∧
+        v'.truthy = sel (sliceRuns (sliceCut inv g) ys)[i]) :
+    ∃ q ts fs s', table ms (k + 5) (blockName "Enumerator#partition") [.ref "Enumerator" a] { c with blk := some Y } st =
+        (.ok (.ref "Array" q), s') ∧
+      s'.env = st.env ∧ I s' ∧ h.length + 2 ≤ q ∧
+      arrGet s'.heap q = some [.ref "Array" (h.length + 1), .ref "Array" h.length] ∧
+      arrGet s'.heap (h.length + 1) = some ts ∧ arrGet s'.heap h.length = some fs ∧
+      SliceAtF (h.length + 2) s'.heap ts ((sliceRuns (sliceCut inv g) ys).filter sel) ∧
+      SliceAtF (h.length + 2) s'.heap fs ((sliceRuns (sliceCut inv g) ys).filter (fun r => !sel r)) ∧
+      HeapUpd (fun j => h.length ≤ j) h s'.heap := by
+  obtain ⟨q, ts, fs', s', hrun, he, hq, hpa, hta, hfa, -, hu, hI, hT, hF⟩ := enumr_slice_partition_v inv (k := k) hms hms0
+    hms1 hms2 hf hrecv hmeth hw ha hfuel hcall Y st
+    (fun i ts fs s => I s ∧ SliceAtF (h.length + 2) s.heap ts (((sliceRuns (sliceCut inv g) ys).take i).filter sel) ∧
+      SliceAtF (h.length + 2) s.heap fs (((sliceRuns (sliceCut inv g) ys).take i).filter (fun r => !sel r))) hst
+    (fun _ _ _ _ e ⟨hi, h1, h2⟩ => ⟨hIe _ e hi, h1, h2⟩)
+    (fun _ _ _ _ t ⟨hi, h1, h2⟩ => ⟨hIh _ t hi, h1.append t, h2.append t⟩)
+    (fun _ _ _ _ j o hj ⟨hi, h1, h2⟩ => ⟨hIq _ j o hj hi, h1.set_lt (by rcases hj with hj | hj <;> omega) o,
+      h2.set_lt (by rcases hj with hj | hj <;> omega) o⟩)
+    ⟨hI0, by simp [SliceAtF], by simp [SliceAtF]⟩ (by
+      intro i hi ts fs s v ⟨hIs, h1, h2⟩ hus hlt hv
+      obtain ⟨v', s', hy, he, ⟨t, ht⟩, hI', hg⟩ := hY i hi s v hIs hus hlt hv
+      refine ⟨v', s', hy, he, ⟨t, ht⟩, ?_⟩
+      have hi2 : i < (sliceRuns (sliceCut inv g) ys).length := hi
+      rw [hg]
+      refine ⟨hI', ?_, ?_⟩ <;> rw [ht, List.take_add_one, List.getElem?_eq_getElem hi2, Option.toList_some, List.filter_append]
+      · by_cases hgi : sel (sliceRuns (sliceCut inv g) ys)[i] = true
+        · simp only [hgi, ite_true, List.filter_cons, List.filter_nil]
+          exact (h1.snoc hv).append t
+        · simp only [hgi, List.filter_cons, List.filter_nil]
+          simpa using h1.append t
+      · by_cases hgi : sel (sliceRuns (sliceCut inv g) ys)[i] = true
+        · simp only [hgi, List.filter_cons, List.filter_nil]
+          simpa using h2.append t
+        · simp only [hgi, List.filter_cons, List.filter_nil]
+          simpa using (h2.snoc hv).append t)
+  refine ⟨q, ts, fs', s', hrun, he, hI, hq, hpa, hta, hfa, ?_, ?_, hu⟩
+  · rwa [List.take_of_length_le (Nat.le_refl _)] at hT
+  · rwa [List.take_of_length_le (Nat.le_refl _)] at hF
 
 /-- **`chunk_while`・`slice_when` の Enumerator の `partition`（区切りで読む形）**: ブロックの値が truthy かどうかが区切りごとに
 `sel` で決まるなら、結果の組の1つ目は区切りのうち `sel` が true のもの、2つ目は false のものを順に並べた配列（どちらの区切りの
-配列も呼び出しの中で新しく作ったもの）。ブロックは状態の不変条件 `I` を保ち、ヒープの末尾に足すだけのものとする。 -/
+配列も呼び出しの中で新しく作ったもの）。ブロックは状態の不変条件 `I` を保ち、ヒープの末尾に足すだけのものとする。 段階67 で `enumr_slice_partition_sel_v` の系にした（主張は変えていない）。 -/
 theorem enumr_slice_partition_sel (inv : Bool) {ms : Methods} {k a w b p : Nat} {fs : List (String × Value)} {c : Ctx}
     {h : Heap} {ys : List Value} {g : Value → Value → Bool} {sel : List Value → Bool}
     (hms : NoDef ms "Enumerator#partition&")
@@ -323,35 +431,8 @@ theorem enumr_slice_partition_sel (inv : Bool) {ms : Methods} {k a w b p : Nat} 
       arrGet s'.heap (h.length + 1) = some ts ∧ arrGet s'.heap h.length = some fs ∧
       SliceAtF (h.length + 2) s'.heap ts ((sliceRuns (sliceCut inv g) ys).filter sel) ∧
       SliceAtF (h.length + 2) s'.heap fs ((sliceRuns (sliceCut inv g) ys).filter (fun r => !sel r)) ∧
-      HeapUpd (fun j => h.length ≤ j) h s'.heap := by
-  obtain ⟨q, ts, fs', s', hrun, he, hq, hpa, hta, hfa, -, hu, hI, hT, hF⟩ := enumr_slice_partition inv (k := k) hms hms0
-    hms1 hms2 hf hrecv hmeth hw ha hfuel hcall Y st
-    (fun i ts fs s => I s ∧ SliceAtF (h.length + 2) s.heap ts (((sliceRuns (sliceCut inv g) ys).take i).filter sel) ∧
-      SliceAtF (h.length + 2) s.heap fs (((sliceRuns (sliceCut inv g) ys).take i).filter (fun r => !sel r))) hst
-    (fun _ _ _ _ e ⟨hi, h1, h2⟩ => ⟨hIe _ e hi, h1, h2⟩)
-    (fun _ _ _ _ t ⟨hi, h1, h2⟩ => ⟨hIh _ t hi, h1.append t, h2.append t⟩)
-    (fun _ _ _ _ j o hj ⟨hi, h1, h2⟩ => ⟨hIq _ j o hj hi, h1.set_lt (by rcases hj with hj | hj <;> omega) o,
-      h2.set_lt (by rcases hj with hj | hj <;> omega) o⟩)
-    ⟨hI0, by simp [SliceAtF], by simp [SliceAtF]⟩ (by
-      intro i hi ts fs s v ⟨hIs, h1, h2⟩ hus hlt hv
-      obtain ⟨v', s', hy, he, ⟨t, ht⟩, hI', hg⟩ := hY i hi s v hIs hus hlt hv
-      refine ⟨v', s', hy, he, ⟨t, ht⟩, ?_⟩
-      have hi2 : i < (sliceRuns (sliceCut inv g) ys).length := hi
-      rw [hg]
-      refine ⟨hI', ?_, ?_⟩ <;> rw [ht, List.take_add_one, List.getElem?_eq_getElem hi2, Option.toList_some, List.filter_append]
-      · by_cases hgi : sel (sliceRuns (sliceCut inv g) ys)[i] = true
-        · simp only [hgi, ite_true, List.filter_cons, List.filter_nil]
-          exact (h1.snoc hv).append t
-        · simp only [hgi, List.filter_cons, List.filter_nil]
-          simpa using h1.append t
-      · by_cases hgi : sel (sliceRuns (sliceCut inv g) ys)[i] = true
-        · simp only [hgi, List.filter_cons, List.filter_nil]
-          simpa using h2.append t
-        · simp only [hgi, List.filter_cons, List.filter_nil]
-          simpa using (h2.snoc hv).append t)
-  refine ⟨q, ts, fs', s', hrun, he, hI, hq, hpa, hta, hfa, ?_, ?_, hu⟩
-  · rwa [List.take_of_length_le (Nat.le_refl _)] at hT
-  · rwa [List.take_of_length_le (Nat.le_refl _)] at hF
+      HeapUpd (fun j => h.length ≤ j) h s'.heap :=
+  enumr_slice_partition_sel_v (inv := inv) (ms := ms) (k := k) (a := a) (w := w) (b := b) (p := p) (fs := fs) (c := c) (h := h) (ys := ys) (g := g) (sel := sel) (hms := hms) (hms0 := hms0) (hms1 := hms1) (hms2 := hms2) (hf := hf) (hrecv := hrecv) (hmeth := hmeth) (hw := hw) (ha := ha) (hfuel := hfuel) (Y := Y) (st := st) (I := I) (hst := hst) (hIe := hIe) (hIh := hIh) (hIq := hIq) (hI0 := hI0) (hY := hY) (hcall := fun a ha x hx k' c' s hm hs => ⟨_, hcall a ha x hx k' c' s hm hs, by cases g a x <;> rfl⟩)
 
 /-! ## `take_while` -/
 
