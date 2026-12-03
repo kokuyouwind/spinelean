@@ -56,3 +56,4 @@ import SpinelSem.SliceEachLemmas
 import SpinelSem.SliceRunLemmas
 import SpinelSem.ChunkMapLemmas
 import SpinelSem.EnumrSelectLemmas
+import SpinelSem.SliceMapLemmas

@@ -163,6 +163,16 @@ theorem sliceRuns_length_le (cut : Value → Value → Bool) (xs : List Value) :
 def sliceR (runs : List (List Value)) : Nat → Heap → Value → Prop := fun i H v =>
   ∃ hi : i < runs.length, ∃ q, v = .ref "Array" q ∧ arrGet H q = some runs[i]
 
+/-- 段階65: `sliceR` に、渡す配列の番地が `lo` 以降（呼び出しの中で新しく作ったもの）であることを足したもの。
+`to_a`・`select` が渡された配列そのものを結果の配列に入れるとき、結果の配列の書き換えで中身が変わらないことに使う。 -/
+def sliceRF (lo : Nat) (runs : List (List Value)) : Nat → Heap → Value → Prop := fun i H v =>
+  ∃ hi : i < runs.length, ∃ q, v = .ref "Array" q ∧ lo ≤ q ∧ arrGet H q = some runs[i]
+
+theorem sliceRF_sliceR {lo : Nat} {runs : List (List Value)} {i : Nat} {H : Heap} {v : Value}
+    (h : sliceRF lo runs i H v) : sliceR runs i H v := by
+  obtain ⟨hi, q, h1, -, h2⟩ := h
+  exact ⟨hi, q, h1, h2⟩
+
 end SpinelSem
 
 namespace SpinelSem
@@ -204,17 +214,18 @@ theorem lookup_restore_xyc' {E0 : Env} (hx : List.lookup "%x" E0 = none) (hy : L
     List.lookup z (restoreVars E0 ["%x", "%y", "%c"] E) = if z = "%x" ∨ z = "%y" ∨ z = "%c" then none else List.lookup z E :=
   lookup_restore_xyc hx hy hc E z
 
-/-- **`%chunk_while_p(pr)`・`%slice_when_p(pr)` は区切りを順に渡す**: 番地 `b` の配列 `ys` について、Proc `pr` の呼び出しが
-状態を変えずに `ys` の要素どうしで true / false（`g a x`）を返すなら、`sliceCut inv g` で切った区切りの配列を順にブロックに渡す。 -/
-theorem arr_slice_p_yields (inv : Bool) {ms : Methods} {k b p : Nat} {c : Ctx} {h : Heap} {ys : List Value}
+/-- **`%chunk_while_p(pr)`・`%slice_when_p(pr)` は区切りを順に渡す**（段階65 の形。書き換えてよい番地 `W` つき）: 番地 `b` の
+配列 `ys` について、Proc `pr` の呼び出しが状態を変えずに `ys` の要素どうしで true / false（`g a x`）を返すなら、`sliceCut inv g` で
+切った区切りの配列を順にブロックに渡す。渡す配列は呼び出しの中で作った新しいもの（番地は `h.length` 以降、`sliceRF`）。 -/
+theorem arr_slice_p_yieldsF (inv : Bool) {W : Nat → Prop} {ms : Methods} {k b p : Nat} {c : Ctx} {h : Heap} {ys : List Value}
     {g : Value → Value → Bool}
-    (hms : NoDef ms (blockName (methodKey "Array" (slicePName inv))))
+    (hms : NoDef ms (blockName (methodKey "Array" (slicePName inv)))) (hbW : ¬ W b)
     (ha : arrGet h b = some ys) (hfuel : ys.length < c.fuel)
-    (hcall : ∀ a, a ∈ ys → ∀ x, x ∈ ys → ∀ k' (c' : Ctx) (s : St), c'.mode = c.mode → (∃ t, s.heap = h ++ t) →
+    (hcall : ∀ a, a ∈ ys → ∀ x, x ∈ ys → ∀ k' (c' : Ctx) (s : St), c'.mode = c.mode → HeapUpd W h s.heap →
       table ms (k' + 1) procCallName [.ref "Proc" p, a, x] c' s = (.ok (.bool (g a x)), s)) :
-    ChunkYields (fun y s => table ms (k + 2) (blockName (methodKey "Array" (slicePName inv))) [.ref "Array" b, .ref "Proc" p]
+    ChunkYieldsW W (fun y s => table ms (k + 2) (blockName (methodKey "Array" (slicePName inv))) [.ref "Array" b, .ref "Proc" p]
       { c with blk := some y } s) (fun _ => True) h (sliceRuns (sliceCut inv g) ys).length
-      (sliceR (sliceRuns (sliceCut inv g) ys)) := by
+      (sliceRF h.length (sliceRuns (sliceCut inv g) ys)) := by
   intro y st J _ hst hJe hJh hJ0 hy
   obtain ⟨h1, h2, h3⟩ := hms
   have hcp : (if inv = true then (Expr.var enumY).notOp else Expr.var enumY).hasProcRet = false := by cases inv <;> rfl
@@ -231,7 +242,7 @@ theorem arr_slice_p_yields (inv : Bool) {ms : Methods} {k b p : Nat} {c : Ctx} {
   have key : ∃ S, denote (table ms (k+1)) B { c with blk := some y }
       { env := [(blockMarker, Value.bool true), (selfKey, Value.ref "Array" b), (cmpA, Value.ref "Proc" p)],
         out := st.out, heap := st.heap, frames := st.frames } = (.ok .nil, S) ∧
-      (∃ t, S.heap = h ++ t) ∧ J runs.length S := by
+      HeapUpd W h S.heap ∧ J runs.length S := by
     subst hB
     simp [rubym, denote, selfVal, evalSelf, liftE, Env.set, List.lookup, Env.lookup, selfKey, cmpA, enumS, enumW,
       denoteArgs_nil, blockMarker]
@@ -242,7 +253,7 @@ theorem arr_slice_p_yields (inv : Bool) {ms : Methods} {k b p : Nat} {c : Ctx} {
       List.lookup selfKey s.env = some (.ref "Array" b) ∧ List.lookup cmpA s.env = some (.ref "Proc" p) ∧
       List.lookup blockMarker s.env = some (.bool true) ∧
       List.lookup enumX s.env = none ∧ List.lookup enumY s.env = none ∧ List.lookup cmpVar s.env = none ∧
-      ∃ H0 t, s.heap = H0 ++ t ∧ (∃ t0, H0 = h ++ t0) ∧ J (sliceAcc cut (ys.take i)).2.length { s with heap := H0 } ∧
+      ∃ H0 t, s.heap = H0 ++ t ∧ HeapUpd W h H0 ∧ J (sliceAcc cut (ys.take i)).2.length { s with heap := H0 } ∧
         SliceCur ys (sliceAcc cut (ys.take i)).1 H0.length s
     have hstep : ∀ i (hi : i < ys.length) s, I i s →
         (∃ v s', BK.run [ys[i]] { c with blk := some y } s = (.ok v, s') ∧ I (i + 1) s') ∨
@@ -251,7 +262,7 @@ theorem arr_slice_p_yields (inv : Bool) {ms : Methods} {k b p : Nat} {c : Ctx} {
       left
       subst hBK
       have hxi : ys[i] ∈ ys := List.getElem_mem hi
-      have hext : ∃ t', s.heap = h ++ t' := by obtain ⟨t0, rfl⟩ := hH0; exact ⟨t0 ++ t, by simp [hH]⟩
+      have hext : HeapUpd W h s.heap := by rw [hH]; exact hH0.trans (HeapUpd.append _ _ _)
       simp only [enumX, enumY, cmpVar] at hx hyv hcv
       have hsucc := sliceAcc_take_succ cut ys i hi
       generalize hcs : sliceAcc cut (ys.take i) = cs at hJs hcur hsucc
@@ -284,7 +295,7 @@ theorem arr_slice_p_yields (inv : Bool) {ms : Methods} {k b p : Nat} {c : Ctx} {
         have hs0 : s.env.lookup "%s" = .ref "Array" q := Env.lookup_of_lookup hsq
         have hw0 : s.env.lookup "%w" = wk := Env.lookup_of_lookup hw
         have hbl : b < h.length := arrGet_lt ha
-        have hH0l : h.length ≤ H0.length := by obtain ⟨t0, rfl⟩ := hH0; simp
+        have hH0l : h.length ≤ H0.length := hH0.1
         have hbq : b ≠ q := by omega
         have hql : q < s.heap.length := arrGet_lt hqa
         have hdisp : dispatch (table ms (k + 1)) (s.env.lookup "%a") "call" [wk, ys[i]] { mode := c.mode, fuel := c.fuel, blk := some y }
@@ -317,16 +328,14 @@ theorem arr_slice_p_yields (inv : Bool) {ms : Methods} {k b p : Nat} {c : Ctx} {
             have := hJh _ _ t hJs
             have := hJe _ _ ((s.env.set "%x" ys[i]).set "%y" (.bool (g wk ys[i]))) this
             simpa [hH] using this
-          have hR : sliceR runs acc.length s.heap (.ref "Array" q) := ⟨hlt, q, rfl, by rw [hget]; exact hqa⟩
-          obtain ⟨t2, ht2⟩ := hext
-          obtain ⟨v3, s3, hy3, he3, ⟨t3, hh3⟩, hJ3⟩ := hy acc.length hlt _ _ hJ2 ⟨t2, by simp [ht2]⟩ hR
+          have hR : sliceRF h.length runs acc.length s.heap (.ref "Array" q) := ⟨hlt, q, rfl, by omega, by rw [hget]; exact hqa⟩
+          obtain ⟨v3, s3, hy3, he3, hu3, hJ3⟩ := hy acc.length hlt _ _ hJ2 hext hR
           simp only [yieldM, yieldO, hm2, hy3]
           simp [bindO, he3, Env.lookup_set_of_ne, Env.lookup_set_self, arrLit, allocO]
           refine ⟨_, _, ⟨rfl, rfl⟩, ?_⟩
-          have hs3 : s3.heap = s.heap ++ t3 := hh3
           refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, s3.heap, [.arr [ys[i]]], rfl,
-            ⟨t2 ++ t3, by simp [hs3, ht2]⟩, ?_, ?_⟩
-          · simp only; rw [hs3]; exact arrGet_append_list (arrGet_append_list hb _) _
+            hext.trans hu3, ?_, ?_⟩
+          · simp only; exact arrGet_append_list (hu3.arrGet hbW hb) _
           all_goals try simp only [lookup_restore_xyc hx hyv hcv, he3]
           · simp [lookup_set_ne, selfKey] at hself ⊢; exact hself
           · simp [lookup_set_ne, cmpA] at ha' ⊢; exact ha'
@@ -366,9 +375,8 @@ theorem arr_slice_p_yields (inv : Bool) {ms : Methods} {k b p : Nat} {c : Ctx} {
             exact arrGet_set_self hql _
     have h0 : I 0 { env := [("%s", Value.nil), ("%block", Value.bool true), ("self", Value.ref "Array" b),
         ("%a", Value.ref "Proc" p)], out := st.out, heap := st.heap, frames := st.frames } := by
-      obtain ⟨t0, ht0⟩ := hst
-      refine ⟨by rw [ht0]; exact arrGet_append_list ha _, rfl, rfl, rfl, rfl, rfl, rfl, st.heap, [], by simp,
-        ⟨t0, ht0⟩, ?_, rfl⟩
+      refine ⟨hst.arrGet hbW ha, rfl, rfl, rfl, rfl, rfl, rfl, st.heap, [], by simp,
+        hst, ?_, rfl⟩
       simpa [sliceAcc] using hJe _ _ _ hJ0
     obtain ⟨s', hloop, hI⟩ := (each_arr_stops (mode := c.mode) I (fun _ _ => False) (fun i s hI => hI.1) hstep hfuel h0).resolve_right
       (fun ⟨_, _, _, hF⟩ => hF)
@@ -380,7 +388,7 @@ theorem arr_slice_p_yields (inv : Bool) {ms : Methods} {k b p : Nat} {c : Ctx} {
     generalize hcs : sliceAcc cut ys = cs at hJs hcur
     have hruns : runs = cs.2 ++ (cs.1.map Prod.snd).toList := by simp [runs, sliceRuns, ← hcs, cut]
     obtain ⟨cur, acc⟩ := cs
-    have hext : ∃ t', s'.heap = h ++ t' := by obtain ⟨t0, rfl⟩ := hH0; exact ⟨t0 ++ t, by simp [hH]⟩
+    have hext : HeapUpd W h s'.heap := by rw [hH]; exact hH0.trans (HeapUpd.append _ _ _)
     cases cur with
     | none =>
       have hs0 : List.lookup "%s" s'.env = some .nil := hcur
@@ -404,18 +412,32 @@ theorem arr_slice_p_yields (inv : Bool) {ms : Methods} {k b p : Nat} {c : Ctx} {
       have hJ2 : J acc.length s' := by
         have := hJh _ _ t hJs
         rw [← hH] at this; exact this
-      have hR : sliceR runs acc.length s'.heap (.ref "Array" q) := ⟨hlt, q, rfl, by rw [hget]; exact hqa⟩
-      obtain ⟨t2, ht2⟩ := hext
-      obtain ⟨v3, s3, hy3, he3, ⟨t3, hh3⟩, hJ3⟩ := hy acc.length hlt _ _ hJ2 ⟨t2, ht2⟩ hR
+      have hR : sliceRF h.length runs acc.length s'.heap (.ref "Array" q) :=
+        ⟨hlt, q, rfl, by have := hH0.1; omega, by rw [hget]; exact hqa⟩
+      obtain ⟨v3, s3, hy3, he3, hu3, hJ3⟩ := hy acc.length hlt _ _ hJ2 hext hR
       have hs0 : s'.env.lookup "%s" = .ref "Array" q := Env.lookup_of_lookup hsq
       rw [hs0]
       simp only [Functor.map, RubyM.bind, yieldM, yieldO, hm, hy3, bindO, Function.comp, RubyM.pure]
-      refine ⟨_, rfl, ⟨t2 ++ t3, by simp [hh3, ht2]⟩, ?_⟩
+      refine ⟨_, rfl, hext.trans hu3, ?_⟩
       show J runs.length s3
       rw [hruns']; simpa using hJ3
   obtain ⟨S, hS, hSh, hSJ⟩ := key
   rw [hS]
   exact ⟨_, _, rfl, rfl, hSh, by simpa using hJe _ _ st.env hSJ⟩
+
+/-- 段階61 の形（ブロックはヒープを末尾に伸ばすだけ、`sliceR`）。段階65 で `arr_slice_p_yieldsF` の系にした（主張は変えていない）。 -/
+theorem arr_slice_p_yields (inv : Bool) {ms : Methods} {k b p : Nat} {c : Ctx} {h : Heap} {ys : List Value}
+    {g : Value → Value → Bool}
+    (hms : NoDef ms (blockName (methodKey "Array" (slicePName inv))))
+    (ha : arrGet h b = some ys) (hfuel : ys.length < c.fuel)
+    (hcall : ∀ a, a ∈ ys → ∀ x, x ∈ ys → ∀ k' (c' : Ctx) (s : St), c'.mode = c.mode → (∃ t, s.heap = h ++ t) →
+      table ms (k' + 1) procCallName [.ref "Proc" p, a, x] c' s = (.ok (.bool (g a x)), s)) :
+    ChunkYields (fun y s => table ms (k + 2) (blockName (methodKey "Array" (slicePName inv))) [.ref "Array" b, .ref "Proc" p]
+      { c with blk := some y } s) (fun _ => True) h (sliceRuns (sliceCut inv g) ys).length
+      (sliceR (sliceRuns (sliceCut inv g) ys)) :=
+  chunkYields_of_W (ChunkYieldsW.mono_R (fun _ _ _ h => sliceRF_sliceR h)
+    (arr_slice_p_yieldsF inv (W := fun _ => False) hms id ha hfuel
+      (fun a ha x hx k' c' s hm hs => hcall a ha x hx k' c' s hm (heapUpd_false_iff.1 hs))))
 
 /-! ## 組の配列の `%chunk_while_y`・`%slice_when_y`、Enumerator の `each`、Enumerator を作る `%chunk_while_e`・`%slice_when_e` -/
 
