@@ -65,6 +65,7 @@ import SpinelSem.Specs.EnumPrimNext
 import SpinelSem.Specs.ArrFindAny
 import SpinelSem.Specs.EnumWithIndex
 import SpinelSem.Specs.LoopResult
+import SpinelSem.Specs.RangeHashFind
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -1516,3 +1517,34 @@ import SpinelSem.Specs.LoopResult
 #print axioms SpinelSem.Specs.LoopResult.lrMs_free
 #print axioms SpinelSem.Specs.LoopResult.lrMs_loop
 #print axioms SpinelSem.Specs.LoopResult.drain_call
+#print axioms SpinelSem.Specs.RangeHashFind.program_output
+#print axioms SpinelSem.each_range_stops'
+#print axioms SpinelSem.range_find_call
+#print axioms SpinelSem.range_any_call
+#print axioms SpinelSem.hashGet_append_left
+#print axioms SpinelSem.arrGet_append_left
+#print axioms SpinelSem.hashIterSet_heap
+#print axioms SpinelSem.hashIterSet_back_append
+#print axioms SpinelSem.arrGet_hashIterSet
+#print axioms SpinelSem.blockLoop_assoc_stops
+#print axioms SpinelSem.each_assoc_stops
+#print axioms SpinelSem.heap_of_hashGet
+#print axioms SpinelSem.builtinEnumTarget_rangeFind
+#print axioms SpinelSem.builtinEnumTarget_rangeAny
+#print axioms SpinelSem.builtinEnumTarget_hashFind
+#print axioms SpinelSem.builtinEnumTarget_hashAny
+#print axioms SpinelSem.hash_find_call
+#print axioms SpinelSem.hash_any_call
+#print axioms SpinelSem.Specs.RangeHashFind.rhMs_rfind
+#print axioms SpinelSem.Specs.RangeHashFind.rhMs_rany
+#print axioms SpinelSem.Specs.RangeHashFind.rhMs_hfind
+#print axioms SpinelSem.Specs.RangeHashFind.rhMs_hany
+#print axioms SpinelSem.Specs.RangeHashFind.rangeVals_find_gt
+#print axioms SpinelSem.Specs.RangeHashFind.rangeVals_any_gt
+#print axioms SpinelSem.Specs.RangeHashFind.first_over_r_call
+#print axioms SpinelSem.Specs.RangeHashFind.any_over_r_call
+#print axioms SpinelSem.Specs.RangeHashFind.kv_gt_block
+#print axioms SpinelSem.Specs.RangeHashFind.hashFound_intEntries
+#print axioms SpinelSem.Specs.RangeHashFind.any_intEntries
+#print axioms SpinelSem.Specs.RangeHashFind.first_val_over_call
+#print axioms SpinelSem.Specs.RangeHashFind.any_val_over_call
