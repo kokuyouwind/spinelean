@@ -1546,6 +1546,12 @@ def structField (h : Heap) (a : Nat) (x : String) : Value :=
 /-- クラス `c` が Comparable を include したか（段階43。印 `HeapObj.incl` を見る）。 -/
 def cmpClassH (h : Heap) (c : String) : Bool := (includedH h c).contains "Comparable"
 
+/-- 番地 `a` の Hash の中身（段階76 で `eqH` が使うのでここに置く。組、既定値、動いている `each` の数）。 -/
+def hashGet (h : Heap) (a : Nat) : Option (List (Value × Value) × Value × Nat) :=
+  match h[a]? with
+  | some (.hash es d n) => some (es, d, n)
+  | _ => none
+
 /-- `eqH` が自分では決めず、意味論の対象外にする組（段階75）。CRuby の `rb_equal` は先に同一性で比べ、違えば `==` を呼ぶ。
 - 両方が NaN の Float: 同じオブジェクトかどうかで結果が変わる（`n = 0.0 / 0; [n] == [n]` は true、
   `[0.0 / 0] == [0.0 / 0]` は false）が、意味論の Float は値で同一性を持たない
@@ -1563,6 +1569,9 @@ Struct でない値は、これまでの `==`（`evalBinOp`）と同じ。同じ
 段階75: 配列どうしは要素ごとに比べる（CRuby の `rb_ary_equal`）。同じ番地なら true、長さが違えば false、
 そうでなければ要素を前から順に比べ、違うものが見つかったら false。配列と配列でないものは false（`to_ary` を持つ
 オブジェクトは意味論にない）。比べる組が `eqUnknownH` なら意味論の対象外（docs/decisions/2026-12-03-array-eq.md）。
+段階76: Hash どうしも組ごとに比べる（CRuby の `rb_hash_equal`）。同じ番地なら true、組の数が違えば false、そうでなければ
+左辺の組を挿入した順にたどり、右辺に同じキーがなければ false、あれば値を `==` で比べて違えば false。既定値は比べない
+（キーは Integer・String・Symbol だけなので、`eql?` によるキーの探し方は値の等しさでよい。docs/decisions/2026-12-03-hash-eq.md）。
 `n` は入れ子の深さの上限（自分を含む Struct・配列は CRuby が再帰を見て true にするが、ここでは上限で意味論の対象外にする）。 -/
 def eqH (mode : IntMode) (h : Heap) : Nat → Value → Value → Except Error Bool
   | 0, _, _ => .error (.outOfModel "== between structs nested too deep (or containing themselves)")
@@ -1582,6 +1591,18 @@ def eqH (mode : IntMode) (h : Heap) : Nat → Value → Value → Except Error B
             match arrGet h a, arrGet h b with
             | some xs, some ys =>
               if xs.length = ys.length then (xs.zip ys).allM (fun p => eqH mode h n p.1 p.2) else .ok false
+            | _, _ => .error (.outOfModel "dangling reference (cannot happen for programs run from the start)")
+        -- 段階76: Hash どうしは組ごとに比べる（CRuby の `rb_hash_equal`。既定値は比べない）
+        else if c = "Hash" ∧ d = "Hash" then
+          if a = b then .ok true
+          else
+            match hashGet h a, hashGet h b with
+            | some (es, _, _), some (fs, _, _) =>
+              if es.length = fs.length then
+                es.allM (fun p => match fs.lookup p.1 with
+                  | some w2 => eqH mode h n p.2 w2
+                  | none => .ok false)
+              else .ok false
             | _, _ => .error (.outOfModel "dangling reference (cannot happen for programs run from the start)")
         else objEq v w
     | _, _ => (evalBinOp mode .eq v w).map Value.truthy
@@ -1655,12 +1676,6 @@ def arrSet (xs : List Value) (i : Int) (v : Value) : Except Error (List Value) :
   if j < 0 then .error (.exc "IndexError" s!"index {i} too small for array; minimum: -{xs.length}")
   else if j < xs.length then .ok (xs.set j.toNat v)
   else .ok (xs ++ List.replicate (j.toNat - xs.length) .nil ++ [v])
-
-/-- 番地 `a` の Hash の中身（組、既定値、動いている `each` の数）。 -/
-def hashGet (h : Heap) (a : Nat) : Option (List (Value × Value) × Value × Nat) :=
-  match h[a]? with
-  | some (.hash es d n) => some (es, d, n)
-  | _ => none
 
 /-! ## 配列と入れ子のコレクションの表示（段階21。docs/decisions/2026-12-01-show-collections.md） -/
 

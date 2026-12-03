@@ -217,7 +217,7 @@ theorem allM_noOut' {α : Type} {f : α → Except Error Bool} (hf : ∀ x, NoOu
       · cases h
       · exact allM_noOut' hf xs e h
 
-/-- 段階41: Struct をメンバーで比べる `==` も、呼び出しの印をつけた失敗を出さない（段階75: 配列を要素で比べる場合も）。 -/
+/-- 段階41: Struct をメンバーで比べる `==` も、呼び出しの印をつけた失敗を出さない（段階75: 配列を要素で比べる場合も。段階76: Hash を組で比べる場合も）。 -/
 theorem eqH_noOut (mode : IntMode) (hp : Heap) : ∀ n v w, NoOut (eqH mode hp n v w)
   | 0, _, _ => by intro e h; simp only [eqH] at h; cases h; rfl
   | n + 1, v, w => by
@@ -240,7 +240,18 @@ theorem eqH_noOut (mode : IntMode) (hp : Heap) : ∀ n v w, NoOut (eqH mode hp n
               · exact allM_noOut' (fun x => eqH_noOut mode hp n _ _) _ e h
               · cases h
             · cases h; rfl
-        · exact objEq_noOut _ _ e h
+        · split at h
+          · split at h
+            · cases h
+            · split at h
+              · split at h
+                · refine allM_noOut' (fun p => ?_) _ e h
+                  split
+                  · exact eqH_noOut mode hp n _ _
+                  · intro e' h'; cases h'
+                · cases h
+              · cases h; rfl
+          · exact objEq_noOut _ _ e h
     · cases hq : evalBinOp mode .eq v w with
       | error e' => rw [hq] at h; injection h with h; rw [← h]; exact evalBinOp_noOut _ _ _ _ e' hq
       | ok _ => rw [hq] at h; cases h

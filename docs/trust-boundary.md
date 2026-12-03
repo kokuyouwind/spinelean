@@ -216,6 +216,13 @@
 | **`eqH_arr_plain` / `binopM_arr_eq` / `binop_arr_eq`**（と `PlainV`・`ArrOk`・`eqH_plain`・`eqUnknownH_plain`・`evalBinOp_eq_plain`・`allM_zip_decide`・`allM_congr'`） | 段階75（ArrayEqLemmas.lean）。別の番地の配列どうしで、要素がどれも Integer・true/false・nil・String・Symbol・Integer の Range なら、`==` は中身のリストが等しいかどうか（前提 `ArrOk`: `Array` という名前の Struct も、`Array` への Comparable の include もない） |
 | **`hash_find_index_val_call` / `hash_find_index_pair_call`**（と `builtinEnumTarget_hashFindIndexNB`・`structMembersH_append_noMark`・`includedH_append_noMark`・`structMembersH_set_noMark`・`includedH_set_noMark`・`ArrOk.append`） | 段階75（ArrayEqLemmas.lean）。組み込みの Hash の `find_index(obj)` は、組ごとの配列 `[k, v]` と `obj` の `==` が `q k v` を返すなら、`q k v` が真になる最初の組の添字（なければ nil）を返す。`obj` が `[k0, v0]` でキーと値がどれも上の値なら、`(k0, v0)` に等しい最初の組の添字。状態はヒープの末尾が伸びるだけ |
 | **`Specs.ArrayEq.same_items_call` / `pair_index_call` / `program_output`** | 段階75（array_eq.rb）。別の番地の Integer の配列で `a == b` は中身が等しいかどうか、Integer の組の Hash で `h.find_index([k, v])` は `(k, v)` に等しい最初の組の添字。配列・入れ子の配列・Struct の `==` と Hash の `find_index([k, v])`・Array の `include?`・`find_index`・`count` を使うファイル全体の出力は両モードで証明（`decide +kernel`） |
+| **`enumr_reject_errW` / `enumr_each_with_index_errW` / `enumr_take_while_errW` / `enumr_drop_while_errW`** | 段階76（ChunkErrMoreLemmas.lean）。Enumerator の `%each_pack` が `n` 個を渡したあと例外で止まるなら（`ChunkErrW`）、`reject`・`each_with_index`・`drop_while` も同じ例外で止まる。`take_while` は、渡された値でブロックの値がどれも truthy のとき（途中で `break` しないとき）に同じ例外で止まり、結果の配列には渡された値がすべて入っている |
+| **`enumr_chunk_reject_errK` / `enumr_chunk_each_with_index_errK` / `enumr_chunk_take_while_errK` / `enumr_chunk_drop_while_errK`**（と `chunkAccK_length_le`） | 段階76（ChunkErrMoreLemmas.lean）。`chunk` のキーの Proc が、先頭の `ks.length` 個で `ChunkKey`、次の要素で予約された Symbol を返すなら、`chunk` の Enumerator の `reject`・`each_with_index`（添字つき。Spinel のモードでは要素の数 `< 2^63 - 1`）・`take_while`（ブロックがどれも truthy のとき。集めたのは閉じた区切りすべて）・`drop_while` は、閉じた区切りを順にブロックに渡したあと RuntimeError で止まる |
+| **`enumr_slice_each_with_index_v` / `enumr_slice_each_with_index`** | 段階76（ChunkErrMoreLemmas.lean）。`chunk_while`・`slice_when` の Enumerator の `each_with_index` は、区切りの配列（`sliceRuns`）を 0 から数えた添字と一緒に順にブロックに渡す（Spinel のモードでは要素の数 `< 2^63 - 1`） |
+| **`Specs.ChunkErrMore.odd_runs_err` / `program_output`** | 段階76（chunk_err_more.rb）。どんな Integer の配列でも、負の数があれば `xs.chunk { |x| x < 0 ? :_neg : x.even? }.reject { |k, _v| k }` は RuntimeError で止まり、出力は変わらない。予約された Symbol のキーの `reject`・`each_with_index`・`take_while`・`drop_while` を使うファイル全体の出力は両モードで証明（`decide +kernel`） |
+| **`Specs.SliceIndex.program_output`** | 段階76（slice_index.rb）。`chunk_while`・`slice_when` の Enumerator の `each_with_index` を使うファイル全体の出力は両モードで証明（`decide +kernel`） |
+| **`eqH_hash_plain` / `binopM_hash_eq` / `binop_hash_eq` / `eqH_hash_self`**（と `HashOk`・`HashSame`・`lookup_mem_snd`・`allM_decide_ok`） | 段階76（HashEqLemmas.lean）。別の番地の Hash どうしで、値がどれも Integer・true/false・nil・String・Symbol・Integer の Range なら、`==` は組の数が等しく左辺のどの組も右辺で同じキーに同じ値が対応しているかどうか（`HashSame`。前提 `HashOk`: `Hash` という名前の Struct も、`Hash` への Comparable の include もない）。同じ番地なら true |
+| **`Specs.HashEq.same_map_call` / `program_output`** | 段階76（hash_eq.rb）。別の番地の Hash（値が上の値）で `a == b` は `HashSame` かどうか。Hash どうし・値が配列や Hash の Hash・既定値つきの Hash・Struct のメンバーの Hash の `==` と、Hash の配列の `include?`・`count`・`find_index` を使うファイル全体の出力は両モードで証明（`decide +kernel`） |
 | **`Specs.AllNoneIndex.all_over_call` ほか 8 個** | 段階58（all_none_index.rb）。Integer の配列で `xs.all? { |x| x > t }`・`none?`・`find_index` は `ns.all`・`!ns.any`・`ns.findIdx?`、`(lo..hi).all? { |x| x > t }` は `hi < lo ∨ t < lo`、`(lo..hi).find_index { |x| x > t }` は `max lo (t + 1) - lo`（それが範囲の中のとき。でなければ nil）、キーも値も Integer の Hash で `h.all? { |k, v| v > t }`・`none?`・`find_index` は組の列 `ps` の `all`・`!any`・`findIdx?`（前提: 要素の数が繰り返しの上限より小さい） |
 | **`Specs.EnumeratorChunk.program_output`** | Enumerator（`each_with_index.map`・`map.with_index`・`each_slice(2).map`・`select.with_index`・`times.map`・`upto(m).with_index`・`each_char.with_index`・Hash の `each.with_index`）・`chunk`・`chunk_while`・`each_cons`・Integer と Float の混ざった配列の `min`・`max`・`sort`（段階50、enumerator_chunk.rb）。全体の出力（両モード。`decide +kernel`） |
 | **`Specs.EnumeratorNext.program_output`** | Enumerator の外部イテレータ（`next`・`peek`・`rewind`）と `loop`（段階51、enumerator_next.rb）: `peek` と `next` で2つの配列をマージするメソッド、`each.with_index(1)` の `next` と `rewind`、`times`・`each_char` の Enumerator を `loop` で回す形、`break v` で値を返す `loop` とブロックの中の変数が回るたびに新しくなること、最後の `next` の StopIteration。全体の出力（両モード。`decide +kernel`） |
@@ -382,7 +389,8 @@
   ほかは段階3の値オブジェクトのまま
 - Array は `size`・`length`・`[]`・`[]=`・`push`・`pop` だけ。異なる配列同士の `==`（要素で比べる）と、ほかのメソッドは `outOfModel`
   （段階75 で、異なる配列同士の `==` は要素で比べるようにした。両方が NaN の Float と、Comparable を include したクラスのオブジェクトを
-  比べる組だけ `outOfModel`。`docs/decisions/2026-12-03-array-eq.md`。テストプログラム `array_eq.rb`）
+  比べる組だけ `outOfModel`。`docs/decisions/2026-12-03-array-eq.md`。テストプログラム `array_eq.rb`。段階76 で、異なる Hash 同士の
+  `==` も組で比べるようにした。`docs/decisions/2026-12-03-hash-eq.md`。テストプログラム `hash_eq.rb`）
 - ブロックは `each`・`map`・`times` に渡す、外に出ないものだけ。引数は0個か1個
 - テストプログラム: `array_basic.rb`、`array_index_error.rb`、`block_basic.rb`、`object_mutable.rb` と目標プログラム
   `binary_search.rb`、`insertion_sort.rb`、`stack.rb`
@@ -584,6 +592,12 @@ CRuby の array.c・enumerator.c の手順の読みと差分テスト（`next` �
 段階57（2026-12-03、`docs/decisions/2026-12-03-range-hash-find.md`）で、組み込みの Range・Hash の `find`・`any?` の一般の仕様
 （`RangeHashFindLemmas.lean`）を証明した。意味論・`harness/ast.rb`・凍結した主張は変えていない。どれも**意味論の定義についての証明**で、
 信頼する基盤は増えも減りもしていない。
+
+段階76（2026-12-03、`docs/decisions/2026-12-03-hash-eq.md`・`docs/decisions/2026-12-03-chunk-err-more.md`）で、意味論の `eqH` に
+`Hash#==`（別の番地の Hash どうしを組で比べる。既定値は比べない）を足し、その性質（`HashEqLemmas.lean`）と、予約された Symbol の
+キーの例外の `reject`・`each_with_index`・`take_while`・`drop_while`、`chunk_while`・`slice_when` の `each_with_index`
+（`ChunkErrMoreLemmas.lean`）を証明した。意味論の定義は変わったが、正しさの根拠はこれまでどおり CRuby・Spinel との差分テスト
+（`tests/programs/` 全体と `hash_eq.rb`）で、信頼する基盤は増えも減りもしていない。`harness/ast.rb` と凍結した主張は変えていない。
 
 段階75（2026-12-03、`docs/decisions/2026-12-03-array-eq.md`）で、意味論の `eqH` に `Array#==`（別の番地の配列どうしを要素で比べる）を足し、
 その性質と Hash の `find_index(obj)` の一般の仕様（`ArrayEqLemmas.lean`）を証明した。意味論の定義は変わったが、正しさの根拠は

@@ -66,3 +66,5 @@ import SpinelSem.ChunkKeyWhileLemmas
 import SpinelSem.ChunkReservedLemmas
 import SpinelSem.ChunkKeyIndexLemmas
 import SpinelSem.ArrayEqLemmas
+import SpinelSem.ChunkErrMoreLemmas
+import SpinelSem.HashEqLemmas

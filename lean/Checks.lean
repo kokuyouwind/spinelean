@@ -86,6 +86,11 @@ import SpinelSem.Specs.ChunkKeyIndex
 import SpinelSem.ChunkKeyIndexLemmas
 import SpinelSem.Specs.ArrayEq
 import SpinelSem.ArrayEqLemmas
+import SpinelSem.Specs.HashEq
+import SpinelSem.Specs.ChunkErrMore
+import SpinelSem.Specs.SliceIndex
+import SpinelSem.ChunkErrMoreLemmas
+import SpinelSem.HashEqLemmas
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -2080,3 +2085,28 @@ import SpinelSem.ArrayEqLemmas
 #print axioms SpinelSem.Specs.ArrayEq.plain_ints
 #print axioms SpinelSem.Specs.ArrayEq.same_items_call
 #print axioms SpinelSem.Specs.ArrayEq.pair_index_call
+#print axioms SpinelSem.Specs.HashEq.program_output
+#print axioms SpinelSem.Specs.ChunkErrMore.program_output
+#print axioms SpinelSem.Specs.SliceIndex.program_output
+#print axioms SpinelSem.enumr_reject_errW
+#print axioms SpinelSem.enumr_each_with_index_errW
+#print axioms SpinelSem.enumr_take_while_errW
+#print axioms SpinelSem.enumr_drop_while_errW
+#print axioms SpinelSem.chunkAccK_length_le
+#print axioms SpinelSem.enumr_chunk_reject_errK
+#print axioms SpinelSem.enumr_chunk_each_with_index_errK
+#print axioms SpinelSem.enumr_chunk_take_while_errK
+#print axioms SpinelSem.enumr_chunk_drop_while_errK
+#print axioms SpinelSem.enumr_slice_each_with_index_v
+#print axioms SpinelSem.enumr_slice_each_with_index
+#print axioms SpinelSem.lookup_mem_snd
+#print axioms SpinelSem.allM_decide_ok
+#print axioms SpinelSem.eqH_hash_plain
+#print axioms SpinelSem.binopM_hash_eq
+#print axioms SpinelSem.binop_hash_eq
+#print axioms SpinelSem.eqH_hash_self
+#print axioms SpinelSem.Specs.HashEq.same_map_call
+#print axioms SpinelSem.Specs.ChunkErrMore.cemMs_free
+#print axioms SpinelSem.Specs.ChunkErrMore.cemMs_nodef
+#print axioms SpinelSem.Specs.ChunkErrMore.neg_proc_call
+#print axioms SpinelSem.Specs.ChunkErrMore.odd_runs_err
