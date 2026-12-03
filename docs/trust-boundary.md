@@ -206,6 +206,8 @@
 | **`enumr_chunk_partitionK` / `enumr_chunk_partition_selK` / `enumr_chunk_drop_whileK` / `enumr_chunk_take_whileK`**（と `enumr_chunk_packPK`・`arr_chunk_p_stopsK`・`arr_chunk_y_stopsK`・`enumr_chunk_pack_stopsK`・`enumr_chunk_packSK`） | 段階72（ChunkKeyWhileLemmas.lean）。`chunk` のキーの Proc が Symbol・nil・`:_separator`・`:_alone`（`ChunkKey`）を返しても、`chunk` の Enumerator の `partition` は区切り `chunkRunsK` をブロックの値で2つに分けた配列の組、`drop_while` は先頭から続く truthy な区切りを捨てた残り、`take_while` は先頭から続く truthy な区切り（ブロックが falsy になったら `break` で止める）の新しい配列を返す |
 | **`chunkRunsK_mem`** | 段階72（ChunkKeyWhileLemmas.lean）。区切り `chunkRunsK kxs` のどの区切りの中のどの要素 `x` も、組 `(区切りのキー, x)` が `kxs` に入っている（その要素のキーは区切りのキー） |
 | **`Specs.ChunkKeyWhile.head_pos_runs_spec` / `after_pos_runs_spec` / `split_runs_spec`**（と `*_call`・`ckw_chunk_enumr`・`keyRuns_elem`） | 段階72（chunk_key_while.rb）。どんな Integer の配列でも、`xs.chunk { |x| x == 0 ? nil : (x > 0 ? :pos : :neg) }.take_while { |k, _v| k == :pos }` はキーが `:pos` で中の要素がどれも正の区切りを、`drop_while` は残り（先頭はキーが `:pos` でない）を返し、2つをつなぐと区切り全体。`xs.chunk { |x| x.even? ? :even : :odd }.partition { |_k, v| v.size >= 2 }` の組の1つ目の区切りはどれも長さ2以上、2つ目はどれも要素1つで、中の要素の偶奇はキーどおり |
+| **`enumr_chunk_each_errK` / `enumr_chunk_map_errK`**（と `ChunkErrW`・`arr_chunk_p_errK`・`arr_chunk_y_errK`・`enumr_chunk_pack_errK`・`chunkErrW_fwd`・`enumr_map_errW`・`callBlockO_exc`・`reservedSym_index`・`runRF_done`・`chunkAccK_take_acc_prefix`） | 段階73（ChunkReservedLemmas.lean）。`chunk` のキーの Proc が、先頭の `ks.length` 個の要素で `ChunkKey` を返し、次の要素で `_` で始まるほかの Symbol（`ReservedSym`: `:_alone`・`:_separator` でない）を返すなら、`chunk` の Enumerator の `each`・`map` は、それまでに閉じた区切り（`(chunkAccK (ks.zip ys)).2`。ためている途中の区切りは渡さない）を順にブロックに渡したあと、RuntimeError（`symbols beginning with an underscore are reserved`）で止まる。後ろの要素のキーは求めない |
+| **`Specs.ChunkReserved.run_sizes_err`**（と `neg_proc_call`） | 段階73（chunk_reserved.rb）。どんな Integer の配列でも、負の数があれば `xs.chunk { |x| x < 0 ? :_neg : x.even? }.map { |_k, v| v.size }` は RuntimeError で止まり、出力は変わらない |
 | **`Specs.AllNoneIndex.all_over_call` ほか 8 個** | 段階58（all_none_index.rb）。Integer の配列で `xs.all? { |x| x > t }`・`none?`・`find_index` は `ns.all`・`!ns.any`・`ns.findIdx?`、`(lo..hi).all? { |x| x > t }` は `hi < lo ∨ t < lo`、`(lo..hi).find_index { |x| x > t }` は `max lo (t + 1) - lo`（それが範囲の中のとき。でなければ nil）、キーも値も Integer の Hash で `h.all? { |k, v| v > t }`・`none?`・`find_index` は組の列 `ps` の `all`・`!any`・`findIdx?`（前提: 要素の数が繰り返しの上限より小さい） |
 | **`Specs.EnumeratorChunk.program_output`** | Enumerator（`each_with_index.map`・`map.with_index`・`each_slice(2).map`・`select.with_index`・`times.map`・`upto(m).with_index`・`each_char.with_index`・Hash の `each.with_index`）・`chunk`・`chunk_while`・`each_cons`・Integer と Float の混ざった配列の `min`・`max`・`sort`（段階50、enumerator_chunk.rb）。全体の出力（両モード。`decide +kernel`） |
 | **`Specs.EnumeratorNext.program_output`** | Enumerator の外部イテレータ（`next`・`peek`・`rewind`）と `loop`（段階51、enumerator_next.rb）: `peek` と `next` で2つの配列をマージするメソッド、`each.with_index(1)` の `next` と `rewind`、`times`・`each_char` の Enumerator を `loop` で回す形、`break v` で値を返す `loop` とブロックの中の変数が回るたびに新しくなること、最後の `next` の StopIteration。全体の出力（両モード。`decide +kernel`） |
@@ -572,6 +574,10 @@ CRuby の array.c・enumerator.c の手順の読みと差分テスト（`next` �
 段階57（2026-12-03、`docs/decisions/2026-12-03-range-hash-find.md`）で、組み込みの Range・Hash の `find`・`any?` の一般の仕様
 （`RangeHashFindLemmas.lean`）を証明した。意味論・`harness/ast.rb`・凍結した主張は変えていない。どれも**意味論の定義についての証明**で、
 信頼する基盤は増えも減りもしていない。
+
+段階73（2026-12-03、`docs/decisions/2026-12-03-chunk-reserved-key.md`）で、`chunk` のキーが `_` で始まるほかの Symbol のときの
+RuntimeError の一般の仕様（`ChunkReservedLemmas.lean`）を証明した。意味論・`harness/ast.rb`・凍結した主張は変えていない。
+どれも**意味論の定義についての証明**で、信頼する基盤は増えも減りもしていない。
 
 段階72（2026-12-03、`docs/decisions/2026-12-03-chunk-key-while.md`）で、キーが Symbol・nil・`:_separator`・`:_alone` の `chunk` の Enumerator の
 `partition`・`drop_while`・`take_while` の一般の仕様（`ChunkKeyWhileLemmas.lean`）を証明した。意味論・`harness/ast.rb`・凍結した主張は変えていない。
