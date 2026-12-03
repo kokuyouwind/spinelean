@@ -98,7 +98,7 @@ theorem twice_sum_call (k : Nat) (lo hi : Int) (c : Ctx) (st : St)
     s.env.lookup "t" = .int (rv lo hi).sum ∧ EnumDone s.heap n0 R (.sym "each") .nil
   have hstep1 : ∀ n s, I1 n s → s.frames = S0.frames →
       (∃ v s', BODY1 c s = (.ok v, s') ∧ s'.frames = S0.frames ∧ I1 (n + 1) { s' with env := restoreVars s.env [] s'.env }) ∨
-      (∃ m s', BODY1 c s = (.error (.exc "StopIteration" m), s') ∧
+      (∃ m r s', BODY1 c s = (.error (.exc "StopIteration" m r), s') ∧
         Q1 { s' with env := restoreVars s.env [] s'.env, frames := S0.frames }) := by
     intro n s ⟨hn, hso, hse, hst, hE⟩ hsf
     obtain ⟨hpack, hok⟩ := hsrc _ _ _ hE
@@ -129,10 +129,10 @@ theorem twice_sum_call (k : Nat) (lo hi : Int) (c : Ctx) (st : St)
         · simp [restoreVars, he2, s1', Env.lookup_set_self, rv_take_succ lo hi hlt]
     · right
       have hle : (rangeVals lo hi false).length ≤ n := by simp; omega
-      obtain ⟨s1, hpeek, he1, ho1, hf1, hD1, -, -⟩ := enum_peek_end (k := k + 1) erMs_free hE hpack hok hle hm'
-      refine ⟨"iteration reached an end", s1, ?_, ?_⟩
+      obtain ⟨res, s1, hpeek, he1, ho1, hf1, hD1, -, -, -⟩ := enum_peek_end (k := k + 1) erMs_free hE hpack hok hle hm'
+      refine ⟨"iteration reached an end", res, s1, ?_, ?_⟩
       · have hpeek' : dispatch T (.ref "Enumerator" n0) "peek" [] c s =
-            (.error (.exc "StopIteration" "iteration reached an end"), s1) := by
+            (.error (.exc "StopIteration" "iteration reached an end" res), s1) := by
           rw [hdispE _ _ (by decide) (by simp [allocName])]; exact hpeek
         simp only [BODY1, RubyM.bind_run, var_run, bindO_ok, hse, hpeek', hst]
         rfl
@@ -160,7 +160,7 @@ theorem twice_sum_call (k : Nat) (lo hi : Int) (c : Ctx) (st : St)
   let Q2 : St → Prop := fun s => s.out = st.out ∧ s.env.lookup "t" = .int ((rv lo hi).sum + (rv lo hi).sum)
   have hstep2 : ∀ n s, I2 n s → s.frames = s3.frames →
       (∃ v s', BODY2 c s = (.ok v, s') ∧ s'.frames = s3.frames ∧ I2 (n + 1) { s' with env := restoreVars s.env [] s'.env }) ∨
-      (∃ m s', BODY2 c s = (.error (.exc "StopIteration" m), s') ∧
+      (∃ m r s', BODY2 c s = (.error (.exc "StopIteration" m r), s') ∧
         Q2 { s' with env := restoreVars s.env [] s'.env, frames := s3.frames }) := by
     intro n s ⟨hn, hso, hse, hst, hE⟩ hsf
     obtain ⟨hpack, hok⟩ := hsrc _ _ _ hE
@@ -182,11 +182,11 @@ theorem twice_sum_call (k : Nat) (lo hi : Int) (c : Ctx) (st : St)
         · simp [restoreVars, Env.lookup_set_self, rv_take_succ lo hi hlt, Int.add_assoc]
     · right
       have hle : (rangeVals lo hi false).length ≤ n := by simp; omega
-      obtain ⟨s1, hnext, he1, ho1, hf1, -, -, -⟩ := enum_next_end (k := k + 1) erMs_free hE hpack hok hle hm'
+      obtain ⟨res, s1, hnext, he1, ho1, hf1, -, -, -, -⟩ := enum_next_end (k := k + 1) erMs_free hE hpack hok hle hm'
       have hnext' : dispatch T (.ref "Enumerator" n0) "next" [] c s =
-          (.error (.exc "StopIteration" "iteration reached an end"), s1) := by
+          (.error (.exc "StopIteration" "iteration reached an end" res), s1) := by
         rw [hdispE _ _ (by decide) (by simp [allocName])]; exact hnext
-      refine ⟨"iteration reached an end", s1, ?_, ?_⟩
+      refine ⟨"iteration reached an end", res, s1, ?_, ?_⟩
       · simp only [BODY2, RubyM.bind_run, var_run, bindO_ok, hse, hnext']
         rfl
       · have hnl : n = L := by omega

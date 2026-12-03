@@ -74,7 +74,7 @@ theorem ext_sum_call (k b : Nat) (xs : List Int) (c : Ctx) (st : St) (ha : arrGe
   let Q : St → Prop := fun s => s.out = st.out ∧ s.env.lookup "t" = .int xs.sum
   have hstep : ∀ n s, I n s → s.frames = st.frames →
       (∃ v s', BODY c s = (.ok v, s') ∧ s'.frames = st.frames ∧ I (n + 1) { s' with env := restoreVars s.env [] s'.env }) ∨
-      (∃ m s', BODY c s = (.error (.exc "StopIteration" m), s') ∧
+      (∃ m r s', BODY c s = (.error (.exc "StopIteration" m r), s') ∧
         Q { s' with env := restoreVars s.env [] s'.env, frames := st.frames }) := by
     intro n s ⟨hn, hso, hse, hst, hE, hA⟩ hsf
     have hdisp : dispatch (table esMs (k + 4)) (.ref "Enumerator" n0) "next" [] c s =
@@ -99,7 +99,7 @@ theorem ext_sum_call (k b : Nat) (xs : List Int) (c : Ctx) (st : St) (ha : arrGe
       have hle : xs.length ≤ n := by omega
       obtain ⟨s1, hnext, he1, ho1, hf1, -, -⟩ := arr_enum_next_end (k := k + 1) esMs_free hE hA
         (by simpa [ints] using hle) (by simpa [ints] using hfuel) (by simpa [ints] using hm)
-      refine ⟨"iteration reached an end", s1, ?_, ?_, ?_⟩
+      refine ⟨"iteration reached an end", .ref "Array" b, s1, ?_, ?_, ?_⟩
       · simp only [BODY, RubyM.bind_run, var_run, bindO_ok, hse, hdisp, hnext]
         rfl
       · simp [ho1, hso]
