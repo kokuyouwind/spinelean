@@ -84,6 +84,8 @@ import SpinelSem.Specs.ChunkReserved
 import SpinelSem.ChunkReservedLemmas
 import SpinelSem.Specs.ChunkKeyIndex
 import SpinelSem.ChunkKeyIndexLemmas
+import SpinelSem.Specs.ArrayEq
+import SpinelSem.ArrayEqLemmas
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -2057,3 +2059,24 @@ import SpinelSem.ChunkKeyIndexLemmas
 #print axioms SpinelSem.Specs.ChunkKeyIndex.ckiMs_nodef
 #print axioms SpinelSem.Specs.ChunkKeyIndex.neg_proc_call
 #print axioms SpinelSem.Specs.ChunkKeyIndex.runs_of_err
+#print axioms SpinelSem.Specs.ArrayEq.program_output
+#print axioms SpinelSem.eqUnknownH_plain
+#print axioms SpinelSem.evalBinOp_eq_plain
+#print axioms SpinelSem.eqH_plain
+#print axioms SpinelSem.allM_congr'
+#print axioms SpinelSem.allM_zip_decide
+#print axioms SpinelSem.eqH_arr_plain
+#print axioms SpinelSem.binopM_arr_eq
+#print axioms SpinelSem.binop_arr_eq
+#print axioms SpinelSem.builtinEnumTarget_hashFindIndexNB
+#print axioms SpinelSem.hash_find_index_val_call
+#print axioms SpinelSem.structMembersH_append_noMark
+#print axioms SpinelSem.includedH_append_noMark
+#print axioms SpinelSem.structMembersH_set_noMark
+#print axioms SpinelSem.includedH_set_noMark
+#print axioms SpinelSem.ArrOk.append
+#print axioms SpinelSem.hash_find_index_pair_call
+#print axioms SpinelSem.Specs.ArrayEq.aeMs_fi
+#print axioms SpinelSem.Specs.ArrayEq.plain_ints
+#print axioms SpinelSem.Specs.ArrayEq.same_items_call
+#print axioms SpinelSem.Specs.ArrayEq.pair_index_call

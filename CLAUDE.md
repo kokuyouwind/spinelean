@@ -102,6 +102,7 @@
 │   ├── SpinelSem/ChunkKeyWhileLemmas.lean   # 段階72: キーが Symbol・nil・:_separator・:_alone の chunk の Enumerator の partition・drop_while・take_while（break で止まる %chunk_p の arr_chunk_p_stopsK）と区切りの中の要素とキー（chunkRunsK_mem）
 │   ├── SpinelSem/ChunkReservedLemmas.lean   # 段階73: chunk のキーが _ で始まるほかの Symbol（ReservedSym）のときの RuntimeError の一般の仕様（区切りを渡したあと例外で止まる ChunkErrW。%chunk_p・each・map）
 │   ├── SpinelSem/ChunkKeyIndexLemmas.lean   # 段階74: Enumerator の each_with_index の一般の仕様とキーつき chunk の each_with_index・filter_map、予約 Symbol の例外を to_a・select・filter_map・partition へ（*_errW）
+│   ├── SpinelSem/ArrayEqLemmas.lean     # 段階75: Array#==（別の番地の配列どうしを要素で比べる eqH）の性質と Hash の find_index([k, v]) の一般の仕様
 │   ├── SpinelSem/WhileBreakLemmas.lean  # 実証「to_s と to_i の往復」: break で抜ける while の不変条件の補題
 │   ├── SpinelSem/BlockRunLemmas.lean    # 実証「Integer#times の裏づけ」: ブロックの本体がよく振る舞うこと（BlockRunOk）とその範囲（tame）
 │   ├── SpinelSem/SpecSupport.lean   # 段階22: bin/balas が作る全体の出力の定理の補題（program_output_of_run。段階28・30 で文ごとの仕様 TopStep・TopCall・TopCallBlock、段階31 で入れ子の呼び出しの TopArgs・topStep_of_*）

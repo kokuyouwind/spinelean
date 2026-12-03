@@ -1543,20 +1543,47 @@ def structField (h : Heap) (a : Nat) (x : String) : Value :=
   | some fs => (fs.lookup ("@" ++ x)).getD .nil
   | none => .nil
 
+/-- クラス `c` が Comparable を include したか（段階43。印 `HeapObj.incl` を見る）。 -/
+def cmpClassH (h : Heap) (c : String) : Bool := (includedH h c).contains "Comparable"
+
+/-- `eqH` が自分では決めず、意味論の対象外にする組（段階75）。CRuby の `rb_equal` は先に同一性で比べ、違えば `==` を呼ぶ。
+- 両方が NaN の Float: 同じオブジェクトかどうかで結果が変わる（`n = 0.0 / 0; [n] == [n]` は true、
+  `[0.0 / 0] == [0.0 / 0]` は false）が、意味論の Float は値で同一性を持たない
+- どちらかが Comparable を include したクラスのオブジェクト（番地が同じ組を除く）: `==` が `<=>` を呼ぶが、`eqH` はメソッドを呼べない -/
+def eqUnknownH (h : Heap) : Value → Value → Bool
+  | .float x, .float y => x.isNaN && y.isNaN
+  | .ref c a, .ref d b => !(a = b && c = d) && (cmpClassH h c || cmpClassH h d)
+  | .ref c _, _ => cmpClassH h c
+  | _, .ref d _ => cmpClassH h d
+  | _, _ => false
+
 /-- `v == w`（段階41: Struct のオブジェクトはメンバーごとに `==` で比べる。CRuby の `rb_struct_equal`）。
 Struct でない値は、これまでの `==`（`evalBinOp`）と同じ。同じクラスの別の Struct なら、メンバーを前から順に比べ、
 違うものが見つかったら false。クラスが違えば false、同じオブジェクトなら true。
-`n` は入れ子の深さの上限（自分を含む Struct は CRuby が再帰を見て true にするが、ここでは上限で意味論の対象外にする）。 -/
+段階75: 配列どうしは要素ごとに比べる（CRuby の `rb_ary_equal`）。同じ番地なら true、長さが違えば false、
+そうでなければ要素を前から順に比べ、違うものが見つかったら false。配列と配列でないものは false（`to_ary` を持つ
+オブジェクトは意味論にない）。比べる組が `eqUnknownH` なら意味論の対象外（docs/decisions/2026-12-03-array-eq.md）。
+`n` は入れ子の深さの上限（自分を含む Struct・配列は CRuby が再帰を見て true にするが、ここでは上限で意味論の対象外にする）。 -/
 def eqH (mode : IntMode) (h : Heap) : Nat → Value → Value → Except Error Bool
   | 0, _, _ => .error (.outOfModel "== between structs nested too deep (or containing themselves)")
   | n + 1, v, w =>
+    if eqUnknownH h v w then .error (.outOfModel "== that calls Comparable#== or compares NaN objects by identity")
+    else
     match v, w with
     | .ref c a, .ref d b =>
       match structMembersH h c with
       | some xs =>
         if a = b then .ok true else if c ≠ d then .ok false
         else xs.allM (fun x => eqH mode h n (structField h a x) (structField h b x))
-      | none => objEq v w
+      | none =>
+        if c = "Array" ∧ d = "Array" then
+          if a = b then .ok true
+          else
+            match arrGet h a, arrGet h b with
+            | some xs, some ys =>
+              if xs.length = ys.length then (xs.zip ys).allM (fun p => eqH mode h n p.1 p.2) else .ok false
+            | _, _ => .error (.outOfModel "dangling reference (cannot happen for programs run from the start)")
+        else objEq v w
     | _, _ => (evalBinOp mode .eq v w).map Value.truthy
 
 /-- ヒープのオブジェクトへの参照か（段階41。`binop_run` の前提を `rfl` で示せるように reducible にする）。 -/
@@ -1583,9 +1610,6 @@ def BinOp.cmpName? : BinOp → Option String
   | .lt => some "<" | .le => some "<=" | .gt => some ">" | .ge => some ">="
   | .eq => some "==" | .ne => some "!="
   | _ => none
-
-/-- クラス `c` が Comparable を include したか（段階43。印 `HeapObj.incl` を見る）。 -/
-def cmpClassH (h : Heap) (c : String) : Bool := (includedH h c).contains "Comparable"
 
 /-- 二項演算の呼び出し（段階43。docs/decisions/2026-12-02-module-comparable.md）。
 - 左辺が Comparable を include したクラスのオブジェクトで、演算子が比較（`< <= > >= == !=`）なら、そのクラスのメソッド
