@@ -76,6 +76,7 @@ import SpinelSem.Specs.SliceMap
 import SpinelSem.Specs.EnumrPartition
 import SpinelSem.Specs.TruthyProc
 import SpinelSem.Specs.DropWhile
+import SpinelSem.Specs.ChunkTakeWhile
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -1931,3 +1932,24 @@ import SpinelSem.Specs.DropWhile
 #print axioms SpinelSem.Specs.DropWhile.after_over_call
 #print axioms SpinelSem.Specs.DropWhile.from_non_positive_call
 #print axioms SpinelSem.Specs.DropWhile.runs_from_short_call
+#print axioms SpinelSem.Specs.ChunkTakeWhile.program_output
+-- 段階69: chunk・chunk_while・slice_when の Enumerator の take_while と区切りの極大性
+#print axioms SpinelSem.chunkStopsW_fwd
+#print axioms SpinelSem.arr_chunk_p_stopsF
+#print axioms SpinelSem.arr_chunk_y_stopsF
+#print axioms SpinelSem.enumr_chunk_pack_stopsF
+#print axioms SpinelSem.enumr_chunk_packS
+#print axioms SpinelSem.enumr_take_while_sel
+#print axioms SpinelSem.enumr_chunk_take_while
+#print axioms SpinelSem.arr_slice_p_stopsF_v
+#print axioms SpinelSem.arr_slice_y_stopsF_v
+#print axioms SpinelSem.enumr_slice_pack_stopsF_v
+#print axioms SpinelSem.enumr_slice_packS_v
+#print axioms SpinelSem.enumr_slice_take_while_v
+#print axioms SpinelSem.sliceRuns_bnd
+#print axioms SpinelSem.sliceRuns_maximal
+#print axioms SpinelSem.Specs.ChunkTakeWhile.long_head_runs_call
+#print axioms SpinelSem.Specs.ChunkTakeWhile.long_ascent_prefix_call
+#print axioms SpinelSem.Specs.ChunkTakeWhile.ascRuns_maximal
+#print axioms SpinelSem.Specs.ChunkTakeWhile.long_ascent_prefix_spec
+#print axioms SpinelSem.Specs.ChunkTakeWhile.long_ascents_maximal
