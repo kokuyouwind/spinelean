@@ -43,7 +43,7 @@ inductive Value where
   | sym : String → Value
   /-- 例外のオブジェクト（段階39。docs/decisions/2026-12-02-raise-rescue-defaults.md）: クラス名とメッセージ。`rescue => e` で受け取る。
   メソッドは `message`・`to_s`・`is_a?` だけで、同一性を見る操作（`==` など）は意味論の対象外なので、ヒープに置かずに値として扱う -/
-  | exc : String → String → Value
+  | exc : String → String → Value → Value
   deriving Repr, Inhabited
 
 mutual
@@ -58,7 +58,7 @@ def Value.beq : Value → Value → Bool
   | .float a, .float b => decide (a = b)
   | .range a b x, .range c d y => a == c && b == d && x == y
   | .sym a, .sym b => a == b
-  | .exc c m, .exc d n => c == d && m == n
+  | .exc c m r, .exc d n q => c == d && m == n && Value.beq r q
   | _, _ => false
 
 def Value.beqFields : List (String × Value) → List (String × Value) → Bool
@@ -78,17 +78,17 @@ theorem Value.beq_iff : ∀ a b : Value, Value.beq a b = true ↔ a = b
   | .float a, .float b => by simp [Value.beq]
   | .range a b x, .range c d y => by simp [Value.beq, and_assoc]
   | .sym a, .sym b => by simp [Value.beq]
-  | .exc c m, .exc d n => by simp [Value.beq]
-  | .int _, .bool _ | .int _, .nil | .int _, .str _ | .int _, .obj _ _ | .int _, .ref _ _ | .int _, .float _ | .int _, .range _ _ _ | .int _, .sym _ | .int _, .exc _ _
-  | .bool _, .int _ | .bool _, .nil | .bool _, .str _ | .bool _, .obj _ _ | .bool _, .ref _ _ | .bool _, .float _ | .bool _, .range _ _ _ | .bool _, .sym _ | .bool _, .exc _ _
-  | .nil, .int _ | .nil, .bool _ | .nil, .str _ | .nil, .obj _ _ | .nil, .ref _ _ | .nil, .float _ | .nil, .range _ _ _ | .nil, .sym _ | .nil, .exc _ _
-  | .str _, .int _ | .str _, .bool _ | .str _, .nil | .str _, .obj _ _ | .str _, .ref _ _ | .str _, .float _ | .str _, .range _ _ _ | .str _, .sym _ | .str _, .exc _ _
-  | .obj _ _, .int _ | .obj _ _, .bool _ | .obj _ _, .nil | .obj _ _, .str _ | .obj _ _, .ref _ _ | .obj _ _, .float _ | .obj _ _, .range _ _ _ | .obj _ _, .sym _ | .obj _ _, .exc _ _
-  | .ref _ _, .int _ | .ref _ _, .bool _ | .ref _ _, .nil | .ref _ _, .str _ | .ref _ _, .obj _ _ | .ref _ _, .float _ | .ref _ _, .range _ _ _ | .ref _ _, .sym _ | .ref _ _, .exc _ _
-  | .float _, .int _ | .float _, .bool _ | .float _, .nil | .float _, .str _ | .float _, .obj _ _ | .float _, .ref _ _ | .float _, .range _ _ _ | .float _, .sym _ | .float _, .exc _ _
-  | .range _ _ _, .int _ | .range _ _ _, .bool _ | .range _ _ _, .nil | .range _ _ _, .str _ | .range _ _ _, .obj _ _ | .range _ _ _, .ref _ _ | .range _ _ _, .float _ | .range _ _ _, .sym _ | .range _ _ _, .exc _ _
-  | .sym _, .int _ | .sym _, .bool _ | .sym _, .nil | .sym _, .str _ | .sym _, .obj _ _ | .sym _, .ref _ _ | .sym _, .float _ | .sym _, .range _ _ _ | .sym _, .exc _ _
-  | .exc _ _, .int _ | .exc _ _, .bool _ | .exc _ _, .nil | .exc _ _, .str _ | .exc _ _, .obj _ _ | .exc _ _, .ref _ _ | .exc _ _, .float _ | .exc _ _, .range _ _ _ | .exc _ _, .sym _ => by
+  | .exc c m r, .exc d n q => by simp [Value.beq, Value.beq_iff r q, and_assoc]
+  | .int _, .bool _ | .int _, .nil | .int _, .str _ | .int _, .obj _ _ | .int _, .ref _ _ | .int _, .float _ | .int _, .range _ _ _ | .int _, .sym _ | .int _, .exc _ _ _
+  | .bool _, .int _ | .bool _, .nil | .bool _, .str _ | .bool _, .obj _ _ | .bool _, .ref _ _ | .bool _, .float _ | .bool _, .range _ _ _ | .bool _, .sym _ | .bool _, .exc _ _ _
+  | .nil, .int _ | .nil, .bool _ | .nil, .str _ | .nil, .obj _ _ | .nil, .ref _ _ | .nil, .float _ | .nil, .range _ _ _ | .nil, .sym _ | .nil, .exc _ _ _
+  | .str _, .int _ | .str _, .bool _ | .str _, .nil | .str _, .obj _ _ | .str _, .ref _ _ | .str _, .float _ | .str _, .range _ _ _ | .str _, .sym _ | .str _, .exc _ _ _
+  | .obj _ _, .int _ | .obj _ _, .bool _ | .obj _ _, .nil | .obj _ _, .str _ | .obj _ _, .ref _ _ | .obj _ _, .float _ | .obj _ _, .range _ _ _ | .obj _ _, .sym _ | .obj _ _, .exc _ _ _
+  | .ref _ _, .int _ | .ref _ _, .bool _ | .ref _ _, .nil | .ref _ _, .str _ | .ref _ _, .obj _ _ | .ref _ _, .float _ | .ref _ _, .range _ _ _ | .ref _ _, .sym _ | .ref _ _, .exc _ _ _
+  | .float _, .int _ | .float _, .bool _ | .float _, .nil | .float _, .str _ | .float _, .obj _ _ | .float _, .ref _ _ | .float _, .range _ _ _ | .float _, .sym _ | .float _, .exc _ _ _
+  | .range _ _ _, .int _ | .range _ _ _, .bool _ | .range _ _ _, .nil | .range _ _ _, .str _ | .range _ _ _, .obj _ _ | .range _ _ _, .ref _ _ | .range _ _ _, .float _ | .range _ _ _, .sym _ | .range _ _ _, .exc _ _ _
+  | .sym _, .int _ | .sym _, .bool _ | .sym _, .nil | .sym _, .str _ | .sym _, .obj _ _ | .sym _, .ref _ _ | .sym _, .float _ | .sym _, .range _ _ _ | .sym _, .exc _ _ _
+  | .exc _ _ _, .int _ | .exc _ _ _, .bool _ | .exc _ _ _, .nil | .exc _ _ _, .str _ | .exc _ _ _, .obj _ _ | .exc _ _ _, .ref _ _ | .exc _ _ _, .float _ | .exc _ _ _, .range _ _ _ | .exc _ _ _, .sym _ => by
     simp [Value.beq]
 
 theorem Value.beqFields_iff : ∀ fs gs : List (String × Value), Value.beqFields fs gs = true ↔ fs = gs
@@ -104,7 +104,7 @@ def Value.isObj : Value → Bool
   | .obj _ _ => true
   | .ref _ _ => true
   -- 段階39: 例外のオブジェクト（`==` は同一性とバックトレースを見るので対象外。`puts` と式展開はメッセージ）
-  | .exc _ _ => true
+  | .exc _ _ _ => true
   | _ => false
 
 @[simp] theorem Value.isObj_int (n : Int) : (Value.int n).isObj = false := rfl
@@ -116,7 +116,7 @@ def Value.isObj : Value → Bool
 @[simp] theorem Value.isObj_float (f : Float.Model) : (Value.float f).isObj = false := rfl
 @[simp] theorem Value.isObj_range (a b : Int) (x : Bool) : (Value.range a b x).isObj = false := rfl
 @[simp] theorem Value.isObj_sym (s : String) : (Value.sym s).isObj = false := rfl
-@[simp] theorem Value.isObj_exc (c m : String) : (Value.exc c m).isObj = true := rfl
+@[simp] theorem Value.isObj_exc (c m : String) (r : Value) : (Value.exc c m r).isObj = true := rfl
 
 /-- `puts` と式展開が使う文字列（Ruby の `to_s`）。 -/
 def Value.toS : Value → String
@@ -135,7 +135,7 @@ def Value.toS : Value → String
   -- `Symbol#to_s` は名前（段階38）
   | .sym s => s
   -- `Exception#to_s` はメッセージ（段階39。使われない: `puts` と式展開は `objToS?` を使う）
-  | .exc _ m => m
+  | .exc _ m _ => m
 
 /-- `puts` が1行として出す文字列。Ruby の `puts` は、文字列が改行で終わっていれば改行を足さないので、
 最後の改行を落としておく（`putsO` が行ごとに改行を足す）。 -/
@@ -165,7 +165,7 @@ def Value.className : Value → String
   | .float _ => "Float"
   | .range _ _ _ => "Range"
   | .sym _ => "Symbol"
-  | .exc c _ => c
+  | .exc c _ _ => c
 
 /-! ## クラスの継承関係（段階39。docs/decisions/2026-12-02-raise-rescue-defaults.md）
 
@@ -237,12 +237,12 @@ def builtinClassNames : List String :=
    "Numeric", "Comparable", "Enumerable", "Object", "Kernel", "BasicObject", "Struct", "Data", "Enumerator"]
 
 /-- 評価の失敗。
-- `exc`: Ruby の例外（クラス名とメッセージ）
+- `exc`: Ruby の例外（クラス名とメッセージと、StopIteration の `result` の値。段階56 で3つ目を足した。書かなければ nil）
 - `outOfFuel`: fuel 切れ
 - `outOfModel`: このモードの意味論ではプログラムの挙動を定めない（推測で埋めない）。
   例: Spinel は int64 を超える整数リテラルを Bignum にするが、この意味論は Bignum を持たない -/
 inductive Error where
-  | exc : String → String → Error
+  | exc : String → String → (result : Value := .nil) → Error
   | outOfFuel : Error
   | outOfModel : String → Error
   /-- `next v` が、いちばん内側のブロック（か while）まで伝わっているところ（段階7。docs/decisions/2026-11-30-block-control.md）。
@@ -1158,8 +1158,8 @@ def evalSend (mode : IntMode) : Value → String → List Value → Except Error
   | .sym s, "size", [] => .ok (.int s.length)
   | .str s, "to_sym", [] => .ok (.sym s)
   -- 段階39（docs/decisions/2026-12-02-raise-rescue-defaults.md）
-  | .exc _ m, "message", [] => .ok (.str m)
-  | .exc _ m, "to_s", [] => .ok (.str m)
+  | .exc _ m _, "message", [] => .ok (.str m)
+  | .exc _ m _, "to_s", [] => .ok (.str m)
   -- 段階49: `format(fmt, ...)`（`harness/ast.rb` が `fmt.%format(...)` に読む。`%` を含む名前は Ruby からは呼べない）
   | .str s, "%format", vs => formatE s vs
   | v, f, vs => .error (.outOfModel s!"{v.className}#{f} with {vs.length} argument(s) is not in the semantics")
@@ -1463,10 +1463,10 @@ def liftE (st : St) : Except Error α → Outcome α
 /-- 例外（`.exc`）で呼び出しやブロックを抜けるときに、状態を `f` で戻す（段階39）。ほかの失敗はそのまま。
 意味論は `rescue` を持つようになったので、例外で抜けた呼び出しのローカル変数を、正常に戻ったときと同じように戻す。 -/
 def excFix (f : St → St) : Error → St → St
-  | .exc _ _, s => f s
+  | .exc _ _ _, s => f s
   | _, s => s
 
-@[simp] theorem excFix_exc (f : St → St) (c m : String) (s : St) : excFix f (.exc c m) s = f s := rfl
+@[simp] theorem excFix_exc (f : St → St) (c m : String) (r : Value) (s : St) : excFix f (.exc c m r) s = f s := rfl
 @[simp] theorem excFix_outOfFuel (f : St → St) (s : St) : excFix f .outOfFuel s = s := rfl
 @[simp] theorem excFix_outOfModel (f : St → St) (m : String) (s : St) : excFix f (.outOfModel m) s = s := rfl
 @[simp] theorem excFix_next (f : St → St) (v : Value) (s : St) : excFix f (.next v) s = s := rfl
@@ -1690,7 +1690,7 @@ def putsLinesV? (h : Heap) : Nat → List Nat → Value → Option (List String)
       | none => none
     | .ref "Hash" _ => (inspectTop? h v).map (fun t => [t])
     -- 段階39: 例外のオブジェクトは `to_s`（メッセージ）を1行
-    | .exc _ m => some [(Value.str m).putsLine]
+    | .exc _ m _ => some [(Value.str m).putsLine]
     -- 段階41: Struct は `to_s`（= `inspect`）を1行
     | .ref c a => if (structMembersH h c).isSome then (inspectTop? h (.ref c a)).map (fun t => [t]) else none
     | v => if v.isObj then none else some [v.putsLine]
@@ -1705,7 +1705,7 @@ def objToS? (h : Heap) : Value → Option String
   | .ref "Hash" a => inspectTop? h (.ref "Hash" a)
   | .ref "Array" a => inspectTop? h (.ref "Array" a)
   -- 段階39: 例外のオブジェクトの `to_s` はメッセージ
-  | .exc _ m => some m
+  | .exc _ m _ => some m
   -- 段階41: Struct の `to_s` は `inspect` と同じ
   | .ref c a => if (structMembersH h c).isSome then inspectTop? h (.ref c a) else none
   | _ => none
@@ -2019,8 +2019,8 @@ def handleO (x : Outcome Value) (k kb : Value → St → Outcome Value) : Outcom
     handleO (.error (.next v), s) k kb = k v s := rfl
 @[simp] theorem handleO_brk (v : Value) (s : St) (k kb : Value → St → Outcome Value) :
     handleO (.error (.brk v), s) k kb = kb v s := rfl
-@[simp] theorem handleO_exc (c m : String) (s : St) (k kb : Value → St → Outcome Value) :
-    handleO (.error (.exc c m), s) k kb = (.error (.exc c m), s) := rfl
+@[simp] theorem handleO_exc (c m : String) (r : Value) (s : St) (k kb : Value → St → Outcome Value) :
+    handleO (.error (.exc c m r), s) k kb = (.error (.exc c m r), s) := rfl
 @[simp] theorem handleO_outOfFuel (s : St) (k kb : Value → St → Outcome Value) :
     handleO (.error .outOfFuel, s) k kb = (.error .outOfFuel, s) := rfl
 @[simp] theorem handleO_outOfModel (m : String) (s : St) (k kb : Value → St → Outcome Value) :
@@ -2054,7 +2054,7 @@ def catchRetO (x : Outcome Value) : Outcome Value :=
 
 @[simp] theorem catchRetO_ok (v : Value) (s : St) : catchRetO (.ok v, s) = (.ok v, s) := rfl
 @[simp] theorem catchRetO_ret (v : Value) (s : St) : catchRetO (.error (.ret v), s) = (.ok v, s) := rfl
-@[simp] theorem catchRetO_exc (c m : String) (s : St) : catchRetO (.error (.exc c m), s) = (.error (.exc c m), s) := rfl
+@[simp] theorem catchRetO_exc (c m : String) (r : Value) (s : St) : catchRetO (.error (.exc c m r), s) = (.error (.exc c m r), s) := rfl
 @[simp] theorem catchRetO_outOfFuel (s : St) : catchRetO (.error .outOfFuel, s) = (.error .outOfFuel, s) := rfl
 @[simp] theorem catchRetO_outOfModel (m : String) (s : St) :
     catchRetO (.error (.outOfModel m), s) = (.error (.outOfModel m), s) := rfl
@@ -2072,8 +2072,8 @@ def retToO (f : Value → Error) (x : Outcome Value) : Outcome Value :=
 
 @[simp] theorem retToO_ok (f : Value → Error) (v : Value) (s : St) : retToO f (.ok v, s) = (.ok v, s) := rfl
 @[simp] theorem retToO_ret (f : Value → Error) (v : Value) (s : St) : retToO f (.error (.ret v), s) = (.error (f v), s) := rfl
-@[simp] theorem retToO_exc (f : Value → Error) (c m : String) (s : St) :
-    retToO f (.error (.exc c m), s) = (.error (.exc c m), s) := rfl
+@[simp] theorem retToO_exc (f : Value → Error) (c m : String) (r : Value) (s : St) :
+    retToO f (.error (.exc c m r), s) = (.error (.exc c m r), s) := rfl
 @[simp] theorem retToO_outOfFuel (f : Value → Error) (s : St) : retToO f (.error .outOfFuel, s) = (.error .outOfFuel, s) := rfl
 @[simp] theorem retToO_outOfModel (f : Value → Error) (m : String) (s : St) :
     retToO f (.error (.outOfModel m), s) = (.error (.outOfModel m), s) := rfl
@@ -2094,7 +2094,7 @@ def noRetO (x : Outcome Value) : Outcome Value :=
 
 @[simp] theorem noRetO_ok (v : Value) (s : St) : noRetO (.ok v, s) = (.ok v, s) := rfl
 @[simp] theorem noRetO_ret (v : Value) (s : St) : noRetO (.error (.ret v), s) = (.error retInBlockError, s) := rfl
-@[simp] theorem noRetO_exc (c m : String) (s : St) : noRetO (.error (.exc c m), s) = (.error (.exc c m), s) := rfl
+@[simp] theorem noRetO_exc (c m : String) (r : Value) (s : St) : noRetO (.error (.exc c m r), s) = (.error (.exc c m r), s) := rfl
 @[simp] theorem noRetO_outOfFuel (s : St) : noRetO (.error .outOfFuel, s) = (.error .outOfFuel, s) := rfl
 @[simp] theorem noRetO_outOfModel (m : String) (s : St) :
     noRetO (.error (.outOfModel m), s) = (.error (.outOfModel m), s) := rfl
@@ -3470,8 +3470,8 @@ def catchBrkO (x : Outcome α) (k : α → St → Outcome Value) : Outcome Value
 @[simp] theorem catchBrkO_ok (a : α) (s : St) (k : α → St → Outcome Value) : catchBrkO (.ok a, s) k = k a s := rfl
 @[simp] theorem catchBrkO_brk (v : Value) (s : St) (k : α → St → Outcome Value) :
     catchBrkO (.error (.brk v), s) k = (.ok v, s) := rfl
-@[simp] theorem catchBrkO_exc (c m : String) (s : St) (k : α → St → Outcome Value) :
-    catchBrkO (.error (.exc c m), s) k = (.error (.exc c m), s) := rfl
+@[simp] theorem catchBrkO_exc (c m : String) (r : Value) (s : St) (k : α → St → Outcome Value) :
+    catchBrkO (.error (.exc c m r), s) k = (.error (.exc c m r), s) := rfl
 @[simp] theorem catchBrkO_outOfFuel (s : St) (k : α → St → Outcome Value) :
     catchBrkO (.error .outOfFuel, s) k = (.error .outOfFuel, s) := rfl
 @[simp] theorem catchBrkO_outOfModel (m : String) (s : St) (k : α → St → Outcome Value) :
@@ -3592,7 +3592,7 @@ def hashSelO (blk : List Value → St → Outcome Value) (bound : Nat) (a : Nat)
 def blockSumO (mode : IntMode) (init : Value) (rs : List Value) (st : St) : Outcome Value :=
   match sumInts mode init rs with
   | .ok v => (.ok v, st)
-  | .error (.exc _ _) => (.error (.outOfModel "sum with a block that overflows int64 (Spinel mode)"), st)
+  | .error (.exc _ _ _) => (.error (.outOfModel "sum with a block that overflows int64 (Spinel mode)"), st)
   | .error e => (.error e, st)
 
 /-- 初期値つきのブロックつきの `sum`（段階20）。初期値が Float のときは、配列（`rb_ary_sum`）と Range・Hash（Enumerable）で足し方が違う
@@ -4012,7 +4012,7 @@ def raiseCE (c : String) : Value → Except Error Value
 /-- `raise v`: String なら RuntimeError、例外のオブジェクトならその例外、ほかの値なら TypeError。 -/
 def raiseVE : Value → Except Error Value
   | .str m => .error (.exc "RuntimeError" m)
-  | .exc c m => .error (.exc c m)
+  | .exc c m r => .error (.exc c m r)
   | _ => .error (.exc "TypeError" "exception class/object expected")
 
 /-- `rescue` の節が、クラス `c` の例外を捕まえるか（クラスを書かない節は `StandardError`）。 -/
@@ -4043,15 +4043,15 @@ def Error.procJump : Error → Bool
 節の本体 `k i` を実行する。 -/
 def rescueO (mode : IntMode) (arms : List RescueArm) (x : Outcome Value) (k : Nat → St → Outcome Value) : Outcome Value :=
   match x with
-  | (.error (.exc c m), s) =>
+  | (.error (.exc c m r), s) =>
     match rescueSelect s.heap c arms with
-    | none => (.error (.exc c m), s)
+    | none => (.error (.exc c m r), s)
     | some (i, t) =>
       if mode = .spinel ∧ c = "RangeError" ∧ m.startsWith "integer overflow" then (.error spinelOverflowRescue, s)
       else
         match t with
         | none => k i s
-        | some t => bindO (mtargetO t (.exc c m) s) (fun _ s' => k i s')
+        | some t => bindO (mtargetO t (.exc c m r) s) (fun _ s' => k i s')
   | (.error e, s) => if e.procJump && (rescueSelect s.heap "LocalJumpError" arms).isSome then (.error ljeRescue, s) else (.error e, s)
   | (.ok v, s) => (.ok v, s)
 
@@ -4785,10 +4785,10 @@ def Program.hasWhile (p : Program) : Bool := p.any TopStmt.hasWhile
 **Spinel モードで `while` を含むプログラムが整数のオーバーフローを起こしたら意味論の対象外** にする
 （docs/decisions/2026-11-30-while.md）。範囲に収まる計算は昇格してもしなくても同じ結果になる。 -/
 def spinelPromotion (mode : IntMode) (p : Program) : Error → Error
-  | .exc "RangeError" msg =>
+  | .exc "RangeError" msg r =>
     if mode = .spinel ∧ p.hasWhile = true then
       .outOfModel s!"integer overflow in a program with while ({msg}); Spinel may promote the local to a Bignum"
-    else .exc "RangeError" msg
+    else .exc "RangeError" msg r
   | e => e
 
 /-- 意味論で実行した結果（`spinelPromotion` を当てる前）。 -/

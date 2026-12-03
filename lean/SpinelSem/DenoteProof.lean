@@ -313,7 +313,7 @@ theorem rescueO_eventually {mode : IntMode} {arms : List RescueArm} {x : Outcome
   have hX := hx (conv_of_rescueO h)
   rcases x with ⟨e | v, s⟩
   · cases e with
-    | exc c m =>
+    | exc c m r =>
       cases hsel : rescueSelect s.heap c arms with
       | none => exact hX.mono fun F hF => by rw [hF]; simp only [rescueO, hsel]
       | some p =>
@@ -328,7 +328,7 @@ theorem rescueO_eventually {mode : IntMode} {arms : List RescueArm} {x : Outcome
               simp only [rescueO, hsel, hsp, ite_false]
               exact h2
           | some t =>
-            have h' : Conv (bindO (mtargetO t (.exc c m) s) (fun _ s' => k i s')) := by
+            have h' : Conv (bindO (mtargetO t (.exc c m r) s) (fun _ s' => k i s')) := by
               simpa only [rescueO, hsel, hsp, ite_false] using h
             exact (hX.and (bindO_eventually (fun _ => Eventually.of fun _ => rfl) (fun _ s' _ hc => hk i s' hc) h')).mono
               fun F ⟨h1, h2⟩ => by

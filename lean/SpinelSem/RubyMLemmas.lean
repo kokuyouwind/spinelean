@@ -163,8 +163,8 @@ theorem binop_range (op : BinOp) (x y : Int) (e : Bool) (b : Value) :
     binop op (.range x y e) b c st = liftE st (evalBinOp c.mode op (.range x y e) b) := rfl
 theorem binop_sym (op : BinOp) (x : String) (b : Value) :
     binop op (.sym x) b c st = liftE st (evalBinOp c.mode op (.sym x) b) := rfl
-theorem binop_exc (op : BinOp) (x m : String) (b : Value) :
-    binop op (.exc x m) b c st = liftE st (evalBinOp c.mode op (.exc x m) b) := rfl
+theorem binop_exc (op : BinOp) (x m : String) (r b : Value) :
+    binop op (.exc x m r) b c st = liftE st (evalBinOp c.mode op (.exc x m r) b) := rfl
 /-- 左辺がヒープのオブジェクトで、右辺がそうでなければ `evalBinOp`（`x == nil` など）。 -/
 theorem binop_ref_nonref (op : BinOp) (cls : String) (a : Nat) (b : Value) (hb : ∀ d y, b ≠ .ref d y) :
     binop op (.ref cls a) b c st = liftE st (evalBinOp c.mode op (.ref cls a) b) := by
@@ -212,8 +212,8 @@ theorem binopM_obj (call : Callee) (op : BinOp) (cls : String) (fs : List (Strin
 theorem binopM_range (call : Callee) (op : BinOp) (x y : Int) (e : Bool) (b : Value) :
     binopM call op (.range x y e) b c st = binop op (.range x y e) b c st := rfl
 theorem binopM_sym (call : Callee) (op : BinOp) (x : String) (b : Value) : binopM call op (.sym x) b c st = binop op (.sym x) b c st := rfl
-theorem binopM_exc (call : Callee) (op : BinOp) (x m : String) (b : Value) :
-    binopM call op (.exc x m) b c st = binop op (.exc x m) b c st := rfl
+theorem binopM_exc (call : Callee) (op : BinOp) (x m : String) (r b : Value) :
+    binopM call op (.exc x m r) b c st = binop op (.exc x m r) b c st := rfl
 /-- 左辺が Comparable を include していないクラスのオブジェクトなら `binop`。 -/
 theorem binopM_ref (call : Callee) (op : BinOp) (cls : String) (a : Nat) (b : Value) (h : cmpClassH st.heap cls = false) :
     binopM call op (.ref cls a) b c st = binop op (.ref cls a) b c st := by
