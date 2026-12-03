@@ -72,6 +72,7 @@ import SpinelSem.Specs.ChunkEach
 import SpinelSem.Specs.SliceEach
 import SpinelSem.Specs.ChunkMap
 import SpinelSem.Specs.ChunkSelect
+import SpinelSem.Specs.SliceMap
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -1807,3 +1808,53 @@ import SpinelSem.Specs.ChunkSelect
 #print axioms SpinelSem.Specs.ChunkSelect.runs_of_spec
 #print axioms SpinelSem.Specs.ChunkSelect.long_runs_spec
 #print axioms SpinelSem.Specs.ChunkSelect.odd_runs_spec
+#print axioms SpinelSem.Specs.SliceMap.program_output
+-- 段階65: chunk_while・slice_when の Enumerator の map・select・reject・to_a と Enumerator の filter_map（SliceMapLemmas.lean）
+#print axioms SpinelSem.sliceRF_sliceR
+#print axioms SpinelSem.arr_slice_p_yieldsF
+#print axioms SpinelSem.arr_slice_p_yields
+#print axioms SpinelSem.arr_slice_y_yieldsF
+#print axioms SpinelSem.enumr_slice_pack_yieldsF
+#print axioms SpinelSem.enumr_slice_packF
+#print axioms SpinelSem.enumr_slice_map
+#print axioms SpinelSem.SliceAtF.append
+#print axioms SpinelSem.SliceAtF.set_lt
+#print axioms SpinelSem.SliceAtF.snoc
+#print axioms SpinelSem.enumr_slice_to_a
+#print axioms SpinelSem.enumr_slice_select
+#print axioms SpinelSem.enumr_slice_reject
+#print axioms SpinelSem.builtinEnumTarget_enumrFilterMap
+#print axioms SpinelSem.enumr_filter_map_yieldsW
+#print axioms SpinelSem.enumr_chunk_filter_map
+#print axioms SpinelSem.enumr_slice_filter_map
+#print axioms SpinelSem.Specs.SliceMap.smMs_free
+#print axioms SpinelSem.Specs.SliceMap.smMs_nodef
+#print axioms SpinelSem.Specs.SliceMap.smMs_nodef_slice
+#print axioms SpinelSem.Specs.SliceMap.eqProc_ok
+#print axioms SpinelSem.Specs.SliceMap.leProc_ok
+#print axioms SpinelSem.Specs.SliceMap.sm_procM
+#print axioms SpinelSem.Specs.SliceMap.sm_slice_enumr
+#print axioms SpinelSem.Specs.SliceMap.one_blk_step
+#print axioms SpinelSem.Specs.SliceMap.SliceAtF.toSliceAt
+#print axioms SpinelSem.Specs.SliceMap.smHeap_upd
+#print axioms SpinelSem.Specs.SliceMap.sm_slice_map
+#print axioms SpinelSem.Specs.SliceMap.sm_slice_select
+#print axioms SpinelSem.Specs.SliceMap.sm_slice_reject
+#print axioms SpinelSem.Specs.SliceMap.sm_slice_filter_map
+#print axioms SpinelSem.Specs.SliceMap.size_body
+#print axioms SpinelSem.Specs.SliceMap.size_ge2_body
+#print axioms SpinelSem.Specs.SliceMap.size_lt2_body
+#print axioms SpinelSem.Specs.SliceMap.sliceRuns_seg
+#print axioms SpinelSem.Specs.SliceMap.equalRuns_seg
+#print axioms SpinelSem.Specs.SliceMap.ascRuns_seg
+#print axioms SpinelSem.Specs.SliceMap.run_lengths_call
+#print axioms SpinelSem.Specs.SliceMap.run_lengths_spec
+#print axioms SpinelSem.Specs.SliceMap.long_ascents_call
+#print axioms SpinelSem.Specs.SliceMap.long_ascents_spec
+#print axioms SpinelSem.Specs.SliceMap.repeated_runs_call
+#print axioms SpinelSem.Specs.SliceMap.repeated_runs_spec
+#print axioms SpinelSem.Specs.SliceMap.repeat_counts_call
+#print axioms SpinelSem.Specs.SliceMap.filter_map_longSize
+#print axioms SpinelSem.Specs.SliceMap.repeat_counts_spec
+#print axioms SpinelSem.Specs.SliceMap.ascents_of_call
+#print axioms SpinelSem.Specs.SliceMap.ascents_of_spec
