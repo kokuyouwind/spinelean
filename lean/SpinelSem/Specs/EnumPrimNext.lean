@@ -74,7 +74,7 @@ theorem char_count_call (k : Nat) (s : String) (c : Ctx) (st : St)
   let Q : St → Prop := fun s' => s'.out = st.out ∧ s'.env.lookup "n" = .int L
   have hstep : ∀ n s', I n s' → s'.frames = S0.frames →
       (∃ v s'', BODY c s' = (.ok v, s'') ∧ s''.frames = S0.frames ∧ I (n + 1) { s'' with env := restoreVars s'.env [] s''.env }) ∨
-      (∃ m s'', BODY c s' = (.error (.exc "StopIteration" m), s'') ∧
+      (∃ m r s'', BODY c s' = (.error (.exc "StopIteration" m r), s'') ∧
         Q { s'' with env := restoreVars s'.env [] s''.env, frames := S0.frames }) := by
     intro n s' ⟨hn, hso, hse, hst, hE⟩ hsf
     obtain ⟨hpack, hok⟩ := each_char_enum_src epMs_free hE.obj hfuel
@@ -95,11 +95,11 @@ theorem char_count_call (k : Nat) (s : String) (c : Ctx) (st : St)
         · simp [restoreVars, Env.lookup_set_self]
     · right
       have hle : (charVals s).length ≤ n := by simp; omega
-      obtain ⟨s1, hnext, he1, ho1, hf1, -, -, -⟩ := enum_next_end (k := k + 1) epMs_free hE hpack hok hle hm'
+      obtain ⟨res, s1, hnext, he1, ho1, hf1, -, -, -, -⟩ := enum_next_end (k := k + 1) epMs_free hE hpack hok hle hm'
       have hnext' : dispatch T (.ref "Enumerator" n0) "next" [] c s' =
-          (.error (.exc "StopIteration" "iteration reached an end"), s1) := by
+          (.error (.exc "StopIteration" "iteration reached an end" res), s1) := by
         rw [hdispE _ _ (by decide) (by simp [allocName])]; exact hnext
-      refine ⟨"iteration reached an end", s1, ?_, ?_⟩
+      refine ⟨"iteration reached an end", res, s1, ?_, ?_⟩
       · simp only [BODY, RubyM.bind_run, var_run, bindO_ok, hse, hnext']
         rfl
       · have hnl : n = L := by omega
@@ -167,7 +167,7 @@ theorem down_sum_call (k : Nat) (hi lo : Int) (c : Ctx) (st : St)
   let Q : St → Prop := fun s => s.out = st.out ∧ s.env.lookup "t" = .int (dv hi lo).sum
   have hstep : ∀ n s, I n s → s.frames = S0.frames →
       (∃ v s', BODY c s = (.ok v, s') ∧ s'.frames = S0.frames ∧ I (n + 1) { s' with env := restoreVars s.env [] s'.env }) ∨
-      (∃ m s', BODY c s = (.error (.exc "StopIteration" m), s') ∧
+      (∃ m r s', BODY c s = (.error (.exc "StopIteration" m r), s') ∧
         Q { s' with env := restoreVars s.env [] s'.env, frames := S0.frames }) := by
     intro n s ⟨hn, hso, hse, hst, hE⟩ hsf
     obtain ⟨hpack, hok⟩ := downto_enum_src epMs_free hE.obj hfuel
@@ -189,11 +189,11 @@ theorem down_sum_call (k : Nat) (hi lo : Int) (c : Ctx) (st : St)
         · simp [restoreVars, Env.lookup_set_self, dv_take_succ hi lo hlt]
     · right
       have hle : (downVals hi lo).length ≤ n := by simp; omega
-      obtain ⟨s1, hnext, he1, ho1, hf1, -, -, -⟩ := enum_next_end (k := k + 1) epMs_free hE hpack hok hle hm'
+      obtain ⟨res, s1, hnext, he1, ho1, hf1, -, -, -, -⟩ := enum_next_end (k := k + 1) epMs_free hE hpack hok hle hm'
       have hnext' : dispatch T (.ref "Enumerator" n0) "next" [] c s =
-          (.error (.exc "StopIteration" "iteration reached an end"), s1) := by
+          (.error (.exc "StopIteration" "iteration reached an end" res), s1) := by
         rw [hdispE _ _ (by decide) (by simp [allocName])]; exact hnext
-      refine ⟨"iteration reached an end", s1, ?_, ?_⟩
+      refine ⟨"iteration reached an end", res, s1, ?_, ?_⟩
       · simp only [BODY, RubyM.bind_run, var_run, bindO_ok, hse, hnext']
         rfl
       · have hnl : n = L := by omega

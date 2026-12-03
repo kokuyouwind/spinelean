@@ -81,10 +81,10 @@ theorem table_proc_call_ret {ms : Methods} {k : Nat} {p : Nat} {ps : List String
     unfold procRetErr at h; split at h <;> cases h
   simp only [invokeO, hf, hbt, hpt, ite_true, invokeProcO, hh, hp]
   simp only [Bool.false_and, Bool.and_false, Bool.false_eq_true, ite_false, and_false, withHomeO_false, hb, retToO_ret]
-  have hnx : ∀ c m, procRetErr env p v ≠ .exc c m := fun c m h => by
+  have hnx : ∀ c m r, procRetErr env p v ≠ .exc c m r := fun c m r h => by
     unfold procRetErr at h; split at h <;> cases h
   generalize procRetErr env p v = E at hne hnb hnx
-  cases E <;> first | rfl | (exfalso; exact hne _ rfl) | (exfalso; exact hnb _ rfl) | (exfalso; exact hnx _ _ rfl)
+  cases E <;> first | rfl | (exfalso; exact hne _ rfl) | (exfalso; exact hnb _ rfl) | (exfalso; exact hnx _ _ _ rfl)
 
 /-- `retHome` は `return`・`next`・`break` ではない。 -/
 theorem retHome_ne_ret (h : Nat) (w : Value) : ∀ v, Error.retHome h w ≠ .ret v := fun _ e => by cases e

@@ -854,7 +854,12 @@ partial def valueTermFull : Value → String
   | .float f => s!"(.float {floatTerm f})"
   | .range lo hi x => s!"(.range {leanInt lo} {leanInt hi} {x})"
   | .sym s => s!"(.sym {s.quote})"
-  | .exc c m => s!"(.exc {c.quote} {m.quote})"
+  | .exc c m r => s!"(.exc {c.quote} {m.quote} {valueTermFull r})"
+
+/-- 例外の3つ目（StopIteration の `result`。段階56）の項。nil なら書かない（既定値）。 -/
+def excResultTerm : Value → String
+  | .nil => ""
+  | r => " " ++ valueTermFull r
 
 def envTerm (env : Env) : String := leanList (env.map fun (x, v) => s!"({x.quote}, {valueTermFull v})")
 
@@ -879,7 +884,7 @@ def hasProc (st : St) : Bool := st.heap.any fun | .proc .. => true | _ => false
 /-- 結果の項（値か例外の項と、後の状態の項）。例外は `exc` だけ（ほかの止まり方は項にしない）。 -/
 def outcomeTerm : Outcome Value → Except String (String × String)
   | (.ok v, st) => pure (s!".ok {valueTermFull v}", stTerm st)
-  | (.error (.exc c m), st) => pure (s!".error (.exc {c.quote} {m.quote})", stTerm st)
+  | (.error (.exc c m r), st) => pure (s!".error (.exc {c.quote} {m.quote}{excResultTerm r})", stTerm st)
   | (.error .outOfFuel, _) => throw "fuel"
   | _ => throw "トップレベルの文が意味論の対象外か、例外以外で止まる"
 
@@ -1244,8 +1249,8 @@ def main (args : List String) : IO UInt32 := do
     let r := runProgram mode fuel prog
     match r.error with
     | none => IO.println s!"\{ stdout := {repr r.stdout}, error := none }"; return 0
-    | some (.exc cls msg) =>
-      IO.println s!"\{ stdout := {repr r.stdout}, error := some (.exc {repr cls} {repr msg}) }"; return 0
+    | some (.exc cls msg res) =>
+      IO.println s!"\{ stdout := {repr r.stdout}, error := some (.exc {repr cls} {repr msg}{SpinelRun.excResultTerm res}) }"; return 0
     | some .outOfFuel => IO.eprintln "spinel-sem: out of fuel (LeanOutOfFuel)"; return 3
     | some (.outOfModel why) => IO.eprintln s!"spinel-sem: {why} (LeanOutOfModel)"; return 3
     | some _ => IO.eprintln "spinel-sem: control flow escaped (LeanOutOfModel)"; return 3
@@ -1293,7 +1298,7 @@ def main (args : List String) : IO UInt32 := do
   IO.print r.stdout
   match r.error with
   | none => return 0
-  | some (.exc cls msg) => IO.eprintln s!"spinel-sem: {msg} ({cls})"; return 1
+  | some (.exc cls msg _) => IO.eprintln s!"spinel-sem: {msg} ({cls})"; return 1
   | some .outOfFuel => IO.eprintln "spinel-sem: out of fuel (LeanOutOfFuel)"; return 3
   | some (.outOfModel why) => IO.eprintln s!"spinel-sem: {why} (LeanOutOfModel)"; return 3
   -- ブロックか while の外まで出た next / break（BalasRuby のプログラムでは起きない。Prism が構文エラーにする）

@@ -31,7 +31,8 @@ module SpinelAst
   # ほかの一覧にないもの。`with_index` は Enumerator のメソッド
   ENUMERATOR_SENDS0 = %w[each times upto downto each_char with_index].freeze
   # 段階51（docs/decisions/2026-12-03-enumerator-next.md）: 外部イテレータの next・peek・rewind（Integer#next などは意味論の対象外）
-  ENUMERATOR_SENDS = (ENUMERATOR_SENDS0 + %w[next peek rewind]).freeze
+  # 段階56: StopIteration#result（rescue で受け取った例外のオブジェクトのメソッド）
+  ENUMERATOR_SENDS = (ENUMERATOR_SENDS0 + %w[next peek rewind result]).freeze
   # 段階43（docs/decisions/2026-12-02-module-comparable.md）: Comparable が定義する比較の演算子と、レシーバつきで呼ぶメソッド
   CMP_OPS = %w[< <= > >= == !=].freeze
   COMPARABLE_METHODS = %w[between? clamp].freeze
@@ -875,7 +876,7 @@ module SpinelAst
 
   # `loop { ... }` を意味論の内部のトップレベルのメソッド `%loop`（値を使わない位置）・`%loop_v`（値を使う位置）にブロックを
   # 渡す呼び出しに読む。ブロックなので、ブロックの中で初めて代入した変数は回るたびに新しくなる（while と違う）。
-  # 意味論の例外は StopIteration#result を持たないので、値を使う位置で StopIteration で終わると意味論の対象外になる
+  # 値を使う位置の `%loop_v` は、StopIteration で終わるとその result を返す（段階56。docs/decisions/2026-12-03-stop-iteration-result.md）
   def loop_call(node, discard: false)
     b = block(node.block, discard: true)
     { t: "call_block", name: discard ? "%loop" : "%loop_v", args: [], params: b[:params], locals: b[:locals], body: b[:body] }

@@ -24,8 +24,8 @@ theorem retryM_run : (retryM : RubyM Value) c st = (.error .retry, st) := rfl
 
 @[simp] theorem retryO_retry (k : St → Outcome Value) (s : St) : retryO (.error .retry, s) k = k s := rfl
 @[simp] theorem retryO_ok (v : Value) (k : St → Outcome Value) (s : St) : retryO (.ok v, s) k = (.ok v, s) := rfl
-@[simp] theorem retryO_exc (cls msg : String) (k : St → Outcome Value) (s : St) :
-    retryO (.error (.exc cls msg), s) k = (.error (.exc cls msg), s) := rfl
+@[simp] theorem retryO_exc (cls msg : String) (rv : Value) (k : St → Outcome Value) (s : St) :
+    retryO (.error (.exc cls msg rv), s) k = (.error (.exc cls msg rv), s) := rfl
 
 theorem rescueLoop_succ (body : RubyM Value) (arms : List RescueArm) (hs : List (RubyM Value)) (els : RubyM Value)
     (he : Bool) (i : Nat) :
@@ -41,8 +41,8 @@ theorem rescueLoop_ok {body : RubyM Value} {arms : List RescueArm} {hs : List (R
 
 /-- 本体が例外で止まり、変数を受けない `i` 番目の節が捕まえて、節の本体の結果が `retry` でなければ、その結果。 -/
 theorem rescueLoop_caught {body : RubyM Value} {arms : List RescueArm} {hs : List (RubyM Value)} {els : RubyM Value}
-    {he : Bool} {n j : Nat} {cls msg : String} {s : St} {r : Outcome Value}
-    (h : body c st = (.error (.exc cls msg), s)) (hsel : rescueSelect s.heap cls arms = some (j, none))
+    {he : Bool} {n j : Nat} {cls msg : String} {rv : Value} {s : St} {r : Outcome Value}
+    (h : body c st = (.error (.exc cls msg rv), s)) (hsel : rescueSelect s.heap cls arms = some (j, none))
     (hov : (c.mode = .spinel ∧ cls = "RangeError" ∧ msg.startsWith "integer overflow" = true) = False)
     (hh : pickM hs j c s = r) (hr : r.1 ≠ .error .retry) :
     rescueLoop body arms hs els he c (n + 1) st = r := by
@@ -53,8 +53,8 @@ theorem rescueLoop_caught {body : RubyM Value} {arms : List RescueArm} {hs : Lis
 
 /-- 本体が例外で止まり、変数を受けない `i` 番目の節が捕まえて、節の本体が `retry` で終われば、上限を1つ減らしてやり直す。 -/
 theorem rescueLoop_retry {body : RubyM Value} {arms : List RescueArm} {hs : List (RubyM Value)} {els : RubyM Value}
-    {he : Bool} {n j : Nat} {cls msg : String} {s s' : St}
-    (h : body c st = (.error (.exc cls msg), s)) (hsel : rescueSelect s.heap cls arms = some (j, none))
+    {he : Bool} {n j : Nat} {cls msg : String} {rv : Value} {s s' : St}
+    (h : body c st = (.error (.exc cls msg rv), s)) (hsel : rescueSelect s.heap cls arms = some (j, none))
     (hov : (c.mode = .spinel ∧ cls = "RangeError" ∧ msg.startsWith "integer overflow" = true) = False)
     (hh : pickM hs j c s = (.error .retry, s')) :
     rescueLoop body arms hs els he c (n + 1) st = rescueLoop body arms hs els he c n s' := by
@@ -62,9 +62,9 @@ theorem rescueLoop_retry {body : RubyM Value} {arms : List RescueArm} {hs : List
 
 /-- どの節も捕まえなければ、その例外。 -/
 theorem rescueLoop_uncaught {body : RubyM Value} {arms : List RescueArm} {hs : List (RubyM Value)} {els : RubyM Value}
-    {he : Bool} {n : Nat} {cls msg : String} {s : St}
-    (h : body c st = (.error (.exc cls msg), s)) (hsel : rescueSelect s.heap cls arms = none) :
-    rescueLoop body arms hs els he c (n + 1) st = (.error (.exc cls msg), s) := by
+    {he : Bool} {n : Nat} {cls msg : String} {rv : Value} {s : St}
+    (h : body c st = (.error (.exc cls msg rv), s)) (hsel : rescueSelect s.heap cls arms = none) :
+    rescueLoop body arms hs els he c (n + 1) st = (.error (.exc cls msg rv), s) := by
   simp only [rescueLoop_succ, h, rescueExO, rescueO, hsel]
 
 end SpinelSem
