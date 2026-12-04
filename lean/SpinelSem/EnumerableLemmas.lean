@@ -157,8 +157,8 @@ theorem foldl_optMaxStep_some (a : Int) (xs : List Int) : xs.foldl optMaxStep (s
     simp only [List.foldl, optMaxStep]
     rw [ih]; congr 2
     by_cases h : 0 < cmpI x a
-    · rw [if_pos h]; have := cmpI_pos.mp h; omega
-    · rw [if_neg h]; have : ¬ a < x := fun h' => h (cmpI_pos.mpr h'); omega
+    · rw [ite_eq_left h]; have := cmpI_pos.mp h; omega
+    · rw [ite_eq_right h]; have : ¬ a < x := fun h' => h (cmpI_pos.mpr h'); omega
 
 theorem foldl_optMaxStep_none (xs : List Int) : xs.foldl optMaxStep none = xs.max? := by
   cases xs with

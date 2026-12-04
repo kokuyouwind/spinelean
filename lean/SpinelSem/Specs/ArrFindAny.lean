@@ -51,7 +51,7 @@ def gtv (t : Int) : Value → Value
   | _ => .nil
 
 /-- ブロック `{ |x| x > t }` を `yield` で呼んだもの（`find`・`any?` の中から呼ぶ）は、Integer の要素について状態を変えずに `x > t` を返す。 -/
-theorem gt_block (call : Callee) (E : Env) (F : List Env) (t n : Int) (s : St) (c : Ctx)
+theorem gt_block (E : Env) (F : List Env) (t n : Int) (s : St) (c : Ctx)
     (hE : List.lookup "t" E = some (.int t)) (hx : List.lookup "x" E = none) (hs : s.frames = E :: F) :
     yieldBlkO ["x"] ["x"] ((do binop .gt (← var "x") (← var "t")) c) [.int n] s = (.ok (gtv t (.int n)), s) := by
   rw [yieldBlkO_cons hs]
@@ -87,7 +87,7 @@ theorem first_over_call (k b : Nat) (ns : List Int) (t : Int) (c : Ctx) (st : St
     (st := { S with frames := S.env :: S.frames }) (q := gtv t) afMs_find rfl ha (by simpa using hfuel)
     (fun x hx s hs _ => by
       obtain ⟨n, -, rfl⟩ := List.mem_map.1 hx
-      exact gt_block (table afMs (k + 1)) S.env S.frames t n s c rfl rfl hs)
+      exact gt_block S.env S.frames t n s c rfl rfl hs)
   have hb : denote (table afMs (k + 2)) ArrFindAny.«first_over».body c
       { st with env := ["xs", "t"].zip [Value.ref "Array" b, Value.int t] } =
       (.ok (match ns.find? (fun n => decide (n > t)) with | some n => .int n | none => .nil), S) := by
@@ -113,7 +113,7 @@ theorem any_over_call (k b : Nat) (ns : List Int) (t : Int) (c : Ctx) (st : St)
     (st := { S with frames := S.env :: S.frames }) (q := gtv t) afMs_any rfl ha (by simpa using hfuel)
     (fun x hx s hs _ => by
       obtain ⟨n, -, rfl⟩ := List.mem_map.1 hx
-      exact gt_block (table afMs (k + 1)) S.env S.frames t n s c rfl rfl hs)
+      exact gt_block S.env S.frames t n s c rfl rfl hs)
   have hb : denote (table afMs (k + 2)) ArrFindAny.«any_over».body c
       { st with env := ["xs", "t"].zip [Value.ref "Array" b, Value.int t] } =
       (.ok (.bool (ns.any (fun n => decide (n > t)))), S) := by

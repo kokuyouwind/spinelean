@@ -108,7 +108,7 @@ theorem HeapUpd.append (W : Nat → Prop) (H t : Heap) : HeapUpd W H (H ++ t) :=
 theorem HeapUpd.set {W : Nat → Prop} {H : Heap} {q : Nat} (hq : W q) (o : HeapObj) : HeapUpd W H (H.set q o) := by
   refine ⟨by simp, fun i _ hw => ?_⟩
   have : q ≠ i := fun h => hw (h ▸ hq)
-  simp [List.getElem?_set, this]
+  simp [this]
 
 theorem HeapUpd.arrGet {W : Nat → Prop} {H H' : Heap} {b : Nat} {ys : List Value} (hu : HeapUpd W H H') (hb : ¬ W b)
     (ha : arrGet H b = some ys) : arrGet H' b = some ys := by
@@ -137,8 +137,8 @@ theorem heapUpd_false_iff {H H' : Heap} : HeapUpd (fun _ => False) H H' ↔ ∃ 
       intro i
       rw [List.getElem?_take]
       by_cases hi : i < H.length
-      · simp only [hi, if_true]; exact he i hi id
-      · simp only [hi, if_false]; rw [List.getElem?_eq_none (by omega)]
+      · simp only [hi, ite_true]; exact he i hi id
+      · simp only [hi, ite_false]; rw [List.getElem?_eq_none (by omega)]
     refine ⟨H'.drop H.length, ?_⟩
     calc H' = H'.take H.length ++ H'.drop H.length := (List.take_append_drop _ _).symm
       _ = H ++ H'.drop H.length := by rw [htake]

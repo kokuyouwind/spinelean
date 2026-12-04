@@ -78,13 +78,13 @@ theorem check_call (k h : Nat) (c : Ctx) (s : St) (x : Int)
         (.error (.ret (.int (-1))), { s with env := [("x", .int x), (homeKey, .ref homeClass h)] }) := by
       rw [hbp]
       simp [csBody, denote, rubym, Env.lookup_cons, lit_run hc0, lit_run hm1, evalBinOp_lt, hx, returnM_run]
-    rw [if_pos hx, table_proc_call_ret pr_call_find pr_call_bt pr_call_pt hp hb, procRetErr_home]
+    rw [ite_eq_left hx, table_proc_call_ret pr_call_find pr_call_bt pr_call_pt hp hb, procRetErr_home]
   · have hb : denote (table prMs k) csBody c
         { s with env := bindParams [(homeKey, .ref homeClass h)] ["x"] (yieldArgs ["x"] [.int x] s.heap) } =
         (.ok .nil, { s with env := [("x", .int x), (homeKey, .ref homeClass h)] }) := by
       rw [hbp]
       simp [csBody, denote, rubym, Env.lookup_cons, lit_run hc0, evalBinOp_lt, hx]
-    rw [if_neg hx, table_proc_call pr_call_find pr_call_bt pr_call_pt hp hb]
+    rw [ite_eq_right hx, table_proc_call pr_call_find pr_call_bt pr_call_pt hp hb]
 
 /-- **proc の `return` で作ったメソッドから戻る**: `checked_sum(a, b)` は、a か b が負なら `check` の中の `return -1` で -1 を返し、
 そうでなければ `a + b` を返す。ヒープの末尾に呼び出しの印と `check` の Proc を置き、出力とローカル変数は変えない。
@@ -124,14 +124,14 @@ theorem checked_sum_call (k : Nat) (c : Ctx) (st : St) (a b : Int) (hfit : 0 ≤
       · simp [ha, hb, assign_run, var_run, Env.set, Env.lookup_cons, hcall, st1, E1, binop_int, binop_str, binop_float, binop_bool, binop_nil, binop_ref_nil, binop_r_nil, binop_r_int,
           evalBinOp_add (hfit (by omega) (by omega)), liftE_ok]
   by_cases ha : a < 0
-  · rw [if_pos ha] at hb
+  · rw [ite_eq_left ha] at hb
     rw [table_call_home_retHome rfl rfl (by decide) hb]
     simp [ha, st1, H, h]
   · by_cases hb' : b < 0
-    · rw [if_neg ha, if_pos hb'] at hb
+    · rw [ite_eq_right ha, ite_eq_left hb'] at hb
       rw [table_call_home_retHome rfl rfl (by decide) hb]
       simp [ha, hb', st1, H, h]
-    · rw [if_neg ha, if_neg hb'] at hb
+    · rw [ite_eq_right ha, ite_eq_right hb'] at hb
       rw [table_call_home_ok rfl rfl (by decide) hb]
       simp [ha, hb', st1, H, h]
 
@@ -161,13 +161,13 @@ theorem found_call (k h : Nat) (c : Ctx) (s : St) (t : Int) (i : Nat) (hsq : Fit
         (.error (.ret (.int i)), { s with env := ("x", .int i) :: fsEnv h }) := by
       rw [hbp]
       simp [fsBody, fsEnv, denote, rubym, cvar_run, Env.lookup_cons, hcr, evalBinOp_mul hsq, evalBinOp_ge, hx, returnM_run]
-    rw [if_pos hx, table_proc_call_ret pr_call_find pr_call_bt pr_call_pt hp hb]
+    rw [ite_eq_left hx, table_proc_call_ret pr_call_find pr_call_bt pr_call_pt hp hb]
     simp [fsEnv, procRetErr, List.lookup]
   · have hb : denote (table prMs k) fsBody c { s with env := bindParams (fsEnv h) ["x"] (yieldArgs ["x"] [.int i] s.heap) } =
         (.ok .nil, { s with env := ("x", .int i) :: fsEnv h }) := by
       rw [hbp]
       simp [fsBody, fsEnv, denote, rubym, cvar_run, Env.lookup_cons, hcr, evalBinOp_mul hsq, evalBinOp_ge, hx]
-    rw [if_neg hx, table_proc_call pr_call_find pr_call_bt pr_call_pt hp hb]
+    rw [ite_eq_right hx, table_proc_call pr_call_find pr_call_bt pr_call_pt hp hb]
 
 /-- `run_check(found, i)`: `found` の `return i` は `run_check` を通り抜ける（`retHome` のまま止まる）。そうでなければ 0。 -/
 theorem run_check_found (k h : Nat) (c : Ctx) (s : St) (t : Int) (i : Nat) (hsq : Fits c.mode ((i : Int) * i))
@@ -189,9 +189,9 @@ theorem run_check_found (k h : Nat) (c : Ctx) (s : St) (t : Int) (i : Nat) (hsq 
     · simp [hx, s1]
     · simp [hx, lit_run hc0]
   by_cases hx : t ≤ (i : Int) * i
-  · rw [if_pos hx] at hb ⊢
+  · rw [ite_eq_left hx] at hb ⊢
     exact table_call_error rfl rfl hb (retHome_ne_ret _ _)
-  · rw [if_neg hx] at hb ⊢
+  · rw [ite_eq_right hx] at hb ⊢
     rw [table_call rfl rfl hb]
 
 /-- **別のメソッドに渡した proc の `return`**（共通の形）: `i < j` では `i² < t`、`j < n` なら `t ≤ j²` のとき、
@@ -253,7 +253,7 @@ theorem first_square_at_least_spec (k : Nat) (c : Ctx) (st : St) (n : Nat) (t : 
         rcases Nat.lt_or_ge i j with hij | hij
         · left
           have hnx : ¬ t ≤ (i : Int) * i := by have := hpre i hij; omega
-          rw [if_neg hnx] at hrc
+          rw [ite_eq_right hnx] at hrc
           refine ⟨.int ((i : Int) + 1), { s with env := LE (i + 1) }, ?_, ⟨i + 1, hij, rfl, hsh, hso⟩, ?_⟩
           · simp only [RubyM.bind_run, var_run, hlf, hli, bindO_ok, hrc, lit_run hc1, binop_int, binop_str, binop_float, binop_bool, binop_nil, binop_ref_nil, binop_r_nil, binop_r_int,
               evalBinOp_add (hfit i hlt), liftE_ok, assign_run]
@@ -263,7 +263,7 @@ theorem first_square_at_least_spec (k : Nat) (c : Ctx) (st : St) (n : Nat) (t : 
           have hij' : i = j := by omega
           subst hij'
           have hx : t ≤ (i : Int) * i := hat (by omega)
-          rw [if_pos hx] at hrc
+          rw [ite_eq_left hx] at hrc
           refine ⟨_, { s with env := ("x", .int i) :: fsEnv h }, ?_, retHome_ne_next _ _, retHome_ne_brk _ _,
             fun h => absurd h (by omega), fun _ => ⟨_, rfl, hsh, hso⟩⟩
           simp only [RubyM.bind_run, var_run, hlf, hli, bindO_ok, hrc, bindO_error]
@@ -306,12 +306,12 @@ theorem first_square_at_least_spec (k : Nat) (c : Ctx) (st : St) (n : Nat) (t : 
   · obtain ⟨s', hw, hsh, hso⟩ := hQs hjn
     have hb := hstart _ hw
     rw [bindO_error] at hb
-    rw [table_call_home_retHome rfl rfl (by decide) hb, if_pos hjn]
+    rw [table_call_home_retHome rfl rfl (by decide) hb, ite_eq_left hjn]
     simp [hsh, hso, H, h]
   · obtain ⟨s', hw, hsh, hso⟩ := hQn (by omega)
     have hb := hstart _ hw
     rw [bindO_ok, lit_run hm1] at hb
-    rw [table_call_home_ok rfl rfl (by decide) hb, if_neg hjn]
+    rw [table_call_home_ok rfl rfl (by decide) hb, ite_eq_right hjn]
     simp [hsh, hso, H, h]
 
 /-- `first_square_at_least` で見つかる場合: `j < n` が `j² ≥ t` になる最初の数なら、`j` を返す。 -/
@@ -320,7 +320,7 @@ theorem first_square_at_least_found (k : Nat) (c : Ctx) (st : St) (n : Nat) (t :
     (hfuel : n < c.fuel) (hn : Fits c.mode n) (hsq : Fits c.mode ((n : Int) * n)) :
     table prMs (k + 3) "first_square_at_least" [.int n, .int t] c st =
       (.ok (.int j), { st with heap := st.heap ++ fsHeap st.heap.length t }) := by
-  rw [first_square_at_least_spec k c st n t j (by omega) hpre (fun _ => hat) hfuel hn hsq, if_pos hj]
+  rw [first_square_at_least_spec k c st n t j (by omega) hpre (fun _ => hat) hfuel hn hsq, ite_eq_left hj]
 
 /-- `first_square_at_least` で見つからない場合: `n` より小さいどの数も `x² < t` なら、-1 を返す。 -/
 theorem first_square_at_least_missing (k : Nat) (c : Ctx) (st : St) (n : Nat) (t : Int)
@@ -329,6 +329,6 @@ theorem first_square_at_least_missing (k : Nat) (c : Ctx) (st : St) (n : Nat) (t
     table prMs (k + 3) "first_square_at_least" [.int n, .int t] c st =
       (.ok (.int (-1)), { st with heap := st.heap ++ fsHeap st.heap.length t }) := by
   rw [first_square_at_least_spec k c st n t n (Nat.le_refl _) hnone (fun h => absurd h (Nat.lt_irrefl _)) hfuel hn hsq,
-    if_neg (Nat.lt_irrefl _)]
+    ite_eq_right (Nat.lt_irrefl _)]
 
 end SpinelSem.Specs.ProcReturnGuard

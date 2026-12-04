@@ -123,7 +123,7 @@ theorem formatE_noOut (fmt : String) (vs : List Value) : NoOut (formatE fmt vs) 
 theorem strBinOp_noOut (op : BinOp) (a : String) (w : Value) : NoOut (strBinOp op a w) := by
   unfold strBinOp
   intro e h
-  (repeat' split at h) <;> first | exact formatE_noOut _ _ e h | (cases h; rfl) | simp_all [isOut] | (injection h with h; subst h; rfl)
+  (repeat' split at h) <;> first | exact formatE_noOut _ _ e h | (cases h; rfl) | simp_all | (injection h with h; subst h; rfl)
 
 theorem floatBinOp_noOut (mode : IntMode) (op : BinOp) (v w : Value) : NoOut (floatBinOp mode op v w) := by
   unfold floatBinOp; noout_tac

@@ -46,8 +46,8 @@ theorem selVals_map {α : Type} (xs : List α) (f : α → Value) (p : α → Bo
   | cons x xs ih =>
     unfold selVals at ih ⊢
     by_cases hp : p x
-    · rw [List.map_cons, ite_cond_eq_true _ _ (eq_true hp), selPicks_mark, List.filter_cons_of_pos hp, List.filterMap_cons, ih]; rfl
-    · rw [List.map_cons, ite_cond_eq_false _ _ (eq_false hp), selPicks_nilv, List.filter_cons_of_neg hp, ih]
+    · rw [List.map_cons, ite_eq_left_of_eq_true _ _ (eq_true hp), selPicks_mark, List.filter_cons_of_pos hp, List.filterMap_cons, ih]; rfl
+    · rw [List.map_cons, ite_eq_right_of_eq_false _ _ (eq_false hp), selPicks_nilv, List.filter_cons_of_neg hp, ih]
 
 theorem selPairs_map (es : List (Value × Value)) (p : Value × Value → Bool) :
     selPairs (es.map (fun e => if p e then selMark [e.1, e.2] else .nil)) = es.filter p := by
@@ -56,8 +56,8 @@ theorem selPairs_map (es : List (Value × Value)) (p : Value × Value → Bool) 
   | cons e es ih =>
     unfold selPairs at ih ⊢
     by_cases hp : p e
-    · rw [List.map_cons, ite_cond_eq_true _ _ (eq_true hp), selPicks_mark, List.filter_cons_of_pos hp, List.filterMap_cons, ih]
-    · rw [List.map_cons, ite_cond_eq_false _ _ (eq_false hp), selPicks_nilv, List.filter_cons_of_neg hp, ih]
+    · rw [List.map_cons, ite_eq_left_of_eq_true _ _ (eq_true hp), selPicks_mark, List.filter_cons_of_pos hp, List.filterMap_cons, ih]
+    · rw [List.map_cons, ite_eq_right_of_eq_false _ _ (eq_false hp), selPicks_nilv, List.filter_cons_of_neg hp, ih]
 
 /-! ## 配列 -/
 
@@ -258,7 +258,7 @@ theorem rangeSumE_one (mode : IntMode) (n : Int) (hm : mode = .cruby ∨ n ≤ 2
         exact ⟨decide_eq_true (by omega), decide_eq_true (by omega)⟩
       have hfit0 : inInt64 (0 + intRangeSum 1 n) = true := by simpa using hfit
       simp only [rangeSumE, ite_false, show ¬ (1 : Int) < 0 by decide, Bool.false_eq_true]
-      rw [if_pos ⟨hlen, by decide, hfit, by decide, hfit0⟩, intRangeSum_one]
+      rw [ite_eq_left ⟨hlen, by decide, hfit, by decide, hfit0⟩, intRangeSum_one]
       simp
 
 end SpinelSem

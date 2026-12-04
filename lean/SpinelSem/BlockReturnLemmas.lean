@@ -80,7 +80,7 @@ theorem table_procArg_call_error {ms : Methods} {k : Nat} {g b : String} {m : Me
     table ms (k + 1) (procArgName g) (pv :: ws) c st =
       (.error e, excFix (fun s => { s with env := st.env, frames := st.frames }) e st2) := by
   rw [table_succ]
-  cases e <;> simp_all [invokeO, invokeProcArgO, catchRetO, hp]
+  cases e <;> simp_all [invokeO, invokeProcArgO, catchRetO]
 
 /-! ## Integer の桁数つきの丸め -/
 
@@ -90,7 +90,7 @@ theorem intRoundN_neg {mode : IntMode} {r : FloatRound} {n : Int} {k : Nat} (hk1
     (hf : Fits mode (intRoundTo r n k)) : intRoundN mode r n (-(k : Int)) = .ok (.int (intRoundTo r n k)) := by
   have hk : (-(-(k : Int))).toNat = k := by omega
   unfold intRoundN
-  rw [if_neg (by omega), if_neg (by omega), if_neg (by omega)]
+  rw [ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_right (by omega)]
   simp only [hk]
   cases mode with
   | cruby => rfl
@@ -99,7 +99,7 @@ theorem intRoundN_neg {mode : IntMode} {r : FloatRound} {n : Int} {k : Nat} (hk1
     · cases hf
     · have h5 : inInt64 (intRoundTo r n k) = true := by
         simp only [inInt64, Bool.and_eq_true, decide_eq_true_eq]; exact ⟨hlo, hhi⟩
-      rw [if_pos ⟨by omega, h5⟩]
+      rw [ite_eq_left ⟨by omega, h5⟩]
 
 /-- 100 での切り捨て（`fdiv` は正の除数では `/` と同じ）。 -/
 theorem fdiv_pow10_two (a : Int) : a.fdiv (10 ^ 2) = a / 100 := by

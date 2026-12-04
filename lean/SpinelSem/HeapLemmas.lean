@@ -143,7 +143,7 @@ theorem fieldsGet_arrGet_ne {h : Heap} {r b : Nat} {fs : List (String × Value)}
 theorem Env.lookup_filter_ne (env : Env) {x y : String} (h : y ≠ x) :
     Env.lookup (env.filter (·.1 != x)) y = env.lookup y := by
   have := Env.lookup_set_of_ne env Value.nil h
-  rwa [Env.set, Env.lookup_cons, if_neg h] at this
+  rwa [Env.set, Env.lookup_cons, ite_eq_right h] at this
 
 /-- 配列 `ys`（番地 `b`）の要素についての繰り返しの不変条件。各回のブロックが成功して `I (i + 1)` を保ち、
 ヒープの配列が変わらないなら、繰り返しは `I ys.length` で終わる（残りの回数が上限より少ないこと）。 -/

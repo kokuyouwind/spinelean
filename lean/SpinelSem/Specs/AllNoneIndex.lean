@@ -79,7 +79,7 @@ theorem all_over_call (k b : Nat) (ns : List Int) (t : Int) (c : Ctx) (st : St)
     (st := { S with frames := S.env :: S.frames }) (q := gtv t) aniMs_aall rfl ha (by simpa using hfuel)
     (fun x hx s hs _ => by
       obtain ⟨n, -, rfl⟩ := List.mem_map.1 hx
-      exact gt_block (table aniMs (k + 1)) S.env S.frames t n s c rfl rfl hs)
+      exact gt_block S.env S.frames t n s c rfl rfl hs)
   have hb : denote (table aniMs (k + 2)) AllNoneIndex.«all_over».body c
       { st with env := ["xs", "t"].zip [Value.ref "Array" b, Value.int t] } =
       (.ok (.bool (ns.all (fun n => decide (n > t)))), S) := by
@@ -105,7 +105,7 @@ theorem none_over_call (k b : Nat) (ns : List Int) (t : Int) (c : Ctx) (st : St)
     (st := { S with frames := S.env :: S.frames }) (q := gtv t) aniMs_anone rfl ha (by simpa using hfuel)
     (fun x hx s hs _ => by
       obtain ⟨n, -, rfl⟩ := List.mem_map.1 hx
-      exact gt_block (table aniMs (k + 1)) S.env S.frames t n s c rfl rfl hs)
+      exact gt_block S.env S.frames t n s c rfl rfl hs)
   have hb : denote (table aniMs (k + 2)) AllNoneIndex.«none_over».body c
       { st with env := ["xs", "t"].zip [Value.ref "Array" b, Value.int t] } =
       (.ok (.bool (!ns.any (fun n => decide (n > t)))), S) := by
@@ -132,7 +132,7 @@ theorem index_over_call (k b : Nat) (ns : List Int) (t : Int) (c : Ctx) (st : St
     (st := { S with frames := S.env :: S.frames }) (q := gtv t) aniMs_aidx rfl ha (by simpa using hfuel) (by simpa [c'] using hmode)
     (fun x hx s hs _ => by
       obtain ⟨n, -, rfl⟩ := List.mem_map.1 hx
-      exact gt_block (table aniMs (k + 1)) S.env S.frames t n s c rfl rfl hs)
+      exact gt_block S.env S.frames t n s c rfl rfl hs)
   have hb : denote (table aniMs (k + 2)) AllNoneIndex.«index_over».body c
       { st with env := ["xs", "t"].zip [Value.ref "Array" b, Value.int t] } =
       (.ok (idxVal (ns.findIdx? (fun n => decide (n > t)))), S) := by
@@ -193,7 +193,7 @@ theorem all_over_r_call (k : Nat) (lo hi t : Int) (c : Ctx) (st : St) (hfuel : r
     (st := { S with frames := S.env :: S.frames }) (q := gtv t) aniMs_rall rfl hfuel
     (fun v hv s hs _ => by
       obtain ⟨i, -, rfl⟩ := List.mem_map.1 hv
-      exact gt_block (table aniMs (k + 1)) S.env S.frames t _ s c rfl rfl hs)
+      exact gt_block S.env S.frames t _ s c rfl rfl hs)
   have hb : denote (table aniMs (k + 2)) AllNoneIndex.«all_over_r».body c
       { st with env := ["lo", "hi", "t"].zip [Value.int lo, Value.int hi, Value.int t] } =
       (.ok (.bool (decide (hi < lo ∨ t < lo))), S) := by
@@ -220,7 +220,7 @@ theorem index_over_r_call (k : Nat) (lo hi t : Int) (c : Ctx) (st : St) (hfuel :
     (st := { S with frames := S.env :: S.frames }) (q := gtv t) aniMs_ridx rfl hfuel (by simpa [c'] using hmode)
     (fun v hv s hs _ => by
       obtain ⟨i, -, rfl⟩ := List.mem_map.1 hv
-      exact gt_block (table aniMs (k + 1)) S.env S.frames t _ s c rfl rfl hs)
+      exact gt_block S.env S.frames t _ s c rfl rfl hs)
   have hb : denote (table aniMs (k + 2)) AllNoneIndex.«index_over_r».body c
       { st with env := ["lo", "hi", "t"].zip [Value.int lo, Value.int hi, Value.int t] } =
       (.ok (if max lo (t + 1) ≤ hi then .int (max lo (t + 1) - lo) else .nil), S) := by

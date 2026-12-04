@@ -64,7 +64,7 @@ theorem bsearch_final {xs : List Int} {x : Int} {lo : Nat} (hs : Sorted xs) (hlo
     BsearchSpec xs x (if lo < xs.length ∧ xs.getD lo 0 = x then (lo : Int) else -1) := by
   by_cases h : lo < xs.length ∧ xs.getD lo 0 = x
   · rw [ite_eq_left_iff.mpr (fun hn => absurd h hn)]; exact .inl ⟨lo, rfl, h.1, h.2, hl⟩
-  · rw [if_neg h]
+  · rw [ite_eq_right h]
     refine .inr ⟨rfl, fun hm => ?_⟩
     obtain ⟨i, hi, he⟩ := mem_getD hm
     by_cases hil : i < lo
@@ -95,7 +95,7 @@ theorem bsearch_body (xs : List Int) (x : Int) (a : Nat) (c : Ctx) (call : Calle
   have hc2 : Fits c.mode 2 := fits_of_le (by decide) (by decide)
   simp only [BinarySearch.Code.«bsearch», RubyM.bind_run, bindO_ok, lit_run (hf 0 (by omega) (by omega)), assign_run,
     var_run, dispatch_array]
-  simp only [Env.lookup_set_of_ne _ _ (show "a" ≠ "lo" by decide), Env.lookup_cons, Env.lookup_nil, if_pos,
+  simp only [Env.lookup_set_of_ne _ _ (show "a" ≠ "lo" by decide), Env.lookup_cons, Env.lookup_nil, ite_eq_left,
     dispatch_array]
   simp only [arr_size_run (h := ha), bindO_ok, assign_run, ints_length]
   generalize hW : whileM _ _ c _ = W
@@ -170,17 +170,17 @@ theorem bsearch_body (xs : List Int) (x : Int) (a : Nat) (c : Ctx) (call : Calle
   by_cases hl : lo < xs.length
   · have hix := arrIndex_ints xs hl
     by_cases he : xs.getD lo 0 = x
-    · rw [if_pos ⟨hl, he⟩] at hfin
+    · rw [ite_eq_left ⟨hl, he⟩] at hfin
       refine ⟨lo, s', ?_, by rw [hout, hheap], hfin⟩
       have hl' : (lo : Int) < xs.length := by omega
       simp only [rubym, hsa, hsx, hlo, dispatch_array, arr_size_run (h := ha), arr_index_run (h := ha), hheap,
         hix, ints_length, hl', he, decide_true, truthy_bool, ite_true, var_run]
-    · rw [if_neg (fun h => he h.2)] at hfin
+    · rw [ite_eq_right (fun h => he h.2)] at hfin
       refine ⟨-1, s', ?_, by rw [hout, hheap], hfin⟩
       have hl' : (lo : Int) < xs.length := by omega
       simp only [rubym, hsa, hsx, hlo, dispatch_array, arr_size_run (h := ha), arr_index_run (h := ha), hheap,
         hix, ints_length, hl', he, decide_true, decide_false, truthy_bool, ite_true, Bool.false_eq_true, ite_false, lit_run hm1]
-  · rw [if_neg (fun h => hl h.1)] at hfin
+  · rw [ite_eq_right (fun h => hl h.1)] at hfin
     refine ⟨-1, s', ?_, by rw [hout, hheap], hfin⟩
     have hl' : ¬ ((lo : Int) < xs.length) := by omega
     simp only [rubym, hsa, hlo, dispatch_array, arr_size_run (h := ha), hheap, ints_length, hl', decide_false,

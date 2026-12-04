@@ -125,6 +125,10 @@
 │   ├── float_step_check.rb  # 段階47: Float の step のランダムな差分テスト（CRuby・Spinel・意味論）
 │   ├── format_check.rb      # 段階49: format・String#%・print のランダムな差分テスト（CRuby・Spinel・意味論）
 │   ├── balas_hints.rb       # bin/balas が BalasRuby の外を知らせるときの説明と書き換えの案（段階33）
+│   ├── core_methods.rb      # CRuby の組み込みのクラスが持つメソッドの名前（harness/tables_check.rb --update の生成物。手で編集しない。ast.rb がレシーバなしの呼び出しの読み方を決めるのに使う）
+│   ├── tables_check.rb      # ast.rb が写している表と core_methods.rb が、意味論・CRuby と一致するかの検査（make check の tables-check。docs/decisions/2026-12-04-receiverless-calls.md）
+│   ├── implicit_calls_probe.rb   # Ruby が値に暗黙に問い合わせる名前（to_ary・each・size など）を CRuby で総当たりして実測する（tables-check が呼ぶ）
+│   ├── implicit_calls_define.rb  # 上の補いの実験（候補の名前を全部 Object に定義して呼ばれたものを記録する。make check では流さない）
 │   └── targets.txt          # 定理の対象にする Ruby ファイルとモジュール名（bin/balas add が足す。3列目の output-by-spec は全体の出力を手で証明する印）
 ├── tests/programs/          # 手書きのテストプログラム（Spinel のテスト由来のものは出典を明記）
 ├── tests/balas_survey/      # ふつうに書いた Ruby（harness/balas_survey.rb で BalasRuby に通るかを調べる。rewritten/ は書き換えた版。段階33）
@@ -135,7 +139,8 @@
 ├── docs/trust-boundary.md   # 何が「証明済み / テスト済み / 信頼する基盤」かの一覧
 ├── docs/balas-getting-started.md # はじめての BalasRuby（ふつうの Ruby からの書き換え・まだ書けないもの。段階33）
 ├── docs/balas-spec-guide.md # メソッドの仕様の書き方（bin/balas add --by-spec が作るひな形の埋め方。段階27）
-└── scripts/check-proofs.sh  # sorry・axiom などの検査
+├── scripts/check-proofs.sh  # sorry・axiom などの検査
+└── scripts/AxiomAudit.lean  # lean/SpinelSem/ の全定数の公理・axiom・implemented_by・opaque の検査（check-proofs.sh が呼ぶ。docs/decisions/2026-12-04-axiom-audit.md）
 ```
 
 ## 用語（2026-11-30 にユーザーが承認。詳細は docs/decisions/2026-11-30-terminology.md）

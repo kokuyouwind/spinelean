@@ -88,7 +88,7 @@ theorem first_above_call (k b : Nat) (ns : List Int) (t : Int) (c : Ctx) (st : S
     (st := { S with frames := S.env :: S.frames }) (q := gtv t) aidMs_idxb rfl ha (by simpa using hfuel) (by simpa [c'] using hmode)
     (fun x hx s hs _ => by
       obtain ⟨n, -, rfl⟩ := List.mem_map.1 hx
-      exact gt_block (table aidMs (k + 1)) S.env S.frames t n s c rfl rfl hs)
+      exact gt_block S.env S.frames t n s c rfl rfl hs)
   have hb : denote (table aidMs (k + 2)) ArrayIndexDelete.«first_above».body c
       { st with env := ["xs", "t"].zip [Value.ref "Array" b, Value.int t] } =
       (.ok (idxVal (ns.findIdx? (fun n => decide (n > t)))), S) := by

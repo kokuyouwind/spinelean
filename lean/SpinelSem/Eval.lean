@@ -617,11 +617,6 @@ def strBinOp (op : BinOp) (a : String) (w : Value) : Except Error Value :=
   | .mod, w => if w.isObj then .error (.outOfModel "String#% with an object argument") else formatE a [w]
   | _, _ => .error (.outOfModel s!"String#{op.name} is not in the semantics")
 
-/-- 両辺が値オブジェクトの `==` / `!=`。Ruby の既定（`BasicObject#==`）は同一性で比べるので、意味論の対象外（段階3）。
-片方だけが値オブジェクトなら、同一でないことが確かなので `false` / `true`（BalasRuby は `==` を定義させない）。 -/
-def objEqOutOfModel : Except Error Value :=
-  .error (.outOfModel "== between objects compares identity, which the semantics does not model")
-
 /-- 両辺がオブジェクトの `==`（段階4）。ヒープの参照同士は同一性（番地）で比べる（`BasicObject#==`）。
 ただし配列同士は `Array#==` が要素を比べるので、番地が違えば意味論の対象外（同じ番地なら true）。
 値オブジェクトを含む組は段階3と同じく対象外。 -/
@@ -1078,7 +1073,7 @@ def spaceshipL (mode : IntMode) (v : Value) : List Value → Except Error Value
 `evalSend` の `match` に場合を足すと、その展開が重くなるので分けた。 -/
 def evalSendMore : Value → String → List Value → Except Error Value
   -- StopIteration#result（`next`・`peek` が最後まで回ったときの `each` の値。`raise StopIteration` なら nil）
-  | .exc c m r, f, [] =>
+  | .exc c _ r, f, [] =>
     if f = "result" ∧ c = "StopIteration" then .ok r
     -- 値を使う位置の `loop` が使う内部の名前（StopIteration を継承したユーザーのクラスの例外の `result` は nil）
     else if f = "%result" then .ok r
@@ -1446,9 +1441,6 @@ def isAVH (heap : Heap) (v : Value) (c : String) : Bool :=
   if reservedClassNames.contains c && !(c = "Struct" || c = "Enumerable" || c = "Data" || c = "Comparable") then isAV v c
   else (classAncestorsH heap v.className).contains c
 
-/-- クラス `c` が例外クラスか（組み込みの例外クラスか、それを継承したクラス）。 -/
-def isExcClassH (heap : Heap) (c : String) : Bool := (classAncestorsH heap c).contains "Exception"
-
 /-- 評価の状態: ローカル変数と、これまでの stdout（書き出した文字列の逆順。段階49 までは行の逆順で、`St.stdout` が改行を足していた。
 `print` が改行なしで書くので、段階49 から `puts`・`p` は1行ごとに改行つきの文字列を書く）と、ヒープ（段階4）。 -/
 structure St where
@@ -1606,11 +1598,6 @@ def eqH (mode : IntMode) (h : Heap) : Nat → Value → Value → Except Error B
             | _, _ => .error (.outOfModel "dangling reference (cannot happen for programs run from the start)")
         else objEq v w
     | _, _ => (evalBinOp mode .eq v w).map Value.truthy
-
-/-- ヒープのオブジェクトへの参照か（段階41。`binop_run` の前提を `rfl` で示せるように reducible にする）。 -/
-@[reducible] def Value.isRef : Value → Bool
-  | .ref _ _ => true
-  | _ => false
 
 /-- 段階79: Hash のキーや `eql?` で値の等しさで比べてよい Float: NaN でも -0.0 でもないもの。`Float.Model` はビットの並びなので、
 この範囲ではビットが等しいことと `eql?`（`rb_float_eql` は C の `==`）が一致し、`rb_dbl_hash` も値で決まる。-0.0 は 0.0 と `eql?`
@@ -2390,10 +2377,6 @@ def procArgTarget? (ms : Methods) (f : String) : Option String :=
 /-- lambda の引数の数が合わないときの ArgumentError。 -/
 def procArityError (ps : List String) (ws : List Value) : Error :=
   .exc "ArgumentError" s!"wrong number of arguments (given {ws.length}, expected {ps.length})"
-
-/-- Proc の本体の `break`（Ruby では LocalJumpError か、`&blk` で渡したブロックならそれを渡した呼び出しから抜ける）。
-段階8〜13 は意味論の対象外にしていた（段階14からは `brkProc` を使い、これはどこからも使わない）。 -/
-def procBreakError : Error := .outOfModel "break in a proc (not a lambda)"
 
 /-- Proc を呼ぶ（段階8）。`vs` の先頭が Proc。作った時点の環境に引数を束縛して本体を実行し、呼び出しの後はローカル変数と
 `frames` を元に戻す（とらえた変数の書き換えはセルに残る）。
@@ -3374,9 +3357,6 @@ def enumrMakers : String → List (String × String × Bool)
   | "Integer" => [("times", "times", false), ("upto", "upto", true), ("downto", "downto", true)]
   | "String" => [("each_char", "each_char", false)]
   | _ => []
-
-/-- `enumrMakers c` の名前。 -/
-def enumrMakerNames (c : String) : List String := (enumrMakers c).map (·.1)
 
 /-- Enumerator を作るメソッド。 -/
 def enumrMakerM (c : String) : String × String × Bool → MethodDef

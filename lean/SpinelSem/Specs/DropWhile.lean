@@ -82,7 +82,7 @@ theorem over_prefix_call (k b : Nat) (ns : List Int) (t : Int) (c : Ctx) (st : S
     (by simpa [c'] using hmode)
     (fun x hx s hs _ => by
       obtain ⟨n, -, rfl⟩ := List.mem_map.1 hx
-      exact gt_block (table dwMs (k + 1)) S.env S.frames t n s c rfl rfl hs)
+      exact gt_block S.env S.frames t n s c rfl rfl hs)
   have hb : denote (table dwMs (k + 2)) DropWhile.«over_prefix».body c
       { st with env := ["xs", "t"].zip [Value.ref "Array" b, Value.int t] } =
       (.ok (.ref "Array" st.heap.length),
@@ -112,7 +112,7 @@ theorem after_over_call (k b : Nat) (ns : List Int) (t : Int) (c : Ctx) (st : St
     (by simpa [c'] using hmode)
     (fun x hx s hs _ => by
       obtain ⟨n, -, rfl⟩ := List.mem_map.1 hx
-      exact gt_block (table dwMs (k + 1)) S.env S.frames t n s c rfl rfl hs)
+      exact gt_block S.env S.frames t n s c rfl rfl hs)
   have hb : denote (table dwMs (k + 2)) DropWhile.«after_over».body c
       { st with env := ["xs", "t"].zip [Value.ref "Array" b, Value.int t] } =
       (.ok (.ref "Array" st.heap.length),

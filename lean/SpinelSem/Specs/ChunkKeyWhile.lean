@@ -209,7 +209,7 @@ theorem signRuns_norm {xs : List Int} {r : Value × List Value} (hr : r ∈ sign
     · exact .inr ⟨_, rfl, by unfold OrdSym; decide⟩
 
 /-- `k == :pos` のブロックの本体（`k` は区切りのキー）。 -/
-theorem pos_body (k : Nat) (c : Ctx) {s : St} {kv : Value} (hN : NormKey kv) (hk : List.lookup "k" s.env = some kv) :
+theorem pos_body (c : Ctx) {s : St} {kv : Value} (hN : NormKey kv) (hk : List.lookup "k" s.env = some kv) :
     (do binop .eq (← var "k") (← symLit "pos") : RubyM Value) c s = (.ok (.bool (decide (kv = .sym "pos"))), s) := by
   simp [RubyM.bind_run, var_run, Env.lookup_of_lookup hk, symLit_run, normKey_binop_sym hN]
 
@@ -278,7 +278,7 @@ theorem head_pos_runs_call (k pa : Nat) (xs : List Int) (c : Ctx) (st : St)
         subst hvq
         let run := (chunkRunsK (ks.zip ys))[i]
         have hN : NormKey run.1 := signRuns_norm (xs := xs) (List.getElem_mem hi')
-        have hbody := pos_body (k + 5) c (s := { s with env := (E.set "k" run.1).set "_v" (.ref "Array" r), frames := F0 })
+        have hbody := pos_body c (s := { s with env := (E.set "k" run.1).set "_v" (.ref "Array" r), frames := F0 })
           hN (by dsimp only; rw [lookup_set_ne _ _ (by decide), lookup_set_self])
         obtain ⟨E', hy, hEa', hEb', hE'⟩ := chunk_pair_blk_step (H' := s.heap) c hF hEa hEb hq hbody
         refine ⟨_, _, hy, rfl, by simp [hF], ⟨[], by simp⟩, ⟨ho, ⟨E', rfl, hEa', hEb', by rw [hE' _ (by decide) (by decide), hEx]⟩⟩, ?_⟩
@@ -376,7 +376,7 @@ theorem after_pos_runs_call (k pa : Nat) (xs : List Int) (c : Ctx) (st : St)
         subst hvq
         let run := (chunkRunsK (ks.zip ys))[i]
         have hN : NormKey run.1 := signRuns_norm (xs := xs) (List.getElem_mem hi')
-        have hbody := pos_body (k + 5) c (s := { s with env := (E.set "k" run.1).set "_v" (.ref "Array" r), frames := F0 })
+        have hbody := pos_body c (s := { s with env := (E.set "k" run.1).set "_v" (.ref "Array" r), frames := F0 })
           hN (by dsimp only; rw [lookup_set_ne _ _ (by decide), lookup_set_self])
         obtain ⟨E', hy, hEa', hEb', hE'⟩ := chunk_pair_blk_step (H' := s.heap) c hF hEa hEb hq hbody
         refine ⟨_, _, hy, rfl, ⟨[], by simp⟩, ⟨ho, ⟨E', rfl, hEa', hEb', by rw [hE' _ (by decide) (by decide), hEx]⟩⟩, ?_⟩
