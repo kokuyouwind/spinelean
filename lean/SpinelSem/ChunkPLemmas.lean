@@ -595,6 +595,62 @@ theorem chunk_p_step_reserved {W : Nat → Prop} {ms : Methods} {k b p : Nat} {c
     (hJh _ _ t hJs)
   simpa [← hH] using this
 
+/-- **段階86: `%chunk_p` がその要素で止まる理由**: 要素 `x` を受けた Proc `p` が、予約された Symbol のキーを返す（止まる失敗は
+`chunkReservedError`）か、Proc そのものが Ruby の例外 `E` を起こす（出力は変えず、ヒープは末尾に足すだけ）。どちらの場合も、
+`%chunk_p` はそれまでに閉じた区切りを渡したあと `E` で止まる（`chunk_p_step_stop`）。 -/
+def ChunkStop (W : Nat → Prop) (ms : Methods) (mode : IntMode) (h : Heap) (p : Nat) (x : Value) (E : Error) : Prop :=
+  (∃ r, ReservedSym r ∧ E = chunkReservedError ∧ ∀ k' (c' : Ctx) (s : St), c'.mode = mode → HeapUpd W h s.heap →
+      table ms (k' + 1) procCallName [.ref "Proc" p, x] c' s = (.ok (.sym r), s)) ∨
+  (∃ cl msg rv, E = .exc cl msg rv ∧ ∀ k' (c' : Ctx) (s : St), c'.mode = mode → HeapUpd W h s.heap →
+      ∃ s', table ms (k' + 1) procCallName [.ref "Proc" p, x] c' s = (.error E, s') ∧ s'.out = s.out ∧
+        ∃ t, s'.heap = s.heap ++ t)
+
+/-- 予約された Symbol のキーを返す Proc は `ChunkStop`。 -/
+theorem ChunkStop.reserved {W : Nat → Prop} {ms : Methods} {mode : IntMode} {h : Heap} {p : Nat} {x : Value} {r : String}
+    (hkeyr : ∀ k' (c' : Ctx) (s : St), c'.mode = mode → HeapUpd W h s.heap →
+      table ms (k' + 1) procCallName [.ref "Proc" p, x] c' s = (.ok (.sym r), s)) (hr : ReservedSym r) :
+    ChunkStop W ms mode h p x chunkReservedError :=
+  .inl ⟨r, hr, rfl, hkeyr⟩
+
+/-- 呼び出しの状態の前提を取りかえる（書き換えてよい番地を狭める・結果の配列を先に作ったヒープにする）。 -/
+theorem ChunkStop.of_upd {W W' : Nat → Prop} {ms : Methods} {mode : IntMode} {h h' : Heap} {p : Nat} {x : Value} {E : Error}
+    (hu : ∀ H, HeapUpd W' h' H → HeapUpd W h H) (hs : ChunkStop W ms mode h p x E) : ChunkStop W' ms mode h' p x E := by
+  rcases hs with ⟨r, hr, hE, hk⟩ | ⟨cl, msg, rv, hE, hk⟩
+  · exact .inl ⟨r, hr, hE, fun k' c' s hm h1 => hk k' c' s hm (hu _ h1)⟩
+  · exact .inr ⟨cl, msg, rv, hE, fun k' c' s hm h1 => hk k' c' s hm (hu _ h1)⟩
+
+/-- **止まる要素**: `i` 番目の要素で `%chunk_p` が止まる（`ChunkStop`）なら、本体はそれまでに閉じた区切りを渡したところの状態で
+`E` を返して止まる（区切りは渡さない）。止まったときの状態は、ローカル変数と呼び出し元の変数の積みを除いて `J` を満たす。 -/
+theorem chunk_p_step_stop {W : Nat → Prop} {ms : Methods} {k b p : Nat} {c : Ctx} {h : Heap} {ys : List Value}
+    {kxs : List (Value × Value)} {y : Blk} {J : Nat → St → Prop} {i : Nat} {E : Error} {s : St}
+    (hi : i < ys.length) (hstop : ChunkStop W ms c.mode h p ys[i] E)
+    (hJe : ∀ i s (e : Env), J i s → J i { s with env := e })
+    (hJh : ∀ i s (t : Heap), J i s → J i { s with heap := s.heap ++ t })
+    (hI : ChunkPInv W h b p ys kxs J i s) :
+    ∃ s', (blockM [enumX] [enumX, enumY, cmpVar] (denote (table ms (k + 1)) chunkPBodyE)).run [ys[i]]
+        { c with blk := some y } s = (.error E, s') ∧ HeapUpd W h s'.heap ∧
+      ∃ (e : Env) (F : List Env), J (chunkAccK (kxs.take i)).2.length { s' with env := e, frames := F } := by
+  rcases hstop with ⟨r, hr, rfl, hkeyr⟩ | ⟨cl, msg, rv, rfl, herr⟩
+  · obtain ⟨e, s', hrun, rfl, hh, hJ⟩ := chunk_p_step_reserved (k := k) (y := y) hi hkeyr hr hJe hJh hI
+    exact ⟨s', hrun, hh, s'.env, s'.frames, by simpa using hJ⟩
+  obtain ⟨hb, hself, ha', hm, hx, hyv, hcv, H0, t, hH, hH0, hJs, hcur⟩ := hI
+  simp only [chunkPBodyE, enumSeqs, enumProcCallE, symIsE, enumPushE]
+  simp [rubym, denote, cmpA, enumS, enumW]
+  have hext : HeapUpd W h s.heap := by rw [hH]; exact hH0.trans (HeapUpd.append _ _ _)
+  obtain ⟨s2, hcall, hout, t2, ht2⟩ := herr k { mode := c.mode, fuel := c.fuel, blk := some y }
+    { env := s.env.set "%x" ys[i], out := s.out, heap := s.heap, frames := s.frames } rfl hext
+  have hdisp : dispatch (table ms (k + 1)) (s.env.lookup "%a") "call" [ys[i]] { mode := c.mode, fuel := c.fuel, blk := some y }
+      { env := s.env.set "%x" ys[i], out := s.out, heap := s.heap, frames := s.frames } = (.error (.exc cl msg rv), s2) := by
+    simp only [cmpA] at ha'
+    rw [Env.lookup_of_lookup ha', dispatch_proc]
+    exact hcall
+  simp [Block.run, blockM, blockO, bindParams, rubym, enumX, enumY, cmpVar, denoteArgs_cons, denoteArgs_nil, denote,
+    Env.lookup_set_self, var, hdisp]
+  refine ⟨?_, s.env, s.frames, ?_⟩
+  · rw [ht2]; exact hext.trans (HeapUpd.append _ _ _)
+  · have := hJe _ _ s.env (hJh _ _ (t ++ t2) hJs)
+    simpa [hout, ht2, hH] using this
+
 /-! ## 終わり方 2 通り -/
 
 /-- **`%chunk_p` の一般の仕様（正常に終わる形）**: 番地 `b` の配列 `ys` の要素のキー（Proc `p` の値）が `ks` で、どれも `ChunkKey` なら、
@@ -694,21 +750,19 @@ theorem arr_chunk_p_stopsK {W : Nat → Prop} {ms : Methods} {k b p : Nat} {c : 
   · exact ⟨_, _, rfl, .inl ⟨⟨_, rfl⟩, rfl, hSh, by simpa using hJe _ _ st.env hSJ⟩⟩
   · exact ⟨_, _, rfl, .inr ⟨_, rfl, hQ⟩⟩
 
-/-- **`%chunk_p` の一般の仕様（予約された Symbol のキーで止まる形）**: 番地 `b` の配列 `ys` の先頭の `ks.length` 個のキーが `ChunkKey` で、
-次の要素のキーが予約された Symbol `:r` なら、それまでに閉じた区切り `(chunkAccK (ks.zip ys)).2` を順にブロックに渡したあと、
-`chunkReservedError` で止まる。ためている途中の区切りは渡さず、後ろの要素のキーは求めない。ブロックは `break` で抜けてもよい
-（`ChunkErrStopsW`）。 -/
-theorem arr_chunk_p_errStopsK {W : Nat → Prop} {ms : Methods} {k b p : Nat} {c : Ctx} {h : Heap} {ys ks : List Value} {r : String}
+/-- **`%chunk_p` の一般の仕様（途中の要素で止まる形）**: 番地 `b` の配列 `ys` の先頭の `ks.length` 個のキーが `ChunkKey` で、
+次の要素で止まる（`ChunkStop`: キーが予約された Symbol か、Proc が例外 `E` を起こす。段階86）なら、それまでに閉じた区切り
+`(chunkAccK (ks.zip ys)).2` を順にブロックに渡したあと、`E` で止まる。ためている途中の区切りは渡さず、後ろの要素のキーは求めない。
+ブロックは `break` で抜けてもよい（`ChunkErrStopsW`）。 -/
+theorem arr_chunk_p_errStopsG {W : Nat → Prop} {ms : Methods} {k b p : Nat} {c : Ctx} {h : Heap} {ys ks : List Value} {E : Error}
     (hms : NoDef ms "Array#%chunk_p&") (hbW : ¬ W b)
     (ha : arrGet h b = some ys) (hj : ks.length < ys.length) (hfuel : ys.length < c.fuel)
     (hkey : ∀ i (hi : i < ks.length) k' (c' : Ctx) (s : St), c'.mode = c.mode → HeapUpd W h s.heap →
       table ms (k' + 1) procCallName [.ref "Proc" p, ys[i]'(by omega)] c' s = (.ok ks[i], s))
-    (hkeyr : ∀ k' (c' : Ctx) (s : St), c'.mode = c.mode → HeapUpd W h s.heap →
-      table ms (k' + 1) procCallName [.ref "Proc" p, ys[ks.length]] c' s = (.ok (.sym r), s))
-    (hck : ∀ v ∈ ks, ChunkKey v) (hr : ReservedSym r) :
+    (hstop : ChunkStop W ms c.mode h p ys[ks.length] E) (hck : ∀ v ∈ ks, ChunkKey v) :
     ChunkErrStopsW W (fun y s => table ms (k + 2) (blockName (methodKey "Array" chunkPName)) [.ref "Array" b, .ref "Proc" p]
       { c with blk := some y } s) (fun _ => True) h (chunkAccK (ks.zip ys)).2.length
-      (runRF h.length (chunkAccK (ks.zip ys)).2) chunkReservedError := by
+      (runRF h.length (chunkAccK (ks.zip ys)).2) E := by
   intro y st J Q _ hst hJe hJh hJ0 hy
   obtain ⟨h1, h2, h3⟩ := hms
   dsimp only
@@ -721,7 +775,8 @@ theorem arr_chunk_p_errStopsK {W : Nat → Prop} {ms : Methods} {k b p : Nat} {c
   have key : ∃ r S, denote (table ms (k+1)) B { c with blk := some y }
       { env := [(blockMarker, Value.bool true), (selfKey, Value.ref "Array" b), (cmpA, Value.ref "Proc" p)],
         out := st.out, heap := st.heap, frames := st.frames } = (r, S) ∧
-      ((r = .error chunkReservedError ∧ HeapUpd W h S.heap ∧ J (chunkAccK (ks.zip ys)).2.length S) ∨
+      ((r = .error E ∧ HeapUpd W h S.heap ∧
+          ∃ (e : Env) (F : List Env), J (chunkAccK (ks.zip ys)).2.length { S with env := e, frames := F }) ∨
         (∃ d w, r = .error (.brkOut d w) ∧ Q (.brkOut d w) S)) := by
     subst hB
     simp [rubym, denote, selfVal, evalSelf, liftE, Env.set, List.lookup, Env.lookup, selfKey, cmpA, enumS, enumW,
@@ -730,7 +785,8 @@ theorem arr_chunk_p_errStopsK {W : Nat → Prop} {ms : Methods} {k b p : Nat} {c
     generalize hBK : blockM [enumX] [enumX, enumY, cmpVar] _ = BK
     let kxs := ks.zip ys
     let I : Nat → St → Prop := fun i s => i ≤ ks.length ∧ ChunkPInv W h b p ys kxs J i s
-    let Q' : Error → St → Prop := fun e s => (e = chunkReservedError ∧ HeapUpd W h s.heap ∧ J (chunkAccK kxs).2.length s) ∨
+    let Q' : Error → St → Prop := fun e s => (e = E ∧ HeapUpd W h s.heap ∧
+        ∃ (e : Env) (F : List Env), J (chunkAccK kxs).2.length { s with env := e, frames := F }) ∨
       ((∃ d w, e = .brkOut d w) ∧ Q e s)
     have hstep : ∀ i (hi : i < ys.length) s, I i s →
         (∃ v s', BK.run [ys[i]] { c with blk := some y } s = (.ok v, s') ∧ I (i + 1) s') ∨
@@ -740,7 +796,7 @@ theorem arr_chunk_p_errStopsK {W : Nat → Prop} {ms : Methods} {k b p : Nat} {c
       by_cases hle : ks.length ≤ i
       · have hij' : i = ks.length := by omega
         subst hij'
-        obtain ⟨e, s', hrun, rfl, hh, hJ⟩ := chunk_p_step_reserved (c := c) (k := k) (y := y) hi hkeyr hr hJe hJh hI
+        obtain ⟨s', hrun, hh, hJ⟩ := chunk_p_step_stop (c := c) (k := k) (y := y) hi hstop hJe hJh hI
         have htk : kxs.take ks.length = kxs := List.take_of_length_le (by simp [kxs]; omega)
         rw [htk] at hJ
         exact .inr ⟨_, _, hrun, .inl ⟨rfl, hh, hJ⟩⟩
@@ -761,15 +817,34 @@ theorem arr_chunk_p_errStopsK {W : Nat → Prop} {ms : Methods} {k b p : Nat} {c
     · simp only [Block.run] at hloop ⊢
       rw [hloop]
       rcases hQ with ⟨rfl, hh, hJ⟩ | ⟨⟨d, w, rfl⟩, hQ⟩
-      · simp [bindO, brkResult, chunkReservedError]
-        exact ⟨_, _, ⟨rfl, rfl⟩, .inl ⟨rfl, hh, hJ⟩⟩
+      · rcases hstop with ⟨_, _, rfl, _⟩ | ⟨cl, msg, rv, rfl, _⟩
+        all_goals
+          simp [bindO, brkResult, chunkReservedError]
+          exact ⟨_, _, ⟨rfl, rfl⟩, .inl ⟨rfl, hh, hJ⟩⟩
       · simp [bindO, brkResult]
         exact ⟨_, _, ⟨rfl, rfl⟩, .inr ⟨d, w, rfl, hQ⟩⟩
   obtain ⟨r, S, hS, hcase⟩ := key
   rw [hS]
   rcases hcase with ⟨rfl, hSh, hSJ⟩ | ⟨d, w, rfl, hQ⟩
-  · exact ⟨_, _, rfl, .inl ⟨by simp [chunkReservedError], hSh, S.env, S.frames, by simpa using hSJ⟩⟩
+  · rcases hstop with ⟨_, _, rfl, _⟩ | ⟨cl, msg, rv, rfl, _⟩
+    all_goals exact ⟨_, _, rfl, .inl ⟨rfl, hSh, by simpa using hSJ⟩⟩
   · exact ⟨_, _, rfl, .inr ⟨_, rfl, hQ⟩⟩
+
+/-- **`%chunk_p` の一般の仕様（予約された Symbol のキーで止まる形）**: 番地 `b` の配列 `ys` の先頭の `ks.length` 個のキーが `ChunkKey` で、
+次の要素のキーが予約された Symbol `:r` なら、それまでに閉じた区切り `(chunkAccK (ks.zip ys)).2` を順にブロックに渡したあと、
+`chunkReservedError` で止まる。`arr_chunk_p_errStopsG` の、`ChunkStop` が予約された Symbol の場合。 -/
+theorem arr_chunk_p_errStopsK {W : Nat → Prop} {ms : Methods} {k b p : Nat} {c : Ctx} {h : Heap} {ys ks : List Value} {r : String}
+    (hms : NoDef ms "Array#%chunk_p&") (hbW : ¬ W b)
+    (ha : arrGet h b = some ys) (hj : ks.length < ys.length) (hfuel : ys.length < c.fuel)
+    (hkey : ∀ i (hi : i < ks.length) k' (c' : Ctx) (s : St), c'.mode = c.mode → HeapUpd W h s.heap →
+      table ms (k' + 1) procCallName [.ref "Proc" p, ys[i]'(by omega)] c' s = (.ok ks[i], s))
+    (hkeyr : ∀ k' (c' : Ctx) (s : St), c'.mode = c.mode → HeapUpd W h s.heap →
+      table ms (k' + 1) procCallName [.ref "Proc" p, ys[ks.length]] c' s = (.ok (.sym r), s))
+    (hck : ∀ v ∈ ks, ChunkKey v) (hr : ReservedSym r) :
+    ChunkErrStopsW W (fun y s => table ms (k + 2) (blockName (methodKey "Array" chunkPName)) [.ref "Array" b, .ref "Proc" p]
+      { c with blk := some y } s) (fun _ => True) h (chunkAccK (ks.zip ys)).2.length
+      (runRF h.length (chunkAccK (ks.zip ys)).2) chunkReservedError :=
+  arr_chunk_p_errStopsG hms hbW ha hj hfuel hkey (.reserved hkeyr hr) hck
 
 /-! ## 系 -/
 

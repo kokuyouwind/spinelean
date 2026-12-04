@@ -84,3 +84,4 @@ import SpinelSem.AseqSizeLemmas
 import SpinelSem.AseqSumLemmas
 import SpinelSem.EndlessStepLemmas
 import SpinelSem.EndlessAseqLemmas
+import SpinelSem.EndlessTakeLemmas

@@ -40,6 +40,36 @@ theorem enumr_map_errW {ms : Methods} {k a n : Nat} {cl m : String} {rv : Value}
       HeapUpd (fun j => h.length ≤ j) h s'.heap ∧ ∃ (vs : List Value) (e : Env) (F : List Env), J n vs { s' with env := e, frames := F } :=
   (enumr_map_endW hms rfl Y st J hst hJe hJh hJq hJ0 hY).2 cl m rv hpack
 
+/-- **`chunk` の Enumerator の `map` が途中の要素で止まる**（段階86）: `xs.chunk { |x| key }.map { |k, v| ... }` は、`xs` の先頭の
+`ks.length` 個のキーが `ChunkKey` で、次の要素で止まる（`ChunkStop`: キーが予約された Symbol か、ブロック（Proc）が例外
+`.exc cl msg rv` を起こす）なら、それまでに閉じた区切り `[キー, 要素の配列]` を順にブロックに渡したあと、同じ例外で止まる。 -/
+theorem enumr_chunk_map_errG {ms : Methods} {k a w b p : Nat} {fs : List (String × Value)} {c : Ctx} {h : Heap}
+    {ys ks : List Value} {cl msg : String} {rv : Value}
+    (hms : NoDef ms "Enumerator#map&")
+    (hms0 : NoDef ms "Enumerator#%each_pack&") (hms1 : NoDef ms "Array#%chunk_y&") (hms2 : NoDef ms "Array#%chunk_p&")
+    (hf : fieldsGet h a = some fs) (hrecv : Env.lookup fs enumrRecv = .ref "Array" w)
+    (hmeth : Env.lookup fs enumrMeth = .sym "%chunk_y")
+    (hw : arrGet h w = some [.ref "Array" b, .ref "Proc" p])
+    (ha : arrGet h b = some ys) (hj : ks.length < ys.length) (hfuel : ys.length < c.fuel)
+    (hkey : ∀ i (hi : i < ks.length) k' (c' : Ctx) (s : St), c'.mode = c.mode → HeapUpd (fun j => h.length ≤ j) h s.heap →
+      table ms (k' + 1) procCallName [.ref "Proc" p, ys[i]'(by omega)] c' s = (.ok ks[i], s))
+    (hstop : ChunkStop (fun j => h.length ≤ j) ms c.mode h p ys[ks.length] (.exc cl msg rv)) (hck : ∀ v ∈ ks, ChunkKey v)
+    (Y : Blk) (st : St) (J : Nat → List Value → St → Prop) (hst : st.heap = h)
+    (hJe : ∀ i vs s (e : Env), J i vs s → J i vs { s with env := e })
+    (hJh : ∀ i vs s (t : Heap), J i vs s → J i vs { s with heap := s.heap ++ t })
+    (hJq : ∀ i vs s (o : HeapObj), J i vs s → J i vs { s with heap := s.heap.set h.length o })
+    (hJ0 : J 0 [] st)
+    (hY : ∀ i (_ : i < (chunkAccK (ks.zip ys)).2.length) vs s v, J i vs s → HeapUpd (fun j => h.length ≤ j) h s.heap →
+      h.length < s.heap.length → runR (chunkAccK (ks.zip ys)).2 i s.heap v →
+      ∃ v' s', Y [v] s = (.ok v', s') ∧ s'.env = s.env ∧ (∃ t, s'.heap = s.heap ++ t) ∧ J (i + 1) (vs ++ [v']) s') :
+    ∃ s', table ms (k + 5) (blockName "Enumerator#map") [.ref "Enumerator" a] { c with blk := some Y } st =
+        (.error (.exc cl msg rv), s') ∧
+      HeapUpd (fun j => h.length ≤ j) h s'.heap ∧
+      ∃ (vs : List Value) (e : Env) (F : List Env), J (chunkAccK (ks.zip ys)).2.length vs { s' with env := e, frames := F } := by
+  have hpack := ChunkErrW.mono_R (fun _ _ _ h => runRF_runR h)
+    (enumr_chunk_pack_errGF (k := k) hms0 hms1 hms2 hf hrecv hmeth hw ha hj hfuel hkey hstop hck)
+  exact enumr_map_errW hms hpack Y st J hst hJe hJh hJq hJ0 hY
+
 /-- **`chunk` の Enumerator の `map` が予約された Symbol のキーで止まる**: `xs.chunk { |x| key }.map { |k, v| ... }` は、
 `xs` の先頭の `ks.length` 個のキーが `ChunkKey` で、次のキーが予約された Symbol なら、それまでに閉じた区切り
 `[キー, 要素の配列]` を順にブロックに渡したあと、`chunkReservedError`（RuntimeError）で止まる。 -/
@@ -67,15 +97,7 @@ theorem enumr_chunk_map_errK {ms : Methods} {k a w b p : Nat} {fs : List (String
     ∃ s', table ms (k + 5) (blockName "Enumerator#map") [.ref "Enumerator" a] { c with blk := some Y } st =
         (.error chunkReservedError, s') ∧
       HeapUpd (fun j => h.length ≤ j) h s'.heap ∧
-      ∃ (vs : List Value) (e : Env) (F : List Env), J (chunkAccK (ks.zip ys)).2.length vs { s' with env := e, frames := F } := by
-  have hal : a < h.length := fieldsGet_lt hf
-  have hwl : w < h.length := arrGet_lt hw
-  have hbl : b < h.length := arrGet_lt ha
-  have hpack := ChunkErrW.mono_R (fun _ _ _ h => runRF_runR h) (enumr_chunk_pack_errK (W := (· = h.length)) (k := k) (c := c)
-    hms0 hms1 hms2 (by omega) (by omega) (by omega) (fieldsGet_append_list hf _) hrecv hmeth (arrGet_append_list hw _)
-    (arrGet_append_list ha _) hj hfuel
-    (fun i hi k' c' s hm hu => hkey i hi k' c' s hm (heapUpd_alloc_mono hu))
-    (fun k' c' s hm hu => hkeyr k' c' s hm (heapUpd_alloc_mono hu)) hck hr)
-  exact enumr_map_errW hms hpack Y st J hst hJe hJh hJq hJ0 hY
+      ∃ (vs : List Value) (e : Env) (F : List Env), J (chunkAccK (ks.zip ys)).2.length vs { s' with env := e, frames := F } :=
+  enumr_chunk_map_errG hms hms0 hms1 hms2 hf hrecv hmeth hw ha hj hfuel hkey (.reserved hkeyr hr) hck Y st J hst hJe hJh hJq hJ0 hY
 
 end SpinelSem
