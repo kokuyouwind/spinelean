@@ -151,12 +151,12 @@ theorem enumr_take_untilW {ms : Methods} {k a n : Nat} {fs : List (String × Val
     simp only [invokeBuiltinO, invokeDefO, enumMethod]
     have hpr : ((enumTakeE (.var cmpA)).eachTo "%each_pack").hasProcRet = false := by decide
     simp only [hpr, withHomeO_false]
-    simp [enumMethod, binop, binopO, enumTakeE, enumFoldE, enumEachE, enumPushE, Expr.eachTo, denote, rubym,
-      ivar, ivarO, curRef, ctorKey, selfKey, hf', List.lookup, enumU, cmpA, enumR, var, Env.lookup, isAM, isAVH,
+    simp [binop, binopO, enumTakeE, enumFoldE, enumEachE, enumPushE, Expr.eachTo, denote, rubym,
+      selfKey, List.lookup, cmpA, enumR, var, Env.lookup, isAM, isAVH,
       catchRetO, selfVal, evalSelf, liftE, denoteArgs_nil, Env.set, arrLit, allocO, bindO]
     have r1 : ("Integer" ∈ reservedClassNames) = True := by simp; decide
-    simp [Value.truthy, r1, isAV]
-    simp [List.lookup, Value.className, classAncestors, objectTail, evalBinOp_lt, evalBinOp_eq, hlt,
+    simp [Value.truthy, r1]
+    simp [hlt,
       show n ≠ 0 by omega]
   case' inl =>
     obtain ⟨h1, h2, h3⟩ := hms
