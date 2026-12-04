@@ -19,9 +19,9 @@ namespace SpinelSem
 def HashOk (h : Heap) : Prop := structMembersH h "Hash" = none ∧ cmpClassH h "Hash" = false
 
 /-- 2つの Hash の組の列が `==` で等しい: 組の数が同じで、左辺のどの組についても、右辺で同じキーに同じ値が対応している
-（キーの並び順は問わない。既定値は比べない）。 -/
+（キーの並び順は問わない。既定値は比べない）。段階89 からキーは `eql?` で探す（`hashLookup`。-0.0 と 0.0 は同じキー）。 -/
 def HashSame (es fs : List (Value × Value)) : Prop :=
-  es.length = fs.length ∧ ∀ p ∈ es, fs.lookup p.1 = some p.2
+  es.length = fs.length ∧ ∀ p ∈ es, hashLookup fs p.1 = some p.2
 
 instance (es fs : List (Value × Value)) : Decidable (HashSame es fs) := by
   unfold HashSame; exact inferInstance
@@ -37,6 +37,11 @@ theorem lookup_mem_snd {fs : List (Value × Value)} {k w : Value} (h : fs.lookup
     · obtain ⟨q, hq, hq2⟩ := ih h
       exact ⟨q, by simp [hq], hq2⟩
 
+theorem hashLookup_mem_snd {fs : List (Value × Value)} {k w : Value} (h : hashLookup fs k = some w) : ∃ p ∈ fs, p.2 = w := by
+  obtain ⟨q, hq, hq2⟩ := lookup_mem_snd h
+  obtain ⟨p, hp, rfl⟩ := List.mem_map.1 hq
+  exact ⟨p, hp, hq2⟩
+
 theorem allM_decide_ok {α : Type} {P : α → Prop} [DecidablePred P] :
     ∀ xs : List α, xs.allM (fun x => (Except.ok (decide (P x)) : Except Error Bool)) = .ok (decide (∀ x ∈ xs, P x))
   | [] => by simp [List.allM]; rfl
@@ -48,11 +53,12 @@ theorem allM_decide_ok {α : Type} {P : α → Prop} [DecidablePred P] :
     · simp [List.allM, hx]; rfl
 
 /-- **別の番地の Hash どうしの `==`（値がどれも `PlainV`）**: 組の数が等しく、左辺のどの組も右辺で同じキーに同じ値が対応して
-いるかどうか（`HashSame`）。キーは意味論では Integer・String・Symbol だけなので、値の等しさで探す。 -/
+いるかどうか（`HashSame`）。キーは `eql?` で探す（段階89）。両辺の Hash に NaN のキーがあると、同じ NaN のオブジェクトかどうかで
+結果が変わるので、どちらかには NaN のキーがないこと（`hnan`。段階89 で足した前提。主張の変更は docs/trust-boundary/statement-history.md）。 -/
 theorem eqH_hash_plain (mode : IntMode) {h : Heap} (n : Nat) {a b : Nat} {es fs : List (Value × Value)} {d1 d2 : Value}
     {i1 i2 : Nat} (hok : HashOk h)
     (ha : hashGet h a = some (es, d1, i1)) (hb : hashGet h b = some (fs, d2, i2)) (hab : a ≠ b)
-    (hes : ∀ p ∈ es, PlainV p.2) (hfs : ∀ p ∈ fs, PlainV p.2) :
+    (hes : ∀ p ∈ es, PlainV p.2) (hfs : ∀ p ∈ fs, PlainV p.2) (hnan : hasNaNKey es = false ∨ hasNaNKey fs = false) :
     eqH mode h (n + 2) (.ref "Hash" a) (.ref "Hash" b) = .ok (decide (HashSame es fs)) := by
   obtain ⟨hs, hc⟩ := hok
   have hu : eqUnknownH h (.ref "Hash" a) (.ref "Hash" b) = false := by simp [eqUnknownH, hc]
@@ -61,13 +67,20 @@ theorem eqH_hash_plain (mode : IntMode) {h : Heap} (n : Nat) {a b : Nat} {es fs 
   simp only [show ¬ ("Hash" = "Array" ∧ "Hash" = "Array") by decide, ite_false, and_self, ite_true]
   by_cases hl : es.length = fs.length
   · simp only [hl, ite_true]
-    rw [allM_congr' (g := fun p => (Except.ok (decide (fs.lookup p.1 = some p.2)) : Except Error Bool)) ?_]
+    rw [allM_congr' (g := fun p => (Except.ok (decide (hashLookup fs p.1 = some p.2)) : Except Error Bool)) ?_]
     · rw [allM_decide_ok]
       simp [HashSame, hl]
     · intro p hp
+      have hn : (isNaNKey p.1 && hasNaNKey fs) = false := by
+        rcases hnan with h1 | h1
+        · have : isNaNKey p.1 = false := by
+            simp only [hasNaNKey, List.any_eq_false] at h1; simpa using h1 p hp
+          simp [this]
+        · simp [h1]
+      simp only [hn, Bool.false_eq_true, ite_false]
       split
       · rename_i w2 hq
-        obtain ⟨q, hq1, hq2⟩ := lookup_mem_snd hq
+        obtain ⟨q, hq1, hq2⟩ := hashLookup_mem_snd hq
         have hw2 : PlainV w2 := hq2 ▸ hfs q hq1
         rw [eqH_plain mode h n (hes p hp) hw2, hq]
         by_cases he : p.2 = w2
@@ -81,21 +94,21 @@ theorem eqH_hash_plain (mode : IntMode) {h : Heap} (n : Nat) {a b : Nat} {es fs 
 theorem binopM_hash_eq (call : Callee) {c : Ctx} {st : St} {a b : Nat} {es fs : List (Value × Value)} {d1 d2 : Value}
     {i1 i2 : Nat} (hok : HashOk st.heap)
     (ha : hashGet st.heap a = some (es, d1, i1)) (hb : hashGet st.heap b = some (fs, d2, i2)) (hab : a ≠ b)
-    (hes : ∀ p ∈ es, PlainV p.2) (hfs : ∀ p ∈ fs, PlainV p.2) :
+    (hes : ∀ p ∈ es, PlainV p.2) (hfs : ∀ p ∈ fs, PlainV p.2) (hnan : hasNaNKey es = false ∨ hasNaNKey fs = false) :
     binopM call .eq (.ref "Hash" a) (.ref "Hash" b) c st = (.ok (.bool (decide (HashSame es fs))), st) := by
   have hlt : a < st.heap.length := (List.getElem?_eq_some_iff.1 (heap_of_hashGet ha)).1
   obtain ⟨m, hm⟩ : ∃ m, st.heap.length + 1 = m + 2 := ⟨st.heap.length - 1, by omega⟩
-  simp [binopM, binopD, BinOp.cmpName?, hok.2, binopO, liftE, hm, eqH_hash_plain c.mode m hok ha hb hab hes hfs, Except.map]
+  simp [binopM, binopD, BinOp.cmpName?, hok.2, binopO, liftE, hm, eqH_hash_plain c.mode m hok ha hb hab hes hfs hnan, Except.map]
 
 /-- `binop .eq`（`a == b` を Comparable の呼び出しなしに書いたもの）でも同じ。 -/
 theorem binop_hash_eq {c : Ctx} {st : St} {a b : Nat} {es fs : List (Value × Value)} {d1 d2 : Value} {i1 i2 : Nat}
     (hok : HashOk st.heap)
     (ha : hashGet st.heap a = some (es, d1, i1)) (hb : hashGet st.heap b = some (fs, d2, i2)) (hab : a ≠ b)
-    (hes : ∀ p ∈ es, PlainV p.2) (hfs : ∀ p ∈ fs, PlainV p.2) :
+    (hes : ∀ p ∈ es, PlainV p.2) (hfs : ∀ p ∈ fs, PlainV p.2) (hnan : hasNaNKey es = false ∨ hasNaNKey fs = false) :
     binop .eq (.ref "Hash" a) (.ref "Hash" b) c st = (.ok (.bool (decide (HashSame es fs))), st) := by
   have hlt : a < st.heap.length := (List.getElem?_eq_some_iff.1 (heap_of_hashGet ha)).1
   obtain ⟨m, hm⟩ : ∃ m, st.heap.length + 1 = m + 2 := ⟨st.heap.length - 1, by omega⟩
-  simp [binop, binopO, liftE, hm, eqH_hash_plain c.mode m hok ha hb hab hes hfs, Except.map]
+  simp [binop, binopO, liftE, hm, eqH_hash_plain c.mode m hok ha hb hab hes hfs hnan, Except.map]
 
 /-- 同じ番地の Hash は自分と等しい（`eqH` は番地が同じなら中身を見ない）。 -/
 theorem eqH_hash_self (mode : IntMode) {h : Heap} (n : Nat) (a : Nat) (hok : HashOk h) :

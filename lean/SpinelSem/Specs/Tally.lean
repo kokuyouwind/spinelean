@@ -203,7 +203,8 @@ theorem cnt_le {ps : List (Int × Int)} (hg : Good ps) (x : Int) : 0 ≤ cnt ps 
 /-- Hash の `h[x] = h[x] + 1` は、表の `bump`。 -/
 theorem hashInsert_bump (ps : List (Int × Int)) (x : Int) :
     hashInsert (intEntries ps) (.int x) (.int (cnt ps x + 1)) = intEntries (bump ps x) := by
-  unfold hashInsert bump cnt
+  rw [hashInsert_of_agrees (keyAgrees_rigid _ (by simp))]
+  unfold bump cnt
   rw [lookup_intEntries]
   cases h : ps.lookup x with
   | some n =>
@@ -276,7 +277,7 @@ theorem tally_call (ms : Methods) (hms : ms.find? "tally" = some Tally.«tally»
     have hgS : hashGet (S i).heap H = some (intEntries (tallyList (xs.take i)), .int 0, 0) := hashGet_last _ _ _ _
     simp only [blk, blockM, Block.run, blockO]
     simp [List.lookup, S, ints, bindParams, restoreVars, Env.set, rubym, Env.lookup_cons, dispatch_hash,
-      hashSendO, hashGet_last, hashKeyOk, lookup_intEntries_getD, evalBinOp_add hfit, lit_run hc1, hashInsert_bump,
+      hashSendO, hashGet_last, lookup_intEntries_getD, evalBinOp_add hfit, lit_run hc1, hashInsert_bump,
       St.setHeap, H, tallyList_take_succ xs hi]
   have hE : sendBlock (table ms k) (.ref "Array" b) "each" []
       (blockM ["x"] ["x"] (do
@@ -422,8 +423,8 @@ theorem count_of_call (ms : Methods) (hms : ms.find? "count_of" = some Tally.«c
   simp only [Tally.Code.«count_of», hp]
   cases hl : ps.lookup x with
   | some n =>
-    simp [rubym, var_run, Env.lookup_cons, List.zip, dispatch_hash, hashSendO, hg, hashKeyOk, lookup_intEntries, hl]
+    simp [rubym, var_run, Env.lookup_cons, List.zip, dispatch_hash, hashSendO, hg, lookup_intEntries, hl]
   | none =>
-    simp [rubym, var_run, Env.lookup_cons, List.zip, dispatch_hash, hashSendO, hg, hashKeyOk, lookup_intEntries, hl]
+    simp [rubym, var_run, Env.lookup_cons, List.zip, dispatch_hash, hashSendO, hg, lookup_intEntries, hl]
 
 end SpinelSem.Specs.Tally

@@ -129,7 +129,7 @@
 
 ## 意味論の Hash（docs/decisions/2026-12-01-hash.md）
 
-- キーは Integer と String だけ（段階38 で Symbol、段階78 で nil・true・false、段階79 で NaN でも -0.0 でもない Float を足した。ほかのキーは意味論の対象外）。組は挿入順、既存のキーへの代入は位置を変えない。リテラルは既定値・k1・v1・k2・v2 の順に評価し、リテラルの既定値は nil
+- キーは Integer と String だけ（段階38 で Symbol、段階78 で nil・true・false、段階79 で NaN でも -0.0 でもない Float、段階89 で -0.0 と NaN を足した。ほかのキーは意味論の対象外）。キーは `eql?` で比べる（段階89 から -0.0 と 0.0 は同じキーで、表に残るのは先に入れたほう。NaN は CRuby では同一性で比べるので、表にもう NaN のキーがあるときに NaN で探す・足すこと、リテラルの2つ目の NaN、両辺に NaN のキーがある `==`、両辺に NaN がある `Array#-` は対象外）。組は挿入順、既存のキーへの代入は位置を変えない。リテラルは既定値・k1・v1・k2・v2 の順に評価し、リテラルの既定値は nil
 - `[]`・`[]=`・`size`・`length`・`empty?`・`key?`・`has_key?`・`include?`・`member?`・`fetch`（キーがなければ `KeyError`）・`fetch(k, d)`・`delete`・`keys`・`values`・`each`・`each_pair`
 - `each` の数（Ruby の `iter_lev`）を Hash に持たせ、`each` の間に新しいキーを足すと `RuntimeError`（CRuby と Spinel で確認）。`each` の中の `delete` は意味論の対象外
 - **意味論の対象外**: 違う Hash どうしの `==`、Hash を左に置く演算子、`puts h`・式展開、Enumerable のメソッド（`map`・`select` など）

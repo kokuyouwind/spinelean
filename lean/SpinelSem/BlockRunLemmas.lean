@@ -247,8 +247,10 @@ theorem eqH_noOut (mode : IntMode) (hp : Heap) : ∀ n v w, NoOut (eqH mode hp n
               · split at h
                 · refine allM_noOut' (fun p => ?_) _ e h
                   split
-                  · exact eqH_noOut mode hp n _ _
-                  · intro e' h'; cases h'
+                  · intro e' h'; cases h'; rfl
+                  · split
+                    · exact eqH_noOut mode hp n _ _
+                    · intro e' h'; cases h'
                 · cases h
               · cases h; rfl
           · split at h
@@ -267,7 +269,9 @@ theorem Good.arrDiffO {F : List Env} {a b : Nat} {st : St} (h : st.frames = F) :
   · split
     · exact Good.ok (st := { st with heap := _ }) h _
     · split
-      · exact Good.ok (st := { st with heap := _ }) h _
+      · split
+        · exact Good.err h (fun d v => ⟨by simp, by simp⟩)
+        · exact Good.ok (st := { st with heap := _ }) h _
       · exact Good.err h (fun d v => ⟨by simp, by simp⟩)
   · exact Good.err h (fun d v => ⟨by simp, by simp⟩)
 

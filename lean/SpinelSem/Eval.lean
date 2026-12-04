@@ -1556,6 +1556,42 @@ def hashGet (h : Heap) (a : Nat) : Option (List (Value × Value) × Value × Nat
   | some (.hash es d n) => some (es, d, n)
   | _ => none
 
+/-! ### Hash のキーの比べ方（段階89。docs/decisions/2026-12-05-float-hash-keys.md）
+
+CRuby の Hash はキーを `hash` と `eql?` で比べる（`rb_any_hash`・`rb_eql`）。意味論の値では、ほとんどのキーで `eql?` が値の
+等しさと一致するが、Float には違いが2つある。
+- -0.0 と 0.0: `0.0.eql?(-0.0)` は真で、`rb_dbl_hash` も -0.0 を 0.0 にそろえてから計算する。ビットの並びは違うので、
+  キーを比べる前に `keyNorm` で -0.0 を 0.0 にそろえる。表に残すキーは、はじめに入れたほうのまま（CRuby と同じ）
+- NaN: `rb_eql` は先頭で同一性を見て、違うオブジェクトなら `rb_float_eql`（C の `==`）で偽になる。同じ NaN のオブジェクト
+  どうしだけが等しい。意味論の Float は同一性を持たないので、NaN どうしを比べる場面（表にもう NaN のキーがあるときに NaN で
+  探す・足す、`-` の両辺に NaN がある、`==` の両辺の Hash に NaN のキーがある）は意味論の対象外にする。NaN で探して表に
+  NaN のキーがなければ、どのキーとも `eql?` でないので見つからない -/
+
+/-- 段階89: Float の -0.0 か。 -/
+def isNegZeroF (f : Float.Model) : Bool :=
+  match f.unpack with
+  | .zero .negative => true
+  | _ => false
+
+/-- 段階89: NaN の Float か（意味論の NaN は1つにまとめてある）。 -/
+def isNaNKey : Value → Bool
+  | .float f => match f.unpack with
+    | .notANumber => true
+    | _ => false
+  | _ => false
+
+/-- 段階89: Hash のキーとして比べる形: -0.0 を 0.0 にそろえ、ほかはそのまま。 -/
+def keyNorm : Value → Value
+  | .float f => if isNegZeroF f then .float posZero else .float f
+  | v => v
+
+/-- 段階89: 組の列から、キー `k` と `eql?` で等しいキーの組の値を探す（-0.0 と 0.0 は同じキー）。 -/
+def hashLookup (es : List (Value × Value)) (k : Value) : Option Value :=
+  (es.map (fun p => (keyNorm p.1, p.2))).lookup (keyNorm k)
+
+/-- 段階89: 組の列に NaN のキーがあるか。 -/
+def hasNaNKey (es : List (Value × Value)) : Bool := es.any (fun p => isNaNKey p.1)
+
 /-- `eqH` が自分では決めず、意味論の対象外にする組（段階75）。CRuby の `rb_equal` は先に同一性で比べ、違えば `==` を呼ぶ。
 - 両方が NaN の Float: 同じオブジェクトかどうかで結果が変わる（`n = 0.0 / 0; [n] == [n]` は true、
   `[0.0 / 0] == [0.0 / 0]` は false）が、意味論の Float は値で同一性を持たない
@@ -1595,7 +1631,7 @@ Struct でない値は、これまでの `==`（`evalBinOp`）と同じ。同じ
 オブジェクトは意味論にない）。比べる組が `eqUnknownH` なら意味論の対象外（docs/decisions/2026-12-03-array-eq.md）。
 段階76: Hash どうしも組ごとに比べる（CRuby の `rb_hash_equal`）。同じ番地なら true、組の数が違えば false、そうでなければ
 左辺の組を挿入した順にたどり、右辺に同じキーがなければ false、あれば値を `==` で比べて違えば false。既定値は比べない
-（キーは Integer・String・Symbol だけなので、`eql?` によるキーの探し方は値の等しさでよい。docs/decisions/2026-12-03-hash-eq.md）。
+（docs/decisions/2026-12-03-hash-eq.md。段階89 からキーは `eql?` で探す `hashLookup`）。
 `n` は入れ子の深さの上限（自分を含む Struct・配列は CRuby が再帰を見て true にするが、ここでは上限で意味論の対象外にする）。 -/
 def eqH (mode : IntMode) (h : Heap) : Nat → Value → Value → Except Error Bool
   | 0, _, _ => .error (.outOfModel "== between structs nested too deep (or containing themselves)")
@@ -1623,7 +1659,10 @@ def eqH (mode : IntMode) (h : Heap) : Nat → Value → Value → Except Error B
             match hashGet h a, hashGet h b with
             | some (es, _, _), some (fs, _, _) =>
               if es.length = fs.length then
-                es.allM (fun p => match fs.lookup p.1 with
+                -- 段階89: キーは `eql?` で探す（`hashLookup`）。NaN のキーを、NaN のキーがある Hash で探すのは対象外
+                es.allM (fun p =>
+                  if isNaNKey p.1 && hasNaNKey fs then .error (.outOfModel "Hash#== with NaN keys on both sides (compared by identity)")
+                  else match hashLookup fs p.1 with
                   | some w2 => eqH mode h n p.2 w2
                   | none => .ok false)
               else .ok false
@@ -1653,14 +1692,22 @@ def eqlPlain : Value → Bool
   | .float f => floatKeyOk f
   | _ => false
 
+/-- 段階89: `Array#-` が `eql?` で比べてよい要素: `eqlPlain` と、どの Float も（-0.0 は `keyNorm` でそろえ、NaN は両辺を見る）。 -/
+def eqlLike : Value → Bool
+  | .float _ => true
+  | v => eqlPlain v
+
 /-- 段階77: `ary1 - ary2`（CRuby 4.0.4 の `rb_ary_diff`）: `ary2` が空なら `ary1` の写しを、そうでなければ `ary2` に `eql?` で
 等しい要素がない `ary1` の要素を順に並べた新しい配列を返す。要素がどれも `eqlPlain` なら `eql?` は値の等しさ。 -/
 def arrDiffO (a b : Nat) (st : St) : Outcome Value :=
   match arrGet st.heap a, arrGet st.heap b with
   | some xs, some ys =>
     if ys = [] then allocO "Array" (.arr xs) st
-    else if xs.all eqlPlain && ys.all eqlPlain then allocO "Array" (.arr (xs.filter (fun x => !ys.contains x))) st
-    else (.error (.outOfModel "Array#- with an element other than Integer, String, Symbol, nil, true, false or a Float that is neither NaN nor -0.0"), st)
+    -- 段階89: Float はどれでもよく、`eql?` で比べる（-0.0 と 0.0 は等しい）。両辺に NaN があれば同一性で決まるので対象外
+    else if xs.all eqlLike && ys.all eqlLike then
+      if xs.any isNaNKey && ys.any isNaNKey then (.error (.outOfModel "Array#- with NaN on both sides (compared by identity)"), st)
+      else allocO "Array" (.arr (xs.filter (fun x => !(ys.map keyNorm).contains (keyNorm x)))) st
+    else (.error (.outOfModel "Array#- with an element other than Integer, String, Symbol, nil, true, false or a Float"), st)
   | _, _ => (.error (.outOfModel "dangling reference (cannot happen for programs run from the start)"), st)
 
 /-- 二項演算（段階41: 両辺がヒープのオブジェクトの `==`・`!=` は `eqH` で比べる。ほかは `evalBinOp`）。
@@ -1993,10 +2040,12 @@ def arraySendO (mode : IntMode) (a : Nat) (f : String) (vs : List Value) (st : S
 
 /-! ## Hash（段階17。docs/decisions/2026-12-01-hash.md）
 
-キーは Integer と String だけを扱う（`hashKeyOk`。のちに Symbol・nil・true・false を足した）。どれも Ruby の `eql?` と `hash` が値で決まるので、キーの比較は値の等しさでよい。
+キーは Integer と String だけを扱う（`hashKeyOk`。のちに Symbol・nil・true・false・Float を足した）。キーは `eql?` で比べる
+（`hashLookup`。段階89 から -0.0 と 0.0 は同じキーで、NaN どうしを比べる場面は対象外）。
 組は挿入した順に並べ、すでにあるキーへの代入は位置を変えない（Ruby の Hash と同じ）。 -/
 
-/-- 意味論が扱う Hash のキー: Integer と String（段階38 から Symbol、段階78 から nil・true・false も）。 -/
+/-- `keyNorm` で変わらず、ほかのキーと値の等しさで比べてよい Hash のキー: Integer と String（段階38 から Symbol、段階78 から nil・true・false、
+段階79 から NaN でも -0.0 でもない Float も）。段階89 から Hash が受けつけるキーは `hashKeyIn`（-0.0 と NaN も）。 -/
 def hashKeyOk : Value → Bool
   | .int _ => true
   | .str _ => true
@@ -2009,12 +2058,24 @@ def hashKeyOk : Value → Bool
   | .float f => floatKeyOk f
   | _ => false
 
-/-- `h[k] = v` の後の組: キーがあれば値だけを置き換え（位置は変えない）、なければ末尾に足す。 -/
-def hashInsert (es : List (Value × Value)) (k v : Value) : List (Value × Value) :=
-  if (es.lookup k).isSome then es.map (fun p => if p.1 = k then (k, v) else p) else es ++ [(k, v)]
+/-- 段階89: Hash のキーにできる値の種類: `hashKeyOk` と、どの Float も（-0.0 と NaN は `hashKeyIn` が表を見て決める）。 -/
+def hashKeyLike : Value → Bool
+  | .float _ => true
+  | v => hashKeyOk v
 
-/-- `h.delete(k)` の後の組。 -/
-def hashErase (es : List (Value × Value)) (k : Value) : List (Value × Value) := es.filter (fun p => p.1 ≠ k)
+/-- 段階89: 組の列 `es` の Hash で、キー `k` を探したり足したりしてよいか: `hashKeyLike` で、NaN なら表に NaN のキーがないこと
+（あれば同じオブジェクトかどうかで結果が変わる）。 -/
+def hashKeyIn (es : List (Value × Value)) (k : Value) : Bool := hashKeyLike k && !(isNaNKey k && hasNaNKey es)
+
+/-- `h[k] = v` の後の組: キーがあれば値だけを置き換え（位置もキーも変えない）、なければ末尾に足す。キーは `eql?` で比べる（段階89）。 -/
+def hashInsert (es : List (Value × Value)) (k v : Value) : List (Value × Value) :=
+  if (hashLookup es k).isSome then es.map (fun p => if keyNorm p.1 = keyNorm k then (p.1, v) else p) else es ++ [(k, v)]
+
+/-- `h.delete(k)` の後の組。キーは `eql?` で比べる（段階89）。 -/
+def hashErase (es : List (Value × Value)) (k : Value) : List (Value × Value) := es.filter (fun p => keyNorm p.1 ≠ keyNorm k)
+
+/-- 段階89: Hash リテラルのキーがどれも `hashKeyLike` で、NaN が多くても1つ（2つあれば同じオブジェクトかどうかで組の数が変わる）。 -/
+def hashLitKeysOk (ps : List (Value × Value)) : Bool := ps.all (fun p => hashKeyLike p.1) && ps.countP (fun p => isNaNKey p.1) ≤ 1
 
 /-- Hash リテラルの並び `k₁ :: v₁ :: ...` を組にする（長さが奇数なら none。`harness/ast.rb` は作らない）。 -/
 def hashPairs : List Value → Option (List (Value × Value))
@@ -2028,7 +2089,7 @@ def hashLitO (vs : List Value) (st : St) : Outcome Value :=
   | d :: kvs =>
     match hashPairs kvs with
     | some ps =>
-      if ps.all (fun p => hashKeyOk p.1) then
+      if hashLitKeysOk ps then
         allocO "Hash" (.hash (ps.foldl (fun es p => hashInsert es p.1 p.2) []) d 0) st
       else (.error (.outOfModel "a Hash key other than Integer, String or Symbol"), st)
     | none => (.error danglingError, st)
@@ -2052,10 +2113,10 @@ def hashSendO (a : Nat) (f : String) (vs : List Value) (st : St) : Outcome Value
   | some (es, d, n) =>
     let badKey : Outcome Value := (.error (.outOfModel "a Hash key other than Integer, String or Symbol"), st)
     match f, vs with
-    | "[]", [k] => if hashKeyOk k then (.ok ((es.lookup k).getD d), st) else badKey
+    | "[]", [k] => if hashKeyIn es k then (.ok ((hashLookup es k).getD d), st) else badKey
     | "[]=", [k, v] =>
-      if hashKeyOk k then
-        if n ≠ 0 ∧ (es.lookup k).isNone then (.error hashIterAddError, st)
+      if hashKeyIn es k then
+        if n ≠ 0 ∧ (hashLookup es k).isNone then (.error hashIterAddError, st)
         else (.ok v, st.setHeap a (.hash (hashInsert es k v) d n))
       else badKey
     | "size", [] => (.ok (.int es.length), st)
@@ -2070,21 +2131,21 @@ def hashSendO (a : Nat) (f : String) (vs : List Value) (st : St) : Outcome Value
       | some t => (.ok (.str t), st)
       | none => (.error (.outOfModel "Hash#inspect of a Hash with a value that is not shown in the semantics"), st)
     | "empty?", [] => (.ok (.bool es.isEmpty), st)
-    | "key?", [k] => if hashKeyOk k then (.ok (.bool (es.lookup k).isSome), st) else badKey
-    | "has_key?", [k] => if hashKeyOk k then (.ok (.bool (es.lookup k).isSome), st) else badKey
-    | "include?", [k] => if hashKeyOk k then (.ok (.bool (es.lookup k).isSome), st) else badKey
-    | "member?", [k] => if hashKeyOk k then (.ok (.bool (es.lookup k).isSome), st) else badKey
+    | "key?", [k] => if hashKeyIn es k then (.ok (.bool (hashLookup es k).isSome), st) else badKey
+    | "has_key?", [k] => if hashKeyIn es k then (.ok (.bool (hashLookup es k).isSome), st) else badKey
+    | "include?", [k] => if hashKeyIn es k then (.ok (.bool (hashLookup es k).isSome), st) else badKey
+    | "member?", [k] => if hashKeyIn es k then (.ok (.bool (hashLookup es k).isSome), st) else badKey
     | "fetch", [k] =>
-      if hashKeyOk k then
-        match es.lookup k with
+      if hashKeyIn es k then
+        match hashLookup es k with
         | some v => (.ok v, st)
         | none => (.error (.exc "KeyError" s!"key not found: {hashKeyInspect k}"), st)
       else badKey
-    | "fetch", [k, dv] => if hashKeyOk k then (.ok ((es.lookup k).getD dv), st) else badKey
+    | "fetch", [k, dv] => if hashKeyIn es k then (.ok ((hashLookup es k).getD dv), st) else badKey
     | "delete", [k] =>
-      if hashKeyOk k then
+      if hashKeyIn es k then
         if n ≠ 0 then (.error (.outOfModel "Hash#delete during each"), st)
-        else (.ok ((es.lookup k).getD .nil), st.setHeap a (.hash (hashErase es k) d n))
+        else (.ok ((hashLookup es k).getD .nil), st.setHeap a (.hash (hashErase es k) d n))
       else badKey
     | "keys", [] => allocO "Array" (.arr (es.map (·.1))) st
     | "values", [] => allocO "Array" (.arr (es.map (·.2))) st

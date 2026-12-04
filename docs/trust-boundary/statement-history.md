@@ -379,3 +379,16 @@ RuntimeError の一般の仕様（`ChunkReservedLemmas.lean`）を証明した�
 段階88（2026-12-05、`docs/decisions/2026-12-05-stateful-uniq.md`）で、段階78 の `arr_uniq_blk_call` を、状態を変えるブロックの一般の仕様
 `arr_uniq_blk_inv` と要素が1つ以下の `arr_uniq_blk_short` の系にした。名前と主張は変えていない（`scripts/statement-diff.sh` で照合）。
 意味論・`harness/ast.rb`・凍結した主張は変えていない。
+
+段階89（2026-12-05、`docs/decisions/2026-12-05-float-hash-keys.md`）で、Hash のキーの比べ方を CRuby の `eql?` に合わせた（-0.0 と 0.0 を同じキーに、
+NaN どうしを比べる場面は対象外に）。凍結した主張は変えていない。凍結していない補題で主張が変わったもの（ユーザーの承認待ち）:
+- `hash_get`・`hash_key`（HashLemmas.lean）: 前 `hashKeyOk k = true → hashSendO a "[]" [k] st = (.ok ((es.lookup k).getD d), st)`、
+  後 `hashKeyIn es k = true → hashSendO a "[]" [k] st = (.ok ((hashLookup es k).getD d), st)`（`key?` も同じ）。前の形は
+  前提 `KeyAgrees es k` を足した `hash_get_agrees`・`hash_key_agrees` として残した
+- `HashSame`（HashEqLemmas.lean）: 前 `∀ p ∈ es, fs.lookup p.1 = some p.2`、後 `∀ p ∈ es, hashLookup fs p.1 = some p.2`。これを結論に使う
+  `eqH_hash_plain`・`binopM_hash_eq`・`binop_hash_eq`・`Specs.HashEq.same_map_call` に前提 `hasNaNKey es = false ∨ hasNaNKey fs = false` を足した
+  （弱める方向。両方の Hash に NaN のキーがあると CRuby ではオブジェクトの同一性で結果が決まる）
+- `hashInsert`・`hashErase` の定義を `keyNorm` で比べる形にした。`hash_set` などの文面は同じ
+段階77 の `arr_uniq_call` は ArrayIndexLemmas.lean から ShiftUniqLemmas.lean に移し、`arr_uniq_eql_call` の系にした。段階88 の
+`arr_uniq_blk_inv` は `arr_uniq_blk_eql_inv` の系にした。どちらも名前と主張は変えていない。
+
