@@ -88,7 +88,7 @@
 │   ├── SpinelSem/PredIndexLemmas.lean  # 段階58: all?・none?・find_index の一般の仕様（include Enumerable の EachStops と、組み込みの Array・Range・Hash）
 │   ├── SpinelSem/EwiEnumLemmas.lean    # 段階59: ブロックなしの each_with_index（配列・Range）の Enumerator の next・peek の前提（PackSeqR、値は新しい配列 [x, i]）
 │   ├── SpinelSem/FindIndexValLemmas.lean  # 段階59: 値を渡す find_index(obj)（組み込みの Array）の一般の仕様
-│   ├── SpinelSem/YieldProtocol.lean     # 値を順にブロックに渡す呼び出しの約束ごと（述語 ChunkYields・ChunkYieldsW・PackStopsW・ChunkStopsW・ChunkErrW・ChunkErrStopsW と、述語どうしの関係、受け渡しの段 *_fwd・*_layer。docs/decisions/2026-12-04-yield-protocol.md）
+│   ├── SpinelSem/YieldProtocol.lean     # 値を順にブロックに渡す呼び出しの約束ごと（述語 ChunkYields・ChunkYieldsW・PackStopsW・ChunkStopsW・ChunkErrW・ChunkErrStopsW・自分では終わらない PackUntilW と、述語どうしの関係、受け渡しの段 *_fwd・*_layer。docs/decisions/2026-12-04-yield-protocol.md）
 │   ├── SpinelSem/ChunkModel.lean        # chunk の区切りのモデル（chunkRuns・特別なキーも扱う chunkRunsK・キーの種類 PlainKey・NormKey・ChunkKey・ReservedSym。意味論の評価によらない）
 │   ├── SpinelSem/ChunkRunLemmas.lean    # chunk の区切りの中身の性質（つなぐと元の列・空でない・となりのキーは違う・区切りの中の要素とキー・区切りの数。意味論の評価によらない）
 │   ├── SpinelSem/ChunkPLemmas.lean      # chunk の中心の繰り返し %chunk_p の一般の仕様（評価器を開くのは要素1つぶんの chunk_p_step と、終わり方の違う arr_chunk_p_stopsK・arr_chunk_p_errStopsK の 2 本。ほかの形はその系）
@@ -120,6 +120,7 @@
 │   ├── SpinelSem/AseqSizeLemmas.lean    # 段階82: ArithmeticSequence の size・last・last(n) が each の値の列と一致すること（CRuby の式 aseqIntSize・aseqIntLast、Spinel モードの前提 AseqSmall）と、Range の step で作る range_step_aseq
 │   ├── SpinelSem/AseqSumLemmas.lean     # 段階83: Enumerator の sum の一般の仕様（enumr_sum_yieldsW）と ArithmeticSequence の sum（stepInts・和の公式 stepInts_sum_two）・引数1つのブロックの map（enumr_aseq_map_blk1）
 │   ├── SpinelSem/EndlessStepLemmas.lean # 段階84: 終わりのない step（break で止まる inf_step_breaks）とキーワード引数の step（%step_kw は位置の引数の step と同じ）・ブロックつきの step の不変条件 step_inv
+│   ├── SpinelSem/EndlessAseqLemmas.lean # 段階85: 終わりのない ArithmeticSequence の first(n)・next・peek（自分では終わらない %each_pack の約束ごと PackUntilW・PackSeqU を前提にした一般の仕様 enumr_first_untilW・enum_next_u の当てはめ）
 │   ├── SpinelSem/WhileBreakLemmas.lean  # 実証「to_s と to_i の往復」: break で抜ける while の不変条件の補題
 │   ├── SpinelSem/BlockRunLemmas.lean    # 実証「Integer#times の裏づけ」: ブロックの本体がよく振る舞うこと（BlockRunOk）とその範囲（tame）
 │   ├── SpinelSem/SpecSupport.lean   # 段階22: bin/balas が作る全体の出力の定理の補題（program_output_of_run。段階28・30 で文ごとの仕様 TopStep・TopCall・TopCallBlock、段階31 で入れ子の呼び出しの TopArgs・topStep_of_*）

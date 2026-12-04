@@ -47,10 +47,36 @@ def NextOkNilD (ms : Methods) (h : Heap) (a d : Nat) : Prop :=
 theorem nextOkNilD_of {ms : Methods} {h : Heap} {a : Nat} (hok : NextOkNil ms h a) : NextOkNilD ms h a 0 := by
   intro k c st hh; simpa using hok k c st hh
 
-/-- `next` の中心（ヒープが伸びてよい形）: `%each_pack` を回し直し、`i` 番目の値で止まる。止まったときのヒープ `st.heap ++ t` で
+/-- **`N` 番目までに止まる形**（段階85）: `PackSeqR` の、ブロックが遅くとも `N` 番目で `break` する場合だけを述べる形。
+ヒープが `h` のとき、番地 `a` の Enumerator の `%each_pack` は、`i ≤ N` について `R i` を満たす値を順にブロックに渡し、
+ブロックの `break` で止まる。終わりのない列の Enumerator（自分では終わらない `%each_pack`）も満たす。`next`・`peek` は
+`i` 番目で `break` するブロックで `%each_pack` を回し直すので、この形があれば足りる（`enum_next_u`・`enum_peek_u`）。 -/
+def PackSeqU (ms : Methods) (c : Ctx) (h : Heap) (a d : Nat) (N : Nat) (R : Nat → Heap → Value → Prop) : Prop :=
+  ∀ (k : Nat) (y : Blk) (st : St) (J : Nat → St → Prop) (Q : Error → St → Prop), st.heap = h →
+    (∀ i s (e : Env), J i s → J i { s with env := e }) →
+    (∀ i s (t : Heap), J i s → J i { s with heap := s.heap ++ t }) → J 0 st →
+    (∀ i, i ≤ N → ∀ s v, J i s → (∃ t, s.heap = h ++ t) → R i s.heap v →
+      (i < N ∧ ∃ v' s', y [v] s = (.ok v', s') ∧ s'.env = s.env ∧ (∃ t, s'.heap = s.heap ++ t) ∧ J (i + 1) s') ∨
+      (∃ d w s', y [v] s = (.error (.brkOut d w), s') ∧ d < st.frames.length ∧ Q (.brkOut d w) s')) →
+    ∃ e s', table ms (k + d + 2) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a] { c with blk := some y } st =
+      (.error e, s') ∧ Q e s'
+
+/-- 値を `n` 個渡す `PackSeqR` は、`N < n` なら `N` 番目までに止まる形を満たす。 -/
+theorem packSeqU_of_packSeqR {ms : Methods} {c : Ctx} {h : Heap} {a d n N : Nat} {R : Nat → Heap → Value → Prop}
+    (hp : PackSeqR ms c h a d n R) (hN : N < n) : PackSeqU ms c h a d N R := by
+  intro k y st J Q hst hJe hJh hJ0 hy
+  obtain ⟨r, s', hr, hcase⟩ := hp k y st (fun i s => i ≤ N ∧ J i s) Q hst
+    (fun i s e ⟨hi, hJ⟩ => ⟨hi, hJe _ _ e hJ⟩) (fun i s t ⟨hi, hJ⟩ => ⟨hi, hJh _ _ t hJ⟩) ⟨Nat.zero_le _, hJ0⟩
+    (fun i _ s v ⟨hiN, hJ⟩ hu hR => (hy i hiN s v hJ hu hR).imp
+      (fun ⟨hlt, v', s', h1, h2, h3, h4⟩ => ⟨v', s', h1, h2, h3, hlt, h4⟩) id)
+  rcases hcase with ⟨v', -, -, -, hle, -⟩ | ⟨e, rfl, hQ⟩
+  · omega
+  · exact ⟨e, s', hr, hQ⟩
+
+/-- `next` の中心（ヒープが伸びてよい形）: `%each_pack` を回し直し、`i` 番目の値で止まる（`%each_pack` は `i` 番目までに止まる形 `PackSeqU` であればよい）。止まったときのヒープ `st.heap ++ t` で
 その値は `R i` を満たす。 -/
-theorem enum_scan_r {ms : Methods} {k a d i n : Nat} {R : Nat → Heap → Value → Prop} {c : Ctx} {st : St}
-    (hpack : PackSeqR ms c st.heap a d n R) (hi : i < n) (hfits : ∀ m : Nat, m ≤ n → Fits c.mode (m : Int)) :
+theorem enum_scan_u {ms : Methods} {k a d i : Nat} {R : Nat → Heap → Value → Prop} {c : Ctx} {st : St}
+    (hpack : PackSeqU ms c st.heap a d i R) (hfits : ∀ m : Nat, m ≤ i → Fits c.mode (m : Int)) :
     ∃ E v t, sendBlock (table ms (k + d + 2)) (.ref "Enumerator" a) "%each_pack" []
         (blockM [enumX] [enumX, enumY, cmpVar] (denote (table ms (k + d + 2)) enumrScanBody)) c
         { env := [(enumR, .nil), (enumF, .bool false), (enumI, .int 0), (enumrK, .int i), (selfKey, .ref "Enumerator" a)],
@@ -69,13 +95,12 @@ theorem enum_scan_r {ms : Methods} {k a d i n : Nat} {R : Nat → Heap → Value
   let Q : Error → St → Prop := fun e s => e = .brkOut st.frames.length .nil ∧ (∃ t, s.heap = st.heap ++ t) ∧ s.out = st.out ∧
     ∃ E v, s.frames = E :: st.frames ∧ List.lookup enumF E = some (.bool true) ∧ List.lookup enumR E = some v ∧
       R i s.heap v ∧ List.lookup selfKey E = some (.ref "Enumerator" a) ∧ List.lookup ctorKey E = none
-  obtain ⟨r, s', hcall, hcase⟩ := hpack k Y S1 J Q rfl
+  obtain ⟨e, s', hcall, he, ⟨t, hsh⟩, hso, E, v, hsf, hF, hR, hRv, hS, hC⟩ := hpack k Y S1 J Q rfl
     (fun j s e h => h) (fun j s t h => h) ⟨Nat.zero_le _, rfl, E0, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ (by
     intro j hj s v ⟨hji, hso, E, hsf, hI, hK, hF, hS, hC, hX, hYv, hCv⟩ hext hR
     subst hY
     rw [yieldBlkO_cons hsf]
     simp only [enumI, enumX, enumrK, enumF, enumY, cmpVar, selfKey, ctorKey] at hI hK hF hS hC hX hYv hCv
-    have hfj : Fits c.mode ((j : Int) + 1) := by have := hfits (j + 1) (by omega); simpa using this
     by_cases hji' : j = i
     · subst hji'
       right
@@ -85,6 +110,8 @@ theorem enum_scan_r {ms : Methods} {k a d i n : Nat} {R : Nat → Heap → Value
         simp only [restoreVars, hX, hYv, hCv, enumF, enumR, selfKey, ctorKey] <;>
         simp only [lookup_filter_ite, lookup_set_ite] <;> simp [hS, hC]
     · left
+      refine ⟨by omega, ?_⟩
+      have hfj : Fits c.mode ((j : Int) + 1) := by have := hfits (j + 1) (by omega); simpa using this
       simp [blockM, yieldArgs_one, bindParams, enumrScanBody, denote, rubym, lookup_set_ite, env_lookup_eq, hI, hK,
         enumI, enumX, enumrK, enumF, enumR, enumY, cmpVar, evalBinOp_eq, binop, binopO,  
         evalBinOp_add hfj]
@@ -94,15 +121,25 @@ theorem enum_scan_r {ms : Methods} {k a d i n : Nat} {R : Nat → Heap → Value
         simp only [restoreVars, hX, hYv, hCv, enumF, enumI, enumrK, enumX, enumY, cmpVar, selfKey, ctorKey] <;>
         simp only [lookup_filter_ite, lookup_set_ite] <;> simp [hS, hC, hK, hF]
       done)
-  rcases hcase with ⟨v', rfl, -, -, hJn⟩ | ⟨e, rfl, he, ⟨t, hsh⟩, hso, E, v, hsf, hF, hR, hRv, hS, hC⟩
-  · exact absurd hJn.1 (by omega)
-  · subst he
-    refine ⟨E, v, t, ?_, hF, hR, hsh ▸ hRv, hS, hC⟩
-    have hcall' : table ms (k + d + 2) (blockName (methodKey "Enumerator" "%each_pack")) [.ref "Enumerator" a]
-        { c with blk := some Y } S1 = (.error (.brkOut st.frames.length .nil), s') := hcall
-    simp only [callBlockO]
-    rw [hcall']
-    simp [popFrameO, hsf, hsh, hso]
+  subst he
+  refine ⟨E, v, t, ?_, hF, hR, hsh ▸ hRv, hS, hC⟩
+  have hcall' : table ms (k + d + 2) (blockName (methodKey "Enumerator" "%each_pack")) [.ref "Enumerator" a]
+      { c with blk := some Y } S1 = (.error (.brkOut st.frames.length .nil), s') := hcall
+  simp only [callBlockO]
+  rw [hcall']
+  simp [popFrameO, hsf, hsh, hso]
+
+/-- `next` の中心（値を `n` 個渡す形 `PackSeqR`）: `enum_scan_u` の系。 -/
+theorem enum_scan_r {ms : Methods} {k a d i n : Nat} {R : Nat → Heap → Value → Prop} {c : Ctx} {st : St}
+    (hpack : PackSeqR ms c st.heap a d n R) (hi : i < n) (hfits : ∀ m : Nat, m ≤ n → Fits c.mode (m : Int)) :
+    ∃ E v t, sendBlock (table ms (k + d + 2)) (.ref "Enumerator" a) "%each_pack" []
+        (blockM [enumX] [enumX, enumY, cmpVar] (denote (table ms (k + d + 2)) enumrScanBody)) c
+        { env := [(enumR, .nil), (enumF, .bool false), (enumI, .int 0), (enumrK, .int i), (selfKey, .ref "Enumerator" a)],
+          out := st.out, heap := st.heap, frames := st.frames } =
+        (.ok .nil, { env := E, out := st.out, heap := st.heap ++ t, frames := st.frames }) ∧
+      List.lookup enumF E = some (.bool true) ∧ List.lookup enumR E = some v ∧ R i (st.heap ++ t) v ∧
+      List.lookup selfKey E = some (.ref "Enumerator" a) ∧ List.lookup ctorKey E = none :=
+  enum_scan_u (packSeqU_of_packSeqR hpack hi) (fun m hm => hfits m (by omega))
 
 /-- `next` の中心（最後まで回った形、ヒープが伸びてよい形）: 位置 `i` が長さ以上なら、`%each_pack` は止まらずに回りきる。 -/
 theorem enum_scan_end_r {ms : Methods} {k a d i n : Nat} {R : Nat → Heap → Value → Prop} {c : Ctx} {st : St}
@@ -169,18 +206,18 @@ theorem EnumObj.append {h : Heap} {a : Nat} {r m g : Value} (hE : EnumObj h a r 
     EnumObj (h ++ t) a r m g := by
   obtain ⟨fs, hf, rest⟩ := hE; exact ⟨fs, fieldsGet_append_list hf t, rest⟩
 
-/-- **`next` の一般の仕様（ヒープが伸びてよい形）**: 覚えた値がなく、位置 `i` が長さ `n` より小さければ、`next` は、回し直したあとの
+/-- **`next` の一般の仕様（ヒープが伸びてよい形、段階85 で `PackSeqU` に一般化）**: 覚えた値がなく、`%each_pack` が `i` 番目までに止まる形なら、`next` は、回し直したあとの
 ヒープ `st.heap ++ t` で `R i` を満たす値 `v` を返し、位置を `i + 1` に進める。ヒープは、末尾に `t` を足したうえで
 Enumerator の番地 `a` だけを書き換える。 -/
-theorem enum_next_r {ms : Methods} {k a d i n : Nat} {r m g : Value} {R : Nat → Heap → Value → Prop} {c : Ctx} {st : St}
-    (hms : EnumrFree ms) (hE : EnumSt st.heap a r m g i none) (hpack : PackSeqR ms c st.heap a d n R) (hok : NextOkNilD ms st.heap a d)
-    (hi : i < n) (hm : c.mode = .cruby ∨ n < 9223372036854775807) :
+theorem enum_next_u {ms : Methods} {k a d i : Nat} {r m g : Value} {R : Nat → Heap → Value → Prop} {c : Ctx} {st : St}
+    (hms : EnumrFree ms) (hE : EnumSt st.heap a r m g i none) (hpack : PackSeqU ms c st.heap a d i R) (hok : NextOkNilD ms st.heap a d)
+    (hm : c.mode = .cruby ∨ i + 1 < 9223372036854775807) :
     ∃ v t st', table ms (k + d + 3) "Enumerator#next" [.ref "Enumerator" a] c st = (.ok v, st') ∧ R i (st.heap ++ t) v ∧
       st'.env = st.env ∧ st'.out = st.out ∧ st'.frames = st.frames ∧ EnumSt st'.heap a r m g (i + 1) none ∧
       st'.heap.length = (st.heap ++ t).length ∧ ∀ q, q ≠ a → st'.heap[q]? = (st.heap ++ t)[q]? := by
   obtain ⟨fs, hf, hrecv, hmeth, harg, hpos, hdone, hpeek⟩ := hE
   simp only at hpeek
-  have hfits : ∀ m : Nat, m ≤ n → Fits c.mode (m : Int) := fun m hm' =>
+  have hfits : ∀ m : Nat, m ≤ i + 1 → Fits c.mode (m : Int) := fun m hm' =>
     fits_of_or (by rcases hm with h | h; exact .inl h; exact .inr ⟨by omega, by omega⟩)
   obtain ⟨h1, h2, h3⟩ := hms "Enumerator#next" (by decide)
   rw [table_succ]
@@ -189,7 +226,7 @@ theorem enum_next_r {ms : Methods} {k a d i n : Nat} {r m g : Value} {R : Nat �
   simp only [hpr, withHomeO_false]
   have hok := hok (k + 1) c { env := [(selfKey, Value.ref "Enumerator" a)], out := st.out, heap := st.heap, frames := st.frames } rfl
   simp only [selfKey, show k + 1 + d + 1 = k + d + 2 by omega] at hok
-  obtain ⟨E, v, t, hscan, hF, hR, hRv, hS, hC⟩ := enum_scan_r (k := k) (st := st) hpack hi hfits
+  obtain ⟨E, v, t, hscan, hF, hR, hRv, hS, hC⟩ := enum_scan_u (k := k) (st := st) hpack (fun m hm => hfits m (by omega))
   simp [enumrScanBody, denote, rubym, enumX, enumY, enumI, enumF, enumR, enumrK, cmpVar, selfKey] at hscan hF hR hS
   simp only [ctorKey] at hC
   have hEf : E.lookup "%f" = .bool true := by simp [env_lookup_eq, hF]
@@ -224,6 +261,16 @@ theorem enum_next_r {ms : Methods} {k a d i n : Nat} {r m g : Value} {R : Nat �
       by simp, fun q hq => by simp [Ne.symm hq]⟩
     all_goals simp only [enumrRecv, enumrMeth, enumrArg, enumrPos, enumrDone, enumrHasPeek] at hrecv hmeth harg hdone ⊢
     all_goals simp [env_lookup_set_ite, hrecv, hmeth, harg, hdone]
+
+/-- **`next` の一般の仕様（値を `n` 個渡す形 `PackSeqR`）**: 覚えた値がなく、位置 `i` が長さ `n` より小さければ、`next` は、回し直したあとの
+ヒープ `st.heap ++ t` で `R i` を満たす値 `v` を返し、位置を `i + 1` に進める（`enum_next_u` の系）。 -/
+theorem enum_next_r {ms : Methods} {k a d i n : Nat} {r m g : Value} {R : Nat → Heap → Value → Prop} {c : Ctx} {st : St}
+    (hms : EnumrFree ms) (hE : EnumSt st.heap a r m g i none) (hpack : PackSeqR ms c st.heap a d n R) (hok : NextOkNilD ms st.heap a d)
+    (hi : i < n) (hm : c.mode = .cruby ∨ n < 9223372036854775807) :
+    ∃ v t st', table ms (k + d + 3) "Enumerator#next" [.ref "Enumerator" a] c st = (.ok v, st') ∧ R i (st.heap ++ t) v ∧
+      st'.env = st.env ∧ st'.out = st.out ∧ st'.frames = st.frames ∧ EnumSt st'.heap a r m g (i + 1) none ∧
+      st'.heap.length = (st.heap ++ t).length ∧ ∀ q, q ≠ a → st'.heap[q]? = (st.heap ++ t)[q]? :=
+  enum_next_u hms hE (packSeqU_of_packSeqR hpack hi) hok (hm.imp id (fun h => by omega))
 
 theorem fits_of_n {m : IntMode} {n : Nat} (hm : m = .cruby ∨ n < 9223372036854775807) :
     ∀ j : Nat, j ≤ n → Fits m (j : Int) := fun j hj =>
@@ -280,11 +327,11 @@ theorem enum_next_end_r {ms : Methods} {k a d i n : Nat} {r m g : Value} {R : Na
     all_goals simp only [enumrRecv, enumrMeth, enumrArg, enumrDone] at hrecv hmeth harg ⊢
     all_goals simp [env_lookup_set_ite, hrecv, hmeth, harg]
 
-/-- **`peek` の一般の仕様（ヒープが伸びてよい形）**: 覚えた値がなく、位置 `i` が長さ `n` より小さければ、`peek` は、回し直したあとの
+/-- **`peek` の一般の仕様（ヒープが伸びてよい形、段階85 で `PackSeqU` に一般化）**: 覚えた値がなく、`%each_pack` が `i` 番目までに止まる形なら、`peek` は、回し直したあとの
 ヒープ `st.heap ++ t` で `R i` を満たす値 `v` を返して覚える（位置は進めない。続く `next` は同じ値を返す: `enum_next_peeked`）。 -/
-theorem enum_peek_r {ms : Methods} {k a d i n : Nat} {r m g : Value} {R : Nat → Heap → Value → Prop} {c : Ctx} {st : St}
-    (hms : EnumrFree ms) (hE : EnumSt st.heap a r m g i none) (hpack : PackSeqR ms c st.heap a d n R) (hok : NextOkNilD ms st.heap a d)
-    (hi : i < n) (hm : c.mode = .cruby ∨ n < 9223372036854775807) :
+theorem enum_peek_u {ms : Methods} {k a d i : Nat} {r m g : Value} {R : Nat → Heap → Value → Prop} {c : Ctx} {st : St}
+    (hms : EnumrFree ms) (hE : EnumSt st.heap a r m g i none) (hpack : PackSeqU ms c st.heap a d i R) (hok : NextOkNilD ms st.heap a d)
+    (hm : c.mode = .cruby ∨ i + 1 < 9223372036854775807) :
     ∃ v t st', table ms (k + d + 3) "Enumerator#peek" [.ref "Enumerator" a] c st = (.ok v, st') ∧ R i (st.heap ++ t) v ∧
       st'.env = st.env ∧ st'.out = st.out ∧ st'.frames = st.frames ∧ EnumSt st'.heap a r m g i (some v) ∧
       st'.heap.length = (st.heap ++ t).length ∧ ∀ q, q ≠ a → st'.heap[q]? = (st.heap ++ t)[q]? := by
@@ -298,7 +345,7 @@ theorem enum_peek_r {ms : Methods} {k a d i n : Nat} {r m g : Value} {R : Nat �
   simp only [hpr, withHomeO_false]
   have hok := hok (k + 1) c { env := [(selfKey, Value.ref "Enumerator" a)], out := st.out, heap := st.heap, frames := st.frames } rfl
   simp only [selfKey, show k + 1 + d + 1 = k + d + 2 by omega] at hok
-  obtain ⟨E, v, t, hscan, hF, hR, hRv, hS, hC⟩ := enum_scan_r (k := k) (st := st) hpack hi hfits
+  obtain ⟨E, v, t, hscan, hF, hR, hRv, hS, hC⟩ := enum_scan_u (k := k) (st := st) hpack (fun m hm => hfits m (by omega))
   simp [enumrScanBody, denote, rubym, enumX, enumY, enumI, enumF, enumR, enumrK, cmpVar, selfKey] at hscan hF hR hS
   simp only [ctorKey] at hC
   have hEf : E.lookup "%f" = .bool true := by simp [env_lookup_eq, hF]
@@ -324,6 +371,16 @@ theorem enum_peek_r {ms : Methods} {k a d i n : Nat} {r m g : Value} {R : Nat �
     refine ⟨hRv, ⟨_, fieldsGet_set_self hal _, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩, fun q hq => by simp [Ne.symm hq]⟩
     all_goals simp only [enumrRecv, enumrMeth, enumrArg, enumrPos, enumrDone, enumrHasPeek, enumrPeek] at hrecv hmeth harg hdone hp ⊢
     all_goals simp [env_lookup_set_ite, hrecv, hmeth, harg, hdone, hp]
+
+/-- **`peek` の一般の仕様（値を `n` 個渡す形 `PackSeqR`）**: 位置 `i` が長さ `n` より小さければ、`peek` は `R i` を満たす値を返して覚える
+（`enum_peek_u` の系）。 -/
+theorem enum_peek_r {ms : Methods} {k a d i n : Nat} {r m g : Value} {R : Nat → Heap → Value → Prop} {c : Ctx} {st : St}
+    (hms : EnumrFree ms) (hE : EnumSt st.heap a r m g i none) (hpack : PackSeqR ms c st.heap a d n R) (hok : NextOkNilD ms st.heap a d)
+    (hi : i < n) (hm : c.mode = .cruby ∨ n < 9223372036854775807) :
+    ∃ v t st', table ms (k + d + 3) "Enumerator#peek" [.ref "Enumerator" a] c st = (.ok v, st') ∧ R i (st.heap ++ t) v ∧
+      st'.env = st.env ∧ st'.out = st.out ∧ st'.frames = st.frames ∧ EnumSt st'.heap a r m g i (some v) ∧
+      st'.heap.length = (st.heap ++ t).length ∧ ∀ q, q ≠ a → st'.heap[q]? = (st.heap ++ t)[q]? :=
+  enum_peek_u hms hE (packSeqU_of_packSeqR hpack hi) hok (hm.imp id (fun h => by omega))
 
 /-- **最後まで回った `peek`**（ヒープが伸びてよい形）: 位置 `i` が長さ `n` 以上なら、`peek` は StopIteration で、終わった印を立てる。 -/
 theorem enum_peek_end_r {ms : Methods} {k a d i n : Nat} {r m g : Value} {R : Nat → Heap → Value → Prop} {c : Ctx} {st : St}

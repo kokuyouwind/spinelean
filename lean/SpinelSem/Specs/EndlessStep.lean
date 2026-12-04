@@ -1,6 +1,7 @@
 import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.EndlessStep
 import SpinelSem.EndlessStepLemmas
+import SpinelSem.EndlessAseqLemmas
 import SpinelSem.SymConstLemmas
 
 /-!
@@ -182,10 +183,10 @@ theorem esMs_free : EnumrFree esMs := by
   rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem esMs_nodef (f : String) (hf : f ∈ ["Integer#step", "Integer#%step_kw", "Enumerator#to_a", "Enumerator#%each_pack&",
-    "Array#%aseq_y&"]) :
+    "Array#%aseq_y&", "Enumerator#first"]) :
     NoDef esMs f := by
   simp only [List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 /-- **`odds_kw` の呼び出しの仕様**: `odds_kw(n)` は新しい配列を返し、その中身は `1, 3, 5, ...` を `n` を越えないところまで
 並べたもの（`stepVals 1 n false 2`。位置の引数の `1.step(n, 2).to_a` と同じ）。 -/
@@ -224,5 +225,54 @@ theorem odds_kw_call (k : Nat) (n : Int) (c : Ctx) (st : St) (hfuel : (stepVals 
     exact h1.trans (HeapUpd.mono (fun j hj => by omega) hu)
   obtain ⟨S2, hb, ho, hq, hu⟩ := hb
   exact ⟨_, table_call (m := EndlessStep.«odds_kw») rfl rfl hb, ho, hq, hu⟩
+
+/-!
+### 段階85: `first_k` — 終わりのない ArithmeticSequence の `first(k)`
+
+`a.step(nil, s).first(k)`（`k ≥ 1`）は、終わりのない列のはじめの `k` 個 `a, a + s, ..., a + (k - 1) * s` の新しい配列を返す
+（`int_step_inf_aseq` で列を作り、`enumr_aseq_inf_first` で `first(k)` を開く）。`first(k)` は `k` 個目を受け取ったところで
+`break` するので、終わりのない `%each_pack`（`PackUntilW`）でも止まる。値は Fixnum の範囲に収まること（CRuby が C の long で
+足すため。段階84）。
+-/
+
+/-- **`first_k` の呼び出しの仕様**（`k ≥ 1`、`s ≠ 0`）: `first_k(a, s, k)` は新しい配列を返し、その中身は
+`a + i * s`（`i < k`）。出力は変えず、ヒープは末尾に足すだけ。どちらのモードでも同じ。 -/
+theorem first_k_call (kk : Nat) (a s : Int) (n : Nat) (c : Ctx) (st : St) (hs : s ≠ 0)
+    (hfa : fixnumOk a = true) (hfs : fixnumOk s = true) (hfix : ∀ i < n, fixnumOk (a + i * s) = true)
+    (hn : 0 < n) (hfuel : n ≤ c.fuel) :
+    ∃ st', table esMs (kk + 6) "first_k" [.int a, .int s, .int n] c st = (.ok (.ref "Array" (st.heap.length + 2)), st') ∧
+      st'.out = st.out ∧ arrGet st'.heap (st.heap.length + 2) = some ((List.range n).map (fun i => .int (a + i * s))) ∧
+      HeapUpd (fun j => st.heap.length ≤ j) st.heap st'.heap := by
+  have hb : ∃ S2, denote (table esMs (kk + 5)) EndlessStep.«first_k».body c
+      { st with env := ["a", "s", "k"].zip [Value.int a, Value.int s, Value.int n] } =
+        (.ok (.ref "Array" (st.heap.length + 2)), S2) ∧
+      S2.out = st.out ∧ arrGet S2.heap (st.heap.length + 2) = some ((List.range n).map (fun i => .int (a + i * s))) ∧
+      HeapUpd (fun j => st.heap.length ≤ j) st.heap S2.heap := by
+    rw [EndlessStep.Code.«first_k_eq»]
+    simp only [EndlessStep.Code.«first_k», RubyM.bind_run, var_run, bindO_ok]
+    simp only [Env.lookup, List.zip, List.zipWith, List.lookup, show ("a" == "a") = true from rfl,
+      show ("s" == "a") = false from rfl, show ("s" == "s") = true from rfl]
+    obtain ⟨fs, hd, hes⟩ := int_step_inf_aseq (k := kk + 3) (a := a) (s := s) (c := c)
+      (st := { st with env := ["a", "s", "k"].zip [Value.int a, Value.int s, Value.int n] }) esMs_free
+      (esMs_nodef _ (by simp)) hs
+    simp only [List.zip, List.zipWith] at hd hes
+    rw [hd]
+    simp only [bindO_ok]
+    obtain ⟨fs', hf, hrecv, hmeth, -⟩ := hes
+    rw [dispatch_ref _ _ (by decide) (by decide) (by decide)]
+    simp only [methodKey, show ("Enumerator" ++ "#" ++ "first") = "Enumerator#first" from rfl]
+    let H := st.heap ++ [HeapObj.arr [Value.int a, Value.int a, Value.nil, Value.int s, Value.bool false], HeapObj.fields fs]
+    have hHl : H.length = st.heap.length + 2 := by simp [H]
+    have hw : arrGet H st.heap.length = some [.int a, .int a, .nil, .int s, .bool false] := by simp [H, arrGet]
+    obtain ⟨s', hrun, -, ho, hva, hu⟩ := enumr_aseq_inf_first (k := kk) (st := { st with
+        env := [("a", Value.int a), ("s", Value.int s), ("k", Value.int n)], heap := H })
+      esMs_free (esMs_nodef _ (by simp)) (esMs_nodef _ (by simp)) hf hrecv hmeth hw hs hfa hfs hfix hn hfuel
+    simp only [hHl] at hrun hva hu
+    refine ⟨s', hrun, ho, hva, ?_⟩
+    have h1 := HeapUpd.append (fun j => st.heap.length ≤ j) st.heap
+      [HeapObj.arr [Value.int a, Value.int a, Value.nil, Value.int s, Value.bool false], HeapObj.fields fs]
+    exact h1.trans (HeapUpd.mono (fun j hj => by omega) hu)
+  obtain ⟨S2, hb, ho, hq, hu⟩ := hb
+  exact ⟨_, table_call (m := EndlessStep.«first_k») rfl rfl hb, ho, hq, hu⟩
 
 end SpinelSem.Specs.EndlessStep
