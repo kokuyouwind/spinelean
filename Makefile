@@ -1,8 +1,8 @@
 # make check = すべての検査（ローカル実行が基本。GitHub Actions には依存しない）
 CRUBY ?= $(shell command -v ruby)
 
-.PHONY: check format-check float-step-check int-base-check int-times-check date-jd-check reports-check lean proofs tables-check ruby-lean ruby-lean-update harness gen-check float-check fuzz-smoke tla-smoke balas-smoke
-check: lean proofs tables-check ruby-lean harness gen-check float-check float-step-check format-check fuzz-smoke balas-smoke int-base-check int-times-check date-jd-check tla-smoke reports-check
+.PHONY: check arith-seq-check format-check float-step-check int-base-check int-times-check date-jd-check reports-check lean proofs tables-check ruby-lean ruby-lean-update harness gen-check float-check fuzz-smoke tla-smoke balas-smoke
+check: lean proofs tables-check ruby-lean harness gen-check float-check float-step-check arith-seq-check format-check fuzz-smoke balas-smoke int-base-check int-times-check date-jd-check tla-smoke reports-check
 	@echo "make check: all ok"
 
 lean:
@@ -59,6 +59,10 @@ date-jd-check: lean
 # Float の step の CRuby・Spinel・意味論の一致（段階47。docs/decisions/2026-12-02-float-step.md）
 float-step-check: lean
 	$(CRUBY) harness/float_step_check.rb --seed 1 --count 120
+
+# ブロックなしの step が返す ArithmeticSequence の差分テスト（固定シードの軽い版。段階81。docs/decisions/2026-12-04-arith-seq.md）
+arith-seq-check: lean
+	$(CRUBY) harness/arith_seq_check.rb --seed 1 --count 150
 
 # reports/ の下書きが reports/README.md の一覧に1つずつ載っているか（段階37）
 reports-check:

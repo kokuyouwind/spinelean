@@ -1,0 +1,104 @@
+# frozen_string_literal: true
+
+# 段階81（docs/decisions/2026-12-04-arith-seq.md）: ブロックなしの step が返す ArithmeticSequence の差分テスト。
+#
+# ランダムな始まり・終わり・幅（Integer と Float、逆向き、空の列、端を含まない Range、`(a..b) % s`）で ArithmeticSequence を作り、
+# 2つのプログラムを実行して比べる。
+#   - 共通: to_a・size・first(n)・map・include?・Integer だけの sum・last・last(n)。CRuby・Spinel・意味論（CRuby モード / Spinel モード）
+#   - CRuby だけ: begin・end・step・exclude_end?・引数なしの first・==・next・each と each_with_index の値・端を含まない空の列の last。Spinel は ArithmeticSequence を
+#     配列にするので違う（reports/2026-12-04-arith-seq-array.md）。CRuby と意味論（CRuby モード）で比べる
+# CRuby の last は Float が絡むと each の値と食い違うことがあり、意味論の対象外にしたので、Integer だけの列で呼ぶ
+# （Float の sum も意味論の対象外）。
+#
+#   harness/arith_seq_check.rb [--seed N] [--count N]
+
+require_relative "runners"
+
+seed = 1
+count = 150
+args = ARGV.dup
+until args.empty?
+  case args.shift
+  when "--seed" then seed = Integer(args.shift)
+  when "--count" then count = Integer(args.shift)
+  else abort "usage: harness/arith_seq_check.rb [--seed N] [--count N]"
+  end
+end
+
+rng = Random.new(seed)
+
+def num(rng, float)
+  return rng.rand(-12..12) unless float
+
+  [rng.rand(-60..60) / 10.0, rng.rand(-600..600) / 100.0, rng.rand(-8..8) * 0.25].sample(random: rng)
+end
+
+cases = []
+until cases.size >= count
+  kind = %i[num num range_incl range_excl mod_incl mod_excl].sample(random: rng)
+  float = rng.rand(3).zero?
+  b = num(rng, kind == :num && float)
+  e = num(rng, kind == :num && float && rng.rand(2).zero?)
+  s = rng.rand(4).zero? ? -rng.rand(1..5) : rng.rand(1..5)
+  s = [0.5, 0.25, 1.5, 0.3, -0.5, -1.25].sample(random: rng) if float
+  next if (e - b) / s.to_f > 30
+  recv =
+    case kind
+    when :num then rng.rand(5).zero? && s == 1 ? "#{b.inspect}.step(#{e.inspect})" : "#{b.inspect}.step(#{e.inspect}, #{s.inspect})"
+    when :range_incl then "(#{b}..#{e}).step(#{s.inspect})"
+    when :range_excl then "(#{b}...#{e}).step(#{s.inspect})"
+    when :mod_incl then "((#{b}..#{e}) % #{s.inspect})"
+    else "((#{b}...#{e}) % #{s.inspect})"
+    end
+  all_int = [b, e, s].all?(Integer)
+  # 端を含まない空の列（`(5...5).step(2)`）の last は、CRuby が始まりから幅を引いた値を返す（Spinel は nil）
+  odd_last = %i[range_excl mod_excl].include?(kind) && b == e
+  cases << [recv, all_int && !odd_last, all_int && odd_last]
+end
+
+# 列ごとに変数を分ける（1つの変数に Integer の列と Float の列を入れると、Spinel の型の推論が変わる）。
+# Float の sum は意味論の対象外（Kahan-Babuska の足し方）なので Integer だけの列で呼ぶ
+common = cases.each_with_index.map do |(recv, all_int, _), i|
+  n = rng.rand(0..4)
+  q = "q#{i}"
+  ints = all_int ? " \#{#{q}.sum.inspect} \#{#{q}.last.inspect} \#{#{q}.last(#{n}).inspect}" : ""
+  "#{q} = #{recv}\nputs \"#{i}: \#{#{q}.to_a.inspect} \#{#{q}.size} \#{#{q}.first(#{n}).inspect} " \
+    "\#{#{q}.map { |x| x * 2 }.inspect} \#{#{q}.include?(3)}#{ints}\"\n"
+end
+common << "begin\n  1.step(5, 0)\nrescue ArgumentError => e\n  puts e.message\nend\n"
+common << "begin\n  (1..5).step(0.0)\nrescue ArgumentError => e\n  puts e.message\nend\n"
+common << "begin\n  1.step(5, 1).last(-1)\nrescue ArgumentError => e\n  puts e.message\nend\n"
+common << "p(1.step(30, 2).each { |x| break x * 10 if x > 6 })\n"
+
+cruby_only = cases.each_with_index.map do |(recv, _, odd_last), i|
+  other = cases[rng.rand(cases.size)][0]
+  last = odd_last ? " \#{q.last.inspect}" : ""
+  "q = #{recv}\nw = q.each_with_index { |x, j| x }\nr = q.each { |x| x }\n" \
+    "puts \"#{i}: \#{q.begin.inspect} \#{q.end.inspect} \#{q.step.inspect} \#{q.exclude_end?} \#{q.first.inspect} " \
+    "\#{q == #{recv}} \#{q == #{other}} \#{q == q.to_a} \#{r == q} \#{w.inspect}#{last}\"\n" \
+    "begin\n  puts q.next.inspect\nrescue StopIteration\n  puts \"stop\"\nend\n"
+end
+
+build = File.join(ROOT, "build", "arith_seq_check")
+FileUtils.mkdir_p(build)
+ok = true
+[["common", common.join, true], ["cruby_only", cruby_only.join, false]].each do |name, prog, with_spinel|
+  path = File.join(build, "#{name}.rb")
+  File.write(path, prog)
+  json = JSON.generate(SpinelAst.program(prog, path))
+  c = run_cruby(path, timeout: 60)
+  abort "arith-seq-check: CRuby の実行が失敗した（#{name}）: #{c.show[0, 300]}" unless c.status.zero?
+  runs = [["意味論(cruby)", run_lean(json, "cruby", timeout: 600)]]
+  runs += [["Spinel", run_spinel(path, build, timeout: 300)], ["意味論(spinel)", run_lean(json, "spinel", timeout: 600)]] if with_spinel
+  runs.each do |who, r|
+    next if r.to_h == c.to_h
+
+    ok = false
+    cl = c.stdout.lines
+    rl = r.stdout.to_s.lines
+    idx = cl.each_index.find { |j| cl[j] != rl[j] }
+    puts "arith-seq-check: #{name} の #{who} が違う（#{idx ? "#{idx + 1} 行目: CRuby #{cl[idx]&.chomp} / #{rl[idx]&.chomp}" : r.show[0, 300]}）"
+  end
+end
+abort "arith-seq-check: 失敗（プログラムは #{build}）" unless ok
+puts "arith-seq-check: ok（#{cases.size} 個の ArithmeticSequence。共通の使い方は CRuby・Spinel・意味論、ほかは CRuby と意味論で一致）"

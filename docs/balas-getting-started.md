@@ -149,7 +149,11 @@ Spinel では nil のままなので、ローカル変数で受けるとよい�
   `map`・`to_a`・`with_index` などにつなげられる。`chunk`（`xs.chunk { |x| ... }.to_a`。`chunk_while` と同じく `.to_a` をつけた形だけ）と、
   Integer と Float の混ざった配列の `min`・`max`・`sort` も入った。まだないのは、`size`、
   `Enumerator.new { |y| ... }`、`p` で Enumerator を出す形、`map` などの Enumerator にそのまま `each { ... }`・`each_with_index { ... }` を
-  つなぐ形（`map.with_index { ... }` と書ける）、`chunk { ... }.each { ... }`（`.to_a.each { ... }` と書ける）、`step` の Enumerator
+  つなぐ形（`map.with_index { ... }` と書ける）、`chunk { ... }.each { ... }`（`.to_a.each { ... }` と書ける）。`step` の Enumerator は段階81 で入った
+- 段階81 でブロックなしの `step` が入った。`1.step(9, 2).to_a`・`(1..10).step(3).map { ... }`・`(1..10) % 3`・`1.step(20, 4).size`・`.last(2)` のように
+  Enumerator::ArithmeticSequence を作って使える（`begin`・`end`・`step`・`exclude_end?`・`==` も CRuby と同じ。Spinel は配列にするので、
+  この5つと `next`・Float の列の `first` は Spinel と違う。`reports/2026-12-04-arith-seq-array.md`）。まだないのは、終わりのない `1.step`、
+  `step(by: 2, to: 9)`、Float が絡む `last`
 - 段階51 で外部イテレータの `next`・`peek`・`rewind` と、ブロックつきの `loop do ... end` が入った。`loop` は StopIteration で止まるので、
   `a = xs.each` から `loop do ... a.next ... end` で1つずつ取り出せる（例: `tests/programs/enumerator_next.rb` の2つの並びのマージ）。
   まだないのは、Hash の Enumerator と配列の `each_slice`・`each_cons` の Enumerator の `next`、`x = loop do ... end` のように値を使う `loop` が

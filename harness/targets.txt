@@ -90,3 +90,4 @@ tests/programs/array_index_delete.rb ArrayIndexDelete
 tests/programs/array_shift_uniq.rb ArrayShiftUniq
 tests/programs/array_unshift_float.rb ArrayUnshiftFloat
 tests/programs/slice_raise_rotate.rb SliceRaise
+tests/programs/arith_seq.rb ArithSeq

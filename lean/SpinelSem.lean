@@ -79,3 +79,4 @@ import SpinelSem.UnshiftInsertLemmas
 import SpinelSem.TakeWhileErrLemmas
 import SpinelSem.SliceErrLemmas
 import SpinelSem.RotateLemmas
+import SpinelSem.AseqLemmas

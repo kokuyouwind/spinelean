@@ -698,6 +698,12 @@ def evalBinOp (mode : IntMode) (op : BinOp) : Value → Value → Except Error V
         | .lt | .le | .gt | .ge =>
           .error (.exc "ArgumentError" s!"comparison of Integer with {w.className} failed")
         | _ => .error (.exc "TypeError" s!"{w.className} can't be coerced into Integer")
+      -- 段階81: Range#% は `step` と同じ ArithmeticSequence を返す（`harness/ast.rb` は左辺が Range のリテラルなら `step` に読む）。
+      -- 二項演算はヒープを持たずに評価するので、左辺が変数などの `r % s` は意味論の対象外にする
+      | .range _ _ _ =>
+        match op with
+        | .mod => .error (.outOfModel "Range#% on a value that is not a Range literal (write step)")
+        | _ => .error (.exc "NoMethodError" s!"undefined method '{op.name}' for an instance of Range")
       | _ => .error (.exc "NoMethodError" s!"undefined method '{op.name}' for an instance of {v.className}")
 
 def evalNeg (mode : IntMode) : Value → Except Error Value
@@ -1080,6 +1086,10 @@ def evalSendMore : Value → String → List Value → Except Error Value
     else .error (.outOfModel s!"{c}#{f} with 0 argument(s) is not in the semantics")
   -- `"iteration reached an end".%stop_iteration(r)` は、`result` が r の StopIteration を起こす（Enumerator#next の内部）
   | .str m, "%stop_iteration", [r] => .error (.exc "StopIteration" m r)
+  -- 段階81（docs/decisions/2026-12-04-arith-seq.md）: Range の端と、端を含まないか
+  | .range a b x, f, [] =>
+    if f = "begin" then .ok (.int a) else if f = "end" then .ok (.int b) else if f = "exclude_end?" then .ok (.bool x)
+    else .error (.outOfModel s!"Range#{f} with 0 argument(s) is not in the semantics")
   | v, f, vs => .error (.outOfModel s!"{v.className}#{f} with {vs.length} argument(s) is not in the semantics")
 
 /-- レシーバつきの組み込みメソッド（段階2。段階6で Float のものを足した）。これ以外の組（`nil.to_s`、`String#*`、`s[i, n]` など）は
@@ -1240,7 +1250,9 @@ def isBuiltinMethod (c f : String) : Bool := (builtinMethodNames c).contains f
 /-- 段階50: ブロックなしで呼ぶと Enumerator を返す、Integer・String の組み込みのメソッド（ブロックつきは `blockSendO`）。
 ブロックなしの呼び出しは開いたクラスのメソッドと同じ道（`primSendO` の `inv`）を通り、`builtinEnumTable` の本体が Enumerator を作る。 -/
 def primEnumrNames : String → List String
-  | "Integer" => ["times", "upto", "downto"]
+  | "Integer" => ["times", "upto", "downto", "step"]
+  -- 段階81: ブロックなしの `step` は ArithmeticSequence
+  | "Float" => ["step"]
   | "String" => ["each_char"]
   | _ => []
 
@@ -1555,6 +1567,26 @@ def eqUnknownH (h : Heap) : Value → Value → Bool
   | _, .ref d _ => cmpClassH h d
   | _, _ => false
 
+/-! ### ArithmeticSequence（段階81。docs/decisions/2026-12-04-arith-seq.md）
+
+ブロックなしの `a.step(b, s)`・`(a..b).step(s)` が返す Enumerator::ArithmeticSequence は、意味論では Enumerator の
+オブジェクトで、覚えたメソッドの名前が `%aseq_y`、レシーバが内部の配列 `[元のレシーバ, 始まり, 終わり, 幅, 端を含まないか]`
+のもの（メソッドの本体は下の「Enumerator」の節）。 -/
+
+/-- ArithmeticSequence の Enumerator が覚えるメソッドの名前（内部の配列の `%aseq_y`）。 -/
+def aseqName : String := "%aseq_y"
+
+/-- 番地 `a` のオブジェクトが ArithmeticSequence なら、始まり・終わり・幅・端を含まないかの4つ。 -/
+def aseqParts (h : Heap) (a : Nat) : Option (List Value) :=
+  match fieldsGet h a with
+  | some fs =>
+    if fs.lookup "@%meth" = some (.sym aseqName) then
+      match fs.lookup "@%recv" with
+      | some (.ref "Array" r) => (arrGet h r).map (·.drop 1)
+      | _ => none
+    else none
+  | none => none
+
 /-- `v == w`（段階41: Struct のオブジェクトはメンバーごとに `==` で比べる。CRuby の `rb_struct_equal`）。
 Struct でない値は、これまでの `==`（`evalBinOp`）と同じ。同じクラスの別の Struct なら、メンバーを前から順に比べ、
 違うものが見つかったら false。クラスが違えば false、同じオブジェクトなら true。
@@ -1596,6 +1628,11 @@ def eqH (mode : IntMode) (h : Heap) : Nat → Value → Value → Except Error B
                   | none => .ok false)
               else .ok false
             | _, _ => .error (.outOfModel "dangling reference (cannot happen for programs run from the start)")
+        -- 段階81: ArithmeticSequence どうしは始まり・終わり・幅・端を含まないかを `==` で比べる（`arith_seq_eq`）
+        else if c = "Enumerator" ∧ d = "Enumerator" ∧ a ≠ b then
+          match aseqParts h a, aseqParts h b with
+          | some xs, some ys => (xs.zip ys).allM (fun p => eqH mode h n p.1 p.2)
+          | _, _ => objEq v w
         else objEq v w
     | _, _ => (evalBinOp mode .eq v w).map Value.truthy
 
@@ -3193,7 +3230,9 @@ def enumrKinds : List (String × Bool × Bool) :=
    ("each_with_object", true, true), ("times", false, false), ("upto", true, false), ("downto", true, false),
    ("each_char", false, false), ("with_index", true, true), ("%each_assoc", false, false),
    -- 段階60: ブロックを覚える chunk・chunk_while・slice_when（受け手は組の配列 `[x, pr]`）
-   ("%chunk_y", false, false), ("%chunk_while_y", false, false), ("%slice_when_y", false, false)]
+   ("%chunk_y", false, false), ("%chunk_while_y", false, false), ("%slice_when_y", false, false),
+   -- 段階81: ArithmeticSequence（受け手は内部の配列 `[元のレシーバ, 始まり, 終わり, 幅, 端を含まないか]`）
+   (aseqName, false, false)]
 
 /-- `Enumerator.new(recv, meth, arg)` の式（意味論の中だけで使う。`harness/ast.rb` は Ruby の `Enumerator.new` を読まない）。 -/
 def enumrNewE (f : String) (arg : Expr) : Expr := .new "Enumerator" [.self, .sym f, arg]
@@ -3214,10 +3253,13 @@ def enumrValueKinds : List String :=
 def enumrCallE (pack : Bool) : String × Bool × Bool → Expr
   | (f, a, two) =>
     if !pack && enumrValueKinds.contains f then outOfModelE "Enumerator#each on a method that uses the block value" else
-    .sendBlock (.ivar enumrRecv) f (if a then [.ivar enumrArg] else [])
+    let call : Expr := .sendBlock (.ivar enumrRecv) f (if a then [.ivar enumrArg] else [])
       (if two then [enumX, enumY] else [enumX]) [enumX, enumY]
       (if two then (if pack then .yield [.arr [.var enumX, .var enumY]] else .yield [.var enumX, .var enumY])
        else .yield [.var enumX])
+    -- 段階81: ArithmeticSequence の `each` は自分を返す（`arith_seq_each`）。`%each_pack`（`each_with_index` などが使う）は
+    -- Enumerator の `each` と同じく、元のレシーバの `step` の値（元のレシーバ）を返す
+    if !pack && f = aseqName then .seq call .self else call
 
 /-- `Enumerator#each`（`pack` なら `%each_pack`）: 覚えたメソッドの名前で分ける。ブロックがなければ self。 -/
 def enumrEachE (pack : Bool) : Expr :=
@@ -3320,6 +3362,125 @@ def enumrRewindE : Expr :=
   .seq (.ivarSet enumrPos (.int 0))
     (.seq (.ivarSet enumrHasPeek (.bool false)) (.seq (.ivarSet enumrPeek .nil) (.seq (.ivarSet enumrDone (.bool false)) .self)))
 
+/-! #### ArithmeticSequence のメソッド（段階81。docs/decisions/2026-12-04-arith-seq.md）
+
+CRuby の Enumerator::ArithmeticSequence は Enumerator の子クラスで、`each`・`size`・`first`・`last`・`begin`・`end`・`step`・
+`exclude_end?`・`==` を自分で定義する（enumerator.c の `arith_seq_*`）。意味論では、Enumerator のメソッドが覚えたメソッドの名前で
+ArithmeticSequence かを見分け、そうなら内部の配列のメソッド `%aseq_size` などを呼ぶ。そうでない Enumerator では、これまでどおり
+意味論の対象外（CRuby の Enumerator は `size` を持ち、`last` などは NoMethodError だが、メッセージの形を決めない）。 -/
+
+/-- 覚えたメソッドが ArithmeticSequence の `%aseq_y` か。 -/
+def aseqP : Expr := .binop .eq (.ivar enumrMeth) (.sym aseqName)
+
+/-- ArithmeticSequence なら `e`、そうでなければ意味論の対象外。 -/
+def aseqOrE (f : String) (e : Expr) : Expr := .ite aseqP e (outOfModelE s!"Enumerator#{f} of an Enumerator that is not an ArithmeticSequence")
+
+/-- 内部の配列の `i` 番目（0: 元のレシーバ、1: 始まり、2: 終わり、3: 幅、4: 端を含まないか）。 -/
+def aseqAt (i : Nat) : Expr := .send .self "[]" [.int i]
+
+/-- 始まり・終わり・幅がどれも Integer か（`last` と `size` の式の場合分け。どれかが Float なら CRuby は Float の式で計算する）。 -/
+def aseqAllIntE : Expr :=
+  .andOp (.isA (aseqAt 1) "Integer") (.andOp (.isA (aseqAt 2) "Integer") (.isA (aseqAt 3) "Integer"))
+
+def aseqLenV : String := "%len"
+def aseqLastV : String := "%last"
+def aseqAdjV : String := "%adj"
+def aseqCurV : String := "%cur"
+
+/-- `%len = (終わり - 始まり) / 幅`（Integer の割り算は Ruby と同じく負の無限大の向きに丸める。`len_1`）。 -/
+def aseqLen1E : Expr := .assign aseqLenV (.binop .div (.binop .sub (aseqAt 2) (aseqAt 1)) (aseqAt 3))
+
+/-- `%aseq_y`: 元のレシーバの `step` に、受けた値を `yield` するブロックをつけて呼ぶ（Range なら `step(幅)`、数なら
+`step(終わり, 幅)`。値は元のレシーバ）。 -/
+def aseqEachE : Expr :=
+  .ite (.isA (aseqAt 0) "Range")
+    (.sendBlock (aseqAt 0) "step" [aseqAt 3] [enumX] [enumX, enumY] (.yield [.var enumX]))
+    (.sendBlock (aseqAt 0) "step" [aseqAt 2, aseqAt 3] [enumX] [enumX, enumY] (.yield [.var enumX]))
+
+/-- `%aseq_size`（`arith_seq_size`）: どれも Integer なら `len_1 < 0` で 0、端を含まずに `始まり + 幅 * len_1` が終わりなら
+`len_1`、ほかは `len_1 + 1`。Float が絡むなら `ruby_float_step_size`、これは `each` が渡す値の数と同じなので数えて返す。 -/
+def aseqSizeE : Expr :=
+  .ite aseqAllIntE
+    (.seq aseqLen1E
+      (.ite (.binop .lt (.var aseqLenV) (.int 0)) (.int 0)
+        (.ite (.andOp (aseqAt 4) (.binop .eq (.binop .add (aseqAt 1) (.binop .mul (aseqAt 3) (.var aseqLenV))) (aseqAt 2)))
+          (.var aseqLenV) (.binop .add (.var aseqLenV) (.int 1)))))
+    (.seq (.assign aseqLenV (.int 0))
+      (.seq (.sendBlock .self aseqName [] [enumX] [enumX, enumY] (.assign aseqLenV (.binop .add (.var aseqLenV) (.int 1))))
+        (.var aseqLenV)))
+
+/-- `%aseq_first`（`arith_seq_first` の引数なし）: 幅が正で始まりが終わりより大きいか、幅が負で始まりが終わりより小さいなら nil、
+ほかは始まり（Float の列でも、始まりが Integer なら Integer のまま。端を含まない `(1...1)` でも 1）。 -/
+def aseqFirstE : Expr :=
+  .ite (.orOp (.andOp (.binop .gt (aseqAt 3) (.int 0)) (.binop .gt (aseqAt 1) (aseqAt 2)))
+              (.andOp (.binop .lt (aseqAt 3) (.int 0)) (.binop .lt (aseqAt 1) (aseqAt 2))))
+    .nil (aseqAt 1)
+
+/-- `%aseq_last(n)`（`arith_seq_last`。引数がなければ `%u`）。Float が絡むものは CRuby が Float の式で計算し、`each` の値と
+食い違うことがある（`-1.step(-11.87, -4).last` は -9）ので意味論の対象外にする。どれも Integer なら:
+`len_1 < 0` なら nil か `[]`。`last = 始まり + 幅 * len_1`、端を含まずに終わりと等しければ幅を1つ戻す（`(-16...-16).step(5).last` は
+-21 になる。CRuby のとおり）。`n` は長さ（戻したなら `len_1`、ほかは `len_1 + 1`）で頭打ちにし、負なら ArgumentError。
+値は `last - 幅 * n` から幅ずつ足した `n` 個。 -/
+def aseqLastE : Expr :=
+  .ite (.notOp aseqAllIntE) (outOfModelE "ArithmeticSequence#last of a sequence with a Float")
+    (.seq aseqLen1E
+      (.ite (.binop .lt (.var aseqLenV) (.int 0)) (.ite (.var enumU) .nil (.arr []))
+        (.seq (.assign aseqLastV (.binop .add (aseqAt 1) (.binop .mul (aseqAt 3) (.var aseqLenV))))
+          (.seq (.assign aseqAdjV (.andOp (aseqAt 4) (.binop .eq (.var aseqLastV) (aseqAt 2))))
+            (.seq (.ite (.var aseqAdjV) (.assign aseqLastV (.binop .sub (.var aseqLastV) (aseqAt 3))) .nil)
+              (.ite (.var enumU) (.var aseqLastV)
+                (.ite (.notOp (.isA (.var cmpA) "Integer")) (outOfModelE "ArithmeticSequence#last with a count that is not an Integer")
+                  (.seq (.ite (.binop .gt (.var cmpA) (.ite (.var aseqAdjV) (.var aseqLenV) (.binop .add (.var aseqLenV) (.int 1))))
+                          (.assign cmpA (.ite (.var aseqAdjV) (.var aseqLenV) (.binop .add (.var aseqLenV) (.int 1)))) .nil)
+                    (.ite (.binop .lt (.var cmpA) (.int 0)) (.raiseC "ArgumentError" (.str "negative array size"))
+                      (.seq (.assign enumR (.arr []))
+                        (.seq (.assign aseqCurV (.binop .sub (.var aseqLastV) (.binop .mul (aseqAt 3) (.var cmpA))))
+                          (.seq (.whileLoop (.binop .gt (.var cmpA) (.int 0))
+                              (.seq (.assign aseqCurV (.binop .add (.var aseqCurV) (aseqAt 3)))
+                                (.seq (enumPushE enumR (.var aseqCurV)) (.assign cmpA (.binop .sub (.var cmpA) (.int 1))))))
+                            (.var enumR)))))))))))))
+
+/-- ArithmeticSequence を作る式（`num_step`・`range_step` のブロックなし）: 幅が数でなければ（NaN も）意味論の対象外、0（`0.0`・
+`-0.0` を含む）なら ArgumentError「step can't be 0」、ほかは内部の配列を受け手にした Enumerator。 -/
+def aseqMakeE (b e s x : Expr) : Expr :=
+  .ite (.notOp (.orOp (.isA s "Integer") (.isA s "Float"))) (outOfModelE "step with a step that is not a number")
+    (.ite (.binop .ne s s) (outOfModelE "step with a NaN step")
+      (.ite (.binop .eq s (.int 0)) (.raiseC "ArgumentError" (.str "step can't be 0"))
+        (.new "Enumerator" [.arr [.self, b, e, s, x], .sym aseqName, .nil])))
+
+/-- Integer・Float のブロックなしの `step(limit, step = 1)`。終わりがない（`1.step`・`1.step(nil)`）・数でない・キーワード引数の形は
+意味論の対象外。 -/
+def aseqNumMakeE : Expr :=
+  .ite (.var enumU) (outOfModelE "step without a limit (an endless sequence)")
+    (.ite (.notOp (.orOp (.isA (.var cmpA) "Integer") (.isA (.var cmpA) "Float"))) (outOfModelE "step with a limit that is not a number")
+      (aseqMakeE .self (.var cmpA) (.var cmpB) (.bool false)))
+
+/-- ArithmeticSequence を作るメソッドと、内部の配列のメソッドの表。 -/
+def aseqMethods : Methods :=
+  [enumMethod "Integer" "step" [cmpA, cmpB] [enumOptU, .int 1] aseqNumMakeE,
+   enumMethod "Float" "step" [cmpA, cmpB] [enumOptU, .int 1] aseqNumMakeE,
+   enumMethod "Range" "step" [cmpA] []
+     (aseqMakeE (.send .self "begin" []) (.send .self "end" []) (.var cmpA) (.send .self "exclude_end?" [])),
+   enumMethod "Array" aseqName [] [] aseqEachE,
+   enumMethod "Array" "%aseq_size" [] [] aseqSizeE,
+   enumMethod "Array" "%aseq_first" [] [] aseqFirstE,
+   enumMethod "Array" "%aseq_last" [cmpA] [enumOptU] aseqLastE]
+
+/-- Enumerator の、ArithmeticSequence だけが持つメソッド（ほかの Enumerator では意味論の対象外）と `first`。 -/
+def enumrAseqMethods : Methods :=
+  [enumMethod "Enumerator" "size" [] [] (aseqOrE "size" (.send (.ivar enumrRecv) "%aseq_size" [])),
+   -- ArithmeticSequence の引数なしの `first` は自分の式、ほかは Enumerable#first
+   enumMethod "Enumerator" "first" [cmpA] [enumOptU]
+     (.ite (.andOp aseqP (.var enumU)) (.send (.ivar enumrRecv) "%aseq_first" [])
+       ((enumFirstM "Enumerator" "first").body.eachTo "%each_pack")),
+   enumMethod "Enumerator" "last" [cmpA] [enumOptU]
+     (aseqOrE "last" (.ite (.var enumU) (.send (.ivar enumrRecv) "%aseq_last" [])
+       (.send (.ivar enumrRecv) "%aseq_last" [.var cmpA]))),
+   enumMethod "Enumerator" "begin" [] [] (aseqOrE "begin" (.send (.ivar enumrRecv) "[]" [.int 1])),
+   enumMethod "Enumerator" "end" [] [] (aseqOrE "end" (.send (.ivar enumrRecv) "[]" [.int 2])),
+   enumMethod "Enumerator" "step" [] [] (aseqOrE "step" (.send (.ivar enumrRecv) "[]" [.int 3])),
+   enumMethod "Enumerator" "exclude_end?" [] [] (aseqOrE "exclude_end?" (.send (.ivar enumrRecv) "[]" [.int 4]))]
+
 /-- Enumerator のメソッド（Enumerable の本体の前に置き、同じ名前なら先に見つかる）。 -/
 def enumrOwnMethods : Methods :=
   [enumrInitM,
@@ -3333,7 +3494,9 @@ def enumrOwnMethods : Methods :=
    enumMethod "Enumerator" "with_index" [cmpA] [enumOptU] (enumrWithIndexE (.ite (.var enumU) (.int 0) (.var cmpA))),
    enumMethod "Enumerator" "each_with_index" [] []
      (.caseWhen (.ivar enumrMeth) [enumrValueKinds.map CasePat.sym]
-       [outOfModelE "Enumerator#each_with_index on a method that uses the block value", enumrWithIndexE (.int 0)])]
+       [outOfModelE "Enumerator#each_with_index on a method that uses the block value", enumrWithIndexE (.int 0)])] ++
+  -- 段階81
+  enumrAseqMethods
 
 /-- Enumerator のメソッドの表: 自分のメソッドと、`each` を `%each_pack` にした Enumerable の本体。 -/
 def enumrMethods : Methods :=
@@ -3414,7 +3577,9 @@ def builtinEnumBlockNames : String → List String
       "index", "delete", "uniq",
       chunkWhileName, sliceWhenName, chunkName,
       -- 段階60: ブロックを覚える chunk などの本体と、組の配列のメソッド
-      "%chunk_p", "%chunk_while_p", "%slice_when_p", "%chunk_y", "%chunk_while_y", "%slice_when_y"]
+      "%chunk_p", "%chunk_while_p", "%slice_when_p", "%chunk_y", "%chunk_while_y", "%slice_when_y",
+      -- 段階81: ArithmeticSequence の内部の配列
+      aseqName]
   | "Range" => ["collect", "find_all", "filter_map", "partition", "take_while", "drop_while", "find", "detect", "find_index", "any?", "all?",
       "none?", "min_by", "max_by", "sort_by", "group_by", "uniq", "to_h", "each_slice", "each_cons", "flat_map", "collect_concat",
       "reverse_each", "zip", "minmax", "minmax_by", chunkWhileName, sliceWhenName, chunkName,
@@ -3434,13 +3599,17 @@ def builtinEnumPlainNames : String → List String
       -- 段階50: ブロックなしで Enumerator を返すもの
       "each", "map", "select", "filter", "reject", "each_with_index", "each_slice", "each_with_object",
       -- 段階60: ブロックを覚える chunk などの Enumerator を作る
-      "%chunk_e", "%chunk_while_e", "%slice_when_e"]
+      "%chunk_e", "%chunk_while_e", "%slice_when_e",
+      -- 段階81: ArithmeticSequence の内部の配列
+      "%aseq_size", "%aseq_first", "%aseq_last"]
   | "Range" => ["to_a", "entries", "tally", "uniq", "to_h", "take", "sort", "any?", "all?", "none?", "find_index",
       "collect", "find_all", "filter_map", "partition", "take_while", "drop_while", "find", "detect", "min_by", "max_by", "sort_by", "group_by",
       "each_slice", "each_cons", "flat_map", "collect_concat", "reverse_each", "zip", "minmax", "minmax_by",
       -- 段階50: ブロックなしで Enumerator を返すもの
       "each", "map", "select", "filter", "reject", "each_with_index", "each_with_object",
-      "%chunk_e", "%chunk_while_e", "%slice_when_e"]
+      "%chunk_e", "%chunk_while_e", "%slice_when_e",
+      -- 段階81: ブロックなしの `step` は ArithmeticSequence
+      "step"]
   | "Hash" => ["to_a", "entries", "first", "take", "any?", "all?", "none?", "find_index",
       "collect", "find_all", "filter_map", "partition", "take_while", "drop_while", "find", "detect", "min_by", "max_by", "sort_by", "group_by",
       "uniq", "each_slice", "each_cons", "flat_map", "collect_concat", "reverse_each", "each_with_index", "each_with_object", "zip", "minmax", "minmax_by",
@@ -3513,7 +3682,9 @@ def builtinEnumTable : Methods :=
     -- 段階50: Enumerator と、Integer・String の Enumerator を作るメソッド
     enumrMethods ++ enumrPrimMethods ++
     -- 段階51: Kernel#loop
-    [loopM false, loopM true]
+    [loopM false, loopM true] ++
+    -- 段階81: ArithmeticSequence
+    aseqMethods
 
 /-- 名前 `f` の呼び出し先を組み込みのクラスの Enumerable の本体から探す（段階46）。`blockName g` の形ならブロックつき（`true`）。 -/
 def builtinEnumTarget? (f : String) : Option (MethodDef × Bool) :=

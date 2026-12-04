@@ -26,14 +26,17 @@ module SpinelAst
   # 段階78 で shift を足した（docs/decisions/2026-12-03-shift-uniq-block.md）
   # 段階79 で unshift prepend insert を足した（docs/decisions/2026-12-04-unshift-insert-float-keys.md）
   # 段階80 で rotate rotate! を足した（docs/decisions/2026-12-04-slice-raise-rotate.md）
+  # 段階81 で begin end exclude_end? を足した（Range と ArithmeticSequence。docs/decisions/2026-12-04-arith-seq.md）
   SENDS = %w[length [] to_s to_i size []= push pop shift unshift prepend insert rotate rotate! to_f floor ceil round call include? member? cover? === first last truncate
              empty? key? has_key? fetch delete keys values sum count min max sort inspect
-             << join reverse even? odd? zero? abs chr ord upcase downcase split chars to_sym message <=>].freeze
+             << join reverse even? odd? zero? abs chr ord upcase downcase split chars to_sym message <=>
+             begin end exclude_end?].freeze
   # 段階48: `to_a` をつけた形だけを読む Enumerator のメソッド
   SLICE_WHEN = %w[chunk_while slice_when chunk].freeze
   # 段階50（docs/decisions/2026-12-03-enumerator-chunk.md）: ブロックなしで呼ぶと Enumerator を返す組み込みのメソッドのうち、
   # ほかの一覧にないもの。`with_index` は Enumerator のメソッド
-  ENUMERATOR_SENDS0 = %w[each times upto downto each_char with_index].freeze
+  # 段階81: ブロックなしの step（Integer・Float・Range。ArithmeticSequence を返す）
+  ENUMERATOR_SENDS0 = %w[each times upto downto each_char with_index step].freeze
   # 段階51（docs/decisions/2026-12-03-enumerator-next.md）: 外部イテレータの next・peek・rewind（Integer#next などは意味論の対象外）
   # 段階56: StopIteration#result（rescue で受け取った例外のオブジェクトのメソッド）
   ENUMERATOR_SENDS = (ENUMERATOR_SENDS0 + %w[next peek rewind result]).freeze
@@ -121,8 +124,8 @@ module SpinelAst
   # 段階40: 開いてメソッドを足せる組み込みのクラスと、意味論が組み込みとして扱うメソッドの名前（Eval.lean の
   # openableClasses・builtinMethodNames と同じ。この名前のメソッドは足せない）
   OPEN_CLASSES = {
-    "Integer" => %w[initialize to_s to_f floor ceil round truncate inspect even? odd? zero? abs chr times upto downto succ pred],
-    "Float" => %w[initialize to_f to_s to_i floor ceil round truncate inspect],
+    "Integer" => %w[initialize to_s to_f floor ceil round truncate inspect even? odd? zero? abs chr times upto downto step succ pred],
+    "Float" => %w[initialize to_f to_s to_i floor ceil round truncate inspect step],
     "String" => %w[initialize length [] to_i inspect to_s ord empty? include? reverse upcase downcase to_sym split chars each_char]
   }.freeze
   # 意味論が組み込みの値に持つメソッドの名前の全部: レシーバつきの呼び出しとして読む名前（下の call の最後の分かれ目と block_call）と、
@@ -1839,6 +1842,11 @@ module SpinelAst
        (node.receiver.is_a?(Prism::StringNode) || node.receiver.is_a?(Prism::InterpolatedStringNode))
       return { t: "send", recv: recv, name: "%format", args: args[0][:elems] }
     end
+    # 段階81: Range のリテラル % 幅（`(1..10) % 3`）は `(1..10).step(3)` と同じ形に読む（Range#% は step の別名。
+    # 二項演算はヒープを持たないので、左辺が Range だとわかっているときだけ。ほかの `r % s` は二項演算のまま）
+    if name == "%" && args.size == 1 && range_literal?(node.receiver)
+      return { t: "send", recv: recv, name: "step", args: args }
+    end
     if BINOPS.include?(name) && args.size == 1
       # 段階43: Comparable を include するクラスがあるプログラムでは、比較の演算子を左辺のメソッドの呼び出しとして読む
       { t: @comparable && CMP_OPS.include?(name) ? "op_call" : "binop", op: name, lhs: recv, rhs: args[0] }
@@ -1850,6 +1858,12 @@ module SpinelAst
     else
       raise Unsupported, "method call #{name} with receiver (#{loc(node)})"
     end
+  end
+
+  # 段階81: `(a..b)`（括弧の中が Range のリテラル1つ）か
+  def range_literal?(node)
+    node.is_a?(Prism::ParenthesesNode) && node.body.is_a?(Prism::StatementsNode) && node.body.body.size == 1 &&
+      node.body.body[0].is_a?(Prism::RangeNode)
   end
 
   # 段階42: 引数が `k: v, ...`（Symbol のキーのキーワード引数）だけか

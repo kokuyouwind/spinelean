@@ -265,3 +265,14 @@
 - **読まないもの**（`harness/ast.rb` が `Unsupported`）: トップレベルの `return`（CRuby ではプログラムを終える）、`initialize` の中の `return`（`new` の値は変わらない）、値が2つ以上の `return`
 - **CRuby と Spinel で一致を確かめたこと**（2026-12-01）: 上の形すべてと、`yield` で呼ばれるブロックの `return`・トップレベルの `return`・`initialize` の `return`（読まない形も含む）
 - テストプログラム: `return_basic.rb`、`return_overflow.rb`（`known-diff`）と目標プログラム `early_return.rb`。ランダム差分テストもメソッドの本体に `return (e) if c` を作る
+
+## 意味論のブロックなしの step（ArithmeticSequence。docs/decisions/2026-12-04-arith-seq.md）
+
+- Integer・Float の `step(limit, step = 1)`・Range の `step(s)`・`(Range のリテラル) % s` をブロックなしで呼ぶと、内部の配列
+  `[元のレシーバ, 始まり, 終わり, 幅, 端を含まないか]` の `%aseq_y` を覚えた Enumerator を作る。幅が 0 なら作るときに ArgumentError
+- `begin`・`end`・`step`・`exclude_end?`・`size`・引数なしの `first`・`last`・`last(n)`・`==` は CRuby の `arith_seq_*` を写した。
+  `each` は自分を返す。ほかは Enumerator のメソッド（値は段階45・47 のブロックつきの `step` と同じ列）
+- **意味論の対象外**: 終わりのない `1.step`・`1.step(nil)`、数でない終わりや幅、NaN の幅、Float が絡む `last`、キーワード引数、ほかの Enumerator の `size`・`begin` など
+- Range の `begin`・`end`・`exclude_end?` も足した
+- テストプログラム: `arith_seq.rb`、`spinel_bug_arith_seq_array.rb`（`spinel-bug`）。ランダム差分テストは `harness/arith_seq_check.rb`
+
