@@ -4,7 +4,7 @@ namespace SpinelSem.DSL
 
 set_option linter.unusedSectionVars false
 
-open SpinelSem (IntMode Methods MethodDef St eval evalArgs evalLit evalBinOp intBinOp liftE inInt64 Value invokeO)
+open SpinelSem (IntMode Methods MethodDef St eval evalArgs evalLit evalBinOp intBinOp liftE inInt64 Value invokeO invokeDefO)
 
 /-!
 # RecFn: 遅延の範囲条件での正しさと、範囲の境界
@@ -70,14 +70,14 @@ theorem mapM_mono' {α β : Type} {g h : α → Option β} (H : ∀ a b, g a = s
 theorem RecFn.recArgs_denoteL (f : RecFn) (hwf : f.WF) (m : IntMode) (ρ : Env) :
     f.recArgs.mapM (·.denoteL m ρ noRec) = f.recArgs.mapM (·.denoteM m ρ 0) :=
   mapM_congr' _ fun e he => e.denoteL_noRec m ρ noRec 0
-    (by simpa using (List.all_eq_true.mp hwf.2.2.2.2.2.2.1) e he)
+    (by simpa using (List.all_eq_true.mp hwf.2.2.2.2.2.2.2.1) e he)
 
 /-- 正格版で値があれば、遅延版でも同じ値。 -/
 theorem RecFn.denoteL_of_denoteM (f : RecFn) (hwf : f.WF) (m : IntMode) :
     (n : Nat) → {xs : List Int} → {v : Int} → f.denoteM m n xs = some v → f.denoteL m n xs = some v
   | 0, xs, v, h => by
     simp only [RecFn.denoteM] at h
-    simp only [RecFn.denoteL, f.base.denoteL_noRec m _ noRec 0 hwf.2.2.2.2.2.1, h]
+    simp only [RecFn.denoteL, f.base.denoteL_noRec m _ noRec 0 hwf.2.2.2.2.2.2.1, h]
   | k + 1, xs, v, h => by
     simp only [RecFn.denoteM, bind, Option.bind_eq_some_iff] at h
     obtain ⟨as, has, r, hr, h⟩ := h
@@ -227,7 +227,7 @@ theorem RecFn.recCall_evals (f : RecFn) (hwf : f.WF) (m : IntMode) (ms : Methods
     (has : f.recArgs.mapM (·.denoteM m (f.env (k + 1) xs) 0) = some as)
     (hbody : EvalsTo m ms { st with env := f.bodyEnv k as } f.codegen.body (.int r)) :
     EvalsTo m ms { st with env := f.bodyEnv (k + 1) xs } f.recCall (.int r) := by
-  obtain ⟨_, _, _, _, hlen, _, hargs, hvars⟩ := hwf
+  obtain ⟨_, _, _, _, _, hlen, _, hargs, hvars⟩ := hwf
   have htail := recArgs_evals m ms { st with env := f.bodyEnv (k + 1) xs } (f.env (k + 1) xs) f.recArgs has
     (fun e he => ⟨by simpa using (List.all_eq_true.mp hargs) e he,
       fun x hx => f.bodyEnv_lookup (k + 1) xs hl x
@@ -237,7 +237,7 @@ theorem RecFn.recCall_evals (f : RecFn) (hwf : f.WF) (m : IntMode) (ms : Methods
   obtain ⟨Nr, hNr⟩ := hbody
   refine ⟨max Na Nr + 1, fun fuel hf => ?_⟩
   obtain ⟨j, rfl⟩ : ∃ j, fuel = j + 1 := ⟨fuel - 1, by omega⟩
-  simp only [RecFn.recCall, eval, hNa j (by omega), invokeO, hms, f.codegen_noProcRet, SpinelSem.withHomeO_false]
+  simp only [RecFn.recCall, eval, hNa j (by omega), invokeO, invokeDefO, hms, f.codegen_noProcRet, SpinelSem.withHomeO_false]
   have hlen' : (f.codegen.params.length = (Value.int (k : Int) :: as.map Value.int).length) := by
     simp [RecFn.codegen, hasl]
   simp only [hlen', ↓reduceIte]
@@ -266,14 +266,14 @@ theorem RecFn.eval_bodyL (f : RecFn) (hwf : f.WF) (m : IntMode) (ms : Methods)
     chkM m (n : Int) = some (n : Int) → f.denoteL m n xs = some v →
     (st : St) → EvalsTo m ms { st with env := f.bodyEnv n xs } f.codegen.body (.int v)
   | n, xs, v, hl, hn, hv, st => by
-    have hvars := hwf.2.2.2.2.2.2.2
+    have hvars := hwf.2.2.2.2.2.2.2.2
     obtain ⟨Nc, hNc⟩ := f.cond_evals m ms n xs hl st
     match n, hn, hv, hNc with
     | 0, hn, hv, hNc =>
-      simp only [RecFn.denoteL, f.base.denoteL_noRec m _ noRec 0 hwf.2.2.2.2.2.1] at hv
+      simp only [RecFn.denoteL, f.base.denoteL_noRec m _ noRec 0 hwf.2.2.2.2.2.2.1] at hv
       obtain ⟨Nb, hNb⟩ := IExpr.eval_toExpr m ms { st with env := f.bodyEnv 0 xs } (f.env 0 xs) 0 .nil
         f.base v (fun x hx => f.bodyEnv_lookup 0 xs hl x (hvars x (by simp [hx])))
-        (fun h => by simp [hwf.2.2.2.2.2.1] at h) hv
+        (fun h => by simp [hwf.2.2.2.2.2.2.1] at h) hv
       refine ⟨max Nc Nb + 1, fun fuel hf => ?_⟩
       obtain ⟨j, rfl⟩ : ∃ j, fuel = j + 1 := ⟨fuel - 1, by omega⟩
       simp only [RecFn.codegen, eval, hNc j (by omega)]
@@ -285,7 +285,7 @@ theorem RecFn.eval_bodyL (f : RecFn) (hwf : f.WF) (m : IntMode) (ms : Methods)
         intro r0 h
         simp only [f.recArgs_denoteL hwf, bind, Option.bind_eq_some_iff] at h
         obtain ⟨as, has, hr⟩ := h
-        have hasl : as.length = f.params.length := by rw [mapM_length _ has, hwf.2.2.2.2.1]
+        have hasl : as.length = f.params.length := by rw [mapM_length _ has, hwf.2.2.2.2.2.1]
         exact f.recCall_evals hwf m ms hms k xs hl hn st has
           (f.eval_bodyL hwf m ms hms k as r0 hasl (chkM_pred hn) hr _)
       obtain ⟨Ns, hNs⟩ := IExpr.evalL_toExpr m ms { st with env := f.bodyEnv (k + 1) xs } (f.env (k + 1) xs) _
@@ -311,7 +311,7 @@ theorem RecFn.runProgram_correctL (f : RecFn) (hwf : f.WF) (m : IntMode) (n : Na
   have hcall : EvalsTo m [f.codegen] st0 (.call f.name (((n : Int) :: xs).map Expr.int)) (.int v) := by
     refine ⟨max Na Nb + 1, fun fuel hf => ?_⟩
     obtain ⟨j, rfl⟩ : ∃ j, fuel = j + 1 := ⟨fuel - 1, by omega⟩
-    simp only [eval, hNa j (by omega), invokeO, hms, f.codegen_noProcRet, SpinelSem.withHomeO_false]
+    simp only [eval, hNa j (by omega), invokeO, invokeDefO, hms, f.codegen_noProcRet, SpinelSem.withHomeO_false]
     have hlen' : f.codegen.params.length = (((n : Int) :: xs).map Value.int).length := by
       simp [RecFn.codegen, hl]
     simp only [hlen', ↓reduceIte]
@@ -324,7 +324,7 @@ theorem RecFn.runProgram_correctL (f : RecFn) (hwf : f.WF) (m : IntMode) (n : Na
   refine ⟨Np + 1, fun fuel hf => ?_⟩
   obtain ⟨j, rfl⟩ : ∃ j, fuel = j + 1 := ⟨fuel - 1, by omega⟩
   rw [SpinelSem.runProgram_of_noWhile (f.program_noWhile n xs)]
-  simp only [RecFn.program, SpinelSem.runTop, eval, List.map_cons]
+  simp only [RecFn.program, SpinelSem.runTop, f.codegen_topDefOk hwf, ↓reduceIte, eval, List.map_cons]
   rw [hNp j (by omega)]
   simp [expected, SpinelSem.St.stdout, st0]
 
@@ -480,7 +480,7 @@ theorem RecFn.raise_body (f : RecFn) (hwf : f.WF) (hlits : f.LitsInRange) (ms : 
     chkM .spinel (n : Int) = some (n : Int) → f.denoteL .spinel n xs = none →
     ∀ st : St, RaisesRange ms { st with env := f.bodyEnv n xs } f.codegen.body
   | n, xs, hl, hn, hs, st => by
-    have hvars := hwf.2.2.2.2.2.2.2
+    have hvars := hwf.2.2.2.2.2.2.2.2
     have hc := f.denoteL_cruby hwf n xs
     have hnone : ∀ w, noRec () = some w → noRec () = some w := fun _ h => h
     have hS : ∀ rE w, noRec () = some w → EvalsTo .spinel ms st rE (.int w) := by simp [noRec]
@@ -511,7 +511,7 @@ theorem RecFn.raise_body (f : RecFn) (hwf : f.WF) (hlits : f.LitsInRange) (ms : 
         intro r0 h
         simp only [f.recArgs_denoteL hwf, bind, Option.bind_eq_some_iff] at h
         obtain ⟨as, has, hr⟩ := h
-        have hasl : as.length = f.params.length := by rw [mapM_length _ has, hwf.2.2.2.2.1]
+        have hasl : as.length = f.params.length := by rw [mapM_length _ has, hwf.2.2.2.2.2.1]
         exact f.recCall_evals hwf .spinel ms hms k xs hl hn st has
           (f.eval_bodyL hwf .spinel ms hms k as r0 hasl (chkM_pred hn) hr _)
       have hRr : ∀ w, (do let as ← f.recArgs.mapM (·.denoteL .cruby ρ noRec); f.denoteL .cruby k as) = some w →
@@ -523,7 +523,7 @@ theorem RecFn.raise_body (f : RecFn) (hwf : f.WF) (hlits : f.LitsInRange) (ms : 
         have hpred := f.counter_pred_evals .spinel ms k xs hl hn st
         have H : ∀ e ∈ f.recArgs, e.hasRec = false ∧ (∀ x ∈ e.vars, st'.env.lookup x = .int (ρ.get x)) ∧
             ∀ n ∈ e.lits, inInt64 n = true := fun e he =>
-          ⟨by simpa using (List.all_eq_true.mp hwf.2.2.2.2.2.2.1) e he,
+          ⟨by simpa using (List.all_eq_true.mp hwf.2.2.2.2.2.2.2.1) e he,
             fun x hx => f.bodyEnv_lookup (k + 1) xs hl x (hvars x (by simp; exact Or.inr (Or.inr ⟨e, he, hx⟩))),
             fun n hn' => hlits n (by simp; exact Or.inr (Or.inr ⟨e, he, hn'⟩))⟩
         cases hsa : f.recArgs.mapM (·.denoteL .spinel ρ noRec) with
@@ -532,7 +532,7 @@ theorem RecFn.raise_body (f : RecFn) (hwf : f.WF) (hlits : f.LitsInRange) (ms : 
         | some as =>
           simp only [hsa, bind, Option.bind_some] at hsw
           have has : f.recArgs.mapM (·.denoteM .spinel ρ 0) = some as := by rw [← f.recArgs_denoteL hwf]; exact hsa
-          have hasl : as.length = f.params.length := by rw [mapM_length _ has, hwf.2.2.2.2.1]
+          have hasl : as.length = f.params.length := by rw [mapM_length _ has, hwf.2.2.2.2.2.1]
           have htail := recArgs_evals .spinel ms st' ρ f.recArgs has (fun e he => ⟨(H e he).1, (H e he).2.1⟩)
           have hargs := evalArgs_of_forall2 .spinel ms st' (.cons hpred htail)
           have hbody := f.raise_body hwf hlits ms hms k as hasl (chkM_pred hn) hsw st'
@@ -563,7 +563,7 @@ theorem RecFn.runProgram_raisesL (f : RecFn) (hwf : f.WF) (hlits : f.LitsInRange
   refine ⟨N, fun fuel hf => ?_⟩
   obtain ⟨msg, st', h, hout⟩ := hN fuel hf
   rw [SpinelSem.runProgram_of_noWhile (f.program_noWhile n xs)]
-  simp only [RecFn.program, SpinelSem.runTop]
+  simp only [RecFn.program, SpinelSem.runTop, f.codegen_topDefOk hwf, ↓reduceIte]
   rw [h]
   exact ⟨by simp [SpinelSem.St.stdout, hout, st0], msg, rfl⟩
 

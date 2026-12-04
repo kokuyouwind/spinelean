@@ -455,7 +455,7 @@ theorem table_call {ms : Methods} {k : Nat} {f : String} {m : MethodDef} {vs : L
     (hp : m.body.hasProcRet = false := by no_proc_ret) :
     table ms (k + 1) f vs c st = (.ok v, { st2 with env := st.env, frames := st.frames }) := by
   rw [table_succ]
-  simp [invokeO, hf, hl, hb, hp]
+  simp [invokeO, invokeDefO, hf, hl, hb, hp]
 
 /-- 本体が出力をせずに値 `v` を返すなら、呼び出しは状態を変えずに `v` を返す。 -/
 theorem table_call_pure {ms : Methods} {k : Nat} {f : String} {m : MethodDef} {vs : List Value} {c : Ctx}
@@ -476,7 +476,7 @@ theorem table_call_error {ms : Methods} {k : Nat} {f : String} {m : MethodDef} {
     (hp : m.body.hasProcRet = false := by no_proc_ret) :
     table ms (k + 1) f vs c st = (.error e, excFix (fun s => { s with env := st.env, frames := st.frames }) e st2) := by
   rw [table_succ]
-  cases e <;> simp_all [invokeO, catchRetO]
+  cases e <;> simp_all [invokeO, invokeDefO, catchRetO]
 
 /-- 本体が `return v` で止まるなら、呼び出しは値 v を返し、ローカル変数は元に戻る（段階12）。 -/
 theorem table_call_ret {ms : Methods} {k : Nat} {f : String} {m : MethodDef} {vs : List Value} {c : Ctx}
@@ -485,7 +485,7 @@ theorem table_call_ret {ms : Methods} {k : Nat} {f : String} {m : MethodDef} {vs
     (hp : m.body.hasProcRet = false := by no_proc_ret) :
     table ms (k + 1) f vs c st = (.ok v, { st2 with env := st.env, frames := st.frames }) := by
   rw [table_succ]
-  simp [invokeO, hf, hl, hb, hp]
+  simp [invokeO, invokeDefO, hf, hl, hb, hp]
 
 /-! ## simp の集合 `rubym`（段階2で整理。`SimpAttr.lean`）
 
@@ -542,11 +542,15 @@ inductive Forall₂ {α β : Type} (R : α → β → Prop) : List α → List �
   | nil : Forall₂ R [] []
   | cons {a b as bs} : R a b → Forall₂ R as bs → Forall₂ R (a :: as) (b :: bs)
 
-theorem denoteTop_defs (k : Nat) (ds : List MethodDef) (ms : Methods) (rest : Program) :
+/-- 名前がどれもトップレベルに定義できる（`topDefOk`）`def` の列は、順にメソッド表の先頭に入る。 -/
+theorem denoteTop_defs (k : Nat) (ds : List MethodDef) (ms : Methods) (rest : Program) (hd : ds.all topDefOk = true) :
     denoteTop k ms (ds.map .defn ++ rest) = denoteTop k (ds.reverse ++ ms) rest := by
   induction ds generalizing ms with
   | nil => rfl
-  | cons d ds ih => simp [denoteTop, ih]
+  | cons d ds ih =>
+    simp only [List.all_cons, Bool.and_eq_true] at hd
+    funext c st
+    simp [denoteTop, hd.1, ih _ hd.2]
 
 theorem denoteArgs_ints {call : Callee} {c : Ctx} {st : St} :
     ∀ (xs : List Int), (∀ x ∈ xs, Fits c.mode x) →
@@ -580,12 +584,12 @@ theorem callsProgram_correct (mode : IntMode) (ds : List MethodDef) (calls : Lis
     (hv : ∃ N, ∀ k, N ≤ k →
       Forall₂ (fun (fx : String × List Int) v =>
         ∀ st, table ds.reverse k fx.1 (fx.2.map Value.int) { mode := mode, fuel := k } st = (.ok v, st)) calls vs)
-    (ho : ∀ v ∈ vs, v.isObj = false := by simp) :
+    (ho : ∀ v ∈ vs, v.isObj = false := by simp) (hd : ds.all topDefOk = true := by decide +kernel) :
     ∃ N, ∀ fuel, N ≤ fuel → runProgram mode fuel (callsProgram ds calls) = expectedLines vs := by
   refine (runDenote_correct mode _ _ (by simp [expectedLines])).2 ?_
   obtain ⟨N, hN⟩ := hv
   refine ⟨N, fun k hk => ?_⟩
-  rw [runDenote_eq, callsProgram, denoteTop_defs, List.append_nil,
+  rw [runDenote_eq, callsProgram, denoteTop_defs _ _ _ _ hd, List.append_nil,
     denoteTop_calls mode _ k calls vs _ hl ho (hN k hk)]
   simp only [toRunResult, RunResult.adjust, expectedLines, St.stdout, List.reverse_reverse, Option.bind_none, ite_self,
     List.append_nil, Option.map_none]

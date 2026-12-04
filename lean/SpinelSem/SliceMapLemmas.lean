@@ -355,7 +355,7 @@ theorem enumr_filter_map_yieldsW {ms : Methods} {k a n : Nat} {c : Ctx} {h : Hea
   have hpr : enumrFilterMapBody.hasProcRet = false := by decide
   rw [table_succ]
   simp only [blockName] at h1 h2 h3 ⊢
-  simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_enumrFilterMap]
+  simp [invokeO, invokeDefO, h1, h2, h3, procCallName, builtinEnumTarget_enumrFilterMap]
   simp only [invokeBuiltinO, invokeBlockO, enumMethod, hpr, withHomeO_false]
   simp [enumrFilterMapBody, enumNeedBlockE, denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, arrLit, allocO,
     enumPushE, Methods.find?, MethodDef.optOk, MethodDef.withDefaults, defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList,

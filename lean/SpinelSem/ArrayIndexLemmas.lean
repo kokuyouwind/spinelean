@@ -140,7 +140,7 @@ theorem arr_index_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx} {s
   have hf1 : Fits c.mode 1 := fits_of_or (.inr ⟨by decide, by decide⟩)
   rw [table_succ]
   simp only [blockName, methodKey, Methods.find?] at h1 h2 h3 ⊢
-  simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_arrIndex, invokeBuiltinO, invokeBlockO, Methods.find?]
+  simp [invokeO, invokeDefO, h1, h2, h3, procCallName, builtinEnumTarget_arrIndex, invokeBuiltinO, invokeBlockO, Methods.find?]
   simp [aryIndexM, enumFindIndexE, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
     defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU, enumNeedBlockE]
   generalize hB : Expr.seq _ _ = B

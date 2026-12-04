@@ -51,7 +51,7 @@ theorem enumr_take_while_errStopsW {ms : Methods} {k a n : Nat} {cl m : String} 
   have hpr : enumrTakeWhileBody.hasProcRet = false := by decide
   rw [table_succ]
   simp only [blockName] at h1 h2 h3 ⊢
-  simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_enumrTakeWhile]
+  simp [invokeO, invokeDefO, h1, h2, h3, procCallName, builtinEnumTarget_enumrTakeWhile]
   simp only [invokeBuiltinO, invokeBlockO, enumMethod, hpr, withHomeO_false]
   simp [enumrTakeWhileBody, enumNeedBlockE, denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, arrLit, allocO,
     enumPushE, Methods.find?, MethodDef.optOk, MethodDef.withDefaults, defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList,

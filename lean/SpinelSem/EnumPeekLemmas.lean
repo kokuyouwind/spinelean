@@ -577,7 +577,7 @@ theorem range_enum_pack_stops {ms : Methods} {k a : Nat} {lo up : Int} {x : Bool
   obtain ⟨h1, h2, h3⟩ := hms "Enumerator#%each_pack&" (by decide)
   rw [table_succ]
   simp only [blockName] at h1 h2 h3 ⊢
-  simp [invokeO, h1, h2, h3, procCallName]
+  simp [invokeO, invokeDefO, h1, h2, h3, procCallName]
   rw [builtinEnumTarget_pack]
   simp [invokeBuiltinO, invokeBlockO, enumMethod, enumrEachE, Methods.find?]
   have hpr : (Expr.blockGiven.ite

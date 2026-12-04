@@ -42,7 +42,7 @@ theorem enumr_reject_errW {ms : Methods} {k a n : Nat} {cl m : String} {rv : Val
   have hpr : enumrRejBody.hasProcRet = false := by decide
   rw [table_succ]
   simp only [blockName] at h1 h2 h3 ⊢
-  simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_enumrReject]
+  simp [invokeO, invokeDefO, h1, h2, h3, procCallName, builtinEnumTarget_enumrReject]
   simp only [invokeBuiltinO, invokeBlockO, enumMethod, hpr, withHomeO_false]
   simp [enumrRejBody, enumNeedBlockE, denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, arrLit, allocO, enumPushE,
     Methods.find?, MethodDef.optOk, MethodDef.withDefaults, defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, withHomeO,
@@ -157,7 +157,7 @@ theorem enumr_each_with_index_errW {ms : Methods} {k a n : Nat} {fs : List (Stri
     decide
   rw [table_succ]
   simp only [blockName] at h1 h2 h3 ⊢
-  simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_enumrEachWithIndex]
+  simp [invokeO, invokeDefO, h1, h2, h3, procCallName, builtinEnumTarget_enumrEachWithIndex]
   simp [invokeBuiltinO, invokeBlockO, enumMethod, Methods.find?]
   simp only [hpr, withHomeO_false]
   obtain ⟨t0, ht0⟩ := hst
@@ -243,7 +243,7 @@ theorem enumr_take_while_errW {ms : Methods} {k a n : Nat} {cl m : String} {rv :
   have hpr : enumrTakeWhileBody.hasProcRet = false := by decide
   rw [table_succ]
   simp only [blockName] at h1 h2 h3 ⊢
-  simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_enumrTakeWhile]
+  simp [invokeO, invokeDefO, h1, h2, h3, procCallName, builtinEnumTarget_enumrTakeWhile]
   simp only [invokeBuiltinO, invokeBlockO, enumMethod, hpr, withHomeO_false]
   simp [enumrTakeWhileBody, enumNeedBlockE, denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, arrLit, allocO,
     enumPushE, Methods.find?, MethodDef.optOk, MethodDef.withDefaults, defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList,
@@ -334,7 +334,7 @@ theorem enumr_drop_while_errW {ms : Methods} {k a n : Nat} {cl m : String} {rv :
   have hpr : enumrDropWhileBody.hasProcRet = false := by decide
   rw [table_succ]
   simp only [blockName] at h1 h2 h3 ⊢
-  simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_enumrDropWhile]
+  simp [invokeO, invokeDefO, h1, h2, h3, procCallName, builtinEnumTarget_enumrDropWhile]
   simp only [invokeBuiltinO, invokeBlockO, enumMethod, hpr, withHomeO_false]
   simp [enumrDropWhileBody, enumNeedBlockE, denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, arrLit, allocO,
     enumPushE, Methods.find?, MethodDef.optOk, MethodDef.withDefaults, defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList,

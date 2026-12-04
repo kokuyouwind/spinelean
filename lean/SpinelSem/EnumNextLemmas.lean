@@ -85,7 +85,7 @@ theorem arr_enum_pack_stops_v {ms : Methods} {k a b : Nat} {fs : List (String ×
   obtain ⟨h1, h2, h3⟩ := hms "Enumerator#%each_pack&" (by decide)
   rw [table_succ]
   simp only [blockName] at h1 h2 h3 ⊢
-  simp [invokeO, h1, h2, h3, procCallName]
+  simp [invokeO, invokeDefO, h1, h2, h3, procCallName]
   rw [builtinEnumTarget_pack]
   simp [invokeBuiltinO, invokeBlockO, enumMethod, enumrEachE, Methods.find?]
   have hpr : (Expr.blockGiven.ite
@@ -559,7 +559,7 @@ theorem loop_stops {ms : Methods} {k : Nat} {ls : List String} {body : RubyM Val
   obtain ⟨h1, h2, h3⟩ := hms
   simp only [Methods.find?] at h1
   simp only [callBlockM, blockName, callBlockO]
-  simp [table_succ, invokeO, h1, h2, h3, procCallName, builtinEnumTarget_loop, invokeBuiltinO, invokeBlockO, loopM,
+  simp [table_succ, invokeO, invokeDefO, h1, h2, h3, procCallName, builtinEnumTarget_loop, invokeBuiltinO, invokeBlockO, loopM,
     Methods.find?]
   have hpr : (((Expr.bool true).whileLoop (Expr.yield [])).rescue [{ classes := ["StopIteration"], var := none }]
       [Expr.nil]).hasProcRet = false := by decide
@@ -605,7 +605,7 @@ theorem loop_value {ms : Methods} {k : Nat} {ls : List String} {body : RubyM Val
   obtain ⟨h1, h2, h3⟩ := hms
   simp only [Methods.find?] at h1
   simp only [callBlockM, blockName, callBlockO]
-  simp [table_succ, invokeO, h1, h2, h3, procCallName, builtinEnumTarget_loopV, invokeBuiltinO, invokeBlockO, loopM,
+  simp [table_succ, invokeO, invokeDefO, h1, h2, h3, procCallName, builtinEnumTarget_loopV, invokeBuiltinO, invokeBlockO, loopM,
     Methods.find?]
   have hpr : (((Expr.bool true).whileLoop (Expr.yield [])).rescue
       [{ classes := ["StopIteration"], var := some (.var loopStopVar) }]

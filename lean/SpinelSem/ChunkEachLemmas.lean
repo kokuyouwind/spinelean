@@ -66,7 +66,7 @@ theorem arr_chunk_y_unfold {ms : Methods} {k w b p : Nat} {c : Ctx} {Y : Blk} {s
   obtain ⟨h1, h2, h3⟩ := hms1
   rw [table_succ]
   simp only [blockName, methodKey, chunkYName, Methods.find?] at h1 h2 h3 ⊢
-  simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_arrChunkY, invokeBuiltinO, invokeBlockO, Methods.find?]
+  simp [invokeO, invokeDefO, h1, h2, h3, procCallName, builtinEnumTarget_arrChunkY, invokeBuiltinO, invokeBlockO, Methods.find?]
   simp [enumMethod, withHomeO, catchRetO, enumChunkFwdE, Expr.hasProcRet, Expr.hasProcRetList]
   simp [denote, rubym, selfVal, evalSelf, liftE, List.lookup, Env.lookup, selfKey, denoteArgs_cons, denoteArgs_nil,
     dispatch_array, arraySendO, hw, arrIndex, blockMarker, normIndex]
@@ -94,7 +94,7 @@ theorem enumr_fwd_pack_unfold {f : String} (hfm : FwdMeth f) {ms : Methods} {k a
   obtain ⟨h1, h2, h3⟩ := hms0
   rw [table_succ]
   simp only [blockName] at h1 h2 h3 ⊢
-  simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_pack]
+  simp [invokeO, invokeDefO, h1, h2, h3, procCallName, builtinEnumTarget_pack]
   simp [invokeBuiltinO, invokeBlockO, enumMethod, enumrEachE, Methods.find?]
   have hpr : (Expr.blockGiven.ite
                     ((Expr.ivar enumrMeth).caseWhen (List.map (fun k => [CasePat.sym k.fst]) enumrKinds)
@@ -137,7 +137,7 @@ theorem enumr_fwd_each_unfold {f : String} (hfm : FwdMeth f) {ms : Methods} {k a
   obtain ⟨h1, h2, h3⟩ := hms0
   rw [table_succ]
   simp only [blockName] at h1 h2 h3 ⊢
-  simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_enumrEach]
+  simp [invokeO, invokeDefO, h1, h2, h3, procCallName, builtinEnumTarget_enumrEach]
   simp [invokeBuiltinO, invokeBlockO, enumMethod, enumrEachE, Methods.find?]
   have hpr : (Expr.blockGiven.ite
                     ((Expr.ivar enumrMeth).caseWhen (List.map (fun k => [CasePat.sym k.fst]) enumrKinds)

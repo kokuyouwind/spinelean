@@ -79,7 +79,7 @@ theorem table_proc_call_exc {ms : Methods} {k : Nat} {p : Nat} {ps : List String
     table ms (k + 1) procCallName (.ref "Proc" p :: ws) c st =
       (.error (.exc cl msg rv), { st2 with env := st.env, frames := st.frames }) := by
   rw [table_succ]
-  simp [invokeO, hf, hbt, hpt, invokeProcO, hh, hb, hp]
+  simp [invokeO, invokeDefO, hf, hbt, hpt, invokeProcO, hh, hb, hp]
 
 /-! ## 中心の繰り返しと受け渡しの段 -/
 

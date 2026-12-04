@@ -75,7 +75,7 @@ theorem enumr_to_a_yieldsW {ms : Methods} {k a n : Nat} {f : String} {c : Ctx} {
   obtain ⟨h1, h2, h3⟩ := hms
   have hpr : enumrToABody.hasProcRet = false := by decide
   rw [table_succ]
-  simp [invokeO, h1, h2, h3, hpc, htgt]
+  simp [invokeO, invokeDefO, h1, h2, h3, hpc, htgt]
   simp only [invokeBuiltinO, invokeDefO, enumMethod, hpr, withHomeO_false]
   simp [enumrToABody, denote, selfKey, List.lookup, rubym, arrLit, allocO, enumPushE,
     Methods.find?, MethodDef.optOk, MethodDef.withDefaults, defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, withHomeO,
@@ -160,7 +160,7 @@ theorem enumr_select_yieldsW {ms : Methods} {k a n : Nat} {f : String} {c : Ctx}
   have hpr : (enumrSelBody f).hasProcRet = false := by
     simp [enumrSelBody, enumNeedBlockE, outOfModelE, enumPushE, Expr.hasProcRet, Expr.hasProcRetList]
   rw [table_succ]
-  simp [invokeO, h1, h2, h3, hpc, htgt]
+  simp [invokeO, invokeDefO, h1, h2, h3, hpc, htgt]
   simp only [invokeBuiltinO, invokeBlockO, enumMethod, hpr, withHomeO_false]
   simp [enumrSelBody, enumNeedBlockE, denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, arrLit, allocO, enumPushE,
     Methods.find?, MethodDef.optOk, MethodDef.withDefaults, defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, withHomeO,
@@ -272,7 +272,7 @@ theorem enumr_reject_yieldsW {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} {
   have hpr : enumrRejBody.hasProcRet = false := by decide
   rw [table_succ]
   simp only [blockName] at h1 h2 h3 ⊢
-  simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_enumrReject]
+  simp [invokeO, invokeDefO, h1, h2, h3, procCallName, builtinEnumTarget_enumrReject]
   simp only [invokeBuiltinO, invokeBlockO, enumMethod, hpr, withHomeO_false]
   simp [enumrRejBody, enumNeedBlockE, denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, arrLit, allocO, enumPushE,
     Methods.find?, MethodDef.optOk, MethodDef.withDefaults, defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, withHomeO,

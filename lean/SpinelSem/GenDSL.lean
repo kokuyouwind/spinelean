@@ -194,7 +194,7 @@ def GenFn.LitsInRange (f : GenFn) : Prop := ∀ n ∈ f.body.lits, inInt64 n = t
 instance (f : GenFn) : Decidable f.LitsInRange := by unfold GenFn.LitsInRange; infer_instance
 
 def GenFn.WF (f : GenFn) : Prop :=
-  validIdent f.name = true ∧ f.params.all validIdent = true ∧ f.params.Nodup ∧ f.name ∉ f.params ∧
+  validIdent f.name = true ∧ topNameOk f.name = true ∧ f.params.all validIdent = true ∧ f.params.Nodup ∧ f.name ∉ f.params ∧
   (∀ x ∈ f.body.vars, x ∈ f.params) ∧ (∀ k ∈ f.body.arities, k = f.params.length)
 
 instance (f : GenFn) : Decidable f.WF := by unfold GenFn.WF; infer_instance

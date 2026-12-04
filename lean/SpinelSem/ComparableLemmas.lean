@@ -60,7 +60,7 @@ theorem clamp_call {ms : Methods} {k : Nat} {C : String} {a b d : Nat} {r1 r2 r3
   have hp : (cmpClampMethod C).body.hasProcRet = false := by
     simp [cmpClampMethod, cmpChkE, clampHiE, cmpIntE, cmpClassE, cmpReprE, outOfModelE, Expr.hasProcRet, Expr.hasProcRetList]
   rw [table_succ]
-  simp only [invokeO, hf, hp, withHomeO, catchRetO, ite_true, ite_false, Bool.false_eq_true]
+  simp only [invokeO, invokeDefO, hf, hp, withHomeO, catchRetO, ite_true, ite_false, Bool.false_eq_true]
   simp [rubym, denote, hi, hn, hdisp, h1, h2, h3, evalBinOp_lt, evalBinOp_eq, evalBinOp_gt, selfVal, evalSelf, liftE,
     List.lookup, Env.lookup, denoteArgs_cons, denoteArgs_nil, cmpClampMethod, cmpChkE, clampHiE, cmpIntE, isAM_run, andM_run,
     notM_run, Env.set, cmpA, cmpB, cmpVar, selfKey, raiseCM_str]
@@ -88,7 +88,7 @@ theorem between_call {ms : Methods} {k : Nat} {C : String} {a b d : Nat} {r2 r3 
   have hp : (cmpBetweenMethod C).body.hasProcRet = false := by
     simp [cmpBetweenMethod, cmpChkE, clampHiE, cmpIntE, cmpClassE, cmpReprE, outOfModelE, Expr.hasProcRet, Expr.hasProcRetList]
   rw [table_succ]
-  simp only [invokeO, hf, hp, withHomeO, catchRetO, ite_true, ite_false, Bool.false_eq_true]
+  simp only [invokeO, invokeDefO, hf, hp, withHomeO, catchRetO, ite_true, ite_false, Bool.false_eq_true]
   simp [rubym, denote, hi, hn, hdisp, h1, h2, h3, evalBinOp_lt, evalBinOp_eq, evalBinOp_gt, selfVal, evalSelf, liftE,
     List.lookup, Env.lookup, denoteArgs_cons, denoteArgs_nil, cmpBetweenMethod, cmpChkE, clampHiE, cmpIntE, isAM_run, andM_run,
     notM_run, Env.set, cmpA, cmpB, cmpVar, selfKey, raiseCM_str]

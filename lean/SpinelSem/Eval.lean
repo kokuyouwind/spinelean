@@ -3521,7 +3521,9 @@ def builtinEnumTarget? (f : String) : Option (MethodDef × Bool) :=
   | some m => some (m, true)
   | none => (builtinEnumTable.find? f).map (·, false)
 
-/-- メソッド `m` をブロックなしで呼ぶ（段階46。`invokeO` の、メソッド表で見つけたときと同じ）。 -/
+/-- メソッド `m` をブロックなしで呼ぶ（`invokeO` がメソッド表で見つけたときと、段階46 の組み込みの Enumerable の本体）。
+本体は `run m` で実行し、呼び出しの後はローカル変数（と段階5の `frames`）を元に戻す。引数の数が合わなければ ArgumentError。
+段階39: 既定引数のあるメソッドで省略した引数は、本体の前で既定値の式を評価して代入する（`MethodDef.withDefaults`）。 -/
 def invokeDefO (run : MethodDef → St → Outcome Value) (m : MethodDef) (vs : List Value) (st : St) : Outcome Value :=
   if m.params.length = vs.length then
     match withHomeO m.body.hasProcRet (m.params.zip vs) st (fun s => catchRetO (run m s)) with
@@ -3560,19 +3562,7 @@ def invokeO (mode : IntMode) (ms : Methods) (run : MethodDef → St → Outcome 
           match builtinEnumTarget? f with
           | some (m, b) => invokeBuiltinO mode run m b vs st
           | none => (.error (missingMethod mode f), st)
-  | some m =>
-    if m.params.length = vs.length then
-      match withHomeO m.body.hasProcRet (m.params.zip vs) st (fun s => catchRetO (run m s)) with
-      | (.ok v, st2) => (.ok v, { st2 with env := st.env, frames := st.frames })
-      | (.error e, st2) => (.error e, excFix (fun s => { s with env := st.env, frames := st.frames }) e st2)
-    else if m.optOk vs.length then
-      -- 段階39: 既定引数。省略した引数は、本体の前で既定値の式を評価して代入する（`MethodDef.withDefaults`）
-      match withHomeO (m.withDefaults vs.length).body.hasProcRet (m.params.zip vs) st
-          (fun s => catchRetO (run (m.withDefaults vs.length) s)) with
-      | (.ok v, st2) => (.ok v, { st2 with env := st.env, frames := st.frames })
-      | (.error e, st2) => (.error e, excFix (fun s => { s with env := st.env, frames := st.frames }) e st2)
-    else
-      (.error (arityError m vs), st)
+  | some m => invokeDefO run m vs st
 
 /-- 作りかけの値オブジェクトをヒープに移す内部のメソッド名（段階4）。 -/
 def allocName : String := "%alloc"
@@ -4647,6 +4637,45 @@ def reservedMethodNames : List String :=
    "instance_variable_get", "instance_variable_set", "freeze", "dup", "clone", "equal?", "object_id", "__id__",
    "hash", "eql?", "inspect", "to_s"]
 
+/-- トップレベルに定義させないメソッド名（docs/decisions/2026-12-04-top-def-names.md）。トップレベルの `def` は Object の
+private メソッドになるので、次の名前と重なると、意味論がトップレベルのメソッドをただの関数として扱うのと Ruby の挙動が食い違う。
+- Object・Kernel・main がすでに持つ名前（`puts`・`format`・`loop`・`to_s`・`hash`・`is_a?` など。固定した CRuby で調べた
+  `harness/core_methods.rb` の `CoreMethods::OBJECT`）。定義の前の呼び出しが Kernel のメソッドになったり、main の `to_s` のように
+  別のメソッドが先に見つかったりする
+- Ruby が値に暗黙に問い合わせる名前（`reservedMethodNames` と、`to_a`・`to_i`・`each`・`size`・`succ` など）。定義すると組み込みの
+  クラスの値の挙動が変わる（`a, b = 5` の `to_ary` など）
+- キーワード（レシーバなしでは呼べない）
+`harness/ast.rb` の `TOP_RESERVED` と `CoreMethods::OBJECT` を合わせたものと同じ並び（make check の tables-check が照合する）。 -/
+def topReservedNames : List String :=
+  ["__ENCODING__", "__FILE__", "__LINE__", "__callee__", "__dir__", "__id__", "__method__", "__send__", "abort",
+   "alias", "allocate", "and", "at_exit", "autoload", "autoload?", "begin", "binding", "block_given?", "break",
+   "call", "caller", "caller_locations", "case", "catch", "class", "clone", "coerce", "def", "define_method",
+   "define_singleton_method", "defined?", "display", "do", "dup", "each", "else", "elsif", "end", "ensure",
+   "enum_for", "eql?", "equal?", "eval", "exception", "exec", "exit", "exit!", "extend", "fail", "false", "for",
+   "fork", "format", "freeze", "frozen?", "gem", "gem_original_require", "gets", "global_variables", "hash", "if",
+   "in", "include", "infinite?", "initialize", "initialize_clone", "initialize_copy", "initialize_dup", "inspect",
+   "instance_eval", "instance_exec", "instance_of?", "instance_variable_defined?", "instance_variable_get",
+   "instance_variable_set", "instance_variables", "instance_variables_to_inspect", "integer?", "is_a?", "iterator?",
+   "itself", "kind_of?", "lambda", "load", "local_variables", "loop", "method", "method_missing", "methods",
+   "module", "new", "next", "nil", "nil?", "not", "object_id", "open", "or", "p", "pp", "print", "printf", "private",
+   "private_methods", "proc", "protected_methods", "public", "public_method", "public_methods", "public_send",
+   "putc", "puts", "raise", "rand", "readline", "readlines", "redo", "remove_instance_variable", "require",
+   "require_relative", "rescue", "respond_to?", "respond_to_missing?", "retry", "return", "rewind", "ruby2_keywords",
+   "select", "self", "send", "set_trace_func", "singleton_class", "singleton_method", "singleton_method_added",
+   "singleton_method_removed", "singleton_method_undefined", "singleton_methods", "size", "sleep", "spawn",
+   "sprintf", "srand", "succ", "super", "syscall", "system", "tap", "test", "then", "throw", "to_a", "to_ary",
+   "to_c", "to_enum", "to_f", "to_h", "to_hash", "to_i", "to_int", "to_io", "to_open", "to_path", "to_proc", "to_r",
+   "to_regexp", "to_s", "to_str", "to_sym", "trace_var", "trap", "true", "undef", "unless", "until", "untrace_var",
+   "using", "warn", "when", "while", "yield", "yield_self"]
+
+/-- トップレベルの `def` の名前として使えるか: BalasRuby のメソッド名で、`topReservedNames` にないこと。 -/
+def topNameOk (s : String) : Bool := isMethodName s && !(topReservedNames.contains s)
+
+def topDefOk (m : MethodDef) : Bool := topNameOk m.name
+
+def topDefError (m : MethodDef) : Error :=
+  .outOfModel s!"top-level method name {m.name} (Object, Kernel or main already has it, or Ruby calls it implicitly)"
+
 def ClassMember.ok : ClassMember → Bool
   | .reader x => isMethodName x && !(reservedMethodNames.contains x) && x != "initialize"
   | .writer x => isMethodName x && !(reservedMethodNames.contains x) && x != "initialize"
@@ -5019,10 +5048,12 @@ def ClassDef.register (cd : ClassDef) (st : St) : St :=
 def classDefError : Error :=
   .outOfModel "class definition outside BalasRuby (reopening, builtin class or reserved method name)"
 
-/-- トップレベルの文を順に実行する。`def` はその時点でメソッド表の先頭に入る（後の定義が優先）。 -/
+/-- トップレベルの文を順に実行する。`def` はその時点でメソッド表の先頭に入る（後の定義が優先）。
+名前が `topDefOk` でない `def` は意味論の対象外（`topDefError`）。 -/
 def runTop (mode : IntMode) (fuel : Nat) : Methods → Program → St → Outcome Unit
   | _, [], st => (.ok (), st)
-  | ms, .defn m :: rest, st => runTop mode fuel (m :: ms) rest st
+  | ms, .defn m :: rest, st =>
+    if topDefOk m then runTop mode fuel (m :: ms) rest st else (.error (topDefError m), st)
   | ms, .classDef cd :: rest, st =>
     if cd.ok ms then runTop mode fuel (cd.methodsIn ms ++ ms) rest (cd.register st) else (.error classDefError, st)
   | ms, .expr e :: rest, st =>

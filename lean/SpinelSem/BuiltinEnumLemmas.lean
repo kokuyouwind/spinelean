@@ -22,7 +22,7 @@ theorem enum_any_call {ms : Methods} {k : Nat} {C : String} {fs : List (String �
     table ms (k + 2) (blockName (methodKey C "any?")) [.obj C fs] c st =
       (.ok (.bool (xs.any (fun x => (q x).truthy))), st) := by
   rw [table_succ]
-  simp only [invokeO, hn, ht, invokeBlockO, hf]
+  simp only [invokeO, invokeDefO, hn, ht, invokeBlockO, hf]
   simp [enumAnyM, enumPredM, enumCondE, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
     defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU, enumNeedBlockE]
   generalize hB : Expr.seq _ _ = B
@@ -99,7 +99,7 @@ theorem enum_first_call {ms : Methods} {k : Nat} {C : String} {fs : List (String
     (he : EachStops ms k C (.obj C fs) xs c) :
     table ms (k + 2) (methodKey C "first") [.obj C fs] c st = (.ok (xs.head?.getD .nil), st) := by
   rw [table_succ]
-  simp only [invokeO, hf]
+  simp only [invokeO, invokeDefO, hf]
   simp [enumFirstM, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
     defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU, enumTakeE, enumPushE]
   generalize hB : Expr.seq _ _ = B
@@ -156,7 +156,7 @@ theorem enum_include_call {ms : Methods} {k : Nat} {C : String} {fs : List (Stri
     (hq : ∀ x ∈ xs, ∀ c' s, binopM (table ms (k + 1)) .eq x obj c' s = (.ok (.bool (eq x)), s)) :
     table ms (k + 2) (methodKey C "include?") [.obj C fs, obj] c st = (.ok (.bool (xs.any eq)), st) := by
   rw [table_succ]
-  simp only [invokeO, hf]
+  simp only [invokeO, invokeDefO, hf]
   simp [enumIncludeM, enumMethod, withHomeO, catchRetO, enumFoldE, enumEachE, Expr.hasProcRet, Expr.hasProcRetList]
   generalize hB : Expr.seq _ _ = B
   have key : ∃ S, denote (table ms (k+1)) B c ⟨[(selfKey, Value.obj C fs), (cmpA, obj)], st.out, st.heap, st.frames⟩ =
