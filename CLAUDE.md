@@ -134,6 +134,7 @@
 │   ├── date_jd_check.rb     # 実証「暦の往復」の差分テスト（CRuby・Spinel・意味論と、CRuby の date ライブラリ）
 │   ├── float_step_check.rb  # 段階47: Float の step のランダムな差分テスト（CRuby・Spinel・意味論）
 │   ├── arith_seq_check.rb   # 段階81: ブロックなしの step（ArithmeticSequence）のランダムな差分テスト（CRuby・Spinel・意味論）
+│   ├── upstream_check.rb    # Spinel の upstream（master）をビルドし、reports/ の下書きと tests/programs が直ったか・壊れたかを固定版と比べる（make upstream-check。make check には入れない。固定版は変えない）
 │   ├── format_check.rb      # 段階49: format・String#%・print のランダムな差分テスト（CRuby・Spinel・意味論）
 │   ├── balas_hints.rb       # bin/balas が BalasRuby の外を知らせるときの説明と書き換えの案（段階33）
 │   ├── core_methods.rb      # CRuby の組み込みのクラスが持つメソッドの名前（harness/tables_check.rb --update の生成物。手で編集しない。ast.rb がレシーバなしの呼び出しの読み方を決めるのに使う）
