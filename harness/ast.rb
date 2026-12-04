@@ -7,6 +7,7 @@
 
 require "prism"
 require "json"
+require_relative "core_methods"
 
 module SpinelAst
   class Unsupported < StandardError; end
@@ -90,6 +91,32 @@ module SpinelAst
 
   # BalasRuby のメソッド名（段階3。意味論の isMethodName と同じ形。予約した名前は意味論の ClassDef.ok が外す）
   METHOD_NAME = /\A[a-z_][A-Za-z0-9_]*[?!]?\z/
+  # --- レシーバなしの呼び出しの行き先（docs/decisions/2026-12-04-receiverless-calls.md） ---
+  # レシーバなしで書くと、同じ名前のメソッドがあっても組み込み（構文）として読む名前。クラス・モジュールの本体に定義させない
+  # （def・attr_reader・attr_accessor・Struct と Data のメンバー。`puts`・`p` も同じだが、こちらは意味論の reservedMethodNames が
+  # 断る。トップレベルでは CoreMethods::OBJECT に入っている）。定義した場所で知らせるための検査で、呼び出しの側でも
+  # kernel_call_check が断る
+  SYNTAX_METHOD_NAMES = %w[block_given? proc lambda].freeze
+  # トップレベルに定義させない名前。トップレベルの def は Object の private メソッドになり、どのオブジェクトもその名前に応答する
+  # ようになるので、Ruby が値に暗黙に問い合わせる名前（変換・フック）と重なると、組み込みのクラスの値の挙動が変わる。
+  # 1つ目の並びは意味論の reservedMethodNames と同じ（クラスのメンバーに定義させない名前。harness/tables_check.rb が照合する）。
+  # 2つ目は、Object 全体に効くときだけ困る変換（`format("%d", true)` の to_i、`zip` の to_a、`raise obj` の exception など）。
+  # 3つ目は、組み込みの操作が、その名前を持たない値に「応答すれば呼ぶ」形で問い合わせる名前のうち、上の2つにないもの
+  # （`e.rewind` は元の配列の rewind、Enumerable の `each_slice` は size、`zip(x)` は x の each、`find(x)` は x の call、
+  # Range の `each`・`count` は端の succ・integer?、Float の比較は相手の infinite?）。harness/implicit_calls_probe.rb が
+  # 固定した CRuby で実測し、実測した名前がこの表か CoreMethods::OBJECT にあることを tables-check が確かめる。
+  # 4つ目はキーワード（レシーバなしでは呼べない。`begin`・`end` は添字の Range らしさの問い合わせにも使われる）。
+  # Object・Kernel・main がすでに持つ名前（CoreMethods::OBJECT）も定義させない（top_def_name）
+  TOP_RESERVED = (%w[coerce to_str to_int to_ary to_hash to_proc to_sym to_io to_path to_regexp
+                     method_missing respond_to_missing? respond_to? initialize_copy initialize_clone initialize_dup
+                     puts p print raise new allocate class send __send__ public_send
+                     instance_variable_get instance_variable_set freeze dup clone equal? object_id __id__
+                     hash eql? inspect to_s] +
+                  %w[to_a to_h to_i to_f to_r to_c to_open exception] +
+                  %w[call each infinite? integer? rewind size succ] +
+                  %w[alias and begin break case class def defined? do else elsif end ensure false for if in module next nil not or
+                     redo rescue retry return self super then true undef unless until when while yield
+                     __FILE__ __LINE__ __ENCODING__]).uniq.freeze
   # 段階40: 開いてメソッドを足せる組み込みのクラスと、意味論が組み込みとして扱うメソッドの名前（Eval.lean の
   # openableClasses・builtinMethodNames と同じ。この名前のメソッドは足せない）
   OPEN_CLASSES = {
@@ -97,6 +124,12 @@ module SpinelAst
     "Float" => %w[initialize to_f to_s to_i floor ceil round truncate inspect],
     "String" => %w[initialize length [] to_i inspect to_s ord empty? include? reverse upcase downcase to_sym split chars each_char]
   }.freeze
+  # 意味論が組み込みの値に持つメソッドの名前の全部: レシーバつきの呼び出しとして読む名前（下の call の最後の分かれ目と block_call）と、
+  # 開ける組み込みのクラスのメソッド（OPEN_CLASSES。SENDS にない succ・pred は、同じ名前のメンバーを持つクラスがファイルにあるときに
+  # 読む）。ユーザーのクラスのメンバーと同じ名前はこのほかにも読むが、組み込みの値では意味論の対象外になる。
+  # harness/tables_check.rb が、この名前の操作の中で Ruby が値に暗黙に問い合わせる名前を実測する（TOP_RESERVED）
+  RECEIVER_SENDS = (SENDS + BUILTIN_ENUM_SENDS + ENUMERATOR_SENDS + BLOCK_SENDS + SLICE_WHEN + COMPARABLE_METHODS + GEN_NAMES +
+                    %w[is_a? kind_of? with new] + OPEN_CLASSES.values.flatten).uniq.freeze
   # 段階38: Symbol のリテラルとして読む名前（意味論の symSimple と同じ形。`:"a b"`・`:+` などは読まない）
   SYMBOL_NAME = /\A[A-Za-z_][A-Za-z0-9_]*[?!=]?\z/
 
@@ -194,6 +227,11 @@ module SpinelAst
     # `&blk` を受け取るメソッドの名前（段階8）。この名前にブロックを書いた呼び出しは、ブロックを Proc にして渡す
     @blk_methods = (stmts.grep(Prism::DefNode) + stmts.grep(Prism::ClassNode).flat_map { |c| class_body(c).grep(Prism::DefNode) })
       .select { |d| d.parameters&.block }.map { |d| d.name.to_s }.uniq
+    # レシーバなしの呼び出しの行き先（docs/decisions/2026-12-04-receiverless-calls.md）: self が main でないところから
+    # 呼ばれうるトップレベルのメソッドと、このファイルで self になりうる組み込みのクラス
+    @nonmain_tops = nonmain_top_methods(stmts)
+    @self_classes = builtin_self_classes(stmts)
+    @in_nonmain_top = false
     # Proc にとらえられる変数（段階8）: スコープ（ノード）ごとの変数名と、Proc ごとのとらえる変数の並び
     @cells = {}.compare_by_identity
     @captures = {}.compare_by_identity
@@ -350,7 +388,12 @@ module SpinelAst
     case node
     when Prism::DefNode
       raise Unsupported, "def with receiver (#{loc(node)})" if node.receiver
-      def_json(node)
+      @in_nonmain_top = @nonmain_tops.include?(top_def_name(node))
+      begin
+        def_json(node)
+      ensure
+        @in_nonmain_top = false
+      end
     when Prism::ClassNode then class_node(node)
     when Prism::ModuleNode then module_node(node)
     when Prism::ConstantWriteNode
@@ -362,7 +405,104 @@ module SpinelAst
     end
   end
 
-  # クラスの本体の文（attr_reader と def だけ）
+  # --- レシーバなしの呼び出しの行き先（docs/decisions/2026-12-04-receiverless-calls.md） ---
+  #
+  # Ruby は、レシーバなしの呼び出し `f(...)` のメソッドを self のクラスから順に探す。トップレベルの def は Object の private
+  # メソッドなので、self のクラス（とその祖先のうち Object より手前のもの）が同じ名前のメソッドを持てばそちらが呼ばれ、
+  # トップレベルの def を実行する前なら Kernel のメソッドが呼ばれる。意味論はトップレベルのメソッドをただの関数として扱うので、
+  # 食い違う形は読まない。
+
+  # トップレベルの def の名前。Object・Kernel・main がすでに持つ名前（`puts`・`print`・`format`・`raise`・`loop`・`to_s`・
+  # `hash`・`is_a?` など）と、Ruby が値に暗黙に問い合わせる名前（TOP_RESERVED）は読まない。そういう名前のメソッドを定義すると、
+  # 定義の前の呼び出しが Kernel のメソッドになったり（CRuby は def を実行した時点で定義する）、main の `to_s` のように別のメソッドが
+  # 先に見つかったり、組み込みのクラスの値の挙動（`a, b = 5` の `to_ary` など）が変わったりする
+  def top_def_name(node)
+    name = node.name.to_s
+    raise Unsupported, "method name #{name} (#{loc(node)})" unless METHOD_NAME.match?(name)
+    if TOP_RESERVED.include?(name) || CoreMethods::OBJECT.include?(name)
+      raise Unsupported, "top-level method name #{name} (#{loc(node)})"
+    end
+    name
+  end
+
+  # クラス・モジュール・Struct の本体と、開いた組み込みのクラスの本体の def の名前。レシーバなしで書くと組み込みとして読む名前
+  # （`block_given?`・`proc { }`・`lambda { }`）は、定義しても本体の中の呼び出しがそちらにならないので、定義させない
+  # （attr_reader・attr_accessor の名前は class_member、Struct・Data のメンバーは struct_member_list が同じく断る）
+  def member_def_name(node, also: nil)
+    name = node.name.to_s
+    raise Unsupported, "method name #{name} (#{loc(node)})" unless METHOD_NAME.match?(name) || name == also
+    raise Unsupported, "method name #{name} (read as the builtin without a receiver) (#{loc(node)})" if SYNTAX_METHOD_NAMES.include?(name)
+    name
+  end
+
+  # ノードの下の、レシーバなしの呼び出しの名前
+  def fcall_names(nodes)
+    nodes.flat_map { |n| find_nodes(n) { |c| c.is_a?(Prism::CallNode) && c.receiver.nil? } }.map { |c| c.name.to_s }.uniq
+  end
+
+  # self が main でないところから（直接か、ほかのトップレベルのメソッドを通して）レシーバなしで呼ばれうるトップレベルのメソッド。
+  # self が main でないところは、クラス・モジュールの本体と、Struct.new・Data.define のブロックの中の def
+  # （ブロックと Proc の self は書いた場所の self なので、書いた場所で数える）
+  def nonmain_top_methods(stmts)
+    inner = stmts.flat_map do |n|
+      case n
+      when Prism::DefNode then []
+      when Prism::ClassNode, Prism::ModuleNode then [n]
+      else find_nodes(n) { |d| d.is_a?(Prism::DefNode) }
+      end
+    end
+    reach = fcall_names(inner) & @top_methods
+    loop do
+      more = (fcall_names(stmts.grep(Prism::DefNode).select { |d| reach.include?(d.name.to_s) }) & @top_methods) - reach
+      return reach if more.empty?
+      reach |= more
+    end
+  end
+
+  # このファイルで self になりうる組み込みのクラス・モジュール（CoreMethods::SELF_CLASSES のキー）: 開いた Integer・Float・String、
+  # Struct・Data のクラス（本体の def の中の self）、Enumerable・Comparable を include したクラス、モジュール自身（モジュールの関数と
+  # 本体の定数の式の self は Module のインスタンス）
+  def builtin_self_classes(stmts)
+    names = stmts.grep(Prism::ClassNode).filter_map { |c| c.constant_path.name.to_s rescue nil } & OPEN_CLASSES.keys
+    names << "Struct" if @struct_defs.values.any? { |call, _| struct_new_call?(call) }
+    names << "Data" if @struct_defs.values.any? { |call, _| data_define_call?(call) }
+    bodies = stmts.grep(Prism::ClassNode).map { |c| c.body.is_a?(Prism::StatementsNode) ? c.body.body : [] } +
+             @struct_defs.values.map { |_, body| body }
+    incs = bodies.flat_map { |b| body_includes(b) }
+    names << "Enumerable" if incs.include?("Enumerable")
+    names << "Comparable" if incs.include?("Comparable")
+    names << "Module" unless @module_defs.empty?
+    names
+  end
+
+  # self が main でないかもしれないところ（クラス・モジュールの本体の中と、そこから呼ばれうるトップレベルのメソッドの中）で、
+  # self のクラスが `name` という自前のメソッドを持ちうるなら、その持ち主（知らせる文面に使う）。持ち主になりうるのは、
+  # このファイルのクラス・モジュール・Struct のメンバーとモジュールの関数、このファイルで self になりうる組み込みのクラスのメソッド
+  # （どのクラスのオブジェクトが self になるかは追わない。広めに断る）
+  def nonmain_owner(name)
+    return nil unless @ctx || @in_nonmain_top
+    if @class_methods.include?(name) then "a class or a module in this file"
+    elsif @module_defs.keys.any? { |m| module_function_names(m).include?(name) } then "a module in this file"
+    else @self_classes.find { |k| CoreMethods::SELF_CLASSES.fetch(k).include?(name) }
+    end
+  end
+
+  # レシーバなしの呼び出し `name(...)` を、トップレベルのメソッド `name` の呼び出しとして読んでよいかを確かめる
+  def top_call_check(name, node)
+    owner = nonmain_owner(name) or return
+    raise Unsupported, "call of the top-level method #{name} where self may have its own #{name} (#{owner}) (#{loc(node)})"
+  end
+
+  # レシーバなしの呼び出し `name(...)` を、Kernel の組み込み（`puts`・`format`・`loop`・`proc` など。意味論では構文か内部の
+  # メソッド）として読んでよいかを確かめる。クラスの中でそのクラス（と祖先）のメンバーをレシーバなしで呼ぶ形は、これより前に
+  # `self.name(...)` として読んでいるので、ここで断るのは、ほかのクラス（self がそのインスタンスかもしれない子のクラスなど）が
+  # 同じ名前のメンバーを持つ場合
+  def kernel_call_check(name, node)
+    owner = nonmain_owner(name) or return
+    raise Unsupported, "call of the builtin #{name} where self may have its own #{name} (#{owner}) (#{loc(node)})"
+  end
+
+  # クラス・モジュールの本体の文の並び（何を書けるかは class_member・module_node などが決める）
   def class_body(node)
     case node.body
     when nil then []
@@ -397,7 +537,8 @@ module SpinelAst
     end
   end
 
-  # class C ... end（段階3。docs/decisions/2026-11-30-value-object.md）。継承・入れ子・再オープンは入れない
+  # class C ... end（段階3。docs/decisions/2026-11-30-value-object.md）。入れ子と、同じクラスを開き直す形は入れない
+  # （継承・例外クラス・組み込みのクラスを開く形は段階40、Struct は段階41、Data は段階42）
   def class_node(node)
     raise Unsupported, "class path #{node.constant_path.class} (#{loc(node)})" unless node.constant_path.is_a?(Prism::ConstantReadNode)
     name = node.constant_path.name.to_s
@@ -608,8 +749,7 @@ module SpinelAst
             next
           end
           raise Unsupported, "only def and constant assignments in a module body (#{loc(n)})" unless n.is_a?(Prism::DefNode)
-          mname = n.name.to_s
-          raise Unsupported, "method name #{mname} (#{loc(n)})" unless METHOD_NAME.match?(mname)
+          mname = member_def_name(n)
           raise Unsupported, "&block parameter in a module (#{loc(n)})" if n.parameters&.block
           raise Unsupported, "instance variable assignment in a module (#{loc(n)})" if ivar_write_inside?(n)
           if n.receiver
@@ -646,7 +786,7 @@ module SpinelAst
     [h] + consts
   end
 
-  # インスタンス変数を読み書きする式を含むか（段階43: モジュールの関数の本体）
+  # インスタンス変数を読み書きする式を含むか（段階40: 開いた組み込みのクラス、段階41: Struct の本体、段階43: モジュールの関数の本体）
   def ivar_inside?(node)
     return false if node.nil?
     return true if node.class.name.start_with?("Prism::InstanceVariable")
@@ -686,6 +826,7 @@ module SpinelAst
       raise Unsupported, "#{label} argument #{a.class} (only symbols) (#{loc(call)})" unless a.is_a?(Prism::SymbolNode)
       x = a.unescaped
       raise Unsupported, "#{kind} member :#{x} (#{loc(call)})" unless STRUCT_MEMBER.match?(x) && !reserved.include?(x)
+      raise Unsupported, "method name #{x} (read as the builtin without a receiver) (#{loc(call)})" if SYNTAX_METHOD_NAMES.include?(x)
       x
     end
     raise Unsupported, "#{label} with a repeated member (#{loc(call)})" unless names.uniq.size == names.size
@@ -730,8 +871,7 @@ module SpinelAst
       guard do
         raise Unsupported, "only def in a #{kind} body (#{loc(n)})" unless n.is_a?(Prism::DefNode)
         raise Unsupported, "def with receiver (#{loc(n)})" if n.receiver
-        mname = n.name.to_s
-        raise Unsupported, "method name #{mname} (#{loc(n)})" unless METHOD_NAME.match?(mname)
+        mname = member_def_name(n)
         if mname == "initialize" || GEN_NAMES.include?(mname) || xs.include?(mname) || xs.include?(mname.chomp("="))
           raise Unsupported, "redefining #{mname} in a #{kind} (#{loc(n)})"
         end
@@ -781,8 +921,7 @@ module SpinelAst
       guard do
         raise Unsupported, "only def in a reopened #{name} (#{loc(n)})" unless n.is_a?(Prism::DefNode)
         raise Unsupported, "def with receiver (#{loc(n)})" if n.receiver
-        mname = n.name.to_s
-        raise Unsupported, "method name #{mname} (#{loc(n)})" unless METHOD_NAME.match?(mname)
+        mname = member_def_name(n)
         if OPEN_CLASSES[name].include?(mname)
           raise Unsupported, "redefining the builtin method #{name}##{mname} (#{loc(n)})"
         end
@@ -799,17 +938,14 @@ module SpinelAst
     { t: "class", name:, members: }
   end
 
-  def ivar_inside?(node)
-    return false if node.nil?
-    return true if node.class.name.include?("InstanceVariable")
-    node.compact_child_nodes.any? { |c| ivar_inside?(c) }
-  end
-
   def class_member(n, names, parent = nil)
     case n
     when Prism::CallNode
       raise Unsupported, "class body call #{n.name} (#{loc(n)})" unless ATTRS.include?(n.name) && n.receiver.nil? && n.block.nil?
       reader_names(n).flat_map do |x|
+        if n.name != :attr_writer && SYNTAX_METHOD_NAMES.include?(x)
+          raise Unsupported, "method name #{x} (read as the builtin without a receiver) (#{loc(n)})"
+        end
         case n.name
         when :attr_reader then [{ t: "reader", name: x }]
         when :attr_writer then [{ t: "writer", name: x }]
@@ -818,9 +954,8 @@ module SpinelAst
       end
     when Prism::DefNode
       raise Unsupported, "def with receiver (#{loc(n)})" if n.receiver
-      mname = n.name.to_s
       # 段階43: `def <=>(other)`（Comparable が呼ぶ）
-      raise Unsupported, "method name #{mname} (#{loc(n)})" unless METHOD_NAME.match?(mname) || mname == "<=>"
+      mname = member_def_name(n, also: "<=>")
       @ctx = { members: names, init: mname == "initialize", parent:, mname:, node: n }
       begin
         def_json(n)
@@ -882,16 +1017,18 @@ module SpinelAst
     end
   end
 
-  # 段階51（docs/decisions/2026-12-03-enumerator-next.md）: レシーバなしのブロックつきの `loop`（同じ名前のメソッドを定義していないとき）
+  # 段階51（docs/decisions/2026-12-03-enumerator-next.md）: レシーバなしのブロックつきの `loop`。クラスのメンバーかモジュールの関数に
+  # 同じ名前のメソッドがあれば、Ruby と同じくそちらを呼ぶ（トップレベルには `loop` を定義できない。top_def_name）
   def loop_call?(node)
     node.name == :loop && node.receiver.nil? && node.block.is_a?(Prism::BlockNode) && node.arguments.nil? &&
-      !@top_methods.include?("loop") && !(@ctx && @ctx[:members].include?("loop"))
+      !(@ctx && (@ctx[:members].include?("loop") || @ctx[:sfuncs]&.include?("loop")))
   end
 
   # `loop { ... }` を意味論の内部のトップレベルのメソッド `%loop`（値を使わない位置）・`%loop_v`（値を使う位置）にブロックを
   # 渡す呼び出しに読む。ブロックなので、ブロックの中で初めて代入した変数は回るたびに新しくなる（while と違う）。
   # 値を使う位置の `%loop_v` は、StopIteration で終わるとその result を返す（段階56。docs/decisions/2026-12-03-stop-iteration-result.md）
   def loop_call(node, discard: false)
+    kernel_call_check("loop", node)
     b = block(node.block, discard: true)
     { t: "call_block", name: discard ? "%loop" : "%loop_v", args: [], params: b[:params], locals: b[:locals], body: b[:body] }
   end
@@ -974,6 +1111,7 @@ module SpinelAst
 
   # `raise`（段階39）: `raise "m"`・`raise e`（式の値）、`raise C`・`raise C, m`・`raise C.new`・`raise C.new(m)`（組み込みの例外クラス）
   def raise_node(node)
+    kernel_call_check("raise", node)
     raw = node.arguments&.arguments || []
     raise Unsupported, "raise without arguments (#{loc(node)})" if raw.empty?
     raw.each do |a|
@@ -1262,7 +1400,6 @@ module SpinelAst
     end
   end
 
-  # 意味論が扱う文字列は ASCII（0〜127）だけ。エスケープを展開した後のバイト列で確かめる
   # Float のリテラル（段階6）。ソースの10進表記を仮数 m と指数 e（値は m × 10^e）にそのまま写す。
   # 倍精度への丸めは意味論（floatLit）が行う。負のリテラル `-1.5` は単項マイナスにする
   FLOAT_LIT = /\A([+-]?)(\d+)(?:\.(\d+))?(?:[eE]([+-]?\d+))?\z/
@@ -1284,6 +1421,7 @@ module SpinelAst
     m[1] == "-" ? { t: "neg", arg: lit } : lit
   end
 
+  # 意味論が扱う文字列は ASCII（0〜127）だけ。エスケープを展開した後のバイト列で確かめる
   def string_value(node)
     bytes = node.unescaped.b
     raise Unsupported, "non-ASCII string (#{loc(node)})" unless bytes.each_byte.all? { |b| b < 128 }
@@ -1474,6 +1612,7 @@ module SpinelAst
       # Proc を作る（段階8）
       if node.receiver.nil? && PROC_KERNEL.include?(name)
         raise Unsupported, "#{name} with arguments (#{loc(node)})" if node.arguments
+        kernel_call_check(name, node)
         return proc_lit(node.block, name == "lambda")
       end
       if node.receiver.is_a?(Prism::ConstantReadNode) && node.receiver.name == :Proc && name == "new"
@@ -1496,6 +1635,7 @@ module SpinelAst
         { t: "self" }
       elsif @top_methods.include?(name)
         # トップレベルのメソッドにブロックを渡す（段階7）
+        top_call_check(name, node)
         b = block(node.block)
         return { t: "call_block", name:, args: call_args(node), params: b[:params], locals: b[:locals], body: b[:body] }
       else
@@ -1570,6 +1710,7 @@ module SpinelAst
     elsif @ctx && @ctx[:members].include?(name)
       { t: "send_proc", recv: { t: "self" }, name:, args:, block: pe }
     elsif @top_methods.include?(name)
+      top_call_check(name, node)
       { t: "call_proc", name:, args:, block: pe }
     else
       raise Unsupported, "& on #{name} without a receiver (#{loc(node)})"
@@ -1588,7 +1729,7 @@ module SpinelAst
     return block_call(node) if node.block
     raise Unsupported, "#{node.name} (#{loc(node)})" if NO_BLOCK_KERNEL.include?(node.name.to_s) && node.receiver.nil?
     # 段階39: raise と is_a?・kind_of?（引数にクラスの名前を書くので、ふつうの引数としては読まない）
-    if node.receiver.nil? && node.name == :raise && !@top_methods.include?("raise") && !(@ctx && @ctx[:members].include?("raise"))
+    if node.receiver.nil? && node.name == :raise && !(@ctx && @ctx[:members].include?("raise"))
       return raise_node(node)
     end
     if node.receiver && %i[is_a? kind_of?].include?(node.name) && !@class_methods.include?(node.name.to_s)
@@ -1611,10 +1752,12 @@ module SpinelAst
       # Proc の本体では CRuby と Spinel で値が違う。`&blk` を受け取るメソッドでは意味論の印がない（段階8）
       raise Unsupported, "block_given? inside a proc (#{loc(node)})" if @in_proc
       raise Unsupported, "block_given? in a method with a &block parameter (#{loc(node)})" if @in_blk_method
+      kernel_call_check(name, node)
       return { t: "block_given" }
     end
 
     if node.receiver.nil?
+      kernel_call_check(name, node) if %w[puts p].include?(name)
       return { t: "puts", args: args } if name == "puts"
       # `p(a, ...)`（段階29）: inspect を1行ずつ出し、引数なしは nil、1つはその値、2つ以上は配列を返す
       return { t: "p", args: args } if name == "p"
@@ -1626,31 +1769,32 @@ module SpinelAst
       if @ctx && @ctx[:builtin] && SENDS.include?(name) && !@top_methods.include?(name)
         return { t: "send", recv: { t: "self" }, name: name, args: args }
       end
-      # ファイルの中で定義していないメソッドをレシーバなしで呼ぶ形は読まない（段階33）。意味論はこれを NoMethodError にするが、
-      # CRuby では Kernel のメソッド（format・rand・print など）が動き、引数も括弧もない `foo` は NameError になり、
-      # Spinel はコンパイルを断る。どれも意味論と食い違うので、BalasRuby では呼ぶメソッドをファイルの中で定義する
-      # `print`・`format`・`sprintf`・`printf`（段階49。docs/decisions/2026-12-03-format-print.md）。同じ名前のメソッドを
-      # ファイルの中で定義していれば、Ruby と同じくそちらを呼ぶ（トップレベルの def は Object の private メソッドで、Kernel より先に見つかる）
-      unless @top_methods.include?(name)
-        case name
-        when "print"
-          # 引数なしの print は $_ を出す。BalasRuby では読まない
-          raise Unsupported, "print without arguments (#{loc(node)})" if args.empty?
-          return { t: "print", args: args }
-        when "format", "sprintf"
-          raise Unsupported, "#{name} without arguments (#{loc(node)})" if args.empty?
-          # format(fmt, a, ...) は fmt.%format(a, ...)。評価の順（fmt、a、...）は同じ
-          return { t: "send", recv: args[0], name: "%format", args: args[1..] }
-        when "printf"
-          raise Unsupported, "printf without arguments (#{loc(node)})" if args.empty?
-          # printf(fmt, a, ...) は print(format(fmt, a, ...))（printf の値も nil）
-          return { t: "print", args: [{ t: "send", recv: args[0], name: "%format", args: args[1..] }] }
-        end
+      # `print`・`format`・`sprintf`・`printf`（段階49。docs/decisions/2026-12-03-format-print.md）。クラスのメンバーかモジュールの
+      # 関数に同じ名前のメソッドがあれば、上でそちらの呼び出しとして読んでいる（トップレベルにはこの名前を定義できない。top_def_name）
+      kernel_call_check(name, node) if %w[print format sprintf printf].include?(name)
+      case name
+      when "print"
+        # 引数なしの print は $_ を出す。BalasRuby では読まない
+        raise Unsupported, "print without arguments (#{loc(node)})" if args.empty?
+        return { t: "print", args: args }
+      when "format", "sprintf"
+        raise Unsupported, "#{name} without arguments (#{loc(node)})" if args.empty?
+        # format(fmt, a, ...) は fmt.%format(a, ...)。評価の順（fmt、a、...）は同じ
+        return { t: "send", recv: args[0], name: "%format", args: args[1..] }
+      when "printf"
+        raise Unsupported, "printf without arguments (#{loc(node)})" if args.empty?
+        # printf(fmt, a, ...) は print(format(fmt, a, ...))（printf の値も nil）
+        return { t: "print", args: [{ t: "send", recv: args[0], name: "%format", args: args[1..] }] }
       end
+      # ファイルの中で定義していないメソッドをレシーバなしで呼ぶ形は読まない（段階33）。意味論はこれを NoMethodError にするが、
+      # CRuby では Kernel のメソッド（rand など）が動き、引数も括弧もない `foo` は NameError になり、
+      # Spinel はコンパイルを断る。どれも意味論と食い違うので、BalasRuby では呼ぶメソッドをファイルの中で定義する
       unless @top_methods.include?(name)
         kind = Object.private_method_defined?(name) || Object.method_defined?(name) ? "Kernel method" : "undefined method"
         raise Unsupported, "#{kind} #{name} without a receiver (#{loc(node)})"
       end
+      # トップレベルのメソッドの呼び出し。self のクラスが同じ名前のメソッドを持つかもしれないところでは読まない
+      top_call_check(name, node)
       return { t: "call", name: name, args: args }
     end
 

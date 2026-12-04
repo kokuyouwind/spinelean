@@ -41,6 +41,12 @@ balas: tests/balas/many_problems.rb は BalasRuby の外です（6 か所）
   複合代入（`+=` など、`||=`）、`if` / `unless` / `elsif` / 三項演算子 / 修飾子の `if`・`unless`、`case/when`（値と範囲）、
   `while` / `until` / `begin ... end while`、`&&` / `||` / `!`、式展開 `"#{x}"`
 - **メソッド**: トップレベルの `def`（必須の引数、後ろに既定値つきの引数 `def f(a, b = a + 1)`（段階39）と `&blk`）、再帰、`return`、`yield` / `block_given?`
+  - トップレベルの `def` の名前には、どのオブジェクトもすでに持っている名前（`puts`・`print`・`format`・`to_s`・`hash`・`select` など）と、
+    Ruby が値に暗黙に問い合わせる名前（`to_ary`・`to_str`・`each`・`size`・`call` など）を使えない（2026-12-04。トップレベルの `def` は
+    Object のメソッドになるので、同じ名前の組み込みの挙動と入れ替わる）。`check` が別の名前（`my_size` など）を案内する
+  - クラス・モジュール・Struct の本体からトップレベルのメソッドや組み込みの `format`・`loop` などをレシーバなしで呼ぶ形は、
+    self のクラスが同じ名前のメソッドを持ちうるとき（Struct の本体の `sum`、モジュールの関数の中の `name` など）は読めない。
+    `check` がどちらの名前を変えればよいかを案内する（docs/decisions/2026-12-04-receiverless-calls.md）
 - **例外**（段階39）: `raise "m"`・`raise C`・`raise C, m`・`raise C.new(m)`・`raise e`（C は組み込みの例外クラス）、
   `begin ... rescue C1, C2 => e ... rescue => e ... ensure ... end`、メソッドとブロックの本体に書く `rescue`・`ensure`、`x rescue y`、
   `e.message`。クラスの判定 `x.is_a?(C)`・`x.kind_of?(C)`（組み込みのクラス・モジュールと、ファイルで定義したクラス）
