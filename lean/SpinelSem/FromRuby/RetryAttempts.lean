@@ -36,10 +36,7 @@ namespace SpinelSem.FromRuby.RetryAttempts.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
+set_option linter.unusedVariables false in
 /-- `def flaky(k, n)` を翻訳した Lean のコード（引数はローカル変数 `k`, `n`）。 -/
 def «flaky» (call : Callee) : RubyM Value := do
   let _ ← if (← binop .lt (← var "k") (← var "n")).truthy then (do
@@ -51,8 +48,7 @@ def «flaky» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «flaky_eq» (call : Callee) : denote call RetryAttempts.«flaky».body = «flaky» call := by
-  simp only [RetryAttempts.«flaky», «flaky», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [RetryAttempts.«flaky», «flaky», denote_unfold] <;> rfl
 
 /-- `def attempts(n, limit)` を翻訳した Lean のコード（引数はローカル変数 `n`, `limit`）。 -/
 def «attempts» (call : Callee) : RubyM Value := do
@@ -74,7 +70,6 @@ def «attempts» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «attempts_eq» (call : Callee) : denote call RetryAttempts.«attempts».body = «attempts» call := by
-  simp only [RetryAttempts.«attempts», «attempts», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [RetryAttempts.«attempts», «attempts», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.RetryAttempts.Code

@@ -31,7 +31,6 @@ theorem program_output (m : IntMode) :
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
-set_option linter.unusedSimpArgs false
 
 /-!
 ### 段階68: `take_while`・`drop_while`
@@ -90,7 +89,7 @@ theorem over_prefix_call (k b : Nat) (ns : List Int) (t : Int) (c : Ctx) (st : S
     rw [DropWhile.Code.«over_prefix_eq»]
     simp only [DropWhile.Code.«over_prefix», RubyM.bind_run, var_run, bindO_ok]
     have hfb : enumFallback "Array" "take_while" true = true := by decide
-    simp [sendBlock, blockDispatchO, hfb, Env.lookup, List.lookup]
+    simp [sendBlock, blockDispatchO, hfb, Env.lookup]
     simp only [blockM]
     rw [callBlockO_ok (inv := fun s => table dwMs (k + 2) (blockName (methodKey "Array" "take_while")) [.ref "Array" b] c' s)
       (st := S) hcall rfl, List.takeWhile_map, gtv_comp]
@@ -120,7 +119,7 @@ theorem after_over_call (k b : Nat) (ns : List Int) (t : Int) (c : Ctx) (st : St
     rw [DropWhile.Code.«after_over_eq»]
     simp only [DropWhile.Code.«after_over», RubyM.bind_run, var_run, bindO_ok]
     have hfb : enumFallback "Array" "drop_while" true = true := by decide
-    simp [sendBlock, blockDispatchO, hfb, Env.lookup, List.lookup]
+    simp [sendBlock, blockDispatchO, hfb, Env.lookup]
     simp only [blockM]
     rw [callBlockO_ok (inv := fun s => table dwMs (k + 2) (blockName (methodKey "Array" "drop_while")) [.ref "Array" b] c' s)
       (st := S) hcall rfl, List.dropWhile_map, gtv_comp]
@@ -189,7 +188,7 @@ theorem from_non_positive_call (k pa : Nat) (xs : List Int) (c : Ctx) (st : St)
 theorem leProc_okD (pa0 k' : Nat) (c' : Ctx) (s : St) (m n : Int) :
     denote (table dwMs k') (.binop .le (.var "b") (.var "a")) c' { s with env := procArgsEnv pa0 m n s.heap } =
       (.ok (.bool (leVal (.int m) (.int n))), { s with env := procArgsEnv pa0 m n s.heap }) := by
-  simp [leVal, denote, rubym, bindParams, yieldArgs, var_run, Env.lookup_set_self, Env.lookup_set_of_ne, binopM_int,
+  simp [leVal, denote, rubym, bindParams, yieldArgs, var_run, Env.lookup_set_self, Env.lookup_set_of_ne, 
     binop, binopO, liftE, evalBinOp_le]
 
 /-- `xs.slice_when { |a, b| b <= a }` の Enumerator を作る（`EnumrPartition.pm_slice_enumr` を表 `dwMs` で）。 -/
@@ -224,7 +223,7 @@ theorem dw_slice_enumr (k pa0 : Nat) (xs : List Int) (c : Ctx) (st : St) (E : En
     obtain ⟨m, -, rfl⟩ := List.mem_map.1 hai
     obtain ⟨n, -, rfl⟩ := List.mem_map.1 hxi
     have hH : (smHeap pbody st.heap pa0 fs)[L]? = some (smProc pbody pa0) := by
-      simp [smHeap, L, List.getElem?_append_right]
+      simp [smHeap, L]
     have hh := hu.getElem? (by simp [smHeap, L]) hH
     have := table_proc_call (k := k') (c := c') h1 h2 h3 hh (leProc_okD pa0 k' c' s m n) rfl
     simpa using this

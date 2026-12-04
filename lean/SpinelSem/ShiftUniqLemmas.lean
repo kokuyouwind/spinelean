@@ -16,7 +16,6 @@ docs/decisions/2026-12-03-shift-uniq-block.md。
 
 namespace SpinelSem
 
-set_option linter.unusedSimpArgs false
 
 /-! ## キーではじめて出た要素だけを残す列 -/
 
@@ -161,8 +160,8 @@ theorem arr_uniq_blk_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx}
   rw [table_succ]
   simp only [blockName, methodKey, Methods.find?] at h1 h2 h3 ⊢
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_arrUniq, invokeBuiltinO, invokeBlockO, Methods.find?]
-  simp [aryUniqM, enumUniqE, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
-    defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, enumPushE]
+  simp [aryUniqM, enumUniqE, enumMethod, withHomeO, catchRetO, enumFoldE, enumEachE,
+    Expr.hasProcRet, Expr.hasProcRetList, enumPushE]
   generalize hB : Expr.ite _ _ _ = B
   have key : ∃ t a S, denote (table ms k) B c { env := [(blockMarker, Value.bool true), (selfKey, Value.ref "Array" b)], out := st.out, heap := st.heap, frames := st.frames } =
       (.ok (.ref "Array" a), S) ∧ S.out = st.out ∧ S.heap = st.heap ++ t ∧ S.frames = st.frames ∧
@@ -177,7 +176,7 @@ theorem arr_uniq_blk_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx}
       have hs' : xs.length ≤ 1 := by omega
       simp [hs, allocO, uniqByL_short q hs']
     · simp only [hs, ite_false]
-      simp [hashLit, hashLitO, hashPairs, arrLit, allocO, enumS, enumR, Env.lookup, List.lookup, hashKeyOk]
+      simp [hashLit, hashLitO, hashPairs, arrLit, allocO, enumS, enumR, List.lookup, hashKeyOk]
       rw [sendBlock_array]
       generalize hBK : (fun ws s => (blockM [enumX] [enumX, enumY, cmpVar] _).run ws c s) = BK
       let L := st.heap.length
@@ -201,9 +200,9 @@ theorem arr_uniq_blk_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx}
           rw [lookup_set_ne _ _ (by decide), lookup_set_ne _ _ (by decide)]; exact hr
         have hhg : hashGet s.heap L = some (((U i).map q).map (fun y => (y, .bool true)), .nil, 0) := by
           rw [hsh]; simp [hashGet, L]
-        simp [Block.run, blockM, blockO, bindParams, rubym, enumX, enumY, cmpVar, enumR, denoteArgs_cons, denoteArgs_nil, denote,
-          Env.lookup_set_self, var, blockGivenM_run, hm1, env_lookup_eq, lookup_set_self, yieldM, yieldO, hc, hq',
-          dispatch, dispatchO, enumFallback, builtinEnumPlainNames, hashSendO, hhg, hk, lookup_map_pair, hS2, hr2]
+        simp [Block.run, blockM, blockO, bindParams, rubym, enumX, enumY, cmpVar, denoteArgs_cons, denoteArgs_nil, denote,
+          var, blockGivenM_run, hm1, env_lookup_eq, lookup_set_self, yieldM, yieldO, hc, hq',
+          dispatch, dispatchO, enumFallback, builtinEnumPlainNames, hashSendO, hhg, hk, hS2, hr2]
         have hx2 : List.lookup "%x" ((s.env.set "%x" xs[i]).set "%y" (q xs[i])) = some xs[i] := by
           rw [lookup_set_ne _ _ (by decide), lookup_set_self]
         have hU : U (i + 1) = if q xs[i] ∈ (U i).map q then U i else U i ++ [xs[i]] := by
@@ -228,7 +227,7 @@ theorem arr_uniq_blk_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx}
           simp only [hx2, hins, St.setHeap, hsh, Option.getD_some]
           simp only [L]
           simp only [heap_set_pair1]
-          simp [arraySendO, St.setHeap, heap_set_pair2, handleO, excO]
+          simp [arraySendO, St.setHeap, handleO, excO]
           refine ⟨_, _, ⟨rfl, rfl⟩, ?_, hso, hsf, ?_, ?_, ?_, ?_, ?_, ?_⟩
           · rw [hU]; simp [hmem]
           all_goals simp only [restoreVars, hx, hy, hc']
@@ -268,8 +267,8 @@ theorem arr_delete_blk_int_call {ms : Methods} {k b : Nat} {ns : List Int} {n : 
     (st := { env := [(blockMarker, Value.bool true), (selfKey, Value.ref "Array" b), (cmpA, Value.int n)], out := st.out, heap := st.heap, frames := st.frames }) rfl ha n
   have hdel := arr_delete_int_run (mode := c.mode)
     (st := { env := [(blockMarker, Value.bool true), (selfKey, Value.ref "Array" b), (cmpA, Value.int n)], out := st.out, heap := st.heap, frames := st.frames }) rfl ha n
-  simp [aryDeleteBlkM, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO,
-    defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, rubym, denote, selfVal, evalSelf, liftE, Env.set, List.lookup, Env.lookup,
+  simp [aryDeleteBlkM, enumMethod, withHomeO, catchRetO,
+    Expr.hasProcRet, Expr.hasProcRetList, rubym, denote, selfVal, evalSelf, liftE, List.lookup, Env.lookup,
     selfKey, cmpA, blockMarker, denoteArgs_nil, denoteArgs_cons, dispatch, dispatchO, enumFallback, builtinEnumPlainNames, var]
   simp [selfKey, cmpA, blockMarker] at hinc hdel
   rw [hinc]

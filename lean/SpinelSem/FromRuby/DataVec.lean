@@ -53,18 +53,13 @@ namespace SpinelSem.FromRuby.DataVec.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
 /-- `module Taxicab` の `def norm1()` を翻訳した Lean のコード。 -/
 def Taxicab.«norm1» (call : Callee) : RubyM Value := do
   binop .add (← dispatch call (← dispatch call (← selfVal) "x" []) "abs" []) (← dispatch call (← dispatch call (← selfVal) "y" []) "abs" [])
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem Taxicab.«norm1_eq» (call : Callee) : denote call DataVec.Taxicab.«norm1».body = Taxicab.«norm1» call := by
-  simp only [DataVec.Taxicab.«norm1», Taxicab.«norm1», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [DataVec.Taxicab.«norm1», Taxicab.«norm1», denote_unfold] <;> rfl
 
 /-- `class Vec2` の `def add(o)` を翻訳した Lean のコード。 -/
 def Vec2.«add» (call : Callee) : RubyM Value := do
@@ -72,7 +67,6 @@ def Vec2.«add» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem Vec2.«add_eq» (call : Callee) : denote call DataVec.Vec2.«add».body = Vec2.«add» call := by
-  simp only [DataVec.Vec2.«add», Vec2.«add», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [DataVec.Vec2.«add», Vec2.«add», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.DataVec.Code

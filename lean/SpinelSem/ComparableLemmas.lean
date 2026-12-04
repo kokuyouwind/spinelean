@@ -13,7 +13,6 @@ docs/decisions/2026-12-02-module-comparable.md。`include Comparable` を書い�
 
 namespace SpinelSem
 
-set_option linter.unusedSimpArgs false
 
 variable {c : Ctx} {st : St}
 
@@ -60,7 +59,7 @@ theorem clamp_call {ms : Methods} {k : Nat} {C : String} {a b d : Nat} {r1 r2 r3
   have hp : (cmpClampMethod C).body.hasProcRet = false := by
     simp [cmpClampMethod, cmpChkE, clampHiE, cmpIntE, cmpClassE, cmpReprE, outOfModelE, Expr.hasProcRet, Expr.hasProcRetList]
   rw [table_succ]
-  simp only [invokeO, hf, hp, withHomeO, catchRetO, ite_true, ite_false, Bool.false_eq_true]
+  simp only [invokeO, hf, hp, withHomeO, catchRetO]
   simp [rubym, denote, hi, hn, hdisp, h1, h2, h3, evalBinOp_lt, evalBinOp_eq, evalBinOp_gt, selfVal, evalSelf, liftE,
     List.lookup, Env.lookup, denoteArgs_cons, denoteArgs_nil, cmpClampMethod, cmpChkE, clampHiE, cmpIntE, isAM_run, andM_run,
     notM_run, Env.set, cmpA, cmpB, cmpVar, selfKey, raiseCM_str]
@@ -86,12 +85,12 @@ theorem between_call {ms : Methods} {k : Nat} {C : String} {a b d : Nat} {r2 r3 
       dispatch (table ms k) (.ref C x) "<=>" vs c st' = table ms k (methodKey C "<=>") (.ref C x :: vs) c st' :=
     fun x vs st' => dispatch_ref _ x hA hP (by simp) vs hH
   have hp : (cmpBetweenMethod C).body.hasProcRet = false := by
-    simp [cmpBetweenMethod, cmpChkE, clampHiE, cmpIntE, cmpClassE, cmpReprE, outOfModelE, Expr.hasProcRet, Expr.hasProcRetList]
+    simp [cmpBetweenMethod, cmpChkE, cmpIntE, cmpClassE, cmpReprE, outOfModelE, Expr.hasProcRet, Expr.hasProcRetList]
   rw [table_succ]
-  simp only [invokeO, hf, hp, withHomeO, catchRetO, ite_true, ite_false, Bool.false_eq_true]
-  simp [rubym, denote, hi, hn, hdisp, h1, h2, h3, evalBinOp_lt, evalBinOp_eq, evalBinOp_gt, selfVal, evalSelf, liftE,
-    List.lookup, Env.lookup, denoteArgs_cons, denoteArgs_nil, cmpBetweenMethod, cmpChkE, clampHiE, cmpIntE, isAM_run, andM_run,
-    notM_run, Env.set, cmpA, cmpB, cmpVar, selfKey, raiseCM_str]
+  simp only [invokeO, hf, hp, withHomeO, catchRetO]
+  simp [rubym, denote, hi, hdisp, h2, h3, evalBinOp_lt, evalBinOp_gt, selfVal, evalSelf, liftE,
+    List.lookup, Env.lookup, denoteArgs_cons, denoteArgs_nil, cmpBetweenMethod, cmpChkE, cmpIntE, isAM_run, 
+    notM_run, Env.set, cmpA, cmpB, cmpVar, selfKey]
   by_cases q2 : r2 < 0 <;> by_cases q3 : 0 < r3 <;> simp [q2, q3] <;> omega
 
 end SpinelSem

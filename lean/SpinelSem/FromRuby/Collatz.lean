@@ -27,10 +27,7 @@ namespace SpinelSem.FromRuby.Collatz.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
+set_option linter.unusedVariables false in
 /-- `def collatz_steps(n)` を翻訳した Lean のコード（引数はローカル変数 `n`）。 -/
 def «collatz_steps» (call : Callee) : RubyM Value := do
   let _ ← assign "steps" (← lit 0)
@@ -46,7 +43,6 @@ def «collatz_steps» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «collatz_steps_eq» (call : Callee) : denote call Collatz.«collatz_steps».body = «collatz_steps» call := by
-  simp only [Collatz.«collatz_steps», «collatz_steps», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [Collatz.«collatz_steps», «collatz_steps», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.Collatz.Code

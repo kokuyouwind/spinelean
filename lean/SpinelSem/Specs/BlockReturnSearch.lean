@@ -30,7 +30,6 @@ theorem program_output (m : IntMode) :
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
-set_option linter.unusedSimpArgs false
 open SpinelSem SpinelSem.FromRuby
 
 /-!
@@ -116,7 +115,7 @@ theorem each_below_run (k n j : Nat) (c : Ctx) (y : Blk) (st : St) (hj : j ≤ n
         · left
           obtain ⟨v, s', hys, hse', hJ'⟩ := hstep i hij s hJi
           refine ⟨.int ((i : Int) + 1), { s' with env := ebEnv n (i + 1) }, ?_, ⟨i + 1, hij, rfl, hJ _ _ _ hJ'⟩, ?_⟩
-          · simp only [RubyM.bind_run, var_run, hli, bindO_ok, yieldM_run hcb hm', hys, lit_run hc1, binop_int, binop_str, binop_float, binop_bool, binop_nil, binop_ref_nil, binop_r_nil, binop_r_int,
+          · simp only [RubyM.bind_run, var_run, hli, bindO_ok, yieldM_run hcb hm', hys, lit_run hc1, binop_r_int,
               hse', evalBinOp_add (hfit i hlt), liftE_ok, assign_run]
             simp [hse, ebEnv, Env.set, blockMarker]
           · simp [μ, hse, ebEnv, Env.lookup_cons]; omega
@@ -207,7 +206,7 @@ theorem index_of_spec (k b : Nat) (xs : List Int) (t : Int) (c : Ctx) (st : St) 
     have hb := ioBody_run (k + 1) b xs t c s i hi (hsh ▸ ha) st.frames
     rw [ite_eq_right hne] at hb
     refine ⟨.nil, _, yieldBlkO_ok hsf (.inl hb), rfl, ⟨hsh, hso, ?_⟩⟩
-    simp [E0, ioEnv, restoreVars, Env.set, List.lookup]
+    simp [E0, ioEnv, restoreVars, List.lookup]
   case stop =>
     rintro hjl s ⟨hsh, hso, hsf⟩
     have hb := ioBody_run (k + 1) b xs t c s j hjl (hsh ▸ ha) st.frames
@@ -307,7 +306,7 @@ theorem bounded_call (k : Nat) (c : Ctx) (st : St) (x cap : Int) (hfit : x ≤ c
   let st2 : St := { st with env := [("cap", .ref "%cell" h), ("x", .int x)], heap := H }
   have hcell : H[h]? = some (.cell (.int cap)) := by simp [H, h, bHeap]
   have hproc : H[h + 1]? = some (.proc false ["y"] bBody [("cap", .ref "%cell" h)]) := by
-    simp [H, h, bHeap, List.getElem?_append_right]
+    simp [H, h, bHeap]
   -- `apply_plus1` の本体の中の状態
   let st3 : St := { st2 with env := [("b", pv), ("n", .int x)] }
   have hpc : ∀ s : St, s.heap = H →
@@ -341,7 +340,7 @@ theorem bounded_call (k : Nat) (c : Ctx) (st : St) (x cap : Int) (hfit : x ≤ c
         from dispatch_proc _ _ _, hpcs]
       by_cases hx : cap < x
       · simp [hx]
-      · simp [hx, lit_run hc1, binop_int, binop_str, binop_float, binop_bool, binop_nil, binop_ref_nil, binop_r_nil, binop_r_int, evalBinOp_add (hfit (by omega)), liftE_ok]
+      · simp [hx, lit_run hc1, binop_r_int, evalBinOp_add (hfit (by omega)), liftE_ok]
     by_cases hx : cap < x
     · rw [ite_eq_left hx] at hb ⊢
       exact table_procArg_call_error br_pa_find br_pa_bt br_pa_pt rfl rfl rfl rfl hb

@@ -35,10 +35,6 @@ namespace SpinelSem.FromRuby.Palindrome.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
 /-- `def reverse(s)` を翻訳した Lean のコード（引数はローカル変数 `s`）。 -/
 def «reverse» (call : Callee) : RubyM Value := do
   let _ ← assign "r" (← strLit "")
@@ -51,8 +47,7 @@ def «reverse» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «reverse_eq» (call : Callee) : denote call Palindrome.«reverse».body = «reverse» call := by
-  simp only [Palindrome.«reverse», «reverse», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [Palindrome.«reverse», «reverse», denote_unfold] <;> rfl
 
 /-- `def palindrome?(s)` を翻訳した Lean のコード（引数はローカル変数 `s`）。 -/
 def «palindrome?» (call : Callee) : RubyM Value := do
@@ -60,7 +55,6 @@ def «palindrome?» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «palindrome?_eq» (call : Callee) : denote call Palindrome.«palindrome?».body = «palindrome?» call := by
-  simp only [Palindrome.«palindrome?», «palindrome?», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [Palindrome.«palindrome?», «palindrome?», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.Palindrome.Code

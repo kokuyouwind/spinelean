@@ -30,7 +30,6 @@ theorem program_output (m : IntMode) :
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
-set_option linter.unusedSimpArgs false
 
 open SpinelSem.Specs.ArrFindAny (gtv)
 open SpinelSem.Specs.RangeHashFind (kv_gt_block)
@@ -75,9 +74,9 @@ theorem ltv_comp (t lo : Int) :
   funext i; simp [ltv, Value.truthy]
   by_cases h : lo + (i : Int) < t
   · have : i < (t - lo).toNat := by omega
-    simp [h, this]; omega
+    simp [h]; omega
   · have : ¬ i < (t - lo).toNat := by omega
-    simp [h, this]; omega
+    simp [h]; omega
 
 theorem range_takeWhile_lt (n m : Nat) : (List.range n).takeWhile (fun i => decide (i < m)) = List.range (min n m) := by
   rw [take_takeWhile_of_all (i := min n m) (by simp; omega)]
@@ -124,7 +123,7 @@ theorem below_prefix_r_call (k : Nat) (lo hi t : Int) (c : Ctx) (st : St) (hfuel
       { st with env := ["lo", "hi", "t"].zip [Value.int lo, Value.int hi, Value.int t] } =
       (.ok (.ref "Array" st.heap.length), { S with heap := st.heap ++ [.arr (rangeVals lo (min hi (t - 1)) false)] }) := by
     rw [RangeHashWhile.Code.«below_prefix_r_eq»]
-    simp only [RangeHashWhile.Code.«below_prefix_r», RubyM.bind_run, var_run, bindO_ok, rangeM_run]
+    simp only [RangeHashWhile.Code.«below_prefix_r», RubyM.bind_run, var_run, bindO_ok]
     have hfb : enumFallback "Range" "take_while" true = true := by decide
     simp [sendBlock, blockDispatchO, hfb, Env.lookup, List.lookup, rangeM_run]
     simp only [blockM]
@@ -149,7 +148,7 @@ theorem from_r_call (k : Nat) (lo hi t : Int) (c : Ctx) (st : St) (hfuel : range
       { st with env := ["lo", "hi", "t"].zip [Value.int lo, Value.int hi, Value.int t] } =
       (.ok (.ref "Array" st.heap.length), { S with heap := st.heap ++ [.arr (rangeVals (max lo t) hi false)] }) := by
     rw [RangeHashWhile.Code.«from_r_eq»]
-    simp only [RangeHashWhile.Code.«from_r», RubyM.bind_run, var_run, bindO_ok, rangeM_run]
+    simp only [RangeHashWhile.Code.«from_r», RubyM.bind_run, var_run, bindO_ok]
     have hfb : enumFallback "Range" "drop_while" true = true := by decide
     simp [sendBlock, blockDispatchO, hfb, Env.lookup, List.lookup, rangeM_run]
     simp only [blockM]
@@ -187,7 +186,7 @@ theorem val_over_prefix_call (k a : Nat) (ps : List (Int × Int)) (d : Value) (n
       rw [RangeHashWhile.Code.«val_over_prefix_eq»]
       simp only [RangeHashWhile.Code.«val_over_prefix», RubyM.bind_run, var_run, bindO_ok]
       have hfb : enumFallback "Hash" "take_while" true = true := by decide
-      simp [sendBlock, blockDispatchO, hfb, Env.lookup, List.lookup]
+      simp [sendBlock, blockDispatchO, hfb, Env.lookup]
       simp only [blockM]
       rw [callBlockO_ok (inv := fun s => table rwMs (k + 2) (blockName (methodKey "Hash" "take_while")) [.ref "Hash" a] c' s)
         (st := S) hcall rfl]
@@ -218,7 +217,7 @@ theorem after_val_over_call (k a : Nat) (ps : List (Int × Int)) (d : Value) (n 
       rw [RangeHashWhile.Code.«after_val_over_eq»]
       simp only [RangeHashWhile.Code.«after_val_over», RubyM.bind_run, var_run, bindO_ok]
       have hfb : enumFallback "Hash" "drop_while" true = true := by decide
-      simp [sendBlock, blockDispatchO, hfb, Env.lookup, List.lookup]
+      simp [sendBlock, blockDispatchO, hfb, Env.lookup]
       simp only [blockM]
       rw [callBlockO_ok (inv := fun s => table rwMs (k + 2) (blockName (methodKey "Hash" "drop_while")) [.ref "Hash" a] c' s)
         (st := S) hcall rfl]
@@ -245,7 +244,7 @@ theorem index_of_r_call (k : Nat) (lo hi n : Int) (c : Ctx) (st : St) (hfuel : r
       { st with env := ["lo", "hi", "n"].zip [Value.int lo, Value.int hi, Value.int n] } =
       (.ok (if lo ≤ n ∧ n ≤ hi then .int (n - lo) else .nil), { st with env := [("lo", .int lo), ("hi", .int hi), ("n", .int n)] }) := by
     rw [RangeHashWhile.Code.«index_of_r_eq»]
-    simp only [RangeHashWhile.Code.«index_of_r», RubyM.bind_run, var_run, bindO_ok, rangeM_run]
+    simp only [RangeHashWhile.Code.«index_of_r», RubyM.bind_run, var_run, bindO_ok]
     simp [dispatch, dispatchO, hfb, Env.lookup, List.lookup, methodKey, rangeM_run]
     simp only [hiff] at hfi
     simpa [methodKey] using hfi

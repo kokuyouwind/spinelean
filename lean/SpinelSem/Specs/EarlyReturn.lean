@@ -29,7 +29,6 @@ theorem program_output (m : IntMode) :
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
-set_option linter.unusedSimpArgs false
 open SpinelSem SpinelSem.FromRuby
 
 /-!
@@ -56,7 +55,7 @@ theorem sign_call (x : Int) (k : Nat) (c : Ctx) (st : St) :
   by_cases h1 : x < 0
   · right; simp [rubym, EarlyReturn.Code.«sign», EarlyReturn.«sign», signSpec, h1]
   · by_cases h2 : x = 0
-    · right; simp [rubym, EarlyReturn.Code.«sign», EarlyReturn.«sign», signSpec, h1, h2]
+    · right; simp [rubym, EarlyReturn.Code.«sign», EarlyReturn.«sign», signSpec, h2]
     · left; simp [rubym, EarlyReturn.Code.«sign», EarlyReturn.«sign», signSpec, h1, h2]
 
 /-! ## double_positive（値なしの return） -/
@@ -305,8 +304,8 @@ theorem first_multiple_call (a b k : Int) (n : Nat) (c : Ctx) (st : St) (hk : 0 
       ⟨st2, by rw [EarlyReturn.Code.«first_multiple_eq»]; exact h, ho, hh⟩
   have hcode : EarlyReturn.Code.«first_multiple» (table erMethods n) c S =
       bindO (blockSendO c.mode blk c.fuel (.range a b false) "each" [] S) (fun _ s => (.ok .nil, s)) := by
-    simp only [EarlyReturn.Code.«first_multiple», RubyM.bind_run, var_run, S, Env.lookup_cons, ite_true, ite_false,
-      bindO_ok, rangeM_run, sendBlock_range]
+    simp only [EarlyReturn.Code.«first_multiple», RubyM.bind_run, var_run, S, Env.lookup_cons, ite_true, 
+      bindO_ok]
     rfl
   cases hf : fmIdx a b k with
   | none =>

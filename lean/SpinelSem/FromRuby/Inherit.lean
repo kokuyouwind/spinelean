@@ -104,27 +104,23 @@ namespace SpinelSem.FromRuby.Inherit.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
+set_option linter.unusedVariables false in
 /-- `class Animal` の `def initialize(name)` を翻訳した Lean のコード。 -/
 def Animal.«initialize» (call : Callee) : RubyM Value := do
   ivarSet "@name" (← var "name")
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem Animal.«initialize_eq» (call : Callee) : denote call Inherit.Animal.«initialize».body = Animal.«initialize» call := by
-  simp only [Inherit.Animal.«initialize», Animal.«initialize», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [Inherit.Animal.«initialize», Animal.«initialize», denote_unfold] <;> rfl
 
+set_option linter.unusedVariables false in
 /-- `class Animal` の `def speak()` を翻訳した Lean のコード。 -/
 def Animal.«speak» (call : Callee) : RubyM Value := do
   strLit "..."
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem Animal.«speak_eq» (call : Callee) : denote call Inherit.Animal.«speak».body = Animal.«speak» call := by
-  simp only [Inherit.Animal.«speak», Animal.«speak», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [Inherit.Animal.«speak», Animal.«speak», denote_unfold] <;> rfl
 
 /-- `class Animal` の `def intro()` を翻訳した Lean のコード。 -/
 def Animal.«intro» (call : Callee) : RubyM Value := do
@@ -132,17 +128,16 @@ def Animal.«intro» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem Animal.«intro_eq» (call : Callee) : denote call Inherit.Animal.«intro».body = Animal.«intro» call := by
-  simp only [Inherit.Animal.«intro», Animal.«intro», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [Inherit.Animal.«intro», Animal.«intro», denote_unfold] <;> rfl
 
+set_option linter.unusedVariables false in
 /-- `class Dog` の `def speak()` を翻訳した Lean のコード。 -/
 def Dog.«speak» (call : Callee) : RubyM Value := do
   strLit "Woof"
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem Dog.«speak_eq» (call : Callee) : denote call Inherit.Dog.«speak».body = Dog.«speak» call := by
-  simp only [Inherit.Dog.«speak», Dog.«speak», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [Inherit.Dog.«speak», Dog.«speak», denote_unfold] <;> rfl
 
 /-- `class Puppy` の `def initialize(name, age)` を翻訳した Lean のコード。 -/
 def Puppy.«initialize» (call : Callee) : RubyM Value := do
@@ -151,8 +146,7 @@ def Puppy.«initialize» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem Puppy.«initialize_eq» (call : Callee) : denote call Inherit.Puppy.«initialize».body = Puppy.«initialize» call := by
-  simp only [Inherit.Puppy.«initialize», Puppy.«initialize», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [Inherit.Puppy.«initialize», Puppy.«initialize», denote_unfold] <;> rfl
 
 /-- `class Puppy` の `def speak()` を翻訳した Lean のコード。 -/
 def Puppy.«speak» (call : Callee) : RubyM Value := do
@@ -160,17 +154,16 @@ def Puppy.«speak» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem Puppy.«speak_eq» (call : Callee) : denote call Inherit.Puppy.«speak».body = Puppy.«speak» call := by
-  simp only [Inherit.Puppy.«speak», Puppy.«speak», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [Inherit.Puppy.«speak», Puppy.«speak», denote_unfold] <;> rfl
 
+set_option linter.unusedVariables false in
 /-- `class Puppy` の `def age()` を翻訳した Lean のコード。 -/
 def Puppy.«age» (call : Callee) : RubyM Value := do
   ivar "@age"
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem Puppy.«age_eq» (call : Callee) : denote call Inherit.Puppy.«age».body = Puppy.«age» call := by
-  simp only [Inherit.Puppy.«age», Puppy.«age», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [Inherit.Puppy.«age», Puppy.«age», denote_unfold] <;> rfl
 
 /-- `class Cat` の `def intro()` を翻訳した Lean のコード。 -/
 def Cat.«intro» (call : Callee) : RubyM Value := do
@@ -178,7 +171,6 @@ def Cat.«intro» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem Cat.«intro_eq» (call : Callee) : denote call Inherit.Cat.«intro».body = Cat.«intro» call := by
-  simp only [Inherit.Cat.«intro», Cat.«intro», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [Inherit.Cat.«intro», Cat.«intro», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.Inherit.Code

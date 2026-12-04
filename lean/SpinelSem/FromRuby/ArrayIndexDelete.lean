@@ -84,18 +84,13 @@ namespace SpinelSem.FromRuby.ArrayIndexDelete.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
 /-- `def pos(xs, v)` を翻訳した Lean のコード（引数はローカル変数 `xs`, `v`）。 -/
 def «pos» (call : Callee) : RubyM Value := do
   dispatch call (← var "xs") "index" [← var "v"]
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «pos_eq» (call : Callee) : denote call ArrayIndexDelete.«pos».body = «pos» call := by
-  simp only [ArrayIndexDelete.«pos», «pos», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [ArrayIndexDelete.«pos», «pos», denote_unfold] <;> rfl
 
 /-- `def first_above(xs, t)` を翻訳した Lean のコード（引数はローカル変数 `xs`, `t`）。 -/
 def «first_above» (call : Callee) : RubyM Value := do
@@ -105,8 +100,7 @@ def «first_above» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «first_above_eq» (call : Callee) : denote call ArrayIndexDelete.«first_above».body = «first_above» call := by
-  simp only [ArrayIndexDelete.«first_above», «first_above», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [ArrayIndexDelete.«first_above», «first_above», denote_unfold] <;> rfl
 
 /-- `def remove(xs, v)` を翻訳した Lean のコード（引数はローカル変数 `xs`, `v`）。 -/
 def «remove» (call : Callee) : RubyM Value := do
@@ -114,8 +108,7 @@ def «remove» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «remove_eq» (call : Callee) : denote call ArrayIndexDelete.«remove».body = «remove» call := by
-  simp only [ArrayIndexDelete.«remove», «remove», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [ArrayIndexDelete.«remove», «remove», denote_unfold] <;> rfl
 
 /-- `def dedup(xs)` を翻訳した Lean のコード（引数はローカル変数 `xs`）。 -/
 def «dedup» (call : Callee) : RubyM Value := do
@@ -123,16 +116,15 @@ def «dedup» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «dedup_eq» (call : Callee) : denote call ArrayIndexDelete.«dedup».body = «dedup» call := by
-  simp only [ArrayIndexDelete.«dedup», «dedup», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [ArrayIndexDelete.«dedup», «dedup», denote_unfold] <;> rfl
 
+set_option linter.unusedVariables false in
 /-- `def without(a, b)` を翻訳した Lean のコード（引数はローカル変数 `a`, `b`）。 -/
 def «without» (call : Callee) : RubyM Value := do
   binop .sub (← var "a") (← var "b")
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «without_eq» (call : Callee) : denote call ArrayIndexDelete.«without».body = «without» call := by
-  simp only [ArrayIndexDelete.«without», «without», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [ArrayIndexDelete.«without», «without», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.ArrayIndexDelete.Code

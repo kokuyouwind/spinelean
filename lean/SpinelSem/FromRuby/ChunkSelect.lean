@@ -43,10 +43,6 @@ namespace SpinelSem.FromRuby.ChunkSelect.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
 /-- `def long_runs(xs)` を翻訳した Lean のコード（引数はローカル変数 `xs`）。 -/
 def «long_runs» (call : Callee) : RubyM Value := do
   sendBlock call (← dispatch call (← var "xs") "%chunk_e" [← procM false ["x"] [] (.send (.var "x") "even?" [])]) "select" [] (blockM ["_k", "v"] ["_k", "v"] (do
@@ -55,8 +51,7 @@ def «long_runs» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «long_runs_eq» (call : Callee) : denote call ChunkSelect.«long_runs».body = «long_runs» call := by
-  simp only [ChunkSelect.«long_runs», «long_runs», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [ChunkSelect.«long_runs», «long_runs», denote_unfold] <;> rfl
 
 /-- `def odd_runs(xs)` を翻訳した Lean のコード（引数はローカル変数 `xs`）。 -/
 def «odd_runs» (call : Callee) : RubyM Value := do
@@ -66,8 +61,7 @@ def «odd_runs» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «odd_runs_eq» (call : Callee) : denote call ChunkSelect.«odd_runs».body = «odd_runs» call := by
-  simp only [ChunkSelect.«odd_runs», «odd_runs», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [ChunkSelect.«odd_runs», «odd_runs», denote_unfold] <;> rfl
 
 /-- `def runs_of(xs)` を翻訳した Lean のコード（引数はローカル変数 `xs`）。 -/
 def «runs_of» (call : Callee) : RubyM Value := do
@@ -76,7 +70,6 @@ def «runs_of» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «runs_of_eq» (call : Callee) : denote call ChunkSelect.«runs_of».body = «runs_of» call := by
-  simp only [ChunkSelect.«runs_of», «runs_of», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [ChunkSelect.«runs_of», «runs_of», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.ChunkSelect.Code

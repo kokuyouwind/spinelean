@@ -68,18 +68,14 @@ namespace SpinelSem.FromRuby.Bag.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
+set_option linter.unusedVariables false in
 /-- `class Bag` の `def initialize()` を翻訳した Lean のコード。 -/
 def Bag.«initialize» (call : Callee) : RubyM Value := do
   ivarSet "@items" (← arrLit [])
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem Bag.«initialize_eq» (call : Callee) : denote call Bag.Bag.«initialize».body = Bag.«initialize» call := by
-  simp only [Bag.Bag.«initialize», Bag.«initialize», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [Bag.Bag.«initialize», Bag.«initialize», denote_unfold] <;> rfl
 
 /-- `class Bag` の `def add(x)` を翻訳した Lean のコード。 -/
 def Bag.«add» (call : Callee) : RubyM Value := do
@@ -88,8 +84,7 @@ def Bag.«add» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem Bag.«add_eq» (call : Callee) : denote call Bag.Bag.«add».body = Bag.«add» call := by
-  simp only [Bag.Bag.«add», Bag.«add», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [Bag.Bag.«add», Bag.«add», denote_unfold] <;> rfl
 
 /-- `class Bag` の `def each()` を翻訳した Lean のコード。 -/
 def Bag.«each» (call : Callee) : RubyM Value := do
@@ -102,8 +97,7 @@ def Bag.«each» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem Bag.«each_eq» (call : Callee) : denote call Bag.Bag.«each».body = Bag.«each» call := by
-  simp only [Bag.Bag.«each», Bag.«each», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [Bag.Bag.«each», Bag.«each», denote_unfold] <;> rfl
 
 /-- `class Bag` の `def inject(acc)` を翻訳した Lean のコード。 -/
 def Bag.«inject» (call : Callee) : RubyM Value := do
@@ -114,8 +108,7 @@ def Bag.«inject» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem Bag.«inject_eq» (call : Callee) : denote call Bag.Bag.«inject».body = Bag.«inject» call := by
-  simp only [Bag.Bag.«inject», Bag.«inject», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [Bag.Bag.«inject», Bag.«inject», denote_unfold] <;> rfl
 
 /-- `class Bag` の `def sum()` を翻訳した Lean のコード。 -/
 def Bag.«sum» (call : Callee) : RubyM Value := do
@@ -125,8 +118,7 @@ def Bag.«sum» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem Bag.«sum_eq» (call : Callee) : denote call Bag.Bag.«sum».body = Bag.«sum» call := by
-  simp only [Bag.Bag.«sum», Bag.«sum», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [Bag.Bag.«sum», Bag.«sum», denote_unfold] <;> rfl
 
 /-- `class Bag` の `def count_if()` を翻訳した Lean のコード。 -/
 def Bag.«count_if» (call : Callee) : RubyM Value := do
@@ -141,7 +133,6 @@ def Bag.«count_if» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem Bag.«count_if_eq» (call : Callee) : denote call Bag.Bag.«count_if».body = Bag.«count_if» call := by
-  simp only [Bag.Bag.«count_if», Bag.«count_if», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [Bag.Bag.«count_if», Bag.«count_if», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.Bag.Code

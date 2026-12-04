@@ -29,7 +29,6 @@ theorem program_output (m : IntMode) :
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
-set_option linter.unusedSimpArgs false
 
 /-!
 ### 段階79: Array#unshift・insert と、Float を含む uniq・-・delete
@@ -121,7 +120,7 @@ theorem dedup_f_call (k b : Nat) (fs : List Float.Model) (c : Ctx) (st : St)
       { st with env := ["xs"].zip [Value.ref "Array" b] } = (.ok (.ref "Array" a), { S with heap := st.heap ++ t }) := by
     rw [ArrayUnshiftFloat.Code.«dedup_f_eq»]
     simp only [ArrayUnshiftFloat.Code.«dedup_f», RubyM.bind_run, var_run, bindO_ok]
-    simp [dispatch, dispatchO, hfb, Env.lookup, List.lookup, methodKey]
+    simp [dispatch, dispatchO, hfb, Env.lookup, methodKey]
     simpa [methodKey, S] using hcall
   have hmap : uniqL (fs.map Value.float) = (uniqL fs).map Value.float :=
     uniqAux_map Value.float (fun a b h => by cases h; rfl) fs []
@@ -237,13 +236,13 @@ theorem insert_sorted_call (k b : Nat) (ns : List Int) (v : Int) (c : Ctx) (st :
         · intro hc
           simp only [truthy_bool] at hc
           refine ⟨.int (j + 1), { t with env := t.env.set "i" (.int ((j : Int) + 1)) }, ?_, ?_, ?_⟩
-          · simp [rubym, hi, binop_int, evalBinOp_add (hfz ((j : Int) + 1) (by omega) (by omega)), liftE,
+          · simp [rubym, hi, evalBinOp_add (hfz ((j : Int) + 1) (by omega) (by omega)), liftE,
               lit_run (hfz 1 (by omega) (by omega))]
           · refine ⟨hout, hh, by simp [rubym, hx], by simp [rubym, hv], j + 1, by omega, by simp [rubym], ?_⟩
             rw [← hD, List.drop_eq_getElem_cons hj, List.dropWhile_cons_of_pos hc]
           · simp only [μ, hi, Env.lookup_set_self]; omega
         · intro hc
-          simp only [truthy_bool, Bool.not_eq_true] at hc
+          simp only [truthy_bool] at hc
           refine ⟨hout, hh, hx, hv, j, hjL, hi, ?_⟩
           rw [← hD, List.drop_eq_getElem_cons hj, List.dropWhile_cons_of_neg (by simp [hc])]
       · have hjL' : j = ns.length := by omega

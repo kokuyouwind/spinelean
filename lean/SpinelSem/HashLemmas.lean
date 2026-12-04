@@ -13,7 +13,6 @@ docs/decisions/2026-12-01-hash.md。Hash はヒープに `HeapObj.hash 組 既�
 - `intEntries` と `lookup_intEntries`: キーも値も Integer の組
 -/
 
-set_option linter.unusedSimpArgs false
 
 namespace SpinelSem
 

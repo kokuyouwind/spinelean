@@ -27,10 +27,6 @@ namespace SpinelSem.FromRuby.PTrace.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
 /-- `def tri(n)` を翻訳した Lean のコード（引数はローカル変数 `n`）。 -/
 def «tri» (call : Callee) : RubyM Value := do
   if (← binop .eq (← var "n") (← lit 0)).truthy then
@@ -40,7 +36,6 @@ def «tri» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «tri_eq» (call : Callee) : denote call PTrace.«tri».body = «tri» call := by
-  simp only [PTrace.«tri», «tri», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [PTrace.«tri», «tri», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.PTrace.Code

@@ -30,7 +30,6 @@ theorem program_output (m : IntMode) :
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
-set_option linter.unusedSimpArgs false
 
 open SpinelSem.Specs.ArrFindAny (gtv gt_block)
 open SpinelSem.Specs.AllNoneIndex (gtv_comp)
@@ -95,7 +94,7 @@ theorem first_above_call (k b : Nat) (ns : List Int) (t : Int) (c : Ctx) (st : S
     rw [ArrayIndexDelete.Code.«first_above_eq»]
     simp only [ArrayIndexDelete.Code.«first_above», RubyM.bind_run, var_run, bindO_ok]
     have hfb : enumFallback "Array" "index" true = true := by decide
-    simp [sendBlock, blockDispatchO, hfb, Env.lookup, List.lookup]
+    simp [sendBlock, blockDispatchO, hfb, Env.lookup]
     simp only [blockM]
     rw [callBlockO_ok (inv := fun s => table aidMs (k + 2) (blockName (methodKey "Array" "index")) [.ref "Array" b] c' s)
       (st := S) hcall rfl, List.findIdx?_map, gtv_comp]
@@ -148,7 +147,7 @@ theorem dedup_call (k b : Nat) (ns : List Int) (c : Ctx) (st : St)
       { st with env := ["xs"].zip [Value.ref "Array" b] } = (.ok (.ref "Array" a), { S with heap := st.heap ++ t }) := by
     rw [ArrayIndexDelete.Code.«dedup_eq»]
     simp only [ArrayIndexDelete.Code.«dedup», RubyM.bind_run, var_run, bindO_ok]
-    simp [dispatch, dispatchO, hfb, Env.lookup, List.lookup, methodKey]
+    simp [dispatch, dispatchO, hfb, Env.lookup, methodKey]
     simpa [methodKey, S] using hcall
   refine ⟨t, a, ?_, by simpa [uniqL_map_int] using hag, uniqL_nodup ns, fun n => mem_uniqL⟩
   rw [table_call (m := ArrayIndexDelete.«dedup») rfl rfl hb]

@@ -62,10 +62,6 @@ namespace SpinelSem.FromRuby.ChunkKeyIndex.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
 /-- `def show_even_runs(xs)` を翻訳した Lean のコード（引数はローカル変数 `xs`）。 -/
 def «show_even_runs» (call : Callee) : RubyM Value := do
   sendBlock call (← dispatch call (← var "xs") "%chunk_e" [← procM false ["x"] [] (.ite (.send (.var "x") "even?" []) (.sym "even") .nil)]) "each_with_index" [] (blockM ["r", "i"] ["r", "i"] (do
@@ -74,8 +70,7 @@ def «show_even_runs» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «show_even_runs_eq» (call : Callee) : denote call ChunkKeyIndex.«show_even_runs».body = «show_even_runs» call := by
-  simp only [ChunkKeyIndex.«show_even_runs», «show_even_runs», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [ChunkKeyIndex.«show_even_runs», «show_even_runs», denote_unfold] <;> rfl
 
 /-- `def long_even_sizes(xs)` を翻訳した Lean のコード（引数はローカル変数 `xs`）。 -/
 def «long_even_sizes» (call : Callee) : RubyM Value := do
@@ -88,8 +83,7 @@ def «long_even_sizes» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «long_even_sizes_eq» (call : Callee) : denote call ChunkKeyIndex.«long_even_sizes».body = «long_even_sizes» call := by
-  simp only [ChunkKeyIndex.«long_even_sizes», «long_even_sizes», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [ChunkKeyIndex.«long_even_sizes», «long_even_sizes», denote_unfold] <;> rfl
 
 /-- `def runs_of(xs)` を翻訳した Lean のコード（引数はローカル変数 `xs`）。 -/
 def «runs_of» (call : Callee) : RubyM Value := do
@@ -98,8 +92,7 @@ def «runs_of» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «runs_of_eq» (call : Callee) : denote call ChunkKeyIndex.«runs_of».body = «runs_of» call := by
-  simp only [ChunkKeyIndex.«runs_of», «runs_of», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [ChunkKeyIndex.«runs_of», «runs_of», denote_unfold] <;> rfl
 
 /-- `def even_runs(xs)` を翻訳した Lean のコード（引数はローカル変数 `xs`）。 -/
 def «even_runs» (call : Callee) : RubyM Value := do
@@ -109,8 +102,7 @@ def «even_runs» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «even_runs_eq» (call : Callee) : denote call ChunkKeyIndex.«even_runs».body = «even_runs» call := by
-  simp only [ChunkKeyIndex.«even_runs», «even_runs», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [ChunkKeyIndex.«even_runs», «even_runs», denote_unfold] <;> rfl
 
 /-- `def split_runs(xs)` を翻訳した Lean のコード（引数はローカル変数 `xs`）。 -/
 def «split_runs» (call : Callee) : RubyM Value := do
@@ -120,7 +112,6 @@ def «split_runs» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «split_runs_eq» (call : Callee) : denote call ChunkKeyIndex.«split_runs».body = «split_runs» call := by
-  simp only [ChunkKeyIndex.«split_runs», «split_runs», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [ChunkKeyIndex.«split_runs», «split_runs», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.ChunkKeyIndex.Code

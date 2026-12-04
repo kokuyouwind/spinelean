@@ -24,7 +24,6 @@ Spinel はこの形で CRuby と違う（区切りを先に全部作るので、
 
 namespace SpinelSem
 
-set_option linter.unusedSimpArgs false
 
 /-- **Proc が例外で止まる前提**（段階80）: Proc `p` は、先頭 `m` 個の要素のとなりどうし `ys[i-1]`・`ys[i]`（`0 < i < m`）では状態を
 変えずに値を返し、その真偽が `g`。`ys[m-1]`・`ys[m]` では例外 `.exc cl msg rv` で止まる（ヒープは末尾に足すだけで、出力は変えない）。

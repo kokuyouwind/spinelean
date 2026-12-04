@@ -29,7 +29,6 @@ theorem program_output (m : IntMode) :
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
-set_option linter.unusedSimpArgs false
 open SpinelSem.FromRuby
 
 /-!
@@ -113,7 +112,7 @@ theorem int_gcd_call (ms : Methods) (hms : ms.find? "int_gcd" = some IntGcd.«in
   have hloop := int_gcd_loop x y c st x.natAbs y.natAbs hy hfuel
   simp only [gcdSt] at hloop
   by_cases hx0 : x < 0 <;> by_cases hy0 : y < 0 <;>
-  simp [IntGcd.Code.«int_gcd», hp, rubym, List.lookup, lit_run h0,
+  simp [IntGcd.Code.«int_gcd», hp, rubym, lit_run h0,
     hx0, hy0, negM_run hnx, negM_run hny, Env.set, gcdSt]
   all_goals
     rw [show ((x.natAbs : Nat) : Int) = (if x < 0 then -x else x) by split <;> omega,
@@ -132,7 +131,7 @@ theorem int_gcd_type_error (ms : Methods) (hms : ms.find? "int_gcd" = some IntGc
     hms rfl ?_]
   · rfl
   · rw [IntGcd.Code.«int_gcd_eq»]
-    simp [IntGcd.Code.«int_gcd», hp, rubym, List.lookup, hy]
+    simp [IntGcd.Code.«int_gcd», hp, rubym, hy]
 
 /-- **`int_lcm(x, y)` の仕様**: 整数 x, y について、呼び出しは `Int.lcm x y` を返し、状態を変えない
 （|x|, |y| と `Int.lcm x y` がモードの範囲に収まり、|y| が while の上限 `c.fuel` より小さい）。 -/
@@ -151,7 +150,7 @@ theorem int_lcm_call (ms : Methods) (hmg : ms.find? "int_gcd" = some IntGcd.«in
     rw [IntGcd.Code.«int_lcm_eq»]
     have hl0 : Int.lcm x y = 0 := by rcases hz with rfl | rfl <;> simp
     rcases hz with rfl | rfl <;>
-    simp [IntGcd.Code.«int_lcm», hp, rubym, List.lookup, orM_run, lit_run h0, hl0] <;>
+    simp [IntGcd.Code.«int_lcm», hp, rubym, orM_run, lit_run h0, hl0] <;>
     (try (intro h1 h2; exact absurd h1 h2))
   · obtain ⟨n, hxn⟩ := Int.eq_nat_or_neg x
     obtain ⟨p, hyp⟩ := Int.eq_nat_or_neg y
@@ -180,7 +179,7 @@ theorem int_lcm_call (ms : Methods) (hmg : ms.find? "int_gcd" = some IntGcd.«in
     have hp1 : ¬ ((p : Int) < 0) := by omega
     have hp2 : -(p : Int) < 0 := by omega
     rcases hxn with rfl | rfl <;> rcases hyp with rfl | rfl <;>
-    simp [hn1, hn2, hp1, hp2, IntGcd.Code.«int_lcm», hp, rubym, List.lookup, orM_run, lit_run h0, hg, negM_run hnx, negM_run hny, Env.set,
+    simp [hn1, hp1, IntGcd.Code.«int_lcm», hp, rubym, orM_run, lit_run h0, hg, negM_run hnx, negM_run hny, Env.set,
       hdiv, hmul, hn, hp0, Nat.pos_iff_ne_zero.mp hn, Nat.pos_iff_ne_zero.mp hp0]
 
 end SpinelSem.Specs.IntGcd

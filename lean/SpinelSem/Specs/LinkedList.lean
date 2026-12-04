@@ -29,7 +29,6 @@ theorem program_output (m : IntMode) :
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
-set_option linter.unusedSimpArgs false
 open SpinelSem.FromRuby
 
 /-!
@@ -117,7 +116,7 @@ theorem list_length_call (xs : List Value) : ∀ (k : Nat), xs.length + 2 ≤ k 
     refine table_call_pure { st with env := [("l", listVal (x :: xs))] } (m := LinkedList.«list_length») rfl rfl ?_ rfl
     rw [LinkedList.Code.«list_length_eq»]
     have ih' := ih (k + 1) (by omega) c (by rcases hm with h | h; exact .inl h; exact .inr (by omega))
-    simp [LinkedList.Code.«list_length», LinkedList.«list_length», rubym, listVal_eq_nil, listVal, node_tail, ih',
+    simp [LinkedList.Code.«list_length», LinkedList.«list_length», rubym, listVal, node_tail, ih',
       evalBinOp_add hfit]
     omega
 
@@ -345,9 +344,9 @@ theorem linked_list_rb_program (m : IntMode) :
     denote_var, denote_int, denote_nil, denoteArgs_cons, denoteArgs_nil,
     evalLit_of_fits (show Fits m 3 from hf 3 (by omega)), evalLit_of_fits (show Fits m 10 from hf 10 (by omega)),
     evalLit_of_fits (show Fits m 20 from hf 20 (by omega)), liftE_ok, bindO_ok, e1, e2, e3, Env.lookup_set_self,
-    Env.lookup_set_of_ne _ _ (show "b" ≠ "a" by decide), Env.lookup_set_of_ne _ _ (show "a" ≠ "b" by decide), e4, e5,
-    e6, e7, e8, e9, e10]
-  simp [e4, e5, e6, e7, e8, e9, e10, puts_run, Env.set, Env.lookup, List.lookup, toRunResult, RunResult.adjust,
+    Env.lookup_set_of_ne _ _ (show "a" ≠ "b" by decide),  
+    e6, e10]
+  simp [e4, e5, e7, e8, e9, puts_run, Env.set, Env.lookup, List.lookup, toRunResult, RunResult.adjust,
     St.stdout, denoteTop_nil]
   decide
 

@@ -6,11 +6,11 @@
 #    exit 1 で --by-spec を案内し、書き換えたファイルがすべて元に戻ること
 # 2. --by-spec で add すると、主張だけができて Lean が通り、targets.txt の3列目に output-by-spec が付き、
 #    bin/balas specs が「手で書く定理がない」と知らせること（両モードで出力が違うプログラム。主張が2つ）
-# 3. ふつうの add が全体の出力の定理を証明し、Checks.lean に #print axioms を足すこと
+# 3. ふつうの add が全体の出力の定理を証明すること
 # 4. トップレベルが def と puts f(リテラル) だけのプログラム（tests/balas_add/calls.rb）を --by-spec で add すると、
 #    呼び出しの仕様（CallSpecs）と、それから全体の出力を示す定理（自動で証明）と、sorry を含むひな形ができて Lean が通り、
 #    bin/balas specs が sorry を知らせること。ひな形を埋めた例（tests/balas_add/BalasCalls.hand.lean）に置き換えると、
-#    Lean が通り、bin/balas specs --update が #print axioms を足して bin/balas specs が通ること（段階27）
+#    Lean が通り、bin/balas specs --update と bin/balas specs が通ること（段階27）
 # 5. トップレベルに代入があるプログラム（tests/balas_add/steps.rb）を --by-spec で add すると、トップレベルの文ごとの仕様
 #    （Step<i>・Call<i>）と、それから全体の出力を示す定理（自動で証明）と、sorry を含むひな形ができて Lean が通ること。
 #    ひな形を埋めた例（tests/balas_add/BalasSteps.hand.lean）に置き換えると、Lean と bin/balas specs が通ること（段階28）
@@ -34,7 +34,6 @@ ROOT = File.expand_path("..", __dir__)
 CRUBY = ENV.fetch("CRUBY")
 BALAS = File.join(ROOT, "bin", "balas")
 TARGETS = File.join(ROOT, "harness", "targets.txt")
-CHECKS = File.join(ROOT, "lean", "Checks.lean")
 MODS = %w[HeavyFib Overflow BalasCalls BalasSteps BalasObjects BalasNested BalasBlocks].freeze
 MARK = "/-! ## メソッドの仕様（ここから下は手で書き足す） -/\n"
 
@@ -52,7 +51,7 @@ def check(cond, msg, detail = nil)
   exit 1
 end
 
-saved = { TARGETS => File.read(TARGETS), CHECKS => File.read(CHECKS) }
+saved = { TARGETS => File.read(TARGETS) }
 MODS.each { |m| gen_files(m).each { check(!File.exist?(_1), "#{_1} がもうあります") } }
 restore = lambda do
   saved.each { |f, t| File.write(f, t) }
@@ -64,7 +63,7 @@ begin
   out, err, st = balas("add", "tests/balas_add/heavy_fib.rb", "HeavyFib", env: { "BALAS_LEAN_TIMEOUT" => "10" })
   check(st.exitstatus == 1, "重すぎる add が exit 1 になりません（exit=#{st.exitstatus}）", out + err)
   check(err.include?("bin/balas add tests/balas_add/heavy_fib.rb HeavyFib --by-spec"), "--by-spec を案内しません", err)
-  check(saved.all? { |f, t| File.read(f) == t }, "重すぎる add のあと targets.txt か Checks.lean が元に戻っていません")
+  check(saved.all? { |f, t| File.read(f) == t }, "重すぎる add のあと targets.txt が元に戻っていません")
   check(gen_files("HeavyFib").none? { File.exist?(_1) }, "重すぎる add のあと生成したファイルが残っています")
 
   # 2. --by-spec（CRuby モードと Spinel モードで出力が違う。主張は ProgramOutputCruby と ProgramOutputSpinel）
@@ -73,7 +72,6 @@ begin
   check(File.read(TARGETS).end_with?("tests/balas_add/overflow.rb Overflow output-by-spec\n"), "targets.txt に output-by-spec が付きません")
   spec = File.read(gen_files("Overflow").last)
   check(spec.include?("def ProgramOutputCruby : Prop") && spec.include?("def ProgramOutputSpinel : Prop"), "主張が2つできません", spec)
-  check(!File.read(CHECKS).include?("#print axioms SpinelSem.Specs.Overflow."), "まだない定理の #print axioms を足しています")
   out, err, st = balas("specs")
   check(!st.success? && err.include?("theorem program_output_cruby : ProgramOutputCruby がありません") &&
         err.include?("theorem program_output_spinel : ProgramOutputSpinel がありません"),
@@ -83,9 +81,9 @@ begin
   # 3. ふつうの add（decide +kernel で両モードの定理を証明する）
   out, err, st = balas("add", "tests/balas_add/overflow.rb", "Overflow")
   check(st.success?, "ふつうの add が失敗しました", out + err)
-  checks = File.read(CHECKS)
+  spec = File.read(gen_files("Overflow").last)
   %w[program_output_cruby program_output_spinel].each do |n|
-    check(checks.include?("#print axioms SpinelSem.Specs.Overflow.#{n}\n"), "Checks.lean に #{n} の #print axioms がありません")
+    check(spec.include?("theorem #{n} "), "Specs/Overflow.lean に定理 #{n} がありません", spec)
   end
   out, err, st = balas("specs")
   check(st.success?, "ふつうの add のあと bin/balas specs が通りません", out + err)
@@ -108,8 +106,7 @@ begin
   out, st = Open3.capture2e("lake", "env", "lean", "SpinelSem/Specs/BalasCalls.lean", chdir: File.join(ROOT, "lean"))
   check(st.success? && !out.include?("sorry"), "ひな形を埋めた例が Lean で通りません", out)
   out, err, st = balas("specs", "--update")
-  check(st.success? && File.read(CHECKS).include?("#print axioms SpinelSem.Specs.BalasCalls.program_output\n"),
-        "ひな形を埋めたあと bin/balas specs --update が通らないか #print axioms を足しません", out + err)
+  check(st.success?, "ひな形を埋めたあと bin/balas specs --update が通りません", out + err)
   restore.()
 
   # 5. --by-spec でトップレベルの文ごとの仕様とひな形ができる
@@ -128,8 +125,7 @@ begin
   out, st = Open3.capture2e("lake", "env", "lean", "SpinelSem/Specs/BalasSteps.lean", chdir: File.join(ROOT, "lean"))
   check(st.success? && !out.include?("sorry"), "文ごとの仕様のひな形を埋めた例が Lean で通りません", out)
   out, err, st = balas("specs", "--update")
-  check(st.success? && File.read(CHECKS).include?("#print axioms SpinelSem.Specs.BalasSteps.program_output\n"),
-        "文ごとの仕様のひな形を埋めたあと bin/balas specs --update が通らないか #print axioms を足しません", out + err)
+  check(st.success?, "文ごとの仕様のひな形を埋めたあと bin/balas specs --update が通りません", out + err)
   restore.()
 
   # 6. C.new・obj.f(...)・ブロックつきの呼び出しの文も、呼び出しの仕様から自動で出る
@@ -149,8 +145,7 @@ begin
   out, st = Open3.capture2e("lake", "env", "lean", "SpinelSem/Specs/BalasObjects.lean", chdir: File.join(ROOT, "lean"))
   check(st.success? && !out.include?("sorry"), "オブジェクトとブロックの呼び出しのひな形を埋めた例が Lean で通りません", out)
   out, err, st = balas("specs", "--update")
-  check(st.success? && File.read(CHECKS).include?("#print axioms SpinelSem.Specs.BalasObjects.program_output\n"),
-        "オブジェクトとブロックの呼び出しのひな形を埋めたあと bin/balas specs --update が通らないか #print axioms を足しません", out + err)
+  check(st.success?, "オブジェクトとブロックの呼び出しのひな形を埋めたあと bin/balas specs --update が通りません", out + err)
   restore.()
 
   # 7. 呼び出しが式の中に入れ子になった文も、文の中の呼び出しごとの仕様（Call<i>_<j>）から自動で出る（段階31）
@@ -170,8 +165,7 @@ begin
   out, st = Open3.capture2e("lake", "env", "lean", "SpinelSem/Specs/BalasNested.lean", chdir: File.join(ROOT, "lean"))
   check(st.success? && !out.include?("sorry"), "入れ子の呼び出しのひな形を埋めた例が Lean で通りません", out)
   out, err, st = balas("specs", "--update")
-  check(st.success? && File.read(CHECKS).include?("#print axioms SpinelSem.Specs.BalasNested.program_output\n"),
-        "入れ子の呼び出しのひな形を埋めたあと bin/balas specs --update が通らないか #print axioms を足しません", out + err)
+  check(st.success?, "入れ子の呼び出しのひな形を埋めたあと bin/balas specs --update が通りません", out + err)
   restore.()
 
   # 8. 組み込みのメソッドへのブロックつきの呼び出しと、& で Proc を渡す呼び出しも、呼び出しごとの仕様から自動で出る（段階32）
@@ -191,8 +185,7 @@ begin
   out, st = Open3.capture2e("lake", "env", "lean", "SpinelSem/Specs/BalasBlocks.lean", chdir: File.join(ROOT, "lean"))
   check(st.success? && !out.include?("sorry"), "ブロックと Proc を渡す呼び出しのひな形を埋めた例が Lean で通りません", out)
   out, err, st = balas("specs", "--update")
-  check(st.success? && File.read(CHECKS).include?("#print axioms SpinelSem.Specs.BalasBlocks.program_output\n"),
-        "ブロックと Proc を渡す呼び出しのひな形を埋めたあと bin/balas specs --update が通らないか #print axioms を足しません", out + err)
+  check(st.success?, "ブロックと Proc を渡す呼び出しのひな形を埋めたあと bin/balas specs --update が通りません", out + err)
 ensure
   restore.()
 end

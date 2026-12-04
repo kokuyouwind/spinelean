@@ -106,18 +106,13 @@ namespace SpinelSem.FromRuby.ArrayUnshiftFloat.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
 /-- `def push_front(xs, v)` を翻訳した Lean のコード（引数はローカル変数 `xs`, `v`）。 -/
 def «push_front» (call : Callee) : RubyM Value := do
   dispatch call (← var "xs") "unshift" [← var "v"]
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «push_front_eq» (call : Callee) : denote call ArrayUnshiftFloat.«push_front».body = «push_front» call := by
-  simp only [ArrayUnshiftFloat.«push_front», «push_front», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [ArrayUnshiftFloat.«push_front», «push_front», denote_unfold] <;> rfl
 
 /-- `def insert_at(xs, i, v)` を翻訳した Lean のコード（引数はローカル変数 `xs`, `i`, `v`）。 -/
 def «insert_at» (call : Callee) : RubyM Value := do
@@ -125,8 +120,7 @@ def «insert_at» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «insert_at_eq» (call : Callee) : denote call ArrayUnshiftFloat.«insert_at».body = «insert_at» call := by
-  simp only [ArrayUnshiftFloat.«insert_at», «insert_at», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [ArrayUnshiftFloat.«insert_at», «insert_at», denote_unfold] <;> rfl
 
 /-- `def insert_sorted(xs, v)` を翻訳した Lean のコード（引数はローカル変数 `xs`, `v`）。 -/
 def «insert_sorted» (call : Callee) : RubyM Value := do
@@ -138,8 +132,7 @@ def «insert_sorted» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «insert_sorted_eq» (call : Callee) : denote call ArrayUnshiftFloat.«insert_sorted».body = «insert_sorted» call := by
-  simp only [ArrayUnshiftFloat.«insert_sorted», «insert_sorted», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [ArrayUnshiftFloat.«insert_sorted», «insert_sorted», denote_unfold] <;> rfl
 
 /-- `def dedup_f(xs)` を翻訳した Lean のコード（引数はローカル変数 `xs`）。 -/
 def «dedup_f» (call : Callee) : RubyM Value := do
@@ -147,17 +140,16 @@ def «dedup_f» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «dedup_f_eq» (call : Callee) : denote call ArrayUnshiftFloat.«dedup_f».body = «dedup_f» call := by
-  simp only [ArrayUnshiftFloat.«dedup_f», «dedup_f», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [ArrayUnshiftFloat.«dedup_f», «dedup_f», denote_unfold] <;> rfl
 
+set_option linter.unusedVariables false in
 /-- `def drop_f(xs, ys)` を翻訳した Lean のコード（引数はローカル変数 `xs`, `ys`）。 -/
 def «drop_f» (call : Callee) : RubyM Value := do
   binop .sub (← var "xs") (← var "ys")
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «drop_f_eq» (call : Callee) : denote call ArrayUnshiftFloat.«drop_f».body = «drop_f» call := by
-  simp only [ArrayUnshiftFloat.«drop_f», «drop_f», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [ArrayUnshiftFloat.«drop_f», «drop_f», denote_unfold] <;> rfl
 
 /-- `def remove_f(xs, v)` を翻訳した Lean のコード（引数はローカル変数 `xs`, `v`）。 -/
 def «remove_f» (call : Callee) : RubyM Value := do
@@ -165,7 +157,6 @@ def «remove_f» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «remove_f_eq» (call : Callee) : denote call ArrayUnshiftFloat.«remove_f».body = «remove_f» call := by
-  simp only [ArrayUnshiftFloat.«remove_f», «remove_f», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [ArrayUnshiftFloat.«remove_f», «remove_f», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.ArrayUnshiftFloat.Code

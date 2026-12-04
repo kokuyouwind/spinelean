@@ -31,7 +31,6 @@ theorem program_output (m : IntMode) :
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
 
-set_option linter.unusedSimpArgs false
 open SpinelSem.FromRuby SpinelSem.Specs.Grades
 
 /-- 本体の繰り返しが済んだ後の、引数の表と `s` の値。 -/
@@ -194,7 +193,7 @@ def charCount (s ch : String) : Nat := (strChars s).count ch
 theorem count_take_succ (xs : List String) (x : String) {i : Nat} (hi : i < xs.length) :
     (xs.take (i + 1)).count x = (xs.take i).count x + (if xs[i] = x then 1 else 0) := by
   rw [List.take_add_one, List.getElem?_eq_getElem hi, Option.toList_some, List.count_append]
-  by_cases h : xs[i] = x <;> simp [h, List.count_cons]
+  by_cases h : xs[i] = x <;> simp [h]
 
 /-- **`count_char(str, ch)` の仕様**: `str` の中の `ch` の数を返し、状態を変えない。
 Spinel モードでは文字数が int64 に収まること（いつも収まるが、意味論の String の長さには上限がないので前提にする）。 -/

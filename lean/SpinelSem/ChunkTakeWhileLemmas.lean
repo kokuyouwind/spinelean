@@ -18,7 +18,6 @@ truthy でない値が来たら `break` で `%each_pack` を抜ける。`chunk` 
 
 namespace SpinelSem
 
-set_option linter.unusedSimpArgs false
 
 /-! ## Enumerator の `take_while` の、ブロックの値が渡す値ごとに決まる場合 -/
 

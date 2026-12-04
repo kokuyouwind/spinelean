@@ -34,10 +34,6 @@ namespace SpinelSem.FromRuby.ChunkReserved.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
 /-- `def run_sizes(xs)` を翻訳した Lean のコード（引数はローカル変数 `xs`）。 -/
 def «run_sizes» (call : Callee) : RubyM Value := do
   sendBlock call (← dispatch call (← var "xs") "%chunk_e" [← procM false ["x"] [] (.ite (.binop .lt (.var "x") (.int 0)) (.sym "_neg") (.send (.var "x") "even?" []))]) "map" [] (blockM ["_k", "v"] ["_k", "v"] (do
@@ -46,8 +42,7 @@ def «run_sizes» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «run_sizes_eq» (call : Callee) : denote call ChunkReserved.«run_sizes».body = «run_sizes» call := by
-  simp only [ChunkReserved.«run_sizes», «run_sizes», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [ChunkReserved.«run_sizes», «run_sizes», denote_unfold] <;> rfl
 
 /-- `def show_runs(xs)` を翻訳した Lean のコード（引数はローカル変数 `xs`）。 -/
 def «show_runs» (call : Callee) : RubyM Value := do
@@ -57,7 +52,6 @@ def «show_runs» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «show_runs_eq» (call : Callee) : denote call ChunkReserved.«show_runs».body = «show_runs» call := by
-  simp only [ChunkReserved.«show_runs», «show_runs», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [ChunkReserved.«show_runs», «show_runs», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.ChunkReserved.Code

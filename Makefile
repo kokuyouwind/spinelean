@@ -8,7 +8,7 @@ check: lean proofs tables-check ruby-lean harness gen-check float-check float-st
 lean:
 	cd lean && lake build
 
-# 証明のルールの検査: 禁止語、lean/Checks.lean の #print axioms、全ファイルの全定数の公理（scripts/AxiomAudit.lean）
+# 証明のルールの検査: 禁止語、全ファイルの全定数の公理と凍結した主張の定理（scripts/AxiomAudit.lean）
 proofs: lean
 	scripts/check-proofs.sh
 

@@ -29,7 +29,6 @@ theorem program_output (m : IntMode) :
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
-set_option linter.unusedSimpArgs false
 
 /-!
 ### 段階53: `next`・`peek`・`rewind` の一般の仕様から
@@ -122,7 +121,7 @@ theorem twice_sum_call (k : Nat) (lo hi : Int) (c : Ctx) (st : St)
           rw [hdispE _ _ (by decide) (by simp [allocName])]; exact hnext
         simp only [BODY1, RubyM.bind_run, var_run, bindO_ok, hse, hpeek', hst]
         simp only [binop, binopO, evalBinOp_add hadd, liftE, bindO_ok, assign_run]
-        simp [s1', var_run, Env.lookup_set_of_ne _ _ (show "e" ≠ "t" by decide), he1'] at hnext' ⊢
+        simp [s1', Env.lookup_set_of_ne _ _ (show "e" ≠ "t" by decide), he1'] at hnext' ⊢
         exact hnext'
       · refine ⟨by omega, by simp [ho2, s1', ho1, hso], ?_, ?_, by simpa using hE2⟩
         · simp [restoreVars, he2, s1', Env.lookup_set_of_ne _ _ (show "e" ≠ "t" by decide), he1, hse]
@@ -210,10 +209,10 @@ theorem twice_sum_call (k : Nat) (lo hi : Int) (c : Ctx) (st : St)
     rw [hz, hx1, hx2]
     simp only [rangeM_run, bindO_ok]
     rw [heach']
-    simp only [bindO_ok, lit_run hz0]
+    simp only [bindO_ok]
     have hloop1' : callBlockM T "%loop" [] (blockM [] [] BODY1) c S2 = (.ok .nil, sF1) := hloop1
     rw [hloop1']
-    simp only [bindO_ok, var_run, hQe1]
+    simp only [bindO_ok, hQe1]
     rw [hrew']
     simp only [bindO_ok]
     have hloop2' : callBlockM T "%loop" [] (blockM [] [] BODY2) c s3 = (.ok .nil, sF2) := hloop2

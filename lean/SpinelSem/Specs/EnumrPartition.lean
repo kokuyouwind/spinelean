@@ -30,7 +30,6 @@ theorem program_output (m : IntMode) :
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
-set_option linter.unusedSimpArgs false
 
 /-!
 ### 段階66: Enumerator の `partition`・`take_while`
@@ -76,7 +75,7 @@ theorem blk_step1 (z : String) {body : RubyM Value} (c : Ctx) {s : St} {E : Env}
 theorem leProc_okP (pa0 k' : Nat) (c' : Ctx) (s : St) (m n : Int) :
     denote (table pmMs k') (.binop .le (.var "b") (.var "a")) c' { s with env := procArgsEnv pa0 m n s.heap } =
       (.ok (.bool (leVal (.int m) (.int n))), { s with env := procArgsEnv pa0 m n s.heap }) := by
-  simp [leVal, denote, rubym, bindParams, yieldArgs, var_run, Env.lookup_set_self, Env.lookup_set_of_ne, binopM_int,
+  simp [leVal, denote, rubym, bindParams, yieldArgs, var_run, Env.lookup_set_self, Env.lookup_set_of_ne, 
     binop, binopO, liftE, evalBinOp_le]
 
 /-- `xs.slice_when { |a, b| b <= a }` の Enumerator を作る（`SliceMap.sm_slice_enumr` を表 `pmMs` で）。 -/
@@ -111,7 +110,7 @@ theorem pm_slice_enumr (k pa0 : Nat) (xs : List Int) (c : Ctx) (st : St) (E : En
     obtain ⟨m, -, rfl⟩ := List.mem_map.1 hai
     obtain ⟨n, -, rfl⟩ := List.mem_map.1 hxi
     have hH : (smHeap pbody st.heap pa0 fs)[L]? = some (smProc pbody pa0) := by
-      simp [smHeap, L, List.getElem?_append_right]
+      simp [smHeap, L]
     have hh := hu.getElem? (by simp [smHeap, L]) hH
     have := table_proc_call (k := k') (c := c') h1 h2 h3 hh (leProc_okP pa0 k' c' s m n) rfl
     simpa using this
@@ -236,7 +235,7 @@ theorem split_ascents_spec (k pa : Nat) (xs : List Int) (c : Ctx) (st : St)
 theorem takeWhile_eq_take {α : Type} {p : α → Bool} : ∀ {l : List α} {i : Nat} (hi : i < l.length),
     (∀ j (hj : j < i), p (l[j]'(by omega)) = true) → p l[i] = false → l.takeWhile p = l.take i
   | [], _, hi, _, _ => by simp at hi
-  | a :: l, 0, _, _, hn => by simp at hn; simp [List.takeWhile_cons, hn]
+  | a :: l, 0, _, _, hn => by simp at hn; simp [hn]
   | a :: l, i + 1, hi, hall, hn => by
     have ha : p a = true := hall 0 (by omega)
     simp only [List.takeWhile_cons, ha, ite_true, List.take_succ_cons]
@@ -382,7 +381,7 @@ theorem before_multiple_of_3_call (k : Nat) (lo hi : Int) (c : Ctx) (st : St) (h
       S2.out = st.out ∧ arrGet S2.heap (st.heap.length + 1) = some (ys.takeWhile notMul3) ∧
       HeapUpd (fun j => st.heap.length ≤ j) st.heap S2.heap := by
     rw [EnumrPartition.Code.«before_multiple_of_3_eq»]
-    simp only [EnumrPartition.Code.«before_multiple_of_3», RubyM.bind_run, var_run, bindO_ok, rangeM_run]
+    simp only [EnumrPartition.Code.«before_multiple_of_3», RubyM.bind_run, var_run, bindO_ok]
     simp only [Env.lookup, List.zip, List.zipWith, List.lookup, show ("lo" == "lo") = true from rfl,
       show ("hi" == "lo") = false from rfl, show ("hi" == "hi") = true from rfl, bindO_ok, rangeM_run]
     obtain ⟨fs, hd, hE⟩ := range_each_enumr (ms := pmMs) (k := k + 3) (lo := lo) (up := hi) (x := false) (c := c)

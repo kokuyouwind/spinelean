@@ -29,7 +29,6 @@ theorem program_output (m : IntMode) :
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
-set_option linter.unusedSimpArgs false
 
 /-!
 ### 段階63: ブロックを覚える `chunk` の Enumerator の `map`
@@ -104,7 +103,7 @@ theorem even_chunk_map {pa pb : String} (hab : pa ≠ pb) (hpa : pa ≠ "xs") (h
       arrGet st'.heap (st.heap.length + 3) = some ((evenRuns xs).map f) ∧
       HeapUpd (fun j => st.heap.length ≤ j) st.heap st'.heap := by
   simp only [RubyM.bind_run, var_run, bindO_ok]
-  simp [procM, procLitO, ensureCells, allocO, List.lookup, ctorKey, Env.lookup, Env.set]
+  simp [procM, procLitO, ensureCells, allocO, List.lookup, ctorKey, Env.lookup]
   let L := st.heap.length
   let P0 : Env := procEnv [("xs", Value.ref "Array" pa0)] []
   let S1 : St := St.mk [("xs", Value.ref "Array" pa0)] st.out
@@ -131,7 +130,7 @@ theorem even_chunk_map {pa pb : String} (hab : pa ≠ pb) (hpa : pa ≠ "xs") (h
       table cmMs (k' + 1) procCallName [.ref "Proc" L, ys[i]] c' s = (.ok (ks[i]'(by omega)), s) := by
     intro i hi k' c' s _ hu
     have hH : H[L]? = some (.proc false ["x"] ((Expr.var "x").send "even?" []) P0) := by
-      simp [H, S1, L, List.getElem?_append_left, List.getElem?_append_right]
+      simp [H, S1, L]
     have hh := hu.getElem? (by simp [H, S1, L]) hH
     have hyi : ys[i] = .int (xs[i]'(by omega)) := by simp [ys]
     have hki : ks[i]'(by omega) = .bool (xs[i]'(by omega) % 2 == 0) := by simp [ks]
@@ -195,7 +194,7 @@ theorem even_chunk_map_alloc {pa pb : String} (hab : pa ≠ pb) (hpa : pa ≠ "x
           arrGet st'.heap a = some (g (evenRuns xs)[j])) ∧
       HeapUpd (fun j => st.heap.length ≤ j) st.heap st'.heap := by
   simp only [RubyM.bind_run, var_run, bindO_ok]
-  simp [procM, procLitO, ensureCells, allocO, List.lookup, ctorKey, Env.lookup, Env.set]
+  simp [procM, procLitO, ensureCells, allocO, List.lookup, ctorKey, Env.lookup]
   let L := st.heap.length
   let P0 : Env := procEnv [("xs", Value.ref "Array" pa0)] []
   let S1 : St := St.mk [("xs", Value.ref "Array" pa0)] st.out
@@ -222,7 +221,7 @@ theorem even_chunk_map_alloc {pa pb : String} (hab : pa ≠ pb) (hpa : pa ≠ "x
       table cmMs (k' + 1) procCallName [.ref "Proc" L, ys[i]] c' s = (.ok (ks[i]'(by omega)), s) := by
     intro i hi k' c' s _ hu
     have hH : H[L]? = some (.proc false ["x"] ((Expr.var "x").send "even?" []) P0) := by
-      simp [H, S1, L, List.getElem?_append_left, List.getElem?_append_right]
+      simp [H, S1, L]
     have hh := hu.getElem? (by simp [H, S1, L]) hH
     have hyi : ys[i] = .int (xs[i]'(by omega)) := by simp [ys]
     have hki : ks[i]'(by omega) = .bool (xs[i]'(by omega) % 2 == 0) := by simp [ks]

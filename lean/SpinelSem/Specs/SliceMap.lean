@@ -30,7 +30,6 @@ theorem program_output (m : IntMode) :
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
-set_option linter.unusedSimpArgs false
 
 /-!
 ### 段階65: `chunk_while`・`slice_when` の Enumerator の `map`・`select`・`reject`・`to_a`・`filter_map`
@@ -85,13 +84,13 @@ def ProcOk (pbody : Expr) (g : Value → Value → Bool) : Prop :=
 /-- `a == b`（`chunk_while { |a, b| a == b }` の Proc）。 -/
 theorem eqProc_ok : ProcOk (.binop .eq (.var "a") (.var "b")) (fun a b => decide (a = b)) := by
   refine ⟨rfl, fun pa0 k' c' s m n => ?_⟩
-  simp [denote, rubym, bindParams, yieldArgs, var_run, Env.lookup_set_self, Env.lookup_set_of_ne, binopM_int,
+  simp [denote, rubym, bindParams, yieldArgs, var_run, Env.lookup_set_self, Env.lookup_set_of_ne, 
     binop, binopO, liftE, evalBinOp_eq]
 
 /-- `b <= a`（`slice_when { |a, b| b <= a }` の Proc）。 -/
 theorem leProc_ok : ProcOk (.binop .le (.var "b") (.var "a")) leVal := by
   refine ⟨rfl, fun pa0 k' c' s m n => ?_⟩
-  simp [leVal, denote, rubym, bindParams, yieldArgs, var_run, Env.lookup_set_self, Env.lookup_set_of_ne, binopM_int,
+  simp [leVal, denote, rubym, bindParams, yieldArgs, var_run, Env.lookup_set_self, Env.lookup_set_of_ne, 
     binop, binopO, liftE, evalBinOp_le]
 
 /-- `proc { |a, b| pbody }` を作る: Proc をヒープの末尾に足す。 -/
@@ -99,7 +98,7 @@ theorem sm_procM (pbody : Expr) (pa0 : Nat) (c : Ctx) (st : St) :
     procM false ["a", "b"] [] pbody c { st with env := [("xs", Value.ref "Array" pa0)] } =
       (.ok (.ref "Proc" st.heap.length),
         { st with env := [("xs", Value.ref "Array" pa0)], heap := st.heap ++ [smProc pbody pa0] }) := by
-  simp [procM, procLitO, ensureCells, allocO, List.lookup, ctorKey, Env.lookup, Env.set, smProc]
+  simp [procM, procLitO, ensureCells, allocO, List.lookup, ctorKey, smProc]
 
 /-- **`xs.chunk_while { ... }`・`xs.slice_when { ... }` の Enumerator を作る**: 組の配列と Enumerator をヒープの末尾に足し、
 Enumerator を返す。その Enumerator について、`enumr_slice_*` の前提（覚えたメソッドと組の配列、Proc の呼び出し）が成り立つ。 -/
@@ -132,7 +131,7 @@ theorem sm_slice_enumr (inv : Bool) {pbody : Expr} {g : Value → Value → Bool
     obtain ⟨m, -, rfl⟩ := List.mem_map.1 hai
     obtain ⟨n, -, rfl⟩ := List.mem_map.1 hxi
     have hH : (smHeap pbody st.heap pa0 fs)[L]? = some (smProc pbody pa0) := by
-      simp [smHeap, L, List.getElem?_append_right]
+      simp [smHeap, L]
     have hh := hu.getElem? (by simp [smHeap, L]) hH
     have := table_proc_call (k := k') (c := c') h1 h2 h3 hh (hp.2 pa0 k' c' s m n) hp.1
     simpa using this
@@ -621,7 +620,7 @@ theorem filter_map_longSize (L : List (List Value)) :
   | cons r L ih =>
     by_cases h : 2 ≤ r.length
     · simp [longSize, h, ih, Value.truthy, List.filter_cons]
-    · simp [longSize, h, ih, Value.truthy, List.filter_cons]
+    · simp [longSize, h, ih, Value.truthy]
 
 /-- **`repeat_counts` の仕様**（区切りのモデルを使わない形）: 返す配列の中身は、同じ値が続く区切りのうち長さが2以上のものの長さを
 順に並べたもの。どの長さも、`xs` の連続した部分で同じ値だけが並ぶもの `seg` の長さ（2以上）。 -/
@@ -662,7 +661,7 @@ theorem ascents_of_call (k pa : Nat) (xs : List Int) (c : Ctx) (st : St)
       sm_slice_enumr false leProc_ok k pa xs c st [("xs", Value.ref "Array" pa)] ha
     simp only [sliceEName, sliceWhenEName, Bool.false_eq_true, ↓reduceIte] at hd
     rw [hd]
-    simp only [bindO_ok, assign_run, var_run]
+    simp only [bindO_ok, assign_run]
     let L := st.heap.length
     let H := smHeap (.binop .le (.var "b") (.var "a")) st.heap pa fs
     have hHl : H.length = L + 3 := by simp [H, smHeap, L]

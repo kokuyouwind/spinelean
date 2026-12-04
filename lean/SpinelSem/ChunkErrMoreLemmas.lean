@@ -17,7 +17,6 @@ docs/decisions/2026-12-03-chunk-err-more.md。
 
 namespace SpinelSem
 
-set_option linter.unusedSimpArgs false
 
 /-! ## 一般の仕様: `%each_pack` が途中で例外で止まるとき -/
 
@@ -43,9 +42,9 @@ theorem enumr_reject_errW {ms : Methods} {k a n : Nat} {cl m : String} {rv : Val
   rw [table_succ]
   simp only [blockName] at h1 h2 h3 ⊢
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_enumrReject]
-  simp only [invokeBuiltinO, invokeBlockO, enumMethod, hpr, withHomeO_false]
+  simp only [invokeBuiltinO, invokeBlockO, enumMethod]
   simp [enumrRejBody, enumNeedBlockE, denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, arrLit, allocO, enumPushE,
-    Methods.find?, MethodDef.optOk, MethodDef.withDefaults, defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, withHomeO,
+    Methods.find?, Expr.hasProcRet, Expr.hasProcRetList, withHomeO,
     selfVal, evalSelf, liftE, denoteArgs_nil, Env.set, Env.lookup, catchRetO, enumR, outOfModelE, bindO]
   subst hst
   rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
@@ -110,7 +109,7 @@ theorem enumr_reject_errW {ms : Methods} {k a n : Nat} {cl m : String} {rv : Val
         refine ⟨.nil, St.mk s.env s2.out s2.heap
           (restoreVars E [enumX, enumY, cmpVar] (E.set "%x" v) :: s2.frames), ?_, rfl, ?_, ?_⟩
         · rw [yieldBlkO_cons hF]
-          simp [bindParams, yieldArgs_one, enumX, denote, rubym, denoteArgs_cons, denoteArgs_nil, var, hr1,
+          simp [bindParams, yieldArgs_one, enumX, denote, rubym, denoteArgs_cons, denoteArgs_nil, var, 
             yieldM, yieldO, hm1, hY2, hv'', he2]
         · rw [ht]; exact HeapUpd.append _ _ _
         · simp only [hv'', ite_true] at hJ2
@@ -162,9 +161,9 @@ theorem enumr_each_with_index_errW {ms : Methods} {k a n : Nat} {fs : List (Stri
   simp only [hpr, withHomeO_false]
   obtain ⟨t0, ht0⟩ := hst
   have hf' : fieldsGet st.heap a = some fs := by rw [ht0]; exact fieldsGet_append_list hf _
-  simp [denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, ivar, ivarO, curRef, ctorKey, hf', hmeth]
+  simp [denote, selfKey, blockMarker, List.lookup, rubym, ivar, ivarO, curRef, ctorKey, hf', hmeth]
   simp only [hcs]
-  simp [pickM, denoteList, enumrWithIndexE, denote, rubym, liftE, Env.set, enumI, blockGivenM, blockMarker, List.lookup, lit_run hf0,
+  simp [pickM, denoteList, enumrWithIndexE, denote, rubym, liftE, Env.set, enumI, blockGivenM, blockMarker, List.lookup, 
     selfVal, evalSelf, denoteArgs_nil, bindO, catchRetO, selfKey]
   rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
   simp only [blockM, methodKey]
@@ -198,8 +197,8 @@ theorem enumr_each_with_index_errW {ms : Methods} {k a n : Nat} {fs : List (Stri
         (restoreVars E [enumX, enumY, cmpVar] (((E.set "%x" v).set "%y" v').set "%i" (.int (i + 1))) :: s2.frames),
         ?_, rfl, heapUpd_false_iff.2 ⟨t, ht⟩, ?_⟩
       · rw [yieldBlkO_cons hF]
-        simp [bindParams, yieldArgs_one, enumX, enumY, denote, rubym, denoteArgs_cons, denoteArgs_nil, var, hI1, hI2,
-          yieldM, yieldO, hm1, hY2, he2, Env.lookup_set_self, assign_run, binop, binopO, lit_run hf1,
+        simp [bindParams, yieldArgs_one, enumX, enumY, denote, rubym, denoteArgs_cons, denoteArgs_nil, var, hI1, 
+          yieldM, yieldO, hm1, hY2, he2, Env.lookup_set_self, assign_run, binop, binopO, 
           evalBinOp_add hfi, liftE]
       · refine ⟨restoreVars E [enumX, enumY, cmpVar] (((E.set "%x" v).set "%y" v').set "%i" (.int (i + 1))), s2.frames,
           rfl, ?_, ?_, ?_, ?_, ?_, ?_⟩
@@ -244,9 +243,9 @@ theorem enumr_take_while_errW {ms : Methods} {k a n : Nat} {cl m : String} {rv :
   rw [table_succ]
   simp only [blockName] at h1 h2 h3 ⊢
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_enumrTakeWhile]
-  simp only [invokeBuiltinO, invokeBlockO, enumMethod, hpr, withHomeO_false]
+  simp only [invokeBuiltinO, invokeBlockO, enumMethod]
   simp [enumrTakeWhileBody, enumNeedBlockE, denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, arrLit, allocO,
-    enumPushE, Methods.find?, MethodDef.optOk, MethodDef.withDefaults, defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList,
+    enumPushE, Methods.find?, Expr.hasProcRet, Expr.hasProcRetList,
     withHomeO, selfVal, evalSelf, liftE, denoteArgs_nil, Env.set, Env.lookup, catchRetO, enumR, outOfModelE, bindO]
   subst hst
   rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
@@ -335,9 +334,9 @@ theorem enumr_drop_while_errW {ms : Methods} {k a n : Nat} {cl m : String} {rv :
   rw [table_succ]
   simp only [blockName] at h1 h2 h3 ⊢
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_enumrDropWhile]
-  simp only [invokeBuiltinO, invokeBlockO, enumMethod, hpr, withHomeO_false]
+  simp only [invokeBuiltinO, invokeBlockO, enumMethod]
   simp [enumrDropWhileBody, enumNeedBlockE, denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, arrLit, allocO,
-    enumPushE, Methods.find?, MethodDef.optOk, MethodDef.withDefaults, defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList,
+    enumPushE, Methods.find?, Expr.hasProcRet, Expr.hasProcRetList,
     withHomeO, selfVal, evalSelf, liftE, denoteArgs_nil, Env.set, Env.lookup, catchRetO, enumR, enumF, outOfModelE, bindO]
   subst hst
   rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
@@ -384,7 +383,7 @@ theorem enumr_drop_while_errW {ms : Methods} {k a n : Nat} {cl m : String} {rv :
         · refine ⟨.nil, St.mk s.env s2.out s2.heap
             (restoreVars E [enumX, enumY, cmpVar] (E.set "%x" v) :: s2.frames), ?_, rfl, ?_, ?_⟩
           · rw [yieldBlkO_cons hF]
-            simp [bindParams, yieldArgs_one, enumX, enumF, denote, rubym, denoteArgs_cons, denoteArgs_nil, var, hr1, hf1,
+            simp [bindParams, yieldArgs_one, enumX, denote, rubym, denoteArgs_cons, denoteArgs_nil, var, hf1,
               yieldM, yieldO, hm1, hY2, hv', he2, show (Value.bool false).truthy = false from rfl]
           · rw [ht]; exact HeapUpd.append _ _ _
           · simp only [hv', ite_true, Bool.not_true] at hJ2
@@ -407,8 +406,8 @@ theorem enumr_drop_while_errW {ms : Methods} {k a n : Nat} {cl m : String} {rv :
               rw [Env.lookup_of_lookup (by rw [lookup_set_ne _ _ (by decide), lookup_set_ne _ _ (by decide)]; exact hr)]
             have hx2 : ((E.set "%x" v).set "%f" (.bool true)).lookup "%x" = v := by
               rw [Env.lookup_of_lookup (by rw [lookup_set_ne _ _ (by decide)]; exact lookup_set_self _ _ _)]
-            simp [bindParams, yieldArgs_one, enumX, enumF, denote, rubym, denoteArgs_cons, denoteArgs_nil, var, hr1, hf1,
-              yieldM, yieldO, hm1, hY2, hv'', he2, show (Value.bool false).truthy = false from rfl, hr2, hx2,
+            simp [bindParams, yieldArgs_one, enumX, denote, rubym, denoteArgs_cons, denoteArgs_nil, var, hr1, hf1,
+              yieldM, yieldO, hm1, hY2, hv'', he2, show (Value.bool false).truthy = false from rfl,  
               dispatch_array, arraySendO, hq2, St.setHeap, assign]
             done
           · rw [ht]
@@ -418,7 +417,7 @@ theorem enumr_drop_while_errW {ms : Methods} {k a n : Nat} {cl m : String} {rv :
               rfl, ?_, ?_, ?_, ?_, ?_, ?_, arrGet_set_self hql2 _, ?_⟩
             all_goals try simp only [enumX, enumY, cmpVar, lookup_restore_xyc hx hy hc]
             · simp [lookup_set_ne, hr]
-            · simp [lookup_set_ne, lookup_set_self]
+            · simp [lookup_set_self]
             · simp [lookup_set_ne, blockMarker] at hm ⊢; exact hm
             · simp
             · simp
@@ -433,7 +432,7 @@ theorem enumr_drop_while_errW {ms : Methods} {k a n : Nat} {cl m : String} {rv :
         refine ⟨.ref "Array" q, St.mk s.env s.out (s.heap.set q (.arr (vs ++ [v])))
           (restoreVars E [enumX, enumY, cmpVar] (E.set "%x" v) :: F), ?_, rfl, ?_, ?_⟩
         · rw [yieldBlkO_cons hF]
-          simp [bindParams, yieldArgs_one, enumX, enumF, denote, rubym, denoteArgs_cons, denoteArgs_nil, var, hr1, hf1,
+          simp [bindParams, yieldArgs_one, enumX, denote, rubym, denoteArgs_cons, denoteArgs_nil, var, hr1, hf1,
             Env.lookup_set_self, dispatch_array, hpush, show (Value.bool true).truthy = true from rfl]
         · exact HeapUpd.set (W := (· = st.heap.length)) rfl _
         · refine ⟨restoreVars E [enumX, enumY, cmpVar] (E.set "%x" v), F, true, vs ++ [v], rfl, ?_, ?_, ?_, ?_, ?_, ?_,

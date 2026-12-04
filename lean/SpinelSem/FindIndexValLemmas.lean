@@ -14,7 +14,6 @@ docs/decisions/2026-12-03-each-with-index-enumerator.md。Enumerable#find_index 
 
 namespace SpinelSem
 
-set_option linter.unusedSimpArgs false
 
 theorem builtinEnumTarget_arrFindIndexNB :
     builtinEnumTarget? "Array#find_index" = some (enumFindIndexM "Array", false) := by
@@ -36,8 +35,8 @@ theorem arr_find_index_val_call {ms : Methods} {k b : Nat} {xs : List Value} {v 
   rw [table_succ]
   simp only [methodKey, Methods.find?] at h1 h2 h3 ⊢
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_arrFindIndexNB, invokeBuiltinO, invokeDefO, Methods.find?]
-  simp [enumFindIndexM, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
-    defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU, enumNeedBlockE]
+  simp [enumFindIndexM, enumMethod, withHomeO, catchRetO, enumFoldE, enumEachE,
+    Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU, enumNeedBlockE]
   generalize hB : Expr.seq _ _ = B
   have key : ∃ S, denote (table ms (k+1)) B c { env := [(selfKey, Value.ref "Array" b), (cmpA, v)], out := st.out, heap := st.heap, frames := st.frames } = (.ok (idxVal (xs.findIdx? (fun x => (q x).truthy))), S) ∧ S.out = st.out ∧ S.heap = st.heap ∧ S.frames = st.frames := by
     subst hB
@@ -63,14 +62,14 @@ theorem arr_find_index_val_call {ms : Methods} {k b : Nat} {xs : List Value} {v 
       have hxi : xs[i] ∈ xs := List.getElem_mem hi
       have hfi : Fits c.mode ((i : Int) + 1) := by have := hfits (i + 1) (by omega); simpa using this
       have hq' := fun s => hq _ hxi (table ms (k + 1)) c s rfl
-      simp [Block.run, blockM, blockO, bindParams, rubym, enumX, enumY, cmpVar, enumR, enumI, denoteArgs_cons, denoteArgs_nil, denote,
-        Env.lookup_set_self, var, env_lookup_eq, lookup_set_self, hI1, hA1, hq', binop, binopO, lit_run hf1, evalBinOp_add hfi]
+      simp [Block.run, blockM, blockO, bindParams, rubym, enumX, enumY, cmpVar,     
+        var, env_lookup_eq, lookup_set_self, hI1, hA1, hq', binop, binopO, lit_run hf1, evalBinOp_add hfi]
       by_cases hp : (q xs[i]).truthy = true
       · right
         simp only [hp, ite_true, breakM, RubyM.throw]
         simp [handleO, excO]
         refine ⟨_, _, ⟨rfl, rfl⟩, rfl, hsh, hso, hsf, ?_⟩
-        simp only [findIdx?_of_take_none hi hnf hp, idxVal, Option.map_some, Option.getD_some, restoreVars, hx, hy, hc']
+        simp only [findIdx?_of_take_none hi hnf hp, idxVal, restoreVars, hx, hy, hc']
         simp only [lookup_filter_ite, lookup_set_ite]; simp
       · left
         have hp' : (q xs[i]).truthy = false := by simpa using hp

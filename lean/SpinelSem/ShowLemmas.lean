@@ -11,7 +11,6 @@ docs/decisions/2026-12-01-show-collections.md。
 - `arr_to_s_run`・`puts_arr_run`: 配列の `to_s` と `puts` の呼び出しを、上の表示に書き換える
 -/
 
-set_option linter.unusedSimpArgs false
 
 namespace SpinelSem
 

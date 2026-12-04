@@ -91,18 +91,13 @@ namespace SpinelSem.FromRuby.IntBase.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
 /-- `def digit_char(d)` を翻訳した Lean のコード（引数はローカル変数 `d`）。 -/
 def «digit_char» (call : Callee) : RubyM Value := do
   dispatch call (← strLit "0123456789abcdefghijklmnopqrstuvwxyz") "[]" [← var "d"]
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «digit_char_eq» (call : Callee) : denote call IntBase.«digit_char».body = «digit_char» call := by
-  simp only [IntBase.«digit_char», «digit_char», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [IntBase.«digit_char», «digit_char», denote_unfold] <;> rfl
 
 /-- `def digit_value(c)` を翻訳した Lean のコード（引数はローカル変数 `c`）。 -/
 def «digit_value» (call : Callee) : RubyM Value := do
@@ -120,8 +115,7 @@ def «digit_value» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «digit_value_eq» (call : Callee) : denote call IntBase.«digit_value».body = «digit_value» call := by
-  simp only [IntBase.«digit_value», «digit_value», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [IntBase.«digit_value», «digit_value», denote_unfold] <;> rfl
 
 /-- `def nat_to_s(n, base)` を翻訳した Lean のコード（引数はローカル変数 `n`, `base`）。 -/
 def «nat_to_s» (call : Callee) : RubyM Value := do
@@ -132,8 +126,7 @@ def «nat_to_s» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «nat_to_s_eq» (call : Callee) : denote call IntBase.«nat_to_s».body = «nat_to_s» call := by
-  simp only [IntBase.«nat_to_s», «nat_to_s», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [IntBase.«nat_to_s», «nat_to_s», denote_unfold] <;> rfl
 
 /-- `def int_to_s(n, base)` を翻訳した Lean のコード（引数はローカル変数 `n`, `base`）。 -/
 def «int_to_s» (call : Callee) : RubyM Value := do
@@ -144,17 +137,16 @@ def «int_to_s» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «int_to_s_eq» (call : Callee) : denote call IntBase.«int_to_s».body = «int_to_s» call := by
-  simp only [IntBase.«int_to_s», «int_to_s», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [IntBase.«int_to_s», «int_to_s», denote_unfold] <;> rfl
 
+set_option linter.unusedVariables false in
 /-- `def space?(c)` を翻訳した Lean のコード（引数はローカル変数 `c`）。 -/
 def «space?» (call : Callee) : RubyM Value := do
   orM (do orM (do orM (do orM (do orM (do binop .eq (← var "c") (← strLit " ")) (do binop .eq (← var "c") (← strLit "\t"))) (do binop .eq (← var "c") (← strLit "\n"))) (do binop .eq (← var "c") (← strLit "\x0b"))) (do binop .eq (← var "c") (← strLit "\x0c"))) (do binop .eq (← var "c") (← strLit "\x0d"))
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «space?_eq» (call : Callee) : denote call IntBase.«space?».body = «space?» call := by
-  simp only [IntBase.«space?», «space?», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [IntBase.«space?», «space?», denote_unfold] <;> rfl
 
 /-- `def skip_spaces(s, i)` を翻訳した Lean のコード（引数はローカル変数 `s`, `i`）。 -/
 def «skip_spaces» (call : Callee) : RubyM Value := do
@@ -165,8 +157,7 @@ def «skip_spaces» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «skip_spaces_eq» (call : Callee) : denote call IntBase.«skip_spaces».body = «skip_spaces» call := by
-  simp only [IntBase.«skip_spaces», «skip_spaces», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [IntBase.«skip_spaces», «skip_spaces», denote_unfold] <;> rfl
 
 /-- `def read_digits(s, i, base)` を翻訳した Lean のコード（引数はローカル変数 `s`, `i`, `base`）。 -/
 def «read_digits» (call : Callee) : RubyM Value := do
@@ -190,8 +181,7 @@ def «read_digits» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «read_digits_eq» (call : Callee) : denote call IntBase.«read_digits».body = «read_digits» call := by
-  simp only [IntBase.«read_digits», «read_digits», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [IntBase.«read_digits», «read_digits», denote_unfold] <;> rfl
 
 /-- `def str_to_i(s, base)` を翻訳した Lean のコード（引数はローカル変数 `s`, `base`）。 -/
 def «str_to_i» (call : Callee) : RubyM Value := do
@@ -211,8 +201,7 @@ def «str_to_i» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «str_to_i_eq» (call : Callee) : denote call IntBase.«str_to_i».body = «str_to_i» call := by
-  simp only [IntBase.«str_to_i», «str_to_i», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [IntBase.«str_to_i», «str_to_i», denote_unfold] <;> rfl
 
 /-- `def roundtrip(n, base)` を翻訳した Lean のコード（引数はローカル変数 `n`, `base`）。 -/
 def «roundtrip» (call : Callee) : RubyM Value := do
@@ -220,7 +209,6 @@ def «roundtrip» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «roundtrip_eq» (call : Callee) : denote call IntBase.«roundtrip».body = «roundtrip» call := by
-  simp only [IntBase.«roundtrip», «roundtrip», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [IntBase.«roundtrip», «roundtrip», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.IntBase.Code

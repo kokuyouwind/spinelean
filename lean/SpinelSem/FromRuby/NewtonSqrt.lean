@@ -28,10 +28,7 @@ namespace SpinelSem.FromRuby.NewtonSqrt.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
+set_option linter.unusedVariables false in
 /-- `def sqrt_newton(a, n)` を翻訳した Lean のコード（引数はローカル変数 `a`, `n`）。 -/
 def «sqrt_newton» (call : Callee) : RubyM Value := do
   let _ ← assign "x" (← var "a")
@@ -44,7 +41,6 @@ def «sqrt_newton» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «sqrt_newton_eq» (call : Callee) : denote call NewtonSqrt.«sqrt_newton».body = «sqrt_newton» call := by
-  simp only [NewtonSqrt.«sqrt_newton», «sqrt_newton», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [NewtonSqrt.«sqrt_newton», «sqrt_newton», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.NewtonSqrt.Code

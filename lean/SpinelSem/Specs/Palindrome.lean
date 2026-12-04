@@ -29,7 +29,6 @@ theorem program_output (m : IntMode) :
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
-set_option linter.unusedSimpArgs false
 open SpinelSem.FromRuby
 
 /-!
@@ -60,7 +59,7 @@ theorem reverse_body (s : String) (c : Ctx) (hm : c.mode = .cruby ∨ s.length �
   have hsub : Fits c.mode ((s.length : Int) - 1) := hfitz _ (by omega) (by omega)
   simp only [Palindrome.Code.«reverse», RubyM.bind_run, bindO_ok, strLit_run (by decide : isAscii "" = true),
     assign_run, var_run, dispatch_str, reduceStrLitEq, reduceIsBuiltinMethod, evalSend_length, liftE_ok, lit_run (fits_small (by omega) (by omega) : Fits c.mode 1),
-    binop_int, binop_str, binop_float, binop_bool, binop_nil, binop_ref_nil, binop_r_nil, binop_r_int, evalBinOp_sub hsub, Env.lookup_set_of_ne _ _ (show "s" ≠ "r" by decide), Env.lookup_cons, ite_true]
+    binop_r_int, evalBinOp_sub hsub, Env.lookup_set_of_ne _ _ (show "s" ≠ "r" by decide), Env.lookup_cons, ite_true]
   generalize hW : whileM _ _ c _ = W
   let cs := s.toList
   have hcs : cs.length = s.length := hlen
@@ -105,7 +104,7 @@ theorem reverse_body (s : String) (c : Ctx) (hm : c.mode = .cruby ∨ s.length �
       exact ⟨hout, x, hr, by simpa using hx⟩
   obtain ⟨t, rfl, hout, x, hr, hx⟩ := hres
   refine ⟨t, ?_, hout⟩
-  simp only [bindO_ok, var_run, hr]
+  simp only [bindO_ok, hr]
   congr
   apply String.ext
   simp [hx, cs]
@@ -134,7 +133,7 @@ theorem palindrome_call (s : String) (k : Nat) (c : Ctx) (hm : c.mode = .cruby �
   rw [Palindrome.Code.«palindrome?_eq»]
   have hr := reverse_call s k c hm hfuel { st with env := [("s", .str s)] }
   simp only [Palindrome.Code.«palindrome?», hp, RubyM.bind_run, var_run, List.zip_cons_cons, List.zip_nil_left,
-    Env.lookup_cons, ite_true, bindO_ok, hr, binop_int, binop_str, binop_float, binop_bool, binop_nil, binop_ref_nil, binop_r_nil, binop_r_int, evalBinOp_eq_str, liftE_ok]
+    Env.lookup_cons, ite_true, bindO_ok, hr, binop_str, evalBinOp_eq_str, liftE_ok]
   congr 3
   apply decide_eq_decide.mpr
   constructor

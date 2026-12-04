@@ -53,26 +53,21 @@ namespace SpinelSem.FromRuby.FormatPrint.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
 /-- `def row(name, qty, price)` を翻訳した Lean のコード（引数はローカル変数 `name`, `qty`, `price`）。 -/
 def «row» (call : Callee) : RubyM Value := do
   dispatch call (← strLit "%-8s|%4d|%8.2f") "%format" [← var "name", ← var "qty", ← var "price"]
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «row_eq» (call : Callee) : denote call FormatPrint.«row».body = «row» call := by
-  simp only [FormatPrint.«row», «row», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [FormatPrint.«row», «row», denote_unfold] <;> rfl
 
+set_option linter.unusedVariables false in
 /-- `def hex(n)` を翻訳した Lean のコード（引数はローカル変数 `n`）。 -/
 def «hex» (call : Callee) : RubyM Value := do
   binop .mod (← strLit "%04x") (← var "n")
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «hex_eq» (call : Callee) : denote call FormatPrint.«hex».body = «hex» call := by
-  simp only [FormatPrint.«hex», «hex», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [FormatPrint.«hex», «hex», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.FormatPrint.Code

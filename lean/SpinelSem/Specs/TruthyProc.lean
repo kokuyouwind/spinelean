@@ -30,7 +30,6 @@ theorem program_output (m : IntMode) :
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
-set_option linter.unusedSimpArgs false
 
 open SpinelSem.Specs.SliceEach (equalRuns descCutRuns gtVal)
 
@@ -97,13 +96,13 @@ theorem count_same_runs_call (k pa : Nat) (xs : List Int) (c : Ctx) (st : St)
       obtain ⟨m, -, rfl⟩ := List.mem_map.1 hai
       obtain ⟨n, -, rfl⟩ := List.mem_map.1 hxi
       have hh : s.heap[L]? = some (.proc false ["a", "b"] body P0) := by
-        rw [ht]; simp [H, S1, L, List.getElem?_append_left, List.getElem?_append_right]
+        rw [ht]; simp [H, S1, L]
       have hb : denote (table tpMs k') body c'
           { s with env := bindParams P0 ["a", "b"] (yieldArgs ["a", "b"] [.int m, .int n] s.heap) } =
           (.ok (if m = n then Value.int m else Value.bool false),
             { s with env := bindParams P0 ["a", "b"] (yieldArgs ["a", "b"] [.int m, .int n] s.heap) }) := by
         by_cases hmn : m = n <;> simp [body, denote, rubym, bindParams, yieldArgs, var_run, Env.lookup_set_self, Env.lookup_set_of_ne,
-          binopM_int, binop, binopO, liftE, evalBinOp_eq, hmn, Value.truthy]
+          binop, binopO, liftE, evalBinOp_eq, hmn, Value.truthy]
       refine ⟨if m = n then Value.int m else Value.bool false, ?_, ?_⟩
       · rw [table_proc_call h1 h2 h3 hh hb]
       · by_cases hmn : m = n <;> simp [hmn, Value.truthy]
@@ -178,13 +177,13 @@ theorem count_desc_cuts_call (k pa : Nat) (xs : List Int) (c : Ctx) (st : St)
       obtain ⟨m, -, rfl⟩ := List.mem_map.1 hai
       obtain ⟨n, -, rfl⟩ := List.mem_map.1 hxi
       have hh : s.heap[L]? = some (.proc false ["a", "b"] body P0) := by
-        rw [ht]; simp [H, S1, L, List.getElem?_append_left, List.getElem?_append_right]
+        rw [ht]; simp [H, S1, L]
       have hb : denote (table tpMs k') body c'
           { s with env := bindParams P0 ["a", "b"] (yieldArgs ["a", "b"] [.int m, .int n] s.heap) } =
           (.ok (if n < m then Value.int n else Value.nil),
             { s with env := bindParams P0 ["a", "b"] (yieldArgs ["a", "b"] [.int m, .int n] s.heap) }) := by
         by_cases hmn : n < m <;> simp [body, denote, rubym, bindParams, yieldArgs, var_run, Env.lookup_set_self, Env.lookup_set_of_ne,
-          binopM_int, binop, binopO, liftE, evalBinOp_lt, hmn, Value.truthy]
+          binop, binopO, liftE, evalBinOp_lt, hmn, Value.truthy]
       refine ⟨if n < m then Value.int n else Value.nil, ?_, ?_⟩
       · rw [table_proc_call h1 h2 h3 hh hb]
       · by_cases hmn : n < m <;> simp [hmn, Value.truthy, gtVal]

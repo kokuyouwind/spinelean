@@ -4,10 +4,13 @@
 
 ## 証明済み
 
-`lean/Checks.lean` の `#print axioms` が対象。許可する axiom は `propext` / `Classical.choice` / `Quot.sound` だけ。
-2026-12-04 から、`scripts/AxiomAudit.lean`（`make check` の `proofs`）が、`Checks.lean` に並べていない定理も含めて `lean/SpinelSem/` の全ファイルの
+`lean/SpinelSem/` の全ファイルのすべての定数が対象。許可する axiom は `propext` / `Classical.choice` / `Quot.sound` だけ。
+`scripts/AxiomAudit.lean`（`make check` の `proofs`）が、`lean/SpinelSem/` の全ファイルの
 すべての定数について、依存する公理がこの3つだけであること、`axiom`・`@[implemented_by]`・`@[extern]`・`unsafe` がないこと、
 `opaque`（`partial def` を含む）が証明の外の表示用のものだけであることを確かめる（docs/decisions/2026-12-04-axiom-audit.md）。
+手で並べた定理の一覧（`lean/Checks.lean` の `#print axioms`）は 2026-12-04 にやめた。一覧が受け持っていた「主要定理がなくなると気づく」役目は、
+同じ検査が「凍結した主張（`Correct.lean` の引数のない `Prop`）のそれぞれに、それを型に持つ定理がある」ことを見て受け継ぐ
+（docs/decisions/2026-12-04-remove-checks-lean.md）。
 
 | 定理 | 内容 |
 | --- | --- |
@@ -985,7 +988,7 @@ Enumerator の `filter_map` の一般の仕様（`SliceMapLemmas.lean`）を証�
   段階36から、Hash リテラルの値の呼び出しの最初の引数をキーより先に評価するバグ（`hash-literal-value-call-before-key`）も真似る。
   コンパイルエラーの分類（`COMPILE_BUGS`）には、ブロックの `break` を外す・入れ子の `b.call` の引数を 0 にする・`x op= a[i]` を `x = x op a[i]` にする書き換えも足した
   書き換えは診断用で意味論には入れない。書き換えが Spinel の本当のバグの形とずれていると、別のバグを既知として見逃しうる
-- 現状 `make check` は、Lean のビルド、禁止構文と axiom の検査（文字の検査、`Checks.lean` の `#print axioms`、全定数の検査 `scripts/AxiomAudit.lean`）、`harness/ast.rb` の表の照合（`tables-check`）、Ruby ファイルから生成した Lean の AST の鮮度、CRuby・Spinel・意味論の差分テスト、生成コードの検査、固定シードのランダム差分テスト、TLC の smoke 仕様を流す。
+- 現状 `make check` は、Lean のビルド、禁止構文と axiom の検査（文字の検査、全定数の検査 `scripts/AxiomAudit.lean`）、`harness/ast.rb` の表の照合（`tables-check`）、Ruby ファイルから生成した Lean の AST の鮮度、CRuby・Spinel・意味論の差分テスト、生成コードの検査、固定シードのランダム差分テスト、TLC の smoke 仕様を流す。
   CI（GitHub Actions）は使わず、ローカル実行が基本
 
 ## 証明の外にあるもの（今後）

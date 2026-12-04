@@ -29,7 +29,6 @@ theorem program_output (m : IntMode) :
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
-set_option linter.unusedSimpArgs false
 open SpinelSem.FromRuby
 
 /-!
@@ -55,7 +54,7 @@ theorem next_light_call (ms : Methods) (hms : ms.find? "next_light" = some Light
   refine table_call_pure { st with env := [("s", .sym s)] } (m := LightFib.«next_light») hms rfl ?_ rfl
   rw [LightFib.Code.«next_light_eq»]
   have hp : LightFib.«next_light».params = ["s"] := rfl
-  simp only [LightFib.Code.«next_light», hp, rubym, List.zip, List.zipWith, List.lookup]
+  simp only [LightFib.Code.«next_light», hp, rubym, List.zip, List.zipWith]
   by_cases hg : s = "green"
   · subst hg; rfl
   · by_cases hy : s = "yellow"

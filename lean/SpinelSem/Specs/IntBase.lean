@@ -32,7 +32,6 @@ theorem program_output (m : IntMode) :
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
-set_option linter.unusedSimpArgs false
 
 /-!
 ### 実証: `Integer#to_s(base)` と `String#to_i(base)` の往復（docs/roadmap.md の L0）
@@ -189,7 +188,7 @@ theorem digit_value_call (ch : Char) (k : Nat) (c : Ctx) (st : St) :
     show ((ch.toNat : Int) ≤ 90) = (ch.toNat ≤ 90) from propext (by omega)]
   by_cases h1 : 48 ≤ ch.toNat <;> by_cases h2 : ch.toNat ≤ 57 <;> by_cases h3 : 97 ≤ ch.toNat <;>
     by_cases h4 : ch.toNat ≤ 122 <;> by_cases h5 : 65 ≤ ch.toNat <;> by_cases h6 : ch.toNat ≤ 90 <;>
-    simp [h1, h2, h3, h4, h5, h6, liftE, hsub, show ¬ (ch.toNat ≤ 57 ∧ 97 ≤ ch.toNat) by omega] <;> omega
+    simp [h1, h2, h3, h4, h5, h6, liftE, hsub] <;> omega
 
 
 theorem nat_to_s_call (b : Nat) (hb : 2 ≤ b) (hb' : b ≤ 36) (n : Nat) (k : Nat) (hk : n + 2 ≤ k) (c : Ctx)
@@ -335,7 +334,7 @@ theorem skip_spaces_call (s : String) (i0 : Nat) (hi0 : i0 ≤ s.length) (k : Na
           rw [← hD, List.drop_eq_getElem_cons hj, List.dropWhile_cons_of_pos hc]
         · simp only [μ, hi, Env.lookup_set_self]; omega
       · intro hc
-        simp only [truthy_bool, Bool.not_eq_true] at hc
+        simp only [truthy_bool] at hc
         refine ⟨hout, j, hjL, hi, ?_⟩
         rw [← hD, List.drop_eq_getElem_cons hj, List.dropWhile_cons_of_neg (by simp [hc])]
     · have hjL' : j = cs.length := by omega
@@ -381,7 +380,7 @@ theorem read_digits_call (b : Nat) (hb : 2 ≤ b) (hb' : b ≤ 36) (s : String) 
     have hR : readVal b (cs.drop i0) = readB b 0 (cs.drop i0) := by
       rw [List.drop_eq_getElem_cons hlt]; simp [readVal, hdv]
     simp [IntBase.Code.«read_digits», rubym, lit_run (hfz 0 (by omega) (by omega)), andM_run,
-      show (i0 : Int) < s.length by omega, hidx, digit_value_call, hdv]
+      show (i0 : Int) < s.length by omega, hidx, digit_value_call]
     generalize hW : whileM _ _ c _ = W
     let R := readB b 0 (cs.drop i0)
     let Com : St → Prop := fun t => (t.out, t.heap) = (st.out, st.heap) ∧ t.env.lookup "s" = .str s ∧
@@ -431,8 +430,8 @@ theorem read_digits_call (b : Nat) (hb : 2 ≤ b) (hb' : b ≤ 36) (s : String) 
             left
             refine ⟨.int ((j : Int) + 1), { t with env := (t.env.set "d" (.int (digitValue cs[j]))).set "i" (.int ((j : Int) + 1)) },
               ?_, ⟨⟨hout, ?_, ?_⟩, j + 1, v, by omega, ?_, ?_, ?_⟩, ?_⟩
-            · simp [rubym, hi, hs, hv, hbase, hidx, hidx1, digit_value_call, hdu, hd, andM_run, evalBinOp_eq_str,
-                singleton_eq_iff, hu, evalBinOp_add (hfz ((j : Int) + 1) (by omega) (by omega)),
+            · simp [rubym, hi, hs, hbase, hidx, hidx1, digit_value_call, hdu, andM_run, evalBinOp_eq_str,
+                hu, evalBinOp_add (hfz ((j : Int) + 1) (by omega) (by omega)),
                 show (j : Int) + 1 < s.length by omega, hd1, cs, show ¬ (36 : Int) < b by omega, digitValue_underscore]
             · simp [rubym, hs]
             · simp [rubym, hbase]
@@ -461,15 +460,15 @@ theorem read_digits_call (b : Nat) (hb : 2 ≤ b) (hb' : b ≤ 36) (s : String) 
                   push_cast at hidx1
                   have hd1 : ¬ digitValue cs[j + 1] < b := fun h => hu ⟨hu0, hj1, hj1, h⟩
                   have hd1' : ¬ (digitValue cs[j + 1] : Int) < b := by omega
-                  simp [rubym, hi, hs, hv, hbase, hidx, hidx1, digit_value_call, hdu, hd, andM_run, evalBinOp_eq_str,
-                    singleton_eq_iff, hu0, evalBinOp_add (hfz ((j : Int) + 1) (by omega) (by omega)),
+                  simp [rubym, hi, hs, hbase, hidx, hidx1, digit_value_call, hdu, andM_run, evalBinOp_eq_str,
+                    hu0, evalBinOp_add (hfz ((j : Int) + 1) (by omega) (by omega)),
                     show (j : Int) + 1 < s.length by omega, hd1', cs, show ¬ (36 : Int) < b by omega,
                     digitValue_underscore, breakM, RubyM.throw]
-                · simp [rubym, hi, hs, hv, hbase, hidx, digit_value_call, hdu, hd, andM_run, evalBinOp_eq_str,
-                    singleton_eq_iff, hu0, evalBinOp_add (hfz ((j : Int) + 1) (by omega) (by omega)),
+                · simp [rubym, hi, hs, hbase, hidx, hdu, andM_run, evalBinOp_eq_str,
+                    hu0, evalBinOp_add (hfz ((j : Int) + 1) (by omega) (by omega)),
                     show ¬ (j : Int) + 1 < s.length by omega, cs, show ¬ (36 : Int) < b by omega,
                     digitValue_underscore, breakM, RubyM.throw]
-              · simp [rubym, hi, hs, hv, hbase, hidx, digit_value_call, hd, andM_run, evalBinOp_eq_str,
+              · simp [rubym, hi, hs, hbase, hidx, digit_value_call, hd, andM_run, evalBinOp_eq_str,
                   singleton_eq_iff, hu0, cs, breakM, RubyM.throw]
             · simp [rubym]; rw [hv, ← hRv, hQ]
       · refine ⟨.bool false, t, by simp [rubym, hi, hs, show ¬ (j : Int) < s.length by omega], by simp, fun _ => ?_⟩
@@ -558,7 +557,7 @@ theorem str_to_i_call (b : Nat) (hb : 2 ≤ b) (hb' : b ≤ 36) (s : String) (k 
         rw [hsp]; rfl
       refine ex_ok ?_ ?_ <;>
         simp [IntBase.Code.«str_to_i», rubym, lit_run h0, hsk, andM_run, orM_run, show (j : Int) < s.length by omega,
-          hidx, evalBinOp_eq_str, singleton_eq_iff, hmi', evalBinOp_add (hfz ((j : Int) + 1) (by omega) (by omega)),
+          hidx, evalBinOp_eq_str, hmi', evalBinOp_add (hfz ((j : Int) + 1) (by omega) (by omega)),
           hr, neg, hneg _ hv, hval]
     by_cases hpl : cs[j] = '+'
     · have hsp : sp = (false, cs.drop (j + 1)) := by
@@ -572,7 +571,7 @@ theorem str_to_i_call (b : Nat) (hb : 2 ≤ b) (hb' : b ≤ 36) (s : String) (k 
         rw [hsp]; rfl
       refine ex_ok ?_ ?_ <;>
         simp [IntBase.Code.«str_to_i», rubym, lit_run h0, hsk, andM_run, orM_run, show (j : Int) < s.length by omega,
-          hidx, evalBinOp_eq_str, singleton_eq_iff, hpl', evalBinOp_add (hfz ((j : Int) + 1) (by omega) (by omega)),
+          hidx, evalBinOp_eq_str, hpl', evalBinOp_add (hfz ((j : Int) + 1) (by omega) (by omega)),
           hr, hval]
     · have hsp : sp = (false, cs.drop j) := by
         show splitSign _ = _

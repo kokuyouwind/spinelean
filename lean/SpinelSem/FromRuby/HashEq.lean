@@ -54,17 +54,13 @@ namespace SpinelSem.FromRuby.HashEq.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
+set_option linter.unusedVariables false in
 /-- `def same_map?(a, b)` を翻訳した Lean のコード（引数はローカル変数 `a`, `b`）。 -/
 def «same_map?» (call : Callee) : RubyM Value := do
   binop .eq (← var "a") (← var "b")
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «same_map?_eq» (call : Callee) : denote call HashEq.«same_map?».body = «same_map?» call := by
-  simp only [HashEq.«same_map?», «same_map?», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [HashEq.«same_map?», «same_map?», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.HashEq.Code

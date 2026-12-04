@@ -30,7 +30,6 @@ theorem program_output (m : IntMode) :
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
-set_option linter.unusedSimpArgs false
 
 /-!
 ### 段階61: ブロックを覚える `chunk_while`・`slice_when` の Enumerator の `each`
@@ -130,12 +129,12 @@ theorem count_equal_runs_call (k pa : Nat) (xs : List Int) (c : Ctx) (st : St)
       obtain ⟨m, -, rfl⟩ := List.mem_map.1 hai
       obtain ⟨n, -, rfl⟩ := List.mem_map.1 hxi
       have hh : s.heap[L]? = some (.proc false ["a", "b"] body P0) := by
-        rw [ht]; simp [H, S1, L, List.getElem?_append_left, List.getElem?_append_right]
+        rw [ht]; simp [H, S1, L]
       have hb : denote (table seMs k') body c'
           { s with env := bindParams P0 ["a", "b"] (yieldArgs ["a", "b"] [.int m, .int n] s.heap) } =
           (.ok (.bool (decide (Value.int m = Value.int n))),
             { s with env := bindParams P0 ["a", "b"] (yieldArgs ["a", "b"] [.int m, .int n] s.heap) }) := by
-        simp [body, denote, rubym, bindParams, yieldArgs, var_run, Env.lookup_set_self, Env.lookup_set_of_ne, binopM_int,
+        simp [body, denote, rubym, bindParams, yieldArgs, var_run, Env.lookup_set_self, Env.lookup_set_of_ne, 
           binop, binopO, liftE, evalBinOp_eq]
       rw [table_proc_call h1 h2 h3 hh hb]
     let Y : Blk := yieldBlkO ["_r"] ["_r"] ((do
@@ -244,13 +243,13 @@ theorem total_slice_size_call (k pa : Nat) (xs : List Int) (c : Ctx) (st : St)
       obtain ⟨m, -, rfl⟩ := List.mem_map.1 hai
       obtain ⟨n, -, rfl⟩ := List.mem_map.1 hxi
       have hh : s.heap[L]? = some (.proc false ["a", "b"] body P0) := by
-        rw [ht]; simp [H, S1, L, List.getElem?_append_left, List.getElem?_append_right]
+        rw [ht]; simp [H, S1, L]
       have hb : denote (table seMs k') body c'
           { s with env := bindParams P0 ["a", "b"] (yieldArgs ["a", "b"] [.int m, .int n] s.heap) } =
           (.ok (.bool (gtVal (.int m) (.int n))),
             { s with env := bindParams P0 ["a", "b"] (yieldArgs ["a", "b"] [.int m, .int n] s.heap) }) := by
         simp [body, gtVal, denote, rubym, bindParams, yieldArgs, var_run, Env.lookup_set_self, Env.lookup_set_of_ne,
-          binopM_int, binop, binopO, liftE, evalBinOp_lt]
+          binop, binopO, liftE, evalBinOp_lt]
       rw [table_proc_call h1 h2 h3 hh hb]
     let Y : Blk := yieldBlkO ["r"] ["r"] ((do
         let a ← var "t"
@@ -328,7 +327,7 @@ theorem max_blk_step (c : Ctx) {s : St} {E : Env} {F : List Env} {i : Nat} {q : 
     · rw [yieldBlkO_cons hF]
       have hgt : decide ((run.length : Int) > (i : Int)) = true := by simp; omega
       simp [bindParams, yieldArgs_one, RubyM.bind_run, var_run, bindO_ok, Env.lookup_set_self, dispatch_array, arraySendO, hq,
-        binop, binopO, liftE, assign_run, hbB', evalBinOp_gt, Value.truthy, hgt, hlt, handleO]
+        binop, binopO, liftE, assign_run, hbB', evalBinOp_gt, Value.truthy, hlt, handleO]
       rfl
     · rw [restoreVars_lookup_notin _ (by decide), lookup_set_self]; simp; omega
     · exact restoreVars_lookup_none _ hr _ (.inr (by simp))
@@ -336,7 +335,7 @@ theorem max_blk_step (c : Ctx) {s : St} {E : Env} {F : List Env} {i : Nat} {q : 
     · rw [yieldBlkO_cons hF]
       have hgt : decide ((run.length : Int) > (i : Int)) = false := by simp; omega
       simp [bindParams, yieldArgs_one, RubyM.bind_run, var_run, bindO_ok, Env.lookup_set_self, dispatch_array, arraySendO, hq,
-        binop, binopO, liftE, assign_run, hbB', evalBinOp_gt, Value.truthy, hgt, hlt, handleO, RubyM.pure]
+        binop, binopO, liftE, hbB', evalBinOp_gt, Value.truthy, hlt, handleO]
       rfl
     · rw [restoreVars_lookup_notin _ (by decide), hbB]; simp; omega
     · exact restoreVars_lookup_none _ hr _ (.inr (by simp))
@@ -381,13 +380,13 @@ theorem longest_ascending_call (k pa : Nat) (xs : List Int) (c : Ctx) (st : St)
       obtain ⟨m, -, rfl⟩ := List.mem_map.1 hai
       obtain ⟨n, -, rfl⟩ := List.mem_map.1 hxi
       have hh : s.heap[L]? = some (.proc false ["a", "b"] body P0) := by
-        rw [ht]; simp [H, S1, L, List.getElem?_append_left, List.getElem?_append_right]
+        rw [ht]; simp [H, S1, L]
       have hb : denote (table seMs k') body c'
           { s with env := bindParams P0 ["a", "b"] (yieldArgs ["a", "b"] [.int m, .int n] s.heap) } =
           (.ok (.bool (leVal (.int m) (.int n))),
             { s with env := bindParams P0 ["a", "b"] (yieldArgs ["a", "b"] [.int m, .int n] s.heap) }) := by
         simp [body, leVal, denote, rubym, bindParams, yieldArgs, var_run, Env.lookup_set_self, Env.lookup_set_of_ne,
-          binopM_int, binop, binopO, liftE, evalBinOp_le]
+          binop, binopO, liftE, evalBinOp_le]
       rw [table_proc_call h1 h2 h3 hh hb]
     let Y : Blk := yieldBlkO ["r"] ["r"] ((do
         if (← binop BinOp.gt (← dispatch (table seMs (k + 4)) (← var "r") "size" []) (← var "best")).truthy then

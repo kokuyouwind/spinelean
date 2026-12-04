@@ -22,7 +22,6 @@ docs/decisions/2026-12-03-chunk-key-while.md。段階70（`ChunkKeyLemmas.lean`�
 
 namespace SpinelSem
 
-set_option linter.unusedSimpArgs false
 
 /-! ## `partition` -/
 

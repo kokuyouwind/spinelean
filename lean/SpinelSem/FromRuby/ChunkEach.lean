@@ -52,10 +52,6 @@ namespace SpinelSem.FromRuby.ChunkEach.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
 /-- `def run_lengths(xs)` を翻訳した Lean のコード（引数はローカル変数 `xs`）。 -/
 def «run_lengths» (call : Callee) : RubyM Value := do
   let _ ← assign "out" (← arrLit [])
@@ -66,8 +62,7 @@ def «run_lengths» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «run_lengths_eq» (call : Callee) : denote call ChunkEach.«run_lengths».body = «run_lengths» call := by
-  simp only [ChunkEach.«run_lengths», «run_lengths», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [ChunkEach.«run_lengths», «run_lengths», denote_unfold] <;> rfl
 
 /-- `def longest_run(xs, m)` を翻訳した Lean のコード（引数はローカル変数 `xs`, `m`）。 -/
 def «longest_run» (call : Callee) : RubyM Value := do
@@ -82,8 +77,7 @@ def «longest_run» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «longest_run_eq» (call : Callee) : denote call ChunkEach.«longest_run».body = «longest_run» call := by
-  simp only [ChunkEach.«longest_run», «longest_run», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [ChunkEach.«longest_run», «longest_run», denote_unfold] <;> rfl
 
 /-- `def count_runs(xs)` を翻訳した Lean のコード（引数はローカル変数 `xs`）。 -/
 def «count_runs» (call : Callee) : RubyM Value := do
@@ -95,7 +89,6 @@ def «count_runs» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «count_runs_eq» (call : Callee) : denote call ChunkEach.«count_runs».body = «count_runs» call := by
-  simp only [ChunkEach.«count_runs», «count_runs», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [ChunkEach.«count_runs», «count_runs», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.ChunkEach.Code

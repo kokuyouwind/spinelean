@@ -31,7 +31,6 @@ theorem program_output (m : IntMode) :
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
-set_option linter.unusedSimpArgs false
 open SpinelSem.FromRuby
 
 /-!
@@ -144,7 +143,7 @@ theorem gcd_send_type_error (ms : Methods) (hms : ms.find? (methodKey "Integer" 
   · rfl
   · show denote _ IntGcdOpen.Integer.«gcd».body _ _ = _
     rw [IntGcdOpen.Code.Integer.«gcd_eq»]
-    simp [IntGcdOpen.Code.Integer.«gcd», hp, rubym, List.lookup, hy, selfKey]
+    simp [IntGcdOpen.Code.Integer.«gcd», hp, rubym, hy, selfKey]
 
 /-- **`x.lcm(y)` の仕様**: 整数 x, y について、`class Integer` で足した `lcm` は `Int.lcm x y` を返し、状態を変えない
 （|x|, |y| と `Int.lcm x y` がモードの範囲に収まり、|y| が while の上限 `c.fuel` より小さい）。`lcm` の中の `gcd(other)` は
@@ -196,7 +195,7 @@ theorem lcm_send (ms : Methods) (hmg : ms.find? (methodKey "Integer" "gcd") = so
     have hp1 : ¬ ((p : Int) < 0) := by omega
     have hp2 : -(p : Int) < 0 := by omega
     rcases hxn with rfl | rfl <;> rcases hyp with rfl | rfl <;>
-    simp [hn1, hn2, hp1, hp2, IntGcdOpen.Code.Integer.«lcm», hp, rubym, List.lookup, orM_run, lit_run h0, hg,
+    simp [hn1, hp1, IntGcdOpen.Code.Integer.«lcm», hp, rubym, List.lookup, orM_run, lit_run h0, hg,
       negM_run hnx, negM_run hny, Env.set, selfVal, evalSelf, selfKey,
       hdiv, hmul, hn, hp0, Nat.pos_iff_ne_zero.mp hn, Nat.pos_iff_ne_zero.mp hp0]
 

@@ -16,7 +16,6 @@ docs/decisions/2026-12-03-array-eq.md。意味論の `eqH` が、別の番地の
 
 namespace SpinelSem
 
-set_option linter.unusedSimpArgs false
 
 /-- `==` が値の等しさで決まる値（段階75）。Float は NaN の同一性、オブジェクトは番地や要素を見るので入れない。 -/
 def PlainV : Value → Prop
@@ -29,7 +28,7 @@ theorem eqUnknownH_plain {h : Heap} {x y : Value} (hx : PlainV x) (hy : PlainV y
 theorem evalBinOp_eq_plain (mode : IntMode) {x y : Value} (hx : PlainV x) (hy : PlainV y) :
     (evalBinOp mode .eq x y).map Value.truthy = .ok (decide (x = y)) := by
   cases x <;> cases y <;> simp_all [PlainV, evalBinOp, intBinOp, Value.isObj, Except.map, Value.truthy] <;>
-    first | rfl | (split <;> simp_all [Value.truthy]) | skip
+    first | rfl | (split <;> simp_all) | skip
 
 /-- 要素どうし（`PlainV`）の `==` は値の等しさ。 -/
 theorem eqH_plain (mode : IntMode) (h : Heap) (n : Nat) {x y : Value} (hx : PlainV x) (hy : PlainV y) :
@@ -46,7 +45,7 @@ theorem allM_congr' {α : Type} {f g : α → Except Error Bool} : ∀ {xs : Lis
 theorem allM_zip_decide {xs ys : List Value} (hl : xs.length = ys.length) :
     (xs.zip ys).allM (fun p => (Except.ok (decide (p.1 = p.2)) : Except Error Bool)) = .ok (decide (xs = ys)) := by
   induction xs generalizing ys with
-  | nil => cases ys <;> simp_all [List.allM]; rfl
+  | nil => cases ys <;> simp_all; rfl
   | cons x xs ih =>
     cases ys with
     | nil => simp at hl
@@ -122,8 +121,8 @@ theorem hash_find_index_val_call {ms : Methods} {k a : Nat} {es : List (Value ×
   rw [table_succ]
   simp only [methodKey, Methods.find?] at h1 h2 h3 ⊢
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_hashFindIndexNB, invokeBuiltinO, invokeDefO, Methods.find?]
-  simp [enumFindIndexM, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
-    defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU, enumNeedBlockE, Expr.assocEach]
+  simp [enumFindIndexM, enumMethod, withHomeO, catchRetO, enumFoldE, enumEachE,
+    Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU, enumNeedBlockE, Expr.assocEach]
   generalize hB : Expr.seq _ _ = B
   let p : Value × Value → Bool := fun kv => (q kv.1 kv.2).truthy
   let H1 : Heap := st.heap.set a (.hash es d (n + 1))
@@ -159,8 +158,8 @@ theorem hash_find_index_val_call {ms : Methods} {k a : Nat} {es : List (Value ×
           { s with heap := s.heap ++ [.arr [es[i].1, es[i].2]], env := e } =
           (.ok (q es[i].1 es[i].2), { s with heap := s.heap ++ [.arr [es[i].1, es[i].2]], env := e }) := by
         intro e; rw [hsl]; exact hq _ hxi _ c _ ys rfl (by simp [hsh, H1]) hys
-      simp [Block.run, blockM, blockO, bindParams, rubym, enumX, enumY, cmpVar, enumR, enumI, denoteArgs_cons, denoteArgs_nil, denote,
-        Env.lookup_set_self, var, env_lookup_eq, lookup_set_self, hI1, hA1, hq', binop, binopO, lit_run hf1, evalBinOp_add hfi]
+      simp [Block.run, blockM, blockO, bindParams, rubym, enumX, enumY, cmpVar,     
+        var, env_lookup_eq, lookup_set_self, hI1, hA1, hq', binop, binopO, lit_run hf1, evalBinOp_add hfi]
       have hys' : ∀ o ∈ ys ++ [HeapObj.arr [es[i].1, es[i].2]], ∃ zs, o = .arr zs := by
         intro o ho; rcases List.mem_append.1 ho with ho | ho
         · exact hys o ho
@@ -170,7 +169,7 @@ theorem hash_find_index_val_call {ms : Methods} {k a : Nat} {es : List (Value ×
         simp only [hp, ite_true, breakM, RubyM.throw]
         simp [handleO, excO]
         refine ⟨_, _, ⟨rfl, rfl⟩, rfl, ⟨ys ++ [.arr [es[i].1, es[i].2]], by simp [hsh]⟩, hso, hsf, ?_⟩
-        simp only [findIdx?_of_take_none (p := p) hi hnf hp, idxVal, Option.map_some, Option.getD_some, restoreVars, hx, hy, hc']
+        simp only [findIdx?_of_take_none (p := p) hi hnf hp, idxVal, restoreVars, hx, hy, hc']
         simp only [lookup_filter_ite, lookup_set_ite]; simp
       · left
         have hp' : (q es[i].1 es[i].2).truthy = false := by simpa using hp

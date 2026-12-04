@@ -42,7 +42,6 @@ Enumerator は、どれも「値を順にブロックに渡す呼び出し」で
 
 namespace SpinelSem
 
-set_option linter.unusedSimpArgs false
 
 /-! ## ヒープの書き換え（`HeapUpd`）
 

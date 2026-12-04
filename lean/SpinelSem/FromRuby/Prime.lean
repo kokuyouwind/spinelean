@@ -27,10 +27,7 @@ namespace SpinelSem.FromRuby.Prime.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
+set_option linter.unusedVariables false in
 /-- `def prime?(n)` を翻訳した Lean のコード（引数はローカル変数 `n`）。 -/
 def «prime?» (call : Callee) : RubyM Value := do
   if (← binop .lt (← var "n") (← lit 2)).truthy then
@@ -50,7 +47,6 @@ def «prime?» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «prime?_eq» (call : Callee) : denote call Prime.«prime?».body = «prime?» call := by
-  simp only [Prime.«prime?», «prime?», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [Prime.«prime?», «prime?», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.Prime.Code

@@ -17,7 +17,6 @@ docs/decisions/2026-12-03-slice-map.md。段階63・64 の一般の仕様（`enu
 -/
 
 namespace SpinelSem
-set_option linter.unusedSimpArgs false
 
 /-! ## `map`・`to_a`・`select`・`reject` -/
 
@@ -283,7 +282,7 @@ theorem enumr_slice_reject_v (inv : Bool) {ms : Methods} {k a w b p : Nat} {fs :
         simpa using hr.append t
       · simp only [hgi, List.filter_cons, List.filter_nil]
         simp at hgi
-        simp only [hgi, Bool.not_false, ite_true, Bool.false_eq_true, ite_false]
+        simp only [Bool.not_false, ite_true, Bool.false_eq_true, ite_false]
         exact (hr.snoc hv).append t)
   refine ⟨vs, s', hrun, he, hI, hva, ?_, hu⟩
   rwa [List.take_of_length_le (Nat.le_refl _)] at hR
@@ -356,9 +355,9 @@ theorem enumr_filter_map_yieldsW {ms : Methods} {k a n : Nat} {c : Ctx} {h : Hea
   rw [table_succ]
   simp only [blockName] at h1 h2 h3 ⊢
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_enumrFilterMap]
-  simp only [invokeBuiltinO, invokeBlockO, enumMethod, hpr, withHomeO_false]
+  simp only [invokeBuiltinO, invokeBlockO, enumMethod]
   simp [enumrFilterMapBody, enumNeedBlockE, denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, arrLit, allocO,
-    enumPushE, Methods.find?, MethodDef.optOk, MethodDef.withDefaults, defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList,
+    enumPushE, Methods.find?, Expr.hasProcRet, Expr.hasProcRetList,
     withHomeO, selfVal, evalSelf, liftE, denoteArgs_nil, Env.set, Env.lookup, catchRetO, enumR, outOfModelE, bindO]
   subst hst
   rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
@@ -408,7 +407,7 @@ theorem enumr_filter_map_yieldsW {ms : Methods} {k a n : Nat} {c : Ctx} {h : Hea
         refine ⟨.ref "Array" q, St.mk s.env s2.out (s2.heap.set q (.arr (vs ++ [v'])))
           (restoreVars E [enumX, enumY, cmpVar] ((E.set "%x" v).set "%y" v') :: s2.frames), ?_, rfl, ?_, ?_⟩
         · rw [yieldBlkO_cons hF]
-          simp [bindParams, yieldArgs_one, enumX, enumY, denote, rubym, denoteArgs_cons, denoteArgs_nil, var, hr1,
+          simp [bindParams, yieldArgs_one, enumX, enumY, denote, rubym, denoteArgs_cons, denoteArgs_nil, var, 
             yieldM, yieldO, hm1, hY2, hv', he2, Env.lookup_set_self, hr0, dispatch_array, hpush, assign_run]
         · rw [ht]
           exact (HeapUpd.append _ _ _).trans (HeapUpd.set (W := (· = st.heap.length)) rfl _)
@@ -426,7 +425,7 @@ theorem enumr_filter_map_yieldsW {ms : Methods} {k a n : Nat} {c : Ctx} {h : Hea
       · refine ⟨.nil, St.mk s.env s2.out s2.heap
           (restoreVars E [enumX, enumY, cmpVar] ((E.set "%x" v).set "%y" v') :: s2.frames), ?_, rfl, ?_, ?_⟩
         · rw [yieldBlkO_cons hF]
-          simp [bindParams, yieldArgs_one, enumX, enumY, denote, rubym, denoteArgs_cons, denoteArgs_nil, var, hr1,
+          simp [bindParams, yieldArgs_one, enumX, enumY, denote, rubym, denoteArgs_cons, denoteArgs_nil, var, 
             yieldM, yieldO, hm1, hY2, hv', he2, Env.lookup_set_self, assign_run]
         · rw [ht]; exact HeapUpd.append _ _ _
         · simp only [hv'] at hJ2

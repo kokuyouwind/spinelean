@@ -49,10 +49,7 @@ namespace SpinelSem.FromRuby.IntGcdOpen.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
+set_option linter.unusedVariables false in
 /-- `class Integer` の `def gcd(other)` を翻訳した Lean のコード。 -/
 def Integer.«gcd» (call : Callee) : RubyM Value := do
   if (← isAM "Integer" (← var "other")).truthy then
@@ -67,8 +64,7 @@ def Integer.«gcd» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem Integer.«gcd_eq» (call : Callee) : denote call IntGcdOpen.Integer.«gcd».body = Integer.«gcd» call := by
-  simp only [IntGcdOpen.Integer.«gcd», Integer.«gcd», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [IntGcdOpen.Integer.«gcd», Integer.«gcd», denote_unfold] <;> rfl
 
 /-- `class Integer` の `def lcm(other)` を翻訳した Lean のコード。 -/
 def Integer.«lcm» (call : Callee) : RubyM Value := do
@@ -85,8 +81,7 @@ def Integer.«lcm» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem Integer.«lcm_eq» (call : Callee) : denote call IntGcdOpen.Integer.«lcm».body = Integer.«lcm» call := by
-  simp only [IntGcdOpen.Integer.«lcm», Integer.«lcm», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [IntGcdOpen.Integer.«lcm», Integer.«lcm», denote_unfold] <;> rfl
 
 /-- `class Integer` の `def gcdlcm(other)` を翻訳した Lean のコード。 -/
 def Integer.«gcdlcm» (call : Callee) : RubyM Value := do
@@ -97,7 +92,6 @@ def Integer.«gcdlcm» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem Integer.«gcdlcm_eq» (call : Callee) : denote call IntGcdOpen.Integer.«gcdlcm».body = Integer.«gcdlcm» call := by
-  simp only [IntGcdOpen.Integer.«gcdlcm», Integer.«gcdlcm», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [IntGcdOpen.Integer.«gcdlcm», Integer.«gcdlcm», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.IntGcdOpen.Code

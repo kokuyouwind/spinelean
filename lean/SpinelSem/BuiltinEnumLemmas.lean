@@ -9,7 +9,6 @@ docs/decisions/2026-12-02-builtin-enum.md。段階45 の `EachStops`（途中で
 
 namespace SpinelSem
 
-set_option linter.unusedSimpArgs false
 
 theorem enum_any_call {ms : Methods} {k : Nat} {C : String} {fs : List (String × Value)} {xs : List Value} {c : Ctx}
     {st : St} {ub : Blk} {q : Value → Value}
@@ -24,12 +23,12 @@ theorem enum_any_call {ms : Methods} {k : Nat} {C : String} {fs : List (String �
   rw [table_succ]
   simp only [invokeO, hn, ht, invokeBlockO, hf]
   simp [enumAnyM, enumPredM, enumCondE, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
-    defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU, enumNeedBlockE]
+    defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU]
   generalize hB : Expr.seq _ _ = B
   have key : ∃ S, denote (table ms (k+1)) B c { env := [(blockMarker, Value.bool true), (selfKey, Value.obj C fs)], out := st.out, heap := st.heap, frames := st.frames } = (.ok (.bool (xs.any (fun x => (q x).truthy))), S) ∧ S.out = st.out ∧ S.heap = st.heap ∧ S.frames = st.frames := by
     subst hB
     simp [rubym, denote, selfVal, evalSelf, liftE, Env.set, List.lookup, Env.lookup, selfKey, cmpA, enumR, enumU, denoteArgs_nil,
-      blockGivenM_run, blockMarker]
+      blockMarker]
     rw [sendBlock_obj _ _ _ (by decide)]
     generalize hY : yieldBlkO _ _ _ = Y
     let p : Value → Bool := fun x => (q x).truthy
@@ -121,7 +120,7 @@ theorem enum_first_call {ms : Methods} {k : Nat} {C : String} {fs : List (String
       intro i hi s ⟨hi0, hsh, hso, E, hsf, hr, hx, hy, hc'⟩ _
       subst hY hi0
       rw [yieldBlkO_cons hsf]
-      simp [blockM, yieldArgs_one, bindParams, rubym, enumX, enumY, cmpVar, denote, Env.lookup_set_self, breakM, RubyM.throw]
+      simp [blockM, yieldArgs_one, bindParams, rubym, enumX, enumY, cmpVar, Env.lookup_set_self, breakM, RubyM.throw]
       refine ⟨_, _, ⟨rfl, rfl⟩, fun w h => Error.noConfusion h, rfl, hsh, hso, _, rfl, ?_⟩
       have hans : ans = xs[0] := by
         obtain ⟨y, ys, rfl⟩ : ∃ y ys, xs = y :: ys := by
@@ -183,7 +182,7 @@ theorem enum_include_call {ms : Methods} {k : Nat} {C : String} {fs : List (Stri
       have ha1 : List.lookup "%a" (E.set "%x" xs[i]) = some obj := by
         rw [lookup_set_ne _ _ (by decide)]; exact ha
       have hEa : E.lookup "%a" = obj := by simp [Env.lookup, ha]
-      simp [blockM, yieldArgs_one, bindParams, rubym, enumX, enumY, cmpVar, cmpA, denote, Env.lookup_set_self, ha1,
+      simp [blockM, yieldArgs_one, bindParams, rubym, enumX, enumY, cmpVar, Env.lookup_set_self, 
         hEa, hq _ hxi]
       by_cases hp : eq xs[i] = true
       · simp only [hp, ite_true, breakM, RubyM.throw]

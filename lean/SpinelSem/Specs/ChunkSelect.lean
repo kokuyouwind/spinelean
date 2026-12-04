@@ -29,7 +29,6 @@ theorem program_output (m : IntMode) :
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
-set_option linter.unusedSimpArgs false
 
 /-!
 ### 段階64: ブロックを覚える `chunk` の Enumerator の `select`・`reject`・`to_a`
@@ -67,7 +66,7 @@ theorem even_procM (pa0 : Nat) (c : Ctx) (st : St) :
     procM false ["x"] [] (.send (.var "x") "even?" []) c { st with env := [("xs", Value.ref "Array" pa0)] } =
       (.ok (.ref "Proc" st.heap.length),
         { st with env := [("xs", Value.ref "Array" pa0)], heap := st.heap ++ [evenProc pa0] }) := by
-  simp [procM, procLitO, ensureCells, allocO, List.lookup, ctorKey, Env.lookup, Env.set, evenProc]
+  simp [procM, procLitO, ensureCells, allocO, List.lookup, ctorKey, evenProc]
 
 /-- **`xs.chunk { |x| x.even? }` の Enumerator を作る**: 組の配列と Enumerator をヒープの末尾に足し、Enumerator を返す。
 その Enumerator について、`enumr_chunk_*` の前提（覚えたメソッドと組の配列、キーの Proc の呼び出し）が成り立つ。 -/
@@ -97,7 +96,7 @@ theorem even_chunk_enumr (k pa0 : Nat) (xs : List Int) (c : Ctx) (st : St) (E : 
     simpa [evenHeap] using this
   · intro i hi k' c' s _ hu
     have hH : (evenHeap st.heap pa0 fs)[L]? = some (evenProc pa0) := by
-      simp [evenHeap, L, List.getElem?_append_right]
+      simp [evenHeap, L]
     have hh := hu.getElem? (by simp [evenHeap, L]) hH
     simp only [List.getElem_map]
     exact even_proc_call_of (csMs_nodef _ (by simp)) hh
@@ -311,7 +310,7 @@ theorem runs_of_call (k pa : Nat) (xs : List Int) (c : Ctx) (st : St)
     simp only [bindO_ok]
     obtain ⟨fs, hd, hfs, hrecv, hmeth, hw, ha', hkey⟩ := even_chunk_enumr k pa xs c st [("xs", Value.ref "Array" pa)] ha
     rw [hd]
-    simp only [bindO_ok, assign_run, var_run]
+    simp only [bindO_ok, assign_run]
     let L := st.heap.length
     let H := evenHeap st.heap pa fs
     have hHl : H.length = L + 3 := by simp [H, evenHeap, L]

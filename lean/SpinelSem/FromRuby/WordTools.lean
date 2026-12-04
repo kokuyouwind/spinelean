@@ -64,10 +64,6 @@ namespace SpinelSem.FromRuby.WordTools.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
 /-- `def palindrome?(s)` を翻訳した Lean のコード（引数はローカル変数 `s`）。 -/
 def «palindrome?» (call : Callee) : RubyM Value := do
   let _ ← assign "t" (← dispatch call (← var "s") "downcase" [])
@@ -75,8 +71,7 @@ def «palindrome?» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «palindrome?_eq» (call : Callee) : denote call WordTools.«palindrome?».body = «palindrome?» call := by
-  simp only [WordTools.«palindrome?», «palindrome?», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [WordTools.«palindrome?», «palindrome?», denote_unfold] <;> rfl
 
 /-- `def parity(n)` を翻訳した Lean のコード（引数はローカル変数 `n`）。 -/
 def «parity» (call : Callee) : RubyM Value := do
@@ -87,8 +82,7 @@ def «parity» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «parity_eq» (call : Callee) : denote call WordTools.«parity».body = «parity» call := by
-  simp only [WordTools.«parity», «parity», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [WordTools.«parity», «parity», denote_unfold] <;> rfl
 
 /-- `def count_words(text)` を翻訳した Lean のコード（引数はローカル変数 `text`）。 -/
 def «count_words» (call : Callee) : RubyM Value := do
@@ -96,8 +90,7 @@ def «count_words» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «count_words_eq» (call : Callee) : denote call WordTools.«count_words».body = «count_words» call := by
-  simp only [WordTools.«count_words», «count_words», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [WordTools.«count_words», «count_words», denote_unfold] <;> rfl
 
 /-- `def acronym(text)` を翻訳した Lean のコード（引数はローカル変数 `text`）。 -/
 def «acronym» (call : Callee) : RubyM Value := do
@@ -109,8 +102,7 @@ def «acronym» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «acronym_eq» (call : Callee) : denote call WordTools.«acronym».body = «acronym» call := by
-  simp only [WordTools.«acronym», «acronym», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [WordTools.«acronym», «acronym», denote_unfold] <;> rfl
 
 /-- `def evens(xs)` を翻訳した Lean のコード（引数はローカル変数 `xs`）。 -/
 def «evens» (call : Callee) : RubyM Value := do
@@ -125,7 +117,6 @@ def «evens» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «evens_eq» (call : Callee) : denote call WordTools.«evens».body = «evens» call := by
-  simp only [WordTools.«evens», «evens», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [WordTools.«evens», «evens», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.WordTools.Code

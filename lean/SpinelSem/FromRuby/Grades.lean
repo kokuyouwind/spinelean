@@ -76,10 +76,7 @@ namespace SpinelSem.FromRuby.Grades.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
+set_option linter.unusedVariables false in
 /-- `def grade(score)` を翻訳した Lean のコード（引数はローカル変数 `score`）。 -/
 def «grade» (call : Callee) : RubyM Value := do
   caseM (← var "score") [[(.range 90 100 false)], [(.range 80 90 true)], [(.range 70 80 true)], [(.range 0 70 true)]] [
@@ -101,8 +98,7 @@ def «grade» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «grade_eq» (call : Callee) : denote call Grades.«grade».body = «grade» call := by
-  simp only [Grades.«grade», «grade», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [Grades.«grade», «grade», denote_unfold] <;> rfl
 
 /-- `def valid?(score)` を翻訳した Lean のコード（引数はローカル変数 `score`）。 -/
 def «valid?» (call : Callee) : RubyM Value := do
@@ -110,8 +106,7 @@ def «valid?» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «valid?_eq» (call : Callee) : denote call Grades.«valid?».body = «valid?» call := by
-  simp only [Grades.«valid?», «valid?», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [Grades.«valid?», «valid?», denote_unfold] <;> rfl
 
 /-- `def range_sum(a, b)` を翻訳した Lean のコード（引数はローカル変数 `a`, `b`）。 -/
 def «range_sum» (call : Callee) : RubyM Value := do
@@ -123,9 +118,9 @@ def «range_sum» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «range_sum_eq» (call : Callee) : denote call Grades.«range_sum».body = «range_sum» call := by
-  simp only [Grades.«range_sum», «range_sum», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [Grades.«range_sum», «range_sum», denote_unfold] <;> rfl
 
+set_option linter.unusedVariables false in
 /-- `def clamp(x)` を翻訳した Lean のコード（引数はローカル変数 `x`）。 -/
 def «clamp» (call : Callee) : RubyM Value := do
   let _ ← if (← binop .lt (← var "x") (← lit 0)).truthy then (do
@@ -142,9 +137,9 @@ def «clamp» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «clamp_eq» (call : Callee) : denote call Grades.«clamp».body = «clamp» call := by
-  simp only [Grades.«clamp», «clamp», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [Grades.«clamp», «clamp», denote_unfold] <;> rfl
 
+set_option linter.unusedVariables false in
 /-- `def digits(n)` を翻訳した Lean のコード（引数はローカル変数 `n`）。 -/
 def «digits» (call : Callee) : RubyM Value := do
   let _ ← assign "d" (← lit 1)
@@ -156,9 +151,9 @@ def «digits» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «digits_eq» (call : Callee) : denote call Grades.«digits».body = «digits» call := by
-  simp only [Grades.«digits», «digits», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [Grades.«digits», «digits», denote_unfold] <;> rfl
 
+set_option linter.unusedVariables false in
 /-- `def round_up10(n)` を翻訳した Lean のコード（引数はローカル変数 `n`）。 -/
 def «round_up10» (call : Callee) : RubyM Value := do
   let _ ← whileM (do binop .ne (← binop .mod (← var "n") (← lit 10)) (← lit 0)) (do
@@ -168,7 +163,6 @@ def «round_up10» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «round_up10_eq» (call : Callee) : denote call Grades.«round_up10».body = «round_up10» call := by
-  simp only [Grades.«round_up10», «round_up10», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [Grades.«round_up10», «round_up10», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.Grades.Code

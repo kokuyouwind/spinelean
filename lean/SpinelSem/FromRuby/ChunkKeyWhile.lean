@@ -47,10 +47,6 @@ namespace SpinelSem.FromRuby.ChunkKeyWhile.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
 /-- `def head_pos_runs(xs)` を翻訳した Lean のコード（引数はローカル変数 `xs`）。 -/
 def «head_pos_runs» (call : Callee) : RubyM Value := do
   sendBlock call (← dispatch call (← var "xs") "%chunk_e" [← procM false ["x"] [] (.ite (.binop .eq (.var "x") (.int 0)) .nil (.ite (.binop .gt (.var "x") (.int 0)) (.sym "pos") (.sym "neg")))]) "take_while" [] (blockM ["k", "_v"] ["k", "_v"] (do
@@ -59,8 +55,7 @@ def «head_pos_runs» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «head_pos_runs_eq» (call : Callee) : denote call ChunkKeyWhile.«head_pos_runs».body = «head_pos_runs» call := by
-  simp only [ChunkKeyWhile.«head_pos_runs», «head_pos_runs», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [ChunkKeyWhile.«head_pos_runs», «head_pos_runs», denote_unfold] <;> rfl
 
 /-- `def after_pos_runs(xs)` を翻訳した Lean のコード（引数はローカル変数 `xs`）。 -/
 def «after_pos_runs» (call : Callee) : RubyM Value := do
@@ -70,8 +65,7 @@ def «after_pos_runs» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «after_pos_runs_eq» (call : Callee) : denote call ChunkKeyWhile.«after_pos_runs».body = «after_pos_runs» call := by
-  simp only [ChunkKeyWhile.«after_pos_runs», «after_pos_runs», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [ChunkKeyWhile.«after_pos_runs», «after_pos_runs», denote_unfold] <;> rfl
 
 /-- `def split_runs(xs)` を翻訳した Lean のコード（引数はローカル変数 `xs`）。 -/
 def «split_runs» (call : Callee) : RubyM Value := do
@@ -81,7 +75,6 @@ def «split_runs» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «split_runs_eq» (call : Callee) : denote call ChunkKeyWhile.«split_runs».body = «split_runs» call := by
-  simp only [ChunkKeyWhile.«split_runs», «split_runs», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [ChunkKeyWhile.«split_runs», «split_runs», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.ChunkKeyWhile.Code

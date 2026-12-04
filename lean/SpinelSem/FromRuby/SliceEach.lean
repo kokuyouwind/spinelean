@@ -48,10 +48,6 @@ namespace SpinelSem.FromRuby.SliceEach.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
 /-- `def count_equal_runs(xs)` を翻訳した Lean のコード（引数はローカル変数 `xs`）。 -/
 def «count_equal_runs» (call : Callee) : RubyM Value := do
   let _ ← assign "n" (← lit 0)
@@ -62,8 +58,7 @@ def «count_equal_runs» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «count_equal_runs_eq» (call : Callee) : denote call SliceEach.«count_equal_runs».body = «count_equal_runs» call := by
-  simp only [SliceEach.«count_equal_runs», «count_equal_runs», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [SliceEach.«count_equal_runs», «count_equal_runs», denote_unfold] <;> rfl
 
 /-- `def total_slice_size(xs)` を翻訳した Lean のコード（引数はローカル変数 `xs`）。 -/
 def «total_slice_size» (call : Callee) : RubyM Value := do
@@ -75,8 +70,7 @@ def «total_slice_size» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «total_slice_size_eq» (call : Callee) : denote call SliceEach.«total_slice_size».body = «total_slice_size» call := by
-  simp only [SliceEach.«total_slice_size», «total_slice_size», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [SliceEach.«total_slice_size», «total_slice_size», denote_unfold] <;> rfl
 
 /-- `def longest_ascending(xs)` を翻訳した Lean のコード（引数はローカル変数 `xs`）。 -/
 def «longest_ascending» (call : Callee) : RubyM Value := do
@@ -91,7 +85,6 @@ def «longest_ascending» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «longest_ascending_eq» (call : Callee) : denote call SliceEach.«longest_ascending».body = «longest_ascending» call := by
-  simp only [SliceEach.«longest_ascending», «longest_ascending», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [SliceEach.«longest_ascending», «longest_ascending», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.SliceEach.Code

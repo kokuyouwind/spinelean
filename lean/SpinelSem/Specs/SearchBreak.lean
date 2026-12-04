@@ -29,7 +29,6 @@ theorem program_output (m : IntMode) :
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
-set_option linter.unusedSimpArgs false
 open SpinelSem.FromRuby
 
 /-!
@@ -117,7 +116,7 @@ theorem each_below_run (k n j : Nat) (c : Ctx) (y : Blk) (st : St) (hj : j ≤ n
         · left
           obtain ⟨v, s', hys, hse', hJ'⟩ := hstep i hij s hJi
           refine ⟨.int ((i : Int) + 1), { s' with env := ebEnv n (i + 1) }, ?_, ⟨i + 1, hij, rfl, hJ _ _ _ hJ'⟩, ?_⟩
-          · simp only [RubyM.bind_run, var_run, hli, bindO_ok, yieldM_run hcb hm', hys, lit_run hc1, binop_int, binop_str, binop_float, binop_bool, binop_nil, binop_ref_nil, binop_r_nil, binop_r_int,
+          · simp only [RubyM.bind_run, var_run, hli, bindO_ok, yieldM_run hcb hm', hys, lit_run hc1, binop_r_int,
               hse', evalBinOp_add (hfit i hlt), liftE_ok, assign_run]
             simp [hse, ebEnv, Env.set, blockMarker]
           · simp [μ, hse, ebEnv, Env.lookup_cons]; omega
@@ -216,13 +215,13 @@ theorem index_of_spec (k b : Nat) (xs : List Int) (t : Int) (c : Ctx) (st : St) 
     have hb := ioBlk_body (k + 1) b xs t c s i hi (hsh ▸ ha) st.frames
     rw [ite_eq_right hne] at hb
     refine ⟨.nil, _, yieldBlkO_ok hsf (.inl hb), rfl, ⟨hsh, hso, ?_⟩⟩
-    simp [E0, ioEnv, restoreVars, Env.set, List.lookup]
+    simp [E0, ioEnv, restoreVars, List.lookup]
   case stop =>
     rintro hjl s ⟨hsh, hso, hsf⟩
     have hb := ioBlk_body (k + 1) b xs t c s j hjl (hsh ▸ ha) st.frames
     rw [ite_eq_left (hat hjl)] at hb
     refine ⟨_, _, yieldBlkO_brk hsf hb, brkOut_ne_next _ _, brkOut_ne_brk _ _, brkOut_ne_ret _ _, rfl, ?_, hsh, hso⟩
-    simp [E0, ioEnv, restoreVars, Env.set, List.lookup]
+    simp [E0, ioEnv, restoreVars, List.lookup]
   -- `each_below` を呼んだ後の、`index_of` の残り
   have hcall : ∃ v s', callBlockO (table sbMs (k + 1) (blockName "each_below") [.int xs.length]
       { c with blk := some (ioBlk (k + 1) c) }) st0 = (.ok v, s') ∧
@@ -324,7 +323,7 @@ theorem sum_below_block (k n : Nat) (g : Nat → Int) (c : Ctx) (y : Blk) (st : 
         Env.lookup_set_self, hy i hi { s with env := (sbEnv n (psum g i)).set "i" (.int i), frames := st.frames } rfl hsh]
       have hls : Env.lookup ((sbEnv n (psum g i)).set "i" (.int i)) "s" = .int (psum g i) := by
         simp [sbEnv, Env.set, Env.lookup_cons, blockMarker]
-      simp only [Env.lookup_set_self, bindO_ok, hls, binop_int, binop_str, binop_float, binop_bool, binop_nil, binop_ref_nil, binop_r_nil, binop_r_int, evalBinOp_add hadd, liftE_ok, assign_run]
+      simp only [bindO_ok, hls, binop_int, evalBinOp_add hadd, liftE_ok, assign_run]
     refine ⟨_, _, yieldBlkO_ok hsf (.inl hb), rfl, ⟨hsh, hso, ?_⟩⟩
     simp [sbBlk, blockM, sbEnv, restoreVars, Env.set, List.lookup, blockMarker, psum_succ]
   obtain ⟨s', hs', -, hsh, hso, hsf⟩ := hR.1 rfl
@@ -337,7 +336,7 @@ theorem sum_below_block (k n : Nat) (g : Nat → Int) (c : Ctx) (y : Blk) (st : 
       simp [SearchBreak.«sum_below», sbEnv, Env.set, blockMarker]
     simp only [SearchBreak.Code.«sum_below», RubyM.bind_run, bindO_ok, lit_run hc0, assign_run, var_run, he]
     rw [show (sbEnv n 0).lookup "n" = .int n by simp [sbEnv, Env.lookup_cons, blockMarker]]
-    simp only [bindO_ok, callBlockM_run]
+    simp only [callBlockM_run]
     show bindO (callBlockO (table sbMs (k + 1) (blockName "each_below") [.int n] { c' with blk := some Yb }) st0)
       (fun _ st' => (.ok (st'.env.lookup "s"), st')) = _
     rw [hcb', bindO_ok]
@@ -380,7 +379,7 @@ theorem sum_below_plain (k n : Nat) (c : Ctx) (st : St)
     simp [SearchBreak.«sum_below», plainEnv, Env.set]
   simp only [SearchBreak.Code.«sum_below», RubyM.bind_run, bindO_ok, lit_run hc0, assign_run, var_run, he]
   rw [show (plainEnv n 0).lookup "n" = .int n by simp [plainEnv, Env.lookup_cons]]
-  simp only [bindO_ok, callBlockM_run]
+  simp only [callBlockM_run]
   show bindO (callBlockO (table sbMs (k + 1) (blockName "each_below") [.int n] { c with blk := some Yb }) st0)
     (fun _ st' => (.ok (st'.env.lookup "s"), st')) = _
   rw [hcb', bindO_ok]
@@ -453,7 +452,7 @@ theorem odd_sum_spec (k n : Nat) (c : Ctx) (st : St)
     simp [SearchBreak.«odd_sum», plainEnv, Env.set]
   simp only [SearchBreak.Code.«odd_sum», RubyM.bind_run, bindO_ok, lit_run hc0, assign_run, var_run, he]
   rw [show (plainEnv n 0).lookup "n" = .int n by simp [plainEnv, Env.lookup_cons]]
-  simp only [bindO_ok, callBlockM_run]
+  simp only [callBlockM_run]
   show bindO (callBlockO (table sbMs (k + 1) (blockName "each_below") [.int n] { c with blk := some Yb }) st0)
     (fun _ st' => (.ok (st'.env.lookup "s"), st')) = _
   rw [hcb', bindO_ok]

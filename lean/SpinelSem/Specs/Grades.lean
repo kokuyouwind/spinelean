@@ -29,7 +29,6 @@ theorem program_output (m : IntMode) :
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
-set_option linter.unusedSimpArgs false
 open SpinelSem SpinelSem.FromRuby
 
 /-!
@@ -94,7 +93,7 @@ theorem psum_formula (a : Int) : ∀ n : Nat, 2 * psum a n = n * (2 * a + n - 1)
   | n + 1 => by
     rw [psum, Int.mul_add, psum_formula a n]
     push_cast
-    simp only [Int.add_mul, Int.mul_add, Int.sub_mul, Int.mul_sub, Int.one_mul, Int.mul_one]
+    simp only [Int.add_mul, Int.mul_add, Int.mul_sub, Int.one_mul, Int.mul_one]
     omega
 
 /-- **範囲の和の公式**: `2 × rangeSum a b = (a + b)(b - a + 1)`（a ≤ b のとき）。 -/

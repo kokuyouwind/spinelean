@@ -57,10 +57,7 @@ namespace SpinelSem.FromRuby.EarlyReturn.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
+set_option linter.unusedVariables false in
 /-- `def sign(x)` を翻訳した Lean のコード（引数はローカル変数 `x`）。 -/
 def «sign» (call : Callee) : RubyM Value := do
   let _ ← if (← binop .lt (← var "x") (← lit 0)).truthy then (do
@@ -77,9 +74,9 @@ def «sign» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «sign_eq» (call : Callee) : denote call EarlyReturn.«sign».body = «sign» call := by
-  simp only [EarlyReturn.«sign», «sign», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [EarlyReturn.«sign», «sign», denote_unfold] <;> rfl
 
+set_option linter.unusedVariables false in
 /-- `def double_positive(x)` を翻訳した Lean のコード（引数はローカル変数 `x`）。 -/
 def «double_positive» (call : Callee) : RubyM Value := do
   let _ ← if (← binop .gt (← var "x") (← lit 0)).truthy then (do
@@ -91,9 +88,9 @@ def «double_positive» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «double_positive_eq» (call : Callee) : denote call EarlyReturn.«double_positive».body = «double_positive» call := by
-  simp only [EarlyReturn.«double_positive», «double_positive», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [EarlyReturn.«double_positive», «double_positive», denote_unfold] <;> rfl
 
+set_option linter.unusedVariables false in
 /-- `def isqrt(n)` を翻訳した Lean のコード（引数はローカル変数 `n`）。 -/
 def «isqrt» (call : Callee) : RubyM Value := do
   let _ ← assign "i" (← lit 0)
@@ -108,8 +105,7 @@ def «isqrt» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «isqrt_eq» (call : Callee) : denote call EarlyReturn.«isqrt».body = «isqrt» call := by
-  simp only [EarlyReturn.«isqrt», «isqrt», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [EarlyReturn.«isqrt», «isqrt», denote_unfold] <;> rfl
 
 /-- `def first_multiple(a, b, k)` を翻訳した Lean のコード（引数はローカル変数 `a`, `b`, `k`）。 -/
 def «first_multiple» (call : Callee) : RubyM Value := do
@@ -123,7 +119,6 @@ def «first_multiple» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «first_multiple_eq» (call : Callee) : denote call EarlyReturn.«first_multiple».body = «first_multiple» call := by
-  simp only [EarlyReturn.«first_multiple», «first_multiple», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [EarlyReturn.«first_multiple», «first_multiple», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.EarlyReturn.Code

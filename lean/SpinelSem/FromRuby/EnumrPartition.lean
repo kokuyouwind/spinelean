@@ -48,10 +48,6 @@ namespace SpinelSem.FromRuby.EnumrPartition.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
 /-- `def split_ascents(xs)` を翻訳した Lean のコード（引数はローカル変数 `xs`）。 -/
 def «split_ascents» (call : Callee) : RubyM Value := do
   sendBlock call (← dispatch call (← var "xs") "%slice_when_e" [← procM false ["a", "b"] [] (.binop .le (.var "b") (.var "a"))]) "partition" [] (blockM ["r"] ["r"] (do
@@ -60,8 +56,7 @@ def «split_ascents» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «split_ascents_eq» (call : Callee) : denote call EnumrPartition.«split_ascents».body = «split_ascents» call := by
-  simp only [EnumrPartition.«split_ascents», «split_ascents», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [EnumrPartition.«split_ascents», «split_ascents», denote_unfold] <;> rfl
 
 /-- `def positive_prefix(xs)` を翻訳した Lean のコード（引数はローカル変数 `xs`）。 -/
 def «positive_prefix» (call : Callee) : RubyM Value := do
@@ -71,8 +66,7 @@ def «positive_prefix» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «positive_prefix_eq» (call : Callee) : denote call EnumrPartition.«positive_prefix».body = «positive_prefix» call := by
-  simp only [EnumrPartition.«positive_prefix», «positive_prefix», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [EnumrPartition.«positive_prefix», «positive_prefix», denote_unfold] <;> rfl
 
 /-- `def before_multiple_of_3(lo, hi)` を翻訳した Lean のコード（引数はローカル変数 `lo`, `hi`）。 -/
 def «before_multiple_of_3» (call : Callee) : RubyM Value := do
@@ -82,7 +76,6 @@ def «before_multiple_of_3» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «before_multiple_of_3_eq» (call : Callee) : denote call EnumrPartition.«before_multiple_of_3».body = «before_multiple_of_3» call := by
-  simp only [EnumrPartition.«before_multiple_of_3», «before_multiple_of_3», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [EnumrPartition.«before_multiple_of_3», «before_multiple_of_3», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.EnumrPartition.Code

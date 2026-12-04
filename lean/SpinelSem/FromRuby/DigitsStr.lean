@@ -29,10 +29,6 @@ namespace SpinelSem.FromRuby.DigitsStr.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
 /-- `def digits_str(n)` を翻訳した Lean のコード（引数はローカル変数 `n`）。 -/
 def «digits_str» (call : Callee) : RubyM Value := do
   if (← binop .lt (← var "n") (← lit 10)).truthy then
@@ -42,7 +38,6 @@ def «digits_str» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «digits_str_eq» (call : Callee) : denote call DigitsStr.«digits_str».body = «digits_str» call := by
-  simp only [DigitsStr.«digits_str», «digits_str», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [DigitsStr.«digits_str», «digits_str», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.DigitsStr.Code

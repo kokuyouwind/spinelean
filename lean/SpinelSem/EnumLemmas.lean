@@ -12,7 +12,6 @@ docs/decisions/2026-12-01-map-select-sum.md。どれも「状態を変えない�
 - `rangeSumE_cruby`・`rangeSumE_spinel`: `(a..b).sum(s)`
 -/
 
-set_option linter.unusedSimpArgs false
 
 namespace SpinelSem
 
@@ -35,9 +34,9 @@ theorem sumInts_ints {mode : IntMode} : ∀ (a : Int) (ys : List Int), (∀ i, F
 
 @[simp] theorem selPicks_nil : selPicks [] = [] := rfl
 @[simp] theorem selPicks_mark (xs : List Value) (rs : List Value) : selPicks (selMark xs :: rs) = xs :: selPicks rs := by
-  simp [selPicks, selMark, List.filterMap_cons, List.map_map, Function.comp_def]
+  simp [selPicks, selMark, List.map_map, Function.comp_def]
 @[simp] theorem selPicks_nilv (rs : List Value) : selPicks (.nil :: rs) = selPicks rs := by
-  simp [selPicks, List.filterMap_cons]
+  simp [selPicks]
 
 theorem selVals_map {α : Type} (xs : List α) (f : α → Value) (p : α → Bool) :
     selVals (xs.map (fun x => if p x then selMark [f x] else .nil)) = (xs.filter p).map f := by
@@ -122,7 +121,7 @@ theorem select_arr_pure {mode : IntMode} {blk : List Value → St → Outcome Va
   have h := blockLoop_arr_select ha hb n 0 (by omega)
   simp only [List.drop_zero] at h
   have hv := selVals_map ys id (fun x => (g x).truthy)
-  simp only [id, List.map_id'] at hv
+  simp only [id] at hv
   simp [blockSendO, h, hv, allocO]
 
 /-- `ary.reject { ... }`（状態を変えないブロック）: ブロックの値が偽の要素だけの新しい配列。 -/
@@ -133,7 +132,7 @@ theorem reject_arr_pure {mode : IntMode} {blk : List Value → St → Outcome Va
       (.ok (.ref "Array" st.heap.length), { st with heap := st.heap ++ [.arr (ys.filter (fun x => !(g x).truthy))] }) := by
   have h := blockLoop_arr_reject ha hb n hn
   have hv := selVals_map ys id (fun x => !(g x).truthy)
-  simp only [id, List.map_id'] at hv
+  simp only [id] at hv
   simp only [blockSendO, h, catchBrkO_ok]
   rw [hv]
   simp [allocO]

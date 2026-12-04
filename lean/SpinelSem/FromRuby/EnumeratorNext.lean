@@ -44,10 +44,6 @@ namespace SpinelSem.FromRuby.EnumeratorNext.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
 /-- `def merge(xs, ys)` を翻訳した Lean のコード（引数はローカル変数 `xs`, `ys`）。 -/
 def «merge» (call : Callee) : RubyM Value := do
   let _ ← assign "a" (← dispatch call (← var "xs") "each" [])
@@ -69,7 +65,6 @@ def «merge» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «merge_eq» (call : Callee) : denote call EnumeratorNext.«merge».body = «merge» call := by
-  simp only [EnumeratorNext.«merge», «merge», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [EnumeratorNext.«merge», «merge», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.EnumeratorNext.Code

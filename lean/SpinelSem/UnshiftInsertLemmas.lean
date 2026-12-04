@@ -16,7 +16,6 @@ docs/decisions/2026-12-04-unshift-insert-float-keys.md。
 
 namespace SpinelSem
 
-set_option linter.unusedSimpArgs false
 
 /-! ## unshift・prepend -/
 
@@ -115,7 +114,7 @@ theorem insertSortedL_sorted {ns : List Int} (hs : ns.Pairwise (· ≤ ·)) (v :
     have hs' := List.pairwise_cons.1 hs
     by_cases hx : x < v
     · have e : insertSortedL (x :: ns) v = x :: insertSortedL ns v := by
-        simp [insertSortedL, List.takeWhile_cons, List.dropWhile_cons, hx]
+        simp [insertSortedL, hx]
       rw [e]
       refine List.pairwise_cons.2 ⟨?_, ih hs'.2⟩
       intro y hy
@@ -124,7 +123,7 @@ theorem insertSortedL_sorted {ns : List Int} (hs : ns.Pairwise (· ≤ ·)) (v :
       · omega
       · exact hs'.1 y hy''
     · have e : insertSortedL (x :: ns) v = v :: x :: ns := by
-        simp [insertSortedL, List.takeWhile_cons, List.dropWhile_cons, hx]
+        simp [insertSortedL, hx]
       rw [e]
       refine List.pairwise_cons.2 ⟨?_, hs⟩
       intro y hy
@@ -161,8 +160,8 @@ theorem deleteEqE_floats {mode : IntMode} {hp : Heap} {v : Float.Model} (hv : v.
     have ih := deleteEqE_floats (mode := mode) (hp := hp) hv fs (fun g hg => hn g (by simp [hg]))
     simp only [List.map_cons, deleteEqE, delEqE, hf, ih, evalBinOp_eq_float]
     by_cases he : fEq f v = true
-    · have hfl : (f :: fs).filter (fun f => fEq f v) = f :: fs.filter (fun f => fEq f v) := by simp [List.filter_cons, he]
-      have hfl2 : (f :: fs).filter (fun f => !fEq f v) = fs.filter (fun f => !fEq f v) := by simp [List.filter_cons, he]
+    · have hfl : (f :: fs).filter (fun f => fEq f v) = f :: fs.filter (fun f => fEq f v) := by simp [he]
+      have hfl2 : (f :: fs).filter (fun f => !fEq f v) = fs.filter (fun f => !fEq f v) := by simp [he]
       rw [hfl, hfl2, List.getLast?_cons]
       generalize (fs.filter (fun f => fEq f v)).getLast? = X
       cases X <;> simp [he, Value.truthy, Except.map]

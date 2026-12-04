@@ -31,7 +31,6 @@ theorem program_output (m : IntMode) :
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
-set_option linter.unusedSimpArgs false
 
 /-!
 ### BalasRuby 段階43: モジュールの関数と include Comparable
@@ -62,8 +61,7 @@ theorem cents_call (y : Int) (k : Nat) (c : Ctx) (st : St) (hK : constGet st.hea
   refine table_call_pure { st with env := [("yen", .int y)] } hf rfl ?_ rfl rfl
   show denote (table methods k) MoneyClamp.Units.«self.cents».body c { st with env := [("yen", .int y)] } = _
   rw [MoneyClamp.Code.Units.«self.cents_eq»]
-  simp only [MoneyClamp.Code.Units.«self.cents», RubyM.bind_run, var_run, bindO_ok, constM_run (st := { st with env := [("yen", .int y)] }) hK,
-    liftE_ok]
+  simp only [MoneyClamp.Code.Units.«self.cents», RubyM.bind_run, var_run, bindO_ok, constM_run (st := { st with env := [("yen", .int y)] }) hK]
   rw [show Env.lookup [("yen", Value.int y)] "yen" = .int y from rfl, binop_int, evalBinOp_mul hm, liftE_ok]
 
 theorem reader_cents {k : Nat} {c : Ctx} {st : St} {a : Nat} {fs : List (String × Value)} (hg : fieldsGet st.heap a = some fs) :

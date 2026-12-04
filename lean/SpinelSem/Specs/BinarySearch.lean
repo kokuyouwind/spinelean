@@ -29,7 +29,6 @@ theorem program_output (m : IntMode) :
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
-set_option linter.unusedSimpArgs false
 open SpinelSem.FromRuby
 
 /-!
@@ -94,10 +93,10 @@ theorem bsearch_body (xs : List Int) (x : Int) (a : Nat) (c : Ctx) (call : Calle
   have hc1 : Fits c.mode 1 := fits_of_le (by decide) (by decide)
   have hc2 : Fits c.mode 2 := fits_of_le (by decide) (by decide)
   simp only [BinarySearch.Code.«bsearch», RubyM.bind_run, bindO_ok, lit_run (hf 0 (by omega) (by omega)), assign_run,
-    var_run, dispatch_array]
+    var_run]
   simp only [Env.lookup_set_of_ne _ _ (show "a" ≠ "lo" by decide), Env.lookup_cons, Env.lookup_nil, ite_eq_left,
     dispatch_array]
-  simp only [arr_size_run (h := ha), bindO_ok, assign_run, ints_length]
+  simp only [arr_size_run (h := ha), bindO_ok, ints_length]
   generalize hW : whileM _ _ c _ = W
   let P : St → Prop := fun s => s.out = st.out ∧ s.heap = st.heap ∧ s.env.lookup "a" = .ref "Array" a ∧
     s.env.lookup "x" = .int x ∧ ∃ lo hi : Nat, s.env.lookup "lo" = .int lo ∧ s.env.lookup "hi" = .int hi ∧

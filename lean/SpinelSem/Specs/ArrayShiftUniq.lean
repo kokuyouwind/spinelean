@@ -30,7 +30,6 @@ theorem program_output (m : IntMode) :
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
-set_option linter.unusedSimpArgs false
 
 /-!
 ### 段階78: Array#shift、ブロックつきの uniq・delete
@@ -65,7 +64,7 @@ theorem pop_front_call (k b : Nat) (xs : List Value) (c : Ctx) (st : St) (ha : a
       arraySendO c.mode b "shift" [] { st with env := [("xs", .ref "Array" b)] } := by
     rw [ArrayShiftUniq.Code.«pop_front_eq»]
     simp only [ArrayShiftUniq.Code.«pop_front», RubyM.bind_run, var_run, bindO_ok]
-    simp [dispatch, dispatchO, hfb, Env.lookup, List.lookup]
+    simp [dispatch, dispatchO, hfb, Env.lookup]
   cases xs with
   | nil =>
     simp only at hs; rw [hs] at hb
@@ -226,7 +225,7 @@ theorem dedup_mod3_call (k b : Nat) (ns : List Int) (c : Ctx) (st : St)
       { st with env := ["xs"].zip [Value.ref "Array" b] } = (.ok (.ref "Array" a), { S with heap := st.heap ++ t }) := by
     rw [ArrayShiftUniq.Code.«dedup_mod3_eq»]
     simp only [ArrayShiftUniq.Code.«dedup_mod3», RubyM.bind_run, var_run, bindO_ok]
-    simp [sendBlock, blockDispatchO, hfb, Env.lookup, List.lookup]
+    simp [sendBlock, blockDispatchO, hfb, Env.lookup]
     simp only [blockM]
     rw [callBlockO_ok (inv := fun s => table asuMs (k + 1) (blockName (methodKey "Array" "uniq")) [.ref "Array" b] c' s)
       (st := S) hcall rfl]

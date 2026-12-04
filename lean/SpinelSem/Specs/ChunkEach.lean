@@ -29,7 +29,6 @@ theorem program_output (m : IntMode) :
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
-set_option linter.unusedSimpArgs false
 
 /-!
 ### 段階60: ブロックを覚える `chunk` の Enumerator の `each`
@@ -120,7 +119,7 @@ theorem count_runs_call (k pa : Nat) (xs : List Int) (c : Ctx) (st : St)
       intro i hi k' c' s _ ⟨t, ht⟩
       obtain ⟨h1, h2, h3⟩ := ceMs_nodef procCallName (by simp)
       have hh : s.heap[L]? = some (.proc false ["x"] ((Expr.var "x").send "even?" []) P0) := by
-        rw [ht]; simp [H, S1, L, List.getElem?_append_left, List.getElem?_append_right]
+        rw [ht]; simp [H, S1, L]
       have hyi : ys[i] = .int (xs[i]'(by omega)) := by simp [ys]
       have hki : ks[i]'(by omega) = .bool (xs[i]'(by omega) % 2 == 0) := by simp [ks]
       have hb : denote (table ceMs k') ((Expr.var "x").send "even?" []) c'

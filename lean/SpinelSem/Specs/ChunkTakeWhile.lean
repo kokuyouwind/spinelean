@@ -31,7 +31,6 @@ theorem program_output (m : IntMode) :
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
-set_option linter.unusedSimpArgs false
 
 /-!
 ### 段階69: `chunk`・`slice_when` の Enumerator の `take_while` と区切りの極大性
@@ -91,7 +90,7 @@ theorem ctw_chunk_enumr (k pa0 : Nat) (xs : List Int) (c : Ctx) (st : St) (E : E
     simpa [evenHeap] using this
   · intro i hi k' c' s _ hu
     have hH : (evenHeap st.heap pa0 fs)[L]? = some (evenProc pa0) := by
-      simp [evenHeap, L, List.getElem?_append_right]
+      simp [evenHeap, L]
     have hh := hu.getElem? (by simp [evenHeap, L]) hH
     simp only [List.getElem_map]
     exact even_proc_call_of (ctwMs_nodef _ (by simp)) hh
@@ -177,7 +176,7 @@ theorem long_head_runs_call (k pa : Nat) (xs : List Int) (c : Ctx) (st : St)
 theorem leProc_okT (pa0 k' : Nat) (c' : Ctx) (s : St) (m n : Int) :
     denote (table ctwMs k') (.binop .le (.var "b") (.var "a")) c' { s with env := procArgsEnv pa0 m n s.heap } =
       (.ok (.bool (leVal (.int m) (.int n))), { s with env := procArgsEnv pa0 m n s.heap }) := by
-  simp [leVal, denote, rubym, bindParams, yieldArgs, var_run, Env.lookup_set_self, Env.lookup_set_of_ne, binopM_int,
+  simp [leVal, denote, rubym, bindParams, yieldArgs, var_run, Env.lookup_set_self, Env.lookup_set_of_ne, 
     binop, binopO, liftE, evalBinOp_le]
 
 /-- `xs.slice_when { |a, b| b <= a }` の Enumerator を作る（`DropWhile.dw_slice_enumr` を表 `ctwMs` で）。 -/
@@ -212,7 +211,7 @@ theorem ctw_slice_enumr (k pa0 : Nat) (xs : List Int) (c : Ctx) (st : St) (E : E
     obtain ⟨m, -, rfl⟩ := List.mem_map.1 hai
     obtain ⟨n, -, rfl⟩ := List.mem_map.1 hxi
     have hH : (smHeap pbody st.heap pa0 fs)[L]? = some (smProc pbody pa0) := by
-      simp [smHeap, L, List.getElem?_append_right]
+      simp [smHeap, L]
     have hh := hu.getElem? (by simp [smHeap, L]) hH
     have := table_proc_call (k := k') (c := c') h1 h2 h3 hh (leProc_okT pa0 k' c' s m n) rfl
     simpa using this

@@ -15,7 +15,6 @@ docs/decisions/2026-12-03-range-hash-find.md。段階54 の `arr_find_call`・`a
 
 namespace SpinelSem
 
-set_option linter.unusedSimpArgs false
 
 /-- `each_range_stops` を、要素の列 `xs = rangeVals a b x` の添字で書いたもの（Array の `each_arr_stops` と同じ形）。 -/
 theorem each_range_stops' {blk : List Value → St → Outcome Value} {a b : Int} {x : Bool} {xs : List Value} {bound : Nat} {st : St}
@@ -128,14 +127,14 @@ theorem range_any_call {ms : Methods} {k : Nat} {lo up : Int} {x : Bool} {c : Ct
   simp only [blockName, methodKey, Methods.find?] at h1 h2 h3 ⊢
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_rangeAny, invokeBuiltinO, invokeBlockO, Methods.find?]
   simp [enumAnyM, enumPredM, enumCondE, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
-    defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU, enumNeedBlockE]
+    defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU]
   generalize hB : Expr.seq _ _ = B
   generalize hxs : rangeVals lo up x = xs at hq ⊢
   have hlen : xs.length < c.fuel := by rw [← hxs]; simpa using hfuel
   have key : ∃ S, denote (table ms (k+1)) B c { env := [(blockMarker, Value.bool true), (selfKey, Value.range lo up x)], out := st.out, heap := st.heap, frames := st.frames } = (.ok (.bool ((rangeVals lo up x).any (fun v => (q v).truthy))), S) ∧ S.out = st.out ∧ S.heap = st.heap ∧ S.frames = st.frames := by
     subst hB
     simp [rubym, denote, selfVal, evalSelf, liftE, Env.set, List.lookup, Env.lookup, selfKey, cmpA, enumR, enumU, denoteArgs_nil,
-      blockGivenM_run, blockMarker]
+      blockMarker]
     rw [sendBlock_range]
     generalize hBK : blockM [enumX] [enumX, enumY, cmpVar] _ = BK
     let p : Value → Bool := fun x => (q x).truthy
@@ -438,7 +437,7 @@ theorem hash_any_call {ms : Methods} {k a : Nat} {es : List (Value × Value)} {d
   simp only [blockName, methodKey, Methods.find?] at h1 h2 h3 ⊢
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_hashAny, invokeBuiltinO, invokeBlockO, Methods.find?]
   simp [enumAnyM, enumPredM, enumCondE, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE,
-    enumEachE, defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU, enumNeedBlockE, Expr.assocEach]
+    enumEachE, defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU, Expr.assocEach]
   generalize hB : Expr.seq _ _ = B
   let p : Value × Value → Bool := fun kv => (q kv.1 kv.2).truthy
   let H1 : Heap := st.heap.set a (.hash es d (n + 1))
@@ -446,7 +445,7 @@ theorem hash_any_call {ms : Methods} {k a : Nat} {es : List (Value × Value)} {d
   have key : ∃ ys S, denote (table ms (k+1)) B c { env := [(blockMarker, Value.bool true), (selfKey, Value.ref "Hash" a)], out := st.out, heap := st.heap, frames := st.frames } = (.ok (.bool (es.any p)), S) ∧ S.out = st.out ∧ S.heap = st.heap ++ ys ∧ S.frames = st.frames := by
     subst hB
     simp [rubym, denote, selfVal, evalSelf, liftE, Env.set, List.lookup, Env.lookup, selfKey, cmpA, enumR, enumU, denoteArgs_nil,
-      blockGivenM_run, blockMarker]
+      blockMarker]
     rw [sendBlock_hash]
     generalize hBK : blockM [enumX] [enumX, enumY, cmpVar] _ = BK
     let E0 : Env := [("%r", Value.bool false), ("%a", Value.nil), ("%u", Value.bool true), ("%block", Value.bool true),

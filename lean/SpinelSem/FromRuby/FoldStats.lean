@@ -61,10 +61,6 @@ namespace SpinelSem.FromRuby.FoldStats.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
 /-- `def count_at_least(xs, t)` を翻訳した Lean のコード（引数はローカル変数 `xs`, `t`）。 -/
 def «count_at_least» (call : Callee) : RubyM Value := do
   sendBlock call (← var "xs") "count" [] (blockM ["x"] ["x"] (do
@@ -73,8 +69,7 @@ def «count_at_least» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «count_at_least_eq» (call : Callee) : denote call FoldStats.«count_at_least».body = «count_at_least» call := by
-  simp only [FoldStats.«count_at_least», «count_at_least», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [FoldStats.«count_at_least», «count_at_least», denote_unfold] <;> rfl
 
 /-- `def spread(xs)` を翻訳した Lean のコード（引数はローカル変数 `xs`）。 -/
 def «spread» (call : Callee) : RubyM Value := do
@@ -85,8 +80,7 @@ def «spread» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «spread_eq» (call : Callee) : denote call FoldStats.«spread».body = «spread» call := by
-  simp only [FoldStats.«spread», «spread», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [FoldStats.«spread», «spread», denote_unfold] <;> rfl
 
 /-- `def median(xs)` を翻訳した Lean のコード（引数はローカル変数 `xs`）。 -/
 def «median» (call : Callee) : RubyM Value := do
@@ -95,8 +89,7 @@ def «median» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «median_eq» (call : Callee) : denote call FoldStats.«median».body = «median» call := by
-  simp only [FoldStats.«median», «median», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [FoldStats.«median», «median», denote_unfold] <;> rfl
 
 /-- `def fact(n)` を翻訳した Lean のコード（引数はローカル変数 `n`）。 -/
 def «fact» (call : Callee) : RubyM Value := do
@@ -106,8 +99,7 @@ def «fact» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «fact_eq» (call : Callee) : denote call FoldStats.«fact».body = «fact» call := by
-  simp only [FoldStats.«fact», «fact», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [FoldStats.«fact», «fact», denote_unfold] <;> rfl
 
 /-- `def my_max(xs)` を翻訳した Lean のコード（引数はローカル変数 `xs`）。 -/
 def «my_max» (call : Callee) : RubyM Value := do
@@ -120,7 +112,6 @@ def «my_max» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «my_max_eq» (call : Callee) : denote call FoldStats.«my_max».body = «my_max» call := by
-  simp only [FoldStats.«my_max», «my_max», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [FoldStats.«my_max», «my_max», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.FoldStats.Code

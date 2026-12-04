@@ -31,7 +31,6 @@ theorem program_output (m : IntMode) :
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
-set_option linter.unusedSimpArgs false
 
 open SpinelSem.Specs.ArrFindAny (gtv gt_block)
 open SpinelSem.Specs.RangeHashFind (kv_gt_block)
@@ -86,7 +85,7 @@ theorem all_over_call (k b : Nat) (ns : List Int) (t : Int) (c : Ctx) (st : St)
     rw [AllNoneIndex.Code.«all_over_eq»]
     simp only [AllNoneIndex.Code.«all_over», RubyM.bind_run, var_run, bindO_ok]
     have hfb : enumFallback "Array" "all?" true = true := by decide
-    simp [sendBlock, blockDispatchO, hfb, Env.lookup, List.lookup]
+    simp [sendBlock, blockDispatchO, hfb, Env.lookup]
     simp only [blockM]
     rw [callBlockO_ok (inv := fun s => table aniMs (k + 2) (blockName (methodKey "Array" "all?")) [.ref "Array" b] c' s)
       (st := S) hcall rfl, List.all_map, gtv_comp]
@@ -112,7 +111,7 @@ theorem none_over_call (k b : Nat) (ns : List Int) (t : Int) (c : Ctx) (st : St)
     rw [AllNoneIndex.Code.«none_over_eq»]
     simp only [AllNoneIndex.Code.«none_over», RubyM.bind_run, var_run, bindO_ok]
     have hfb : enumFallback "Array" "none?" true = true := by decide
-    simp [sendBlock, blockDispatchO, hfb, Env.lookup, List.lookup]
+    simp [sendBlock, blockDispatchO, hfb, Env.lookup]
     simp only [blockM]
     rw [callBlockO_ok (inv := fun s => table aniMs (k + 2) (blockName (methodKey "Array" "none?")) [.ref "Array" b] c' s)
       (st := S) hcall rfl, List.any_map, gtv_comp]
@@ -139,7 +138,7 @@ theorem index_over_call (k b : Nat) (ns : List Int) (t : Int) (c : Ctx) (st : St
     rw [AllNoneIndex.Code.«index_over_eq»]
     simp only [AllNoneIndex.Code.«index_over», RubyM.bind_run, var_run, bindO_ok]
     have hfb : enumFallback "Array" "find_index" true = true := by decide
-    simp [sendBlock, blockDispatchO, hfb, Env.lookup, List.lookup]
+    simp [sendBlock, blockDispatchO, hfb, Env.lookup]
     simp only [blockM]
     rw [callBlockO_ok (inv := fun s => table aniMs (k + 2) (blockName (methodKey "Array" "find_index")) [.ref "Array" b] c' s)
       (st := S) hcall rfl, List.findIdx?_map, gtv_comp]
@@ -198,7 +197,7 @@ theorem all_over_r_call (k : Nat) (lo hi t : Int) (c : Ctx) (st : St) (hfuel : r
       { st with env := ["lo", "hi", "t"].zip [Value.int lo, Value.int hi, Value.int t] } =
       (.ok (.bool (decide (hi < lo ∨ t < lo))), S) := by
     rw [AllNoneIndex.Code.«all_over_r_eq»]
-    simp only [AllNoneIndex.Code.«all_over_r», RubyM.bind_run, var_run, bindO_ok, rangeM_run]
+    simp only [AllNoneIndex.Code.«all_over_r», RubyM.bind_run, var_run, bindO_ok]
     have hfb : enumFallback "Range" "all?" true = true := by decide
     simp [sendBlock, blockDispatchO, hfb, Env.lookup, List.lookup, rangeM_run]
     simp only [blockM]
@@ -225,7 +224,7 @@ theorem index_over_r_call (k : Nat) (lo hi t : Int) (c : Ctx) (st : St) (hfuel :
       { st with env := ["lo", "hi", "t"].zip [Value.int lo, Value.int hi, Value.int t] } =
       (.ok (if max lo (t + 1) ≤ hi then .int (max lo (t + 1) - lo) else .nil), S) := by
     rw [AllNoneIndex.Code.«index_over_r_eq»]
-    simp only [AllNoneIndex.Code.«index_over_r», RubyM.bind_run, var_run, bindO_ok, rangeM_run]
+    simp only [AllNoneIndex.Code.«index_over_r», RubyM.bind_run, var_run, bindO_ok]
     have hfb : enumFallback "Range" "find_index" true = true := by decide
     simp [sendBlock, blockDispatchO, hfb, Env.lookup, List.lookup, rangeM_run]
     simp only [blockM]
@@ -256,7 +255,7 @@ theorem all_val_over_call (k a : Nat) (ps : List (Int × Int)) (d : Value) (n : 
     rw [AllNoneIndex.Code.«all_val_over_eq»]
     simp only [AllNoneIndex.Code.«all_val_over», RubyM.bind_run, var_run, bindO_ok]
     have hfb : enumFallback "Hash" "all?" true = true := by decide
-    simp [sendBlock, blockDispatchO, hfb, Env.lookup, List.lookup]
+    simp [sendBlock, blockDispatchO, hfb, Env.lookup]
     simp only [blockM]
     rw [callBlockO_ok (inv := fun s => table aniMs (k + 2) (blockName (methodKey "Hash" "all?")) [.ref "Hash" a] c' s)
       (st := S) hcall rfl, intEntries, List.all_map, kv_gtv_comp]
@@ -282,7 +281,7 @@ theorem none_val_over_call (k a : Nat) (ps : List (Int × Int)) (d : Value) (n :
     rw [AllNoneIndex.Code.«none_val_over_eq»]
     simp only [AllNoneIndex.Code.«none_val_over», RubyM.bind_run, var_run, bindO_ok]
     have hfb : enumFallback "Hash" "none?" true = true := by decide
-    simp [sendBlock, blockDispatchO, hfb, Env.lookup, List.lookup]
+    simp [sendBlock, blockDispatchO, hfb, Env.lookup]
     simp only [blockM]
     rw [callBlockO_ok (inv := fun s => table aniMs (k + 2) (blockName (methodKey "Hash" "none?")) [.ref "Hash" a] c' s)
       (st := S) hcall rfl, intEntries, List.any_map, kv_gtv_comp]
@@ -311,7 +310,7 @@ theorem index_val_over_call (k a : Nat) (ps : List (Int × Int)) (d : Value) (n 
     rw [AllNoneIndex.Code.«index_val_over_eq»]
     simp only [AllNoneIndex.Code.«index_val_over», RubyM.bind_run, var_run, bindO_ok]
     have hfb : enumFallback "Hash" "find_index" true = true := by decide
-    simp [sendBlock, blockDispatchO, hfb, Env.lookup, List.lookup]
+    simp [sendBlock, blockDispatchO, hfb, Env.lookup]
     simp only [blockM]
     rw [callBlockO_ok (inv := fun s => table aniMs (k + 2) (blockName (methodKey "Hash" "find_index")) [.ref "Hash" a] c' s)
       (st := S) hcall rfl, intEntries, List.findIdx?_map, kv_gtv_comp]

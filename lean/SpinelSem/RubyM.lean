@@ -1,4 +1,5 @@
 import SpinelSem.Eval
+import SpinelSem.SimpAttr
 
 namespace SpinelSem
 
@@ -381,6 +382,9 @@ def denoteList (call : Callee) : List Expr → List (RubyM Value)
   | [] => []
   | b :: bs => denote call b :: denoteList call bs
 end
+
+-- 生成した読める Lean のコードと翻訳の一致（`FromRuby/*.lean` の `Code.«m_eq»`）を示すときに展開するもの（`SimpAttr.lean`）
+attribute [denote_unfold] denote denoteArgs denoteList bind_assoc pure_bind RubyM.ite_bind
 
 /-- メソッド表 `ms` の中のメソッドを呼ぶ（`invokeO` は `Eval.lean`）。 -/
 def invoke (ms : Methods) (body : MethodDef → RubyM Value) (f : String) (vs : List Value) : RubyM Value :=

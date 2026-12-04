@@ -73,10 +73,6 @@ namespace SpinelSem.FromRuby.Frac.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
 /-- `def gcd(a, b)` を翻訳した Lean のコード（引数はローカル変数 `a`, `b`）。 -/
 def «gcd» (call : Callee) : RubyM Value := do
   if (← binop .eq (← var "b") (← lit 0)).truthy then
@@ -86,9 +82,9 @@ def «gcd» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «gcd_eq» (call : Callee) : denote call Frac.«gcd».body = «gcd» call := by
-  simp only [Frac.«gcd», «gcd», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [Frac.«gcd», «gcd», denote_unfold] <;> rfl
 
+set_option linter.unusedVariables false in
 /-- `def abs(x)` を翻訳した Lean のコード（引数はローカル変数 `x`）。 -/
 def «abs» (call : Callee) : RubyM Value := do
   if (← binop .lt (← var "x") (← lit 0)).truthy then
@@ -98,8 +94,7 @@ def «abs» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «abs_eq» (call : Callee) : denote call Frac.«abs».body = «abs» call := by
-  simp only [Frac.«abs», «abs», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [Frac.«abs», «abs», denote_unfold] <;> rfl
 
 /-- `class Fraction` の `def initialize(n, d)` を翻訳した Lean のコード。 -/
 def Fraction.«initialize» (call : Callee) : RubyM Value := do
@@ -115,8 +110,7 @@ def Fraction.«initialize» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem Fraction.«initialize_eq» (call : Callee) : denote call Frac.Fraction.«initialize».body = Fraction.«initialize» call := by
-  simp only [Frac.Fraction.«initialize», Fraction.«initialize», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [Frac.Fraction.«initialize», Fraction.«initialize», denote_unfold] <;> rfl
 
 /-- `class Fraction` の `def add(other)` を翻訳した Lean のコード。 -/
 def Fraction.«add» (call : Callee) : RubyM Value := do
@@ -124,8 +118,7 @@ def Fraction.«add» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem Fraction.«add_eq» (call : Callee) : denote call Frac.Fraction.«add».body = Fraction.«add» call := by
-  simp only [Frac.Fraction.«add», Fraction.«add», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [Frac.Fraction.«add», Fraction.«add», denote_unfold] <;> rfl
 
 /-- `class Fraction` の `def mul(other)` を翻訳した Lean のコード。 -/
 def Fraction.«mul» (call : Callee) : RubyM Value := do
@@ -133,8 +126,7 @@ def Fraction.«mul» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem Fraction.«mul_eq» (call : Callee) : denote call Frac.Fraction.«mul».body = Fraction.«mul» call := by
-  simp only [Frac.Fraction.«mul», Fraction.«mul», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [Frac.Fraction.«mul», Fraction.«mul», denote_unfold] <;> rfl
 
 /-- `class Fraction` の `def show()` を翻訳した Lean のコード。 -/
 def Fraction.«show» (call : Callee) : RubyM Value := do
@@ -142,8 +134,7 @@ def Fraction.«show» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem Fraction.«show_eq» (call : Callee) : denote call Frac.Fraction.«show».body = Fraction.«show» call := by
-  simp only [Frac.Fraction.«show», Fraction.«show», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [Frac.Fraction.«show», Fraction.«show», denote_unfold] <;> rfl
 
 /-- `def harmonic(n)` を翻訳した Lean のコード（引数はローカル変数 `n`）。 -/
 def «harmonic» (call : Callee) : RubyM Value := do
@@ -157,7 +148,6 @@ def «harmonic» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «harmonic_eq» (call : Callee) : denote call Frac.«harmonic».body = «harmonic» call := by
-  simp only [Frac.«harmonic», «harmonic», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [Frac.«harmonic», «harmonic», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.Frac.Code

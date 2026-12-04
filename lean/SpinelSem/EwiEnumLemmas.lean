@@ -19,7 +19,6 @@ Enumerable の本体（`enumrWrapM`）が `Enumerator.new(xs, :each_with_index, 
 
 namespace SpinelSem
 
-set_option linter.unusedSimpArgs false
 
 /-! ## 組み込みの `each_with_index` の途中で止まりうる繰り返し -/
 
@@ -120,7 +119,7 @@ theorem arr_ewi_packSeqR {ms : Methods} {a b : Nat} {fs : List (String × Value)
   simp [denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, ivar, ivarO, curRef, ctorKey, hf, hmeth]
   have hcs : caseSelect c.mode (Value.sym "each_with_index") (enumrKinds.map (fun k => [CasePat.sym k.fst])) = .ok 9 := by
     cases c.mode <;> rfl
-  simp only [caseM, hcs, caseO, pickM_denoteList_append _ (enumrKinds.map (enumrCallE true)) _ 9 (by decide)]
+  simp only [hcs, caseO, pickM_denoteList_append _ (enumrKinds.map (enumrCallE true)) _ 9 (by decide)]
   simp [enumrKinds, enumrCallE, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv, denoteArgs_nil, List.lookup]
   rw [sendBlock_array]
   let P0 : Env := [("%block", Value.bool true), ("self", Value.ref "Enumerator" a)]
@@ -184,7 +183,7 @@ theorem range_ewi_packSeqR {ms : Methods} {a : Nat} {lo up : Int} {x : Bool} {fs
   simp [denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, ivar, ivarO, curRef, ctorKey, hf, hmeth]
   have hcs : caseSelect c.mode (Value.sym "each_with_index") (enumrKinds.map (fun k => [CasePat.sym k.fst])) = .ok 9 := by
     cases c.mode <;> rfl
-  simp only [caseM, hcs, caseO, pickM_denoteList_append _ (enumrKinds.map (enumrCallE true)) _ 9 (by decide)]
+  simp only [hcs, caseO, pickM_denoteList_append _ (enumrKinds.map (enumrCallE true)) _ 9 (by decide)]
   simp [enumrKinds, enumrCallE, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv, denoteArgs_nil, List.lookup]
   rw [sendBlock_range]
   let P0 : Env := [("%block", Value.bool true), ("self", Value.ref "Enumerator" a)]
@@ -244,7 +243,7 @@ theorem arr_ewi_nextOk {ms : Methods} {k a b : Nat} {fs : List (String × Value)
   have i3 : isAV (Value.ref "Array" b) "Array" = true := by rfl
   have pm : patsMatch c.mode (Value.sym "each_with_index") [CasePat.sym "each_slice", CasePat.sym "each_cons"] = .ok false := by
     cases c.mode <;> rfl
-  simp [r1, r2, r3, i1, i2, i3, pm, Except.map, pickM]
+  simp [r1, r2, i1, i2]
 
 theorem arr_ewi_nextOkNil {ms : Methods} {a b : Nat} {fs : List (String × Value)} {h : Heap}
     (hms : EnumrFree ms) (hf : fieldsGet h a = some fs) (hrecv : Env.lookup fs enumrRecv = .ref "Array" b)
@@ -298,7 +297,7 @@ theorem arr_each_with_index_enumr {ms : Methods} {k b : Nat} {c : Ctx} {st : St}
   simp [denote, rubym, blockGivenM, blockMarker, selfVal, evalSelf, liftE, List.lookup, selfKey, denoteArgs_cons,
     denoteArgs_nil, newObj, ctorName, methodKey, symLit]
   simp only [table_succ]
-  simp [List.lookup, invokeO, h4, h5, h6, procCallName, builtinEnumTarget_enumrInit, invokeBuiltinO, invokeDefO, enumrInitM]
+  simp [invokeO, h4, h5, h6, procCallName, builtinEnumTarget_enumrInit, invokeBuiltinO, invokeDefO, enumrInitM]
   have hpr2 : ((Expr.assign ctorKey ((Expr.var ctorKey).send "%alloc" [])).seq
                     ((Expr.ivarSet enumrRecv (Expr.var cmpA)).seq
                       ((Expr.ivarSet enumrMeth (Expr.var cmpB)).seq
@@ -339,7 +338,7 @@ theorem range_each_with_index_enumr {ms : Methods} {k : Nat} {lo up : Int} {x : 
   simp [denote, rubym, blockGivenM, blockMarker, selfVal, evalSelf, liftE, List.lookup, selfKey, denoteArgs_cons,
     denoteArgs_nil, newObj, ctorName, methodKey, symLit]
   simp only [table_succ]
-  simp [List.lookup, invokeO, h4, h5, h6, procCallName, builtinEnumTarget_enumrInit, invokeBuiltinO, invokeDefO, enumrInitM]
+  simp [invokeO, h4, h5, h6, procCallName, builtinEnumTarget_enumrInit, invokeBuiltinO, invokeDefO, enumrInitM]
   have hpr2 : ((Expr.assign ctorKey ((Expr.var ctorKey).send "%alloc" [])).seq
                     ((Expr.ivarSet enumrRecv (Expr.var cmpA)).seq
                       ((Expr.ivarSet enumrMeth (Expr.var cmpB)).seq

@@ -43,10 +43,6 @@ namespace SpinelSem.FromRuby.ChunkKeys.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
 /-- `def nonzero_sizes(xs)` を翻訳した Lean のコード（引数はローカル変数 `xs`）。 -/
 def «nonzero_sizes» (call : Callee) : RubyM Value := do
   sendBlock call (← dispatch call (← var "xs") "%chunk_e" [← procM false ["x"] [] (.ite (.binop .eq (.var "x") (.int 0)) .nil (.bool true))]) "map" [] (blockM ["_k", "v"] ["_k", "v"] (do
@@ -55,8 +51,7 @@ def «nonzero_sizes» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «nonzero_sizes_eq» (call : Callee) : denote call ChunkKeys.«nonzero_sizes».body = «nonzero_sizes» call := by
-  simp only [ChunkKeys.«nonzero_sizes», «nonzero_sizes», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [ChunkKeys.«nonzero_sizes», «nonzero_sizes», denote_unfold] <;> rfl
 
 /-- `def parity_keys(xs)` を翻訳した Lean のコード（引数はローカル変数 `xs`）。 -/
 def «parity_keys» (call : Callee) : RubyM Value := do
@@ -66,8 +61,7 @@ def «parity_keys» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «parity_keys_eq» (call : Callee) : denote call ChunkKeys.«parity_keys».body = «parity_keys» call := by
-  simp only [ChunkKeys.«parity_keys», «parity_keys», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [ChunkKeys.«parity_keys», «parity_keys», denote_unfold] <;> rfl
 
 /-- `def alone_sizes(xs)` を翻訳した Lean のコード（引数はローカル変数 `xs`）。 -/
 def «alone_sizes» (call : Callee) : RubyM Value := do
@@ -77,7 +71,6 @@ def «alone_sizes» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «alone_sizes_eq» (call : Callee) : denote call ChunkKeys.«alone_sizes».body = «alone_sizes» call := by
-  simp only [ChunkKeys.«alone_sizes», «alone_sizes», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [ChunkKeys.«alone_sizes», «alone_sizes», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.ChunkKeys.Code

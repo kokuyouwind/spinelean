@@ -16,7 +16,7 @@ BalasRuby の Ruby のファイルについて、`lean/SpinelSem/Specs/<Module>.
    さらに手で書く部分に、メソッドごとの仕様のひな形（`<メソッド名>_call`）と `call_specs`・`program_output` が `sorry` つきで入る。
    それ以外の形（変数への代入・配列・ループ・クラスなどがある）なら、**トップレベルの文ごとの仕様**ができる（段階28。5 節）。
 4. `sorry` を埋める。`bin/balas specs` が `sorry` の残りと、手で書く定理がそろっているかを知らせる。
-5. 埋めたら `bin/balas specs --update`（`lean/Checks.lean` に `#print axioms` を足す）と `make check`。
+5. 埋めたら `bin/balas specs` と `make check`（公理の検査は `make check` の `proofs` が全定数について行う）。
 
 `sorry` が残っている間は `make check` が通らない（`scripts/check-proofs.sh` と `bin/balas specs`）。main には入れない。
 

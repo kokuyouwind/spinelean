@@ -29,7 +29,6 @@ theorem program_output (m : IntMode) :
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
-set_option linter.unusedSimpArgs false
 open SpinelSem.FromRuby
 
 /-!
@@ -80,7 +79,7 @@ theorem stack_push (r b k : Nat) (xs : List Int) (x : Int) (c : Ctx) (st : St) (
     rw [arrGet_set_ne (Ne.symm hbr), arrGet_set_self hbl]
     simp [ints]
   · intro q hqr hqb
-    simp [H, List.getElem?_set, Ne.symm hqr, Ne.symm hqb]
+    simp [H, Ne.symm hqr, Ne.symm hqb]
 /-- 空のスタックの `pop` は nil を返し、何も変えない。 -/
 theorem stack_pop_nil (r b k : Nat) (c : Ctx) (st : St) (hS : StackAt st.heap r b []) :
     table stMs (k + 1) (methodKey "Stack" "pop") [.ref "Stack" r] c st = (.ok .nil, st) := by
@@ -90,7 +89,7 @@ theorem stack_pop_nil (r b k : Nat) (c : Ctx) (st : St) (hS : StackAt st.heap r 
   refine table_call_pure (m := { name := methodKey "Stack" "pop", params := [selfKey], body := Stack.Stack.«pop».body })
     { st with env := [(selfKey, .ref "Stack" r)] } rfl rfl ?_ rfl
   rw [Stack.Code.Stack.«pop_eq»]
-  simp [Stack.Code.Stack.«pop», rubym, ivar, ivarO, hr, Env.lookup_cons, selfKey, hf, hsz, lit_run hc0, evalBinOp_eq]
+  simp [Stack.Code.Stack.«pop», rubym, ivar, ivarO, hr, selfKey, hf, hsz, lit_run hc0, evalBinOp_eq]
 
 /-- 空でないスタック `ys ++ [v]` の `pop` は `v` を返し、スタックを `ys` にする。ほかの番地は変えない。 -/
 theorem stack_pop (r b k : Nat) (ys : List Int) (v : Int) (c : Ctx) (st : St) (hS : StackAt st.heap r b (ys ++ [v]))
@@ -116,11 +115,11 @@ theorem stack_pop (r b k : Nat) (ys : List Int) (v : Int) (c : Ctx) (st : St) (h
       (st2 := { env := [(selfKey, .ref "Stack" r)], out := st.out, heap := H, frames := st.frames }) rfl rfl ?_, rfl, rfl, ?_, by simp [H], ?_⟩
   · rw [Stack.Code.Stack.«pop_eq»]
     have hne : ¬ (((ys ++ [v]).length : Int) = 0) := by simp <;> omega
-    simp only [Stack.Code.Stack.«pop», rubym, ivar, ivarSet, ivarO, ivarSetO, hr, Env.lookup_cons, selfKey, hf, hsz,
+    simp only [Stack.Code.Stack.«pop», rubym, ivar, ivarSet, ivarO, ivarSetO, hr, selfKey, hf, hsz,
       lit_run hc0, lit_run hc1, evalBinOp_eq, hne, decide_false, truthy_bool, Bool.false_eq_true, ite_false,
-      evalBinOp_sub hsub, St.setHeap, ite_true, ite_true]
+      evalBinOp_sub hsub, St.setHeap]
     simp [fieldsGet_set_self hrl, fs', Env.lookup_set_of_ne _ _ (show "@items" ≠ "@size" by decide), hi, dispatch_array,
-      St.setHeap, H]
+      H]
     exact arr_pop_run_snoc rfl ha2
   · refine ⟨fs', ?_, by simp [fs', Env.lookup_set_of_ne _ _ (show "@items" ≠ "@size" by decide), hi],
       by simp [fs', Env.lookup_set_self], ?_⟩
@@ -129,7 +128,7 @@ theorem stack_pop (r b k : Nat) (ys : List Int) (v : Int) (c : Ctx) (st : St) (h
     · show arrGet H b = _
       simp only [H]; exact arrGet_set_self (by simpa using hbl) _
   · intro q hqr hqb
-    simp [H, List.getElem?_set, Ne.symm hqr, Ne.symm hqb]
+    simp [H, Ne.symm hqr, Ne.symm hqb]
 
 /-- 空のスタックの `peek` は nil。 -/
 theorem stack_peek_nil (r b k : Nat) (c : Ctx) (st : St) (hS : StackAt st.heap r b []) :
@@ -140,7 +139,7 @@ theorem stack_peek_nil (r b k : Nat) (c : Ctx) (st : St) (hS : StackAt st.heap r
   refine table_call_pure (m := { name := methodKey "Stack" "peek", params := [selfKey], body := Stack.Stack.«peek».body })
     { st with env := [(selfKey, .ref "Stack" r)] } rfl rfl ?_ rfl
   rw [Stack.Code.Stack.«peek_eq»]
-  simp [Stack.Code.Stack.«peek», rubym, ivar, ivarO, hr, Env.lookup_cons, selfKey, hf, hsz, lit_run hc0, evalBinOp_eq]
+  simp [Stack.Code.Stack.«peek», rubym, ivar, ivarO, hr, selfKey, hf, hsz, lit_run hc0, evalBinOp_eq]
 
 /-- 空でないスタック `ys ++ [v]` の `peek` は `v` を返し、何も変えない。 -/
 theorem stack_peek (r b k : Nat) (ys : List Int) (v : Int) (c : Ctx) (st : St) (hS : StackAt st.heap r b (ys ++ [v]))
@@ -159,9 +158,9 @@ theorem stack_peek (r b k : Nat) (ys : List Int) (v : Int) (c : Ctx) (st : St) (
   refine table_call_pure (m := { name := methodKey "Stack" "peek", params := [selfKey], body := Stack.Stack.«peek».body })
     { st with env := [(selfKey, .ref "Stack" r)] } rfl rfl ?_ rfl
   rw [Stack.Code.Stack.«peek_eq»]
-  simp only [Stack.Code.Stack.«peek», rubym, ivar, ivarO, hr, Env.lookup_cons, selfKey, hf, hsz,
+  simp only [Stack.Code.Stack.«peek», rubym, ivar, ivarO, hr, selfKey, hf, hsz,
     lit_run hc0, lit_run hc1, evalBinOp_eq, hne, decide_false, truthy_bool, Bool.false_eq_true, ite_false,
-    evalBinOp_sub hsub, ite_true, ite_true]
+    evalBinOp_sub hsub]
   simp [hi, dispatch_array]
   rw [← hidx]; exact arr_index_run (st := { env := [("self", .ref "Stack" r)], out := st.out, heap := st.heap, frames := st.frames }) rfl ha _
 
@@ -174,7 +173,7 @@ theorem stack_empty (r b k : Nat) (xs : List Int) (c : Ctx) (st : St) (hS : Stac
   refine table_call_pure (m := { name := methodKey "Stack" "empty?", params := [selfKey], body := Stack.Stack.«empty?».body })
     { st with env := [(selfKey, .ref "Stack" r)] } rfl rfl ?_ rfl
   rw [Stack.Code.Stack.«empty?_eq»]
-  cases xs <;> simp [Stack.Code.Stack.«empty?», rubym, ivar, ivarO, hr, Env.lookup_cons, selfKey, hf, hsz,
+  cases xs <;> simp [Stack.Code.Stack.«empty?», rubym, ivar, ivarO, hr, selfKey, hf, hsz,
     lit_run hc0, evalBinOp_eq] <;> omega
 
 /-- `size`（`attr_reader`）は、スタックの長さ。何も変えない。 -/
@@ -241,11 +240,11 @@ theorem stack_new (k : Nat) (c : Ctx) (st : St) :
   have hr : curRef [("%ctor", .ref "Stack" n)] = some n := rfl
   refine ⟨{ st with heap := H },
     table_call (m := (ClassMember.defn Stack.Stack.«initialize»).toMethod "Stack" |>.allocFirst "Stack")
-      (st2 := { env := [("%ctor", .ref "Stack" n)], out := st.out, heap := H, frames := st.frames }) rfl rfl ?_, rfl, rfl, ?_, by simp [H, n], ?_⟩
+      (st2 := { env := [("%ctor", .ref "Stack" n)], out := st.out, heap := H, frames := st.frames }) rfl rfl ?_, rfl, rfl, ?_, by simp [H], ?_⟩
   · simp [MethodDef.allocFirst, ClassMember.toMethod, ctorName, methodKey, denote, denoteArgs, Stack.Stack.«initialize», rubym, ctorKey, dispatch, dispatchO, allocName, allocO, arrLit,
       ivarSet, ivarSetO, hr, Env.set, Env.lookup_cons, fieldsGet, St.setHeap, H, fs, n]
-  · refine ⟨fs, by simp [fieldsGet, H, n], by simp [fs, n, Env.lookup_cons], by simp [fs, Env.lookup_cons], ?_⟩
-    simp [arrGet, H, n, ints, List.getElem?_append_right]
+  · refine ⟨fs, by simp [fieldsGet, H], by simp [fs, n, Env.lookup_cons], by simp [fs, Env.lookup_cons], ?_⟩
+    simp [arrGet, H, ints]
   · intro q hq
     simp [H, List.getElem?_append_left hq]
 

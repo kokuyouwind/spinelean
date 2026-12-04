@@ -13,3 +13,8 @@ import Lean.Meta.Tactic.Simp.RegisterCommand
 -/
 
 register_simp_attr rubym
+
+/-- 生成した読める Lean のコード（`FromRuby/*.lean` の `Code.«m»`）と翻訳 `denote` の一致（`Code.«m_eq»`）を示すときに展開するものの集合。
+中身は `RubyM.lean` で登録する（`denote`・`denoteArgs`・`denoteList` とモナドの法則）。生成物の証明はどのメソッドでも同じ集合を使うので、
+メソッドごとに使わない補題が出る。名前を1つずつ並べると「使っていない simp の引数」の警告になるため、集合にしている。 -/
+register_simp_attr denote_unfold

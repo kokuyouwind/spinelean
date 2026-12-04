@@ -27,7 +27,7 @@ bin/balas specs [--update]                     # 全対象の Specs/<Module>.lea
    `Sieve.Code.«m»`、それが評価器と一致する定理 `Sieve.Code.«m_eq»`）を生成する
 2. 意味論でファイルを実行し、ファイル全体の出力の定理 `SpinelSem.Specs.Sieve.program_output` を
    `lean/SpinelSem/Specs/Sieve.lean` に書く（CRuby モードと Spinel モードで結果が違えば別々の定理、Spinel モードで対象外なら CRuby モードだけ）
-3. `lean/Checks.lean` に `#print axioms` を足し、Lean で証明が通ることを確かめる。メモリと時間に上限をつけて確かめ
+3. Lean で証明が通ることを確かめる。メモリと時間に上限をつけて確かめ
    （`BALAS_LEAN_MEMORY` MB・`BALAS_LEAN_TIMEOUT` 秒、既定は 4096 と 300）、通らなければ 1〜3 の変更を元に戻す
 
 全体の出力の定理は、意味論で計算した出力を Lean のカーネルで `decide +kernel` でもう一度計算して証明するので、
@@ -46,7 +46,7 @@ balas: 全体の出力の定理を decide +kernel で証明しようとしまし
 
 `--by-spec` は全体の出力の主張（両モードで同じなら `ProgramOutput`、違えば `ProgramOutputCruby`・`ProgramOutputSpinel`）だけを作り、
 `harness/targets.txt` の3列目に `output-by-spec` と書く。証明（`theorem program_output : ProgramOutput` など）は見出しの下に手で書き、
-書いたら `bin/balas specs --update` で `lean/Checks.lean` に `#print axioms` を足す（書くまで `bin/balas specs` と `make check` は通らない）。
+書くまで `bin/balas specs` と `make check` は通らない。
 
 `check`・`run`・`add` は、意味論が挙動を定めないとき（意味論の対象外・fuel 切れ）に、その理由と止まった場所を出す。
 メソッドやブロックの中で止まったら、その行と、そこまでの呼び出しの並びを出す（段階24。`harness/locate.rb`）。
@@ -75,7 +75,7 @@ balas: tests/balas/nested_out_of_model.rb は BalasRuby として読めます
 見出しの下に書き足す。`harness/targets.txt` のどの対象にも `Specs/<Module>.lean` があり、書き方の例は
 `lean/SpinelSem/Specs/Fib.lean`（fib）や `lean/SpinelSem/Specs/ShowTable.lean`。
 Ruby のファイルを書き換えて出力が変わったら `bin/balas specs --update` で見出しより上（全体の出力の定理）を作り直す
-（見出しの下と、足した import は残る）。`bin/balas specs` は `lean/Checks.lean` に各対象の import と `#print axioms` があることも確かめる。
+（見出しの下と、足した import は残る）。
 
 ## 検査
 
@@ -83,5 +83,5 @@ Ruby のファイルを書き換えて出力が変わったら `bin/balas specs 
 CRuby・Spinel・意味論の差分テスト、ランダム差分テストの固定シード、`bin/balas` の確認、TLC）を流す。
 
 証明のルール（`sorry`・`axiom`・`native_decide`・`@[implemented_by]` などを使わない。許す公理は `propext`・`Classical.choice`・`Quot.sound` だけ）は、
-`scripts/check-proofs.sh` が、ソースの文字の検査、`lean/Checks.lean` の `#print axioms`、`lean/SpinelSem/` の全ファイルのすべての定数の検査
-（`scripts/AxiomAudit.lean`）の3つで確かめる。
+`scripts/check-proofs.sh` が、ソースの文字の検査と、`lean/SpinelSem/` の全ファイルのすべての定数の検査
+（`scripts/AxiomAudit.lean`。凍結した主張のそれぞれに定理があることも見る）の2つで確かめる。

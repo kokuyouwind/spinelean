@@ -29,7 +29,6 @@ theorem program_output (m : IntMode) :
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
-set_option linter.unusedSimpArgs false
 open SpinelSem.FromRuby
 
 /-!
@@ -112,14 +111,13 @@ theorem bag_each (b k : Nat) (ys : List Value) (c : Ctx) (y : Blk) (st : St)
         obtain ⟨v, s', hys, hse', hsh', hJ'⟩ := hy i hlt s hJi hsh
         refine ⟨.int ((i : Int) + 1), { s' with env := E (i + 1) }, ?_, ⟨i + 1, hlt, rfl, by simp [hsh', hsh], hJ _ _ _ hJ'⟩, ?_⟩
         · have hm' : List.lookup blockMarker s.env = some (.bool true) := by simp [hse, E, List.lookup, blockMarker]
-          simp only [RubyM.bind_run, ivar_run_of (st := s) "@items" hcs, bindO_ok, var_run, dispatch_array,
-            arr_index_run (st := s) hsh ha, arrIndex_of_lt ys hlt, yieldM_run hcb hm', hys]
+          simp only [RubyM.bind_run, ivar_run_of (st := s) "@items" hcs, bindO_ok, var_run]
           simp only [Env.lookup_cons, ite_true, hse, E, dispatch_array, Env.lookup_cons]
-          simp only [show ("i" = "i") = True from eq_self _, ite_true, dispatch_array, RubyM.bind_run,
+          simp only [   
             arr_index_run (st := s) hsh ha, arrIndex_of_lt ys hlt, bindO_ok, yieldM_run hcb hm', hys, lit_run hc1,
-            var_run, hse', hse]
+            hse', hse]
           have hl : (E i).lookup "i" = .int i := by simp [E, Env.lookup_cons]
-          simp only [hl, binop_int, binop_str, binop_float, binop_bool, binop_nil, binop_ref_nil, binop_r_nil, binop_r_int, evalBinOp_add (hfit i hlt), liftE_ok, bindO_ok, assign_run, hse', hse]
+          simp only [hl, binop_r_int, evalBinOp_add (hfit i hlt), liftE_ok, bindO_ok, assign_run, hse', hse]
           simp [E, Env.set, blockMarker, selfKey]
         · simp [μ, hse, E, Env.lookup_cons]; omega
       · intro hc
@@ -184,7 +182,7 @@ theorem bag_inject (b k : Nat) (xs : List Int) (a : Int) (c : Ctx) (y : Blk) (st
     rw [yieldBlkO_cons hsf]
     have hm1 : List.lookup blockMarker (E.set "x" (.int xs[i])) = some (.bool true) := by
       rw [lookup_set_ne _ _ (by decide)]; exact hmk
-    simp only [blockM, yieldArgs, bindParams, List.headD, List.tail, RubyM.bind_run, var_run, bindO_ok,
+    simp only [blockM, yieldArgs, bindParams, List.headD, RubyM.bind_run, var_run, bindO_ok,
       Env.lookup_set_self, Env.lookup_set_of_ne _ _ (show "acc" ≠ "x" by decide), Env.lookup_of_lookup hacc]
     rw [yieldM_run hcb (st := { env := E.set "x" (Value.int xs[i]), out := s.out, heap := s.heap, frames := st.frames }) hm1,
       hy i hi { env := E.set "x" (Value.int xs[i]), out := s.out, heap := s.heap, frames := st.frames } rfl hsh]
@@ -239,14 +237,14 @@ theorem bag_sum (b k : Nat) (xs : List Int) (c : Ctx) (st : St)
       have := hfit (i + 1)
       rwa [← foldPre_add, foldPre_succ _ _ _ hi] at this
     simp only [blockM, yieldArgs, bindParams, List.headD, List.tail, RubyM.bind_run, var_run, bindO_ok,
-      Env.lookup_set_self, Env.lookup_set_of_ne _ _ (show "s" ≠ "x" by decide), binop_int, binop_str, binop_float, binop_bool, binop_nil, binop_ref_nil, binop_r_nil, binop_r_int, evalBinOp_add hadd, liftE_ok,
+      Env.lookup_set_self, Env.lookup_set_of_ne _ _ (show "s" ≠ "x" by decide), binop_r_int, evalBinOp_add hadd, liftE_ok,
       foldPre_succ _ _ _ hi]
     obtain ⟨se, so, sh, sf⟩ := s
     simp only at hsf
     subst hsf
     simp [restoreVars, E0, Env.set, List.lookup, selfKey]
   have hs : selfVal c { st with env := [selfKey].zip [bagObj b] } = (.ok (bagObj b), { st with env := E0 }) := by
-    simp [selfVal, evalSelf, liftE, List.lookup, selfKey, E0]
+    simp [selfVal, evalSelf, liftE, selfKey, E0]
   refine table_call_pure (m := { name := methodKey "Bag" "sum", params := [selfKey], body := Bag.Bag.«sum».body })
     { st with env := E0 } rfl rfl ?_ rfl
   rw [Bag.Code.Bag.«sum_eq»]
@@ -271,10 +269,10 @@ theorem bag_each_no_block (b k : Nat) (y : Value) (ys : List Value) (c : Ctx) (s
     simp only [Bag.Code.Bag.«each», RubyM.bind_run, bindO_ok, lit_run hc0, assign_run, he, whileM, hn, whileLoop_succ]
     have hit : Env.lookup [("@items", Value.ref "Array" b)] "@items" = .ref "Array" b := rfl
     have hi0 : Env.lookup E "i" = .int 0 := rfl
-    simp only [RubyM.bind_run, var_run, ivar_run_of (st := { st with env := E }) "@items" hcur, bindO_ok, dispatch_array, hit, hi0,
-      liftE_ok, binop_int, binop_str, binop_float, binop_bool, binop_nil, binop_ref_nil, binop_r_nil, binop_r_int, evalBinOp_lt,
+    simp only [var_run, ivar_run_of (st := { st with env := E }) "@items" hcur, bindO_ok, dispatch_array, hit, hi0,
+      liftE_ok, binop_int, evalBinOp_lt,
       arr_size_run (st := { st with env := E }) rfl ha, arr_index_run (st := { st with env := E }) rfl ha]
-    simp [rubym, Env.lookup_cons, evalBinOp_lt, yieldM, yieldO, List.lookup, blockMarker, E, selfKey, noBlockError]
+    simp [rubym, yieldM, yieldO, List.lookup, blockMarker, E, selfKey, noBlockError]
   exact ⟨_, table_call_error (m := { name := methodKey "Bag" "each", params := [selfKey], body := Bag.Bag.«each».body })
     rfl rfl hb⟩
 

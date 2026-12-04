@@ -77,18 +77,14 @@ namespace SpinelSem.FromRuby.DateJd.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
+set_option linter.unusedVariables false in
 /-- `def gregorian_leap?(y)` を翻訳した Lean のコード（引数はローカル変数 `y`）。 -/
 def «gregorian_leap?» (call : Callee) : RubyM Value := do
   orM (do andM (do binop .eq (← binop .mod (← var "y") (← lit 4)) (← lit 0)) (do binop .ne (← binop .mod (← var "y") (← lit 100)) (← lit 0))) (do binop .eq (← binop .mod (← var "y") (← lit 400)) (← lit 0))
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «gregorian_leap?_eq» (call : Callee) : denote call DateJd.«gregorian_leap?».body = «gregorian_leap?» call := by
-  simp only [DateJd.«gregorian_leap?», «gregorian_leap?», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [DateJd.«gregorian_leap?», «gregorian_leap?», denote_unfold] <;> rfl
 
 /-- `def days_in_month(y, m)` を翻訳した Lean のコード（引数はローカル変数 `y`, `m`）。 -/
 def «days_in_month» (call : Callee) : RubyM Value := do
@@ -108,8 +104,7 @@ def «days_in_month» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «days_in_month_eq» (call : Callee) : denote call DateJd.«days_in_month».body = «days_in_month» call := by
-  simp only [DateJd.«days_in_month», «days_in_month», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [DateJd.«days_in_month», «days_in_month», denote_unfold] <;> rfl
 
 /-- `def valid_civil?(y, m, d)` を翻訳した Lean のコード（引数はローカル変数 `y`, `m`, `d`）。 -/
 def «valid_civil?» (call : Callee) : RubyM Value := do
@@ -117,9 +112,9 @@ def «valid_civil?» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «valid_civil?_eq» (call : Callee) : denote call DateJd.«valid_civil?».body = «valid_civil?» call := by
-  simp only [DateJd.«valid_civil?», «valid_civil?», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [DateJd.«valid_civil?», «valid_civil?», denote_unfold] <;> rfl
 
+set_option linter.unusedVariables false in
 /-- `def gregorian_to_jd(y, m, d)` を翻訳した Lean のコード（引数はローカル変数 `y`, `m`, `d`）。 -/
 def «gregorian_to_jd» (call : Callee) : RubyM Value := do
   let _ ← if (← binop .le (← var "m") (← lit 2)).truthy then (do
@@ -134,9 +129,9 @@ def «gregorian_to_jd» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «gregorian_to_jd_eq» (call : Callee) : denote call DateJd.«gregorian_to_jd».body = «gregorian_to_jd» call := by
-  simp only [DateJd.«gregorian_to_jd», «gregorian_to_jd», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [DateJd.«gregorian_to_jd», «gregorian_to_jd», denote_unfold] <;> rfl
 
+set_option linter.unusedVariables false in
 /-- `def jd_to_gregorian(jd)` を翻訳した Lean のコード（引数はローカル変数 `jd`）。 -/
 def «jd_to_gregorian» (call : Callee) : RubyM Value := do
   let _ ← assign "a" (← binop .add (← var "jd") (← lit 32044))
@@ -152,8 +147,7 @@ def «jd_to_gregorian» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «jd_to_gregorian_eq» (call : Callee) : denote call DateJd.«jd_to_gregorian».body = «jd_to_gregorian» call := by
-  simp only [DateJd.«jd_to_gregorian», «jd_to_gregorian», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [DateJd.«jd_to_gregorian», «jd_to_gregorian», denote_unfold] <;> rfl
 
 /-- `def jd_roundtrip(jd)` を翻訳した Lean のコード（引数はローカル変数 `jd`）。 -/
 def «jd_roundtrip» (call : Callee) : RubyM Value := do
@@ -162,8 +156,7 @@ def «jd_roundtrip» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «jd_roundtrip_eq» (call : Callee) : denote call DateJd.«jd_roundtrip».body = «jd_roundtrip» call := by
-  simp only [DateJd.«jd_roundtrip», «jd_roundtrip», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [DateJd.«jd_roundtrip», «jd_roundtrip», denote_unfold] <;> rfl
 
 /-- `def civil_roundtrip(y, m, d)` を翻訳した Lean のコード（引数はローカル変数 `y`, `m`, `d`）。 -/
 def «civil_roundtrip» (call : Callee) : RubyM Value := do
@@ -171,7 +164,6 @@ def «civil_roundtrip» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «civil_roundtrip_eq» (call : Callee) : denote call DateJd.«civil_roundtrip».body = «civil_roundtrip» call := by
-  simp only [DateJd.«civil_roundtrip», «civil_roundtrip», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [DateJd.«civil_roundtrip», «civil_roundtrip», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.DateJd.Code

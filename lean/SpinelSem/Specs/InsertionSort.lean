@@ -29,7 +29,6 @@ theorem program_output (m : IntMode) :
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
-set_option linter.unusedSimpArgs false
 open SpinelSem.FromRuby
 
 /-!
@@ -123,10 +122,10 @@ theorem ins_of_le {v : Int} : ∀ ys : List Int, (∀ y ∈ ys, y ≤ v) → ins
     rw [ite_eq_right (by omega), ins_of_le ys (fun z hz => h z (by simp [hz]))]
 
 theorem getD_mid (ys : List Int) (x : Int) (zs : List Int) : (ys ++ x :: zs).getD ys.length 0 = x := by
-  simp [List.getD_eq_getElem?_getD, List.getElem?_append_right]
+  simp [List.getD_eq_getElem?_getD]
 
 theorem getD_mid1 (ys : List Int) (x y : Int) (zs : List Int) : (ys ++ x :: y :: zs).getD (ys.length + 1) 0 = y := by
-  simp [List.getD_eq_getElem?_getD, List.getElem?_append_right]
+  simp [List.getD_eq_getElem?_getD]
 
 theorem set_mid (ys : List Int) (x y : Int) (zs : List Int) : (ys ++ x :: zs).set ys.length y = ys ++ y :: zs := by
   simp [List.set_append_right]
@@ -272,7 +271,7 @@ theorem insertion_sort_call (xs : List Int) (a k : Nat) (c : Ctx) (st : St)
     refine ⟨rfl, by simp [st0, Env.lookup_set_of_ne, Env.lookup_cons], 1, by simp [Env.lookup_set_self], Nat.le_refl _,
       .inr rfl, ?_⟩
     rcases xs with _ | ⟨x, xs⟩
-    · simp [st0, L, isort, ins, heap_set_same ha]
+    · simp [st0, L, isort, heap_set_same ha]
     · simp [st0, L, isort, ins, heap_set_same ha]
   case μ0 =>
     simp only [μ, Env.lookup_set_self]

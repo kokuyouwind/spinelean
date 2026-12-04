@@ -92,10 +92,6 @@ namespace SpinelSem.FromRuby.AllNoneIndex.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
 /-- `def all_over(xs, t)` を翻訳した Lean のコード（引数はローカル変数 `xs`, `t`）。 -/
 def «all_over» (call : Callee) : RubyM Value := do
   sendBlock call (← var "xs") "all?" [] (blockM ["x"] ["x"] (do
@@ -104,8 +100,7 @@ def «all_over» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «all_over_eq» (call : Callee) : denote call AllNoneIndex.«all_over».body = «all_over» call := by
-  simp only [AllNoneIndex.«all_over», «all_over», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [AllNoneIndex.«all_over», «all_over», denote_unfold] <;> rfl
 
 /-- `def none_over(xs, t)` を翻訳した Lean のコード（引数はローカル変数 `xs`, `t`）。 -/
 def «none_over» (call : Callee) : RubyM Value := do
@@ -115,8 +110,7 @@ def «none_over» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «none_over_eq» (call : Callee) : denote call AllNoneIndex.«none_over».body = «none_over» call := by
-  simp only [AllNoneIndex.«none_over», «none_over», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [AllNoneIndex.«none_over», «none_over», denote_unfold] <;> rfl
 
 /-- `def index_over(xs, t)` を翻訳した Lean のコード（引数はローカル変数 `xs`, `t`）。 -/
 def «index_over» (call : Callee) : RubyM Value := do
@@ -126,8 +120,7 @@ def «index_over» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «index_over_eq» (call : Callee) : denote call AllNoneIndex.«index_over».body = «index_over» call := by
-  simp only [AllNoneIndex.«index_over», «index_over», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [AllNoneIndex.«index_over», «index_over», denote_unfold] <;> rfl
 
 /-- `def all_over_r(lo, hi, t)` を翻訳した Lean のコード（引数はローカル変数 `lo`, `hi`, `t`）。 -/
 def «all_over_r» (call : Callee) : RubyM Value := do
@@ -137,8 +130,7 @@ def «all_over_r» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «all_over_r_eq» (call : Callee) : denote call AllNoneIndex.«all_over_r».body = «all_over_r» call := by
-  simp only [AllNoneIndex.«all_over_r», «all_over_r», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [AllNoneIndex.«all_over_r», «all_over_r», denote_unfold] <;> rfl
 
 /-- `def index_over_r(lo, hi, t)` を翻訳した Lean のコード（引数はローカル変数 `lo`, `hi`, `t`）。 -/
 def «index_over_r» (call : Callee) : RubyM Value := do
@@ -148,8 +140,7 @@ def «index_over_r» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «index_over_r_eq» (call : Callee) : denote call AllNoneIndex.«index_over_r».body = «index_over_r» call := by
-  simp only [AllNoneIndex.«index_over_r», «index_over_r», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [AllNoneIndex.«index_over_r», «index_over_r», denote_unfold] <;> rfl
 
 /-- `def all_val_over(h, t)` を翻訳した Lean のコード（引数はローカル変数 `h`, `t`）。 -/
 def «all_val_over» (call : Callee) : RubyM Value := do
@@ -159,8 +150,7 @@ def «all_val_over» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «all_val_over_eq» (call : Callee) : denote call AllNoneIndex.«all_val_over».body = «all_val_over» call := by
-  simp only [AllNoneIndex.«all_val_over», «all_val_over», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [AllNoneIndex.«all_val_over», «all_val_over», denote_unfold] <;> rfl
 
 /-- `def none_val_over(h, t)` を翻訳した Lean のコード（引数はローカル変数 `h`, `t`）。 -/
 def «none_val_over» (call : Callee) : RubyM Value := do
@@ -170,8 +160,7 @@ def «none_val_over» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «none_val_over_eq» (call : Callee) : denote call AllNoneIndex.«none_val_over».body = «none_val_over» call := by
-  simp only [AllNoneIndex.«none_val_over», «none_val_over», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [AllNoneIndex.«none_val_over», «none_val_over», denote_unfold] <;> rfl
 
 /-- `def index_val_over(h, t)` を翻訳した Lean のコード（引数はローカル変数 `h`, `t`）。 -/
 def «index_val_over» (call : Callee) : RubyM Value := do
@@ -181,7 +170,6 @@ def «index_val_over» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «index_val_over_eq» (call : Callee) : denote call AllNoneIndex.«index_val_over».body = «index_val_over» call := by
-  simp only [AllNoneIndex.«index_val_over», «index_val_over», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [AllNoneIndex.«index_val_over», «index_val_over», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.AllNoneIndex.Code

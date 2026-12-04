@@ -15,7 +15,6 @@ docs/decisions/2026-12-02-enum-more.md。段階44 の `EachYields` は、ブロ�
 
 namespace SpinelSem
 
-set_option linter.unusedSimpArgs false
 
 /-- **途中で止まりうる `each` の高階の仕様**（段階45）: `EachYields`（段階44）に、ブロックが失敗（`break` など）で終わる場合を足したもの。
 ブロック `y` が `i` 回目の要素で呼ばれるたびに、不変条件 `J i` を `J (i + 1)` に進めて正常に戻るか、`return` でない失敗 `e` で
@@ -123,7 +122,7 @@ theorem enum_find_call {ms : Methods} {k : Nat} {C : String} {fs : List (String 
     rcases hcase with ⟨v', rfl, -, -, hsh, hso, E, hsf, hr, -, -, -, -, hnf⟩ | ⟨e, rfl, he1, hsh, hso, E, hsf, hr⟩
     · rw [callBlockO_ok hcall hsf]
       have hnone : xs.find? p = none := by simpa [List.take_of_length_le] using hnf
-      simp only [ans, p] at hnone
+      simp only [p] at hnone
       simp [hr, hnone, hsh, hso]
     · simp only [E0] at hcall
       simp [callBlockO, hcall, he1, popFrameO, hsf, hr, hsh, hso]
