@@ -114,6 +114,8 @@
 │   ├── SpinelSem/ShiftUniqLemmas.lean   # 段階78: Array#shift とブロックつきの uniq（uniqByL）・delete の一般の仕様
 │   ├── SpinelSem/TakeWhileErrLemmas.lean  # 段階78: 例外の前にブロックが偽を返して止まる take_while の一般の仕様（break と例外の両方で止まりうる ChunkErrStopsW を前提にする）と chunk の場合
 │   ├── SpinelSem/UnshiftInsertLemmas.lean # 段階79: Array#unshift・insert（並びを崩さずに入れる insertSortedL）と Float を含む uniq・-・delete の補題
+│   ├── SpinelSem/SliceErrLemmas.lean    # 段階80: chunk_while・slice_when のブロックが例外を起こす形の受け渡し（SliceProcErr・*_errStopsF_v・enumr_slice_map_err。中心の繰り返しの一般形は SliceEachLemmas の arr_slice_p_core）
+│   ├── SpinelSem/RotateLemmas.lean      # 段階80: Array#rotate・rotate!（arrRotate の長さ・並べ替え・i 番目・重ねた回転・逆回転）の補題
 │   ├── SpinelSem/WhileBreakLemmas.lean  # 実証「to_s と to_i の往復」: break で抜ける while の不変条件の補題
 │   ├── SpinelSem/BlockRunLemmas.lean    # 実証「Integer#times の裏づけ」: ブロックの本体がよく振る舞うこと（BlockRunOk）とその範囲（tame）
 │   ├── SpinelSem/SpecSupport.lean   # 段階22: bin/balas が作る全体の出力の定理の補題（program_output_of_run。段階28・30 で文ごとの仕様 TopStep・TopCall・TopCallBlock、段階31 で入れ子の呼び出しの TopArgs・topStep_of_*）

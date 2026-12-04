@@ -159,7 +159,7 @@ Spinel では nil のままなので、ローカル変数で受けるとよい�
 - 段階49 で `format`・`sprintf`・`printf`・`String#%`・`print` が入った。まだないのは、`%e`・`%g`・`%c`・`%p`・`#` フラグ・`*` の幅・`%<name>d`・`%{name}`・`1$`、
   負の数を符号のフラグなしで `%x`・`%o`・`%b` に出す形（CRuby は `..f01` のように出す）、`%d` に文字列を渡す形、`%f` の無限大・NaN、
   左辺が文字列のリテラルでない `s % [a, b]`（配列を渡す形。値を1つ渡す `s % x` は読む）、引数なしの `print`、`Integer#to_s(base)`
-- Array の `rotate` など（`index`・`delete`・`uniq`・`-` は段階77、`shift` は段階78、`unshift`・`prepend`・`insert` は段階79 で入った）、
+- Array の `compact` など（`index`・`delete`・`uniq`・`-` は段階77、`shift` は段階78、`unshift`・`prepend`・`insert` は段階79、`rotate`・`rotate!` は段階80 で入った）、
   NaN と -0.0 を Hash のキー・`uniq`・`-` の要素にする形（段階79）、String の `<<`（書き換え）・大小の比較・正規表現
 
 ファイルの中で定義していないメソッドをレシーバなしで呼ぶ形（`rand`・`gets`・定義していない `foo`）は読まない（段階33。`format`・`print` などは段階49 から読む）。
