@@ -173,10 +173,39 @@ theorem enumr_drop_while_errW {ms : Methods} {k a n : Nat} {cl m : String} {rv :
         J n d vs { s' with env := e, frames := F } :=
   (enumr_drop_while_endW hms rfl Y st J hst hJe hJh hJq hJ0 hY hD).2 cl m rv hpack
 
-/-! ## 予約された Symbol のキーで止まる `chunk` の Enumerator -/
+/-! ## 途中の要素で止まる（予約された Symbol のキーかブロックの例外。`ChunkStop`）`chunk` の Enumerator -/
 
-/-- **`chunk` の Enumerator の `reject` が予約された Symbol のキーで止まる**: それまでに閉じた区切りを順にブロックに渡したあと、
-RuntimeError（`chunkReservedError`）で止まる。 -/
+/-- **`chunk` の Enumerator の `reject` が途中の要素で止まる**（段階87）:
+`xs` の先頭の `ks.length` 個のキーが `ChunkKey` で、次の要素で止まる（`ChunkStop`: キーが予約された Symbol か、ブロック（Proc）
+が例外 `.exc cl msg rv` を起こす）なら、それまでに閉じた区切りを順にブロックに渡したあと、同じ例外で止まる。 -/
+theorem enumr_chunk_reject_errG {ms : Methods} {k a w b p : Nat} {fs : List (String × Value)} {c : Ctx}
+    {h : Heap} {ys ks : List Value} {cl msg : String} {rv : Value}
+    (hms : NoDef ms "Enumerator#reject&")
+    (hms0 : NoDef ms "Enumerator#%each_pack&") (hms1 : NoDef ms "Array#%chunk_y&") (hms2 : NoDef ms "Array#%chunk_p&")
+    (hf : fieldsGet h a = some fs) (hrecv : Env.lookup fs enumrRecv = .ref "Array" w)
+    (hmeth : Env.lookup fs enumrMeth = .sym "%chunk_y")
+    (hw : arrGet h w = some [.ref "Array" b, .ref "Proc" p])
+    (ha : arrGet h b = some ys) (hj : ks.length < ys.length) (hfuel : ys.length < c.fuel)
+    (hkey : ∀ i (hi : i < ks.length) k' (c' : Ctx) (s : St), c'.mode = c.mode → HeapUpd (fun j => h.length ≤ j) h s.heap →
+      table ms (k' + 1) procCallName [.ref "Proc" p, ys[i]'(by omega)] c' s = (.ok ks[i], s))
+    (hstop : ChunkStop (fun j => h.length ≤ j) ms c.mode h p ys[ks.length] (.exc cl msg rv)) (hck : ∀ v ∈ ks, ChunkKey v)
+    (Y : Blk) (st : St) (J : Nat → List Value → St → Prop) (hst : st.heap = h)
+    (hJe : ∀ i vs s (e : Env), J i vs s → J i vs { s with env := e })
+    (hJh : ∀ i vs s (t : Heap), J i vs s → J i vs { s with heap := s.heap ++ t })
+    (hJq : ∀ i vs s (o : HeapObj), J i vs s → J i vs { s with heap := s.heap.set h.length o })
+    (hJ0 : J 0 [] st)
+    (hY : ∀ i (_ : i < (chunkAccK (ks.zip ys)).2.length) vs s v, J i vs s → HeapUpd (fun j => h.length ≤ j) h s.heap →
+      h.length < s.heap.length → runRF (h.length + 1) (chunkAccK (ks.zip ys)).2 i s.heap v →
+      ∃ v' s', Y [v] s = (.ok v', s') ∧ s'.env = s.env ∧ (∃ t, s'.heap = s.heap ++ t) ∧
+        J (i + 1) (if v'.truthy then vs else vs ++ [v]) s') :
+    ∃ s', table ms (k + 5) (blockName "Enumerator#reject") [.ref "Enumerator" a] { c with blk := some Y } st =
+        (.error (.exc cl msg rv), s') ∧
+      HeapUpd (fun j => h.length ≤ j) h s'.heap ∧
+      ∃ (vs : List Value) (e : Env) (F : List Env), J (chunkAccK (ks.zip ys)).2.length vs { s' with env := e, frames := F } :=
+  enumr_reject_errW hms (enumr_chunk_pack_errGF (k := k) hms0 hms1 hms2 hf hrecv hmeth hw ha hj hfuel hkey hstop hck)
+    Y st J hst hJe hJh hJq hJ0 hY
+
+/-- `enumr_chunk_reject_errG` の、キーが予約された Symbol の場合（RuntimeError の `chunkReservedError` で止まる）。 -/
 theorem enumr_chunk_reject_errK {ms : Methods} {k a w b p : Nat} {fs : List (String × Value)} {c : Ctx}
     {h : Heap} {ys ks : List Value} {r : String}
     (hms : NoDef ms "Enumerator#reject&")
@@ -203,12 +232,46 @@ theorem enumr_chunk_reject_errK {ms : Methods} {k a w b p : Nat} {fs : List (Str
         (.error chunkReservedError, s') ∧
       HeapUpd (fun j => h.length ≤ j) h s'.heap ∧
       ∃ (vs : List Value) (e : Env) (F : List Env), J (chunkAccK (ks.zip ys)).2.length vs { s' with env := e, frames := F } :=
-  enumr_reject_errW hms (enumr_chunk_pack_errKF (k := k) hms0 hms1 hms2 hf hrecv hmeth hw ha hj hfuel hkey hkeyr hck hr)
-    Y st J hst hJe hJh hJq hJ0 hY
+  enumr_chunk_reject_errG hms hms0 hms1 hms2 hf hrecv hmeth hw ha hj hfuel hkey (.reserved hkeyr hr) hck Y st J hst hJe hJh hJq
+    hJ0 hY
 
-/-- **`chunk` の Enumerator の `each_with_index` が予約された Symbol のキーで止まる**: それまでに閉じた区切り
-`[キー, 要素の配列]` を、0 から数えた添字と一緒に順にブロックに渡したあと、RuntimeError で止まる。Spinel のモードでは
-要素の数が `2^63 - 1` より小さいことを前提にする。 -/
+/-- **`chunk` の Enumerator の `each_with_index` が途中の要素で止まる**（段階87）:
+`xs` の先頭の `ks.length` 個のキーが `ChunkKey` で、次の要素で止まる（`ChunkStop`: キーが予約された Symbol か、ブロック（Proc）
+が例外 `.exc cl msg rv` を起こす）なら、それまでに閉じた区切り `[キー, 要素の配列]` を、0 から数えた添字と一緒に順にブロックに渡したあと、同じ例外で止まる。
+Spinel のモードでは要素の数が `2^63 - 1` より小さいことを前提にする。 -/
+theorem enumr_chunk_each_with_index_errG {ms : Methods} {k a w b p : Nat} {fs : List (String × Value)} {c : Ctx}
+    {h : Heap} {ys ks : List Value} {cl msg : String} {rv : Value}
+    (hms : NoDef ms "Enumerator#each_with_index&")
+    (hms0 : NoDef ms "Enumerator#%each_pack&") (hms1 : NoDef ms "Array#%chunk_y&") (hms2 : NoDef ms "Array#%chunk_p&")
+    (hf : fieldsGet h a = some fs) (hrecv : Env.lookup fs enumrRecv = .ref "Array" w)
+    (hmeth : Env.lookup fs enumrMeth = .sym "%chunk_y")
+    (hw : arrGet h w = some [.ref "Array" b, .ref "Proc" p])
+    (ha : arrGet h b = some ys) (hj : ks.length < ys.length) (hfuel : ys.length < c.fuel)
+    (hmode : c.mode = .cruby ∨ ys.length < 9223372036854775807)
+    (hkey : ∀ i (hi : i < ks.length) k' (c' : Ctx) (s : St), c'.mode = c.mode → (∃ t, s.heap = h ++ t) →
+      table ms (k' + 1) procCallName [.ref "Proc" p, ys[i]'(by omega)] c' s = (.ok ks[i], s))
+    (hstop : ChunkStop (fun _ => False) ms c.mode h p ys[ks.length] (.exc cl msg rv)) (hck : ∀ v ∈ ks, ChunkKey v)
+    (Y : Blk) (st : St) (J : Nat → St → Prop) (hst : ∃ t, st.heap = h ++ t)
+    (hJe : ∀ i s (e : Env), J i s → J i { s with env := e })
+    (hJh : ∀ i s (t : Heap), J i s → J i { s with heap := s.heap ++ t })
+    (hJ0 : J 0 st)
+    (hY : ∀ i (_ : i < (chunkAccK (ks.zip ys)).2.length) s v, J i s → (∃ t, s.heap = h ++ t) →
+      runRF h.length (chunkAccK (ks.zip ys)).2 i s.heap v →
+      ∃ v' s', Y [v, .int i] s = (.ok v', s') ∧ s'.env = s.env ∧ (∃ t, s'.heap = s.heap ++ t) ∧ J (i + 1) s') :
+    ∃ s', table ms (k + 5) (blockName "Enumerator#each_with_index") [.ref "Enumerator" a] { c with blk := some Y } st =
+        (.error (.exc cl msg rv), s') ∧ (∃ t, s'.heap = h ++ t) ∧
+      ∃ (e : Env) (F : List Env), J (chunkAccK (ks.zip ys)).2.length { s' with env := e, frames := F } := by
+  have hpack := enumr_chunk_pack_errG (W := fun _ => False) (k := k) (c := c) hms0 hms1 hms2
+    (by simp) (by simp) (by simp) hf hrecv hmeth hw ha hj hfuel
+    (fun i hi k' c' s hm hu => hkey i hi k' c' s hm (heapUpd_false_iff.1 hu))
+    hstop hck
+  have hn : (chunkAccK (ks.zip ys)).2.length ≤ ys.length := by
+    have := chunkAccK_length_le (ks.zip ys); simp [List.length_zip] at this; omega
+  exact enumr_each_with_index_errW hms hf hmeth (by cases c.mode <;> rfl)
+    (by rcases hmode with hm | hm; exact .inl hm; exact .inr (by omega)) hpack Y st J hst hJe hJh hJ0 hY
+
+/-- `enumr_chunk_each_with_index_errG` の、
+キーが予約された Symbol の場合（RuntimeError の `chunkReservedError` で止まる）。 -/
 theorem enumr_chunk_each_with_index_errK {ms : Methods} {k a w b p : Nat} {fs : List (String × Value)} {c : Ctx}
     {h : Heap} {ys ks : List Value} {r : String}
     (hms : NoDef ms "Enumerator#each_with_index&")
@@ -232,19 +295,55 @@ theorem enumr_chunk_each_with_index_errK {ms : Methods} {k a w b p : Nat} {fs : 
       ∃ v' s', Y [v, .int i] s = (.ok v', s') ∧ s'.env = s.env ∧ (∃ t, s'.heap = s.heap ++ t) ∧ J (i + 1) s') :
     ∃ s', table ms (k + 5) (blockName "Enumerator#each_with_index") [.ref "Enumerator" a] { c with blk := some Y } st =
         (.error chunkReservedError, s') ∧ (∃ t, s'.heap = h ++ t) ∧
-      ∃ (e : Env) (F : List Env), J (chunkAccK (ks.zip ys)).2.length { s' with env := e, frames := F } := by
-  have hpack := enumr_chunk_pack_errK (W := fun _ => False) (k := k) (c := c) hms0 hms1 hms2
-    (by simp) (by simp) (by simp) hf hrecv hmeth hw ha hj hfuel
-    (fun i hi k' c' s hm hu => hkey i hi k' c' s hm (heapUpd_false_iff.1 hu))
-    (fun k' c' s hm hu => hkeyr k' c' s hm (heapUpd_false_iff.1 hu)) hck hr
-  have hn : (chunkAccK (ks.zip ys)).2.length ≤ ys.length := by
-    have := chunkAccK_length_le (ks.zip ys); simp [List.length_zip] at this; omega
-  exact enumr_each_with_index_errW hms hf hmeth (by cases c.mode <;> rfl)
-    (by rcases hmode with hm | hm; exact .inl hm; exact .inr (by omega)) hpack Y st J hst hJe hJh hJ0 hY
+      ∃ (e : Env) (F : List Env), J (chunkAccK (ks.zip ys)).2.length { s' with env := e, frames := F } :=
+  enumr_chunk_each_with_index_errG hms hms0 hms1 hms2 hf hrecv hmeth hw ha hj hfuel hmode hkey (.reserved
+    (fun k' c' s hm hu => hkeyr k' c' s hm (heapUpd_false_iff.1 hu)) hr) hck Y st J hst hJe hJh hJ0 hY
 
-/-- **`chunk` の Enumerator の `take_while` が予約された Symbol のキーで止まる**: それまでに閉じた区切りでブロックの値が
-どれも truthy なら（途中で止まらないなら）、区切りを順に集めたあと RuntimeError で止まる。止まるまでに結果の配列
-（番地 `h.length`）に集めたのは閉じた区切りすべて。 -/
+/-- **`chunk` の Enumerator の `take_while` が途中の要素で止まる**（段階87）:
+`xs` の先頭の `ks.length` 個のキーが `ChunkKey` で、次の要素で止まる（`ChunkStop`: キーが予約された Symbol か、ブロック（Proc）
+が例外 `.exc cl msg rv` を起こす）なら、それまでに閉じた区切りでブロックの値がどれも truthy なら、区切りを順に集めたあと同じ例外で止まる。
+止まるまでに結果の配列（番地 `h.length`）に集めたのは閉じた区切りすべて。 -/
+theorem enumr_chunk_take_while_errG {ms : Methods} {k a w b p : Nat} {fs : List (String × Value)} {c : Ctx}
+    {h : Heap} {ys ks : List Value} {cl msg : String} {rv : Value}
+    (hms : NoDef ms "Enumerator#take_while&")
+    (hms0 : NoDef ms "Enumerator#%each_pack&") (hms1 : NoDef ms "Array#%chunk_y&") (hms2 : NoDef ms "Array#%chunk_p&")
+    (hf : fieldsGet h a = some fs) (hrecv : Env.lookup fs enumrRecv = .ref "Array" w)
+    (hmeth : Env.lookup fs enumrMeth = .sym "%chunk_y")
+    (hw : arrGet h w = some [.ref "Array" b, .ref "Proc" p])
+    (ha : arrGet h b = some ys) (hj : ks.length < ys.length) (hfuel : ys.length < c.fuel)
+    (hkey : ∀ i (hi : i < ks.length) k' (c' : Ctx) (s : St), c'.mode = c.mode → HeapUpd (fun j => h.length ≤ j) h s.heap →
+      table ms (k' + 1) procCallName [.ref "Proc" p, ys[i]'(by omega)] c' s = (.ok ks[i], s))
+    (hstop : ChunkStop (fun j => h.length ≤ j) ms c.mode h p ys[ks.length] (.exc cl msg rv)) (hck : ∀ v ∈ ks, ChunkKey v)
+    (Y : Blk) (st : St) (I : St → Prop) (hst : st.heap = h)
+    (hIe : ∀ s (e : Env), I s → I { s with env := e })
+    (hIh : ∀ s (t : Heap), I s → I { s with heap := s.heap ++ t })
+    (hIq : ∀ s (o : HeapObj), I s → I { s with heap := s.heap.set h.length o })
+    (hI0 : I st)
+    (hY : ∀ i (_ : i < (chunkAccK (ks.zip ys)).2.length) s v, I s → HeapUpd (fun j => h.length ≤ j) h s.heap →
+      h.length < s.heap.length → runRF (h.length + 1) (chunkAccK (ks.zip ys)).2 i s.heap v →
+      ∃ v' s', Y [v] s = (.ok v', s') ∧ v'.truthy = true ∧ s'.env = s.env ∧ (∃ t, s'.heap = s.heap ++ t) ∧ I s') :
+    ∃ s', table ms (k + 5) (blockName "Enumerator#take_while") [.ref "Enumerator" a] { c with blk := some Y } st =
+        (.error (.exc cl msg rv), s') ∧
+      HeapUpd (fun j => h.length ≤ j) h s'.heap ∧
+      ∃ (vs : List Value) (e : Env) (F : List Env), arrGet s'.heap h.length = some vs ∧
+        RunsAtF (h.length + 1) s'.heap vs (chunkAccK (ks.zip ys)).2 ∧ I { s' with env := e, frames := F } := by
+  obtain ⟨s', hrun, hu, vs, e, F, hvl, hva, hI, hR⟩ := enumr_take_while_errW hms
+    (enumr_chunk_pack_errGF (k := k) hms0 hms1 hms2 hf hrecv hmeth hw ha hj hfuel hkey hstop hck) Y st
+    (fun i vs s => I s ∧ RunsAtF (h.length + 1) s.heap vs ((chunkAccK (ks.zip ys)).2.take i)) hst
+    (fun _ _ _ e ⟨hi, hr⟩ => ⟨hIe _ e hi, hr⟩) (fun _ _ _ t ⟨hi, hr⟩ => ⟨hIh _ t hi, hr.append t⟩)
+    (fun _ _ _ o ⟨hi, hr⟩ => ⟨hIq _ o hi, hr.set_lt (by omega) o⟩)
+    ⟨hI0, by simp [RunsAtF]⟩ (by
+      intro i hi vs s v ⟨hIs, hr⟩ hus hlt hv
+      obtain ⟨v', s', hy, ht, he, ⟨t, ht'⟩, hI'⟩ := hY i hi s v hIs hus hlt hv
+      refine ⟨v', s', hy, ht, he, ⟨t, ht'⟩, hI', ?_⟩
+      rw [List.take_add_one, List.getElem?_eq_getElem hi, Option.toList_some]
+      rw [ht']; exact (hr.snoc hv).append t)
+  refine ⟨s', hrun, hu, vs, e, F, hva, ?_, hI⟩
+  rw [List.take_of_length_le (Nat.le_refl _)] at hR
+  simpa using hR
+
+/-- `enumr_chunk_take_while_errG` の、キーが予約された Symbol の場合（RuntimeError の `chunkReservedError` で止ま
+る）。 -/
 theorem enumr_chunk_take_while_errK {ms : Methods} {k a w b p : Nat} {fs : List (String × Value)} {c : Ctx}
     {h : Heap} {ys ks : List Value} {r : String}
     (hms : NoDef ms "Enumerator#take_while&")
@@ -270,24 +369,45 @@ theorem enumr_chunk_take_while_errK {ms : Methods} {k a w b p : Nat} {fs : List 
         (.error chunkReservedError, s') ∧
       HeapUpd (fun j => h.length ≤ j) h s'.heap ∧
       ∃ (vs : List Value) (e : Env) (F : List Env), arrGet s'.heap h.length = some vs ∧
-        RunsAtF (h.length + 1) s'.heap vs (chunkAccK (ks.zip ys)).2 ∧ I { s' with env := e, frames := F } := by
-  obtain ⟨s', hrun, hu, vs, e, F, hvl, hva, hI, hR⟩ := enumr_take_while_errW hms
-    (enumr_chunk_pack_errKF (k := k) hms0 hms1 hms2 hf hrecv hmeth hw ha hj hfuel hkey hkeyr hck hr) Y st
-    (fun i vs s => I s ∧ RunsAtF (h.length + 1) s.heap vs ((chunkAccK (ks.zip ys)).2.take i)) hst
-    (fun _ _ _ e ⟨hi, hr⟩ => ⟨hIe _ e hi, hr⟩) (fun _ _ _ t ⟨hi, hr⟩ => ⟨hIh _ t hi, hr.append t⟩)
-    (fun _ _ _ o ⟨hi, hr⟩ => ⟨hIq _ o hi, hr.set_lt (by omega) o⟩)
-    ⟨hI0, by simp [RunsAtF]⟩ (by
-      intro i hi vs s v ⟨hIs, hr⟩ hus hlt hv
-      obtain ⟨v', s', hy, ht, he, ⟨t, ht'⟩, hI'⟩ := hY i hi s v hIs hus hlt hv
-      refine ⟨v', s', hy, ht, he, ⟨t, ht'⟩, hI', ?_⟩
-      rw [List.take_add_one, List.getElem?_eq_getElem hi, Option.toList_some]
-      rw [ht']; exact (hr.snoc hv).append t)
-  refine ⟨s', hrun, hu, vs, e, F, hva, ?_, hI⟩
-  rw [List.take_of_length_le (Nat.le_refl _)] at hR
-  simpa using hR
+        RunsAtF (h.length + 1) s'.heap vs (chunkAccK (ks.zip ys)).2 ∧ I { s' with env := e, frames := F } :=
+  enumr_chunk_take_while_errG hms hms0 hms1 hms2 hf hrecv hmeth hw ha hj hfuel hkey (.reserved hkeyr hr) hck Y st I hst hIe hIh
+    hIq hI0 hY
 
-/-- **`chunk` の Enumerator の `drop_while` が予約された Symbol のキーで止まる**: それまでに閉じた区切りを順にブロックに渡したあと
-（捨てるのをやめたあとはブロックを呼ばない）、RuntimeError で止まる。不変条件の進め方は `enumr_drop_while_yieldsW` と同じ。 -/
+/-- **`chunk` の Enumerator の `drop_while` が途中の要素で止まる**（段階87）:
+`xs` の先頭の `ks.length` 個のキーが `ChunkKey` で、次の要素で止まる（`ChunkStop`: キーが予約された Symbol か、ブロック（Proc）
+が例外 `.exc cl msg rv` を起こす）なら、それまでに閉じた区切りを順にブロックに渡したあと（捨てるのをやめたあとはブロックを呼ばない）、同じ例外で止まる。 -/
+theorem enumr_chunk_drop_while_errG {ms : Methods} {k a w b p : Nat} {fs : List (String × Value)} {c : Ctx}
+    {h : Heap} {ys ks : List Value} {cl msg : String} {rv : Value}
+    (hms : NoDef ms "Enumerator#drop_while&")
+    (hms0 : NoDef ms "Enumerator#%each_pack&") (hms1 : NoDef ms "Array#%chunk_y&") (hms2 : NoDef ms "Array#%chunk_p&")
+    (hf : fieldsGet h a = some fs) (hrecv : Env.lookup fs enumrRecv = .ref "Array" w)
+    (hmeth : Env.lookup fs enumrMeth = .sym "%chunk_y")
+    (hw : arrGet h w = some [.ref "Array" b, .ref "Proc" p])
+    (ha : arrGet h b = some ys) (hj : ks.length < ys.length) (hfuel : ys.length < c.fuel)
+    (hkey : ∀ i (hi : i < ks.length) k' (c' : Ctx) (s : St), c'.mode = c.mode → HeapUpd (fun j => h.length ≤ j) h s.heap →
+      table ms (k' + 1) procCallName [.ref "Proc" p, ys[i]'(by omega)] c' s = (.ok ks[i], s))
+    (hstop : ChunkStop (fun j => h.length ≤ j) ms c.mode h p ys[ks.length] (.exc cl msg rv)) (hck : ∀ v ∈ ks, ChunkKey v)
+    (Y : Blk) (st : St) (J : Nat → Bool → List Value → St → Prop) (hst : st.heap = h)
+    (hJe : ∀ i d vs s (e : Env), J i d vs s → J i d vs { s with env := e })
+    (hJh : ∀ i d vs s (t : Heap), J i d vs s → J i d vs { s with heap := s.heap ++ t })
+    (hJq : ∀ i d vs s (o : HeapObj), J i d vs s → J i d vs { s with heap := s.heap.set h.length o })
+    (hJ0 : J 0 false [] st)
+    (hY : ∀ i (_ : i < (chunkAccK (ks.zip ys)).2.length) vs s v, J i false vs s → HeapUpd (fun j => h.length ≤ j) h s.heap →
+      h.length < s.heap.length → runRF (h.length + 1) (chunkAccK (ks.zip ys)).2 i s.heap v →
+      ∃ v' s', Y [v] s = (.ok v', s') ∧ s'.env = s.env ∧ (∃ t, s'.heap = s.heap ++ t) ∧
+        J (i + 1) (!v'.truthy) (if v'.truthy then vs else vs ++ [v]) s')
+    (hD : ∀ i (_ : i < (chunkAccK (ks.zip ys)).2.length) vs s v, J i true vs s → HeapUpd (fun j => h.length ≤ j) h s.heap →
+      h.length < s.heap.length → runRF (h.length + 1) (chunkAccK (ks.zip ys)).2 i s.heap v → J (i + 1) true (vs ++ [v]) s) :
+    ∃ s', table ms (k + 5) (blockName "Enumerator#drop_while") [.ref "Enumerator" a] { c with blk := some Y } st =
+        (.error (.exc cl msg rv), s') ∧
+      HeapUpd (fun j => h.length ≤ j) h s'.heap ∧
+      ∃ (d : Bool) (vs : List Value) (e : Env) (F : List Env), arrGet s'.heap h.length = some vs ∧
+        J (chunkAccK (ks.zip ys)).2.length d vs { s' with env := e, frames := F } :=
+  enumr_drop_while_errW hms (enumr_chunk_pack_errGF (k := k) hms0 hms1 hms2 hf hrecv hmeth hw ha hj hfuel hkey hstop hck)
+    Y st J hst hJe hJh hJq hJ0 hY hD
+
+/-- `enumr_chunk_drop_while_errG` の、キーが予約された Symbol の場合（RuntimeError の `chunkReservedError` で止ま
+る）。 -/
 theorem enumr_chunk_drop_while_errK {ms : Methods} {k a w b p : Nat} {fs : List (String × Value)} {c : Ctx}
     {h : Heap} {ys ks : List Value} {r : String}
     (hms : NoDef ms "Enumerator#drop_while&")
@@ -317,8 +437,8 @@ theorem enumr_chunk_drop_while_errK {ms : Methods} {k a w b p : Nat} {fs : List 
       HeapUpd (fun j => h.length ≤ j) h s'.heap ∧
       ∃ (d : Bool) (vs : List Value) (e : Env) (F : List Env), arrGet s'.heap h.length = some vs ∧
         J (chunkAccK (ks.zip ys)).2.length d vs { s' with env := e, frames := F } :=
-  enumr_drop_while_errW hms (enumr_chunk_pack_errKF (k := k) hms0 hms1 hms2 hf hrecv hmeth hw ha hj hfuel hkey hkeyr hck hr)
-    Y st J hst hJe hJh hJq hJ0 hY hD
+  enumr_chunk_drop_while_errG hms hms0 hms1 hms2 hf hrecv hmeth hw ha hj hfuel hkey (.reserved hkeyr hr) hck Y st J hst hJe hJh
+    hJq hJ0 hY hD
 
 /-! ## `chunk_while`・`slice_when` の Enumerator の `each_with_index` -/
 
