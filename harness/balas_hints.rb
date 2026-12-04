@@ -19,7 +19,7 @@ module BalasHints
 
   # 組み込みメソッドごとの書き換えの案（レシーバつき）
   SEND_HINTS = {
-    "step" => "ブロックつきの `step`（`(a..b).step(s) { |i| ... }`・`a.step(b, s) { |i| ... }`。段階47 から Float も）と、段階81 からブロックなしの `a.step(b, s)`・`(a..b).step(s)`（ArithmeticSequence）が使えます。終わりのない `1.step` とキーワード引数の形はまだありません",
+    "step" => "ブロックつきの `step`（`(a..b).step(s) { |i| ... }`・`a.step(b, s) { |i| ... }`。段階47 から Float も）と、段階81 からブロックなしの `a.step(b, s)`・`(a..b).step(s)`（ArithmeticSequence）が使えます。段階84 から終わりのない `1.step`・`1.step(nil, s)` と、キーワード引数の `a.step(by: s, to: b)`・`a.step(b, by: s)` も使えます",
     "nil?" => "`x == nil` で書けます",
     # 段階48: Enumerator を返すので、すぐに to_a をつけた形だけを読む（段階50 で chunk も。ブロックを覚えた Enumerator はまだない）
     "chunk_while" => "`xs.chunk_while { |a, b| ... }.to_a` のように、すぐに `.to_a` をつけて配列にしてください（ブロックを覚える Enumerator はまだありません。続けて `.map { ... }` などは `.to_a` のあとに書けます）",
@@ -190,6 +190,13 @@ module BalasHints
       ["Data の本体に書けるのは、`&blk` を使わない `def` と `include` だけです", nil]
     when /\A(\S+)\.new with keywords not in the member order (.+)\z/
       ["`#{$1}.new` のキーワード引数は、メンバーの順（#{$2}）に前から並べた形だけ書けます", "メンバーの順に並べ替えるか、位置の引数で書いてください"]
+    # 段階84（docs/decisions/2026-12-04-endless-step.md）
+    when /\Astep with keywords other than to: and by:/
+      ["`step` のキーワード引数は `to:` と `by:` だけです（CRuby もほかのキーは ArgumentError）", nil]
+    when /\Astep with positional arguments and keywords/
+      ["位置の引数とキーワード引数を混ぜた `step` は `a.step(b, by: s)` の形だけ書けます（`a.step(b, to: c)` などは CRuby も ArgumentError）", "どちらか一方の形で書いてください"]
+    when /\Astep with keywords in a program that defines a step method/
+      ["`step` という名前のメソッドを定義したプログラムでは、キーワード引数の `step` は書けません（どのクラスの `step` か読み分けられないため）", "位置の引数の `a.step(b, s)` で書くか、メソッドの名前を変えてください"]
     when /\Akeyword argument /, /\Arepeated keyword argument\z/
       ["キーワード引数は `k: v`（Symbol のキーで、重ならないもの）だけ書けます", nil]
     # 段階43（docs/decisions/2026-12-02-module-comparable.md）でモジュールの関数・M::K・include Comparable が入った
