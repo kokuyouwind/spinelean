@@ -315,7 +315,7 @@ theorem first_multiple_call (a b k : Int) (n : Nat) (c : Ctx) (st : St) (hk : 0 
       (fun i hi s hs => ⟨.nil, S, by
         have := hall i hi
         simp only [decide_eq_false_iff_not] at this
-        rw [hs, hblk i, if_neg this], rfl⟩) hfuel rfl
+        rw [hs, hblk i, ite_eq_right this], rfl⟩) hfuel rfl
     refine hcall S (.inl ?_) rfl rfl
     rw [hcode, h, hs']
     simp [firstMultipleSpec, hf]
@@ -326,9 +326,9 @@ theorem first_multiple_call (a b k : Int) (n : Nat) (c : Ctx) (st : St) (hk : 0 
       (fun i hi s hs => ⟨.nil, S, by
         have := hlt i hi
         simp only [decide_eq_false_iff_not] at this
-        rw [hs, hblk i, if_neg this], rfl⟩)
+        rw [hs, hblk i, ite_eq_right this], rfl⟩)
       (fun e s => e = .ret (.int (a + j)) ∧ s = { S with env := ("i", .int (a + j)) :: S.env })
-      (fun s hs => ⟨_, _, by rw [hs, hblk j, if_pos hpj], ret_ne_brk _, rfl, rfl⟩)
+      (fun s hs => ⟨_, _, by rw [hs, hblk j, ite_eq_left hpj], ret_ne_brk _, rfl, rfl⟩)
       hfuel rfl
     refine hcall { S with env := ("i", .int (a + j)) :: S.env } (.inr ?_) rfl rfl
     rw [hcode, h, he, hs']

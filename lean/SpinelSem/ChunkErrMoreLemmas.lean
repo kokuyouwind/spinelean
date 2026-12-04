@@ -569,7 +569,7 @@ theorem enumr_chunk_take_while_errK {ms : Methods} {k a w b p : Nat} {fs : List 
       intro i hi vs s v ⟨hIs, hr⟩ hus hlt hv
       obtain ⟨v', s', hy, ht, he, ⟨t, ht'⟩, hI'⟩ := hY i hi s v hIs hus hlt hv
       refine ⟨v', s', hy, ht, he, ⟨t, ht'⟩, hI', ?_⟩
-      rw [List.take_succ, List.getElem?_eq_getElem hi, Option.toList_some]
+      rw [List.take_add_one, List.getElem?_eq_getElem hi, Option.toList_some]
       rw [ht']; exact (hr.snoc hv).append t)
   refine ⟨s', hrun, hu, vs, e, F, hva, ?_, hI⟩
   rw [List.take_of_length_le (Nat.le_refl _)] at hR

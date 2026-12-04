@@ -228,7 +228,7 @@ theorem GenFn.programMany_correct (f : GenFn) (hwf : f.WF) (m : IntMode)
   rw [SpinelSem.runProgram_of_noWhile (f.programMany_noWhile calls)]
   simp only [GenFn.programMany, SpinelSem.runTop]
   rw [hN fuel hf]
-  simp [expectedMany, SpinelSem.St.stdout, Function.comp_def]
+  simp [expectedMany, SpinelSem.St.stdout]
 
 /-! ## 主張（`Correct.lean`）の証明 -/
 

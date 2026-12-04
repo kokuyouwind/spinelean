@@ -31,8 +31,8 @@ theorem numsPick_ints_fold_min (a : Int) (ns : List Int) :
     have : numPickStep true (.int a) (.int x) = .int (min a x) := by
       simp only [numPickStep, numOrd, ite_true, Option.some.injEq]
       by_cases h : x < a
-      · rw [if_pos (Int.compare_eq_lt.mpr h)]; congr 1; omega
-      · rw [if_neg (fun e => h (Int.compare_eq_lt.mp e))]; congr 1; omega
+      · rw [ite_eq_left (Int.compare_eq_lt.mpr h)]; congr 1; omega
+      · rw [ite_eq_right (fun e => h (Int.compare_eq_lt.mp e))]; congr 1; omega
     rw [this, ih]
 
 theorem numsPick_ints_fold_max (a : Int) (ns : List Int) :
@@ -44,8 +44,8 @@ theorem numsPick_ints_fold_max (a : Int) (ns : List Int) :
     have : numPickStep false (.int a) (.int x) = .int (max a x) := by
       simp only [numPickStep, numOrd, Bool.false_eq_true, ite_false, Option.some.injEq]
       by_cases h : a < x
-      · rw [if_pos (Int.compare_eq_gt.mpr h)]; congr 1; omega
-      · rw [if_neg (fun e => h (Int.compare_eq_gt.mp e))]; congr 1; omega
+      · rw [ite_eq_left (Int.compare_eq_gt.mpr h)]; congr 1; omega
+      · rw [ite_eq_right (fun e => h (Int.compare_eq_gt.mp e))]; congr 1; omega
     rw [this, ih]
 
 /-- 要素がどれも Integer なら、数の配列の `min` は整数の配列の `min`（段階19）と同じ。 -/
@@ -67,9 +67,9 @@ theorem numInsert_ints (x : Int) (ys : List Int) : numInsert (.int x) (ys.map .i
     simp only [List.map_cons, numInsert, numOrd, intInsert, Option.some.injEq]
     by_cases h : y < x
     · have h2 : ¬ x ≤ y := by omega
-      rw [if_pos (Int.compare_eq_lt.mpr h), if_neg h2, ih, List.map_cons]
+      rw [ite_eq_left (Int.compare_eq_lt.mpr h), ite_eq_right h2, ih, List.map_cons]
     · have h2 : x ≤ y := by omega
-      rw [if_neg (fun e => h (Int.compare_eq_lt.mp e)), if_pos h2]; rfl
+      rw [ite_eq_right (fun e => h (Int.compare_eq_lt.mp e)), ite_eq_left h2]; rfl
 
 /-- 要素がどれも Integer なら、数の配列の `sort` は整数の配列の `sort`（段階19）と同じ。 -/
 theorem numSort_ints (xs : List Int) : numSort (xs.map .int) = (intSort xs).map .int := by

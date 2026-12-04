@@ -1,0 +1,139 @@
+# frozen_string_literal: true
+
+# 手で写している表が元と一致するかの検査（make check の tables-check。docs/decisions/2026-12-04-receiverless-calls.md）。
+#
+# 1. harness/core_methods.rb（CRuby の組み込みのクラスが持つメソッドの名前。harness/ast.rb がレシーバなしの呼び出しを
+#    トップレベルのメソッドとして読んでよいかを決めるのに使う）が、固定した CRuby を何も読み込まずに起動して調べた結果と一致するか
+# 2. harness/ast.rb が「意味論と同じ並び」として持つ表（EXC_CLASSES・IS_A_CLASSES・OPEN_CLASSES・GEN_NAMES）が、
+#    意味論の定義（`spinel-sem tables` が出す）と一致し、TOP_RESERVED が意味論の reservedMethodNames を含むか
+# 3. Ruby が組み込みの操作の中で値に暗黙に問い合わせる名前（`to_ary`・`each`・`size` など。harness/implicit_calls_probe.rb が
+#    固定した CRuby で実測する）が、トップレベルに定義できない名前に入っているか
+#
+#   ruby harness/tables_check.rb            # 検査
+#   ruby harness/tables_check.rb --update   # harness/core_methods.rb を作り直す（CRuby の版を変えたとき）
+
+require "json"
+require "open3"
+
+Encoding.default_external = Encoding::UTF_8
+
+# harness/runners.rb は harness/ast.rb（harness/core_methods.rb を読み込む）を読み込むので、表を作り直す前には読み込まない
+ROOT = File.expand_path("..", __dir__)
+CRUBY = ENV.fetch("CRUBY") { abort "CRUBY が未設定" }
+LEAN_SEM = File.join(ROOT, "lean", ".lake", "build", "bin", "spinel-sem")
+abort "#{LEAN_SEM} がありません（cd lean && lake build）" unless File.executable?(LEAN_SEM)
+CORE_METHODS_FILE = File.join(ROOT, "harness", "core_methods.rb")
+
+# 何も読み込んでいない CRuby で調べる（この検査のプロセスは json などを読み込んでいて、Object にメソッドが足されている）。
+# テストプログラムを動かすとき（harness/runners.rb の run_cruby）と同じく、オプションなしで起動する
+PROBE = <<~'RUBY'
+  name_ok = /\A[a-z_][A-Za-z0-9_]*[?!]?\z/
+  all = ->(k) { (k.instance_methods + k.private_instance_methods).map(&:to_s).grep(name_ok).uniq.sort }
+  main = singleton_class
+  object = (all.(Object) + (main.instance_methods(false) + main.private_instance_methods(false)).map(&:to_s).grep(name_ok)).uniq.sort
+  puts "RUBY #{RUBY_VERSION}"
+  puts "Object #{object.join(' ')}"
+  # クラス k が Object より手前で持つメソッド（Object・Kernel・BasicObject のメソッドを定義し直したものを含む）
+  base = [Object, Kernel, BasicObject]
+  own = ->(k) { all.(k).reject { |n| base.include?(k.instance_method(n).owner) } }
+  [Integer, Float, String, Struct, Data, Module, Enumerable, Comparable].each { |k| puts "#{k} #{own.(k).join(' ')}" }
+  # 例外クラスの名前（`spinel-sem tables` に、意味論が例外クラスとして扱うかを尋ねる候補）
+  excs = []
+  ObjectSpace.each_object(Class) { |c| excs << c.name if c <= Exception && c.name && !c.name.include?("::") }
+  puts "Exceptions #{excs.sort.join(' ')}"
+RUBY
+
+def probe_cruby
+  out, err, st = Open3.capture3(CRUBY, "-e", PROBE)
+  abort "tables-check: cannot run #{CRUBY}: #{err}" unless st.success?
+  out.lines(chomp: true).to_h { |l| k, *v = l.split(" "); [k, v] }
+end
+
+def wrap(names, indent)
+  lines = [+""]
+  names.each do |n|
+    lines << +"" if lines.last.size + n.size + 1 > 110
+    lines.last << (lines.last.empty? ? "" : " ") << n
+  end
+  lines.map { |l| "#{indent}#{l}" }.join("\n")
+end
+
+def core_methods_source(probe)
+  classes = %w[Integer Float String Struct Data Module Enumerable Comparable]
+  <<~RUBY
+    # frozen_string_literal: true
+
+    # CRuby の組み込みのクラスが持つメソッドの名前（BalasRuby のメソッド名の形のものだけ）。
+    # harness/tables_check.rb --update の生成物（固定した CRuby を何も読み込まずに起動して調べる）。手で編集しない。
+    # make check の tables-check が、いまの CRuby と一致するかを確かめる。
+    module CoreMethods
+      # 調べた CRuby の版
+      RUBY = #{probe.fetch('RUBY').first.inspect}
+      # Object（Kernel を含む）と main が持つメソッド（public・private）
+      OBJECT = %w[
+    #{wrap(probe.fetch('Object'), '    ')}
+      ].freeze
+      # self になりうる組み込みのクラス・モジュールが、Object より手前で持つメソッド（public・private。Object より手前の祖先から
+      # 継承したものと、Object・Kernel のメソッドを定義し直したものを含む）
+      SELF_CLASSES = {
+    #{classes.map { |k| "    #{k.inspect} => %w[\n#{wrap(probe.fetch(k), '      ')}\n    ].freeze" }.join(",\n")}
+      }.freeze
+    end
+  RUBY
+end
+
+probe = probe_cruby
+generated = core_methods_source(probe)
+if ARGV.include?("--update")
+  File.write(CORE_METHODS_FILE, generated)
+  puts "tables-check: wrote #{CORE_METHODS_FILE.delete_prefix("#{ROOT}/")}"
+end
+
+unless File.exist?(CORE_METHODS_FILE) && File.read(CORE_METHODS_FILE) == generated
+  abort "tables-check: harness/core_methods.rb が CRuby #{probe.fetch('RUBY').first} と一致しません" \
+        "（ruby harness/tables_check.rb --update で作り直す）"
+end
+
+# harness/ast.rb は harness/core_methods.rb を読み込むので、上の検査のあとで読み込む
+require_relative "ast"
+problems = []
+
+# 意味論の表。例外クラスは関数（excParent）で決まるので、CRuby の例外クラスの名前と ast.rb の表の名前を候補として尋ねる
+candidates = (probe.fetch("Exceptions") + SpinelAst::EXC_CLASSES).uniq
+out, err, st = Open3.capture3(LEAN_SEM, "tables", stdin_data: JSON.generate(candidates))
+abort "tables-check: spinel-sem tables failed: #{err}" unless st.success?
+lean = JSON.parse(out)
+
+same = lambda do |what, ruby, sem|
+  next if ruby.sort == sem.sort
+  problems << "#{what}: harness/ast.rb にだけある #{(ruby - sem).inspect}、意味論にだけある #{(sem - ruby).inspect}"
+end
+same.call("EXC_CLASSES と excParent", SpinelAst::EXC_CLASSES, lean.fetch("excClasses"))
+same.call("IS_A_CLASSES と builtinClassNames", SpinelAst::IS_A_CLASSES, lean.fetch("builtinClassNames"))
+same.call("GEN_NAMES と structGenNames", SpinelAst::GEN_NAMES, lean.fetch("structGenNames"))
+same.call("OPEN_CLASSES のクラスと openableClasses", SpinelAst::OPEN_CLASSES.keys, lean.fetch("openClasses").keys)
+lean.fetch("openClasses").each do |c, names|
+  # `%` を含む名前（意味論の内部のメソッド）は Ruby では定義できないので、ast.rb の表には入れていない
+  same.call("OPEN_CLASSES[#{c}] と builtinMethodNames・primEnumrNames", SpinelAst::OPEN_CLASSES.fetch(c, []), names.reject { _1.include?("%") })
+end
+missing = lean.fetch("reservedMethodNames") - SpinelAst::TOP_RESERVED
+problems << "TOP_RESERVED に、意味論の reservedMethodNames の #{missing.inspect} がありません" unless missing.empty?
+
+# 3. Ruby が値に暗黙に問い合わせる名前（harness/implicit_calls_probe.rb が、意味論が組み込みの値に持つメソッドの操作を
+#    総当たりして実測する）が、トップレベルに定義できない名前（TOP_RESERVED か、Object がすでに持つ名前）に入っているか
+out, err, st = Open3.capture3(CRUBY, File.join(ROOT, "harness", "implicit_calls_probe.rb"), *SpinelAst::RECEIVER_SENDS)
+abort "tables-check: implicit_calls_probe.rb failed: #{err}" unless st.success?
+probed = out.lines(chomp: true).to_h { |l| l.split("\t", 2) }
+abort "tables-check: implicit_calls_probe.rb が何も見つけていません（実測が動いていない）" unless probed.key?("to_ary") && probed.key?("to_str")
+probed.each do |name, op|
+  next if SpinelAst::TOP_RESERVED.include?(name) || CoreMethods::OBJECT.include?(name)
+  problems << "Ruby が値に暗黙に問い合わせる名前 #{name}（#{op}）が TOP_RESERVED にありません"
+end
+
+if problems.empty?
+  puts "tables-check: ok（CRuby #{probe.fetch('RUBY').first} のメソッド名の表、意味論と同じ並びの表 5 つ、" \
+       "暗黙に問い合わせる名前 #{probed.size} 個）"
+else
+  problems.each { |m| warn "tables-check: #{m}" }
+  exit 1
+end

@@ -304,7 +304,7 @@ theorem whileLoop_of_inv {cond body : RubyM Value} {c : Ctx} (P Q : St → Prop)
     cases hv : vc.truthy
     · exact ⟨s1, by simp, hf hv⟩
     · obtain ⟨v, s2, hb, hp2, hμ2⟩ := ht hv
-      simp only [ite_true, hb, bindO_ok]
+      simp only [ite_true, hb]
       exact whileLoop_of_inv P Q μ hstep i s2 hp2 (by omega)
 
 /-- `whileM` 版（上限は文脈の fuel）。 -/

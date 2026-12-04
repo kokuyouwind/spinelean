@@ -96,7 +96,7 @@ theorem first_over_r_call (k : Nat) (lo hi t : Int) (c : Ctx) (st : St) (hfuel :
     (st := { S with frames := S.env :: S.frames }) (q := gtv t) rhMs_rfind rfl hfuel
     (fun v hv s hs _ => by
       obtain ⟨i, -, rfl⟩ := List.mem_map.1 hv
-      exact gt_block (table rhMs (k + 1)) S.env S.frames t _ s c rfl rfl hs)
+      exact gt_block S.env S.frames t _ s c rfl rfl hs)
   have hb : denote (table rhMs (k + 2)) RangeHashFind.«first_over_r».body c
       { st with env := ["lo", "hi", "t"].zip [Value.int lo, Value.int hi, Value.int t] } =
       (.ok (if max lo (t + 1) ≤ hi then .int (max lo (t + 1)) else .nil), S) := by
@@ -121,7 +121,7 @@ theorem any_over_r_call (k : Nat) (lo hi t : Int) (c : Ctx) (st : St) (hfuel : r
     (st := { S with frames := S.env :: S.frames }) (q := gtv t) rhMs_rany rfl hfuel
     (fun v hv s hs _ => by
       obtain ⟨i, -, rfl⟩ := List.mem_map.1 hv
-      exact gt_block (table rhMs (k + 1)) S.env S.frames t _ s c rfl rfl hs)
+      exact gt_block S.env S.frames t _ s c rfl rfl hs)
   have hb : denote (table rhMs (k + 2)) RangeHashFind.«any_over_r».body c
       { st with env := ["lo", "hi", "t"].zip [Value.int lo, Value.int hi, Value.int t] } =
       (.ok (.bool (decide (lo ≤ hi ∧ t < hi))), S) := by

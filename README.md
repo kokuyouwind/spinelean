@@ -65,19 +65,23 @@ balas: bin/balas add は CRuby モードの全体の出力の定理だけを作�
 $ bin/balas check tests/balas/nested_out_of_model.rb
 balas: tests/balas/nested_out_of_model.rb は BalasRuby として読めます
   メソッド: include_row?(rows, row), check_rows(rows)
-  意味論（CRuby モード）: 意味論の対象外: == between different arrays compares elements, ...（7 行目を実行している途中。
+  意味論（CRuby モード）: 意味論の対象外: == that calls Comparable#== or compares NaN objects by identity（7 行目を実行している途中。
     呼び出しの並び: include_row? のブロックの 7 行目 ← include_row? の 6 行目 ← check_rows の 14 行目 ← トップレベルの 17 行目）
        7 |     found = true if r == row
   ...
 ```
 
 メソッドの仕様（どんな入力でも成り立つ定理）は `Specs/<Module>.lean` の「メソッドの仕様（ここから下は手で書き足す）」の
-見出しの下に書き足す。`harness/targets.txt` の全 33 対象に `Specs/<Module>.lean` があり、書き方の例は
+見出しの下に書き足す。`harness/targets.txt` のどの対象にも `Specs/<Module>.lean` があり、書き方の例は
 `lean/SpinelSem/Specs/Fib.lean`（fib）や `lean/SpinelSem/Specs/ShowTable.lean`。
 Ruby のファイルを書き換えて出力が変わったら `bin/balas specs --update` で見出しより上（全体の出力の定理）を作り直す
 （見出しの下と、足した import は残る）。`bin/balas specs` は `lean/Checks.lean` に各対象の import と `#print axioms` があることも確かめる。
 
 ## 検査
 
-`make check` がすべての検査（Lean のビルド、`sorry`・axiom の検査、生成物の鮮度、CRuby・Spinel・意味論の差分テスト、
-ランダム差分テストの固定シード、`bin/balas` の確認、TLC）を流す。
+`make check` がすべての検査（Lean のビルド、`sorry`・axiom の検査、`harness/ast.rb` の表の照合、生成物の鮮度、
+CRuby・Spinel・意味論の差分テスト、ランダム差分テストの固定シード、`bin/balas` の確認、TLC）を流す。
+
+証明のルール（`sorry`・`axiom`・`native_decide`・`@[implemented_by]` などを使わない。許す公理は `propext`・`Classical.choice`・`Quot.sound` だけ）は、
+`scripts/check-proofs.sh` が、ソースの文字の検査、`lean/Checks.lean` の `#print axioms`、`lean/SpinelSem/` の全ファイルのすべての定数の検査
+（`scripts/AxiomAudit.lean`）の3つで確かめる。

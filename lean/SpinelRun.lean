@@ -15,6 +15,7 @@ import SpinelSem.RubyM
     spinel-sem lean-result <cruby|spinel> [fuel] < program.json   # 結果を Lean の `RunResult` の項で出す
     spinel-sem lean-calls <cruby|spinel> <fuel> < program.json   # トップレベルの呼び出しの引数と値を Lean の項で出す
     spinel-sem lean-steps <cruby|spinel> <fuel> < program.json   # トップレベルの文ごとの状態と結果を Lean の項で出す（段階28）
+    spinel-sem tables < names.json   # harness/ast.rb が写している表を出す（harness/tables_check.rb が照合する）
 
 出力の約束（CRuby の振る舞いに合わせ、ハーネスが同じ方法で比較できるようにする）:
 - プログラムの stdout をそのまま stdout に出す
@@ -1223,10 +1224,26 @@ def stepsJson (mode : IntMode) (fuel : Nat) (p : Program) : Except String Json :
 
 end SpinelRun
 
+/-- `harness/tables_check.rb` 用: `harness/ast.rb` が「意味論と同じ並び」として写している表。例外クラスは関数（`excParent`）で
+決まるので、名前の候補 `cands` のうち例外クラスであるものを返す。 -/
+def SpinelRun.tablesJson (cands : List String) : Json :=
+  let strs (xs : List String) : Json := Json.arr (xs.map Json.str).toArray
+  Json.mkObj [
+    ("excClasses", strs (cands.filter isExcClass)),
+    ("builtinClassNames", strs builtinClassNames),
+    ("structGenNames", strs structGenNames),
+    ("reservedMethodNames", strs reservedMethodNames),
+    ("openClasses", Json.mkObj (openableClasses.map fun c => (c, strs (builtinMethodNames c ++ primEnumrNames c))))]
+
 def main (args : List String) : IO UInt32 := do
   if args == ["gen"] then
     IO.println SpinelRun.genJson.compress
     return 0
+  if args == ["tables"] then
+    let input ← (← IO.getStdin).readToEnd
+    match Json.parse input >>= fun j => j.getArr? >>= fun xs => xs.toList.mapM (·.getStr?) with
+    | .ok cands => IO.println (SpinelRun.tablesJson cands).compress; return 0
+    | .error e => IO.eprintln s!"spinel-sem: cannot read the names: {e}"; return 4
   if let ["lean-src", modName, srcPath] := args then
     let input ← (← IO.getStdin).readToEnd
     match Json.parse input >>= SpinelRun.decodeProgram >>= SpinelRun.programToLean modName srcPath with

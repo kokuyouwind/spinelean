@@ -76,7 +76,7 @@ theorem step {F : List Env} {run : St → Outcome Value} (hrun : BlockRunOk F ru
   have hc : ps.length ≤ 1 ∧ [Value.int k].length ≤ 1 ∨ ps.length = 2 ∧ [Value.int k].length = 2 := Or.inl ⟨hps, by simp⟩
   obtain ⟨hok, hnx, hbk, hbo, hro⟩ := hrun { bs with env := bindParams bs.env ps [.int k] } hF
   subst hF
-  simp only [yieldBlkO, lift, blockO, if_pos hc]
+  simp only [yieldBlkO, lift, blockO, ite_eq_left hc]
   simp only [lift] at hin
   rw [hin]
   rcases hr : run { bs with env := bindParams bs.env ps [.int k] } with ⟨e | v, s⟩
@@ -151,7 +151,7 @@ theorem add_one_ok {n : Int} (hn : mode = .spinel → n ≤ int64Max) {k : Nat} 
     have := hn rfl
     simp only [int64Max] at this
     simp only [evalBinOp, intBinOp, IntMode.check]
-    rw [if_pos]
+    rw [ite_eq_left]
     · simp
     · simp only [inInt64, int64Min, int64Max, Bool.and_eq_true]
       exact ⟨decide_eq_true (by omega), decide_eq_true (by omega)⟩
@@ -198,7 +198,7 @@ theorem loop {F : List Env} {run : St → Outcome Value} (hrun : BlockRunOk F ru
       rw [eval_while, hc, bindO_ok]
       simp only [Value.truthy, ite_true]
       rw [bdy, eval_seq, hy]
-      simp only [blockLoop, timesNext, if_pos hnk]
+      simp only [blockLoop, timesNext, ite_eq_left hnk]
       rcases hstep with ⟨v, s, hb, hr, hsF⟩ | ⟨v, s, hb, hr, hsF⟩ | ⟨v, s, hb, hr⟩ | ⟨e, s, hb, hr, hp⟩ |
         ⟨c, m, r, s, hb, hr, hsF⟩
       · rw [hr, hb, bindO_ok, bindO_ok, ha, handleO_ok]
@@ -271,7 +271,7 @@ theorem int_times_call {F : List Env} {run : St → Outcome Value} {ps ls : List
   · rw [hb, hr, bindO_ok, eval_var_succ]
     simp only [tenv_n, catchRetO_ok, catchBrkO_ok, popFrameO, lift]
   · rw [hb, hr, bindO_error, catchRetO_brkOut]
-    simp only [catchBrkO_brk, popFrameO, lift, ite_true, excFix_brkOut]
+    simp only [catchBrkO_brk, popFrameO, lift, ite_true]
   · rw [hb, hr, bindO_error, catchRetO_plain (by simp), catchBrkO_plain (by simp)]
     simp
   · rw [hb, hr, bindO_error, catchRetO_plain hp.2.1, catchBrkO_plain hp.1]

@@ -34,7 +34,7 @@ theorem blockO_splat {ps ls : List String} {run : St → Outcome Value} {a : Nat
   have h2 : ps.length ≠ 1 := by omega
   have hy : yieldArgs ps [.ref "Array" a] st.heap = xs := by
     simp [yieldArgs, hp, ha]
-  rw [blockO, if_neg h1, if_pos h2, hy]
+  rw [blockO, ite_eq_right h1, ite_eq_left h2, hy]
 
 /-- 配列の長さがブロックの引数の数（2つ以上）と同じなら、配列を1つ渡すのは、要素を1つずつ渡すのと同じ
 （`[[1, 2]].each { |a, b| ... }` の1回は、`h.each { |k, v| ... }` の1回と同じ形）。 -/
@@ -44,14 +44,14 @@ theorem blockO_splat_eq {ps ls : List String} {run : St → Outcome Value} {a : 
   rw [blockO_splat hp ha]
   by_cases h2 : ps.length = 2
   · have hc : ps.length ≤ 1 ∧ xs.length ≤ 1 ∨ ps.length = 2 ∧ xs.length = 2 := Or.inr ⟨h2, by omega⟩
-    rw [blockO, if_pos hc]
+    rw [blockO, ite_eq_left hc]
   · have hc : ¬ (ps.length ≤ 1 ∧ xs.length ≤ 1 ∨ ps.length = 2 ∧ xs.length = 2) := by omega
     have hy : yieldArgs ps xs st.heap = xs := by
       unfold yieldArgs
       split
       · simp_all
       · rfl
-    rw [blockO, if_neg hc, if_pos (by omega), hy]
+    rw [blockO, ite_eq_right hc, ite_eq_left (by omega), hy]
 
 /-! ## 文字の並びの辞書順 -/
 
@@ -158,11 +158,11 @@ theorem foldl_strMin_le_start : ∀ (m : String) (ss : List String),
   | m, t :: ss => by
     simp only [List.foldl_cons]
     by_cases ht : strBefore t m = true
-    · rw [if_pos ht]
+    · rw [ite_eq_left ht]
       rcases foldl_strMin_le_start t ss with h | h
       · rw [h]; exact Or.inr ht
       · exact Or.inr (strBefore_trans h ht)
-    · rw [if_neg ht]
+    · rw [ite_eq_right ht]
       exact foldl_strMin_le_start m ss
 
 theorem foldl_strMin_spec : ∀ (m : String) (ss : List String),
@@ -172,7 +172,7 @@ theorem foldl_strMin_spec : ∀ (m : String) (ss : List String),
   | m, t :: ss => by
     simp only [List.foldl_cons]
     by_cases ht : strBefore t m = true
-    · rw [if_pos ht]
+    · rw [ite_eq_left ht]
       obtain ⟨hmem, hle⟩ := foldl_strMin_spec t ss
       refine ⟨List.mem_cons_of_mem _ hmem, fun u hu => ?_⟩
       rcases List.mem_cons.1 hu with rfl | hu
@@ -184,7 +184,7 @@ theorem foldl_strMin_spec : ∀ (m : String) (ss : List String),
           have h2 := strBefore_trans ht hb
           rw [h1] at h2; exact Bool.false_ne_true h2
       · exact hle u hu
-    · rw [if_neg ht]
+    · rw [ite_eq_right ht]
       obtain ⟨hmem, hle⟩ := foldl_strMin_spec m ss
       refine ⟨mem_cons_skip hmem, fun u hu => ?_⟩
       rcases List.mem_cons.1 hu with rfl | hu
@@ -212,11 +212,11 @@ theorem foldl_strMax_ge_start : ∀ (m : String) (ss : List String),
   | m, t :: ss => by
     simp only [List.foldl_cons]
     by_cases ht : strBefore m t = true
-    · rw [if_pos ht]
+    · rw [ite_eq_left ht]
       rcases foldl_strMax_ge_start t ss with h | h
       · rw [h]; exact Or.inr ht
       · exact Or.inr (strBefore_trans ht h)
-    · rw [if_neg ht]
+    · rw [ite_eq_right ht]
       exact foldl_strMax_ge_start m ss
 
 theorem foldl_strMax_spec : ∀ (m : String) (ss : List String),
@@ -226,7 +226,7 @@ theorem foldl_strMax_spec : ∀ (m : String) (ss : List String),
   | m, t :: ss => by
     simp only [List.foldl_cons]
     by_cases ht : strBefore m t = true
-    · rw [if_pos ht]
+    · rw [ite_eq_left ht]
       obtain ⟨hmem, hle⟩ := foldl_strMax_spec t ss
       refine ⟨List.mem_cons_of_mem _ hmem, fun u hu => ?_⟩
       rcases List.mem_cons.1 hu with rfl | hu
@@ -237,7 +237,7 @@ theorem foldl_strMax_spec : ∀ (m : String) (ss : List String),
           have h2 := strBefore_trans hb ht
           rw [h1] at h2; exact Bool.false_ne_true h2
       · exact hle u hu
-    · rw [if_neg ht]
+    · rw [ite_eq_right ht]
       obtain ⟨hmem, hle⟩ := foldl_strMax_spec m ss
       refine ⟨mem_cons_skip hmem, fun u hu => ?_⟩
       rcases List.mem_cons.1 hu with rfl | hu

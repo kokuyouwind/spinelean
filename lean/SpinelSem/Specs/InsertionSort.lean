@@ -120,7 +120,7 @@ theorem ins_of_le {v : Int} : ∀ ys : List Int, (∀ y ∈ ys, y ≤ v) → ins
   | y :: ys, h => by
     have hy := h y (by simp)
     simp only [ins, List.cons_append]
-    rw [if_neg (by omega), ins_of_le ys (fun z hz => h z (by simp [hz]))]
+    rw [ite_eq_right (by omega), ins_of_le ys (fun z hz => h z (by simp [hz]))]
 
 theorem getD_mid (ys : List Int) (x : Int) (zs : List Int) : (ys ++ x :: zs).getD ys.length 0 = x := by
   simp [List.getD_eq_getElem?_getD, List.getElem?_append_right]

@@ -1,15 +1,21 @@
 # make check = すべての検査（ローカル実行が基本。GitHub Actions には依存しない）
 CRUBY ?= $(shell command -v ruby)
 
-.PHONY: check format-check float-step-check int-base-check int-times-check date-jd-check reports-check lean proofs ruby-lean ruby-lean-update harness gen-check float-check fuzz-smoke tla-smoke balas-smoke
-check: lean proofs ruby-lean harness gen-check float-check float-step-check format-check fuzz-smoke balas-smoke int-base-check int-times-check date-jd-check tla-smoke reports-check
+.PHONY: check format-check float-step-check int-base-check int-times-check date-jd-check reports-check lean proofs tables-check ruby-lean ruby-lean-update harness gen-check float-check fuzz-smoke tla-smoke balas-smoke
+check: lean proofs tables-check ruby-lean harness gen-check float-check float-step-check format-check fuzz-smoke balas-smoke int-base-check int-times-check date-jd-check tla-smoke reports-check
 	@echo "make check: all ok"
 
 lean:
 	cd lean && lake build
 
+# 証明のルールの検査: 禁止語、lean/Checks.lean の #print axioms、全ファイルの全定数の公理（scripts/AxiomAudit.lean）
 proofs: lean
 	scripts/check-proofs.sh
+
+# 手で写している表の照合: harness/core_methods.rb（CRuby の組み込みのクラスのメソッド名）と固定した CRuby、
+# harness/ast.rb の「意味論と同じ並び」の表と意味論（docs/decisions/2026-12-04-receiverless-calls.md）
+tables-check: lean
+	$(CRUBY) harness/tables_check.rb
 
 # 定理の対象の Ruby ファイル（tests/programs/fib.rb など）から生成した Lean の AST が、いまの Ruby ファイルと一致するか
 ruby-lean: lean
@@ -50,11 +56,11 @@ int-times-check: lean
 date-jd-check: lean
 	$(CRUBY) harness/date_jd_check.rb --seed 1 --count 200
 
-# reports/ の下書きが reports/README.md の一覧に1つずつ載っているか（段階37）
 # Float の step の CRuby・Spinel・意味論の一致（段階47。docs/decisions/2026-12-02-float-step.md）
 float-step-check: lean
 	$(CRUBY) harness/float_step_check.rb --seed 1 --count 120
 
+# reports/ の下書きが reports/README.md の一覧に1つずつ載っているか（段階37）
 reports-check:
 	$(CRUBY) harness/check_reports.rb
 

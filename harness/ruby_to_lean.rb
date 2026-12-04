@@ -54,3 +54,13 @@ unless stale.empty?
   warn "ruby-to-lean: 生成物が Ruby のファイルと一致しません。make ruby-lean-update で生成し直してください"
   exit 1
 end
+
+# harness/targets.txt にない生成物が残っていないか（全部を確かめるときだけ）。残っていると、どの Ruby のファイルとも
+# 照合されない AST についての定理が書けてしまう
+if check && only.empty?
+  orphans = Dir.children(File.join(ROOT, "lean", "SpinelSem", "FromRuby")).grep(/\.lean\z/).map { _1.delete_suffix(".lean") } - TARGETS.values
+  unless orphans.empty?
+    warn "ruby-to-lean: harness/targets.txt にない生成物が lean/SpinelSem/FromRuby/ にあります: #{orphans.sort.join(', ')}"
+    exit 1
+  end
+end

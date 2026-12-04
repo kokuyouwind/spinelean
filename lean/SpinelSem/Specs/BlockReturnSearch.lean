@@ -205,13 +205,13 @@ theorem index_of_spec (k b : Nat) (xs : List Int) (t : Int) (c : Ctx) (st : St) 
     have hi : i < xs.length := by omega
     have hne : ¬ xs[i] = t := hpre i hij
     have hb := ioBody_run (k + 1) b xs t c s i hi (hsh ▸ ha) st.frames
-    rw [if_neg hne] at hb
+    rw [ite_eq_right hne] at hb
     refine ⟨.nil, _, yieldBlkO_ok hsf (.inl hb), rfl, ⟨hsh, hso, ?_⟩⟩
     simp [E0, ioEnv, restoreVars, Env.set, List.lookup]
   case stop =>
     rintro hjl s ⟨hsh, hso, hsf⟩
     have hb := ioBody_run (k + 1) b xs t c s j hjl (hsh ▸ ha) st.frames
-    rw [if_pos (hat hjl)] at hb
+    rw [ite_eq_left (hat hjl)] at hb
     exact ⟨_, _, yieldBlkO_ret hsf hb, retOut_ne_next _ _, retOut_ne_brk _ _, retOut_ne_ret _ _, rfl, hsh, hso⟩
   -- `index_of` の本体
   have hsz : dispatch (table brMs (k + 1)) (.ref "Array" b) "size" [] c st0 = (.ok (.int xs.length), st0) := by
@@ -238,10 +238,10 @@ theorem index_of_spec (k b : Nat) (xs : List Int) (t : Int) (c : Ctx) (st : St) 
     · obtain ⟨e, s', hs', he, hsh, hso⟩ := hR.2 hjl
       subst he
       refine ⟨s', .inr ?_, hso, hsh⟩
-      rw [hrun _ (callBlockO_retOut hs'), bindO_error, if_pos hjl]
+      rw [hrun _ (callBlockO_retOut hs'), bindO_error, ite_eq_left hjl]
     · obtain ⟨s', hs', -, hsh, hso, hsf⟩ := hR.1 (by omega)
       refine ⟨{ s' with env := E0, frames := st.frames }, .inl ?_, hso, hsh⟩
-      rw [hrun _ (callBlockO_ok hs' hsf), bindO_ok, if_neg hjl]
+      rw [hrun _ (callBlockO_ok hs' hsf), bindO_ok, ite_eq_right hjl]
   exact table_call_ret_pure rfl rfl hbody
 
 /-- **ブロックの中の `return` で早期に戻る探索**: `t` が `xs` の `j` 番目に初めて現れるなら、`index_of(xs, t)` は `j` を返し、
@@ -250,7 +250,7 @@ theorem index_of_found (k b : Nat) (xs : List Int) (t : Int) (c : Ctx) (st : St)
     (hx : xs[j] = t) (hpre : ∀ i (hi : i < j), xs[i]'(by omega) ≠ t)
     (ha : arrGet st.heap b = some (ints xs)) (hfuel : xs.length < c.fuel) (hm : Fits c.mode xs.length) :
     table brMs (k + 2) "index_of" [.ref "Array" b, .int t] c st = (.ok (.int j), st) := by
-  rw [index_of_spec k b xs t c st j (by omega) hpre (fun _ => hx) ha hfuel hm, if_pos hj]
+  rw [index_of_spec k b xs t c st j (by omega) hpre (fun _ => hx) ha hfuel hm, ite_eq_left hj]
 
 /-- `t` が `xs` に現れなければ、`index_of(xs, t)` は nil を返し、状態を変えない。 -/
 theorem index_of_missing (k b : Nat) (xs : List Int) (t : Int) (c : Ctx) (st : St)
@@ -258,7 +258,7 @@ theorem index_of_missing (k b : Nat) (xs : List Int) (t : Int) (c : Ctx) (st : S
     (ha : arrGet st.heap b = some (ints xs)) (hfuel : xs.length < c.fuel) (hm : Fits c.mode xs.length) :
     table brMs (k + 2) "index_of" [.ref "Array" b, .int t] c st = (.ok .nil, st) := by
   rw [index_of_spec k b xs t c st xs.length (Nat.le_refl _) hnone (fun h => absurd h (Nat.lt_irrefl _)) ha hfuel hm,
-    if_neg (Nat.lt_irrefl _)]
+    ite_eq_right (Nat.lt_irrefl _)]
 
 /-! ## `&blk` に渡したブロックの break（`bounded`） -/
 
@@ -320,10 +320,10 @@ theorem bounded_call (k : Nat) (c : Ctx) (st : St) (x cap : Int) (hfit : x ≤ c
         [("y", .int x), ("cap", .ref "%cell" h)] := by
       simp [bindParams, yieldArgs, Env.set]
     by_cases hx : cap < x
-    · rw [if_pos hx] at hb ⊢
+    · rw [ite_eq_left hx] at hb ⊢
       rw [← hbp] at hb
       exact table_proc_call_brk br_call_find br_call_bt br_call_pt (hs ▸ hproc) hb
-    · rw [if_neg hx] at hb ⊢
+    · rw [ite_eq_right hx] at hb ⊢
       rw [← hbp] at hb
       rw [table_proc_call br_call_find br_call_bt br_call_pt (hs ▸ hproc) hb]
   have hap : table brMs (k + 2) (procArgName "apply_plus1") [pv, .int x] c st2 =
@@ -343,9 +343,9 @@ theorem bounded_call (k : Nat) (c : Ctx) (st : St) (x cap : Int) (hfit : x ≤ c
       · simp [hx]
       · simp [hx, lit_run hc1, binop_int, binop_str, binop_float, binop_bool, binop_nil, binop_ref_nil, binop_r_nil, binop_r_int, evalBinOp_add (hfit (by omega)), liftE_ok]
     by_cases hx : cap < x
-    · rw [if_pos hx] at hb ⊢
+    · rw [ite_eq_left hx] at hb ⊢
       exact table_procArg_call_error br_pa_find br_pa_bt br_pa_pt rfl rfl rfl rfl hb
-    · rw [if_neg hx] at hb ⊢
+    · rw [ite_eq_right hx] at hb ⊢
       rw [table_procArg_call br_pa_find br_pa_bt br_pa_pt rfl rfl rfl rfl hb]
   have hbody : denote (table brMs (k + 2)) BlockReturnSearch.«bounded».body c
       { st with env := BlockReturnSearch.«bounded».params.zip [.int x, .int cap] } =
@@ -360,9 +360,9 @@ theorem bounded_call (k : Nat) (c : Ctx) (st : St) (x cap : Int) (hfit : x ≤ c
     rw [show (procM false ["y"] ["cap"] (.seq (.ite (.binop .gt (.var "y") (.cvar "cap")) (.brk (.cvar "cap")) .nil)
       (.binop .mul (.var "y") (.int 2)))) = procM false ["y"] ["cap"] bBody from rfl, hmk, bindO_ok, callProcM_run, hap]
     by_cases hx : cap < x
-    · simp only [hx, if_true]
+    · simp only [hx, ite_true]
       rw [homeO_brkProc]
-    · simp only [hx, if_false]
+    · simp only [hx, ite_false]
       rw [homeO_ok]
   rw [table_call rfl rfl hbody]
 

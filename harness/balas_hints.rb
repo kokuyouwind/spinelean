@@ -85,6 +85,28 @@ module BalasHints
     when /\Aundefined method (\S+) without a receiver\z/
       ["`#{$1}` はこのファイルで定義されていません",
        "BalasRuby では、呼ぶメソッドをファイルの中で `def` で定義します（ローカル変数なら、使う前に代入してください）"]
+    # レシーバなしの呼び出しの行き先（docs/decisions/2026-12-04-receiverless-calls.md）
+    when /\Atop-level method name (\S+)\z/
+      m = $1
+      ["トップレベルのメソッド名 `#{m}` は使えません（どのオブジェクトもすでに持っている名前か、Ruby が暗黙に呼ぶ名前です。" \
+       "トップレベルの `def` は Object のメソッドになるので、同じ名前の Kernel のメソッドや組み込みの値の挙動と入れ替わります）",
+       "別の名前（例: `my_#{m.delete('?!')}`）にしてください"]
+    when /\Amethod name (\S+) \(read as the builtin without a receiver\)\z/
+      m = $1
+      ["メソッド名 `#{m}` は使えません（レシーバなしの `#{m}` は、同じ名前のメソッドがあっても組み込みとして読みます）",
+       "別の名前（例: `my_#{m.delete('?!')}`）にしてください"]
+    when /\Acall of the top-level method (\S+) where self may have its own \S+ \((.+)\)\z/
+      m, owner = $1, $2
+      who = owner.include?("this file") ? "このファイルのクラスかモジュール" : "組み込みの #{owner} "
+      ["ここでは、レシーバなしの `#{m}` をトップレベルのメソッドの呼び出しとして読めません（#{who}が同じ名前のメソッドを持っていて、" \
+       "self がそのオブジェクトなら Ruby はそちらを呼びます）",
+       "トップレベルのメソッドを別の名前にしてください"]
+    when /\Acall of the builtin (\S+) where self may have its own \S+ \((.+)\)\z/
+      m, owner = $1, $2
+      who = owner.include?("this file") ? "このファイルのクラスかモジュール" : "組み込みの #{owner} "
+      ["ここでは、レシーバなしの `#{m}` を組み込みの `#{m}` として読めません（#{who}が同じ名前のメソッドを持っていて、" \
+       "self がそのオブジェクトなら Ruby はそちらを呼びます）",
+       "クラスやモジュールのメソッドを別の名前にしてください"]
     # 段階38（docs/decisions/2026-12-02-symbol-const-masgn.md）で Symbol・定数・多重代入が入った。残るのはその外の形
     when /\APrism::ConstantPathNode\z/
       ["`A::B` の形の定数（`Float::INFINITY` など）はまだありません", "トップレベルに `LIMIT = 10` のように代入した定数を使ってください"]

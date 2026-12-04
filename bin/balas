@@ -456,7 +456,6 @@ module Balas
       end
       name_of.(s["after"], "st#{i}", "#{i} 番目の文（#{label.(i)}）の後の状態")
     end
-    paren = ->(t) { t.include?(" ") && !t.start_with?("(") ? "(#{t})" : t }
     specs = []
     autos = []
     hyps = []

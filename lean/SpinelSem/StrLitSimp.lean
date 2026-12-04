@@ -21,7 +21,7 @@ simproc [rubym] reduceStrLitEq ((_ : String) = _) := fun e => do
   let .lit (.strVal x) := a.consumeMData | return .continue
   let .lit (.strVal y) := b.consumeMData | return .continue
   if x = y then
-    return .done { expr := mkConst ``True, proof? := some (mkApp2 (mkConst ``eq_self [levelOne]) (mkConst ``String) a) }
+    return .done { expr := mkConst ``True, proof? := some (mkApp2 (mkConst ``eq_self [Level.one]) (mkConst ``String) a) }
   else
     let p ← mkEq a b
     let hne ← mkDecideProof (mkNot p)

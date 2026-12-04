@@ -136,8 +136,8 @@ theorem conv_of_noRetO {x : Outcome Value} (h : Conv (noRetO x)) : Conv x := by
   · cases e <;> simp_all [noRetO, Conv]
   · exact conv_ok _ _
 
-/-- 段階14: `return` を別の失敗 `f v` にする `retToO`（`f v` が fuel 切れでなければ）。 -/
-theorem conv_of_retToO {f : Value → Error} (hf : ∀ v, f v ≠ .outOfFuel) {x : Outcome Value} (h : Conv (retToO f x)) :
+/-- 段階14: `return` を別の失敗 `f v` にする `retToO`（fuel 切れはそのまま通すので、`f` への前提は要らない）。 -/
+theorem conv_of_retToO {f : Value → Error} {x : Outcome Value} (h : Conv (retToO f x)) :
     Conv x := by
   rcases x with ⟨e | v, s⟩
   · intro he
@@ -145,14 +145,10 @@ theorem conv_of_retToO {f : Value → Error} (hf : ∀ v, f v ≠ .outOfFuel) {x
     exact h rfl
   · exact conv_ok _ _
 
-theorem procRetErr_ne_outOfFuel (env : Env) (a : Nat) (v : Value) : procRetErr env a v ≠ .outOfFuel := by
-  unfold procRetErr
-  split <;> intro h <;> cases h
-
 theorem conv_of_retSel {lam : Bool} {env : Env} {a : Nat} {x : Outcome Value}
     (h : Conv ((if lam then catchRetO else retToO (procRetErr env a)) x)) : Conv x := by
   cases lam
-  · exact conv_of_retToO (procRetErr_ne_outOfFuel env a) h
+  · exact conv_of_retToO h
   · exact conv_of_catchRetO h
 
 /-- 段階16: 呼び出しの印への proc の `return` を受け止める `catchHomeO`。 -/
@@ -319,7 +315,7 @@ theorem rescueO_eventually {mode : IntMode} {arms : List RescueArm} {x : Outcome
       | some p =>
         obtain ⟨i, t⟩ := p
         by_cases hsp : (mode = .spinel ∧ c = "RangeError" ∧ m.startsWith "integer overflow" = true)
-        · exact hX.mono fun F hF => by rw [hF]; simp only [rescueO, hsel, hsp, and_self, ite_true]
+        · exact hX.mono fun F hF => by rw [hF]; simp only [rescueO, hsp, and_self, ite_true]
         · cases t with
           | none =>
             have h' : Conv (k i s) := by simpa only [rescueO, hsel, hsp, ite_false] using h
@@ -1339,10 +1335,10 @@ theorem blockO_congr {ps ls : List String} {run run' : St → Outcome Value} {ws
     simp only [hp, ite_true] at h
     exact excO_congr (fun h => handleO_congr (hr _) (fun _ _ _ => rfl) (fun _ _ _ => rfl) h) h
   · rename_i hp
-    rw [if_neg hp] at h
+    rw [ite_eq_right hp] at h
     split
     · rename_i hq
-      rw [if_pos hq] at h
+      rw [ite_eq_left hq] at h
       exact excO_congr (fun h => handleO_congr (hr _) (fun _ _ _ => rfl) (fun _ _ _ => rfl) h) h
     · rfl
 
@@ -1357,10 +1353,10 @@ theorem blockO_eventually {ps ls : List String} {run : St → Outcome Value} {R 
     exact excO_eventually (fun h => handleO_eventually (K := fun _ => _) (KB := fun _ => _) (hr _)
       (fun _ _ _ => Eventually.of fun _ => rfl) (fun _ _ _ => Eventually.of fun _ => rfl) h) h
   · rename_i hp
-    rw [if_neg hp] at h
+    rw [ite_eq_right hp] at h
     split
     · rename_i hq
-      rw [if_pos hq] at h
+      rw [ite_eq_left hq] at h
       exact excO_eventually (fun h => handleO_eventually (K := fun _ => _) (KB := fun _ => _) (hr _)
         (fun _ _ _ => Eventually.of fun _ => rfl) (fun _ _ _ => Eventually.of fun _ => rfl) h) h
     · exact Eventually.of fun _ => rfl
@@ -1836,7 +1832,7 @@ theorem yieldBlkO_congr {ps ls : List String} {run run' : St → Outcome Value} 
   | nil => rfl
   | cons E F =>
     simp only [hfr] at h ⊢
-    exact excO_congr (fun h => handleO_congr (fun hc => by rw [hr _ (conv_of_retToO (fun _ h => by cases h) hc)])
+    exact excO_congr (fun h => handleO_congr (fun hc => by rw [hr _ (conv_of_retToO hc)])
       (fun _ _ _ => rfl) (fun _ _ _ => rfl) h) h
 
 theorem yieldBlkO_eventually {ps ls : List String} {run : St → Outcome Value} {R : Nat → St → Outcome Value}
@@ -1850,7 +1846,7 @@ theorem yieldBlkO_eventually {ps ls : List String} {run : St → Outcome Value} 
     simp only [hfr] at h ⊢
     exact excO_eventually (fun h => handleO_eventually (X := fun F' => retToO (.retOut F.length) (R F' _)) (K := fun _ => _)
       (KB := fun _ => _)
-      (fun hc => (hr _ (conv_of_retToO (fun _ h => by cases h) hc)).mono fun F' hF => by simp only [hF])
+      (fun hc => (hr _ (conv_of_retToO hc)).mono fun F' hF => by simp only [hF])
       (fun _ _ _ => Eventually.of fun _ => rfl) (fun _ _ _ => Eventually.of fun _ => rfl) h) h
 
 theorem conv_of_callBlockO {inv : St → Outcome Value} {st : St} (h : Conv (callBlockO inv st)) :

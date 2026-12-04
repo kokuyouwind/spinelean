@@ -214,13 +214,13 @@ theorem index_of_spec (k b : Nat) (xs : List Int) (t : Int) (c : Ctx) (st : St) 
     have hi : i < xs.length := by omega
     have hne : ¬ xs[i] = t := hpre i hij
     have hb := ioBlk_body (k + 1) b xs t c s i hi (hsh ▸ ha) st.frames
-    rw [if_neg hne] at hb
+    rw [ite_eq_right hne] at hb
     refine ⟨.nil, _, yieldBlkO_ok hsf (.inl hb), rfl, ⟨hsh, hso, ?_⟩⟩
     simp [E0, ioEnv, restoreVars, Env.set, List.lookup]
   case stop =>
     rintro hjl s ⟨hsh, hso, hsf⟩
     have hb := ioBlk_body (k + 1) b xs t c s j hjl (hsh ▸ ha) st.frames
-    rw [if_pos (hat hjl)] at hb
+    rw [ite_eq_left (hat hjl)] at hb
     refine ⟨_, _, yieldBlkO_brk hsf hb, brkOut_ne_next _ _, brkOut_ne_brk _ _, brkOut_ne_ret _ _, rfl, ?_, hsh, hso⟩
     simp [E0, ioEnv, restoreVars, Env.set, List.lookup]
   -- `each_below` を呼んだ後の、`index_of` の残り
@@ -255,7 +255,7 @@ theorem index_of_found (k b : Nat) (xs : List Int) (t : Int) (c : Ctx) (st : St)
     (hx : xs[j] = t) (hpre : ∀ i (hi : i < j), xs[i]'(by omega) ≠ t)
     (ha : arrGet st.heap b = some (ints xs)) (hfuel : xs.length < c.fuel) (hm : Fits c.mode xs.length) :
     table sbMs (k + 2) "index_of" [.ref "Array" b, .int t] c st = (.ok (.int j), st) := by
-  rw [index_of_spec k b xs t c st j (by omega) hpre (fun _ => hx) ha hfuel hm, if_pos hj]
+  rw [index_of_spec k b xs t c st j (by omega) hpre (fun _ => hx) ha hfuel hm, ite_eq_left hj]
 
 /-- `t` が `xs` に現れなければ、`index_of(xs, t)` は nil を返し、状態を変えない。 -/
 theorem index_of_missing (k b : Nat) (xs : List Int) (t : Int) (c : Ctx) (st : St)
@@ -263,7 +263,7 @@ theorem index_of_missing (k b : Nat) (xs : List Int) (t : Int) (c : Ctx) (st : S
     (ha : arrGet st.heap b = some (ints xs)) (hfuel : xs.length < c.fuel) (hm : Fits c.mode xs.length) :
     table sbMs (k + 2) "index_of" [.ref "Array" b, .int t] c st = (.ok .nil, st) := by
   rw [index_of_spec k b xs t c st xs.length (Nat.le_refl _) hnone (fun h => absurd h (Nat.lt_irrefl _)) ha hfuel hm,
-    if_neg (Nat.lt_irrefl _)]
+    ite_eq_right (Nat.lt_irrefl _)]
 
 /-! ## block_given? で分岐するメソッド（`sum_below`） -/
 
@@ -426,7 +426,7 @@ theorem odd_sum_spec (k n : Nat) (c : Ctx) (st : St)
       rw [hmod]; exact fits_of_le (by simp [int64Min]; omega) (by simp [int64Max]; omega)
     by_cases hodd : i % 2 = 1
     · have hadd : Fits c.mode (psum oddPart i + i) := by
-        have := hfit (i + 1) hi; rwa [psum_succ, oddPart, if_pos hodd] at this
+        have := hfit (i + 1) hi; rwa [psum_succ, oddPart, ite_eq_left hodd] at this
       have hb : odBlk.body c
           { s with env := bindParams (plainEnv n (psum oddPart i)) ["i"] (yieldArgs ["i"] [.int i] s.heap), frames := st.frames } =
           (.ok (.int (psum oddPart i + i)),
