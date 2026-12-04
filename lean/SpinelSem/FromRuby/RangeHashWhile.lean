@@ -73,10 +73,6 @@ namespace SpinelSem.FromRuby.RangeHashWhile.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
 /-- `def below_prefix_r(lo, hi, t)` を翻訳した Lean のコード（引数はローカル変数 `lo`, `hi`, `t`）。 -/
 def «below_prefix_r» (call : Callee) : RubyM Value := do
   sendBlock call (← rangeM false (← var "lo") (← var "hi")) "take_while" [] (blockM ["x"] ["x"] (do
@@ -85,8 +81,7 @@ def «below_prefix_r» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «below_prefix_r_eq» (call : Callee) : denote call RangeHashWhile.«below_prefix_r».body = «below_prefix_r» call := by
-  simp only [RangeHashWhile.«below_prefix_r», «below_prefix_r», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [RangeHashWhile.«below_prefix_r», «below_prefix_r», denote_unfold] <;> rfl
 
 /-- `def from_r(lo, hi, t)` を翻訳した Lean のコード（引数はローカル変数 `lo`, `hi`, `t`）。 -/
 def «from_r» (call : Callee) : RubyM Value := do
@@ -96,8 +91,7 @@ def «from_r» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «from_r_eq» (call : Callee) : denote call RangeHashWhile.«from_r».body = «from_r» call := by
-  simp only [RangeHashWhile.«from_r», «from_r», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [RangeHashWhile.«from_r», «from_r», denote_unfold] <;> rfl
 
 /-- `def val_over_prefix(h, t)` を翻訳した Lean のコード（引数はローカル変数 `h`, `t`）。 -/
 def «val_over_prefix» (call : Callee) : RubyM Value := do
@@ -107,8 +101,7 @@ def «val_over_prefix» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «val_over_prefix_eq» (call : Callee) : denote call RangeHashWhile.«val_over_prefix».body = «val_over_prefix» call := by
-  simp only [RangeHashWhile.«val_over_prefix», «val_over_prefix», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [RangeHashWhile.«val_over_prefix», «val_over_prefix», denote_unfold] <;> rfl
 
 /-- `def after_val_over(h, t)` を翻訳した Lean のコード（引数はローカル変数 `h`, `t`）。 -/
 def «after_val_over» (call : Callee) : RubyM Value := do
@@ -118,8 +111,7 @@ def «after_val_over» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «after_val_over_eq» (call : Callee) : denote call RangeHashWhile.«after_val_over».body = «after_val_over» call := by
-  simp only [RangeHashWhile.«after_val_over», «after_val_over», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [RangeHashWhile.«after_val_over», «after_val_over», denote_unfold] <;> rfl
 
 /-- `def index_of_r(lo, hi, n)` を翻訳した Lean のコード（引数はローカル変数 `lo`, `hi`, `n`）。 -/
 def «index_of_r» (call : Callee) : RubyM Value := do
@@ -127,7 +119,6 @@ def «index_of_r» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «index_of_r_eq» (call : Callee) : denote call RangeHashWhile.«index_of_r».body = «index_of_r» call := by
-  simp only [RangeHashWhile.«index_of_r», «index_of_r», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [RangeHashWhile.«index_of_r», «index_of_r», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.RangeHashWhile.Code

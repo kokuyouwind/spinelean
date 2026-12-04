@@ -49,19 +49,16 @@ namespace SpinelSem.FromRuby.Angle.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
+set_option linter.unusedVariables false in
 /-- `def normalize_deg(a)` を翻訳した Lean のコード（引数はローカル変数 `a`）。 -/
 def «normalize_deg» (call : Callee) : RubyM Value := do
   binop .mod (← var "a") (← floatLitM 3600 (-1))
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «normalize_deg_eq» (call : Callee) : denote call Angle.«normalize_deg».body = «normalize_deg» call := by
-  simp only [Angle.«normalize_deg», «normalize_deg», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [Angle.«normalize_deg», «normalize_deg», denote_unfold] <;> rfl
 
+set_option linter.unusedVariables false in
 /-- `def angle_diff(a, b)` を翻訳した Lean のコード（引数はローカル変数 `a`, `b`）。 -/
 def «angle_diff» (call : Callee) : RubyM Value := do
   let _ ← assign "d" (← binop .mod (← binop .sub (← var "b") (← var "a")) (← floatLitM 3600 (-1)))
@@ -72,8 +69,7 @@ def «angle_diff» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «angle_diff_eq» (call : Callee) : denote call Angle.«angle_diff».body = «angle_diff» call := by
-  simp only [Angle.«angle_diff», «angle_diff», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [Angle.«angle_diff», «angle_diff», denote_unfold] <;> rfl
 
 /-- `def show_fixed(x, n)` を翻訳した Lean のコード（引数はローカル変数 `x`, `n`）。 -/
 def «show_fixed» (call : Callee) : RubyM Value := do
@@ -81,7 +77,6 @@ def «show_fixed» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «show_fixed_eq» (call : Callee) : denote call Angle.«show_fixed».body = «show_fixed» call := by
-  simp only [Angle.«show_fixed», «show_fixed», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [Angle.«show_fixed», «show_fixed», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.Angle.Code

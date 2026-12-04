@@ -63,18 +63,14 @@ namespace SpinelSem.FromRuby.Calendar.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
+set_option linter.unusedVariables false in
 /-- `def leap?(y)` を翻訳した Lean のコード（引数はローカル変数 `y`）。 -/
 def «leap?» (call : Callee) : RubyM Value := do
   orM (do andM (do binop .eq (← binop .mod (← var "y") (← lit 4)) (← lit 0)) (do binop .ne (← binop .mod (← var "y") (← lit 100)) (← lit 0))) (do binop .eq (← binop .mod (← var "y") (← lit 400)) (← lit 0))
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «leap?_eq» (call : Callee) : denote call Calendar.«leap?».body = «leap?» call := by
-  simp only [Calendar.«leap?», «leap?», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [Calendar.«leap?», «leap?», denote_unfold] <;> rfl
 
 /-- `def common_year?(y)` を翻訳した Lean のコード（引数はローカル変数 `y`）。 -/
 def «common_year?» (call : Callee) : RubyM Value := do
@@ -82,8 +78,7 @@ def «common_year?» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «common_year?_eq» (call : Callee) : denote call Calendar.«common_year?».body = «common_year?» call := by
-  simp only [Calendar.«common_year?», «common_year?», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [Calendar.«common_year?», «common_year?», denote_unfold] <;> rfl
 
 /-- `def days_in_month(y, m)` を翻訳した Lean のコード（引数はローカル変数 `y`, `m`）。 -/
 def «days_in_month» (call : Callee) : RubyM Value := do
@@ -106,8 +101,7 @@ def «days_in_month» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «days_in_month_eq» (call : Callee) : denote call Calendar.«days_in_month».body = «days_in_month» call := by
-  simp only [Calendar.«days_in_month», «days_in_month», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [Calendar.«days_in_month», «days_in_month», denote_unfold] <;> rfl
 
 /-- `def day_of_year(y, m, d)` を翻訳した Lean のコード（引数はローカル変数 `y`, `m`, `d`）。 -/
 def «day_of_year» (call : Callee) : RubyM Value := do
@@ -121,8 +115,7 @@ def «day_of_year» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «day_of_year_eq» (call : Callee) : denote call Calendar.«day_of_year».body = «day_of_year» call := by
-  simp only [Calendar.«day_of_year», «day_of_year», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [Calendar.«day_of_year», «day_of_year», denote_unfold] <;> rfl
 
 /-- `def count_vowels(s)` を翻訳した Lean のコード（引数はローカル変数 `s`）。 -/
 def «count_vowels» (call : Callee) : RubyM Value := do
@@ -142,7 +135,6 @@ def «count_vowels» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «count_vowels_eq» (call : Callee) : denote call Calendar.«count_vowels».body = «count_vowels» call := by
-  simp only [Calendar.«count_vowels», «count_vowels», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [Calendar.«count_vowels», «count_vowels», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.Calendar.Code

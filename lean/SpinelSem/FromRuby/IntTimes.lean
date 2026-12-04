@@ -43,10 +43,7 @@ namespace SpinelSem.FromRuby.IntTimes.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
+set_option linter.unusedVariables false in
 /-- `def int_times(n)` を翻訳した Lean のコード（引数はローカル変数 `n`）。 -/
 def «int_times» (call : Callee) : RubyM Value := do
   let _ ← assign "i" (← lit 0)
@@ -58,8 +55,7 @@ def «int_times» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «int_times_eq» (call : Callee) : denote call IntTimes.«int_times».body = «int_times» call := by
-  simp only [IntTimes.«int_times», «int_times», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [IntTimes.«int_times», «int_times», denote_unfold] <;> rfl
 
 /-- `def first_square_over(limit)` を翻訳した Lean のコード（引数はローカル変数 `limit`）。 -/
 def «first_square_over» (call : Callee) : RubyM Value := do
@@ -73,7 +69,6 @@ def «first_square_over» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «first_square_over_eq» (call : Callee) : denote call IntTimes.«first_square_over».body = «first_square_over» call := by
-  simp only [IntTimes.«first_square_over», «first_square_over», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [IntTimes.«first_square_over», «first_square_over», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.IntTimes.Code

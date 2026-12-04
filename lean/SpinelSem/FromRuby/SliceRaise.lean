@@ -59,10 +59,6 @@ namespace SpinelSem.FromRuby.SliceRaise.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
 /-- `def run_sizes(xs)` を翻訳した Lean のコード（引数はローカル変数 `xs`）。 -/
 def «run_sizes» (call : Callee) : RubyM Value := do
   sendBlock call (← dispatch call (← var "xs") "%chunk_while_e" [← procM false ["a", "b"] [] (.seq (.ite (.binop .lt (.var "b") (.int 0)) (.raiseC "ArgumentError" (.str "negative")) .nil) (.binop .le (.var "a") (.var "b")))]) "map" [] (blockM ["r"] ["r"] (do
@@ -71,8 +67,7 @@ def «run_sizes» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «run_sizes_eq» (call : Callee) : denote call SliceRaise.«run_sizes».body = «run_sizes» call := by
-  simp only [SliceRaise.«run_sizes», «run_sizes», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [SliceRaise.«run_sizes», «run_sizes», denote_unfold] <;> rfl
 
 /-- `def print_runs(xs)` を翻訳した Lean のコード（引数はローカル変数 `xs`）。 -/
 def «print_runs» (call : Callee) : RubyM Value := do
@@ -82,8 +77,7 @@ def «print_runs» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «print_runs_eq» (call : Callee) : denote call SliceRaise.«print_runs».body = «print_runs» call := by
-  simp only [SliceRaise.«print_runs», «print_runs», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [SliceRaise.«print_runs», «print_runs», denote_unfold] <;> rfl
 
 /-- `def turn(xs, k)` を翻訳した Lean のコード（引数はローカル変数 `xs`, `k`）。 -/
 def «turn» (call : Callee) : RubyM Value := do
@@ -91,8 +85,7 @@ def «turn» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «turn_eq» (call : Callee) : denote call SliceRaise.«turn».body = «turn» call := by
-  simp only [SliceRaise.«turn», «turn», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [SliceRaise.«turn», «turn», denote_unfold] <;> rfl
 
 /-- `def turn_back(xs, k)` を翻訳した Lean のコード（引数はローカル変数 `xs`, `k`）。 -/
 def «turn_back» (call : Callee) : RubyM Value := do
@@ -102,7 +95,6 @@ def «turn_back» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «turn_back_eq» (call : Callee) : denote call SliceRaise.«turn_back».body = «turn_back» call := by
-  simp only [SliceRaise.«turn_back», «turn_back», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [SliceRaise.«turn_back», «turn_back», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.SliceRaise.Code

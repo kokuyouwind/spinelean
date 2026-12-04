@@ -60,10 +60,6 @@ namespace SpinelSem.FromRuby.SliceMap.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
 /-- `def run_lengths(xs)` を翻訳した Lean のコード（引数はローカル変数 `xs`）。 -/
 def «run_lengths» (call : Callee) : RubyM Value := do
   sendBlock call (← dispatch call (← var "xs") "%chunk_while_e" [← procM false ["a", "b"] [] (.binop .eq (.var "a") (.var "b"))]) "map" [] (blockM ["r"] ["r"] (do
@@ -72,8 +68,7 @@ def «run_lengths» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «run_lengths_eq» (call : Callee) : denote call SliceMap.«run_lengths».body = «run_lengths» call := by
-  simp only [SliceMap.«run_lengths», «run_lengths», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [SliceMap.«run_lengths», «run_lengths», denote_unfold] <;> rfl
 
 /-- `def long_ascents(xs)` を翻訳した Lean のコード（引数はローカル変数 `xs`）。 -/
 def «long_ascents» (call : Callee) : RubyM Value := do
@@ -83,8 +78,7 @@ def «long_ascents» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «long_ascents_eq» (call : Callee) : denote call SliceMap.«long_ascents».body = «long_ascents» call := by
-  simp only [SliceMap.«long_ascents», «long_ascents», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [SliceMap.«long_ascents», «long_ascents», denote_unfold] <;> rfl
 
 /-- `def repeated_runs(xs)` を翻訳した Lean のコード（引数はローカル変数 `xs`）。 -/
 def «repeated_runs» (call : Callee) : RubyM Value := do
@@ -94,8 +88,7 @@ def «repeated_runs» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «repeated_runs_eq» (call : Callee) : denote call SliceMap.«repeated_runs».body = «repeated_runs» call := by
-  simp only [SliceMap.«repeated_runs», «repeated_runs», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [SliceMap.«repeated_runs», «repeated_runs», denote_unfold] <;> rfl
 
 /-- `def ascents_of(xs)` を翻訳した Lean のコード（引数はローカル変数 `xs`）。 -/
 def «ascents_of» (call : Callee) : RubyM Value := do
@@ -104,8 +97,7 @@ def «ascents_of» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «ascents_of_eq» (call : Callee) : denote call SliceMap.«ascents_of».body = «ascents_of» call := by
-  simp only [SliceMap.«ascents_of», «ascents_of», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [SliceMap.«ascents_of», «ascents_of», denote_unfold] <;> rfl
 
 /-- `def repeat_counts(xs)` を翻訳した Lean のコード（引数はローカル変数 `xs`）。 -/
 def «repeat_counts» (call : Callee) : RubyM Value := do
@@ -118,7 +110,6 @@ def «repeat_counts» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «repeat_counts_eq» (call : Callee) : denote call SliceMap.«repeat_counts».body = «repeat_counts» call := by
-  simp only [SliceMap.«repeat_counts», «repeat_counts», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [SliceMap.«repeat_counts», «repeat_counts», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.SliceMap.Code

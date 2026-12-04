@@ -38,8 +38,6 @@ Enumerator の `%each_pack` には、結果の配列を先に作ってある形�
 
 namespace SpinelSem
 
-set_option linter.unusedSimpArgs false
-
 /-! ## ブロックに渡す値 -/
 
 /-- `i` 番目に渡す値: ヒープ `H` の配列で、中身は `i` 番目の区切り。 -/
@@ -97,11 +95,6 @@ theorem slice_cond_run_v (inv : Bool) (call : Callee) (c : Ctx) (s : St) {v : Va
   have hy' : s.env.lookup enumY = v := Env.lookup_of_lookup hy
   cases inv <;> simp [denote, rubym, var_run, hy', notM, RubyM.bind_run]
 
-theorem lookup_restore_xyc' {E0 : Env} (hx : List.lookup "%x" E0 = none) (hy : List.lookup "%y" E0 = none)
-    (hc : List.lookup "%c" E0 = none) (E : Env) (z : String) :
-    List.lookup z (restoreVars E0 ["%x", "%y", "%c"] E) = if z = "%x" ∨ z = "%y" ∨ z = "%c" then none else List.lookup z E :=
-  lookup_restore_xyc hx hy hc E z
-
 /-- **`%chunk_while_p(pr)`・`%slice_when_p(pr)` の中心の繰り返し**（段階80）: 正常に終わる形（`arr_slice_p_stopsF_v`）と、Proc の例外で
 止まる形（`arr_slice_p_errStopsF_v`）を、1つの証明で示す。先頭から `m` 番目の要素までは、となりどうし `ys[i-1]`・`ys[i]` で
 Proc の呼び出しが状態を変えずに値を返し、その真偽が `g`（`hok`）。`m` が要素の数より小さければ、`ys[m-1]`・`ys[m]` で Proc の
@@ -141,9 +134,9 @@ theorem arr_slice_p_core (inv : Bool) {W : Nat → Prop} {ms : Methods} {k b p :
   have hcp : (if inv = true then (Expr.var enumY).notOp else Expr.var enumY).hasProcRet = false := by cases inv <;> rfl
   rw [table_succ]
   simp only [Methods.find?] at h1
-  simp [invokeO, invokeDefO, h1, h2, h3, slicePName_ne, builtinEnumTarget_arrSliceP, invokeBuiltinO, invokeBlockO, Methods.find?]
-  simp [enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumSliceWhenPE, enumSeqs, enumEachE,
-    defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumProcCallE, enumPushE, hcp]
+  simp [invokeO, h1, h2, h3, slicePName_ne, builtinEnumTarget_arrSliceP, invokeBuiltinO, invokeBlockO, Methods.find?]
+  simp [enumMethod, withHomeO, catchRetO, enumSliceWhenPE, enumEachE,
+    Expr.hasProcRet, Expr.hasProcRetList, enumProcCallE, enumPushE, hcp]
   have hCrun := slice_cond_run_v inv
   generalize hC : (if inv = true then (Expr.var enumY).notOp else Expr.var enumY) = C at hCrun
   generalize hB : Expr.seq _ _ = B
@@ -221,7 +214,7 @@ theorem arr_slice_p_core (inv : Bool) {W : Nat → Prop} {ms : Methods} {k b p :
         · rw [hsucc]; exact hJe _ _ _ hJs
         · rw [hsucc]
           simp only [SliceCur, lookup_restore_xyc hx hyv hcv]
-          refine ⟨hxi, by simp [lookup_set_ne, lookup_set_self, enumW], s.heap.length, by simp [lookup_set_ne, lookup_set_self, enumS], hL, ?_⟩
+          refine ⟨hxi, by simp [lookup_set_ne, lookup_set_self, enumW], s.heap.length, by simp [lookup_set_self, enumS], hL, ?_⟩
           simp [arrGet]
       | some wr =>
         obtain ⟨wk, run⟩ := wr
@@ -300,7 +293,7 @@ theorem arr_slice_p_core (inv : Bool) {W : Nat → Prop} {ms : Methods} {k b p :
             refine ⟨by omega, ?_, ?_, ?_, ?_, ?_, ?_, ?_, s3.heap, [.arr [ys[i]]], rfl,
               hext.trans hu3, ?_, ?_⟩
             · simp only; exact arrGet_append_list (hu3.arrGet hbW hb) _
-            all_goals try simp only [lookup_restore_xyc hx hyv hcv, he3]
+            all_goals try simp only [lookup_restore_xyc hx hyv hcv]
             · simp [lookup_set_ne, selfKey] at hself ⊢; exact hself
             · simp [lookup_set_ne, cmpA] at ha' ⊢; exact ha'
             · simp [lookup_set_ne, blockMarker] at hm ⊢; exact hm
@@ -309,12 +302,12 @@ theorem arr_slice_p_core (inv : Bool) {W : Nat → Prop} {ms : Methods} {k b p :
             · simp [cmpVar]
             · rw [hsucc]; simpa using hJe _ _ _ hJ3
             · rw [hsucc]
-              simp only [SliceCur, lookup_restore_xyc hx hyv hcv, he3]
-              refine ⟨hxi, by simp [lookup_set_ne, lookup_set_self, enumW], s3.heap.length,
+              simp only [SliceCur, lookup_restore_xyc hx hyv hcv]
+              refine ⟨hxi, by simp [lookup_set_self, enumW], s3.heap.length,
                 by simp [lookup_set_ne, lookup_set_self, enumS], Nat.le_refl _, ?_⟩
               simp [arrGet]
           · left
-            simp only [hvt', hk, ↓reduceIte]
+            simp only [hvt', hk]
             simp only [hk] at hsucc
             have hpush : ∀ E : Env, arraySendO c.mode q "<<" [ys[i]] { env := E, out := s.out, heap := s.heap, frames := s.frames } =
                 (.ok (.ref "Array" q), { env := E, out := s.out, heap := s.heap.set q (.arr (run ++ [ys[i]])), frames := s.frames }) := by
@@ -333,8 +326,8 @@ theorem arr_slice_p_core (inv : Bool) {W : Nat → Prop} {ms : Methods} {k b p :
             · simp [cmpVar]
             · rw [hsucc]; exact hJe _ _ _ hJs
             · rw [hsucc]
-              simp only [SliceCur, lookup_restore_xyc hx hyv hcv]
-              refine ⟨hxi, by simp [lookup_restore_xyc hx hyv hcv, lookup_set_ne, lookup_set_self, enumW], q,
+              simp only [SliceCur]
+              refine ⟨hxi, by simp [lookup_restore_xyc hx hyv hcv, lookup_set_self, enumW], q,
                 by simpa [lookup_restore_xyc hx hyv hcv, lookup_set_ne, enumS] using hsq, hq, ?_⟩
               exact arrGet_set_self hql _
         · right
@@ -389,7 +382,7 @@ theorem arr_slice_p_core (inv : Bool) {W : Nat → Prop} {ms : Methods} {k b p :
     cases cur with
     | none =>
       have hs0 : List.lookup "%s" s'.env = some .nil := hcur
-      simp [hs0, isAVH_nil_nil, bindO]
+      simp [hs0, isAVH_nil_nil]
       refine ⟨_, _, ⟨rfl, rfl⟩, .inl ⟨hmeq, rfl, hext, ?_⟩⟩
       have := hJh _ _ t hJs
       show J runs.length s'
@@ -416,7 +409,7 @@ theorem arr_slice_p_core (inv : Bool) {W : Nat → Prop} {ms : Methods} {k b p :
       rw [hs0]
       rcases hy acc.length hltn _ _ hJ2 hext hR with ⟨v3, s3, hy3, he3, hu3, hJ3⟩ | ⟨d3, w3, s3, hy3, -, hQ3⟩
       rotate_left
-      · simp only [Functor.map, RubyM.bind, yieldM, yieldO, hm, hy3, bindO, Function.comp, RubyM.pure]
+      · simp only [Functor.map, RubyM.bind, yieldM, yieldO, hm, hy3, bindO]
         exact ⟨_, _, rfl, .inr (.inr ⟨d3, w3, rfl, hQ3⟩)⟩
       simp only [Functor.map, RubyM.bind, yieldM, yieldO, hm, hy3, bindO, Function.comp, RubyM.pure]
       refine ⟨_, _, rfl, .inl ⟨hmeq, rfl, hext.trans hu3, ?_⟩⟩
@@ -530,9 +523,9 @@ theorem arr_slice_y_unfold (inv : Bool) {ms : Methods} {k w b p : Nat} {c : Ctx}
   obtain ⟨h1, h2, h3⟩ := hms1
   rw [table_succ]
   simp only [Methods.find?] at h1
-  simp [invokeO, invokeDefO, h1, h2, h3, sliceYName_ne, builtinEnumTarget_arrSliceY, invokeBuiltinO, invokeBlockO, Methods.find?]
+  simp [invokeO, h1, h2, h3, sliceYName_ne, builtinEnumTarget_arrSliceY, invokeBuiltinO, invokeBlockO, Methods.find?]
   simp [enumMethod, withHomeO, catchRetO, enumChunkFwdE, Expr.hasProcRet, Expr.hasProcRetList]
-  simp [denote, rubym, selfVal, evalSelf, liftE, List.lookup, Env.lookup, selfKey, denoteArgs_cons, denoteArgs_nil,
+  simp [denote, rubym, selfVal, evalSelf, liftE, List.lookup, selfKey, denoteArgs_cons, denoteArgs_nil,
     dispatch_array, arraySendO, hw, arrIndex, blockMarker, normIndex]
   have hf : enumFallback "Array" (slicePName inv) true = true := by cases inv <;> decide
   rw [sendBlock_array_enum _ _ hf]
@@ -870,12 +863,12 @@ theorem arr_slice_enumr (inv : Bool) {ms : Methods} {k b p : Nat} {c : Ctx} {st 
     simp [dispatch, dispatchO]
     rw [table_succ]
     simp only [methodKey, String.reduceAppend] at ht h1 h2 h3
-    simp [invokeO, methodKey, h1, h2, h3, procCallName, ht, invokeBuiltinO, invokeDefO, enumMethod, enumChunkEnumrE]
-    simp only [Expr.hasProcRet, Expr.hasProcRetList, Bool.or_false, Bool.false_or, withHomeO_false]
-    simp [denote, rubym, blockGivenM, blockMarker, selfVal, evalSelf, liftE, List.lookup, selfKey, denoteArgs_cons,
+    simp [invokeO, invokeDefO, methodKey, h1, h2, h3, procCallName, ht, invokeBuiltinO, invokeDefO, enumMethod, enumChunkEnumrE]
+    simp only [Expr.hasProcRet, Expr.hasProcRetList, Bool.or_false, withHomeO_false]
+    simp [denote, rubym, selfVal, evalSelf, liftE, List.lookup, selfKey, denoteArgs_cons,
       denoteArgs_nil, newObj, ctorName, methodKey, symLit, var, Env.lookup, cmpA, arrLit, allocO, bindO]
     simp only [table_succ]
-    simp [List.lookup, invokeO, h4, h5, h6, procCallName, builtinEnumTarget_enumrInit, invokeBuiltinO, invokeDefO, enumrInitM]
+    simp [invokeO, invokeDefO, h4, h5, h6, procCallName, builtinEnumTarget_enumrInit, invokeBuiltinO, invokeDefO, enumrInitM]
     have hpr2 : ((Expr.assign ctorKey ((Expr.var ctorKey).send "%alloc" [])).seq
                       ((Expr.ivarSet enumrRecv (Expr.var cmpA)).seq
                         ((Expr.ivarSet enumrMeth (Expr.var cmpB)).seq

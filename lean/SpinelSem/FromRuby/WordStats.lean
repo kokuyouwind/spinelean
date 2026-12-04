@@ -46,18 +46,14 @@ namespace SpinelSem.FromRuby.WordStats.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
+set_option linter.unusedVariables false in
 /-- `class WordList` の `def initialize(words)` を翻訳した Lean のコード。 -/
 def WordList.«initialize» (call : Callee) : RubyM Value := do
   ivarSet "@words" (← var "words")
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem WordList.«initialize_eq» (call : Callee) : denote call WordStats.WordList.«initialize».body = WordList.«initialize» call := by
-  simp only [WordStats.WordList.«initialize», WordList.«initialize», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [WordStats.WordList.«initialize», WordList.«initialize», denote_unfold] <;> rfl
 
 /-- `class WordList` の `def each()` を翻訳した Lean のコード。 -/
 def WordList.«each» (call : Callee) : RubyM Value := do
@@ -68,7 +64,6 @@ def WordList.«each» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem WordList.«each_eq» (call : Callee) : denote call WordStats.WordList.«each».body = WordList.«each» call := by
-  simp only [WordStats.WordList.«each», WordList.«each», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [WordStats.WordList.«each», WordList.«each», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.WordStats.Code

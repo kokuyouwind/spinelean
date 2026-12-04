@@ -29,7 +29,6 @@ theorem program_output (m : IntMode) :
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
-set_option linter.unusedSimpArgs false
 open SpinelSem SpinelSem.FromRuby
 
 /-!
@@ -105,7 +104,7 @@ theorem spread_call (ms : Methods) (hms : ms.find? "spread" = some FoldStats.«s
     simp [dispatch_array, arr_size_run rfl ha', lit_run hc0, rubym, spreadSpec, ints]
   | cons n ns =>
     have hl : S.env.lookup "xs" = .ref "Array" b := rfl
-    simp only [hl, dispatch_array, arr_size_run rfl ha', lit_run hc0, bindO_ok]
+    simp only [dispatch_array, arr_size_run rfl ha', lit_run hc0, bindO_ok]
     have hne : ((ints (n :: ns)).length : Int) ≠ 0 := by simp [ints]; omega
     simp only [rubym, hne, decide_false, Bool.false_eq_true, ite_false]
     simp only [hl, dispatch_array, arr_max_run ha', arr_min_run ha', intsMax, intsMin, bindO_ok, binop_int,
@@ -124,7 +123,7 @@ theorem median_call (ms : Methods) (hms : ms.find? "median" = some FoldStats.«m
   have ha' : arrGet S.heap b = some (ints xs) := ha
   have hc2 : Fits c.mode 2 := fits_of_le (by decide) (by decide)
   let S1 : St := { S with heap := st.heap ++ [.arr (ints (intSort xs))], env := Env.set S.env "s" (.ref "Array" st.heap.length) }
-  have hs1 : arrGet S1.heap st.heap.length = some (ints (intSort xs)) := by simp [S1, S, arrGet]
+  have hs1 : arrGet S1.heap st.heap.length = some (ints (intSort xs)) := by simp [S1, arrGet]
   have hlen' : (ints (intSort xs)).length = xs.length := by simp [ints]
   have hbody : denote (table ms k) FoldStats.«median».body c { st with env := FoldStats.«median».params.zip [.ref "Array" b] } =
       (.ok (arrIndex (ints (intSort xs)) ((xs.length / 2 : Nat) : Int)), S1) := by
@@ -134,7 +133,7 @@ theorem median_call (ms : Methods) (hms : ms.find? "median" = some FoldStats.«m
       Env.lookup_cons, ite_true, bindO_ok]
     rw [show ({ st with env := [("xs", Value.ref "Array" b)] } : St) = S from rfl, dispatch_array, arr_sort_run ha']
     rw [bindO_ok]
-    simp only [assign_run, RubyM.bind_run, var_run]
+    simp only [assign_run]
     rw [show ({ ({ S with heap := S.heap ++ [HeapObj.arr (ints (intSort xs))] } : St) with
         env := Env.set S.env "s" (.ref "Array" S.heap.length) } : St) = S1 from rfl]
     have hl : S1.env.lookup "s" = .ref "Array" st.heap.length := by simp [S1, S, Env.set, Env.lookup]

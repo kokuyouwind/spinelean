@@ -82,19 +82,16 @@ namespace SpinelSem.FromRuby.OpenClass.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
+set_option linter.unusedVariables false in
 /-- `class Integer` の `def double()` を翻訳した Lean のコード。 -/
 def Integer.«double» (call : Callee) : RubyM Value := do
   binop .mul (← selfVal) (← lit 2)
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem Integer.«double_eq» (call : Callee) : denote call OpenClass.Integer.«double».body = Integer.«double» call := by
-  simp only [OpenClass.Integer.«double», Integer.«double», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [OpenClass.Integer.«double», Integer.«double», denote_unfold] <;> rfl
 
+set_option linter.unusedVariables false in
 /-- `class Integer` の `def clamp_to(lo, hi)` を翻訳した Lean のコード。 -/
 def Integer.«clamp_to» (call : Callee) : RubyM Value := do
   if (← binop .lt (← selfVal) (← var "lo")).truthy then
@@ -107,8 +104,7 @@ def Integer.«clamp_to» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem Integer.«clamp_to_eq» (call : Callee) : denote call OpenClass.Integer.«clamp_to».body = Integer.«clamp_to» call := by
-  simp only [OpenClass.Integer.«clamp_to», Integer.«clamp_to», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [OpenClass.Integer.«clamp_to», Integer.«clamp_to», denote_unfold] <;> rfl
 
 /-- `class Integer` の `def digit_sum()` を翻訳した Lean のコード。 -/
 def Integer.«digit_sum» (call : Callee) : RubyM Value := do
@@ -122,17 +118,16 @@ def Integer.«digit_sum» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem Integer.«digit_sum_eq» (call : Callee) : denote call OpenClass.Integer.«digit_sum».body = Integer.«digit_sum» call := by
-  simp only [OpenClass.Integer.«digit_sum», Integer.«digit_sum», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [OpenClass.Integer.«digit_sum», Integer.«digit_sum», denote_unfold] <;> rfl
 
+set_option linter.unusedVariables false in
 /-- `class Float` の `def half()` を翻訳した Lean のコード。 -/
 def Float.«half» (call : Callee) : RubyM Value := do
   binop .div (← selfVal) (← lit 2)
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem Float.«half_eq» (call : Callee) : denote call OpenClass.Float.«half».body = Float.«half» call := by
-  simp only [OpenClass.Float.«half», Float.«half», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [OpenClass.Float.«half», Float.«half», denote_unfold] <;> rfl
 
 /-- `class String` の `def shout()` を翻訳した Lean のコード。 -/
 def String.«shout» (call : Callee) : RubyM Value := do
@@ -140,16 +135,15 @@ def String.«shout» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem String.«shout_eq» (call : Callee) : denote call OpenClass.String.«shout».body = String.«shout» call := by
-  simp only [OpenClass.String.«shout», String.«shout», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [OpenClass.String.«shout», String.«shout», denote_unfold] <;> rfl
 
+set_option linter.unusedVariables false in
 /-- `class String` の `def twice()` を翻訳した Lean のコード。 -/
 def String.«twice» (call : Callee) : RubyM Value := do
   binop .add (← selfVal) (← selfVal)
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem String.«twice_eq» (call : Callee) : denote call OpenClass.String.«twice».body = String.«twice» call := by
-  simp only [OpenClass.String.«twice», String.«twice», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [OpenClass.String.«twice», String.«twice», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.OpenClass.Code

@@ -15,7 +15,6 @@ Enumerable の本体（`builtinEnumTable` の `Array#all?` など）が動かす
 
 namespace SpinelSem
 
-set_option linter.unusedSimpArgs false
 
 theorem all_of_find_not_none {xs : List α} {p : α → Bool} (h : xs.find? (fun x => !p x) = none) : xs.all p = true := by
   rw [List.all_eq_true]; intro x hx; have := List.find?_eq_none.1 h x hx; simpa using this
@@ -67,14 +66,14 @@ theorem enum_all_call {ms : Methods} {k : Nat} {C : String} {fs : List (String �
     table ms (k + 2) (blockName (methodKey C "all?")) [.obj C fs] c st =
       (.ok (.bool (xs.all (fun x => (q x).truthy))), st) := by
   rw [table_succ]
-  simp only [invokeO, invokeDefO, hn, ht, invokeBlockO, hf]
+  simp only [invokeO, hn, ht, invokeBlockO, hf]
   simp [enumAllM, enumPredM, enumCondE, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
-    defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU, enumNeedBlockE]
+    defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU]
   generalize hB : Expr.seq _ _ = B
   have key : ∃ S, denote (table ms (k+1)) B c { env := [(blockMarker, Value.bool true), (selfKey, Value.obj C fs)], out := st.out, heap := st.heap, frames := st.frames } = (.ok (.bool (xs.all (fun x => (q x).truthy))), S) ∧ S.out = st.out ∧ S.heap = st.heap ∧ S.frames = st.frames := by
     subst hB
     simp [rubym, denote, selfVal, evalSelf, liftE, Env.set, List.lookup, Env.lookup, selfKey, cmpA, enumR, enumU, denoteArgs_nil,
-      blockGivenM_run, blockMarker]
+      blockMarker]
     rw [sendBlock_obj _ _ _ (by decide)]
     generalize hY : yieldBlkO _ _ _ = Y
     let p : Value → Bool := fun x => (q x).truthy
@@ -147,14 +146,14 @@ theorem enum_none_call {ms : Methods} {k : Nat} {C : String} {fs : List (String 
     table ms (k + 2) (blockName (methodKey C "none?")) [.obj C fs] c st =
       (.ok (.bool (!xs.any (fun x => (q x).truthy))), st) := by
   rw [table_succ]
-  simp only [invokeO, invokeDefO, hn, ht, invokeBlockO, hf]
+  simp only [invokeO, hn, ht, invokeBlockO, hf]
   simp [enumNoneM, enumPredM, enumCondE, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
-    defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU, enumNeedBlockE]
+    defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU]
   generalize hB : Expr.seq _ _ = B
   have key : ∃ S, denote (table ms (k+1)) B c { env := [(blockMarker, Value.bool true), (selfKey, Value.obj C fs)], out := st.out, heap := st.heap, frames := st.frames } = (.ok (.bool (!xs.any (fun x => (q x).truthy))), S) ∧ S.out = st.out ∧ S.heap = st.heap ∧ S.frames = st.frames := by
     subst hB
     simp [rubym, denote, selfVal, evalSelf, liftE, Env.set, List.lookup, Env.lookup, selfKey, cmpA, enumR, enumU, denoteArgs_nil,
-      blockGivenM_run, blockMarker]
+      blockMarker]
     rw [sendBlock_obj _ _ _ (by decide)]
     generalize hY : yieldBlkO _ _ _ = Y
     let p : Value → Bool := fun x => (q x).truthy
@@ -231,14 +230,14 @@ theorem arr_all_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx} {st 
   obtain ⟨h1, h2, h3⟩ := hms
   rw [table_succ]
   simp only [blockName, methodKey, Methods.find?] at h1 h2 h3 ⊢
-  simp [invokeO, invokeDefO, h1, h2, h3, procCallName, builtinEnumTarget_arrAll, invokeBuiltinO, invokeBlockO, Methods.find?]
+  simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_arrAll, invokeBuiltinO, invokeBlockO, Methods.find?]
   simp [enumAllM, enumPredM, enumCondE, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
-    defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU, enumNeedBlockE]
+    defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU]
   generalize hB : Expr.seq _ _ = B
   have key : ∃ S, denote (table ms (k+1)) B c { env := [(blockMarker, Value.bool true), (selfKey, Value.ref "Array" b)], out := st.out, heap := st.heap, frames := st.frames } = (.ok (.bool (xs.all (fun x => (q x).truthy))), S) ∧ S.out = st.out ∧ S.heap = st.heap ∧ S.frames = st.frames := by
     subst hB
     simp [rubym, denote, selfVal, evalSelf, liftE, Env.set, List.lookup, Env.lookup, selfKey, cmpA, enumR, enumU, denoteArgs_nil,
-      blockGivenM_run, blockMarker]
+      blockMarker]
     rw [sendBlock_array]
     generalize hBK : blockM [enumX] [enumX, enumY, cmpVar] _ = BK
     let p : Value → Bool := fun x => (q x).truthy
@@ -315,14 +314,14 @@ theorem arr_none_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx} {st
   obtain ⟨h1, h2, h3⟩ := hms
   rw [table_succ]
   simp only [blockName, methodKey, Methods.find?] at h1 h2 h3 ⊢
-  simp [invokeO, invokeDefO, h1, h2, h3, procCallName, builtinEnumTarget_arrNone, invokeBuiltinO, invokeBlockO, Methods.find?]
+  simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_arrNone, invokeBuiltinO, invokeBlockO, Methods.find?]
   simp [enumNoneM, enumPredM, enumCondE, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
-    defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU, enumNeedBlockE]
+    defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU]
   generalize hB : Expr.seq _ _ = B
   have key : ∃ S, denote (table ms (k+1)) B c { env := [(blockMarker, Value.bool true), (selfKey, Value.ref "Array" b)], out := st.out, heap := st.heap, frames := st.frames } = (.ok (.bool (!xs.any (fun x => (q x).truthy))), S) ∧ S.out = st.out ∧ S.heap = st.heap ∧ S.frames = st.frames := by
     subst hB
     simp [rubym, denote, selfVal, evalSelf, liftE, Env.set, List.lookup, Env.lookup, selfKey, cmpA, enumR, enumU, denoteArgs_nil,
-      blockGivenM_run, blockMarker]
+      blockMarker]
     rw [sendBlock_array]
     generalize hBK : blockM [enumX] [enumX, enumY, cmpVar] _ = BK
     let p : Value → Bool := fun x => (q x).truthy
@@ -405,7 +404,7 @@ theorem arr_find_index_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ct
   have hf1 : Fits c.mode 1 := fits_of_or (.inr ⟨by decide, by decide⟩)
   rw [table_succ]
   simp only [blockName, methodKey, Methods.find?] at h1 h2 h3 ⊢
-  simp [invokeO, invokeDefO, h1, h2, h3, procCallName, builtinEnumTarget_arrFindIndex, invokeBuiltinO, invokeBlockO, Methods.find?]
+  simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_arrFindIndex, invokeBuiltinO, invokeBlockO, Methods.find?]
   simp [enumFindIndexM, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
     defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU, enumNeedBlockE]
   generalize hB : Expr.seq _ _ = B
@@ -433,14 +432,14 @@ theorem arr_find_index_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ct
       have hxi : xs[i] ∈ xs := List.getElem_mem hi
       have hfi : Fits c.mode ((i : Int) + 1) := by have := hfits (i + 1) (by omega); simpa using this
       have hq' : ∀ e, ub [xs[i]] { s with env := e } = (.ok (q xs[i]), { s with env := e }) := fun e => hq _ hxi _ hsf hsh
-      simp [Block.run, blockM, blockO, bindParams, rubym, enumX, enumY, cmpVar, enumR, enumI, denoteArgs_cons, denoteArgs_nil, denote,
-        Env.lookup_set_self, yieldM, yieldO, hm1, hc, hq', var, env_lookup_eq, lookup_set_self, hI1, binop, binopO, lit_run hf1, evalBinOp_add hfi]
+      simp [Block.run, blockM, blockO, bindParams, rubym, enumX, enumY, cmpVar, denoteArgs_cons, denoteArgs_nil, denote,
+        yieldM, yieldO, hm1, hc, hq', var, env_lookup_eq, lookup_set_self, hI1, binop, binopO, lit_run hf1, evalBinOp_add hfi]
       by_cases hp : (q xs[i]).truthy = true
       · right
         simp only [hp, ite_true, breakM, RubyM.throw]
         simp [handleO, excO]
         refine ⟨_, _, ⟨rfl, rfl⟩, rfl, hsh, hso, hsf, ?_⟩
-        simp only [findIdx?_of_take_none hi hnf hp, idxVal, Option.map_some, Option.getD_some, restoreVars, hx, hy, hc']
+        simp only [findIdx?_of_take_none hi hnf hp, idxVal, restoreVars, hx, hy, hc']
         simp only [lookup_filter_ite, lookup_set_ite]; simp
       · left
         have hp' : (q xs[i]).truthy = false := by simpa using hp
@@ -448,7 +447,7 @@ theorem arr_find_index_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ct
         simp [handleO, excO]
         refine ⟨_, _, ⟨rfl, rfl⟩, hsh, hso, hsf, ?_, ?_, ?_, ?_, ?_, ?_, find?_take_succ_none hi hnf hp'⟩ <;>
           simp only [restoreVars, hx, hy, hc'] <;>
-          simp only [lookup_filter_ite, lookup_set_ite] <;> simp [hr, hm, blockMarker] <;> simp [blockMarker] at hm <;> exact hm
+          simp only [lookup_filter_ite, lookup_set_ite] <;> simp [hr, blockMarker] <;> simp [blockMarker] at hm <;> exact hm
     let E0 : Env := [("%r", Value.nil), ("%i", Value.int 0), ("%a", Value.nil), ("%u", Value.bool true),
       ("%block", Value.bool true), ("self", Value.ref "Array" b)]
     have h0 : I 0 { env := E0, out := st.out, heap := st.heap, frames := st.frames } :=
@@ -485,16 +484,16 @@ theorem range_all_call {ms : Methods} {k : Nat} {lo up : Int} {x : Bool} {c : Ct
   obtain ⟨h1, h2, h3⟩ := hms
   rw [table_succ]
   simp only [blockName, methodKey, Methods.find?] at h1 h2 h3 ⊢
-  simp [invokeO, invokeDefO, h1, h2, h3, procCallName, builtinEnumTarget_rangeAll, invokeBuiltinO, invokeBlockO, Methods.find?]
+  simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_rangeAll, invokeBuiltinO, invokeBlockO, Methods.find?]
   simp [enumAllM, enumPredM, enumCondE, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
-    defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU, enumNeedBlockE]
+    defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU]
   generalize hB : Expr.seq _ _ = B
   generalize hxs : rangeVals lo up x = xs at hq ⊢
   have hlen : xs.length < c.fuel := by rw [← hxs]; simpa using hfuel
   have key : ∃ S, denote (table ms (k+1)) B c { env := [(blockMarker, Value.bool true), (selfKey, Value.range lo up x)], out := st.out, heap := st.heap, frames := st.frames } = (.ok (.bool ((rangeVals lo up x).all (fun v => (q v).truthy))), S) ∧ S.out = st.out ∧ S.heap = st.heap ∧ S.frames = st.frames := by
     subst hB
     simp [rubym, denote, selfVal, evalSelf, liftE, Env.set, List.lookup, Env.lookup, selfKey, cmpA, enumR, enumU, denoteArgs_nil,
-      blockGivenM_run, blockMarker]
+      blockMarker]
     rw [sendBlock_range]
     generalize hBK : blockM [enumX] [enumX, enumY, cmpVar] _ = BK
     let p : Value → Bool := fun x => (q x).truthy
@@ -571,16 +570,16 @@ theorem range_none_call {ms : Methods} {k : Nat} {lo up : Int} {x : Bool} {c : C
   obtain ⟨h1, h2, h3⟩ := hms
   rw [table_succ]
   simp only [blockName, methodKey, Methods.find?] at h1 h2 h3 ⊢
-  simp [invokeO, invokeDefO, h1, h2, h3, procCallName, builtinEnumTarget_rangeNone, invokeBuiltinO, invokeBlockO, Methods.find?]
+  simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_rangeNone, invokeBuiltinO, invokeBlockO, Methods.find?]
   simp [enumNoneM, enumPredM, enumCondE, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
-    defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU, enumNeedBlockE]
+    defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU]
   generalize hB : Expr.seq _ _ = B
   generalize hxs : rangeVals lo up x = xs at hq ⊢
   have hlen : xs.length < c.fuel := by rw [← hxs]; simpa using hfuel
   have key : ∃ S, denote (table ms (k+1)) B c { env := [(blockMarker, Value.bool true), (selfKey, Value.range lo up x)], out := st.out, heap := st.heap, frames := st.frames } = (.ok (.bool (!(rangeVals lo up x).any (fun v => (q v).truthy))), S) ∧ S.out = st.out ∧ S.heap = st.heap ∧ S.frames = st.frames := by
     subst hB
     simp [rubym, denote, selfVal, evalSelf, liftE, Env.set, List.lookup, Env.lookup, selfKey, cmpA, enumR, enumU, denoteArgs_nil,
-      blockGivenM_run, blockMarker]
+      blockMarker]
     rw [sendBlock_range]
     generalize hBK : blockM [enumX] [enumX, enumY, cmpVar] _ = BK
     let p : Value → Bool := fun x => (q x).truthy
@@ -661,7 +660,7 @@ theorem range_find_index_call {ms : Methods} {k : Nat} {lo up : Int} {x : Bool} 
   have hf1 : Fits c.mode 1 := fits_of_or (.inr ⟨by decide, by decide⟩)
   rw [table_succ]
   simp only [blockName, methodKey, Methods.find?] at h1 h2 h3 ⊢
-  simp [invokeO, invokeDefO, h1, h2, h3, procCallName, builtinEnumTarget_rangeFindIndex, invokeBuiltinO, invokeBlockO, Methods.find?]
+  simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_rangeFindIndex, invokeBuiltinO, invokeBlockO, Methods.find?]
   simp [enumFindIndexM, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
     defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU, enumNeedBlockE]
   generalize hB : Expr.seq _ _ = B
@@ -691,14 +690,14 @@ theorem range_find_index_call {ms : Methods} {k : Nat} {lo up : Int} {x : Bool} 
       have hxi : xs[i] ∈ xs := List.getElem_mem hi
       have hfi : Fits c.mode ((i : Int) + 1) := by have := hfits (i + 1) (by omega); simpa using this
       have hq' : ∀ e, ub [xs[i]] { s with env := e } = (.ok (q xs[i]), { s with env := e }) := fun e => hq _ hxi _ hsf hsh
-      simp [Block.run, blockM, blockO, bindParams, rubym, enumX, enumY, cmpVar, enumR, enumI, denoteArgs_cons, denoteArgs_nil, denote,
-        Env.lookup_set_self, yieldM, yieldO, hm1, hc, hq', var, env_lookup_eq, lookup_set_self, hI1, binop, binopO, lit_run hf1, evalBinOp_add hfi]
+      simp [Block.run, blockM, blockO, bindParams, rubym, enumX, enumY, cmpVar, denoteArgs_cons, denoteArgs_nil, denote,
+        yieldM, yieldO, hm1, hc, hq', var, env_lookup_eq, lookup_set_self, hI1, binop, binopO, lit_run hf1, evalBinOp_add hfi]
       by_cases hp : (q xs[i]).truthy = true
       · right
         simp only [hp, ite_true, breakM, RubyM.throw]
         simp [handleO, excO]
         refine ⟨_, _, ⟨rfl, rfl⟩, rfl, hsh, hso, hsf, ?_⟩
-        simp only [findIdx?_of_take_none hi hnf hp, idxVal, Option.map_some, Option.getD_some, restoreVars, hx, hy, hc']
+        simp only [findIdx?_of_take_none hi hnf hp, idxVal, restoreVars, hx, hy, hc']
         simp only [lookup_filter_ite, lookup_set_ite]; simp
       · left
         have hp' : (q xs[i]).truthy = false := by simpa using hp
@@ -706,7 +705,7 @@ theorem range_find_index_call {ms : Methods} {k : Nat} {lo up : Int} {x : Bool} 
         simp [handleO, excO]
         refine ⟨_, _, ⟨rfl, rfl⟩, hsh, hso, hsf, ?_, ?_, ?_, ?_, ?_, ?_, find?_take_succ_none hi hnf hp'⟩ <;>
           simp only [restoreVars, hx, hy, hc'] <;>
-          simp only [lookup_filter_ite, lookup_set_ite] <;> simp [hr, hm, blockMarker] <;> simp [blockMarker] at hm <;> exact hm
+          simp only [lookup_filter_ite, lookup_set_ite] <;> simp [hr, blockMarker] <;> simp [blockMarker] at hm <;> exact hm
     let E0 : Env := [("%r", Value.nil), ("%i", Value.int 0), ("%a", Value.nil), ("%u", Value.bool true),
       ("%block", Value.bool true), ("self", Value.range lo up x)]
     have h0 : I 0 { env := E0, out := st.out, heap := st.heap, frames := st.frames } :=
@@ -747,9 +746,9 @@ theorem hash_all_call {ms : Methods} {k a : Nat} {es : List (Value × Value)} {d
   have hlt : a < st.heap.length := (List.getElem?_eq_some_iff.1 hA).1
   rw [table_succ]
   simp only [blockName, methodKey, Methods.find?] at h1 h2 h3 ⊢
-  simp [invokeO, invokeDefO, h1, h2, h3, procCallName, builtinEnumTarget_hashAll, invokeBuiltinO, invokeBlockO, Methods.find?]
+  simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_hashAll, invokeBuiltinO, invokeBlockO, Methods.find?]
   simp [enumAllM, enumPredM, enumCondE, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE,
-    enumEachE, defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU, enumNeedBlockE, Expr.assocEach]
+    enumEachE, defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU, Expr.assocEach]
   generalize hB : Expr.seq _ _ = B
   let p : Value × Value → Bool := fun kv => (q kv.1 kv.2).truthy
   let H1 : Heap := st.heap.set a (.hash es d (n + 1))
@@ -757,7 +756,7 @@ theorem hash_all_call {ms : Methods} {k a : Nat} {es : List (Value × Value)} {d
   have key : ∃ ys S, denote (table ms (k+1)) B c { env := [(blockMarker, Value.bool true), (selfKey, Value.ref "Hash" a)], out := st.out, heap := st.heap, frames := st.frames } = (.ok (.bool (es.all p)), S) ∧ S.out = st.out ∧ S.heap = st.heap ++ ys ∧ S.frames = st.frames := by
     subst hB
     simp [rubym, denote, selfVal, evalSelf, liftE, Env.set, List.lookup, Env.lookup, selfKey, cmpA, enumR, enumU, denoteArgs_nil,
-      blockGivenM_run, blockMarker]
+      blockMarker]
     rw [sendBlock_hash]
     generalize hBK : blockM [enumX] [enumX, enumY, cmpVar] _ = BK
     let E0 : Env := [("%r", Value.bool true), ("%a", Value.nil), ("%u", Value.bool true), ("%block", Value.bool true),
@@ -850,9 +849,9 @@ theorem hash_none_call {ms : Methods} {k a : Nat} {es : List (Value × Value)} {
   have hlt : a < st.heap.length := (List.getElem?_eq_some_iff.1 hA).1
   rw [table_succ]
   simp only [blockName, methodKey, Methods.find?] at h1 h2 h3 ⊢
-  simp [invokeO, invokeDefO, h1, h2, h3, procCallName, builtinEnumTarget_hashNone, invokeBuiltinO, invokeBlockO, Methods.find?]
+  simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_hashNone, invokeBuiltinO, invokeBlockO, Methods.find?]
   simp [enumNoneM, enumPredM, enumCondE, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE,
-    enumEachE, defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU, enumNeedBlockE, Expr.assocEach]
+    enumEachE, defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU, Expr.assocEach]
   generalize hB : Expr.seq _ _ = B
   let p : Value × Value → Bool := fun kv => (q kv.1 kv.2).truthy
   let H1 : Heap := st.heap.set a (.hash es d (n + 1))
@@ -860,7 +859,7 @@ theorem hash_none_call {ms : Methods} {k a : Nat} {es : List (Value × Value)} {
   have key : ∃ ys S, denote (table ms (k+1)) B c { env := [(blockMarker, Value.bool true), (selfKey, Value.ref "Hash" a)], out := st.out, heap := st.heap, frames := st.frames } = (.ok (.bool (!es.any p)), S) ∧ S.out = st.out ∧ S.heap = st.heap ++ ys ∧ S.frames = st.frames := by
     subst hB
     simp [rubym, denote, selfVal, evalSelf, liftE, Env.set, List.lookup, Env.lookup, selfKey, cmpA, enumR, enumU, denoteArgs_nil,
-      blockGivenM_run, blockMarker]
+      blockMarker]
     rw [sendBlock_hash]
     generalize hBK : blockM [enumX] [enumX, enumY, cmpVar] _ = BK
     let E0 : Env := [("%r", Value.bool true), ("%a", Value.nil), ("%u", Value.bool true), ("%block", Value.bool true),
@@ -957,7 +956,7 @@ theorem hash_find_index_call {ms : Methods} {k a : Nat} {es : List (Value × Val
   have hlt : a < st.heap.length := (List.getElem?_eq_some_iff.1 hA).1
   rw [table_succ]
   simp only [blockName, methodKey, Methods.find?] at h1 h2 h3 ⊢
-  simp [invokeO, invokeDefO, h1, h2, h3, procCallName, builtinEnumTarget_hashFindIndex, invokeBuiltinO, invokeBlockO, Methods.find?]
+  simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_hashFindIndex, invokeBuiltinO, invokeBlockO, Methods.find?]
   simp [enumFindIndexM, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE,
     enumEachE, defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU, enumNeedBlockE, Expr.assocEach]
   generalize hB : Expr.seq _ _ = B
@@ -994,14 +993,14 @@ theorem hash_find_index_call {ms : Methods} {k a : Nat} {es : List (Value × Val
           (.ok (q es[i].1 es[i].2), { s with heap := s.heap ++ [.arr [es[i].1, es[i].2]], env := e }) :=
         fun e => hq _ hxi _ _ hsf (arrGet_append_self _ _)
       simp [Block.run, blockM, blockO, bindParams, rubym, enumX, enumY, cmpVar, denoteArgs_cons, denoteArgs_nil, denote,
-        enumR, enumI, Env.lookup_set_self, yieldM, yieldO, hm1, hc, hq', var, env_lookup_eq, lookup_set_self, hI1, binop, binopO,
+        yieldM, yieldO, hm1, hc, hq', var, env_lookup_eq, lookup_set_self, hI1, binop, binopO,
         lit_run hf1, evalBinOp_add hfi]
       by_cases hp : (q es[i].1 es[i].2).truthy = true
       · right
         simp only [hp, ite_true, breakM, RubyM.throw]
         simp [handleO, excO]
         refine ⟨_, _, ⟨rfl, rfl⟩, rfl, ⟨ys ++ [.arr [es[i].1, es[i].2]], by simp [hsh]⟩, hso, hsf, ?_⟩
-        simp only [findIdx?_of_take_none (p := p) hi hnf hp, idxVal, Option.map_some, Option.getD_some, restoreVars, hx, hy, hc']
+        simp only [findIdx?_of_take_none (p := p) hi hnf hp, idxVal, restoreVars, hx, hy, hc']
         simp only [lookup_filter_ite, lookup_set_ite]; simp
       · left
         have hp' : (q es[i].1 es[i].2).truthy = false := by simpa using hp
@@ -1010,7 +1009,7 @@ theorem hash_find_index_call {ms : Methods} {k a : Nat} {es : List (Value × Val
         refine ⟨_, _, ⟨rfl, rfl⟩, ⟨ys ++ [.arr [es[i].1, es[i].2]], by simp [hsh]⟩, hso, hsf, ?_, ?_, ?_, ?_, ?_, ?_,
           find?_take_succ_none (p := p) hi hnf hp'⟩ <;>
           simp only [restoreVars, hx, hy, hc'] <;>
-          simp only [lookup_filter_ite, lookup_set_ite] <;> simp [hr, hm, blockMarker] <;> simp [blockMarker] at hm <;> exact hm
+          simp only [lookup_filter_ite, lookup_set_ite] <;> simp [hr, blockMarker] <;> simp [blockMarker] at hm <;> exact hm
     have hS0 : hashIterSet (· + 1) a { env := E0, out := st.out, heap := st.heap, frames := st.frames } =
         { env := E0, out := st.out, heap := H1, frames := st.frames } := by
       rw [hashIterSet_heap (st := { env := E0, out := st.out, heap := st.heap, frames := st.frames }) hA]

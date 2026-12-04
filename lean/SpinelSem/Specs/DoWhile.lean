@@ -30,7 +30,6 @@ theorem program_output (m : IntMode) :
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
-set_option linter.unusedSimpArgs false
 open SpinelSem SpinelSem.FromRuby
 open SpinelSem.Specs.Grades (digitsSpec digitsSpec_lt10 digitsSpec_ge10 digitsSpec_le digitsSpec_pos)
 
@@ -184,7 +183,7 @@ decreasing_by omega
 
 theorem popSpec_step (n : Nat) : popSpec n = n % 2 + popSpec (n / 2) := by
   rcases Nat.eq_zero_or_pos n with h | h
-  · subst h; rw [popSpec]; simp [popSpec]
+  · subst h; rw [popSpec]; simp
   · rw [popSpec]; simp [show n ≠ 0 by omega]
 
 theorem popSpec_le (n : Nat) : popSpec n ≤ n := by

@@ -29,7 +29,6 @@ theorem program_output (m : IntMode) :
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
-set_option linter.unusedSimpArgs false
 
 /-!
 ### 段階54: Integer・String の Enumerator の `next`
@@ -88,7 +87,7 @@ theorem char_count_call (k : Nat) (s : String) (c : Ctx) (st : St)
       have h1 : Fits c.mode 1 := by have := hfits 1 (by simp; omega); simpa using this
       refine ⟨.int ((n : Int) + 1), { s1 with env := s1.env.set "n" (.int ((n : Int) + 1)) }, ?_, ?_, ?_⟩
       · simp only [BODY, RubyM.bind_run, var_run, bindO_ok, hse, hnext']
-        simp [binop, binopO, evalBinOp_add hadd, assign_run, liftE, var_run, he1, hst, lit_run h1]
+        simp [binop, binopO, evalBinOp_add hadd, assign_run, liftE, he1, hst, lit_run h1]
       · simp [hf1, hsf]
       · refine ⟨by omega, by simp [ho1, hso], ?_, ?_, by simpa using hE1⟩
         · simp [restoreVars, Env.lookup_set_of_ne _ _ (show "e" ≠ "n" by decide), he1, hse]
@@ -124,7 +123,7 @@ theorem char_count_call (k : Nat) (s : String) (c : Ctx) (st : St)
     have hx1 : Env.lookup [("s", Value.str s)] "s" = Value.str s := rfl
     simp only [EnumPrimNext.Code.«char_count», RubyM.bind_run, var_run, bindO_ok, assign_run]
     rw [hz, hx1, heach']
-    simp only [bindO_ok, lit_run hz0, assign_run]
+    simp only [bindO_ok, lit_run hz0]
     have hloop' : callBlockM T "%loop" [] (blockM [] [] BODY) c S2 = (.ok .nil, sF) := hloop
     rw [hloop']
     simp [hQn]
@@ -220,7 +219,7 @@ theorem down_sum_call (k : Nat) (hi lo : Int) (c : Ctx) (st : St)
     simp only [EnumPrimNext.Code.«down_sum», RubyM.bind_run, var_run, bindO_ok, assign_run]
     rw [hz, hx1, hx2]
     rw [heach']
-    simp only [bindO_ok, lit_run hz0, assign_run]
+    simp only [bindO_ok, lit_run hz0]
     have hloop' : callBlockM T "%loop" [] (blockM [] [] BODY) c S2 = (.ok .nil, sF) := hloop
     rw [hloop']
     simp [hQt]

@@ -41,7 +41,6 @@ Enumerator の `%each_pack` には、`map`・`select`・`partition`・`take_whil
 
 namespace SpinelSem
 
-set_option linter.unusedSimpArgs false
 
 /-! ## 組の配列の `%chunk_y` を開く -/
 
@@ -66,9 +65,9 @@ theorem arr_chunk_y_unfold {ms : Methods} {k w b p : Nat} {c : Ctx} {Y : Blk} {s
   obtain ⟨h1, h2, h3⟩ := hms1
   rw [table_succ]
   simp only [blockName, methodKey, chunkYName, Methods.find?] at h1 h2 h3 ⊢
-  simp [invokeO, invokeDefO, h1, h2, h3, procCallName, builtinEnumTarget_arrChunkY, invokeBuiltinO, invokeBlockO, Methods.find?]
+  simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_arrChunkY, invokeBuiltinO, invokeBlockO, Methods.find?]
   simp [enumMethod, withHomeO, catchRetO, enumChunkFwdE, Expr.hasProcRet, Expr.hasProcRetList]
-  simp [denote, rubym, selfVal, evalSelf, liftE, List.lookup, Env.lookup, selfKey, denoteArgs_cons, denoteArgs_nil,
+  simp [denote, rubym, selfVal, evalSelf, liftE, List.lookup, selfKey, denoteArgs_cons, denoteArgs_nil,
     dispatch_array, arraySendO, hw, arrIndex, blockMarker, normIndex]
   rw [sendBlock_array_enum _ _ (by decide)]
   rfl
@@ -94,7 +93,7 @@ theorem enumr_fwd_pack_unfold {f : String} (hfm : FwdMeth f) {ms : Methods} {k a
   obtain ⟨h1, h2, h3⟩ := hms0
   rw [table_succ]
   simp only [blockName] at h1 h2 h3 ⊢
-  simp [invokeO, invokeDefO, h1, h2, h3, procCallName, builtinEnumTarget_pack]
+  simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_pack]
   simp [invokeBuiltinO, invokeBlockO, enumMethod, enumrEachE, Methods.find?]
   have hpr : (Expr.blockGiven.ite
                     ((Expr.ivar enumrMeth).caseWhen (List.map (fun k => [CasePat.sym k.fst]) enumrKinds)
@@ -106,21 +105,21 @@ theorem enumr_fwd_pack_unfold {f : String} (hfm : FwdMeth f) {ms : Methods} {k a
   rcases hfm with rfl | rfl | rfl
   · have hcs : caseSelect c.mode (Value.sym "%chunk_y") (enumrKinds.map (fun k => [CasePat.sym k.fst])) = .ok 19 := by
       cases c.mode <;> rfl
-    simp only [caseM, hcs, caseO, pickM_denoteList_append _ (enumrKinds.map (enumrCallE true)) _ 19 (by decide)]
+    simp only [hcs, caseO, pickM_denoteList_append _ (enumrKinds.map (enumrCallE true)) _ 19 (by decide)]
     simp [enumrKinds, enumrCallE, enumrValueKinds, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv,
       denoteArgs_nil, List.lookup]
     rw [sendBlock_array_enum _ _ (by decide)]
     rfl
   · have hcs : caseSelect c.mode (Value.sym "%chunk_while_y") (enumrKinds.map (fun k => [CasePat.sym k.fst])) = .ok 20 := by
       cases c.mode <;> rfl
-    simp only [caseM, hcs, caseO, pickM_denoteList_append _ (enumrKinds.map (enumrCallE true)) _ 20 (by decide)]
+    simp only [hcs, caseO, pickM_denoteList_append _ (enumrKinds.map (enumrCallE true)) _ 20 (by decide)]
     simp [enumrKinds, enumrCallE, enumrValueKinds, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv,
       denoteArgs_nil, List.lookup]
     rw [sendBlock_array_enum _ _ (by decide)]
     rfl
   · have hcs : caseSelect c.mode (Value.sym "%slice_when_y") (enumrKinds.map (fun k => [CasePat.sym k.fst])) = .ok 21 := by
       cases c.mode <;> rfl
-    simp only [caseM, hcs, caseO, pickM_denoteList_append _ (enumrKinds.map (enumrCallE true)) _ 21 (by decide)]
+    simp only [hcs, caseO, pickM_denoteList_append _ (enumrKinds.map (enumrCallE true)) _ 21 (by decide)]
     simp [enumrKinds, enumrCallE, enumrValueKinds, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv,
       denoteArgs_nil, List.lookup]
     rw [sendBlock_array_enum _ _ (by decide)]
@@ -137,7 +136,7 @@ theorem enumr_fwd_each_unfold {f : String} (hfm : FwdMeth f) {ms : Methods} {k a
   obtain ⟨h1, h2, h3⟩ := hms0
   rw [table_succ]
   simp only [blockName] at h1 h2 h3 ⊢
-  simp [invokeO, invokeDefO, h1, h2, h3, procCallName, builtinEnumTarget_enumrEach]
+  simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_enumrEach]
   simp [invokeBuiltinO, invokeBlockO, enumMethod, enumrEachE, Methods.find?]
   have hpr : (Expr.blockGiven.ite
                     ((Expr.ivar enumrMeth).caseWhen (List.map (fun k => [CasePat.sym k.fst]) enumrKinds)
@@ -149,21 +148,21 @@ theorem enumr_fwd_each_unfold {f : String} (hfm : FwdMeth f) {ms : Methods} {k a
   rcases hfm with rfl | rfl | rfl
   · have hcs : caseSelect c.mode (Value.sym "%chunk_y") (enumrKinds.map (fun k => [CasePat.sym k.fst])) = .ok 19 := by
       cases c.mode <;> rfl
-    simp only [caseM, hcs, caseO, pickM_denoteList_append _ (enumrKinds.map (enumrCallE false)) _ 19 (by decide)]
+    simp only [hcs, caseO, pickM_denoteList_append _ (enumrKinds.map (enumrCallE false)) _ 19 (by decide)]
     simp [enumrKinds, enumrCallE, enumrValueKinds, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv,
       denoteArgs_nil, List.lookup]
     rw [sendBlock_array_enum _ _ (by decide)]
     rfl
   · have hcs : caseSelect c.mode (Value.sym "%chunk_while_y") (enumrKinds.map (fun k => [CasePat.sym k.fst])) = .ok 20 := by
       cases c.mode <;> rfl
-    simp only [caseM, hcs, caseO, pickM_denoteList_append _ (enumrKinds.map (enumrCallE false)) _ 20 (by decide)]
+    simp only [hcs, caseO, pickM_denoteList_append _ (enumrKinds.map (enumrCallE false)) _ 20 (by decide)]
     simp [enumrKinds, enumrCallE, enumrValueKinds, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv,
       denoteArgs_nil, List.lookup]
     rw [sendBlock_array_enum _ _ (by decide)]
     rfl
   · have hcs : caseSelect c.mode (Value.sym "%slice_when_y") (enumrKinds.map (fun k => [CasePat.sym k.fst])) = .ok 21 := by
       cases c.mode <;> rfl
-    simp only [caseM, hcs, caseO, pickM_denoteList_append _ (enumrKinds.map (enumrCallE false)) _ 21 (by decide)]
+    simp only [hcs, caseO, pickM_denoteList_append _ (enumrKinds.map (enumrCallE false)) _ 21 (by decide)]
     simp [enumrKinds, enumrCallE, enumrValueKinds, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv,
       denoteArgs_nil, List.lookup]
     rw [sendBlock_array_enum _ _ (by decide)]
@@ -790,10 +789,10 @@ theorem arr_chunk_enumr {ms : Methods} {k b p : Nat} {c : Ctx} {st : St} (hms : 
   have hpr : (Expr.new "Enumerator" [Expr.arr [Expr.self, Expr.var cmpA], Expr.sym chunkYName, Expr.nil]).hasProcRet = false := by
     decide
   simp only [hpr, withHomeO_false]
-  simp [denote, rubym, blockGivenM, blockMarker, selfVal, evalSelf, liftE, List.lookup, selfKey, denoteArgs_cons,
+  simp [denote, rubym, selfVal, evalSelf, liftE, List.lookup, selfKey, denoteArgs_cons,
     denoteArgs_nil, newObj, ctorName, methodKey, symLit, var, Env.lookup, cmpA, arrLit, allocO, bindO]
   simp only [table_succ]
-  simp [List.lookup, invokeO, h4, h5, h6, procCallName, builtinEnumTarget_enumrInit, invokeBuiltinO, invokeDefO, enumrInitM]
+  simp [invokeO, h4, h5, h6, procCallName, builtinEnumTarget_enumrInit, invokeBuiltinO, invokeDefO, enumrInitM]
   have hpr2 : ((Expr.assign ctorKey ((Expr.var ctorKey).send "%alloc" [])).seq
                     ((Expr.ivarSet enumrRecv (Expr.var cmpA)).seq
                       ((Expr.ivarSet enumrMeth (Expr.var cmpB)).seq

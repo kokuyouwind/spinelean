@@ -29,7 +29,6 @@ theorem program_output (m : IntMode) :
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
-set_option linter.unusedSimpArgs false
 open SpinelSem.FromRuby
 
 /-!
@@ -84,15 +83,15 @@ theorem fizzbuzz_call (i k : Nat) (c : Ctx) (st : St) :
   unfold fizzSpec
   by_cases h15 : i % 15 = 0
   · have : (i : Int) % 15 = 0 := by omega
-    simp [rubym, FizzBuzz.Code.«fizzbuzz», FizzBuzz.«fizzbuzz», h15, this]
+    simp [rubym, FizzBuzz.Code.«fizzbuzz», FizzBuzz.«fizzbuzz», h15]
   · have h15' : ¬ (i : Int) % 15 = 0 := by omega
     by_cases h3 : i % 3 = 0
     · have : (i : Int) % 3 = 0 := by omega
-      simp [rubym, FizzBuzz.Code.«fizzbuzz», FizzBuzz.«fizzbuzz», h15, h15', h3, this]
+      simp [rubym, FizzBuzz.Code.«fizzbuzz», FizzBuzz.«fizzbuzz», h15, h15', h3]
     · have h3' : ¬ (i : Int) % 3 = 0 := by omega
       by_cases h5 : i % 5 = 0
       · have : (i : Int) % 5 = 0 := by omega
-        simp [rubym, FizzBuzz.Code.«fizzbuzz», FizzBuzz.«fizzbuzz», h15, h15', h3, h3', h5, this]
+        simp [rubym, FizzBuzz.Code.«fizzbuzz», FizzBuzz.«fizzbuzz», h15, h15', h3, h3', h5]
       · have h5' : ¬ (i : Int) % 5 = 0 := by omega
         simp [rubym, FizzBuzz.Code.«fizzbuzz», FizzBuzz.«fizzbuzz», h15, h15', h3, h3', h5, h5']
 

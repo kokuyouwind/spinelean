@@ -29,7 +29,6 @@ theorem program_output (m : IntMode) :
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
-set_option linter.unusedSimpArgs false
 open SpinelSem SpinelSem.FromRuby
 
 /-!
@@ -246,7 +245,7 @@ theorem count_vowels_body (s : String) (c : Ctx) (hm : c.mode = .cruby ∨ s.len
         · have hv' : cs[x] = 'a' ∨ cs[x] = 'e' ∨ cs[x] = 'i' ∨ cs[x] = 'o' ∨ cs[x] = 'u' := by
             simpa [isVowel, or_assoc] using hv
           rcases hv' with h | h | h | h | h <;>
-            simp [rubym, hi, hn, hs, hidx, evalBinOp_add hadd1, evalBinOp_add hn1, cs, ea, ee, ei, eo, eu, h]
+            simp [rubym, hi, hn, hs, hidx, evalBinOp_add hadd1, evalBinOp_add hn1, cs, h]
         · refine ⟨hout, by simp [rubym, hs], x + 1, by omega, by simp [rubym], ?_⟩
           simp [rubym, hsucc, hv]
         · simp only [μ, hi, Env.lookup_set_self]; omega
@@ -254,7 +253,7 @@ theorem count_vowels_body (s : String) (c : Ctx) (hm : c.mode = .cruby ∨ s.len
         · have hv' : cs[x] ≠ 'a' ∧ cs[x] ≠ 'e' ∧ cs[x] ≠ 'i' ∧ cs[x] ≠ 'o' ∧ cs[x] ≠ 'u' := by
             simpa [isVowel, and_assoc] using hv
           obtain ⟨ha, he, hi', ho, hu⟩ := hv'
-          simp [rubym, hi, hn, hs, hidx, evalBinOp_add hadd1, cs, ea, ee, ei, eo, eu, ha, he, hi', ho, hu]
+          simp [rubym, hi, hs, hidx, evalBinOp_add hadd1, cs, ea, ee, ei, eo, eu, ha, he, hi', ho, hu]
         · refine ⟨hout, by simp [rubym, hs], x + 1, by omega, by simp [rubym], ?_⟩
           simp [rubym, hsucc, hv, hn]
         · simp only [μ, hi, Env.lookup_set_self]; omega

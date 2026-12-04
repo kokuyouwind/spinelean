@@ -20,7 +20,6 @@ docs/decisions/2026-12-02-enumerable.md。`include Enumerable` を書いたク�
 
 namespace SpinelSem
 
-set_option linter.unusedSimpArgs false
 
 /-- **`each` の高階の仕様**（段階44）: クラス `C` の `each` を値 `v` について呼ぶと、要素 `xs` を順に1回ずつブロックに渡す。
 ブロック `y` が、`i` 回目の要素で呼ばれるたびに不変条件 `J i` を `J (i + 1)` に進め、ローカル変数とヒープを変えないなら、
@@ -70,7 +69,7 @@ theorem enum_sum_call {ms : Methods} {k : Nat} {C : String} {fs : List (String �
       have hfl : ∀ (h : Heap) (n : Int), isAVH h (.int n) "Float" = false := fun h n => by
         rw [isAVH_reserved h _ (by decide)]; rfl
       simp [hfl, blockM, yieldArgs, bindParams, blockGivenM_run, hm1, rubym, isAM_run, orM_run, andM_run, enumX, enumY, cmpVar,
-        Env.lookup_set_self, Env.lookup_set_of_ne, Env.lookup_of_lookup hr, evalBinOp_add hf1, hi']
+        Env.lookup_set_self, Env.lookup_set_of_ne, Env.lookup_of_lookup hr, evalBinOp_add hf1]
       refine ⟨_, _, ⟨rfl, rfl⟩, rfl, rfl, hsh, hso, _, rfl, ?_, ?_, ?_, ?_, ?_⟩ <;>
         simp only [restoreVars, hx, hy, hc]
       · rw [lookup_filter_ne _ (by decide), lookup_filter_ne _ (by decide), lookup_filter_ne _ (by decide), lookup_set_self, hs1]
@@ -123,7 +122,7 @@ theorem enum_count_call {ms : Methods} {k : Nat} {C : String} {fs : List (String
       have hm1 : List.lookup blockMarker (E.set "%x" xs[i]) = none := by
         rw [lookup_set_ne _ _ (by decide)]; exact hm
       simp [blockM, yieldArgs_one, bindParams, blockGivenM_run, hm1, rubym, enumX, enumY, cmpVar,
-        Env.lookup_set_self, Env.lookup_set_of_ne, Env.lookup_of_lookup hr, evalBinOp_add hf1]
+        Env.lookup_set_of_ne, Env.lookup_of_lookup hr, evalBinOp_add hf1]
       refine ⟨_, _, ⟨rfl, rfl⟩, rfl, rfl, hsh, hso, _, rfl, ?_, ?_, ?_, ?_, ?_⟩ <;>
         simp only [restoreVars, hx, hy, hc]
       · rw [lookup_filter_ne _ (by decide), lookup_filter_ne _ (by decide), lookup_filter_ne _ (by decide), lookup_set_self]
@@ -202,8 +201,8 @@ theorem enum_max_call {ms : Methods} {k : Nat} {C : String} {fs : List (String �
       cases hp : P i with
       | none =>
         rw [hp] at hr hfl
-        simp [blockM, yieldArgs_one, bindParams, rubym, enumX, enumY, cmpVar, enumF, enumR,
-          Env.lookup_set_self, Env.lookup_set_of_ne, Env.lookup_of_lookup hfl, hi']
+        simp [blockM, yieldArgs_one, bindParams, rubym, enumX, enumY, cmpVar,  
+          Env.lookup_set_self, Env.lookup_set_of_ne, Env.lookup_of_lookup hfl]
         refine ⟨_, _, ⟨rfl, rfl⟩, rfl, rfl, hsh, hso, _, rfl, ?_, ?_, ?_, ?_, ?_⟩ <;>
           simp only [restoreVars, hx, hy, hc]
         · rw [lookup_filter_ne _ (by decide), lookup_filter_ne _ (by decide), lookup_filter_ne _ (by decide), lookup_set_self,
@@ -216,9 +215,9 @@ theorem enum_max_call {ms : Methods} {k : Nat} {C : String} {fs : List (String �
       | some m =>
         rw [hp] at hr hfl
         simp [optIntV] at hr
-        simp [blockM, yieldArgs_one, bindParams, rubym, enumX, enumY, cmpVar, enumF, enumR,
-          Env.lookup_set_self, Env.lookup_set_of_ne, Env.lookup_of_lookup hfl, Env.lookup_of_lookup hr, hi',
-          dispatch_cmp _ (.int xs[i]) (.int m) rfl, spaceship_int, isAM_run, hni, hii, evalBinOp_gt, denoteArgs_cons,
+        simp [blockM, yieldArgs_one, bindParams, rubym, enumX, enumY, cmpVar,  
+          Env.lookup_set_self, Env.lookup_set_of_ne, Env.lookup_of_lookup hfl, Env.lookup_of_lookup hr, 
+          dispatch_cmp _ (.int xs[i]) (.int m) rfl, spaceship_int, isAM_run, hni, evalBinOp_gt, denoteArgs_cons,
           denoteArgs_nil, denote]
         have hF : List.lookup "%f" ((E.set "%x" (Value.int xs[i])).set "%c" (Value.int (cmpI xs[i] m))) = some (.bool false) := by
           rw [lookup_set_ne _ _ (by decide), lookup_set_ne _ _ (by decide), hfl]; rfl

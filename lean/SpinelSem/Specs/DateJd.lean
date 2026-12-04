@@ -31,7 +31,6 @@ theorem program_output (m : IntMode) :
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
-set_option linter.unusedSimpArgs false
 
 /-!
 ### 実証: 暦の往復（docs/roadmap.md の L0）
@@ -244,7 +243,7 @@ theorem jd2g_valid (jd : Int) : Valid (jd2g jd).1 (jd2g jd).2.1 (jd2g jd).2.2 :=
   · have hl : leapB (100 * b + d - 4800 + 1) = true := by
       have := he365 h365; have := hd99 h365; have := hc36524
       simp [leapB]; omega
-    simp only [hl, and_self, ite_true]; omega
+    simp only [hl, ite_true]; omega
   · split <;> omega
 
 /-- `jd2g` の結果の大きさ（年は通日のおよそ 1/365、月は 1〜12、日は 1〜31）。 -/

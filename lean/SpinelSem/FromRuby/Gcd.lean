@@ -26,10 +26,6 @@ namespace SpinelSem.FromRuby.Gcd.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
 /-- `def gcd(a, b)` を翻訳した Lean のコード（引数はローカル変数 `a`, `b`）。 -/
 def «gcd» (call : Callee) : RubyM Value := do
   if (← binop .eq (← var "b") (← lit 0)).truthy then
@@ -39,7 +35,6 @@ def «gcd» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «gcd_eq» (call : Callee) : denote call Gcd.«gcd».body = «gcd» call := by
-  simp only [Gcd.«gcd», «gcd», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [Gcd.«gcd», «gcd», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.Gcd.Code

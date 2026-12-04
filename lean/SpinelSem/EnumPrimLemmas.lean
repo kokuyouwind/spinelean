@@ -21,7 +21,6 @@ docs/decisions/2026-12-03-enumerator-int-str.md。段階53 の一般の仕様（
 
 namespace SpinelSem
 
-set_option linter.unusedSimpArgs false
 
 /-- 繰り返しの `i` 回目が値の列 `ys` の `i` 番目なら、途中で止まりうる繰り返しの不変条件が使える。 -/
 theorem blockLoop_seq_stops {blk : List Value → St → Outcome Value} {nxt : Nat → St → Option Value} {ys : List Value}
@@ -57,7 +56,7 @@ def timesVals (n : Int) : List Value := (List.range n.toNat).map (fun i : Nat =>
   simp [timesVals]
 
 theorem timesNext_eq (n : Int) (i : Nat) (s : St) : timesNext n i s = (timesVals n)[i]? := by
-  simp only [timesNext, timesVals, List.getElem?_map, List.getElem?_range]
+  simp only [timesNext, timesVals, List.getElem?_map]
   by_cases h : (i : Int) < n
   · simp [h, show i < n.toNat by omega]
   · simp [h, show ¬ i < n.toNat by omega]
@@ -99,7 +98,7 @@ theorem seq_enum_pack_stops {ms : Methods} {k a j : Nat} {f : String} {fs : List
   obtain ⟨h1, h2, h3⟩ := hms "Enumerator#%each_pack&" (by decide)
   rw [table_succ]
   simp only [blockName] at h1 h2 h3 ⊢
-  simp [invokeO, invokeDefO, h1, h2, h3, procCallName]
+  simp [invokeO, h1, h2, h3, procCallName]
   rw [builtinEnumTarget_pack]
   simp [invokeBuiltinO, invokeBlockO, enumMethod, enumrEachE, Methods.find?]
   have hpr : (Expr.blockGiven.ite
@@ -108,7 +107,7 @@ theorem seq_enum_pack_stops {ms : Methods} {k a j : Nat} {f : String} {fs : List
                     Expr.self).hasProcRet = false := by decide
   simp only [hpr, withHomeO_false]
   simp [denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, ivar, ivarO, curRef, ctorKey, hf, hmeth]
-  simp only [caseM, hcs, caseO, pickM_denoteList_append _ _ _ j hj, hrun]
+  simp only [hcs, caseO, pickM_denoteList_append _ _ _ j hj, hrun]
   let P0 : Env := [("%block", Value.bool true), ("self", Value.ref "Enumerator" a)]
   let blk := packBlk ms k c y
   let I : Nat → St → Prop := fun i s => J i s ∧ s.heap = st.heap ∧ s.env = P0
@@ -217,7 +216,7 @@ theorem char_packSeq {ms : Methods} {a : Nat} {str : String} {fs : List (String 
     (by cases c.mode <;> rfl) ?_ (charNext_eq str) (by simpa using hfuel) hJ h0 hy
   intro y'
   simp [enumrKinds, enumrCallE, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv, denoteArgs_nil,
-    denoteArgs_cons, List.lookup]
+    List.lookup]
   rfl
 
 /-- レシーバが Enumerator・Hash・配列でない Enumerator の `%next_ok` は nil を返し、状態を変えない（Range・Integer・String）。 -/
@@ -233,11 +232,11 @@ theorem plain_nextOkNil {ms : Methods} {a : Nat} {v : Value} {fs : List (String 
   have hpr : enumrNextOkE.hasProcRet = false := by decide
   simp only [hpr, withHomeO_false]
   simp [enumrNextOkE, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv, List.lookup, isAM, isAVH,
-    caseM, caseO, caseSelect, denoteList, pickM]
+    caseM, caseO, caseSelect, denoteList]
   have r1 : ("Enumerator" ∈ reservedClassNames) = True := by simp; decide
   have r2 : ("Hash" ∈ reservedClassNames) = True := by simp; decide
   have r3 : ("Array" ∈ reservedClassNames) = True := by simp; decide
-  simp [r1, r2, r3, i1, i2, i3, Except.map, pickM]
+  simp [r1, r2, r3, i1, i2, i3]
 
 theorem builtinEnumTarget_intTimes :
     builtinEnumTarget? "Integer#times" = some (enumrMakerM "Integer" ("times", "times", false), false) := by
@@ -256,7 +255,7 @@ theorem times_enumr {ms : Methods} {k : Nat} {n : Int} {c : Ctx} {st : St} (hms 
   rw [table_succ]
   simp [invokeO, methodKey, h1, h2, h3, procCallName, builtinEnumTarget_intTimes, invokeBuiltinO, invokeDefO, enumrMakerM,
     enumMethod, enumrNewE]
-  simp [denote, rubym, selfVal, evalSelf, liftE, List.lookup, selfKey, denoteArgs_cons, denoteArgs_nil, newObj, ctorName,
+  simp [denote, rubym, selfVal, evalSelf, liftE, selfKey, denoteArgs_cons, denoteArgs_nil, newObj, ctorName,
     methodKey]
   have hpr : (Expr.new "Enumerator" [Expr.self, Expr.sym "times", Expr.nil]).hasProcRet = false := by decide
   simp only [hpr, withHomeO_false, table_succ]
@@ -292,8 +291,8 @@ theorem upto_enumr {ms : Methods} {k : Nat} {n m : Int} {c : Ctx} {st : St} (hms
   have hpr : (Expr.new "Enumerator" [Expr.self, Expr.sym "upto", Expr.var cmpA]).hasProcRet = false := by decide
   simp only [hpr, withHomeO_false]
   simp [denote, rubym, selfVal, evalSelf, liftE, List.lookup, selfKey, denoteArgs_cons, denoteArgs_nil, newObj, ctorName,
-    methodKey, var, bindParams, cmpA, table_succ]
-  simp [List.lookup, invokeO, h4, h5, h6, procCallName, builtinEnumTarget_enumrInit, invokeBuiltinO, invokeDefO, enumrInitM]
+    methodKey, var, cmpA, table_succ]
+  simp [invokeO, h4, h5, h6, procCallName, builtinEnumTarget_enumrInit, invokeBuiltinO, invokeDefO, enumrInitM]
   have hpr2 : ((Expr.assign ctorKey ((Expr.var ctorKey).send "%alloc" [])).seq
                     ((Expr.ivarSet enumrRecv (Expr.var cmpA)).seq
                       ((Expr.ivarSet enumrMeth (Expr.var cmpB)).seq
@@ -325,8 +324,8 @@ theorem downto_enumr {ms : Methods} {k : Nat} {n m : Int} {c : Ctx} {st : St} (h
   have hpr : (Expr.new "Enumerator" [Expr.self, Expr.sym "downto", Expr.var cmpA]).hasProcRet = false := by decide
   simp only [hpr, withHomeO_false]
   simp [denote, rubym, selfVal, evalSelf, liftE, List.lookup, selfKey, denoteArgs_cons, denoteArgs_nil, newObj, ctorName,
-    methodKey, var, bindParams, cmpA, table_succ]
-  simp [List.lookup, invokeO, h4, h5, h6, procCallName, builtinEnumTarget_enumrInit, invokeBuiltinO, invokeDefO, enumrInitM]
+    methodKey, var, cmpA, table_succ]
+  simp [invokeO, h4, h5, h6, procCallName, builtinEnumTarget_enumrInit, invokeBuiltinO, invokeDefO, enumrInitM]
   have hpr2 : ((Expr.assign ctorKey ((Expr.var ctorKey).send "%alloc" [])).seq
                     ((Expr.ivarSet enumrRecv (Expr.var cmpA)).seq
                       ((Expr.ivarSet enumrMeth (Expr.var cmpB)).seq
@@ -354,7 +353,7 @@ theorem each_char_enumr {ms : Methods} {k : Nat} {str : String} {c : Ctx} {st : 
   rw [table_succ]
   simp [invokeO, methodKey, h1, h2, h3, procCallName, builtinEnumTarget_strEachChar, invokeBuiltinO, invokeDefO, enumrMakerM,
     enumMethod, enumrNewE]
-  simp [denote, rubym, selfVal, evalSelf, liftE, List.lookup, selfKey, denoteArgs_cons, denoteArgs_nil, newObj, ctorName,
+  simp [denote, rubym, selfVal, evalSelf, liftE, selfKey, denoteArgs_cons, denoteArgs_nil, newObj, ctorName,
     methodKey]
   have hpr : (Expr.new "Enumerator" [Expr.self, Expr.sym "each_char", Expr.nil]).hasProcRet = false := by decide
   simp only [hpr, withHomeO_false, table_succ]

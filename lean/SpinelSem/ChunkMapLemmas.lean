@@ -19,7 +19,6 @@ docs/decisions/2026-12-03-chunk-map.md。`xs.chunk { |x| key }.map { |k, v| ... 
 
 namespace SpinelSem
 
-set_option linter.unusedSimpArgs false
 
 /-- Enumerator の `map` の本体（Enumerable の `map` の `each` を `%each_pack` にしたもの）。 -/
 def enumrMapBody : Expr :=
@@ -28,6 +27,125 @@ def enumrMapBody : Expr :=
 theorem builtinEnumTarget_enumrMap :
     builtinEnumTarget? "Enumerator#map&" = some (enumMethod "Enumerator" "map" [] [] enumrMapBody, true) := by
   with_unfolding_all rfl
+
+/-- **Enumerator の `map` の一般の仕様（2つの終わり方をまとめた形）**: 番地 `a` の Enumerator の `%each_pack`（`pack`）が、`map` の作る
+結果の配列（番地 `h.length`）を書き換えてよい形で `n` 個の値を順に渡すとする。ブロックはヒープの末尾に足すだけで、不変条件 `J i vs`
+（`vs` はそれまでに集めた値）を `J (i + 1) (vs ++ [v'])` に進めるものとする。このとき
+
+- `%each_pack` が正常に終わるなら（`ChunkYieldsW`）、`map { ... }` は新しい配列を作り、ブロックの値を順に集めて返す
+- `%each_pack` が `n` 個を渡したあと例外で止まるなら（`ChunkErrW`）、`map` も同じ例外で止まる
+
+メソッドを開くところとブロック1回ぶんの議論は2つの場合で同じなので、1つの証明にまとめている。使うときは、下の
+`enumr_map_yieldsW` と `enumr_map_errW`（`ChunkReservedLemmas.lean`）を使う。 -/
+theorem enumr_map_endW {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} {R : Nat → Heap → Value → Prop}
+    {pack : Blk → St → Outcome Value}
+    (hms : NoDef ms "Enumerator#map&")
+    (hpk : pack = fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a] { c with blk := some y } s)
+    (Y : Blk) (st : St) (J : Nat → List Value → St → Prop) (hst : st.heap = h)
+    (hJe : ∀ i vs s (e : Env), J i vs s → J i vs { s with env := e })
+    (hJh : ∀ i vs s (t : Heap), J i vs s → J i vs { s with heap := s.heap ++ t })
+    (hJq : ∀ i vs s (o : HeapObj), J i vs s → J i vs { s with heap := s.heap.set h.length o })
+    (hJ0 : J 0 [] st)
+    (hY : ∀ i (_ : i < n) vs s v, J i vs s → HeapUpd (fun j => h.length ≤ j) h s.heap → h.length < s.heap.length →
+      R i s.heap v →
+      ∃ v' s', Y [v] s = (.ok v', s') ∧ s'.env = s.env ∧ (∃ t, s'.heap = s.heap ++ t) ∧ J (i + 1) (vs ++ [v']) s') :
+    (ChunkYieldsW (· = h.length) pack (fun _ => True) (h ++ [.arr []]) n R →
+      ∃ vs s', table ms (k + 5) (blockName "Enumerator#map") [.ref "Enumerator" a] { c with blk := some Y } st =
+          (.ok (.ref "Array" h.length), s') ∧
+        s'.env = st.env ∧ vs.length = n ∧ arrGet s'.heap h.length = some vs ∧
+        HeapUpd (fun j => h.length ≤ j) h s'.heap ∧ J n vs s') ∧
+    (∀ (cl m : String) (rv : Value), ChunkErrW (· = h.length) pack (fun _ => True) (h ++ [.arr []]) n R (.exc cl m rv) →
+      ∃ s', table ms (k + 5) (blockName "Enumerator#map") [.ref "Enumerator" a] { c with blk := some Y } st =
+          (.error (.exc cl m rv), s') ∧
+        HeapUpd (fun j => h.length ≤ j) h s'.heap ∧
+        ∃ (vs : List Value) (e : Env) (F : List Env), J n vs { s' with env := e, frames := F }) := by
+  obtain ⟨h1, h2, h3⟩ := hms
+  have hpr : enumrMapBody.hasProcRet = false := by decide
+  rw [table_succ]
+  simp only [blockName] at h1 h2 h3 ⊢
+  simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_enumrMap]
+  simp only [invokeBuiltinO, invokeBlockO, enumMethod]
+  simp [enumrMapBody, enumNeedBlockE, denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, arrLit, allocO, enumPushE,
+    Methods.find?, Expr.hasProcRet, Expr.hasProcRetList, withHomeO,
+    selfVal, evalSelf, liftE, denoteArgs_nil, Env.set, Env.lookup, catchRetO, enumR, outOfModelE, bindO]
+  subst hst
+  rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
+  simp only [blockM, methodKey]
+  let q := st.heap.length
+  let E1 : Env := [("%r", Value.ref "Array" q), ("%block", Value.bool true), ("self", Value.ref "Enumerator" a)]
+  let J' : Nat → St → Prop := fun i s => ∃ E F vs, s.frames = E :: F ∧
+    List.lookup "%r" E = some (.ref "Array" q) ∧ List.lookup blockMarker E = some (.bool true) ∧
+    List.lookup "%x" E = none ∧ List.lookup "%y" E = none ∧ List.lookup "%c" E = none ∧
+    vs.length = i ∧ arrGet s.heap q = some vs ∧ J i vs { s with frames := F }
+  have hJ'0 : J' 0 (St.mk E1 st.out (st.heap ++ [HeapObj.arr []]) (E1 :: st.frames)) := by
+    refine ⟨E1, st.frames, [], rfl, rfl, rfl, rfl, rfl, rfl, rfl, by simp [arrGet, q], ?_⟩
+    have := hJe _ _ _ E1 (hJh _ _ _ [HeapObj.arr []] hJ0)
+    simpa using this
+  let YB : Blk := yieldBlkO [enumX] [enumX, enumY, cmpVar] ((do
+      let __do_lift ← var "%r"
+      let __do_lift_1 ← denoteArgs (table ms (k + 4)) [Expr.yield [Expr.var enumX]]
+      dispatch (table ms (k + 4)) __do_lift "<<" __do_lift_1 : RubyM Value) { c with blk := some Y })
+  let S0 : St := St.mk E1 st.out (st.heap ++ [HeapObj.arr []]) (E1 :: st.frames)
+  have hJ'e : ∀ i s (e : Env), J' i s → J' i { s with env := e } :=
+    fun i s e ⟨E, F, vs, hF, h1, h2, h3, h4, h5, h6, h7, hJ⟩ => ⟨E, F, vs, hF, h1, h2, h3, h4, h5, h6, h7, hJe _ _ _ e hJ⟩
+  have hJ'h : ∀ i s (t : Heap), J' i s → J' i { s with heap := s.heap ++ t } :=
+    fun i s t ⟨E, F, vs, hF, h1, h2, h3, h4, h5, h6, h7, hJ⟩ =>
+      ⟨E, F, vs, hF, h1, h2, h3, h4, h5, h6, arrGet_append_list h7 t, hJh _ _ _ t hJ⟩
+  have hstep : ∀ i (_ : i < n) s v, J' i s → HeapUpd (· = st.heap.length) (st.heap ++ [HeapObj.arr []]) s.heap → R i s.heap v →
+      ∃ v' s', YB [v] s = (.ok v', s') ∧ s'.env = s.env ∧ HeapUpd (· = st.heap.length) s.heap s'.heap ∧ J' (i + 1) s' := by
+    intro i hi s v ⟨E, F, vs, hF, hr, hm, hx, hy, hc, hvl, hva, hJs⟩ hus hR
+    have hus' : HeapUpd (fun j => st.heap.length ≤ j) st.heap s.heap :=
+      HeapUpd.mono (fun j (hj : j = st.heap.length) => Nat.le_of_eq hj.symm) ((HeapUpd.append _ _ _).trans hus)
+    have hJ1 : J i vs { env := E.set "%x" v, out := s.out, heap := s.heap, frames := F } := hJe _ _ _ _ hJs
+    obtain ⟨v', s2, hY2, he2, ⟨t, ht⟩, hJ2⟩ := hY i hi vs _ v hJ1 hus' (arrGet_lt hva) hR
+    have hm1 : List.lookup blockMarker (E.set "%x" v) = some (.bool true) := by
+      rw [lookup_set_ne _ _ (by decide)]; exact hm
+    have hr1 : (E.set "%x" v).lookup "%r" = .ref "Array" q := by
+      rw [Env.lookup_of_lookup (by rw [lookup_set_ne _ _ (by decide)]; exact hr)]
+    have hq2 : arrGet s2.heap q = some vs := by rw [ht]; exact arrGet_append_list hva _
+    have hql : q < s2.heap.length := arrGet_lt hq2
+    have hpush : arraySendO c.mode q "<<" [v'] s2 =
+        (.ok (.ref "Array" q), { s2 with heap := s2.heap.set q (.arr (vs ++ [v'])) }) := by
+      simp [arraySendO, hq2, St.setHeap]
+    refine ⟨.ref "Array" q, St.mk s.env s2.out (s2.heap.set q (.arr (vs ++ [v'])))
+      (restoreVars E [enumX, enumY, cmpVar] (E.set "%x" v) :: s2.frames), ?_, rfl, ?_, ?_⟩
+    · dsimp only [YB]
+      rw [yieldBlkO_cons hF]
+      simp at he2
+      simp [bindParams, yieldArgs_one, enumX, denote, rubym, denoteArgs_cons, denoteArgs_nil, var, hr1,
+        yieldM, yieldO, hm1, hY2, dispatch_array, hpush, he2]
+    · rw [ht]
+      exact (HeapUpd.append _ _ _).trans (HeapUpd.set (W := (· = st.heap.length)) rfl _)
+    · refine ⟨restoreVars E [enumX, enumY, cmpVar] (E.set "%x" v), s2.frames, vs ++ [v'], rfl, ?_, ?_, ?_, ?_, ?_,
+        by simp [hvl], arrGet_set_self hql _, ?_⟩
+      all_goals try simp only [enumX, enumY, cmpVar, lookup_restore_xyc hx hy hc]
+      · simp [lookup_set_ne, hr]
+      · simp [lookup_set_ne, blockMarker] at hm ⊢; exact hm
+      · simp
+      · simp
+      · simp
+      · have := hJe _ _ _ s.env (hJq _ _ _ (.arr (vs ++ [v'])) hJ2)
+        simpa using this
+  subst hpk
+  refine ⟨fun hpack => ?_, fun cl m rv hpack => ?_⟩
+  · obtain ⟨r, s', hrun, he', hu, E, F, vs, hF, hr, hm, hx, hy, hc, hvl, hva, hJn⟩ :=
+      hpack YB S0 J' trivial (HeapUpd.refl _ _) hJ'e hJ'h hJ'0 hstep
+    have hcb := callBlockO_ok (st := St.mk E1 st.out (st.heap ++ [HeapObj.arr []]) st.frames) hrun hF
+    simp only [show ("Enumerator" ++ "#" ++ "%each_pack") = "Enumerator#%each_pack" from rfl]
+    erw [hcb]
+    simp only [hr]
+    refine ⟨vs, _, rfl, rfl, hvl, hva, ?_, ?_⟩
+    · exact HeapUpd.mono (fun j (hj : j = st.heap.length) => Nat.le_of_eq hj.symm) ((HeapUpd.append _ _ _).trans hu)
+    · have := hJe _ _ _ st.env hJn
+      simpa using this
+  · obtain ⟨s', hrun, hu, e, F', E, F, vs, hF, hr, hm, hx, hy, hc, hvl, hva, hJn⟩ :=
+      hpack YB S0 J' trivial (HeapUpd.refl _ _) hJ'e hJ'h hJ'0 hstep
+    simp only [show ("Enumerator" ++ "#" ++ "%each_pack") = "Enumerator#%each_pack" from rfl]
+    have hcb := callBlockO_exc (st := St.mk E1 st.out (st.heap ++ [HeapObj.arr []]) st.frames) hrun
+    erw [hcb]
+    simp only [excFix_exc]
+    refine ⟨_, rfl, ?_, vs, e, F, by simpa [popFrameSt] using hJn⟩
+    exact heapUpd_alloc_mono hu
 
 /-- **Enumerator の `map` の一般の仕様**: 番地 `a` の Enumerator の `%each_pack` が、`map` の作る結果の配列（番地 `h.length`）を
 書き換えてよい形で `n` 個の値を順に渡すなら（`ChunkYieldsW`）、`map { ... }` は新しい配列を作り、ブロックの値を順に集めて返す。
@@ -48,79 +166,8 @@ theorem enumr_map_yieldsW {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} {R :
     ∃ vs s', table ms (k + 5) (blockName "Enumerator#map") [.ref "Enumerator" a] { c with blk := some Y } st =
         (.ok (.ref "Array" h.length), s') ∧
       s'.env = st.env ∧ vs.length = n ∧ arrGet s'.heap h.length = some vs ∧
-      HeapUpd (fun j => h.length ≤ j) h s'.heap ∧ J n vs s' := by
-  obtain ⟨h1, h2, h3⟩ := hms
-  have hpr : enumrMapBody.hasProcRet = false := by decide
-  rw [table_succ]
-  simp only [blockName] at h1 h2 h3 ⊢
-  simp [invokeO, invokeDefO, h1, h2, h3, procCallName, builtinEnumTarget_enumrMap]
-  simp only [invokeBuiltinO, invokeBlockO, enumMethod, hpr, withHomeO_false]
-  simp [enumrMapBody, enumNeedBlockE, denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, arrLit, allocO, enumPushE,
-    Methods.find?, MethodDef.optOk, MethodDef.withDefaults, defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, withHomeO,
-    selfVal, evalSelf, liftE, denoteArgs_nil, Env.set, Env.lookup, catchRetO, enumR, outOfModelE, bindO]
-  subst hst
-  rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
-  simp only [blockM, methodKey]
-  let q := st.heap.length
-  let E1 : Env := [("%r", Value.ref "Array" q), ("%block", Value.bool true), ("self", Value.ref "Enumerator" a)]
-  let J' : Nat → St → Prop := fun i s => ∃ E F vs, s.frames = E :: F ∧
-    List.lookup "%r" E = some (.ref "Array" q) ∧ List.lookup blockMarker E = some (.bool true) ∧
-    List.lookup "%x" E = none ∧ List.lookup "%y" E = none ∧ List.lookup "%c" E = none ∧
-    vs.length = i ∧ arrGet s.heap q = some vs ∧ J i vs { s with frames := F }
-  have hJ'0 : J' 0 (St.mk E1 st.out (st.heap ++ [HeapObj.arr []]) (E1 :: st.frames)) := by
-    refine ⟨E1, st.frames, [], rfl, rfl, rfl, rfl, rfl, rfl, rfl, by simp [arrGet, q], ?_⟩
-    have := hJe _ _ _ E1 (hJh _ _ _ [HeapObj.arr []] hJ0)
-    simpa using this
-  obtain ⟨r, s', hrun, he', hu, E, F, vs, hF, hr, hm, hx, hy, hc, hvl, hva, hJn⟩ := hpack
-    (yieldBlkO [enumX] [enumX, enumY, cmpVar] ((do
-      let __do_lift ← var "%r"
-      let __do_lift_1 ← denoteArgs (table ms (k + 4)) [Expr.yield [Expr.var enumX]]
-      dispatch (table ms (k + 4)) __do_lift "<<" __do_lift_1 : RubyM Value) { c with blk := some Y }))
-    (St.mk E1 st.out (st.heap ++ [HeapObj.arr []]) (E1 :: st.frames)) J' trivial (HeapUpd.refl _ _)
-    (fun i s e ⟨E, F, vs, hF, h1, h2, h3, h4, h5, h6, h7, hJ⟩ => ⟨E, F, vs, hF, h1, h2, h3, h4, h5, h6, h7, hJe _ _ _ e hJ⟩)
-    (fun i s t ⟨E, F, vs, hF, h1, h2, h3, h4, h5, h6, h7, hJ⟩ =>
-      ⟨E, F, vs, hF, h1, h2, h3, h4, h5, h6, arrGet_append_list h7 t, hJh _ _ _ t hJ⟩)
-    hJ'0 (by
-      intro i hi s v ⟨E, F, vs, hF, hr, hm, hx, hy, hc, hvl, hva, hJs⟩ hus hR
-      have hus' : HeapUpd (fun j => st.heap.length ≤ j) st.heap s.heap :=
-        HeapUpd.mono (fun j (hj : j = st.heap.length) => Nat.le_of_eq hj.symm) ((HeapUpd.append _ _ _).trans hus)
-      have hJ1 : J i vs { env := E.set "%x" v, out := s.out, heap := s.heap, frames := F } := hJe _ _ _ _ hJs
-      obtain ⟨v', s2, hY2, he2, ⟨t, ht⟩, hJ2⟩ := hY i hi vs _ v hJ1 hus' (arrGet_lt hva) hR
-      have hm1 : List.lookup blockMarker (E.set "%x" v) = some (.bool true) := by
-        rw [lookup_set_ne _ _ (by decide)]; exact hm
-      have hr1 : (E.set "%x" v).lookup "%r" = .ref "Array" q := by
-        rw [Env.lookup_of_lookup (by rw [lookup_set_ne _ _ (by decide)]; exact hr)]
-      have hq2 : arrGet s2.heap q = some vs := by rw [ht]; exact arrGet_append_list hva _
-      have hql : q < s2.heap.length := arrGet_lt hq2
-      have hpush : arraySendO c.mode q "<<" [v'] s2 =
-          (.ok (.ref "Array" q), { s2 with heap := s2.heap.set q (.arr (vs ++ [v'])) }) := by
-        simp [arraySendO, hq2, St.setHeap]
-      refine ⟨.ref "Array" q, St.mk s.env s2.out (s2.heap.set q (.arr (vs ++ [v'])))
-        (restoreVars E [enumX, enumY, cmpVar] (E.set "%x" v) :: s2.frames), ?_, rfl, ?_, ?_⟩
-      · rw [yieldBlkO_cons hF]
-        simp at he2
-        simp [bindParams, yieldArgs_one, enumX, denote, rubym, denoteArgs_cons, denoteArgs_nil, var, hr1,
-          yieldM, yieldO, hm1, hY2, dispatch_array, hpush, he2]
-      · rw [ht]
-        exact (HeapUpd.append _ _ _).trans (HeapUpd.set (W := (· = st.heap.length)) rfl _)
-      · refine ⟨restoreVars E [enumX, enumY, cmpVar] (E.set "%x" v), s2.frames, vs ++ [v'], rfl, ?_, ?_, ?_, ?_, ?_,
-          by simp [hvl], arrGet_set_self hql _, ?_⟩
-        all_goals try simp only [enumX, enumY, cmpVar, lookup_restore_xyc hx hy hc]
-        · simp [lookup_set_ne, hr]
-        · simp [lookup_set_ne, blockMarker] at hm ⊢; exact hm
-        · simp
-        · simp
-        · simp
-        · have := hJe _ _ _ s.env (hJq _ _ _ (.arr (vs ++ [v'])) hJ2)
-          simpa using this)
-  have hcb := callBlockO_ok (st := St.mk E1 st.out (st.heap ++ [HeapObj.arr []]) st.frames) hrun hF
-  simp only [show ("Enumerator" ++ "#" ++ "%each_pack") = "Enumerator#%each_pack" from rfl]
-  erw [hcb]
-  simp only [hr]
-  refine ⟨vs, _, rfl, rfl, hvl, hva, ?_, ?_⟩
-  · exact HeapUpd.mono (fun j (hj : j = st.heap.length) => Nat.le_of_eq hj.symm) ((HeapUpd.append _ _ _).trans hu)
-  · have := hJe _ _ _ st.env hJn
-    simpa using this
+      HeapUpd (fun j => h.length ≤ j) h s'.heap ∧ J n vs s' :=
+  (enumr_map_endW hms rfl Y st J hst hJe hJh hJq hJ0 hY).1 hpack
 
 /-- **`chunk` の Enumerator の `map`**: `xs.chunk { |x| key }.map { |k, v| ... }` は、区切り `[キー, 要素の配列]` を順にブロックに渡し、
 ブロックの値を集めた新しい配列を返す。キーの Proc は状態を変えず、ブロックはヒープの末尾に足すだけのもの。 -/

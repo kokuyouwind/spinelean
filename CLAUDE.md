@@ -44,7 +44,7 @@
 │   ├── SpinelSem/RubyM.lean     # 段階1: Ruby の AST → 読める Lean のコード（RubyM）の翻訳 denote
 │   ├── SpinelSem/DenoteProof.lean   # 評価器と翻訳の一致（denote_correct / runDenote_correct）
 │   ├── SpinelSem/RubyMLemmas.lean   # 仕様を証明するための補題（while の不変条件など）
-│   ├── SpinelSem/SimpAttr.lean  # 仕様の証明でよく使う simp の集合 `rubym` の宣言
+│   ├── SpinelSem/SimpAttr.lean  # simp の集合の宣言（仕様の証明でよく使う `rubym` と、生成物の等式 `Code.«m_eq»` が翻訳を開くのに使う `denote_unfold`）
 │   ├── SpinelSem/StringLemmas.lean  # 段階2: String を使う仕様の証明の補題
 │   ├── SpinelSem/ObjectLemmas.lean  # 段階3: 値オブジェクトを使う仕様の証明の補題
 │   ├── SpinelSem/HeapLemmas.lean    # 段階4: ヒープ・配列・ブロックを使う仕様の証明の補題
@@ -96,7 +96,7 @@
 │   ├── SpinelSem/SliceModel.lean        # chunk_while・slice_when の区切りのモデル（sliceRuns・sliceCut。意味論の評価によらない）
 │   ├── SpinelSem/SliceEachLemmas.lean   # 段階61: ブロックを覚える chunk_while・slice_when の Enumerator の中心の繰り返し（arr_slice_p_stopsF_v）と受け渡しの段（each・%each_pack。Proc の値の真偽だけを使う _v 版と true / false の版。ほかの形は系）
 │   ├── SpinelSem/SliceRunLemmas.lean    # 段階62: 区切りの中身の性質（区切りの中のとなりどうし AdjAll・元の列の連続した部分・区切りの極大性 sliceRuns_covers と両どなりで切れている sliceRuns_maximal・長さの最大 maxLen。意味論の評価によらない）
-│   ├── SpinelSem/ChunkMapLemmas.lean    # 段階63: Enumerator の map の一般の仕様 enumr_map_yieldsW（ブロックが決まった番地を書き換えてよい ChunkYieldsW を前提にする）と chunk の場合
+│   ├── SpinelSem/ChunkMapLemmas.lean    # 段階63: Enumerator の map の一般の仕様 enumr_map_yieldsW（正常に終わる形と例外で止まる形を 1 本で示す enumr_map_endW の系。ほかのメソッドも同じ形。docs/decisions/2026-12-04-proof-dedup.md。ブロックが決まった番地を書き換えてよい ChunkYieldsW を前提にする）と chunk の場合
 │   ├── SpinelSem/EnumrSelectLemmas.lean # 段階64: Enumerator の to_a・select・reject の一般の仕様（enumr_select_yieldsW など）と chunk の場合（結果の配列の中身 RunsAtF）
 │   ├── SpinelSem/SliceMapLemmas.lean    # 段階65: chunk_while・slice_when の Enumerator の map・select・reject・to_a（結果の配列の中身 SliceAtF）と Enumerator の filter_map の一般の仕様（enumr_filter_map_yieldsW）
 │   ├── SpinelSem/PartitionLemmas.lean   # 段階66: Enumerator の partition と take_while（break で止まりうる %each_pack の形 PackStopsW を前提にする。配列・Range の each の Enumerator）の一般の仕様
@@ -123,7 +123,7 @@
 │   ├── SpinelSem/Specs/         # Ruby のファイルごとの定理（harness/targets.txt の全対象。段階25 で既存の *Examples.lean を移した）
 │   │                            #   見出し「メソッドの仕様」より上は bin/balas が作る生成部分（全体の出力の定理）、下は手で書き足す仕様
 │   ├── SpinelSem/NoWhile.lean   # DSL から生成したプログラムは while を含まない
-│   └── Checks.lean          # #print axioms を流す対象の定理一覧
+│   └── SpinelRun.lean       # 意味論を CLI として動かす（spinel-sem。harness から呼ぶ。証明の外）
 ├── bin/balas                # BalasRuby のコマンド（check・run・lean・add・spec・specs。docs/decisions/2026-12-01-balas-cli.md）
 ├── harness/                 # Ruby: Prism → JSON、CRuby/Spinel/Lean の実行と比較、ランダム差分テスト（縮小を含む）
 │   ├── int_base_check.rb    # 実証「to_s と to_i の往復」の差分テスト（CRuby・Spinel・意味論と、組み込みの to_s(base)・to_i(base)）
@@ -149,7 +149,7 @@
 ├── docs/balas-getting-started.md # はじめての BalasRuby（ふつうの Ruby からの書き換え・まだ書けないもの。段階33）
 ├── docs/balas-spec-guide.md # メソッドの仕様の書き方（bin/balas add --by-spec が作るひな形の埋め方。段階27）
 ├── scripts/check-proofs.sh  # sorry・axiom などの検査
-├── scripts/AxiomAudit.lean  # lean/SpinelSem/ の全定数の公理・axiom・implemented_by・opaque の検査（check-proofs.sh が呼ぶ。docs/decisions/2026-12-04-axiom-audit.md）
+├── scripts/AxiomAudit.lean  # lean/SpinelSem/ の全定数の公理・axiom・implemented_by・opaque の検査と、凍結した主張のそれぞれに定理があることの検査（check-proofs.sh が呼ぶ。docs/decisions/2026-12-04-axiom-audit.md）
 └── scripts/statement-diff.sh  # 定理の主張と定義が基準のコミット（既定は origin/main）から変わっていないかの照合。証明の書き直しやファイルの移動のあとに手で流す（StatementDump.lean が全定数の型と値のハッシュを書き出し、statement_diff.rb が比べる。2つのビルドが要るので make check には入れていない）
 ```
 
@@ -179,13 +179,13 @@
 ## 完了の定義
 
 - `make check` が通ること。最終メッセージに結果の要約行を貼る
-- 定理を足したら `lean/Checks.lean` に `#print axioms` を追加する
+- 定理を足しても一覧に並べる作業は要らない（`make check` の `proofs` が `lean/SpinelSem/` の全定数の公理を調べる。docs/decisions/2026-12-04-remove-checks-lean.md）
 - 信頼する基盤が増えた・減ったら `docs/trust-boundary.md` を更新する（補題の一覧は `docs/trust-boundary/lemmas.md`、主張の変更の記録は `statement-history.md`、意味論の範囲は `semantics.md` に足す）
 
 ## 証明のルール（最重要・例外なし）
 
 - `sorry`、`admit`、新しい `axiom` 宣言を main に入れない。`scripts/check-proofs.sh` で検査する
-- `#print axioms` に出てよいのは `propext`、`Classical.choice`、`Quot.sound` だけ
+- 定理が依存してよい公理（`#print axioms` に出てよいもの）は `propext`、`Classical.choice`、`Quot.sound` だけ
 - `native_decide` を使わない（コンパイラを信頼する基盤に加えてしまうため）
 - 意味論やコード生成器の定義に `@[implemented_by]`、`@[extern]`、`unsafe` を使わない
 - **定理の主張を弱めて証明を通さない。** `Correct.lean` の主要定理の主張は凍結扱い。

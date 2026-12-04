@@ -63,10 +63,6 @@ namespace SpinelSem.FromRuby.EnumStats.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
 /-- `def sum_squares(xs)` を翻訳した Lean のコード（引数はローカル変数 `xs`）。 -/
 def «sum_squares» (call : Callee) : RubyM Value := do
   sendBlock call (← var "xs") "sum" [] (blockM ["x"] ["x"] (do
@@ -75,8 +71,7 @@ def «sum_squares» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «sum_squares_eq» (call : Callee) : denote call EnumStats.«sum_squares».body = «sum_squares» call := by
-  simp only [EnumStats.«sum_squares», «sum_squares», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [EnumStats.«sum_squares», «sum_squares», denote_unfold] <;> rfl
 
 /-- `def at_least(xs, t)` を翻訳した Lean のコード（引数はローカル変数 `xs`, `t`）。 -/
 def «at_least» (call : Callee) : RubyM Value := do
@@ -86,8 +81,7 @@ def «at_least» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «at_least_eq» (call : Callee) : denote call EnumStats.«at_least».body = «at_least» call := by
-  simp only [EnumStats.«at_least», «at_least», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [EnumStats.«at_least», «at_least», denote_unfold] <;> rfl
 
 /-- `def below(xs, t)` を翻訳した Lean のコード（引数はローカル変数 `xs`, `t`）。 -/
 def «below» (call : Callee) : RubyM Value := do
@@ -97,8 +91,7 @@ def «below» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «below_eq» (call : Callee) : denote call EnumStats.«below».body = «below» call := by
-  simp only [EnumStats.«below», «below», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [EnumStats.«below», «below», denote_unfold] <;> rfl
 
 /-- `def total_at_least(h, t)` を翻訳した Lean のコード（引数はローカル変数 `h`, `t`）。 -/
 def «total_at_least» (call : Callee) : RubyM Value := do
@@ -110,8 +103,7 @@ def «total_at_least» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «total_at_least_eq» (call : Callee) : denote call EnumStats.«total_at_least».body = «total_at_least» call := by
-  simp only [EnumStats.«total_at_least», «total_at_least», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [EnumStats.«total_at_least», «total_at_least», denote_unfold] <;> rfl
 
 /-- `def triangle(n)` を翻訳した Lean のコード（引数はローカル変数 `n`）。 -/
 def «triangle» (call : Callee) : RubyM Value := do
@@ -119,7 +111,6 @@ def «triangle» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «triangle_eq» (call : Callee) : denote call EnumStats.«triangle».body = «triangle» call := by
-  simp only [EnumStats.«triangle», «triangle», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [EnumStats.«triangle», «triangle», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.EnumStats.Code

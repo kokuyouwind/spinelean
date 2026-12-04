@@ -29,7 +29,6 @@ theorem program_output (m : IntMode) :
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
-set_option linter.unusedSimpArgs false
 open SpinelSem SpinelSem.FromRuby
 
 /-!
@@ -81,9 +80,9 @@ theorem dump_body (ms : Methods) (hms : ms.find? "dump" = some ShowTable.«dump�
     (st2 := { st with env := [("xs", .ref "Array" b)], out := (ls.map (· ++ "\n")).reverse ++ st.out }) (v := .int ys.length) hms rfl (by
       rw [ShowTable.Code.«dump_eq»]
       simp only [ShowTable.Code.«dump», hp, RubyM.bind_run, var_run, List.zip_cons_cons, List.zip_nil_left, bindO_ok,
-        Env.lookup_cons, ite_true, dispatch_array, puts]
+        Env.lookup_cons, ite_true, puts]
       rw [puts_arr_run (st := { st with env := [("xs", .ref "Array" b)] }) hl, bindO_ok]
-      simp only [var_run, Env.lookup_cons, ite_true, bindO_ok, dispatch_array]
+      simp only [Env.lookup_cons, ite_true, dispatch_array]
       exact arr_size_run rfl ha)
   rw [h]
 

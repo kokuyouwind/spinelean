@@ -17,7 +17,6 @@ docs/decisions/2026-12-03-array-index-delete-uniq.md。
 
 namespace SpinelSem
 
-set_option linter.unusedSimpArgs false
 
 /-! ## Array#index -/
 
@@ -45,8 +44,8 @@ theorem arr_index_val_call {ms : Methods} {k b : Nat} {xs : List Value} {v : Val
   rw [table_succ]
   simp only [methodKey, Methods.find?] at h1 h2 h3 ⊢
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_arrIndexNB, invokeBuiltinO, invokeDefO, Methods.find?]
-  simp [aryIndexM, enumFindIndexE, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
-    defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU, enumNeedBlockE]
+  simp [aryIndexM, enumFindIndexE, enumMethod, withHomeO, catchRetO, enumFoldE, enumEachE,
+    Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU, enumNeedBlockE]
   generalize hB : Expr.seq _ _ = B
   have key : ∃ S, denote (table ms (k+1)) B c { env := [(selfKey, Value.ref "Array" b), (cmpA, v)], out := st.out, heap := st.heap, frames := st.frames } = (.ok (idxVal (xs.findIdx? (fun x => (q x).truthy))), S) ∧ S.out = st.out ∧ S.heap = st.heap ∧ S.frames = st.frames := by
     subst hB
@@ -72,14 +71,14 @@ theorem arr_index_val_call {ms : Methods} {k b : Nat} {xs : List Value} {v : Val
       have hxi : xs[i] ∈ xs := List.getElem_mem hi
       have hfi : Fits c.mode ((i : Int) + 1) := by have := hfits (i + 1) (by omega); simpa using this
       have hq' := fun s => hq _ hxi (table ms (k + 1)) c s rfl
-      simp [Block.run, blockM, blockO, bindParams, rubym, enumX, enumY, cmpVar, enumR, enumI, denoteArgs_cons, denoteArgs_nil, denote,
-        Env.lookup_set_self, var, env_lookup_eq, lookup_set_self, hI1, hA1, hq', binop, binopO, lit_run hf1, evalBinOp_add hfi]
+      simp [Block.run, blockM, blockO, bindParams, rubym, enumX, enumY, cmpVar,     
+        var, env_lookup_eq, lookup_set_self, hI1, hA1, hq', binop, binopO, lit_run hf1, evalBinOp_add hfi]
       by_cases hp : (q xs[i]).truthy = true
       · right
         simp only [hp, ite_true, breakM, RubyM.throw]
         simp [handleO, excO]
         refine ⟨_, _, ⟨rfl, rfl⟩, rfl, hsh, hso, hsf, ?_⟩
-        simp only [findIdx?_of_take_none hi hnf hp, idxVal, Option.map_some, Option.getD_some, restoreVars, hx, hy, hc']
+        simp only [findIdx?_of_take_none hi hnf hp, idxVal, restoreVars, hx, hy, hc']
         simp only [lookup_filter_ite, lookup_set_ite]; simp
       · left
         have hp' : (q xs[i]).truthy = false := by simpa using hp
@@ -140,7 +139,7 @@ theorem arr_index_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx} {s
   have hf1 : Fits c.mode 1 := fits_of_or (.inr ⟨by decide, by decide⟩)
   rw [table_succ]
   simp only [blockName, methodKey, Methods.find?] at h1 h2 h3 ⊢
-  simp [invokeO, invokeDefO, h1, h2, h3, procCallName, builtinEnumTarget_arrIndex, invokeBuiltinO, invokeBlockO, Methods.find?]
+  simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_arrIndex, invokeBuiltinO, invokeBlockO, Methods.find?]
   simp [aryIndexM, enumFindIndexE, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
     defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU, enumNeedBlockE]
   generalize hB : Expr.seq _ _ = B
@@ -168,14 +167,14 @@ theorem arr_index_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx} {s
       have hxi : xs[i] ∈ xs := List.getElem_mem hi
       have hfi : Fits c.mode ((i : Int) + 1) := by have := hfits (i + 1) (by omega); simpa using this
       have hq' : ∀ e, ub [xs[i]] { s with env := e } = (.ok (q xs[i]), { s with env := e }) := fun e => hq _ hxi _ hsf hsh
-      simp [Block.run, blockM, blockO, bindParams, rubym, enumX, enumY, cmpVar, enumR, enumI, denoteArgs_cons, denoteArgs_nil, denote,
-        Env.lookup_set_self, yieldM, yieldO, hm1, hc, hq', var, env_lookup_eq, lookup_set_self, hI1, binop, binopO, lit_run hf1, evalBinOp_add hfi]
+      simp [Block.run, blockM, blockO, bindParams, rubym, enumX, enumY, cmpVar, denoteArgs_cons, denoteArgs_nil, denote,
+        yieldM, yieldO, hm1, hc, hq', var, env_lookup_eq, lookup_set_self, hI1, binop, binopO, lit_run hf1, evalBinOp_add hfi]
       by_cases hp : (q xs[i]).truthy = true
       · right
         simp only [hp, ite_true, breakM, RubyM.throw]
         simp [handleO, excO]
         refine ⟨_, _, ⟨rfl, rfl⟩, rfl, hsh, hso, hsf, ?_⟩
-        simp only [findIdx?_of_take_none hi hnf hp, idxVal, Option.map_some, Option.getD_some, restoreVars, hx, hy, hc']
+        simp only [findIdx?_of_take_none hi hnf hp, idxVal, restoreVars, hx, hy, hc']
         simp only [lookup_filter_ite, lookup_set_ite]; simp
       · left
         have hp' : (q xs[i]).truthy = false := by simpa using hp
@@ -183,7 +182,7 @@ theorem arr_index_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx} {s
         simp [handleO, excO]
         refine ⟨_, _, ⟨rfl, rfl⟩, hsh, hso, hsf, ?_, ?_, ?_, ?_, ?_, ?_, find?_take_succ_none hi hnf hp'⟩ <;>
           simp only [restoreVars, hx, hy, hc'] <;>
-          simp only [lookup_filter_ite, lookup_set_ite] <;> simp [hr, hm, blockMarker] <;> simp [blockMarker] at hm <;> exact hm
+          simp only [lookup_filter_ite, lookup_set_ite] <;> simp [hr, blockMarker] <;> simp [blockMarker] at hm <;> exact hm
     let E0 : Env := [("%r", Value.nil), ("%i", Value.int 0), ("%a", Value.nil), ("%u", Value.bool true),
       ("%block", Value.bool true), ("self", Value.ref "Array" b)]
     have h0 : I 0 { env := E0, out := st.out, heap := st.heap, frames := st.frames } :=
@@ -375,8 +374,8 @@ theorem arr_uniq_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx} {st
   rw [table_succ]
   simp only [methodKey, Methods.find?] at h1 h2 h3 ⊢
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_arrUniqNB, invokeBuiltinO, invokeDefO, Methods.find?]
-  simp [aryUniqM, enumUniqE, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
-    defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, enumPushE]
+  simp [aryUniqM, enumUniqE, enumMethod, withHomeO, catchRetO, enumFoldE, enumEachE,
+    Expr.hasProcRet, Expr.hasProcRetList, enumPushE]
   generalize hB : Expr.ite _ _ _ = B
   have key : ∃ t a S, denote (table ms k) B c { env := [(selfKey, Value.ref "Array" b)], out := st.out, heap := st.heap, frames := st.frames } =
       (.ok (.ref "Array" a), S) ∧ S.out = st.out ∧ S.heap = st.heap ++ t ∧ arrGet (st.heap ++ t) a = some (uniqL xs) := by
@@ -389,7 +388,7 @@ theorem arr_uniq_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx} {st
       have hs' : xs.length ≤ 1 := by omega
       simp [hs, allocO, uniqL_short hs']
     · simp only [hs, ite_false]
-      simp [hashLit, hashLitO, hashPairs, arrLit, allocO, enumS, enumR, Env.lookup, List.lookup, hashKeyOk]
+      simp [hashLit, hashLitO, hashPairs, arrLit, allocO, enumS, enumR, List.lookup, hashKeyOk]
       rw [sendBlock_array]
       generalize hBK : (fun ws s => (blockM [enumX] [enumX, enumY, cmpVar] _).run ws c s) = BK
       let L := st.heap.length
@@ -412,8 +411,8 @@ theorem arr_uniq_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx} {st
           rw [lookup_set_ne _ _ (by decide), lookup_set_ne _ _ (by decide)]; exact hr
         have hhg : hashGet s.heap L = some ((U i).map (fun y => (y, .bool true)), .nil, 0) := by
           rw [hsh]; simp [hashGet, L]
-        simp [Block.run, blockM, blockO, bindParams, rubym, enumX, enumY, cmpVar, enumR, denoteArgs_cons, denoteArgs_nil, denote,
-          Env.lookup_set_self, var, blockGivenM_run, hm1, env_lookup_eq, lookup_set_self, dispatch, dispatchO, enumFallback,
+        simp [Block.run, blockM, blockO, bindParams, rubym, enumX, enumY, cmpVar, denoteArgs_cons, denoteArgs_nil, denote,
+          var, blockGivenM_run, hm1, env_lookup_eq, lookup_set_self, dispatch, dispatchO, enumFallback,
           builtinEnumPlainNames, hashSendO, hhg, hk, lookup_map_pair, hS2, hr2]
         have hx2 : List.lookup "%x" ((s.env.set "%x" xs[i]).set "%y" xs[i]) = some xs[i] := by
           rw [lookup_set_ne _ _ (by decide), lookup_set_self]
@@ -435,7 +434,7 @@ theorem arr_uniq_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx} {st
           simp only [hx2, hins, St.setHeap, hsh, Option.getD_some]
           simp only [L]
           simp only [heap_set_pair1]
-          simp [arraySendO, St.setHeap, heap_set_pair2, handleO, excO]
+          simp [arraySendO, St.setHeap, handleO, excO]
           refine ⟨_, _, ⟨rfl, rfl⟩, ?_, hso, hsf, ?_, ?_, ?_, ?_, ?_, ?_⟩
           · rw [hU]; simp [hmem]
           all_goals simp only [restoreVars, hx, hy, hc']

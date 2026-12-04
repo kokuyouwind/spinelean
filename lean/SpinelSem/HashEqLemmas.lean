@@ -14,7 +14,6 @@ docs/decisions/2026-12-03-hash-eq.md。意味論の `eqH` が、別の番地の 
 
 namespace SpinelSem
 
-set_option linter.unusedSimpArgs false
 
 /-- 意味論が Hash を Hash として扱えるヒープ: クラス名 `Hash` の Struct の印がなく、`Hash` に Comparable を include していない。 -/
 def HashOk (h : Heap) : Prop := structMembersH h "Hash" = none ∧ cmpClassH h "Hash" = false

@@ -60,10 +60,6 @@ namespace SpinelSem.FromRuby.BlockTools.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
 /-- `def sum_upto(a, b)` を翻訳した Lean のコード（引数はローカル変数 `a`, `b`）。 -/
 def «sum_upto» (call : Callee) : RubyM Value := do
   let _ ← assign "s" (← lit 0)
@@ -74,8 +70,7 @@ def «sum_upto» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «sum_upto_eq» (call : Callee) : denote call BlockTools.«sum_upto».body = «sum_upto» call := by
-  simp only [BlockTools.«sum_upto», «sum_upto», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [BlockTools.«sum_upto», «sum_upto», denote_unfold] <;> rfl
 
 /-- `def sum_downto(a, b)` を翻訳した Lean のコード（引数はローカル変数 `a`, `b`）。 -/
 def «sum_downto» (call : Callee) : RubyM Value := do
@@ -87,8 +82,7 @@ def «sum_downto» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «sum_downto_eq» (call : Callee) : denote call BlockTools.«sum_downto».body = «sum_downto» call := by
-  simp only [BlockTools.«sum_downto», «sum_downto», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [BlockTools.«sum_downto», «sum_downto», denote_unfold] <;> rfl
 
 /-- `def count_char(str, ch)` を翻訳した Lean のコード（引数はローカル変数 `str`, `ch`）。 -/
 def «count_char» (call : Callee) : RubyM Value := do
@@ -103,8 +97,7 @@ def «count_char» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «count_char_eq» (call : Callee) : denote call BlockTools.«count_char».body = «count_char» call := by
-  simp only [BlockTools.«count_char», «count_char», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [BlockTools.«count_char», «count_char», denote_unfold] <;> rfl
 
 /-- `def count_slices(xs, k)` を翻訳した Lean のコード（引数はローカル変数 `xs`, `k`）。 -/
 def «count_slices» (call : Callee) : RubyM Value := do
@@ -116,8 +109,7 @@ def «count_slices» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «count_slices_eq» (call : Callee) : denote call BlockTools.«count_slices».body = «count_slices» call := by
-  simp only [BlockTools.«count_slices», «count_slices», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [BlockTools.«count_slices», «count_slices», denote_unfold] <;> rfl
 
 /-- `def chunk_sums(xs, k)` を翻訳した Lean のコード（引数はローカル変数 `xs`, `k`）。 -/
 def «chunk_sums» (call : Callee) : RubyM Value := do
@@ -129,7 +121,6 @@ def «chunk_sums» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «chunk_sums_eq» (call : Callee) : denote call BlockTools.«chunk_sums».body = «chunk_sums» call := by
-  simp only [BlockTools.«chunk_sums», «chunk_sums», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [BlockTools.«chunk_sums», «chunk_sums», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.BlockTools.Code

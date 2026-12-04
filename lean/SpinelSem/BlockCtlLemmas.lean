@@ -70,7 +70,7 @@ theorem table_block_call_error {ms : Methods} {k : Nat} {g : String} {m : Method
     (hp : m.body.hasProcRet = false := by no_proc_ret) :
     table ms (k + 1) (blockName g) vs c st = (.error e, st2) := by
   rw [table_succ]
-  cases e <;> simp_all [invokeO, invokeDefO, invokeBlockO, catchRetO]
+  cases e <;> simp_all [invokeO, invokeBlockO, catchRetO]
 
 /-- **while の不変条件**（本体が途中で止まる場合を含む形）: 不変条件 `P` のもとで、条件の計算が成功し、真なら本体が
 成功して `P` を保ち `μ` が減るか、`next`・`break` 以外の失敗で止まって `Q` が成り立ち、偽なら `Q` が成り立つ。

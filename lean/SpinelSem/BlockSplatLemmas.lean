@@ -14,7 +14,6 @@ docs/decisions/2026-12-03-block-splat.md。
 - `strSort_perm`・`strSort_sorted`: `sort` は並べ替えで、辞書順（前の要素が後の要素より後になることはない）
 -/
 
-set_option linter.unusedSimpArgs false
 
 namespace SpinelSem
 

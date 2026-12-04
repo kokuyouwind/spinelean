@@ -12,7 +12,6 @@ docs/decisions/2026-12-01-each-with-index.md。
 - `idxSum`: 添字つきの和 `Σ g i xs[i]`（`idxSum_take_succ` で1つずつ伸ばす）
 -/
 
-set_option linter.unusedSimpArgs false
 
 namespace SpinelSem
 

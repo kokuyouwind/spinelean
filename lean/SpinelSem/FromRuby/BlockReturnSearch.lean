@@ -62,10 +62,7 @@ namespace SpinelSem.FromRuby.BlockReturnSearch.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
+set_option linter.unusedVariables false in
 /-- `def each_below(n)` を翻訳した Lean のコード（引数はローカル変数 `n`）。 -/
 def «each_below» (call : Callee) : RubyM Value := do
   let _ ← assign "i" (← lit 0)
@@ -77,8 +74,7 @@ def «each_below» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «each_below_eq» (call : Callee) : denote call BlockReturnSearch.«each_below».body = «each_below» call := by
-  simp only [BlockReturnSearch.«each_below», «each_below», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [BlockReturnSearch.«each_below», «each_below», denote_unfold] <;> rfl
 
 /-- `def index_of(xs, t)` を翻訳した Lean のコード（引数はローカル変数 `xs`, `t`）。 -/
 def «index_of» (call : Callee) : RubyM Value := do
@@ -92,8 +88,7 @@ def «index_of» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «index_of_eq» (call : Callee) : denote call BlockReturnSearch.«index_of».body = «index_of» call := by
-  simp only [BlockReturnSearch.«index_of», «index_of», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [BlockReturnSearch.«index_of», «index_of», denote_unfold] <;> rfl
 
 /-- `def apply_plus1(n, &b)` を翻訳した Lean のコード（引数はローカル変数 `n`, `b`）。 -/
 def «apply_plus1» (call : Callee) : RubyM Value := do
@@ -101,8 +96,7 @@ def «apply_plus1» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «apply_plus1_eq» (call : Callee) : denote call BlockReturnSearch.«apply_plus1».body = «apply_plus1» call := by
-  simp only [BlockReturnSearch.«apply_plus1», «apply_plus1», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [BlockReturnSearch.«apply_plus1», «apply_plus1», denote_unfold] <;> rfl
 
 /-- `def bounded(x, cap)` を翻訳した Lean のコード（引数はローカル変数 `x`, `cap`）。 -/
 def «bounded» (call : Callee) : RubyM Value := do
@@ -110,8 +104,7 @@ def «bounded» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «bounded_eq» (call : Callee) : denote call BlockReturnSearch.«bounded».body = «bounded» call := by
-  simp only [BlockReturnSearch.«bounded», «bounded», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [BlockReturnSearch.«bounded», «bounded», denote_unfold] <;> rfl
 
 /-- `def round_gap(n)` を翻訳した Lean のコード（引数はローカル変数 `n`）。 -/
 def «round_gap» (call : Callee) : RubyM Value := do
@@ -119,7 +112,6 @@ def «round_gap» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «round_gap_eq» (call : Callee) : denote call BlockReturnSearch.«round_gap».body = «round_gap» call := by
-  simp only [BlockReturnSearch.«round_gap», «round_gap», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [BlockReturnSearch.«round_gap», «round_gap», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.BlockReturnSearch.Code

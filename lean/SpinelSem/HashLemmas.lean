@@ -13,8 +13,6 @@ docs/decisions/2026-12-01-hash.md。Hash はヒープに `HeapObj.hash 組 既�
 - `intEntries` と `lookup_intEntries`: キーも値も Integer の組
 -/
 
-set_option linter.unusedSimpArgs false
-
 namespace SpinelSem
 
 section Run
@@ -55,10 +53,6 @@ theorem hash_key {st : St} {a : Nat} {es : List (Value × Value)} {d : Value} {n
     {k : Value} (hk : hashKeyOk k = true) :
     hashSendO a "key?" [k] st = (.ok (.bool (es.lookup k).isSome), st) := by
   simp [hashSendO, h, hk]
-
-theorem hashGet_setHeap_self {st : St} {a : Nat} {o : HeapObj} (ha : a < st.heap.length) :
-    (st.setHeap a o).heap[a]? = some o := by
-  simp [St.setHeap, ha]
 
 theorem hashGet_of_eq {h : Heap} {a : Nat} {es : List (Value × Value)} {d : Value} {n : Nat}
     (ha : h[a]? = some (.hash es d n)) : hashGet h a = some (es, d, n) := by

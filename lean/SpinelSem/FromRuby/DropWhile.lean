@@ -82,10 +82,6 @@ namespace SpinelSem.FromRuby.DropWhile.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
 /-- `def over_prefix(xs, t)` を翻訳した Lean のコード（引数はローカル変数 `xs`, `t`）。 -/
 def «over_prefix» (call : Callee) : RubyM Value := do
   sendBlock call (← var "xs") "take_while" [] (blockM ["x"] ["x"] (do
@@ -94,8 +90,7 @@ def «over_prefix» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «over_prefix_eq» (call : Callee) : denote call DropWhile.«over_prefix».body = «over_prefix» call := by
-  simp only [DropWhile.«over_prefix», «over_prefix», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [DropWhile.«over_prefix», «over_prefix», denote_unfold] <;> rfl
 
 /-- `def after_over(xs, t)` を翻訳した Lean のコード（引数はローカル変数 `xs`, `t`）。 -/
 def «after_over» (call : Callee) : RubyM Value := do
@@ -105,8 +100,7 @@ def «after_over» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «after_over_eq» (call : Callee) : denote call DropWhile.«after_over».body = «after_over» call := by
-  simp only [DropWhile.«after_over», «after_over», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [DropWhile.«after_over», «after_over», denote_unfold] <;> rfl
 
 /-- `def from_non_positive(xs)` を翻訳した Lean のコード（引数はローカル変数 `xs`）。 -/
 def «from_non_positive» (call : Callee) : RubyM Value := do
@@ -116,8 +110,7 @@ def «from_non_positive» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «from_non_positive_eq» (call : Callee) : denote call DropWhile.«from_non_positive».body = «from_non_positive» call := by
-  simp only [DropWhile.«from_non_positive», «from_non_positive», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [DropWhile.«from_non_positive», «from_non_positive», denote_unfold] <;> rfl
 
 /-- `def runs_from_short(xs)` を翻訳した Lean のコード（引数はローカル変数 `xs`）。 -/
 def «runs_from_short» (call : Callee) : RubyM Value := do
@@ -127,9 +120,9 @@ def «runs_from_short» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «runs_from_short_eq» (call : Callee) : denote call DropWhile.«runs_from_short».body = «runs_from_short» call := by
-  simp only [DropWhile.«runs_from_short», «runs_from_short», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [DropWhile.«runs_from_short», «runs_from_short», denote_unfold] <;> rfl
 
+set_option linter.unusedVariables false in
 /-- `class Trio` の `def initialize(a, b, c)` を翻訳した Lean のコード。 -/
 def Trio.«initialize» (call : Callee) : RubyM Value := do
   let _ ← ivarSet "@a" (← var "a")
@@ -138,9 +131,9 @@ def Trio.«initialize» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem Trio.«initialize_eq» (call : Callee) : denote call DropWhile.Trio.«initialize».body = Trio.«initialize» call := by
-  simp only [DropWhile.Trio.«initialize», Trio.«initialize», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [DropWhile.Trio.«initialize», Trio.«initialize», denote_unfold] <;> rfl
 
+set_option linter.unusedVariables false in
 /-- `class Trio` の `def each()` を翻訳した Lean のコード。 -/
 def Trio.«each» (call : Callee) : RubyM Value := do
   let _ ← yieldM [← ivar "@a"]
@@ -150,7 +143,6 @@ def Trio.«each» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem Trio.«each_eq» (call : Callee) : denote call DropWhile.Trio.«each».body = Trio.«each» call := by
-  simp only [DropWhile.Trio.«each», Trio.«each», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [DropWhile.Trio.«each», Trio.«each», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.DropWhile.Code

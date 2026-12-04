@@ -29,7 +29,6 @@ theorem program_output (m : IntMode) :
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
-set_option linter.unusedSimpArgs false
 open SpinelSem SpinelSem.FromRuby
 
 /-!
@@ -278,7 +277,7 @@ theorem tally_call (ms : Methods) (hms : ms.find? "tally" = some Tally.«tally»
     simp only [blk, blockM, Block.run, blockO]
     simp [List.lookup, S, ints, bindParams, restoreVars, Env.set, rubym, Env.lookup_cons, dispatch_hash,
       hashSendO, hashGet_last, hashKeyOk, lookup_intEntries_getD, evalBinOp_add hfit, lit_run hc1, hashInsert_bump,
-      St.setHeap, set_last, H, tallyList_take_succ xs hi]
+      St.setHeap, H, tallyList_take_succ xs hi]
   have hE : sendBlock (table ms k) (.ref "Array" b) "each" []
       (blockM ["x"] ["x"] (do
         dispatch (table ms k) (← var "counts") "[]=" [← var "x",

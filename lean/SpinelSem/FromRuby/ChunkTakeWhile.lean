@@ -43,10 +43,6 @@ namespace SpinelSem.FromRuby.ChunkTakeWhile.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
 /-- `def long_head_runs(xs)` を翻訳した Lean のコード（引数はローカル変数 `xs`）。 -/
 def «long_head_runs» (call : Callee) : RubyM Value := do
   sendBlock call (← dispatch call (← var "xs") "%chunk_e" [← procM false ["x"] [] (.send (.var "x") "even?" [])]) "take_while" [] (blockM ["_k", "v"] ["_k", "v"] (do
@@ -55,8 +51,7 @@ def «long_head_runs» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «long_head_runs_eq» (call : Callee) : denote call ChunkTakeWhile.«long_head_runs».body = «long_head_runs» call := by
-  simp only [ChunkTakeWhile.«long_head_runs», «long_head_runs», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [ChunkTakeWhile.«long_head_runs», «long_head_runs», denote_unfold] <;> rfl
 
 /-- `def long_ascent_prefix(xs)` を翻訳した Lean のコード（引数はローカル変数 `xs`）。 -/
 def «long_ascent_prefix» (call : Callee) : RubyM Value := do
@@ -66,7 +61,6 @@ def «long_ascent_prefix» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «long_ascent_prefix_eq» (call : Callee) : denote call ChunkTakeWhile.«long_ascent_prefix».body = «long_ascent_prefix» call := by
-  simp only [ChunkTakeWhile.«long_ascent_prefix», «long_ascent_prefix», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [ChunkTakeWhile.«long_ascent_prefix», «long_ascent_prefix», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.ChunkTakeWhile.Code

@@ -88,18 +88,13 @@ namespace SpinelSem.FromRuby.ArrayShiftUniq.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
 /-- `def pop_front(xs)` を翻訳した Lean のコード（引数はローカル変数 `xs`）。 -/
 def «pop_front» (call : Callee) : RubyM Value := do
   dispatch call (← var "xs") "shift" []
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «pop_front_eq» (call : Callee) : denote call ArrayShiftUniq.«pop_front».body = «pop_front» call := by
-  simp only [ArrayShiftUniq.«pop_front», «pop_front», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [ArrayShiftUniq.«pop_front», «pop_front», denote_unfold] <;> rfl
 
 /-- `def take_front(xs, n)` を翻訳した Lean のコード（引数はローカル変数 `xs`, `n`）。 -/
 def «take_front» (call : Callee) : RubyM Value := do
@@ -107,8 +102,7 @@ def «take_front» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «take_front_eq» (call : Callee) : denote call ArrayShiftUniq.«take_front».body = «take_front» call := by
-  simp only [ArrayShiftUniq.«take_front», «take_front», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [ArrayShiftUniq.«take_front», «take_front», denote_unfold] <;> rfl
 
 /-- `def drain_sum(xs)` を翻訳した Lean のコード（引数はローカル変数 `xs`）。 -/
 def «drain_sum» (call : Callee) : RubyM Value := do
@@ -120,8 +114,7 @@ def «drain_sum» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «drain_sum_eq» (call : Callee) : denote call ArrayShiftUniq.«drain_sum».body = «drain_sum» call := by
-  simp only [ArrayShiftUniq.«drain_sum», «drain_sum», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [ArrayShiftUniq.«drain_sum», «drain_sum», denote_unfold] <;> rfl
 
 /-- `def dedup_mod3(xs)` を翻訳した Lean のコード（引数はローカル変数 `xs`）。 -/
 def «dedup_mod3» (call : Callee) : RubyM Value := do
@@ -131,8 +124,7 @@ def «dedup_mod3» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «dedup_mod3_eq» (call : Callee) : denote call ArrayShiftUniq.«dedup_mod3».body = «dedup_mod3» call := by
-  simp only [ArrayShiftUniq.«dedup_mod3», «dedup_mod3», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [ArrayShiftUniq.«dedup_mod3», «dedup_mod3», denote_unfold] <;> rfl
 
 /-- `def remove_or(xs, v)` を翻訳した Lean のコード（引数はローカル変数 `xs`, `v`）。 -/
 def «remove_or» (call : Callee) : RubyM Value := do
@@ -142,7 +134,6 @@ def «remove_or» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «remove_or_eq» (call : Callee) : denote call ArrayShiftUniq.«remove_or».body = «remove_or» call := by
-  simp only [ArrayShiftUniq.«remove_or», «remove_or», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [ArrayShiftUniq.«remove_or», «remove_or», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.ArrayShiftUniq.Code

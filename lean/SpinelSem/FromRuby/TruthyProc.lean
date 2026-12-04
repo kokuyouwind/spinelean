@@ -38,10 +38,6 @@ namespace SpinelSem.FromRuby.TruthyProc.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
 /-- `def count_same_runs(xs)` を翻訳した Lean のコード（引数はローカル変数 `xs`）。 -/
 def «count_same_runs» (call : Callee) : RubyM Value := do
   let _ ← assign "n" (← lit 0)
@@ -52,8 +48,7 @@ def «count_same_runs» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «count_same_runs_eq» (call : Callee) : denote call TruthyProc.«count_same_runs».body = «count_same_runs» call := by
-  simp only [TruthyProc.«count_same_runs», «count_same_runs», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [TruthyProc.«count_same_runs», «count_same_runs», denote_unfold] <;> rfl
 
 /-- `def count_desc_cuts(xs)` を翻訳した Lean のコード（引数はローカル変数 `xs`）。 -/
 def «count_desc_cuts» (call : Callee) : RubyM Value := do
@@ -65,7 +60,6 @@ def «count_desc_cuts» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «count_desc_cuts_eq» (call : Callee) : denote call TruthyProc.«count_desc_cuts».body = «count_desc_cuts» call := by
-  simp only [TruthyProc.«count_desc_cuts», «count_desc_cuts», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [TruthyProc.«count_desc_cuts», «count_desc_cuts», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.TruthyProc.Code

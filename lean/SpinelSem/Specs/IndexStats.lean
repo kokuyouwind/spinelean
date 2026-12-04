@@ -29,7 +29,6 @@ theorem program_output (m : IntMode) :
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
-set_option linter.unusedSimpArgs false
 open SpinelSem SpinelSem.FromRuby
 
 /-!
@@ -79,7 +78,7 @@ theorem even_pos_sum_call (ms : Methods) (hms : ms.find? "even_pos_sum" = some I
       refine ⟨.int (idxSum evenPos (xs.take i) + xs[i]), S (i + 1), ?_, rfl⟩
       have hmod : ((i % 2 : Nat) : Int) = 0 := by omega
       simp [blk, body, S, blockM, Block.run, blockO, bindParams, restoreVars, Env.set, rubym, Env.lookup_cons, ints,
-        List.lookup, evalBinOp_mod_nat i 2 (by decide) (by decide), hmod, lit_run hc0, lit_run hc2, evalBinOp_add hadd,
+        List.lookup, evalBinOp_mod_nat i 2 (by decide) (by decide), lit_run hc0, lit_run hc2, evalBinOp_add hadd,
         idxSum_take_succ evenPos xs hi, evenPos, h2]
     · refine ⟨.nil, S (i + 1), ?_, rfl⟩
       have hmod : ((i % 2 : Nat) : Int) = 1 := by omega
@@ -171,7 +170,7 @@ theorem index_at_least_call (ms : Methods) (hms : ms.find? "index_at_least" = so
       List.lookup, hx]
   have hcode : IndexStats.Code.«index_at_least» (table ms k) c S =
       bindO (blockSendO c.mode blk c.fuel (.ref "Array" b) "each_with_index" [] S) (fun _ s => (.ok .nil, s)) := by
-    simp only [IndexStats.Code.«index_at_least», RubyM.bind_run, var_run, S, Env.lookup_cons, ite_true, ite_false,
+    simp only [IndexStats.Code.«index_at_least», RubyM.bind_run, var_run, S, Env.lookup_cons, ite_true, 
       bindO_ok, sendBlock_array]
     rfl
   refine table_call_ret_pure (m := IndexStats.«index_at_least») hms rfl ?_

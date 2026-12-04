@@ -53,18 +53,13 @@ namespace SpinelSem.FromRuby.FloorCeil.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
 /-- `def floor_to(x, n)` を翻訳した Lean のコード（引数はローカル変数 `x`, `n`）。 -/
 def «floor_to» (call : Callee) : RubyM Value := do
   dispatch call (← var "x") "floor" [← var "n"]
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «floor_to_eq» (call : Callee) : denote call FloorCeil.«floor_to».body = «floor_to» call := by
-  simp only [FloorCeil.«floor_to», «floor_to», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [FloorCeil.«floor_to», «floor_to», denote_unfold] <;> rfl
 
 /-- `def ceil_to(x, n)` を翻訳した Lean のコード（引数はローカル変数 `x`, `n`）。 -/
 def «ceil_to» (call : Callee) : RubyM Value := do
@@ -72,8 +67,7 @@ def «ceil_to» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «ceil_to_eq» (call : Callee) : denote call FloorCeil.«ceil_to».body = «ceil_to» call := by
-  simp only [FloorCeil.«ceil_to», «ceil_to», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [FloorCeil.«ceil_to», «ceil_to», denote_unfold] <;> rfl
 
 /-- `def bracket(x, n)` を翻訳した Lean のコード（引数はローカル変数 `x`, `n`）。 -/
 def «bracket» (call : Callee) : RubyM Value := do
@@ -81,8 +75,7 @@ def «bracket» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «bracket_eq» (call : Callee) : denote call FloorCeil.«bracket».body = «bracket» call := by
-  simp only [FloorCeil.«bracket», «bracket», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [FloorCeil.«bracket», «bracket», denote_unfold] <;> rfl
 
 /-- `def total_ceil(price, qty)` を翻訳した Lean のコード（引数はローカル変数 `price`, `qty`）。 -/
 def «total_ceil» (call : Callee) : RubyM Value := do
@@ -90,7 +83,6 @@ def «total_ceil» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «total_ceil_eq» (call : Callee) : denote call FloorCeil.«total_ceil».body = «total_ceil» call := by
-  simp only [FloorCeil.«total_ceil», «total_ceil», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [FloorCeil.«total_ceil», «total_ceil», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.FloorCeil.Code

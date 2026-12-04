@@ -20,8 +20,6 @@ namespace SpinelSem
 /-- `numsPick` の1歩。 -/
 def numPickStep (b : Bool) (m v : Value) : Value := if numOrd v m = some (if b then .lt else .gt) then v else m
 
-theorem numsPick_cons (b : Bool) (x : Value) (xs : List Value) : numsPick b (x :: xs) = xs.foldl (numPickStep b) x := rfl
-
 theorem numsPick_ints_fold_min (a : Int) (ns : List Int) :
     (ns.map Value.int).foldl (numPickStep true) (Value.int a) = .int (ns.foldl min a) := by
   induction ns generalizing a with

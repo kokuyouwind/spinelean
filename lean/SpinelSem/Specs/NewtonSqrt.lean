@@ -29,7 +29,6 @@ theorem program_output (m : IntMode) :
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
-set_option linter.unusedSimpArgs false
 open SpinelSem.FromRuby
 
 /-!
@@ -106,7 +105,7 @@ theorem newton_body (a : Float.Model) (n : Nat) (c : Ctx) (hm : c.mode = .cruby 
       subst this
       exact ⟨hout, hx⟩
   obtain ⟨s', rfl, hout, hx⟩ := hres
-  exact ⟨s', by simp [var_run, hx], hout⟩
+  exact ⟨s', by simp [hx], hout⟩
 
 /-- **`sqrt_newton(a, n)` の仕様**: どの Float `a`（NaN・無限大・負を含む）とくり返しの回数 `n` でも、呼び出しは
 `newtonIter a n` を返し、状態を変えない（CRuby モードでも Spinel モードでも同じ値）。 -/

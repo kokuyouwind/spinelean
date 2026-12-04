@@ -29,7 +29,6 @@ theorem program_output (m : IntMode) :
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
-set_option linter.unusedSimpArgs false
 
 /-!
 ### 段階54: 組み込みの Array の `find`・`any?`
@@ -94,7 +93,7 @@ theorem first_over_call (k b : Nat) (ns : List Int) (t : Int) (c : Ctx) (st : St
     rw [ArrFindAny.Code.«first_over_eq»]
     simp only [ArrFindAny.Code.«first_over», RubyM.bind_run, var_run, bindO_ok]
     have hfb : enumFallback "Array" "find" true = true := by decide
-    simp [sendBlock, blockDispatchO, hfb, Env.lookup, List.lookup]
+    simp [sendBlock, blockDispatchO, hfb, Env.lookup]
     simp only [blockM]
     rw [callBlockO_ok (inv := fun s => table afMs (k + 2) (blockName (methodKey "Array" "find")) [.ref "Array" b] c' s)
       (st := S) hfind rfl, find_gtv]
@@ -120,7 +119,7 @@ theorem any_over_call (k b : Nat) (ns : List Int) (t : Int) (c : Ctx) (st : St)
     rw [ArrFindAny.Code.«any_over_eq»]
     simp only [ArrFindAny.Code.«any_over», RubyM.bind_run, var_run, bindO_ok]
     have hfb : enumFallback "Array" "any?" true = true := by decide
-    simp [sendBlock, blockDispatchO, hfb, Env.lookup, List.lookup]
+    simp [sendBlock, blockDispatchO, hfb, Env.lookup]
     simp only [blockM]
     rw [callBlockO_ok (inv := fun s => table afMs (k + 2) (blockName (methodKey "Array" "any?")) [.ref "Array" b] c' s)
       (st := S) hany rfl, any_gtv]

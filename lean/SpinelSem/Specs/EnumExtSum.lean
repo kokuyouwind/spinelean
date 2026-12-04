@@ -29,7 +29,6 @@ theorem program_output (m : IntMode) :
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
-set_option linter.unusedSimpArgs false
 
 /-!
 ### 段階52: 外部イテレータ（`Enumerator#next` と `loop`）の一般の仕様から
@@ -127,7 +126,7 @@ theorem ext_sum_call (k b : Nat) (xs : List Int) (c : Ctx) (st : St) (ha : arrGe
     have hx : Env.lookup [("xs", Value.ref "Array" b)] "xs" = Value.ref "Array" b := rfl
     simp only [EnumExtSum.Code.«ext_sum», RubyM.bind_run, var_run, bindO_ok, assign_run, lit_run hz0]
     rw [hz, hx, heach']
-    simp only [bindO_ok, lit_run hz0]
+    simp only [bindO_ok]
     have hloop' : callBlockM (table esMs (k + 3 + 1)) "%loop" [] (blockM [] [] BODY) c S2 = (.ok .nil, sF) := hloop
     simp only [show k + 3 + 1 = k + 4 from rfl] at hloop'
     rw [hloop']

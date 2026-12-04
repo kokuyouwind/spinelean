@@ -29,7 +29,6 @@ theorem program_output (m : IntMode) :
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
-set_option linter.unusedSimpArgs false
 open SpinelSem.FromRuby
 
 /-!
@@ -74,7 +73,7 @@ theorem normalize_call (a : Float.Model) (k : Nat) (c : Ctx) (st : St) (ms : Met
   rw [Angle.Code.«normalize_deg_eq»]
   have hd := evalBinOp_ff_mod_of (mode := c.mode) (floatMod_d360 (decide (c.mode = .cruby)) a)
   simp only [d360] at hd
-  simp [rubym, Angle.Code.«normalize_deg», Angle.«normalize_deg», binop_int, binop_str, binop_float, binop_bool, binop_nil, binop_ref_nil, binop_r_nil, binop_r_int, hd]
+  simp [rubym, Angle.Code.«normalize_deg», Angle.«normalize_deg», binop_float, hd]
 
 /-- **Integer を渡したとき**: `n` を Float にしてから正規化する（`Integer#%` に Float を渡した形）。 -/
 theorem normalize_int_call (n : Int) (k : Nat) (c : Ctx) (st : St) (ms : Methods)
@@ -85,7 +84,7 @@ theorem normalize_int_call (n : Int) (k : Nat) (c : Ctx) (st : St) (ms : Methods
   rw [Angle.Code.«normalize_deg_eq»]
   have hd := evalBinOp_if_mod_of (mode := c.mode) (floatMod_d360 (decide (c.mode = .cruby)) (intToFloat n))
   simp only [d360] at hd
-  simp [rubym, Angle.Code.«normalize_deg», Angle.«normalize_deg», binop_int, binop_str, binop_float, binop_bool, binop_nil, binop_ref_nil, binop_r_nil, binop_r_int, hd]
+  simp [rubym, Angle.Code.«normalize_deg», Angle.«normalize_deg», binop_int, hd]
 
 /-- 2つの角度の差の仕様: `b - a` を正規化し、180.0 より大きければ 360.0 を引く。 -/
 def diffSpec (cr : Bool) (a b : Float.Model) : Float.Model :=
@@ -106,9 +105,9 @@ theorem angle_diff_call (a b : Float.Model) (k : Nat) (c : Ctx) (st : St) (ms : 
   unfold diffSpec
   by_cases hg : ordGt (cmpFloat (normSpec (decide (c.mode = .cruby)) (b - a)) d180) = true
   · simp only [d180] at hg
-    simp [rubym, Angle.Code.«angle_diff», Angle.«angle_diff», binop_int, binop_str, binop_float, binop_bool, binop_nil, binop_ref_nil, binop_r_nil, binop_r_int, hd, hg, Env.lookup_cons, Env.set, d360, d180]
+    simp [rubym, Angle.Code.«angle_diff», Angle.«angle_diff», binop_float, hd, hg, Env.lookup_cons, Env.set, d360, d180]
   · simp only [Bool.not_eq_true, d180] at hg
-    simp [rubym, Angle.Code.«angle_diff», Angle.«angle_diff», binop_int, binop_str, binop_float, binop_bool, binop_nil, binop_ref_nil, binop_r_nil, binop_r_int, hd, hg, Env.lookup_cons, Env.set, d360, d180]
+    simp [rubym, Angle.Code.«angle_diff», Angle.«angle_diff», binop_float, hd, hg, Env.lookup_cons, Env.set, d180]
 
 /-- **`show_fixed(x, n)` の仕様**: `x.round(n)` の結果を `to_s` した文字列を返す。`round` が例外や意味論の対象外なら
 それをそのまま返す（どの Float `x`、Integer `n`、モードでも）。 -/

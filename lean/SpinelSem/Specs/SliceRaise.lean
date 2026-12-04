@@ -31,7 +31,6 @@ theorem program_output (m : IntMode) :
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
-set_option linter.unusedSimpArgs false
 
 /-!
 ### 段階80: `rotate`・`rotate!` と、`chunk_while` のブロックが例外で止まる形
@@ -97,7 +96,7 @@ theorem turn_back_call (k b : Nat) (xs : List Value) (n : Int) (c : Ctx) (st : S
     simp [dispatch, dispatchO, hfb, Env.lookup, List.lookup]
     have hs := arr_rotate_n_run (mode := c.mode) (st := { st with env := [("xs", .ref "Array" b), ("k", .int n)] }) ha hn
     rw [hs]
-    simp [allocO, bindO, assign, neg, hneg, liftE, Env.set, List.lookup, St.setHeap, E0]
+    simp [allocO, bindO, assign, neg, hneg, liftE, Env.set, List.lookup, E0]
     have hg : arrGet (st.heap ++ [HeapObj.arr (arrRotate xs n)]) st.heap.length = some (arrRotate xs n) := by
       simp [arrGet]
     have hs2 := arr_rotate_bang_n_run (mode := c.mode)
@@ -134,15 +133,15 @@ theorem srBody_ok (pa0 k' : Nat) (c' : Ctx) (s : St) (m n : Int) (hn : 0 ≤ n) 
     denote (table srMs k') srBody c' { s with env := procArgsEnv pa0 m n s.heap } =
       (.ok (.bool (srLe (.int m) (.int n))), { s with env := procArgsEnv pa0 m n s.heap }) := by
   have : ¬ n < 0 := by omega
-  simp [srBody, srLe, denote, rubym, bindParams, yieldArgs, var_run, Env.lookup_set_self, Env.lookup_set_of_ne, binopM_int,
+  simp [srBody, srLe, denote, rubym, bindParams, yieldArgs, var_run, Env.lookup_set_self, Env.lookup_set_of_ne, 
     binop, binopO, liftE, evalBinOp_le, evalBinOp_lt, this]
 
 /-- `b` が負なら、Proc の本体は状態を変えずに ArgumentError で止まる。 -/
 theorem srBody_err (pa0 k' : Nat) (c' : Ctx) (s : St) (m n : Int) (hn : n < 0) :
     denote (table srMs k') srBody c' { s with env := procArgsEnv pa0 m n s.heap } =
       (.error (.exc "ArgumentError" "negative"), { s with env := procArgsEnv pa0 m n s.heap }) := by
-  simp [srBody, denote, rubym, bindParams, yieldArgs, var_run, Env.lookup_set_self, Env.lookup_set_of_ne, binopM_int,
-    binop, binopO, liftE, evalBinOp_lt, hn, raiseCE]
+  simp [srBody, denote, rubym, bindParams, yieldArgs, var_run, Env.lookup_set_self,  
+    binop, binopO, liftE, evalBinOp_lt, hn]
 
 
 /-- **`xs.chunk_while { |a, b| srBody }` の Enumerator を作る**: Proc・組の配列・Enumerator をヒープの末尾に足し、Enumerator を返す
@@ -170,7 +169,7 @@ theorem sr_slice_enumr (k pa0 : Nat) (xs : List Int) (c : Ctx) (st : St) (E : En
   · simp [smHeap, arrGet]
   · have := arrGet_append_list ha [smProc srBody pa0, HeapObj.arr [Value.ref "Array" pa0, Value.ref "Proc" L], HeapObj.fields fs]
     simpa [smHeap] using this
-  · simp [smHeap, L, List.getElem?_append_right]
+  · simp [smHeap]
 
 /-- Proc（ヒープの番地 `L`）を Integer `m`・`n` で呼ぶ: `n` が 0 以上なら状態を変えずに `m <= n` を返す。 -/
 theorem sr_proc_ok {H : Heap} {L pa0 : Nat} (hH : H[L]? = some (smProc srBody pa0)) (k' : Nat) (c' : Ctx) (s : St)

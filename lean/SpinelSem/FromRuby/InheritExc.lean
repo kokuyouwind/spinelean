@@ -87,19 +87,16 @@ namespace SpinelSem.FromRuby.InheritExc.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
+set_option linter.unusedVariables false in
 /-- `class Counter` の `def initialize()` を翻訳した Lean のコード。 -/
 def Counter.«initialize» (call : Callee) : RubyM Value := do
   ivarSet "@count" (← lit 0)
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem Counter.«initialize_eq» (call : Callee) : denote call InheritExc.Counter.«initialize».body = Counter.«initialize» call := by
-  simp only [InheritExc.Counter.«initialize», Counter.«initialize», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [InheritExc.Counter.«initialize», Counter.«initialize», denote_unfold] <;> rfl
 
+set_option linter.unusedVariables false in
 /-- `class Counter` の `def add(n)` を翻訳した Lean のコード。 -/
 def Counter.«add» (call : Callee) : RubyM Value := do
   let _ ← ivarSet "@count" (← binop .add (← ivar "@count") (← var "n"))
@@ -107,8 +104,7 @@ def Counter.«add» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem Counter.«add_eq» (call : Callee) : denote call InheritExc.Counter.«add».body = Counter.«add» call := by
-  simp only [InheritExc.Counter.«add», Counter.«add», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [InheritExc.Counter.«add», Counter.«add», denote_unfold] <;> rfl
 
 /-- `class StepCounter` の `def initialize(step)` を翻訳した Lean のコード。 -/
 def StepCounter.«initialize» (call : Callee) : RubyM Value := do
@@ -117,8 +113,7 @@ def StepCounter.«initialize» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem StepCounter.«initialize_eq» (call : Callee) : denote call InheritExc.StepCounter.«initialize».body = StepCounter.«initialize» call := by
-  simp only [InheritExc.StepCounter.«initialize», StepCounter.«initialize», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [InheritExc.StepCounter.«initialize», StepCounter.«initialize», denote_unfold] <;> rfl
 
 /-- `class StepCounter` の `def tick()` を翻訳した Lean のコード。 -/
 def StepCounter.«tick» (call : Callee) : RubyM Value := do
@@ -126,9 +121,9 @@ def StepCounter.«tick» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem StepCounter.«tick_eq» (call : Callee) : denote call InheritExc.StepCounter.«tick».body = StepCounter.«tick» call := by
-  simp only [InheritExc.StepCounter.«tick», StepCounter.«tick», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [InheritExc.StepCounter.«tick», StepCounter.«tick», denote_unfold] <;> rfl
 
+set_option linter.unusedVariables false in
 /-- `def find(x)` を翻訳した Lean のコード（引数はローカル変数 `x`）。 -/
 def «find» (call : Callee) : RubyM Value := do
   let _ ← if (← binop .gt (← var "x") (← lit 3)).truthy then (do
@@ -140,7 +135,6 @@ def «find» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «find_eq» (call : Callee) : denote call InheritExc.«find».body = «find» call := by
-  simp only [InheritExc.«find», «find», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [InheritExc.«find», «find», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.InheritExc.Code

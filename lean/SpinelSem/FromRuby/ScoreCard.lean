@@ -42,10 +42,7 @@ namespace SpinelSem.FromRuby.ScoreCard.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
+set_option linter.unusedVariables false in
 /-- `class ScoreCard` の `def initialize(first, second, third)` を翻訳した Lean のコード。 -/
 def ScoreCard.«initialize» (call : Callee) : RubyM Value := do
   let _ ← ivarSet "@first" (← var "first")
@@ -54,9 +51,9 @@ def ScoreCard.«initialize» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem ScoreCard.«initialize_eq» (call : Callee) : denote call ScoreCard.ScoreCard.«initialize».body = ScoreCard.«initialize» call := by
-  simp only [ScoreCard.ScoreCard.«initialize», ScoreCard.«initialize», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [ScoreCard.ScoreCard.«initialize», ScoreCard.«initialize», denote_unfold] <;> rfl
 
+set_option linter.unusedVariables false in
 /-- `class ScoreCard` の `def each()` を翻訳した Lean のコード。 -/
 def ScoreCard.«each» (call : Callee) : RubyM Value := do
   let _ ← yieldM [← ivar "@first"]
@@ -66,7 +63,6 @@ def ScoreCard.«each» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem ScoreCard.«each_eq» (call : Callee) : denote call ScoreCard.ScoreCard.«each».body = ScoreCard.«each» call := by
-  simp only [ScoreCard.ScoreCard.«each», ScoreCard.«each», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [ScoreCard.ScoreCard.«each», ScoreCard.«each», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.ScoreCard.Code

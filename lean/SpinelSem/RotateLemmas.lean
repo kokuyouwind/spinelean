@@ -14,7 +14,6 @@ docs/decisions/2026-12-04-slice-raise-rotate.md。
 
 namespace SpinelSem
 
-set_option linter.unusedSimpArgs false
 
 /-! ## 評価 -/
 

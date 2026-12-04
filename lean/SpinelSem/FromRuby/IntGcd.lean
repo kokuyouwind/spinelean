@@ -46,10 +46,7 @@ namespace SpinelSem.FromRuby.IntGcd.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
+set_option linter.unusedVariables false in
 /-- `def int_gcd(x, other)` を翻訳した Lean のコード（引数はローカル変数 `x`, `other`）。 -/
 def «int_gcd» (call : Callee) : RubyM Value := do
   if (← isAM "Integer" (← var "other")).truthy then
@@ -64,8 +61,7 @@ def «int_gcd» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «int_gcd_eq» (call : Callee) : denote call IntGcd.«int_gcd».body = «int_gcd» call := by
-  simp only [IntGcd.«int_gcd», «int_gcd», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [IntGcd.«int_gcd», «int_gcd», denote_unfold] <;> rfl
 
 /-- `def int_lcm(x, other)` を翻訳した Lean のコード（引数はローカル変数 `x`, `other`）。 -/
 def «int_lcm» (call : Callee) : RubyM Value := do
@@ -82,8 +78,7 @@ def «int_lcm» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «int_lcm_eq» (call : Callee) : denote call IntGcd.«int_lcm».body = «int_lcm» call := by
-  simp only [IntGcd.«int_lcm», «int_lcm», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [IntGcd.«int_lcm», «int_lcm», denote_unfold] <;> rfl
 
 /-- `def int_gcdlcm(x, other)` を翻訳した Lean のコード（引数はローカル変数 `x`, `other`）。 -/
 def «int_gcdlcm» (call : Callee) : RubyM Value := do
@@ -94,7 +89,6 @@ def «int_gcdlcm» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «int_gcdlcm_eq» (call : Callee) : denote call IntGcd.«int_gcdlcm».body = «int_gcdlcm» call := by
-  simp only [IntGcd.«int_gcdlcm», «int_gcdlcm», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [IntGcd.«int_gcdlcm», «int_gcdlcm», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.IntGcd.Code

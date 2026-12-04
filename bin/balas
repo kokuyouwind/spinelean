@@ -19,8 +19,8 @@
 #   bin/balas lean FILE.rb [Module]    意味論の AST と、読める Lean のコード（RubyM）を表示する（書き込まない）
 #   bin/balas add FILE.rb Module       定理の対象に登録する: harness/targets.txt に足し、
 #                                      lean/SpinelSem/FromRuby/<Module>.lean を生成し、
-#                                      ファイル全体の出力の定理を lean/SpinelSem/Specs/<Module>.lean に書いて、
-#                                      lean/Checks.lean に #print axioms を足し、Lean で確かめる
+#                                      ファイル全体の出力の定理を lean/SpinelSem/Specs/<Module>.lean に書いて、Lean で確かめる
+#                                      （公理の検査は make check の proofs が lean/SpinelSem/ の全定数について行う）
 #                                      Lean で確かめるときはメモリと時間に上限をつけ（BALAS_LEAN_MEMORY MB・BALAS_LEAN_TIMEOUT 秒）、
 #                                      decide +kernel が重すぎて止まったら変更を元に戻して --by-spec を案内する（段階26）
 #   bin/balas add FILE.rb Module --by-spec
@@ -35,8 +35,8 @@
 #                                      （--by-spec か harness/targets.txt の3列目が output-by-spec なら、全体の出力の主張だけを作る）
 #   bin/balas specs [--update]         harness/targets.txt の対象ごとに、Specs/<Module>.lean の生成部分（「メソッドの仕様」の
 #                                      見出しより上）が今の Ruby のファイルから作ったものと一致するか、output-by-spec の対象に手で書く定理が
-#                                      あるか、lean/Checks.lean に import と #print axioms があるかを確かめる。
-#                                      --update なら生成部分を作り直し（足した import と見出しの下の手で書いた部分は残す）、Checks.lean に足りない行を足す
+#                                      あるかを確かめる。
+#                                      --update なら生成部分を作り直す（足した import と見出しの下の手で書いた部分は残す）
 #
 # 環境変数 CRUBY・SPINEL が要る（harness/runners.rb と同じ）。run・add の前に `cd lean && lake build` しておく。
 # このコマンド自体は証明の外の道具。定理の正しさは Lean が確かめる（add の最後の手順）。
@@ -57,7 +57,6 @@ module Balas
   BUILD = File.join(ROOT, "build", "balas")
   TARGETS_FILE = File.join(ROOT, "harness", "targets.txt")
   SPECS_DIR = File.join(ROOT, "lean", "SpinelSem", "Specs")
-  CHECKS = File.join(ROOT, "lean", "Checks.lean")
   SPEC_MARK = "メソッドの仕様（ここから下は手で書き足す）"
   # harness/targets.txt の3列目に書くと、全体の出力の定理を decide で証明せず、主張だけを生成する（評価器での計算が重いもの）
   BY_SPEC = "output-by-spec"
@@ -822,7 +821,7 @@ module Balas
   end
 
   # add: 定理の対象に登録する。by_spec なら全体の出力の主張だけを作る（harness/targets.txt の3列目に output-by-spec）。
-  # 途中で失敗したら、書き換えたファイル（targets.txt・FromRuby・Specs・Checks.lean）を元に戻す
+  # 途中で失敗したら、書き換えたファイル（targets.txt・FromRuby・Specs）を元に戻す
   def add(file, mod, by_spec: false)
     module_name!(mod)
     read_program(file)
@@ -844,7 +843,7 @@ module Balas
     src = src.sub(/^end SpinelSem\.Specs\.#{mod}\n\z/) { "#{scaffold}\n#{_1}" } if scaffold
 
     from_ruby = File.join(ROOT, "lean", "SpinelSem", "FromRuby", "#{mod}.lean")
-    saved = { TARGETS_FILE => File.read(TARGETS_FILE), CHECKS => File.read(CHECKS),
+    saved = { TARGETS_FILE => File.read(TARGETS_FILE),
               from_ruby => (File.read(from_ruby) if File.exist?(from_ruby)), spec_file => nil }
     restore = lambda do
       saved.each { |f, text| text ? File.write(f, text) : FileUtils.rm_f(f) }
@@ -858,11 +857,7 @@ module Balas
       File.write(spec_file, src)
       puts "balas: wrote #{rel(spec_file)}"
 
-      # 3. Checks.lean に import と #print axioms を足す（output-by-spec は定理を手で書いてから足す）
-      File.write(CHECKS, checks_with(File.read(CHECKS), mod, by_spec ? [] : names))
-      puts "balas: updated lean/Checks.lean"
-
-      # 4. Lean で確かめる（上限つき）
+      # 3. Lean で確かめる（上限つき）
       puts "balas: Lean で確かめています（上限 #{LEAN_MEMORY} MB・#{LEAN_TIMEOUT} 秒）"
       res, out = lean_check(spec_file, mod)
     rescue StandardError, Interrupt
@@ -875,7 +870,7 @@ module Balas
         puts "balas: #{path} の全体の出力の主張（#{claims.map(&:first).join(', ')}）と、トップレベルの文ごとの仕様（Step<i>・Call<i>）から"
         puts "  全体の出力を示す定理を作りました（メソッドを呼ばない文と、文ごとの仕様から先は自動で証明済み）"
         puts "  #{rel(spec_file)} の「#{SPEC_MARK}」の下に、メソッドの仕様と、手で示す文・呼び出しの仕様のひな形を書きました。"
-        puts "  sorry を埋めて、bin/balas specs --update で lean/Checks.lean に #print axioms を足してください"
+        puts "  sorry を埋めて、bin/balas specs と make check で確かめてください"
         puts "  （書き方は docs/balas-spec-guide.md。sorry が残っている間は make check が通りません）"
       elsif by_spec && scaffold
         puts "balas: #{path} の全体の出力の主張（#{claims.map(&:first).join(', ')}）と、トップレベルの呼び出しの仕様（CallSpecs）から"
@@ -884,13 +879,13 @@ module Balas
         claims.reject { |c, _| src.include?("CallSpecs#{c.delete_prefix('ProgramOutput')} ") }.each do |c, t|
           puts "  #{c} は呼び出しが値を返さないので（例外で止まるなど）ひな形がありません。theorem #{t} : #{c} を手で書いてください"
         end
-        puts "  sorry を埋めて、bin/balas specs --update で lean/Checks.lean に #print axioms を足してください"
+        puts "  sorry を埋めて、bin/balas specs と make check で確かめてください"
         puts "  （書き方は docs/balas-spec-guide.md。sorry が残っている間は make check が通りません）"
       elsif by_spec
         puts "balas: #{path} の全体の出力の主張（#{claims.map(&:first).join(', ')}）を作りました"
         puts "  次に #{rel(spec_file)} の「#{SPEC_MARK}」の下に、メソッドの仕様と"
         claims.each { |c, t| puts "    theorem #{t} : #{c}" }
-        puts "  を書き、lean/Checks.lean に #print axioms を足してください（bin/balas specs が確かめます。書くまで make check は通りません）"
+        puts "  を書いてください（bin/balas specs が確かめます。書くまで make check は通りません）"
         puts "  （ふつうはトップレベルの文ごとの仕様のひな形も作ります。作れなかった理由は上に出しています。書き方は docs/balas-spec-guide.md）"
       else
         puts "balas: #{path} の全体の出力の定理を証明しました（#{names.join(', ')}）"
@@ -917,17 +912,6 @@ module Balas
     end
   end
 
-  # Checks.lean に Specs/<Module> の import と、names の #print axioms を足したもの
-  def checks_with(checks, mod, names)
-    imp = "import SpinelSem.Specs.#{mod}\n"
-    unless checks.include?(imp)
-      last_import = checks.lines.rindex { _1.start_with?("import ") }
-      checks = checks.lines.insert(last_import + 1, imp).join
-    end
-    names.each { |n| checks += "#print axioms #{n}\n" unless checks.include?("#print axioms #{n}\n") }
-    checks
-  end
-
   def read_targets
     File.readlines(TARGETS_FILE, chomp: true, encoding: "UTF-8").reject { _1.strip.empty? || _1.start_with?("#") }.map { |l| p, m, *o = l.split(/\s+/); [p, m, o] }
   end
@@ -944,15 +928,14 @@ module Balas
   end
 
   # 対象ごとに、Specs/<Module>.lean があり、生成部分が今の Ruby のファイルから作ったものと一致するか、
-  # output-by-spec なら手で書く定理があるか、lean/Checks.lean に import と #print axioms があるかを確かめる。
-  # update なら、生成部分を作り直し（足した import と手で書いた部分はそのまま残す）、Checks.lean に足りない行を足す
+  # output-by-spec なら手で書く定理があるかを確かめる。
+  # update なら、生成部分を作り直す（足した import と手で書いた部分はそのまま残す）
   def specs(update: false)
     bad = []
-    checks = File.read(CHECKS)
     read_targets.each do |path, mod, opts|
       spec_file = File.join(SPECS_DIR, "#{mod}.lean")
       by_spec = opts.include?(BY_SPEC)
-      gen, names, claims = spec_source(File.join(ROOT, path), mod, by_spec:, quiet: true)
+      gen, _names, claims = spec_source(File.join(ROOT, path), mod, by_spec:, quiet: true)
       g_imports, g_body, = split_spec(gen, mod)
       unless File.exist?(spec_file)
         bad << "#{rel(spec_file)} がありません（bin/balas add #{path} #{mod} で作れます）"
@@ -965,20 +948,9 @@ module Balas
       end
       imports, body, hand = parts
       bad << "#{rel(spec_file)} の手で書く部分に sorry が残っています（docs/balas-spec-guide.md）" if hand.match?(/\bsorry\b/)
-      proved = names
       if by_spec
         missing = claims.reject { |c, t| hand.include?("theorem #{t} : #{c}") }
         missing.each { |c, t| bad << "#{rel(spec_file)} に theorem #{t} : #{c} がありません（#{BY_SPEC} の対象。手で証明を書きます）" }
-        proved = names.reject { |n| missing.any? { |_, t| n.end_with?(".#{t}") } }
-      end
-      want = checks_with(checks, mod, proved)
-      if want != checks
-        if update
-          checks = want
-          puts "balas: lean/Checks.lean に #{mod} の import か #print axioms を足しました"
-        else
-          bad << "lean/Checks.lean に #{mod} の import か #print axioms（#{proved.join(', ')}）がありません（bin/balas specs --update で足せます）"
-        end
       end
       next if body == g_body && (g_imports - imports).empty?
 
@@ -989,7 +961,6 @@ module Balas
         bad << "#{rel(spec_file)} の生成部分が #{path} から作ったものと違います（bin/balas specs --update で作り直せます）"
       end
     end
-    File.write(CHECKS, checks) if update && checks != File.read(CHECKS)
     bad.each { warn "balas: #{_1}" }
     exit 1 unless bad.empty?
     puts "balas: Specs/ は #{read_targets.size} 件の対象とそろっています"

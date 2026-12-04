@@ -30,7 +30,6 @@ theorem program_output (m : IntMode) :
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
 
-set_option linter.unusedSimpArgs false
 
 /-!
 ### 段階70: キーに nil・Symbol・`:_alone` を返す `chunk` の Enumerator の `map`
@@ -93,7 +92,7 @@ theorem key_chunk_map {e : Expr} {κ : Int → Value}
       arrGet st'.heap (st.heap.length + 3) = some ((keyRuns κ xs).map f) ∧
       HeapUpd (fun j => st.heap.length ≤ j) st.heap st'.heap := by
   simp only [RubyM.bind_run, var_run, bindO_ok]
-  simp [procM, procLitO, ensureCells, allocO, List.lookup, ctorKey, Env.lookup, Env.set]
+  simp [procM, procLitO, ensureCells, allocO, List.lookup, ctorKey, Env.lookup]
   let L := st.heap.length
   let P0 : Env := procEnv [("xs", Value.ref "Array" pa0)] []
   let S1 : St := St.mk [("xs", Value.ref "Array" pa0)] st.out
@@ -120,7 +119,7 @@ theorem key_chunk_map {e : Expr} {κ : Int → Value}
       table ckMs (k' + 1) procCallName [.ref "Proc" L, ys[i]] c' s = (.ok (ks[i]'(by omega)), s) := by
     intro i hi k' c' s _ hu
     have hH : H[L]? = some (.proc false ["x"] e P0) := by
-      simp [H, S1, L, List.getElem?_append_left, List.getElem?_append_right]
+      simp [H, S1, L]
     have hh := hu.getElem? (by simp [H, S1, L]) hH
     have hyi : ys[i] = .int (xs[i]'(by omega)) := by simp [ys]
     have hki : ks[i]'(by omega) = κ (xs[i]'(by omega)) := by simp [ks]
@@ -184,7 +183,7 @@ theorem nz_proc_call {k' L : Nat} {P0 : Env} {c' : Ctx} {s : St} (n : Int)
       (.ok (nzKey n), { s with env := bindParams P0 ["x"] (yieldArgs ["x"] [.int n] s.heap) }) := by
     rw [yieldArgs_one]
     by_cases h0 : n = 0 <;>
-      simp [denote, rubym, bindParams, var_run, Env.lookup_set_self, h0, nzKey, binopM_int, binop, binopO, evalBinOp,
+      simp [denote, rubym, bindParams, var_run, Env.lookup_set_self, h0, nzKey, binop, binopO, evalBinOp,
         intBinOp, liftE]
   rw [table_proc_call h1 h2 h3 hh hb]
 
@@ -213,7 +212,7 @@ theorem alone_proc_call {k' L : Nat} {P0 : Env} {c' : Ctx} {s : St} (n : Int)
       (.ok (aloneKey n), { s with env := bindParams P0 ["x"] (yieldArgs ["x"] [.int n] s.heap) }) := by
     rw [yieldArgs_one]
     by_cases h0 : n = 0 <;>
-      simp [denote, rubym, bindParams, var_run, Env.lookup_set_self, h0, aloneKey, binopM_int, binop, binopO, evalBinOp,
+      simp [denote, rubym, bindParams, var_run, Env.lookup_set_self, h0, aloneKey, binop, binopO, evalBinOp,
         intBinOp, liftE, symLit]
   rw [table_proc_call h1 h2 h3 hh hb]
 
@@ -244,7 +243,7 @@ theorem keyRuns_sum_length (κ : Int → Value) (xs : List Int) :
     intro ys
     induction ys with
     | nil => rfl
-    | cons n ys ih => by_cases hd : DropKey (κ n) <;> simp [List.filter_cons, hd, ih]
+    | cons n ys ih => by_cases hd : DropKey (κ n) <;> simp [hd, ih]
   simpa [keyRuns, Function.comp_def, hz] using h
 
 /-- 区切りの長さはどれも正。 -/

@@ -36,10 +36,6 @@ namespace SpinelSem.FromRuby.Stats.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
 /-- `def average(xs)` を翻訳した Lean のコード（引数はローカル変数 `xs`）。 -/
 def «average» (call : Callee) : RubyM Value := do
   let _ ← assign "sum" (← lit 0)
@@ -50,8 +46,7 @@ def «average» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «average_eq» (call : Callee) : denote call Stats.«average».body = «average» call := by
-  simp only [Stats.«average», «average», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [Stats.«average», «average», denote_unfold] <;> rfl
 
 /-- `def variance(xs)` を翻訳した Lean のコード（引数はローカル変数 `xs`）。 -/
 def «variance» (call : Callee) : RubyM Value := do
@@ -65,7 +60,6 @@ def «variance» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «variance_eq» (call : Callee) : denote call Stats.«variance».body = «variance» call := by
-  simp only [Stats.«variance», «variance», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [Stats.«variance», «variance», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.Stats.Code

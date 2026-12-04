@@ -36,10 +36,6 @@ namespace SpinelSem.FromRuby.EnumPrimNext.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
 /-- `def char_count(s)` を翻訳した Lean のコード（引数はローカル変数 `s`）。 -/
 def «char_count» (call : Callee) : RubyM Value := do
   let _ ← assign "e" (← dispatch call (← var "s") "each_char" [])
@@ -52,8 +48,7 @@ def «char_count» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «char_count_eq» (call : Callee) : denote call EnumPrimNext.«char_count».body = «char_count» call := by
-  simp only [EnumPrimNext.«char_count», «char_count», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [EnumPrimNext.«char_count», «char_count», denote_unfold] <;> rfl
 
 /-- `def down_sum(hi, lo)` を翻訳した Lean のコード（引数はローカル変数 `hi`, `lo`）。 -/
 def «down_sum» (call : Callee) : RubyM Value := do
@@ -66,7 +61,6 @@ def «down_sum» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «down_sum_eq» (call : Callee) : denote call EnumPrimNext.«down_sum».body = «down_sum» call := by
-  simp only [EnumPrimNext.«down_sum», «down_sum», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [EnumPrimNext.«down_sum», «down_sum», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.EnumPrimNext.Code

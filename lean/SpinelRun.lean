@@ -440,11 +440,29 @@ partial def exprToLean : Expr → String
 /-! ## AST → 読める Lean のコード（`RubyM` の do 記法）
 
 翻訳 `denote` を展開した形を、人が読める Lean のソースとして出す。出力は証明の外だが、
-生成物の中で `denote call «m».body = Code.«m» call` を証明する（`simp only [denote, ...]` とモナドの法則）ので、
+生成物の中で `denote call «m».body = Code.«m» call` を証明する（simp の集合 `denote_unfold`: `denote` の展開とモナドの法則）ので、
 この出力が翻訳と違えばビルドが失敗する。
 
 `(← e)` は Lean が囲む do の要素の直前に持ち上げるので、条件や while の本体・if の枝は `do` で囲み、
 持ち上げが外に出ないようにする。 -/
+
+/-- 生成したコード `code` が呼び出し先 `call` を使っていないときに、定義の前につける行。どのメソッドのコードも同じ形
+`(call : Callee) : RubyM Value` にそろえるので（一致の定理 `«m_eq»` と仕様の証明がそう扱う）、呼び出しのないメソッドでは `call` を
+使わない。その定義だけ「使っていない変数」の警告を切る。文字列リテラルの中と、`.call` のように前に `.` がつく名前は数えない。 -/
+def unusedCallNote (code : String) : String :=
+  let isId (ch : Char) : Bool := ch.isAlphanum || ch == '_' || ch == '.' || ch == '\''
+  let step (acc : Bool × Bool × Bool × String) (ch : Char) : Bool × Bool × Bool × String :=
+    let (found, inStr, esc, tok) := acc
+    if inStr then
+      if esc then (found, true, false, "")
+      else if ch == '\\' then (found, true, true, "")
+      else if ch == '"' then (found, false, false, "")
+      else (found, true, false, "")
+    else if ch == '"' then (found || tok == "call", true, false, "")
+    else if isId ch then (found, false, false, tok.push ch)
+    else (found || tok == "call", false, false, "")
+  let (found, _, _, tok) := code.foldl step (false, false, false, "")
+  if found || tok == "call" then "" else "set_option linter.unusedVariables false in\n"
 
 def binOpCodeName : BinOp → String := binOpLeanName
 
@@ -616,13 +634,13 @@ def {q} : MethodDef where
   params := [{", ".intercalate (m.params.map leanStr)}]
   body := {exprToLean m.body}{blockParamLean m}{defaultsLean m}
 "
-          codes := codes.push s!"/-- `{if cd.isModule then "module" else "class"} {cd.name}` の `def {m.name}({rubyParams m})` を翻訳した Lean のコード。 -/
+          let code ← blockCode 1 m.body
+          codes := codes.push s!"{unusedCallNote code}/-- `{if cd.isModule then "module" else "class"} {cd.name}` の `def {m.name}({rubyParams m})` を翻訳した Lean のコード。 -/
 def {q} (call : Callee) : RubyM Value := do
-{← blockCode 1 m.body}
+{code}
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem {cd.name}.«{m.name}_eq» (call : Callee) : denote call {modName}.{q}.body = {q} call := by
-  simp only [{modName}.{q}, {q}, denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [{modName}.{q}, {q}, denote_unfold] <;> rfl
 "
           mems := mems.push s!".defn {q}"
       -- 段階43: モジュールの関数 `def self.f`
@@ -638,13 +656,13 @@ def {q} : MethodDef where
   params := [{", ".intercalate (m.params.map leanStr)}]
   body := {exprToLean m.body}{blockParamLean m}{defaultsLean m}
 "
-        codes := codes.push s!"/-- `module {cd.name}` の `def self.{m.name}({rubyParams m})` を翻訳した Lean のコード。 -/
+        let code ← blockCode 1 m.body
+        codes := codes.push s!"{unusedCallNote code}/-- `module {cd.name}` の `def self.{m.name}({rubyParams m})` を翻訳した Lean のコード。 -/
 def {q} (call : Callee) : RubyM Value := do
-{← blockCode 1 m.body}
+{code}
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem {cd.name}.«self.{m.name}_eq» (call : Callee) : denote call {modName}.{q}.body = {q} call := by
-  simp only [{modName}.{q}, {q}, denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [{modName}.{q}, {q}, denote_unfold] <;> rfl
 "
         sms := sms.push q
       let parentLine := match cd.parent with
@@ -678,13 +696,13 @@ def «{m.name}» : MethodDef where
   params := [{", ".intercalate (m.params.map leanStr)}]
   body := {exprToLean m.body}{blockParamLean m}{defaultsLean m}
 "
-      codes := codes.push s!"/-- `def {m.name}({rubyParams m})` を翻訳した Lean のコード（引数はローカル変数 {", ".intercalate ((m.params ++ m.blockParam.toList).map fun x => s!"`{x}`")}）。 -/
+      let code ← blockCode 1 m.body
+      codes := codes.push s!"{unusedCallNote code}/-- `def {m.name}({rubyParams m})` を翻訳した Lean のコード（引数はローカル変数 {", ".intercalate ((m.params ++ m.blockParam.toList).map fun x => s!"`{x}`")}）。 -/
 def «{m.name}» (call : Callee) : RubyM Value := do
-{← blockCode 1 m.body}
+{code}
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «{m.name}_eq» (call : Callee) : denote call {modName}.«{m.name}».body = «{m.name}» call := by
-  simp only [{modName}.«{m.name}», «{m.name}», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [{modName}.«{m.name}», «{m.name}», denote_unfold] <;> rfl
 "
       stmts := stmts.push s!".defn «{m.name}»"
     | .expr e => stmts := stmts.push s!".expr {exprToLean e}"
@@ -709,10 +727,6 @@ end SpinelSem.FromRuby.{modName}
 namespace SpinelSem.FromRuby.{modName}.Code
 
 open SpinelSem
-
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
 
 {"\n".intercalate codes.toList}
 end SpinelSem.FromRuby.{modName}.Code

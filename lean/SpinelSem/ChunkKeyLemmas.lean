@@ -22,7 +22,6 @@ Integer・true / false・String（`PlainKey`）に限っていた。段階70 で
 
 namespace SpinelSem
 
-set_option linter.unusedSimpArgs false
 
 /-! ### `to_a`・`select`・`reject`・`map`（キーに `ChunkKey` を許す形） -/
 
@@ -141,7 +140,7 @@ theorem enumr_chunk_rejectK {ms : Methods} {k a w b p : Nat} {fs : List (String 
         simpa using hr.append t
       · simp only [hgi, List.filter_cons, List.filter_nil]
         simp at hgi
-        simp only [hgi, Bool.not_false, ite_true, Bool.false_eq_true, ite_false]
+        simp only [Bool.not_false, ite_true, Bool.false_eq_true, ite_false]
         exact (hr.snoc hv).append t)
   refine ⟨vs, s', hrun, he, hI, hva, ?_, hu⟩
   rwa [List.take_of_length_le (Nat.le_refl _)] at hR

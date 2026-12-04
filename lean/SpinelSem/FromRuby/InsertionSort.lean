@@ -37,10 +37,6 @@ namespace SpinelSem.FromRuby.InsertionSort.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
 /-- `def insert(a, j)` を翻訳した Lean のコード（引数はローカル変数 `a`, `j`）。 -/
 def «insert» (call : Callee) : RubyM Value := do
   if (← binop .gt (← var "j") (← lit 0)).truthy then
@@ -56,8 +52,7 @@ def «insert» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «insert_eq» (call : Callee) : denote call InsertionSort.«insert».body = «insert» call := by
-  simp only [InsertionSort.«insert», «insert», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [InsertionSort.«insert», «insert», denote_unfold] <;> rfl
 
 /-- `def insertion_sort(a)` を翻訳した Lean のコード（引数はローカル変数 `a`）。 -/
 def «insertion_sort» (call : Callee) : RubyM Value := do
@@ -70,7 +65,6 @@ def «insertion_sort» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «insertion_sort_eq» (call : Callee) : denote call InsertionSort.«insertion_sort».body = «insertion_sort» call := by
-  simp only [InsertionSort.«insertion_sort», «insertion_sort», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [InsertionSort.«insertion_sort», «insertion_sort», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.InsertionSort.Code

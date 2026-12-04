@@ -79,7 +79,7 @@ theorem table_proc_call_ret {ms : Methods} {k : Nat} {p : Nat} {ps : List String
     unfold procRetErr at h; split at h <;> cases h
   have hnb : ∀ w, procRetErr env p v ≠ .brk w := fun w h => by
     unfold procRetErr at h; split at h <;> cases h
-  simp only [invokeO, invokeDefO, hf, hbt, hpt, ite_true, invokeProcO, hh, hp]
+  simp only [invokeO, hf, hbt, hpt, ite_true, invokeProcO, hh, hp]
   simp only [Bool.false_and, Bool.and_false, Bool.false_eq_true, ite_false, and_false, withHomeO_false, hb, retToO_ret]
   have hnx : ∀ c m r, procRetErr env p v ≠ .exc c m r := fun c m r h => by
     unfold procRetErr at h; split at h <;> cases h

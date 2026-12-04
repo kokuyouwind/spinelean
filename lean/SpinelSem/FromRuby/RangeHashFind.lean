@@ -54,10 +54,6 @@ namespace SpinelSem.FromRuby.RangeHashFind.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
 /-- `def first_over_r(lo, hi, t)` を翻訳した Lean のコード（引数はローカル変数 `lo`, `hi`, `t`）。 -/
 def «first_over_r» (call : Callee) : RubyM Value := do
   sendBlock call (← rangeM false (← var "lo") (← var "hi")) "find" [] (blockM ["x"] ["x"] (do
@@ -66,8 +62,7 @@ def «first_over_r» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «first_over_r_eq» (call : Callee) : denote call RangeHashFind.«first_over_r».body = «first_over_r» call := by
-  simp only [RangeHashFind.«first_over_r», «first_over_r», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [RangeHashFind.«first_over_r», «first_over_r», denote_unfold] <;> rfl
 
 /-- `def any_over_r(lo, hi, t)` を翻訳した Lean のコード（引数はローカル変数 `lo`, `hi`, `t`）。 -/
 def «any_over_r» (call : Callee) : RubyM Value := do
@@ -77,8 +72,7 @@ def «any_over_r» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «any_over_r_eq» (call : Callee) : denote call RangeHashFind.«any_over_r».body = «any_over_r» call := by
-  simp only [RangeHashFind.«any_over_r», «any_over_r», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [RangeHashFind.«any_over_r», «any_over_r», denote_unfold] <;> rfl
 
 /-- `def first_val_over(h, t)` を翻訳した Lean のコード（引数はローカル変数 `h`, `t`）。 -/
 def «first_val_over» (call : Callee) : RubyM Value := do
@@ -88,8 +82,7 @@ def «first_val_over» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «first_val_over_eq» (call : Callee) : denote call RangeHashFind.«first_val_over».body = «first_val_over» call := by
-  simp only [RangeHashFind.«first_val_over», «first_val_over», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [RangeHashFind.«first_val_over», «first_val_over», denote_unfold] <;> rfl
 
 /-- `def any_val_over(h, t)` を翻訳した Lean のコード（引数はローカル変数 `h`, `t`）。 -/
 def «any_val_over» (call : Callee) : RubyM Value := do
@@ -99,7 +92,6 @@ def «any_val_over» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «any_val_over_eq» (call : Callee) : denote call RangeHashFind.«any_val_over».body = «any_val_over» call := by
-  simp only [RangeHashFind.«any_val_over», «any_val_over», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [RangeHashFind.«any_val_over», «any_val_over», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.RangeHashFind.Code

@@ -78,10 +78,7 @@ namespace SpinelSem.FromRuby.LinkedList.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
+set_option linter.unusedVariables false in
 /-- `class Node` の `def initialize(head, tail)` を翻訳した Lean のコード。 -/
 def Node.«initialize» (call : Callee) : RubyM Value := do
   let _ ← ivarSet "@head" (← var "head")
@@ -89,8 +86,7 @@ def Node.«initialize» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem Node.«initialize_eq» (call : Callee) : denote call LinkedList.Node.«initialize».body = Node.«initialize» call := by
-  simp only [LinkedList.Node.«initialize», Node.«initialize», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [LinkedList.Node.«initialize», Node.«initialize», denote_unfold] <;> rfl
 
 /-- `def list_length(l)` を翻訳した Lean のコード（引数はローカル変数 `l`）。 -/
 def «list_length» (call : Callee) : RubyM Value := do
@@ -101,8 +97,7 @@ def «list_length» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «list_length_eq» (call : Callee) : denote call LinkedList.«list_length».body = «list_length» call := by
-  simp only [LinkedList.«list_length», «list_length», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [LinkedList.«list_length», «list_length», denote_unfold] <;> rfl
 
 /-- `def append(a, b)` を翻訳した Lean のコード（引数はローカル変数 `a`, `b`）。 -/
 def «append» (call : Callee) : RubyM Value := do
@@ -113,8 +108,7 @@ def «append» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «append_eq» (call : Callee) : denote call LinkedList.«append».body = «append» call := by
-  simp only [LinkedList.«append», «append», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [LinkedList.«append», «append», denote_unfold] <;> rfl
 
 /-- `def rev_onto(l, acc)` を翻訳した Lean のコード（引数はローカル変数 `l`, `acc`）。 -/
 def «rev_onto» (call : Callee) : RubyM Value := do
@@ -125,8 +119,7 @@ def «rev_onto» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «rev_onto_eq» (call : Callee) : denote call LinkedList.«rev_onto».body = «rev_onto» call := by
-  simp only [LinkedList.«rev_onto», «rev_onto», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [LinkedList.«rev_onto», «rev_onto», denote_unfold] <;> rfl
 
 /-- `def reverse(l)` を翻訳した Lean のコード（引数はローカル変数 `l`）。 -/
 def «reverse» (call : Callee) : RubyM Value := do
@@ -134,8 +127,7 @@ def «reverse» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «reverse_eq» (call : Callee) : denote call LinkedList.«reverse».body = «reverse» call := by
-  simp only [LinkedList.«reverse», «reverse», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [LinkedList.«reverse», «reverse», denote_unfold] <;> rfl
 
 /-- `def range_list(n)` を翻訳した Lean のコード（引数はローカル変数 `n`）。 -/
 def «range_list» (call : Callee) : RubyM Value := do
@@ -146,8 +138,7 @@ def «range_list» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «range_list_eq» (call : Callee) : denote call LinkedList.«range_list».body = «range_list» call := by
-  simp only [LinkedList.«range_list», «range_list», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [LinkedList.«range_list», «range_list», denote_unfold] <;> rfl
 
 /-- `def show(l)` を翻訳した Lean のコード（引数はローカル変数 `l`）。 -/
 def «show» (call : Callee) : RubyM Value := do
@@ -158,7 +149,6 @@ def «show» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «show_eq» (call : Callee) : denote call LinkedList.«show».body = «show» call := by
-  simp only [LinkedList.«show», «show», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [LinkedList.«show», «show», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.LinkedList.Code

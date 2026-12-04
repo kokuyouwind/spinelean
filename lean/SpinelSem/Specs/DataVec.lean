@@ -30,7 +30,6 @@ theorem program_output (m : IntMode) :
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
-set_option linter.unusedSimpArgs false
 open SpinelSem.FromRuby
 
 /-!
@@ -87,8 +86,7 @@ theorem norm1_call (a : Nat) (fs : List (String × Value)) (x y : Int) (k : Nat)
   have hself : selfVal c S = (.ok (.ref "Vec2" a), S) := by simp [selfVal, evalSelf, hSe, liftE, selfKey]
   simp only [DataVec.Code.Taxicab.norm1, RubyM.bind_run, hself, bindO_ok,
     dispatch_ref (cls := "Vec2") (f := "x") _ _ (by simp) (by simp) (by simp),
-    dispatch_ref (cls := "Vec2") (f := "y") _ _ (by simp) (by simp) (by simp),
-    ra, sa, hx, hy]
+    ra, hx]
   rw [dispatch_int (f := "abs")]
   simp only [evalSend_abs h1, liftE_ok, bindO_ok, hself]
   rw [dispatch_ref (cls := "Vec2") (f := "y") _ _ (by simp) (by simp) (by simp), sa, hy]

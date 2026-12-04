@@ -43,18 +43,13 @@ namespace SpinelSem.FromRuby.StructVec.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
 /-- `class Vec` の `def dot(o)` を翻訳した Lean のコード。 -/
 def Vec.«dot» (call : Callee) : RubyM Value := do
   binop .add (← binop .mul (← dispatch call (← selfVal) "x" []) (← dispatch call (← var "o") "x" [])) (← binop .mul (← dispatch call (← selfVal) "y" []) (← dispatch call (← var "o") "y" []))
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem Vec.«dot_eq» (call : Callee) : denote call StructVec.Vec.«dot».body = Vec.«dot» call := by
-  simp only [StructVec.Vec.«dot», Vec.«dot», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [StructVec.Vec.«dot», Vec.«dot», denote_unfold] <;> rfl
 
 /-- `class Vec` の `def scale!(k)` を翻訳した Lean のコード。 -/
 def Vec.«scale!» (call : Callee) : RubyM Value := do
@@ -64,7 +59,6 @@ def Vec.«scale!» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem Vec.«scale!_eq» (call : Callee) : denote call StructVec.Vec.«scale!».body = Vec.«scale!» call := by
-  simp only [StructVec.Vec.«scale!», Vec.«scale!», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [StructVec.Vec.«scale!», Vec.«scale!», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.StructVec.Code

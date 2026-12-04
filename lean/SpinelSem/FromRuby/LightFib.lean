@@ -45,10 +45,7 @@ namespace SpinelSem.FromRuby.LightFib.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
+set_option linter.unusedVariables false in
 /-- `def next_light(s)` を翻訳した Lean のコード（引数はローカル変数 `s`）。 -/
 def «next_light» (call : Callee) : RubyM Value := do
   caseM (← var "s") [[(.sym "green")], [(.sym "yellow")]] [
@@ -64,8 +61,7 @@ def «next_light» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «next_light_eq» (call : Callee) : denote call LightFib.«next_light».body = «next_light» call := by
-  simp only [LightFib.«next_light», «next_light», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [LightFib.«next_light», «next_light», denote_unfold] <;> rfl
 
 /-- `def cycle(s, n)` を翻訳した Lean のコード（引数はローカル変数 `s`, `n`）。 -/
 def «cycle» (call : Callee) : RubyM Value := do
@@ -78,9 +74,9 @@ def «cycle» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «cycle_eq» (call : Callee) : denote call LightFib.«cycle».body = «cycle» call := by
-  simp only [LightFib.«cycle», «cycle», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [LightFib.«cycle», «cycle», denote_unfold] <;> rfl
 
+set_option linter.unusedVariables false in
 /-- `def fib_pair(n)` を翻訳した Lean のコード（引数はローカル変数 `n`）。 -/
 def «fib_pair» (call : Callee) : RubyM Value := do
   let _ ← masgnM [(.var "a"), (.var "b")] [← lit 0, ← lit 1]
@@ -93,7 +89,6 @@ def «fib_pair» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «fib_pair_eq» (call : Callee) : denote call LightFib.«fib_pair».body = «fib_pair» call := by
-  simp only [LightFib.«fib_pair», «fib_pair», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [LightFib.«fib_pair», «fib_pair», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.LightFib.Code

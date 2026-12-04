@@ -52,10 +52,6 @@ namespace SpinelSem.FromRuby.IndexStats.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
 /-- `def even_pos_sum(xs)` を翻訳した Lean のコード（引数はローカル変数 `xs`）。 -/
 def «even_pos_sum» (call : Callee) : RubyM Value := do
   let _ ← assign "s" (← lit 0)
@@ -69,8 +65,7 @@ def «even_pos_sum» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «even_pos_sum_eq» (call : Callee) : denote call IndexStats.«even_pos_sum».body = «even_pos_sum» call := by
-  simp only [IndexStats.«even_pos_sum», «even_pos_sum», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [IndexStats.«even_pos_sum», «even_pos_sum», denote_unfold] <;> rfl
 
 /-- `def weighted_sum(xs)` を翻訳した Lean のコード（引数はローカル変数 `xs`）。 -/
 def «weighted_sum» (call : Callee) : RubyM Value := do
@@ -82,8 +77,7 @@ def «weighted_sum» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «weighted_sum_eq» (call : Callee) : denote call IndexStats.«weighted_sum».body = «weighted_sum» call := by
-  simp only [IndexStats.«weighted_sum», «weighted_sum», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [IndexStats.«weighted_sum», «weighted_sum», denote_unfold] <;> rfl
 
 /-- `def index_at_least(xs, t)` を翻訳した Lean のコード（引数はローカル変数 `xs`, `t`）。 -/
 def «index_at_least» (call : Callee) : RubyM Value := do
@@ -97,8 +91,7 @@ def «index_at_least» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «index_at_least_eq» (call : Callee) : denote call IndexStats.«index_at_least».body = «index_at_least» call := by
-  simp only [IndexStats.«index_at_least», «index_at_least», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [IndexStats.«index_at_least», «index_at_least», denote_unfold] <;> rfl
 
 /-- `def last_index(xs)` を翻訳した Lean のコード（引数はローカル変数 `xs`）。 -/
 def «last_index» (call : Callee) : RubyM Value := do
@@ -110,7 +103,6 @@ def «last_index» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «last_index_eq» (call : Callee) : denote call IndexStats.«last_index».body = «last_index» call := by
-  simp only [IndexStats.«last_index», «last_index», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [IndexStats.«last_index», «last_index», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.IndexStats.Code

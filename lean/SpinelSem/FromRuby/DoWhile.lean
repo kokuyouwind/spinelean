@@ -49,10 +49,7 @@ namespace SpinelSem.FromRuby.DoWhile.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
+set_option linter.unusedVariables false in
 /-- `def num_digits(n)` を翻訳した Lean のコード（引数はローカル変数 `n`）。 -/
 def «num_digits» (call : Callee) : RubyM Value := do
   let _ ← assign "c" (← lit 0)
@@ -64,9 +61,9 @@ def «num_digits» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «num_digits_eq» (call : Callee) : denote call DoWhile.«num_digits».body = «num_digits» call := by
-  simp only [DoWhile.«num_digits», «num_digits», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [DoWhile.«num_digits», «num_digits», denote_unfold] <;> rfl
 
+set_option linter.unusedVariables false in
 /-- `def popcount(n)` を翻訳した Lean のコード（引数はローカル変数 `n`）。 -/
 def «popcount» (call : Callee) : RubyM Value := do
   let _ ← assign "s" (← lit 0)
@@ -78,9 +75,9 @@ def «popcount» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «popcount_eq» (call : Callee) : denote call DoWhile.«popcount».body = «popcount» call := by
-  simp only [DoWhile.«popcount», «popcount», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [DoWhile.«popcount», «popcount», denote_unfold] <;> rfl
 
+set_option linter.unusedVariables false in
 /-- `def at_least_once(n)` を翻訳した Lean のコード（引数はローカル変数 `n`）。 -/
 def «at_least_once» (call : Callee) : RubyM Value := do
   let _ ← assign "k" (← lit 0)
@@ -91,7 +88,6 @@ def «at_least_once» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «at_least_once_eq» (call : Callee) : denote call DoWhile.«at_least_once».body = «at_least_once» call := by
-  simp only [DoWhile.«at_least_once», «at_least_once», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [DoWhile.«at_least_once», «at_least_once», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.DoWhile.Code

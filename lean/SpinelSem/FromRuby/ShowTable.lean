@@ -51,10 +51,6 @@ namespace SpinelSem.FromRuby.ShowTable.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
 /-- `def row(i, n)` を翻訳した Lean のコード（引数はローカル変数 `i`, `n`）。 -/
 def «row» (call : Callee) : RubyM Value := do
   let _ ← assign "r" (← arrLit [])
@@ -67,8 +63,7 @@ def «row» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «row_eq» (call : Callee) : denote call ShowTable.«row».body = «row» call := by
-  simp only [ShowTable.«row», «row», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [ShowTable.«row», «row», denote_unfold] <;> rfl
 
 /-- `def table(n)` を翻訳した Lean のコード（引数はローカル変数 `n`）。 -/
 def «table» (call : Callee) : RubyM Value := do
@@ -82,8 +77,7 @@ def «table» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «table_eq» (call : Callee) : denote call ShowTable.«table».body = «table» call := by
-  simp only [ShowTable.«table», «table», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [ShowTable.«table», «table», denote_unfold] <;> rfl
 
 /-- `def show(xs)` を翻訳した Lean のコード（引数はローカル変数 `xs`）。 -/
 def «show» (call : Callee) : RubyM Value := do
@@ -91,8 +85,7 @@ def «show» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «show_eq» (call : Callee) : denote call ShowTable.«show».body = «show» call := by
-  simp only [ShowTable.«show», «show», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [ShowTable.«show», «show», denote_unfold] <;> rfl
 
 /-- `def dump(xs)` を翻訳した Lean のコード（引数はローカル変数 `xs`）。 -/
 def «dump» (call : Callee) : RubyM Value := do
@@ -101,7 +94,6 @@ def «dump» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «dump_eq» (call : Callee) : denote call ShowTable.«dump».body = «dump» call := by
-  simp only [ShowTable.«dump», «dump», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [ShowTable.«dump», «dump», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.ShowTable.Code

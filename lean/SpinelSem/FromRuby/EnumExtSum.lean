@@ -27,10 +27,6 @@ namespace SpinelSem.FromRuby.EnumExtSum.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
 /-- `def ext_sum(xs)` を翻訳した Lean のコード（引数はローカル変数 `xs`）。 -/
 def «ext_sum» (call : Callee) : RubyM Value := do
   let _ ← assign "e" (← dispatch call (← var "xs") "each" [])
@@ -42,7 +38,6 @@ def «ext_sum» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «ext_sum_eq» (call : Callee) : denote call EnumExtSum.«ext_sum».body = «ext_sum» call := by
-  simp only [EnumExtSum.«ext_sum», «ext_sum», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [EnumExtSum.«ext_sum», «ext_sum», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.EnumExtSum.Code

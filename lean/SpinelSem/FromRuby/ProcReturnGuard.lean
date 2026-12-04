@@ -54,10 +54,6 @@ namespace SpinelSem.FromRuby.ProcReturnGuard.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
 /-- `def checked_sum(a, b)` を翻訳した Lean のコード（引数はローカル変数 `a`, `b`）。 -/
 def «checked_sum» (call : Callee) : RubyM Value := do
   let _ ← assign "check" (← procM false ["x"] [] (.ite (.binop .lt (.var "x") (.int 0)) (.ret (.int (-1))) .nil))
@@ -67,8 +63,7 @@ def «checked_sum» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «checked_sum_eq» (call : Callee) : denote call ProcReturnGuard.«checked_sum».body = «checked_sum» call := by
-  simp only [ProcReturnGuard.«checked_sum», «checked_sum», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [ProcReturnGuard.«checked_sum», «checked_sum», denote_unfold] <;> rfl
 
 /-- `def run_check(f, x)` を翻訳した Lean のコード（引数はローカル変数 `f`, `x`）。 -/
 def «run_check» (call : Callee) : RubyM Value := do
@@ -77,8 +72,7 @@ def «run_check» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «run_check_eq» (call : Callee) : denote call ProcReturnGuard.«run_check».body = «run_check» call := by
-  simp only [ProcReturnGuard.«run_check», «run_check», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [ProcReturnGuard.«run_check», «run_check», denote_unfold] <;> rfl
 
 /-- `def first_square_at_least(n, t)` を翻訳した Lean のコード（引数はローカル変数 `n`, `t`）。 -/
 def «first_square_at_least» (call : Callee) : RubyM Value := do
@@ -92,16 +86,15 @@ def «first_square_at_least» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «first_square_at_least_eq» (call : Callee) : denote call ProcReturnGuard.«first_square_at_least».body = «first_square_at_least» call := by
-  simp only [ProcReturnGuard.«first_square_at_least», «first_square_at_least», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [ProcReturnGuard.«first_square_at_least», «first_square_at_least», denote_unfold] <;> rfl
 
+set_option linter.unusedVariables false in
 /-- `def make_guard()` を翻訳した Lean のコード（引数はローカル変数 ）。 -/
 def «make_guard» (call : Callee) : RubyM Value := do
   procM false [] [] (.ret (.int 1))
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «make_guard_eq» (call : Callee) : denote call ProcReturnGuard.«make_guard».body = «make_guard» call := by
-  simp only [ProcReturnGuard.«make_guard», «make_guard», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [ProcReturnGuard.«make_guard», «make_guard», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.ProcReturnGuard.Code

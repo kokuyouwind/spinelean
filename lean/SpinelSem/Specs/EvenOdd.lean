@@ -28,7 +28,6 @@ theorem program_output (m : IntMode) :
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
-set_option linter.unusedSimpArgs false
 open SpinelSem.FromRuby
 
 /-! ## gcd.rb -/
@@ -69,7 +68,7 @@ theorem evenOdd_call (m : IntMode) (n : Nat) (hn : m = .cruby ∨ (n : Int) ≤ 
       rw [EvenOdd.Code.«even?_eq»]
       simp only [EvenOdd.Code.«even?», hpe, RubyM.bind_run, var_run, Env.lookup, List.zip, List.zipWith,
         List.lookup, beq_self_eq_true, bindO_ok, lit_run (hfs 0 (by omega) (by omega)),
-        lit_run (hfs 1 (by omega) (by omega)), binop_int, binop_str, binop_float, binop_bool, binop_nil, binop_ref_nil, binop_r_nil, binop_r_int, evalBinOp_eq, evalBinOp_sub hsub, liftE_ok, truthy_bool,
+        lit_run (hfs 1 (by omega) (by omega)), binop_r_int, evalBinOp_eq, evalBinOp_sub hsub, liftE_ok, truthy_bool,
         hne, decide_false, Bool.false_eq_true, ite_false, e1, iho]
       congr 3; apply decide_eq_decide.mpr; omega
     · refine table_call_pure { st with env := [("n", .int ((n + 1 : Nat) : Int))] } (m := EvenOdd.«odd?»)
@@ -77,7 +76,7 @@ theorem evenOdd_call (m : IntMode) (n : Nat) (hn : m = .cruby ∨ (n : Int) ≤ 
       rw [EvenOdd.Code.«odd?_eq»]
       simp only [EvenOdd.Code.«odd?», hpo, RubyM.bind_run, var_run, Env.lookup, List.zip, List.zipWith,
         List.lookup, beq_self_eq_true, bindO_ok, lit_run (hfs 0 (by omega) (by omega)),
-        lit_run (hfs 1 (by omega) (by omega)), binop_int, binop_str, binop_float, binop_bool, binop_nil, binop_ref_nil, binop_r_nil, binop_r_int, evalBinOp_eq, evalBinOp_sub hsub, liftE_ok, truthy_bool,
+        lit_run (hfs 1 (by omega) (by omega)), binop_r_int, evalBinOp_eq, evalBinOp_sub hsub, liftE_ok, truthy_bool,
         hne, decide_false, Bool.false_eq_true, ite_false, e1, ihe]
       congr 3; apply decide_eq_decide.mpr; omega
 

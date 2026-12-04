@@ -30,7 +30,6 @@ theorem program_output (m : IntMode) :
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
-set_option linter.unusedSimpArgs false
 open SpinelSem.FromRuby
 
 /-! ### palindrome?（downcase と reverse） -/
@@ -148,7 +147,7 @@ theorem evens_call (ms : Methods) (hms : ms.find? "evens" = some WordTools.«eve
     simp only [ints_length] at hs'
     rw [sendBlock_array, ← hs']; exact h
   rw [table_call (m := WordTools.«evens») (st2 := S xs.length) (v := .ref "Array" st.heap.length) hms rfl]
-  · simp [S, H, o]
+  · simp [S, H]
   rw [WordTools.Code.«evens_eq»]
   have hp : WordTools.«evens».params = ["xs"] := rfl
   have hs0 : ({ env := Env.set [("xs", Value.ref "Array" b)] "out" (.ref "Array" o), out := st.out, heap := st.heap ++ [.arr []], frames := st.frames } : St) = S 0 := by

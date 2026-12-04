@@ -32,7 +32,6 @@ theorem program_output (m : IntMode) :
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
-set_option linter.unusedSimpArgs false
 
 /-!
 ### BalasRuby 段階44: include Enumerable
@@ -81,7 +80,7 @@ theorem each_yields (fs : List (String × Value)) (k : Nat) (c : Ctx) :
     rw [yieldM_run hcb (hmk s2 (he2.trans he1))]
     simp only [List.getElem_cons_succ, List.getElem_cons_zero] at h3
     rw [h3]; simp only [bindO_ok]
-    simp [selfVal, evalSelf, he3, he2, he1, S0, List.lookup, liftE, selfKey, ctorKey, blockMarker]
+    simp [selfVal, evalSelf, he3, he2, he1, S0, List.lookup, liftE, selfKey, blockMarker]
   refine ⟨_, { s3 with env := st.env }, table_block_call rfl rfl (by with_unfolding_all rfl) rfl hb, rfl,
     by simp [hh3, hh2, hh1, S0], hJ _ _ _ hJ3⟩
 
@@ -161,7 +160,7 @@ theorem each_stops (fs : List (String × Value)) (k : Nat) (c : Ctx) :
           rw [yieldM_run hcb (hmk s2 (he2.trans he1))]
           simp only [List.getElem_cons_succ, List.getElem_cons_zero] at h3
           rw [h3]; simp only [bindO_ok]
-          simp [selfVal, evalSelf, he3, he2, he1, S0, List.lookup, liftE, selfKey, ctorKey, blockMarker]
+          simp [selfVal, evalSelf, he3, he2, he1, S0, List.lookup, liftE, selfKey, blockMarker]
         exact ⟨_, { s3 with env := st.env }, table_block_call rfl rfl (by with_unfolding_all rfl) rfl hb,
           .inl ⟨_, rfl, rfl, by simp [hh3, hh2, hh1, S0], hJ _ _ _ hJ3⟩⟩
       · have hb : denote (table methods k) ScoreCard.ScoreCard.«each».body { c with blk := some y } S0 = (.error e, s3) := by

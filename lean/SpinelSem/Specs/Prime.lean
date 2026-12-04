@@ -28,7 +28,6 @@ theorem program_output (m : IntMode) :
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
-set_option linter.unusedSimpArgs false
 open SpinelSem.FromRuby
 
 /-! ## gcd.rb -/
@@ -76,12 +75,12 @@ theorem prime_body (n : Nat) (c : Ctx) (hm : c.mode = .cruby ∨ n ≤ 2 ^ 62) (
       (st'.out, st'.heap) = (st.out, st.heap) ∧ (b = true ↔ IsPrime n) := by
   have hfs : ∀ z : Int, 0 ≤ z → z ≤ 9223372036854775807 → Fits c.mode z := fun z h0 h1 => fits_of_nonneg h0 h1
   simp only [Prime.Code.«prime?», RubyM.bind_run, var_run, Env.lookup, List.lookup, beq_self_eq_true, bindO_ok,
-    lit_run (hfs 2 (by omega) (by omega)), binop_int, binop_str, binop_float, binop_bool, binop_nil, binop_ref_nil, binop_r_nil, binop_r_int, evalBinOp_lt, liftE_ok, truthy_bool]
+    lit_run (hfs 2 (by omega) (by omega)), binop_r_int, evalBinOp_lt, liftE_ok, truthy_bool]
   by_cases h2 : n < 2
   · have : ¬ IsPrime n := fun h => by have := h.1; omega
     simp [show (n : Int) < 2 by omega, this]
   · simp only [show ¬ ((n : Int) < 2) by omega, decide_false, Bool.false_eq_true, ite_false, RubyM.bind_run,
-      bindO_ok, lit_run (hfs 2 (by omega) (by omega)), assign_run, RubyM.pure_run]
+      bindO_ok, lit_run (hfs 2 (by omega) (by omega)), assign_run]
     generalize hW : whileM _ _ c _ = W
     have hmax : (9223372036854775807 : Int) = 9223372036854775807 := rfl
     let P : St → Prop := fun s => (s.out, s.heap) = (st.out, st.heap) ∧ ∃ i : Nat, 2 ≤ i ∧ (i - 1) * (i - 1) ≤ n ∧
@@ -118,7 +117,7 @@ theorem prime_body (n : Nat) (c : Ctx) (hm : c.mode = .cruby ∨ n ≤ 2 ^ 62) (
             Int.mul_le_mul h31' h31' (by omega) (by omega)
           exact fits_of_nonneg (Int.mul_nonneg (by omega) (by omega)) (Int.le_trans this (by decide))
       refine ⟨.bool (decide ((i : Int) * i ≤ n)), s, ?_, ?_, ?_⟩
-      · simp only [RubyM.bind_run, var_run, hi, hn, bindO_ok, binop_int, binop_str, binop_float, binop_bool, binop_nil, binop_ref_nil, binop_r_nil, binop_r_int, evalBinOp_mul hii, evalBinOp_le, liftE_ok]
+      · simp only [RubyM.bind_run, var_run, hi, hn, bindO_ok, binop_r_int, evalBinOp_mul hii, evalBinOp_le, liftE_ok]
       · intro hc
         simp only [truthy_bool, decide_eq_true_eq] at hc
         have hcn : i * i ≤ n := by exact_mod_cast hc
@@ -133,7 +132,7 @@ theorem prime_body (n : Nat) (c : Ctx) (hm : c.mode = .cruby ∨ n ≤ 2 ^ 62) (
         by_cases hd : n % i = 0
         · refine ⟨.int ((i : Int) + 1),
             { s with env := (s.env.set "r" (.bool false)).set "i" (.int ((i : Int) + 1)) }, ?_, ?_, ?_⟩
-          · simp [RubyM.bind_run, var_run, hi, hn, binop_int, binop_str, binop_float, binop_bool, binop_nil, binop_ref_nil, binop_r_nil, binop_r_int, evalBinOp_mod hi0 hfm, hmod, liftE_ok,
+          · simp [RubyM.bind_run, var_run, hi, hn, binop_r_int, evalBinOp_mod hi0 hfm, hmod, liftE_ok,
               lit_run (hfit 0 (by omega) (by omega)), lit_run (hfit 1 (by omega) (by omega)), evalBinOp_eq, hd,
               assign_run, Env.lookup_set_of_ne, evalBinOp_add hadd]
           · refine ⟨hout, i + 1, by omega, by simpa using hcn, ?_, ?_, false, ?_, ?_⟩
@@ -148,8 +147,8 @@ theorem prime_body (n : Nat) (c : Ctx) (hm : c.mode = .cruby ∨ n ≤ 2 ^ 62) (
         · refine ⟨.int ((i : Int) + 1), { s with env := s.env.set "i" (.int ((i : Int) + 1)) }, ?_, ?_, ?_⟩
           · have hd' : ¬ (((n % i : Nat) : Int) = 0) := by omega
             have hd'' : ¬ ((n : Int) % (i : Int) = 0) := by omega
-            simp [hd'', RubyM.bind_run, var_run, hi, hn, binop_int, binop_str, binop_float, binop_bool, binop_nil, binop_ref_nil, binop_r_nil, binop_r_int, evalBinOp_mod hi0 hfm, hmod, liftE_ok,
-              lit_run (hfit 0 (by omega) (by omega)), lit_run (hfit 1 (by omega) (by omega)), evalBinOp_eq, hd',
+            simp [hd'', RubyM.bind_run, var_run, hi, hn, binop_r_int, evalBinOp_mod hi0 hfm, hmod, liftE_ok,
+              lit_run (hfit 0 (by omega) (by omega)), lit_run (hfit 1 (by omega) (by omega)), evalBinOp_eq, 
               assign_run, evalBinOp_add hadd]
           · refine ⟨hout, i + 1, by omega, by simpa using hcn, ?_, ?_, b, ?_, ?_⟩
             · simp [Env.lookup_set_of_ne, hn]

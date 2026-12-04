@@ -45,10 +45,6 @@ namespace SpinelSem.FromRuby.EachWithIndexEnum.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
 /-- `def idx_sum(xs)` を翻訳した Lean のコード（引数はローカル変数 `xs`）。 -/
 def «idx_sum» (call : Callee) : RubyM Value := do
   let _ ← assign "e" (← dispatch call (← var "xs") "each_with_index" [])
@@ -61,8 +57,7 @@ def «idx_sum» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «idx_sum_eq» (call : Callee) : denote call EachWithIndexEnum.«idx_sum».body = «idx_sum» call := by
-  simp only [EachWithIndexEnum.«idx_sum», «idx_sum», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [EachWithIndexEnum.«idx_sum», «idx_sum», denote_unfold] <;> rfl
 
 /-- `def range_pairs(a, b)` を翻訳した Lean のコード（引数はローカル変数 `a`, `b`）。 -/
 def «range_pairs» (call : Callee) : RubyM Value := do
@@ -76,8 +71,7 @@ def «range_pairs» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «range_pairs_eq» (call : Callee) : denote call EachWithIndexEnum.«range_pairs».body = «range_pairs» call := by
-  simp only [EachWithIndexEnum.«range_pairs», «range_pairs», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [EachWithIndexEnum.«range_pairs», «range_pairs», denote_unfold] <;> rfl
 
 /-- `def position(xs, n)` を翻訳した Lean のコード（引数はローカル変数 `xs`, `n`）。 -/
 def «position» (call : Callee) : RubyM Value := do
@@ -85,7 +79,6 @@ def «position» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «position_eq» (call : Callee) : denote call EachWithIndexEnum.«position».body = «position» call := by
-  simp only [EachWithIndexEnum.«position», «position», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [EachWithIndexEnum.«position», «position», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.EachWithIndexEnum.Code

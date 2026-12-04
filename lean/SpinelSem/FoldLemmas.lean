@@ -12,7 +12,6 @@ docs/decisions/2026-12-01-count-sort-inject.md。
 - `injFold`・`injectO_pure`: 状態を変えないブロックの `inject`（途中の値の左からの畳み込み）
 -/
 
-set_option linter.unusedSimpArgs false
 
 namespace SpinelSem
 
@@ -204,7 +203,7 @@ theorem arrNext_eq {b : Nat} {ys : List Value} {st : St} (ha : arrGet st.heap b 
 /-- `1..n`（n は自然数）の `i` 回目は、`1 + i`（n 個まで）。 -/
 theorem rangeNext_one (n : Nat) (i : Nat) (st : St) :
     rangeNext 1 n false i st = ((List.range n).map (fun k : Nat => Value.int (1 + k)))[i]? := by
-  simp only [rangeNext, Bool.false_eq_true, ite_false, List.getElem?_map, List.getElem?_range]
+  simp only [rangeNext, Bool.false_eq_true, ite_false, List.getElem?_map]
   by_cases h : i < n
   · simp [h]; omega
   · simp [h]; omega

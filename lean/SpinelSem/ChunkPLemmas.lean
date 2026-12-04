@@ -41,8 +41,6 @@ docs/decisions/2026-12-04-yield-protocol.md。`xs.chunk { |x| key }` の Enumera
 
 namespace SpinelSem
 
-set_option linter.unusedSimpArgs false
-
 /-! ## ブロックに渡す値 -/
 
 /-- `i` 番目に渡す値: ヒープ `H` の新しい配列 `[キー, 区切りの要素の配列]`。 -/
@@ -103,9 +101,6 @@ theorem normKey_nilc {v : Value} (hv : NormKey v) (H : Heap) : isAVH H v "NilCla
   rcases hv with hp | ⟨s, rfl, -⟩
   · exact plainKey_nil hp H
   · exact isAVH_sym_nilc H s
-
-theorem normKey_isObj {v : Value} (hv : NormKey v) : v.isObj = false := by
-  rcases hv with (⟨n, rfl⟩ | ⟨b, rfl⟩ | ⟨s, rfl⟩) | ⟨s, rfl, -⟩ <;> rfl
 
 /-- ふつうのキーと Symbol の `==` は値の等しさ。 -/
 theorem normKey_binop_sym {v : Value} (hv : NormKey v) (name : String) (c : Ctx) (st : St) :
@@ -170,18 +165,6 @@ theorem builtinEnumTarget_arrChunkP :
     builtinEnumTarget? "Array#%chunk_p&" = some (enumMethod "Array" chunkPName [cmpA] [] enumChunkPE, true) := by
   with_unfolding_all rfl
 
-theorem lookup_filter_keys (E : Env) (p : String → Bool) (z : String) :
-    List.lookup z (E.filter (fun a => p a.1)) = if p z then List.lookup z E else none := by
-  induction E with
-  | nil => simp
-  | cons q E ih =>
-    obtain ⟨x, v⟩ := q
-    by_cases hzx : z = x
-    · subst hzx
-      by_cases hz : p z <;> simp [List.filter, List.lookup, hz, ih]
-    · have hb : (z == x) = false := by simpa using hzx
-      by_cases hx : p x <;> simp [List.filter, List.lookup, hx, hb, ih]
-
 theorem lookup_restore_xyc {E0 : Env} (hx : List.lookup "%x" E0 = none) (hy : List.lookup "%y" E0 = none)
     (hc : List.lookup "%c" E0 = none) (E : Env) (z : String) :
     List.lookup z (restoreVars E0 ["%x", "%y", "%c"] E) = if z = "%x" ∨ z = "%y" ∨ z = "%c" then none else List.lookup z E := by
@@ -237,6 +220,49 @@ structure ChunkPInv (W : Nat → Prop) (h : Heap) (b p : Nat) (ys : List Value) 
   runs : ∃ H0 t, s.heap = H0 ++ t ∧ HeapUpd W h H0 ∧ J (chunkAccK (kxs.take i)).2.length { s with heap := H0 } ∧
     ChunkCurK (chunkAccK (kxs.take i)).1 H0.length s
 
+/-- 不変条件を組み立て直す: 要素1つぶんの本体のあとの状態 `s'` の環境が、前の状態 `s` の環境に本体の代入（`E'`）をして、ブロックの変数
+`%x`・`%y`・`%c` を後始末したものなら、変数の表についての条件（`self`・Proc・ブロックの印・ブロックの変数がないこと）は前の不変条件から従う。
+残るのは、配列 `ys` がそのままであること（`harr`）と、区切りについての条件（`hruns`）だけ。`chunk_p_step` の場合分けのそれぞれで使う。 -/
+theorem ChunkPInv.of_env {W : Nat → Prop} {h : Heap} {b p : Nat} {ys : List Value} {kxs : List (Value × Value)}
+    {J : Nat → St → Prop} {i j : Nat} {s s' : St} {E' : Env} (hI : ChunkPInv W h b p ys kxs J i s)
+    (hs' : s'.env = restoreVars s.env ["%x", "%y", "%c"] E')
+    (h1 : List.lookup selfKey E' = List.lookup selfKey s.env) (h2 : List.lookup cmpA E' = List.lookup cmpA s.env)
+    (h3 : List.lookup blockMarker E' = List.lookup blockMarker s.env)
+    (harr : arrGet s'.heap b = some ys)
+    (hruns : ∃ H0 t, s'.heap = H0 ++ t ∧ HeapUpd W h H0 ∧ J (chunkAccK (kxs.take j)).2.length { s' with heap := H0 } ∧
+      ChunkCurK (chunkAccK (kxs.take j)).1 H0.length s') :
+    ChunkPInv W h b p ys kxs J j s' := by
+  obtain ⟨-, hself, ha', hm, hx, hyv, hcv, -⟩ := hI
+  simp only [enumX, enumY, cmpVar] at hx hyv hcv
+  refine ⟨harr, ?_, ?_, ?_, ?_, ?_, ?_, hruns⟩ <;> rw [hs', lookup_restore_xyc hx hyv hcv]
+  · rw [h1, hself]; simp [selfKey]
+  · rw [h2, ha']; simp [cmpA]
+  · rw [h3, hm]; simp [blockMarker]
+  · simp [enumX]
+  · simp [enumY]
+  · simp [cmpVar]
+
+/-- ためていた区切りを閉じて外のブロックに渡すところ: ためていた区切り `(wk, run)`（要素の配列は番地 `q`）が、渡す区切りの列 `L` の
+`acc.length` 番目なら（`hrest`）、ヒープの末尾に組 `[wk, 配列]` を作った状態は、外のブロックの仕様 `hy` の前提を満たす。
+`P` は `hy` の結論（値を返すか `break` するか）で、形は問わない。`chunk_p_step` の3か所と、繰り返しのあとの最後の区切りで使う。 -/
+theorem chunkP_flush {W : Nat → Prop} {h : Heap} {L : List (Value × List Value)} {J : Nat → St → Prop}
+    {P : Nat → St → Value → Prop} {s : St} {H0 t : Heap} {acc rest : List (Value × List Value)} {wk : Value}
+    {run : List Value} {q : Nat} (E : Env)
+    (hJe : ∀ i s (e : Env), J i s → J i { s with env := e })
+    (hJh : ∀ i s (t : Heap), J i s → J i { s with heap := s.heap ++ t })
+    (hy : ∀ j (_ : j < L.length) s v, J j s → HeapUpd W h s.heap → runRF h.length L j s.heap v → P j s v)
+    (hH : s.heap = H0 ++ t) (hext : HeapUpd W h s.heap) (hJs : J acc.length { s with heap := H0 })
+    (hrest : L = acc ++ (wk, run) :: rest) (hq : h.length ≤ q) (hqa : arrGet s.heap q = some run) :
+    P acc.length (St.mk E s.out (s.heap ++ [.arr [wk, .ref "Array" q]]) s.frames) (.ref "Array" s.heap.length) := by
+  have hlt : acc.length < L.length := by rw [hrest]; simp
+  have hget : L[acc.length] = (wk, run) := by simp [hrest]
+  have hJ2 : J acc.length (St.mk E s.out (s.heap ++ [.arr [wk, .ref "Array" q]]) s.frames) := by
+    have := hJh _ _ (t ++ [.arr [wk, .ref "Array" q]]) hJs
+    have := hJe _ _ E this
+    simpa [hH] using this
+  exact hy _ hlt _ _ hJ2 (hext.trans (HeapUpd.append _ _ _))
+    ⟨hlt, s.heap.length, q, rfl, hext.1, hq, by simp [hget], by rw [hget]; exact arrGet_append_list hqa _⟩
+
 /-- **要素1つぶんの補題**: `i` 番目の要素 `ys[i]` のキー（Proc の値）が `κ`（`ChunkKey`）なら、`%chunk_p` の `each` のブロックの本体は、
 不変条件 `ChunkPInv` を `i` から `i + 1` に進めるか、外のブロック `y` の `break` で止まる。
 
@@ -261,10 +287,10 @@ theorem chunk_p_step {W : Nat → Prop} {ms : Methods} {k b p : Nat} {c : Ctx} {
         { c with blk := some y } s = (.ok v, s') ∧ ChunkPInv W h b p ys kxs J (i + 1) s') ∨
     (∃ e s', (blockM [enumX] [enumX, enumY, cmpVar] (denote (table ms (k + 1)) chunkPBodyE)).run [ys[i]]
         { c with blk := some y } s = (.error e, s') ∧ (∃ d w, e = .brkOut d w) ∧ Q e s') := by
+  have hI0 := hI
   obtain ⟨hb, hself, ha', hm, hx, hyv, hcv, H0, t, hH, hH0, hJs, hcur⟩ := hI
   simp only [chunkPBodyE, enumSeqs, enumProcCallE, symIsE, enumPushE]
-  simp [rubym, denote, selfVal, evalSelf, liftE, Env.set, List.lookup, Env.lookup, selfKey, cmpA, enumS, enumW,
-    denoteArgs_nil, blockMarker]
+  simp [rubym, denote, cmpA, enumS, enumW]
   have hm1 : List.lookup blockMarker (s.env.set enumX ys[i]) = some (.bool true) := by
     rw [lookup_set_ne _ _ (by decide)]; exact hm
   have hext : HeapUpd W h s.heap := by rw [hH]; exact hH0.trans (HeapUpd.append _ _ _)
@@ -300,19 +326,12 @@ theorem chunk_p_step {W : Nat → Prop} {ms : Methods} {k b p : Nat} {c : Ctx} {
         refine ⟨_, _, ⟨rfl, rfl⟩, ?_⟩
         rw [chunkStepK_norm _ hN] at hsucc; simp only [chunkStep] at hsucc
         have hL : H0.length ≤ s.heap.length := by rw [hH]; simp
-        refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, H0, t ++ [.arr [ys[i]]], by simp [hH], hH0, ?_, ?_⟩
-        · exact arrGet_append_list hb _
-        all_goals try simp only [lookup_restore_xyc hx hyv hcv]
-        · simp [lookup_set_ne, selfKey] at hself ⊢; exact hself
-        · simp [lookup_set_ne, cmpA] at ha' ⊢; exact ha'
-        · simp [lookup_set_ne, blockMarker] at hm ⊢; exact hm
-        · simp [enumX]
-        · simp [enumY]
-        · simp [cmpVar]
+        refine ChunkPInv.of_env hI0 rfl (by simp [lookup_set_ne, selfKey]) (by simp [lookup_set_ne, cmpA])
+          (by simp [lookup_set_ne, blockMarker]) (arrGet_append_list hb _) ⟨H0, t ++ [.arr [ys[i]]], by simp [hH], hH0, ?_, ?_⟩
         · rw [hsucc]; exact hJe _ _ _ hJs
         · rw [hsucc]
           simp only [ChunkCurK, lookup_restore_xyc hx hyv hcv]
-          refine ⟨hN, by simp [lookup_set_ne, lookup_set_self, enumW], s.heap.length, by simp [lookup_set_ne, lookup_set_self, enumS], hL, ?_⟩
+          refine ⟨hN, by simp [lookup_set_ne, lookup_set_self, enumW], s.heap.length, by simp [lookup_set_self, enumS], hL, ?_⟩
           simp [arrGet]
       | some wr =>
         obtain ⟨wk, run⟩ := wr
@@ -335,15 +354,8 @@ theorem chunk_p_step {W : Nat → Prop} {ms : Methods} {k b p : Nat} {c : Ctx} {
           simp [Env.lookup_set_of_ne, Env.lookup_set_self, hs0, dispatch_array, hpush]
           refine ⟨_, _, ⟨rfl, rfl⟩, ?_⟩
           obtain ⟨t', ht'⟩ := set_append_ext (t := t) hq (.arr (run ++ [ys[i]]))
-          refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, H0, t', by rw [hH, ht'], hH0, ?_, ?_⟩
-          · simp only; rw [arrGet_set_ne hbq.symm]; exact hb
-          all_goals try simp only [lookup_restore_xyc hx hyv hcv]
-          · simp [lookup_set_ne, selfKey] at hself ⊢; exact hself
-          · simp [lookup_set_ne, cmpA] at ha' ⊢; exact ha'
-          · simp [lookup_set_ne, blockMarker] at hm ⊢; exact hm
-          · simp [enumX]
-          · simp [enumY]
-          · simp [cmpVar]
+          refine ChunkPInv.of_env hI0 rfl (by simp [lookup_set_ne, selfKey]) (by simp [lookup_set_ne, cmpA])
+            (by simp [lookup_set_ne, blockMarker]) (by rw [arrGet_set_ne hbq.symm]; exact hb) ⟨H0, t', by rw [hH, ht'], hH0, ?_, ?_⟩
           · rw [hsucc]; exact hJe _ _ _ hJs
           · rw [hsucc]
             simp only [ChunkCurK, lookup_restore_xyc hx hyv hcv]
@@ -351,22 +363,13 @@ theorem chunk_p_step {W : Nat → Prop} {ms : Methods} {k b p : Nat} {c : Ctx} {
             exact arrGet_set_self hql _
         · simp only [hk, ite_false] at hsucc
           have hdk : decide (wk = κ) = false := by simp [hk]
-          simp [hk, hdk, Env.lookup_set_of_ne, Env.lookup_set_self, hs0, hw0, isAVH_arr_nil, arrLit, allocO]
+          simp [hk, Env.lookup_set_of_ne, hs0, hw0, isAVH_arr_nil]
           have hm2 : List.lookup blockMarker ((s.env.set "%x" ys[i]).set "%y" κ) = some (.bool true) := by
             simpa [lookup_set_ne, blockMarker] using hm
           obtain ⟨rest, hrest⟩ := hL
           rw [hsucc] at hrest
-          have hlt : acc.length < (L).length := by rw [hrest]; simp
-          have hget : (L)[acc.length] = (wk, run) := by
-            simp only [hrest, List.append_assoc, List.singleton_append]; simp
-          have hJ2 : J acc.length (St.mk ((s.env.set "%x" ys[i]).set "%y" κ) s.out
-              (s.heap ++ [.arr [wk, .ref "Array" q]]) s.frames) := by
-            have := hJh _ _ (t ++ [.arr [wk, .ref "Array" q]]) hJs
-            have := hJe _ _ ((s.env.set "%x" ys[i]).set "%y" κ) this
-            simpa [hH] using this
-          have hR : runRF h.length (L) acc.length (s.heap ++ [.arr [wk, .ref "Array" q]]) (.ref "Array" s.heap.length) :=
-            ⟨hlt, s.heap.length, q, rfl, hext.1, by omega, by simp [hget], by rw [hget]; exact arrGet_append_list hqa _⟩
-          rcases hy acc.length hlt _ _ hJ2 (hext.trans (HeapUpd.append _ _ _)) hR with ⟨v3, s3, hy3, he3, hu3, hJ3⟩ | ⟨d3, w3, s3, hy3, hQ3⟩
+          rcases chunkP_flush ((s.env.set "%x" ys[i]).set "%y" κ) hJe hJh hy hH hext hJs (rest := _) (by simpa using hrest)
+              (by omega) hqa with ⟨v3, s3, hy3, he3, hu3, hJ3⟩ | ⟨d3, w3, s3, hy3, hQ3⟩
           rotate_left
           · right
             simp only [yieldM, yieldO, hm2, hy3]
@@ -376,27 +379,20 @@ theorem chunk_p_step {W : Nat → Prop} {ms : Methods} {k b p : Nat} {c : Ctx} {
           simp only [yieldM, yieldO, hm2, hy3]
           simp [bindO, he3, Env.lookup_set_of_ne, Env.lookup_set_self]
           refine ⟨_, _, ⟨rfl, rfl⟩, ?_⟩
-          refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, s3.heap, [.arr [ys[i]]], rfl,
+          refine ChunkPInv.of_env hI0 rfl (by simp [lookup_set_ne, selfKey]) (by simp [lookup_set_ne, cmpA])
+            (by simp [lookup_set_ne, blockMarker]) (arrGet_append_list (hu3.arrGet hbW (arrGet_append_list hb _)) _) ⟨s3.heap, [.arr [ys[i]]], rfl,
             (hext.trans (HeapUpd.append _ _ _)).trans hu3, ?_, ?_⟩
-          · simp only; exact arrGet_append_list (hu3.arrGet hbW (arrGet_append_list hb _)) _
-          all_goals try simp only [lookup_restore_xyc hx hyv hcv, he3]
-          · simp [lookup_set_ne, selfKey] at hself ⊢; exact hself
-          · simp [lookup_set_ne, cmpA] at ha' ⊢; exact ha'
-          · simp [lookup_set_ne, blockMarker] at hm ⊢; exact hm
-          · simp [enumX]
-          · simp [enumY]
-          · simp [cmpVar]
           · rw [hsucc]; simpa using hJe _ _ _ hJ3
           · rw [hsucc]
-            simp only [ChunkCurK, lookup_restore_xyc hx hyv hcv, he3]
+            simp only [ChunkCurK, lookup_restore_xyc hx hyv hcv]
             refine ⟨hN, by simp [lookup_set_ne, lookup_set_self, enumW], s3.heap.length,
-              by simp [lookup_set_ne, lookup_set_self, enumS], Nat.le_refl _, ?_⟩
+              by simp [lookup_set_self, enumS], Nat.le_refl _, ?_⟩
             simp [arrGet]
   · rcases id hD with hnil | hsep
     case' inl =>
       have hn1 : ∀ H, isAVH H κ "NilClass" = true := fun H => by rw [hnil]; exact isAVH_nil_nil H
       have hn2 : ∀ H, isAVH H κ "Symbol" = false := fun H => by rw [hnil]; exact isAVH_nil_symbol H
-      simp [hn1, hn2, Env.lookup_set_self, Env.lookup_set_of_ne, liftE, bindO_ok]
+      simp [hn1, hn2]
     case' inr =>
       have hn1 : ∀ H, isAVH H κ "NilClass" = false := fun H => by rw [hsep]; exact isAVH_sym_nilc H _
       have hn2 : ∀ H, isAVH H κ "Symbol" = true := fun H => by rw [hsep]; exact isAVH_sym_symbol H _
@@ -418,14 +414,8 @@ theorem chunk_p_step {W : Nat → Prop} {ms : Methods} {k b p : Nat} {c : Ctx} {
         have hs0 : s.env.lookup "%s" = .nil := Env.lookup_of_lookup hcur
         simp [hs0, isAVH_nil_nil]
         refine ⟨_, _, ⟨rfl, rfl⟩, ?_⟩
-        refine ⟨hb, ?_, ?_, ?_, ?_, ?_, ?_, H0, t, hH, hH0, ?_, ?_⟩
-        all_goals try simp only [lookup_restore_xyc hx hyv hcv]
-        · simp [lookup_set_ne, selfKey] at hself ⊢; exact hself
-        · simp [lookup_set_ne, cmpA] at ha' ⊢; exact ha'
-        · simp [lookup_set_ne, blockMarker] at hm ⊢; exact hm
-        · simp [enumX]
-        · simp [enumY]
-        · simp [cmpVar]
+        refine ChunkPInv.of_env hI0 rfl (by simp [lookup_set_ne, selfKey]) (by simp [lookup_set_ne, cmpA])
+          (by simp [lookup_set_ne, blockMarker]) hb ⟨H0, t, hH, hH0, ?_, ?_⟩
         · rw [hsucc]; simpa using hJe _ _ _ hJs
         · rw [hsucc]
           simp only [ChunkCurK, lookup_restore_xyc hx hyv hcv]
@@ -443,18 +433,8 @@ theorem chunk_p_step {W : Nat → Prop} {ms : Methods} {k b p : Nat} {c : Ctx} {
           simpa [lookup_set_ne, blockMarker] using hm
         obtain ⟨rest, hrest⟩ := hL
         rw [hsucc] at hrest
-        have hlt : acc.length < (L).length := by rw [hrest]; simp
-        have hget : (L)[acc.length] = (wk, run) := by
-          simp only [hrest, List.append_assoc, Option.toList_some, List.singleton_append]; simp
-        have hJ2 : J acc.length (St.mk ((s.env.set "%x" ys[i]).set "%y" κ) s.out
-            (s.heap ++ [.arr [wk, .ref "Array" q]]) s.frames) := by
-          have := hJh _ _ (t ++ [.arr [wk, .ref "Array" q]]) hJs
-          have := hJe _ _ ((s.env.set "%x" ys[i]).set "%y" κ) this
-          simpa [hH] using this
-        have hR : runRF h.length (L) acc.length (s.heap ++ [.arr [wk, .ref "Array" q]])
-            (.ref "Array" s.heap.length) :=
-          ⟨hlt, s.heap.length, q, rfl, hext.1, by omega, by simp [hget], by rw [hget]; exact arrGet_append_list hqa _⟩
-        rcases hy acc.length hlt _ _ hJ2 (hext.trans (HeapUpd.append _ _ _)) hR with ⟨v3, s3, hy3, he3, hu3, hJ3⟩ | ⟨d3, w3, s3, hy3, hQ3⟩
+        rcases chunkP_flush ((s.env.set "%x" ys[i]).set "%y" κ) hJe hJh hy hH hext hJs (rest := _) (by simpa using hrest)
+            (by omega) hqa with ⟨v3, s3, hy3, he3, hu3, hJ3⟩ | ⟨d3, w3, s3, hy3, hQ3⟩
         rotate_left
         · right
           simp only [yieldM, yieldO, hm2, hy3]
@@ -462,28 +442,21 @@ theorem chunk_p_step {W : Nat → Prop} {ms : Methods} {k b p : Nat} {c : Ctx} {
           exact ⟨_, _, ⟨rfl, rfl⟩, ⟨d3, w3, rfl⟩, hQ3⟩
         left
         simp only [yieldM, yieldO, hm2, hy3]
-        simp [bindO, he3, Env.lookup_set_of_ne, Env.lookup_set_self]
+        simp [bindO, he3]
         refine ⟨_, _, ⟨rfl, rfl⟩, ?_⟩
-        refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, s3.heap, [], by simp,
+        refine ChunkPInv.of_env hI0 rfl (by simp [lookup_set_ne, selfKey]) (by simp [lookup_set_ne, cmpA])
+          (by simp [lookup_set_ne, blockMarker]) (hu3.arrGet hbW (arrGet_append_list hb _)) ⟨s3.heap, [], by simp,
           (hext.trans (HeapUpd.append _ _ _)).trans hu3, ?_, ?_⟩
-        · simp only; exact hu3.arrGet hbW (arrGet_append_list hb _)
-        all_goals try simp only [lookup_restore_xyc hx hyv hcv, he3]
-        · simp [lookup_set_ne, selfKey] at hself ⊢; exact hself
-        · simp [lookup_set_ne, cmpA] at ha' ⊢; exact ha'
-        · simp [lookup_set_ne, blockMarker] at hm ⊢; exact hm
-        · simp [enumX]
-        · simp [enumY]
-        · simp [cmpVar]
         · rw [hsucc]; simpa using hJe _ _ _ hJ3
         · rw [hsucc]
-          simp only [ChunkCurK, lookup_restore_xyc hx hyv hcv, he3]
+          simp only [ChunkCurK, lookup_restore_xyc hx hyv hcv]
           simp [lookup_set_self, enumS]
   · have hn1 : ∀ H, isAVH H κ "NilClass" = false := fun H => by rw [hal]; exact isAVH_sym_nilc H _
     have hn2 : ∀ H, isAVH H κ "Symbol" = true := fun H => by rw [hal]; exact isAVH_sym_symbol H _
     have hb1 : ∀ c st, binop .eq κ (.sym "_alone") c st = (.ok (.bool true), st) := fun c st => by
       rw [hal]; simp [binop, binopO, evalBinOp, liftE, Value.isObj]
     have hnD : ¬ DropKey κ := by rw [hal]; simp [DropKey]
-    simp [hn1, hn2, hb1, Env.lookup_set_self, Env.lookup_set_of_ne, liftE, bindO_ok]
+    simp [hn2, hb1, Env.lookup_set_self, Env.lookup_set_of_ne, liftE, bindO_ok]
     simp only [enumX, enumY, cmpVar] at hx hyv hcv
     have hsucc := chunkAccK_take_succ kxs i hik
     rw [hki] at hsucc
@@ -513,7 +486,7 @@ theorem chunk_p_step {W : Nat → Prop} {ms : Methods} {k b p : Nat} {c : Ctx} {
       have hR : runRF h.length (L) acc.length
           (s.heap ++ [.arr [ys[i]], .arr [.sym "_alone", .ref "Array" s.heap.length]]) (.ref "Array" (s.heap.length + 1)) :=
         ⟨hlt, s.heap.length + 1, s.heap.length, rfl, by have := hext.1; omega, hext.1,
-          by simp [hget, arrGet, List.getElem?_append_right], by simp [hget, arrGet]⟩
+          by simp [hget, arrGet], by simp [hget, arrGet]⟩
       rcases hy acc.length hlt _ _ hJ2 (hext.trans (HeapUpd.append _ _ _)) hR with ⟨v3, s3, hy3, he3, hu3, hJ3⟩ | ⟨d3, w3, s3, hy3, hQ3⟩
       rotate_left
       · right
@@ -522,21 +495,14 @@ theorem chunk_p_step {W : Nat → Prop} {ms : Methods} {k b p : Nat} {c : Ctx} {
         exact ⟨_, _, ⟨rfl, rfl⟩, ⟨d3, w3, rfl⟩, hQ3⟩
       left
       simp only [yieldM, yieldO, hm2, hy3]
-      simp [bindO, he3, Env.lookup_set_of_ne, Env.lookup_set_self]
+      simp [bindO, he3]
       refine ⟨_, _, ⟨rfl, rfl⟩, ?_⟩
-      refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, s3.heap, [], by simp,
+      refine ChunkPInv.of_env hI0 rfl (by simp [lookup_set_ne, selfKey]) (by simp [lookup_set_ne, cmpA])
+        (by simp [lookup_set_ne, blockMarker]) (hu3.arrGet hbW (arrGet_append_list hb _)) ⟨s3.heap, [], by simp,
         (hext.trans (HeapUpd.append _ _ _)).trans hu3, ?_, ?_⟩
-      · simp only; exact hu3.arrGet hbW (arrGet_append_list hb _)
-      all_goals try simp only [lookup_restore_xyc hx hyv hcv, he3]
-      · simp [lookup_set_ne, selfKey] at hself ⊢; exact hself
-      · simp [lookup_set_ne, cmpA] at ha' ⊢; exact ha'
-      · simp [lookup_set_ne, blockMarker] at hm ⊢; exact hm
-      · simp [enumX]
-      · simp [enumY]
-      · simp [cmpVar]
       · rw [hsucc]; simpa using hJe _ _ _ hJ3
       · rw [hsucc]
-        simp only [ChunkCurK, lookup_restore_xyc hx hyv hcv, he3]
+        simp only [ChunkCurK, lookup_restore_xyc hx hyv hcv]
         simp [lookup_set_self, enumS]
     | some wr =>
       obtain ⟨wk, run⟩ := wr
@@ -554,28 +520,18 @@ theorem chunk_p_step {W : Nat → Prop} {ms : Methods} {k b p : Nat} {c : Ctx} {
         rw [hsucc] at hrest
         exact ⟨rest, by simpa using hrest⟩
       obtain ⟨rest, hrest⟩ := hruns
-      have hlt : acc.length < (L).length := by rw [hrest]; simp
       have hlt2 : acc.length + 1 < (L).length := by rw [hrest]; simp
-      have hget : (L)[acc.length] = (wk, run) := by
-        simp only [hrest, List.append_assoc]; simp
       have hget2 : (L)[acc.length + 1] = (.sym "_alone", [ys[i]]) := by
         simp only [hrest, List.append_assoc]; simp
-      have hJ2 : J acc.length (St.mk ((s.env.set "%x" ys[i]).set "%y" κ) s.out
-          (s.heap ++ [.arr [wk, .ref "Array" q]]) s.frames) := by
-        have := hJh _ _ (t ++ [.arr [wk, .ref "Array" q]]) hJs
-        have := hJe _ _ ((s.env.set "%x" ys[i]).set "%y" κ) this
-        simpa [hH] using this
-      have hR : runRF h.length (L) acc.length (s.heap ++ [.arr [wk, .ref "Array" q]])
-          (.ref "Array" s.heap.length) :=
-        ⟨hlt, s.heap.length, q, rfl, hext.1, by omega, by simp [hget], by rw [hget]; exact arrGet_append_list hqa _⟩
-      rcases hy acc.length hlt _ _ hJ2 (hext.trans (HeapUpd.append _ _ _)) hR with ⟨v3, s3, hy3, he3, hu3, hJ3⟩ | ⟨d3, w3, s3, hy3, hQ3⟩
+      rcases chunkP_flush ((s.env.set "%x" ys[i]).set "%y" κ) hJe hJh hy hH hext hJs (rest := _) (by simpa using hrest)
+          (by omega) hqa with ⟨v3, s3, hy3, he3, hu3, hJ3⟩ | ⟨d3, w3, s3, hy3, hQ3⟩
       rotate_left
       · right
         simp only [yieldM, yieldO, hm2, hy3]
         simp [bindO]
         exact ⟨_, _, ⟨rfl, rfl⟩, ⟨d3, w3, rfl⟩, hQ3⟩
       simp only [yieldM, yieldO, hm2, hy3]
-      simp [bindO, he3, Env.lookup_set_of_ne, Env.lookup_set_self, arrLit, allocO]
+      simp [bindO, he3, Env.lookup_set_of_ne, Env.lookup_set_self]
       have hext3 : HeapUpd W h s3.heap := (hext.trans (HeapUpd.append _ _ _)).trans hu3
       have hJ4 : J (acc.length + 1) (St.mk ((s.env.set "%x" ys[i]).set "%y" κ) s3.out
           (s3.heap ++ [.arr [ys[i]], .arr [.sym "_alone", .ref "Array" s3.heap.length]]) s3.frames) := by
@@ -586,7 +542,7 @@ theorem chunk_p_step {W : Nat → Prop} {ms : Methods} {k b p : Nat} {c : Ctx} {
           (s3.heap ++ [.arr [ys[i]], .arr [.sym "_alone", .ref "Array" s3.heap.length]])
           (.ref "Array" (s3.heap.length + 1)) :=
         ⟨hlt2, s3.heap.length + 1, s3.heap.length, rfl, by have := hext3.1; omega, hext3.1,
-          by simp [hget2, arrGet, List.getElem?_append_right], by simp [hget2, arrGet]⟩
+          by simp [hget2, arrGet], by simp [hget2, arrGet]⟩
       rcases hy (acc.length + 1) hlt2 _ _ hJ4 (hext3.trans (HeapUpd.append _ _ _)) hR2 with ⟨v5, s5, hy5, he5, hu5, hJ5⟩ | ⟨d5, w5, s5, hy5, hQ5⟩
       rotate_left
       · right
@@ -595,19 +551,12 @@ theorem chunk_p_step {W : Nat → Prop} {ms : Methods} {k b p : Nat} {c : Ctx} {
       left
       simp [hm2, hy5, he5]
       refine ⟨_, _, ⟨rfl, rfl⟩, ?_⟩
-      refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, s5.heap, [], by simp,
+      refine ChunkPInv.of_env hI0 rfl (by simp [lookup_set_ne, selfKey]) (by simp [lookup_set_ne, cmpA])
+        (by simp [lookup_set_ne, blockMarker]) (hu5.arrGet hbW (arrGet_append_list (hu3.arrGet hbW (arrGet_append_list hb _)) _)) ⟨s5.heap, [], by simp,
         (hext3.trans (HeapUpd.append _ _ _)).trans hu5, ?_, ?_⟩
-      · exact hu5.arrGet hbW (arrGet_append_list (hu3.arrGet hbW (arrGet_append_list hb _)) _)
-      all_goals try simp only [lookup_restore_xyc hx hyv hcv, he5]
-      · simp [lookup_set_ne, selfKey] at hself ⊢; exact hself
-      · simp [lookup_set_ne, cmpA] at ha' ⊢; exact ha'
-      · simp [lookup_set_ne, blockMarker] at hm ⊢; exact hm
-      · simp [enumX]
-      · simp [enumY]
-      · simp [cmpVar]
       · rw [hsucc]; simpa using hJe _ _ _ hJ5
       · rw [hsucc]
-        simp only [ChunkCurK, lookup_restore_xyc hx hyv hcv, he5]
+        simp only [ChunkCurK, lookup_restore_xyc hx hyv hcv]
         simp [lookup_set_self, enumS]
 
 /-- 予約された Symbol のキーの要素: 本体は `chunkReservedError` で止まる（区切りは渡さない）。 -/
@@ -625,8 +574,7 @@ theorem chunk_p_step_reserved {W : Nat → Prop} {ms : Methods} {k b p : Nat} {c
       J (chunkAccK (kxs.take i)).2.length s' := by
   obtain ⟨hb, hself, ha', hm, hx, hyv, hcv, H0, t, hH, hH0, hJs, hcur⟩ := hI
   simp only [chunkPBodyE, enumSeqs, enumProcCallE, symIsE, enumPushE]
-  simp [rubym, denote, selfVal, evalSelf, liftE, Env.set, List.lookup, Env.lookup, selfKey, cmpA, enumS, enumW,
-    denoteArgs_nil, blockMarker]
+  simp [rubym, denote, cmpA, enumS, enumW]
   have hext : HeapUpd W h s.heap := by rw [hH]; exact hH0.trans (HeapUpd.append _ _ _)
   have hdisp : dispatch (table ms (k + 1)) (s.env.lookup "%a") "call" [ys[i]] { mode := c.mode, fuel := c.fuel, blk := some y }
       { env := s.env.set "%x" ys[i], out := s.out, heap := s.heap, frames := s.frames } =
@@ -640,8 +588,8 @@ theorem chunk_p_step_reserved {W : Nat → Prop} {ms : Methods} {k b p : Nat} {c
     simp [binop, binopO, evalBinOp, liftE, Value.isObj, hr.2.1]
   have hb2 : ∀ c st, binop .eq (.sym r) (.sym "_separator") c st = (.ok (.bool false), st) := fun c st => by
     simp [binop, binopO, evalBinOp, liftE, Value.isObj, hr.2.2]
-  simp [isAVH_sym_symbol, isAVH_sym_nilc, hb1, hb2, dispatch_sym_to_s, dispatch_str_index, reservedSym_index hr,
-    Env.lookup_set_self, Env.lookup_set_of_ne, liftE, bindO_ok, raiseCM, raiseCE, hr.2.1, hr.2.2]
+  simp [isAVH_sym_symbol, isAVH_sym_nilc, dispatch_sym_to_s, dispatch_str_index, reservedSym_index hr,
+    liftE, bindO_ok, hr.2.1, hr.2.2]
   refine ⟨_, _, ⟨rfl, rfl⟩, rfl, hext, ?_⟩
   have := hJe _ _ (restoreVars s.env ["%x", "%y", "%c"] ((s.env.set "%x" ys[i]).set "%y" (Value.sym r)))
     (hJh _ _ t hJs)
@@ -665,9 +613,9 @@ theorem arr_chunk_p_stopsK {W : Nat → Prop} {ms : Methods} {k b p : Nat} {c : 
   dsimp only
   rw [table_succ]
   simp only [blockName, methodKey, chunkPName, Methods.find?] at h1 h2 h3 ⊢
-  simp [invokeO, invokeDefO, h1, h2, h3, procCallName, builtinEnumTarget_arrChunkP, invokeBuiltinO, invokeBlockO, Methods.find?]
-  simp [enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumChunkPE_eq, enumSeqs, enumEachE,
-    defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, chunkPBodyE_hasProcRet]
+  simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_arrChunkP, invokeBuiltinO, invokeBlockO, Methods.find?]
+  simp [enumMethod, withHomeO, catchRetO, enumChunkPE_eq, enumSeqs, enumEachE,
+    Expr.hasProcRet, Expr.hasProcRetList, chunkPBodyE_hasProcRet]
   generalize hB : Expr.seq _ _ = B
   have key : ∃ r S, denote (table ms (k+1)) B { c with blk := some y }
       { env := [(blockMarker, Value.bool true), (selfKey, Value.ref "Array" b), (cmpA, Value.ref "Proc" p)],
@@ -716,7 +664,7 @@ theorem arr_chunk_p_stopsK {W : Nat → Prop} {ms : Methods} {k b p : Nat} {c : 
     cases cur with
     | none =>
       have hs0 : List.lookup "%s" s'.env = some .nil := hcur
-      simp [hs0, isAVH_nil_nil, bindO]
+      simp [hs0, isAVH_nil_nil]
       refine ⟨_, _, ⟨rfl, rfl⟩, .inl ⟨rfl, hext, ?_⟩⟩
       have := hJh _ _ t hJs
       show J (chunkRunsK kxs).length s'
@@ -726,22 +674,15 @@ theorem arr_chunk_p_stopsK {W : Nat → Prop} {ms : Methods} {k b p : Nat} {c : 
       obtain ⟨wk, run⟩ := wr
       obtain ⟨hwk, hw, q, hsq, hq, hqa⟩ := hcur
       simp only [enumS, enumW] at hsq hw
-      simp [hsq, hw, isAVH_arr_nil, bindO, denoteArgs_cons, denoteArgs_nil, denote, rubym, var, arrLit, allocO]
+      simp [hsq, isAVH_arr_nil, bindO, denoteArgs_cons, denoteArgs_nil, denote, rubym, var, arrLit, allocO]
       have hs0 : s'.env.lookup "%s" = .ref "Array" q := Env.lookup_of_lookup hsq
       have hw0 : s'.env.lookup "%w" = wk := Env.lookup_of_lookup hw
       rw [hs0, hw0]
       have hruns' : chunkRunsK kxs = acc ++ [(wk, run)] := by simpa using hruns
-      have hlt : acc.length < (chunkRunsK kxs).length := by rw [hruns']; simp
-      have hget : (chunkRunsK kxs)[acc.length] = (wk, run) := by simp only [hruns']; simp
-      have hJ2 : J acc.length (St.mk s'.env s'.out (s'.heap ++ [.arr [wk, .ref "Array" q]]) s'.frames) := by
-        have := hJh _ _ (t ++ [.arr [wk, .ref "Array" q]]) hJs
-        simpa [hH] using this
-      have hR : runRF h.length (chunkRunsK kxs) acc.length (s'.heap ++ [.arr [wk, .ref "Array" q]]) (.ref "Array" s'.heap.length) :=
-        ⟨hlt, s'.heap.length, q, rfl, hext.1, by have := hH0.1; omega, by simp [hget], by rw [hget]; exact arrGet_append_list hqa _⟩
-      rcases hy acc.length hlt _ _ hJ2 (hext.trans (HeapUpd.append _ _ _)) hR with
+      rcases chunkP_flush s'.env hJe hJh hy hH hext hJs (rest := []) hruns' (by have := hH0.1; omega) hqa with
         ⟨v3, s3, hy3, he3, hu3, hJ3⟩ | ⟨d3, w3, s3, hy3, -, hQ3⟩
       rotate_left
-      · simp only [Functor.map, RubyM.bind, yieldM, yieldO, hm, hy3, bindO, Function.comp, RubyM.pure]
+      · simp only [Functor.map, RubyM.bind, yieldM, yieldO, hm, hy3, bindO]
         exact ⟨_, _, rfl, .inr ⟨d3, w3, rfl, hQ3⟩⟩
       simp only [Functor.map, RubyM.bind, yieldM, yieldO, hm, hy3, bindO, Function.comp, RubyM.pure]
       refine ⟨_, _, rfl, .inl ⟨rfl, (hext.trans (HeapUpd.append _ _ _)).trans hu3, ?_⟩⟩
@@ -773,9 +714,9 @@ theorem arr_chunk_p_errStopsK {W : Nat → Prop} {ms : Methods} {k b p : Nat} {c
   dsimp only
   rw [table_succ]
   simp only [blockName, methodKey, chunkPName, Methods.find?] at h1 h2 h3 ⊢
-  simp [invokeO, invokeDefO, h1, h2, h3, procCallName, builtinEnumTarget_arrChunkP, invokeBuiltinO, invokeBlockO, Methods.find?]
-  simp [enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumChunkPE_eq, enumSeqs, enumEachE,
-    defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, chunkPBodyE_hasProcRet]
+  simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_arrChunkP, invokeBuiltinO, invokeBlockO, Methods.find?]
+  simp [enumMethod, withHomeO, catchRetO, enumChunkPE_eq, enumSeqs, enumEachE,
+    Expr.hasProcRet, Expr.hasProcRetList, chunkPBodyE_hasProcRet]
   generalize hB : Expr.seq _ _ = B
   have key : ∃ r S, denote (table ms (k+1)) B { c with blk := some y }
       { env := [(blockMarker, Value.bool true), (selfKey, Value.ref "Array" b), (cmpA, Value.ref "Proc" p)],

@@ -29,7 +29,6 @@ theorem program_output (m : IntMode) :
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
-set_option linter.unusedSimpArgs false
 open SpinelSem SpinelSem.FromRuby
 
 /-!
@@ -96,7 +95,7 @@ theorem checked_sum_call (k : Nat) (c : Ctx) (st : St) (a b : Int) (hfit : 0 ≤
   let H : Heap := st.heap ++ csHeap h
   let pv : Value := .ref "Proc" (h + 1)
   have hproc : H[h + 1]? = some (.proc false ["x"] csBody [(homeKey, .ref homeClass h)]) := by
-    simp [H, h, csHeap, List.getElem?_append_right]
+    simp [H, h, csHeap]
   let E1 : Env := [("check", pv), (homeKey, .ref homeClass h), ("a", .int a), ("b", .int b)]
   let st1 : St := { st with env := E1, heap := H }
   have hmk : procM false ["x"] [] csBody c
@@ -118,10 +117,10 @@ theorem checked_sum_call (k : Nat) (c : Ctx) (st : St) (a b : Int) (hfit : 0 ≤
     rw [show ProcReturnGuard.«checked_sum».params = ["a", "b"] from rfl,
       show (.ite (.binop .lt (.var "x") (.int 0)) (.ret (.int (-1))) .nil : Expr) = csBody from rfl, hmk]
     by_cases ha : a < 0
-    · simp [ha, assign_run, var_run, Env.set, Env.lookup_cons, hcall, st1, E1]
+    · simp [ha, assign_run, var_run, Env.set, Env.lookup_cons, hcall, st1]
     · by_cases hb : b < 0
-      · simp [ha, hb, assign_run, var_run, Env.set, Env.lookup_cons, hcall, st1, E1]
-      · simp [ha, hb, assign_run, var_run, Env.set, Env.lookup_cons, hcall, st1, E1, binop_int, binop_str, binop_float, binop_bool, binop_nil, binop_ref_nil, binop_r_nil, binop_r_int,
+      · simp [ha, hb, assign_run, var_run, Env.set, Env.lookup_cons, hcall, st1]
+      · simp [ha, hb, assign_run, var_run, Env.set, Env.lookup_cons, hcall, st1, E1, binop_r_int,
           evalBinOp_add (hfit (by omega) (by omega)), liftE_ok]
   by_cases ha : a < 0
   · rw [ite_eq_left ha] at hb
@@ -162,7 +161,7 @@ theorem found_call (k h : Nat) (c : Ctx) (s : St) (t : Int) (i : Nat) (hsq : Fit
       rw [hbp]
       simp [fsBody, fsEnv, denote, rubym, cvar_run, Env.lookup_cons, hcr, evalBinOp_mul hsq, evalBinOp_ge, hx, returnM_run]
     rw [ite_eq_left hx, table_proc_call_ret pr_call_find pr_call_bt pr_call_pt hp hb]
-    simp [fsEnv, procRetErr, List.lookup]
+    simp [fsEnv, procRetErr]
   · have hb : denote (table prMs k) fsBody c { s with env := bindParams (fsEnv h) ["x"] (yieldArgs ["x"] [.int i] s.heap) } =
         (.ok .nil, { s with env := ("x", .int i) :: fsEnv h }) := by
       rw [hbp]
@@ -219,9 +218,9 @@ theorem first_square_at_least_spec (k : Nat) (c : Ctx) (st : St) (n : Nat) (t : 
   let H : Heap := st.heap ++ fsHeap h t
   let pv : Value := .ref "Proc" (h + 2)
   have hcell : H[h + 1]? = some (.cell (.int t)) := by
-    simp [H, h, fsHeap, List.getElem?_append_right]
+    simp [H, h, fsHeap]
   have hproc : H[h + 2]? = some (.proc false ["x"] fsBody (fsEnv h)) := by
-    simp [H, h, fsHeap, List.getElem?_append_right]
+    simp [H, h, fsHeap]
   let LE : Nat → Env := fun i =>
     [("i", .int i), ("found", pv), ("t", .ref "%cell" (h + 1)), (homeKey, .ref homeClass h), ("n", .int n)]
   -- 繰り返しの結果についての性質
@@ -255,7 +254,7 @@ theorem first_square_at_least_spec (k : Nat) (c : Ctx) (st : St) (n : Nat) (t : 
           have hnx : ¬ t ≤ (i : Int) * i := by have := hpre i hij; omega
           rw [ite_eq_right hnx] at hrc
           refine ⟨.int ((i : Int) + 1), { s with env := LE (i + 1) }, ?_, ⟨i + 1, hij, rfl, hsh, hso⟩, ?_⟩
-          · simp only [RubyM.bind_run, var_run, hlf, hli, bindO_ok, hrc, lit_run hc1, binop_int, binop_str, binop_float, binop_bool, binop_nil, binop_ref_nil, binop_r_nil, binop_r_int,
+          · simp only [RubyM.bind_run, var_run, hlf, hli, bindO_ok, hrc, lit_run hc1, binop_r_int,
               evalBinOp_add (hfit i hlt), liftE_ok, assign_run]
             simp [hse, LE, Env.set]
           · simp [μ, hse, LE, Env.lookup_cons]; omega

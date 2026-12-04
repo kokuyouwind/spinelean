@@ -35,10 +35,6 @@ namespace SpinelSem.FromRuby.SliceIndex.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
 /-- `def show_steps(xs)` を翻訳した Lean のコード（引数はローカル変数 `xs`）。 -/
 def «show_steps» (call : Callee) : RubyM Value := do
   sendBlock call (← dispatch call (← var "xs") "%chunk_while_e" [← procM false ["a", "b"] [] (.binop .eq (.var "b") (.binop .add (.var "a") (.int 1)))]) "each_with_index" [] (blockM ["r", "i"] ["r", "i"] (do
@@ -47,8 +43,7 @@ def «show_steps» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «show_steps_eq» (call : Callee) : denote call SliceIndex.«show_steps».body = «show_steps» call := by
-  simp only [SliceIndex.«show_steps», «show_steps», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [SliceIndex.«show_steps», «show_steps», denote_unfold] <;> rfl
 
 /-- `def show_rises(xs)` を翻訳した Lean のコード（引数はローカル変数 `xs`）。 -/
 def «show_rises» (call : Callee) : RubyM Value := do
@@ -58,7 +53,6 @@ def «show_rises» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «show_rises_eq» (call : Callee) : denote call SliceIndex.«show_rises».body = «show_rises» call := by
-  simp only [SliceIndex.«show_rises», «show_rises», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [SliceIndex.«show_rises», «show_rises», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.SliceIndex.Code

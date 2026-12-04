@@ -19,8 +19,6 @@ docs/decisions/2026-12-03-range-hash-while.md。段階57・58 の `range_find_ca
 
 namespace SpinelSem
 
-set_option linter.unusedSimpArgs false
-
 /-! ## リストの補題 -/
 
 theorem take_takeWhile_of_all {α : Type} {p : α → Bool} {xs : List α} {i : Nat} (hi : i ≤ xs.length)
@@ -62,9 +60,9 @@ theorem range_take_while_call {ms : Methods} {k : Nat} {lo up : Int} {x : Bool} 
   obtain ⟨h1, h2, h3⟩ := hms
   rw [table_succ]
   simp only [blockName, methodKey, Methods.find?] at h1 h2 h3 ⊢
-  simp [invokeO, invokeDefO, h1, h2, h3, procCallName, builtinEnumTarget_rangeTakeWhile, invokeBuiltinO, invokeBlockO, Methods.find?]
-  simp [enumTakeWhileBody, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
-    defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumNeedBlockE, enumPushE]
+  simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_rangeTakeWhile, invokeBuiltinO, invokeBlockO, Methods.find?]
+  simp [enumTakeWhileBody, enumMethod, withHomeO, catchRetO, enumFoldE, enumEachE,
+    Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumNeedBlockE, enumPushE]
   generalize hB : Expr.ite Expr.blockGiven _ _ = B
   generalize hxs : rangeVals lo up x = xs at hq ⊢
   have hlen : xs.length < c.fuel := by rw [← hxs]; simpa using hfuel
@@ -101,7 +99,7 @@ theorem range_take_while_call {ms : Methods} {k : Nat} {lo up : Int} {x : Bool} 
         have e1 : arraySendO c.mode a "<<" [xs[i]] { s with env := e } = (.ok (.ref "Array" a), { s with env := e, heap := s.heap.set a (.arr (xs.take i ++ [xs[i]])) }) := by
           simp [arraySendO, hag1, St.setHeap]
         rw [e1, hsh, take_succ_snoc hi, heap_set_last]
-      simp [Block.run, blockM, blockO, bindParams, rubym, enumX, enumY, cmpVar, enumR, denoteArgs_cons, denoteArgs_nil, denote,
+      simp [Block.run, blockM, blockO, bindParams, rubym, enumX, enumY, cmpVar, denoteArgs_cons, denoteArgs_nil, denote,
         Env.lookup_set_self, yieldM, yieldO, hm1, hc, hq', var, hr1, dispatch_array]
       by_cases hp : (q xs[i]).truthy = true
       · left
@@ -109,7 +107,7 @@ theorem range_take_while_call {ms : Methods} {k : Nat} {lo up : Int} {x : Bool} 
         simp [hpush, handleO, excO]
         refine ⟨_, _, ⟨rfl, rfl⟩, rfl, hso, hsf, ?_, ?_, ?_, ?_, ?_, take_all_succ hi hall hp⟩ <;>
           simp only [restoreVars, hx, hy, hc'] <;>
-          simp only [lookup_filter_ite, lookup_set_ite] <;> simp [hr, hm, blockMarker] <;> simp [blockMarker] at hm <;> exact hm
+          simp only [lookup_filter_ite, lookup_set_ite] <;> simp [hr, blockMarker] <;> simp [blockMarker] at hm <;> exact hm
       · right
         have hp' : (q xs[i]).truthy = false := by simpa using hp
         simp only [hp', Bool.false_eq_true, ite_false, breakM, RubyM.throw]
@@ -148,9 +146,9 @@ theorem range_drop_while_call {ms : Methods} {k : Nat} {lo up : Int} {x : Bool} 
   obtain ⟨h1, h2, h3⟩ := hms
   rw [table_succ]
   simp only [blockName, methodKey, Methods.find?] at h1 h2 h3 ⊢
-  simp [invokeO, invokeDefO, h1, h2, h3, procCallName, builtinEnumTarget_rangeDropWhile, invokeBuiltinO, invokeBlockO, Methods.find?]
-  simp [enumDropWhileBody, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
-    defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumNeedBlockE, enumPushE]
+  simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_rangeDropWhile, invokeBuiltinO, invokeBlockO, Methods.find?]
+  simp [enumDropWhileBody, enumMethod, withHomeO, catchRetO, enumFoldE, enumEachE,
+    Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumNeedBlockE, enumPushE]
   generalize hB : Expr.ite Expr.blockGiven _ _ = B
   generalize hxs : rangeVals lo up x = xs at hq ⊢
   have hlen : xs.length < c.fuel := by rw [← hxs]; simpa using hfuel
@@ -194,7 +192,7 @@ theorem range_drop_while_call {ms : Methods} {k : Nat} {lo up : Int} {x : Bool} 
       cases hall : (xs.take i).all p
       · -- 印が立っている: そのまま集める
         simp only [hall, Bool.not_false] at hf1
-        simp [Block.run, blockM, blockO, bindParams, rubym, enumX, enumY, cmpVar, enumR, enumF, denoteArgs_cons, denoteArgs_nil,
+        simp [Block.run, blockM, blockO, bindParams, rubym, enumX, enumY, cmpVar, denoteArgs_cons, denoteArgs_nil,
           denote, Env.lookup_set_self, var, hr1, hf1, dispatch_array, hpush, handleO, excO, Value.truthy]
         refine ⟨_, _, ⟨rfl, rfl⟩, ?_, hso, hsf, ?_, ?_, ?_, ?_, ?_, ?_⟩
         · rw [htk, dropWhile_snoc_of_not_all hall]
@@ -207,7 +205,7 @@ theorem range_drop_while_call {ms : Methods} {k : Nat} {lo up : Int} {x : Bool} 
         · simp
         · simp
       · simp only [hall, Bool.not_true] at hf1
-        simp [Block.run, blockM, blockO, bindParams, rubym, enumX, enumY, cmpVar, enumR, enumF, denoteArgs_cons, denoteArgs_nil,
+        simp [Block.run, blockM, blockO, bindParams, rubym, enumX, enumY, cmpVar, denoteArgs_cons, denoteArgs_nil,
           denote, Env.lookup_set_self, var, hr1, hf1, yieldM, yieldO, hm1, hc, hq']
         by_cases hp : (q xs[i]).truthy = true
         · simp only [hp, ite_true]
@@ -224,7 +222,7 @@ theorem range_drop_while_call {ms : Methods} {k : Nat} {lo up : Int} {x : Bool} 
           · simp
         · have hp' : (q xs[i]).truthy = false := by simpa using hp
           simp only [hp', Bool.false_eq_true, ite_false]
-          simp [Env.lookup_set_self, lookup_set_ne, hr1, dispatch_array, enumR, hpush, handleO, excO]
+          simp [dispatch_array, hpush, handleO, excO]
           refine ⟨_, _, ⟨rfl, rfl⟩, ?_, hso, hsf, ?_, ?_, ?_, ?_, ?_, ?_⟩
           · rw [htk, dropWhile_snoc_of_all hall, dropWhile_nil_of_all hall]; simp [p, hp']
           all_goals simp only [restoreVars, hx, hy, hc']
@@ -273,9 +271,9 @@ theorem range_find_index_val_call {ms : Methods} {k : Nat} {lo up : Int} {x : Bo
   have hf1 : Fits c.mode 1 := fits_of_or (.inr ⟨by decide, by decide⟩)
   rw [table_succ]
   simp only [methodKey, Methods.find?] at h1 h2 h3 ⊢
-  simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_rangeFindIndexNB, invokeBuiltinO, invokeDefO, Methods.find?]
-  simp [enumFindIndexM, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
-    defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU, enumNeedBlockE]
+  simp [invokeO, invokeDefO, h1, h2, h3, procCallName, builtinEnumTarget_rangeFindIndexNB, invokeBuiltinO, invokeDefO, Methods.find?]
+  simp [enumFindIndexM, enumMethod, withHomeO, catchRetO, enumFoldE, enumEachE,
+    Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU, enumNeedBlockE]
   generalize hB : Expr.seq _ _ = B
   have key : ∃ S, denote (table ms (k+1)) B c { env := [(selfKey, Value.range lo up x), (cmpA, v)], out := st.out, heap := st.heap, frames := st.frames } = (.ok (idxVal (xs.findIdx? (fun x => (q x).truthy))), S) ∧ S.out = st.out ∧ S.heap = st.heap ∧ S.frames = st.frames := by
     subst hB
@@ -301,14 +299,14 @@ theorem range_find_index_val_call {ms : Methods} {k : Nat} {lo up : Int} {x : Bo
       have hxi : xs[i] ∈ xs := List.getElem_mem hi
       have hfi : Fits c.mode ((i : Int) + 1) := by have := hfits (i + 1) (by omega); simpa using this
       have hq' := fun s => hq _ hxi (table ms (k + 1)) c s rfl
-      simp [Block.run, blockM, blockO, bindParams, rubym, enumX, enumY, cmpVar, enumR, enumI, denoteArgs_cons, denoteArgs_nil, denote,
-        Env.lookup_set_self, var, env_lookup_eq, lookup_set_self, hI1, hA1, hq', binop, binopO, lit_run hf1, evalBinOp_add hfi]
+      simp [Block.run, blockM, blockO, bindParams, rubym, enumX, enumY, cmpVar,     
+        var, env_lookup_eq, lookup_set_self, hI1, hA1, hq', binop, binopO, lit_run hf1, evalBinOp_add hfi]
       by_cases hp : (q xs[i]).truthy = true
       · right
         simp only [hp, ite_true, breakM, RubyM.throw]
         simp [handleO, excO]
         refine ⟨_, _, ⟨rfl, rfl⟩, rfl, hsh, hso, hsf, ?_⟩
-        simp only [findIdx?_of_take_none hi hnf hp, idxVal, Option.map_some, Option.getD_some, restoreVars, hx, hy, hc']
+        simp only [findIdx?_of_take_none hi hnf hp, idxVal, restoreVars, hx, hy, hc']
         simp only [lookup_filter_ite, lookup_set_ite]; simp
       · left
         have hp' : (q xs[i]).truthy = false := by simpa using hp
@@ -399,9 +397,6 @@ theorem HashPairs.set {lo : Nat} {h : Heap} {vs : List Value} {kvs : List (Value
 theorem arrGet_mid (H ys : Heap) (vs : List Value) : arrGet (H ++ [.arr vs] ++ ys) H.length = some vs :=
   arrGet_append_list (arrGet_append_self H vs) ys
 
-theorem heap_set_mid (H ys : Heap) (o o' : HeapObj) : (H ++ [o] ++ ys).set H.length o' = H ++ [o'] ++ ys := by
-  simp
-
 theorem builtinEnumTarget_hashTakeWhile :
     builtinEnumTarget? "Hash#take_while&" =
       some ({ enumMethod "Hash" "take_while" [] [] enumTakeWhileBody with body := enumTakeWhileBody.assocEach }, true) := by
@@ -423,9 +418,9 @@ theorem hash_take_while_call {ms : Methods} {k a : Nat} {es : List (Value × Val
   have hlt : a < st.heap.length := (List.getElem?_eq_some_iff.1 hA).1
   rw [table_succ]
   simp only [blockName, methodKey, Methods.find?] at h1 h2 h3 ⊢
-  simp [invokeO, invokeDefO, h1, h2, h3, procCallName, builtinEnumTarget_hashTakeWhile, invokeBuiltinO, invokeBlockO, Methods.find?]
-  simp [enumTakeWhileBody, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
-    defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumNeedBlockE, enumPushE, Expr.assocEach]
+  simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_hashTakeWhile, invokeBuiltinO, invokeBlockO, Methods.find?]
+  simp [enumTakeWhileBody, enumMethod, withHomeO, catchRetO, enumFoldE, enumEachE,
+    Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumNeedBlockE, enumPushE, Expr.assocEach]
   generalize hB : Expr.ite Expr.blockGiven _ _ = B
   let p : Value × Value → Bool := fun kv => (q kv.1 kv.2).truthy
   let r := st.heap.length
@@ -470,7 +465,7 @@ theorem hash_take_while_call {ms : Methods} {k a : Nat} {es : List (Value × Val
         intro e
         have hag1 : arrGet ({ s with heap := s.heap ++ [HeapObj.arr [es[i].1, es[i].2]], env := e } : St).heap r = some vs := hag
         simp [arraySendO, hag1, St.setHeap]
-      simp [Block.run, blockM, blockO, bindParams, rubym, enumX, enumY, cmpVar, enumR, denoteArgs_cons, denoteArgs_nil, denote,
+      simp [Block.run, blockM, blockO, bindParams, rubym, enumX, enumY, cmpVar, denoteArgs_cons, denoteArgs_nil, denote,
         Env.lookup_set_self, yieldM, yieldO, hm1, hc, hq', var, hr1, dispatch_array]
       by_cases hp : (q es[i].1 es[i].2).truthy = true
       · left
@@ -556,9 +551,9 @@ theorem hash_drop_while_call {ms : Methods} {k a : Nat} {es : List (Value × Val
   have hlt : a < st.heap.length := (List.getElem?_eq_some_iff.1 hA).1
   rw [table_succ]
   simp only [blockName, methodKey, Methods.find?] at h1 h2 h3 ⊢
-  simp [invokeO, invokeDefO, h1, h2, h3, procCallName, builtinEnumTarget_hashDropWhile, invokeBuiltinO, invokeBlockO, Methods.find?]
-  simp [enumDropWhileBody, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
-    defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumNeedBlockE, enumPushE, Expr.assocEach]
+  simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_hashDropWhile, invokeBuiltinO, invokeBlockO, Methods.find?]
+  simp [enumDropWhileBody, enumMethod, withHomeO, catchRetO, enumFoldE, enumEachE,
+    Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumNeedBlockE, enumPushE, Expr.assocEach]
   generalize hB : Expr.ite Expr.blockGiven _ _ = B
   let p : Value × Value → Bool := fun kv => (q kv.1 kv.2).truthy
   let r := st.heap.length
@@ -618,7 +613,7 @@ theorem hash_drop_while_call {ms : Methods} {k a : Nat} {es : List (Value × Val
       cases hall : (es.take i).all p
       · -- 印が立っている: そのまま集める
         simp only [hall, Bool.not_false] at hf1
-        simp [Block.run, blockM, blockO, bindParams, rubym, enumX, enumY, cmpVar, enumR, enumF, denoteArgs_cons, denoteArgs_nil,
+        simp [Block.run, blockM, blockO, bindParams, rubym, enumX, enumY, cmpVar, denoteArgs_cons, denoteArgs_nil,
           denote, Env.lookup_set_self, var, hr1, hf1, dispatch_array, hpush, handleO, excO, Value.truthy]
         obtain ⟨ys', hys'⟩ := hpush_heap
         refine ⟨_, _, ⟨rfl, rfl⟩, ⟨_, ys', hys', ?_⟩, hso, hsf, ?_, ?_, ?_, ?_, ?_, ?_⟩
@@ -632,7 +627,7 @@ theorem hash_drop_while_call {ms : Methods} {k a : Nat} {es : List (Value × Val
         · simp
         · simp
       · simp only [hall, Bool.not_true] at hf1
-        simp [Block.run, blockM, blockO, bindParams, rubym, enumX, enumY, cmpVar, enumR, enumF, denoteArgs_cons, denoteArgs_nil,
+        simp [Block.run, blockM, blockO, bindParams, rubym, enumX, enumY, cmpVar, denoteArgs_cons, denoteArgs_nil,
           denote, Env.lookup_set_self, var, hr1, hf1, yieldM, yieldO, hm1, hc, hq']
         have hdw0 : (es.take i).dropWhile p = [] := dropWhile_nil_of_all hall
         by_cases hp : (q es[i].1 es[i].2).truthy = true
@@ -653,7 +648,7 @@ theorem hash_drop_while_call {ms : Methods} {k a : Nat} {es : List (Value × Val
           · simp
         · have hp' : (q es[i].1 es[i].2).truthy = false := by simpa using hp
           simp only [hp', Bool.false_eq_true, ite_false]
-          simp [Env.lookup_set_self, lookup_set_ne, hr1, dispatch_array, enumR, hpush, handleO, excO]
+          simp [dispatch_array, hpush, handleO, excO]
           obtain ⟨ys', hys'⟩ := hpush_heap
           refine ⟨_, _, ⟨rfl, rfl⟩, ⟨_, ys', hys', ?_⟩, hso, hsf, ?_, ?_, ?_, ?_, ?_, ?_⟩
           · rw [htk, dropWhile_snoc_of_all hall]

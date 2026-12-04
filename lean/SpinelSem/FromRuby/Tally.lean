@@ -48,10 +48,6 @@ namespace SpinelSem.FromRuby.Tally.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
 /-- `def tally(xs)` を翻訳した Lean のコード（引数はローカル変数 `xs`）。 -/
 def «tally» (call : Callee) : RubyM Value := do
   let _ ← assign "counts" (← hashLit [← lit 0])
@@ -62,8 +58,7 @@ def «tally» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «tally_eq» (call : Callee) : denote call Tally.«tally».body = «tally» call := by
-  simp only [Tally.«tally», «tally», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [Tally.«tally», «tally», denote_unfold] <;> rfl
 
 /-- `def total(h)` を翻訳した Lean のコード（引数はローカル変数 `h`）。 -/
 def «total» (call : Callee) : RubyM Value := do
@@ -75,8 +70,7 @@ def «total» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «total_eq» (call : Callee) : denote call Tally.«total».body = «total» call := by
-  simp only [Tally.«total», «total», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [Tally.«total», «total», denote_unfold] <;> rfl
 
 /-- `def count_of(h, k, d)` を翻訳した Lean のコード（引数はローカル変数 `h`, `k`, `d`）。 -/
 def «count_of» (call : Callee) : RubyM Value := do
@@ -87,7 +81,6 @@ def «count_of» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «count_of_eq» (call : Callee) : denote call Tally.«count_of».body = «count_of» call := by
-  simp only [Tally.«count_of», «count_of», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [Tally.«count_of», «count_of», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.Tally.Code

@@ -31,7 +31,6 @@ theorem program_output (m : IntMode) :
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
 
-set_option linter.unusedSimpArgs false
 
 /-!
 ### 段階74: Enumerator を変数に入れてから `to_a` で回す `chunk` が予約された Symbol のキーで止まる
@@ -66,9 +65,9 @@ theorem neg_proc_call {k' L : Nat} {P0 : Env} {c' : Ctx} {s : St} (n : Int)
       (.ok (negKey n), { s with env := bindParams P0 ["x"] (yieldArgs ["x"] [.int n] s.heap) }) := by
     rw [yieldArgs_one]
     by_cases h0 : n < 0
-    · simp [negBody, denote, rubym, bindParams, var_run, Env.lookup_set_self, h0, negKey, binopM_int, binop, binopO,
+    · simp [negBody, denote, rubym, bindParams, var_run, Env.lookup_set_self, h0, negKey, binop, binopO,
         evalBinOp, intBinOp, liftE, symLit]
-    · simp [negBody, denote, rubym, bindParams, var_run, Env.lookup_set_self, h0, negKey, binopM_int, binop, binopO,
+    · simp [negBody, denote, rubym, bindParams, var_run, Env.lookup_set_self, h0, negKey, binop, binopO,
         evalBinOp, intBinOp, liftE, symLit, dispatch, dispatchO, primSendO, evalSend_even, denoteArgs_nil]
       have hbm : isBuiltinMethod (Value.int n).className "even?" = true := by
         simp [Value.className, isBuiltinMethod, builtinMethodNames]
@@ -85,7 +84,7 @@ theorem runs_of_err (k pa : Nat) (xs : List Int) (c : Ctx) (st : St)
       { st with env := ["xs"].zip [Value.ref "Array" pa] } = (.error chunkReservedError, S2) ∧ S2.out = st.out := by
     rw [ChunkKeyIndex.Code.«runs_of_eq»]
     simp only [ChunkKeyIndex.Code.«runs_of», RubyM.bind_run, var_run, bindO_ok]
-    simp [procM, procLitO, ensureCells, allocO, List.lookup, ctorKey, Env.lookup, Env.set]
+    simp [procM, procLitO, ensureCells, allocO, List.lookup, ctorKey, Env.lookup]
     let L := st.heap.length
     let P0 : Env := procEnv [("xs", Value.ref "Array" pa)] []
     let S1 : St := St.mk [("xs", Value.ref "Array" pa)] st.out (st.heap ++ [HeapObj.proc false ["x"] negBody P0]) st.frames
@@ -94,7 +93,7 @@ theorem runs_of_err (k pa : Nat) (xs : List Int) (c : Ctx) (st : St)
     simp only [show (Expr.binop BinOp.lt (Expr.var "x") (Expr.int 0)).ite (Expr.sym "_neg") ((Expr.var "x").send "even?" [])
       = negBody from rfl]
     rw [hd]
-    simp only [bindO_ok, assign_run, var_run]
+    simp only [bindO_ok, assign_run]
     have he : List.lookup "e" (S1.env.set "e" (.ref "Enumerator" (S1.heap.length + 1))) =
         some (.ref "Enumerator" (S1.heap.length + 1)) := lookup_set_self _ _ _
     simp only [he]
@@ -116,7 +115,7 @@ theorem runs_of_err (k pa : Nat) (xs : List Int) (c : Ctx) (st : St)
       simpa [H, S1] using this
     have hkl : ks.length = j := by simp [ks]; omega
     have hH : H[L]? = some (.proc false ["x"] negBody P0) := by
-      simp [H, S1, L, List.getElem?_append_left, List.getElem?_append_right]
+      simp [H, S1, L]
     have hkey : ∀ i (hi : i < ks.length) k' (c' : Ctx) (s : St), c'.mode = c.mode →
         HeapUpd (fun j => H.length ≤ j) H s.heap →
         table ckiMs (k' + 1) procCallName [.ref "Proc" L, ys[i]'(by simp [ys]; omega)] c' s = (.ok ks[i], s) := by

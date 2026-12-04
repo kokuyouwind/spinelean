@@ -31,7 +31,6 @@ theorem program_output (m : IntMode) :
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
 
-set_option linter.unusedSimpArgs false
 
 /-!
 ### 段階72: キーが Symbol・nil の `chunk` の Enumerator の `take_while`・`drop_while`・`partition`
@@ -86,10 +85,10 @@ theorem sign_proc_call {k' L : Nat} {P0 : Env} {c' : Ctx} {s : St} (n : Int)
       (.ok (signKey n), { s with env := bindParams P0 ["x"] (yieldArgs ["x"] [.int n] s.heap) }) := by
     rw [yieldArgs_one]
     by_cases h0 : n = 0
-    · simp [signBody, denote, rubym, bindParams, var_run, Env.lookup_set_self, h0, signKey, binopM_int, binop, binopO,
+    · simp [signBody, denote, rubym, bindParams, var_run, Env.lookup_set_self, h0, signKey, binop, binopO,
         evalBinOp, intBinOp, liftE, symLit]
     · by_cases hp : 0 < n <;>
-        simp [signBody, denote, rubym, bindParams, var_run, Env.lookup_set_self, h0, hp, signKey, binopM_int, binop, binopO,
+        simp [signBody, denote, rubym, bindParams, var_run, Env.lookup_set_self, h0, hp, signKey, binop, binopO,
           evalBinOp, intBinOp, liftE, symLit]
   rw [table_proc_call h1 h2 h3 hh hb]
 
@@ -130,7 +129,7 @@ theorem k_procM (e : Expr) (pa0 : Nat) (c : Ctx) (st : St) :
     procM false ["x"] [] e c { st with env := [("xs", Value.ref "Array" pa0)] } =
       (.ok (.ref "Proc" st.heap.length),
         { st with env := [("xs", Value.ref "Array" pa0)], heap := st.heap ++ [kProc e pa0] }) := by
-  simp [procM, procLitO, ensureCells, allocO, List.lookup, ctorKey, Env.lookup, Env.set, kProc]
+  simp [procM, procLitO, ensureCells, allocO, List.lookup, ctorKey, kProc]
 
 theorem kHeap_upd (e : Expr) (H : Heap) (pa0 : Nat) (fs : List (String × Value)) :
     HeapUpd (fun j => H.length ≤ j) H (kHeap e H pa0 fs) := by
@@ -168,7 +167,7 @@ theorem ckw_chunk_enumr {e : Expr} {κ : Int → Value}
     simpa [kHeap] using this
   · intro i hi k' c' s _ hu
     have hH : (kHeap e st.heap pa0 fs)[L]? = some (kProc e pa0) := by
-      simp [kHeap, L, List.getElem?_append_right]
+      simp [kHeap, L]
     have hh := hu.getElem? (by simp [kHeap, L]) hH
     simp only [List.getElem_map]
     exact hcall _ hh
@@ -468,7 +467,7 @@ theorem split_runs_call (k pa : Nat) (xs : List Int) (c : Ctx) (st : St)
           hr (by dsimp only; rw [lookup_set_self])
         obtain ⟨E', hy, hEa', hEb', hE'⟩ := chunk_pair_blk_step (H' := s.heap) c hF hEa hEb hq hbody
         refine ⟨_, _, hy, rfl, ⟨[], by simp⟩, ⟨ho, ⟨E', rfl, hEa', hEb', by rw [hE' _ (by decide) (by decide), hEx]⟩⟩, ?_⟩
-        by_cases hP : 2 ≤ (chunkRunsK (ks.zip ys))[i].2.length <;> simp [longR, Value.truthy, run, hP])
+        by_cases hP : 2 ≤ (chunkRunsK (ks.zip ys))[i].2.length <;> simp [longR, Value.truthy, hP])
     obtain ⟨q, ts, fs', s', hrun, he', ⟨ho, ⟨E, hF, -, -, -⟩⟩, hq, hpa, hta, hfa, hT, hF', hu⟩ := hsel
     have hcb := callBlockO_ok (st := St.mk E0 st.out H F0) hrun hF
     rw [hHl] at hpa hta hfa hT hF' hq

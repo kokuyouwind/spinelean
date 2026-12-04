@@ -53,7 +53,7 @@ theorem table_proc_call {ms : Methods} {k : Nat} {p : Nat} {ps : List String} {b
     (hp : body.hasProcRet = false := by no_proc_ret) :
     table ms (k + 1) procCallName (.ref "Proc" p :: ws) c st = (.ok v, { st2 with env := st.env, frames := st.frames }) := by
   rw [table_succ]
-  simp [invokeO, invokeDefO, hf, hbt, hpt, invokeProcO, hh, hb, hp]
+  simp [invokeO, hf, hbt, hpt, invokeProcO, hh, hb, hp]
 
 /-- lambda の呼び出し（引数の数が合うとき）。 -/
 theorem table_lambda_call {ms : Methods} {k : Nat} {p : Nat} {ps : List String} {body : Expr} {env : Env}
@@ -65,7 +65,7 @@ theorem table_lambda_call {ms : Methods} {k : Nat} {p : Nat} {ps : List String} 
     (hp : body.hasProcRet = false := by no_proc_ret) :
     table ms (k + 1) procCallName (.ref "Proc" p :: ws) c st = (.ok v, { st2 with env := st.env, frames := st.frames }) := by
   rw [table_succ]
-  simp [invokeO, invokeDefO, hf, hbt, hpt, invokeProcO, hh, hb, hl, hp]
+  simp [invokeO, hf, hbt, hpt, invokeProcO, hh, hb, hl, hp]
 
 /-- **`&blk` を受け取るメソッドの呼び出し**: Proc（か nil）`pv` を `&blk` の引数に入れて本体を実行する。 -/
 theorem table_procArg_call {ms : Methods} {k : Nat} {g b : String} {m : MethodDef} {pv : Value} {ws : List Value}
@@ -77,6 +77,6 @@ theorem table_procArg_call {ms : Methods} {k : Nat} {g b : String} {m : MethodDe
     (hp : m.body.hasProcRet = false := by no_proc_ret) :
     table ms (k + 1) (procArgName g) (pv :: ws) c st = (.ok v, { st2 with env := st.env, frames := st.frames }) := by
   rw [table_succ]
-  simp [invokeO, invokeDefO, hf, hbt, hpt, invokeProcArgO, hg, hbp, hok, hl, hb, hp]
+  simp [invokeO, hf, hbt, hpt, invokeProcArgO, hg, hbp, hok, hl, hb, hp]
 
 end SpinelSem

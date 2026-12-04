@@ -27,10 +27,6 @@ namespace SpinelSem.FromRuby.EnumRangePeek.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
 /-- `def twice_sum(lo, hi)` を翻訳した Lean のコード（引数はローカル変数 `lo`, `hi`）。 -/
 def «twice_sum» (call : Callee) : RubyM Value := do
   let _ ← assign "e" (← dispatch call (← rangeM false (← var "lo") (← var "hi")) "each" [])
@@ -47,7 +43,6 @@ def «twice_sum» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «twice_sum_eq» (call : Callee) : denote call EnumRangePeek.«twice_sum».body = «twice_sum» call := by
-  simp only [EnumRangePeek.«twice_sum», «twice_sum», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [EnumRangePeek.«twice_sum», «twice_sum», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.EnumRangePeek.Code

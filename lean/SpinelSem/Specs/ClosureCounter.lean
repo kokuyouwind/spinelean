@@ -30,7 +30,6 @@ theorem program_output (m : IntMode) :
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
-set_option linter.unusedSimpArgs false
 open SpinelSem SpinelSem.FromRuby
 
 /-!
@@ -91,7 +90,7 @@ theorem inc_call (k : Nat) (c : Ctx) (st : St) {p a : Nat} {v d : Int}
       (.ok (.int (v + d)), st.setHeap a (.cell (.int (v + d)))) := by
   have hb : denote (table ccMs k) incBody c { st with env := bindParams (cellEnv a) ["d"] (yieldArgs ["d"] [.int d] st.heap) } =
       (.ok (.int (v + d)), { st with env := bindParams (cellEnv a) ["d"] [.int d], heap := st.heap.set a (.cell (.int (v + d))) }) := by
-    simp [incBody, denote, rubym, cvar_run, var_run, binop_int, binop_str, binop_float, binop_bool, binop_nil, binop_ref_nil, binop_r_nil, binop_r_int, cellEnv, bindParams, yieldArgs, Env.set, Env.lookup, List.lookup,
+    simp [incBody, denote, rubym, cvar_run, var_run, binop_r_int, cellEnv, bindParams, yieldArgs, Env.set, Env.lookup, List.lookup,
       cellRead_cell ha, evalBinOp_add hfit, cassign, cassignO, St.setHeap]
   rw [table_proc_call cc_call_find cc_call_bt cc_call_pt hp hb]
   cases st; rfl
@@ -134,9 +133,9 @@ theorem callEach_inc (k : Nat) (c : Ctx) {p a : Nat} :
       · exact h
       · rw [List.getElem?_eq_none h] at ha; cases ha
     have hp' : (st.setHeap a (.cell (.int (v + d)))).heap[p]? = some (.proc false ["d"] incBody (cellEnv a)) := by
-      simp [St.setHeap, List.getElem?_set, Ne.symm hpa, hp]
+      simp [St.setHeap, Ne.symm hpa, hp]
     have ha' : (st.setHeap a (.cell (.int (v + d)))).heap[a]? = some (.cell (.int (v + d))) := by
-      simp [St.setHeap, List.getElem?_set, hal]
+      simp [St.setHeap, hal]
     have hfit' : ∀ i, i ≤ ds.length → Fits c.mode (v + d + (ds.take i).sum) := by
       intro i hi
       have := hfit (i + 1) (by simp; omega)
@@ -145,7 +144,7 @@ theorem callEach_inc (k : Nat) (c : Ctx) {p a : Nat} :
     refine ⟨st', ?_, h2, by simpa [Int.add_assoc] using h3, by simpa [St.setHeap] using h4, fun q hq => ?_, h6, h7⟩
     · simp only [callEach, RubyM.bind_run, dispatch_proc, inc_call k c st hp ha hf1, bindO_ok]
       exact h1
-    · rw [h5 q hq]; simp [St.setHeap, List.getElem?_set, Ne.symm hq]
+    · rw [h5 q hq]; simp [St.setHeap, Ne.symm hq]
 
 /-- **クロージャがカウンタを共有する**: `pair = make_counter(s); inc = pair[0]; get = pair[1]` の後、`inc.call(d)` を
 `ds` の順に呼ぶと、`get.call` は `s + ds.sum` を返す。途中の和が Integer の範囲に収まること。 -/
@@ -220,14 +219,14 @@ theorem apply_each_run (k : Nat) (c : Ctx) (st : St) (p b : Nat) (xs : List Valu
     have hlf : s.env.lookup "f" = .ref "Proc" p := by simp [hse, aeEnv, Env.lookup_cons]
     have harr := hJarr i s hJi
     refine ⟨.bool (decide ((i : Int) < n)), s, ?_, ?_, ?_⟩
-    · simp [rubym, var_run, hli, hlx, dispatch_array, arr_size_run rfl harr, binop_int, binop_str, binop_float, binop_bool, binop_nil, binop_ref_nil, binop_r_nil, binop_r_int, evalBinOp_lt, n]
+    · simp [rubym, var_run, hli, hlx, dispatch_array, arr_size_run rfl harr, binop_int, evalBinOp_lt, n]
     · intro hc
       simp only [truthy_bool, decide_eq_true_eq] at hc
       have hlt : i < n := by exact_mod_cast hc
       obtain ⟨v, s', hcall, hse', hJ'⟩ := hstep i hlt s hJi
       refine ⟨.int ((i : Int) + 1), { s' with env := aeEnv p b (i + 1) }, ?_, ⟨i + 1, hlt, rfl, hJ _ _ _ hJ' rfl rfl⟩, ?_⟩
       · simp only [RubyM.bind_run, var_run, hlf, hlx, hli, bindO_ok, dispatch_array, arr_index_run rfl harr,
-          arrIndex_of_lt xs hlt, dispatch_proc, hcall, lit_run hc1, binop_int, binop_str, binop_float, binop_bool, binop_nil, binop_ref_nil, binop_r_nil, binop_r_int, hse', evalBinOp_add (hfit i hlt), liftE_ok,
+          arrIndex_of_lt xs hlt, dispatch_proc, hcall, lit_run hc1, binop_r_int, hse', evalBinOp_add (hfit i hlt), liftE_ok,
           assign_run]
         simp [hse, aeEnv, Env.set]
       · simp [μ, hse, aeEnv, Env.lookup_cons]; omega
@@ -282,8 +281,8 @@ theorem apply_each_inc (k : Nat) (c : Ctx) (st : St) {p a b : Nat} {v : Int} (xs
         ?_, ?_, ?_, ?_, hs4⟩
       · rfl
       · simp only [St.setHeap_heap]; rw [arrGet_set_ne hab]; exact hs1
-      · simp [List.getElem?_set, Ne.symm hpa, hs2]
-      · simp [List.getElem?_set, hal, hsum, Int.add_assoc])
+      · simp [Ne.symm hpa, hs2]
+      · simp [hal, hsum, Int.add_assoc])
   refine ⟨s', by simpa using h1, h2, by simpa using h4, h3, h5⟩
 
 end SpinelSem.Specs.ClosureCounter

@@ -31,10 +31,6 @@ namespace SpinelSem.FromRuby.BinarySearch.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
 /-- `def bsearch(a, x)` を翻訳した Lean のコード（引数はローカル変数 `a`, `x`）。 -/
 def «bsearch» (call : Callee) : RubyM Value := do
   let _ ← assign "lo" (← lit 0)
@@ -56,7 +52,6 @@ def «bsearch» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «bsearch_eq» (call : Callee) : denote call BinarySearch.«bsearch».body = «bsearch» call := by
-  simp only [BinarySearch.«bsearch», «bsearch», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [BinarySearch.«bsearch», «bsearch», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.BinarySearch.Code

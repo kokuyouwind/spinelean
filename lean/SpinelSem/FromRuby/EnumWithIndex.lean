@@ -36,10 +36,6 @@ namespace SpinelSem.FromRuby.EnumWithIndex.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
 /-- `def weighted_sum(xs)` を翻訳した Lean のコード（引数はローカル変数 `xs`）。 -/
 def «weighted_sum» (call : Callee) : RubyM Value := do
   let _ ← assign "e" (← dispatch call (← dispatch call (← var "xs") "each" []) "with_index" [← lit 1])
@@ -52,8 +48,7 @@ def «weighted_sum» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «weighted_sum_eq» (call : Callee) : denote call EnumWithIndex.«weighted_sum».body = «weighted_sum» call := by
-  simp only [EnumWithIndex.«weighted_sum», «weighted_sum», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [EnumWithIndex.«weighted_sum», «weighted_sum», denote_unfold] <;> rfl
 
 /-- `def char_positions(s)` を翻訳した Lean のコード（引数はローカル変数 `s`）。 -/
 def «char_positions» (call : Callee) : RubyM Value := do
@@ -67,7 +62,6 @@ def «char_positions» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «char_positions_eq» (call : Callee) : denote call EnumWithIndex.«char_positions».body = «char_positions» call := by
-  simp only [EnumWithIndex.«char_positions», «char_positions», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [EnumWithIndex.«char_positions», «char_positions», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.EnumWithIndex.Code

@@ -57,27 +57,23 @@ namespace SpinelSem.FromRuby.MoneyClamp.Code
 
 open SpinelSem
 
--- 呼び出しのないメソッドでも `call` を引数に取る。一致の証明は全メソッドで同じ `simp` の集合を使う
-set_option linter.unusedVariables false
-set_option linter.unusedSimpArgs false
-
+set_option linter.unusedVariables false in
 /-- `module Units` の `def self.cents(yen)` を翻訳した Lean のコード。 -/
 def Units.«self.cents» (call : Callee) : RubyM Value := do
   binop .mul (← var "yen") (← constM "Units::CENTS")
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem Units.«self.cents_eq» (call : Callee) : denote call MoneyClamp.Units.«self.cents».body = Units.«self.cents» call := by
-  simp only [MoneyClamp.Units.«self.cents», Units.«self.cents», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [MoneyClamp.Units.«self.cents», Units.«self.cents», denote_unfold] <;> rfl
 
+set_option linter.unusedVariables false in
 /-- `class Money` の `def initialize(cents)` を翻訳した Lean のコード。 -/
 def Money.«initialize» (call : Callee) : RubyM Value := do
   ivarSet "@cents" (← var "cents")
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem Money.«initialize_eq» (call : Callee) : denote call MoneyClamp.Money.«initialize».body = Money.«initialize» call := by
-  simp only [MoneyClamp.Money.«initialize», Money.«initialize», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [MoneyClamp.Money.«initialize», Money.«initialize», denote_unfold] <;> rfl
 
 /-- `class Money` の `def <=>(other)` を翻訳した Lean のコード。 -/
 def Money.«<=>» (call : Callee) : RubyM Value := do
@@ -85,7 +81,6 @@ def Money.«<=>» (call : Callee) : RubyM Value := do
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem Money.«<=>_eq» (call : Callee) : denote call MoneyClamp.Money.«<=>».body = Money.«<=>» call := by
-  simp only [MoneyClamp.Money.«<=>», Money.«<=>», denote, denoteArgs, denoteList, bind_assoc, pure_bind,
-    RubyM.ite_bind] <;> rfl
+  simp only [MoneyClamp.Money.«<=>», Money.«<=>», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.MoneyClamp.Code
