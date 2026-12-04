@@ -309,6 +309,36 @@ theorem restoreVars_lookup_none (saved : Env) {ls : List String} {x : String} (h
         | none => rw [lookup_filter_ne _ hxy]; exact h
       · simp only [List.mem_cons, hxy, false_or] at h; right; exact h
 
+/-- 受け渡しのブロック `|%x| yield %x` の1回ぶん（外のブロックが値を返す場合）: 変数の積みの先頭が `E0` の状態 `s` で値 `v` を受けると、
+`%x` に `v` を入れた環境で外のブロック `Y` を呼ぶ。`Y` が環境を変えずに値 `v'` を返せば、受け渡しのブロックも `v'` を返し、
+積みの先頭は `E0` に戻る（`hrs`: 後始末で `%x` と `ls` が消える）。4つの受け渡しの段 `*_fwd` が使う。 -/
+theorem fwdBlk_ok {call : Callee} {c0 : Ctx} {ls : List String} {Y : Blk} {E0 : Env} {F : List Env} {s s2 : St} {v v' : Value}
+    (hrs : ∀ (E : Env) (v : Value), List.lookup "%x" E = none → (∀ z ∈ ls, List.lookup z E = none) →
+      restoreVars E ls (E.set "%x" v) = E)
+    (hm : List.lookup blockMarker E0 = some (.bool true)) (hx : List.lookup "%x" E0 = none)
+    (hls : ∀ z ∈ ls, List.lookup z E0 = none) (hF : s.frames = E0 :: F)
+    (hY2 : Y [v] { env := E0.set "%x" v, out := s.out, heap := s.heap, frames := F } = (.ok v', s2))
+    (he2 : s2.env = E0.set "%x" v) :
+    yieldBlkO [enumX] ls (denote call (.yield [.var enumX]) { c0 with blk := some Y }) [v] s =
+      (.ok v', { s2 with env := s.env, frames := E0 :: s2.frames }) := by
+  have hm1 : List.lookup blockMarker (E0.set "%x" v) = some (.bool true) := by
+    rw [lookup_set_ne _ _ (by decide)]; exact hm
+  rw [yieldBlkO_cons hF]
+  simp [bindParams, yieldArgs_one, enumX, denote, rubym, denoteArgs_cons, denoteArgs_nil, var, Env.lookup_set_self,
+    yieldM, yieldO, hm1, hY2]
+  rw [he2, hrs _ _ hx hls]
+
+/-- 受け渡しのブロックの1回ぶん（外のブロックが `break` する場合）: 外のブロックの `break` はそのまま外へ抜ける。 -/
+theorem fwdBlk_brk {call : Callee} {c0 : Ctx} {ls : List String} {Y : Blk} {E0 : Env} {F : List Env} {s s2 : St} {v w : Value}
+    {d : Nat} (hm : List.lookup blockMarker E0 = some (.bool true)) (hF : s.frames = E0 :: F)
+    (hY2 : Y [v] { env := E0.set "%x" v, out := s.out, heap := s.heap, frames := F } = (.error (.brkOut d w), s2)) :
+    yieldBlkO [enumX] ls (denote call (.yield [.var enumX]) { c0 with blk := some Y }) [v] s = (.error (.brkOut d w), s2) := by
+  have hm1 : List.lookup blockMarker (E0.set "%x" v) = some (.bool true) := by
+    rw [lookup_set_ne _ _ (by decide)]; exact hm
+  rw [yieldBlkO_cons hF]
+  simp [bindParams, yieldArgs_one, enumX, denote, rubym, denoteArgs_cons, denoteArgs_nil, var, Env.lookup_set_self,
+    yieldM, yieldO, hm1, hY2]
+
 /-- **受け渡しの段（書き換えてよい番地つき）**: 段階60 の `chunkYields_fwd` の `ChunkYieldsW` 版。 -/
 theorem chunkYieldsW_fwd {W : Nat → Prop} {inner : Blk → St → Outcome Value} {h : Heap} {n : Nat}
     {R : Nat → Heap → Value → Prop}
@@ -328,16 +358,10 @@ theorem chunkYieldsW_fwd {W : Nat → Prop} {inner : Blk → St → Outcome Valu
     (fun i s t ⟨F, hF, hJ⟩ => ⟨F, hF, hJh _ _ t hJ⟩)
     ⟨st.frames, rfl, by simpa using hJ0⟩ (by
       intro i hi s v ⟨F, hF, hJs⟩ hext hR
-      have hm1 : List.lookup blockMarker (E0.set "%x" v) = some (.bool true) := by
-        rw [lookup_set_ne _ _ (by decide)]; exact hm
       have hJ1 : J i { env := E0.set "%x" v, out := s.out, heap := s.heap, frames := F } := hJe _ _ _ hJs
       obtain ⟨v', s2, hY2, he2, ht2, hJ2⟩ := hY i hi _ v hJ1 hext hR
       refine ⟨v', { s2 with env := s.env, frames := E0 :: s2.frames }, ?_, rfl, ht2, s2.frames, rfl, ?_⟩
-      · rw [yieldBlkO_cons hF]
-        simp [bindParams, yieldArgs_one, enumX, denote, rubym, denoteArgs_cons, denoteArgs_nil, var, Env.lookup_set_self,
-          yieldM, yieldO, hm1, hY2]
-        simp at he2
-        rw [he2, hrs _ _ hx hls]
+      · exact fwdBlk_ok hrs hm hx hls hF hY2 (by simpa using he2)
       · simpa using hJe _ _ s.env hJ2)
   refine ⟨r, { s' with env := E0, frames := F }, callBlockO_ok hrun hF, rfl, hh', ?_⟩
   simpa using hJe _ _ E0 hJn
@@ -374,23 +398,14 @@ theorem chunkStopsW_fwd {W : Nat → Prop} {inner : Blk → St → Outcome Value
     (fun i s t ⟨F, hF, hJ⟩ => ⟨F, hF, hJh _ _ t hJ⟩)
     ⟨st.frames, rfl, by simpa using hJ0⟩ (by
       intro i hi s v ⟨F, hF, hJs⟩ hext hR
-      have hm1 : List.lookup blockMarker (E0.set "%x" v) = some (.bool true) := by
-        rw [lookup_set_ne _ _ (by decide)]; exact hm
       have hJ1 : J i { env := E0.set "%x" v, out := s.out, heap := s.heap, frames := F } := hJe _ _ _ hJs
       rcases hY i hi _ v hJ1 hext hR with ⟨v', s2, hY2, he2, ht2, hJ2⟩ | ⟨d, w, s2, hY2, hd, hQ⟩
       · left
         refine ⟨v', { s2 with env := s.env, frames := E0 :: s2.frames }, ?_, rfl, ht2, s2.frames, rfl, ?_⟩
-        · rw [yieldBlkO_cons hF]
-          simp [bindParams, yieldArgs_one, enumX, denote, rubym, denoteArgs_cons, denoteArgs_nil, var, Env.lookup_set_self,
-            yieldM, yieldO, hm1, hY2]
-          simp at he2
-          rw [he2, hrs _ _ hx hls]
+        · exact fwdBlk_ok hrs hm hx hls hF hY2 (by simpa using he2)
         · simpa using hJe _ _ s.env hJ2
       · right
-        refine ⟨d, w, s2, ?_, by simp; omega, d, w, rfl, hd, hQ⟩
-        rw [yieldBlkO_cons hF]
-        simp [bindParams, yieldArgs_one, enumX, denote, rubym, denoteArgs_cons, denoteArgs_nil, var, Env.lookup_set_self,
-          yieldM, yieldO, hm1, hY2])
+        exact ⟨d, w, s2, fwdBlk_brk hm hF hY2, by simp; omega, d, w, rfl, hd, hQ⟩)
   rcases hcase with ⟨v', rfl, he', hh', F, hF, hJn⟩ | ⟨e, rfl, d, w, rfl, hd, hQ⟩
   · exact ⟨_, _, callBlockO_ok hrun hF, .inl ⟨_, rfl, rfl, hh', by simpa using hJe _ _ E0 hJn⟩⟩
   · refine ⟨_, s', ?_, .inr ⟨_, rfl, hQ⟩⟩
@@ -424,16 +439,10 @@ theorem chunkErrW_fwd {W : Nat → Prop} {inner : Blk → St → Outcome Value} 
     (fun i s t ⟨F, hF, hJ⟩ => ⟨F, hF, hJh _ _ t hJ⟩)
     ⟨st.frames, rfl, by simpa using hJ0⟩ (by
       intro i hi s v ⟨F, hF, hJs⟩ hext hR
-      have hm1 : List.lookup blockMarker (E0.set "%x" v) = some (.bool true) := by
-        rw [lookup_set_ne _ _ (by decide)]; exact hm
       have hJ1 : J i { env := E0.set "%x" v, out := s.out, heap := s.heap, frames := F } := hJe _ _ _ hJs
       obtain ⟨v', s2, hY2, he2, ht2, hJ2⟩ := hY i hi _ v hJ1 hext hR
       refine ⟨v', { s2 with env := s.env, frames := E0 :: s2.frames }, ?_, rfl, ht2, s2.frames, rfl, ?_⟩
-      · rw [yieldBlkO_cons hF]
-        simp [bindParams, yieldArgs_one, enumX, denote, rubym, denoteArgs_cons, denoteArgs_nil, var, Env.lookup_set_self,
-          yieldM, yieldO, hm1, hY2]
-        simp at he2
-        rw [he2, hrs _ _ hx hls]
+      · exact fwdBlk_ok hrs hm hx hls hF hY2 (by simpa using he2)
       · simpa using hJe _ _ s.env hJ2)
   refine ⟨excFix (popFrameSt st) (.exc cl m rv) s', ?_, hh', e, F, ?_⟩
   · simp only [callBlockO]
@@ -461,23 +470,14 @@ theorem chunkErrStopsW_fwd {W : Nat → Prop} {inner : Blk → St → Outcome Va
     (fun i s t ⟨F, hF, hJ⟩ => ⟨F, hF, hJh _ _ t hJ⟩)
     ⟨st.frames, rfl, by simpa using hJ0⟩ (by
       intro i hi s v ⟨F, hF, hJs⟩ hext hR
-      have hm1 : List.lookup blockMarker (E0.set "%x" v) = some (.bool true) := by
-        rw [lookup_set_ne _ _ (by decide)]; exact hm
       have hJ1 : J i { env := E0.set "%x" v, out := s.out, heap := s.heap, frames := F } := hJe _ _ _ hJs
       rcases hY i hi _ v hJ1 hext hR with ⟨v', s2, hY2, he2, ht2, hJ2⟩ | ⟨d, w, s2, hY2, hd, hQ⟩
       · left
         refine ⟨v', { s2 with env := s.env, frames := E0 :: s2.frames }, ?_, rfl, ht2, s2.frames, rfl, ?_⟩
-        · rw [yieldBlkO_cons hF]
-          simp [bindParams, yieldArgs_one, enumX, denote, rubym, denoteArgs_cons, denoteArgs_nil, var, Env.lookup_set_self,
-            yieldM, yieldO, hm1, hY2]
-          simp at he2
-          rw [he2, hrs _ _ hx hls]
+        · exact fwdBlk_ok hrs hm hx hls hF hY2 (by simpa using he2)
         · simpa using hJe _ _ s.env hJ2
       · right
-        refine ⟨d, w, s2, ?_, by simp; omega, d, w, rfl, hd, hQ⟩
-        rw [yieldBlkO_cons hF]
-        simp [bindParams, yieldArgs_one, enumX, denote, rubym, denoteArgs_cons, denoteArgs_nil, var, Env.lookup_set_self,
-          yieldM, yieldO, hm1, hY2])
+        exact ⟨d, w, s2, fwdBlk_brk hm hF hY2, by simp; omega, d, w, rfl, hd, hQ⟩)
   rcases hcase with ⟨rfl, hh', e, F, ⟨F', hF, hJn⟩⟩ | ⟨e, rfl, d, w, rfl, hd, hQ⟩
   · refine ⟨_, excFix (popFrameSt st) (.exc cl m rv) s', ?_, .inl ⟨rfl, hh', e, F', ?_⟩⟩
     · simp only [callBlockO]
