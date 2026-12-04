@@ -272,6 +272,8 @@ theorem int_step_aseq {ms : Methods} {k : Nat} {a b s : Int} {c : Ctx} {st : St}
   simp only [hpr2, withHomeO_false]
   simp [denote, rubym, dispatch, dispatchO, allocName, allocO, ivarSet, ivarSetO, curRef, List.lookup, ctorKey, cmpA, cmpB,
     enumE3, Env.set, List.filter, fieldsGet, St.setHeap, denoteArgs_nil, enumrArg, enumrMeth, enumrRecv, Env.lookup]
+  -- 段階84: 終わりが nil かどうか（`aseqNumMakeE`）
+  simp [show isAVH st.heap (Value.int b) "NilClass" = false from rfl]
   refine ⟨[("@%arg", Value.nil), ("@%meth", Value.sym aseqName), ("@%recv", Value.ref "Array" st.heap.length)],
     by simp [fieldsGet], ?_, ?_, ?_, .inr ⟨rfl, ?_⟩, ?_, ?_⟩ <;>
     simp [Env.lookup, List.lookup, enumrRecv, enumrMeth, enumrArg, enumrPos, enumrDone, enumrHasPeek, Value.truthy]

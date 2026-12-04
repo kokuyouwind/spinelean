@@ -272,7 +272,21 @@
   `[元のレシーバ, 始まり, 終わり, 幅, 端を含まないか]` の `%aseq_y` を覚えた Enumerator を作る。幅が 0 なら作るときに ArgumentError
 - `begin`・`end`・`step`・`exclude_end?`・`size`・引数なしの `first`・`last`・`last(n)`・`==` は CRuby の `arith_seq_*` を写した。
   `each` は自分を返す。ほかは Enumerator のメソッド（値は段階45・47 のブロックつきの `step` と同じ列）
-- **意味論の対象外**: 終わりのない `1.step`・`1.step(nil)`、数でない終わりや幅、NaN の幅、Float が絡む `last`、キーワード引数、ほかの Enumerator の `size`・`begin` など
+- **意味論の対象外**: 数でない終わりや幅、NaN の幅、Float が絡む `last`、ほかの Enumerator の `size`・`begin` など（段階84 までは終わりのない列とキーワード引数も）
 - Range の `begin`・`end`・`exclude_end?` も足した
 - テストプログラム: `arith_seq.rb`、`spinel_bug_arith_seq_array.rb`（`spinel-bug`）。ランダム差分テストは `harness/arith_seq_check.rb`
+
+## 意味論の終わりのない step とキーワード引数の step（段階84。docs/decisions/2026-12-04-endless-step.md）
+
+- ブロックつきの数の `step` は `numStepO`（CRuby の `num_step`）。終わりが nil（`b.step { }`・`b.step(nil, s) { }`）なら終わりがない。
+  始まりと幅が Integer なら `a + i * s` を渡し続け、Float が絡めば終わりを幅の向きの ±無限大にした `ruby_float_step`。終わりが幅の向きの
+  Float の無限大で始まりと幅が Integer のときも Integer を渡す。幅が 0 なら ArgumentError
+- ブロックなしの終わりのない `step` は終わりが nil の ArithmeticSequence。`size` は Infinity、引数なしの `first` は始まり、`last` は RangeError
+- キーワード引数の `step`（`to:`・`by:`）は位置の引数の `step(終わり, 幅)` と同じ。`to:` がなければ終わりは nil、`by:` がないか nil なら幅は 1
+- **意味論の対象外**: Fixnum の範囲（±2^62）を越える値を渡す終わりのない Integer の `step`（CRuby は C の long で足して値が壊れる）、
+  始まりか幅が Fixnum でない終わりのない列（CRuby は Float で回す）、終わりのない Range
+- **BalasRuby の外**（`harness/ast.rb`）: `to:`・`by:` 以外のキー、`x.step(e, to: m)` など CRuby が ArgumentError にする形、
+  `step` という名前のメソッドを定義したプログラムのキーワード引数の `step`
+- テストプログラム: `endless_step.rb`、`spinel_bug_step_by_only.rb`・`spinel_bug_step_float_inf_limit.rb`・
+  `spinel_bug_float_step_endless_block.rb`（`spinel-bug`）。ランダム差分テストは `harness/arith_seq_check.rb` の kw_endless
 

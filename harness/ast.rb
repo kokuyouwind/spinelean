@@ -1655,8 +1655,15 @@ module SpinelAst
     end
     # 組み込みの each などはブロックの値を使わない（段階38: ブロックの最後に多重代入を書ける）。
     # 同じ名前のメソッドをクラスに定義していれば、yield の値として使われうるので外す
-    b = block(node.block, discard: !user && BLOCK_VALUE_UNUSED.include?(name))
-    { t: "send_block", recv:, name:, args: call_args(node), params: b[:params], locals: b[:locals], body: b[:body] }
+    # 段階84: キーワード引数の step（`step_kw_args`）。引数を先に読む（評価の順はレシーバ、引数、ブロック）
+    if step_kw?(node)
+      args = step_kw_args(node)
+      name = "%step_kw"
+    else
+      args = call_args(node)
+    end
+    b = block(node.block, discard: !user && BLOCK_VALUE_UNUSED.include?(node.name.to_s))
+    { t: "send_block", recv:, name:, args:, params: b[:params], locals: b[:locals], body: b[:body] }
   end
 
   # 段階48: `chunk_while`・`slice_when` に `to_a` をつけた形か
@@ -1751,6 +1758,8 @@ module SpinelAst
        (d = @struct_defs[node.receiver.name.to_s]) && data_define_call?(d[0])
       return data_kw_new(node, struct_member_list(d[0]))
     end
+    # 段階84: `x.step(to: e, by: s)`・`x.step(e, by: s)` は内部のメソッド `%step_kw` の呼び出しに読む
+    return { t: "send", recv: expr(node.receiver), name: "%step_kw", args: step_kw_args(node) } if step_kw?(node)
     args = call_args(node)
     name = node.name.to_s
     if name == "block_given?" && node.receiver.nil?
@@ -1872,9 +1881,33 @@ module SpinelAst
     args.size == 1 && args[0].is_a?(Prism::KeywordHashNode)
   end
 
-  # キーワード引数のキーと値の組（Symbol のキーだけ。重なりなし）
-  def keyword_pairs(node)
-    kh = node.arguments.arguments[0]
+  # 段階84（docs/decisions/2026-12-04-endless-step.md）: レシーバつきの `step` で、最後の引数がキーワード引数か
+  def step_kw?(node)
+    node.receiver && node.name == :step && node.arguments&.arguments&.last.is_a?(Prism::KeywordHashNode)
+  end
+
+  # `step` のキーワード引数を、キーの Symbol と値を書いた順に並べた `%step_kw` の引数にする。キーは to・by だけ（CRuby の
+  # num_step_extract_args）。位置の引数は終わり1つと by: の組（`x.step(e, by: s)`。`to:` と同じに読む）だけ。CRuby が
+  # ArgumentError にする形（`x.step(e, to: m)`・`x.step(e, s, by: t)`・ほかのキー）は BalasRuby の外にする。
+  # クラスに step を定義していれば、レシーバがそのクラスのオブジェクトかもしれないので読まない
+  def step_kw_args(node)
+    raise Unsupported, "step with keywords in a program that defines a step method (#{loc(node)})" if @class_methods.include?("step")
+    *pos, kh = node.arguments.arguments
+    pairs = keyword_pairs(kh)
+    keys = pairs.map(&:first)
+    raise Unsupported, "step with keywords other than to: and by: (#{loc(kh)})" unless (keys - %w[to by]).empty?
+    unless pos.empty? || (pos.size == 1 && keys == ["by"])
+      raise Unsupported, "step with positional arguments and keywords other than step(limit, by: s) (#{loc(node)})"
+    end
+    pos.each do |a|
+      raise Unsupported, "argument #{a.class} (#{loc(a)})" if a.is_a?(Prism::SplatNode) || a.is_a?(Prism::BlockArgumentNode)
+    end
+    pairs = [["to", pos[0]]] + pairs unless pos.empty?
+    pairs.flat_map { |k, v| [{ t: "sym", v: k }, expr(v)] }
+  end
+
+  # キーワード引数のキーと値の組（Symbol のキーだけ。重なりなし）。kh は KeywordHashNode
+  def keyword_pairs(kh)
     pairs = kh.elements.map do |e|
       unless e.is_a?(Prism::AssocNode) && e.key.is_a?(Prism::SymbolNode) && !e.value.nil? && !e.value.is_a?(Prism::ImplicitNode)
         raise Unsupported, "keyword argument #{e.class} (only k: v with a symbol key) (#{loc(e)})"
@@ -1887,13 +1920,13 @@ module SpinelAst
   end
 
   def with_call(node)
-    pairs = keyword_pairs(node)
+    pairs = keyword_pairs(node.arguments.arguments[0])
     { t: "send", recv: expr(node.receiver), name: "with",
       args: [{ t: "hash", elems: [{ t: "nil" }] + pairs.flat_map { |k, v| [{ t: "sym", v: k }, expr(v)] } }] }
   end
 
   def data_kw_new(node, xs)
-    pairs = keyword_pairs(node)
+    pairs = keyword_pairs(node.arguments.arguments[0])
     keys = pairs.map(&:first)
     unless keys == xs.take(keys.size)
       raise Unsupported, "#{node.receiver.name}.new with keywords not in the member order #{xs.join(', ')} (#{loc(node)})"

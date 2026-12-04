@@ -3400,7 +3400,8 @@ def aseqEachE : Expr :=
 /-- `%aseq_size`（`arith_seq_size`）: どれも Integer なら `len_1 < 0` で 0、端を含まずに `始まり + 幅 * len_1` が終わりなら
 `len_1`、ほかは `len_1 + 1`。Float が絡むなら `ruby_float_step_size`、これは `each` が渡す値の数と同じなので数えて返す。 -/
 def aseqSizeE : Expr :=
-  .ite aseqAllIntE
+  -- 段階84: 終わりのない列は Float の Infinity（`arith_seq_size`。Float が絡んでも、幅が負でも Infinity）
+  .ite (.isA (aseqAt 2) "NilClass") (.binop .div (.float 1 0) (.int 0)) <| .ite aseqAllIntE
     (.seq aseqLen1E
       (.ite (.binop .lt (.var aseqLenV) (.int 0)) (.int 0)
         (.ite (.andOp (aseqAt 4) (.binop .eq (.binop .add (aseqAt 1) (.binop .mul (aseqAt 3) (.var aseqLenV))) (aseqAt 2)))
@@ -3412,7 +3413,8 @@ def aseqSizeE : Expr :=
 /-- `%aseq_first`（`arith_seq_first` の引数なし）: 幅が正で始まりが終わりより大きいか、幅が負で始まりが終わりより小さいなら nil、
 ほかは始まり（Float の列でも、始まりが Integer なら Integer のまま。端を含まない `(1...1)` でも 1）。 -/
 def aseqFirstE : Expr :=
-  .ite (.orOp (.andOp (.binop .gt (aseqAt 3) (.int 0)) (.binop .gt (aseqAt 1) (aseqAt 2)))
+  -- 段階84: 終わりのない列は始まり
+  .ite (.isA (aseqAt 2) "NilClass") (aseqAt 1) <| .ite (.orOp (.andOp (.binop .gt (aseqAt 3) (.int 0)) (.binop .gt (aseqAt 1) (aseqAt 2)))
               (.andOp (.binop .lt (aseqAt 3) (.int 0)) (.binop .lt (aseqAt 1) (aseqAt 2))))
     .nil (aseqAt 1)
 
@@ -3422,6 +3424,8 @@ def aseqFirstE : Expr :=
 -21 になる。CRuby のとおり）。`n` は長さ（戻したなら `len_1`、ほかは `len_1 + 1`）で頭打ちにし、負なら ArgumentError。
 値は `last - 幅 * n` から幅ずつ足した `n` 個。 -/
 def aseqLastE : Expr :=
+  -- 段階84: 終わりのない列は RangeError（`arith_seq_last` の最初の検査）
+  .ite (.isA (aseqAt 2) "NilClass") (.raiseC "RangeError" (.str "cannot get the last element of endless arithmetic sequence")) <|
   .ite (.notOp aseqAllIntE) (outOfModelE "ArithmeticSequence#last of a sequence with a Float")
     (.seq aseqLen1E
       (.ite (.binop .lt (.var aseqLenV) (.int 0)) (.ite (.var enumU) .nil (.arr []))
@@ -3448,17 +3452,50 @@ def aseqMakeE (b e s x : Expr) : Expr :=
       (.ite (.binop .eq s (.int 0)) (.raiseC "ArgumentError" (.str "step can't be 0"))
         (.new "Enumerator" [.arr [.self, b, e, s, x], .sym aseqName, .nil])))
 
-/-- Integer・Float のブロックなしの `step(limit, step = 1)`。終わりがない（`1.step`・`1.step(nil)`）・数でない・キーワード引数の形は
-意味論の対象外。 -/
+/-- Integer・Float のブロックなしの `step(limit, step = 1)`。段階84: 終わりがない（`1.step`・`1.step(nil)`・`1.step(nil, s)`）なら
+終わりが nil の ArithmeticSequence。終わりが数でない形は意味論の対象外。キーワード引数の形（`%step_kw`）は `primSendO` が
+位置の引数にしてここに来る。 -/
 def aseqNumMakeE : Expr :=
-  .ite (.var enumU) (outOfModelE "step without a limit (an endless sequence)")
+  .ite (.orOp (.var enumU) (.isA (.var cmpA) "NilClass")) (aseqMakeE .self .nil (.var cmpB) (.bool false))
     (.ite (.notOp (.orOp (.isA (.var cmpA) "Integer") (.isA (.var cmpA) "Float"))) (outOfModelE "step with a limit that is not a number")
       (aseqMakeE .self (.var cmpA) (.var cmpB) (.bool false)))
+
+/-! 段階84: キーワード引数の step（docs/decisions/2026-12-04-endless-step.md） -/
+
+/-- キーワード引数の `step(to: e, by: s)` を読んだ内部のメソッドの名前（`harness/ast.rb` が `%step_kw` の呼び出しにする。
+引数はキーの Symbol と値を書いた順に並べたもの。キーは `to`・`by` だけで、重ならない）。 -/
+def stepKwName : String := "%step_kw"
+
+/-- `%step_kw` の引数から、位置の引数の `step(終わり, 幅)` にした組。`to:` がなければ終わりは nil（終わりがない）、
+`by:` がないか nil なら幅は 1（CRuby の `num_step_check_fix_args`。位置の引数の nil の幅と違い、ブロックつきでも TypeError にならない）。 -/
+def stepKwArgs : List Value → Option (Value × Value)
+  | [.sym "to", t] => some (t, .int 1)
+  | [.sym "by", b] => some (.nil, stepKwBy b)
+  | [.sym "to", t, .sym "by", b] => some (t, stepKwBy b)
+  | [.sym "by", b, .sym "to", t] => some (t, stepKwBy b)
+  | _ => none
+where
+  stepKwBy : Value → Value
+    | .nil => .int 1
+    | b => b
+
+/-- 段階84: ブロックなしのキーワード引数の `step`（`%step_kw`。引数はキーの Symbol と値を書いた順に2組まで）。`stepKwArgs` と同じく、
+`to:` がなければ終わりは nil、`by:` がないか nil なら幅は 1 にして、位置の引数の `step(終わり, 幅)` を呼ぶ
+（ブロックつきは `blockSendO` が `stepKwArgs` で読む）。 -/
+def stepKwE : Expr :=
+  let isKey (x : Expr) (k : String) : Expr := .binop .eq x (.sym k)
+  .ite (.notOp (.orOp (isKey (.var cmpA) "to") (isKey (.var cmpA) "by")))
+    (outOfModelE "step with keywords other than to: and by:")
+    (.seq (.assign "%lim" (.ite (isKey (.var cmpA) "to") (.var cmpB) (.ite (isKey (.var "%kc") "to") (.var "%kd") .nil)))
+      (.seq (.assign "%by" (.ite (isKey (.var cmpA) "by") (.var cmpB) (.ite (isKey (.var "%kc") "by") (.var "%kd") .nil)))
+        (.send .self "step" [.var "%lim", .ite (.binop .eq (.var "%by") .nil) (.int 1) (.var "%by")])))
 
 /-- ArithmeticSequence を作るメソッドと、内部の配列のメソッドの表。 -/
 def aseqMethods : Methods :=
   [enumMethod "Integer" "step" [cmpA, cmpB] [enumOptU, .int 1] aseqNumMakeE,
    enumMethod "Float" "step" [cmpA, cmpB] [enumOptU, .int 1] aseqNumMakeE,
+   enumMethod "Integer" stepKwName [cmpA, cmpB, "%kc", "%kd"] [.nil, .nil] stepKwE,
+   enumMethod "Float" stepKwName [cmpA, cmpB, "%kc", "%kd"] [.nil, .nil] stepKwE,
    enumMethod "Range" "step" [cmpA] []
      (aseqMakeE (.send .self "begin" []) (.send .self "end" []) (.var cmpA) (.send .self "exclude_end?" [])),
    enumMethod "Array" aseqName [] [] aseqEachE,
@@ -4175,8 +4212,78 @@ def fstepO (blk : List Value → St → Outcome Value) (bound : Nat) (recv : Val
     else catchBrkO (blockLoop blk (fstepNext b' e' s' (floatStepSize b' e' s' x)) 0 bound st) (fun _ st' => (.ok recv, st'))
   | _, _, _ => (.error (.outOfModel "step with a non-numeric argument"), st)
 
+/-! ### 終わりのない step とキーワード引数（段階84。docs/decisions/2026-12-04-endless-step.md） -/
+
+/-- CRuby の Fixnum の範囲（64 ビットの環境で `-2^62` 以上 `2^62` 未満）。 -/
+def fixnumOk (v : Int) : Bool := decide (-(2 ^ 62) ≤ v) && decide (v < 2 ^ 62)
+
+/-- 終わりのない Integer の `step` の `i` 回目: `a + i * s`（終わらない）。 -/
+def stepInfNext (a s : Int) (i : Nat) (_ : St) : Option Value := some (.int (a + i * s))
+
+/-- 終わりのない Integer の `step` のブロック。渡す値が Fixnum の範囲を越えたら意味論の対象外にする（CRuby の `num_step` は
+C の long で足して `LONG2FIX` するので、`(2**62 - 1).step { ... }` の2回目は `-2**62` になる。2026-12-04 に CRuby 4.0.4 で確かめた）。 -/
+def fixBlk (blk : List Value → St → Outcome Value) (ws : List Value) (st : St) : Outcome Value :=
+  if ws.all fixVal then blk ws st else (.error (.outOfModel "endless step past the Fixnum range"), st)
+where
+  fixVal : Value → Bool
+    | .int v => fixnumOk v
+    | _ => true
+
+/-- Integer の終わりのない `step` のブロックつきの呼び出し: 幅が 0 なら ArgumentError、始まりと幅が Fixnum なら `a + i * s` を渡し続け
+（`fixBlk`）、受け手を返す。始まりか幅が Fixnum でなければ、CRuby が Float で回すので意味論の対象外。 -/
+def infStepO (blk : List Value → St → Outcome Value) (bound : Nat) (recv : Value) (a d : Int) (st : St) : Outcome Value :=
+  if d = 0 then (.error (.exc "ArgumentError" "step can't be 0"), st)
+  else if fixnumOk a && fixnumOk d then
+    catchBrkO (blockLoop (fixBlk blk) (stepInfNext a d) 0 bound st) (fun _ st' => (.ok recv, st'))
+  else (.error (.outOfModel "endless step from or by a Bignum"), st)
+
+/-- 数の `step` のブロックつきの呼び出し（CRuby の `num_step`）。始まりは受け手 `recv`、終わり `lim`、幅 `s`。
+- 幅が 0 なら ArgumentError「step can't be 0」（`num_step_scan_args`）
+- 終わりが nil なら終わりがない（CRuby は終わりを幅の符号の向きの Float の無限大にする）。始まりと幅が Integer なら
+  Integer を `a + i * s` で渡し続け（`fixBlk`）、Float が絡めば `ruby_float_step`（`fstepO`）
+- 終わりが幅の向きの Float の無限大で、始まりと幅が Integer のときも Integer を渡す（CRuby の `inf` の場合）
+- ほかは段階45 の `stepO`・段階47 の `fstepO`。
+始まりか幅が Fixnum でない終わりのない列は、CRuby が Float で回すので意味論の対象外。 -/
+def numStepO (blk : List Value → St → Outcome Value) (bound : Nat) (recv lim s : Value) (st : St) : Outcome Value :=
+  match recv, lim, s with
+  | .int a, .nil, .int d => infStepO blk bound recv a d st
+  | _, .nil, _ =>
+    match s.toFloat? with
+    | some u => fstepO blk bound recv recv (.float (if Float.Model.lt u posZero then -Float.Model.inf else Float.Model.inf)) s false st
+    | none => (.error (.outOfModel "step with a non-numeric argument"), st)
+  | .int a, .int m, .int d => stepO blk bound recv a m false d st
+  | .int a, .float m, .int d =>
+    if m.isInf && Float.Model.lt m posZero == decide (d < 0) then infStepO blk bound recv a d st
+    else fstepO blk bound recv recv lim s false st
+  | _, _, _ => fstepO blk bound recv recv lim s false st
+
+/-- ブロックつきのキーワード引数の `step`（`%step_kw`）: `stepKwArgs` で位置の引数にして `numStepO`。 -/
+def numStepKwO (blk : List Value → St → Outcome Value) (bound : Nat) (recv : Value) (kvs : List Value) (st : St) :
+    Outcome Value :=
+  match stepKwArgs kvs with
+  | some (m, s) => numStepO blk bound recv m s st
+  | none => (.error (.outOfModel "step with keywords other than to: and by:"), st)
+
+
 /-- `each_with_object(memo)` のブロック（段階45）: 要素と memo の2つを渡す（CRuby の `rb_yield_values(2, i, memo)`）。 -/
 def memoBlk (blk : List Value → St → Outcome Value) (m : Value) (ws : List Value) (st : St) : Outcome Value := blk (ws ++ [m]) st
+
+/-- 段階84: `blockSendO` のほかの場合に当てはまらない呼び出しのうち、終わりが Float の `n.step(m)`・`n.step(m, s)`（`numStepO`）と、終わりのない `n.step { ... }`・`n.step(nil, s) { ... }` と
+キーワード引数の `n.step(by: s, to: m) { ... }`（`%step_kw`）。ほかは意味論の対象外。 -/
+def stepMoreO (blk : List Value → St → Outcome Value) (bound : Nat) (v : Value) (f : String) (vs : List Value) (st : St) :
+    Outcome Value :=
+  match v, f, vs with
+  | .int _, "step", [.float m] => numStepO blk bound v (.float m) (.int 1) st
+  | .int _, "step", [.float m, .int s] => numStepO blk bound v (.float m) (.int s) st
+  | .int _, "step", [] => numStepO blk bound v .nil (.int 1) st
+  | .int _, "step", [.nil] => numStepO blk bound v .nil (.int 1) st
+  | .int _, "step", [.nil, s] => numStepO blk bound v .nil s st
+  | .float _, "step", [] => numStepO blk bound v .nil (.int 1) st
+  | .float _, "step", [.nil] => numStepO blk bound v .nil (.int 1) st
+  | .float _, "step", [.nil, s] => numStepO blk bound v .nil s st
+  | .int _, "%step_kw", kvs => numStepKwO blk bound v kvs st
+  | .float _, "%step_kw", kvs => numStepKwO blk bound v kvs st
+  | v, f, vs => (.error (.outOfModel s!"{v.className}#{f} with a block and {vs.length} argument(s) is not in the semantics"), st)
 
 /-- ブロックつきの組み込みメソッド（段階4）。`bound` は繰り返しの上限（尽きたら fuel 切れ）。
 - `ary.each { |x| ... }`: 要素ごとにブロックを呼び、`ary` を返す
@@ -4268,9 +4375,8 @@ def blockSendO (mode : IntMode) (blk : List Value → St → Outcome Value) (bou
   -- 段階47: Float が絡む `step`（`ruby_float_step`）。`(a..b).step(0.5)`・`n.step(2.0)`・`1.0.step(2.0, 0.5)` など
   -- （引数の組み合わせごとに書く。数でない引数は最後の場合で意味論の対象外）
   | .range a b x, "step", [.float s] => fstepO blk bound v (.int a) (.int b) (.float s) x st
-  | .int n, "step", [.float m] => fstepO blk bound v (.int n) (.float m) (.int 1) false st
+  -- 段階84: `n.step(m)`・`n.step(m, s)`（m は Float、s は Integer）は `stepMoreO`（終わりが幅の向きの Float の無限大なら Integer を渡す）
   | .int n, "step", [.int m, .float s] => fstepO blk bound v (.int n) (.int m) (.float s) false st
-  | .int n, "step", [.float m, .int s] => fstepO blk bound v (.int n) (.float m) (.int s) false st
   | .int n, "step", [.float m, .float s] => fstepO blk bound v (.int n) (.float m) (.float s) false st
   | .float f, "step", [.int m] => fstepO blk bound v (.float f) (.int m) (.int 1) false st
   | .float f, "step", [.float m] => fstepO blk bound v (.float f) (.float m) (.int 1) false st
@@ -4278,7 +4384,8 @@ def blockSendO (mode : IntMode) (blk : List Value → St → Outcome Value) (bou
   | .float f, "step", [.int m, .float s] => fstepO blk bound v (.float f) (.int m) (.float s) false st
   | .float f, "step", [.float m, .int s] => fstepO blk bound v (.float f) (.float m) (.int s) false st
   | .float f, "step", [.float m, .float s] => fstepO blk bound v (.float f) (.float m) (.float s) false st
-  | v, f, vs => (.error (.outOfModel s!"{v.className}#{f} with a block and {vs.length} argument(s) is not in the semantics"), st)
+  -- 段階84: 終わりのない `step` とキーワード引数の `step`（`stepMoreO`。場合を増やすと `split` の負担が大きいので、残りの場合で分ける）
+  | v, f, vs => stepMoreO blk bound v f vs st
 
 /-! ## yield（段階5。docs/decisions/2026-11-30-yield.md）
 

@@ -1,7 +1,7 @@
 # reports/ — Spinel への報告候補の一覧（段階37 で整理）
 
 ここにあるのは matz/spinel への報告の**下書きだけ**です。未提出で、自動で issue や PR は立てません。提出はユーザーが判断します。
-対象は Spinel 2026.10.25 (2814693f6)、比較の基準は CRuby 4.0.4。64件の下書きを、原因が同じとみられるものにまとめ、優先度をつけました。
+対象は Spinel 2026.10.25 (2814693f6)、比較の基準は CRuby 4.0.4。67件の下書きを、原因が同じとみられるものにまとめ、優先度をつけました。
 upstream（matz/spinel の master）で直ったかは `make upstream-check`（`harness/upstream_check.rb`）で調べる。下書きの ```ruby のコードが、固定版で CRuby と違い upstream で一致すれば「直った」。
 `make check` の `reports-check`（`harness/check_reports.rb`）が、`reports/*.md` がこの一覧に1つずつ載っていることを検査します。
 
@@ -14,7 +14,7 @@ upstream（matz/spinel の master）で直ったかは `make upstream-check`（`
 
 ## 提出のまとめ方（案）
 
-同じ原因とみられるものは issue 1本にして、再現コードを並べるのがよさそうです。下の「束」が1本の issue の単位で、64件が25本になります。
+同じ原因とみられるものは issue 1本にして、再現コードを並べるのがよさそうです。下の「束」が1本の issue の単位で、67件が26本になります。
 
 | 束 | 優先度 | 題の案 | 含む下書き | 一緒にする理由 |
 |---|---|---|---|---|
@@ -43,11 +43,12 @@ upstream（matz/spinel の master）で直ったかは `make upstream-check`（`
 | T23 | S | Integer と Float が混ざったときの `uniq { ... }` のキーと `delete` の値 | uniq-block-int-float-key, delete-mixed-return | 段階79 で見つけた。`uniq` のブロックの値 1 と 1.0 を同じキーとみなし、エラーなしに要素が減る（S）。`delete` が等しかった要素でなく引数を返すのは B 相当なので本文で分ける。どちらも Integer と Float の混ざった値の比べ方 |
 | T24 | S | `chunk`・`chunk_while`・`slice_when` が区切りを先に全部作る | slice-when-eager-raise | 段階80 で見つけた。ブロックが例外を起こすと、CRuby が渡すそれまでの区切りを渡さずに止まる。`break` するとブロックを呼ぶ回数も違う。副作用も例外もないブロックなら結果は同じ |
 | T25 | S | ブロックなしの `step` が返す ArithmeticSequence が配列になる | arith-seq-array | 段階81 で見つけた。`each`・`to_a`・`size`・`first(n)`・`last(n)` などの値は同じ。配列との `==` が true、Float の列の `first` が Float、`each_with_index` の値が配列になる（静かに違う）。`begin`・`next` などは NoMethodError |
+| T26 | B | `step` の引数の読み方（`to:` なしの `by:`、Float の無限大の終わり、Float の終わりのない列） | step-by-only, step-float-inf-limit, float-step-endless-block | 段階84 で見つけた。step-by-only は`by:` を位置の引数の Hash（終わり）として読んでいるように見える。`to:` と一緒なら動き、キーワード引数なしの終わりのない `step` も動く。例外になるので静かには違わない。step-float-inf-limit は終わりが Float の無限大で受け手と幅が Integer のとき、CRuby が Integer を渡すのに Spinel は Float を渡す（静かに違うが、書き方はまれ）。float-step-endless-block は Float が絡む終わりのない列にブロックを渡すと TypeError（nil を Float にしようとする）か、ブロックを呼ばずに受け手を返す（`1.0.step { ... }`。静かに違う） |
 
 おすすめの提出順: T1 → T4 → T3（poly-receiver）→ T7 → T2 → T5 → T6 → T11 → 残り。
 T1 は再現が3行で、`n.times { n -= 1 }` のような書き方は実際のコードにもありうる。T4 は件数が多いので、1本にまとめると直す側にも原因が見えやすい。
 
-## すべての下書き（64件）
+## すべての下書き（67件）
 
 「回帰」は `tests/programs/` の `# spinel-bug:` つきの再現（`make check` の `harness` が、Spinel がまだ違う結果を出すことを確かめる）。
 「分類」は `harness/fuzz.rb` の `KNOWN_BUGS` / `COMPILE_BUGS` の id（ランダム差分テストが既知として扱う）。
@@ -118,6 +119,9 @@ T1 は再現が3行で、`n.times { n -= 1 }` のような書き方は実際の�
 | 2026-12-04-uniq-block-int-float-key | T23 | S | `uniq` のブロックの値 1 と 1.0 を同じキーとみなす | spinel_bug_uniq_block_int_float | なし |
 | 2026-12-04-slice-when-eager-raise | T24 | S | `slice_when`・`chunk_while`・`chunk` が区切りを先に全部作り、ブロックの例外の前の区切りを渡さない | spinel_bug_slice_when_eager_raise | なし |
 | 2026-12-04-arith-seq-array | T25 | S | ブロックなしの `step` が返す ArithmeticSequence が配列になり、配列との `==`・Float の列の `first`・`each_with_index` の値が違う | spinel_bug_arith_seq_array | なし |
+| 2026-12-04-step-by-only | T26 | B | `to:` なしの `step(by: s)`（Float の幅や `by: 0` も）が TypeError になる | spinel_bug_step_by_only | なし |
+| 2026-12-04-step-float-inf-limit | T26 | B | 終わりが Float の無限大で受け手と幅が Integer の `step` が、Integer でなく Float を渡す | spinel_bug_step_float_inf_limit | なし |
+| 2026-12-04-float-step-endless-block | T26 | A | Float が絡む終わりのない `step` にブロックを渡すと TypeError か、ブロックを呼ばずに受け手を返す | spinel_bug_float_step_endless_block | なし |
 
 ## 整理の方針と注意
 
