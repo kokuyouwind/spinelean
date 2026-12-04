@@ -2,6 +2,7 @@ import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.ArithSeq
 import SpinelSem.AseqLemmas
 import SpinelSem.AseqSizeLemmas
+import SpinelSem.AseqSumLemmas
 
 /-!
 # tests/programs/arith_seq.rb の定理
@@ -48,10 +49,11 @@ theorem asMs_free : EnumrFree asMs := by
   rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem asMs_nodef (f : String) (hf : f ∈ ["Integer#step", "Enumerator#to_a", "Enumerator#%each_pack&", "Array#%aseq_y&",
-    "Enumerator#size", "Array#%aseq_size", "Enumerator#last", "Array#%aseq_last", "Range#step", "Enumerator#map&"]) :
+    "Enumerator#size", "Array#%aseq_size", "Enumerator#last", "Array#%aseq_last", "Range#step", "Enumerator#map&",
+    "Enumerator#sum"]) :
     NoDef asMs f := by
   simp only [List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 /-- **`odds_upto` の呼び出しの仕様**: `odds_upto(n)` は新しい配列を返し、その中身は `1, 3, 5, ...` を `n` を越えないところまで
 並べたもの（`stepVals 1 n false 2`）。どちらのモードでも同じ（値は `n` を越えないので、Spinel モードでもあふれない）。 -/
@@ -222,5 +224,99 @@ theorem tail_of_call (k : Nat) (a b s n : Int) (c : Ctx) (st : St) (hs : s ≠ 0
       by simp [arrGet, stepVals_length]⟩
   obtain ⟨S2, hb, ho, ha⟩ := hb
   exact ⟨_, table_call (m := ArithSeq.«tail_of») rfl rfl hb, ho, ha⟩
+
+/-!
+### 段階83: `range_step_sum`・`tenfold` — ArithmeticSequence の `sum` と `map`
+
+`(a...b).step(s)` が内部の配列と ArithmeticSequence を作ること（`range_step_aseq`）と、Enumerator の `sum` の一般の仕様
+（`enumr_sum_yieldsW`）を ArithmeticSequence に当てはめた `enumr_aseq_sum` を組み合わせる。`tenfold` は引数1つのブロックの
+`map`（`enumr_aseq_map_blk1`）。Spinel モードの前提は、`sum` は途中の和、`tenfold` は各値の 10 倍が int64 に収まること。
+-/
+
+/-- **`range_step_sum` の呼び出しの仕様**: `range_step_sum(a, b, s)`（`s ≠ 0`）は `(a...b).step(s)` が渡す値（`stepInts a b true s`）の和を返す。 -/
+theorem range_step_sum_call (k : Nat) (a b s : Int) (c : Ctx) (st : St) (hs : s ≠ 0)
+    (hfuel : (stepVals a b true s).length < c.fuel)
+    (hfit : ∀ i, i ≤ (stepInts a b true s).length → Fits c.mode ((stepInts a b true s).take i).sum) :
+    ∃ st', table asMs (k + 6) "range_step_sum" [.int a, .int b, .int s] c st =
+      (.ok (.int (stepInts a b true s).sum), st') ∧ st'.out = st.out := by
+  have hb : ∃ S2, denote (table asMs (k + 5)) ArithSeq.«range_step_sum».body c
+      { st with env := ["a", "b", "s"].zip [Value.int a, .int b, .int s] } =
+        (.ok (.int (stepInts a b true s).sum), S2) ∧ S2.out = st.out := by
+    rw [ArithSeq.Code.«range_step_sum_eq»]
+    simp only [ArithSeq.Code.«range_step_sum», RubyM.bind_run, var_run, bindO_ok]
+    simp only [Env.lookup, List.zip, List.zipWith, List.lookup, show ("a" == "a") = true from rfl, show ("b" == "a") = false from rfl, show ("b" == "b") = true from rfl]
+    rw [rangeM_run, bindO_ok]
+    simp only [List.lookup, show ("s" == "a") = false from rfl, show ("s" == "b") = false from rfl, show ("s" == "s") = true from rfl]
+    obtain ⟨fs, hd, hes⟩ := range_step_aseq (k := k + 3) (a := a) (b := b) (s := s) (x := true) (c := c)
+      (st := { st with env := [("a", Value.int a), ("b", Value.int b), ("s", Value.int s)] }) asMs_free
+      (asMs_nodef _ (by simp)) hs
+    rw [hd, bindO_ok, dispatch_ref _ _ (by decide) (by decide) (by decide)]
+    obtain ⟨fs', hf, hrecv, hmeth, -⟩ := hes
+    simp only [methodKey, show ("Enumerator" ++ "#" ++ "sum") = "Enumerator#sum" from rfl]
+    obtain ⟨s', hrun, -, ho, -⟩ := enumr_aseq_sum (k := k) (r := .range a b true) (a' := a) (b := b) (s := s) (x := true)
+      (asMs_nodef _ (by simp)) (asMs_nodef _ (by simp)) (asMs_nodef _ (by simp)) hf hrecv hmeth (by simp [arrGet])
+      (.inr rfl) hs hfuel hfit
+      ⟨[("a", Value.int a), ("b", Value.int b), ("s", Value.int s)], st.out,
+        st.heap ++ [.arr [.range a b true, .int a, .int b, .int s, .bool true], .fields fs], st.frames⟩ rfl
+    exact ⟨s', hrun, ho⟩
+  obtain ⟨S2, hb, ho⟩ := hb
+  exact ⟨_, table_call (m := ArithSeq.«range_step_sum») rfl rfl hb, ho⟩
+
+/-- **`range_step_sum` の仕様**: 値の個数を `n`（`aseqIntSize a b s true`）とすると、`range_step_sum(a, b, s)` の 2 倍は
+`n * (2a + (n - 1) s)`（等差数列の和の公式）。 -/
+theorem range_step_sum_spec (k : Nat) (a b s : Int) (c : Ctx) (st : St) (hs : s ≠ 0)
+    (hfuel : (stepVals a b true s).length < c.fuel)
+    (hfit : ∀ i, i ≤ (stepInts a b true s).length → Fits c.mode ((stepInts a b true s).take i).sum) :
+    ∃ st' t, table asMs (k + 6) "range_step_sum" [.int a, .int b, .int s] c st = (.ok (.int t), st') ∧ st'.out = st.out ∧
+      2 * t = aseqIntSize a b s true * (2 * a + (aseqIntSize a b s true - 1) * s) := by
+  obtain ⟨st', hrun, ho⟩ := range_step_sum_call k a b s c st hs hfuel hfit
+  exact ⟨st', _, hrun, ho, stepInts_sum_two a b true s⟩
+
+/-- **`tenfold` の呼び出しの仕様**: `tenfold(a, b, s)`（`s ≠ 0`）は新しい配列を返し、その中身は `(a..b).step(s)` が渡す値
+（`stepInts a b false s`）をそれぞれ 10 倍したもの。 -/
+theorem tenfold_call (k : Nat) (a b s : Int) (c : Ctx) (st : St) (hs : s ≠ 0)
+    (hfuel : (stepVals a b false s).length < c.fuel)
+    (hfit : ∀ n ∈ stepInts a b false s, Fits c.mode (n * 10)) :
+    ∃ st', table asMs (k + 6) "tenfold" [.int a, .int b, .int s] c st =
+      (.ok (.ref "Array" (st.heap.length + 2)), st') ∧ st'.out = st.out ∧
+      arrGet st'.heap (st.heap.length + 2) = some ((stepInts a b false s).map (fun n => .int (n * 10))) := by
+  have hb : ∃ S2, denote (table asMs (k + 5)) ArithSeq.«tenfold».body c
+      { st with env := ["a", "b", "s"].zip [Value.int a, .int b, .int s] } =
+        (.ok (.ref "Array" (st.heap.length + 2)), S2) ∧ S2.out = st.out ∧
+      arrGet S2.heap (st.heap.length + 2) = some ((stepInts a b false s).map (fun n => .int (n * 10))) := by
+    rw [ArithSeq.Code.«tenfold_eq»]
+    simp only [ArithSeq.Code.«tenfold», RubyM.bind_run, var_run, bindO_ok]
+    simp only [Env.lookup, List.zip, List.zipWith, List.lookup, show ("a" == "a") = true from rfl, show ("b" == "a") = false from rfl, show ("b" == "b") = true from rfl]
+    rw [rangeM_run, bindO_ok]
+    simp only [List.lookup, show ("s" == "a") = false from rfl, show ("s" == "b") = false from rfl, show ("s" == "s") = true from rfl]
+    obtain ⟨fs, hd, hes⟩ := range_step_aseq (k := k + 3) (a := a) (b := b) (s := s) (x := false) (c := c)
+      (st := { st with env := [("a", Value.int a), ("b", Value.int b), ("s", Value.int s)] }) asMs_free
+      (asMs_nodef _ (by simp)) hs
+    rw [hd, bindO_ok, sendBlock_ref _ _ (by decide) (by decide) (by decide)]
+    obtain ⟨fs', hf, hrecv, hmeth, -⟩ := hes
+    simp only [blockM, methodKey, show ("Enumerator" ++ "#" ++ "map") = "Enumerator#map" from rfl]
+    let g : Value → Value := fun v => match v with | .int n => .int (n * 10) | v => v
+    let H := st.heap ++ [HeapObj.arr [Value.range a b false, Value.int a, Value.int b, Value.int s, Value.bool false],
+      HeapObj.fields fs]
+    let E0 : Env := [("a", Value.int a), ("b", Value.int b), ("s", Value.int s)]
+    have hHl : H.length = st.heap.length + 2 := by simp [H]
+    have h10 : Fits c.mode 10 := fits_of_le (by decide) (by decide)
+    obtain ⟨s', hrun, -, ho, ⟨E', hF', -⟩, hva, -⟩ := enumr_aseq_map_blk1 (k := k) (g := g) (r := .range a b false)
+      (a' := a) (b := b) (s := s) (x := false) (c := c) (h := H) "x" ((do binop .mul (← var "x") (← lit 10) : RubyM Value) c)
+      (asMs_nodef _ (by simp)) (asMs_nodef _ (by simp)) (asMs_nodef _ (by simp)) (by simp [H]) (by simp [H])
+      hf hrecv hmeth (by simp [H, arrGet]) (.inr rfl) hs hfuel
+      (by
+        intro v hv s0 hx
+        rw [stepVals_eq_map] at hv
+        obtain ⟨n, hn, rfl⟩ := List.mem_map.1 hv
+        simp [rubym, var_run, Env.lookup_of_lookup hx, lit_run h10, liftE, evalBinOp_mul (hfit n hn), g])
+      { env := E0, out := st.out, heap := H, frames := E0 :: st.frames } rfl rfl (by simp [E0])
+    have hcb := callBlockO_ok (st := ⟨E0, st.out, H, st.frames⟩) hrun hF'
+    rw [hHl] at hcb hva
+    refine ⟨_, hcb, ho, ?_⟩
+    rw [hva, stepVals_eq_map, List.map_map]
+    rfl
+  obtain ⟨S2, hb, ho, ha⟩ := hb
+  exact ⟨_, table_call (m := ArithSeq.«tenfold») rfl rfl hb, ho, ha⟩
 
 end SpinelSem.Specs.ArithSeq
