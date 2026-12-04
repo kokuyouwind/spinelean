@@ -21,6 +21,7 @@ Enumerator は、どれも「値を順にブロックに渡す呼び出し」で
 | `ChunkStopsW W`・`PackStopsW W`（`P` なし） | 同上 | してよい | 正常に終わり `J n`、または `break` のまま止まり `Q` |
 | `ChunkErrW W … E` | 同上 | しない | `n` 個を渡したあと失敗 `E` で止まり `J n` |
 | `ChunkErrStopsW W … E` | 同上 | してよい | 失敗 `E` で止まり `J n`、または `break` のまま止まり `Q` |
+| `PackUntilW W … N` | 同上 | 遅くとも `N` 番目でする | `break` のまま止まり `Q`（自分では終わらない。段階85） |
 
 ## 述語どうしの関係
 
@@ -28,9 +29,10 @@ Enumerator は、どれも「値を順にブロックに渡す呼び出し」で
 
     ChunkStopsW（P が常に成り立つ）→ PackStopsW → ChunkYieldsW →（W が空）→ ChunkYields
     ChunkErrStopsW → ChunkErrW
+    PackStopsW（長さ n）→ PackUntilW（N < n）
 
 - `packStopsW_of_chunkStopsW`・`chunkYieldsW_of_packStopsW`・`chunkYields_of_W`（逆向きは `chunkYieldsW_of_yields`）・
-  `chunkErrW_of_errStopsW`
+  `chunkErrW_of_errStopsW`・`packUntilW_of_packStopsW`
 - 渡す値の性質 `R` は弱めてよい: `ChunkYieldsW.mono_R`・`PackStopsW.mono_R`・`ChunkErrW.mono_R`・`ChunkErrStopsW.mono_R`
 
 ## 受け渡しの段
@@ -550,5 +552,71 @@ theorem chunkErrStopsW_layer {W : Nat → Prop} {run inner : Blk → St → Outc
   rcases hcase with ⟨rfl, hh', e, F, hJn⟩ | ⟨e, rfl, ⟨d, w, rfl⟩, hQ⟩
   · exact ⟨_, _, rfl, .inl ⟨rfl, hh', e, F, hJn⟩⟩
   · exact ⟨_, _, rfl, .inr ⟨_, rfl, hQ⟩⟩
+
+/-! ## 自分では終わらない呼び出し（段階85） -/
+
+/-- **自分では終わらない、`break` で止まる形**: `i ≤ N` 番目にそのときのヒープで `R i` を満たす値を順にブロックに渡す呼び出し。
+ブロックが `i < N` 番目までは不変条件 `J i` を `J (i + 1)` に進め、どこか（遅くとも `N` 番目）で `break` で抜けるなら、呼び出しは
+その `break` で止まる。`PackStopsW` と違い、正常に終わる場合がない（終わりのない列の `%each_pack` のように、ブロックが止めない
+かぎり値を渡し続ける）。ヒープの扱いは `PackStopsW` と同じ。終わりのある列も、長さが `N` より大きければこの形を満たす
+（`packUntilW_of_packStopsW`）。 -/
+def PackUntilW (W : Nat → Prop) (run : Blk → St → Outcome Value) (h : Heap) (N : Nat) (R : Nat → Heap → Value → Prop) : Prop :=
+  ∀ (y : Blk) (st : St) (J : Nat → St → Prop) (Q : Error → St → Prop), HeapUpd W h st.heap →
+    (∀ i s (e : Env), J i s → J i { s with env := e }) →
+    (∀ i s (t : Heap), J i s → J i { s with heap := s.heap ++ t }) → J 0 st →
+    (∀ i, i ≤ N → ∀ s v, J i s → HeapUpd W h s.heap → R i s.heap v →
+      (i < N ∧ ∃ v' s', y [v] s = (.ok v', s') ∧ s'.env = s.env ∧ HeapUpd W s.heap s'.heap ∧ J (i + 1) s') ∨
+      (∃ d w s', y [v] s = (.error (.brkOut d w), s') ∧ d < st.frames.length ∧ Q (.brkOut d w) s')) →
+    ∃ e s', run y st = (.error e, s') ∧ Q e s'
+
+/-- 値を `n` 個渡して終わる呼び出し（`PackStopsW`）は、`N < n` なら `N` 番目までに止まる形を満たす（`N` 番目で `break` するので、
+最後まで渡しきることはない）。 -/
+theorem packUntilW_of_packStopsW {W : Nat → Prop} {run : Blk → St → Outcome Value} {h : Heap} {n N : Nat}
+    {R : Nat → Heap → Value → Prop} (hp : PackStopsW W run h n R) (hN : N < n) : PackUntilW W run h N R := by
+  intro y st J Q hst hJe hJh hJ0 hy
+  obtain ⟨r, s', hr, hcase⟩ := hp y st (fun i s => i ≤ N ∧ J i s) Q hst
+    (fun i s e ⟨hi, hJ⟩ => ⟨hi, hJe _ _ e hJ⟩) (fun i s t ⟨hi, hJ⟩ => ⟨hi, hJh _ _ t hJ⟩) ⟨Nat.zero_le _, hJ0⟩
+    (fun i _ s v ⟨hiN, hJ⟩ hu hR => (hy i hiN s v hJ hu hR).imp
+      (fun ⟨hlt, v', s', h1, h2, h3, h4⟩ => ⟨v', s', h1, h2, h3, hlt, h4⟩) id)
+  rcases hcase with ⟨v', -, -, -, hle, -⟩ | ⟨e, rfl, hQ⟩
+  · omega
+  · exact ⟨e, s', hr, hQ⟩
+
+/-- **メソッドをはさむ受け渡しの段（自分では終わらない形）**: `packStopsW_layer` の `PackUntilW` 版。受けた値をそのまま `yield` する
+ブロックをつけて `inner` を呼ぶだけのメソッド `run` は、`inner` の `PackUntilW` を受け継ぐ。 -/
+theorem packUntilW_layer {W : Nat → Prop} {run inner : Blk → St → Outcome Value} {h : Heap} {N : Nat}
+    {R : Nat → Heap → Value → Prop} {ls : List String} {E0 : Env} (call : Callee) (c0 : Ctx)
+    (hrs : ∀ (E : Env) (v : Value), List.lookup "%x" E = none → (∀ z ∈ ls, List.lookup z E = none) →
+      restoreVars E ls (E.set "%x" v) = E)
+    (hin : PackUntilW W inner h N R)
+    (hrun : ∀ Y st, HeapUpd W h st.heap →
+      run Y st = blockCallEnd st.env (callBlockO (inner (fwdBlk call c0 ls Y)) { st with env := E0 }))
+    (hE0 : List.lookup blockMarker E0 = some (.bool true) ∧ List.lookup "%x" E0 = none ∧ ∀ z ∈ ls, List.lookup z E0 = none) :
+    PackUntilW W run h N R := by
+  intro Y st J Q hst hJe hJh hJ0 hY
+  obtain ⟨hm, hx, hls⟩ := hE0
+  let J' : Nat → St → Prop := fun i s => ∃ F, s.frames = E0 :: F ∧ J i { s with frames := F }
+  let Q' : Error → St → Prop := fun e s => ∃ d w, e = .brkOut d w ∧ d < st.frames.length ∧ Q e s
+  obtain ⟨e, s', hrun', d, w, rfl, hd, hQ⟩ := hin (fwdBlk call c0 ls Y)
+    { st with env := E0, frames := E0 :: st.frames } J' Q' hst
+    (fun i s e ⟨F, hF, hJ⟩ => ⟨F, hF, hJe _ _ e hJ⟩)
+    (fun i s t ⟨F, hF, hJ⟩ => ⟨F, hF, hJh _ _ t hJ⟩)
+    ⟨st.frames, rfl, by simpa using hJe _ _ E0 hJ0⟩ (by
+      intro i hi s v ⟨F, hF, hJs⟩ hext hR
+      have hJ1 : J i { env := E0.set "%x" v, out := s.out, heap := s.heap, frames := F } := hJe _ _ _ hJs
+      rcases hY i hi _ v hJ1 hext hR with ⟨hlt, v', s2, hY2, he2, ht2, hJ2⟩ | ⟨d, w, s2, hY2, hd, hQ⟩
+      · left
+        refine ⟨hlt, v', { s2 with env := s.env, frames := E0 :: s2.frames }, ?_, rfl, ht2, s2.frames, rfl, ?_⟩
+        · exact fwdBlk_ok hrs hm hx hls hF hY2 (by simpa using he2)
+        · simpa using hJe _ _ s.env hJ2
+      · right
+        exact ⟨d, w, s2, fwdBlk_brk hm hF hY2, by simp; omega, d, w, rfl, hd, hQ⟩)
+  have hcb : callBlockO (inner (fwdBlk call c0 ls Y)) { st with env := E0 } = (.error (.brkOut d w), s') := by
+    simp only [callBlockO]
+    erw [hrun']
+    simp [Nat.ne_of_lt hd]
+  refine ⟨_, s', ?_, hQ⟩
+  rw [hrun Y st hst, hcb]
+  rfl
 
 end SpinelSem
