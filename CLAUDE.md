@@ -88,26 +88,31 @@
 │   ├── SpinelSem/PredIndexLemmas.lean  # 段階58: all?・none?・find_index の一般の仕様（include Enumerable の EachStops と、組み込みの Array・Range・Hash）
 │   ├── SpinelSem/EwiEnumLemmas.lean    # 段階59: ブロックなしの each_with_index（配列・Range）の Enumerator の next・peek の前提（PackSeqR、値は新しい配列 [x, i]）
 │   ├── SpinelSem/FindIndexValLemmas.lean  # 段階59: 値を渡す find_index(obj)（組み込みの Array）の一般の仕様
-│   ├── SpinelSem/ChunkEachLemmas.lean   # 段階60: ブロックを覚える chunk の Enumerator（x.%chunk_e(pr)）の each の一般の仕様（ChunkYields。区切りを順に渡す）
-│   ├── SpinelSem/SliceEachLemmas.lean   # 段階61: ブロックを覚える chunk_while・slice_when の Enumerator の each の一般の仕様（区切り sliceRuns を順に渡す。ChunkYields の形。段階67 で Proc の値は真偽だけを使う _v 版）
-│   ├── SpinelSem/SliceRunLemmas.lean    # 段階62: 区切りの中身の性質（区切りの中のとなりどうし AdjAll・元の列の連続した部分・区切りの極大性 sliceRuns_covers・長さの最大 maxLen）
-│   ├── SpinelSem/ChunkMapLemmas.lean    # 段階63: ブロックを覚える chunk の Enumerator の map（ブロックが決まった番地を書き換えてよい ChunkYieldsW・Enumerator の map の一般の仕様 enumr_map_yieldsW・chunk の区切りの中身）
-│   ├── SpinelSem/EnumrSelectLemmas.lean # 段階64: Enumerator の to_a・select・reject の一般の仕様（enumr_select_yieldsW など）と chunk の場合（区切りの配列が新しい番地にある runRF）
-│   ├── SpinelSem/SliceMapLemmas.lean    # 段階65: chunk_while・slice_when の Enumerator の map・select・reject・to_a（sliceRF・SliceAtF）と Enumerator の filter_map の一般の仕様（enumr_filter_map_yieldsW）
-│   ├── SpinelSem/PartitionLemmas.lean   # 段階66: Enumerator の partition（2つの結果の配列を書き換えてよい PartW）と take_while（break で止まりうる %each_pack の形 PackStopsW。配列・Range の each の Enumerator）の一般の仕様
+│   ├── SpinelSem/YieldProtocol.lean     # 値を順にブロックに渡す呼び出しの約束ごと（述語 ChunkYields・ChunkYieldsW・PackStopsW・ChunkStopsW・ChunkErrW・ChunkErrStopsW と、述語どうしの関係、受け渡しの段 *_fwd・*_layer。docs/decisions/2026-12-04-yield-protocol.md）
+│   ├── SpinelSem/ChunkModel.lean        # chunk の区切りのモデル（chunkRuns・特別なキーも扱う chunkRunsK・キーの種類 PlainKey・NormKey・ChunkKey・ReservedSym。意味論の評価によらない）
+│   ├── SpinelSem/ChunkRunLemmas.lean    # chunk の区切りの中身の性質（つなぐと元の列・空でない・となりのキーは違う・区切りの中の要素とキー・区切りの数。意味論の評価によらない）
+│   ├── SpinelSem/ChunkPLemmas.lean      # chunk の中心の繰り返し %chunk_p の一般の仕様（評価器を開くのは要素1つぶんの chunk_p_step と、終わり方の違う arr_chunk_p_stopsK・arr_chunk_p_errStopsK の 2 本。ほかの形はその系）
+│   ├── SpinelSem/ChunkEachLemmas.lean   # 段階60: ブロックを覚える chunk の Enumerator（x.%chunk_e(pr)）の受け渡しの段（組の配列の %chunk_y・Enumerator の %each_pack・each。段ごとにメソッドを開く等式 *_unfold を示し、仕様は YieldProtocol の *_layer から出す。Enumerator の段 enumr_fwd_* は chunk_while・slice_when と共通）
+│   ├── SpinelSem/SliceModel.lean        # chunk_while・slice_when の区切りのモデル（sliceRuns・sliceCut。意味論の評価によらない）
+│   ├── SpinelSem/SliceEachLemmas.lean   # 段階61: ブロックを覚える chunk_while・slice_when の Enumerator の中心の繰り返し（arr_slice_p_stopsF_v）と受け渡しの段（each・%each_pack。Proc の値の真偽だけを使う _v 版と true / false の版。ほかの形は系）
+│   ├── SpinelSem/SliceRunLemmas.lean    # 段階62: 区切りの中身の性質（区切りの中のとなりどうし AdjAll・元の列の連続した部分・区切りの極大性 sliceRuns_covers と両どなりで切れている sliceRuns_maximal・長さの最大 maxLen。意味論の評価によらない）
+│   ├── SpinelSem/ChunkMapLemmas.lean    # 段階63: Enumerator の map の一般の仕様 enumr_map_yieldsW（ブロックが決まった番地を書き換えてよい ChunkYieldsW を前提にする）と chunk の場合
+│   ├── SpinelSem/EnumrSelectLemmas.lean # 段階64: Enumerator の to_a・select・reject の一般の仕様（enumr_select_yieldsW など）と chunk の場合（結果の配列の中身 RunsAtF）
+│   ├── SpinelSem/SliceMapLemmas.lean    # 段階65: chunk_while・slice_when の Enumerator の map・select・reject・to_a（結果の配列の中身 SliceAtF）と Enumerator の filter_map の一般の仕様（enumr_filter_map_yieldsW）
+│   ├── SpinelSem/PartitionLemmas.lean   # 段階66: Enumerator の partition と take_while（break で止まりうる %each_pack の形 PackStopsW を前提にする。配列・Range の each の Enumerator）の一般の仕様
 │   ├── SpinelSem/DropWhileLemmas.lean   # 段階68: 組み込みの Array の take_while・drop_while（最後に切り出す %take・%drop）と Enumerator の drop_while の一般の仕様（配列・Range・chunk・slice_when の場合）
-│   ├── SpinelSem/ChunkTakeWhileLemmas.lean  # 段階69: chunk・chunk_while・slice_when の Enumerator の take_while（break が区切りの受け渡しを素通りする ChunkStopsW）と区切りの極大性（両どなりで切れている sliceRuns_maximal）
-│   ├── SpinelSem/ChunkKeyLemmas.lean    # 段階70: chunk のキーが Symbol・nil・:_separator・:_alone の場合の一般の仕様（区切り chunkRunsK、キー ChunkKey。each・to_a・select・reject・map）
+│   ├── SpinelSem/ChunkTakeWhileLemmas.lean  # 段階69: chunk・chunk_while・slice_when の Enumerator の take_while（ブロックの値が渡す値ごとに決まる場合の enumr_take_while_sel）
+│   ├── SpinelSem/ChunkKeyLemmas.lean    # 段階70: chunk のキーが Symbol・nil・:_separator・:_alone の場合（区切り chunkRunsK、キー ChunkKey）の to_a・select・reject・map
 │   ├── SpinelSem/RangeHashWhileLemmas.lean  # 段階71: 組み込みの Range・Hash の take_while・drop_while（Hash は組の配列の番地で言う HashPairs）と Range の find_index(obj) の一般の仕様
-│   ├── SpinelSem/ChunkKeyWhileLemmas.lean   # 段階72: キーが Symbol・nil・:_separator・:_alone の chunk の Enumerator の partition・drop_while・take_while（break で止まる %chunk_p の arr_chunk_p_stopsK）と区切りの中の要素とキー（chunkRunsK_mem）
-│   ├── SpinelSem/ChunkReservedLemmas.lean   # 段階73: chunk のキーが _ で始まるほかの Symbol（ReservedSym）のときの RuntimeError の一般の仕様（区切りを渡したあと例外で止まる ChunkErrW。%chunk_p・each・map）
+│   ├── SpinelSem/ChunkKeyWhileLemmas.lean   # 段階72: キーが Symbol・nil・:_separator・:_alone の chunk の Enumerator の partition・drop_while・take_while
+│   ├── SpinelSem/ChunkReservedLemmas.lean   # 段階73: chunk のキーが _ で始まるほかの Symbol（ReservedSym）のときの RuntimeError: %each_pack が例外で止まるとき（ChunkErrW）の Enumerator の map の一般の仕様 enumr_map_errW と chunk の場合
 │   ├── SpinelSem/ChunkKeyIndexLemmas.lean   # 段階74: Enumerator の each_with_index の一般の仕様とキーつき chunk の each_with_index・filter_map、予約 Symbol の例外を to_a・select・filter_map・partition へ（*_errW）
 │   ├── SpinelSem/ArrayEqLemmas.lean     # 段階75: Array#==（別の番地の配列どうしを要素で比べる eqH）の性質と Hash の find_index([k, v]) の一般の仕様
 │   ├── SpinelSem/ChunkErrMoreLemmas.lean  # 段階76: 予約 Symbol の例外を reject・each_with_index・take_while・drop_while へ（*_errW）と chunk_while・slice_when の each_with_index
 │   ├── SpinelSem/HashEqLemmas.lean      # 段階76: Hash#==（別の番地の Hash どうしを組で比べる eqH。既定値は比べない）の性質（HashSame）
 │   ├── SpinelSem/ArrayIndexLemmas.lean  # 段階77: Array#index・delete・uniq・- の一般の仕様（index は find_index と同じ本体、uniq は はじめて出た要素の列 uniqL）
 │   ├── SpinelSem/ShiftUniqLemmas.lean   # 段階78: Array#shift とブロックつきの uniq（uniqByL）・delete の一般の仕様
-│   ├── SpinelSem/TakeWhileErrLemmas.lean  # 段階78: 例外の前にブロックが偽を返して止まる take_while（ChunkErrStopsW。break と例外の両方で止まりうる形）
+│   ├── SpinelSem/TakeWhileErrLemmas.lean  # 段階78: 例外の前にブロックが偽を返して止まる take_while の一般の仕様（break と例外の両方で止まりうる ChunkErrStopsW を前提にする）と chunk の場合
 │   ├── SpinelSem/UnshiftInsertLemmas.lean # 段階79: Array#unshift・insert（並びを崩さずに入れる insertSortedL）と Float を含む uniq・-・delete の補題
 │   ├── SpinelSem/WhileBreakLemmas.lean  # 実証「to_s と to_i の往復」: break で抜ける while の不変条件の補題
 │   ├── SpinelSem/BlockRunLemmas.lean    # 実証「Integer#times の裏づけ」: ブロックの本体がよく振る舞うこと（BlockRunOk）とその範囲（tame）
@@ -140,7 +145,8 @@
 ├── docs/balas-getting-started.md # はじめての BalasRuby（ふつうの Ruby からの書き換え・まだ書けないもの。段階33）
 ├── docs/balas-spec-guide.md # メソッドの仕様の書き方（bin/balas add --by-spec が作るひな形の埋め方。段階27）
 ├── scripts/check-proofs.sh  # sorry・axiom などの検査
-└── scripts/AxiomAudit.lean  # lean/SpinelSem/ の全定数の公理・axiom・implemented_by・opaque の検査（check-proofs.sh が呼ぶ。docs/decisions/2026-12-04-axiom-audit.md）
+├── scripts/AxiomAudit.lean  # lean/SpinelSem/ の全定数の公理・axiom・implemented_by・opaque の検査（check-proofs.sh が呼ぶ。docs/decisions/2026-12-04-axiom-audit.md）
+└── scripts/statement-diff.sh  # 定理の主張と定義が基準のコミット（既定は origin/main）から変わっていないかの照合。証明の書き直しやファイルの移動のあとに手で流す（StatementDump.lean が全定数の型と値のハッシュを書き出し、statement_diff.rb が比べる。2つのビルドが要るので make check には入れていない）
 ```
 
 ## 用語（2026-11-30 にユーザーが承認。詳細は docs/decisions/2026-11-30-terminology.md）

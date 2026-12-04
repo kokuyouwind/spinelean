@@ -51,7 +51,12 @@ import SpinelSem.ArrFindLemmas
 import SpinelSem.WithIndexLemmas
 import SpinelSem.EwiEnumLemmas
 import SpinelSem.FindIndexValLemmas
+import SpinelSem.YieldProtocol
+import SpinelSem.ChunkModel
+import SpinelSem.ChunkPLemmas
+import SpinelSem.ChunkRunLemmas
 import SpinelSem.ChunkEachLemmas
+import SpinelSem.SliceModel
 import SpinelSem.SliceEachLemmas
 import SpinelSem.SliceRunLemmas
 import SpinelSem.ChunkMapLemmas

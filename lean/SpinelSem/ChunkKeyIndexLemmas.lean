@@ -114,26 +114,6 @@ theorem enumr_each_with_index_yields {ms : Methods} {k a n : Nat} {fs : List (St
   have := hJe _ _ st.env hJn
   simpa using this
 
-/-! ### 区切りの数 -/
-
-theorem length_le_flatten_of_ne_nil {α β : Type} :
-    ∀ (l : List (α × List β)), (∀ r ∈ l, r.2 ≠ []) → l.length ≤ (l.map (·.2)).flatten.length
-  | [], _ => by simp
-  | r :: l, h => by
-    have h1 : r.2 ≠ [] := h r (by simp)
-    have := length_le_flatten_of_ne_nil l (fun x hx => h x (by simp [hx]))
-    have h2 : 0 < r.2.length := List.length_pos_iff.2 h1
-    simp only [List.map_cons, List.flatten_cons, List.length_append, List.length_cons]
-    omega
-
-/-- **区切りの数は要素の数以下**。 -/
-theorem chunkRunsK_length_le (kxs : List (Value × Value)) : (chunkRunsK kxs).length ≤ kxs.length := by
-  have h := length_le_flatten_of_ne_nil _ (chunkRunsK_ne_nil kxs)
-  rw [chunkRunsK_flatten] at h
-  have : ((kxs.filter (fun kx => !decide (DropKey kx.1))).map (·.2)).length ≤ kxs.length := by
-    simp only [List.length_map]; exact List.length_filter_le _ _
-  omega
-
 /-- **`chunk` の Enumerator の `each_with_index`（キーに `ChunkKey` を許す形）**: `xs.chunk { |x| key }.each_with_index { |(k, v), i| ... }`
 は、区切り `[キー, 要素の配列]`（`chunkRunsK`）を、0 から数えた添字 `i` と一緒に順にブロックに渡す。Spinel のモードでは要素の数が
 `2^63 - 1` より小さいことを前提にする（添字を1ずつ足すため）。 -/
@@ -625,34 +605,6 @@ theorem enumr_partition_errW {ms : Methods} {k a n : Nat} {cl m : String} {rv : 
     HeapUpd.mono (fun j (hj : PartW st.heap j) => by rcases hj with hj | hj <;> omega) ((HeapUpd.append _ _ _).trans hu)
 
 /-! ## 予約された Symbol のキーで止まる `chunk` の Enumerator の `to_a`・`select`・`filter_map`・`partition` -/
-
-/-- `chunk` の Enumerator の `%each_pack` が、結果の配列（番地 `h.length`）を書き換えてよい形で、新しい番地に作った閉じた区切りを
-渡したあと予約された Symbol のキーで止まる（`to_a`・`select`・`filter_map` が使う形）。 -/
-theorem enumr_chunk_pack_errKF {ms : Methods} {k a w b p : Nat} {fs : List (String × Value)} {c : Ctx} {h : Heap}
-    {ys ks : List Value} {r : String}
-    (hms0 : NoDef ms "Enumerator#%each_pack&") (hms1 : NoDef ms "Array#%chunk_y&") (hms2 : NoDef ms "Array#%chunk_p&")
-    (hf : fieldsGet h a = some fs) (hrecv : Env.lookup fs enumrRecv = .ref "Array" w)
-    (hmeth : Env.lookup fs enumrMeth = .sym "%chunk_y")
-    (hw : arrGet h w = some [.ref "Array" b, .ref "Proc" p])
-    (ha : arrGet h b = some ys) (hj : ks.length < ys.length) (hfuel : ys.length < c.fuel)
-    (hkey : ∀ i (hi : i < ks.length) k' (c' : Ctx) (s : St), c'.mode = c.mode → HeapUpd (fun j => h.length ≤ j) h s.heap →
-      table ms (k' + 1) procCallName [.ref "Proc" p, ys[i]'(by omega)] c' s = (.ok ks[i], s))
-    (hkeyr : ∀ k' (c' : Ctx) (s : St), c'.mode = c.mode → HeapUpd (fun j => h.length ≤ j) h s.heap →
-      table ms (k' + 1) procCallName [.ref "Proc" p, ys[ks.length]] c' s = (.ok (.sym r), s))
-    (hck : ∀ v ∈ ks, ChunkKey v) (hr : ReservedSym r)
-    :
-    ChunkErrW (· = h.length) (fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a]
-      { c with blk := some y } s) (fun _ => True) (h ++ [.arr []]) (chunkAccK (ks.zip ys)).2.length
-      (runRF (h.length + 1) (chunkAccK (ks.zip ys)).2) chunkReservedError := by
-  have hal : a < h.length := fieldsGet_lt hf
-  have hwl : w < h.length := arrGet_lt hw
-  have hbl : b < h.length := arrGet_lt ha
-  have := enumr_chunk_pack_errK (W := (· = h.length)) (k := k) (c := c)
-    hms0 hms1 hms2 (by omega) (by omega) (by omega) (fieldsGet_append_list hf [HeapObj.arr []]) hrecv hmeth
-    (arrGet_append_list hw _) (arrGet_append_list ha _) hj hfuel
-    (fun i hi k' c' s hm hu => hkey i hi k' c' s hm (heapUpd_alloc_mono hu))
-    (fun k' c' s hm hu => hkeyr k' c' s hm (heapUpd_alloc_mono hu)) hck hr
-  simpa using this
 
 /-- **`chunk` の Enumerator の `to_a`・`entries` が予約された Symbol のキーで止まる**: `e = xs.chunk { |x| key }` の `e.to_a` は、
 `xs` の先頭の `ks.length` 個のキーが `ChunkKey` で、次のキーが予約された Symbol なら、RuntimeError（`chunkReservedError`）で止まる。
