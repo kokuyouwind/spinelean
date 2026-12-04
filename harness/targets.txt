@@ -96,3 +96,4 @@ tests/programs/endless_aseq.rb EndlessAseq
 tests/programs/endless_take.rb EndlessTake
 tests/programs/chunk_raise.rb ChunkRaise
 tests/programs/uniq_stateful.rb UniqStateful
+tests/programs/float_hash_keys.rb FloatHashKeys

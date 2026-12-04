@@ -41,11 +41,13 @@ theorem program_output (m : IntMode) :
 def heMs : Methods := [HashEq.«same_map?»]
 
 /-- **`same_map?` の仕様**: 別の番地にある Hash（組の列 `es`・`fs`、値はどれも `PlainV`）について、`same_map?(a, b)` は
-`HashSame es fs` かどうかを返し、状態を変えない。前提は、ヒープが Hash を Hash として扱えること（`HashOk`: `Hash` という名前の
+`HashSame es fs` かどうかを返し、状態を変えない。段階89 から、どちらかの Hash には NaN のキーがないことも前提にする
+（両方にあると同じオブジェクトかどうかで結果が変わる）。前提は、ヒープが Hash を Hash として扱えること（`HashOk`: `Hash` という名前の
 Struct や Comparable の include がない）。 -/
 theorem same_map_call (k pa pb : Nat) (es fs : List (Value × Value)) (d1 d2 : Value) (i1 i2 : Nat) (c : Ctx) (st : St)
     (hok : HashOk st.heap) (ha : hashGet st.heap pa = some (es, d1, i1)) (hb : hashGet st.heap pb = some (fs, d2, i2))
-    (hab : pa ≠ pb) (hes : ∀ p ∈ es, PlainV p.2) (hfs : ∀ p ∈ fs, PlainV p.2) :
+    (hab : pa ≠ pb) (hes : ∀ p ∈ es, PlainV p.2) (hfs : ∀ p ∈ fs, PlainV p.2)
+    (hnan : hasNaNKey es = false ∨ hasNaNKey fs = false) :
     table heMs (k + 1) "same_map?" [.ref "Hash" pa, .ref "Hash" pb] c st = (.ok (.bool (decide (HashSame es fs))), st) := by
   have hb' : denote (table heMs k) HashEq.«same_map?».body c
       { st with env := ["a", "b"].zip [Value.ref "Hash" pa, .ref "Hash" pb] } =
@@ -54,7 +56,7 @@ theorem same_map_call (k pa pb : Nat) (es fs : List (Value × Value)) (d1 d2 : V
     simp only [HashEq.Code.«same_map?», RubyM.bind_run, var_run, bindO_ok]
     simp only [List.zip_cons_cons, List.zip_nil_right, Env.lookup, List.lookup]
     simp
-    rw [binop_hash_eq (st := { st with env := [("a", .ref "Hash" pa), ("b", .ref "Hash" pb)] }) hok ha hb hab hes hfs]
+    rw [binop_hash_eq (st := { st with env := [("a", .ref "Hash" pa), ("b", .ref "Hash" pb)] }) hok ha hb hab hes hfs hnan]
   rw [table_call (m := HashEq.«same_map?») rfl rfl hb']
 
 end SpinelSem.Specs.HashEq

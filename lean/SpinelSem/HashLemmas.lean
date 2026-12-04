@@ -11,6 +11,10 @@ docs/decisions/2026-12-01-hash.md。Hash はヒープに `HeapObj.hash 組 既�
 - `hash_get`・`hash_set`・`hash_key`: `h[k]`・`h[k] = v`・`h.key?(k)`
 - `each_hash_inv`: `h.each { |k, v| ... }` を、組ごとの不変条件で示す
 - `intEntries` と `lookup_intEntries`: キーも値も Integer の組
+- 段階89（docs/decisions/2026-12-05-float-hash-keys.md）: キーは `eql?` で比べる（`keyNorm` で -0.0 を 0.0 にそろえる `hashLookup`）。
+  `KeyAgrees es k`（`es` のどのキーも、`keyNorm` でそろえて `k` と同じなのは `k` そのものだけ）なら、`hashLookup`・`hashInsert`・
+  `hashErase` は値の等しさで比べた形（`List.lookup`）と同じ。Float でないキー（`keyAgrees_rigid`）と、どのキーも `hashKeyOk` の
+  表（`keyAgrees_ok`）はいつもそう
 -/
 
 namespace SpinelSem
@@ -32,27 +36,161 @@ theorem sendBlock_hash (call : Callee) (a : Nat) (f : String) (vs : List Value) 
 /-- 組のない Hash（`Hash.new(d)`）を作ると、ヒープの末尾に置く。 -/
 theorem hashLit_run (d : Value) :
     hashLit [d] c st = (.ok (.ref "Hash" st.heap.length), { st with heap := st.heap ++ [.hash [] d 0] }) := by
-  simp [hashLit, hashLitO, hashPairs, allocO]
+  simp [hashLit, hashLitO, hashLitKeysOk, hashPairs, allocO]
 
 end Run
 
-/-- `h[k]`: キーがあればその値、なければ既定値。 -/
+/-! ## キーの比べ方（段階89） -/
+
+/-- `hashKeyOk` のキー（NaN でも -0.0 でもない）は `keyNorm` で変わらない。 -/
+theorem keyNorm_of_ok {v : Value} (hv : hashKeyOk v = true) : keyNorm v = v := by
+  cases v with
+  | float f =>
+    have : isNegZeroF f = false := by
+      simp only [hashKeyOk, floatKeyOk] at hv
+      unfold isNegZeroF
+      generalize f.unpack = u at hv ⊢
+      rcases u with _ | _ | ⟨_ | _⟩ | _ <;> simp_all
+    simp [keyNorm, this]
+  | _ => rfl
+
+/-- `hashKeyOk` のキーは NaN ではない。 -/
+theorem isNaNKey_of_ok {v : Value} (hv : hashKeyOk v = true) : isNaNKey v = false := by
+  cases v with
+  | float f =>
+    simp only [hashKeyOk, floatKeyOk] at hv
+    simp only [isNaNKey]
+    generalize f.unpack = u at hv ⊢
+    cases u <;> simp_all
+  | _ => rfl
+
+theorem hashKeyLike_of_ok {v : Value} (hv : hashKeyOk v = true) : hashKeyLike v = true := by
+  cases v <;> simp_all [hashKeyLike]
+
+/-- `hashKeyOk` のキーは、どの表でも探したり足したりしてよい。 -/
+theorem hashKeyIn_of_ok (es : List (Value × Value)) {k : Value} (hk : hashKeyOk k = true) : hashKeyIn es k = true := by
+  simp [hashKeyIn, hashKeyLike_of_ok hk, isNaNKey_of_ok hk]
+
+/-- `es` のどのキーも、`keyNorm` でそろえて `k` と同じなのは `k` そのものだけ（-0.0 と 0.0 が両方に出ない）。 -/
+def KeyAgrees (es : List (Value × Value)) (k : Value) : Prop := ∀ p ∈ es, keyNorm p.1 = keyNorm k → p.1 = k
+
+/-- Float でないキーは、どの表とも `KeyAgrees`（`keyNorm` は Float でない値を変えず、Float を Float に写す）。 -/
+theorem keyAgrees_rigid (es : List (Value × Value)) {k : Value} (hk : ∀ f, k ≠ .float f) : KeyAgrees es k := by
+  intro p _ h
+  cases k with
+  | float f => exact absurd rfl (hk f)
+  | _ =>
+    obtain ⟨v, w⟩ := p
+    cases v <;> simp_all [keyNorm] <;> split at h <;> simp_all
+
+/-- キーがどれも `hashKeyOk` の表と `hashKeyOk` のキーは `KeyAgrees`。 -/
+theorem keyAgrees_ok {es : List (Value × Value)} {k : Value} (hes : ∀ p ∈ es, hashKeyOk p.1 = true) (hk : hashKeyOk k = true) :
+    KeyAgrees es k := by
+  intro p hp h
+  rwa [keyNorm_of_ok (hes p hp), keyNorm_of_ok hk] at h
+
+theorem KeyAgrees.cons {p : Value × Value} {es : List (Value × Value)} {k : Value} (h : KeyAgrees (p :: es) k) :
+    KeyAgrees es k := fun q hq => h q (List.mem_cons_of_mem _ hq)
+
+/-- Float でないキー（Integer・String・Symbol・nil・true・false）は、どの表でも探したり足したりしてよく、値の等しさで探す。 -/
+@[simp] theorem hashKeyIn_int (es : List (Value × Value)) (n : Int) : hashKeyIn es (.int n) = true := rfl
+@[simp] theorem hashKeyIn_str (es : List (Value × Value)) (t : String) : hashKeyIn es (.str t) = true := rfl
+@[simp] theorem hashKeyIn_sym (es : List (Value × Value)) (t : String) : hashKeyIn es (.sym t) = true := rfl
+@[simp] theorem hashKeyIn_nil (es : List (Value × Value)) : hashKeyIn es .nil = true := rfl
+@[simp] theorem hashKeyIn_bool (es : List (Value × Value)) (b : Bool) : hashKeyIn es (.bool b) = true := rfl
+
+/-- `KeyAgrees` なら、`eql?` で探すのは値の等しさで探すのと同じ。 -/
+theorem hashLookup_of_agrees {es : List (Value × Value)} {k : Value} (h : KeyAgrees es k) : hashLookup es k = es.lookup k := by
+  induction es with
+  | nil => rfl
+  | cons p es ih =>
+    obtain ⟨v, w⟩ := p
+    have ih' := ih h.cons
+    simp only [hashLookup, List.map_cons, List.lookup] at ih' ⊢
+    by_cases hv : v = k
+    · subst hv; simp
+    · have h1 : (keyNorm k == keyNorm v) = false := by
+        simp only [beq_eq_false_iff_ne, ne_eq]
+        exact fun e => hv (h _ List.mem_cons_self e.symm)
+      have h2 : (k == v) = false := by simp [Ne.symm hv]
+      rw [h1, h2]; exact ih'
+
+@[simp] theorem hashLookup_int (es : List (Value × Value)) (n : Int) : hashLookup es (.int n) = es.lookup (.int n) :=
+  hashLookup_of_agrees (keyAgrees_rigid es (by simp))
+@[simp] theorem hashLookup_str (es : List (Value × Value)) (t : String) : hashLookup es (.str t) = es.lookup (.str t) :=
+  hashLookup_of_agrees (keyAgrees_rigid es (by simp))
+@[simp] theorem hashLookup_sym (es : List (Value × Value)) (t : String) : hashLookup es (.sym t) = es.lookup (.sym t) :=
+  hashLookup_of_agrees (keyAgrees_rigid es (by simp))
+@[simp] theorem hashLookup_nil (es : List (Value × Value)) : hashLookup es .nil = es.lookup .nil :=
+  hashLookup_of_agrees (keyAgrees_rigid es (by simp))
+@[simp] theorem hashLookup_bool (es : List (Value × Value)) (b : Bool) : hashLookup es (.bool b) = es.lookup (.bool b) :=
+  hashLookup_of_agrees (keyAgrees_rigid es (by simp))
+
+theorem hashInsert_of_agrees {es : List (Value × Value)} {k : Value} (h : KeyAgrees es k) (v : Value) :
+    hashInsert es k v = if (es.lookup k).isSome then es.map (fun p => if p.1 = k then (k, v) else p) else es ++ [(k, v)] := by
+  rw [hashInsert, hashLookup_of_agrees h]
+  congr 1
+  apply List.map_congr_left
+  intro p hp
+  by_cases hk : p.1 = k
+  · simp [hk]
+  · have : keyNorm p.1 ≠ keyNorm k := fun e => hk (h p hp e)
+    simp [hk, this]
+
+theorem hashErase_of_agrees {es : List (Value × Value)} {k : Value} (h : KeyAgrees es k) :
+    hashErase es k = es.filter (fun p => p.1 ≠ k) := by
+  apply List.filter_congr
+  intro p hp
+  by_cases hk : p.1 = k
+  · simp [hk]
+  · have : keyNorm p.1 ≠ keyNorm k := fun e => hk (h p hp e)
+    simp [hk, this]
+
+/-- 値 `w` を並べた組の表をキー `x` で探す: `keyNorm` でそろえて同じキーがあれば `w`。 -/
+theorem hashLookup_map_pair (U : List Value) (w x : Value) :
+    hashLookup (U.map (fun y => (y, w))) x = if keyNorm x ∈ U.map keyNorm then some w else none := by
+  have : (U.map (fun y => (y, w))).map (fun p => (keyNorm p.1, p.2)) = (U.map keyNorm).map (fun y => (y, w)) := by
+    simp [List.map_map, Function.comp_def]
+  rw [hashLookup, this]
+  induction (U.map keyNorm) with
+  | nil => simp
+  | cons y U ih =>
+    simp only [List.map_cons, List.lookup, List.mem_cons]
+    by_cases h : keyNorm x = y
+    · subst h; simp
+    · have : (keyNorm x == y) = false := by simp [h]
+      simp [this, ih, h]
+
+/-- `h[k]`: `eql?` で等しいキーがあればその値、なければ既定値（段階89 から `hashLookup`。主張の変更は
+docs/trust-boundary/statement-history.md）。 -/
 theorem hash_get {st : St} {a : Nat} {es : List (Value × Value)} {d : Value} {n : Nat} (h : hashGet st.heap a = some (es, d, n))
-    {k : Value} (hk : hashKeyOk k = true) :
-    hashSendO a "[]" [k] st = (.ok ((es.lookup k).getD d), st) := by
+    {k : Value} (hk : hashKeyIn es k = true) :
+    hashSendO a "[]" [k] st = (.ok ((hashLookup es k).getD d), st) := by
   simp [hashSendO, h, hk]
 
 /-- `h[k] = v`: `each` の外（数が 0）なら、組を `hashInsert` で書き換える。 -/
 theorem hash_set {st : St} {a : Nat} {es : List (Value × Value)} {d : Value} (h : hashGet st.heap a = some (es, d, 0))
     {k : Value} (hk : hashKeyOk k = true) (v : Value) :
     hashSendO a "[]=" [k, v] st = (.ok v, st.setHeap a (.hash (hashInsert es k v) d 0)) := by
+  simp [hashSendO, h, hashKeyIn_of_ok es hk]
+
+/-- `h.key?(k)`（段階89 から `hashLookup`）。 -/
+theorem hash_key {st : St} {a : Nat} {es : List (Value × Value)} {d : Value} {n : Nat} (h : hashGet st.heap a = some (es, d, n))
+    {k : Value} (hk : hashKeyIn es k = true) :
+    hashSendO a "key?" [k] st = (.ok (.bool (hashLookup es k).isSome), st) := by
   simp [hashSendO, h, hk]
 
-/-- `h.key?(k)`。 -/
-theorem hash_key {st : St} {a : Nat} {es : List (Value × Value)} {d : Value} {n : Nat} (h : hashGet st.heap a = some (es, d, n))
-    {k : Value} (hk : hashKeyOk k = true) :
+/-- `h[k]`（`KeyAgrees` のとき）: 値の等しさで探した値。`hashKeyOk` のキーで、表に -0.0 のキーがなければこれ。 -/
+theorem hash_get_agrees {st : St} {a : Nat} {es : List (Value × Value)} {d : Value} {n : Nat} (h : hashGet st.heap a = some (es, d, n))
+    {k : Value} (hk : hashKeyOk k = true) (hag : KeyAgrees es k) :
+    hashSendO a "[]" [k] st = (.ok ((es.lookup k).getD d), st) := by
+  rw [hash_get h (hashKeyIn_of_ok es hk), hashLookup_of_agrees hag]
+
+/-- `h.key?(k)`（`KeyAgrees` のとき）。 -/
+theorem hash_key_agrees {st : St} {a : Nat} {es : List (Value × Value)} {d : Value} {n : Nat} (h : hashGet st.heap a = some (es, d, n))
+    {k : Value} (hk : hashKeyOk k = true) (hag : KeyAgrees es k) :
     hashSendO a "key?" [k] st = (.ok (.bool (es.lookup k).isSome), st) := by
-  simp [hashSendO, h, hk]
+  rw [hash_key h (hashKeyIn_of_ok es hk), hashLookup_of_agrees hag]
 
 theorem hashGet_of_eq {h : Heap} {a : Nat} {es : List (Value × Value)} {d : Value} {n : Nat}
     (ha : h[a]? = some (.hash es d n)) : hashGet h a = some (es, d, n) := by
