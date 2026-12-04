@@ -1,7 +1,7 @@
 # make check = すべての検査（ローカル実行が基本。GitHub Actions には依存しない）
 CRUBY ?= $(shell command -v ruby)
 
-.PHONY: check arith-seq-check format-check float-step-check int-base-check int-times-check date-jd-check reports-check lean proofs tables-check ruby-lean ruby-lean-update harness gen-check float-check fuzz-smoke tla-smoke balas-smoke
+.PHONY: check upstream-check arith-seq-check format-check float-step-check int-base-check int-times-check date-jd-check reports-check lean proofs tables-check ruby-lean ruby-lean-update harness gen-check float-check fuzz-smoke tla-smoke balas-smoke
 check: lean proofs tables-check ruby-lean harness gen-check float-check float-step-check arith-seq-check format-check fuzz-smoke balas-smoke int-base-check int-times-check date-jd-check tla-smoke reports-check
 	@echo "make check: all ok"
 
@@ -101,3 +101,8 @@ tla-smoke:
 	cd tla/vendor && sha256sum -c SHA256SUMS
 	cd tla/vendor/smoke && java -cp "$(TLA2TOOLS)" tlc2.TLC -deadlock -metadir ../../../build/tlc-states -config Smoke.cfg Smoke.tla > ../../../build/tlc-smoke.log 2>&1 || (cat ../../../build/tlc-smoke.log; exit 1)
 	@echo "tla-smoke: ok"
+
+# Spinel の upstream（matz/spinel の master）をビルドして、reports/ の下書きと tests/programs が直ったか・壊れたかを見る。
+# make check には入れない（ネットワークと Spinel のビルドが要る）。前回の結果と比べるときは PREVIOUS=path/to/result.json
+upstream-check:
+	$(CRUBY) harness/upstream_check.rb $(if $(PREVIOUS),--previous $(PREVIOUS))

@@ -12,7 +12,6 @@ ROOT = File.expand_path("..", __dir__)
 CRUBY = ENV.fetch("CRUBY") { abort "CRUBY が未設定" }
 SPINEL = ENV.fetch("SPINEL") { abort "SPINEL が未設定" }
 LEAN_SEM = File.join(ROOT, "lean", ".lake", "build", "bin", "spinel-sem")
-abort "#{LEAN_SEM} がありません（cd lean && lake build）" unless File.executable?(LEAN_SEM)
 
 Result = Struct.new(:stdout, :status, :exc, keyword_init: true) do
   def show = "exit=#{status} exc=#{exc.inspect} stdout=#{stdout.inspect}"
@@ -36,9 +35,10 @@ end
 def run_cruby(src, timeout: nil) = run([CRUBY, src], timeout:)
 
 # timeout を渡すと、コンパイルにも同じ時間切れをつける（コンパイルの時間切れは exc = "Timeout"）
-def run_spinel(src, build_dir, timeout: nil)
+# spinel: で別の Spinel（harness/upstream_check.rb の upstream のビルド）を使える
+def run_spinel(src, build_dir, timeout: nil, spinel: SPINEL)
   exe = File.join(build_dir, File.basename(src, ".rb"))
-  cmd = [SPINEL, src, "-o", exe]
+  cmd = [spinel, src, "-o", exe]
   cmd = ["timeout", "-k", "2", timeout.to_s, *cmd] if timeout
   _, err, st = Open3.capture3(*cmd)
   return Result.new(stdout: "", status: st.exitstatus, exc: "Timeout") if timeout && [124, 137].include?(st.exitstatus)
@@ -46,5 +46,8 @@ def run_spinel(src, build_dir, timeout: nil)
   run([exe], timeout:)
 end
 
-def run_lean(json, mode, timeout: nil) = run([LEAN_SEM, mode], stdin_data: json, timeout:)
+def run_lean(json, mode, timeout: nil)
+  abort "#{LEAN_SEM} がありません（cd lean && lake build）" unless File.executable?(LEAN_SEM)
+  run([LEAN_SEM, mode], stdin_data: json, timeout:)
+end
 
