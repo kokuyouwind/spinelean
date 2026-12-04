@@ -77,3 +77,5 @@ import SpinelSem.ArrayIndexLemmas
 import SpinelSem.ShiftUniqLemmas
 import SpinelSem.UnshiftInsertLemmas
 import SpinelSem.TakeWhileErrLemmas
+import SpinelSem.SliceErrLemmas
+import SpinelSem.RotateLemmas

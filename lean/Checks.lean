@@ -97,6 +97,9 @@ import SpinelSem.ShiftUniqLemmas
 import SpinelSem.TakeWhileErrLemmas
 import SpinelSem.Specs.ArrayUnshiftFloat
 import SpinelSem.UnshiftInsertLemmas
+import SpinelSem.Specs.SliceRaise
+import SpinelSem.SliceErrLemmas
+import SpinelSem.RotateLemmas
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -2228,3 +2231,47 @@ import SpinelSem.UnshiftInsertLemmas
 #print axioms SpinelSem.arr_slice_y_unfold
 #print axioms SpinelSem.fwdMeth_slice
 #print axioms SpinelSem.enumr_slice_each_stopsF_v
+#print axioms SpinelSem.Specs.SliceRaise.program_output
+-- 段階80: chunk_while・slice_when のブロックの例外（SliceModel・SliceEachLemmas・SliceErrLemmas）と rotate（RotateLemmas）
+#print axioms SpinelSem.sliceAcc_take_cur
+#print axioms SpinelSem.sliceAcc_take_zero
+#print axioms SpinelSem.sliceAcc_take_acc_mono
+#print axioms SpinelSem.arr_slice_p_core
+#print axioms SpinelSem.SliceProcErr.mono
+#print axioms SpinelSem.SliceProcErr.alloc
+#print axioms SpinelSem.sliceRF_take_prefix
+#print axioms SpinelSem.table_proc_call_exc
+#print axioms SpinelSem.arr_slice_p_errStopsF_v
+#print axioms SpinelSem.arr_slice_y_errStopsF_v
+#print axioms SpinelSem.enumr_slice_pack_errStopsF_v
+#print axioms SpinelSem.enumr_slice_each_errStopsF_v
+#print axioms SpinelSem.enumr_slice_packErrF_v
+#print axioms SpinelSem.enumr_slice_map_err
+#print axioms SpinelSem.arr_rotate_run
+#print axioms SpinelSem.arr_rotate_n_run
+#print axioms SpinelSem.arr_rotate_big
+#print axioms SpinelSem.arr_rotate_bang_run
+#print axioms SpinelSem.arr_rotate_bang_n_run
+#print axioms SpinelSem.rotate_shift_lt
+#print axioms SpinelSem.arrRotate_nil
+#print axioms SpinelSem.arrRotate_length
+#print axioms SpinelSem.arrRotate_perm
+#print axioms SpinelSem.arrRotate_getElem
+#print axioms SpinelSem.rotate_shift_cast
+#print axioms SpinelSem.arrRotate_ext
+#print axioms SpinelSem.arrRotate_zero
+#print axioms SpinelSem.arrRotate_arrRotate
+#print axioms SpinelSem.arrRotate_neg
+#print axioms SpinelSem.Specs.SliceRaise.turn_call
+#print axioms SpinelSem.Specs.SliceRaise.turn_spec
+#print axioms SpinelSem.Specs.SliceRaise.turn_back_call
+#print axioms SpinelSem.Specs.SliceRaise.srMs_free
+#print axioms SpinelSem.Specs.SliceRaise.srMs_nodef
+#print axioms SpinelSem.Specs.SliceRaise.srBody_ok
+#print axioms SpinelSem.Specs.SliceRaise.srBody_err
+#print axioms SpinelSem.Specs.SliceRaise.sr_slice_enumr
+#print axioms SpinelSem.Specs.SliceRaise.sr_proc_ok
+#print axioms SpinelSem.Specs.SliceRaise.sr_proc_err
+#print axioms SpinelSem.Specs.SliceRaise.sr_size_body
+#print axioms SpinelSem.Specs.SliceRaise.run_sizes_call
+#print axioms SpinelSem.Specs.SliceRaise.run_sizes_raise
