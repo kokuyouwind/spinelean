@@ -38,7 +38,6 @@ Enumerator の `%each_pack` には、結果の配列を先に作ってある形�
 
 namespace SpinelSem
 
-
 /-! ## ブロックに渡す値 -/
 
 /-- `i` 番目に渡す値: ヒープ `H` の配列で、中身は `i` 番目の区切り。 -/
@@ -95,11 +94,6 @@ theorem slice_cond_run_v (inv : Bool) (call : Callee) (c : Ctx) (s : St) {v : Va
       (.ok (if inv then .bool (!v.truthy) else v), s) := by
   have hy' : s.env.lookup enumY = v := Env.lookup_of_lookup hy
   cases inv <;> simp [denote, rubym, var_run, hy', notM, RubyM.bind_run]
-
-theorem lookup_restore_xyc' {E0 : Env} (hx : List.lookup "%x" E0 = none) (hy : List.lookup "%y" E0 = none)
-    (hc : List.lookup "%c" E0 = none) (E : Env) (z : String) :
-    List.lookup z (restoreVars E0 ["%x", "%y", "%c"] E) = if z = "%x" ∨ z = "%y" ∨ z = "%c" then none else List.lookup z E :=
-  lookup_restore_xyc hx hy hc E z
 
 /-- **`%chunk_while_p(pr)`・`%slice_when_p(pr)` の中心の繰り返し**（段階80）: 正常に終わる形（`arr_slice_p_stopsF_v`）と、Proc の例外で
 止まる形（`arr_slice_p_errStopsF_v`）を、1つの証明で示す。先頭から `m` 番目の要素までは、となりどうし `ys[i-1]`・`ys[i]` で

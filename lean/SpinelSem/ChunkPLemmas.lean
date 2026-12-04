@@ -41,7 +41,6 @@ docs/decisions/2026-12-04-yield-protocol.md。`xs.chunk { |x| key }` の Enumera
 
 namespace SpinelSem
 
-
 /-! ## ブロックに渡す値 -/
 
 /-- `i` 番目に渡す値: ヒープ `H` の新しい配列 `[キー, 区切りの要素の配列]`。 -/
@@ -102,9 +101,6 @@ theorem normKey_nilc {v : Value} (hv : NormKey v) (H : Heap) : isAVH H v "NilCla
   rcases hv with hp | ⟨s, rfl, -⟩
   · exact plainKey_nil hp H
   · exact isAVH_sym_nilc H s
-
-theorem normKey_isObj {v : Value} (hv : NormKey v) : v.isObj = false := by
-  rcases hv with (⟨n, rfl⟩ | ⟨b, rfl⟩ | ⟨s, rfl⟩) | ⟨s, rfl, -⟩ <;> rfl
 
 /-- ふつうのキーと Symbol の `==` は値の等しさ。 -/
 theorem normKey_binop_sym {v : Value} (hv : NormKey v) (name : String) (c : Ctx) (st : St) :
@@ -168,18 +164,6 @@ theorem reservedSym_index {s : String} (hs : ReservedSym s) (mode : IntMode) :
 theorem builtinEnumTarget_arrChunkP :
     builtinEnumTarget? "Array#%chunk_p&" = some (enumMethod "Array" chunkPName [cmpA] [] enumChunkPE, true) := by
   with_unfolding_all rfl
-
-theorem lookup_filter_keys (E : Env) (p : String → Bool) (z : String) :
-    List.lookup z (E.filter (fun a => p a.1)) = if p z then List.lookup z E else none := by
-  induction E with
-  | nil => simp
-  | cons q E ih =>
-    obtain ⟨x, v⟩ := q
-    by_cases hzx : z = x
-    · subst hzx
-      by_cases hz : p z <;> simp [List.filter, List.lookup, hz, ih]
-    · have hb : (z == x) = false := by simpa using hzx
-      by_cases hx : p x <;> simp [List.filter, List.lookup, hx, hb, ih]
 
 theorem lookup_restore_xyc {E0 : Env} (hx : List.lookup "%x" E0 = none) (hy : List.lookup "%y" E0 = none)
     (hc : List.lookup "%c" E0 = none) (E : Env) (z : String) :

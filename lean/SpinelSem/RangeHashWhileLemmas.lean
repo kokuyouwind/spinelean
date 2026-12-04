@@ -19,7 +19,6 @@ docs/decisions/2026-12-03-range-hash-while.md。段階57・58 の `range_find_ca
 
 namespace SpinelSem
 
-
 /-! ## リストの補題 -/
 
 theorem take_takeWhile_of_all {α : Type} {p : α → Bool} {xs : List α} {i : Nat} (hi : i ≤ xs.length)
@@ -397,9 +396,6 @@ theorem HashPairs.set {lo : Nat} {h : Heap} {vs : List Value} {kvs : List (Value
 
 theorem arrGet_mid (H ys : Heap) (vs : List Value) : arrGet (H ++ [.arr vs] ++ ys) H.length = some vs :=
   arrGet_append_list (arrGet_append_self H vs) ys
-
-theorem heap_set_mid (H ys : Heap) (o o' : HeapObj) : (H ++ [o] ++ ys).set H.length o' = H ++ [o'] ++ ys := by
-  simp
 
 theorem builtinEnumTarget_hashTakeWhile :
     builtinEnumTarget? "Hash#take_while&" =

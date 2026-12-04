@@ -131,11 +131,6 @@ theorem conv_of_catchRetO {x : Outcome Value} (h : Conv (catchRetO x)) : Conv x 
   · cases e <;> simp_all [catchRetO, Conv]
   · exact conv_ok _ _
 
-theorem conv_of_noRetO {x : Outcome Value} (h : Conv (noRetO x)) : Conv x := by
-  rcases x with ⟨e | v, s⟩
-  · cases e <;> simp_all [noRetO, Conv]
-  · exact conv_ok _ _
-
 /-- 段階14: `return` を別の失敗 `f v` にする `retToO`（fuel 切れはそのまま通すので、`f` への前提は要らない）。 -/
 theorem conv_of_retToO {f : Value → Error} {x : Outcome Value} (h : Conv (retToO f x)) :
     Conv x := by
@@ -3038,13 +3033,6 @@ theorem runDenote_eq (k : Nat) (p : Program) :
     runDenote mode k p = (toRunResult (denoteTop k [] p { mode, fuel := k } { env := [], out := [] })).adjust mode p := by
   unfold runDenote
   rcases denoteTop k [] p { mode, fuel := k } { env := [], out := [] } with ⟨_ | ⟨⟩, _⟩ <;> rfl
-
-theorem spinelPromotion_ne_outOfFuel {p : Program} {e : Error} (h : e ≠ .outOfFuel) :
-    spinelPromotion mode p e ≠ .outOfFuel := by
-  unfold spinelPromotion
-  split
-  · split <;> simp
-  · exact h
 
 theorem conv_of_adjust {p : Program} {x : Outcome Unit}
     (h : ((toRunResult x).adjust mode p).error ≠ some .outOfFuel) : Conv x := by

@@ -20,7 +20,6 @@ docs/decisions/2026-12-03-enumerator-next-spec.md。段階51 で入れた外部�
 
 namespace SpinelSem
 
-
 /-- 段階56: `result` つきの StopIteration を起こす内部のメソッド。 -/
 theorem evalSend_stop_iteration (mode : IntMode) (m : String) (r : Value) :
     evalSend mode (.str m) "%stop_iteration" [r] = .error (.exc "StopIteration" m r) := by
@@ -30,11 +29,6 @@ theorem primSendO_stop_iteration (mode : IntMode) (inv : String → List Value �
     (st : St) : primSendO mode inv (.str m) "%stop_iteration" [r] st = (.error (.exc "StopIteration" m r), st) := by
   have hb : isBuiltinMethod "String" "%stop_iteration" = true := by decide
   simp [primSendO, Value.className, hb, evalSend_stop_iteration, liftE]
-
-theorem dispatchO_stop_iteration (mode : IntMode) (inv : String → List Value → St → Outcome Value) (m : String) (r : Value)
-    (st : St) : dispatchO mode inv (.str m) "%stop_iteration" [r] st = (.error (.exc "StopIteration" m r), st) := by
-  have hb : isBuiltinMethod "String" "%stop_iteration" = true := by decide
-  simp [dispatchO, primSendO, Value.className, hb, evalSend_stop_iteration, liftE]
 
 /-- 段階56: 例外のオブジェクトの `%result`（値を使う位置の `loop` が使う）。 -/
 theorem evalSend_exc_result (mode : IntMode) (c m : String) (r : Value) :
@@ -232,10 +226,6 @@ theorem env_lookup_filter1 (E : Env) (k y : String) :
     Env.lookup (List.filter (fun x => x.fst != k) E) y = if y = k then .nil else Env.lookup E y := by
   rw [env_lookup_eq, lookup_filter1, env_lookup_eq]; split <;> rfl
 
-theorem env_lookup_filter2 (E : Env) (k1 k2 y : String) :
-    Env.lookup (List.filter (fun a => a.fst != k1 && a.fst != k2) E) y = if y = k1 ∨ y = k2 then .nil else Env.lookup E y := by
-  rw [env_lookup_eq, lookup_filter2, env_lookup_eq]; split <;> rfl
-
 theorem env_lookup_set_ite (env : Env) (x y : String) (v : Value) :
     (env.set x v).lookup y = if y = x then v else env.lookup y := by
   by_cases h : y = x
@@ -414,7 +404,6 @@ theorem arr_enum_next {ms : Methods} {k a b i : Nat} {ys : List Value} {c : Ctx}
       by simp, fun q hq => by simp [Ne.symm hq]⟩
     all_goals simp only [enumrRecv, enumrMeth, enumrPos, enumrDone, enumrHasPeek] at hrecv hmeth hdone ⊢
     all_goals simp [env_lookup_set_ite, hrecv, hmeth, hdone]
-
 
 /-- **最後まで回った `next`**: 位置 `i` が配列の長さ以上なら、`next` は StopIteration（"iteration reached an end"）。
 ヒープは Enumerator の番地 `a` だけを書き換える（終わった印）。段階56: StopIteration の `result` は配列（`each` の値）。 -/

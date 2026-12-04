@@ -138,11 +138,6 @@ theorem normKey_ne_alone {k : Value} (h : NormKey k) : k ≠ .sym "_alone" := by
 
 theorem normKey_ne_sep {k : Value} (h : NormKey k) : k ≠ .sym "_separator" := fun he => normKey_not_drop h (.inr he)
 
-theorem normKey_notRef {v : Value} (hv : NormKey v) : ∀ d y, v ≠ .ref d y := by
-  rcases hv with hp | ⟨s, rfl, -⟩
-  · exact plainKey_notRef hp
-  · intro d y h; cases h
-
 /-! ## 特別なキーも扱う手順 -/
 
 /-- 要素1つぶん進める（`chunk_ii` の手順。特別なキーも扱う）。 -/
