@@ -518,7 +518,7 @@ theorem arr_aseq_last_n {ms : Methods} {k w : Nat} {r : Value} {a b s n : Int} {
     simp [aseqAllIntE, aseqLen1E, aseqAt, denote, rubym, selfVal, evalSelf, liftE,
       List.lookup, selfKey, denoteArgs_cons, denoteArgs_nil, dispatch_array, arraySendO, hw, arrIndex, normIndex,
       var, assign, evalBinOp_sub f1, evalBinOp_div hs f2, Env.set, aseqLenV, enumU, hl, arrLit, allocO, catchRetO, cmpA,
-      Env.lookup, Value.truthy]
+      Env.lookup, Value.truthy, isAVH, isAV, Value.className, classAncestors, objectTail, reservedClassNames]
     rw [hN]; omega
   · simp [aseqAllIntE, aseqLen1E, aseqAt, denote, rubym, selfVal, evalSelf, liftE,
       List.lookup, selfKey, denoteArgs_cons, denoteArgs_nil, dispatch_array, arraySendO, hw, arrIndex, normIndex, isAVH, isAV,

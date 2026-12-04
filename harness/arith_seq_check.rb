@@ -79,10 +79,61 @@ cruby_only = cases.each_with_index.map do |(recv, _, odd_last), i|
     "begin\n  puts q.next.inspect\nrescue StopIteration\n  puts \"stop\"\nend\n"
 end
 
+# 段階84（docs/decisions/2026-12-04-endless-step.md）: キーワード引数の step と終わりのない step。
+# - キーワード引数（`to:` を含む形）の ArithmeticSequence とブロックつきの呼び出しは、位置の引数の形と同じ値になるかを3者で比べる
+# - 終わりのない列（`b.step`・`b.step(nil, s)`）の first(n)・first・size・take・find・break で止める each・ブロックつきの呼び出し
+# - `by:` だけの形（終わりがない）は Spinel が TypeError にする（reports/2026-12-04-step-by-only.md）ので CRuby と意味論で比べる。
+#   Float が絡む終わりのない列にブロックを渡す形と、終わりが Float の無限大の形も Spinel が違うので同じ（T26）
+kw_common = []
+kw_cruby = []
+cases.each_with_index do |(recv, _, _), i|
+  m = recv.match(/\A(-?[\d.]+)\.step\((-?[\d.]+)(?:, (-?[\d.]+))?\)\z/) or next
+  b, e, s = m[1], m[2], m[3] || "1"
+  kw = ["#{b}.step(to: #{e}, by: #{s})", "#{b}.step(by: #{s}, to: #{e})", "#{b}.step(#{e}, by: #{s})", "#{b}.step(to: #{e})"]
+  form = kw[i % kw.size]
+  next if form == "#{b}.step(to: #{e})" && s != "1"
+
+  k = "k#{i}"
+  kw_common << "#{k} = #{form}\nacc#{i} = []\nret#{i} = #{form} { |x| acc#{i} << x }\n" \
+               "puts \"#{i}: \#{#{k}.to_a.inspect} \#{#{k}.size} \#{#{k}.first(2).inspect} \#{acc#{i}.inspect} \#{ret#{i}.inspect}\"\n"
+end
+ends = []
+20.times do |i|
+  float = rng.rand(3).zero?
+  b = float ? [0.5, -1.5, 2.25, 0.0].sample(random: rng) : rng.rand(-20..20)
+  s = float && rng.rand(2).zero? ? [0.5, -0.25, 1.5].sample(random: rng) : [1, 2, 3, -1, -4].sample(random: rng)
+  n = rng.rand(0..5)
+  lim = rng.rand(-20..20)
+  ends << [s == 1 && rng.rand(2).zero? ? "#{b}.step" : "#{b}.step(nil, #{s})", "#{b}.step(by: #{s})", n, lim, s, float]
+end
+ends.each_with_index do |(pos, kw, n, lim, s, float), i|
+  cmp = s.to_f.positive? ? ">" : "<"
+  body = ->(recv, tag) do
+    v = "#{tag}#{i}"
+    "#{v} = #{recv}\nsum#{tag}#{i} = 0\nbr#{tag}#{i} = #{recv} { |x| sum#{tag}#{i} += x; break x * 2 if x #{cmp} #{lim} }\n" \
+      "puts \"#{tag}#{i}: \#{#{v}.first(#{n}).inspect} \#{#{v}.first.inspect} \#{#{v}.size} \#{#{v}.take(#{n}).inspect} " \
+      "\#{#{v}.find { |x| x #{cmp} #{lim} }.inspect} \#{#{v}.each { |x| break x if x #{cmp} #{lim} }.inspect} " \
+      "\#{br#{tag}#{i}.inspect} \#{sum#{tag}#{i}.inspect}\"\n"
+  end
+  # Float が絡む終わりのない列にブロックを渡すと、Spinel は TypeError か違う値（reports/2026-12-04-float-step-endless-block.md）
+  (float ? kw_cruby : kw_common) << body.call(pos, "e")
+  kw_cruby << body.call(kw, "b")
+  kw_cruby << "q = #{pos}\nputs \"c#{i}: \#{q.next.inspect} \#{q.next.inspect} \#{q.peek.inspect} \#{q.each_with_index.first(2).inspect} " \
+              "\#{q.begin.inspect} \#{q.end.inspect} \#{q.step.inspect} \#{q.exclude_end?} \#{q == #{kw}}\"\n" \
+              "begin\n  q.last\nrescue RangeError => ex\n  puts ex.message\nend\n"
+end
+kw_common << "begin\n  1.step(nil, 0) { |x| break }\nrescue ArgumentError => ex\n  puts ex.message\nend\n"
+kw_common << "begin\n  1.step(to: 5, by: 0)\nrescue ArgumentError => ex\n  puts ex.message\nend\n"
+kw_cruby << "begin\n  1.step(by: 0) { |x| break }\nrescue ArgumentError => ex\n  puts ex.message\nend\n"
+kw_cruby << "p 1.step(by: nil, to: 3).to_a\np(1.step(to: 3, by: nil) { |x| print x })\n"
+# 終わりが幅の向きの Float の無限大なら、CRuby は Integer を渡す（Spinel は Float。reports/2026-12-04-step-float-inf-limit.md）
+kw_cruby << "p(1.step(1.0 / 0, 2) { |x| p x; break x if x > 4 })\np(3.step(-1.0 / 0, -1) { |x| p x; break if x < 0 })\n"
+
 build = File.join(ROOT, "build", "arith_seq_check")
 FileUtils.mkdir_p(build)
 ok = true
-[["common", common.join, true], ["cruby_only", cruby_only.join, false]].each do |name, prog, with_spinel|
+[["common", common.join, true], ["cruby_only", cruby_only.join, false],
+ ["kw_endless", kw_common.join, true], ["kw_endless_cruby", kw_cruby.join, false]].each do |name, prog, with_spinel|
   path = File.join(build, "#{name}.rb")
   File.write(path, prog)
   json = JSON.generate(SpinelAst.program(prog, path))

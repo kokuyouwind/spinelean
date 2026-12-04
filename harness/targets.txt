@@ -91,3 +91,5 @@ tests/programs/array_shift_uniq.rb ArrayShiftUniq
 tests/programs/array_unshift_float.rb ArrayUnshiftFloat
 tests/programs/slice_raise_rotate.rb SliceRaise
 tests/programs/arith_seq.rb ArithSeq
+tests/programs/endless_step.rb EndlessStep
+tests/balas_add/calls.rb BalasCalls output-by-spec
