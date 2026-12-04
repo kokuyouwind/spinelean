@@ -10,9 +10,8 @@ Enumerable の本体の `each` を `%each_pack` にしたもので、`map`（段
   値を順に渡すなら（`ChunkYieldsW`）、渡された値（`select` はブロックの値が truthy のもの、`reject` は truthy でないもの）を順に集めた
   新しい配列を返す。`chunk` によらない形
 - `RunsAtF`: 配列の中身が区切りの列を表すこと（区切りの配列は番地 `lo` 以降）。結果の配列の書き換えで変わらない
-- `enumr_chunk_packF`・`enumr_chunk_to_a`・`enumr_chunk_select`・`enumr_chunk_reject`: `chunk` の Enumerator の場合。
-  渡す配列が新しい番地にあること（`ChunkEachLemmas.lean` の `runRF`）を使う
-- `chunkRuns_mem_pair`: 区切りの要素は、その区切りのキーと組で元の列にある
+- `enumr_chunk_to_a`・`enumr_chunk_select`・`enumr_chunk_reject`: `chunk` の Enumerator の場合。`%each_pack` の仕様は
+  `ChunkEachLemmas.lean` の `enumr_chunk_packF` で、渡す配列が新しい番地にあること（`ChunkPLemmas.lean` の `runRF`）を使う
 -/
 
 namespace SpinelSem
@@ -405,30 +404,6 @@ theorem RunsAtF.snoc {lo : Nat} {H : Heap} {vs : List Value} {runs rs : List (Va
 
 /-! ### `chunk` の Enumerator の `select`・`reject`・`to_a` -/
 
-/-- 共通の前提をまとめた形: `chunk` の Enumerator の `%each_pack` は、結果の配列（番地 `h.length`）を書き換えてよい形で、
-新しい番地（`h.length + 1` 以降）に作った `[キー, 区切りの配列]` を順に渡す。 -/
-theorem enumr_chunk_packF {ms : Methods} {k a w b p : Nat} {fs : List (String × Value)} {c : Ctx} {h : Heap}
-    {ys ks : List Value}
-    (hms0 : NoDef ms "Enumerator#%each_pack&") (hms1 : NoDef ms "Array#%chunk_y&") (hms2 : NoDef ms "Array#%chunk_p&")
-    (hf : fieldsGet h a = some fs) (hrecv : Env.lookup fs enumrRecv = .ref "Array" w)
-    (hmeth : Env.lookup fs enumrMeth = .sym "%chunk_y")
-    (hw : arrGet h w = some [.ref "Array" b, .ref "Proc" p])
-    (ha : arrGet h b = some ys) (hlen : ks.length = ys.length) (hfuel : ys.length < c.fuel)
-    (hkey : ∀ i (hi : i < ys.length) k' (c' : Ctx) (s : St), c'.mode = c.mode → HeapUpd (fun j => h.length ≤ j) h s.heap →
-      table ms (k' + 1) procCallName [.ref "Proc" p, ys[i]] c' s = (.ok (ks[i]'(by omega)), s))
-    (hplain : ∀ v ∈ ks, PlainKey v) :
-    ChunkYieldsW (· = h.length) (fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack")
-      [.ref "Enumerator" a] { c with blk := some y } s) (fun _ => True) (h ++ [.arr []]) (chunkRuns (ks.zip ys)).length
-      (runRF (h.length + 1) (chunkRuns (ks.zip ys))) := by
-  have hal : a < h.length := fieldsGet_lt hf
-  have hwl : w < h.length := arrGet_lt hw
-  have hbl : b < h.length := arrGet_lt ha
-  have := enumr_chunk_pack_yieldsF (W := (· = h.length)) (k := k) (c := c) hms0 hms1 hms2
-    (by omega) (by omega) (by omega) (fieldsGet_append_list hf [HeapObj.arr []]) hrecv hmeth (arrGet_append_list hw _)
-    (arrGet_append_list ha _) hlen hfuel
-    (fun i hi k' c' s hm hu => hkey i hi k' c' s hm (heapUpd_alloc_mono hu)) hplain
-  simpa using this
-
 /-- **`chunk` の Enumerator の `to_a`・`entries`**: 区切り `[キー, 要素の配列]` を順に集めた新しい配列を返す。中身の配列は
 呼び出しの中で新しく作ったもの（番地は `h.length` より後）。呼び出す前からある番地は変えない。 -/
 theorem enumr_chunk_to_a {ms : Methods} {k a w b p : Nat} {f : String} {fs : List (String × Value)} {c : Ctx} {h : Heap}
@@ -584,55 +559,5 @@ theorem even_proc_call_of {ms : Methods} (hms : NoDef ms procCallName) {k' L : N
     intro h; exact absurd h (by simp [Value.className, isBuiltinMethod, builtinMethodNames])
   rw [table_proc_call h1 h2 h3 hh hb]
 
-
-/-! ### `chunk` の区切りの要素とキー -/
-
-/-- 途中の状態のどの区切りの要素も、その区切りのキーと組で元の列にある。 -/
-def ChunkPairMem (kxs : List (Value × Value)) (st : ChunkSt) : Prop :=
-  ∀ r ∈ st.2 ++ st.1.toList, ∀ x ∈ r.2, (r.1, x) ∈ kxs
-
-theorem chunkStep_pairMem {kxs : List (Value × Value)} {st : ChunkSt} (h : ChunkPairMem kxs st) {kx : Value × Value}
-    (hkx : kx ∈ kxs) : ChunkPairMem kxs (chunkStep st kx) := by
-  obtain ⟨cur, acc⟩ := st
-  obtain ⟨k, x⟩ := kx
-  cases cur with
-  | none =>
-    intro r hr y hy
-    simp [chunkStep] at hr
-    rcases hr with hr | rfl
-    · exact h r (by simp [hr]) y hy
-    · simp at hy; subst hy; exact hkx
-  | some ws =>
-    obtain ⟨w, s⟩ := ws
-    by_cases hw : w = k
-    · subst hw
-      intro r hr y hy
-      simp [chunkStep] at hr
-      rcases hr with hr | rfl
-      · exact h r (by simp [hr]) y hy
-      · simp at hy
-        rcases hy with hy | rfl
-        · exact h (w, s) (by simp) y hy
-        · exact hkx
-    · intro r hr y hy
-      simp [chunkStep, hw] at hr
-      rcases hr with hr | rfl | rfl
-      · exact h r (by simp [hr]) y hy
-      · exact h _ (by simp) y hy
-      · simp at hy; subst hy; exact hkx
-
-/-- **区切りの要素は、その区切りのキーと組で元の列にある**（区切りの中の要素はどれも区切りのキーを持つ）。 -/
-theorem chunkRuns_mem_pair (kxs : List (Value × Value)) : ∀ r ∈ chunkRuns kxs, ∀ x ∈ r.2, (r.1, x) ∈ kxs := by
-  have : ∀ (l : List (Value × Value)), (∀ kx ∈ l, kx ∈ kxs) → ∀ st, ChunkPairMem kxs st →
-      ChunkPairMem kxs (l.foldl chunkStep st) := by
-    intro l
-    induction l with
-    | nil => intro _ st h; exact h
-    | cons kx l ih =>
-      intro hl st h
-      exact ih (fun y hy => hl y (by simp [hy])) _ (chunkStep_pairMem h (hl kx (by simp)))
-  have h := this kxs (fun _ h => h) (none, []) (by intro r hr; simp at hr)
-  intro r hr
-  exact h r (by simpa [chunkRuns, chunkAcc] using hr)
 
 end SpinelSem

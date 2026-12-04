@@ -458,12 +458,6 @@ theorem enumr_drop_while_errW {ms : Methods} {k a n : Nat} {cl m : String} {rv :
 
 /-! ## 予約された Symbol のキーで止まる `chunk` の Enumerator -/
 
-/-- 閉じた区切りの数は、キーを求めた要素の数以下。 -/
-theorem chunkAccK_length_le (kxs : List (Value × Value)) : (chunkAccK kxs).2.length ≤ kxs.length := by
-  have h := chunkRunsK_length_le kxs
-  simp only [chunkRunsK, List.length_append] at h
-  omega
-
 /-- **`chunk` の Enumerator の `reject` が予約された Symbol のキーで止まる**: それまでに閉じた区切りを順にブロックに渡したあと、
 RuntimeError（`chunkReservedError`）で止まる。 -/
 theorem enumr_chunk_reject_errK {ms : Methods} {k a w b p : Nat} {fs : List (String × Value)} {c : Ctx}

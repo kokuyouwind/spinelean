@@ -1,15 +1,15 @@
 import SpinelSem.EnumrSelectLemmas
+import SpinelSem.SliceEachLemmas
 
 /-!
 # 段階65: `chunk_while`・`slice_when` の Enumerator の `map`・`select`・`reject`・`to_a` と、Enumerator の `filter_map`
 
 docs/decisions/2026-12-03-slice-map.md。段階63・64 の一般の仕様（`enumr_map_yieldsW`・`enumr_select_yieldsW` など）は
-`%each_pack` が `ChunkYieldsW` を満たせば使える。ここでは `chunk_while`・`slice_when` の Enumerator の `%each_pack` について
-それを示し（`enumr_slice_pack_yieldsF`）、各メソッドの仕様にする。あわせて、Enumerator の `filter_map` の一般の仕様
+`%each_pack` が `ChunkYieldsW` を満たせば使える。`chunk_while`・`slice_when` の Enumerator の `%each_pack` がそれを満たすこと
+（`enumr_slice_pack_yieldsF`・`enumr_slice_packF`。書き換えてよい番地 `W` つきで、渡す配列は新しい番地にある `sliceRF`）は
+`SliceEachLemmas.lean` にあり、ここではそれを各メソッドの仕様にする。あわせて、Enumerator の `filter_map` の一般の仕様
 （`enumr_filter_map_yieldsW`）と、その `chunk`・`chunk_while`・`slice_when` の場合を足す。
 
-- `arr_slice_y_yieldsF`・`enumr_slice_pack_yieldsF`: 組の配列の `%chunk_while_y`・`%slice_when_y` と、Enumerator の `%each_pack`
-  （書き換えてよい番地 `W` つき。渡す配列は新しい番地にある `sliceRF`）
 - `enumr_slice_map`・`enumr_slice_to_a`・`enumr_slice_select`・`enumr_slice_reject`: 区切りの配列を順に渡して集める
 - `SliceAtF`: 配列の中身が区切りの列を表すこと（`j` 番目は番地 `lo` 以降の配列で、中身は `j` 番目の区切り）
 - `enumr_filter_map_yieldsW`: ブロックの値が truthy なら、その値を結果の配列に足す
@@ -18,175 +18,6 @@ docs/decisions/2026-12-03-slice-map.md。段階63・64 の一般の仕様（`enu
 
 namespace SpinelSem
 set_option linter.unusedSimpArgs false
-
-/-! ## `chunk_while`・`slice_when` の Enumerator の `%each_pack`（書き換えてよい番地つき） -/
-
-/-- `arr_slice_y_yieldsF` の、Proc が真偽値以外も返してよい形（段階67）: 呼び出しの値 `v` は何でもよく、その真偽（`v.truthy`）が `g a x` であればよい。 -/
-theorem arr_slice_y_yieldsF_v (inv : Bool) {W : Nat → Prop} {ms : Methods} {k w b p : Nat} {c : Ctx} {h : Heap}
-    {ys : List Value} {g : Value → Value → Bool}
-    (hms1 : NoDef ms (blockName (methodKey "Array" (sliceYName inv))))
-    (hms2 : NoDef ms (blockName (methodKey "Array" (slicePName inv)))) (hwW : ¬ W w) (hbW : ¬ W b)
-    (hw : arrGet h w = some [.ref "Array" b, .ref "Proc" p])
-    (ha : arrGet h b = some ys) (hfuel : ys.length < c.fuel)
-    (hcall : ∀ a, a ∈ ys → ∀ x, x ∈ ys → ∀ k' (c' : Ctx) (s : St), c'.mode = c.mode → HeapUpd W h s.heap →
-      ∃ v, table ms (k' + 1) procCallName [.ref "Proc" p, a, x] c' s = (.ok v, s) ∧ v.truthy = g a x) :
-    ChunkYieldsW W (fun y s => table ms (k + 3) (blockName (methodKey "Array" (sliceYName inv))) [.ref "Array" w]
-      { c with blk := some y } s) (fun _ => True) h (sliceRuns (sliceCut inv g) ys).length
-      (sliceRF h.length (sliceRuns (sliceCut inv g) ys)) := by
-  intro Y st J _ hst hJe hJh hJ0 hY
-  obtain ⟨h1, h2, h3⟩ := hms1
-  dsimp only
-  rw [table_succ]
-  simp only [Methods.find?] at h1
-  simp [invokeO, h1, h2, h3, sliceYName_ne, builtinEnumTarget_arrSliceY, invokeBuiltinO, invokeBlockO, Methods.find?]
-  simp [enumMethod, withHomeO, catchRetO, enumChunkFwdE, Expr.hasProcRet, Expr.hasProcRetList]
-  have hw' : arrGet st.heap w = some [.ref "Array" b, .ref "Proc" p] := hst.arrGet hwW hw
-  simp [denote, rubym, selfVal, evalSelf, liftE, List.lookup, Env.lookup, selfKey, denoteArgs_cons, denoteArgs_nil,
-    dispatch_array, arraySendO, hw', arrIndex, blockMarker, normIndex]
-  have hf : enumFallback "Array" (slicePName inv) true = true := by cases inv <;> decide
-  rw [sendBlock_array_enum _ _ hf]
-  have hin := arr_slice_p_yieldsF_v inv (k := k) hms2 hbW ha hfuel hcall
-  have hfw := chunkYieldsW_fwd (ls := [enumX]) (fun E v hx _ => restore_x_set hx v) hin (table ms (k + 2))
-    { c with blk := some Y }
-  obtain ⟨r, s', hr, he', hh', hJn⟩ := hfw Y (St.mk [("%block", .bool true), ("self", .ref "Array" w)] st.out
-    st.heap st.frames) J ⟨rfl, rfl, by simp [enumX]⟩ hst hJe hJh (by simpa using hJe _ _ _ hJ0) hY
-  dsimp only [blockM] at hr ⊢
-  simp only [denote] at hr
-  rw [hr]
-  exact ⟨r, _, rfl, rfl, hh', by simpa using hJe _ _ st.env hJn⟩
-
-/-- 組の配列 `[xs, pr]` の `%chunk_while_y`・`%slice_when_y`（書き換えてよい番地つき）。 段階67 で `arr_slice_y_yieldsF_v` の系にした（主張は変えていない）。 -/
-theorem arr_slice_y_yieldsF (inv : Bool) {W : Nat → Prop} {ms : Methods} {k w b p : Nat} {c : Ctx} {h : Heap}
-    {ys : List Value} {g : Value → Value → Bool}
-    (hms1 : NoDef ms (blockName (methodKey "Array" (sliceYName inv))))
-    (hms2 : NoDef ms (blockName (methodKey "Array" (slicePName inv)))) (hwW : ¬ W w) (hbW : ¬ W b)
-    (hw : arrGet h w = some [.ref "Array" b, .ref "Proc" p])
-    (ha : arrGet h b = some ys) (hfuel : ys.length < c.fuel)
-    (hcall : ∀ a, a ∈ ys → ∀ x, x ∈ ys → ∀ k' (c' : Ctx) (s : St), c'.mode = c.mode → HeapUpd W h s.heap →
-      table ms (k' + 1) procCallName [.ref "Proc" p, a, x] c' s = (.ok (.bool (g a x)), s)) :
-    ChunkYieldsW W (fun y s => table ms (k + 3) (blockName (methodKey "Array" (sliceYName inv))) [.ref "Array" w]
-      { c with blk := some y } s) (fun _ => True) h (sliceRuns (sliceCut inv g) ys).length
-      (sliceRF h.length (sliceRuns (sliceCut inv g) ys)) :=
-  arr_slice_y_yieldsF_v (inv := inv) (W := W) (ms := ms) (k := k) (w := w) (b := b) (p := p) (c := c) (h := h) (ys := ys) (g := g) (hms1 := hms1) (hms2 := hms2) (hwW := hwW) (hbW := hbW) (hw := hw) (ha := ha) (hfuel := hfuel) (hcall := fun a ha x hx k' c' s hm hs => ⟨_, hcall a ha x hx k' c' s hm hs, by cases g a x <;> rfl⟩)
-
-/-- `enumr_slice_pack_yieldsF` の、Proc が真偽値以外も返してよい形（段階67）: 呼び出しの値 `v` は何でもよく、その真偽（`v.truthy`）が `g a x` であればよい。 -/
-theorem enumr_slice_pack_yieldsF_v (inv : Bool) {W : Nat → Prop} {ms : Methods} {k a w b p : Nat} {fs : List (String × Value)}
-    {c : Ctx} {h : Heap} {ys : List Value} {g : Value → Value → Bool}
-    (hms0 : NoDef ms "Enumerator#%each_pack&") (hms1 : NoDef ms (blockName (methodKey "Array" (sliceYName inv))))
-    (hms2 : NoDef ms (blockName (methodKey "Array" (slicePName inv))))
-    (haW : ¬ W a) (hwW : ¬ W w) (hbW : ¬ W b)
-    (hf : fieldsGet h a = some fs) (hrecv : Env.lookup fs enumrRecv = .ref "Array" w)
-    (hmeth : Env.lookup fs enumrMeth = .sym (sliceYName inv))
-    (hw : arrGet h w = some [.ref "Array" b, .ref "Proc" p])
-    (ha : arrGet h b = some ys) (hfuel : ys.length < c.fuel)
-    (hcall : ∀ a, a ∈ ys → ∀ x, x ∈ ys → ∀ k' (c' : Ctx) (s : St), c'.mode = c.mode → HeapUpd W h s.heap →
-      ∃ v, table ms (k' + 1) procCallName [.ref "Proc" p, a, x] c' s = (.ok v, s) ∧ v.truthy = g a x) :
-    ChunkYieldsW W (fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a]
-      { c with blk := some y } s) (fun _ => True) h (sliceRuns (sliceCut inv g) ys).length
-      (sliceRF h.length (sliceRuns (sliceCut inv g) ys)) := by
-  intro Y st J _ hst hJe hJh hJ0 hY
-  obtain ⟨h1, h2, h3⟩ := hms0
-  dsimp only
-  rw [table_succ]
-  simp only [blockName] at h1 h2 h3 ⊢
-  simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_pack]
-  simp [invokeBuiltinO, invokeBlockO, enumMethod, enumrEachE, Methods.find?]
-  have hpr : (Expr.blockGiven.ite
-                    ((Expr.ivar enumrMeth).caseWhen (List.map (fun k => [CasePat.sym k.fst]) enumrKinds)
-                      (List.map (enumrCallE true) enumrKinds ++ [outOfModelE "Enumerator of this method"]))
-                    Expr.self).hasProcRet = false := by decide
-  simp only [hpr, withHomeO_false]
-  have hf' : fieldsGet st.heap a = some fs := hst.fieldsGet haW hf
-  simp [denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, ivar, ivarO, curRef, ctorKey, hf', hmeth]
-  have hin := arr_slice_y_yieldsF_v inv (k := k) (c := c) hms1 hms2 hwW hbW hw ha hfuel hcall
-  have hfw := chunkYieldsW_fwd (ls := [enumX, enumY]) (fun E v hx hls => restore_xy_set hx (hls "%y" (by simp [enumY])) v)
-    hin (table ms (k + 3)) { c with blk := some Y }
-  obtain ⟨r, s', hr, he', hh', hJn⟩ := hfw Y (St.mk [("%block", .bool true), ("self", .ref "Enumerator" a)] st.out
-    st.heap st.frames) J ⟨rfl, rfl, by simp [enumX, enumY]⟩ hst hJe hJh (by simpa using hJe _ _ _ hJ0) hY
-  dsimp only [blockM] at hr
-  simp only [denote] at hr
-  cases inv
-  · have hcs : caseSelect c.mode (Value.sym (sliceYName false)) (enumrKinds.map (fun k => [CasePat.sym k.fst])) = .ok 21 := by
-      cases c.mode <;> rfl
-    simp only [caseM, hcs, caseO, pickM_denoteList_append _ (enumrKinds.map (enumrCallE true)) _ 21 (by decide)]
-    simp [enumrKinds, enumrCallE, enumrValueKinds, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf', hrecv,
-      denoteArgs_nil, List.lookup]
-    rw [sendBlock_array_enum _ _ (by decide)]
-    dsimp only [blockM]
-    simp only [sliceYName, sliceWhenYName, chunkWhileYName, Bool.false_eq_true, ↓reduceIte] at hr
-    rw [hr]
-    exact ⟨r, _, rfl, rfl, hh', by simpa using hJe _ _ st.env hJn⟩
-  · have hcs : caseSelect c.mode (Value.sym (sliceYName true)) (enumrKinds.map (fun k => [CasePat.sym k.fst])) = .ok 20 := by
-      cases c.mode <;> rfl
-    simp only [caseM, hcs, caseO, pickM_denoteList_append _ (enumrKinds.map (enumrCallE true)) _ 20 (by decide)]
-    simp [enumrKinds, enumrCallE, enumrValueKinds, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf', hrecv,
-      denoteArgs_nil, List.lookup]
-    rw [sendBlock_array_enum _ _ (by decide)]
-    dsimp only [blockM]
-    simp only [sliceYName, sliceWhenYName, chunkWhileYName, Bool.false_eq_true, ↓reduceIte] at hr
-    rw [hr]
-    exact ⟨r, _, rfl, rfl, hh', by simpa using hJe _ _ st.env hJn⟩
-
-/-- **`chunk_while`・`slice_when` の Enumerator の `%each_pack`**（Enumerable の本体が呼ぶ `each`。書き換えてよい番地つき）:
-番地 `a` の Enumerator が組の配列 `[xs, pr]`（番地 `w`）の `%chunk_while_y`・`%slice_when_y` を覚えていれば、`xs` の区切りの配列を
-順にブロックに渡す。 段階67 で `enumr_slice_pack_yieldsF_v` の系にした（主張は変えていない）。 -/
-theorem enumr_slice_pack_yieldsF (inv : Bool) {W : Nat → Prop} {ms : Methods} {k a w b p : Nat} {fs : List (String × Value)}
-    {c : Ctx} {h : Heap} {ys : List Value} {g : Value → Value → Bool}
-    (hms0 : NoDef ms "Enumerator#%each_pack&") (hms1 : NoDef ms (blockName (methodKey "Array" (sliceYName inv))))
-    (hms2 : NoDef ms (blockName (methodKey "Array" (slicePName inv))))
-    (haW : ¬ W a) (hwW : ¬ W w) (hbW : ¬ W b)
-    (hf : fieldsGet h a = some fs) (hrecv : Env.lookup fs enumrRecv = .ref "Array" w)
-    (hmeth : Env.lookup fs enumrMeth = .sym (sliceYName inv))
-    (hw : arrGet h w = some [.ref "Array" b, .ref "Proc" p])
-    (ha : arrGet h b = some ys) (hfuel : ys.length < c.fuel)
-    (hcall : ∀ a, a ∈ ys → ∀ x, x ∈ ys → ∀ k' (c' : Ctx) (s : St), c'.mode = c.mode → HeapUpd W h s.heap →
-      table ms (k' + 1) procCallName [.ref "Proc" p, a, x] c' s = (.ok (.bool (g a x)), s)) :
-    ChunkYieldsW W (fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a]
-      { c with blk := some y } s) (fun _ => True) h (sliceRuns (sliceCut inv g) ys).length
-      (sliceRF h.length (sliceRuns (sliceCut inv g) ys)) :=
-  enumr_slice_pack_yieldsF_v (inv := inv) (W := W) (ms := ms) (k := k) (a := a) (w := w) (b := b) (p := p) (fs := fs) (c := c) (h := h) (ys := ys) (g := g) (hms0 := hms0) (hms1 := hms1) (hms2 := hms2) (haW := haW) (hwW := hwW) (hbW := hbW) (hf := hf) (hrecv := hrecv) (hmeth := hmeth) (hw := hw) (ha := ha) (hfuel := hfuel) (hcall := fun a ha x hx k' c' s hm hs => ⟨_, hcall a ha x hx k' c' s hm hs, by cases g a x <;> rfl⟩)
-
-/-- `enumr_slice_packF` の、Proc が真偽値以外も返してよい形（段階67）: 呼び出しの値 `v` は何でもよく、その真偽（`v.truthy`）が `g a x` であればよい。 -/
-theorem enumr_slice_packF_v (inv : Bool) {ms : Methods} {k a w b p : Nat} {fs : List (String × Value)} {c : Ctx} {h : Heap}
-    {ys : List Value} {g : Value → Value → Bool}
-    (hms0 : NoDef ms "Enumerator#%each_pack&") (hms1 : NoDef ms (blockName (methodKey "Array" (sliceYName inv))))
-    (hms2 : NoDef ms (blockName (methodKey "Array" (slicePName inv))))
-    (hf : fieldsGet h a = some fs) (hrecv : Env.lookup fs enumrRecv = .ref "Array" w)
-    (hmeth : Env.lookup fs enumrMeth = .sym (sliceYName inv))
-    (hw : arrGet h w = some [.ref "Array" b, .ref "Proc" p])
-    (ha : arrGet h b = some ys) (hfuel : ys.length < c.fuel)
-    (hcall : ∀ a, a ∈ ys → ∀ x, x ∈ ys → ∀ k' (c' : Ctx) (s : St), c'.mode = c.mode →
-      HeapUpd (fun j => h.length ≤ j) h s.heap →
-      ∃ v, table ms (k' + 1) procCallName [.ref "Proc" p, a, x] c' s = (.ok v, s) ∧ v.truthy = g a x) :
-    ChunkYieldsW (· = h.length) (fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack")
-      [.ref "Enumerator" a] { c with blk := some y } s) (fun _ => True) (h ++ [.arr []]) (sliceRuns (sliceCut inv g) ys).length
-      (sliceRF (h.length + 1) (sliceRuns (sliceCut inv g) ys)) := by
-  have hal : a < h.length := fieldsGet_lt hf
-  have hwl : w < h.length := arrGet_lt hw
-  have hbl : b < h.length := arrGet_lt ha
-  have := enumr_slice_pack_yieldsF_v inv (W := (· = h.length)) (k := k) (c := c) hms0 hms1 hms2
-    (by omega) (by omega) (by omega) (fieldsGet_append_list hf [HeapObj.arr []]) hrecv hmeth (arrGet_append_list hw _)
-    (arrGet_append_list ha _) hfuel
-    (fun a ha x hx k' c' s hm hu => hcall a ha x hx k' c' s hm (heapUpd_alloc_mono hu))
-  simpa using this
-
-/-- 共通の前提をまとめた形: `chunk_while`・`slice_when` の Enumerator の `%each_pack` は、結果の配列（番地 `h.length`）を
-書き換えてよい形で、新しい番地（`h.length + 1` 以降）にある区切りの配列を順に渡す。 段階67 で `enumr_slice_packF_v` の系にした（主張は変えていない）。 -/
-theorem enumr_slice_packF (inv : Bool) {ms : Methods} {k a w b p : Nat} {fs : List (String × Value)} {c : Ctx} {h : Heap}
-    {ys : List Value} {g : Value → Value → Bool}
-    (hms0 : NoDef ms "Enumerator#%each_pack&") (hms1 : NoDef ms (blockName (methodKey "Array" (sliceYName inv))))
-    (hms2 : NoDef ms (blockName (methodKey "Array" (slicePName inv))))
-    (hf : fieldsGet h a = some fs) (hrecv : Env.lookup fs enumrRecv = .ref "Array" w)
-    (hmeth : Env.lookup fs enumrMeth = .sym (sliceYName inv))
-    (hw : arrGet h w = some [.ref "Array" b, .ref "Proc" p])
-    (ha : arrGet h b = some ys) (hfuel : ys.length < c.fuel)
-    (hcall : ∀ a, a ∈ ys → ∀ x, x ∈ ys → ∀ k' (c' : Ctx) (s : St), c'.mode = c.mode →
-      HeapUpd (fun j => h.length ≤ j) h s.heap →
-      table ms (k' + 1) procCallName [.ref "Proc" p, a, x] c' s = (.ok (.bool (g a x)), s)) :
-    ChunkYieldsW (· = h.length) (fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack")
-      [.ref "Enumerator" a] { c with blk := some y } s) (fun _ => True) (h ++ [.arr []]) (sliceRuns (sliceCut inv g) ys).length
-      (sliceRF (h.length + 1) (sliceRuns (sliceCut inv g) ys)) :=
-  enumr_slice_packF_v (inv := inv) (ms := ms) (k := k) (a := a) (w := w) (b := b) (p := p) (fs := fs) (c := c) (h := h) (ys := ys) (g := g) (hms0 := hms0) (hms1 := hms1) (hms2 := hms2) (hf := hf) (hrecv := hrecv) (hmeth := hmeth) (hw := hw) (ha := ha) (hfuel := hfuel) (hcall := fun a ha x hx k' c' s hm hs => ⟨_, hcall a ha x hx k' c' s hm hs, by cases g a x <;> rfl⟩)
 
 /-! ## `map`・`to_a`・`select`・`reject` -/
 

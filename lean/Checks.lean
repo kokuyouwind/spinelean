@@ -2039,7 +2039,6 @@ import SpinelSem.UnshiftInsertLemmas
 #print axioms SpinelSem.Specs.ChunkReserved.program_output
 #print axioms SpinelSem.reservedSym_index
 #print axioms SpinelSem.chunkAccK_take_acc_prefix
-#print axioms SpinelSem.runRF_done
 #print axioms SpinelSem.arr_chunk_p_errK
 #print axioms SpinelSem.chunkErrW_fwd
 #print axioms SpinelSem.arr_chunk_y_errK
@@ -2202,3 +2201,30 @@ import SpinelSem.UnshiftInsertLemmas
 #print axioms SpinelSem.Specs.ArrayUnshiftFloat.remove_f_call
 #print axioms SpinelSem.Specs.ChunkErrMore.size_lt3_body
 #print axioms SpinelSem.Specs.ChunkErrMore.short_prefix_call
+-- 2026-12-04 の組み直し（docs/decisions/2026-12-04-yield-protocol.md）で足した補題
+-- 約束ごと（YieldProtocol.lean）
+#print axioms SpinelSem.chunkYieldsW_of_yields
+#print axioms SpinelSem.chunkErrW_of_errStopsW
+#print axioms SpinelSem.ChunkErrStopsW.mono_R
+#print axioms SpinelSem.heapUpd_part_mono
+#print axioms SpinelSem.packStopsW_layer
+#print axioms SpinelSem.chunkErrStopsW_layer
+-- chunk の区切りのモデル（ChunkModel.lean）と中心の繰り返し（ChunkPLemmas.lean）
+#print axioms SpinelSem.chunkRunsK_zip_of_plain
+#print axioms SpinelSem.enumChunkPE_eq
+#print axioms SpinelSem.chunkPBodyE_hasProcRet
+#print axioms SpinelSem.chunk_p_step
+#print axioms SpinelSem.chunk_p_step_reserved
+-- 受け渡しの段（ChunkEachLemmas.lean・SliceEachLemmas.lean）
+#print axioms SpinelSem.arr_chunk_y_unfold
+#print axioms SpinelSem.enumr_fwd_pack_unfold
+#print axioms SpinelSem.enumr_fwd_each_unfold
+#print axioms SpinelSem.enumr_fwd_pack_stops
+#print axioms SpinelSem.enumr_fwd_pack_errStops
+#print axioms SpinelSem.enumr_fwd_each_stops
+#print axioms SpinelSem.enumr_fwd_each_errStops
+#print axioms SpinelSem.enumr_chunk_each_stopsK
+#print axioms SpinelSem.enumr_chunk_each_errStopsK
+#print axioms SpinelSem.arr_slice_y_unfold
+#print axioms SpinelSem.fwdMeth_slice
+#print axioms SpinelSem.enumr_slice_each_stopsF_v

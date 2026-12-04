@@ -1,16 +1,18 @@
-import SpinelSem.SliceEachLemmas
+import SpinelSem.SliceModel
 
 /-!
 # 段階62: 区切りの中身の性質（`sliceRuns` の区切りの中と、区切りをまたぐ並び）
 
-docs/decisions/2026-12-03-slice-runs-contents.md。段階61 の `sliceRuns cut xs`（`slice_when`・`chunk_while` の区切りのモデル）について、
-区切りの**中身**を使う仕様のための性質を証明する。
+docs/decisions/2026-12-03-slice-runs-contents.md。段階61 の `sliceRuns cut xs`（`slice_when`・`chunk_while` の区切りのモデル。
+`SliceModel.lean`）について、区切りの**中身**を使う仕様のための性質を証明する。どれも要素の列の上の性質で、意味論の評価によらない。
 
 - `AdjAll P l`: となりどうしの要素がどれも `P` を満たす（Batteries の `List.Chain'` にあたる。依存を足さないためにここで定める）
 - `sliceRuns_adj`: どの区切りの中も、となりどうしで `cut` が偽（切られていない）
 - `sliceRuns_infix`: どの区切りも元の列の連続した部分（`xs = l ++ r ++ m`）
 - `sliceRuns_covers`: 元の列の連続した空でない部分で、となりどうしで `cut` が偽のものは、どれかの区切りより長くない
   （区切りは「切られていない連続した部分」の中で極大）
+- `sliceRuns_bnd`・`sliceRuns_maximal`: となりあう区切りの境目ではいつも `cut` が真で、区切りは両どなりで切れている
+  （段階69。区切りの極大性の、もう1つの形）
 - `maxLen`: 区切りの長さの最大（`best = r.size if r.size > best` で求めるもの）と、その性質
 -/
 
@@ -254,6 +256,112 @@ theorem sliceRuns_covers (cut : Value → Value → Bool) (xs : List Value) :
   intro l seg m hl hne had
   obtain ⟨-, -, h⟩ := sliceAcc_max cut xs.length xs rfl
   exact h l seg m hl hne had
+
+/-! ## 区切りの境目（区切りの極大性の、両どなりで切れている形） -/
+
+/-- となりあう区切り `r1`・`r2` の境目で切れている: `r1` の最後の要素 `a` と `r2` の最初の要素 `b` で `cut a b` が真。 -/
+def SliceBnd (cut : Value → Value → Bool) (r1 r2 : List Value) : Prop :=
+  ∃ a b, r1.getLast? = some a ∧ r2.head? = some b ∧ cut a b = true
+
+/-- 境目の状態の不変条件。 -/
+def SliceBndSt (cut : Value → Value → Bool) (st : SliceSt) : Prop :=
+  (st.1 = none → st.2 = []) ∧ (∀ w s, st.1 = some (w, s) → s.getLast? = some w ∧ s ≠ []) ∧
+    AdjAll (SliceBnd cut) (st.2 ++ (st.1.map Prod.snd).toList)
+
+theorem sliceStep_bnd (cut : Value → Value → Bool) {st : SliceSt} (h : SliceBndSt cut st) (x : Value) :
+    SliceBndSt cut (sliceStep cut st x) := by
+  obtain ⟨cur, acc⟩ := st
+  obtain ⟨h0, h1, h2⟩ := h
+  cases cur with
+  | none =>
+    have hacc : acc = [] := h0 rfl
+    subst hacc
+    refine ⟨by simp [sliceStep], ?_, by simp [sliceStep]⟩
+    intro w s hs; simp [sliceStep] at hs; obtain ⟨rfl, rfl⟩ := hs; simp
+  | some ws =>
+    obtain ⟨w, s⟩ := ws
+    obtain ⟨hlast, hne⟩ := h1 w s rfl
+    simp only [Option.map_some, Option.toList_some] at h2
+    by_cases hc : cut w x
+    · refine ⟨by simp [sliceStep, hc], ?_, ?_⟩
+      · intro w' s' hs; simp [sliceStep, hc] at hs; obtain ⟨rfl, rfl⟩ := hs; simp
+      · simp only [sliceStep, hc, ite_true, Option.map_some, Option.toList_some]
+        refine (adjAll_concat _ _ _).2 ⟨h2, ?_⟩
+        intro r hr
+        simp only [List.getLast?_append, List.getLast?_singleton, Option.some_or] at hr
+        cases hr
+        exact ⟨w, x, hlast, rfl, hc⟩
+    · refine ⟨by simp [sliceStep, hc], ?_, ?_⟩
+      · intro w' s' hs; simp [sliceStep, hc] at hs; obtain ⟨rfl, rfl⟩ := hs; simp
+      · simp only [sliceStep, hc, Bool.false_eq_true, ite_false, Option.map_some, Option.toList_some]
+        obtain ⟨hacc, hb⟩ := (adjAll_concat _ _ _).1 h2
+        refine (adjAll_concat _ _ _).2 ⟨hacc, ?_⟩
+        intro r hr
+        obtain ⟨a, b, ha, hbh, hab⟩ := hb r hr
+        refine ⟨a, b, ha, ?_, hab⟩
+        rw [List.head?_append, hbh]; rfl
+
+/-- **となりあう区切りの境目では、いつも `cut` が真**（`slice_when` では切る条件が成り立ち、`chunk_while` では Proc の値が偽）。 -/
+theorem sliceRuns_bnd (cut : Value → Value → Bool) (xs : List Value) : AdjAll (SliceBnd cut) (sliceRuns cut xs) := by
+  have key : ∀ (l : List Value) (st : SliceSt), SliceBndSt cut st → SliceBndSt cut (l.foldl (sliceStep cut) st) := by
+    intro l
+    induction l with
+    | nil => intro st h; exact h
+    | cons x l ih => intro st h; exact ih _ (sliceStep_bnd cut h x)
+  exact (key xs (none, []) ⟨fun _ => rfl, by simp, by simp⟩).2.2
+
+theorem adjAll_mid {α : Type} {P : α → α → Prop} {a b : α} : ∀ (L1 L2 : List α), AdjAll P (L1 ++ a :: b :: L2) → P a b
+  | [], _, h => h.1
+  | [_], _, h => adjAll_mid [] _ h.2
+  | _ :: c :: L1, L2, h => adjAll_mid (c :: L1) L2 h.2
+
+theorem getLast?_flatten_snoc {A : List (List Value)} {p : List Value} (hp : p ≠ []) :
+    (A ++ [p]).flatten.getLast? = p.getLast? := by
+  rw [List.flatten_append, List.flatten_singleton, List.getLast?_append]
+  cases h : p.getLast? with
+  | none => simp [List.getLast?_eq_none_iff] at h; exact absurd h hp
+  | some v => simp
+
+theorem head?_flatten_cons {B : List (List Value)} {q : List Value} (hq : q ≠ []) :
+    (q :: B).flatten.head? = q.head? := by
+  rw [List.flatten_cons, List.head?_append]
+  cases h : q.head? with
+  | none => simp [List.head?_eq_none_iff] at h; exact absurd h hq
+  | some v => simp
+
+/-- **区切りの極大性（両どなりの形）**: どの区切り `r` も、元の列を `l ++ r ++ m` と分けたとき、左どなり（`l` の最後）と `r` の最初、
+`r` の最後と右どなり（`m` の最初）で `cut` が真。つまり、区切りはそれ以上どちらにも伸ばせない。 -/
+theorem sliceRuns_maximal (cut : Value → Value → Bool) (xs : List Value) :
+    ∀ r ∈ sliceRuns cut xs, ∃ l m, xs = l ++ r ++ m ∧
+      (∀ a b, l.getLast? = some a → r.head? = some b → cut a b = true) ∧
+      (∀ a b, r.getLast? = some a → m.head? = some b → cut a b = true) := by
+  intro r hr
+  obtain ⟨A, B, hAB⟩ := List.append_of_mem hr
+  have hflat := sliceRuns_flatten cut xs
+  have hadj := sliceRuns_bnd cut xs
+  have hne := sliceRuns_ne_nil cut xs
+  rw [hAB] at hflat hadj hne
+  refine ⟨A.flatten, B.flatten, by rw [← hflat]; simp, ?_, ?_⟩
+  · intro a b ha hb
+    rcases List.eq_nil_or_concat A with rfl | ⟨A', p, rfl⟩
+    · simp at ha
+    · have hp : p ≠ [] := hne p (by simp)
+      have hpr : SliceBnd cut p r := adjAll_mid A' B (by simpa using hadj)
+      obtain ⟨a', b', ha', hb', hc⟩ := hpr
+      simp only [List.concat_eq_append] at ha
+      rw [getLast?_flatten_snoc hp, ha'] at ha
+      rw [hb'] at hb
+      cases ha; cases hb; exact hc
+  · intro a b ha hb
+    cases B with
+    | nil => simp at hb
+    | cons q B' =>
+      have hq : q ≠ [] := hne q (by simp)
+      have hrq : SliceBnd cut r q := adjAll_mid A B' (by simpa using hadj)
+      obtain ⟨a', b', ha', hb', hc⟩ := hrq
+      rw [head?_flatten_cons hq, hb'] at hb
+      rw [ha'] at ha
+      cases ha; cases hb; exact hc
 
 /-! ## 区切りの長さの最大 -/
 

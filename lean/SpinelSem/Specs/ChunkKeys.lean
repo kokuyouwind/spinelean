@@ -36,7 +36,7 @@ set_option linter.unusedSimpArgs false
 ### 段階70: キーに nil・Symbol・`:_alone` を返す `chunk` の Enumerator の `map`
 
 `ChunkMap.lean`（段階63）の `even_chunk_map` を、キーの Proc の本体 `e` とキーの関数 `κ` で一般にした `key_chunk_map` を作り、
-3つのメソッドに当てる。区切りは特別なキーを含むモデル `chunkRunsK`（`ChunkKeyLemmas.lean`）。
+3つのメソッドに当てる。区切りは特別なキーを含むモデル `chunkRunsK`（`ChunkModel.lean`）。
 -/
 
 /-- chunk_keys.rb のメソッド表。 -/
