@@ -46,7 +46,7 @@ theorem enumr_take_while_errStopsW {ms : Methods} {k a n : Nat} {cl m : String} 
     (∃ vs s', table ms (k + 5) (blockName "Enumerator#take_while") [.ref "Enumerator" a] { c with blk := some Y } st =
         (.ok (.ref "Array" h.length), s') ∧
       s'.env = st.env ∧ arrGet s'.heap h.length = some vs ∧ HeapUpd (fun j => h.length ≤ j) h s'.heap ∧ S vs s') :=
-  (enumr_take_while_endW hms rfl Y st J S hst hJe hJh hJq hSe hJ0 hY).2 cl m rv hpack
+  (enumr_take_while_endW hms rfl Y st J S hst hJe hJh hJq hSe hJ0 hY).2.1 cl m rv hpack
 
 /-! ## 予約された Symbol のキーで止まる `chunk` の Enumerator の `take_while` -/
 

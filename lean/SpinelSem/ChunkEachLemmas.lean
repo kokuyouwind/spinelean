@@ -239,6 +239,21 @@ theorem arr_chunk_y_stopsK {W : Nat → Prop} {ms : Methods} {k w b p : Nat} {c 
     (arr_chunk_p_stopsK (k := k) hms2 hbW ha hlen hfuel hkey hck)
     (fun Y st hst => arr_chunk_y_unfold hms1 (hst.arrGet hwW hw)) ⟨rfl, rfl, by simp [enumX]⟩
 
+/-- 組の配列の `%chunk_y` の一般の仕様（途中の要素で止まる形。段階86）: `arr_chunk_p_errStopsG` と同じことが `%chunk_y` でも成り立つ。止まる理由は `ChunkStop`（予約された Symbol のキーか、Proc の例外）。 -/
+theorem arr_chunk_y_errStopsG {W : Nat → Prop} {ms : Methods} {k w b p : Nat} {c : Ctx} {h : Heap} {ys ks : List Value} {cl msg : String} {rv : Value}
+    (hms1 : NoDef ms "Array#%chunk_y&") (hms2 : NoDef ms "Array#%chunk_p&") (hwW : ¬ W w) (hbW : ¬ W b)
+    (hw : arrGet h w = some [.ref "Array" b, .ref "Proc" p])
+    (ha : arrGet h b = some ys) (hj : ks.length < ys.length) (hfuel : ys.length < c.fuel)
+    (hkey : ∀ i (hi : i < ks.length) k' (c' : Ctx) (s : St), c'.mode = c.mode → HeapUpd W h s.heap →
+      table ms (k' + 1) procCallName [.ref "Proc" p, ys[i]'(by omega)] c' s = (.ok ks[i], s))
+    (hstop : ChunkStop W ms c.mode h p ys[ks.length] (.exc cl msg rv)) (hck : ∀ v ∈ ks, ChunkKey v) :
+    ChunkErrStopsW W (fun y s => table ms (k + 3) (blockName (methodKey "Array" chunkYName)) [.ref "Array" w]
+      { c with blk := some y } s) (fun _ => True) h (chunkAccK (ks.zip ys)).2.length
+      (runRF h.length (chunkAccK (ks.zip ys)).2) (.exc cl msg rv) :=
+  chunkErrStopsW_layer (ls := [enumX]) (table ms (k + 2)) c (fun E v hx _ => restore_x_set hx v)
+    (arr_chunk_p_errStopsG (k := k) hms2 hbW ha hj hfuel hkey hstop hck)
+    (fun Y st hst => arr_chunk_y_unfold hms1 (hst.arrGet hwW hw)) ⟨rfl, rfl, by simp [enumX]⟩
+
 /-- **組の配列の `%chunk_y` の一般の仕様（予約された Symbol のキーで止まる形）**: `arr_chunk_p_errStopsK` と同じことが `%chunk_y` でも
 成り立つ。それまでに閉じた区切りを順にブロックに渡したあと、`chunkReservedError` で止まる。ブロックは `break` で抜けてもよい。 -/
 theorem arr_chunk_y_errStopsK {W : Nat → Prop} {ms : Methods} {k w b p : Nat} {c : Ctx} {h : Heap} {ys ks : List Value} {r : String}
@@ -253,9 +268,7 @@ theorem arr_chunk_y_errStopsK {W : Nat → Prop} {ms : Methods} {k w b p : Nat} 
     ChunkErrStopsW W (fun y s => table ms (k + 3) (blockName (methodKey "Array" chunkYName)) [.ref "Array" w]
       { c with blk := some y } s) (fun _ => True) h (chunkAccK (ks.zip ys)).2.length
       (runRF h.length (chunkAccK (ks.zip ys)).2) chunkReservedError :=
-  chunkErrStopsW_layer (ls := [enumX]) (table ms (k + 2)) c (fun E v hx _ => restore_x_set hx v)
-    (arr_chunk_p_errStopsK (k := k) hms2 hbW ha hj hfuel hkey hkeyr hck hr)
-    (fun Y st hst => arr_chunk_y_unfold hms1 (hst.arrGet hwW hw)) ⟨rfl, rfl, by simp [enumX]⟩
+  arr_chunk_y_errStopsG hms1 hms2 hwW hbW hw ha hj hfuel hkey (.reserved hkeyr hr) hck
 
 /-- 段階70: `arr_chunk_y_yieldsF` の、キーに Symbol・nil・`:_separator`・`:_alone`（`ChunkKey`）を許す形。区切りは `chunkRunsK`。
 `arr_chunk_y_stopsK` の、ブロックが `break` しない場合。 -/
@@ -373,6 +386,24 @@ theorem enumr_chunk_pack_stopsK {W : Nat → Prop} {ms : Methods} {k a w b p : N
   enumr_fwd_pack_stops (.inl rfl) hms0 haW hf hrecv hmeth
     (arr_chunk_y_stopsK hms1 hms2 hwW hbW hw ha hlen hfuel hkey hck)
 
+/-- `chunk` の Enumerator の `%each_pack`（途中の要素で止まる形。段階86）: `arr_chunk_y_errStopsG` を受け渡しの段に通したもの。 -/
+theorem enumr_chunk_pack_errStopsG {W : Nat → Prop} {ms : Methods} {k a w b p : Nat} {fs : List (String × Value)} {c : Ctx}
+    {h : Heap} {ys ks : List Value} {cl msg : String} {rv : Value}
+    (hms0 : NoDef ms "Enumerator#%each_pack&") (hms1 : NoDef ms "Array#%chunk_y&") (hms2 : NoDef ms "Array#%chunk_p&")
+    (haW : ¬ W a) (hwW : ¬ W w) (hbW : ¬ W b)
+    (hf : fieldsGet h a = some fs) (hrecv : Env.lookup fs enumrRecv = .ref "Array" w)
+    (hmeth : Env.lookup fs enumrMeth = .sym "%chunk_y")
+    (hw : arrGet h w = some [.ref "Array" b, .ref "Proc" p])
+    (ha : arrGet h b = some ys) (hj : ks.length < ys.length) (hfuel : ys.length < c.fuel)
+    (hkey : ∀ i (hi : i < ks.length) k' (c' : Ctx) (s : St), c'.mode = c.mode → HeapUpd W h s.heap →
+      table ms (k' + 1) procCallName [.ref "Proc" p, ys[i]'(by omega)] c' s = (.ok ks[i], s))
+    (hstop : ChunkStop W ms c.mode h p ys[ks.length] (.exc cl msg rv)) (hck : ∀ v ∈ ks, ChunkKey v) :
+    ChunkErrStopsW W (fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a]
+      { c with blk := some y } s) (fun _ => True) h (chunkAccK (ks.zip ys)).2.length
+      (runRF h.length (chunkAccK (ks.zip ys)).2) (.exc cl msg rv) :=
+  enumr_fwd_pack_errStops (.inl rfl) hms0 haW hf hrecv hmeth
+    (arr_chunk_y_errStopsG hms1 hms2 hwW hbW hw ha hj hfuel hkey hstop hck)
+
 /-- **`chunk` の Enumerator の `%each_pack` の一般の仕様（予約された Symbol のキーで止まる形）**: `arr_chunk_p_errStopsK` と同じことが
 成り立つ。それまでに閉じた区切りを順にブロックに渡したあと、`chunkReservedError` で止まる。ブロックは `break` で抜けてもよい。 -/
 theorem enumr_chunk_pack_errStopsK {W : Nat → Prop} {ms : Methods} {k a w b p : Nat} {fs : List (String × Value)} {c : Ctx}
@@ -391,8 +422,7 @@ theorem enumr_chunk_pack_errStopsK {W : Nat → Prop} {ms : Methods} {k a w b p 
     ChunkErrStopsW W (fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a]
       { c with blk := some y } s) (fun _ => True) h (chunkAccK (ks.zip ys)).2.length
       (runRF h.length (chunkAccK (ks.zip ys)).2) chunkReservedError :=
-  enumr_fwd_pack_errStops (.inl rfl) hms0 haW hf hrecv hmeth
-    (arr_chunk_y_errStopsK hms1 hms2 hwW hbW hw ha hj hfuel hkey hkeyr hck hr)
+  enumr_chunk_pack_errStopsG hms0 hms1 hms2 haW hwW hbW hf hrecv hmeth hw ha hj hfuel hkey (.reserved hkeyr hr) hck
 
 /-- 段階70: `enumr_chunk_pack_yieldsF` の、キーに Symbol・nil・`:_separator`・`:_alone`（`ChunkKey`）を許す形。区切りは `chunkRunsK`。
 `enumr_chunk_pack_stopsK` の、ブロックが `break` しない場合。 -/
@@ -622,6 +652,30 @@ theorem enumr_chunk_packP {ms : Methods} {k a w b p : Nat} {fs : List (String ×
   rw [← chunkRunsK_zip_of_plain (ys := ys) hplain]
   exact enumr_chunk_packPK hms0 hms1 hms2 hf hrecv hmeth hw ha hlen hfuel hkey (fun v hv => (hplain v hv).norm.chunkKey)
 
+/-- `enumr_chunk_pack_errStopsG` の、結果の配列（番地 `h.length`）を書き換えてよい形（`map`・`take_while` などが使う形。段階86）。 -/
+theorem enumr_chunk_pack_errStopsGF {ms : Methods} {k a w b p : Nat} {fs : List (String × Value)} {c : Ctx} {h : Heap}
+    {ys ks : List Value} {cl msg : String} {rv : Value}
+    (hms0 : NoDef ms "Enumerator#%each_pack&") (hms1 : NoDef ms "Array#%chunk_y&") (hms2 : NoDef ms "Array#%chunk_p&")
+    (hf : fieldsGet h a = some fs) (hrecv : Env.lookup fs enumrRecv = .ref "Array" w)
+    (hmeth : Env.lookup fs enumrMeth = .sym "%chunk_y")
+    (hw : arrGet h w = some [.ref "Array" b, .ref "Proc" p])
+    (ha : arrGet h b = some ys) (hj : ks.length < ys.length) (hfuel : ys.length < c.fuel)
+    (hkey : ∀ i (hi : i < ks.length) k' (c' : Ctx) (s : St), c'.mode = c.mode → HeapUpd (fun j => h.length ≤ j) h s.heap →
+      table ms (k' + 1) procCallName [.ref "Proc" p, ys[i]'(by omega)] c' s = (.ok ks[i], s))
+    (hstop : ChunkStop (fun j => h.length ≤ j) ms c.mode h p ys[ks.length] (.exc cl msg rv)) (hck : ∀ v ∈ ks, ChunkKey v) :
+    ChunkErrStopsW (· = h.length) (fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a]
+      { c with blk := some y } s) (fun _ => True) (h ++ [.arr []]) (chunkAccK (ks.zip ys)).2.length
+      (runRF (h.length + 1) (chunkAccK (ks.zip ys)).2) (.exc cl msg rv) := by
+  have hal : a < h.length := fieldsGet_lt hf
+  have hwl : w < h.length := arrGet_lt hw
+  have hbl : b < h.length := arrGet_lt ha
+  have := enumr_chunk_pack_errStopsG (W := (· = h.length)) (k := k) (c := c)
+    hms0 hms1 hms2 (by omega) (by omega) (by omega) (fieldsGet_append_list hf [HeapObj.arr []]) hrecv hmeth
+    (arrGet_append_list hw _) (arrGet_append_list ha _) hj hfuel
+    (fun i hi k' c' s hm hu => hkey i hi k' c' s hm (heapUpd_alloc_mono hu))
+    (hstop.of_upd fun _ hu => heapUpd_alloc_mono hu) hck
+  simpa using this
+
 /-- `enumr_chunk_pack_errStopsK` の、結果の配列（番地 `h.length`）を書き換えてよい形（`take_while` が使う形）。 -/
 theorem enumr_chunk_pack_errStopsKF {ms : Methods} {k a w b p : Nat} {fs : List (String × Value)} {c : Ctx} {h : Heap}
     {ys ks : List Value} {r : String}
@@ -637,16 +691,24 @@ theorem enumr_chunk_pack_errStopsKF {ms : Methods} {k a w b p : Nat} {fs : List 
     (hck : ∀ v ∈ ks, ChunkKey v) (hr : ReservedSym r) :
     ChunkErrStopsW (· = h.length) (fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a]
       { c with blk := some y } s) (fun _ => True) (h ++ [.arr []]) (chunkAccK (ks.zip ys)).2.length
-      (runRF (h.length + 1) (chunkAccK (ks.zip ys)).2) chunkReservedError := by
-  have hal : a < h.length := fieldsGet_lt hf
-  have hwl : w < h.length := arrGet_lt hw
-  have hbl : b < h.length := arrGet_lt ha
-  have := enumr_chunk_pack_errStopsK (W := (· = h.length)) (k := k) (c := c)
-    hms0 hms1 hms2 (by omega) (by omega) (by omega) (fieldsGet_append_list hf [HeapObj.arr []]) hrecv hmeth
-    (arrGet_append_list hw _) (arrGet_append_list ha _) hj hfuel
-    (fun i hi k' c' s hm hu => hkey i hi k' c' s hm (heapUpd_alloc_mono hu))
-    (fun k' c' s hm hu => hkeyr k' c' s hm (heapUpd_alloc_mono hu)) hck hr
-  simpa using this
+      (runRF (h.length + 1) (chunkAccK (ks.zip ys)).2) chunkReservedError :=
+  enumr_chunk_pack_errStopsGF hms0 hms1 hms2 hf hrecv hmeth hw ha hj hfuel hkey (.reserved hkeyr hr) hck
+
+/-- `enumr_chunk_pack_errStopsGF` の、ブロックが `break` しない形（`ChunkErrW`。`map`・`to_a`・`select` などの本体が使う形。段階86）。 -/
+theorem enumr_chunk_pack_errGF {ms : Methods} {k a w b p : Nat} {fs : List (String × Value)} {c : Ctx} {h : Heap}
+    {ys ks : List Value} {cl msg : String} {rv : Value}
+    (hms0 : NoDef ms "Enumerator#%each_pack&") (hms1 : NoDef ms "Array#%chunk_y&") (hms2 : NoDef ms "Array#%chunk_p&")
+    (hf : fieldsGet h a = some fs) (hrecv : Env.lookup fs enumrRecv = .ref "Array" w)
+    (hmeth : Env.lookup fs enumrMeth = .sym "%chunk_y")
+    (hw : arrGet h w = some [.ref "Array" b, .ref "Proc" p])
+    (ha : arrGet h b = some ys) (hj : ks.length < ys.length) (hfuel : ys.length < c.fuel)
+    (hkey : ∀ i (hi : i < ks.length) k' (c' : Ctx) (s : St), c'.mode = c.mode → HeapUpd (fun j => h.length ≤ j) h s.heap →
+      table ms (k' + 1) procCallName [.ref "Proc" p, ys[i]'(by omega)] c' s = (.ok ks[i], s))
+    (hstop : ChunkStop (fun j => h.length ≤ j) ms c.mode h p ys[ks.length] (.exc cl msg rv)) (hck : ∀ v ∈ ks, ChunkKey v) :
+    ChunkErrW (· = h.length) (fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a]
+      { c with blk := some y } s) (fun _ => True) (h ++ [.arr []]) (chunkAccK (ks.zip ys)).2.length
+      (runRF (h.length + 1) (chunkAccK (ks.zip ys)).2) (.exc cl msg rv) :=
+  chunkErrW_of_errStopsW (enumr_chunk_pack_errStopsGF hms0 hms1 hms2 hf hrecv hmeth hw ha hj hfuel hkey hstop hck)
 
 /-- `chunk` の Enumerator の `%each_pack` が、結果の配列（番地 `h.length`）を書き換えてよい形で、新しい番地に作った閉じた区切りを
 渡したあと予約された Symbol のキーで止まる（`to_a`・`select`・`filter_map` が使う形）。
@@ -666,7 +728,7 @@ theorem enumr_chunk_pack_errKF {ms : Methods} {k a w b p : Nat} {fs : List (Stri
     ChunkErrW (· = h.length) (fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a]
       { c with blk := some y } s) (fun _ => True) (h ++ [.arr []]) (chunkAccK (ks.zip ys)).2.length
       (runRF (h.length + 1) (chunkAccK (ks.zip ys)).2) chunkReservedError :=
-  chunkErrW_of_errStopsW (enumr_chunk_pack_errStopsKF hms0 hms1 hms2 hf hrecv hmeth hw ha hj hfuel hkey hkeyr hck hr)
+  enumr_chunk_pack_errGF hms0 hms1 hms2 hf hrecv hmeth hw ha hj hfuel hkey (.reserved hkeyr hr) hck
 
 /-! ## Enumerator の `each` -/
 
@@ -689,6 +751,24 @@ theorem enumr_chunk_each_stopsK {W : Nat → Prop} {ms : Methods} {k a w b p : N
   enumr_fwd_each_stops (.inl rfl) hms0 haW hf hrecv hmeth
     (arr_chunk_y_stopsK hms1 hms2 hwW hbW hw ha hlen hfuel hkey hck)
 
+/-- `chunk` の Enumerator の `each`（途中の要素で止まる形。段階86）: `arr_chunk_y_errStopsG` を受け渡しの段に通したもの。 -/
+theorem enumr_chunk_each_errStopsG {W : Nat → Prop} {ms : Methods} {k a w b p : Nat} {fs : List (String × Value)} {c : Ctx}
+    {h : Heap} {ys ks : List Value} {cl msg : String} {rv : Value}
+    (hms0 : NoDef ms "Enumerator#each&") (hms1 : NoDef ms "Array#%chunk_y&") (hms2 : NoDef ms "Array#%chunk_p&")
+    (haW : ¬ W a) (hwW : ¬ W w) (hbW : ¬ W b)
+    (hf : fieldsGet h a = some fs) (hrecv : Env.lookup fs enumrRecv = .ref "Array" w)
+    (hmeth : Env.lookup fs enumrMeth = .sym "%chunk_y")
+    (hw : arrGet h w = some [.ref "Array" b, .ref "Proc" p])
+    (ha : arrGet h b = some ys) (hj : ks.length < ys.length) (hfuel : ys.length < c.fuel)
+    (hkey : ∀ i (hi : i < ks.length) k' (c' : Ctx) (s : St), c'.mode = c.mode → HeapUpd W h s.heap →
+      table ms (k' + 1) procCallName [.ref "Proc" p, ys[i]'(by omega)] c' s = (.ok ks[i], s))
+    (hstop : ChunkStop W ms c.mode h p ys[ks.length] (.exc cl msg rv)) (hck : ∀ v ∈ ks, ChunkKey v) :
+    ChunkErrStopsW W (fun y s => table ms (k + 4) (blockName "Enumerator#each") [.ref "Enumerator" a]
+      { c with blk := some y } s) (fun _ => True) h (chunkAccK (ks.zip ys)).2.length
+      (runRF h.length (chunkAccK (ks.zip ys)).2) (.exc cl msg rv) :=
+  enumr_fwd_each_errStops (.inl rfl) hms0 haW hf hrecv hmeth
+    (arr_chunk_y_errStopsG hms1 hms2 hwW hbW hw ha hj hfuel hkey hstop hck)
+
 /-- **`chunk` の Enumerator の `each` の一般の仕様（予約された Symbol のキーで止まる形）**: `enumr_chunk_pack_errStopsK` の `each` 版。 -/
 theorem enumr_chunk_each_errStopsK {W : Nat → Prop} {ms : Methods} {k a w b p : Nat} {fs : List (String × Value)} {c : Ctx}
     {h : Heap} {ys ks : List Value} {r : String}
@@ -706,8 +786,7 @@ theorem enumr_chunk_each_errStopsK {W : Nat → Prop} {ms : Methods} {k a w b p 
     ChunkErrStopsW W (fun y s => table ms (k + 4) (blockName "Enumerator#each") [.ref "Enumerator" a]
       { c with blk := some y } s) (fun _ => True) h (chunkAccK (ks.zip ys)).2.length
       (runRF h.length (chunkAccK (ks.zip ys)).2) chunkReservedError :=
-  enumr_fwd_each_errStops (.inl rfl) hms0 haW hf hrecv hmeth
-    (arr_chunk_y_errStopsK hms1 hms2 hwW hbW hw ha hj hfuel hkey hkeyr hck hr)
+  enumr_chunk_each_errStopsG hms0 hms1 hms2 haW hwW hbW hf hrecv hmeth hw ha hj hfuel hkey (.reserved hkeyr hr) hck
 
 /-- 段階70: `enumr_chunk_each_yields` の、キーに Symbol・nil・`:_separator`・`:_alone`（`ChunkKey`）を許す形。区切りは `chunkRunsK`。
 `enumr_chunk_each_stopsK` の、ブロックが `break` せず、ヒープの末尾に足すだけの場合。 -/

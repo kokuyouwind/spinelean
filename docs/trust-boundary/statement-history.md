@@ -363,3 +363,10 @@ RuntimeError の一般の仕様（`ChunkReservedLemmas.lean`）を証明した�
 `WF` を通して対象の関数が減る（弱める方向）。`DenoteCorrect`・`RunDenoteCorrect` は両側に同じ検査を足したので変わらない。
 凍結していない補題 `denoteTop_defn`・`denoteTop_defs` に名前の前提を、`callsProgram_correct`・`callProgram_correct`・`callsProgramE_correct` に
 既定の証明 `by decide +kernel` つきの前提を足した。あわせて `invokeO` のメソッド表で見つけたときの枝を `invokeDefO` の呼び出しにした（意味は同じ）。
+
+段階86（2026-12-05、`docs/decisions/2026-12-05-endless-take-chunk-raise.md`）で、凍結していない補題をいくつか一般化した。意味論・`harness/ast.rb`・
+凍結した主張は変えていない。`enumr_take_while_endW` は結論に3つ目の終わり方（`PackUntilW` の形）を足した（既存の2つの結論は同じ。
+強める変更）。`enumr_first_untilW`・`enumr_aseq_inf_first` は `take` も含む `enumr_take_untilW`・`enumr_aseq_inf_take` の系に、
+段階73・74 の `arr_chunk_p_errStopsK`・`arr_chunk_y_errStopsK`・`enumr_chunk_pack_errStopsK(F)`・`enumr_chunk_each_errStopsK`・
+`enumr_chunk_pack_errKF`・`enumr_chunk_map_errK` は、例外を `ChunkStop` で一般にした `*G` 版の系にした。どれも名前と主張は変えていない
+（`scripts/statement-diff.sh` で照合）。

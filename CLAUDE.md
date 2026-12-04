@@ -121,6 +121,7 @@
 │   ├── SpinelSem/AseqSumLemmas.lean     # 段階83: Enumerator の sum の一般の仕様（enumr_sum_yieldsW）と ArithmeticSequence の sum（stepInts・和の公式 stepInts_sum_two）・引数1つのブロックの map（enumr_aseq_map_blk1）
 │   ├── SpinelSem/EndlessStepLemmas.lean # 段階84: 終わりのない step（break で止まる inf_step_breaks）とキーワード引数の step（%step_kw は位置の引数の step と同じ）・ブロックつきの step の不変条件 step_inv
 │   ├── SpinelSem/EndlessAseqLemmas.lean # 段階85: 終わりのない ArithmeticSequence の first(n)・next・peek（自分では終わらない %each_pack の約束ごと PackUntilW・PackSeqU を前提にした一般の仕様 enumr_first_untilW・enum_next_u の当てはめ）
+│   ├── SpinelSem/EndlessTakeLemmas.lean # 段階86: Enumerator の find の一般の仕様 enumr_find_endW（PackStopsW と PackUntilW の2つの形）と、終わりのない ArithmeticSequence の find・take_while（take は EndlessAseqLemmas の enumr_take_untilW。chunk のブロックの例外は ChunkPLemmas の ChunkStop）
 │   ├── SpinelSem/WhileBreakLemmas.lean  # 実証「to_s と to_i の往復」: break で抜ける while の不変条件の補題
 │   ├── SpinelSem/BlockRunLemmas.lean    # 実証「Integer#times の裏づけ」: ブロックの本体がよく振る舞うこと（BlockRunOk）とその範囲（tame）
 │   ├── SpinelSem/SpecSupport.lean   # 段階22: bin/balas が作る全体の出力の定理の補題（program_output_of_run。段階28・30 で文ごとの仕様 TopStep・TopCall・TopCallBlock、段階31 で入れ子の呼び出しの TopArgs・topStep_of_*）

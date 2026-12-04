@@ -118,40 +118,62 @@ theorem builtinEnumTarget_enumrFirst :
       some (enumMethod "Enumerator" "first" [cmpA] [enumOptU] enumrFirstBody, false) := by
   with_unfolding_all rfl
 
-/-- **Enumerator の `first(n)` の一般の仕様**（`n ≥ 1`、ブロックなし）: 番地 `a` の Enumerator の `%each_pack` が、結果の配列
-（番地 `h.length`）を書き換えてよい形で値 `f 0, f 1, ...` を順に渡し、`n - 1` 番目までに `break` で止まるなら（`PackUntilW`）、
-`first(n)` は `n` 個目を受け取ったところで止めて、新しい配列 `[f 0, ..., f (n - 1)]` を返す。出力とローカル変数は変えず、
-ヒープは末尾に足して、`%each_pack` が書き換えてよい番地だけを書き換える。終わりのない列（`PackUntilW`）にも、長さが `n` より
-大きい終わりのある列（`packUntilW_of_packStopsW`）にも使える。 -/
-theorem enumr_first_untilW {ms : Methods} {k a n : Nat} {fs : List (String × Value)} {m : String} {c : Ctx} {h : Heap}
-    {f : Nat → Value}
-    (hms : NoDef ms "Enumerator#first") (hf : fieldsGet h a = some fs) (hmeth : Env.lookup fs enumrMeth = .sym m)
+theorem builtinEnumTarget_enumrTake :
+    builtinEnumTarget? "Enumerator#take" =
+      some (enumMethod "Enumerator" "take" [cmpA] [] ((enumTakeE (.var cmpA)).eachTo "%each_pack"), false) := by
+  with_unfolding_all rfl
+
+/-- **Enumerator の `first(n)`・`take(n)` の一般の仕様**（`n ≥ 1`、段階86 で `take` を足した）: 番地 `a` の Enumerator の
+`%each_pack` が、結果の配列（番地 `h.length`）を書き換えてよい形で値 `f 0, f 1, ...` を順に渡し、`n - 1` 番目までに `break` で
+止まるなら（`PackUntilW`）、`first(n)`・`take(n)`（`g`）は `n` 個目を受け取ったところで止めて、新しい配列 `[f 0, ..., f (n - 1)]` を
+返す。出力とローカル変数は変えず、ヒープは末尾に足して、`%each_pack` が書き換えてよい番地だけを書き換える。どちらも
+Enumerable の `enum_take` の手順（`enumTakeE`）で、`first` は ArithmeticSequence の引数なしの形を先に分けるだけなので、
+証明を共有する。 -/
+theorem enumr_take_untilW {ms : Methods} {k a n : Nat} {fs : List (String × Value)} {m g : String} {c : Ctx} {h : Heap}
+    {f : Nat → Value} (hg : g = "Enumerator#first" ∨ g = "Enumerator#take")
+    (hms : NoDef ms g) (hf : fieldsGet h a = some fs) (hmeth : Env.lookup fs enumrMeth = .sym m)
     (hn : 0 < n)
     (hpack : PackUntilW (· = h.length) (fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack")
       [.ref "Enumerator" a] { c with blk := some y } s) (h ++ [.arr []]) (n - 1) (fun i _ v => v = f i))
     (st : St) (hst : st.heap = h) :
-    ∃ s', table ms (k + 5) "Enumerator#first" [.ref "Enumerator" a, .int n] c st = (.ok (.ref "Array" h.length), s') ∧
+    ∃ s', table ms (k + 5) g [.ref "Enumerator" a, .int n] c st = (.ok (.ref "Array" h.length), s') ∧
       s'.env = st.env ∧ s'.out = st.out ∧ arrGet s'.heap h.length = some ((List.range n).map f) ∧
       HeapUpd (fun j => h.length ≤ j) h s'.heap := by
-  obtain ⟨h1, h2, h3⟩ := hms
-  rw [table_succ]
-  simp [invokeO, h1, h2, h3, show ¬ "Enumerator#first" = procCallName from by decide, builtinEnumTarget_enumrFirst]
-  simp only [invokeBuiltinO, invokeDefO, enumMethod]
-  have hpr : enumrFirstBody.hasProcRet = false := by decide
-  simp only [hpr, withHomeO_false]
-  subst hst
-  have hf' : fieldsGet st.heap a = some fs := hf
-  have hm' : List.lookup enumrMeth fs = some (.sym m) := by
-    unfold Env.lookup at hmeth; split at hmeth <;> simp_all
-  simp [enumMethod, binop, binopO, hm', enumrFirstBody, enumFirstM, enumTakeE, enumFoldE, enumEachE, enumPushE, Expr.eachTo, aseqP, denote, rubym,
-    ivar, ivarO, curRef, ctorKey, selfKey, hf', List.lookup, enumU, cmpA, enumR, var, Env.lookup, isAM, isAVH,
-    catchRetO, selfVal, evalSelf, liftE, denoteArgs_nil, Env.set, arrLit, allocO, bindO]
-  have r1 : ("Integer" ∈ reservedClassNames) = True := by simp; decide
   have hlt : ¬ ((n : Int) < 0) := by omega
   have hne : ¬ ((n : Int) = 0) := by omega
-  by_cases hma : m = aseqName <;> simp [hma, Value.truthy, r1, isAV]
-  all_goals simp [List.lookup, Value.className, classAncestors, objectTail, evalBinOp_lt, evalBinOp_eq, hlt,
-    show n ≠ 0 by omega]
+  subst hst
+  have hf' : fieldsGet st.heap a = some fs := hf
+  rcases hg with rfl | rfl
+  case' inr =>
+    obtain ⟨h1, h2, h3⟩ := hms
+    rw [table_succ]
+    simp [invokeO, h1, h2, h3, show ¬ "Enumerator#take" = procCallName from by decide, builtinEnumTarget_enumrTake]
+    simp only [invokeBuiltinO, invokeDefO, enumMethod]
+    have hpr : ((enumTakeE (.var cmpA)).eachTo "%each_pack").hasProcRet = false := by decide
+    simp only [hpr, withHomeO_false]
+    simp [binop, binopO, enumTakeE, enumFoldE, enumEachE, enumPushE, Expr.eachTo, denote, rubym,
+      selfKey, List.lookup, cmpA, enumR, var, Env.lookup, isAM, isAVH,
+      catchRetO, selfVal, evalSelf, liftE, denoteArgs_nil, Env.set, arrLit, allocO, bindO]
+    have r1 : ("Integer" ∈ reservedClassNames) = True := by simp; decide
+    simp [Value.truthy, r1]
+    simp [hlt,
+      show n ≠ 0 by omega]
+  case' inl =>
+    obtain ⟨h1, h2, h3⟩ := hms
+    rw [table_succ]
+    simp [invokeO, h1, h2, h3, show ¬ "Enumerator#first" = procCallName from by decide, builtinEnumTarget_enumrFirst]
+    simp only [invokeBuiltinO, invokeDefO, enumMethod]
+    have hpr : enumrFirstBody.hasProcRet = false := by decide
+    simp only [hpr, withHomeO_false]
+    have hm' : List.lookup enumrMeth fs = some (.sym m) := by
+      unfold Env.lookup at hmeth; split at hmeth <;> simp_all
+    simp [enumMethod, binop, binopO, hm', enumrFirstBody, enumFirstM, enumTakeE, enumFoldE, enumEachE, enumPushE, Expr.eachTo, aseqP, denote, rubym,
+      ivar, ivarO, curRef, ctorKey, selfKey, hf', List.lookup, enumU, cmpA, enumR, var, Env.lookup, isAM, isAVH,
+      catchRetO, selfVal, evalSelf, liftE, denoteArgs_nil, Env.set, arrLit, allocO, bindO]
+    have r1 : ("Integer" ∈ reservedClassNames) = True := by simp; decide
+    by_cases hma : m = aseqName <;> simp [hma, Value.truthy, r1, isAV]
+    all_goals simp [List.lookup, Value.className, classAncestors, objectTail, evalBinOp_lt, evalBinOp_eq, hlt,
+      show n ≠ 0 by omega]
   all_goals
     rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
     simp only [blockM, methodKey]
@@ -220,6 +242,23 @@ theorem enumr_first_untilW {ms : Methods} {k a n : Nat} {fs : List (String × Va
     refine ⟨_, rfl, rfl, hso, hva, ?_⟩
     exact HeapUpd.mono (fun j (hj : j = st.heap.length) => Nat.le_of_eq hj.symm) ((HeapUpd.append _ _ _).trans hu)
 
+/-- **Enumerator の `first(n)` の一般の仕様**（`n ≥ 1`、ブロックなし）: 番地 `a` の Enumerator の `%each_pack` が、結果の配列
+（番地 `h.length`）を書き換えてよい形で値 `f 0, f 1, ...` を順に渡し、`n - 1` 番目までに `break` で止まるなら（`PackUntilW`）、
+`first(n)` は `n` 個目を受け取ったところで止めて、新しい配列 `[f 0, ..., f (n - 1)]` を返す。出力とローカル変数は変えず、
+ヒープは末尾に足して、`%each_pack` が書き換えてよい番地だけを書き換える。終わりのない列（`PackUntilW`）にも、長さが `n` より
+大きい終わりのある列（`packUntilW_of_packStopsW`）にも使える。`enumr_take_untilW` の `first` の場合。 -/
+theorem enumr_first_untilW {ms : Methods} {k a n : Nat} {fs : List (String × Value)} {m : String} {c : Ctx} {h : Heap}
+    {f : Nat → Value}
+    (hms : NoDef ms "Enumerator#first") (hf : fieldsGet h a = some fs) (hmeth : Env.lookup fs enumrMeth = .sym m)
+    (hn : 0 < n)
+    (hpack : PackUntilW (· = h.length) (fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack")
+      [.ref "Enumerator" a] { c with blk := some y } s) (h ++ [.arr []]) (n - 1) (fun i _ v => v = f i))
+    (st : St) (hst : st.heap = h) :
+    ∃ s', table ms (k + 5) "Enumerator#first" [.ref "Enumerator" a, .int n] c st = (.ok (.ref "Array" h.length), s') ∧
+      s'.env = st.env ∧ s'.out = st.out ∧ arrGet s'.heap h.length = some ((List.range n).map f) ∧
+      HeapUpd (fun j => h.length ≤ j) h s'.heap :=
+  enumr_take_untilW (.inl rfl) hms hf hmeth hn hpack st hst
+
 /-! ## 終わりのない ArithmeticSequence を作る -/
 
 /-- `a.step(nil, s)`（ブロックなし。Integer の `a`・`s`、`s ≠ 0`）は、ヒープの末尾に内部の配列 `[a, a, nil, s, false]` と、
@@ -256,9 +295,34 @@ theorem int_step_inf_aseq {ms : Methods} {k : Nat} {a s : Int} {c : Ctx} {st : S
 
 /-! ## 終わりのない ArithmeticSequence の `first(n)` -/
 
+/-- **終わりのない ArithmeticSequence の `first(n)`・`take(n)`**（`n ≥ 1`、段階86 で `take` を足した）: 番地 `a` の Enumerator が内部の配列 `[a', a', nil, s, false]` の
+`%aseq_y` を覚えていれば、`first(n)`・`take(n)`（`g`）は新しい配列 `[a', a' + s, ..., a' + (n - 1) * s]` を返す。値が Fixnum の範囲に収まり
+（`n - 1` 番目まで）、`n` が燃料より小さいこと。 -/
+theorem enumr_aseq_inf_take {ms : Methods} {k a w n : Nat} {fs : List (String × Value)} {a' s : Int} {g : String} {c : Ctx}
+    {st : St} (hg : g = "Enumerator#first" ∨ g = "Enumerator#take")
+    (hms : EnumrFree ms) (hms1 : NoDef ms "Array#%aseq_y&") (hms2 : NoDef ms g)
+    (hf : fieldsGet st.heap a = some fs) (hrecv : Env.lookup fs enumrRecv = .ref "Array" w)
+    (hmeth : Env.lookup fs enumrMeth = .sym aseqName)
+    (hw : arrGet st.heap w = some [.int a', .int a', .nil, .int s, .bool false]) (hs : s ≠ 0)
+    (hfa : fixnumOk a' = true) (hfs : fixnumOk s = true) (hfix : ∀ i < n, fixnumOk (a' + i * s) = true)
+    (hn : 0 < n) (hfuel : n ≤ c.fuel) :
+    ∃ s', table ms (k + 5) g [.ref "Enumerator" a, .int n] c st =
+        (.ok (.ref "Array" st.heap.length), s') ∧
+      s'.env = st.env ∧ s'.out = st.out ∧
+      arrGet s'.heap st.heap.length = some ((List.range n).map (fun i => .int (a' + i * s))) ∧
+      HeapUpd (fun j => st.heap.length ≤ j) st.heap s'.heap := by
+  have hal := fieldsGet_lt hf
+  have hwl := arrGet_lt hw
+  have hpack := enumr_aseq_inf_untilW (W := (· = st.heap.length)) (k := k) (N := n - 1)
+    (c := c) (hms "Enumerator#%each_pack&" (by decide)) hms1 (Nat.ne_of_lt hal) (Nat.ne_of_lt hwl) (fieldsGet_append_list hf [.arr []]) hrecv hmeth
+    (arrGet_append_list hw [.arr []]) hs hfa hfs (fun i hi => hfix i (by omega)) (by omega)
+  exact enumr_take_untilW (f := fun i => .int (a' + i * s)) hg hms2 hf hmeth hn
+    (fun y st0 J Q h0 hJe hJh hJ0 hy => hpack y st0 J Q h0 hJe hJh hJ0 (fun i hi s0 v hJ hu hR => hy i hi s0 v hJ hu hR))
+    st rfl
+
 /-- **終わりのない ArithmeticSequence の `first(n)`**（`n ≥ 1`）: 番地 `a` の Enumerator が内部の配列 `[a', a', nil, s, false]` の
 `%aseq_y` を覚えていれば、`first(n)` は新しい配列 `[a', a' + s, ..., a' + (n - 1) * s]` を返す。値が Fixnum の範囲に収まり
-（`n - 1` 番目まで）、`n` が燃料より小さいこと。 -/
+（`n - 1` 番目まで）、`n` が燃料より小さいこと。`enumr_aseq_inf_take` の `first` の場合。 -/
 theorem enumr_aseq_inf_first {ms : Methods} {k a w n : Nat} {fs : List (String × Value)} {a' s : Int} {c : Ctx} {st : St}
     (hms : EnumrFree ms) (hms1 : NoDef ms "Array#%aseq_y&") (hms2 : NoDef ms "Enumerator#first")
     (hf : fieldsGet st.heap a = some fs) (hrecv : Env.lookup fs enumrRecv = .ref "Array" w)
@@ -270,15 +334,8 @@ theorem enumr_aseq_inf_first {ms : Methods} {k a w n : Nat} {fs : List (String �
         (.ok (.ref "Array" st.heap.length), s') ∧
       s'.env = st.env ∧ s'.out = st.out ∧
       arrGet s'.heap st.heap.length = some ((List.range n).map (fun i => .int (a' + i * s))) ∧
-      HeapUpd (fun j => st.heap.length ≤ j) st.heap s'.heap := by
-  have hal := fieldsGet_lt hf
-  have hwl := arrGet_lt hw
-  have hpack := enumr_aseq_inf_untilW (W := (· = st.heap.length)) (k := k) (N := n - 1)
-    (c := c) (hms "Enumerator#%each_pack&" (by decide)) hms1 (Nat.ne_of_lt hal) (Nat.ne_of_lt hwl) (fieldsGet_append_list hf [.arr []]) hrecv hmeth
-    (arrGet_append_list hw [.arr []]) hs hfa hfs (fun i hi => hfix i (by omega)) (by omega)
-  exact enumr_first_untilW (f := fun i => .int (a' + i * s)) hms2 hf hmeth hn
-    (fun y st0 J Q h0 hJe hJh hJ0 hy => hpack y st0 J Q h0 hJe hJh hJ0 (fun i hi s0 v hJ hu hR => hy i hi s0 v hJ hu hR))
-    st rfl
+      HeapUpd (fun j => st.heap.length ≤ j) st.heap s'.heap :=
+  enumr_aseq_inf_take (.inl rfl) hms hms1 hms2 hf hrecv hmeth hw hs hfa hfs hfix hn hfuel
 
 /-! ## 終わりのない ArithmeticSequence の `next`・`peek` -/
 
