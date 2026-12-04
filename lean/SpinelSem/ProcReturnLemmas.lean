@@ -24,7 +24,7 @@ theorem table_call_home {ms : Methods} {k : Nat} {f : String} {m : MethodDef} {v
       | (.ok v, st2) => (.ok v, { st2 with env := st.env, frames := st.frames })
       | (.error e, st2) => (.error e, excFix (fun s => { s with env := st.env, frames := st.frames }) e st2) := by
   rw [table_succ]
-  simp only [invokeO, hf, hl, hp, ite_true, withHomeO]
+  simp only [invokeO, invokeDefO, hf, hl, hp, ite_true, withHomeO]
   rfl
 
 /-- 印を置くメソッドの本体が値 `v` で終わるなら、呼び出しも `v` を返し、ローカル変数は元に戻る。 -/
@@ -79,7 +79,7 @@ theorem table_proc_call_ret {ms : Methods} {k : Nat} {p : Nat} {ps : List String
     unfold procRetErr at h; split at h <;> cases h
   have hnb : ∀ w, procRetErr env p v ≠ .brk w := fun w h => by
     unfold procRetErr at h; split at h <;> cases h
-  simp only [invokeO, hf, hbt, hpt, ite_true, invokeProcO, hh, hp]
+  simp only [invokeO, invokeDefO, hf, hbt, hpt, ite_true, invokeProcO, hh, hp]
   simp only [Bool.false_and, Bool.and_false, Bool.false_eq_true, ite_false, and_false, withHomeO_false, hb, retToO_ret]
   have hnx : ∀ c m r, procRetErr env p v ≠ .exc c m r := fun c m r h => by
     unfold procRetErr at h; split at h <;> cases h

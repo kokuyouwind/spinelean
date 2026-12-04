@@ -67,7 +67,7 @@ theorem enum_all_call {ms : Methods} {k : Nat} {C : String} {fs : List (String �
     table ms (k + 2) (blockName (methodKey C "all?")) [.obj C fs] c st =
       (.ok (.bool (xs.all (fun x => (q x).truthy))), st) := by
   rw [table_succ]
-  simp only [invokeO, hn, ht, invokeBlockO, hf]
+  simp only [invokeO, invokeDefO, hn, ht, invokeBlockO, hf]
   simp [enumAllM, enumPredM, enumCondE, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
     defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU, enumNeedBlockE]
   generalize hB : Expr.seq _ _ = B
@@ -147,7 +147,7 @@ theorem enum_none_call {ms : Methods} {k : Nat} {C : String} {fs : List (String 
     table ms (k + 2) (blockName (methodKey C "none?")) [.obj C fs] c st =
       (.ok (.bool (!xs.any (fun x => (q x).truthy))), st) := by
   rw [table_succ]
-  simp only [invokeO, hn, ht, invokeBlockO, hf]
+  simp only [invokeO, invokeDefO, hn, ht, invokeBlockO, hf]
   simp [enumNoneM, enumPredM, enumCondE, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
     defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU, enumNeedBlockE]
   generalize hB : Expr.seq _ _ = B
@@ -231,7 +231,7 @@ theorem arr_all_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx} {st 
   obtain ⟨h1, h2, h3⟩ := hms
   rw [table_succ]
   simp only [blockName, methodKey, Methods.find?] at h1 h2 h3 ⊢
-  simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_arrAll, invokeBuiltinO, invokeBlockO, Methods.find?]
+  simp [invokeO, invokeDefO, h1, h2, h3, procCallName, builtinEnumTarget_arrAll, invokeBuiltinO, invokeBlockO, Methods.find?]
   simp [enumAllM, enumPredM, enumCondE, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
     defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU, enumNeedBlockE]
   generalize hB : Expr.seq _ _ = B
@@ -315,7 +315,7 @@ theorem arr_none_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx} {st
   obtain ⟨h1, h2, h3⟩ := hms
   rw [table_succ]
   simp only [blockName, methodKey, Methods.find?] at h1 h2 h3 ⊢
-  simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_arrNone, invokeBuiltinO, invokeBlockO, Methods.find?]
+  simp [invokeO, invokeDefO, h1, h2, h3, procCallName, builtinEnumTarget_arrNone, invokeBuiltinO, invokeBlockO, Methods.find?]
   simp [enumNoneM, enumPredM, enumCondE, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
     defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU, enumNeedBlockE]
   generalize hB : Expr.seq _ _ = B
@@ -405,7 +405,7 @@ theorem arr_find_index_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ct
   have hf1 : Fits c.mode 1 := fits_of_or (.inr ⟨by decide, by decide⟩)
   rw [table_succ]
   simp only [blockName, methodKey, Methods.find?] at h1 h2 h3 ⊢
-  simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_arrFindIndex, invokeBuiltinO, invokeBlockO, Methods.find?]
+  simp [invokeO, invokeDefO, h1, h2, h3, procCallName, builtinEnumTarget_arrFindIndex, invokeBuiltinO, invokeBlockO, Methods.find?]
   simp [enumFindIndexM, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
     defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU, enumNeedBlockE]
   generalize hB : Expr.seq _ _ = B
@@ -485,7 +485,7 @@ theorem range_all_call {ms : Methods} {k : Nat} {lo up : Int} {x : Bool} {c : Ct
   obtain ⟨h1, h2, h3⟩ := hms
   rw [table_succ]
   simp only [blockName, methodKey, Methods.find?] at h1 h2 h3 ⊢
-  simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_rangeAll, invokeBuiltinO, invokeBlockO, Methods.find?]
+  simp [invokeO, invokeDefO, h1, h2, h3, procCallName, builtinEnumTarget_rangeAll, invokeBuiltinO, invokeBlockO, Methods.find?]
   simp [enumAllM, enumPredM, enumCondE, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
     defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU, enumNeedBlockE]
   generalize hB : Expr.seq _ _ = B
@@ -571,7 +571,7 @@ theorem range_none_call {ms : Methods} {k : Nat} {lo up : Int} {x : Bool} {c : C
   obtain ⟨h1, h2, h3⟩ := hms
   rw [table_succ]
   simp only [blockName, methodKey, Methods.find?] at h1 h2 h3 ⊢
-  simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_rangeNone, invokeBuiltinO, invokeBlockO, Methods.find?]
+  simp [invokeO, invokeDefO, h1, h2, h3, procCallName, builtinEnumTarget_rangeNone, invokeBuiltinO, invokeBlockO, Methods.find?]
   simp [enumNoneM, enumPredM, enumCondE, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
     defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU, enumNeedBlockE]
   generalize hB : Expr.seq _ _ = B
@@ -661,7 +661,7 @@ theorem range_find_index_call {ms : Methods} {k : Nat} {lo up : Int} {x : Bool} 
   have hf1 : Fits c.mode 1 := fits_of_or (.inr ⟨by decide, by decide⟩)
   rw [table_succ]
   simp only [blockName, methodKey, Methods.find?] at h1 h2 h3 ⊢
-  simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_rangeFindIndex, invokeBuiltinO, invokeBlockO, Methods.find?]
+  simp [invokeO, invokeDefO, h1, h2, h3, procCallName, builtinEnumTarget_rangeFindIndex, invokeBuiltinO, invokeBlockO, Methods.find?]
   simp [enumFindIndexM, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
     defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU, enumNeedBlockE]
   generalize hB : Expr.seq _ _ = B
@@ -747,7 +747,7 @@ theorem hash_all_call {ms : Methods} {k a : Nat} {es : List (Value × Value)} {d
   have hlt : a < st.heap.length := (List.getElem?_eq_some_iff.1 hA).1
   rw [table_succ]
   simp only [blockName, methodKey, Methods.find?] at h1 h2 h3 ⊢
-  simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_hashAll, invokeBuiltinO, invokeBlockO, Methods.find?]
+  simp [invokeO, invokeDefO, h1, h2, h3, procCallName, builtinEnumTarget_hashAll, invokeBuiltinO, invokeBlockO, Methods.find?]
   simp [enumAllM, enumPredM, enumCondE, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE,
     enumEachE, defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU, enumNeedBlockE, Expr.assocEach]
   generalize hB : Expr.seq _ _ = B
@@ -850,7 +850,7 @@ theorem hash_none_call {ms : Methods} {k a : Nat} {es : List (Value × Value)} {
   have hlt : a < st.heap.length := (List.getElem?_eq_some_iff.1 hA).1
   rw [table_succ]
   simp only [blockName, methodKey, Methods.find?] at h1 h2 h3 ⊢
-  simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_hashNone, invokeBuiltinO, invokeBlockO, Methods.find?]
+  simp [invokeO, invokeDefO, h1, h2, h3, procCallName, builtinEnumTarget_hashNone, invokeBuiltinO, invokeBlockO, Methods.find?]
   simp [enumNoneM, enumPredM, enumCondE, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE,
     enumEachE, defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU, enumNeedBlockE, Expr.assocEach]
   generalize hB : Expr.seq _ _ = B
@@ -957,7 +957,7 @@ theorem hash_find_index_call {ms : Methods} {k a : Nat} {es : List (Value × Val
   have hlt : a < st.heap.length := (List.getElem?_eq_some_iff.1 hA).1
   rw [table_succ]
   simp only [blockName, methodKey, Methods.find?] at h1 h2 h3 ⊢
-  simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_hashFindIndex, invokeBuiltinO, invokeBlockO, Methods.find?]
+  simp [invokeO, invokeDefO, h1, h2, h3, procCallName, builtinEnumTarget_hashFindIndex, invokeBuiltinO, invokeBlockO, Methods.find?]
   simp [enumFindIndexM, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE,
     enumEachE, defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU, enumNeedBlockE, Expr.assocEach]
   generalize hB : Expr.seq _ _ = B

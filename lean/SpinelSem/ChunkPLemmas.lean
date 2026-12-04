@@ -665,7 +665,7 @@ theorem arr_chunk_p_stopsK {W : Nat → Prop} {ms : Methods} {k b p : Nat} {c : 
   dsimp only
   rw [table_succ]
   simp only [blockName, methodKey, chunkPName, Methods.find?] at h1 h2 h3 ⊢
-  simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_arrChunkP, invokeBuiltinO, invokeBlockO, Methods.find?]
+  simp [invokeO, invokeDefO, h1, h2, h3, procCallName, builtinEnumTarget_arrChunkP, invokeBuiltinO, invokeBlockO, Methods.find?]
   simp [enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumChunkPE_eq, enumSeqs, enumEachE,
     defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, chunkPBodyE_hasProcRet]
   generalize hB : Expr.seq _ _ = B
@@ -773,7 +773,7 @@ theorem arr_chunk_p_errStopsK {W : Nat → Prop} {ms : Methods} {k b p : Nat} {c
   dsimp only
   rw [table_succ]
   simp only [blockName, methodKey, chunkPName, Methods.find?] at h1 h2 h3 ⊢
-  simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_arrChunkP, invokeBuiltinO, invokeBlockO, Methods.find?]
+  simp [invokeO, invokeDefO, h1, h2, h3, procCallName, builtinEnumTarget_arrChunkP, invokeBuiltinO, invokeBlockO, Methods.find?]
   simp [enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumChunkPE_eq, enumSeqs, enumEachE,
     defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, chunkPBodyE_hasProcRet]
   generalize hB : Expr.seq _ _ = B

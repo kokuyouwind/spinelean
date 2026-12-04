@@ -53,7 +53,7 @@ theorem enumr_each_with_index_yields {ms : Methods} {k a n : Nat} {fs : List (St
     decide
   rw [table_succ]
   simp only [blockName] at h1 h2 h3 ⊢
-  simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_enumrEachWithIndex]
+  simp [invokeO, invokeDefO, h1, h2, h3, procCallName, builtinEnumTarget_enumrEachWithIndex]
   simp [invokeBuiltinO, invokeBlockO, enumMethod, Methods.find?]
   simp only [hpr, withHomeO_false]
   obtain ⟨t0, ht0⟩ := hst
@@ -201,7 +201,7 @@ theorem enumr_to_a_errW {ms : Methods} {k a n : Nat} {f cl m : String} {rv : Val
   obtain ⟨h1, h2, h3⟩ := hms
   have hpr : enumrToABody.hasProcRet = false := by decide
   rw [table_succ]
-  simp [invokeO, h1, h2, h3, hpc, htgt]
+  simp [invokeO, invokeDefO, h1, h2, h3, hpc, htgt]
   simp only [invokeBuiltinO, invokeDefO, enumMethod, hpr, withHomeO_false]
   simp [enumrToABody, denote, selfKey, List.lookup, rubym, arrLit, allocO, enumPushE,
     Methods.find?, MethodDef.optOk, MethodDef.withDefaults, defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, withHomeO,
@@ -282,7 +282,7 @@ theorem enumr_select_errW {ms : Methods} {k a n : Nat} {f cl m : String} {rv : V
   have hpr : (enumrSelBody f).hasProcRet = false := by
     simp [enumrSelBody, enumNeedBlockE, outOfModelE, enumPushE, Expr.hasProcRet, Expr.hasProcRetList]
   rw [table_succ]
-  simp [invokeO, h1, h2, h3, hpc, htgt]
+  simp [invokeO, invokeDefO, h1, h2, h3, hpc, htgt]
   simp only [invokeBuiltinO, invokeBlockO, enumMethod, hpr, withHomeO_false]
   simp [enumrSelBody, enumNeedBlockE, denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, arrLit, allocO, enumPushE,
     Methods.find?, MethodDef.optOk, MethodDef.withDefaults, defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, withHomeO,
@@ -391,7 +391,7 @@ theorem enumr_filter_map_errW {ms : Methods} {k a n : Nat} {cl m : String} {rv :
   have hpr : enumrFilterMapBody.hasProcRet = false := by decide
   rw [table_succ]
   simp only [blockName] at h1 h2 h3 ⊢
-  simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_enumrFilterMap]
+  simp [invokeO, invokeDefO, h1, h2, h3, procCallName, builtinEnumTarget_enumrFilterMap]
   simp only [invokeBuiltinO, invokeBlockO, enumMethod, hpr, withHomeO_false]
   simp [enumrFilterMapBody, enumNeedBlockE, denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, arrLit, allocO,
     enumPushE, Methods.find?, MethodDef.optOk, MethodDef.withDefaults, defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList,
@@ -504,7 +504,7 @@ theorem enumr_partition_errW {ms : Methods} {k a n : Nat} {cl m : String} {rv : 
   have hpr : enumrPartitionBody.hasProcRet = false := by decide
   rw [table_succ]
   simp only [blockName] at h1 h2 h3 ⊢
-  simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_enumrPartition]
+  simp [invokeO, invokeDefO, h1, h2, h3, procCallName, builtinEnumTarget_enumrPartition]
   simp only [invokeBuiltinO, invokeBlockO, enumMethod, hpr, withHomeO_false]
   simp [enumrPartitionBody, enumNeedBlockE, denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, arrLit, allocO,
     enumPushE, Methods.find?, MethodDef.optOk, MethodDef.withDefaults, defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList,

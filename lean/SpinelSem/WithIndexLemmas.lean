@@ -397,7 +397,7 @@ theorem arr_packSeqR {ms : Methods} {a b : Nat} {fs : List (String × Value)} {y
   obtain ⟨h1, h2, h3⟩ := hms "Enumerator#%each_pack&" (by decide)
   rw [table_succ]
   simp only [blockName] at h1 h2 h3 ⊢
-  simp [invokeO, h1, h2, h3, procCallName]
+  simp [invokeO, invokeDefO, h1, h2, h3, procCallName]
   rw [builtinEnumTarget_pack]
   simp [invokeBuiltinO, invokeBlockO, enumMethod, enumrEachE, Methods.find?]
   have hpr : (Expr.blockGiven.ite
@@ -460,7 +460,7 @@ theorem range_packSeqR {ms : Methods} {a : Nat} {lo up : Int} {x : Bool} {fs : L
   obtain ⟨h1, h2, h3⟩ := hms "Enumerator#%each_pack&" (by decide)
   rw [table_succ]
   simp only [blockName] at h1 h2 h3 ⊢
-  simp [invokeO, h1, h2, h3, procCallName]
+  simp [invokeO, invokeDefO, h1, h2, h3, procCallName]
   rw [builtinEnumTarget_pack]
   simp [invokeBuiltinO, invokeBlockO, enumMethod, enumrEachE, Methods.find?]
   have hpr : (Expr.blockGiven.ite
@@ -536,7 +536,7 @@ theorem seq_enum_pack_r {ms : Methods} {k a j : Nat} {f : String} {fs : List (St
   obtain ⟨h1, h2, h3⟩ := hms "Enumerator#%each_pack&" (by decide)
   rw [table_succ]
   simp only [blockName] at h1 h2 h3 ⊢
-  simp [invokeO, h1, h2, h3, procCallName]
+  simp [invokeO, invokeDefO, h1, h2, h3, procCallName]
   rw [builtinEnumTarget_pack]
   simp [invokeBuiltinO, invokeBlockO, enumMethod, enumrEachE, Methods.find?]
   have hpr : (Expr.blockGiven.ite
@@ -671,7 +671,7 @@ theorem wi_packSeqR {ms : Methods} {a b d n : Nat} {off : Int} {fs : List (Strin
   obtain ⟨h1, h2, h3⟩ := hms "Enumerator#%each_pack&" (by decide)
   rw [show k + (d + 2) + 2 = (k + d + 3) + 1 by omega, table_succ]
   simp only [blockName] at h1 h2 h3 ⊢
-  simp [invokeO, h1, h2, h3, procCallName]
+  simp [invokeO, invokeDefO, h1, h2, h3, procCallName]
   rw [builtinEnumTarget_pack]
   simp [invokeBuiltinO, invokeBlockO, enumMethod, enumrEachE, Methods.find?]
   have hpr : (Expr.blockGiven.ite
@@ -690,7 +690,7 @@ theorem wi_packSeqR {ms : Methods} {a b d n : Nat} {off : Int} {fs : List (Strin
   simp only [callBlockO]
   rw [show k + d + 3 = (k + d + 2) + 1 by omega, table_succ]
   simp only [blockName, methodKey] at w1 w2 w3 ⊢
-  simp [invokeO, w1, w2, w3, procCallName]
+  simp [invokeO, invokeDefO, w1, w2, w3, procCallName]
   rw [builtinEnumTarget_withIndex]
   simp [invokeBuiltinO, invokeBlockO, enumMethod, Methods.find?]
   have hpr2 : (enumrWithIndexE ((Expr.var enumU).ite (Expr.int 0) (Expr.var cmpA))).hasProcRet = false := by decide

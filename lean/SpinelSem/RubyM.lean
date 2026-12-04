@@ -396,7 +396,8 @@ def table (ms : Methods) : Nat → Callee
 /-- トップレベルの文を順に実行する（`runTop` と同じく、`def` はその時点でメソッド表の先頭に入る）。 -/
 def denoteTop (k : Nat) : Methods → Program → RubyM Unit
   | _, [] => pure ()
-  | ms, .defn m :: rest => denoteTop k (m :: ms) rest
+  | ms, .defn m :: rest => fun c st =>
+    if topDefOk m then denoteTop k (m :: ms) rest c st else (.error (topDefError m), st)
   | ms, .classDef cd :: rest => fun c st =>
     -- 段階40: 継承したクラスの印をヒープに置く（`ClassDef.register`）
     if cd.ok ms then denoteTop k (cd.methodsIn ms ++ ms) rest c (cd.register st) else (.error classDefError, st)

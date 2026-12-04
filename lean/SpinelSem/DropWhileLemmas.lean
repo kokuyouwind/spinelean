@@ -91,7 +91,7 @@ theorem arr_while_call {ms : Methods} {k b : Nat} {f g : String} {xs : List Valu
   have hf0 : Fits c.mode 0 := by have := hfits 0 (by omega); simpa using this
   have hf1 : Fits c.mode 1 := fits_of_or (.inr ⟨by decide, by decide⟩)
   rw [table_succ]
-  simp [invokeO, h1, h2, h3, hpc, htgt, invokeBuiltinO, invokeBlockO, Methods.find?]
+  simp [invokeO, invokeDefO, h1, h2, h3, hpc, htgt, invokeBuiltinO, invokeBlockO, Methods.find?]
   simp [enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumEachE, aryWhileBody,
     defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumNeedBlockE]
   let p : Value → Bool := fun x => (q x).truthy
@@ -238,7 +238,7 @@ theorem enumr_drop_while_yieldsW {ms : Methods} {k a n : Nat} {c : Ctx} {h : Hea
   have hpr : enumrDropWhileBody.hasProcRet = false := by decide
   rw [table_succ]
   simp only [blockName] at h1 h2 h3 ⊢
-  simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_enumrDropWhile]
+  simp [invokeO, invokeDefO, h1, h2, h3, procCallName, builtinEnumTarget_enumrDropWhile]
   simp only [invokeBuiltinO, invokeBlockO, enumMethod, hpr, withHomeO_false]
   simp [enumrDropWhileBody, enumNeedBlockE, denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, arrLit, allocO,
     enumPushE, Methods.find?, MethodDef.optOk, MethodDef.withDefaults, defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList,

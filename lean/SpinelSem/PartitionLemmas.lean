@@ -63,7 +63,7 @@ theorem enumr_partition_yieldsW {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap
   have hpr : enumrPartitionBody.hasProcRet = false := by decide
   rw [table_succ]
   simp only [blockName] at h1 h2 h3 ⊢
-  simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_enumrPartition]
+  simp [invokeO, invokeDefO, h1, h2, h3, procCallName, builtinEnumTarget_enumrPartition]
   simp only [invokeBuiltinO, invokeBlockO, enumMethod, hpr, withHomeO_false]
   simp [enumrPartitionBody, enumNeedBlockE, denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, arrLit, allocO,
     enumPushE, Methods.find?, MethodDef.optOk, MethodDef.withDefaults, defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList,
@@ -400,7 +400,7 @@ theorem enumr_take_while_stopsW {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap
   have hpr : enumrTakeWhileBody.hasProcRet = false := by decide
   rw [table_succ]
   simp only [blockName] at h1 h2 h3 ⊢
-  simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_enumrTakeWhile]
+  simp [invokeO, invokeDefO, h1, h2, h3, procCallName, builtinEnumTarget_enumrTakeWhile]
   simp only [invokeBuiltinO, invokeBlockO, enumMethod, hpr, withHomeO_false]
   simp [enumrTakeWhileBody, enumNeedBlockE, denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, arrLit, allocO,
     enumPushE, Methods.find?, MethodDef.optOk, MethodDef.withDefaults, defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList,
@@ -507,7 +507,7 @@ theorem arr_packStopsW {W : Nat → Prop} {ms : Methods} {k a b : Nat} {fs : Lis
   dsimp only
   rw [table_succ]
   simp only [blockName] at h1 h2 h3 ⊢
-  simp [invokeO, h1, h2, h3, procCallName]
+  simp [invokeO, invokeDefO, h1, h2, h3, procCallName]
   rw [builtinEnumTarget_pack]
   simp [invokeBuiltinO, invokeBlockO, enumMethod, enumrEachE, Methods.find?]
   have hpr : (Expr.blockGiven.ite
@@ -600,7 +600,7 @@ theorem range_packStopsW {W : Nat → Prop} {ms : Methods} {k a : Nat} {lo up : 
   dsimp only
   rw [table_succ]
   simp only [blockName] at h1 h2 h3 ⊢
-  simp [invokeO, h1, h2, h3, procCallName]
+  simp [invokeO, invokeDefO, h1, h2, h3, procCallName]
   rw [builtinEnumTarget_pack]
   simp [invokeBuiltinO, invokeBlockO, enumMethod, enumrEachE, Methods.find?]
   have hpr : (Expr.blockGiven.ite

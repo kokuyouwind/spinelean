@@ -416,7 +416,9 @@ module SpinelAst
   # トップレベルの def の名前。Object・Kernel・main がすでに持つ名前（`puts`・`print`・`format`・`raise`・`loop`・`to_s`・
   # `hash`・`is_a?` など）と、Ruby が値に暗黙に問い合わせる名前（TOP_RESERVED）は読まない。そういう名前のメソッドを定義すると、
   # 定義の前の呼び出しが Kernel のメソッドになったり（CRuby は def を実行した時点で定義する）、main の `to_s` のように別のメソッドが
-  # 先に見つかったり、組み込みのクラスの値の挙動（`a, b = 5` の `to_ary` など）が変わったりする
+  # 先に見つかったり、組み込みのクラスの値の挙動（`a, b = 5` の `to_ary` など）が変わったりする。
+  # 意味論の runTop も同じ名前（Eval.lean の topReservedNames。tables-check が照合する）の def を意味論の対象外にする。
+  # ここで断るのは、読むときに場所つきで知らせるため（docs/decisions/2026-12-04-top-def-names.md）
   def top_def_name(node)
     name = node.name.to_s
     raise Unsupported, "method name #{name} (#{loc(node)})" unless METHOD_NAME.match?(name)

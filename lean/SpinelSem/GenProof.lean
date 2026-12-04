@@ -5,7 +5,7 @@ namespace SpinelSem.DSL
 -- 相互再帰の定理を section の variable で書くため（引数を使わない側の定理にも入る）
 set_option linter.unusedSectionVars false
 
-open SpinelSem (IntMode Methods MethodDef St eval evalArgs evalLit evalBinOp intBinOp liftE inInt64 Value invokeO)
+open SpinelSem (IntMode Methods MethodDef St eval evalArgs evalLit evalBinOp intBinOp liftE inInt64 Value invokeO invokeDefO)
 
 /-!
 # `GenFn` のコード生成器の正しさの証明
@@ -115,7 +115,7 @@ theorem GExpr.eval_toExpr :
     obtain ⟨Nb, hNb⟩ := hcall vs v hlen hv st
     refine ⟨max Na Nb + 1, fun fuel hf => ?_⟩
     obtain ⟨j, rfl⟩ : ∃ j, fuel = j + 1 := ⟨fuel - 1, by omega⟩
-    simp only [GExpr.toExpr, eval, hNa j (by omega), invokeO, hms, hmd, SpinelSem.withHomeO_false]
+    simp only [GExpr.toExpr, eval, hNa j (by omega), invokeO, invokeDefO, hms, hmd, SpinelSem.withHomeO_false]
     have hlen' : md.params.length = (vs.map Value.int).length := by simp [hlen]
     simp only [hlen', ↓reduceIte]
     rw [hNb j (by omega)]
@@ -171,8 +171,8 @@ theorem GenFn.eval_body (f : GenFn) (hwf : f.WF) (m : IntMode) (ms : Methods)
     ∀ st : St, EvalsTo m ms { st with env := f.params.zip (vs.map Value.int) } f.codegen.body (.int v)
   | 0, _, _, _, hv, _ => by simp [GenFn.denoteM] at hv
   | k + 1, vs, v, hl, hv, st => by
-    have hvars := hwf.2.2.2.2.1
-    have har := hwf.2.2.2.2.2
+    have hvars := hwf.2.2.2.2.2.1
+    have har := hwf.2.2.2.2.2.2
     simp only [GenFn.denoteM] at hv
     exact GExpr.eval_toExpr m ms f.codegen f.name hms f.codegen_noProcRet (f.denoteM m k)
       (fun vs' v' hl' hv' st' => f.eval_body hwf m ms hms k vs' v' hl' hv' st')
@@ -195,7 +195,7 @@ theorem GenFn.runProgram_correct (f : GenFn) (hwf : f.WF) (m : IntMode) (xs : Li
   have hcall : EvalsTo m [f.codegen] st0 (.call f.name (xs.map Expr.int)) (.int v) := by
     refine ⟨max Na Nb + 1, fun fuel hf => ?_⟩
     obtain ⟨j, rfl⟩ : ∃ j, fuel = j + 1 := ⟨fuel - 1, by omega⟩
-    simp only [eval, hNa j (by omega), invokeO, hms, GenFn.codegen_noProcRet, SpinelSem.withHomeO_false]
+    simp only [eval, hNa j (by omega), invokeO, invokeDefO, hms, GenFn.codegen_noProcRet, SpinelSem.withHomeO_false]
     have hlen' : f.codegen.params.length = (xs.map Value.int).length := by
       simp [GenFn.codegen, hl]
     simp only [hlen', ↓reduceIte]
@@ -206,7 +206,7 @@ theorem GenFn.runProgram_correct (f : GenFn) (hwf : f.WF) (m : IntMode) (xs : Li
   refine ⟨Np + 1, fun fuel hf => ?_⟩
   obtain ⟨j, rfl⟩ : ∃ j, fuel = j + 1 := ⟨fuel - 1, by omega⟩
   rw [SpinelSem.runProgram_of_noWhile (f.program_noWhile xs)]
-  simp only [GenFn.program, SpinelSem.runTop, eval]
+  simp only [GenFn.program, SpinelSem.runTop, f.codegen_topDefOk hwf, ↓reduceIte, eval]
   rw [hNp j (by omega)]
   simp [expected, SpinelSem.St.stdout, st0]
 

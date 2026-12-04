@@ -62,7 +62,7 @@ theorem range_take_while_call {ms : Methods} {k : Nat} {lo up : Int} {x : Bool} 
   obtain ⟨h1, h2, h3⟩ := hms
   rw [table_succ]
   simp only [blockName, methodKey, Methods.find?] at h1 h2 h3 ⊢
-  simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_rangeTakeWhile, invokeBuiltinO, invokeBlockO, Methods.find?]
+  simp [invokeO, invokeDefO, h1, h2, h3, procCallName, builtinEnumTarget_rangeTakeWhile, invokeBuiltinO, invokeBlockO, Methods.find?]
   simp [enumTakeWhileBody, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
     defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumNeedBlockE, enumPushE]
   generalize hB : Expr.ite Expr.blockGiven _ _ = B
@@ -148,7 +148,7 @@ theorem range_drop_while_call {ms : Methods} {k : Nat} {lo up : Int} {x : Bool} 
   obtain ⟨h1, h2, h3⟩ := hms
   rw [table_succ]
   simp only [blockName, methodKey, Methods.find?] at h1 h2 h3 ⊢
-  simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_rangeDropWhile, invokeBuiltinO, invokeBlockO, Methods.find?]
+  simp [invokeO, invokeDefO, h1, h2, h3, procCallName, builtinEnumTarget_rangeDropWhile, invokeBuiltinO, invokeBlockO, Methods.find?]
   simp [enumDropWhileBody, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
     defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumNeedBlockE, enumPushE]
   generalize hB : Expr.ite Expr.blockGiven _ _ = B
@@ -423,7 +423,7 @@ theorem hash_take_while_call {ms : Methods} {k a : Nat} {es : List (Value × Val
   have hlt : a < st.heap.length := (List.getElem?_eq_some_iff.1 hA).1
   rw [table_succ]
   simp only [blockName, methodKey, Methods.find?] at h1 h2 h3 ⊢
-  simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_hashTakeWhile, invokeBuiltinO, invokeBlockO, Methods.find?]
+  simp [invokeO, invokeDefO, h1, h2, h3, procCallName, builtinEnumTarget_hashTakeWhile, invokeBuiltinO, invokeBlockO, Methods.find?]
   simp [enumTakeWhileBody, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
     defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumNeedBlockE, enumPushE, Expr.assocEach]
   generalize hB : Expr.ite Expr.blockGiven _ _ = B
@@ -556,7 +556,7 @@ theorem hash_drop_while_call {ms : Methods} {k a : Nat} {es : List (Value × Val
   have hlt : a < st.heap.length := (List.getElem?_eq_some_iff.1 hA).1
   rw [table_succ]
   simp only [blockName, methodKey, Methods.find?] at h1 h2 h3 ⊢
-  simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_hashDropWhile, invokeBuiltinO, invokeBlockO, Methods.find?]
+  simp [invokeO, invokeDefO, h1, h2, h3, procCallName, builtinEnumTarget_hashDropWhile, invokeBuiltinO, invokeBlockO, Methods.find?]
   simp [enumDropWhileBody, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
     defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumNeedBlockE, enumPushE, Expr.assocEach]
   generalize hB : Expr.ite Expr.blockGiven _ _ = B

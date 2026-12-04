@@ -187,8 +187,8 @@ theorem fib_rb_spinel_overflow (n : Nat) (h1 : 93 ≤ n) (h2 : (n : Int) ≤ int
   obtain ⟨st', hst', hout⟩ := fib_call_overflow d h2 k hk { mode := .spinel, fuel := k } rfl { env := [], out := [] }
   have hlit : evalLit .spinel ((93 + d : Nat) : Int) = .ok (.int ((93 + d : Nat) : Int)) :=
     evalLit_of_fits (fits_of_nonneg (by omega) (by omega))
-  rw [runDenote_eq]
-  simp only [denoteTop_defn, denoteTop_expr, denote_puts, denoteArgs_cons, denote_call, denoteArgs_nil, denote_int,
+  rw [runDenote_eq, denoteTop_defn _ _ _ _ (by decide +kernel)]
+  simp only [denoteTop_expr, denote_puts, denoteArgs_cons, denote_call, denoteArgs_nil, denote_int,
     hlit, liftE_ok, bindO_ok, List.reverse_nil, List.nil_append, hst', bindO_error]
   simp [toRunResult, RunResult.adjust, spinelPromotion, St.stdout, hout, Program.hasWhile, TopStmt.hasWhile,
     Fib.fib, Expr.hasWhile, Expr.hasWhileList]

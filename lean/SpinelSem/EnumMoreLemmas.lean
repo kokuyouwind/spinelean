@@ -66,7 +66,7 @@ theorem enum_find_call {ms : Methods} {k : Nat} {C : String} {fs : List (String 
     table ms (k + 2) (blockName (methodKey C "find")) [.obj C fs] c st =
       (.ok ((xs.find? (fun x => (q x).truthy)).getD .nil), st) := by
   rw [table_succ]
-  simp only [invokeO, hn, ht, invokeBlockO, hf]
+  simp only [invokeO, invokeDefO, hn, ht, invokeBlockO, hf]
   simp [enumFindM, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
     defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU, enumNeedBlockE]
   generalize hB : Expr.seq _ _ = B

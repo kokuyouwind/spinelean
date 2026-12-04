@@ -136,6 +136,7 @@
 │   ├── tables_check.rb      # ast.rb が写している表と core_methods.rb が、意味論・CRuby と一致するかの検査（make check の tables-check。docs/decisions/2026-12-04-receiverless-calls.md）
 │   ├── implicit_calls_probe.rb   # Ruby が値に暗黙に問い合わせる名前（to_ary・each・size など）を CRuby で総当たりして実測する（tables-check が呼ぶ）
 │   ├── implicit_calls_define.rb  # 上の補いの実験（候補の名前を全部 Object に定義して呼ばれたものを記録する。make check では流さない）
+│   ├── implicit_calls_source.rb  # 上の名前の一覧の裏づけを CRuby のソースからも確かめる（ソースは環境にないので CRuby の版を上げたときに手で流す。docs/decisions/2026-12-04-top-def-names.md）
 │   └── targets.txt          # 定理の対象にする Ruby ファイルとモジュール名（bin/balas add が足す。3列目の output-by-spec は全体の出力を手で証明する印）
 ├── tests/programs/          # 手書きのテストプログラム（Spinel のテスト由来のものは出典を明記）
 ├── tests/balas_survey/      # ふつうに書いた Ruby（harness/balas_survey.rb で BalasRuby に通るかを調べる。rewritten/ は書き換えた版。段階33）
@@ -143,7 +144,8 @@
 ├── reports/                 # Spinel への報告候補（下書きのみ。自動で issue を立てない）
 ├── docs/roadmap.md           # 今後の計画（目的は Spinel の文法要素の網羅。ライン L0〜L3 と、ラインを越えたら証明する実証の題材）
 ├── docs/decisions/          # 設計判断の記録（1判断1ファイル、日付入り）
-├── docs/trust-boundary.md   # 何が「証明済み / テスト済み / 信頼する基盤」かの一覧
+├── docs/trust-boundary.md   # 何が「証明済み / テスト済み / 信頼する基盤」かの一覧（主要定理・テストの方法・信頼する基盤）
+├── docs/trust-boundary/     # 上の長い一覧: lemmas.md（段階ごとの補題と Specs の定理）、statement-history.md（主張の変更の記録）、semantics.md（意味論の段階ごとの範囲）
 ├── docs/balas-getting-started.md # はじめての BalasRuby（ふつうの Ruby からの書き換え・まだ書けないもの。段階33）
 ├── docs/balas-spec-guide.md # メソッドの仕様の書き方（bin/balas add --by-spec が作るひな形の埋め方。段階27）
 ├── scripts/check-proofs.sh  # sorry・axiom などの検査
@@ -178,7 +180,7 @@
 
 - `make check` が通ること。最終メッセージに結果の要約行を貼る
 - 定理を足したら `lean/Checks.lean` に `#print axioms` を追加する
-- 信頼する基盤が増えた・減ったら `docs/trust-boundary.md` を更新する
+- 信頼する基盤が増えた・減ったら `docs/trust-boundary.md` を更新する（補題の一覧は `docs/trust-boundary/lemmas.md`、主張の変更の記録は `statement-history.md`、意味論の範囲は `semantics.md` に足す）
 
 ## 証明のルール（最重要・例外なし）
 

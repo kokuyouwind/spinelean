@@ -974,17 +974,7 @@ theorem invokeO_congr {mode : IntMode} {ms : Methods} {run run' : MethodDef → 
       exact invokeBlockO_congr hr h
   | some m =>
     rw [hf] at h
-    by_cases hl : m.params.length = vs.length
-    · simp only [hl, ite_true] at h ⊢
-      have hc : Conv (withHomeO m.body.hasProcRet (m.params.zip vs) st (fun s => catchRetO (run m s))) :=
-        conv_of_restoreMatch h
-      rw [withHomeO_congr (fun s hs => by rw [hr m s (conv_of_catchRetO hs)]) hc]
-    · simp only [hl, ite_false] at h ⊢
-      by_cases ho : m.optOk vs.length = true
-      · simp only [ho, ite_true] at h ⊢
-        have hc := conv_of_restoreMatch h
-        rw [withHomeO_congr (fun s hs => by rw [hr _ s (conv_of_catchRetO hs)]) hc]
-      · simp only [ho, Bool.false_eq_true, ite_false]
+    exact invokeDefO_congr hr h
 
 theorem invokeO_eventually {mode : IntMode} {ms : Methods} {run : MethodDef → St → Outcome Value}
     {R : Nat → MethodDef → St → Outcome Value} {f : String} {vs : List Value} {st : St}
@@ -1022,21 +1012,7 @@ theorem invokeO_eventually {mode : IntMode} {ms : Methods} {run : MethodDef → 
       exact invokeBlockO_eventually hr h
   | some m =>
     rw [hf] at h
-    by_cases hl : m.params.length = vs.length
-    · simp only [hl, ite_true] at h ⊢
-      have hc : Conv (withHomeO m.body.hasProcRet (m.params.zip vs) st (fun s => catchRetO (run m s))) :=
-        conv_of_restoreMatch h
-      exact (withHomeO_eventually (K := fun F s => catchRetO (R F m s))
-        (fun s hs => (hr m s (conv_of_catchRetO hs)).mono fun F hF => by simp only [hF]) hc).mono
-        fun F hF => by rw [hF]
-    · simp only [hl, ite_false] at h ⊢
-      by_cases ho : m.optOk vs.length = true
-      · simp only [ho, ite_true] at h ⊢
-        have hc := conv_of_restoreMatch h
-        exact (withHomeO_eventually (K := fun F s => catchRetO (R F (m.withDefaults vs.length) s))
-          (fun s hs => (hr _ s (conv_of_catchRetO hs)).mono fun F hF => by simp only [hF]) hc).mono
-          fun F hF => by rw [hF]
-      · exact Eventually.of fun _ => by simp only [ho, Bool.false_eq_true, ite_false]
+    exact invokeDefO_eventually hr h
 
 /-- 組み込みのクラスの値への呼び出し（段階40）は、呼び出し先が（fuel 切れでなければ）等しいなら等しい。 -/
 theorem primSendO_congr {mode : IntMode} {inv inv' : String → List Value → St → Outcome Value} {v : Value}
@@ -2160,7 +2136,11 @@ theorem runTop_mono {F F' : Nat} (hF : F ≤ F') :
   | [], _, _, _ => rfl
   | .defn m :: rest, ms, st, h => by
     simp only [runTop] at h ⊢
-    exact runTop_mono hF rest (m :: ms) st h
+    split
+    · rename_i hok
+      simp only [hok, ite_true] at h
+      exact runTop_mono hF rest (m :: ms) st h
+    · rfl
   | .classDef cd :: rest, ms, st, h => by
     simp only [runTop] at h ⊢
     split
@@ -2979,8 +2959,10 @@ theorem denoteTop_expr (k : Nat) (ms : Methods) (e : Expr) (rest : Program) (c :
     denoteTop k ms (.expr e :: rest) c st =
       bindO (denote (table ms k) e c st) (fun _ st1 => denoteTop k ms rest c st1) := rfl
 
-theorem denoteTop_defn (k : Nat) (ms : Methods) (m : MethodDef) (rest : Program) :
-    denoteTop k ms (.defn m :: rest) = denoteTop k (m :: ms) rest := rfl
+/-- 名前がトップレベルに定義できる（`topDefOk`）`def` は、メソッド表の先頭に入る。 -/
+theorem denoteTop_defn (k : Nat) (ms : Methods) (m : MethodDef) (rest : Program) (h : topDefOk m = true) :
+    denoteTop k ms (.defn m :: rest) = denoteTop k (m :: ms) rest := by
+  funext c st; simp only [denoteTop, h, ite_true]
 
 theorem denoteTop_nil (k : Nat) (ms : Methods) (c : Ctx) (st : St) :
     denoteTop k ms [] c st = (.ok (), st) := rfl
@@ -2991,7 +2973,11 @@ theorem denoteTop_of_runTop {F k : Nat} (hk : F ≤ k) :
   | [], _, _, _ => rfl
   | .defn m :: rest, ms, st, h => by
     simp only [runTop, denoteTop] at h ⊢
-    exact denoteTop_of_runTop hk rest (m :: ms) st h
+    split
+    · rename_i hok
+      simp only [hok, ite_true] at h
+      exact denoteTop_of_runTop hk rest (m :: ms) st h
+    · rfl
   | .classDef cd :: rest, ms, st, h => by
     simp only [runTop, denoteTop] at h ⊢
     split
@@ -3010,7 +2996,11 @@ theorem runTop_of_denoteTop {k : Nat} :
   | [], _, _, _ => Eventually.of fun _ => rfl
   | .defn m :: rest, ms, st, h => by
     simp only [runTop, denoteTop] at h ⊢
-    exact runTop_of_denoteTop rest (m :: ms) st h
+    split
+    · rename_i hok
+      simp only [hok, ite_true] at h
+      exact runTop_of_denoteTop rest (m :: ms) st h
+    · exact Eventually.of fun _ => rfl
   | .classDef cd :: rest, ms, st, h => by
     simp only [runTop, denoteTop] at h ⊢
     split

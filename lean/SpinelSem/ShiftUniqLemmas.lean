@@ -160,7 +160,7 @@ theorem arr_uniq_blk_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx}
   obtain ⟨h1, h2, h3⟩ := hms
   rw [table_succ]
   simp only [blockName, methodKey, Methods.find?] at h1 h2 h3 ⊢
-  simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_arrUniq, invokeBuiltinO, invokeBlockO, Methods.find?]
+  simp [invokeO, invokeDefO, h1, h2, h3, procCallName, builtinEnumTarget_arrUniq, invokeBuiltinO, invokeBlockO, Methods.find?]
   simp [aryUniqM, enumUniqE, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
     defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, enumPushE]
   generalize hB : Expr.ite _ _ _ = B
@@ -263,7 +263,7 @@ theorem arr_delete_blk_int_call {ms : Methods} {k b : Nat} {ns : List Int} {n : 
   obtain ⟨h1, h2, h3⟩ := hms
   rw [table_succ]
   simp only [blockName, methodKey, Methods.find?] at h1 h2 h3 ⊢
-  simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_arrDeleteBlk, invokeBuiltinO, invokeBlockO, Methods.find?]
+  simp [invokeO, invokeDefO, h1, h2, h3, procCallName, builtinEnumTarget_arrDeleteBlk, invokeBuiltinO, invokeBlockO, Methods.find?]
   have hinc := arr_include_ints_run (mode := c.mode)
     (st := { env := [(blockMarker, Value.bool true), (selfKey, Value.ref "Array" b), (cmpA, Value.int n)], out := st.out, heap := st.heap, frames := st.frames }) rfl ha n
   have hdel := arr_delete_int_run (mode := c.mode)

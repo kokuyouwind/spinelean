@@ -40,7 +40,7 @@ theorem table_block_call {ms : Methods} {k : Nat} {g : String} {m : MethodDef} {
     (hp : m.body.hasProcRet = false := by no_proc_ret) :
     table ms (k + 1) (blockName g) vs c st = (.ok v, { st2 with env := st.env }) := by
   rw [table_succ]
-  simp [invokeO, invokeBlockO, hn, ht, hf, hl, hb, hp]
+  simp [invokeO, invokeDefO, invokeBlockO, hn, ht, hf, hl, hb, hp]
 
 /-- `yield(vs)`: ブロックを渡されたメソッドの中（`blockMarker` がある）なら、文脈のブロック `y` を呼ぶ。 -/
 theorem yieldM_run {c : Ctx} {y : Blk} (hc : c.blk = some y) {st : St} {u : Value}
