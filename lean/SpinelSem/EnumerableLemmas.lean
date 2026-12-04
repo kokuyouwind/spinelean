@@ -41,7 +41,7 @@ theorem enum_sum_call {ms : Methods} {k : Nat} {C : String} {fs : List (String �
     (hfit : ∀ i, i ≤ xs.length → Fits c.mode (xs.take i).sum) :
     table ms (k + 2) (methodKey C "sum") [.obj C fs] c st = (.ok (.int xs.sum), st) := by
   rw [table_succ]
-  simp only [invokeO, hf]
+  simp only [invokeO, invokeDefO, hf]
   simp [enumSumM, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumSumE, enumFoldE, enumEachE,
     defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE]
   generalize hB : Expr.seq _ _ = B
@@ -99,7 +99,7 @@ theorem enum_count_call {ms : Methods} {k : Nat} {C : String} {fs : List (String
     (hfit : ∀ i, i ≤ xs.length → Fits c.mode (i : Int)) :
     table ms (k + 2) (methodKey C "count") [.obj C fs] c st = (.ok (.int xs.length), st) := by
   rw [table_succ]
-  simp only [invokeO, hf]
+  simp only [invokeO, invokeDefO, hf]
   simp [enumCountM, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
     defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU]
   generalize hB : Expr.seq _ _ = B
@@ -171,7 +171,7 @@ theorem enum_max_call {ms : Methods} {k : Nat} {C : String} {fs : List (String �
     (he : EachYields ms k C (.obj C fs) (xs.map .int) c) :
     table ms (k + 2) (methodKey C "max") [.obj C fs] c st = (.ok (optIntV xs.max?), st) := by
   rw [table_succ]
-  simp only [invokeO, hf]
+  simp only [invokeO, invokeDefO, hf]
   simp [enumMaxM, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
     defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU, enumMinMaxE, cmpChkE, cmpIntE, cmpClassE,
     cmpReprE]

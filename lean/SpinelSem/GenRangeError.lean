@@ -5,7 +5,7 @@ namespace SpinelSem.DSL
 -- 相互再帰の定理を section の variable で書くため（引数を使わない側の定理にも入る）
 set_option linter.unusedSectionVars false
 
-open SpinelSem (IntMode Methods MethodDef St eval evalArgs evalLit evalBinOp intBinOp liftE inInt64 Value invokeO)
+open SpinelSem (IntMode Methods MethodDef St eval evalArgs evalLit evalBinOp intBinOp liftE inInt64 Value invokeO invokeDefO)
 
 /-!
 # 範囲外の入力で Spinel が RangeError になること（GenFn）
@@ -123,7 +123,7 @@ theorem raises_call_body {fn : String} {md : MethodDef} {args : List Expr} {vs :
   obtain ⟨j, rfl⟩ : ∃ j, fuel = j + 1 := ⟨fuel - 1, by omega⟩
   obtain ⟨msg, st', h, hout⟩ := hN j (by omega)
   exact ⟨msg, { st' with env := st.env, frames := st.frames },
-    by simp only [eval, hNa j (by omega), invokeO, hms, hmd, SpinelSem.withHomeO_false, hlen, ↓reduceIte, h, catchRetO_exc,
+    by simp only [eval, hNa j (by omega), invokeO, invokeDefO, hms, hmd, SpinelSem.withHomeO_false, hlen, ↓reduceIte, h, catchRetO_exc,
       SpinelSem.excFix_exc], hout⟩
 
 theorem raises_puts_args {args : List Expr} (h : ArgsRaiseRange ms st args) :
@@ -346,9 +346,9 @@ theorem GenFn.raise_body (f : GenFn) (hwf : f.WF) (hlits : f.LitsInRange) (ms : 
       (fun vs' v' hl' hc' hs' st' => f.raise_body hwf hlits ms hms k vs' v' hl' hc' hs' st')
       { st with env := f.params.zip (vs.map Value.int) } (f.params.zip vs) f.body v
       (fun x hx => by
-        have := lookup_zip_map x f.params vs hl.symm (hwf.2.2.2.2.1 x hx)
+        have := lookup_zip_map x f.params vs hl.symm (hwf.2.2.2.2.2.1 x hx)
         simpa [Env.get] using this)
-      hwf.2.2.2.2.2 hlits hc hs
+      hwf.2.2.2.2.2.2 hlits hc hs
 
 theorem GenFn.runProgram_raises (f : GenFn) (hwf : f.WF) (hlits : f.LitsInRange) (xs : List Int)
     (hl : xs.length = f.params.length) (hin : ∀ x ∈ xs, chkM .spinel x = some x)
@@ -368,7 +368,7 @@ theorem GenFn.runProgram_raises (f : GenFn) (hwf : f.WF) (hlits : f.LitsInRange)
   obtain ⟨msg, st', h, hout⟩ := hN fuel hf
   refine ⟨msg, ?_⟩
   rw [SpinelSem.runProgram_of_noWhile (f.program_noWhile xs)]
-  simp only [GenFn.program, SpinelSem.runTop]
+  simp only [GenFn.program, SpinelSem.runTop, f.codegen_topDefOk hwf, ↓reduceIte]
   rw [h]
   simp [SpinelSem.St.stdout, hout, st0]
 

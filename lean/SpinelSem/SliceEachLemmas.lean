@@ -863,12 +863,12 @@ theorem arr_slice_enumr (inv : Bool) {ms : Methods} {k b p : Nat} {c : Ctx} {st 
     simp [dispatch, dispatchO]
     rw [table_succ]
     simp only [methodKey, String.reduceAppend] at ht h1 h2 h3
-    simp [invokeO, methodKey, h1, h2, h3, procCallName, ht, invokeBuiltinO, invokeDefO, enumMethod, enumChunkEnumrE]
+    simp [invokeO, invokeDefO, methodKey, h1, h2, h3, procCallName, ht, invokeBuiltinO, invokeDefO, enumMethod, enumChunkEnumrE]
     simp only [Expr.hasProcRet, Expr.hasProcRetList, Bool.or_false, withHomeO_false]
     simp [denote, rubym, selfVal, evalSelf, liftE, List.lookup, selfKey, denoteArgs_cons,
       denoteArgs_nil, newObj, ctorName, methodKey, symLit, var, Env.lookup, cmpA, arrLit, allocO, bindO]
     simp only [table_succ]
-    simp [invokeO, h4, h5, h6, procCallName, builtinEnumTarget_enumrInit, invokeBuiltinO, invokeDefO, enumrInitM]
+    simp [invokeO, invokeDefO, h4, h5, h6, procCallName, builtinEnumTarget_enumrInit, invokeBuiltinO, invokeDefO, enumrInitM]
     have hpr2 : ((Expr.assign ctorKey ((Expr.var ctorKey).send "%alloc" [])).seq
                       ((Expr.ivarSet enumrRecv (Expr.var cmpA)).seq
                         ((Expr.ivarSet enumrMeth (Expr.var cmpB)).seq

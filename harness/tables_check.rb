@@ -5,7 +5,8 @@
 # 1. harness/core_methods.rb（CRuby の組み込みのクラスが持つメソッドの名前。harness/ast.rb がレシーバなしの呼び出しを
 #    トップレベルのメソッドとして読んでよいかを決めるのに使う）が、固定した CRuby を何も読み込まずに起動して調べた結果と一致するか
 # 2. harness/ast.rb が「意味論と同じ並び」として持つ表（EXC_CLASSES・IS_A_CLASSES・OPEN_CLASSES・GEN_NAMES）が、
-#    意味論の定義（`spinel-sem tables` が出す）と一致し、TOP_RESERVED が意味論の reservedMethodNames を含むか
+#    意味論の定義（`spinel-sem tables` が出す）と一致し、TOP_RESERVED が意味論の reservedMethodNames を含むか。
+#    TOP_RESERVED と CoreMethods::OBJECT を合わせたもの（トップレベルに定義させない名前）が意味論の topReservedNames と同じか
 # 3. Ruby が組み込みの操作の中で値に暗黙に問い合わせる名前（`to_ary`・`each`・`size` など。harness/implicit_calls_probe.rb が
 #    固定した CRuby で実測する）が、トップレベルに定義できない名前に入っているか
 #
@@ -118,6 +119,9 @@ lean.fetch("openClasses").each do |c, names|
 end
 missing = lean.fetch("reservedMethodNames") - SpinelAst::TOP_RESERVED
 problems << "TOP_RESERVED に、意味論の reservedMethodNames の #{missing.inspect} がありません" unless missing.empty?
+# トップレベルに定義させない名前は、意味論（topReservedNames。runTop が断る）と ast.rb（top_def_name）で同じ並び
+same.call("TOP_RESERVED と CoreMethods::OBJECT を合わせたものと topReservedNames", SpinelAst::TOP_RESERVED | CoreMethods::OBJECT,
+          lean.fetch("topReservedNames"))
 
 # 3. Ruby が値に暗黙に問い合わせる名前（harness/implicit_calls_probe.rb が、意味論が組み込みの値に持つメソッドの操作を
 #    総当たりして実測する）が、トップレベルに定義できない名前（TOP_RESERVED か、Object がすでに持つ名前）に入っているか
@@ -131,7 +135,7 @@ probed.each do |name, op|
 end
 
 if problems.empty?
-  puts "tables-check: ok（CRuby #{probe.fetch('RUBY').first} のメソッド名の表、意味論と同じ並びの表 5 つ、" \
+  puts "tables-check: ok（CRuby #{probe.fetch('RUBY').first} のメソッド名の表、意味論と同じ並びの表 6 つ、" \
        "暗黙に問い合わせる名前 #{probed.size} 個）"
 else
   problems.each { |m| warn "tables-check: #{m}" }

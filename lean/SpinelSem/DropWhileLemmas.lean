@@ -90,7 +90,7 @@ theorem arr_while_call {ms : Methods} {k b : Nat} {f g : String} {xs : List Valu
   have hf0 : Fits c.mode 0 := by have := hfits 0 (by omega); simpa using this
   have hf1 : Fits c.mode 1 := fits_of_or (.inr ⟨by decide, by decide⟩)
   rw [table_succ]
-  simp [invokeO, h2, h3, hpc, htgt, invokeBuiltinO, invokeBlockO, Methods.find?]
+  simp [invokeO, invokeDefO, h2, h3, hpc, htgt, invokeBuiltinO, invokeBlockO, Methods.find?]
   simp [enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumEachE, aryWhileBody,
     Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumNeedBlockE]
   let p : Value → Bool := fun x => (q x).truthy

@@ -271,7 +271,7 @@ theorem range_find_index_val_call {ms : Methods} {k : Nat} {lo up : Int} {x : Bo
   have hf1 : Fits c.mode 1 := fits_of_or (.inr ⟨by decide, by decide⟩)
   rw [table_succ]
   simp only [methodKey, Methods.find?] at h1 h2 h3 ⊢
-  simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_rangeFindIndexNB, invokeBuiltinO, invokeDefO, Methods.find?]
+  simp [invokeO, invokeDefO, h1, h2, h3, procCallName, builtinEnumTarget_rangeFindIndexNB, invokeBuiltinO, invokeDefO, Methods.find?]
   simp [enumFindIndexM, enumMethod, withHomeO, catchRetO, enumFoldE, enumEachE,
     Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU, enumNeedBlockE]
   generalize hB : Expr.seq _ _ = B

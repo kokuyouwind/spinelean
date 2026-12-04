@@ -205,13 +205,13 @@ def outputLines (out : List String) : RunResult :=
 theorem callProgram_correct (mode : IntMode) (ds : List MethodDef) (f : String) (xs : List Int)
     (hl : ∀ x ∈ xs, Fits mode x) (out : List String)
     (hv : ∃ N, ∀ k, N ≤ k → ∃ v st', table ds.reverse k f (xs.map Value.int) { mode := mode, fuel := k } { env := [], out := [] } =
-      (.ok v, st') ∧ st'.out = out) :
+      (.ok v, st') ∧ st'.out = out) (hd : ds.all topDefOk = true := by decide +kernel) :
     ∃ N, ∀ fuel, N ≤ fuel → runProgram mode fuel (callProgram ds f xs) = outputLines out := by
   refine (runDenote_correct mode _ _ (by simp [outputLines])).2 ?_
   obtain ⟨N, hN⟩ := hv
   refine ⟨N, fun k hk => ?_⟩
   obtain ⟨v, st', hcall, hout⟩ := hN k hk
-  rw [runDenote_eq, callProgram, denoteTop_defs, List.append_nil]
+  rw [runDenote_eq, callProgram, denoteTop_defs _ _ _ _ hd, List.append_nil]
   simp only [denoteTop_expr, denote_call, denoteArgs_ints (c := { mode := mode, fuel := k }) xs hl, bindO_ok, hcall, denoteTop_nil]
   simp [toRunResult, RunResult.adjust, outputLines, St.stdout, hout]
 
@@ -243,12 +243,12 @@ theorem denoteTop_callsE (mode : IntMode) (ms : Methods) (k : Nat) :
 theorem callsProgramE_correct (mode : IntMode) (ds : List MethodDef) (calls : List (String × List Expr))
     (vs : List Value)
     (hv : ∃ N, ∀ k, N ≤ k → Forall₂ (CallReturns mode ds.reverse k) calls vs)
-    (ho : ∀ v ∈ vs, v.isObj = false := by simp) :
+    (ho : ∀ v ∈ vs, v.isObj = false := by simp) (hd : ds.all topDefOk = true := by decide +kernel) :
     ∃ N, ∀ fuel, N ≤ fuel → runProgram mode fuel (callsProgramE ds calls) = expectedLines vs := by
   refine (runDenote_correct mode _ _ (by simp [expectedLines])).2 ?_
   obtain ⟨N, hN⟩ := hv
   refine ⟨N, fun k hk => ?_⟩
-  rw [runDenote_eq, callsProgramE, denoteTop_defs, List.append_nil, denoteTop_callsE mode _ k calls vs _ ho (hN k hk)]
+  rw [runDenote_eq, callsProgramE, denoteTop_defs _ _ _ _ hd, List.append_nil, denoteTop_callsE mode _ k calls vs _ ho (hN k hk)]
   simp only [toRunResult, RunResult.adjust, expectedLines, St.stdout, List.reverse_reverse, Option.bind_none, ite_self,
     List.append_nil, Option.map_none]
 

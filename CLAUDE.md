@@ -44,7 +44,7 @@
 │   ├── SpinelSem/RubyM.lean     # 段階1: Ruby の AST → 読める Lean のコード（RubyM）の翻訳 denote
 │   ├── SpinelSem/DenoteProof.lean   # 評価器と翻訳の一致（denote_correct / runDenote_correct）
 │   ├── SpinelSem/RubyMLemmas.lean   # 仕様を証明するための補題（while の不変条件など）
-│   ├── SpinelSem/SimpAttr.lean  # 仕様の証明でよく使う simp の集合 `rubym` の宣言
+│   ├── SpinelSem/SimpAttr.lean  # simp の集合の宣言（仕様の証明でよく使う `rubym` と、生成物の等式 `Code.«m_eq»` が翻訳を開くのに使う `denote_unfold`）
 │   ├── SpinelSem/StringLemmas.lean  # 段階2: String を使う仕様の証明の補題
 │   ├── SpinelSem/ObjectLemmas.lean  # 段階3: 値オブジェクトを使う仕様の証明の補題
 │   ├── SpinelSem/HeapLemmas.lean    # 段階4: ヒープ・配列・ブロックを使う仕様の証明の補題
@@ -96,7 +96,7 @@
 │   ├── SpinelSem/SliceModel.lean        # chunk_while・slice_when の区切りのモデル（sliceRuns・sliceCut。意味論の評価によらない）
 │   ├── SpinelSem/SliceEachLemmas.lean   # 段階61: ブロックを覚える chunk_while・slice_when の Enumerator の中心の繰り返し（arr_slice_p_stopsF_v）と受け渡しの段（each・%each_pack。Proc の値の真偽だけを使う _v 版と true / false の版。ほかの形は系）
 │   ├── SpinelSem/SliceRunLemmas.lean    # 段階62: 区切りの中身の性質（区切りの中のとなりどうし AdjAll・元の列の連続した部分・区切りの極大性 sliceRuns_covers と両どなりで切れている sliceRuns_maximal・長さの最大 maxLen。意味論の評価によらない）
-│   ├── SpinelSem/ChunkMapLemmas.lean    # 段階63: Enumerator の map の一般の仕様 enumr_map_yieldsW（ブロックが決まった番地を書き換えてよい ChunkYieldsW を前提にする）と chunk の場合
+│   ├── SpinelSem/ChunkMapLemmas.lean    # 段階63: Enumerator の map の一般の仕様 enumr_map_yieldsW（正常に終わる形と例外で止まる形を 1 本で示す enumr_map_endW の系。ほかのメソッドも同じ形。docs/decisions/2026-12-04-proof-dedup.md。ブロックが決まった番地を書き換えてよい ChunkYieldsW を前提にする）と chunk の場合
 │   ├── SpinelSem/EnumrSelectLemmas.lean # 段階64: Enumerator の to_a・select・reject の一般の仕様（enumr_select_yieldsW など）と chunk の場合（結果の配列の中身 RunsAtF）
 │   ├── SpinelSem/SliceMapLemmas.lean    # 段階65: chunk_while・slice_when の Enumerator の map・select・reject・to_a（結果の配列の中身 SliceAtF）と Enumerator の filter_map の一般の仕様（enumr_filter_map_yieldsW）
 │   ├── SpinelSem/PartitionLemmas.lean   # 段階66: Enumerator の partition と take_while（break で止まりうる %each_pack の形 PackStopsW を前提にする。配列・Range の each の Enumerator）の一般の仕様
@@ -136,6 +136,7 @@
 │   ├── tables_check.rb      # ast.rb が写している表と core_methods.rb が、意味論・CRuby と一致するかの検査（make check の tables-check。docs/decisions/2026-12-04-receiverless-calls.md）
 │   ├── implicit_calls_probe.rb   # Ruby が値に暗黙に問い合わせる名前（to_ary・each・size など）を CRuby で総当たりして実測する（tables-check が呼ぶ）
 │   ├── implicit_calls_define.rb  # 上の補いの実験（候補の名前を全部 Object に定義して呼ばれたものを記録する。make check では流さない）
+│   ├── implicit_calls_source.rb  # 上の名前の一覧の裏づけを CRuby のソースからも確かめる（ソースは環境にないので CRuby の版を上げたときに手で流す。docs/decisions/2026-12-04-top-def-names.md）
 │   └── targets.txt          # 定理の対象にする Ruby ファイルとモジュール名（bin/balas add が足す。3列目の output-by-spec は全体の出力を手で証明する印）
 ├── tests/programs/          # 手書きのテストプログラム（Spinel のテスト由来のものは出典を明記）
 ├── tests/balas_survey/      # ふつうに書いた Ruby（harness/balas_survey.rb で BalasRuby に通るかを調べる。rewritten/ は書き換えた版。段階33）
@@ -143,7 +144,8 @@
 ├── reports/                 # Spinel への報告候補（下書きのみ。自動で issue を立てない）
 ├── docs/roadmap.md           # 今後の計画（目的は Spinel の文法要素の網羅。ライン L0〜L3 と、ラインを越えたら証明する実証の題材）
 ├── docs/decisions/          # 設計判断の記録（1判断1ファイル、日付入り）
-├── docs/trust-boundary.md   # 何が「証明済み / テスト済み / 信頼する基盤」かの一覧
+├── docs/trust-boundary.md   # 何が「証明済み / テスト済み / 信頼する基盤」かの一覧（主要定理・テストの方法・信頼する基盤）
+├── docs/trust-boundary/     # 上の長い一覧: lemmas.md（段階ごとの補題と Specs の定理）、statement-history.md（主張の変更の記録）、semantics.md（意味論の段階ごとの範囲）
 ├── docs/balas-getting-started.md # はじめての BalasRuby（ふつうの Ruby からの書き換え・まだ書けないもの。段階33）
 ├── docs/balas-spec-guide.md # メソッドの仕様の書き方（bin/balas add --by-spec が作るひな形の埋め方。段階27）
 ├── scripts/check-proofs.sh  # sorry・axiom などの検査
@@ -178,7 +180,7 @@
 
 - `make check` が通ること。最終メッセージに結果の要約行を貼る
 - 定理を足しても一覧に並べる作業は要らない（`make check` の `proofs` が `lean/SpinelSem/` の全定数の公理を調べる。docs/decisions/2026-12-04-remove-checks-lean.md）
-- 信頼する基盤が増えた・減ったら `docs/trust-boundary.md` を更新する
+- 信頼する基盤が増えた・減ったら `docs/trust-boundary.md` を更新する（補題の一覧は `docs/trust-boundary/lemmas.md`、主張の変更の記録は `statement-history.md`、意味論の範囲は `semantics.md` に足す）
 
 ## 証明のルール（最重要・例外なし）
 

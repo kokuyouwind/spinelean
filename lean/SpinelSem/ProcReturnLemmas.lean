@@ -24,7 +24,7 @@ theorem table_call_home {ms : Methods} {k : Nat} {f : String} {m : MethodDef} {v
       | (.ok v, st2) => (.ok v, { st2 with env := st.env, frames := st.frames })
       | (.error e, st2) => (.error e, excFix (fun s => { s with env := st.env, frames := st.frames }) e st2) := by
   rw [table_succ]
-  simp only [invokeO, hf, hl, hp, ite_true, withHomeO]
+  simp only [invokeO, invokeDefO, hf, hl, hp, ite_true, withHomeO]
   rfl
 
 /-- 印を置くメソッドの本体が値 `v` で終わるなら、呼び出しも `v` を返し、ローカル変数は元に戻る。 -/

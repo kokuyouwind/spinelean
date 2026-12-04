@@ -1247,6 +1247,7 @@ def SpinelRun.tablesJson (cands : List String) : Json :=
     ("builtinClassNames", strs builtinClassNames),
     ("structGenNames", strs structGenNames),
     ("reservedMethodNames", strs reservedMethodNames),
+    ("topReservedNames", strs topReservedNames),
     ("openClasses", Json.mkObj (openableClasses.map fun c => (c, strs (builtinMethodNames c ++ primEnumrNames c))))]
 
 def main (args : List String) : IO UInt32 := do

@@ -50,4 +50,7 @@ def RecFn.codegen (f : RecFn) : MethodDef where
 def RecFn.program (f : RecFn) (n : Nat) (xs : List Int) : Program :=
   [.defn f.codegen, .expr (.puts [.call f.name ((n : Int) :: xs |>.map Expr.int)])]
 
+/-- 整形式の関数から生成した `def` の名前は、トップレベルに定義できる（`runTop` が受け付ける）。 -/
+theorem RecFn.codegen_topDefOk {f : RecFn} (hwf : f.WF) : SpinelSem.topDefOk f.codegen = true := hwf.2.1
+
 end SpinelSem.DSL

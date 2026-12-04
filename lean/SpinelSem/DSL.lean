@@ -174,7 +174,7 @@ def validIdent (s : String) : Bool :=
 
 def RecFn.WF (f : RecFn) : Prop :=
   let all := f.counter :: f.params
-  validIdent f.name = true ∧ all.all validIdent = true ∧ all.Nodup ∧ f.name ∉ all ∧
+  validIdent f.name = true ∧ topNameOk f.name = true ∧ all.all validIdent = true ∧ all.Nodup ∧ f.name ∉ all ∧
   f.recArgs.length = f.params.length ∧
   f.base.hasRec = false ∧ f.recArgs.all (·.hasRec == false) = true ∧
   (∀ x ∈ f.base.vars ++ f.step.vars ++ (f.recArgs.flatMap IExpr.vars), x ∈ all)

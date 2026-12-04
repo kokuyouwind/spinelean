@@ -88,8 +88,9 @@ Enumerator の段は、覚えているメソッドが `%chunk_y`・`%chunk_while
 4. `map`・`select`・`partition`・`take_while`・`each_with_index` などの一般の仕様は、`ChunkYieldsW`・`PackStopsW` を前提に
    しているので、そのまま使える
 5. Enumerator のメソッドの一般の仕様を新しく足すとき、正常に終わる形（`*_yieldsW`）と例外で止まる形（`*_errW`）の両方が
-   要るなら、証明を 2 回書かない。「メソッドを開く等式」と「ブロック1回ぶんの補題」を切り出して、2つの形で共有する
-   （段階63〜78 の 9 組は 2 回書いたまま残っている。下の「やらなかったこと」）
+   要るなら、証明を 2 回書かない。`%each_pack` の呼び出しを変数 `pack` に置いた定理 `enumr_X_endW` を 1 本示し、
+   結論を「正常に終わるなら … ∧ 例外で止まるなら …」の組にする。2つの形はその `.1`・`.2` として出す
+   （docs/decisions/2026-12-04-proof-dedup.md。`enumr_map_endW` が見本）
 
 ## 確かめたこと
 
@@ -133,13 +134,8 @@ Enumerator の段は、覚えているメソッドが `%chunk_y`・`%chunk_while
 
 ## やらなかったこと（次の候補）
 
-- `chunk_p_step`（約 370 行）の中の繰り返し: 「閉じた区切りをブロックに渡す」形が 4 か所、変数の表が保たれることの確認が
-  場合ごとにある。補題に切り出せば短くなる
-- `chunkYieldsW_fwd`・`chunkStopsW_fwd`・`chunkErrW_fwd`・`chunkErrStopsW_fwd` の 4 本は証明がほぼ同じ（前提と結論の両方が
-  違うので、互いの系にはならない）
-- Enumerator の `to_a`・`select`・`reject`・`map`・`filter_map`・`partition`・`each_with_index`・`take_while`・`drop_while` の
-  一般の仕様は、正常に終わる形（`*_yieldsW`）と例外で止まる形（`*_errW`）で、証明の 9 割が同じ。メソッドごとに
-  「メソッドを開く等式」と「ブロック1回ぶんの補題」を切り出せば、受け渡しの段と同じやり方で半分ほどになる見込み
+- `chunk_p_step` の中の繰り返し、`*_fwd` 4 本の重なり、Enumerator の一般の仕様 9 組の重なりは、あとで直した
+  （docs/decisions/2026-12-04-proof-dedup.md）
 - `enumr_fwd_pack_unfold` と `enumr_fwd_each_unfold` は、`%each_pack` か `each` かが違うだけの同じ手順
 
 ## 信頼する基盤

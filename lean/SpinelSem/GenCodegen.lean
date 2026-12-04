@@ -47,4 +47,7 @@ def GenFn.codegen (f : GenFn) : MethodDef where
 def GenFn.program (f : GenFn) (xs : List Int) : Program :=
   [.defn f.codegen, .expr (.puts [.call f.name (xs.map Expr.int)])]
 
+/-- 整形式の関数から生成した `def` の名前は、トップレベルに定義できる（`runTop` が受け付ける）。 -/
+theorem GenFn.codegen_topDefOk {f : GenFn} (hwf : f.WF) : SpinelSem.topDefOk f.codegen = true := hwf.2.1
+
 end SpinelSem.DSL

@@ -4,7 +4,7 @@ import SpinelSem.Correct
 
 namespace SpinelSem.DSL
 
-open SpinelSem (IntMode Methods St eval evalArgs evalLit evalBinOp intBinOp liftE inInt64 Value invokeO)
+open SpinelSem (IntMode Methods St eval evalArgs evalLit evalBinOp intBinOp liftE inInt64 Value invokeO invokeDefO)
 
 /-!
 # コード生成器の正しさの証明（関数・プログラムのレベル）
@@ -208,7 +208,7 @@ theorem RecFn.eval_body (f : RecFn) (hwf : f.WF) (m : IntMode) (ms : Methods)
     chkM m (n : Int) = some (n : Int) → f.denoteM m n xs = some v →
     (st : St) → EvalsTo m ms { st with env := f.bodyEnv n xs } f.codegen.body (.int v)
   | n, xs, v, hl, hn, hv, st => by
-    obtain ⟨_, _, _, _, hlen, hbase, hargs, hvars⟩ := hwf
+    obtain ⟨_, _, _, _, _, hlen, hbase, hargs, hvars⟩ := hwf
     have hρ : ∀ x ∈ f.counter :: f.params,
         SpinelSem.Env.lookup ({ st with env := f.bodyEnv n xs } : St).env x = .int ((f.env n xs).get x) :=
       fun x hx => f.bodyEnv_lookup n xs hl x hx
@@ -246,12 +246,12 @@ theorem RecFn.eval_body (f : RecFn) (hwf : f.WF) (m : IntMode) (ms : Methods)
       obtain ⟨Na, hNa⟩ := evalArgs_of_forall2 m ms st' (.cons hhead htail)
       -- 帰納法の仮定
       have hasl : as.length = f.params.length := by rw [mapM_length _ has, hlen]
-      obtain ⟨Nr, hNr⟩ := f.eval_body ⟨‹_›, ‹_›, ‹_›, ‹_›, hlen, hbase, hargs, hvars⟩ m ms hms k as r hasl
+      obtain ⟨Nr, hNr⟩ := f.eval_body ⟨‹_›, ‹_›, ‹_›, ‹_›, ‹_›, hlen, hbase, hargs, hvars⟩ m ms hms k as r hasl
         (chkM_pred hn) hr st'
       have hrec : EvalsTo m ms st' f.recCall (.int r) := by
         refine ⟨max Na Nr + 1, fun fuel hf => ?_⟩
         obtain ⟨j, rfl⟩ : ∃ j, fuel = j + 1 := ⟨fuel - 1, by omega⟩
-        simp only [RecFn.recCall, eval, hNa j (by omega), invokeO, hms, f.codegen_noProcRet, SpinelSem.withHomeO_false]
+        simp only [RecFn.recCall, eval, hNa j (by omega), invokeO, invokeDefO, hms, f.codegen_noProcRet, SpinelSem.withHomeO_false]
         have hlen' : (f.codegen.params.length = (Value.int (k : Int) :: as.map Value.int).length) := by
           simp [RecFn.codegen, hasl]
         simp only [hlen', ↓reduceIte]
@@ -292,7 +292,7 @@ theorem RecFn.runProgram_correct (f : RecFn) (hwf : f.WF) (m : IntMode) (n : Nat
   have hcall : EvalsTo m [f.codegen] st0 (.call f.name (((n : Int) :: xs).map Expr.int)) (.int v) := by
     refine ⟨max Na Nb + 1, fun fuel hf => ?_⟩
     obtain ⟨j, rfl⟩ : ∃ j, fuel = j + 1 := ⟨fuel - 1, by omega⟩
-    simp only [eval, hNa j (by omega), invokeO, hms, f.codegen_noProcRet, SpinelSem.withHomeO_false]
+    simp only [eval, hNa j (by omega), invokeO, invokeDefO, hms, f.codegen_noProcRet, SpinelSem.withHomeO_false]
     have hlen' : f.codegen.params.length = (((n : Int) :: xs).map Value.int).length := by
       simp [RecFn.codegen, hl]
     simp only [hlen', ↓reduceIte]
@@ -305,7 +305,7 @@ theorem RecFn.runProgram_correct (f : RecFn) (hwf : f.WF) (m : IntMode) (n : Nat
   refine ⟨Np + 1, fun fuel hf => ?_⟩
   obtain ⟨j, rfl⟩ : ∃ j, fuel = j + 1 := ⟨fuel - 1, by omega⟩
   rw [SpinelSem.runProgram_of_noWhile (f.program_noWhile n xs)]
-  simp only [RecFn.program, SpinelSem.runTop, eval, List.map_cons]
+  simp only [RecFn.program, SpinelSem.runTop, f.codegen_topDefOk hwf, ↓reduceIte, eval, List.map_cons]
   rw [hNp j (by omega)]
   simp [expected, SpinelSem.St.stdout, st0]
 
