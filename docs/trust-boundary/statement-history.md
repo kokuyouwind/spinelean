@@ -375,3 +375,7 @@ RuntimeError の一般の仕様（`ChunkReservedLemmas.lean`）を証明した�
 `enumr_chunk_filter_map_errK`・`enumr_chunk_partition_errK`・`enumr_chunk_reject_errK`・`enumr_chunk_each_with_index_errK`・
 `enumr_chunk_take_while_errK`・`enumr_chunk_drop_while_errK`・`enumr_chunk_take_while_errStopsK`・`enumr_chunk_pack_errK` を、例外を `ChunkStop` で
 一般にした `*G` 版の系にした。名前と主張は変えていない（`scripts/statement-diff.sh` で照合）。意味論・`harness/ast.rb`・凍結した主張は変えていない。
+
+段階88（2026-12-05、`docs/decisions/2026-12-05-stateful-uniq.md`）で、段階78 の `arr_uniq_blk_call` を、状態を変えるブロックの一般の仕様
+`arr_uniq_blk_inv` と要素が1つ以下の `arr_uniq_blk_short` の系にした。名前と主張は変えていない（`scripts/statement-diff.sh` で照合）。
+意味論・`harness/ast.rb`・凍結した主張は変えていない。

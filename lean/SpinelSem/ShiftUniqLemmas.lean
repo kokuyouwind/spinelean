@@ -12,6 +12,8 @@ docs/decisions/2026-12-03-shift-uniq-block.md。
 - `arr_delete_blk_int_call`: Integer の配列のブロックつきの `delete(n)`。`n` があればブロックを呼ばずに取り除き、
   なければ状態を変えずにブロックの値を返す
 - `arr_shift_run`・`arr_shift_n_run`: `shift`・`shift(n)`
+- 段階88（docs/decisions/2026-12-05-stateful-uniq.md）: 状態を変えるブロックの `uniq`（`arr_uniq_blk_inv`。結果はキーの列を別に
+  与えた `uniqKeysL`）と、要素が1つ以下の `arr_uniq_blk_short`。`arr_uniq_blk_call` はこの2つの系
 -/
 
 namespace SpinelSem
@@ -147,105 +149,182 @@ theorem uniqByL_comp_inj {α β δ : Type} [DecidableEq β] [DecidableEq δ] (h 
 theorem builtinEnumTarget_arrUniq : builtinEnumTarget? "Array#uniq&" = some (aryUniqM, true) := by
   with_unfolding_all rfl
 
-/-- **組み込みの Array の `uniq`（ブロックつき）**: ブロックが状態を変えずに要素 `x` について Hash のキーにできる値（`hashKeyOk`:
-Integer・String・Symbol・nil・true・false）`q x` を返すなら、`uniq { ... }` は、キー `q x` がはじめて出た要素だけを残した列
-`uniqByL q xs` の新しい配列を返す。出力は変えず、ヒープは末尾が伸びる（長さが2以上なら、作業用の Hash と結果の配列）だけ。 -/
-theorem arr_uniq_blk_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx} {st : St} {ub : Blk} {q : Value → Value}
-    (hms : NoDef ms "Array#uniq&") (hc : c.blk = some ub) (ha : arrGet st.heap b = some xs) (hfuel : xs.length < c.fuel)
-    (hq : ∀ x ∈ xs, ∀ s, s.frames = st.frames → ub [x] s = (.ok (q x), s))
-    (hkey : ∀ x ∈ xs, hashKeyOk (q x) = true) :
-    ∃ t a, table ms (k + 1) (blockName (methodKey "Array" "uniq")) [.ref "Array" b] c st =
-      (.ok (.ref "Array" a), { st with heap := st.heap ++ t }) ∧ arrGet (st.heap ++ t) a = some (uniqByL q xs) := by
+/-- キーの列 `ks` を要素の列 `xs` と並べて与え、キーがはじめて出た位置の要素だけを残した列。ブロックの値が呼んだときの状態で
+決まる `uniq { ... }`（段階88）の結果で、キーが要素の関数なら `uniqByL` と同じ（`uniqKeysL_map`）。 -/
+def uniqKeysL {α β : Type} [DecidableEq β] (xs : List α) (ks : List β) : List α :=
+  (uniqByL Prod.snd (xs.zip ks)).map Prod.fst
+
+theorem uniqKeysL_map {α β : Type} [DecidableEq β] (q : α → β) (xs : List α) : uniqKeysL xs (xs.map q) = uniqByL q xs := by
+  have : xs.zip (xs.map q) = xs.map (fun x => (x, q x)) := by
+    induction xs with
+    | nil => rfl
+    | cons x xs ih => simp [ih]
+  rw [uniqKeysL, this, uniqByL_map, List.map_map]
+  have hc : (Prod.snd ∘ fun x => (x, q x)) = q := rfl
+  rw [hc, show (Prod.fst ∘ fun x => (x, q x)) = id from rfl, List.map_id]
+
+/-- **組み込みの Array の `uniq`（ブロックつき、要素が1つ以下）**: ブロックを呼ばずに、元の列の写しの新しい配列をヒープの末尾に作って返す
+（CRuby の `rb_ary_uniq`）。 -/
+theorem arr_uniq_blk_short {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx} {st : St}
+    (hms : NoDef ms "Array#uniq&") (ha : arrGet st.heap b = some xs) (hs : xs.length ≤ 1) :
+    table ms (k + 1) (blockName (methodKey "Array" "uniq")) [.ref "Array" b] c st =
+      (.ok (.ref "Array" st.heap.length), { st with heap := st.heap ++ [.arr xs] }) := by
   obtain ⟨h1, h2, h3⟩ := hms
   rw [table_succ]
   simp only [blockName, methodKey, Methods.find?] at h1 h2 h3 ⊢
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_arrUniq, invokeBuiltinO, invokeBlockO, Methods.find?]
   simp [aryUniqM, enumUniqE, enumMethod, withHomeO, catchRetO, enumFoldE, enumEachE,
     Expr.hasProcRet, Expr.hasProcRetList, enumPushE]
-  generalize hB : Expr.ite _ _ _ = B
-  have key : ∃ t a S, denote (table ms k) B c { env := [(blockMarker, Value.bool true), (selfKey, Value.ref "Array" b)], out := st.out, heap := st.heap, frames := st.frames } =
-      (.ok (.ref "Array" a), S) ∧ S.out = st.out ∧ S.heap = st.heap ++ t ∧ S.frames = st.frames ∧
-        arrGet (st.heap ++ t) a = some (uniqByL q xs) := by
-    subst hB
-    simp [rubym, denote, selfVal, evalSelf, liftE, Env.set, List.lookup, Env.lookup, selfKey, denoteArgs_nil, denoteArgs_cons,
-      dispatch, dispatchO, enumFallback, builtinEnumPlainNames, arraySendO, ha, blockMarker]
-    by_cases hs : (xs.length : Int) ≤ 1
-    · refine ⟨[.arr xs], st.heap.length,
-        { env := [("%block", Value.bool true), ("self", .ref "Array" b)], out := st.out, heap := st.heap ++ [.arr xs],
-          frames := st.frames }, ?_⟩
-      have hs' : xs.length ≤ 1 := by omega
-      simp [hs, allocO, uniqByL_short q hs']
-    · simp only [hs, ite_false]
-      simp [hashLit, hashLitO, hashPairs, arrLit, allocO, enumS, enumR, List.lookup, hashKeyOk]
-      rw [sendBlock_array]
-      generalize hBK : (fun ws s => (blockM [enumX] [enumX, enumY, cmpVar] _).run ws c s) = BK
-      let L := st.heap.length
-      let U : Nat → List Value := fun i => uniqByL q (xs.take i)
-      let I : Nat → St → Prop := fun i s =>
-        s.heap = st.heap ++ [.hash (((U i).map q).map (fun y => (y, .bool true))) .nil 0, .arr (U i)] ∧ s.out = st.out ∧
-        s.frames = st.frames ∧ List.lookup "%r" s.env = some (.ref "Array" (L + 1)) ∧
-        List.lookup "%s" s.env = some (.ref "Hash" L) ∧ List.lookup blockMarker s.env = some (.bool true) ∧
-        List.lookup "%x" s.env = none ∧ List.lookup "%y" s.env = none ∧ List.lookup "%c" s.env = none
-      have hstep : ∀ i (hi : i < xs.length) s, I i s → ∃ v s', BK [xs[i]] s = (.ok v, s') ∧ I (i + 1) s' := by
-        intro i hi s ⟨hsh, hso, hsf, hr, hS, hm, hx, hy, hc'⟩
-        subst hBK
-        have hxi : xs[i] ∈ xs := List.getElem_mem hi
-        have hk := hkey _ hxi
-        have hq' : ∀ e, ub [xs[i]] { s with env := e } = (.ok (q xs[i]), { s with env := e }) := fun e => hq _ hxi _ hsf
-        have hm1 : List.lookup blockMarker (s.env.set "%x" xs[i]) = some (.bool true) := by
-          rw [lookup_set_ne _ _ (by decide)]; exact hm
-        have hS2 : List.lookup "%s" ((s.env.set "%x" xs[i]).set "%y" (q xs[i])) = some (.ref "Hash" L) := by
-          rw [lookup_set_ne _ _ (by decide), lookup_set_ne _ _ (by decide)]; exact hS
-        have hr2 : List.lookup "%r" ((s.env.set "%x" xs[i]).set "%y" (q xs[i])) = some (.ref "Array" (L + 1)) := by
-          rw [lookup_set_ne _ _ (by decide), lookup_set_ne _ _ (by decide)]; exact hr
-        have hhg : hashGet s.heap L = some (((U i).map q).map (fun y => (y, .bool true)), .nil, 0) := by
-          rw [hsh]; simp [hashGet, L]
-        simp [Block.run, blockM, blockO, bindParams, rubym, enumX, enumY, cmpVar, denoteArgs_cons, denoteArgs_nil, denote,
-          var, blockGivenM_run, hm1, env_lookup_eq, lookup_set_self, yieldM, yieldO, hc, hq',
-          dispatch, dispatchO, enumFallback, builtinEnumPlainNames, hashSendO, hhg, hk, hS2, hr2]
-        have hx2 : List.lookup "%x" ((s.env.set "%x" xs[i]).set "%y" (q xs[i])) = some xs[i] := by
-          rw [lookup_set_ne _ _ (by decide), lookup_set_self]
-        have hU : U (i + 1) = if q xs[i] ∈ (U i).map q then U i else U i ++ [xs[i]] := by
-          simp only [U]; rw [take_succ_snoc hi, uniqByL_snoc]
-        have hm' : List.lookup "%block" s.env = some (.bool true) := hm
-        have hlk : List.lookup (q xs[i]) (List.map ((fun y => (y, Value.bool true)) ∘ q) (U i)) =
-            if q xs[i] ∈ (U i).map q then some (.bool true) else none := by
-          rw [← List.map_map, lookup_map_pair]
-        simp only [hlk]
-        by_cases hmem : q xs[i] ∈ (U i).map q
-        · simp only [hmem, ite_true]
-          simp [handleO, excO]
-          refine ⟨_, _, ⟨rfl, rfl⟩, ?_, hso, hsf, ?_, ?_, ?_, ?_, ?_, ?_⟩
-          · rw [hsh, hU]; simp [hmem]
-          all_goals simp only [restoreVars, hx, hy, hc']
-          all_goals simp only [lookup_filter_ite, lookup_set_ite]
-          all_goals simp [hr, hS, hm', blockMarker]
-        · simp only [hmem, ite_false]
-          have hins : hashInsert (List.map ((fun y => (y, Value.bool true)) ∘ q) (U i)) (q xs[i]) (.bool true) =
-              ((((U i).map q) ++ [q xs[i]]).map (fun y => (y, Value.bool true))) := by
-            simp [hashInsert, hlk, hmem]
-          simp only [hx2, hins, St.setHeap, hsh, Option.getD_some]
-          simp only [L]
-          simp only [heap_set_pair1]
-          simp [arraySendO, St.setHeap, handleO, excO]
-          refine ⟨_, _, ⟨rfl, rfl⟩, ?_, hso, hsf, ?_, ?_, ?_, ?_, ?_, ?_⟩
-          · rw [hU]; simp [hmem]
-          all_goals simp only [restoreVars, hx, hy, hc']
-          all_goals simp only [lookup_filter_ite, lookup_set_ite]
-          all_goals simp [hr, hS, hm', blockMarker]
-      let E0 : Env := [("%r", Value.ref "Array" (L + 1)), ("%s", Value.ref "Hash" L), ("%block", Value.bool true),
-        ("self", Value.ref "Array" b)]
-      have h0 : I 0 { env := E0, out := st.out, heap := st.heap ++ [.hash [] .nil 0, .arr []], frames := st.frames } :=
-        ⟨by simp [U, uniqByL, uniqByAcc], rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-      obtain ⟨s', h, hsh, hso, hsf, hr, -⟩ :=
-        each_arr_inv_of_stops (mode := c.mode) I (fun i s hI => by rw [hI.1]; exact arrGet_append_left ha) hstep hfuel h0
-      simp only [E0, L] at h
-      rw [h]
-      refine ⟨[.hash (((U xs.length).map q).map (fun y => (y, .bool true))) .nil 0, .arr (U xs.length)], L + 1, s', ?_⟩
-      simp [bindO, hr, hso, hsh, hsf, U, L]
-  obtain ⟨t, a, S, h1, h2, h3, h4, h5⟩ := key
-  refine ⟨t, a, ?_, h5⟩
-  rw [h1]; cases S; simp_all
+  have hs' : (xs.length : Int) ≤ 1 := by omega
+  simp [rubym, denote, selfVal, evalSelf, liftE, Env.set, List.lookup, Env.lookup, selfKey, denoteArgs_nil, denoteArgs_cons,
+    dispatch, dispatchO, enumFallback, builtinEnumPlainNames, arraySendO, ha, blockMarker, hs', allocO]
+
+/-- **組み込みの Array の `uniq`（状態を変えるブロック、段階88）**: 要素が2つ以上の配列 `xs` について、ブロックが `i` 番目の要素を
+受けて Hash のキーにできる値 `ks[i]` を返し、不変条件 `J i` を `J (i + 1)` に進めるなら、`uniq { ... }` はキーがはじめて出た位置の
+要素だけを残した列 `uniqKeysL xs ks` の新しい配列を返し、`J xs.length` が成り立つ。ブロックは呼び出し元の変数（`frames`）・出力・
+ヒープの `W` の番地を書き換え、ヒープの末尾に足してよい。`W` には元の配列の番地 `b` を入れない（入れると `each` が読む列が変わる）。
+`J` は、ローカル変数（`env`）、ヒープの末尾に足すこと、作業用の Hash と結果の配列の番地（`st.heap.length` とその次）の書き換えで
+変わらないものにする。ブロックが状態を変えないなら `arr_uniq_blk_call` になる。 -/
+theorem arr_uniq_blk_inv {ms : Methods} {k b : Nat} {xs ks : List Value} {c : Ctx} {st : St} {ub : Blk}
+    {W : Nat → Prop} {J : Nat → St → Prop}
+    (hms : NoDef ms "Array#uniq&") (hc : c.blk = some ub) (ha : arrGet st.heap b = some xs) (hfuel : xs.length < c.fuel)
+    (h2 : 2 ≤ xs.length) (hlen : ks.length = xs.length) (hkey : ∀ v ∈ ks, hashKeyOk v = true)
+    (hW : ∀ j, W j → j < st.heap.length ∧ j ≠ b)
+    (hJe : ∀ i s (e : Env), J i s → J i { s with env := e })
+    (hJa : ∀ i s (t : Heap), J i s → J i { s with heap := s.heap ++ t })
+    (hJs : ∀ i s j o, J i s → (j = st.heap.length ∨ j = st.heap.length + 1) → J i { s with heap := s.heap.set j o })
+    (hJ0 : J 0 st)
+    (hblk : ∀ i (hi : i < xs.length) s, J i s → HeapUpd W st.heap s.heap →
+      ∃ s', ub [xs[i]] s = (.ok (ks[i]'(by omega)), s') ∧ s'.env = s.env ∧ HeapUpd W s.heap s'.heap ∧ J (i + 1) s') :
+    ∃ s', table ms (k + 1) (blockName (methodKey "Array" "uniq")) [.ref "Array" b] c st =
+      (.ok (.ref "Array" (st.heap.length + 1)), s') ∧ s'.env = st.env ∧ HeapUpd W st.heap s'.heap ∧
+      arrGet s'.heap (st.heap.length + 1) = some (uniqKeysL xs ks) ∧ J xs.length s' := by
+  obtain ⟨h1, h2', h3⟩ := hms
+  rw [table_succ]
+  simp only [blockName, methodKey, Methods.find?] at h1 h2' h3 ⊢
+  simp [invokeO, h1, h2', h3, procCallName, builtinEnumTarget_arrUniq, invokeBuiltinO, invokeBlockO, Methods.find?]
+  simp [aryUniqM, enumUniqE, enumMethod, withHomeO, catchRetO, enumFoldE, enumEachE,
+    Expr.hasProcRet, Expr.hasProcRetList, enumPushE]
+  have hs : ¬ (xs.length : Int) ≤ 1 := by omega
+  simp [rubym, denote, selfVal, evalSelf, liftE, Env.set, List.lookup, Env.lookup, selfKey, denoteArgs_nil, denoteArgs_cons,
+    dispatch, dispatchO, enumFallback, builtinEnumPlainNames, arraySendO, ha, blockMarker, hs]
+  simp [hashLit, hashLitO, hashPairs, arrLit, allocO, enumS, enumR, List.lookup, hashKeyOk]
+  rw [sendBlock_array]
+  generalize hBK : (fun ws s => (blockM [enumX] [enumX, enumY, cmpVar] _).run ws c s) = BK
+  let L := st.heap.length
+  let U : Nat → List (Value × Value) := fun i => uniqByL Prod.snd ((xs.zip ks).take i)
+  let I : Nat → St → Prop := fun i s =>
+    s.heap[L]? = some (.hash (((U i).map Prod.snd).map (fun y => (y, .bool true))) .nil 0) ∧
+    s.heap[L + 1]? = some (.arr ((U i).map Prod.fst)) ∧ HeapUpd W st.heap s.heap ∧ J i s ∧
+    List.lookup "%r" s.env = some (.ref "Array" (L + 1)) ∧
+    List.lookup "%s" s.env = some (.ref "Hash" L) ∧ List.lookup blockMarker s.env = some (.bool true) ∧
+    List.lookup "%x" s.env = none ∧ List.lookup "%y" s.env = none ∧ List.lookup "%c" s.env = none
+  have hbW : ¬ W b := fun hb => (hW b hb).2 rfl
+  have hstep : ∀ i (hi : i < xs.length) s, I i s → ∃ v s', BK [xs[i]] s = (.ok v, s') ∧ I (i + 1) s' := by
+    intro i hi s ⟨hL0, hL1, hu, hJ, hr, hS, hm, hx, hy, hc'⟩
+    subst hBK
+    have hik : i < ks.length := by omega
+    have hk := hkey _ (List.getElem_mem hik)
+    have hm1 : List.lookup blockMarker (s.env.set "%x" xs[i]) = some (.bool true) := by
+      rw [lookup_set_ne _ _ (by decide)]; exact hm
+    simp [Block.run, blockM, blockO, bindParams, rubym, enumX, enumY, cmpVar, denoteArgs_cons, denoteArgs_nil, denote,
+      var, blockGivenM_run, hm1, env_lookup_eq, lookup_set_self, yieldM, yieldO, hc]
+    obtain ⟨⟨e', o', h', f'⟩, hrun, henv, hu', hJ'⟩ :=
+      hblk i hi ⟨s.env.set "%x" xs[i], s.out, s.heap, s.frames⟩ (hJe _ _ _ hJ) hu
+    simp only at henv hu'
+    subst henv
+    rw [hrun]
+    have hLW : ¬ W L := fun h => Nat.lt_irrefl _ (hW L h).1
+    have hL1W : ¬ W (L + 1) := fun h => by have := (hW _ h).1; omega
+    have hL0' := hu'.getElem? hLW hL0
+    have hL1' := hu'.getElem? hL1W hL1
+    have hS2 : List.lookup "%s" ((s.env.set "%x" xs[i]).set "%y" ks[i]) = some (.ref "Hash" L) := by
+      rw [lookup_set_ne _ _ (by decide), lookup_set_ne _ _ (by decide)]; exact hS
+    have hr2 : List.lookup "%r" ((s.env.set "%x" xs[i]).set "%y" ks[i]) = some (.ref "Array" (L + 1)) := by
+      rw [lookup_set_ne _ _ (by decide), lookup_set_ne _ _ (by decide)]; exact hr
+    have hhg : hashGet h' L = some (((U i).map Prod.snd).map (fun y => (y, .bool true)), .nil, 0) := by
+      simp [hashGet, hL0']
+    simp [bindO, dispatch, dispatchO, enumFallback, builtinEnumPlainNames, hashSendO, hhg, hk, hS2]
+    have hx2 : List.lookup "%x" ((s.env.set "%x" xs[i]).set "%y" ks[i]) = some xs[i] := by
+      rw [lookup_set_ne _ _ (by decide), lookup_set_self]
+    have hy2 : List.lookup "%y" ((s.env.set "%x" xs[i]).set "%y" ks[i]) = some ks[i] := lookup_set_self _ _ _
+    have hU : U (i + 1) = if ks[i] ∈ (U i).map Prod.snd then U i else U i ++ [(xs[i], ks[i])] := by
+      have hz : i < (xs.zip ks).length := by simp; omega
+      simp only [U]; rw [take_succ_snoc hz, uniqByL_snoc, List.getElem_zip]
+    have hm' : List.lookup "%block" s.env = some (.bool true) := hm
+    have hlk : List.lookup ks[i] (List.map ((fun y => (y, Value.bool true)) ∘ Prod.snd) (U i)) =
+        if ks[i] ∈ (U i).map Prod.snd then some (.bool true) else none := by
+      rw [← List.map_map, lookup_map_pair]
+    have huu := hu.trans hu'
+    simp only [hlk, hy2, hk, Option.getD_some, ite_true]
+    by_cases hmem : ks[i] ∈ (U i).map Prod.snd
+    · simp only [hmem, ite_true]
+      simp [handleO, excO]
+      refine ⟨_, _, ⟨rfl, rfl⟩, ?_, ?_, huu, hJe _ _ _ hJ', ?_, ?_, ?_, ?_, ?_, ?_⟩
+      · rw [hU]; simpa [hmem] using hL0'
+      · rw [hU]; simpa [hmem] using hL1'
+      all_goals simp only [restoreVars, hx, hy, hc']
+      all_goals simp only [lookup_filter_ite, lookup_set_ite]
+      all_goals simp [hr, hS, hm', blockMarker]
+    · simp only [hmem, ite_false]
+      have hins : hashInsert (List.map ((fun y => (y, Value.bool true)) ∘ Prod.snd) (U i)) ks[i] (.bool true) =
+          ((((U i).map Prod.snd) ++ [ks[i]]).map (fun y => (y, Value.bool true))) := by
+        simp [hashInsert, hlk, hmem]
+      have harr : ∀ o, arrGet (h'.set L o) (L + 1) = some ((U i).map Prod.fst) := by
+        intro o; simp [arrGet, hL1']
+      simp [hx2, hins, St.setHeap, hr2, arraySendO, harr, handleO, excO]
+      have hlt : L + 1 < h'.length := by
+        rcases Nat.lt_or_ge (L + 1) h'.length with h | h
+        · exact h
+        · rw [List.getElem?_eq_none h] at hL1'; cases hL1'
+      have hset : ∀ (H : Heap) j o, L ≤ j → HeapUpd W st.heap H → HeapUpd W st.heap (H.set j o) :=
+        fun H j o hj hH => ⟨by simpa using hH.1, fun q hq hw => by
+          rw [List.getElem?_set_ne (by omega)]; exact hH.2 q hq hw⟩
+      refine ⟨_, _, ⟨rfl, rfl⟩, ?_, ?_, hset _ _ _ (by omega) (hset _ _ _ (Nat.le_refl _) huu),
+        hJe _ _ _ (hJs _ _ _ _ (hJs _ _ _ _ hJ' (.inl rfl)) (.inr rfl)), ?_, ?_, ?_, ?_, ?_, ?_⟩
+      · have hlt0 : L < h'.length := by omega
+        rw [hU]; simp [hmem, hlt0]
+      · rw [hU]; simp [hmem, hlt]
+      all_goals simp only [restoreVars, hx, hy, hc']
+      all_goals simp only [lookup_filter_ite, lookup_set_ite]
+      all_goals simp [hr, hS, hm', blockMarker]
+  let E0 : Env := [("%r", Value.ref "Array" (L + 1)), ("%s", Value.ref "Hash" L), ("%block", Value.bool true),
+    ("self", Value.ref "Array" b)]
+  have h0 : I 0 { env := E0, out := st.out, heap := st.heap ++ [.hash [] .nil 0, .arr []], frames := st.frames } :=
+    ⟨by simp [U, uniqByL, uniqByAcc, L], by simp [U, uniqByL, uniqByAcc, L], HeapUpd.append _ _ _,
+      hJe _ _ _ (hJa _ _ _ hJ0), rfl, rfl, rfl, rfl, rfl, rfl⟩
+  obtain ⟨s', h, hL0, hL1, hu, hJ, hr, -⟩ :=
+    each_arr_inv_of_stops (mode := c.mode) I (fun i s hI => hI.2.2.1.arrGet hbW ha) hstep hfuel h0
+  simp only [E0, L] at h
+  rw [h]
+  have hUn : U xs.length = uniqByL Prod.snd (xs.zip ks) := by
+    simp only [U]; rw [List.take_of_length_le (by simp; omega)]
+  refine ⟨{ env := st.env, out := s'.out, heap := s'.heap, frames := s'.frames }, by simp [bindO, hr, L], rfl, hu, ?_,
+    hJe _ _ _ hJ⟩
+  simp [arrGet, hL1, hUn, uniqKeysL, L]
+/-- **組み込みの Array の `uniq`（ブロックつき）**: ブロックが状態を変えずに要素 `x` について Hash のキーにできる値（`hashKeyOk`:
+Integer・String・Symbol・nil・true・false）`q x` を返すなら、`uniq { ... }` は、キー `q x` がはじめて出た要素だけを残した列
+`uniqByL q xs` の新しい配列を返す。出力は変えず、ヒープは末尾が伸びる（長さが2以上なら、作業用の Hash と結果の配列）だけ。
+段階88 から `arr_uniq_blk_short` と `arr_uniq_blk_inv` の系（主張は段階78 のまま）。 -/
+theorem arr_uniq_blk_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx} {st : St} {ub : Blk} {q : Value → Value}
+    (hms : NoDef ms "Array#uniq&") (hc : c.blk = some ub) (ha : arrGet st.heap b = some xs) (hfuel : xs.length < c.fuel)
+    (hq : ∀ x ∈ xs, ∀ s, s.frames = st.frames → ub [x] s = (.ok (q x), s))
+    (hkey : ∀ x ∈ xs, hashKeyOk (q x) = true) :
+    ∃ t a, table ms (k + 1) (blockName (methodKey "Array" "uniq")) [.ref "Array" b] c st =
+      (.ok (.ref "Array" a), { st with heap := st.heap ++ t }) ∧ arrGet (st.heap ++ t) a = some (uniqByL q xs) := by
+  by_cases hs : xs.length ≤ 1
+  · exact ⟨[.arr xs], _, arr_uniq_blk_short hms ha hs, by simp [arrGet, uniqByL_short q hs]⟩
+  let J : Nat → St → Prop := fun _ s => s.frames = st.frames ∧ s.out = st.out ∧ ∃ t, s.heap = st.heap ++ t
+  obtain ⟨s', hrun, henv, -, hag, hf, ho, t, ht⟩ := arr_uniq_blk_inv (k := k) (ks := xs.map q) (W := fun _ => False) (J := J)
+    hms hc ha hfuel (by omega) (by simp) (by simpa using hkey) (fun _ h => h.elim)
+    (fun _ _ _ h => h) (fun _ _ t' ⟨h1, h2, t, h3⟩ => ⟨h1, h2, t ++ t', by simp [h3]⟩)
+    (fun _ _ j o ⟨h1, h2, t, h3⟩ hj => ⟨h1, h2, by
+      rw [h3]; exact set_append_ext (by rcases hj with rfl | rfl <;> omega) o⟩)
+    ⟨rfl, rfl, [], by simp⟩
+    (fun i hi s ⟨h1, h2, h3⟩ _ => ⟨s, by simpa using hq _ (List.getElem_mem hi) s h1, rfl, HeapUpd.refl _ _, h1, h2, h3⟩)
+  refine ⟨t, st.heap.length + 1, ?_, ?_⟩
+  · rw [hrun]; cases s'; simp_all
+  · rw [← ht, hag, uniqKeysL_map]
 
 /-! ## ブロックつきの Array#delete -/
 
