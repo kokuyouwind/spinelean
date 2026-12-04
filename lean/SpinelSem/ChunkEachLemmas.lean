@@ -106,21 +106,21 @@ theorem enumr_fwd_pack_unfold {f : String} (hfm : FwdMeth f) {ms : Methods} {k a
   · have hcs : caseSelect c.mode (Value.sym "%chunk_y") (enumrKinds.map (fun k => [CasePat.sym k.fst])) = .ok 19 := by
       cases c.mode <;> rfl
     simp only [hcs, caseO, pickM_denoteList_append _ (enumrKinds.map (enumrCallE true)) _ 19 (by decide)]
-    simp [enumrKinds, enumrCallE, enumrValueKinds, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv,
+    simp [enumrKinds, enumrCallE, enumrValueKinds, aseqName, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv,
       denoteArgs_nil, List.lookup]
     rw [sendBlock_array_enum _ _ (by decide)]
     rfl
   · have hcs : caseSelect c.mode (Value.sym "%chunk_while_y") (enumrKinds.map (fun k => [CasePat.sym k.fst])) = .ok 20 := by
       cases c.mode <;> rfl
     simp only [hcs, caseO, pickM_denoteList_append _ (enumrKinds.map (enumrCallE true)) _ 20 (by decide)]
-    simp [enumrKinds, enumrCallE, enumrValueKinds, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv,
+    simp [enumrKinds, enumrCallE, enumrValueKinds, aseqName, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv,
       denoteArgs_nil, List.lookup]
     rw [sendBlock_array_enum _ _ (by decide)]
     rfl
   · have hcs : caseSelect c.mode (Value.sym "%slice_when_y") (enumrKinds.map (fun k => [CasePat.sym k.fst])) = .ok 21 := by
       cases c.mode <;> rfl
     simp only [hcs, caseO, pickM_denoteList_append _ (enumrKinds.map (enumrCallE true)) _ 21 (by decide)]
-    simp [enumrKinds, enumrCallE, enumrValueKinds, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv,
+    simp [enumrKinds, enumrCallE, enumrValueKinds, aseqName, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv,
       denoteArgs_nil, List.lookup]
     rw [sendBlock_array_enum _ _ (by decide)]
     rfl
@@ -149,21 +149,21 @@ theorem enumr_fwd_each_unfold {f : String} (hfm : FwdMeth f) {ms : Methods} {k a
   · have hcs : caseSelect c.mode (Value.sym "%chunk_y") (enumrKinds.map (fun k => [CasePat.sym k.fst])) = .ok 19 := by
       cases c.mode <;> rfl
     simp only [hcs, caseO, pickM_denoteList_append _ (enumrKinds.map (enumrCallE false)) _ 19 (by decide)]
-    simp [enumrKinds, enumrCallE, enumrValueKinds, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv,
+    simp [enumrKinds, enumrCallE, enumrValueKinds, aseqName, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv,
       denoteArgs_nil, List.lookup]
     rw [sendBlock_array_enum _ _ (by decide)]
     rfl
   · have hcs : caseSelect c.mode (Value.sym "%chunk_while_y") (enumrKinds.map (fun k => [CasePat.sym k.fst])) = .ok 20 := by
       cases c.mode <;> rfl
     simp only [hcs, caseO, pickM_denoteList_append _ (enumrKinds.map (enumrCallE false)) _ 20 (by decide)]
-    simp [enumrKinds, enumrCallE, enumrValueKinds, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv,
+    simp [enumrKinds, enumrCallE, enumrValueKinds, aseqName, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv,
       denoteArgs_nil, List.lookup]
     rw [sendBlock_array_enum _ _ (by decide)]
     rfl
   · have hcs : caseSelect c.mode (Value.sym "%slice_when_y") (enumrKinds.map (fun k => [CasePat.sym k.fst])) = .ok 21 := by
       cases c.mode <;> rfl
     simp only [hcs, caseO, pickM_denoteList_append _ (enumrKinds.map (enumrCallE false)) _ 21 (by decide)]
-    simp [enumrKinds, enumrCallE, enumrValueKinds, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv,
+    simp [enumrKinds, enumrCallE, enumrValueKinds, aseqName, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv,
       denoteArgs_nil, List.lookup]
     rw [sendBlock_array_enum _ _ (by decide)]
     rfl

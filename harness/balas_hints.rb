@@ -19,7 +19,7 @@ module BalasHints
 
   # 組み込みメソッドごとの書き換えの案（レシーバつき）
   SEND_HINTS = {
-    "step" => "ブロックつきの `step`（`(a..b).step(s) { |i| ... }`・`a.step(b, s) { |i| ... }`。段階47 から Float も）が使えます",
+    "step" => "ブロックつきの `step`（`(a..b).step(s) { |i| ... }`・`a.step(b, s) { |i| ... }`。段階47 から Float も）と、段階81 からブロックなしの `a.step(b, s)`・`(a..b).step(s)`（ArithmeticSequence）が使えます。終わりのない `1.step` とキーワード引数の形はまだありません",
     "nil?" => "`x == nil` で書けます",
     # 段階48: Enumerator を返すので、すぐに to_a をつけた形だけを読む（段階50 で chunk も。ブロックを覚えた Enumerator はまだない）
     "chunk_while" => "`xs.chunk_while { |a, b| ... }.to_a` のように、すぐに `.to_a` をつけて配列にしてください（ブロックを覚える Enumerator はまだありません。続けて `.map { ... }` などは `.to_a` のあとに書けます）",

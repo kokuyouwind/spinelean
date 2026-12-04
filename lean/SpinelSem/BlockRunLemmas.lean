@@ -251,7 +251,11 @@ theorem eqH_noOut (mode : IntMode) (hp : Heap) : ∀ n v w, NoOut (eqH mode hp n
                   · intro e' h'; cases h'
                 · cases h
               · cases h; rfl
-          · exact objEq_noOut _ _ e h
+          · split at h
+            · split at h
+              · exact allM_noOut' (fun x => eqH_noOut mode hp n _ _) _ e h
+              · exact objEq_noOut _ _ e h
+            · exact objEq_noOut _ _ e h
     · cases hq : evalBinOp mode .eq v w with
       | error e' => rw [hq] at h; injection h with h; rw [← h]; exact evalBinOp_noOut _ _ _ _ e' hq
       | ok _ => rw [hq] at h; cases h
