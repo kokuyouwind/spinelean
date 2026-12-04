@@ -370,3 +370,8 @@ RuntimeError の一般の仕様（`ChunkReservedLemmas.lean`）を証明した�
 段階73・74 の `arr_chunk_p_errStopsK`・`arr_chunk_y_errStopsK`・`enumr_chunk_pack_errStopsK(F)`・`enumr_chunk_each_errStopsK`・
 `enumr_chunk_pack_errKF`・`enumr_chunk_map_errK` は、例外を `ChunkStop` で一般にした `*G` 版の系にした。どれも名前と主張は変えていない
 （`scripts/statement-diff.sh` で照合）。
+
+段階87（2026-12-05、`docs/decisions/2026-12-05-chunk-raise-more.md`）で、段階74・76・78 の `enumr_chunk_to_a_errK`・`enumr_chunk_select_errK`・
+`enumr_chunk_filter_map_errK`・`enumr_chunk_partition_errK`・`enumr_chunk_reject_errK`・`enumr_chunk_each_with_index_errK`・
+`enumr_chunk_take_while_errK`・`enumr_chunk_drop_while_errK`・`enumr_chunk_take_while_errStopsK`・`enumr_chunk_pack_errK` を、例外を `ChunkStop` で
+一般にした `*G` 版の系にした。名前と主張は変えていない（`scripts/statement-diff.sh` で照合）。意味論・`harness/ast.rb`・凍結した主張は変えていない。

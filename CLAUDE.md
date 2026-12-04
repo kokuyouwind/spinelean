@@ -106,9 +106,9 @@
 │   ├── SpinelSem/RangeHashWhileLemmas.lean  # 段階71: 組み込みの Range・Hash の take_while・drop_while（Hash は組の配列の番地で言う HashPairs）と Range の find_index(obj) の一般の仕様
 │   ├── SpinelSem/ChunkKeyWhileLemmas.lean   # 段階72: キーが Symbol・nil・:_separator・:_alone の chunk の Enumerator の partition・drop_while・take_while
 │   ├── SpinelSem/ChunkReservedLemmas.lean   # 段階73: chunk のキーが _ で始まるほかの Symbol（ReservedSym）のときの RuntimeError: %each_pack が例外で止まるとき（ChunkErrW）の Enumerator の map の一般の仕様 enumr_map_errW と chunk の場合
-│   ├── SpinelSem/ChunkKeyIndexLemmas.lean   # 段階74: Enumerator の each_with_index の一般の仕様とキーつき chunk の each_with_index・filter_map、予約 Symbol の例外を to_a・select・filter_map・partition へ（*_errW）
+│   ├── SpinelSem/ChunkKeyIndexLemmas.lean   # 段階74: Enumerator の each_with_index の一般の仕様とキーつき chunk の each_with_index・filter_map、予約 Symbol の例外を to_a・select・filter_map・partition へ（*_errW。段階87 でブロックの raise も含む ChunkStop の *_errG に一般化）
 │   ├── SpinelSem/ArrayEqLemmas.lean     # 段階75: Array#==（別の番地の配列どうしを要素で比べる eqH）の性質と Hash の find_index([k, v]) の一般の仕様
-│   ├── SpinelSem/ChunkErrMoreLemmas.lean  # 段階76: 予約 Symbol の例外を reject・each_with_index・take_while・drop_while へ（*_errW）と chunk_while・slice_when の each_with_index
+│   ├── SpinelSem/ChunkErrMoreLemmas.lean  # 段階76: 予約 Symbol の例外を reject・each_with_index・take_while・drop_while へ（*_errW。段階87 で ChunkStop の *_errG に一般化）と chunk_while・slice_when の each_with_index
 │   ├── SpinelSem/HashEqLemmas.lean      # 段階76: Hash#==（別の番地の Hash どうしを組で比べる eqH。既定値は比べない）の性質（HashSame）
 │   ├── SpinelSem/ArrayIndexLemmas.lean  # 段階77: Array#index・delete・uniq・- の一般の仕様（index は find_index と同じ本体、uniq は はじめて出た要素の列 uniqL）
 │   ├── SpinelSem/ShiftUniqLemmas.lean   # 段階78: Array#shift とブロックつきの uniq（uniqByL）・delete の一般の仕様

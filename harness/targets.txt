@@ -94,3 +94,4 @@ tests/programs/arith_seq.rb ArithSeq
 tests/programs/endless_step.rb EndlessStep
 tests/programs/endless_aseq.rb EndlessAseq
 tests/programs/endless_take.rb EndlessTake
+tests/programs/chunk_raise.rb ChunkRaise

@@ -510,8 +510,25 @@ theorem enumr_chunk_pack_yieldsWK {W : Nat → Prop} {ms : Methods} {k a w b p :
   ChunkYieldsW.mono_R (fun _ _ _ h => runRF_runR h)
     (enumr_chunk_pack_yieldsK hms0 hms1 hms2 haW hwW hbW hf hrecv hmeth hw ha hlen hfuel hkey hck)
 
-/-- `chunk` の Enumerator の `%each_pack`（Enumerable の本体が呼ぶ `each`）が、予約された Symbol のキーで止まる。
-`enumr_chunk_pack_errStopsK` の、ブロックが `break` しない場合。 -/
+/-- `chunk` の Enumerator の `%each_pack`（Enumerable の本体が呼ぶ `each`）が途中の要素で止まる（段階87）。
+`enumr_chunk_pack_errStopsG` の、ブロックが `break` しない場合。 -/
+theorem enumr_chunk_pack_errG {W : Nat → Prop} {ms : Methods} {k a w b p : Nat} {fs : List (String × Value)} {c : Ctx}
+    {h : Heap} {ys ks : List Value} {cl msg : String} {rv : Value}
+    (hms0 : NoDef ms "Enumerator#%each_pack&") (hms1 : NoDef ms "Array#%chunk_y&") (hms2 : NoDef ms "Array#%chunk_p&")
+    (haW : ¬ W a) (hwW : ¬ W w) (hbW : ¬ W b)
+    (hf : fieldsGet h a = some fs) (hrecv : Env.lookup fs enumrRecv = .ref "Array" w)
+    (hmeth : Env.lookup fs enumrMeth = .sym "%chunk_y")
+    (hw : arrGet h w = some [.ref "Array" b, .ref "Proc" p])
+    (ha : arrGet h b = some ys) (hj : ks.length < ys.length) (hfuel : ys.length < c.fuel)
+    (hkey : ∀ i (hi : i < ks.length) k' (c' : Ctx) (s : St), c'.mode = c.mode → HeapUpd W h s.heap →
+      table ms (k' + 1) procCallName [.ref "Proc" p, ys[i]'(by omega)] c' s = (.ok ks[i], s))
+    (hstop : ChunkStop W ms c.mode h p ys[ks.length] (.exc cl msg rv)) (hck : ∀ v ∈ ks, ChunkKey v) :
+    ChunkErrW W (fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a]
+      { c with blk := some y } s) (fun _ => True) h (chunkAccK (ks.zip ys)).2.length
+      (runRF h.length (chunkAccK (ks.zip ys)).2) (.exc cl msg rv) :=
+  chunkErrW_of_errStopsW (enumr_chunk_pack_errStopsG hms0 hms1 hms2 haW hwW hbW hf hrecv hmeth hw ha hj hfuel hkey hstop hck)
+
+/-- `enumr_chunk_pack_errG` の、キーが予約された Symbol の場合（`chunkReservedError` で止まる）。 -/
 theorem enumr_chunk_pack_errK {W : Nat → Prop} {ms : Methods} {k a w b p : Nat} {fs : List (String × Value)} {c : Ctx}
     {h : Heap} {ys ks : List Value} {r : String}
     (hms0 : NoDef ms "Enumerator#%each_pack&") (hms1 : NoDef ms "Array#%chunk_y&") (hms2 : NoDef ms "Array#%chunk_p&")
@@ -528,7 +545,7 @@ theorem enumr_chunk_pack_errK {W : Nat → Prop} {ms : Methods} {k a w b p : Nat
     ChunkErrW W (fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a]
       { c with blk := some y } s) (fun _ => True) h (chunkAccK (ks.zip ys)).2.length
       (runRF h.length (chunkAccK (ks.zip ys)).2) chunkReservedError :=
-  chunkErrW_of_errStopsW (enumr_chunk_pack_errStopsK hms0 hms1 hms2 haW hwW hbW hf hrecv hmeth hw ha hj hfuel hkey hkeyr hck hr)
+  enumr_chunk_pack_errG hms0 hms1 hms2 haW hwW hbW hf hrecv hmeth hw ha hj hfuel hkey (.reserved hkeyr hr) hck
 
 /-! ### 結果の配列を先に作ってある形
 
