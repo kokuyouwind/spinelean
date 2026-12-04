@@ -23,7 +23,8 @@ module SpinelAst
   # 段階21 で inspect を足した（docs/decisions/2026-12-01-show-collections.md）
   # 段階38 で to_sym を足した（docs/decisions/2026-12-02-symbol-const-masgn.md）
   # 段階78 で shift を足した（docs/decisions/2026-12-03-shift-uniq-block.md）
-  SENDS = %w[length [] to_s to_i size []= push pop shift to_f floor ceil round call include? member? cover? === first last truncate
+  # 段階79 で unshift prepend insert を足した（docs/decisions/2026-12-04-unshift-insert-float-keys.md）
+  SENDS = %w[length [] to_s to_i size []= push pop shift unshift prepend insert to_f floor ceil round call include? member? cover? === first last truncate
              empty? key? has_key? fetch delete keys values sum count min max sort inspect
              << join reverse even? odd? zero? abs chr ord upcase downcase split chars to_sym message <=>].freeze
   # 段階48: `to_a` をつけた形だけを読む Enumerator のメソッド

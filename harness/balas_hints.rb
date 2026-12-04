@@ -19,7 +19,6 @@ module BalasHints
 
   # 組み込みメソッドごとの書き換えの案（レシーバつき）
   SEND_HINTS = {
-    "unshift" => "先頭に足すのはまだありません。新しい配列を作って `push` で書けます",
     "step" => "ブロックつきの `step`（`(a..b).step(s) { |i| ... }`・`a.step(b, s) { |i| ... }`。段階47 から Float も）が使えます",
     "nil?" => "`x == nil` で書けます",
     # 段階48: Enumerator を返すので、すぐに to_a をつけた形だけを読む（段階50 で chunk も。ブロックを覚えた Enumerator はまだない）

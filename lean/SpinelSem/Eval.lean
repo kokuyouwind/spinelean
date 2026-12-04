@@ -1612,10 +1612,21 @@ def eqH (mode : IntMode) (h : Heap) : Nat → Value → Value → Except Error B
   | .ref _ _ => true
   | _ => false
 
+/-- 段階79: Hash のキーや `eql?` で値の等しさで比べてよい Float: NaN でも -0.0 でもないもの。`Float.Model` はビットの並びなので、
+この範囲ではビットが等しいことと `eql?`（`rb_float_eql` は C の `==`）が一致し、`rb_dbl_hash` も値で決まる。-0.0 は 0.0 と `eql?`
+なのにビットが違い、NaN は同一性で比べる（`rb_eql` の先頭の `obj1 == obj2`）ので対象外にする。 -/
+def floatKeyOk (f : Float.Model) : Bool :=
+  match f.unpack with
+  | .notANumber => false
+  | .zero .negative => false
+  | _ => true
+
 /-- 段階77: `Array#-` が値で比べてよい要素（`eql?` と `hash` が値で決まり、同一性を見ても値で比べても同じになるもの）:
 Integer・String・Symbol・nil・true・false。Float（NaN の同一性）・配列・Struct などは意味論の対象外にする。 -/
 def eqlPlain : Value → Bool
   | .int _ | .str _ | .sym _ | .nil | .bool _ => true
+  -- 段階79: NaN でも -0.0 でもない Float（ビットの並びが値で決まり、`eql?` が値の等しさ）
+  | .float f => floatKeyOk f
   | _ => false
 
 /-- 段階77: `ary1 - ary2`（CRuby 4.0.4 の `rb_ary_diff`）: `ary2` が空なら `ary1` の写しを、そうでなければ `ary2` に `eql?` で
@@ -1625,7 +1636,7 @@ def arrDiffO (a b : Nat) (st : St) : Outcome Value :=
   | some xs, some ys =>
     if ys = [] then allocO "Array" (.arr xs) st
     else if xs.all eqlPlain && ys.all eqlPlain then allocO "Array" (.arr (xs.filter (fun x => !ys.contains x))) st
-    else (.error (.outOfModel "Array#- with an element other than Integer, String, Symbol, nil, true or false"), st)
+    else (.error (.outOfModel "Array#- with an element other than Integer, String, Symbol, nil, true, false or a Float that is neither NaN nor -0.0"), st)
   | _, _ => (.error (.outOfModel "dangling reference (cannot happen for programs run from the start)"), st)
 
 /-- 二項演算（段階41: 両辺がヒープのオブジェクトの `==`・`!=` は `eqH` で比べる。ほかは `evalBinOp`）。
@@ -1810,8 +1821,9 @@ def countEqE (mode : IntMode) (h : Heap) (x : Value) : List Value → Except Err
 ヒープのオブジェクトどうしは `eqH`、ほかは `evalBinOp`）。 -/
 def delEqE (mode : IntMode) (h : Heap) (x e : Value) : Except Error Bool :=
   match e, x with
-  | .float _, _ => .error (.outOfModel "delete(x) comparing a Float")
-  | _, .float _ => .error (.outOfModel "delete(x) comparing a Float")
+  -- 段階79: Float は NaN でなければ `==` で比べる（NaN は `rb_equal` の同一性の比べ方で CRuby と Spinel が食い違いうるので対象外）
+  | .float f, _ => if f.isNaN then .error (.outOfModel "delete(x) comparing a NaN") else (evalBinOp mode .eq e x).map Value.truthy
+  | _, .float f => if f.isNaN then .error (.outOfModel "delete(x) comparing a NaN") else (evalBinOp mode .eq e x).map Value.truthy
   | .ref c a, .ref d b => eqH mode h (h.length + 1) (.ref c a) (.ref d b)
   | _, _ => (evalBinOp mode .eq e x).map Value.truthy
 
@@ -1827,6 +1839,22 @@ def deleteEqE (mode : IntMode) (h : Heap) (x : Value) : List Value → Except Er
       | .ok (ys, r) => .ok (if t then (ys, some (r.getD e)) else (e :: ys, r))
       | .error err => .error err
     | .error err => .error err
+
+/-- 段階79: `insert(i, ...)` の入れる位置（`rb_ary_insert`）: `-1` は末尾、ほかの負の `i` は `i + 1 + 長さ`（`-(長さ) - 1` より小さければ
+IndexError）。長さを越える位置は間を nil で埋める（`rb_ary_splice`）。位置が `2^30` を越えるものは意味論の対象外にする
+（CRuby はメモリの上限で失敗する）。 -/
+def arrInsertPos (n : Nat) (i : Int) : Except Error Nat :=
+  if i = -1 then .ok n
+  else if i < 0 then
+    if i < -(n : Int) - 1 then
+      .error (.exc "IndexError" ("index " ++ toString i ++ " too small for array; minimum: " ++ toString (-(n : Int) - 1)))
+    else .ok (i + 1 + n).toNat
+  else if i > 2 ^ 30 then .error (.outOfModel "Array#insert at a position beyond 2^30")
+  else .ok i.toNat
+
+/-- 段階79: 位置 `p` の前に `ws` を入れた列（長さを越える位置は間を nil で埋める）。 -/
+def arrInsertAt (xs : List Value) (p : Nat) (ws : List Value) : List Value :=
+  xs.take p ++ List.replicate (p - xs.length) .nil ++ ws ++ xs.drop p
 
 /-- 配列のメソッド（段階4: `size`・`length`・`[]`・`[]=`・`push`・`pop`）。添字が Integer でないものなど、
 これ以外の組は Ruby では定義されていても意味論の対象外にする。 -/
@@ -1902,6 +1930,15 @@ def arraySendO (mode : IntMode) (a : Nat) (f : String) (vs : List Value) (st : S
     | "shift", [.int n] =>
       if n < 0 then (.error (.exc "ArgumentError" "negative array size"), st)
       else allocO "Array" (.arr (xs.take n.toNat)) (st.setHeap a (.arr (xs.drop n.toNat)))
+    -- 段階79: `unshift`・`prepend`（`rb_ary_unshift_m`）: 引数を順に先頭に足し、配列そのものを返す（引数がなければ何もしない）
+    | "unshift", ws => (.ok (.ref "Array" a), st.setHeap a (.arr (ws ++ xs)))
+    | "prepend", ws => (.ok (.ref "Array" a), st.setHeap a (.arr (ws ++ xs)))
+    -- 段階79: `insert(i, v, ...)`（`rb_ary_insert`）: 位置 `i` の前に値を入れ、配列そのものを返す（`arrInsertPos`）
+    | "insert", [.int _] => (.ok (.ref "Array" a), st)
+    | "insert", .int i :: w :: ws =>
+      match arrInsertPos xs.length i with
+      | .ok p => (.ok (.ref "Array" a), st.setHeap a (.arr (arrInsertAt xs p (w :: ws))))
+      | .error e => (.error e, st)
     | "pop", [] =>
       match xs.getLast? with
       | some v => (.ok v, st.setHeap a (.arr xs.dropLast))
@@ -1929,6 +1966,8 @@ def hashKeyOk : Value → Bool
   -- 段階78: nil・true・false（`eql?` と `hash` が値で決まる。CRuby では特別な定数で、同一性で比べても値で比べても同じ）
   | .nil => true
   | .bool _ => true
+  -- 段階79: NaN でも -0.0 でもない Float（`floatKeyOk`）
+  | .float f => floatKeyOk f
   | _ => false
 
 /-- `h[k] = v` の後の組: キーがあれば値だけを置き換え（位置は変えない）、なければ末尾に足す。 -/

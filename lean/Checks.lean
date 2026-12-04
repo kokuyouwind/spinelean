@@ -95,6 +95,8 @@ import SpinelSem.Specs.ArrayIndexDelete
 import SpinelSem.Specs.ArrayShiftUniq
 import SpinelSem.ShiftUniqLemmas
 import SpinelSem.TakeWhileErrLemmas
+import SpinelSem.Specs.ArrayUnshiftFloat
+import SpinelSem.UnshiftInsertLemmas
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -2171,3 +2173,32 @@ import SpinelSem.TakeWhileErrLemmas
 #print axioms SpinelSem.enumr_chunk_pack_errStopsKF
 #print axioms SpinelSem.enumr_take_while_errStopsW
 #print axioms SpinelSem.enumr_chunk_take_while_errStopsK
+#print axioms SpinelSem.Specs.ArrayUnshiftFloat.program_output
+#print axioms SpinelSem.arr_unshift_run
+#print axioms SpinelSem.arr_prepend_run
+#print axioms SpinelSem.arr_insert_run
+#print axioms SpinelSem.arr_insert_none_run
+#print axioms SpinelSem.arrInsertPos_nonneg
+#print axioms SpinelSem.arrInsertPos_neg_one
+#print axioms SpinelSem.arrInsertPos_neg
+#print axioms SpinelSem.arrInsertPos_small
+#print axioms SpinelSem.arrInsertAt_le
+#print axioms SpinelSem.arrInsertAt_length
+#print axioms SpinelSem.insertSortedL_perm
+#print axioms SpinelSem.insertSortedL_sorted
+#print axioms SpinelSem.hashKeyOk_float
+#print axioms SpinelSem.eqlPlain_float
+#print axioms SpinelSem.contains_map_float
+#print axioms SpinelSem.evalBinOp_eq_float
+#print axioms SpinelSem.deleteEqE_floats
+#print axioms SpinelSem.arr_delete_float_run
+#print axioms SpinelSem.Specs.ArrayUnshiftFloat.push_front_call
+#print axioms SpinelSem.Specs.ArrayUnshiftFloat.insert_at_call
+#print axioms SpinelSem.Specs.ArrayUnshiftFloat.insert_at_small_call
+#print axioms SpinelSem.Specs.ArrayUnshiftFloat.insert_sorted_call
+#print axioms SpinelSem.Specs.ArrayUnshiftFloat.take_eq_takeWhile_of_drop
+#print axioms SpinelSem.Specs.ArrayUnshiftFloat.dedup_f_call
+#print axioms SpinelSem.Specs.ArrayUnshiftFloat.drop_f_call
+#print axioms SpinelSem.Specs.ArrayUnshiftFloat.remove_f_call
+#print axioms SpinelSem.Specs.ChunkErrMore.size_lt3_body
+#print axioms SpinelSem.Specs.ChunkErrMore.short_prefix_call
