@@ -19,6 +19,10 @@
 require_relative "runners"
 
 BUILD = File.join(ROOT, "build", "harness")
+# 段階80: 1つのプログラムが止まらなくても全体が止まらないように、実行に時間切れをつける（秒。時間切れは exc = "Timeout" になり、
+# 3つの組のどれかが MISMATCH になって失敗する）。重いプログラムで足りなければ環境変数で延ばす
+RUN_TIMEOUT = Integer(ENV.fetch("COMPARE_RUN_TIMEOUT", "120"))
+LEAN_TIMEOUT = Integer(ENV.fetch("COMPARE_LEAN_TIMEOUT", "600"))
 
 def annotation(src, key)
   File.foreach(src, encoding: "UTF-8").first(10).filter_map { |l| l[/\A#\s*#{key}:\s*(\S+)/, 1] }.first
@@ -40,10 +44,10 @@ files.each do |src|
     next
   end
 
-  c = run_cruby(src)
-  s = run_spinel(src, BUILD)
-  lc = run_lean(json, "cruby")
-  ls = run_lean(json, "spinel")
+  c = run_cruby(src, timeout: RUN_TIMEOUT)
+  s = run_spinel(src, BUILD, timeout: RUN_TIMEOUT)
+  lc = run_lean(json, "cruby", timeout: LEAN_TIMEOUT)
+  ls = run_lean(json, "spinel", timeout: LEAN_TIMEOUT)
   known = annotation(src, "known-diff")
   out_of_model = annotation(src, "lean-out-of-model") == "spinel"
   bug = annotation(src, "spinel-bug")

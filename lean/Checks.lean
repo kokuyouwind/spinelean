@@ -97,6 +97,7 @@ import SpinelSem.ShiftUniqLemmas
 import SpinelSem.TakeWhileErrLemmas
 import SpinelSem.Specs.ArrayUnshiftFloat
 import SpinelSem.UnshiftInsertLemmas
+import SpinelSem.Specs.SliceRaise
 -- 定理を足したら、ここに `#print axioms` を追加する。
 -- 許可する axiom は propext / Classical.choice / Quot.sound だけ。
 
@@ -2228,3 +2229,4 @@ import SpinelSem.UnshiftInsertLemmas
 #print axioms SpinelSem.arr_slice_y_unfold
 #print axioms SpinelSem.fwdMeth_slice
 #print axioms SpinelSem.enumr_slice_each_stopsF_v
+#print axioms SpinelSem.Specs.SliceRaise.program_output

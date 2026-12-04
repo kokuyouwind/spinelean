@@ -1843,6 +1843,14 @@ def arrInsertPos (n : Nat) (i : Int) : Except Error Nat :=
 def arrInsertAt (xs : List Value) (p : Nat) (ws : List Value) : List Value :=
   xs.take p ++ List.replicate (p - xs.length) .nil ++ ws ++ xs.drop p
 
+/-- 段階80: `rotate(n)`・`rotate!(n)` の結果（`rb_ary_rotate`・`rotate_count`）: 空の配列はそのまま、そうでなければ先頭から
+`n` を長さで割った余り（0 以上。負の `n` は後ろから回す）の個数を末尾に回す。 -/
+def arrRotate (xs : List Value) (n : Int) : List Value :=
+  if xs = [] then [] else xs.drop (n % xs.length).toNat ++ xs.take (n % xs.length).toNat
+
+/-- 段階80: `rotate(n)` の回す数は C の `long` に直す（`NUM2LONG`）。int64 に収まらなければ RangeError。 -/
+def rotateLongErr : Error := .exc "RangeError" "bignum too big to convert into 'long'"
+
 /-- 配列のメソッド（段階4: `size`・`length`・`[]`・`[]=`・`push`・`pop`）。添字が Integer でないものなど、
 これ以外の組は Ruby では定義されていても意味論の対象外にする。 -/
 def arraySendO (mode : IntMode) (a : Nat) (f : String) (vs : List Value) (st : St) : Outcome Value :=
@@ -1920,6 +1928,13 @@ def arraySendO (mode : IntMode) (a : Nat) (f : String) (vs : List Value) (st : S
     -- 段階79: `unshift`・`prepend`（`rb_ary_unshift_m`）: 引数を順に先頭に足し、配列そのものを返す（引数がなければ何もしない）
     | "unshift", ws => (.ok (.ref "Array" a), st.setHeap a (.arr (ws ++ xs)))
     | "prepend", ws => (.ok (.ref "Array" a), st.setHeap a (.arr (ws ++ xs)))
+    -- 段階80: `rotate`・`rotate(n)`（`rb_ary_rotate_m`）は回した新しい配列を、`rotate!`・`rotate!(n)`（`rb_ary_rotate_bang`）は
+    -- その番地を書き換えて配列そのものを返す（`arrRotate`）。`n` は Integer だけ（Float などは意味論の対象外）
+    | "rotate", [] => allocO "Array" (.arr (arrRotate xs 1)) st
+    | "rotate", [.int n] => if inInt64 n then allocO "Array" (.arr (arrRotate xs n)) st else (.error rotateLongErr, st)
+    | "rotate!", [] => (.ok (.ref "Array" a), st.setHeap a (.arr (arrRotate xs 1)))
+    | "rotate!", [.int n] =>
+      if inInt64 n then (.ok (.ref "Array" a), st.setHeap a (.arr (arrRotate xs n))) else (.error rotateLongErr, st)
     -- 段階79: `insert(i, v, ...)`（`rb_ary_insert`）: 位置 `i` の前に値を入れ、配列そのものを返す（`arrInsertPos`）
     | "insert", [.int _] => (.ok (.ref "Array" a), st)
     | "insert", .int i :: w :: ws =>

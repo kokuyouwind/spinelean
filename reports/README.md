@@ -1,7 +1,7 @@
 # reports/ — Spinel への報告候補の一覧（段階37 で整理）
 
 ここにあるのは matz/spinel への報告の**下書きだけ**です。未提出で、自動で issue や PR は立てません。提出はユーザーが判断します。
-対象は Spinel 2026.10.25 (2814693f6)、比較の基準は CRuby 4.0.4。62件の下書きを、原因が同じとみられるものにまとめ、優先度をつけました。
+対象は Spinel 2026.10.25 (2814693f6)、比較の基準は CRuby 4.0.4。63件の下書きを、原因が同じとみられるものにまとめ、優先度をつけました。
 `make check` の `reports-check`（`harness/check_reports.rb`）が、`reports/*.md` がこの一覧に1つずつ載っていることを検査します。
 
 ## 優先度の付け方
@@ -13,7 +13,7 @@
 
 ## 提出のまとめ方（案）
 
-同じ原因とみられるものは issue 1本にして、再現コードを並べるのがよさそうです。下の「束」が1本の issue の単位で、62件が23本になります。
+同じ原因とみられるものは issue 1本にして、再現コードを並べるのがよさそうです。下の「束」が1本の issue の単位で、63件が24本になります。
 
 | 束 | 優先度 | 題の案 | 含む下書き | 一緒にする理由 |
 |---|---|---|---|---|
@@ -40,11 +40,12 @@
 | T21 | B | 配列を値に渡した `find_index` が、見つからないと TypeError | find-index-array-miss | 段階75 で見つけた1件。見つかれば添字を返し、配列でない値やブロックなら nil を返す |
 | T22 | C | 要素が1つの配列の `uniq { ... }` がブロックを呼ぶ | uniq-block-single | 段階77 で見つけた1件。CRuby は要素が1つ以下ならブロックを呼ばずに写しを返す。ブロックに副作用があるときだけ見える違いで、CRuby の実装の都合ともいえるので質問の形がよい |
 | T23 | S | Integer と Float が混ざったときの `uniq { ... }` のキーと `delete` の値 | uniq-block-int-float-key, delete-mixed-return | 段階79 で見つけた。`uniq` のブロックの値 1 と 1.0 を同じキーとみなし、エラーなしに要素が減る（S）。`delete` が等しかった要素でなく引数を返すのは B 相当なので本文で分ける。どちらも Integer と Float の混ざった値の比べ方 |
+| T24 | S | `chunk`・`chunk_while`・`slice_when` が区切りを先に全部作る | slice-when-eager-raise | 段階80 で見つけた。ブロックが例外を起こすと、CRuby が渡すそれまでの区切りを渡さずに止まる。`break` するとブロックを呼ぶ回数も違う。副作用も例外もないブロックなら結果は同じ |
 
 おすすめの提出順: T1 → T4 → T3（poly-receiver）→ T7 → T2 → T5 → T6 → T11 → 残り。
 T1 は再現が3行で、`n.times { n -= 1 }` のような書き方は実際のコードにもありうる。T4 は件数が多いので、1本にまとめると直す側にも原因が見えやすい。
 
-## すべての下書き（62件）
+## すべての下書き（63件）
 
 「回帰」は `tests/programs/` の `# spinel-bug:` つきの再現（`make check` の `harness` が、Spinel がまだ違う結果を出すことを確かめる）。
 「分類」は `harness/fuzz.rb` の `KNOWN_BUGS` / `COMPILE_BUGS` の id（ランダム差分テストが既知として扱う）。
@@ -113,6 +114,7 @@ T1 は再現が3行で、`n.times { n -= 1 }` のような書き方は実際の�
 | 2026-12-03-uniq-block-single | T22 | C | 要素が1つの配列の `uniq { ... }` がブロックを呼ぶ（CRuby は呼ばない） | spinel_bug_uniq_block_single | なし |
 | 2026-12-04-delete-mixed-return | T23 | B | Integer と Float が混ざった配列を引数で受けた `delete` が（Float の配列でも呼ぶと）要素でなく引数を返す | spinel_bug_delete_mixed_return | なし |
 | 2026-12-04-uniq-block-int-float-key | T23 | S | `uniq` のブロックの値 1 と 1.0 を同じキーとみなす | spinel_bug_uniq_block_int_float | なし |
+| 2026-12-04-slice-when-eager-raise | T24 | S | `slice_when`・`chunk_while`・`chunk` が区切りを先に全部作り、ブロックの例外の前の区切りを渡さない | spinel_bug_slice_when_eager_raise | なし |
 
 ## 整理の方針と注意
 

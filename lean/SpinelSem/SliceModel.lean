@@ -68,6 +68,35 @@ theorem sliceAcc_take_succ (cut : Value → Value → Bool) (xs : List Value) (i
     sliceAcc cut (xs.take (i + 1)) = sliceStep cut (sliceAcc cut (xs.take i)) xs[i] := by
   simp only [sliceAcc]; rw [List.take_add_one, List.getElem?_eq_getElem hi, Option.toList_some, List.foldl_append]; rfl
 
+/-- 段階80: 先頭 `i + 1` 個を見たあと、ためている区切りの最後の要素は `ys[i]`。 -/
+theorem sliceAcc_take_cur (cut : Value → Value → Bool) (ys : List Value) (i : Nat) (hi : i < ys.length) :
+    ∃ run, (sliceAcc cut (ys.take (i + 1))).1 = some (ys[i], run) := by
+  rw [sliceAcc_take_succ cut ys i hi]
+  generalize sliceAcc cut (ys.take i) = st
+  obtain ⟨cur, acc⟩ := st
+  cases cur with
+  | none => exact ⟨_, rfl⟩
+  | some ws =>
+    obtain ⟨w, s⟩ := ws
+    by_cases hc : cut w ys[i]
+    · exact ⟨[ys[i]], by simp [sliceStep, hc]⟩
+    · exact ⟨s ++ [ys[i]], by simp [sliceStep, hc]⟩
+
+/-- 段階80: まだ何も見ていなければ、ためている区切りはない。 -/
+theorem sliceAcc_take_zero (cut : Value → Value → Bool) (ys : List Value) : sliceAcc cut (ys.take 0) = (none, []) := by
+  simp [sliceAcc]
+
+/-- 段階80: 見た要素が多いほど、渡し終えた区切りは先に伸びる。 -/
+theorem sliceAcc_take_acc_mono (cut : Value → Value → Bool) (ys : List Value) {i j : Nat} (hij : i ≤ j) :
+    ∃ more, (sliceAcc cut (ys.take j)).2 = (sliceAcc cut (ys.take i)).2 ++ more := by
+  have hsplit : ys.take j = ys.take i ++ (ys.take j).drop i := by
+    conv => lhs; rw [← List.take_append_drop i (ys.take j)]
+    rw [List.take_take, Nat.min_eq_left hij]
+  obtain ⟨m, hm⟩ := foldl_sliceStep_acc cut ((ys.take j).drop i) (sliceAcc cut (ys.take i))
+  refine ⟨m, ?_⟩
+  simp only [sliceAcc] at hm ⊢
+  rw [hsplit, List.foldl_append]; exact hm
+
 /-- 状態の中身をつないだもの（渡し終えた区切りと、ためている区切り）。 -/
 def sliceFlat (st : SliceSt) : List Value := st.2.flatten ++ ((st.1.map Prod.snd).getD [])
 
