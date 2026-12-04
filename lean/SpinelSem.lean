@@ -80,3 +80,4 @@ import SpinelSem.TakeWhileErrLemmas
 import SpinelSem.SliceErrLemmas
 import SpinelSem.RotateLemmas
 import SpinelSem.AseqLemmas
+import SpinelSem.AseqSizeLemmas
