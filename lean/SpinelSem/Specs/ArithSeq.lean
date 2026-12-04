@@ -1,6 +1,7 @@
 import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.ArithSeq
 import SpinelSem.AseqLemmas
+import SpinelSem.AseqSizeLemmas
 
 /-!
 # tests/programs/arith_seq.rb の定理
@@ -46,10 +47,11 @@ theorem asMs_free : EnumrFree asMs := by
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
   rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
-theorem asMs_nodef (f : String) (hf : f ∈ ["Integer#step", "Enumerator#to_a", "Enumerator#%each_pack&", "Array#%aseq_y&"]) :
+theorem asMs_nodef (f : String) (hf : f ∈ ["Integer#step", "Enumerator#to_a", "Enumerator#%each_pack&", "Array#%aseq_y&",
+    "Enumerator#size", "Array#%aseq_size", "Enumerator#last", "Array#%aseq_last", "Range#step", "Enumerator#map&"]) :
     NoDef asMs f := by
   simp only [List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 /-- **`odds_upto` の呼び出しの仕様**: `odds_upto(n)` は新しい配列を返し、その中身は `1, 3, 5, ...` を `n` を越えないところまで
 並べたもの（`stepVals 1 n false 2`）。どちらのモードでも同じ（値は `n` を越えないので、Spinel モードでもあふれない）。 -/
@@ -106,5 +108,119 @@ theorem odds_upto_spec (k : Nat) (n : Int) (c : Ctx) (st : St) (hfuel : (stepVal
     congr 1
     push_cast
     omega
+
+/-!
+### 段階82: `step_count`・`step_last`・`tail_of` — ArithmeticSequence の `size`・`last`・`last(n)`
+
+CRuby は `size`・`last` を `each` で数えずに式で求める（`arith_seq_size`・`arith_seq_last`）。式の値が `each` の値の列
+（`stepVals`）の長さ・最後の値・最後の `n` 個と一致することを `AseqSizeLemmas` で示し、ここではそれを呼び出しに当てはめる。
+Spinel モードでは、始まり・終わり・幅が 2^60 以下の大きさなら式があふれない（`AseqSmall`）。
+-/
+
+theorem aseqFits_of_small {m : IntMode} {a b s : Int} (hs : s ≠ 0) (hsm : AseqSmall m a b s) : AseqFits m a b s := by
+  rcases hsm with h | ⟨h1, h2, h3⟩
+  · rw [h]; exact aseqFits_cruby a b s
+  · exact aseqFits_of_bounds hs h1 h2 h3
+
+/-- `a.step(b, s)` の ArithmeticSequence に Enumerator のメソッドを呼ぶ形の、共通の前半: 内部の配列と ArithmeticSequence を
+ヒープの末尾に作り、Enumerator のメソッドを呼ぶ。 -/
+theorem step_then {k : Nat} {a b s : Int} {c : Ctx} {st : St} (hs : s ≠ 0) (f : String) (vs : List Value)
+    (hfi : (f = "initialize") = False) (hfa : (f = allocName) = False) :
+    ∃ fs, bindO (dispatch (table asMs (k + 5)) (.int a) "step" [.int b, .int s] c st)
+        (fun v st' => dispatch (table asMs (k + 5)) v f vs c st') =
+      table asMs (k + 5) (methodKey "Enumerator" f) (.ref "Enumerator" (st.heap.length + 1) :: vs) c
+        { st with heap := st.heap ++ [.arr [.int a, .int a, .int b, .int s, .bool false], .fields fs] } ∧
+      EnumSt (st.heap ++ [.arr [.int a, .int a, .int b, .int s, .bool false], .fields fs])
+        (st.heap.length + 1) (.ref "Array" st.heap.length) (.sym aseqName) .nil 0 none := by
+  obtain ⟨fs, hd, hes⟩ := int_step_aseq (k := k + 3) (a := a) (b := b) (s := s) (c := c) (st := st) asMs_free
+    (asMs_nodef _ (by simp)) hs
+  rw [hd, bindO_ok, dispatch_ref _ _ (by decide) (by decide) hfi _ (by decide) hfa]
+  exact ⟨fs, rfl, hes⟩
+
+/-- **`step_count` の仕様**: `step_count(a, b, s)`（`s ≠ 0`）は、`a.step(b, s)` が渡す値の数を返す。 -/
+theorem step_count_call (k : Nat) (a b s : Int) (c : Ctx) (st : St) (hs : s ≠ 0) (hsm : AseqSmall c.mode a b s) :
+    ∃ st', table asMs (k + 6) "step_count" [.int a, .int b, .int s] c st =
+      (.ok (.int (stepVals a b false s).length), st') ∧ st'.out = st.out := by
+  have hb : ∃ S2, denote (table asMs (k + 5)) ArithSeq.«step_count».body c
+      { st with env := ["a", "b", "s"].zip [Value.int a, .int b, .int s] } =
+        (.ok (.int (stepVals a b false s).length), S2) ∧ S2.out = st.out := by
+    rw [ArithSeq.Code.«step_count_eq»]
+    simp only [ArithSeq.Code.«step_count», RubyM.bind_run, var_run, bindO_ok]
+    simp only [Env.lookup, List.zip, List.zipWith, List.lookup, show ("a" == "a") = true from rfl, show ("b" == "a") = false from rfl, show ("b" == "b") = true from rfl, show ("s" == "a") = false from rfl, show ("s" == "b") = false from rfl, show ("s" == "s") = true from rfl]
+    obtain ⟨fs, he, hes⟩ := step_then (k := k) (a := a) (b := b) (c := c)
+      (st := { st with env := [("a", Value.int a), ("b", Value.int b), ("s", Value.int s)] }) hs "size" [] (by simp)
+      (by simp [allocName])
+    obtain ⟨fs', hf, hrecv, hmeth, -⟩ := hes
+    rw [he]
+    simp only [methodKey, show ("Enumerator" ++ "#" ++ "size") = "Enumerator#size" from rfl]
+    rw [enumr_aseq_size (k := k + 3) (r := .int a) (x := false) (asMs_nodef _ (by simp)) (asMs_nodef _ (by simp)) hf hrecv hmeth
+      (by simp [arrGet]) hs (aseqFits_of_small hs hsm), aseqIntSize_eq_length]
+    exact ⟨_, rfl, rfl⟩
+  obtain ⟨S2, hb, ho⟩ := hb
+  exact ⟨_, table_call (m := ArithSeq.«step_count») rfl rfl hb, ho⟩
+
+/-- **`step_last` の呼び出し**: `step_last(a, b, s)`（`s ≠ 0`）は CRuby の `last` の式の値（`len_1` が負なら nil）を返す。 -/
+theorem step_last_call (k : Nat) (a b s : Int) (c : Ctx) (st : St) (hs : s ≠ 0) (hsm : AseqSmall c.mode a b s) :
+    ∃ st', table asMs (k + 6) "step_last" [.int a, .int b, .int s] c st =
+      (.ok (if (b - a).fdiv s < 0 then .nil else .int (aseqIntLast a b s false)), st') ∧ st'.out = st.out := by
+  have hb : ∃ S2, denote (table asMs (k + 5)) ArithSeq.«step_last».body c
+      { st with env := ["a", "b", "s"].zip [Value.int a, .int b, .int s] } =
+        (.ok (if (b - a).fdiv s < 0 then .nil else .int (aseqIntLast a b s false)), S2) ∧ S2.out = st.out := by
+    rw [ArithSeq.Code.«step_last_eq»]
+    simp only [ArithSeq.Code.«step_last», RubyM.bind_run, var_run, bindO_ok]
+    simp only [Env.lookup, List.zip, List.zipWith, List.lookup, show ("a" == "a") = true from rfl, show ("b" == "a") = false from rfl, show ("b" == "b") = true from rfl, show ("s" == "a") = false from rfl, show ("s" == "b") = false from rfl, show ("s" == "s") = true from rfl]
+    obtain ⟨fs, he, hes⟩ := step_then (k := k) (a := a) (b := b) (c := c)
+      (st := { st with env := [("a", Value.int a), ("b", Value.int b), ("s", Value.int s)] }) hs "last" [] (by simp)
+      (by simp [allocName])
+    obtain ⟨fs', hf, hrecv, hmeth, -⟩ := hes
+    rw [he]
+    simp only [methodKey, show ("Enumerator" ++ "#" ++ "last") = "Enumerator#last" from rfl]
+    rw [enumr_aseq_last (k := k + 3) (r := .int a) (x := false) (asMs_nodef _ (by simp)) (asMs_nodef _ (by simp)) hf hrecv
+      hmeth (by simp [arrGet]) hs (aseqFits_of_small hs hsm)]
+    exact ⟨_, rfl, rfl⟩
+  obtain ⟨S2, hb, ho⟩ := hb
+  exact ⟨_, table_call (m := ArithSeq.«step_last») rfl rfl hb, ho⟩
+
+/-- **`step_last` の仕様**: `a.step(b, s)` が値を1つ以上渡すなら、`step_last(a, b, s)` はその最後の値。 -/
+theorem step_last_spec (k : Nat) (a b s : Int) (c : Ctx) (st : St) (hs : s ≠ 0) (hsm : AseqSmall c.mode a b s)
+    (hne : stepVals a b false s ≠ []) :
+    ∃ st' v, table asMs (k + 6) "step_last" [.int a, .int b, .int s] c st = (.ok v, st') ∧ st'.out = st.out ∧
+      (stepVals a b false s).getLast? = some v := by
+  obtain ⟨st', hrun, ho⟩ := step_last_call k a b s c st hs hsm
+  obtain ⟨hl, hlast⟩ := aseqIntLast_eq_getLast hne
+  simp only [hl, ite_false] at hrun
+  exact ⟨st', _, hrun, ho, hlast⟩
+
+/-- **`tail_of` の仕様**: `tail_of(a, b, s, n)`（`s ≠ 0`、`n ≥ 0`）は新しい配列を返し、その中身は `a.step(b, s)` が渡す値の
+最後の `n` 個（`n` が値の数より大きければ全部）。 -/
+theorem tail_of_call (k : Nat) (a b s n : Int) (c : Ctx) (st : St) (hs : s ≠ 0) (hsm : AseqSmall c.mode a b s) (hn : 0 ≤ n)
+    (hfuel : (stepVals a b false s).length < c.fuel) :
+    ∃ st', table asMs (k + 6) "tail_of" [.int a, .int b, .int s, .int n] c st =
+      (.ok (.ref "Array" (st.heap.length + 2)), st') ∧ st'.out = st.out ∧
+      arrGet st'.heap (st.heap.length + 2) =
+        some ((stepVals a b false s).drop ((stepVals a b false s).length - n.toNat)) := by
+  have hb : ∃ S2, denote (table asMs (k + 5)) ArithSeq.«tail_of».body c
+      { st with env := ["a", "b", "s", "k"].zip [Value.int a, .int b, .int s, .int n] } =
+        (.ok (.ref "Array" (st.heap.length + 2)), S2) ∧ S2.out = st.out ∧
+      arrGet S2.heap (st.heap.length + 2) =
+        some ((stepVals a b false s).drop ((stepVals a b false s).length - n.toNat)) := by
+    rw [ArithSeq.Code.«tail_of_eq»]
+    simp only [ArithSeq.Code.«tail_of», RubyM.bind_run, var_run, bindO_ok]
+    simp only [Env.lookup, List.zip, List.zipWith, List.lookup, show ("a" == "a") = true from rfl, show ("b" == "a") = false from rfl, show ("b" == "b") = true from rfl, show ("s" == "a") = false from rfl, show ("s" == "b") = false from rfl, show ("s" == "s") = true from rfl]
+    obtain ⟨fs, hd, hes⟩ := int_step_aseq (k := k + 3) (a := a) (b := b) (s := s) (c := c)
+      (st := { st with env := [("a", Value.int a), ("b", Value.int b), ("s", Value.int s), ("k", Value.int n)] }) asMs_free
+      (asMs_nodef _ (by simp)) hs
+    rw [hd, bindO_ok]
+    simp only [List.lookup, show ("k" == "a") = false from rfl, show ("k" == "b") = false from rfl,
+      show ("k" == "s") = false from rfl, show ("k" == "k") = true from rfl]
+    rw [dispatch_ref _ _ (by decide) (by decide) (by decide)]
+    obtain ⟨fs', hf, hrecv, hmeth, -⟩ := hes
+    simp only [methodKey, show ("Enumerator" ++ "#" ++ "last") = "Enumerator#last" from rfl]
+    rw [enumr_aseq_last_n (k := k + 3) (r := .int a) (x := false) (asMs_nodef _ (by simp)) (asMs_nodef _ (by simp)) hf hrecv
+      hmeth (by simp [arrGet]) hs hsm hn (by rw [stepVals_length] at hfuel; exact hfuel)]
+    refine ⟨_, by simp only [List.length_append, List.length_cons, List.length_nil]; rfl, by rfl,
+      by simp [arrGet, stepVals_length]⟩
+  obtain ⟨S2, hb, ho, ha⟩ := hb
+  exact ⟨_, table_call (m := ArithSeq.«tail_of») rfl rfl hb, ho, ha⟩
 
 end SpinelSem.Specs.ArithSeq
