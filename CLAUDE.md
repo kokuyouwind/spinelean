@@ -118,6 +118,7 @@
 │   ├── SpinelSem/RotateLemmas.lean      # 段階80: Array#rotate・rotate!（arrRotate の長さ・並べ替え・i 番目・重ねた回転・逆回転）の補題
 │   ├── SpinelSem/AseqLemmas.lean        # 段階81: ブロックなしの step が返す ArithmeticSequence（内部の配列の %aseq_y・Enumerator の %each_pack・作る段 int_step_aseq・to_a・map。CRuby の長さの式 aseqIntSize と each の回数の一致 aseq_cond_iff）
 │   ├── SpinelSem/AseqSizeLemmas.lean    # 段階82: ArithmeticSequence の size・last・last(n) が each の値の列と一致すること（CRuby の式 aseqIntSize・aseqIntLast、Spinel モードの前提 AseqSmall）と、Range の step で作る range_step_aseq
+│   ├── SpinelSem/AseqSumLemmas.lean     # 段階83: Enumerator の sum の一般の仕様（enumr_sum_yieldsW）と ArithmeticSequence の sum（stepInts・和の公式 stepInts_sum_two）・引数1つのブロックの map（enumr_aseq_map_blk1）
 │   ├── SpinelSem/WhileBreakLemmas.lean  # 実証「to_s と to_i の往復」: break で抜ける while の不変条件の補題
 │   ├── SpinelSem/BlockRunLemmas.lean    # 実証「Integer#times の裏づけ」: ブロックの本体がよく振る舞うこと（BlockRunOk）とその範囲（tame）
 │   ├── SpinelSem/SpecSupport.lean   # 段階22: bin/balas が作る全体の出力の定理の補題（program_output_of_run。段階28・30 で文ごとの仕様 TopStep・TopCall・TopCallBlock、段階31 で入れ子の呼び出しの TopArgs・topStep_of_*）
