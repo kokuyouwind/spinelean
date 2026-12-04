@@ -44,6 +44,8 @@
   `outOfModel`。ブロックつきは見つからないときだけブロックを呼ぶ）・ブロックつきの `uniq`（要素が1つ以下ならブロックを呼ばずに写し）・
   配列どうしの `-`（要素がどれも Integer・String・Symbol・nil・true・false のときだけ。ほかは `outOfModel`）を足した。
   `docs/decisions/2026-12-03-array-index-delete-uniq.md`。テストプログラム `array_index_delete.rb`
+  （段階90: ブロックつきの `uniq` も `each` と同じく毎回いまの長さと `i` 番目を読み直す（CRuby の `ary_add_hash_by`）。意味論は
+  段階46 からそうなっていたことを `uniq_mutating.rb` で確かめた。`docs/decisions/2026-12-05-uniq-mutating-block.md`）
 - ブロックは `each`・`map`・`times` に渡す、外に出ないものだけ。引数は0個か1個
 - テストプログラム: `array_basic.rb`、`array_index_error.rb`、`block_basic.rb`、`object_mutable.rb` と目標プログラム
   `binary_search.rb`、`insertion_sort.rb`、`stack.rb`

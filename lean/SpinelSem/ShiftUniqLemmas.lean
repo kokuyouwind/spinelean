@@ -14,6 +14,8 @@ docs/decisions/2026-12-03-shift-uniq-block.md。
 - `arr_shift_run`・`arr_shift_n_run`: `shift`・`shift(n)`
 - 段階88（docs/decisions/2026-12-05-stateful-uniq.md）: 状態を変えるブロックの `uniq`（`arr_uniq_blk_inv`。結果はキーの列を別に
   与えた `uniqKeysL`）と、要素が1つ以下の `arr_uniq_blk_short`。`arr_uniq_blk_call` はこの2つの系
+- 段階90（docs/decisions/2026-12-05-uniq-mutating-block.md）: 元の配列も書き換えうるブロックの `uniq`（`arr_uniq_blk_mut_inv`。
+  `each` が `i` 番目に読む要素の列を与える）。段階89 の `arr_uniq_blk_eql_inv` はこの系
 -/
 
 namespace SpinelSem
@@ -324,21 +326,28 @@ theorem arr_uniq_blk_short {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx
   simp [rubym, denote, selfVal, evalSelf, liftE, Env.set, List.lookup, Env.lookup, selfKey, denoteArgs_nil, denoteArgs_cons,
     dispatch, dispatchO, enumFallback, builtinEnumPlainNames, arraySendO, ha, blockMarker, hs', allocO]
 
-/-- **組み込みの Array の `uniq`（状態を変えるブロック、`eql?` で比べる。段階89）**: 要素が2つ以上の配列 `xs` について、
-ブロックが `i` 番目の要素を受けて Hash のキーにできる種類の値 `ks[i]`（`hashKeyLike`。NaN は列の中に多くても1つ）を返し、不変条件 `J i` を `J (i + 1)` に進めるなら、`uniq { ... }` はキーがはじめて出た位置の
-要素だけを残した列 `uniqKeysL xs (ks.map keyNorm)`（-0.0 と 0.0 は同じキー）の新しい配列を返し、`J xs.length` が成り立つ。ブロックは呼び出し元の変数（`frames`）・出力・
-ヒープの `W` の番地を書き換え、ヒープの末尾に足してよい。`W` には元の配列の番地 `b` を入れない（入れると `each` が読む列が変わる）。
-`J` は、ローカル変数（`env`）、ヒープの末尾に足すこと、作業用の Hash と結果の配列の番地（`st.heap.length` とその次）の書き換えで
-変わらないものにする。ブロックが状態を変えないなら `arr_uniq_blk_call` になる。 -/
-theorem arr_uniq_blk_eql_inv {ms : Methods} {k b : Nat} {xs ks : List Value} {c : Ctx} {st : St} {ub : Blk}
+/-- **組み込みの Array の `uniq`（元の配列も書き換えうるブロック、段階90）**: 要素が2つ以上の配列（はじめの中身 `xs0`）について、
+`each` が `i` 番目に読む要素を `xs[i]`（`i < N`、`N = xs.length`）とする。CRuby の `rb_ary_uniq` は長さを毎回読み直すので、
+ブロックが元の配列 `b` を書き換えると、読む要素も回数も変わる。`i` 番目を渡す前（不変条件 `J i`）に配列の `i` 番目が `xs[i]` で、
+`J N` のもとで配列の長さが `N` 以下（そこで終わる）なら、ブロックが `i` 番目の要素を受けて Hash のキーにできる種類の値 `ks[i]`
+（`hashKeyLike`。NaN は列の中に多くても1つ）を返し `J i` を `J (i + 1)` に進めるとき、`uniq { ... }` はキーがはじめて出た位置の要素
+だけを残した列 `uniqKeysL xs (ks.map keyNorm)` の新しい配列を返し、`J N` が成り立つ。ブロックは呼び出し元の変数（`frames`）・出力・
+ヒープの `W` の番地（元の配列 `b` を含めてよい）を書き換え、ヒープの末尾に足してよい。`J` は、ローカル変数（`env`）、ヒープの末尾に
+足すこと、作業用の Hash と結果の配列の番地（`st.heap.length` とその次）の書き換えで変わらないものにする。
+元の配列を書き換えないなら `arr_uniq_blk_eql_inv` になる。 -/
+theorem arr_uniq_blk_mut_inv {ms : Methods} {k b : Nat} {xs0 xs ks : List Value} {c : Ctx} {st : St} {ub : Blk}
     {W : Nat → Prop} {J : Nat → St → Prop}
-    (hms : NoDef ms "Array#uniq&") (hc : c.blk = some ub) (ha : arrGet st.heap b = some xs) (hfuel : xs.length < c.fuel)
-    (h2 : 2 ≤ xs.length) (hlen : ks.length = xs.length) (hkey : ∀ v ∈ ks, hashKeyLike v = true) (hnan : ks.countP isNaNKey ≤ 1)
-    (hW : ∀ j, W j → j < st.heap.length ∧ j ≠ b)
+    (hms : NoDef ms "Array#uniq&") (hc : c.blk = some ub) (ha : arrGet st.heap b = some xs0) (h2 : 2 ≤ xs0.length)
+    (hfuel : xs.length < c.fuel)
+    (hlen : ks.length = xs.length) (hkey : ∀ v ∈ ks, hashKeyLike v = true) (hnan : ks.countP isNaNKey ≤ 1)
+    (hW : ∀ j, W j → j < st.heap.length)
     (hJe : ∀ i s (e : Env), J i s → J i { s with env := e })
     (hJa : ∀ i s (t : Heap), J i s → J i { s with heap := s.heap ++ t })
     (hJs : ∀ i s j o, J i s → (j = st.heap.length ∨ j = st.heap.length + 1) → J i { s with heap := s.heap.set j o })
     (hJ0 : J 0 st)
+    (hcur : ∀ i (hi : i < xs.length) s, J i s → HeapUpd W st.heap s.heap →
+      ∃ zs, arrGet s.heap b = some zs ∧ zs[i]? = some xs[i])
+    (hend : ∀ s, J xs.length s → HeapUpd W st.heap s.heap → ∃ zs, arrGet s.heap b = some zs ∧ zs.length ≤ xs.length)
     (hblk : ∀ i (hi : i < xs.length) s, J i s → HeapUpd W st.heap s.heap →
       ∃ s', ub [xs[i]] s = (.ok (ks[i]'(by omega)), s') ∧ s'.env = s.env ∧ HeapUpd W s.heap s'.heap ∧ J (i + 1) s') :
     ∃ s', table ms (k + 1) (blockName (methodKey "Array" "uniq")) [.ref "Array" b] c st =
@@ -350,7 +359,7 @@ theorem arr_uniq_blk_eql_inv {ms : Methods} {k b : Nat} {xs ks : List Value} {c 
   simp [invokeO, h1, h2', h3, procCallName, builtinEnumTarget_arrUniq, invokeBuiltinO, invokeBlockO, Methods.find?]
   simp [aryUniqM, enumUniqE, enumMethod, withHomeO, catchRetO, enumFoldE, enumEachE,
     Expr.hasProcRet, Expr.hasProcRetList, enumPushE]
-  have hs : ¬ (xs.length : Int) ≤ 1 := by omega
+  have hs : ¬ (xs0.length : Int) ≤ 1 := by omega
   simp [rubym, denote, selfVal, evalSelf, liftE, Env.set, List.lookup, Env.lookup, selfKey, denoteArgs_nil, denoteArgs_cons,
     dispatch, dispatchO, enumFallback, builtinEnumPlainNames, arraySendO, ha, blockMarker, hs]
   simp [hashLit, hashLitO, hashLitKeysOk, hashPairs, arrLit, allocO, enumS, enumR, List.lookup, hashKeyLike, hashKeyOk, isNaNKey]
@@ -364,7 +373,6 @@ theorem arr_uniq_blk_eql_inv {ms : Methods} {k b : Nat} {xs ks : List Value} {c 
     List.lookup "%r" s.env = some (.ref "Array" (L + 1)) ∧
     List.lookup "%s" s.env = some (.ref "Hash" L) ∧ List.lookup blockMarker s.env = some (.bool true) ∧
     List.lookup "%x" s.env = none ∧ List.lookup "%y" s.env = none ∧ List.lookup "%c" s.env = none
-  have hbW : ¬ W b := fun hb => (hW b hb).2 rfl
   have hstep : ∀ i (hi : i < xs.length) s, I i s → ∃ v s', BK [xs[i]] s = (.ok v, s') ∧ I (i + 1) s' := by
     intro i hi s ⟨hL0, hL1, hu, hJ, hr, hS, hm, hx, hy, hc'⟩
     subst hBK
@@ -388,8 +396,8 @@ theorem arr_uniq_blk_eql_inv {ms : Methods} {k b : Nat} {xs ks : List Value} {c 
     simp only at henv hu'
     subst henv
     rw [hrun]
-    have hLW : ¬ W L := fun h => Nat.lt_irrefl _ (hW L h).1
-    have hL1W : ¬ W (L + 1) := fun h => by have := (hW _ h).1; omega
+    have hLW : ¬ W L := fun h => Nat.lt_irrefl _ (hW L h)
+    have hL1W : ¬ W (L + 1) := fun h => by have := (hW _ h); omega
     have hL0' := hu'.getElem? hLW hL0
     have hL1' := hu'.getElem? hL1W hL1
     have hS2 : List.lookup "%s" ((s.env.set "%x" xs[i]).set "%y" ks[i]) = some (.ref "Hash" L) := by
@@ -447,8 +455,13 @@ theorem arr_uniq_blk_eql_inv {ms : Methods} {k b : Nat} {xs ks : List Value} {c 
   have h0 : I 0 { env := E0, out := st.out, heap := st.heap ++ [.hash [] .nil 0, .arr []], frames := st.frames } :=
     ⟨by simp [U, uniqByL, uniqByAcc, L], by simp [U, uniqByL, uniqByAcc, L], HeapUpd.append _ _ _,
       hJe _ _ _ (hJa _ _ _ hJ0), rfl, rfl, rfl, rfl, rfl, rfl⟩
-  obtain ⟨s', h, hL0, hL1, hu, hJ, hr, -⟩ :=
-    each_arr_inv_of_stops (mode := c.mode) I (fun i s hI => hI.2.2.1.arrGet hbW ha) hstep hfuel h0
+  have hE := each_arr_mut (mode := c.mode) (N := xs.length) I (fun _ _ => False)
+      (fun i hi s hI => by
+        obtain ⟨zs, hz, hx⟩ := hcur i hi s hI.2.2.2.1 hI.2.2.1
+        obtain ⟨v, s', h, h'⟩ := hstep i hi s hI
+        exact ⟨zs, xs[i], hz, hx, .inl ⟨v, s', h, h'⟩⟩)
+      (fun s hI => hend s hI.2.2.2.1 hI.2.2.1) hfuel h0
+  obtain ⟨s', h, hL0, hL1, hu, hJ, hr, -⟩ := hE.resolve_right (fun ⟨_, _, _, hf⟩ => hf)
   simp only [E0, L] at h
   rw [h]
   have hUn : U xs.length = uniqByL (keyNorm ∘ Prod.snd) (xs.zip ks) := by
@@ -459,6 +472,30 @@ theorem arr_uniq_blk_eql_inv {ms : Methods} {k b : Nat} {xs ks : List Value} {c 
   refine ⟨{ env := st.env, out := s'.out, heap := s'.heap, frames := s'.frames }, by simp [bindO, hr, L], rfl, hu, ?_,
     hJe _ _ _ hJ⟩
   simp [arrGet, hL1, hUn, hK, L]
+/-- **組み込みの Array の `uniq`（状態を変えるブロック、`eql?` で比べる。段階89）**: 要素が2つ以上の配列 `xs` について、
+ブロックが `i` 番目の要素を受けて Hash のキーにできる種類の値 `ks[i]`（`hashKeyLike`。NaN は列の中に多くても1つ）を返し、不変条件 `J i` を `J (i + 1)` に進めるなら、`uniq { ... }` はキーがはじめて出た位置の
+要素だけを残した列 `uniqKeysL xs (ks.map keyNorm)`（-0.0 と 0.0 は同じキー）の新しい配列を返し、`J xs.length` が成り立つ。ブロックは呼び出し元の変数（`frames`）・出力・
+ヒープの `W` の番地を書き換え、ヒープの末尾に足してよい。`W` には元の配列の番地 `b` を入れない（入れる形は `arr_uniq_blk_mut_inv`）。
+`J` は、ローカル変数（`env`）、ヒープの末尾に足すこと、作業用の Hash と結果の配列の番地（`st.heap.length` とその次）の書き換えで
+変わらないものにする。ブロックが状態を変えないなら `arr_uniq_blk_call` になる。段階90 から `arr_uniq_blk_mut_inv` の系（主張は段階89 のまま）。 -/
+theorem arr_uniq_blk_eql_inv {ms : Methods} {k b : Nat} {xs ks : List Value} {c : Ctx} {st : St} {ub : Blk}
+    {W : Nat → Prop} {J : Nat → St → Prop}
+    (hms : NoDef ms "Array#uniq&") (hc : c.blk = some ub) (ha : arrGet st.heap b = some xs) (hfuel : xs.length < c.fuel)
+    (h2 : 2 ≤ xs.length) (hlen : ks.length = xs.length) (hkey : ∀ v ∈ ks, hashKeyLike v = true) (hnan : ks.countP isNaNKey ≤ 1)
+    (hW : ∀ j, W j → j < st.heap.length ∧ j ≠ b)
+    (hJe : ∀ i s (e : Env), J i s → J i { s with env := e })
+    (hJa : ∀ i s (t : Heap), J i s → J i { s with heap := s.heap ++ t })
+    (hJs : ∀ i s j o, J i s → (j = st.heap.length ∨ j = st.heap.length + 1) → J i { s with heap := s.heap.set j o })
+    (hJ0 : J 0 st)
+    (hblk : ∀ i (hi : i < xs.length) s, J i s → HeapUpd W st.heap s.heap →
+      ∃ s', ub [xs[i]] s = (.ok (ks[i]'(by omega)), s') ∧ s'.env = s.env ∧ HeapUpd W s.heap s'.heap ∧ J (i + 1) s') :
+    ∃ s', table ms (k + 1) (blockName (methodKey "Array" "uniq")) [.ref "Array" b] c st =
+      (.ok (.ref "Array" (st.heap.length + 1)), s') ∧ s'.env = st.env ∧ HeapUpd W st.heap s'.heap ∧
+      arrGet s'.heap (st.heap.length + 1) = some (uniqKeysL xs (ks.map keyNorm)) ∧ J xs.length s' := by
+  have hbW : ¬ W b := fun hb => (hW b hb).2 rfl
+  exact arr_uniq_blk_mut_inv hms hc ha h2 hfuel hlen hkey hnan (fun j hj => (hW j hj).1) hJe hJa hJs hJ0
+    (fun i hi s _ hu => ⟨xs, hu.arrGet hbW ha, List.getElem?_eq_getElem hi⟩)
+    (fun s _ hu => ⟨xs, hu.arrGet hbW ha, Nat.le_refl _⟩) hblk
 /-- **組み込みの Array の `uniq`（状態を変えるブロック、段階88）**: `arr_uniq_blk_eql_inv` で、キーがどれも `hashKeyOk`（NaN でも
 -0.0 でもない）の場合。結果はキーがはじめて出た位置の要素だけを残した列 `uniqKeysL xs ks`。段階89 から `arr_uniq_blk_eql_inv` の系
 （主張は段階88 のまま）。 -/

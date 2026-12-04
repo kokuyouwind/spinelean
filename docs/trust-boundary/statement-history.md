@@ -392,3 +392,6 @@ NaN どうしを比べる場面は対象外に）。凍結した主張は変え�
 段階77 の `arr_uniq_call` は ArrayIndexLemmas.lean から ShiftUniqLemmas.lean に移し、`arr_uniq_eql_call` の系にした。段階88 の
 `arr_uniq_blk_inv` は `arr_uniq_blk_eql_inv` の系にした。どちらも名前と主張は変えていない。
 
+段階90（2026-12-05、`docs/decisions/2026-12-05-uniq-mutating-block.md`）で、ブロックが元の配列を書き換えうる一般の仕様 `each_arr_mut`・
+`blockLoop_arr_mut`・`arr_uniq_blk_mut_inv` を足し、段階50 の `each_arr_stops`・`blockLoop_arr_stops` と段階89 の `arr_uniq_blk_eql_inv` を
+その系にした（一般化）。名前と主張は変えていない（`scripts/statement-diff.sh` で照合）。意味論・`harness/ast.rb`・凍結した主張は変えていない。

@@ -11,6 +11,8 @@ docs/decisions/2026-12-03-enumerator-chunk.md。
 - `arr_min_nums_run` ほか: 配列のメソッドを状態に当てた形
 - `each_arr_stops`: 組み込みの `Array#each` で、ブロックが失敗（`break` など）で終わりうる形（段階45 の `EachStops` の、組み込みの配列の版）。
   ブロックが毎回不変条件を進めるなら配列を返し、どこかで失敗 `e` で終わるなら、`break v` は値 v に、ほかの失敗はそのまま伝わる
+- `each_arr_mut`・`blockLoop_arr_mut`（段階90）: ブロックが元の配列を書き換えうる形。`each` は毎回いまの配列の `i` 番目を読み直す。
+  `each_arr_stops`・`blockLoop_arr_stops` はこの系
 -/
 
 namespace SpinelSem
@@ -136,28 +138,62 @@ def brkResult : Error → Except Error Value
   | .brk v => .ok v
   | e => .error e
 
-theorem blockLoop_arr_stops {blk : List Value → St → Outcome Value} {b : Nat} {ys : List Value}
-    (I : Nat → St → Prop) (Q : Error → St → Prop) (hh : ∀ i s, I i s → arrGet s.heap b = some ys)
-    (hstep : ∀ i (hi : i < ys.length) s, I i s →
-      (∃ v s', blk [ys[i]] s = (.ok v, s') ∧ I (i + 1) s') ∨ (∃ e s', blk [ys[i]] s = (.error e, s') ∧ Q e s')) :
-    ∀ n i s, ys.length - i < n → i ≤ ys.length → I i s →
-      (∃ ws s', blockLoop blk (arrNext b) i n s = (.ok ws, s') ∧ I ys.length s') ∨
+/-- **元の配列が書き換わりうる `Array#each` の繰り返し**（段階90）: `each` は毎回いまの配列の `i` 番目を読み直す
+（`arrNext`。CRuby の `rb_ary_each` も長さを読み直す）。`i < N` の回では、不変条件 `I i` のもとで配列の `i` 番目が `x` にあり、
+ブロックが `x` を受けて `I (i + 1)` に進めて正常に戻るか、失敗 `e` で `Q e` を満たして終わる。`I N` のもとでは配列の長さが
+`N` 以下（ここで繰り返しが終わる）。ブロックは元の配列を書き換えてよい。 -/
+theorem blockLoop_arr_mut {blk : List Value → St → Outcome Value} {b N : Nat}
+    (I : Nat → St → Prop) (Q : Error → St → Prop)
+    (hstep : ∀ i, i < N → ∀ s, I i s → ∃ zs x, arrGet s.heap b = some zs ∧ zs[i]? = some x ∧
+      ((∃ v s', blk [x] s = (.ok v, s') ∧ I (i + 1) s') ∨ (∃ e s', blk [x] s = (.error e, s') ∧ Q e s')))
+    (hend : ∀ s, I N s → ∃ zs, arrGet s.heap b = some zs ∧ zs.length ≤ N) :
+    ∀ n i s, N - i < n → i ≤ N → I i s →
+      (∃ ws s', blockLoop blk (arrNext b) i n s = (.ok ws, s') ∧ I N s') ∨
       (∃ e s', blockLoop blk (arrNext b) i n s = (.error e, s') ∧ Q e s') := by
   intro n
   induction n with
   | zero => intro i s h; omega
   | succ n ih =>
     intro i s hn hi hI
-    have hb := hh i s hI
-    by_cases hlt : i < ys.length
-    · rcases hstep i hlt s hI with ⟨v, s1, h1, hI1⟩ | ⟨e, s1, h1, hQ⟩
+    by_cases hlt : i < N
+    · obtain ⟨zs, x, hb, hx, hs⟩ := hstep i hlt s hI
+      rcases hs with ⟨v, s1, h1, hI1⟩ | ⟨e, s1, h1, hQ⟩
       · rcases ih (i + 1) s1 (by omega) (by omega) hI1 with ⟨ws, s2, h2, hI2⟩ | ⟨e, s2, h2, hQ⟩
-        · exact .inl ⟨v :: ws, s2, by simp [blockLoop, arrNext, hb, List.getElem?_eq_getElem hlt, h1, h2], hI2⟩
-        · exact .inr ⟨e, s2, by simp [blockLoop, arrNext, hb, List.getElem?_eq_getElem hlt, h1, h2], hQ⟩
-      · exact .inr ⟨e, s1, by simp [blockLoop, arrNext, hb, List.getElem?_eq_getElem hlt, h1], hQ⟩
-    · have hi' : i = ys.length := by omega
+        · exact .inl ⟨v :: ws, s2, by simp [blockLoop, arrNext, hb, hx, h1, h2], hI2⟩
+        · exact .inr ⟨e, s2, by simp [blockLoop, arrNext, hb, hx, h1, h2], hQ⟩
+      · exact .inr ⟨e, s1, by simp [blockLoop, arrNext, hb, hx, h1], hQ⟩
+    · have hi' : i = N := by omega
       subst hi'
-      exact .inl ⟨[], s, by simp [blockLoop, arrNext, hb], hI⟩
+      obtain ⟨zs, hb, hz⟩ := hend s hI
+      exact .inl ⟨[], s, by simp [blockLoop, arrNext, hb, List.getElem?_eq_none hz], hI⟩
+
+/-- `blockLoop_arr_mut` で、配列が書き換わらない（いつも `ys`）場合。段階90 から `blockLoop_arr_mut` の系（主張は段階50 のまま）。 -/
+theorem blockLoop_arr_stops {blk : List Value → St → Outcome Value} {b : Nat} {ys : List Value}
+    (I : Nat → St → Prop) (Q : Error → St → Prop) (hh : ∀ i s, I i s → arrGet s.heap b = some ys)
+    (hstep : ∀ i (hi : i < ys.length) s, I i s →
+      (∃ v s', blk [ys[i]] s = (.ok v, s') ∧ I (i + 1) s') ∨ (∃ e s', blk [ys[i]] s = (.error e, s') ∧ Q e s')) :
+    ∀ n i s, ys.length - i < n → i ≤ ys.length → I i s →
+      (∃ ws s', blockLoop blk (arrNext b) i n s = (.ok ws, s') ∧ I ys.length s') ∨
+      (∃ e s', blockLoop blk (arrNext b) i n s = (.error e, s') ∧ Q e s') :=
+  blockLoop_arr_mut I Q
+    (fun i hi s hI => ⟨ys, ys[i], hh i s hI, List.getElem?_eq_getElem hi, hstep i hi s hI⟩)
+    (fun s hI => ⟨ys, hh _ s hI, Nat.le_refl _⟩)
+
+/-- **元の配列が書き換わりうる組み込みの `Array#each`**（段階90）: `blockLoop_arr_mut` を `each` に当てた形。ブロックが毎回不変条件を
+進めるなら配列を返して `I N` で終わり、どこかで失敗 `e` で終わるなら `brkResult e` を返して `Q e` を満たす。 -/
+theorem each_arr_mut {blk : List Value → St → Outcome Value} {b N : Nat} {bound : Nat} {st : St}
+    (I : Nat → St → Prop) (Q : Error → St → Prop)
+    (hstep : ∀ i, i < N → ∀ s, I i s → ∃ zs x, arrGet s.heap b = some zs ∧ zs[i]? = some x ∧
+      ((∃ v s', blk [x] s = (.ok v, s') ∧ I (i + 1) s') ∨ (∃ e s', blk [x] s = (.error e, s') ∧ Q e s')))
+    (hend : ∀ s, I N s → ∃ zs, arrGet s.heap b = some zs ∧ zs.length ≤ N)
+    (hbound : N < bound) (h0 : I 0 st) :
+    (∃ s', blockSendO mode blk bound (.ref "Array" b) "each" [] st = (.ok (.ref "Array" b), s') ∧ I N s') ∨
+    (∃ e s', blockSendO mode blk bound (.ref "Array" b) "each" [] st = (brkResult e, s') ∧ Q e s') := by
+  rcases blockLoop_arr_mut I Q hstep hend bound 0 st (by omega) (by omega) h0 with ⟨ws, s', h, hI⟩ | ⟨e, s', h, hQ⟩
+  · exact .inl ⟨s', by simp [blockSendO, h], hI⟩
+  · refine .inr ⟨e, s', ?_, hQ⟩
+    simp only [blockSendO, h]
+    cases e <;> rfl
 
 /-- **途中で止まりうる組み込みの `Array#each`**（段階50）: ブロックが `i` 回目の要素で不変条件 `I i` を `I (i + 1)` に進めて
 正常に戻るか、失敗 `e` で `Q e` を満たして終わるなら、`each` は配列を返して `I ys.length` で終わるか、ある失敗 `e` で `Q e` を
@@ -168,12 +204,10 @@ theorem each_arr_stops {blk : List Value → St → Outcome Value} {b : Nat} {ys
       (∃ v s', blk [ys[i]] s = (.ok v, s') ∧ I (i + 1) s') ∨ (∃ e s', blk [ys[i]] s = (.error e, s') ∧ Q e s'))
     (hbound : ys.length < bound) (h0 : I 0 st) :
     (∃ s', blockSendO mode blk bound (.ref "Array" b) "each" [] st = (.ok (.ref "Array" b), s') ∧ I ys.length s') ∨
-    (∃ e s', blockSendO mode blk bound (.ref "Array" b) "each" [] st = (brkResult e, s') ∧ Q e s') := by
-  rcases blockLoop_arr_stops I Q hh hstep bound 0 st (by omega) (by omega) h0 with ⟨ws, s', h, hI⟩ | ⟨e, s', h, hQ⟩
-  · exact .inl ⟨s', by simp [blockSendO, h], hI⟩
-  · refine .inr ⟨e, s', ?_, hQ⟩
-    simp only [blockSendO, h]
-    cases e <;> rfl
+    (∃ e s', blockSendO mode blk bound (.ref "Array" b) "each" [] st = (brkResult e, s') ∧ Q e s') :=
+  each_arr_mut I Q
+    (fun i hi s hI => ⟨ys, ys[i], hh i s hI, List.getElem?_eq_getElem hi, hstep i hi s hI⟩)
+    (fun s hI => ⟨ys, hh _ s hI, Nat.le_refl _⟩) hbound h0
 
 /-- `each_arr_stops` から、止まらないブロックの形（段階4 の `each_arr_inv`）がそのまま出る。 -/
 theorem each_arr_inv_of_stops {blk : List Value → St → Outcome Value} {b : Nat} {ys : List Value} {bound : Nat} {st : St}
