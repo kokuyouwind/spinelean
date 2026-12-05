@@ -465,3 +465,7 @@ TallyGroupLemmas.lean に移し、段階94 の `arr_tally_eql_call` の証明を
 ブロックの値が状態で決まる形の約束ごと `PackMapsW` と、その形の補題を足した。段階105 の `arr_map_packMaps`・`blockLoop_arr_vals` は新しい補題
 （`arr_map_packMapsW`・`blockLoop_arr_valsL`）の系として証明し直し、`wi_core_maps`・`enumr_with_index_maps`・`enumr_each_with_index_maps`・
 `enumr_wi_each_maps` は新しい補題と共有する段（`wiBody_ok`・`enumr_*_unfold`）で証明し直した（主張は同じ）。
+
+段階107（2026-12-06、`docs/decisions/2026-12-06-map-mutating.md`）は凍結した主張も既存の補題の主張も変えていない。意味論も変えていない。
+値の数を前もって決めない約束ごと `PackMapsD` と繰り返しの補題 `blockLoop_valsD` を足し、段階106 の `blockLoop_arr_valsL` と
+`arr_map_packMapsW` は新しい補題（`blockLoop_valsD`・`arr_map_packMapsD`）の系として証明し直した（主張は同じ）。
