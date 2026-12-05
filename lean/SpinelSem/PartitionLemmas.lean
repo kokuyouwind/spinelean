@@ -615,6 +615,99 @@ theorem enumr_take_while_stopsW {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap
 
 /-! ### 配列・Range の `each` の Enumerator -/
 
+/-! ## Enumerator 自身を書き換えるブロック -/
+
+/-- 番地 `a` の Enumerator が番地 `b` の配列の `each` を覚えている（位置・`peek` で覚えた値・終わった印は問わない）。
+`next` は位置などを書き換えるが、覚えた配列とメソッドは書き換えない。 -/
+def ArrEnumRecv (h : Heap) (a b : Nat) : Prop :=
+  ∃ fs, fieldsGet h a = some fs ∧ Env.lookup fs enumrRecv = .ref "Array" b ∧ Env.lookup fs enumrMeth = .sym "each"
+
+theorem ArrEnumAt.recv {h : Heap} {a b i : Nat} (hE : ArrEnumAt h a b i) : ArrEnumRecv h a b := by
+  obtain ⟨fs, hf, hr, hm, -⟩ := hE
+  exact ⟨fs, hf, hr, hm⟩
+
+/-- **配列の `each` の Enumerator の `each`・`%each_pack`（Enumerator 自身を書き換えてよい形）**: 番地 `a` の Enumerator が
+番地 `b` の配列の `each` を覚えていれば（呼ぶときの状態の前提 `ArrEnumRecv`）、`e.each { ... }`・`%each_pack` は配列の要素を
+順にブロックに渡す（途中で `break` で抜けてよい）。覚えた配列とメソッドを読むのは呼んだときの1回だけなので、ブロックは
+Enumerator の番地 `a` を書き換えてよい（`W a` でもよい。たとえばブロックの中の `e.next` が位置を進める）。配列 `b` は書き換えない。
+`arr_packStopsW`（`¬ W a` の形）はその系。 -/
+theorem arr_enum_chunkStopsW {g : String} (hg : g = "Enumerator#%each_pack" ∨ g = "Enumerator#each") {W : Nat → Prop}
+    {ms : Methods} {k a b : Nat} {ys : List Value} {c : Ctx} {h : Heap} (hms : EnumrFree ms)
+    (hmsg : NoDef ms (blockName g)) (hbW : ¬ W b) (ha : arrGet h b = some ys) (hfuel : ys.length < c.fuel) :
+    ChunkStopsW W (fun y s => table ms (k + 2) (blockName g) [.ref "Enumerator" a] { c with blk := some y } s)
+      (fun s => ArrEnumRecv s.heap a b) h ys.length (seqR ys) := by
+  intro y st J Q hP hst hJ hJh h0 hy
+  obtain ⟨fs, hf', hrecv, hmeth⟩ := hP
+  dsimp only
+  rcases hg with rfl | rfl
+  case' inl =>
+    obtain ⟨h1, h2, h3⟩ : NoDef ms "Enumerator#%each_pack&" := hmsg
+    rw [table_succ]
+    simp only [blockName] at h1 h2 h3 ⊢
+    simp [invokeO, h1, h2, h3, procCallName]
+    rw [builtinEnumTarget_pack]
+    simp [invokeBuiltinO, invokeBlockO, enumMethod, enumrEachE, Methods.find?]
+    have hpr : (Expr.blockGiven.ite
+                      ((Expr.ivar enumrMeth).caseWhen (List.map (fun k => [CasePat.sym k.fst]) enumrKinds)
+                        (List.map (enumrCallE true) enumrKinds ++ [outOfModelE "Enumerator of this method"]))
+                      Expr.self).hasProcRet = false := by decide
+    simp only [hpr, withHomeO_false]
+  case' inr =>
+    obtain ⟨h1, h2, h3⟩ : NoDef ms "Enumerator#each&" := hmsg
+    rw [table_succ]
+    simp only [blockName] at h1 h2 h3 ⊢
+    simp [invokeO, h1, h2, h3, procCallName]
+    rw [builtinEnumTarget_enumrEach]
+    simp [invokeBuiltinO, invokeBlockO, enumMethod, enumrEachE, Methods.find?]
+    have hpr : (Expr.blockGiven.ite
+                      ((Expr.ivar enumrMeth).caseWhen (List.map (fun k => [CasePat.sym k.fst]) enumrKinds)
+                        (List.map (enumrCallE false) enumrKinds ++ [outOfModelE "Enumerator of this method"]))
+                      Expr.self).hasProcRet = false := by decide
+    simp only [hpr, withHomeO_false]
+  all_goals
+    simp [denote, blockGivenM, selfKey, blockMarker, List.lookup, enumrKinds, enumrCallE, aseqName, rubym, ivar, ivarO, curRef, ctorKey, hf', hmeth]
+    have hcs : caseSelect c.mode (Value.sym "each") ([CasePat.sym "each"] :: List.map (fun k => [CasePat.sym k.fst]) (enumrKinds.tail)) = .ok 0 := by
+      cases c.mode <;> rfl
+    simp only [enumrKinds, List.map, List.tail] at hcs
+    simp only [denoteList, pickM]
+    simp [denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf', hrecv, denoteArgs_nil, List.lookup]
+    rw [sendBlock_array]
+    let P0 : Env := [("%block", Value.bool true), ("self", Value.ref "Enumerator" a)]
+    let c' : Ctx := { mode := c.mode, fuel := c.fuel, blk := some y }
+    let blk : List Value → St → Outcome Value := fun ws s =>
+      (blockM [enumX] [enumX, enumY] (do let l ← denoteArgs (table ms (k + 1)) [Expr.var enumX]; yieldM l)).run ws c' s
+    let I : Nat → St → Prop := fun i s => J i s ∧ HeapUpd W h s.heap ∧ s.env = P0
+    let Q' : Error → St → Prop := fun e s => ∃ d w, e = .brkOut d w ∧ Q e s
+    have hstep : ∀ i (hi : i < ys.length) s, I i s →
+        (∃ v s', blk [ys[i]] s = (.ok v, s') ∧ I (i + 1) s') ∨ (∃ e s', blk [ys[i]] s = (.error e, s') ∧ Q' e s') := by
+      intro i hi s ⟨hJs, hhs, hes⟩
+      have hJ1 := hJ i s (P0.set enumX ys[i]) hJs
+      have hmk : List.lookup blockMarker (P0.set enumX ys[i]) = some (.bool true) := by
+        simp [P0, Env.set, List.lookup, blockMarker, enumX]
+      rcases hy i hi _ ys[i] hJ1 hhs ⟨hi, rfl⟩ with ⟨v, s', h1, he1, hh1, hJ2⟩ | ⟨d, w, s', h1, -, hQ⟩
+      · left
+        refine ⟨v, { s' with env := P0 }, ?_, hJ _ _ _ hJ2, hhs.trans hh1, rfl⟩
+        simp [blk, Block.run, blockM, blockO, bindParams, hes, denoteArgs_cons, denoteArgs_nil, denote, rubym, var,
+          yieldM, yieldO, hmk, c', h1, Env.lookup_set_self]
+        rw [he1]; simp [P0, restoreVars, Env.set, List.lookup, enumX, enumY]
+      · right
+        refine ⟨_, _, ?_, d, w, rfl, hQ⟩
+        simp [blk, Block.run, blockM, blockO, bindParams, hes, denoteArgs_cons, denoteArgs_nil, denote, rubym, var,
+          yieldM, yieldO, hmk, c', h1, Env.lookup_set_self]
+    rcases each_arr_stops (mode := c.mode) (bound := c.fuel) (st := { env := P0, out := st.out, heap := st.heap, frames := st.frames })
+        I Q' (fun i s hs => hs.2.1.arrGet hbW ha) hstep hfuel
+        (show I 0 _ from ⟨hJ 0 st P0 h0, hst, rfl⟩) with
+      ⟨s', h, hJ', hh', -⟩ | ⟨e, s', h, d, w, rfl, hQ⟩
+    · refine ⟨.ok (.ref "Array" b), { s' with env := st.env }, ?_, .inl ⟨⟨_, rfl⟩, rfl, hh', ?_⟩⟩
+      · show (match catchRetO (blockSendO c'.mode blk c'.fuel _ _ _ _) with
+          | (Except.ok v, st2) => _ | (Except.error e, st2) => _) = _
+        rw [h]; rfl
+      · exact hJ _ _ _ hJ'
+    · refine ⟨_, _, ?_, .inr ⟨_, rfl, hQ⟩⟩
+      show (match catchRetO (blockSendO c'.mode blk c'.fuel _ _ _ _) with
+          | (Except.ok v, st2) => _ | (Except.error e, st2) => _) = _
+      rw [h]; rfl
+
 /-- 配列の `each` の Enumerator の `%each_pack`（書き換えてよい番地つき、途中で止まりうる形）: 配列の要素を順に渡す
 （`arr_packSeqR` の一般化）。Enumerator と配列の番地は書き換えない番地とする。 -/
 theorem arr_packStopsW {W : Nat → Prop} {ms : Methods} {k a b : Nat} {fs : List (String × Value)} {ys : List Value} {c : Ctx}
@@ -622,63 +715,9 @@ theorem arr_packStopsW {W : Nat → Prop} {ms : Methods} {k a b : Nat} {fs : Lis
     (hrecv : Env.lookup fs enumrRecv = .ref "Array" b)
     (hmeth : Env.lookup fs enumrMeth = .sym "each") (ha : arrGet h b = some ys) (hfuel : ys.length < c.fuel) :
     PackStopsW W (fun y s => table ms (k + 2) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a]
-      { c with blk := some y } s) h ys.length (seqR ys) := by
-  intro y st J Q hst hJ hJh h0 hy
-  have hf' : fieldsGet st.heap a = some fs := hst.fieldsGet haW hf
-  obtain ⟨h1, h2, h3⟩ := hms "Enumerator#%each_pack&" (by decide)
-  dsimp only
-  rw [table_succ]
-  simp only [blockName] at h1 h2 h3 ⊢
-  simp [invokeO, h1, h2, h3, procCallName]
-  rw [builtinEnumTarget_pack]
-  simp [invokeBuiltinO, invokeBlockO, enumMethod, enumrEachE, Methods.find?]
-  have hpr : (Expr.blockGiven.ite
-                    ((Expr.ivar enumrMeth).caseWhen (List.map (fun k => [CasePat.sym k.fst]) enumrKinds)
-                      (List.map (enumrCallE true) enumrKinds ++ [outOfModelE "Enumerator of this method"]))
-                    Expr.self).hasProcRet = false := by decide
-  simp only [hpr, withHomeO_false]
-  simp [denote, blockGivenM, selfKey, blockMarker, List.lookup, enumrKinds, enumrCallE, rubym, ivar, ivarO, curRef, ctorKey, hf', hmeth]
-  have hcs : caseSelect c.mode (Value.sym "each") ([CasePat.sym "each"] :: List.map (fun k => [CasePat.sym k.fst]) (enumrKinds.tail)) = .ok 0 := by
-    cases c.mode <;> rfl
-  simp only [enumrKinds, List.map, List.tail] at hcs
-  simp only [denoteList, pickM]
-  simp [denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf', hrecv, denoteArgs_nil, List.lookup]
-  rw [sendBlock_array]
-  let P0 : Env := [("%block", Value.bool true), ("self", Value.ref "Enumerator" a)]
-  let c' : Ctx := { mode := c.mode, fuel := c.fuel, blk := some y }
-  let blk : List Value → St → Outcome Value := fun ws s =>
-    (blockM [enumX] [enumX, enumY] (do let l ← denoteArgs (table ms (k + 1)) [Expr.var enumX]; yieldM l)).run ws c' s
-  let I : Nat → St → Prop := fun i s => J i s ∧ HeapUpd W h s.heap ∧ s.env = P0
-  let Q' : Error → St → Prop := fun e s => ∃ d w, e = .brkOut d w ∧ Q e s
-  have hstep : ∀ i (hi : i < ys.length) s, I i s →
-      (∃ v s', blk [ys[i]] s = (.ok v, s') ∧ I (i + 1) s') ∨ (∃ e s', blk [ys[i]] s = (.error e, s') ∧ Q' e s') := by
-    intro i hi s ⟨hJs, hhs, hes⟩
-    have hJ1 := hJ i s (P0.set enumX ys[i]) hJs
-    have hmk : List.lookup blockMarker (P0.set enumX ys[i]) = some (.bool true) := by
-      simp [P0, Env.set, List.lookup, blockMarker, enumX]
-    rcases hy i hi _ ys[i] hJ1 hhs ⟨hi, rfl⟩ with ⟨v, s', h1, he1, hh1, hJ2⟩ | ⟨d, w, s', h1, -, hQ⟩
-    · left
-      refine ⟨v, { s' with env := P0 }, ?_, hJ _ _ _ hJ2, hhs.trans hh1, rfl⟩
-      simp [blk, Block.run, blockM, blockO, bindParams, hes, denoteArgs_cons, denoteArgs_nil, denote, rubym, var,
-        yieldM, yieldO, hmk, c', h1, Env.lookup_set_self]
-      rw [he1]; simp [P0, restoreVars, Env.set, List.lookup, enumX, enumY]
-    · right
-      refine ⟨_, _, ?_, d, w, rfl, hQ⟩
-      simp [blk, Block.run, blockM, blockO, bindParams, hes, denoteArgs_cons, denoteArgs_nil, denote, rubym, var,
-        yieldM, yieldO, hmk, c', h1, Env.lookup_set_self]
-  rcases each_arr_stops (mode := c.mode) (bound := c.fuel) (st := { env := P0, out := st.out, heap := st.heap, frames := st.frames })
-      I Q' (fun i s hs => hs.2.1.arrGet hbW ha) hstep hfuel
-      (show I 0 _ from ⟨hJ 0 st P0 h0, hst, rfl⟩) with
-    ⟨s', h, hJ', hh', -⟩ | ⟨e, s', h, d, w, rfl, hQ⟩
-  · refine ⟨.ok (.ref "Array" b), { s' with env := st.env }, ?_, .inl ⟨⟨_, rfl⟩, rfl, hh', ?_⟩⟩
-    · show (match catchRetO (blockSendO c'.mode blk c'.fuel _ _ _ _) with
-        | (Except.ok v, st2) => _ | (Except.error e, st2) => _) = _
-      rw [h]; rfl
-    · exact hJ _ _ _ hJ'
-  · refine ⟨_, _, ?_, .inr ⟨_, rfl, hQ⟩⟩
-    show (match catchRetO (blockSendO c'.mode blk c'.fuel _ _ _ _) with
-        | (Except.ok v, st2) => _ | (Except.error e, st2) => _) = _
-    rw [h]; rfl
+      { c with blk := some y } s) h ys.length (seqR ys) :=
+  fun y st J Q hst => arr_enum_chunkStopsW (.inl rfl) hms (hms _ (by decide)) hbW ha hfuel y st J Q
+    ⟨fs, hst.fieldsGet haW hf, hrecv, hmeth⟩ hst
 
 /-- **配列の `each` の Enumerator の `take_while`**: 配列の要素を順にブロックに渡し、ブロックの値が truthy なあいだ集め、
 truthy でない要素で止めた新しい配列を返す。 -/

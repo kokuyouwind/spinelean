@@ -116,3 +116,4 @@ tests/programs/endless_with_index.rb EndlessWithIndex
 tests/programs/map_with_index_each.rb MapWithIndexEach
 tests/programs/map_with_index_state.rb MapWithIndexState
 tests/programs/map_mutating.rb MapMutating
+tests/programs/enum_self_next.rb EnumSelfNext

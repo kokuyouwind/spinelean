@@ -469,3 +469,6 @@ TallyGroupLemmas.lean に移し、段階94 の `arr_tally_eql_call` の証明を
 段階107（2026-12-06、`docs/decisions/2026-12-06-map-mutating.md`）は凍結した主張も既存の補題の主張も変えていない。意味論も変えていない。
 値の数を前もって決めない約束ごと `PackMapsD` と繰り返しの補題 `blockLoop_valsD` を足し、段階106 の `blockLoop_arr_valsL` と
 `arr_map_packMapsW` は新しい補題（`blockLoop_valsD`・`arr_map_packMapsD`）の系として証明し直した（主張は同じ）。
+
+段階108（2026-12-06、`docs/decisions/2026-12-06-enum-self-next.md`）は凍結した主張も既存の補題の主張も変えていない。意味論も変えていない。
+Enumerator 自身を書き換えてよい形の `arr_enum_chunkStopsW` を足し、段階55 の `arr_packStopsW` はその系として証明し直した（主張は同じ）。
