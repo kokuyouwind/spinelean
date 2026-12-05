@@ -130,6 +130,7 @@ CRuby・Spinel・意味論の差分テストで支えます。
 │   ├── SpinelSem/EndlessWithIndexLemmas.lean  # 段階103: 自分では終わらない %each_pack の Enumerator の with_index(o)（ブロックつき・ブロックなしの Enumerator の each）と first(0)（共通の繰り返しは EndlessIndexLemmas の wi_core_untilW）
 │   ├── SpinelSem/MapWithIndexLemmas.lean  # 段階105・106: ブロックの値を集める map の Enumerator の with_index・each_with_index・each（値が添字で決まる PackMaps と、値の列を不変条件に入れてヒープの書き換えも許す PackMapsW。段階107 で値の数を前もって決めない PackMapsD と blockLoop_valsD）
 │   ├── SpinelSem/MapMutLemmas.lean      # 段階107: 元の配列を書き換えるブロックを渡す Array#map（map_arr_valsD）と xs.map.with_index（PackMapsD の with_index の段 wi_core_mapsD・arr_map_with_index0D）
+│   ├── SpinelSem/EnumSelfLemmas.lean    # 段階108: 終わりのある列の Enumerator の長さより大きい first(n)・take(n)（enumr_take_stopsW・ys.take n の当てはめ）。Enumerator 自身を書き換えるブロックの each は PartitionLemmas の arr_enum_chunkStopsW
 │   ├── SpinelSem/FloatEndlessStepLemmas.lean  # 段階103: Float の終わりのない step（float_step_inf_breaks。段階104 で前提を外した float_step_inf_breaks_fin と Integer の受け手の int_float_step_inf_breaks）
 │   ├── SpinelSem/FloatFiniteLemmas.lean  # 段階104: |n| < 2^970 の整数を倍精度にした値は有限（intToFloat_isFinite・丸めの指数の上限 ofInt_bnd）と、終わりが無限大の step の回数は無限大（floatStepSize_infEnd）
 │   ├── SpinelSem/TakeWhileErrLemmas.lean  # 段階78: 例外の前にブロックが偽を返して止まる take_while の一般の仕様（break と例外の両方で止まりうる ChunkErrStopsW を前提にする）と chunk の場合
