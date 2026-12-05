@@ -68,7 +68,7 @@ def ewiBlk (ms : Methods) (k : Nat) (c : Ctx) (y : Blk) : List Value → St → 
 theorem ewiBlk_pre {ms : Methods} {k : Nat} {c : Ctx} {y : Blk} {x : Value} {i : Nat} {s : St} {P : Env}
     (hes : s.env = P) (hmk : List.lookup blockMarker P = some (.bool true)) :
     ewiBlk ms k c y [x, .int i] s =
-      excO (fun s1 => { s1 with env := restoreVars P [enumX, enumY] s1.env, frames := s.frames })
+      excO (fun s1 => { s1 with env := restoreVars P [enumX, enumY] s1.env })
         (handleO (y [.ref "Array" s.heap.length]
             { s with env := (P.set enumX x).set enumY (.int i), heap := s.heap ++ [.arr [x, .int i]] })
           (fun v s1 => (.ok v, { s1 with env := restoreVars P [enumX, enumY] s1.env }))

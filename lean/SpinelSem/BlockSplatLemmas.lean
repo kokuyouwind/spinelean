@@ -24,7 +24,7 @@ namespace SpinelSem
 theorem blockO_splat {ps ls : List String} {run : St → Outcome Value} {a : Nat} {xs : List Value} {st : St}
     (hp : 2 ≤ ps.length) (ha : arrGet st.heap a = some xs) :
     blockO ps ls run [.ref "Array" a] st =
-      excO (fun st' => { st' with env := restoreVars st.env ls st'.env, frames := st.frames })
+      excO (fun st' => { st' with env := restoreVars st.env ls st'.env })
         (handleO (run { st with env := bindParams st.env ps xs })
           (fun v st' => (.ok v, { st' with env := restoreVars st.env ls st'.env }))
           (fun v st' => (.error (.brk v), { st' with env := restoreVars st.env ls st'.env }))) := by
