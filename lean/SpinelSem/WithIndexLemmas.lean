@@ -779,7 +779,7 @@ theorem wi_packSeqR {ms : Methods} {a b d n : Nat} {off : Int} {fs : List (Strin
       refine ⟨s.heap.length, v, rfl, by simp [ht], by simp [Sy, arrO], hmono _ _ _ _ hR⟩
     have hYv : ∀ r : Outcome Value, y [.ref "Array" s.heap.length] Sy = r →
         Y [v, .int (off + i)] { env := W.set enumX v, out := s.out, heap := s.heap, frames := P :: F } =
-          excO (fun s1 => { s1 with env := W.set enumX v, frames := restoreVars P [enumX, enumY] s1.env :: F })
+          excO (fun s1 => { s1 with env := W.set enumX v, frames := restoreVars P [enumX, enumY] s1.env :: s1.frames })
             (handleO (retToO (.retOut F.length) r)
               (fun u s1 => (.ok u, { s1 with env := W.set enumX v, frames := restoreVars P [enumX, enumY] s1.env :: s1.frames }))
               (fun u s1 => (.error (.brkOut F.length u), { s1 with env := W.set enumX v, frames := restoreVars P [enumX, enumY] s1.env :: s1.frames }))) := by

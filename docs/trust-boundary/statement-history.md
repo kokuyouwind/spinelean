@@ -400,3 +400,19 @@ NaN どうしを比べる場面は対象外に）。凍結した主張は変え�
 段階90 の `arr_uniq_blk_mut_inv` の証明をそれに寄せた（証明の書き直し。名前と主張は変えていない。`scripts/statement-diff.sh` で照合）。
 新しい高階の仕様 `EachYieldsW` を足し、段階44 の `EachYields` がその系であること（`eachYields_of_eachYieldsW`）を示した。`EachYields` の
 定義と、それを前提にした既存の定理は変えていない。意味論・`harness/ast.rb`・凍結した主張は変えていない。
+
+段階92（2026-12-05、`docs/decisions/2026-12-05-uniq-receiver-mut.md`）で、意味論のブロックが例外で抜けたときの `frames` を直した
+（`blockO`・`yieldBlkO`・`popFrameSt`。例外の前にブロックが書き換えた呼び出し元の変数を残す）。凍結した主張は変えていない。
+凍結していない補題で主張が変わったもの:
+- 等式の補題（意味論の定義の変更をそのまま写したもの）: `yieldBlkO_cons`（YieldLemmas.lean）の例外の場合の `frames` が
+  `restoreVars E ls s.env :: F` から `restoreVars E ls s.env :: s.frames` に、`blockO_splat`（BlockSplatLemmas.lean）と
+  `ewiBlk_pre`（EwiEnumLemmas.lean）の例外の場合から `frames := st.frames` を外した
+- 前提を足したもの（弱める方向。ユーザーの承認待ち）:
+  - `BlockRunOk`（BlockRunLemmas.lean）に6つめの条件「例外で終わるなら `frames` は `F` のまま」を足した。これを前提にする
+    `Specs.IntTimes.int_times_call`・`int_times_eq_times`（と内部の `step`・`loop`）は前提が強くなった。`tame` な本体では
+    `blockRunOk_of_tame` が新しい条件も示すので、`int_times_eq_times_tame` の主張は変わらない
+  - `loop_while`・`loop_stops`・`loop_value`（EnumNextLemmas.lean）の StopIteration の場合に `s'.frames = F`（`st.frames`）を足した。
+    使っている `Specs` の定理（LoopResult・EnumExtSum・EnumRangePeek・EnumPrimNext・EnumWithIndex・EachWithIndexEnum）の主張は変わらない
+- 一般化（系として残したもの）: 段階57 の `each_assoc_stops`・`blockLoop_assoc_stops` を `each_assoc_mut`・`blockLoop_assoc_mut` の系に、
+  段階91 の `hash_uniq_blk_inv` を `hash_uniq_blk_end` の系 `hash_uniq_blk_mut_inv` の系に、`enum_uniq_blk_inv` を `enum_uniq_blk_mut_inv` の系にした。
+  名前と主張は変えていない

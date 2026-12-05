@@ -3994,15 +3994,18 @@ Hash の `each` が渡すキーと値の2つを引数2つのブロックで受�
 配列を1つだけ渡されたら要素に分解し（`yieldArgs`。`[[1, 2]].map { |a, b| ... }`）、足りない引数は nil、多い値は捨てる（Ruby の Proc と同じ）。
 引数のないブロックは値を捨てる。引数が1つのブロックに値を2つ以上渡す形（Hash の `each { |pair| ... }` は CRuby では組の配列を渡す）は、
 今までどおり意味論の対象外。
-本体の `next v` は値 v で本体を終え、`break v` は変数を戻してから外（`blockSendO`）に伝える（段階7）。 -/
+本体の `next v` は値 v で本体を終え、`break v` は変数を戻してから外（`blockSendO`）に伝える（段階7）。
+段階92（docs/decisions/2026-12-05-uniq-receiver-mut.md）: 例外で抜けたときも `frames` は本体の後のものを残す。本体の中の `yield`
+（Enumerable の本体や、`@xs.each { |x| yield x }` のようにメソッドの中で書いたブロック）が書き戻した呼び出し元の変数を消さない
+（例外のときも、本体の中の呼び出しはそれぞれ積んだ分を戻しているので、`frames` の長さは入ったときと同じ）。 -/
 def blockO (ps ls : List String) (run : St → Outcome Value) (ws : List Value) (st : St) : Outcome Value :=
   if ps.length ≤ 1 ∧ ws.length ≤ 1 ∨ ps.length = 2 ∧ ws.length = 2 then
-    excO (fun st' => { st' with env := restoreVars st.env ls st'.env, frames := st.frames })
+    excO (fun st' => { st' with env := restoreVars st.env ls st'.env })
       (handleO (run { st with env := bindParams st.env ps ws })
         (fun v st' => (.ok v, { st' with env := restoreVars st.env ls st'.env }))
         (fun v st' => (.error (.brk v), { st' with env := restoreVars st.env ls st'.env })))
   else if ps.length ≠ 1 then
-    excO (fun st' => { st' with env := restoreVars st.env ls st'.env, frames := st.frames })
+    excO (fun st' => { st' with env := restoreVars st.env ls st'.env })
       (handleO (run { st with env := bindParams st.env ps (yieldArgs ps ws st.heap) })
         (fun v st' => (.ok v, { st' with env := restoreVars st.env ls st'.env }))
         (fun v st' => (.error (.brk v), { st' with env := restoreVars st.env ls st'.env })))
@@ -4478,18 +4481,21 @@ def yieldO (blk : Option Blk) (vs : List Value) (st : St) : Outcome Value :=
 
 /-- `yield` で呼ばれるブロック。呼び出し元のローカル変数（`frames` の先頭）に引数を束縛して本体 `run` を実行し、
 ブロックの中だけの変数を戻して `frames` に書き戻す。引数の数が合わなければ、足りない分は nil、多い分は捨てる
-（Ruby の Proc と同じ。配列1つの分解は `yieldArgs`）。 -/
+（Ruby の Proc と同じ。配列1つの分解は `yieldArgs`）。例外で抜けたときも、`frames` の残りは本体の後のものを使う（段階92。
+本体の中の `yield` が書き戻した、さらに外の呼び出し元の変数を消さない）。 -/
 def yieldBlkO (ps ls : List String) (run : St → Outcome Value) (ws : List Value) (st : St) : Outcome Value :=
   match st.frames with
   | [] => (.error danglingError, st)
   | E :: F =>
-    excO (fun s => { s with env := st.env, frames := restoreVars E ls s.env :: F })
+    excO (fun s => { s with env := st.env, frames := restoreVars E ls s.env :: s.frames })
       (handleO (retToO (.retOut F.length) (run { st with env := bindParams E ps (yieldArgs ps ws st.heap), frames := F }))
         (fun v s => (.ok v, { s with env := st.env, frames := restoreVars E ls s.env :: s.frames }))
         (fun v s => (.error (.brkOut F.length v), { s with env := st.env, frames := restoreVars E ls s.env :: s.frames })))
 
-/-- 積んだ呼び出し元の変数を戻した状態（段階39。例外で抜けたとき）。`frames` は呼び出す前のものに戻す。 -/
-def popFrameSt (st s : St) : St := { s with env := s.frames.headD st.env, frames := st.frames }
+/-- 積んだ呼び出し元の変数を戻した状態（段階39。例外で抜けたとき）。`frames` は積んだ1つを取り除いた残り（段階92。
+呼び出しの中の `yield` が書き戻した、さらに外の呼び出し元の変数を消さない。例外のときも呼び出しの中は積んだ分を戻しているので、
+残りの長さは呼び出す前と同じ。docs/decisions/2026-12-05-uniq-receiver-mut.md）。 -/
+def popFrameSt (st s : St) : St := { s with env := s.frames.headD st.env, frames := s.frames.tail }
 
 /-- ブロックを渡した呼び出しから値 `v` で戻る: 積んだ（ブロックが書き換えたかもしれない）呼び出し元の変数を戻す。 -/
 def popFrameO (v : Value) (s : St) : Outcome Value :=

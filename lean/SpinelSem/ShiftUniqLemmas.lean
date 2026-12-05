@@ -406,6 +406,21 @@ theorem uniq_blk_step {call : Callee} {c : Ctx} {ub : Blk} (hc : c.blk = some ub
     all_goals simp [hr, hS, hm', blockMarker]
 
 
+/-- `uniq` の本体のブロックの1回（例外で止まる形、段階92）: 利用者のブロックが例外を起こすと、本体のブロックも同じ例外で止まる。
+ヒープと出力は利用者のブロックが止まったときのまま（ローカル変数と `frames` だけ戻す）。 -/
+theorem uniq_blk_step_exc {call : Callee} {c : Ctx} {ub : Blk} (hc : c.blk = some ub) {L : Nat}
+    {U : List (Value × Value)} {x : Value} {s s1 : St} {cl m : String} {r : Value} (hI : UniqInv L U s)
+    (hrun : ub [x] { s with env := s.env.set "%x" x } = (.error (.exc cl m r), s1)) :
+    ∃ E F, (blockM [enumX] [enumX, enumY, cmpVar] (denote call uniqBodyE)).run [x] c s =
+      (.error (.exc cl m r), { s1 with env := E, frames := F }) := by
+  obtain ⟨-, -, -, -, hm, -, -, -⟩ := hI
+  have hm1 : List.lookup blockMarker (s.env.set "%x" x) = some (.bool true) := by
+    rw [lookup_set_ne _ _ (by decide)]; exact hm
+  simp [uniqBodyE, enumPushE, Block.run, blockM, blockO, bindParams, rubym, enumX, enumY, enumS, enumR, cmpVar,
+    denoteArgs_cons, denoteArgs_nil, denote, var, blockGivenM_run, hm1, env_lookup_eq, lookup_set_self, yieldM, yieldO, hc]
+  rw [hrun]
+  simp [bindO, handleO, excO]
+
 /-- 残した組の列 `Z` のキーが `ks` の先頭 `i` 個なら、`ks[i]` は作業用の Hash で引ける（NaN は列の中に多くても1つ）。 -/
 theorem uniq_hin {Z : List (Value × Value)} {ks : List Value} (hkey : ∀ v ∈ ks, hashKeyLike v = true)
     (hnan : ks.countP isNaNKey ≤ 1) {i : Nat} (hi : i < ks.length) (hZ : Z.map Prod.snd = ks.take i) :

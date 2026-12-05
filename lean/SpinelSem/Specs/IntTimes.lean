@@ -74,7 +74,7 @@ theorem step {F : List Env} {run : St → Outcome Value} (hrun : BlockRunOk F ru
   have hin : { lift n bs k with env := bindParams bs.env ps (yieldArgs ps [.int k] (lift n bs k).heap), frames := bs.frames } =
       { bs with env := bindParams bs.env ps [.int k] } := by cases bs; rfl
   have hc : ps.length ≤ 1 ∧ [Value.int k].length ≤ 1 ∨ ps.length = 2 ∧ [Value.int k].length = 2 := Or.inl ⟨hps, by simp⟩
-  obtain ⟨hok, hnx, hbk, hbo, hro⟩ := hrun { bs with env := bindParams bs.env ps [.int k] } hF
+  obtain ⟨hok, hnx, hbk, hbo, hro, hex⟩ := hrun { bs with env := bindParams bs.env ps [.int k] } hF
   subst hF
   simp only [yieldBlkO, lift, blockO, ite_eq_left hc]
   simp only [lift] at hin
@@ -99,8 +99,8 @@ theorem step {F : List Env} {run : St → Outcome Value} (hrun : BlockRunOk F ru
       refine ⟨by simp, by simp, by simp, by simp, ?_, by simp⟩
       intro w h; cases h; exact this rfl
     | exc c m r =>
-      refine Or.inr (Or.inr (Or.inr (Or.inr ⟨c, m, r, { s with env := restoreVars bs.env ls s.env, frames := bs.frames },
-        rfl, ?_, rfl⟩)))
+      refine Or.inr (Or.inr (Or.inr (Or.inr ⟨c, m, r, { s with env := restoreVars bs.env ls s.env },
+        rfl, ?_, hex c m r s hr⟩)))
       cases s; rfl
     | _ => exact Or.inr (Or.inr (Or.inr (Or.inl ⟨_, s, rfl, rfl, by simp [Plain]⟩)))
   · refine Or.inl ⟨v, { s with env := restoreVars bs.env ls s.env }, rfl, ?_, hok v s hr⟩

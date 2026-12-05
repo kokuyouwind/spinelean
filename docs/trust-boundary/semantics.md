@@ -295,3 +295,11 @@
 - テストプログラム: `endless_step.rb`、`spinel_bug_step_by_only.rb`・`spinel_bug_step_float_inf_limit.rb`・
   `spinel_bug_float_step_endless_block.rb`（`spinel-bug`）。ランダム差分テストは `harness/arith_seq_check.rb` の kw_endless
 
+
+## 意味論のブロックが例外で抜けたときの呼び出し元の変数（段階92。docs/decisions/2026-12-05-uniq-receiver-mut.md）
+
+- ブロックが例外を起こしたとき、それまでにブロックが書き換えた呼び出し元の変数（`frames`）を残す。段階91 までは入ったときのものに戻していたので、
+  Enumerable の本体（`group_by`・`find`・`min_by`・`uniq` など）や `@xs.each { |x| yield x }` の形の `each` に渡したブロックの書き換えが消えていた
+- Hash の `uniq`（`each`）はブロックが書き換えたまだ読んでいない組の値を読む。`each` の間に新しいキーを足すと RuntimeError（段階17 から）
+- **意味論の対象外**（変わらない）: `each` の間の Hash#delete
+- テストプログラム: `uniq_receiver_mut.rb`（`spinel-bug`、reports/2026-12-05-enum-uniq-reads-first.md）、`block_exc_outer_vars.rb`

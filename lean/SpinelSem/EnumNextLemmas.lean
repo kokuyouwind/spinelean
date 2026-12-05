@@ -504,7 +504,7 @@ theorem loop_while {ms : Methods} {k : Nat} {ls : List String} {body : RubyM Val
     (hbound : ∀ n s, I n s → n < c.fuel)
     (hstep : ∀ n s, I n s → s.frames = F →
       (∃ v s', body c s = (.ok v, s') ∧ s'.frames = F ∧ I (n + 1) { s' with env := restoreVars s.env ls s'.env }) ∨
-      (∃ m r s', body c s = (.error (.exc "StopIteration" m r), s') ∧
+      (∃ m r s', body c s = (.error (.exc "StopIteration" m r), s') ∧ s'.frames = F ∧
         Q r { s' with env := restoreVars s.env ls s'.env, frames := F })) :
     ∀ m n (S : St), n + m = c.fuel → S.env = LE → ∀ E, S.frames = E :: F → I n { S with env := E, frames := F } →
       ∃ msg r S', whileLoop (denote (table ms k) (.bool true)) (denote (table ms k) (.yield []))
@@ -516,7 +516,7 @@ theorem loop_while {ms : Methods} {k : Nat} {ls : List String} {body : RubyM Val
   | succ m ih =>
     intro n S hn hS E hF hI
     have hmk' : List.lookup blockMarker S.env = some (.bool true) := by rw [hS]; exact hmk
-    rcases hstep n _ hI rfl with ⟨v, s', h1, hf1, hI1⟩ | ⟨msg, r, s', h1, hQ⟩
+    rcases hstep n _ hI rfl with ⟨v, s', h1, hf1, hI1⟩ | ⟨msg, r, s', h1, hf1, hQ⟩
     · have hrun : body c { S with env := bindParams E [] (yieldArgs [] [] S.heap), frames := F } = (.ok v, s') := by
         simpa [bindParams] using h1
       obtain ⟨msg', r', S', h2, E', hF', hQ'⟩ := ih (n + 1) { s' with env := S.env, frames := restoreVars E ls s'.env :: s'.frames }
@@ -530,7 +530,7 @@ theorem loop_while {ms : Methods} {k : Nat} {ls : List String} {body : RubyM Val
         simpa [bindParams] using h1
       refine ⟨msg, r, { s' with env := S.env, frames := restoreVars E ls s'.env :: F }, ?_, _, rfl, by simpa using hQ⟩
       simp only [whileLoop]
-      simp [denote, rubym, denoteArgs_nil, yieldM, yieldO, hmk', yieldBlkO_cons hF, hrun]
+      simp [denote, rubym, denoteArgs_nil, yieldM, yieldO, hmk', yieldBlkO_cons hF, hrun, hf1]
 
 /-- **`loop` の一般の仕様**（値を使わない位置の `loop do ... end`）: ブロックの本体が、回るたびに不変条件 `I n` を `I (n + 1)` に進めて
 正常に終わるか、StopIteration で止まって `Q` を満たすなら、`loop` は nil を返し、止まったときの状態（ブロックの中だけの変数を戻したもの）は `Q`。
@@ -540,7 +540,7 @@ theorem loop_stops {ms : Methods} {k : Nat} {ls : List String} {body : RubyM Val
     (I : Nat → St → Prop) (Q : St → Prop) (hbound : ∀ n s, I n s → n < c.fuel) (h0 : I 0 st)
     (hstep : ∀ n s, I n s → s.frames = st.frames →
       (∃ v s', body c s = (.ok v, s') ∧ s'.frames = st.frames ∧ I (n + 1) { s' with env := restoreVars s.env ls s'.env }) ∨
-      (∃ m r s', body c s = (.error (.exc "StopIteration" m r), s') ∧
+      (∃ m r s', body c s = (.error (.exc "StopIteration" m r), s') ∧ s'.frames = st.frames ∧
         Q { s' with env := restoreVars s.env ls s'.env, frames := st.frames })) :
     ∃ s', callBlockM (table ms (k + 1)) "%loop" [] (blockM [] ls body) c st = (.ok .nil, s') ∧ Q s' := by
   obtain ⟨h1, h2, h3⟩ := hms
@@ -586,7 +586,7 @@ theorem loop_value {ms : Methods} {k : Nat} {ls : List String} {body : RubyM Val
     (I : Nat → St → Prop) (Q : Value → St → Prop) (hbound : ∀ n s, I n s → n < c.fuel) (h0 : I 0 st)
     (hstep : ∀ n s, I n s → s.frames = st.frames →
       (∃ v s', body c s = (.ok v, s') ∧ s'.frames = st.frames ∧ I (n + 1) { s' with env := restoreVars s.env ls s'.env }) ∨
-      (∃ m r s', body c s = (.error (.exc "StopIteration" m r), s') ∧
+      (∃ m r s', body c s = (.error (.exc "StopIteration" m r), s') ∧ s'.frames = st.frames ∧
         Q r { s' with env := restoreVars s.env ls s'.env, frames := st.frames })) :
     ∃ r s', callBlockM (table ms (k + 1)) "%loop_v" [] (blockM [] ls body) c st = (.ok r, s') ∧ Q r s' := by
   obtain ⟨h1, h2, h3⟩ := hms
