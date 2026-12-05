@@ -34,42 +34,94 @@ def PackMaps (run : Blk → St → Outcome Value) (h : Heap) (n : Nat) (R : Nat 
     ∃ s', run y st = (.ok (.ref "Array" s'.heap.length), { s' with heap := s'.heap ++ [.arr ((List.range n).map G)] }) ∧
       s'.env = st.env ∧ (∃ t, s'.heap = h ++ t) ∧ J n s'
 
+/-- **値を順にブロックに渡し、ブロックの値を集めた新しい配列を返す呼び出し（ブロックの値が状態で決まる形）**: `PackMaps` の
+一般化（段階106）。不変条件 `J vs` は、それまでにブロックが返した値の列 `vs` を引数にとる。ブロック `y` が `vs.length` 番目
+（`< n`）の値 `v`（`R vs.length` を満たす）を受けて値 `w` を返し、番地 `W` だけを書き換えて（とヒープの末尾に足して）`J vs` を
+`J (vs ++ [w])` に進めるなら、`run y st` は長さ `n` の値の列 `vs` の新しい配列をヒープの末尾に置いてその番地を返し、`J vs` が成り立つ。
+ブロックの値は添字だけでなく、外の変数（`t += x`）や新しく作った配列の番地（`[i, x]`）によって決まってよい。 -/
+def PackMapsW (W : Nat → Prop) (run : Blk → St → Outcome Value) (h : Heap) (n : Nat) (R : Nat → Heap → Value → Prop) :
+    Prop :=
+  ∀ (y : Blk) (st : St) (J : List Value → St → Prop), HeapUpd W h st.heap →
+    (∀ vs s (e : Env), J vs s → J vs { s with env := e }) →
+    (∀ vs s (t : Heap), J vs s → J vs { s with heap := s.heap ++ t }) → J [] st →
+    (∀ vs s v, vs.length < n → J vs s → HeapUpd W h s.heap → R vs.length s.heap v →
+      ∃ w s', y [v] s = (.ok w, s') ∧ s'.env = s.env ∧ HeapUpd W s.heap s'.heap ∧ J (vs ++ [w]) s') →
+    ∃ vs s', run y st = (.ok (.ref "Array" s'.heap.length), { s' with heap := s'.heap ++ [.arr vs] }) ∧
+      vs.length = n ∧ s'.env = st.env ∧ HeapUpd W h s'.heap ∧ J vs s'
+
+/-- `PackMapsW` の、書き換える番地がなく値が添字で決まる場合が `PackMaps`。 -/
+theorem packMaps_of_W {run : Blk → St → Outcome Value} {h : Heap} {n : Nat} {R : Nat → Heap → Value → Prop}
+    (hp : PackMapsW (fun _ => False) run h n R) : PackMaps run h n R := by
+  intro y st J G hh hJe hJh hJ0 hy
+  obtain ⟨vs, s', hrun, hlen, he, hu, hvs, hJ⟩ := hp y st (fun vs s => vs = (List.range vs.length).map G ∧ J vs.length s)
+    (heapUpd_false_iff.2 hh) (fun _ _ e ⟨h1, h2⟩ => ⟨h1, hJe _ _ e h2⟩) (fun _ _ t ⟨h1, h2⟩ => ⟨h1, hJh _ _ t h2⟩)
+    ⟨rfl, hJ0⟩ (by
+      intro vs s v hl ⟨hvs, hJs⟩ hu hR
+      obtain ⟨s', h1, h2, ⟨t, ht⟩, h3⟩ := hy vs.length hl s v hJs (heapUpd_false_iff.1 hu) hR
+      refine ⟨G vs.length, s', h1, h2, heapUpd_false_iff.2 ⟨t, ht⟩, ?_, by simpa using h3⟩
+      simp [List.range_succ, ← hvs])
+  subst hlen
+  rw [← hvs]
+  exact ⟨s', hrun, he, heapUpd_false_iff.1 hu, hJ⟩
+
+/-- 配列 `ys`（番地 `b`）の繰り返しで、各回のブロックの値を、それまでの値の列 `vs` を引数にとる不変条件 `I` で追う形。 -/
+theorem blockLoop_arr_valsL {blk : List Value → St → Outcome Value} {b : Nat} {ys : List Value}
+    (I : List Value → St → Prop) (hh : ∀ vs s, I vs s → arrGet s.heap b = some ys)
+    (hstep : ∀ vs s (hi : vs.length < ys.length), I vs s → ∃ w s', blk [ys[vs.length]] s = (.ok w, s') ∧ I (vs ++ [w]) s') :
+    ∀ n vs s, ys.length - vs.length < n → vs.length ≤ ys.length → I vs s →
+      ∃ ws s', blockLoop blk (arrNext b) vs.length n s = (.ok ws, s') ∧ (vs ++ ws).length = ys.length ∧ I (vs ++ ws) s' := by
+  intro n
+  induction n with
+  | zero => intro vs s h; omega
+  | succ n ih =>
+    intro vs s hn hi hI
+    have hb := hh vs s hI
+    by_cases hlt : vs.length < ys.length
+    · obtain ⟨w, s1, h1, hI1⟩ := hstep vs s hlt hI
+      obtain ⟨ws, s2, h2, hl2, hI2⟩ := ih (vs ++ [w]) s1 (by simp; omega) (by simp; omega) hI1
+      refine ⟨w :: ws, s2, ?_, by simpa using hl2, by simpa using hI2⟩
+      have h2' : blockLoop blk (arrNext b) (vs.length + 1) n s1 = (.ok ws, s2) := by simpa using h2
+      simp [blockLoop, arrNext, hb, List.getElem?_eq_getElem hlt, h1, h2']
+    · refine ⟨[], s, ?_, by simp; omega, by simpa using hI⟩
+      simp [blockLoop, arrNext, hb, show ¬ vs.length < ys.length from hlt]
+
+
 /-- 配列 `ys`（番地 `b`）の繰り返しで、`i` 回目のブロックの値が `G i` に決まっているなら、集めた値の列は `G i, G (i + 1), ...`。 -/
 theorem blockLoop_arr_vals {blk : List Value → St → Outcome Value} {b : Nat} {ys : List Value} {G : Nat → Value}
     (I : Nat → St → Prop) (hh : ∀ i s, I i s → arrGet s.heap b = some ys)
     (hstep : ∀ i (hi : i < ys.length) s, I i s → ∃ s', blk [ys[i]] s = (.ok (G i), s') ∧ I (i + 1) s') :
     ∀ n i s, ys.length - i < n → i ≤ ys.length → I i s →
       ∃ s', blockLoop blk (arrNext b) i n s = (.ok ((List.range' i (ys.length - i)).map G), s') ∧ I ys.length s' := by
-  intro n
-  induction n with
-  | zero => intro i s h; omega
-  | succ n ih =>
-    intro i s hn hi hI
-    have hb := hh i s hI
-    by_cases hlt : i < ys.length
-    · obtain ⟨s1, h1, hI1⟩ := hstep i hlt s hI
-      obtain ⟨s2, h2, hI2⟩ := ih (i + 1) s1 (by omega) (by omega) hI1
-      refine ⟨s2, ?_, hI2⟩
-      have hr : List.range' i (ys.length - i) = i :: List.range' (i + 1) (ys.length - (i + 1)) := by
-        rw [show ys.length - i = (ys.length - (i + 1)) + 1 by omega]; rfl
-      rw [hr]
-      simp [blockLoop, arrNext, hb, List.getElem?_eq_getElem hlt, h1, h2]
-    · have hi' : i = ys.length := by omega
-      subst hi'
-      refine ⟨s, ?_, hI⟩
-      simp [blockLoop, arrNext, hb]
+  intro n i s hn hi hI
+  have := blockLoop_arr_valsL (blk := blk) (b := b) (ys := ys)
+    (fun vs s => vs = (List.range vs.length).map G ∧ I vs.length s) (fun vs s hs => hh _ _ hs.2) (by
+      intro vs s hl ⟨hvs, hIs⟩
+      obtain ⟨s', h1, h2⟩ := hstep vs.length hl s hIs
+      refine ⟨G vs.length, s', h1, ?_, by simpa using h2⟩
+      simp [List.range_succ, ← hvs]) n ((List.range i).map G) s (by simpa using hn) (by simpa using hi)
+      ⟨by simp, by simpa using hI⟩
+  obtain ⟨ws, s', hl, hlen, hvs, hI'⟩ := this
+  simp only [List.length_map, List.length_range] at hl
+  refine ⟨s', ?_, by simpa [hlen] using hI'⟩
+  rw [hl]
+  have hlen' : ws.length = ys.length - i := by simp at hlen; omega
+  have : ws = (List.drop i ((List.range ys.length).map G)) := by
+    rw [← hlen, ← hvs]; simp [List.drop_left']
+  rw [this, ← List.map_drop, List.range_eq_range']
+  congr 2
+  rw [show ys.length = i + (ys.length - i) by omega, ← List.range'_append]
+  simp [List.drop_left']
 
-/-- **配列の `map` の Enumerator の `%each_pack`**: 番地 `a` の Enumerator が配列 `ys`（番地 `b`）の `map` を覚えていれば、
-`%each_pack` は配列の要素を順にブロックに渡し、ブロックの値を集めた新しい配列を返す（`[1, 2].map.each { ... }` の `map`）。 -/
-theorem arr_map_packMaps {ms : Methods} {k a b : Nat} {fs : List (String × Value)} {ys : List Value} {c : Ctx} {h : Heap}
-    (hms : EnumrFree ms) (hf : fieldsGet h a = some fs) (hrecv : Env.lookup fs enumrRecv = .ref "Array" b)
+/-- **配列の `map` の Enumerator の `%each_pack`（ブロックの値が状態で決まる形）**: `arr_map_packMaps` の一般化。Enumerator の番地
+`a` と配列の番地 `b` をブロックが書き換えなければ、`%each_pack` は `PackMapsW W` を満たす。 -/
+theorem arr_map_packMapsW {ms : Methods} {k a b : Nat} {fs : List (String × Value)} {ys : List Value} {c : Ctx} {h : Heap}
+    {W : Nat → Prop} (hms : EnumrFree ms) (hWa : ¬ W a) (hWb : ¬ W b)
+    (hf : fieldsGet h a = some fs) (hrecv : Env.lookup fs enumrRecv = .ref "Array" b)
     (hmeth : Env.lookup fs enumrMeth = .sym "map") (ha : arrGet h b = some ys) (hfuel : ys.length < c.fuel) :
-    PackMaps (fun y s => table ms (k + 2) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a] { c with blk := some y } s)
+    PackMapsW W (fun y s => table ms (k + 2) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a] { c with blk := some y } s)
       h ys.length (seqR ys) := by
-  intro y st J G hh hJ hJh h0 hy
-  obtain ⟨t0, ht0⟩ := hh
-  have hf' : fieldsGet st.heap a = some fs := by rw [ht0]; exact fieldsGet_append_list hf _
-  have ha' : arrGet st.heap b = some ys := by rw [ht0]; exact arrGet_append_list ha _
+  intro y st J hh hJ hJh h0 hy
+  have hf' : fieldsGet st.heap a = some fs := hh.fieldsGet hWa hf
   obtain ⟨h1, h2, h3⟩ := hms "Enumerator#%each_pack&" (by decide)
   simp only
   rw [table_succ]
@@ -90,31 +142,67 @@ theorem arr_map_packMaps {ms : Methods} {k a b : Nat} {fs : List (String × Valu
   let c' : Ctx := { mode := c.mode, fuel := c.fuel, blk := some y }
   let blk : List Value → St → Outcome Value := fun ws s =>
     (blockM [enumX] [enumX, enumY] (do let l ← denoteArgs (table ms (k + 1)) [Expr.var enumX]; yieldM l)).run ws c' s
-  let I : Nat → St → Prop := fun i s => J i s ∧ (∃ t, s.heap = h ++ t) ∧ s.env = P0
-  have hstep : ∀ i (hi : i < ys.length) s, I i s → ∃ s', blk [ys[i]] s = (.ok (G i), s') ∧ I (i + 1) s' := by
-    intro i hi s ⟨hJs, hhs, hes⟩
-    have hJ1 := hJ i s (P0.set enumX ys[i]) hJs
-    have hmk : List.lookup blockMarker (P0.set enumX ys[i]) = some (.bool true) := by
+  let I : List Value → St → Prop := fun vs s => J vs s ∧ HeapUpd W h s.heap ∧ s.env = P0
+  have hstep : ∀ vs s (hi : vs.length < ys.length), I vs s → ∃ w s', blk [ys[vs.length]] s = (.ok w, s') ∧ I (vs ++ [w]) s' := by
+    intro vs s hi ⟨hJs, hhs, hes⟩
+    have hJ1 := hJ vs s (P0.set enumX ys[vs.length]) hJs
+    have hmk : List.lookup blockMarker (P0.set enumX ys[vs.length]) = some (.bool true) := by
       simp [P0, Env.set, List.lookup, blockMarker, enumX]
-    obtain ⟨s', h1, he1, ⟨t2, hh1⟩, hJ2⟩ := hy i hi _ ys[i] hJ1 hhs ⟨hi, rfl⟩
-    obtain ⟨t1, ht1⟩ := hhs
-    refine ⟨{ s' with env := P0 }, ?_, hJ _ _ _ hJ2, ⟨t1 ++ t2, by simp [hh1, ht1]⟩, rfl⟩
+    obtain ⟨w, s', h1, he1, hu1, hJ2⟩ := hy vs _ ys[vs.length] hi hJ1 hhs ⟨hi, rfl⟩
+    refine ⟨w, { s' with env := P0 }, ?_, hJ _ _ _ hJ2, hhs.trans hu1, rfl⟩
     simp [blk, Block.run, blockM, blockO, bindParams, hes, denoteArgs_cons, denoteArgs_nil, denote, rubym, var,
       yieldM, yieldO, hmk, c', h1, Env.lookup_set_self]
     rw [he1]; simp [P0, restoreVars, Env.set, List.lookup, enumX, enumY]
-  obtain ⟨s', hl, hJ', hh', -⟩ := blockLoop_arr_vals (G := G) I
-    (fun i s hs => by obtain ⟨t, ht⟩ := hs.2.1; rw [ht]; exact arrGet_append_list ha t) hstep c.fuel 0
-    { env := P0, out := st.out, heap := st.heap, frames := st.frames } (by omega) (by omega)
-    (show I 0 _ from ⟨hJ 0 st P0 h0, ⟨t0, ht0⟩, rfl⟩)
-  simp only [Nat.sub_zero, ← List.range_eq_range'] at hl
-  refine ⟨{ s' with env := st.env }, ?_, rfl, hh', hJ _ _ _ hJ'⟩
+  obtain ⟨ws, s', hl, hlen, hJ', hh', -⟩ := blockLoop_arr_valsL (blk := blk) I
+    (fun vs s hs => hs.2.1.arrGet hWb ha) hstep c.fuel [] 
+    { env := P0, out := st.out, heap := st.heap, frames := st.frames } (by simpa using hfuel) (by simp)
+    (show I [] _ from ⟨hJ [] st P0 h0, hh, rfl⟩)
+  refine ⟨ws, { s' with env := st.env }, ?_, by simpa using hlen, rfl, hh', by simpa using hJ _ _ _ hJ'⟩
   show (match catchRetO (blockSendO c'.mode blk c'.fuel _ _ _ _) with
     | (Except.ok v, st2) => _ | (Except.error e, st2) => _) = _
   simp only [blockSendO, catchBrkO, allocO]
   erw [hl]
   rfl
 
+/-- **配列の `map` の Enumerator の `%each_pack`**: 番地 `a` の Enumerator が配列 `ys`（番地 `b`）の `map` を覚えていれば、
+`%each_pack` は配列の要素を順にブロックに渡し、ブロックの値を集めた新しい配列を返す（`[1, 2].map.each { ... }` の `map`）。 -/
+theorem arr_map_packMaps {ms : Methods} {k a b : Nat} {fs : List (String × Value)} {ys : List Value} {c : Ctx} {h : Heap}
+    (hms : EnumrFree ms) (hf : fieldsGet h a = some fs) (hrecv : Env.lookup fs enumrRecv = .ref "Array" b)
+    (hmeth : Env.lookup fs enumrMeth = .sym "map") (ha : arrGet h b = some ys) (hfuel : ys.length < c.fuel) :
+    PackMaps (fun y s => table ms (k + 2) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a] { c with blk := some y } s)
+      h ys.length (seqR ys) :=
+  packMaps_of_W (arr_map_packMapsW (W := fun _ => False) hms id id hf hrecv hmeth ha hfuel)
+
 /-! ## `with_index`・`each_with_index` の本体（値を集める形） -/
+
+/-- `with_index` の本体のブロックが使う、呼び出し元のローカル変数の形（添字 `%i` が `o + i`）。 -/
+def WiFrame (o : Int) (i : Nat) (E : Env) : Prop :=
+  List.lookup "%i" E = some (.int (o + i)) ∧ List.lookup blockMarker E = some (.bool true) ∧
+    List.lookup "%x" E = none ∧ List.lookup "%y" E = none ∧ List.lookup "%c" E = none
+
+/-- `wiBodyE` のブロックの1回ぶん。 -/
+theorem wiBody_ok {ms : Methods} {k : Nat} {c : Ctx} {Y : Blk} {o : Int} {i : Nat} {E : Env} {F : List Env}
+    {s s2 : St} {v w : Value} (hfi : Fits c.mode (o + i + 1)) (hF : s.frames = E :: F) (hE : WiFrame o i E)
+    (hY2 : Y [v, .int (o + i)] { env := E.set "%x" v, out := s.out, heap := s.heap, frames := F } = (.ok w, s2))
+    (he2 : s2.env = E.set "%x" v) :
+    ∃ E', yieldBlkO [enumX] [enumX, enumY, cmpVar] (denote (table ms (k + 4)) wiBodyE { c with blk := some Y }) [v] s =
+      (.ok w, St.mk s.env s2.out s2.heap (E' :: s2.frames)) ∧ WiFrame o (i + 1) E' := by
+  obtain ⟨hI, hm, hx, hy, hc⟩ := hE
+  have hm1 : List.lookup blockMarker (E.set "%x" v) = some (.bool true) := by
+    rw [lookup_set_ne _ _ (by decide)]; exact hm
+  have hI1 : (E.set "%x" v).lookup "%i" = .int (o + i) := by
+    rw [Env.lookup_of_lookup (by rw [lookup_set_ne _ _ (by decide)]; exact hI)]
+  refine ⟨restoreVars E [enumX, enumY, cmpVar] (((E.set "%x" v).set "%y" w).set "%i" (.int (o + i + 1))), ?_, ?_⟩
+  · rw [yieldBlkO_cons hF]
+    simp [wiBodyE, bindParams, yieldArgs_one, enumX, enumY, enumI, denote, rubym, denoteArgs_cons, denoteArgs_nil, var,
+      hI1, yieldM, yieldO, hm1, hY2, he2, Env.lookup_set_self, assign_run, binop, binopO, evalBinOp_add hfi, liftE]
+  · refine ⟨?_, ?_, ?_, ?_, ?_⟩
+    all_goals try simp only [enumX, enumY, cmpVar, lookup_restore_xyc hx hy hc]
+    · simp [lookup_set_self, Int.add_assoc]
+    · simp [lookup_set_ne, blockMarker] at hm ⊢; exact hm
+    · simp
+    · simp
+    · simp
 
 /-- **`with_index`・`each_with_index` の本体の繰り返し（値を集める形）**: 添字 `%i` が `o` の環境 `E1` で、`%each_pack` が値を
 集める形（`PackMaps`）なら、`wiBodyE` のブロックは `i` 番目の値と添字 `o + i` を利用者のブロック `Y` に渡し、その値 `G i` を
@@ -139,52 +227,214 @@ theorem wi_core_maps {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} {R : Nat 
         (.ok (.ref "Array" s'.heap.length), { s' with heap := s'.heap ++ [.arr ((List.range n).map G)] }) ∧
         (∃ t, s'.heap = h ++ t) ∧ J n s' := by
   generalize hYB : yieldBlkO _ _ _ = YB
-  let J' : Nat → St → Prop := fun i s => ∃ E F, s.frames = E :: F ∧
-    List.lookup "%i" E = some (.int (o + i)) ∧ List.lookup blockMarker E = some (.bool true) ∧
-    List.lookup "%x" E = none ∧ List.lookup "%y" E = none ∧ List.lookup "%c" E = none ∧ J i { s with frames := F }
+  let J' : Nat → St → Prop := fun i s => ∃ E F, s.frames = E :: F ∧ WiFrame o i E ∧ J i { s with frames := F }
   obtain ⟨t0, ht0⟩ := hst
-  have hJ'0 : J' 0 (St.mk E1 st.out st.heap (E1 :: st.frames)) := by
-    refine ⟨E1, st.frames, rfl, by simpa using hI, hm, hx, hy, hc, ?_⟩
-    have := hJe _ _ E1 hJ0
-    simpa using this
-  obtain ⟨s', hrun, -, ht1, E, F, hF, hIn, hmn, hxn, hyn, hcn, hJn⟩ := hpack YB
+  have hJ'0 : J' 0 (St.mk E1 st.out st.heap (E1 :: st.frames)) :=
+    ⟨E1, st.frames, rfl, ⟨by simpa using hI, hm, hx, hy, hc⟩, by simpa using hJe _ _ E1 hJ0⟩
+  obtain ⟨s', hrun, -, ht1, E, F, hF, -, hJn⟩ := hpack YB
     (St.mk E1 st.out st.heap (E1 :: st.frames)) J' G ⟨t0, ht0⟩
-    (fun i s e ⟨E, F, hF, h1, h2, h3, h4, h5, hJ⟩ => ⟨E, F, hF, h1, h2, h3, h4, h5, hJe _ _ e hJ⟩)
-    (fun i s t ⟨E, F, hF, h1, h2, h3, h4, h5, hJ⟩ => ⟨E, F, hF, h1, h2, h3, h4, h5, hJh _ _ t hJ⟩)
+    (fun i s e ⟨E, F, hF, h1, hJ⟩ => ⟨E, F, hF, h1, hJe _ _ e hJ⟩)
+    (fun i s t ⟨E, F, hF, h1, hJ⟩ => ⟨E, F, hF, h1, hJh _ _ t hJ⟩)
     hJ'0 (by
-      intro i hi s v ⟨E, F, hF, hI, hm, hx, hy, hc, hJs⟩ hus hR
+      intro i hi s v ⟨E, F, hF, hE, hJs⟩ hus hR
       subst hYB
-      have hJ1 : J i { env := E.set "%x" v, out := s.out, heap := s.heap, frames := F } := hJe _ _ _ hJs
-      have hm1 : List.lookup blockMarker (E.set "%x" v) = some (.bool true) := by
-        rw [lookup_set_ne _ _ (by decide)]; exact hm
-      have hI1 : (E.set "%x" v).lookup "%i" = .int (o + i) := by
-        rw [Env.lookup_of_lookup (by rw [lookup_set_ne _ _ (by decide)]; exact hI)]
-      obtain ⟨s2, hY2, he2, ⟨t, ht⟩, hJ2⟩ := hY i hi _ v hJ1 hus hR
+      obtain ⟨s2, hY2, he2, ⟨t, ht⟩, hJ2⟩ := hY i hi { env := E.set "%x" v, out := s.out, heap := s.heap, frames := F } v
+        (hJe _ _ _ hJs) hus hR
       have hfi : Fits c.mode (o + i + 1) := by
         have := hfit (i + 1) (by omega); simpa [Int.add_assoc] using this
-      simp at he2
-      refine ⟨St.mk s.env s2.out s2.heap
-        (restoreVars E [enumX, enumY, cmpVar] (((E.set "%x" v).set "%y" (G i)).set "%i" (.int (o + i + 1))) :: s2.frames),
-        ?_, rfl, ⟨t, ht⟩, ?_⟩
-      · rw [yieldBlkO_cons hF]
-        simp [wiBodyE, bindParams, yieldArgs_one, enumX, enumY, enumI, denote, rubym, denoteArgs_cons, denoteArgs_nil, var,
-          hI1, yieldM, yieldO, hm1, hY2, he2, Env.lookup_set_self, assign_run, binop, binopO, evalBinOp_add hfi, liftE]
-      · refine ⟨restoreVars E [enumX, enumY, cmpVar] (((E.set "%x" v).set "%y" (G i)).set "%i" (.int (o + i + 1))), s2.frames,
-          rfl, ?_, ?_, ?_, ?_, ?_, ?_⟩
-        all_goals try simp only [enumX, enumY, cmpVar, lookup_restore_xyc hx hy hc]
-        · simp [lookup_set_self, Int.add_assoc]
-        · simp [lookup_set_ne, blockMarker] at hm ⊢; exact hm
-        · simp
-        · simp
-        · simp
-        · have := hJe _ _ s.env hJ2
-          simpa using this)
+      obtain ⟨E', hrun, hE'⟩ := wiBody_ok (ms := ms) (k := k) hfi hF hE hY2 (by simpa using he2)
+      exact ⟨_, hrun, rfl, ⟨t, ht⟩, E', s2.frames, rfl, hE', by simpa using hJe _ _ s.env hJ2⟩)
   have hcb := callBlockO_ok (st := St.mk E1 st.out st.heap st.frames) hrun hF
-  refine ⟨{ s' with env := E, frames := F }, hcb, ht1, ?_⟩
-  have := hJe _ _ E hJn
-  simpa using this
+  exact ⟨{ s' with env := E, frames := F }, hcb, ht1, by simpa using hJe _ _ E hJn⟩
+
+/-- **`with_index`・`each_with_index` の本体の繰り返し（ブロックの値が状態で決まる形）**: `wi_core_maps` の `PackMapsW` 版。 -/
+theorem wi_core_mapsW {ms : Methods} {k a n : Nat} {c : Ctx} {W : Nat → Prop} {h : Heap} {R : Nat → Heap → Value → Prop}
+    {o : Int} (hfit : ∀ j : Nat, j ≤ n → Fits c.mode (o + j))
+    (hpack : PackMapsW W (fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack")
+      [.ref "Enumerator" a] { c with blk := some y } s) h n R)
+    (Y : Blk) (st : St) (E1 : Env) (hE1 : WiFrame o 0 E1)
+    (J : List Value → St → Prop) (hst : HeapUpd W h st.heap)
+    (hJe : ∀ vs s (e : Env), J vs s → J vs { s with env := e })
+    (hJh : ∀ vs s (t : Heap), J vs s → J vs { s with heap := s.heap ++ t })
+    (hJ0 : J [] st)
+    (hY : ∀ vs s v, vs.length < n → J vs s → HeapUpd W h s.heap → R vs.length s.heap v →
+      ∃ w s', Y [v, .int (o + vs.length)] s = (.ok w, s') ∧ s'.env = s.env ∧ HeapUpd W s.heap s'.heap ∧ J (vs ++ [w]) s') :
+    ∃ vs s', callBlockO (table ms (k + 4) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a]
+        { c with blk := some (yieldBlkO [enumX] [enumX, enumY, cmpVar]
+          (denote (table ms (k + 4)) wiBodyE { c with blk := some Y })) })
+        (St.mk E1 st.out st.heap st.frames) =
+        (.ok (.ref "Array" s'.heap.length), { s' with heap := s'.heap ++ [.arr vs] }) ∧
+        vs.length = n ∧ HeapUpd W h s'.heap ∧ J vs s' := by
+  let J' : List Value → St → Prop := fun vs s => ∃ E F, s.frames = E :: F ∧ WiFrame o vs.length E ∧ J vs { s with frames := F }
+  have hJ'0 : J' [] (St.mk E1 st.out st.heap (E1 :: st.frames)) :=
+    ⟨E1, st.frames, rfl, hE1, by simpa using hJe _ _ E1 hJ0⟩
+  obtain ⟨vs, s', hrun, hlen, -, hu, E, F, hF, -, hJn⟩ := hpack _ (St.mk E1 st.out st.heap (E1 :: st.frames)) J' hst
+    (fun _ s e ⟨E, F, hF, h1, hJ⟩ => ⟨E, F, hF, h1, hJe _ _ e hJ⟩)
+    (fun _ s t ⟨E, F, hF, h1, hJ⟩ => ⟨E, F, hF, h1, hJh _ _ t hJ⟩)
+    hJ'0 (by
+      intro vs s v hl ⟨E, F, hF, hE, hJs⟩ hus hR
+      obtain ⟨w, s2, hY2, he2, hu2, hJ2⟩ := hY vs { env := E.set "%x" v, out := s.out, heap := s.heap, frames := F } v hl
+        (hJe _ _ _ hJs) hus hR
+      have hfi : Fits c.mode (o + vs.length + 1) := by
+        have := hfit (vs.length + 1) (by omega); simpa [Int.add_assoc] using this
+      obtain ⟨E', hrun, hE'⟩ := wiBody_ok (ms := ms) (k := k) hfi hF hE hY2 (by simpa using he2)
+      refine ⟨w, _, hrun, rfl, hu2, E', s2.frames, rfl, by simpa using hE', ?_⟩
+      simpa using hJe _ _ s.env hJ2)
+  have hcb := callBlockO_ok (st := St.mk E1 st.out st.heap st.frames) hrun hF
+  exact ⟨vs, { s' with env := E, frames := F }, hcb, hlen, hu, by simpa using hJe _ _ E hJn⟩
 
 /-! ## Enumerator のメソッド -/
+
+/-- ブロックつきの `with_index(o)` を開く: 本体は `%each_pack` に `wiBodyE` のブロックを渡す呼び出しで、値はその値。 -/
+theorem enumr_with_index_unfold {ms : Methods} {k a : Nat} {c : Ctx} {o : Int} (hms : NoDef ms "Enumerator#with_index&")
+    {Y : Blk} {st s' : St} {r : Value}
+    (hrun : callBlockO (table ms (k + 4) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a]
+        { c with blk := some (yieldBlkO [enumX] [enumX, enumY, cmpVar]
+          (denote (table ms (k + 4)) wiBodyE { c with blk := some Y })) })
+        (St.mk [("%i", Value.int o), ("%block", Value.bool true), ("self", Value.ref "Enumerator" a), ("%a", Value.int o)]
+          st.out st.heap st.frames) = (.ok r, s')) :
+    table ms (k + 5) (blockName "Enumerator#with_index") [.ref "Enumerator" a, .int o] { c with blk := some Y } st =
+      (.ok r, { s' with env := st.env }) := by
+  obtain ⟨h1, h2, h3⟩ := hms
+  have hpr : (enumrWithIndexE ((Expr.var enumU).ite (Expr.int 0) (Expr.var cmpA))).hasProcRet = false := by decide
+  rw [table_succ]
+  simp only [blockName] at h1 h2 h3 ⊢
+  simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_withIndex]
+  simp [invokeBuiltinO, invokeBlockO, enumMethod, Methods.find?]
+  simp only [hpr, withHomeO_false]
+  simp [enumrWithIndexE, denote, rubym, selfKey, cmpA, enumU, blockGivenM, blockMarker, isAM]
+  simp [enumI, Env.set, Env.lookup, List.lookup, List.filter, selfVal, evalSelf, liftE, denoteArgs_nil]
+  simp [selfKey]
+  rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
+  simp only [blockM, methodKey]
+  generalize hYB : yieldBlkO _ _ _ = YB
+  have hYB' : yieldBlkO [enumX] [enumX, enumY, cmpVar] (denote (table ms (k + 4)) wiBodyE { c with blk := some Y }) = YB := by
+    rw [← hYB]; congr 1; simp [wiBodyE, denote, rubym, enumI]
+  subst hYB'
+  simp only [show ("Enumerator" ++ "#" ++ "%each_pack") = "Enumerator#%each_pack" from rfl]
+  erw [hrun]
+  rfl
+
+/-- 引数を省いたブロックつきの `with_index` を開く（添字 0 から。既定値の式が `%u` に true を入れる）。 -/
+theorem enumr_with_index0_unfold {ms : Methods} {k a : Nat} {c : Ctx} (hms : NoDef ms "Enumerator#with_index&")
+    {Y : Blk} {st s' : St} {r : Value}
+    (hrun : callBlockO (table ms (k + 4) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a]
+        { c with blk := some (yieldBlkO [enumX] [enumX, enumY, cmpVar]
+          (denote (table ms (k + 4)) wiBodyE { c with blk := some Y })) })
+        (St.mk [("%i", Value.int 0), ("%a", Value.nil), ("%u", Value.bool true), ("%block", Value.bool true),
+          ("self", Value.ref "Enumerator" a)] st.out st.heap st.frames) = (.ok r, s')) :
+    table ms (k + 5) (blockName "Enumerator#with_index") [.ref "Enumerator" a] { c with blk := some Y } st =
+      (.ok r, { s' with env := st.env }) := by
+  obtain ⟨h1, h2, h3⟩ := hms
+  rw [table_succ]
+  simp only [blockName] at h1 h2 h3 ⊢
+  simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_withIndex]
+  simp [invokeBuiltinO, invokeBlockO, enumMethod, Methods.find?]
+  simp [MethodDef.optOk, MethodDef.withDefaults, defaultsPrefix, selfKey, cmpA]
+  have hpr : (Expr.seq (Expr.assign "%a" enumOptU)
+      (enumrWithIndexE ((Expr.var enumU).ite (Expr.int 0) (Expr.var "%a")))).hasProcRet = false := by decide
+  simp only [hpr, withHomeO_false]
+  simp [enumrWithIndexE, enumOptU, denote, rubym, enumU, blockGivenM, blockMarker, isAM]
+  simp [enumI, Env.set, List.lookup, List.filter, selfVal, evalSelf, liftE, denoteArgs_nil]
+  simp [selfKey]
+  rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
+  simp only [blockM, methodKey]
+  generalize hYB : yieldBlkO _ _ _ = YB
+  have hYB' : yieldBlkO [enumX] [enumX, enumY, cmpVar] (denote (table ms (k + 4)) wiBodyE { c with blk := some Y }) = YB := by
+    rw [← hYB]; congr 1; simp [wiBodyE, denote, rubym, enumI]
+  subst hYB'
+  simp only [show ("Enumerator" ++ "#" ++ "%each_pack") = "Enumerator#%each_pack" from rfl]
+  erw [hrun]
+  rfl
+
+/-- ブロックつきの `each_with_index` を開く（添字 0 から）。 -/
+theorem enumr_each_with_index_unfold {ms : Methods} {k a : Nat} {c : Ctx} (hms : NoDef ms "Enumerator#each_with_index&")
+    {Y : Blk} {st s' : St} {r : Value}
+    (hrun : callBlockO (table ms (k + 4) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a]
+        { c with blk := some (yieldBlkO [enumX] [enumX, enumY, cmpVar]
+          (denote (table ms (k + 4)) wiBodyE { c with blk := some Y })) })
+        (St.mk [("%i", Value.int 0), ("%block", Value.bool true), ("self", Value.ref "Enumerator" a)]
+          st.out st.heap st.frames) = (.ok r, s')) :
+    table ms (k + 5) (blockName "Enumerator#each_with_index") [.ref "Enumerator" a] { c with blk := some Y } st =
+      (.ok r, { s' with env := st.env }) := by
+  obtain ⟨h1, h2, h3⟩ := hms
+  have hpr : (enumrWithIndexE (.int 0)).hasProcRet = false := by decide
+  rw [table_succ]
+  simp only [blockName] at h1 h2 h3 ⊢
+  simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_enumrEachWithIndex]
+  simp [invokeBuiltinO, invokeBlockO, enumMethod, Methods.find?]
+  simp only [hpr, withHomeO_false]
+  simp [enumrWithIndexE, denote, rubym, liftE, Env.set, enumI, blockGivenM, blockMarker, List.lookup,
+    selfVal, evalSelf, denoteArgs_nil, bindO, catchRetO, selfKey, isAM]
+  rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
+  simp only [blockM, methodKey]
+  generalize hYB : yieldBlkO _ _ _ = YB
+  have hYB' : yieldBlkO [enumX] [enumX, enumY, cmpVar] (denote (table ms (k + 4)) wiBodyE { c with blk := some Y }) = YB := by
+    rw [← hYB]; congr 1; simp [wiBodyE, denote, rubym, enumI]
+  subst hYB'
+  simp only [show ("Enumerator" ++ "#" ++ "%each_pack") = "Enumerator#%each_pack" from rfl]
+  erw [hrun]
+
+
+/-- ブロックなしの `with_index(o)` の Enumerator の `each` の、外の段で使う転送のブロック。 -/
+abbrev wiFwdBlk (ms : Methods) (k : Nat) (c : Ctx) (Y : Blk) : Blk :=
+  yieldBlkO [enumX, enumY] [enumX, enumY] (denote (table ms (k + 5)) (.yield [.var enumX, .var enumY]) { c with blk := some Y })
+
+theorem enumr_wi_each_unfold {ms : Methods} {k a b : Nat} {fs : List (String × Value)} {c : Ctx} {o : Int}
+    (hms0 : NoDef ms "Enumerator#each&") (hms1 : NoDef ms "Enumerator#%with_index_each&")
+    (hrecv : Env.lookup fs enumrRecv = .ref "Enumerator" b)
+    (hmeth : Env.lookup fs enumrMeth = .sym "with_index") (harg : Env.lookup fs enumrArg = .int o)
+    {Y : Blk} {st s' : St} {r : Value} {E : Env} {F : List Env} (hf : fieldsGet st.heap a = some fs)
+    (hrun : callBlockO (table ms (k + 4) (blockName "Enumerator#%each_pack") [.ref "Enumerator" b]
+        { c with blk := some (yieldBlkO [enumX] [enumX, enumY, cmpVar]
+          (denote (table ms (k + 4)) wiBodyE { c with blk := some (wiFwdBlk ms k c Y) })) })
+        (St.mk [("%i", .int o), ("%block", .bool true), ("self", .ref "Enumerator" b), ("%a", .int o)]
+          st.out st.heap ([("%block", Value.bool true), ("self", Value.ref "Enumerator" a)] :: st.frames)) = (.ok r, s'))
+    (hF : s'.frames = E :: F) :
+    table ms (k + 6) (blockName "Enumerator#each") [.ref "Enumerator" a] { c with blk := some Y } st =
+      (.ok r, { s' with env := st.env, frames := F }) := by
+  obtain ⟨h1, h2, h3⟩ := hms0
+  rw [table_succ]
+  simp only [blockName] at h1 h2 h3 ⊢
+  simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_enumrEach]
+  simp [invokeBuiltinO, invokeBlockO, enumMethod, enumrEachE, Methods.find?]
+  have hpr : (Expr.blockGiven.ite
+                    ((Expr.ivar enumrMeth).caseWhen (List.map (fun k => [CasePat.sym k.fst]) enumrKinds)
+                      (List.map (enumrCallE false) enumrKinds ++ [outOfModelE "Enumerator of this method"]))
+                    Expr.self).hasProcRet = false := by decide
+  simp only [hpr, withHomeO_false]
+  simp [denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, ivar, ivarO, curRef, ctorKey, hf, hmeth]
+  have hcs17 : caseSelect c.mode (Value.sym "with_index") (enumrKinds.map (fun k => [CasePat.sym k.fst])) = .ok 17 := by
+    cases c.mode <;> rfl
+  simp only [hcs17, caseO, pickM_denoteList_append _ (enumrKinds.map (enumrCallE false)) _ 17 (by decide)]
+  simp [enumrKinds, enumrCallE, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv, harg, denoteArgs_cons,
+    denoteArgs_nil, List.lookup]
+  rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
+  simp only [blockM, methodKey]
+  generalize hFW : yieldBlkO _ _ _ = FW
+  have hFW' : wiFwdBlk ms k c Y = FW := by
+    rw [← hFW]; congr 1
+  clear hFW
+  obtain ⟨w1, w2, w3⟩ := hms1
+  simp only [callBlockO]
+  rw [show k + 5 = (k + 4) + 1 by omega, table_succ]
+  simp only [blockName] at w1 w2 w3 ⊢
+  simp [invokeO, w1, w2, w3, procCallName, builtinEnumTarget_wiEach]
+  simp [invokeBuiltinO, invokeBlockO, enumMethod, Methods.find?]
+  have hpr2 : (enumrWithIndexE (.var cmpA)).hasProcRet = false := by decide
+  simp only [hpr2, withHomeO_false]
+  simp [enumrWithIndexE, denote, rubym, liftE, Env.set, enumI, blockGivenM, blockMarker, List.lookup, cmpA,
+    selfVal, evalSelf, denoteArgs_nil, bindO, catchRetO, selfKey, isAM]
+  rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
+  simp only [blockM, methodKey]
+  generalize hYB : yieldBlkO _ _ _ = YB
+  have hYB' : yieldBlkO [enumX] [enumX, enumY, cmpVar] (denote (table ms (k + 4)) wiBodyE { c with blk := some FW }) = YB := by
+    rw [← hYB]; congr 1; simp [wiBodyE, denote, rubym, enumI]
+  subst hYB' hFW'
+  simp only [show ("Enumerator" ++ "#" ++ "%each_pack") = "Enumerator#%each_pack" from rfl]
+  erw [hrun]
+  simp only [popFrameO, hF]
+
 
 /-- **ブロックつきの Enumerator の `with_index(o)`（値を集める形）**: 番地 `a` の Enumerator の `%each_pack` が値を集める形
 （`PackMaps`）なら、`with_index(o) { |v, i| ... }` は `i` 番目の値と添字 `o + i` をブロックに渡し、ブロックの値 `G i` を並べた
@@ -204,28 +454,56 @@ theorem enumr_with_index_maps {ms : Methods} {k a n : Nat} {c : Ctx}
     ∃ s', table ms (k + 5) (blockName "Enumerator#with_index") [.ref "Enumerator" a, .int o] { c with blk := some Y } st =
         (.ok (.ref "Array" s'.heap.length), { s' with heap := s'.heap ++ [.arr ((List.range n).map G)] }) ∧
         s'.env = st.env ∧ (∃ t, s'.heap = h ++ t) ∧ J n s' := by
-  obtain ⟨h1, h2, h3⟩ := hms
-  have hpr : (enumrWithIndexE ((Expr.var enumU).ite (Expr.int 0) (Expr.var cmpA))).hasProcRet = false := by decide
-  rw [table_succ]
-  simp only [blockName] at h1 h2 h3 ⊢
-  simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_withIndex]
-  simp [invokeBuiltinO, invokeBlockO, enumMethod, Methods.find?]
-  simp only [hpr, withHomeO_false]
-  simp [enumrWithIndexE, denote, rubym, selfKey, cmpA, enumU, blockGivenM, blockMarker, isAM]
-  simp [enumI, Env.set, Env.lookup, List.lookup, List.filter, selfVal, evalSelf, liftE, denoteArgs_nil]
-  simp [selfKey]
-  rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
-  simp only [blockM, methodKey]
-  generalize hYB : yieldBlkO _ _ _ = YB
-  have hYB' : yieldBlkO [enumX] [enumX, enumY, cmpVar] (denote (table ms (k + 4)) wiBodyE { c with blk := some Y }) = YB := by
-    rw [← hYB]; congr 1; simp [wiBodyE, denote, rubym, enumI]
-  subst hYB'
   obtain ⟨s', hrun, ht, hJn⟩ := wi_core_maps hfit hpack Y st
     [("%i", Value.int o), ("%block", Value.bool true), ("self", Value.ref "Enumerator" a), ("%a", Value.int o)]
     rfl rfl rfl rfl rfl J G hst hJe hJh hJ0 hY
-  simp only [show ("Enumerator" ++ "#" ++ "%each_pack") = "Enumerator#%each_pack" from rfl]
-  erw [hrun]
-  exact ⟨{ s' with env := st.env }, rfl, rfl, ht, hJe _ _ _ hJn⟩
+  exact ⟨{ s' with env := st.env }, enumr_with_index_unfold hms hrun, rfl, ht, hJe _ _ _ hJn⟩
+
+/-- **ブロックつきの Enumerator の `with_index(o)`（ブロックの値が状態で決まる形）**: `enumr_with_index_maps` の `PackMapsW` 版。
+結果は、ブロックが返した値の列 `vs`（長さ `n`）の新しい配列。 -/
+theorem enumr_with_index_mapsW {ms : Methods} {k a n : Nat} {c : Ctx} {W : Nat → Prop}
+    {h : Heap} {R : Nat → Heap → Value → Prop} {o : Int}
+    (hms : NoDef ms "Enumerator#with_index&")
+    (hfit : ∀ j : Nat, j ≤ n → Fits c.mode (o + j))
+    (hpack : PackMapsW W (fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack")
+      [.ref "Enumerator" a] { c with blk := some y } s) h n R)
+    (Y : Blk) (st : St) (J : List Value → St → Prop) (hst : HeapUpd W h st.heap)
+    (hJe : ∀ vs s (e : Env), J vs s → J vs { s with env := e })
+    (hJh : ∀ vs s (t : Heap), J vs s → J vs { s with heap := s.heap ++ t })
+    (hJ0 : J [] st)
+    (hY : ∀ vs s v, vs.length < n → J vs s → HeapUpd W h s.heap → R vs.length s.heap v →
+      ∃ w s', Y [v, .int (o + vs.length)] s = (.ok w, s') ∧ s'.env = s.env ∧ HeapUpd W s.heap s'.heap ∧ J (vs ++ [w]) s') :
+    ∃ vs s', table ms (k + 5) (blockName "Enumerator#with_index") [.ref "Enumerator" a, .int o] { c with blk := some Y } st =
+        (.ok (.ref "Array" s'.heap.length), { s' with heap := s'.heap ++ [.arr vs] }) ∧
+        vs.length = n ∧ s'.env = st.env ∧ HeapUpd W h s'.heap ∧ J vs s' := by
+  obtain ⟨vs, s', hrun, hlen, hu, hJn⟩ := wi_core_mapsW hfit hpack Y st
+    [("%i", Value.int o), ("%block", Value.bool true), ("self", Value.ref "Enumerator" a), ("%a", Value.int o)]
+    (by simp [WiFrame, List.lookup, blockMarker]) J hst hJe hJh hJ0 hY
+  exact ⟨vs, { s' with env := st.env }, enumr_with_index_unfold hms hrun, hlen, rfl, hu, hJe _ _ _ hJn⟩
+
+/-- **引数を省いたブロックつきの `with_index`（ブロックの値が状態で決まる形）**: `enumr_with_index_mapsW` の、添字を 0 から数える形
+（`xs.map.with_index { |x, i| [i, x] }`）。Spinel のモードでは `n` が `2^63 - 1` より小さいこと。 -/
+theorem enumr_with_index0_mapsW {ms : Methods} {k a n : Nat} {c : Ctx} {W : Nat → Prop}
+    {h : Heap} {R : Nat → Heap → Value → Prop}
+    (hms : NoDef ms "Enumerator#with_index&")
+    (hmode : c.mode = .cruby ∨ n < 9223372036854775807)
+    (hpack : PackMapsW W (fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack")
+      [.ref "Enumerator" a] { c with blk := some y } s) h n R)
+    (Y : Blk) (st : St) (J : List Value → St → Prop) (hst : HeapUpd W h st.heap)
+    (hJe : ∀ vs s (e : Env), J vs s → J vs { s with env := e })
+    (hJh : ∀ vs s (t : Heap), J vs s → J vs { s with heap := s.heap ++ t })
+    (hJ0 : J [] st)
+    (hY : ∀ vs s v, vs.length < n → J vs s → HeapUpd W h s.heap → R vs.length s.heap v →
+      ∃ w s', Y [v, .int vs.length] s = (.ok w, s') ∧ s'.env = s.env ∧ HeapUpd W s.heap s'.heap ∧ J (vs ++ [w]) s') :
+    ∃ vs s', table ms (k + 5) (blockName "Enumerator#with_index") [.ref "Enumerator" a] { c with blk := some Y } st =
+        (.ok (.ref "Array" s'.heap.length), { s' with heap := s'.heap ++ [.arr vs] }) ∧
+        vs.length = n ∧ s'.env = st.env ∧ HeapUpd W h s'.heap ∧ J vs s' := by
+  have hfits := fits_of_n hmode
+  obtain ⟨vs, s', hrun, hlen, hu, hJn⟩ := wi_core_mapsW (o := 0) (fun j hj => by simpa using hfits j hj) hpack Y st
+    [("%i", Value.int 0), ("%a", Value.nil), ("%u", Value.bool true), ("%block", Value.bool true),
+      ("self", Value.ref "Enumerator" a)]
+    (by simp [WiFrame, List.lookup, blockMarker]) J hst hJe hJh hJ0 (fun vs s v hl hJ hh hR => by simpa using hY vs s v hl hJ hh hR)
+  exact ⟨vs, { s' with env := st.env }, enumr_with_index0_unfold hms hrun, hlen, rfl, hu, hJe _ _ _ hJn⟩
 
 /-- **ブロックつきの Enumerator の `each_with_index`（値を集める形）**: `enumr_with_index_maps` の添字を 0 から数える形
 （`xs.map.each_with_index { |x, i| x + i }`）。Spinel のモードでは `n` が `2^63 - 1` より小さいこと。 -/
@@ -244,28 +522,34 @@ theorem enumr_each_with_index_maps {ms : Methods} {k a n : Nat} {c : Ctx}
     ∃ s', table ms (k + 5) (blockName "Enumerator#each_with_index") [.ref "Enumerator" a] { c with blk := some Y } st =
         (.ok (.ref "Array" s'.heap.length), { s' with heap := s'.heap ++ [.arr ((List.range n).map G)] }) ∧
         s'.env = st.env ∧ (∃ t, s'.heap = h ++ t) ∧ J n s' := by
-  obtain ⟨h1, h2, h3⟩ := hms
   have hfits := fits_of_n hmode
-  have hpr : (enumrWithIndexE (.int 0)).hasProcRet = false := by decide
-  rw [table_succ]
-  simp only [blockName] at h1 h2 h3 ⊢
-  simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_enumrEachWithIndex]
-  simp [invokeBuiltinO, invokeBlockO, enumMethod, Methods.find?]
-  simp only [hpr, withHomeO_false]
-  simp [enumrWithIndexE, denote, rubym, liftE, Env.set, enumI, blockGivenM, blockMarker, List.lookup,
-    selfVal, evalSelf, denoteArgs_nil, bindO, catchRetO, selfKey, isAM]
-  rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
-  simp only [blockM, methodKey]
-  generalize hYB : yieldBlkO _ _ _ = YB
-  have hYB' : yieldBlkO [enumX] [enumX, enumY, cmpVar] (denote (table ms (k + 4)) wiBodyE { c with blk := some Y }) = YB := by
-    rw [← hYB]; congr 1; simp [wiBodyE, denote, rubym, enumI]
-  subst hYB'
   obtain ⟨s', hrun, ht, hJn⟩ := wi_core_maps (o := 0) (fun j hj => by simpa using hfits j hj) hpack Y st
     [("%i", Value.int 0), ("%block", Value.bool true), ("self", Value.ref "Enumerator" a)] rfl rfl rfl rfl rfl J G
     hst hJe hJh hJ0 (fun i hi s v hJ hh hR => by simpa using hY i hi s v hJ hh hR)
-  simp only [show ("Enumerator" ++ "#" ++ "%each_pack") = "Enumerator#%each_pack" from rfl]
-  erw [hrun]
-  exact ⟨{ s' with env := st.env }, rfl, rfl, ht, hJe _ _ _ hJn⟩
+  exact ⟨{ s' with env := st.env }, enumr_each_with_index_unfold hms hrun, rfl, ht, hJe _ _ _ hJn⟩
+
+/-- **ブロックつきの Enumerator の `each_with_index`（ブロックの値が状態で決まる形）**: `enumr_each_with_index_maps` の `PackMapsW` 版。 -/
+theorem enumr_each_with_index_mapsW {ms : Methods} {k a n : Nat} {c : Ctx} {W : Nat → Prop}
+    {h : Heap} {R : Nat → Heap → Value → Prop}
+    (hms : NoDef ms "Enumerator#each_with_index&")
+    (hmode : c.mode = .cruby ∨ n < 9223372036854775807)
+    (hpack : PackMapsW W (fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack")
+      [.ref "Enumerator" a] { c with blk := some y } s) h n R)
+    (Y : Blk) (st : St) (J : List Value → St → Prop) (hst : HeapUpd W h st.heap)
+    (hJe : ∀ vs s (e : Env), J vs s → J vs { s with env := e })
+    (hJh : ∀ vs s (t : Heap), J vs s → J vs { s with heap := s.heap ++ t })
+    (hJ0 : J [] st)
+    (hY : ∀ vs s v, vs.length < n → J vs s → HeapUpd W h s.heap → R vs.length s.heap v →
+      ∃ w s', Y [v, .int vs.length] s = (.ok w, s') ∧ s'.env = s.env ∧ HeapUpd W s.heap s'.heap ∧ J (vs ++ [w]) s') :
+    ∃ vs s', table ms (k + 5) (blockName "Enumerator#each_with_index") [.ref "Enumerator" a] { c with blk := some Y } st =
+        (.ok (.ref "Array" s'.heap.length), { s' with heap := s'.heap ++ [.arr vs] }) ∧
+        vs.length = n ∧ s'.env = st.env ∧ HeapUpd W h s'.heap ∧ J vs s' := by
+  have hfits := fits_of_n hmode
+  obtain ⟨vs, s', hrun, hlen, hu, hJn⟩ := wi_core_mapsW (o := 0) (fun j hj => by simpa using hfits j hj) hpack Y st
+    [("%i", Value.int 0), ("%block", Value.bool true), ("self", Value.ref "Enumerator" a)]
+    (by simp [WiFrame, List.lookup, blockMarker]) J
+    hst hJe hJh hJ0 (fun vs s v hl hJ hh hR => by simpa using hY vs s v hl hJ hh hR)
+  exact ⟨vs, { s' with env := st.env }, enumr_each_with_index_unfold hms hrun, hlen, rfl, hu, hJe _ _ _ hJn⟩
 
 /-- **ブロックなしの `with_index(o)` の Enumerator の `each`（値を集める形）**: 番地 `a` の Enumerator が、番地 `b` の Enumerator の
 `with_index(o)` を覚えていて、`b` の `%each_pack` が値を集める形（`PackMaps`）なら、`each { |v, i| ... }` は `b` の
@@ -289,76 +573,69 @@ theorem enumr_wi_each_maps {ms : Methods} {k a b n : Nat} {fs : List (String × 
         s'.env = st.env ∧ (∃ t, s'.heap = h ++ t) ∧ J n s' := by
   obtain ⟨t0, ht0⟩ := hst
   have hf' : fieldsGet st.heap a = some fs := by rw [ht0]; exact fieldsGet_append_list hf _
-  obtain ⟨h1, h2, h3⟩ := hms0
-  rw [table_succ]
-  simp only [blockName] at h1 h2 h3 ⊢
-  simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_enumrEach]
-  simp [invokeBuiltinO, invokeBlockO, enumMethod, enumrEachE, Methods.find?]
-  have hpr : (Expr.blockGiven.ite
-                    ((Expr.ivar enumrMeth).caseWhen (List.map (fun k => [CasePat.sym k.fst]) enumrKinds)
-                      (List.map (enumrCallE false) enumrKinds ++ [outOfModelE "Enumerator of this method"]))
-                    Expr.self).hasProcRet = false := by decide
-  simp only [hpr, withHomeO_false]
-  simp [denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, ivar, ivarO, curRef, ctorKey, hf', hmeth]
-  have hcs17 : caseSelect c.mode (Value.sym "with_index") (enumrKinds.map (fun k => [CasePat.sym k.fst])) = .ok 17 := by
-    cases c.mode <;> rfl
-  simp only [hcs17, caseO, pickM_denoteList_append _ (enumrKinds.map (enumrCallE false)) _ 17 (by decide)]
-  simp [enumrKinds, enumrCallE, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf', hrecv, harg, denoteArgs_cons,
-    denoteArgs_nil, List.lookup]
-  rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
-  simp only [blockM, methodKey]
-  generalize hFW : yieldBlkO _ _ _ = FW
-  have hFW' : yieldBlkO [enumX, enumY] [enumX, enumY]
-      (denote (table ms (k + 5)) (.yield [.var enumX, .var enumY]) { c with blk := some Y }) = FW := by
-    rw [← hFW]; congr 1
-  clear hFW
-  -- `%with_index_each`
-  obtain ⟨w1, w2, w3⟩ := hms1
-  simp only [callBlockO]
-  rw [show k + 5 = (k + 4) + 1 by omega, table_succ]
-  simp only [blockName] at w1 w2 w3 ⊢
-  simp [invokeO, w1, w2, w3, procCallName, builtinEnumTarget_wiEach]
-  simp [invokeBuiltinO, invokeBlockO, enumMethod, Methods.find?]
-  have hpr2 : (enumrWithIndexE (.var cmpA)).hasProcRet = false := by decide
-  simp only [hpr2, withHomeO_false]
-  simp [enumrWithIndexE, denote, rubym, liftE, Env.set, enumI, blockGivenM, blockMarker, List.lookup, cmpA,
-    selfVal, evalSelf, denoteArgs_nil, bindO, catchRetO, selfKey, isAM]
-  rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
-  simp only [blockM, methodKey]
-  generalize hYB : yieldBlkO _ _ _ = YB
-  have hYB' : yieldBlkO [enumX] [enumX, enumY, cmpVar] (denote (table ms (k + 4)) wiBodyE { c with blk := some FW }) = YB := by
-    rw [← hYB]; congr 1; simp [wiBodyE, denote, rubym, enumI]
-  subst hYB'
   let E0 : Env := [("%block", Value.bool true), ("self", Value.ref "Enumerator" a)]
   let st0 : St := ⟨E0, st.out, st.heap, E0 :: st.frames⟩
   let J0 : Nat → St → Prop := fun i s => ∃ E F, s.frames = E :: F ∧
     List.lookup blockMarker E = some (.bool true) ∧ List.lookup "%x" E = none ∧ List.lookup "%y" E = none ∧
     J i { s with frames := F }
-  have hJ00 : J0 0 st0 := by
-    refine ⟨E0, st.frames, rfl, rfl, rfl, rfl, ?_⟩
-    have := hJe _ _ E0 hJ0
-    simpa using this
-  obtain ⟨s', hrun, ht, E, F, hF, -, -, -, hJn⟩ := wi_core_maps hfit hpack FW st0
+  have hJ00 : J0 0 st0 := ⟨E0, st.frames, rfl, rfl, rfl, rfl, by simpa using hJe _ _ E0 hJ0⟩
+  obtain ⟨s', hrun, ht, E, F, hF, -, -, -, hJn⟩ := wi_core_maps hfit hpack (wiFwdBlk ms k c Y) st0
     [("%i", .int o), ("%block", .bool true), ("self", .ref "Enumerator" b), ("%a", .int o)] rfl rfl rfl rfl rfl J0 G
     ⟨t0, ht0⟩
     (fun i s e ⟨E, F, hF, h1, h2, h3, hJ⟩ => ⟨E, F, hF, h1, h2, h3, hJe _ _ e hJ⟩)
     (fun i s t ⟨E, F, hF, h1, h2, h3, hJ⟩ => ⟨E, F, hF, h1, h2, h3, hJh _ _ t hJ⟩)
     hJ00 (by
       intro i hi s v ⟨E, F, hF, hm, hx, hy, hJs⟩ hus hR
-      have hJ1 : J i { env := (E.set "%x" v).set "%y" (.int (o + i)), out := s.out, heap := s.heap, frames := F } :=
-        hJe _ _ _ hJs
-      obtain ⟨s2, hY2, he2, ⟨t, ht⟩, hJ2⟩ := hY i hi _ v hJ1 hus hR
-      refine ⟨{ s2 with env := s.env, frames := E :: s2.frames }, ?_, rfl, ⟨t, ht⟩, ?_⟩
-      · subst hFW'; exact fwdBlk2_ok hm hx hy hF hY2 he2
-      · refine ⟨E, s2.frames, rfl, hm, hx, hy, ?_⟩
-        have := hJe _ _ s.env hJ2
-        simpa using this)
-  simp only [show ("Enumerator" ++ "#" ++ "%each_pack") = "Enumerator#%each_pack" from rfl]
-  erw [hrun]
-  simp only [popFrameO, hF]
-  refine ⟨{ s' with env := st.env, frames := F }, rfl, rfl, ht, ?_⟩
-  have := hJe _ _ st.env hJn
-  simpa using this
+      obtain ⟨s2, hY2, he2, ⟨t, ht⟩, hJ2⟩ :=
+        hY i hi { env := (E.set "%x" v).set "%y" (.int (o + i)), out := s.out, heap := s.heap, frames := F } v
+          (hJe _ _ _ hJs) hus hR
+      exact ⟨{ s2 with env := s.env, frames := E :: s2.frames }, fwdBlk2_ok hm hx hy hF hY2 he2, rfl, ⟨t, ht⟩,
+        E, s2.frames, rfl, hm, hx, hy, by simpa using hJe _ _ s.env hJ2⟩)
+  exact ⟨{ s' with env := st.env, frames := F }, enumr_wi_each_unfold hms0 hms1 hrecv hmeth harg hf' hrun hF, rfl, ht,
+    by simpa using hJe _ _ st.env hJn⟩
+
+/-- **ブロックなしの `with_index(o)` の Enumerator の `each`（ブロックの値が状態で決まる形）**: `enumr_wi_each_maps` の `PackMapsW` 版。
+ブロックは番地 `a` の Enumerator を書き換えない。 -/
+theorem enumr_wi_each_mapsW {ms : Methods} {k a b n : Nat} {fs : List (String × Value)} {c : Ctx} {W : Nat → Prop}
+    {h : Heap} {R : Nat → Heap → Value → Prop} {o : Int}
+    (hms0 : NoDef ms "Enumerator#each&") (hms1 : NoDef ms "Enumerator#%with_index_each&")
+    (hWa : ¬ W a) (hf : fieldsGet h a = some fs) (hrecv : Env.lookup fs enumrRecv = .ref "Enumerator" b)
+    (hmeth : Env.lookup fs enumrMeth = .sym "with_index") (harg : Env.lookup fs enumrArg = .int o)
+    (hfit : ∀ j : Nat, j ≤ n → Fits c.mode (o + j))
+    (hpack : PackMapsW W (fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack")
+      [.ref "Enumerator" b] { c with blk := some y } s) h n R)
+    (Y : Blk) (st : St) (J : List Value → St → Prop) (hst : HeapUpd W h st.heap)
+    (hJe : ∀ vs s (e : Env), J vs s → J vs { s with env := e })
+    (hJh : ∀ vs s (t : Heap), J vs s → J vs { s with heap := s.heap ++ t })
+    (hJ0 : J [] st)
+    (hY : ∀ vs s v, vs.length < n → J vs s → HeapUpd W h s.heap → R vs.length s.heap v →
+      ∃ w s', Y [v, .int (o + vs.length)] s = (.ok w, s') ∧ s'.env = s.env ∧ HeapUpd W s.heap s'.heap ∧ J (vs ++ [w]) s') :
+    ∃ vs s', table ms (k + 6) (blockName "Enumerator#each") [.ref "Enumerator" a] { c with blk := some Y } st =
+        (.ok (.ref "Array" s'.heap.length), { s' with heap := s'.heap ++ [.arr vs] }) ∧
+        vs.length = n ∧ s'.env = st.env ∧ HeapUpd W h s'.heap ∧ J vs s' := by
+  have hf' : fieldsGet st.heap a = some fs := hst.fieldsGet hWa hf
+  let E0 : Env := [("%block", Value.bool true), ("self", Value.ref "Enumerator" a)]
+  let st0 : St := ⟨E0, st.out, st.heap, E0 :: st.frames⟩
+  let J0 : List Value → St → Prop := fun vs s => ∃ E F, s.frames = E :: F ∧
+    List.lookup blockMarker E = some (.bool true) ∧ List.lookup "%x" E = none ∧ List.lookup "%y" E = none ∧
+    J vs { s with frames := F }
+  have hJ00 : J0 [] st0 := ⟨E0, st.frames, rfl, rfl, rfl, rfl, by simpa using hJe _ _ E0 hJ0⟩
+  obtain ⟨vs, s', hrun, hlen, hu, E, F, hF, -, -, -, hJn⟩ := wi_core_mapsW hfit hpack (wiFwdBlk ms k c Y) st0
+    [("%i", .int o), ("%block", .bool true), ("self", .ref "Enumerator" b), ("%a", .int o)]
+    (by simp [WiFrame, List.lookup, blockMarker]) J0
+    hst
+    (fun _ s e ⟨E, F, hF, h1, h2, h3, hJ⟩ => ⟨E, F, hF, h1, h2, h3, hJe _ _ e hJ⟩)
+    (fun _ s t ⟨E, F, hF, h1, h2, h3, hJ⟩ => ⟨E, F, hF, h1, h2, h3, hJh _ _ t hJ⟩)
+    hJ00 (by
+      intro vs s v hl ⟨E, F, hF, hm, hx, hy, hJs⟩ hus hR
+      obtain ⟨w, s2, hY2, he2, hu2, hJ2⟩ :=
+        hY vs { env := (E.set "%x" v).set "%y" (.int (o + vs.length)), out := s.out, heap := s.heap, frames := F } v hl
+          (hJe _ _ _ hJs) hus hR
+      refine ⟨w, { s2 with env := s.env, frames := E :: s2.frames }, fwdBlk2_ok hm hx hy hF hY2 he2, rfl, hu2, ?_⟩
+      exact ⟨E, s2.frames, rfl, hm, hx, hy, by simpa using hJe _ _ s.env hJ2⟩)
+  exact ⟨vs, { s' with env := st.env, frames := F }, enumr_wi_each_unfold hms0 hms1 hrecv hmeth harg hf' hrun hF, hlen, rfl,
+    hu, by simpa using hJe _ _ st.env hJn⟩
+
 
 /-! ## ブロックなしの `xs.map` -/
 
@@ -473,5 +750,104 @@ theorem arr_map_each_with_index {ms : Methods} {k b r : Nat} {fsb : List (String
         s'.env = st.env ∧ (∃ t, s'.heap = h ++ t) ∧ J ys.length s' :=
   enumr_each_with_index_maps hms1 hmode (arr_map_packMaps (k := k + 2) hms hfb hrecvb hmethb hr hfuel) Y st J G hst hJe hJh hJ0
     (seqR_step (f := fun i => .int i) hY)
+
+/-! ## 配列の `map` の Enumerator の当てはめ（ブロックの値が状態で決まる形） -/
+
+/-- 配列の要素 `ys` についてのブロックの前提を、`seqR ys` の形にする（値の列 `vs` を追う形）。 -/
+theorem seqR_stepW {ys : List Value} {Y : Blk} {W : Nat → Prop} {J : List Value → St → Prop} {h : Heap} {f : Nat → Value}
+    (hY : ∀ vs s (hi : vs.length < ys.length), J vs s → HeapUpd W h s.heap →
+      ∃ w s', Y [ys[vs.length], f vs.length] s = (.ok w, s') ∧ s'.env = s.env ∧ HeapUpd W s.heap s'.heap ∧ J (vs ++ [w]) s') :
+    ∀ vs s v, vs.length < ys.length → J vs s → HeapUpd W h s.heap → seqR ys vs.length s.heap v →
+      ∃ w s', Y [v, f vs.length] s = (.ok w, s') ∧ s'.env = s.env ∧ HeapUpd W s.heap s'.heap ∧ J (vs ++ [w]) s' := by
+  intro vs s v _ hJ hh ⟨hi', hv⟩
+  subst hv
+  exact hY vs s hi' hJ hh
+
+/-- **`xs.map.with_index(o).each { |x, i| ... }`（ブロックの値が状態で決まる形）**: `arr_map_wi_each` の一般化。ブロックは
+番地 `W` だけを書き換え（Enumerator `a`・`b` と配列 `r` は書き換えない）、`J vs` を `J (vs ++ [w])` に進める。結果は、ブロックが
+返した値の列 `vs`（長さ `ys.length`）の新しい配列。 -/
+theorem arr_map_wi_eachW {ms : Methods} {k a b r : Nat} {fs fsb : List (String × Value)} {ys : List Value} {c : Ctx}
+    {W : Nat → Prop} {h : Heap} {o : Int}
+    (hms : EnumrFree ms) (hms0 : NoDef ms "Enumerator#each&") (hms1 : NoDef ms "Enumerator#%with_index_each&")
+    (hWa : ¬ W a) (hWb : ¬ W b) (hWr : ¬ W r)
+    (hf : fieldsGet h a = some fs) (hrecv : Env.lookup fs enumrRecv = .ref "Enumerator" b)
+    (hmeth : Env.lookup fs enumrMeth = .sym "with_index") (harg : Env.lookup fs enumrArg = .int o)
+    (hfb : fieldsGet h b = some fsb) (hrecvb : Env.lookup fsb enumrRecv = .ref "Array" r)
+    (hmethb : Env.lookup fsb enumrMeth = .sym "map") (hr : arrGet h r = some ys) (hfuel : ys.length < c.fuel)
+    (hfit : ∀ j : Nat, j ≤ ys.length → Fits c.mode (o + j))
+    (Y : Blk) (st : St) (J : List Value → St → Prop) (hst : HeapUpd W h st.heap)
+    (hJe : ∀ vs s (e : Env), J vs s → J vs { s with env := e })
+    (hJh : ∀ vs s (t : Heap), J vs s → J vs { s with heap := s.heap ++ t })
+    (hJ0 : J [] st)
+    (hY : ∀ vs s (hi : vs.length < ys.length), J vs s → HeapUpd W h s.heap →
+      ∃ w s', Y [ys[vs.length], .int (o + vs.length)] s = (.ok w, s') ∧ s'.env = s.env ∧ HeapUpd W s.heap s'.heap ∧
+        J (vs ++ [w]) s') :
+    ∃ vs s', table ms (k + 6) (blockName "Enumerator#each") [.ref "Enumerator" a] { c with blk := some Y } st =
+        (.ok (.ref "Array" s'.heap.length), { s' with heap := s'.heap ++ [.arr vs] }) ∧
+        vs.length = ys.length ∧ s'.env = st.env ∧ HeapUpd W h s'.heap ∧ J vs s' :=
+  enumr_wi_each_mapsW hms0 hms1 hWa hf hrecv hmeth harg hfit
+    (arr_map_packMapsW (k := k + 2) hms hWb hWr hfb hrecvb hmethb hr hfuel) Y st J hst hJe hJh hJ0
+    (seqR_stepW (f := fun i => .int (o + i)) hY)
+
+/-- **`xs.map.with_index(o) { |x, i| ... }`（ブロックの値が状態で決まる形）**: `arr_map_with_index` の一般化。 -/
+theorem arr_map_with_indexW {ms : Methods} {k b r : Nat} {fsb : List (String × Value)} {ys : List Value} {c : Ctx}
+    {W : Nat → Prop} {h : Heap} {o : Int}
+    (hms : EnumrFree ms) (hms1 : NoDef ms "Enumerator#with_index&") (hWb : ¬ W b) (hWr : ¬ W r)
+    (hfb : fieldsGet h b = some fsb) (hrecvb : Env.lookup fsb enumrRecv = .ref "Array" r)
+    (hmethb : Env.lookup fsb enumrMeth = .sym "map") (hr : arrGet h r = some ys) (hfuel : ys.length < c.fuel)
+    (hfit : ∀ j : Nat, j ≤ ys.length → Fits c.mode (o + j))
+    (Y : Blk) (st : St) (J : List Value → St → Prop) (hst : HeapUpd W h st.heap)
+    (hJe : ∀ vs s (e : Env), J vs s → J vs { s with env := e })
+    (hJh : ∀ vs s (t : Heap), J vs s → J vs { s with heap := s.heap ++ t })
+    (hJ0 : J [] st)
+    (hY : ∀ vs s (hi : vs.length < ys.length), J vs s → HeapUpd W h s.heap →
+      ∃ w s', Y [ys[vs.length], .int (o + vs.length)] s = (.ok w, s') ∧ s'.env = s.env ∧ HeapUpd W s.heap s'.heap ∧
+        J (vs ++ [w]) s') :
+    ∃ vs s', table ms (k + 5) (blockName "Enumerator#with_index") [.ref "Enumerator" b, .int o] { c with blk := some Y } st =
+        (.ok (.ref "Array" s'.heap.length), { s' with heap := s'.heap ++ [.arr vs] }) ∧
+        vs.length = ys.length ∧ s'.env = st.env ∧ HeapUpd W h s'.heap ∧ J vs s' :=
+  enumr_with_index_mapsW hms1 hfit (arr_map_packMapsW (k := k + 2) hms hWb hWr hfb hrecvb hmethb hr hfuel) Y st J hst hJe hJh
+    hJ0 (seqR_stepW (f := fun i => .int (o + i)) hY)
+
+/-- **`xs.map.each_with_index { |x, i| ... }`（ブロックの値が状態で決まる形）**: `arr_map_each_with_index` の一般化。 -/
+theorem arr_map_each_with_indexW {ms : Methods} {k b r : Nat} {fsb : List (String × Value)} {ys : List Value} {c : Ctx}
+    {W : Nat → Prop} {h : Heap}
+    (hms : EnumrFree ms) (hms1 : NoDef ms "Enumerator#each_with_index&") (hWb : ¬ W b) (hWr : ¬ W r)
+    (hfb : fieldsGet h b = some fsb) (hrecvb : Env.lookup fsb enumrRecv = .ref "Array" r)
+    (hmethb : Env.lookup fsb enumrMeth = .sym "map") (hr : arrGet h r = some ys) (hfuel : ys.length < c.fuel)
+    (hmode : c.mode = .cruby ∨ ys.length < 9223372036854775807)
+    (Y : Blk) (st : St) (J : List Value → St → Prop) (hst : HeapUpd W h st.heap)
+    (hJe : ∀ vs s (e : Env), J vs s → J vs { s with env := e })
+    (hJh : ∀ vs s (t : Heap), J vs s → J vs { s with heap := s.heap ++ t })
+    (hJ0 : J [] st)
+    (hY : ∀ vs s (hi : vs.length < ys.length), J vs s → HeapUpd W h s.heap →
+      ∃ w s', Y [ys[vs.length], .int vs.length] s = (.ok w, s') ∧ s'.env = s.env ∧ HeapUpd W s.heap s'.heap ∧
+        J (vs ++ [w]) s') :
+    ∃ vs s', table ms (k + 5) (blockName "Enumerator#each_with_index") [.ref "Enumerator" b] { c with blk := some Y } st =
+        (.ok (.ref "Array" s'.heap.length), { s' with heap := s'.heap ++ [.arr vs] }) ∧
+        vs.length = ys.length ∧ s'.env = st.env ∧ HeapUpd W h s'.heap ∧ J vs s' :=
+  enumr_each_with_index_mapsW hms1 hmode (arr_map_packMapsW (k := k + 2) hms hWb hWr hfb hrecvb hmethb hr hfuel) Y st J hst
+    hJe hJh hJ0 (seqR_stepW (f := fun i => .int i) hY)
+
+/-- **`xs.map.with_index { |x, i| ... }`（引数を省いた `with_index`、ブロックの値が状態で決まる形）**: `arr_map_with_indexW` の
+添字を 0 から数える形。 -/
+theorem arr_map_with_index0W {ms : Methods} {k b r : Nat} {fsb : List (String × Value)} {ys : List Value} {c : Ctx}
+    {W : Nat → Prop} {h : Heap}
+    (hms : EnumrFree ms) (hms1 : NoDef ms "Enumerator#with_index&") (hWb : ¬ W b) (hWr : ¬ W r)
+    (hfb : fieldsGet h b = some fsb) (hrecvb : Env.lookup fsb enumrRecv = .ref "Array" r)
+    (hmethb : Env.lookup fsb enumrMeth = .sym "map") (hr : arrGet h r = some ys) (hfuel : ys.length < c.fuel)
+    (hmode : c.mode = .cruby ∨ ys.length < 9223372036854775807)
+    (Y : Blk) (st : St) (J : List Value → St → Prop) (hst : HeapUpd W h st.heap)
+    (hJe : ∀ vs s (e : Env), J vs s → J vs { s with env := e })
+    (hJh : ∀ vs s (t : Heap), J vs s → J vs { s with heap := s.heap ++ t })
+    (hJ0 : J [] st)
+    (hY : ∀ vs s (hi : vs.length < ys.length), J vs s → HeapUpd W h s.heap →
+      ∃ w s', Y [ys[vs.length], .int vs.length] s = (.ok w, s') ∧ s'.env = s.env ∧ HeapUpd W s.heap s'.heap ∧
+        J (vs ++ [w]) s') :
+    ∃ vs s', table ms (k + 5) (blockName "Enumerator#with_index") [.ref "Enumerator" b] { c with blk := some Y } st =
+        (.ok (.ref "Array" s'.heap.length), { s' with heap := s'.heap ++ [.arr vs] }) ∧
+        vs.length = ys.length ∧ s'.env = st.env ∧ HeapUpd W h s'.heap ∧ J vs s' :=
+  enumr_with_index0_mapsW hms1 hmode (arr_map_packMapsW (k := k + 2) hms hWb hWr hfb hrecvb hmethb hr hfuel) Y st J hst
+    hJe hJh hJ0 (seqR_stepW (f := fun i => .int i) hY)
 
 end SpinelSem
