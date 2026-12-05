@@ -9,7 +9,8 @@ docs/decisions/2026-12-05-float-tally-group-by.md。`tally`・`group_by` は作�
 結果が変わる）を扱う。
 
 - `tallyEql xs`: 前から見て `eql?` ではじめて出た要素（`uniqByL keyNorm xs`）と、`keyNorm` でそろえて同じ要素の数の組の列
-- `arr_tally_eql_call`: 組み込みの Array の `tally` は、組 `tallyEql xs`・既定値 nil の新しい Hash を返す
+- `tally_step`（段階95、段階96 でここへ移した）: `tally` の本体のブロックの1回
+- `arr_tally_eql_call`: 組み込みの Array の `tally` は、組 `tallyEql xs`・既定値 nil の新しい Hash を返す（段階96 から `tally_step` で示す）
 - `groupEql ks xs`: キーの列 `ks`（ブロックの値）がはじめて出た位置のキーと、同じキーの要素を集めた列の組の列
 - `arr_group_by_eql_call`: 状態を変えないブロックの `group_by` は、キーごとの新しい配列（キーがはじめて出た順に、
   Hash の後ろに置く）を値にした新しい Hash を返す
@@ -167,6 +168,54 @@ theorem builtinEnumTarget_arrTally :
     builtinEnumTarget? "Array#tally" = some (enumMethod "Array" "tally" [cmpA] [enumOptU] tallyBodyE, false) := by
   with_unfolding_all rfl
 
+/-! ### `tally` の本体の1回（段階95。段階96 で `arr_tally_eql_call` もこれで示すようにここへ移した） -/
+
+/-- `tally` の本体のブロックの式（`tallyBodyE` の `each` に渡す部分。`h[x] = h.fetch(x, 0) + 1`）。 -/
+def tallyItemE : Expr :=
+  .send (.var enumR) "[]=" [.var enumX, .binop .add (.send (.var enumR) "fetch" [.var enumX, .int 0]) (.int 1)]
+
+theorem tallyBodyE_eq :
+    tallyBodyE = .ite (.var enumU) (enumFoldE (.hash [.nil]) tallyItemE) (outOfModelE "Enumerable#tally with a Hash") := rfl
+
+theorem tallyItemE_hasProcRet : tallyItemE.hasProcRet = false := rfl
+
+/-- `tally` の本体のブロックの中の状態: ヒープは `H` の後ろに数え上げの Hash（組 `tallyEql l`）を置いたもの。 -/
+def TallyInv (H : Heap) (l : List Value) (s : St) : Prop :=
+  s.heap = H ++ [.hash (tallyEql l) .nil 0] ∧ List.lookup "%r" s.env = some (.ref "Hash" H.length) ∧
+  List.lookup blockMarker s.env = none ∧
+  List.lookup "%x" s.env = none ∧ List.lookup "%y" s.env = none ∧ List.lookup "%c" s.env = none
+
+/-- `tally` の本体のブロックの1回: 要素 `x` の数を1つ増やす（`tallyEql_snoc`）。出力と `frames` は変えない。 -/
+theorem tally_step {call : Callee} {c : Ctx} {H : Heap} {l : List Value} {x : Value} {s : St} (hI : TallyInv H l s)
+    (hin : hashKeyIn (tallyEql l) x = true) (hfit : Fits c.mode ((keyCnt l (keyNorm x) : Int) + 1)) :
+    ∃ v s2, (blockM [enumX] [enumX, enumY, cmpVar] (denote call tallyItemE)).run [x] c s = (.ok v, s2) ∧
+      TallyInv H (l ++ [x]) s2 ∧ s2.out = s.out ∧ s2.frames = s.frames := by
+  obtain ⟨hsh, hr, hm, hx, hy, hc'⟩ := hI
+  have hr1 : List.lookup "%r" (s.env.set "%x" x) = some (.ref "Hash" H.length) := by
+    rw [lookup_set_ne _ _ (by decide)]; exact hr
+  have hhg : hashGet (H ++ [.hash (tallyEql l) .nil 0]) H.length = some (tallyEql l, .nil, 0) := by
+    simp [hashGet]
+  obtain ⟨e0, o0, h0, f0⟩ := s
+  simp only at hsh hr hm hx hy hc' hr1
+  subst hsh
+  simp [tallyItemE, Block.run, blockM, blockO, bindParams, rubym, enumX, enumY, enumR, cmpVar, denoteArgs_cons, denoteArgs_nil, denote,
+    var, env_lookup_eq, lookup_set_self, dispatch, dispatchO, enumFallback,
+    builtinEnumPlainNames, hashSendO, hhg, hin, hr1, tallyEql_fetch, evalBinOp_add hfit]
+  simp only [St.setHeap, heap_set_last, ← tallyEql_snoc]
+  have hm' : List.lookup "%block" e0 = none := hm
+  refine ⟨_, _, ⟨rfl, rfl⟩, ⟨rfl, ?_, ?_, ?_, ?_, ?_⟩, rfl, rfl⟩
+  all_goals simp only [restoreVars, hx, hy, hc']
+  all_goals simp only [lookup_filter_ite, lookup_set_ite]
+  all_goals simp [hr, hm', blockMarker]
+
+/-- 前から `i` 個の数え上げの Hash で、`xs[i]` を引いてよい（NaN は列の中に多くても1つ）。 -/
+theorem tally_hin {xs : List Value} (hkey : ∀ v ∈ xs, hashKeyLike v = true) (hnan : xs.countP isNaNKey ≤ 1) {i : Nat}
+    (hi : i < xs.length) : hashKeyIn (tallyEql (xs.take i)) xs[i] = true :=
+  hashKeyIn_of_prefix hkey hnan hi (fun p hp => by
+    have : p.1 ∈ (tallyEql (xs.take i)).map Prod.fst := List.mem_map_of_mem hp
+    rw [tallyEql_keys] at this
+    exact (uniqByL_sublist _ _).subset this)
+
 /-- **組み込みの Array の `tally`（`eql?` で比べる。段階94）**: 要素がどれも Hash のキーにできる種類の値（`hashKeyLike`:
 Integer・String・Symbol・nil・true・false・Float）で、NaN が多くても1つなら、`tally` は組 `tallyEql xs`（`eql?` ではじめて出た要素と、
 -0.0 と 0.0 を同じとみなして数えた数）・既定値 nil の新しい Hash をヒープの末尾に置いて返す。出力は変えない。
@@ -181,8 +230,8 @@ theorem arr_tally_eql_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx
   rw [table_succ]
   simp only [methodKey, Methods.find?] at h1 h2 h3 ⊢
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_arrTally, invokeBuiltinO, invokeDefO, Methods.find?]
-  simp [tallyBodyE, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
-    defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU]
+  simp [tallyBodyE_eq, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
+    defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU, tallyItemE_hasProcRet]
   generalize hB : Expr.seq _ _ = B
   have key : ∃ S, denote (table ms k) B c { env := [(selfKey, Value.ref "Array" b)], out := st.out, heap := st.heap, frames := st.frames } =
       (.ok (.ref "Hash" st.heap.length), S) ∧ S.out = st.out ∧ S.heap = st.heap ++ [.hash (tallyEql xs) .nil 0] := by
@@ -190,50 +239,26 @@ theorem arr_tally_eql_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx
     simp [rubym, denote, selfVal, evalSelf, liftE, Env.set, List.lookup, Env.lookup, selfKey, cmpA, enumR, enumU, denoteArgs_nil,
       denoteArgs_cons, hashLit, hashLitO, hashLitKeysOk, hashPairs, allocO]
     rw [sendBlock_array]
-    generalize hBK : (fun ws s => (blockM [enumX] [enumX, enumY, cmpVar] _).run ws c s) = BK
-    let L := st.heap.length
-    let I : Nat → St → Prop := fun i s =>
-      s.heap = st.heap ++ [.hash (tallyEql (xs.take i)) .nil 0] ∧ s.out = st.out ∧
-      s.frames = st.frames ∧ List.lookup "%r" s.env = some (.ref "Hash" L) ∧ List.lookup blockMarker s.env = none ∧
-      List.lookup "%x" s.env = none ∧ List.lookup "%y" s.env = none ∧ List.lookup "%c" s.env = none
+    generalize hBK : (fun ws s => (blockM [enumX] [enumX, enumY, cmpVar] (denote (table ms k) tallyItemE)).run ws c s) = BK
+    let I : Nat → St → Prop := fun i s => TallyInv st.heap (xs.take i) s ∧ s.out = st.out ∧ s.frames = st.frames
     have hstep : ∀ i (hi : i < xs.length) s, I i s → ∃ v s', BK [xs[i]] s = (.ok v, s') ∧ I (i + 1) s' := by
-      intro i hi s ⟨hsh, hso, hsf, hr, hm, hx, hy, hc'⟩
+      intro i hi s ⟨hI, ho, hf⟩
       subst hBK
-      have hin : hashKeyIn (tallyEql (xs.take i)) xs[i] = true :=
-        hashKeyIn_of_prefix hkey hnan hi (fun p hp => by
-          have : p.1 ∈ (tallyEql (xs.take i)).map Prod.fst := List.mem_map_of_mem hp
-          rw [tallyEql_keys] at this
-          exact (uniqByL_sublist _ _).subset this)
-      have hr1 : List.lookup "%r" (s.env.set "%x" xs[i]) = some (.ref "Hash" L) := by
-        rw [lookup_set_ne _ _ (by decide)]; exact hr
-      have hhg : hashGet s.heap L = some (tallyEql (xs.take i), .nil, 0) := by
-        rw [hsh]; simp [hashGet, L]
       have hcnt : keyCnt (xs.take i) (keyNorm xs[i]) ≤ i := by
         have := keyCnt_le (xs.take i) (keyNorm xs[i]); simp at this; omega
-      have hf1 : Fits c.mode ((keyCnt (xs.take i) (keyNorm xs[i]) : Int) + 1) := by
-        exact_mod_cast hfit _ (by omega)
-      have hsnoc : tallyEql (xs.take (i + 1)) =
-          hashInsert (tallyEql (xs.take i)) xs[i] (.int ((keyCnt (xs.take i) (keyNorm xs[i]) : Int) + 1)) := by
-        rw [take_succ_snoc hi, tallyEql_snoc]
-      simp [Block.run, blockM, blockO, bindParams, rubym, enumX, enumY, cmpVar, denoteArgs_cons, denoteArgs_nil, denote,
-        var, env_lookup_eq, lookup_set_self, dispatch, dispatchO, enumFallback,
-        builtinEnumPlainNames, hashSendO, hhg, hin, hr1, tallyEql_fetch, evalBinOp_add hf1]
-      simp only [St.setHeap, hsh, L, heap_set_last, ← hsnoc]
-      have hm' : List.lookup "%block" s.env = none := hm
-      refine ⟨_, _, ⟨rfl, rfl⟩, rfl, hso, hsf, ?_, ?_, ?_, ?_, ?_⟩
-      all_goals simp only [restoreVars, hx, hy, hc']
-      all_goals simp only [lookup_filter_ite, lookup_set_ite]
-      all_goals simp [hr, hm', blockMarker]
-    let E0 : Env := [("%r", Value.ref "Hash" L), ("%a", Value.nil), ("%u", Value.bool true), ("self", Value.ref "Array" b)]
+      obtain ⟨v, s2, h, hI2, ho2, hf2⟩ := tally_step (call := table ms k) (c := c) hI (tally_hin hkey hnan hi)
+        (by exact_mod_cast hfit _ (by omega))
+      refine ⟨v, s2, h, ?_, ho2.trans ho, hf2.trans hf⟩
+      rwa [take_succ_snoc hi]
+    let E0 : Env := [("%r", Value.ref "Hash" st.heap.length), ("%a", Value.nil), ("%u", Value.bool true), ("self", Value.ref "Array" b)]
     have h0 : I 0 { env := E0, out := st.out, heap := st.heap ++ [.hash [] .nil 0], frames := st.frames } :=
-      ⟨by simp [tallyEql, uniqByL, uniqByAcc], rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-    obtain ⟨s', h, hsh, hso, hsf, hr, -⟩ :=
-      each_arr_inv_of_stops (mode := c.mode) I (fun i s hI => by rw [hI.1]; exact arrGet_append_left ha) hstep hfuel h0
-    simp only [E0, L] at h
+      ⟨⟨by simp [tallyEql, uniqByL, uniqByAcc], rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl⟩
+    obtain ⟨s', h, ⟨hsh, hr, -⟩, ho, -⟩ :=
+      each_arr_inv_of_stops (mode := c.mode) I (fun i s hI => by rw [hI.1.1]; exact arrGet_append_left ha) hstep hfuel h0
+    simp only [E0] at h
     rw [h]
-    refine ⟨s', ?_, hso, ?_⟩
-    · simp [bindO, hr, L]
-    · rw [hsh, List.take_of_length_le (Nat.le_refl _)]
+    refine ⟨s', by simp [bindO, hr], ho, ?_⟩
+    rw [hsh, List.take_of_length_le (Nat.le_refl _)]
   obtain ⟨S, h1, h2, h3⟩ := key
   rw [h1]; cases S; simp_all
 

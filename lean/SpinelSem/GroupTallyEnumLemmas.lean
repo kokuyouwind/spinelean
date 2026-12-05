@@ -13,8 +13,9 @@ docs/decisions/2026-12-05-group-tally-enum.md。`group_by`・`tally` は Enumera
   状態を変えるブロックはヒープの末尾にオブジェクトを足してよいので、値の配列の番地は決まった形（段階94 の `groupHeap`）に
   ならない。番地はどれも `L` より後ろで互いに違う
 - `group_blk_step`: `group_by` の本体のブロックの1回（利用者のブロックはヒープを書き換えてよい）
+- `arr_group_by_blk_mut_inv`（段階96）: 受け手の配列も書き換えうるブロックの Array の `group_by`。`arr_group_by_blk_inv` はその系
 - `arr_group_by_blk_inv`・`range_group_by_blk_inv`・`enum_group_by_blk_inv`: 状態を変えるブロックの `group_by` の一般の仕様
-- `tally_step`: `tally` の本体のブロックの1回。`arr_tally_eql_call`（段階94）もこれで示し直せる形
+- `tally_step`（`TallyGroupLemmas`）: `tally` の本体のブロックの1回。段階96 から `arr_tally_eql_call`（段階94）もこれで示す
 - `range_tally_call`・`enum_tally_call`: Range・`include Enumerable` のクラスの `tally`
 -/
 
@@ -105,21 +106,23 @@ theorem groupEntriesP_snoc {ps : List Nat} {K : List Value} (hl : ps.length = K.
     subst hjK
     simp [List.getD_eq_getElem?_getD, hl]
 
-/-- `group_by` の本体のブロックの1回: 利用者のブロックを呼んでキー `key` を得て、そのキーの値の配列があれば `x` を足し、
-なければ `[x]` の新しい配列を作って Hash に足す。利用者のブロックは `W` の番地を書き換え、ヒープの末尾に足してよい（`W` は
-`H0` の中だけ）。本体が書き換えるのは `L` 以降の番地だけで、`P` はそれとローカル変数の書き換え・末尾に足すことで変わらないもの。 -/
-theorem group_blk_step {call : Callee} {c : Ctx} {ub : Blk} (hc : c.blk = some ub) {W : Nat → Prop} {H0 : Heap} {L : Nat}
+/-- `group_by` の本体のブロックの1回（段階96 で強めた形）: 利用者のブロックを呼んでキー `key` を得て、そのキーの値の配列が
+あれば `x` を足し、なければ `[x]` の新しい配列（番地はブロックの後のヒープの長さ）を作って Hash に足す。利用者のブロックは `W` の
+番地を書き換え、ヒープの末尾に足してよい（`W` は `H0` の中だけ）。本体が書き換えるのは Hash の番地 `L` と値の配列の番地 `ps`
+だけで、`P` はそれとローカル変数の書き換え・末尾に足すことで変わらないもの。値の配列の番地は元のままか、新しい番地を1つ足したもの。
+`group_by` の値の配列と別の番地（Hash の組の配列）を `P` で追うのに使う。段階95 の形は `group_blk_step`。 -/
+theorem group_blk_step_at {call : Callee} {c : Ctx} {ub : Blk} (hc : c.blk = some ub) {W : Nat → Prop} {H0 : Heap} {L : Nat}
     (hL : H0.length ≤ L) (hW : ∀ j, W j → j < H0.length) (P : St → Prop)
     (hPe : ∀ s (e : Env), P s → P { s with env := e })
     (hPa : ∀ s (t : Heap), P s → P { s with heap := s.heap ++ t })
-    (hPs : ∀ s j o, P s → L ≤ j → P { s with heap := s.heap.set j o })
-    {ps : List Nat} {l kl : List Value} (hll : l.length = kl.length) {x key : Value} {s s1 : St}
+    {ps : List Nat} (hPs : ∀ s j o, P s → (j = L ∨ j ∈ ps) → P { s with heap := s.heap.set j o }) {l kl : List Value} (hll : l.length = kl.length) {x key : Value} {s s1 : St}
     (hI : GroupInv L ps l kl s) (hu0 : HeapUpd W H0 s.heap)
     (hin : hashKeyIn (groupEntriesP ps (uniqByL keyNorm kl)) key = true)
     (hrun : ub [x] { s with env := s.env.set "%x" x } = (.ok key, s1)) (henv : s1.env = s.env.set "%x" x)
     (hu : HeapUpd W s.heap s1.heap) (hP : P s1) :
     ∃ v s2 ps', (blockM [enumX] [enumX, enumY, cmpVar] (denote call groupItemE)).run [x] c s = (.ok v, s2) ∧
-      GroupInv L ps' (l ++ [x]) (kl ++ [key]) s2 ∧ HeapUpd W H0 s2.heap ∧ P s2 := by
+      GroupInv L ps' (l ++ [x]) (kl ++ [key]) s2 ∧ HeapUpd W H0 s2.heap ∧ P s2 ∧
+      (ps' = ps ∨ ps' = ps ++ [s1.heap.length]) := by
   obtain ⟨⟨hL0, hlen, hnd, hgt, harr⟩, hr, hm, hx, hy, hc'⟩ := hI
   have hm1 : List.lookup blockMarker (s.env.set "%x" x) = some (.bool true) := by
     rw [lookup_set_ne _ _ (by decide)]; exact hm
@@ -163,7 +166,7 @@ theorem group_blk_step {call : Callee} {c : Ctx} {ub : Blk} (hc : c.blk = some u
     have hisa : "Array" ∈ classAncestors (Value.ref "Array" ps[j]).className := by simp [Value.className, classAncestors]
     simp [bindO, dispatch, dispatchO, enumFallback, builtinEnumPlainNames, hashSendO, hhg, hinK, hr2, hv', isAVH, isAV,
       reservedClassNames, arraySendO, harrj, St.setHeap, handleO, excO, hisa, lookup_set_ite]
-    refine ⟨_, _, ⟨rfl, rfl⟩, ⟨ps, ⟨?_, ?_, hnd, hgt, ?_⟩, ?_, ?_, ?_, ?_, ?_⟩, ?_, ?_⟩
+    refine ⟨_, _, ⟨rfl, rfl⟩, ps, ⟨⟨?_, ?_, hnd, hgt, ?_⟩, ?_, ?_, ?_, ?_, ?_⟩, ?_, ?_, ?_⟩
     · rw [List.getElem?_set_ne (by have := hgt _ (List.getElem_mem hjp); omega)]
       simpa [uniqByL_snoc, hkm, K] using hL0'
     · simpa [uniqByL_snoc, hkm, K] using hlen
@@ -186,7 +189,8 @@ theorem group_blk_step {call : Callee} {c : Ctx} {ub : Blk} (hc : c.blk = some u
         rw [List.getElem?_set_ne (Ne.symm hne), harr' m hm2, getD_of_lt hmK, show (if keyNorm key = keyNorm K[m] then [x] else []) = [] from by simp [hkne], List.append_nil]
     all_goals try (simp only [restoreVars, hx, hy, hc']; simp only [lookup_filter_ite, lookup_set_ite]; simp [hr, hm', blockMarker])
     · exact HeapUpd.set_ge _ (by have := hgt _ (List.getElem_mem hjp); omega) huu
-    · exact hPe _ _ (hPs _ _ _ hP (by have := hgt _ (List.getElem_mem hjp); omega))
+    · exact hPe _ _ (hPs _ _ _ hP (.inr (List.getElem_mem hjp)))
+    · exact .inl rfl
   · -- はじめて出たキー: `[x]` の新しい配列を作って Hash に足す
     have hv' : hashLookup (groupEntriesP ps K) key = none := hv
     have hkm : keyNorm key ∉ K.map keyNorm := hn
@@ -202,7 +206,7 @@ theorem group_blk_step {call : Callee} {c : Ctx} {ub : Blk} (hc : c.blk = some u
     simp [bindO, dispatch, dispatchO, enumFallback, builtinEnumPlainNames, hashSendO, hhg, hinK, hr2, hv', hnil, arrLit,
       allocO, hhg2, hins, St.setHeap, handleO, excO, lookup_set_ite]
     have hK' : uniqByL keyNorm (kl ++ [key]) = K ++ [key] := by simp [uniqByL_snoc, hkm, K]
-    refine ⟨_, _, ⟨rfl, rfl⟩, ⟨ps ++ [h'.length], ⟨?_, ?_, ?_, ?_, ?_⟩, ?_, ?_, ?_, ?_, ?_⟩, ?_, ?_⟩
+    refine ⟨_, _, ⟨rfl, rfl⟩, ps ++ [h'.length], ⟨⟨?_, ?_, ?_, ?_, ?_⟩, ?_, ?_, ?_, ?_, ?_⟩, ?_, ?_, ?_⟩
     · rw [hK']; simp [List.getElem?_set_self (show L < (h' ++ [HeapObj.arr [x]]).length by simp; omega)]
     · rw [hK']; simpa [K] using hlen
     · rw [List.nodup_append]
@@ -234,7 +238,29 @@ theorem group_blk_step {call : Callee} {c : Ctx} {ub : Blk} (hc : c.blk = some u
         rw [List.getElem?_set_ne (show L ≠ h'.length by omega)]; simp
     all_goals try (simp only [restoreVars, hx, hy, hc']; simp only [lookup_filter_ite, lookup_set_ite]; simp [hr, hm', blockMarker])
     · exact HeapUpd.set_ge _ hL (huu.trans (HeapUpd.append _ _ _))
-    · exact hPe _ _ (hPs _ _ _ (hPa _ _ hP) (Nat.le_refl _))
+    · exact hPe _ _ (hPs _ _ _ (hPa _ _ hP) (.inl rfl))
+    · exact .inr rfl
+
+/-- `group_by` の本体のブロックの1回: 利用者のブロックを呼んでキー `key` を得て、そのキーの値の配列があれば `x` を足し、
+なければ `[x]` の新しい配列を作って Hash に足す。利用者のブロックは `W` の番地を書き換え、ヒープの末尾に足してよい（`W` は
+`H0` の中だけ）。本体が書き換えるのは `L` 以降の番地だけで、`P` はそれとローカル変数の書き換え・末尾に足すことで変わらないもの。
+段階96 から `group_blk_step_at` の系（主張は段階95 のまま）。 -/
+theorem group_blk_step {call : Callee} {c : Ctx} {ub : Blk} (hc : c.blk = some ub) {W : Nat → Prop} {H0 : Heap} {L : Nat}
+    (hL : H0.length ≤ L) (hW : ∀ j, W j → j < H0.length) (P : St → Prop)
+    (hPe : ∀ s (e : Env), P s → P { s with env := e })
+    (hPa : ∀ s (t : Heap), P s → P { s with heap := s.heap ++ t })
+    (hPs : ∀ s j o, P s → L ≤ j → P { s with heap := s.heap.set j o })
+    {ps : List Nat} {l kl : List Value} (hll : l.length = kl.length) {x key : Value} {s s1 : St}
+    (hI : GroupInv L ps l kl s) (hu0 : HeapUpd W H0 s.heap)
+    (hin : hashKeyIn (groupEntriesP ps (uniqByL keyNorm kl)) key = true)
+    (hrun : ub [x] { s with env := s.env.set "%x" x } = (.ok key, s1)) (henv : s1.env = s.env.set "%x" x)
+    (hu : HeapUpd W s.heap s1.heap) (hP : P s1) :
+    ∃ v s2 ps', (blockM [enumX] [enumX, enumY, cmpVar] (denote call groupItemE)).run [x] c s = (.ok v, s2) ∧
+      GroupInv L ps' (l ++ [x]) (kl ++ [key]) s2 ∧ HeapUpd W H0 s2.heap ∧ P s2 := by
+  obtain ⟨v, s2, ps', h, hI2, hu2, hP2, -⟩ := group_blk_step_at (call := call) hc hL hW P hPe hPa
+    (fun s j o hP hj => hPs s j o hP (hj.elim (fun h => Nat.le_of_eq h.symm) (fun hj => Nat.le_of_lt (hI.1.2.2.2.1 j hj))))
+    hll hI hu0 hin hrun henv hu hP
+  exact ⟨v, s2, ps', h, hI2, hu2, hP2⟩
 
 /-- `group_by` の繰り返しの `i` 回目の前の状態: 本体の状態（値の配列の番地 `ps` がある）、ヒープは `W` の番地だけを書き換えて
 末尾を伸ばしたもの、利用者の不変条件 `J i`。 -/
@@ -273,22 +299,26 @@ theorem group_iter_step {call : Callee} {c : Ctx} {ub : Blk} (hc : c.blk = some 
 
 /-! ## 組み込みの Array・Range の `group_by`（状態を変えるブロック） -/
 
-/-- **組み込みの Array の `group_by`（状態を変えるブロック、段階95）**: ブロックが `i` 番目の要素を受けて Hash のキーにできる
-種類の値 `ks[i]`（`hashKeyLike`。NaN は列の中に多くても1つ）を返し、不変条件 `J i` を `J (i + 1)` に進めるなら、`group_by` は
-新しい Hash（番地 `st.heap.length`）を返し、その組と値の配列は `GroupAt`（キーは `uniqByL keyNorm ks`、`j` 番目のキーの値は
-`eql?` でそのキーと同じキーの要素を元の順に並べた配列）。`J xs.length` が成り立つ。ブロックは呼び出し元の変数（`frames`）・出力・
-ヒープの `W` の番地を書き換え、ヒープの末尾に足してよい。`W` には元の配列の番地 `b` を入れない。`J` は、ローカル変数（`env`）、
-ヒープの末尾に足すこと、`st.heap.length` 以降の番地の書き換え（`group_by` が作る Hash と値の配列）で変わらないものにする。
-状態を変えないブロックで値の配列の番地まで決めた形は `arr_group_by_eql_call`（段階94）。 -/
-theorem arr_group_by_blk_inv {ms : Methods} {k b : Nat} {xs ks : List Value} {c : Ctx} {st : St} {ub : Blk}
+/-- **組み込みの Array の `group_by`（受け手の配列も書き換えうるブロック、段階96）**: ブロックが元の配列 `b` を書き換えると、
+読む要素も回数も変わる（`each` は毎回いまの配列の `i` 番目を読み直す）。`i` 番目を渡す前（不変条件 `J i`）に配列の `i` 番目が
+`xs[i]` で、`J xs.length` のもとで配列の長さが `xs.length` 以下（そこで終わる）なら、ブロックが `i` 番目の要素を受けて Hash の
+キーにできる種類の値 `ks[i]`（`hashKeyLike`。NaN は列の中に多くても1つ）を返し `J i` を `J (i + 1)` に進めるとき、`group_by` は
+新しい Hash（番地 `st.heap.length`）を返し、その組と値の配列は `GroupAt`。`J xs.length` が成り立つ。ブロックは呼び出し元の変数
+（`frames`）・出力・ヒープの `W` の番地（元の配列 `b` を含めてよい）を書き換え、ヒープの末尾に足してよい。`J` は、ローカル変数
+（`env`）、ヒープの末尾に足すこと、`st.heap.length` 以降の番地の書き換えで変わらないものにする。
+元の配列を書き換えないなら `arr_group_by_blk_inv` になる（`uniq` の `arr_uniq_blk_mut_inv` と同じ形）。 -/
+theorem arr_group_by_blk_mut_inv {ms : Methods} {k b : Nat} {xs ks : List Value} {c : Ctx} {st : St} {ub : Blk}
     {W : Nat → Prop} {J : Nat → St → Prop}
-    (hms : NoDef ms "Array#group_by&") (hc : c.blk = some ub) (ha : arrGet st.heap b = some xs) (hfuel : xs.length < c.fuel)
+    (hms : NoDef ms "Array#group_by&") (hc : c.blk = some ub) (hfuel : xs.length < c.fuel)
     (hlen : ks.length = xs.length) (hkey : ∀ v ∈ ks, hashKeyLike v = true) (hnan : ks.countP isNaNKey ≤ 1)
-    (hW : ∀ j, W j → j < st.heap.length ∧ j ≠ b)
+    (hW : ∀ j, W j → j < st.heap.length)
     (hJe : ∀ i s (e : Env), J i s → J i { s with env := e })
     (hJa : ∀ i s (t : Heap), J i s → J i { s with heap := s.heap ++ t })
     (hJs : ∀ i s j o, J i s → st.heap.length ≤ j → J i { s with heap := s.heap.set j o })
     (hJ0 : J 0 st)
+    (hcur : ∀ i (hi : i < xs.length) s, J i s → HeapUpd W st.heap s.heap →
+      ∃ zs, arrGet s.heap b = some zs ∧ zs[i]? = some xs[i])
+    (hend : ∀ s, J xs.length s → HeapUpd W st.heap s.heap → ∃ zs, arrGet s.heap b = some zs ∧ zs.length ≤ xs.length)
     (hblk : ∀ i (hi : i < xs.length) s, J i s → HeapUpd W st.heap s.heap →
       ∃ s', ub [xs[i]] s = (.ok (ks[i]'(by omega)), s') ∧ s'.env = s.env ∧ HeapUpd W s.heap s'.heap ∧ J (i + 1) s') :
     ∃ s' ps, table ms (k + 1) (blockName (methodKey "Array" "group_by")) [.ref "Array" b] c st =
@@ -306,69 +336,47 @@ theorem arr_group_by_blk_inv {ms : Methods} {k b : Nat} {xs ks : List Value} {c 
   generalize hBK : (fun ws s => (blockM [enumX] [enumX, enumY, cmpVar] (denote (table ms k) groupItemE)).run ws c s) = BK
   let L := st.heap.length
   let I : Nat → St → Prop := GroupIter L W st.heap J xs ks
-  have hbW : ¬ W b := fun hb => (hW b hb).2 rfl
   let E0 : Env := [("%r", Value.ref "Hash" L), ("%block", Value.bool true), ("self", Value.ref "Array" b)]
   have h0 : I 0 { env := E0, out := st.out, heap := st.heap ++ [.hash [] .nil 0], frames := st.frames } :=
     ⟨⟨[], groupAt_nil (by simp [L]), rfl, rfl, rfl, rfl, rfl⟩, HeapUpd.append _ _ _, hJe _ _ _ (hJa _ _ _ hJ0)⟩
-  obtain ⟨s', h, ⟨ps, hG, hr, -⟩, hu, hJ⟩ :=
-    each_arr_inv_of_stops (mode := c.mode) (blk := BK) I (fun i s hI => hI.2.1.arrGet hbW ha)
+  have hE := each_arr_mut (mode := c.mode) (N := xs.length) (blk := BK) I (fun _ _ => False)
       (fun i hi s hI => by
+        obtain ⟨zs, hz, hx⟩ := hcur i hi s hI.2.2 hI.2.1
         rw [← hBK]
-        exact group_iter_step (call := table ms k) hc (fun j hj => (hW j hj).1) hJe hJa hJs hlen hkey hnan hblk hi hI)
-      hfuel h0
+        exact ⟨zs, xs[i], hz, hx, .inl (group_iter_step (call := table ms k) hc hW hJe hJa hJs hlen hkey hnan hblk hi hI)⟩)
+      (fun s hI => hend s hI.2.2 hI.2.1) hfuel h0
+  obtain ⟨s', h, ⟨ps, hG, hr, -⟩, hu, hJ⟩ := hE.resolve_right (fun ⟨_, _, _, hf⟩ => hf)
   simp only [E0, L] at h
   rw [h]
   refine ⟨{ env := st.env, out := s'.out, heap := s'.heap, frames := s'.frames }, by simp [bindO, hr, L], rfl, hu, ⟨ps, ?_⟩,
     hJe _ _ _ hJ⟩
   simpa [List.take_of_length_le (Nat.le_refl _), List.take_of_length_le (show ks.length ≤ xs.length by omega)] using hG
 
-/-! ## `tally` の本体の1回 -/
-
-/-- `tally` の本体のブロックの式（`tallyBodyE` の `each` に渡す部分。`h[x] = h.fetch(x, 0) + 1`）。 -/
-def tallyItemE : Expr :=
-  .send (.var enumR) "[]=" [.var enumX, .binop .add (.send (.var enumR) "fetch" [.var enumX, .int 0]) (.int 1)]
-
-theorem tallyBodyE_eq :
-    tallyBodyE = .ite (.var enumU) (enumFoldE (.hash [.nil]) tallyItemE) (outOfModelE "Enumerable#tally with a Hash") := rfl
-
-theorem tallyItemE_hasProcRet : tallyItemE.hasProcRet = false := rfl
-
-/-- `tally` の本体のブロックの中の状態: ヒープは `H` の後ろに数え上げの Hash（組 `tallyEql l`）を置いたもの。 -/
-def TallyInv (H : Heap) (l : List Value) (s : St) : Prop :=
-  s.heap = H ++ [.hash (tallyEql l) .nil 0] ∧ List.lookup "%r" s.env = some (.ref "Hash" H.length) ∧
-  List.lookup blockMarker s.env = none ∧
-  List.lookup "%x" s.env = none ∧ List.lookup "%y" s.env = none ∧ List.lookup "%c" s.env = none
-
-/-- `tally` の本体のブロックの1回: 要素 `x` の数を1つ増やす（`tallyEql_snoc`）。出力と `frames` は変えない。 -/
-theorem tally_step {call : Callee} {c : Ctx} {H : Heap} {l : List Value} {x : Value} {s : St} (hI : TallyInv H l s)
-    (hin : hashKeyIn (tallyEql l) x = true) (hfit : Fits c.mode ((keyCnt l (keyNorm x) : Int) + 1)) :
-    ∃ v s2, (blockM [enumX] [enumX, enumY, cmpVar] (denote call tallyItemE)).run [x] c s = (.ok v, s2) ∧
-      TallyInv H (l ++ [x]) s2 ∧ s2.out = s.out ∧ s2.frames = s.frames := by
-  obtain ⟨hsh, hr, hm, hx, hy, hc'⟩ := hI
-  have hr1 : List.lookup "%r" (s.env.set "%x" x) = some (.ref "Hash" H.length) := by
-    rw [lookup_set_ne _ _ (by decide)]; exact hr
-  have hhg : hashGet (H ++ [.hash (tallyEql l) .nil 0]) H.length = some (tallyEql l, .nil, 0) := by
-    simp [hashGet]
-  obtain ⟨e0, o0, h0, f0⟩ := s
-  simp only at hsh hr hm hx hy hc' hr1
-  subst hsh
-  simp [tallyItemE, Block.run, blockM, blockO, bindParams, rubym, enumX, enumY, enumR, cmpVar, denoteArgs_cons, denoteArgs_nil, denote,
-    var, env_lookup_eq, lookup_set_self, dispatch, dispatchO, enumFallback,
-    builtinEnumPlainNames, hashSendO, hhg, hin, hr1, tallyEql_fetch, evalBinOp_add hfit]
-  simp only [St.setHeap, heap_set_last, ← tallyEql_snoc]
-  have hm' : List.lookup "%block" e0 = none := hm
-  refine ⟨_, _, ⟨rfl, rfl⟩, ⟨rfl, ?_, ?_, ?_, ?_, ?_⟩, rfl, rfl⟩
-  all_goals simp only [restoreVars, hx, hy, hc']
-  all_goals simp only [lookup_filter_ite, lookup_set_ite]
-  all_goals simp [hr, hm', blockMarker]
-
-/-- 前から `i` 個の数え上げの Hash で、`xs[i]` を引いてよい（NaN は列の中に多くても1つ）。 -/
-theorem tally_hin {xs : List Value} (hkey : ∀ v ∈ xs, hashKeyLike v = true) (hnan : xs.countP isNaNKey ≤ 1) {i : Nat}
-    (hi : i < xs.length) : hashKeyIn (tallyEql (xs.take i)) xs[i] = true :=
-  hashKeyIn_of_prefix hkey hnan hi (fun p hp => by
-    have : p.1 ∈ (tallyEql (xs.take i)).map Prod.fst := List.mem_map_of_mem hp
-    rw [tallyEql_keys] at this
-    exact (uniqByL_sublist _ _).subset this)
+/-- **組み込みの Array の `group_by`（状態を変えるブロック、段階95）**: ブロックが `i` 番目の要素を受けて Hash のキーにできる
+種類の値 `ks[i]`（`hashKeyLike`。NaN は列の中に多くても1つ）を返し、不変条件 `J i` を `J (i + 1)` に進めるなら、`group_by` は
+新しい Hash（番地 `st.heap.length`）を返し、その組と値の配列は `GroupAt`（キーは `uniqByL keyNorm ks`、`j` 番目のキーの値は
+`eql?` でそのキーと同じキーの要素を元の順に並べた配列）。`J xs.length` が成り立つ。ブロックは呼び出し元の変数（`frames`）・出力・
+ヒープの `W` の番地を書き換え、ヒープの末尾に足してよい。`W` には元の配列の番地 `b` を入れない。`J` は、ローカル変数（`env`）、
+ヒープの末尾に足すこと、`st.heap.length` 以降の番地の書き換え（`group_by` が作る Hash と値の配列）で変わらないものにする。
+状態を変えないブロックで値の配列の番地まで決めた形は `arr_group_by_eql_call`（段階94）。段階96 から
+`arr_group_by_blk_mut_inv` の系（主張は段階95 のまま）。 -/
+theorem arr_group_by_blk_inv {ms : Methods} {k b : Nat} {xs ks : List Value} {c : Ctx} {st : St} {ub : Blk}
+    {W : Nat → Prop} {J : Nat → St → Prop}
+    (hms : NoDef ms "Array#group_by&") (hc : c.blk = some ub) (ha : arrGet st.heap b = some xs) (hfuel : xs.length < c.fuel)
+    (hlen : ks.length = xs.length) (hkey : ∀ v ∈ ks, hashKeyLike v = true) (hnan : ks.countP isNaNKey ≤ 1)
+    (hW : ∀ j, W j → j < st.heap.length ∧ j ≠ b)
+    (hJe : ∀ i s (e : Env), J i s → J i { s with env := e })
+    (hJa : ∀ i s (t : Heap), J i s → J i { s with heap := s.heap ++ t })
+    (hJs : ∀ i s j o, J i s → st.heap.length ≤ j → J i { s with heap := s.heap.set j o })
+    (hJ0 : J 0 st)
+    (hblk : ∀ i (hi : i < xs.length) s, J i s → HeapUpd W st.heap s.heap →
+      ∃ s', ub [xs[i]] s = (.ok (ks[i]'(by omega)), s') ∧ s'.env = s.env ∧ HeapUpd W s.heap s'.heap ∧ J (i + 1) s') :
+    ∃ s' ps, table ms (k + 1) (blockName (methodKey "Array" "group_by")) [.ref "Array" b] c st =
+      (.ok (.ref "Hash" st.heap.length), s') ∧ s'.env = st.env ∧ HeapUpd W st.heap s'.heap ∧
+      GroupAt st.heap.length ps xs ks s'.heap ∧ J xs.length s' :=
+  arr_group_by_blk_mut_inv hms hc hfuel hlen hkey hnan (fun j hj => (hW j hj).1) hJe hJa hJs hJ0
+    (fun _ hi _ _ hu => ⟨xs, hu.arrGet (fun hb => (hW b hb).2 rfl) ha, List.getElem?_eq_getElem hi⟩)
+    (fun _ _ hu => ⟨xs, hu.arrGet (fun hb => (hW b hb).2 rfl) ha, Nat.le_refl _⟩) hblk
 
 /-- `keyNorm` でそろえてどれも違う列の `tally` は、どの要素も数 1。 -/
 theorem tallyEql_of_nodup {xs : List Value} (h : (xs.map keyNorm).Nodup) : tallyEql xs = xs.map (fun v => (v, .int 1)) := by
