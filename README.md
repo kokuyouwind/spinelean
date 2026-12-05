@@ -4,7 +4,7 @@ English | [日本語](README.ja.md)
 
 An unofficial formal verification tool for writing Lean 4 proofs about plain Ruby programs in the static subset supported by [Spinel](https://github.com/matz/spinel).
 
-> **Note:** spinelean is an independent, unofficial project and is not affiliated with the Spinel project. The name comes from **Spinel** + **Lean**, pronounced `/spɪnəˈliːn/` ("spi-ne-LEAN", ending with the same long vowel as "Lean").
+> **Note:** spinelean is an independent, unofficial project and is not affiliated with the Spinel project. The name comes from **Spinel** + **Lean** (pronounced `/spɪnəˈliːn/`).
 
 - **Plain Ruby, no annotations:** Write ordinary Ruby that runs unchanged on both CRuby and Spinel—no special syntax or proof comments required.
 - **Readable Lean output:** `bin/spinelean add` translates a Ruby file into a Lean AST and readable monadic Lean code (`RubyM`), and automatically proves a theorem about the program's output.
