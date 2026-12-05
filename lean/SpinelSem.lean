@@ -87,3 +87,4 @@ import SpinelSem.EndlessAseqLemmas
 import SpinelSem.EndlessTakeLemmas
 import SpinelSem.UniqEnumLemmas
 import SpinelSem.TallyGroupLemmas
+import SpinelSem.GroupTallyEnumLemmas
