@@ -108,3 +108,5 @@ tests/programs/float_range_spec.rb FloatRangeSpec
 tests/programs/float_range_more_spec.rb FloatRangeMoreSpec
 tests/programs/endless_range_spec.rb EndlessRangeSpec
 tests/programs/range_last_spec.rb RangeLastSpec
+tests/programs/array_first_last.rb ArrayFirstLast
+tests/programs/group_raise.rb GroupRaise
