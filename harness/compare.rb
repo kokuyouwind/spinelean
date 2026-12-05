@@ -16,6 +16,7 @@
 #
 # 注釈どおりにならなかったもの（期待した差分が消えた）は STALE で失敗にする。
 
+require "etc"
 require_relative "runners"
 
 BUILD = File.join(ROOT, "build", "harness")
@@ -33,17 +34,10 @@ files = ARGV.empty? ? Dir[File.join(ROOT, "tests", "programs", "*.rb")].sort : A
 counts = Hash.new(0)
 failed = false
 
-files.each do |src|
+# 1つのプログラムの比較。出力は文字列で返し、順番を保って後でまとめて出す（並列に流すため）。
+# 返す値は { out:, tags:, bad: }（tags は [組, 判定] の列）
+def check_one(src, json)
   name = File.basename(src)
-  begin
-    json = JSON.generate(SpinelAst.program(File.read(src), src))
-  rescue SpinelAst::Unsupported => e
-    puts format("%-11s %s  (%s)", "UNSUPPORTED", name, e.message)
-    counts["UNSUPPORTED"] += 1
-    failed = true
-    next
-  end
-
   c = run_cruby(src, timeout: RUN_TIMEOUT)
   s = run_spinel(src, BUILD, timeout: RUN_TIMEOUT)
   lc = run_lean(json, "cruby", timeout: LEAN_TIMEOUT)
@@ -73,21 +67,49 @@ files.each do |src|
              end]
 
   bad = checks.any? { |_, t| %w[MISMATCH STALE].include?(t) }
-  tag = bad ? "FAIL" : "PASS"
-  failed ||= bad
-  counts[tag] += 1
-  checks.each { |pair, t| counts["#{pair} #{t}"] += 1 }
-
   notes = [known && "known-diff: #{known}", out_of_model && "lean-out-of-model: spinel", bug && "spinel-bug: #{bug}",
            refuses && "spinel-refuses: #{refuses}"].select(&:itself)
-  puts format("%-11s %-28s %s%s", tag, name, checks.map { |p, t| "#{p}:#{t}" }.join(" "),
-              notes.empty? ? "" : "  (#{notes.join(', ')})")
-  next unless bad
+  out = +format("%-11s %-28s %s%s\n", bad ? "FAIL" : "PASS", name, checks.map { |p, t| "#{p}:#{t}" }.join(" "),
+                notes.empty? ? "" : "  (#{notes.join(', ')})")
+  if bad
+    out << "    cruby        : #{c.show}\n    spinel       : #{s.show}\n" \
+           "    lean(cruby)  : #{lc.show}\n    lean(spinel) : #{ls.show}\n"
+  end
+  { out:, tags: checks, bad: }
+end
 
-  puts "    cruby        : #{c.show}"
-  puts "    spinel       : #{s.show}"
-  puts "    lean(cruby)  : #{lc.show}"
-  puts "    lean(spinel) : #{ls.show}"
+# 先に Prism で読む（読めないものはここで報告して飛ばす）。実行は JOBS 本の並列（既定は CPU の数）で、出力は元の順に出す
+jobs = []
+files.each do |src|
+  jobs << [src, JSON.generate(SpinelAst.program(File.read(src), src))]
+rescue SpinelAst::Unsupported => e
+  jobs << [src, nil, format("%-11s %s  (%s)\n", "UNSUPPORTED", File.basename(src), e.message)]
+end
+
+results = Array.new(jobs.size)
+queue = Queue.new
+jobs.each_index { |i| queue << i }
+workers = Array.new([Integer(ENV.fetch("JOBS", Etc.nprocessors.to_s)), 1].max) do
+  Thread.new do
+    loop do
+      i = queue.pop(true) rescue break
+      src, json, unsupported = jobs[i]
+      results[i] = unsupported ? { out: unsupported, unsupported: true } : check_one(src, json)
+    end
+  end
+end
+workers.each(&:join)
+
+results.each do |r|
+  print r[:out]
+  if r[:unsupported]
+    counts["UNSUPPORTED"] += 1
+    failed = true
+    next
+  end
+  failed ||= r[:bad]
+  counts[r[:bad] ? "FAIL" : "PASS"] += 1
+  r[:tags].each { |pair, t| counts["#{pair} #{t}"] += 1 }
 end
 
 pairs = %w[cruby=lean spinel=lean cruby=spinel].map do |p|
