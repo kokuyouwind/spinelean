@@ -272,6 +272,50 @@ theorem enumr_aseq_inf_wi_each {ms : Methods} {k a b w N : Nat} {fs fsb : List (
     Y st J Q ⟨[], by simp⟩ hJe hJh hJ0
     (fun i hi x v hJ hfl hh hR => by simp only [infR] at hR; subst hR; exact hY i hi x hJ hfl hh)
 
+/-! ## ブロックなしの `each_with_index`（段階104） -/
+
+theorem builtinEnumTarget_enumrEachWithIndexNB :
+    builtinEnumTarget? "Enumerator#each_with_index" = some (enumMethod "Enumerator" "each_with_index" [] []
+      (.caseWhen (.ivar enumrMeth) [enumrValueKinds.map CasePat.sym]
+        [outOfModelE "Enumerator#each_with_index on a method that uses the block value", enumrWithIndexE (.int 0)]), false) := by
+  with_unfolding_all rfl
+
+/-- **`e.each_with_index`（ブロックなし。`e` は番地 `b` の Enumerator で、覚えたメソッド `sm` はブロックの値を使わない）は、
+ヒープの末尾に、`e` の `with_index` を添字 0 で覚えた Enumerator を作る**（`enumerator_with_index` の `RETURN_SIZED_ENUMERATOR`。
+`with_index_enumr` の `with_index(0)` と同じ形）。 -/
+theorem each_with_index_enumr {ms : Methods} {k b : Nat} {fs : List (String × Value)} {sm : String} {c : Ctx} {st : St}
+    (hms : EnumrFree ms) (hr : NoDef ms "Enumerator#each_with_index")
+    (hf : fieldsGet st.heap b = some fs) (hmeth : Env.lookup fs enumrMeth = .sym sm)
+    (hcs : patsMatch c.mode (.sym sm) (enumrValueKinds.map CasePat.sym) = .ok false) :
+    ∃ fs', dispatch (table ms (k + 2)) (.ref "Enumerator" b) "each_with_index" [] c st =
+      (.ok (.ref "Enumerator" st.heap.length), { st with heap := st.heap ++ [.fields fs'] }) ∧
+      EnumSt (st.heap ++ [.fields fs']) st.heap.length (.ref "Enumerator" b) (.sym "with_index") (.int 0) 0 none := by
+  obtain ⟨h1, h2, h3⟩ := hr
+  obtain ⟨h4, h5, h6⟩ := hms "Enumerator#initialize" (by decide)
+  rw [dispatch_ref _ _ (by decide) (by decide) (by decide)]
+  rw [table_succ]
+  simp [invokeO, methodKey, h1, h2, h3, procCallName, builtinEnumTarget_enumrEachWithIndexNB, invokeBuiltinO, invokeDefO,
+    enumMethod]
+  have hpr : (Expr.caseWhen (.ivar enumrMeth) [enumrValueKinds.map CasePat.sym]
+        [outOfModelE "Enumerator#each_with_index on a method that uses the block value", enumrWithIndexE (.int 0)]).hasProcRet = false := by
+    decide
+  simp only [hpr, withHomeO_false]
+  simp [denote, selfKey, List.lookup, rubym, ivar, ivarO, curRef, ctorKey, hf, hmeth]
+  simp only [hcs]
+  simp [pickM, denoteList, enumrWithIndexE, denote, rubym, blockGivenM, blockMarker, isAM]
+  simp [enumI, Env.set, List.lookup, List.filter, denoteArgs_nil, denoteArgs_cons, newObj, ctorName, methodKey]
+  simp [denote, rubym, selfVal, evalSelf, liftE, List.lookup, selfKey, var, Env.lookup, symLit]
+  simp only [table_succ]
+  simp [invokeO, h4, h5, h6, procCallName, builtinEnumTarget_enumrInit, invokeBuiltinO, invokeDefO, enumrInitM]
+  have hpr3 : ((Expr.assign ctorKey ((Expr.var ctorKey).send "%alloc" [])).seq
+                    ((Expr.ivarSet enumrRecv (Expr.var cmpA)).seq
+                      ((Expr.ivarSet enumrMeth (Expr.var cmpB)).seq
+                        ((Expr.ivarSet enumrArg (Expr.var enumE3)).seq (Expr.var ctorKey))))).hasProcRet = false := by decide
+  simp only [hpr3, withHomeO_false]
+  simp [denote, rubym, dispatch, dispatchO, allocName, allocO, ivarSet, ivarSetO, curRef, List.lookup, ctorKey, cmpA, cmpB,
+    enumE3, Env.set, List.filter, fieldsGet, St.setHeap, denoteArgs_nil, enumrArg, enumrMeth, enumrRecv, Env.lookup]
+  refine ⟨_, fieldsGet_append_self _ _, ?_, ?_, ?_, .inr ⟨rfl, ?_⟩, ?_, ?_⟩ <;>
+    simp [Env.lookup, List.lookup, enumrRecv, enumrMeth, enumrArg, enumrPos, enumrDone, enumrHasPeek, Value.truthy]
 
 /-! ## `first(0)`・`take(0)` -/
 
