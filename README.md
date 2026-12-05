@@ -1,7 +1,7 @@
 # spinelean
 
 Spinel で書ける Ruby コードをできるかぎり拾い、そのコードに関する証明を Lean 4 で書けるようにするツール。
-名前は Spinel と Lean に由来する。[Spinel](https://github.com/matz/spinel) 向けの非公式ツールであり、Spinel プロジェクトとは関係がない。
+名前は Spinel と Lean に由来する。読み方は「スピネリーン」（英語では /spɪnəˈliːn/、spi-ne-LEAN のように、最後を伸ばして Lean と同じ音で終える）。[Spinel](https://github.com/matz/spinel) 向けの非公式ツールであり、Spinel プロジェクトとは関係がない。
 
 - 書くのは、CRuby でも Spinel でもそのまま動く通常の Ruby コード（Ruby に注釈や新しい構文を足さない）
 - `bin/spinelean add` が Ruby ファイルを Lean 意味論の AST と読める形の Lean コード（`RubyM`）に写し、ファイル全体の出力に関する定理を自動で証明する
