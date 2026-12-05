@@ -1052,7 +1052,7 @@ def rangeIterPlainNames : List String := ["sum", "count", "size"]
 /-- Float の Range を繰り返そうとしたときの例外。CRuby の `range_each`（`size` は `range_size`）は始まりが Float なら TypeError
 「can't iterate from Float」（始まりのない Range は「can't iterate from NilClass」。段階99）。始まりが Integer の Range（`1..2.5`・
 `1..`）は Integer を渡して繰り返せる（段階98 でブロックつきの `each` と Enumerable の本体、段階99 でブロックなしの `sum`・`count`・
-`size` と `first(n)` を入れた）が、`last(n)` は意味論の対象外。 -/
+`size` と `first(n)` を入れた）。`last(n)` は段階100 の `rangeLastM`（`to_a` の `last(n)`）。 -/
 def frangeIterErr (lo : RangeEnd) (f : String) : Error :=
   match lo with
   | .float _ => .exc "TypeError" "can't iterate from Float"
@@ -1119,7 +1119,6 @@ def frangeSend (mode : IntMode) (lo hi : RangeEnd) (x : Bool) (f : String) (vs :
   -- 段階99: 始まりのない Range の `first` は RangeError、終わりのない Range の `last` は RangeError（`begin`・`end` は nil）
   | "first", [] => if lo = .nil then .error (.exc "RangeError" "cannot get the first element of beginless range") else .ok lo.toValue
   | "begin", [] => .ok lo.toValue
-  | "last", [] => if hi = .nil then .error lastEndlessErr else .ok hi.toValue
   | "end", [] => .ok hi.toValue
   | "exclude_end?", [] => .ok (.bool x)
   | "min", [] => if lo = .nil then .error (.exc "RangeError" "cannot get the minimum of beginless range") else .ok (frangeMin lo hi x)
@@ -1132,13 +1131,11 @@ def frangeSend (mode : IntMode) (lo hi : RangeEnd) (x : Bool) (f : String) (vs :
   | "size", [] => frangeSizeE mode lo hi x
   -- 段階99: 終わりのない Range の `to_a`・`entries`（`range_to_a`）。ほかの Range は Enumerable の本体（`frangeFallback`）
   | "to_a", [] | "entries", [] => .error (.exc "RangeError" "cannot convert endless range to an array")
-  | "last", [_] => if hi = .nil then .error lastEndlessErr else .error (frangeIterErr lo f)
   | _, _ =>
     if rangeIterPlainNames.contains f then .error (frangeIterErr lo f)
     else .error (.outOfModel s!"Range#{f} with {vs.length} argument(s) on a Float Range is not in the semantics")
 where
   coverNilErr : Error := .outOfModel "Range#cover?(Range) on a beginless or endless Range"
-  lastEndlessErr : Error := .exc "RangeError" "cannot get the last element of endless range"
 
 /-! ## 値の inspect（段階20。Hash の表示のために入れ、段階21 で `inspect` メソッドにも使う。docs/decisions/2026-12-01-each-with-index.md） -/
 
@@ -1388,7 +1385,6 @@ def evalSend (mode : IntMode) : Value → String → List Value → Except Error
   | .range a b x, "cover?", [v] => rangeCoverArg a b x v
   | .range a b x, "===", [v] => (rangeCover a b x v).map .bool
   | .range a _ _, "first", [] => .ok (.int a)
-  | .range _ b _, "last", [] => .ok (.int b)
   -- 段階18
   | .range a b x, "sum", [] => rangeSumE mode a b x 0
   | .range a b x, "sum", [.int s] => rangeSumE mode a b x s
@@ -2203,6 +2199,22 @@ def arrRotate (xs : List Value) (n : Int) : List Value :=
 /-- 段階80: `rotate(n)` の回す数は C の `long` に直す（`NUM2LONG`）。int64 に収まらなければ RangeError。 -/
 def rotateLongErr : Error := .exc "RangeError" "bignum too big to convert into 'long'"
 
+/-- 段階100: `Array#first(n)`・`last(n)`（CRuby 4.0.4 の array.c の `ary_take_first_or_last_n`）: `n` が負なら ArgumentError、
+長さより大きければ全体。末尾（`last`）なら長さから `n` を引いた位置から。`n` が long に収まらない（CRuby は RangeError）なら
+意味論の対象外。 -/
+def aryFirstLastN (last : Bool) (xs : List Value) (n : Int) (st : St) : Outcome Value :=
+  if n < -9223372036854775808 ∨ 9223372036854775807 < n then
+    (.error (.outOfModel "Array#first or #last with a count that is not a long"), st)
+  else if n < 0 then (.error (.exc "ArgumentError" "negative array size"), st)
+  else allocO "Array" (.arr (if last then xs.drop (xs.length - n.toNat) else xs.take n.toNat)) st
+
+/-- 配列のメソッドのうち `arraySendO` の場合分けの後に調べるもの（段階100: `first(n)`・`last(n)`）。ほかは意味論の対象外。 -/
+def arraySendMore (xs : List Value) (f : String) (vs : List Value) (st : St) : Outcome Value :=
+  match f, vs with
+  | "first", [.int n] => aryFirstLastN false xs n st
+  | "last", [.int n] => aryFirstLastN true xs n st
+  | f, vs => (.error (.outOfModel s!"Array#{f} with {vs.length} argument(s) is not in the semantics"), st)
+
 /-- 配列のメソッド（段階4: `size`・`length`・`[]`・`[]=`・`push`・`pop`）。添字が Integer でないものなど、
 これ以外の組は Ruby では定義されていても意味論の対象外にする。 -/
 def arraySendO (mode : IntMode) (a : Nat) (f : String) (vs : List Value) (st : St) : Outcome Value :=
@@ -2304,7 +2316,8 @@ def arraySendO (mode : IntMode) (a : Nat) (f : String) (vs : List Value) (st : S
         | .ok ys => allocO "Array" (.arr ys) st
         | .error e => (.error e, st)
       | none => (.error danglingError, st)
-    | f, vs => (.error (.outOfModel s!"Array#{f} with {vs.length} argument(s) is not in the semantics"), st)
+    -- 段階100: `first(n)`・`last(n)` は `arraySendMore`（ここの場合分けを増やすと、配列のメソッドを開く証明が重くなる）
+    | f, vs => arraySendMore xs f vs st
 
 /-! ## Hash（段階17。docs/decisions/2026-12-01-hash.md）
 
@@ -3973,7 +3986,7 @@ def builtinEnumPlainNames : String → List String
       "%chunk_e", "%chunk_while_e", "%slice_when_e",
       -- 段階81: ArithmeticSequence の内部の配列
       "%aseq_size", "%aseq_first", "%aseq_last"]
-  | "Range" => ["first", "to_a", "entries", "tally", "uniq", "to_h", "take", "sort", "any?", "all?", "none?", "find_index",
+  | "Range" => ["first", "last", "to_a", "entries", "tally", "uniq", "to_h", "take", "sort", "any?", "all?", "none?", "find_index",
       "collect", "find_all", "filter_map", "partition", "take_while", "drop_while", "find", "detect", "min_by", "max_by", "sort_by", "group_by",
       "each_slice", "each_cons", "flat_map", "collect_concat", "reverse_each", "zip", "minmax", "minmax_by",
       -- 段階50: ブロックなしで Enumerator を返すもの
@@ -4051,6 +4064,48 @@ def rangeFirstM : MethodDef :=
                     (.seq (enumPushE enumR (.var enumX))
                       (.ite (.binop .eq (.send (.var enumR) "length" []) (.var cmpA)) (.brk .nil) .nil))))))))))
 
+/-- 段階100: `rangeIntLastE` の最後: 終わり `%l` までの `%n` 個の Integer（`%l - %n + 1` から）を新しい配列 `%r` に集める。 -/
+def rangeLastCollectE : Expr :=
+  .seq (.assign enumR (.arr []))
+    (.seq (.assign enumI (.binop .sub (.var enumL) (.var enumN)))
+      (.seq (.whileLoop (.binop .gt (.var enumN) (.int 0))
+              (.seq (.assign enumI (.binop .add (.var enumI) (.int 1)))
+                (.seq (enumPushE enumR (.var enumI)) (.assign enumN (.binop .sub (.var enumN) (.int 1))))))
+        (.var enumR)))
+
+/-- 段階100: 終わりが Integer で始まりが Integer か nil の Range の `last(n)`（CRuby 4.0.4 の `rb_int_range_last`）。`%l` は終わり、
+`%s` は始まり、`%a` は `n`。端を含まなければ終わりを1つ減らし、始まりが終わりより大きければ（`n` を調べる前に）空の配列。
+`n` が負なら ArgumentError。始まりがあれば `n` を長さまでに縮め、`終わり - n + 1` から終わりまでを集める。Integer でない `n`
+（CRuby は `NUM2LONG` で変換する）と long に収まらない `n`、縮めたあとで `2^24` 以上の `n` は意味論の対象外。
+長さを縮める比べ方は `始まり > 終わり - n`（長さ `終わり - 始まり + 1` を先に作らないので、大きい Range でも Spinel モードで
+あふれない）。 -/
+def rangeIntLastE : Expr :=
+  .seq (.ite (.send .self "exclude_end?" []) (.assign enumL (.binop .sub (.var enumL) (.int 1))) .nil)
+    (.ite (.andOp (.notOp (.isA (.var enumS) "NilClass")) (.binop .gt (.var enumS) (.var enumL))) (.arr [])
+      (.ite (.notOp (.isA (.var cmpA) "Integer")) (outOfModelE "Range#last with a non-Integer count")
+        (.ite (.orOp (.binop .lt (.var cmpA) (.int (-9223372036854775808))) (.binop .gt (.var cmpA) (.int 9223372036854775807)))
+          (outOfModelE "Range#last with a count that is not a long")
+          (.ite (.binop .lt (.var cmpA) (.int 0)) (.raiseC "ArgumentError" (.str "negative array size"))
+            (.seq (.assign enumN (.var cmpA))
+              (.seq (.ite (.andOp (.notOp (.isA (.var enumS) "NilClass"))
+                          (.binop .gt (.var enumS) (.binop .sub (.var enumL) (.var enumN))))
+                      (.assign enumN (.binop .add (.binop .sub (.var enumL) (.var enumS)) (.int 1))) .nil)
+                (.ite (.binop .ge (.var enumN) (.int 16777216)) (outOfModelE "Range#last with a count of 2**24 or more")
+                  rangeLastCollectE)))))))
+
+/-- 段階100: `Range#last`（CRuby 4.0.4 の `range_last`）。終わりが nil なら RangeError。引数なしなら終わり（繰り返さない。端を
+含まなくても終わりそのもの）。引数 `n` があれば、終わりが Integer で始まりが Integer か nil なら `rangeIntLastE`、ほかは
+`to_a` の `last(n)`（`rb_ary_last(rb_Array(range))`。始まりが Float か nil なら `to_a` が TypeError）。 -/
+def rangeLastM : MethodDef :=
+  enumMethod "Range" "last" [cmpA] [enumOptU]
+    (.seq (.assign enumL (.send .self "end" []))
+      (.ite (.isA (.var enumL) "NilClass") (.raiseC "RangeError" (.str "cannot get the last element of endless range"))
+        (.ite (.var enumU) (.var enumL)
+          (.seq (.assign enumS (.send .self "begin" []))
+            (.ite (.andOp (.isA (.var enumL) "Integer") (.orOp (.isA (.var enumS) "NilClass") (.isA (.var enumS) "Integer")))
+              rangeIntLastE
+              (.send (.send .self "to_a" []) "last" [.var cmpA]))))))
+
 /-- 組み込みのクラス `c` に使う Enumerable の本体（段階46）。Hash は `each` を `%each_assoc` に置き換える。 -/
 def builtinEnumMethods (c : String) : Methods :=
   -- 段階47: Array・Range は自分の zip・minmax（Range の zip は Enumerable#zip）
@@ -4058,7 +4113,7 @@ def builtinEnumMethods (c : String) : Methods :=
     else if c = "Range" then [enumZipM c false, enumMinmaxM c true, enumMinmaxByM c] else enumZipMinmaxMethods c
   -- 段階50: Enumerator を作るメソッドを先に置き、ブロックの要る本体はブロックなしなら Enumerator を返す
   -- 段階99: Range は自分の `first`（`rangeFirstM`。表を前から探すので Enumerable の `first` より先に置く）
-  let ms := (if c = "Range" then [rangeFirstM] else []) ++ (enumrMakers c).map (enumrMakerM c) ++
+  let ms := (if c = "Range" then [rangeFirstM, rangeLastM] else []) ++ (enumrMakers c).map (enumrMakerM c) ++
     -- 段階68: Array の自分の take_while・drop_while
     (if c = "Array" then aryWhileMethods else []) ++
     (enumerableMethods c ++ enumMoreMethods c false ++ own ++ enumSliceWhenMethods c).map (enumrWrapM c) ++

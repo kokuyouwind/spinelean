@@ -107,3 +107,4 @@ tests/programs/group_mutating.rb GroupMutating
 tests/programs/float_range_spec.rb FloatRangeSpec
 tests/programs/float_range_more_spec.rb FloatRangeMoreSpec
 tests/programs/endless_range_spec.rb EndlessRangeSpec
+tests/programs/range_last_spec.rb RangeLastSpec

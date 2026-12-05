@@ -92,3 +92,4 @@ import SpinelSem.GroupHashLemmas
 import SpinelSem.FloatRangeLemmas
 import SpinelSem.FloatRangeMoreLemmas
 import SpinelSem.EndlessRangeLemmas
+import SpinelSem.RangeLastLemmas
