@@ -430,7 +430,7 @@ TallyGroupLemmas.lean に移し、段階94 の `arr_tally_eql_call` の証明を
 段階99（2026-12-05、`docs/decisions/2026-12-05-endless-range.md`）は凍結した主張を変えていない。意味論の `RangeEnd` に端のない側 `nil` を
 足したので、`RangeEnd` についてすべての値で述べていた凍結していない補題のうち、`nil` の端で成り立たなくなるものに「端が `nil` でない」
 前提を足した（どれも自動で埋まる既定の引数 `:= by simp` にしたので、端が Integer か Float の使い方は書き換えずに通る。前からある端の
-値については主張は同じ）:
+値については主張は同じ。弱める方向の変更として 2026-12-05 にユーザーが決定カードで承認）:
 - `RangeEnd.toValue_toFloat`（FloatRangeLemmas.lean）: `e ≠ .nil`
 - `blockSendO_frange_step`（FloatRangeLemmas.lean）: `hi ≠ .nil`（終わりのない Integer 始まりの Range の Integer の幅の `step` は `infStepO` にした）
 - `frange_step_inv`（FloatRangeLemmas.lean）: `lo ≠ .nil`・`hi ≠ .nil`
