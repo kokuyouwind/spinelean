@@ -69,7 +69,7 @@ theorem drain_call (k b : Nat) (ys : List Value) (c : Ctx) (st : St) (ha : arrGe
   let Q : Value → St → Prop := fun r s => r = .ref "Array" b ∧ s.out = st.out ∧ arrGet s.heap b = some ys
   have hstep : ∀ n s, I n s → s.frames = st.frames →
       (∃ v s', BODY c s = (.ok v, s') ∧ s'.frames = st.frames ∧ I (n + 1) { s' with env := restoreVars s.env [] s'.env }) ∨
-      (∃ m r s', BODY c s = (.error (.exc "StopIteration" m r), s') ∧
+      (∃ m r s', BODY c s = (.error (.exc "StopIteration" m r), s') ∧ s'.frames = st.frames ∧
         Q r { s' with env := restoreVars s.env [] s'.env, frames := st.frames }) := by
     intro n s ⟨hn, hso, hse, hE, hA⟩ hsf
     have hdisp : dispatch (table lrMs (k + 4)) (.ref "Enumerator" n0) "next" [] c s =
@@ -89,7 +89,7 @@ theorem drain_call (k b : Nat) (ys : List Value) (c : Ctx) (st : St) (ha : arrGe
       have hle : ys.length ≤ n := by omega
       obtain ⟨s1, hnext, he1, ho1, hf1, -, hq1⟩ := arr_enum_next_end (k := k + 1) lrMs_free hE hA hle hfuel hm
       have hbn : b ≠ n0 := by obtain ⟨fs', hf', -⟩ := hE; exact fieldsGet_arrGet_ne hf' hA
-      refine ⟨"iteration reached an end", .ref "Array" b, s1, ?_, rfl, ?_, ?_⟩
+      refine ⟨"iteration reached an end", .ref "Array" b, s1, ?_, hf1.trans hsf, rfl, ?_, ?_⟩
       · simp only [BODY, RubyM.bind_run, var_run, bindO_ok, hse, hdisp, hnext]
       · simp [ho1, hso]
       · show arrGet s1.heap b = some ys

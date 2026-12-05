@@ -93,7 +93,7 @@ theorem idx_sum_call (k pa : Nat) (xs : List Int) (c : Ctx) (st : St)
   let Q : St → Prop := fun s => s.out = st.out ∧ s.env.lookup "t" = .int (isum xs)
   have hstep : ∀ n s, I n s → s.frames = S0.frames →
       (∃ v s', BODY c s = (.ok v, s') ∧ s'.frames = S0.frames ∧ I (n + 1) { s' with env := restoreVars s.env ["pair"] s'.env }) ∨
-      (∃ m r s', BODY c s = (.error (.exc "StopIteration" m r), s') ∧
+      (∃ m r s', BODY c s = (.error (.exc "StopIteration" m r), s') ∧ s'.frames = S0.frames ∧
         Q { s' with env := restoreVars s.env ["pair"] s'.env, frames := S0.frames }) := by
     intro n s ⟨hn, hso, hse, hst, hE, hpa⟩ hsf
     have hsrc := arr_ewi_enum_src (c := c) ewiMs_free hE.obj hpa (by simpa [hL] using hfuel)
@@ -145,7 +145,7 @@ theorem idx_sum_call (k pa : Nat) (xs : List Int) (c : Ctx) (st : St)
       have hnext' : dispatch T (.ref "Enumerator" w) "next" [] c s =
           (.error (.exc "StopIteration" "iteration reached an end" res), s1) := by
         rw [hdispE _ _ (by decide) (by simp [allocName])]; simpa [methodKey] using hnext
-      refine ⟨"iteration reached an end", res, s1, ?_, ?_⟩
+      refine ⟨"iteration reached an end", res, s1, ?_, hf1.trans hsf, ?_⟩
       · simp only [BODY, RubyM.bind_run, var_run, bindO_ok, hse, hnext']
         rfl
       · refine ⟨by simp [ho1, hso], ?_⟩

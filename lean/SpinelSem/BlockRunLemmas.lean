@@ -18,15 +18,17 @@ namespace SpinelSem.BlockRun
 
 open SpinelSem
 
-/-- ブロックの本体 `run` が、`frames` が `F` の状態から始めたとき、よく振る舞う: 正常に終わるか `next`・`break` で終わるなら
-`frames` は `F` のまま、`brkOut d`・`retOut d` を出すなら `d` は `F` の長さ（この呼び出しの印）でない。 -/
+/-- ブロックの本体 `run` が、`frames` が `F` の状態から始めたとき、よく振る舞う: 正常に終わるか `next`・`break`・例外で終わるなら
+`frames` は `F` のまま、`brkOut d`・`retOut d` を出すなら `d` は `F` の長さ（この呼び出しの印）でない。
+段階92 で例外の場合を足した（意味論のブロックが例外のときに `frames` を入ったときのものに戻さなくなったため）。 -/
 def BlockRunOk (F : List Env) (run : St → Outcome Value) : Prop :=
   ∀ s, s.frames = F →
     (∀ v s', run s = (.ok v, s') → s'.frames = F) ∧
     (∀ v s', run s = (.error (.next v), s') → s'.frames = F) ∧
     (∀ v s', run s = (.error (.brk v), s') → s'.frames = F) ∧
     (∀ d v s', run s = (.error (.brkOut d v), s') → d ≠ F.length) ∧
-    (∀ d v s', run s = (.error (.retOut d v), s') → d ≠ F.length)
+    (∀ d v s', run s = (.error (.retOut d v), s') → d ≠ F.length) ∧
+    (∀ c m r s', run s = (.error (.exc c m r), s') → s'.frames = F)
 
 section Shape
 variable {mode : IntMode} {ms : Methods}
@@ -407,13 +409,15 @@ theorem blockRunOk_of_tame {body : Expr} (h : tame body = true) (G : Nat) (blk :
   intro s hs
   have hg := (tame_good (mode := mode) (ms := ms) G).1 body s blk h
   rw [hs] at hg
-  refine ⟨fun v s' he => ?_, fun v s' he => ?_, fun v s' he => ?_, fun d v s' he => ?_, fun d v s' he => ?_⟩
+  refine ⟨fun v s' he => ?_, fun v s' he => ?_, fun v s' he => ?_, fun d v s' he => ?_, fun d v s' he => ?_,
+    fun c m r s' he => ?_⟩
   all_goals (simp only at he; rw [he] at hg)
   · exact hg.1
   · exact hg.1
   · exact hg.1
   · exact absurd rfl ((hg.2 d v).1)
   · exact absurd rfl ((hg.2 d v).2)
+  · exact hg.1
 
 end Tame
 
