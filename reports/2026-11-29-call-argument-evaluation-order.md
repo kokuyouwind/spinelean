@@ -69,6 +69,9 @@ left to right in our tests.
 
 ### Variant: a hoisted argument runs before the arguments to its left
 
+<!-- upstream-check expect-stdout:
+RangeError
+-->
 ```ruby
 def f(a, b, c)
   0

@@ -2,7 +2,7 @@
 
 ここにあるのは matz/spinel への報告の**下書きだけ**です。未提出で、自動で issue や PR は立てません。提出はユーザーが判断します。
 対象は Spinel 2026.10.25 (2814693f6)、比較の基準は CRuby 4.0.4。68件の下書きを、原因が同じとみられるものにまとめ、優先度をつけました。
-upstream（matz/spinel の master）で直ったかは `make upstream-check`（`harness/upstream_check.rb`）で調べる。下書きの ```ruby のコードが、固定版で CRuby と違い upstream で一致すれば「直った」。
+upstream（matz/spinel の master）で直ったかは `make upstream-check`（`harness/upstream_check.rb`）で調べる。下書きの ```ruby のコードが、固定版で CRuby と違い upstream で一致すれば「直った」。正しい答えが CRuby と違うブロック（Spinel の固定長の Integer の決まりで決まるものなど）は、直前に `<!-- upstream-check expect-stdout:` と `-->` の行で囲んで正しい stdout を書く。
 `make check` の `reports-check`（`harness/check_reports.rb`）が、`reports/*.md` がこの一覧に1つずつ載っていることを検査します。
 
 ## 優先度の付け方
