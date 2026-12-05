@@ -420,3 +420,9 @@ NaN どうしを比べる場面は対象外に）。凍結した主張は変え�
 段階93（2026-12-05、`docs/decisions/2026-12-05-uniq-plain-bag.md`）で、Hash の `uniq` の本体を `hashUniqE` に変えたので、
 本体を名指しする補題 `builtinEnumTarget_hashUniq` の右辺を `enumUniqE` から `hashUniqE` に書き換えた（定義の展開の等式で、弱めでも強めでもない）。
 `hash_uniq_blk_end` ほかブロックつきの Hash#uniq の仕様は主張を変えず、証明に `block_given?` が真の枝を選ぶ段を足した。
+
+段階96（2026-12-05、`docs/decisions/2026-12-05-group-by-hash.md`）は凍結した主張を変えていない。一般化（系として残したもの）:
+段階95 の `arr_group_by_blk_inv` を、受け手の配列も書き換えうる `arr_group_by_blk_mut_inv` の系にした。`group_blk_step` を強めた
+`group_blk_step_at`（`P` の前提を「`L` 以降の書き換え」から「`L` と値の配列の番地の書き換え」に弱め、値の配列の番地の増え方を結論に
+足した）を足し、`group_blk_step` はその系にした。`tally_step`・`tallyItemE`・`TallyInv`・`tally_hin` を GroupTallyEnumLemmas.lean から
+TallyGroupLemmas.lean に移し、段階94 の `arr_tally_eql_call` の証明をこれで書き直した。どれも名前と主張は変えていない

@@ -117,8 +117,9 @@ CRuby・Spinel・意味論の差分テストで支えます。
 │   ├── SpinelSem/ShiftUniqLemmas.lean   # 段階78: Array#shift とブロックつきの uniq（uniqByL）・delete の一般の仕様（段階88 で状態を変えるブロックの uniq の arr_uniq_blk_inv と uniqKeysL、段階91 でブロック1回ぶんの共通の段 uniq_blk_step）
 │   ├── SpinelSem/UniqEnumLemmas.lean    # 段階91: 状態を変えるブロックを渡す Range・Hash・include Enumerable の uniq の一般の仕様（ブロックが状態を変えてよい each の約束 EachYieldsW。段階92 でブロックが受け手を書き換える hash_uniq_blk_end・EachYieldsMW）
 │   ├── SpinelSem/UniqPlainLemmas.lean   # 段階93: ブロックなしの Range・Hash・include Enumerable の uniq の一般の仕様と、配列のインスタンス変数に任せる each の EachYieldsMW（each_ivar_arr_yieldsMW）
-│   ├── SpinelSem/TallyGroupLemmas.lean  # 段階94: Float のキーの tally・group_by の一般の仕様（eql? で比べる。tally の表 tallyEql、group_by の結果のヒープ groupHeap）
-│   ├── SpinelSem/GroupTallyEnumLemmas.lean  # 段階95: 状態を変えるブロックの group_by（Array・Range・include Enumerable）と Range・include Enumerable の tally（本体の1回 group_blk_step・tally_step、結果 GroupAt）
+│   ├── SpinelSem/TallyGroupLemmas.lean  # 段階94: Float のキーの tally・group_by の一般の仕様（eql? で比べる。tally の表 tallyEql、group_by の結果のヒープ groupHeap。tally の本体の1回 tally_step）
+│   ├── SpinelSem/GroupTallyEnumLemmas.lean  # 段階95: 状態を変えるブロックの group_by（Array・Range・include Enumerable）と Range・include Enumerable の tally（本体の1回 group_blk_step、結果 GroupAt。段階96 で受け手の配列を書き換える arr_group_by_blk_mut_inv）
+│   ├── SpinelSem/GroupHashLemmas.lean   # 段階96: 状態を変えるブロックの Hash の group_by（受け手の Hash も書き換えうる hash_group_by_blk_mut_inv。値の配列の中身は組の配列の番地の列 PairsAt）
 │   ├── SpinelSem/TakeWhileErrLemmas.lean  # 段階78: 例外の前にブロックが偽を返して止まる take_while の一般の仕様（break と例外の両方で止まりうる ChunkErrStopsW を前提にする）と chunk の場合
 │   ├── SpinelSem/UnshiftInsertLemmas.lean # 段階79: Array#unshift・insert（並びを崩さずに入れる insertSortedL）と Float を含む uniq・-・delete の補題
 │   ├── SpinelSem/SliceErrLemmas.lean    # 段階80: chunk_while・slice_when のブロックが例外を起こす形の受け渡し（SliceProcErr・*_errStopsF_v・enumr_slice_map_err。中心の繰り返しの一般形は SliceEachLemmas の arr_slice_p_core）
