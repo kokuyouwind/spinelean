@@ -42,6 +42,8 @@ PROBE = <<~'RUBY'
   excs = []
   ObjectSpace.each_object(Class) { |c| excs << c.name if c <= Exception && c.name && !c.name.include?("::") }
   puts "Exceptions #{excs.sort.join(' ')}"
+  # トップレベルの定数のうちクラス・モジュールの名前（ast.rb が `C.new` を読まない組み込みのクラス）
+  puts "Classes #{Object.constants.select { |n| Object.const_get(n).is_a?(Module) }.map(&:to_s).sort.join(' ')}"
 RUBY
 
 def probe_cruby
@@ -79,6 +81,10 @@ def core_methods_source(probe)
       SELF_CLASSES = {
     #{classes.map { |k| "    #{k.inspect} => %w[\n#{wrap(probe.fetch(k), '      ')}\n    ].freeze" }.join(",\n")}
       }.freeze
+      # トップレベルの定数のうち、クラス・モジュールの名前（このファイルで定義していなければ `C.new` を読まない）
+      CLASSES = %w[
+    #{wrap(probe.fetch('Classes'), '    ')}
+      ].freeze
     end
   RUBY
 end

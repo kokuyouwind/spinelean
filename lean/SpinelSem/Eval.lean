@@ -709,6 +709,8 @@ def evalBinOp (mode : IntMode) (op : BinOp) : Value → Value → Except Error V
 def evalNeg (mode : IntMode) : Value → Except Error Value
   | .int a => mode.check "-@" (-a)
   | .float a => .ok (.float (-a))
+  -- String#-@（2026-12-05）: 凍結して重複をなくした同じ内容の文字列。意味論の文字列は書き換えのない値なので、そのまま返す
+  | .str s => .ok (.str s)
   | v => .error (.exc "NoMethodError" s!"undefined method '-@' for an instance of {v.className}")
 
 /-- 式展開の結果: 部分の `to_s` を左からつなぐ。 -/
@@ -882,6 +884,12 @@ def rangeCover (lo hi : Int) (excl : Bool) : Value → Except Error Bool
   | .int n => .ok (decide (lo ≤ n) && (if excl then decide (n < hi) else decide (n ≤ hi)))
   | .float f => .ok (ordLe (cmpIntFloat lo f) && (if excl then ordGt (cmpIntFloat hi f) else ordGe (cmpIntFloat hi f)))
   | v => if v.isObj then .error (.outOfModel "Range#cover? with an object") else .ok false
+
+/-- `(lo..hi).cover?(c..d)`（`excl`・`y` は `...` か）: `c..d` が空でなく、`c` が範囲に入り、終わりが範囲に収まる（CRuby の
+`r_cover_range_p` を Integer の範囲で写したもの。終わりを含む範囲に終わりを含まない `c...d` を比べるときは、最大の要素 `d - 1` で比べる）。 -/
+def rangeCoverRange (lo hi : Int) (excl : Bool) (c d : Int) (y : Bool) : Bool :=
+  !(decide (d < c) || (y && decide (c = d))) && (decide (lo ≤ c) && (if excl then decide (c < hi) else decide (c ≤ hi))) &&
+    (if excl == y then decide (d ≤ hi) else if excl then decide (d < hi) else decide (d - 1 ≤ hi))
 
 /-! ## 値の inspect（段階20。Hash の表示のために入れ、段階21 で `inspect` メソッドにも使う。docs/decisions/2026-12-01-each-with-index.md） -/
 
@@ -1124,6 +1132,8 @@ def evalSend (mode : IntMode) : Value → String → List Value → Except Error
   -- 段階11（docs/decisions/2026-12-01-range-until.md）
   | .range a b x, "include?", [v] => (rangeCover a b x v).map .bool
   | .range a b x, "member?", [v] => (rangeCover a b x v).map .bool
+  -- 2026-12-05: `cover?` に Range を渡すと、その範囲がまるごと入るか（CRuby の `r_cover_range_p`。`include?`・`===` は要素として比べる）
+  | .range a b x, "cover?", [.range c d y] => .ok (.bool (rangeCoverRange a b x c d y))
   | .range a b x, "cover?", [v] => (rangeCover a b x v).map .bool
   | .range a b x, "===", [v] => (rangeCover a b x v).map .bool
   | .range a _ _, "first", [] => .ok (.int a)
@@ -1339,6 +1349,10 @@ def dataArityMsg (xs : List String) (n : Nat) : String :=
     let miss := xs.drop n
     (if miss.length = 1 then "missing keyword: " else "missing keywords: ") ++ ", ".intercalate (miss.map (":" ++ ·))
 
+/-- Ruby では引数の数に上限がないが、意味論は `params` の数までしか受け取らないメソッドの印（`MethodDef.arityMsg` に置く）。
+多すぎる引数は ArgumentError でなく意味論の対象外にする。 -/
+def variadicArityTag : String := "%variadic"
+
 /-- 引数の数が合わないときの ArgumentError。インスタンスメソッドはレシーバの分を数えない。 -/
 def arityError (m : MethodDef) (vs : List Value) : Error :=
   let d := if m.name.contains '#' then 1 else 0
@@ -1346,6 +1360,9 @@ def arityError (m : MethodDef) (vs : List Value) : Error :=
   if let some msg := m.arityMsg then
     -- 段階42: Data の new は、足りなければ `missing keyword(s)`、多すぎれば `expected 0..n`
     if msg = dataArityTag then .exc "ArgumentError" (dataArityMsg (m.params.drop 1) (vs.length - 1))
+    -- 2026-12-05: Ruby では引数の数に上限のないメソッド（`zip`）に、意味論が受け取れる数より多く渡したとき
+    else if msg = variadicArityTag then
+      .outOfModel s!"{m.name} with {vs.length - d} arguments (the semantics takes up to {m.params.length - d})"
     else .exc "ArgumentError" msg else
   if m.defaults.isEmpty then
     .exc "ArgumentError" s!"wrong number of arguments (given {vs.length - d}, expected {m.params.length - d})"
@@ -3041,11 +3058,11 @@ def enumZipE (snap : Bool) : Expr :=
 /-- `zip` のメソッド（段階47）。`snap` は上の `enumZipE`。Array#zip でない（Enumerable#zip の）ときは、`%n` を使わないので
 `self.length` を呼ばない。 -/
 def enumZipM (c : String) (snap : Bool) : MethodDef :=
-  enumMethod c "zip" [cmpA, cmpB, enumE3] [enumOptU, enumOptV, enumOptU3]
-    (if snap then enumZipE true else
-      match enumZipE false with
-      | .seq _ rest => rest
-      | e => e)
+  { enumMethod c "zip" [cmpA, cmpB, enumE3] [enumOptU, enumOptV, enumOptU3]
+      (if snap then enumZipE true else
+        match enumZipE false with
+        | .seq _ rest => rest
+        | e => e) with arityMsg := some variadicArityTag }
 
 /-- `minmax_i_update(i, j)`: まだなければ min を `i`、max を `j` にする。あれば `i <=> min` が負なら min を `i`、
 `j <=> max` が正なら max を `j` にする（`OPTIMIZED_CMP`。nil なら ArgumentError）。 -/
@@ -5038,8 +5055,11 @@ def ClassMember.toMethod (c : String) : ClassMember → MethodDef
   | .writer x => { name := methodKey c (x ++ "="), params := [selfKey, writerArg], body := .ivarSet ("@" ++ x) (.var writerArg) }
   | .defn m =>
     if m.name = "initialize" then
-      { name := ctorName c, params := ctorKey :: m.params, body := .seq m.body (.var ctorKey), blockParam := m.blockParam }
-    else { name := methodKey c m.name, params := selfKey :: m.params, body := m.body, blockParam := m.blockParam }
+      { name := ctorName c, params := ctorKey :: m.params, defaults := m.defaults, body := .seq m.body (.var ctorKey),
+        blockParam := m.blockParam }
+    else
+      { name := methodKey c m.name, params := selfKey :: m.params, defaults := m.defaults, body := m.body,
+        blockParam := m.blockParam }
 
 def ClassMember.isInit : ClassMember → Bool
   | .defn m => m.name == "initialize"
@@ -5310,7 +5330,8 @@ def structMethods (c : String) (xs : List String) : Methods :=
 - `C#initialize(%ctor, x₁, ...)`: オブジェクトをヒープに移してから、メンバーごとに `@x = x`。引数の数の誤りは `dataArityMsg`
 - メンバーごとの読み出し `C#x`（書き込みはない）、`C#to_h`・`C#members`・`C#to_s`・`C#inspect`（`#<data C x=1, y=2>`）
 - `C#with(%kw)`: `harness/ast.rb` は `v.with(x: e, ...)` を Hash を1つ渡す呼び出しに読む。キーがどれもメンバーなら、
-  渡したメンバーを置き換えた新しいオブジェクト（`C.new(%kw.fetch(:x, @x), ...)`）。メンバーでないキーがあれば意味論の対象外 -/
+  渡したメンバーを置き換えた新しいオブジェクト（`C.new(%kw.fetch(:x, @x), ...)`）。メンバーでないキーがあれば意味論の対象外。
+  引数なしの `v.with` は受け手そのもの（`%kw` の既定値 nil で見分ける） -/
 def dataMethods (c : String) (xs : List String) : Methods :=
   { name := ctorName c, params := ctorKey :: xs,
     body := .seq (.assign ctorKey (.send (.var ctorKey) allocName []))
@@ -5319,8 +5340,8 @@ def dataMethods (c : String) (xs : List String) : Methods :=
   { name := methodKey c "to_s", params := [selfKey], body := .interp [.self] } ::
   { name := methodKey c "inspect", params := [selfKey], body := .interp [.self] } ::
   structToH c xs :: structMembersM c xs ::
-  { name := methodKey c "with", params := [selfKey, withKw],
-    body := .ite (.binop .eq (xs.foldl (fun n x =>
+  { name := methodKey c "with", params := [selfKey, withKw], defaults := [.nil],
+    body := .ite (.isA (.var withKw) "NilClass") .self <| .ite (.binop .eq (xs.foldl (fun n x =>
         .binop .add n (.ite (.send (.var withKw) "key?" [.sym x]) (.int 1) (.int 0))) (.int 0))
         (.send (.var withKw) "size" []))
       (.new c (xs.map (fun x => .send (.var withKw) "fetch" [.sym x, .ivar ("@" ++ x)])))

@@ -211,6 +211,7 @@ module SpinelAst
     # 段階42: モジュールのメソッドもレシーバつきで呼べる
     @class_methods |= @module_defs.keys.flat_map { |m| module_method_names(m) }
     @const_names = const_writes(result.value).uniq
+    @top_const_names = const_writes(result.value, modules: false).uniq
     # 段階40: 継承（class C < P）。クラスの名前から、本体のノードとすぐ上のクラスの名前
     @class_nodes = {}
     @class_parents = {}
@@ -261,10 +262,13 @@ module SpinelAst
   end
 
   # 段階38: プログラムの中の定数への代入の名前
-  def const_writes(node)
+  # 代入している定数の名前。modules: false なら、モジュールの本体で代入した定数（モジュールの定数。`module_const_names`）を除く。
+  # トップレベルの同じ名前の参照は組み込みの定数（RUBY_ENGINE など）を指しうるので、参照を読むときは除いた方を使う（2026-12-05）
+  def const_writes(node, modules: true)
     return [] if node.nil?
+    return [] if !modules && node.is_a?(Prism::ModuleNode)
     own = node.is_a?(Prism::ConstantWriteNode) ? [node.name.to_s] : []
-    own + node.compact_child_nodes.flat_map { |c| const_writes(c) }
+    own + node.compact_child_nodes.flat_map { |c| const_writes(c, modules:) }
   end
 
   # --- Proc にとらえられる変数の解析（段階8。docs/decisions/2026-11-30-proc.md） ---
@@ -1041,11 +1045,16 @@ module SpinelAst
 
   # 段階40: `super(args)`・`super`（引数をそのまま渡す）。すぐ上のクラスのメソッド `P#m` を、レシーバを1つ目の引数にした
   # 呼び出し（`P#m(self, args)`）として読む。initialize の中では、値を使わない文として `%ctor = P#initialize(%ctor, args)`
-  # （作りかけのオブジェクトを渡して受け取り直す）。ブロックを渡す形と、ブロック・Proc の中の super は読まない
+  # （作りかけのオブジェクトを渡して受け取り直す）。ブロックを渡す形と、ブロック・Proc の中の super は読まない。
+  # Ruby の super は、いまのメソッドが受け取ったブロックも上のクラスのメソッドに渡すが、意味論の呼び出しはブロックを渡さない。
+  # そこで、上のクラスのメソッドがブロックを使う（yield・block_given?・&blk。その先の super も）ときは読まない（2026-12-05）
   def super_node(node, discard: false)
     raise Unsupported, "super outside an instance method of a subclass (#{loc(node)})" unless @ctx && @ctx[:parent]
     raise Unsupported, "super with a block (#{loc(node)})" if node.block
     raise Unsupported, "super inside a block or a proc (#{loc(node)})" if @jump == :block || @in_proc
+    if super_uses_block?(@ctx[:parent], @ctx[:mname])
+      raise Unsupported, "super to a method that uses the block (yield, block_given? or &blk; super does not pass the block yet) (#{loc(node)})"
+    end
     args =
       if node.is_a?(Prism::ForwardingSuperNode)
         def_params(@ctx[:node].parameters)[0].map { |x| { t: "var", name: x } }
@@ -1059,6 +1068,34 @@ module SpinelAst
     else
       { t: "call", name: key, args: [{ t: "self" }] + args }
     end
+  end
+
+  # クラス `cls`（とその上のクラス）で見つかるメソッド `mname` が、呼び出しで受け取ったブロックを使うか。
+  # このファイルにないクラス（例外クラスなど）や、見つからないメソッドは使わないとみなす
+  def super_uses_block?(cls, mname, seen = [])
+    while cls && !seen.include?(cls)
+      seen += [cls]
+      c = @class_nodes[cls] or return false
+      d = class_body(c).grep(Prism::DefNode).reverse.find { |x| x.name.to_s == mname.to_s && x.receiver.nil? }
+      if d
+        return true if d.parameters&.block
+        return true if uses_block_node?(d.body)
+        return d.body && contains_super?(d.body) && super_uses_block?(@class_parents[cls], mname, seen)
+      end
+      cls = @class_parents[cls]
+    end
+    false
+  end
+
+  def uses_block_node?(n)
+    return false if n.nil?
+    return true if n.is_a?(Prism::YieldNode)
+    return true if n.is_a?(Prism::CallNode) && n.receiver.nil? && n.name == :block_given?
+    n.compact_child_nodes.any? { |c| uses_block_node?(c) }
+  end
+
+  def contains_super?(n)
+    n.is_a?(Prism::SuperNode) || n.is_a?(Prism::ForwardingSuperNode) || n.compact_child_nodes.any? { |c| contains_super?(c) }
   end
 
   # --- 例外（段階39。docs/decisions/2026-12-02-raise-rescue-defaults.md） ---
@@ -1203,7 +1240,7 @@ module SpinelAst
       # 段階43: モジュールの本体の中では、モジュールの定数を先に探す（字句のスコープ）
       return { t: "const", name: "#{@mod}::#{name}" } if @mod && module_const_names(@mod).include?(name)
       raise Unsupported, "class #{name} used as a value (#{loc(node)})" if @class_names.include?(name)
-      raise Unsupported, "constant #{name} that is not assigned in this file (#{loc(node)})" unless @const_names.include?(name)
+      raise Unsupported, "constant #{name} that is not assigned in this file (#{loc(node)})" unless @top_const_names.include?(name)
       { t: "const", name: }
     # 段階43: モジュールの定数 `M::K`
     when Prism::ConstantPathNode
@@ -1836,6 +1873,11 @@ module SpinelAst
       if node.receiver.name == :Hash
         raise Unsupported, "Hash.new with #{args.size} arguments (#{loc(node)})" if args.size > 1
         return { t: "hash", elems: [args[0] || { t: "nil" }] }
+      end
+      # 組み込みのクラス（Ractor・String・例外クラスなど）の new は意味論にない。意味論はこのファイルで定義していないクラスの
+      # new を NameError（定義する前に使った）にするので、ここで断る（2026-12-05）
+      if CoreMethods::CLASSES.include?(node.receiver.name.to_s) && !@class_names.include?(node.receiver.name.to_s)
+        raise Unsupported, "#{node.receiver.name}.new on a built-in class (#{loc(node)})"
       end
       return { t: "new", class: node.receiver.name.to_s, args: args }
     end

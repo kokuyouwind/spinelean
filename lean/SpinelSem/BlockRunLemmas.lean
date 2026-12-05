@@ -165,6 +165,7 @@ theorem evalNeg_noOut (mode : IntMode) (v : Value) : NoOut (evalNeg mode v) := b
   · exact check_noOut _ _ _
   · noout_tac
   · noout_tac
+  · noout_tac
 
 /-! ## frames を変えず、呼び出しの印を出さない結果 -/
 
