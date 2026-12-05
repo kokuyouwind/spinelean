@@ -1,6 +1,6 @@
 # メソッドの仕様の書き方（spinelean の Ruby）
 
-spinelean の Ruby の Ruby のファイルについて、`lean/SpinelSem/Specs/<Module>.lean` の「メソッドの仕様（ここから下は手で書き足す）」に
+spinelean の Ruby のファイルについて、`lean/SpinelSem/Specs/<Module>.lean` の「メソッドの仕様（ここから下は手で書き足す）」に
 仕様の証明を書くための手引き（段階27・28。docs/decisions/2026-12-01-balas-call-specs.md・docs/decisions/2026-12-01-balas-top-steps.md）。
 
 ## 1. 全体の流れ
