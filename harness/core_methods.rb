@@ -84,4 +84,17 @@ module CoreMethods
       between? clamp
     ].freeze
   }.freeze
+  # トップレベルの定数のうち、クラス・モジュールの名前（このファイルで定義していなければ `C.new` を読まない）
+  CLASSES = %w[
+    ArgumentError Array BasicObject Binding Class ClosedQueueError Comparable Complex ConditionVariable Data
+    DidYouMean Dir EOFError Encoding EncodingError Enumerable Enumerator Errno ErrorHighlight Exception FalseClass
+    Fiber FiberError File FileTest Float FloatDomainError FrozenError GC Gem Hash IO IOError IndexError Integer
+    Interrupt Kernel KeyError LoadError LocalJumpError Marshal MatchData Math Method Module Monitor MonitorMixin
+    Mutex NameError NilClass NoMatchingPatternError NoMatchingPatternKeyError NoMemoryError NoMethodError
+    NotImplementedError Numeric Object ObjectSpace Pathname Proc Process Queue Ractor Random Range RangeError
+    Rational RbConfig Refinement Regexp RegexpError Ruby RubyVM RuntimeError ScriptError SecurityError Set Signal
+    SignalException SizedQueue StandardError StopIteration String Struct Symbol SyntaxError SyntaxSuggest
+    SystemCallError SystemExit SystemStackError Thread ThreadError ThreadGroup Time TracePoint TrueClass TypeError
+    UnboundMethod UncaughtThrowError UnicodeNormalize Warning ZeroDivisionError
+  ].freeze
 end

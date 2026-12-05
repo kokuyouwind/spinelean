@@ -303,3 +303,12 @@
 - Hash の `uniq`（`each`）はブロックが書き換えたまだ読んでいない組の値を読む。`each` の間に新しいキーを足すと RuntimeError（段階17 から）
 - **意味論の対象外**（変わらない）: `each` の間の Hash#delete
 - テストプログラム: `uniq_receiver_mut.rb`（`spinel-bug`、reports/2026-12-05-enum-uniq-reads-first.md）、`block_exc_outer_vars.rb`
+
+## make coverage で見つけた食い違いの修正（2026-12-05。docs/decisions/2026-12-05-coverage-mismatches.md）
+
+- クラスのメソッドと initialize の既定引数（`ClassMember.toMethod` が既定値を捨てていた）、引数なしの `Data#with`（受け手そのもの）、
+  `String#-@`（同じ文字列）、`Range#cover?` に Integer の Range を渡す形（`rangeCoverRange`）
+- **意味論の対象外**: `zip` に意味論が受け取れる数（3 つ）より多い引数を渡す形（`variadicArityTag`。これまでは ArgumentError）
+- **spinelean の Ruby の外**（`harness/ast.rb`）: ブロックを使う上のメソッドへの `super`（意味論の `super` はブロックを渡さない）、
+  このファイルで定義していない組み込みのクラス・モジュールの `new`、トップレベルで代入していない定数の参照（モジュールの本体で代入した同じ名前の定数があっても）
+- テストプログラム: `coverage_fixes.rb`

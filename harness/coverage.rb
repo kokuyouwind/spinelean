@@ -15,7 +15,8 @@
 #   読めない        Prism → 意味論の AST（harness/ast.rb）が受け付けない、または意味論が受け付けないクラスの定義
 #   意味論の対象外  読めるが、意味論が挙動を定めない（LeanOutOfModel）
 #   fuel 切れ      fuel・時間が足りない
-#   不一致          意味論で定まるが、期待する出力と違う（意味論の誤りか、テストが CRuby・Spinel 固有の挙動に頼っている）
+#   不一致          意味論で定まるが、期待する出力と違う（意味論の誤りの候補）
+#   仕様差          期待する出力と違うが、期待する出力が CRuby と違う Spinel 固有の挙動（`# spinel: not-cruby` の印か SPEC_DIFF）
 #   一致            意味論で定まり、期待する出力と同じ
 # --update で docs/coverage/<corpus>.md に結果を書く（手で編集しない）。make check には入れない（数千件で数十分かかる）
 
@@ -25,12 +26,13 @@ Encoding.default_external = Encoding::UTF_8
 require_relative "runners"
 require_relative "spinelean_hints"
 
-Case = Struct.new(:name, :source, :expected, keyword_init: true)
+Case = Struct.new(:name, :source, :expected, :spec_diff, keyword_init: true)
 Outcome = Struct.new(:name, :kind, :reason, keyword_init: true)
 
 KINDS = {
   match: "一致",
   mismatch: "不一致",
+  spec_diff: "仕様差",
   fuel: "fuel 切れ",
   out_of_model: "意味論の対象外",
   unreadable: "読めない",
@@ -39,12 +41,22 @@ KINDS = {
 module Corpus
   module_function
 
+  # 期待する出力が CRuby と違う Spinel 固有の挙動なのに、`# spinel: not-cruby` の印がない Spinel のテスト（2026-12-05 に分類）
+  SPEC_DIFF = {
+    "masgn_boxed_ivar_slot_mismatch.rb" => "Spinel が型をつけたインスタンス変数に別の種類の値を入れると TypeError（CRuby は入れる）",
+    "typed_hash_store_refuses_foreign_kind.rb" => "Spinel が型をつけた Hash に別の種類のキー・値を入れると TypeError（CRuby は入れる）",
+  }.freeze
+
   def spinel
     dir = ENV["SPINEL_TESTS"] || File.join(File.dirname(File.dirname(SPINEL)), "test")
-    files = Dir[File.join(dir, "*.rb")].sort.select { File.file?("#{_1}.expected") }
+    # promote_*.rb は `--int-overflow=promote` で動かしたときの出力を期待する。Spinel の Makefile も既定のモードでは動かさない
+    files = Dir[File.join(dir, "*.rb")].sort.select { File.file?("#{_1}.expected") }.reject { File.basename(_1).start_with?("promote_") }
     abort "#{dir} に *.rb と *.rb.expected がありません（SPINEL_TESTS で場所を指定できます）" if files.empty?
     cases = files.map do |f|
-      Case.new(name: File.basename(f), source: File.read(f), expected: File.read("#{f}.expected"))
+      src = File.read(f)
+      name = File.basename(f)
+      not_cruby = src.b[/^# spinel: not-cruby\b.*$/n]&.force_encoding("UTF-8")&.sub(/\A# spinel: not-cruby( -- )?/, "Spinel 固有と印のあるテスト: ")
+      Case.new(name:, source: src, expected: File.read("#{f}.expected"), spec_diff: SPEC_DIFF[name] || not_cruby)
     end
     [cases, "Spinel のテスト（#{dir}）", "spinel", source_version(dir)]
   end
@@ -75,9 +87,12 @@ module Corpus
     abort "#{dir} に test_*.rb がありません" if files.empty?
     json, st = Open3.capture2(CRUBY, "-W0", "-e", collector, *files)
     abort "bootstraptest を読めませんでした" unless st.success?
+    # ループの中の assert_equal（test_insns.rb など）は同じ行から何件も出るので、2件目からは `#2` のように番号をつける
     cases = JSON.parse(json).flat_map do |file, list|
+      seen = Hash.new(0)
       list.map do |expected, src, line|
-        Case.new(name: "#{file}:#{line}", source: print_last(src), expected:)
+        k = (seen[line] += 1)
+        Case.new(name: "#{file}:#{line}#{"##{k}" if k > 1}", source: print_last(src), expected:)
       end
     end
     [cases, "CRuby の bootstraptest（assert_equal の #{cases.size} 件）", "cruby", source_version(dir)]
@@ -120,7 +135,9 @@ def classify(c, mode, fuel_timeout)
   case exc
   when "LeanOutOfModel" then Outcome.new(name: c.name, kind: :out_of_model, reason: normalize(reason))
   when "LeanOutOfFuel" then Outcome.new(name: c.name, kind: :fuel, reason: "fuel 切れ")
-  else Outcome.new(name: c.name, kind: out == c.expected ? :match : :mismatch, reason: nil)
+  else
+    kind = out == c.expected ? :match : (c.spec_diff ? :spec_diff : :mismatch)
+    Outcome.new(name: c.name, kind:, reason: kind == :spec_diff ? c.spec_diff : nil)
   end
 end
 
@@ -181,6 +198,13 @@ lines << "| 合計 | #{total} | 100.0% |"
   lines << "| 理由 | 件数 |"
   lines << "| --- | ---: |"
   rows.each { |r, n| lines << "| #{r.to_s.gsub('|', '\\|').gsub("\n", ' ')} | #{n} |" }
+end
+spec_diffs = outcomes.select { _1.kind == :spec_diff }
+unless spec_diffs.empty?
+  lines << ""
+  lines << "## 仕様差（期待する出力が Spinel 固有の挙動）"
+  lines << ""
+  spec_diffs.each { lines << "- #{_1.name}: #{_1.reason}" }
 end
 mismatches = outcomes.select { _1.kind == :mismatch }.map(&:name)
 unless mismatches.empty?
