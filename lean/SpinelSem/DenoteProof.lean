@@ -1169,7 +1169,7 @@ theorem dispatchO_congr {mode : IntMode} {inv inv' : String → List Value → S
       exact primSendO_congr hi h
   | frange x y z =>
     simp only at h ⊢
-    by_cases hf : frangeFallback f = true
+    by_cases hf : frangeFallback y f = true
     · simp only [hf, ite_true] at h ⊢
       exact hi _ _ _ h
     · simp only [hf, Bool.false_eq_true, ite_false] at h ⊢
@@ -1248,7 +1248,7 @@ theorem dispatchO_eventually {mode : IntMode} {inv : String → List Value → S
       exact primSendO_eventually hi h
   | frange x y z =>
     simp only at h ⊢
-    by_cases hf : frangeFallback f = true
+    by_cases hf : frangeFallback y f = true
     · simp only [hf, ite_true] at h ⊢
       exact hi _ _ _ h
     · simp only [hf, Bool.false_eq_true, ite_false] at h ⊢
@@ -1824,7 +1824,7 @@ theorem stepMoreO_congr {blk blk' : List Value → St → Outcome Value} {n n' :
     (h : Conv (stepMoreO blk n v f vs st)) : stepMoreO blk' n' v f vs st = stepMoreO blk n v f vs st := by
   revert h
   unfold stepMoreO
-  split <;> first | exact fun h => numStepO_congr hb hn h | exact fun h => numStepKwO_congr hb hn h | exact fun h => fstepO_congr hb hn h | exact fun h => catchBrkO_congr (blockLoop_congr hb n n' 0 st hn) (fun _ _ _ => rfl) h | exact fun _ => rfl
+  split <;> first | exact fun h => numStepO_congr hb hn h | exact fun h => numStepKwO_congr hb hn h | exact fun h => fstepO_congr hb hn h | exact fun h => infStepO_congr hb hn h | exact fun h => catchBrkO_congr (blockLoop_congr hb n n' 0 st hn) (fun _ _ _ => rfl) h | exact fun _ => rfl
 
 theorem stepMoreO_eventually {blk : List Value → St → Outcome Value} {BLK : Nat → List Value → St → Outcome Value}
     {n : Nat} {v : Value} {f : String} {vs : List Value} {st : St}
@@ -1833,7 +1833,7 @@ theorem stepMoreO_eventually {blk : List Value → St → Outcome Value} {BLK : 
     Eventually (fun F => stepMoreO (BLK F) F v f vs st = stepMoreO blk n v f vs st) := by
   revert h
   unfold stepMoreO
-  split <;> first | exact fun h => numStepO_eventually hb h | exact fun h => numStepKwO_eventually hb h | exact fun h => fstepO_eventually hb h | exact fun h => catchBrkO_eventually (fun hc => blockLoop_eventually' hb hc) h | exact fun _ => Eventually.of fun _ => rfl
+  split <;> first | exact fun h => numStepO_eventually hb h | exact fun h => numStepKwO_eventually hb h | exact fun h => fstepO_eventually hb h | exact fun h => infStepO_eventually hb h | exact fun h => catchBrkO_eventually (fun hc => blockLoop_eventually' hb hc) h | exact fun _ => Eventually.of fun _ => rfl
 
 theorem blockSendO_congr {mode : IntMode} {blk blk' : List Value → St → Outcome Value} {n n' : Nat} {v : Value} {f : String}
     {vs : List Value} {st : St} (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) (hn : n ≤ n')

@@ -1302,9 +1302,11 @@ module SpinelAst
       return do_while(node, cond) if node.begin_modifier?
       { t: "while", cond:, body: with_jump(:while) { body(node.statements, discard: true) } }
     when Prism::RangeNode
-      # 段階11: `a..b`・`a...b`。両端のない Range（`1..`・`..5`）は読まない
-      raise Unsupported, "endless or beginless range (#{loc(node)})" if node.left.nil? || node.right.nil?
-      { t: "range", lo: expr(node.left), hi: expr(node.right), excl: node.exclude_end? }
+      # 段階11: `a..b`・`a...b`。段階99: 端のない Range（`1..`・`..5`）は書かれていない端を nil にして読む
+      # （Ruby の `1..` は `1..nil` と同じ Range を作る）。両端のない `(..)` は読まない
+      raise Unsupported, "range without both ends (#{loc(node)})" if node.left.nil? && node.right.nil?
+      { t: "range", lo: node.left ? expr(node.left) : { t: "nil" }, hi: node.right ? expr(node.right) : { t: "nil" },
+        excl: node.exclude_end? }
     when Prism::NextNode then jump_node(node, "next")
     when Prism::RetryNode then retry_node(node)
     when Prism::BreakNode then jump_node(node, "break")
@@ -1436,14 +1438,20 @@ module SpinelAst
     when Prism::RangeNode
       # 段階11: Integer のリテラルを両端にした範囲（`1..5`・`-5...0`）。`pat === v` は Range#===（cover?）
       # 段階97: 端の一方か両方が Float のリテラルの範囲（`0.0...0.5`・`1..2.5`）は Float の Range
+      # 段階99: 端の一方を書かない範囲（`80..`・`..59`）も Float の Range と同じ形（書かれていない端は nil）
       ends = [node.left, node.right]
-      unless ends.all? { |e| e.is_a?(Prism::IntegerNode) || e.is_a?(Prism::FloatNode) }
+      unless ends.compact.size >= 1 && ends.compact.all? { |e| e.is_a?(Prism::IntegerNode) || e.is_a?(Prism::FloatNode) }
         raise Unsupported, "when range pattern whose ends are not Integer or Float literals (#{loc(node)})"
       end
       if ends.all? { |e| e.is_a?(Prism::IntegerNode) }
         { t: "range", lo: node.left.value.to_s, hi: node.right.value.to_s, excl: node.exclude_end? }
       else
-        lit = ->(e) { e.is_a?(Prism::IntegerNode) ? { t: "int", v: e.value.to_s } : float_lit(e) }
+        lit = ->(e) do
+          if e.nil? then { t: "nil" }
+          elsif e.is_a?(Prism::IntegerNode) then { t: "int", v: e.value.to_s }
+          else float_lit(e)
+          end
+        end
         { t: "frange", lo: lit.(node.left), hi: lit.(node.right), excl: node.exclude_end? }
       end
     else raise Unsupported, "when pattern #{node.class} (#{loc(node)})"

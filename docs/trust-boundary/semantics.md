@@ -265,3 +265,24 @@
   Hash のキー、終わりのない Range
 - テストプログラム: `float_range_more.rb`・`float_range_more_spec.rb`・`spinel_bug_float_range_cover_range.rb`・
   `spinel_bug_int_float_range_methods.rb`
+
+## `1..2.5` のブロックなしの繰り返しと端のない Range（段階99。docs/decisions/2026-12-05-endless-range.md）
+
+- 始まりが Integer で終わりが Float の Range のブロックなしの `sum`（`sum(s)` も）・`count`・`size`: `sum` は終わり以下（端を含まなければ
+  未満）の最大の Integer までの Integer の Range の和（`frangeSumE`）。`size`・`count` は CRuby の `range_size` と同じく
+  `ruby_float_step_size(a.to_f, f, 1.0, excl)`（`frangeSizeF`。倍精度で数える）。終わりが +Infinity なら `size`・`count` は Infinity、
+  `sum` は終わらないので意味論の対象外。Spinel モードの Infinity の `size`・`count` は意味論の対象外（Spinel が Integer を返す。
+  `reports/2026-12-05-range-size-infinity.md`）
+- `Range#first(n)`: Integer の Range も Float の Range も、CRuby の `range_first` を写した本体 `rangeFirstM`（`builtinEnumTable` の
+  `Range#first`。始まりが nil なら RangeError、引数なしなら始まり、`n` が負なら ArgumentError、そうでなければ `each` で `n` 個まで集める。
+  Integer でない `n` と `2^24` 以上の `n` は意味論の対象外）。Integer の Range の `first(n)` はこれまで意味論の対象外だった
+- 端のない Range: `RangeEnd` に `nil` を足し、`1..`（`1..nil`）と `..5` を `Value.frange` で表す。`to_s`・`inspect`（`"1.."`・`"..5"`）、
+  `begin`・`end`、`first`・`min`（始まりのない Range は RangeError）、`last`・`max`（終わりのない Range は RangeError。`(...3).max` は 2）、
+  `cover?`・`include?`・`member?`・`===`（端のない側は比べない）、`==`（端のない側どうしは等しい）、`count`（Infinity）、`size`
+  （終わりのない Integer 始まりは Infinity、始まりが nil か Float なら TypeError）、`to_a`・`entries`（終わりのない Range は RangeError）、
+  `each`（終わりのない Integer 始まりは止まらない。始まりが nil なら TypeError「can't iterate from NilClass」）と Enumerable の本体
+  （`find`・`take`・`first(n)`・`each_with_index` など）、ブロックつきの `step`（終わりのない Integer 始まりで Integer の幅なら
+  `a.step(nil, d)` と同じ値を渡す）、`case/when` の端のない範囲のパターン（`80..`・`..59`）
+- **意味論の対象外**: 端のない Range を受け手にした `cover?(Range)`、`last(n)`（始まりが Integer で終わりが数のもの）、`nil..nil`、
+  Integer でも Float でもない端（`"a"..`）、終わりのない Range の `sum`
+- テストプログラム: `endless_range.rb`・`endless_range_spec.rb`・`spinel_bug_range_size_infinity.rb`・`spinel_bug_beginless_range_first.rb`

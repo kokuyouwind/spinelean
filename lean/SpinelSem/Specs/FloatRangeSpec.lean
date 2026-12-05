@@ -78,7 +78,7 @@ theorem grade_select (mode : IntMode) (v : Float.Model) :
         [(.frange (.float false 800 (-1)) (.float false 1000 (-1)) false)]] = .ok (gradeIdx v) := by
   simp only [caseSelect, patsMatch, casePat_frange_float, mkFRange_ff _ _ _ lit_0_60, mkFRange_ff _ _ _ lit_60_80,
     mkFRange_ff _ _ _ lit_80_100, caseEq_frange]
-  simp only [frangeCover, Value.isObj_float, Bool.false_eq_true, ite_false, numOrd, RangeEnd.toValue, Except.map, gradeIdx]
+  simp only [frangeCover, RangeEnd.isNil, Bool.false_or, Value.isObj_float, Bool.false_eq_true, ite_false, numOrd, RangeEnd.toValue, Except.map, gradeIdx]
   by_cases h0 : (ordLe (cmpFloat (floatLit 0 (-1)) v) && ordLt (cmpFloat v (floatLit 600 (-1)))) = true
   · simp [h0, Value.truthy]
   by_cases h1 : (ordLe (cmpFloat (floatLit 600 (-1)) v) && ordLt (cmpFloat v (floatLit 800 (-1)))) = true

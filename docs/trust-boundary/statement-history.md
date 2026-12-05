@@ -426,3 +426,20 @@ NaN どうしを比べる場面は対象外に）。凍結した主張は変え�
 `group_blk_step_at`（`P` の前提を「`L` 以降の書き換え」から「`L` と値の配列の番地の書き換え」に弱め、値の配列の番地の増え方を結論に
 足した）を足し、`group_blk_step` はその系にした。`tally_step`・`tallyItemE`・`TallyInv`・`tally_hin` を GroupTallyEnumLemmas.lean から
 TallyGroupLemmas.lean に移し、段階94 の `arr_tally_eql_call` の証明をこれで書き直した。どれも名前と主張は変えていない
+
+段階99（2026-12-05、`docs/decisions/2026-12-05-endless-range.md`）は凍結した主張を変えていない。意味論の `RangeEnd` に端のない側 `nil` を
+足したので、`RangeEnd` についてすべての値で述べていた凍結していない補題のうち、`nil` の端で成り立たなくなるものに「端が `nil` でない」
+前提を足した（どれも自動で埋まる既定の引数 `:= by simp` にしたので、端が Integer か Float の使い方は書き換えずに通る。前からある端の
+値については主張は同じ。弱める方向の変更として 2026-12-05 にユーザーが決定カードで承認）:
+- `RangeEnd.toValue_toFloat`（FloatRangeLemmas.lean）: `e ≠ .nil`
+- `blockSendO_frange_step`（FloatRangeLemmas.lean）: `hi ≠ .nil`（終わりのない Integer 始まりの Range の Integer の幅の `step` は `infStepO` にした）
+- `frange_step_inv`（FloatRangeLemmas.lean）: `lo ≠ .nil`・`hi ≠ .nil`
+- `dispatch_frange_cover_range`（FloatRangeMoreLemmas.lean）: `lo ≠ .nil`・`hi ≠ .nil`（端のない Range の `cover?(Range)` は意味論の対象外にした）
+- `frange_minmax_call`（FloatRangeMoreLemmas.lean）: `lo ≠ .nil`（始まりのない Range の `min` は RangeError）
+
+意味論の定義の変更をそのまま写した等式の補題: `evalSend_frange`・`dispatch_frange`（FloatRangeLemmas.lean）は `frangeSend` に `mode` の引数を
+足した形に（`sum`・`count`・`size` が Spinel モードで違うため）、`dispatch_frange` の前提は `frangeFallback hi f = false` に
+（終わりのない Range の `to_a` を本体に渡さないため）、`frange_include_float`・`frange_include_int` は `frangeSend mode` に書き換えた。
+`frangeIn`（FloatRangeMoreLemmas.lean）は終わりのない Range でいつも真になるように広げた（前からある端の値では同じ値）。
+`Range#first` を Enumerable の本体（`rangeFirstM`）に渡すようにしたので、`EnumBuiltin "Range" "first" false` のインスタンス
+（RubyMLemmas.lean）を消した（`(a..b).first` は本体を通ってもこれまでと同じ値を返す）。
