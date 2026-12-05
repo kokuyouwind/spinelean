@@ -229,3 +229,11 @@
 - **spinelean の Ruby の外**（`harness/ast.rb`）: ブロックを使う上のメソッドへの `super`（意味論の `super` はブロックを渡さない）、
   このファイルで定義していない組み込みのクラス・モジュールの `new`、トップレベルで代入していない定数の参照（モジュールの本体で代入した同じ名前の定数があっても）
 - テストプログラム: `coverage_fixes.rb`
+
+## ブロックなしの Hash#uniq（段階93。docs/decisions/2026-12-05-uniq-plain-bag.md）
+
+- ブロックなしの `Hash#uniq` を意味論に足した。CRuby は組の配列 `[k, v]` を作業用の Hash のキーにするが、Hash のキーは `eql?` で
+  どれも違うので組の配列もどれも違い、結果は `to_a` と同じになる。意味論は Hash の `uniq` の本体を `hashUniqE`（ブロックがあれば
+  Enumerable#uniq の本体 `enumUniqE`、なければ `to_a` の本体 `enumToAE`）にした。段階92 までは意味論の対象外だった
+- ブロックなしの Range・`include Enumerable` の `uniq` は変えていない（Enumerable#uniq の本体）
+- テストプログラム: `uniq_plain.rb`

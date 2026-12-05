@@ -116,6 +116,7 @@ CRuby・Spinel・意味論の差分テストで支えます。
 │   ├── SpinelSem/ArrayIndexLemmas.lean  # 段階77: Array#index・delete・uniq・- の一般の仕様（index は find_index と同じ本体、uniq は はじめて出た要素の列 uniqL）
 │   ├── SpinelSem/ShiftUniqLemmas.lean   # 段階78: Array#shift とブロックつきの uniq（uniqByL）・delete の一般の仕様（段階88 で状態を変えるブロックの uniq の arr_uniq_blk_inv と uniqKeysL、段階91 でブロック1回ぶんの共通の段 uniq_blk_step）
 │   ├── SpinelSem/UniqEnumLemmas.lean    # 段階91: 状態を変えるブロックを渡す Range・Hash・include Enumerable の uniq の一般の仕様（ブロックが状態を変えてよい each の約束 EachYieldsW。段階92 でブロックが受け手を書き換える hash_uniq_blk_end・EachYieldsMW）
+│   ├── SpinelSem/UniqPlainLemmas.lean   # 段階93: ブロックなしの Range・Hash・include Enumerable の uniq の一般の仕様と、配列のインスタンス変数に任せる each の EachYieldsMW（each_ivar_arr_yieldsMW）
 │   ├── SpinelSem/TakeWhileErrLemmas.lean  # 段階78: 例外の前にブロックが偽を返して止まる take_while の一般の仕様（break と例外の両方で止まりうる ChunkErrStopsW を前提にする）と chunk の場合
 │   ├── SpinelSem/UnshiftInsertLemmas.lean # 段階79: Array#unshift・insert（並びを崩さずに入れる insertSortedL）と Float を含む uniq・-・delete の補題
 │   ├── SpinelSem/SliceErrLemmas.lean    # 段階80: chunk_while・slice_when のブロックが例外を起こす形の受け渡し（SliceProcErr・*_errStopsF_v・enumr_slice_map_err。中心の繰り返しの一般形は SliceEachLemmas の arr_slice_p_core）
