@@ -1,7 +1,7 @@
 # reports/ — Spinel への報告候補の一覧（段階37 で整理）
 
 ここにあるのは matz/spinel への報告の**下書きだけ**です。未提出で、自動で issue や PR は立てません。提出はユーザーが判断します。
-対象は Spinel 2026.10.25 (2814693f6)、比較の基準は CRuby 4.0.4。72件の下書きを、原因が同じとみられるものにまとめ、優先度をつけました。
+対象は Spinel 2026.10.25 (2814693f6)、比較の基準は CRuby 4.0.4。73件の下書きを、原因が同じとみられるものにまとめ、優先度をつけました。
 upstream（matz/spinel の master）で直ったかは `make upstream-check`（`harness/upstream_check.rb`）で調べる。下書きの ```ruby のコードが、固定版で CRuby と違い upstream で一致すれば「直った」。正しい答えが CRuby と違うブロック（Spinel の固定長の Integer の決まりで決まるものなど）は、直前に `<!-- upstream-check expect-stdout:` と `-->` の行で囲んで正しい stdout を書く。
 `make check` の `reports-check`（`harness/check_reports.rb`）が、`reports/*.md` がこの一覧に1つずつ載っていることを検査します。
 
@@ -14,7 +14,7 @@ upstream（matz/spinel の master）で直ったかは `make upstream-check`（`
 
 ## 提出のまとめ方（案）
 
-同じ原因とみられるものは issue 1本にして、再現コードを並べるのがよさそうです。下の「束」が1本の issue の単位で、72件が28本になります。
+同じ原因とみられるものは issue 1本にして、再現コードを並べるのがよさそうです。下の「束」が1本の issue の単位で、73件が28本になります。
 
 | 束 | 優先度 | 題の案 | 含む下書き | 一緒にする理由 |
 |---|---|---|---|---|
@@ -45,12 +45,12 @@ upstream（matz/spinel の master）で直ったかは `make upstream-check`（`
 | T25 | S | ブロックなしの `step` が返す ArithmeticSequence が配列になる | arith-seq-array | 段階81 で見つけた。`each`・`to_a`・`size`・`first(n)`・`last(n)` などの値は同じ。配列との `==` が true、Float の列の `first` が Float、`each_with_index` の値が配列になる（静かに違う）。`begin`・`next` などは NoMethodError |
 | T26 | B | `step` の引数の読み方（`to:` なしの `by:`、Float の無限大の終わり、Float の終わりのない列） | step-by-only, step-float-inf-limit, float-step-endless-block | 段階84 で見つけた。step-by-only は`by:` を位置の引数の Hash（終わり）として読んでいるように見える。`to:` と一緒なら動き、キーワード引数なしの終わりのない `step` も動く。例外になるので静かには違わない。step-float-inf-limit は終わりが Float の無限大で受け手と幅が Integer のとき、CRuby が Integer を渡すのに Spinel は Float を渡す（静かに違うが、書き方はまれ）。float-step-endless-block は Float が絡む終わりのない列にブロックを渡すと TypeError（nil を Float にしようとする）か、ブロックを呼ばずに受け手を返す（`1.0.step { ... }`。静かに違う） |
 | T27 | C | 別々に作った NaN を Hash のキー・`uniq`・`-` で同じものとみなす | nan-hash-key-by-value | 段階89 で見つけた1件。CRuby は NaN を同一性で比べる（別々に作った NaN は別のキー）。Spinel の Float は同一性を持たないので、意図的な仕様差かもしれない。質問の形がよい |
-| T28 | S | Float の Range の端の値と `cover?`・ブロックなしの `each` | float-range-int-end, float-range-cover-range, float-range-blockless-each | 段階97 で見つけた。int-end と cover-range はエラーなしに違う値になる（S）。blockless-each は TypeError が早く出るだけ（B 相当）。どれも Float の Range の扱いなので1本にまとめる |
+| T28 | S | Float の Range の端の値と `cover?`・ブロックなしの `each`・`1..2.5` の一部のメソッド | float-range-int-end, float-range-cover-range, float-range-blockless-each, int-float-range-methods | 段階97・98 で見つけた。int-float-range-methods は NoMethodError で止まる（B 相当）。int-end と cover-range はエラーなしに違う値になる（S）。blockless-each は TypeError が早く出るだけ（B 相当）。どれも Float の Range の扱いなので1本にまとめる |
 
 おすすめの提出順: T1 → T4 → T3（poly-receiver）→ T7 → T2 → T5 → T6 → T11 → 残り。
 T1 は再現が3行で、`n.times { n -= 1 }` のような書き方は実際のコードにもありうる。T4 は件数が多いので、1本にまとめると直す側にも原因が見えやすい。
 
-## すべての下書き（72件）
+## すべての下書き（73件）
 
 「回帰」は `tests/programs/` の `# spinel-bug:` つきの再現（`make check` の `harness` が、Spinel がまだ違う結果を出すことを確かめる）。
 「分類」は `harness/fuzz.rb` の `KNOWN_BUGS` / `COMPILE_BUGS` の id（ランダム差分テストが既知として扱う）。
@@ -127,8 +127,9 @@ T1 は再現が3行で、`n.times { n -= 1 }` のような書き方は実際の�
 | 2026-12-05-nan-hash-key-by-value | T27 | C | 別々に作った NaN を Hash のキー・`uniq`・`-` で同じものとみなす | なし | なし |
 | 2026-12-05-enum-uniq-reads-first | T10 | B | Hash と include Enumerable のクラスの `uniq { ... }` がブロックを呼ぶ前に要素を全部読み、ブロックの書き換えを見ず、新しいキーでも RuntimeError にならない | uniq_receiver_mut | なし |
 | 2026-12-05-float-range-int-end | T28 | S | 始まりが Float で終わりが Integer の Range（`0.5..3`）を変数に入れると、`end`・`last`・`max` が Float になる | spinel_bug_float_range_end | |
-| 2026-12-05-float-range-cover-range | T28 | S | `(1.0..2.0).cover?(1.0..1.5)` が false になる（Integer の Range では true） | | |
+| 2026-12-05-float-range-cover-range | T28 | S | `(1.0..2.0).cover?(1.0..1.5)` が false になる（Integer の Range では true） | spinel_bug_float_range_cover_range | |
 | 2026-12-05-float-range-blockless-each | T28 | B | 始まりが Float の Range のブロックなしの `each` がその場で TypeError になり、`each_slice(0)` の ArgumentError より先に出る | spinel_bug_float_range_each | |
+| 2026-12-05-int-float-range-methods | T28 | B | `(1..2.5).sum { }`・`inject(10) { }`・`sort_by { }` が NoMethodError（`1..3` では動く） | spinel_bug_int_float_range_methods | |
 
 ## 整理の方針と注意
 

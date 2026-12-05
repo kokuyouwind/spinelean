@@ -43,10 +43,10 @@ theorem dispatch_frange (call : Callee) (lo hi : RangeEnd) (x : Bool) (f : Strin
 
 /-- Float の Range へのブロックつきの呼び出し（Enumerable の本体に渡さないメソッド）は組み込みのメソッド。 -/
 theorem sendBlock_frange (call : Callee) (lo hi : RangeEnd) (x : Bool) (f : String) (vs : List Value) (blk : Block)
-    [he : EnumBuiltin "Range" f true] :
+    (hb : frangeBlockFallback lo f = false := by first | decide | rfl) :
     sendBlock call (.frange lo hi x) f vs blk c st =
       blockSendO c.mode (fun ws s => blk.run ws c s) c.fuel (.frange lo hi x) f vs st := by
-  simp only [sendBlock, blockDispatchO, he.ok, Bool.false_eq_true, ite_false]
+  simp only [sendBlock, blockDispatchO, hb, Bool.false_eq_true, ite_false]
 
 /-- 両端が NaN でなければ Float の Range ができる。 -/
 theorem rangeM_frange (x : Bool) (lo hi : RangeEnd) (a b : Value) (ha : a = lo.toValue) (hb : b = hi.toValue)
@@ -155,7 +155,7 @@ theorem frange_uniq_call {ms : Methods} {k : Nat} {a : Float.Model} {hi : RangeE
   simp [enumUniqE_eq, enumMethod, withHomeO, catchRetO, enumFoldE, enumEachE, Expr.hasProcRet, Expr.hasProcRetList]
   simp [rubym, denote, selfVal, evalSelf, liftE, Env.set, List.lookup, Env.lookup, selfKey, denoteArgs_nil, denoteArgs_cons,
     hashLit, hashLitO, hashLitKeysOk, hashPairs, arrLit, allocO, enumS, enumR, hashKeyLike, hashKeyOk, isNaNKey]
-  rw [sendBlock_frange, blockSendO_frange_each]
+  rw [sendBlock_frange (lo := .float a) (f := "each") (hb := rfl), blockSendO_frange_each]
   simp [uniqBodyE_hasProcRet]
 
 end SpinelSem

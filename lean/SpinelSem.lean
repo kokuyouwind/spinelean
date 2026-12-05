@@ -90,3 +90,4 @@ import SpinelSem.TallyGroupLemmas
 import SpinelSem.GroupTallyEnumLemmas
 import SpinelSem.GroupHashLemmas
 import SpinelSem.FloatRangeLemmas
+import SpinelSem.FloatRangeMoreLemmas

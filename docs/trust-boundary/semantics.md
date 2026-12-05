@@ -248,5 +248,20 @@
 - 始まりが Float の Range を繰り返すメソッド（`each`・Enumerable の本体・`map`・`sum`・`count`・`size`・`first(n)` など）は
   TypeError「can't iterate from Float」
 - **意味論の対象外**: 始まりが Integer で終わりが Float の Range を繰り返すこと、`cover?` に Range を渡す形（Integer の Range の受け手に
-  Float の Range を渡す形も）、`minmax`、`hash`・`eql?`、Hash のキー、終わりのない Range
+  Float の Range を渡す形も）、`minmax`、`hash`・`eql?`、Hash のキー、終わりのない Range（前の3つは段階98 で入れた）
 - テストプログラム: `float_range.rb`・`float_range_spec.rb`・`spinel_bug_float_range_end.rb`・`spinel_bug_float_range_each.rb`
+
+## Float の Range の残り（段階98。docs/decisions/2026-12-05-float-range-more.md）
+
+- `minmax`（ブロックなし）: Integer の Range と同じ本体 `[self.min, self.max]`（CRuby の `range_minmax`）。`(1.0...2.0).minmax` は
+  `max` の TypeError
+- `cover?` に Range を渡す形: CRuby の `r_cover_range_p` を写した `coverRangeR`（端は Integer か Float。受け手が Integer の Range でも
+  Float の Range でも）。両端が Integer のときは従来の `rangeCoverRange` と同じ値（`coverRangeR_int`）。`include?`・`member?`・`===` に
+  Range を渡すと false
+- 始まりが Integer で終わりが Float の Range（`1..2.5`）の繰り返し: ブロックつきの `each` は CRuby の `range_each_func` と同じく、
+  始まりから1つずつ増やした Integer を終わりと正確に比べ、越えない（端を含まなければ届かない）うちに渡す（`frangeNext`）。ほかの
+  繰り返すメソッドは Enumerable の本体に渡す（`frangeBlockFallback`。ブロックなしは段階97 から）
+- **意味論の対象外**: `1..2.5` のブロックなしの `sum`・`count`・`size`・`first(n)`・`last(n)`、`minmax` のブロックつき、`hash`・`eql?`、
+  Hash のキー、終わりのない Range
+- テストプログラム: `float_range_more.rb`・`float_range_more_spec.rb`・`spinel_bug_float_range_cover_range.rb`・
+  `spinel_bug_int_float_range_methods.rb`

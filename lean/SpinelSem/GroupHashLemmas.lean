@@ -9,6 +9,7 @@ docs/decisions/2026-12-05-group-by-hash.md。Hash の Enumerable の本体は `e
 - `hash_group_by_blk_mut_inv`: 受け手の Hash の組の値も書き換えうるブロックの `group_by`。結果は、組ごとに作った配列の番地の列
   `qs`（`PairsAt`）を要素の列にした `GroupAt`
 - `hash_group_by_blk_inv`: Hash を書き換えないブロックの形（上の系）
+- `hash_group_by_blk_end`（段階98）: ブロックが例外を起こしてもよい形。`hash_group_by_blk_mut_inv` はこの系
 
 値の配列の番地 `ps` と組の配列の番地 `qs` はどちらもヒープの末尾に作るので、互いに違うことを繰り返しの不変条件で追う
 （`group_by` が値の配列を書き換えても組の配列は変わらない）。
@@ -49,18 +50,27 @@ theorem builtinEnumTarget_hashGroupBy :
         body := (enumMethod "Hash" "group_by" [] [] groupByBodyE).body.assocEach }, true) := by
   with_unfolding_all rfl
 
-/-- **組み込みの Hash の `group_by`（受け手も書き換えうるブロック、段階96）**: Hash（番地 `a`、はじめの組 `es0`）について、
-`%each_assoc` が `i` 回目に読む組を `es[i]`（`es` は `es0` と同じ数）とする。`i` 回目の前（不変条件 `J i`）に Hash の `i` 番目の
-組が `es[i]` で、ブロックが `i` 番目の組の新しい配列 `[k, v]`（番地 `p`）を受けて Hash のキーにできる種類の値 `ks[i]`
-（`hashKeyLike`。NaN は列の中に多くても1つ）を返し、Hash の組の値だけを書き換えて（既定値と `each` の数は変えない）`J i` を
-`J (i + 1)` に進めるなら、`group_by` は新しい Hash（番地 `st.heap.length`）を返す。組ごとに作った配列の番地の列 `qs` は `es` を
-順に指し（`PairsAt`）、結果の Hash の組と値の配列は、要素の列を `qs.map (.ref "Array")` にした `GroupAt`（キーは
-`uniqByL keyNorm ks`、`j` 番目のキーの値は `eql?` でそのキーと同じキーの組の配列を元の順に並べた配列）。`J es.length` が成り立ち、
-Hash の `each` の数は元に戻る。ブロックは呼び出し元の変数（`frames`）・出力・ヒープの `W` の番地と Hash `a` を書き換え、ヒープの
-末尾に足してよい。`J` は、ローカル変数（`env`）、ヒープの末尾に足すこと、`st.heap.length` 以降の番地の書き換え（`group_by` が
-作る Hash と値の配列）、Hash `a` の `each` の数の書き換えで変わらないものにする。Hash を書き換えないなら `hash_group_by_blk_inv`。 -/
-theorem hash_group_by_blk_mut_inv {ms : Methods} {k a : Nat} {es0 es : List (Value × Value)} {d : Value} {n : Nat}
-    {ks : List Value} {c : Ctx} {st : St} {ub : Blk} {W : Nat → Prop} {J : Nat → St → Prop}
+/-- `group_by` の本体のブロックの1回で、利用者のブロックが例外を起こすと、本体も同じ例外で止まる（ローカル変数と `frames` のほかは
+ブロックの後の状態のまま。段階98）。 -/
+theorem group_blk_step_exc {call : Callee} {c : Ctx} {ub : Blk} (hc : c.blk = some ub) {L : Nat} {ps : List Nat}
+    {l kl : List Value} {x : Value} {s s1 : St} {cl m : String} {r : Value} (hI : GroupInv L ps l kl s)
+    (hrun : ub [x] { s with env := s.env.set "%x" x } = (.error (.exc cl m r), s1)) :
+    ∃ E F, (blockM [enumX] [enumX, enumY, cmpVar] (denote call groupItemE)).run [x] c s =
+      (.error (.exc cl m r), { s1 with env := E, frames := F }) := by
+  obtain ⟨-, -, hm, -, -, -⟩ := hI
+  have hm1 : List.lookup blockMarker (s.env.set "%x" x) = some (.bool true) := by
+    rw [lookup_set_ne _ _ (by decide)]; exact hm
+  simp [groupItemE, enumPushE, Block.run, blockM, blockO, bindParams, rubym, enumX, enumY, enumW, enumR, cmpVar,
+    denoteArgs_cons, denoteArgs_nil, denote, var, hm1, env_lookup_eq, lookup_set_self, yieldM, yieldO, hc]
+  rw [hrun]
+  simp [bindO, handleO, excO]
+
+/-- **組み込みの Hash の `group_by`（受け手も書き換えうるブロック・例外で止まりうる形、段階98）**: `hash_group_by_blk_mut_inv` の
+条件で、ブロックが例外を起こしてもよい形（段階92 の `hash_uniq_blk_end` と同じ形）。ある回でブロックが例外を起こし、そのときの状態で
+`Q` が成り立つなら、`group_by` も同じ例外で止まり、Hash の `each` の数は元に戻る（そのあとは Hash に新しいキーを足せる）。`Q` は、
+ローカル変数（`env`）と `frames`、Hash `a` の `each` の数の書き換えで変わらないものにする。 -/
+theorem hash_group_by_blk_end {ms : Methods} {k a : Nat} {es0 es : List (Value × Value)} {d : Value} {n : Nat}
+    {ks : List Value} {c : Ctx} {st : St} {ub : Blk} {W : Nat → Prop} {J : Nat → St → Prop} {Q : Error → St → Prop}
     (hms : NoDef ms "Hash#group_by&") (hc : c.blk = some ub) (ha : hashGet st.heap a = some (es0, d, n))
     (hlen0 : es0.length = es.length) (hfuel : es.length < c.fuel)
     (hlen : ks.length = es.length) (hkey : ∀ v ∈ ks, hashKeyLike v = true) (hnan : ks.countP isNaNKey ≤ 1)
@@ -69,16 +79,22 @@ theorem hash_group_by_blk_mut_inv {ms : Methods} {k a : Nat} {es0 es : List (Val
     (hJa : ∀ i s (t : Heap), J i s → J i { s with heap := s.heap ++ t })
     (hJs : ∀ i s j o, J i s → st.heap.length ≤ j → J i { s with heap := s.heap.set j o })
     (hJc : ∀ i s es' m m', J i s → s.heap[a]? = some (.hash es' d m) → J i { s with heap := s.heap.set a (.hash es' d m') })
+    (hQe : ∀ e s (E : Env) F, Q e s → Q e { s with env := E, frames := F })
+    (hQc : ∀ e s es' m m', Q e s → s.heap[a]? = some (.hash es' d m) → Q e { s with heap := s.heap.set a (.hash es' d m') })
     (hJ0 : J 0 st)
     (hcur : ∀ i (hi : i < es.length) s es' m, J i s → s.heap[a]? = some (.hash es' d m) → es'[i]? = some es[i])
     (hblk : ∀ i (hi : i < es.length) s p es', J i s → HeapUpd (fun j => W j ∨ j = a) st.heap s.heap →
       s.heap[a]? = some (.hash es' d (n + 1)) → arrGet s.heap p = some [es[i].1, es[i].2] →
-      ∃ s' es'', ub [.ref "Array" p] s = (.ok (ks[i]'(by omega)), s') ∧ s'.env = s.env ∧
-        HeapUpd (fun j => W j ∨ j = a) s.heap s'.heap ∧ s'.heap[a]? = some (.hash es'' d (n + 1)) ∧ J (i + 1) s') :
-    ∃ s' ps qs, table ms (k + 1) (blockName (methodKey "Hash" "group_by")) [.ref "Hash" a] c st =
+      (∃ s' es'', ub [.ref "Array" p] s = (.ok (ks[i]'(by omega)), s') ∧ s'.env = s.env ∧
+        HeapUpd (fun j => W j ∨ j = a) s.heap s'.heap ∧ s'.heap[a]? = some (.hash es'' d (n + 1)) ∧ J (i + 1) s') ∨
+      (∃ s' es'' cl msg r, ub [.ref "Array" p] s = (.error (.exc cl msg r), s') ∧
+        HeapUpd (fun j => W j ∨ j = a) s.heap s'.heap ∧ s'.heap[a]? = some (.hash es'' d (n + 1)) ∧ Q (.exc cl msg r) s')) :
+    (∃ s' ps qs, table ms (k + 1) (blockName (methodKey "Hash" "group_by")) [.ref "Hash" a] c st =
       (.ok (.ref "Hash" st.heap.length), s') ∧ s'.env = st.env ∧ HeapUpd (fun j => W j ∨ j = a) st.heap s'.heap ∧
       (∃ es', s'.heap[a]? = some (.hash es' d n)) ∧ PairsAt s'.heap qs es ∧
-      GroupAt st.heap.length ps (qs.map (.ref "Array")) ks s'.heap ∧ J es.length s' := by
+      GroupAt st.heap.length ps (qs.map (.ref "Array")) ks s'.heap ∧ J es.length s') ∨
+    (∃ e s', table ms (k + 1) (blockName (methodKey "Hash" "group_by")) [.ref "Hash" a] c st = (.error e, s') ∧
+      HeapUpd (fun j => W j ∨ j = a) st.heap s'.heap ∧ (∃ es', s'.heap[a]? = some (.hash es' d n)) ∧ Q e s') := by
   obtain ⟨h1, h2, h3⟩ := hms
   have hA := heap_of_hashGet ha
   have hlt : a < st.heap.length := (List.getElem?_eq_some_iff.1 hA).1
@@ -97,9 +113,13 @@ theorem hash_group_by_blk_mut_inv {ms : Methods} {k a : Nat} {es0 es : List (Val
   let I : Nat → St → Prop := fun i s => ∃ ps qs es', GroupInv L ps (qs.map (.ref "Array")) (ks.take i) s ∧
     PairsAt s.heap qs (es.take i) ∧ (∀ q ∈ qs, L < q) ∧ (∀ q ∈ qs, q ∉ ps) ∧ HeapUpd W' st.heap s.heap ∧
     s.heap[a]? = some (.hash es' d (n + 1)) ∧ J i s
+  let Q' : Error → St → Prop := fun e s => (∃ cl msg r, e = .exc cl msg r) ∧ ∃ es', HeapUpd W' st.heap s.heap ∧
+    s.heap[a]? = some (.hash es' d (n + 1)) ∧ Q e s
   have hstep : ∀ i (hi : i < es.length) s, I i s →
-      ∃ v s', BK [.ref "Array" s.heap.length] { s with heap := s.heap ++ [.arr [es[i].1, es[i].2]] } = (.ok v, s') ∧
-        I (i + 1) s' := by
+      (∃ v s', BK [.ref "Array" s.heap.length] { s with heap := s.heap ++ [.arr [es[i].1, es[i].2]] } = (.ok v, s') ∧
+        I (i + 1) s') ∨
+      (∃ e s', BK [.ref "Array" s.heap.length] { s with heap := s.heap ++ [.arr [es[i].1, es[i].2]] } = (.error e, s') ∧
+        Q' e s') := by
     intro i hi s ⟨ps, qs, es', hG, hqs, hqL, hdis, hu, hsa, hJ⟩
     subst hBK
     have hlenq : qs.length = i := by have := hqs.length_eq; simp at this; omega
@@ -111,8 +131,15 @@ theorem hash_group_by_blk_mut_inv {ms : Methods} {k a : Nat} {es0 es : List (Val
     have hup : HeapUpd W' st.heap sp.heap := hu.trans (HeapUpd.append _ _ _)
     have hsa' : sp.heap[a]? = some (.hash es' d (n + 1)) := by
       simp only [sp]; rw [List.getElem?_append_left (by have := hu.1; omega)]; exact hsa
-    obtain ⟨s1, es'', hrun, henv, hu1, hsa1, hJ1⟩ := hblk i hi { sp with env := sp.env.set "%x" (.ref "Array" p) } p es'
-      (hJe _ _ _ (hJa _ _ _ hJ)) hup hsa' hpp
+    have hGI : GroupInv L ps (qs.map (.ref "Array")) (ks.take i) sp := ⟨hG.1.append _, hG.2⟩
+    rcases hblk i hi { sp with env := sp.env.set "%x" (.ref "Array" p) } p es'
+      (hJe _ _ _ (hJa _ _ _ hJ)) hup hsa' hpp with
+      ⟨s1, es'', hrun, henv, hu1, hsa1, hJ1⟩ | ⟨s1, es'', cl, msg, r, hrun, hu1, hsa1, hQ1⟩
+    rotate_left
+    · right
+      obtain ⟨E, F, h⟩ := group_blk_step_exc (call := table ms k) hc hGI hrun
+      exact ⟨_, _, h, ⟨cl, msg, r, rfl⟩, es'', hup.trans hu1, hsa1, hQe _ _ _ _ hQ1⟩
+    left
     have hpps : p ∉ ps := fun h => Nat.lt_irrefl _ (hps p h)
     have hqL' : ∀ q ∈ qs ++ [p], L < q := by
       intro q hq
@@ -148,7 +175,6 @@ theorem hash_group_by_blk_mut_inv {ms : Methods} {k a : Nat} {es0 es : List (Val
           · exact fun e => hdis' q hq (e ▸ hj)
         simp only [arrGet] at h ⊢; rw [List.getElem?_set_ne hqj]; exact h
       · rw [List.getElem?_set_ne (by omega)]; exact hsa
-    have hGI : GroupInv L ps (qs.map (.ref "Array")) (ks.take i) sp := ⟨hG.1.append _, hG.2⟩
     obtain ⟨v, s2, ps', h, hI2, hu2, ⟨hJ2, hpa2, hsa2⟩, hps'⟩ := group_blk_step_at (call := table ms k) hc (H0 := st.heap)
       (L := L) (Nat.le_refl _) hW' P (fun s e ⟨h1, h2, h3⟩ => ⟨hJe _ _ _ h1, h2, h3⟩) hPa hPs
       (by simp [hlenq]; omega) hGI hup (group_hin hkey hnan hik ps) hrun henv hu1 hP1
@@ -174,13 +200,14 @@ theorem hash_group_by_blk_mut_inv {ms : Methods} {k a : Nat} {es0 es : List (Val
     · have : a ≠ q := fun h => hw (.inr h.symm)
       rw [List.getElem?_set_ne this]; simp only [S0]; rw [List.getElem?_append_left hq]
     · exact List.getElem?_set_self (by simp [S0]; omega)
-  rcases each_assoc_mut (mode := c.mode) (st := S0) I (fun _ _ => False) (hashGet_append_left ha) hlen0
+  rcases each_assoc_mut (mode := c.mode) (st := S0) I Q' (hashGet_append_left ha) hlen0
     (fun i hi s hI => by
       obtain ⟨_, _, es', _, _, _, _, _, hsa, hJ⟩ := hI
       exact ⟨es', d, n + 1, by simp [hashGet, hsa], hcur i hi s es' (n + 1) hJ hsa⟩)
-    (fun i hi s hI => .inl (hstep i hi s hI)) hfuel hI0 with
-    ⟨s', h, ⟨ps, qs, es', hG, hqs, hqL, hdis, hu, hsa, hJ⟩⟩ | ⟨_, _, _, hf⟩
-  · simp only [S0, E0, L] at h
+    hstep hfuel hI0 with
+    ⟨s', h, ⟨ps, qs, es', hG, hqs, hqL, hdis, hu, hsa, hJ⟩⟩ | ⟨e, s', h, ⟨cl, msg, r, rfl⟩, es', hu, hsa, hQ⟩
+  · left
+    simp only [S0, E0, L] at h
     rw [h, hashIterSet_heap hsa]
     simp only [Nat.add_sub_cancel]
     have hr := hG.2.1
@@ -197,7 +224,48 @@ theorem hash_group_by_blk_mut_inv {ms : Methods} {k a : Nat} {es0 es : List (Val
     · have hG' := hG.1.set_ne (j := a) (by omega) (fun hm => by have := hG.1.2.2.2.1 a hm; omega) (.hash es' d n)
       simpa [List.take_of_length_le (show ks.length ≤ es.length by omega)] using hG'
     · simpa [List.take_of_length_le] using hJ
-  · exact hf.elim
+  · right
+    simp only [S0, E0, L] at h
+    rw [h, hashIterSet_heap hsa]
+    simp only [Nat.add_sub_cancel]
+    refine ⟨_, _, by simp [bindO, brkResult], ⟨by simpa using hu.1, fun q hq hw => ?_⟩,
+      ⟨es', List.getElem?_set_self (by have := hu.1; omega)⟩, hQc _ _ _ _ _ hQ hsa⟩
+    have hqa : q ≠ a := fun h => hw (.inr h)
+    rw [List.getElem?_set_ne (Ne.symm hqa)]; exact hu.2 q hq hw
+
+/-- **組み込みの Hash の `group_by`（受け手も書き換えうるブロック、段階96）**: Hash（番地 `a`、はじめの組 `es0`）について、
+`%each_assoc` が `i` 回目に読む組を `es[i]`（`es` は `es0` と同じ数）とする。`i` 回目の前（不変条件 `J i`）に Hash の `i` 番目の
+組が `es[i]` で、ブロックが `i` 番目の組の新しい配列 `[k, v]`（番地 `p`）を受けて Hash のキーにできる種類の値 `ks[i]`
+（`hashKeyLike`。NaN は列の中に多くても1つ）を返し、Hash の組の値だけを書き換えて（既定値と `each` の数は変えない）`J i` を
+`J (i + 1)` に進めるなら、`group_by` は新しい Hash（番地 `st.heap.length`）を返す。組ごとに作った配列の番地の列 `qs` は `es` を
+順に指し（`PairsAt`）、結果の Hash の組と値の配列は、要素の列を `qs.map (.ref "Array")` にした `GroupAt`（キーは
+`uniqByL keyNorm ks`、`j` 番目のキーの値は `eql?` でそのキーと同じキーの組の配列を元の順に並べた配列）。`J es.length` が成り立ち、
+Hash の `each` の数は元に戻る。ブロックは呼び出し元の変数（`frames`）・出力・ヒープの `W` の番地と Hash `a` を書き換え、ヒープの
+末尾に足してよい。`J` は、ローカル変数（`env`）、ヒープの末尾に足すこと、`st.heap.length` 以降の番地の書き換え（`group_by` が
+作る Hash と値の配列）、Hash `a` の `each` の数の書き換えで変わらないものにする。Hash を書き換えないなら `hash_group_by_blk_inv`。 -/
+theorem hash_group_by_blk_mut_inv {ms : Methods} {k a : Nat} {es0 es : List (Value × Value)} {d : Value} {n : Nat}
+    {ks : List Value} {c : Ctx} {st : St} {ub : Blk} {W : Nat → Prop} {J : Nat → St → Prop}
+    (hms : NoDef ms "Hash#group_by&") (hc : c.blk = some ub) (ha : hashGet st.heap a = some (es0, d, n))
+    (hlen0 : es0.length = es.length) (hfuel : es.length < c.fuel)
+    (hlen : ks.length = es.length) (hkey : ∀ v ∈ ks, hashKeyLike v = true) (hnan : ks.countP isNaNKey ≤ 1)
+    (hW : ∀ j, W j → j < st.heap.length)
+    (hJe : ∀ i s (e : Env), J i s → J i { s with env := e })
+    (hJa : ∀ i s (t : Heap), J i s → J i { s with heap := s.heap ++ t })
+    (hJs : ∀ i s j o, J i s → st.heap.length ≤ j → J i { s with heap := s.heap.set j o })
+    (hJc : ∀ i s es' m m', J i s → s.heap[a]? = some (.hash es' d m) → J i { s with heap := s.heap.set a (.hash es' d m') })
+    (hJ0 : J 0 st)
+    (hcur : ∀ i (hi : i < es.length) s es' m, J i s → s.heap[a]? = some (.hash es' d m) → es'[i]? = some es[i])
+    (hblk : ∀ i (hi : i < es.length) s p es', J i s → HeapUpd (fun j => W j ∨ j = a) st.heap s.heap →
+      s.heap[a]? = some (.hash es' d (n + 1)) → arrGet s.heap p = some [es[i].1, es[i].2] →
+      ∃ s' es'', ub [.ref "Array" p] s = (.ok (ks[i]'(by omega)), s') ∧ s'.env = s.env ∧
+        HeapUpd (fun j => W j ∨ j = a) s.heap s'.heap ∧ s'.heap[a]? = some (.hash es'' d (n + 1)) ∧ J (i + 1) s') :
+    ∃ s' ps qs, table ms (k + 1) (blockName (methodKey "Hash" "group_by")) [.ref "Hash" a] c st =
+      (.ok (.ref "Hash" st.heap.length), s') ∧ s'.env = st.env ∧ HeapUpd (fun j => W j ∨ j = a) st.heap s'.heap ∧
+      (∃ es', s'.heap[a]? = some (.hash es' d n)) ∧ PairsAt s'.heap qs es ∧
+      GroupAt st.heap.length ps (qs.map (.ref "Array")) ks s'.heap ∧ J es.length s' :=
+  (hash_group_by_blk_end (Q := fun _ _ => False) hms hc ha hlen0 hfuel hlen hkey hnan hW hJe hJa hJs hJc (fun _ _ _ _ h => h)
+    (fun _ _ _ _ _ h _ => h) hJ0 hcur (fun i hi s p es' hJ hu hsa hp => .inl (hblk i hi s p es' hJ hu hsa hp))).elim id
+    (fun ⟨_, _, _, _, _, h⟩ => h.elim)
 
 /-- **組み込みの Hash の `group_by`（状態を変えるブロック、段階96）**: Hash（番地 `a`、組 `es`）について、ブロックが `i` 番目の
 組の新しい配列 `[k, v]`（番地 `p`）を受けて Hash のキーにできる種類の値 `ks[i]`（`hashKeyLike`。NaN は列の中に多くても1つ）を
