@@ -133,12 +133,17 @@ theorem floatBinOp_noOut (mode : IntMode) (op : BinOp) (v w : Value) : NoOut (fl
 theorem objEq_noOut (v w : Value) : NoOut (objEq v w) := by
   unfold objEq; noout_tac
 
+theorem frangeBinOp_noOut (op : BinOp) (v w : Value) : NoOut (frangeBinOp op v w) := by
+  unfold frangeBinOp; noout_tac
+
 theorem evalBinOp_noOut (mode : IntMode) (op : BinOp) (a b : Value) : NoOut (evalBinOp mode op a b) := by
   unfold evalBinOp
   split
   · exact intBinOp_noOut _ _ _ _
   · exact floatBinOp_noOut _ _ _ _
   · exact floatBinOp_noOut _ _ _ _
+  · exact frangeBinOp_noOut _ _ _
+  · exact frangeBinOp_noOut _ _ _
   · intro e h
     split at h
     · split at h
