@@ -15,11 +15,11 @@ def grade(score)
   end
 end
 
-# a から b まで幅 s で刻んだ値を集める（Float の step）
-def steps(a, b, s)
-  xs = []
-  (a..b).step(s) { |x| xs << x }
-  xs
+# a から b まで幅 s で刻んだ値の和（Float の step）
+def step_sum(a, b, s)
+  t = 0.0
+  (a..b).step(s) { |x| t += x }
+  t
 end
 
 # Float から始まる Range は繰り返せない（uniq は TypeError）
@@ -41,8 +41,9 @@ p grade(60.0)
 p grade(79.99)
 p grade(80)
 p grade(100.5)
-p steps(0.0, 1.0, 0.25)
-p steps(1.0, 2.0, 0.3)
-p steps(1, 2.5, 0.5)
+p step_sum(0.0, 1.0, 0.25)
+p step_sum(1.0, 2.0, 0.3)
+p step_sum(1, 2.5, 0.5)
+p (0.0..1.0).step(0.25).to_a
 p iter_error(1.0, 3.0)
 p iter_error(0.5, 1)

@@ -237,3 +237,16 @@
   Enumerable#uniq の本体 `enumUniqE`、なければ `to_a` の本体 `enumToAE`）にした。段階92 までは意味論の対象外だった
 - ブロックなしの Range・`include Enumerable` の `uniq` は変えていない（Enumerable#uniq の本体）
 - テストプログラム: `uniq_plain.rb`
+
+## Float の Range（段階97。docs/decisions/2026-12-05-float-range.md）
+
+- 端の少なくとも一方が Float の Range（`Value.frange`。端は `RangeEnd`）を足した。NaN の端は ArgumentError「bad value for range」
+- 繰り返さないメソッド: `include?`・`member?`・`cover?`・`===`（Integer と Float は正確に比べる）、`begin`・`first`・`end`・`last`・
+  `exclude_end?`、`min`・`max`（CRuby の `range_min`・`range_max` の場合分け。端を含まない Float の終わりの `max` は TypeError）、
+  `to_s`・`inspect`、`==`・`!=`（両端を `==` で比べる。`(1..2) == (1.0..2.0)` は true）、`case/when` の Float の範囲のパターン
+- `step`: ブロックつきは `ruby_float_step`（段階47 の `fstepO`）、ブロックなしは ArithmeticSequence（段階81 の本体）
+- 始まりが Float の Range を繰り返すメソッド（`each`・Enumerable の本体・`map`・`sum`・`count`・`size`・`first(n)` など）は
+  TypeError「can't iterate from Float」
+- **意味論の対象外**: 始まりが Integer で終わりが Float の Range を繰り返すこと、`cover?` に Range を渡す形（Integer の Range の受け手に
+  Float の Range を渡す形も）、`minmax`、`hash`・`eql?`、Hash のキー、終わりのない Range
+- テストプログラム: `float_range.rb`・`float_range_spec.rb`・`spinel_bug_float_range_end.rb`・`spinel_bug_float_range_each.rb`
