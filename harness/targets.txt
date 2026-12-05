@@ -110,3 +110,5 @@ tests/programs/endless_range_spec.rb EndlessRangeSpec
 tests/programs/range_last_spec.rb RangeLastSpec
 tests/programs/array_first_last.rb ArrayFirstLast
 tests/programs/group_raise.rb GroupRaise
+tests/programs/frange_last.rb FrangeLast
+tests/programs/endless_index.rb EndlessIndex
