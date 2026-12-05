@@ -4,7 +4,7 @@
 
 [Spinel](https://github.com/matz/spinel) が扱う静的サブセットの Ruby コードに対して、Lean 4 で形式証明を書けるようにする非公式ツール。
 
-> **注意:** spinelean は個人による非公式ツールであり、Spinel プロジェクトとは関係がない。名前は **Spinel** と **Lean** に由来する。読み方は「スピネリーン」（英語では `/spɪnəˈliːn/`、spi-ne-LEAN のように、最後を伸ばして Lean と同じ音で終える）。
+> **注意:** spinelean は個人による非公式ツールであり、Spinel プロジェクトとは関係がない。名前は **Spinel** と **Lean** に由来する（読み: スピネリーン、`/spɪnəˈliːn/`）。
 
 - **注釈なしの通常の Ruby:** CRuby でも Spinel でもそのまま動く Ruby コードを書く（専用の構文や証明コメントは不要）
 - **読める Lean コードへの変換:** `bin/spinelean add` が Ruby ファイルを Lean 意味論の AST と読める形の Lean コード（`RubyM`）へ変換し、プログラム全体の出力に関する定理を自動で証明する
