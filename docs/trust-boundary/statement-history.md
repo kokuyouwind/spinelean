@@ -449,3 +449,7 @@ TallyGroupLemmas.lean に移し、段階94 の `arr_tally_eql_call` の証明を
 `blockLoop_endless_stops`（EndlessStepLemmas.lean）は、前提を弱めた一般の形 `blockLoop_endless_stops_le` の系にした（主張は同じ）。
 `enumr_each_with_index_untilW`（EndlessIndexLemmas.lean）は共通の繰り返し `wi_core_untilW` から示すように証明を書き直した（主張は同じ）。
 
+段階104（2026-12-06、`docs/decisions/2026-12-06-float-finite.md`）は凍結した主張も既存の補題の主張も変えていない。意味論も変えていない。
+足したのは新しい定理だけで、段階103 の `float_step_inf_breaks`・`float_over_call`・`float_under_call` の前提 `hsz`・`hidx` を
+一般に示した補題（`floatStepSize_infEnd`・`intToFloat_lt_inf`）から、前提を外した系（`float_step_inf_breaks_fin`・
+`float_over_call_fin`・`float_under_call_fin`）を足した。

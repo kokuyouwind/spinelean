@@ -1,6 +1,8 @@
 # spinel-bug: reports/2026-12-04-arith-seq-array.md
+# spinel-bug: reports/2026-12-04-float-step-endless-block.md
 # 段階103: 終わりのない列の with_index(offset)・ブロックなしの each_with_index と、Float の終わりのない step
 # （docs/decisions/2026-12-05-endless-with-index.md）
+# 段階104: Integer の受け手で幅が Float の終わりのない step（docs/decisions/2026-12-06-float-finite.md）
 
 # a, a + s, a + 2s, ... のうち、はじめて lim を越える値の添字を off から数えたもの
 def index_over_from(a, s, lim, off)
@@ -39,6 +41,11 @@ def float_under(lim)
   2.0.step(nil, -0.25) { |x| if x < lim then break x end }
 end
 
+# Integer の受け手で幅が Float の終わりのない step: a, a + 0.5, a + 1.0, ... のうち、はじめて lim を越える値（Float）
+def int_float_over(a, lim)
+  a.step(nil, 0.5) { |x| if x > lim then break x end }
+end
+
 p index_over_from(1, 3, 10, 1)
 p index_over_from(10, -2, -1, 100)
 p index_over_from(0, 1, 0, -5)
@@ -52,3 +59,5 @@ p float_over(3.2)
 p float_over(0.0)
 p float_under(1.0)
 p float_under(-0.1)
+p int_float_over(1, 3.2)
+p int_float_over(-3, -3.0)

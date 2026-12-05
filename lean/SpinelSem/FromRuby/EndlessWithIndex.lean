@@ -48,6 +48,12 @@ def «float_under» : MethodDef where
   params := ["lim"]
   body := (.sendBlock (.float 20 (-1)) "step" [.nil, (.neg (.float 25 (-2)))] ["x"] ["x"] (.ite (.binop .lt (.var "x") (.var "lim")) (.brk (.var "x")) .nil))
 
+/-- `def int_float_over(a, lim)` -/
+def «int_float_over» : MethodDef where
+  name := "int_float_over"
+  params := ["a", "lim"]
+  body := (.sendBlock (.var "a") "step" [.nil, (.float 5 (-1))] ["x"] ["x"] (.ite (.binop .gt (.var "x") (.var "lim")) (.brk (.var "x")) .nil))
+
 /-- `tests/programs/endless_with_index.rb` のプログラム全体。 -/
 def program : Program := [
   .defn «index_over_from»,
@@ -57,6 +63,7 @@ def program : Program := [
   .defn «first_pairs»,
   .defn «float_over»,
   .defn «float_under»,
+  .defn «int_float_over»,
   .expr (.pOut [(.call "index_over_from" [(.int 1), (.int 3), (.int 10), (.int 1)])]),
   .expr (.pOut [(.call "index_over_from" [(.int 10), (.int (-2)), (.int (-1)), (.int 100)])]),
   .expr (.pOut [(.call "index_over_from" [(.int 0), (.int 1), (.int 0), (.int (-5))])]),
@@ -69,7 +76,9 @@ def program : Program := [
   .expr (.pOut [(.call "float_over" [(.float 32 (-1))])]),
   .expr (.pOut [(.call "float_over" [(.float 0 (-1))])]),
   .expr (.pOut [(.call "float_under" [(.float 10 (-1))])]),
-  .expr (.pOut [(.call "float_under" [(.neg (.float 1 (-1)))])])]
+  .expr (.pOut [(.call "float_under" [(.neg (.float 1 (-1)))])]),
+  .expr (.pOut [(.call "int_float_over" [(.int 1), (.float 32 (-1))])]),
+  .expr (.pOut [(.call "int_float_over" [(.int (-3)), (.neg (.float 30 (-1)))])])]
 
 end SpinelSem.FromRuby.EndlessWithIndex
 
@@ -161,5 +170,18 @@ def «float_under» (call : Callee) : RubyM Value := do
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «float_under_eq» (call : Callee) : denote call EndlessWithIndex.«float_under».body = «float_under» call := by
   simp only [EndlessWithIndex.«float_under», «float_under», denote_unfold] <;> rfl
+
+/-- `def int_float_over(a, lim)` を翻訳した Lean のコード（引数はローカル変数 `a`, `lim`）。 -/
+def «int_float_over» (call : Callee) : RubyM Value := do
+  sendBlock call (← var "a") "step" [.nil, ← floatLitM 5 (-1)] (blockM ["x"] ["x"] (do
+    if (← binop .gt (← var "x") (← var "lim")).truthy then
+      breakM (← var "x")
+    else
+      pure .nil
+  ))
+
+/-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
+theorem «int_float_over_eq» (call : Callee) : denote call EndlessWithIndex.«int_float_over».body = «int_float_over» call := by
+  simp only [EndlessWithIndex.«int_float_over», «int_float_over», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.EndlessWithIndex.Code
