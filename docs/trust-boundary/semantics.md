@@ -46,6 +46,9 @@
   `docs/decisions/2026-12-03-array-index-delete-uniq.md`。テストプログラム `array_index_delete.rb`
   （段階90: ブロックつきの `uniq` も `each` と同じく毎回いまの長さと `i` 番目を読み直す（CRuby の `ary_add_hash_by`）。意味論は
   段階46 からそうなっていたことを `uniq_mutating.rb` で確かめた。`docs/decisions/2026-12-05-uniq-mutating-block.md`）
+  （段階91: Range・Hash・`include Enumerable` の `uniq` は Enumerable#uniq の本体が `each` でブロックを呼ぶ。値が1つ以下でもブロックを
+  呼ぶ（Array#uniq と違う）。状態を変えるブロックでも CRuby・Spinel と一致することを `uniq_range_hash.rb` で確かめた。意味論は変えていない。
+  `docs/decisions/2026-12-05-uniq-range-hash-enum.md`）
 - ブロックは `each`・`map`・`times` に渡す、外に出ないものだけ。引数は0個か1個
 - テストプログラム: `array_basic.rb`、`array_index_error.rb`、`block_basic.rb`、`object_mutable.rb` と目標プログラム
   `binary_search.rb`、`insertion_sort.rb`、`stack.rb`
