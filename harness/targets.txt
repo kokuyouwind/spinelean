@@ -102,3 +102,4 @@ tests/programs/uniq_range_hash.rb UniqRangeHash
 tests/programs/uniq_receiver_mut.rb UniqReceiverMut
 tests/programs/uniq_plain.rb UniqPlain
 tests/programs/float_tally_group.rb FloatTallyGroup
+tests/programs/group_tally_enum.rb GroupTallyEnum
