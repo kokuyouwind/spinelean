@@ -153,7 +153,7 @@ theorem step_sum_call (ms : Methods) (hf : ms.find? "step_sum" = some FloatRange
   rw [hs0]
   have hv : ∀ x v, (S 0).env.lookup x = v → var x c (S 0) = (.ok v, S 0) := fun x v h => by simp [var_run, h]
   rw [hv "a" (.float a) (by simp [S, Env.lookup_cons]), bindO_ok, hv "b" (.float b) (by simp [S, Env.lookup_cons]), bindO_ok,
-    rangeM_ff false a b hn, bindO_ok, hv "s" (.float u) (by simp [S, Env.lookup_cons]), bindO_ok, sendBlock_frange, hE, bindO_ok]
+    rangeM_ff false a b hn, bindO_ok, hv "s" (.float u) (by simp [S, Env.lookup_cons]), bindO_ok, sendBlock_frange (lo := .float a) (f := "step") (hb := rfl), hE, bindO_ok]
   simp [var_run, S, Env.lookup_cons]
 
 

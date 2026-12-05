@@ -942,9 +942,8 @@ def evalRange (excl : Bool) : Value → Value → Except Error Value
 def rangeCover (lo hi : Int) (excl : Bool) : Value → Except Error Bool
   | .int n => .ok (decide (lo ≤ n) && (if excl then decide (n < hi) else decide (n ≤ hi)))
   | .float f => .ok (ordLe (cmpIntFloat lo f) && (if excl then ordGt (cmpIntFloat hi f) else ordGe (cmpIntFloat hi f)))
-  -- 段階97: `cover?` に Float の Range を渡すと範囲がまるごと入るかを比べる（意味論の対象外）。`include?`・`===` は false
-  -- だが、同じ関数を使うのでどれも対象外にする
-  | .frange _ _ _ => .error (.outOfModel "Range#cover? with a Float Range")
+  -- 段階98: Float の Range を要素として比べると `<=>` が nil なので false（`include?`・`member?`・`===`。`cover?` に Range を
+  -- 渡す形は `rangeCoverArg` が先に `coverRangeR` で扱う）
   | v => if v.isObj then .error (.outOfModel "Range#cover? with an object") else .ok false
 
 /-- `(lo..hi).cover?(c..d)`（`excl`・`y` は `...` か）: `c..d` が空でなく、`c` が範囲に入り、終わりが範囲に収まる（CRuby の
@@ -956,9 +955,10 @@ def rangeCoverRange (lo hi : Int) (excl : Bool) (c d : Int) (y : Bool) : Bool :=
 /-! ### Float の Range（段階97。docs/decisions/2026-12-05-float-range.md） -/
 
 /-- `Range#cover?`（`include?`・`member?`・`===` も同じ）: `lo <=> v` が 0 以下で、`v <=> hi` が 0 未満（端を含めば 0 以下）。
-Integer と Float は正確に比べる。数でない値と NaN は `<=>` が nil なので false。オブジェクトと Range は意味論の対象外。 -/
+Integer と Float は正確に比べる。数でない値・NaN・Range は `<=>` が nil なので false。オブジェクトは意味論の対象外。 -/
 def frangeCover (lo hi : RangeEnd) (excl : Bool) : Value → Except Error Bool
-  | .range _ _ _ | .frange _ _ _ => .error (.outOfModel "Range#cover? with a Range")
+  -- 段階98: Range を要素として比べると `<=>` が nil なので false（`cover?` に Range を渡す形は `frangeSend` の `coverRangeR`）
+  | .range _ _ _ | .frange _ _ _ => .ok false
   | v => if v.isObj then .error (.outOfModel "Range#cover? with an object")
     else .ok (ordLe (numOrd lo.toValue v) && (if excl then ordLt (numOrd v hi.toValue) else ordLe (numOrd v hi.toValue)))
 
@@ -985,6 +985,42 @@ def frangeMax (lo hi : RangeEnd) (excl : Bool) : Except Error Value :=
           | .float _ => .error (.exc "TypeError" "cannot exclude end value with non Integer begin value")
           | .int _ => .ok (.int (n - 1))
 
+/-! ### `cover?` に Range を渡す形（段階98。docs/decisions/2026-12-05-float-range-more.md） -/
+
+/-- CRuby の `r_less(a, b)`: `a <=> b` の符号。nil なら `INT_MAX`（`.gt` と同じに扱う）。 -/
+def rLess (a b : RangeEnd) : Ordering := (numOrd a.toValue b.toValue).getD .gt
+
+/-- `Range#max`（引数・ブロックなし）を TypeError を nil に読み替えて呼んだ値（CRuby の `r_cover_range_p` の
+`rb_rescue2(r_call_max, val, 0, Qnil, rb_eTypeError, 0)`）。両端が Integer なら `rangeMax`、ほかは `frangeMax`。 -/
+def rangeEndsMax : RangeEnd → RangeEnd → Bool → Value
+  | .int c, .int d, y => rangeMax c d y
+  | c, d, y => match frangeMax c d y with
+    | .ok v => v
+    | .error _ => .nil
+
+/-- `(lo..hi).cover?(c..d)`（`excl`・`y` は `...` か。端は Integer か Float）。CRuby の `r_cover_range_p` をそのまま写した:
+`c..d` が空なら false、`c` が範囲に入らなければ false。終わりどうしを `r_less(hi, d)` で比べ、端を含むかが同じなら 0 以上、
+受け手だけが含まないなら正、受け手が含み `c...d` が含まないときは、0 以上なら true、そうでなければ `(c...d).max`
+（TypeError なら false）と比べる。両端が Integer の場合は `rangeCoverRange` と同じ値になる（`coverRangeR_int`）。 -/
+def coverRangeR (lo hi : RangeEnd) (excl : Bool) (c d : RangeEnd) (y : Bool) : Bool :=
+  let empty := if y then rLess c d != .lt else rLess c d == .gt
+  let inBeg := rLess lo c != .gt && (if excl then rLess c hi == .lt else rLess c hi != .gt)
+  let cmpEnd := rLess hi d
+  !empty && inBeg &&
+    (if excl == y then cmpEnd != .lt
+     else if excl then cmpEnd == .gt
+     else if cmpEnd != .lt then true
+     else match rangeEndsMax c d y with
+       | .nil => false
+       | m => (numOrd hi.toValue m).getD .gt != .lt)
+
+/-- Integer の Range の `cover?(v)`: Integer の Range を渡せば `rangeCoverRange`、Float の Range を渡せば `coverRangeR`（段階98）、
+ほかは要素として比べる（`rangeCover`）。 -/
+def rangeCoverArg (a b : Int) (x : Bool) : Value → Except Error Value
+  | .range c d y => .ok (.bool (rangeCoverRange a b x c d y))
+  | .frange c d y => .ok (.bool (coverRangeR (.int a) (.int b) x c d y))
+  | v => (rangeCover a b x v).map .bool
+
 /-- Integer の Range がブロックつきで繰り返す組み込みのメソッド（`blockSendO` の Range の場合）。 -/
 def rangeIterBlockNames : List String :=
   ["each", "map", "select", "filter", "reject", "sum", "count", "inject", "reduce", "each_with_index", "each_with_object"]
@@ -993,8 +1029,8 @@ def rangeIterBlockNames : List String :=
 def rangeIterPlainNames : List String := ["sum", "count", "size"]
 
 /-- Float の Range を繰り返そうとしたときの例外。CRuby の `range_each`（`size` は `range_size`）は始まりが Float なら TypeError
-「can't iterate from Float」。始まりが Integer で終わりが Float の Range（`1..2.5`）は Integer を渡して繰り返せるが、
-意味論の対象外にしている。 -/
+「can't iterate from Float」。始まりが Integer で終わりが Float の Range（`1..2.5`）は Integer を渡して繰り返せる（段階98 で
+ブロックつきの `each` と Enumerable の本体を入れた）が、ブロックなしの `sum`・`count`・`size`・`first(n)`・`last(n)` は意味論の対象外。 -/
 def frangeIterErr (lo : RangeEnd) (f : String) : Error :=
   match lo with
   | .float _ => .exc "TypeError" "can't iterate from Float"
@@ -1003,6 +1039,9 @@ def frangeIterErr (lo : RangeEnd) (f : String) : Error :=
 /-- Float の Range の組み込みのメソッド（ブロックなし。`evalSendMore` が呼ぶ）。 -/
 def frangeSend (lo hi : RangeEnd) (x : Bool) (f : String) (vs : List Value) : Except Error Value :=
   match f, vs with
+  -- 段階98: `cover?` に Range を渡すと、その範囲がまるごと入るか（`coverRangeR`）
+  | "cover?", [.range c d y] => .ok (.bool (coverRangeR lo hi x (.int c) (.int d) y))
+  | "cover?", [.frange c d y] => .ok (.bool (coverRangeR lo hi x c d y))
   | "include?", [v] | "member?", [v] | "cover?", [v] | "===", [v] => (frangeCover lo hi x v).map .bool
   | "first", [] | "begin", [] => .ok lo.toValue
   | "last", [] | "end", [] => .ok hi.toValue
@@ -1260,8 +1299,7 @@ def evalSend (mode : IntMode) : Value → String → List Value → Except Error
   | .range a b x, "include?", [v] => (rangeCover a b x v).map .bool
   | .range a b x, "member?", [v] => (rangeCover a b x v).map .bool
   -- 2026-12-05: `cover?` に Range を渡すと、その範囲がまるごと入るか（CRuby の `r_cover_range_p`。`include?`・`===` は要素として比べる）
-  | .range a b x, "cover?", [.range c d y] => .ok (.bool (rangeCoverRange a b x c d y))
-  | .range a b x, "cover?", [v] => (rangeCover a b x v).map .bool
+  | .range a b x, "cover?", [v] => rangeCoverArg a b x v
   | .range a b x, "===", [v] => (rangeCover a b x v).map .bool
   | .range a _ _, "first", [] => .ok (.int a)
   | .range _ b _, "last", [] => .ok (.int b)
@@ -3868,9 +3906,17 @@ def builtinEnumPlainNames : String → List String
 def enumFallback (c f : String) (blk : Bool) : Bool :=
   (if blk then builtinEnumBlockNames c else builtinEnumPlainNames c).contains f
 
-/-- 段階97: Float の Range のブロックなしの呼び出しを Enumerable の本体に渡すか。`minmax` は CRuby の `range_minmax` が `min` と
-`max` を呼ぶ（繰り返さない）ので本体に渡さず、`frangeSend` で意味論の対象外にする。 -/
-def frangeFallback (f : String) : Bool := enumFallback "Range" f false && f != "minmax"
+/-- 段階97: Float の Range のブロックなしの呼び出しを Enumerable の本体に渡すか（Integer の Range と同じ）。段階98 で `minmax` も
+渡すようにした（Range の `minmax` の本体は CRuby の `range_minmax` と同じ `[self.min, self.max]` で、繰り返さない）。 -/
+def frangeFallback (f : String) : Bool := enumFallback "Range" f false
+
+/-- 段階98: Float の Range のブロックつきの呼び出しを Enumerable の本体に渡すか。Integer の Range と同じものに加え、始まりが
+Integer で終わりが Float の Range（`1..2.5`）なら、Integer の Range が組み込みで繰り返すメソッド（`each` は除く。
+`rangeIterBlockNames`）も本体に渡す。本体は `each`（`stepMoreO` の `frangeNext`）で Integer を渡す（CRuby の Range は `each`
+のほかを Enumerable から受け継ぐ）。 -/
+def frangeBlockFallback (lo : RangeEnd) (f : String) : Bool :=
+  enumFallback "Range" f true ||
+    (match lo with | .int _ => f != "each" && rangeIterBlockNames.contains f | .float _ => false)
 
 /-- Array の `take_while`・`drop_while` の本体（段階68。CRuby 4.0.4 の array.c の `rb_ary_take_while`・`rb_ary_drop_while`）:
 先頭から順にブロックを呼び、値が truthy でない最初の添字 `%i` で止め、**最後に** いまの配列から `%take`（`0...%i`）か
@@ -4484,6 +4530,12 @@ def numStepKwO (blk : List Value → St → Outcome Value) (bound : Nat) (recv :
   | none => (.error (.outOfModel "step with keywords other than to: and by:"), st)
 
 
+/-- 段階98: 始まりが Integer（`a`）で終わりが Float（`hi`）の Range の `i` 回目に渡す値（CRuby の `range_each_func`:
+`r_less(v, e)` が負（端を含めば 0 以下）のうち `v` を渡し、`v.succ` に進む）。 -/
+def frangeNext (a : Int) (hi : RangeEnd) (x : Bool) (i : Nat) (_ : St) : Option Value :=
+  if (if x then ordLt (numOrd (.int (a + i)) hi.toValue) else ordLe (numOrd (.int (a + i)) hi.toValue)) then
+    some (.int (a + i)) else none
+
 /-- `each_with_object(memo)` のブロック（段階45）: 要素と memo の2つを渡す（CRuby の `rb_yield_values(2, i, memo)`）。 -/
 def memoBlk (blk : List Value → St → Outcome Value) (m : Value) (ws : List Value) (st : St) : Outcome Value := blk (ws ++ [m]) st
 
@@ -4505,6 +4557,9 @@ def stepMoreO (blk : List Value → St → Outcome Value) (bound : Nat) (v : Val
   -- 段階97: Float の Range の `step` は `ruby_float_step`（`fstepO`）。Integer の Range が繰り返すほかのメソッドは、始まりが Float なら
   -- TypeError（`frangeIterErr`）
   | .frange lo hi x, "step", [s] => fstepO blk bound v lo.toValue hi.toValue s x st
+  -- 段階98: 始まりが Integer で終わりが Float の Range の `each` は、始まりから1つずつ増やした Integer を、終わりと正確に比べて
+  -- 越えない（端を含まなければ届かない）うちに渡す（CRuby の `range_each_func`。終わりが Float の無限大なら止まらない）
+  | .frange (.int a) hi x, "each", [] => catchBrkO (blockLoop blk (frangeNext a hi x) 0 bound st) (fun _ st' => (.ok v, st'))
   | .frange lo _ _, f, vs =>
     if rangeIterBlockNames.contains f then (.error (frangeIterErr lo f), st)
     else (.error (.outOfModel s!"Range#{f} with a block and {vs.length} argument(s) on a Float Range is not in the semantics"), st)
@@ -4692,8 +4747,8 @@ def blockDispatchO (mode : IntMode) (inv : String → List Value → St → Outc
     if enumFallback "Range" f true then callBlockO (inv (blockName (methodKey "Range" f)) (v :: vs)) st
     else blockSendO mode builtin bound v f vs st
   -- 段階97: Float の Range も Integer の Range と同じに分ける（組み込みのメソッドは `stepMoreO`）
-  | .frange _ _ _ =>
-    if enumFallback "Range" f true then callBlockO (inv (blockName (methodKey "Range" f)) (v :: vs)) st
+  | .frange lo _ _ =>
+    if frangeBlockFallback lo f then callBlockO (inv (blockName (methodKey "Range" f)) (v :: vs)) st
     else blockSendO mode builtin bound v f vs st
   | _ => blockSendO mode builtin bound v f vs st
 

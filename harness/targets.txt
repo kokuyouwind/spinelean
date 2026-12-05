@@ -105,3 +105,4 @@ tests/programs/float_tally_group.rb FloatTallyGroup
 tests/programs/group_tally_enum.rb GroupTallyEnum
 tests/programs/group_mutating.rb GroupMutating
 tests/programs/float_range_spec.rb FloatRangeSpec
+tests/programs/float_range_more_spec.rb FloatRangeMoreSpec
