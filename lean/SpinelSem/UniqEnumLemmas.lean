@@ -89,9 +89,11 @@ theorem zip_snoc_left {α β : Type} : ∀ (l : List α) (a : α) (ks : List β)
   | [], _, _ :: _, _ => by simp
   | _ :: l, a, _ :: ks, h => by simp [zip_snoc_left l a ks (by simpa using h)]
 
+theorem enumToAE_assocEach_hasProcRet : enumToAE.assocEach.hasProcRet = false := rfl
+
 theorem builtinEnumTarget_hashUniq :
     builtinEnumTarget? "Hash#uniq&" =
-      some ({ enumMethod "Hash" "uniq" [] [] enumUniqE with body := (enumMethod "Hash" "uniq" [] [] enumUniqE).body.assocEach }, true) := by
+      some ({ enumMethod "Hash" "uniq" [] [] hashUniqE with body := (enumMethod "Hash" "uniq" [] [] hashUniqE).body.assocEach }, true) := by
   with_unfolding_all rfl
 
 /-- 組の配列の番地の列 `ps` が、ヒープ `h` で組の列 `es` を順に指す（`ps[i]` の配列が `[es[i].1, es[i].2]`）。 -/
@@ -155,10 +157,11 @@ theorem hash_uniq_blk_end {ms : Methods} {k a : Nat} {es0 es : List (Value × Va
   rw [table_succ]
   simp only [blockName, methodKey, Methods.find?] at h1 h2 h3 ⊢
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_hashUniq, invokeBuiltinO, invokeBlockO, Methods.find?]
-  simp [enumUniqE_eq, enumMethod, withHomeO, catchRetO, enumFoldE, enumEachE, Expr.assocEach,
-    Expr.hasProcRet, Expr.hasProcRetList]
+  simp [hashUniqE, enumUniqE_eq, enumMethod, withHomeO, catchRetO, enumFoldE, enumEachE, Expr.assocEach,
+    Expr.hasProcRet, Expr.hasProcRetList, enumToAE_assocEach_hasProcRet]
   simp [rubym, denote, selfVal, evalSelf, liftE, Env.set, List.lookup, Env.lookup, selfKey, denoteArgs_nil, denoteArgs_cons,
-    blockMarker, hashLit, hashLitO, hashLitKeysOk, hashPairs, arrLit, allocO, enumS, enumR, hashKeyLike, hashKeyOk, isNaNKey]
+    blockMarker, hashLit, hashLitO, hashLitKeysOk, hashPairs, arrLit, allocO, enumS, enumR, hashKeyLike, hashKeyOk, isNaNKey,
+    blockGivenM_run]
   rw [sendBlock_hash]
   simp only [uniqBodyE_hasProcRet]
   generalize hBK : (fun ws s => (blockM [enumX] [enumX, enumY, cmpVar] (denote (table ms k) uniqBodyE)).run ws c s) = BK

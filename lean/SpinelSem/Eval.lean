@@ -2786,6 +2786,11 @@ def enumUniqE : Expr :=
        (.ite (.send (.var enumS) "key?" [.var enumY]) .nil
          (.seq (.send (.var enumS) "[]=" [.var enumY, .bool true]) (enumPushE enumR (.var enumX))))))
 
+/-- 段階93: Hash#uniq。ブロックつきは Enumerable#uniq と同じ本体。ブロックなしは組の配列 `[k, v]` をキーにする（CRuby の
+`enum_uniq` の `uniq_iter`）が、Hash のキーは `eql?` でどれも違うので、組の配列もどれも `eql?` で違い、結果は `to_a` と同じ
+（組の新しい配列を順に並べる）。組の配列をキーにする Hash は意味論にないので、その結果を直接作る。 -/
+def hashUniqE : Expr := .ite .blockGiven enumUniqE enumToAE
+
 /-- Enumerable のメソッドの本体（名前ごと）。引数は `%a`・`%b`、省略できる引数は `enumOptU`・`enumOptV` を既定値にする。 -/
 def enumMethod (c : String) (f : String) (ps : List String) (ds : List Expr) (body : Expr) : MethodDef :=
   { name := methodKey c f, params := selfKey :: ps, defaults := ds, body := body }
@@ -2964,7 +2969,7 @@ def enumMoreMethods (c : String) (sized : Bool) : Methods :=
      (enumFoldE (.hash [.nil])
        (.send (.var enumR) "[]=" [.var enumX, .binop .add (.send (.var enumR) "fetch" [.var enumX, .int 0]) (.int 1)]))
      (outOfModelE "Enumerable#tally with a Hash")),
-   enumMethod c "uniq" [] [] enumUniqE,
+   enumMethod c "uniq" [] [] (if c = "Hash" then hashUniqE else enumUniqE),
    enumMethod c "to_h" [] [] (enumFoldE (.hash [.nil])
      (.seq (.assign enumY (.ite .blockGiven (.yield [.var enumX]) (.var enumX)))
        (.ite (.notOp (.isA (.var enumY) "Array"))

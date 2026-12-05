@@ -416,3 +416,7 @@ NaN どうしを比べる場面は対象外に）。凍結した主張は変え�
 - 一般化（系として残したもの）: 段階57 の `each_assoc_stops`・`blockLoop_assoc_stops` を `each_assoc_mut`・`blockLoop_assoc_mut` の系に、
   段階91 の `hash_uniq_blk_inv` を `hash_uniq_blk_end` の系 `hash_uniq_blk_mut_inv` の系に、`enum_uniq_blk_inv` を `enum_uniq_blk_mut_inv` の系にした。
   名前と主張は変えていない
+
+段階93（2026-12-05、`docs/decisions/2026-12-05-uniq-plain-bag.md`）で、Hash の `uniq` の本体を `hashUniqE` に変えたので、
+本体を名指しする補題 `builtinEnumTarget_hashUniq` の右辺を `enumUniqE` から `hashUniqE` に書き換えた（定義の展開の等式で、弱めでも強めでもない）。
+`hash_uniq_blk_end` ほかブロックつきの Hash#uniq の仕様は主張を変えず、証明に `block_given?` が真の枝を選ぶ段を足した。
