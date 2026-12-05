@@ -460,3 +460,8 @@ TallyGroupLemmas.lean に移し、段階94 の `arr_tally_eql_call` の証明を
 `enumr_each_with_index_untilW`・`enumr_wi_each_untilW`・`each_with_index_enumr` から前提 `hcs`（覚えたメソッドがブロックの値を使わない）を
 外した（**強める変更**。もとの主張は系として従う）。メソッドの本体の等式 `builtinEnumTarget_enumrEachWithIndex`・`builtinEnumTarget_wiEach`・
 `builtinEnumTarget_enumrEachWithIndexNB` は、意味論の変更に合わせて右辺を変えた。
+
+段階106（2026-12-06、`docs/decisions/2026-12-06-map-state-values.md`）は凍結した主張も既存の補題の主張も変えていない。意味論も変えていない。
+ブロックの値が状態で決まる形の約束ごと `PackMapsW` と、その形の補題を足した。段階105 の `arr_map_packMaps`・`blockLoop_arr_vals` は新しい補題
+（`arr_map_packMapsW`・`blockLoop_arr_valsL`）の系として証明し直し、`wi_core_maps`・`enumr_with_index_maps`・`enumr_each_with_index_maps`・
+`enumr_wi_each_maps` は新しい補題と共有する段（`wiBody_ok`・`enumr_*_unfold`）で証明し直した（主張は同じ）。
