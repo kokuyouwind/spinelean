@@ -46,6 +46,19 @@ not affected. The differences come from the object being an Array:
 - `begin`, `end`, `step`, `exclude_end?`, `next`, `peek` and `rewind` raise NoMethodError; `inspect` shows the Array
   (`[1, 4, 7, 10]` instead of `(1.step(10, 3))`)
 
+Because the sequence is built as an Array, `with_index(offset)` (a method of Enumerator, not Array) is missing, and an endless
+sequence never finishes being built (found in stage 103, 2026-12-05):
+
+```ruby
+p 1.step(10, 3).with_index(1).to_a
+# CRuby:  [[1, 1], [4, 2], [7, 3], [10, 4]]
+# Spinel: undefined method 'with_index' for an instance of Array (NoMethodError)
+```
+
+`1.step(nil, 2).with_index(10) { |v, i| break [v, i] if v > 7 }` is `[9, 14]` in CRuby; the program compiled by Spinel stops
+with "unhandled exception: out of memory" (it seems to build the endless sequence as an Array first). The test harness now
+runs Spinel's programs under a 4 GiB address-space limit (`SPINEL_RUN_MEM`) so that this does not exhaust the machine.
+
 CRuby also has two corner cases where its own result looks odd, and Spinel's result is arguably better; they may be better
 left out of a report: `(1...1).step(1).first` is `1` in CRuby (Spinel: `nil`), and `(-16...-16).step(5).last` is `-21` in CRuby
 (Spinel: `nil`).

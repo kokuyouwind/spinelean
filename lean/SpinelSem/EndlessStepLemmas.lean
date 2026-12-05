@@ -17,11 +17,12 @@ namespace SpinelSem
 
 /-! ## 終わりのない繰り返し -/
 
-/-- **終わりのない繰り返しが途中で止まる形**: `nxt` が毎回値 `f i` を返すとき、`N` 回目までのどこかでブロックが失敗すれば、
-`blockLoop` はその失敗で止まる。`i < N` のあいだはブロックが成功して `I` を保つか、失敗して `Q` で止まり、`N` 回目は必ず失敗する
-（上限 `n` は `N - i` より大きいこと）。 -/
-theorem blockLoop_endless_stops {blk : List Value → St → Outcome Value} {nxt : Nat → St → Option Value} {f : Nat → Value}
-    (hnx : ∀ i s, nxt i s = some (f i)) (I : Nat → St → Prop) (Q : Error → St → Prop) (N : Nat)
+/-- **終わりのない繰り返しが途中で止まる形（`N` 回目までの値だけを言う形）**: `nxt` が `N` 回目までは値 `f i` を返すとき、`N` 回目までの
+どこかでブロックが失敗すれば、`blockLoop` はその失敗で止まる。`i < N` のあいだはブロックが成功して `I` を保つか、失敗して `Q` で止まり、
+`N` 回目は必ず失敗する（上限 `n` は `N - i` より大きいこと）。段階103 で、`N` 回目より先の値を言わなくてよい形にした
+（Float の `step` は、添字を倍精度にした値が無限大より小さいあいだだけ値を渡す）。 -/
+theorem blockLoop_endless_stops_le {blk : List Value → St → Outcome Value} {nxt : Nat → St → Option Value} {f : Nat → Value}
+    (I : Nat → St → Prop) (Q : Error → St → Prop) (N : Nat) (hnx : ∀ i s, i ≤ N → nxt i s = some (f i))
     (hstep : ∀ i s, i ≤ N → I i s →
       (i < N ∧ ∃ v s', blk [f i] s = (.ok v, s') ∧ I (i + 1) s') ∨ (∃ e s', blk [f i] s = (.error e, s') ∧ Q e s')) :
     ∀ n i s, N - i < n → i ≤ N → I i s → ∃ e s', blockLoop blk nxt i n s = (.error e, s') ∧ Q e s' := by
@@ -32,8 +33,18 @@ theorem blockLoop_endless_stops {blk : List Value → St → Outcome Value} {nxt
     intro i s hn hi hI
     rcases hstep i s hi hI with ⟨hlt, v, s1, h1, hI1⟩ | ⟨e, s1, h1, hQ⟩
     · obtain ⟨e, s2, h2, hQ⟩ := ih (i + 1) s1 (by omega) (by omega) hI1
-      exact ⟨e, s2, by simp [blockLoop, hnx, h1, h2], hQ⟩
-    · exact ⟨e, s1, by simp [blockLoop, hnx, h1], hQ⟩
+      exact ⟨e, s2, by simp [blockLoop, hnx i s hi, h1, h2], hQ⟩
+    · exact ⟨e, s1, by simp [blockLoop, hnx i s hi, h1], hQ⟩
+
+/-- **終わりのない繰り返しが途中で止まる形**: `nxt` が毎回値 `f i` を返すとき、`N` 回目までのどこかでブロックが失敗すれば、
+`blockLoop` はその失敗で止まる。`i < N` のあいだはブロックが成功して `I` を保つか、失敗して `Q` で止まり、`N` 回目は必ず失敗する
+（上限 `n` は `N - i` より大きいこと）。`blockLoop_endless_stops_le` の系。 -/
+theorem blockLoop_endless_stops {blk : List Value → St → Outcome Value} {nxt : Nat → St → Option Value} {f : Nat → Value}
+    (hnx : ∀ i s, nxt i s = some (f i)) (I : Nat → St → Prop) (Q : Error → St → Prop) (N : Nat)
+    (hstep : ∀ i s, i ≤ N → I i s →
+      (i < N ∧ ∃ v s', blk [f i] s = (.ok v, s') ∧ I (i + 1) s') ∨ (∃ e s', blk [f i] s = (.error e, s') ∧ Q e s')) :
+    ∀ n i s, N - i < n → i ≤ N → I i s → ∃ e s', blockLoop blk nxt i n s = (.error e, s') ∧ Q e s' :=
+  blockLoop_endless_stops_le I Q N (fun i s _ => hnx i s) hstep
 
 /-- **ブロックつきの終わりのない `a.step(nil, s) { ... }`（`break` で止める）**: 幅が 0 でなく、`a`・`s` と `N` 回目までの値
 `a + i * s` が Fixnum の範囲に収まるとき、ブロックが `i < N` 回目は成功して `I` を保ち、どこかで `break v` で抜ければ、

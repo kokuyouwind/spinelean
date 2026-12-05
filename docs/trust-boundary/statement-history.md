@@ -443,3 +443,9 @@ TallyGroupLemmas.lean に移し、段階94 の `arr_tally_eql_call` の証明を
 `frangeIn`（FloatRangeMoreLemmas.lean）は終わりのない Range でいつも真になるように広げた（前からある端の値では同じ値）。
 `Range#first` を Enumerable の本体（`rangeFirstM`）に渡すようにしたので、`EnumBuiltin "Range" "first" false` のインスタンス
 （RubyMLemmas.lean）を消した（`(a..b).first` は本体を通ってもこれまでと同じ値を返す）。
+
+段階103（2026-12-05、`docs/decisions/2026-12-05-endless-with-index.md`）は凍結した主張も既存の補題の主張も変えていない。意味論の
+`enumrCallE` に `with_index` の Enumerator の `each`（`%with_index_each`）を足した（これまで意味論の対象外だった形だけが変わる）。
+`blockLoop_endless_stops`（EndlessStepLemmas.lean）は、前提を弱めた一般の形 `blockLoop_endless_stops_le` の系にした（主張は同じ）。
+`enumr_each_with_index_untilW`（EndlessIndexLemmas.lean）は共通の繰り返し `wi_core_untilW` から示すように証明を書き直した（主張は同じ）。
+
