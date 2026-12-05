@@ -3,7 +3,7 @@
 > このファイルは matz/spinel への報告候補の**下書き**です（未提出。提出するかどうかは人間が判断する）。
 > 見つけた経緯: 段階103（2026-12-05）で、`with_index(offset)` の Enumerator の `each` を意味論に足すとき、ブロックの値を使う
 > メソッド（`map` など）を覚えた Enumerator を CRuby と Spinel で比べた（意味論ではこの形はまだ対象外）。
-> テスト: なし（意味論の対象外の形なので、回帰のプログラムは置いていない）。
+> テスト: `tests/programs/map_with_index_each.rb`（段階105 で意味論に入れた形。`weighted_stored`）。
 > 一覧: `reports/README.md` の束 T18。
 
 ---

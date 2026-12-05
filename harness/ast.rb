@@ -63,8 +63,10 @@ module SpinelAst
   # `upto(m)`・`downto(m)`・`each_slice(k)` は段階35）
   # `each_with_object(memo)`・`step(s)`・`step(m, s)` は段階45（docs/decisions/2026-12-02-enum-more.md）
   BLOCK_SENDS_WITH_ARGS = %w[sum inject reduce upto downto each_slice each_with_object step with_index].freeze
-  # ブロックの値を使わない組み込みメソッド（段階38）
-  BLOCK_VALUE_UNUSED = %w[each times each_pair each_with_index upto downto each_char each_slice each_with_object step].freeze
+  # ブロックの値を使わない組み込みメソッド（段階38）。段階105（docs/decisions/2026-12-06-enumerator-block-value.md）で
+  # each と each_with_index を外した: `[1, 2].map.each { ... }`・`map.with_index(1).each { ... }`・`map.each_with_index { ... }` は
+  # Enumerator が覚えた map にブロックの値を返すので、ブロックの最後の文を値を使う位置として読む
+  BLOCK_VALUE_UNUSED = %w[times each_pair upto downto each_char each_slice each_with_object step].freeze
   # ブロックなしでは読まない Kernel のメソッド。proc / lambda は段階8（docs/decisions/2026-11-30-proc.md）で、
   # ブロックつきのときだけ読む。block_given? は段階7で入れた（引数なし・レシーバなし・ブロックなしだけ）
   NO_BLOCK_KERNEL = %w[proc lambda iterator?].freeze
@@ -1226,6 +1228,18 @@ module SpinelAst
     { t: "masgn", targets:, values: }
   end
 
+  # 段階105: 値を使う位置の多重代入。右辺が2つ以上で左辺と同じ数、左辺の名前がすべて違う形（`lo, hi = a, b`）だけ読む。
+  # Ruby ではその値は右辺を並べた新しい配列で、代入のあとの左辺を並べた配列と同じなので、`a, b = x, y; [a, b]` に読む。
+  # 右辺が1つの形（`a, b = e` の値は e そのもの）と、名前が重なる形・数が違う形は読まない
+  def multi_write_value(node)
+    m = multi_write(node)
+    names = m[:targets].map { _1[:name] }
+    unless m[:values].size >= 2 && m[:values].size == names.size && names.uniq.size == names.size
+      raise Unsupported, "multiple assignment whose value is used (#{loc(node)})"
+    end
+    { t: "seq", first: m, second: { t: "array", elems: m[:targets].map(&:dup) } }
+  end
+
   def expr(node)
     case node
     when Prism::IntegerNode then { t: "int", v: node.value.to_s }
@@ -1257,8 +1271,7 @@ module SpinelAst
         raise Unsupported, "constant #{name} that names a class or a builtin constant (#{loc(node)})"
       end
       { t: "const_set", name:, value: expr(node.value) }
-    when Prism::MultiWriteNode
-      raise Unsupported, "multiple assignment whose value is used (#{loc(node)})"
+    when Prism::MultiWriteNode then multi_write_value(node)
     when Prism::LocalVariableReadNode
       cell?(node.name.to_s, node.depth) ? { t: "cvar", name: node.name.to_s } : { t: "var", name: node.name.to_s }
     when Prism::LocalVariableWriteNode

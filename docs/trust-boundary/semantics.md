@@ -302,6 +302,16 @@
 
 - ブロックなしの `with_index(offset)` が返す Enumerator にブロックを渡す `each`: 受け手の Enumerator の `%with_index_each(offset)`
   （`enumrOwnMethods`）に渡し、`each_with_index` と同じ本体 `enumrWithIndexE` を `offset` から数える形で使う。これまでは意味論の対象外だった
-- **意味論の対象外**: 元のメソッドがブロックの値を使う（`enumrValueKinds`。`map` など）`with_index` の Enumerator の `each`
-  （Spinel が CRuby と違う値を返す。`reports/2026-12-05-with-index-enumerator-each-value.md`）
+- ~~**意味論の対象外**: 元のメソッドがブロックの値を使う（`enumrValueKinds`。`map` など）`with_index` の Enumerator の `each`~~
+  （段階105 で意味論に入れた。下の節）
 - テストプログラム: `endless_with_index.rb`
+
+## ブロックの値を使うメソッドを覚えた Enumerator の `each`・`each_with_index`（段階105。docs/decisions/2026-12-06-enumerator-block-value.md）
+
+- `[1, 2].map.each { ... }`・`xs.map.with_index(1).each { ... }`・`xs.map.each_with_index { ... }` など、覚えたメソッドがブロックの値を
+  使う（`map`・`select`・`reject`・`filter_map`・`flat_map`・`with_index` など）Enumerator の `each`・`each_with_index`・`%with_index_each`。
+  `enumrValueKinds` と対象外の枝を消し、覚えたメソッドにブロックを渡す（ブロックの値は `with_index` の本体を通って元のメソッドに返る）
+- `harness/ast.rb` は `each`・`each_with_index` のブロックの最後の文を値を使う位置として読む。値を使う位置の多重代入は、右辺が2つ以上で
+  左辺と同じ数、名前がすべて違う形だけ `a, b = x, y; [a, b]` に読む
+- テストプログラム: `map_with_index_each.rb`（Spinel は `e = xs.map.with_index(1); e.each { ... }` で元の要素を返し、`xs.map.each_with_index { ... }` で
+  NoMethodError。どちらも既知の下書き）

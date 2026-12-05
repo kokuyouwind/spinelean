@@ -7,8 +7,8 @@ import SpinelSem.ChunkKeyWhileLemmas
 docs/decisions/2026-12-03-chunk-key-index.md。
 
 - `enumr_each_with_index_yields`: **Enumerator の `each_with_index` の一般の仕様**。`%each_pack` が値を順に渡すなら（`ChunkYields`）、
-  `each_with_index { |v, i| ... }` は `i` 番目の値と添字 `i` をブロックに渡す。覚えたメソッドが値を使うもの（`map` など。
-  `enumrValueKinds`）でないことを前提にする
+  `each_with_index { |v, i| ... }` は `i` 番目の値と添字 `i` をブロックに渡す。段階105 で、覚えたメソッドが値を使うもの（`map` など）
+  でないという前提を外した（値を集める形は `MapWithIndexLemmas.lean`）
 - `enumr_chunk_each_with_indexK`・`enumr_chunk_filter_mapK`: キーが `ChunkKey`（段階70）の `chunk` の Enumerator の場合
 - `enumr_to_a_errW`・`enumr_select_errW`・`enumr_filter_map_errW`・`enumr_partition_errW`: 段階73 の `enumr_map_errW` と同じ形の、
   `%each_pack` が途中で例外で止まるとき（`ChunkErrW`）の一般の仕様
@@ -23,8 +23,7 @@ namespace SpinelSem
 
 theorem builtinEnumTarget_enumrEachWithIndex :
     builtinEnumTarget? "Enumerator#each_with_index&" = some (enumMethod "Enumerator" "each_with_index" [] []
-      (.caseWhen (.ivar enumrMeth) [enumrValueKinds.map CasePat.sym]
-        [outOfModelE "Enumerator#each_with_index on a method that uses the block value", enumrWithIndexE (.int 0)]), true) := by
+      (enumrWithIndexE (.int 0)), true) := by
   with_unfolding_all rfl
 
 /-- **Enumerator の `each_with_index` の一般の仕様（2つの終わり方をまとめた形）**: `enumr_each_with_index_yields`（`%each_pack` が正常に終わる）と `enumr_each_with_index_errW`
@@ -34,7 +33,6 @@ theorem enumr_each_with_index_endW {ms : Methods} {k a n : Nat} {fs : List (Stri
     {R : Nat → Heap → Value → Prop}
     (hms : NoDef ms "Enumerator#each_with_index&")
     (hf : fieldsGet h a = some fs) (hmeth : Env.lookup fs enumrMeth = .sym sm)
-    (hcs : patsMatch c.mode (.sym sm) (enumrValueKinds.map CasePat.sym) = .ok false)
     (hmode : c.mode = .cruby ∨ n < 9223372036854775807)
     {pack : Blk → St → Outcome Value}
     (hpk : pack = fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack")
@@ -55,8 +53,7 @@ theorem enumr_each_with_index_endW {ms : Methods} {k a n : Nat} {fs : List (Stri
   have hfits := fits_of_n hmode
   have hf0 : Fits c.mode 0 := by have := hfits 0 (by omega); simpa using this
   have hf1 : Fits c.mode 1 := fits_of_or (.inr ⟨by decide, by decide⟩)
-  have hpr : (Expr.caseWhen (.ivar enumrMeth) [enumrValueKinds.map CasePat.sym]
-        [outOfModelE "Enumerator#each_with_index on a method that uses the block value", enumrWithIndexE (.int 0)]).hasProcRet = false := by
+  have hpr : (enumrWithIndexE (.int 0)).hasProcRet = false := by
     decide
   rw [table_succ]
   simp only [blockName] at h1 h2 h3 ⊢
@@ -66,7 +63,6 @@ theorem enumr_each_with_index_endW {ms : Methods} {k a n : Nat} {fs : List (Stri
   obtain ⟨t0, ht0⟩ := hst
   have hf' : fieldsGet st.heap a = some fs := by rw [ht0]; exact fieldsGet_append_list hf _
   simp [denote, selfKey, blockMarker, List.lookup, rubym, ivar, ivarO, curRef, ctorKey, hf', hmeth]
-  simp only [hcs]
   simp [pickM, denoteList, enumrWithIndexE, denote, rubym, liftE, Env.set, enumI, blockGivenM, blockMarker, List.lookup, 
     selfVal, evalSelf, denoteArgs_nil, bindO, catchRetO, selfKey]
   rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
@@ -137,7 +133,6 @@ theorem enumr_each_with_index_yields {ms : Methods} {k a n : Nat} {fs : List (St
     {R : Nat → Heap → Value → Prop}
     (hms : NoDef ms "Enumerator#each_with_index&")
     (hf : fieldsGet h a = some fs) (hmeth : Env.lookup fs enumrMeth = .sym sm)
-    (hcs : patsMatch c.mode (.sym sm) (enumrValueKinds.map CasePat.sym) = .ok false)
     (hmode : c.mode = .cruby ∨ n < 9223372036854775807)
     (hpack : ChunkYields (fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack")
       [.ref "Enumerator" a] { c with blk := some y } s) (fun _ => True) h n R)
@@ -149,7 +144,7 @@ theorem enumr_each_with_index_yields {ms : Methods} {k a n : Nat} {fs : List (St
       ∃ v' s', Y [v, .int i] s = (.ok v', s') ∧ s'.env = s.env ∧ (∃ t, s'.heap = s.heap ++ t) ∧ J (i + 1) s') :
     ∃ r s', table ms (k + 5) (blockName "Enumerator#each_with_index") [.ref "Enumerator" a] { c with blk := some Y } st =
         (.ok r, s') ∧ s'.env = st.env ∧ (∃ t, s'.heap = h ++ t) ∧ J n s' :=
-  (enumr_each_with_index_endW hms hf hmeth hcs hmode rfl Y st J hst hJe hJh hJ0 hY).1 hpack
+  (enumr_each_with_index_endW hms hf hmeth hmode rfl Y st J hst hJe hJh hJ0 hY).1 hpack
 
 /-- **`chunk` の Enumerator の `each_with_index`（キーに `ChunkKey` を許す形）**: `xs.chunk { |x| key }.each_with_index { |(k, v), i| ... }`
 は、区切り `[キー, 要素の配列]`（`chunkRunsK`）を、0 から数えた添字 `i` と一緒に順にブロックに渡す。Spinel のモードでは要素の数が
@@ -180,7 +175,7 @@ theorem enumr_chunk_each_with_indexK {ms : Methods} {k a w b p : Nat} {fs : List
     (fun i hi k' c' s hm hu => hkey i hi k' c' s hm (heapUpd_false_iff.1 hu)) hck)
   have hn : (chunkRunsK (ks.zip ys)).length ≤ ys.length := by
     have := chunkRunsK_length_le (ks.zip ys); simp [List.length_zip, hlen] at this; omega
-  exact enumr_each_with_index_yields hms hf hmeth (by cases c.mode <;> rfl)
+  exact enumr_each_with_index_yields hms hf hmeth
     (by rcases hmode with hm | hm; exact .inl hm; exact .inr (by omega)) hpack Y st J hst hJe hJh hJ0 hY
 
 /-! ## `filter_map` -/

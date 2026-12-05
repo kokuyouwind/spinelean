@@ -121,7 +121,6 @@ theorem enumr_each_with_index_untilW {ms : Methods} {k a N : Nat} {fs : List (St
     {h : Heap} {R : Nat → Heap → Value → Prop}
     (hms : NoDef ms "Enumerator#each_with_index&")
     (hf : fieldsGet h a = some fs) (hmeth : Env.lookup fs enumrMeth = .sym sm)
-    (hcs : patsMatch c.mode (.sym sm) (enumrValueKinds.map CasePat.sym) = .ok false)
     (hmode : c.mode = .cruby ∨ N < 9223372036854775807)
     (hpack : PackUntilW (fun _ => False) (fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack")
       [.ref "Enumerator" a] { c with blk := some y } s) h N R)
@@ -138,8 +137,7 @@ theorem enumr_each_with_index_untilW {ms : Methods} {k a N : Nat} {fs : List (St
         (.error (.brkOut d w), s') ∧ d < st.frames.length ∧ (∃ t, s'.heap = h ++ t) ∧ Q d w s' := by
   obtain ⟨h1, h2, h3⟩ := hms
   have hfits := fits_of_n hmode
-  have hpr : (Expr.caseWhen (.ivar enumrMeth) [enumrValueKinds.map CasePat.sym]
-        [outOfModelE "Enumerator#each_with_index on a method that uses the block value", enumrWithIndexE (.int 0)]).hasProcRet = false := by
+  have hpr : (enumrWithIndexE (.int 0)).hasProcRet = false := by
     decide
   rw [table_succ]
   simp only [blockName] at h1 h2 h3 ⊢
@@ -149,7 +147,6 @@ theorem enumr_each_with_index_untilW {ms : Methods} {k a N : Nat} {fs : List (St
   obtain ⟨t0, ht0⟩ := hst
   have hf' : fieldsGet st.heap a = some fs := by rw [ht0]; exact fieldsGet_append_list hf _
   simp [denote, selfKey, blockMarker, List.lookup, rubym, ivar, ivarO, curRef, ctorKey, hf', hmeth]
-  simp only [hcs]
   simp [pickM, denoteList, enumrWithIndexE, denote, rubym, liftE, Env.set, enumI, blockGivenM, blockMarker, List.lookup,
     selfVal, evalSelf, denoteArgs_nil, bindO, catchRetO, selfKey]
   rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
@@ -188,7 +185,7 @@ theorem enumr_aseq_inf_each_with_index {ms : Methods} {k a w N : Nat} {fs : List
         (∃ t, x'.heap = x.heap ++ t) ∧ Q d v x')) :
     ∃ d v x', table ms (k + 5) (blockName "Enumerator#each_with_index") [.ref "Enumerator" a] { c with blk := some Y } st =
         (.error (.brkOut d v), x') ∧ d < st.frames.length ∧ (∃ t, x'.heap = st.heap ++ t) ∧ Q d v x' :=
-  enumr_each_with_index_untilW hms2 hf hmeth (by cases c.mode <;> rfl) hmode
+  enumr_each_with_index_untilW hms2 hf hmeth hmode
     (enumr_aseq_inf_untilW (k := k) (hms "Enumerator#%each_pack&" (by decide)) hms1 (fun h => h) (fun h => h) hf hrecv hmeth
       hw hs hfa hfs hfix hfuel)
     Y st J Q ⟨[], by simp⟩ hJe hJh hJ0

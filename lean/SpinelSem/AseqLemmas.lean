@@ -220,7 +220,7 @@ theorem enumr_aseq_pack_unfold {ms : Methods} {k a w : Nat} {fs : List (String Ã
   have hcs : caseSelect c.mode (Value.sym aseqName) (enumrKinds.map (fun k => [CasePat.sym k.fst])) = .ok 22 := by
     cases c.mode <;> rfl
   simp only [hcs, caseO, pickM_denoteList_append _ (enumrKinds.map (enumrCallE true)) _ 22 (by decide)]
-  simp [enumrKinds, enumrCallE, enumrValueKinds, aseqName, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv,
+  simp [enumrKinds, enumrCallE, aseqName, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv,
     denoteArgs_nil, List.lookup]
   rw [sendBlock_array_enum _ _ (by decide)]
   rfl
