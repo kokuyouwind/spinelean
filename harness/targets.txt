@@ -98,3 +98,4 @@ tests/programs/chunk_raise.rb ChunkRaise
 tests/programs/uniq_stateful.rb UniqStateful
 tests/programs/float_hash_keys.rb FloatHashKeys
 tests/programs/uniq_mutating.rb UniqMutating
+tests/programs/uniq_range_hash.rb UniqRangeHash

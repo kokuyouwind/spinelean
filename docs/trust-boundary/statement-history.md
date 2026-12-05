@@ -395,3 +395,8 @@ NaN どうしを比べる場面は対象外に）。凍結した主張は変え�
 段階90（2026-12-05、`docs/decisions/2026-12-05-uniq-mutating-block.md`）で、ブロックが元の配列を書き換えうる一般の仕様 `each_arr_mut`・
 `blockLoop_arr_mut`・`arr_uniq_blk_mut_inv` を足し、段階50 の `each_arr_stops`・`blockLoop_arr_stops` と段階89 の `arr_uniq_blk_eql_inv` を
 その系にした（一般化）。名前と主張は変えていない（`scripts/statement-diff.sh` で照合）。意味論・`harness/ast.rb`・凍結した主張は変えていない。
+
+段階91（2026-12-05、`docs/decisions/2026-12-05-uniq-range-hash-enum.md`）で、`uniq` のブロック1回ぶんの補題 `uniq_blk_step` を足し、
+段階90 の `arr_uniq_blk_mut_inv` の証明をそれに寄せた（証明の書き直し。名前と主張は変えていない。`scripts/statement-diff.sh` で照合）。
+新しい高階の仕様 `EachYieldsW` を足し、段階44 の `EachYields` がその系であること（`eachYields_of_eachYieldsW`）を示した。`EachYields` の
+定義と、それを前提にした既存の定理は変えていない。意味論・`harness/ast.rb`・凍結した主張は変えていない。
