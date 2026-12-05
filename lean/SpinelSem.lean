@@ -94,3 +94,5 @@ import SpinelSem.FloatRangeMoreLemmas
 import SpinelSem.EndlessRangeLemmas
 import SpinelSem.RangeLastLemmas
 import SpinelSem.ArrayFirstLastLemmas
+import SpinelSem.FloatRangeLastLemmas
+import SpinelSem.EndlessIndexLemmas
