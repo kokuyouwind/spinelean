@@ -12,6 +12,8 @@ ROOT = File.expand_path("..", __dir__)
 CRUBY = ENV.fetch("CRUBY") { abort "CRUBY が未設定" }
 SPINEL = ENV.fetch("SPINEL") { abort "SPINEL が未設定" }
 LEAN_SEM = File.join(ROOT, "lean", ".lake", "build", "bin", "spinel-sem")
+# Spinel がコンパイルしたプログラムを動かすときの仮想メモリの上限（バイト。既定は 4 GiB）
+SPINEL_RUN_MEM = Integer(ENV.fetch("SPINEL_RUN_MEM", (4 * 1024**3).to_s))
 
 Result = Struct.new(:stdout, :status, :exc, keyword_init: true) do
   def show = "exit=#{status} exc=#{exc.inspect} stdout=#{stdout.inspect}"
@@ -23,9 +25,12 @@ def exception_class(stderr)
 end
 
 # timeout（秒）を渡すと coreutils の timeout で包む。時間切れは exc = "Timeout"
-def run(cmd, stdin_data: "", timeout: nil)
+# mem（バイト）を渡すと、仮想メモリの大きさをそこまでに制限する（段階103: 終わりのない列を配列にしようとする Spinel のプログラムが
+# 環境のメモリを使い切らないように。reports/2026-12-04-arith-seq-array.md）
+def run(cmd, stdin_data: "", timeout: nil, mem: nil)
   cmd = ["timeout", "-k", "2", timeout.to_s, *cmd] if timeout
-  out, err, st = Open3.capture3(*cmd, stdin_data: stdin_data)
+  opts = mem ? { rlimit_as: mem } : {}
+  out, err, st = Open3.capture3(*cmd, stdin_data: stdin_data, **opts)
   if timeout && [124, 137].include?(st.exitstatus)
     return Result.new(stdout: out, status: st.exitstatus, exc: "Timeout")
   end
@@ -43,7 +48,7 @@ def run_spinel(src, build_dir, timeout: nil, spinel: SPINEL)
   _, err, st = Open3.capture3(*cmd)
   return Result.new(stdout: "", status: st.exitstatus, exc: "Timeout") if timeout && [124, 137].include?(st.exitstatus)
   return Result.new(stdout: "", status: -1, exc: "SpinelCompileError: #{err.lines.last}") unless st.success?
-  run([exe], timeout:)
+  run([exe], timeout:, mem: SPINEL_RUN_MEM)
 end
 
 def run_lean(json, mode, timeout: nil)

@@ -127,6 +127,8 @@ CRuby・Spinel・意味論の差分テストで支えます。
 │   ├── SpinelSem/ArrayFirstLastLemmas.lean  # 段階101: Array#first(n)・last(n) の一般の仕様（末尾の n 個 lastN と、first(n) と last(len - n) をつなぐと元の列）
 │   ├── SpinelSem/FloatRangeLastLemmas.lean  # 段階102: 1..2.5 の to_a（frange_to_a_call）と last(n)（to_a の last(n)。frange_last_call）
 │   ├── SpinelSem/EndlessIndexLemmas.lean    # 段階102: 自分では終わらない %each_pack（PackUntilW）の Enumerator の each_with_index（利用者のブロックの break で止まる）と終わりのない ArithmeticSequence の当てはめ
+│   ├── SpinelSem/EndlessWithIndexLemmas.lean  # 段階103: 自分では終わらない %each_pack の Enumerator の with_index(o)（ブロックつき・ブロックなしの Enumerator の each）と first(0)（共通の繰り返しは EndlessIndexLemmas の wi_core_untilW）
+│   ├── SpinelSem/FloatEndlessStepLemmas.lean  # 段階103: Float の終わりのない step（float_step_inf_breaks。回数が無限なことと intToFloat i が有限なことは前提）
 │   ├── SpinelSem/TakeWhileErrLemmas.lean  # 段階78: 例外の前にブロックが偽を返して止まる take_while の一般の仕様（break と例外の両方で止まりうる ChunkErrStopsW を前提にする）と chunk の場合
 │   ├── SpinelSem/UnshiftInsertLemmas.lean # 段階79: Array#unshift・insert（並びを崩さずに入れる insertSortedL）と Float を含む uniq・-・delete の補題
 │   ├── SpinelSem/SliceErrLemmas.lean    # 段階80: chunk_while・slice_when のブロックが例外を起こす形の受け渡し（SliceProcErr・*_errStopsF_v・enumr_slice_map_err。中心の繰り返しの一般形は SliceEachLemmas の arr_slice_p_core）

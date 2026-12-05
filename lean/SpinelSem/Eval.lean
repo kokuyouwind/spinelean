@@ -3599,6 +3599,11 @@ def enumrValueKinds : List String :=
 /-- 覚えたメソッドを、受けた値を `yield` するブロックをつけて呼ぶ式（`pack` なら2つの値を配列にまとめる）。 -/
 def enumrCallE (pack : Bool) : String × Bool × Bool → Expr
   | (f, a, two) =>
+    -- 段階103: `with_index(offset)` の Enumerator の `each { ... }` は、覚えた Enumerator のメソッドがブロックの値を使わなければ
+    -- その Enumerator の `with_index(offset) { ... }` と同じ（`%with_index_each`。使うなら意味論の対象外のまま）
+    if !pack && f = "with_index" then
+      .sendBlock (.ivar enumrRecv) "%with_index_each" [.ivar enumrArg] [enumX, enumY] [enumX, enumY]
+        (.yield [.var enumX, .var enumY]) else
     if !pack && enumrValueKinds.contains f then outOfModelE "Enumerator#each on a method that uses the block value" else
     let call : Expr := .sendBlock (.ivar enumrRecv) f (if a then [.ivar enumrArg] else [])
       (if two then [enumX, enumY] else [enumX]) [enumX, enumY]
@@ -3878,7 +3883,12 @@ def enumrOwnMethods : Methods :=
    enumMethod "Enumerator" "with_index" [cmpA] [enumOptU] (enumrWithIndexE (.ite (.var enumU) (.int 0) (.var cmpA))),
    enumMethod "Enumerator" "each_with_index" [] []
      (.caseWhen (.ivar enumrMeth) [enumrValueKinds.map CasePat.sym]
-       [outOfModelE "Enumerator#each_with_index on a method that uses the block value", enumrWithIndexE (.int 0)])] ++
+       [outOfModelE "Enumerator#each_with_index on a method that uses the block value", enumrWithIndexE (.int 0)]),
+   -- 段階103: `with_index(offset)` の Enumerator の `each { ... }` が呼ぶ（`enumrCallE`）。ブロックの値を使うメソッドを覚えていれば
+   -- 意味論の対象外（`harness/ast.rb` が `each` のブロックの値を使わないとみなして読むため。`each_with_index` と同じ）
+   enumMethod "Enumerator" "%with_index_each" [cmpA] []
+     (.caseWhen (.ivar enumrMeth) [enumrValueKinds.map CasePat.sym]
+       [outOfModelE "Enumerator#each on a with_index of a method that uses the block value", enumrWithIndexE (.var cmpA)])] ++
   -- 段階81
   enumrAseqMethods
 

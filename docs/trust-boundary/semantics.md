@@ -297,3 +297,11 @@
 - **意味論の対象外**: Integer でない `n`、long に収まらない `n`、縮めたあとで `2^24` 以上の `n`。Spinel モードで終わりから `n` を引くと
   int64 を越える Range（意味論は RangeError、Spinel は C の符号つきのあふれ）
 - テストプログラム: `range_last.rb`・`range_last_spec.rb`・`spinel_bug_range_last_arg_order.rb`
+
+## `with_index` の Enumerator の `each`（段階103。docs/decisions/2026-12-05-endless-with-index.md）
+
+- ブロックなしの `with_index(offset)` が返す Enumerator にブロックを渡す `each`: 受け手の Enumerator の `%with_index_each(offset)`
+  （`enumrOwnMethods`）に渡し、`each_with_index` と同じ本体 `enumrWithIndexE` を `offset` から数える形で使う。これまでは意味論の対象外だった
+- **意味論の対象外**: 元のメソッドがブロックの値を使う（`enumrValueKinds`。`map` など）`with_index` の Enumerator の `each`
+  （Spinel が CRuby と違う値を返す。`reports/2026-12-05-with-index-enumerator-each-value.md`）
+- テストプログラム: `endless_with_index.rb`

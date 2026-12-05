@@ -112,3 +112,4 @@ tests/programs/array_first_last.rb ArrayFirstLast
 tests/programs/group_raise.rb GroupRaise
 tests/programs/frange_last.rb FrangeLast
 tests/programs/endless_index.rb EndlessIndex
+tests/programs/endless_with_index.rb EndlessWithIndex
