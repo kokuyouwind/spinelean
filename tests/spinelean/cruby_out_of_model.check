@@ -1,0 +1,8 @@
+spinelean: tests/spinelean/cruby_out_of_model.rb は spinelean で読めます
+  メソッド: pair(n)
+  意味論（CRuby モード）: 意味論の対象外: == that calls Comparable#== or compares NaN objects by identity（10 行目の文を実行している途中）
+      10 | puts [nan] == [nan]
+  意味論（Spinel モード）: 意味論の対象外: == that calls Comparable#== or compares NaN objects by identity（10 行目の文を実行している途中）
+      10 | puts [nan] == [nan]
+spinelean: CRuby モードで挙動が定まらないので、bin/spinelean add で全体の出力の定理を作れません
+exit=1

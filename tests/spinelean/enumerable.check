@@ -1,0 +1,20 @@
+spinelean: tests/spinelean/enumerable.rb は spinelean の Ruby の外です（6 か所）
+  2 行目: `include Enumerable` するクラスには `def each` が要ります
+       2 | class NoEach
+         → 要素を1つずつ `yield` する `each` を書いてください
+  12 行目: `include Enumerable` するクラスの `each` では、`yield` に値を2つ以上渡せません
+      12 |     yield 1, 2
+         → `yield [a, b]` のように配列1つにまとめてください（ブロックの `|a, b|` で分けて受け取れます）
+  18 行目: `include Enumerable` するクラスの `each` は引数をとれません
+      18 |   def each(page)
+         → 引数は `initialize` で受け取ってインスタンス変数に入れてください
+  30 行目: `include Enumerable` するクラスの継承（する側もされる側も）はまだありません
+      30 | class Child < Base
+  33 行目: Struct のクラスに `include Enumerable` する形はまだありません
+      33 | Pair = Struct.new(:a, :b) do
+         → ふつうのクラスにしてください
+  38 行目: `include Kernel` は、`Comparable`・`Enumerable` と、このファイルでそれより前に定義したモジュールだけ書けます
+      38 |   include Kernel
+         → モジュールの定義をクラスより前に書いてください
+  spinelean の Ruby で書けるものと書き換え方は docs/spinelean-getting-started.md（入門）と「Ruby の文法と Lean での意味」の対応表を見てください
+exit=1

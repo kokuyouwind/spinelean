@@ -2,7 +2,7 @@ import SpinelSem.FoldLemmas
 import SpinelSem.ReturnLemmas
 
 /-!
-# BalasRuby 段階20: each_with_index の仕様の証明に使う補題
+# 段階20: each_with_index の仕様の証明に使う補題
 
 docs/decisions/2026-12-01-each-with-index.md。
 

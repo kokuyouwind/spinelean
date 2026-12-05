@@ -3,7 +3,7 @@ import SpinelSem.RubyM
 namespace SpinelSem
 
 /-!
-# 一般の定理: 評価器の結果 = 翻訳した Lean のコードの結果（BalasRuby 段階1）
+# 一般の定理: 評価器の結果 = 翻訳した Lean のコードの結果（段階1）
 
 `eval`（fuel を式の入れ子ごとに数える big-step の評価器）と、`denote`（while の繰り返しと
 メソッド呼び出しだけを数える RubyM の Lean のコード）が、fuel 切れでない結果について一致することを示す。

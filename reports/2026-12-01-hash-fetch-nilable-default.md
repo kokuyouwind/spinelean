@@ -1,7 +1,7 @@
 # 下書き: 値が nil になりうる Integer の Hash で、nil になりうる既定値の fetch が C のコンパイルエラーになる
 
 > このファイルは matz/spinel への報告候補の**下書き**です（未提出。提出するかどうかは人間が判断する）。
-> 見つけた経緯: BalasRuby 段階17（2026-12-01）で Hash をランダム差分テストに足したところ、シード 41 の 33 番で
+> 見つけた経緯: 段階17（2026-12-01）で Hash をランダム差分テストに足したところ、シード 41 の 33 番で
 > Spinel の C コンパイルエラーが出た。手で縮めると、Hash の値の型と `fetch` の既定値の型がどちらも nil になりうる Integer のときに起きる。
 > テスト: `tests/programs/hash_fetch_nilable_default.rb`（`# spinel-bug:`）。ランダム差分テストは `harness/fuzz.rb` の
 > `explain_compile_error` が、`fetch` の既定値を `0` に置き換えるとコンパイルできるものをこのバグに分類する。

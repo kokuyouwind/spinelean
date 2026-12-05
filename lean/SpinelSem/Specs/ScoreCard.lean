@@ -8,14 +8,14 @@ import SpinelSem.ObjectLemmas
 /-!
 # tests/programs/score_card.rb の定理
 
-`bin/balas add` が作ったひな形。ファイル全体の出力の定理（`program_output`）は、
+`bin/spinelean add` が作ったひな形。ファイル全体の出力の定理（`program_output`）は、
 意味論の評価器を決めた fuel で `decide +kernel` で計算して証明する。
 
 メソッドの仕様は「メソッドの仕様（ここから下は手で書き足す）」の見出しの下に書き足す。Ruby のメソッドを読める Lean のコードにしたもの（`ScoreCard.Code.<メソッド名>`）と、
 それが評価器と一致すること（`ScoreCard.Code.<メソッド名>_eq`）は `lean/SpinelSem/FromRuby/ScoreCard.lean` にある。
-書き方は docs/balas-spec-guide.md、例は `lean/SpinelSem/Specs/Fib.lean`（fib）や `lean/SpinelSem/Specs/ShowTable.lean`。
+書き方は docs/spinelean-spec-guide.md、例は `lean/SpinelSem/Specs/Fib.lean`（fib）や `lean/SpinelSem/Specs/ShowTable.lean`。
 仕様の証明に使う補題のファイルは、2行目の import の下に足してよい。
-見出しより上は `bin/balas specs` が Ruby のファイルと一致するか確かめ、`bin/balas specs --update` が作り直す。
+見出しより上は `bin/spinelean specs` が Ruby のファイルと一致するか確かめ、`bin/spinelean specs --update` が作り直す。
 -/
 
 namespace SpinelSem.Specs.ScoreCard
@@ -34,7 +34,7 @@ theorem program_output (m : IntMode) :
 
 
 /-!
-### BalasRuby 段階44: include Enumerable
+### 段階44: include Enumerable
 
 docs/decisions/2026-12-02-enumerable.md。`ScoreCard` は `each` だけを書き、`include Enumerable` で `sum`・`max`・`count` などを
 意味論が写した Enumerable のメソッド（CRuby の enum.c と同じ手順）から使う。
@@ -124,7 +124,7 @@ theorem max_call (x y z : Int) (k : Nat) (c : Ctx) (st : St) :
   simp [List.max?, optIntV]
 
 /-!
-### BalasRuby 段階45: 途中で止まる each と find
+### 段階45: 途中で止まる each と find
 
 docs/decisions/2026-12-02-enum-more.md。`each_stops` は、`each` がブロックの失敗（`break` など）をそのまま伝えることも含めた
 高階の仕様 `EachStops`。`find_call` は、それを一般の補題 `enum_find_call`（`EnumMoreLemmas.lean`）に渡して、`card.find { ... }` が

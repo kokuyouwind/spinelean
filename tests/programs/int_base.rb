@@ -1,4 +1,4 @@
-# Integer#to_s(base) と String#to_i(base) を BalasRuby で書いたもの（実証: to_s と to_i の往復。docs/roadmap.md の L0）。
+# Integer#to_s(base) と String#to_i(base) を spinelean の Ruby で書いたもの（実証: to_s と to_i の往復。docs/roadmap.md の L0）。
 # Spinel では C で書かれている（lib/sp_cold.c・lib/sp_core.c）。それを Ruby で書き直した版で、写したものではない。
 # 組み込みクラスを開く形（class Integer; def to_s(base) ...）は L1 なので、受け手を第1引数にした関数にしている。
 # 仕様: lean/SpinelSem/Specs/IntBase.lean

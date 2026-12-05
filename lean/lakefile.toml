@@ -1,4 +1,4 @@
-name = "spinel_sem"
+name = "spinelean"
 defaultTargets = ["SpinelSem", "SpinelSemRuby", "SpinelSemSpecs", "spinel-sem"]
 
 [[lean_lib]]
@@ -15,7 +15,7 @@ root = "SpinelRun"
 name = "SpinelSemRuby"
 roots = ["SpinelSem.RubyExamples"]
 
-# bin/balas add が作る、Ruby のファイルごとの定理（SpinelSem/Specs/<Module>.lean。段階22）
+# bin/spinelean add が作る、Ruby のファイルごとの定理（SpinelSem/Specs/<Module>.lean。段階22）
 [[lean_lib]]
 name = "SpinelSemSpecs"
 globs = ["SpinelSem.Specs.+"]

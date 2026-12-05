@@ -5,14 +5,14 @@ import SpinelSem.IndexLemmas
 /-!
 # tests/programs/index_stats.rb の定理
 
-`bin/balas add` が作ったひな形。ファイル全体の出力の定理（`program_output`）は、
+`bin/spinelean add` が作ったひな形。ファイル全体の出力の定理（`program_output`）は、
 意味論の評価器を決めた fuel で `decide +kernel` で計算して証明する。
 
 メソッドの仕様は「メソッドの仕様（ここから下は手で書き足す）」の見出しの下に書き足す。Ruby のメソッドを読める Lean のコードにしたもの（`IndexStats.Code.<メソッド名>`）と、
 それが評価器と一致すること（`IndexStats.Code.<メソッド名>_eq`）は `lean/SpinelSem/FromRuby/IndexStats.lean` にある。
-書き方は docs/balas-spec-guide.md、例は `lean/SpinelSem/Specs/Fib.lean`（fib）や `lean/SpinelSem/Specs/ShowTable.lean`。
+書き方は docs/spinelean-spec-guide.md、例は `lean/SpinelSem/Specs/Fib.lean`（fib）や `lean/SpinelSem/Specs/ShowTable.lean`。
 仕様の証明に使う補題のファイルは、2行目の import の下に足してよい。
-見出しより上は `bin/balas specs` が Ruby のファイルと一致するか確かめ、`bin/balas specs --update` が作り直す。
+見出しより上は `bin/spinelean specs` が Ruby のファイルと一致するか確かめ、`bin/spinelean specs --update` が作り直す。
 -/
 
 namespace SpinelSem.Specs.IndexStats
@@ -32,7 +32,7 @@ theorem program_output (m : IntMode) :
 open SpinelSem SpinelSem.FromRuby
 
 /-!
-### BalasRuby 段階20: each_with_index・Hash の puts・Float の sum を使う Ruby のプログラムの定理
+### 段階20: each_with_index・Hash の puts・Float の sum を使う Ruby のプログラムの定理
 
 `tests/programs/index_stats.rb` を Ruby のまま書き、仕様をここで証明する（docs/decisions/2026-12-01-each-with-index.md）。
 

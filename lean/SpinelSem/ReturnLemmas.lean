@@ -4,7 +4,7 @@ import SpinelSem.BlockCtlLemmas
 namespace SpinelSem
 
 /-!
-# return を使う仕様の証明のための補題（BalasRuby 段階12）
+# return を使う仕様の証明のための補題（段階12）
 
 docs/decisions/2026-12-01-return.md。
 

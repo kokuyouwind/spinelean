@@ -1,4 +1,4 @@
-# Integer#times の Ruby の定義を BalasRuby で書いたもの（実証: Integer#times の裏づけ。docs/roadmap.md の L0）。
+# Integer#times の Ruby の定義を spinelean の Ruby で書いたもの（実証: Integer#times の裏づけ。docs/roadmap.md の L0）。
 # 出どころ: CRuby 4.0.4 の numeric.rb（https://github.com/ruby/ruby/blob/v4.0.4/numeric.rb）の Integer#times:
 #
 #   def times

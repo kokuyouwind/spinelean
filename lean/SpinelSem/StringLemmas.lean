@@ -3,7 +3,7 @@ import SpinelSem.RubyMLemmas
 namespace SpinelSem
 
 /-!
-# String を使う仕様の証明のための補題（BalasRuby 段階2）
+# String を使う仕様の証明のための補題（段階2）
 
 - 段階2の基本の操作（文字列リテラル・式展開・組み込みメソッド）を状態に当てた形。`simp` の集合 `rubym` に入れる
 - 自然数どうしの `%` と `/`（結果が範囲に収まることを毎回示さなくてよい形）

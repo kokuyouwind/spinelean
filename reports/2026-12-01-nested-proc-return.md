@@ -1,7 +1,7 @@
 # 下書き: proc や lambda の本体の中で作った proc の `return` が、その proc から戻るだけになる
 
 > このファイルは matz/spinel への報告候補の**下書き**です（未提出。提出するかどうかは人間が判断する）。
-> 見つけた経緯: BalasRuby 段階16（2026-12-01）で、作ったメソッドが動いている間の proc の `return` を意味論に足すときに、
+> 見つけた経緯: 段階16（2026-12-01）で、作ったメソッドが動いている間の proc の `return` を意味論に足すときに、
 > CRuby 4.0.4 と固定した Spinel を比べた。メソッドの本体・`yield` のブロック・`each` のブロック・`&blk` に渡すブロックの中で作った proc は
 > CRuby と一致し、`proc { }`・`lambda { }` の本体の中で作った proc だけが違った。
 > テスト: `tests/programs/proc_return_nested.rb`（`# known-diff: spinel-nested-proc-return`）。意味論の Spinel モードは、

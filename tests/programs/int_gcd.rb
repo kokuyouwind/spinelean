@@ -1,6 +1,6 @@
-# Spinel の builtins/integer.rb（2026.10.25、2814693f6）の Integer#gcd・lcm・gcdlcm を BalasRuby に書き写したもの（段階39）。
+# Spinel の builtins/integer.rb（2026.10.25、2814693f6）の Integer#gcd・lcm・gcdlcm を spinelean の Ruby に書き写したもの（段階39）。
 # Spinel 自身がこれらの定義を「受け手を第1引数にしたトップレベルの関数」に書き換えてコンパイルするのと同じ形で、
-# self を第1引数 x にした（組み込みクラスを開く形 `class Integer` はまだ BalasRuby にない）。本体はそのまま。
+# self を第1引数 x にした（組み込みクラスを開く形 `class Integer` はまだ spinelean の Ruby にない）。本体はそのまま。
 def int_gcd(x, other)
   if other.is_a?(Integer)
     a = x < 0 ? -x : x

@@ -1,9 +1,9 @@
 import SpinelSem.HeapLemmas
 
 /-!
-# `bin/balas spec` が作る証明のひな形の共通の補題（段階22）
+# `bin/spinelean spec` が作る証明のひな形の共通の補題（段階22）
 
-`bin/balas spec FILE.rb Module` は、Ruby のファイル全体の出力の定理を `lean/SpinelSem/Specs/<Module>.lean` に書き出す。
+`bin/spinelean spec FILE.rb Module` は、Ruby のファイル全体の出力の定理を `lean/SpinelSem/Specs/<Module>.lean` に書き出す。
 その証明は、決めた fuel で評価器を `decide +kernel` で計算し、`program_output_of_run` で
 「十分大きいすべての fuel で同じ結果」の形にする。ここにあるのはそのための補題だけで、意味論の定義は変えない。
 -/
@@ -29,7 +29,7 @@ theorem expectedLines_int (v : Int) : expectedLines [.int v] = DSL.expected v :=
 
 /-! ## トップレベルの文ごとの仕様（段階28。docs/decisions/2026-12-01-balas-top-steps.md）
 
-`bin/balas add --by-spec` は、トップレベルに代入やループがあるプログラムでも、トップレベルの文ごとに
+`bin/spinelean add --by-spec` は、トップレベルに代入やループがあるプログラムでも、トップレベルの文ごとに
 「この状態でこの文を実行すると、この結果（値と次の状態）になる」（`TopStep`）の主張を作る。
 状態は意味論で計算した具体的な項で、それぞれの文の主張をつなぐと全体の出力が出る（`program_output_of_top`）。
 

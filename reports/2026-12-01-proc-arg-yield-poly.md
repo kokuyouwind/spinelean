@@ -1,7 +1,7 @@
 # 下書き: 別のメソッドに渡した proc の中で yield するメソッドを呼ぶと、C の型が合わずコンパイルできない
 
 > このファイルは matz/spinel への報告候補の**下書き**です（未提出。提出するかどうかは人間が判断する）。
-> 見つけた経緯: BalasRuby 段階16（2026-12-01）のランダム差分テスト（シード 42、`--procs`、30 番）で Spinel の C コンパイルエラーが1件出た。
+> 見つけた経緯: 段階16（2026-12-01）のランダム差分テスト（シード 42、`--procs`、30 番）で Spinel の C コンパイルエラーが1件出た。
 > 段階17 で縮めた（段階16 で疑った proc の `return` や `yield` のブロックの `return` は関係なかった）。
 > テスト: `tests/programs/proc_arg_yield_poly.rb`（`# spinel-bug:`）。ランダム差分テストは `harness/fuzz.rb` の
 > `explain_compile_error` が、proc をほかのメソッドに渡さない形（`hN(q, e)` を `q.call(e)`）に書き換えるとコンパイルできるものを

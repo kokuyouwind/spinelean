@@ -64,7 +64,7 @@ def core_methods_source(probe)
   <<~RUBY
     # frozen_string_literal: true
 
-    # CRuby の組み込みのクラスが持つメソッドの名前（BalasRuby のメソッド名の形のものだけ）。
+    # CRuby の組み込みのクラスが持つメソッドの名前（spinelean の Ruby のメソッド名の形のものだけ）。
     # harness/tables_check.rb --update の生成物（固定した CRuby を何も読み込まずに起動して調べる）。手で編集しない。
     # make check の tables-check が、いまの CRuby と一致するかを確かめる。
     module CoreMethods

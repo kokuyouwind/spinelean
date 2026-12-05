@@ -792,11 +792,11 @@ def genJson : Json :=
       ("in_range", Json.bool c.inRange),
       ("range_error", Json.bool c.rangeError)]
 
-/-! ## `bin/balas spec --by-spec` 用: トップレベルの呼び出しが返す値（段階27）
+/-! ## `bin/spinelean spec --by-spec` 用: トップレベルの呼び出しが返す値（段階27）
 
 `def` を並べた後に `puts f(リテラル, ...)` を並べたプログラム（`callsProgramE` の形）について、
 それぞれの呼び出しを評価器（`table`）で実行し、引数と返した値を Lean の項で出す。
-`bin/balas` はこれから「呼び出しの仕様」（`CallSpecs`）と、それから全体の出力を示す定理を作る。
+`bin/spinelean` はこれから「呼び出しの仕様」（`CallSpecs`）と、それから全体の出力を示す定理を作る。
 ここで出す値は証明の外の道具の計算で、作った定理は Lean が確かめる（値が違えば証明が通らない）。 -/
 
 /-- 呼び出しの引数に書けるリテラル（状態を変えず、どの呼び出し先でも同じ値になる式）。 -/
@@ -849,10 +849,10 @@ def callsJson (mode : IntMode) (fuel : Nat) (p : Program) : Except String Json :
     | _ => throw s!"{f} が値を返さない"
   pure (Json.mkObj [("methods", Json.arr (ms.toArray.map fun m => Json.str m.name)), ("calls", Json.arr items.toArray)])
 
-/-! ## `bin/balas spec --by-spec` 用: トップレベルの文ごとの状態と結果（段階28）
+/-! ## `bin/spinelean spec --by-spec` 用: トップレベルの文ごとの状態と結果（段階28）
 
 定義（`def`・`class`）を並べた後にトップレベルの式の文が続くプログラムについて、文を1つずつ意味論（`denote`）で実行し、
-それぞれの文の前後の状態・結果を Lean の項で出す。`bin/balas` はこれから文ごとの仕様（`TopStep`）を作る。
+それぞれの文の前後の状態・結果を Lean の項で出す。`bin/spinelean` はこれから文ごとの仕様（`TopStep`）を作る。
 ここで出す項は証明の外の道具の計算で、作った定理は Lean が確かめる（項が違えば証明が通らない）。 -/
 
 def leanList (xs : List String) : String := "[" ++ ", ".intercalate xs ++ "]"
@@ -970,7 +970,7 @@ def callTarget (call : Callee) (c : Ctx) (st : St) :
 
 呼び出しの形（`callForm`）でない文でも、式の木を評価の順にたどり、メソッドの呼び出しごとの結果と、
 呼び出しの仕様から文の仕様を示す証明の項（`SpecSupport.lean` の `topStep_of_*`）を作る。証明の項の中の `(h<j> _)` は
-j 番目の呼び出しの仕様（`bin/balas` が `Call<i>_<j>` にする）。項にできない形なら理由を返し、その文は手で書く文にする。 -/
+j 番目の呼び出しの仕様（`bin/spinelean` が `Call<i>_<j>` にする）。項にできない形なら理由を返し、その文は手で書く文にする。 -/
 
 /-- 結果の比較（項の文字列で比べる）。 -/
 def sameOutcome (a b : Outcome Value) : Bool :=
@@ -1264,7 +1264,7 @@ def main (args : List String) : IO UInt32 := do
     match Json.parse input >>= SpinelRun.decodeProgram >>= SpinelRun.programToLean modName srcPath with
     | .ok src => IO.print src; return 0
     | .error e => IO.eprintln s!"spinel-sem: cannot convert program: {e}"; return 4
-  -- `bin/balas spec` 用: 実行した結果を Lean の項（`RunResult`）として出す。証明のひな形の右辺にそのまま使う
+  -- `bin/spinelean spec` 用: 実行した結果を Lean の項（`RunResult`）として出す。証明のひな形の右辺にそのまま使う
   if let "lean-result" :: rest := args then
     let (mode, fuel) ← match rest with
       | [m] => pure (m, 1000000)
@@ -1286,7 +1286,7 @@ def main (args : List String) : IO UInt32 := do
     | some .outOfFuel => IO.eprintln "spinel-sem: out of fuel (LeanOutOfFuel)"; return 3
     | some (.outOfModel why) => IO.eprintln s!"spinel-sem: {why} (LeanOutOfModel)"; return 3
     | some _ => IO.eprintln "spinel-sem: control flow escaped (LeanOutOfModel)"; return 3
-  -- `bin/balas spec --by-spec` 用: トップレベルの呼び出しが返す値を Lean の項で出す（段階27）
+  -- `bin/spinelean spec --by-spec` 用: トップレベルの呼び出しが返す値を Lean の項で出す（段階27）
   if let ["lean-calls", m, f] := args then
     let mode ← match m with
       | "cruby" => pure IntMode.cruby
@@ -1300,7 +1300,7 @@ def main (args : List String) : IO UInt32 := do
     | .ok j => IO.println j.compress; return 0
     | .error "fuel" => IO.eprintln "spinel-sem: out of fuel (LeanOutOfFuel)"; return 3
     | .error why => IO.eprintln s!"spinel-sem: {why}"; return 5
-  -- `bin/balas spec --by-spec` 用: トップレベルの文ごとの状態と結果を Lean の項で出す（段階28）
+  -- `bin/spinelean spec --by-spec` 用: トップレベルの文ごとの状態と結果を Lean の項で出す（段階28）
   if let ["lean-steps", m, f] := args then
     let mode ← match m with
       | "cruby" => pure IntMode.cruby
@@ -1333,7 +1333,7 @@ def main (args : List String) : IO UInt32 := do
   | some (.exc cls msg _) => IO.eprintln s!"spinel-sem: {msg} ({cls})"; return 1
   | some .outOfFuel => IO.eprintln "spinel-sem: out of fuel (LeanOutOfFuel)"; return 3
   | some (.outOfModel why) => IO.eprintln s!"spinel-sem: {why} (LeanOutOfModel)"; return 3
-  -- ブロックか while の外まで出た next / break（BalasRuby のプログラムでは起きない。Prism が構文エラーにする）
+  -- ブロックか while の外まで出た next / break（spinelean の Ruby のプログラムでは起きない。Prism が構文エラーにする）
   | some (.next _) | some (.brk _) | some (.brkOut _ _) =>
     IO.eprintln "spinel-sem: next/break outside a block or loop (LeanOutOfModel)"; return 3
   -- メソッドの外まで出た return（harness/ast.rb はトップレベルの return を読まないので起きない）

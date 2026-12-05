@@ -1,4 +1,4 @@
-# エラトステネスのふるい（段階22: bin/balas add で定理の対象にした例）
+# エラトステネスのふるい（段階22: bin/spinelean add で定理の対象にした例）
 def sieve(n)
   is_prime = []
   i = 0

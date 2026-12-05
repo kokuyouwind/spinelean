@@ -1,7 +1,7 @@
 # 下書き: Array#zip がブロックの中での引数の配列の書き換えを見てしまう
 
 > このファイルは matz/spinel への報告候補の**下書き**です（未提出。提出するかどうかは人間が判断する）。
-> 見つけた経緯: BalasRuby 段階47（2026-12-02）で `zip` を意味論に入れるとき、CRuby と Spinel で比べた。
+> 見つけた経緯: 段階47（2026-12-02）で `zip` を意味論に入れるとき、CRuby と Spinel で比べた。
 > テスト: `tests/programs/spinel_bug_zip_arg_copy.rb`（`# spinel-bug:`）。
 > 一覧: `reports/README.md` の束 T10。
 

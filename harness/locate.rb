@@ -1,17 +1,17 @@
 # frozen_string_literal: true
 
 # 意味論で止まった場所（意味論の対象外・fuel 切れ）を、メソッドやブロックの中まで探す（段階24。
-# docs/decisions/2026-12-01-balas-locate.md）。bin/balas check・run が使う。
+# docs/decisions/2026-12-01-balas-locate.md）。bin/spinelean check・run が使う。
 #
 # 評価器は位置を持たないので、意味論の AST に「印」を入れたプログラムを作って意味論で実行し、
 # stdout に出た印の並びから、止まったときに実行していた文と、そこまでの呼び出しの並びを組み立てる。
 #
-#   文の前:            puts "\x01balas:s <行>\x01"
-#   メソッドの本体の前: puts "\x01balas:d <行> <名前>\x01"
-#   ブロック・Proc の本体の前: puts "\x01balas:b <行> <メソッドの名前>\x01"
-#   ユーザーのコードを呼びうる呼び出し e: [puts("\x01balas:c <番号>\x01"), e, puts("\x01balas:r <番号>\x01")][1]
+#   文の前:            puts "\x01spinelean:s <行>\x01"
+#   メソッドの本体の前: puts "\x01spinelean:d <行> <名前>\x01"
+#   ブロック・Proc の本体の前: puts "\x01spinelean:b <行> <メソッドの名前>\x01"
+#   ユーザーのコードを呼びうる呼び出し e: [puts("\x01spinelean:c <番号>\x01"), e, puts("\x01spinelean:r <番号>\x01")][1]
 #
-# 印は BalasRuby の中の式（puts と ASCII の文字列、配列のリテラルと [] ）だけで書くので、印を入れたプログラムも
+# 印は spinelean の Ruby の中の式（puts と ASCII の文字列、配列のリテラルと [] ）だけで書くので、印を入れたプログラムも
 # 意味論で実行できる。印の分だけ fuel を多く使うので、止まり方（例外のクラスと理由）が元のプログラムと同じときだけ使う。
 #
 # harness/ast.rb（信頼する基盤）は変えない。ここでは SpinelAst のメソッドを、@trace が立っているときだけ包む。
@@ -20,8 +20,8 @@
 require_relative "ast"
 
 module SpinelLocate
-  MARK = "\u0001balas:"
-  MARK_RE = /\u0001balas:([^\u0001]*)\u0001\n/
+  MARK = "\u0001spinelean:"
+  MARK_RE = /\u0001spinelean:([^\u0001]*)\u0001\n/
 
   # 呼び出しの並びの1段。kind は :top・:def・:block、owner はメソッドの名前（トップレベルなら nil）、
   # line はその段でいま実行している文の行

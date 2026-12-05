@@ -1,7 +1,7 @@
 # 下書き: Array#each の Enumerator の next が、作ったときの配列の要素を返す
 
 > このファイルは matz/spinel への報告候補の**下書き**です（未提出。提出するかどうかは人間が判断する）。
-> 見つけた経緯: BalasRuby 段階51（2026-12-03）で Enumerator の `next` を意味論に入れるとき、`next` のあいだに配列を書き換える形を CRuby と Spinel で比べた。
+> 見つけた経緯: 段階51（2026-12-03）で Enumerator の `next` を意味論に入れるとき、`next` のあいだに配列を書き換える形を CRuby と Spinel で比べた。
 > テスト: `tests/programs/spinel_bug_enumerator_next_live_array.rb`。
 > 一覧: `reports/README.md` の束 T19。
 

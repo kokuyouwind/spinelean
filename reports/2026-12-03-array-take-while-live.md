@@ -1,7 +1,7 @@
 # 下書き: Array#take_while・drop_while が、ブロックが書き換えた配列ではなく渡した要素を集める
 
 > このファイルは matz/spinel への報告候補の**下書き**です（未提出。提出するかどうかは人間が判断する）。
-> 見つけた経緯: BalasRuby 段階68（2026-12-03）で Array の `take_while`・`drop_while` を意味論に入れるとき、ブロックが配列を書き換える形を CRuby と Spinel で比べた。
+> 見つけた経緯: 段階68（2026-12-03）で Array の `take_while`・`drop_while` を意味論に入れるとき、ブロックが配列を書き換える形を CRuby と Spinel で比べた。
 > テスト: `tests/programs/spinel_bug_array_take_while_live.rb`。
 > 一覧: `reports/README.md` の束 T10。
 

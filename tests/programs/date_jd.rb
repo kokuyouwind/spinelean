@@ -1,4 +1,4 @@
-# グレゴリオ暦の年月日と通日（ユリウス通日、Julian Day Number）の変換を BalasRuby で書いたもの
+# グレゴリオ暦の年月日と通日（ユリウス通日、Julian Day Number）の変換を spinelean の Ruby で書いたもの
 # （実証: 暦の往復。docs/roadmap.md の L0）。
 # 出どころ: Spinel の packages/date/date/core.rb（commit 2814693f6e86b5c0427d9e7a0a7464eba462c64f、MIT ライセンス。
 # ruby/date の pure Ruby 版、Feature #21264）の internal_gregorian_leap?・days_in_month_gregorian・

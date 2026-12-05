@@ -3,7 +3,7 @@ import SpinelSem.SimpAttr
 import SpinelSem.Eval
 
 /-!
-# 文字列リテラルどうしの等しさを決める simp の手続き（BalasRuby 段階34）
+# 文字列リテラルどうしの等しさを決める simp の手続き（段階34）
 
 `"length" = "split"` のような文字列リテラルどうしの等式を `False`（同じなら `True`）に書き換える。
 段階34 で `dispatchO` の String の場合が「`split`・`chars` か」で分かれたので、`dispatch_str` などの補題の前提

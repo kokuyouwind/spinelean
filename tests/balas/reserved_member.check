@@ -1,6 +1,0 @@
-balas: tests/balas/reserved_member.rb は BalasRuby の外です（1 か所）
-  7 行目: クラス Account のメソッド名 `to_s` は、Ruby が暗黙に呼ぶか組み込みと区別できない名前なので使えません
-       7 |   def to_s
-         → 別の名前（例: `describe`）にしてください
-  BalasRuby で書けるものと書き換え方は docs/balas-getting-started.md（入門）と「Ruby の文法と Lean での意味」の対応表を見てください
-exit=1

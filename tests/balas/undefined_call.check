@@ -1,9 +1,0 @@
-balas: tests/balas/undefined_call.rb は BalasRuby の外です（2 か所）
-  7 行目: Kernel のメソッド `rand` は BalasRuby にありません（出力は `puts`・`p`・`print`・`printf`）
-       7 | puts rand(twice(21))
-         → 乱数はまだありません（出力が決まらないので定理にできません）
-  8 行目: `total` はこのファイルで定義されていません
-       8 | puts total
-         → BalasRuby では、呼ぶメソッドをファイルの中で `def` で定義します（ローカル変数なら、使う前に代入してください）
-  BalasRuby で書けるものと書き換え方は docs/balas-getting-started.md（入門）と「Ruby の文法と Lean での意味」の対応表を見てください
-exit=1

@@ -5,7 +5,7 @@ namespace SpinelSem.DSL
 /-!
 # Ruby の AST → `GenFn` の持ち上げ
 
-BalasRuby の本命の流れ（docs/decisions/2026-11-30-ruby-lift.md）:
+spinelean の Ruby の本命の流れ（docs/decisions/2026-11-30-ruby-lift.md）:
 
 ```
 Ruby ソース ─(Prism / harness/ast.rb / spinel-sem lean-src)→ 意味論の AST（lean/SpinelSem/FromRuby/*.lean）

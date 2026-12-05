@@ -57,7 +57,7 @@
 
 - ユーザー定義のクラスのメソッドに、外に出ないブロックを渡せる（`yield` で呼ぶ）。`block_given?`・`&blk`・`proc` / `lambda`・`next` / `break` は読まない
 - ブロックなしで呼んだメソッドの `yield` は LocalJumpError。`yield` に配列を1つ渡し、ブロックの引数が2つ以上なら分解する（CRuby・Spinel とも確認）
-- **BalasRuby の外**: ブロックを使って自分を再帰で呼ぶメソッド。Spinel はコンパイルしない（制約。バグではない）が、意味論は検出せず CRuby と同じ結果を返す
+- **spinelean の Ruby の外**: ブロックを使って自分を再帰で呼ぶメソッド。Spinel はコンパイルしない（制約。バグではない）が、意味論は検出せず CRuby と同じ結果を返す
 - テストプログラム: `yield_basic.rb`、`yield_no_block.rb`、`yield_splat.rb`、`yield_heap.rb`、`yield_recursive.rb`（`spinel-refuses`）と目標プログラム `bag.rb`
 
 ## 意味論の block_given?・next・break（docs/decisions/2026-11-30-block-control.md）
@@ -88,7 +88,7 @@
 - **読まないもの**（`harness/ast.rb` が `Unsupported`）: Proc の本体の `yield` と `block_given?`、`&blk` を受け取るメソッドの `yield` と `block_given?`、
   名前のない `&`
 - **CRuby と Spinel の差**: Proc / lambda の本体の `block_given?` は、CRuby では外側のメソッドのブロックの有無、Spinel ではいつも false
-  （`reports/2026-11-30-block-given-in-proc.md`。BalasRuby は読まないので、テストプログラムには入れていない）
+  （`reports/2026-11-30-block-given-in-proc.md`。spinelean の Ruby は読まないので、テストプログラムには入れていない）
 - テストプログラム: `proc_basic.rb`、`proc_lambda_arity.rb`、`proc_object.rb` と目標プログラム `closure_counter.rb`。
   段階13からランダム差分テストも Proc を作る（`docs/decisions/2026-12-01-fuzz-proc-float-floor.md`）
 
@@ -193,7 +193,7 @@
 
 - `p(a, ...)`: 引数を左から評価し、それぞれの `inspect`（段階21 の `inspectTop?`）を1行ずつ出す。値は、引数なしなら nil、1つならその値（同じ参照）、2つ以上なら引数を並べた新しい配列（`pO`）
 - **意味論の対象外**: `inspect` が定まらない値（値オブジェクト・Proc・ASCII でない文字を含む String、それらを含む配列・Hash）の `p`。何も出さずに対象外になる。`pp` は対象外のまま（`print` は段階49 で入った）
-- テストプログラム: `p_basic.rb`、`p_raise.rb`、目標プログラム `p_trace.rb`。`tests/balas/p_object.rb` は `bin/balas check` が値オブジェクトの `p` を対象外として行つきで知らせることの確認
+- テストプログラム: `p_basic.rb`、`p_raise.rb`、目標プログラム `p_trace.rb`。`tests/spinelean/p_object.rb` は `bin/spinelean check` が値オブジェクトの `p` を対象外として行つきで知らせることの確認
 
 段階21（2026-12-01、`docs/decisions/2026-12-01-show-collections.md`）でも `Expr`・`HeapObj` は変えず、配列と入れ子のコレクションの表示（`puts`・式展開・`to_s`・`inspect`）を足した。
 `Correct.lean` の主張の文面と凍結した主張は変えていない（`DenoteProof.lean` は変更なしで通った。`puts`・式展開・組み込みのメソッドは、評価器と翻訳が同じ関数 `putsO`・`interpO`・`arraySendO` などを呼ぶため）。
@@ -290,7 +290,7 @@
 - キーワード引数の `step`（`to:`・`by:`）は位置の引数の `step(終わり, 幅)` と同じ。`to:` がなければ終わりは nil、`by:` がないか nil なら幅は 1
 - **意味論の対象外**: Fixnum の範囲（±2^62）を越える値を渡す終わりのない Integer の `step`（CRuby は C の long で足して値が壊れる）、
   始まりか幅が Fixnum でない終わりのない列（CRuby は Float で回す）、終わりのない Range
-- **BalasRuby の外**（`harness/ast.rb`）: `to:`・`by:` 以外のキー、`x.step(e, to: m)` など CRuby が ArgumentError にする形、
+- **spinelean の Ruby の外**（`harness/ast.rb`）: `to:`・`by:` 以外のキー、`x.step(e, to: m)` など CRuby が ArgumentError にする形、
   `step` という名前のメソッドを定義したプログラムのキーワード引数の `step`
 - テストプログラム: `endless_step.rb`、`spinel_bug_step_by_only.rb`・`spinel_bug_step_float_inf_limit.rb`・
   `spinel_bug_float_step_endless_block.rb`（`spinel-bug`）。ランダム差分テストは `harness/arith_seq_check.rb` の kw_endless

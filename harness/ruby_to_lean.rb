@@ -21,7 +21,7 @@ TARGETS = File.readlines(File.join(ROOT, "harness", "targets.txt"), chomp: true,
                 .reject { _1.strip.empty? || _1.start_with?("#") }
                 .to_h { _1.split(/\s+/).first(2) }.freeze
 
-# `ruby harness/ruby_to_lean.rb [--check] [path ...]` でパスを渡すと、そのファイルだけを扱う（bin/balas add が使う）
+# `ruby harness/ruby_to_lean.rb [--check] [path ...]` でパスを渡すと、そのファイルだけを扱う（bin/spinelean add が使う）
 
 check = ARGV.delete("--check")
 stale = []

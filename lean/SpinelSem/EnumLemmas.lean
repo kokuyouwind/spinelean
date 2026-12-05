@@ -1,7 +1,7 @@
 import SpinelSem.HashLemmas
 
 /-!
-# BalasRuby 段階18: map・select・reject・sum の仕様の証明に使う補題
+# 段階18: map・select・reject・sum の仕様の証明に使う補題
 
 docs/decisions/2026-12-01-map-select-sum.md。どれも「状態を変えないブロック」（引数から値を計算するだけのブロック）についての規則で、
 ブロックの値を関数 `g` で書く。

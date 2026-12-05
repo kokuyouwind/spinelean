@@ -2,7 +2,7 @@
 
 > このファイルは matz/spinel への報告候補の**下書き**です（未提出。提出するかどうかは人間が判断する）。
 > 見つけた経緯: ランダム差分テスト（`harness/fuzz.rb --seed 21 --count 300` の 247 番、`spinel-differs`。
-> CRuby は ZeroDivisionError、Spinel は LocalJumpError）。BalasRuby 段階12（2026-12-01）で最小化した。return とは関係なく、以前からある挙動。
+> CRuby は ZeroDivisionError、Spinel は LocalJumpError）。段階12（2026-12-01）で最小化した。return とは関係なく、以前からある挙動。
 > テスト: `tests/programs/spinel_bug_yield_args_skipped.rb`（`# spinel-bug:`）。
 > ファザーは `yield(e)` を `block_given? ? yield(e) : yield(0)` に書き換えて意味論で再現できるものを
 > `spinel-bug:blockless-yield-skips-args`（既知）に分類する。

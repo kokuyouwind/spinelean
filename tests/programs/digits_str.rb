@@ -1,4 +1,4 @@
-# 整数の10進表記を桁ごとに組み立てる（BalasRuby 段階2の目標プログラム）。
+# 整数の10進表記を桁ごとに組み立てる（段階2の目標プログラム）。
 # 仕様: 0 以上の n に対して、結果は Integer#to_s と同じ（lean/SpinelSem/Specs/DigitsStr.lean）
 def digits_str(n)
   if n < 10

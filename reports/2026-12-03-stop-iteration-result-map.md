@@ -1,7 +1,7 @@
 # 下書き: map の Enumerator の StopIteration#result が、要素の配列になる
 
 > このファイルは matz/spinel への報告候補の**下書き**です（未提出。提出するかどうかは人間が判断する）。
-> 見つけた経緯: BalasRuby 段階51（2026-12-03）で `loop` と `next` を CRuby と Spinel で比べた。
+> 見つけた経緯: 段階51（2026-12-03）で `loop` と `next` を CRuby と Spinel で比べた。
 > テスト: `tests/programs/spinel_bug_stop_iteration_result_map.rb`（段階56 で意味論が StopIteration#result を持つようになったので足した。
 > 段階56 で `select` の Enumerator も同じく違うことを確かめた）。
 > 一覧: `reports/README.md` の束 T19。

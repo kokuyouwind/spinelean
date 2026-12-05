@@ -1,7 +1,7 @@
 # 下書き: `break` を含む `(a..b).each` で、Range の両端の式が2回・右から評価される
 
 > このファイルは matz/spinel への報告候補の**下書き**です（未提出。提出するかどうかは人間が判断する）。
-> 見つけた経緯: BalasRuby 段階35 のランダム差分テスト（`harness/fuzz.rb --builtins --seed 503 --count 300` の 15 番。
+> 見つけた経緯: 段階35 のランダム差分テスト（`harness/fuzz.rb --builtins --seed 503 --count 300` の 15 番。
 > 縮小後は `((3)...(p(m1(0)) % 4)).each do |i| break if false; puts(i) end` で `p` の出力が2回出た）。
 > 段階34 のメソッドとは関係なく、以前からある挙動。
 

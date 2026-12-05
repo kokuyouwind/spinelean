@@ -1,7 +1,7 @@
 # 下書き: 型が決まらない値（poly）の `Float#round(n)` が CRuby の補正をしない
 
 > このファイルは matz/spinel への報告候補の**下書き**です（未提出。提出するかどうかは人間が判断する）。
-> 見つけた経緯: BalasRuby 段階9（docs/decisions/2026-11-30-float-mod-round.md）の目標プログラム `angle.rb` で、
+> 見つけた経緯: 段階9（docs/decisions/2026-11-30-float-mod-round.md）の目標プログラム `angle.rb` で、
 > Integer と Float の両方が渡るメソッドの戻り値を `round(2)` したら、Spinel だけ答えが違った。
 > 回帰テストは `tests/programs/float_round_poly.rb`（`# spinel-bug:`）。
 

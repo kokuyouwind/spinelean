@@ -1,7 +1,0 @@
-balas: tests/balas/spinel_out_of_model.rb は BalasRuby として読めます
-  メソッド: third(x)
-  意味論（CRuby モード）: 定まる（正常に終わる。出力 3 行）
-  意味論（Spinel モード）: 意味論の対象外: Float#round with 15 or more digits (Spinel rounds by decimal conversion, not by Rational)（8 行目の文を実行している途中）
-       8 | puts third(1.0).round(16)
-balas: bin/balas add は CRuby モードの全体の出力の定理だけを作ります
-exit=0

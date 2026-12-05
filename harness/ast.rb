@@ -93,7 +93,7 @@ module SpinelAst
 
   module_function
 
-  # BalasRuby のメソッド名（段階3。意味論の isMethodName と同じ形。予約した名前は意味論の ClassDef.ok が外す）
+  # spinelean の Ruby のメソッド名（段階3。意味論の isMethodName と同じ形。予約した名前は意味論の ClassDef.ok が外す）
   METHOD_NAME = /\A[a-z_][A-Za-z0-9_]*[?!]?\z/
   # --- レシーバなしの呼び出しの行き先（docs/decisions/2026-12-04-receiverless-calls.md） ---
   # レシーバなしで書くと、同じ名前のメソッドがあっても組み込み（構文）として読む名前。クラス・モジュールの本体に定義させない
@@ -142,7 +142,7 @@ module SpinelAst
     read_program(source, path)
   end
 
-  # BalasRuby として読めないところを全部集める（段階33）。トップレベルの文・クラスのメンバー・文の並びの文ごとに読み、
+  # spinelean で読めないところを全部集める（段階33）。トップレベルの文・クラスのメンバー・文の並びの文ごとに読み、
   # 読めない文は飛ばして次を読む（1つの文の中では最初の1つだけ）。メッセージは Unsupported と同じ「理由 (line N)」の形
   def problems(source, path = "(source)")
     @problems = []
@@ -1789,7 +1789,7 @@ module SpinelAst
       kernel_call_check(name, node) if %w[print format sprintf printf].include?(name)
       case name
       when "print"
-        # 引数なしの print は $_ を出す。BalasRuby では読まない
+        # 引数なしの print は $_ を出す。spinelean の Ruby では読まない
         raise Unsupported, "print without arguments (#{loc(node)})" if args.empty?
         return { t: "print", args: args }
       when "format", "sprintf"
@@ -1803,7 +1803,7 @@ module SpinelAst
       end
       # ファイルの中で定義していないメソッドをレシーバなしで呼ぶ形は読まない（段階33）。意味論はこれを NoMethodError にするが、
       # CRuby では Kernel のメソッド（rand など）が動き、引数も括弧もない `foo` は NameError になり、
-      # Spinel はコンパイルを断る。どれも意味論と食い違うので、BalasRuby では呼ぶメソッドをファイルの中で定義する
+      # Spinel はコンパイルを断る。どれも意味論と食い違うので、spinelean の Ruby では呼ぶメソッドをファイルの中で定義する
       unless @top_methods.include?(name)
         kind = Object.private_method_defined?(name) || Object.method_defined?(name) ? "Kernel method" : "undefined method"
         raise Unsupported, "#{kind} #{name} without a receiver (#{loc(node)})"
@@ -1841,7 +1841,7 @@ module SpinelAst
     end
 
     recv = expr(node.receiver)
-    # `!e`・`not e`（段階10）。BasicObject#! で、BalasRuby のクラスは再定義できない
+    # `!e`・`not e`（段階10）。BasicObject#! で、spinelean の Ruby のクラスは再定義できない
     if name == "!" && args.empty?
       return { t: "not", arg: recv }
     end
@@ -1888,7 +1888,7 @@ module SpinelAst
 
   # `step` のキーワード引数を、キーの Symbol と値を書いた順に並べた `%step_kw` の引数にする。キーは to・by だけ（CRuby の
   # num_step_extract_args）。位置の引数は終わり1つと by: の組（`x.step(e, by: s)`。`to:` と同じに読む）だけ。CRuby が
-  # ArgumentError にする形（`x.step(e, to: m)`・`x.step(e, s, by: t)`・ほかのキー）は BalasRuby の外にする。
+  # ArgumentError にする形（`x.step(e, to: m)`・`x.step(e, s, by: t)`・ほかのキー）は spinelean の Ruby の外にする。
   # クラスに step を定義していれば、レシーバがそのクラスのオブジェクトかもしれないので読まない
   def step_kw_args(node)
     raise Unsupported, "step with keywords in a program that defines a step method (#{loc(node)})" if @class_methods.include?("step")

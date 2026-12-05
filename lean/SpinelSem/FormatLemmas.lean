@@ -1,7 +1,7 @@
 import SpinelSem.StringLemmas
 
 /-!
-# BalasRuby 段階49: `print` と `format`・`String#%` の仕様の証明に使う補題
+# 段階49: `print` と `format`・`String#%` の仕様の証明に使う補題
 
 docs/decisions/2026-12-03-format-print.md。段階49 から、状態の `out` は書き出した文字列の列（逆順）で、
 `St.stdout` はそれをつなげたもの。`puts` は1行ごとに改行つきの文字列を、`print` は `to_s` をそのまま書く。

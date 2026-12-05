@@ -4,7 +4,7 @@ import SpinelSem.SimpAttr
 namespace SpinelSem
 
 /-!
-# RubyM: Ruby のコードを Lean のコードとして書くためのモナド（BalasRuby 段階1）
+# RubyM: Ruby のコードを Lean のコードとして書くためのモナド（段階1）
 
 段階1の新しい土台（docs/decisions/2026-11-30-rubym.md）。
 

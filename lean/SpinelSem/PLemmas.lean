@@ -1,7 +1,7 @@
 import SpinelSem.ShowLemmas
 
 /-!
-# BalasRuby 段階29: `p` の仕様の証明に使う補題
+# 段階29: `p` の仕様の証明に使う補題
 
 docs/decisions/2026-12-01-p.md。`p(v1, ...)` は、それぞれの `inspect` を1行ずつ出し、
 引数なしなら nil、1つならその値、2つ以上なら引数を並べた新しい配列を返す。

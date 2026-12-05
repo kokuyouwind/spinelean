@@ -1,8 +1,8 @@
 # make check = すべての検査（ローカル実行が基本。GitHub Actions には依存しない）
 CRUBY ?= $(shell command -v ruby)
 
-.PHONY: check upstream-check arith-seq-check format-check float-step-check int-base-check int-times-check date-jd-check reports-check lean proofs tables-check ruby-lean ruby-lean-update harness gen-check float-check fuzz-smoke tla-smoke balas-smoke
-check: lean proofs tables-check ruby-lean harness gen-check float-check float-step-check arith-seq-check format-check fuzz-smoke balas-smoke int-base-check int-times-check date-jd-check tla-smoke reports-check
+.PHONY: check upstream-check coverage arith-seq-check format-check float-step-check int-base-check int-times-check date-jd-check reports-check lean proofs tables-check ruby-lean ruby-lean-update harness gen-check float-check fuzz-smoke tla-smoke spinelean-smoke
+check: lean proofs tables-check ruby-lean harness gen-check float-check float-step-check arith-seq-check format-check fuzz-smoke spinelean-smoke int-base-check int-times-check date-jd-check tla-smoke reports-check
 	@echo "make check: all ok"
 
 lean:
@@ -72,35 +72,42 @@ reports-check:
 fuzz-smoke: lean
 	$(CRUBY) harness/fuzz.rb --smoke --no-shrink --seed 1 --count 60
 
-# bin/balas（BalasRuby のコマンド。段階22）が動くことと、harness/targets.txt の全対象の Specs/<Module>.lean の生成部分
-# （全体の出力の定理）がいまの Ruby ファイルから作り直したものと一致することの確認（bin/balas specs。段階25）。
-# tests/balas/*.rb は、check が意味論の対象外・fuel 切れを理由と止まった行つきで知らせることの確認（段階23。期待する出力は *.check）。
-# 段階33 から、BalasRuby の外のところをまとめて説明と書き換えの案つきで出すことも確かめる。tests/balas/rewrites.rb は、その案で書いた
+# bin/spinelean（spinelean のコマンド。段階22）が動くことと、harness/targets.txt の全対象の Specs/<Module>.lean の生成部分
+# （全体の出力の定理）がいまの Ruby ファイルから作り直したものと一致することの確認（bin/spinelean specs。段階25）。
+# tests/spinelean/*.rb は、check が意味論の対象外・fuel 切れを理由と止まった行つきで知らせることの確認（段階23。期待する出力は *.check）。
+# 段階33 から、spinelean の Ruby の外のところをまとめて説明と書き換えの案つきで出すことも確かめる。tests/spinelean/rewrites.rb は、その案で書いた
 # プログラムが CRuby・Spinel・意味論で一致することの確認
 # 段階24 から止まった行はメソッドやブロックの中まで出す。harness/locate_check.rb は、場所を探すために印を入れたプログラムが
-# tests/programs/*.rb で元と同じに動くことの確認。harness/balas_add_check.rb は、add が重すぎる証明を上限で止めて変更を元に戻し
+# tests/programs/*.rb で元と同じに動くことの確認。harness/spinelean_add_check.rb は、add が重すぎる証明を上限で止めて変更を元に戻し
 # --by-spec を案内すること、--by-spec で主張だけを作ること、ふつうの add が定理を証明することの確認（段階26。終わったら変更を元に戻す）
-balas-smoke: lean
-	$(CRUBY) bin/balas check tests/programs/sieve.rb > /dev/null
-	$(CRUBY) bin/balas run tests/programs/sieve.rb > /dev/null
-	$(CRUBY) bin/balas specs
-	@mkdir -p build/balas
-	@for f in tests/balas/*.rb; do \
-	  out=build/balas/$$(basename $$f .rb).check; \
-	  ($(CRUBY) bin/balas check $$f; echo "exit=$$?") > $$out 2>&1; \
+spinelean-smoke: lean
+	$(CRUBY) bin/spinelean check tests/programs/sieve.rb > /dev/null
+	$(CRUBY) bin/spinelean run tests/programs/sieve.rb > /dev/null
+	$(CRUBY) bin/spinelean specs
+	@mkdir -p build/spinelean
+	@for f in tests/spinelean/*.rb; do \
+	  out=build/spinelean/$$(basename $$f .rb).check; \
+	  ($(CRUBY) bin/spinelean check $$f; echo "exit=$$?") > $$out 2>&1; \
 	  diff -u $${f%.rb}.check $$out || exit 1; \
 	done
-	$(CRUBY) bin/balas run tests/balas/cruby_out_of_model.rb > /dev/null
-	$(CRUBY) bin/balas run tests/balas/rewrites.rb > /dev/null
+	$(CRUBY) bin/spinelean run tests/spinelean/cruby_out_of_model.rb > /dev/null
+	$(CRUBY) bin/spinelean run tests/spinelean/rewrites.rb > /dev/null
 	$(CRUBY) harness/locate_check.rb
-	$(CRUBY) harness/balas_add_check.rb
-	@echo "balas-smoke: ok"
+	$(CRUBY) harness/spinelean_add_check.rb
+	@echo "spinelean-smoke: ok"
 
 # TLC が固定した jar で動くことの確認（tla/vendor/SHA256SUMS の照合と smoke 仕様）
 tla-smoke:
 	cd tla/vendor && sha256sum -c SHA256SUMS
 	cd tla/vendor/smoke && java -cp "$(TLA2TOOLS)" tlc2.TLC -deadlock -metadir ../../../build/tlc-states -config Smoke.cfg Smoke.tla > ../../../build/tlc-smoke.log 2>&1 || (cat ../../../build/tlc-smoke.log; exit 1)
 	@echo "tla-smoke: ok"
+
+# spinelean がよそのテストのプログラムをどれだけ拾えるか（Spinel のテストと CRuby の bootstraptest。harness/coverage.rb）。
+# 数十分かかるので make check には入れない。結果を docs/coverage/ に書く。bootstraptest は CRUBY_BOOTSTRAPTEST に
+# CRuby の版のタグのソースの bootstraptest/ を指定する（なければ spinel だけ）
+coverage: lean
+	$(CRUBY) harness/coverage.rb spinel --update
+	$(if $(CRUBY_BOOTSTRAPTEST),$(CRUBY) harness/coverage.rb bootstrap --update,@echo "coverage: CRUBY_BOOTSTRAPTEST がないので bootstraptest は飛ばしました")
 
 # Spinel の upstream（matz/spinel の master）をビルドして、reports/ の下書きと tests/programs が直ったか・壊れたかを見る。
 # make check には入れない（ネットワークと Spinel のビルドが要る）。前回の結果と比べるときは PREVIOUS=path/to/result.json

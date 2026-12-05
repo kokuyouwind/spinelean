@@ -6,14 +6,14 @@ import SpinelSem.BlockCtlLemmas
 /-!
 # tests/programs/block_return_search.rb の定理
 
-`bin/balas add` が作ったひな形。ファイル全体の出力の定理（`program_output`）は、
+`bin/spinelean add` が作ったひな形。ファイル全体の出力の定理（`program_output`）は、
 意味論の評価器を決めた fuel で `decide +kernel` で計算して証明する。
 
 メソッドの仕様は「メソッドの仕様（ここから下は手で書き足す）」の見出しの下に書き足す。Ruby のメソッドを読める Lean のコードにしたもの（`BlockReturnSearch.Code.<メソッド名>`）と、
 それが評価器と一致すること（`BlockReturnSearch.Code.<メソッド名>_eq`）は `lean/SpinelSem/FromRuby/BlockReturnSearch.lean` にある。
-書き方は docs/balas-spec-guide.md、例は `lean/SpinelSem/Specs/Fib.lean`（fib）や `lean/SpinelSem/Specs/ShowTable.lean`。
+書き方は docs/spinelean-spec-guide.md、例は `lean/SpinelSem/Specs/Fib.lean`（fib）や `lean/SpinelSem/Specs/ShowTable.lean`。
 仕様の証明に使う補題のファイルは、2行目の import の下に足してよい。
-見出しより上は `bin/balas specs` が Ruby のファイルと一致するか確かめ、`bin/balas specs --update` が作り直す。
+見出しより上は `bin/spinelean specs` が Ruby のファイルと一致するか確かめ、`bin/spinelean specs --update` が作り直す。
 -/
 
 namespace SpinelSem.Specs.BlockReturnSearch
@@ -33,7 +33,7 @@ theorem program_output (m : IntMode) :
 open SpinelSem SpinelSem.FromRuby
 
 /-!
-### BalasRuby 段階14: ブロックの中の return・`&blk` に渡すブロックの break・Integer の桁数つきの丸めの定理
+### 段階14: ブロックの中の return・`&blk` に渡すブロックの break・Integer の桁数つきの丸めの定理
 
 `tests/programs/block_return_search.rb` を Ruby のまま書き、仕様をここで証明する（docs/decisions/2026-12-01-block-return.md）。
 流れは段階1〜13と同じで、翻訳した Lean のコード（`FromRuby/BlockReturnSearch.lean` の `Code`）について示す。
