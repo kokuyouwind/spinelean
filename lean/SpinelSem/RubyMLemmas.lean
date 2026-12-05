@@ -90,7 +90,7 @@ def Value.builtinSend (v : Value) (f : String) : Bool :=
   -- 段階46: Range の Enumerable のメソッド（`enumFallback`）は組み込みでない
   | .range _ _ _ => f != "<=>" && !enumFallback "Range" f false
   -- 段階97: Float の Range（`frangeFallback`）
-  | .frange _ _ _ => f != "<=>" && !frangeFallback f
+  | .frange _ hi _ => f != "<=>" && !frangeFallback hi f
   -- 段階43: `<=>` は組み込みの `spaceship`
   | _ => f != "<=>"
 
@@ -413,7 +413,6 @@ instance : EnumBuiltin "Hash" "sum" true := ⟨by decide⟩
 instance : EnumBuiltin "Range" "===" false := ⟨by decide⟩
 instance : EnumBuiltin "Range" "count" false := ⟨by decide⟩
 instance : EnumBuiltin "Range" "cover?" false := ⟨by decide⟩
-instance : EnumBuiltin "Range" "first" false := ⟨by decide⟩
 instance : EnumBuiltin "Range" "include?" false := ⟨by decide⟩
 instance : EnumBuiltin "Range" "inspect" false := ⟨by decide⟩
 instance : EnumBuiltin "Range" "last" false := ⟨by decide⟩

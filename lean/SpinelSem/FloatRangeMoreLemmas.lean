@@ -69,10 +69,12 @@ theorem coverRangeR_int (a b c d : Int) (x y : Bool) :
 section Run
 variable {c : Ctx} {st : St}
 
-/-- Float の Range の `cover?` に Range を渡すと `coverRangeR`。 -/
-theorem dispatch_frange_cover_range (call : Callee) (lo hi c' d' : RangeEnd) (x y : Bool) :
+/-- Float の Range の `cover?` に Range を渡すと `coverRangeR`。段階99: 受け手の端が数（`nil` でない）という前提をつけた
+（端のない Range の `cover?(Range)` は意味論の対象外にした）。 -/
+theorem dispatch_frange_cover_range (call : Callee) (lo hi c' d' : RangeEnd) (x y : Bool)
+    (hlo : lo ≠ .nil := by simp) (hn : hi ≠ .nil := by simp) :
     dispatch call (.frange lo hi x) "cover?" [.frange c' d' y] c st = (.ok (.bool (coverRangeR lo hi x c' d' y)), st) := by
-  rw [dispatch_frange (f := "cover?")]; rfl
+  rw [dispatch_frange (f := "cover?")]; simp [liftE, frangeSend, hlo, hn]
 
 /-- Integer の Range の `cover?` に Float の Range を渡すと `coverRangeR`。 -/
 theorem dispatch_range_cover_frange (call : Callee) (a b : Int) (c' d' : RangeEnd) (x y : Bool) :
@@ -96,7 +98,7 @@ theorem builtinEnumTarget_rangeMinmax :
 /-- **Float の Range の `minmax`（ブロックなし）**: CRuby の `range_minmax` と同じく `min` と `max` を呼び、その2つの新しい配列を
 返す（繰り返さない）。`max` が値 `m` のとき。 -/
 theorem frange_minmax_call {ms : Methods} {k : Nat} {lo hi : RangeEnd} {x : Bool} {c : Ctx} {st : St} {m : Value}
-    (hms : NoDef ms "Range#minmax") (hmax : frangeMax lo hi x = .ok m) :
+    (hms : NoDef ms "Range#minmax") (hmax : frangeMax lo hi x = .ok m) (hlo : lo ≠ .nil := by simp) :
     table ms (k + 1) (methodKey "Range" "minmax") [.frange lo hi x] c st =
       (.ok (.ref "Array" st.heap.length), { st with heap := st.heap ++ [.arr [frangeMin lo hi x, m]] }) := by
   obtain ⟨h1, h2, h3⟩ := hms
@@ -107,7 +109,7 @@ theorem frange_minmax_call {ms : Methods} {k : Nat} {lo hi : RangeEnd} {x : Bool
   simp [rubym, denote, selfVal, evalSelf, liftE, List.lookup, selfKey, denoteArgs_nil, denoteArgs_cons,
     arrLit, allocO, blockGivenM_run, blockMarker, outOfModelE]
   have hmin : ∀ (call : Callee) (s : St), dispatch call (.frange lo hi x) "min" [] c s = (.ok (frangeMin lo hi x), s) :=
-    fun call s => by rw [dispatch_frange (f := "min")]; rfl
+    fun call s => by rw [dispatch_frange (f := "min")]; simp [liftE, frangeSend, hlo]
   have hmx : ∀ (call : Callee) (s : St), dispatch call (.frange lo hi x) "max" [] c s = (.ok m, s) :=
     fun call s => by rw [dispatch_frange (f := "max")]; simp [liftE, frangeSend, hmax]
   simp [hmin, hmx, bindO, Expr.hasProcRet, Expr.hasProcRetList]
@@ -141,12 +143,15 @@ theorem cmpIntFloat_mono {n n' : Int} {f : Float.Model} (h : n ≤ n') (P : Opti
 
 
 /-- `(a..hi).each` が `i` 回目に `a + i` を渡すか（`frangeNext` の条件。端を含まなければ `a + i < hi`、含めば `a + i <= hi`。
-Integer と Float は正確に比べる）。 -/
+Integer と Float は正確に比べる）。段階99: 終わりのない Range（`hi = nil`）はいつも渡す。 -/
 def frangeIn (a : Int) (hi : RangeEnd) (x : Bool) (i : Nat) : Bool :=
-  if x then ordLt (numOrd (.int (a + i)) hi.toValue) else ordLe (numOrd (.int (a + i)) hi.toValue)
+  if hi = .nil then true
+  else if x then ordLt (numOrd (.int (a + i)) hi.toValue) else ordLe (numOrd (.int (a + i)) hi.toValue)
 
 theorem frangeNext_eq (a : Int) (hi : RangeEnd) (x : Bool) (i : Nat) (s : St) :
-    frangeNext a hi x i s = if frangeIn a hi x i then some (.int (a + i)) else none := rfl
+    frangeNext a hi x i s = if frangeIn a hi x i then some (.int (a + i)) else none := by
+  unfold frangeNext frangeIn
+  by_cases h : hi = .nil <;> simp [h]
 
 /-- 始まりが Integer で終わりが Float の Range の繰り返しの不変条件。`a + i` を渡すのが `i < N` のときで（`hlt`）、`N` 回目は
 渡さない（`hge`）とする。各回のブロックが `a + i` を受け取って成功し、`I (i + 1)` を保つなら、繰り返しは `I N` で終わる。 -/

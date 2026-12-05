@@ -72,6 +72,8 @@ where
       match (← str a "m").toNat?, (← str a "e").toInt? with
       | some m, some e => pure (.float true m e)
       | _, _ => throw "bad negative literal in a range pattern"
+    -- 段階99: 書かれていない端（`when 80..`）
+    | "nil" => pure .nil
     | t => throw s!"unknown range pattern end: {t}"
 
 /-- 多重代入の左辺（段階38）。 -/
@@ -109,6 +111,7 @@ where
     | .float neg m e =>
       let f := Json.mkObj [("t", "float"), ("m", toString m), ("e", toString e)]
       if neg then Json.mkObj [("t", "neg"), ("arg", f)] else f
+    | .nil => Json.mkObj [("t", "nil")]
 
 partial def decodeExpr (j : Json) : Except String Expr := do
   match ← str j "t" with
@@ -386,6 +389,7 @@ where
   litL : RangeLit → String
     | .int n => s!"(.int {leanInt n})"
     | .float neg m e => s!"(.float {neg} {m} {leanInt e})"
+    | .nil => ".nil"
 
 /-- 多重代入の左辺（段階38）。 -/
 def targetToLean : MTarget → String
@@ -906,6 +910,7 @@ where
   endTerm : RangeEnd → String
     | .int n => s!"(.int {leanInt n})"
     | .float f => s!"(.float {floatTerm f})"
+    | .nil => ".nil"
 
 /-- 例外の3つ目（StopIteration の `result`。段階56）の項。nil なら書かない（既定値）。 -/
 def excResultTerm : Value → String

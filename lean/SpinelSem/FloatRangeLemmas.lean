@@ -21,23 +21,26 @@ namespace SpinelSem
 section Run
 variable {c : Ctx} {st : St} {mode : IntMode}
 
-/-- 端を倍精度にしたもの（Integer は round-to-nearest-even。`Value.toFloat?` と同じ）。 -/
+/-- 端を倍精度にしたもの（Integer は round-to-nearest-even。`Value.toFloat?` と同じ）。段階99 の端のない側（`nil`）は
+倍精度にならないので、仮に `+0.0` にする（使うのは端が数のときだけ）。 -/
 def RangeEnd.toF : RangeEnd → Float.Model
   | .int n => intToFloat n
   | .float f => f
+  | .nil => posZero
 
-@[simp] theorem RangeEnd.toValue_toFloat (e : RangeEnd) : e.toValue.toFloat? = some e.toF := by
-  cases e <;> rfl
+/-- 段階99: 端のない側（`nil`）を足したので、端が数（`nil` でない）という前提をつけた。 -/
+@[simp] theorem RangeEnd.toValue_toFloat (e : RangeEnd) (hn : e ≠ .nil := by simp) : e.toValue.toFloat? = some e.toF := by
+  cases e <;> first | rfl | exact absurd rfl hn
 
 /-- Float の Range の組み込みのメソッド（ブロックなし）は `frangeSend`。 -/
 theorem evalSend_frange (lo hi : RangeEnd) (x : Bool) (f : String) (vs : List Value) :
-    evalSend mode (.frange lo hi x) f vs = frangeSend lo hi x f vs := by
+    evalSend mode (.frange lo hi x) f vs = frangeSend mode lo hi x f vs := by
   rfl
 
 /-- Float の Range へのレシーバつきの呼び出し（Enumerable の本体に渡さないメソッド）は `frangeSend`。 -/
 theorem dispatch_frange (call : Callee) (lo hi : RangeEnd) (x : Bool) (f : String) (vs : List Value)
-    (hf : (f = "<=>") = False := by simp) (hb : frangeFallback f = false := by decide) :
-    dispatch call (.frange lo hi x) f vs c st = liftE st (frangeSend lo hi x f vs) := by
+    (hf : (f = "<=>") = False := by simp) (hb : frangeFallback hi f = false := by first | decide | rfl) :
+    dispatch call (.frange lo hi x) f vs c st = liftE st (frangeSend c.mode lo hi x f vs) := by
   simp only [dispatch, dispatchO, primSendO, hf, hb, Bool.false_eq_true, ite_false]
   rfl
 
@@ -77,12 +80,12 @@ theorem mkFRange_ff (x : Bool) (a b : Float.Model) (hn : (cmpFloat a b).isSome =
 /-- **`(a..b).include?(v)`（Float の端と Float の値）**: IEEE の比較で `a <= v` かつ `v <= b`（`a...b` なら `v < b`）。
 NaN の値は false。 -/
 theorem frange_include_float (a b v : Float.Model) (x : Bool) :
-    frangeSend (.float a) (.float b) x "include?" [.float v] =
+    frangeSend mode (.float a) (.float b) x "include?" [.float v] =
       .ok (.bool (ordLe (cmpFloat a v) && (if x then ordLt (cmpFloat v b) else ordLe (cmpFloat v b)))) := rfl
 
 /-- **`(a..b).include?(n)`（Float の端と Integer の値）**: Integer を倍精度にせずに正確に比べる。 -/
 theorem frange_include_int (a b : Float.Model) (n : Int) (x : Bool) :
-    frangeSend (.float a) (.float b) x "include?" [.int n] =
+    frangeSend mode (.float a) (.float b) x "include?" [.int n] =
       .ok (.bool (ordLe ((cmpIntFloat n a).map Ordering.swap) &&
         (if x then ordLt (cmpIntFloat n b) else ordLe (cmpIntFloat n b)))) := rfl
 
@@ -95,9 +98,12 @@ theorem casePat_frange_float (m m' : Nat) (e e' : Int) (x : Bool) :
     CasePat.eval mode (.frange (.float false m e) (.float false m' e') x) =
       mkFRange (.float (floatLit m e)) (.float (floatLit m' e')) x := rfl
 
-/-- `(lo..hi).step(s) { ... }` は `fstepO`（`ruby_float_step`）。 -/
-theorem blockSendO_frange_step (blk : List Value → St → Outcome Value) (bound : Nat) (lo hi : RangeEnd) (x : Bool) (s : Value) :
-    blockSendO mode blk bound (.frange lo hi x) "step" [s] st = fstepO blk bound (.frange lo hi x) lo.toValue hi.toValue s x st := rfl
+/-- `(lo..hi).step(s) { ... }` は `fstepO`（`ruby_float_step`）。段階99: 終わりのない Range（`hi = nil`）の Integer の幅の `step` は
+`infStepO` にしたので、終わりが数という前提をつけた。 -/
+theorem blockSendO_frange_step (blk : List Value → St → Outcome Value) (bound : Nat) (lo hi : RangeEnd) (x : Bool) (s : Value)
+    (hn : hi ≠ .nil := by simp) :
+    blockSendO mode blk bound (.frange lo hi x) "step" [s] st = fstepO blk bound (.frange lo hi x) lo.toValue hi.toValue s x st := by
+  cases hi <;> first | exact absurd rfl hn | (cases lo <;> rfl)
 
 /-- **始まりが Float の Range の `each { ... }`** は、ブロックを呼ばずに TypeError「can't iterate from Float」。 -/
 theorem blockSendO_frange_each (blk : List Value → St → Outcome Value) (bound : Nat) (a : Float.Model) (hi : RangeEnd) (x : Bool) :
@@ -112,7 +118,7 @@ theorem frange_step_inv {blk : List Value → St → Outcome Value} {lo hi : Ran
     (hys : ∀ i, floatStepAt lo.toF hi.toF u (floatStepSize lo.toF hi.toF u x) i = ys[i]?)
     (I : Nat → St → Prop)
     (hstep : ∀ i (hi : i < ys.length) s', I i s' → ∃ v s'', blk [.float ys[i]] s' = (.ok v, s'') ∧ I (i + 1) s'')
-    (hbound : ys.length < bound) (h0 : I 0 st) :
+    (hbound : ys.length < bound) (h0 : I 0 st) (hlo : lo ≠ .nil := by simp) (hn : hi ≠ .nil := by simp) :
     ∃ s', blockSendO mode blk bound (.frange lo hi x) "step" [s] st = (.ok (.frange lo hi x), s') ∧ I ys.length s' := by
   have hstep' : ∀ i (hi : i < (ys.map Value.float).length) s', I i s' →
       (∃ v s'', blk [(ys.map Value.float)[i]] s' = (.ok v, s'') ∧ I (i + 1) s'') ∨
@@ -127,8 +133,8 @@ theorem frange_step_inv {blk : List Value → St → Outcome Value} {lo hi : Ran
   rcases blockLoop_seq_stops hnx I (fun _ _ => False) hstep' bound 0 st (by simp; omega) (by omega) h0 with
     ⟨ws, s', hl, hI⟩ | ⟨e, s', -, hF⟩
   · refine ⟨s', ?_, by simpa using hI⟩
-    rw [blockSendO_frange_step]
-    simp [fstepO, hs, hz, hl, catchBrkO]
+    rw [blockSendO_frange_step (hn := hn)]
+    simp [fstepO, hs, hz, hl, catchBrkO, RangeEnd.toValue_toFloat lo hlo, RangeEnd.toValue_toFloat hi hn]
   · exact hF.elim
 
 /-- **`step` の値は終わりを越えない**: 幅が有限で 0 以上なら、上の値の列 `ys` のどの値も終わり `hi` を越えない（IEEE の比較で

@@ -46,11 +46,12 @@ upstream（matz/spinel の master）で直ったかは `make upstream-check`（`
 | T26 | B | `step` の引数の読み方（`to:` なしの `by:`、Float の無限大の終わり、Float の終わりのない列） | step-by-only, step-float-inf-limit, float-step-endless-block | 段階84 で見つけた。step-by-only は`by:` を位置の引数の Hash（終わり）として読んでいるように見える。`to:` と一緒なら動き、キーワード引数なしの終わりのない `step` も動く。例外になるので静かには違わない。step-float-inf-limit は終わりが Float の無限大で受け手と幅が Integer のとき、CRuby が Integer を渡すのに Spinel は Float を渡す（静かに違うが、書き方はまれ）。float-step-endless-block は Float が絡む終わりのない列にブロックを渡すと TypeError（nil を Float にしようとする）か、ブロックを呼ばずに受け手を返す（`1.0.step { ... }`。静かに違う） |
 | T27 | C | 別々に作った NaN を Hash のキー・`uniq`・`-` で同じものとみなす | nan-hash-key-by-value | 段階89 で見つけた1件。CRuby は NaN を同一性で比べる（別々に作った NaN は別のキー）。Spinel の Float は同一性を持たないので、意図的な仕様差かもしれない。質問の形がよい |
 | T28 | S | Float の Range の端の値と `cover?`・ブロックなしの `each`・`1..2.5` の一部のメソッド | float-range-int-end, float-range-cover-range, float-range-blockless-each, int-float-range-methods | 段階97・98 で見つけた。int-float-range-methods は NoMethodError で止まる（B 相当）。int-end と cover-range はエラーなしに違う値になる（S）。blockless-each は TypeError が早く出るだけ（B 相当）。どれも Float の Range の扱いなので1本にまとめる |
+| T29 | S | 端のない Range と終わりが無限大の Range の `size`・`count`・`first(n)` | range-size-infinity, beginless-range-first | 段階99 で見つけた。どちらもエラーなしに違う値になる（S）。range-size-infinity は終わりが Float の無限大のときだけで、終わりのない `1..` は正しい。beginless-range-first は `first`（引数なし）と `min` は RangeError になるのに `first(n)` だけが値を返す |
 
 おすすめの提出順: T1 → T4 → T3（poly-receiver）→ T7 → T2 → T5 → T6 → T11 → 残り。
 T1 は再現が3行で、`n.times { n -= 1 }` のような書き方は実際のコードにもありうる。T4 は件数が多いので、1本にまとめると直す側にも原因が見えやすい。
 
-## すべての下書き（73件）
+## すべての下書き（75件）
 
 「回帰」は `tests/programs/` の `# spinel-bug:` つきの再現（`make check` の `harness` が、Spinel がまだ違う結果を出すことを確かめる）。
 「分類」は `harness/fuzz.rb` の `KNOWN_BUGS` / `COMPILE_BUGS` の id（ランダム差分テストが既知として扱う）。
@@ -130,6 +131,8 @@ T1 は再現が3行で、`n.times { n -= 1 }` のような書き方は実際の�
 | 2026-12-05-float-range-cover-range | T28 | S | `(1.0..2.0).cover?(1.0..1.5)` が false になる（Integer の Range では true） | spinel_bug_float_range_cover_range | |
 | 2026-12-05-float-range-blockless-each | T28 | B | 始まりが Float の Range のブロックなしの `each` がその場で TypeError になり、`each_slice(0)` の ArgumentError より先に出る | spinel_bug_float_range_each | |
 | 2026-12-05-int-float-range-methods | T28 | B | `(1..2.5).sum { }`・`inject(10) { }`・`sort_by { }` が NoMethodError（`1..3` では動く） | spinel_bug_int_float_range_methods | |
+| 2026-12-05-range-size-infinity | T29 | S | 終わりが Float の無限大の Range の `size`・`count` が Infinity でなく Integer になる | spinel_bug_range_size_infinity | |
+| 2026-12-05-beginless-range-first | T29 | S | 始まりのない Range の `first(n)` が RangeError にならず、int64 の最小値から数えた配列を返す | spinel_bug_beginless_range_first | |
 
 ## 整理の方針と注意
 
