@@ -8,7 +8,9 @@
 # 1. DIR（既定 build/spinel-upstream）に matz/spinel を取ってきて REF（既定 master）を checkout し、
 #    前回ビルドしたコミットと違えば `make deps && make` でビルドする（固定した $SPINEL には触らない）
 # 2. 次の2つを CRuby・固定した Spinel（$SPINEL）・upstream の Spinel で実行し、stdout・終了ステータス・例外クラスを比べる
-#    - reports/*.md の ```ruby のコードブロック（1つずつ別のプログラムとして）
+#    - reports/*.md の ```ruby のコードブロック（1つずつ別のプログラムとして）。正しい答えが CRuby と違うブロック
+#      （Spinel の固定長の Integer の決まりに照らすと RangeError になるはず、など）は、直前に
+#      `<!-- upstream-check expect-stdout:` から `-->` までの行で正しい stdout を書く。比べる相手は CRuby の結果の stdout をそれに置き換えたもの
 #    - tests/programs/*.rb（`# spinel-bug:` の回帰と、それ以外のプログラムが upstream で壊れていないか）
 # 3. 結果を build/upstream-check/ の result.json（すべての実行結果）・ledger.json（Spinel バグ台帳が読む状態だけの版）・
 #    summary.md に書く。--previous に前回の result.json を渡すと、状態が変わった下書き・プログラムを「前回からの変化」に並べ、
@@ -135,11 +137,11 @@ meta = bundles
 
 reports = pmap(Dir[File.join(ROOT, "reports", "2*.md")].sort) do |md|
   name = File.basename(md, ".md")
-  blocks = File.read(md, encoding: "UTF-8").scan(/^```ruby\n(.*?)^```/m).flatten
-  runs = blocks.each_with_index.map do |code, i|
+  blocks = File.read(md, encoding: "UTF-8").scan(/(?:^<!-- upstream-check expect-stdout:\n(.*?)^-->\n)?^```ruby\n(.*?)^```/m)
+  runs = blocks.each_with_index.map do |(expect, code), i|
     src = File.join(OUT, "snippets", "#{name.tr('-', '_')}_#{i}.rb")
     File.write(src, code)
-    run3(src, upstream)
+    run3(src, upstream).tap { it.cruby = it.cruby.merge("stdout" => expect) if expect }
   end
   { name:, **meta.fetch(name, {}), status: report_status(runs), blocks: runs.map(&:to_h) }
 end
