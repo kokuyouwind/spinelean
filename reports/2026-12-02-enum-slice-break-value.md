@@ -1,7 +1,7 @@
 # 下書き: include Enumerable したクラスの each_slice・each_cons で、ブロックの break の値が捨てられる
 
 > このファイルは matz/spinel への報告候補の**下書き**です（未提出。提出するかどうかは人間が判断する）。
-> 見つけた経緯: BalasRuby 段階45（残りの Enumerable）の差分テストを書いたときに見つけた。
+> 見つけた経緯: 段階45（残りの Enumerable）の差分テストを書いたときに見つけた。
 > テスト: `tests/programs/enum_more_spinel_bugs.rb`（`# spinel-bug:`）。
 > 一覧: `reports/README.md` の束 T15（ユーザーのクラスの Enumerable の打ち切り）。
 

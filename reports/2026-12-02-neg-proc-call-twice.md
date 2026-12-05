@@ -1,7 +1,7 @@
 # 下書き: `-q.call(x)` が Proc を2回呼ぶ
 
 > このファイルは matz/spinel への報告候補の**下書き**です（未提出。提出するかどうかは人間が判断する）。
-> 見つけた経緯: BalasRuby 段階35 のランダム差分テスト（`harness/fuzz.rb --builtins --seed 502 --count 300` の 81 番。
+> 見つけた経緯: 段階35 のランダム差分テスト（`harness/fuzz.rb --builtins --seed 502 --count 300` の 81 番。
 > 縮小後は Hash リテラルのキー `((-(q2.call(m0(0)))) % 5)` で `p` の出力が2回出た）。段階34 のメソッドとは関係なく、以前からある挙動。
 > ファザーは KNOWN_BUGS の `neg-proc-call-twice` に分類する。
 

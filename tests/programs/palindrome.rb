@@ -1,4 +1,4 @@
-# 文字列を逆にして回文か判定する（BalasRuby 段階2の目標プログラム。String#[] と length と while）
+# 文字列を逆にして回文か判定する（段階2の目標プログラム。String#[] と length と while）
 def reverse(s)
   r = ""
   i = s.length - 1

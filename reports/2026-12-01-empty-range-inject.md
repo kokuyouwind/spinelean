@@ -1,7 +1,7 @@
 # 下書き: 空の Range の `inject { ... }`（初期値なし）が nil ではなく始点を返す
 
 > このファイルは matz/spinel への報告候補の**下書き**です（未提出。提出するかどうかは人間が判断する）。
-> 見つけた経緯: BalasRuby 段階19（2026-12-01）で `inject` を意味論に入れるとき、空の Range で CRuby と比べた。
+> 見つけた経緯: 段階19（2026-12-01）で `inject` を意味論に入れるとき、空の Range で CRuby と比べた。
 > テスト: `tests/programs/empty_range_inject.rb`（`# spinel-bug:`）。意味論は CRuby と同じく nil を返す（両モード）。
 
 ---

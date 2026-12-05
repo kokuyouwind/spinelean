@@ -1,0 +1,8 @@
+spinelean: tests/spinelean/nested_out_of_model.rb は spinelean で読めます
+  メソッド: include_row?(rows, row), check_rows(rows)
+  意味論（CRuby モード）: 意味論の対象外: == that calls Comparable#== or compares NaN objects by identity（7 行目を実行している途中。呼び出しの並び: include_row? のブロックの 7 行目 ← include_row? の 6 行目 ← check_rows の 14 行目 ← トップレベルの 17 行目）
+       7 |     found = true if r == row
+  意味論（Spinel モード）: 意味論の対象外: == that calls Comparable#== or compares NaN objects by identity（7 行目を実行している途中。呼び出しの並び: include_row? のブロックの 7 行目 ← include_row? の 6 行目 ← check_rows の 14 行目 ← トップレベルの 17 行目）
+       7 |     found = true if r == row
+spinelean: CRuby モードで挙動が定まらないので、bin/spinelean add で全体の出力の定理を作れません
+exit=1

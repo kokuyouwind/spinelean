@@ -2,7 +2,7 @@ import SpinelSem.ProcLemmas
 import SpinelSem.ReturnLemmas
 
 /-!
-# BalasRuby 段階16: proc の `return` の行き先（呼び出しの印）の仕様の証明に使う補題
+# 段階16: proc の `return` の行き先（呼び出しの印）の仕様の証明に使う補題
 
 docs/decisions/2026-12-01-proc-return-home.md。本体に `return` を含む proc を書いたメソッドを呼ぶと、ヒープの末尾に
 呼び出しの印 `HeapObj.home` を置き、その番地をローカル変数 `homeKey` に入れる（`withHomeO`）。proc の本体の `return v` は

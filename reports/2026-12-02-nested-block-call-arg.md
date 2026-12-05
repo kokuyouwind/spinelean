@@ -1,7 +1,7 @@
 # 下書き: `&b` の Proc の呼び出しの引数に同じ Proc の呼び出しを入れてメソッドを2回呼ぶと C のコンパイルエラーになる
 
 > このファイルは matz/spinel への報告候補の**下書き**です（未提出。提出するかどうかは人間が判断する）。
-> 見つけた経緯: BalasRuby 段階35 のランダム差分テストで「未分類」として残った 604 番シードの 30 番（`--builtins`）。
+> 見つけた経緯: 段階35 のランダム差分テストで「未分類」として残った 604 番シードの 30 番（`--builtins`）。
 > 段階36 で縮小して原因を絞った。ファザーは `harness/fuzz.rb` の `COMPILE_BUGS` の `nested-block-call-arg` に分類する。
 > テスト: `tests/programs/nested_block_call_arg.rb`（`# spinel-bug:`）。
 

@@ -6,7 +6,7 @@ import SpinelSem.Correct
 namespace SpinelSem
 
 /-!
-# 読める Lean のコードについて仕様を証明するための補題（BalasRuby 段階1）
+# 読める Lean のコードについて仕様を証明するための補題（段階1）
 
 人が `FromRuby/*.lean` の `Code.«m»`（翻訳した Lean のコード）について仕様を証明するときの部品。
 

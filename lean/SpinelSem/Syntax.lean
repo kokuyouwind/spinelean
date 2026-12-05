@@ -153,7 +153,7 @@ inductive Expr where
   | andOp : Expr → Expr → Expr
   /-- `a || b`（`a or b`）: a を評価し、truthy なら a の値（b は評価しない）、そうでなければ b の値。段階10 -/
   | orOp : Expr → Expr → Expr
-  /-- `!e`（`not e`）: e が truthy なら false、そうでなければ true（BasicObject#!。BalasRuby では再定義できない）。段階10 -/
+  /-- `!e`（`not e`）: e が truthy なら false、そうでなければ true（BasicObject#!。spinelean の Ruby では再定義できない）。段階10 -/
   | notOp : Expr → Expr
   /-- `case s when p, ... then b ... else e end`（段階10）。`arms` は when ごとのパターンの並び、`bodies` は
   when ごとの本体のあとに else の本体を1つ足した並び（else がなければ nil）。s を1回だけ評価し、
@@ -182,7 +182,7 @@ inductive Expr where
   値は e の値。代入ずみの定数にもう一度代入するのは意味論の対象外（CRuby は警告して書き換える） -/
   | constSet : String → Expr → Expr
   /-- 多重代入 `t₁, t₂, ... = e₁, e₂, ...`（段階38）。右辺を左から評価してから、左辺に左から代入する。
-  右辺が1つなら、その値が配列なら要素を、そうでなければその値1つを並べたものを分ける（`to_ary`。BalasRuby のクラスは
+  右辺が1つなら、その値が配列なら要素を、そうでなければその値1つを並べたものを分ける（`to_ary`。spinelean の Ruby のクラスは
   `to_ary` を定義できない）。左辺が余れば nil、右辺が余れば捨てる。
   Ruby では多重代入の値は右辺（2つ以上なら新しい配列）だが、ここでは値を nil にし、`harness/ast.rb` は値を使わない位置
   （文の並びの最後でない文・トップレベルの文・while の本体など）にだけこの形を作る -/

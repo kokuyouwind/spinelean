@@ -6,14 +6,14 @@ import SpinelSem.HeapLemmas
 /-!
 # tests/programs/closure_counter.rb の定理
 
-`bin/balas add` が作ったひな形。ファイル全体の出力の定理（`program_output`）は、
+`bin/spinelean add` が作ったひな形。ファイル全体の出力の定理（`program_output`）は、
 意味論の評価器を決めた fuel で `decide +kernel` で計算して証明する。
 
 メソッドの仕様は「メソッドの仕様（ここから下は手で書き足す）」の見出しの下に書き足す。Ruby のメソッドを読める Lean のコードにしたもの（`ClosureCounter.Code.<メソッド名>`）と、
 それが評価器と一致すること（`ClosureCounter.Code.<メソッド名>_eq`）は `lean/SpinelSem/FromRuby/ClosureCounter.lean` にある。
-書き方は docs/balas-spec-guide.md、例は `lean/SpinelSem/Specs/Fib.lean`（fib）や `lean/SpinelSem/Specs/ShowTable.lean`。
+書き方は docs/spinelean-spec-guide.md、例は `lean/SpinelSem/Specs/Fib.lean`（fib）や `lean/SpinelSem/Specs/ShowTable.lean`。
 仕様の証明に使う補題のファイルは、2行目の import の下に足してよい。
-見出しより上は `bin/balas specs` が Ruby のファイルと一致するか確かめ、`bin/balas specs --update` が作り直す。
+見出しより上は `bin/spinelean specs` が Ruby のファイルと一致するか確かめ、`bin/spinelean specs --update` が作り直す。
 -/
 
 namespace SpinelSem.Specs.ClosureCounter
@@ -33,7 +33,7 @@ theorem program_output (m : IntMode) :
 open SpinelSem SpinelSem.FromRuby
 
 /-!
-### BalasRuby 段階8: Proc を使う Ruby のプログラムの定理
+### 段階8: Proc を使う Ruby のプログラムの定理
 
 `tests/programs/closure_counter.rb`（カウンタを共有する2つの Proc を返す `make_counter` と、`&f` で受け取った Proc を
 配列の要素ごとに呼ぶ `apply_each`）を Ruby のまま書き、仕様をここで証明する。流れは段階1〜7と同じで、翻訳した Lean のコード

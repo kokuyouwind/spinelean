@@ -1,4 +1,4 @@
-# while・再代入・真偽値と nil の値（BalasRuby 段階1）
+# while・再代入・真偽値と nil の値（段階1）
 i = 0
 s = 0
 while i < 10

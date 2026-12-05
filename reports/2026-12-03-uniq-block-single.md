@@ -1,7 +1,7 @@
 # 下書き: 要素が1つの配列の uniq が、ブロックを呼ぶ
 
 > このファイルは matz/spinel への報告候補の**下書き**です（未提出。提出するかどうかは人間が判断する）。
-> 見つけた経緯: BalasRuby 段階77（2026-12-03）で、意味論に Array#uniq（`rb_ary_uniq`）のブロックつきの形を足し、CRuby と Spinel で比べた。
+> 見つけた経緯: 段階77（2026-12-03）で、意味論に Array#uniq（`rb_ary_uniq`）のブロックつきの形を足し、CRuby と Spinel で比べた。
 > テスト: `tests/programs/spinel_bug_uniq_block_single.rb`。
 > 一覧: `reports/README.md` の束 T22。
 

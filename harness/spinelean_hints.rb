@@ -1,0 +1,313 @@
+# frozen_string_literal: true
+
+# bin/spinelean が「spinelean の Ruby の外」を知らせるときの説明と書き換えの案（段階33。docs/decisions/2026-12-01-balas-hints.md）。
+# harness/ast.rb の Unsupported のメッセージ（「理由 (line N)」）を、日本語の説明と、いまの spinelean の Ruby で書ける形の案にする。
+# 証明の外の道具で、読み方（harness/ast.rb）は変えない。案は意味論で CRuby・Spinel と一致することを
+# tests/spinelean/rewrites.rb（make check の spinelean-smoke）で確かめたものだけを書く。
+
+require_relative "ast"
+
+module SpineleanHints
+  module_function
+
+  ROOT = File.expand_path("..", __dir__)
+  EVAL_LEAN = File.join(ROOT, "lean", "SpinelSem", "Eval.lean")
+
+  BLOCK_LIST = SpinelAst::BLOCK_SENDS.join("・")
+  # 段階46: Array・Range・Hash で使える Enumerable のメソッド
+  ENUM_LIST = (SpinelAst::BUILTIN_ENUM_SENDS - SpinelAst::BLOCK_SENDS - SpinelAst::SENDS).join("・")
+
+  # 組み込みメソッドごとの書き換えの案（レシーバつき）
+  SEND_HINTS = {
+    "step" => "ブロックつきの `step`（`(a..b).step(s) { |i| ... }`・`a.step(b, s) { |i| ... }`。段階47 から Float も）と、段階81 からブロックなしの `a.step(b, s)`・`(a..b).step(s)`（ArithmeticSequence）が使えます。段階84 から終わりのない `1.step`・`1.step(nil, s)` と、キーワード引数の `a.step(by: s, to: b)`・`a.step(b, by: s)` も使えます",
+    "nil?" => "`x == nil` で書けます",
+    # 段階48: Enumerator を返すので、すぐに to_a をつけた形だけを読む（段階50 で chunk も。ブロックを覚えた Enumerator はまだない）
+    "chunk_while" => "`xs.chunk_while { |a, b| ... }.to_a` のように、すぐに `.to_a` をつけて配列にしてください（ブロックを覚える Enumerator はまだありません。続けて `.map { ... }` などは `.to_a` のあとに書けます）",
+    "slice_when" => "`xs.slice_when { |a, b| ... }.to_a` のように、すぐに `.to_a` をつけて配列にしてください（ブロックを覚える Enumerator はまだありません。続けて `.map { ... }` などは `.to_a` のあとに書けます）",
+    "chunk" => "`xs.chunk { |x| ... }.to_a` のように、すぐに `.to_a` をつけて配列にしてください（ブロックを覚える Enumerator はまだありません。続けて `.each { |k, ys| ... }` などは `.to_a` のあとに書けます）",
+    "with_object" => "`each_with_object(memo) { |x, memo| ... }` で書けます"
+  }.freeze
+
+  # Kernel のメソッド（レシーバなし）ごとの案
+  KERNEL_HINTS = {
+    # 段階51: ブロックつきの loop は読む（ブロックなしは Enumerator を返すのでまだない）
+    "loop" => "ブロックつきの `loop do ... end` が使えます（ブロックなしの `loop` はまだありません）",
+    "rand" => "乱数はまだありません（出力が決まらないので定理にできません）",
+    "gets" => "入力を読むのはまだありません"
+  }.freeze
+
+  # 意味論の対象外「C#m with n argument(s) is not in the semantics」の案（組み込みのクラスごとに使えるメソッドが違う）
+  SEM_HINTS = {
+    "String#<<" => "spinelean の Ruby の String は書き換えられない値なので、`s = s + t` で書けます",
+    "String#split" => "区切りは String 1つまでです（`s.split`・`s.split(\",\")`。回数の上限と正規表現はまだありません）"
+  }.freeze
+
+  # 意味論の対象外の理由から案を出す（なければ nil）
+  def sem_hint(reason)
+    # 段階51: 値を使う位置の loop が StopIteration で終わった
+    if reason.start_with?("the value of loop ended by StopIteration")
+      return "`x = loop do ... end` の値は、StopIteration で終わると StopIteration#result になり、意味論はまだ持ちません。値は `break v` で返すか、loop を値を使わない文にしてください"
+    end
+    if reason.start_with?("Enumerator#next on")
+      return "Hash と、配列の each_slice・each_cons の Enumerator の next はまだありません。`to_a` で配列にしてから `each` の Enumerator の next を使えます"
+    end
+    return nil unless reason =~ /\A(\w+#\S+) with \d+ argument\(s\) is not in the semantics/
+    SEM_HINTS[$1]
+  end
+
+  # 1つのメッセージを [説明, 案 or nil] にする
+  def explain(msg)
+    reason = msg.sub(/ \(line \d+\)\z/, "")
+    case reason
+    when /\Aparse error: (.*)\z/m
+      ["Ruby として読めません: #{$1}", nil]
+    when /\Amethod call (\S+) with receiver\z/
+      m = $1
+      ["組み込みメソッド `#{m}` は spinelean の Ruby にありません", SEND_HINTS[m] || "レシーバつきで書ける組み込みメソッドは #{SpinelAst::SENDS.join('・')} と、Array・Range・Hash の Enumerable のメソッド #{ENUM_LIST} です（クラスによって違います）"]
+    when /\Ablock on (\S+?)( with arguments)?\z/
+      m = $1
+      ["ブロックつきの `#{m}`#{$2 ? '（引数つき）' : ''} は spinelean の Ruby にありません",
+       SEND_HINTS[m] || "ブロックつきで書ける組み込みメソッドは #{BLOCK_LIST} と、Array・Range・Hash の Enumerable のメソッド #{ENUM_LIST} です"]
+    when /\AEnumerator\.new\z/
+      ["`Enumerator.new { |y| ... }` は spinelean の Ruby にありません（Enumerator は、ブロックが要る組み込みのメソッドをブロックなしで呼んで作れます）",
+       "`xs.each_slice(2)`・`xs.each_with_index`・`n.times` などで作り、`map`・`to_a`・`with_index` などにつなげてください"]
+    when /\Abreak in a chunk_while or slice_when block\z/
+      ["`chunk_while`・`slice_when`・`chunk` のブロックの `break` はまだありません（CRuby では LocalJumpError、Spinel はコンパイルを断ります）",
+       "区切るかどうかの真偽だけを返してください。途中で止めたいときは、先に `take(n)` などで配列を短くしてから区切れます"]
+    when /\Ablock on (\S+) without a receiver\z/
+      ["`#{$1}` はこのファイルで定義したメソッドではないので、ブロックを渡せません", nil]
+    when /\AKernel method (\S+) without a receiver\z/
+      m = $1
+      ["Kernel のメソッド `#{m}` は spinelean の Ruby にありません（出力は `puts`・`p`・`print`・`printf`）", KERNEL_HINTS[m]]
+    when /\A(print|format|sprintf|printf) without arguments\z/
+      ["引数のない `#{$1}` は spinelean の Ruby にありません（`print` は `$_` を出し、`format` は ArgumentError）",
+       "出す値や書式の文字列を引数に書いてください（`print x, \"\\n\"`・`format(\"%05d\", x)`）"]
+    when /\Aundefined method (\S+) without a receiver\z/
+      ["`#{$1}` はこのファイルで定義されていません",
+       "spinelean の Ruby では、呼ぶメソッドをファイルの中で `def` で定義します（ローカル変数なら、使う前に代入してください）"]
+    # レシーバなしの呼び出しの行き先（docs/decisions/2026-12-04-receiverless-calls.md）
+    when /\Atop-level method name (\S+)\z/
+      m = $1
+      ["トップレベルのメソッド名 `#{m}` は使えません（どのオブジェクトもすでに持っている名前か、Ruby が暗黙に呼ぶ名前です。" \
+       "トップレベルの `def` は Object のメソッドになるので、同じ名前の Kernel のメソッドや組み込みの値の挙動と入れ替わります）",
+       "別の名前（例: `my_#{m.delete('?!')}`）にしてください"]
+    when /\Amethod name (\S+) \(read as the builtin without a receiver\)\z/
+      m = $1
+      ["メソッド名 `#{m}` は使えません（レシーバなしの `#{m}` は、同じ名前のメソッドがあっても組み込みとして読みます）",
+       "別の名前（例: `my_#{m.delete('?!')}`）にしてください"]
+    when /\Acall of the top-level method (\S+) where self may have its own \S+ \((.+)\)\z/
+      m, owner = $1, $2
+      who = owner.include?("this file") ? "このファイルのクラスかモジュール" : "組み込みの #{owner} "
+      ["ここでは、レシーバなしの `#{m}` をトップレベルのメソッドの呼び出しとして読めません（#{who}が同じ名前のメソッドを持っていて、" \
+       "self がそのオブジェクトなら Ruby はそちらを呼びます）",
+       "トップレベルのメソッドを別の名前にしてください"]
+    when /\Acall of the builtin (\S+) where self may have its own \S+ \((.+)\)\z/
+      m, owner = $1, $2
+      who = owner.include?("this file") ? "このファイルのクラスかモジュール" : "組み込みの #{owner} "
+      ["ここでは、レシーバなしの `#{m}` を組み込みの `#{m}` として読めません（#{who}が同じ名前のメソッドを持っていて、" \
+       "self がそのオブジェクトなら Ruby はそちらを呼びます）",
+       "クラスやモジュールのメソッドを別の名前にしてください"]
+    # 段階38（docs/decisions/2026-12-02-symbol-const-masgn.md）で Symbol・定数・多重代入が入った。残るのはその外の形
+    when /\APrism::ConstantPathNode\z/
+      ["`A::B` の形の定数（`Float::INFINITY` など）はまだありません", "トップレベルに `LIMIT = 10` のように代入した定数を使ってください"]
+    when /\APrism::Constant(Operator|Or|And)WriteNode\z/
+      ["定数への複合代入（`X += 1`・`X ||= 1`）はまだありません", "定数は1回だけ代入できます。変わる値はローカル変数にしてください"]
+    when /\Aconstant (\S+) that is not assigned in this file\z/
+      ["定数 `#{$1}` はこのファイルで代入していません（組み込みの定数はまだありません）",
+       "spinelean の Ruby では、使う定数をトップレベルで `#{$1} = ...` と代入します"]
+    when /\Aclass (\S+) used as a value\z/
+      ["クラス `#{$1}` を値として使うのはまだありません（`#{$1}.new` で作るのは書けます）", nil]
+    when /\Aconstant (\S+) that names a class or a builtin constant\z/
+      ["`#{$1}` はクラスか組み込みの定数の名前なので、定数の名前にできません", "別の名前にしてください"]
+    when /\Amultiple assignment whose value is used\z/
+      ["多重代入の値（右辺の配列）を使う形はまだありません（メソッドやブロックの最後の多重代入など）",
+       "多重代入の次の行に、返したい値を書いてください（例: `a, b = b, a` の次に `[a, b]`）"]
+    when /\Asplat in multiple assignment\z/
+      ["`*` を使う多重代入（`a, *rest = xs`）はまだありません", "`xs[0]` のような添字で1つずつ取り出してください"]
+    when /\Amultiple assignment target Prism::(\w+)\z/
+      ["左辺に変数でないもの（`xs[i]`・`obj.x`・`(a, b)`）を書く多重代入はまだありません",
+       "一時変数を使って1つずつ代入してください（`t = xs[i]`、`xs[i] = xs[j]`、`xs[j] = t`）"]
+    when /\Asymbol :(.*) \(only identifier-like names\)\z/
+      ["識別子の形でない Symbol（`:\"a b\"`・`:+` など）はまだありません", "`:red`・`:ok?` のような名前にするか、String で表してください"]
+    when /\APrism::InterpolatedSymbolNode\z/
+      ["式展開を含む Symbol（`:\"a\#{x}\"`）はまだありません", "`\"a\#{x}\".to_sym` で書けます"]
+    # 段階40（docs/decisions/2026-12-02-open-class-inherit.md）で継承と組み込みのクラスを開く形が入った。残るのはその外の形
+    when /\Asuperclass (\S+) \(only a class defined earlier in this file, or an exception class\)\z/
+      ["継承できるのは、このファイルで前に定義したクラスと例外クラスです（`#{$1}` は継承できません）",
+       "`#{$1}` を先に定義するか、継承せずに書いてください"]
+    when /\Asuperclass Prism::(\w+)\z/
+      ["`class B < A` の A に書けるのはクラスの名前だけです（`A::B` や式は書けません）", nil]
+    when /\Abody of the exception class (\S+) \(only an empty body\)\z/
+      ["例外クラスを継承したクラス `#{$1}` の本体にはまだ何も書けません（`initialize`・メソッドはまだありません）",
+       "`class #{$1} < StandardError; end` のように空にして、メッセージは `raise #{$1}, \"...\"` で渡してください"]
+    when /\Aclass (\S+) defined twice\z/
+      ["自分で定義したクラス `#{$1}` を開き直す形はまだありません", "1つの `class #{$1} ... end` にまとめてください"]
+    when /\Asuper outside an instance method of a subclass\z/
+      ["`super` は、継承したクラスのメソッドの中でだけ書けます", nil]
+    when /\Asuper with a block\z/, /\Asuper inside a block or a proc\z/
+      ["ブロックを渡す `super` と、ブロックの中の `super` はまだありません", nil]
+    when /\Avalue of super in initialize\z/
+      ["`initialize` の中の `super` の値は使えません", "`super(...)` を1つの文として書いてください"]
+    when /\Aredefining the builtin method (\S+)\z/
+      ["組み込みのメソッド `#{$1}` を定義し直す形はまだありません（意味論が組み込みとして扱う名前です）", "別の名前のメソッドにしてください"]
+    when /\Aonly def in a reopened (\S+)\z/, /\Ainstance variable in a reopened (\S+)\z/, /\A&block parameter in a reopened (\S+)\z/,
+         /\Asuperclass of a reopened (\S+)\z/
+      ["組み込みのクラス `#{$1}` を開いて書けるのは、インスタンス変数と `&blk` を使わない `def` だけです", nil]
+    # 段階39（docs/decisions/2026-12-02-raise-rescue-defaults.md）で既定引数・is_a?・raise・rescue・ensure が入った。残るのはその外の形
+    # 段階41（docs/decisions/2026-12-02-struct-retry.md）で rescue の else・retry と Struct が入った
+    when /\Abegin with else but without rescue\z/
+      ["`rescue` のない `begin ... else ... end` は書けません（Ruby でも警告になる形です）", "`else` の中身を `begin` の本体の最後に書いてください"]
+    when /\Aretry outside a rescue clause, or inside a block or a proc\z/
+      ["`retry` は `rescue` の節の本体（ブロック・proc・メソッドの定義の中を除く）にだけ書けます", nil]
+    when /\AStruct\.new outside a top-level constant/, /\AStruct\.new outside a top-level constant or a class definition\z/
+      ["`Struct.new` はトップレベルの定数への代入（`P = Struct.new(:x, :y)`）か `class P < Struct.new(:x, :y)` にだけ書けます", nil]
+    when /\AStruct\.new argument /, /\AStruct\.new without members\z/, /\AStruct\.new with a repeated member\z/,
+         /\Ablock (argument|parameters) on Struct\.new\z/, /\Ablock on Struct\.new in a class definition\z/
+      ["書ける `Struct.new` は、重ならない Symbol を1つ以上並べた形（`keyword_init:` なし）と、引数のない `do ... end` だけです", nil]
+    when /\AStruct member :(\S+)\z/
+      ["Struct のメンバーに `#{$1}` は使えません（識別子の名前で、Struct がすでに持つメソッドの名前でないもの）", "別の名前にしてください"]
+    when /\Aredefining (\S+) in a Struct\z/
+      ["Struct の中で `#{$1}` を定義し直す形はまだありません", "別の名前のメソッドにしてください"]
+    when /\Ainstance variable in a Struct/
+      ["Struct の中ではインスタンス変数を使えません（メンバーはインスタンス変数ではありません）", "`@x` ではなく `x`・`self.x = v` と書いてください"]
+    when /\Aonly def in a Struct body\z/, /\A&block parameter in a Struct\z/
+      ["Struct の本体に書けるのは、`&blk` を使わない `def` だけです", nil]
+    when /\Asuperclass (\S+) made by Struct\.new\z/
+      ["`Struct.new` で作ったクラス `#{$1}` を継承する形はまだありません", nil]
+    # 段階42（docs/decisions/2026-12-02-data-module.md）で Data・module の include・Struct の to_h・members・each が入った
+    when /\AData\.define outside a top-level constant/
+      ["`Data.define` はトップレベルの定数への代入（`P = Data.define(:x, :y)`）か `class P < Data.define(:x, :y)` にだけ書けます", nil]
+    when /\AData\.define argument /, /\AData\.define without members\z/, /\AData\.define with a repeated member\z/,
+         /\Ablock (argument|parameters) on Data\.define\z/, /\Ablock on Data\.define in a class definition\z/
+      ["書ける `Data.define` は、重ならない Symbol を1つ以上並べた形と、引数のない `do ... end` だけです", nil]
+    when /\AData member :(\S+)\z/
+      ["Data のメンバーに `#{$1}` は使えません（識別子の名前で、Data がすでに持つメソッドの名前でないもの）", "別の名前にしてください"]
+    when /\Aredefining (\S+) in a Data\z/
+      ["Data の中で `#{$1}` を定義し直す形はまだありません", "別の名前のメソッドにしてください"]
+    when /\Ainstance variable in a Data/
+      ["Data の中ではインスタンス変数を使えません（メンバーはインスタンス変数ではありません）", "`@x` ではなく `x` と書いてください"]
+    when /\Aonly def in a Data body\z/, /\A&block parameter in a Data\z/
+      ["Data の本体に書けるのは、`&blk` を使わない `def` と `include` だけです", nil]
+    when /\A(\S+)\.new with keywords not in the member order (.+)\z/
+      ["`#{$1}.new` のキーワード引数は、メンバーの順（#{$2}）に前から並べた形だけ書けます", "メンバーの順に並べ替えるか、位置の引数で書いてください"]
+    # 段階84（docs/decisions/2026-12-04-endless-step.md）
+    when /\Astep with keywords other than to: and by:/
+      ["`step` のキーワード引数は `to:` と `by:` だけです（CRuby もほかのキーは ArgumentError）", nil]
+    when /\Astep with positional arguments and keywords/
+      ["位置の引数とキーワード引数を混ぜた `step` は `a.step(b, by: s)` の形だけ書けます（`a.step(b, to: c)` などは CRuby も ArgumentError）", "どちらか一方の形で書いてください"]
+    when /\Astep with keywords in a program that defines a step method/
+      ["`step` という名前のメソッドを定義したプログラムでは、キーワード引数の `step` は書けません（どのクラスの `step` か読み分けられないため）", "位置の引数の `a.step(b, s)` で書くか、メソッドの名前を変えてください"]
+    when /\Akeyword argument /, /\Arepeated keyword argument\z/
+      ["キーワード引数は `k: v`（Symbol のキーで、重ならないもの）だけ書けます", nil]
+    # 段階43（docs/decisions/2026-12-02-module-comparable.md）でモジュールの関数・M::K・include Comparable が入った
+    when /\Adef with receiver/
+      ["`def` のレシーバに書けるのは、モジュールの本体の中の `self`（`def self.f`）だけです", nil]
+    when /\Adefining self\.(\S+) in a module\z/
+      ["モジュールの関数に `#{$1}` という名前は使えません", "別の名前にしてください"]
+    when /\Amodule function (\S+) defined twice\z/, /\Aconstant (\S+) assigned twice in module (\S+)\z/
+      ["モジュールの中で同じ名前を2回定義する形はまだありません", "どちらかの名前を変えてください"]
+    when /\Ainstance variable in a module function\z/
+      ["モジュールの関数（`def self.f`）ではインスタンス変数を使えません", "引数か定数で渡してください"]
+    when /\Aself\.(\S+) in a module function/
+      ["モジュールの関数の中の `self.#{$1}` は、同じモジュールの関数だけ呼べます", nil]
+    when /\Aconstant path /
+      ["`A::B` の形の定数（`Float::INFINITY` など）は、モジュール `M` の本体で代入した定数の `M::K` だけ書けます",
+       "トップレベルに `LIMIT = 10` のように代入した定数か、モジュールの本体で代入した定数を使ってください"]
+    when /\Ainclude Comparable in a class with a superclass\z/, /\Asuperclass (\S+) includes Comparable\z/
+      ["`include Comparable` するクラスの継承（する側もされる側も）はまだありません", nil]
+    when /\Ainclude Comparable without def <=>\z/
+      ["`include Comparable` するクラスには `def <=>(other)` が要ります", "比べ方を `<=>` に書いてください（-1・0・1 か nil を返す）"]
+    when /\Ainclude Comparable in (Struct|Data)/
+      ["#{$1} のクラスに `include Comparable` する形はまだありません", "ふつうのクラスにしてください"]
+    when /\Ainstance variable assignment in a module\z/
+      ["モジュールのメソッドではインスタンス変数に代入できません（読むのはかまいません）", "代入はクラスのメソッドに書いてください"]
+    when /\Adefining (\S+) in a module\z/
+      ["モジュールで `#{$1}` を定義する形はまだありません", "別の名前のメソッドにしてください"]
+    when /\Aonly def and constant assignments in a module body\z/, /\A&block parameter in a module\z/, /\Ainclude inside a module\z/
+      ["モジュールの本体に書けるのは、`&blk` を使わない `def`・`def self.f` と定数の代入だけです（モジュールの中の `include` もまだありません）", nil]
+    when /\A(\S+)\.new on a module\z/
+      ["`#{$1}` はモジュールなので `new` できません", "クラスに `include #{$1}` して、そのクラスの `new` を使ってください"]
+    when /\Ainclude (\S+) \(only Comparable, Enumerable, or a module defined earlier in this file\)\z/
+      ["`include #{$1}` は、`Comparable`・`Enumerable` と、このファイルでそれより前に定義したモジュールだけ書けます", "モジュールの定義をクラスより前に書いてください"]
+    # 段階44（docs/decisions/2026-12-02-enumerable.md）で include Enumerable が入った
+    when /\Ainclude Enumerable in a class with a superclass\z/, /\Asuperclass (\S+) includes Enumerable\z/
+      ["`include Enumerable` するクラスの継承（する側もされる側も）はまだありません", nil]
+    when /\Ainclude Enumerable without def each\z/
+      ["`include Enumerable` するクラスには `def each` が要ります", "要素を1つずつ `yield` する `each` を書いてください"]
+    when /\Aeach with parameters in a class that includes Enumerable\z/
+      ["`include Enumerable` するクラスの `each` は引数をとれません", "引数は `initialize` で受け取ってインスタンス変数に入れてください"]
+    when /\Ayield with two or more values in each of a class that includes Enumerable/
+      ["`include Enumerable` するクラスの `each` では、`yield` に値を2つ以上渡せません", "`yield [a, b]` のように配列1つにまとめてください（ブロックの `|a, b|` で分けて受け取れます）"]
+    when /\Ainclude Enumerable in (Struct|Data)/
+      ["#{$1} のクラスに `include Enumerable` する形はまだありません", "ふつうのクラスにしてください"]
+    when /\Ainclude without a single module name\z/, /\Aincluding the same module twice\z/
+      ["`include` は、モジュールの名前を1つ書いた形を、モジュールごとに1回だけ書けます", nil]
+    when /\Amodule (\S+) defines (\S+), a member of (Struct|Data) (\S+)\z/
+      ["モジュール `#{$1}` のメソッド `#{$2}` が #{$3} `#{$4}` のメンバーと同じ名前です", "どちらかの名前を変えてください"]
+    when /\Amodule (\S+) defined twice\z/, /\Amodule (\S+) has the name of a class\z/, /\Aclass (\S+) has the name of a module\z/
+      ["モジュール `#{$1}` を開き直す形や、クラスと同じ名前のモジュールはまだありません", nil]
+    when /\Abegin\/end while with rescue\/else\/ensure\z/
+      ["`begin ... end while` に `rescue`・`ensure` をつける形はまだありません", "`while` の本体の中に `begin ... rescue ... end` を書いてください"]
+    when /\Araise without arguments\z/
+      ["引数なしの `raise`（いま捕まえている例外の投げ直し）はまだありません", "`rescue => e` で受けて `raise e` と書けます"]
+    when /\Araise (\S+) \(only exception classes\)\z/, /\Arescue class (\S+) \(only builtin exception classes\)\z/
+      ["`#{$1}` は例外クラスではありません",
+       "組み込みの例外クラス（`ArgumentError`・`TypeError` など）か、それを継承したクラス（`class MyError < StandardError; end`）を書いてください"]
+    when /\Araise with \d+ arguments\z/, /\A\S+\.new with \d+ arguments\z/
+      ["この形の `raise` はまだありません（書けるのは `raise \"m\"`・`raise C`・`raise C, m`・`raise C.new(m)`・`raise e`）", nil]
+    when /\Araise argument /
+      ["`raise` の引数に `*`・キーワード引数・ブロックは書けません", nil]
+    when /\Arescue reference Prism::(\w+)\z/
+      ["`rescue => ` の後ろに書けるのはローカル変数かインスタンス変数です", nil]
+    when /\Adefault argument with (\S+)\z/
+      ["既定引数の式に #{$1} は書けません（ブロック・proc・yield・return・例外・代入などはまだありません）", nil]
+    when /\A(is_a\?|kind_of\?)\((\S+)\)\z/
+      ["`#{$1}` に書けるのは組み込みのクラス（`Integer`・`String`・`Numeric` など）・組み込みの例外クラスと、このファイルで定義したクラスです（`#{$2}` は書けません）", nil]
+    when /\A(is_a\?|kind_of\?) without a single class argument\z/
+      ["`#{$1}` の引数はクラスの名前1つにしてください", nil]
+    when /\Aparameters other than required: (.*)\z/
+      ["必須の引数と既定値つきの引数のほかの引数（#{$1}）はまだありません", nil]
+    when /\Asafe navigation\z/
+      ["`&.` はまだありません", "`x == nil` を `if` で調べてください"]
+    when /\Anon-ASCII string\z/
+      ["ASCII 以外の文字を含む文字列はまだありません", nil]
+    when /\Aclass (\S+) reopens a builtin constant\z/
+      ["`#{$1}` は Ruby の組み込みの名前なので、クラス名にできません", "別の名前にしてください"]
+    else
+      [reason, nil]
+    end
+  end
+
+  def line_of(msg) = msg[/\(line (\d+)\)\z/, 1]&.to_i
+
+  # --- 意味論が受け付けないクラスの定義（Eval.lean の ClassDef.ok） ---
+  #
+  # 予約したメソッド名・組み込みのクラス名は意味論（Lean）が決めているので、Eval.lean の定義から読む（写しを持たない）
+
+  def lean_string_list(name)
+    src = File.read(EVAL_LEAN)
+    body = src[/^def #{Regexp.escape(name)} : List String :=\s*\[(.*?)\]/m, 1] or return []
+    body.scan(/"((?:[^"\\]|\\.)*)"/).flatten
+  end
+
+  def reserved_method_names = (@reserved_method_names ||= lean_string_list("reservedMethodNames"))
+
+  # 読めたプログラム（harness/ast.rb の JSON）のクラスで、意味論が受け付けない名前のメンバーを [クラス名, メンバー名, 行] で返す
+  def reserved_members(source, prog)
+    lines = source.lines
+    prog.select { _1[:t] == "class" }.flat_map do |c|
+      c[:members].filter_map do |m|
+        name = m[:name]
+        next unless reserved_method_names.include?(name)
+        line = lines.index { |l| l =~ /\A\s*def\s+#{Regexp.escape(name)}\b/ || l =~ /\A\s*attr_\w+.*:#{Regexp.escape(name)}\b/ }
+        [c[:name], name, line && line + 1]
+      end
+    end
+  end
+
+  # 同じファイルで2度定義したクラス（再オープン）の名前
+  def reopened_classes(prog)
+    names = prog.select { _1[:t] == "class" }.map { _1[:name] }
+    names.select { names.count(_1) > 1 }.uniq
+  end
+end

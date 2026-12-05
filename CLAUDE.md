@@ -1,7 +1,9 @@
-# CLAUDE.md — spinel-proof
+# CLAUDE.md — spinelean
 
-このリポジトリは、RubyKaigi 2027 の発表に向けて「Lean 4 で証明したモデル」と「Ruby / Spinel の実装」を
-正しくつなぐことに取り組む実験リポジトリです。証明そのものより「証明と実装のつながり」を最重要視します。
+このリポジトリは **spinelean**（Spinel の非公式ツール）です。Spinel で書ける Ruby のコードをできるかぎり拾い、そのコードについての証明を Lean 4 で書けるようにします
+（2026-12-05 に名前を spinel-proof から変え、目的を広げた。docs/decisions/2026-12-05-oss-name-purpose.md）。
+証明そのものより「証明と実装のつながり」を最重要視します。Lean の意味論が Ruby のコードの挙動を正しく写していることは、
+CRuby・Spinel・意味論の差分テストで支えます。
 
 > クラウドのプロジェクトスレッドはリポジトリ直下の CLAUDE.md（と `.claude/rules/`）しか読みません。
 > サブディレクトリに CLAUDE.md を置かず、ルールはすべてここに書いてください。
@@ -10,8 +12,9 @@
 
 ## 取り組み（優先順）
 
-1. **本命: BalasRuby — Ruby で書いて Lean で証明する**（2026-11-30 に方向を変更。docs/decisions/2026-11-30-ruby-lift.md）
-   人が書くのは **BalasRuby**（CRuby と Spinel の両方で動く Ruby のサブセット。名前は赤いスピネルの古名から）の Ruby のコード。
+1. **本命: Ruby で書いて Lean で証明する**（2026-11-30 に方向を変更。docs/decisions/2026-11-30-ruby-lift.md）
+   人が書くのは **spinelean の Ruby**（CRuby と Spinel の両方で動く Ruby のサブセット。旧名 BalasRuby）の Ruby のコード。
+   サブセットは決まった言語ではなく、Spinel で書ける Ruby に向けて広げていく対応範囲として扱う。
    Prism で読んだ AST を Lean の意味論の AST にし、内部の中間表現（今は `GenFn`）に **持ち上げ**、
    「この Ruby のコードを意味論で評価するとモデルどおり」の定理を出す。仕様の証明（例: `fibSpec`）は Lean で書く。
    持ち上げの正しさは「持ち上げた結果を生成し直すと元の AST とちょうど一致する」ことで示し、
@@ -125,13 +128,13 @@
 │   ├── SpinelSem/EndlessTakeLemmas.lean # 段階86: Enumerator の find の一般の仕様 enumr_find_endW（PackStopsW と PackUntilW の2つの形）と、終わりのない ArithmeticSequence の find・take_while（take は EndlessAseqLemmas の enumr_take_untilW。chunk のブロックの例外は ChunkPLemmas の ChunkStop）
 │   ├── SpinelSem/WhileBreakLemmas.lean  # 実証「to_s と to_i の往復」: break で抜ける while の不変条件の補題
 │   ├── SpinelSem/BlockRunLemmas.lean    # 実証「Integer#times の裏づけ」: ブロックの本体がよく振る舞うこと（BlockRunOk）とその範囲（tame）
-│   ├── SpinelSem/SpecSupport.lean   # 段階22: bin/balas が作る全体の出力の定理の補題（program_output_of_run。段階28・30 で文ごとの仕様 TopStep・TopCall・TopCallBlock、段階31 で入れ子の呼び出しの TopArgs・topStep_of_*）
+│   ├── SpinelSem/SpecSupport.lean   # 段階22: bin/spinelean が作る全体の出力の定理の補題（program_output_of_run。段階28・30 で文ごとの仕様 TopStep・TopCall・TopCallBlock、段階31 で入れ子の呼び出しの TopArgs・topStep_of_*）
 │   ├── SpinelSem/PLemmas.lean       # 段階29: p（inspect を1行ずつ出して引数を返す）の仕様の証明の補題
 │   ├── SpinelSem/Specs/         # Ruby のファイルごとの定理（harness/targets.txt の全対象。段階25 で既存の *Examples.lean を移した）
-│   │                            #   見出し「メソッドの仕様」より上は bin/balas が作る生成部分（全体の出力の定理）、下は手で書き足す仕様
+│   │                            #   見出し「メソッドの仕様」より上は bin/spinelean が作る生成部分（全体の出力の定理）、下は手で書き足す仕様
 │   ├── SpinelSem/NoWhile.lean   # DSL から生成したプログラムは while を含まない
 │   └── SpinelRun.lean       # 意味論を CLI として動かす（spinel-sem。harness から呼ぶ。証明の外）
-├── bin/balas                # BalasRuby のコマンド（check・run・lean・add・spec・specs。docs/decisions/2026-12-01-balas-cli.md）
+├── bin/spinelean                # spinelean のコマンド（check・run・lean・add・spec・specs。docs/decisions/2026-12-01-balas-cli.md）
 ├── harness/                 # Ruby: Prism → JSON、CRuby/Spinel/Lean の実行と比較、ランダム差分テスト（縮小を含む）
 │   ├── int_base_check.rb    # 実証「to_s と to_i の往復」の差分テスト（CRuby・Spinel・意味論と、組み込みの to_s(base)・to_i(base)）
 │   ├── int_times_check.rb   # 実証「Integer#times の裏づけ」の差分テスト（int_times と組み込みの times）
@@ -140,23 +143,25 @@
 │   ├── arith_seq_check.rb   # 段階81: ブロックなしの step（ArithmeticSequence）のランダムな差分テスト（CRuby・Spinel・意味論）
 │   ├── upstream_check.rb    # Spinel の upstream（master）をビルドし、reports/ の下書きと tests/programs が直ったか・壊れたかを固定版と比べる（make upstream-check。make check には入れない。固定版は変えない）
 │   ├── format_check.rb      # 段階49: format・String#%・print のランダムな差分テスト（CRuby・Spinel・意味論）
-│   ├── balas_hints.rb       # bin/balas が BalasRuby の外を知らせるときの説明と書き換えの案（段階33）
+│   ├── coverage.rb          # Spinel のテストと CRuby の bootstraptest のうち、spinelean で拾える（読めて意味論の出力が期待どおり）件数を数える（make coverage。make check には入れない。結果は docs/coverage/）
+│   ├── spinelean_hints.rb       # bin/spinelean が spinelean の Ruby の外を知らせるときの説明と書き換えの案（段階33）
 │   ├── core_methods.rb      # CRuby の組み込みのクラスが持つメソッドの名前（harness/tables_check.rb --update の生成物。手で編集しない。ast.rb がレシーバなしの呼び出しの読み方を決めるのに使う）
 │   ├── tables_check.rb      # ast.rb が写している表と core_methods.rb が、意味論・CRuby と一致するかの検査（make check の tables-check。docs/decisions/2026-12-04-receiverless-calls.md）
 │   ├── implicit_calls_probe.rb   # Ruby が値に暗黙に問い合わせる名前（to_ary・each・size など）を CRuby で総当たりして実測する（tables-check が呼ぶ）
 │   ├── implicit_calls_define.rb  # 上の補いの実験（候補の名前を全部 Object に定義して呼ばれたものを記録する。make check では流さない）
 │   ├── implicit_calls_source.rb  # 上の名前の一覧の裏づけを CRuby のソースからも確かめる（ソースは環境にないので CRuby の版を上げたときに手で流す。docs/decisions/2026-12-04-top-def-names.md）
-│   └── targets.txt          # 定理の対象にする Ruby ファイルとモジュール名（bin/balas add が足す。3列目の output-by-spec は全体の出力を手で証明する印）
+│   └── targets.txt          # 定理の対象にする Ruby ファイルとモジュール名（bin/spinelean add が足す。3列目の output-by-spec は全体の出力を手で証明する印）
 ├── tests/programs/          # 手書きのテストプログラム（Spinel のテスト由来のものは出典を明記）
-├── tests/balas_survey/      # ふつうに書いた Ruby（harness/balas_survey.rb で BalasRuby に通るかを調べる。rewritten/ は書き換えた版。段階33）
+├── tests/spinelean_survey/      # ふつうに書いた Ruby（harness/spinelean_survey.rb で spinelean の Ruby に通るかを調べる。rewritten/ は書き換えた版。段階33）
 ├── tla/                     # TLA+ 仕様とトレース検証 gem
 ├── reports/                 # Spinel への報告候補（下書きのみ。自動で issue を立てない）
 ├── docs/roadmap.md           # 今後の計画（目的は Spinel の文法要素の網羅。ライン L0〜L3 と、ラインを越えたら証明する実証の題材）
+├── docs/coverage/           # harness/coverage.rb --update の生成物（拾えるプログラムの数と、拾えない理由の多い順）
 ├── docs/decisions/          # 設計判断の記録（1判断1ファイル、日付入り）
 ├── docs/trust-boundary.md   # 何が「証明済み / テスト済み / 信頼する基盤」かの一覧（主要定理・テストの方法・信頼する基盤）
 ├── docs/trust-boundary/     # 上の長い一覧: lemmas.md（段階ごとの補題と Specs の定理）、statement-history.md（主張の変更の記録）、semantics.md（意味論の段階ごとの範囲）
-├── docs/balas-getting-started.md # はじめての BalasRuby（ふつうの Ruby からの書き換え・まだ書けないもの。段階33）
-├── docs/balas-spec-guide.md # メソッドの仕様の書き方（bin/balas add --by-spec が作るひな形の埋め方。段階27）
+├── docs/spinelean-getting-started.md # はじめての spinelean の Ruby（ふつうの Ruby からの書き換え・まだ書けないもの。段階33）
+├── docs/spinelean-spec-guide.md # メソッドの仕様の書き方（bin/spinelean add --by-spec が作るひな形の埋め方。段階27）
 ├── scripts/check-proofs.sh  # sorry・axiom などの検査
 ├── scripts/AxiomAudit.lean  # lean/SpinelSem/ の全定数の公理・axiom・implemented_by・opaque の検査と、凍結した主張のそれぞれに定理があることの検査（check-proofs.sh が呼ぶ。docs/decisions/2026-12-04-axiom-audit.md）
 └── scripts/statement-diff.sh  # 定理の主張と定義が基準のコミット（既定は origin/main）から変わっていないかの照合。証明の書き直しやファイルの移動のあとに手で流す（StatementDump.lean が全定数の型と値のハッシュを書き出し、statement_diff.rb が比べる。2つのビルドが要るので make check には入れていない）
@@ -164,7 +169,8 @@
 
 ## 用語（2026-11-30 にユーザーが承認。詳細は docs/decisions/2026-11-30-terminology.md）
 
-- **BalasRuby**: 人が書いて証明の対象にする Ruby のサブセット（2026-11-30 ユーザーが命名。MicroSpinel / microSpinel とは呼ばない）
+- **spinelean**: このツールの名前（2026-12-05 ユーザーが決定。Spinel ＋ Lean。旧名 spinel-proof・BalasRuby・bin/balas）
+- **spinelean の Ruby**: 人が書いて証明の対象にする Ruby のサブセット（旧名 BalasRuby。言語の名前としては表に出さない。MicroSpinel / microSpinel とは呼ばない）
 - **持ち上げ**: Ruby の AST から内部の中間表現（`GenFn`）を取り出すこと（`liftMethod` / `liftProgram`）
 - **検証済みコード生成**: コード生成器の正しさを一度証明したもの（出力ごとに証明をつける方式ではない）
 - **モデル（仕様）**: DSL で書いた Lean の関数だけを指す。Lean 上の Spinel サブセットの定義は **意味論** と呼ぶ
@@ -216,9 +222,9 @@
 - 評価器は実行可能に保つ。差分テストで CRuby / Spinel と突き合わせられることが意味論の正しさの根拠になる
 - AST → Ruby ソースへの文字列化は証明の外。出力を Prism で再パースし、元の AST と一致するかを必ず検査する
 - Ruby ソース → 意味論の AST（Prism・`harness/ast.rb`・`spinel-sem lean-src`）は証明の外で、信頼する基盤。
-  定理の対象にする Ruby ファイルは `bin/balas add FILE.rb Module` で `harness/targets.txt` に足し、生成物 `lean/SpinelSem/FromRuby/*.lean` をコミットする。
-  `make check`（`ruby-lean` と `balas-smoke` の `bin/balas specs`）が生成物・`Specs/<Module>.lean` の生成部分と Ruby ファイルの一致を検査する。
-  Ruby ファイルを変えたら `make ruby-lean-update` と `bin/balas specs --update`
+  定理の対象にする Ruby ファイルは `bin/spinelean add FILE.rb Module` で `harness/targets.txt` に足し、生成物 `lean/SpinelSem/FromRuby/*.lean` をコミットする。
+  `make check`（`ruby-lean` と `spinelean-smoke` の `bin/spinelean specs`）が生成物・`Specs/<Module>.lean` の生成部分と Ruby ファイルの一致を検査する。
+  Ruby ファイルを変えたら `make ruby-lean-update` と `bin/spinelean specs --update`
 - 持ち上げは推測で近い形に直さない（例: `a > b` を `b < a` に読み替えると評価順が変わる）。中間表現にない形は `none` にする
 
 ## 差分テストのルール

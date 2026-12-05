@@ -11,7 +11,7 @@
 #   - CRuby  vs Spinel       … `# known-diff: <理由>` 注釈つきは差分を期待する
 #   - `# spinel-bug: <reports/ の下書き>` 注釈つきは、Spinel が Lean(spinel) とも CRuby とも違うことを期待する
 #     （見つけた Spinel のバグの回帰用。直ったら STALE になる）
-#   - `# spinel-refuses: <理由>` 注釈つきは、Spinel がコンパイルを断ることを期待する（BalasRuby の外。
+#   - `# spinel-refuses: <理由>` 注釈つきは、Spinel がコンパイルを断ることを期待する（spinelean の Ruby の外。
 #     CRuby と Lean(cruby) の一致だけを見る。例: ブロックを使う再帰のメソッド。docs/decisions/2026-11-30-yield.md）
 #
 # 注釈どおりにならなかったもの（期待した差分が消えた）は STALE で失敗にする。

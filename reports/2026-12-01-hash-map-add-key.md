@@ -1,7 +1,7 @@
 # 下書き: Hash#map・sum のブロックで新しいキーを足しても RuntimeError にならない
 
 > このファイルは matz/spinel への報告候補の**下書き**です（未提出。提出するかどうかは人間が判断する）。
-> 見つけた経緯: BalasRuby 段階18（2026-12-01）で Hash の `map`・`sum` を意味論に入れるとき、`each` と同じ
+> 見つけた経緯: 段階18（2026-12-01）で Hash の `map`・`sum` を意味論に入れるとき、`each` と同じ
 > 「繰り返しの中で新しいキーを足すと RuntimeError」が成り立つかを CRuby と Spinel で比べた（`each` は段階17で一致を確認済み）。
 > テスト: `tests/programs/hash_map_add_key.rb`（`# spinel-bug:`）。
 

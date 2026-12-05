@@ -1,8 +1,8 @@
 # 下書き: Proc / lambda の本体の中の `block_given?` が、外側のメソッドにブロックがあっても false になる
 
 > このファイルは matz/spinel への報告候補の**下書き**です（未提出。提出するかどうかは人間が判断する）。
-> 見つけた経緯: BalasRuby 段階8（Proc。docs/decisions/2026-11-30-proc.md）の前に、CRuby 4.0.4 と固定した Spinel で
-> Proc の挙動を確かめたときに見つけた。BalasRuby は Proc の本体の `block_given?` を読まない（`harness/ast.rb` が `Unsupported`）ので、
+> 見つけた経緯: 段階8（Proc。docs/decisions/2026-11-30-proc.md）の前に、CRuby 4.0.4 と固定した Spinel で
+> Proc の挙動を確かめたときに見つけた。spinelean の Ruby は Proc の本体の `block_given?` を読まない（`harness/ast.rb` が `Unsupported`）ので、
 > テストプログラムには入れていない（意味論で実行できないため `# spinel-bug:` の回帰テストにできない）。
 
 ---

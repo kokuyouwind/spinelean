@@ -1,7 +1,7 @@
 # 下書き: `Integer#ceil(-n)` などが int64 を超えるとき、例外にならず違う値を返す
 
 > このファイルは matz/spinel への報告候補の**下書き**です（未提出。提出するかどうかは人間が判断する）。
-> 見つけた経緯: BalasRuby 段階14（2026-12-01）で Integer の桁数つきの丸めを足すときに、CRuby と固定した Spinel の挙動を比べた。
+> 見つけた経緯: 段階14（2026-12-01）で Integer の桁数つきの丸めを足すときに、CRuby と固定した Spinel の挙動を比べた。
 > ランダム差分テスト（`harness/fuzz.rb --seed 41 --count 300` の 16 番、`spinel-differs`）でも同じ形が出た。
 > テスト: `tests/programs/int_round_digits_overflow.rb`・`tests/programs/int_round_digits_big.rb`（`# spinel-bug:`）。
 > 意味論の Spinel モードは、これらを対象外（`outOfModel`）にしている。

@@ -1,7 +1,7 @@
 # 下書き: ブロックなしの step が返す ArithmeticSequence が配列になる
 
 > このファイルは matz/spinel への報告候補の**下書き**です（未提出。提出するかどうかは人間が判断する）。
-> 見つけた経緯: BalasRuby 段階81（2026-12-04）で、ブロックなしの `step` が返す Enumerator::ArithmeticSequence を意味論に入れ、
+> 見つけた経緯: 段階81（2026-12-04）で、ブロックなしの `step` が返す Enumerator::ArithmeticSequence を意味論に入れ、
 > CRuby と Spinel で比べた。
 > テスト: `tests/programs/spinel_bug_arith_seq_array.rb`。
 > 一覧: `reports/README.md` の束 T25。

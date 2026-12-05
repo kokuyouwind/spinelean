@@ -1,8 +1,0 @@
-balas: tests/balas/out_of_fuel.rb は BalasRuby として読めます
-  メソッド: count_up(n)
-  意味論（CRuby モード）: fuel 切れ（止まらないか、とても長い）（6 行目を実行している途中。呼び出しの並び: count_up の 6 行目 ← トップレベルの 12 行目）
-       6 |     i = i + 1
-  意味論（Spinel モード）: fuel 切れ（止まらないか、とても長い）（6 行目を実行している途中。呼び出しの並び: count_up の 6 行目 ← トップレベルの 12 行目）
-       6 |     i = i + 1
-balas: CRuby モードで挙動が定まらないので、bin/balas add で全体の出力の定理を作れません
-exit=1

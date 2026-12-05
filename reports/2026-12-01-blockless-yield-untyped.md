@@ -2,7 +2,7 @@
 
 > このファイルは matz/spinel への報告候補の**下書き**です（未提出。提出するかどうかは人間が判断する）。
 > 見つけた経緯: ランダム差分テスト（`harness/fuzz.rb --seed 14 --count 400`）の 119・172・353・385 番の
-> `spinel-compile-error`。シード 9〜14 で毎回数件出ていた。BalasRuby 段階12（2026-12-01）で最小化した。
+> `spinel-compile-error`。シード 9〜14 で毎回数件出ていた。段階12（2026-12-01）で最小化した。
 > テスト: `tests/programs/spinel_bug_blockless_yield.rb`（`# spinel-bug:`）。
 > ファザーは、ブロックなしの呼び出しにすべて `{ |__y| 0 }` を付けると Spinel がコンパイルできるものを
 > `spinel-bug:blockless-yield-untyped`（既知）に分類する（`Fuzz.explain_compile_error`）。

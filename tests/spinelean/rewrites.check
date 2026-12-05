@@ -1,0 +1,5 @@
+spinelean: tests/spinelean/rewrites.rb は spinelean で読めます
+  メソッド: uniq(xs), index_of(xs, v), limit(), fib(n), check(n), swap(a, b)
+  意味論（CRuby モード）: 定まる（正常に終わる。出力 17 行）
+  意味論（Spinel モード）: 定まる（正常に終わる。出力 17 行）
+exit=0

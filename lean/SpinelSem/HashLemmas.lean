@@ -2,7 +2,7 @@ import SpinelSem.RangeLemmas
 import SpinelSem.HeapLemmas
 
 /-!
-# BalasRuby 段階17: Hash を使う仕様の証明に使う補題
+# 段階17: Hash を使う仕様の証明に使う補題
 
 docs/decisions/2026-12-01-hash.md。Hash はヒープに `HeapObj.hash 組 既定値 each の数` として置く。
 

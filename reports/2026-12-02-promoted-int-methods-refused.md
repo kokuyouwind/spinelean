@@ -1,7 +1,7 @@
 # 下書き: Bignum に昇格しうる Integer に `chr`・`upto`・`downto` を呼ぶとコンパイルを断る
 
 > このファイルは matz/spinel への報告候補の**下書き**です（未提出。提出するかどうかは人間が判断する）。
-> 見つけた経緯: BalasRuby 段階35 のランダム差分テスト（`harness/fuzz.rb --builtins --seed 502 --count 300` の 91 番が `chr`、
+> 見つけた経緯: 段階35 のランダム差分テスト（`harness/fuzz.rb --builtins --seed 502 --count 300` の 91 番が `chr`、
 > `--seed 601` の 250 番・289 番が `downto`・`upto`）。ファザーは COMPILE_BUGS の `promoted-int-methods-refused` に分類する。
 
 ---

@@ -1,7 +1,7 @@
 # 下書き: Array#reject と Hash#select・reject が、ブロックの後の値を使う
 
 > このファイルは matz/spinel への報告候補の**下書き**です（未提出。提出するかどうかは人間が判断する）。
-> 見つけた経緯: BalasRuby 段階18（2026-12-01）で `select`・`reject` を意味論に入れるとき、CRuby の実装（`ary_reject`・
+> 見つけた経緯: 段階18（2026-12-01）で `select`・`reject` を意味論に入れるとき、CRuby の実装（`ary_reject`・
 > `rb_hash_select`・`rb_hash_reject`）と Spinel を、ブロックの中で受け手を書き換えるプログラムで比べた。
 > テスト: `tests/programs/enum_capture_spinel.rb`（`# spinel-bug:`）。ランダム差分テストはブロックの中で受け手を書き換えないので出ない。
 

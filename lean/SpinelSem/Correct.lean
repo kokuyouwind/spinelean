@@ -129,7 +129,7 @@ def CodegenExact : Prop :=
       (f.InRangeIn m n xs → runProgram m fuel (f.program n xs) = expected (f.denote n xs)) ∧
       (¬ f.InRangeIn m n xs → IsRangeError (runProgram m fuel (f.program n xs)))
 
-/-! ## Ruby から持ち上げた関数（BalasRuby 段階0）
+/-! ## Ruby から持ち上げた関数（段階0）
 
 上の主張はすべて「DSL の関数から生成したプログラム」について述べている。
 次の2つは「Ruby で書いて Prism で読んだプログラム」（`lean/SpinelSem/FromRuby/*.lean`）について述べる。
@@ -157,7 +157,7 @@ end SpinelSem.DSL
 
 namespace SpinelSem
 
-/-! ## 翻訳の定理（BalasRuby 段階1）
+/-! ## 翻訳の定理（段階1）
 
 上の主張はすべて「DSL の関数（または DSL に持ち上がる Ruby）」についてのもの。次の2つは、どんな Ruby の AST
 （`Expr` / `Program`）についても、評価器 `eval` と、翻訳した Lean のコード `denote`（`RubyM.lean`）が

@@ -1,7 +1,7 @@
 # 下書き: Hash#chunk（Enumerable#chunk）が NoMethodError になる
 
 > このファイルは matz/spinel への報告候補の**下書き**です（未提出。提出するかどうかは人間が判断する）。
-> 見つけた経緯: BalasRuby 段階60（2026-12-03）で、組み込みのコレクションの `chunk` を CRuby と Spinel で比べた。
+> 見つけた経緯: 段階60（2026-12-03）で、組み込みのコレクションの `chunk` を CRuby と Spinel で比べた。
 > テスト: `tests/programs/spinel_bug_hash_chunk.rb`。
 > 一覧: `reports/README.md` の束 T20。
 

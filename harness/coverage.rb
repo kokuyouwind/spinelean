@@ -1,0 +1,200 @@
+# frozen_string_literal: true
+
+# spinelean がよそのテストのプログラムをどれだけ拾えるかを数える（2026-12-05。docs/decisions/2026-12-05-oss-name-purpose.md）。
+# 目的「Spinel で書ける Ruby のコードをできるかぎり拾う」の進み具合を、手で選んでいないプログラムの集まりで測るためのはしご。
+#
+#   $CRUBY harness/coverage.rb spinel    [-j N] [--limit N] [--update]
+#   $CRUBY harness/coverage.rb bootstrap [-j N] [--limit N] [--update]
+#
+# spinel:    Spinel のテスト（$SPINEL の2つ上の test/*.rb、なければ $SPINEL_TESTS）。期待する出力（*.rb.expected）と
+#            意味論の Spinel モードの出力を比べる
+# bootstrap: CRuby の bootstraptest（$CRUBY_BOOTSTRAPTEST のディレクトリ。環境にないので CRuby の版のタグから取ってくる）。
+#            assert_equal の1件を runner.rb と同じく `print(begin; SRC; end)` のプログラムにして、意味論の CRuby モードの出力と期待する値を比べる
+#
+# 1件ごとに次のどれかに分ける。
+#   読めない        Prism → 意味論の AST（harness/ast.rb）が受け付けない、または意味論が受け付けないクラスの定義
+#   意味論の対象外  読めるが、意味論が挙動を定めない（LeanOutOfModel）
+#   fuel 切れ      fuel・時間が足りない
+#   不一致          意味論で定まるが、期待する出力と違う（意味論の誤りか、テストが CRuby・Spinel 固有の挙動に頼っている）
+#   一致            意味論で定まり、期待する出力と同じ
+# --update で docs/coverage/<corpus>.md に結果を書く（手で編集しない）。make check には入れない（数千件で数十分かかる）
+
+require "optparse"
+require "etc"
+Encoding.default_external = Encoding::UTF_8
+require_relative "runners"
+require_relative "spinelean_hints"
+
+Case = Struct.new(:name, :source, :expected, keyword_init: true)
+Outcome = Struct.new(:name, :kind, :reason, keyword_init: true)
+
+KINDS = {
+  match: "一致",
+  mismatch: "不一致",
+  fuel: "fuel 切れ",
+  out_of_model: "意味論の対象外",
+  unreadable: "読めない",
+}.freeze
+
+module Corpus
+  module_function
+
+  def spinel
+    dir = ENV["SPINEL_TESTS"] || File.join(File.dirname(File.dirname(SPINEL)), "test")
+    files = Dir[File.join(dir, "*.rb")].sort.select { File.file?("#{_1}.expected") }
+    abort "#{dir} に *.rb と *.rb.expected がありません（SPINEL_TESTS で場所を指定できます）" if files.empty?
+    cases = files.map do |f|
+      Case.new(name: File.basename(f), source: File.read(f), expected: File.read("#{f}.expected"))
+    end
+    [cases, "Spinel のテスト（#{dir}）", "spinel", source_version(dir)]
+  end
+
+  # bootstraptest の test_*.rb を CRuby で読み、assert_equal の引数を集める。ほかの assert_* は数えない
+  def bootstrap
+    dir = ENV["CRUBY_BOOTSTRAPTEST"] or abort "CRUBY_BOOTSTRAPTEST に CRuby のソースの bootstraptest/ を指定してください"
+    collector = <<~'RUBY'
+      require "json"
+      $cases = []
+      def assert_equal(expected, src, *, **) = $cases << [expected, src, caller_locations(1, 1)[0].lineno]
+      %i[assert_match assert_not_match assert_valid_syntax assert_normal_exit assert_finish assert_check].each do |m|
+        define_method(m) { |*, **| nil }
+      end
+      out = {}
+      ARGV.each do |f|
+        $cases = []
+        begin
+          load f
+        rescue Exception
+          nil
+        end
+        out[File.basename(f)] = $cases
+      end
+      puts JSON.generate(out)
+    RUBY
+    files = Dir[File.join(dir, "test_*.rb")].sort
+    abort "#{dir} に test_*.rb がありません" if files.empty?
+    json, st = Open3.capture2(CRUBY, "-W0", "-e", collector, *files)
+    abort "bootstraptest を読めませんでした" unless st.success?
+    cases = JSON.parse(json).flat_map do |file, list|
+      list.map do |expected, src, line|
+        Case.new(name: "#{file}:#{line}", source: print_last(src), expected:)
+      end
+    end
+    [cases, "CRuby の bootstraptest（assert_equal の #{cases.size} 件）", "cruby", source_version(dir)]
+  end
+
+  # runner.rb は `print(begin; SRC; end)` を実行する。トップレベルの begin の中の文は外に出しても同じに動くので、
+  # 最後の文だけを print で包む（spinelean の Ruby はメソッドやクラスの定義をトップレベルにしか書けないため）
+  def print_last(src)
+    stmts = Prism.parse(src).value.statements&.body || []
+    return "print(nil)\n" if stmts.empty?
+
+    last = stmts.last.location
+    "#{src.byteslice(0, last.start_offset)}\nprint((#{src.byteslice(last.start_offset, last.length)}))\n"
+  end
+
+  def source_version(dir)
+    out, st = Open3.capture2("git", "-C", dir, "describe", "--tags", "--always", err: File::NULL)
+    st.success? ? out.strip : "（版は不明）"
+  end
+end
+
+# harness/ast.rb はモジュールの変数に読めないところを集めるので、読むところだけは1つずつにする
+AST_LOCK = Mutex.new
+
+def classify(c, mode, fuel_timeout)
+  prog, reserved, problem = AST_LOCK.synchronize do
+    prog = SpinelAst.program(c.source, c.name)
+    [prog, SpineleanHints.reserved_members(c.source, prog), nil]
+  rescue SpinelAst::Unsupported
+    [nil, nil, SpinelAst.problems(c.source, c.name).first.to_s]
+  end
+  return Outcome.new(name: c.name, kind: :unreadable, reason: SpineleanHints.explain(problem)[0].to_s) if problem
+  return Outcome.new(name: c.name, kind: :unreadable, reason: "クラスに使えないメソッド名") unless reserved.empty?
+
+  out, err, st = Open3.capture3("timeout", "-k", "2", fuel_timeout.to_s, LEAN_SEM, mode, stdin_data: JSON.generate(prog))
+  return Outcome.new(name: c.name, kind: :fuel, reason: "時間切れ") if [124, 137].include?(st.exitstatus)
+
+  exc = exception_class(err)
+  reason = err.lines.first.to_s.strip.delete_prefix("spinel-sem: ").sub(/\s*\((?:LeanOutOfModel|LeanOutOfFuel)\)\z/, "")
+  case exc
+  when "LeanOutOfModel" then Outcome.new(name: c.name, kind: :out_of_model, reason: normalize(reason))
+  when "LeanOutOfFuel" then Outcome.new(name: c.name, kind: :fuel, reason: "fuel 切れ")
+  else Outcome.new(name: c.name, kind: out == c.expected ? :match : :mismatch, reason: nil)
+  end
+end
+
+# 理由の文の中の値（名前・数）を伏せて、同じ種類の理由をまとめる
+def normalize(reason)
+  reason.gsub(/\d+/, "N").sub(/\s*\(.*\z/, "")
+end
+
+opts = { jobs: Etc.nprocessors, limit: nil, update: false, timeout: 20 }
+OptionParser.new do |o|
+  o.on("-j N", Integer) { opts[:jobs] = _1 }
+  o.on("--limit N", Integer) { opts[:limit] = _1 }
+  o.on("--timeout SEC", Integer) { opts[:timeout] = _1 }
+  o.on("--update") { opts[:update] = true }
+end.parse!
+corpus = ARGV.shift or abort "使い方: harness/coverage.rb spinel|bootstrap [-j N] [--limit N] [--update]"
+abort "corpus は spinel か bootstrap" unless Corpus.respond_to?(corpus)
+abort "#{LEAN_SEM} がありません（cd lean && lake build）" unless File.executable?(LEAN_SEM)
+
+cases, title, mode, version = Corpus.public_send(corpus)
+cases = cases.first(opts[:limit]) if opts[:limit]
+
+queue = Queue.new
+cases.each { queue << _1 }
+results = Queue.new
+Array.new(opts[:jobs]) do
+  Thread.new do
+    while (c = (queue.pop(true) rescue nil))
+      results << classify(c, mode, opts[:timeout])
+    end
+  end
+end.each(&:join)
+outcomes = Array.new(results.size) { results.pop }.sort_by(&:name)
+
+counts = KINDS.keys.to_h { |k| [k, outcomes.count { |o| o.kind == k }] }
+total = outcomes.size
+pct = ->(n) { total.zero? ? "0.0" : format("%.1f", 100.0 * n / total) }
+top = lambda do |kind|
+  outcomes.select { _1.kind == kind }.group_by(&:reason).map { |r, os| [r, os.size] }.sort_by { |r, n| [-n, r] }.first(15)
+end
+
+lines = []
+lines << "# spinelean が拾えるプログラムの数: #{title}"
+lines << ""
+lines << "`harness/coverage.rb #{corpus} --update` の生成物（手で編集しない）。版: #{version}。意味論のモード: #{mode}。"
+lines << ""
+lines << "| 分類 | 件数 | 割合 |"
+lines << "| --- | ---: | ---: |"
+KINDS.each { |k, label| lines << "| #{label} | #{counts[k]} | #{pct.(counts[k])}% |" }
+lines << "| 合計 | #{total} | 100.0% |"
+%i[unreadable out_of_model].each do |kind|
+  rows = top.(kind)
+  next if rows.empty?
+
+  lines << ""
+  lines << "## #{KINDS[kind]}の理由（多い順に 15 件）"
+  lines << ""
+  lines << "| 理由 | 件数 |"
+  lines << "| --- | ---: |"
+  rows.each { |r, n| lines << "| #{r.to_s.gsub('|', '\\|').gsub("\n", ' ')} | #{n} |" }
+end
+mismatches = outcomes.select { _1.kind == :mismatch }.map(&:name)
+unless mismatches.empty?
+  lines << ""
+  lines << "## 不一致（意味論の誤りの候補。#{mismatches.size} 件のうち先頭 30 件）"
+  lines << ""
+  mismatches.first(30).each { lines << "- #{_1}" }
+end
+report = lines.join("\n") + "\n"
+
+puts report
+if opts[:update]
+  path = File.join(ROOT, "docs", "coverage", "#{corpus}.md")
+  FileUtils.mkdir_p(File.dirname(path))
+  File.write(path, report)
+  warn "coverage: #{path.delete_prefix("#{ROOT}/")} を書きました"
+end

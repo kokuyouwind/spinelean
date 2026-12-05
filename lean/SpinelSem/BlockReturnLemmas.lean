@@ -5,7 +5,7 @@ import SpinelSem.HeapLemmas
 namespace SpinelSem
 
 /-!
-# ブロックの中の return・proc の break・Integer の桁数つきの丸めの仕様の証明のための補題（BalasRuby 段階14）
+# ブロックの中の return・proc の break・Integer の桁数つきの丸めの仕様の証明のための補題（段階14）
 
 docs/decisions/2026-12-01-block-return.md。
 

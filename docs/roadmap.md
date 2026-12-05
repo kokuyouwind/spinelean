@@ -1,10 +1,13 @@
-# 今後の計画（BalasRuby）
+# 今後の計画（spinelean の Ruby）
 
 2026-12-02 時点の計画です。決めた経緯は docs/decisions/2026-12-02-roadmap-demos.md。
 
 ## 目的
 
-**BalasRuby を、Spinel が扱う Ruby の文法要素を網羅するところまで広げる。** 計画の目標はこれ1つです。
+**Spinel で書ける Ruby のコードをできるかぎり spinelean で拾い、そのコードに Lean で証明を書けるようにする。**
+そのために spinelean の Ruby を、Spinel が扱う Ruby の文法要素を網羅するところまで広げます。計画の目標はこれ1つです
+（2026-12-05 にツールの目的として明記した。docs/decisions/2026-12-05-oss-name-purpose.md）。
+進み具合は、手で選んでいないプログラム（Spinel のテストと CRuby の bootstraptest）のうち拾える件数で見ます（`make coverage`、結果は docs/coverage/）。
 証明は、その途中で「意味論の上で実用的な性質が証明できる」ことを示す題材（実証）として扱います。
 実証のためにライン（下の L0〜L3）の順番や中身を変えることはしません。あるラインを越えたら、そのラインで書けるようになった
 実物の Ruby のコードを題材にして、決めておいた性質を証明します。
@@ -80,7 +83,7 @@ shellwords・uri・time などは本体が正規表現なので L3 で、意味�
 - 機能を足す段階とは分けて、実証だけのスレッドで行う。ラインの完了条件には入れない
 - 題材は実物から写して `tests/programs/` に置き、出典（ファイルとコミット）とライセンスを残す（Spinel は MIT、
   ruby/date・ipaddr は Ruby のライセンスか BSD-2-Clause、CRuby は Ruby のライセンスか BSD-2-Clause）。
-  `bin/balas add` で定理の対象にし、仕様は `Specs/<Module>.lean` の「メソッドの仕様」より下に書く
+  `bin/spinelean add` で定理の対象にし、仕様は `Specs/<Module>.lean` の「メソッドの仕様」より下に書く
 - 写すときに書き換えた箇所（受け手を引数にする、`div` を `/` にするなど）はファイルの先頭に書く。書き換えは意味を変えないものに限る
 - Spinel の C の実装を Ruby に置き換える提案（`to_s(base)`・`to_i(base)` など）は、`reports/` に下書きするだけで、提出は人が判断する
 - 題材を写した結果が CRuby と Spinel で違えば、ふつうの差分テストの不一致と同じく分類して `reports/` に下書きする

@@ -1,7 +1,7 @@
 namespace SpinelSem
 
 /-!
-# Float（IEEE 754 倍精度）の操作（BalasRuby 段階6。docs/decisions/2026-11-30-float.md）
+# Float（IEEE 754 倍精度）の操作（段階6。docs/decisions/2026-11-30-float.md）
 
 Float の値は、Lean 4 のコアにある IEEE 754 binary64 の論理モデル `Float.Model` で表す。
 `Float.Model` は外部の C 関数に結びつけない普通の Lean の定義（ビット列と、unpack した形での四則演算・比較・丸め）で、

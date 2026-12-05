@@ -1,7 +1,7 @@
 # 下書き: chunk のブロックが返す nil・:_separator・:_alone・_ で始まる Symbol を特別に扱わない
 
 > このファイルは matz/spinel への報告候補の**下書き**です（未提出。提出するかどうかは人間が判断する）。
-> 見つけた経緯: BalasRuby 段階50（2026-12-03）で `chunk` を意味論に入れるとき、CRuby と Spinel で比べた。
+> 見つけた経緯: 段階50（2026-12-03）で `chunk` を意味論に入れるとき、CRuby と Spinel で比べた。
 > テスト: `tests/programs/spinel_bug_chunk_keys.rb`・`tests/programs/spinel_bug_chunk_reserved_key.rb`（`# spinel-bug:`）。
 > 一覧: `reports/README.md` の束 T18。
 

@@ -25,7 +25,7 @@ abort "#{src}/defs/id.def がありません" unless File.exist?(File.join(src, 
 # 理由は次のどれか:
 #   own:   呼ぶ相手が、その名前のメソッドを Object より手前で必ず持つ（トップレベルの def は Object の private メソッドなので、
 #          相手のクラスのメソッドが先に見つかり、挙動は変わらない）
-#   out:   その操作か相手のクラスが意味論にない（BalasRuby で書けない）
+#   out:   その操作か相手のクラスが意味論にない（spinelean の Ruby で書けない）
 EXPLAINED = {
   "abs" => "out: Complex・Rational の内部",
   "arg" => "out: Complex の内部",

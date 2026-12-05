@@ -246,7 +246,7 @@ inductive Error where
   | outOfFuel : Error
   | outOfModel : String → Error
   /-- `next v` が、いちばん内側のブロック（か while）まで伝わっているところ（段階7。docs/decisions/2026-11-30-block-control.md）。
-  BalasRuby のプログラム（ブロックか while の外の `next` は Prism が構文エラーにする）では、外まで出てこない -/
+  spinelean の Ruby のプログラム（ブロックか while の外の `next` は Prism が構文エラーにする）では、外まで出てこない -/
   | next : Value → Error
   /-- `break v` が、いちばん内側のブロック（か while）まで伝わっているところ（段階7） -/
   | brk : Value → Error
@@ -274,7 +274,7 @@ inductive Error where
   LocalJumpError（`topError`）。トップレベルで作った proc（印がない）の `return` は `retProc` のまま -/
   | retHome : Nat → Value → Error
   /-- `retry` が、それを書いた `rescue` の節を囲む `begin`（`rescueEx`）まで伝わっているところ（段階41。
-  docs/decisions/2026-12-02-struct-retry.md）。BalasRuby のプログラム（`harness/ast.rb` が `rescue` の節の中にだけ `retry` を作る）では、
+  docs/decisions/2026-12-02-struct-retry.md）。spinelean の Ruby のプログラム（`harness/ast.rb` が `rescue` の節の中にだけ `retry` を作る）では、
   外まで出てこない -/
   | retry : Error
   deriving Repr, DecidableEq, Inhabited
@@ -1011,7 +1011,7 @@ def arrJoin (xs : List Value) (sep : String) : Except Error Value :=
   if xs.any Value.isObj then .error (.outOfModel "Array#join of an array with an object element")
   else .ok (.str (sep.intercalate (xs.map Value.toS)))
 
-/-- 文字の並びを辞書順で比べる（段階43。String#<=>。BalasRuby の文字列は ASCII なのでバイトの順と同じ）。 -/
+/-- 文字の並びを辞書順で比べる（段階43。String#<=>。spinelean の Ruby の文字列は ASCII なのでバイトの順と同じ）。 -/
 def charsCmp : List Char → List Char → Int
   | [], [] => 0
   | [], _ :: _ => -1
@@ -1050,7 +1050,7 @@ def numCmp (mode : IntMode) (v w : Value) : Except Error Value := do
   if lt.truthy then pure (.int (-1)) else if gt.truthy then pure (.int 1) else if eq.truthy then pure (.int 0) else pure .nil
 
 /-- 組み込みの値の `v <=> w`（段階43。docs/decisions/2026-12-02-module-comparable.md）。
-- Integer・Float: 相手が数なら -1・0・1（NaN なら nil）。Integer は相手が数でなければ nil（BalasRuby のクラスは `coerce` を定義できない）。
+- Integer・Float: 相手が数なら -1・0・1（NaN なら nil）。Integer は相手が数でなければ nil（spinelean の Ruby のクラスは `coerce` を定義できない）。
   Float の相手が数でないときは、無限大で相手の `infinite?` を呼ぶ場合があるので意味論の対象外
 - String: 相手が String なら辞書順。相手がオブジェクトなら CRuby は相手の `<=>` を呼んで符号を反転するので意味論の対象外、ほかは nil
 - Symbol: 相手が Symbol なら名前の辞書順、ほかは nil
@@ -2926,7 +2926,7 @@ def builtinClassNameE (own : String) (e : Expr) : Expr :=
 - `uniq`（ブロックがあればその値で比べる）: 最初に出た要素だけを並べた新しい配列（Hash のキーと同じ比べ方）
 - `to_h`（ブロックがあればその値）: 要素（2つの要素の配列）を組にした新しい Hash。配列でなければ TypeError、長さが 2 でなければ ArgumentError
 - `each_slice(n)`・`each_cons(n)`: n 個ずつ・n 個の窓を新しい配列で渡す。self を返す
-- `flat_map`・`collect_concat`: ブロックの値が配列なら要素を、そうでなければその値を足す（BalasRuby のクラスは `to_ary` を定義できない）
+- `flat_map`・`collect_concat`: ブロックの値が配列なら要素を、そうでなければその値を足す（spinelean の Ruby のクラスは `to_ary` を定義できない）
 - `reverse_each`: 要素を集めた配列を後ろから渡す。self を返す
 ブロックが要るメソッドをブロックなしで呼ぶと（CRuby は Enumerator を返す）意味論の対象外。 -/
 def enumMoreMethods (c : String) (sized : Bool) : Methods :=
@@ -3889,7 +3889,7 @@ def dispatchO (mode : IntMode) (inv : String → List Value → St → Outcome V
 
 /-- レシーバの値 `v` でメソッド `f` を呼ぶと、メソッド表のどの名前のメソッドを呼ぶか（ユーザー定義のクラスのオブジェクトのときだけ。
 組み込みのクラス・`initialize`・`%alloc` は `none`）。`decide` で計算できる。
-`dispatchO` と同じ場合分けで、`bin/balas` の文ごとの仕様（段階30）が使う。意味論の定義には使わない。 -/
+`dispatchO` と同じ場合分けで、`bin/spinelean` の文ごとの仕様（段階30）が使う。意味論の定義には使わない。 -/
 def userTarget : Value → String → Option String
   | .obj c _, f => if f = allocName ∨ f = "initialize" then none else some (methodKey c f)
   | .ref c _, f =>
@@ -4534,7 +4534,7 @@ def blockDispatchO (mode : IntMode) (inv : String → List Value → St → Outc
 
 /-- ブロックつきの呼び出し `v.f(vs) { ... }` で、レシーバの値 `v` がユーザー定義のクラスのオブジェクトなら、メソッド表のどの名前の
 メソッドを呼ぶか（`blockDispatchO` と同じ場合分け。組み込みのメソッドと `initialize` は `none`）。`decide` で計算できる。
-`bin/balas` の文ごとの仕様（段階30）が使う。意味論の定義には使わない。 -/
+`bin/spinelean` の文ごとの仕様（段階30）が使う。意味論の定義には使わない。 -/
 def userBlockTarget : Value → String → Option String
   | .obj c _, f => if f = "initialize" then none else some (blockName (methodKey c f))
   | .ref c _, f => if c = "Array" ∨ c = "Hash" ∨ f = "initialize" then none else some (blockName (methodKey c f))
@@ -4626,7 +4626,7 @@ def constSetO (st : St) (x : String) (v : Value) : Outcome Value :=
   | none => (.ok v, { st with heap := st.heap ++ [.const x v] })
 
 /-- 多重代入の右辺の値を、左辺に配る値の並びにする。右辺が1つなら、配列はその要素、ほかの値はその値1つ
-（`to_ary` を持つのは配列だけ。BalasRuby のクラスは `to_ary` を定義できない）。 -/
+（`to_ary` を持つのは配列だけ。spinelean の Ruby のクラスは `to_ary` を定義できない）。 -/
 def masgnVals (h : Heap) : List Value → List Value
   | [.ref c a] => match arrGet h a with
     | some xs => xs
@@ -4967,7 +4967,7 @@ end
 /-- 識別子（英数字と `_`）。証明の中で `decide` が計算できるよう、文字のリストで書く。 -/
 def isIdentChars (cs : List Char) : Bool := !cs.isEmpty && cs.all (fun c => c.isAlphanum || c == '_')
 
-/-- BalasRuby のメソッド名: 小文字か `_` で始まる識別子で、末尾に `?` か `!` を1つ付けてよい。 -/
+/-- spinelean の Ruby のメソッド名: 小文字か `_` で始まる識別子で、末尾に `?` か `!` を1つ付けてよい。 -/
 def isMethodName (s : String) : Bool :=
   let cs := s.toList
   let core := if cs.getLast? = some '?' || cs.getLast? = some '!' then cs.dropLast else cs
@@ -5013,7 +5013,7 @@ def topReservedNames : List String :=
    "to_regexp", "to_s", "to_str", "to_sym", "trace_var", "trap", "true", "undef", "unless", "until", "untrace_var",
    "using", "warn", "when", "while", "yield", "yield_self"]
 
-/-- トップレベルの `def` の名前として使えるか: BalasRuby のメソッド名で、`topReservedNames` にないこと。 -/
+/-- トップレベルの `def` の名前として使えるか: spinelean の Ruby のメソッド名で、`topReservedNames` にないこと。 -/
 def topNameOk (s : String) : Bool := isMethodName s && !(topReservedNames.contains s)
 
 def topDefOk (m : MethodDef) : Bool := topNameOk m.name
@@ -5129,7 +5129,7 @@ def excMarker (c : String) : String := c ++ "<Exception"
 /-- クラス `p` が例外クラスか（組み込みの例外クラスか、例外クラスを継承してファイルで定義したクラス）。 -/
 def excBased (ms : Methods) (p : String) : Bool := isExcClass p || (ms.find? (excMarker p)).isSome
 
-/-- 組み込みのクラス `c` を開いて足せるメンバーか（段階40）: `def` だけで、BalasRuby のメソッド名、`initialize` でも
+/-- 組み込みのクラス `c` を開いて足せるメンバーか（段階40）: `def` だけで、spinelean の Ruby のメソッド名、`initialize` でも
 意味論の組み込みのメソッドの名前でもない、`&blk` を受け取らない、インスタンス変数に代入しない。 -/
 def ClassMember.openOk (c : String) : ClassMember → Bool
   | .defn m =>
@@ -5185,7 +5185,7 @@ def ClassDef.definesSize (ms : Methods) (cd : ClassDef) : Bool :=
     | .writer _ => false) ||
   cd.includes.any (fun m => (ms.find? (methodKey m "size")).isSome)
 
-/-- モジュールの関数 `def self.f` として書けるか（段階43）: BalasRuby のメソッド名で、`&blk` を取らず、インスタンス変数に代入しない。 -/
+/-- モジュールの関数 `def self.f` として書けるか（段階43）: spinelean の Ruby のメソッド名で、`&blk` を取らず、インスタンス変数に代入しない。 -/
 def MethodDef.moduleFnOk (m : MethodDef) : Bool :=
   isMethodName m.name && !(reservedMethodNames.contains m.name) && m.name != "initialize" && m.blockParam.isNone &&
     !m.body.hasIvarSet && m.params.all (fun p => p != selfKey && p != ctorKey)
@@ -5218,7 +5218,7 @@ def ClassDef.structOk (cd : ClassDef) (xs : List String) : Bool :=
       | _ => false)
 
 /-- 意味論が扱えるクラスの定義か: 大文字で始まる識別子の名前、組み込みのクラスでない、まだ定義されていない
-（再オープンでない）、メンバーの名前が BalasRuby のメソッド名。 -/
+（再オープンでない）、メンバーの名前が spinelean の Ruby のメソッド名。 -/
 def ClassDef.ok (ms : Methods) (cd : ClassDef) : Bool :=
   -- 段階40: 組み込みのクラスを開く形（何度開いてもよい）
   if openableClasses.contains cd.name then
@@ -5391,7 +5391,7 @@ def ClassDef.register (cd : ClassDef) (st : St) : St :=
   | some p => { st with heap := st.heap ++ [.cls cd.name p] }
 
 def classDefError : Error :=
-  .outOfModel "class definition outside BalasRuby (reopening, builtin class or reserved method name)"
+  .outOfModel "class definition outside the spinelean subset (reopening, builtin class or reserved method name)"
 
 /-- トップレベルの文を順に実行する。`def` はその時点でメソッド表の先頭に入る（後の定義が優先）。
 名前が `topDefOk` でない `def` は意味論の対象外（`topDefError`）。 -/

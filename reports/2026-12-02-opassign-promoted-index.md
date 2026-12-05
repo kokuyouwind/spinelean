@@ -1,7 +1,7 @@
 # 下書き: 昇格しうる Integer への `x *= a[i]` が C のコンパイルエラーになる
 
 > このファイルは matz/spinel への報告候補の**下書き**です（未提出。提出するかどうかは人間が判断する）。
-> 見つけた経緯: BalasRuby 段階35 のランダム差分テストで「未分類」として残った 604 番シードの 61 番（`--builtins`）。
+> 見つけた経緯: 段階35 のランダム差分テストで「未分類」として残った 604 番シードの 61 番（`--builtins`）。
 > 段階36 で縮小して原因を絞った。ファザーは `harness/fuzz.rb` の `COMPILE_BUGS` の `opassign-promoted-index` に分類する。
 > テスト: `tests/programs/opassign_promoted_index.rb`（`# spinel-bug:`）。
 

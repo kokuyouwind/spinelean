@@ -1,7 +1,7 @@
 # 下書き: NaN を含む Float の配列の min・max が ArgumentError にならない
 
 > このファイルは matz/spinel への報告候補の**下書き**です（未提出。提出するかどうかは人間が判断する）。
-> 見つけた経緯: BalasRuby 段階50（2026-12-03）で Integer と Float の混ざった配列の `min`・`max` を意味論に入れるとき、CRuby と Spinel で比べた。
+> 見つけた経緯: 段階50（2026-12-03）で Integer と Float の混ざった配列の `min`・`max` を意味論に入れるとき、CRuby と Spinel で比べた。
 > テスト: なし（意味論は NaN を含む配列の `min`・`max`・`sort` を対象外にしている）。
 > 一覧: `reports/README.md` の束 T18。
 

@@ -1,7 +1,7 @@
 # 下書き: 終わりが Float の無限大の `Integer#step` が Float を渡す
 
 > このファイルは matz/spinel への報告候補の**下書き**です（未提出。提出するかどうかは人間が判断する）。
-> 見つけた経緯: BalasRuby 段階84（2026-12-04）で、終わりのない `step` を意味論に入れ、CRuby と Spinel で比べた。
+> 見つけた経緯: 段階84（2026-12-04）で、終わりのない `step` を意味論に入れ、CRuby と Spinel で比べた。
 > テスト: `tests/programs/spinel_bug_step_float_inf_limit.rb`。
 > 一覧: `reports/README.md` の束 T26。
 

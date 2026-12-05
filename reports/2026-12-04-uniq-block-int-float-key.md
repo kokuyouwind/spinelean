@@ -1,7 +1,7 @@
 # 下書き: uniq のブロックの値が 1 と 1.0 のとき、同じキーとみなす
 
 > このファイルは matz/spinel への報告候補の**下書き**です（未提出。提出するかどうかは人間が判断する）。
-> 見つけた経緯: BalasRuby 段階79（2026-12-04）で、意味論の Hash のキーと uniq を Float に広げ、CRuby と Spinel で比べた。
+> 見つけた経緯: 段階79（2026-12-04）で、意味論の Hash のキーと uniq を Float に広げ、CRuby と Spinel で比べた。
 > テスト: `tests/programs/spinel_bug_uniq_block_int_float.rb`。
 > 一覧: `reports/README.md` の束 T23。
 

@@ -8,14 +8,14 @@ import SpinelSem.WhileBreakLemmas
 /-!
 # tests/programs/int_base.rb の定理
 
-`bin/balas add` が作ったひな形。ファイル全体の出力の定理（`program_output`）は、
+`bin/spinelean add` が作ったひな形。ファイル全体の出力の定理（`program_output`）は、
 意味論の評価器を決めた fuel で `decide +kernel` で計算して証明する。
 
 メソッドの仕様は「メソッドの仕様（ここから下は手で書き足す）」の見出しの下に書き足す。Ruby のメソッドを読める Lean のコードにしたもの（`IntBase.Code.<メソッド名>`）と、
 それが評価器と一致すること（`IntBase.Code.<メソッド名>_eq`）は `lean/SpinelSem/FromRuby/IntBase.lean` にある。
-書き方は docs/balas-spec-guide.md、例は `lean/SpinelSem/Specs/Fib.lean`（fib）や `lean/SpinelSem/Specs/ShowTable.lean`。
+書き方は docs/spinelean-spec-guide.md、例は `lean/SpinelSem/Specs/Fib.lean`（fib）や `lean/SpinelSem/Specs/ShowTable.lean`。
 仕様の証明に使う補題のファイルは、2行目の import の下に足してよい。
-見出しより上は `bin/balas specs` が Ruby のファイルと一致するか確かめ、`bin/balas specs --update` が作り直す。
+見出しより上は `bin/spinelean specs` が Ruby のファイルと一致するか確かめ、`bin/spinelean specs --update` が作り直す。
 -/
 
 namespace SpinelSem.Specs.IntBase
@@ -36,7 +36,7 @@ theorem program_output (m : IntMode) :
 /-!
 ### 実証: `Integer#to_s(base)` と `String#to_i(base)` の往復（docs/roadmap.md の L0）
 
-`tests/programs/int_base.rb` は、Spinel では C で書かれている `to_s(base)`・`to_i(base)` を BalasRuby で書いたもの。
+`tests/programs/int_base.rb` は、Spinel では C で書かれている `to_s(base)`・`to_i(base)` を spinelean の Ruby で書いたもの。
 ここでは、メソッドごとに Lean の仕様（`digitChar`・`digitValue`・`natToS`・`intToS`・`readB`・`readVal`・`strToIB`）を決めて、
 Ruby のメソッドを意味論で評価した結果がその仕様どおりであることを示し（`*_call`）、仕様の上で往復を示す（`strToIB_intToS`）。
 二つを合わせたものが `roundtrip_call`・`roundtrip_rb`（`str_to_i(int_to_s(n, base), base)` は n）。

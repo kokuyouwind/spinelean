@@ -7,13 +7,13 @@ import SpinelSem.GenExamples
 /-!
 # tests/programs/fib.rb の定理
 
-`bin/balas add` が作ったひな形。ファイル全体の出力の主張（`ProgramOutput`）だけを作り、証明は手で書く。
+`bin/spinelean add` が作ったひな形。ファイル全体の出力の主張（`ProgramOutput`）だけを作り、証明は手で書く。
 
 メソッドの仕様は「メソッドの仕様（ここから下は手で書き足す）」の見出しの下に書き足す。Ruby のメソッドを読める Lean のコードにしたもの（`Fib.Code.<メソッド名>`）と、
 それが評価器と一致すること（`Fib.Code.<メソッド名>_eq`）は `lean/SpinelSem/FromRuby/Fib.lean` にある。
-書き方は docs/balas-spec-guide.md、例は `lean/SpinelSem/Specs/Fib.lean`（fib）や `lean/SpinelSem/Specs/ShowTable.lean`。
+書き方は docs/spinelean-spec-guide.md、例は `lean/SpinelSem/Specs/Fib.lean`（fib）や `lean/SpinelSem/Specs/ShowTable.lean`。
 仕様の証明に使う補題のファイルは、2行目の import の下に足してよい。
-見出しより上は `bin/balas specs` が Ruby のファイルと一致するか確かめ、`bin/balas specs --update` が作り直す。
+見出しより上は `bin/spinelean specs` が Ruby のファイルと一致するか確かめ、`bin/spinelean specs --update` が作り直す。
 -/
 
 namespace SpinelSem.Specs.Fib
@@ -229,7 +229,7 @@ theorem call_specs (m : IntMode) : CallSpecs m := by
   rw [h20] at this
   exact this
 
-/-- **fib.rb 全体の出力**（`ProgramOutput`）を、呼び出しの仕様から示す（呼び出しの仕様から先は `bin/balas` が作った
+/-- **fib.rb 全体の出力**（`ProgramOutput`）を、呼び出しの仕様から示す（呼び出しの仕様から先は `bin/spinelean` が作った
 `program_output_of_calls`）。上の `fib_rb_program` と同じ主張。 -/
 theorem program_output : ProgramOutput := program_output_of_calls call_specs
 
