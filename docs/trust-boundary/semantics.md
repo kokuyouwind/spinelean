@@ -283,6 +283,17 @@
   `each`（終わりのない Integer 始まりは止まらない。始まりが nil なら TypeError「can't iterate from NilClass」）と Enumerable の本体
   （`find`・`take`・`first(n)`・`each_with_index` など）、ブロックつきの `step`（終わりのない Integer 始まりで Integer の幅なら
   `a.step(nil, d)` と同じ値を渡す）、`case/when` の端のない範囲のパターン（`80..`・`..59`）
-- **意味論の対象外**: 端のない Range を受け手にした `cover?(Range)`、`last(n)`（始まりが Integer で終わりが数のもの）、`nil..nil`、
+- **意味論の対象外**: 端のない Range を受け手にした `cover?(Range)`、`last(n)`（始まりが Integer で終わりが数のもの。段階100 で入れた）、`nil..nil`、
   Integer でも Float でもない端（`"a"..`）、終わりのない Range の `sum`
 - テストプログラム: `endless_range.rb`・`endless_range_spec.rb`・`spinel_bug_range_size_infinity.rb`・`spinel_bug_beginless_range_first.rb`
+
+## `Range#last(n)`・`Array#first(n)`・`last(n)`（段階100。docs/decisions/2026-12-05-range-last.md）
+
+- `Range#last`: CRuby 4.0.4 の `range_last` を Range 専用の本体 `rangeLastM` に写し、`last` を（引数のあるなしによらず）その本体に渡す。
+  終わりが nil なら RangeError、引数なしなら終わり、終わりが Integer で始まりが Integer か nil なら `rb_int_range_last`
+  （`rangeIntLastE`: 端を含まなければ終わりを1つ減らし、空なら `n` を調べる前に `[]`、負の `n` は ArgumentError、始まりがあれば `n` を
+  長さに縮め、`終わり - n + 1` から終わりまで）、ほかは `to_a` の `last(n)`。`evalSend`・`frangeSend` の引数なしの `last` の場合は消した
+- `Array#first(n)`・`last(n)`（`ary_take_first_or_last_n`。`aryFirstLastN`、`arraySendO` の catch-all から呼ぶ `arraySendMore`）
+- **意味論の対象外**: Integer でない `n`、long に収まらない `n`、縮めたあとで `2^24` 以上の `n`。Spinel モードで終わりから `n` を引くと
+  int64 を越える Range（意味論は RangeError、Spinel は C の符号つきのあふれ）
+- テストプログラム: `range_last.rb`・`range_last_spec.rb`・`spinel_bug_range_last_arg_order.rb`

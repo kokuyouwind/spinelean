@@ -123,6 +123,7 @@ CRuby・Spinel・意味論の差分テストで支えます。
 │   ├── SpinelSem/FloatRangeLemmas.lean  # 段階97: Float の Range（Value.frange）の include?・step の不変条件 frange_step_inv・終わりを越えない frange_step_le_end・繰り返すメソッドの TypeError
 │   ├── SpinelSem/FloatRangeMoreLemmas.lean  # 段階98: Float の Range の残り（cover? に Range を渡す形の coverRangeR と従来の形の一致 coverRangeR_int、1..2.5 の each の不変条件 each_frange_inv）
 │   ├── SpinelSem/EndlessRangeLemmas.lean  # 段階99: 1..2.5 の sum・count・size と、終わり・始まりのない Range（1.. と ..3）の cover?・each・first(n) の補題（first(n) は Range#first の本体 rangeFirstM）
+│   ├── SpinelSem/RangeLastLemmas.lean   # 段階100: Integer の Range の first(n)（range_first_call）と、Range#last(n)（rb_int_range_last の写し rangeLastM。range_last_call・始まりのない beginless_last_call）の補題
 │   ├── SpinelSem/TakeWhileErrLemmas.lean  # 段階78: 例外の前にブロックが偽を返して止まる take_while の一般の仕様（break と例外の両方で止まりうる ChunkErrStopsW を前提にする）と chunk の場合
 │   ├── SpinelSem/UnshiftInsertLemmas.lean # 段階79: Array#unshift・insert（並びを崩さずに入れる insertSortedL）と Float を含む uniq・-・delete の補題
 │   ├── SpinelSem/SliceErrLemmas.lean    # 段階80: chunk_while・slice_when のブロックが例外を起こす形の受け渡し（SliceProcErr・*_errStopsF_v・enumr_slice_map_err。中心の繰り返しの一般形は SliceEachLemmas の arr_slice_p_core）

@@ -415,7 +415,6 @@ instance : EnumBuiltin "Range" "count" false := ⟨by decide⟩
 instance : EnumBuiltin "Range" "cover?" false := ⟨by decide⟩
 instance : EnumBuiltin "Range" "include?" false := ⟨by decide⟩
 instance : EnumBuiltin "Range" "inspect" false := ⟨by decide⟩
-instance : EnumBuiltin "Range" "last" false := ⟨by decide⟩
 instance : EnumBuiltin "Range" "max" false := ⟨by decide⟩
 instance : EnumBuiltin "Range" "member?" false := ⟨by decide⟩
 instance : EnumBuiltin "Range" "min" false := ⟨by decide⟩
