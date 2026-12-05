@@ -45,7 +45,6 @@ theorem enumr_each_with_index_errW {ms : Methods} {k a n : Nat} {fs : List (Stri
     {c : Ctx} {h : Heap} {R : Nat → Heap → Value → Prop}
     (hms : NoDef ms "Enumerator#each_with_index&")
     (hf : fieldsGet h a = some fs) (hmeth : Env.lookup fs enumrMeth = .sym sm)
-    (hcs : patsMatch c.mode (.sym sm) (enumrValueKinds.map CasePat.sym) = .ok false)
     (hmode : c.mode = .cruby ∨ n < 9223372036854775807)
     (hpack : ChunkErrW (fun _ => False) (fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack")
       [.ref "Enumerator" a] { c with blk := some y } s) (fun _ => True) h n R (.exc cl m rv))
@@ -57,7 +56,7 @@ theorem enumr_each_with_index_errW {ms : Methods} {k a n : Nat} {fs : List (Stri
       ∃ v' s', Y [v, .int i] s = (.ok v', s') ∧ s'.env = s.env ∧ (∃ t, s'.heap = s.heap ++ t) ∧ J (i + 1) s') :
     ∃ s', table ms (k + 5) (blockName "Enumerator#each_with_index") [.ref "Enumerator" a] { c with blk := some Y } st =
         (.error (.exc cl m rv), s') ∧ (∃ t, s'.heap = h ++ t) ∧ ∃ (e : Env) (F : List Env), J n { s' with env := e, frames := F } :=
-  (enumr_each_with_index_endW hms hf hmeth hcs hmode rfl Y st J hst hJe hJh hJ0 hY).2 cl m rv hpack
+  (enumr_each_with_index_endW hms hf hmeth hmode rfl Y st J hst hJe hJh hJ0 hY).2 cl m rv hpack
 
 /-- **Enumerator の `take_while` が止まる形**（`enumr_take_while_stopsW` の失敗版）: `%each_pack` が `n` 個を渡したあと例外で
 止まり、渡された値でブロックの値がどれも truthy なら（途中で `break` しないなら）、`take_while` も同じ例外で止まる。 -/
@@ -267,7 +266,7 @@ theorem enumr_chunk_each_with_index_errG {ms : Methods} {k a w b p : Nat} {fs : 
     hstop hck
   have hn : (chunkAccK (ks.zip ys)).2.length ≤ ys.length := by
     have := chunkAccK_length_le (ks.zip ys); simp [List.length_zip] at this; omega
-  exact enumr_each_with_index_errW hms hf hmeth (by cases c.mode <;> rfl)
+  exact enumr_each_with_index_errW hms hf hmeth
     (by rcases hmode with hm | hm; exact .inl hm; exact .inr (by omega)) hpack Y st J hst hJe hJh hJ0 hY
 
 /-- `enumr_chunk_each_with_index_errG` の、
@@ -472,9 +471,7 @@ theorem enumr_slice_each_with_index_v (inv : Bool) {ms : Methods} {k a w b p : N
     (fun a ha x hx k' c' s hm hu => hcall a ha x hx k' c' s hm (heapUpd_false_iff.1 hu))
   have hpack := chunkYields_of_W (ChunkYieldsW.mono_R (fun _ _ _ h => sliceRF_sliceR h) hpackW)
   have hn : (sliceRuns (sliceCut inv g) ys).length ≤ ys.length := sliceRuns_length_le _ _
-  have hcs : patsMatch c.mode (.sym (sliceYName inv)) (enumrValueKinds.map CasePat.sym) = .ok false := by
-    cases inv <;> cases c.mode <;> rfl
-  exact enumr_each_with_index_yields hms hf hmeth hcs
+  exact enumr_each_with_index_yields hms hf hmeth
     (by rcases hmode with hm | hm; exact .inl hm; exact .inr (by omega)) hpack Y st J hst hJe hJh hJ0 hY
 
 /-- `enumr_slice_each_with_index_v` の、Proc が真偽値を返す形。 -/

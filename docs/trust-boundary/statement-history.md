@@ -453,3 +453,10 @@ TallyGroupLemmas.lean に移し、段階94 の `arr_tally_eql_call` の証明を
 足したのは新しい定理だけで、段階103 の `float_step_inf_breaks`・`float_over_call`・`float_under_call` の前提 `hsz`・`hidx` を
 一般に示した補題（`floatStepSize_infEnd`・`intToFloat_lt_inf`）から、前提を外した系（`float_step_inf_breaks_fin`・
 `float_over_call_fin`・`float_under_call_fin`）を足した。
+
+段階105（2026-12-06、`docs/decisions/2026-12-06-enumerator-block-value.md`）は凍結した主張を変えていない。意味論は、覚えたメソッドが
+ブロックの値を使う Enumerator の `each`・`each_with_index`・`%with_index_each` を意味論の対象外にしていた枝を消した（これまで対象外だった
+形だけが変わる）。既存の補題 `enumr_each_with_index_endW`・`enumr_each_with_index_yields`・`enumr_each_with_index_errW`・
+`enumr_each_with_index_untilW`・`enumr_wi_each_untilW`・`each_with_index_enumr` から前提 `hcs`（覚えたメソッドがブロックの値を使わない）を
+外した（**強める変更**。もとの主張は系として従う）。メソッドの本体の等式 `builtinEnumTarget_enumrEachWithIndex`・`builtinEnumTarget_wiEach`・
+`builtinEnumTarget_enumrEachWithIndexNB` は、意味論の変更に合わせて右辺を変えた。

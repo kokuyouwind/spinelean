@@ -10,7 +10,7 @@ docs/decisions/2026-12-05-endless-with-index.md。段階102 の `enumr_each_with
 
 - `enumr_with_index_untilW`: **Enumerator の `with_index(o)` の一般の仕様（自分では終わらない形）**
 - `enumr_wi_each_untilW`: **`with_index(o)` の Enumerator の `each` の一般の仕様**（段階103 で意味論に足した `%with_index_each`。
-  覚えた Enumerator がブロックの値を使うメソッドなら意味論の対象外）
+  段階105 で、覚えた Enumerator がブロックの値を使うメソッドでもよくなった）
 - `enumr_aseq_inf_with_index`・`enumr_aseq_inf_wi_each`: 終わりのない ArithmeticSequence の当てはめ
 - `enumr_first_zero`: どの Enumerator でも `first(0)`・`take(0)` は `each` を呼ばずに新しい空の配列を返す
 -/
@@ -65,8 +65,7 @@ theorem enumr_with_index_untilW {ms : Methods} {k a N : Nat} {c : Ctx}
 
 theorem builtinEnumTarget_wiEach :
     builtinEnumTarget? "Enumerator#%with_index_each&" = some (enumMethod "Enumerator" "%with_index_each" [cmpA] []
-      (.caseWhen (.ivar enumrMeth) [enumrValueKinds.map CasePat.sym]
-       [outOfModelE "Enumerator#each on a with_index of a method that uses the block value", enumrWithIndexE (.var cmpA)]), true) := by
+      (enumrWithIndexE (.var cmpA)), true) := by
   with_unfolding_all rfl
 
 /-- 値を2つ受けてそのまま `yield` するブロック `|%x, %y| yield %x, %y` の1回ぶん（外のブロックが値を返す場合）。 -/
@@ -102,7 +101,7 @@ theorem fwdBlk2_brk {call : Callee} {c0 : Ctx} {Y : Blk} {E0 : Env} {F : List En
     Env.lookup_of_lookup hxv, yieldM, yieldO, hm1, hY2]
 
 /-- **`with_index(o)` の Enumerator の `each` の一般の仕様（自分では終わらない形）**: 番地 `a` の Enumerator が、番地 `b` の
-Enumerator の `with_index(o)` を覚えていて、`b` がブロックの値を使うメソッドを覚えていなければ、`each { |v, i| ... }` は `b` の
+Enumerator の `with_index(o)` を覚えていて、（段階105 から、`b` が覚えたメソッドは何でもよい）`each { |v, i| ... }` は `b` の
 `with_index(o) { |v, i| ... }` と同じく、`b` の `%each_pack` の `i` 番目の値と添字 `o + i` をブロックに渡し、ブロックが `break` で
 抜けたところで止まる。 -/
 theorem enumr_wi_each_untilW {ms : Methods} {k a b N : Nat} {fs fsb : List (String × Value)} {sm : String} {c : Ctx}
@@ -111,7 +110,6 @@ theorem enumr_wi_each_untilW {ms : Methods} {k a b N : Nat} {fs fsb : List (Stri
     (hf : fieldsGet h a = some fs) (hrecv : Env.lookup fs enumrRecv = .ref "Enumerator" b)
     (hmeth : Env.lookup fs enumrMeth = .sym "with_index") (harg : Env.lookup fs enumrArg = .int o)
     (hfb : fieldsGet h b = some fsb) (hmb : Env.lookup fsb enumrMeth = .sym sm)
-    (hcs : patsMatch c.mode (.sym sm) (enumrValueKinds.map CasePat.sym) = .ok false)
     (hfit : ∀ j : Nat, j ≤ N → Fits c.mode (o + j))
     (hpack : PackUntilW (fun _ => False) (fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack")
       [.ref "Enumerator" b] { c with blk := some y } s) h N R)
@@ -159,12 +157,10 @@ theorem enumr_wi_each_untilW {ms : Methods} {k a b N : Nat} {fs fsb : List (Stri
   simp only [blockName] at w1 w2 w3 ⊢
   simp [invokeO, w1, w2, w3, procCallName, builtinEnumTarget_wiEach]
   simp [invokeBuiltinO, invokeBlockO, enumMethod, Methods.find?]
-  have hpr2 : (Expr.caseWhen (.ivar enumrMeth) [enumrValueKinds.map CasePat.sym]
-        [outOfModelE "Enumerator#each on a with_index of a method that uses the block value", enumrWithIndexE (.var cmpA)]).hasProcRet = false := by
+  have hpr2 : (enumrWithIndexE (.var cmpA)).hasProcRet = false := by
     decide
   simp only [hpr2, withHomeO_false]
   simp [denote, selfKey, blockMarker, List.lookup, rubym, ivar, ivarO, curRef, ctorKey, cmpA, hfb', hmb]
-  simp only [hcs]
   simp [pickM, denoteList, enumrWithIndexE, denote, rubym, liftE, Env.set, enumI, blockGivenM, blockMarker, List.lookup,
     selfVal, evalSelf, denoteArgs_nil, bindO, catchRetO, selfKey, isAM]
   rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
@@ -266,7 +262,7 @@ theorem enumr_aseq_inf_wi_each {ms : Methods} {k a b w N : Nat} {fs fsb : List (
         (∃ t, x'.heap = x.heap ++ t) ∧ Q d v x')) :
     ∃ d v x', table ms (k + 6) (blockName "Enumerator#each") [.ref "Enumerator" a] { c with blk := some Y } st =
         (.error (.brkOut d v), x') ∧ d < st.frames.length ∧ (∃ t, x'.heap = st.heap ++ t) ∧ Q d v x' :=
-  enumr_wi_each_untilW hms2 hms3 hf hrecv hmeth harg hfb hmethb (by cases c.mode <;> rfl) hfit
+  enumr_wi_each_untilW hms2 hms3 hf hrecv hmeth harg hfb hmethb hfit
     (enumr_aseq_inf_untilW (k := k) (hms "Enumerator#%each_pack&" (by decide)) hms1 (fun h => h) (fun h => h) hfb hrecvb
       hmethb hw hs hfa hfs hfix hfuel)
     Y st J Q ⟨[], by simp⟩ hJe hJh hJ0
@@ -276,17 +272,16 @@ theorem enumr_aseq_inf_wi_each {ms : Methods} {k a b w N : Nat} {fs fsb : List (
 
 theorem builtinEnumTarget_enumrEachWithIndexNB :
     builtinEnumTarget? "Enumerator#each_with_index" = some (enumMethod "Enumerator" "each_with_index" [] []
-      (.caseWhen (.ivar enumrMeth) [enumrValueKinds.map CasePat.sym]
-        [outOfModelE "Enumerator#each_with_index on a method that uses the block value", enumrWithIndexE (.int 0)]), false) := by
+      (enumrWithIndexE (.int 0)), false) := by
   with_unfolding_all rfl
 
-/-- **`e.each_with_index`（ブロックなし。`e` は番地 `b` の Enumerator で、覚えたメソッド `sm` はブロックの値を使わない）は、
+/-- **`e.each_with_index`（ブロックなし。`e` は番地 `b` の Enumerator で、覚えたメソッドは `sm`）は、
 ヒープの末尾に、`e` の `with_index` を添字 0 で覚えた Enumerator を作る**（`enumerator_with_index` の `RETURN_SIZED_ENUMERATOR`。
 `with_index_enumr` の `with_index(0)` と同じ形）。 -/
 theorem each_with_index_enumr {ms : Methods} {k b : Nat} {fs : List (String × Value)} {sm : String} {c : Ctx} {st : St}
     (hms : EnumrFree ms) (hr : NoDef ms "Enumerator#each_with_index")
     (hf : fieldsGet st.heap b = some fs) (hmeth : Env.lookup fs enumrMeth = .sym sm)
-    (hcs : patsMatch c.mode (.sym sm) (enumrValueKinds.map CasePat.sym) = .ok false) :
+    :
     ∃ fs', dispatch (table ms (k + 2)) (.ref "Enumerator" b) "each_with_index" [] c st =
       (.ok (.ref "Enumerator" st.heap.length), { st with heap := st.heap ++ [.fields fs'] }) ∧
       EnumSt (st.heap ++ [.fields fs']) st.heap.length (.ref "Enumerator" b) (.sym "with_index") (.int 0) 0 none := by
@@ -296,12 +291,10 @@ theorem each_with_index_enumr {ms : Methods} {k b : Nat} {fs : List (String × V
   rw [table_succ]
   simp [invokeO, methodKey, h1, h2, h3, procCallName, builtinEnumTarget_enumrEachWithIndexNB, invokeBuiltinO, invokeDefO,
     enumMethod]
-  have hpr : (Expr.caseWhen (.ivar enumrMeth) [enumrValueKinds.map CasePat.sym]
-        [outOfModelE "Enumerator#each_with_index on a method that uses the block value", enumrWithIndexE (.int 0)]).hasProcRet = false := by
+  have hpr : (enumrWithIndexE (.int 0)).hasProcRet = false := by
     decide
   simp only [hpr, withHomeO_false]
   simp [denote, selfKey, List.lookup, rubym, ivar, ivarO, curRef, ctorKey, hf, hmeth]
-  simp only [hcs]
   simp [pickM, denoteList, enumrWithIndexE, denote, rubym, blockGivenM, blockMarker, isAM]
   simp [enumI, Env.set, List.lookup, List.filter, denoteArgs_nil, denoteArgs_cons, newObj, ctorName, methodKey]
   simp [denote, rubym, selfVal, evalSelf, liftE, List.lookup, selfKey, var, Env.lookup, symLit]

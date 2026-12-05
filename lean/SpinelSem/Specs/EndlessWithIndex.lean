@@ -291,7 +291,6 @@ theorem kth_value_call (k : Nat) (a s : Int) (K : Nat) (c : Ctx) (st : St) (hs :
     let E0 : Env := [("a", Value.int a), ("s", Value.int s), ("k", Value.int K)]
     obtain ⟨fsa, hd2, fsa', hfa', hra, hma, hga, -⟩ := each_with_index_enumr (k := k + 4) (b := st.heap.length + 1)
       (c := c) (st := St.mk E0 st.out H st.frames) ewMs_free (ewMs_nodef _ (by simp)) hfb hmethb
-      (by cases c.mode <;> rfl)
     erw [hd2]
     simp only [bindO_ok]
     let H' := H ++ [HeapObj.fields fsa]
