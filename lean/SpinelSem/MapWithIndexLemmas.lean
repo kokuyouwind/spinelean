@@ -64,27 +64,79 @@ theorem packMaps_of_W {run : Blk → St → Outcome Value} {h : Heap} {n : Nat} 
   rw [← hvs]
   exact ⟨s', hrun, he, heapUpd_false_iff.1 hu, hJ⟩
 
-/-- 配列 `ys`（番地 `b`）の繰り返しで、各回のブロックの値を、それまでの値の列 `vs` を引数にとる不変条件 `I` で追う形。 -/
+/-- **値を順にブロックに渡し、ブロックの値を集めた新しい配列を返す呼び出し（次の値を読み直す形）**（段階107）: `PackMapsW` は
+値の数 `n` を前もって決めていたが、`map` は毎回いまの配列の長さを読み直すので、ブロックが受け手の配列を書き換えると値の数が
+変わる。そこで、`i` 番目の値をそのときのヒープから読む関数 `nx i hp`（`none` なら終わり）で述べる。不変条件 `J vs` のもとで、
+いまのヒープで終わる（`nx vs.length = none`）か、`vs.length < N` で、読んだ値 `v` を受けたブロック `y` が値 `w` を返して番地 `W`
+だけを書き換え（とヒープの末尾に足して）`J vs` を `J (vs ++ [w])` に進めるなら、`run y st` は値の列 `vs`（長さ `N` 以下）の新しい
+配列をヒープの末尾に置いてその番地を返し、そのときのヒープで `nx vs.length = none` と `J vs` が成り立つ。 -/
+def PackMapsD (W : Nat → Prop) (run : Blk → St → Outcome Value) (h : Heap) (N : Nat) (nx : Nat → Heap → Option Value) :
+    Prop :=
+  ∀ (y : Blk) (st : St) (J : List Value → St → Prop), HeapUpd W h st.heap →
+    (∀ vs s (e : Env), J vs s → J vs { s with env := e }) →
+    (∀ vs s (t : Heap), J vs s → J vs { s with heap := s.heap ++ t }) → J [] st →
+    (∀ vs s, J vs s → HeapUpd W h s.heap → nx vs.length s.heap = none ∨
+      (vs.length < N ∧ ∀ v, nx vs.length s.heap = some v →
+        ∃ w s', y [v] s = (.ok w, s') ∧ s'.env = s.env ∧ HeapUpd W s.heap s'.heap ∧ J (vs ++ [w]) s')) →
+    ∃ vs s', run y st = (.ok (.ref "Array" s'.heap.length), { s' with heap := s'.heap ++ [.arr vs] }) ∧
+      vs.length ≤ N ∧ nx vs.length s'.heap = none ∧ s'.env = st.env ∧ HeapUpd W h s'.heap ∧ J vs s'
+
+/-- 番地 `b` の配列のいまの `i` 番目（`arrNext` をヒープだけで書いたもの。配列でなければ `none`）。 -/
+def arrAt (b i : Nat) (hp : Heap) : Option Value := (arrGet hp b).bind (·[i]?)
+
+theorem arrNext_eq_arrAt (b i : Nat) (st : St) : arrNext b i st = arrAt b i st.heap := by
+  unfold arrNext arrAt; cases arrGet st.heap b <;> rfl
+
+theorem arrAt_of_arrGet {hp : Heap} {b i : Nat} {ys : List Value} (h : arrGet hp b = some ys) : arrAt b i hp = ys[i]? := by
+  simp [arrAt, h]
+
+/-- **次の値を毎回読み直す繰り返しの値の列**（段階107）: 不変条件 `I vs`（`vs` はそれまでのブロックの値の列）のもとで、次の値が
+なければ終わり、あれば `vs.length < N` で、ブロックがその値を受けて値 `w` を返し `I (vs ++ [w])` に進める。繰り返しは長さ `N` 以下の
+値の列を返し、次の値がないところで終わる。ブロックは次に読む値（`arrNext` なら元の配列）を書き換えてよい。 -/
+theorem blockLoop_valsD {blk : List Value → St → Outcome Value} {next : Nat → St → Option Value} {N : Nat}
+    (I : List Value → St → Prop)
+    (hstep : ∀ vs s, I vs s → next vs.length s = none ∨
+      (vs.length < N ∧ ∀ v, next vs.length s = some v → ∃ w s', blk [v] s = (.ok w, s') ∧ I (vs ++ [w]) s')) :
+    ∀ n vs s, N - vs.length < n → vs.length ≤ N → I vs s →
+      ∃ ws s', blockLoop blk next vs.length n s = (.ok ws, s') ∧ (vs ++ ws).length ≤ N ∧
+        next (vs ++ ws).length s' = none ∧ I (vs ++ ws) s' := by
+  intro n
+  induction n with
+  | zero => intro vs s h; omega
+  | succ n ih =>
+    intro vs s hn hl hI
+    cases hx : next vs.length s with
+    | none => exact ⟨[], s, by simp [blockLoop, hx], by simpa using hl, by simpa using hx, by simpa using hI⟩
+    | some v =>
+      rcases hstep vs s hI with hd | ⟨hlt, hy⟩
+      · rw [hx] at hd; cases hd
+      · obtain ⟨w, s1, h1, hI1⟩ := hy v hx
+        obtain ⟨ws, s2, h2, hl2, hd2, hI2⟩ := ih (vs ++ [w]) s1 (by simp; omega) (by simp; omega) hI1
+        refine ⟨w :: ws, s2, ?_, by simpa using hl2, by simpa using hd2, by simpa using hI2⟩
+        have h2' : blockLoop blk next (vs.length + 1) n s1 = (.ok ws, s2) := by simpa using h2
+        simp [blockLoop, hx, h1, h2']
+
+/-- 配列 `ys`（番地 `b`）の繰り返しで、各回のブロックの値を、それまでの値の列 `vs` を引数にとる不変条件 `I` で追う形。
+段階107 から `blockLoop_valsD` の系（配列が書き換わらない場合。主張は段階106 のまま）。 -/
 theorem blockLoop_arr_valsL {blk : List Value → St → Outcome Value} {b : Nat} {ys : List Value}
     (I : List Value → St → Prop) (hh : ∀ vs s, I vs s → arrGet s.heap b = some ys)
     (hstep : ∀ vs s (hi : vs.length < ys.length), I vs s → ∃ w s', blk [ys[vs.length]] s = (.ok w, s') ∧ I (vs ++ [w]) s') :
     ∀ n vs s, ys.length - vs.length < n → vs.length ≤ ys.length → I vs s →
       ∃ ws s', blockLoop blk (arrNext b) vs.length n s = (.ok ws, s') ∧ (vs ++ ws).length = ys.length ∧ I (vs ++ ws) s' := by
-  intro n
-  induction n with
-  | zero => intro vs s h; omega
-  | succ n ih =>
-    intro vs s hn hi hI
-    have hb := hh vs s hI
+  intro n vs s hn hl hI
+  obtain ⟨ws, s', h1, hl', hd, hI'⟩ := blockLoop_valsD (next := arrNext b) (N := ys.length) I (by
+    intro vs s hI
+    rw [arrNext_eq_arrAt, arrAt_of_arrGet (hh vs s hI)]
     by_cases hlt : vs.length < ys.length
-    · obtain ⟨w, s1, h1, hI1⟩ := hstep vs s hlt hI
-      obtain ⟨ws, s2, h2, hl2, hI2⟩ := ih (vs ++ [w]) s1 (by simp; omega) (by simp; omega) hI1
-      refine ⟨w :: ws, s2, ?_, by simpa using hl2, by simpa using hI2⟩
-      have h2' : blockLoop blk (arrNext b) (vs.length + 1) n s1 = (.ok ws, s2) := by simpa using h2
-      simp [blockLoop, arrNext, hb, List.getElem?_eq_getElem hlt, h1, h2']
-    · refine ⟨[], s, ?_, by simp; omega, by simpa using hI⟩
-      simp [blockLoop, arrNext, hb, show ¬ vs.length < ys.length from hlt]
-
+    · refine .inr ⟨hlt, fun v hv => ?_⟩
+      rw [List.getElem?_eq_getElem hlt] at hv
+      obtain rfl := Option.some.inj hv
+      exact hstep vs s hlt hI
+    · exact .inl (List.getElem?_eq_none (by omega))) n vs s hn hl hI
+  refine ⟨ws, s', h1, ?_, hI'⟩
+  rw [arrNext_eq_arrAt, arrAt_of_arrGet (hh _ _ hI')] at hd
+  have := List.getElem?_eq_none_iff.1 hd
+  omega
 
 /-- 配列 `ys`（番地 `b`）の繰り返しで、`i` 回目のブロックの値が `G i` に決まっているなら、集めた値の列は `G i, G (i + 1), ...`。 -/
 theorem blockLoop_arr_vals {blk : List Value → St → Outcome Value} {b : Nat} {ys : List Value} {G : Nat → Value}
@@ -112,14 +164,15 @@ theorem blockLoop_arr_vals {blk : List Value → St → Outcome Value} {b : Nat}
   rw [show ys.length = i + (ys.length - i) by omega, ← List.range'_append]
   simp [List.drop_left']
 
-/-- **配列の `map` の Enumerator の `%each_pack`（ブロックの値が状態で決まる形）**: `arr_map_packMaps` の一般化。Enumerator の番地
-`a` と配列の番地 `b` をブロックが書き換えなければ、`%each_pack` は `PackMapsW W` を満たす。 -/
-theorem arr_map_packMapsW {ms : Methods} {k a b : Nat} {fs : List (String × Value)} {ys : List Value} {c : Ctx} {h : Heap}
-    {W : Nat → Prop} (hms : EnumrFree ms) (hWa : ¬ W a) (hWb : ¬ W b)
+/-- **配列の `map` の Enumerator の `%each_pack`（元の配列が書き換わりうる形）**（段階107）: Enumerator の番地 `a` をブロックが
+書き換えなければ、`%each_pack` は `PackMapsD W` を満たす。次の値は、いまの配列 `b` の `i` 番目（`arrAt b`）。ブロックは配列 `b` を
+書き換えてよい（`W b` でもよい）。値の数の上限 `N` が繰り返しの上限より小さいこと。 -/
+theorem arr_map_packMapsD {ms : Methods} {k a b N : Nat} {fs : List (String × Value)} {c : Ctx} {h : Heap}
+    {W : Nat → Prop} (hms : EnumrFree ms) (hWa : ¬ W a)
     (hf : fieldsGet h a = some fs) (hrecv : Env.lookup fs enumrRecv = .ref "Array" b)
-    (hmeth : Env.lookup fs enumrMeth = .sym "map") (ha : arrGet h b = some ys) (hfuel : ys.length < c.fuel) :
-    PackMapsW W (fun y s => table ms (k + 2) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a] { c with blk := some y } s)
-      h ys.length (seqR ys) := by
+    (hmeth : Env.lookup fs enumrMeth = .sym "map") (hfuel : N < c.fuel) :
+    PackMapsD W (fun y s => table ms (k + 2) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a] { c with blk := some y } s)
+      h N (arrAt b) := by
   intro y st J hh hJ hJh h0 hy
   have hf' : fieldsGet st.heap a = some fs := hh.fieldsGet hWa hf
   obtain ⟨h1, h2, h3⟩ := hms "Enumerator#%each_pack&" (by decide)
@@ -143,26 +196,60 @@ theorem arr_map_packMapsW {ms : Methods} {k a b : Nat} {fs : List (String × Val
   let blk : List Value → St → Outcome Value := fun ws s =>
     (blockM [enumX] [enumX, enumY] (do let l ← denoteArgs (table ms (k + 1)) [Expr.var enumX]; yieldM l)).run ws c' s
   let I : List Value → St → Prop := fun vs s => J vs s ∧ HeapUpd W h s.heap ∧ s.env = P0
-  have hstep : ∀ vs s (hi : vs.length < ys.length), I vs s → ∃ w s', blk [ys[vs.length]] s = (.ok w, s') ∧ I (vs ++ [w]) s' := by
-    intro vs s hi ⟨hJs, hhs, hes⟩
-    have hJ1 := hJ vs s (P0.set enumX ys[vs.length]) hJs
-    have hmk : List.lookup blockMarker (P0.set enumX ys[vs.length]) = some (.bool true) := by
-      simp [P0, Env.set, List.lookup, blockMarker, enumX]
-    obtain ⟨w, s', h1, he1, hu1, hJ2⟩ := hy vs _ ys[vs.length] hi hJ1 hhs ⟨hi, rfl⟩
-    refine ⟨w, { s' with env := P0 }, ?_, hJ _ _ _ hJ2, hhs.trans hu1, rfl⟩
-    simp [blk, Block.run, blockM, blockO, bindParams, hes, denoteArgs_cons, denoteArgs_nil, denote, rubym, var,
-      yieldM, yieldO, hmk, c', h1, Env.lookup_set_self]
-    rw [he1]; simp [P0, restoreVars, Env.set, List.lookup, enumX, enumY]
-  obtain ⟨ws, s', hl, hlen, hJ', hh', -⟩ := blockLoop_arr_valsL (blk := blk) I
-    (fun vs s hs => hs.2.1.arrGet hWb ha) hstep c.fuel [] 
+  have hstep : ∀ vs s, I vs s → arrNext b vs.length s = none ∨
+      (vs.length < N ∧ ∀ v, arrNext b vs.length s = some v → ∃ w s', blk [v] s = (.ok w, s') ∧ I (vs ++ [w]) s') := by
+    intro vs s ⟨hJs, hhs, hes⟩
+    rw [arrNext_eq_arrAt]
+    cases hx : arrAt b vs.length s.heap with
+    | none => exact .inl rfl
+    | some v =>
+      have hJ1 := hJ vs s (P0.set enumX v) hJs
+      rcases hy vs _ hJ1 hhs with hd | ⟨hlt, hy'⟩
+      · simp only at hd; rw [hx] at hd; cases hd
+      · refine .inr ⟨hlt, fun v' hv' => ?_⟩
+        obtain rfl := Option.some.inj hv'
+        have hmk : List.lookup blockMarker (P0.set enumX v) = some (.bool true) := by
+          simp [P0, Env.set, List.lookup, blockMarker, enumX]
+        obtain ⟨w, s', h1, he1, hu1, hJ2⟩ := hy' v hx
+        refine ⟨w, { s' with env := P0 }, ?_, hJ _ _ _ hJ2, hhs.trans hu1, rfl⟩
+        simp [blk, Block.run, blockM, blockO, bindParams, hes, denoteArgs_cons, denoteArgs_nil, denote, rubym, var,
+          yieldM, yieldO, hmk, c', h1, Env.lookup_set_self]
+        rw [he1]; simp [P0, restoreVars, Env.set, List.lookup, enumX, enumY]
+  obtain ⟨ws, s', hl, hlen, hd, hJ', hh', -⟩ := blockLoop_valsD (blk := blk) (next := arrNext b) (N := N) I hstep c.fuel []
     { env := P0, out := st.out, heap := st.heap, frames := st.frames } (by simpa using hfuel) (by simp)
     (show I [] _ from ⟨hJ [] st P0 h0, hh, rfl⟩)
-  refine ⟨ws, { s' with env := st.env }, ?_, by simpa using hlen, rfl, hh', by simpa using hJ _ _ _ hJ'⟩
+  simp only [List.nil_append] at hlen hd hJ' hh'
+  rw [arrNext_eq_arrAt] at hd
+  refine ⟨ws, { s' with env := st.env }, ?_, hlen, hd, rfl, hh', by simpa using hJ _ _ _ hJ'⟩
   show (match catchRetO (blockSendO c'.mode blk c'.fuel _ _ _ _) with
     | (Except.ok v, st2) => _ | (Except.error e, st2) => _) = _
   simp only [blockSendO, catchBrkO, allocO]
   erw [hl]
   rfl
+
+/-- **配列の `map` の Enumerator の `%each_pack`（ブロックの値が状態で決まる形）**: `arr_map_packMaps` の一般化。Enumerator の番地
+`a` と配列の番地 `b` をブロックが書き換えなければ、`%each_pack` は `PackMapsW W` を満たす。段階107 から `arr_map_packMapsD` の系
+（配列が書き換わらないので、値の数が `ys.length` に決まる。主張は段階106 のまま）。 -/
+theorem arr_map_packMapsW {ms : Methods} {k a b : Nat} {fs : List (String × Value)} {ys : List Value} {c : Ctx} {h : Heap}
+    {W : Nat → Prop} (hms : EnumrFree ms) (hWa : ¬ W a) (hWb : ¬ W b)
+    (hf : fieldsGet h a = some fs) (hrecv : Env.lookup fs enumrRecv = .ref "Array" b)
+    (hmeth : Env.lookup fs enumrMeth = .sym "map") (ha : arrGet h b = some ys) (hfuel : ys.length < c.fuel) :
+    PackMapsW W (fun y s => table ms (k + 2) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a] { c with blk := some y } s)
+      h ys.length (seqR ys) := by
+  intro y st J hh hJ hJh h0 hy
+  obtain ⟨vs, s', hrun, hlen, hd, he, hu, hJn⟩ := arr_map_packMapsD (k := k) (N := ys.length) hms hWa hf hrecv hmeth hfuel
+    y st J hh hJ hJh h0 (by
+      intro vs s hJs hus
+      rw [arrAt_of_arrGet (hus.arrGet hWb ha)]
+      by_cases hlt : vs.length < ys.length
+      · refine .inr ⟨hlt, fun v hv => ?_⟩
+        rw [List.getElem?_eq_getElem hlt] at hv
+        obtain rfl := Option.some.inj hv
+        exact hy vs s _ hlt hJs hus ⟨hlt, rfl⟩
+      · exact .inl (List.getElem?_eq_none (by omega)))
+  rw [arrAt_of_arrGet (hu.arrGet hWb ha)] at hd
+  have := List.getElem?_eq_none_iff.1 hd
+  exact ⟨vs, s', hrun, by omega, he, hu, hJn⟩
 
 /-- **配列の `map` の Enumerator の `%each_pack`**: 番地 `a` の Enumerator が配列 `ys`（番地 `b`）の `map` を覚えていれば、
 `%each_pack` は配列の要素を順にブロックに渡し、ブロックの値を集めた新しい配列を返す（`[1, 2].map.each { ... }` の `map`）。 -/

@@ -100,3 +100,4 @@ import SpinelSem.EndlessWithIndexLemmas
 import SpinelSem.FloatEndlessStepLemmas
 import SpinelSem.FloatFiniteLemmas
 import SpinelSem.MapWithIndexLemmas
+import SpinelSem.MapMutLemmas
