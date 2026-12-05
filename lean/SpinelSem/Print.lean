@@ -29,6 +29,11 @@ def CasePat.toRuby : CasePat → String
   | .str s => s!"\"{rubyStrBody s}\""
   | .range lo hi x => s!"{intToRuby lo}{if x then "..." else ".."}{intToRuby hi}"
   | .sym s => s!":{s}"
+  | .frange lo hi x => s!"{litToRuby lo}{if x then "..." else ".."}{litToRuby hi}"
+where
+  litToRuby : RangeLit → String
+    | .int n => intToRuby n
+    | .float neg m e => s!"{if neg then "-" else ""}{m}.0e{e}"
 
 /-- 多重代入の左辺（段階38）。 -/
 def MTarget.toRuby : MTarget → String

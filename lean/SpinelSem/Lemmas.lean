@@ -34,6 +34,7 @@ theorem Value.truthy_eq_false_iff (v : Value) :
   | ref c a => simp [Value.truthy]
   | float f => simp [Value.truthy]
   | range a b x => simp [Value.truthy]
+  | frange a b x => simp [Value.truthy]
   | sym s => simp [Value.truthy]
   | exc c m => simp [Value.truthy]
 

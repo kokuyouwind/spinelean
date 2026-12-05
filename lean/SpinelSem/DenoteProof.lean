@@ -1167,6 +1167,13 @@ theorem dispatchO_congr {mode : IntMode} {inv inv' : String → List Value → S
       exact hi _ _ _ h
     · simp only [hf, Bool.false_eq_true, ite_false] at h ⊢
       exact primSendO_congr hi h
+  | frange x y z =>
+    simp only at h ⊢
+    by_cases hf : frangeFallback f = true
+    · simp only [hf, ite_true] at h ⊢
+      exact hi _ _ _ h
+    · simp only [hf, Bool.false_eq_true, ite_false] at h ⊢
+      exact primSendO_congr hi h
   | _ => exact primSendO_congr hi h
 
 theorem dispatchO_eventually {mode : IntMode} {inv : String → List Value → St → Outcome Value}
@@ -1235,6 +1242,13 @@ theorem dispatchO_eventually {mode : IntMode} {inv : String → List Value → S
   | range x y z =>
     simp only at h ⊢
     by_cases hf : enumFallback "Range" f false = true
+    · simp only [hf, ite_true] at h ⊢
+      exact hi _ _ _ h
+    · simp only [hf, Bool.false_eq_true, ite_false] at h ⊢
+      exact primSendO_eventually hi h
+  | frange x y z =>
+    simp only at h ⊢
+    by_cases hf : frangeFallback f = true
     · simp only [hf, ite_true] at h ⊢
       exact hi _ _ _ h
     · simp only [hf, Bool.false_eq_true, ite_false] at h ⊢
@@ -1810,7 +1824,7 @@ theorem stepMoreO_congr {blk blk' : List Value → St → Outcome Value} {n n' :
     (h : Conv (stepMoreO blk n v f vs st)) : stepMoreO blk' n' v f vs st = stepMoreO blk n v f vs st := by
   revert h
   unfold stepMoreO
-  split <;> first | exact fun h => numStepO_congr hb hn h | exact fun h => numStepKwO_congr hb hn h | exact fun _ => rfl
+  split <;> first | exact fun h => numStepO_congr hb hn h | exact fun h => numStepKwO_congr hb hn h | exact fun h => fstepO_congr hb hn h | exact fun _ => rfl
 
 theorem stepMoreO_eventually {blk : List Value → St → Outcome Value} {BLK : Nat → List Value → St → Outcome Value}
     {n : Nat} {v : Value} {f : String} {vs : List Value} {st : St}
@@ -1819,7 +1833,7 @@ theorem stepMoreO_eventually {blk : List Value → St → Outcome Value} {BLK : 
     Eventually (fun F => stepMoreO (BLK F) F v f vs st = stepMoreO blk n v f vs st) := by
   revert h
   unfold stepMoreO
-  split <;> first | exact fun h => numStepO_eventually hb h | exact fun h => numStepKwO_eventually hb h | exact fun _ => Eventually.of fun _ => rfl
+  split <;> first | exact fun h => numStepO_eventually hb h | exact fun h => numStepKwO_eventually hb h | exact fun h => fstepO_eventually hb h | exact fun _ => Eventually.of fun _ => rfl
 
 theorem blockSendO_congr {mode : IntMode} {blk blk' : List Value → St → Outcome Value} {n n' : Nat} {v : Value} {f : String}
     {vs : List Value} {st : St} (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) (hn : n ≤ n')
@@ -2004,6 +2018,13 @@ theorem blockDispatchO_congr {mode : IntMode} {inv inv' : String → List Value 
       exact callBlockO_congr (hi _ _ _) h
     · simp only [he, Bool.false_eq_true, ite_false] at h ⊢
       exact blockSendO_congr hb hn h
+  | frange x y z =>
+    simp only [blockDispatchO] at h ⊢
+    by_cases hm : enumFallback "Range" f true = true
+    · simp only [hm, ite_true] at h ⊢
+      exact callBlockO_congr (hi _ _ _) h
+    · simp only [hm, Bool.false_eq_true, ite_false] at h ⊢
+      exact blockSendO_congr hb hn h
   | int _ | bool _ | nil | str _ | float _ | sym _ | exc _ _ => exact blockSendO_congr hb hn h
 
 theorem blockDispatchO_eventually {mode : IntMode} {inv : String → List Value → St → Outcome Value}
@@ -2040,6 +2061,13 @@ theorem blockDispatchO_eventually {mode : IntMode} {inv : String → List Value 
     · simp only [he, ite_true] at h ⊢
       exact callBlockO_eventually (hi _ _ _) h
     · simp only [he, Bool.false_eq_true, ite_false] at h ⊢
+      exact blockSendO_eventually hb h
+  | frange x y z =>
+    simp only [blockDispatchO] at h ⊢
+    by_cases hm : enumFallback "Range" f true = true
+    · simp only [hm, ite_true] at h ⊢
+      exact callBlockO_eventually (hi _ _ _) h
+    · simp only [hm, Bool.false_eq_true, ite_false] at h ⊢
       exact blockSendO_eventually hb h
   | int _ | bool _ | nil | str _ | float _ | sym _ | exc _ _ => exact blockSendO_eventually hb h
 

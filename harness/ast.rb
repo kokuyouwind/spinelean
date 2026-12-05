@@ -1435,10 +1435,17 @@ module SpinelAst
     when Prism::StringNode then { t: "str", v: string_value(node) }
     when Prism::RangeNode
       # 段階11: Integer のリテラルを両端にした範囲（`1..5`・`-5...0`）。`pat === v` は Range#===（cover?）
-      unless node.left.is_a?(Prism::IntegerNode) && node.right.is_a?(Prism::IntegerNode)
-        raise Unsupported, "when range pattern whose ends are not Integer literals (#{loc(node)})"
+      # 段階97: 端の一方か両方が Float のリテラルの範囲（`0.0...0.5`・`1..2.5`）は Float の Range
+      ends = [node.left, node.right]
+      unless ends.all? { |e| e.is_a?(Prism::IntegerNode) || e.is_a?(Prism::FloatNode) }
+        raise Unsupported, "when range pattern whose ends are not Integer or Float literals (#{loc(node)})"
       end
-      { t: "range", lo: node.left.value.to_s, hi: node.right.value.to_s, excl: node.exclude_end? }
+      if ends.all? { |e| e.is_a?(Prism::IntegerNode) }
+        { t: "range", lo: node.left.value.to_s, hi: node.right.value.to_s, excl: node.exclude_end? }
+      else
+        lit = ->(e) { e.is_a?(Prism::IntegerNode) ? { t: "int", v: e.value.to_s } : float_lit(e) }
+        { t: "frange", lo: lit.(node.left), hi: lit.(node.right), excl: node.exclude_end? }
+      end
     else raise Unsupported, "when pattern #{node.class} (#{loc(node)})"
     end
   end

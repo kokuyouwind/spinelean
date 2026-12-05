@@ -53,7 +53,26 @@ def decodePat (j : Json) : Except String CasePat := do
     | some a, some b => pure (.range a b (← (← field j "excl").getBool?))
     | _, _ => throw s!"bad range pattern: {lo}..{hi}"
   | "sym" => pure (.sym (← str j "v"))
+  | "frange" => pure (.frange (← decodeLit (← field j "lo")) (← decodeLit (← field j "hi")) (← (← field j "excl").getBool?))
   | t => throw s!"unknown case pattern tag: {t}"
+where
+  /-- 段階97: Float の範囲の端（`{t: "int"}`・`{t: "float"}`・`{t: "neg", arg: {t: "float"}}`） -/
+  decodeLit (j : Json) : Except String RangeLit := do
+    match ← str j "t" with
+    | "int" =>
+      match (← str j "v").toInt? with
+      | some n => pure (.int n)
+      | none => throw "bad integer in a range pattern"
+    | "float" =>
+      match (← str j "m").toNat?, (← str j "e").toInt? with
+      | some m, some e => pure (.float false m e)
+      | _, _ => throw "bad float in a range pattern"
+    | "neg" =>
+      let a ← field j "arg"
+      match (← str a "m").toNat?, (← str a "e").toInt? with
+      | some m, some e => pure (.float true m e)
+      | _, _ => throw "bad negative literal in a range pattern"
+    | t => throw s!"unknown range pattern end: {t}"
 
 /-- 多重代入の左辺（段階38）。 -/
 def decodeTarget (j : Json) : Except String MTarget := do
@@ -83,6 +102,13 @@ def encodePat : CasePat → Json
   | .str s => Json.mkObj [("t", "str"), ("v", s)]
   | .range a b x => Json.mkObj [("t", "range"), ("lo", toString a), ("hi", toString b), ("excl", Json.bool x)]
   | .sym s => Json.mkObj [("t", "sym"), ("v", s)]
+  | .frange lo hi x => Json.mkObj [("t", "frange"), ("lo", litJ lo), ("hi", litJ hi), ("excl", Json.bool x)]
+where
+  litJ : RangeLit → Json
+    | .int n => Json.mkObj [("t", "int"), ("v", toString n)]
+    | .float neg m e =>
+      let f := Json.mkObj [("t", "float"), ("m", toString m), ("e", toString e)]
+      if neg then Json.mkObj [("t", "neg"), ("arg", f)] else f
 
 partial def decodeExpr (j : Json) : Except String Expr := do
   match ← str j "t" with
@@ -355,6 +381,11 @@ def patToLean : CasePat → String
   | .str s => s!"(.str {leanStr s})"
   | .range a b x => s!"(.range {leanInt a} {leanInt b} {x})"
   | .sym s => s!"(.sym {leanStr s})"
+  | .frange lo hi x => s!"(.frange {litL lo} {litL hi} {x})"
+where
+  litL : RangeLit → String
+    | .int n => s!"(.int {leanInt n})"
+    | .float neg m e => s!"(.float {neg} {m} {leanInt e})"
 
 /-- 多重代入の左辺（段階38）。 -/
 def targetToLean : MTarget → String
@@ -868,8 +899,13 @@ partial def valueTermFull : Value → String
   | .ref c a => s!"(.ref {c.quote} {a})"
   | .float f => s!"(.float {floatTerm f})"
   | .range lo hi x => s!"(.range {leanInt lo} {leanInt hi} {x})"
+  | .frange lo hi x => s!"(.frange {endTerm lo} {endTerm hi} {x})"
   | .sym s => s!"(.sym {s.quote})"
   | .exc c m r => s!"(.exc {c.quote} {m.quote} {valueTermFull r})"
+where
+  endTerm : RangeEnd → String
+    | .int n => s!"(.int {leanInt n})"
+    | .float f => s!"(.float {floatTerm f})"
 
 /-- 例外の3つ目（StopIteration の `result`。段階56）の項。nil なら書かない（既定値）。 -/
 def excResultTerm : Value → String

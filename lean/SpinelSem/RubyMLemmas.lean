@@ -89,6 +89,8 @@ def Value.builtinSend (v : Value) (f : String) : Bool :=
   | .str _ => isBuiltinMethod "String" f
   -- 段階46: Range の Enumerable のメソッド（`enumFallback`）は組み込みでない
   | .range _ _ _ => f != "<=>" && !enumFallback "Range" f false
+  -- 段階97: Float の Range（`frangeFallback`）
+  | .frange _ _ _ => f != "<=>" && !frangeFallback f
   -- 段階43: `<=>` は組み込みの `spaceship`
   | _ => f != "<=>"
 
@@ -104,6 +106,10 @@ theorem dispatch_of_noObj (call : Callee) {v : Value} (h : v.isObj = false) (f :
   | obj _ _ => simp at h
   | ref _ _ => simp at h
   | range x y z =>
+    simp only [Value.builtinSend, Bool.and_eq_true, bne_iff_ne, ne_eq, Bool.not_eq_eq_eq_not, Bool.not_true] at hb
+    have hf : (f = "<=>") = False := by simp [hb.1]
+    simp only [dispatch, dispatchO, primSendO, hf, hb.2, Bool.false_eq_true, ite_false]
+  | frange x y z =>
     simp only [Value.builtinSend, Bool.and_eq_true, bne_iff_ne, ne_eq, Bool.not_eq_eq_eq_not, Bool.not_true] at hb
     have hf : (f = "<=>") = False := by simp [hb.1]
     simp only [dispatch, dispatchO, primSendO, hf, hb.2, Bool.false_eq_true, ite_false]
@@ -127,7 +133,7 @@ theorem dispatch_nil (call : Callee) (f : String) (vs : List Value) (hf : (f = "
 theorem dispatch_cmp (call : Callee) (v : Value) (w : Value) (hv : v.isObj = false) :
     dispatch call v "<=>" [w] c st = liftE st (spaceship c.mode v w) := by
   cases v <;> simp_all [dispatch, dispatchO, primSendO, Value.isObj, isBuiltinMethod, builtinMethodNames, spaceshipL, Value.className,
-    enumFallback, builtinEnumPlainNames]
+    enumFallback, frangeFallback, builtinEnumPlainNames]
 theorem dispatch_str (call : Callee) (s : String) (f : String) (vs : List Value)
     (h1 : (f = "split") = False := by simp) (h2 : (f = "chars") = False := by simp)
     (hb : isBuiltinMethod "String" f = true := by decide) :

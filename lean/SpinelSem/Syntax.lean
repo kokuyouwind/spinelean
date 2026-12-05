@@ -45,6 +45,13 @@ def BinOp.ofName? : String → Option BinOp
   | ">=" => some .ge | "==" => some .eq | "!=" => some .ne
   | _ => none
 
+/-- 段階97: `when` の Float の範囲の端のリテラル（docs/decisions/2026-12-05-float-range.md）: Integer か、Float（負か、仮数 `m`、
+指数 `e`。値は `±m × 10^e` を倍精度に丸めたもの。`Expr.float` と同じ読み方）。 -/
+inductive RangeLit where
+  | int : Int → RangeLit
+  | float : Bool → Nat → Int → RangeLit
+  deriving Repr, DecidableEq, Inhabited
+
 /-- `case/when` の `when` に書けるパターン（段階10）。リテラルだけで、`pat === v` は `pat == v` と同じ
 （Integer#=== と String#=== は == の別名）。 -/
 inductive CasePat where
@@ -54,6 +61,8 @@ inductive CasePat where
   | range : Int → Int → Bool → CasePat
   /-- Symbol のリテラル `:a`（段階38）。`Symbol#===` は `==` と同じ -/
   | sym : String → CasePat
+  /-- 端の一方か両方が Float のリテラルの範囲 `0.0...0.5`・`1..2.5`（段階97）。`pat === v` は Float の Range の `===`（`cover?`） -/
+  | frange : RangeLit → RangeLit → Bool → CasePat
   deriving Repr, DecidableEq, Inhabited
 
 /-- 多重代入 `a, @b = ...` の左辺の1つ（段階38。docs/decisions/2026-12-02-symbol-const-masgn.md）。

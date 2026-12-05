@@ -19,6 +19,17 @@ inductive IntMode where
   | spinel
   deriving Repr, DecidableEq, Inhabited
 
+/-- Float の Range の端（段階97。docs/decisions/2026-12-05-float-range.md）: Integer か Float。 -/
+inductive RangeEnd where
+  | int : Int → RangeEnd
+  | float : Float.Model → RangeEnd
+  deriving Repr, DecidableEq, Inhabited
+
+/-- 端の `to_s`。 -/
+def RangeEnd.toS : RangeEnd → String
+  | .int n => toString n
+  | .float f => floatToS f
+
 inductive Value where
   | int : Int → Value
   | bool : Bool → Value
@@ -38,6 +49,10 @@ inductive Value where
   /-- Integer を両端にした Range `lo..hi`（`excl = true` なら `lo...hi`）（段階11）。Range は不変で、同一性を見る操作も
   入れていないので、ヒープに置かずに値として扱う（docs/decisions/2026-12-01-range-until.md） -/
   | range : Int → Int → Bool → Value
+  /-- 端の少なくとも一方が Float の Range（段階97。`1.0..2.0`・`1..2.5`・`0.5...3`）。両端は `<=>` で比べられる
+  （NaN を含まない。作るときに ArgumentError にする）。Integer の Range と同じく不変なので値として扱う
+  （docs/decisions/2026-12-05-float-range.md） -/
+  | frange : RangeEnd → RangeEnd → Bool → Value
   /-- Symbol（段階38。docs/decisions/2026-12-02-symbol-const-masgn.md）。名前で決まる不変の値で、同じ名前の Symbol は
   同じオブジェクトなので、ヒープに置かずに値として扱う -/
   | sym : String → Value
@@ -57,6 +72,7 @@ def Value.beq : Value → Value → Bool
   | .ref c a, .ref d b => c == d && a == b
   | .float a, .float b => decide (a = b)
   | .range a b x, .range c d y => a == c && b == d && x == y
+  | .frange a b x, .frange c d y => decide (a = c) && decide (b = d) && x == y
   | .sym a, .sym b => a == b
   | .exc c m r, .exc d n q => c == d && m == n && Value.beq r q
   | _, _ => false
@@ -77,18 +93,20 @@ theorem Value.beq_iff : ∀ a b : Value, Value.beq a b = true ↔ a = b
   | .ref c a, .ref d b => by simp [Value.beq]
   | .float a, .float b => by simp [Value.beq]
   | .range a b x, .range c d y => by simp [Value.beq, and_assoc]
+  | .frange a b x, .frange c d y => by simp [Value.beq, and_assoc]
   | .sym a, .sym b => by simp [Value.beq]
   | .exc c m r, .exc d n q => by simp [Value.beq, Value.beq_iff r q, and_assoc]
-  | .int _, .bool _ | .int _, .nil | .int _, .str _ | .int _, .obj _ _ | .int _, .ref _ _ | .int _, .float _ | .int _, .range _ _ _ | .int _, .sym _ | .int _, .exc _ _ _
-  | .bool _, .int _ | .bool _, .nil | .bool _, .str _ | .bool _, .obj _ _ | .bool _, .ref _ _ | .bool _, .float _ | .bool _, .range _ _ _ | .bool _, .sym _ | .bool _, .exc _ _ _
-  | .nil, .int _ | .nil, .bool _ | .nil, .str _ | .nil, .obj _ _ | .nil, .ref _ _ | .nil, .float _ | .nil, .range _ _ _ | .nil, .sym _ | .nil, .exc _ _ _
-  | .str _, .int _ | .str _, .bool _ | .str _, .nil | .str _, .obj _ _ | .str _, .ref _ _ | .str _, .float _ | .str _, .range _ _ _ | .str _, .sym _ | .str _, .exc _ _ _
-  | .obj _ _, .int _ | .obj _ _, .bool _ | .obj _ _, .nil | .obj _ _, .str _ | .obj _ _, .ref _ _ | .obj _ _, .float _ | .obj _ _, .range _ _ _ | .obj _ _, .sym _ | .obj _ _, .exc _ _ _
-  | .ref _ _, .int _ | .ref _ _, .bool _ | .ref _ _, .nil | .ref _ _, .str _ | .ref _ _, .obj _ _ | .ref _ _, .float _ | .ref _ _, .range _ _ _ | .ref _ _, .sym _ | .ref _ _, .exc _ _ _
-  | .float _, .int _ | .float _, .bool _ | .float _, .nil | .float _, .str _ | .float _, .obj _ _ | .float _, .ref _ _ | .float _, .range _ _ _ | .float _, .sym _ | .float _, .exc _ _ _
-  | .range _ _ _, .int _ | .range _ _ _, .bool _ | .range _ _ _, .nil | .range _ _ _, .str _ | .range _ _ _, .obj _ _ | .range _ _ _, .ref _ _ | .range _ _ _, .float _ | .range _ _ _, .sym _ | .range _ _ _, .exc _ _ _
-  | .sym _, .int _ | .sym _, .bool _ | .sym _, .nil | .sym _, .str _ | .sym _, .obj _ _ | .sym _, .ref _ _ | .sym _, .float _ | .sym _, .range _ _ _ | .sym _, .exc _ _ _
-  | .exc _ _ _, .int _ | .exc _ _ _, .bool _ | .exc _ _ _, .nil | .exc _ _ _, .str _ | .exc _ _ _, .obj _ _ | .exc _ _ _, .ref _ _ | .exc _ _ _, .float _ | .exc _ _ _, .range _ _ _ | .exc _ _ _, .sym _ => by
+  | .int _, .bool _ | .int _, .nil | .int _, .str _ | .int _, .obj _ _ | .int _, .ref _ _ | .int _, .float _ | .int _, .range _ _ _ | .int _, .frange _ _ _ | .int _, .sym _ | .int _, .exc _ _ _
+  | .bool _, .int _ | .bool _, .nil | .bool _, .str _ | .bool _, .obj _ _ | .bool _, .ref _ _ | .bool _, .float _ | .bool _, .range _ _ _ | .bool _, .frange _ _ _ | .bool _, .sym _ | .bool _, .exc _ _ _
+  | .nil, .int _ | .nil, .bool _ | .nil, .str _ | .nil, .obj _ _ | .nil, .ref _ _ | .nil, .float _ | .nil, .range _ _ _ | .nil, .frange _ _ _ | .nil, .sym _ | .nil, .exc _ _ _
+  | .str _, .int _ | .str _, .bool _ | .str _, .nil | .str _, .obj _ _ | .str _, .ref _ _ | .str _, .float _ | .str _, .range _ _ _ | .str _, .frange _ _ _ | .str _, .sym _ | .str _, .exc _ _ _
+  | .obj _ _, .int _ | .obj _ _, .bool _ | .obj _ _, .nil | .obj _ _, .str _ | .obj _ _, .ref _ _ | .obj _ _, .float _ | .obj _ _, .range _ _ _ | .obj _ _, .frange _ _ _ | .obj _ _, .sym _ | .obj _ _, .exc _ _ _
+  | .ref _ _, .int _ | .ref _ _, .bool _ | .ref _ _, .nil | .ref _ _, .str _ | .ref _ _, .obj _ _ | .ref _ _, .float _ | .ref _ _, .range _ _ _ | .ref _ _, .frange _ _ _ | .ref _ _, .sym _ | .ref _ _, .exc _ _ _
+  | .float _, .int _ | .float _, .bool _ | .float _, .nil | .float _, .str _ | .float _, .obj _ _ | .float _, .ref _ _ | .float _, .range _ _ _ | .float _, .frange _ _ _ | .float _, .sym _ | .float _, .exc _ _ _
+  | .range _ _ _, .int _ | .range _ _ _, .bool _ | .range _ _ _, .nil | .range _ _ _, .str _ | .range _ _ _, .obj _ _ | .range _ _ _, .ref _ _ | .range _ _ _, .float _ | .range _ _ _, .frange _ _ _ | .range _ _ _, .sym _ | .range _ _ _, .exc _ _ _
+  | .sym _, .int _ | .sym _, .bool _ | .sym _, .nil | .sym _, .str _ | .sym _, .obj _ _ | .sym _, .ref _ _ | .sym _, .float _ | .sym _, .range _ _ _ | .sym _, .frange _ _ _ | .sym _, .exc _ _ _
+  | .exc _ _ _, .int _ | .exc _ _ _, .bool _ | .exc _ _ _, .nil | .exc _ _ _, .str _ | .exc _ _ _, .obj _ _ | .exc _ _ _, .ref _ _ | .exc _ _ _, .float _ | .exc _ _ _, .range _ _ _ | .exc _ _ _, .frange _ _ _ | .exc _ _ _, .sym _
+  | .frange _ _ _, .int _ | .frange _ _ _, .bool _ | .frange _ _ _, .nil | .frange _ _ _, .str _ | .frange _ _ _, .obj _ _ | .frange _ _ _, .ref _ _ | .frange _ _ _, .float _ | .frange _ _ _, .range _ _ _ | .frange _ _ _, .sym _ | .frange _ _ _, .exc _ _ _ => by
     simp [Value.beq]
 
 theorem Value.beqFields_iff : ∀ fs gs : List (String × Value), Value.beqFields fs gs = true ↔ fs = gs
@@ -115,6 +133,7 @@ def Value.isObj : Value → Bool
 @[simp] theorem Value.isObj_ref (c : String) (a : Nat) : (Value.ref c a).isObj = true := rfl
 @[simp] theorem Value.isObj_float (f : Float.Model) : (Value.float f).isObj = false := rfl
 @[simp] theorem Value.isObj_range (a b : Int) (x : Bool) : (Value.range a b x).isObj = false := rfl
+@[simp] theorem Value.isObj_frange (a b : RangeEnd) (x : Bool) : (Value.frange a b x).isObj = false := rfl
 @[simp] theorem Value.isObj_sym (s : String) : (Value.sym s).isObj = false := rfl
 @[simp] theorem Value.isObj_exc (c m : String) (r : Value) : (Value.exc c m r).isObj = true := rfl
 
@@ -132,6 +151,8 @@ def Value.toS : Value → String
   | .float f => floatToS f
   -- `1..5`・`1...5`（段階11。Range#to_s は両端の to_s を `..` か `...` でつなぐ）
   | .range a b x => toString a ++ (if x then "..." else "..") ++ toString b
+  -- 段階97: Float の Range も両端の to_s を `..` か `...` でつなぐ
+  | .frange a b x => a.toS ++ (if x then "..." else "..") ++ b.toS
   -- `Symbol#to_s` は名前（段階38）
   | .sym s => s
   -- `Exception#to_s` はメッセージ（段階39。使われない: `puts` と式展開は `objToS?` を使う）
@@ -164,6 +185,7 @@ def Value.className : Value → String
   | .ref c _ => c
   | .float _ => "Float"
   | .range _ _ _ => "Range"
+  | .frange _ _ _ => "Range"
   | .sym _ => "Symbol"
   | .exc c _ _ => c
 
@@ -439,6 +461,31 @@ def numOrd : Value → Value → Option Ordering
   | .float f, .float g => cmpFloat f g
   | _, _ => none
 
+/-- 端の値。 -/
+def RangeEnd.toValue : RangeEnd → Value
+  | .int n => .int n
+  | .float f => .float f
+
+/-- 段階97: Range どうしの `==`（CRuby の `range_eq`）: 両端を `==` で比べ（`1..2` と `1.0..2.0` は等しい）、端を含むかが同じか。
+Range でない値とは等しくない。 -/
+def rangeEqB : Value → Value → Bool
+  | .frange a b x, .frange c d y => endEq a c && endEq b d && x == y
+  | .frange a b x, .range c d y => endEq a (.int c) && endEq b (.int d) && x == y
+  | .range a b x, .frange c d y => endEq (.int a) c && endEq (.int b) d && x == y
+  | .range a b x, .range c d y => a == c && b == d && x == y
+  | _, _ => false
+where
+  endEq (a b : RangeEnd) : Bool := numOrd a.toValue b.toValue == some .eq
+
+/-- 段階97: 左辺が Float の Range の二項演算（と、Integer の Range と Float の Range の組）。`==`・`!=` は `rangeEqB`。
+`%` は Integer の Range と同じく、リテラルでなければ意味論の対象外。ほかは NoMethodError。 -/
+def frangeBinOp (op : BinOp) (v w : Value) : Except Error Value :=
+  match op with
+  | .eq => .ok (.bool (rangeEqB v w))
+  | .ne => .ok (.bool !(rangeEqB v w))
+  | .mod => .error (.outOfModel "Range#% on a value that is not a Range literal (write step)")
+  | _ => .error (.exc "NoMethodError" s!"undefined method '{op.name}' for an instance of Range")
+
 /-- 要素がどれも数（NaN でない Integer か Float）か。 -/
 def numsOk (xs : List Value) : Bool := xs.all (fun v => (numOrd v v).isSome)
 
@@ -677,6 +724,9 @@ def evalBinOp (mode : IntMode) (op : BinOp) : Value → Value → Except Error V
   | .int a, .int b => intBinOp mode op a b
   | .float a, w => floatBinOp mode op (.float a) w
   | .int a, .float b => floatBinOp mode op (.int a) (.float b)
+  -- 段階97: 左辺が Float の Range か、Integer の Range と Float の Range の組（`frangeBinOp`）
+  | .frange a b x, w => frangeBinOp op (.frange a b x) w
+  | .range a b x, .frange c d y => frangeBinOp op (.range a b x) (.frange c d y)
   | v, w =>
     match op with
     | .eq => if v.isObj && w.isObj then (objEq v w).map .bool else .ok (.bool (decide (v = w)))
@@ -871,11 +921,20 @@ def strIndex (s : String) (i : Int) : Value :=
 
 /-! ## Range（段階11。docs/decisions/2026-12-01-range-until.md） -/
 
-/-- `lo..hi`（`excl` なら `lo...hi`）を作る。両端が Integer のものだけを扱う（`1..nil`・`1.0..2`・`"a".."z"` などは
-Ruby では作れても意味論の対象外）。 -/
+/-- 段階97: 端の少なくとも一方が Float の Range を作る。CRuby の `range_init` は、両端が Fixnum でなければ `lo <=> hi` を呼び、
+nil なら ArgumentError「bad value for range」にする（数どうしで nil になるのは NaN を含むとき）。 -/
+def mkFRange (lo hi : RangeEnd) (excl : Bool) : Except Error Value :=
+  if (numOrd lo.toValue hi.toValue).isSome then .ok (.frange lo hi excl)
+  else .error (.exc "ArgumentError" "bad value for range")
+
+/-- `lo..hi`（`excl` なら `lo...hi`）を作る。両端が Integer なら `range`、Integer か Float で少なくとも一方が Float なら
+`frange`（段階97）。ほかの端（`1..nil`・`"a".."z"` など）は Ruby では作れても意味論の対象外。 -/
 def evalRange (excl : Bool) : Value → Value → Except Error Value
   | .int a, .int b => .ok (.range a b excl)
-  | _, _ => .error (.outOfModel "a range whose ends are not both Integer")
+  | .int a, .float b => mkFRange (.int a) (.float b) excl
+  | .float a, .int b => mkFRange (.float a) (.int b) excl
+  | .float a, .float b => mkFRange (.float a) (.float b) excl
+  | _, _ => .error (.outOfModel "a range whose ends are not both Integer or Float")
 
 /-- `Range#cover?`（`include?`・`member?`・`===` も Integer の Range では同じ）。Integer と Float は正確に比べる
 （`lo <=> v` と `v <=> hi`。NaN は false）。数でない値は `<=>` が nil なので false（2026-12-01 に CRuby と Spinel で確認）。
@@ -883,6 +942,9 @@ def evalRange (excl : Bool) : Value → Value → Except Error Value
 def rangeCover (lo hi : Int) (excl : Bool) : Value → Except Error Bool
   | .int n => .ok (decide (lo ≤ n) && (if excl then decide (n < hi) else decide (n ≤ hi)))
   | .float f => .ok (ordLe (cmpIntFloat lo f) && (if excl then ordGt (cmpIntFloat hi f) else ordGe (cmpIntFloat hi f)))
+  -- 段階97: `cover?` に Float の Range を渡すと範囲がまるごと入るかを比べる（意味論の対象外）。`include?`・`===` は false
+  -- だが、同じ関数を使うのでどれも対象外にする
+  | .frange _ _ _ => .error (.outOfModel "Range#cover? with a Float Range")
   | v => if v.isObj then .error (.outOfModel "Range#cover? with an object") else .ok false
 
 /-- `(lo..hi).cover?(c..d)`（`excl`・`y` は `...` か）: `c..d` が空でなく、`c` が範囲に入り、終わりが範囲に収まる（CRuby の
@@ -890,6 +952,68 @@ def rangeCover (lo hi : Int) (excl : Bool) : Value → Except Error Bool
 def rangeCoverRange (lo hi : Int) (excl : Bool) (c d : Int) (y : Bool) : Bool :=
   !(decide (d < c) || (y && decide (c = d))) && (decide (lo ≤ c) && (if excl then decide (c < hi) else decide (c ≤ hi))) &&
     (if excl == y then decide (d ≤ hi) else if excl then decide (d < hi) else decide (d - 1 ≤ hi))
+
+/-! ### Float の Range（段階97。docs/decisions/2026-12-05-float-range.md） -/
+
+/-- `Range#cover?`（`include?`・`member?`・`===` も同じ）: `lo <=> v` が 0 以下で、`v <=> hi` が 0 未満（端を含めば 0 以下）。
+Integer と Float は正確に比べる。数でない値と NaN は `<=>` が nil なので false。オブジェクトと Range は意味論の対象外。 -/
+def frangeCover (lo hi : RangeEnd) (excl : Bool) : Value → Except Error Bool
+  | .range _ _ _ | .frange _ _ _ => .error (.outOfModel "Range#cover? with a Range")
+  | v => if v.isObj then .error (.outOfModel "Range#cover? with an object")
+    else .ok (ordLe (numOrd lo.toValue v) && (if excl then ordLt (numOrd v hi.toValue) else ordLe (numOrd v hi.toValue)))
+
+/-- `Range#min`（引数・ブロックなし。CRuby の `range_min`）: `lo > hi` か、端を含まずに `lo = hi` なら nil、ほかは `lo`。 -/
+def frangeMin (lo hi : RangeEnd) (excl : Bool) : Value :=
+  match numOrd lo.toValue hi.toValue with
+  | some .gt => .nil
+  | some .eq => if excl then .nil else lo.toValue
+  | _ => lo.toValue
+
+/-- `Range#max`（引数・ブロックなし。CRuby の `range_max`）: `lo > hi` なら nil。端を含まないとき、終わりが Integer でなければ
+TypeError、`lo = hi` なら nil、始まりが Integer でなければ TypeError（Float の Range では、始まりが Integer で終わりが Integer の
+ものはないので、ここで終わる）。端を含めば `hi`。 -/
+def frangeMax (lo hi : RangeEnd) (excl : Bool) : Except Error Value :=
+  match numOrd lo.toValue hi.toValue with
+  | some .gt => .ok .nil
+  | o =>
+    if !excl then .ok hi.toValue
+    else match hi with
+      | .float _ => .error (.exc "TypeError" "cannot exclude non Integer end value")
+      | .int n =>
+        if o = some .eq then .ok .nil
+        else match lo with
+          | .float _ => .error (.exc "TypeError" "cannot exclude end value with non Integer begin value")
+          | .int _ => .ok (.int (n - 1))
+
+/-- Integer の Range がブロックつきで繰り返す組み込みのメソッド（`blockSendO` の Range の場合）。 -/
+def rangeIterBlockNames : List String :=
+  ["each", "map", "select", "filter", "reject", "sum", "count", "inject", "reduce", "each_with_index", "each_with_object"]
+
+/-- Integer の Range がブロックなしで繰り返す組み込みのメソッド（`evalSend` の `sum`・`count` と、CRuby で `size` も）。 -/
+def rangeIterPlainNames : List String := ["sum", "count", "size"]
+
+/-- Float の Range を繰り返そうとしたときの例外。CRuby の `range_each`（`size` は `range_size`）は始まりが Float なら TypeError
+「can't iterate from Float」。始まりが Integer で終わりが Float の Range（`1..2.5`）は Integer を渡して繰り返せるが、
+意味論の対象外にしている。 -/
+def frangeIterErr (lo : RangeEnd) (f : String) : Error :=
+  match lo with
+  | .float _ => .exc "TypeError" "can't iterate from Float"
+  | .int _ => .outOfModel s!"Range#{f} on a Range from an Integer to a Float"
+
+/-- Float の Range の組み込みのメソッド（ブロックなし。`evalSendMore` が呼ぶ）。 -/
+def frangeSend (lo hi : RangeEnd) (x : Bool) (f : String) (vs : List Value) : Except Error Value :=
+  match f, vs with
+  | "include?", [v] | "member?", [v] | "cover?", [v] | "===", [v] => (frangeCover lo hi x v).map .bool
+  | "first", [] | "begin", [] => .ok lo.toValue
+  | "last", [] | "end", [] => .ok hi.toValue
+  | "exclude_end?", [] => .ok (.bool x)
+  | "min", [] => .ok (frangeMin lo hi x)
+  | "max", [] => frangeMax lo hi x
+  | "to_s", [] | "inspect", [] => .ok (.str (Value.frange lo hi x).toS)
+  | "first", [_] | "last", [_] => .error (frangeIterErr lo f)
+  | _, _ =>
+    if rangeIterPlainNames.contains f then .error (frangeIterErr lo f)
+    else .error (.outOfModel s!"Range#{f} with {vs.length} argument(s) on a Float Range is not in the semantics")
 
 /-! ## 値の inspect（段階20。Hash の表示のために入れ、段階21 で `inspect` メソッドにも使う。docs/decisions/2026-12-01-each-with-index.md） -/
 
@@ -957,6 +1081,7 @@ def valInspect? : Value → Option String
   | .str s => strInspect? s
   | .float f => some (floatToS f)
   | .range a b x => some (toString a ++ (if x then "..." else "..") ++ toString b)
+  | .frange a b x => some (a.toS ++ (if x then "..." else "..") ++ b.toS)
   | .sym s => symInspect? s
   | _ => none
 
@@ -1098,6 +1223,8 @@ def evalSendMore : Value → String → List Value → Except Error Value
   | .range a b x, f, [] =>
     if f = "begin" then .ok (.int a) else if f = "end" then .ok (.int b) else if f = "exclude_end?" then .ok (.bool x)
     else .error (.outOfModel s!"Range#{f} with 0 argument(s) is not in the semantics")
+  -- 段階97: Float の Range
+  | .frange lo hi x, f, vs => frangeSend lo hi x f vs
   | v, f, vs => .error (.outOfModel s!"{v.className}#{f} with {vs.length} argument(s) is not in the semantics")
 
 /-- レシーバつきの組み込みメソッド（段階2。段階6で Float のものを足した）。これ以外の組（`nil.to_s`、`String#*`、`s[i, n]` など）は
@@ -3741,6 +3868,10 @@ def builtinEnumPlainNames : String → List String
 def enumFallback (c f : String) (blk : Bool) : Bool :=
   (if blk then builtinEnumBlockNames c else builtinEnumPlainNames c).contains f
 
+/-- 段階97: Float の Range のブロックなしの呼び出しを Enumerable の本体に渡すか。`minmax` は CRuby の `range_minmax` が `min` と
+`max` を呼ぶ（繰り返さない）ので本体に渡さず、`frangeSend` で意味論の対象外にする。 -/
+def frangeFallback (f : String) : Bool := enumFallback "Range" f false && f != "minmax"
+
 /-- Array の `take_while`・`drop_while` の本体（段階68。CRuby 4.0.4 の array.c の `rb_ary_take_while`・`rb_ary_drop_while`）:
 先頭から順にブロックを呼び、値が truthy でない最初の添字 `%i` で止め、**最後に** いまの配列から `%take`（`0...%i`）か
 `%drop`（`%i` から後ろ）で切り出す。Enumerable の本体と違い、ブロックが配列を書き換えると結果が変わる（切り出すのは最後）。 -/
@@ -3907,6 +4038,8 @@ def dispatchO (mode : IntMode) (inv : String → List Value → St → Outcome V
     if f = "split" ∨ f = "chars" then strAllocO s f vs st else primSendO mode inv v f vs st
   -- 段階46: Range の Enumerable のメソッド
   | .range _ _ _ => if enumFallback "Range" f false then inv (methodKey "Range" f) (v :: vs) st else primSendO mode inv v f vs st
+  -- 段階97: Float の Range も同じ（Enumerable の本体は `each` で TypeError になる。`frangeFallback`）
+  | .frange _ _ _ => if frangeFallback f then inv (methodKey "Range" f) (v :: vs) st else primSendO mode inv v f vs st
   | _ => primSendO mode inv v f vs st
 
 /-- レシーバの値 `v` でメソッド `f` を呼ぶと、メソッド表のどの名前のメソッドを呼ぶか（ユーザー定義のクラスのオブジェクトのときだけ。
@@ -4369,6 +4502,12 @@ def stepMoreO (blk : List Value → St → Outcome Value) (bound : Nat) (v : Val
   | .float _, "step", [.nil, s] => numStepO blk bound v .nil s st
   | .int _, "%step_kw", kvs => numStepKwO blk bound v kvs st
   | .float _, "%step_kw", kvs => numStepKwO blk bound v kvs st
+  -- 段階97: Float の Range の `step` は `ruby_float_step`（`fstepO`）。Integer の Range が繰り返すほかのメソッドは、始まりが Float なら
+  -- TypeError（`frangeIterErr`）
+  | .frange lo hi x, "step", [s] => fstepO blk bound v lo.toValue hi.toValue s x st
+  | .frange lo _ _, f, vs =>
+    if rangeIterBlockNames.contains f then (.error (frangeIterErr lo f), st)
+    else (.error (.outOfModel s!"Range#{f} with a block and {vs.length} argument(s) on a Float Range is not in the semantics"), st)
   | v, f, vs => (.error (.outOfModel s!"{v.className}#{f} with a block and {vs.length} argument(s) is not in the semantics"), st)
 
 /-- ブロックつきの組み込みメソッド（段階4）。`bound` は繰り返しの上限（尽きたら fuel 切れ）。
@@ -4552,6 +4691,10 @@ def blockDispatchO (mode : IntMode) (inv : String → List Value → St → Outc
   | .range _ _ _ =>
     if enumFallback "Range" f true then callBlockO (inv (blockName (methodKey "Range" f)) (v :: vs)) st
     else blockSendO mode builtin bound v f vs st
+  -- 段階97: Float の Range も Integer の Range と同じに分ける（組み込みのメソッドは `stepMoreO`）
+  | .frange _ _ _ =>
+    if enumFallback "Range" f true then callBlockO (inv (blockName (methodKey "Range" f)) (v :: vs)) st
+    else blockSendO mode builtin bound v f vs st
   | _ => blockSendO mode builtin bound v f vs st
 
 /-- ブロックつきの呼び出し `v.f(vs) { ... }` で、レシーバの値 `v` がユーザー定義のクラスのオブジェクトなら、メソッド表のどの名前の
@@ -4586,11 +4729,22 @@ def CasePat.eval (mode : IntMode) : CasePat → Except Error Value
     | _, .error e => .error e
     | .ok _, .ok _ => .ok (.range lo hi x)
   | .sym s => .ok (.sym s)
+  -- 段階97: Float の範囲（端は Integer のリテラルか Float のリテラル。Range を作るのは `evalRange`）
+  | .frange lo hi x =>
+    match litEval lo, litEval hi with
+    | .error e, _ => .error e
+    | _, .error e => .error e
+    | .ok a, .ok b => evalRange x a b
+where
+  litEval : RangeLit → Except Error Value
+    | .int n => evalLit mode n
+    | .float neg m e => .ok (.float (if neg then -(floatLit m e) else floatLit m e))
 
 /-- `pat === v`。Integer と String のリテラルは `==` の別名（段階10）、Range は `Range#===`（`cover?`。段階11）。 -/
 def caseEq (mode : IntMode) (pv v : Value) : Except Error Value :=
   match pv with
   | .range a b x => (rangeCover a b x v).map .bool
+  | .frange a b x => (frangeCover a b x v).map .bool
   | _ => evalBinOp mode .eq pv v
 
 /-- パターンを左から順に評価し、`pat === v`（`caseEq`）を調べる。どれかが合えば true。 -/
