@@ -1,0 +1,157 @@
+# spinelean
+
+[English](README.md) | 日本語
+
+[Spinel](https://github.com/matz/spinel) が扱う静的サブセットの Ruby コードに対して、Lean 4 で形式証明を書けるようにする非公式ツール。
+
+> **注意:** spinelean は個人による非公式ツールであり、Spinel プロジェクトとは関係がない。名前は **Spinel** と **Lean** に由来する。読み方は「スピネリーン」（英語では `/spɪnəˈliːn/`、spi-ne-LEAN のように、最後を伸ばして Lean と同じ音で終える）。
+
+- **注釈なしの通常の Ruby:** CRuby でも Spinel でもそのまま動く Ruby コードを書く（専用の構文や証明コメントは不要）
+- **読める Lean コードへの変換:** `bin/spinelean add` が Ruby ファイルを Lean 意味論の AST と読める形の Lean コード（`RubyM`）へ変換し、プログラム全体の出力に関する定理を自動で証明する
+- **Lean 4 での仕様証明:** 変換後の `RubyM` コードに対して、任意の入力で成り立つ性質（CRuby の多倍長整数と Spinel の 64 ビット整数の違いを含む）を書き足して証明できる
+- **差分テストによる裏づけ:** 実行可能な Lean 意味論が Ruby の挙動を再現していることは、CRuby・Spinel・意味論の差分テストで継続的に確かめる
+- **軽量な Lean ビルド:** Lean パッケージは Mathlib に依存しない
+
+## 例: Ruby コードから Lean の証明まで
+
+まず、通常の Ruby ファイルを用意する（[`tests/programs/fib.rb`](tests/programs/fib.rb)）。
+
+```ruby
+def fib(n)
+  if n < 2
+    n
+  else
+    fib(n - 1) + fib(n - 2)
+  end
+end
+
+puts fib(20)
+```
+
+CRuby・Spinel・意味論で結果を比較し、証明の対象に登録する。
+
+```sh
+bin/spinelean run tests/programs/fib.rb        # CRuby・Spinel・意味論で実行して比べる
+bin/spinelean add tests/programs/fib.rb Fib    # Lean の AST・RubyM を生成し、全体の出力の定理を証明する
+```
+
+`spinelean` は `fib` を読める形の Lean コード（`RubyM`）として [`lean/SpinelSem/FromRuby/Fib.lean`](lean/SpinelSem/FromRuby/Fib.lean) に生成し、評価器と一致することの定理（`Fib.Code.fib_eq`）もあわせて出力する。
+
+```lean
+def «fib» (call : Callee) : RubyM Value := do
+  if (← binop .lt (← var "n") (← lit 2)).truthy then
+    var "n"
+  else
+    binop .add
+      (← call "fib" [← binop .sub (← var "n") (← lit 1)])
+      (← call "fib" [← binop .sub (← var "n") (← lit 2)])
+```
+
+このコードをもとに、メソッドの仕様（任意の入力で成り立つ性質）を [`lean/SpinelSem/Specs/Fib.lean`](lean/SpinelSem/Specs/Fib.lean) へ書き足して証明できる。
+
+```lean
+-- CRuby モード（多倍長 Integer）では、どんな n でもフィボナッチ数 fibSpec n を出力する
+theorem fib_rb_cruby (n : Nat) :
+    ∃ N, ∀ fuel, N ≤ fuel →
+      runProgram .cruby fuel [.defn Fib.fib, .expr (.puts [.call "fib" [.int n]])] =
+        DSL.expected (fibSpec n : Int)
+
+-- Spinel モード（64 ビット符号付き Integer）では、n ≤ 92 なら同じ結果になり…
+theorem fib_rb_spinel (n : Nat) (h : n ≤ 92) : ...
+
+-- …93 ≤ n ≤ int64Max では何も出力せず RangeError で止まる
+theorem fib_rb_spinel_overflow (n : Nat) (h1 : 93 ≤ n) (h2 : (n : Int) ≤ int64Max) : ...
+```
+
+## クイックスタート
+
+### 前提環境
+
+- **Lean 4**（[`lean/lean-toolchain`](lean/lean-toolchain) でバージョンを固定、`elan` で管理。Mathlib 不要）
+- **CRuby**（Prism 同梱版。CRuby 4.0.4 で検証済み）
+- **[Spinel](https://github.com/matz/spinel)** バイナリ
+
+### セットアップと最初の実行
+
+```sh
+# 1. CRuby と Spinel のバイナリを環境変数で指定する
+export CRUBY=/path/to/ruby
+export SPINEL=/path/to/spinel
+
+# 2. Lean の意味論と評価用 CLI をビルドする
+cd lean && lake build && cd ..
+
+# 3. Ruby ファイルが spinelean の Ruby に収まるか・意味論で挙動が定まるか確認する
+bin/spinelean check tests/programs/sieve.rb
+
+# 4. CRuby・Spinel・意味論で実行して結果を比べる
+bin/spinelean run tests/programs/sieve.rb
+
+# 5. 生成される Lean AST と読める Lean コード（RubyM）を表示する
+bin/spinelean lean tests/programs/sieve.rb Sieve
+```
+
+## これまでの証明例
+
+フィボナッチやエラトステネスの篩といった小さな例だけでなく、Ruby の標準ライブラリやランタイムの土台となる実装についても仕様を証明している。
+
+- **`Integer#times`**（[`int_times.rb`](tests/programs/int_times.rb) / [`Specs/IntTimes.lean`](lean/SpinelSem/Specs/IntTimes.lean)） — CRuby 4.0.4 の `numeric.rb` 由来の Ruby 実装。任意のブロック（`break`・`next`・`return`・例外・出力を含む）について、意味論の組み込み `times` と一致することを証明。
+- **`Integer#to_s(base)` と `String#to_i(base)`**（[`int_base.rb`](tests/programs/int_base.rb) / [`Specs/IntBase.lean`](lean/SpinelSem/Specs/IntBase.lean)） — Pure Ruby の基数変換実装について、2〜36 進の数字だけで先頭 0 が付かない文字列になり、`str_to_i(int_to_s(n, base), base) == n` の往復が成り立つことを証明。
+- **グレゴリオ暦とユリウス通日の変換**（[`date_jd.rb`](tests/programs/date_jd.rb) / [`Specs/DateJd.lean`](lean/SpinelSem/Specs/DateJd.lean)） — Pure Ruby 版 `ruby/date`（Spinel の `packages/date` 経由）由来。有効な年月日と通日の双方向の往復を証明。
+- **`Integer#gcd`・`Integer#lcm`**（[`int_gcd_open.rb`](tests/programs/int_gcd_open.rb) / [`Specs/IntGcdOpen.lean`](lean/SpinelSem/Specs/IntGcdOpen.lean)） — Spinel の `builtins/integer.rb` を組み込みクラスを開く構文（`class Integer`）のまま写し、Lean の `Int.gcd`・`Int.lcm` との一致と、非整数引数での `TypeError` を証明。
+- **`Comparable`・`Enumerable` まわり**（[`Specs/MoneyClamp.lean`](lean/SpinelSem/Specs/MoneyClamp.lean)、[`Specs/ScoreCard.lean`](lean/SpinelSem/Specs/ScoreCard.lean)、[`Specs/ChunkMap.lean`](lean/SpinelSem/Specs/ChunkMap.lean) など） — `clamp`・`between?`・`find`・`any?`・`all?`・`none?`・`uniq`・`tally`・`group_by`・`chunk`・`chunk_while`・`slice_when` や Enumerator 連鎖の一般仕様を証明。
+
+## 結果の意味
+
+- **証明済み:** 定理は Lean の意味論（`lean/SpinelSem/`）について成り立つ。`make check` が `lean/SpinelSem/` 内の全定数を監査し、許可する公理が `propext`・`Classical.choice`・`Quot.sound` のみであることと、`sorry`・`axiom`・`native_decide`・`@[implemented_by]`・`unsafe` を使っていないことを確かめる。
+- **テスト済み:** 意味論と CRuby・Spinel が一致することは差分テスト（手書きプログラムと固定シードのランダム差分テスト）で確かめている。あらゆる Ruby プログラムでの一致を証明しているわけではない。
+- **信頼する基盤（TCB）:** Ruby ソースから意味論 AST への変換（Prism と `harness/ast.rb`）と Lean 4 カーネル。一覧は [`docs/trust-boundary.md`](docs/trust-boundary.md) を参照。
+- **未対応の挙動は安全側で停止:** 意味論で挙動を定めていないもの（意味論の対象外）に出会うと、近い処理へ読み替えたりせず、理由と位置を表示して停止する。
+
+## 対応範囲とカバレッジ
+
+扱える Ruby の範囲（spinelean の Ruby）は、Spinel が対応する Ruby の文法要素を網羅するところまで広げていく（計画は [`docs/roadmap.md`](docs/roadmap.md)）。メタプログラミング・正規表現・一般的な入出力など、Spinel も扱わない機能は対象外とする。
+
+進み具合は `make coverage` を使い、人手で選別していないテスト群（Spinel のテストと CRuby の `bootstraptest`）を流して通過件数と未対応の理由を [`docs/coverage/`](docs/coverage/) に記録して測っている。
+
+| テスト群 | 通過（意味論と一致） | 不一致 | 合計 | レポート |
+| --- | ---: | ---: | ---: | --- |
+| Spinel テスト（`2026.10.25`） | 572 (6.7%) | 0 | 8,588 | [`docs/coverage/spinel.md`](docs/coverage/spinel.md) |
+| CRuby `bootstraptest` `assert_equal`（`v4.0.4`） | 357 (21.1%) | 0 | 1,694 | [`docs/coverage/bootstrap.md`](docs/coverage/bootstrap.md) |
+
+（2026-12-05 時点）
+
+## コマンド一覧（`bin/spinelean`）
+
+| コマンド | 説明 |
+| --- | --- |
+| `bin/spinelean check FILE.rb` | `FILE.rb` が spinelean の Ruby に収まるか、CRuby / Spinel 両モードの意味論で挙動が定まるか確認する（未対応箇所は書き換え案付き、対象外は停止位置と呼び出し経路を表示）。 |
+| `bin/spinelean run FILE.rb` | CRuby・Spinel・意味論（CRuby / Spinel モード）で実行し、標準出力・終了ステータス・例外を比較する。 |
+| `bin/spinelean lean FILE.rb [Module]` | 生成される Lean AST と読める Lean コード（`RubyM`）を標準出力に表示する（ファイルは書き換えない）。 |
+| `bin/spinelean add FILE.rb Module` | `FILE.rb` を証明の対象に登録し、`FromRuby/<Module>.lean` と `Specs/<Module>.lean` を生成して、全体の出力の定理を Lean で証明する。 |
+| `bin/spinelean add FILE.rb Module --by-spec` | カーネルでの直接計算が重すぎるときに使い、全体の出力の主張とひな形だけを生成する（証明はメソッドの仕様から手で書く）。 |
+| `bin/spinelean spec FILE.rb Module [--by-spec]` | `add` が生成する `Specs/<Module>.lean` の内容を標準出力にプレビューする（ファイルは書き換えない）。 |
+| `bin/spinelean specs [--update]` | すべての `Specs/*.lean` の生成部分が Ruby ファイルと一致するか確認する（`--update` で見出しより上の生成部分だけを作り直し、手で書いた仕様は残す）。 |
+
+`add` の Lean 検証時のメモリと時間の上限は `SPINELEAN_LEAN_MEMORY`（MB、デフォルト `4096`）と `SPINELEAN_LEAN_TIMEOUT`（秒、デフォルト `300`）で調整できる。上限を超えたり証明に失敗したりした場合は変更を元に戻し、`--by-spec` の利用を案内する。
+
+## 次に読むドキュメント
+
+| やりたいこと | 始める場所 |
+| --- | --- |
+| 通常の Ruby を spinelean の Ruby に書き換える | [`docs/spinelean-getting-started.md`](docs/spinelean-getting-started.md) |
+| メソッドの仕様を Lean 4 で書いて証明する | [`docs/spinelean-spec-guide.md`](docs/spinelean-spec-guide.md)、[`Specs/Fib.lean`](lean/SpinelSem/Specs/Fib.lean)、[`Specs/IntGcdOpen.lean`](lean/SpinelSem/Specs/IntGcdOpen.lean) |
+| 意味論の定義と対応範囲を読む | [`lean/SpinelSem/Eval.lean`](lean/SpinelSem/Eval.lean)、[`docs/trust-boundary/semantics.md`](docs/trust-boundary/semantics.md) |
+| 何が証明済みで何を信頼しているか確認する | [`docs/trust-boundary.md`](docs/trust-boundary.md) |
+| 今後の計画と外部テストのカバレッジを見る | [`docs/roadmap.md`](docs/roadmap.md)、[`docs/coverage/`](docs/coverage/) |
+| リポジトリ構成と開発ルールを確認する | [`CLAUDE.md`](CLAUDE.md) |
+
+## 開発と検査
+
+すべての検査をまとめて実行するには、次を使う。
+
+```sh
+make check
+```
+
+`make check` は Lean のビルド、`sorry`・公理の監査（`scripts/check-proofs.sh` と `scripts/AxiomAudit.lean`）、パーサと意味論の対応表の照合、生成物の鮮度検査、CRuby・Spinel・意味論の差分テスト、固定シードのランダム差分テスト、`bin/spinelean` のスモークテスト、TLC の動作確認を一括で実行する。
