@@ -100,6 +100,7 @@ import SpinelSem.SliceMapLemmas
 import SpinelSem.SliceModel
 import SpinelSem.SliceRunLemmas
 import SpinelSem.StringLemmas
+import SpinelSem.StringPlusStepLemmas
 import SpinelSem.StringRangeLemmas
 import SpinelSem.StringRangeStepLemmas
 import SpinelSem.StructLemmas
