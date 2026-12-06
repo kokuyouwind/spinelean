@@ -3826,7 +3826,9 @@ def enumrKinds : List (String × Bool × Bool) :=
    -- 段階81: ArithmeticSequence（受け手は内部の配列 `[元のレシーバ, 始まり, 終わり, 幅, 端を含まないか]`）
    (aseqName, false, false),
    -- 段階115: ブロックなしの `reverse_each`（Array・Range・Hash）
-   ("reverse_each", false, false)]
+   ("reverse_each", false, false),
+   -- 段階119: String の Range のブロックなしの `step(s)`・`% s`（`strStepEnumrM`）
+   ("step", true, false)]
 
 /-- `Enumerator.new(recv, meth, arg)` の式（意味論の中だけで使う。`harness/ast.rb` は Ruby の `Enumerator.new` を読まない）。 -/
 def enumrNewE (f : String) (arg : Expr) : Expr := .new "Enumerator" [.self, .sym f, arg]
@@ -4217,6 +4219,15 @@ def strUptoEnumrM : MethodDef :=
   enumMethod "String" "upto" [cmpA, cmpB] [enumOptU]
     (.ite (.var enumU) (enumrNewE "upto" (.var cmpA)) (outOfModelE "String#upto with two arguments and no block"))
 
+/-- 段階119: String の Range のブロックなしの `step(s)`（`harness/ast.rb` が `(r) % s` も同じ形に読む）は、`step` と幅を覚えた Enumerator
+（CRuby の `range_step` の `RETURN_SIZED_ENUMERATOR`。ArithmeticSequence でない）。`dispatchO` が始まりが String の Range の `step` を
+この名前で呼ぶ。幅を省いた形は意味論の対象外（Enumerator が覚える引数は1つ）。 -/
+def strStepName : String := "%str_step"
+
+def strStepEnumrM : MethodDef :=
+  enumMethod "Range" strStepName [cmpA] [enumOptU]
+    (.ite (.var enumU) (outOfModelE "String Range#step with no argument and no block") (enumrNewE "step" (.var cmpA)))
+
 /-- Integer・String の Enumerator を作るメソッドの表（Array・Range・Hash は `builtinEnumMethods`）。 -/
 def enumrPrimMethods : Methods :=
   (enumrMakers "Integer").map (enumrMakerM "Integer") ++ (enumrMakers "String").map (enumrMakerM "String") ++ [strUptoEnumrM]
@@ -4463,7 +4474,9 @@ def builtinEnumTable : Methods :=
     -- 段階51: Kernel#loop
     [loopM false, loopM true] ++
     -- 段階81: ArithmeticSequence
-    aseqMethods
+    aseqMethods ++
+    -- 段階119: String の Range のブロックなしの `step`
+    [strStepEnumrM]
 
 /-- 名前 `f` の呼び出し先を組み込みのクラスの Enumerable の本体から探す（段階46）。`blockName g` の形ならブロックつき（`true`）。 -/
 def builtinEnumTarget? (f : String) : Option (MethodDef × Bool) :=
@@ -4567,9 +4580,12 @@ def dispatchO (mode : IntMode) (inv : String → List Value → St → Outcome V
   -- 段階46: Range の Enumerable のメソッド
   | .range _ _ _ => if enumFallback "Range" f false then inv (methodKey "Range" f) (v :: vs) st else primSendO mode inv v f vs st
   -- 段階97: Float の Range も同じ（Enumerable の本体は `each` で TypeError になる。`frangeFallback`）
-  -- 段階118: String の Range のブロックなしの `step` は Enumerator（ArithmeticSequence でない）なので本体に渡さない（意味論の対象外）
+  -- 段階118: String の Range のブロックなしの `step` は Enumerator（ArithmeticSequence でない）なので本体に渡さない
   | .frange lo hi _ =>
-    if frangeFallback hi f && !(lo.isStr && f = "step") then inv (methodKey "Range" f) (v :: vs) st else primSendO mode inv v f vs st
+    if frangeFallback hi f && !(lo.isStr && f = "step") then inv (methodKey "Range" f) (v :: vs) st
+    -- 段階119: その `step` は Enumerator を作る `strStepEnumrM`
+    else if lo.isStr && f = "step" then inv (methodKey "Range" strStepName) (v :: vs) st
+    else primSendO mode inv v f vs st
   | _ => primSendO mode inv v f vs st
 
 /-- レシーバの値 `v` でメソッド `f` を呼ぶと、メソッド表のどの名前のメソッドを呼ぶか（ユーザー定義のクラスのオブジェクトのときだけ。
@@ -5040,6 +5056,44 @@ def strUptoO (blk : List Value → St → Outcome Value) (bound : Nat) (recv : V
   | .error err => (.error err, st)
   | .ok w => catchBrkO (walkLoop blk w bound st) (fun _ st' => (.ok recv, st'))
 
+/-- 段階119: 整数の幅 `k` の String の Range の `step` の繰り返し（CRuby 4.0.4 の `range_step` の String の枝。`rb_str_upto_each` の
+要素ごとに `step_i_iter` が数え `c` を1減らし、0 になった要素だけをブロックに渡して数えを `k` に戻す）。数えは 1 から始まるので最初の
+要素は必ず渡す。`k` が 0 以下なら数えが 0 に戻らないので、2つ目からは渡さずに最後まで進む。 -/
+def walkEveryLoop (blk : List Value → St → Outcome Value) (k : Int) : StrWalk → Int → Nat → St → Outcome (List Value)
+  | _, _, 0, st => (.error .outOfFuel, st)
+  | w, c, n + 1, st =>
+    match w.step with
+    | .error e => (.error e, st)
+    | .ok none => (.ok [], st)
+    | .ok (some (s, w')) =>
+      if c - 1 = 0 then
+        bindO (blk [.str s] st) (fun v st1 => bindO (walkEveryLoop blk k w' k n st1) (fun vs st2 => (.ok (v :: vs), st2)))
+      else walkEveryLoop blk k w' (c - 1) n st
+
+/-- 段階119: 整数の幅 `k` の String の Range の `step` のブロックつきの呼び出し（`walkEveryLoop`。受け手を返す）。幅が Fixnum でなければ
+CRuby は `String#+` の枝に進むので意味論の対象外。 -/
+def strStepO (blk : List Value → St → Outcome Value) (bound : Nat) (recv : Value) (b : String) (e : Option String) (x : Bool)
+    (k : Int) (st : St) : Outcome Value :=
+  if !fixnumOk k then (.error (.outOfModel "String Range#step with a step past the Fixnum range"), st) else
+  match strWalkInit b e x with
+  | .error err => (.error err, st)
+  | .ok w => catchBrkO (walkEveryLoop blk k w 1 bound st) (fun _ st' => (.ok recv, st'))
+
+/-- 段階119: String の幅 `t` の String の Range の `step` の `i` 番目（CRuby 4.0.4 の `range_step` の `+` で進む枝）: `b` に `t` を `i` 回
+つないだ文字列。終わりのない Range は止まらない。終わりがあれば、`dir`（始まりと終わりの `<=>`）が 0 なら端を含むときだけ始まりを1つ、
+`b + t` の向きが `dir` と同じなら、終わりとの `<=>` が `dir` のうち（端を含めば 0 のものまで）渡す。ほかは何も渡さない。 -/
+def strPlusNext (b t : String) (e : Option String) (x : Bool) (i : Nat) (_ : St) : Option Value :=
+  let v := b ++ String.join (List.replicate i t)
+  match e with
+  | none => some (.str v)
+  | some e =>
+    let dir := charsCmp b.toList e.toList
+    if dir = 0 then (if !x && i = 0 then some (.str b) else none)
+    else if dir = charsCmp b.toList (b ++ t).toList then
+      let c := charsCmp v.toList e.toList
+      if c = dir || (!x && c = 0) then some (.str v) else none
+    else none
+
 /-- `each_with_object(memo)` のブロック（段階45）: 要素と memo の2つを渡す（CRuby の `rb_yield_values(2, i, memo)`）。 -/
 def memoBlk (blk : List Value → St → Outcome Value) (m : Value) (ws : List Value) (st : St) : Outcome Value := blk (ws ++ [m]) st
 
@@ -5064,6 +5118,17 @@ def stepMoreO (blk : List Value → St → Outcome Value) (bound : Nat) (v : Val
   -- （`range_step` の `fixnum_endless`。幅が負なら減っていき、0 なら ArgumentError。Fixnum を越えたら意味論の対象外にするのは
   -- `infStepO` と同じ）。値は Range
   | .frange (.int a) .nil _, "step", [.int d] => infStepO blk bound v a d st
+  -- 段階119: 始まりのない Range のブロックつきの `step` は ArgumentError（`range_step` の `NIL_P(b)`）。String の Range の `step` は、
+  -- 幅が Integer（省略は 1）なら `rb_str_upto_each` の要素を `k` 個ごとに（`strStepO`）、String なら `+` で進む（`strPlusNext`）
+  | .frange .nil _ _, "step", _ => (.error (.exc "ArgumentError" "#step iteration for beginless ranges is meaningless"), st)
+  | .frange (.str b) (.str e) x, "step", [] => strStepO blk bound v b (some e) x 1 st
+  | .frange (.str b) .nil x, "step", [] => strStepO blk bound v b none x 1 st
+  | .frange (.str b) (.str e) x, "step", [.int k] => strStepO blk bound v b (some e) x k st
+  | .frange (.str b) .nil x, "step", [.int k] => strStepO blk bound v b none x k st
+  | .frange (.str b) (.str e) x, "step", [.str t] =>
+    catchBrkO (blockLoop blk (strPlusNext b t (some e) x) 0 bound st) (fun _ st' => (.ok v, st'))
+  | .frange (.str b) .nil x, "step", [.str t] =>
+    catchBrkO (blockLoop blk (strPlusNext b t none x) 0 bound st) (fun _ st' => (.ok v, st'))
   | .frange lo hi x, "step", [s] => fstepO blk bound v lo.toValue hi.toValue s x st
   -- 段階98: 始まりが Integer で終わりが Float の Range の `each` は、始まりから1つずつ増やした Integer を、終わりと正確に比べて
   -- 越えない（端を含まなければ届かない）うちに渡す（CRuby の `range_each_func`。終わりが Float の無限大なら止まらない）
