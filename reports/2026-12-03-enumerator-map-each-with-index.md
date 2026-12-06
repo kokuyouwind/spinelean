@@ -3,7 +3,7 @@
 > このファイルは matz/spinel への報告候補の**下書き**です（未提出。提出するかどうかは人間が判断する）。
 > 見つけた経緯: 段階50（2026-12-03）で Enumerator を意味論に入れるとき、CRuby と Spinel で比べた。
 > テスト: `tests/programs/map_with_index_each.rb`（段階105 で意味論に入れた形。`shifted`）。
-> 一覧: `reports/README.md` の束 T18。
+> 束: T18・優先度: C
 
 ---
 

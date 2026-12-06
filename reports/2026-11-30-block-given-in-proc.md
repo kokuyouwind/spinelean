@@ -4,6 +4,7 @@
 > 見つけた経緯: 段階8（Proc。docs/decisions/2026-11-30-proc.md）の前に、CRuby 4.0.4 と固定した Spinel で
 > Proc の挙動を確かめたときに見つけた。spinelean の Ruby は Proc の本体の `block_given?` を読まない（`harness/ast.rb` が `Unsupported`）ので、
 > テストプログラムには入れていない（意味論で実行できないため `# spinel-bug:` の回帰テストにできない）。
+> 束: T2・優先度: S
 
 ---
 

@@ -5,6 +5,7 @@
 > Spinel の C コンパイルエラーが出た。手で縮めると、Hash の値の型と `fetch` の既定値の型がどちらも nil になりうる Integer のときに起きる。
 > テスト: `tests/programs/hash_fetch_nilable_default.rb`（`# spinel-bug:`）。ランダム差分テストは `harness/fuzz.rb` の
 > `explain_compile_error` が、`fetch` の既定値を `0` に置き換えるとコンパイルできるものをこのバグに分類する。
+> 束: T6・優先度: A
 
 ---
 

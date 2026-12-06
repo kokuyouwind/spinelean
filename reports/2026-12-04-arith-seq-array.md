@@ -4,7 +4,7 @@
 > 見つけた経緯: 段階81（2026-12-04）で、ブロックなしの `step` が返す Enumerator::ArithmeticSequence を意味論に入れ、
 > CRuby と Spinel で比べた。
 > テスト: `tests/programs/spinel_bug_arith_seq_array.rb`。
-> 一覧: `reports/README.md` の束 T25。
+> 束: T25・優先度: S
 
 ---
 

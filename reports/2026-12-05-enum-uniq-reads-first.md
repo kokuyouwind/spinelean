@@ -3,7 +3,7 @@
 > このファイルは matz/spinel への報告候補の**下書き**です（未提出。提出するかどうかは人間が判断する）。
 > 見つけた経緯: 段階92（2026-12-05）で、ブロックが受け手そのものを書き換える `uniq` を CRuby と Spinel で比べた。
 > テスト: `tests/programs/uniq_receiver_mut.rb`（`# spinel-bug:`）。
-> 一覧: `reports/README.md` の束 T10。include Enumerable の形は束 T15（each を最後まで回してから効く）と同じ原因とみられる。
+> 束: T10・優先度: B
 
 ---
 

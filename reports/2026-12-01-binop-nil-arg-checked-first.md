@@ -6,6 +6,7 @@
 > 回帰用の再現: `tests/programs/spinel_bug_binop_nil_arg.rb`
 > 原因は `reports/2026-11-29-call-argument-evaluation-order.md`（メソッド呼び出しの引数が右から左に評価される）と同じく、
 > 生成した C の関数引数の評価順に任せていること。提出するなら、あちらとまとめて1つにしてよい。
+> 束: T8・優先度: B
 
 ---
 

@@ -4,6 +4,7 @@
 > 見つけた経緯: 段階35 のランダム差分テスト（`harness/fuzz.rb --builtins --seed 503 --count 300` の 15 番。
 > 縮小後は `((3)...(p(m1(0)) % 4)).each do |i| break if false; puts(i) end` で `p` の出力が2回出た）。
 > 段階34 のメソッドとは関係なく、以前からある挙動。
+> 束: T8・優先度: B
 
 ---
 

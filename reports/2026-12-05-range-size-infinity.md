@@ -4,7 +4,7 @@
 > 見つけた経緯: 段階99（2026-12-05）で、`1..2.5` のブロックなしの `size`・`count` と端のない Range を意味論に入れて CRuby と
 > Spinel を比べた。
 > テスト: `tests/programs/spinel_bug_range_size_infinity.rb`（`# spinel-bug:`）。
-> 一覧: `reports/README.md` の束 T29。
+> 束: T29・優先度: S
 
 ---
 

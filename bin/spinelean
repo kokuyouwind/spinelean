@@ -850,8 +850,11 @@ module Spinelean
     end
     begin
       # 2. 定理の対象に登録して、意味論の AST を生成する（make ruby-lean が一致を検査する）
-      targets_text = File.read(TARGETS_FILE).sub(/^#{Regexp.escape(path)} .*\n/, "")
-      File.write(TARGETS_FILE, targets_text + "#{path} #{mod}#{by_spec ? " #{BY_SPEC}" : ''}\n")
+      # パスの順の位置に入れる（末尾に足すと、並べて足す変更がぶつかる。make check の layout-check が確かめる）
+      lines = File.readlines(TARGETS_FILE, encoding: "UTF-8").reject { _1.start_with?("#{path} ") }
+      head = lines.take_while { _1.start_with?("#") || _1.strip.empty? }
+      entries = lines.drop(head.size) + ["#{path} #{mod}#{by_spec ? " #{BY_SPEC}" : ''}\n"]
+      File.write(TARGETS_FILE, (head + entries.sort_by { _1.split.first }).join)
       system(CRUBY, File.join(ROOT, "harness", "ruby_to_lean.rb"), path, exception: true)
       FileUtils.mkdir_p(SPECS_DIR)
       File.write(spec_file, src)

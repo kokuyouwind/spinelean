@@ -4,6 +4,7 @@
 > 見つけた経緯: 段階18（2026-12-01）で Hash の `map`・`sum` を意味論に入れるとき、`each` と同じ
 > 「繰り返しの中で新しいキーを足すと RuntimeError」が成り立つかを CRuby と Spinel で比べた（`each` は段階17で一致を確認済み）。
 > テスト: `tests/programs/hash_map_add_key.rb`（`# spinel-bug:`）。
+> 束: T10・優先度: B
 
 ---
 

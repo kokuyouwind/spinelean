@@ -5,6 +5,7 @@
 > （段階17 で足した `fetch` の既定値の式が 0 で割る）。手で縮めたのが下。
 > テスト: `tests/programs/hash_fetch_default_lazy.rb`（`# spinel-bug:`）。ランダム差分テストは `harness/fuzz.rb` の
 > `KNOWN_BUGS`（`h.fetch(k, d)` を `h.key?(k) ? h[k] : d` に書き換えて意味論で評価する）でこのバグに分類する。
+> 束: T9・優先度: B
 
 ---
 

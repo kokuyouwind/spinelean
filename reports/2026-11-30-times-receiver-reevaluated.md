@@ -4,6 +4,7 @@
 > 見つけた経緯: ランダム差分テスト（`harness/fuzz.rb --seed 7 --count 400` の 129 番、縮小後は `((-1 + (0 % x0)) % 4).times { x0 = 0 }` が
 > Spinel だけ ZeroDivisionError）。ブロックの拡張（段階7）とは関係なく、以前からある挙動。
 > テスト: `tests/programs/spinel_bug_times_receiver.rb`（`# spinel-bug:`）
+> 束: T1・優先度: S
 
 ---
 

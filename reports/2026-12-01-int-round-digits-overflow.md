@@ -5,6 +5,7 @@
 > ランダム差分テスト（`harness/fuzz.rb --seed 41 --count 300` の 16 番、`spinel-differs`）でも同じ形が出た。
 > テスト: `tests/programs/int_round_digits_overflow.rb`・`tests/programs/int_round_digits_big.rb`（`# spinel-bug:`）。
 > 意味論の Spinel モードは、これらを対象外（`outOfModel`）にしている。
+> 束: T11・優先度: B
 
 ---
 

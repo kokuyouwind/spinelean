@@ -48,110 +48,10 @@ CRuby・Spinel・意味論の差分テストで支えます。
 │   ├── SpinelSem/DenoteProof.lean   # 評価器と翻訳の一致（denote_correct / runDenote_correct）
 │   ├── SpinelSem/RubyMLemmas.lean   # 仕様を証明するための補題（while の不変条件など）
 │   ├── SpinelSem/SimpAttr.lean  # simp の集合の宣言（仕様の証明でよく使う `rubym` と、生成物の等式 `Code.«m_eq»` が翻訳を開くのに使う `denote_unfold`）
-│   ├── SpinelSem/StringLemmas.lean  # 段階2: String を使う仕様の証明の補題
-│   ├── SpinelSem/ObjectLemmas.lean  # 段階3: 値オブジェクトを使う仕様の証明の補題
-│   ├── SpinelSem/HeapLemmas.lean    # 段階4: ヒープ・配列・ブロックを使う仕様の証明の補題
-│   ├── SpinelSem/YieldLemmas.lean   # 段階5: yield とブロックを渡すメソッドの仕様の証明の補題
-│   ├── SpinelSem/FloatOps.lean      # 段階6: Float（Float.Model）の操作（Integer との正確な比較・to_i・to_s など）
-│   ├── SpinelSem/FloatLemmas.lean   # 段階6: Float を使う仕様の証明の補題
-│   ├── SpinelSem/BlockCtlLemmas.lean  # 段階7: block_given?・next・break の仕様の証明の補題
-│   ├── SpinelSem/ProcLemmas.lean    # 段階8: Proc（とらえた変数・call・&blk）の仕様の証明の補題
-│   ├── SpinelSem/FloatModLemmas.lean  # 段階9: Float の % と round(n) の仕様の証明の補題
-│   ├── SpinelSem/LogicLemmas.lean   # 段階10: &&・||・!・case/when の仕様の証明の補題
-│   ├── SpinelSem/RangeLemmas.lean   # 段階11: Range・範囲のパターン・until の仕様の証明の補題
-│   ├── SpinelSem/ReturnLemmas.lean  # 段階12: メソッドからの return の仕様の証明の補題
-│   ├── SpinelSem/FloorCeilLemmas.lean  # 段階13: Float の floor(n)・ceil(n) の仕様の証明の補題
-│   ├── SpinelSem/BlockReturnLemmas.lean  # 段階14: ブロックの中の return・proc の break・Integer の桁数つきの丸めの補題
-│   ├── SpinelSem/DoWhileLemmas.lean  # 段階15: begin ... end while / until の仕様の証明の補題（本体の直前に置く不変条件）
-│   ├── SpinelSem/ProcReturnLemmas.lean  # 段階16: proc の return の行き先（呼び出しの印）の仕様の証明の補題
-│   ├── SpinelSem/HashLemmas.lean    # 段階17: Hash（Integer・String のキー）を使う仕様の証明の補題（each の不変条件など）
-│   ├── SpinelSem/EnumLemmas.lean    # 段階18: map・select・reject・sum の仕様の証明の補題（状態を変えないブロック）
-│   ├── SpinelSem/FoldLemmas.lean    # 段階19: count・min・max・sort・inject の仕様の証明の補題（挿入ソートの性質・inject の畳み込み）
-│   ├── SpinelSem/IndexLemmas.lean   # 段階20: each_with_index の仕様の証明の補題（添字つきの不変条件・途中で止まる形・添字つきの和）
-│   ├── SpinelSem/ShowLemmas.lean    # 段階21: 配列と入れ子のコレクションの表示（to_s・inspect・puts）の仕様の証明の補題
-│   ├── SpinelSem/BuiltinLemmas.lean # 段階34: よく使う組み込みメソッド（Array の <<・first・include?・join、String の split・upcase・reverse、Integer の even?・chr など）の補題
-│   ├── SpinelSem/StrLitSimp.lean    # 段階34: 文字列リテラルどうしの等しさを決める simp の手続き（rubym に入れる。証明の項は decide）
-│   ├── SpinelSem/BlockBuiltinLemmas.lean  # 段階35: ブロックつきの upto・downto・each_char・each_slice の補題（繰り返しの不変条件）
-│   ├── SpinelSem/SymConstLemmas.lean # 段階38: Symbol・定数・多重代入の仕様の証明の補題
-│   ├── SpinelSem/ExcLemmas.lean     # 段階39: 既定引数・is_a?・raise・rescue・ensure の仕様の証明の補題
-│   ├── SpinelSem/RetryLemmas.lean   # 段階41: rescue の else・retry の仕様の証明の補題（rescueLoop）
-│   ├── SpinelSem/StructLemmas.lean  # 段階41: Struct のメンバーの読み書きの補題
-│   ├── SpinelSem/DataLemmas.lean    # 段階42: Data・Struct の new（ヒープの末尾にメンバーのフィールドを置く）の補題
-│   ├── SpinelSem/ComparableLemmas.lean  # 段階43: include Comparable の clamp・between? と組み込みの <=> の補題
-│   ├── SpinelSem/EnumerableLemmas.lean  # 段階44: include Enumerable の補題（each の高階の仕様 EachYields から sum・count・max）
-│   ├── SpinelSem/EnumMoreLemmas.lean    # 段階45: 途中で止まりうる each の高階の仕様 EachStops と find の一般の仕様（enum_find_call）
-│   ├── SpinelSem/BuiltinEnumLemmas.lean # 段階46: EachStops から any?・first・include? の一般の仕様（組み込みの Array・Range・Hash の Enumerable は Eval の builtinEnumTable）
-│   ├── SpinelSem/FloatStepLemmas.lean   # 段階47: Float の step（ruby_float_step）の性質（終わりを越えない・回数の誤差の扱い）
-│   ├── SpinelSem/BlockSplatLemmas.lean  # 段階48: 配列を分解して受け取る組み込みのブロック（blockO_splat）と String の配列の min・max・sort の補題
-│   ├── SpinelSem/FormatOps.lean     # 段階49: format の書式の読み方と並べ方（%f は CRuby の BSD__dtoa のモード3の近道を Float.Model で写す）
-│   ├── SpinelSem/FormatLemmas.lean  # 段階49: print（改行なしで書く）と format・String#% の仕様の証明の補題（stdout は書き出した文字列の列）
-│   ├── SpinelSem/NumMixLemmas.lean  # 段階50: Integer と Float の混ざった配列の min・max・sort と、途中で止まる組み込みの Array#each（each_arr_stops）の補題
-│   ├── SpinelSem/EnumNextLemmas.lean  # 段階52: 配列の each の Enumerator の next（i 番目を返す・最後で StopIteration）と loop の一般の仕様（段階56 で値を使う loop と StopIteration#result の loop_value）
-│   ├── SpinelSem/RangeHashFindLemmas.lean  # 段階57: 組み込みの Range・Hash の find・any? の一般の仕様（Hash の %each_assoc の途中で止まる繰り返し each_assoc_stops）
-│   ├── SpinelSem/PredIndexLemmas.lean  # 段階58: all?・none?・find_index の一般の仕様（include Enumerable の EachStops と、組み込みの Array・Range・Hash）
-│   ├── SpinelSem/EwiEnumLemmas.lean    # 段階59: ブロックなしの each_with_index（配列・Range）の Enumerator の next・peek の前提（PackSeqR、値は新しい配列 [x, i]）
-│   ├── SpinelSem/FindIndexValLemmas.lean  # 段階59: 値を渡す find_index(obj)（組み込みの Array）の一般の仕様
+│   ├── SpinelSem/*Lemmas.lean ほか  # 段階ごとの補題と定義。役割は各ファイル先頭の `/-! # 見出し -/` に書く
+│   │                            #   （一覧は `ruby scripts/layout_check.rb --modules`。ここに1ファイル1行で足さない）
 │   ├── SpinelSem/YieldProtocol.lean     # 値を順にブロックに渡す呼び出しの約束ごと（述語 ChunkYields・ChunkYieldsW・PackStopsW・ChunkStopsW・例外で抜けてよい ChunkStopsE（段階113）・ChunkErrW・ChunkErrStopsW・自分では終わらない PackUntilW と、述語どうしの関係、受け渡しの段 *_fwd・*_layer。docs/decisions/2026-12-04-yield-protocol.md）
-│   ├── SpinelSem/ChunkModel.lean        # chunk の区切りのモデル（chunkRuns・特別なキーも扱う chunkRunsK・キーの種類 PlainKey・NormKey・ChunkKey・ReservedSym。意味論の評価によらない）
-│   ├── SpinelSem/ChunkRunLemmas.lean    # chunk の区切りの中身の性質（つなぐと元の列・空でない・となりのキーは違う・区切りの中の要素とキー・区切りの数。意味論の評価によらない）
-│   ├── SpinelSem/ChunkPLemmas.lean      # chunk の中心の繰り返し %chunk_p の一般の仕様（評価器を開くのは要素1つぶんの chunk_p_step と、終わり方の違う arr_chunk_p_stopsK・arr_chunk_p_errStopsK の 2 本。ほかの形はその系）
-│   ├── SpinelSem/ChunkEachLemmas.lean   # 段階60: ブロックを覚える chunk の Enumerator（x.%chunk_e(pr)）の受け渡しの段（組の配列の %chunk_y・Enumerator の %each_pack・each。段ごとにメソッドを開く等式 *_unfold を示し、仕様は YieldProtocol の *_layer から出す。Enumerator の段 enumr_fwd_* は chunk_while・slice_when と共通）
-│   ├── SpinelSem/SliceModel.lean        # chunk_while・slice_when の区切りのモデル（sliceRuns・sliceCut。意味論の評価によらない）
-│   ├── SpinelSem/SliceEachLemmas.lean   # 段階61: ブロックを覚える chunk_while・slice_when の Enumerator の中心の繰り返し（arr_slice_p_stopsF_v）と受け渡しの段（each・%each_pack。Proc の値の真偽だけを使う _v 版と true / false の版。ほかの形は系）
-│   ├── SpinelSem/SliceRunLemmas.lean    # 段階62: 区切りの中身の性質（区切りの中のとなりどうし AdjAll・元の列の連続した部分・区切りの極大性 sliceRuns_covers と両どなりで切れている sliceRuns_maximal・長さの最大 maxLen。意味論の評価によらない）
-│   ├── SpinelSem/ChunkMapLemmas.lean    # 段階63: Enumerator の map の一般の仕様 enumr_map_yieldsW（正常に終わる形と例外で止まる形を 1 本で示す enumr_map_endW の系。ほかのメソッドも同じ形。docs/decisions/2026-12-04-proof-dedup.md。ブロックが決まった番地を書き換えてよい ChunkYieldsW を前提にする）と chunk の場合
-│   ├── SpinelSem/EnumrSelectLemmas.lean # 段階64: Enumerator の to_a・select・reject の一般の仕様（enumr_select_yieldsW など）と chunk の場合（結果の配列の中身 RunsAtF）
-│   ├── SpinelSem/SliceMapLemmas.lean    # 段階65: chunk_while・slice_when の Enumerator の map・select・reject・to_a（結果の配列の中身 SliceAtF）と Enumerator の filter_map の一般の仕様（enumr_filter_map_yieldsW）
-│   ├── SpinelSem/PartitionLemmas.lean   # 段階66: Enumerator の partition と take_while（break で止まりうる %each_pack の形 PackStopsW を前提にする。配列・Range の each の Enumerator）の一般の仕様
-│   ├── SpinelSem/DropWhileLemmas.lean   # 段階68: 組み込みの Array の take_while・drop_while（最後に切り出す %take・%drop）と Enumerator の drop_while の一般の仕様（配列・Range・chunk・slice_when の場合）
-│   ├── SpinelSem/ChunkTakeWhileLemmas.lean  # 段階69: chunk・chunk_while・slice_when の Enumerator の take_while（ブロックの値が渡す値ごとに決まる場合の enumr_take_while_sel）
-│   ├── SpinelSem/ChunkKeyLemmas.lean    # 段階70: chunk のキーが Symbol・nil・:_separator・:_alone の場合（区切り chunkRunsK、キー ChunkKey）の to_a・select・reject・map
-│   ├── SpinelSem/RangeHashWhileLemmas.lean  # 段階71: 組み込みの Range・Hash の take_while・drop_while（Hash は組の配列の番地で言う HashPairs）と Range の find_index(obj) の一般の仕様
-│   ├── SpinelSem/ChunkKeyWhileLemmas.lean   # 段階72: キーが Symbol・nil・:_separator・:_alone の chunk の Enumerator の partition・drop_while・take_while
-│   ├── SpinelSem/ChunkReservedLemmas.lean   # 段階73: chunk のキーが _ で始まるほかの Symbol（ReservedSym）のときの RuntimeError: %each_pack が例外で止まるとき（ChunkErrW）の Enumerator の map の一般の仕様 enumr_map_errW と chunk の場合
-│   ├── SpinelSem/ChunkKeyIndexLemmas.lean   # 段階74: Enumerator の each_with_index の一般の仕様とキーつき chunk の each_with_index・filter_map、予約 Symbol の例外を to_a・select・filter_map・partition へ（*_errW。段階87 でブロックの raise も含む ChunkStop の *_errG に一般化）
-│   ├── SpinelSem/ArrayEqLemmas.lean     # 段階75: Array#==（別の番地の配列どうしを要素で比べる eqH）の性質と Hash の find_index([k, v]) の一般の仕様
-│   ├── SpinelSem/ChunkErrMoreLemmas.lean  # 段階76: 予約 Symbol の例外を reject・each_with_index・take_while・drop_while へ（*_errW。段階87 で ChunkStop の *_errG に一般化）と chunk_while・slice_when の each_with_index
-│   ├── SpinelSem/HashEqLemmas.lean      # 段階76: Hash#==（別の番地の Hash どうしを組で比べる eqH。既定値は比べない）の性質（HashSame）
-│   ├── SpinelSem/ArrayIndexLemmas.lean  # 段階77: Array#index・delete・uniq・- の一般の仕様（index は find_index と同じ本体、uniq は はじめて出た要素の列 uniqL）
-│   ├── SpinelSem/ShiftUniqLemmas.lean   # 段階78: Array#shift とブロックつきの uniq（uniqByL）・delete の一般の仕様（段階88 で状態を変えるブロックの uniq の arr_uniq_blk_inv と uniqKeysL、段階91 でブロック1回ぶんの共通の段 uniq_blk_step）
-│   ├── SpinelSem/UniqEnumLemmas.lean    # 段階91: 状態を変えるブロックを渡す Range・Hash・include Enumerable の uniq の一般の仕様（ブロックが状態を変えてよい each の約束 EachYieldsW。段階92 でブロックが受け手を書き換える hash_uniq_blk_end・EachYieldsMW）
-│   ├── SpinelSem/UniqPlainLemmas.lean   # 段階93: ブロックなしの Range・Hash・include Enumerable の uniq の一般の仕様と、配列のインスタンス変数に任せる each の EachYieldsMW（each_ivar_arr_yieldsMW）
-│   ├── SpinelSem/TallyGroupLemmas.lean  # 段階94: Float のキーの tally・group_by の一般の仕様（eql? で比べる。tally の表 tallyEql、group_by の結果のヒープ groupHeap。tally の本体の1回 tally_step）
-│   ├── SpinelSem/GroupTallyEnumLemmas.lean  # 段階95: 状態を変えるブロックの group_by（Array・Range・include Enumerable）と Range・include Enumerable の tally（本体の1回 group_blk_step、結果 GroupAt。段階96 で受け手の配列を書き換える arr_group_by_blk_mut_inv）
-│   ├── SpinelSem/GroupHashLemmas.lean   # 段階96: 状態を変えるブロックの Hash の group_by（受け手の Hash も書き換えうる hash_group_by_blk_mut_inv。値の配列の中身は組の配列の番地の列 PairsAt）
-│   ├── SpinelSem/FloatRangeLemmas.lean  # 段階97: Float の Range（Value.frange）の include?・step の不変条件 frange_step_inv・終わりを越えない frange_step_le_end・繰り返すメソッドの TypeError
-│   ├── SpinelSem/FloatRangeMoreLemmas.lean  # 段階98: Float の Range の残り（cover? に Range を渡す形の coverRangeR と従来の形の一致 coverRangeR_int、1..2.5 の each の不変条件 each_frange_inv）
-│   ├── SpinelSem/EndlessRangeLemmas.lean  # 段階99: 1..2.5 の sum・count・size と、終わり・始まりのない Range（1.. と ..3）の cover?・each・first(n) の補題（first(n) は Range#first の本体 rangeFirstM）
-│   ├── SpinelSem/RangeLastLemmas.lean   # 段階100: Integer の Range の first(n)（range_first_call）と、Range#last(n)（rb_int_range_last の写し rangeLastM。range_last_call・始まりのない beginless_last_call）の補題
-│   ├── SpinelSem/ArrayFirstLastLemmas.lean  # 段階101: Array#first(n)・last(n) の一般の仕様（末尾の n 個 lastN と、first(n) と last(len - n) をつなぐと元の列）
-│   ├── SpinelSem/FloatRangeLastLemmas.lean  # 段階102: 1..2.5 の to_a（frange_to_a_call）と last(n)（to_a の last(n)。frange_last_call）
-│   ├── SpinelSem/EndlessIndexLemmas.lean    # 段階102: 自分では終わらない %each_pack（PackUntilW）の Enumerator の each_with_index（利用者のブロックの break で止まる）と終わりのない ArithmeticSequence の当てはめ
-│   ├── SpinelSem/EndlessWithIndexLemmas.lean  # 段階103: 自分では終わらない %each_pack の Enumerator の with_index(o)（ブロックつき・ブロックなしの Enumerator の each）と first(0)（共通の繰り返しは EndlessIndexLemmas の wi_core_untilW）
-│   ├── SpinelSem/MapWithIndexLemmas.lean  # 段階105・106: ブロックの値を集める map の Enumerator の with_index・each_with_index・each（値が添字で決まる PackMaps と、値の列を不変条件に入れてヒープの書き換えも許す PackMapsW。段階107 で値の数を前もって決めない PackMapsD と blockLoop_valsD）
-│   ├── SpinelSem/MapMutLemmas.lean      # 段階107: 元の配列を書き換えるブロックを渡す Array#map（map_arr_valsD）と xs.map.with_index（PackMapsD の with_index の段 wi_core_mapsD・arr_map_with_index0D）
-│   ├── SpinelSem/EnumSelfLemmas.lean    # 段階108: 終わりのある列の Enumerator の長さより大きい first(n)・take(n)（enumr_take_stopsW・ys.take n の当てはめ）。Enumerator 自身を書き換えるブロックの each は PartitionLemmas の arr_enum_chunkStopsW
-│   ├── SpinelSem/EnumStopIterLemmas.lean  # 段階109: 配列の each の Enumerator の map で、ブロックが Enumerator 自身などを書き換えてよい形（enumr_arr_map_mut）。each のブロックが例外で抜ける形 arr_enum_chunkStopsE は PartitionLemmas、map の一般形 enumr_map_endWM は ChunkMapLemmas。段階110 で %each_pack の約束ごとを出す arr_enum_packYieldsW を切り出した。段階111 で受け手を問わない enumr_each_map_mut と Range の range_enum_packYieldsW（each の一般形 enum_chunkStopsE・EachStopsOn は PartitionLemmas）
-│   ├── SpinelSem/EnumSelectMutLemmas.lean  # 段階110: 配列の each の Enumerator の select・reject・filter_map で、ブロックが Enumerator 自身などを書き換えてよい形（enumr_arr_select_mut など）。一般形 enumr_select_endWM・enumr_reject_endWM は EnumrSelectLemmas、enumr_filter_map_endWM は SliceMapLemmas。段階111 で受け手を問わない enumr_each_select_mut など（配列の形はその系、Range は range_enum_packYieldsW を渡す）
-│   ├── SpinelSem/AseqSelfLemmas.lean    # 段階112: 終わりのある ArithmeticSequence の next（enumr_aseq_next・StopIteration の enumr_aseq_next_end）と、ブロックが Enumerator 自身を書き換えてよい %each_pack（aseq_enum_packYieldsW。前提 P つきの enumr_pack_*_mut に渡す）
-│   ├── SpinelSem/MapExcLemmas.lean      # 段階113: ブロックが例外で抜けてよい Enumerator の map の一般の仕様 enumr_map_stopsE（%each_pack の約束ごと ChunkStopsE は YieldProtocol、ArithmeticSequence の形 aseq_enum_chunkStopsE は AseqSelfLemmas）と、配列・Range の arr_enum_stopsE・range_enum_stopsE
-│   ├── SpinelSem/SelectExcLemmas.lean   # 段階114: ブロックが例外で抜けてよい Enumerator の select・reject・filter_map の一般の仕様（enumr_select_stopsE など。%each_pack は ChunkStopsE）
-│   ├── SpinelSem/FloatEndlessStepLemmas.lean  # 段階103: Float の終わりのない step（float_step_inf_breaks。段階104 で前提を外した float_step_inf_breaks_fin と Integer の受け手の int_float_step_inf_breaks）
-│   ├── SpinelSem/FloatFiniteLemmas.lean  # 段階104: |n| < 2^970 の整数を倍精度にした値は有限（intToFloat_isFinite・丸めの指数の上限 ofInt_bnd）と、終わりが無限大の step の回数は無限大（floatStepSize_infEnd）
-│   ├── SpinelSem/TakeWhileErrLemmas.lean  # 段階78: 例外の前にブロックが偽を返して止まる take_while の一般の仕様（break と例外の両方で止まりうる ChunkErrStopsW を前提にする）と chunk の場合
-│   ├── SpinelSem/UnshiftInsertLemmas.lean # 段階79: Array#unshift・insert（並びを崩さずに入れる insertSortedL）と Float を含む uniq・-・delete の補題
-│   ├── SpinelSem/SliceErrLemmas.lean    # 段階80: chunk_while・slice_when のブロックが例外を起こす形の受け渡し（SliceProcErr・*_errStopsF_v・enumr_slice_map_err。中心の繰り返しの一般形は SliceEachLemmas の arr_slice_p_core）
-│   ├── SpinelSem/RotateLemmas.lean      # 段階80: Array#rotate・rotate!（arrRotate の長さ・並べ替え・i 番目・重ねた回転・逆回転）の補題
-│   ├── SpinelSem/AseqLemmas.lean        # 段階81: ブロックなしの step が返す ArithmeticSequence（内部の配列の %aseq_y・Enumerator の %each_pack・作る段 int_step_aseq・to_a・map。CRuby の長さの式 aseqIntSize と each の回数の一致 aseq_cond_iff）
-│   ├── SpinelSem/AseqSizeLemmas.lean    # 段階82: ArithmeticSequence の size・last・last(n) が each の値の列と一致すること（CRuby の式 aseqIntSize・aseqIntLast、Spinel モードの前提 AseqSmall）と、Range の step で作る range_step_aseq
-│   ├── SpinelSem/AseqSumLemmas.lean     # 段階83: Enumerator の sum の一般の仕様（enumr_sum_yieldsW）と ArithmeticSequence の sum（stepInts・和の公式 stepInts_sum_two）・引数1つのブロックの map（enumr_aseq_map_blk1）
-│   ├── SpinelSem/EndlessStepLemmas.lean # 段階84: 終わりのない step（break で止まる inf_step_breaks）とキーワード引数の step（%step_kw は位置の引数の step と同じ）・ブロックつきの step の不変条件 step_inv
-│   ├── SpinelSem/EndlessAseqLemmas.lean # 段階85: 終わりのない ArithmeticSequence の first(n)・next・peek（自分では終わらない %each_pack の約束ごと PackUntilW・PackSeqU を前提にした一般の仕様 enumr_first_untilW・enum_next_u の当てはめ）
-│   ├── SpinelSem/EndlessTakeLemmas.lean # 段階86: Enumerator の find の一般の仕様 enumr_find_endW（PackStopsW と PackUntilW の2つの形）と、終わりのない ArithmeticSequence の find・take_while（take は EndlessAseqLemmas の enumr_take_untilW。chunk のブロックの例外は ChunkPLemmas の ChunkStop）
-│   ├── SpinelSem/WhileBreakLemmas.lean  # 実証「to_s と to_i の往復」: break で抜ける while の不変条件の補題
-│   ├── SpinelSem/BlockRunLemmas.lean    # 実証「Integer#times の裏づけ」: ブロックの本体がよく振る舞うこと（BlockRunOk）とその範囲（tame）
 │   ├── SpinelSem/SpecSupport.lean   # 段階22: bin/spinelean が作る全体の出力の定理の補題（program_output_of_run。段階28・30 で文ごとの仕様 TopStep・TopCall・TopCallBlock、段階31 で入れ子の呼び出しの TopArgs・topStep_of_*）
-│   ├── SpinelSem/PLemmas.lean       # 段階29: p（inspect を1行ずつ出して引数を返す）の仕様の証明の補題
 │   ├── SpinelSem/Specs/         # Ruby のファイルごとの定理（harness/targets.txt の全対象。段階25 で既存の *Examples.lean を移した）
 │   │                            #   見出し「メソッドの仕様」より上は bin/spinelean が作る生成部分（全体の出力の定理）、下は手で書き足す仕様
 │   ├── SpinelSem/NoWhile.lean   # DSL から生成したプログラムは while を含まない
@@ -181,7 +81,7 @@ CRuby・Spinel・意味論の差分テストで支えます。
 ├── docs/coverage/           # harness/coverage.rb --update の生成物（拾えるプログラムの数と、拾えない理由の多い順）
 ├── docs/decisions/          # 設計判断の記録（1判断1ファイル、日付入り）
 ├── docs/trust-boundary.md   # 何が「証明済み / テスト済み / 信頼する基盤」かの一覧（主要定理・テストの方法・信頼する基盤）
-├── docs/trust-boundary/     # 上の長い一覧: lemmas.md（段階ごとの補題と Specs の定理）、statement-history.md（主張の変更の記録）、semantics.md（意味論の段階ごとの範囲）
+├── docs/trust-boundary/     # 上の長い一覧: changes/（段階115からの変更ごとの記録。1変更1ファイル）と、段階114で閉じた lemmas.md・statement-history.md・semantics.md・ast-history.md
 ├── docs/spinelean-getting-started.md # はじめての spinelean の Ruby（ふつうの Ruby からの書き換え・まだ書けないもの。段階33）
 ├── docs/spinelean-spec-guide.md # メソッドの仕様の書き方（bin/spinelean add --by-spec が作るひな形の埋め方。段階27）
 ├── scripts/check-proofs.sh  # sorry・axiom などの検査
@@ -217,7 +117,20 @@ CRuby・Spinel・意味論の差分テストで支えます。
 
 - `make check` が通ること。最終メッセージに結果の要約行を貼る
 - 定理を足しても一覧に並べる作業は要らない（`make check` の `proofs` が `lean/SpinelSem/` の全定数の公理を調べる。docs/decisions/2026-12-04-remove-checks-lean.md）
-- 信頼する基盤が増えた・減ったら `docs/trust-boundary.md` を更新する（補題の一覧は `docs/trust-boundary/lemmas.md`、主張の変更の記録は `statement-history.md`、意味論の範囲は `semantics.md` に足す）
+- 段階や変更ごとの記録は `docs/trust-boundary/changes/<決定の記録と同じ名前>.md` に1ファイルで書く
+  （節は「補題と定理」「主張の変更」「意味論の範囲」「信頼する基盤」。書き方は changes/README.md）。
+  信頼する基盤の要約が変わったときだけ `docs/trust-boundary.md` を直す
+
+## ぶつかりにくくする決まり（docs/decisions/2026-12-06-conflict-free-layout.md）
+
+並行するスレッドや外からの PR が、関係のない変更どうしでぶつからないようにする。`make check` の `layout-check` が確かめる。
+
+- 段階ごとの記録・説明は、共有のファイルの末尾に足さず新しいファイルに書く（`docs/trust-boundary/changes/`、新しい Lean のファイルの
+  `/-! # 見出し -/`、`reports/` の新しい下書き）。閉じた記録（`docs/trust-boundary/` の lemmas.md・statement-history.md・semantics.md・
+  ast-history.md）は書き換えない
+- 一覧のファイル（`lean/SpinelSem.lean` の import、`harness/targets.txt`）は末尾ではなく名前の順の位置に入れる
+- Makefile の `.PHONY` と、`check-diff`・`check-static` の前提は1行に1つ
+- 報告の下書きは、先頭に `> 束: Tn・優先度: X` を書く。`reports/README.md` には新しい束のときだけ1行足す
 
 ## 証明のルール（最重要・例外なし）
 

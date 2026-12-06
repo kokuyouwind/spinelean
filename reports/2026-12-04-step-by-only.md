@@ -4,7 +4,7 @@
 > 見つけた経緯: 段階84（2026-12-04）で、キーワード引数の `step` と終わりのない `step` を意味論に入れ、
 > CRuby と Spinel で比べた。
 > テスト: `tests/programs/spinel_bug_step_by_only.rb`。
-> 一覧: `reports/README.md` の束 T26。
+> 束: T26・優先度: B
 
 ---
 

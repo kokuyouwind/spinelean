@@ -3,7 +3,7 @@
 > このファイルは matz/spinel への報告候補の**下書き**です（未提出。提出するかどうかは人間が判断する）。
 > 見つけた経緯: 段階97（2026-12-05）で、Float の Range を意味論に入れて CRuby と Spinel を比べた。
 > テスト: `tests/programs/spinel_bug_float_range_each.rb`（`# spinel-bug:`）。
-> 一覧: `reports/README.md` の束 T28。
+> 束: T28・優先度: B
 
 ---
 

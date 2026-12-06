@@ -2,6 +2,8 @@
 
 [信頼の境界](../trust-boundary.md) の「テスト済み」の続き。段階ごとの意味論の範囲、対象外とした項目、検証に使うテストプログラムをまとめる。
 
+> この記録は段階114で閉じた（docs/decisions/2026-12-06-conflict-free-layout.md）。以後の変更は [changes/](changes/) に1変更1ファイルで書く。このファイルは `make check` の `layout-check` が変更を止める。
+
 ## 意味論の Integer（docs/decisions/2026-11-29-minimal-subset.md）
 
 - CRuby モード: 多倍長整数（Lean の `Int`）

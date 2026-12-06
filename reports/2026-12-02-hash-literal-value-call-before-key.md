@@ -4,6 +4,7 @@
 > 見つけた経緯: 段階35 のランダム差分テストで「未分類」として残った 502 番シードの 75 番と 504 番シードの 18 番（`--builtins`。どちらも評価順で出力の順番が違う）。
 > 段階36 で縮小して原因を絞った。ファザーは `harness/fuzz.rb` の `KNOWN_BUGS` の `hash-literal-value-call-before-key` に分類する。
 > テスト: `tests/programs/spinel_bug_hash_literal_order.rb`（`# spinel-bug:`）。
+> 束: T8・優先度: B
 
 ---
 

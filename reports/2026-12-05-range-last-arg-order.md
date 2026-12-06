@@ -3,7 +3,7 @@
 > このファイルは matz/spinel への報告候補の**下書き**です（未提出。提出するかどうかは人間が判断する）。
 > 見つけた経緯: 段階100（2026-12-05）で、`Range#last(n)`（CRuby 4.0.4 の `rb_int_range_last`）を意味論に入れて CRuby と Spinel を比べた。
 > テスト: `tests/programs/spinel_bug_range_last_arg_order.rb`（`# spinel-bug:`）。
-> 一覧: `reports/README.md` の束 T29。
+> 束: T29・優先度: B
 
 ---
 

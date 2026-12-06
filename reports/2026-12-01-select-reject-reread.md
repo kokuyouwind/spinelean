@@ -4,6 +4,7 @@
 > 見つけた経緯: 段階18（2026-12-01）で `select`・`reject` を意味論に入れるとき、CRuby の実装（`ary_reject`・
 > `rb_hash_select`・`rb_hash_reject`）と Spinel を、ブロックの中で受け手を書き換えるプログラムで比べた。
 > テスト: `tests/programs/enum_capture_spinel.rb`（`# spinel-bug:`）。ランダム差分テストはブロックの中で受け手を書き換えないので出ない。
+> 束: T10・優先度: B
 
 ---
 

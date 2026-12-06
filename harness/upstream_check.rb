@@ -23,6 +23,7 @@ require "optparse"
 require "time"
 require "etc"
 require_relative "runners"
+require_relative "report_meta"
 
 # 実行環境のロケールが C でも、下書き・前回の結果・プログラムの出力を UTF-8 として読む
 Encoding.default_external = Encoding::UTF_8
@@ -65,11 +66,8 @@ end
 
 def version(spinel) = `#{spinel} --version`.strip
 
-# reports/README.md の一覧の表から、下書きごとの束と優先度を読む
-def bundles
-  File.read(File.join(ROOT, "reports", "README.md"), encoding: "UTF-8").scan(/^\| (\d{4}-\d\d-\d\d-[\w-]+) \| (T\d+) \| ([SABC]) \|/)
-      .to_h { |name, t, pr| [name, { bundle: t, priority: pr }] }
-end
+# 下書きごとの束と優先度（下書きの先頭の行。harness/report_meta.rb）
+def bundles = ReportMeta.load(ROOT).transform_values { _1.slice(:bundle, :priority) }
 
 Run = Struct.new(:cruby, :pinned, :upstream) do
   def pinned_diff? = pinned != cruby

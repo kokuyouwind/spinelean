@@ -4,6 +4,7 @@
 > 見つけた経緯: 段階35 で `upto`・`downto` を意味論に足したときの差分テスト（`tests/programs/block_builtins.rb` を書いているとき）。
 > `n.times { n = 1 }` の受け手の読み直し（reports/2026-11-30-times-receiver-reevaluated.md）と同じ形。
 > テスト: `tests/programs/spinel_bug_upto_limit.rb`（`# spinel-bug:`）
+> 束: T1・優先度: S
 
 ---
 

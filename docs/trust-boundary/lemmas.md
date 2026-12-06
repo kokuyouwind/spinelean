@@ -3,6 +3,8 @@
 [信頼の境界](../trust-boundary.md) の「証明済み」の続き。段階ごとの補題と、Ruby ファイルごとの仕様定理（`lean/SpinelSem/Specs/`）をまとめる。
 公理の検査は `scripts/AxiomAudit.lean`（`make check` の `proofs`）が全定数に対して行う。
 
+> この記録は段階114で閉じた（docs/decisions/2026-12-06-conflict-free-layout.md）。以後の変更は [changes/](changes/) に1変更1ファイルで書く。このファイルは `make check` の `layout-check` が変更を止める。
+
 | 定理 | 内容 |
 | --- | --- |
 | `strToI_toString_nat` | 段階2（不変な String、`docs/decisions/2026-11-30-string.md`）。0 以上の n の `to_s` を `String#to_i` で読むと n になる（Spinel モードは int64 に収まる場合） |
