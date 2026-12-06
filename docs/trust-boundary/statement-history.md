@@ -491,3 +491,7 @@ Enumerator 自身を書き換えてよい形の `arr_enum_chunkStopsW` を足し
 呼ぶときの状態の前提を任意にした形 `chunkStopsW_layer`・`enumr_pack_map_mut`・`enumr_pack_select_mut`・`enumr_pack_reject_mut`・
 `enumr_pack_filter_map_mut` を足し、`packStopsW_layer` と段階111 の `enumr_each_map_mut`・`enumr_each_select_mut`・`enumr_each_reject_mut`・
 `enumr_each_filter_map_mut` はその系として証明し直した（主張は同じ）。
+
+段階113（2026-12-06、`docs/decisions/2026-12-06-map-exc.md`）は凍結した主張も既存の補題の主張も変えていない。意味論も変えていない。
+ブロックが例外で抜けてよい形 `ChunkStopsE`・`chunkStopsE_layer`・`arr_aseq_y_stopsE`・`aseq_enum_chunkStopsE`・`enumr_map_stopsE` を足し、
+`arr_aseq_y_stopsW` と段階112 の `aseq_enum_chunkStopsW` はその系として証明し直した（主張は同じ）。

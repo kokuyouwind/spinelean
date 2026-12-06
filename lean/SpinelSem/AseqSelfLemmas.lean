@@ -34,10 +34,28 @@ theorem aseqRecv_of_append {h : Heap} {a w : Nat} (hR : AseqRecv h a w) :
 
 /-! ## Enumerator 自身を書き換えるブロック -/
 
+/-- **ArithmeticSequence の `%each_pack`（Enumerator 自身を書き換えてよく、例外で抜けてよい形）**（段階113）: 番地 `a` の
+Enumerator が内部の配列 `[r, a', b, s, x]`（番地 `w`）の `%aseq_y` を覚えていれば（呼ぶときの状態の前提 `AseqRecv`）、
+`%each_pack` は `stepVals a' b x s` を順にブロックに渡す。ブロックは途中で `break` か例外で抜けてよく、そのときは `%each_pack` も
+同じ失敗で終わる（たとえばブロックの中の `e.next` が最後で起こす StopIteration）。覚えた配列とメソッドを読むのは呼んだときの
+1回だけなので、ブロックは Enumerator の番地 `a` を書き換えてよい（`W a` でもよい）。内部の配列 `w` は書き換えない。 -/
+theorem aseq_enum_chunkStopsE {W : Nat → Prop} {ms : Methods} {k a w : Nat} {r : Value} {a' b s : Int} {x : Bool}
+    {c : Ctx} {h : Heap}
+    (hms0 : NoDef ms "Enumerator#%each_pack&") (hms1 : NoDef ms "Array#%aseq_y&") (hwW : ¬ W w)
+    (hw : arrGet h w = some [r, .int a', .int b, .int s, .bool x])
+    (hr : (r = .int a' ∧ x = false) ∨ r = .range a' b x) (hs : s ≠ 0)
+    (hfuel : (stepVals a' b x s).length < c.fuel) :
+    ChunkStopsE W (fun y st => table ms (k + 4) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a]
+      { c with blk := some y } st) (fun st => AseqRecv st.heap a w) h (stepVals a' b x s).length (seqR (stepVals a' b x s)) :=
+  chunkStopsE_layer (ls := [enumX, enumY]) (table ms (k + 3)) c
+    (fun E v hx hls => restore_xy_set hx (hls "%y" (by simp [enumY])) v) (arr_aseq_y_stopsE hms1 hwW hw hr hs hfuel)
+    (fun _ _ ⟨_, hf, hrecv, hmeth⟩ _ => enumr_aseq_pack_unfold hms0 hf hrecv hmeth) ⟨rfl, rfl, by simp [enumX, enumY]⟩
+
 /-- **ArithmeticSequence の `%each_pack`（Enumerator 自身を書き換えてよい形）**: 番地 `a` の Enumerator が内部の配列
 `[r, a', b, s, x]`（番地 `w`）の `%aseq_y` を覚えていれば（呼ぶときの状態の前提 `AseqRecv`）、`%each_pack` は `stepVals a' b x s` を
 順にブロックに渡す（途中で `break` で抜けてよい）。覚えた配列とメソッドを読むのは呼んだときの1回だけなので、ブロックは
-Enumerator の番地 `a` を書き換えてよい（`W a` でもよい）。内部の配列 `w` は書き換えない。`enumr_aseq_packW`（`¬ W a` の形）の一般化。 -/
+Enumerator の番地 `a` を書き換えてよい（`W a` でもよい）。内部の配列 `w` は書き換えない。`enumr_aseq_packW`（`¬ W a` の形）の一般化。
+段階113 から `aseq_enum_chunkStopsE` の系。 -/
 theorem aseq_enum_chunkStopsW {W : Nat → Prop} {ms : Methods} {k a w : Nat} {r : Value} {a' b s : Int} {x : Bool}
     {c : Ctx} {h : Heap}
     (hms0 : NoDef ms "Enumerator#%each_pack&") (hms1 : NoDef ms "Array#%aseq_y&") (hwW : ¬ W w)
@@ -46,9 +64,7 @@ theorem aseq_enum_chunkStopsW {W : Nat → Prop} {ms : Methods} {k a w : Nat} {r
     (hfuel : (stepVals a' b x s).length < c.fuel) :
     ChunkStopsW W (fun y st => table ms (k + 4) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a]
       { c with blk := some y } st) (fun st => AseqRecv st.heap a w) h (stepVals a' b x s).length (seqR (stepVals a' b x s)) :=
-  chunkStopsW_layer (ls := [enumX, enumY]) (table ms (k + 3)) c
-    (fun E v hx hls => restore_xy_set hx (hls "%y" (by simp [enumY])) v) (arr_aseq_y_stopsW hms1 hwW hw hr hs hfuel)
-    (fun _ _ ⟨_, hf, hrecv, hmeth⟩ _ => enumr_aseq_pack_unfold hms0 hf hrecv hmeth) ⟨rfl, rfl, by simp [enumX, enumY]⟩
+  chunkStopsW_of_chunkStopsE (aseq_enum_chunkStopsE hms0 hms1 hwW hw hr hs hfuel)
 
 /-- ArithmeticSequence の Enumerator（番地 `a`、内部の配列は番地 `w`）の `%each_pack` は、ブロックが番地 `W0` と、呼び出し側が作った
 結果の配列（番地 `h.length`）を書き換えても、`stepVals a' b x s` を順に渡して正常に終わる（ブロックが止まらなければ。
