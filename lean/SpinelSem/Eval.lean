@@ -32,11 +32,6 @@ def RangeEnd.isNil : RangeEnd → Bool
   | .nil => true
   | _ => false
 
-/-- 端が Integer か（段階114。始まりのない Range の `reverse_each`）。 -/
-def RangeEnd.isInt : RangeEnd → Bool
-  | .int _ => true
-  | _ => false
-
 /-- 端の `to_s`（`nil` は空の文字列。`(1..).to_s` は `"1.."`）。 -/
 def RangeEnd.toS : RangeEnd → String
   | .int n => toString n
@@ -4017,6 +4012,11 @@ def enumFallback (c f : String) (blk : Bool) : Bool :=
 def frangeFallback (hi : RangeEnd) (f : String) : Bool :=
   -- 段階99: 終わりのない Range の `to_a`・`entries` は RangeError（`frangeSend`）
   enumFallback "Range" f false && !(hi = .nil && (f = "to_a" || f = "entries"))
+
+/-- 端が Integer か（段階114。始まりのない Range の `reverse_each`）。 -/
+def RangeEnd.isInt : RangeEnd → Bool
+  | .int _ => true
+  | _ => false
 
 /-- 段階98: Float の Range のブロックつきの呼び出しを Enumerable の本体に渡すか。Integer の Range と同じものに加え、始まりが
 Integer で終わりが Float の Range（`1..2.5`）なら、Integer の Range が組み込みで繰り返すメソッド（`each` は除く。
