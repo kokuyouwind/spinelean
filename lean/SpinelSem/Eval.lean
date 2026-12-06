@@ -3669,17 +3669,50 @@ def enumrRes : String := "%res"
 def stopIterRE (r : Expr) : Expr :=
   .send (.str "iteration reached an end") "%stop_iteration" [r]
 
-/-- `next`・`peek` を意味論で扱えるか（扱えなければ意味論の対象外）。レシーバが Enumerator（`with_index` など）ならその Enumerator に聞く。 -/
+/-- 段階117: 配列の `reverse_each` の Enumerator の、Fiber の中の添字（最後に渡した要素の添字）を覚えるインスタンス変数。 -/
+def enumrRevIdx : String := "@%rj"
+
+/-- 段階117（docs/decisions/2026-12-06-reverse-each-next.md）: 配列の `reverse_each` の Enumerator の `next`・`peek` の前に、
+CRuby の Fiber の中の `rb_ary_reverse_each` を1歩進めた添字を求め、回し直しの位置 `@%pos` をその添字に合わせる。
+
+CRuby の Fiber は、最初の `next` で `len = RARRAY_LEN(ary)` から始め、`len--` してから `ary[len]` を渡して止まる。次の `next` で
+再開すると、いまの長さ `nlen` が `len` より短ければ `len = nlen` とし、また `len--` して渡す（`len` が 0 なら `each` が終わり、
+`ary` を返す）。そこで、最後に渡した添字 `p` を `@%rj` に覚え、次に渡す添字を `q = min(p, いまの長さ L) - 1`（最初は `p = L`）とする。
+回し直しの `%each_pack` は、いまの配列を後ろから `L - 1 - pos` 番目まで回すので、`@%pos` を `L - 1 - q` にすれば `ary[q]` で止まる。
+`q < 0` なら `@%pos` を `L` にして、回し直しが最後まで回る（StopIteration。`result` は `reverse_each` の値の配列）ようにする。
+
+- 位置 `@%pos` が 0（または nil）で `peek` で覚えた値がなければ、Fiber はまだ始まっていない（作った直後か `rewind` の直後。`next` の
+  あとの位置は 1 以上で、`peek` は `@%has_peek` を立てる）
+- 終わった（`@%done`）か `peek` で覚えた値があれば、Fiber は進めない（`enumrFetchE` もそのときは回し直さない）
+- 値は true（`nil` 以外）を返す。`enumrNextOkE` の Enumerator の枝は、これを見て、この Enumerator を回す別の Enumerator
+  （`a.reverse_each.with_index` など）の `next` を意味論の対象外にする（外側の回し直しは、内側の配列をいまの長さから回してしまう） -/
+def enumrRevSyncE : Expr :=
+  .ite (.orOp (.ivar enumrDone) (.ivar enumrHasPeek)) (.bool true)
+    (.seq (.assign enumL (.send (.ivar enumrRecv) "length" []))
+    (.seq (.assign enumP (.ite (.binop .eq (.orOp (.ivar enumrPos) (.int 0)) (.int 0)) (.var enumL) (.ivar enumrRevIdx)))
+    (.seq (.assign enumQ (.binop .sub (.ite (.binop .lt (.var enumL) (.var enumP)) (.var enumL) (.var enumP)) (.int 1)))
+    (.seq (.ite (.binop .lt (.var enumQ) (.int 0)) (.ivarSet enumrPos (.var enumL))
+        (.seq (.ivarSet enumrRevIdx (.var enumQ))
+          (.ivarSet enumrPos (.binop .sub (.binop .sub (.var enumL) (.int 1)) (.var enumQ)))))
+      (.bool true)))))
+
+/-- `next`・`peek` を意味論で扱えるか（扱えなければ意味論の対象外）。レシーバが Enumerator（`with_index` など）ならその Enumerator に聞く。
+段階117: 配列の `reverse_each` の Enumerator は、扱えるときに Fiber の添字を進めて true を返す（`enumrRevSyncE`）。ほかは nil を返す。
+レシーバの Enumerator が true を返したら（配列の `reverse_each` を外側から回す形）、意味論の対象外。 -/
 def enumrNextOkE : Expr :=
-  .ite (.isA (.ivar enumrRecv) "Enumerator") (.send (.ivar enumrRecv) "%next_ok" [])
+  .ite (.isA (.ivar enumrRecv) "Enumerator")
+    (.ite (.send (.ivar enumrRecv) "%next_ok" [])
+      (outOfModelE "Enumerator#next on an Enumerator over reverse_each of an Array (the outer Fiber restarts the inner one)") .nil)
     (.ite (.isA (.ivar enumrRecv) "Hash") (outOfModelE "Enumerator#next on a Hash (adding a key while a Fiber iterates it)")
       (.ite (.isA (.ivar enumrRecv) "Array")
         (.caseWhen (.ivar enumrMeth) [[CasePat.sym "each_slice", CasePat.sym "each_cons", CasePat.sym "%chunk_y",
-            CasePat.sym "%chunk_while_y", CasePat.sym "%slice_when_y",
-            -- 段階115: 配列の `reverse_each` は、Fiber の中の位置が `next` のあいだの配列の長さの変化に追いつかない（回し直すと
-            -- いまの長さから数え直してしまう）ので、`next` は意味論の対象外
-            CasePat.sym "reverse_each"]]
-          [outOfModelE "Enumerator#next on each_slice/each_cons/reverse_each of an Array, or on chunk/chunk_while/slice_when with a stored block", .nil])
+            CasePat.sym "%chunk_while_y", CasePat.sym "%slice_when_y", CasePat.sym "reverse_each"]]
+          -- 段階115 は配列の `reverse_each` の `next` を対象外にした（回し直すといまの長さから数え直す）。段階117 で、Fiber の添字を
+          -- 覚えて回し直しの位置を合わせるようにした（`enumrRevSyncE`）。同じ組に置いたまま枝の中で分ける
+          [.caseWhen (.ivar enumrMeth) [[CasePat.sym "reverse_each"]]
+            [enumrRevSyncE,
+             outOfModelE "Enumerator#next on each_slice/each_cons of an Array, or on chunk/chunk_while/slice_when with a stored block"],
+           .nil])
         .nil))
 
 /-- 次の値（`@%pos` 番目）。`peek` で覚えた値があればそれ。なければ回し直して探し、`@%peek` に覚える。

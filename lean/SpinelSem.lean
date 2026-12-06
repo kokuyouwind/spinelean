@@ -86,6 +86,7 @@ import SpinelSem.RangeLastLemmas
 import SpinelSem.RecLazy
 import SpinelSem.RetryLemmas
 import SpinelSem.ReturnLemmas
+import SpinelSem.RevNextLemmas
 import SpinelSem.ReverseEachLemmas
 import SpinelSem.RotateLemmas
 import SpinelSem.RubyM
