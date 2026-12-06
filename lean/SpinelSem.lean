@@ -106,5 +106,6 @@ import SpinelSem.TakeWhileErrLemmas
 import SpinelSem.TallyGroupLemmas
 import SpinelSem.UniqEnumLemmas
 import SpinelSem.UnshiftInsertLemmas
+import SpinelSem.WiSelfLemmas
 import SpinelSem.WithIndexLemmas
 import SpinelSem.YieldProtocol
