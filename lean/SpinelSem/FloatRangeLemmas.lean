@@ -44,7 +44,15 @@ theorem evalSend_frange (lo hi : RangeEnd) (x : Bool) (f : String) (vs : List Va
 theorem dispatch_frange (call : Callee) (lo hi : RangeEnd) (x : Bool) (f : String) (vs : List Value)
     (hf : (f = "<=>") = False := by simp) (hb : frangeFallback hi f = false := by first | decide | rfl) :
     dispatch call (.frange lo hi x) f vs c st = liftE st (frangeSend c.mode lo hi x f vs) := by
-  simp only [dispatch, dispatchO, primSendO, hf, hb, Bool.false_and, Bool.false_eq_true, ite_false]
+  -- 段階119: `step` は `frangeFallback` なので、始まりが String の `step`（`strStepEnumrM`）には当たらない
+  have hs : (lo.isStr && decide (f = "step")) = false := by
+    cases hfs : decide (f = "step")
+    · simp
+    · have hfs' : f = "step" := by simpa using hfs
+      subst hfs'
+      have : frangeFallback hi "step" = true := by unfold frangeFallback; simp
+      simp [this] at hb
+  simp only [dispatch, dispatchO, primSendO, hf, hb, hs, Bool.false_and, Bool.false_eq_true, ite_false]
   rfl
 
 /-- Float の Range へのブロックつきの呼び出し（Enumerable の本体に渡さないメソッド）は組み込みのメソッド。 -/
@@ -104,11 +112,12 @@ theorem casePat_frange_float (m m' : Nat) (e e' : Int) (x : Bool) :
       mkFRange (.float (floatLit m e)) (.float (floatLit m' e')) x := rfl
 
 /-- `(lo..hi).step(s) { ... }` は `fstepO`（`ruby_float_step`）。段階99: 終わりのない Range（`hi = nil`）の Integer の幅の `step` は
-`infStepO` にしたので、終わりが数という前提をつけた。 -/
+`infStepO` にしたので、終わりが数という前提をつけた。段階119: 始まりのない Range の `step` は ArgumentError、String の Range の
+`step` は `strStepO`・`strPlusNext` にしたので、始まりが nil でも String でもないという前提をつけた。 -/
 theorem blockSendO_frange_step (blk : List Value → St → Outcome Value) (bound : Nat) (lo hi : RangeEnd) (x : Bool) (s : Value)
-    (hn : hi ≠ .nil := by simp) :
+    (hn : hi ≠ .nil := by simp) (hl : lo ≠ .nil := by simp) (hs : lo.isStr = false := by simp) :
     blockSendO mode blk bound (.frange lo hi x) "step" [s] st = fstepO blk bound (.frange lo hi x) lo.toValue hi.toValue s x st := by
-  cases hi <;> first | exact absurd rfl hn | (cases lo <;> rfl)
+  cases hi <;> first | exact absurd rfl hn | (cases lo <;> first | exact absurd rfl hl | rfl | exact absurd hs (by simp))
 
 /-- **始まりが Float の Range の `each { ... }`** は、ブロックを呼ばずに TypeError「can't iterate from Float」。 -/
 theorem blockSendO_frange_each (blk : List Value → St → Outcome Value) (bound : Nat) (a : Float.Model) (hi : RangeEnd) (x : Bool) :
@@ -139,7 +148,7 @@ theorem frange_step_inv {blk : List Value → St → Outcome Value} {lo hi : Ran
   rcases blockLoop_seq_stops hnx I (fun _ _ => False) hstep' bound 0 st (by simp; omega) (by omega) h0 with
     ⟨ws, s', hl, hI⟩ | ⟨e, s', -, hF⟩
   · refine ⟨s', ?_, by simpa using hI⟩
-    rw [blockSendO_frange_step (hn := hn)]
+    rw [blockSendO_frange_step (hn := hn) (hl := hlo) (hs := hls)]
     simp [fstepO, hs, hz, hl, catchBrkO, RangeEnd.toValue_toFloat lo hlo hls, RangeEnd.toValue_toFloat hi hn hhs]
   · exact hF.elim
 
