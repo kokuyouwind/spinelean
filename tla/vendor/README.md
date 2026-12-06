@@ -1,7 +1,7 @@
 # TLA+ ツールの固定版
 
-TLC と CommunityModules はこのディレクトリの jar に固定する。クラウド環境のセットアップスクリプトは
-ここから `/opt/tla/` にコピーし、`SHA256SUMS` で検証する。
+TLC と CommunityModules はこのディレクトリの jar に固定する。環境を用意するときは、ここから好きな場所（例: `/opt/tla/`）にコピーし、
+`SHA256SUMS` で検証してから、`TLA2TOOLS` に `tla2tools.jar` のパスを入れる。
 
 | ファイル | 出所 | 版 |
 | --- | --- | --- |
@@ -17,7 +17,7 @@ TLC と CommunityModules はこのディレクトリの jar に固定する。�
   CommunityModules（2023-11〜2026-11 のどのリリースでも）が `NoClassDefFoundError` で動かない
 - CommunityModules の Json / IOUtils はトレース検証で使う予定なので、nightly TLC との組み合わせを固定する
 
-判断の経緯: 2026-11-28〜29 の環境確認スレッド。
+判断の経緯: 2026-11-28〜29 の環境確認。
 
 ## 動作確認
 
