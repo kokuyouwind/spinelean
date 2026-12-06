@@ -123,3 +123,4 @@ tests/programs/enum_range_self.rb EnumRangeSelf
 tests/programs/aseq_self.rb AseqSelf
 tests/programs/aseq_map_exc.rb AseqMapExc
 tests/programs/range_select_exc.rb RangeSelectExc
+tests/programs/reverse_each_spec.rb ReverseEachSpec

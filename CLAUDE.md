@@ -136,6 +136,7 @@ CRuby・Spinel・意味論の差分テストで支えます。
 │   ├── SpinelSem/AseqSelfLemmas.lean    # 段階112: 終わりのある ArithmeticSequence の next（enumr_aseq_next・StopIteration の enumr_aseq_next_end）と、ブロックが Enumerator 自身を書き換えてよい %each_pack（aseq_enum_packYieldsW。前提 P つきの enumr_pack_*_mut に渡す）
 │   ├── SpinelSem/MapExcLemmas.lean      # 段階113: ブロックが例外で抜けてよい Enumerator の map の一般の仕様 enumr_map_stopsE（%each_pack の約束ごと ChunkStopsE は YieldProtocol、ArithmeticSequence の形 aseq_enum_chunkStopsE は AseqSelfLemmas）と、配列・Range の arr_enum_stopsE・range_enum_stopsE
 │   ├── SpinelSem/SelectExcLemmas.lean   # 段階114: ブロックが例外で抜けてよい Enumerator の select・reject・filter_map の一般の仕様（enumr_select_stopsE など。%each_pack は ChunkStopsE）
+│   ├── SpinelSem/ReverseEachLemmas.lean   # 段階115: Array#reverse_each（CRuby の rb_ary_reverse_each の写し）の一般の仕様 arr_reverse_each_stopsE と、ブロックなしの reverse_each の Enumerator の %each_pack（rev_enum_chunkStopsE。enumr_map_stopsE などに渡す）
 │   ├── SpinelSem/FloatEndlessStepLemmas.lean  # 段階103: Float の終わりのない step（float_step_inf_breaks。段階104 で前提を外した float_step_inf_breaks_fin と Integer の受け手の int_float_step_inf_breaks）
 │   ├── SpinelSem/FloatFiniteLemmas.lean  # 段階104: |n| < 2^970 の整数を倍精度にした値は有限（intToFloat_isFinite・丸めの指数の上限 ofInt_bnd）と、終わりが無限大の step の回数は無限大（floatStepSize_infEnd）
 │   ├── SpinelSem/TakeWhileErrLemmas.lean  # 段階78: 例外の前にブロックが偽を返して止まる take_while の一般の仕様（break と例外の両方で止まりうる ChunkErrStopsW を前提にする）と chunk の場合

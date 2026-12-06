@@ -502,3 +502,7 @@ Enumerator 自身を書き換えてよい形の `arr_enum_chunkStopsW` を足し
 `sendBlock_frange`（FloatRangeLemmas.lean）の前提 `hb` は `frangeBlockFallback lo f = false` から `frangeBlockFallback lo hi f = false` に
 なった。新しい値は古い値が false なら false なので、前提は弱まり、補題は強まった（呼び出し側は変えていない）。`DenoteProof.lean` の
 `blockDispatchO_congr`・`blockDispatchO_eventually` は証明の中の名前を合わせただけ。
+
+段階115（2026-12-06、`docs/decisions/2026-12-06-reverse-each.md`）は凍結した主張も既存の補題の主張も変えていない。意味論の定義
+（`enumrKinds`・`enumrWrapNames`・`enumrNextOkE`・`aryWhileMethods`・`builtinEnumBlockNames`・`builtinEnumPlainNames`）の値は変わったが、
+既存の補題はどれも証明を直さずに通った。`ReverseEachLemmas.lean` と `Specs/ReverseEachSpec.lean` を足した。
