@@ -59,7 +59,7 @@ theorem tail_call (ms : Methods) (hf : ms.find? "tail" = some FrangeLast.Â«tailÂ
       have hlf : Env.lookup [("f", Value.float f), ("n", Value.int n)] "f" = .float f := by simp [Env.lookup_cons]
       have hln : Env.lookup [("f", Value.float f), ("n", Value.int n)] "n" = .int n := by simp [Env.lookup_cons]
       rw [hlf, rangeM_if false 1 f hnan, bindO_ok, hln]
-      simp only [dispatch, dispatchO, show frangeFallback (.float f) "last" = true from rfl, ite_true]
+      simp only [dispatch, dispatchO, show frangeFallback (.float f) "last" = true from rfl]
       exact frange_last_call hms hms' hlt hge hfuel hn)
   rw [h, lastN_intsFrom]
 

@@ -48,7 +48,7 @@ theorem enumr_select_stopsE {ms : Methods} {k a n : Nat} {f : String} {c : Ctx} 
   simp only [invokeBuiltinO, invokeBlockO, enumMethod]
   simp [enumrSelBody, enumrNewE, denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, arrLit, allocO, enumPushE,
     Methods.find?, Expr.hasProcRet, Expr.hasProcRetList, withHomeO,
-    selfVal, evalSelf, liftE, denoteArgs_nil, Env.set, Env.lookup, catchRetO, enumR, outOfModelE, bindO]
+    selfVal, evalSelf, liftE, denoteArgs_nil, Env.set, Env.lookup, catchRetO, enumR, bindO]
   subst hst
   rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
   simp only [blockM, methodKey]
@@ -106,7 +106,7 @@ theorem enumr_select_stopsE {ms : Methods} {k a n : Nat} {f : String} {c : Ctx} 
           simp [bindParams, yieldArgs_one, enumX, enumY, denote, rubym, denoteArgs_cons, denoteArgs_nil, var,
             yieldM, yieldO, hm1, hY2, hv', he2, Env.lookup_set_self, dispatch_array, hpush, hr1]
         · exact (hu2.mono (fun j hj => .inl hj)).trans (HeapUpd.set (W := WQ) (.inr rfl) _)
-        · simp only [hv', ite_true, ite_false, Bool.false_eq_true] at hJ2
+        · simp only [hv', ite_true] at hJ2
           refine ⟨restoreVars E [enumX, enumY, cmpVar] (E.set "%x" v), s2.frames, vs ++ [v], rfl, ?_, ?_, ?_, ?_, ?_,
             by simp; omega, arrGet_set_self hql _, ?_⟩
           all_goals try simp only [enumX, enumY, cmpVar, lookup_restore_xyc hx hy hc]
@@ -122,9 +122,9 @@ theorem enumr_select_stopsE {ms : Methods} {k a n : Nat} {f : String} {c : Ctx} 
         · dsimp only [YB]
           rw [yieldBlkO_cons hF]
           simp [bindParams, yieldArgs_one, enumX, enumY, denote, rubym, denoteArgs_cons, denoteArgs_nil, var,
-            yieldM, yieldO, hm1, hY2, hv', he2, Env.lookup_set_self, hr1]
+            yieldM, yieldO, hm1, hY2, hv', he2, Env.lookup_set_self]
         · exact hu2.mono (fun j hj => .inl hj)
-        · simp only [hv', ite_true, ite_false, Bool.false_eq_true, Bool.not_eq_true] at hJ2
+        · simp only [hv', ite_false, Bool.false_eq_true] at hJ2
           refine ⟨restoreVars E [enumX, enumY, cmpVar] (E.set "%x" v), s2.frames, vs, rfl, ?_, ?_, ?_, ?_, ?_,
             by omega, hq2, ?_⟩
           all_goals try simp only [enumX, enumY, cmpVar, lookup_restore_xyc hx hy hc]
@@ -187,7 +187,7 @@ theorem enumr_reject_stopsE {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} {R
   simp only [invokeBuiltinO, invokeBlockO, enumMethod]
   simp [enumrRejBody, enumrNewE, denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, arrLit, allocO, enumPushE,
     Methods.find?, Expr.hasProcRet, Expr.hasProcRetList, withHomeO,
-    selfVal, evalSelf, liftE, denoteArgs_nil, Env.set, Env.lookup, catchRetO, enumR, outOfModelE, bindO]
+    selfVal, evalSelf, liftE, denoteArgs_nil, Env.set, Env.lookup, catchRetO, enumR, bindO]
   subst hst
   rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
   simp only [blockM, methodKey]
@@ -244,7 +244,7 @@ theorem enumr_reject_stopsE {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} {R
           simp [bindParams, yieldArgs_one, enumX, enumY, denote, rubym, denoteArgs_cons, denoteArgs_nil, var,
             yieldM, yieldO, hm1, hY2, hv', he2, Env.lookup_set_self, dispatch_array, hpush, hr1]
         · exact (hu2.mono (fun j hj => .inl hj)).trans (HeapUpd.set (W := WQ) (.inr rfl) _)
-        · simp only [hv', ite_true, ite_false, Bool.false_eq_true] at hJ2
+        · simp only [hv', ite_false, Bool.false_eq_true] at hJ2
           refine ⟨restoreVars E [enumX, enumY, cmpVar] (E.set "%x" v), s2.frames, vs ++ [v], rfl, ?_, ?_, ?_, ?_, ?_,
             by simp; omega, arrGet_set_self hql _, ?_⟩
           all_goals try simp only [enumX, enumY, cmpVar, lookup_restore_xyc hx hy hc]
@@ -260,9 +260,9 @@ theorem enumr_reject_stopsE {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} {R
         · dsimp only [YB]
           rw [yieldBlkO_cons hF]
           simp [bindParams, yieldArgs_one, enumX, enumY, denote, rubym, denoteArgs_cons, denoteArgs_nil, var,
-            yieldM, yieldO, hm1, hY2, hv', he2, Env.lookup_set_self, hr1]
+            yieldM, yieldO, hm1, hY2, hv', he2, Env.lookup_set_self]
         · exact hu2.mono (fun j hj => .inl hj)
-        · simp only [hv', ite_true, ite_false, Bool.false_eq_true, Bool.not_eq_true] at hJ2
+        · simp only [hv', ite_true] at hJ2
           refine ⟨restoreVars E [enumX, enumY, cmpVar] (E.set "%x" v), s2.frames, vs, rfl, ?_, ?_, ?_, ?_, ?_,
             by omega, hq2, ?_⟩
           all_goals try simp only [enumX, enumY, cmpVar, lookup_restore_xyc hx hy hc]
@@ -325,7 +325,7 @@ theorem enumr_filter_map_stopsE {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap
   simp only [invokeBuiltinO, invokeBlockO, enumMethod]
   simp [enumrFilterMapBody, enumrNewE, denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, arrLit, allocO, enumPushE,
     Methods.find?, Expr.hasProcRet, Expr.hasProcRetList, withHomeO,
-    selfVal, evalSelf, liftE, denoteArgs_nil, Env.set, Env.lookup, catchRetO, enumR, outOfModelE, bindO]
+    selfVal, evalSelf, liftE, denoteArgs_nil, Env.set, Env.lookup, catchRetO, enumR, bindO]
   subst hst
   rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
   simp only [blockM, methodKey]
@@ -386,7 +386,7 @@ theorem enumr_filter_map_stopsE {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap
           simp [bindParams, yieldArgs_one, enumX, enumY, denote, rubym, denoteArgs_cons, denoteArgs_nil, var,
             yieldM, yieldO, hm1, hY2, hv', he2, Env.lookup_set_self, dispatch_array, hpush, hr0, assign_run]
         · exact (hu2.mono (fun j hj => .inl hj)).trans (HeapUpd.set (W := WQ) (.inr rfl) _)
-        · simp only [hv', ite_true, ite_false, Bool.false_eq_true] at hJ2
+        · simp only [hv', ite_true] at hJ2
           refine ⟨restoreVars E [enumX, enumY, cmpVar] ((E.set "%x" v).set "%y" v'), s2.frames, vs ++ [v'], rfl, ?_, ?_, ?_, ?_, ?_,
             by simp; omega, arrGet_set_self hql _, ?_⟩
           all_goals try simp only [enumX, enumY, cmpVar, lookup_restore_xyc hx hy hc]
@@ -402,9 +402,9 @@ theorem enumr_filter_map_stopsE {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap
         · dsimp only [YB]
           rw [yieldBlkO_cons hF]
           simp [bindParams, yieldArgs_one, enumX, enumY, denote, rubym, denoteArgs_cons, denoteArgs_nil, var,
-            yieldM, yieldO, hm1, hY2, hv', he2, Env.lookup_set_self, hr0, assign_run]
+            yieldM, yieldO, hm1, hY2, hv', he2, Env.lookup_set_self, assign_run]
         · exact hu2.mono (fun j hj => .inl hj)
-        · simp only [hv', ite_true, ite_false, Bool.false_eq_true, Bool.not_eq_true] at hJ2
+        · simp only [hv', ite_false, Bool.false_eq_true] at hJ2
           refine ⟨restoreVars E [enumX, enumY, cmpVar] ((E.set "%x" v).set "%y" v'), s2.frames, vs, rfl, ?_, ?_, ?_, ?_, ?_,
             by omega, hq2, ?_⟩
           all_goals try simp only [enumX, enumY, cmpVar, lookup_restore_xyc hx hy hc]

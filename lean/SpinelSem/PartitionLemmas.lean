@@ -787,7 +787,7 @@ theorem arr_enum_chunkStopsE {g : String} (hg : g = "Enumerator#%each_pack" ∨ 
 Enumerator の番地 `a` を書き換えてよい（`W a` でもよい。たとえばブロックの中の `e.next` が位置を進める）。配列 `b` は書き換えない。
 `arr_packStopsW`（`¬ W a` の形）はその系。 -/
 theorem arr_enum_chunkStopsW {g : String} (hg : g = "Enumerator#%each_pack" ∨ g = "Enumerator#each") {W : Nat → Prop}
-    {ms : Methods} {k a b : Nat} {ys : List Value} {c : Ctx} {h : Heap} (hms : EnumrFree ms)
+    {ms : Methods} {k a b : Nat} {ys : List Value} {c : Ctx} {h : Heap}
     (hmsg : NoDef ms (blockName g)) (hbW : ¬ W b) (ha : arrGet h b = some ys) (hfuel : ys.length < c.fuel) :
     ChunkStopsW W (fun y s => table ms (k + 2) (blockName g) [.ref "Enumerator" a] { c with blk := some y } s)
       (fun s => ArrEnumRecv s.heap a b) h ys.length (seqR ys) := by
@@ -806,7 +806,7 @@ theorem arr_packStopsW {W : Nat → Prop} {ms : Methods} {k a b : Nat} {fs : Lis
     (hmeth : Env.lookup fs enumrMeth = .sym "each") (ha : arrGet h b = some ys) (hfuel : ys.length < c.fuel) :
     PackStopsW W (fun y s => table ms (k + 2) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a]
       { c with blk := some y } s) h ys.length (seqR ys) :=
-  fun y st J Q hst => arr_enum_chunkStopsW (.inl rfl) hms (hms _ (by decide)) hbW ha hfuel y st J Q
+  fun y st J Q hst => arr_enum_chunkStopsW (.inl rfl) (hms _ (by decide)) hbW ha hfuel y st J Q
     ⟨fs, hst.fieldsGet haW hf, hrecv, hmeth⟩ hst
 
 /-- **配列の `each` の Enumerator の `take_while`**: 配列の要素を順にブロックに渡し、ブロックの値が truthy なあいだ集め、

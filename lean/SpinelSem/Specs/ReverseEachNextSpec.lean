@@ -124,11 +124,11 @@ theorem read_after_pop_call (k pa : Nat) (ys : List Value) (u v w : Value) (c : 
       show ("Enumerator" ++ "#" ++ "next") = "Enumerator#next" from rfl]
     dsimp only [T]
     rw [hn2]
-    simp [allocName, bindO, arrLit, allocO, Env.set, List.lookup, St.setHeap]
+    simp [allocName, bindO, arrLit, allocO, Env.set, List.lookup]
     have hpa2 : arrGet S2.heap pa = some (ys ++ [u]) := arrGet_of_heap_eq hH2a (Ne.symm hn0pa) hot2
     refine ⟨_, _, ⟨rfl, rfl⟩, by simpa using ho2, ?_, arrGet_append_list hpa2 _⟩
     simp only at he2
-    simp [arrGet, he2, E1, E0, Env.set, List.lookup]
+    simp [arrGet, he2, E1, E0, Env.set]
   obtain ⟨q, S2, hb, ho, hq, hpa⟩ := hb
   exact ⟨q, _, table_call (m := ReverseEachNextSpec.«read_after_pop») rfl rfl hb, ho, hq, hpa⟩
 

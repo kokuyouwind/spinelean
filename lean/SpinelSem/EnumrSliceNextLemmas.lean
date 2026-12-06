@@ -466,11 +466,12 @@ theorem restartable_int {ms : Methods} {k a : Nat} {m : Int} {fs : List (String 
   simp [enumrRestartableE, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv, List.lookup, isAM, isAVH, r1, r2,
     isAV, Value.className, classAncestors, objectTail, catchRetO]
 
-/-- **Enumerator を受け手にした `each_slice` の Enumerator の `%next_ok`**: 受け手の Enumerator の `%next_ok` が nil で、`%restartable` が
+/-- **Enumerator を受け手にした `each_slice`・`each_cons`・`reverse_each` の Enumerator の `%next_ok`**: 受け手の Enumerator の `%next_ok` が nil で、`%restartable` が
 true なら、nil を返し、状態を変えない（深さの余裕が 1 増える）。 -/
-theorem slice_nextOkNil {ms : Methods} {a b d : Nat} {fs : List (String × Value)} {h : Heap}
+theorem chain_nextOkNil {ms : Methods} {a b d : Nat} {f : String} {fs : List (String × Value)} {h : Heap}
+    (hf3 : f = "each_slice" ∨ f = "each_cons" ∨ f = "reverse_each")
     (hms : EnumrFree ms) (hf : fieldsGet h b = some fs) (hrecv : Env.lookup fs enumrRecv = .ref "Enumerator" a)
-    (hmeth : Env.lookup fs enumrMeth = .sym "each_slice")
+    (hmeth : Env.lookup fs enumrMeth = .sym f)
     (hao : NextOkNilD ms h a d)
     (hres : ∀ k c (st : St), st.heap = h → table ms (k + d + 1) "Enumerator#%restartable" [.ref "Enumerator" a] c st = (.ok (.bool true), st)) :
     NextOkNilD ms h b (d + 1) := by
@@ -487,14 +488,23 @@ theorem slice_nextOkNil {ms : Methods} {a b d : Nat} {fs : List (String × Value
     denoteArgs_nil]
   rw [dispatch_ref _ _ (by decide) (by decide) (by decide)]
   have := hao k c { env := [("self", Value.ref "Enumerator" b)], out := st.out, heap := st.heap, frames := st.frames } rfl
-  have hp : patsMatch c.mode (.sym "each_slice")
+  have hp : patsMatch c.mode (.sym f)
       [CasePat.sym "each_slice", CasePat.sym "each_cons", CasePat.sym "reverse_each"] = .ok true := by
-    cases c.mode <;> rfl
+    rcases hf3 with rfl | rfl | rfl <;> cases c.mode <;> rfl
   simp [methodKey, this, List.lookup, hf, hmeth, hp, caseO, pickM, denoteList, denote, rubym, catchRetO]
   have hr := hres k c { env := [("self", Value.ref "Enumerator" b)], out := st.out, heap := st.heap, frames := st.frames } rfl
   simp [ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv, List.lookup, denoteArgs_nil]
   rw [dispatch_ref _ _ (by decide) (by decide) (by decide)]
   simp [methodKey, hr, Value.truthy]
+
+/-- `chain_nextOkNil` の `each_slice` の場合。 -/
+theorem slice_nextOkNil {ms : Methods} {a b d : Nat} {fs : List (String × Value)} {h : Heap}
+    (hms : EnumrFree ms) (hf : fieldsGet h b = some fs) (hrecv : Env.lookup fs enumrRecv = .ref "Enumerator" a)
+    (hmeth : Env.lookup fs enumrMeth = .sym "each_slice")
+    (hao : NextOkNilD ms h a d)
+    (hres : ∀ k c (st : St), st.heap = h → table ms (k + d + 1) "Enumerator#%restartable" [.ref "Enumerator" a] c st = (.ok (.bool true), st)) :
+    NextOkNilD ms h b (d + 1) :=
+  chain_nextOkNil (.inl rfl) hms hf hrecv hmeth hao hres
 
 /-! ## `n.times.each_slice(m)` の `next` -/
 

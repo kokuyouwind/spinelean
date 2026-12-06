@@ -270,7 +270,7 @@ theorem hash_uniq_call {ms : Methods} {k a : Nat} {es : List (Value × Value)} {
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_hashUniqNB, invokeBuiltinO, invokeDefO, Methods.find?]
   simp [hashUniqE, enumToAE, enumMethod, withHomeO, catchRetO, enumEachE, Expr.assocEach, enumPushE,
     Expr.hasProcRet, Expr.hasProcRetList, enumUniqE_assocEach_hasProcRet]
-  simp [rubym, denote, selfVal, evalSelf, liftE, Env.set, List.lookup, Env.lookup, selfKey, denoteArgs_nil, denoteArgs_cons,
+  simp [rubym, denote, selfVal, evalSelf, liftE, Env.set, List.lookup, Env.lookup, selfKey, denoteArgs_nil,
     blockMarker, arrLit, allocO, enumR, blockGivenM_run]
   rw [sendBlock_hash]
   generalize hBK : (fun ws s => (blockM [enumX] [enumX, enumY, cmpVar] (do

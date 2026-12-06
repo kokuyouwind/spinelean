@@ -220,7 +220,7 @@ theorem enum_next_u_sync {ms : Methods} {k a d i : Nat} {r m g w : Value} {R : N
 
     refine ⟨_, ⟨by simp [Env.lookup, List.lookup, lookup_filter1, hR], rfl⟩, hRv, rfl, rfl, rfl, ⟨_, fieldsGet_set_self hal _, ?_, ?_, ?_, ?_, ?_, ?_⟩,
       by simp, fun q hq => by simp [Ne.symm hq], _, fieldsGet_set_self hal _, fun x hx1 hx2 hx3 => ?_⟩
-    all_goals simp only [enumrRecv, enumrMeth, enumrArg, enumrPos, enumrDone, enumrHasPeek, enumrPeek] at hrecv hmeth harg hdone ⊢
+    all_goals simp only [enumrRecv, enumrMeth, enumrArg, enumrPos, enumrDone, enumrHasPeek] at hrecv hmeth harg hdone ⊢
     all_goals simp [env_lookup_set_ite, hrecv, hmeth, harg, hdone]
     all_goals simp_all
   · simp only [Int.natCast_zero] at hscan
@@ -235,7 +235,7 @@ theorem enum_next_u_sync {ms : Methods} {k a d i : Nat} {r m g w : Value} {R : N
 
     refine ⟨_, ⟨by simp [Env.lookup, List.lookup, lookup_filter1, hR], rfl⟩, hRv, rfl, rfl, rfl, ⟨_, fieldsGet_set_self hal _, ?_, ?_, ?_, ?_, ?_, ?_⟩,
       by simp, fun q hq => by simp [Ne.symm hq], _, fieldsGet_set_self hal _, fun x hx1 hx2 hx3 => ?_⟩
-    all_goals simp only [enumrRecv, enumrMeth, enumrArg, enumrPos, enumrDone, enumrHasPeek, enumrPeek] at hrecv hmeth harg hdone ⊢
+    all_goals simp only [enumrRecv, enumrMeth, enumrArg, enumrPos, enumrDone, enumrHasPeek] at hrecv hmeth harg hdone ⊢
     all_goals simp [env_lookup_set_ite, hrecv, hmeth, harg, hdone]
     all_goals simp_all
 
@@ -426,7 +426,7 @@ theorem arr_reverse_each_fib {ms : Methods} {k b : Nat} {c : Ctx} {st : St} (hms
   simp only [hpr, withHomeO_false]
   simp [denote, rubym, selfVal, evalSelf, liftE, selfKey, denoteArgs_cons, denoteArgs_nil, newObj, ctorName,
     methodKey, blockGivenM, blockMarker, List.lookup, table_succ]
-  simp [List.lookup, invokeO, h4, h5, h6, procCallName, builtinEnumTarget_enumrInit, invokeBuiltinO, invokeDefO, enumrInitM]
+  simp [invokeO, h4, h5, h6, procCallName, builtinEnumTarget_enumrInit, invokeBuiltinO, invokeDefO, enumrInitM]
   have hpr2 : ((Expr.assign ctorKey ((Expr.var ctorKey).send "%alloc" [])).seq
                     ((Expr.ivarSet enumrRecv (Expr.var cmpA)).seq
                       ((Expr.ivarSet enumrMeth (Expr.var cmpB)).seq

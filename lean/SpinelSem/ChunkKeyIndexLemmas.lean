@@ -29,10 +29,9 @@ theorem builtinEnumTarget_enumrEachWithIndex :
 /-- **Enumerator の `each_with_index` の一般の仕様（2つの終わり方をまとめた形）**: `enumr_each_with_index_yields`（`%each_pack` が正常に終わる）と `enumr_each_with_index_errW`
 （`%each_pack` が `n` 個を渡したあと例外で止まる）を1つにまとめたもの。メソッドを開くところとブロック1回ぶんの議論は2つの場合で同じなので、
 証明を共有する。`pack` は Enumerator の `%each_pack` の呼び出し（`hpk`）。前提の意味は `enumr_each_with_index_yields` の説明を見る。 -/
-theorem enumr_each_with_index_endW {ms : Methods} {k a n : Nat} {fs : List (String × Value)} {sm : String} {c : Ctx} {h : Heap}
+theorem enumr_each_with_index_endW {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap}
     {R : Nat → Heap → Value → Prop}
     (hms : NoDef ms "Enumerator#each_with_index&")
-    (hf : fieldsGet h a = some fs) (hmeth : Env.lookup fs enumrMeth = .sym sm)
     (hmode : c.mode = .cruby ∨ n < 9223372036854775807)
     {pack : Blk → St → Outcome Value}
     (hpk : pack = fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack")
@@ -61,9 +60,8 @@ theorem enumr_each_with_index_endW {ms : Methods} {k a n : Nat} {fs : List (Stri
   simp [invokeBuiltinO, invokeBlockO, enumMethod, Methods.find?]
   simp only [hpr, withHomeO_false]
   obtain ⟨t0, ht0⟩ := hst
-  have hf' : fieldsGet st.heap a = some fs := by rw [ht0]; exact fieldsGet_append_list hf _
-  simp [denote, selfKey, blockMarker, List.lookup, rubym, ivar, ivarO, curRef, ctorKey, hf', hmeth]
-  simp [pickM, denoteList, enumrWithIndexE, denote, rubym, liftE, Env.set, enumI, blockGivenM, blockMarker, List.lookup, 
+  simp [selfKey, blockMarker, rubym]
+  simp [enumrWithIndexE, denote, rubym, liftE, Env.set, enumI, blockGivenM, blockMarker, List.lookup, 
     selfVal, evalSelf, denoteArgs_nil, bindO, catchRetO, selfKey]
   rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
   simp only [blockM, methodKey]
@@ -129,10 +127,9 @@ theorem enumr_each_with_index_endW {ms : Methods} {k a n : Nat} {fs : List (Stri
     refine ⟨_, rfl, ?_, e, F, by simpa [popFrameSt] using hJn⟩
     simpa [popFrameSt] using heapUpd_false_iff.1 ht1
 
-theorem enumr_each_with_index_yields {ms : Methods} {k a n : Nat} {fs : List (String × Value)} {sm : String} {c : Ctx} {h : Heap}
+theorem enumr_each_with_index_yields {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap}
     {R : Nat → Heap → Value → Prop}
     (hms : NoDef ms "Enumerator#each_with_index&")
-    (hf : fieldsGet h a = some fs) (hmeth : Env.lookup fs enumrMeth = .sym sm)
     (hmode : c.mode = .cruby ∨ n < 9223372036854775807)
     (hpack : ChunkYields (fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack")
       [.ref "Enumerator" a] { c with blk := some y } s) (fun _ => True) h n R)
@@ -144,7 +141,7 @@ theorem enumr_each_with_index_yields {ms : Methods} {k a n : Nat} {fs : List (St
       ∃ v' s', Y [v, .int i] s = (.ok v', s') ∧ s'.env = s.env ∧ (∃ t, s'.heap = s.heap ++ t) ∧ J (i + 1) s') :
     ∃ r s', table ms (k + 5) (blockName "Enumerator#each_with_index") [.ref "Enumerator" a] { c with blk := some Y } st =
         (.ok r, s') ∧ s'.env = st.env ∧ (∃ t, s'.heap = h ++ t) ∧ J n s' :=
-  (enumr_each_with_index_endW hms hf hmeth hmode rfl Y st J hst hJe hJh hJ0 hY).1 hpack
+  (enumr_each_with_index_endW hms hmode rfl Y st J hst hJe hJh hJ0 hY).1 hpack
 
 /-- **`chunk` の Enumerator の `each_with_index`（キーに `ChunkKey` を許す形）**: `xs.chunk { |x| key }.each_with_index { |(k, v), i| ... }`
 は、区切り `[キー, 要素の配列]`（`chunkRunsK`）を、0 から数えた添字 `i` と一緒に順にブロックに渡す。Spinel のモードでは要素の数が
@@ -175,7 +172,7 @@ theorem enumr_chunk_each_with_indexK {ms : Methods} {k a w b p : Nat} {fs : List
     (fun i hi k' c' s hm hu => hkey i hi k' c' s hm (heapUpd_false_iff.1 hu)) hck)
   have hn : (chunkRunsK (ks.zip ys)).length ≤ ys.length := by
     have := chunkRunsK_length_le (ks.zip ys); simp [List.length_zip, hlen] at this; omega
-  exact enumr_each_with_index_yields hms hf hmeth
+  exact enumr_each_with_index_yields hms
     (by rcases hmode with hm | hm; exact .inl hm; exact .inr (by omega)) hpack Y st J hst hJe hJh hJ0 hY
 
 /-! ## `filter_map` -/

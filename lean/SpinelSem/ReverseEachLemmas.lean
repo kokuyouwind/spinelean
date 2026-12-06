@@ -63,7 +63,7 @@ theorem arr_reverse_each_stopsE {W : Nat → Prop} {ms : Methods} {k b : Nat} {x
   simp [builtinEnumTarget_aryRevEach, invokeBuiltinO, invokeBlockO, aryReverseEachM, enumMethod, Methods.find?]
   have hpr : (Expr.ite .blockGiven aryRevEachE (enumrNewE "reverse_each" .nil)).hasProcRet = false := by decide
   simp only [hpr, withHomeO_false]
-  simp [aryRevEachE, denote, rubym, selfVal, evalSelf, liftE, List.lookup, selfKey, denoteArgs_cons, denoteArgs_nil,
+  simp [aryRevEachE, denote, rubym, selfVal, evalSelf, liftE, List.lookup, selfKey, denoteArgs_nil,
     dispatch_array, arraySendO, hb', blockMarker, blockGivenM_run]
   let n := xs.length
   let E : Nat → Env := fun j => [(enumJ, .int j), ("%block", Value.bool true), ("self", Value.ref "Array" b)]
@@ -84,7 +84,7 @@ theorem arr_reverse_each_stopsE {W : Nat → Prop} {ms : Methods} {k b : Nat} {x
     have hl0 : ∀ s : St, lit 0 c' s = (.ok (.int 0), s) := fun s => lit_run (c := c') hf0
     have hl1 : ∀ s : St, lit 1 c' s = (.ok (.int 1), s) := fun s => lit_run (c := c') hf1
     refine ⟨.bool (decide (((n - i : Nat) : Int) > 0)), s, ?_, ?_, ?_⟩
-    · simp [rubym, var, hes, E, Env.lookup, List.lookup, enumJ, hl0, binop, binopO, evalBinOp_gt]
+    · simp [rubym, var, hes, E, Env.lookup, enumJ, binop, binopO, evalBinOp_gt]
     · intro hin
       refine ⟨by simp; omega, ?_⟩
       have hj1 : Fits c.mode (((n - i : Nat) : Int) - 1) := by
@@ -100,7 +100,7 @@ theorem arr_reverse_each_stopsE {W : Nat → Prop} {ms : Methods} {k b : Nat} {x
       · left
         have hb3 : arrGet s2.heap b = some xs := (hhs.trans hh2).arrGet hbW hb
         refine ⟨.nil, s2, ?_, ?_⟩
-        · simp [rubym, var, hes, E, Env.lookup, List.lookup, enumJ, hl1, binop, binopO, evalBinOp_sub hj1, assign, Env.set,
+        · simp [rubym, var, hes, E, Env.lookup, List.lookup, enumJ, binop, binopO, evalBinOp_sub hj1, assign, Env.set,
             denoteArgs_cons, denoteArgs_nil, denote, selfVal, evalSelf, liftE, selfKey, dispatch_array, arraySendO, hb2,
             arrIndex, normIndex, yieldM, yieldO, blockMarker, hc]
           dsimp only [E, enumJ] at hy1 he2
@@ -117,14 +117,14 @@ theorem arr_reverse_each_stopsE {W : Nat → Prop} {ms : Methods} {k b : Nat} {x
         have hlt : n - i - 1 < xs.length := by omega
         dsimp only [E, enumJ] at hy1
       · refine ⟨.brkOut d w, s2, ?_, fun _ h => Error.noConfusion h, fun _ h => Error.noConfusion h, Or.inl ⟨⟨d, w, rfl⟩, hQ⟩⟩
-        simp [rubym, var, hes, E, Env.lookup, List.lookup, enumJ, hl1, binop, binopO, evalBinOp_sub hj1, assign, Env.set,
+        simp [rubym, var, hes, E, Env.lookup, List.lookup, enumJ, binop, binopO, evalBinOp_sub hj1, assign, Env.set,
           denoteArgs_cons, denoteArgs_nil, denote, selfVal, evalSelf, liftE, selfKey, dispatch_array, arraySendO, hb2,
           arrIndex, normIndex, yieldM, yieldO, blockMarker, hc]
         simp only [hneg, ite_false, Int.toNat_natCast]
         rw [ite_eq_left (by omega), List.getElem?_eq_getElem hlt, Option.getD_some, hy1]
         rfl
       · refine ⟨.exc cl m rv, s2, ?_, fun _ h => Error.noConfusion h, fun _ h => Error.noConfusion h, Or.inr ⟨cl, m, rv, rfl, hQ⟩⟩
-        simp [rubym, var, hes, E, Env.lookup, List.lookup, enumJ, hl1, binop, binopO, evalBinOp_sub hj1, assign, Env.set,
+        simp [rubym, var, hes, E, Env.lookup, List.lookup, enumJ, binop, binopO, evalBinOp_sub hj1, assign, Env.set,
           denoteArgs_cons, denoteArgs_nil, denote, selfVal, evalSelf, liftE, selfKey, dispatch_array, arraySendO, hb2,
           arrIndex, normIndex, yieldM, yieldO, blockMarker, hc]
         simp only [hneg, ite_false, Int.toNat_natCast]
@@ -212,7 +212,7 @@ theorem arr_reverse_each_enumr {ms : Methods} {k b : Nat} {c : Ctx} {st : St} (h
   simp only [hpr, withHomeO_false]
   simp [denote, rubym, selfVal, evalSelf, liftE, selfKey, denoteArgs_cons, denoteArgs_nil, newObj, ctorName,
     methodKey, blockGivenM, blockMarker, List.lookup, table_succ]
-  simp [List.lookup, invokeO, h4, h5, h6, procCallName, builtinEnumTarget_enumrInit, invokeBuiltinO, invokeDefO, enumrInitM]
+  simp [invokeO, h4, h5, h6, procCallName, builtinEnumTarget_enumrInit, invokeBuiltinO, invokeDefO, enumrInitM]
   have hpr2 : ((Expr.assign ctorKey ((Expr.var ctorKey).send "%alloc" [])).seq
                     ((Expr.ivarSet enumrRecv (Expr.var cmpA)).seq
                       ((Expr.ivarSet enumrMeth (Expr.var cmpB)).seq

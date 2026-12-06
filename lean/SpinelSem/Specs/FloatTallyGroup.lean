@@ -79,7 +79,7 @@ theorem id_block (E : Env) (F : List Env) (v : Value) (s : St) (c : Ctx)
     (hx : List.lookup "x" E = none) (hs : s.frames = E :: F) :
     yieldBlkO ["x"] ["x"] ((do var "x") c) [v] s = (.ok v, s) := by
   rw [yieldBlkO_cons hs]
-  simp [bindParams, yieldArgs_one, RubyM.bind_run, bindO_ok, var_run, Env.lookup_set_self, liftE, retToO, handleO, excO,
+  simp [bindParams, yieldArgs_one, var_run, Env.lookup_set_self, retToO, handleO, excO,
     restore_set_of_none hx]
   rw [← hs]
 

@@ -142,7 +142,7 @@ theorem twice_each_call (k pa : Nat) (xs : List Int) (c : Ctx) (st : St) (ha : a
     have hH2a : arrGet H2 pa = some ys := arrGet_append_list ha _
     obtain ⟨fs', hf, hrecv, hmeth, hpos⟩ := hE
     obtain ⟨r, s', hrun, hcase⟩ := arr_enum_chunkStopsW (g := "Enumerator#each") (W := W) (k := k + 3) (a := n0) (.inr rfl)
-      esnMs_free (esnMs_nodef _ (by simp [blockName])) (by simp [W]; omega) hH2a (by simpa [hyl] using hfuel)
+      (esnMs_nodef _ (by simp [blockName])) (by simp [W]; omega) hH2a (by simpa [hyl] using hfuel)
       Y { env := E2, out := st.out, heap := H2, frames := E2 :: st.frames } J (fun _ _ => False)
       ⟨fs', by simpa [H2] using fieldsGet_append_list hf [.arr []], hrecv, hmeth⟩ (HeapUpd.refl _ _)
       (fun i s e h => h)

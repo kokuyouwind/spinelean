@@ -39,7 +39,7 @@ theorem arr_enum_packYieldsW {ms : Methods} {k a b : Nat} {ys : List Value} {c :
   have hbl : b < h.length := arrGet_lt ha
   exact chunkYieldsW_of_chunkStopsW
     (arr_enum_chunkStopsW (g := "Enumerator#%each_pack") (W := fun j => W0 j ∨ j = h.length) (ms := ms) (k := k + 2)
-      (a := a) (b := b) (ys := ys) (c := c) (h := h ++ [.arr []]) (.inl rfl) hms
+      (a := a) (b := b) (ys := ys) (c := c) (h := h ++ [.arr []]) (.inl rfl)
       (hms _ (by decide)) (fun h' => h'.elim hbW (by omega)) (arrGet_append_list ha _) hfuel)
 
 /-- 段階111: Range の `each` の Enumerator の `%each_pack` は、ブロックが番地 `W0` と、呼び出し側が作った結果の配列

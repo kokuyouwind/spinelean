@@ -117,10 +117,9 @@ theorem wi_core_untilW {ms : Methods} {k a N : Nat} {c : Ctx} {h : Heap} {R : Na
 そのとき `each_with_index` はその `brkOut d w` を、ブロックが抜けたときの状態のまま返す（ブロックを書いた呼び出しの
 `callBlockO` が値 `w` にする）。ブロックはヒープの末尾に足すだけで、`frames` の長さを変えない。Spinel のモードでは `N` が
 `2^63 - 1` より小さいこと（添字を1ずつ足すため）。 -/
-theorem enumr_each_with_index_untilW {ms : Methods} {k a N : Nat} {fs : List (String × Value)} {sm : String} {c : Ctx}
+theorem enumr_each_with_index_untilW {ms : Methods} {k a N : Nat} {c : Ctx}
     {h : Heap} {R : Nat → Heap → Value → Prop}
     (hms : NoDef ms "Enumerator#each_with_index&")
-    (hf : fieldsGet h a = some fs) (hmeth : Env.lookup fs enumrMeth = .sym sm)
     (hmode : c.mode = .cruby ∨ N < 9223372036854775807)
     (hpack : PackUntilW (fun _ => False) (fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack")
       [.ref "Enumerator" a] { c with blk := some y } s) h N R)
@@ -145,9 +144,8 @@ theorem enumr_each_with_index_untilW {ms : Methods} {k a N : Nat} {fs : List (St
   simp [invokeBuiltinO, invokeBlockO, enumMethod, Methods.find?]
   simp only [hpr, withHomeO_false]
   obtain ⟨t0, ht0⟩ := hst
-  have hf' : fieldsGet st.heap a = some fs := by rw [ht0]; exact fieldsGet_append_list hf _
-  simp [denote, selfKey, blockMarker, List.lookup, rubym, ivar, ivarO, curRef, ctorKey, hf', hmeth]
-  simp [pickM, denoteList, enumrWithIndexE, denote, rubym, liftE, Env.set, enumI, blockGivenM, blockMarker, List.lookup,
+  simp [selfKey, blockMarker, rubym]
+  simp [enumrWithIndexE, denote, rubym, liftE, Env.set, enumI, blockGivenM, blockMarker, List.lookup,
     selfVal, evalSelf, denoteArgs_nil, bindO, catchRetO, selfKey]
   rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
   simp only [blockM, methodKey]
@@ -185,7 +183,7 @@ theorem enumr_aseq_inf_each_with_index {ms : Methods} {k a w N : Nat} {fs : List
         (∃ t, x'.heap = x.heap ++ t) ∧ Q d v x')) :
     ∃ d v x', table ms (k + 5) (blockName "Enumerator#each_with_index") [.ref "Enumerator" a] { c with blk := some Y } st =
         (.error (.brkOut d v), x') ∧ d < st.frames.length ∧ (∃ t, x'.heap = st.heap ++ t) ∧ Q d v x' :=
-  enumr_each_with_index_untilW hms2 hf hmeth hmode
+  enumr_each_with_index_untilW hms2 hmode
     (enumr_aseq_inf_untilW (k := k) (hms "Enumerator#%each_pack&" (by decide)) hms1 (fun h => h) (fun h => h) hf hrecv hmeth
       hw hs hfa hfs hfix hfuel)
     Y st J Q ⟨[], by simp⟩ hJe hJh hJ0
