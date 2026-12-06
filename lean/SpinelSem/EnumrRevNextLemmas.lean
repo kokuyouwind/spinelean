@@ -1,0 +1,329 @@
+import SpinelSem.EnumrConsNextLemmas
+import SpinelSem.ReverseEachLemmas
+import SpinelSem.EnumrChainLemmas
+
+/-!
+# 段階128: Enumerator を受け手にした `reverse_each` の一般の仕様と `next`
+
+docs/decisions/2026-12-07-enumerator-rev-next.md。段階126・127 の `each_slice`・`each_cons` と同じ組み立てで、
+Enumerator の `reverse_each` の本体（`%each_pack` で値を新しい配列 `%r` に集め、`%j` を長さから 1 ずつ減らして `%r[%j]` を
+`yield`）をたどる。
+
+- `enumr_reverse_each_stopsW`: Enumerator の `reverse_each { ... }` は、受け手の値の列 `ys` を後ろから（`ys.reverse`）渡す
+- `enumr_rev_enumr_packStopsW`: その Enumerator の `%each_pack` も同じ
+- `enumr_reverse_each_enumr`: ブロックなしの `e.reverse_each` は、`e` と `reverse_each` を覚えた Enumerator を作る
+- `times_rev_next`・`times_rev_next_end`: `n.times.reverse_each` の `next` と StopIteration
+-/
+
+namespace SpinelSem
+
+/-! ## Enumerator の `reverse_each { ... }`（Enumerable の本体） -/
+
+/-- Enumerator の `reverse_each` の本体（Enumerable の `reverse_each` の `each` を `%each_pack` にし、ブロックなしなら Enumerator を
+作る形）。 -/
+def enumrRevBody : Expr :=
+  .ite .blockGiven
+    (.seq enumToAEPack (.seq (.assign enumJ (.send (.var enumR) "length" []))
+      (.seq (.whileLoop (.binop .gt (.var enumJ) (.int 0))
+          (.seq (.assign enumJ (.binop .sub (.var enumJ) (.int 1))) (.yield [.send (.var enumR) "[]" [.var enumJ]])))
+        .self)))
+    (enumrNewE "reverse_each" .nil)
+where
+  enumToAEPack : Expr :=
+    .seq (.assign enumR (.arr [])) (.seq (.sendBlock .self "%each_pack" [] [enumX] [enumX, enumY, cmpVar]
+      (enumPushE enumR (.var enumX))) (.var enumR))
+
+theorem builtinEnumTarget_enumrRev :
+    builtinEnumTarget? "Enumerator#reverse_each&" =
+      some (enumMethod "Enumerator" "reverse_each" [] [] enumrRevBody, true) := by
+  with_unfolding_all rfl
+
+theorem enumr_reverse_each_stopsW {W : Nat → Prop} {ms : Methods} {k a : Nat} {c : Ctx} {h : Heap} {ys : List Value}
+    (hms : NoDef ms "Enumerator#reverse_each&") (hfuel : ys.length < c.fuel)
+    (hmode : c.mode = .cruby ∨ ys.length < 9223372036854775807)
+    (hWt : ∀ j, h.length ≤ j → ¬ W j)
+    (hin : PackStopsW (fun j => W j ∨ h.length ≤ j)
+      (fun y s => table ms (k + 2) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a] { c with blk := some y } s)
+      h ys.length (seqR ys)) :
+    PackStopsW W (fun y s => table ms (k + 3) (blockName "Enumerator#reverse_each") [.ref "Enumerator" a]
+      { c with blk := some y } s) h ys.length (seqR ys.reverse) := by
+  intro Y st J Q hst hJe hJh hJ0 hY
+  obtain ⟨h1, h2, h3⟩ := hms
+  have hpr : enumrRevBody.hasProcRet = false := by decide
+  dsimp only
+  rw [table_succ]
+  simp only [blockName] at h1 h2 h3 ⊢
+  simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_enumrRev]
+  simp only [invokeBuiltinO, invokeBlockO, enumMethod]
+  simp [enumrRevBody, enumrRevBody.enumToAEPack, enumrNewE, denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym,
+    arrLit, allocO, Methods.find?, Expr.hasProcRet, Expr.hasProcRetList, withHomeO, enumPushE,
+    selfVal, evalSelf, liftE, denoteArgs_nil, Env.set, Env.lookup, catchRetO, enumR, bindO]
+  rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
+  simp only [blockM, methodKey]
+  simp only [show ("Enumerator" ++ "#" ++ "%each_pack") = "Enumerator#%each_pack" from rfl]
+  let q0 := st.heap.length
+  let E1 : Env := [("%r", .ref "Array" q0), ("%block", .bool true), ("self", .ref "Enumerator" a)]
+  let B := yieldBlkO [enumX] [enumX, enumY, cmpVar] ((var "%r" >>= fun __do_lift => do
+      let __do_lift_1 ← denoteArgs (table ms (k + 2)) [Expr.var enumX]
+      dispatch (table ms (k + 2)) __do_lift "<<" __do_lift_1) { mode := c.mode, fuel := c.fuel, blk := some Y })
+  -- 集める途中の不変条件: `i` 個を `%r`（番地 `q0`）に集めたあと
+  let J' : Nat → St → Prop := fun i s => ∃ E t, s.frames = E :: st.frames ∧
+    List.lookup "%r" E = some (.ref "Array" q0) ∧ List.lookup "%x" E = none ∧ List.lookup "%y" E = none ∧
+    List.lookup "%c" E = none ∧ List.lookup "self" E = some (.ref "Enumerator" a) ∧
+    List.lookup blockMarker E = some (.bool true) ∧ s.heap = st.heap ++ t ∧ arrGet s.heap q0 = some (ys.take i) ∧ s.out = st.out
+  have hJ'0 : J' 0 (St.mk E1 st.out (st.heap ++ [.arr []]) (E1 :: st.frames)) :=
+    ⟨E1, [.arr []], rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, by simp [arrGet, q0], rfl⟩
+  have hq0h : h.length ≤ q0 := hst.1
+  obtain ⟨r, s1, hrun, hcase⟩ := hin B (St.mk E1 st.out (st.heap ++ [.arr []]) (E1 :: st.frames)) J' (fun _ _ => False)
+    ((heapUpd_tail_iff.2 hst).trans (HeapUpd.append _ _ _))
+    (fun _ _ e ⟨E, t, hs⟩ => ⟨E, t, hs⟩)
+    (fun _ _ t2 ⟨E, t, hF, h1, h2, h3, h4, h5, h6, hH, hg, ho⟩ =>
+      ⟨E, t ++ t2, hF, h1, h2, h3, h4, h5, h6, by simp [hH], arrGet_append_list hg t2, ho⟩) hJ'0
+    (by
+      intro i hi s v ⟨E, t, hF, hr, hx, hy, hc, hself, hm, hH, hg, ho⟩ _ ⟨_, hv⟩
+      subst hv
+      left
+      have hql : q0 < s.heap.length := arrGet_lt hg
+      have hr1 : (E.set "%x" ys[i]).lookup "%r" = .ref "Array" q0 :=
+        Env.lookup_of_lookup (by rw [lookup_set_ne _ _ (by decide)]; exact hr)
+      have hpush : arraySendO c.mode q0 "<<" [ys[i]] { s with env := E.set "%x" ys[i], frames := st.frames } =
+          (.ok (.ref "Array" q0), { s with env := E.set "%x" ys[i], frames := st.frames, heap := s.heap.set q0 (.arr (ys.take i ++ [ys[i]])) }) := by
+        simp [arraySendO, hg, St.setHeap]
+      obtain ⟨t2, ht2⟩ := set_append_ext (H0 := st.heap) (t := t) (Nat.le_refl _) (.arr (ys.take i ++ [ys[i]]))
+      refine ⟨.ref "Array" q0, St.mk s.env s.out (s.heap.set q0 (.arr (ys.take i ++ [ys[i]])))
+        (restoreVars E [enumX, enumY, cmpVar] (E.set "%x" ys[i]) :: st.frames), ?_, rfl, ?_, ?_⟩
+      · dsimp only [B]
+        rw [yieldBlkO_cons hF]
+        simp [bindParams, yieldArgs_one, enumX, denote, rubym, denoteArgs_cons, denoteArgs_nil, var, hr1,
+          Env.lookup_set_self, dispatch_array, hpush]
+      · exact HeapUpd.set (.inr hq0h) _
+      · refine ⟨restoreVars E [enumX, enumY, cmpVar] (E.set "%x" ys[i]), t2, rfl, ?_, ?_, ?_, ?_, ?_, ?_,
+          by simp only [hH]; exact ht2, ?_, ho⟩
+        all_goals try simp only [enumX, enumY, cmpVar, lookup_restore_xyc hx hy hc]
+        · simp [lookup_set_ne, hr]
+        · simp
+        · simp
+        · simp
+        · simp [lookup_set_ne, hself]
+        · simp [lookup_set_ne, blockMarker] at hm ⊢; exact hm
+        · rw [List.take_add_one, List.getElem?_eq_getElem hi]
+          exact arrGet_set_self hql _)
+  obtain ⟨x, rfl, he1, hu1, E, t, hF, hr, hx, hy, hc, hself, hm, hH, hg, ho⟩ := hcase.resolve_right (fun ⟨_, _, hf⟩ => hf)
+  have hcb := callBlockO_ok (st := St.mk E1 st.out (st.heap ++ [.arr []]) st.frames) hrun hF
+  erw [hcb]
+  simp only [List.take_length] at hg
+  have hr' : List.lookup "%r" E = some (.ref "Array" q0) := hr
+  simp [hr', dispatch_array, arraySendO, hg]
+  let L := ys.length
+  let Ej : Nat → Env := fun j => Env.set E enumJ (.int j)
+  have hfits := fits_of_n hmode
+  have hEr : ∀ v, (E.set enumJ v).lookup "%r" = .ref "Array" q0 := fun v =>
+    Env.lookup_of_lookup (by rw [lookup_set_ne _ _ (by decide)]; exact hr)
+  have hEs : ∀ v, List.lookup "self" (E.set enumJ v) = some (.ref "Enumerator" a) := fun v => by
+    rw [lookup_set_ne _ _ (by decide)]; exact hself
+  have hEm : ∀ v, List.lookup blockMarker (E.set enumJ v) = some (.bool true) := fun v => by
+    rw [lookup_set_ne _ _ (by decide)]; exact hm
+  have hEj : ∀ j, (Ej j).lookup enumJ = .int j := fun j => Env.lookup_set_self _ _ _
+  have hEjj : ∀ j v, (Ej j).set enumJ v = Env.set E enumJ v := fun j v => Env.set_set _ _ _ _
+  simp only [whileM]
+  generalize hW : whileLoop _ _ _ _ _ = Wr
+  have hu1' : HeapUpd W h s1.heap := heapUpd_tail_iff.1 hu1
+  let P : Nat → St → Prop := fun i s => s.env = Ej (L - i) ∧ HeapUpd W h s.heap ∧ arrGet s.heap q0 = some ys ∧ J i s
+  have hP0 : P 0 { env := Ej L, out := s1.out, heap := s1.heap, frames := st.frames } := by
+    refine ⟨by simp [L], hu1', hg, ?_⟩
+    have := hJe _ _ (Ej L) (hJh _ _ t hJ0)
+    rw [hH, ho] at *
+    simpa using this
+  obtain ⟨r, s', hr2, hcase2⟩ : ∃ r s', Wr = (r, s') ∧ ((r = .ok .nil ∧ P L s') ∨
+      (∃ e, r = .error e ∧ ∃ d w, e = .brkOut d w ∧ Q e s')) := by
+    rw [← hW]
+    refine whileLoop_count_err P (P L) (fun e s => ∃ d w, e = .brkOut d w ∧ Q e s) ?_ c.fuel 0 _ (Nat.zero_le _)
+      (by omega) hP0
+    intro i s hi ⟨hes, hhs, hgs, hJs⟩
+    have hf1 : Fits c.mode 1 := fits_of_or (.inr ⟨by decide, by decide⟩)
+    let c' : Ctx := { mode := c.mode, fuel := c.fuel, blk := some Y }
+    have hl1 : ∀ s : St, lit 1 c' s = (.ok (.int 1), s) := fun s => lit_run (c := c') hf1
+    refine ⟨.bool (decide (((L - i : Nat) : Int) > 0)), s, ?_, ?_, ?_⟩
+    · simp [rubym, var, hes, hEj, binop, binopO, evalBinOp_gt]
+    · intro hin
+      refine ⟨by simp; omega, ?_⟩
+      have hj1 : Fits c.mode (((L - i : Nat) : Int) - 1) := by
+        have := hfits (L - i - 1) (by omega)
+        rw [show ((L - i : Nat) : Int) - 1 = ((L - i - 1 : Nat) : Int) by omega]; exact this
+      have hv : ys[L - i - 1]'(by omega) = ys.reverse[i]'(by simp; omega) := by
+        simp [List.getElem_reverse]; congr 1; omega
+      have hJ1 := hJe i s (Ej (L - i - 1)) hJs
+      have hc : ((L - i : Nat) : Int) - 1 = ((L - i - 1 : Nat) : Int) := by omega
+      have hneg : ¬ (((L - i - 1 : Nat) : Int) < 0) := by omega
+      have hlt : L - i - 1 < ys.length := by omega
+      have hbody : ∀ (o : Outcome Value), Y [ys[L - i - 1]'hlt]
+          { env := Ej (L - i - 1), out := s.out, heap := s.heap, frames := s.frames } = o →
+          (do
+            let x ← var enumJ
+            let x_1 ← lit 1
+            let x ← binop BinOp.sub x x_1
+            let _ ← assign enumJ x
+            let __do_lift ← denoteArgs (table ms (k + 2)) [(Expr.var "%r").send "[]" [Expr.var enumJ]]
+            yieldM __do_lift : RubyM Value) c' s = o := by
+        intro o ho
+        simp [rubym, var, hes, hEj, binop, binopO, evalBinOp_sub hj1, assign, hEjj, hl1, denoteArgs_cons, denoteArgs_nil,
+          hEr, dispatch_array, arraySendO, hgs, arrIndex, normIndex, yieldM, yieldO, hc, c', hEm, denote]
+        simp only [hneg, ite_false, Int.toNat_natCast]
+        rw [ite_eq_left (by omega), List.getElem?_eq_getElem hlt, Option.getD_some]
+        exact ho
+      rcases hY i hin { env := Ej (L - i - 1), out := s.out, heap := s.heap, frames := s.frames } (ys[L - i - 1]'hlt)
+          hJ1 hhs ⟨by simp; omega, hv⟩ with
+        ⟨v', s2, hy1, he2, hh2, hJ2⟩ | ⟨d, w, s2, hy1, -, hQ⟩
+      · left
+        refine ⟨v', s2, hbody _ hy1, ?_, (hhs.trans hh2), (hh2.arrGet (hWt q0 (by omega)) hgs), hJ2⟩
+        rw [he2]; simp only [Ej]; congr 3
+      · right
+        exact ⟨.brkOut d w, s2, hbody _ hy1, fun _ h => Error.noConfusion h, fun _ h => Error.noConfusion h, d, w, rfl, hQ⟩
+    · intro hn
+      subst hn
+      exact ⟨by simp [L], by rw [hes], hhs, hgs, hJs⟩
+  rw [hr2]
+  rcases hcase2 with ⟨rfl, hes', hhs', -, hJn⟩ | ⟨e, rfl, d, w, rfl, hQ⟩
+  · refine ⟨.ok (.ref "Enumerator" a), { s' with env := st.env }, ?_, .inl ⟨⟨_, rfl⟩, rfl, hhs', hJe _ _ _ hJn⟩⟩
+    simp [hes', Ej, hEs]
+  · exact ⟨_, s', rfl, .inr ⟨_, rfl, hQ⟩⟩
+
+/-! ## Enumerator を受け手にした `reverse_each` の Enumerator の `%each_pack` -/
+
+/-- 番地 `b` の Enumerator が、Enumerator（番地 `a`）の `reverse_each` を覚えていれば、その `%each_pack` は、受けた値をそのまま
+`yield` するブロックをつけて `a` の `reverse_each` を呼ぶ。 -/
+theorem enumr_rev_enumr_pack_unfold {ms : Methods} {k a b : Nat} {fs : List (String × Value)}
+    {c : Ctx} {Y : Blk} {st : St} (hms0 : NoDef ms "Enumerator#%each_pack&") (hf : fieldsGet st.heap b = some fs)
+    (hrecv : Env.lookup fs enumrRecv = .ref "Enumerator" a) (hmeth : Env.lookup fs enumrMeth = .sym "reverse_each") :
+    table ms (k + 4) (blockName "Enumerator#%each_pack") [.ref "Enumerator" b] { c with blk := some Y } st =
+      blockCallEnd st.env (callBlockO (table ms (k + 3) (blockName "Enumerator#reverse_each") [.ref "Enumerator" a]
+        { c with blk := some (fwdBlk (table ms (k + 3)) c [enumX, enumY] Y) })
+        { st with env := [("%block", .bool true), ("self", .ref "Enumerator" b)] }) := by
+  obtain ⟨h1, h2, h3⟩ := hms0
+  rw [table_succ]
+  simp only [blockName] at h1 h2 h3 ⊢
+  simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_pack]
+  simp [invokeBuiltinO, invokeBlockO, enumMethod, enumrEachE, Methods.find?]
+  have hpr : (Expr.blockGiven.ite
+                    ((Expr.ivar enumrMeth).caseWhen (List.map (fun k => [CasePat.sym k.fst]) enumrKinds)
+                      (List.map (enumrCallE true) enumrKinds ++ [outOfModelE "Enumerator of this method"]))
+                    Expr.self).hasProcRet = false := by decide
+  simp only [hpr, withHomeO_false]
+  simp [denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, ivar, ivarO, curRef, ctorKey, hf, hmeth]
+  have hcs : caseSelect c.mode (Value.sym "reverse_each") (enumrKinds.map (fun k => [CasePat.sym k.fst])) = .ok 23 := by
+    cases c.mode <;> rfl
+  simp only [hcs, caseO, pickM_denoteList_append _ (enumrKinds.map (enumrCallE true)) _ 23 (by decide)]
+  simp [enumrKinds, enumrCallE, aseqName, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv,
+    denoteArgs_nil, List.lookup]
+  rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
+  rfl
+
+/-- **Enumerator を受け手にした `reverse_each` の Enumerator の `%each_pack`**: 番地 `b` の Enumerator が Enumerator（番地 `a`）の
+`reverse_each` を覚えていて、`a` の `%each_pack` が値の列 `ys` を順に渡すなら（ブロックが呼び出しの後ろの番地を書き換えてよい形）、
+`b` の `%each_pack` は `ys` を後ろから順に渡す。 -/
+theorem enumr_rev_enumr_packStopsW {W : Nat → Prop} {ms : Methods} {k a b : Nat} {fs : List (String × Value)} {c : Ctx}
+    {h : Heap} {ys : List Value}
+    (hms0 : NoDef ms "Enumerator#%each_pack&") (hms1 : NoDef ms "Enumerator#reverse_each&") (hbW : ¬ W b)
+    (hWt : ∀ j, h.length ≤ j → ¬ W j)
+    (hf : fieldsGet h b = some fs) (hrecv : Env.lookup fs enumrRecv = .ref "Enumerator" a)
+    (hmeth : Env.lookup fs enumrMeth = .sym "reverse_each")
+    (hfuel : ys.length < c.fuel) (hmode : c.mode = .cruby ∨ ys.length < 9223372036854775807)
+    (hin : PackStopsW (fun j => W j ∨ h.length ≤ j)
+      (fun y s => table ms (k + 2) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a] { c with blk := some y } s)
+      h ys.length (seqR ys)) :
+    PackStopsW W (fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack") [.ref "Enumerator" b] { c with blk := some y } s)
+      h ys.length (seqR ys.reverse) :=
+  packStopsW_layer (ls := [enumX, enumY]) (table ms (k + 3)) c
+    (fun E v hx hls => restore_xy_set hx (hls "%y" (by simp [enumY])) v) (enumr_reverse_each_stopsW hms1 hfuel hmode hWt hin)
+    (fun Y st hst => enumr_rev_enumr_pack_unfold hms0 (hst.fieldsGet hbW hf) hrecv hmeth) ⟨rfl, rfl, by simp [enumX, enumY]⟩
+
+/-! ## ブロックなしの `e.reverse_each` -/
+
+theorem builtinEnumTarget_enumrRevNB :
+    builtinEnumTarget? "Enumerator#reverse_each" = some (enumMethod "Enumerator" "reverse_each" [] [] enumrRevBody, false) := by
+  with_unfolding_all rfl
+
+/-- **ブロックなしの `e.reverse_each`**（`e` は Enumerator）は、ヒープの末尾に、受け手 `e` と `reverse_each` を覚えた Enumerator を作る。 -/
+theorem enumr_reverse_each_enumr {ms : Methods} {k b : Nat} {c : Ctx} {st : St}
+    (hms : EnumrFree ms) (hr : NoDef ms "Enumerator#reverse_each") :
+    ∃ fs, dispatch (table ms (k + 2)) (.ref "Enumerator" b) "reverse_each" [] c st =
+      (.ok (.ref "Enumerator" st.heap.length), { st with heap := st.heap ++ [.fields fs] }) ∧
+      fieldsGet (st.heap ++ [.fields fs]) st.heap.length = some fs ∧ Env.lookup fs enumrRecv = .ref "Enumerator" b ∧
+      Env.lookup fs enumrMeth = .sym "reverse_each" ∧ Env.lookup fs enumrArg = .nil ∧
+      Env.lookup fs enumrPos = .nil ∧ Env.lookup fs enumrDone = .nil ∧ Env.lookup fs enumrHasPeek = .nil := by
+  obtain ⟨h1, h2, h3⟩ := hr
+  obtain ⟨h4, h5, h6⟩ := hms "Enumerator#initialize" (by decide)
+  have hpr : enumrRevBody.hasProcRet = false := by decide
+  rw [dispatch_ref _ _ (by decide) (by decide) (by decide)]
+  rw [table_succ]
+  simp [methodKey, invokeO, h1, h2, h3, procCallName, builtinEnumTarget_enumrRevNB, invokeBuiltinO, invokeDefO, enumMethod]
+  simp only [hpr, withHomeO_false]
+  simp [enumrRevBody, enumrNewE, denote, rubym, blockGivenM, blockMarker, selfVal, evalSelf, liftE, List.lookup, selfKey,
+    denoteArgs_cons, denoteArgs_nil, newObj, ctorName, methodKey, symLit, Env.lookup]
+  simp only [table_succ]
+  simp [invokeO, h4, h5, h6, procCallName, builtinEnumTarget_enumrInit, invokeBuiltinO, invokeDefO, enumrInitM]
+  have hpr2 : ((Expr.assign ctorKey ((Expr.var ctorKey).send "%alloc" [])).seq
+                    ((Expr.ivarSet enumrRecv (Expr.var cmpA)).seq
+                      ((Expr.ivarSet enumrMeth (Expr.var cmpB)).seq
+                        ((Expr.ivarSet enumrArg (Expr.var enumE3)).seq (Expr.var ctorKey))))).hasProcRet = false := by decide
+  simp only [hpr2, withHomeO_false]
+  simp [denote, rubym, dispatch, dispatchO, allocName, allocO, ivarSet, ivarSetO, curRef, List.lookup, ctorKey, cmpA, cmpB,
+    enumE3, Env.set, List.filter, fieldsGet, St.setHeap, denoteArgs_nil, enumrArg, enumrMeth, enumrRecv, Env.lookup, catchRetO,
+    enumrPos, enumrDone, enumrHasPeek]
+
+/-! ## `n.times.reverse_each` の `next` -/
+
+/-- `n.times.reverse_each` の Enumerator（番地 `b`）の `%each_pack` と `%next_ok` は、`next`・`peek` の前提（深さ 2）を満たす。 -/
+theorem times_rev_src {ms : Methods} {a b : Nat} {N : Int} {fsa : List (String × Value)} {c : Ctx} {h : Heap}
+    (hms : EnumrFree ms) (hms1 : NoDef ms "Enumerator#reverse_each&") (hms2 : NoDef ms "Enumerator#%restartable")
+    (hO : EnumObj h b (.ref "Enumerator" a) (.sym "reverse_each") .nil)
+    (hfa : fieldsGet h a = some fsa) (hra : Env.lookup fsa enumrRecv = .int N) (hma : Env.lookup fsa enumrMeth = .sym "times")
+    (hfuel : (timesVals N).length < c.fuel)
+    (hmode : c.mode = .cruby ∨ (timesVals N).length < 9223372036854775807) :
+    PackSeqR ms c h b 2 (timesVals N).length (seqR (timesVals N).reverse) ∧ NextOkNilD ms h b 2 := by
+  obtain ⟨fs, hf, hrecv, hmeth, -⟩ := hO
+  have hal : a < h.length := fieldsGet_lt hfa
+  refine ⟨packSeqR_of_stopsW (fun k => ?_), ?_⟩
+  · exact enumr_rev_enumr_packStopsW (k := k) (hms _ (by decide)) hms1 (fun h => h) (fun _ _ h => h) hf hrecv hmeth
+      hfuel hmode (times_packStopsW hms (fun h => h.elim id (by omega)) hfa hra hma hfuel)
+  · exact chain_nextOkNil (.inr (.inr rfl)) hms hf hrecv hmeth
+      (nextOkNilD_mono (nextOkNilD_of (plain_nextOkNil hms hfa hra rfl rfl rfl)) 1)
+      (fun k c st hst => restartable_int (k := k + 1) hms2 (hst ▸ hfa) hra)
+
+
+/-- **`n.times.reverse_each` の `next`**: 番地 `b` の Enumerator が `n.times` の Enumerator（番地 `a`）の `reverse_each` を覚え、
+次に返す位置が `i`（`peek` で覚えた値がない）で、`i < n` なら、`next` は `n - 1 - i` を返し、位置を `i + 1` に進める
+（ほかの番地は、末尾に足すほかは変えない）。 -/
+theorem times_rev_next {ms : Methods} {k a b i : Nat} {N : Int} {fsa : List (String × Value)} {c : Ctx} {st : St}
+    (hms : EnumrFree ms) (hms1 : NoDef ms "Enumerator#reverse_each&") (hms2 : NoDef ms "Enumerator#%restartable")
+    (hE : EnumSt st.heap b (.ref "Enumerator" a) (.sym "reverse_each") .nil i none)
+    (hfa : fieldsGet st.heap a = some fsa) (hra : Env.lookup fsa enumrRecv = .int N)
+    (hma : Env.lookup fsa enumrMeth = .sym "times")
+    (hil : i < N.toNat) (hfuel : N.toNat < c.fuel) (hmode : c.mode = .cruby ∨ N.toNat < 9223372036854775807) :
+    ∃ t st', table ms (k + 5) "Enumerator#next" [.ref "Enumerator" b] c st = (.ok (.int ((N.toNat - 1 - i : Nat) : Int)), st') ∧
+      st'.env = st.env ∧ st'.out = st.out ∧ st'.frames = st.frames ∧
+      EnumSt st'.heap b (.ref "Enumerator" a) (.sym "reverse_each") .nil (i + 1) none ∧
+      st'.heap.length = (st.heap ++ t).length ∧ ∀ p, p ≠ b → st'.heap[p]? = (st.heap ++ t)[p]? := by
+  obtain ⟨hpack, hok⟩ := times_rev_src hms hms1 hms2 hE.obj hfa hra hma (by simpa using hfuel) (by simpa using hmode)
+  obtain ⟨v, t, st', h1, ⟨hi2, rfl⟩, rest⟩ := enum_next_r (k := k) hms hE hpack hok (by simpa using hil)
+    (by simpa using hmode)
+  refine ⟨t, st', ?_, rest⟩
+  rw [h1]
+  simp [timesVals, List.getElem_reverse]
+
+/-- **最後まで回った `n.times.reverse_each` の `next`**: 位置 `i` が `n` 以上なら、`next` は StopIteration を起こし、終わった印を立てる。 -/
+theorem times_rev_next_end {ms : Methods} {k a b i : Nat} {N : Int} {fsa : List (String × Value)} {c : Ctx} {st : St}
+    (hms : EnumrFree ms) (hms1 : NoDef ms "Enumerator#reverse_each&") (hms2 : NoDef ms "Enumerator#%restartable")
+    (hE : EnumSt st.heap b (.ref "Enumerator" a) (.sym "reverse_each") .nil i none)
+    (hfa : fieldsGet st.heap a = some fsa) (hra : Env.lookup fsa enumrRecv = .int N)
+    (hma : Env.lookup fsa enumrMeth = .sym "times")
+    (hil : N.toNat ≤ i) (hfuel : N.toNat < c.fuel) (hmode : c.mode = .cruby ∨ N.toNat < 9223372036854775807) :
+    ∃ t res st', table ms (k + 5) "Enumerator#next" [.ref "Enumerator" b] c st =
+        (.error (.exc "StopIteration" "iteration reached an end" res), st') ∧
+      st'.env = st.env ∧ st'.out = st.out ∧ st'.frames = st.frames ∧
+      EnumDone st'.heap b (.ref "Enumerator" a) (.sym "reverse_each") .nil ∧ enumResultOf st'.heap b = res ∧
+      st'.heap.length = (st.heap ++ t).length ∧ ∀ p, p ≠ b → st'.heap[p]? = (st.heap ++ t)[p]? := by
+  obtain ⟨hpack, hok⟩ := times_rev_src hms hms1 hms2 hE.obj hfa hra hma (by simpa using hfuel) (by simpa using hmode)
+  exact enum_next_end_r (k := k) hms hE hpack hok (by simpa using hil) (by simpa using hmode)
+
+end SpinelSem

@@ -1,0 +1,185 @@
+import SpinelSem.SpecSupport
+import SpinelSem.FromRuby.EnumeratorRevNextSpec
+import SpinelSem.EnumrRevNextLemmas
+
+/-!
+# tests/programs/enumerator_rev_next_spec.rb の定理
+
+`bin/spinelean add` が作ったひな形。ファイル全体の出力の定理（`program_output`）は、
+意味論の評価器を決めた fuel で `decide +kernel` で計算して証明する。
+
+メソッドの仕様は「メソッドの仕様（ここから下は手で書き足す）」の見出しの下に書き足す。Ruby のメソッドを読める Lean のコードにしたもの（`EnumeratorRevNextSpec.Code.<メソッド名>`）と、
+それが評価器と一致すること（`EnumeratorRevNextSpec.Code.<メソッド名>_eq`）は `lean/SpinelSem/FromRuby/EnumeratorRevNextSpec.lean` にある。
+書き方は docs/spinelean-spec-guide.md、例は `lean/SpinelSem/Specs/Fib.lean`（fib）や `lean/SpinelSem/Specs/ShowTable.lean`。
+仕様の証明に使う補題のファイルは、2行目の import の下に足してよい。
+見出しより上は `bin/spinelean specs` が Ruby のファイルと一致するか確かめ、`bin/spinelean specs --update` が作り直す。
+-/
+
+namespace SpinelSem.Specs.EnumeratorRevNextSpec
+
+open SpinelSem SpinelSem.FromRuby
+
+/-- **tests/programs/enumerator_rev_next_spec.rb 全体の出力**（CRuby モードと Spinel モードで同じ） -/
+theorem program_output (m : IntMode) :
+    ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel EnumeratorRevNextSpec.program =
+      { stdout := "5\n1\n0\n0\n4\n0\n", error := none } := by
+  cases m
+  · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
+  · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
+
+/-! ## メソッドの仕様（ここから下は手で書き足す） -/
+
+/-!
+### 段階128: `n.times.reverse_each` の Enumerator の `next`
+
+`n.times` の Enumerator を作る `times_enumr`、その `reverse_each` の Enumerator を作る `enumr_reverse_each_enumr` と、
+`next` の補題 `times_rev_next`・`times_rev_next_end`（EnumrRevNextLemmas.lean）を組み合わせる。
+-/
+
+/-- enumerator_rev_next_spec.rb のメソッド表。 -/
+def ernMs : Methods := [EnumeratorRevNextSpec.«rev_count», EnumeratorRevNextSpec.«first_rev»]
+
+theorem ernMs_free : EnumrFree ernMs := by
+  intro f hf
+  simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+
+theorem ernMs_nodef (f : String)
+    (hf : f ∈ ["Integer#times", "Enumerator#reverse_each", "Enumerator#reverse_each&", "Enumerator#%restartable", "%loop&"]) :
+    NoDef ernMs f := by
+  simp only [List.mem_cons, List.mem_nil_iff, or_false] at hf
+  rcases hf with rfl | rfl | rfl | rfl | rfl <;> exact ⟨by with_unfolding_all rfl, by with_unfolding_all rfl, by with_unfolding_all rfl⟩
+
+/-- `n.times.reverse_each` を作る: 番地 `st.heap.length` に `n.times` の Enumerator、その次の番地に
+`reverse_each` の Enumerator（位置 0）を作る。 -/
+theorem times_reverse_each_mk {k : Nat} {n : Int} {c : Ctx} {st : St} :
+    ∃ fsa fsb, dispatch (table ernMs (k + 2)) (.int n) "times" [] c st =
+        (.ok (.ref "Enumerator" st.heap.length), { st with heap := st.heap ++ [.fields fsa] }) ∧
+      dispatch (table ernMs (k + 2)) (.ref "Enumerator" st.heap.length) "reverse_each" [] c
+          { st with heap := st.heap ++ [.fields fsa] } =
+        (.ok (.ref "Enumerator" (st.heap.length + 1)), { st with heap := st.heap ++ [.fields fsa] ++ [.fields fsb] }) ∧
+      fieldsGet (st.heap ++ [.fields fsa] ++ [.fields fsb]) st.heap.length = some fsa ∧
+      Env.lookup fsa enumrRecv = .int n ∧ Env.lookup fsa enumrMeth = .sym "times" ∧
+      EnumSt (st.heap ++ [.fields fsa] ++ [.fields fsb]) (st.heap.length + 1) (.ref "Enumerator" st.heap.length)
+        (.sym "reverse_each") .nil 0 none := by
+  obtain ⟨fsa, hmk1, ga, hga, hra, hma, -⟩ := times_enumr (ms := ernMs) (k := k) (n := n) (c := c) (st := st) ernMs_free
+    (ernMs_nodef _ (by simp))
+  obtain ⟨fsb, hmk2, hgb, hrb, hmb, hab, hpb, hdb, hkb⟩ := enumr_reverse_each_enumr (ms := ernMs) (k := k) (b := st.heap.length)
+    (c := c) (st := { st with heap := st.heap ++ [.fields fsa] }) ernMs_free (ernMs_nodef _ (by simp))
+  simp only [fieldsGet_append_self, Option.some.injEq] at hga
+  subst hga
+  refine ⟨fsa, fsb, hmk1, ?_, fieldsGet_append_list (by simp) _, hra, hma, fsb, ?_, hrb, hmb, hab, .inr ⟨rfl, hpb⟩, ?_, ?_⟩
+  · simpa using hmk2
+  · simpa using hgb
+  · simp [hdb, Value.truthy]
+  · simp [hkb, Value.truthy]
+
+/-- **`first_rev` の仕様**: `0 < n` なら、`first_rev(n)`（`n.times.reverse_each.next`）は `n - 1` を返す。出力は変えない。
+前提は、`n` が繰り返しの上限より小さいこと（Spinel モードでは `n` が Integer に収まること）。 -/
+theorem first_rev_call (k : Nat) (n : Int) (c : Ctx) (st : St) (hn : 0 < n)
+    (hfuel : n.toNat < c.fuel) (hmode : c.mode = .cruby ∨ n.toNat < 9223372036854775807) :
+    ∃ st', table ernMs (k + 6) "first_rev" [.int n] c st = (.ok (.int (n - 1)), st') ∧ st'.out = st.out := by
+  let E1 : Env := [("n", .int n)]
+  let S0 : St := { st with env := E1 }
+  obtain ⟨fsa, fsb, hmk1, hmk2, hfa, hra, hma, hE⟩ := times_reverse_each_mk (k := k + 3) (n := n) (c := c) (st := S0)
+  let S2 : St := { S0 with heap := st.heap ++ [.fields fsa] ++ [.fields fsb] }
+  obtain ⟨t, st', hnext, -, ho, -, -, -, -⟩ := times_rev_next (k := k) (st := S2) ernMs_free
+    (ernMs_nodef _ (by simp)) (ernMs_nodef _ (by simp)) hE hfa hra hma (by omega) hfuel hmode
+  have hv : ((n.toNat - 1 - 0 : Nat) : Int) = n - 1 := by omega
+  rw [hv] at hnext
+  have hb : denote (table ernMs (k + 5)) EnumeratorRevNextSpec.«first_rev».body c
+      { st with env := ["n"].zip [Value.int n] } = (.ok (.int (n - 1)), st') := by
+    rw [EnumeratorRevNextSpec.Code.«first_rev_eq»]
+    simp only [EnumeratorRevNextSpec.Code.«first_rev», RubyM.bind_run, var_run, bindO_ok]
+    have hz : (["n"].zip [Value.int n]) = E1 := rfl
+    rw [hz]
+    simp only [show Env.lookup E1 "n" = .int n from rfl]
+    erw [hmk1]
+    simp only [bindO_ok]
+    erw [hmk2]
+    simp only [bindO_ok]
+    rw [dispatch_ref _ _ (by decide) (by decide) (by decide)]
+    exact hnext
+  exact ⟨_, table_call (m := EnumeratorRevNextSpec.«first_rev») rfl rfl hb, ho⟩
+
+/-- **`rev_count` の仕様**: `rev_count(n)` は、`n.times.reverse_each` の Enumerator を `next` で最後まで回した回数、
+つまり `n.toNat`（`n` が負なら 0）を返す。出力は変えない。
+前提は、`n` が繰り返しの上限より小さいこと（Spinel モードでは `n` が Integer に収まること）。 -/
+theorem rev_count_call (k : Nat) (n : Int) (c : Ctx) (st : St)
+    (hfuel : n.toNat < c.fuel) (hmode : c.mode = .cruby ∨ n.toNat < 9223372036854775807) :
+    ∃ st', table ernMs (k + 6) "rev_count" [.int n] c st = (.ok (.int (n.toNat : Nat)), st') ∧
+      st'.out = st.out := by
+  let L := n.toNat
+  have hfits := fits_of_n hmode
+  let E1 : Env := [("n", .int n)]
+  let S0 : St := { st with env := E1 }
+  obtain ⟨fsa, fsb, hmk1, hmk2, hfa, hra, hma, hE0⟩ := times_reverse_each_mk (k := k + 3) (n := n) (c := c) (st := S0)
+  let a := st.heap.length
+  let b := st.heap.length + 1
+  let T := table ernMs (k + 5)
+  have hdispE : ∀ s, dispatch T (.ref "Enumerator" b) "next" [] c s =
+      table ernMs (k + 5) "Enumerator#next" [.ref "Enumerator" b] c s := by
+    intro s; rw [dispatch_ref _ _ (by decide) (by decide) (by decide)]; rfl
+  let BODY : RubyM Value := do
+    let _ ← dispatch T (← var "e") "next" []
+    assign "cnt" (← binop .add (← var "cnt") (← lit 1))
+  let I : Nat → St → Prop := fun i s' => i ≤ L ∧ s'.out = st.out ∧ s'.env.lookup "e" = .ref "Enumerator" b ∧
+    s'.env.lookup "cnt" = .int i ∧ EnumSt s'.heap b (.ref "Enumerator" a) (.sym "reverse_each") .nil i none ∧
+    fieldsGet s'.heap a = some fsa
+  let Q : St → Prop := fun s' => s'.out = st.out ∧ s'.env.lookup "cnt" = .int L
+  let H2 : Heap := st.heap ++ [.fields fsa] ++ [.fields fsb]
+  let E2 : Env := Env.set (Env.set E1 "e" (Value.ref "Enumerator" b)) "cnt" (Value.int 0)
+  let S2 : St := { env := E2, out := st.out, heap := H2, frames := st.frames }
+  have hstep : ∀ i s', I i s' → s'.frames = S2.frames →
+      (∃ v s'', BODY c s' = (.ok v, s'') ∧ s''.frames = S2.frames ∧ I (i + 1) { s'' with env := restoreVars s'.env [] s''.env }) ∨
+      (∃ m r s'', BODY c s' = (.error (.exc "StopIteration" m r), s'') ∧ s''.frames = S2.frames ∧
+        Q { s'' with env := restoreVars s'.env [] s''.env, frames := S2.frames }) := by
+    intro i s' ⟨hi, hso, hse, hsc, hE, hfa'⟩ hsf
+    by_cases hlt : i < L
+    · left
+      obtain ⟨t, s1, hnext, he1, ho1, hf1, hE1, -, hrest⟩ := times_rev_next (k := k) (st := s') ernMs_free
+        (ernMs_nodef _ (by simp)) (ernMs_nodef _ (by simp)) hE hfa' hra hma hlt hfuel hmode
+      have hadd : Fits c.mode ((i : Int) + 1) := by have := hfits (i + 1) (by omega); simpa using this
+      have h1 : Fits c.mode 1 := by have := hfits 1 (by omega); simpa using this
+      refine ⟨.int ((i : Int) + 1), { s1 with env := s1.env.set "cnt" (.int ((i : Int) + 1)) }, ?_, ?_, ?_⟩
+      · simp only [BODY, RubyM.bind_run, var_run, bindO_ok, hse, hdispE, hnext]
+        simp [binop, binopO, evalBinOp_add hadd, assign_run, liftE, he1, hsc, lit_run h1]
+      · simp [hf1, hsf]
+      · refine ⟨by omega, by simp [ho1, hso], ?_, ?_, by simpa using hE1, ?_⟩
+        · simp [restoreVars, Env.lookup_set_of_ne _ _ (show "e" ≠ "cnt" by decide), he1, hse]
+        · simp [restoreVars, Env.lookup_set_self]
+        · have := fieldsGet_append_list hfa' t
+          simp only [fieldsGet] at this ⊢
+          rw [hrest a (by omega)]; exact this
+    · right
+      obtain ⟨t, res, s1, hnext, he1, ho1, hf1, -⟩ := times_rev_next_end (k := k) (st := s') ernMs_free
+        (ernMs_nodef _ (by simp)) (ernMs_nodef _ (by simp)) hE hfa' hra hma (by omega) hfuel hmode
+      refine ⟨"iteration reached an end", res, s1, ?_, hf1.trans hsf, ?_⟩
+      · simp only [BODY, RubyM.bind_run, var_run, bindO_ok, hse, hdispE, hnext]
+        rfl
+      · have hnl : i = L := by omega
+        subst hnl
+        refine ⟨by simp [ho1, hso], ?_⟩
+        simp [restoreVars, he1, hsc]
+  have hz0 : Fits c.mode 0 := fits_zero' _
+  have hI0 : I 0 S2 := ⟨Nat.zero_le _, rfl, by simp [S2, E2, Env.lookup_set_of_ne _ _ (show "e" ≠ "cnt" by decide),
+    Env.lookup_set_self], by simp [S2, E2, Env.lookup_set_self], hE0, hfa⟩
+  obtain ⟨sF, hloop, hQo, hQn⟩ := loop_stops (ms := ernMs) (k := k + 4) (ls := []) (body := BODY) (c := c)
+    (st := S2) (ernMs_nodef _ (by simp)) I Q (fun i s hI => by have := hI.1; omega) hI0 hstep
+  have hb : denote T EnumeratorRevNextSpec.«rev_count».body c
+      { st with env := ["n"].zip [Value.int n] } = (.ok (.int L), sF) := by
+    rw [EnumeratorRevNextSpec.Code.«rev_count_eq»]
+    simp only [EnumeratorRevNextSpec.Code.«rev_count», RubyM.bind_run, var_run, bindO_ok, assign_run]
+    have hz : (["n"].zip [Value.int n]) = E1 := rfl
+    rw [hz]
+    simp only [show Env.lookup E1 "n" = .int n from rfl]
+    erw [hmk1]
+    simp only [bindO_ok]
+    erw [hmk2]
+    simp only [bindO_ok, lit_run hz0]
+    have hloop' : callBlockM T "%loop" [] (blockM [] [] BODY) c S2 = (.ok .nil, sF) := hloop
+    rw [hloop']
+    simp [hQn]
+  exact ⟨_, table_call (m := EnumeratorRevNextSpec.«rev_count») rfl rfl hb, by simp [hQo]⟩
+
+end SpinelSem.Specs.EnumeratorRevNextSpec
