@@ -316,4 +316,218 @@ theorem pair_diffs_call (k pa : Nat) (xs : List Int) (c : Ctx) (st : St) (ha : a
   obtain ⟨S2, hb, ho, ha'⟩ := hb
   exact ⟨_, table_call (m := EnumStopIter.«pair_diffs») rfl rfl hb, ho, ha'⟩
 
+/-!
+### 段階110: 段階108 の `diffs`（外の変数 `i` で最後の `next` を避ける形）
+
+`diffs(xs)`（`tests/programs/enum_self_next.rb`）は、長さが 2 以上なら先に1つ `next` してから、`e.each` のブロックで外の変数 `i` が
+`n = xs.length - 1` より小さいときだけ `r << e.next - x` し、`i += 1` する。`each` は止まらないので `arr_enum_chunkStopsW` を使う。
+ブロックは外の変数 `i` を書き換えるので、不変条件は呼び出し元の変数の積み `frames` の先頭で `i` が `i` 回目の値になっていることを
+含める。Enumerator の位置は「`i < n` なら `i + 1`」だけを持つ（最後の回は `next` を呼ばないので、位置を述べなくてよい）。
+結果は `pair_diffs` と同じ、となりどうしの差の配列 `diffsL xs (xs.length - 1)`。
+-/
+
+/-- **`diffs` の仕様**: 整数の配列 `xs`（番地 `pa`）について、`diffs(xs)`（`enum_self_next.rb`）はとなりどうしの差
+`xs[j + 1] - xs[j]` を並べた新しい配列を返す（`pair_diffs_call` と同じ値）。出力は変えない。前提は、差が整数のモードに収まること、
+要素の数が繰り返しの上限より小さいこと（Spinel モードでは長さが Integer に収まること）。 -/
+theorem diffs_call (k pa : Nat) (xs : List Int) (c : Ctx) (st : St) (ha : arrGet st.heap pa = some (xs.map .int))
+    (hfuel : xs.length < c.fuel) (hm : c.mode = .cruby ∨ xs.length < 9223372036854775807)
+    (hfit : ∀ i (h : i + 1 < xs.length), Fits c.mode (xs[i + 1] - xs[i])) :
+    ∃ st', table EnumSelfNext.esnMs (k + 6) "diffs" [.ref "Array" pa] c st =
+      (.ok (.ref "Array" (st.heap.length + 1)), st') ∧ st'.out = st.out ∧
+      arrGet st'.heap (st.heap.length + 1) = some (diffsL xs (xs.length - 1)) := by
+  let ys : List Value := xs.map .int
+  have hyl : ys.length = xs.length := by simp [ys]
+  have hpa : pa < st.heap.length := arrGet_lt ha
+  have hfz : ∀ z : Int, -1 ≤ z → z ≤ xs.length + 1 → Fits c.mode z := by
+    intro z h0 h1
+    rcases hm with hm | hm
+    · exact .inl hm
+    · exact fits_of_le (by simp [int64Min]; omega) (by simp [int64Max]; omega)
+  let T := table EnumSelfNext.esnMs (k + 5)
+  have hb : ∃ S2, denote T EnumSelfNext.«diffs».body c { st with env := ["xs"].zip [Value.ref "Array" pa] } =
+        (.ok (.ref "Array" (st.heap.length + 1)), S2) ∧ S2.out = st.out ∧
+      arrGet S2.heap (st.heap.length + 1) = some (diffsL xs (xs.length - 1)) := by
+    rw [EnumSelfNext.Code.«diffs_eq»]
+    let E0 : Env := [("xs", Value.ref "Array" pa)]
+    let n0 := st.heap.length
+    let N : Int := xs.length - 1
+    -- 先に1つ next するところまで（pre）と、each から後（rest）に分ける
+    let rest : RubyM Value := do
+      let _ ← assign "i" (← lit 0)
+      let _ ← sendBlock T (← var "e") "each" [] (blockM ["x"] ["x"] (do
+        let _ ← if (← binop .lt (← var "i") (← var "n")).truthy then (do
+            dispatch T (← var "r") "<<" [← binop .sub (← dispatch T (← var "e") "next" []) (← var "x")]
+          ) else (do
+            pure .nil
+          )
+        assign "i" (← binop .add (← var "i") (← lit 1))
+      ))
+      var "r"
+    let pre : RubyM Value := do
+      let _ ← assign "e" (← dispatch T (← var "xs") "each" [])
+      let _ ← assign "r" (← arrLit [])
+      let _ ← assign "n" (← binop .sub (← dispatch T (← var "xs") "length" []) (← lit 1))
+      if (← binop .gt (← var "n") (← lit 0)).truthy then (do
+          dispatch T (← var "e") "next" []
+        ) else (do
+          pure .nil
+        )
+    have hsplit : EnumSelfNext.Code.«diffs» T = (pre >>= fun _ => rest) := by
+      simp only [EnumSelfNext.Code.«diffs», pre, rest, bind_assoc, RubyM.ite_bind, pure_bind]
+    let E3 : Env := [("n", .int N), ("r", .ref "Array" (n0 + 1)), ("e", .ref "Enumerator" n0), ("xs", .ref "Array" pa)]
+    -- pre: Enumerator（番地 n0）と r（番地 n0 + 1）を作り、n を置き、長さが 2 以上なら位置を 1 に進める
+    have hPre : ∃ v S1, pre c { st with env := ["xs"].zip [Value.ref "Array" pa] } = (.ok v, S1) ∧
+        S1.env = E3 ∧ S1.out = st.out ∧ S1.frames = st.frames ∧ arrGet S1.heap pa = some ys ∧
+        arrGet S1.heap (n0 + 1) = some [] ∧ ArrEnumRecv S1.heap n0 pa ∧
+        (1 < xs.length → ArrEnumAt S1.heap n0 pa 1) := by
+      obtain ⟨fs, heach, hE⟩ := arr_each_enumr (ms := EnumSelfNext.esnMs) (k := k + 3) (b := pa) (c := c)
+        (st := { st with env := E0 }) EnumSelfNext.esnMs_free
+      let H2 : Heap := st.heap ++ [.fields fs, .arr []]
+      simp only [pre, RubyM.bind_run, var_run, bindO_ok]
+      simp only [List.zip, List.zipWith, Env.lookup, List.lookup, show ("xs" == "xs") = true from rfl]
+      erw [heach]
+      simp only [bindO_ok, assign_run, arrLit, allocO]
+      simp only [List.length_append, List.length_singleton, List.append_assoc, List.cons_append, List.nil_append]
+      have hH2a : arrGet H2 pa = some ys := arrGet_append_list ha _
+      have hH2r : arrGet H2 (n0 + 1) = some [] := by simp [H2, arrGet, n0]
+      have hE0 : ArrEnumAt H2 n0 pa 0 := by simpa [H2] using EnumSelfNext.arrEnumAt_append hE [.arr []]
+      have hlxs : List.lookup "xs" ((E0.set "e" (Value.ref "Enumerator" st.heap.length)).set "r"
+          (Value.ref "Array" (st.heap.length + 1))) = some (.ref "Array" pa) := by simp [E0, Env.set, List.lookup]
+      have hlen : ∀ S : St, S.heap = H2 → dispatch T (.ref "Array" pa) "length" [] c S = (.ok (.int xs.length), S) := by
+        intro S hS
+        rw [dispatch_array]; simp [arraySendO, hS, hH2a, ys]
+      simp only [hlxs]
+      rw [hlen _ rfl]
+      simp only [bindO_ok, lit_run (hfz 1 (by omega) (by omega))]
+      rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_sub (hfz (xs.length - 1) (by omega) (by omega))]
+      have hE3 : ((E0.set "e" (Value.ref "Enumerator" st.heap.length)).set "r" (Value.ref "Array" (st.heap.length + 1))).set
+          "n" (Value.int (xs.length - 1)) = E3 := by simp [E3, E0, Env.set, N, n0]
+      have hln : List.lookup "n" E3 = some (.int N) := by simp [E3, List.lookup]
+      simp only [liftE, bindO_ok, lit_run (hfz 0 (by omega) (by omega)), hE3, hln]
+      rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_gt]
+      simp only [liftE, bindO_ok, truthy_bool]
+      by_cases h2 : 1 < xs.length
+      · have hgt : decide (N > 0) = true := by simp [N]; omega
+        simp only [hgt, ite_true, RubyM.bind_run, var_run, bindO_ok]
+        have hle : E3.lookup "e" = .ref "Enumerator" n0 := by simp [E3, Env.lookup, List.lookup]
+        simp only [hle]
+        let S0 : St := { env := E3, out := st.out, heap := H2, frames := st.frames }
+        obtain ⟨s1, hnext, he1, ho1, hf1, hE1, hl1, hq1⟩ := arr_enum_next (k := k + 2) (c := c) (st := S0)
+          EnumSelfNext.esnMs_free hE0 hH2a (by simp [hyl]; omega) (by simpa [hyl] using hfuel) (by simpa [hyl] using hm)
+        have hdn : dispatch T (.ref "Enumerator" n0) "next" [] c S0 = (.ok ys[0], s1) := by
+          rw [dispatch_ref _ _ (by decide) (by decide) (by decide)]; exact hnext
+        rw [hdn]
+        refine ⟨_, s1, rfl, he1, ho1, hf1, ?_, ?_, hE1.recv, fun _ => hE1⟩
+        · simp only [arrGet, hq1 pa (by omega)]; exact hH2a
+        · simp only [arrGet, hq1 (n0 + 1) (by omega)]; exact hH2r
+      · have hgt : decide (N > 0) = false := by simp [N]; omega
+        simp only [hgt, Bool.false_eq_true, ite_false]
+        exact ⟨_, _, rfl, rfl, rfl, rfl, hH2a, hH2r, hE0.recv, fun h => absurd h h2⟩
+    obtain ⟨v1, S1, hpre, he1, ho1, hf1, hA1, hr1, hR1, hE1⟩ := hPre
+    rw [hsplit, RubyM.bind_run, hpre, bindO_ok]
+    -- rest: each の不変条件は「frames の先頭で i は i 回目の値、i + 1 < 長さなら位置は i + 1、r は前から min i n 個の差」
+    let Ei : Nat → Env := fun i => ("i", .int i) :: E3
+    let W : Nat → Prop := fun j => j = n0 ∨ j = n0 + 1
+    let J : Nat → St → Prop := fun i s => s.out = st.out ∧ s.frames = Ei i :: st.frames ∧
+      (i + 1 < xs.length → ArrEnumAt s.heap n0 pa (i + 1)) ∧
+      arrGet s.heap (n0 + 1) = some (diffsL xs (min i (xs.length - 1)))
+    obtain ⟨E1', o1', H1', F1'⟩ := S1
+    simp only at he1 ho1 hf1 hA1 hr1 hR1 hE1
+    subst he1 ho1 hf1
+    simp only [rest, RubyM.bind_run, var_run, bindO_ok, lit_run (hfz 0 (by omega) (by omega)), assign_run]
+    have hEi0 : E3.set "i" (.int 0) = Ei 0 := by simp [Ei, E3, Env.set]
+    have hle : (Ei 0).lookup "e" = .ref "Enumerator" n0 := by simp [Ei, E3, Env.lookup, List.lookup]
+    simp only [hEi0, hle]
+    rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
+    simp only [blockM, methodKey, show ("Enumerator" ++ "#" ++ "each") = "Enumerator#each" from rfl]
+    generalize hY : yieldBlkO _ _ _ = Y
+    have hJ0 : J 0 { env := Ei 0, out := st.out, heap := H1', frames := Ei 0 :: st.frames } :=
+      ⟨rfl, rfl, hE1, by simpa [diffsL] using hr1⟩
+    obtain ⟨r, s', hrun, hcase⟩ := arr_enum_chunkStopsW (g := "Enumerator#each") (W := W) (k := k + 3) (a := n0) (.inr rfl)
+      EnumSelfNext.esnMs_free (EnumSelfNext.esnMs_nodef _ (by simp [blockName])) (by simp [W]; omega) hA1
+      (by simpa [hyl] using hfuel)
+      Y { env := Ei 0, out := st.out, heap := H1', frames := Ei 0 :: st.frames } J (fun _ _ => False) hR1 (HeapUpd.refl _ _)
+      (fun i s e h => h)
+      (fun i s t ⟨h1, h2, h3, h4⟩ => ⟨h1, h2, fun h => EnumSelfNext.arrEnumAt_append (h3 h) t, arrGet_append_list h4 t⟩)
+      hJ0
+      (by
+        intro i hi s v ⟨ho, hfr, hE, hr⟩ hu hR
+        left
+        obtain ⟨-, rfl⟩ := hR
+        have hxi : i < xs.length := by simpa [hyl] using hi
+        have hyi : ys[i] = .int xs[i] := by simp [ys]
+        have hA : arrGet s.heap pa = some ys := hu.arrGet (by simp [W]; omega) hA1
+        let Ex : Env := (Ei i).set "x" (.int xs[i])
+        let S1 : St := { env := Ex, out := s.out, heap := s.heap, frames := st.frames }
+        have hlx : Ex.lookup "x" = .int xs[i] := Env.lookup_set_self _ _ _
+        have hli : Ex.lookup "i" = .int i := by simp [Ex, Ei, Env.set, Env.lookup, List.lookup]
+        have hln : Ex.lookup "n" = .int N := by simp [Ex, Ei, E3, Env.set, Env.lookup, List.lookup]
+        have hlr : Ex.lookup "r" = .ref "Array" (n0 + 1) := by simp [Ex, Ei, E3, Env.set, Env.lookup, List.lookup]
+        have hle : Ex.lookup "e" = .ref "Enumerator" n0 := by simp [Ex, Ei, E3, Env.set, Env.lookup, List.lookup]
+        have hbind : bindParams (Ei i) ["x"] (yieldArgs ["x"] [Value.int xs[i]] s.heap) = Ex := by
+          simp [yieldArgs_one, bindParams, Ex]
+        have hrv : restoreVars (Ei i) ["x"] (Ex.set "i" (.int ((i : Int) + 1))) = Ei (i + 1) := by
+          simp [restoreVars, Ex, Ei, E3, Env.set, List.filter, List.lookup]
+        have hfi1 : Fits c.mode ((i : Int) + 1) := hfz _ (by omega) (by omega)
+        subst hY
+        rw [yieldBlkO_cons hfr]
+        simp only [hyi, hbind, RubyM.bind_run, var_run, bindO_ok]
+        simp only [show ({ s with env := Ex, frames := st.frames } : St) = S1 from rfl]
+        simp only [S1, hli, hln]
+        rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_lt]
+        simp only [liftE, bindO_ok, truthy_bool]
+        by_cases hin : i + 1 < xs.length
+        · -- まだ次がある: next は xs[i + 1]、r に差を足す
+          have hlt : decide ((i : Int) < N) = true := by simp [N]; omega
+          simp only [hlt, ite_true, RubyM.bind_run, var_run, bindO_ok, hlr, hle]
+          obtain ⟨s2, hnext2, he2, ho2, hf2, hE2, hl2, hq2⟩ := arr_enum_next (k := k + 2) (c := c) (st := S1)
+            EnumSelfNext.esnMs_free (hE hin) hA (by simpa [hyl] using hin) (by simpa [hyl] using hfuel)
+            (by simpa [hyl] using hm)
+          have hyi1 : ys[i + 1]'(by simpa [hyl] using hin) = .int xs[i + 1] := by simp [ys]
+          rw [hyi1] at hnext2
+          have hdn2 : dispatch T (.ref "Enumerator" n0) "next" [] c
+              { env := Ex, out := s.out, heap := s.heap, frames := st.frames } = (.ok (.int xs[i + 1]), s2) := by
+            rw [dispatch_ref _ _ (by decide) (by decide) (by decide)]; exact hnext2
+          have hs2e : s2.env = Ex := he2
+          have hmin : min i (xs.length - 1) = i := by omega
+          have hr2 : arrGet s2.heap (n0 + 1) = some (diffsL xs i) := by
+            simp only [arrGet, hq2 (n0 + 1) (by omega)]; rw [← hmin]; exact hr
+          have hql : n0 + 1 < s2.heap.length := arrGet_lt hr2
+          have hpush : dispatch T (.ref "Array" (n0 + 1)) "<<" [.int (xs[i + 1] - xs[i])] c s2 =
+              (.ok (.ref "Array" (n0 + 1)),
+                { s2 with heap := s2.heap.set (n0 + 1) (.arr (diffsL xs i ++ [.int (xs[i + 1] - xs[i])])) }) := by
+            rw [dispatch_array]; simp [arraySendO, hr2, St.setHeap]
+          simp only [hdn2, bindO_ok, hs2e, hlx]
+          rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_sub (hfit i hin)]
+          simp only [liftE, bindO_ok, hpush, hs2e, hli, lit_run (hfz 1 (by omega) (by omega))]
+          rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_add hfi1]
+          simp only [liftE, bindO_ok, assign_run, retToO, handleO]
+          refine ⟨_, _, rfl, rfl, ?_, ?_⟩
+          · have hu2 : HeapUpd W s.heap s2.heap :=
+              ⟨Nat.le_of_eq hl2.symm, fun j _ hW => hq2 j (fun h => hW (.inl h))⟩
+            exact hu2.trans (HeapUpd.set (.inr rfl) _)
+          · refine ⟨by simp [S1] at ho2; rw [ho2, ho], by simp [S1] at hf2; rw [hrv, hf2],
+              fun _ => EnumSelfNext.arrEnumAt_set_ne hE2 (by omega) _, ?_⟩
+            rw [arrGet_set_self hql, show min (i + 1) (xs.length - 1) = i + 1 by omega, diffsL_succ xs i hin]
+        · -- 最後の回: next を呼ばない
+          have hlt : decide ((i : Int) < N) = false := by simp [N]; omega
+          simp only [hlt, Bool.false_eq_true, ite_false, pure, RubyM.pure, RubyM.bind_run, var_run, bindO_ok, hli,
+            lit_run (hfz 1 (by omega) (by omega))]
+          rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_add hfi1]
+          simp only [liftE, bindO_ok, assign_run, retToO, handleO]
+          refine ⟨_, _, rfl, rfl, HeapUpd.refl _ _, ?_⟩
+          refine ⟨ho, by rw [hrv], fun h => absurd h (by omega), ?_⟩
+          rw [show min (i + 1) (xs.length - 1) = min i (xs.length - 1) by omega]
+          exact hr)
+    rcases hcase with ⟨v', rfl, -, -, ho, hfr, -, hva⟩ | ⟨e, -, hF⟩
+    · have hcb := callBlockO_ok (st := ⟨Ei 0, st.out, H1', st.frames⟩) hrun hfr
+      erw [hcb]
+      refine ⟨{ s' with env := Ei xs.length, frames := st.frames }, ?_, ho, ?_⟩
+      · simp [Ei, E3, Env.lookup, List.lookup, n0, hyl]
+      · rw [hyl, show min xs.length (xs.length - 1) = xs.length - 1 by omega] at hva
+        simpa using hva
+    · exact hF.elim
+  obtain ⟨S2, hb, ho, ha'⟩ := hb
+  exact ⟨_, table_call (m := EnumSelfNext.«diffs») rfl rfl hb, ho, ha'⟩
+
 end SpinelSem.Specs.EnumStopIter

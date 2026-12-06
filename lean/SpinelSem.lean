@@ -103,3 +103,4 @@ import SpinelSem.MapWithIndexLemmas
 import SpinelSem.MapMutLemmas
 import SpinelSem.EnumSelfLemmas
 import SpinelSem.EnumStopIterLemmas
+import SpinelSem.EnumSelectMutLemmas

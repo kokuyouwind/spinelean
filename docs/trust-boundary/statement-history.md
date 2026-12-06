@@ -476,3 +476,8 @@ Enumerator 自身を書き換えてよい形の `arr_enum_chunkStopsW` を足し
 段階109（2026-12-06、`docs/decisions/2026-12-06-enum-stop-iter.md`）は凍結した主張も既存の補題の主張も変えていない。意味論も変えていない。
 ブロックが例外で抜けてよい形の `arr_enum_chunkStopsE` と、ブロックが決まった番地を書き換えてよい `map` の一般形 `enumr_map_endWM` を足し、
 段階108 の `arr_enum_chunkStopsW` と段階63 の `enumr_map_endW` はその系として証明し直した（主張は同じ）。
+
+段階110（2026-12-06、`docs/decisions/2026-12-06-enum-self-select.md`）は凍結した主張も既存の補題の主張も変えていない。意味論も変えていない。
+ブロックが決まった番地を書き換えてよい `select`・`reject`・`filter_map` の一般形 `enumr_select_endWM`・`enumr_reject_endWM`・
+`enumr_filter_map_endWM` を足し、段階64・65 の `enumr_select_endW`・`enumr_reject_endW`・`enumr_filter_map_endW` はその系として
+証明し直した（主張は同じ）。段階109 の `enumr_arr_map_mut` は切り出した `arr_enum_packYieldsW` を使う証明に組み直した（主張は同じ）。
