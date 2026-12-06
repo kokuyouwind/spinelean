@@ -1,8 +1,10 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 
-# reports/*.md（Spinel への報告候補の下書き）の検査（段階37。2026-12-06 から束と優先度は下書きの先頭に書く。
-# docs/decisions/2026-12-06-conflict-free-layout.md）。
+# Spinel への報告候補の下書き（private リポジトリ spinel-bug-reports の reports/*.md）の検査
+# （束と優先度は下書きの先頭に書く。docs/decisions/2026-12-06-conflict-free-layout.md）。
+# 下書きの場所は環境変数 SPINEL_BUG_REPORTS（harness/report_meta.rb）。未設定なら、検査を飛ばしたことを出して成功で終わる
+# （下書きを持たない人も make check を流せるように。docs/decisions/2026-12-07-bug-reports-repo.md）。
 #
 #   ruby harness/check_reports.rb          # 検査する（make check の reports-check）
 #   ruby harness/check_reports.rb --list   # 束ごとの下書きの一覧を Markdown の表で出す
@@ -13,8 +15,13 @@
 require_relative "report_meta"
 
 root = File.expand_path("..", __dir__)
-drafts = ReportMeta.load(root)
-readme = File.read(File.join(root, "reports", "README.md"), encoding: "UTF-8")
+unless ReportMeta.root
+  puts "check_reports: skipped (#{ReportMeta::ENV_NAME} is not set; the drafts live in the private repository spinel-bug-reports)"
+  exit
+end
+reports_dir = ReportMeta.dir!
+drafts = ReportMeta.load(reports_dir)
+readme = File.read(File.join(reports_dir, "README.md"), encoding: "UTF-8")
 bundles = readme.scan(/^\| (T\d+) \| ([SABC]) \| ([^|\n]*) \|/).to_h { |t, pr, title| [t, { priority: pr, title: title.strip }] }
 
 regress = Hash.new { |h, k| h[k] = [] }

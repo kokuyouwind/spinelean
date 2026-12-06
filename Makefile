@@ -108,13 +108,14 @@ float-step-check: $(LEAN_DEP)
 arith-seq-check: $(LEAN_DEP)
 	$(CRUBY) harness/arith_seq_check.rb --seed 1 --count 150
 
-# reports/ の下書きが reports/README.md の一覧に1つずつ載っているか（段階37）
 # 並行する変更がぶつかりにくい形を保っているか（一覧のファイルの並び順、Lean のファイルの見出し、閉じた記録が変わっていないこと。
 # docs/decisions/2026-12-06-conflict-free-layout.md）
 .PHONY: layout-check
 layout-check:
 	$(CRUBY) scripts/layout_check.rb
 
+# Spinel への報告候補の下書きの先頭の束が一覧にあり、tests/programs・fuzz.rb が指す下書きがあるか。
+# 下書きは private リポジトリ spinel-bug-reports にあり、SPINEL_BUG_REPORTS にその clone の場所を入れたときだけ調べる
 .PHONY: reports-check
 reports-check:
 	$(CRUBY) harness/check_reports.rb
@@ -175,7 +176,7 @@ coverage: $(LEAN_DEP)
 	$(CRUBY) harness/coverage.rb spinel --update
 	$(if $(CRUBY_BOOTSTRAPTEST),$(CRUBY) harness/coverage.rb bootstrap --update,@echo "coverage: CRUBY_BOOTSTRAPTEST がないので bootstraptest は飛ばしました")
 
-# Spinel の upstream（matz/spinel の master）をビルドして、reports/ の下書きと tests/programs が直ったか・壊れたかを見る。
+# Spinel の upstream（matz/spinel の master）をビルドして、reports/ の下書き（SPINEL_BUG_REPORTS）と tests/programs が直ったか・壊れたかを見る。
 # make check には入れない（ネットワークと Spinel のビルドが要る）。前回の結果と比べるときは PREVIOUS=path/to/result.json
 .PHONY: upstream-check
 upstream-check:

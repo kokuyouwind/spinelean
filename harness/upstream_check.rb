@@ -2,6 +2,7 @@
 # frozen_string_literal: true
 
 # Spinel の upstream（matz/spinel の master）が、reports/ の下書きのバグを直したか・新しく壊したかを調べる。
+# 下書きは private リポジトリ spinel-bug-reports にあり、その clone の場所を環境変数 SPINEL_BUG_REPORTS に入れる（harness/report_meta.rb）。
 #
 #   $CRUBY harness/upstream_check.rb [--upstream-dir DIR] [--ref REF] [--previous FILE] [--no-fetch]
 #
@@ -67,7 +68,7 @@ end
 def version(spinel) = `#{spinel} --version`.strip
 
 # 下書きごとの束と優先度（下書きの先頭の行。harness/report_meta.rb）
-def bundles = ReportMeta.load(ROOT).transform_values { _1.slice(:bundle, :priority) }
+def bundles = ReportMeta.load.transform_values { _1.slice(:bundle, :priority) }
 
 Run = Struct.new(:cruby, :pinned, :upstream) do
   def pinned_diff? = pinned != cruby
@@ -133,7 +134,7 @@ FileUtils.mkdir_p(File.join(OUT, "snippets"))
 upstream = build_upstream(opts[:dir], opts[:ref], opts[:fetch])
 meta = bundles
 
-reports = pmap(Dir[File.join(ROOT, "reports", "2*.md")].sort) do |md|
+reports = pmap(Dir[File.join(ReportMeta.dir!, "2*.md")].sort) do |md|
   name = File.basename(md, ".md")
   blocks = File.read(md, encoding: "UTF-8").scan(/(?:^<!-- upstream-check expect-stdout:\n(.*?)^-->\n)?^```ruby\n(.*?)^```/m)
   runs = blocks.each_with_index.map do |(expect, code), i|
