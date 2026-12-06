@@ -70,11 +70,12 @@ section Run
 variable {c : Ctx} {st : St}
 
 /-- Float の Range の `cover?` に Range を渡すと `coverRangeR`。段階99: 受け手の端が数（`nil` でない）という前提をつけた
-（端のない Range の `cover?(Range)` は意味論の対象外にした）。 -/
+（端のない Range の `cover?(Range)` は意味論の対象外にした）。段階118: 端が String でない前提をつけた（String の Range は `srangeSend`）。 -/
 theorem dispatch_frange_cover_range (call : Callee) (lo hi c' d' : RangeEnd) (x y : Bool)
-    (hlo : lo ≠ .nil := by simp) (hn : hi ≠ .nil := by simp) :
+    (hlo : lo ≠ .nil := by simp) (hn : hi ≠ .nil := by simp) (hls : lo.isStr = false := by simp)
+    (hhs : hi.isStr = false := by simp) :
     dispatch call (.frange lo hi x) "cover?" [.frange c' d' y] c st = (.ok (.bool (coverRangeR lo hi x c' d' y)), st) := by
-  rw [dispatch_frange (f := "cover?")]; simp [liftE, frangeSend, hlo, hn]
+  rw [dispatch_frange (f := "cover?")]; simp [liftE, frangeSend, hlo, hn, hls, hhs]
 
 /-- Integer の Range の `cover?` に Float の Range を渡すと `coverRangeR`。 -/
 theorem dispatch_range_cover_frange (call : Callee) (a b : Int) (c' d' : RangeEnd) (x y : Bool) :
@@ -82,10 +83,13 @@ theorem dispatch_range_cover_frange (call : Callee) (a b : Int) (c' d' : RangeEn
       (.ok (.bool (coverRangeR (.int a) (.int b) x c' d' y)), st) := by
   rw [dispatch_range (f := "cover?")]; rfl
 
-/-- Range を要素として比べる `include?`・`===` は false（`<=>` が nil）。 -/
-theorem dispatch_frange_include_range (call : Callee) (lo hi c' d' : RangeEnd) (x y : Bool) :
+/-- Range を要素として比べる `include?`・`===` は false（`<=>` が nil）。段階118: 端が String でない前提をつけた
+（終わりのない String の Range の `include?` は TypeError）。 -/
+theorem dispatch_frange_include_range (call : Callee) (lo hi c' d' : RangeEnd) (x y : Bool)
+    (hls : lo.isStr = false := by simp) (hhs : hi.isStr = false := by simp) :
     dispatch call (.frange lo hi x) "include?" [.frange c' d' y] c st = (.ok (.bool false), st) := by
-  rw [dispatch_frange (f := "include?")]; rfl
+  rw [dispatch_frange (f := "include?")]
+  simp [liftE, frangeSend, hls, hhs, frangeCover, frangeCover.frangeCoverN, Except.map]
 
 end Run
 
@@ -96,9 +100,10 @@ theorem builtinEnumTarget_rangeMinmax :
   with_unfolding_all rfl
 
 /-- **Float の Range の `minmax`（ブロックなし）**: CRuby の `range_minmax` と同じく `min` と `max` を呼び、その2つの新しい配列を
-返す（繰り返さない）。`max` が値 `m` のとき。 -/
+返す（繰り返さない）。`max` が値 `m` のとき。段階118: 端が String でない前提をつけた（String の Range は `srangeSend`）。 -/
 theorem frange_minmax_call {ms : Methods} {k : Nat} {lo hi : RangeEnd} {x : Bool} {c : Ctx} {st : St} {m : Value}
-    (hms : NoDef ms "Range#minmax") (hmax : frangeMax lo hi x = .ok m) (hlo : lo ≠ .nil := by simp) :
+    (hms : NoDef ms "Range#minmax") (hmax : frangeMax lo hi x = .ok m) (hlo : lo ≠ .nil := by simp)
+    (hls : lo.isStr = false := by simp) (hhs : hi.isStr = false := by simp) :
     table ms (k + 1) (methodKey "Range" "minmax") [.frange lo hi x] c st =
       (.ok (.ref "Array" st.heap.length), { st with heap := st.heap ++ [.arr [frangeMin lo hi x, m]] }) := by
   obtain ⟨h1, h2, h3⟩ := hms
@@ -109,9 +114,9 @@ theorem frange_minmax_call {ms : Methods} {k : Nat} {lo hi : RangeEnd} {x : Bool
   simp [rubym, denote, selfVal, evalSelf, liftE, List.lookup, selfKey, denoteArgs_nil, denoteArgs_cons,
     arrLit, allocO, blockGivenM_run, blockMarker, outOfModelE]
   have hmin : ∀ (call : Callee) (s : St), dispatch call (.frange lo hi x) "min" [] c s = (.ok (frangeMin lo hi x), s) :=
-    fun call s => by rw [dispatch_frange (f := "min")]; simp [liftE, frangeSend, hlo]
+    fun call s => by rw [dispatch_frange (f := "min")]; simp [liftE, frangeSend, hlo, hls, hhs]
   have hmx : ∀ (call : Callee) (s : St), dispatch call (.frange lo hi x) "max" [] c s = (.ok m, s) :=
-    fun call s => by rw [dispatch_frange (f := "max")]; simp [liftE, frangeSend, hmax]
+    fun call s => by rw [dispatch_frange (f := "max")]; simp [liftE, frangeSend, hmax, hls, hhs]
   simp [hmin, hmx, bindO, Expr.hasProcRet, Expr.hasProcRetList]
 
 /-! ## 始まりが Integer で終わりが Float の Range の `each` -/
@@ -199,7 +204,8 @@ theorem frangeIn_of_le {a : Int} {hi : RangeEnd} {x : Bool} {i j : Nat} (hij : i
   have hle' : ∀ b a' b' : Int, a' ≤ b' → ordLe (some (compare b' b)) = true → ordLe (some (compare a' b)) = true := by
     intro b a' b' h1 h2; rw [ordLe_some_compare] at h2 ⊢; simp at h2 ⊢; omega
   unfold frangeIn at hj ⊢
-  cases x <;> cases hi <;> simp only [ite_true, Bool.false_eq_true, ite_false, numOrd, RangeEnd.toValue] at hj ⊢
+  cases x <;> cases hi <;> simp only [ite_true, Bool.false_eq_true, ite_false, numOrd, RangeEnd.toValue] at hj ⊢ <;>
+    try (simp [ordLe, ordLt] at hj; done)
   · exact hle' _ _ _ hle hj
   · exact cmpIntFloat_mono hle ordLe (fun a0 b0 a1 h1 h2 => hle' b0 a0 a1 h1 h2) hj
   · exact hlt _ _ _ hle hj

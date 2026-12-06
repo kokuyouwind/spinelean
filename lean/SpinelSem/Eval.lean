@@ -25,6 +25,9 @@ inductive RangeEnd where
   | int : Int → RangeEnd
   | float : Float.Model → RangeEnd
   | nil : RangeEnd
+  /-- 段階118: String の端（`"a".."e"`・`"a"..`・`.."e"`。docs/decisions/2026-12-06-string-range.md）。String の Range は、両端が
+  String か、一方が String で他方が nil のものだけ（`evalRange`） -/
+  | str : String → RangeEnd
   deriving Repr, DecidableEq, Inhabited
 
 /-- 端がない（`1..` の終わり・`..3` の始まり）か。 -/
@@ -32,11 +35,22 @@ def RangeEnd.isNil : RangeEnd → Bool
   | .nil => true
   | _ => false
 
+/-- 段階118: 端が String か。 -/
+def RangeEnd.isStr : RangeEnd → Bool
+  | .str _ => true
+  | _ => false
+
+@[simp] theorem RangeEnd.isStr_int (n : Int) : (RangeEnd.int n).isStr = false := rfl
+@[simp] theorem RangeEnd.isStr_float (f : Float.Model) : (RangeEnd.float f).isStr = false := rfl
+@[simp] theorem RangeEnd.isStr_nil : RangeEnd.nil.isStr = false := rfl
+@[simp] theorem RangeEnd.isStr_str (s : String) : (RangeEnd.str s).isStr = true := rfl
+
 /-- 端の `to_s`（`nil` は空の文字列。`(1..).to_s` は `"1.."`）。 -/
 def RangeEnd.toS : RangeEnd → String
   | .int n => toString n
   | .float f => floatToS f
   | .nil => ""
+  | .str s => s
 
 inductive Value where
   | int : Int → Value
@@ -474,6 +488,7 @@ def RangeEnd.toValue : RangeEnd → Value
   | .int n => .int n
   | .float f => .float f
   | .nil => .nil
+  | .str s => .str s
 
 /-- 段階97: Range どうしの `==`（CRuby の `range_eq`）: 両端を `==` で比べ（`1..2` と `1.0..2.0` は等しい）、端を含むかが同じか。
 Range でない値とは等しくない。 -/
@@ -485,7 +500,12 @@ def rangeEqB : Value → Value → Bool
   | _, _ => false
 where
   -- 段階99: 端のない側どうしは `nil == nil` で等しい
-  endEq (a b : RangeEnd) : Bool := if a = .nil ∧ b = .nil then true else numOrd a.toValue b.toValue == some .eq
+  endEq (a b : RangeEnd) : Bool :=
+    if a = .nil ∧ b = .nil then true
+    -- 段階118: String の端どうしは String#==
+    else match a, b with
+      | .str s, .str t => s == t
+      | _, _ => numOrd a.toValue b.toValue == some .eq
 
 /-- 段階97: 左辺が Float の Range の二項演算（と、Integer の Range と Float の Range の組）。`==`・`!=` は `rangeEqB`。
 `%` は Integer の Range と同じく、リテラルでなければ意味論の対象外。ほかは NoMethodError。 -/
@@ -950,7 +970,13 @@ def evalRange (excl : Bool) : Value → Value → Except Error Value
   | .float a, .nil => .ok (.frange (.float a) .nil excl)
   | .nil, .int b => .ok (.frange .nil (.int b) excl)
   | .nil, .float b => .ok (.frange .nil (.float b) excl)
-  | _, _ => .error (.outOfModel "a range whose ends are not both Integer or Float (or one of them nil)")
+  -- 段階118: String の Range（CRuby の `range_init` は `"a" <=> "e"` を比べ、String どうしはいつも比べられる）。String と数の組は
+  -- `<=>` が nil なので ArgumentError
+  | .str a, .str b => .ok (.frange (.str a) (.str b) excl)
+  | .str a, .nil => .ok (.frange (.str a) .nil excl)
+  | .nil, .str b => .ok (.frange .nil (.str b) excl)
+  | .str _, .int _ | .str _, .float _ | .int _, .str _ | .float _, .str _ => .error (.exc "ArgumentError" "bad value for range")
+  | _, _ => .error (.outOfModel "a range whose ends are not both Integer or Float or String (or one of them nil)")
 
 /-- `Range#cover?`（`include?`・`member?`・`===` も Integer の Range では同じ）。Integer と Float は正確に比べる
 （`lo <=> v` と `v <=> hi`。NaN は false）。数でない値は `<=>` が nil なので false（2026-12-01 に CRuby と Spinel で確認）。
@@ -970,9 +996,32 @@ def rangeCoverRange (lo hi : Int) (excl : Bool) (c d : Int) (y : Bool) : Bool :=
 
 /-! ### Float の Range（段階97。docs/decisions/2026-12-05-float-range.md） -/
 
+/-- 文字の並びを辞書順で比べる（段階43。段階118 で String の Range のためにここに移した。String#<=>。spinelean の Ruby の文字列は ASCII なのでバイトの順と同じ）。 -/
+def charsCmp : List Char → List Char → Int
+  | [], [] => 0
+  | [], _ :: _ => -1
+  | _ :: _, [] => 1
+  | a :: as, b :: bs => if a.toNat < b.toNat then -1 else if b.toNat < a.toNat then 1 else charsCmp as bs
+
+/-- 段階118: String の Range の `cover?`・`===`（CRuby の `r_cover_p`。docs/decisions/2026-12-06-string-range.md）: 端と `<=>` で比べる（端のない側は比べない）。String でない値は
+`<=>` が nil なので false。オブジェクトは CRuby が相手の `<=>` を呼ぶので意味論の対象外。 -/
+def srangeCover (lo hi : RangeEnd) (x : Bool) : Value → Except Error Bool
+  | .str t =>
+    let le (a b : List Char) := charsCmp a b ≤ 0
+    .ok ((match lo with | .str a => le a.toList t.toList | _ => true) &&
+      (match hi with | .str b => if x then charsCmp t.toList b.toList < 0 else le t.toList b.toList | _ => true))
+  | .obj _ _ | .ref _ _ => .error (.outOfModel "String Range#cover? with an object")
+  | .range _ _ _ | .frange _ _ _ => .error (.outOfModel "String Range#cover? with a Range")
+  | _ => .ok false
+
 /-- `Range#cover?`（`include?`・`member?`・`===` も同じ）: `lo <=> v` が 0 以下で、`v <=> hi` が 0 未満（端を含めば 0 以下）。
 Integer と Float は正確に比べる。数でない値・NaN・Range は `<=>` が nil なので false。オブジェクトは意味論の対象外。 -/
-def frangeCover (lo hi : RangeEnd) (excl : Bool) : Value → Except Error Bool
+def frangeCover (lo hi : RangeEnd) (excl : Bool) (v : Value) : Except Error Bool :=
+  -- 段階118: String の Range は `srangeCover`
+  if lo.isStr || hi.isStr then srangeCover lo hi excl v else frangeCoverN lo hi excl v
+where
+  /-- 端が数か nil の Range（段階97〜99） -/
+  frangeCoverN (lo hi : RangeEnd) (excl : Bool) : Value → Except Error Bool
   -- 段階98: Range を要素として比べると `<=>` が nil なので false（`cover?` に Range を渡す形は `frangeSend` の `coverRangeR`）
   | .range _ _ _ | .frange _ _ _ => .ok false
   | v => if v.isObj then .error (.outOfModel "Range#cover? with an object")
@@ -1058,6 +1107,7 @@ def frangeIterErr (lo : RangeEnd) (f : String) : Error :=
   | .float _ => .exc "TypeError" "can't iterate from Float"
   | .nil => .exc "TypeError" "can't iterate from NilClass"
   | .int _ => .outOfModel s!"Range#{f} on a Range from an Integer to a Float or nil"
+  | .str _ => .outOfModel s!"Range#{f} on a String Range"
 
 /-! ### 始まりが Integer で終わりが Float か nil の Range のブロックなしの `sum`・`count`・`size`（段階99。
 docs/decisions/2026-12-05-endless-range.md） -/
@@ -1108,35 +1158,6 @@ def frangeCountE (mode : IntMode) (lo hi : RangeEnd) (x : Bool) : Except Error V
     | .int _ => frangeSizeE mode lo hi x
     | _ => .error (frangeIterErr lo "count")
 
-/-- Float の Range と端のない Range の組み込みのメソッド（ブロックなし。`evalSendMore` が呼ぶ）。 -/
-def frangeSend (mode : IntMode) (lo hi : RangeEnd) (x : Bool) (f : String) (vs : List Value) : Except Error Value :=
-  match f, vs with
-  -- 段階98: `cover?` に Range を渡すと、その範囲がまるごと入るか（`coverRangeR`）。段階99: 受け手に端のない側があると、
-  -- CRuby の `r_cover_range_p` は nil どうしを `<=>` で比べるので、意味論の対象外にした
-  | "cover?", [.range c d y] => if lo = .nil ∨ hi = .nil then .error coverNilErr else .ok (.bool (coverRangeR lo hi x (.int c) (.int d) y))
-  | "cover?", [.frange c d y] => if lo = .nil ∨ hi = .nil then .error coverNilErr else .ok (.bool (coverRangeR lo hi x c d y))
-  | "include?", [v] | "member?", [v] | "cover?", [v] | "===", [v] => (frangeCover lo hi x v).map .bool
-  -- 段階99: 始まりのない Range の `first` は RangeError、終わりのない Range の `last` は RangeError（`begin`・`end` は nil）
-  | "first", [] => if lo = .nil then .error (.exc "RangeError" "cannot get the first element of beginless range") else .ok lo.toValue
-  | "begin", [] => .ok lo.toValue
-  | "end", [] => .ok hi.toValue
-  | "exclude_end?", [] => .ok (.bool x)
-  | "min", [] => if lo = .nil then .error (.exc "RangeError" "cannot get the minimum of beginless range") else .ok (frangeMin lo hi x)
-  | "max", [] => frangeMax lo hi x
-  | "to_s", [] | "inspect", [] => .ok (.str (Value.frange lo hi x).toS)
-  -- 段階99: ブロックなしの `sum`・`count`・`size`
-  | "sum", [] => frangeSumE mode lo hi x 0
-  | "sum", [.int s] => frangeSumE mode lo hi x s
-  | "count", [] => frangeCountE mode lo hi x
-  | "size", [] => frangeSizeE mode lo hi x
-  -- 段階99: 終わりのない Range の `to_a`・`entries`（`range_to_a`）。ほかの Range は Enumerable の本体（`frangeFallback`）
-  | "to_a", [] | "entries", [] => .error (.exc "RangeError" "cannot convert endless range to an array")
-  | _, _ =>
-    if rangeIterPlainNames.contains f then .error (frangeIterErr lo f)
-    else .error (.outOfModel s!"Range#{f} with {vs.length} argument(s) on a Float Range is not in the semantics")
-where
-  coverNilErr : Error := .outOfModel "Range#cover?(Range) on a beginless or endless Range"
-
 /-! ## 値の inspect（段階20。Hash の表示のために入れ、段階21 で `inspect` メソッドにも使う。docs/decisions/2026-12-01-each-with-index.md） -/
 
 /-- 16進の1桁（大文字）。 -/
@@ -1175,6 +1196,11 @@ def inspectChars? : List Char → Option String
 /-- `String#inspect`（ASCII だけの文字列）。 -/
 def strInspect? (s : String) : Option String := (inspectChars? s.toList).map (fun t => "\"" ++ t ++ "\"")
 
+/-- 段階118: Range の端の `inspect`（String は `"a"`。nil の端は空）。 -/
+def RangeEnd.inspect? : RangeEnd → Option String
+  | .str s => strInspect? s
+  | e => some e.toS
+
 /-! ## Symbol（段階38。docs/decisions/2026-12-02-symbol-const-masgn.md） -/
 
 /-- 識別子の文字の並び: 英字か `_` で始まり、英数字と `_` が続く（ASCII）。 -/
@@ -1203,7 +1229,7 @@ def valInspect? : Value → Option String
   | .str s => strInspect? s
   | .float f => some (floatToS f)
   | .range a b x => some (toString a ++ (if x then "..." else "..") ++ toString b)
-  | .frange a b x => some (a.toS ++ (if x then "..." else "..") ++ b.toS)
+  | .frange a b x => do pure ((← a.inspect?) ++ (if x then "..." else "..") ++ (← b.inspect?))
   | .sym s => symInspect? s
   | _ => none
 
@@ -1266,13 +1292,6 @@ def arrJoin (xs : List Value) (sep : String) : Except Error Value :=
   if xs.any Value.isObj then .error (.outOfModel "Array#join of an array with an object element")
   else .ok (.str (sep.intercalate (xs.map Value.toS)))
 
-/-- 文字の並びを辞書順で比べる（段階43。String#<=>。spinelean の Ruby の文字列は ASCII なのでバイトの順と同じ）。 -/
-def charsCmp : List Char → List Char → Int
-  | [], [] => 0
-  | [], _ :: _ => -1
-  | _ :: _, [] => 1
-  | a :: as, b :: bs => if a.toNat < b.toNat then -1 else if b.toNat < a.toNat then 1 else charsCmp as bs
-
 /-- 文字列の辞書順の比べ方（段階48）: `t` が `s` より前なら true。意味論の文字列は ASCII だけなので、文字の番号の辞書順は
 CRuby の `rb_str_cmp`（バイトの辞書順）と同じ。 -/
 def strBefore (t s : String) : Bool := decide (charsCmp t.toList s.toList < 0)
@@ -1296,6 +1315,226 @@ def strInsert (x : String) : List String → List String
 def strSort : List String → List String
   | [] => []
   | x :: xs => strInsert x (strSort xs)
+
+/-! ## String#succ と String の Range（段階118。docs/decisions/2026-12-06-string-range.md）
+
+CRuby 4.0.4 の string.c の `str_succ`・`rb_str_upto_each`・`rb_str_upto_endless_each`・`rb_str_include_range_p` と、range.c の
+`range_min`・`range_max`・`range_include_internal`・`r_cover_p` を、ASCII の文字列（意味論の文字列）に写した。 -/
+
+/-- ASCII の英数字か。 -/
+def isAlnumA (c : Char) : Bool := c.isDigit || c.isLower || c.isUpper
+
+/-- 英数字1文字の次（CRuby の `enc_succ_alnum_char` を ASCII に写した）: 次の文字、桁あふれしたか、桁あふれしたときに左に足す文字。 -/
+def alnumSucc (c : Char) : Char × Bool × Char :=
+  if c = '9' then ('0', true, '1')
+  else if c = 'z' then ('a', true, 'a')
+  else if c = 'Z' then ('A', true, 'A')
+  else (Char.ofNat (c.toNat + 1), false, c)
+
+/-- 桁あふれを左に運ぶのをやめるか（`str_succ`: 英数字でない文字をはさんで、最後に桁あふれした英数字 `la` と種類（英字か数字か）が
+違う英数字 `s` に出会ったら止まる。`"a-9".succ` は `"a-10"`、`"1.9".succ` は `"2.0"`）。 -/
+def succBreak (la s : Char) : Bool := if la.isDigit then s.isLower || s.isUpper else s.isDigit
+
+/-- `str_succ` の、右から英数字を進める繰り返し。`rpre` はまだ見ていない左側を逆順にしたもの、`suf` は見終えた右側。
+`la` は最後に桁あふれした英数字、`pn` は右隣が英数字でなかったか、`cy` は左に足す文字とその位置。英数字が1つもなければ none。 -/
+def succAlnum : List Char → List Char → Option Char → Bool → Option (Char × Nat) → Option (List Char)
+  | [], suf, _, _, cy => cy.map fun (k, p) => suf.take p ++ k :: suf.drop p
+  | s :: r, suf, la, pn, cy =>
+    if pn && (la.map (succBreak · s)).getD false then
+      cy.map fun (k, p) => (r.reverse ++ s :: suf).take p ++ k :: (r.reverse ++ s :: suf).drop p
+    else if isAlnumA s then
+      match alnumSucc s with
+      | (s', false, _) => some (r.reverse ++ s' :: suf)
+      | (s', true, k) => succAlnum r (s' :: suf) (some s') false (some (k, r.length))
+    else succAlnum r (s :: suf) la true cy
+
+/-- `String#succ`（`next` も同じ。CRuby の `str_succ`）: 右端の英数字を進め、桁あふれは左の英数字に運ぶ（一番左まであふれたら
+その左に文字を足す）。英数字がなければ一番右の文字を1つ進める（`"**".succ` は `"*+"`）。空の文字列は空の文字列。
+一番右が DEL（0x7f）で英数字のない文字列は、CRuby が UTF-8 の次の文字を作るので意味論の対象外（none）。 -/
+def strSucc (s : String) : Option String :=
+  let cs := s.toList
+  match succAlnum cs.reverse [] none false none with
+  | some r => some (String.ofList r)
+  | none =>
+    match cs.getLast? with
+    | none => some ""
+    | some c => if c.toNat < 0x7f then some (String.ofList (cs.dropLast ++ [Char.ofNat (c.toNat + 1)])) else none
+
+/-- 空でなく、数字だけの文字の並びか（`rb_str_upto_each` の「両端が数字だけ」）。 -/
+def allDigits (cs : List Char) : Bool := !cs.isEmpty && cs.all Char.isDigit
+
+/-- 数字だけの文字の並びの値（10進）。 -/
+def digitsVal (cs : List Char) : Int := cs.foldl (fun n c => n * 10 + (c.toNat - '0'.toNat)) 0
+
+/-- 0 以上の `n` を、少なくとも `w` 桁になるように左を 0 で埋めた10進表記（`sprintf("%.*ld", w, n)`）。 -/
+def padNum (w : Nat) (n : Int) : String :=
+  let s := toString n
+  String.ofList (List.replicate (w - s.length) '0') ++ s
+
+/-- String の Range の要素を順に作る状態（`rb_str_upto_each`・`rb_str_upto_endless_each` の繰り返しの変数）。 -/
+inductive StrWalk where
+  /-- 両端が1文字: 文字の番号 `c` から `e` まで（`x` なら `e` の手前まで）。作るときに空でないことを確かめてある -/
+  | chr (c e : Nat) (x : Bool)
+  /-- 両端（終わりのない Range は始まり）が数字だけ: `b` から1ずつ（終わり `e` があればそこまで）、`w` 桁に 0 で埋めて渡す -/
+  | num (b : Int) (e : Option Int) (w : Nat) (x : Bool)
+  /-- ほか: `cur` から `succ` で進む。終わりがあれば、終わり `e` とその `succ` の `ae` -/
+  | succ (cur : String) (e : Option (String × String)) (x : Bool)
+  /-- 終わった -/
+  | stop
+  deriving Repr, Inhabited
+
+/-- 文字列の `succ` が意味論の対象外のとき。 -/
+def strSuccErr : Error := .outOfModel "String#succ of a string without letters or digits that ends with DEL"
+
+/-- 次に渡す文字列と、そのあとの状態（終わっていれば none）。 -/
+def StrWalk.step : StrWalk → Except Error (Option (String × StrWalk))
+  | .chr c e x => .ok (some (String.singleton (Char.ofNat c), if (!x && c == e) || (x && c + 1 == e) then .stop else .chr (c + 1) e x))
+  | .num b none w x => .ok (some (padNum w b, .num (b + 1) none w x))
+  | .num b (some e) w x =>
+    .ok (if b ≤ e ∧ ¬(x = true ∧ b = e) then some (padNum w b, .num (b + 1) (some e) w x) else none)
+  | .succ cur none x =>
+    match strSucc cur with
+    | some n => .ok (some (cur, if n.isEmpty then .stop else .succ n none x))
+    | none => .error strSuccErr
+  | .succ cur (some (e, ae)) x =>
+    if cur = ae then .ok none
+    else if x || cur != e then
+      match strSucc cur with
+      | some n => .ok (some (cur, if (x && n == e) || n.length > e.length || n.length == 0 then .stop else .succ n (some (e, ae)) x))
+      | none => .error strSuccErr
+    else .ok (some (cur, .stop))
+  | .stop => .ok none
+
+/-- `b` から（終わり `e` があればそこまで。`x` なら端を含まない）の繰り返しの最初の状態（`rb_str_upto_each`・
+`rb_str_upto_endless_each`）。両端が1文字なら文字の番号で、両端が数字だけなら数で、ほかは `succ` で進む（終わりより大きい始まり・
+端を含まずに同じ両端は空）。 -/
+def strWalkInit (b : String) (e : Option String) (x : Bool) : Except Error StrWalk :=
+  match e with
+  | some e =>
+    match b.toList, e.toList with
+    | [c], [d] => .ok (if d.toNat < c.toNat || (x && c == d) then .stop else .chr c.toNat d.toNat x)
+    | bs, es =>
+      if allDigits bs && allDigits es then .ok (.num (digitsVal bs) (some (digitsVal es)) bs.length x)
+      else
+        let n := charsCmp bs es
+        if 0 < n || (x && n == 0) then .ok .stop
+        else match strSucc e with
+          | some ae => .ok (.succ b (some (e, ae)) x)
+          | none => .error strSuccErr
+  | none => if allDigits b.toList then .ok (.num (digitsVal b.toList) none b.length x) else .ok (.succ b none x)
+
+/-- 意味論の外で String の Range を最後まで数えるときの上限（`count`・`include?`・端を含まない `max`）。これを越える Range は意味論の対象外。 -/
+def strWalkCap : Nat := 1000000
+
+/-- 状態 `w` から最後まで渡す文字列（`n` 個を越えたら意味論の対象外）。 -/
+def StrWalk.toList : StrWalk → Nat → Except Error (List String)
+  | _, 0 => .error (.outOfModel "a String Range with too many elements to count outside a block")
+  | w, n + 1 => do
+    match ← w.step with
+    | none => pure []
+    | some (s, w') => pure (s :: (← w'.toList n))
+
+/-- 状態 `w` から渡す文字列のどれかが `t` か（`rb_str_include_range_p` の `include_range_i`。見つけたら止まる）。 -/
+def StrWalk.has (t : String) : StrWalk → Nat → Except Error Bool
+  | _, 0 => .error (.outOfModel "a String Range with too many elements to count outside a block")
+  | w, n + 1 => do
+    match ← w.step with
+    | none => pure false
+    | some (s, w') => if s = t then pure true else w'.has t n
+
+/-- String の Range の `include?`・`member?`（CRuby 4.0.4 の `range_include_internal` → `rb_str_include_range_p`）: 端のない
+Range は TypeError。String でない値は false。両端が1文字なら1文字の値を文字の番号で比べ、ほかは要素を順に作って探す。 -/
+def srangeInclude (lo hi : RangeEnd) (x : Bool) (v : Value) : Except Error Bool :=
+  match lo, hi with
+  | .str b, .str e =>
+    match v with
+    | .str t =>
+      match b.toList, e.toList with
+      | [c], [d] =>
+        match t.toList with
+        | [u] => .ok (decide (c.toNat ≤ u.toNat) && (decide (u.toNat < d.toNat) || (!x && u == d)))
+        | _ => .ok false
+      | _, _ => do (← strWalkInit b (some e) x).has t strWalkCap
+    | .obj _ _ | .ref _ _ => .error (.outOfModel "String Range#include? with an object")
+    | _ => .ok false
+  | _, _ => .error (.exc "TypeError" "cannot determine inclusion in beginless/endless ranges")
+
+/-- String の Range のブロックなしの組み込みのメソッド（`evalSend` が呼ぶ）。Enumerable の本体に渡すもの（`to_a`・`first`・
+`last`・`map` など）は `frangeFallback` で先に分ける。 -/
+def srangeSend (lo hi : RangeEnd) (x : Bool) (f : String) (vs : List Value) : Except Error Value :=
+  match f, vs with
+  | "begin", [] => .ok lo.toValue
+  | "end", [] => .ok hi.toValue
+  | "exclude_end?", [] => .ok (.bool x)
+  | "to_s", [] => .ok (.str (Value.frange lo hi x).toS)
+  | "inspect", [] =>
+    match lo.inspect?, hi.inspect? with
+    | some a, some b => .ok (.str (a ++ (if x then "..." else "..") ++ b))
+    | _, _ => .error (.outOfModel "inspect of a String Range with a character that is not printable")
+  | "cover?", [v] | "===", [v] => (srangeCover lo hi x v).map .bool
+  | "include?", [v] | "member?", [v] => (srangeInclude lo hi x v).map .bool
+  -- `range_min`: 始まりのない Range は RangeError。ほかは `lo <=> hi` が正か、端を含まずに 0 なら nil、そうでなければ始まり
+  | "min", [] =>
+    match lo, hi with
+    | .nil, _ => .error (.exc "RangeError" "cannot get the minimum of beginless range")
+    | .str a, .str b =>
+      let c := charsCmp a.toList b.toList
+      .ok (if 0 < c || (c == 0 && x) then .nil else .str a)
+    | _, _ => .ok lo.toValue
+  -- `range_max`: 終わりのない Range は RangeError。端を含まなければ Enumerable#max（要素を順に作って最大のもの。始まりのない
+  -- Range は RangeError）。含めば `lo <=> hi` が正なら nil、そうでなければ終わり
+  | "max", [] =>
+    match lo, hi with
+    | _, .nil => .error (.exc "RangeError" "cannot get the maximum of endless range")
+    | .nil, _ =>
+      if x then .error (.exc "RangeError" "cannot get the maximum of beginless range with custom comparison method")
+      else .ok hi.toValue
+    | .str a, .str b =>
+      if x then do pure (strsMax (← (← strWalkInit a (some b) x).toList strWalkCap))
+      else .ok (if 0 < charsCmp a.toList b.toList then .nil else .str b)
+    | _, _ => .error (.outOfModel "Range#max on a String Range")
+  -- `sum` は Enumerable#sum（0 に String を足して TypeError か、始まりのない Range は TypeError）。`frangeSumE` と同じ例外にする
+  | "sum", [] => .error (frangeIterErr lo "sum")
+  -- `range_size`: 始まりが String なら nil、始まりのない Range は TypeError
+  | "size", [] => if lo = .nil then .error (.exc "TypeError" "can't iterate from NilClass") else .ok .nil
+  -- `range_count`: 端のない Range は Infinity、ほかは Enumerable#count（要素の数）
+  | "count", [] =>
+    match lo, hi with
+    | .str a, .str b => do pure (.int (← (← strWalkInit a (some b) x).toList strWalkCap).length)
+    | _, _ => .ok (.float Float.Model.inf)
+  | _, _ => .error (.outOfModel s!"Range#{f} with {vs.length} argument(s) on a String Range is not in the semantics")
+
+/-- Float の Range と端のない Range の組み込みのメソッド（ブロックなし。`evalSendMore` が呼ぶ）。段階118 で String の Range を
+`srangeSend` に渡す（定義の場所を `srangeSend` のあとに移した）。 -/
+def frangeSend (mode : IntMode) (lo hi : RangeEnd) (x : Bool) (f : String) (vs : List Value) : Except Error Value :=
+  -- 段階118: String の Range は `srangeSend`
+  if lo.isStr || hi.isStr then srangeSend lo hi x f vs else
+  match f, vs with
+  -- 段階98: `cover?` に Range を渡すと、その範囲がまるごと入るか（`coverRangeR`）。段階99: 受け手に端のない側があると、
+  -- CRuby の `r_cover_range_p` は nil どうしを `<=>` で比べるので、意味論の対象外にした
+  | "cover?", [.range c d y] => if lo = .nil ∨ hi = .nil then .error coverNilErr else .ok (.bool (coverRangeR lo hi x (.int c) (.int d) y))
+  | "cover?", [.frange c d y] => if lo = .nil ∨ hi = .nil then .error coverNilErr else .ok (.bool (coverRangeR lo hi x c d y))
+  | "include?", [v] | "member?", [v] | "cover?", [v] | "===", [v] => (frangeCover lo hi x v).map .bool
+  -- 段階99: 始まりのない Range の `first` は RangeError、終わりのない Range の `last` は RangeError（`begin`・`end` は nil）
+  | "first", [] => if lo = .nil then .error (.exc "RangeError" "cannot get the first element of beginless range") else .ok lo.toValue
+  | "begin", [] => .ok lo.toValue
+  | "end", [] => .ok hi.toValue
+  | "exclude_end?", [] => .ok (.bool x)
+  | "min", [] => if lo = .nil then .error (.exc "RangeError" "cannot get the minimum of beginless range") else .ok (frangeMin lo hi x)
+  | "max", [] => frangeMax lo hi x
+  | "to_s", [] | "inspect", [] => .ok (.str (Value.frange lo hi x).toS)
+  -- 段階99: ブロックなしの `sum`・`count`・`size`
+  | "sum", [] => frangeSumE mode lo hi x 0
+  | "sum", [.int s] => frangeSumE mode lo hi x s
+  | "count", [] => frangeCountE mode lo hi x
+  | "size", [] => frangeSizeE mode lo hi x
+  -- 段階99: 終わりのない Range の `to_a`・`entries`（`range_to_a`）。ほかの Range は Enumerable の本体（`frangeFallback`）
+  | "to_a", [] | "entries", [] => .error (.exc "RangeError" "cannot convert endless range to an array")
+  | _, _ =>
+    if rangeIterPlainNames.contains f then .error (frangeIterErr lo f)
+    else .error (.outOfModel s!"Range#{f} with {vs.length} argument(s) on a Float Range is not in the semantics")
+where
+  coverNilErr : Error := .outOfModel "Range#cover?(Range) on a beginless or endless Range"
 
 /-- 数どうしの `v <=> w`（段階43）: `<`・`>`・`==` で決める（NaN との比較はどれも false なので nil）。 -/
 def numCmp (mode : IntMode) (v w : Value) : Except Error Value := do
@@ -1432,6 +1671,10 @@ def evalSend (mode : IntMode) : Value → String → List Value → Except Error
   | .sym s, "length", [] => .ok (.int s.length)
   | .sym s, "size", [] => .ok (.int s.length)
   | .str s, "to_sym", [] => .ok (.sym s)
+  -- 段階118: `String#succ`・`next`（`strSucc`）
+  | .str s, "succ", [] | .str s, "next", [] => match strSucc s with
+    | some t => .ok (.str t)
+    | none => .error strSuccErr
   -- 段階39（docs/decisions/2026-12-02-raise-rescue-defaults.md）
   | .exc _ m _, "message", [] => .ok (.str m)
   | .exc _ m _, "to_s", [] => .ok (.str m)
@@ -1495,6 +1738,8 @@ def builtinMethodNames : String → List String
   | "Float" => ["initialize", "to_f", "to_s", "to_i", "floor", "ceil", "round", "truncate", "inspect"]
   | "String" => ["initialize", "length", "[]", "to_i", "inspect", "to_s", "ord", "empty?", "include?", "reverse", "upcase",
       "downcase", "to_sym", "split", "chars",
+      -- 段階118: `succ`・`next`（ブロックつきの `upto` は `stepMoreO`、ブロックなしの `upto` は `primEnumrNames`）
+      "succ", "next",
       -- 段階49: `format(fmt, ...)` を読んだ形（`%` を含む名前は Ruby では定義できない）
       "%format",
       -- 段階56: `result` を持つ StopIteration のオブジェクトを作る（Enumerator#next の内部）
@@ -1510,7 +1755,7 @@ def primEnumrNames : String → List String
   | "Integer" => ["times", "upto", "downto", "step"]
   -- 段階81: ブロックなしの `step` は ArithmeticSequence
   | "Float" => ["step"]
-  | "String" => ["each_char"]
+  | "String" => ["each_char", "upto"]
   | _ => []
 
 /-- 組み込みのクラス `c` を開いて定義させない名前か（段階40 の組み込みのメソッドと、段階50 の Enumerator を作るもの）。 -/
@@ -3966,8 +4211,15 @@ def enumrMakers : String → List (String × String × Bool)
 def enumrMakerM (c : String) : String × String × Bool → MethodDef
   | (f, g, a) => enumMethod c f (if a then [cmpA] else []) [] (enumrNewE g (if a then .var cmpA else .nil))
 
+/-- 段階118: ブロックなしの `s.upto(e)` は、`upto` を覚えた Enumerator（CRuby の `RETURN_ENUMERATOR`）。2つ目の引数（端を含まないか）を
+渡す形は意味論の対象外（Enumerator が覚える引数は1つ）。 -/
+def strUptoEnumrM : MethodDef :=
+  enumMethod "String" "upto" [cmpA, cmpB] [enumOptU]
+    (.ite (.var enumU) (enumrNewE "upto" (.var cmpA)) (outOfModelE "String#upto with two arguments and no block"))
+
 /-- Integer・String の Enumerator を作るメソッドの表（Array・Range・Hash は `builtinEnumMethods`）。 -/
-def enumrPrimMethods : Methods := (enumrMakers "Integer").map (enumrMakerM "Integer") ++ (enumrMakers "String").map (enumrMakerM "String")
+def enumrPrimMethods : Methods :=
+  (enumrMakers "Integer").map (enumrMakerM "Integer") ++ (enumrMakers "String").map (enumrMakerM "String") ++ [strUptoEnumrM]
 
 /-! ### 組み込みのクラスの Enumerable（段階46。docs/decisions/2026-12-02-builtin-enum.md）
 
@@ -4070,7 +4322,8 @@ def frangeBlockFallback (lo hi : RangeEnd) (f : String) : Bool :=
   -- 段階114: 始まりのない Range の終わりが Integer か、終わりのない Range の `reverse_each` は本体に渡さない（`stepMoreO`）
   !(f == "reverse_each" && (hi.isNil || (lo.isNil && hi.isInt))) &&
   (enumFallback "Range" f true ||
-    (match lo with | .int _ => f != "each" && rangeIterBlockNames.contains f | _ => false))
+    -- 段階118: String の Range も `each` のほかは本体に渡す（本体は `each`（`srangeEachO`）で文字列を渡す）
+    (match lo with | .int _ | .str _ => f != "each" && rangeIterBlockNames.contains f | _ => false))
 
 /-- Array の `take_while`・`drop_while` の本体（段階68。CRuby 4.0.4 の array.c の `rb_ary_take_while`・`rb_ary_drop_while`）:
 先頭から順にブロックを呼び、値が truthy でない最初の添字 `%i` で止め、**最後に** いまの配列から `%take`（`0...%i`）か
@@ -4314,7 +4567,9 @@ def dispatchO (mode : IntMode) (inv : String → List Value → St → Outcome V
   -- 段階46: Range の Enumerable のメソッド
   | .range _ _ _ => if enumFallback "Range" f false then inv (methodKey "Range" f) (v :: vs) st else primSendO mode inv v f vs st
   -- 段階97: Float の Range も同じ（Enumerable の本体は `each` で TypeError になる。`frangeFallback`）
-  | .frange _ hi _ => if frangeFallback hi f then inv (methodKey "Range" f) (v :: vs) st else primSendO mode inv v f vs st
+  -- 段階118: String の Range のブロックなしの `step` は Enumerator（ArithmeticSequence でない）なので本体に渡さない（意味論の対象外）
+  | .frange lo hi _ =>
+    if frangeFallback hi f && !(lo.isStr && f = "step") then inv (methodKey "Range" f) (v :: vs) st else primSendO mode inv v f vs st
   | _ => primSendO mode inv v f vs st
 
 /-- レシーバの値 `v` でメソッド `f` を呼ぶと、メソッド表のどの名前のメソッドを呼ぶか（ユーザー定義のクラスのオブジェクトのときだけ。
@@ -4767,6 +5022,24 @@ def frangeNext (a : Int) (hi : RangeEnd) (x : Bool) (i : Nat) (_ : St) : Option 
   if (if x then ordLt (numOrd (.int (a + i)) hi.toValue) else ordLe (numOrd (.int (a + i)) hi.toValue)) then
     some (.int (a + i)) else none
 
+/-- 段階118: String の Range の `each` と `String#upto` の繰り返し（`blockLoop` と同じ形で、添字の代わりに `StrWalk` を進める）。 -/
+def walkLoop (blk : List Value → St → Outcome Value) : StrWalk → Nat → St → Outcome (List Value)
+  | _, 0, st => (.error .outOfFuel, st)
+  | w, n + 1, st =>
+    match w.step with
+    | .error e => (.error e, st)
+    | .ok none => (.ok [], st)
+    | .ok (some (s, w')) =>
+      bindO (blk [.str s] st) (fun v st1 => bindO (walkLoop blk w' n st1) (fun vs st2 => (.ok (v :: vs), st2)))
+
+/-- 段階118: `b` から `e` までの String の Range の `each`（`e` が none なら終わりのない Range）と、`b.upto(e, x)` のブロックつきの
+呼び出し（CRuby の `range_each` の String の枝と `rb_str_upto`。どちらも `rb_str_upto_each` で回し、受け手を返す）。 -/
+def strUptoO (blk : List Value → St → Outcome Value) (bound : Nat) (recv : Value) (b : String) (e : Option String) (x : Bool)
+    (st : St) : Outcome Value :=
+  match strWalkInit b e x with
+  | .error err => (.error err, st)
+  | .ok w => catchBrkO (walkLoop blk w bound st) (fun _ st' => (.ok recv, st'))
+
 /-- `each_with_object(memo)` のブロック（段階45）: 要素と memo の2つを渡す（CRuby の `rb_yield_values(2, i, memo)`）。 -/
 def memoBlk (blk : List Value → St → Outcome Value) (m : Value) (ws : List Value) (st : St) : Outcome Value := blk (ws ++ [m]) st
 
@@ -4799,6 +5072,11 @@ def stepMoreO (blk : List Value → St → Outcome Value) (bound : Nat) (v : Val
   -- （CRuby の `range_reverse_each` の `NIL_P(beg)` の枝。止まらないので値は返らない。Fixnum を越えたら意味論の対象外にするのは
   -- `infStepO` と同じ）。終わりのない Range の `reverse_each` は TypeError（`NIL_P(end)` の枝）
   | .frange .nil (.int b) x, "reverse_each", [] => infStepO blk bound v (if x then b - 1 else b) (-1) st
+  -- 段階118: String の Range の `each`（終わりのない Range も）と `String#upto`（`strUptoO`）
+  | .frange (.str b) (.str e) x, "each", [] => strUptoO blk bound v b (some e) x st
+  | .frange (.str b) .nil x, "each", [] => strUptoO blk bound v b none x st
+  | .str b, "upto", [.str e] => strUptoO blk bound v b (some e) false st
+  | .str b, "upto", [.str e, x] => strUptoO blk bound v b (some e) x.truthy st
   | .frange _ .nil _, "reverse_each", [] => (.error (.exc "TypeError" "can't iterate from NilClass"), st)
   | .frange lo _ _, f, vs =>
     if rangeIterBlockNames.contains f then (.error (frangeIterErr lo f), st)
@@ -5035,6 +5313,7 @@ where
     | .int n => evalLit mode n
     | .float neg m e => .ok (.float (if neg then -(floatLit m e) else floatLit m e))
     | .nil => .ok .nil
+    | .str s => evalStr s
 
 /-- `pat === v`。Integer と String のリテラルは `==` の別名（段階10）、Range は `Range#===`（`cover?`。段階11）。 -/
 def caseEq (mode : IntMode) (pv v : Value) : Except Error Value :=

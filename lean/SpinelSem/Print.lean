@@ -35,6 +35,7 @@ where
     | .int n => intToRuby n
     | .float neg m e => s!"{if neg then "-" else ""}{m}.0e{e}"
     | .nil => ""
+    | .str s => s!"\"{rubyStrBody s}\""
 
 /-- 多重代入の左辺（段階38）。 -/
 def MTarget.toRuby : MTarget → String

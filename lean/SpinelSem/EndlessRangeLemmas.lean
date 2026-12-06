@@ -32,7 +32,8 @@ theorem frange_sum_ceil (mode : IntMode) (a s k : Int) (f : Float.Model) (hk : f
 /-- ブロックなしの `sum` は `frangeSumE`（初期値 0）。 -/
 theorem frangeSend_sum (mode : IntMode) (lo hi : RangeEnd) (x : Bool) :
     frangeSend mode lo hi x "sum" [] = frangeSumE mode lo hi x 0 := by
-  simp [frangeSend]
+  -- 段階118: String の Range（`srangeSend`）も `frangeSumE` と同じ例外
+  cases lo <;> cases hi <;> simp [frangeSend, srangeSend, frangeSumE]
 
 /-- **終わりのない Range の `size`** は Infinity（始まりが Integer のとき）。 -/
 theorem frange_size_endless (mode : IntMode) (a : Int) (x : Bool) :
@@ -42,23 +43,23 @@ theorem frange_size_endless (mode : IntMode) (a : Int) (x : Bool) :
 /-- **終わりのない Range の `count`** は Infinity。 -/
 theorem frange_count_endless (mode : IntMode) (lo : RangeEnd) (x : Bool) :
     frangeSend mode lo .nil x "count" [] = .ok (.float Float.Model.inf) := by
-  simp [frangeSend, frangeCountE]
+  cases lo <;> simp [frangeSend, frangeCountE, srangeSend]
 
 /-- **始まりのない Range の `count`** も Infinity。 -/
 theorem frange_count_beginless (mode : IntMode) (hi : RangeEnd) (x : Bool) :
     frangeSend mode .nil hi x "count" [] = .ok (.float Float.Model.inf) := by
-  simp [frangeSend, frangeCountE]
+  cases hi <;> simp [frangeSend, frangeCountE, srangeSend]
 
 /-! ## `cover?`・`include?`・`===` -/
 
 /-- **`(a..).cover?(n)`** は `a <= n`（端を含むかによらない）。 -/
 theorem frangeCover_endless (a n : Int) (x : Bool) : frangeCover (.int a) .nil x (.int n) = .ok (decide (a ≤ n)) := by
-  simp [frangeCover, RangeEnd.isNil, numOrd, RangeEnd.toValue, ordLe_some_compare]
+  simp [frangeCover, frangeCover.frangeCoverN, RangeEnd.isNil, numOrd, RangeEnd.toValue, ordLe_some_compare]
 
 /-- **`(..b).cover?(n)`** は `n <= b`（`...b` なら `n < b`）。 -/
 theorem frangeCover_beginless (b n : Int) (x : Bool) :
     frangeCover .nil (.int b) x (.int n) = .ok (if x then decide (n < b) else decide (n ≤ b)) := by
-  cases x <;> simp [frangeCover, RangeEnd.isNil, numOrd, RangeEnd.toValue, ordLe_some_compare, ordLt_some_compare]
+  cases x <;> simp [frangeCover, frangeCover.frangeCoverN, RangeEnd.isNil, numOrd, RangeEnd.toValue, ordLe_some_compare, ordLt_some_compare]
 
 /-- 終わりのない Range を作る（`a..`。始まりは何でも Integer なら作れる）。 -/
 theorem rangeM_endless {c : Ctx} {st : St} (x : Bool) (a : Int) :
