@@ -628,17 +628,25 @@ theorem ArrEnumAt.recv {h : Heap} {a b i : Nat} (hE : ArrEnumAt h a b i) : ArrEn
 
 /-- **配列の `each` の Enumerator の `each`・`%each_pack`（Enumerator 自身を書き換えてよい形）**: 番地 `a` の Enumerator が
 番地 `b` の配列の `each` を覚えていれば（呼ぶときの状態の前提 `ArrEnumRecv`）、`e.each { ... }`・`%each_pack` は配列の要素を
-順にブロックに渡す（途中で `break` で抜けてよい）。覚えた配列とメソッドを読むのは呼んだときの1回だけなので、ブロックは
-Enumerator の番地 `a` を書き換えてよい（`W a` でもよい。たとえばブロックの中の `e.next` が位置を進める）。配列 `b` は書き換えない。
-`arr_packStopsW`（`¬ W a` の形）はその系。 -/
-theorem arr_enum_chunkStopsW {g : String} (hg : g = "Enumerator#%each_pack" ∨ g = "Enumerator#each") {W : Nat → Prop}
-    {ms : Methods} {k a b : Nat} {ys : List Value} {c : Ctx} {h : Heap} (hms : EnumrFree ms)
-    (hmsg : NoDef ms (blockName g)) (hbW : ¬ W b) (ha : arrGet h b = some ys) (hfuel : ys.length < c.fuel) :
-    ChunkStopsW W (fun y s => table ms (k + 2) (blockName g) [.ref "Enumerator" a] { c with blk := some y } s)
-      (fun s => ArrEnumRecv s.heap a b) h ys.length (seqR ys) := by
-  intro y st J Q hP hst hJ hJh h0 hy
+順にブロックに渡す。ブロックは途中で `break` か例外で抜けてよく、そのときは `each` も同じ失敗で終わる
+（たとえばブロックの中の `e.next` が最後で起こす StopIteration）。例外で抜けたときの状態の前提 `Q` は、ローカル変数（`env`）に
+よらないものとして渡す（例外で抜けるとブロックがローカル変数を戻すため）。覚えた配列とメソッドを
+読むのは呼んだときの1回だけなので、ブロックは Enumerator の番地 `a` を書き換えてよい（`W a` でもよい。たとえばブロックの中の
+`e.next` が位置を進める）。配列 `b` は書き換えない。`arr_enum_chunkStopsW`（`break` だけの形）はその系。 -/
+theorem arr_enum_chunkStopsE {g : String} (hg : g = "Enumerator#%each_pack" ∨ g = "Enumerator#each") {W : Nat → Prop}
+    {ms : Methods} {k a b : Nat} {ys : List Value} {c : Ctx} {h : Heap}
+    (hmsg : NoDef ms (blockName g)) (hbW : ¬ W b) (ha : arrGet h b = some ys) (hfuel : ys.length < c.fuel)
+    (y : Blk) (st : St) (J : Nat → St → Prop) (Q : Error → St → Prop) (hP : ArrEnumRecv st.heap a b)
+    (hst : HeapUpd W h st.heap)
+    (hJ : ∀ i s (e : Env), J i s → J i { s with env := e }) (h0 : J 0 st)
+    (hy : ∀ i (_ : i < ys.length) s v, J i s → HeapUpd W h s.heap → seqR ys i s.heap v →
+      (∃ v' s', y [v] s = (.ok v', s') ∧ s'.env = s.env ∧ HeapUpd W s.heap s'.heap ∧ J (i + 1) s') ∨
+      (∃ d w s', y [v] s = (.error (.brkOut d w), s') ∧ Q (.brkOut d w) s') ∨
+      (∃ cl m rv s', y [v] s = (.error (.exc cl m rv), s') ∧
+        ∀ (E : Env), Q (.exc cl m rv) { s' with env := E })) :
+    ∃ r s', table ms (k + 2) (blockName g) [.ref "Enumerator" a] { c with blk := some y } st = (r, s') ∧
+      ((∃ v', r = .ok v' ∧ s'.env = st.env ∧ HeapUpd W h s'.heap ∧ J ys.length s') ∨ (∃ e, r = .error e ∧ Q e s')) := by
   obtain ⟨fs, hf', hrecv, hmeth⟩ := hP
-  dsimp only
   rcases hg with rfl | rfl
   case' inl =>
     obtain ⟨h1, h2, h3⟩ : NoDef ms "Enumerator#%each_pack&" := hmsg
@@ -677,36 +685,64 @@ theorem arr_enum_chunkStopsW {g : String} (hg : g = "Enumerator#%each_pack" ∨ 
     let blk : List Value → St → Outcome Value := fun ws s =>
       (blockM [enumX] [enumX, enumY] (do let l ← denoteArgs (table ms (k + 1)) [Expr.var enumX]; yieldM l)).run ws c' s
     let I : Nat → St → Prop := fun i s => J i s ∧ HeapUpd W h s.heap ∧ s.env = P0
-    let Q' : Error → St → Prop := fun e s => ∃ d w, e = .brkOut d w ∧ Q e s
+    let Q' : Error → St → Prop := fun e s => (∃ d w, e = .brkOut d w ∧ Q e s) ∨
+      ∃ cl m rv, e = .exc cl m rv ∧ ∀ (E : Env), Q e { s with env := E }
     have hstep : ∀ i (hi : i < ys.length) s, I i s →
         (∃ v s', blk [ys[i]] s = (.ok v, s') ∧ I (i + 1) s') ∨ (∃ e s', blk [ys[i]] s = (.error e, s') ∧ Q' e s') := by
       intro i hi s ⟨hJs, hhs, hes⟩
       have hJ1 := hJ i s (P0.set enumX ys[i]) hJs
       have hmk : List.lookup blockMarker (P0.set enumX ys[i]) = some (.bool true) := by
         simp [P0, Env.set, List.lookup, blockMarker, enumX]
-      rcases hy i hi _ ys[i] hJ1 hhs ⟨hi, rfl⟩ with ⟨v, s', h1, he1, hh1, hJ2⟩ | ⟨d, w, s', h1, -, hQ⟩
+      rcases hy i hi _ ys[i] hJ1 hhs ⟨hi, rfl⟩ with ⟨v, s', h1, he1, hh1, hJ2⟩ | ⟨d, w, s', h1, hQ⟩ | ⟨cl, m, rv, s', h1, hQ⟩
       · left
         refine ⟨v, { s' with env := P0 }, ?_, hJ _ _ _ hJ2, hhs.trans hh1, rfl⟩
         simp [blk, Block.run, blockM, blockO, bindParams, hes, denoteArgs_cons, denoteArgs_nil, denote, rubym, var,
           yieldM, yieldO, hmk, c', h1, Env.lookup_set_self]
         rw [he1]; simp [P0, restoreVars, Env.set, List.lookup, enumX, enumY]
       · right
-        refine ⟨_, _, ?_, d, w, rfl, hQ⟩
+        refine ⟨_, _, ?_, .inl ⟨d, w, rfl, hQ⟩⟩
+        simp [blk, Block.run, blockM, blockO, bindParams, hes, denoteArgs_cons, denoteArgs_nil, denote, rubym, var,
+          yieldM, yieldO, hmk, c', h1, Env.lookup_set_self]
+      · right
+        refine ⟨.exc cl m rv, { s' with env := restoreVars P0 [enumX, enumY] s'.env }, ?_,
+          .inr ⟨cl, m, rv, rfl, fun E => by simpa using hQ E⟩⟩
         simp [blk, Block.run, blockM, blockO, bindParams, hes, denoteArgs_cons, denoteArgs_nil, denote, rubym, var,
           yieldM, yieldO, hmk, c', h1, Env.lookup_set_self]
     rcases each_arr_stops (mode := c.mode) (bound := c.fuel) (st := { env := P0, out := st.out, heap := st.heap, frames := st.frames })
         I Q' (fun i s hs => hs.2.1.arrGet hbW ha) hstep hfuel
         (show I 0 _ from ⟨hJ 0 st P0 h0, hst, rfl⟩) with
-      ⟨s', h, hJ', hh', -⟩ | ⟨e, s', h, d, w, rfl, hQ⟩
+      ⟨s', h, hJ', hh', -⟩ | ⟨e, s', h, hk⟩
     · refine ⟨.ok (.ref "Array" b), { s' with env := st.env }, ?_, .inl ⟨⟨_, rfl⟩, rfl, hh', ?_⟩⟩
       · show (match catchRetO (blockSendO c'.mode blk c'.fuel _ _ _ _) with
           | (Except.ok v, st2) => _ | (Except.error e, st2) => _) = _
         rw [h]; rfl
       · exact hJ _ _ _ hJ'
-    · refine ⟨_, _, ?_, .inr ⟨_, rfl, hQ⟩⟩
-      show (match catchRetO (blockSendO c'.mode blk c'.fuel _ _ _ _) with
-          | (Except.ok v, st2) => _ | (Except.error e, st2) => _) = _
-      rw [h]; rfl
+    · rcases hk with ⟨d, w, rfl, hQ⟩ | ⟨cl, m, rv, rfl, hQ⟩
+      · refine ⟨_, _, ?_, .inr ⟨_, rfl, hQ⟩⟩
+        show (match catchRetO (blockSendO c'.mode blk c'.fuel _ _ _ _) with
+            | (Except.ok v, st2) => _ | (Except.error e, st2) => _) = _
+        rw [h]; rfl
+      · refine ⟨_, _, ?_, .inr ⟨_, rfl, by simpa using hQ s'.env⟩⟩
+        show (match catchRetO (blockSendO c'.mode blk c'.fuel _ _ _ _) with
+            | (Except.ok v, st2) => _ | (Except.error e, st2) => _) = _
+        rw [h]; rfl
+
+/-- **配列の `each` の Enumerator の `each`・`%each_pack`（Enumerator 自身を書き換えてよい形）**: 番地 `a` の Enumerator が
+番地 `b` の配列の `each` を覚えていれば（呼ぶときの状態の前提 `ArrEnumRecv`）、`e.each { ... }`・`%each_pack` は配列の要素を
+順にブロックに渡す（途中で `break` で抜けてよい）。覚えた配列とメソッドを読むのは呼んだときの1回だけなので、ブロックは
+Enumerator の番地 `a` を書き換えてよい（`W a` でもよい。たとえばブロックの中の `e.next` が位置を進める）。配列 `b` は書き換えない。
+`arr_packStopsW`（`¬ W a` の形）はその系。 -/
+theorem arr_enum_chunkStopsW {g : String} (hg : g = "Enumerator#%each_pack" ∨ g = "Enumerator#each") {W : Nat → Prop}
+    {ms : Methods} {k a b : Nat} {ys : List Value} {c : Ctx} {h : Heap} (hms : EnumrFree ms)
+    (hmsg : NoDef ms (blockName g)) (hbW : ¬ W b) (ha : arrGet h b = some ys) (hfuel : ys.length < c.fuel) :
+    ChunkStopsW W (fun y s => table ms (k + 2) (blockName g) [.ref "Enumerator" a] { c with blk := some y } s)
+      (fun s => ArrEnumRecv s.heap a b) h ys.length (seqR ys) := by
+  intro y st J Q hP hst hJ _ h0 hy
+  exact arr_enum_chunkStopsE hg hmsg hbW ha hfuel y st J Q hP hst hJ h0 (by
+    intro i hi s v hJs hu hR
+    rcases hy i hi s v hJs hu hR with h1 | ⟨d, w, s', h1, -, hQ⟩
+    · exact .inl h1
+    · exact .inr (.inl ⟨d, w, s', h1, hQ⟩))
 
 /-- 配列の `each` の Enumerator の `%each_pack`（書き換えてよい番地つき、途中で止まりうる形）: 配列の要素を順に渡す
 （`arr_packSeqR` の一般化）。Enumerator と配列の番地は書き換えない番地とする。 -/
