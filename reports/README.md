@@ -27,7 +27,7 @@ upstream（matz/spinel の master）で直ったかは `make upstream-check`（`
 | T7 | A | コンパイラが `"#{}"`（空の埋め込み）でクラッシュする | 1行で再現でき、直し方も小さい。出しやすい |
 | T8 | B | 引数・Hash リテラル・Range の端の評価の順番と回数 | 副作用や例外のある式の順番・回数が CRuby と違う。call-argument-evaluation-order と binop-nil-arg-checked-first は同根（C の引数評価順任せ）。neg-proc-call-twice と range-each-break-endpoints の「2回評価」は別の原因の可能性があるので、本文で分けて書く |
 | T9 | B | 呼び出しの前に評価されるはずの引数が評価されない | どちらも引数が評価されず、CRuby が出す例外や出力が出ない |
-| T10 | B | 反復の最中のコレクションの書き換え | どれも反復中に元のコレクションを書き換えたときの扱い（値の読み直し、新しいキーの追加を検出しない）。段階46 で、Hash#each の RuntimeError のあとにキーが残ることを足した。段階47 で、Array#zip が引数の配列を写さずに読むことを足した。段階68 で、Array#take_while・drop_while がブロックの書き換えを結果に映さないことを足した。段階92 で、Hash と include Enumerable のクラスの `uniq` が要素を先に全部読み、ブロックの書き換えを見ず新しいキーでも RuntimeError にならないことを足した（include Enumerable の形は T15 と同じ原因とみられる） |
+| T10 | B | 反復の最中のコレクションの書き換え | どれも反復中に元のコレクションを書き換えたときの扱い（値の読み直し、新しいキーの追加を検出しない）。段階46 で、Hash#each の RuntimeError のあとにキーが残ることを足した。段階47 で、Array#zip が引数の配列を写さずに読むことを足した。段階68 で、Array#take_while・drop_while がブロックの書き換えを結果に映さないことを足した。段階92 で、Hash と include Enumerable のクラスの `uniq` が要素を先に全部読み、ブロックの書き換えを見ず新しいキーでも RuntimeError にならないことを足した（include Enumerable の形は T15 と同じ原因とみられる）。段階115 で、Array#reverse_each がブロックが縮めた配列の範囲の外を読むことを足した |
 | T11 | B | Integer のあふれを検出しない経路 | README の「int64 を超えたら RangeError」に反して、静かにラップ・切り捨てする経路 |
 | T12 | C | 小さな違い（質問として出す） | 独立した端の違い。chr-control-inspect と array-sum-float-init は意図的な仕様差かもしれないので、まず質問にする。to_i-0d-prefix と empty-range-inject は直しが小さいので、単独で出してもよい |
 | T13 | B | `rescue => @ivar` がインスタンス変数に代入しない | 段階39 で見つけた1件。ローカル変数なら正しく動く |

@@ -3,7 +3,7 @@
 [信頼の境界](../trust-boundary.md) の「証明済み」の続き。凍結した主張の由来と、段階ごとに意味論の定義を広げたときに
 凍結した主張・既存の補題の文面がどう変わったか（変えていないか）。
 
-> この記録は段階114で閉じた（docs/decisions/2026-12-06-conflict-free-layout.md）。以後の変更は [changes/](changes/) に1変更1ファイルで書く。このファイルは `make check` の `layout-check` が変更を止める。
+> この記録は段階115で閉じた（docs/decisions/2026-12-06-conflict-free-layout.md）。以後の変更は [changes/](changes/) に1変更1ファイルで書く。このファイルは `make check` の `layout-check` が変更を止める。
 
 ## 凍結した主張の由来
 
@@ -504,3 +504,7 @@ Enumerator 自身を書き換えてよい形の `arr_enum_chunkStopsW` を足し
 `sendBlock_frange`（FloatRangeLemmas.lean）の前提 `hb` は `frangeBlockFallback lo f = false` から `frangeBlockFallback lo hi f = false` に
 なった。新しい値は古い値が false なら false なので、前提は弱まり、補題は強まった（呼び出し側は変えていない）。`DenoteProof.lean` の
 `blockDispatchO_congr`・`blockDispatchO_eventually` は証明の中の名前を合わせただけ。
+
+段階115（2026-12-06、`docs/decisions/2026-12-06-reverse-each.md`）は凍結した主張も既存の補題の主張も変えていない。意味論の定義
+（`enumrKinds`・`enumrWrapNames`・`enumrNextOkE`・`aryWhileMethods`・`builtinEnumBlockNames`・`builtinEnumPlainNames`）の値は変わったが、
+既存の補題はどれも証明を直さずに通った。`ReverseEachLemmas.lean` と `Specs/ReverseEachSpec.lean` を足した。

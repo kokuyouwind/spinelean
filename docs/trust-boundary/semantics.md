@@ -2,7 +2,7 @@
 
 [信頼の境界](../trust-boundary.md) の「テスト済み」の続き。段階ごとの意味論の範囲、対象外とした項目、検証に使うテストプログラムをまとめる。
 
-> この記録は段階114で閉じた（docs/decisions/2026-12-06-conflict-free-layout.md）。以後の変更は [changes/](changes/) に1変更1ファイルで書く。このファイルは `make check` の `layout-check` が変更を止める。
+> この記録は段階115で閉じた（docs/decisions/2026-12-06-conflict-free-layout.md）。以後の変更は [changes/](changes/) に1変更1ファイルで書く。このファイルは `make check` の `layout-check` が変更を止める。
 
 ## 意味論の Integer（docs/decisions/2026-11-29-minimal-subset.md）
 
@@ -328,3 +328,14 @@
 - ブロックなしの `(..5).reverse_each`（Enumerator）は意味論の対象外のまま。String の Range も対象外なので、`range_beginless_reverse_each.rb`
   は不一致から「意味論の対象外」に変わった
 - テストプログラム: `range_reverse_each_nil.rb`・`range_reverse_each_more.rb`（Spinel はコンパイル時に断る）
+
+## ブロックなしの `reverse_each` と Array 自身の `reverse_each`（段階115。docs/decisions/2026-12-06-reverse-each.md）
+
+- Array・Range・Hash のブロックなしの `reverse_each` は、`reverse_each` を覚えた Enumerator を返す（`enumrKinds` の末尾、`enumrWrapNames`）。
+  Range の端のない形も、作るだけなら例外にならない
+- Array の `reverse_each` を、CRuby 4.0.4 の `rb_ary_reverse_each` の写し（`aryReverseEachM`）にした。これまでブロックつきでも意味論の
+  対象外だった。渡したあとで配列が添字より短くなっていたら、新しい終わりから続ける
+- 配列の `reverse_each` の Enumerator の `next` は意味論の対象外（回し直しが Fiber の添字と食い違いうる。`enumrNextOkE`）
+- Enumerator を受け手にする `reverse_each` と、`include Enumerable` のクラスのブロックなしの `reverse_each` は対象外のまま
+- テストプログラム: `reverse_each_enum.rb`・`reverse_each_spec.rb`（CRuby・Spinel・意味論で一致）、`range_reverse_each_more.rb` に追記、
+  `spinel_bug_array_reverse_each_shrink.rb`（Spinel は縮めた配列の範囲の外を読む。T10）

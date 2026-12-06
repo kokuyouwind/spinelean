@@ -9,8 +9,8 @@
 | [trust-boundary/lemmas.md](trust-boundary/lemmas.md) | 段階ごとの補題と、Ruby ファイルごとの仕様定理（`Specs/`）の一覧 |
 | [trust-boundary/statement-history.md](trust-boundary/statement-history.md) | 段階ごとに意味論の定義を広げた際、凍結した主張と既存補題の文面がどう変わったか（あるいは変えていないか）の記録 |
 | [trust-boundary/semantics.md](trust-boundary/semantics.md) | 段階ごとの意味論の範囲・意味論の対象外・テストプログラム |
-| [trust-boundary/ast-history.md](trust-boundary/ast-history.md) | `harness/ast.rb` の段階ごとの読み替えと判定（段階114まで） |
-| [trust-boundary/changes/](trust-boundary/changes/) | 段階115からの変更ごとの記録（補題と定理・主張の変更・意味論の範囲・信頼する基盤）。上の4つは段階114で閉じた |
+| [trust-boundary/ast-history.md](trust-boundary/ast-history.md) | `harness/ast.rb` の段階ごとの読み替えと判定（段階115まで） |
+| [trust-boundary/changes/](trust-boundary/changes/) | 段階116からの変更ごとの記録（補題と定理・主張の変更・意味論の範囲・信頼する基盤）。上の4つは段階115で閉じた |
 
 ## 証明済み
 
@@ -140,7 +140,7 @@
 
 - Lean 4.36.0 のカーネルと標準ライブラリ（`lean/lean-toolchain` で固定）。段階6から、コアの IEEE 754 論理モデル `Float.Model`（`Init/Data/Float/Model`）も意味論の定義に組み込んでいる。`Float.Model` が IEEE 754 の round-to-nearest-even を正しく定義していることは Lean 側でも未証明であり、CRuby / Spinel との差分テスト（`float-check`）で確かめている
 - CRuby 4.0.4 / Spinel 2026.10.25（2814693f6）を差分テストの基準としている。意味論の正しさの根拠はこの2つとの一致にある
-- Ruby ソース → 意味論の AST の変換（2026-11-30 から本命定理の信頼する基盤。`docs/decisions/2026-11-30-ruby-lift.md`）: Prism 1.8.1（CRuby 4.0.4 同梱）、`harness/ast.rb`（Prism → JSON。段階ごとに足した読み替えと、CRuby と食い違うのを避けるために読まない判定を含む）、`SpinelRun.decodeProgram`（JSON → AST）。`harness/ast.rb` の読み替えと判定の段階ごとの記録は、段階114までが [trust-boundary/ast-history.md](trust-boundary/ast-history.md)、以後が [trust-boundary/changes/](trust-boundary/changes/) の「信頼する基盤」の節。
+- Ruby ソース → 意味論の AST の変換（2026-11-30 から本命定理の信頼する基盤。`docs/decisions/2026-11-30-ruby-lift.md`）: Prism 1.8.1（CRuby 4.0.4 同梱）、`harness/ast.rb`（Prism → JSON。段階ごとに足した読み替えと、CRuby と食い違うのを避けるために読まない判定を含む）、`SpinelRun.decodeProgram`（JSON → AST）。`harness/ast.rb` の読み替えと判定の段階ごとの記録は、段階115までが [trust-boundary/ast-history.md](trust-boundary/ast-history.md)、以後が [trust-boundary/changes/](trust-boundary/changes/) の「信頼する基盤」の節。
   `spinel-sem lean-src`（AST → `lean/SpinelSem/FromRuby/*.lean` のソース）。
   `fib_rb_*` / `gcd_rb_*` / `Spinelean.*_rb` の定理は「生成した Lean の AST」に対する定理なので、ここが誤ると別のプログラムについて証明していることになる。
   サブセット外の構文は `Unsupported` にするが、変換そのものの正しさは差分テスト（同じ JSON 読み込みを通した AST を CRuby / Spinel と突き合わせる）でしか確かめていない。生成物が現在の Ruby ファイルと一致することは `make check`（`ruby-lean`）が毎回確かめる

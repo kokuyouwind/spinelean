@@ -81,7 +81,7 @@ CRuby・Spinel・意味論の差分テストで支えます。
 ├── docs/coverage/           # harness/coverage.rb --update の生成物（拾えるプログラムの数と、拾えない理由の多い順）
 ├── docs/decisions/          # 設計判断の記録（1判断1ファイル、日付入り）
 ├── docs/trust-boundary.md   # 何が「証明済み / テスト済み / 信頼する基盤」かの一覧（主要定理・テストの方法・信頼する基盤）
-├── docs/trust-boundary/     # 上の長い一覧: changes/（段階115からの変更ごとの記録。1変更1ファイル）と、段階114で閉じた lemmas.md・statement-history.md・semantics.md・ast-history.md
+├── docs/trust-boundary/     # 上の長い一覧: changes/（段階116からの変更ごとの記録。1変更1ファイル）と、段階115で閉じた lemmas.md・statement-history.md・semantics.md・ast-history.md
 ├── docs/spinelean-getting-started.md # はじめての spinelean の Ruby（ふつうの Ruby からの書き換え・まだ書けないもの。段階33）
 ├── docs/spinelean-spec-guide.md # メソッドの仕様の書き方（bin/spinelean add --by-spec が作るひな形の埋め方。段階27）
 ├── scripts/check-proofs.sh  # sorry・axiom などの検査
