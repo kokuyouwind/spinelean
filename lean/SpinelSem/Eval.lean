@@ -1581,8 +1581,10 @@ def evalSendMore (mode : IntMode) : Value → String → List Value → Except E
   -- `"iteration reached an end".%stop_iteration(r)` は、`result` が r の StopIteration を起こす（Enumerator#next の内部）
   | .str m, "%stop_iteration", [r] => .error (.exc "StopIteration" m r)
   -- 段階81（docs/decisions/2026-12-04-arith-seq.md）: Range の端と、端を含まないか
+  -- 段階125（docs/decisions/2026-12-07-int-range-size.md）: Integer の Range の `size`（`range_size` は `count` と同じ数）
   | .range a b x, f, [] =>
     if f = "begin" then .ok (.int a) else if f = "end" then .ok (.int b) else if f = "exclude_end?" then .ok (.bool x)
+    else if f = "size" then rangeCountE mode a b x
     else .error (.outOfModel s!"Range#{f} with 0 argument(s) is not in the semantics")
   -- 段階97: Float の Range
   | .frange lo hi x, f, vs => frangeSend mode lo hi x f vs
@@ -4148,18 +4150,12 @@ CRuby の `Enumerator#size`（`enumerator_size`）は、Enumerator を作った�
 /-- 正の無限大（`Float::INFINITY`）の式。 -/
 def floatInfE : Expr := .binop .div (.float 1 0) (.int 0)
 
-/-- Range の受け手の `range_size`。端がどちらも Integer なら `count`（同じ数。意味論の Integer の Range の `size` は対象外のまま。
-`evalSend` に枝を足すと `BuiltinLemmas` の `simp [evalSend]` が whnf の上限に当たる）、ほかは Float・nil・String の端の Range の `size`。 -/
-def enumrRangeSizeE : Expr :=
-  .ite (.andOp (.isA (.send (.ivar enumrRecv) "begin" []) "Integer") (.isA (.send (.ivar enumrRecv) "end" []) "Integer"))
-    (.send (.ivar enumrRecv) "count" []) (.send (.ivar enumrRecv) "size" [])
-
 /-- `enum_size`: 受け手の `size`。Enumerator の受け手は Array・Range・Hash・Enumerator だけ（ファイルで定義したクラスの
 Enumerable の本体はブロックなしで Enumerator を作らない）。Array・Hash は要素の数、Range は `range_size`、Enumerator は自分の `size`。 -/
 def enumrRecvSizeE : Expr :=
   .ite (.orOp (.isA (.ivar enumrRecv) "Array") (.orOp (.isA (.ivar enumrRecv) "Hash")
       (.orOp (.isA (.ivar enumrRecv) "Range") (.isA (.ivar enumrRecv) "Enumerator"))))
-    (.ite (.isA (.ivar enumrRecv) "Range") enumrRangeSizeE (.send (.ivar enumrRecv) "size" []))
+    (.send (.ivar enumrRecv) "size" [])
     (outOfModelE "Enumerator#size of an Enumerator of this receiver")
 
 /-- `range_reverse_size`（Range の `reverse_each` の Enumerator）。終わりが nil なら TypeError、始まりが Integer で終わりが数なら
@@ -4172,7 +4168,7 @@ def rangeRevSizeE : Expr :=
   .seq (.assign enumS (.send (.ivar enumrRecv) "begin" []))
     (.seq (.assign enumL (.send (.ivar enumrRecv) "end" []))
       (.ite (.isA (.var enumL) "NilClass") (cant (.var enumL))
-        (.ite (.isA (.var enumS) "Integer") enumrRangeSizeE
+        (.ite (.isA (.var enumS) "Integer") (.send (.ivar enumrRecv) "size" [])
           (.ite (.isA (.var enumS) "NilClass")
             (.ite (.isA (.var enumL) "Integer") floatInfE (cant (.var enumL)))
             (.ite (.isA (.var enumS) "Float") (cant (.var enumL)) .nil)))))

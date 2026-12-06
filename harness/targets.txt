@@ -84,6 +84,7 @@ tests/programs/insertion_sort.rb InsertionSort
 tests/programs/int_base.rb IntBase
 tests/programs/int_gcd.rb IntGcd
 tests/programs/int_gcd_open.rb IntGcdOpen
+tests/programs/int_range_size_spec.rb IntRangeSizeSpec
 tests/programs/int_times.rb IntTimes
 tests/programs/light_fib.rb LightFib
 tests/programs/linked_list.rb LinkedList
