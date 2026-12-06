@@ -3943,13 +3943,18 @@ def enumrRevSyncE : Expr :=
           (.ivarSet enumrPos (.binop .sub (.binop .sub (.var enumL) (.int 1)) (.var enumQ)))))
       (.bool true)))))
 
-/-- `next`・`peek` を意味論で扱えるか（扱えなければ意味論の対象外）。レシーバが Enumerator（`with_index` など）ならその Enumerator に聞く。
+/-- `next`・`peek` を意味論で扱えるか（扱えなければ意味論の対象外）。レシーバが Enumerator（`with_index` など）ならその Enumerator に聞く
+（段階124: 自分が `each_slice`・`each_cons`・`reverse_each` なら意味論の対象外）。
 段階117: 配列の `reverse_each` の Enumerator は、扱えるときに Fiber の添字を進めて true を返す（`enumrRevSyncE`）。ほかは nil を返す。
 レシーバの Enumerator が true を返したら（配列の `reverse_each` を外側から回す形）、意味論の対象外。 -/
 def enumrNextOkE : Expr :=
   .ite (.isA (.ivar enumrRecv) "Enumerator")
     (.ite (.send (.ivar enumrRecv) "%next_ok" [])
-      (outOfModelE "Enumerator#next on an Enumerator over reverse_each of an Array (the outer Fiber restarts the inner one)") .nil)
+      (outOfModelE "Enumerator#next on an Enumerator over reverse_each of an Array (the outer Fiber restarts the inner one)")
+      -- 段階124: Enumerator を受け手にした `each_slice`・`each_cons`・`reverse_each` は、配列の `each_slice` などと同じく Fiber の中に
+      -- 組み立てかけの塊（`reverse_each` は `to_a` した配列）を持つので、回し直すとそのときの配列と食い違いうる
+      (.caseWhen (.ivar enumrMeth) [[CasePat.sym "each_slice", CasePat.sym "each_cons", CasePat.sym "reverse_each"]]
+        [outOfModelE "Enumerator#next on each_slice/each_cons/reverse_each of an Enumerator", .nil]))
     (.ite (.isA (.ivar enumrRecv) "Hash") (outOfModelE "Enumerator#next on a Hash (adding a key while a Fiber iterates it)")
       (.ite (.isA (.ivar enumrRecv) "Array")
         (.caseWhen (.ivar enumrMeth) [[CasePat.sym "each_slice", CasePat.sym "each_cons", CasePat.sym "%chunk_y",
@@ -4252,12 +4257,6 @@ def enumrOwnMethods : Methods :=
   -- 段階81
   enumrAseqMethods
 
-/-- Enumerator のメソッドの表: 自分のメソッドと、`each` を `%each_pack` にした Enumerable の本体。 -/
-def enumrMethods : Methods :=
-  enumrOwnMethods ++
-    (enumerableMethods "Enumerator" ++ enumMoreMethods "Enumerator" false ++ enumZipMinmaxMethods "Enumerator" ++
-      enumSliceWhenMethods "Enumerator").map (fun m => { m with body := m.body.eachTo "%each_pack" })
-
 /-- ブロックの要る本体の、ブロックがないときの枝を `mk`（Enumerator を作る式）にする。`enumNeedBlockE` の形と、
 その前に `enumSizeArgE` の引数の検査がある形（`each_slice`・`each_cons`）をたどる。 -/
 def Expr.withEnumr1 : Expr → Expr → Expr
@@ -4281,6 +4280,13 @@ def enumrWrapM (c : String) (m : MethodDef) : MethodDef :=
   match enumrWrapNames.find? (fun f => methodKey c f == m.name) with
   | some f => { m with body := m.body.withEnumr (enumrNewE f (if m.params.length ≥ 2 then .var cmpA else .nil)) }
   | none => m
+
+/-- Enumerator のメソッドの表: 自分のメソッドと、`each` を `%each_pack` にした Enumerable の本体。段階124: 組み込みのクラスと同じく、
+ブロックの要る本体（`enumrWrapNames`）はブロックなしなら Enumerator を返す（`3.times.each_slice(2)`・`xs.each.map` など）。 -/
+def enumrMethods : Methods :=
+  enumrOwnMethods ++
+    (enumerableMethods "Enumerator" ++ enumMoreMethods "Enumerator" false ++ enumZipMinmaxMethods "Enumerator" ++
+      enumSliceWhenMethods "Enumerator").map (fun m => enumrWrapM "Enumerator" { m with body := m.body.eachTo "%each_pack" })
 
 /-- 組み込みのクラス `c` で、Enumerable の本体にない（自分で定義する）メソッドの、ブロックなしの呼び出しが作る Enumerator。
 名前と覚えるメソッドの名前、引数を1つとるか。 -/

@@ -46,7 +46,7 @@ theorem enumr_select_stopsE {ms : Methods} {k a n : Nat} {f : String} {c : Ctx} 
   rw [table_succ]
   simp [invokeO, h1, h2, h3, hpc, htgt]
   simp only [invokeBuiltinO, invokeBlockO, enumMethod]
-  simp [enumrSelBody, enumNeedBlockE, denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, arrLit, allocO, enumPushE,
+  simp [enumrSelBody, enumrNewE, denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, arrLit, allocO, enumPushE,
     Methods.find?, Expr.hasProcRet, Expr.hasProcRetList, withHomeO,
     selfVal, evalSelf, liftE, denoteArgs_nil, Env.set, Env.lookup, catchRetO, enumR, outOfModelE, bindO]
   subst hst
@@ -185,7 +185,7 @@ theorem enumr_reject_stopsE {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} {R
   simp only [blockName] at h1 h2 h3 ⊢
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_enumrReject]
   simp only [invokeBuiltinO, invokeBlockO, enumMethod]
-  simp [enumrRejBody, enumNeedBlockE, denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, arrLit, allocO, enumPushE,
+  simp [enumrRejBody, enumrNewE, denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, arrLit, allocO, enumPushE,
     Methods.find?, Expr.hasProcRet, Expr.hasProcRetList, withHomeO,
     selfVal, evalSelf, liftE, denoteArgs_nil, Env.set, Env.lookup, catchRetO, enumR, outOfModelE, bindO]
   subst hst
@@ -323,7 +323,7 @@ theorem enumr_filter_map_stopsE {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap
   simp only [blockName] at h1 h2 h3 ⊢
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_enumrFilterMap]
   simp only [invokeBuiltinO, invokeBlockO, enumMethod]
-  simp [enumrFilterMapBody, enumNeedBlockE, denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, arrLit, allocO, enumPushE,
+  simp [enumrFilterMapBody, enumrNewE, denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, arrLit, allocO, enumPushE,
     Methods.find?, Expr.hasProcRet, Expr.hasProcRetList, withHomeO,
     selfVal, evalSelf, liftE, denoteArgs_nil, Env.set, Env.lookup, catchRetO, enumR, outOfModelE, bindO]
   subst hst

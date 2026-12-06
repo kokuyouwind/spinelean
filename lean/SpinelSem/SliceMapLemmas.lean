@@ -320,9 +320,10 @@ theorem enumr_slice_reject (inv : Bool) {ms : Methods} {k a w b p : Nat} {fs : L
 
 /-- Enumerator の `filter_map` の本体（Enumerable の `filter_map` の `each` を `%each_pack` にしたもの）。 -/
 def enumrFilterMapBody : Expr :=
-  enumNeedBlockE "filter_map" (.seq (.assign enumR (.arr []))
+  .ite .blockGiven (.seq (.assign enumR (.arr []))
     (.seq (.sendBlock .self "%each_pack" [] [enumX] [enumX, enumY, cmpVar]
       (.seq (.assign enumY (.yield [.var enumX])) (.ite (.var enumY) (enumPushE enumR (.var enumY)) .nil))) (.var enumR)))
+    (enumrNewE "filter_map" .nil)
 
 theorem builtinEnumTarget_enumrFilterMap :
     builtinEnumTarget? "Enumerator#filter_map&" =
@@ -364,7 +365,7 @@ theorem enumr_filter_map_endWM {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap}
   simp only [blockName] at h1 h2 h3 ⊢
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_enumrFilterMap]
   simp only [invokeBuiltinO, invokeBlockO, enumMethod]
-  simp [enumrFilterMapBody, enumNeedBlockE, denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, arrLit, allocO,
+  simp [enumrFilterMapBody, enumrNewE, denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, arrLit, allocO,
     enumPushE, Methods.find?, Expr.hasProcRet, Expr.hasProcRetList,
     withHomeO, selfVal, evalSelf, liftE, denoteArgs_nil, Env.set, Env.lookup, catchRetO, enumR, outOfModelE, bindO]
   subst hst
