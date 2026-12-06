@@ -104,6 +104,7 @@ import SpinelSem.StringPlusEndlessLemmas
 import SpinelSem.StringPlusStepLemmas
 import SpinelSem.StringRangeLemmas
 import SpinelSem.StringRangeStepLemmas
+import SpinelSem.StringStepEndlessLemmas
 import SpinelSem.StructLemmas
 import SpinelSem.SymConstLemmas
 import SpinelSem.Syntax
