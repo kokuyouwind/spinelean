@@ -42,22 +42,22 @@ theorem pickEvery_length_le (k : Nat) : ∀ (ss : List String) (d : Nat), (pickE
   | s :: ss, 0 => by simpa [pickEvery] using pickEvery_length_le k ss (k - 1)
   | s :: ss, d + 1 => by simpa [pickEvery] using Nat.le_succ_of_le (pickEvery_length_le k ss d)
 
-/-- **`j` 番目に取る要素**: `d < k` なら `ss[d + j * k]`。 -/
-theorem getElem_pickEvery (k : Nat) (hk : 1 ≤ k) : ∀ (ss : List String) (d : Nat) (j : Nat) (hd : d < k)
+/-- **`j` 番目に取る要素**: `ss[d + j * k]`。 -/
+theorem getElem_pickEvery (k : Nat) (hk : 1 ≤ k) : ∀ (ss : List String) (d : Nat) (j : Nat)
     (hj : j < (pickEvery k d ss).length),
     ∃ h : d + j * k < ss.length, (pickEvery k d ss)[j] = ss[d + j * k]
-  | [], d, j, _, hj => by simp at hj
-  | s :: ss, 0, 0, _, _ => ⟨by simp, by simp [pickEvery]⟩
-  | s :: ss, 0, j + 1, _, hj => by
+  | [], d, j, hj => by simp at hj
+  | s :: ss, 0, 0, _ => ⟨by simp, by simp [pickEvery]⟩
+  | s :: ss, 0, j + 1, hj => by
     simp only [pickEvery, List.length_cons] at hj
-    obtain ⟨h, he⟩ := getElem_pickEvery k hk ss (k - 1) j (by omega) (by omega)
+    obtain ⟨h, he⟩ := getElem_pickEvery k hk ss (k - 1) j (by omega)
     have hm : (j + 1) * k = j * k + k := Nat.succ_mul j k
     refine ⟨by simp; omega, ?_⟩
     simp only [pickEvery, List.getElem_cons_succ, he]
     simp [show 0 + (j + 1) * k = (k - 1 + j * k) + 1 by omega]
-  | s :: ss, d + 1, j, hd, hj => by
+  | s :: ss, d + 1, j, hj => by
     simp only [pickEvery] at hj
-    obtain ⟨h, he⟩ := getElem_pickEvery k hk ss d j (by omega) hj
+    obtain ⟨h, he⟩ := getElem_pickEvery k hk ss d j hj
     refine ⟨by simp; omega, ?_⟩
     simp only [pickEvery, he]
     simp [show d + 1 + j * k = (d + j * k) + 1 by omega]

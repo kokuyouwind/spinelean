@@ -118,7 +118,7 @@ theorem from_call (ms : Methods) (hf : ms.find? "from" = some EndlessRangeSpec.Â
       have hln : Env.lookup [("a", Value.int a), ("n", Value.int n)] "n" = .int n := by simp [Env.lookup_cons]
       rw [hla, rangeM_endless, bindO_ok, hln]
       have hfb : frangeFallback .nil "first" = true := by decide
-      simp only [dispatch, dispatchO, hfb, ite_true]
+      simp only [dispatch, dispatchO, hfb]
       exact endless_first_call hms hn hfuel)
   rw [h]
 

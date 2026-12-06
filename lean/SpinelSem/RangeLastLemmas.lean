@@ -228,7 +228,7 @@ theorem rangeIntLast_run {D : Callee} {c : Ctx} {st : St} {e a : Int} {n : Nat} 
       exact ⟨_, _, ⟨rfl, rfl⟩, by simp [List.lookup], by simp [List.lookup], by simp [List.lookup]⟩
     · simp at he'; subst he'
       simp [rubym, denote, selfVal, evalSelf, liftE, Env.lookup, List.lookup, selfKey, hex, enumL, var, binop, binopO,
-        evalBinOp_sub hfe, Env.set, denoteArgs_nil, lookup_filter_ite]
+        evalBinOp_sub hfe, Env.set, denoteArgs_nil]
       exact ⟨_, _, ⟨rfl, rfl⟩, by simp [List.lookup], by simp [List.lookup], by simp [List.lookup]⟩
   obtain ⟨v0, E, hadj, hs, hl, ha⟩ := hadj
   rw [rangeIntLastE, denote_seq, hadj, bindO_ok]
@@ -239,7 +239,7 @@ theorem rangeIntLast_run {D : Callee} {c : Ctx} {st : St} {e a : Int} {n : Nat} 
   by_cases hemp : a > e'
   · simp [rubym, denote, liftE, Env.lookup, var, hs, hl, binop, binopO, hemp, arrLit, allocO, hnA, enumS, enumL, denoteArgs_nil]
     have : (e' - a + 1).toNat = 0 := by omega
-    simp [this, intsFrom]
+    simp [this]
     omega
   · have h1 : ¬ (n : Int) < -9223372036854775808 := by omega
     have h2 : ¬ (n : Int) < 0 := by omega
@@ -266,7 +266,7 @@ theorem rangeIntLast_run {D : Callee} {c : Ctx} {st : St} {e a : Int} {n : Nat} 
         simp [h0, hL]
         congr 1; omega
     · have hge : ¬ (16777216 : Int) ≤ n := by omega
-      simp [hcl, lookup_set_ite, hge, evalBinOp_ge]
+      simp [hcl, hge]
       refine (rangeLastCollect_run (D := D) (c := c) (e := e') (cnt := n)
         (s := { env := E.set "%n" (.int n), out := st.out, heap := st.heap, frames := st.frames }) ?_ ?_ hfs hfe hfn ?_).imp ?_
       · simp [lookup_set_ite, hl]
@@ -309,7 +309,7 @@ theorem rangeIntLast_nil_run {D : Callee} {c : Ctx} {st : St} {e : Int} {n : Nat
   have h2 : ¬ (n : Int) < 0 := by omega
   have h3 : ¬ (9223372036854775807 : Int) < n := by omega
   have hge : ¬ (16777216 : Int) ≤ n := by omega
-  simp [rubym, denote, liftE, Env.lookup, var, hs, hl, ha, binop, binopO, hnN, hiI, enumS, enumL, cmpA, enumN,
+  simp [rubym, denote, liftE, Env.lookup, var, hs, ha, binop, binopO, hnN, hiI, enumS, enumL, cmpA, enumN,
     lit_run hf0, lookup_set_ite, h1, h2, h3, hge, evalBinOp_ge]
   refine (rangeLastCollect_run (D := D) (c := c) (e := e') (cnt := n)
     (s := { env := E.set "%n" (.int n), out := st.out, heap := st.heap, frames := st.frames }) ?_ ?_ hfs hfe hfn hfuel).imp ?_
@@ -337,7 +337,7 @@ theorem range_last_call {ms : Methods} {k : Nat} {a b : Int} {x : Bool} {n : Nat
   simp only [methodKey, Methods.find?] at h1 h2 h3 ⊢
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_rangeLast, invokeBuiltinO, invokeDefO, Methods.find?]
   have hpr : rangeIntLastE.hasProcRet = false := by decide
-  simp [rangeLastM, enumMethod, withHomeO, catchRetO, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, hpr]
+  simp [rangeLastM, enumMethod, withHomeO, catchRetO, Expr.hasProcRet, Expr.hasProcRetList, hpr]
   have hend : ∀ s, dispatch (table ms k) (.range a b x) "end" [] c s = (.ok (.int b), s) :=
     fun s => by rw [dispatch_range (f := "end")]; rfl
   have hbeg : ∀ s, dispatch (table ms k) (.range a b x) "begin" [] c s = (.ok (.int a), s) :=
@@ -346,7 +346,7 @@ theorem range_last_call {ms : Methods} {k : Nat} {a b : Int} {x : Bool} {n : Nat
     fun s => by rw [dispatch_range (f := "exclude_end?")]; rfl
   rw [hL] at hcnt hfuel
   obtain ⟨S, hS, hSh, hSo, hSf⟩ := rangeIntLast_run (D := table ms k) (st := st) (sv := .range a b x) (n := n) hex hn hfe hfs hcnt hfuel
-  simp [rubym, denote, selfVal, evalSelf, liftE, Env.set, List.lookup, Env.lookup, selfKey, enumR, enumU, cmpA, enumL, enumS,
+  simp [rubym, denote, selfVal, evalSelf, liftE, Env.set, List.lookup, Env.lookup, selfKey, enumU, cmpA, enumL, enumS,
     denoteArgs_nil, hbeg, hend, var]
   have hnb : isAVH st.heap (Value.int b) "NilClass" = false := rfl
   have hna : isAVH st.heap (Value.int a) "NilClass" = false := rfl
@@ -376,7 +376,7 @@ theorem beginless_last_call {ms : Methods} {k : Nat} {b : Int} {x : Bool} {n : N
     fun s => by rw [dispatch_frange (f := "exclude_end?")]; rfl
   obtain ⟨S, hS, hSh, hSo, hSf⟩ := rangeIntLast_nil_run (D := table ms k) (st := st) (sv := .frange .nil (.int b) x) (n := n)
     hex hfe hfs hcnt hfuel
-  simp [rubym, denote, selfVal, evalSelf, liftE, Env.set, List.lookup, Env.lookup, selfKey, enumR, enumU, cmpA, enumL, enumS,
+  simp [rubym, denote, selfVal, evalSelf, liftE, Env.set, List.lookup, Env.lookup, selfKey, enumU, cmpA, enumL, enumS,
     denoteArgs_nil, hbeg, hend, var]
   have hnb : isAVH st.heap (Value.int b) "NilClass" = false := rfl
   have hnn : isAVH st.heap Value.nil "NilClass" = true := rfl

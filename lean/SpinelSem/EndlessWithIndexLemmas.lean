@@ -104,12 +104,12 @@ theorem fwdBlk2_brk {call : Callee} {c0 : Ctx} {Y : Blk} {E0 : Env} {F : List En
 Enumerator の `with_index(o)` を覚えていて、（段階105 から、`b` が覚えたメソッドは何でもよい）`each { |v, i| ... }` は `b` の
 `with_index(o) { |v, i| ... }` と同じく、`b` の `%each_pack` の `i` 番目の値と添字 `o + i` をブロックに渡し、ブロックが `break` で
 抜けたところで止まる。 -/
-theorem enumr_wi_each_untilW {ms : Methods} {k a b N : Nat} {fs fsb : List (String × Value)} {sm : String} {c : Ctx}
+theorem enumr_wi_each_untilW {ms : Methods} {k a b N : Nat} {fs fsb : List (String × Value)} {c : Ctx}
     {h : Heap} {R : Nat → Heap → Value → Prop} {o : Int}
     (hms0 : NoDef ms "Enumerator#each&") (hms1 : NoDef ms "Enumerator#%with_index_each&")
     (hf : fieldsGet h a = some fs) (hrecv : Env.lookup fs enumrRecv = .ref "Enumerator" b)
     (hmeth : Env.lookup fs enumrMeth = .sym "with_index") (harg : Env.lookup fs enumrArg = .int o)
-    (hfb : fieldsGet h b = some fsb) (hmb : Env.lookup fsb enumrMeth = .sym sm)
+    (hfb : fieldsGet h b = some fsb)
     (hfit : ∀ j : Nat, j ≤ N → Fits c.mode (o + j))
     (hpack : PackUntilW (fun _ => False) (fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack")
       [.ref "Enumerator" b] { c with blk := some y } s) h N R)
@@ -160,8 +160,8 @@ theorem enumr_wi_each_untilW {ms : Methods} {k a b N : Nat} {fs fsb : List (Stri
   have hpr2 : (enumrWithIndexE (.var cmpA)).hasProcRet = false := by
     decide
   simp only [hpr2, withHomeO_false]
-  simp [denote, selfKey, blockMarker, List.lookup, rubym, ivar, ivarO, curRef, ctorKey, cmpA, hfb', hmb]
-  simp [pickM, denoteList, enumrWithIndexE, denote, rubym, liftE, Env.set, enumI, blockGivenM, blockMarker, List.lookup,
+  simp [selfKey, blockMarker, rubym, cmpA]
+  simp [enumrWithIndexE, denote, rubym, liftE, Env.set, enumI, blockGivenM, blockMarker, List.lookup,
     selfVal, evalSelf, denoteArgs_nil, bindO, catchRetO, selfKey, isAM]
   rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
   simp only [blockM, methodKey]
@@ -262,7 +262,7 @@ theorem enumr_aseq_inf_wi_each {ms : Methods} {k a b w N : Nat} {fs fsb : List (
         (∃ t, x'.heap = x.heap ++ t) ∧ Q d v x')) :
     ∃ d v x', table ms (k + 6) (blockName "Enumerator#each") [.ref "Enumerator" a] { c with blk := some Y } st =
         (.error (.brkOut d v), x') ∧ d < st.frames.length ∧ (∃ t, x'.heap = st.heap ++ t) ∧ Q d v x' :=
-  enumr_wi_each_untilW hms2 hms3 hf hrecv hmeth harg hfb hmethb hfit
+  enumr_wi_each_untilW hms2 hms3 hf hrecv hmeth harg hfb hfit
     (enumr_aseq_inf_untilW (k := k) (hms "Enumerator#%each_pack&" (by decide)) hms1 (fun h => h) (fun h => h) hfb hrecvb
       hmethb hw hs hfa hfs hfix hfuel)
     Y st J Q ⟨[], by simp⟩ hJe hJh hJ0
@@ -278,10 +278,8 @@ theorem builtinEnumTarget_enumrEachWithIndexNB :
 /-- **`e.each_with_index`（ブロックなし。`e` は番地 `b` の Enumerator で、覚えたメソッドは `sm`）は、
 ヒープの末尾に、`e` の `with_index` を添字 0 で覚えた Enumerator を作る**（`enumerator_with_index` の `RETURN_SIZED_ENUMERATOR`。
 `with_index_enumr` の `with_index(0)` と同じ形）。 -/
-theorem each_with_index_enumr {ms : Methods} {k b : Nat} {fs : List (String × Value)} {sm : String} {c : Ctx} {st : St}
-    (hms : EnumrFree ms) (hr : NoDef ms "Enumerator#each_with_index")
-    (hf : fieldsGet st.heap b = some fs) (hmeth : Env.lookup fs enumrMeth = .sym sm)
-    :
+theorem each_with_index_enumr {ms : Methods} {k b : Nat} {c : Ctx} {st : St}
+    (hms : EnumrFree ms) (hr : NoDef ms "Enumerator#each_with_index") :
     ∃ fs', dispatch (table ms (k + 2)) (.ref "Enumerator" b) "each_with_index" [] c st =
       (.ok (.ref "Enumerator" st.heap.length), { st with heap := st.heap ++ [.fields fs'] }) ∧
       EnumSt (st.heap ++ [.fields fs']) st.heap.length (.ref "Enumerator" b) (.sym "with_index") (.int 0) 0 none := by
@@ -294,8 +292,8 @@ theorem each_with_index_enumr {ms : Methods} {k b : Nat} {fs : List (String × V
   have hpr : (enumrWithIndexE (.int 0)).hasProcRet = false := by
     decide
   simp only [hpr, withHomeO_false]
-  simp [denote, selfKey, List.lookup, rubym, ivar, ivarO, curRef, ctorKey, hf, hmeth]
-  simp [pickM, denoteList, enumrWithIndexE, denote, rubym, blockGivenM, blockMarker, isAM]
+  simp [selfKey, rubym]
+  simp [enumrWithIndexE, denote, rubym, blockGivenM, blockMarker, isAM]
   simp [enumI, Env.set, List.lookup, List.filter, denoteArgs_nil, denoteArgs_cons, newObj, ctorName, methodKey]
   simp [denote, rubym, selfVal, evalSelf, liftE, List.lookup, selfKey, var, Env.lookup, symLit]
   simp only [table_succ]

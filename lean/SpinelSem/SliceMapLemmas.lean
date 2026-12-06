@@ -367,7 +367,7 @@ theorem enumr_filter_map_endWM {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap}
   simp only [invokeBuiltinO, invokeBlockO, enumMethod]
   simp [enumrFilterMapBody, enumrNewE, denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, arrLit, allocO,
     enumPushE, Methods.find?, Expr.hasProcRet, Expr.hasProcRetList,
-    withHomeO, selfVal, evalSelf, liftE, denoteArgs_nil, Env.set, Env.lookup, catchRetO, enumR, outOfModelE, bindO]
+    withHomeO, selfVal, evalSelf, liftE, denoteArgs_nil, Env.set, Env.lookup, catchRetO, enumR, bindO]
   subst hst
   rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
   simp only [blockM, methodKey]

@@ -444,7 +444,7 @@ theorem diffs_call (k pa : Nat) (xs : List Int) (c : Ctx) (st : St) (ha : arrGet
     have hJ0 : J 0 { env := Ei 0, out := st.out, heap := H1', frames := Ei 0 :: st.frames } :=
       ⟨rfl, rfl, hE1, by simpa [diffsL] using hr1⟩
     obtain ⟨r, s', hrun, hcase⟩ := arr_enum_chunkStopsW (g := "Enumerator#each") (W := W) (k := k + 3) (a := n0) (.inr rfl)
-      EnumSelfNext.esnMs_free (EnumSelfNext.esnMs_nodef _ (by simp [blockName])) (by simp [W]; omega) hA1
+      (EnumSelfNext.esnMs_nodef _ (by simp [blockName])) (by simp [W]; omega) hA1
       (by simpa [hyl] using hfuel)
       Y { env := Ei 0, out := st.out, heap := H1', frames := Ei 0 :: st.frames } J (fun _ _ => False) hR1 (HeapUpd.refl _ _)
       (fun i s e h => h)

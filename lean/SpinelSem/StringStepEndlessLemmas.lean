@@ -119,7 +119,7 @@ theorem pickEvery_range (f : Nat → String) (k N : Nat) (hk : 1 ≤ k) :
     simp only [List.length_map, List.length_range]
     rw [show N * k + 1 + k - 1 - 0 = (N + 1) * k by rw [Nat.succ_mul]; omega, Nat.mul_div_cancel _ (by omega)]
   refine ⟨hlen, fun j hj => ?_⟩
-  obtain ⟨h, he⟩ := getElem_pickEvery k hk _ 0 j (by omega) hj
+  obtain ⟨h, he⟩ := getElem_pickEvery k hk _ 0 j hj
   simp [he]
 
 /-- **String の Range の整数の幅 `k` の `step` を `break` で抜ける形（値の関数で）**: 最初の状態 `w` の先頭の `N * k + 1` 個が

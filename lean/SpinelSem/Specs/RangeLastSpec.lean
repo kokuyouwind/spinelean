@@ -102,7 +102,7 @@ theorem upto_last_call (ms : Methods) (hf : ms.find? "upto_last" = some RangeLas
       have hlk : Env.lookup [("b", Value.int b), ("k", Value.int kk)] "k" = .int kk := by simp [Env.lookup_cons]
       rw [hlb, rangeM_beginless, bindO_ok, hlk]
       have hfb' : frangeFallback (.int b) "last" = true := rfl
-      simp only [dispatch, dispatchO, hfb', ite_true]
+      simp only [dispatch, dispatchO, hfb']
       have h := beginless_last_call (ms := ms) (k := k) (b := b) (x := false) (n := kk) (c := c)
         (st := { st with env := [("b", .int b), ("k", .int kk)] }) hms
         (by simpa using hfb) (by simpa using hfs) hk hfuel
