@@ -11,6 +11,8 @@
 # 2. lean/SpinelSem/*.lean のそれぞれが、先頭の `/-!` に `# 見出し` を持つ
 # 3. 閉じた記録（scripts/frozen-docs.sha256 に並べたもの）が変わっていない
 # 4. Makefile の `.PHONY` が1行に1つ
+# 5. リポジトリのファイルが、外から開けないページ（claude.ai の Artifact やセッション）へのリンクを持たない。
+#    公開する文書から読めない参照を残さないため
 
 require "digest"
 
@@ -65,6 +67,20 @@ end
 
 rd("Makefile").scan(/^\.PHONY:(.*)$/).flatten.each do |names|
   errors << "Makefile の .PHONY は1行に1つ（規則の直前に置く）: #{names.strip}" if names.split.size != 1
+end
+
+PRIVATE_LINK = %r{claude\.ai/(?:artifact|code|chat|project)}
+tracked = IO.popen(["git", "-C", ROOT, "ls-files", "-z"], &:read).split("\0")
+tracked.each do |rel|
+  path = File.join(ROOT, rel)
+  next unless File.file?(path)
+
+  src = File.binread(path)
+  next if src.include?("\0")
+
+  src.each_line.with_index(1) do |line, no|
+    errors << "#{rel}:#{no} に外から開けないリンク（claude.ai）がある。内容を本文に書くか、リンクを消す" if line.match?(PRIVATE_LINK)
+  end
 end
 
 if errors.empty?

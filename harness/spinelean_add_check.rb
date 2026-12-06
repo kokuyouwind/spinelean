@@ -32,7 +32,7 @@ require "fileutils"
 
 ROOT = File.expand_path("..", __dir__)
 CRUBY = ENV.fetch("CRUBY")
-BALAS = File.join(ROOT, "bin", "spinelean")
+SPINELEAN = File.join(ROOT, "bin", "spinelean")
 TARGETS = File.join(ROOT, "harness", "targets.txt")
 MODS = %w[HeavyFib Overflow SpineleanCalls SpineleanSteps SpineleanObjects SpineleanNested SpineleanBlocks].freeze
 MARK = "/-! ## メソッドの仕様（ここから下は手で書き足す） -/\n"
@@ -40,7 +40,7 @@ MARK = "/-! ## メソッドの仕様（ここから下は手で書き足す） -
 def gen_files(mod) = [File.join(ROOT, "lean", "SpinelSem", "FromRuby", "#{mod}.lean"), File.join(ROOT, "lean", "SpinelSem", "Specs", "#{mod}.lean")]
 
 def spinelean(*args, env: {})
-  Open3.capture3(env, CRUBY, BALAS, *args, chdir: ROOT)
+  Open3.capture3(env, CRUBY, SPINELEAN, *args, chdir: ROOT)
 end
 
 def check(cond, msg, detail = nil)
