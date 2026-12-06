@@ -42,11 +42,50 @@ theorem arr_enum_packYieldsW {ms : Methods} {k a b : Nat} {ys : List Value} {c :
       (a := a) (b := b) (ys := ys) (c := c) (h := h ++ [.arr []]) (.inl rfl) hms
       (hms _ (by decide)) (fun h' => h'.elim hbW (by omega)) (arrGet_append_list ha _) hfuel)
 
-theorem arrEnumRecv_of_append {h : Heap} {a b : Nat} (hR : ArrEnumRecv h a b) :
-    ∀ s : St, s.heap = h ++ [.arr []] → ArrEnumRecv s.heap a b := by
+/-- 段階111: Range の `each` の Enumerator の `%each_pack` は、ブロックが番地 `W0` と、呼び出し側が作った結果の配列
+（番地 `h.length`）を書き換えても、Range の要素を順に渡して正常に終わる（ブロックが止まらなければ。`arr_enum_packYieldsW` の Range 版）。 -/
+theorem range_enum_packYieldsW {ms : Methods} {k a : Nat} {lo up : Int} {x : Bool} {c : Ctx} {h : Heap} {W0 : Nat → Prop}
+    (hms : EnumrFree ms) (hfuel : rangeLen lo up x < c.fuel) :
+    ChunkYieldsW (fun j => W0 j ∨ j = h.length)
+      (fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a] { c with blk := some y } s)
+      (fun s => EnumRecv s.heap a (.range lo up x)) (h ++ [.arr []]) (rangeVals lo up x).length (seqR (rangeVals lo up x)) :=
+  chunkYieldsW_of_chunkStopsW (range_enum_chunkStopsW (k := k + 2) (.inl rfl) (hms _ (by decide)) hfuel)
+
+theorem enumRecv_of_append {h : Heap} {a : Nat} {rv : Value} (hR : EnumRecv h a rv) :
+    ∀ s : St, s.heap = h ++ [.arr []] → EnumRecv s.heap a rv := by
   intro s hs
   obtain ⟨fs, hf, h1, h2⟩ := hR
   exact ⟨fs, by rw [hs]; exact fieldsGet_append_list hf _, h1, h2⟩
+
+theorem arrEnumRecv_of_append {h : Heap} {a b : Nat} (hR : ArrEnumRecv h a b) :
+    ∀ s : St, s.heap = h ++ [.arr []] → ArrEnumRecv s.heap a b :=
+  enumRecv_of_append hR
+
+/-- **`each` の Enumerator の `map`（ブロックが決まった番地を書き換えてよい形、受け手を問わない形）**（段階111）: 番地 `a` の
+Enumerator が値 `rv` の `each` を覚えていて、その `%each_pack` が値の列 `ys` を順に渡すなら（`hpack`。配列は
+`arr_enum_packYieldsW`、Range は `range_enum_packYieldsW`）、`e.map { ... }` は `ys` を順にブロックに渡し、ブロックの値を集めた
+新しい配列（番地 `h.length`）を返す。ブロックは呼び出しの前からある番地 `W0` を書き換えてよい（Enumerator の番地 `a` を含めてよい）。 -/
+theorem enumr_each_map_mut {ms : Methods} {k a : Nat} {rv : Value} {ys : List Value} {c : Ctx} {h : Heap} {W0 : Nat → Prop}
+    (hms1 : NoDef ms "Enumerator#map&") (hW0 : ∀ j, W0 j → j < h.length) (hR : EnumRecv h a rv)
+    (hpack : ChunkYieldsW (fun j => W0 j ∨ j = h.length)
+      (fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a] { c with blk := some y } s)
+      (fun s => EnumRecv s.heap a rv) (h ++ [.arr []]) ys.length (seqR ys))
+    (Y : Blk) (st : St) (J : Nat → List Value → St → Prop) (hst : st.heap = h)
+    (hJe : ∀ i vs s (e : Env), J i vs s → J i vs { s with env := e })
+    (hJh : ∀ i vs s (t : Heap), J i vs s → J i vs { s with heap := s.heap ++ t })
+    (hJq : ∀ i vs s (o : HeapObj), J i vs s → J i vs { s with heap := s.heap.set h.length o })
+    (hJ0 : J 0 [] st)
+    (hY : ∀ i (hi : i < ys.length) vs s, J i vs s → HeapUpd (fun j => W0 j ∨ h.length ≤ j) h s.heap →
+      h.length < s.heap.length →
+      ∃ v' s', Y [ys[i]] s = (.ok v', s') ∧ s'.env = s.env ∧ HeapUpd W0 s.heap s'.heap ∧ J (i + 1) (vs ++ [v']) s') :
+    ∃ vs s', table ms (k + 5) (blockName "Enumerator#map") [.ref "Enumerator" a] { c with blk := some Y } st =
+        (.ok (.ref "Array" h.length), s') ∧
+      s'.env = st.env ∧ vs.length = ys.length ∧ arrGet s'.heap h.length = some vs ∧
+      HeapUpd (fun j => W0 j ∨ h.length ≤ j) h s'.heap ∧ J ys.length vs s' := by
+  refine (enumr_map_endWM (W0 := W0) hms1 rfl hW0 (enumRecv_of_append hR) Y st J hst hJe hJh hJq hJ0 ?_).1 hpack
+  intro i hi vs s v hJ hu hl ⟨_, hv⟩
+  subst hv
+  exact hY i hi vs s hJ hu hl
 
 /-- **配列の `each` の Enumerator の `map`（ブロックが決まった番地を書き換えてよい形）**: 番地 `a` の Enumerator が番地 `b` の配列の
 `each` を覚えていれば、`e.map { ... }` は配列の要素を順にブロックに渡し、ブロックの値を集めた新しい配列（番地 `h.length`）を返す。
@@ -66,11 +105,7 @@ theorem enumr_arr_map_mut {ms : Methods} {k a b : Nat} {ys : List Value} {c : Ct
     ∃ vs s', table ms (k + 5) (blockName "Enumerator#map") [.ref "Enumerator" a] { c with blk := some Y } st =
         (.ok (.ref "Array" h.length), s') ∧
       s'.env = st.env ∧ vs.length = ys.length ∧ arrGet s'.heap h.length = some vs ∧
-      HeapUpd (fun j => W0 j ∨ h.length ≤ j) h s'.heap ∧ J ys.length vs s' := by
-  refine (enumr_map_endWM (W0 := W0) hms1 rfl hW0 (arrEnumRecv_of_append hR) Y st J hst hJe hJh hJq hJ0
-    ?_).1 (arr_enum_packYieldsW (k := k) hms hbW ha hfuel)
-  intro i hi vs s v hJ hu hl ⟨_, hv⟩
-  subst hv
-  exact hY i hi vs s hJ hu hl
+      HeapUpd (fun j => W0 j ∨ h.length ≤ j) h s'.heap ∧ J ys.length vs s' :=
+  enumr_each_map_mut hms1 hW0 hR (arr_enum_packYieldsW (k := k) hms hbW ha hfuel) Y st J hst hJe hJh hJq hJ0 hY
 
 end SpinelSem
