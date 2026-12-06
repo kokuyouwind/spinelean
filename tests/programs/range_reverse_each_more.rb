@@ -16,3 +16,14 @@ rescue TypeError => e
 end
 
 (1..3.5).reverse_each { |x| p x }
+
+# 段階115: ブロックなしの reverse_each は Enumerator（終わりのない Range でも、作るだけなら TypeError にならない）
+p (..5).reverse_each.first(3)
+p (...5).reverse_each.map { |x| break x * 10 if x < 2; x }
+e = (1..).reverse_each
+begin
+  e.first(1)
+rescue TypeError => ex
+  p ex.message
+end
+p (1..3.5).reverse_each.to_a

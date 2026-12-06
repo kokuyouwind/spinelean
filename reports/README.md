@@ -1,7 +1,7 @@
 # reports/ — Spinel への報告候補の一覧（段階37 で整理）
 
 ここにあるのは matz/spinel への報告の**下書きだけ**です。未提出で、自動で issue や PR は立てません。提出はユーザーが判断します。
-対象は Spinel 2026.10.25 (2814693f6)、比較の基準は CRuby 4.0.4。77件の下書きを、原因が同じとみられるものにまとめ、優先度をつけました。
+対象は Spinel 2026.10.25 (2814693f6)、比較の基準は CRuby 4.0.4。78件の下書きを、原因が同じとみられるものにまとめ、優先度をつけました。
 upstream（matz/spinel の master）で直ったかは `make upstream-check`（`harness/upstream_check.rb`）で調べる。下書きの ```ruby のコードが、固定版で CRuby と違い upstream で一致すれば「直った」。正しい答えが CRuby と違うブロック（Spinel の固定長の Integer の決まりで決まるものなど）は、直前に `<!-- upstream-check expect-stdout:` と `-->` の行で囲んで正しい stdout を書く。
 `make check` の `reports-check`（`harness/check_reports.rb`）が、`reports/*.md` がこの一覧に1つずつ載っていることを検査します。
 
@@ -14,7 +14,7 @@ upstream（matz/spinel の master）で直ったかは `make upstream-check`（`
 
 ## 提出のまとめ方（案）
 
-同じ原因とみられるものは issue 1本にして、再現コードを並べるのがよさそうです。下の「束」が1本の issue の単位で、77件が29本になります。
+同じ原因とみられるものは issue 1本にして、再現コードを並べるのがよさそうです。下の「束」が1本の issue の単位で、78件が29本になります。
 
 | 束 | 優先度 | 題の案 | 含む下書き | 一緒にする理由 |
 |---|---|---|---|---|
@@ -27,7 +27,7 @@ upstream（matz/spinel の master）で直ったかは `make upstream-check`（`
 | T7 | A | コンパイラが `"#{}"`（空の埋め込み）でクラッシュする | empty-interpolation-crash | 1行で再現でき、直し方も小さい。出しやすい |
 | T8 | B | 引数・Hash リテラル・Range の端の評価の順番と回数 | call-argument-evaluation-order, binop-nil-arg-checked-first, hash-literal-value-call-before-key, range-each-break-endpoints, neg-proc-call-twice | 副作用や例外のある式の順番・回数が CRuby と違う。call-argument-evaluation-order と binop-nil-arg-checked-first は同根（C の引数評価順任せ）。neg-proc-call-twice と range-each-break-endpoints の「2回評価」は別の原因の可能性があるので、本文で分けて書く |
 | T9 | B | 呼び出しの前に評価されるはずの引数が評価されない | blockless-yield-skips-args, hash-fetch-default-lazy | どちらも引数が評価されず、CRuby が出す例外や出力が出ない |
-| T10 | B | 反復の最中のコレクションの書き換え | select-reject-reread, hash-map-add-key, hash-each-add-key-kept, zip-arg-not-copied, array-take-while-live, enum-uniq-reads-first | どれも反復中に元のコレクションを書き換えたときの扱い（値の読み直し、新しいキーの追加を検出しない）。段階46 で、Hash#each の RuntimeError のあとにキーが残ることを足した。段階47 で、Array#zip が引数の配列を写さずに読むことを足した。段階68 で、Array#take_while・drop_while がブロックの書き換えを結果に映さないことを足した。段階92 で、Hash と include Enumerable のクラスの `uniq` が要素を先に全部読み、ブロックの書き換えを見ず新しいキーでも RuntimeError にならないことを足した（include Enumerable の形は T15 と同じ原因とみられる） |
+| T10 | B | 反復の最中のコレクションの書き換え | select-reject-reread, hash-map-add-key, hash-each-add-key-kept, zip-arg-not-copied, array-take-while-live, enum-uniq-reads-first, array-reverse-each-shrink | どれも反復中に元のコレクションを書き換えたときの扱い（値の読み直し、新しいキーの追加を検出しない）。段階46 で、Hash#each の RuntimeError のあとにキーが残ることを足した。段階47 で、Array#zip が引数の配列を写さずに読むことを足した。段階68 で、Array#take_while・drop_while がブロックの書き換えを結果に映さないことを足した。段階92 で、Hash と include Enumerable のクラスの `uniq` が要素を先に全部読み、ブロックの書き換えを見ず新しいキーでも RuntimeError にならないことを足した（include Enumerable の形は T15 と同じ原因とみられる）。段階115 で、Array#reverse_each がブロックが縮めた配列の範囲の外を読むことを足した |
 | T11 | B | Integer のあふれを検出しない経路 | constant-divisor-overflow-wraps, int-round-digits-overflow, range-sum-truncated | README の「int64 を超えたら RangeError」に反して、静かにラップ・切り捨てする経路 |
 | T12 | C | 小さな違い（質問として出す） | to_i-0d-prefix, empty-range-inject, puts-recursive-array, class-before-definition, chr-control-inspect, array-sum-float-init, range-to-h-blockless, enum-zip-noarg-yields-array | 独立した端の違い。chr-control-inspect と array-sum-float-init は意図的な仕様差かもしれないので、まず質問にする。to_i-0d-prefix と empty-range-inject は直しが小さいので、単独で出してもよい |
 | T13 | B | `rescue => @ivar` がインスタンス変数に代入しない | rescue-ivar-reference | 段階39 で見つけた1件。ローカル変数なら正しく動く |
@@ -135,6 +135,7 @@ T1 は再現が3行で、`n.times { n -= 1 }` のような書き方は実際の�
 | 2026-12-05-range-size-infinity | T29 | S | 終わりが Float の無限大の Range の `size`・`count` が Infinity でなく Integer になる | spinel_bug_range_size_infinity | |
 | 2026-12-05-beginless-range-first | T29 | S | 始まりのない Range の `first(n)` が RangeError にならず、int64 の最小値から数えた配列を返す | spinel_bug_beginless_range_first | |
 | 2026-12-05-range-last-arg-order | T29 | B | `Range#last(n)` が空の Range・終わりのない Range でも先に負の `n` を ArgumentError にする | spinel_bug_range_last_arg_order | |
+| 2026-12-06-array-reverse-each-shrink | T10 | B | `Array#reverse_each` が、ブロックが縮めた配列の範囲の外の要素（`0` や `nil`）を渡す | spinel_bug_array_reverse_each_shrink | |
 
 ## 整理の方針と注意
 

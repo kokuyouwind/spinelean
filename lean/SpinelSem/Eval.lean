@@ -3579,7 +3579,9 @@ def enumrKinds : List (String × Bool × Bool) :=
    -- 段階60: ブロックを覚える chunk・chunk_while・slice_when（受け手は組の配列 `[x, pr]`）
    ("%chunk_y", false, false), ("%chunk_while_y", false, false), ("%slice_when_y", false, false),
    -- 段階81: ArithmeticSequence（受け手は内部の配列 `[元のレシーバ, 始まり, 終わり, 幅, 端を含まないか]`）
-   (aseqName, false, false)]
+   (aseqName, false, false),
+   -- 段階115: ブロックなしの `reverse_each`（Array・Range・Hash）
+   ("reverse_each", false, false)]
 
 /-- `Enumerator.new(recv, meth, arg)` の式（意味論の中だけで使う。`harness/ast.rb` は Ruby の `Enumerator.new` を読まない）。 -/
 def enumrNewE (f : String) (arg : Expr) : Expr := .new "Enumerator" [.self, .sym f, arg]
@@ -3673,8 +3675,11 @@ def enumrNextOkE : Expr :=
     (.ite (.isA (.ivar enumrRecv) "Hash") (outOfModelE "Enumerator#next on a Hash (adding a key while a Fiber iterates it)")
       (.ite (.isA (.ivar enumrRecv) "Array")
         (.caseWhen (.ivar enumrMeth) [[CasePat.sym "each_slice", CasePat.sym "each_cons", CasePat.sym "%chunk_y",
-            CasePat.sym "%chunk_while_y", CasePat.sym "%slice_when_y"]]
-          [outOfModelE "Enumerator#next on each_slice/each_cons of an Array, or on chunk/chunk_while/slice_when with a stored block", .nil])
+            CasePat.sym "%chunk_while_y", CasePat.sym "%slice_when_y",
+            -- 段階115: 配列の `reverse_each` は、Fiber の中の位置が `next` のあいだの配列の長さの変化に追いつかない（回し直すと
+            -- いまの長さから数え直してしまう）ので、`next` は意味論の対象外
+            CasePat.sym "reverse_each"]]
+          [outOfModelE "Enumerator#next on each_slice/each_cons/reverse_each of an Array, or on chunk/chunk_while/slice_when with a stored block", .nil])
         .nil))
 
 /-- 次の値（`@%pos` 番目）。`peek` で覚えた値があればそれ。なければ回し直して探し、`@%peek` に覚える。
@@ -3904,7 +3909,9 @@ def Expr.withEnumr : Expr → Expr → Expr
 /-- Enumerable の本体のうち、組み込みのクラスでブロックなしの呼び出しが Enumerator を返すようにするもの。 -/
 def enumrWrapNames : List String :=
   ["map", "collect", "select", "filter", "find_all", "reject", "filter_map", "flat_map", "each_with_index", "each_slice",
-   "each_cons", "each_with_object"]
+   "each_cons", "each_with_object",
+   -- 段階115: Range・Hash の `reverse_each`（Array は自分の `aryReverseEachM`）
+   "reverse_each"]
 
 /-- Enumerable の本体 `m`（組み込みのクラス `c` のもの）を、ブロックなしなら Enumerator を返すようにする。引数は `%a` の1つまで。 -/
 def enumrWrapM (c : String) (m : MethodDef) : MethodDef :=
@@ -3961,6 +3968,8 @@ def builtinEnumBlockNames : String → List String
       "min_by", "max_by", "sort_by", "group_by", "each_cons", "flat_map", "collect_concat", "zip", "minmax", "minmax_by",
       -- 段階77: Array#index・ブロックつきの delete・uniq
       "index", "delete", "uniq",
+      -- 段階115: Array#reverse_each（`aryReverseEachM`）
+      "reverse_each",
       chunkWhileName, sliceWhenName, chunkName,
       -- 段階60: ブロックを覚える chunk などの本体と、組の配列のメソッド
       "%chunk_p", "%chunk_while_p", "%slice_when_p", "%chunk_y", "%chunk_while_y", "%slice_when_y",
@@ -3987,7 +3996,9 @@ def builtinEnumPlainNames : String → List String
       -- 段階60: ブロックを覚える chunk などの Enumerator を作る
       "%chunk_e", "%chunk_while_e", "%slice_when_e",
       -- 段階81: ArithmeticSequence の内部の配列
-      "%aseq_size", "%aseq_first", "%aseq_last"]
+      "%aseq_size", "%aseq_first", "%aseq_last",
+      -- 段階115: ブロックなしの Array#reverse_each は Enumerator
+      "reverse_each"]
   | "Range" => ["first", "last", "to_a", "entries", "tally", "uniq", "to_h", "take", "sort", "any?", "all?", "none?", "find_index",
       "collect", "find_all", "filter_map", "partition", "take_while", "drop_while", "find", "detect", "min_by", "max_by", "sort_by", "group_by",
       "each_slice", "each_cons", "flat_map", "collect_concat", "reverse_each", "zip", "minmax", "minmax_by",
@@ -4050,11 +4061,26 @@ def aryDeleteBlkM : MethodDef :=
 def aryUniqM : MethodDef :=
   enumMethod "Array" "uniq" [] [] (.ite (.binop .le (.send .self "length" []) (.int 1)) (.send .self "%drop" [.int 0]) enumUniqE)
 
+/-- 段階115: Array#reverse_each の繰り返し（CRuby 4.0.4 の `rb_ary_reverse_each`）: 添字 `%j` を長さから始め、1 減らしてから
+`self[%j]` を渡す。渡したあとで配列が `%j` より短くなっていたら、`%j` を新しい長さにする（ブロックが配列を縮めても、
+範囲の外を読まずに新しい終わりから続ける）。self を返す。 -/
+def aryRevEachE : Expr :=
+  .seq (.assign enumJ (.send .self "length" []))
+    (.seq (.whileLoop (.binop .gt (.var enumJ) (.int 0))
+        (.seq (.assign enumJ (.binop .sub (.var enumJ) (.int 1)))
+          (.seq (.yield [.send .self "[]" [.var enumJ]])
+            (.ite (.binop .lt (.send .self "length" []) (.var enumJ)) (.assign enumJ (.send .self "length" [])) .nil))))
+      .self)
+
+/-- 段階115: Array#reverse_each。ブロックがなければ `reverse_each` を覚えた Enumerator。 -/
+def aryReverseEachM : MethodDef :=
+  enumMethod "Array" "reverse_each" [] [] (.ite .blockGiven aryRevEachE (enumrNewE "reverse_each" .nil))
+
 /-- Array が自分で定義する `take_while`・`drop_while`（段階68）。Enumerable の本体より先に置く。 -/
 def aryWhileMethods : Methods :=
   [enumMethod "Array" "take_while" [] [] (aryWhileBody "take_while" "%take"),
    enumMethod "Array" "drop_while" [] [] (aryWhileBody "drop_while" "%drop"),
-   aryIndexM, aryDeleteBlkM, aryUniqM]
+   aryIndexM, aryDeleteBlkM, aryUniqM, aryReverseEachM]
 
 /-- 段階99: `Range#first`（CRuby 4.0.4 の `range_first`）。始まりが nil なら RangeError。引数なしなら始まり（繰り返さない）。
 引数 `n` があれば、負なら ArgumentError（`rb_ary_new2`。繰り返す前）、そうでなければ `each` で `n` 個まで集める（`first_i`。
