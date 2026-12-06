@@ -61,7 +61,7 @@ theorem arr_aseq_size_int {ms : Methods} {k w : Nat} {r : Value} {a b s : Int} {
 
 theorem builtinEnumTarget_enumrSize :
     builtinEnumTarget? "Enumerator#size" =
-      some (enumMethod "Enumerator" "size" [] [] (aseqOrE "size" (.send (.ivar enumrRecv) "%aseq_size" [])), false) := by
+      some (enumMethod "Enumerator" "size" [] [] enumrSizeE, false) := by
   with_unfolding_all rfl
 
 theorem enumr_aseq_size {ms : Methods} {k a w : Nat} {fs : List (String × Value)} {r : Value} {a' b s : Int} {x : Bool}
@@ -74,9 +74,9 @@ theorem enumr_aseq_size {ms : Methods} {k a w : Nat} {fs : List (String × Value
   obtain ⟨h1, h2, h3⟩ := hms
   rw [table_succ]
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_enumrSize, invokeBuiltinO, invokeDefO, enumMethod]
-  have hpr : (aseqOrE "size" (.send (.ivar enumrRecv) "%aseq_size" [])).hasProcRet = false := by decide
+  have hpr : enumrSizeE.hasProcRet = false := by decide
   simp only [hpr, withHomeO_false]
-  simp [aseqOrE, aseqP, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hmeth, hrecv, List.lookup, denoteArgs_nil]
+  simp [enumrSizeE, aseqP, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hmeth, hrecv, List.lookup, denoteArgs_nil]
   simp [dispatch, dispatchO, show enumFallback "Array" "%aseq_size" false = true from by decide, methodKey]
   rw [arr_aseq_size_int (st := { env := [("self", Value.ref "Enumerator" a)], out := st.out, heap := st.heap, frames := st.frames })
     hms1 hw hs hfit]

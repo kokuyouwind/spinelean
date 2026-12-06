@@ -47,6 +47,7 @@ import SpinelSem.EnumSelfLemmas
 import SpinelSem.EnumStopIterLemmas
 import SpinelSem.EnumerableLemmas
 import SpinelSem.EnumrSelectLemmas
+import SpinelSem.EnumrSizeLemmas
 import SpinelSem.Eval
 import SpinelSem.EwiEnumLemmas
 import SpinelSem.Examples
