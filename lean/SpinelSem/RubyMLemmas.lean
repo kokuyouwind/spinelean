@@ -112,7 +112,15 @@ theorem dispatch_of_noObj (call : Callee) {v : Value} (h : v.isObj = false) (f :
   | frange x y z =>
     simp only [Value.builtinSend, Bool.and_eq_true, bne_iff_ne, ne_eq, Bool.not_eq_eq_eq_not, Bool.not_true] at hb
     have hf : (f = "<=>") = False := by simp [hb.1]
-    simp only [dispatch, dispatchO, primSendO, hf, hb.2, Bool.false_and, Bool.false_eq_true, ite_false]
+    -- 段階119: `step` は `frangeFallback` なので、始まりが String の `step`（`strStepEnumrM`）には当たらない
+    have hs : (x.isStr && decide (f = "step")) = false := by
+      cases hfs : decide (f = "step")
+      · simp
+      · have hfs' : f = "step" := by simpa using hfs
+        subst hfs'
+        have : frangeFallback y "step" = true := by unfold frangeFallback; simp
+        simp [this] at hb
+    simp only [dispatch, dispatchO, primSendO, hf, hb.2, hs, Bool.false_and, Bool.false_eq_true, ite_false]
   | _ =>
     have hf : (f = "<=>") = False := by simpa [Value.builtinSend] using hb
     simp only [dispatch, dispatchO, primSendO, hf, ite_false]
