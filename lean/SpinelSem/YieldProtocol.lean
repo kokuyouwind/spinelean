@@ -510,8 +510,30 @@ def blockCallEnd (E : Env) (x : Outcome Value) : Outcome Value :=
   | (.error e, s) => (.error e, s)
 
 /-- **メソッドをはさむ受け渡しの段（途中で止まりうる形）**: 呼び出し `run` が、メソッドのローカル変数 `E0` で始めて、受けた値を
-そのまま `yield` するブロックをつけて `inner` を呼ぶだけのメソッドなら（`hrun`）、`inner` の `PackStopsW` から `run` の `PackStopsW` が
-従う。`hrs` と `hE0` は、受け渡しのブロックの変数 `%x`・`ls` がメソッドのローカル変数と重ならないこと。 -/
+そのまま `yield` するブロックをつけて `inner` を呼ぶだけのメソッドなら（`hrun`）、`inner` の `PackStopsW` から `run` の `ChunkStopsW` が
+従う。`hrun` は呼ぶときの状態の前提 `P` のもとで示せばよい（段階112。たとえば Enumerator が覚えた受け手を `P` から読むので、ブロックが
+Enumerator の番地を書き換えてよい）。`hrs` と `hE0` は、受け渡しのブロックの変数 `%x`・`ls` がメソッドのローカル変数と重ならないこと。 -/
+theorem chunkStopsW_layer {W : Nat → Prop} {run inner : Blk → St → Outcome Value} {P : St → Prop} {h : Heap} {n : Nat}
+    {R : Nat → Heap → Value → Prop} {ls : List String} {E0 : Env} (call : Callee) (c0 : Ctx)
+    (hrs : ∀ (E : Env) (v : Value), List.lookup "%x" E = none → (∀ z ∈ ls, List.lookup z E = none) →
+      restoreVars E ls (E.set "%x" v) = E)
+    (hin : PackStopsW W inner h n R)
+    (hrun : ∀ Y st, P st → HeapUpd W h st.heap →
+      run Y st = blockCallEnd st.env (callBlockO (inner (fwdBlk call c0 ls Y)) { st with env := E0 }))
+    (hE0 : List.lookup blockMarker E0 = some (.bool true) ∧ List.lookup "%x" E0 = none ∧ ∀ z ∈ ls, List.lookup z E0 = none) :
+    ChunkStopsW W run P h n R := by
+  intro Y st J Q hP hst hJe hJh hJ0 hY
+  obtain ⟨r, s', hr, hcase⟩ := chunkStopsW_fwd hrs hin call c0 Y { st with env := E0 } J
+    (fun e s => (∃ d w, e = .brkOut d w) ∧ Q e s) hE0 hst hJe hJh (hJe _ _ _ hJ0)
+    (fun i hi s v hJ hu hR => (hY i hi s v hJ hu hR).imp id
+      (fun ⟨d, w, s', h1, h2, h3⟩ => ⟨d, w, s', h1, h2, ⟨d, w, rfl⟩, h3⟩))
+  dsimp only at hr
+  rw [hrun Y st hP hst, hr]
+  rcases hcase with ⟨v', rfl, he', hh', hJn⟩ | ⟨e, rfl, ⟨d, w, rfl⟩, hQ⟩
+  · exact ⟨_, _, rfl, .inl ⟨_, rfl, rfl, hh', hJe _ _ st.env hJn⟩⟩
+  · exact ⟨_, _, rfl, .inr ⟨_, rfl, hQ⟩⟩
+
+/-- **メソッドをはさむ受け渡しの段（`P` なしの形）**: `chunkStopsW_layer` の `P` が常に成り立つ場合。 -/
 theorem packStopsW_layer {W : Nat → Prop} {run inner : Blk → St → Outcome Value} {h : Heap} {n : Nat}
     {R : Nat → Heap → Value → Prop} {ls : List String} {E0 : Env} (call : Callee) (c0 : Ctx)
     (hrs : ∀ (E : Env) (v : Value), List.lookup "%x" E = none → (∀ z ∈ ls, List.lookup z E = none) →
@@ -520,17 +542,8 @@ theorem packStopsW_layer {W : Nat → Prop} {run inner : Blk → St → Outcome 
     (hrun : ∀ Y st, HeapUpd W h st.heap →
       run Y st = blockCallEnd st.env (callBlockO (inner (fwdBlk call c0 ls Y)) { st with env := E0 }))
     (hE0 : List.lookup blockMarker E0 = some (.bool true) ∧ List.lookup "%x" E0 = none ∧ ∀ z ∈ ls, List.lookup z E0 = none) :
-    PackStopsW W run h n R := by
-  intro Y st J Q hst hJe hJh hJ0 hY
-  obtain ⟨r, s', hr, hcase⟩ := chunkStopsW_fwd hrs hin call c0 Y { st with env := E0 } J
-    (fun e s => (∃ d w, e = .brkOut d w) ∧ Q e s) hE0 hst hJe hJh (hJe _ _ _ hJ0)
-    (fun i hi s v hJ hu hR => (hY i hi s v hJ hu hR).imp id
-      (fun ⟨d, w, s', h1, h2, h3⟩ => ⟨d, w, s', h1, h2, ⟨d, w, rfl⟩, h3⟩))
-  dsimp only at hr
-  rw [hrun Y st hst, hr]
-  rcases hcase with ⟨v', rfl, he', hh', hJn⟩ | ⟨e, rfl, ⟨d, w, rfl⟩, hQ⟩
-  · exact ⟨_, _, rfl, .inl ⟨_, rfl, rfl, hh', hJe _ _ st.env hJn⟩⟩
-  · exact ⟨_, _, rfl, .inr ⟨_, rfl, hQ⟩⟩
+    PackStopsW W run h n R :=
+  packStopsW_of_chunkStopsW (chunkStopsW_layer (P := fun _ => True) call c0 hrs hin (fun Y st _ => hrun Y st) hE0)
 
 /-- **メソッドをはさむ受け渡しの段（例外で止まり、途中で `break` してもよい形）**: `packStopsW_layer` の `ChunkErrStopsW` 版。 -/
 theorem chunkErrStopsW_layer {W : Nat → Prop} {run inner : Blk → St → Outcome Value} {h : Heap} {n : Nat}
