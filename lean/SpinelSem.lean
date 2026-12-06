@@ -106,3 +106,4 @@ import SpinelSem.EnumStopIterLemmas
 import SpinelSem.EnumSelectMutLemmas
 import SpinelSem.AseqSelfLemmas
 import SpinelSem.MapExcLemmas
+import SpinelSem.SelectExcLemmas

@@ -495,3 +495,10 @@ Enumerator 自身を書き換えてよい形の `arr_enum_chunkStopsW` を足し
 段階113（2026-12-06、`docs/decisions/2026-12-06-map-exc.md`）は凍結した主張も既存の補題の主張も変えていない。意味論も変えていない。
 ブロックが例外で抜けてよい形 `ChunkStopsE`・`chunkStopsE_layer`・`arr_aseq_y_stopsE`・`aseq_enum_chunkStopsE`・`enumr_map_stopsE` を足し、
 `arr_aseq_y_stopsW` と段階112 の `aseq_enum_chunkStopsW` はその系として証明し直した（主張は同じ）。
+
+段階114（2026-12-06、`docs/decisions/2026-12-06-select-exc.md`）は凍結した主張を変えていない。ブロックが例外で抜けてよい形
+`enumr_select_stopsE`・`enumr_reject_stopsE`・`enumr_filter_map_stopsE` を足した。意味論の誤り（端のない Range の `reverse_each`）を直したので、
+`frangeBlockFallback` に終わりの端の引数を足し（`frangeBlockFallback lo hi f`）、`stepMoreO` に2つの枝を足した。非凍結の補題
+`sendBlock_frange`（FloatRangeLemmas.lean）の前提 `hb` は `frangeBlockFallback lo f = false` から `frangeBlockFallback lo hi f = false` に
+なった。新しい値は古い値が false なら false なので、前提は弱まり、補題は強まった（呼び出し側は変えていない）。`DenoteProof.lean` の
+`blockDispatchO_congr`・`blockDispatchO_eventually` は証明の中の名前を合わせただけ。

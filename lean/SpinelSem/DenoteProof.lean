@@ -2020,7 +2020,7 @@ theorem blockDispatchO_congr {mode : IntMode} {inv inv' : String → List Value 
       exact blockSendO_congr hb hn h
   | frange x y z =>
     simp only [blockDispatchO] at h ⊢
-    by_cases hm : frangeBlockFallback x f = true
+    by_cases hm : frangeBlockFallback x y f = true
     · simp only [hm, ite_true] at h ⊢
       exact callBlockO_congr (hi _ _ _) h
     · simp only [hm, Bool.false_eq_true, ite_false] at h ⊢
@@ -2064,7 +2064,7 @@ theorem blockDispatchO_eventually {mode : IntMode} {inv : String → List Value 
       exact blockSendO_eventually hb h
   | frange x y z =>
     simp only [blockDispatchO] at h ⊢
-    by_cases hm : frangeBlockFallback x f = true
+    by_cases hm : frangeBlockFallback x y f = true
     · simp only [hm, ite_true] at h ⊢
       exact callBlockO_eventually (hi _ _ _) h
     · simp only [hm, Bool.false_eq_true, ite_false] at h ⊢

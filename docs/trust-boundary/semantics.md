@@ -315,3 +315,14 @@
   左辺と同じ数、名前がすべて違う形だけ `a, b = x, y; [a, b]` に読む
 - テストプログラム: `map_with_index_each.rb`（Spinel は `e = xs.map.with_index(1); e.each { ... }` で元の要素を返し、`xs.map.each_with_index { ... }` で
   NoMethodError。どちらも既知の下書き）
+
+## 端のない Range の `reverse_each`（段階114。docs/decisions/2026-12-06-select-exc.md）
+
+- 意味論の誤りの修正: 始まりのない Range の終わりが Integer なら、`reverse_each` は終わり（端を含まなければその1つ前）から1ずつ減らして
+  渡し続ける（CRuby 4.0.4 の `range_reverse_each` の `NIL_P(beg)` の枝。終わりのない `step` の `infStepO` と同じ値で、Fixnum を越えたら
+  意味論の対象外）。終わりのない Range の `reverse_each` は TypeError「can't iterate from NilClass」。これまではどちらも Enumerable の
+  `reverse_each` に渡していたので、前者は `each` が TypeError、後者は止まらなかった（`make coverage` の Spinel のテスト
+  `range_beginless_reverse_each.rb` で見つかった）。`frangeBlockFallback` は終わりの端も見る
+- ブロックなしの `(..5).reverse_each`（Enumerator）は意味論の対象外のまま。String の Range も対象外なので、`range_beginless_reverse_each.rb`
+  は不一致から「意味論の対象外」に変わった
+- テストプログラム: `range_reverse_each_nil.rb`・`range_reverse_each_more.rb`（Spinel はコンパイル時に断る）
