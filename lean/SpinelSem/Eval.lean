@@ -4013,13 +4013,20 @@ def frangeFallback (hi : RangeEnd) (f : String) : Bool :=
   -- 段階99: 終わりのない Range の `to_a`・`entries` は RangeError（`frangeSend`）
   enumFallback "Range" f false && !(hi = .nil && (f = "to_a" || f = "entries"))
 
+/-- 端が Integer か（段階114。始まりのない Range の `reverse_each`）。 -/
+def RangeEnd.isInt : RangeEnd → Bool
+  | .int _ => true
+  | _ => false
+
 /-- 段階98: Float の Range のブロックつきの呼び出しを Enumerable の本体に渡すか。Integer の Range と同じものに加え、始まりが
 Integer で終わりが Float の Range（`1..2.5`）なら、Integer の Range が組み込みで繰り返すメソッド（`each` は除く。
 `rangeIterBlockNames`）も本体に渡す。本体は `each`（`stepMoreO` の `frangeNext`）で Integer を渡す（CRuby の Range は `each`
 のほかを Enumerable から受け継ぐ）。 -/
-def frangeBlockFallback (lo : RangeEnd) (f : String) : Bool :=
-  enumFallback "Range" f true ||
-    (match lo with | .int _ => f != "each" && rangeIterBlockNames.contains f | _ => false)
+def frangeBlockFallback (lo hi : RangeEnd) (f : String) : Bool :=
+  -- 段階114: 始まりのない Range の終わりが Integer か、終わりのない Range の `reverse_each` は本体に渡さない（`stepMoreO`）
+  !(f == "reverse_each" && (hi.isNil || (lo.isNil && hi.isInt))) &&
+  (enumFallback "Range" f true ||
+    (match lo with | .int _ => f != "each" && rangeIterBlockNames.contains f | _ => false))
 
 /-- Array の `take_while`・`drop_while` の本体（段階68。CRuby 4.0.4 の array.c の `rb_ary_take_while`・`rb_ary_drop_while`）:
 先頭から順にブロックを呼び、値が truthy でない最初の添字 `%i` で止め、**最後に** いまの配列から `%take`（`0...%i`）か
@@ -4729,6 +4736,11 @@ def stepMoreO (blk : List Value → St → Outcome Value) (bound : Nat) (v : Val
   -- 段階98: 始まりが Integer で終わりが Float の Range の `each` は、始まりから1つずつ増やした Integer を、終わりと正確に比べて
   -- 越えない（端を含まなければ届かない）うちに渡す（CRuby の `range_each_func`。終わりが Float の無限大なら止まらない）
   | .frange (.int a) hi x, "each", [] => catchBrkO (blockLoop blk (frangeNext a hi x) 0 bound st) (fun _ st' => (.ok v, st'))
+  -- 段階114: 始まりのない Range の終わりが Integer なら、`reverse_each` は終わり（端を含まなければその1つ前）から1ずつ減らして渡し続ける
+  -- （CRuby の `range_reverse_each` の `NIL_P(beg)` の枝。止まらないので値は返らない。Fixnum を越えたら意味論の対象外にするのは
+  -- `infStepO` と同じ）。終わりのない Range の `reverse_each` は TypeError（`NIL_P(end)` の枝）
+  | .frange .nil (.int b) x, "reverse_each", [] => infStepO blk bound v (if x then b - 1 else b) (-1) st
+  | .frange _ .nil _, "reverse_each", [] => (.error (.exc "TypeError" "can't iterate from NilClass"), st)
   | .frange lo _ _, f, vs =>
     if rangeIterBlockNames.contains f then (.error (frangeIterErr lo f), st)
     else (.error (.outOfModel s!"Range#{f} with a block and {vs.length} argument(s) on a Float Range is not in the semantics"), st)
@@ -4916,8 +4928,8 @@ def blockDispatchO (mode : IntMode) (inv : String → List Value → St → Outc
     if enumFallback "Range" f true then callBlockO (inv (blockName (methodKey "Range" f)) (v :: vs)) st
     else blockSendO mode builtin bound v f vs st
   -- 段階97: Float の Range も Integer の Range と同じに分ける（組み込みのメソッドは `stepMoreO`）
-  | .frange lo _ _ =>
-    if frangeBlockFallback lo f then callBlockO (inv (blockName (methodKey "Range" f)) (v :: vs)) st
+  | .frange lo hi _ =>
+    if frangeBlockFallback lo hi f then callBlockO (inv (blockName (methodKey "Range" f)) (v :: vs)) st
     else blockSendO mode builtin bound v f vs st
   | _ => blockSendO mode builtin bound v f vs st
 

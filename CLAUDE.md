@@ -135,6 +135,7 @@ CRuby・Spinel・意味論の差分テストで支えます。
 │   ├── SpinelSem/EnumSelectMutLemmas.lean  # 段階110: 配列の each の Enumerator の select・reject・filter_map で、ブロックが Enumerator 自身などを書き換えてよい形（enumr_arr_select_mut など）。一般形 enumr_select_endWM・enumr_reject_endWM は EnumrSelectLemmas、enumr_filter_map_endWM は SliceMapLemmas。段階111 で受け手を問わない enumr_each_select_mut など（配列の形はその系、Range は range_enum_packYieldsW を渡す）
 │   ├── SpinelSem/AseqSelfLemmas.lean    # 段階112: 終わりのある ArithmeticSequence の next（enumr_aseq_next・StopIteration の enumr_aseq_next_end）と、ブロックが Enumerator 自身を書き換えてよい %each_pack（aseq_enum_packYieldsW。前提 P つきの enumr_pack_*_mut に渡す）
 │   ├── SpinelSem/MapExcLemmas.lean      # 段階113: ブロックが例外で抜けてよい Enumerator の map の一般の仕様 enumr_map_stopsE（%each_pack の約束ごと ChunkStopsE は YieldProtocol、ArithmeticSequence の形 aseq_enum_chunkStopsE は AseqSelfLemmas）と、配列・Range の arr_enum_stopsE・range_enum_stopsE
+│   ├── SpinelSem/SelectExcLemmas.lean   # 段階114: ブロックが例外で抜けてよい Enumerator の select・reject・filter_map の一般の仕様（enumr_select_stopsE など。%each_pack は ChunkStopsE）
 │   ├── SpinelSem/FloatEndlessStepLemmas.lean  # 段階103: Float の終わりのない step（float_step_inf_breaks。段階104 で前提を外した float_step_inf_breaks_fin と Integer の受け手の int_float_step_inf_breaks）
 │   ├── SpinelSem/FloatFiniteLemmas.lean  # 段階104: |n| < 2^970 の整数を倍精度にした値は有限（intToFloat_isFinite・丸めの指数の上限 ofInt_bnd）と、終わりが無限大の step の回数は無限大（floatStepSize_infEnd）
 │   ├── SpinelSem/TakeWhileErrLemmas.lean  # 段階78: 例外の前にブロックが偽を返して止まる take_while の一般の仕様（break と例外の両方で止まりうる ChunkErrStopsW を前提にする）と chunk の場合

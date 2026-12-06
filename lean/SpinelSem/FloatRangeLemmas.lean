@@ -46,7 +46,7 @@ theorem dispatch_frange (call : Callee) (lo hi : RangeEnd) (x : Bool) (f : Strin
 
 /-- Float の Range へのブロックつきの呼び出し（Enumerable の本体に渡さないメソッド）は組み込みのメソッド。 -/
 theorem sendBlock_frange (call : Callee) (lo hi : RangeEnd) (x : Bool) (f : String) (vs : List Value) (blk : Block)
-    (hb : frangeBlockFallback lo f = false := by first | decide | rfl) :
+    (hb : frangeBlockFallback lo hi f = false := by first | decide | rfl) :
     sendBlock call (.frange lo hi x) f vs blk c st =
       blockSendO c.mode (fun ws s => blk.run ws c s) c.fuel (.frange lo hi x) f vs st := by
   simp only [sendBlock, blockDispatchO, hb, Bool.false_eq_true, ite_false]
