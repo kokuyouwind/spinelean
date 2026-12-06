@@ -102,3 +102,4 @@ import SpinelSem.FloatFiniteLemmas
 import SpinelSem.MapWithIndexLemmas
 import SpinelSem.MapMutLemmas
 import SpinelSem.EnumSelfLemmas
+import SpinelSem.EnumStopIterLemmas
