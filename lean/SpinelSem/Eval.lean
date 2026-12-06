@@ -4135,9 +4135,92 @@ def aseqMethods : Methods :=
    enumMethod "Array" "%aseq_first" [] [] aseqFirstE,
    enumMethod "Array" "%aseq_last" [cmpA] [enumOptU] aseqLastE]
 
-/-- Enumerator の、ArithmeticSequence だけが持つメソッド（ほかの Enumerator では意味論の対象外）と `first`。 -/
+/-! #### ArithmeticSequence でない Enumerator の `size`（段階123。docs/decisions/2026-12-07-enumerator-size.md）
+
+CRuby の `Enumerator#size`（`enumerator_size`）は、Enumerator を作ったメソッドが `RETURN_SIZED_ENUMERATOR` で渡した関数を、
+`size` を呼んだ時点の受け手で呼ぶ（受け手を書き換えたあとなら書き換えたあとの数）。関数を渡さない Enumerator は nil。 -/
+
+/-- 正の無限大（`Float::INFINITY`）の式。 -/
+def floatInfE : Expr := .binop .div (.float 1 0) (.int 0)
+
+/-- Range の受け手の `range_size`。端がどちらも Integer なら `count`（同じ数。意味論の Integer の Range の `size` は対象外のまま。
+`evalSend` に枝を足すと `BuiltinLemmas` の `simp [evalSend]` が whnf の上限に当たる）、ほかは Float・nil・String の端の Range の `size`。 -/
+def enumrRangeSizeE : Expr :=
+  .ite (.andOp (.isA (.send (.ivar enumrRecv) "begin" []) "Integer") (.isA (.send (.ivar enumrRecv) "end" []) "Integer"))
+    (.send (.ivar enumrRecv) "count" []) (.send (.ivar enumrRecv) "size" [])
+
+/-- `enum_size`: 受け手の `size`。Enumerator の受け手は Array・Range・Hash・Enumerator だけ（ファイルで定義したクラスの
+Enumerable の本体はブロックなしで Enumerator を作らない）。Array・Hash は要素の数、Range は `range_size`、Enumerator は自分の `size`。 -/
+def enumrRecvSizeE : Expr :=
+  .ite (.orOp (.isA (.ivar enumrRecv) "Array") (.orOp (.isA (.ivar enumrRecv) "Hash")
+      (.orOp (.isA (.ivar enumrRecv) "Range") (.isA (.ivar enumrRecv) "Enumerator"))))
+    (.ite (.isA (.ivar enumrRecv) "Range") enumrRangeSizeE (.send (.ivar enumrRecv) "size" []))
+    (outOfModelE "Enumerator#size of an Enumerator of this receiver")
+
+/-- `range_reverse_size`（Range の `reverse_each` の Enumerator）。終わりが nil なら TypeError、始まりが Integer で終わりが数なら
+`range_size` と同じ、始まりが nil で終わりが Integer なら Infinity、始まりが Float なら TypeError（終わりのクラスの名前）、
+ほか（String）は nil。 -/
+def rangeRevSizeE : Expr :=
+  let cant (x : Expr) : Expr :=
+    .raiseC "TypeError" (.interp [.str "can't iterate from ", .ite (.isA x "Integer") (.str "Integer")
+      (.ite (.isA x "Float") (.str "Float") (.ite (.isA x "NilClass") (.str "NilClass") (.str "String")))])
+  .seq (.assign enumS (.send (.ivar enumrRecv) "begin" []))
+    (.seq (.assign enumL (.send (.ivar enumrRecv) "end" []))
+      (.ite (.isA (.var enumL) "NilClass") (cant (.var enumL))
+        (.ite (.isA (.var enumS) "Integer") enumrRangeSizeE
+          (.ite (.isA (.var enumS) "NilClass")
+            (.ite (.isA (.var enumL) "Integer") floatInfE (cant (.var enumL)))
+            (.ite (.isA (.var enumS) "Float") (cant (.var enumL)) .nil)))))
+
+/-- `enum_each_slice_size`: 受け手の数 `%s` が nil なら nil、Infinity ならそのまま、Integer なら `n` で割って切り上げ。 -/
+def enumrSliceSizeE : Expr :=
+  .ite (.isA (.var enumS) "NilClass") .nil
+    (.ite (.isA (.var enumS) "Integer")
+      (.binop .div (.binop .add (.var enumS) (.binop .sub (.ivar enumrArg) (.int 1))) (.ivar enumrArg))
+      (.ite (.binop .eq (.var enumS) floatInfE) (.var enumS) (outOfModelE "Enumerator#size of each_slice with a Float size")))
+
+/-- `enum_each_cons_size`: 受け手の数 `%s` が nil なら nil、ほかは `%s + (1 - n)` を 0 で下から押さえたもの（Infinity はそのまま）。 -/
+def enumrConsSizeE : Expr :=
+  .ite (.isA (.var enumS) "NilClass") .nil
+    (.seq (.assign enumR (.binop .add (.var enumS) (.binop .sub (.int 1) (.ivar enumrArg))))
+      (.ite (.binop .lt (.var enumR) (.int 0)) (.int 0) (.var enumR)))
+
+/-- 0 で下から押さえた `e`（`ruby_num_interval_step_size` の Integer の場合）。 -/
+def nonNegE (e : Expr) : Expr := .seq (.assign enumR e) (.ite (.binop .lt (.var enumR) (.int 0)) (.int 0) (.var enumR))
+
+/-- ArithmeticSequence でない Enumerator の `size`（覚えたメソッドの名前で分ける）。
+- chunk・chunk_while・slice_when・String の Range の `step`、String の `upto`: nil（大きさの関数を渡さない）
+- `times`（`int_dotimes_size`）: 負なら 0。`upto`・`downto`（`int_upto_size`・`int_downto_size`）: 端の差 + 1 を 0 で押さえたもの。
+  端が Integer でない形は意味論の対象外
+- `each_char`: 文字の数。`each_slice(n)`・`each_cons(n)`: 受け手の数から求める
+- `reverse_each`: Range なら `range_reverse_size`、ほかは受け手の数
+- ほか（`each`・`map`・`with_index` など）: 受け手の数（`enum_size`・`ary_enum_length`・`hash_enum_size`・`range_enum_size`・
+  `enumerator_enum_size`） -/
+def enumrPlainSizeE : Expr :=
+  .caseWhen (.ivar enumrMeth)
+    [[.sym "%chunk_y", .sym "%chunk_while_y", .sym "%slice_when_y", .sym "step"], [.sym "times"], [.sym "upto"],
+     [.sym "downto"], [.sym "each_char"], [.sym "each_slice"], [.sym "each_cons"], [.sym "reverse_each"]]
+    [.nil,
+     .ite (.binop .lt (.ivar enumrRecv) (.int 0)) (.int 0) (.ivar enumrRecv),
+     .ite (.isA (.ivar enumrRecv) "String") .nil
+       (.ite (.isA (.ivar enumrArg) "Integer")
+         (nonNegE (.binop .add (.binop .sub (.ivar enumrArg) (.ivar enumrRecv)) (.int 1)))
+         (outOfModelE "Enumerator#size of upto with a limit that is not an Integer")),
+     .ite (.isA (.ivar enumrArg) "Integer")
+       (nonNegE (.binop .add (.binop .sub (.ivar enumrRecv) (.ivar enumrArg)) (.int 1)))
+       (outOfModelE "Enumerator#size of downto with a limit that is not an Integer"),
+     .send (.ivar enumrRecv) "length" [],
+     .seq (.assign enumS enumrRecvSizeE) enumrSliceSizeE,
+     .seq (.assign enumS enumrRecvSizeE) enumrConsSizeE,
+     .ite (.isA (.ivar enumrRecv) "Range") rangeRevSizeE enumrRecvSizeE,
+     enumrRecvSizeE]
+
+/-- `Enumerator#size`: ArithmeticSequence なら `%aseq_size`（段階81）、ほかは `enumrPlainSizeE`（段階123。それまでは意味論の対象外）。 -/
+def enumrSizeE : Expr := .ite aseqP (.send (.ivar enumrRecv) "%aseq_size" []) enumrPlainSizeE
+
+/-- Enumerator の、ArithmeticSequence だけが持つメソッド（ほかの Enumerator では意味論の対象外。`size` は段階123 からほかの Enumerator も）と `first`。 -/
 def enumrAseqMethods : Methods :=
-  [enumMethod "Enumerator" "size" [] [] (aseqOrE "size" (.send (.ivar enumrRecv) "%aseq_size" [])),
+  [enumMethod "Enumerator" "size" [] [] enumrSizeE,
    -- ArithmeticSequence の引数なしの `first` は自分の式、ほかは Enumerable#first
    enumMethod "Enumerator" "first" [cmpA] [enumOptU]
      (.ite (.andOp aseqP (.var enumU)) (.send (.ivar enumrRecv) "%aseq_first" [])

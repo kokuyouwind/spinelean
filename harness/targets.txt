@@ -55,6 +55,7 @@ tests/programs/enum_stop_iter.rb EnumStopIter
 tests/programs/enum_with_index.rb EnumWithIndex
 tests/programs/enumerator_chunk.rb EnumeratorChunk
 tests/programs/enumerator_next.rb EnumeratorNext
+tests/programs/enumerator_size_spec.rb EnumeratorSizeSpec
 tests/programs/enumr_partition.rb EnumrPartition
 tests/programs/even_odd.rb EvenOdd
 tests/programs/fib.rb Fib output-by-spec
