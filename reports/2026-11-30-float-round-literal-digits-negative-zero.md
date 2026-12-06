@@ -3,6 +3,7 @@
 > このファイルは matz/spinel への報告候補の**下書き**です（未提出。提出するかどうかは人間が判断する）。
 > 見つけた経緯: 段階9（Float の `%` と `round(n)`。docs/decisions/2026-11-30-float-mod-round.md）で
 > CRuby 4.0.4 と固定した Spinel の `round(n)` を比べたときに見つけた。回帰テストは `tests/programs/float_round_neg_zero.rb`（`# spinel-bug:`）。
+> 束: T3・優先度: B
 
 ---
 

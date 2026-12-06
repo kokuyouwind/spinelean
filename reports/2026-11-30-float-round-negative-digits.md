@@ -5,6 +5,7 @@
 > `tests/programs/float_round_neg_digits.rb`（`# known-diff: spinel-float-round-negative-digits-double`。意味論の Spinel モードでは対象外）。
 > Spinel のソースのコメント（`sp_float_round_half_p` の上）に「負の桁数はまだ倍精度で割って掛けている」とあり、
 > 既知の未実装の可能性が高い。出すなら重複がないか確かめてから。
+> 束: T3・優先度: C
 
 ---
 

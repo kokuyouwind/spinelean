@@ -1,37 +1,59 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 
-# reports/*.md（Spinel への報告候補の下書き）が reports/README.md の一覧に1つずつ載っているかの検査（段階37）。
-# 一覧の表（「すべての下書き」）の行の下書き名と、束の表の名前が、ファイルと食い違っていたら終了ステータス 1。
+# reports/*.md（Spinel への報告候補の下書き）の検査（段階37。2026-12-06 から束と優先度は下書きの先頭に書く。
+# docs/decisions/2026-12-06-conflict-free-layout.md）。
+#
+#   ruby harness/check_reports.rb          # 検査する（make check の reports-check）
+#   ruby harness/check_reports.rb --list   # 束ごとの下書きの一覧を Markdown の表で出す
+#
+# 下書きの先頭に `> 束: Tn・優先度: X` があり、その束が reports/README.md の束の表にあること、表の束にはどれか下書きがあることを確かめる。
 # tests/programs の `# spinel-bug: reports/X.md` と harness/fuzz.rb の `report:` が指す下書きがあるかも確かめる。
 
+require_relative "report_meta"
+
 root = File.expand_path("..", __dir__)
-files = Dir[File.join(root, "reports", "*.md")].map { |f| File.basename(f, ".md") }.reject { |n| n == "README" }.sort
+drafts = ReportMeta.load(root)
 readme = File.read(File.join(root, "reports", "README.md"), encoding: "UTF-8")
+bundles = readme.scan(/^\| (T\d+) \| ([SABC]) \| ([^|\n]*) \|/).to_h { |t, pr, title| [t, { priority: pr, title: title.strip }] }
+
+regress = Hash.new { |h, k| h[k] = [] }
+Dir[File.join(root, "tests", "programs", "*.rb")].sort.each do |f|
+  File.read(f, encoding: "UTF-8").scan(%r{# spinel-bug: reports/(\S+)\.md}).flatten.each { regress[_1] << File.basename(f, ".rb") }
+end
+fuzz = Hash.new { |h, k| h[k] = [] }
+File.read(File.join(root, "harness", "fuzz.rb"), encoding: "UTF-8").scan(/id: "([\w+-]+)"[^}]*?report: "reports\/([^"]+)\.md"/m)
+    .each { |id, name| fuzz[name] << id }
+
+if ARGV.include?("--list")
+  bundles.each do |t, b|
+    members = drafts.select { |_, d| d[:bundle] == t }
+    puts "## #{t}（#{b[:priority]}）#{b[:title]}", "",
+         "| 下書き | 優先度 | 題 | 回帰 | 分類 |", "|---|---|---|---|---|"
+    members.each do |name, d|
+      puts "| #{name} | #{d[:priority]} | #{d[:title]} | #{regress[name].join(', ')} | #{fuzz[name].join(', ')} |"
+    end
+    puts
+  end
+  exit
+end
 
 errors = []
-rows = readme[/^## すべての下書き.*?(?=^## )/m].to_s.scan(/^\| (\d{4}-\d{2}-\d{2}-[^ |]+) \|/).flatten
-errors << "一覧に重複: #{rows.tally.select { |_, c| c > 1 }.keys.join(", ")}" if rows.uniq.size != rows.size
-(files - rows).each { |n| errors << "一覧にない下書き: #{n}" }
-(rows - files).each { |n| errors << "ファイルがない一覧の行: #{n}" }
-
-# 束の表に出てくる名前（日付なしの末尾）も、下書きのどれかに対応していること
-bundles = readme[/^\| 束 \|.*?(?=^おすすめ)/m].to_s
-bundled = bundles.scan(/^\| T\d+ \|[^|]*\|[^|]*\| ([^|]*) \|/).flatten.flat_map { |s| s.split(",").map(&:strip) }
-bundled.each do |name|
-  errors << "束の表の名前に対応する下書きがない: #{name}" unless files.any? { |f| f.end_with?("-#{name}") }
+drafts.each do |name, d|
+  if d[:bundle].nil?
+    errors << "下書きの先頭（--- より前）に `> 束: Tn・優先度: X` がない: #{name}"
+  elsif !bundles.key?(d[:bundle])
+    errors << "reports/README.md の束の表にない束: #{name} の #{d[:bundle]}"
+  end
 end
-files.each do |f|
-  errors << "束に入っていない下書き: #{f}" unless bundled.any? { |n| f.end_with?("-#{n}") }
-end
-errors << "束に重複: #{bundled.tally.select { |_, c| c > 1 }.keys.join(", ")}" if bundled.uniq.size != bundled.size
+(bundles.keys - drafts.values.map { _1[:bundle] }).each { errors << "下書きのない束: #{_1}" }
 
-refs = Dir[File.join(root, "tests", "programs", "*.rb")].flat_map { |f| File.read(f, encoding: "UTF-8").scan(%r{# spinel-bug: reports/(\S+)\.md}).flatten }
+refs = regress.keys
 refs += File.read(File.join(root, "harness", "fuzz.rb"), encoding: "UTF-8").scan(%r{report: "reports/([^"]+)\.md"}).flatten
-(refs.uniq - files).each { |n| errors << "参照先の下書きがない: reports/#{n}.md" }
+(refs.uniq - drafts.keys).each { |n| errors << "参照先の下書きがない: reports/#{n}.md" }
 
 if errors.empty?
-  puts "check_reports: ok (#{files.size} drafts, #{bundles.scan(/^\| T\d+ /).size} bundles)"
+  puts "check_reports: ok (#{drafts.size} drafts, #{bundles.size} bundles)"
 else
   warn errors.map { |e| "check_reports: #{e}" }
   exit 1

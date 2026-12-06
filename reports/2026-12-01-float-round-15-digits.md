@@ -6,6 +6,7 @@
 > テスト: `tests/programs/float_round_digits15.rb`（`# known-diff:`）。意味論の Spinel モードはこの範囲を対象外（`outOfModel`）にしている。
 > 分類: 下の 1・3 は Spinel 側の誤差（CRuby とも、正確な値の四捨五入とも違う）。2 は CRuby 自身の丸め（Spinel の方が正確な値に近い）
 > なので、報告するなら 1・3 だけにする。
+> 束: T3・優先度: C
 
 ---
 

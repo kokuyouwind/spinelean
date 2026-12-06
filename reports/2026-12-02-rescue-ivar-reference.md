@@ -3,6 +3,7 @@
 > このファイルは matz/spinel への報告候補の**下書き**です（未提出。提出するかどうかは人間が判断する）。
 > 見つけ方: 段階39（raise・rescue の追加。docs/decisions/2026-12-02-raise-rescue-defaults.md）の差分テストを書いているときに見つけた。
 > 回帰用の再現: `tests/programs/spinel_bug_rescue_ivar.rb`
+> 束: T13・優先度: B
 
 ---
 

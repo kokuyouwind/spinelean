@@ -4,7 +4,7 @@
 > 見つけた経緯: 段階80（2026-12-04）で、`slice_when`・`chunk_while` のブロックが例外を起こす形を意味論に入れ、
 > CRuby と Spinel で比べた。
 > テスト: `tests/programs/spinel_bug_slice_when_eager_raise.rb`。
-> 一覧: `reports/README.md` の束 T24。
+> 束: T24・優先度: S
 
 ---
 

@@ -4,6 +4,7 @@
 > 見つけた経緯: 段階35 のランダム差分テストで「未分類」として残った 604 番シードの 30 番（`--builtins`）。
 > 段階36 で縮小して原因を絞った。ファザーは `harness/fuzz.rb` の `COMPILE_BUGS` の `nested-block-call-arg` に分類する。
 > テスト: `tests/programs/nested_block_call_arg.rb`（`# spinel-bug:`）。
+> 束: T4・優先度: A
 
 ---
 

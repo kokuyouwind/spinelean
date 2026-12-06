@@ -4,6 +4,7 @@
 > 見つけ方: `harness/fuzz.rb`（seed 2 の 322 番を縮小）。ランダム差分テストは
 > `Fuzz::KNOWN_BUGS` の `call-args-right-to-left` として、この挙動で説明できる不一致を自動で分類する。
 > 回帰用の再現: `tests/programs/spinel_bug_call_arg_order.rb`
+> 束: T8・優先度: B
 
 ---
 

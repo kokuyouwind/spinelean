@@ -2,6 +2,13 @@ import SpinelSem.ShiftUniqLemmas
 import SpinelSem.RangeHashFindLemmas
 import SpinelSem.EnumMoreLemmas
 
+/-!
+# 段階91: 状態を変えるブロックを渡す Range・Hash・include Enumerable の `uniq`
+
+ブロックが状態を変えてよい `each` の約束 `EachYieldsW` から、組み込みの Range・Hash と include Enumerable のクラスの
+`uniq { ... }` の一般の仕様を示す。段階92 でブロックが受け手を書き換える形（`hash_uniq_blk_end`・`EachYieldsMW`）を足した。
+-/
+
 namespace SpinelSem
 
 theorem builtinEnumTarget_rangeUniq :

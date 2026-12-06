@@ -3,6 +3,7 @@
 > このファイルは matz/spinel への報告候補の**下書き**です（未提出。提出するかどうかは人間が判断する）。
 > 意図した仕様差（README に書かれていない）か、バグかは判断できていない。重要度は低い。
 > テスト: `tests/programs/string_to_i_0d.rb`（`# known-diff: spinel-to_i-0d-prefix`、意味論の Spinel モードは対象外）
+> 束: T12・優先度: C
 
 ---
 

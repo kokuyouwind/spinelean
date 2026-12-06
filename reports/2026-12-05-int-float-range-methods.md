@@ -4,7 +4,7 @@
 > 見つけた経緯: 段階98（2026-12-05）で、始まりが Integer で終わりが Float の Range（`1..2.5`）の繰り返しを意味論に入れて
 > CRuby と Spinel を比べた。
 > テスト: `tests/programs/spinel_bug_int_float_range_methods.rb`（`# spinel-bug:`）。
-> 一覧: `reports/README.md` の束 T28。
+> 束: T28・優先度: B
 
 ---
 

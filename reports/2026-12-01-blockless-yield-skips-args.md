@@ -6,6 +6,7 @@
 > テスト: `tests/programs/spinel_bug_yield_args_skipped.rb`（`# spinel-bug:`）。
 > ファザーは `yield(e)` を `block_given? ? yield(e) : yield(0)` に書き換えて意味論で再現できるものを
 > `spinel-bug:blockless-yield-skips-args`（既知）に分類する。
+> 束: T9・優先度: B
 
 ---
 

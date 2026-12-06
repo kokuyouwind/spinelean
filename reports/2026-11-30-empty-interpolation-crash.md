@@ -3,6 +3,7 @@
 > このファイルは matz/spinel への報告候補の**下書き**です（未提出。提出するかどうかは人間が判断する）。
 > 見つけ方: 段階2（不変な String）の挙動確認で、式展開の境界の例を CRuby と Spinel で実行した。
 > 回帰用の再現: `tests/programs/spinel_bug_empty_interp.rb`（`# spinel-bug:` 注釈つき）
+> 束: T7・優先度: A
 
 ---
 

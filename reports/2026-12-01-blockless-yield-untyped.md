@@ -6,6 +6,7 @@
 > テスト: `tests/programs/spinel_bug_blockless_yield.rb`（`# spinel-bug:`）。
 > ファザーは、ブロックなしの呼び出しにすべて `{ |__y| 0 }` を付けると Spinel がコンパイルできるものを
 > `spinel-bug:blockless-yield-untyped`（既知）に分類する（`Fuzz.explain_compile_error`）。
+> 束: T4・優先度: A
 
 ---
 

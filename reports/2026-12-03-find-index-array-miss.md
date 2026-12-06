@@ -3,7 +3,7 @@
 > このファイルは matz/spinel への報告候補の**下書き**です（未提出。提出するかどうかは人間が判断する）。
 > 見つけた経緯: 段階75（2026-12-03）で、意味論に `Array#==` を足し、`Hash#find_index([k, v])` を CRuby と Spinel で比べた。
 > テスト: `tests/programs/spinel_bug_find_index_array_miss.rb`。
-> 一覧: `reports/README.md` の束 T21。
+> 束: T21・優先度: B
 
 ---
 

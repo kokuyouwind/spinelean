@@ -5,6 +5,7 @@
 > テスト: `tests/programs/float_sum_init.rb`（`# known-diff: spinel-array-sum-float-init`、`# lean-out-of-model: spinel`）。
 > 分類: CRuby の中でも `Array#sum` と `Enumerable#sum` で振る舞いが違う（CRuby 固有の挙動に近い）。Spinel のバグとして出すかは要判断。
 > 意味論は CRuby モードで CRuby どおり（補正なし）、Spinel モードでは対象外にした。
+> 束: T12・優先度: C
 
 ---
 

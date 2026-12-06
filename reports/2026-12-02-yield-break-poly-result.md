@@ -4,6 +4,7 @@
 > 見つけた経緯: 段階35 のランダム差分テストで「未分類」として残った 603 番シードの 291 番（`--builtins`）。
 > 段階36 で縮小して原因を絞った。ファザーは `harness/fuzz.rb` の `COMPILE_BUGS` の `yield-break-poly-result` に分類する。
 > テスト: `tests/programs/yield_break_poly_result.rb`（`# spinel-bug:`）。
+> 束: T4・優先度: A
 
 ---
 

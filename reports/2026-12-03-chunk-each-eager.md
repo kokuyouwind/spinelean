@@ -3,7 +3,7 @@
 > このファイルは matz/spinel への報告候補の**下書き**です（未提出。提出するかどうかは人間が判断する）。
 > 見つけた経緯: 段階60（2026-12-03）で、`.to_a` をすぐにつけない `xs.chunk { ... }.each { ... }` を CRuby と Spinel で比べた。
 > テスト: `tests/programs/spinel_bug_chunk_each_order.rb`。
-> 一覧: `reports/README.md` の束 T20。
+> 束: T20・優先度: B
 
 ---
 

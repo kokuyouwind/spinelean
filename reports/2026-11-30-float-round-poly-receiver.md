@@ -4,6 +4,7 @@
 > 見つけた経緯: 段階9（docs/decisions/2026-11-30-float-mod-round.md）の目標プログラム `angle.rb` で、
 > Integer と Float の両方が渡るメソッドの戻り値を `round(2)` したら、Spinel だけ答えが違った。
 > 回帰テストは `tests/programs/float_round_poly.rb`（`# spinel-bug:`）。
+> 束: T3・優先度: S
 
 ---
 

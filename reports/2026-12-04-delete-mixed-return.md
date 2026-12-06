@@ -3,7 +3,7 @@
 > このファイルは matz/spinel への報告候補の**下書き**です（未提出。提出するかどうかは人間が判断する）。
 > 見つけた経緯: 段階79（2026-12-04）で、意味論の Array#delete を Float の要素に広げ、CRuby と Spinel で比べた。
 > テスト: `tests/programs/spinel_bug_delete_mixed_return.rb`。
-> 一覧: `reports/README.md` の束 T23。
+> 束: T23・優先度: B
 
 ---
 

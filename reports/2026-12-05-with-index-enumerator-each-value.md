@@ -4,7 +4,7 @@
 > 見つけた経緯: 段階103（2026-12-05）で、`with_index(offset)` の Enumerator の `each` を意味論に足すとき、ブロックの値を使う
 > メソッド（`map` など）を覚えた Enumerator を CRuby と Spinel で比べた（意味論ではこの形はまだ対象外）。
 > テスト: `tests/programs/map_with_index_each.rb`（段階105 で意味論に入れた形。`weighted_stored`）。
-> 一覧: `reports/README.md` の束 T18。
+> 束: T18・優先度: S
 
 ---
 

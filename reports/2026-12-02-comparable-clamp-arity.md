@@ -3,7 +3,7 @@
 > このファイルは matz/spinel への報告候補の**下書き**です（未提出。提出するかどうかは人間が判断する）。
 > 見つけた経緯: 段階43（module の関数と include Comparable）の差分テストを書いたときに見つけた。
 > テスト: `tests/programs/comparable_spinel_bugs.rb`（`# spinel-bug:`）。
-> 一覧: `reports/README.md` の束 T14（Comparable の端の違い）。
+> 束: T14・優先度: C
 
 ---
 

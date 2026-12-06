@@ -4,7 +4,7 @@
 > 見つけた経緯: 段階51（2026-12-03）で `loop` と `next` を CRuby と Spinel で比べた。
 > テスト: `tests/programs/spinel_bug_stop_iteration_result_map.rb`（段階56 で意味論が StopIteration#result を持つようになったので足した。
 > 段階56 で `select` の Enumerator も同じく違うことを確かめた）。
-> 一覧: `reports/README.md` の束 T19。
+> 束: T19・優先度: C
 
 ---
 

@@ -6,6 +6,7 @@
 > nil になりうる Integer にしていただけだった）。
 > テスト: `tests/programs/yield_block_return_nilable.rb`（`# spinel-bug:`）。ランダム差分テストは `harness/fuzz.rb` の
 > `explain_compile_error` が、`yield` のブロックの `return` を外すとコンパイルできるものをこのバグに分類する。
+> 束: T4・優先度: A
 
 ---
 

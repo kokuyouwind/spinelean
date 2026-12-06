@@ -6,6 +6,7 @@
 > CRuby と一致し、`proc { }`・`lambda { }` の本体の中で作った proc だけが違った。
 > テスト: `tests/programs/proc_return_nested.rb`（`# known-diff: spinel-nested-proc-return`）。意味論の Spinel モードは、
 > 本体に `return` を含む proc を書いた Proc の呼び出しを対象外（`nestedProcRetSpinel`）にしている。
+> 束: T2・優先度: S
 
 ---
 

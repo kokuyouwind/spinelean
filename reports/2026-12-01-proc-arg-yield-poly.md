@@ -6,6 +6,7 @@
 > テスト: `tests/programs/proc_arg_yield_poly.rb`（`# spinel-bug:`）。ランダム差分テストは `harness/fuzz.rb` の
 > `explain_compile_error` が、proc をほかのメソッドに渡さない形（`hN(q, e)` を `q.call(e)`）に書き換えるとコンパイルできるものを
 > このバグに分類する。
+> 束: T4・優先度: A
 
 ---
 

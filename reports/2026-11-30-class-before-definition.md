@@ -3,6 +3,7 @@
 > このファイルは matz/spinel への報告候補の**下書き**です（未提出。提出するかどうかは人間が判断する）。
 > Spinel はプログラム全体をコンパイル時に解析するので、意図した仕様差の可能性が高い（README には書かれていない）。重要度は低い。
 > テスト: `tests/programs/object_undefined_class.rb`（`# known-diff: spinel-static-class`、意味論の Spinel モードは対象外）
+> 束: T12・優先度: C
 
 ---
 

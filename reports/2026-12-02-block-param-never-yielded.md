@@ -4,7 +4,7 @@
 > 見つけた経緯: 段階37 のランダム差分テスト（シード 703、56 番、`--builtins`）で「未分類」として残った。
 > 手で縮小した。ファザーは `harness/fuzz.rb` の `COMPILE_BUGS` の `block-param-never-yielded` に分類する。
 > テスト: `tests/programs/block_param_never_yielded.rb`（`# spinel-bug:`）。
-> 一覧: `reports/README.md` の束 T4（yield の結果・ブロックの引数の型が決まらないときの C のコンパイルエラー）。
+> 束: T4・優先度: A
 
 ---
 
