@@ -1,6 +1,6 @@
-# Spinel への報告候補の下書きを private リポジトリに移す
+# Spinel への報告候補の下書きを非公開の Artifact に移す
 
-docs/decisions/2026-12-07-bug-reports-repo.md
+docs/decisions/2026-12-07-bug-reports-artifact.md
 
 ## 主張の変更
 

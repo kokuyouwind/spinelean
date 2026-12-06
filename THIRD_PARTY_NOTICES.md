@@ -1,7 +1,7 @@
 # Third-party notices
 
-spinelean is released under the MIT License (see `LICENSE`). The files below are derived from, or bundle,
-third-party works. They stay under the licenses shown here.
+spinelean is released under the MIT License (see `LICENSE`). The files below are derived from third-party
+works. They stay under the licenses shown here.
 
 ## Spinel
 
@@ -72,13 +72,3 @@ LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
 OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
 SUCH DAMAGE.
 ```
-
-## TLA+ tools (`tla/vendor/`)
-
-- `tla2tools.jar`: TLA+ tools (https://github.com/tlaplus/tlaplus), MIT License, Copyright (c) 2019 Microsoft Research.
-  The jar bundles third-party libraries under their own licenses (for example EPL-2.0 and Apache-2.0). Their license
-  texts ship inside the jar (`License.txt`, `META-INF/LICENSE.md`, `CommonsMath-LICENSE.txt`, `jline-LICENSE.txt`).
-- `CommunityModules-deps.jar`: TLA+ Community Modules (https://github.com/tlaplus/CommunityModules), MIT License,
-  Copyright (c) 2019 TLA+. The license text ships inside the jar (`LICENSE`).
-
-See `tla/vendor/README.md` for the exact versions.

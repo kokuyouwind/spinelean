@@ -2,7 +2,7 @@
 # frozen_string_literal: true
 
 # Spinel の upstream（matz/spinel の master）が、reports/ の下書きのバグを直したか・新しく壊したかを調べる。
-# 下書きは private リポジトリ spinel-bug-reports にあり、その clone の場所を環境変数 SPINEL_BUG_REPORTS に入れる（harness/report_meta.rb）。
+# 下書きは非公開の Artifact「Spinel バグ報告の下書き」にあり、その写しの場所を環境変数 SPINEL_BUG_REPORTS に入れる（harness/report_meta.rb）。
 #
 #   $CRUBY harness/upstream_check.rb [--upstream-dir DIR] [--ref REF] [--previous FILE] [--no-fetch]
 #

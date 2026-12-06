@@ -31,7 +31,6 @@ check-static: proofs
 check-static: tables-check
 check-static: ruby-lean
 check-static: spinelean-specs
-check-static: tla-smoke
 check-static: reports-check
 check-static: layout-check
 
@@ -115,7 +114,7 @@ layout-check:
 	$(CRUBY) scripts/layout_check.rb
 
 # Spinel への報告候補の下書きの先頭の束が一覧にあり、tests/programs・fuzz.rb が指す下書きがあるか。
-# 下書きは private リポジトリ spinel-bug-reports にあり、SPINEL_BUG_REPORTS にその clone の場所を入れたときだけ調べる
+# 下書きは非公開の Artifact「Spinel バグ報告の下書き」にあり、SPINEL_BUG_REPORTS にその写しの場所を入れたときだけ調べる
 .PHONY: reports-check
 reports-check:
 	$(CRUBY) harness/check_reports.rb
@@ -160,13 +159,6 @@ spinelean-specs: $(LEAN_DEP)
 .PHONY: spinelean-add-check
 spinelean-add-check: $(LEAN_DEP)
 	$(CRUBY) harness/spinelean_add_check.rb
-
-# TLC が固定した jar で動くことの確認（tla/vendor/SHA256SUMS の照合と smoke 仕様）
-.PHONY: tla-smoke
-tla-smoke:
-	cd tla/vendor && sha256sum -c SHA256SUMS
-	cd tla/vendor/smoke && java -cp "$(TLA2TOOLS)" tlc2.TLC -deadlock -metadir ../../../build/tlc-states -config Smoke.cfg Smoke.tla > ../../../build/tlc-smoke.log 2>&1 || (cat ../../../build/tlc-smoke.log; exit 1)
-	@echo "tla-smoke: ok"
 
 # spinelean がよそのテストのプログラムをどれだけ拾えるか（Spinel のテストと CRuby の bootstraptest。harness/coverage.rb）。
 # 数十分かかるので make check には入れない。結果を docs/coverage/ に書く。bootstraptest は CRUBY_BOOTSTRAPTEST に

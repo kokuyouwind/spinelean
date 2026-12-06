@@ -13,8 +13,8 @@
 # 4. Makefile の `.PHONY` が1行に1つ
 # 5. リポジトリのファイルが、外から開けないページ（claude.ai の Artifact やセッション）へのリンクを持たない。
 #    公開する文書から読めない参照を残さないため
-# 6. Spinel への報告候補の下書き（reports/）を置かない。下書きは private リポジトリ spinel-bug-reports に置く
-#    （docs/decisions/2026-12-07-bug-reports-repo.md）
+# 6. Spinel への報告候補の下書き（reports/）を置かない。下書きは非公開の Artifact「Spinel バグ報告の下書き」に置く
+#    （docs/decisions/2026-12-07-bug-reports-artifact.md）
 
 require "digest"
 
@@ -86,8 +86,8 @@ tracked.each do |rel|
 end
 
 if tracked.any? { _1.start_with?("reports/") }
-  errors << "reports/ に下書きがある。Spinel への報告候補の下書きは private リポジトリ spinel-bug-reports の reports/ に置く" \
-            "（docs/decisions/2026-12-07-bug-reports-repo.md）"
+  errors << "reports/ に下書きがある。Spinel への報告候補の下書きは非公開の Artifact「Spinel バグ報告の下書き」の reports/ に置く" \
+            "（docs/decisions/2026-12-07-bug-reports-artifact.md）"
 end
 
 if errors.empty?

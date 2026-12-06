@@ -1,10 +1,10 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 
-# Spinel への報告候補の下書き（private リポジトリ spinel-bug-reports の reports/*.md）の検査
+# Spinel への報告候補の下書き（非公開の Artifact「Spinel バグ報告の下書き」の reports/*.md）の検査
 # （束と優先度は下書きの先頭に書く。docs/decisions/2026-12-06-conflict-free-layout.md）。
 # 下書きの場所は環境変数 SPINEL_BUG_REPORTS（harness/report_meta.rb）。未設定なら、検査を飛ばしたことを出して成功で終わる
-# （下書きを持たない人も make check を流せるように。docs/decisions/2026-12-07-bug-reports-repo.md）。
+# （下書きを持たない人も make check を流せるように。docs/decisions/2026-12-07-bug-reports-artifact.md）。
 #
 #   ruby harness/check_reports.rb          # 検査する（make check の reports-check）
 #   ruby harness/check_reports.rb --list   # 束ごとの下書きの一覧を Markdown の表で出す
@@ -16,7 +16,7 @@ require_relative "report_meta"
 
 root = File.expand_path("..", __dir__)
 unless ReportMeta.root
-  puts "check_reports: skipped (#{ReportMeta::ENV_NAME} is not set; the drafts live in the private repository spinel-bug-reports)"
+  puts "check_reports: skipped (#{ReportMeta::ENV_NAME} is not set; the drafts live in a private artifact)"
   exit
 end
 reports_dir = ReportMeta.dir!

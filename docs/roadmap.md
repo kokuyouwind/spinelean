@@ -78,5 +78,5 @@ shellwords・uri・time などは本体が正規表現に依存する L3 の領�
 - 機能追加の段階とは分け、実証専用の変更で行う。ラインの完了条件には入れない
 - 題材は実物から写して `tests/programs/` に置き、出典（ファイルとコミット）とライセンスを明記する（Spinel は MIT、ruby/date・ipaddr は Ruby ライセンスまたは BSD-2-Clause、CRuby は Ruby ライセンスまたは BSD-2-Clause）。`bin/spinelean add` で定理の対象に登録し、仕様は `Specs/<Module>.lean` の「メソッドの仕様」より下に書く
 - 写す際に書き換えた箇所（レシーバを引数にする、`div` を `/` にするなど）はファイル先頭に記載する。書き換えは意味を変えない範囲に限る
-- Spinel の C 実装を Ruby に置き換える提案（`to_s(base)`・`to_i(base)` など）は報告の下書き（private リポジトリ spinel-bug-reports）にとどめ、提出はユーザーが判断する
+- Spinel の C 実装を Ruby に置き換える提案（`to_s(base)`・`to_i(base)` など）は報告の下書き（非公開の Artifact「Spinel バグ報告の下書き」）にとどめ、提出はユーザーが判断する
 - 題材を写した結果が CRuby と Spinel で異なれば、通常の差分テストの不一致と同様に分類して報告の下書きにする
