@@ -481,3 +481,8 @@ Enumerator 自身を書き換えてよい形の `arr_enum_chunkStopsW` を足し
 ブロックが決まった番地を書き換えてよい `select`・`reject`・`filter_map` の一般形 `enumr_select_endWM`・`enumr_reject_endWM`・
 `enumr_filter_map_endWM` を足し、段階64・65 の `enumr_select_endW`・`enumr_reject_endW`・`enumr_filter_map_endW` はその系として
 証明し直した（主張は同じ）。段階109 の `enumr_arr_map_mut` は切り出した `arr_enum_packYieldsW` を使う証明に組み直した（主張は同じ）。
+
+段階111（2026-12-06、`docs/decisions/2026-12-06-enum-range-self.md`）は凍結した主張も既存の補題の主張も変えていない。意味論も変えていない。
+受け手を問わない形 `enum_chunkStopsE`・`enumr_each_map_mut`・`enumr_each_select_mut`・`enumr_each_reject_mut`・`enumr_each_filter_map_mut`
+を足し、段階109・110 の `arr_enum_chunkStopsE`・`enumr_arr_map_mut`・`enumr_arr_select_mut`・`enumr_arr_reject_mut`・
+`enumr_arr_filter_map_mut`・`arrEnumRecv_of_append` と段階71 の `range_packStopsW` はその系として証明し直した（主張は同じ）。

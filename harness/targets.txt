@@ -119,3 +119,4 @@ tests/programs/map_mutating.rb MapMutating
 tests/programs/enum_self_next.rb EnumSelfNext
 tests/programs/enum_stop_iter.rb EnumStopIter
 tests/programs/enum_self_select.rb EnumSelfSelect
+tests/programs/enum_range_self.rb EnumRangeSelf
