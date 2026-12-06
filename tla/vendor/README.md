@@ -8,7 +8,7 @@ TLC と CommunityModules はこのディレクトリの jar に固定する。�
 | `tla2tools.jar` | https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar | nightly、ビルド 2026-11-28T00:44:11Z（`TLC ... Version 2026.11.28.004411`） |
 | `CommunityModules-deps.jar` | https://github.com/tlaplus/CommunityModules/releases/download/202611191749/CommunityModules-deps.jar | リリース `202611191749` |
 
-ライセンス: どちらも MIT（tlaplus/tlaplus、tlaplus/CommunityModules）。
+ライセンス: どちらも MIT（tlaplus/tlaplus、tlaplus/CommunityModules）。`tla2tools.jar` は EPL-2.0・Apache-2.0 などのライブラリを同梱していて、その許諾文は jar の中にある（リポジトリ直下の `THIRD_PARTY_NOTICES.md`）。
 
 ## なぜ jar をリポジトリに置くのか
 

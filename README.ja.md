@@ -155,3 +155,7 @@ make check
 ```
 
 `make check` は Lean のビルド、`sorry`・公理の監査（`scripts/check-proofs.sh` と `scripts/AxiomAudit.lean`）、パーサと意味論の対応表の照合、生成物の鮮度検査、CRuby・Spinel・意味論の差分テスト、固定シードのランダム差分テスト、`bin/spinelean` のスモークテスト、TLC の動作確認を一括で実行する。
+
+## ライセンス
+
+spinelean は [MIT ライセンス](LICENSE)で公開する。一部のテストプログラムは Spinel と CRuby のコードから写したもので、`tla/vendor/` には TLA+ のツールを同梱している。これらは元のライセンスに従う。詳しくは [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) を参照。
