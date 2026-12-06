@@ -486,3 +486,8 @@ Enumerator 自身を書き換えてよい形の `arr_enum_chunkStopsW` を足し
 受け手を問わない形 `enum_chunkStopsE`・`enumr_each_map_mut`・`enumr_each_select_mut`・`enumr_each_reject_mut`・`enumr_each_filter_map_mut`
 を足し、段階109・110 の `arr_enum_chunkStopsE`・`enumr_arr_map_mut`・`enumr_arr_select_mut`・`enumr_arr_reject_mut`・
 `enumr_arr_filter_map_mut`・`arrEnumRecv_of_append` と段階71 の `range_packStopsW` はその系として証明し直した（主張は同じ）。
+
+段階112（2026-12-06、`docs/decisions/2026-12-06-aseq-self.md`）は凍結した主張も既存の補題の主張も変えていない。意味論も変えていない。
+呼ぶときの状態の前提を任意にした形 `chunkStopsW_layer`・`enumr_pack_map_mut`・`enumr_pack_select_mut`・`enumr_pack_reject_mut`・
+`enumr_pack_filter_map_mut` を足し、`packStopsW_layer` と段階111 の `enumr_each_map_mut`・`enumr_each_select_mut`・`enumr_each_reject_mut`・
+`enumr_each_filter_map_mut` はその系として証明し直した（主張は同じ）。
