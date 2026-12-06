@@ -7,13 +7,13 @@ spinelean の Ruby ファイルについて、`lean/SpinelSem/Specs/<Module>.lea
 1. `bin/spinelean check FILE.rb` で、spinelean で読み込めて意味論の挙動が定まることを確かめる。
 2. `bin/spinelean add FILE.rb Module` で定理の対象に登録する。
    - ファイル全体の出力定理（`program_output`）は、意味論の評価器で計算し、`decide +kernel` で自動証明される。
-   - 計算が重すぎると停止し、`--by-spec` の利用が案内される（段階26）。
+   - 計算が重すぎると停止し、`--by-spec` の利用が案内される。
 3. 計算が重いプログラムには `bin/spinelean add FILE.rb Module --by-spec` を使う。全体の出力に関する主張（`ProgramOutput`）だけが生成され、証明は手動で書く。
-   トップレベルが `def` と `puts f(リテラル, ...)` だけのプログラムなら、次の 2 つも自動で生成される（段階27）。
+   トップレベルが `def` と `puts f(リテラル, ...)` だけのプログラムなら、次の 2 つも自動で生成される。
    - 呼び出しの仕様 `CallSpecs`: トップレベルの各呼び出し `f(...)` が、状態を変えずに意味論の計算結果を返すこと
    - `program_output_of_calls`: `CallSpecs` から全体の出力 `ProgramOutput` が導かれること（自動証明済み）
    さらに手動で記述する領域へ、メソッドごとの仕様のひな形（`<メソッド名>_call`）と `call_specs`・`program_output` が `sorry` 付きで生成される。
-   それ以外の構成（変数代入・配列・ループ・クラスなどを含む場合）では、トップレベルの文ごとの仕様が生成される（段階28。5 節）。
+   それ以外の構成（変数代入・配列・ループ・クラスなどを含む場合）では、トップレベルの文ごとの仕様が生成される（5 節）。
 4. `sorry` を埋める。`bin/spinelean specs` で残っている `sorry` や、手動で書くべき定理がそろっているかを確認できる。
 5. すべて埋めたら `bin/spinelean specs` と `make check` を実行する（公理の検査は `make check` 内の `proofs` が全定数に対して行う）。
 
@@ -85,7 +85,7 @@ simp [rubym, Fib.Code.«fib», Fib.«fib», binop_int, lit_run h1, evalBinOp_sub
 | `return` で抜ける | `table_call_ret_pure` | `Specs/EarlyReturn.lean` |
 | 例外で止まる | `table_call_error` | `Specs/Fib.lean` の `fib_call_overflow` |
 | 他のメソッドを呼ぶ | 呼ばれるメソッドの仕様を先に証明し、`simp [..., g_call]` に渡す | `Specs/Calendar.lean` の `common_year_call` |
-| `puts`・`p` で出力する | `table_call`（本体実行後の状態 `st2` を書いて示し、出力が増えた状態を結論にする）。`p` の1回分は `pM_int_run` など（`lean/SpinelSem/PLemmas.lean`） | `Specs/PTrace.lean` の `tri_call`（段階29） |
+| `puts`・`p` で出力する | `table_call`（本体実行後の状態 `st2` を書いて示し、出力が増えた状態を結論にする）。`p` の1回分は `pM_int_run` など（`lean/SpinelSem/PLemmas.lean`） | `Specs/PTrace.lean` の `tri_call` |
 
 ### 再帰
 
@@ -104,7 +104,7 @@ simp [rubym, Fib.Code.«fib», Fib.«fib», binop_int, lit_run h1, evalBinOp_sub
 
 不変条件 `P`、ループ終了時の性質 `Q`、減少する量 `μ` を決め、1 回分の本体を `simp` で計算して `P` が保たれることを示す。
 
-## 4. トップレベルの文ごとの仕様（段階28）
+## 4. トップレベルの文ごとの仕様
 
 トップレベルが `def` と `puts f(リテラル, ...)` だけでないプログラムでは、`--by-spec` が生成領域に次を書き出す（例: `tests/spinelean_add/steps.rb`、証明を埋めた例は `tests/spinelean_add/SpineleanSteps.hand.lean`）。
 
@@ -131,7 +131,7 @@ theorem call3 (m : IntMode) : Call3 m := by
 - 軽い文は評価器で示してよい。ひな形のコメントにある `cases m <;> exact topStep_of_eval (F := ...) (by decide +kernel) (by simp [Conv])` を使って `Step<i>` を示せる（呼び出しの文なら、`program_output` 内の `step<i>_of_call call<i>` をこの `step<i>` に置き換える）。重い呼び出し（`fib(30)` など）だけをメソッド仕様から示せばよい。
 - Proc を含む状態は評価器の結果と直接比べられないため、メソッドを呼ばない文でも評価器では示さない。段階31 から、こうした文は深さによらない計算として `rfl` で示す（`topStep_pure`）。
 
-### オブジェクトのメソッド・`C.new`・ブロックつきの呼び出し（段階30）
+### オブジェクトのメソッド・`C.new`・ブロックつきの呼び出し
 
 段階30 から、次の文（およびそれらを `x = ...`・`puts ...` にしたもの。レシーバと引数は変数・リテラル・配列やハッシュのリテラル）も呼び出しとして扱い、`Call<i>` から `Step<i>` を自動で導く（例: `tests/spinelean_add/objects.rb`、証明を埋めた例は `tests/spinelean_add/SpineleanObjects.hand.lean`）。
 
@@ -146,7 +146,7 @@ theorem call3 (m : IntMode) : Call3 m := by
 - ブロック付き呼び出しの `Call<i>`（`TopCallBlock`）は、呼び出し元のローカル変数を `frames` に積み、文脈の `blk` にブロックを入れて `f&` を呼んだ結果を表す。`break` で抜けたときは `.error (.brkOut ...)` のような途中形式のまま書き、`frames` を戻す計算は `step<i>_of_call` が `rfl` で処理する。高階の仕様（ブロックの仕様を仮定に取る形）は `Specs/SearchBreak.lean` の `each_below_run` や `Specs/Bag.lean` を参考にする。軽い呼び出しであれば、深さを `k + 2` にして `cases m <;> rfl` で計算できることもある（`SpineleanObjects.hand.lean` の `call5`）。
 - ブロック付きでしか呼ばれないトップレベルメソッドには、ブロックなしの仕様ひな形（`<メソッド名>_call`）を作らない。
 
-### 入れ子の呼び出し（段階31）
+### 入れ子の呼び出し
 
 呼び出しが式の中に入れ子になった文（例: `puts Point.new(1, 2).add(Point.new(3, 4)).sum`、`y = sq(3) + 1`、`puts sq(sq(2)) - y`、`puts "#{sq(y)} and #{y}"`、`s.push(2).push(3)`、`puts inc.call(5)`）では、文中の呼び出しを評価順に並べ、j 番目の呼び出し仕様 `Call<i>_<j>` を生成する（例: `tests/spinelean_add/nested.rb`、証明を埋めた例は `tests/spinelean_add/SpineleanNested.hand.lean`）。
 `Step<i>` は `step<i>_of_calls : (∀ m, Call<i>_1 m) → … → ∀ m, Step<i> m` が自動で導く。手動で書くのは `call<i>_<j>` だけで、書き方は `Call<i>` と同じ（呼び出し前の状態 `st<i-1>_<j>a` でメソッド仕様を適用する）。
@@ -156,7 +156,7 @@ theorem call3 (m : IntMode) : Call3 m := by
 - 同じメソッドを何度も呼ぶ場合は、`TopCall` 形式の補題を1つ書いて使い回すと短く書ける（`SpineleanNested.hand.lean` の `sq_top`）。
 - 途中の部分式が例外で止まる文は自動分割されない（`step<i>` を手動で書く）。
 
-### 組み込みのメソッドへのブロックつきの呼び出しと、`&` で Proc を渡す呼び出し（段階32）
+### 組み込みのメソッドへのブロックつきの呼び出しと、`&` で Proc を渡す呼び出し
 
 例: `tests/spinelean_add/blocks.rb`、証明を埋めた例は `tests/spinelean_add/SpineleanBlocks.hand.lean`。
 

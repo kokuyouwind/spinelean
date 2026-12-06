@@ -17,7 +17,7 @@
 | L0 | Integer・Float・ASCII の String・Array・Hash・Range・ブロック・Proc・継承なしのクラス・return・よく使う組み込み（段階0〜36） | 到達 |
 | L1 | Symbol・定数・多重代入（段階38 で実装）・`raise` / `rescue`・`is_a?`・デフォルト引数（段階39 で実装）・継承・組み込みクラスを開いてメソッドを追加する構文（段階40 で実装）・`rescue` の `else`・`retry`・Struct（段階41 で実装）・Data・module の include（段階42 で実装）・module 関数 `def self.f`・`M::K`・`include Comparable`・組み込みの `<=>`（段階43 で実装）・`include Enumerable`（段階44 で実装）・残りの Enumerable（`sort_by`・`group_by`・`tally` など）・Array と Range の `each_with_object`・Integer の `step`（段階45 で実装。組み込みの Array・Range・Hash の Enumerable は段階46、Float の `step`・`zip`・`minmax`・`minmax_by`・入れ子のブロック引数分解は段階47、配列を分解して受け取るブロック・`chunk_while`・`slice_when`・String 配列の `min`・`max`・`sort` は段階48、`print`・`format`・`sprintf`・`printf`・`String#%` は段階49 で実装） | 進行中 |
 | L2 | ビット演算・バイナリ String・`bytes` / `pack`・変更可能な String | その次 |
-| L3 | 入出力・正規表現・スレッド・メタプログラミング | 意味論に入れない（対象外は CLAUDE.md と拡張計画のとおり） |
+| L3 | 入出力・正規表現・スレッド・メタプログラミング | 意味論に入れない（対象外は CLAUDE.md の「意味論のルール」のとおり） |
 
 組み込みクラスを開いてメソッドを追加する構文（`class Integer; def gcd(other) ... end; end`）は、今回の調査で L1 に追加した。
 Spinel 自身も `builtins/*.rb` をこの構文で記述し、レシーバを第1引数にした関数へ書き換えて使っているため、Spinel の文法要素として網羅の対象になる。
@@ -26,7 +26,7 @@ L1 内の着手順は、これまでどおり段階ごとにユーザーが選�
 ## 実証（ラインを越えたら証明する性質）
 
 題材は「Ruby で書く意味がある、または Ruby 側で完結している、Ruby 実行の土台となるコード」から選んだ。
-アプリケーションではなく、Spinel や CRuby が実際に Ruby で実装している組み込み機能とライブラリが対象だ。調査の詳細と一覧表は Claude Doc「証明する価値のある Ruby の土台（裏とり）」にある。
+アプリケーションではなく、Spinel や CRuby が実際に Ruby で実装している組み込み機能とライブラリが対象だ。調査の詳細と一覧表は非公開のメモにあり、下の表はその要約である。
 
 難しさは、必要な機能を実装したあとに手動で書く仕様証明の分量見積もりを表す。目安は `Specs/Gcd.lean`（106 行）、`Specs/InsertionSort.lean`（319 行）、`Specs/Tally.lean`（419 行）である。低は 150 行まで、中は 150〜400 行、高はそれ以上か新しい補題の層が必要なものとする。
 
@@ -75,7 +75,7 @@ shellwords・uri・time などは本体が正規表現に依存する L3 の領�
 
 ## 実証の進め方
 
-- 機能追加の段階とは分け、実証専用のスレッドで行う。ラインの完了条件には入れない
+- 機能追加の段階とは分け、実証専用の変更で行う。ラインの完了条件には入れない
 - 題材は実物から写して `tests/programs/` に置き、出典（ファイルとコミット）とライセンスを明記する（Spinel は MIT、ruby/date・ipaddr は Ruby ライセンスまたは BSD-2-Clause、CRuby は Ruby ライセンスまたは BSD-2-Clause）。`bin/spinelean add` で定理の対象に登録し、仕様は `Specs/<Module>.lean` の「メソッドの仕様」より下に書く
 - 写す際に書き換えた箇所（レシーバを引数にする、`div` を `/` にするなど）はファイル先頭に記載する。書き換えは意味を変えない範囲に限る
 - Spinel の C 実装を Ruby に置き換える提案（`to_s(base)`・`to_i(base)` など）は `reports/` に下書きするにとどめ、提出はユーザーが判断する
