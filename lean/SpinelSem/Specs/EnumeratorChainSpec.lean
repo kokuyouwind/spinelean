@@ -54,7 +54,7 @@ theorem pair_count_call (k : Nat) (n : Int) (c : Ctx) (st : St) (hn : n < 2 ^ 61
   obtain ⟨fs1, hmk1, hE1⟩ := times_enumr (ms := ecMs) (k := k + 2) (n := n) (c := c)
     (st := { env := E1, out := st.out, heap := st.heap, frames := st.frames }) ecMs_free (ecMs_nodef _ (by simp))
   obtain ⟨g1, hg1, hr1, hm1, -⟩ := hE1
-  obtain ⟨fs2, hmk2, hg2, hr2, hm2, ha2⟩ := enumr_each_slice_enumr (ms := ecMs) (k := k + 2) (b := st.heap.length)
+  obtain ⟨fs2, hmk2, hg2, hr2, hm2, ha2, -⟩ := enumr_each_slice_enumr (ms := ecMs) (k := k + 2) (b := st.heap.length)
     (c := c) (n := 2) (st := { env := E1, out := st.out, heap := st.heap ++ [HeapObj.fields fs1], frames := st.frames })
     ecMs_free (ecMs_nodef _ (by simp)) (by decide) (by decide)
   have hm0 : 0 ≤ max n 0 := by omega
@@ -97,7 +97,7 @@ theorem window_count_call (k pa : Nat) (xs : List Value) (w : Int) (c : Ctx) (st
   obtain ⟨fs1, hmk1, hE1⟩ := arr_each_enumr (ms := ecMs) (k := k + 2) (b := pa) (c := c)
     (st := { env := E1, out := st.out, heap := st.heap, frames := st.frames }) ecMs_free
   obtain ⟨g1, hg1, hr1, hm1, -⟩ := hE1
-  obtain ⟨fs2, hmk2, hg2, hr2, hm2, ha2⟩ := enumr_each_cons_enumr (ms := ecMs) (k := k + 2) (b := st.heap.length)
+  obtain ⟨fs2, hmk2, hg2, hr2, hm2, ha2, -⟩ := enumr_each_cons_enumr (ms := ecMs) (k := k + 2) (b := st.heap.length)
     (c := c) (n := w) (st := { env := E1, out := st.out, heap := st.heap ++ [HeapObj.fields fs1], frames := st.frames })
     ecMs_free (ecMs_nodef _ (by simp)) hw (by omega)
   have hl' : ((xs.length : Nat) : Int) < 2 ^ 61 := by exact_mod_cast hl

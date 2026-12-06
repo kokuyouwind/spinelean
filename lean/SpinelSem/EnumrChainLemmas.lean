@@ -31,7 +31,8 @@ theorem enumr_size_arg_enumr {ms : Methods} {k b : Nat} {c : Ctx} {st : St} {f m
     ∃ fs, dispatch (table ms (k + 2)) (.ref "Enumerator" b) f [.int n] c st =
       (.ok (.ref "Enumerator" st.heap.length), { st with heap := st.heap ++ [.fields fs] }) ∧
       fieldsGet (st.heap ++ [.fields fs]) st.heap.length = some fs ∧ Env.lookup fs enumrRecv = .ref "Enumerator" b ∧
-      Env.lookup fs enumrMeth = .sym f ∧ Env.lookup fs enumrArg = .int n := by
+      Env.lookup fs enumrMeth = .sym f ∧ Env.lookup fs enumrArg = .int n ∧
+      Env.lookup fs enumrPos = .nil ∧ Env.lookup fs enumrDone = .nil ∧ Env.lookup fs enumrHasPeek = .nil := by
   obtain ⟨h1, h2, h3⟩ := hr
   obtain ⟨h4, h5, h6⟩ := hms "Enumerator#initialize" (by decide)
   have hpr : (enumSizeArgE f msg (.ite .blockGiven E (enumrNewE f (.var cmpA)))).hasProcRet = false := by
@@ -54,14 +55,16 @@ theorem enumr_size_arg_enumr {ms : Methods} {k b : Nat} {c : Ctx} {st : St} {f m
                         ((Expr.ivarSet enumrArg (Expr.var enumE3)).seq (Expr.var ctorKey))))).hasProcRet = false := by decide
    simp only [hpr2, withHomeO_false]) <;>
   simp [denote, rubym, dispatch, dispatchO, allocName, allocO, ivarSet, ivarSetO, curRef, List.lookup, ctorKey, cmpA, cmpB,
-    enumE3, Env.set, List.filter, fieldsGet, St.setHeap, denoteArgs_nil, enumrArg, enumrMeth, enumrRecv, Env.lookup, catchRetO]
+    enumE3, Env.set, List.filter, fieldsGet, St.setHeap, denoteArgs_nil, enumrArg, enumrMeth, enumrRecv, Env.lookup, catchRetO,
+    enumrPos, enumrDone, enumrHasPeek]
 
 theorem enumr_each_slice_enumr {ms : Methods} {k b : Nat} {c : Ctx} {st : St} {n : Int}
     (hms : EnumrFree ms) (hr : NoDef ms "Enumerator#each_slice") (hn : 0 < n) (hn' : n < 2 ^ 62) :
     ∃ fs, dispatch (table ms (k + 2)) (.ref "Enumerator" b) "each_slice" [.int n] c st =
       (.ok (.ref "Enumerator" st.heap.length), { st with heap := st.heap ++ [.fields fs] }) ∧
       fieldsGet (st.heap ++ [.fields fs]) st.heap.length = some fs ∧ Env.lookup fs enumrRecv = .ref "Enumerator" b ∧
-      Env.lookup fs enumrMeth = .sym "each_slice" ∧ Env.lookup fs enumrArg = .int n := by
+      Env.lookup fs enumrMeth = .sym "each_slice" ∧ Env.lookup fs enumrArg = .int n ∧
+      Env.lookup fs enumrPos = .nil ∧ Env.lookup fs enumrDone = .nil ∧ Env.lookup fs enumrHasPeek = .nil := by
   obtain ⟨E, ht, hE⟩ := builtinEnumTarget_enumrEachSliceNB
   exact enumr_size_arg_enumr hms hr ht hE hn hn' (by simp)
 
@@ -70,7 +73,8 @@ theorem enumr_each_cons_enumr {ms : Methods} {k b : Nat} {c : Ctx} {st : St} {n 
     ∃ fs, dispatch (table ms (k + 2)) (.ref "Enumerator" b) "each_cons" [.int n] c st =
       (.ok (.ref "Enumerator" st.heap.length), { st with heap := st.heap ++ [.fields fs] }) ∧
       fieldsGet (st.heap ++ [.fields fs]) st.heap.length = some fs ∧ Env.lookup fs enumrRecv = .ref "Enumerator" b ∧
-      Env.lookup fs enumrMeth = .sym "each_cons" ∧ Env.lookup fs enumrArg = .int n := by
+      Env.lookup fs enumrMeth = .sym "each_cons" ∧ Env.lookup fs enumrArg = .int n ∧
+      Env.lookup fs enumrPos = .nil ∧ Env.lookup fs enumrDone = .nil ∧ Env.lookup fs enumrHasPeek = .nil := by
   obtain ⟨E, ht, hE⟩ := builtinEnumTarget_enumrEachConsNB
   exact enumr_size_arg_enumr hms hr ht hE hn hn' (by simp)
 

@@ -3945,8 +3945,17 @@ def enumrRevSyncE : Expr :=
           (.ivarSet enumrPos (.binop .sub (.binop .sub (.var enumL) (.int 1)) (.var enumQ)))))
       (.bool true)))))
 
+/-- 段階126: この Enumerator を回すと、元をたどった受け手が書き換えられない値（Integer・Range・ArithmeticSequence の内部の配列）を
+回すだけか（`%restartable`）。受け手が Enumerator ならその Enumerator に聞く。そうなら、`next` のたびに最初から回し直しても、CRuby の
+Fiber が途中で止めて続きから回すのと同じ値の列になる。配列・Hash・String・ブロックを覚えた `chunk` などの組の配列は false。 -/
+def enumrRestartableE : Expr :=
+  .ite (.isA (.ivar enumrRecv) "Enumerator") (.send (.ivar enumrRecv) "%restartable" [])
+    (.ite (.isA (.ivar enumrRecv) "Integer") (.bool true)
+      (.ite (.isA (.ivar enumrRecv) "Range") (.bool true) (.binop .eq (.ivar enumrMeth) (.sym aseqName))))
+
 /-- `next`・`peek` を意味論で扱えるか（扱えなければ意味論の対象外）。レシーバが Enumerator（`with_index` など）ならその Enumerator に聞く
-（段階124: 自分が `each_slice`・`each_cons`・`reverse_each` なら意味論の対象外）。
+（段階124: 自分が `each_slice`・`each_cons`・`reverse_each` なら意味論の対象外。段階126: ただし元をたどった受け手が書き換えられない値
+なら（`enumrRestartableE`）扱う）。
 段階117: 配列の `reverse_each` の Enumerator は、扱えるときに Fiber の添字を進めて true を返す（`enumrRevSyncE`）。ほかは nil を返す。
 レシーバの Enumerator が true を返したら（配列の `reverse_each` を外側から回す形）、意味論の対象外。 -/
 def enumrNextOkE : Expr :=
@@ -3956,7 +3965,9 @@ def enumrNextOkE : Expr :=
       -- 段階124: Enumerator を受け手にした `each_slice`・`each_cons`・`reverse_each` は、配列の `each_slice` などと同じく Fiber の中に
       -- 組み立てかけの塊（`reverse_each` は `to_a` した配列）を持つので、回し直すとそのときの配列と食い違いうる
       (.caseWhen (.ivar enumrMeth) [[CasePat.sym "each_slice", CasePat.sym "each_cons", CasePat.sym "reverse_each"]]
-        [outOfModelE "Enumerator#next on each_slice/each_cons/reverse_each of an Enumerator", .nil]))
+        [.ite (.send (.ivar enumrRecv) "%restartable" []) .nil
+          (outOfModelE "Enumerator#next on each_slice/each_cons/reverse_each of an Enumerator over an Array, a Hash or a String"),
+         .nil]))
     (.ite (.isA (.ivar enumrRecv) "Hash") (outOfModelE "Enumerator#next on a Hash (adding a key while a Fiber iterates it)")
       (.ite (.isA (.ivar enumrRecv) "Array")
         (.caseWhen (.ivar enumrMeth) [[CasePat.sym "each_slice", CasePat.sym "each_cons", CasePat.sym "%chunk_y",
@@ -4232,7 +4243,9 @@ def enumrAseqMethods : Methods :=
    enumMethod "Enumerator" "begin" [] [] (aseqOrE "begin" (.send (.ivar enumrRecv) "[]" [.int 1])),
    enumMethod "Enumerator" "end" [] [] (aseqOrE "end" (.send (.ivar enumrRecv) "[]" [.int 2])),
    enumMethod "Enumerator" "step" [] [] (aseqOrE "step" (.send (.ivar enumrRecv) "[]" [.int 3])),
-   enumMethod "Enumerator" "exclude_end?" [] [] (aseqOrE "exclude_end?" (.send (.ivar enumrRecv) "[]" [.int 4]))]
+   enumMethod "Enumerator" "exclude_end?" [] [] (aseqOrE "exclude_end?" (.send (.ivar enumrRecv) "[]" [.int 4])),
+   -- 段階126
+   enumMethod "Enumerator" "%restartable" [] [] enumrRestartableE]
 
 /-- Enumerator のメソッド（Enumerable の本体の前に置き、同じ名前なら先に見つかる）。 -/
 def enumrOwnMethods : Methods :=

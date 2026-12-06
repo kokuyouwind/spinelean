@@ -49,6 +49,7 @@ import SpinelSem.EnumerableLemmas
 import SpinelSem.EnumrChainLemmas
 import SpinelSem.EnumrSelectLemmas
 import SpinelSem.EnumrSizeLemmas
+import SpinelSem.EnumrSliceNextLemmas
 import SpinelSem.Eval
 import SpinelSem.EwiEnumLemmas
 import SpinelSem.Examples
