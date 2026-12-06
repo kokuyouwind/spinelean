@@ -91,7 +91,7 @@ CRuby・Spinel・意味論の差分テストで支えます。
 │   ├── SpinelSem/PredIndexLemmas.lean  # 段階58: all?・none?・find_index の一般の仕様（include Enumerable の EachStops と、組み込みの Array・Range・Hash）
 │   ├── SpinelSem/EwiEnumLemmas.lean    # 段階59: ブロックなしの each_with_index（配列・Range）の Enumerator の next・peek の前提（PackSeqR、値は新しい配列 [x, i]）
 │   ├── SpinelSem/FindIndexValLemmas.lean  # 段階59: 値を渡す find_index(obj)（組み込みの Array）の一般の仕様
-│   ├── SpinelSem/YieldProtocol.lean     # 値を順にブロックに渡す呼び出しの約束ごと（述語 ChunkYields・ChunkYieldsW・PackStopsW・ChunkStopsW・ChunkErrW・ChunkErrStopsW・自分では終わらない PackUntilW と、述語どうしの関係、受け渡しの段 *_fwd・*_layer。docs/decisions/2026-12-04-yield-protocol.md）
+│   ├── SpinelSem/YieldProtocol.lean     # 値を順にブロックに渡す呼び出しの約束ごと（述語 ChunkYields・ChunkYieldsW・PackStopsW・ChunkStopsW・例外で抜けてよい ChunkStopsE（段階113）・ChunkErrW・ChunkErrStopsW・自分では終わらない PackUntilW と、述語どうしの関係、受け渡しの段 *_fwd・*_layer。docs/decisions/2026-12-04-yield-protocol.md）
 │   ├── SpinelSem/ChunkModel.lean        # chunk の区切りのモデル（chunkRuns・特別なキーも扱う chunkRunsK・キーの種類 PlainKey・NormKey・ChunkKey・ReservedSym。意味論の評価によらない）
 │   ├── SpinelSem/ChunkRunLemmas.lean    # chunk の区切りの中身の性質（つなぐと元の列・空でない・となりのキーは違う・区切りの中の要素とキー・区切りの数。意味論の評価によらない）
 │   ├── SpinelSem/ChunkPLemmas.lean      # chunk の中心の繰り返し %chunk_p の一般の仕様（評価器を開くのは要素1つぶんの chunk_p_step と、終わり方の違う arr_chunk_p_stopsK・arr_chunk_p_errStopsK の 2 本。ほかの形はその系）
@@ -134,6 +134,7 @@ CRuby・Spinel・意味論の差分テストで支えます。
 │   ├── SpinelSem/EnumStopIterLemmas.lean  # 段階109: 配列の each の Enumerator の map で、ブロックが Enumerator 自身などを書き換えてよい形（enumr_arr_map_mut）。each のブロックが例外で抜ける形 arr_enum_chunkStopsE は PartitionLemmas、map の一般形 enumr_map_endWM は ChunkMapLemmas。段階110 で %each_pack の約束ごとを出す arr_enum_packYieldsW を切り出した。段階111 で受け手を問わない enumr_each_map_mut と Range の range_enum_packYieldsW（each の一般形 enum_chunkStopsE・EachStopsOn は PartitionLemmas）
 │   ├── SpinelSem/EnumSelectMutLemmas.lean  # 段階110: 配列の each の Enumerator の select・reject・filter_map で、ブロックが Enumerator 自身などを書き換えてよい形（enumr_arr_select_mut など）。一般形 enumr_select_endWM・enumr_reject_endWM は EnumrSelectLemmas、enumr_filter_map_endWM は SliceMapLemmas。段階111 で受け手を問わない enumr_each_select_mut など（配列の形はその系、Range は range_enum_packYieldsW を渡す）
 │   ├── SpinelSem/AseqSelfLemmas.lean    # 段階112: 終わりのある ArithmeticSequence の next（enumr_aseq_next・StopIteration の enumr_aseq_next_end）と、ブロックが Enumerator 自身を書き換えてよい %each_pack（aseq_enum_packYieldsW。前提 P つきの enumr_pack_*_mut に渡す）
+│   ├── SpinelSem/MapExcLemmas.lean      # 段階113: ブロックが例外で抜けてよい Enumerator の map の一般の仕様 enumr_map_stopsE（%each_pack の約束ごと ChunkStopsE は YieldProtocol、ArithmeticSequence の形 aseq_enum_chunkStopsE は AseqSelfLemmas）と、配列・Range の arr_enum_stopsE・range_enum_stopsE
 │   ├── SpinelSem/FloatEndlessStepLemmas.lean  # 段階103: Float の終わりのない step（float_step_inf_breaks。段階104 で前提を外した float_step_inf_breaks_fin と Integer の受け手の int_float_step_inf_breaks）
 │   ├── SpinelSem/FloatFiniteLemmas.lean  # 段階104: |n| < 2^970 の整数を倍精度にした値は有限（intToFloat_isFinite・丸めの指数の上限 ofInt_bnd）と、終わりが無限大の step の回数は無限大（floatStepSize_infEnd）
 │   ├── SpinelSem/TakeWhileErrLemmas.lean  # 段階78: 例外の前にブロックが偽を返して止まる take_while の一般の仕様（break と例外の両方で止まりうる ChunkErrStopsW を前提にする）と chunk の場合

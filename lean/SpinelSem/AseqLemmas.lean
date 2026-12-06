@@ -121,15 +121,15 @@ theorem builtinEnumTarget_arrAseqY :
 
 /-- **内部の配列 `[r, a, b, s, x]` の `%aseq_y`（途中で止まりうる形）**: `r` が Integer の `a`（端を含む）か Range の `a..b`
 （`x` なら `a...b`）で、幅 `s` が 0 でなければ、`stepVals a b x s` を順にブロックに渡す。ブロックは番地 `W` を書き換えてよく、
-`break` で抜けてもよい。 -/
-theorem arr_aseq_y_stopsW {W : Nat → Prop} {ms : Methods} {k w : Nat} {r : Value} {a b s : Int} {x : Bool} {c : Ctx} {h : Heap}
+`break` か例外で抜けてもよい（段階113 で例外を足した。`break` だけの形 `arr_aseq_y_stopsW` はその系）。 -/
+theorem arr_aseq_y_stopsE {W : Nat → Prop} {ms : Methods} {k w : Nat} {r : Value} {a b s : Int} {x : Bool} {c : Ctx} {h : Heap}
     (hms : NoDef ms "Array#%aseq_y&") (hwW : ¬ W w)
     (hw : arrGet h w = some [r, .int a, .int b, .int s, .bool x])
     (hr : (r = .int a ∧ x = false) ∨ r = .range a b x) (hs : s ≠ 0)
     (hfuel : (stepVals a b x s).length < c.fuel) :
-    PackStopsW W (fun y st => table ms (k + 3) (blockName (methodKey "Array" aseqName)) [.ref "Array" w]
-      { c with blk := some y } st) h (stepVals a b x s).length (seqR (stepVals a b x s)) := by
-  intro y st J Q hst hJ hJh h0 hy
+    ChunkStopsE W (fun y st => table ms (k + 3) (blockName (methodKey "Array" aseqName)) [.ref "Array" w]
+      { c with blk := some y } st) (fun _ => True) h (stepVals a b x s).length (seqR (stepVals a b x s)) := by
+  intro y st J Q _ hst hJ hJh h0 hy
   have hw' := hst.arrGet hwW hw
   obtain ⟨h1, h2, h3⟩ := hms
   dsimp only
@@ -165,7 +165,7 @@ theorem arr_aseq_y_stopsW {W : Nat → Prop} {ms : Methods} {k w : Nat} {r : Val
   simp only [c', st0, P0] at hcall
   rw [hcall]
   let I : Nat → St → Prop := fun i s => J i s ∧ HeapUpd W h s.heap ∧ s.env = P0
-  let Q' : Error → St → Prop := fun e s => ∃ d w, e = .brkOut d w ∧ Q e s
+  let Q' : Error → St → Prop := fun e s => ((∃ d w, e = .brkOut d w) ∨ (∃ cl m rv, e = .exc cl m rv)) ∧ Q e s
   have hstep : ∀ i (hi : i < (stepVals a b x s).length) s', I i s' →
       (∃ v s'', blk [(stepVals a b x s)[i]] s' = (.ok v, s'') ∧ I (i + 1) s'') ∨
       (∃ e s'', blk [(stepVals a b x s)[i]] s' = (.error e, s'') ∧ Q' e s'') := by
@@ -174,7 +174,8 @@ theorem arr_aseq_y_stopsW {W : Nat → Prop} {ms : Methods} {k w : Nat} {r : Val
     have hmk : List.lookup blockMarker (P0.set enumX (stepVals a b x s)[i]) = some (.bool true) := by
       simp [P0, Env.set, List.lookup, blockMarker, enumX]
     have hv : (stepVals a b x s)[i] = .int (a + i * s) := stepVals_getElem a b x s i hi
-    rcases hy i hi _ _ hJ1 hhs ⟨hi, rfl⟩ with ⟨v, s'', h1, he1, hh1, hJ2⟩ | ⟨d, w, s'', h1, -, hQ⟩
+    rcases hy i hi _ _ hJ1 hhs ⟨hi, rfl⟩ with ⟨v, s'', h1, he1, hh1, hJ2⟩ | ⟨d, w, s'', h1, -, hQ⟩ |
+        ⟨cl, m, rv, s'', h1, hQ⟩
     · rw [hv] at h1 hmk
       left
       refine ⟨v, { s'' with env := P0 }, ?_, hJ _ _ _ hJ2, hhs.trans hh1, rfl⟩
@@ -183,17 +184,34 @@ theorem arr_aseq_y_stopsW {W : Nat → Prop} {ms : Methods} {k w : Nat} {r : Val
       rw [he1]; simp [P0, restoreVars, Env.set, List.lookup, enumX, enumY]
     · rw [hv] at h1 hmk
       right
-      refine ⟨_, _, ?_, d, w, rfl, hQ⟩
+      refine ⟨_, _, ?_, .inl ⟨d, w, rfl⟩, hQ⟩
+      simp [blk, Block.run, blockM, blockO, bindParams, hes, denoteArgs_cons, denoteArgs_nil, denote, rubym, var,
+        yieldM, yieldO, hmk, c', h1, Env.lookup_set_self]
+    · rw [hv] at h1 hmk
+      right
+      refine ⟨.exc cl m rv, { s'' with env := restoreVars P0 [enumX, enumY] s''.env }, ?_, .inr ⟨cl, m, rv, rfl⟩, hQ _⟩
       simp [blk, Block.run, blockM, blockO, bindParams, hes, denoteArgs_cons, denoteArgs_nil, denote, rubym, var,
         yieldM, yieldO, hmk, c', h1, Env.lookup_set_self]
   rcases blockLoop_seq_stops (stepNext_eq x hs) I Q' hstep c.fuel 0 st0 (by omega) (by omega)
       (show I 0 _ from ⟨hJ 0 st P0 h0, hst, rfl⟩) with
-    ⟨ws, s', hl, hJ', hh', -⟩ | ⟨e, s', hl, d, w, rfl, hQ⟩
+    ⟨ws, s', hl, hJ', hh', -⟩ | ⟨e, s', hl, ⟨d, w, rfl⟩ | ⟨cl, m, rv, rfl⟩, hQ⟩
   · refine ⟨.ok r, { s' with env := st.env }, ?_, .inl ⟨⟨_, rfl⟩, rfl, hh', ?_⟩⟩
     · erw [hl]; rfl
     · simpa using hJ _ _ st.env hJ'
   · refine ⟨_, _, ?_, .inr ⟨_, rfl, hQ⟩⟩
     erw [hl]; rfl
+  · refine ⟨_, _, ?_, .inr ⟨_, rfl, hQ⟩⟩
+    erw [hl]; rfl
+
+/-- 内部の配列の `%aseq_y`（`break` だけで抜ける形）: `arr_aseq_y_stopsE` の系。 -/
+theorem arr_aseq_y_stopsW {W : Nat → Prop} {ms : Methods} {k w : Nat} {r : Value} {a b s : Int} {x : Bool} {c : Ctx} {h : Heap}
+    (hms : NoDef ms "Array#%aseq_y&") (hwW : ¬ W w)
+    (hw : arrGet h w = some [r, .int a, .int b, .int s, .bool x])
+    (hr : (r = .int a ∧ x = false) ∨ r = .range a b x) (hs : s ≠ 0)
+    (hfuel : (stepVals a b x s).length < c.fuel) :
+    PackStopsW W (fun y st => table ms (k + 3) (blockName (methodKey "Array" aseqName)) [.ref "Array" w]
+      { c with blk := some y } st) h (stepVals a b x s).length (seqR (stepVals a b x s)) :=
+  packStopsW_of_chunkStopsE (arr_aseq_y_stopsE hms hwW hw hr hs hfuel)
 
 /-! ## ArithmeticSequence（Enumerator）の `%each_pack` -/
 
