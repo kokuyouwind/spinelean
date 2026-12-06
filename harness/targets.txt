@@ -53,6 +53,7 @@ tests/programs/enum_self_select.rb EnumSelfSelect
 tests/programs/enum_stats.rb EnumStats
 tests/programs/enum_stop_iter.rb EnumStopIter
 tests/programs/enum_with_index.rb EnumWithIndex
+tests/programs/enumerator_chain_next_spec.rb EnumeratorChainNextSpec
 tests/programs/enumerator_chain_spec.rb EnumeratorChainSpec
 tests/programs/enumerator_chunk.rb EnumeratorChunk
 tests/programs/enumerator_next.rb EnumeratorNext
