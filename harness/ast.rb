@@ -27,10 +27,11 @@ module SpinelAst
   # 段階79 で unshift prepend insert を足した（docs/decisions/2026-12-04-unshift-insert-float-keys.md）
   # 段階80 で rotate rotate! を足した（docs/decisions/2026-12-04-slice-raise-rotate.md）
   # 段階81 で begin end exclude_end? を足した（Range と ArithmeticSequence。docs/decisions/2026-12-04-arith-seq.md）
+  # 段階118 で succ を足した（String#succ・Integer#succ。String の next は ENUMERATOR_SENDS で読む。docs/decisions/2026-12-06-string-range.md）
   SENDS = %w[length [] to_s to_i size []= push pop shift unshift prepend insert rotate rotate! to_f floor ceil round call include? member? cover? === first last truncate
              empty? key? has_key? fetch delete keys values sum count min max sort inspect
              << join reverse even? odd? zero? abs chr ord upcase downcase split chars to_sym message <=>
-             begin end exclude_end?].freeze
+             begin end exclude_end? succ].freeze
   # 段階48: `to_a` をつけた形だけを読む Enumerator のメソッド
   SLICE_WHEN = %w[chunk_while slice_when chunk].freeze
   # 段階50（docs/decisions/2026-12-03-enumerator-chunk.md）: ブロックなしで呼ぶと Enumerator を返す組み込みのメソッドのうち、
@@ -128,7 +129,7 @@ module SpinelAst
   OPEN_CLASSES = {
     "Integer" => %w[initialize to_s to_f floor ceil round truncate inspect even? odd? zero? abs chr times upto downto step succ pred],
     "Float" => %w[initialize to_f to_s to_i floor ceil round truncate inspect step],
-    "String" => %w[initialize length [] to_i inspect to_s ord empty? include? reverse upcase downcase to_sym split chars each_char]
+    "String" => %w[initialize length [] to_i inspect to_s ord empty? include? reverse upcase downcase to_sym split chars succ next upto each_char]
   }.freeze
   # 意味論が組み込みの値に持つメソッドの名前の全部: レシーバつきの呼び出しとして読む名前（下の call の最後の分かれ目と block_call）と、
   # 開ける組み込みのクラスのメソッド（OPEN_CLASSES。SENDS にない succ・pred は、同じ名前のメンバーを持つクラスがファイルにあるときに
@@ -1452,9 +1453,11 @@ module SpinelAst
       # 段階11: Integer のリテラルを両端にした範囲（`1..5`・`-5...0`）。`pat === v` は Range#===（cover?）
       # 段階97: 端の一方か両方が Float のリテラルの範囲（`0.0...0.5`・`1..2.5`）は Float の Range
       # 段階99: 端の一方を書かない範囲（`80..`・`..59`）も Float の Range と同じ形（書かれていない端は nil）
+      # 段階118: 端が String のリテラルの範囲（`"a".."m"`・`"n"..`）は String の Range（両端とも String か、一方を書かない）
       ends = [node.left, node.right]
-      unless ends.compact.size >= 1 && ends.compact.all? { |e| e.is_a?(Prism::IntegerNode) || e.is_a?(Prism::FloatNode) }
-        raise Unsupported, "when range pattern whose ends are not Integer or Float literals (#{loc(node)})"
+      str_ends = ends.compact.size >= 1 && ends.compact.all? { |e| e.is_a?(Prism::StringNode) }
+      unless str_ends || (ends.compact.size >= 1 && ends.compact.all? { |e| e.is_a?(Prism::IntegerNode) || e.is_a?(Prism::FloatNode) })
+        raise Unsupported, "when range pattern whose ends are not Integer, Float or String literals (#{loc(node)})"
       end
       if ends.all? { |e| e.is_a?(Prism::IntegerNode) }
         { t: "range", lo: node.left.value.to_s, hi: node.right.value.to_s, excl: node.exclude_end? }
@@ -1462,6 +1465,7 @@ module SpinelAst
         lit = ->(e) do
           if e.nil? then { t: "nil" }
           elsif e.is_a?(Prism::IntegerNode) then { t: "int", v: e.value.to_s }
+          elsif e.is_a?(Prism::StringNode) then { t: "str", v: string_value(e) }
           else float_lit(e)
           end
         end

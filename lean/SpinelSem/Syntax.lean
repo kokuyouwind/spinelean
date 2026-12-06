@@ -52,6 +52,8 @@ inductive RangeLit where
   | float : Bool → Nat → Int → RangeLit
   /-- 段階99: 書かれていない端（`when 80..`・`when ..59`。値は nil） -/
   | nil : RangeLit
+  /-- 段階118: String のリテラル（`when "a".."m"`。docs/decisions/2026-12-06-string-range.md） -/
+  | str : String → RangeLit
   deriving Repr, DecidableEq, Inhabited
 
 /-- `case/when` の `when` に書けるパターン（段階10）。リテラルだけで、`pat === v` は `pat == v` と同じ

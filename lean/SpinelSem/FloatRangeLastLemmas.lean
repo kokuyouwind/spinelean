@@ -19,11 +19,12 @@ namespace SpinelSem
 theorem builtinEnumTarget_rangeToA : builtinEnumTarget? "Range#to_a" = some (enumMethod "Range" "to_a" [] [] enumToAE, false) := by
   with_unfolding_all rfl
 
-/-- Float の Range の Enumerable の本体に渡すメソッド（`frangeFallback`）は、メソッド表の `Range#f` を呼ぶ。 -/
+/-- Float の Range の Enumerable の本体に渡すメソッド（`frangeFallback`）は、メソッド表の `Range#f` を呼ぶ。段階118: String の
+Range のブロックなしの `step` は本体に渡さないので、その形でない前提 `hs` をつけた（`f` が `step` でなければ既定値の `by simp` で省ける）。 -/
 theorem dispatch_frange_fallback (call : Callee) (lo hi : RangeEnd) (x : Bool) (f : String) (vs : List Value)
-    (hb : frangeFallback hi f = true := by first | decide | rfl) :
+    (hb : frangeFallback hi f = true := by first | decide | rfl) (hs : (lo.isStr && decide (f = "step")) = false := by simp) :
     dispatch call (.frange lo hi x) f vs c st = call (methodKey "Range" f) (.frange lo hi x :: vs) c st := by
-  simp only [dispatch, dispatchO, hb, ite_true]
+  simp only [dispatch, dispatchO, hb, hs, Bool.not_false, Bool.and_self, ite_true]
 
 /-- **`(a..hi).to_a`**（`a` は Integer）: `each` が `a + i` を渡すのが `i < N` のときで（`hlt`）、`N` 回目は渡さない（`hge`）なら、
 `to_a` は `a, a + 1, ..., a + N - 1` の新しい配列（番地はいまのヒープの長さ）。状態はヒープの末尾が伸びるだけ。`N` が繰り返しの

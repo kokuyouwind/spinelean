@@ -47,6 +47,7 @@ upstream（matz/spinel の master）で直ったかは `make upstream-check`（`
 | T27 | C | 別々に作った NaN を Hash のキー・`uniq`・`-` で同じものとみなす | 段階89 で見つけた1件。CRuby は NaN を同一性で比べる（別々に作った NaN は別のキー）。Spinel の Float は同一性を持たないので、意図的な仕様差かもしれない。質問の形がよい |
 | T28 | S | Float の Range の端の値と `cover?`・ブロックなしの `each`・`1..2.5` の一部のメソッド | 段階97・98 で見つけた。int-float-range-methods は NoMethodError で止まる（B 相当）。int-end と cover-range はエラーなしに違う値になる（S）。blockless-each は TypeError が早く出るだけ（B 相当）。どれも Float の Range の扱いなので1本にまとめる |
 | T29 | S | 端のない Range と終わりが無限大の Range の `size`・`count`・`first(n)`・`last(n)` | 段階99・100 で見つけた。どちらもエラーなしに違う値になる（S）。range-size-infinity は終わりが Float の無限大のときだけで、終わりのない `1..` は正しい。beginless-range-first は `first`（引数なし）と `min` は RangeError になるのに `first(n)` だけが値を返す。range-last-arg-order（段階100）は負の `n` を空の Range・終わりのない Range より先に ArgumentError にする（B 相当の端の値） |
+| T30 | B | String の Range の `min`・`count`・`reverse_each` と、String と Integer の端の例外 | 段階118 で見つけた。ふつうの `each`・`to_a`・`include?`・`cover?`・`when` の範囲は一致する。端を含まない Range の `min` が要素を回して違う値になり、端のない Range の `count`・`reverse_each` と `("a"..1)` が違う例外になる |
 
 おすすめの提出順: T1 → T4 → T3（poly-receiver）→ T7 → T2 → T5 → T6 → T11 → 残り。
 T1 は再現が3行で、`n.times { n -= 1 }` のような書き方は実際のコードにもありうる。T4 は件数が多いので、1本にまとめると直す側にも原因が見えやすい。

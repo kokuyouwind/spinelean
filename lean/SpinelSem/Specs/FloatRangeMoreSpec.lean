@@ -151,7 +151,7 @@ theorem bounds_call (ms : Methods) (hf : ms.find? "bounds" = some FloatRangeMore
         (.ok (.ref "Array" st.heap.length), { s with heap := st.heap ++ [.arr L] }) := by
     intro s hs
     have hfb : frangeFallback (.float b) "minmax" = true := by first | decide | rfl
-    simp only [dispatch, dispatchO, hfb, ite_true]
+    simp only [dispatch, dispatchO, hfb, RangeEnd.isStr_int, Bool.false_and, Bool.not_false, Bool.and_self, ite_true]
     rw [frange_minmax_call hms hmax, hL, hs]
   have h := table_call (k := k + 1) (c := c) (st := st) (m := FloatRangeMoreSpec.«bounds») (vs := [.int a, .float b])
     (st2 := { st with env := [("a", .int a), ("b", .float b)], heap := st.heap ++ [.arr L] })
