@@ -1,6 +1,19 @@
 import SpinelSem.MapExcLemmas
 import SpinelSem.BlockCtlLemmas
 
+/-!
+# 段階115: `Array#reverse_each` と、ブロックなしの `reverse_each` の Enumerator
+
+docs/decisions/2026-12-06-reverse-each.md。
+
+- `whileLoop_count_err`: 回数の決まった while で、本体が例外などで抜けてよい形の不変条件
+- `arr_reverse_each_stopsE`: **配列の `reverse_each`**（CRuby の `rb_ary_reverse_each` の写し `aryRevEachE`）は、配列を書き換えない
+  ブロックに要素を後ろから（`xs.reverse`）渡す。ブロックは `break` か例外で抜けてよい（`ChunkStopsE`）
+- `arr_reverse_each_enumr`: ブロックなしの `Array#reverse_each` は、配列の `reverse_each` を覚えた新しい Enumerator を作る
+- `rev_enum_chunkStopsE`: その Enumerator の `%each_pack` も `xs.reverse` を順に渡す。`enumr_map_stopsE` などの一般の仕様に渡すと、
+  `xs.reverse_each.map { ... }` などの仕様が出る
+-/
+
 namespace SpinelSem
 
 /-- **回数の決まった while（本体が例外などで抜けてよい形）**: 不変条件 `P i`（`i` 回まわったあと）のもとで、`i < n` なら条件は真で、
@@ -32,6 +45,9 @@ theorem builtinEnumTarget_aryRevEach :
     builtinEnumTarget? "Array#reverse_each&" = some (aryReverseEachM, true) := by
   with_unfolding_all rfl
 
+/-- **配列の `reverse_each`（途中で止まりうる形）**: 番地 `b` の配列 `xs` を書き換えないブロック（`¬ W b`）に、要素を後ろから順に
+（`xs.reverse` の順に）渡し、どれも値を返せば配列を返す。ブロックは `break` か例外で抜けてよく、そのときは `reverse_each` も同じ
+失敗で終わる。添字 `%j` を長さから 1 ずつ減らすので、Spinel のモードでは長さが Integer に収まることを前提にする。 -/
 theorem arr_reverse_each_stopsE {W : Nat → Prop} {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx} {h : Heap}
     (hms : NoDef ms "Array#reverse_each&") (hbW : ¬ W b) (hb : arrGet h b = some xs)
     (hmode : c.mode = .cruby ∨ xs.length < 9223372036854775807) (hfuel : xs.length < c.fuel) :
@@ -91,7 +107,7 @@ theorem arr_reverse_each_stopsE {W : Nat → Prop} {ms : Methods} {k b : Nat} {x
           have hlt : n - i - 1 < xs.length := by omega
           have hneg : ¬ (((n - i - 1 : Nat) : Int) < 0) := by omega
           simp only [hneg, ite_false, Int.toNat_natCast]
-          rw [ite_cond_eq_true _ _ (eq_true (by omega)), List.getElem?_eq_getElem hlt, Option.getD_some, hy1]
+          rw [ite_eq_left (by omega), List.getElem?_eq_getElem hlt, Option.getD_some, hy1]
           simp [he2, List.lookup, dispatch_array, arraySendO, hb3, evalBinOp_lt]
           omega
         · exact ⟨by rw [he2, Nat.sub_add_eq], hhs.trans hh2, hJ2⟩
@@ -105,14 +121,14 @@ theorem arr_reverse_each_stopsE {W : Nat → Prop} {ms : Methods} {k b : Nat} {x
           denoteArgs_cons, denoteArgs_nil, denote, selfVal, evalSelf, liftE, selfKey, dispatch_array, arraySendO, hb2,
           arrIndex, normIndex, yieldM, yieldO, blockMarker, hc]
         simp only [hneg, ite_false, Int.toNat_natCast]
-        rw [ite_cond_eq_true _ _ (eq_true (by omega)), List.getElem?_eq_getElem hlt, Option.getD_some, hy1]
+        rw [ite_eq_left (by omega), List.getElem?_eq_getElem hlt, Option.getD_some, hy1]
         rfl
       · refine ⟨.exc cl m rv, s2, ?_, fun _ h => Error.noConfusion h, fun _ h => Error.noConfusion h, Or.inr ⟨cl, m, rv, rfl, hQ⟩⟩
         simp [rubym, var, hes, E, Env.lookup, List.lookup, enumJ, hl1, binop, binopO, evalBinOp_sub hj1, assign, Env.set,
           denoteArgs_cons, denoteArgs_nil, denote, selfVal, evalSelf, liftE, selfKey, dispatch_array, arraySendO, hb2,
           arrIndex, normIndex, yieldM, yieldO, blockMarker, hc]
         simp only [hneg, ite_false, Int.toNat_natCast]
-        rw [ite_cond_eq_true _ _ (eq_true (by omega)), List.getElem?_eq_getElem hlt, Option.getD_some, hy1]
+        rw [ite_eq_left (by omega), List.getElem?_eq_getElem hlt, Option.getD_some, hy1]
         rfl
     · intro hn
       subst hn

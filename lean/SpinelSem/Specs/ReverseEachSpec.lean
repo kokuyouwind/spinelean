@@ -100,7 +100,7 @@ theorem rev_scaled_call (k pa : Nat) (xs : List Int) (m : Int) (c : Ctx) (st : S
         exact ⟨fs', by rw [hs]; exact fieldsGet_append_list hf _, h1, h2⟩)
       (by
         have := rev_enum_chunkStopsE (k := k) (a := n0) (W := fun j => False ∨ j = H1.length) (h := H1 ++ [.arr []])
-          (c := c) (resMs_nodef _ (by simp)) (resMs_nodef _ (by simp [blockName])) (by simp; omega)
+          (c := c) (resMs_nodef _ (by simp)) (resMs_nodef _ (by simp)) (by simp; omega)
           (arrGet_append_list hH1a _) (by simpa [hyl] using hm) (by simpa [hyl] using hfuel)
         simpa using this)
       Y { env := E1, out := st.out, heap := H1, frames := E1 :: st.frames } J rfl
@@ -142,5 +142,104 @@ theorem rev_scaled_call (k pa : Nat) (xs : List Int) (m : Int) (c : Ctx) (st : S
     · exact hQ.elim
   obtain ⟨S2, hb, ho, ha'⟩ := hb
   exact ⟨_, table_call (m := ReverseEachSpec.«rev_scaled») rfl rfl hb, ho, ha'⟩
+
+/-!
+### 段階115: ブロックつきの `Array#reverse_each`
+
+`horner(ds, b)` は `n = 0` から `ds.reverse_each { |d| n = n * b + d }`。`reverse_each` は配列を書き換えないブロックに要素を後ろから
+渡す（`arr_reverse_each_stopsE`）。`i` 回目のブロックは `ds` の後ろから `i + 1` 番目の数字を受け取り、`n` は後ろの `i` 個の数字を
+上の桁から読んだ値から、後ろの `i + 1` 個を読んだ値に進む。
+-/
+
+/-- 下の桁から並べた数字 `ds` を `b` 進数として読んだ値（ホーナー法）。 -/
+def hornerVal (b : Int) (ds : List Int) : Int := ds.foldr (fun d acc => d + acc * b) 0
+
+theorem hornerVal_drop (b : Int) (ds : List Int) (j : Nat) (hj : j < ds.length) :
+    hornerVal b (ds.drop j) = hornerVal b (ds.drop (j + 1)) * b + ds[j] := by
+  rw [List.drop_eq_getElem_cons hj]
+  simp only [hornerVal, List.foldr_cons]
+  exact Int.add_comm _ _
+
+/-- **`horner` の仕様**: 整数の配列 `ds`（番地 `pa`）と整数 `b` について、`horner(ds, b)` は `hornerVal b ds` を返す。
+出力とヒープは変えない（ヒープは末尾に足すだけ）。前提は、途中の値が整数のモードに収まること、要素の数が繰り返しの上限より
+小さいこと（Spinel モードでは添字が Integer に収まること）。 -/
+theorem horner_call (k pa : Nat) (ds : List Int) (b : Int) (c : Ctx) (st : St)
+    (ha : arrGet st.heap pa = some (ds.map .int))
+    (hfuel : ds.length < c.fuel) (hm : c.mode = .cruby ∨ ds.length < 9223372036854775807)
+    (hfit : ∀ j (hj : j < ds.length), Fits c.mode (hornerVal b (ds.drop (j + 1)) * b) ∧
+      Fits c.mode (hornerVal b (ds.drop (j + 1)) * b + ds[j])) :
+    ∃ st', table resMs (k + 6) "horner" [.ref "Array" pa, .int b] c st = (.ok (.int (hornerVal b ds)), st') ∧
+      st'.out = st.out := by
+  let ys : List Value := ds.map .int
+  let L := ds.length
+  have hyl : ys.length = L := by simp [ys, L]
+  let T := table resMs (k + 5)
+  have hb : ∃ S2, denote T ReverseEachSpec.«horner».body c
+        { st with env := ["ds", "b"].zip [Value.ref "Array" pa, .int b] } =
+        (.ok (.int (hornerVal b ds)), S2) ∧ S2.out = st.out := by
+    rw [ReverseEachSpec.Code.«horner_eq»]
+    let E0 : Env := [("ds", Value.ref "Array" pa), ("b", Value.int b)]
+    let En : Int → Env := fun v => E0.set "n" (.int v)
+    simp only [ReverseEachSpec.Code.«horner», RubyM.bind_run, var_run, bindO_ok]
+    simp only [List.zip, List.zipWith, assign_run, lit_run (fits_zero' c.mode), bindO_ok]
+    have hds : (E0.set "n" (Value.int 0)).lookup "ds" = .ref "Array" pa := by
+      simp [E0, Env.set, Env.lookup, List.lookup]
+    simp only [show ([("ds", Value.ref "Array" pa), ("b", Value.int b)] : Env) = E0 from rfl, hds]
+    rw [sendBlock_array_enum _ _ (by decide)]
+    simp only [blockM]
+    generalize hY : yieldBlkO _ _ _ = Y
+    let J : Nat → St → Prop := fun i s => s.out = st.out ∧
+      s.frames = En (hornerVal b (ds.drop (L - i))) :: st.frames
+    obtain ⟨r, s', hrun, hcase⟩ := arr_reverse_each_stopsE (k := k + 2) (W := fun _ => False) (ms := resMs) (b := pa)
+      (xs := ys) (c := { c with blk := some Y }) (h := st.heap)
+      (resMs_nodef _ (by simp)) (by simp) ha (by simpa [hyl] using hm) (by simpa [hyl] using hfuel)
+      Y { env := En 0, out := st.out, heap := st.heap, frames := En 0 :: st.frames } J (fun _ _ => False) trivial
+      (HeapUpd.refl _ _) (fun i s e h => h) (fun i s t h => h)
+      ⟨rfl, by simp [L, hornerVal]⟩
+      (by
+        intro i hi s v ⟨ho, hfr⟩ _ hR
+        obtain ⟨hi', rfl⟩ := hR
+        have hiL : i < L := by simpa [hyl] using hi
+        have hj : L - 1 - i < ds.length := by omega
+        have hyi : ys.reverse[i]'hi' = .int ds[L - 1 - i] := by
+          simp [ys, List.getElem_reverse, L]
+        obtain ⟨hf1, hf2⟩ := hfit (L - 1 - i) hj
+        have hdrop : L - 1 - i + 1 = L - i := by omega
+        rw [hdrop] at hf1 hf2
+        have hval : hornerVal b (ds.drop (L - (i + 1))) = hornerVal b (ds.drop (L - i)) * b + ds[L - 1 - i] := by
+          rw [show L - (i + 1) = L - 1 - i by omega, hornerVal_drop b ds _ hj, hdrop]
+        simp only [J, hval]
+        generalize hornerVal b (ds.drop (L - i)) = A at hfr hf1 hf2 ⊢
+        left
+        subst hY
+        rw [hyi, yieldBlkO_cons hfr]
+        have hbind : bindParams (En A) ["d"] (yieldArgs ["d"] [Value.int ds[L - 1 - i]] s.heap) =
+            (En A).set "d" (.int ds[L - 1 - i]) := by
+          simp [yieldArgs_one, bindParams]
+        have hld : ((En A).set "d" (.int ds[L - 1 - i])).lookup "d" = .int ds[L - 1 - i] := Env.lookup_set_self _ _ _
+        have hln : ((En A).set "d" (.int ds[L - 1 - i])).lookup "n" = .int A := by
+          simp [En, E0, Env.set, Env.lookup, List.lookup]
+        have hlb : ((En A).set "d" (.int ds[L - 1 - i])).lookup "b" = .int b := by
+          simp [En, E0, Env.set, Env.lookup, List.lookup]
+        simp only [hbind, RubyM.bind_run, var_run, bindO_ok, hln, hlb]
+        rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_mul hf1]
+        simp only [liftE, bindO_ok, hld]
+        rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_add hf2]
+        simp only [liftE, bindO_ok, assign_run, retToO, handleO]
+        refine ⟨_, _, rfl, rfl, HeapUpd.refl _ _, ho, ?_⟩
+        simp [restoreVars, En, E0, Env.set, List.filter, List.lookup])
+    rcases hcase with ⟨v', rfl, -, -, ho, hfr⟩ | ⟨_, _, hQ⟩
+    · have hcb := callBlockO_ok (st := ⟨En 0, st.out, st.heap, st.frames⟩)
+        (inv := fun s => table resMs (k + 5) (blockName (methodKey "Array" "reverse_each")) [.ref "Array" pa]
+          { c with blk := some Y } s) hrun hfr
+      erw [hcb]
+      simp only [bindO_ok]
+      let S2 : St := { env := En (hornerVal b (List.drop (L - ys.length) ds)), out := s'.out, heap := s'.heap,
+                       frames := st.frames }
+      refine ⟨S2, ?_, ho⟩
+      simp [S2, En, E0, Env.set, Env.lookup, hyl, L]
+    · exact hQ.elim
+  obtain ⟨S2, hb, ho⟩ := hb
+  exact ⟨_, table_call (m := ReverseEachSpec.«horner») rfl rfl hb, ho⟩
 
 end SpinelSem.Specs.ReverseEachSpec
