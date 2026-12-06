@@ -101,6 +101,7 @@ tests/programs/range_hash_while.rb RangeHashWhile
 tests/programs/range_last_spec.rb RangeLastSpec
 tests/programs/range_select_exc.rb RangeSelectExc
 tests/programs/retry_attempts.rb RetryAttempts
+tests/programs/reverse_each_next_spec.rb ReverseEachNextSpec
 tests/programs/reverse_each_spec.rb ReverseEachSpec
 tests/programs/run_ranges.rb RunRanges
 tests/programs/score_card.rb ScoreCard

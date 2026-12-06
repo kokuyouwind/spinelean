@@ -27,3 +27,18 @@ iterator sees elements written or pushed after it was created. Spinel seems to i
 were when the Enumerator was made, so the result differs silently.
 
 Expected: the same values as CRuby (`1`, `20`, `3`, `4`).
+
+The same happens with `Array#reverse_each` (added in stage 117, `tests/programs/spinel_bug_reverse_each_next_live_array.rb`).
+In CRuby the Fiber keeps its index and reads the length again when it resumes (`rb_ary_reverse_each` continues from the new end
+when the array got shorter):
+
+```ruby
+b = [1, 2, 3, 4, 5]
+f = b.reverse_each
+p f.next   # 5
+b.pop
+b.pop
+b.pop
+p f.next   # CRuby: 2    Spinel: 4
+p f.next   # CRuby: 1    Spinel: 3
+```
