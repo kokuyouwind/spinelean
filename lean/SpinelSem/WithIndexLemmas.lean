@@ -845,9 +845,11 @@ theorem wi_packSeqR {ms : Methods} {a b d n : Nat} {off : Int} {fs : List (Strin
     simp [n1, n2]
     exact ⟨_, _, ⟨rfl, rfl⟩, .inr ⟨_, rfl, hQ⟩⟩
 
-/-- `with_index(off)` の Enumerator の `%next_ok` は、元の Enumerator `b` の `%next_ok` を呼ぶ（深さの余裕が 1 増える）。 -/
+/-- `with_index(off)` の Enumerator の `%next_ok` は、元の Enumerator `b` の `%next_ok` を呼ぶ（深さの余裕が 1 増える）。
+段階124 から、覚えたメソッドの名前 `hmeth` を前提にとる（Enumerator を受け手にした `each_slice` などは意味論の対象外にしたため）。 -/
 theorem wi_nextOkNil {ms : Methods} {a b d : Nat} {fs : List (String × Value)} {h : Heap}
     (hms : EnumrFree ms) (hf : fieldsGet h a = some fs) (hrecv : Env.lookup fs enumrRecv = .ref "Enumerator" b)
+    (hmeth : Env.lookup fs enumrMeth = .sym "with_index")
     (hbo : NextOkNilD ms h b d) : NextOkNilD ms h a (d + 1) := by
   intro k c st hh
   subst hh
@@ -862,7 +864,10 @@ theorem wi_nextOkNil {ms : Methods} {a b d : Nat} {fs : List (String × Value)} 
     denoteArgs_nil]
   rw [dispatch_ref _ _ (by decide) (by decide) (by decide)]
   have := hbo k c { env := [("self", Value.ref "Enumerator" a)], out := st.out, heap := st.heap, frames := st.frames } rfl
-  simp [methodKey, this]
+  have hp : patsMatch c.mode (.sym "with_index")
+      [CasePat.sym "each_slice", CasePat.sym "each_cons", CasePat.sym "reverse_each"] = .ok false := by
+    cases c.mode <;> rfl
+  simp [methodKey, this, List.lookup, hf, hmeth, hp, caseO, pickM, denoteList, denote, rubym, catchRetO]
 
 theorem builtinEnumTarget_withIndexNB :
     builtinEnumTarget? "Enumerator#with_index" = some (enumMethod "Enumerator" "with_index" [cmpA] [enumOptU] (enumrWithIndexE (.ite (.var enumU) (.int 0) (.var cmpA))), false) := by
@@ -955,6 +960,6 @@ theorem wi_enum_src {ms : Methods} {a b d n : Nat} {off : Int} {c : Ctx} {h : He
     (hfit : ∀ j : Nat, j ≤ n → Fits c.mode (off + j)) :
     PackSeqR ms c h a (d + 2) n (wiR R0 off h.length) ∧ NextOkNilD ms h a (d + 2) := by
   obtain ⟨fs, hf, hrecv, hmeth, harg⟩ := hO
-  exact ⟨wi_packSeqR hms hwi hf hrecv hmeth harg hb hmono hfit, nextOkNilD_mono (wi_nextOkNil hms hf hrecv hbo) 1⟩
+  exact ⟨wi_packSeqR hms hwi hf hrecv hmeth harg hb hmono hfit, nextOkNilD_mono (wi_nextOkNil hms hf hrecv hmeth hbo) 1⟩
 
 end SpinelSem

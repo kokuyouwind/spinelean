@@ -31,9 +31,10 @@ theorem builtinEnumTarget_enumrEntries :
 
 /-- Enumerator の `select`・`filter`・`find_all` の本体。 -/
 def enumrSelBody (f : String) : Expr :=
-  enumNeedBlockE f (.seq (.assign enumR (.arr []))
+  .ite .blockGiven (.seq (.assign enumR (.arr []))
     (.seq (.sendBlock .self "%each_pack" [] [enumX] [enumX, enumY, cmpVar]
       (.ite (.yield [.var enumX]) (enumPushE enumR (.var enumX)) .nil)) (.var enumR)))
+    (enumrNewE f .nil)
 
 theorem builtinEnumTarget_enumrSelect :
     builtinEnumTarget? "Enumerator#select&" = some (enumMethod "Enumerator" "select" [] [] (enumrSelBody "select"), true) := by
@@ -47,9 +48,10 @@ theorem builtinEnumTarget_enumrFindAll :
 
 /-- Enumerator の `reject` の本体。 -/
 def enumrRejBody : Expr :=
-  enumNeedBlockE "reject" (.seq (.assign enumR (.arr []))
+  .ite .blockGiven (.seq (.assign enumR (.arr []))
     (.seq (.sendBlock .self "%each_pack" [] [enumX] [enumX, enumY, cmpVar]
       (.ite (.yield [.var enumX]) .nil (enumPushE enumR (.var enumX)))) (.var enumR)))
+    (enumrNewE "reject" .nil)
 
 theorem builtinEnumTarget_enumrReject :
     builtinEnumTarget? "Enumerator#reject&" = some (enumMethod "Enumerator" "reject" [] [] enumrRejBody, true) := by
@@ -207,11 +209,11 @@ theorem enumr_select_endWM {ms : Methods} {k a n : Nat} {f : String} {c : Ctx} {
         HeapUpd (fun j => W0 j ∨ h.length ≤ j) h s'.heap ∧ ∃ (vs : List Value) (e : Env) (F : List Env), J n vs { s' with env := e, frames := F }) := by
   obtain ⟨h1, h2, h3⟩ := hms
   have hpr : (enumrSelBody f).hasProcRet = false := by
-    simp [enumrSelBody, enumNeedBlockE, outOfModelE, enumPushE, Expr.hasProcRet, Expr.hasProcRetList]
+    simp [enumrSelBody, enumrNewE, outOfModelE, enumPushE, Expr.hasProcRet, Expr.hasProcRetList]
   rw [table_succ]
   simp [invokeO, h1, h2, h3, hpc, htgt]
   simp only [invokeBuiltinO, invokeBlockO, enumMethod]
-  simp [enumrSelBody, enumNeedBlockE, denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, arrLit, allocO, enumPushE,
+  simp [enumrSelBody, enumrNewE, denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, arrLit, allocO, enumPushE,
     Methods.find?, Expr.hasProcRet, Expr.hasProcRetList, withHomeO,
     selfVal, evalSelf, liftE, denoteArgs_nil, Env.set, Env.lookup, catchRetO, enumR, outOfModelE, bindO]
   subst hst
@@ -411,7 +413,7 @@ theorem enumr_reject_endWM {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} {R 
   simp only [blockName] at h1 h2 h3 ⊢
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_enumrReject]
   simp only [invokeBuiltinO, invokeBlockO, enumMethod]
-  simp [enumrRejBody, enumNeedBlockE, denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, arrLit, allocO, enumPushE,
+  simp [enumrRejBody, enumrNewE, denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, arrLit, allocO, enumPushE,
     Methods.find?, Expr.hasProcRet, Expr.hasProcRetList, withHomeO,
     selfVal, evalSelf, liftE, denoteArgs_nil, Env.set, Env.lookup, catchRetO, enumR, outOfModelE, bindO]
   subst hst

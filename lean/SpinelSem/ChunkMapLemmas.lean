@@ -20,10 +20,11 @@ docs/decisions/2026-12-03-chunk-map.md。`xs.chunk { |x| key }.map { |k, v| ... 
 namespace SpinelSem
 
 
-/-- Enumerator の `map` の本体（Enumerable の `map` の `each` を `%each_pack` にしたもの）。 -/
+/-- Enumerator の `map` の本体（Enumerable の `map` の `each` を `%each_pack` にしたもの。段階124 からブロックなしなら Enumerator）。 -/
 def enumrMapBody : Expr :=
-  enumNeedBlockE "map" (.seq (.assign enumR (.arr []))
+  .ite .blockGiven (.seq (.assign enumR (.arr []))
     (.seq (.sendBlock .self "%each_pack" [] [enumX] [enumX, enumY, cmpVar] (enumPushE enumR (.yield [.var enumX]))) (.var enumR)))
+    (enumrNewE "map" .nil)
 theorem builtinEnumTarget_enumrMap :
     builtinEnumTarget? "Enumerator#map&" = some (enumMethod "Enumerator" "map" [] [] enumrMapBody, true) := by
   with_unfolding_all rfl
@@ -62,7 +63,7 @@ theorem enumr_map_endWM {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} {R : N
   simp only [blockName] at h1 h2 h3 ⊢
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_enumrMap]
   simp only [invokeBuiltinO, invokeBlockO, enumMethod]
-  simp [enumrMapBody, enumNeedBlockE, denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, arrLit, allocO, enumPushE,
+  simp [enumrMapBody, enumrNewE, denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, arrLit, allocO, enumPushE,
     Methods.find?, Expr.hasProcRet, Expr.hasProcRetList, withHomeO,
     selfVal, evalSelf, liftE, denoteArgs_nil, Env.set, Env.lookup, catchRetO, enumR, outOfModelE, bindO]
   subst hst
