@@ -92,6 +92,7 @@ import SpinelSem.LiftProof
 import SpinelSem.MapExcLemmas
 import SpinelSem.MapMutLemmas
 import SpinelSem.MapWithIndexLemmas
+import SpinelSem.MutStrArrayLemmas
 import SpinelSem.NoWhile
 import SpinelSem.NumMixLemmas
 import SpinelSem.PLemmas

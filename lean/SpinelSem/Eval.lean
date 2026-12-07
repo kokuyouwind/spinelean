@@ -2135,6 +2135,34 @@ theorem strDeref_map_of_noObj {h : Heap} : ∀ {vs : List Value}, vs.any Value.i
     simp only [List.any_cons, Bool.or_eq_false_iff] at hv
     simp only [List.map_cons, strDeref_of_isStrRef (Value.isStrRef_of_isObj hv.1), strDeref_map_of_noObj hv.2]
 
+/-! ### 書き換えできる String を含む String の配列の `min`・`max`・`sort`（docs/decisions/2026-12-08-mutable-str-array.md）
+
+CRuby の `ary_min_opt_string`・`ary_max_opt_string`・`sort` は、要素がどれも String（`T_STRING`）なら中身を `rb_str_cmp` で比べる。
+書き換えできる String もそうなので、要素の中身を読んで比べ、結果には要素そのもの（参照）を返す。 -/
+
+/-- 要素がどれも String（値か書き換えできる String）の配列の、中身と要素の組の列。ほかの要素があれば none。 -/
+def strPairsH? (h : Heap) : List Value → Option (List (String × Value))
+  | [] => some []
+  | v :: vs =>
+    match strDeref h v, strPairsH? h vs with
+    | .str s, some ps => some ((s, v) :: ps)
+    | _, _ => none
+
+/-- `min`（空なら nil）: `strsMin` と同じく、前のものより中身が真に小さいときだけ入れ替える。 -/
+def strPairsMin : List (String × Value) → Value
+  | [] => .nil
+  | p :: ps => (ps.foldl (fun m q => if strBefore q.1 m.1 then q else m) p).2
+
+/-- `max`（空なら nil）。 -/
+def strPairsMax : List (String × Value) → Value
+  | [] => .nil
+  | p :: ps => (ps.foldl (fun m q => if strBefore m.1 q.1 then q else m) p).2
+
+/-- 中身が等しく、値として区別できる要素の組があるか（`sort` の並べ方が CRuby の手順に依存する）。 -/
+def strPairsTie : List (String × Value) → Bool
+  | [] => false
+  | p :: ps => ps.any (fun q => p.1 == q.1 && !Value.beq p.2 q.2) || strPairsTie ps
+
 /-- 番地 `a` のオブジェクトのインスタンス変数の表。 -/
 def fieldsGet (h : Heap) (a : Nat) : Option (List (String × Value)) :=
   match h[a]? with
@@ -2525,8 +2553,9 @@ def countEqE (mode : IntMode) (h : Heap) (x : Value) : List Value → Except Err
         | .ok n => .ok (if t then n + 1 else n)
         | .error err => .error err
       | .error err => .error err
+    -- 片方が書き換えできる String なら中身で比べる（`String#==`）
     | _, _ =>
-      match evalBinOp mode .eq e x with
+      match evalBinOp mode .eq (strDeref h e) (strDeref h x) with
       | .ok v =>
         match countEqE mode h x es with
         | .ok n => .ok (if v.truthy then n + 1 else n)
@@ -2541,7 +2570,8 @@ def delEqE (mode : IntMode) (h : Heap) (x e : Value) : Except Error Bool :=
   | .float f, _ => if f.isNaN then .error (.outOfModel "delete(x) comparing a NaN") else (evalBinOp mode .eq e x).map Value.truthy
   | _, .float f => if f.isNaN then .error (.outOfModel "delete(x) comparing a NaN") else (evalBinOp mode .eq e x).map Value.truthy
   | .ref c a, .ref d b => eqH mode h (h.length + 1) (.ref c a) (.ref d b)
-  | _, _ => (evalBinOp mode .eq e x).map Value.truthy
+  -- 片方が書き換えできる String なら中身で比べる（`String#==`）
+  | _, _ => (evalBinOp mode .eq (strDeref h e) (strDeref h x)).map Value.truthy
 
 /-- `ary.delete(x)`（CRuby 4.0.4 の `rb_ary_delete`）の結果: `e == x` が偽の要素を順に残した列と、真になった最後の要素
 （なければ none）。`rb_ary_delete` は要素を前から1つずつ `rb_equal(e, x)` で比べ、等しいものを飛ばして詰め、最後に等しかった
@@ -2589,6 +2619,21 @@ def aryFirstLastN (last : Bool) (xs : List Value) (n : Int) (st : St) : Outcome 
   else if n < 0 then (.error (.exc "ArgumentError" "negative array size"), st)
   else allocO "Array" (.arr (if last then xs.drop (xs.length - n.toNat) else xs.take n.toNat)) st
 
+/-- 書き換えできる String を含む String の配列の `min`（`lt = true`）・`max`。要素がどれも String でなければ意味論の対象外。 -/
+def strRefPickO (lt : Bool) (xs : List Value) (st : St) : Outcome Value :=
+  match strPairsH? st.heap xs with
+  | some ps => (.ok (if lt then strPairsMin ps else strPairsMax ps), st)
+  | none => (.error (minMaxNonInt (if lt then "min" else "max")), st)
+
+/-- 書き換えできる String を含む String の配列の `sort`。中身が等しく区別できる要素があれば、並べ方が CRuby の手順に
+依存するので意味論の対象外。 -/
+def strRefSortO (xs : List Value) (st : St) : Outcome Value :=
+  match strPairsH? st.heap xs with
+  | some ps =>
+    if strPairsTie ps then (.error (.outOfModel "Array#sort of Strings with equal contents that are different objects"), st)
+    else allocO "Array" (.arr (keySort strBefore ps)) st
+  | none => (.error (minMaxNonInt "sort"), st)
+
 /-- 配列のメソッドのうち `arraySendO` の場合分けの後に調べるもの（`first(n)`・`last(n)`）。ほかは意味論の対象外。 -/
 def arraySendMore (xs : List Value) (f : String) (vs : List Value) (st : St) : Outcome Value :=
   match f, vs with
@@ -2609,24 +2654,25 @@ def arraySendO (mode : IntMode) (a : Nat) (f : String) (vs : List Value) (st : S
     -- `count`・`count(x)`・`min`・`max`（Integer だけ）・`sort`（Integer だけ。新しい配列）
     | "count", [] => (.ok (.int xs.length), st)
     | "count", [x] => liftE st ((countEqE mode st.heap x xs).map (fun n => .int n))
-    -- 要素がどれも String の配列の `min`・`max`・`sort`（`ary_min_opt_string` など。`rb_str_cmp` で比べる）
+    -- 要素がどれも String の配列の `min`・`max`・`sort`（`ary_min_opt_string` など。`rb_str_cmp` で比べる）。
+    -- 書き換えできる String を含むときは中身で比べ、要素そのものを返す（`strRefPickO`・`strRefSortO`）
     | "min", [] => match intsOf? xs with
       | some ns => (.ok (intsMin ns), st)
       | none => match strsOf? xs with
         | some ss => (.ok (strsMin ss), st)
-        | none => if numsOk xs then (.ok (numsPick true xs), st) else (.error (minMaxNonInt "min"), st)
+        | none => if numsOk xs then (.ok (numsPick true xs), st) else strRefPickO true xs st
     | "max", [] => match intsOf? xs with
       | some ns => (.ok (intsMax ns), st)
       | none => match strsOf? xs with
         | some ss => (.ok (strsMax ss), st)
-        | none => if numsOk xs then (.ok (numsPick false xs), st) else (.error (minMaxNonInt "max"), st)
+        | none => if numsOk xs then (.ok (numsPick false xs), st) else strRefPickO false xs st
     | "sort", [] => match intsOf? xs with
       | some ns => allocO "Array" (.arr ((intSort ns).map .int)) st
       | none => match strsOf? xs with
         | some ss => allocO "Array" (.arr ((strSort ss).map .str)) st
         | none =>
           -- Integer と Float の混ざった配列（等しくて区別できる要素がないとき）
-          if numsOk xs && !numsTie xs then allocO "Array" (.arr (numSort xs)) st else (.error (minMaxNonInt "sort"), st)
+          if numsOk xs && !numsTie xs then allocO "Array" (.arr (numSort xs)) st else strRefSortO xs st
     | "size", [] => (.ok (.int xs.length), st)
     | "length", [] => (.ok (.int xs.length), st)
     -- `to_s`・`inspect`（`[e1, e2]`。入れ子の配列・Hash も表示する）
