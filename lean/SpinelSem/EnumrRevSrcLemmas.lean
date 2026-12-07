@@ -117,28 +117,23 @@ theorem revSrc_packStopsW {ms : Methods} {s : RevSrc} {ys : List Value} {c : Ctx
       { c with blk := some y } s) h ys.length (seqR ys) :=
   packStopsW_of_chunkStopsE (revSrc_chunkStopsE hms hs hWt hfuel)
 
-/-- 値の関係を弱めても `ChunkStopsE` は保たれる。 -/
-theorem chunkStopsE_weakenR {W : Nat → Prop} {run : Blk → St → Outcome Value} {P : St → Prop} {h : Heap} {n : Nat}
-    {R R' : Nat → Heap → Value → Prop} (hRR : ∀ i H v, R i H v → R' i H v) (hc : ChunkStopsE W run P h n R) :
-    ChunkStopsE W run P h n R' :=
-  fun y st J Q hP hst hJe hJh hJ0 hy => hc y st J Q hP hst hJe hJh hJ0 (fun i hi s v hJ hu hR => hy i hi s v hJ hu (hRR i _ v hR))
-
 /-- **一番内側の Enumerator を `reverse_each` で `m` 段重ねた Enumerator の `%each_pack`（例外で抜けてよい形・値を渡すときのヒープの
 長さつき）**: ブロックが書き換えてよい番地 `W` が、呼び出しより後ろにあり、呼び出しの時点のヒープの長さ `L` から `m` 個の番地
 （それぞれの段が値を集める配列の番地）を含まなければ、`revIter m ys` を順にブロックに渡す。ブロックは成功して進むか、`break` か
-例外で抜けてよい。`1 ≤ m` なら、値を渡すときのヒープは `L` より長い（一番外の段が集めた値の配列が番地 `L` にある）。 -/
-theorem revChainS_chunkStopsEL {ms : Methods} {s : RevSrc} {ys : List Value} {c : Ctx} {h : Heap}
+例外で抜けてよい。`1 ≤ m` なら、値を渡すときのヒープの長さは `L + m` 以上（番地 `L` から `L + m - 1` に、外の段から順に、それぞれの
+段が集めた値の配列がある）。 -/
+theorem revChainS_chunkStopsEM {ms : Methods} {s : RevSrc} {ys : List Value} {c : Ctx} {h : Heap}
     (hms : EnumrFree ms) (hms3 : NoDef ms "Enumerator#reverse_each&")
     (hfuel : ys.length < c.fuel) (hmode : c.mode = .cruby ∨ ys.length < 9223372036854775807) (m : Nat) :
     ∀ (d : Nat) (W : Nat → Prop) (L k : Nat), RevChainS h s ys m d → (∀ j, W j → h.length ≤ j) → h.length ≤ L →
       (∀ i, i < m → ¬ W (L + i)) →
       ChunkStopsE W (fun y s => table ms (k + 2 * m + 2) (blockName "Enumerator#%each_pack") [.ref "Enumerator" d]
         { c with blk := some y } s) (fun s => s.heap.length = L) h ys.length
-        (fun i H v => seqR (revIter m ys) i H v ∧ (0 < m → L < H.length)) := by
+        (fun i H v => seqR (revIter m ys) i H v ∧ (0 < m → L + m ≤ H.length)) := by
   induction m with
   | zero =>
     intro d W L k hc hWt _ _
-    have := chunkStopsE_weakenR (R' := fun i H v => seqR (revIter 0 ys) i H v ∧ (0 < 0 → L < H.length))
+    have := chunkStopsE_weakenR (R' := fun i H v => seqR (revIter 0 ys) i H v ∧ (0 < 0 → L + 0 ≤ H.length))
       (fun _ _ _ h => ⟨h, fun h => absurd h (Nat.lt_irrefl _)⟩) (revSrc_chunkStopsE (k := k) hms hc hWt hfuel)
     exact fun y st J Q _ => this y st J Q trivial
   | succ m ih =>
@@ -150,11 +145,16 @@ theorem revChainS_chunkStopsEL {ms : Methods} {s : RevSrc} {ys : List Value} {c 
       (fun i hi hw => hw.elim (fun hw => hWL (i + 1) (by omega) (by rwa [show L + (i + 1) = L + 1 + i by omega]))
         (fun h => by omega))
     rw [← hlen] at hin
-    have hrev := enumr_reverse_each_stopsGE (W := W) (Win := fun j => W j ∨ j = L)
-      (Rin := fun i H v => seqR (revIter m ys) i H v ∧ (0 < m → L + 1 < H.length))
+    have hrev := enumr_reverse_each_stopsGEM (W := W) (Win := fun j => W j ∨ j = L)
+      (Rin := fun i H v => seqR (revIter m ys) i H v ∧ (0 < m → L + 1 + m ≤ H.length))
+      (M := if 0 < m then L + 1 + m else 0)
       (k := k + 2 * m) (a := b) (L := L) (c := c) (h := h) hms3 (by rw [hlen]; exact hfuel)
       (by rw [hlen]; exact hmode) (by simpa using hWL 0 (by omega))
       (fun j hj => hj.elim .inl (fun h => .inr (h ▸ hL))) (fun _ h => .inl h) (.inr rfl) (fun _ _ _ h => h.1)
+      (fun _ _ _ hr => by
+        by_cases hm0 : 0 < m
+        · simp only [hm0, if_true]; exact hr.2 hm0
+        · simp [hm0])
       (chunkStopsW_of_chunkStopsE hin)
     rw [hlen] at hrev
     have hlay := chunkStopsE_layerH (P := fun s => s.heap.length = L) (Ph := fun H => H.length = L) (ls := [enumX, enumY])
@@ -165,7 +165,24 @@ theorem revChainS_chunkStopsEL {ms : Methods} {s : RevSrc} {ys : List Value} {c 
       (fun Y st _ hst => enumr_rev_enumr_pack_unfold (hms _ (by decide))
         (hst.fieldsGet (fun hw => by have := hWt _ hw; omega) hf) hr hm) ⟨rfl, rfl, by simp [enumX, enumY]⟩
     rw [show k + 2 * (m + 1) + 2 = k + 2 * m + 4 by omega]
-    exact chunkStopsE_weakenR (fun _ _ _ h => ⟨h.1, fun _ => h.2⟩) hlay
+    refine chunkStopsE_weakenR (fun _ _ _ h => ⟨h.1, fun _ => ?_⟩) hlay
+    obtain ⟨-, h2, h3⟩ := h
+    by_cases hm0 : 0 < m
+    · simp only [hm0, if_true] at h3; omega
+    · omega
+
+/-- **一番内側の Enumerator を `reverse_each` で `m` 段重ねた Enumerator の `%each_pack`（例外で抜けてよい形・値を渡すときのヒープの
+長さつき）**: `revChainS_chunkStopsEM` の、`1 ≤ m` なら値を渡すときのヒープが `L` より長いことだけを言う形。 -/
+theorem revChainS_chunkStopsEL {ms : Methods} {s : RevSrc} {ys : List Value} {c : Ctx} {h : Heap}
+    (hms : EnumrFree ms) (hms3 : NoDef ms "Enumerator#reverse_each&")
+    (hfuel : ys.length < c.fuel) (hmode : c.mode = .cruby ∨ ys.length < 9223372036854775807) (m : Nat) :
+    ∀ (d : Nat) (W : Nat → Prop) (L k : Nat), RevChainS h s ys m d → (∀ j, W j → h.length ≤ j) → h.length ≤ L →
+      (∀ i, i < m → ¬ W (L + i)) →
+      ChunkStopsE W (fun y s => table ms (k + 2 * m + 2) (blockName "Enumerator#%each_pack") [.ref "Enumerator" d]
+        { c with blk := some y } s) (fun s => s.heap.length = L) h ys.length
+        (fun i H v => seqR (revIter m ys) i H v ∧ (0 < m → L < H.length)) :=
+  fun d W L k hc hWt hL hWL => chunkStopsE_weakenR (fun _ _ _ h => ⟨h.1, fun hm => by have := h.2 hm; omega⟩)
+    (revChainS_chunkStopsEM hms hms3 hfuel hmode m d W L k hc hWt hL hWL)
 
 /-- **一番内側の Enumerator を `reverse_each` で `m` 段重ねた Enumerator の `%each_pack`（例外で抜けてよい形）**:
 `revChainS_chunkStopsEL` の、値を渡すときのヒープの長さを言わない形。 -/
