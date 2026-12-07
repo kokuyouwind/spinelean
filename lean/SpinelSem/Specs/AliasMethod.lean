@@ -52,7 +52,7 @@ theorem fact_body_call (ms : Methods) (name : String) (md : MethodDef) (hf : ms.
     (hp := by rw [hb]; no_proc_ret)
   rw [hb, hp, AliasMethod.Code.«fact_eq»]
   simp only [AliasMethod.Code.«fact», RubyM.bind_run, var_run, Env.lookup, List.zip, List.zipWith, List.lookup,
-    bindO_ok, lit_run (hf' 1), binop_r_int, evalBinOp_le, liftE_ok, truthy_bool, beq_self_eq_true]
+    bindO_ok, lit_run (hf' 1), binop_r_int, strDeref_int, strDeref_str, strDeref_nil, strDeref_bool, strDeref_float, strDeref_sym, evalBinOp_le, liftE_ok, truthy_bool, beq_self_eq_true]
   by_cases h1 : n ≤ 1
   · have : factSpec n = 1 := by rcases (by omega : n = 0 ∨ n = 1) with rfl | rfl <;> rfl
     have h1' : (n : Int) ≤ 1 := by omega
@@ -61,7 +61,7 @@ theorem fact_body_call (ms : Methods) (name : String) (md : MethodDef) (hf : ms.
     have e1 : ((j + 1 : Nat) : Int) - 1 = ((j : Nat) : Int) := by omega
     simp only [show ¬ ((j + 1 : Nat) : Int) ≤ 1 by omega, decide_false, Bool.false_eq_true, ite_false,
       RubyM.bind_run, var_run, Env.lookup, List.lookup, beq_self_eq_true, bindO_ok, lit_run (hf' 1),
-      binop_int, binop_r_int, evalBinOp_sub (hf' _), liftE_ok, e1, ih j (by omega), evalBinOp_mul (hf' _)]
+      binop_int, binop_r_int, strDeref_int, strDeref_str, strDeref_nil, strDeref_bool, strDeref_float, strDeref_sym, evalBinOp_sub (hf' _), liftE_ok, e1, ih j (by omega), evalBinOp_mul (hf' _)]
     simp [factSpec]
 
 /-- **fact の仕様**（CRuby モード）: `fact(n)` は `factSpec n`（n の階乗）を返し、状態を変えない。 -/

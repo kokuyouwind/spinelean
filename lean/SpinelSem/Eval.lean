@@ -2316,8 +2316,8 @@ def arrDiffO (a b : Nat) (st : St) : Outcome Value :=
 左辺がヒープのオブジェクトでなければ `evalBinOp` そのもの。 -/
 def binopO (mode : IntMode) (op : BinOp) (v w : Value) (st : St) : Outcome Value :=
   -- 左辺が書き換えできる String で右辺が文字列か String なら、中身の文字列にしてから計算する（`s + t`・`s == "a"`）。
-  -- 右辺が数などの `s * 3` と、左辺が値の `"a" + s`・`"a" == s` は `evalBinOp` が意味論の対象外にする
-  -- （右辺が数のときと左辺が値のときの `binopO` を `evalBinOp` のままにしておくため）
+  -- 右辺が Integer の `s * 3` と、左辺が文字列の値の `"a" + s`・`"a" == s` も同じ。ほかの右辺（`s * x` の x が数以外など）は
+  -- `evalBinOp` のまま（`.ref` を断る）
   match v with
   | .ref c a =>
     match w with
@@ -2331,7 +2331,18 @@ def binopO (mode : IntMode) (op : BinOp) (v w : Value) (st : St) : Outcome Value
     | .str t =>
       if c = "String" then liftE st (evalBinOp mode op (strDeref st.heap (.ref c a)) (.str t))
       else liftE st (evalBinOp mode op (.ref c a) (.str t))
+    -- 左辺が書き換えできる String で右辺が Integer（`s * 3`）
+    | .int n =>
+      if c = "String" then liftE st (evalBinOp mode op (strDeref st.heap (.ref c a)) (.int n))
+      else liftE st (evalBinOp mode op (.ref c a) (.int n))
     | w => liftE st (evalBinOp mode op (.ref c a) w)
+  -- 左辺が文字列の値で右辺が書き換えできる String（`"a" == s`・`"a" + s`）
+  | .str t =>
+    match w with
+    | .ref d b =>
+      if d = "String" then liftE st (evalBinOp mode op (.str t) (strDeref st.heap (.ref d b)))
+      else liftE st (evalBinOp mode op (.str t) (.ref d b))
+    | w => liftE st (evalBinOp mode op (.str t) w)
   | v => liftE st (evalBinOp mode op v w)
 
 /-- Comparable が定義する比較の演算子のメソッド名。`!=` は Ruby では BasicObject#!=（`!(a == b)`）だが、

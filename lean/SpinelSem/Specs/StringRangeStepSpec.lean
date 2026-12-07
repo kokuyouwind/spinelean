@@ -61,7 +61,7 @@ theorem join_step_walk_call (ms : Methods) (hf : ms.find? "join_step" = some Str
       subst hs'
       refine ⟨.str (joinTake ps (j + 1)), S (j + 1), ?_, rfl⟩
       simp [List.lookup, blk, S, blockM, Block.run, blockO, bindParams, restoreVars, Env.set, rubym, Env.lookup_cons,
-        binop_str, evalBinOp, strBinOp, joinTake_succ ps j hj, liftE]
+        binop_str, strDeref_int, strDeref_str, strDeref_nil, strDeref_bool, strDeref_float, strDeref_sym, evalBinOp, strBinOp, joinTake_succ ps j hj, liftE]
     rw [blockSendO_srange_step]
     have hkk : ((k.toNat : Nat) : Int) = k := Int.toNat_of_nonneg (by omega)
     obtain ⟨s', h, hs'⟩ := strStepO_inv (k := k.toNat) (fun j s' => s' = S j) (by omega) (by rw [hkk]; exact hfix) hw hv

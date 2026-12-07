@@ -217,7 +217,7 @@ theorem insert_call (a : Nat) (c : Ctx) (n : Nat) :
           simp [st2, env2, Env.lookup_set_of_ne, Env.lookup_cons]
         rw [show Env.set [("a", Value.ref "Array" a), ("j", Value.int ((ys.length : Int) + 1))] "t" (Value.int v) = env2
           from rfl, hS]
-        simp only [bindO_ok, hja, hjj, liftE, hsub, h3]
+        simp only [bindO_ok, hja, hjj, liftE, strDeref_int, hsub, h3]
       · simp only [hh3, st2, List.set_set]
         congr 3
         rw [ins_snoc_gt hlv ys hys]

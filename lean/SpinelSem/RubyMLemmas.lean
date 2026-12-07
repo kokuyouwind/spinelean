@@ -159,18 +159,25 @@ theorem dispatch_obj (call : Callee) (cls : String) (fs : List (String × Value)
     dispatch call (.obj cls fs) f vs c st = call (methodKey cls f) (.obj cls fs :: vs) c st := by
   simp [dispatch, dispatchO, hf, allocName, ha]
 
-/-- 二項演算（左辺がヒープのオブジェクトでないとき。左辺が `.int` などの形なら `ha` は自動で示す）。 -/
-theorem binop_run (op : BinOp) (a b : Value) (ha : ∀ cls x, a ≠ .ref cls x) :
+/-- 二項演算（左辺がヒープのオブジェクトでも文字列の値でもないとき。左辺が `.int` などの形なら `ha`・`hs` は自動で示す）。 -/
+theorem binop_run (op : BinOp) (a b : Value) (ha : ∀ cls x, a ≠ .ref cls x)
+    (hs : ∀ x, a ≠ .str x := by intro _ h; cases h) :
     binop op a b c st = liftE st (evalBinOp c.mode op a b) := by
-  cases a <;> first | rfl | exact absurd rfl (ha _ _)
+  cases a <;> first | rfl | exact absurd rfl (ha _ _) | exact absurd rfl (hs _)
 
 /-! 左辺の形ごとの二項演算（`rubym` に入れる。左辺がヒープのオブジェクトでなければ `evalBinOp` そのもの） -/
 theorem binop_int (op : BinOp) (n : Int) (b : Value) : binop op (.int n) b c st = liftE st (evalBinOp c.mode op (.int n) b) := rfl
 theorem binop_bool (op : BinOp) (x : Bool) (b : Value) :
     binop op (.bool x) b c st = liftE st (evalBinOp c.mode op (.bool x) b) := rfl
 theorem binop_nil (op : BinOp) (b : Value) : binop op .nil b c st = liftE st (evalBinOp c.mode op .nil b) := rfl
+/-- 右辺が書き換えできる String なら、中身の文字列にしてから計算する（`"a" == s`）。 -/
 theorem binop_str (op : BinOp) (x : String) (b : Value) :
-    binop op (.str x) b c st = liftE st (evalBinOp c.mode op (.str x) b) := rfl
+    binop op (.str x) b c st = liftE st (evalBinOp c.mode op (.str x) (strDeref st.heap b)) := by
+  cases b <;> try rfl
+  rename_i d y
+  by_cases hd : d = "String"
+  · subst hd; rfl
+  · simp [binop, binopO, hd, strDeref, Value.isStrRef]
 theorem binop_float (op : BinOp) (x : Float.Model) (b : Value) :
     binop op (.float x) b c st = liftE st (evalBinOp c.mode op (.float x) b) := rfl
 theorem binop_obj (op : BinOp) (cls : String) (fs : List (String × Value)) (b : Value) :
@@ -192,8 +199,12 @@ theorem binop_ref_nil (op : BinOp) (cls : String) (a : Nat) :
 theorem binop_r_nil (op : BinOp) (a : Value) : binop op a .nil c st = liftE st (evalBinOp c.mode op a .nil) := by
   cases a <;> rfl
 theorem binop_r_int (op : BinOp) (a : Value) (n : Int) :
-    binop op a (.int n) c st = liftE st (evalBinOp c.mode op a (.int n)) := by
-  cases a <;> rfl
+    binop op a (.int n) c st = liftE st (evalBinOp c.mode op (strDeref st.heap a) (.int n)) := by
+  cases a <;> try rfl
+  rename_i d y
+  by_cases hd : d = "String"
+  · subst hd; rfl
+  · simp [binop, binopO, hd, strDeref, Value.isStrRef]
 theorem binop_r_str (op : BinOp) (a : Value) (x : String) :
     binop op a (.str x) c st = liftE st (evalBinOp c.mode op (strDeref st.heap a) (.str x)) := by
   cases a <;> try rfl

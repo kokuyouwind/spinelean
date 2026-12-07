@@ -92,7 +92,7 @@ theorem collatz_body (n K B : Nat) (hs : CollatzSteps B n K) (c : Ctx)
     clear hW
     rintro s ⟨hout, x, j, hjK, hx, hj, hsx⟩
     refine ⟨.bool (decide ((x : Int) ≠ 1)), s, ?_, ?_, ?_⟩
-    · simp [RubyM.bind_run, var_run, hx, lit_run (hfit 1 (by omega) (by omega)), binop_r_int, evalBinOp_ne,
+    · simp [RubyM.bind_run, var_run, hx, lit_run (hfit 1 (by omega) (by omega)), binop_r_int, strDeref_int, strDeref_str, strDeref_nil, strDeref_bool, strDeref_float, strDeref_sym, evalBinOp_ne,
         liftE_ok]
     · intro hc
       simp only [truthy_bool, decide_eq_true_eq] at hc
@@ -119,7 +119,7 @@ theorem collatz_body (n K B : Nat) (hs : CollatzSteps B n K) (c : Ctx)
         · have hfm : Fits c.mode (Int.fmod (x : Int) 2) := hmod ▸ hxfit _ (by omega) (by omega)
           have hfd : Fits c.mode (Int.fdiv (x : Int) 2) := hdiv ▸ hxfit _ (by omega) (by omega)
           have hev' : (x : Int) % 2 = 0 := by omega
-          simp [RubyM.bind_run, var_run, hx, binop_r_int, evalBinOp_mod h2 hfm, hmod, liftE_ok,
+          simp [RubyM.bind_run, var_run, hx, binop_r_int, strDeref_int, strDeref_str, strDeref_nil, strDeref_bool, strDeref_float, strDeref_sym, evalBinOp_mod h2 hfm, hmod, liftE_ok,
             lit_run (hfit 0 (by omega) (by omega)), lit_run (hfit 2 (by omega) (by omega)),
             lit_run (hfit 1 (by omega) (by omega)), evalBinOp_eq, hev, assign_run,
             evalBinOp_div h2 hfd, hdiv, Env.lookup_set_of_ne, hj, evalBinOp_add hjfit]
@@ -135,7 +135,7 @@ theorem collatz_body (n K B : Nat) (hs : CollatzSteps B n K) (c : Ctx)
         · have hfm : Fits c.mode (Int.fmod (x : Int) 2) := hmod ▸ hxfit _ (by omega) (by omega)
           have hev' : ¬ ((x : Int) % 2 = 0) := by omega
           have hodd : ¬ (((x % 2 : Nat) : Int) = 0) := by omega
-          simp [RubyM.bind_run, var_run, hx, binop_r_int, evalBinOp_mod h2 hfm, hmod, liftE_ok,
+          simp [RubyM.bind_run, var_run, hx, binop_r_int, strDeref_int, strDeref_str, strDeref_nil, strDeref_bool, strDeref_float, strDeref_sym, evalBinOp_mod h2 hfm, hmod, liftE_ok,
             lit_run (hfit 0 (by omega) (by omega)), lit_run (hfit 2 (by omega) (by omega)),
             lit_run (hfit 1 (by omega) (by omega)), lit_run (hfit 3 (by omega) (by omega)), evalBinOp_eq,
             hev', assign_run, evalBinOp_mul (hxfit (3 * (x : Int)) (by omega) (by omega)),
