@@ -81,7 +81,7 @@ theorem arr_aseq_y_inf_untilW {W : Nat → Prop} {ms : Methods} {k w N : Nat} {a
         yieldM, yieldO, hmk, c', h1, Env.lookup_set_self]
       rw [he1]; simp [P0, restoreVars, Env.set, List.lookup, enumX, enumY]
     · right
-      refine ⟨_, _, ?_, d, w, rfl, hQ⟩
+      refine ⟨_, { s'' with env := restoreVars s'.env [enumX, enumY] s''.env }, ?_, d, w, rfl, hQ _⟩
       simp [blk, Block.run, blockM, blockO, bindParams, hes, denoteArgs_cons, denoteArgs_nil, denote, rubym, var,
         yieldM, yieldO, hmk, c', h1, Env.lookup_set_self]
   obtain ⟨e, s', hl, d, w, rfl, hQ⟩ := blockLoop_endless_stops (f := fun i : Nat => .int (a + i * s))
@@ -222,7 +222,7 @@ theorem enumr_take_untilW {ms : Methods} {k a n : Nat} {fs : List (String × Val
         · right
           have hd : ((i : Int) + 1 = n) := by omega
           simp [hd, breakM, RubyM.throw]
-          refine ⟨st.frames.length, .nil, _, ⟨⟨rfl, rfl⟩, rfl⟩, by omega, rfl, hso, _, rfl, hrE, ?_, ?_⟩
+          refine ⟨st.frames.length, .nil, _, ⟨⟨rfl, rfl⟩, rfl⟩, by omega, fun _ => ⟨rfl, hso, _, rfl, hrE, ?_, ?_⟩⟩
           · simp only [hrng, hlast]; exact arrGet_set_self hql _
           · exact hu.trans (HeapUpd.set (W := (· = st.heap.length)) rfl _)
         · left

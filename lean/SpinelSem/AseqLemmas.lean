@@ -184,7 +184,7 @@ theorem arr_aseq_y_stopsE {W : Nat → Prop} {ms : Methods} {k w : Nat} {r : Val
       rw [he1]; simp [P0, restoreVars, Env.set, List.lookup, enumX, enumY]
     · rw [hv] at h1 hmk
       right
-      refine ⟨_, _, ?_, .inl ⟨d, w, rfl⟩, hQ⟩
+      refine ⟨_, { s'' with env := restoreVars s'.env [enumX, enumY] s''.env }, ?_, .inl ⟨d, w, rfl⟩, hQ _⟩
       simp [blk, Block.run, blockM, blockO, bindParams, hes, denoteArgs_cons, denoteArgs_nil, denote, rubym, var,
         yieldM, yieldO, hmk, c', h1, Env.lookup_set_self]
     · rw [hv] at h1 hmk

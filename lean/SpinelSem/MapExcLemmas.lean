@@ -101,7 +101,7 @@ theorem enumr_map_stopsE {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} {R : 
   have hq0 : ¬ W0 q := fun h => Nat.lt_irrefl _ (hW0 _ h)
   have hstep : ∀ i (_ : i < n) s v, J' i s → HeapUpd WQ (st.heap ++ [HeapObj.arr []]) s.heap → R i s.heap v →
       (∃ v' s', YB [v] s = (.ok v', s') ∧ s'.env = s.env ∧ HeapUpd WQ s.heap s'.heap ∧ J' (i + 1) s') ∨
-      (∃ d w s', YB [v] s = (.error (.brkOut d w), s') ∧ d < S0.frames.length ∧ Q' (.brkOut d w) s') ∨
+      (∃ d w s', YB [v] s = (.error (.brkOut d w), s') ∧ d < S0.frames.length ∧ ∀ E : Env, Q' (.brkOut d w) { s' with env := E }) ∨
       (∃ cl m rv s', YB [v] s = (.error (.exc cl m rv), s') ∧ ∀ E : Env, Q' (.exc cl m rv) { s' with env := E }) := by
     intro i hi s v ⟨E, F, vs, hF, hr, hm, hx, hy, hc, hvl, hva, hJs⟩ hus hR
     have hus' : HeapUpd (fun j => W0 j ∨ st.heap.length ≤ j) st.heap s.heap :=

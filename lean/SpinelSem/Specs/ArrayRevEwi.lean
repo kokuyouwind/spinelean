@@ -135,7 +135,7 @@ theorem rev_ewi_upto_call (k p : Nat) (zs : List Int) (m : Int) (c : Ctx) (st : 
           right
           simp only [decide_eq_true hge, Value.truthy, ↓reduceIte, RubyM.bind_run, breakM_run, bindO_error,
             retToO_brk, handleO_brk]
-          refine ⟨_, _, _, rfl, by simp, rfl, by omega, ho, ?_⟩
+          refine ⟨_, _, _, rfl, by simp, fun _ => ⟨rfl, by omega, ho, ?_⟩⟩
           show restoreVars (Et i) ["x", "i"] Ex :: st.frames = Et K :: st.frames
           rw [← hiK']
           simp [restoreVars, Ex, Et, Env.set, List.filter, List.lookup]
@@ -259,7 +259,7 @@ theorem rev2_ewi_upto_call (k p : Nat) (zs : List Int) (m : Int) (c : Ctx) (st :
           right
           simp only [decide_eq_true hge, Value.truthy, ↓reduceIte, RubyM.bind_run, breakM_run, bindO_error,
             retToO_brk, handleO_brk]
-          refine ⟨_, _, _, rfl, by simp, rfl, by omega, ho, ?_⟩
+          refine ⟨_, _, _, rfl, by simp, fun _ => ⟨rfl, by omega, ho, ?_⟩⟩
           show restoreVars (Et i) ["x", "i"] Ex :: st.frames = Et K :: st.frames
           rw [← hiK']
           simp [restoreVars, Ex, Et, Env.set, List.filter, List.lookup]

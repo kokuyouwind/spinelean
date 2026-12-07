@@ -113,7 +113,7 @@ theorem arr_slice_p_core (inv : Bool) {W : Nat → Prop} {ms : Methods} {k b p :
       (∀ i s (t : Heap), J i s → J i { s with heap := s.heap ++ t }) → J 0 st →
       (∀ i (_ : i < n) s v, J i s → HeapUpd W h s.heap → sliceRF h.length (sliceRuns (sliceCut inv g) ys) i s.heap v →
         (∃ v' s', y [v] s = (.ok v', s') ∧ s'.env = s.env ∧ HeapUpd W s.heap s'.heap ∧ J (i + 1) s') ∨
-        (∃ d w s', y [v] s = (.error (.brkOut d w), s') ∧ d < st.frames.length ∧ Q (.brkOut d w) s')) →
+        (∃ d w s', y [v] s = (.error (.brkOut d w), s') ∧ d < st.frames.length ∧ ∀ E : Env, Q (.brkOut d w) { s' with env := E })) →
       ∃ r s', table ms (k + 2) (blockName (methodKey "Array" (slicePName inv))) [.ref "Array" b, .ref "Proc" p]
           { c with blk := some y } st = (r, s') ∧
         ((m = ys.length ∧ ∃ v', r = .ok v' ∧ s'.env = st.env ∧ HeapUpd W h s'.heap ∧
@@ -277,7 +277,7 @@ theorem arr_slice_p_core (inv : Bool) {W : Nat → Prop} {ms : Methods} {k b p :
             · right
               simp only [yieldM, yieldO, hm2, hy3]
               simp [bindO]
-              exact ⟨_, _, ⟨rfl, rfl⟩, .inr ⟨⟨d3, w3, rfl⟩, hQ3⟩⟩
+              exact ⟨_, _, ⟨rfl, rfl⟩, .inr ⟨⟨d3, w3, rfl⟩, hQ3 _⟩⟩
             left
             simp only [yieldM, yieldO, hm2, hy3]
             simp [bindO, he3, Env.lookup_set_of_ne, Env.lookup_set_self, arrLit, allocO]
@@ -402,7 +402,7 @@ theorem arr_slice_p_core (inv : Bool) {W : Nat → Prop} {ms : Methods} {k b p :
       rcases hy acc.length hltn _ _ hJ2 hext hR with ⟨v3, s3, hy3, he3, hu3, hJ3⟩ | ⟨d3, w3, s3, hy3, -, hQ3⟩
       rotate_left
       · simp only [Functor.map, RubyM.bind, yieldM, yieldO, hm, hy3, bindO]
-        exact ⟨_, _, rfl, .inr (.inr ⟨d3, w3, rfl, hQ3⟩)⟩
+        exact ⟨_, _, rfl, .inr (.inr ⟨d3, w3, rfl, hQ3 _⟩)⟩
       simp only [Functor.map, RubyM.bind, yieldM, yieldO, hm, hy3, bindO, Function.comp, RubyM.pure]
       refine ⟨_, _, rfl, .inl ⟨hmeq, rfl, hext.trans hu3, ?_⟩⟩
       show J runs.length s3

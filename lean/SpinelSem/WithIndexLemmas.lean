@@ -35,7 +35,7 @@ def PackSeqR (ms : Methods) (c : Ctx) (h : Heap) (a d : Nat) (n : Nat) (R : Nat 
     (∀ i s (t : Heap), J i s → J i { s with heap := s.heap ++ t }) → J 0 st →
     (∀ i (_ : i < n) s v, J i s → (∃ t, s.heap = h ++ t) → R i s.heap v →
       (∃ v' s', y [v] s = (.ok v', s') ∧ s'.env = s.env ∧ (∃ t, s'.heap = s.heap ++ t) ∧ J (i + 1) s') ∨
-      (∃ d w s', y [v] s = (.error (.brkOut d w), s') ∧ d < st.frames.length ∧ Q (.brkOut d w) s')) →
+      (∃ d w s', y [v] s = (.error (.brkOut d w), s') ∧ d < st.frames.length ∧ ∀ E : Env, Q (.brkOut d w) { s' with env := E })) →
     ∃ r s', table ms (k + d + 2) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a] { c with blk := some y } st = (r, s') ∧
       ((∃ v', r = .ok v' ∧ s'.env = st.env ∧ (∃ t, s'.heap = h ++ t) ∧ J n s') ∨ (∃ e, r = .error e ∧ Q e s'))
 
@@ -57,7 +57,7 @@ def PackSeqU (ms : Methods) (c : Ctx) (h : Heap) (a d : Nat) (N : Nat) (R : Nat 
     (∀ i s (t : Heap), J i s → J i { s with heap := s.heap ++ t }) → J 0 st →
     (∀ i, i ≤ N → ∀ s v, J i s → (∃ t, s.heap = h ++ t) → R i s.heap v →
       (i < N ∧ ∃ v' s', y [v] s = (.ok v', s') ∧ s'.env = s.env ∧ (∃ t, s'.heap = s.heap ++ t) ∧ J (i + 1) s') ∨
-      (∃ d w s', y [v] s = (.error (.brkOut d w), s') ∧ d < st.frames.length ∧ Q (.brkOut d w) s')) →
+      (∃ d w s', y [v] s = (.error (.brkOut d w), s') ∧ d < st.frames.length ∧ ∀ E : Env, Q (.brkOut d w) { s' with env := E })) →
     ∃ e s', table ms (k + d + 2) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a] { c with blk := some y } st =
       (.error e, s') ∧ Q e s'
 
@@ -106,7 +106,7 @@ theorem enum_scan_u {ms : Methods} {k a d i : Nat} {R : Nat → Heap → Value �
       right
       simp [blockM, yieldArgs_one, bindParams, enumrScanBody, denote, rubym, lookup_set_ite, env_lookup_eq, hI, hK,
         enumI, enumX, enumrK, enumF, enumR, enumY, cmpVar, evalBinOp_eq, binop, binopO, breakM, RubyM.throw]
-      refine ⟨_, _, _, ⟨⟨rfl, rfl⟩, rfl⟩, by simp [S1], rfl, hext, hso, _, v, rfl, ?_, ?_, hR, ?_, ?_⟩ <;>
+      refine ⟨_, _, _, ⟨⟨rfl, rfl⟩, rfl⟩, by simp [S1], fun _ => ⟨rfl, hext, hso, _, v, rfl, ?_, ?_, hR, ?_, ?_⟩⟩ <;>
         simp only [restoreVars, hX, hYv, hCv, enumF, enumR, selfKey, ctorKey] <;>
         simp only [lookup_filter_ite, lookup_set_ite] <;> simp [hS, hC]
     · left
@@ -487,7 +487,7 @@ theorem arr_packSeqR {ms : Methods} {a b : Nat} {fs : List (String × Value)} {y
         yieldM, yieldO, hmk, c', h1, Env.lookup_set_self]
       rw [he1]; simp [P0, restoreVars, Env.set, List.lookup, enumX, enumY]
     · right
-      refine ⟨_, _, ?_, d, w, rfl, hQ⟩
+      refine ⟨_, { s' with env := restoreVars s.env [enumX, enumY] s'.env }, ?_, d, w, rfl, hQ _⟩
       simp [blk, Block.run, blockM, blockO, bindParams, hes, denoteArgs_cons, denoteArgs_nil, denote, rubym, var,
         yieldM, yieldO, hmk, c', h1, Env.lookup_set_self]
   rcases each_arr_stops (mode := c.mode) (bound := c.fuel) (st := { env := P0, out := st.out, heap := st.heap, frames := st.frames })
@@ -553,7 +553,7 @@ theorem range_packSeqR {ms : Methods} {a : Nat} {lo up : Int} {x : Bool} {fs : L
         yieldM, yieldO, hmk, c', h1, Env.lookup_set_self]
       rw [he1]; simp [P0, restoreVars, Env.set, List.lookup, enumX, enumY]
     · right
-      refine ⟨_, _, ?_, d, w, rfl, hQ⟩
+      refine ⟨_, { s' with env := restoreVars s.env [enumX, enumY] s'.env }, ?_, d, w, rfl, hQ _⟩
       simp [blk, Block.run, blockM, blockO, bindParams, hes, denoteArgs_cons, denoteArgs_nil, denote, rubym, var,
         yieldM, yieldO, hmk, c', h1, Env.lookup_set_self]
   rcases each_range_stops (mode := c.mode) (bound := c.fuel) (st := { env := P0, out := st.out, heap := st.heap, frames := st.frames })
@@ -585,7 +585,7 @@ theorem seq_enum_pack_r {ms : Methods} {k a j : Nat} {f : String} {fs : List (St
     (hJ : ∀ i s (e : Env), J i s → J i { s with env := e }) (h0 : J 0 st)
     (hy : ∀ i (hi : i < ys.length) s, J i s → (∃ t, s.heap = st.heap ++ t) →
       (∃ v' s', y [ys[i]] s = (.ok v', s') ∧ s'.env = s.env ∧ (∃ t, s'.heap = s.heap ++ t) ∧ J (i + 1) s') ∨
-      (∃ d w s', y [ys[i]] s = (.error (.brkOut d w), s') ∧ Q (.brkOut d w) s')) :
+      (∃ d w s', y [ys[i]] s = (.error (.brkOut d w), s') ∧ ∀ E : Env, Q (.brkOut d w) { s' with env := E })) :
     ∃ r s', table ms (k + 2) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a] { c with blk := some y } st = (r, s') ∧
       ((∃ v', r = .ok v' ∧ s'.env = st.env ∧ (∃ t, s'.heap = st.heap ++ t) ∧ J ys.length s') ∨ (∃ e, r = .error e ∧ Q e s')) := by
   obtain ⟨h1, h2, h3⟩ := hms "Enumerator#%each_pack&" (by decide)
@@ -619,7 +619,7 @@ theorem seq_enum_pack_r {ms : Methods} {k a j : Nat} {f : String} {fs : List (St
         yieldM, yieldO, hmk, h1, Env.lookup_set_self]
       rw [he1]; simp [P0, restoreVars, Env.set, List.lookup, enumX, enumY]
     · right
-      refine ⟨_, _, ?_, d, w, rfl, hQ⟩
+      refine ⟨_, { s' with env := restoreVars s.env [enumX, enumY] s'.env }, ?_, d, w, rfl, hQ _⟩
       simp [blk, packBlk, Block.run, blockM, blockO, bindParams, hes, denoteArgs_cons, denoteArgs_nil, denote, rubym, var,
         yieldM, yieldO, hmk, h1, Env.lookup_set_self]
   rcases blockLoop_seq_stops hnx I Q' hstep c.fuel 0 { env := P0, out := st.out, heap := st.heap, frames := st.frames }
@@ -764,10 +764,11 @@ theorem wi_packSeqR {ms : Methods} {a b d n : Nat} {off : Int} {fs : List (Strin
     List.lookup enumX W = none ∧ List.lookup enumY W = none ∧ List.lookup cmpVar W = none ∧
     List.lookup "%block" P = some (.bool true) ∧ List.lookup enumX P = none ∧ List.lookup enumY P = none ∧
     J i { s with frames := F }
-  let Q' : Error → St → Prop := fun e s => ∃ d w, e = .brkOut d w ∧ d < st.frames.length ∧ Q e s
+  let Q' : Error → St → Prop := fun e s => ∃ d w, e = .brkOut d w ∧ d < st.frames.length ∧
+    ∀ E : Env, Q e { s with env := E, frames := s.frames.tail.tail }
   have hstep : ∀ i (_ : i < n) s v, J' i s → (∃ t, s.heap = st.heap ++ t) → R0 i s.heap v →
       (∃ v' s', Y2 [v] s = (.ok v', s') ∧ s'.env = s.env ∧ (∃ t, s'.heap = s.heap ++ t) ∧ J' (i + 1) s') ∨
-      (∃ d w s', Y2 [v] s = (.error (.brkOut d w), s') ∧ d < S2.frames.length ∧ Q' (.brkOut d w) s') := by
+      (∃ d w s', Y2 [v] s = (.error (.brkOut d w), s') ∧ d < S2.frames.length ∧ ∀ E : Env, Q' (.brkOut d w) { s' with env := E }) := by
     intro i hi s v ⟨hin, W, P, F, hsf, hWi, hWb, hWx, hWy, hWc, hPb, hPx, hPy, hJF⟩ ⟨t, ht⟩ hR
     let arrO : HeapObj := .arr [v, .int (off + i)]
     let Ey : Env := (P.set enumX v).set enumY (.int (off + i))
@@ -782,7 +783,7 @@ theorem wi_packSeqR {ms : Methods} {a b d n : Nat} {off : Int} {fs : List (Strin
           excO (fun s1 => { s1 with env := W.set enumX v, frames := restoreVars P [enumX, enumY] s1.env :: s1.frames })
             (handleO (retToO (.retOut F.length) r)
               (fun u s1 => (.ok u, { s1 with env := W.set enumX v, frames := restoreVars P [enumX, enumY] s1.env :: s1.frames }))
-              (fun u s1 => (.error (.brkOut F.length u), { s1 with env := W.set enumX v, frames := restoreVars P [enumX, enumY] s1.env :: s1.frames }))) := by
+              (fun u s1 => (.error (.brkOut F.length u), s1))) := by
       intro r hr
       subst hY hr
       rw [yieldBlkO_cons rfl]
@@ -823,7 +824,7 @@ theorem wi_packSeqR {ms : Methods} {a b d n : Nat} {off : Int} {fs : List (Strin
       subst hY2
       rw [yieldBlkO_cons hsf]
       simp [blockM, bindParams, yieldArgs_one, denoteArgs_cons, denoteArgs_nil, denote, rubym, var, yieldM, yieldO, hWb', hWi', hYc]
-      refine ⟨_, _, _, ⟨⟨rfl, rfl⟩, rfl⟩, by simp [S2]; omega, _, _, rfl, hdd, hQ⟩
+      refine ⟨_, _, _, ⟨⟨rfl, rfl⟩, rfl⟩, by simp [S2]; omega, fun _ => ⟨_, _, rfl, hdd, fun E => by simpa using hQ E⟩⟩
   have hJ0 : J' 0 S2 := ⟨Nat.zero_le _, W1, P0, st.frames, rfl, by simp [W1], rfl, rfl, rfl, rfl, rfl, rfl, rfl,
     hJ 0 st W1 h0⟩
   have hJe : ∀ i s (e : Env), J' i s → J' i { s with env := e } := by
@@ -843,7 +844,7 @@ theorem wi_packSeqR {ms : Methods} {a b d n : Nat} {off : Int} {fs : List (Strin
   · have n1 : ¬ d' = st.frames.length + 1 := by omega
     have n2 : ¬ d' = st.frames.length := by omega
     simp [n1, n2]
-    exact ⟨_, _, ⟨rfl, rfl⟩, .inr ⟨_, rfl, hQ⟩⟩
+    exact ⟨_, _, ⟨rfl, rfl⟩, .inr ⟨_, rfl, hQ _⟩⟩
 
 /-- `with_index(off)` の Enumerator の `%next_ok` は、元の Enumerator `b` の `%next_ok` を呼ぶ（深さの余裕が 1 増える）。
 覚えたメソッドの名前 `hmeth` を前提にとる（Enumerator を受け手にした `each_slice` などは意味論の対象外にしたため）。 -/

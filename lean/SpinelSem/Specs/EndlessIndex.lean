@@ -125,7 +125,7 @@ theorem first_index_over_call (k : Nat) (a s lim : Int) (K : Nat) (c : Ctx) (st 
           have hiK : i = K := by omega
           subst hiK
           simp only [hK, ↓reduceIte] at hy
-          exact ⟨_, _, _, hy, by simp [hFl, F0], ⟨[], by simp⟩, hFl, rfl, ho, E', F, rfl⟩)
+          exact ⟨_, _, _, hy, by simp [hFl, F0], ⟨[], by simp⟩, fun _ => ⟨hFl, rfl, ho, E', F, rfl⟩⟩)
     obtain ⟨d, v, s', hrun, -, hu, rfl, rfl, ho, E, F, hF⟩ := hidx
     have hcb := callBlockO_brkOut (st := St.mk E0 st.out H F0) hrun hF
     simp only [show ("Enumerator#" ++ "each_with_index") = "Enumerator#each_with_index" from rfl]
@@ -240,7 +240,7 @@ theorem first_index_over_var_call (k : Nat) (a s lim : Int) (K : Nat) (c : Ctx) 
           have hiK : i = K := by omega
           subst hiK
           simp only [hK, ↓reduceIte] at hy hr'
-          exact ⟨_, _, _, hy, by simp [hFl, F0], ⟨[], by simp⟩, hFl, rfl, ho, E', F, rfl, hr'⟩)
+          exact ⟨_, _, _, hy, by simp [hFl, F0], ⟨[], by simp⟩, fun _ => ⟨hFl, rfl, ho, E', F, rfl, hr'⟩⟩)
     obtain ⟨d, v, s', hrun, -, hu, rfl, rfl, ho, E, F, hF, hEr⟩ := hidx
     have hcb := callBlockO_brkOut (st := St.mk E0 st.out H F0) hrun hF
     simp only [show ("Enumerator#" ++ "each_with_index") = "Enumerator#each_with_index" from rfl]

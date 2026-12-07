@@ -36,7 +36,8 @@ theorem chunkStopsW_fwdH {W : Nat → Prop} {inner : Blk → St → Outcome Valu
   intro Y st J Q ⟨hPh, hm, hx, hls⟩ hst hJe hJh hJ0 hY
   let E0 := st.env
   let J' : Nat → St → Prop := fun i s => ∃ F, s.frames = E0 :: F ∧ J i { s with frames := F }
-  let Q' : Error → St → Prop := fun e s => ∃ d w, e = .brkOut d w ∧ d < st.frames.length ∧ Q e s
+  let Q' : Error → St → Prop := fun e s => ∃ d w, e = .brkOut d w ∧ d < st.frames.length ∧
+    ∀ E : Env, Q e { s with env := E, frames := s.frames.tail }
   obtain ⟨r, s', hrun, hcase⟩ := hin
     (yieldBlkO [enumX] ls (denote call (.yield [.var enumX]) { c0 with blk := some Y }))
     { st with frames := E0 :: st.frames } J' Q' hPh hst
@@ -51,10 +52,10 @@ theorem chunkStopsW_fwdH {W : Nat → Prop} {inner : Blk → St → Outcome Valu
         · exact fwdBlk_ok hrs hm hx hls hF hY2 (by simpa using he2)
         · simpa using hJe _ _ s.env hJ2
       · right
-        exact ⟨d, w, s2, fwdBlk_brk hm hF hY2, by simp; omega, d, w, rfl, hd, hQ⟩)
+        exact ⟨d, w, _, fwdBlk_brk hm hF hY2, by simp; omega, fun E => ⟨d, w, rfl, hd, fun E' => by simpa using hQ E'⟩⟩)
   rcases hcase with ⟨v', rfl, he', hh', F, hF, hJn⟩ | ⟨e, rfl, d, w, rfl, hd, hQ⟩
   · exact ⟨_, _, callBlockO_ok hrun hF, .inl ⟨_, rfl, rfl, hh', by simpa using hJe _ _ E0 hJn⟩⟩
-  · refine ⟨_, s', ?_, .inr ⟨_, rfl, hQ⟩⟩
+  · refine ⟨_, popFrameSt st s', ?_, .inr ⟨_, rfl, by simpa [popFrameSt] using hQ (s'.frames.headD st.env)⟩⟩
     simp only [callBlockO]
     erw [hrun]
     simp [Nat.ne_of_lt hd]
@@ -74,7 +75,7 @@ theorem chunkStopsW_layerH {W : Nat → Prop} {run inner : Blk → St → Outcom
   obtain ⟨r, s', hr, hcase⟩ := chunkStopsW_fwdH hrs hin call c0 Y { st with env := E0 } J
     (fun e s => (∃ d w, e = .brkOut d w) ∧ Q e s) ⟨hP, hE0⟩ hst hJe hJh (hJe _ _ _ hJ0)
     (fun i hi s v hJ hu hR => (hY i hi s v hJ hu hR).imp id
-      (fun ⟨d, w, s', h1, h2, h3⟩ => ⟨d, w, s', h1, h2, ⟨d, w, rfl⟩, h3⟩))
+      (fun ⟨d, w, s', h1, h2, h3⟩ => ⟨d, w, s', h1, h2, fun E => ⟨⟨d, w, rfl⟩, h3 E⟩⟩))
   dsimp only at hr
   rw [hrun Y st hP hst, hr]
   rcases hcase with ⟨v', rfl, he', hh', hJn⟩ | ⟨e, rfl, ⟨d, w, rfl⟩, hQ⟩

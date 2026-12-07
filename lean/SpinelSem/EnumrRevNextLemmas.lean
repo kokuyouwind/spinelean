@@ -186,7 +186,7 @@ theorem enumr_reverse_each_stopsG {W Win : Nat → Prop} {Rin : Nat → Heap →
         refine ⟨v', s2, hbody _ hy1, ?_, (hhs.trans hh2), (hh2.arrGet (by simp only [q0, hL]; exact hWL) hgs), hJ2⟩
         rw [he2]; simp only [Ej]; congr 3
       · right
-        exact ⟨.brkOut d w, s2, hbody _ hy1, fun _ h => Error.noConfusion h, fun _ h => Error.noConfusion h, d, w, rfl, hQ⟩
+        exact ⟨.brkOut d w, s2, hbody _ hy1, fun _ h => Error.noConfusion h, fun _ h => Error.noConfusion h, d, w, rfl, by simpa using hQ s2.env⟩
     · intro hn
       subst hn
       exact ⟨by simp [L], by rw [hes], hhs, hgs, hJs⟩

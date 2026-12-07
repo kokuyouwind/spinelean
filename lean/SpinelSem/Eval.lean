@@ -2044,10 +2044,19 @@ def liftE (st : St) : Except Error α → Outcome α
 
 /-! ## ヒープ（docs/decisions/2026-11-30-heap-array-block.md） -/
 
-/-- 例外（`.exc`）で呼び出しやブロックを抜けるときに、状態を `f` で戻す。ほかの失敗はそのまま。
-意味論は `rescue` を持つようになったので、例外で抜けた呼び出しのローカル変数を、正常に戻ったときと同じように戻す。 -/
+/-- 例外（`.exc`）や `return`（`ret`）、ブロック・proc の外へ抜ける `break`・`return`（`brkOut`・`retOut`・`brkProc`・`retProc`・
+`retHome`）で呼び出しやブロックを抜けるときに、状態を `f` で戻す。ほかの失敗（その場で受け止める `next`・`break`・`retry` と、
+fuel 切れ・意味論の対象外）はそのまま。
+抜けた呼び出しのローカル変数を、正常に戻ったときと同じように戻す。途中の呼び出しの `ensure` は、戻した変数で実行する
+（docs/decisions/2026-12-07-unwind-restore.md）。 -/
 def excFix (f : St → St) : Error → St → St
   | .exc _ _ _, s => f s
+  | .ret _, s => f s
+  | .brkOut _ _, s => f s
+  | .retOut _ _, s => f s
+  | .brkProc _ _, s => f s
+  | .retProc _ _, s => f s
+  | .retHome _ _, s => f s
   | _, s => s
 
 @[simp] theorem excFix_exc (f : St → St) (c m : String) (r : Value) (s : St) : excFix f (.exc c m r) s = f s := rfl
@@ -2055,15 +2064,23 @@ def excFix (f : St → St) : Error → St → St
 @[simp] theorem excFix_outOfModel (f : St → St) (m : String) (s : St) : excFix f (.outOfModel m) s = s := rfl
 @[simp] theorem excFix_next (f : St → St) (v : Value) (s : St) : excFix f (.next v) s = s := rfl
 @[simp] theorem excFix_brk (f : St → St) (v : Value) (s : St) : excFix f (.brk v) s = s := rfl
-@[simp] theorem excFix_brkOut (f : St → St) (d : Nat) (v : Value) (s : St) : excFix f (.brkOut d v) s = s := rfl
-@[simp] theorem excFix_ret (f : St → St) (v : Value) (s : St) : excFix f (.ret v) s = s := rfl
-@[simp] theorem excFix_retOut (f : St → St) (d : Nat) (v : Value) (s : St) : excFix f (.retOut d v) s = s := rfl
-@[simp] theorem excFix_brkProc (f : St → St) (a : Nat) (v : Value) (s : St) : excFix f (.brkProc a v) s = s := rfl
-@[simp] theorem excFix_retProc (f : St → St) (a : Nat) (v : Value) (s : St) : excFix f (.retProc a v) s = s := rfl
+@[simp] theorem excFix_brkOut (f : St → St) (d : Nat) (v : Value) (s : St) : excFix f (.brkOut d v) s = f s := rfl
+@[simp] theorem excFix_ret (f : St → St) (v : Value) (s : St) : excFix f (.ret v) s = f s := rfl
+@[simp] theorem excFix_retOut (f : St → St) (d : Nat) (v : Value) (s : St) : excFix f (.retOut d v) s = f s := rfl
+@[simp] theorem excFix_brkProc (f : St → St) (a : Nat) (v : Value) (s : St) : excFix f (.brkProc a v) s = f s := rfl
+@[simp] theorem excFix_retProc (f : St → St) (a : Nat) (v : Value) (s : St) : excFix f (.retProc a v) s = f s := rfl
 @[simp] theorem excFix_retry (f : St → St) (s : St) : excFix f .retry s = s := rfl
-@[simp] theorem excFix_retHome (f : St → St) (k : Nat) (v : Value) (s : St) : excFix f (.retHome k v) s = s := rfl
+@[simp] theorem excFix_retHome (f : St → St) (k : Nat) (v : Value) (s : St) : excFix f (.retHome k v) s = f s := rfl
 
-/-- 結果が例外（`.exc`）なら状態を `f` で戻す。 -/
+/-- `excFix` が状態を戻す失敗（呼び出しやブロックを巻き戻しながら外へ伝わるもの）。 -/
+def Error.unwinds : Error → Bool
+  | .exc _ _ _ | .ret _ | .brkOut _ _ | .retOut _ _ | .brkProc _ _ | .retProc _ _ | .retHome _ _ => true
+  | _ => false
+
+theorem excFix_eq_ite (f : St → St) (e : Error) (s : St) : excFix f e s = if e.unwinds then f s else s := by
+  cases e <;> rfl
+
+/-- 結果が `excFix` の戻す失敗（例外や外へ抜ける `break`・`return`）なら状態を `f` で戻す。 -/
 def excO (f : St → St) : Outcome Value → Outcome Value
   | (.ok v, s) => (.ok v, s)
   | (.error e, s) => (.error e, excFix f e s)
@@ -5567,8 +5584,9 @@ def yieldO (blk : Option Blk) (vs : List Value) (st : St) : Outcome Value :=
 
 /-- `yield` で呼ばれるブロック。呼び出し元のローカル変数（`frames` の先頭）に引数を束縛して本体 `run` を実行し、
 ブロックの中だけの変数を戻して `frames` に書き戻す。引数の数が合わなければ、足りない分は nil、多い分は捨てる
-（Ruby の Proc と同じ。配列1つの分解は `yieldArgs`）。例外で抜けたときも、`frames` の残りは本体の後のものを使う（
-本体の中の `yield` が書き戻した、さらに外の呼び出し元の変数を消さない）。 -/
+（Ruby の Proc と同じ。配列1つの分解は `yieldArgs`）。例外や `break`（本体のものも、本体から伝わってきた外のブロックのものも）で
+抜けたときも、同じように変数を戻し、`frames` の残りは本体の後のものを使う（本体の中の `yield` が書き戻した、さらに外の呼び出し元の
+変数を消さない）。 -/
 def yieldBlkO (ps ls : List String) (run : St → Outcome Value) (ws : List Value) (st : St) : Outcome Value :=
   match st.frames with
   | [] => (.error danglingError, st)
@@ -5576,7 +5594,7 @@ def yieldBlkO (ps ls : List String) (run : St → Outcome Value) (ws : List Valu
     excO (fun s => { s with env := st.env, frames := restoreVars E ls s.env :: s.frames })
       (handleO (retToO (.retOut F.length) (run { st with env := bindParams E ps (yieldArgs ps ws st.heap), frames := F }))
         (fun v s => (.ok v, { s with env := st.env, frames := restoreVars E ls s.env :: s.frames }))
-        (fun v s => (.error (.brkOut F.length v), { s with env := st.env, frames := restoreVars E ls s.env :: s.frames })))
+        (fun v s => (.error (.brkOut F.length v), s)))
 
 /-- 積んだ呼び出し元の変数を戻した状態（例外で抜けたとき）。`frames` は積んだ1つを取り除いた残り（
 呼び出しの中の `yield` が書き戻した、さらに外の呼び出し元の変数を消さない。例外のときも呼び出しの中は積んだ分を戻しているので、
@@ -5596,9 +5614,9 @@ def popFrameO (v : Value) (s : St) : Outcome Value :=
 def callBlockO (inv : St → Outcome Value) (st : St) : Outcome Value :=
   match inv { st with frames := st.env :: st.frames } with
   | (.ok v, s) => popFrameO v s
-  | (.error (.brkOut d v), s) => if d = st.frames.length then popFrameO v s else (.error (.brkOut d v), s)
-  | (.error (.retOut d v), s) => if d = st.frames.length then (.error (.ret v), s) else (.error (.retOut d v), s)
-  -- 例外で抜けたら、積んだ呼び出し元の変数を戻す（ブロックを渡したメソッドのローカル変数は `invokeBlockO` では戻さず、ここで戻す）
+  | (.error (.brkOut d v), s) => if d = st.frames.length then popFrameO v s else (.error (.brkOut d v), popFrameSt st s)
+  | (.error (.retOut d v), s) => (.error (if d = st.frames.length then .ret v else .retOut d v), popFrameSt st s)
+  -- 例外などで抜けたら、積んだ呼び出し元の変数を戻す（ブロックを渡したメソッドのローカル変数は `invokeBlockO` では戻さず、ここで戻す）
   | (.error e, s) => (.error e, excFix (popFrameSt st) e s)
 
 /-- ブロックつきの呼び出し `v.f(vs) { ... }`。ユーザー定義のクラスのオブジェクトなら、ブロックを渡してメソッド `C#f` を呼ぶ

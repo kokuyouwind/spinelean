@@ -155,7 +155,7 @@ def PackStopsW (W : Nat → Prop) (run : Blk → St → Outcome Value) (h : Heap
     (∀ i s (t : Heap), J i s → J i { s with heap := s.heap ++ t }) → J 0 st →
     (∀ i (_ : i < n) s v, J i s → HeapUpd W h s.heap → R i s.heap v →
       (∃ v' s', y [v] s = (.ok v', s') ∧ s'.env = s.env ∧ HeapUpd W s.heap s'.heap ∧ J (i + 1) s') ∨
-      (∃ d w s', y [v] s = (.error (.brkOut d w), s') ∧ d < st.frames.length ∧ Q (.brkOut d w) s')) →
+      (∃ d w s', y [v] s = (.error (.brkOut d w), s') ∧ d < st.frames.length ∧ ∀ E : Env, Q (.brkOut d w) { s' with env := E })) →
     ∃ r s', run y st = (r, s') ∧
       ((∃ v', r = .ok v' ∧ s'.env = st.env ∧ HeapUpd W h s'.heap ∧ J n s') ∨ (∃ e, r = .error e ∧ Q e s'))
 
@@ -167,7 +167,7 @@ def ChunkStopsW (W : Nat → Prop) (run : Blk → St → Outcome Value) (P : St 
     (∀ i s (t : Heap), J i s → J i { s with heap := s.heap ++ t }) → J 0 st →
     (∀ i (_ : i < n) s v, J i s → HeapUpd W h s.heap → R i s.heap v →
       (∃ v' s', y [v] s = (.ok v', s') ∧ s'.env = s.env ∧ HeapUpd W s.heap s'.heap ∧ J (i + 1) s') ∨
-      (∃ d w s', y [v] s = (.error (.brkOut d w), s') ∧ d < st.frames.length ∧ Q (.brkOut d w) s')) →
+      (∃ d w s', y [v] s = (.error (.brkOut d w), s') ∧ d < st.frames.length ∧ ∀ E : Env, Q (.brkOut d w) { s' with env := E })) →
     ∃ r s', run y st = (r, s') ∧
       ((∃ v', r = .ok v' ∧ s'.env = st.env ∧ HeapUpd W h s'.heap ∧ J n s') ∨ (∃ e, r = .error e ∧ Q e s'))
 
@@ -192,7 +192,7 @@ def ChunkErrStopsW (W : Nat → Prop) (run : Blk → St → Outcome Value) (P : 
     (∀ i s (t : Heap), J i s → J i { s with heap := s.heap ++ t }) → J 0 st →
     (∀ i (_ : i < n) s v, J i s → HeapUpd W h s.heap → R i s.heap v →
       (∃ v' s', y [v] s = (.ok v', s') ∧ s'.env = s.env ∧ HeapUpd W s.heap s'.heap ∧ J (i + 1) s') ∨
-      (∃ d w s', y [v] s = (.error (.brkOut d w), s') ∧ d < st.frames.length ∧ Q (.brkOut d w) s')) →
+      (∃ d w s', y [v] s = (.error (.brkOut d w), s') ∧ d < st.frames.length ∧ ∀ E : Env, Q (.brkOut d w) { s' with env := E })) →
     ∃ r s', run y st = (r, s') ∧
       ((r = .error E ∧ HeapUpd W h s'.heap ∧ ∃ (e : Env) (F : List Env), J n { s' with env := e, frames := F }) ∨
         (∃ e, r = .error e ∧ Q e s'))
@@ -208,7 +208,7 @@ def ChunkStopsE (W : Nat → Prop) (run : Blk → St → Outcome Value) (P : St 
     (∀ i s (t : Heap), J i s → J i { s with heap := s.heap ++ t }) → J 0 st →
     (∀ i (_ : i < n) s v, J i s → HeapUpd W h s.heap → R i s.heap v →
       (∃ v' s', y [v] s = (.ok v', s') ∧ s'.env = s.env ∧ HeapUpd W s.heap s'.heap ∧ J (i + 1) s') ∨
-      (∃ d w s', y [v] s = (.error (.brkOut d w), s') ∧ d < st.frames.length ∧ Q (.brkOut d w) s') ∨
+      (∃ d w s', y [v] s = (.error (.brkOut d w), s') ∧ d < st.frames.length ∧ ∀ E : Env, Q (.brkOut d w) { s' with env := E }) ∨
       (∃ cl m rv s', y [v] s = (.error (.exc cl m rv), s') ∧ ∀ E : Env, Q (.exc cl m rv) { s' with env := E })) →
     ∃ r s', run y st = (r, s') ∧
       ((∃ v', r = .ok v' ∧ s'.env = st.env ∧ HeapUpd W h s'.heap ∧ J n s') ∨ (∃ e, r = .error e ∧ Q e s'))
@@ -357,11 +357,13 @@ theorem fwdBlk_ok {call : Callee} {c0 : Ctx} {ls : List String} {Y : Blk} {E0 : 
     yieldM, yieldO, hm1, hY2]
   rw [he2, hrs _ _ hx hls]
 
-/-- 受け渡しのブロックの1回ぶん（外のブロックが `break` する場合）: 外のブロックの `break` はそのまま外へ抜ける。 -/
+/-- 受け渡しのブロックの1回ぶん（外のブロックが `break` する場合）: 外のブロックの `break` はそのまま外へ抜ける（例外と同じに、
+受け渡しのブロックはローカル変数と、積んだ変数を戻す）。 -/
 theorem fwdBlk_brk {call : Callee} {c0 : Ctx} {ls : List String} {Y : Blk} {E0 : Env} {F : List Env} {s s2 : St} {v w : Value}
     {d : Nat} (hm : List.lookup blockMarker E0 = some (.bool true)) (hF : s.frames = E0 :: F)
     (hY2 : Y [v] { env := E0.set "%x" v, out := s.out, heap := s.heap, frames := F } = (.error (.brkOut d w), s2)) :
-    yieldBlkO [enumX] ls (denote call (.yield [.var enumX]) { c0 with blk := some Y }) [v] s = (.error (.brkOut d w), s2) := by
+    yieldBlkO [enumX] ls (denote call (.yield [.var enumX]) { c0 with blk := some Y }) [v] s =
+      (.error (.brkOut d w), { s2 with env := s.env, frames := restoreVars E0 ls s2.env :: s2.frames }) := by
   have hm1 : List.lookup blockMarker (E0.set "%x" v) = some (.bool true) := by
     rw [lookup_set_ne _ _ (by decide)]; exact hm
   rw [yieldBlkO_cons hF]
@@ -432,7 +434,8 @@ theorem chunkStopsW_fwd {W : Nat → Prop} {inner : Blk → St → Outcome Value
   intro Y st J Q ⟨hm, hx, hls⟩ hst hJe hJh hJ0 hY
   let E0 := st.env
   let J' : Nat → St → Prop := fun i s => ∃ F, s.frames = E0 :: F ∧ J i { s with frames := F }
-  let Q' : Error → St → Prop := fun e s => ∃ d w, e = .brkOut d w ∧ d < st.frames.length ∧ Q e s
+  let Q' : Error → St → Prop := fun e s => ∃ d w, e = .brkOut d w ∧ d < st.frames.length ∧
+    ∀ E : Env, Q e { s with env := E, frames := s.frames.tail }
   obtain ⟨r, s', hrun, hcase⟩ := hin
     (yieldBlkO [enumX] ls (denote call (.yield [.var enumX]) { c0 with blk := some Y }))
     { st with frames := E0 :: st.frames } J' Q' hst
@@ -447,10 +450,10 @@ theorem chunkStopsW_fwd {W : Nat → Prop} {inner : Blk → St → Outcome Value
         · exact fwdBlk_ok hrs hm hx hls hF hY2 (by simpa using he2)
         · simpa using hJe _ _ s.env hJ2
       · right
-        exact ⟨d, w, s2, fwdBlk_brk hm hF hY2, by simp; omega, d, w, rfl, hd, hQ⟩)
+        exact ⟨d, w, _, fwdBlk_brk hm hF hY2, by simp; omega, fun E => ⟨d, w, rfl, hd, fun E' => by simpa using hQ E'⟩⟩)
   rcases hcase with ⟨v', rfl, he', hh', F, hF, hJn⟩ | ⟨e, rfl, d, w, rfl, hd, hQ⟩
   · exact ⟨_, _, callBlockO_ok hrun hF, .inl ⟨_, rfl, rfl, hh', by simpa using hJe _ _ E0 hJn⟩⟩
-  · refine ⟨_, s', ?_, .inr ⟨_, rfl, hQ⟩⟩
+  · refine ⟨_, popFrameSt st s', ?_, .inr ⟨_, rfl, by simpa [popFrameSt] using hQ (s'.frames.headD st.env)⟩⟩
     simp only [callBlockO]
     erw [hrun]
     simp [Nat.ne_of_lt hd]
@@ -468,7 +471,8 @@ theorem chunkStopsE_fwd {W : Nat → Prop} {inner : Blk → St → Outcome Value
   intro Y st J Q ⟨hm, hx, hls⟩ hst hJe hJh hJ0 hY
   let E0 := st.env
   let J' : Nat → St → Prop := fun i s => ∃ F, s.frames = E0 :: F ∧ J i { s with frames := F }
-  let Q' : Error → St → Prop := fun e s => (∃ d w, e = .brkOut d w ∧ d < st.frames.length ∧ Q e s) ∨
+  let Q' : Error → St → Prop := fun e s => (∃ d w, e = .brkOut d w ∧ d < st.frames.length ∧
+      ∀ E : Env, Q e { s with env := E, frames := s.frames.tail }) ∨
     (∃ cl m rv, e = .exc cl m rv ∧ ∀ E : Env, Q e { s with env := E, frames := s.frames.tail })
   obtain ⟨r, s', hrun, hcase⟩ := hin
     (yieldBlkO [enumX] ls (denote call (.yield [.var enumX]) { c0 with blk := some Y }))
@@ -485,13 +489,13 @@ theorem chunkStopsE_fwd {W : Nat → Prop} {inner : Blk → St → Outcome Value
         · exact fwdBlk_ok hrs hm hx hls hF hY2 (by simpa using he2)
         · simpa using hJe _ _ s.env hJ2
       · right; left
-        exact ⟨d, w, s2, fwdBlk_brk hm hF hY2, by simp; omega, .inl ⟨d, w, rfl, hd, hQ⟩⟩
+        exact ⟨d, w, _, fwdBlk_brk hm hF hY2, by simp; omega, fun E => .inl ⟨d, w, rfl, hd, fun E' => by simpa using hQ E'⟩⟩
       · right; right
         refine ⟨cl, m, rv, _, fwdBlk_exc hm hF hY2, fun E => .inr ⟨cl, m, rv, rfl, fun E' => ?_⟩⟩
         simpa using hQ E')
   rcases hcase with ⟨v', rfl, he', hh', F, hF, hJn⟩ | ⟨e, rfl, ⟨d, w, rfl, hd, hQ⟩ | ⟨cl, m, rv, rfl, hQ⟩⟩
   · exact ⟨_, _, callBlockO_ok hrun hF, .inl ⟨_, rfl, rfl, hh', by simpa using hJe _ _ E0 hJn⟩⟩
-  · refine ⟨_, s', ?_, .inr ⟨_, rfl, hQ⟩⟩
+  · refine ⟨_, popFrameSt st s', ?_, .inr ⟨_, rfl, by simpa [popFrameSt] using hQ (s'.frames.headD st.env)⟩⟩
     simp only [callBlockO]
     erw [hrun]
     simp [Nat.ne_of_lt hd]
@@ -549,7 +553,8 @@ theorem chunkErrStopsW_fwd {W : Nat → Prop} {inner : Blk → St → Outcome Va
   intro Y st J Q ⟨hm, hx, hls⟩ hst hJe hJh hJ0 hY
   let E0 := st.env
   let J' : Nat → St → Prop := fun i s => ∃ F, s.frames = E0 :: F ∧ J i { s with frames := F }
-  let Q' : Error → St → Prop := fun e s => ∃ d w, e = .brkOut d w ∧ d < st.frames.length ∧ Q e s
+  let Q' : Error → St → Prop := fun e s => ∃ d w, e = .brkOut d w ∧ d < st.frames.length ∧
+    ∀ E : Env, Q e { s with env := E, frames := s.frames.tail }
   obtain ⟨r, s', hrun, hcase⟩ := hin
     (yieldBlkO [enumX] ls (denote call (.yield [.var enumX]) { c0 with blk := some Y }))
     { st with frames := E0 :: st.frames } J' Q' trivial hst
@@ -564,13 +569,13 @@ theorem chunkErrStopsW_fwd {W : Nat → Prop} {inner : Blk → St → Outcome Va
         · exact fwdBlk_ok hrs hm hx hls hF hY2 (by simpa using he2)
         · simpa using hJe _ _ s.env hJ2
       · right
-        exact ⟨d, w, s2, fwdBlk_brk hm hF hY2, by simp; omega, d, w, rfl, hd, hQ⟩)
+        exact ⟨d, w, _, fwdBlk_brk hm hF hY2, by simp; omega, fun E => ⟨d, w, rfl, hd, fun E' => by simpa using hQ E'⟩⟩)
   rcases hcase with ⟨rfl, hh', e, F, ⟨F', hF, hJn⟩⟩ | ⟨e, rfl, d, w, rfl, hd, hQ⟩
   · refine ⟨_, excFix (popFrameSt st) (.exc cl m rv) s', ?_, .inl ⟨rfl, hh', e, F', ?_⟩⟩
     · simp only [callBlockO]
       erw [hrun]
     · simpa [popFrameSt] using hJn
-  · refine ⟨_, s', ?_, .inr ⟨_, rfl, hQ⟩⟩
+  · refine ⟨_, popFrameSt st s', ?_, .inr ⟨_, rfl, by simpa [popFrameSt] using hQ (s'.frames.headD st.env)⟩⟩
     simp only [callBlockO]
     erw [hrun]
     simp [Nat.ne_of_lt hd]
@@ -611,7 +616,7 @@ theorem chunkStopsW_layer {W : Nat → Prop} {run inner : Blk → St → Outcome
   obtain ⟨r, s', hr, hcase⟩ := chunkStopsW_fwd hrs hin call c0 Y { st with env := E0 } J
     (fun e s => (∃ d w, e = .brkOut d w) ∧ Q e s) hE0 hst hJe hJh (hJe _ _ _ hJ0)
     (fun i hi s v hJ hu hR => (hY i hi s v hJ hu hR).imp id
-      (fun ⟨d, w, s', h1, h2, h3⟩ => ⟨d, w, s', h1, h2, ⟨d, w, rfl⟩, h3⟩))
+      (fun ⟨d, w, s', h1, h2, h3⟩ => ⟨d, w, s', h1, h2, fun E => ⟨⟨d, w, rfl⟩, h3 E⟩⟩))
   dsimp only at hr
   rw [hrun Y st hP hst, hr]
   rcases hcase with ⟨v', rfl, he', hh', hJn⟩ | ⟨e, rfl, ⟨d, w, rfl⟩, hQ⟩
@@ -632,7 +637,7 @@ theorem chunkStopsE_layer {W : Nat → Prop} {run inner : Blk → St → Outcome
   obtain ⟨r, s', hr, hcase⟩ := chunkStopsE_fwd hrs hin call c0 Y { st with env := E0 } J
     (fun e s => ((∃ d w, e = .brkOut d w) ∨ (∃ cl m rv, e = .exc cl m rv)) ∧ Q e s) hE0 hst hJe hJh (hJe _ _ _ hJ0)
     (fun i hi s v hJ hu hR => (hY i hi s v hJ hu hR).imp id (Or.imp
-      (fun ⟨d, w, s', h1, h2, h3⟩ => ⟨d, w, s', h1, h2, .inl ⟨d, w, rfl⟩, h3⟩)
+      (fun ⟨d, w, s', h1, h2, h3⟩ => ⟨d, w, s', h1, h2, fun E => ⟨.inl ⟨d, w, rfl⟩, h3 E⟩⟩)
       (fun ⟨cl, m, rv, s', h1, h3⟩ => ⟨cl, m, rv, s', h1, fun E => ⟨.inr ⟨cl, m, rv, rfl⟩, h3 E⟩⟩)))
   dsimp only at hr
   rw [hrun Y st hP hst, hr]
@@ -667,7 +672,7 @@ theorem chunkErrStopsW_layer {W : Nat → Prop} {run inner : Blk → St → Outc
   obtain ⟨r, s', hr, hcase⟩ := chunkErrStopsW_fwd hrs hin call c0 Y { st with env := E0 } J
     (fun e s => (∃ d w, e = .brkOut d w) ∧ Q e s) hE0 hst hJe hJh (hJe _ _ _ hJ0)
     (fun i hi s v hJ hu hR => (hY i hi s v hJ hu hR).imp id
-      (fun ⟨d, w, s', h1, h2, h3⟩ => ⟨d, w, s', h1, h2, ⟨d, w, rfl⟩, h3⟩))
+      (fun ⟨d, w, s', h1, h2, h3⟩ => ⟨d, w, s', h1, h2, fun E => ⟨⟨d, w, rfl⟩, h3 E⟩⟩))
   dsimp only at hr
   rw [hrun Y st hst, hr]
   rcases hcase with ⟨rfl, hh', e, F, hJn⟩ | ⟨e, rfl, ⟨d, w, rfl⟩, hQ⟩
@@ -687,7 +692,7 @@ def PackUntilW (W : Nat → Prop) (run : Blk → St → Outcome Value) (h : Heap
     (∀ i s (t : Heap), J i s → J i { s with heap := s.heap ++ t }) → J 0 st →
     (∀ i, i ≤ N → ∀ s v, J i s → HeapUpd W h s.heap → R i s.heap v →
       (i < N ∧ ∃ v' s', y [v] s = (.ok v', s') ∧ s'.env = s.env ∧ HeapUpd W s.heap s'.heap ∧ J (i + 1) s') ∨
-      (∃ d w s', y [v] s = (.error (.brkOut d w), s') ∧ d < st.frames.length ∧ Q (.brkOut d w) s')) →
+      (∃ d w s', y [v] s = (.error (.brkOut d w), s') ∧ d < st.frames.length ∧ ∀ E : Env, Q (.brkOut d w) { s' with env := E })) →
     ∃ e s', run y st = (.error e, s') ∧ Q e s'
 
 /-- 値を `n` 個渡して終わる呼び出し（`PackStopsW`）は、`N < n` なら `N` 番目までに止まる形を満たす（`N` 番目で `break` するので、
@@ -717,7 +722,8 @@ theorem packUntilW_layer {W : Nat → Prop} {run inner : Blk → St → Outcome 
   intro Y st J Q hst hJe hJh hJ0 hY
   obtain ⟨hm, hx, hls⟩ := hE0
   let J' : Nat → St → Prop := fun i s => ∃ F, s.frames = E0 :: F ∧ J i { s with frames := F }
-  let Q' : Error → St → Prop := fun e s => ∃ d w, e = .brkOut d w ∧ d < st.frames.length ∧ Q e s
+  let Q' : Error → St → Prop := fun e s => ∃ d w, e = .brkOut d w ∧ d < st.frames.length ∧
+    ∀ E : Env, Q e { s with env := E, frames := s.frames.tail }
   obtain ⟨e, s', hrun', d, w, rfl, hd, hQ⟩ := hin (fwdBlk call c0 ls Y)
     { st with env := E0, frames := E0 :: st.frames } J' Q' hst
     (fun i s e ⟨F, hF, hJ⟩ => ⟨F, hF, hJe _ _ e hJ⟩)
@@ -731,12 +737,13 @@ theorem packUntilW_layer {W : Nat → Prop} {run inner : Blk → St → Outcome 
         · exact fwdBlk_ok hrs hm hx hls hF hY2 (by simpa using he2)
         · simpa using hJe _ _ s.env hJ2
       · right
-        exact ⟨d, w, s2, fwdBlk_brk hm hF hY2, by simp; omega, d, w, rfl, hd, hQ⟩)
-  have hcb : callBlockO (inner (fwdBlk call c0 ls Y)) { st with env := E0 } = (.error (.brkOut d w), s') := by
+        exact ⟨d, w, _, fwdBlk_brk hm hF hY2, by simp; omega, fun E => ⟨d, w, rfl, hd, fun E' => by simpa using hQ E'⟩⟩)
+  have hcb : callBlockO (inner (fwdBlk call c0 ls Y)) { st with env := E0 } =
+      (.error (.brkOut d w), popFrameSt { st with env := E0 } s') := by
     simp only [callBlockO]
     erw [hrun']
     simp [Nat.ne_of_lt hd]
-  refine ⟨_, s', ?_, hQ⟩
+  refine ⟨_, popFrameSt { st with env := E0 } s', ?_, by simpa [popFrameSt] using hQ (s'.frames.headD E0)⟩
   rw [hrun Y st hst, hcb]
   rfl
 
