@@ -268,7 +268,11 @@ module SpineleanHints
     when /\Aparameters other than required: (.*)\z/
       ["必須の引数と既定値つきの引数のほかの引数（#{$1}）はまだありません", nil]
     when /\Asafe navigation\z/
-      ["`&.` はまだありません", "`x == nil` を `if` で調べてください"]
+      ["この形の `&.`（定数のレシーバ・複合代入 `x&.a += 1` など）はまだありません", "`x.nil?` を `if` で調べてください"]
+    when /\Afor variable (\S+)\z/
+      ["`for` の変数に書けるのはローカル変数（`for a, b in ...` のように並べてもよい）だけです", "`c.each { |x| @x = x; ... }` のように書いてください"]
+    when /\Asplat in a for variable\z/
+      ["`for` の変数に `*` は書けません", nil]
     when /\Anon-ASCII string\z/
       ["ASCII 以外の文字を含む文字列はまだありません", nil]
     when /\Aclass (\S+) reopens a builtin constant\z/

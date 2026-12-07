@@ -75,6 +75,7 @@ tests/programs/float_round_digits15.rb FloatRound15
 tests/programs/float_tally_group.rb FloatTallyGroup
 tests/programs/floor_ceil.rb FloorCeil
 tests/programs/fold_stats.rb FoldStats
+tests/programs/for_loop.rb ForLoop
 tests/programs/format_print.rb FormatPrint
 tests/programs/fraction.rb Frac
 tests/programs/frange_last.rb FrangeLast
@@ -114,6 +115,7 @@ tests/programs/retry_attempts.rb RetryAttempts
 tests/programs/reverse_each_next_spec.rb ReverseEachNextSpec
 tests/programs/reverse_each_spec.rb ReverseEachSpec
 tests/programs/run_ranges.rb RunRanges
+tests/programs/safe_nav.rb SafeNav
 tests/programs/score_card.rb ScoreCard
 tests/programs/score_pairs.rb ScorePairs
 tests/programs/search_break.rb SearchBreak
