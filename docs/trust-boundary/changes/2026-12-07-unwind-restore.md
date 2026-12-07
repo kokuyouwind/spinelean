@@ -12,7 +12,9 @@ docs/decisions/2026-12-07-unwind-restore.md
 
 ## 主張の変更
 
-凍結した主張（`Correct.lean`・`DenoteCorrect` など）は変えていない。`Specs/` の仕様の定理の主張も変えていない。
+凍結した主張（`Correct.lean`・`DenoteCorrect` など）は変えていない。`Specs/` の仕様の定理（`checked_sum_call`・`first_square_at_least_spec`・
+`int_times_call` など、Ruby のメソッドの結果を言うもの）の主張も変えていない。`scripts/statement-diff.sh` で、型が変わった名前は
+下に挙げる補題だけ（55 個）と確かめた。
 
 評価器の定義が変わり、抜けたときの状態が変わったので、次の補題の主張を新しい状態に合わせた。前の主張は新しい評価器では成り立たない。
 
@@ -25,6 +27,8 @@ docs/decisions/2026-12-07-unwind-restore.md
   なった。例外で抜ける場合がすでにこの形で、`break` も途中の呼び出しが変数を戻すので同じ形になった。仕様の証明では、事後条件が
   変数を見ないので、そのまま満たせる
 - `slice_blk_step`・`cons_blk_step` の結論: 抜けたときの事後条件を、積んだ呼び出し元の変数を外した `frames` について言う形にした
+- `Specs/ProcReturnGuard.lean` の途中の補題 `check_call`・`found_call`・`run_check_found`: proc の `return`（`retHome`）で抜けたあとの
+  状態が、proc の変数ではなく呼び出し元の状態になった（直した意味論で正しい形）
 - `Specs/IntTimes.lean` の中の述語 `Plain`・`StepRel`・`LoopRel`（ファイルの外からは使わない）: 巻き戻すエラーの場合を分けた
 
 ## 意味論の範囲
