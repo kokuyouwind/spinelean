@@ -51,6 +51,7 @@ import SpinelSem.EnumrConsNextLemmas
 import SpinelSem.EnumrRevChainLemmas
 import SpinelSem.EnumrRevConsLemmas
 import SpinelSem.EnumrRevNextLemmas
+import SpinelSem.EnumrRevRevLemmas
 import SpinelSem.EnumrSelectLemmas
 import SpinelSem.EnumrSizeLemmas
 import SpinelSem.EnumrSliceNextLemmas
