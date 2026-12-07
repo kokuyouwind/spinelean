@@ -163,7 +163,9 @@ theorem dispatchO_of_userTarget {mode : IntMode} {inv : String → List Value �
         subst h
         have hp : ¬ f = "+@" := by
           rintro rfl; exact hb (.inr (.inr (.inr (by decide))))
-        simp [dispatchO, strRefSendO, hp, hb]
+        have ht : ¬ f = "to_s" := by
+          rintro rfl; exact hb (.inr (.inr (.inr (by decide))))
+        simp [dispatchO, strRefSendO, hp, ht, hb]
     simp only [hS, ite_false] at h
     by_cases h1 : c = "Array" ∨ c = "Hash" ∨ c = "Proc" ∨ f = allocName ∨ f = "initialize"
     · rcases h1 with h1 | h1 | h1 | h1 | h1 <;> simp [h1] at h

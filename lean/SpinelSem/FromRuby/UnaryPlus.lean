@@ -30,7 +30,7 @@ def program : Program := [
   .defn «flip»,
   .defn «tag»,
   .expr (.assign "buf" (.send (.str "") "%str_new" [])),
-  .expr (.assign "buf" (.binop .add (.var "buf") (.str "ab"))),
+  .expr (.assign "buf" (.send (.binop .add (.var "buf") (.str "ab")) "%str_new" [])),
   .expr (.puts [(.var "buf")]),
   .expr (.puts [(.send (.str "lit") "%str_new" [])]),
   .expr (.puts [(.send (.interp [(.str "n="), (.call "mag" [(.int (-3))])]) "%str_new" [])]),

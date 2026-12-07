@@ -8,6 +8,7 @@
 require "prism"
 require "json"
 require_relative "core_methods"
+require_relative "fresh_strings"
 
 module SpinelAst
   class Unsupported < StandardError; end
@@ -30,10 +31,11 @@ module SpinelAst
   # 単項の +@（`+x`）と ~（`~n`）を足した（docs/decisions/2026-12-07-unary-plus.md）
   # succ を足した（String#succ・Integer#succ。String の next は ENUMERATOR_SENDS で読む。docs/decisions/2026-12-06-string-range.md）
   # 書き換えできる String の concat dup replace clear を足した（docs/decisions/2026-12-07-mutable-string.md）
+  # 書き換えできる String の upcase! downcase! を足した（docs/decisions/2026-12-07-fresh-strings.md）
   SENDS = %w[length [] to_s to_i size []= push pop shift unshift prepend insert rotate rotate! to_f floor ceil round call include? member? cover? === first last truncate
              empty? key? has_key? fetch delete keys values sum count min max sort inspect
              << join reverse even? odd? zero? abs chr ord upcase downcase split chars to_sym message <=>
-             begin end exclude_end? succ +@ ~ concat dup replace clear].freeze
+             begin end exclude_end? succ +@ ~ concat dup replace clear upcase! downcase!].freeze
   # `to_a` をつけた形だけを読む Enumerator のメソッド
   SLICE_WHEN = %w[chunk_while slice_when chunk].freeze
   # docs/decisions/2026-12-03-enumerator-chunk.md: ブロックなしで呼ぶと Enumerator を返す組み込みのメソッドのうち、
@@ -347,7 +349,8 @@ module SpinelAst
     @retry_hits = 0
     # モジュールの定義は、クラスの文と、本体の定数の代入の文の並びになる
     out = stmts.flat_map { |n| r = guard { top(n) }; r.is_a?(Array) ? r : [r] }
-    gvar_init(root, out)
+    # 計算した文字列をしまう位置では書き換えできる String にする（docs/decisions/2026-12-07-fresh-strings.md）
+    FreshStrings.mark(gvar_init(root, out), @class_methods | @top_methods)
   end
 
   # docs/decisions/2026-12-07-alias-gvar.md: グローバル変数 `$g` は、隠れた定数 `$g`（Ruby の定数の名前にならない）に入れた
