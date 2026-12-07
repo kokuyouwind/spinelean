@@ -13,8 +13,10 @@ docs/decisions/2026-12-07-ewi-stops.md。ブロックつきの `with_index(o) { 
   `each_with_index { |x, i| ... }` は `i` 番目の値と添字 `i` をブロックに渡し、同じ約束で回る
 - `enumr_each_with_index_stopsW`: 元が `ChunkStopsW`（`break` だけで抜ける）形の版。前提 `Pa` に呼び出し時のヒープの長さを
   置ける（`reverse_each` の Enumerator は値を集める配列を呼び出し時のヒープの末尾に作るので、`revChainS_chunkStopsL` の形）
-- `revChainS_each_with_index_stopsW`: 一番内側（`n.times`・Range・配列の `each`）を `reverse_each` で `m` 段包んだ Enumerator の
-  `each_with_index { ... }` は `revIter m ys` の `i` 番目と添字 `i` をブロックに渡す
+- `revChainS_each_with_index_stopsE`・`revChainS_each_with_index_stopsW`: 一番内側（`n.times`・Range・配列の `each`）を
+  `reverse_each` で `m` 段包んだ Enumerator の `each_with_index { ... }` は `revIter m ys` の `i` 番目と添字 `i` をブロックに渡す
+  （`_stopsE` はブロックが例外で抜けてよい形）
+- `revSrc_each_with_index_stopsE`: 包まない一番内側の Enumerator の `each_with_index { ... }`（例外で抜けてよい形）
 -/
 
 namespace SpinelSem
@@ -117,10 +119,57 @@ theorem enumr_each_with_index_stopsW {W : Nat → Prop} {ms : Methods} {k a n : 
   · exact ⟨_, _, enumr_each_with_index_unfold hms hrun, .inl ⟨_, rfl, rfl, hu, by simpa using hJe _ _ st.env hJn⟩⟩
   · exact ⟨_, _, enumr_each_with_index_err hms (fun _ h => by cases h) hrun, .inr ⟨_, rfl, hQ⟩⟩
 
-/-- **`reverse_each` を `m` 段重ねた Enumerator の `each_with_index { |x, i| ... }`**: 番地 `d` の Enumerator が、一番内側
-（`n.times`・Range・配列の `each`）が値の列 `ys` を渡す Enumerator を `reverse_each` で `m` 段包んだものなら、`revIter m ys` の
-`i` 番目と添字 `i` をブロックに渡す。ブロックは成功して進むか `break` で抜けてよく、呼び出し時のヒープの長さ `L` から `m` 個の
-番地（それぞれの段が値を集める配列）を書き換えない（`enumr_each_with_index_stopsW` に `revChainS_chunkStopsL` を重ねる）。 -/
+/-- **一番内側の Enumerator（`n.times`・Range・配列の `each`）の `each_with_index { |x, i| ... }`（例外で抜けてよい形）**: 番地 `d` の
+Enumerator が値の列 `ys` を渡すなら（`RevSrc.Holds`）、`ys` の `i` 番目と添字 `i` をブロックに渡す。ブロックは成功して進むか、
+`break` か例外で抜けてよく、呼び出しより後ろの番地を書き換えてよい（`enumr_each_with_index_stopsE` に `revSrc_chunkStopsE` を重ねる）。 -/
+theorem revSrc_each_with_index_stopsE {W : Nat → Prop} {ms : Methods} {s : RevSrc} {ys : List Value} {c : Ctx} {h : Heap}
+    {d k : Nat}
+    (hms : EnumrFree ms) (hms1 : NoDef ms "Enumerator#each_with_index&")
+    (hs : s.Holds h d ys) (hWt : ∀ j, W j → h.length ≤ j)
+    (hfuel : ys.length < c.fuel) (hmode : c.mode = .cruby ∨ ys.length < 9223372036854775807)
+    (Y : Blk) (st : St) (J : Nat → St → Prop) (Q : Error → St → Prop)
+    (hst : HeapUpd W h st.heap)
+    (hJe : ∀ i s (e : Env), J i s → J i { s with env := e })
+    (hJh : ∀ i s (t : Heap), J i s → J i { s with heap := s.heap ++ t })
+    (hJ0 : J 0 st)
+    (hY : ∀ i (_ : i < ys.length) s v, J i s → HeapUpd W h s.heap → seqR ys i s.heap v →
+      (∃ v' s', Y [v, .int i] s = (.ok v', s') ∧ s'.env = s.env ∧ HeapUpd W s.heap s'.heap ∧ J (i + 1) s') ∨
+      (∃ d w s', Y [v, .int i] s = (.error (.brkOut d w), s') ∧ d < st.frames.length ∧ Q (.brkOut d w) s') ∨
+      (∃ cl m rv s', Y [v, .int i] s = (.error (.exc cl m rv), s') ∧ ∀ E : Env, Q (.exc cl m rv) { s' with env := E })) :
+    ∃ r s', table ms (k + 5) (blockName "Enumerator#each_with_index") [.ref "Enumerator" d]
+        { c with blk := some Y } st = (r, s') ∧
+      ((∃ v', r = .ok v' ∧ s'.env = st.env ∧ HeapUpd W h s'.heap ∧ J ys.length s') ∨ (∃ e, r = .error e ∧ Q e s')) :=
+  enumr_each_with_index_stopsE (Pa := fun _ => True) hms1
+    (fun y st J Q _ => revSrc_chunkStopsE (k := k + 2) hms hs hWt hfuel y st J Q trivial) hmode Y st J Q trivial hst
+    hJe hJh hJ0 hY
+
+/-- **`reverse_each` を `m` 段重ねた Enumerator の `each_with_index { |x, i| ... }`（例外で抜けてよい形）**: 番地 `d` の Enumerator が、
+一番内側（`n.times`・Range・配列の `each`）が値の列 `ys` を渡す Enumerator を `reverse_each` で `m` 段包んだものなら、`revIter m ys` の
+`i` 番目と添字 `i` をブロックに渡す。ブロックは成功して進むか、`break` か例外で抜けてよく、呼び出し時のヒープの長さ `L` から `m` 個の
+番地（それぞれの段が値を集める配列）を書き換えない（`enumr_each_with_index_stopsE` に `revChainS_chunkStopsE` を重ねる）。 -/
+theorem revChainS_each_with_index_stopsE {W : Nat → Prop} {ms : Methods} {s : RevSrc} {ys : List Value} {c : Ctx} {h : Heap}
+    {m d k L : Nat}
+    (hms : EnumrFree ms) (hms3 : NoDef ms "Enumerator#reverse_each&") (hms1 : NoDef ms "Enumerator#each_with_index&")
+    (hc : RevChainS h s ys m d) (hWt : ∀ j, W j → h.length ≤ j) (hL : h.length ≤ L) (hWL : ∀ i, i < m → ¬ W (L + i))
+    (hfuel : ys.length < c.fuel) (hmode : c.mode = .cruby ∨ ys.length < 9223372036854775807)
+    (Y : Blk) (st : St) (J : Nat → St → Prop) (Q : Error → St → Prop)
+    (hstL : st.heap.length = L) (hst : HeapUpd W h st.heap)
+    (hJe : ∀ i s (e : Env), J i s → J i { s with env := e })
+    (hJh : ∀ i s (t : Heap), J i s → J i { s with heap := s.heap ++ t })
+    (hJ0 : J 0 st)
+    (hY : ∀ i (_ : i < ys.length) s v, J i s → HeapUpd W h s.heap → seqR (revIter m ys) i s.heap v →
+      (∃ v' s', Y [v, .int i] s = (.ok v', s') ∧ s'.env = s.env ∧ HeapUpd W s.heap s'.heap ∧ J (i + 1) s') ∨
+      (∃ d w s', Y [v, .int i] s = (.error (.brkOut d w), s') ∧ d < st.frames.length ∧ Q (.brkOut d w) s') ∨
+      (∃ cl m rv s', Y [v, .int i] s = (.error (.exc cl m rv), s') ∧ ∀ E : Env, Q (.exc cl m rv) { s' with env := E })) :
+    ∃ r s', table ms (k + 2 * m + 5) (blockName "Enumerator#each_with_index") [.ref "Enumerator" d]
+        { c with blk := some Y } st = (r, s') ∧
+      ((∃ v', r = .ok v' ∧ s'.env = st.env ∧ HeapUpd W h s'.heap ∧ J ys.length s') ∨ (∃ e, r = .error e ∧ Q e s')) := by
+  have hb := revChainS_chunkStopsE hms hms3 hfuel hmode m d W L (k + 2) hc hWt hL hWL
+  rw [show k + 2 + 2 * m + 2 = k + 2 * m + 4 by omega] at hb
+  exact enumr_each_with_index_stopsE (Pa := fun H => H.length = L) hms1 hb hmode Y st J Q hstL hst hJe hJh hJ0 hY
+
+/-- **`reverse_each` を `m` 段重ねた Enumerator の `each_with_index { |x, i| ... }`**: `revChainS_each_with_index_stopsE` の、
+ブロックが例外で抜けない形。 -/
 theorem revChainS_each_with_index_stopsW {W : Nat → Prop} {ms : Methods} {s : RevSrc} {ys : List Value} {c : Ctx} {h : Heap}
     {m d k L : Nat}
     (hms : EnumrFree ms) (hms3 : NoDef ms "Enumerator#reverse_each&") (hms1 : NoDef ms "Enumerator#each_with_index&")
@@ -136,9 +185,8 @@ theorem revChainS_each_with_index_stopsW {W : Nat → Prop} {ms : Methods} {s : 
       (∃ d w s', Y [v, .int i] s = (.error (.brkOut d w), s') ∧ d < st.frames.length ∧ Q (.brkOut d w) s')) :
     ∃ r s', table ms (k + 2 * m + 5) (blockName "Enumerator#each_with_index") [.ref "Enumerator" d]
         { c with blk := some Y } st = (r, s') ∧
-      ((∃ v', r = .ok v' ∧ s'.env = st.env ∧ HeapUpd W h s'.heap ∧ J ys.length s') ∨ (∃ e, r = .error e ∧ Q e s')) := by
-  have hb := revChainS_chunkStopsL hms hms3 hfuel hmode m d W L (k + 2) hc hWt hL hWL
-  rw [show k + 2 + 2 * m + 2 = k + 2 * m + 4 by omega] at hb
-  exact enumr_each_with_index_stopsW (Pa := fun H => H.length = L) hms1 hb hmode Y st J Q hstL hst hJe hJh hJ0 hY
+      ((∃ v', r = .ok v' ∧ s'.env = st.env ∧ HeapUpd W h s'.heap ∧ J ys.length s') ∨ (∃ e, r = .error e ∧ Q e s')) :=
+  revChainS_each_with_index_stopsE hms hms3 hms1 hc hWt hL hWL hfuel hmode Y st J Q hstL hst hJe hJh hJ0
+    (fun i hi s v hJ hu hR => (hY i hi s v hJ hu hR).imp id .inl)
 
 end SpinelSem
