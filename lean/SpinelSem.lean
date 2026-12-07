@@ -58,6 +58,7 @@ import SpinelSem.EnumrSelectLemmas
 import SpinelSem.EnumrSizeLemmas
 import SpinelSem.EnumrSliceNextLemmas
 import SpinelSem.Eval
+import SpinelSem.EwiEachStopsLemmas
 import SpinelSem.EwiEnumLemmas
 import SpinelSem.EwiStopsLemmas
 import SpinelSem.Examples
@@ -131,6 +132,7 @@ import SpinelSem.TimesStopsLemmas
 import SpinelSem.UniqEnumLemmas
 import SpinelSem.UnshiftInsertLemmas
 import SpinelSem.WiEachStopsLemmas
+import SpinelSem.WiRevEachLemmas
 import SpinelSem.WiSelfLemmas
 import SpinelSem.WithIndexLemmas
 import SpinelSem.YieldProtocol
