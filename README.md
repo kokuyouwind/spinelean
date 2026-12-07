@@ -158,4 +158,8 @@ Run the full verification suite locally with:
 make check
 ```
 
-`make check` runs the Lean build, proof/axiom audit (`scripts/check-proofs.sh` and `scripts/AxiomAudit.lean`), parser/semantics table checks, generated-file freshness checks, differential tests against CRuby and Spinel, seeded random fuzzing, `bin/spinelean` smoke tests, and TLC smoke checks.
+`make check` runs the Lean build, proof/axiom audit (`scripts/check-proofs.sh` and `scripts/AxiomAudit.lean`), parser/semantics table checks, generated-file freshness checks, differential tests against CRuby and Spinel, seeded random fuzzing, and `bin/spinelean` smoke tests.
+
+## License
+
+spinelean is released under the [MIT License](LICENSE). Some test programs are derived from Spinel and CRuby. These stay under their original licenses. See [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).

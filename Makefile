@@ -31,7 +31,6 @@ check-static: proofs
 check-static: tables-check
 check-static: ruby-lean
 check-static: spinelean-specs
-check-static: tla-smoke
 check-static: reports-check
 check-static: layout-check
 
@@ -108,13 +107,14 @@ float-step-check: $(LEAN_DEP)
 arith-seq-check: $(LEAN_DEP)
 	$(CRUBY) harness/arith_seq_check.rb --seed 1 --count 150
 
-# reports/ の下書きが reports/README.md の一覧に1つずつ載っているか（段階37）
 # 並行する変更がぶつかりにくい形を保っているか（一覧のファイルの並び順、Lean のファイルの見出し、閉じた記録が変わっていないこと。
 # docs/decisions/2026-12-06-conflict-free-layout.md）
 .PHONY: layout-check
 layout-check:
 	$(CRUBY) scripts/layout_check.rb
 
+# Spinel への報告候補の下書きの先頭の束が一覧にあり、tests/programs・fuzz.rb が指す下書きがあるか。
+# 下書きは非公開の Artifact「Spinel バグ報告の下書き」にあり、SPINEL_BUG_REPORTS にその写しの場所を入れたときだけ調べる
 .PHONY: reports-check
 reports-check:
 	$(CRUBY) harness/check_reports.rb
@@ -160,13 +160,6 @@ spinelean-specs: $(LEAN_DEP)
 spinelean-add-check: $(LEAN_DEP)
 	$(CRUBY) harness/spinelean_add_check.rb
 
-# TLC が固定した jar で動くことの確認（tla/vendor/SHA256SUMS の照合と smoke 仕様）
-.PHONY: tla-smoke
-tla-smoke:
-	cd tla/vendor && sha256sum -c SHA256SUMS
-	cd tla/vendor/smoke && java -cp "$(TLA2TOOLS)" tlc2.TLC -deadlock -metadir ../../../build/tlc-states -config Smoke.cfg Smoke.tla > ../../../build/tlc-smoke.log 2>&1 || (cat ../../../build/tlc-smoke.log; exit 1)
-	@echo "tla-smoke: ok"
-
 # spinelean がよそのテストのプログラムをどれだけ拾えるか（Spinel のテストと CRuby の bootstraptest。harness/coverage.rb）。
 # 数十分かかるので make check には入れない。結果を docs/coverage/ に書く。bootstraptest は CRUBY_BOOTSTRAPTEST に
 # CRuby の版のタグのソースの bootstraptest/ を指定する（なければ spinel だけ）
@@ -175,7 +168,7 @@ coverage: $(LEAN_DEP)
 	$(CRUBY) harness/coverage.rb spinel --update
 	$(if $(CRUBY_BOOTSTRAPTEST),$(CRUBY) harness/coverage.rb bootstrap --update,@echo "coverage: CRUBY_BOOTSTRAPTEST がないので bootstraptest は飛ばしました")
 
-# Spinel の upstream（matz/spinel の master）をビルドして、reports/ の下書きと tests/programs が直ったか・壊れたかを見る。
+# Spinel の upstream（matz/spinel の master）をビルドして、reports/ の下書き（SPINEL_BUG_REPORTS）と tests/programs が直ったか・壊れたかを見る。
 # make check には入れない（ネットワークと Spinel のビルドが要る）。前回の結果と比べるときは PREVIOUS=path/to/result.json
 .PHONY: upstream-check
 upstream-check:

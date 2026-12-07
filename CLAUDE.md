@@ -25,8 +25,6 @@ CRuby・Spinel・意味論の差分テストで支えます。
    DSL（`GenFn` など）は人が書く言語ではなく、内部の中間表現として扱う。
 2. **予備案: 意味論をオラクルにした Spinel のランダム差分テスト**
    Spinel サブセットで型が付くランダムプログラムを生成し、CRuby / Spinel / Lean 意味論で実行して比較・縮小・分類する。
-3. **サイド: TLA+ のトレース検証**
-   Ruby（Spinel のスレッドを含む）の並行処理の実行トレースを TLC で TLA+ 仕様と照合する gem。
 
 ## ディレクトリ構成（作っていく予定）
 
@@ -75,8 +73,6 @@ CRuby・Spinel・意味論の差分テストで支えます。
 │   └── targets.txt          # 定理の対象にする Ruby ファイルとモジュール名（bin/spinelean add が足す。3列目の output-by-spec は全体の出力を手で証明する印）
 ├── tests/programs/          # 手書きのテストプログラム（Spinel のテスト由来のものは出典を明記）
 ├── tests/spinelean_survey/      # ふつうに書いた Ruby（harness/spinelean_survey.rb で spinelean の Ruby に通るかを調べる。rewritten/ は書き換えた版。段階33）
-├── tla/                     # TLA+ 仕様とトレース検証 gem
-├── reports/                 # Spinel への報告候補（下書きのみ。自動で issue を立てない）
 ├── docs/roadmap.md           # 今後の計画（目的は Spinel の文法要素の網羅。ライン L0〜L3 と、ラインを越えたら証明する実証の題材）
 ├── docs/coverage/           # harness/coverage.rb --update の生成物（拾えるプログラムの数と、拾えない理由の多い順）
 ├── docs/decisions/          # 設計判断の記録（1判断1ファイル、日付入り）
@@ -108,7 +104,6 @@ CRuby・Spinel・意味論の差分テストで支えます。
 - `ELAN_HOME=/opt/elan` — `lean` / `lake` は `/usr/local/bin` から使える
 - `CRUBY` — 差分テストの基準にする CRuby（例: `/opt/rubies/4.0.4/bin/ruby`）。システムの `ruby` とは別物
 - `SPINEL` — 固定したリリースタグでビルドした Spinel（`/opt/spinel/bin/spinel`）。ランタイムとヘッダーも `/opt/spinel` 配下にある
-- `TLA2TOOLS` — `tla2tools.jar` のパス（`java -cp "$TLA2TOOLS" tlc2.TLC ...`）
 
 ツールが見つからない・動かないときは、代わりのもので済ませずに、何が足りないかを報告して止まること。
 環境のセットアップスクリプトはスレッドからは変更できないので、修正案を提示して人間に依頼する。
@@ -126,11 +121,11 @@ CRuby・Spinel・意味論の差分テストで支えます。
 並行するスレッドや外からの PR が、関係のない変更どうしでぶつからないようにする。`make check` の `layout-check` が確かめる。
 
 - 段階ごとの記録・説明は、共有のファイルの末尾に足さず新しいファイルに書く（`docs/trust-boundary/changes/`、新しい Lean のファイルの
-  `/-! # 見出し -/`、`reports/` の新しい下書き）。閉じた記録（`docs/trust-boundary/` の lemmas.md・statement-history.md・semantics.md・
+  `/-! # 見出し -/`、Artifact の新しい下書き）。閉じた記録（`docs/trust-boundary/` の lemmas.md・statement-history.md・semantics.md・
   ast-history.md）は書き換えない
 - 一覧のファイル（`lean/SpinelSem.lean` の import、`harness/targets.txt`）は末尾ではなく名前の順の位置に入れる
 - Makefile の `.PHONY` と、`check-diff`・`check-static` の前提は1行に1つ
-- 報告の下書きは、先頭に `> 束: Tn・優先度: X` を書く。`reports/README.md` には新しい束のときだけ1行足す
+- 報告の下書きは、先頭に `> 束: Tn・優先度: X` を書く。Artifact の `reports/README.md` には新しい束のときだけ1行足す
 
 ## 証明のルール（最重要・例外なし）
 
@@ -171,8 +166,11 @@ CRuby・Spinel・意味論の差分テストで支えます。
 ## Spinel 本体（matz/spinel）との付き合い方
 
 - Spinel のソースは変更しない。固定したコミットを使う
-- **issue や PR を自動で立てない。** 報告候補は `reports/` に、CRuby では通り Spinel では失敗する最小の再現コードとして下書きする。
+- **issue や PR を自動で立てない。** 報告候補は、CRuby では通り Spinel では失敗する最小の再現コードとして下書きする。
   提出は人間が判断する（重複をまとめ、少しずつ出す）
+- 下書きは提出まで公開しないので、spinelean ではなく非公開の Artifact「Spinel バグ報告の下書き」の `reports/` に1件1ファイルで置く
+  （docs/decisions/2026-12-07-bug-reports-artifact.md）。その写しの場所を環境変数 `SPINEL_BUG_REPORTS` に入れると、`make check` の
+  `reports-check` と `make upstream-check` が読む（未設定なら reports-check は飛ばす）。`# spinel-bug: reports/X.md` などはその Artifact の中のパス
 - Spinel 由来のテストを `tests/programs/` に取り込むときは出典（ファイルとコミット）を残す（MIT ライセンス）
 
 ## Git
