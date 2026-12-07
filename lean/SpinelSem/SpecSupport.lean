@@ -158,7 +158,7 @@ theorem dispatchO_of_userTarget {mode : IntMode} {inv : String → List Value �
     by_cases hS : c = "String"
     · subst hS
       by_cases hb : (f = "split" ∨ f = "chars" ∨ f = "<=>" ∨ isBuiltinMethod "String" f = true ∨
-          isReservedOpen "String" f = true)
+          isReservedOpen "String" f = true ∨ f = "%fresh")
       · simp only [hb, ite_true] at h; cases h
       · simp only [hb, ite_true, ite_false, Option.some.injEq] at h
         subst h
@@ -167,8 +167,8 @@ theorem dispatchO_of_userTarget {mode : IntMode} {inv : String → List Value �
         have ht : ¬ f = "to_s" := by
           rintro rfl; exact hb (.inr (.inr (.inr (.inl (by decide)))))
         simp only [not_or] at hb
-        obtain ⟨hb1, hb2, hb3, hb4, hb5⟩ := hb
-        simp [dispatchO, strRefSendO, hp, ht, hb1, hb2, hb3, hb4, hb5]
+        obtain ⟨hb1, hb2, hb3, hb4, hb5, hb6⟩ := hb
+        simp [dispatchO, strRefSendO, hp, ht, hb1, hb2, hb3, hb4, hb5, hb6]
     simp only [hS, ite_false] at h
     by_cases h1 : c = "Array" ∨ c = "Hash" ∨ c = "Proc" ∨ f = allocName ∨ f = "initialize"
     · rcases h1 with h1 | h1 | h1 | h1 | h1 <;> simp [h1] at h
@@ -181,32 +181,38 @@ theorem dispatchO_of_userTarget {mode : IntMode} {inv : String → List Value �
     simp only [userTarget] at h
     by_cases hf : f = "<=>"
     · simp [hf] at h
+    by_cases hfr : f = "%fresh"
+    · simp [hfr] at h
     cases hb : isBuiltinMethod "Integer" f
-    · simp only [hb, hf, Bool.false_eq_true, false_or, ite_false, Option.some.injEq] at h
+    · simp only [hb, hf, hfr, Bool.false_eq_true, false_or, or_false, ite_false, Option.some.injEq] at h
       subst h
-      exact dispatchO_int_open _ _ _ _ _ _ hb (by simp [hf])
+      exact dispatchO_int_open _ _ _ _ _ _ hb (by simp [hf]) (by simp [hfr])
     · simp [hb] at h
   | float x =>
     simp only [userTarget] at h
     by_cases hf : f = "<=>"
     · simp [hf] at h
+    by_cases hfr : f = "%fresh"
+    · simp [hfr] at h
     cases hb : isBuiltinMethod "Float" f
-    · simp only [hb, hf, Bool.false_eq_true, false_or, ite_false, Option.some.injEq] at h
+    · simp only [hb, hf, hfr, Bool.false_eq_true, false_or, or_false, ite_false, Option.some.injEq] at h
       subst h
-      simp only [dispatchO, primSendO, Value.className, hb, hf, Bool.false_eq_true, ite_false]
+      simp only [dispatchO, primSendO, Value.className, hb, hf, hfr, Bool.false_eq_true, ite_false]
     · simp [hb] at h
   | str s =>
     simp only [userTarget] at h
     by_cases hf : f = "<=>"
     · simp [hf] at h
+    by_cases hfr : f = "%fresh"
+    · simp [hfr] at h
     by_cases h1 : f = "split" ∨ f = "chars"
     · rcases h1 with h1 | h1 <;> simp [h1] at h
     · cases hb : isBuiltinMethod "String" f
-      · simp only [h1, hb, hf, Bool.false_eq_true, or_false, ite_false, Option.some.injEq] at h
+      · simp only [h1, hb, hf, hfr, Bool.false_eq_true, or_false, ite_false, Option.some.injEq] at h
         subst h
         have h3 : f ≠ "dup" := by rintro rfl; simp [isBuiltinMethod, builtinMethodNames] at hb
         have h4 : f ≠ "%str_new" := by rintro rfl; simp [isBuiltinMethod, builtinMethodNames] at hb
-        simp only [dispatchO, primSendO, Value.className, h3, h4, hb, hf, Bool.false_eq_true, or_self, ite_false]
+        simp only [dispatchO, primSendO, Value.className, h3, h4, hb, hf, hfr, Bool.false_eq_true, or_self, ite_false]
         simp only [or_false]
         simp only [h1, ↓reduceIte]
       · simp [hb] at h

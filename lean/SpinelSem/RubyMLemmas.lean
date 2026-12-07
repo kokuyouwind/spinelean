@@ -131,9 +131,10 @@ theorem dispatch_int (call : Callee) (n : Int) (f : String) (vs : List Value)
     dispatch call (.int n) f vs c st = liftE st (evalSend c.mode (.int n) f vs) := dispatchO_int _ _ _ _ _ _ hb
 /-- Integer を開いて足したメソッドは、表のメソッド `Integer#f` をレシーバを1つ目の引数にして呼ぶ。 -/
 theorem dispatch_int_open (call : Callee) (n : Int) (f : String) (vs : List Value)
-    (hb : isBuiltinMethod "Integer" f = false := by decide) (hf : (f = "<=>") = False := by simp) :
+    (hb : isBuiltinMethod "Integer" f = false := by decide) (hf : (f = "<=>") = False := by simp)
+    (hfr : (f = "%fresh") = False := by simp) :
     dispatch call (.int n) f vs c st = call (methodKey "Integer" f) (.int n :: vs) c st :=
-  dispatchO_int_open _ _ _ _ _ _ hb hf
+  dispatchO_int_open _ _ _ _ _ _ hb hf hfr
 theorem dispatch_bool (call : Callee) (b : Bool) (f : String) (vs : List Value) (hf : (f = "<=>") = False := by simp) :
     dispatch call (.bool b) f vs c st = liftE st (evalSend c.mode (.bool b) f vs) := dispatchO_bool _ _ _ _ _ _ hf
 theorem dispatch_nil (call : Callee) (f : String) (vs : List Value) (hf : (f = "<=>") = False := by simp) :
