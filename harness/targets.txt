@@ -127,6 +127,7 @@ tests/programs/score_pairs.rb ScorePairs
 tests/programs/search_break.rb SearchBreak
 tests/programs/show_table.rb ShowTable
 tests/programs/sieve.rb Sieve
+tests/programs/slice_cons_raise.rb SliceConsRaise
 tests/programs/slice_each.rb SliceEach
 tests/programs/slice_index.rb SliceIndex
 tests/programs/slice_map.rb SliceMap
