@@ -132,7 +132,7 @@ module SpinelAst
     "Integer" => %w[initialize to_s to_f floor ceil round truncate inspect even? odd? zero? abs chr times upto downto step succ pred +@ ~],
     "Float" => %w[initialize to_f to_s to_i floor ceil round truncate inspect step +@],
     "String" => %w[initialize length [] to_i inspect to_s ord empty? include? reverse upcase downcase to_sym split chars succ next upto each_char +@
-                   dup << concat prepend replace clear size]
+                   dup << concat prepend replace clear size insert upcase! downcase!]
   }.freeze
   # 意味論が組み込みの値に持つメソッドの名前の全部: レシーバつきの呼び出しとして読む名前（下の call の最後の分かれ目と block_call）と、
   # 開ける組み込みのクラスのメソッド（OPEN_CLASSES。SENDS にない succ・pred は、同じ名前のメンバーを持つクラスがファイルにあるときに

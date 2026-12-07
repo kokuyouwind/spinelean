@@ -36,7 +36,8 @@ docs/decisions/2026-12-07-fresh-strings.md
 
 ## 信頼する基盤
 
-`harness/fresh_strings.rb`（`harness/ast.rb` が最後に呼ぶ）: 式展開・片方が文字列の `+`・`*`・`format` の式が、代入・`yield` と
-このファイルのメソッドと `new` の引数・配列と Hash のリテラル・`h[k] = v` の v・`<<`・`push` などの引数・書き換えるメソッドのレシーバに
-あるとき、`%str_new`（同じ中身の新しい書き換えできる String）で包む。包む式の値はいつも新しい String で、ほかから指されていないので、
-複製と区別できない（決定の記録）。`harness/ast.rb` の SENDS に `upcase!`・`downcase!` を足した。
+`harness/fresh_strings.rb`（`harness/ast.rb` が最後に呼ぶ）: String を書き換えるメソッドを呼ぶプログラムで、式展開・片方が文字列の
+`+`・`*`・`format` の式が、代入・`yield` とこのファイルのメソッドと `new` の引数・配列と Hash のリテラル・`h[k] = v` の v・
+`push`・`unshift`・`append` の引数・書き換えるメソッドのレシーバにあるとき、`%str_new`（同じ中身の新しい書き換えできる String）で包む。包む式の値はいつも新しい String で、ほかから指されていないので、
+複製と区別できない（決定の記録）。`harness/ast.rb` の SENDS に `upcase!`・`downcase!` を、OPEN_CLASSES の String に `insert`・`upcase!`・`downcase!` を足した。
+`harness/fuzz.rb` の生成した AST にも同じ読み方をあてる（再パースの比較のため）。

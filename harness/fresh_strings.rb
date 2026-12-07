@@ -19,13 +19,26 @@ module FreshStrings
 
   # レシーバを書き換える String のメソッド。レシーバの位置の計算した文字列（`"k#{x}" << y`）も包む
   MUTATORS = %w[<< concat prepend replace clear insert upcase! downcase!].freeze
-  # 引数をしまう組み込みのメソッド（Array#<<・push・unshift・insert と、String#<< などの書き換え）
-  STORING = %w[<< push unshift append concat prepend insert].freeze
+  # 引数をしまう組み込みのメソッド（Array の push・unshift・append）。`<<` は String では引数を読むだけなので包まない
+  # （包むと、ループで `s << "#{x}"` と足すたびにヒープが伸びる。Array#<< でしまった計算した文字列は書き換えのない `.str` のまま）
+  STORING = %w[push unshift append].freeze
 
   # program: ast.rb の JSON（Hash と Array の木）。user_methods: このファイルで定義したメソッドの名前
   def mark(program, user_methods)
+    # String を書き換えるメソッドの呼び出しがなければ、どの String の同一性も見えないので包まない
+    # （包むとヒープが伸び、ループで計算した文字列を作るプログラムが遅くなる）
+    return program unless mutates?(program)
+
     @user = user_methods
     walk(program)
+  end
+
+  def mutates?(n)
+    case n
+    when Array then n.any? { mutates?(_1) }
+    when Hash then (n[:t] == "send" && MUTATORS.include?(n[:name])) || n.each_value.any? { mutates?(_1) }
+    else false
+    end
   end
 
   # 成功すればいつも新しい String になる式
