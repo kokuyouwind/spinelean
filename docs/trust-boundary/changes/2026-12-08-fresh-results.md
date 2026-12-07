@@ -35,5 +35,6 @@ docs/decisions/2026-12-08-fresh-results.md
 ## 信頼する基盤
 
 `harness/fresh_strings.rb`: 書き換えるプログラムで、`split`・`chars` の呼び出しを位置によらず、`upcase`・`downcase`・`reverse`・`succ`・`next`・
-`to_s`・`inspect` の呼び出しをしまう位置で `%fresh` に読む（このファイルで同じ名前のメソッドを定義していないとき）。メソッドの戻り値の位置も包む。
+`to_s`・`inspect` の呼び出しをしまう位置で `%fresh` に読む（このファイルで同じ名前のメソッドを定義していないとき。`reverse`・`to_s`・`inspect` は
+レシーバがリテラル・式展開か `times`・`upto`・`downto` のブロックの引数のときだけ）。メソッドの戻り値の位置も包む。
 配列しか代入しない変数への `<<` は、書き換えるプログラムかの判定に数えない。

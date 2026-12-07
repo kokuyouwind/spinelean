@@ -13,7 +13,9 @@
 - `split`・`chars`: 位置によらず読み替える。要素がそれぞれ書き換えできる新しい String の配列になる
 - いつも新しい String を返すメソッド（String の `upcase`・`downcase`・`reverse`・`succ`・`next`、
   Integer・Float の `to_s`・`inspect`。意味論が持つ String のメソッドのうち新しい String を返すもの）: [前の決定](2026-12-07-fresh-strings.md) と同じ「しまう位置」と、
-  `<<` の引数（`k << i.to_s` は Array なら値をしまう）で読み替える
+  `<<` の引数（`k << i.to_s` は Array なら値をしまう）で読み替える。Array・Hash も持つ `reverse`・`to_s`・`inspect` は、
+  レシーバが Integer・Float・String とわかるとき（リテラル・式展開と、`times`・`upto`・`downto` のブロックの引数）だけ読み替える
+  （Array・Hash のレシーバの `%fresh` は意味論の対象外なので、`ys = xs.reverse` を読み替えると、読めていたプログラムが対象外になる）
 
 意味論の `%fresh`（`Eval.lean` の `freshO`）は、`g` を組み込みのメソッドとして呼び、結果が String で `g` が上の表にあれば、書き換えできる
 新しい String にする。表にない組み込みのメソッドは結果をそのまま返し、組み込みでないメソッド（開いたクラスのメソッド）と、ほかのクラスの

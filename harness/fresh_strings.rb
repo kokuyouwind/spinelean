@@ -25,6 +25,10 @@ module FreshStrings
   # いつも新しい String を返す組み込みのメソッド（意味論の strFreshNames・numFreshNames。docs/decisions/2026-12-08-fresh-results.md）。
   # しまう位置で、このファイルで同じ名前のメソッドを定義していなければ `x.%fresh("g", ...)` に読む
   FRESH_CALLS = %w[upcase downcase reverse succ next to_s inspect].freeze
+  # Array・Hash も持つ名前。Array・Hash のレシーバの `%fresh` は意味論の対象外なので、レシーバが Integer・Float・String と
+  # わかるとき（リテラル・式展開と、`times`・`upto`・`downto` のブロックの引数）だけ読み替える
+  SHARED_NAMES = %w[reverse to_s inspect].freeze
+  COUNTERS = %w[times upto downto].freeze
   # 要素がいつも新しい String の配列を返すメソッド。要素を書き換えられるように、位置によらず `x.%fresh("split", ...)` に読む
   FRESH_ELEMS = %w[split chars].freeze
 
@@ -33,6 +37,7 @@ module FreshStrings
     # String を書き換えるメソッドの呼び出しがなければ、どの String の同一性も見えないので包まない
     # （包むとヒープが伸び、ループで計算した文字列を作るプログラムが遅くなる）
     @kinds = var_kinds(program)
+    @counters = counter_params(program)
     return program unless mutates?(program)
 
     @user = user_methods
@@ -115,7 +120,19 @@ module FreshStrings
 
   # ブロックのない、レシーバのある組み込みのメソッドの呼び出しで、このファイルで同じ名前のメソッドを定義していないもの
   def fresh_call?(n, names)
-    n.is_a?(Hash) && n[:t] == "send" && n[:recv] && names.include?(n[:name]) && !@user.include?(n[:name])
+    n.is_a?(Hash) && n[:t] == "send" && n[:recv] && names.include?(n[:name]) && !@user.include?(n[:name]) &&
+      (!SHARED_NAMES.include?(n[:name]) || scalar?(n[:recv]))
+  end
+
+  # Integer・Float・String とわかる式
+  def scalar?(r)
+    r.is_a?(Hash) && (%w[int float str interp].include?(r[:t]) || (r[:t] == "var" && @counters.include?(r[:name])))
+  end
+
+  # `n.times { |i| }`・`a.upto(b) { |i| }` などのブロックの引数（どれも Integer を受け取る）
+  def counter_params(root)
+    scoped_nodes(root).filter_map { |n, _| n[:params] if n[:t] == "send_block" && COUNTERS.include?(n[:name]) }
+                      .flatten.select { _1.is_a?(String) }
   end
 
   def fresh_call(n) = n.merge(name: "%fresh", args: [{ t: "str", v: n[:name] }] + n[:args])
