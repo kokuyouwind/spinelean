@@ -19,7 +19,17 @@ docs/decisions/2026-12-07-mutable-string.md
 
 既存の補題のうち、次のものは新しい意味論では元の主張が成り立たなくなったので、前提を足すか右辺を変えた（弱める変更なので PR で承認を待つ）。
 
-STATEMENT_LIST
+| 補題 | 変更 | 理由 |
+| --- | --- | --- |
+| `dispatchO_str`・`dispatch_str`・`dispatch_of_noObj` | 自動で示す前提 `(f = "dup") = False`・`(f = "%str_new") = False` を足した（`:= by simp`） | `.str` への `dup`・`%str_new` は `evalSend` でなく、ヒープに String を作る |
+| `dispatch_ref`（HeapLemmas） | 自動で示す前提 `(cls = "String") = False` を足した | `.ref "String"` は書き換えできる String で、ユーザーのクラスのメソッド表を引かない |
+| `clamp_call`・`between_call`（ComparableLemmas） | 前提 `(C = "String") = False` を足した（同じ理由。`dispatch_ref` に渡す） | 同上 |
+| `binop_ref_nonref` | 自動で示す前提 `(cls = "String") = False` を足した | 左辺が書き換えできる String で右辺が文字列なら中身を読む |
+| `binop_r_str` | 右辺の左の値を `strDeref st.heap a` にした（前提は足していない。左辺が String でなければ元と同じ） | 同上 |
+| `inspectTop_of_scalar`（PLemmas） | 前提 `∀ a, v ≠ .ref "String" a` を足した（使っている証明はない） | 書き換えできる String の `inspect` は中身を読む |
+| `Specs.UnaryPlus.tag_call` | 結論の状態を `st` から `{ st with heap := st.heap ++ [.strBuf "<"] }` にした | `+"<"` が書き換えできる String をヒープに作るようになった（値は同じ） |
+
+どの補題も、使っている箇所はすべて自動の前提のまま通る（`make check` の全証明）。`scripts/statement-diff.sh` で主張が変わったのはこの 10 個だけ。
 
 ## 意味論の範囲
 
