@@ -1,5 +1,6 @@
 import SpinelSem.WiSelfLemmas
 import SpinelSem.EnumrRevNextLemmas
+import SpinelSem.EnumrSliceNextLemmas
 
 /-!
 # `with_index(o)` の Enumerator を `reverse_each` で包んで回す
@@ -10,8 +11,10 @@ Enumerator の `%each_pack` が渡す値を配列に集めてから後ろから�
 
 - `chunkStopsE_rebase`: 呼ぶときの状態ごとに、そのヒープを起点にした `ChunkStopsE` があれば、元のヒープを起点にした形が出る
 - `wiPairR`: `i` 番目の値は、番地 `lo` 以上の配列 `[xs[i], o + i]`
-- `arr_wi_reverse_each_stopsE`: 配列の `each` の Enumerator の `with_index(o)` の Enumerator を `reverse_each { ... }` で回すと、
-  `i` 回目に組 `[xs[L - 1 - i], o + (L - 1 - i)]` を渡す。ブロックは成功して進むか、`break` か例外で抜けてよい
+- `wi_reverse_each_stopsE`: `with_index(o)` の Enumerator を `reverse_each { ... }` で回すと、中の Enumerator が渡す値の列 `ys` について
+  `i` 回目に組 `[ys[n - 1 - i], o + (n - 1 - i)]` を渡す。ブロックは成功して進むか、`break` か例外で抜けてよい
+- `arr_wi_reverse_each_stopsE`・`range_wi_reverse_each_stopsE`・`times_wi_reverse_each_stopsE`: 一番内側が配列の `each`・Range の
+  `each`・`n.times` の場合（docs/decisions/2026-12-08-range-wi-reverse-each.md）
 -/
 
 namespace SpinelSem
@@ -44,6 +47,49 @@ theorem wiPairR_stab {xs : List Value} {o : Int} {lo i : Nat} {H H' : Heap} {v :
   obtain ⟨hi, q, rfl, hq, hg⟩ := hr
   exact ⟨hi, q, rfl, hq, hu.arrGet (fun hv => by have := hV q hv; omega) hg⟩
 
+/-- 番地 `q` が呼ぶときのヒープの中にあれば、`L` までしか書き換えない `reverse_each` の書き換えで変わらない。 -/
+private theorem not_win {W : Nat → Prop} {h : Heap} {L q : Nat} (hW : ∀ j, W j → h.length ≤ j ∧ j < L) (hL : h.length ≤ L)
+    (hq : q < h.length) : ¬ (W q ∨ q = L) :=
+  fun hw => hw.elim (fun hw => by have := (hW _ hw).1; omega) (fun h => by omega)
+
+/-- **`with_index(o)` の Enumerator を `reverse_each { ... }` で回す（例外で抜けてよい形の一般形）**: 番地 `a` の Enumerator が
+番地 `b` の Enumerator の `with_index(o)` を覚え、`b` の `%each_pack` が値の列 `ys` を順に渡す（`b` の前提 `Pb` はヒープだけで決まり、
+`reverse_each` が書き換える番地 `W`・`L` の書き換えで崩れない）なら、ヒープの長さが `L` の状態から呼んだ `a` の `reverse_each { ... }`
+は、`i` 回目に組 `[ys[n - 1 - i], o + (n - 1 - i)]`（`n` は `ys` の長さ。番地 `L + 1` 以上の配列）を渡す。ブロックは成功して進むか、
+`break` か例外で抜けてよい。ブロックが書き換えてよい番地 `W` は、呼び出しより後ろで `L` より前にあること（集めた組の配列と、
+それを集めた配列 `%r` の番地 `L` は書き換えない）。一番内側が配列・Range・`n.times` の場合が `arr_wi_reverse_each_stopsE`・
+`range_wi_reverse_each_stopsE`・`times_wi_reverse_each_stopsE`。 -/
+theorem wi_reverse_each_stopsE {W : Nat → Prop} {ms : Methods} {k a b L : Nat} {o : Int} {ys : List Value}
+    {c : Ctx} {h : Heap} {Pb : Heap → Prop}
+    (hms : EnumrFree ms) (hwi : NoDef ms "Enumerator#with_index&") (hrev : NoDef ms "Enumerator#reverse_each&")
+    (hW : ∀ j, W j → h.length ≤ j ∧ j < L) (hL : h.length ≤ L) (hwr : WiRecv h a b o)
+    (hb : ∀ H, HeapUpd (fun j => W j ∨ j = L) h H → Pb H ∧
+      ChunkStopsE (fun j => W j ∨ j = L) (fun y st => table ms (k + 2) (blockName "Enumerator#%each_pack")
+        [.ref "Enumerator" b] { c with blk := some y } st) (fun st => Pb st.heap) H ys.length (seqR ys))
+    (hfuel : ys.length < c.fuel) (hmode : c.mode = .cruby ∨ ys.length < 9223372036854775807)
+    (hfit : ∀ j : Nat, j ≤ ys.length → Fits c.mode (o + j)) :
+    ChunkStopsE W (fun y s => table ms (k + 5) (blockName "Enumerator#reverse_each") [.ref "Enumerator" a]
+      { c with blk := some y } s) (fun s => s.heap.length = L) h ys.length
+      (revR ys.length (wiPairR ys o (L + 1))) := by
+  let Win : Nat → Prop := fun j => W j ∨ j = L
+  have hWin : ∀ j, Win j → j ≤ L := fun j hj => hj.elim (fun hw => Nat.le_of_lt (hW j hw).2) Nat.le_of_eq
+  obtain ⟨fa, hfa, hra, hma, hoa⟩ := hwr
+  have hal := fieldsGet_lt hfa
+  have hin : ChunkStopsW Win
+      (fun y s => table ms ((k + 2) + 2) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a] { c with blk := some y } s)
+      (fun s => s.heap.length = L + 1) h ys.length (wiR (seqR ys) o (L + 1)) := by
+    refine chunkStopsW_of_chunkStopsE (chunkStopsE_rebase fun st hst hu => ?_)
+    obtain ⟨hPb, hcs⟩ := hb st.heap hu
+    have := wi_chunkStopsE (k := k) (a := a) hms hwi hcs (seqR_mono ys) hfit
+    rw [hst] at this
+    exact fun y s J Q hs => this y s J Q (hs ▸ ⟨⟨fa, hu.fieldsGet (not_win hW hL hal) hfa, hra, hma, hoa⟩, hPb⟩)
+  have := enumr_reverse_each_stopsGH (W := W) (Win := Win) (Rout := wiPairR ys o (L + 1)) (M := 0) (k := k + 2) (L := L)
+    hrev hfuel hmode (fun hw => by have := (hW L hw).2; omega)
+    (fun j hj => hj.elim .inl (fun h => .inr (h ▸ hL))) (fun _ h => .inl h) (.inr rfl)
+    (fun _ _ _ h => wiPairR_of_wiR h) (fun _ _ _ _ h hu => wiPairR_stab (fun j hj => Nat.lt_succ_of_le (hWin j hj)) h hu)
+    (fun _ _ _ _ => Nat.zero_le _) hin
+  exact chunkStopsE_weakenR (fun _ _ _ h => h.1) this
+
 /-- **配列の `each` の Enumerator の `with_index(o)` の Enumerator を `reverse_each { ... }` で回す（例外で抜けてよい形）**:
 番地 `a` の Enumerator が番地 `b` の Enumerator の `with_index(o)` を覚え、`b` が番地 `p` の配列 `xs` の `each` を覚えていれば、
 ヒープの長さが `L` の状態から呼んだ `a` の `reverse_each { ... }` は、`i` 回目に組 `[xs[n - 1 - i], o + (n - 1 - i)]`
@@ -60,29 +106,55 @@ theorem arr_wi_reverse_each_stopsE {W : Nat → Prop} {ms : Methods} {k a b p L 
     ChunkStopsE W (fun y s => table ms (k + 5) (blockName "Enumerator#reverse_each") [.ref "Enumerator" a]
       { c with blk := some y } s) (fun s => s.heap.length = L) h xs.length
       (revR xs.length (wiPairR xs o (L + 1))) := by
-  let Win : Nat → Prop := fun j => W j ∨ j = L
-  have hWin : ∀ j, Win j → j ≤ L := fun j hj => hj.elim (fun hw => Nat.le_of_lt (hW j hw).2) Nat.le_of_eq
-  have hlt : ∀ {q}, q < h.length → ¬ Win q := fun hq hw => hw.elim (fun hw => by have := (hW _ hw).1; omega)
-    (fun h => by omega)
-  obtain ⟨fa, hfa, hra, hma, hoa⟩ := hwr
   obtain ⟨fb, hfb, hrb, hmb⟩ := hbr
-  have hal := fieldsGet_lt hfa
-  have hbl := fieldsGet_lt hfb
-  have hpl := arrGet_lt hp
-  have hin : ChunkStopsW Win
-      (fun y s => table ms ((k + 2) + 2) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a] { c with blk := some y } s)
-      (fun s => s.heap.length = L + 1) h xs.length (wiR (seqR xs) o (L + 1)) := by
-    refine chunkStopsW_of_chunkStopsE (chunkStopsE_rebase fun st hst hu => ?_)
-    have := arr_wi_chunkStopsE (W := Win) (k := k) (a := a) (b := b) (h := st.heap) hms hwi (hlt hpl)
-      (hu.arrGet (hlt hpl) hp) hfuel hfit
-    rw [hst] at this
-    exact fun y s J Q hs => this y s J Q
-      (hs ▸ ⟨⟨fa, hu.fieldsGet (hlt hal) hfa, hra, hma, hoa⟩, fb, hu.fieldsGet (hlt hbl) hfb, hrb, hmb⟩)
-  have := enumr_reverse_each_stopsGH (W := W) (Win := Win) (Rout := wiPairR xs o (L + 1)) (M := 0) (k := k + 2) (L := L)
-    hrev hfuel hmode (fun hw => by have := (hW L hw).2; omega)
-    (fun j hj => hj.elim .inl (fun h => .inr (h ▸ hL))) (fun _ h => .inl h) (.inr rfl)
-    (fun _ _ _ h => wiPairR_of_wiR h) (fun _ _ _ _ h hu => wiPairR_stab (fun j hj => Nat.lt_succ_of_le (hWin j hj)) h hu)
-    (fun _ _ _ _ => Nat.zero_le _) hin
-  exact chunkStopsE_weakenR (fun _ _ _ h => h.1) this
+  have hlt : ∀ {q}, q < h.length → ¬ (W q ∨ q = L) := not_win hW hL
+  refine wi_reverse_each_stopsE (Pb := fun H => ArrEnumRecv H b p) hms hwi hrev hW hL hwr (fun H hu => ⟨?_, ?_⟩)
+    hfuel hmode hfit
+  · exact ⟨fb, hu.fieldsGet (hlt (fieldsGet_lt hfb)) hfb, hrb, hmb⟩
+  · exact fun y st J Q hP hst hJe _ hJ0 hy => arr_enum_chunkStopsE (.inl rfl) (hms _ (by decide)) (hlt (arrGet_lt hp))
+      (hu.arrGet (hlt (arrGet_lt hp)) hp) hfuel y st J Q hP hst hJe hJ0
+      (fun i hi s v hJs hu hR => (hy i hi s v hJs hu hR).imp id (Or.imp (fun ⟨d, w, s', h1, _, h3⟩ => ⟨d, w, s', h1, h3⟩) id))
+
+/-- **Range の `each` の Enumerator の `with_index(o)` の Enumerator を `reverse_each { ... }` で回す（例外で抜けてよい形）**:
+`b` が Range `lo..up`（`x` なら `lo...up`）の `each` を覚えていれば、`i` 回目に組 `[v, o + (n - 1 - i)]` を渡す（`v` は Range の
+後ろから `i` 番目の要素、`n` は Range の要素の数）。`arr_wi_reverse_each_stopsE` の Range 版。 -/
+theorem range_wi_reverse_each_stopsE {W : Nat → Prop} {ms : Methods} {k a b L : Nat} {o lo up : Int} {x : Bool}
+    {c : Ctx} {h : Heap}
+    (hms : EnumrFree ms) (hwi : NoDef ms "Enumerator#with_index&") (hrev : NoDef ms "Enumerator#reverse_each&")
+    (hW : ∀ j, W j → h.length ≤ j ∧ j < L) (hL : h.length ≤ L)
+    (hwr : WiRecv h a b o) (hbr : EnumRecv h b (.range lo up x))
+    (hfuel : rangeLen lo up x < c.fuel) (hmode : c.mode = .cruby ∨ rangeLen lo up x < 9223372036854775807)
+    (hfit : ∀ j : Nat, j ≤ rangeLen lo up x → Fits c.mode (o + j)) :
+    ChunkStopsE W (fun y s => table ms (k + 5) (blockName "Enumerator#reverse_each") [.ref "Enumerator" a]
+      { c with blk := some y } s) (fun s => s.heap.length = L) h (rangeVals lo up x).length
+      (revR (rangeVals lo up x).length (wiPairR (rangeVals lo up x) o (L + 1))) := by
+  obtain ⟨fb, hfb, hrb, hmb⟩ := hbr
+  have hlt : ∀ {q}, q < h.length → ¬ (W q ∨ q = L) := not_win hW hL
+  refine wi_reverse_each_stopsE (Pb := fun H => EnumRecv H b (.range lo up x)) hms hwi hrev hW hL hwr
+    (fun H hu => ⟨⟨fb, hu.fieldsGet (hlt (fieldsGet_lt hfb)) hfb, hrb, hmb⟩, ?_⟩)
+    (by simpa using hfuel) (by simpa using hmode) (by simpa using hfit)
+  intro y st J Q hP hst hJe _ hJ0 hy
+  have := range_enum_chunkStopsE (k := k) (.inl rfl) (hms _ (by decide)) hfuel y st J Q hP hst hJe hJ0
+    (fun i hi s v hJs hu hR => (hy i (by simpa using hi) s v hJs hu hR).imp id
+      (Or.imp (fun ⟨d, w, s', h1, _, h3⟩ => ⟨d, w, s', h1, h3⟩) id))
+  simpa using this
+
+/-- **`n.times` の Enumerator の `with_index(o)` の Enumerator を `reverse_each { ... }` で回す（例外で抜けてよい形）**:
+`b` が `n.times` を覚えていれば、`i` 回目に組 `[m - 1 - i, o + (m - 1 - i)]` を渡す（`m` は `n` を 0 で切った回数。値は
+`timesVals n` の後ろから `i` 番目）。`arr_wi_reverse_each_stopsE` の `n.times` 版。 -/
+theorem times_wi_reverse_each_stopsE {W : Nat → Prop} {ms : Methods} {k a b L : Nat} {o n : Int}
+    {fs : List (String × Value)} {c : Ctx} {h : Heap}
+    (hms : EnumrFree ms) (hwi : NoDef ms "Enumerator#with_index&") (hrev : NoDef ms "Enumerator#reverse_each&")
+    (hW : ∀ j, W j → h.length ≤ j ∧ j < L) (hL : h.length ≤ L)
+    (hwr : WiRecv h a b o) (hf : fieldsGet h b = some fs) (hrecv : Env.lookup fs enumrRecv = .int n)
+    (hmeth : Env.lookup fs enumrMeth = .sym "times")
+    (hfuel : (timesVals n).length < c.fuel) (hmode : c.mode = .cruby ∨ (timesVals n).length < 9223372036854775807)
+    (hfit : ∀ j : Nat, j ≤ (timesVals n).length → Fits c.mode (o + j)) :
+    ChunkStopsE W (fun y s => table ms (k + 5) (blockName "Enumerator#reverse_each") [.ref "Enumerator" a]
+      { c with blk := some y } s) (fun s => s.heap.length = L) h (timesVals n).length
+      (revR (timesVals n).length (wiPairR (timesVals n) o (L + 1))) := by
+  have hlt := not_win hW hL (fieldsGet_lt hf)
+  exact wi_reverse_each_stopsE (Pb := fun _ => True) hms hwi hrev hW hL hwr
+    (fun H hu => ⟨trivial, times_chunkStopsE hms hlt (hu.fieldsGet hlt hf) hrecv hmeth hfuel⟩) hfuel hmode hfit
 
 end SpinelSem
