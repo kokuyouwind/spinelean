@@ -103,8 +103,8 @@ theorem step {F : List Env} {run : St → Outcome Value} (hrun : BlockRunOk F ru
             (fun v st' => (.error (.brk v), { st' with env := restoreVars bs.env ls st'.env })))) := by
     intro e s hu _
     refine Or.inr (Or.inr (Or.inr (Or.inr ⟨e, { s with env := restoreVars bs.env ls s.env }, ?_, ?_, hu⟩)))
-    · rw [handleO_plain hu.ne_next hu.ne_brk, excO_error, excFix_eq_ite, if_pos hu.1]
-    · rw [retToO_plain hu.2.1, handleO_plain hu.ne_next hu.ne_brk, excO_error, excFix_eq_ite, if_pos hu.1]
+    · rw [handleO_plain hu.ne_next hu.ne_brk, excO_error, excFix_eq_ite, ite_eq_left_of_eq_true _ _ (by simp [hu.1])]
+    · rw [retToO_plain hu.2.1, handleO_plain hu.ne_next hu.ne_brk, excO_error, excFix_eq_ite, ite_eq_left_of_eq_true _ _ (by simp [hu.1])]
       cases s; rfl
   rcases hr : run { bs with env := bindParams bs.env ps [.int k] } with ⟨e | v, s⟩
   · cases e with
