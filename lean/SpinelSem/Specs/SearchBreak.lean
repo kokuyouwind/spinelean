@@ -116,7 +116,7 @@ theorem each_below_run (k n j : Nat) (c : Ctx) (y : Blk) (st : St) (hj : j ≤ n
         · left
           obtain ⟨v, s', hys, hse', hJ'⟩ := hstep i hij s hJi
           refine ⟨.int ((i : Int) + 1), { s' with env := ebEnv n (i + 1) }, ?_, ⟨i + 1, hij, rfl, hJ _ _ _ hJ'⟩, ?_⟩
-          · simp only [RubyM.bind_run, var_run, hli, bindO_ok, yieldM_run hcb hm', hys, lit_run hc1, binop_r_int,
+          · simp only [RubyM.bind_run, var_run, hli, bindO_ok, yieldM_run hcb hm', hys, lit_run hc1, binop_r_int, strDeref_int, strDeref_str, strDeref_nil, strDeref_bool, strDeref_float, strDeref_sym,
               hse', evalBinOp_add (hfit i hlt), liftE_ok, assign_run]
             simp [hse, ebEnv, Env.set, blockMarker]
           · simp [μ, hse, ebEnv, Env.lookup_cons]; omega

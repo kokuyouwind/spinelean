@@ -4,10 +4,10 @@
 
 | 分類 | 件数 | 割合 |
 | --- | ---: | ---: |
-| 一致 | 769 | 9.0% |
+| 一致 | 770 | 9.0% |
 | 不一致 | 1 | 0.0% |
 | 仕様差 | 3 | 0.0% |
-| fuel 切れ | 8 | 0.1% |
+| fuel 切れ | 7 | 0.1% |
 | 意味論の対象外 | 366 | 4.3% |
 | 読めない | 7441 | 86.6% |
 | 合計 | 8588 | 100.0% |
@@ -42,9 +42,9 @@
 | passing a Proc with & to a method without a &block parameter | 10 |
 | Array#[] with N argument | 9 |
 | Array#[]= with N argument | 9 |
-| String#% with an object argument | 9 |
+| Array#concat with N argument | 8 |
+| String#% with an object argument | 8 |
 | Array#* is not in the semantics | 7 |
-| Array#concat with N argument | 7 |
 | self outside an instance method | 7 |
 | String#[] with N argument | 6 |
 | a range whose ends are not both Integer or Float or String | 6 |

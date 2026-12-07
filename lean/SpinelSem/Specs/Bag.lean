@@ -117,7 +117,7 @@ theorem bag_each (b k : Nat) (ys : List Value) (c : Ctx) (y : Blk) (st : St)
             arr_index_run (st := s) hsh ha, arrIndex_of_lt ys hlt, bindO_ok, yieldM_run hcb hm', hys, lit_run hc1,
             hse', hse]
           have hl : (E i).lookup "i" = .int i := by simp [E, Env.lookup_cons]
-          simp only [hl, binop_r_int, evalBinOp_add (hfit i hlt), liftE_ok, bindO_ok, assign_run, hse', hse]
+          simp only [hl, binop_r_int, strDeref_int, strDeref_str, strDeref_nil, strDeref_bool, strDeref_float, strDeref_sym, evalBinOp_add (hfit i hlt), liftE_ok, bindO_ok, assign_run, hse', hse]
           simp [E, Env.set, blockMarker, selfKey]
         · simp [μ, hse, E, Env.lookup_cons]; omega
       · intro hc
@@ -237,7 +237,7 @@ theorem bag_sum (b k : Nat) (xs : List Int) (c : Ctx) (st : St)
       have := hfit (i + 1)
       rwa [← foldPre_add, foldPre_succ _ _ _ hi] at this
     simp only [blockM, yieldArgs, bindParams, List.headD, List.tail, RubyM.bind_run, var_run, bindO_ok,
-      Env.lookup_set_self, Env.lookup_set_of_ne _ _ (show "s" ≠ "x" by decide), binop_r_int, evalBinOp_add hadd, liftE_ok,
+      Env.lookup_set_self, Env.lookup_set_of_ne _ _ (show "s" ≠ "x" by decide), binop_r_int, strDeref_int, strDeref_str, strDeref_nil, strDeref_bool, strDeref_float, strDeref_sym, evalBinOp_add hadd, liftE_ok,
       foldPre_succ _ _ _ hi]
     obtain ⟨se, so, sh, sf⟩ := s
     simp only at hsf

@@ -21,7 +21,7 @@ open SpinelSem SpinelSem.FromRuby
 /-- **tests/programs/mutable_string.rb 全体の出力**（CRuby モードと Spinel モードで同じ） -/
 theorem program_output (m : IntMode) :
     ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel MutableString.program =
-      { stdout := "\"012x\"\n012x!\n5\n5\ntrue\ntrue\n012x!\n012x!?\nfalse\n<a>\n<ul><li>a</li><li>b</li></ul>\nabcde\n[\"nop\"]\n>-nop\nnew!\nnew?\ntrue\n[\"012x!\", \"\", \"lit\"]\nu2v\n012x!,y,u2v\n", error := none } := by
+      { stdout := "\"012x\"\n012x!\n5\n5\ntrue\ntrue\n012x!\n012x!?\nfalse\n<a>\n<ul><li>a</li><li>b</li></ul>\nabcde\n[\"nop\"]\n>-nop\nnew!\nnew?\ntrue\ntrue\n<new>\nnewnew\nnewnew\nfalse\ntrue\ntrue\n[\"012x!\", \"\", \"lit\"]\nu2v\n012x!,y,u2v\n", error := none } := by
   cases m
   · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
   · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
@@ -57,5 +57,25 @@ theorem wrap_call (ms : Methods) (hf : ms.find? "wrap" = some MutableString.«wr
   simp [dispatch, dispatchO, strAllocO, allocO, strRefSendO, isBuiltinMethod, builtinMethodNames, strGet,
     strOwnNames, strOwnO, strPiece, strSetO, St.setHeap, liftE, isAscii, assign_run, Env.set, strDeref, Value.isStrRef,
     String.append_assoc, List.lookup]
+
+/-- **twice の仕様**: 番地 `a` の書き換えできる String（中身 `t`）の `s * 2` は、`t ++ t` の（書き換えのない）文字列を返し、
+状態を変えない（結果が 2^30 文字以下のとき）。 -/
+theorem twice_call (ms : Methods) (hf : ms.find? "twice" = some MutableString.«twice») (a : Nat) (t : String)
+    (ht : strGet st.heap a = some t) (hl : t.length * 2 ≤ 2 ^ 30) (k : Nat) (c : Ctx) :
+    table ms (k + 1) "twice" [.ref "String" a] c st = (.ok (.str (t ++ t)), st) := by
+  refine table_call_pure { st with env := [("s", .ref "String" a)] } (m := MutableString.«twice») hf rfl ?_ rfl
+  rw [MutableString.Code.«twice_eq»]
+  have hlen : ¬ (1073741824 < t.length * 2) := by omega
+  simp [MutableString.Code.«twice», MutableString.«twice», rubym, Env.lookup_cons, binop, binopO, ht, strDeref,
+    Value.isStrRef, evalBinOp, strBinOp, hlen, liftE]
+
+/-- **same_ab? の仕様**: `"ab" == s` は、書き換えできる String の中身が `"ab"` かどうか（状態を変えない）。 -/
+theorem same_ab_call (ms : Methods) (hf : ms.find? "same_ab?" = some MutableString.«same_ab?») (a : Nat) (t : String)
+    (ht : strGet st.heap a = some t) (k : Nat) (c : Ctx) :
+    table ms (k + 1) "same_ab?" [.ref "String" a] c st = (.ok (.bool (decide ("ab" = t))), st) := by
+  refine table_call_pure { st with env := [("s", .ref "String" a)] } (m := MutableString.«same_ab?») hf rfl ?_ rfl
+  rw [MutableString.Code.«same_ab?_eq»]
+  simp [MutableString.Code.«same_ab?», MutableString.«same_ab?», rubym, Env.lookup_cons, strLit_run, ht,
+    strDeref, Value.isStrRef, liftE, isAscii]
 
 end SpinelSem.Specs.MutableString

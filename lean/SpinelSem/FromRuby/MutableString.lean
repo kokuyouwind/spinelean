@@ -30,12 +30,26 @@ def «letters» : MethodDef where
   params := ["n"]
   body := (.seq (.assign "s" (.send (.str "") "%str_new" [])) (.seq (.assign "i" (.int 0)) (.seq (.whileLoop (.binop .lt (.var "i") (.var "n")) (.seq (.send (.var "s") "<<" [(.binop .add (.int 97) (.var "i"))]) (.assign "i" (.binop .add (.var "i") (.int 1))))) (.var "s"))))
 
+/-- `def twice(s)` -/
+def «twice» : MethodDef where
+  name := "twice"
+  params := ["s"]
+  body := (.binop .mul (.var "s") (.int 2))
+
+/-- `def same_ab?(s)` -/
+def «same_ab?» : MethodDef where
+  name := "same_ab?"
+  params := ["s"]
+  body := (.binop .eq (.str "ab") (.var "s"))
+
 /-- `tests/programs/mutable_string.rb` のプログラム全体。 -/
 def program : Program := [
   .defn «grow»,
   .defn «wrap»,
   .defn «render»,
   .defn «letters»,
+  .defn «twice»,
+  .defn «same_ab?»,
   .expr (.assign "s" (.send (.str "") "%str_new" [])),
   .expr (.sendBlock (.int 3) "times" [] ["i"] ["i"] (.send (.var "s") "<<" [(.send (.var "i") "to_s" [])])),
   .expr (.call "grow" [(.var "s")]),
@@ -64,6 +78,13 @@ def program : Program := [
   .expr (.send (.var "n") "replace" [(.str "new")]),
   .expr (.puts [(.interp [(.var "n"), (.str "!")])]),
   .expr (.puts [(.binop .add (.var "n") (.str "?"))]),
+  .expr (.puts [(.binop .eq (.str "new") (.var "n"))]),
+  .expr (.puts [(.binop .ne (.str "old") (.var "n"))]),
+  .expr (.puts [(.binop .add (.binop .add (.str "<") (.var "n")) (.str ">"))]),
+  .expr (.puts [(.binop .mul (.var "n") (.int 2))]),
+  .expr (.puts [(.call "twice" [(.var "n")])]),
+  .expr (.puts [(.call "same_ab?" [(.var "n")])]),
+  .expr (.puts [(.call "same_ab?" [(.send (.str "ab") "%str_new" [])])]),
   .expr (.send (.var "n") "clear" []),
   .expr (.pOut [(.send (.var "n") "empty?" [])]),
   .expr (.pOut [(.arr [(.var "s"), (.var "n"), (.str "lit")])]),
@@ -125,5 +146,23 @@ def «letters» (call : Callee) : RubyM Value := do
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «letters_eq» (call : Callee) : denote call MutableString.«letters».body = «letters» call := by
   simp only [MutableString.«letters», «letters», denote_unfold] <;> rfl
+
+set_option linter.unusedVariables false in
+/-- `def twice(s)` を翻訳した Lean のコード（引数はローカル変数 `s`）。 -/
+def «twice» (call : Callee) : RubyM Value := do
+  binop .mul (← var "s") (← lit 2)
+
+/-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
+theorem «twice_eq» (call : Callee) : denote call MutableString.«twice».body = «twice» call := by
+  simp only [MutableString.«twice», «twice», denote_unfold] <;> rfl
+
+set_option linter.unusedVariables false in
+/-- `def same_ab?(s)` を翻訳した Lean のコード（引数はローカル変数 `s`）。 -/
+def «same_ab?» (call : Callee) : RubyM Value := do
+  binop .eq (← strLit "ab") (← var "s")
+
+/-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
+theorem «same_ab?_eq» (call : Callee) : denote call MutableString.«same_ab?».body = «same_ab?» call := by
+  simp only [MutableString.«same_ab?», «same_ab?», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.MutableString.Code

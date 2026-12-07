@@ -57,7 +57,7 @@ theorem letters_walk_call (ms : Methods) (hf : ms.find? "letters" = some StringR
       subst hs'
       refine ⟨.str (joinTake ss (j + 1)), S (j + 1), ?_, rfl⟩
       simp [List.lookup, blk, S, blockM, Block.run, blockO, bindParams, restoreVars, Env.set, rubym, Env.lookup_cons,
-        binop_str, evalBinOp, strBinOp, joinTake_succ ss j hj, liftE]
+        binop_str, strDeref_int, strDeref_str, strDeref_nil, strDeref_bool, strDeref_float, strDeref_sym, evalBinOp, strBinOp, joinTake_succ ss j hj, liftE]
     rw [blockSendO_srange_each]
     obtain ⟨s', h, hs'⟩ := strUptoO_inv (fun j s' => s' = S j) hw hv hstep rfl
     rw [h, hs']

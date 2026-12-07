@@ -1,6 +1,6 @@
 # 書き換えできる String（docs/decisions/2026-12-07-mutable-string.md）。`String.new`・`String.new(s)`・`dup`・リテラルに書いた
 # `+"..."` が作り、`<<`・`concat`・`prepend`・`replace`・`clear` が書き換える。同じ String を指す変数・配列の要素・引数には
-# 書き換えが見える。Spinel のテストの `+""` と `<<` で組み立てる書き方（Spinel ではリテラルが凍結している）。
+# 書き換えが見える。`"a" == s`・`"a" + s`（左辺が文字列の値）と `s * 3`（右辺が Integer）も読める。Spinel のテストの `+""` と `<<` で組み立てる書き方（Spinel ではリテラルが凍結している）。
 # 仕様の証明は lean/SpinelSem/Specs/MutableString.lean
 def grow(v)
   v << "x"
@@ -28,6 +28,14 @@ def letters(n)
     i += 1
   end
   s
+end
+
+def twice(s)
+  s * 2
+end
+
+def same_ab?(s)
+  "ab" == s
 end
 
 s = +""
@@ -58,6 +66,13 @@ puts n
 n.replace("new")
 puts "#{n}!"
 puts n + "?"
+puts "new" == n
+puts "old" != n
+puts "<" + n + ">"
+puts n * 2
+puts twice(n)
+puts same_ab?(n)
+puts same_ab?(+"ab")
 n.clear
 p n.empty?
 p [s, n, "lit"]

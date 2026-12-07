@@ -44,7 +44,7 @@ theorem hex_call (ms : Methods) (hms : ms.find? "hex" = some FormatPrint.«hex»
     formatE_one parse_04x (fmtOne_int (by decide) (by decide) (by
       rw [fmtInt_nonneg _ (by omega)]; rfl))
   simp [FormatPrint.Code.«hex», FormatPrint.«hex», RubyM.bind_run, strLit_run (show isAscii "%04x" = true by decide),
-    var_run, Env.lookup_cons, binop_run, evalBinOp, strBinOp, hf, liftE_ok]
+    var_run, Env.lookup_cons, binop_str, strDeref_str, strDeref_int, evalBinOp, strBinOp, hf, liftE_ok]
 
 /-- `hex(n)` の長さは 4 と 16 進の桁数の大きい方（n < 16^4 なら、ちょうど 4 文字）。 -/
 theorem hexSpec_length (n : Nat) : (hexSpec n).length = max 4 (natDigits 16 n).length := by
