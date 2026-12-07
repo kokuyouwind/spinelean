@@ -123,6 +123,7 @@ import SpinelSem.TakeWhileErrLemmas
 import SpinelSem.TallyGroupLemmas
 import SpinelSem.UniqEnumLemmas
 import SpinelSem.UnshiftInsertLemmas
+import SpinelSem.WiEachStopsLemmas
 import SpinelSem.WiSelfLemmas
 import SpinelSem.WithIndexLemmas
 import SpinelSem.YieldProtocol
