@@ -26,7 +26,7 @@ docs/decisions/2026-12-07-unwind-restore.md
   （利用者のブロックが `break` で抜けるときの事後条件）: `Q (.brkOut d w) s'` から `∀ E : Env, Q (.brkOut d w) { s' with env := E }` に
   なった。例外で抜ける場合がすでにこの形で、`break` も途中の呼び出しが変数を戻すので同じ形になった。仕様の証明では、事後条件が
   変数を見ないので、そのまま満たせる
-- `slice_blk_step`・`cons_blk_step` の結論: 抜けたときの事後条件を、積んだ呼び出し元の変数を外した `frames` について言う形にした
+- `slice_blk_step`・`cons_blk_step` と例外で抜けてよい `slice_blk_stepE`・`cons_blk_stepE` の結論: 抜けたときの事後条件を、積んだ呼び出し元の変数を外した `frames` について言う形にした
 - `Specs/ProcReturnGuard.lean` の途中の補題 `check_call`・`found_call`・`run_check_found`: proc の `return`（`retHome`）で抜けたあとの
   状態が、proc の変数ではなく呼び出し元の状態になった（直した意味論で正しい形）
 - `Specs/IntTimes.lean` の中の述語 `Plain`・`StepRel`・`LoopRel`（ファイルの外からは使わない）: 巻き戻すエラーの場合を分けた
