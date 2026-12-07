@@ -168,11 +168,92 @@ module SpinelAst
     end
   end
 
+  # docs/decisions/2026-12-07-alias-gvar.md: `alias g f`（どこでも）と `alias_method :g, :f`（クラス・モジュールの本体）を、
+  # 同じ文の並びで前に書いた `def f` の写しの `def g` に読み替える。Ruby の alias はその時点の f の本体を g に写すので、
+  # あとで f を定義し直しても g は変わらない。写しはこれと同じ。前に `def f` がないもの（継承したメソッド・組み込みのメソッド・
+  # attr_reader が作るメソッド）、f の本体に super・__method__ があるもの（写すと探す名前が g になる）は読まない
+  class AliasExpander < Prism::MutationCompiler
+    # problems が配列なら、読めない alias を例外にせずそこに記録して、文を取り除く（SpinelAst#problems）
+    def initialize(problems)
+      super()
+      @problems = problems
+    end
+
+    def visit_class_node(node)
+      node.copy(constant_path: visit(node.constant_path), superclass: visit(node.superclass), body: class_body(node.body))
+    end
+
+    def visit_module_node(node)
+      node.copy(constant_path: visit(node.constant_path), body: class_body(node.body))
+    end
+
+    def visit_statements_node(node) = expand(node, false)
+
+    private
+
+    def class_body(body) = body.is_a?(Prism::StatementsNode) ? expand(body, true) : visit(body)
+
+    def expand(node, in_class)
+      out = []
+      node.body.each do |n|
+        pair = alias_pair(n, in_class)
+        next out << visit(n) unless pair
+
+        begin
+          out << alias_def(out, n, *pair)
+        rescue Unsupported => e
+          raise unless @problems
+
+          @problems << e.message
+        end
+      end
+      node.copy(body: out)
+    end
+
+    # [新しい名前, 元の名前]。alias の形でなければ nil
+    def alias_pair(n, in_class)
+      if n.is_a?(Prism::AliasMethodNode)
+        return nil unless n.new_name.is_a?(Prism::SymbolNode) && n.old_name.is_a?(Prism::SymbolNode)
+
+        [n.new_name.unescaped, n.old_name.unescaped]
+      elsif in_class && n.is_a?(Prism::CallNode) && n.name == :alias_method && n.receiver.nil? && n.block.nil?
+        args = n.arguments&.arguments || []
+        return nil unless args.size == 2 && args.all? { _1.is_a?(Prism::SymbolNode) }
+
+        args.map(&:unescaped)
+      end
+    end
+
+    def alias_def(prev, n, new_name, old_name)
+      i = prev.rindex { _1.is_a?(Prism::DefNode) && _1.receiver.nil? && _1.name.to_s == old_name }
+      raise Unsupported, "alias of #{old_name} without a preceding def #{old_name} in the same body (line #{n.location.start_line})" unless i
+      # 間の文の中で f を定義し直していない
+      if prev[(i + 1)..].any? { |s| nested_def?(s, old_name) }
+        raise Unsupported, "alias of #{old_name} redefined inside a statement (line #{n.location.start_line})"
+      end
+      d = prev[i]
+      if uses?(d.body) { |x| x.is_a?(Prism::SuperNode) || x.is_a?(Prism::ForwardingSuperNode) || (x.is_a?(Prism::CallNode) && x.name == :__method__) }
+        raise Unsupported, "alias of #{old_name} whose body uses super or __method__ (line #{n.location.start_line})"
+      end
+      d.copy(name: new_name.to_sym)
+    end
+
+    def nested_def?(node, name) = uses?(node) { _1.is_a?(Prism::DefNode) && _1.name.to_s == name }
+
+    def uses?(node, &pred)
+      return false if node.nil?
+      return true if pred.(node)
+
+      node.compact_child_nodes.any? { uses?(_1, &pred) }
+    end
+  end
+
   def read_program(source, path)
     result = Prism.parse(source, filepath: path)
     raise Unsupported, "parse error: #{result.errors.map(&:message).join('; ')}" unless result.success?
 
-    stmts = result.value.statements.body
+    root = result.value.accept(AliasExpander.new(@problems))
+    stmts = root.statements.body
     # docs/decisions/2026-12-02-data-module.md: トップレベルの `module M ... end`。名前から、本体のノード
     @module_defs = {}
     stmts.grep(Prism::ModuleNode).each do |m|
@@ -211,8 +292,8 @@ module SpinelAst
     end
     # モジュールのメソッドもレシーバつきで呼べる
     @class_methods |= @module_defs.keys.flat_map { |m| module_method_names(m) }
-    @const_names = const_writes(result.value).uniq
-    @top_const_names = const_writes(result.value, modules: false).uniq
+    @const_names = const_writes(root).uniq
+    @top_const_names = const_writes(root, modules: false).uniq
     # 継承（class C < P）。クラスの名前から、本体のノードとすぐ上のクラスの名前
     @class_nodes = {}
     @class_parents = {}
@@ -245,8 +326,8 @@ module SpinelAst
     # `&.` のレシーバのノードと、その値を入れた変数（safe_nav_call）。`&.` ごとに別の名前 `%sn<i>` を使う
     @safe_recv = {}.compare_by_identity
     @safe_count = 0
-    analyze(result.value, [[result.value, false]])
-    @scopes = [result.value]
+    analyze(root, [[root, false]])
+    @scopes = [root]
     @in_proc = false
     @in_blk_method = false
     @ctx = nil
@@ -262,8 +343,37 @@ module SpinelAst
     @retry_ok = false
     @retry_hits = 0
     # モジュールの定義は、クラスの文と、本体の定数の代入の文の並びになる
-    stmts.flat_map { |n| r = guard { top(n) }; r.is_a?(Array) ? r : [r] }
+    out = stmts.flat_map { |n| r = guard { top(n) }; r.is_a?(Array) ? r : [r] }
+    gvar_init(root, out)
   end
+
+  # docs/decisions/2026-12-07-alias-gvar.md: グローバル変数 `$g` は、隠れた定数 `$g`（Ruby の定数の名前にならない）に入れた
+  # 要素1つの配列の 0 番目に読み替える（`$g` → `$g[0]`、`$g = v` → `$g[0] = v`）。配列は最初のトップレベルの文の前に
+  # `[nil]` で作る（代入の前の `$g` は nil）。定数を最初の文の中で作るのは、トップレベルの文とソースの行の対応を変えないため。
+  # トップレベルの文が def・class だけなら、どのメソッドも呼ばれないので作らなくてよい。
+  # Ruby があらかじめ定める名前（`$stdout`・`$0`・`$~` など。読むこの Ruby の global_variables）は読まない
+  def gvar_init(root, out)
+    names = find_nodes(root) { _1.class.name.start_with?("Prism::GlobalVariable") }.map { _1.name.to_s }.uniq
+    return out if names.empty?
+
+    i = out.index { _1[:t] == "expr" }
+    return out unless i
+
+    init = names.map { { t: "const_set", name: _1, value: { t: "array", elems: [{ t: "nil" }] } } }
+    out[i] = { t: "expr", e: (init + [out[i][:e]]).reverse.reduce { |acc, e| { t: "seq", first: e, second: acc } } }
+    out
+  end
+
+  def gvar_name(node)
+    name = node.name.to_s
+    raise Unsupported, "predefined global variable #{name} (#{loc(node)})" if global_variables.include?(name.to_sym)
+
+    name
+  end
+
+  def gvar_read(node) = { t: "send", recv: { t: "const", name: gvar_name(node) }, name: "[]", args: [{ t: "int", v: "0" }] }
+
+  def gvar_write(node, value) = { t: "send", recv: { t: "const", name: gvar_name(node) }, name: "[]=", args: [{ t: "int", v: "0" }, value] }
 
   # プログラムの中の定数への代入の名前
   # 代入している定数の名前。modules: false なら、モジュールの本体で代入した定数（モジュールの定数。`module_const_names`）を除く。
@@ -1274,6 +1384,12 @@ module SpinelAst
       end
       { t: "const_set", name:, value: expr(node.value) }
     when Prism::MultiWriteNode then multi_write_value(node)
+    when Prism::GlobalVariableReadNode then gvar_read(node)
+    when Prism::GlobalVariableWriteNode then gvar_write(node, expr(node.value))
+    when Prism::GlobalVariableOperatorWriteNode
+      gvar_write(node, { t: "binop", op: op_assign_name(node), lhs: gvar_read(node), rhs: expr(node.value) })
+    when Prism::GlobalVariableOrWriteNode then { t: "or", lhs: gvar_read(node), rhs: gvar_write(node, expr(node.value)) }
+    when Prism::GlobalVariableAndWriteNode then { t: "and", lhs: gvar_read(node), rhs: gvar_write(node, expr(node.value)) }
     when Prism::LocalVariableReadNode
       cell?(node.name.to_s, node.depth) ? { t: "cvar", name: node.name.to_s } : { t: "var", name: node.name.to_s }
     when Prism::LocalVariableWriteNode

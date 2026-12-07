@@ -3,6 +3,7 @@
 # output-by-spec: 全体の出力の定理を decide で証明すると重いもの。bin/spinelean は主張（ProgramOutput）だけを作り、証明は手で書く
 # （bin/spinelean add FILE.rb Module --by-spec が付ける。add が重すぎて止まったときに案内する）
 # 行はパスの順に並べる（ぶつかりにくくするため。bin/spinelean add がその位置に入れ、make check の layout-check が確かめる）
+tests/programs/alias_method.rb AliasMethod
 tests/programs/all_none_index.rb AllNoneIndex
 tests/programs/angle.rb Angle
 tests/programs/arith_seq.rb ArithSeq
@@ -80,6 +81,7 @@ tests/programs/format_print.rb FormatPrint
 tests/programs/fraction.rb Frac
 tests/programs/frange_last.rb FrangeLast
 tests/programs/gcd.rb Gcd
+tests/programs/global_var.rb GlobalVar
 tests/programs/grades.rb Grades
 tests/programs/group_mutating.rb GroupMutating
 tests/programs/group_raise.rb GroupRaise

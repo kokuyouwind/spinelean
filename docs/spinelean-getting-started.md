@@ -34,8 +34,8 @@ spinelean: tests/spinelean/many_problems.rb は spinelean の Ruby の外です�
 細かい対応は「Ruby の文法と Lean での意味」の対応表（Artifact）と `docs/decisions/` を参照する。
 
 - 値: Integer（CRuby は多倍長、Spinel は int64）、Float、String（ASCII）、Symbol（`:name` 形式）、`true` / `false` / `nil`、Array、Hash（キーは Integer・String・Symbol・nil・true・false・Float。Float は NaN と -0.0 を除く）、Range（`a..b`・`a...b`）
-- 式と文: ローカル変数、トップレベル定数（`LIMIT = 10` のように1回だけ代入し、メソッド内からも読める）、多重代入（`a, b = b, a + b`・`a, b = xs`。左辺はローカル変数・インスタンス変数・クラス変数で、式の結果を使わない位置に限る）、複合代入（`+=` など、`||=`）、`if` / `unless` / `elsif` / 三項演算子 / 後置の `if`・`unless`、`case/when`（値と範囲）、`while` / `until` / `begin ... end while`、`for x in c`（`for a, b in c` も）、`&&` / `||` / `!`、安全参照 `x&.m(...)`、式展開 `"#{x}"`
-- メソッド: トップレベルの `def`（必須引数、後ろにデフォルト値付き引数 `def f(a, b = a + 1)`と `&blk`）、再帰、`return`、`yield` / `block_given?`
+- 式と文: ローカル変数、トップレベル定数（`LIMIT = 10` のように1回だけ代入し、メソッド内からも読める）、多重代入（`a, b = b, a + b`・`a, b = xs`。左辺はローカル変数・インスタンス変数・クラス変数で、式の結果を使わない位置に限る）、複合代入（`+=` など、`||=`）、`if` / `unless` / `elsif` / 三項演算子 / 後置の `if`・`unless`、`case/when`（値と範囲）、`while` / `until` / `begin ... end while`、`for x in c`（`for a, b in c` も）、`&&` / `||` / `!`、安全参照 `x&.m(...)`、式展開 `"#{x}"`、グローバル変数 `$count`（代入の前は nil。`$stdout`・`$0` など Ruby があらかじめ定めるものは除く）
+- メソッド: トップレベルの `def`（必須引数、後ろにデフォルト値付き引数 `def f(a, b = a + 1)`と `&blk`）、再帰、`return`、`yield` / `block_given?`、`alias g f`・`alias_method :g, :f`（同じ本体で前に `def f` と書いたメソッドを写す）
   - トップレベルの `def` には、全オブジェクトがすでに持つメソッド名（`puts`・`print`・`format`・`to_s`・`hash`・`select` など）と、Ruby が値に対して暗黙に問い合わせる名前（`to_ary`・`to_str`・`each`・`size`・`call` など）を使えない（トップレベルの `def` は Object のメソッドになり、同名の組み込み挙動を上書きしてしまうため）。該当すると `check` が別の名前（`my_size` など）を案内する
   - クラス・モジュール・Struct の本体からトップレベルメソッドや組み込みの `format`・`loop` などをレシーバなしで呼ぶ場合、self のクラスが同名のメソッドを持ちうるとき（Struct 本体内の `sum`、モジュール関数内の `name` など）は読み込めない。`check` がどちらの名前を変えるべきかを案内する（docs/decisions/2026-12-04-receiverless-calls.md）
 - 例外: `raise "m"`・`raise C`・`raise C, m`・`raise C.new(m)`・`raise e`（C は組み込み例外クラス）、`begin ... rescue C1, C2 => e ... rescue => e ... ensure ... end`、メソッドやブロックの本体に書く `rescue`・`ensure`、`x rescue y`、`e.message`。クラス判定 `x.is_a?(C)`・`x.kind_of?(C)`（組み込みのクラス・モジュールと、ファイル内で定義したクラス）
