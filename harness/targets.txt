@@ -63,6 +63,7 @@ tests/programs/enumerator_rev_cons_next_spec.rb EnumeratorRevConsNextSpec
 tests/programs/enumerator_rev_deep_next_spec.rb EnumeratorRevDeepNextSpec
 tests/programs/enumerator_rev_next_spec.rb EnumeratorRevNextSpec
 tests/programs/enumerator_rev_rev_next_spec.rb EnumeratorRevRevNextSpec
+tests/programs/enumerator_rev_src_next_spec.rb EnumeratorRevSrcNextSpec
 tests/programs/enumerator_size_spec.rb EnumeratorSizeSpec
 tests/programs/enumr_partition.rb EnumrPartition
 tests/programs/even_odd.rb EvenOdd
