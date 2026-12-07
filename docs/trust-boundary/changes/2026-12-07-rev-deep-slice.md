@@ -23,7 +23,7 @@ docs/decisions/2026-12-07-rev-deep-slice.md
   当てはめたものとして従う。使っていた `Specs/SliceConsRaise.lean` の3か所は、前提の引数を消しただけ
 
 `enumr_reverse_each_stopsGE`・`revChainS_chunkStopsEL` は主張を変えず、強めた新しい補題の系として証明だけを書き直した。
-`scripts/statement-diff.sh`（基準 1af1664）で、型が変わった名前は上の2つだけ、値が変わった定義と消えた名前は 0 個と確かめた。
+`scripts/statement-diff.sh`（基準 1af1664）で、型が変わった名前は `revChainS_each_slice_stopsE`・`revChainS_each_cons_stopsE` の2つだけ、値が変わった定義と消えた名前は 0 個と確かめた。
 
 ## 意味論の範囲
 
