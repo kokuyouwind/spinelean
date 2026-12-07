@@ -208,47 +208,51 @@ def eachConsR (ys : List Value) (n : Nat) : Nat → Heap → Value → Prop :=
 /-- `each_cons` の `%each_pack` に渡すブロックの不変条件: `i` 個を受け取ったあと。メソッドのローカル変数 `E`（`frames` の先頭）の
 `%r` は組み立てかけの窓 `consPart ys n i` の配列（番地 `q`。呼び出しの後で作った番地なので、利用者のブロックは書き換えない）。
 `i < n` のあいだは、窓の配列は利用者のブロックを最後に呼んだ後に作ったもの（`H1` より後ろ）。利用者のブロックの不変条件 `J` は、
-それまでに渡した窓の数 `i + 1 - n` について、窓の配列を作る前のヒープ `H1` で成り立つ。 -/
-def ConsInv (J : Nat → St → Prop) (ys : List Value) (n a : Nat) (h : Heap) (i : Nat) (s : St) : Prop :=
+それまでに渡した窓の数 `i + 1 - n` について、窓の配列を作る前のヒープ `H1` で成り立つ。段階130: 窓の配列の番地 `q` は、中の
+`%each_pack` に渡すブロックが書き換えてよい番地 `Wq` に入る（段階127 は `Wq q` が `h.length ≤ q` と同じ）。 -/
+def ConsInv (J : Nat → St → Prop) (ys : List Value) (n a : Nat) (h : Heap) (Wq : Nat → Prop) (i : Nat) (s : St) : Prop :=
   ∃ E F E2 H1 t q, s.frames = E :: F ∧ List.lookup "%r" E = some (.ref "Array" q) ∧
     List.lookup blockMarker E = some (.bool true) ∧ List.lookup "%x" E = none ∧ List.lookup "%y" E = none ∧
     List.lookup "%c" E = none ∧ List.lookup "%a" E = some (.int n) ∧ List.lookup "self" E = some (.ref "Enumerator" a) ∧
-    s.heap = H1 ++ t ∧ (i < n → H1.length ≤ q) ∧ h.length ≤ q ∧ arrGet s.heap q = some (consPart ys n i) ∧
+    s.heap = H1 ++ t ∧ (i < n → H1.length ≤ q) ∧ h.length ≤ q ∧ Wq q ∧ arrGet s.heap q = some (consPart ys n i) ∧
     i ≤ ys.length ∧ J (i + 1 - n) { env := E2, out := s.out, heap := H1, frames := F }
 
-theorem ConsInv.env {J : Nat → St → Prop} {ys : List Value} {n a : Nat} {h : Heap} {i : Nat} {s : St}
-    (hs : ConsInv J ys n a h i s) (e : Env) : ConsInv J ys n a h i { s with env := e } := by
+theorem ConsInv.env {J : Nat → St → Prop} {ys : List Value} {n a : Nat} {h : Heap} {Wq : Nat → Prop} {i : Nat} {s : St}
+    (hs : ConsInv J ys n a h Wq i s) (e : Env) : ConsInv J ys n a h Wq i { s with env := e } := by
   obtain ⟨E, F, E2, H1, t, q, hF, rest⟩ := hs
   exact ⟨E, F, E2, H1, t, q, hF, rest⟩
 
-theorem ConsInv.append {J : Nat → St → Prop} {ys : List Value} {n a : Nat} {h : Heap} {i : Nat} {s : St}
-    (hs : ConsInv J ys n a h i s) (t2 : Heap) : ConsInv J ys n a h i { s with heap := s.heap ++ t2 } := by
-  obtain ⟨E, F, E2, H1, t, q, hF, h1, h2, h3, h4, h5, h6, h7, hH, hq1, hq2, hg, hi, hJ⟩ := hs
-  exact ⟨E, F, E2, H1, t ++ t2, q, hF, h1, h2, h3, h4, h5, h6, h7, by simp [hH], hq1, hq2, arrGet_append_list hg t2, hi, hJ⟩
+theorem ConsInv.append {J : Nat → St → Prop} {ys : List Value} {n a : Nat} {h : Heap} {Wq : Nat → Prop} {i : Nat} {s : St}
+    (hs : ConsInv J ys n a h Wq i s) (t2 : Heap) : ConsInv J ys n a h Wq i { s with heap := s.heap ++ t2 } := by
+  obtain ⟨E, F, E2, H1, t, q, hF, h1, h2, h3, h4, h5, h6, h7, hH, hq1, hq2, hWq, hg, hi, hJ⟩ := hs
+  exact ⟨E, F, E2, H1, t ++ t2, q, hF, h1, h2, h3, h4, h5, h6, h7, by simp [hH], hq1, hq2, hWq, arrGet_append_list hg t2, hi, hJ⟩
 
 theorem consPart_length_le {ys : List Value} {n i : Nat} (hi : i ≤ ys.length) : (consPart ys n i).length ≤ n := by
   rw [consPart_length hi]; omega
 
 /-- **`each_cons` の `%each_pack` に渡すブロックの1回ぶん**: `i` 番目の値を窓に足し（`n` 個たまっていれば先頭を落とした写しにしてから）、
 `n` 個たまったら写しを利用者のブロックに渡す。利用者のブロックが `break` で抜けたら、そのまま抜ける。利用者のブロックは、呼び出しの後に
-作った番地を書き換えない（`hWt`）。 -/
-theorem cons_blk_step {W : Nat → Prop} {ms : Methods} {k a n : Nat} {c : Ctx} {Y : Blk} {h : Heap} {ys : List Value}
+作った番地を書き換えない（`hWt`）。
+段階130: 中の `%each_pack` に渡すブロックが書き換えてよい番地を `Wi` に一般化した（段階127 は `Wi j` が `W j ∨ h.length ≤ j`）。
+`Wi` は利用者のブロックが書き換えてよい番地 `W` を含み、呼び出しの前の番地では `W` を越えない。新しく作る窓の配列の番地
+（ブロックを呼んだ時点のヒープより後ろ）は `Wi` に入る（`hfresh`）。 -/
+theorem cons_blk_step {W Wi : Nat → Prop} {ms : Methods} {k a n : Nat} {c : Ctx} {Y : Blk} {h : Heap} {ys : List Value}
     {J : Nat → St → Prop} {Q : Error → St → Prop} {Fl : Nat} (hn : 0 < n) (hn' : n < 2 ^ 62) (hfuel : ys.length < c.fuel)
-    (hWt : ∀ j, h.length ≤ j → ¬ W j)
+    (hWt : ∀ j, h.length ≤ j → ¬ W j) (hWin : ∀ j, Wi j → W j ∨ h.length ≤ j) (hWW : ∀ j, W j → Wi j)
     (hJe : ∀ i s (e : Env), J i s → J i { s with env := e })
     (hJh : ∀ i s (t : Heap), J i s → J i { s with heap := s.heap ++ t })
     (hY : ∀ j, j < ys.length + 1 - n → ∀ s v, J j s → HeapUpd W h s.heap → eachConsR ys n j s.heap v →
       (∃ v' s', Y [v] s = (.ok v', s') ∧ s'.env = s.env ∧ HeapUpd W s.heap s'.heap ∧ J (j + 1) s') ∨
       (∃ d w s', Y [v] s = (.error (.brkOut d w), s') ∧ d < Fl ∧ Q (.brkOut d w) s'))
-    (i : Nat) (hi : i < ys.length) (s : St) (hs : ConsInv J ys n a h i s)
-    (hu : HeapUpd (fun j => W j ∨ h.length ≤ j) h s.heap) :
+    (i : Nat) (hi : i < ys.length) (s : St) (hs : ConsInv J ys n a h Wi i s)
+    (hu : HeapUpd Wi h s.heap) (hfresh : ∀ j, s.heap.length ≤ j → Wi j) :
     (∃ v' s', yieldBlkO [enumX] [enumX, enumY, cmpVar] (denote (table ms (k + 2)) consBlkE
         { mode := c.mode, fuel := c.fuel, blk := some Y }) [ys[i]] s = (.ok v', s') ∧ s'.env = s.env ∧
-        HeapUpd (fun j => W j ∨ h.length ≤ j) s.heap s'.heap ∧ ConsInv J ys n a h (i + 1) s') ∨
+        HeapUpd Wi s.heap s'.heap ∧ ConsInv J ys n a h Wi (i + 1) s') ∨
     (∃ d w s', yieldBlkO [enumX] [enumX, enumY, cmpVar] (denote (table ms (k + 2)) consBlkE
         { mode := c.mode, fuel := c.fuel, blk := some Y }) [ys[i]] s = (.error (.brkOut d w), s') ∧ d < Fl ∧
         Q (.brkOut d w) s') := by
-  obtain ⟨E, F, E2, H1, t, q, hF, hr, hm, hx, hy, hc, ha, hself, hH, hq1, hq2, hg, hil, hJ⟩ := hs
+  obtain ⟨E, F, E2, H1, t, q, hF, hr, hm, hx, hy, hc, ha, hself, hH, hq1, hq2, hWq, hg, hil, hJ⟩ := hs
   have hql : q < s.heap.length := arrGet_lt hg
   have hcl : (consPart ys n i).length ≤ n := consPart_length_le (by omega)
   have hcl' : (consPart ys n i).length = i - (i - n) := consPart_length (by omega)
@@ -269,7 +273,7 @@ theorem cons_blk_step {W : Nat → Prop} {ms : Methods} {k a n : Nat} {c : Ctx} 
     have hg2 : arrGet H2 q = some (consPart ys n (i + 1)) := by
       rw [consPart_succ_lt hi hin]; exact arrGet_set_self hql _
     have hcl2 : (consPart ys n (i + 1)).length = i + 1 := by rw [consPart_length (by omega)]; omega
-    have hu2 : HeapUpd (fun j => W j ∨ h.length ≤ j) s.heap H2 := HeapUpd.set (.inr hq2) _
+    have hu2 : HeapUpd Wi s.heap H2 := HeapUpd.set hWq _
     obtain ⟨t2, ht2⟩ := set_append_ext (t := t) (hq1 hin) (.arr (consPart ys n i ++ [ys[i]]))
     have hH2 : H2 = H1 ++ t2 := by simp only [H2, hH]; exact ht2
     rw [consEmit_run rfl hm' hr' ha' hg2 (by show _ < c.fuel; omega) (by omega)]
@@ -285,7 +289,7 @@ theorem cons_blk_step {W : Nat → Prop} {ms : Methods} {k a n : Nat} {c : Ctx} 
         have := hJe _ _ T.env (hJh _ _ (t2 ++ [.arr (consPart ys (i + 1) (i + 1))]) hJ)
         rw [Nat.sub_self] at this
         simpa [T, hH2] using this
-      have hUT : HeapUpd W h T.heap := heapUpd_tail_iff.1 ((hu.trans hu2).trans (HeapUpd.append _ _ _))
+      have hUT : HeapUpd W h T.heap := heapUpd_tail_iff.1 (((hu.trans hu2).trans (HeapUpd.append _ _ _)).mono hWin)
       have hRT : eachConsR ys (i + 1) 0 T.heap (.ref "Array" H2.length) :=
         ⟨_, rfl, by rw [← hwin]; simp [T, arrGet]⟩
       rcases hY 0 hlt T _ hJT hUT hRT with ⟨v', s3, hY2, he3, hu3, hJ3⟩ | ⟨d, w, s3, hY2, hd, hQ⟩
@@ -293,9 +297,9 @@ theorem cons_blk_step {W : Nat → Prop} {ms : Methods} {k a n : Nat} {c : Ctx} 
         rw [hY2]
         simp only [retToO_ok, handleO, excO_ok]
         left
-        refine ⟨v', _, rfl, rfl, (hu2.trans (HeapUpd.append _ _ _)).trans (hu3.mono (fun _ h => .inl h)), ?_⟩
+        refine ⟨v', _, rfl, rfl, (hu2.trans (HeapUpd.append _ _ _)).trans (hu3.mono hWW), ?_⟩
         refine ⟨restoreVars E [enumX, enumY, cmpVar] s3.env, s3.frames, s3.env, s3.heap, [], q, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
-          by simp, fun h => absurd h (Nat.lt_irrefl _), hq2, hu3.arrGet (hWt q hq2) (arrGet_append_list hg2 _), by omega, ?_⟩
+          by simp, fun h => absurd h (Nat.lt_irrefl _), hq2, hWq, hu3.arrGet (hWt q hq2) (arrGet_append_list hg2 _), by omega, ?_⟩
         all_goals try simp only [enumX, enumY, cmpVar, lookup_restore_xyc hx hy hc, he3]
         · simp [lookup_set_ne, hr, enumW, enumJ]
         · simp [lookup_set_ne, blockMarker, enumW, enumJ] at hm ⊢; exact hm
@@ -313,7 +317,7 @@ theorem cons_blk_step {W : Nat → Prop} {ms : Methods} {k a n : Nat} {c : Ctx} 
       left
       refine ⟨.nil, _, rfl, rfl, hu2, ?_⟩
       refine ⟨restoreVars E [enumX, enumY, cmpVar] (E.set "%x" ys[i]), F, E2, H1, t2, q, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
-        hH2, fun _ => hq1 hin, hq2, hg2, by omega, ?_⟩
+        hH2, fun _ => hq1 hin, hq2, hWq, hg2, by omega, ?_⟩
       all_goals try simp only [enumX, enumY, cmpVar, lookup_restore_xyc hx hy hc]
       · simp [lookup_set_ne, hr]
       · simp [lookup_set_ne, blockMarker] at hm ⊢; exact hm
@@ -350,7 +354,7 @@ theorem cons_blk_step {W : Nat → Prop} {ms : Methods} {k a n : Nat} {c : Ctx} 
       have := hJe _ _ T.env (hJh _ _ (t ++ [HeapObj.arr (consPart ys n (i + 1)), HeapObj.arr (consPart ys n (i + 1))]) hJ)
       simpa [T, S, hH] using this
     have hUT : HeapUpd W h T.heap := by
-      refine heapUpd_tail_iff.1 (hu.trans ?_)
+      refine heapUpd_tail_iff.1 ((hu.trans ?_).mono hWin)
       simp only [T, S, List.append_assoc]; exact HeapUpd.append _ _ _
     have hRT : eachConsR ys n (i + 1 - n) T.heap (.ref "Array" (S ++ [HeapObj.arr (consPart ys n (i + 1))]).length) :=
       ⟨_, rfl, by rw [← consPart_win (by omega)]; simp [T, arrGet]⟩
@@ -359,12 +363,12 @@ theorem cons_blk_step {W : Nat → Prop} {ms : Methods} {k a n : Nat} {c : Ctx} 
       rw [hY2]
       simp only [retToO_ok, handleO, excO_ok]
       left
-      have hu4 : HeapUpd (fun j => W j ∨ h.length ≤ j) (S ++ ([HeapObj.arr (consPart ys n (i + 1))] ++
+      have hu4 : HeapUpd Wi (S ++ ([HeapObj.arr (consPart ys n (i + 1))] ++
           [HeapObj.arr (consPart ys n (i + 1))])) s3.heap := by
-        simpa [List.append_assoc] using hu3.mono (W' := fun j => W j ∨ h.length ≤ j) (fun _ h => .inl h)
+        simpa [List.append_assoc] using hu3.mono (W' := Wi) hWW
       refine ⟨v', _, rfl, rfl, (HeapUpd.append _ _ _).trans hu4, ?_⟩
       refine ⟨restoreVars E [enumX, enumY, cmpVar] s3.env, s3.frames, s3.env, s3.heap, [], S.length, rfl, ?_, ?_, ?_, ?_, ?_,
-        ?_, ?_, by simp, fun h => absurd h (by omega), hu.1, hu3.arrGet (hWt _ hu.1) (arrGet_append_list hg3 _), by omega, ?_⟩
+        ?_, ?_, by simp, fun h => absurd h (by omega), hu.1, hfresh _ (Nat.le_refl _), hu3.arrGet (hWt _ hu.1) (arrGet_append_list hg3 _), by omega, ?_⟩
       all_goals try simp only [enumX, enumY, cmpVar, lookup_restore_xyc hx hy hc, he3]
       · simp [E1, lookup_set_ne, enumW, enumJ, enumR, lookup_set_self]
       · simp [E1, lookup_set_ne, enumW, enumJ, enumR, blockMarker] at hm ⊢; exact hm
@@ -379,15 +383,24 @@ theorem cons_blk_step {W : Nat → Prop} {ms : Methods} {k a n : Nat} {c : Ctx} 
       right
       exact ⟨d, w, s3, rfl, hd, hQ⟩
 
-/-- **Enumerator の `each_cons(n) { ... }`**: 受け手の Enumerator の `%each_pack` が値の列 `ys` を順に渡して終わるなら（ブロックが呼び出しの
-後ろの番地を書き換えてよい形）、`each_cons(n)`（`0 < n < 2^62`）は、`ys` の長さ `n` の窓 `(ys.drop j).take n` を新しい配列にして
-`ys.length + 1 - n` 個順に渡す。利用者のブロックは、呼び出しの後に作った番地を書き換えない（`hWt`）。 -/
-theorem enumr_each_cons_stopsW {W : Nat → Prop} {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} {ys : List Value}
+/-- **Enumerator の `each_cons(n) { ... }` の一般形**（段階130）: 受け手の Enumerator の `%each_pack` が値の列 `ys` を順に渡して
+終わるなら、`each_cons(n)`（`0 < n < 2^62`）は、`ys` の長さ `n` の窓 `(ys.drop j).take n` を新しい配列にして `ys.length + 1 - n` 個
+順に渡す。利用者のブロックは、呼び出しの後に作った番地を書き換えない（`hWt`）。
+中の `%each_pack` の約束は、呼び出す時点のヒープの長さ `L` ごとに受け取る（`enumr_each_slice_stopsG` と同じ形）。`each_cons` は
+組み立てかけの窓の配列を呼び出しの時点のヒープの末尾（番地 `L - 1`）に作ってから中の `%each_pack` を（ヒープの長さ `L` で）呼ぶ。
+中のブロックが書き換えてよい番地 `Win L` は、利用者のブロックの `W` と、窓の配列（最初の配列 `L - 1` と、中のブロックを呼んだ
+時点より後ろに作る配列 `hfresh`）を含む。値の関係 `Rin L` は `seqR ys` より強くてよい。 -/
+theorem enumr_each_cons_stopsG {W : Nat → Prop} {Win : Nat → Nat → Prop} {Rin : Nat → Nat → Heap → Value → Prop}
+    {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} {ys : List Value}
     (hms : NoDef ms "Enumerator#each_cons&") (hn : 0 < n) (hn' : n < 2 ^ 62) (hfuel : ys.length < c.fuel)
     (hWt : ∀ j, h.length ≤ j → ¬ W j)
-    (hin : PackStopsW (fun j => W j ∨ h.length ≤ j)
+    (hWin : ∀ L j, Win L j → W j ∨ h.length ≤ j) (hWW : ∀ L j, W j → Win L j)
+    (hfirst : ∀ q, h.length ≤ q → Win (q + 1) q)
+    (hfresh : ∀ L i H v j, h.length ≤ H.length → Rin L i H v → H.length ≤ j → Win L j)
+    (hRin : ∀ L i H v, Rin L i H v → seqR ys i H v)
+    (hin : ∀ L, ChunkStopsW (Win L)
       (fun y s => table ms (k + 2) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a] { c with blk := some y } s)
-      h ys.length (seqR ys)) :
+      (fun s => s.heap.length = L) h ys.length (Rin L)) :
     PackStopsW W (fun y s => table ms (k + 3) (blockName "Enumerator#each_cons") [.ref "Enumerator" a, .int n]
       { c with blk := some y } s) h (ys.length + 1 - n) (eachConsR ys n) := by
   intro Y st J Q hst hJe hJh hJ0 hY
@@ -413,24 +426,28 @@ theorem enumr_each_cons_stopsW {W : Nat → Prop} {ms : Methods} {k a n : Nat} {
   let B := yieldBlkO [enumX] [enumX, enumY, cmpVar] (denote (table ms (k + 2)) consBlkE
     { mode := c.mode, fuel := c.fuel, blk := some Y })
   let Q' : Error → St → Prop := fun e s => ∃ d w, e = .brkOut d w ∧ d < st.frames.length ∧ Q e s
-  have hJ'0 : ConsInv J ys n a h 0 (St.mk E1 st.out (st.heap ++ [.arr []]) (E1 :: st.frames)) := by
+  let L := q0 + 1
+  have hJ'0 : ConsInv J ys n a h (Win L) 0 (St.mk E1 st.out (st.heap ++ [.arr []]) (E1 :: st.frames)) := by
     refine ⟨E1, st.frames, st.env, st.heap, [.arr []], q0, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ => Nat.le_refl _,
-      hst.1, ?_, Nat.zero_le _, ?_⟩
+      hst.1, hfirst _ hst.1, ?_, Nat.zero_le _, ?_⟩
     · rw [consPart_zero]; simp [arrGet, q0]
     · rw [show 0 + 1 - n = 0 by omega]; simpa using hJ0
-  obtain ⟨r, s', hrun, hcase⟩ := hin B (St.mk E1 st.out (st.heap ++ [.arr []]) (E1 :: st.frames)) (ConsInv J ys n a h) Q'
-    ((heapUpd_tail_iff.2 hst).trans (HeapUpd.append _ _ _)) (fun _ _ e hs => hs.env e) (fun _ _ t hs => hs.append t) hJ'0
-    (fun i hi s v hs hu ⟨_, hv⟩ => by
+  obtain ⟨r, s', hrun, hcase⟩ := hin L B (St.mk E1 st.out (st.heap ++ [.arr []]) (E1 :: st.frames)) (ConsInv J ys n a h (Win L)) Q'
+    (by simp [L, q0]) ((hst.mono (hWW L)).trans (HeapUpd.append _ _ _)) (fun _ _ e hs => hs.env e) (fun _ _ t hs => hs.append t)
+    hJ'0
+    (fun i hi s v hs hu hR => by
+      have hfr : ∀ j, s.heap.length ≤ j → Win L j := fun j hj => hfresh L i s.heap v j hu.1 hR hj
+      obtain ⟨_, hv⟩ := hRin L i s.heap v hR
       subst hv
-      exact (cons_blk_step hn hn' hfuel hWt hJe hJh hY i hi s hs hu).imp id
+      exact (cons_blk_step hn hn' hfuel hWt (hWin L) (hWW L) hJe hJh hY i hi s hs hu hfr).imp id
         (fun ⟨d, w, s', h1, hd, hQ⟩ => ⟨d, w, s', h1, by simp; omega, d, w, rfl, hd, hQ⟩))
   dsimp only at hrun
   rcases hcase with ⟨x, rfl, he', hu', hJL⟩ | ⟨e, rfl, d, w, rfl, hd, hQ⟩
-  · obtain ⟨E, F, E2, H1, t, q, hF, hr, hm, hx, hy, hc, ha, hself, hH, hq1, hq2, hg, hil, hJ⟩ := hJL
+  · obtain ⟨E, F, E2, H1, t, q, hF, hr, hm, hx, hy, hc, ha, hself, hH, hq1, hq2, hWq, hg, hil, hJ⟩ := hJL
     have hcb := callBlockO_ok (st := St.mk E1 st.out (st.heap ++ [.arr []]) st.frames) hrun hF
     erw [hcb]
     simp [hself]
-    refine ⟨_, _, ⟨rfl, rfl⟩, .inl ⟨⟨_, rfl⟩, rfl, heapUpd_tail_iff.1 hu', ?_⟩⟩
+    refine ⟨_, _, ⟨rfl, rfl⟩, .inl ⟨⟨_, rfl⟩, rfl, heapUpd_tail_iff.1 (hu'.mono (hWin L)), ?_⟩⟩
     have := hJe _ _ st.env (hJh _ _ t hJ)
     rw [hH]; simpa using this
   · have hcb : callBlockO (table ms (k + 2) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a]
@@ -440,6 +457,35 @@ theorem enumr_each_cons_stopsW {W : Nat → Prop} {ms : Methods} {k a n : Nat} {
       simp [Nat.ne_of_lt hd]
     erw [hcb]
     exact ⟨_, _, rfl, .inr ⟨_, rfl, hQ⟩⟩
+
+/-- **Enumerator の `each_cons(n) { ... }`**: 受け手の Enumerator の `%each_pack` が値の列 `ys` を順に渡して終わるなら（ブロックが呼び出しの
+後ろの番地を書き換えてよい形）、`each_cons(n)`（`0 < n < 2^62`）は、`ys` の長さ `n` の窓 `(ys.drop j).take n` を新しい配列にして
+`ys.length + 1 - n` 個順に渡す。利用者のブロックは、呼び出しの後に作った番地を書き換えない（`hWt`）。`enumr_each_cons_stopsG` の系。 -/
+theorem enumr_each_cons_stopsW {W : Nat → Prop} {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} {ys : List Value}
+    (hms : NoDef ms "Enumerator#each_cons&") (hn : 0 < n) (hn' : n < 2 ^ 62) (hfuel : ys.length < c.fuel)
+    (hWt : ∀ j, h.length ≤ j → ¬ W j)
+    (hin : PackStopsW (fun j => W j ∨ h.length ≤ j)
+      (fun y s => table ms (k + 2) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a] { c with blk := some y } s)
+      h ys.length (seqR ys)) :
+    PackStopsW W (fun y s => table ms (k + 3) (blockName "Enumerator#each_cons") [.ref "Enumerator" a, .int n]
+      { c with blk := some y } s) h (ys.length + 1 - n) (eachConsR ys n) :=
+  enumr_each_cons_stopsG (Win := fun _ j => W j ∨ h.length ≤ j) (Rin := fun _ => seqR ys) hms hn hn' hfuel hWt
+    (fun _ _ h => h) (fun _ _ h => .inl h) (fun _ hq => .inr hq) (fun _ _ _ _ _ hH _ hj => .inr (by omega))
+    (fun _ _ _ _ h => h) (fun _ y st J Q _ => hin y st J Q)
+
+/-- **Enumerator の `each_cons(n) { ... }`（中の `%each_pack` が呼び出しの時点のヒープの末尾を守る形）**（段階130）:
+中の `%each_pack` を、ヒープの長さが `L` の状態から呼ぶとき、中のブロックに番地 `L` を書き換えさせなければよい（`reverse_each` の
+Enumerator は番地 `L` に作業用の配列を作る）。値を受けるときのヒープは `L` より長い。 -/
+theorem enumr_each_cons_stopsL {W : Nat → Prop} {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} {ys : List Value}
+    (hms : NoDef ms "Enumerator#each_cons&") (hn : 0 < n) (hn' : n < 2 ^ 62) (hfuel : ys.length < c.fuel)
+    (hWt : ∀ j, h.length ≤ j → ¬ W j)
+    (hin : ∀ L, ChunkStopsW (fun j => W j ∨ (h.length ≤ j ∧ j ≠ L))
+      (fun y s => table ms (k + 2) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a] { c with blk := some y } s)
+      (fun s => s.heap.length = L) h ys.length (fun i H v => seqR ys i H v ∧ L < H.length)) :
+    PackStopsW W (fun y s => table ms (k + 3) (blockName "Enumerator#each_cons") [.ref "Enumerator" a, .int n]
+      { c with blk := some y } s) h (ys.length + 1 - n) (eachConsR ys n) :=
+  enumr_each_cons_stopsG hms hn hn' hfuel hWt (fun _ _ h => h.imp id And.left) (fun _ _ h => .inl h)
+    (fun _ hq => .inr ⟨hq, by omega⟩) (fun _ _ _ _ _ hH ⟨_, hL⟩ hj => .inr ⟨by omega, by omega⟩) (fun _ _ _ _ h => h.1) hin
 
 /-! ## Enumerator を受け手にした `each_cons(n)` の Enumerator の `%each_pack` -/
 
@@ -489,6 +535,24 @@ theorem enumr_cons_enumr_packStopsW {W : Nat → Prop} {ms : Methods} {k a b n :
       h (ys.length + 1 - n) (eachConsR ys n) :=
   packStopsW_layer (ls := [enumX, enumY]) (table ms (k + 3)) c
     (fun E v hx hls => restore_xy_set hx (hls "%y" (by simp [enumY])) v) (enumr_each_cons_stopsW hms1 hn hn' hfuel hWt hin)
+    (fun Y st hst => enumr_cons_pack_unfold hms0 (hst.fieldsGet hbW hf) hrecv hmeth harg) ⟨rfl, rfl, by simp [enumX, enumY]⟩
+
+/-- `enumr_cons_enumr_packStopsW` の、`a` の `%each_pack` の約束を呼び出しの時点のヒープの長さ `L` ごとに受け取る形（段階130。
+`a` が `reverse_each` の Enumerator のとき）。 -/
+theorem enumr_cons_enumr_packStopsL {W : Nat → Prop} {ms : Methods} {k a b n : Nat} {fs : List (String × Value)} {c : Ctx}
+    {h : Heap} {ys : List Value}
+    (hms0 : NoDef ms "Enumerator#%each_pack&") (hms1 : NoDef ms "Enumerator#each_cons&") (hbW : ¬ W b)
+    (hWt : ∀ j, h.length ≤ j → ¬ W j)
+    (hf : fieldsGet h b = some fs) (hrecv : Env.lookup fs enumrRecv = .ref "Enumerator" a)
+    (hmeth : Env.lookup fs enumrMeth = .sym "each_cons") (harg : Env.lookup fs enumrArg = .int n)
+    (hn : 0 < n) (hn' : n < 2 ^ 62) (hfuel : ys.length < c.fuel)
+    (hin : ∀ L, ChunkStopsW (fun j => W j ∨ (h.length ≤ j ∧ j ≠ L))
+      (fun y s => table ms (k + 2) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a] { c with blk := some y } s)
+      (fun s => s.heap.length = L) h ys.length (fun i H v => seqR ys i H v ∧ L < H.length)) :
+    PackStopsW W (fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack") [.ref "Enumerator" b] { c with blk := some y } s)
+      h (ys.length + 1 - n) (eachConsR ys n) :=
+  packStopsW_layer (ls := [enumX, enumY]) (table ms (k + 3)) c
+    (fun E v hx hls => restore_xy_set hx (hls "%y" (by simp [enumY])) v) (enumr_each_cons_stopsL hms1 hn hn' hfuel hWt hin)
     (fun Y st hst => enumr_cons_pack_unfold hms0 (hst.fieldsGet hbW hf) hrecv hmeth harg) ⟨rfl, rfl, by simp [enumX, enumY]⟩
 
 /-! ## `n.times.each_cons(m)` の `next` -/
