@@ -4865,6 +4865,61 @@ def strOwnO (a : Nat) (s : String) (f : String) (ws : List Value) (st : St) : Ou
   | "downcase!", [] => strCaseO a s Char.toLower st
   | f, ws => (.error (.outOfModel s!"String#{f} with {ws.length} argument(s) is not in the semantics"), st)
 
+/-! ## 新しい String を返す組み込みのメソッド（docs/decisions/2026-12-08-fresh-results.md）
+
+`harness/fresh_strings.rb` は、String を書き換えるプログラムで、いつも新しい String を返す組み込みのメソッドの呼び出し `x.g(ws)` を
+内部のメソッド `x.%fresh("g", ws)` に読む。`%fresh` は `g` を組み込みのメソッドとして呼び、結果を書き換えできる新しい String にする
+（`split`・`chars` は要素を書き換えできる新しい String にした配列）。 -/
+
+/-- String の値に呼ぶと、いつも新しい String を返す組み込みのメソッド（CRuby 4.0.4 で確かめた。変わらないときも複製を返す）。 -/
+def strFreshNames : List String := ["upcase", "downcase", "reverse", "succ", "next"]
+
+/-- Integer・Float の値に呼ぶと新しい String を返す組み込みのメソッド。 -/
+def numFreshNames : List String := ["to_s", "inspect"]
+
+/-- 組み込みのメソッドの結果 `r` を、`b` なら書き換えできる新しい String にする（String でない結果と例外はそのまま）。 -/
+def freshenO (b : Bool) (r : Except Error Value) (st : St) : Outcome Value :=
+  match r with
+  | .ok (.str t) => if b then allocO "String" (.strBuf t) st else (.ok (.str t), st)
+  | .ok v => (.ok v, st)
+  | .error e => (.error e, st)
+
+/-- 文字列の並びを、それぞれ書き換えできる新しい String にしてヒープに置き、その配列を置く。 -/
+def allocStrsO (ts : List String) (st : St) : Outcome Value :=
+  let n := st.heap.length
+  allocO "Array" (.arr ((List.range ts.length).map (fun i => .ref "String" (n + i))))
+    { st with heap := st.heap ++ ts.map .strBuf }
+
+/-- `split`・`chars` の要素の並び（`strAllocO` と同じ引数を受け付ける）。 -/
+def strElems (s : String) : String → List Value → Option (List String)
+  | "split", [] => some (strSplit s none)
+  | "split", [.str t] => some (strSplit s (some t))
+  | "chars", [] => some (strChars s)
+  | _, _ => none
+
+/-- `v.%fresh("g", ws)`: 組み込みのメソッド `g` を呼んで、新しい String を返すもの（`strFreshNames`・`numFreshNames`）なら
+結果を書き換えできる新しい String に、`split`・`chars` なら要素をそうした配列にする。ほかの組み込みのメソッドは結果をそのまま返す
+。組み込みでないメソッド（開いたクラスのメソッド）は意味論の対象外。
+レシーバが書き換えできる String のときは `strRefSendO` が中身を読んでから呼ぶ。 -/
+def freshO (mode : IntMode) (v : Value) (g : String) (ws : List Value) (st : St) : Outcome Value :=
+  match v with
+  | .str s =>
+    match strElems s g ws with
+    | some ts => allocStrsO ts st
+    | none =>
+      if isBuiltinMethod "String" g then freshenO (strFreshNames.contains g) (evalSend mode v g ws) st
+      else (.error (.outOfModel s!"String#{g} in a position that stores a new String"), st)
+  | .int _ | .float _ =>
+    if isBuiltinMethod v.className g then freshenO (numFreshNames.contains g) (evalSend mode v g ws) st
+    else (.error (.outOfModel s!"{v.className}#{g} in a position that stores a new String"), st)
+  | v => (.error (.outOfModel s!"{v.className}#{g} in a position that stores a new String"), st)
+
+/-- `v.%fresh(g, ...)` の引数の形: 1つ目がメソッドの名前の String。 -/
+def freshCallO (mode : IntMode) (v : Value) (vs : List Value) (st : St) : Outcome Value :=
+  match vs with
+  | .str g :: ws => freshO mode v g ws st
+  | _ => (.error (.outOfModel "%fresh without a method name"), st)
+
 /-- 組み込みのクラスの値への呼び出し。Integer・Float・String の値で、組み込みのメソッドの名前でなければ、
 そのクラスを開いて足したメソッド `C#f` をレシーバを1つ目の引数にして呼ぶ（`inv`）。ほかは組み込みのメソッド（`evalSend`）。 -/
 def primSendO (mode : IntMode) (inv : String → List Value → St → Outcome Value) (v : Value) (f : String)
@@ -4874,6 +4929,7 @@ def primSendO (mode : IntMode) (inv : String → List Value → St → Outcome V
     if isBuiltinMethod v.className f then liftE st (evalSend mode v f vs)
     -- 組み込みの `<=>`（開いたクラスでは定義させない）
     else if f = "<=>" then liftE st (spaceshipL mode v vs)
+    else if f = "%fresh" then freshCallO mode v vs st
     else inv (methodKey v.className f) (v :: vs) st
   | _ => if f = "<=>" then liftE st (spaceshipL mode v vs) else liftE st (evalSend mode v f vs)
 
@@ -4889,7 +4945,9 @@ def strRefSendO (mode : IntMode) (inv : String → List Value → St → Outcome
     (vs : List Value) (st : St) : Outcome Value :=
   -- `+s`・`s.to_s` は自分（`to_s` は新しい String を作らない。docs/decisions/2026-12-07-fresh-strings.md）
   if (f = "+@" ∨ f = "to_s") ∧ vs.isEmpty then (.ok (.ref "String" a), st)
-  else if f = "split" ∨ f = "chars" ∨ f = "<=>" ∨ isBuiltinMethod "String" f then
+  -- `s.%fresh("to_s")` も自分
+  else if f = "%fresh" ∧ vs = [.str "to_s"] then (.ok (.ref "String" a), st)
+  else if f = "split" ∨ f = "chars" ∨ f = "<=>" ∨ isBuiltinMethod "String" f ∨ f = "%fresh" then
     match strGet st.heap a with
     | none => (.error danglingError, st)
     | some s =>
@@ -4944,13 +5002,14 @@ def userTarget : Value → String → Option String
   | .obj c _, f => if f = allocName ∨ f = "initialize" then none else some (methodKey c f)
   | .ref c _, f =>
     if c = "String" then
-      (if f = "split" ∨ f = "chars" ∨ f = "<=>" ∨ isBuiltinMethod "String" f ∨ isReservedOpen "String" f then none
+      (if f = "split" ∨ f = "chars" ∨ f = "<=>" ∨ isBuiltinMethod "String" f ∨ isReservedOpen "String" f ∨ f = "%fresh" then none
        else some (methodKey "String" f))
     else if c = "Array" ∨ c = "Hash" ∨ c = "Proc" ∨ f = allocName ∨ f = "initialize" then none else some (methodKey c f)
   -- 組み込みのクラスを開いて足したメソッド
-  | .int _, f => if isBuiltinMethod "Integer" f ∨ f = "<=>" then none else some (methodKey "Integer" f)
-  | .float _, f => if isBuiltinMethod "Float" f ∨ f = "<=>" then none else some (methodKey "Float" f)
-  | .str _, f => if f = "split" ∨ f = "chars" ∨ isBuiltinMethod "String" f ∨ f = "<=>" then none else some (methodKey "String" f)
+  | .int _, f => if isBuiltinMethod "Integer" f ∨ f = "<=>" ∨ f = "%fresh" then none else some (methodKey "Integer" f)
+  | .float _, f => if isBuiltinMethod "Float" f ∨ f = "<=>" ∨ f = "%fresh" then none else some (methodKey "Float" f)
+  | .str _, f =>
+    if f = "split" ∨ f = "chars" ∨ isBuiltinMethod "String" f ∨ f = "<=>" ∨ f = "%fresh" then none else some (methodKey "String" f)
   | _, _ => none
 
 @[simp] theorem dispatchO_int (mode : IntMode) (inv : String → List Value → St → Outcome Value) (n : Int)
@@ -4959,9 +5018,10 @@ def userTarget : Value → String → Option String
   simp only [dispatchO, primSendO, Value.className, hb, ite_true]
 /-- Integer を開いて足したメソッド。 -/
 theorem dispatchO_int_open (mode : IntMode) (inv : String → List Value → St → Outcome Value) (n : Int)
-    (f : String) (vs : List Value) (st : St) (hb : isBuiltinMethod "Integer" f = false) (hf : (f = "<=>") = False) :
+    (f : String) (vs : List Value) (st : St) (hb : isBuiltinMethod "Integer" f = false) (hf : (f = "<=>") = False)
+    (hfr : (f = "%fresh") = False := by simp) :
     dispatchO mode inv (.int n) f vs st = inv (methodKey "Integer" f) (.int n :: vs) st := by
-  simp only [dispatchO, primSendO, Value.className, hb, hf, Bool.false_eq_true, ite_false]
+  simp only [dispatchO, primSendO, Value.className, hb, hf, hfr, Bool.false_eq_true, ite_false]
 @[simp] theorem dispatchO_float (mode : IntMode) (inv : String → List Value → St → Outcome Value) (x : Float.Model)
     (f : String) (vs : List Value) (st : St) (hb : isBuiltinMethod "Float" f = true) :
     dispatchO mode inv (.float x) f vs st = liftE st (evalSend mode (.float x) f vs) := by
