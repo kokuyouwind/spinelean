@@ -183,38 +183,43 @@ abbrev sliceBlkM (call : Callee) : RubyM Value := do
 
 /-- `each_slice` の `%each_pack` に渡すブロックの不変条件: `i` 個を受け取ったあと。メソッドのローカル変数 `E`（`frames` の先頭）の
 `%r` は組み立てかけの区切り `slicePart ys n i` の配列（番地 `q`）。利用者のブロックの不変条件 `J` は、それまでに渡した区切りの数
-`i / n` について、区切りの配列を作る前のヒープ `H1` で成り立つ。 -/
-def SliceInv (J : Nat → St → Prop) (ys : List Value) (n a : Nat) (h : Heap) (i : Nat) (s : St) : Prop :=
+`i / n` について、区切りの配列を作る前のヒープ `H1` で成り立つ。段階129: 組み立てかけの配列の番地 `q` は、中の `%each_pack` に
+渡すブロックが書き換えてよい番地 `Wq` に入る（段階126 は `Wq q` が `h.length ≤ q`）。 -/
+def SliceInv (J : Nat → St → Prop) (ys : List Value) (n a : Nat) (Wq : Nat → Prop) (i : Nat) (s : St) : Prop :=
   ∃ E F E2 H1 t q, s.frames = E :: F ∧ List.lookup "%r" E = some (.ref "Array" q) ∧
     List.lookup blockMarker E = some (.bool true) ∧ List.lookup "%x" E = none ∧ List.lookup "%y" E = none ∧
     List.lookup "%c" E = none ∧ List.lookup "%a" E = some (.int n) ∧ List.lookup "self" E = some (.ref "Enumerator" a) ∧
-    s.heap = H1 ++ t ∧ H1.length ≤ q ∧ h.length ≤ q ∧ arrGet s.heap q = some (slicePart ys n i) ∧ i ≤ ys.length ∧
+    s.heap = H1 ++ t ∧ H1.length ≤ q ∧ Wq q ∧ arrGet s.heap q = some (slicePart ys n i) ∧ i ≤ ys.length ∧
     J (i / n) { env := E2, out := s.out, heap := H1, frames := F }
 
-theorem SliceInv.env {J : Nat → St → Prop} {ys : List Value} {n a : Nat} {h : Heap} {i : Nat} {s : St}
-    (hs : SliceInv J ys n a h i s) (e : Env) : SliceInv J ys n a h i { s with env := e } := by
+theorem SliceInv.env {J : Nat → St → Prop} {ys : List Value} {n a : Nat} {Wq : Nat → Prop} {i : Nat} {s : St}
+    (hs : SliceInv J ys n a Wq i s) (e : Env) : SliceInv J ys n a Wq i { s with env := e } := by
   obtain ⟨E, F, E2, H1, t, q, hF, rest⟩ := hs
   exact ⟨E, F, E2, H1, t, q, hF, rest⟩
 
-theorem SliceInv.append {J : Nat → St → Prop} {ys : List Value} {n a : Nat} {h : Heap} {i : Nat} {s : St}
-    (hs : SliceInv J ys n a h i s) (t2 : Heap) : SliceInv J ys n a h i { s with heap := s.heap ++ t2 } := by
+theorem SliceInv.append {J : Nat → St → Prop} {ys : List Value} {n a : Nat} {Wq : Nat → Prop} {i : Nat} {s : St}
+    (hs : SliceInv J ys n a Wq i s) (t2 : Heap) : SliceInv J ys n a Wq i { s with heap := s.heap ++ t2 } := by
   obtain ⟨E, F, E2, H1, t, q, hF, h1, h2, h3, h4, h5, h6, h7, hH, hq1, hq2, hg, hi, hJ⟩ := hs
   exact ⟨E, F, E2, H1, t ++ t2, q, hF, h1, h2, h3, h4, h5, h6, h7, by simp [hH], hq1, hq2, arrGet_append_list hg t2, hi, hJ⟩
 
 /-- **`each_slice` の `%each_pack` に渡すブロックの1回ぶん**: `i` 番目の値を組み立てかけの区切りに足し、`n` 個たまったら利用者の
-ブロックに渡して新しい配列にする。利用者のブロックが `break` で抜けたら、そのまま抜ける。 -/
-theorem slice_blk_step {W : Nat → Prop} {ms : Methods} {k a n : Nat} {c : Ctx} {Y : Blk} {h : Heap} {ys : List Value}
+ブロックに渡して新しい配列にする。利用者のブロックが `break` で抜けたら、そのまま抜ける。
+段階129: 中の `%each_pack` に渡すブロックが書き換えてよい番地を `Wi` に一般化した（段階126 は `Wi j` が `W j ∨ h.length ≤ j`）。
+`Wi` は利用者のブロックが書き換えてよい番地 `W` を含み、呼び出しの前の番地では `W` を越えない。新しく作る区切りの配列の番地
+（ブロックを呼んだ時点のヒープより後ろ）は `Wi` に入る（`hfresh`）。 -/
+theorem slice_blk_step {W Wi : Nat → Prop} {ms : Methods} {k a n : Nat} {c : Ctx} {Y : Blk} {h : Heap} {ys : List Value}
     {J : Nat → St → Prop} {Q : Error → St → Prop} {Fl : Nat} (hn : 0 < n)
+    (hWin : ∀ j, Wi j → W j ∨ h.length ≤ j) (hWW : ∀ j, W j → Wi j)
     (hJe : ∀ i s (e : Env), J i s → J i { s with env := e })
     (hJh : ∀ i s (t : Heap), J i s → J i { s with heap := s.heap ++ t })
     (hY : ∀ j, j < sliceLen ys.length n → ∀ s v, J j s → HeapUpd W h s.heap → eachSliceR ys n j s.heap v →
       (∃ v' s', Y [v] s = (.ok v', s') ∧ s'.env = s.env ∧ HeapUpd W s.heap s'.heap ∧ J (j + 1) s') ∨
       (∃ d w s', Y [v] s = (.error (.brkOut d w), s') ∧ d < Fl ∧ Q (.brkOut d w) s'))
-    (i : Nat) (hi : i < ys.length) (s : St) (hs : SliceInv J ys n a h i s)
-    (hu : HeapUpd (fun j => W j ∨ h.length ≤ j) h s.heap) :
+    (i : Nat) (hi : i < ys.length) (s : St) (hs : SliceInv J ys n a Wi i s)
+    (hu : HeapUpd Wi h s.heap) (hfresh : ∀ j, s.heap.length ≤ j → Wi j) :
     (∃ v' s', yieldBlkO [enumX] [enumX, enumY, cmpVar] (sliceBlkM (table ms (k + 2)) { mode := c.mode, fuel := c.fuel, blk := some Y })
-        [ys[i]] s = (.ok v', s') ∧ s'.env = s.env ∧ HeapUpd (fun j => W j ∨ h.length ≤ j) s.heap s'.heap ∧
-        SliceInv J ys n a h (i + 1) s') ∨
+        [ys[i]] s = (.ok v', s') ∧ s'.env = s.env ∧ HeapUpd Wi s.heap s'.heap ∧
+        SliceInv J ys n a Wi (i + 1) s') ∨
     (∃ d w s', yieldBlkO [enumX] [enumX, enumY, cmpVar] (sliceBlkM (table ms (k + 2)) { mode := c.mode, fuel := c.fuel, blk := some Y })
         [ys[i]] s = (.error (.brkOut d w), s') ∧ d < Fl ∧ Q (.brkOut d w) s') := by
   obtain ⟨E, F, E2, H1, t, q, hF, hr, hm, hx, hy, hc, ha, hself, hH, hq1, hq2, hg, hil, hJ⟩ := hs
@@ -222,7 +227,7 @@ theorem slice_blk_step {W : Nat → Prop} {ms : Methods} {k a n : Nat} {c : Ctx}
   have hplen : (slicePart ys n i).length = i % n := slicePart_length (by omega)
   let H2 := s.heap.set q (.arr (slicePart ys n i ++ [ys[i]]))
   have hg2 : arrGet H2 q = some (slicePart ys n i ++ [ys[i]]) := arrGet_set_self hql _
-  have hu2 : HeapUpd (fun j => W j ∨ h.length ≤ j) s.heap H2 := HeapUpd.set (.inr hq2) _
+  have hu2 : HeapUpd Wi s.heap H2 := HeapUpd.set hq2 _
   obtain ⟨t2, ht2⟩ := set_append_ext (t := t) hq1 (.arr (slicePart ys n i ++ [ys[i]]))
   have hH2 : H2 = H1 ++ t2 := by simp only [H2, hH]; exact ht2
   have hm1 : List.lookup blockMarker (E.set "%x" ys[i]) = some (.bool true) := by
@@ -248,7 +253,7 @@ theorem slice_blk_step {W : Nat → Prop} {ms : Methods} {k a n : Nat} {c : Ctx}
     have hJ2 : J (i / n) { env := E.set "%x" ys[i], out := s.out, heap := H2, frames := F } := by
       have := hJe _ _ (E.set "%x" ys[i]) (hJh _ _ t2 hJ)
       rw [hH2]; simpa using this
-    have hU2 : HeapUpd W h H2 := heapUpd_tail_iff.1 (hu.trans hu2)
+    have hU2 : HeapUpd W h H2 := heapUpd_tail_iff.1 ((hu.trans hu2).mono hWin)
     have hR : eachSliceR ys n (i / n) H2 (.ref "Array" q) := ⟨q, rfl, by rw [hg2, hfa]⟩
     have hyl : yieldM [Value.ref "Array" q] { mode := c.mode, fuel := c.fuel, blk := some Y }
         { env := E.set "%x" ys[i], out := s.out, heap := H2, frames := F } =
@@ -264,7 +269,7 @@ theorem slice_blk_step {W : Nat → Prop} {ms : Methods} {k a n : Nat} {c : Ctx}
           Env.lookup_set_self, hfull, enumX, liftE, intBinOp, hyl, hY2, he3, arrLit, allocO]
       rw [hrun]
       left
-      refine ⟨_, _, rfl, rfl, hu2.trans ((hu3.mono (fun _ h => .inl h)).trans (HeapUpd.append _ _ _)), ?_⟩
+      refine ⟨_, _, rfl, rfl, hu2.trans ((hu3.mono hWW).trans (HeapUpd.append _ _ _)), ?_⟩
       refine ⟨restoreVars E [enumX, enumY, cmpVar] ((E.set "%x" ys[i]).set "%r" (.ref "Array" s3.heap.length)), s3.frames, s3.env,
         s3.heap, [.arr []], s3.heap.length, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_, rfl, Nat.le_refl _, ?_, ?_, by omega, ?_⟩
       all_goals try simp only [enumX, enumY, cmpVar, lookup_restore_xyc hx hy hc]
@@ -275,7 +280,7 @@ theorem slice_blk_step {W : Nat → Prop} {ms : Methods} {k a n : Nat} {c : Ctx}
       · simp
       · simp [lookup_set_ne, ha]
       · simp [lookup_set_ne, hself]
-      · have := hu.1; have := hu2.1; have := hu3.1; simp at *; omega
+      · exact hfresh _ (by have h3 := hu3.1; simp only [H2, List.length_set] at h3; exact h3)
       · rw [hfb]; simp [arrGet]
       · rw [div_succ_eq hfull]; exact hJ3
     · have hrun : sliceBlkM (table ms (k + 2)) { mode := c.mode, fuel := c.fuel, blk := some Y }
@@ -320,11 +325,20 @@ theorem sliceLen_of_ndvd {L n : Nat} (hn : 0 < n) (h : L % n ≠ 0) : sliceLen L
   unfold sliceLen
   exact Nat.div_eq_of_lt_le (by rw [Nat.succ_mul, Nat.mul_comm]; omega) (by rw [Nat.succ_mul, Nat.succ_mul, Nat.mul_comm]; omega)
 
-theorem enumr_each_slice_stopsW {W : Nat → Prop} {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} {ys : List Value}
+/-- **Enumerator の `each_slice(n) { ... }` の一般形**（段階129）: 中の `%each_pack` の約束を、呼び出す時点のヒープの長さ `L` ごとに
+受け取る形。`each_slice` は組み立てかけの配列を呼び出しの時点のヒープの末尾（番地 `L - 1`）に作ってから中の `%each_pack` を
+（ヒープの長さ `L` で）呼ぶ。中のブロックが書き換えてよい番地 `Win L` は、利用者のブロックの `W` と、組み立てかけの配列（最初の配列
+`L - 1` と、中のブロックを呼んだ時点より後ろに作る配列 `hfresh`）を含む。値の関係 `Rin L` は `seqR ys` より強くてよい。 -/
+theorem enumr_each_slice_stopsG {W : Nat → Prop} {Win : Nat → Nat → Prop} {Rin : Nat → Nat → Heap → Value → Prop}
+    {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} {ys : List Value}
     (hms : NoDef ms "Enumerator#each_slice&") (hn : 0 < n) (hn' : n < 2 ^ 62)
-    (hin : PackStopsW (fun j => W j ∨ h.length ≤ j)
+    (hWin : ∀ L j, Win L j → W j ∨ h.length ≤ j) (hWW : ∀ L j, W j → Win L j)
+    (hfirst : ∀ q, h.length ≤ q → Win (q + 1) q)
+    (hfresh : ∀ L i H v j, h.length ≤ H.length → Rin L i H v → H.length ≤ j → Win L j)
+    (hRin : ∀ L i H v, Rin L i H v → seqR ys i H v)
+    (hin : ∀ L, ChunkStopsW (Win L)
       (fun y s => table ms (k + 2) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a] { c with blk := some y } s)
-      h ys.length (seqR ys)) :
+      (fun s => s.heap.length = L) h ys.length (Rin L)) :
     PackStopsW W (fun y s => table ms (k + 3) (blockName "Enumerator#each_slice") [.ref "Enumerator" a, .int n]
       { c with blk := some y } s) h (sliceLen ys.length n) (eachSliceR ys n) := by
   intro Y st J Q hst hJe hJh hJ0 hY
@@ -348,15 +362,19 @@ theorem enumr_each_slice_stopsW {W : Nat → Prop} {ms : Methods} {k a n : Nat} 
   let E1 : Env := [("%r", .ref "Array" q0), ("%block", .bool true), ("self", .ref "Enumerator" a), ("%a", .int n)]
   let B := yieldBlkO [enumX] [enumX, enumY, cmpVar] (sliceBlkM (table ms (k + 2)) { mode := c.mode, fuel := c.fuel, blk := some Y })
   let Q' : Error → St → Prop := fun e s => ∃ d w, e = .brkOut d w ∧ d < st.frames.length ∧ Q e s
-  have hJ'0 : SliceInv J ys n a h 0 (St.mk E1 st.out (st.heap ++ [.arr []]) (E1 :: st.frames)) := by
-    refine ⟨E1, st.frames, st.env, st.heap, [.arr []], q0, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, Nat.le_refl _, hst.1, ?_,
-      Nat.zero_le _, by simpa using hJ0⟩
+  let L := q0 + 1
+  have hJ'0 : SliceInv J ys n a (Win L) 0 (St.mk E1 st.out (st.heap ++ [.arr []]) (E1 :: st.frames)) := by
+    refine ⟨E1, st.frames, st.env, st.heap, [.arr []], q0, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, Nat.le_refl _,
+      hfirst _ hst.1, ?_, Nat.zero_le _, by simpa using hJ0⟩
     rw [slicePart_zero]; simp [arrGet, q0]
-  obtain ⟨r, s', hrun, hcase⟩ := hin B (St.mk E1 st.out (st.heap ++ [.arr []]) (E1 :: st.frames)) (SliceInv J ys n a h) Q'
-    ((heapUpd_tail_iff.2 hst).trans (HeapUpd.append _ _ _)) (fun _ _ e hs => hs.env e) (fun _ _ t hs => hs.append t) hJ'0
-    (fun i hi s v hs hu ⟨_, hv⟩ => by
+  obtain ⟨r, s', hrun, hcase⟩ := hin L B (St.mk E1 st.out (st.heap ++ [.arr []]) (E1 :: st.frames)) (SliceInv J ys n a (Win L)) Q'
+    (by simp [L, q0]) ((hst.mono (hWW L)).trans (HeapUpd.append _ _ _)) (fun _ _ e hs => hs.env e) (fun _ _ t hs => hs.append t)
+    hJ'0
+    (fun i hi s v hs hu hR => by
+      have hfr : ∀ j, s.heap.length ≤ j → Win L j := fun j hj => hfresh L i s.heap v j hu.1 hR hj
+      obtain ⟨_, hv⟩ := hRin L i s.heap v hR
       subst hv
-      exact (slice_blk_step hn hJe hJh hY i hi s hs hu).imp id
+      exact (slice_blk_step hn (hWin L) (hWW L) hJe hJh hY i hi s hs hu hfr).imp id
         (fun ⟨d, w, s', h1, hd, hQ⟩ => ⟨d, w, s', h1, by simp; omega, d, w, rfl, hd, hQ⟩))
   dsimp only at hrun
   rcases hcase with ⟨x, rfl, he', hu', hJL⟩ | ⟨e, rfl, d, w, rfl, hd, hQ⟩
@@ -367,7 +385,7 @@ theorem enumr_each_slice_stopsW {W : Nat → Prop} {ms : Methods} {k a n : Nat} 
     have hr0 : List.lookup "%r" E = some (.ref "Array" q) := hr
     have hJs : J (ys.length / n) { env := E, out := s'.out, heap := s'.heap, frames := F } := by
       have := hJe _ _ E (hJh _ _ t hJ); rw [hH]; simpa using this
-    have hUs : HeapUpd W h s'.heap := heapUpd_tail_iff.1 hu'
+    have hUs : HeapUpd W h s'.heap := heapUpd_tail_iff.1 (hu'.mono (hWin L))
     simp [hr0, dispatch_array, arraySendO, hg, hlen, evalBinOp, intBinOp]
     by_cases hz : ys.length % n = 0
     · have hJs' : J (sliceLen ys.length n) { env := st.env, out := s'.out, heap := s'.heap, frames := F } := by
@@ -398,6 +416,30 @@ theorem enumr_each_slice_stopsW {W : Nat → Prop} {ms : Methods} {k a n : Nat} 
       simp [Nat.ne_of_lt hd]
     erw [hcb]
     exact ⟨_, _, rfl, .inr ⟨_, rfl, hQ⟩⟩
+
+theorem enumr_each_slice_stopsW {W : Nat → Prop} {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} {ys : List Value}
+    (hms : NoDef ms "Enumerator#each_slice&") (hn : 0 < n) (hn' : n < 2 ^ 62)
+    (hin : PackStopsW (fun j => W j ∨ h.length ≤ j)
+      (fun y s => table ms (k + 2) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a] { c with blk := some y } s)
+      h ys.length (seqR ys)) :
+    PackStopsW W (fun y s => table ms (k + 3) (blockName "Enumerator#each_slice") [.ref "Enumerator" a, .int n]
+      { c with blk := some y } s) h (sliceLen ys.length n) (eachSliceR ys n) :=
+  enumr_each_slice_stopsG (Win := fun _ j => W j ∨ h.length ≤ j) (Rin := fun _ => seqR ys) hms hn hn'
+    (fun _ _ h => h) (fun _ _ h => .inl h) (fun _ hq => .inr hq) (fun _ _ _ _ _ hH _ hj => .inr (by omega))
+    (fun _ _ _ _ h => h) (fun _ y st J Q _ => hin y st J Q)
+
+/-- **Enumerator の `each_slice(n) { ... }`（中の `%each_pack` が呼び出しの時点のヒープの末尾を守る形）**（段階129）:
+中の `%each_pack` を、ヒープの長さが `L` の状態から呼ぶとき、中のブロックに番地 `L` を書き換えさせなければよい（`reverse_each` の
+Enumerator は番地 `L` に作業用の配列を作る）。値を受けるときのヒープは `L` より長い。 -/
+theorem enumr_each_slice_stopsL {W : Nat → Prop} {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} {ys : List Value}
+    (hms : NoDef ms "Enumerator#each_slice&") (hn : 0 < n) (hn' : n < 2 ^ 62)
+    (hin : ∀ L, ChunkStopsW (fun j => W j ∨ (h.length ≤ j ∧ j ≠ L))
+      (fun y s => table ms (k + 2) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a] { c with blk := some y } s)
+      (fun s => s.heap.length = L) h ys.length (fun i H v => seqR ys i H v ∧ L < H.length)) :
+    PackStopsW W (fun y s => table ms (k + 3) (blockName "Enumerator#each_slice") [.ref "Enumerator" a, .int n]
+      { c with blk := some y } s) h (sliceLen ys.length n) (eachSliceR ys n) :=
+  enumr_each_slice_stopsG hms hn hn' (fun _ _ h => h.imp id And.left) (fun _ _ h => .inl h)
+    (fun _ hq => .inr ⟨hq, by omega⟩) (fun _ _ _ _ _ hH ⟨_, hL⟩ hj => .inr ⟨by omega, by omega⟩) (fun _ _ _ _ h => h.1) hin
 
 /-! ## Enumerator を受け手にした `each_slice(n)` の Enumerator の `%each_pack` -/
 
@@ -446,6 +488,23 @@ theorem enumr_slice_enumr_packStopsW {W : Nat → Prop} {ms : Methods} {k a b n 
       h (sliceLen ys.length n) (eachSliceR ys n) :=
   packStopsW_layer (ls := [enumX, enumY]) (table ms (k + 3)) c
     (fun E v hx hls => restore_xy_set hx (hls "%y" (by simp [enumY])) v) (enumr_each_slice_stopsW hms1 hn hn' hin)
+    (fun Y st hst => enumr_slice_pack_unfold hms0 (hst.fieldsGet hbW hf) hrecv hmeth harg) ⟨rfl, rfl, by simp [enumX, enumY]⟩
+
+/-- `enumr_slice_enumr_packStopsW` の、`a` の `%each_pack` の約束を呼び出しの時点のヒープの長さ `L` ごとに受け取る形（段階129。
+`a` が `reverse_each` の Enumerator のとき）。 -/
+theorem enumr_slice_enumr_packStopsL {W : Nat → Prop} {ms : Methods} {k a b n : Nat} {fs : List (String × Value)} {c : Ctx}
+    {h : Heap} {ys : List Value}
+    (hms0 : NoDef ms "Enumerator#%each_pack&") (hms1 : NoDef ms "Enumerator#each_slice&") (hbW : ¬ W b)
+    (hf : fieldsGet h b = some fs) (hrecv : Env.lookup fs enumrRecv = .ref "Enumerator" a)
+    (hmeth : Env.lookup fs enumrMeth = .sym "each_slice") (harg : Env.lookup fs enumrArg = .int n)
+    (hn : 0 < n) (hn' : n < 2 ^ 62)
+    (hin : ∀ L, ChunkStopsW (fun j => W j ∨ (h.length ≤ j ∧ j ≠ L))
+      (fun y s => table ms (k + 2) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a] { c with blk := some y } s)
+      (fun s => s.heap.length = L) h ys.length (fun i H v => seqR ys i H v ∧ L < H.length)) :
+    PackStopsW W (fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack") [.ref "Enumerator" b] { c with blk := some y } s)
+      h (sliceLen ys.length n) (eachSliceR ys n) :=
+  packStopsW_layer (ls := [enumX, enumY]) (table ms (k + 3)) c
+    (fun E v hx hls => restore_xy_set hx (hls "%y" (by simp [enumY])) v) (enumr_each_slice_stopsL hms1 hn hn' hin)
     (fun Y st hst => enumr_slice_pack_unfold hms0 (hst.fieldsGet hbW hf) hrecv hmeth harg) ⟨rfl, rfl, by simp [enumX, enumY]⟩
 
 theorem builtinEnumTarget_restartable :
