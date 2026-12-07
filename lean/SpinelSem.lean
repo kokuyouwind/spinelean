@@ -69,6 +69,7 @@ import SpinelSem.FloatRangeLastLemmas
 import SpinelSem.FloatRangeLemmas
 import SpinelSem.FloatRangeMoreLemmas
 import SpinelSem.FloatStepLemmas
+import SpinelSem.FloatStepLimitLemmas
 import SpinelSem.FloorCeilLemmas
 import SpinelSem.FormatLemmas
 import SpinelSem.FormatOps
