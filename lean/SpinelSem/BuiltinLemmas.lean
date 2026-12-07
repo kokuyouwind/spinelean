@@ -206,14 +206,14 @@ theorem arr_join_run {a : Nat} {ys : List Value} {hp : Heap} (hh : st.heap = hp)
 theorem countEqE_ints (x : Int) : ∀ ns : List Int, countEqE mode hp (.int x) (ns.map .int) = .ok (ns.count x)
   | [] => rfl
   | n :: ns => by
-    simp only [List.map_cons, countEqE, evalBinOp_eq, countEqE_ints x ns, List.count_cons]
+    simp only [List.map_cons, countEqE, strDeref_int, evalBinOp_eq, countEqE_ints x ns, List.count_cons]
     by_cases h : n = x <;> simp [h, Value.truthy]
 
 /-- 文字列の配列の `count(x)` は、`x` の数。 -/
 theorem countEqE_strs (x : String) : ∀ ss : List String, countEqE mode hp (.str x) (ss.map .str) = .ok (ss.count x)
   | [] => rfl
   | s :: ss => by
-    simp only [List.map_cons, countEqE, evalBinOp_eq_str, countEqE_strs x ss, List.count_cons]
+    simp only [List.map_cons, countEqE, strDeref_str, evalBinOp_eq_str, countEqE_strs x ss, List.count_cons]
     by_cases h : s = x <;> simp [h, Value.truthy]
 
 /-- 整数の配列の `include?(x)` は、`x` が要素にあるか。 -/

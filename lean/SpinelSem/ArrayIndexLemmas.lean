@@ -211,7 +211,7 @@ theorem deleteEqE_ints {mode : IntMode} {hp : Heap} (n : Int) : ∀ ns : List In
       .ok ((ns.filter (fun x => decide (x ≠ n))).map .int, if n ∈ ns then some (.int n) else none)
   | [] => rfl
   | x :: ns => by
-    simp only [List.map_cons, deleteEqE, delEqE, evalBinOp_eq, deleteEqE_ints n ns]
+    simp only [List.map_cons, deleteEqE, delEqE, strDeref_int, evalBinOp_eq, deleteEqE_ints n ns]
     by_cases h : x = n
     · subst h; by_cases hm : x ∈ ns <;> simp [Value.truthy, Except.map, hm]
     · have h' : ¬ n = x := fun e => h e.symm
