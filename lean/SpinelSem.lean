@@ -59,6 +59,7 @@ import SpinelSem.EnumrSizeLemmas
 import SpinelSem.EnumrSliceNextLemmas
 import SpinelSem.Eval
 import SpinelSem.EwiEnumLemmas
+import SpinelSem.EwiStopsLemmas
 import SpinelSem.Examples
 import SpinelSem.ExcLemmas
 import SpinelSem.FindIndexValLemmas
@@ -122,6 +123,7 @@ import SpinelSem.SymConstLemmas
 import SpinelSem.Syntax
 import SpinelSem.TakeWhileErrLemmas
 import SpinelSem.TallyGroupLemmas
+import SpinelSem.TimesStopsLemmas
 import SpinelSem.UniqEnumLemmas
 import SpinelSem.UnshiftInsertLemmas
 import SpinelSem.WiEachStopsLemmas
