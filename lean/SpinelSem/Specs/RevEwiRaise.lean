@@ -77,13 +77,6 @@ theorem revIter_rangeVals (lo hi : Int) : revIter 1 (rangeVals lo hi false) = (r
 /-- `0, 1, …, n - 1` の整数の列。 -/
 def natsTo (n : Int) : List Int := (List.range n.toNat).map (fun j : Nat => (j : Int))
 
-theorem timesVals_natsTo (n : Int) : timesVals n = (natsTo n).map Value.int := by
-  simp [timesVals, natsTo, Function.comp_def]
-
-/-- `rev_ewi_raise`・`times_ewi_raise` のブロックの環境（`t` までの和が `ewiSumTo ws j`）。 -/
-abbrev rerEnv (ws : List Int) (x y : String) (vx vy : Value) (j : Nat) : Env :=
-  [("t", .int (ewiSumTo ws j)), (x, vx), (y, vy)]
-
 /-- **`rev_ewi_raise` の仕様**: Range `lo..hi` の要素を後ろから並べた列を `ws`（長さ `L`）とすると、`rev_ewi_raise(lo, hi, m)` は
 `ws` の先頭 `min L m.toNat` 個に添字（0 から）を掛けた和を返す。`m.toNat` 個目で IndexError で抜け、`rescue` に来る。出力は変えない。
 前提は、要素の数が繰り返しの上限より小さいこと（Spinel モードでは `Integer` の上限より小さいこと）、積と途中の和が整数のモードに
