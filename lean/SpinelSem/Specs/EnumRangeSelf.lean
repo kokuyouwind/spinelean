@@ -80,7 +80,7 @@ theorem range_next {k a i : Nat} {lo hi : Int} {c : Ctx} {st : St}
   · rw [hq1 j hW, List.getElem?_append_left hj]
 
 /-!
-### 段階111: Range の Enumerator 自身を書き換えるブロックを渡す `select`
+### Range の Enumerator 自身を書き換えるブロックを渡す `select`
 
 `range_pos_by_next(lo, hi)` は `e = (lo..hi).each` の `e.select { |x| e.next > 0 }`。`select` は覚えた Range を最初に読むだけなので、
 Range の要素を順に渡し続ける（`enumr_each_select_mut` と `range_enum_packYieldsW`）。`i` 回目のブロックでは `next` の位置も `i` なので、
@@ -167,7 +167,7 @@ theorem range_pos_by_next_call (k : Nat) (lo hi : Int) (c : Ctx) (st : St)
   exact ⟨_, table_call (m := EnumRangeSelf.«range_pos_by_next») rfl rfl hb, ho, ha'⟩
 
 /-!
-### 段階111: `reject` 版
+### `reject` 版
 -/
 
 /-- **`range_nonpos_by_next` の仕様**（`reject` 版）: `range_nonpos_by_next(lo, hi)` は Range `lo..hi` の正でない整数を順に並べた新しい配列を返す。
@@ -259,7 +259,7 @@ theorem sqL_succ (xs : List Int) (i : Nat) (hi : i < xs.length) :
   rfl
 
 /-!
-### 段階111: `map` 版
+### `map` 版
 
 `range_sq(lo, hi)` は `e.map { |x| x * e.next }`。`i` 回目のブロックの `e.next` は `lo + i` を返すので、要素の 2 乗を集める。
 -/
@@ -347,7 +347,7 @@ theorem range_sq_call (k : Nat) (lo hi : Int) (c : Ctx) (st : St)
   exact ⟨_, table_call (m := EnumRangeSelf.«range_sq») rfl rfl hb, ho, ha'⟩
 
 /-!
-### 段階111: `filter_map` 版
+### `filter_map` 版
 
 `range_twice_pos(lo, hi)` は `e.filter_map { |x| y = e.next; x + y if x > 0 }`。`i` 回目のブロックの `e.next` は `lo + i` を返す。
 -/
@@ -453,7 +453,7 @@ theorem range_twice_pos_call (k : Nat) (lo hi : Int) (c : Ctx) (st : St)
   exact ⟨_, table_call (m := EnumRangeSelf.«range_twice_pos») rfl rfl hb, ho, ha'⟩
 
 /-!
-### 段階111: `next` を呼ばない回があるブロック
+### `next` を呼ばない回があるブロック
 
 `shifted_pos(xs)` は `e = xs.each` の `e.filter_map { |x| x + e.next if x > 0 }`。正でない要素では `next` を呼ばないので、
 `i` 回目のブロックのときの `next` の位置は `i` ではなく、それまでに来た正の要素の数 `posCount (xs.take i)` になる。

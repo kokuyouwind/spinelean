@@ -2,7 +2,7 @@ import SpinelSem.StructLemmas
 import SpinelSem.ObjectLemmas
 
 /-!
-# 段階42: Data（と Struct）のオブジェクトを作る仕様の証明の補題
+# Data（と Struct）のオブジェクトを作る仕様の証明の補題
 
 docs/decisions/2026-12-02-data-module.md。`C = Data.define(:x, ...)` と `C = Struct.new(:x, ...)` の `C.new(v₁, ...)` は、
 意味論では `C#initialize(%ctor, x₁, ...)`（`dataMethods`・`structMethods` の先頭）を呼ぶ。本体は、作りかけのオブジェクトを

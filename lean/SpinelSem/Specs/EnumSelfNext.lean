@@ -42,7 +42,7 @@ theorem esnMs_nodef (f : String) (hf : f ∈ ["Enumerator#first", "Enumerator#ea
   rcases hf with rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 /-!
-### 段階108: 長さより大きい `first(n)`
+### 長さより大きい `first(n)`
 
 `first_upto(xs, n)` は `xs.each.first(n)`。`arr_each_enumr`（ブロックなしの `each` は位置 0 の Enumerator を作る）と
 `enumr_arr_take`（配列の `each` の Enumerator の `first(n)` は `xs.take n`）を重ねる。`n` が長さより大きくても同じ式で言える。
@@ -79,7 +79,7 @@ theorem first_upto_call (k pa n : Nat) (ys : List Value) (c : Ctx) (st : St) (ha
   exact ⟨_, table_call (m := EnumSelfNext.«first_upto») rfl rfl hb, ho, ha'⟩
 
 /-!
-### 段階108: Enumerator 自身を書き換えるブロック
+### Enumerator 自身を書き換えるブロック
 
 `twice_each(xs)` は `e = xs.each` を `e.each { |x| r << x + e.next }` で回す。ブロックの中の `e.next` は Enumerator `e` の位置を
 書き換えるが、`each` は覚えた配列を最初に読むだけなので、配列の要素を順に渡し続ける（`arr_enum_chunkStopsW`。書き換えてよい

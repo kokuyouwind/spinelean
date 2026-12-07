@@ -3,9 +3,9 @@ import SpinelSem.ReverseEachLemmas
 import SpinelSem.EnumrChainLemmas
 
 /-!
-# 段階128: Enumerator を受け手にした `reverse_each` の一般の仕様と `next`
+# Enumerator を受け手にした `reverse_each` の一般の仕様と `next`
 
-docs/decisions/2026-12-07-enumerator-rev-next.md。段階126・127 の `each_slice`・`each_cons` と同じ組み立てで、
+docs/decisions/2026-12-07-enumerator-rev-next.md。`each_slice`・`each_cons` と同じ組み立てで、
 Enumerator の `reverse_each` の本体（`%each_pack` で値を新しい配列 `%r` に集め、`%j` を長さから 1 ずつ減らして `%r[%j]` を
 `yield`）をたどる。
 
@@ -38,7 +38,7 @@ theorem builtinEnumTarget_enumrRev :
       some (enumMethod "Enumerator" "reverse_each" [] [] enumrRevBody, true) := by
   with_unfolding_all rfl
 
-/-- **Enumerator の `reverse_each { ... }`（呼び出しの時点のヒープの長さ `L` ごとの形）**（段階129）: ヒープの長さが `L` の状態から
+/-- **Enumerator の `reverse_each { ... }`（呼び出しの時点のヒープの長さ `L` ごとの形）**: ヒープの長さが `L` の状態から
 呼ぶと、集めた値の配列 `%r` を番地 `L` に作る。利用者のブロックが番地 `L` を書き換えなければ（`hWL`）、受け手の値の列 `ys` を
 後ろから渡す。値を渡すときのヒープは `L` より長い（`%r` がある）。`reverse_each` を包む Enumerator（`each_slice` など）は、
 自分の作業用の配列を書き換えるブロックを渡すので、`W` に後ろの番地を含めてよいこの形が要る。 -/

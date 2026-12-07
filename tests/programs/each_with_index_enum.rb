@@ -1,6 +1,6 @@
-# 段階59: ブロックなしの each_with_index の Enumerator を next で回す。
+# ブロックなしの each_with_index の Enumerator を next で回す。
 # Enumerator は要素と添字の組を毎回新しい配列 [x, i] にして渡すので、next のたびにヒープが伸びる。
-# ヒープが伸びてよい形の next の一般の仕様（段階55）と、each_with_index の Enumerator がその前提を満たすことから、
+# ヒープが伸びてよい形の next の一般の仕様と、each_with_index の Enumerator がその前提を満たすことから、
 # どんな Integer の配列でも「要素 × 添字」の和になることを証明する。値を渡す find_index(obj) の仕様も証明する
 # （lean/SpinelSem/Specs/EachWithIndexEnum.lean）
 def idx_sum(xs)

@@ -2,18 +2,18 @@ import SpinelSem.EndlessTakeLemmas
 import SpinelSem.ChunkKeyIndexLemmas
 
 /-!
-# 段階102: 終わりのない列の `each_with_index`
+# 終わりのない列の `each_with_index`
 
-docs/decisions/2026-12-05-frange-last-endless-index.md。段階74 の Enumerator の `each_with_index` の一般の仕様
+docs/decisions/2026-12-05-frange-last-endless-index.md。Enumerator の `each_with_index` の一般の仕様
 （`enumr_each_with_index_endW`）は、`%each_pack` が値を `n` 個渡して終わる形（`ChunkYields`）か、途中で例外で止まる形
-（`ChunkErrW`）を前提にしていた。終わりのない列の `%each_pack` は自分では終わらないので、段階85 の `PackUntilW`（遅くとも
+（`ChunkErrW`）を前提にしていた。終わりのない列の `%each_pack` は自分では終わらないので、`PackUntilW`（遅くとも
 `N` 番目で `break` すれば止まる）を前提にした形を足す。
 
 `each_with_index` の本体は `break` しない（ブロックの値を使わない）ので、止めるのは利用者のブロックの `break` だけになる。
 利用者のブロックの `break w` は、ブロックを書いた呼び出しまで `brkOut d w` のまま伝わる（`d` はブロックを書いた側の `frames`
 の長さ。`each_with_index` の中の `%each_pack` の呼び出しでは捕まえない）。
 
-- `wi_core_untilW`: `each_with_index` と `with_index(o)` に共通する繰り返し（添字を `o + i` から数える。段階103 で切り出した。
+- `wi_core_untilW`: `each_with_index` と `with_index(o)` に共通する繰り返し（添字を `o + i` から数える。切り出した。
   docs/decisions/2026-12-05-endless-with-index.md）
 - `enumr_each_with_index_untilW`: **Enumerator の `each_with_index` の一般の仕様（自分では終わらない形）**
 - `enumr_aseq_inf_each_with_index`: 終わりのない ArithmeticSequence の当てはめ
@@ -34,7 +34,7 @@ def wiBodyE : Expr :=
 
 /-- **`with_index`・`each_with_index` の本体の繰り返し（自分では終わらない形）**: 添字 `%i` が `o` の環境 `E1` で、`%each_pack` に
 `wiBodyE` のブロックをつけて呼ぶと、`i` 番目の値と添字 `o + i` を利用者のブロック `Y` に渡し、`Y` が `break` で抜けたところで止まる。
-`enumr_each_with_index_untilW`（`o = 0`）と段階103 の `with_index(o)` の仕様が共有する。 -/
+`enumr_each_with_index_untilW`（`o = 0`）と`with_index(o)` の仕様が共有する。 -/
 theorem wi_core_untilW {ms : Methods} {k a N : Nat} {c : Ctx} {h : Heap} {R : Nat → Heap → Value → Prop} {o : Int}
     (hfit : ∀ j : Nat, j ≤ N → Fits c.mode (o + j))
     (hpack : PackUntilW (fun _ => False) (fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack")

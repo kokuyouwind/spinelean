@@ -1,4 +1,4 @@
-# 段階17（Hash）の目標プログラム。定理は lean/SpinelSem/Specs/Tally.lean。docs/decisions/2026-12-01-hash.md
+# Hash を使うプログラム。定理は lean/SpinelSem/Specs/Tally.lean。docs/decisions/2026-12-01-hash.md
 
 # 要素ごとに、出てきた回数を数える（キーは最初に出てきた順）
 def tally(xs)

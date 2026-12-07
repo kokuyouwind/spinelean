@@ -33,7 +33,7 @@ theorem program_output (m : IntMode) :
 open SpinelSem.FromRuby
 
 /-!
-### 段階42: Data と module の include
+### Data と module の include
 
 docs/decisions/2026-12-02-data-module.md。`Vec2 = Data.define(:x, :y) do include Taxicab ... end` のオブジェクトはヒープに置き、
 メンバーの値をフィールド `@x`・`@y` に持つ。`include Taxicab` は、モジュールのメソッド `Taxicab#norm1` を `Vec2#norm1` の名前で

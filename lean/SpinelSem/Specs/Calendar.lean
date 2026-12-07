@@ -32,10 +32,10 @@ theorem program_output (m : IntMode) :
 open SpinelSem SpinelSem.FromRuby
 
 /-!
-### 段階10: `&&`・`||`・`!`・複合代入・`case/when` を使う Ruby のプログラムの定理
+### `&&`・`||`・`!`・複合代入・`case/when` を使う Ruby のプログラムの定理
 
 `tests/programs/calendar.rb` を Ruby のまま書き、仕様をここで証明する（docs/decisions/2026-12-01-logic-case.md）。
-流れは段階2（`Specs/FizzBuzz.lean・Specs/DigitsStr.lean・Specs/Palindrome.lean`）と同じで、翻訳した Lean のコード（`FromRuby/Calendar.lean` の `Code.«m»`）について
+流れは`Specs/FizzBuzz.lean・Specs/DigitsStr.lean・Specs/Palindrome.lean`と同じで、翻訳した Lean のコード（`FromRuby/Calendar.lean` の `Code.«m»`）について
 仕様を示し、一般の定理（`runDenote_correct`）で意味論（`runProgram`）の言葉にする。
 
 - `leap_call`: `leap?(y)`（`&&` と `||`）は `leapSpec y` を返す（0 以上のどんな y でも、どちらのモードでも）

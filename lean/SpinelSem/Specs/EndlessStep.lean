@@ -32,7 +32,7 @@ theorem program_output (m : IntMode) :
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
 /-!
-### 段階84: `first_over` — ブロックつきの終わりのない `step` を `break` で止める
+### `first_over` — ブロックつきの終わりのない `step` を `break` で止める
 
 `a.step(nil, s) { |x| break x if x > lim }`（`s > 0`）は `lim` をはじめて越える `a + i * s` を返す。添字は `overIdx`
 （`a > lim` なら 0、ほかは `(lim - a) / s + 1`）。CRuby は Fixnum の範囲を越えると値が壊れる（意味論の対象外）ので、
@@ -107,7 +107,7 @@ theorem first_over_call (ms : Methods) (hf : ms.find? "first_over" = some Endles
   exact ⟨s', h, ho, hh⟩
 
 /-!
-### 段階84: `kw_sum` — キーワード引数の `step` にブロックを渡す
+### `kw_sum` — キーワード引数の `step` にブロックを渡す
 
 `a.step(to: b, by: s) { |x| t += x }` は位置の引数の `a.step(b, s) { ... }` と同じ（`step_kw_to_by`）で、値は
 `stepInts a b false s`（`step_inv`）。
@@ -167,10 +167,10 @@ theorem kw_sum_call (ms : Methods) (hf : ms.find? "kw_sum" = some EndlessStep.«
 
 
 /-!
-### 段階84: `odds_kw` — ブロックなしのキーワード引数の `step` の `to_a`
+### `odds_kw` — ブロックなしのキーワード引数の `step` の `to_a`
 
 `1.step(by: 2, to: n)` は位置の引数の `1.step(n, 2)` と同じ ArithmeticSequence を作り（`int_step_kw_by_to`）、その `to_a` は
-`stepVals 1 n false 2`（段階81 の `enumr_aseq_to_a`）。
+`stepVals 1 n false 2`（`enumr_aseq_to_a`）。
 -/
 
 /-- endless_step.rb のメソッド表。 -/
@@ -227,12 +227,12 @@ theorem odds_kw_call (k : Nat) (n : Int) (c : Ctx) (st : St) (hfuel : (stepVals 
   exact ⟨_, table_call (m := EndlessStep.«odds_kw») rfl rfl hb, ho, hq, hu⟩
 
 /-!
-### 段階85: `first_k` — 終わりのない ArithmeticSequence の `first(k)`
+### `first_k` — 終わりのない ArithmeticSequence の `first(k)`
 
 `a.step(nil, s).first(k)`（`k ≥ 1`）は、終わりのない列のはじめの `k` 個 `a, a + s, ..., a + (k - 1) * s` の新しい配列を返す
 （`int_step_inf_aseq` で列を作り、`enumr_aseq_inf_first` で `first(k)` を開く）。`first(k)` は `k` 個目を受け取ったところで
 `break` するので、終わりのない `%each_pack`（`PackUntilW`）でも止まる。値は Fixnum の範囲に収まること（CRuby が C の long で
-足すため。段階84）。
+足すため）。
 -/
 
 /-- **`first_k` の呼び出しの仕様**（`k ≥ 1`、`s ≠ 0`）: `first_k(a, s, k)` は新しい配列を返し、その中身は

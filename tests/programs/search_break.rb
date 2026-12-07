@@ -1,4 +1,4 @@
-# 段階7（block_given?・next・break・トップレベルのメソッドへのブロック）の目標プログラム。
+# block_given?・next・break・トップレベルのメソッドへのブロック を使うプログラム。
 # 定理は lean/SpinelSem/Specs/SearchBreak.lean。docs/decisions/2026-11-30-block-control.md
 
 # 0 から n - 1 までを順にブロックに渡し、n を返す（ブロックから break で途中で抜けられる）

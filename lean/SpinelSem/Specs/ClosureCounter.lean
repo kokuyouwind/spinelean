@@ -33,10 +33,10 @@ theorem program_output (m : IntMode) :
 open SpinelSem SpinelSem.FromRuby
 
 /-!
-### 段階8: Proc を使う Ruby のプログラムの定理
+### Proc を使う Ruby のプログラムの定理
 
 `tests/programs/closure_counter.rb`（カウンタを共有する2つの Proc を返す `make_counter` と、`&f` で受け取った Proc を
-配列の要素ごとに呼ぶ `apply_each`）を Ruby のまま書き、仕様をここで証明する。流れは段階1〜7と同じで、翻訳した Lean のコード
+配列の要素ごとに呼ぶ `apply_each`）を Ruby のまま書き、仕様をここで証明する。流れは前と同じで、翻訳した Lean のコード
 （`FromRuby/ClosureCounter.lean` の `Code`）と、Proc の呼び出し（`table_proc_call`）について示す。
 
 - `make_counter_run`: `make_counter(s)` は、中身 `s` のセル1つと、そのセルを参照する2つの Proc（`count = count + d` と

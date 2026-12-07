@@ -1,4 +1,4 @@
-# 段階34: String の reverse・upcase・downcase・split・chars・empty?・include?・ord。docs/decisions/2026-12-01-common-builtins.md
+# String の reverse・upcase・downcase・split・chars・empty?・include?・ord。docs/decisions/2026-12-01-common-builtins.md
 def words(s)
   s.split
 end

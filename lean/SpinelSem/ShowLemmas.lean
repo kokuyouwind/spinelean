@@ -1,7 +1,7 @@
 import SpinelSem.IndexLemmas
 
 /-!
-# 段階21: 配列と入れ子のコレクションの表示の仕様の証明に使う補題
+# 配列と入れ子のコレクションの表示の仕様の証明に使う補題
 
 docs/decisions/2026-12-01-show-collections.md。
 

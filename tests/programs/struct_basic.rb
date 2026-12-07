@@ -1,4 +1,4 @@
-# 段階41: Struct（docs/decisions/2026-12-02-struct-retry.md）
+# Struct（docs/decisions/2026-12-02-struct-retry.md）
 Point = Struct.new(:x, :y) do
   def dist2
     x * x + y * y

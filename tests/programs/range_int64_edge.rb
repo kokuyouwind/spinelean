@@ -1,4 +1,4 @@
-# int64 の最大値を端にした Range の each（段階11）。CRuby も Spinel も 3 回
+# int64 の最大値を端にした Range の each。CRuby も Spinel も 3 回
 c = 0
 (9223372036854775805..9223372036854775807).each { |i| c += 1 }
 puts c

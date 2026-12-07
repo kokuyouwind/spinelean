@@ -2,7 +2,7 @@ import SpinelSem.HeapLemmas
 import SpinelSem.ObjectLemmas
 
 /-!
-# 段階5: yield とブロックを渡すメソッドの仕様の証明の補題
+# yield とブロックを渡すメソッドの仕様の証明の補題
 
 - ブロックつきでユーザー定義のクラスのメソッドを呼ぶと、呼び出し元のローカル変数を `frames` に積んで、
   メソッドを `blockName` の名前で呼ぶ（`sendBlock_obj`・`callBlockO_ok`）
@@ -48,7 +48,7 @@ theorem yieldM_run {c : Ctx} {y : Blk} (hc : c.blk = some y) {st : St} {u : Valu
   simp [yieldM, yieldO, hm, hc]
 
 /-- `yield` で呼ばれるブロックは、`frames` の先頭 `E`（呼び出し元の変数）に引数を束縛して本体を実行し、
-ブロックの中だけの変数を戻して `frames` に書き戻す（本体の `return v` は `retOut` にして、ブロックを渡した呼び出しまで伝える。段階14）。 -/
+ブロックの中だけの変数を戻して `frames` に書き戻す（本体の `return v` は `retOut` にして、ブロックを渡した呼び出しまで伝える）。 -/
 theorem yieldBlkO_cons {ps ls : List String} {run : St → Outcome Value} {ws : List Value} {st : St} {E : Env}
     {F : List Env} (h : st.frames = E :: F) :
     yieldBlkO ps ls run ws st =

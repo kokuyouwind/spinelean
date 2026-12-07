@@ -1,4 +1,4 @@
-# 段階94: Float のキーの tally と group_by（-0.0 と 0.0 は同じキーで先に出たほうが残る。NaN は多くても1つ）
+# Float のキーの tally と group_by（-0.0 と 0.0 は同じキーで先に出たほうが残る。NaN は多くても1つ）
 
 # 値ごとの数
 def count_f(xs)

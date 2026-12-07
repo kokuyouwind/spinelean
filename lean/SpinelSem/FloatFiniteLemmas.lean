@@ -1,9 +1,9 @@
 import SpinelSem.FloatOps
 
 /-!
-# 段階104: 整数を倍精度にした値が有限であることと、終わりが無限大の `step` の回数
+# 整数を倍精度にした値が有限であることと、終わりが無限大の `step` の回数
 
-docs/decisions/2026-12-06-float-finite.md。段階103 の `float_step_inf_breaks` は、添字 `i` を倍精度にした値が無限大より小さいこと
+docs/decisions/2026-12-06-float-finite.md。`float_step_inf_breaks` は、添字 `i` を倍精度にした値が無限大より小さいこと
 （`hidx`）と、終わりのない `step` の回数が無限大になること（`hsz`）を前提にしていた。ここではどちらも一般に示す。
 
 `Float.Model`（Lean のコアの IEEE 754 binary64 の論理モデル）には性質の補題がないので、丸め（`roundWithAccuracy`）と
@@ -164,7 +164,7 @@ theorem lt_inf_of_isFinite {x : Float.Model} (h : x.isFinite = true) : Float.Mod
 /-- **`|n| < 2^970` の整数を倍精度にした値（`Integer#to_f`）は有限。** -/
 theorem intToFloat_isFinite {n : Int} (hn : n.natAbs < 2 ^ 970) : (intToFloat n).isFinite = true := ofInt_isFinite hn
 
-/-- **`|n| < 2^970` の整数を倍精度にした値は正の無限大より小さい**（段階103 の `float_step_inf_breaks` の前提 `hidx` の形）。 -/
+/-- **`|n| < 2^970` の整数を倍精度にした値は正の無限大より小さい**（`float_step_inf_breaks` の前提 `hidx` の形）。 -/
 theorem intToFloat_lt_inf {n : Int} (hn : n.natAbs < 2 ^ 970) : Float.Model.lt (intToFloat n) Float.Model.inf = true :=
   lt_inf_of_isFinite (intToFloat_isFinite hn)
 

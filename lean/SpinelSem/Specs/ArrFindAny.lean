@@ -31,7 +31,7 @@ theorem program_output (m : IntMode) :
 
 
 /-!
-### 段階54: 組み込みの Array の `find`・`any?`
+### 組み込みの Array の `find`・`any?`
 
 `first_over` と `any_over` は、配列にブロック `{ |x| x > t }` をつけて `find`・`any?` を呼ぶ。Array の `find`・`any?` は Enumerable の
 本体（`builtinEnumTable`）が組み込みの `each` を回して動く。その一般の仕様 `arr_find_call`・`arr_any_call`（ArrFindLemmas.lean）に、

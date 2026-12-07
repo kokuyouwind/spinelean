@@ -1,4 +1,4 @@
-# 段階41: rescue の retry と else（docs/decisions/2026-12-02-struct-retry.md）。
+# rescue の retry と else（docs/decisions/2026-12-02-struct-retry.md）。
 # 失敗する呼び出しを上限の回数までやり直す、よくある形。
 # flaky(k, n) は k 回目の試みが n 回目より前なら ArgumentError で失敗する。
 def flaky(k, n)

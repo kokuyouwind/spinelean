@@ -32,7 +32,7 @@ theorem program_output (m : IntMode) :
 open SpinelSem SpinelSem.FromRuby
 
 /-!
-### 段階18: map・select・reject・sum を使う Ruby のプログラムの定理
+### map・select・reject・sum を使う Ruby のプログラムの定理
 
 `tests/programs/enum_stats.rb` を Ruby のまま書き、仕様をここで証明する（docs/decisions/2026-12-01-map-select-sum.md）。
 

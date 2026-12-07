@@ -1,4 +1,4 @@
-# 段階21: 配列の to_s・inspect・puts・式展開と、入れ子のコレクションの表示（docs/decisions/2026-12-01-show-collections.md）
+# 配列の to_s・inspect・puts・式展開と、入れ子のコレクションの表示（docs/decisions/2026-12-01-show-collections.md）
 a = [1, "x", nil, true, false, 2.5, 1..3, 4...6]
 puts a
 puts a.to_s

@@ -2,7 +2,7 @@ import SpinelSem.MapExcLemmas
 import SpinelSem.BlockCtlLemmas
 
 /-!
-# 段階115: `Array#reverse_each` と、ブロックなしの `reverse_each` の Enumerator
+# `Array#reverse_each` と、ブロックなしの `reverse_each` の Enumerator
 
 docs/decisions/2026-12-06-reverse-each.md。
 

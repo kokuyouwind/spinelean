@@ -1,4 +1,4 @@
-# 段階41: Struct と retry のうち、spinelean の Ruby の外の形（bin/spinelean check の説明の確認）
+# Struct と retry のうち、spinelean の Ruby の外の形（bin/spinelean check の説明の確認）
 Point = Struct.new(:x, :size)
 
 Pair = Struct.new(:a, :b) do

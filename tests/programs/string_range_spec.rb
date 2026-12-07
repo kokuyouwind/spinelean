@@ -1,4 +1,4 @@
-# 段階118: String の Range の each の仕様の例（lean/SpinelSem/Specs/StringRangeSpec.lean。docs/decisions/2026-12-06-string-range.md）
+# String の Range の each の仕様の例（lean/SpinelSem/Specs/StringRangeSpec.lean。docs/decisions/2026-12-06-string-range.md）
 
 # 1文字どうしの Range の文字を順につないだ文字列
 def letters(a, b)

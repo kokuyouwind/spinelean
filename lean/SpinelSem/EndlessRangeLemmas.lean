@@ -3,7 +3,7 @@ import SpinelSem.RangeHashWhileLemmas
 import SpinelSem.EndlessStepLemmas
 
 /-!
-# 段階99: `1..2.5` のブロックなしの `sum`・`count`・`size` と端のない Range
+# `1..2.5` のブロックなしの `sum`・`count`・`size` と端のない Range
 
 docs/decisions/2026-12-05-endless-range.md。
 
@@ -32,7 +32,7 @@ theorem frange_sum_ceil (mode : IntMode) (a s k : Int) (f : Float.Model) (hk : f
 /-- ブロックなしの `sum` は `frangeSumE`（初期値 0）。 -/
 theorem frangeSend_sum (mode : IntMode) (lo hi : RangeEnd) (x : Bool) :
     frangeSend mode lo hi x "sum" [] = frangeSumE mode lo hi x 0 := by
-  -- 段階118: String の Range（`srangeSend`）も `frangeSumE` と同じ例外
+  -- String の Range（`srangeSend`）も `frangeSumE` と同じ例外
   cases lo <;> cases hi <;> simp [frangeSend, srangeSend, frangeSumE]
 
 /-- **終わりのない Range の `size`** は Infinity（始まりが Integer のとき）。 -/

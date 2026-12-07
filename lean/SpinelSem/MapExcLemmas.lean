@@ -1,14 +1,14 @@
 import SpinelSem.AseqSelfLemmas
 
 /-!
-# 段階113: ブロックが例外で抜ける Enumerator の `map`
+# ブロックが例外で抜ける Enumerator の `map`
 
 docs/decisions/2026-12-06-map-exc.md。
 
 - `ChunkStopsE`（`YieldProtocol.lean`）: `%each_pack` などの、ブロックが `break` か例外で抜けてよい形。`ChunkStopsW` はその系
 - `aseq_enum_chunkStopsE`（`AseqSelfLemmas.lean`）: ArithmeticSequence の `%each_pack` はこの形を満たす（内部の配列の `%aseq_y` の
   `arr_aseq_y_stopsE` と、受け渡しの段 `chunkStopsE_layer`）
-- `arr_enum_stopsE`・`range_enum_stopsE`: 配列・Range の `each` の Enumerator の `%each_pack` も満たす（段階109・111 の
+- `arr_enum_stopsE`・`range_enum_stopsE`: 配列・Range の `each` の Enumerator の `%each_pack` も満たす（
   `arr_enum_chunkStopsE`・`range_enum_chunkStopsE` を言い直したもの）
 - `enumr_map_stopsE`: **ブロックが例外で抜けてよい Enumerator の `map` の一般の仕様**。ブロックがどれも値を返せば値を集めた
   新しい配列を返し、どこかで例外で抜ければ `map` も同じ例外で止まる（たとえば先に1つ `next` した Enumerator の
@@ -39,7 +39,7 @@ theorem range_enum_stopsE {g : String} (hg : g = "Enumerator#%each_pack" ∨ g =
     (hy i (by simpa using hi) s v hJs hu hR).imp id (Or.imp (fun ⟨d, w, s', h1, _, h3⟩ => ⟨d, w, s', h1, h3⟩) id))
   simpa using this
 
-/-- **ブロックが例外で抜けてよい Enumerator の `map` の一般の仕様**（段階113）: 番地 `a` の Enumerator の `%each_pack`（`pack`）が、
+/-- **ブロックが例外で抜けてよい Enumerator の `map` の一般の仕様**: 番地 `a` の Enumerator の `%each_pack`（`pack`）が、
 ブロックが番地 `W0` と結果の配列（番地 `h.length`）を書き換えてよく、`break` か例外で抜けてよい形で `n` 個の値を順に渡すとする
 （`ChunkStopsE`。呼ぶときの状態の前提 `P` はヒープだけで決まる、`map` が結果の配列を作った直後に成り立つもの）。`i` 回目の
 ブロックは、値を返して不変条件 `J i vs`（`vs` はそれまでに集めた値）を `J (i + 1) (vs ++ [v'])` に進めるか、例外で抜けて `Q` を

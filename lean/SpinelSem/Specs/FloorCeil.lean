@@ -32,12 +32,12 @@ theorem program_output (m : IntMode) :
 open SpinelSem.FromRuby
 
 /-!
-### 段階13: Float の `floor(n)` / `ceil(n)` を使う Ruby のプログラムの定理
+### Float の `floor(n)` / `ceil(n)` を使う Ruby のプログラムの定理
 
 `tests/programs/floor_ceil.rb`（小数点以下 n 桁での切り捨て・切り上げ、値を挟む区間、金額の切り上げ）を Ruby のまま書き、
 仕様をここで証明する（docs/decisions/2026-12-01-fuzz-proc-float-floor.md）。
 
-段階6・9と同じく、仕様は `Float.Model`（IEEE 754 binary64）の演算で書き、誤差の解析はしない。
+前と同じく、仕様は `Float.Model`（IEEE 754 binary64）の演算で書き、誤差の解析はしない。
 `floor(n)` / `ceil(n)` は CRuby と Spinel で同じ式（`floatFloorCeilN`）なので、仕様はモードによらない
 （負の桁数だけ Spinel モードが対象外）。
 

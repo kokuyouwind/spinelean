@@ -1,4 +1,4 @@
-# 段階35 の目標プログラム: ブロックつきの upto・downto・each_char・each_slice。
+# 目標プログラム: ブロックつきの upto・downto・each_char・each_slice。
 # docs/decisions/2026-12-02-block-builtins.md。仕様は lean/SpinelSem/Specs/BlockTools.lean
 def sum_upto(a, b)
   s = 0

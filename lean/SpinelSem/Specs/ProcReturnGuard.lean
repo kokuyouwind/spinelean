@@ -32,7 +32,7 @@ theorem program_output (m : IntMode) :
 open SpinelSem SpinelSem.FromRuby
 
 /-!
-### 段階16: 作ったメソッドが動いている間の proc の `return` の定理
+### 作ったメソッドが動いている間の proc の `return` の定理
 
 `tests/programs/proc_return_guard.rb` を Ruby のまま書き、仕様をここで証明する（docs/decisions/2026-12-01-proc-return-home.md）。
 

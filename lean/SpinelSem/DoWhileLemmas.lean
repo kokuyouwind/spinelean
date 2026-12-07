@@ -3,7 +3,7 @@ import SpinelSem.BlockReturnLemmas
 namespace SpinelSem
 
 /-!
-# `begin ... end while` の仕様の証明のための補題（段階15）
+# `begin ... end while` の仕様の証明のための補題
 
 docs/decisions/2026-12-01-do-while-round15.md。
 

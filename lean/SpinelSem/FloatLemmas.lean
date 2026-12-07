@@ -3,7 +3,7 @@ import SpinelSem.HeapLemmas
 import SpinelSem.StringLemmas
 
 /-!
-# 段階6: Float を使う仕様の証明の補題
+# Float を使う仕様の証明の補題
 
 `Specs/NewtonSqrt.lean・Specs/Stats.lean` の証明で使う、Float の値を含む計算の書き換え（docs/decisions/2026-11-30-float.md）。
 仕様は `Float.Model` の演算（`+`・`-`・`*`・`/`、IEEE の round-to-nearest-even）で書き、誤差の解析はしない。

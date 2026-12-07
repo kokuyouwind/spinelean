@@ -11,7 +11,7 @@ docs/decisions/2026-12-04-yield-protocol.md。`xs.chunk { |x| key }` の Enumera
 手順で区切りをためて、区切りが閉じるたびに新しい配列 `[キー, 要素の配列]` をブロックに渡す。このファイルは、`%chunk_p` が区切りの
 モデル（`ChunkModel.lean`）どおりに動くことを、受け渡しの約束ごと（`YieldProtocol.lean`）の形で示す。
 
-段階60〜78 では、キーの範囲・ブロックの `break`・終わり方の違いごとに、ほぼ同じ 200〜450 行の証明が 6 本あった。ここでは
+は、キーの範囲・ブロックの `break`・終わり方の違いごとに、ほぼ同じ 200〜450 行の証明が 6 本あった。ここでは
 要素1つぶんの補題を切り出し、終わり方の違う 2 本だけを証明して、残りを系にしている（主張は変えていない）。
 
 ## 証明の組み立て
@@ -47,7 +47,7 @@ namespace SpinelSem
 def runR (runs : List (Value × List Value)) : Nat → Heap → Value → Prop := fun i H v =>
   ∃ hi : i < runs.length, ∃ q r, v = .ref "Array" q ∧ arrGet H q = some [runs[i].1, .ref "Array" r] ∧ arrGet H r = some runs[i].2
 
-/-- 段階64: `runR` に、渡す配列 `[キー, 区切りの配列]` と区切りの配列がどちらも番地 `lo` 以降（呼び出しの中で新しく作ったもの）に
+/-- `runR` に、渡す配列 `[キー, 区切りの配列]` と区切りの配列がどちらも番地 `lo` 以降（呼び出しの中で新しく作ったもの）に
 あることを足したもの。`to_a`・`select` が渡された値そのものを結果の配列に入れるとき、結果の配列の書き換えで中身が変わらないことに使う。 -/
 def runRF (lo : Nat) (runs : List (Value × List Value)) : Nat → Heap → Value → Prop := fun i H v =>
   ∃ hi : i < runs.length, ∃ q r, v = .ref "Array" q ∧ lo ≤ q ∧ lo ≤ r ∧
@@ -108,7 +108,7 @@ theorem normKey_binop_sym {v : Value} (hv : NormKey v) (name : String) (c : Ctx)
   rcases hv with (⟨n, rfl⟩ | ⟨b, rfl⟩ | ⟨s, rfl⟩) | ⟨s, rfl, -⟩ <;>
     simp [binop, binopO, evalBinOp, liftE, Value.isObj]
 
-/-- キーどうしの `==` は値の等しさ（段階60 の `plainKey_eq` の、Symbol を含む形）。 -/
+/-- キーどうしの `==` は値の等しさ（`plainKey_eq` の、Symbol を含む形）。 -/
 theorem normKey_eq {v w : Value} (hv : NormKey v) (hw : NormKey w) (call : Callee) (c : Ctx) (st : St) :
     binopM call .eq w v c st = (.ok (.bool (decide (w = v))), st) := by
   rcases hw with hwp | ⟨s, rfl, -⟩
@@ -595,7 +595,7 @@ theorem chunk_p_step_reserved {W : Nat → Prop} {ms : Methods} {k b p : Nat} {c
     (hJh _ _ t hJs)
   simpa [← hH] using this
 
-/-- **段階86: `%chunk_p` がその要素で止まる理由**: 要素 `x` を受けた Proc `p` が、予約された Symbol のキーを返す（止まる失敗は
+/-- **`%chunk_p` がその要素で止まる理由**: 要素 `x` を受けた Proc `p` が、予約された Symbol のキーを返す（止まる失敗は
 `chunkReservedError`）か、Proc そのものが Ruby の例外 `E` を起こす（出力は変えず、ヒープは末尾に足すだけ）。どちらの場合も、
 `%chunk_p` はそれまでに閉じた区切りを渡したあと `E` で止まる（`chunk_p_step_stop`）。 -/
 def ChunkStop (W : Nat → Prop) (ms : Methods) (mode : IntMode) (h : Heap) (p : Nat) (x : Value) (E : Error) : Prop :=
@@ -751,7 +751,7 @@ theorem arr_chunk_p_stopsK {W : Nat → Prop} {ms : Methods} {k b p : Nat} {c : 
   · exact ⟨_, _, rfl, .inr ⟨_, rfl, hQ⟩⟩
 
 /-- **`%chunk_p` の一般の仕様（途中の要素で止まる形）**: 番地 `b` の配列 `ys` の先頭の `ks.length` 個のキーが `ChunkKey` で、
-次の要素で止まる（`ChunkStop`: キーが予約された Symbol か、Proc が例外 `E` を起こす。段階86）なら、それまでに閉じた区切り
+次の要素で止まる（`ChunkStop`: キーが予約された Symbol か、Proc が例外 `E` を起こす）なら、それまでに閉じた区切り
 `(chunkAccK (ks.zip ys)).2` を順にブロックに渡したあと、`E` で止まる。ためている途中の区切りは渡さず、後ろの要素のキーは求めない。
 ブロックは `break` で抜けてもよい（`ChunkErrStopsW`）。 -/
 theorem arr_chunk_p_errStopsG {W : Nat → Prop} {ms : Methods} {k b p : Nat} {c : Ctx} {h : Heap} {ys ks : List Value} {E : Error}
@@ -848,7 +848,7 @@ theorem arr_chunk_p_errStopsK {W : Nat → Prop} {ms : Methods} {k b p : Nat} {c
 
 /-! ## 系 -/
 
-/-- 段階70: `arr_chunk_p_yieldsF` の、キーに Symbol・nil・`:_separator`・`:_alone`（`ChunkKey`）を許す形。区切りは `chunkRunsK`。
+/-- `arr_chunk_p_yieldsF` の、キーに Symbol・nil・`:_separator`・`:_alone`（`ChunkKey`）を許す形。区切りは `chunkRunsK`。
 `arr_chunk_p_stopsK` の、ブロックが `break` しない場合。 -/
 theorem arr_chunk_p_yieldsK {W : Nat → Prop} {ms : Methods} {k b p : Nat} {c : Ctx} {h : Heap} {ys ks : List Value}
     (hms : NoDef ms "Array#%chunk_p&") (hbW : ¬ W b)
@@ -860,7 +860,7 @@ theorem arr_chunk_p_yieldsK {W : Nat → Prop} {ms : Methods} {k b p : Nat} {c :
       { c with blk := some y } s) (fun _ => True) h (chunkRunsK (ks.zip ys)).length (runRF h.length (chunkRunsK (ks.zip ys))) :=
   chunkYieldsW_of_packStopsW (arr_chunk_p_stopsK hms hbW ha hlen hfuel hkey hck)
 
-/-- 段階69: `arr_chunk_p_yieldsF` の、外のブロックが `break` で抜けてよい形。`arr_chunk_p_stopsK` の、キーがすべて `PlainKey` の場合
+/-- `arr_chunk_p_yieldsF` の、外のブロックが `break` で抜けてよい形。`arr_chunk_p_stopsK` の、キーがすべて `PlainKey` の場合
 （区切りは `chunkRuns` と同じになる）。 -/
 theorem arr_chunk_p_stopsF {W : Nat → Prop} {ms : Methods} {k b p : Nat} {c : Ctx} {h : Heap} {ys ks : List Value}
     (hms : NoDef ms "Array#%chunk_p&") (hbW : ¬ W b)
@@ -873,7 +873,7 @@ theorem arr_chunk_p_stopsF {W : Nat → Prop} {ms : Methods} {k b p : Nat} {c : 
   rw [← chunkRunsK_zip_of_plain (ys := ys) hplain]
   exact arr_chunk_p_stopsK hms hbW ha hlen hfuel hkey (fun v hv => (hplain v hv).norm.chunkKey)
 
-/-- 段階64: `arr_chunk_p_yieldsW` の、渡す配列が新しい番地にあること（`runRF`）まで述べる形。`arr_chunk_p_stopsF` の、ブロックが
+/-- `arr_chunk_p_yieldsW` の、渡す配列が新しい番地にあること（`runRF`）まで述べる形。`arr_chunk_p_stopsF` の、ブロックが
 `break` しない場合。 -/
 theorem arr_chunk_p_yieldsF {W : Nat → Prop} {ms : Methods} {k b p : Nat} {c : Ctx} {h : Heap} {ys ks : List Value}
     (hms : NoDef ms "Array#%chunk_p&") (hbW : ¬ W b)
@@ -885,7 +885,7 @@ theorem arr_chunk_p_yieldsF {W : Nat → Prop} {ms : Methods} {k b p : Nat} {c :
       { c with blk := some y } s) (fun _ => True) h (chunkRuns (ks.zip ys)).length (runRF h.length (chunkRuns (ks.zip ys))) :=
   chunkYieldsW_of_packStopsW (arr_chunk_p_stopsF hms hbW ha hlen hfuel hkey hplain)
 
-/-- 段階70 で `arr_chunk_p_yieldsK` から示し直したもの。主張は `arr_chunk_p_yieldsF` と同じ（名前を残している）。 -/
+/-- `arr_chunk_p_yieldsK` から示し直したもの。主張は `arr_chunk_p_yieldsF` と同じ（名前を残している）。 -/
 theorem arr_chunk_p_yieldsF_of_K {W : Nat → Prop} {ms : Methods} {k b p : Nat} {c : Ctx} {h : Heap} {ys ks : List Value}
     (hms : NoDef ms "Array#%chunk_p&") (hbW : ¬ W b)
     (ha : arrGet h b = some ys) (hlen : ks.length = ys.length) (hfuel : ys.length < c.fuel)
@@ -896,7 +896,7 @@ theorem arr_chunk_p_yieldsF_of_K {W : Nat → Prop} {ms : Methods} {k b p : Nat}
       { c with blk := some y } s) (fun _ => True) h (chunkRuns (ks.zip ys)).length (runRF h.length (chunkRuns (ks.zip ys))) :=
   arr_chunk_p_yieldsF hms hbW ha hlen hfuel hkey hplain
 
-/-- 段階63 の形。段階64 で `arr_chunk_p_yieldsF` の系にした（主張は変えていない）。 -/
+/-- 形。`arr_chunk_p_yieldsF` の系にした（主張は変えていない）。 -/
 theorem arr_chunk_p_yieldsW {W : Nat → Prop} {ms : Methods} {k b p : Nat} {c : Ctx} {h : Heap} {ys ks : List Value}
     (hms : NoDef ms "Array#%chunk_p&") (hbW : ¬ W b)
     (ha : arrGet h b = some ys) (hlen : ks.length = ys.length) (hfuel : ys.length < c.fuel)
@@ -907,7 +907,7 @@ theorem arr_chunk_p_yieldsW {W : Nat → Prop} {ms : Methods} {k b p : Nat} {c :
       { c with blk := some y } s) (fun _ => True) h (chunkRuns (ks.zip ys)).length (runR (chunkRuns (ks.zip ys))) :=
   ChunkYieldsW.mono_R (fun _ _ _ h => runRF_runR h) (arr_chunk_p_yieldsF hms hbW ha hlen hfuel hkey hplain)
 
-/-- 段階60 の形（ブロックはヒープを末尾に伸ばすだけ）。段階63 で `arr_chunk_p_yieldsW` の系にした。 -/
+/-- 形（ブロックはヒープを末尾に伸ばすだけ）。`arr_chunk_p_yieldsW` の系にした。 -/
 theorem arr_chunk_p_yields {ms : Methods} {k b p : Nat} {c : Ctx} {h : Heap} {ys ks : List Value}
     (hms : NoDef ms "Array#%chunk_p&")
     (ha : arrGet h b = some ys) (hlen : ks.length = ys.length) (hfuel : ys.length < c.fuel)
@@ -919,7 +919,7 @@ theorem arr_chunk_p_yields {ms : Methods} {k b p : Nat} {c : Ctx} {h : Heap} {ys
   chunkYields_of_W (arr_chunk_p_yieldsW (W := fun _ => False) hms id ha hlen hfuel
     (fun i hi k' c' s hm hs => hkey i hi k' c' s hm (heapUpd_false_iff.1 hs)) hplain)
 
-/-- **`%chunk_p` が予約された Symbol のキーで止まる**（段階73）: `arr_chunk_p_errStopsK` の、ブロックが `break` しない場合。
+/-- **`%chunk_p` が予約された Symbol のキーで止まる**: `arr_chunk_p_errStopsK` の、ブロックが `break` しない場合。
 番地 `b` の配列 `ys` の先頭の `ks.length` 個のキー（Proc の値）が `ChunkKey` で、次の要素のキーが予約された Symbol `:r` なら、
 それまでに閉じた区切り（`(chunkAccK (ks.zip ys)).2`）を順にブロックに渡したあと、`chunkReservedError` で止まる。 -/
 theorem arr_chunk_p_errK {W : Nat → Prop} {ms : Methods} {k b p : Nat} {c : Ctx} {h : Heap} {ys ks : List Value} {r : String}

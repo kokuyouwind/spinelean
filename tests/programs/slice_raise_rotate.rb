@@ -1,4 +1,4 @@
-# 段階80: chunk_while・slice_when のブロックが例外で止まる形と、Array#rotate・rotate!（docs/decisions/2026-12-04-slice-raise-rotate.md）
+# chunk_while・slice_when のブロックが例外で止まる形と、Array#rotate・rotate!（docs/decisions/2026-12-04-slice-raise-rotate.md）
 # 例外の前に閉じた区切りをブロックに渡すかどうかは CRuby と Spinel で違う（reports/2026-12-04-slice-when-eager-raise.md）ので、
 # ここで例外を起こすのは、ブロックの値を捨てる map だけにする（違いの回帰は tests/programs/spinel_bug_slice_when_eager_raise.rb）
 

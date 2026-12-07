@@ -1,7 +1,7 @@
 import SpinelSem.UniqEnumLemmas
 
 /-!
-# ブロックなしの Range・include Enumerable の `uniq`（段階93）
+# ブロックなしの Range・include Enumerable の `uniq`
 
 Range とユーザー定義の `include Enumerable` のクラスの `uniq`（ブロックなし）は、Enumerable#uniq の本体（`enumUniqE`）を
 ブロックなしで呼ぶ。`each` に渡す本体のブロック（`uniqBodyE`）は、要素そのものを作業用の Hash のキーにする。
@@ -97,7 +97,7 @@ theorem uniqByL_of_nodup {α β : Type} [DecidableEq β] {f : α → β} {xs : L
     have : f x ∉ l.map f := fun hm => h.2.2 _ hm _ (by simp) rfl
     simp [this]
 
-/-- **組み込みの Range の `uniq`（ブロックなし、段階93）**: Integer の Range の値 `rangeVals lo up x` はどれも違うので、`uniq` は
+/-- **組み込みの Range の `uniq`（ブロックなし）**: Integer の Range の値 `rangeVals lo up x` はどれも違うので、`uniq` は
 値をそのまま並べた新しい配列（番地 `st.heap.length + 1`）を返す。出力は変えず、ヒープは末尾が伸びる（作業用の Hash と結果の配列）だけ。
 Array と違い、値が1つ以下でも Enumerable#uniq の本体を通る。前提は、範囲の長さが繰り返しの上限より小さいこと。 -/
 theorem range_uniq_call {ms : Methods} {k : Nat} {lo up : Int} {x : Bool} {c : Ctx} {st : St}
@@ -167,7 +167,7 @@ theorem uniq_hin_nb {xs : List Value} (hkey : ∀ v ∈ xs, hashKeyLike v = true
   rintro _ ⟨y, hy, rfl⟩
   simpa using hb y ((uniqByL_sublist keyNorm _).subset hy)
 
-/-- **`include Enumerable` のクラスの `uniq`（ブロックなし、受け手を読み直す `each`、段階93）**: クラス `C` の `each` が、受け手を
+/-- **`include Enumerable` のクラスの `uniq`（ブロックなし、受け手を読み直す `each`）**: クラス `C` の `each` が、受け手を
 読み直しながら要素 `xs` を順に渡す（`EachYieldsMW`）とし、`uniq` を呼ぶ前のヒープの末尾を伸ばしただけのヒープでは各回の条件
 `Cur i` と終わりの条件 `Fin` が成り立つとする（`uniq` の本体が書くのは、新しく作る作業用の Hash と結果の配列だけ）。要素がどれも Hash のキーにできる種類の値（`hashKeyLike`）で、NaN が多くても1つなら、
 `uniq` は前から見て `eql?` ではじめて出た要素だけを残した列 `uniqByL keyNorm xs` の新しい配列（番地 `st.heap.length + 1`）を返す。
@@ -230,7 +230,7 @@ theorem enum_uniq_mw_call {ms : Methods} {k : Nat} {C : String} {fs : List (Stri
       simp only [U]; rw [List.take_of_length_le (Nat.le_refl _)]
     simp [arrGet, hL1, L, hUn]
 
-/-- **`include Enumerable` のクラスの `uniq`（ブロックなし、段階93）**: クラス `C` の `each` が、ブロックが状態を変えてもよい形で
+/-- **`include Enumerable` のクラスの `uniq`（ブロックなし）**: クラス `C` の `each` が、ブロックが状態を変えてもよい形で
 要素 `xs` を順に渡す（`EachYieldsW`）とする。要素がどれも Hash のキーにできる種類の値（`hashKeyLike`）で、NaN が多くても1つなら、
 `uniq` は前から見て `eql?` ではじめて出た要素だけを残した列 `uniqByL keyNorm xs` の新しい配列（番地 `st.heap.length + 1`）を返す。
 出力とローカル変数は変えず、ヒープは末尾が伸びるだけ。`enum_uniq_mw_call` の系。 -/
@@ -253,7 +253,7 @@ theorem builtinEnumTarget_hashUniqNB :
         false) := by
   with_unfolding_all rfl
 
-/-- **組み込みの Hash の `uniq`（ブロックなし、段階93）**: Hash（番地 `a`、組 `es`）について、`uniq` は組ごとの新しい配列
+/-- **組み込みの Hash の `uniq`（ブロックなし）**: Hash（番地 `a`、組 `es`）について、`uniq` は組ごとの新しい配列
 `[k, v]`（番地の列 `ps`）を順に並べた新しい配列（番地 `st.heap.length`）を返す（組のキーはどれも `eql?` で違うので、組の配列も
 どれも違い、`to_a` と同じ結果）。出力は変えず、ヒープは末尾が伸びるだけ（Hash の `each` の数も元に戻る）。前提は、組の数が
 繰り返しの上限より小さいこと。 -/
@@ -354,7 +354,7 @@ end SpinelSem
 
 namespace SpinelSem
 
-/-- **配列のインスタンス変数に `each` を任せる `each` の高階の仕様（段階93）**: クラス `C` の `each` が
+/-- **配列のインスタンス変数に `each` を任せる `each` の高階の仕様**: クラス `C` の `each` が
 `def each; @iv.each { |x| yield x }; end` の形で、値オブジェクト `.obj C fs` の `@iv` が配列（番地 `pa`）を指すなら、`each` は
 受け手を読み直しながら（ブロックが配列を書き換えてもよい）要素 `xs` を順に渡す（`EachYieldsMW`。`i` 回目の前に配列の `i` 番目が
 `xs[i]`、最後に配列の長さが `xs.length` 以下）。前提は、要素の数が繰り返しの上限より小さいこと。 -/

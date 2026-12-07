@@ -2,24 +2,24 @@ import SpinelSem.EnumStopIterLemmas
 import SpinelSem.SliceMapLemmas
 
 /-!
-# 段階110: Enumerator 自身を書き換えるブロックを渡す `select`・`reject`・`filter_map`
+# Enumerator 自身を書き換えるブロックを渡す `select`・`reject`・`filter_map`
 
 docs/decisions/2026-12-06-enum-self-select.md。
 
 - `enumr_select_endWM`・`enumr_reject_endWM`（`EnumrSelectLemmas.lean`）と `enumr_filter_map_endWM`（`SliceMapLemmas.lean`）:
-  Enumerator の `select`・`reject`・`filter_map` の、ブロックが決まった番地を書き換えてよい形。段階109 の `enumr_map_endWM` と同じ形で、
-  段階64・65 の `*_endW`（ブロックはヒープの末尾に足すだけ）はその系
+  Enumerator の `select`・`reject`・`filter_map` の、ブロックが決まった番地を書き換えてよい形。`enumr_map_endWM` と同じ形で、
+  `*_endW`（ブロックはヒープの末尾に足すだけ）はその系
 - `arr_enum_packYieldsW`（`EnumStopIterLemmas.lean`）: 配列の `each` の Enumerator の `%each_pack` は、ブロックが Enumerator 自身などを
   書き換えても配列の要素を順に渡す（`map`・`select`・`reject`・`filter_map` の当てはめで共有する）
 - `enumr_arr_select_mut`・`enumr_arr_reject_mut`・`enumr_arr_filter_map_mut`: 配列の `each` の Enumerator の `select`・`reject`・
   `filter_map` は、ブロックが Enumerator 自身（`next` の位置）などを書き換えても、配列の要素を順にブロックに渡す
-- 段階111（docs/decisions/2026-12-06-enum-range-self.md）: 受け手を問わない形 `enumr_each_select_mut`・`enumr_each_reject_mut`・
+- docs/decisions/2026-12-06-enum-range-self.md: 受け手を問わない形 `enumr_each_select_mut`・`enumr_each_reject_mut`・
   `enumr_each_filter_map_mut`（`%each_pack` の約束ごと `hpack` を前提にとる）。配列の形はその系で、Range は `range_enum_packYieldsW` を渡す
 -/
 
 namespace SpinelSem
 
-/-- **Enumerator の `select`（呼ぶときの状態の前提 `P` を問わない形）**（段階112）: `enumr_each_select_mut` の、Enumerator が覚えた受け手の前提を
+/-- **Enumerator の `select`（呼ぶときの状態の前提 `P` を問わない形）**: `enumr_each_select_mut` の、Enumerator が覚えた受け手の前提を
 `EnumRecv` から任意の `P` にした形。`%each_pack` の約束ごと `hpack` が `P` のもとで成り立てばよい（ArithmeticSequence は
 `aseq_enum_packYieldsW` を渡す）。`enumr_each_select_mut` はその系。 -/
 theorem enumr_pack_select_mut {ms : Methods} {k a : Nat} {P : St → Prop} {f : String} {ys : List Value} {c : Ctx} {h : Heap} {W0 : Nat → Prop}
@@ -52,7 +52,7 @@ theorem enumr_pack_select_mut {ms : Methods} {k a : Nat} {P : St → Prop} {f : 
 Enumerator が値 `rv` の `each` を覚えていて、その `%each_pack` が値の列 `ys` を順に渡すなら（`hpack`。配列は
 `arr_enum_packYieldsW`、Range は `range_enum_packYieldsW`）、`e.select { ... }` は `ys` を順にブロックに渡し、ブロックの値が truthy な
 値を集めた新しい配列（番地 `h.length`）を返す。ブロックは呼び出しの前からある番地 `W0` を書き換えてよい（Enumerator の番地 `a` を
-含めてよい。たとえばブロックの中の `e.next` が位置を進める）。段階111。 -/
+含めてよい。たとえばブロックの中の `e.next` が位置を進める）。 -/
 theorem enumr_each_select_mut {ms : Methods} {k a : Nat} {rv : Value} {f : String} {ys : List Value} {c : Ctx} {h : Heap} {W0 : Nat → Prop}
     (htgt : builtinEnumTarget? (blockName ("Enumerator#" ++ f)) = some (enumMethod "Enumerator" f [] [] (enumrSelBody f), true))
     (hms1 : NoDef ms (blockName ("Enumerator#" ++ f))) (hpc : ¬ blockName ("Enumerator#" ++ f) = procCallName)
@@ -100,7 +100,7 @@ theorem enumr_arr_select_mut {ms : Methods} {k a b : Nat} {f : String} {ys : Lis
       HeapUpd (fun j => W0 j ∨ h.length ≤ j) h s'.heap ∧ J ys.length vs s' :=
   enumr_each_select_mut htgt hms1 hpc hW0 hR (arr_enum_packYieldsW (k := k) hms hbW ha hfuel) Y st J hst hJe hJh hJq hJ0 hY
 
-/-- **Enumerator の `reject`（呼ぶときの状態の前提 `P` を問わない形）**（段階112）: `enumr_each_reject_mut` の、Enumerator が覚えた受け手の前提を
+/-- **Enumerator の `reject`（呼ぶときの状態の前提 `P` を問わない形）**: `enumr_each_reject_mut` の、Enumerator が覚えた受け手の前提を
 `EnumRecv` から任意の `P` にした形。`%each_pack` の約束ごと `hpack` が `P` のもとで成り立てばよい（ArithmeticSequence は
 `aseq_enum_packYieldsW` を渡す）。`enumr_each_reject_mut` はその系。 -/
 theorem enumr_pack_reject_mut {ms : Methods} {k a : Nat} {P : St → Prop} {ys : List Value} {c : Ctx} {h : Heap} {W0 : Nat → Prop}
@@ -128,7 +128,7 @@ theorem enumr_pack_reject_mut {ms : Methods} {k a : Nat} {P : St → Prop} {ys :
   subst hv
   exact hY i hi vs s hJ hu hl
 
-/-- **`each` の Enumerator の `reject`（ブロックが決まった番地を書き換えてよい形）**: `enumr_each_select_mut` の `reject` 版（段階111）。
+/-- **`each` の Enumerator の `reject`（ブロックが決まった番地を書き換えてよい形）**: `enumr_each_select_mut` の `reject` 版。
 ブロックの値が truthy でない値を集めた新しい配列を返す。 -/
 theorem enumr_each_reject_mut {ms : Methods} {k a : Nat} {rv : Value} {ys : List Value} {c : Ctx} {h : Heap} {W0 : Nat → Prop}
     (hms1 : NoDef ms "Enumerator#reject&")
@@ -172,7 +172,7 @@ theorem enumr_arr_reject_mut {ms : Methods} {k a b : Nat} {ys : List Value} {c :
       HeapUpd (fun j => W0 j ∨ h.length ≤ j) h s'.heap ∧ J ys.length vs s' :=
   enumr_each_reject_mut hms1 hW0 hR (arr_enum_packYieldsW (k := k) hms hbW ha hfuel) Y st J hst hJe hJh hJq hJ0 hY
 
-/-- **Enumerator の `filter_map`（呼ぶときの状態の前提 `P` を問わない形）**（段階112）: `enumr_each_filter_map_mut` の、Enumerator が覚えた受け手の前提を
+/-- **Enumerator の `filter_map`（呼ぶときの状態の前提 `P` を問わない形）**: `enumr_each_filter_map_mut` の、Enumerator が覚えた受け手の前提を
 `EnumRecv` から任意の `P` にした形。`%each_pack` の約束ごと `hpack` が `P` のもとで成り立てばよい（ArithmeticSequence は
 `aseq_enum_packYieldsW` を渡す）。`enumr_each_filter_map_mut` はその系。 -/
 theorem enumr_pack_filter_map_mut {ms : Methods} {k a : Nat} {P : St → Prop} {ys : List Value} {c : Ctx} {h : Heap} {W0 : Nat → Prop}
@@ -201,7 +201,7 @@ theorem enumr_pack_filter_map_mut {ms : Methods} {k a : Nat} {P : St → Prop} {
   exact hY i hi vs s hJ hu hl
 
 /-- **`each` の Enumerator の `filter_map`（ブロックが決まった番地を書き換えてよい形）**: `enumr_each_select_mut` の
-`filter_map` 版（段階111）。ブロックの値のうち truthy なものを集めた新しい配列を返す。 -/
+`filter_map` 版。ブロックの値のうち truthy なものを集めた新しい配列を返す。 -/
 theorem enumr_each_filter_map_mut {ms : Methods} {k a : Nat} {rv : Value} {ys : List Value} {c : Ctx} {h : Heap} {W0 : Nat → Prop}
     (hms1 : NoDef ms "Enumerator#filter_map&")
     (hW0 : ∀ j, W0 j → j < h.length) (hR : EnumRecv h a rv)

@@ -1,5 +1,5 @@
-# 段階126: Enumerator を受け手にした each_slice・each_cons・reverse_each の Enumerator の next・peek
-# （docs/decisions/2026-12-07-enumerator-chain-next.md）。元をたどった受け手が Integer・Range・ArithmeticSequence なら、
+# Enumerator を受け手にした each_slice・each_cons・reverse_each の Enumerator の next・peek
+# docs/decisions/2026-12-07-enumerator-chain-next.md 。元をたどった受け手が Integer・Range・ArithmeticSequence なら、
 # next のたびに最初から回し直しても CRuby の Fiber と同じ値になる
 e = 5.times.each_slice(2)
 p e.next

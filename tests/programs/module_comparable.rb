@@ -1,4 +1,4 @@
-# 段階43: モジュールの関数（def self.f・M.f・M::K）と include Comparable（docs/decisions/2026-12-02-module-comparable.md）
+# モジュールの関数（def self.f・M.f・M::K）と include Comparable（docs/decisions/2026-12-02-module-comparable.md）
 module MathU
   LIMIT = 10
   BASE = LIMIT * 2

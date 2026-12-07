@@ -4,13 +4,13 @@ import SpinelSem.ChunkEachLemmas
 import SpinelSem.EnumNextLemmas
 
 /-!
-# 段階108: 長さより大きい `first(n)` と、Enumerator 自身を書き換えるブロック
+# 長さより大きい `first(n)` と、Enumerator 自身を書き換えるブロック
 
 docs/decisions/2026-12-06-enum-self-next.md。
 
 - `enumr_take_stopsW`: **Enumerator の `first(n)`・`take(n)` の一般の仕様（終わりのある列）**。`%each_pack` が `N` 個の値を
   渡して終わる形（`PackStopsW`）なら、`n ≥ 1` について、はじめの `min n N` 個を並べた新しい配列を返す。`n` が長さより大きければ
-  全部の値。段階85・86 の `enumr_take_untilW` は `n` 個目で止まる場合だけを扱っていた
+  全部の値。`enumr_take_untilW` は `n` 個目で止まる場合だけを扱っていた
 - `enumr_take_seqR`・`enumr_arr_take`・`enumr_range_take`・`enumr_aseq_take`: 値の列で言う形と、配列・Range の `each`、
   終わりのある ArithmeticSequence の Enumerator への当てはめ（はじめの `n` 個 `ys.take n`）
 - `arr_enum_chunkStopsW`（`PartitionLemmas.lean`）: 配列の `each` の Enumerator の `each`・`%each_pack` は、ブロックが Enumerator 自身

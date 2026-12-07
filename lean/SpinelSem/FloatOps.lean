@@ -1,7 +1,7 @@
 namespace SpinelSem
 
 /-!
-# Float（IEEE 754 倍精度）の操作（段階6。docs/decisions/2026-11-30-float.md）
+# Float（IEEE 754 倍精度）の操作（docs/decisions/2026-11-30-float.md）
 
 Float の値は、Lean 4 のコアにある IEEE 754 binary64 の論理モデル `Float.Model` で表す。
 `Float.Model` は外部の C 関数に結びつけない普通の Lean の定義（ビット列と、unpack した形での四則演算・比較・丸め）で、
@@ -184,7 +184,7 @@ def floatToS (f : Float.Model) : String :=
     let (ds, decpt) := shortestDigits (Float.Model.pack (.finite .positive m e (by assumption))) m e
     (match s with | .negative => "-" | .positive => "") ++ layoutDigits ds decpt
 
-/-! ## `Float#%`（段階9。docs/decisions/2026-11-30-float-mod-round.md）
+/-! ## `Float#%`（docs/decisions/2026-11-30-float-mod-round.md）
 
 CRuby の `flodivmod`（numeric.c）と同じ手順:
 1. 右辺が NaN なら NaN
@@ -240,7 +240,7 @@ def floatMod (cruby : Bool) (x y : Float.Model) : Option Float.Model :=
     let m := cFmod x y
     if modNeedsAdjust cruby m y then some (m + y) else some m
 
-/-! ## `Float#round(ndigits)`（段階9）
+/-! ## `Float#round(ndigits)`
 
 CRuby の `flo_round`（numeric.c）:
 - `ndigits = 0`: 引数なしの `round` と同じ
@@ -284,7 +284,7 @@ def roundHalfUp (x s : Float.Model) : Float.Model :=
 /-- CRuby が `10^n` を倍精度で計算する桁数の上限（`ndigits > 14` は有理数で計算する。`rb_flo_round_by_rational`）。 -/
 def maxScaledDigits : Int := 14
 
-/-! ### 15 桁以上: CRuby の `rb_flo_round_by_rational`（段階15。docs/decisions/2026-12-01-do-while-round15.md）
+/-! ### 15 桁以上: CRuby の `rb_flo_round_by_rational`（docs/decisions/2026-12-01-do-while-round15.md）
 
 `nurat_to_f(nurat_round_n(float_to_r(x)))`:
 1. `float_to_r`: 倍精度の正確な値の有理数
@@ -352,7 +352,7 @@ def usesRationalRound (f : Float.Model) (nd : Int) : Bool :=
     !roundOverflow nd binexp && !roundUnderflow nd binexp && decide (maxScaledDigits < nd)
   | _ => false
 
-/-- `Float#round(nd)`（`nd > 0`）。`nd ≤ 14` は倍精度の `round_half_up`、15 以上は有理数の経路（段階15）。 -/
+/-- `Float#round(nd)`（`nd > 0`）。`nd ≤ 14` は倍精度の `round_half_up`、15 以上は有理数の経路。 -/
 def floatRoundDigits (f : Float.Model) (nd : Int) : Float.Model :=
   match f.unpack with
   | .finite s m e _ =>
@@ -365,7 +365,7 @@ def floatRoundDigits (f : Float.Model) (nd : Int) : Float.Model :=
       roundHalfUp f s / s
   | _ => f
 
-/-! ## `Float#floor(ndigits)` / `Float#ceil(ndigits)`（段階13）
+/-! ## `Float#floor(ndigits)` / `Float#ceil(ndigits)`
 
 CRuby の `rb_float_floor` / `rb_float_ceil`（numeric.c）。`ndigits > 0` のときは `round(ndigits)` と同じ `frexp` の判定
 （`float_round_overflow` ならそのまま、小さすぎるなら `0.0`。ただし floor は正の値だけ、ceil は負の値だけ）のあと、
@@ -421,7 +421,7 @@ def isNegZero (f : Float.Model) : Bool :=
   | .zero .negative => true
   | _ => false
 
-/-! ## Float の `step`（段階47。docs/decisions/2026-12-02-float-step.md）
+/-! ## Float の `step`（docs/decisions/2026-12-02-float-step.md）
 
 CRuby 4.0.4 の `ruby_float_step_size`・`ruby_float_step`（numeric.c）を倍精度の演算のまま写す。回数を先に計算し、
 `i` 回目の値は足し込まずに `i * unit + beg` で計算する（終わりを越えたら終わりの値にする）。 -/

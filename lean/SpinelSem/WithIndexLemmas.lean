@@ -1,9 +1,9 @@
 import SpinelSem.EnumPrimLemmas
 
 /-!
-# 段階55: ヒープが伸びる Enumerator（`with_index`）の `next`・`peek`
+# ヒープが伸びる Enumerator（`with_index`）の `next`・`peek`
 
-docs/decisions/2026-12-03-enumerator-with-index.md。段階53 の `PackSeq` は「`%each_pack` がブロックに渡す値の列はヒープによらず、
+docs/decisions/2026-12-03-enumerator-with-index.md。`PackSeq` は「`%each_pack` がブロックに渡す値の列はヒープによらず、
 ブロックの前後でヒープが変わらない」ことを前提にしていた。`e.with_index(off)` の Enumerator の `%each_pack` は、値と添字の組を
 毎回新しい配列 `[x, i]` にして渡すので、値を1つ渡すたびにヒープの末尾が伸び、渡す値（配列の番地）もそのときのヒープで決まる。
 さらに、元の Enumerator の `%each_pack` に渡すブロック（`with_index` の本体）自身がヒープの末尾に組の配列を足す。
@@ -14,10 +14,10 @@ docs/decisions/2026-12-03-enumerator-with-index.md。段階53 の `PackSeq` は�
 - `PackSeqR ms c h a d n R`: `%each_pack` は `i < n` について、その時点のヒープで `R i` を満たす値を順にブロックに渡す。
   ブロックはヒープの末尾に足してよく、不変条件 `J i` を `J (i + 1)` に進めるなら正常に終わり（ヒープは末尾に足すだけ）、
   `break` で（`%each_pack` を呼んだところより外へ）抜けるならその失敗で終わる。`d` は呼び出しの深さの余裕
-- `NextOkNilD ms h a d`: `%next_ok` が nil を返す（深さの余裕 `d`。`d = 0` なら段階53 の `NextOkNil`）
+- `NextOkNilD ms h a d`: `%next_ok` が nil を返す（深さの余裕 `d`。`d = 0` なら`NextOkNil`）
 - `enum_next_r`・`enum_next_end_r`・`enum_peek_r`・`enum_peek_end_r`: `PackSeqR` を前提にした `next`・`peek` の一般の仕様。
   返す値は、回し直したあとのヒープ `st.heap ++ t` で `R i` を満たす
-- 配列・Range・Integer（`times`・`upto`・`downto`）・String（`each_char`）の Enumerator の `PackSeqR`（`seqR ys`。段階52〜54 の
+- 配列・Range・Integer（`times`・`upto`・`downto`）・String（`each_char`）の Enumerator の `PackSeqR`（`seqR ys`。
   `%each_pack` の補題を、ブロックがヒープを伸ばしてよい形で示し直したもの）
 - `wi_packSeqR`・`wi_nextOkNil`・`wi_enum_src`: `with_index(off)` で重ねた Enumerator は、元の Enumerator が満たせば満たす
   （値は `wiR`: 新しい配列 `[x, off + i]`）。`with_index_enumr`: ブロックなしの `e.with_index(off)` が Enumerator を作る
@@ -40,14 +40,14 @@ def PackSeqR (ms : Methods) (c : Ctx) (h : Heap) (a d : Nat) (n : Nat) (R : Nat 
       ((∃ v', r = .ok v' ∧ s'.env = st.env ∧ (∃ t, s'.heap = h ++ t) ∧ J n s') ∨ (∃ e, r = .error e ∧ Q e s'))
 
 /-- ヒープが `h` のとき、番地 `a` の Enumerator の `%next_ok` は nil を返し、状態を変えない（呼び出しの深さに `d` の余裕が要る形）。
-`d = 0` なら段階53 の `NextOkNil` と同じ。 -/
+`d = 0` なら`NextOkNil` と同じ。 -/
 def NextOkNilD (ms : Methods) (h : Heap) (a d : Nat) : Prop :=
   ∀ k c (st : St), st.heap = h → table ms (k + d + 1) "Enumerator#%next_ok" [.ref "Enumerator" a] c st = (.ok .nil, st)
 
 theorem nextOkNilD_of {ms : Methods} {h : Heap} {a : Nat} (hok : NextOkNil ms h a) : NextOkNilD ms h a 0 := by
   intro k c st hh; simpa using hok k c st hh
 
-/-- **`N` 番目までに止まる形**（段階85）: `PackSeqR` の、ブロックが遅くとも `N` 番目で `break` する場合だけを述べる形。
+/-- **`N` 番目までに止まる形**: `PackSeqR` の、ブロックが遅くとも `N` 番目で `break` する場合だけを述べる形。
 ヒープが `h` のとき、番地 `a` の Enumerator の `%each_pack` は、`i ≤ N` について `R i` を満たす値を順にブロックに渡し、
 ブロックの `break` で止まる。終わりのない列の Enumerator（自分では終わらない `%each_pack`）も満たす。`next`・`peek` は
 `i` 番目で `break` するブロックで `%each_pack` を回し直すので、この形があれば足りる（`enum_next_u`・`enum_peek_u`）。 -/
@@ -206,7 +206,7 @@ theorem EnumObj.append {h : Heap} {a : Nat} {r m g : Value} (hE : EnumObj h a r 
     EnumObj (h ++ t) a r m g := by
   obtain ⟨fs, hf, rest⟩ := hE; exact ⟨fs, fieldsGet_append_list hf t, rest⟩
 
-/-- **`next` の一般の仕様（ヒープが伸びてよい形、段階85 で `PackSeqU` に一般化）**: 覚えた値がなく、`%each_pack` が `i` 番目までに止まる形なら、`next` は、回し直したあとの
+/-- **`next` の一般の仕様（ヒープが伸びてよい形、`PackSeqU` に一般化）**: 覚えた値がなく、`%each_pack` が `i` 番目までに止まる形なら、`next` は、回し直したあとの
 ヒープ `st.heap ++ t` で `R i` を満たす値 `v` を返し、位置を `i + 1` に進める。ヒープは、末尾に `t` を足したうえで
 Enumerator の番地 `a` だけを書き換える。 -/
 theorem enum_next_u {ms : Methods} {k a d i : Nat} {r m g : Value} {R : Nat → Heap → Value → Prop} {c : Ctx} {st : St}
@@ -327,7 +327,7 @@ theorem enum_next_end_r {ms : Methods} {k a d i n : Nat} {r m g : Value} {R : Na
     all_goals simp only [enumrRecv, enumrMeth, enumrArg, enumrDone] at hrecv hmeth harg ⊢
     all_goals simp [env_lookup_set_ite, hrecv, hmeth, harg]
 
-/-- **`peek` の一般の仕様（ヒープが伸びてよい形、段階85 で `PackSeqU` に一般化）**: 覚えた値がなく、`%each_pack` が `i` 番目までに止まる形なら、`peek` は、回し直したあとの
+/-- **`peek` の一般の仕様（ヒープが伸びてよい形、`PackSeqU` に一般化）**: 覚えた値がなく、`%each_pack` が `i` 番目までに止まる形なら、`peek` は、回し直したあとの
 ヒープ `st.heap ++ t` で `R i` を満たす値 `v` を返して覚える（位置は進めない。続く `next` は同じ値を返す: `enum_next_peeked`）。 -/
 theorem enum_peek_u {ms : Methods} {k a d i : Nat} {r m g : Value} {R : Nat → Heap → Value → Prop} {c : Ctx} {st : St}
     (hms : EnumrFree ms) (hE : EnumSt st.heap a r m g i none) (hpack : PackSeqU ms c st.heap a d i R) (hok : NextOkNilD ms st.heap a d)
@@ -435,7 +435,7 @@ theorem enum_peek_end_r {ms : Methods} {k a d i n : Nat} {r m g : Value} {R : Na
 
 /-! ## 値の列がヒープによらない Enumerator（配列・Range・Integer・String）の `PackSeqR`
 
-段階52〜54 の `%each_pack` の補題は、ブロックの前後でヒープが変わらない形だった。`with_index` で重ねると、元の Enumerator の
+`%each_pack` の補題は、ブロックの前後でヒープが変わらない形だった。`with_index` で重ねると、元の Enumerator の
 `%each_pack` に渡すブロック（`with_index` の本体）がヒープの末尾に組の配列を足すので、ヒープが伸びてよい形で示し直す。 -/
 
 /-- 値の列 `ys`（ヒープによらない）を `PackSeqR` の形にしたもの。 -/
@@ -846,7 +846,7 @@ theorem wi_packSeqR {ms : Methods} {a b d n : Nat} {off : Int} {fs : List (Strin
     exact ⟨_, _, ⟨rfl, rfl⟩, .inr ⟨_, rfl, hQ⟩⟩
 
 /-- `with_index(off)` の Enumerator の `%next_ok` は、元の Enumerator `b` の `%next_ok` を呼ぶ（深さの余裕が 1 増える）。
-段階124 から、覚えたメソッドの名前 `hmeth` を前提にとる（Enumerator を受け手にした `each_slice` などは意味論の対象外にしたため）。 -/
+覚えたメソッドの名前 `hmeth` を前提にとる（Enumerator を受け手にした `each_slice` などは意味論の対象外にしたため）。 -/
 theorem wi_nextOkNil {ms : Methods} {a b d : Nat} {fs : List (String × Value)} {h : Heap}
     (hms : EnumrFree ms) (hf : fieldsGet h a = some fs) (hrecv : Env.lookup fs enumrRecv = .ref "Enumerator" b)
     (hmeth : Env.lookup fs enumrMeth = .sym "with_index")

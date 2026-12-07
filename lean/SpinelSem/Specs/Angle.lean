@@ -32,12 +32,12 @@ theorem program_output (m : IntMode) :
 open SpinelSem.FromRuby
 
 /-!
-### 段階9: Float の `%` と `round(n)` を使う Ruby のプログラムの定理
+### Float の `%` と `round(n)` を使う Ruby のプログラムの定理
 
 `tests/programs/angle.rb`（角度の正規化・2つの角度の差・小数点以下 n 桁の表示）を Ruby のまま書き、
 仕様をここで証明する（docs/decisions/2026-11-30-float-mod-round.md）。
 
-段階6と同じく、仕様は `Float.Model`（IEEE 754 binary64）の演算で書き、誤差の解析はしない。
+前と同じく、仕様は `Float.Model`（IEEE 754 binary64）の演算で書き、誤差の解析はしない。
 `%` の符号の合わせ方は CRuby と Spinel で1か所だけ違う（積 `y * mod` がアンダーフローするとき。`modNeedsAdjust`）ので、
 仕様はモード（`cr = decide (c.mode = .cruby)`）を引数に取る。
 
@@ -120,7 +120,7 @@ theorem show_fixed_call (x : Float.Model) (n : Int) (k : Nat) (c : Ctx) (st : St
   simp [rubym, Angle.Code.«show_fixed», Angle.«show_fixed», Env.lookup_cons, hv, interp_run, hobj, interpStr, dispatch_float]
 
 /-- CRuby モードで正の桁数（C の `int` に収まるもの）なら、`round(n)` は例外にならず Float を返す（`floatRoundDigits` の値）。
-段階15 で 15 桁以上も有理数の経路（`floatRoundRational`）で定まるようになったので、桁数の上限 14 を外した。 -/
+15 桁以上も有理数の経路（`floatRoundRational`）で定まるようになったので、桁数の上限 14 を外した。 -/
 theorem floatRoundN_cruby_pos_all (x : Float.Model) (n : Int) (h1 : 1 ≤ n) (hn : n < 2147483648) :
     ∃ r, floatRoundN .cruby x n = .ok (.float r) := by
   unfold floatRoundN
@@ -130,7 +130,7 @@ theorem floatRoundN_cruby_pos_all (x : Float.Model) (n : Int) (h1 : 1 ≤ n) (hn
   · exact ⟨x, by simp [hz, show (-2147483648 : Int) ≤ n by omega, hn, show (0 : Int) < n by omega]⟩
   · exact ⟨floatRoundDigits x n, by simp [hz, hr1, hr2, show (-2147483648 : Int) ≤ n by omega, hn]⟩
 
-/-- CRuby モードで 1 ≦ n ≦ 14 の桁数なら、`round(n)` は例外にならず Float を返す（段階9 の主張。`floatRoundN_cruby_pos_all` の系）。 -/
+/-- CRuby モードで 1 ≦ n ≦ 14 の桁数なら、`round(n)` は例外にならず Float を返す（主張。`floatRoundN_cruby_pos_all` の系）。 -/
 theorem floatRoundN_cruby_pos (x : Float.Model) (n : Int) (h1 : 1 ≤ n) (h14 : n ≤ 14) :
     ∃ r, floatRoundN .cruby x n = .ok (.float r) :=
   floatRoundN_cruby_pos_all x n h1 (by omega)

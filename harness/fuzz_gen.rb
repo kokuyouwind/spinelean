@@ -12,7 +12,7 @@
 #   外から呼ぶときの第1引数は `(e % 5)` にして、深さを 0..4 に抑える
 # - Integer リテラルは int64 に収める（Spinel の Bignum リテラルは意味論の対象外なので作らない）
 #
-# 段階4・5（docs/decisions/2026-11-30-yield.md）で、配列とブロックも作る:
+# docs/decisions/2026-11-30-yield.md で、配列とブロックも作る:
 #
 # - 整数の配列（リテラル・`push`・`size`・`a[(e % n)]`。n は作ったときの長さで、配列は縮まないので範囲内）
 # - ブロックつきの組み込みメソッド（`a.each do |x| ... end`・`(e % 4).times do |i| ... end`・`a.map { |x| e }`）。
@@ -21,35 +21,35 @@
 #   ブロックを渡す呼び出し `k.y0(e) { |y| 代入...; 式 }`。再帰はしない（Spinel がコンパイルしないため）。
 #   呼び出しは文の直下（代入の右辺か puts の引数）にだけ置き、外の変数の読み書きの順番に頼らない
 #
-# 段階7（docs/decisions/2026-11-30-block-control.md）で、ブロックの制御も作る:
+# docs/decisions/2026-11-30-block-control.md で、ブロックの制御も作る:
 #
 # - each・times のブロックの本体に `next if c` / `break if c`（値なし）
 # - クラス K のメソッドに渡すブロックの本体に `next (e) if c` / `break (e) if c`（値は Integer。呼び出しの値も Integer のまま）
 # - クラス K のメソッドの中の `(if block_given? then yield(e) else e2 end)` と、ブロックなしの呼び出し `k.yN(e)`
 #   （block_given? で守っていない yield に当たれば LocalJumpError。例外クラスも比べる）
 #
-# 段階6（docs/decisions/2026-11-30-float.md）で、Float も作る（プログラムの半分弱）:
+# docs/decisions/2026-11-30-float.md で、Float も作る（プログラムの半分弱）:
 #
 # - 型 :float（リテラル・Float の変数・四則演算・単項マイナス・if・`(e).to_f`。四則演算の片方は Integer でもよい）
 # - 比較（Float 同士と、Float と Integer）
 # - Integer への変換 `(f).to_i` などは、NaN・無限大・int64 の外で CRuby と Spinel が分かれるので、
 #   `(if f < 1.0e15 then (if f > -1.0e15 then (f).round else 0 end) else 0 end)` の形でだけ作る
-# - 段階9 で Float の `%`（右辺はリテラル）と `round(n)`（`[:send0, "round(3)", e]` の形）も作る。段階13 で `floor(n)`・`ceil(n)` も。メソッドの引数と戻り値は Integer と真偽値のまま
+# - Float の `%`（右辺はリテラル）と `round(n)`（`[:send0, "round(3)", e]` の形）も作る。`floor(n)`・`ceil(n)` も。メソッドの引数と戻り値は Integer と真偽値のまま
 #
-# 段階10（docs/decisions/2026-12-01-logic-case.md）で、`&&`・`||`・`!`・複合代入・`case/when` も作る:
+# docs/decisions/2026-12-01-logic-case.md で、`&&`・`||`・`!`・複合代入・`case/when` も作る:
 #
 # - 真偽値の式 `(b && b)`・`(b || b)`・`(!b)` と、Integer の式 `(i && i)`・`(i || i)`（Integer はいつも truthy）
 # - Integer の式 `(case s when 1, 2 then e ... else e end)`（パターンは -2..5 の Integer のリテラル）
 # - 文 `x op= e`（op は + - * / %。トップレベルと each・times のブロックの本体の、外の Integer の変数）
 #
-# 段階11（docs/decisions/2026-12-01-range-until.md）で、Range も作る:
+# docs/decisions/2026-12-01-range-until.md で、Range も作る:
 #
 # - `case/when` のパターンに範囲 `lo..hi`・`lo...hi`（両端は -2..5 の Integer のリテラル）
 # - 真偽値の式 `((lo..hi).include?(e))`（両端は -3..6 の Integer のリテラル）
 # - 文 `(((e) % 4)..((e) % 4)).each do |i| ... end`（両端が式の Range。`times` の文の一部をこの形にする）
 #
-# 段階13（docs/decisions/2026-12-01-fuzz-proc-float-floor.md）で、Proc も作る（プログラムの約 1/3。有無は別の乱数で決めるので、
-# Proc を作らないプログラムは段階12までと同じ）:
+# docs/decisions/2026-12-01-fuzz-proc-float-floor.md で、Proc も作る（プログラムの約 1/3。有無は別の乱数で決めるので、
+# Proc を作らないプログラムはそれまでと同じ）:
 #
 # - `q = proc { |r1, r2| 文...; 式 }` / `lambda { ... }`（引数 0〜2 個、値は Integer）。本体は外の Integer の変数への代入・複合代入と puts、
 #   `next (e) if c`、lambda だけ `return (e) if c`。外の変数（Float の変数を含む）は参照でとらえるので、作った後の代入も見える
@@ -58,49 +58,49 @@
 #   `m(e, &q)`（どちらも文の直下）
 # - メソッドの本体の中でも Proc を作って呼ぶ（引数とメソッドの変数をとらえる）
 #
-# 段階14（docs/decisions/2026-12-01-block-return.md）で、プログラムの最後に次を足す（足すかどうかは別の乱数で決め、
-# 生成はそれまでの生成の後で行うので、足さないプログラムは段階13までと同じ）:
+# docs/decisions/2026-12-01-block-return.md で、プログラムの最後に次を足す（足すかどうかは別の乱数で決め、
+# 生成はそれまでの生成の後で行うので、足さないプログラムはそれまでと同じ）:
 #
 # - クラス K があれば、yield で呼ばれるブロックの中の return を使うメソッド
 #   `def r0(p0) k = K.new; v0 = k.yN(e) { |y| return (e) if c; e }; e end` と、その呼び出し `puts(r0(e))`
 # - `&b` を受け取る Integer のメソッドがあれば、ブロックの break を使う呼び出し `puts(m(e) { |y| break (e) if c; e })`
 # - Integer の桁数つきの丸め `puts(((e) % 10^15).floor(-k))`（floor・ceil・round・truncate、k は 1〜18）
 #
-# 段階15（docs/decisions/2026-12-01-do-while-round15.md）で、段階14の後にさらに次を足す（3割くらい。足さないプログラムは段階14までと同じ）:
+# docs/decisions/2026-12-01-do-while-round15.md で、後にさらに次を足す（3割くらい。足さないプログラムはそれまでと同じ）:
 #
 # - `w = ((e) % 4)` と `begin w -= 1; 文...; end while (w > 0)`（か `end until (w <= 0)`）。本体は each・times と同じ
 #   （外の Integer の変数への代入・複合代入と puts、ときどき `next if c` / `break if c`）。数を減らす文を本体の先頭に置くので、
 #   next でも必ず終わる。w が 0 でも本体は1回実行される
 #
-# 段階16（docs/decisions/2026-12-01-proc-return-home.md）で、段階15の後にさらに次を足す（3割くらい。足さないプログラムは段階15までと同じ）:
+# docs/decisions/2026-12-01-proc-return-home.md で、後にさらに次を足す（3割くらい。足さないプログラムはそれまでと同じ）:
 #
 # - proc を受け取って呼ぶメソッド `def hN(f, x) v = f.call(x); (v + 1) end` と、proc の return を使うメソッド
 #   `def rN(p0) q = proc { |y| return (e) if c; e }; v0 = q.call(e); v1 = hN(q, e); e end`、その呼び出し `puts(rN(e))`。
 #   q の return は、q を作った rN の呼び出しから戻る（hN の中で呼んでも hN を通り抜ける）
 #
-# 段階17（docs/decisions/2026-12-01-hash.md）で、段階16の後にさらに次を足す（3割くらい。足さないプログラムは段階16までと同じ）:
+# docs/decisions/2026-12-01-hash.md で、後にさらに次を足す（3割くらい。足さないプログラムはそれまでと同じ）:
 #
 # - Integer をキーと値にした Hash `hN = {((e) % 5) => (e), ...}`（ときどき `Hash.new(e)`）と、それを使う文を 2〜4 個:
 #   `hN[((e) % 5)] = (e)`、`hN.delete(((e) % 5))`、`puts(hN.fetch(((e) % 5), (e)))`、`puts(hN.size)`、
 #   `hN.each do |k, v| 文... end`（本体は each・times と同じで、k と v を読める）
 #
-# 段階18（docs/decisions/2026-12-01-map-select-sum.md）で、段階17の後にさらに次を足す（3割くらい）:
+# docs/decisions/2026-12-01-map-select-sum.md で、後にさらに次を足す（3割くらい）:
 #
 # - Integer の配列 `aN = [e, ...]` と Hash `hN = {((e) % 5) => (e), ...}` を作り、`puts` を 2〜4 個:
 #   `aN.sum`・`aN.sum { |x| e }`・`aN.select { |x| c }.sum`・`aN.reject { |x| c }.sum`・
 #   `hN.map { |k, v| e }.sum`・`hN.select { |k, v| c }.size`・`hN.sum { |k, v| e }`（ブロックは式1つ）
 #
-# 段階21（docs/decisions/2026-12-01-show-collections.md）で、段階18の文の後に3割くらい、配列をそのまま出す `puts(aN)` と、
+# docs/decisions/2026-12-01-show-collections.md で、文の後に3割くらい、配列をそのまま出す `puts(aN)` と、
 # 配列と Hash を入れ子にした配列の `puts(([aN, [e], hN]).to_s)` を足す
 #
-# 段階35（docs/decisions/2026-12-02-block-builtins.md）で、段階34 の組み込みメソッドを使う文をプログラムの最後に足す
-# （足すかどうかと中身は別の乱数で決めるので、足さないプログラムは段階34までと同じ。`--builtins` で全部のプログラムに足す）:
+# docs/decisions/2026-12-02-block-builtins.md で、組み込みメソッドを使う文をプログラムの最後に足す
+# （足すかどうかと中身は別の乱数で決めるので、足さないプログラムはそれまでと同じ。`--builtins` で全部のプログラムに足す）:
 #
 # - Integer の `(e).even?`・`odd?`・`zero?`・`abs`・`(((e) % 95) + 32).chr`（chr は印字できる ASCII だけ）
 # - Integer の配列 `aN = [e, ...]` と `(aN << (e))`・`first`・`last`・`empty?`・`include?(e)`・`reverse`・`join`・`join(sep)`
 # - String の式（リテラル・chr・`+`・`s * ((e) % 4)`・reverse・upcase・downcase）と `empty?`・`include?(s)`・`ord`・
 #   `split`・`split(sep)`・`chars`（String の配列にも first・include?・reverse・join・length を続ける）
-# - 段階35 のブロックつきのメソッド `((e) % 3).upto(uN) do |i| ... end`・`downto`（uN は新しい変数）・`sN.each_char do |c| ... end`・
+# - ブロックつきのメソッド `((e) % 3).upto(uN) do |i| ... end`・`downto`（uN は新しい変数）・`sN.each_char do |c| ... end`・
 #   `aN.each_slice(k) do |sl| ... end`。本体は外の Integer の変数への代入と puts、ときどき next・break
 
 # プログラムは小さな AST（配列）で持ち、shrink もこの AST の上で行う。
@@ -118,14 +118,14 @@ module Fuzz
   FLOAT_LITS = [0.0, -0.0, 0.1, 0.2, 0.5, 1.5, 2.0, 3.25, -7.5, 1e15, 1e16, 1e-5, 1e-4, 1e300, -1e300, 5e-324,
                 123.456, 1e22, 9007199254740993.0, 0.30000000000000004, 2.5, -2.5].freeze
 
-  # 段階18 の `[:enum, kind, ...]` の種類: [受け手が Hash か, ブロックの引数の数, ブロックの式の型（nil ならブロックなし）]
+  # `[:enum, kind, ...]` の種類: [受け手が Hash か, ブロックの引数の数, ブロックの式の型（nil ならブロックなし）]
   ENUM_KINDS = {
     "sum" => [false, 0, nil], "bsum" => [false, 1, :int], "selsum" => [false, 1, :bool], "rejsum" => [false, 1, :bool],
     "hmapsum" => [true, 2, :int], "hselsize" => [true, 2, :bool], "hsum" => [true, 2, :int],
-    # 段階19（docs/decisions/2026-12-01-count-sort-inject.md）
+    # docs/decisions/2026-12-01-count-sort-inject.md 
     "count" => [false, 0, nil], "bcount" => [false, 1, :bool], "hcount" => [true, 2, :bool], "min" => [false, 0, nil],
     "max" => [false, 0, nil], "sort0" => [false, 0, nil], "inj" => [false, 2, :int], "inj1" => [false, 2, :int],
-    # 段階20（docs/decisions/2026-12-01-each-with-index.md）。`a.each_with_index { |x, y| e }.size`
+    # docs/decisions/2026-12-01-each-with-index.md 。`a.each_with_index { |x, y| e }.size`
     "ewi" => [false, 2, :int]
   }.freeze
 
@@ -143,62 +143,62 @@ module Fuzz
   #   [:arr, [es]] [:size, a] [:index, a, e, n] [:map, a, x, e] [:new, cls] [:yield, e]
   #   [:bcall, recv, name, [args], y, [文..., 式]]   … ブロックつきの呼び出し（クラス K のメソッド）
   #   [:push, a, e] [:each, a, x, [文...]] [:times, e, i, [文...]]   … トップレベルの文
-  #   [:float, x] [:send0, name, e]（`(e).to_f` / `(e).round` など。段階6）
-  #   [:jump, "next"|"break", c, e or nil]  … ブロックの本体の文 `next (e) if c`（段階7）
-  #   [:block_given] [:kcall, recv, name, [args]]（ブロックなしの呼び出し。段階7）
-  #   [:and, a, b] [:or, a, b] [:not, a] [:case, s, [[n, ...], ...], [e, ...], else]（段階10）
-  #   [:opassign, name, op, e]                 … 文 `name op= e`（段階10）
-  #   [:incl, lo, hi, excl, e]                 … `((lo..hi).include?(e))`（段階11。case のパターンは Integer か [lo, hi, excl]）
-  #   [:reach, a, b, excl, i, [文...]]          … 文 `(((a) % 4)..((b) % 4)).each do |i| ... end`（段階11）
-  #   [:ret, c, e]                             … メソッドの本体の文 `return (e) if c`（段階12）
-  #   [:proc, lam, [params], [文..., 式]]       … `proc { |r1| ... }` / `lambda { |r1| ... }`（段階13）
-  #   [:pcall, q, [args]]                      … `q.call(args)`（段階13）
-  #   [:bpcall, m, [args], y, [文..., 式]]       … `m(args) { |y| ... }`（&b を受け取るメソッド。段階13）
-  #   [:ppass, m, [args], q]                   … `m(args, &q)`（段階13）
-  #   [:dowhile, w, until, [文...]]             … 文 `begin w -= 1; 文...; end while (w > 0)` / `end until (w <= 0)`（段階15）
-  #   [:hlit, [[k, v], ...], d]                … `{((k) % 5) => (v), ...}`（d が nil でなければ `Hash.new(d)`。段階17）
-  #   [:hfetch, h, k, d] [:hsize, h]          … `h.fetch(((k) % 5), (d))`・`h.size`（段階17）
-  #   [:hset, h, k, v] [:hdel, h, k]           … 文 `h[((k) % 5)] = (v)`・`h.delete(((k) % 5))`（段階17）
-  #   [:heach, h, k, v, [文...]]               … 文 `h.each do |k, v| ... end`（段階17）
-  #   [:p, e]                                  … `p(e)`（値は e。段階29）
-  #   [:enum, kind, recv, [params], e or nil]  … `recv.sum`・`recv.sum { |x| e }`・`recv.select { |x| e }.sum` など（段階18。ENUM_KINDS）
-  #   [:str, s]                                … String のリテラル（段階35）
-  #   [:sbin, op, a, b]                        … `(a + b)`（String どうし）・`(a * n)`（n は Integer）（段階35）
-  #   [:msend, ty, recv, name, [args]]         … `(recv).name`・`(recv).name(args)`・`(recv << arg)`。ty は値の型（段階35）
-  #   [:bloop, recv, name, [args], x, [文...]]   … 文 `(recv).name(args) do |x| ... end`（upto・downto・each_char・each_slice。段階35）
-  #   [:sym, name] [:const, name]              … Symbol のリテラル `:name`・定数 `NAME`（段階38）
-  #   [:symcase, e, [[[名前...], e]...], e]     … `(case e when :a, :b then e ... else e end)`（段階38）
-  #   [:shlit, [[名前, e]...]]                  … Symbol をキーにした Hash `{a: (e), ...}`（段階38）
-  #   [:sfetch, h, e, d]                       … `h.fetch(e, (d))`（段階38）
-  #   [:const_set, name, e]                    … 文 `NAME = e`（段階38）
-  #   [:masgn, [名前...], [e...]]               … 文 `a, b = e1, e2`（段階38）
-  # メソッド: { name:, params: [..], ret: :int|:bool, rec:, body: [文..., 式], blk: true（`&b` を受け取る。段階13） }
+  #   [:float, x] [:send0, name, e]（`(e).to_f` / `(e).round` など）
+  #   [:jump, "next"|"break", c, e or nil]  … ブロックの本体の文 `next (e) if c`
+  #   [:block_given] [:kcall, recv, name, [args]]（ブロックなしの呼び出し）
+  #   [:and, a, b] [:or, a, b] [:not, a] [:case, s, [[n, ...], ...], [e, ...], else]
+  #   [:opassign, name, op, e]                 … 文 `name op= e`
+  #   [:incl, lo, hi, excl, e]                 … `((lo..hi).include?(e))`（case のパターンは Integer か [lo, hi, excl]）
+  #   [:reach, a, b, excl, i, [文...]]          … 文 `(((a) % 4)..((b) % 4)).each do |i| ... end`
+  #   [:ret, c, e]                             … メソッドの本体の文 `return (e) if c`
+  #   [:proc, lam, [params], [文..., 式]]       … `proc { |r1| ... }` / `lambda { |r1| ... }`
+  #   [:pcall, q, [args]]                      … `q.call(args)`
+  #   [:bpcall, m, [args], y, [文..., 式]]       … `m(args) { |y| ... }`（&b を受け取るメソッド）
+  #   [:ppass, m, [args], q]                   … `m(args, &q)`
+  #   [:dowhile, w, until, [文...]]             … 文 `begin w -= 1; 文...; end while (w > 0)` / `end until (w <= 0)`
+  #   [:hlit, [[k, v], ...], d]                … `{((k) % 5) => (v), ...}`（d が nil でなければ `Hash.new(d)`）
+  #   [:hfetch, h, k, d] [:hsize, h]          … `h.fetch(((k) % 5), (d))`・`h.size`
+  #   [:hset, h, k, v] [:hdel, h, k]           … 文 `h[((k) % 5)] = (v)`・`h.delete(((k) % 5))`
+  #   [:heach, h, k, v, [文...]]               … 文 `h.each do |k, v| ... end`
+  #   [:p, e]                                  … `p(e)`（値は e）
+  #   [:enum, kind, recv, [params], e or nil]  … `recv.sum`・`recv.sum { |x| e }`・`recv.select { |x| e }.sum` など（ENUM_KINDS）
+  #   [:str, s]                                … String のリテラル
+  #   [:sbin, op, a, b]                        … `(a + b)`（String どうし）・`(a * n)`（n は Integer）
+  #   [:msend, ty, recv, name, [args]]         … `(recv).name`・`(recv).name(args)`・`(recv << arg)`。ty は値の型
+  #   [:bloop, recv, name, [args], x, [文...]]   … 文 `(recv).name(args) do |x| ... end`（upto・downto・each_char・each_slice）
+  #   [:sym, name] [:const, name]              … Symbol のリテラル `:name`・定数 `NAME`
+  #   [:symcase, e, [[[名前...], e]...], e]     … `(case e when :a, :b then e ... else e end)`
+  #   [:shlit, [[名前, e]...]]                  … Symbol をキーにした Hash `{a: (e), ...}`
+  #   [:sfetch, h, e, d]                       … `h.fetch(e, (d))`
+  #   [:const_set, name, e]                    … 文 `NAME = e`
+  #   [:masgn, [名前...], [e...]]               … 文 `a, b = e1, e2`
+  # メソッド: { name:, params: [..], ret: :int|:bool, rec:, body: [文..., 式], blk: true（`&b` を受け取る） }
   # クラス: { name: "K", methods: [{ name:, params: ["p0"], ret: :int, rec: false, body: [文..., 式] }] }
   #   [:begres, [文...], [[[クラス...], 変数 or nil, [文...]]...], [文...] or nil]
-  #                                            … 文 `begin ... rescue C => ex ... ensure ... end`（段階39）
-  #   [:raiseif, cond, クラス or nil, msg]      … 文 `raise C, (msg) if cond`（クラスが nil なら `raise (msg) if cond`。段階39）
-  #   [:isa, e, クラス]                         … `(e).is_a?(C)`（段階39）
-  #   [:resmod, e1, e2]                         … `(e1 rescue e2)`（段階39）
-  #   [:exmsg, 変数]                            … `ex.message`（段階39）
-  # メソッドの defaults: [e...]（後ろの引数の既定値）と rescue: [[クラス...], 変数 or nil, [文...]]（メソッドの本体の rescue。段階39）
+  #                                            … 文 `begin ... rescue C => ex ... ensure ... end`
+  #   [:raiseif, cond, クラス or nil, msg]      … 文 `raise C, (msg) if cond`（クラスが nil なら `raise (msg) if cond`）
+  #   [:isa, e, クラス]                         … `(e).is_a?(C)`
+  #   [:resmod, e1, e2]                         … `(e1 rescue e2)`
+  #   [:exmsg, 変数]                            … `ex.message`
+  # メソッドの defaults: [e...]（後ろの引数の既定値）と rescue: [[クラス...], 変数 or nil, [文...]]（メソッドの本体の rescue）
   # プログラム: { methods: [...], klass: クラス or nil, stmts: [...] }
 
   class Gen
     def initialize(rng, max_depth: 3, proc_rng: nil, procs: nil, ext_rng: nil, builtin_rng: nil, builtins: nil, l1_rng: nil, l1: nil,
                    exc_rng: nil)
       @rng = rng
-      # 段階39: 既定引数・is_a?・raise・rescue・ensure の文の中身を決める乱数（L1 の文を足すプログラムだけ。nil なら足さない）
+      # 既定引数・is_a?・raise・rescue・ensure の文の中身を決める乱数（L1 の文を足すプログラムだけ。nil なら足さない）
       @exc_rng = exc_rng
-      # 段階38: Symbol・定数・多重代入の文を足すかどうかと中身を決める乱数（nil なら足さない。`--l1` で全部のプログラムに足す）
+      # Symbol・定数・多重代入の文を足すかどうかと中身を決める乱数（nil なら足さない。`--l1` で全部のプログラムに足す）
       @l1_rng = l1_rng
       @l1_on = l1.nil? ? (l1_rng ? l1_rng.rand < 0.35 : false) : l1
-      # 段階35: 段階34 の組み込みメソッドの文を足すかどうかと中身を決める乱数（nil なら足さない）
+      # 組み込みメソッドの文を足すかどうかと中身を決める乱数（nil なら足さない）
       @builtin_rng = builtin_rng
       @builtins_on = builtins.nil? ? (builtin_rng ? builtin_rng.rand < 0.35 : false) : builtins
-      # 段階14: プログラムの最後に足すものを決める乱数（nil なら足さない）
+      # プログラムの最後に足すものを決める乱数（nil なら足さない）
       @ext_rng = ext_rng
       @max_depth = max_depth
-      # 段階13: Proc を作るかどうかだけは別の乱数で決める（作らないプログラムは段階12までと同じになる）。
+      # Proc を作るかどうかだけは別の乱数で決める（作らないプログラムはそれまでと同じになる）。
       # procs: true なら必ず作る（harness/fuzz.rb --procs）
       @procs_on = procs.nil? ? (proc_rng ? proc_rng.rand < 0.35 : false) : procs
       @pinfo = {}
@@ -220,7 +220,7 @@ module Fuzz
       stmts << [:puts, expr(:int, @max_depth, { methods:, scope: })] unless stmts.any? { !%i[assign push].include?(_1[0]) }
       extend_stage14(methods, klass, scope, stmts) if @ext_rng
       extend_stage15(methods, scope, stmts) if @ext_rng
-      callable = methods.dup # 段階16 の hN・rN（proc を受け取る・作る）は、段階17 の式からも呼ばない
+      callable = methods.dup # hN・rN（proc を受け取る・作る）は、式からも呼ばない
       extend_stage16(methods, scope, stmts) if @ext_rng
       extend_stage17(scope, callable, stmts) if @ext_rng
       extend_stage18(scope, callable, stmts) if @ext_rng
@@ -230,7 +230,7 @@ module Fuzz
       { methods:, klass:, stmts: }
     end
 
-    # 段階39（docs/decisions/2026-12-02-raise-rescue-defaults.md）: 既定引数（引数の数のエラーを含む）・is_a?・raise・rescue・ensure。
+    # docs/decisions/2026-12-02-raise-rescue-defaults.md: 既定引数（引数の数のエラーを含む）・is_a?・raise・rescue・ensure。
     # Spinel モードの整数のあふれ（RangeError）を rescue すると意味論の対象外なので、生成した式を含む本体は StandardError
     # （クラスなしの rescue と `x rescue y`）で捕まえない
     EXC_RAISE = %w[ArgumentError TypeError KeyError IndexError RuntimeError].freeze
@@ -294,7 +294,7 @@ module Fuzz
       r.rand(1..2).times { stmts << [:puts, [:isa, r.rand < 0.8 ? e.call : [:str, "s"], ISA_CLASSES[r.rand(ISA_CLASSES.size)]]] }
     end
 
-    # 段階38（docs/decisions/2026-12-02-symbol-const-masgn.md）: 定数（メソッドの中からの参照と、代入より前の参照の NameError）・
+    # docs/decisions/2026-12-02-symbol-const-masgn.md: 定数（メソッドの中からの参照と、代入より前の参照の NameError）・
     # Symbol（変数・==・case・Symbol をキーにした Hash）・多重代入（右辺が複数・入れ替え・配列の分解・繰り返しの中）
     SYMS = %w[a b c ok ng x? y!].freeze
 
@@ -353,7 +353,7 @@ module Fuzz
       scope[y] = :int
     end
 
-    # 段階35: 段階34 の組み込みメソッド（Integer・Array・String）を使う文
+    # 組み込みメソッド（Integer・Array・String）を使う文
     STR_LITS = ["", "a", "ab c", "  x  y ", "Hello World", "a,b,,c,", ",", "--", "Ruby", "a-b-c"].freeze
     SEPS = [",", " ", "", "-", "ab", "--"].freeze
 
@@ -408,7 +408,7 @@ module Fuzz
       end
     end
 
-    # 段階35: ブロックつきの upto・downto・each_char・each_slice の文。upto・downto の終わりは、ブロックの中で書き換えない新しい変数にする
+    # ブロックつきの upto・downto・each_char・each_slice の文。upto・downto の終わりは、ブロックの中で書き換えない新しい変数にする
     # （終わりの変数をブロックの中で書き換えると Spinel だけ回数が変わる。reports/2026-12-02-upto-limit-reread.md）
     def block_builtin(r, ctx, e, av, sv)
       outer = vars(ctx, :int)
@@ -452,7 +452,7 @@ module Fuzz
       end
     end
 
-    # 段階14: yield で呼ばれるブロックの return、`&b` に渡すブロックの break、Integer の桁数つきの丸め（それぞれ半分くらい）
+    # yield で呼ばれるブロックの return、`&b` に渡すブロックの break、Integer の桁数つきの丸め（それぞれ半分くらい）
     def extend_stage14(methods, klass, scope, stmts)
       ctx = { methods:, scope: }
       if klass && @ext_rng.rand < 0.5
@@ -491,7 +491,7 @@ module Fuzz
       end
     end
 
-    # 段階15: begin ... end while / until（3割くらい。while を含むプログラムは Spinel モードのあふれが対象外になるので多くしない）
+    # begin ... end while / until（3割くらい。while を含むプログラムは Spinel モードのあふれが対象外になるので多くしない）
     def extend_stage15(methods, scope, stmts)
       return unless @ext_rng.rand < 0.3
       ctx = { methods:, scope: }
@@ -500,7 +500,7 @@ module Fuzz
       stmts << [:dowhile, w, chance(0.5), block_body(ctx, w)]
     end
 
-    # 段階17: Integer をキーと値にした Hash（3割くらい）
+    # Integer をキーと値にした Hash（3割くらい）
     def extend_stage17(scope, methods, stmts)
       return unless @ext_rng.rand < 0.3
       ctx = { methods:, scope: }
@@ -523,7 +523,7 @@ module Fuzz
       end
     end
 
-    # 段階18: 配列と Hash の map・select・reject・sum（3割くらい）
+    # 配列と Hash の map・select・reject・sum（3割くらい）
     def extend_stage18(scope, methods, stmts)
       return unless @ext_rng.rand < 0.3
       ctx = { methods:, scope: }
@@ -536,21 +536,21 @@ module Fuzz
       @ext_rng.rand(2..4).times do
         kind = ENUM_KINDS.keys[@ext_rng.rand(ENUM_KINDS.size)]
         recv_hash, nparams, body_type = ENUM_KINDS[kind]
-        # 段階35: トップレベルの変数 `x<n>` と重ならない名前にする（重なると Prism の読み直しと合わない。seed 605:44）
+        # トップレベルの変数 `x<n>` と重ならない名前にする（重なると Prism の読み直しと合わない。seed 605:44）
         params = Array.new(nparams) { fresh(_1.zero? ? "bx" : "by") }
         inner = ctx.merge(scope: scope.merge(params.to_h { [_1, :int] }))
         body = body_type && expr(body_type, @max_depth - 1, inner)
         stmts << [:puts, [:enum, kind, recv_hash ? h : a, params, body]]
       end
-      # 段階20: Hash をそのまま puts する（`{k => v}` の形）
+      # Hash をそのまま puts する（`{k => v}` の形）
       stmts << [:puts, [:var, h]] if @ext_rng.rand < 0.3
-      # 段階21: 配列をそのまま puts する（1要素1行）のと、配列と Hash を入れ子にした配列の to_s
+      # 配列をそのまま puts する（1要素1行）のと、配列と Hash を入れ子にした配列の to_s
       return unless @ext_rng.rand < 0.3
       stmts << [:puts, [:var, a]]
       stmts << [:puts, [:send0, "to_s", [:arr, [[:var, a], [:arr, [e.call]], [:var, h]]]]]
     end
 
-    # 段階16: 作ったメソッドが動いている間の proc の return（3割くらい）
+    # 作ったメソッドが動いている間の proc の return（3割くらい）
     def extend_stage16(methods, scope, stmts)
       return unless @ext_rng.rand < 0.3
       # 式の中から呼ぶメソッドには hN・rN を入れない（hN は proc を受け取る）
@@ -598,7 +598,7 @@ module Fuzz
       params = Array.new(nparams) { "p#{_1}" }
       scope = params.to_h { [_1, :int] }
       me = { name:, params:, ret:, rec: }
-      # 段階13: `&b` を受け取るメソッド（b は引数1つの Proc。b が書き換えるのはトップレベルの変数で、
+      # `&b` を受け取るメソッド（b は引数1つの Proc。b が書き換えるのはトップレベルの変数で、
       # メソッドの中からは見えないので、式の中でも呼ぶ）
       if @procs_on && chance(0.3)
         me[:blk] = true
@@ -639,7 +639,7 @@ module Fuzz
           body << [:assign, "v#{i}", expr(:int, @max_depth - 1, ctx)]
           scope["v#{i}"] = :int
         end
-        # yield を少なくとも1回は通るように、最後の式の前に1つ置く（半分は block_given? で守る。段階7）
+        # yield を少なくとも1回は通るように、最後の式の前に1つ置く（半分は block_given? で守る）
         if body.none? { has_yield?(_1) }
           y = [:yield, expr(:int, @max_depth - 2, ctx)]
           y = [:if, [:block_given], y, expr(:int, @max_depth - 2, ctx)] if chance(0.5)
@@ -653,7 +653,7 @@ module Fuzz
       { name: "K", methods: ms }
     end
 
-    # 段階12: メソッドの本体の最後の式より前に、`return (e) if c` を1つ置く（e はメソッドの戻り値と同じ型）。
+    # メソッドの本体の最後の式より前に、`return (e) if c` を1つ置く（e はメソッドの戻り値と同じ型）。
     # 置いた位置より後で代入する変数は、まだ代入されていない（nil）ので、e と c には使わない
     def insert_return(body, ret, ctx)
       return unless chance(0.3)
@@ -695,7 +695,7 @@ module Fuzz
       end
     end
 
-    # ---- Proc（段階13） ----
+    # ---- Proc ----
 
     def pfresh(prefix) = "#{prefix}#{@pfresh += 1}"
 
@@ -784,7 +784,7 @@ module Fuzz
       end
     end
 
-    # 配列・ブロック・yield のクラスを使う文（段階4・5）
+    # 配列・ブロック・yield のクラスを使う文
     def block_stmt(ctx, klass)
       scope = ctx[:scope]
       arrs = vars(ctx, :arr)
@@ -811,7 +811,7 @@ module Fuzz
         when 0...0.2 then [:push, a, expr(:int, @max_depth - 1, ctx)]
         when 0.2...0.5 then x = fresh("e"); [:each, a, x, block_body(ctx, x)]
         when 0.5...0.6 then i = fresh("i"); [:times, expr(:int, @max_depth - 1, ctx), i, block_body(ctx, i)]
-        when 0.6...0.7 # 段階11
+        when 0.6...0.7
           i = fresh("i")
           [:reach, expr(:int, @max_depth - 1, ctx), expr(:int, @max_depth - 1, ctx), chance(0.5), i, block_body(ctx, i)]
         when 0.7...0.85
@@ -827,14 +827,14 @@ module Fuzz
     end
 
     # each・times のブロックの本体: 外の Integer の変数への代入と puts（1〜2個）。
-    # 段階7: ときどき `next if c` / `break if c` を間に入れる
+    # ときどき `next if c` / `break if c` を間に入れる
     def block_body(ctx, x)
       inner = ctx.merge(scope: ctx[:scope].merge(x => :int))
       outer = vars(ctx, :int)
       body = Array.new(@rng.rand(1..2)) do
         e = expr(:int, @max_depth - 1, inner)
         if !outer.empty? && chance(0.6)
-          # 段階10: 外の変数への複合代入 `x op= e`
+          # 外の変数への複合代入 `x op= e`
           chance(0.3) ? [:opassign, pick(outer), pick(ARITH), e] : [:assign, pick(outer), e]
         else
           [:puts, e]
@@ -844,7 +844,7 @@ module Fuzz
       body
     end
 
-    # ブロックなしの呼び出し k.yN(e)（段階7）
+    # ブロックなしの呼び出し k.yN(e)
     def kcall(klass, ctx)
       m = pick(klass[:methods])
       [:kcall, "k", m[:name], [expr(:int, @max_depth - 1, ctx)]]
@@ -858,7 +858,7 @@ module Fuzz
       outer = vars(ctx, :int)
       body = []
       body << [:assign, pick(outer), expr(:int, @max_depth - 1, inner)] if !outer.empty? && chance(0.5)
-      # 段階7: `next (e) if c` / `break (e) if c`
+      # `next (e) if c` / `break (e) if c`
       if chance(0.35)
         body << [:jump, pick(%w[next break]), expr(:bool, @max_depth - 1, inner), expr(:int, @max_depth - 1, inner)]
       end
@@ -882,7 +882,7 @@ module Fuzz
       chance(0.6) ? pick(FLOAT_LITS) : (@rng.rand * 2 - 1) * 10.0**@rng.rand(-8..20)
     end
 
-    # Float の式（段階6）
+    # Float の式
     def float_expr(depth, ctx)
       d = depth - 1
       case @rng.rand
@@ -894,14 +894,14 @@ module Fuzz
       when 0.6...0.75 then [:if, expr(:bool, d, ctx), expr(:float, d, ctx), expr(:float, d, ctx)]
       when 0.75...0.85 then [:send0, "to_f", expr(:int, d, ctx)]
       when 0.85...0.91
-        # 段階9: Float#%。右辺は絶対値が 1 以上の 0 でないリテラル（積 y * mod がアンダーフローしないので、
+        # Float#%。右辺は絶対値が 1 以上の 0 でないリテラル（積 y * mod がアンダーフローしないので、
         # CRuby と Spinel の符号の合わせ方が同じになる。docs/decisions/2026-11-30-float-mod-round.md）
         [:bin, "%", expr(:float, d, ctx), [:float, pick(FMOD_DIVISORS)]]
       when 0.91...0.95
-        # 段階9: Float#round(n)（1 ≦ n ≦ 14）。正の値だけを丸める（負の値が -0.0 になる場合、Spinel は
+        # Float#round(n)（1 ≦ n ≦ 14）。正の値だけを丸める（負の値が -0.0 になる場合、Spinel は
         # 桁数がリテラルだと 0.0 を返す。reports/2026-11-30-float-round-literal-digits-negative-zero.md）
         f = expr(:float, d, ctx)
-        # 段階13: 半分は Float#floor(n) / Float#ceil(n)（1 ≦ n ≦ 22。負の値もそのまま。-0.0 を 0.0 に直す違いはない）
+        # 半分は Float#floor(n) / Float#ceil(n)（1 ≦ n ≦ 22。負の値もそのまま。-0.0 を 0.0 に直す違いはない）
         return [:send0, "#{pick(%w[floor ceil])}(#{@rng.rand(1..22)})", f] if chance(0.5)
 
         [:send0, "round(#{@rng.rand(1..14)})", [:if, [:bin, ">", f, [:float, 0.0]], f, [:float, 1.5]]]
@@ -929,7 +929,7 @@ module Fuzz
       d = depth - 1
       return [:yield, expr(:int, d, ctx)] if ctx[:yield] && chance(0.15)
 
-      # 段階29: 式の途中の p（出力して値をそのまま返す）。ext_rng がないときは作らない（それまでのシードの形を変えない）
+      # 式の途中の p（出力して値をそのまま返す）。ext_rng がないときは作らない（それまでのシードの形を変えない）
       return [:p, expr(:int, d, ctx)] if @ext_rng && @ext_rng.rand < 0.04
 
       return float_to_int(d, ctx) if @floats && chance(0.1)
@@ -948,8 +948,8 @@ module Fuzz
       when 0...0.45 then [:bin, pick(ARITH), expr(:int, d, ctx), expr(:int, d, ctx)]
       when 0.45...0.55 then [:neg, expr(:int, d, ctx)]
       when 0.55...0.68 then [:if, expr(:bool, d, ctx), expr(:int, d, ctx), expr(:int, d, ctx)]
-      when 0.68...0.72 then [pick(%i[and or]), expr(:int, d, ctx), expr(:int, d, ctx)] # 段階10
-      when 0.72...0.78 then case_expr(d, ctx) # 段階10
+      when 0.68...0.72 then [pick(%i[and or]), expr(:int, d, ctx), expr(:int, d, ctx)]
+      when 0.72...0.78 then case_expr(d, ctx)
       else call_expr(:int, d, ctx) || leaf(:int, ctx)
       end
     end
@@ -965,23 +965,23 @@ module Fuzz
       when 0...0.45 then [:bin, pick(CMP), expr(:int, d, ctx), expr(:int, d, ctx)]
       when 0.45...0.53 then [:bin, pick(%w[== !=]), expr(:bool, d, ctx), expr(:bool, d, ctx)]
       when 0.53...0.65 then [:if, expr(:bool, d, ctx), expr(:bool, d, ctx), expr(:bool, d, ctx)]
-      when 0.65...0.77 then [pick(%i[and or]), expr(:bool, d, ctx), expr(:bool, d, ctx)] # 段階10
-      when 0.77...0.83 then [:not, expr(:bool, d, ctx)] # 段階10
-      when 0.83...0.88 # 段階11
+      when 0.65...0.77 then [pick(%i[and or]), expr(:bool, d, ctx), expr(:bool, d, ctx)]
+      when 0.77...0.83 then [:not, expr(:bool, d, ctx)]
+      when 0.83...0.88
         lo = @rng.rand(-3..3)
         [:incl, lo, lo + @rng.rand(-1..4), chance(0.5), expr(:int, d, ctx)]
       else call_expr(:bool, d, ctx) || leaf(:bool, ctx)
       end
     end
 
-    # `case/when`（段階10）。主語の半分は `(e % 5)` にして、パターンに当たりやすくする
+    # `case/when`。主語の半分は `(e % 5)` にして、パターンに当たりやすくする
     def case_expr(d, ctx)
       sub = expr(:int, d, ctx)
       sub = [:bin, "%", sub, [:int, 5]] if chance(0.5)
       arms = Array.new(@rng.rand(1..3)) do
         Array.new(@rng.rand(1..3)) do
           next @rng.rand(-2..5) unless chance(0.4)
-          # 段階11: 範囲のパターン
+          # 範囲のパターン
           lo = @rng.rand(-2..4)
           [lo, lo + @rng.rand(-1..3), chance(0.5)]
         end
@@ -1052,14 +1052,12 @@ module Fuzz
     when :bpcall
       "#{e[1]}(#{e[2].map { render_expr(_1) }.join(', ')}) { |#{e[3]}| #{e[4].map { render_stmt(_1) }.join('; ')} }"
     when :ppass then "#{e[1]}(#{[*e[2].map { render_expr(_1) }, "&#{e[3]}"].join(', ')})"
-    # 段階17
     when :hlit
       if e[2] then "Hash.new(#{render_expr(e[2])})"
       else "{#{e[1].map { |k, v| "((#{render_expr(k)}) % 5) => (#{render_expr(v)})" }.join(', ')}}"
       end
     when :hfetch then "#{e[1]}.fetch(((#{render_expr(e[2])}) % 5), (#{render_expr(e[3])}))"
     when :hsize then "#{e[1]}.size"
-    # 段階38
     when :sym then ":#{e[1]}"
     when :const then e[1]
     when :symcase
@@ -1067,18 +1065,15 @@ module Fuzz
       "(case #{render_expr(e[1])} #{whens} else #{render_expr(e[3])} end)"
     when :shlit then "{#{e[1].map { |k, v| "#{k}: (#{render_expr(v)})" }.join(', ')}}"
     when :sfetch then "#{e[1]}.fetch(#{render_expr(e[2])}, (#{render_expr(e[3])}))"
-    # 段階39
     when :isa then "(#{render_expr(e[1])}).is_a?(#{e[2]})"
     when :resmod then "(#{render_expr(e[1])} rescue #{render_expr(e[2])})"
     when :exmsg then "#{e[1]}.message"
-    # 段階35
     when :str then e[1].inspect
     when :sbin then "(#{render_expr(e[2])} #{e[1]} #{render_expr(e[3])})"
     when :msend
       if e[3] == "<<" then "(#{render_expr(e[2])} << #{render_expr(e[4][0])})"
       else "(#{render_expr(e[2])}).#{e[3]}#{e[4].empty? ? '' : "(#{e[4].map { render_expr(_1) }.join(', ')})"}"
       end
-    # 段階18
     when :enum
       blk = e[3].empty? ? "" : " { |#{e[3].join(', ')}| #{render_expr(e[4])} }"
       case e[1]
@@ -1088,13 +1083,11 @@ module Fuzz
       when "rejsum" then "#{e[2]}.reject#{blk}.sum"
       when "hmapsum" then "#{e[2]}.map#{blk}.sum"
       when "hselsize" then "#{e[2]}.select#{blk}.size"
-      # 段階19
       when "count", "min", "max" then "#{e[2]}.#{e[1]}"
       when "bcount", "hcount" then "#{e[2]}.count#{blk}"
       when "sort0" then "#{e[2]}.sort[0]"
       when "inj" then "#{e[2]}.inject#{blk}"
       when "inj1" then "#{e[2]}.inject(1)#{blk}"
-      # 段階20
       when "ewi" then "#{e[2]}.each_with_index#{blk}.size"
       end
     else raise ArgumentError, "not an expression: #{e.inspect}"
@@ -1121,7 +1114,6 @@ module Fuzz
     when :hdel then "#{indent}#{s[1]}.delete(((#{render_expr(s[2])}) % 5))"
     when :const_set then "#{indent}#{s[1]} = #{render_expr(s[2])}"
     when :masgn then "#{indent}#{s[1].join(', ')} = #{s[2].map { render_expr(_1) }.join(', ')}"
-    # 段階39
     when :raiseif then "#{indent}raise #{s[2] ? "#{s[2]}, " : ''}(#{render_expr(s[3])}) if #{render_expr(s[1])}"
     when :begres
       inner = "#{indent}  "
@@ -1139,7 +1131,7 @@ module Fuzz
     when :heach
       body = s[4].map { render_stmt(_1, "#{indent}  ") }.join("\n")
       "#{indent}#{s[1]}.each do |#{s[2]}, #{s[3]}|\n#{body}\n#{indent}end"
-    when :bloop # 段階35
+    when :bloop
       body = s[5].map { render_stmt(_1, "#{indent}  ") }.join("\n")
       args = s[3].empty? ? "" : "(#{s[3].map { render_expr(_1) }.join(', ')})"
       "#{indent}(#{render_expr(s[1])}).#{s[2]}#{args} do |#{s[4]}|\n#{body}\n#{indent}end"
@@ -1153,7 +1145,7 @@ module Fuzz
   def render(prog)
     defs = prog[:methods].map do |m|
       body = m[:body].map { render_stmt(_1, "  ") }.join("\n")
-      # 段階39: 既定引数（後ろの引数）とメソッドの本体の rescue
+      # 既定引数（後ろの引数）とメソッドの本体の rescue
       ps = m[:params].dup
       (m[:defaults] || []).each_with_index { |d, i| j = ps.size - m[:defaults].size + i; ps[j] = "#{ps[j]} = (#{render_expr(d)})" }
       res = ""

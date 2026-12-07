@@ -1,14 +1,14 @@
 import SpinelSem.EnumSelfLemmas
 
 /-!
-# 段階109: `each` のブロックが例外で抜ける形と、Enumerator 自身を書き換えるブロックを渡す `map`
+# `each` のブロックが例外で抜ける形と、Enumerator 自身を書き換えるブロックを渡す `map`
 
 docs/decisions/2026-12-06-enum-stop-iter.md。
 
 - `arr_enum_chunkStopsE`（`PartitionLemmas.lean`）: 配列の `each` の Enumerator の `each`・`%each_pack` は、ブロックが `break` だけでなく
-  例外（たとえば同じ Enumerator の `next` が最後で起こす StopIteration）で抜けても、同じ失敗で終わる。段階108 の
+  例外（たとえば同じ Enumerator の `next` が最後で起こす StopIteration）で抜けても、同じ失敗で終わる。
   `arr_enum_chunkStopsW`（`break` だけの形）はその系
-- `enumr_map_endWM`（`ChunkMapLemmas.lean`）: Enumerator の `map` の、ブロックが決まった番地を書き換えてよい形。段階63 の
+- `enumr_map_endWM`（`ChunkMapLemmas.lean`）: Enumerator の `map` の、ブロックが決まった番地を書き換えてよい形。
   `enumr_map_endW`（ブロックはヒープの末尾に足すだけ）はその系
 - `chunkYieldsW_of_chunkStopsW`: 止まらないブロックについては、`ChunkStopsW` から `ChunkYieldsW` が従う（前提 `P` つき）
 - `enumr_arr_map_mut`: 配列の `each` の Enumerator の `map` は、ブロックが Enumerator 自身（`next` の位置）などを書き換えても、
@@ -42,7 +42,7 @@ theorem arr_enum_packYieldsW {ms : Methods} {k a b : Nat} {ys : List Value} {c :
       (a := a) (b := b) (ys := ys) (c := c) (h := h ++ [.arr []]) (.inl rfl)
       (hms _ (by decide)) (fun h' => h'.elim hbW (by omega)) (arrGet_append_list ha _) hfuel)
 
-/-- 段階111: Range の `each` の Enumerator の `%each_pack` は、ブロックが番地 `W0` と、呼び出し側が作った結果の配列
+/-- Range の `each` の Enumerator の `%each_pack` は、ブロックが番地 `W0` と、呼び出し側が作った結果の配列
 （番地 `h.length`）を書き換えても、Range の要素を順に渡して正常に終わる（ブロックが止まらなければ。`arr_enum_packYieldsW` の Range 版）。 -/
 theorem range_enum_packYieldsW {ms : Methods} {k a : Nat} {lo up : Int} {x : Bool} {c : Ctx} {h : Heap} {W0 : Nat → Prop}
     (hms : EnumrFree ms) (hfuel : rangeLen lo up x < c.fuel) :
@@ -61,7 +61,7 @@ theorem arrEnumRecv_of_append {h : Heap} {a b : Nat} (hR : ArrEnumRecv h a b) :
     ∀ s : St, s.heap = h ++ [.arr []] → ArrEnumRecv s.heap a b :=
   enumRecv_of_append hR
 
-/-- **`each` の Enumerator の `map`（呼ぶときの状態の前提 `P` を問わない形）**（段階112）: `enumr_each_map_mut` の、Enumerator が覚えた受け手の前提を
+/-- **`each` の Enumerator の `map`（呼ぶときの状態の前提 `P` を問わない形）**: `enumr_each_map_mut` の、Enumerator が覚えた受け手の前提を
 `EnumRecv` から任意の `P` にした形。`%each_pack` の約束ごと `hpack` が `P` のもとで成り立てばよい（ArithmeticSequence は
 `aseq_enum_packYieldsW` を渡す）。`enumr_each_map_mut` はその系。 -/
 theorem enumr_pack_map_mut {ms : Methods} {k a : Nat} {P : St → Prop} {ys : List Value} {c : Ctx} {h : Heap} {W0 : Nat → Prop}
@@ -86,7 +86,7 @@ theorem enumr_pack_map_mut {ms : Methods} {k a : Nat} {P : St → Prop} {ys : Li
   subst hv
   exact hY i hi vs s hJ hu hl
 
-/-- **`each` の Enumerator の `map`（ブロックが決まった番地を書き換えてよい形、受け手を問わない形）**（段階111）: 番地 `a` の
+/-- **`each` の Enumerator の `map`（ブロックが決まった番地を書き換えてよい形、受け手を問わない形）**: 番地 `a` の
 Enumerator が値 `rv` の `each` を覚えていて、その `%each_pack` が値の列 `ys` を順に渡すなら（`hpack`。配列は
 `arr_enum_packYieldsW`、Range は `range_enum_packYieldsW`）、`e.map { ... }` は `ys` を順にブロックに渡し、ブロックの値を集めた
 新しい配列（番地 `h.length`）を返す。ブロックは呼び出しの前からある番地 `W0` を書き換えてよい（Enumerator の番地 `a` を含めてよい）。 -/

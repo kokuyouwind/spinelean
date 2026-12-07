@@ -31,7 +31,7 @@ theorem program_output (m : IntMode) :
 
 
 /-!
-### 段階63: ブロックを覚える `chunk` の Enumerator の `map`
+### ブロックを覚える `chunk` の Enumerator の `map`
 
 `run_sizes` は `xs.chunk { |x| x.even? }` の Enumerator を `map { |_k, v| v.size }` で回し、区切りの長さの配列を返す。
 `%chunk_e` が組の配列と Enumerator を作ること（`arr_chunk_enumr`）と、その Enumerator の `map` が区切りを順にブロックに渡して

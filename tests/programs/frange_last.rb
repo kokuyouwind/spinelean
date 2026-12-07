@@ -1,4 +1,4 @@
-# 段階102: 始まりが Integer で終わりが Float の Range の last(n)（docs/decisions/2026-12-05-frange-last-endless-index.md）
+# 始まりが Integer で終わりが Float の Range の last(n)（docs/decisions/2026-12-05-frange-last-endless-index.md）
 # 終わりが Integer でないので、CRuby の range_last は to_a の last(n) になる
 
 # 1 から f（Float）までの Integer の、末尾の n 個

@@ -2,13 +2,13 @@ import SpinelSem.RangeLastLemmas
 import SpinelSem.ArrayFirstLastLemmas
 
 /-!
-# 段階102: 始まりが Integer で終わりが Float の Range の `to_a` と `last(n)`
+# 始まりが Integer で終わりが Float の Range の `to_a` と `last(n)`
 
 docs/decisions/2026-12-05-frange-last-endless-index.md。`(1..2.5).last(n)` は、終わりが Integer でないので `rangeLastM` の
 `rb_int_range_last` の枝に入らず、`to_a` の `last(n)`（CRuby の `rb_ary_last(argc, argv, rb_Array(range))`）になる。
 
 - `frange_to_a_call`: `(a..f).to_a`（`a` は Integer）は、`each` が渡す `N` 個の値 `a, a + 1, ..., a + N - 1` の新しい配列
-  （`N` は `frangeIn` で決まる。段階98 の `each_frange_inv` の当てはめ）
+  （`N` は `frangeIn` で決まる。`each_frange_inv` の当てはめ）
 - `frange_last_call`: `(a..f).last(n)`（`0 <= n`、終わり `f` は Integer でも nil でもない）は、上の配列の末尾の `n` 個
   （`lastN`）の新しい配列。途中の `to_a` の配列もヒープに残る
 - `frange_last_neg_call`: 負の `n` は `to_a` を作ったあとで ArgumentError
@@ -19,7 +19,7 @@ namespace SpinelSem
 theorem builtinEnumTarget_rangeToA : builtinEnumTarget? "Range#to_a" = some (enumMethod "Range" "to_a" [] [] enumToAE, false) := by
   with_unfolding_all rfl
 
-/-- Float の Range の Enumerable の本体に渡すメソッド（`frangeFallback`）は、メソッド表の `Range#f` を呼ぶ。段階118: String の
+/-- Float の Range の Enumerable の本体に渡すメソッド（`frangeFallback`）は、メソッド表の `Range#f` を呼ぶ。String の
 Range のブロックなしの `step` は本体に渡さないので、その形でない前提 `hs` をつけた（`f` が `step` でなければ既定値の `by simp` で省ける）。 -/
 theorem dispatch_frange_fallback (call : Callee) (lo hi : RangeEnd) (x : Bool) (f : String) (vs : List Value)
     (hb : frangeFallback hi f = true := by first | decide | rfl) (hs : (lo.isStr && decide (f = "step")) = false := by simp) :

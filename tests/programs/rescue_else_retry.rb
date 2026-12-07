@@ -1,4 +1,4 @@
-# 段階41: rescue の else と retry（docs/decisions/2026-12-02-struct-retry.md）
+# rescue の else と retry（docs/decisions/2026-12-02-struct-retry.md）
 def attempt(n)
   tries = 0
   begin

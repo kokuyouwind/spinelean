@@ -1,7 +1,7 @@
 import SpinelSem.StringLemmas
 
 /-!
-# 段階3: 値オブジェクトを使う仕様の証明の補題
+# 値オブジェクトを使う仕様の証明の補題
 
 - `attr_reader` のメソッドの呼び出しは、インスタンス変数の値を返す（`table_reader`、`dispatch_reader`）
 - `C.new(...)` は、initialize の本体を作りかけのオブジェクト `%ctor` とともに実行し、最後の `%ctor` を返す（`table_ctor`）

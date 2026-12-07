@@ -2,9 +2,9 @@ import SpinelSem.ArrFindLemmas
 import SpinelSem.HashLemmas
 
 /-!
-# 段階57: 組み込みの Range と Hash の `find`・`any?`（ブロックつき）の一般の仕様
+# 組み込みの Range と Hash の `find`・`any?`（ブロックつき）の一般の仕様
 
-docs/decisions/2026-12-03-range-hash-find.md。段階54 の `arr_find_call`・`arr_any_call`（ArrFindLemmas.lean）の Range 版と Hash 版。
+docs/decisions/2026-12-03-range-hash-find.md。`arr_find_call`・`arr_any_call`（ArrFindLemmas.lean）の Range 版と Hash 版。
 組み込みの Range・Hash の `find`・`any?` も Enumerable の本体（`builtinEnumTable` の `Range#find` など）が動かす。
 
 - Range: 本体の `self.each { ... }` は組み込みの `Range#each`（`blockSendO`）になるので、途中で止まる `each_range_stops`
@@ -247,7 +247,7 @@ theorem arrGet_hashIterSet {st : St} {a b : Nat} {f : Nat → Nat} {xs : List Va
     simp [St.setHeap, arrGet, List.getElem?_set_ne hne] at hb ⊢; exact hb
   · exact hb
 
-/-- **組の値が書き換わりうる Hash の `%each_assoc` の繰り返し（段階92）**: 回数ははじめの組の数 `es.length` で決まり、`i` 回目は
+/-- **組の値が書き換わりうる Hash の `%each_assoc` の繰り返し**: 回数ははじめの組の数 `es.length` で決まり、`i` 回目は
 そのときの Hash の `i` 番目の組を読む。不変条件 `I i` のもとで Hash の `i` 番目の組が `es[i]` なら（ブロックが前の回でまだ読んでいない
 組の値を書き換えたときは、書き換えた値を `es` に入れておく）、各回は `es[i]` の新しい配列を渡す。 -/
 theorem blockLoop_assoc_mut {blk : List Value → St → Outcome Value} {a : Nat} {es : List (Value × Value)}
@@ -294,7 +294,7 @@ theorem blockLoop_assoc_stops {blk : List Value → St → Outcome Value} {a : N
       (∃ e s', blockLoop (hashAssocBlk blk a) (timesNext es.length) i n s = (.error e, s') ∧ Q e s') :=
   blockLoop_assoc_mut I Q (fun i hi s hI => ⟨es, d, m, hh i s hI, List.getElem?_eq_getElem hi⟩) hstep
 
-/-- **組の値が書き換わりうる Hash の `%each_assoc`（段階92）**: はじめの Hash の組 `es0` と同じ数の組の列 `es` について、
+/-- **組の値が書き換わりうる Hash の `%each_assoc`**: はじめの Hash の組 `es0` と同じ数の組の列 `es` について、
 `blockLoop_assoc_mut` の条件のもとで、`each_assoc_stops` と同じ形で終わる。 -/
 theorem each_assoc_mut {blk : List Value → St → Outcome Value} {a : Nat} {es0 es : List (Value × Value)} {d : Value} {m : Nat}
     {bound : Nat} {st : St} (I : Nat → St → Prop) (Q : Error → St → Prop) (h0 : hashGet st.heap a = some (es0, d, m))

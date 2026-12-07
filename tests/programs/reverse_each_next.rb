@@ -1,4 +1,4 @@
-# 段階117: 配列の reverse_each の Enumerator の next・peek・rewind（CRuby の Fiber の中の rb_ary_reverse_each）
+# 配列の reverse_each の Enumerator の next・peek・rewind（CRuby の Fiber の中の rb_ary_reverse_each）
 # 配列を書き換えない形。書き換える形は spinel_bug_reverse_each_next_live_array.rb（Spinel は作ったときの配列を回す）
 a = [10, 20, 30]
 e = a.reverse_each

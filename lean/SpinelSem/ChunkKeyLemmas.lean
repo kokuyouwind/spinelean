@@ -1,7 +1,7 @@
 import SpinelSem.EnumrSelectLemmas
 
 /-!
-# 段階70: `chunk` のブロックが Symbol・nil・特別な Symbol を返す場合
+# `chunk` のブロックが Symbol・nil・特別な Symbol を返す場合
 
 docs/decisions/2026-12-03-chunk-keys.md。CRuby の `chunk`（enum.c の `chunk_ii`）は、ブロックの値（キー）が
 
@@ -10,8 +10,8 @@ docs/decisions/2026-12-03-chunk-keys.md。CRuby の `chunk`（enum.c の `chunk_
 - ほかの `_` で始まる Symbol なら RuntimeError
 - それ以外なら、ふつうのキーとして、同じキー（`==`）が続くあいだ同じ区切りに入れる
 
-と扱う。意味論（`enumChunkE`・`enumChunkPE`）は段階50 からこの手順どおりだが、段階60〜69 の一般の仕様はキーを
-Integer・true / false・String（`PlainKey`）に限っていた。段階70 でそれを広げた。特別な値を含むキーの区切りのモデル `chunkRunsK` と
+と扱う。意味論（`enumChunkE`・`enumChunkPE`）はこの手順どおりだが、一般の仕様はキーを
+Integer・true / false・String（`PlainKey`）に限っていた。それを広げた。特別な値を含むキーの区切りのモデル `chunkRunsK` と
 キーの種類（`NormKey`・`ChunkKey`）は `ChunkModel.lean`、中心の繰り返しと受け渡しの段の一般の仕様（`arr_chunk_p_stopsK`・
 `enumr_chunk_packK` など）は `ChunkPLemmas.lean`・`ChunkEachLemmas.lean`、区切りの中身の性質（`chunkRunsK_flatten`・
 `chunkRunsK_key_not_drop`・`chunkRunsK_ne_nil`・`chunkRunsK_alone`）は `ChunkRunLemmas.lean` にある。ここには次を置く。
@@ -25,7 +25,7 @@ namespace SpinelSem
 
 /-! ### `to_a`・`select`・`reject`・`map`（キーに `ChunkKey` を許す形） -/
 
-/-- 段階70: `enumr_chunk_to_a` の、キーに Symbol・nil・`:_separator`・`:_alone`（`ChunkKey`）を許す形。区切りは `chunkRunsK`。 -/
+/-- `enumr_chunk_to_a` の、キーに Symbol・nil・`:_separator`・`:_alone`（`ChunkKey`）を許す形。区切りは `chunkRunsK`。 -/
 theorem enumr_chunk_to_aK {ms : Methods} {k a w b p : Nat} {f : String} {fs : List (String × Value)} {c : Ctx} {h : Heap}
     {ys ks : List Value}
     (htgt : builtinEnumTarget? ("Enumerator#" ++ f) = some (enumMethod "Enumerator" f [] [] enumrToABody, false))
@@ -50,7 +50,7 @@ theorem enumr_chunk_to_aK {ms : Methods} {k a w b p : Nat} {f : String} {fs : Li
   rwa [List.take_of_length_le (Nat.le_refl _)] at hR
 
 
-/-- 段階70: `enumr_chunk_select` の、キーに Symbol・nil・`:_separator`・`:_alone`（`ChunkKey`）を許す形。区切りは `chunkRunsK`。 -/
+/-- `enumr_chunk_select` の、キーに Symbol・nil・`:_separator`・`:_alone`（`ChunkKey`）を許す形。区切りは `chunkRunsK`。 -/
 theorem enumr_chunk_selectK {ms : Methods} {k a w b p : Nat} {f : String} {fs : List (String × Value)} {c : Ctx} {h : Heap}
     {ys ks : List Value} {g : Value × List Value → Bool}
     (htgt : builtinEnumTarget? (blockName ("Enumerator#" ++ f)) = some (enumMethod "Enumerator" f [] [] (enumrSelBody f), true))
@@ -97,7 +97,7 @@ theorem enumr_chunk_selectK {ms : Methods} {k a w b p : Nat} {f : String} {fs : 
   rwa [List.take_of_length_le (Nat.le_refl _)] at hR
 
 
-/-- 段階70: `enumr_chunk_reject` の、キーに Symbol・nil・`:_separator`・`:_alone`（`ChunkKey`）を許す形。区切りは `chunkRunsK`。 -/
+/-- `enumr_chunk_reject` の、キーに Symbol・nil・`:_separator`・`:_alone`（`ChunkKey`）を許す形。区切りは `chunkRunsK`。 -/
 theorem enumr_chunk_rejectK {ms : Methods} {k a w b p : Nat} {fs : List (String × Value)} {c : Ctx} {h : Heap}
     {ys ks : List Value} {g : Value × List Value → Bool}
     (hms : NoDef ms "Enumerator#reject&")
@@ -146,7 +146,7 @@ theorem enumr_chunk_rejectK {ms : Methods} {k a w b p : Nat} {fs : List (String 
   rwa [List.take_of_length_le (Nat.le_refl _)] at hR
 
 
-/-- 段階70: `enumr_chunk_map` の、キーに Symbol・nil・`:_separator`・`:_alone`（`ChunkKey`）を許す形。区切りは `chunkRunsK`。 -/
+/-- `enumr_chunk_map` の、キーに Symbol・nil・`:_separator`・`:_alone`（`ChunkKey`）を許す形。区切りは `chunkRunsK`。 -/
 theorem enumr_chunk_mapK {ms : Methods} {k a w b p : Nat} {fs : List (String × Value)} {c : Ctx} {h : Heap}
     {ys ks : List Value}
     (hms : NoDef ms "Enumerator#map&")

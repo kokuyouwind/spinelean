@@ -1,10 +1,10 @@
 import SpinelSem.MapWithIndexLemmas
 
 /-!
-# 段階107: 元の配列を書き換えるブロックを渡す `map`
+# 元の配列を書き換えるブロックを渡す `map`
 
 docs/decisions/2026-12-06-map-mutating.md。組み込みの `Array#map` は毎回いまの配列の長さを読み直す（CRuby の `rb_ary_collect`。
-意味論の `arrNext` も同じ）。そこで、ブロックが受け手の配列を縮めれば早く終わり、伸ばせば長く続く。段階106 までの `map` の補題は
+意味論の `arrNext` も同じ）。そこで、ブロックが受け手の配列を縮めれば早く終わり、伸ばせば長く続く。以前の `map` の補題は
 配列が書き換わらないこと（`¬ W b`）を前提にしていた。
 
 - `map_arr_valsD`: **ブロックつきの `Array#map` の一般の仕様（元の配列が書き換わりうる形）**
@@ -13,7 +13,7 @@ docs/decisions/2026-12-06-map-mutating.md。組み込みの `Array#map` は毎�
   （ブロックが `xs` を書き換えてよい形。`enumr_with_index0_mapsD` は引数を省いた `with_index`）
 
 繰り返しの補題 `blockLoop_valsD`、約束ごと `PackMapsD`、配列の `map` の Enumerator の当てはめ `arr_map_packMapsD` は
-`MapWithIndexLemmas.lean` にある（段階106 の `blockLoop_arr_valsL`・`arr_map_packMapsW` はその系）。
+`MapWithIndexLemmas.lean` にある（`blockLoop_arr_valsL`・`arr_map_packMapsW` はその系）。
 -/
 
 namespace SpinelSem

@@ -32,7 +32,7 @@ theorem program_output (m : IntMode) :
 
 
 /-!
-### 段階78: Array#shift、ブロックつきの uniq・delete
+### Array#shift、ブロックつきの uniq・delete
 
 - `pop_front(xs)` は `xs.shift`、`take_front(xs, n)` は `xs.shift(n)`（`arr_shift_run`・`arr_shift_n_run`）
 - `drain_sum(xs)` は `while !xs.empty?; s += xs.shift; end`: 要素の和を返し、配列を空にする（while の不変条件）

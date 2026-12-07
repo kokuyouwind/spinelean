@@ -1,4 +1,4 @@
-# 段階7: 入れ子のブロックからの break がどの呼び出しを終えるか（docs/decisions/2026-11-30-block-control.md）
+# 入れ子のブロックからの break がどの呼び出しを終えるか（docs/decisions/2026-11-30-block-control.md）
 def run_a
   yield
   puts "a-end"

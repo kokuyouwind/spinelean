@@ -1,4 +1,4 @@
-# 段階125: Integer の Range の size の仕様（docs/decisions/2026-12-07-int-range-size.md）。
+# Integer の Range の size の仕様（docs/decisions/2026-12-07-int-range-size.md）。
 # 端がどちらも Integer の Range の size は要素の数で、Range の Enumerator の size もそこから数える
 
 # a から b までの Integer の数

@@ -1,5 +1,5 @@
-# bin/spinelean check の確認用（make check の spinelean-smoke。段階24）。
-# メソッドから呼んだメソッドの、ブロックの中で意味論の対象外になる（NaN どうしの ==。段階75 までは違う配列どうしの == の例だった）。
+# bin/spinelean check の確認用（make check の spinelean-smoke）。
+# メソッドから呼んだメソッドの、ブロックの中で意味論の対象外になる（NaN どうしの ==。以前は違う配列どうしの == の例だった）。
 # check は止まった行と、そこまでの呼び出しの並び（ブロック ← メソッド ← メソッド ← トップレベル）を知らせる
 def include_row?(rows, row)
   found = false

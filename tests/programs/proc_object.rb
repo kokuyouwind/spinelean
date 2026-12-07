@@ -1,4 +1,4 @@
-# Proc とオブジェクト（段階8）: インスタンス変数を読む Proc、&blk を受け取るインスタンスメソッド、self をとらえる Proc
+# Proc とオブジェクト: インスタンス変数を読む Proc、&blk を受け取るインスタンスメソッド、self をとらえる Proc
 class Acc
   attr_reader :total
 

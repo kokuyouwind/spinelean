@@ -31,7 +31,7 @@ theorem program_output (m : IntMode) :
 
 
 /-!
-### 段階52: 外部イテレータ（`Enumerator#next` と `loop`）の一般の仕様から
+### 外部イテレータ（`Enumerator#next` と `loop`）の一般の仕様から
 
 `ext_sum` は `xs.each` で作った Enumerator を `loop` の中で `next` して足していく。`arr_each_enumr`（ブロックなしの `each` は
 位置 0 の Enumerator を作る）、`arr_enum_next`（`next` は i 番目を返して位置を進める）、`arr_enum_next_end`（最後まで回ったら

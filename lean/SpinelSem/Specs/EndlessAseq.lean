@@ -30,11 +30,11 @@ theorem program_output (m : IntMode) :
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
 /-!
-### 段階85: `next_next_peek` — 終わりのない ArithmeticSequence の外部イテレータ
+### `next_next_peek` — 終わりのない ArithmeticSequence の外部イテレータ
 
 `e = a.step(nil, s)` を作り（`int_step_inf_aseq`）、`e.next` を2回、`e.peek` を1回呼ぶ。`next` と `peek` は `%each_pack` を
 最初から回し直して `@%pos` 番目で `break` するので、終わりのない列でも止まる（`enumr_aseq_inf_next`・`enumr_aseq_inf_peek`）。
-値が Fixnum の範囲に収まること（CRuby が C の long で足すため。段階84）。
+値が Fixnum の範囲に収まること（CRuby が C の long で足すため）。
 -/
 
 def eaMs : Methods := [EndlessAseq.«next_next_peek», EndlessAseq.«first_sum»]

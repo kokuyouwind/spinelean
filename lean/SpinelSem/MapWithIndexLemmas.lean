@@ -2,11 +2,11 @@ import SpinelSem.EndlessWithIndexLemmas
 import SpinelSem.ChunkKeyIndexLemmas
 
 /-!
-# 段階105: ブロックの値を使う `with_index`・`each_with_index`（`map.with_index(1).each { ... }`）
+# ブロックの値を使う `with_index`・`each_with_index`（`map.with_index(1).each { ... }`）
 
 docs/decisions/2026-12-06-enumerator-block-value.md。`[3, 4].map.with_index(1).each { |x, i| x * i }` は、Enumerator の `each` が
 `with_index(1)` の本体を通って `map` にブロックを渡すので、ブロックの値を集めた新しい配列 `[3, 8]` を返す（CRuby。Spinel は元の配列を
-返す。`reports/2026-12-05-with-index-enumerator-each-value.md`）。段階104 までは、覚えたメソッドがブロックの値を使うもの（`map` など）
+返す。`reports/2026-12-05-with-index-enumerator-each-value.md`）。以前は、覚えたメソッドがブロックの値を使うもの（`map` など）
 なら意味論の対象外だった。
 
 - `PackMaps`: **値を順に渡し、ブロックの値を集めた新しい配列を返す呼び出し**（`map` の Enumerator の `%each_pack`）の約束ごと
@@ -35,7 +35,7 @@ def PackMaps (run : Blk → St → Outcome Value) (h : Heap) (n : Nat) (R : Nat 
       s'.env = st.env ∧ (∃ t, s'.heap = h ++ t) ∧ J n s'
 
 /-- **値を順にブロックに渡し、ブロックの値を集めた新しい配列を返す呼び出し（ブロックの値が状態で決まる形）**: `PackMaps` の
-一般化（段階106）。不変条件 `J vs` は、それまでにブロックが返した値の列 `vs` を引数にとる。ブロック `y` が `vs.length` 番目
+一般化。不変条件 `J vs` は、それまでにブロックが返した値の列 `vs` を引数にとる。ブロック `y` が `vs.length` 番目
 （`< n`）の値 `v`（`R vs.length` を満たす）を受けて値 `w` を返し、番地 `W` だけを書き換えて（とヒープの末尾に足して）`J vs` を
 `J (vs ++ [w])` に進めるなら、`run y st` は長さ `n` の値の列 `vs` の新しい配列をヒープの末尾に置いてその番地を返し、`J vs` が成り立つ。
 ブロックの値は添字だけでなく、外の変数（`t += x`）や新しく作った配列の番地（`[i, x]`）によって決まってよい。 -/
@@ -64,7 +64,7 @@ theorem packMaps_of_W {run : Blk → St → Outcome Value} {h : Heap} {n : Nat} 
   rw [← hvs]
   exact ⟨s', hrun, he, heapUpd_false_iff.1 hu, hJ⟩
 
-/-- **値を順にブロックに渡し、ブロックの値を集めた新しい配列を返す呼び出し（次の値を読み直す形）**（段階107）: `PackMapsW` は
+/-- **値を順にブロックに渡し、ブロックの値を集めた新しい配列を返す呼び出し（次の値を読み直す形）**: `PackMapsW` は
 値の数 `n` を前もって決めていたが、`map` は毎回いまの配列の長さを読み直すので、ブロックが受け手の配列を書き換えると値の数が
 変わる。そこで、`i` 番目の値をそのときのヒープから読む関数 `nx i hp`（`none` なら終わり）で述べる。不変条件 `J vs` のもとで、
 いまのヒープで終わる（`nx vs.length = none`）か、`vs.length < N` で、読んだ値 `v` を受けたブロック `y` が値 `w` を返して番地 `W`
@@ -90,7 +90,7 @@ theorem arrNext_eq_arrAt (b i : Nat) (st : St) : arrNext b i st = arrAt b i st.h
 theorem arrAt_of_arrGet {hp : Heap} {b i : Nat} {ys : List Value} (h : arrGet hp b = some ys) : arrAt b i hp = ys[i]? := by
   simp [arrAt, h]
 
-/-- **次の値を毎回読み直す繰り返しの値の列**（段階107）: 不変条件 `I vs`（`vs` はそれまでのブロックの値の列）のもとで、次の値が
+/-- **次の値を毎回読み直す繰り返しの値の列**: 不変条件 `I vs`（`vs` はそれまでのブロックの値の列）のもとで、次の値が
 なければ終わり、あれば `vs.length < N` で、ブロックがその値を受けて値 `w` を返し `I (vs ++ [w])` に進める。繰り返しは長さ `N` 以下の
 値の列を返し、次の値がないところで終わる。ブロックは次に読む値（`arrNext` なら元の配列）を書き換えてよい。 -/
 theorem blockLoop_valsD {blk : List Value → St → Outcome Value} {next : Nat → St → Option Value} {N : Nat}
@@ -117,7 +117,7 @@ theorem blockLoop_valsD {blk : List Value → St → Outcome Value} {next : Nat 
         simp [blockLoop, hx, h1, h2']
 
 /-- 配列 `ys`（番地 `b`）の繰り返しで、各回のブロックの値を、それまでの値の列 `vs` を引数にとる不変条件 `I` で追う形。
-段階107 から `blockLoop_valsD` の系（配列が書き換わらない場合。主張は段階106 のまま）。 -/
+`blockLoop_valsD` の系（配列が書き換わらない場合。主張は前のまま）。 -/
 theorem blockLoop_arr_valsL {blk : List Value → St → Outcome Value} {b : Nat} {ys : List Value}
     (I : List Value → St → Prop) (hh : ∀ vs s, I vs s → arrGet s.heap b = some ys)
     (hstep : ∀ vs s (hi : vs.length < ys.length), I vs s → ∃ w s', blk [ys[vs.length]] s = (.ok w, s') ∧ I (vs ++ [w]) s') :
@@ -164,7 +164,7 @@ theorem blockLoop_arr_vals {blk : List Value → St → Outcome Value} {b : Nat}
   rw [show ys.length = i + (ys.length - i) by omega, ← List.range'_append]
   simp [List.drop_left']
 
-/-- **配列の `map` の Enumerator の `%each_pack`（元の配列が書き換わりうる形）**（段階107）: Enumerator の番地 `a` をブロックが
+/-- **配列の `map` の Enumerator の `%each_pack`（元の配列が書き換わりうる形）**: Enumerator の番地 `a` をブロックが
 書き換えなければ、`%each_pack` は `PackMapsD W` を満たす。次の値は、いまの配列 `b` の `i` 番目（`arrAt b`）。ブロックは配列 `b` を
 書き換えてよい（`W b` でもよい）。値の数の上限 `N` が繰り返しの上限より小さいこと。 -/
 theorem arr_map_packMapsD {ms : Methods} {k a b N : Nat} {fs : List (String × Value)} {c : Ctx} {h : Heap}
@@ -228,8 +228,8 @@ theorem arr_map_packMapsD {ms : Methods} {k a b N : Nat} {fs : List (String × V
   rfl
 
 /-- **配列の `map` の Enumerator の `%each_pack`（ブロックの値が状態で決まる形）**: `arr_map_packMaps` の一般化。Enumerator の番地
-`a` と配列の番地 `b` をブロックが書き換えなければ、`%each_pack` は `PackMapsW W` を満たす。段階107 から `arr_map_packMapsD` の系
-（配列が書き換わらないので、値の数が `ys.length` に決まる。主張は段階106 のまま）。 -/
+`a` と配列の番地 `b` をブロックが書き換えなければ、`%each_pack` は `PackMapsW W` を満たす。`arr_map_packMapsD` の系
+（配列が書き換わらないので、値の数が `ys.length` に決まる。主張は前のまま）。 -/
 theorem arr_map_packMapsW {ms : Methods} {k a b : Nat} {fs : List (String × Value)} {ys : List Value} {c : Ctx} {h : Heap}
     {W : Nat → Prop} (hms : EnumrFree ms) (hWa : ¬ W a) (hWb : ¬ W b)
     (hf : fieldsGet h a = some fs) (hrecv : Env.lookup fs enumrRecv = .ref "Array" b)

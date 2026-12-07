@@ -32,7 +32,7 @@ theorem program_output (m : IntMode) :
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
 /-!
-### 段階81: `odds_upto` — ブロックなしの `step` の ArithmeticSequence の `to_a`
+### `odds_upto` — ブロックなしの `step` の ArithmeticSequence の `to_a`
 
 `1.step(n, 2)` が内部の配列 `[1, 1, n, 2, false]` と ArithmeticSequence（Enumerator）を作ること（`int_step_aseq`）と、
 その `to_a` が `stepVals 1 n false 2` を集めること（`enumr_aseq_to_a`）を組み合わせる。
@@ -112,7 +112,7 @@ theorem odds_upto_spec (k : Nat) (n : Int) (c : Ctx) (st : St) (hfuel : (stepVal
     omega
 
 /-!
-### 段階82: `step_count`・`step_last`・`tail_of` — ArithmeticSequence の `size`・`last`・`last(n)`
+### `step_count`・`step_last`・`tail_of` — ArithmeticSequence の `size`・`last`・`last(n)`
 
 CRuby は `size`・`last` を `each` で数えずに式で求める（`arith_seq_size`・`arith_seq_last`）。式の値が `each` の値の列
 （`stepVals`）の長さ・最後の値・最後の `n` 個と一致することを `AseqSizeLemmas` で示し、ここではそれを呼び出しに当てはめる。
@@ -226,7 +226,7 @@ theorem tail_of_call (k : Nat) (a b s n : Int) (c : Ctx) (st : St) (hs : s ≠ 0
   exact ⟨_, table_call (m := ArithSeq.«tail_of») rfl rfl hb, ho, ha⟩
 
 /-!
-### 段階83: `range_step_sum`・`tenfold` — ArithmeticSequence の `sum` と `map`
+### `range_step_sum`・`tenfold` — ArithmeticSequence の `sum` と `map`
 
 `(a...b).step(s)` が内部の配列と ArithmeticSequence を作ること（`range_step_aseq`）と、Enumerator の `sum` の一般の仕様
 （`enumr_sum_yieldsW`）を ArithmeticSequence に当てはめた `enumr_aseq_sum` を組み合わせる。`tenfold` は引数1つのブロックの

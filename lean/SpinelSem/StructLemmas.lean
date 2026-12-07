@@ -2,7 +2,7 @@ import SpinelSem.RetryLemmas
 import SpinelSem.HeapLemmas
 
 /-!
-# 段階41: Struct を使う仕様の証明の補題
+# Struct を使う仕様の証明の補題
 
 docs/decisions/2026-12-02-struct-retry.md。`C = Struct.new(:x, ...)` のオブジェクトはヒープに置き、メンバー `x` の値を
 インスタンス変数 `@x` のフィールドに持つ（`structMethods`）。メンバーの読み出し `C#x` と書き込み `C#x=` はふつうのクラスの

@@ -149,7 +149,7 @@ theorem fib_call_overflow (d : Nat) (h2 : ((93 + d : Nat) : Int) ≤ int64Max) (
       decide_false, Bool.false_eq_true, ite_false,
       evalBinOp_sub (hfs (((93 + (d + 1) : Nat) : Int) - 1) (by omega) (by omega)), e1, hst', bindO_error]
 
-/-- **fib.rb の `fib` は、CRuby モードの意味論で、どんな n でも `fibSpec n` を出力する**（新しい土台から。段階0の `fib_rb_cruby` と同じ主張）。 -/
+/-- **fib.rb の `fib` は、CRuby モードの意味論で、どんな n でも `fibSpec n` を出力する**（新しい土台から。`fib_rb_cruby` と同じ主張）。 -/
 theorem fib_rb_cruby (n : Nat) :
     ∃ N, ∀ fuel, N ≤ fuel →
       runProgram .cruby fuel [.defn Fib.fib, .expr (.puts [.call "fib" [.int n]])] =
@@ -207,9 +207,9 @@ theorem fib_rb_program (m : IntMode) :
   rw [h20] at h
   exact h
 
-/-! ## 段階0の定理と同じ主張であることの確認
+/-! ## 定理と同じ主張であることの確認
 
-段階0（`RubyExamples.lean`）の fib.rb / gcd.rb の定理は、Ruby の AST を `GenFn` に持ち上げて、凍結済みの
+`RubyExamples.lean`の fib.rb / gcd.rb の定理は、Ruby の AST を `GenFn` に持ち上げて、凍結済みの
 `GenCodegenCorrect` から出していた。上の同名の定理は、持ち上げを使わずに新しい土台
 （読める Lean のコードと `runDenote_correct`）から出したもの。主張（型）がちょうど同じことを `rfl` で確かめる。 -/
 
@@ -218,7 +218,7 @@ example : type_of% @FromRuby.fib_rb_spinel = type_of% @fib_rb_spinel := rfl
 example : type_of% @FromRuby.fib_rb_spinel_overflow = type_of% @fib_rb_spinel_overflow := rfl
 example : type_of% @FromRuby.fib_rb_program = type_of% @fib_rb_program := rfl
 
-/-- **トップレベルの呼び出しの仕様**: `fib(20)` は 6765 を返す（メソッドの仕様 `fib_call` から。段階27）。 -/
+/-- **トップレベルの呼び出しの仕様**: `fib(20)` は 6765 を返す（メソッドの仕様 `fib_call` から）。 -/
 theorem call_specs (m : IntMode) : CallSpecs m := by
   have h20 : fibSpec 20 = 6765 := by
     have := DSL.Examples.fibIter_eq 20 0

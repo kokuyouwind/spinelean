@@ -1,4 +1,4 @@
-# 段階21（配列と入れ子のコレクションの表示）の目標プログラム。定理は lean/SpinelSem/Specs/ShowTable.lean。
+# 配列と入れ子のコレクションの表示 を使うプログラム。定理は lean/SpinelSem/Specs/ShowTable.lean。
 # docs/decisions/2026-12-01-show-collections.md
 
 # i * 1, i * 2, ..., i * n の行

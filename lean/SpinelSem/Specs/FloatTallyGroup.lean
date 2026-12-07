@@ -30,7 +30,7 @@ theorem program_output (m : IntMode) :
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
 /-!
-### 段階94: Float のキーの `tally`・`group_by`
+### Float のキーの `tally`・`group_by`
 
 `tally`・`group_by` は作業用の Hash に要素を集めるので、キーは `eql?` で比べる（-0.0 と 0.0 は同じキーで、表に残るのは先に出たほう。
 NaN は多くても1つ。docs/decisions/2026-12-05-float-tally-group-by.md）。

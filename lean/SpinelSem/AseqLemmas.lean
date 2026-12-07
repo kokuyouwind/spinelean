@@ -3,7 +3,7 @@ import SpinelSem.EnumPrimLemmas
 import SpinelSem.SliceErrLemmas
 
 /-!
-# 段階81: ブロックなしの `step` が返す ArithmeticSequence
+# ブロックなしの `step` が返す ArithmeticSequence
 
 docs/decisions/2026-12-04-arith-seq.md。
 -/
@@ -121,7 +121,7 @@ theorem builtinEnumTarget_arrAseqY :
 
 /-- **内部の配列 `[r, a, b, s, x]` の `%aseq_y`（途中で止まりうる形）**: `r` が Integer の `a`（端を含む）か Range の `a..b`
 （`x` なら `a...b`）で、幅 `s` が 0 でなければ、`stepVals a b x s` を順にブロックに渡す。ブロックは番地 `W` を書き換えてよく、
-`break` か例外で抜けてもよい（段階113 で例外を足した。`break` だけの形 `arr_aseq_y_stopsW` はその系）。 -/
+`break` か例外で抜けてもよい（例外を足した。`break` だけの形 `arr_aseq_y_stopsW` はその系）。 -/
 theorem arr_aseq_y_stopsE {W : Nat → Prop} {ms : Methods} {k w : Nat} {r : Value} {a b s : Int} {x : Bool} {c : Ctx} {h : Heap}
     (hms : NoDef ms "Array#%aseq_y&") (hwW : ¬ W w)
     (hw : arrGet h w = some [r, .int a, .int b, .int s, .bool x])
@@ -290,7 +290,7 @@ theorem int_step_aseq {ms : Methods} {k : Nat} {a b s : Int} {c : Ctx} {st : St}
   simp only [hpr2, withHomeO_false]
   simp [denote, rubym, dispatch, dispatchO, allocName, allocO, ivarSet, ivarSetO, curRef, List.lookup, ctorKey, cmpA, cmpB,
     enumE3, Env.set, List.filter, fieldsGet, St.setHeap, denoteArgs_nil, enumrArg, enumrMeth, enumrRecv, Env.lookup]
-  -- 段階84: 終わりが nil かどうか（`aseqNumMakeE`）
+  -- 終わりが nil かどうか（`aseqNumMakeE`）
   simp [show isAVH st.heap (Value.int b) "NilClass" = false from rfl]
   refine ⟨[("@%arg", Value.nil), ("@%meth", Value.sym aseqName), ("@%recv", Value.ref "Array" st.heap.length)],
     by simp [fieldsGet], ?_, ?_, ?_, .inr ⟨rfl, ?_⟩, ?_, ?_⟩ <;>

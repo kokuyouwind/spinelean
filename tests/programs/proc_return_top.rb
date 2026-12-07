@@ -1,4 +1,4 @@
-# 段階14: トップレベルで `&blk` を受け取るメソッドに書いたブロックの return は、プログラムを終える（CRuby と Spinel で同じ）
+# トップレベルで `&blk` を受け取るメソッドに書いたブロックの return は、プログラムを終える（CRuby と Spinel で同じ）
 def m(&b)
   b.call(1)
   puts "m-after"

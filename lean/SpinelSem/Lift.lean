@@ -56,7 +56,7 @@ end
 
 /-- メソッド定義を `GenFn` に持ち上げる。整形式（`GenFn.WF`）でなければ `none`。 -/
 def liftMethod (d : MethodDef) : Option GenFn :=
-  -- `&blk` を受け取るメソッド（段階8）と既定引数のあるメソッド（段階39）、Struct の new（段階41）は中間表現にない
+  -- `&blk` を受け取るメソッドと既定引数のあるメソッド、Struct の newは中間表現にない
   if d.blockParam.isSome || !d.defaults.isEmpty || d.arityMsg.isSome then none else do
   let body ← liftExpr d.name d.body
   let f : GenFn := { name := d.name, params := d.params, body }

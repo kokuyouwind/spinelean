@@ -4,7 +4,7 @@ import SpinelSem.HeapLemmas
 namespace SpinelSem
 
 /-!
-# Range・範囲のパターン・until を使う仕様の証明のための補題（段階11）
+# Range・範囲のパターン・until を使う仕様の証明のための補題
 
 docs/decisions/2026-12-01-range-until.md。
 

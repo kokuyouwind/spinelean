@@ -2,7 +2,7 @@ import SpinelSem.PartitionLemmas
 import SpinelSem.PredIndexLemmas
 
 /-!
-# 段階68: `take_while`・`drop_while`
+# `take_while`・`drop_while`
 
 docs/decisions/2026-12-03-drop-while.md。
 

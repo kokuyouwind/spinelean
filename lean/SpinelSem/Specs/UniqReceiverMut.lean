@@ -30,7 +30,7 @@ theorem program_output (m : IntMode) :
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
 /-!
-### 段階92: 受け手に新しいキーを足すブロックの Hash#uniq
+### 受け手に新しいキーを足すブロックの Hash#uniq
 
 `hash_uniq_raise(h)` のブロック `{ |k, v| h[k + 100] = v; v }` は、`uniq` が回している Hash そのものに新しいキーを足そうとする。
 `each` の間なので RuntimeError になる（`hashIterAddError`）。一般の仕様 `hash_uniq_blk_end` の「ブロックが例外を起こす」側を使い、
@@ -150,7 +150,7 @@ theorem hash_uniq_raise_call (k a : Nat) (es : List (Value × Value)) (d : Value
     hashIterAddError] using ho, by simpa [excFix, hashIterAddError] using hsa⟩
 
 /-!
-### 段階93: 受け手の中の配列を書き換えるブロックの `include Enumerable` の uniq
+### 受け手の中の配列を書き換えるブロックの `include Enumerable` の uniq
 
 `Bag#each`（`@xs.each { |x| yield x }`）は、組み込みの `Array#each` に任せるので、毎回いまの配列の `i` 番目を読み直す。
 一般の補題 `each_ivar_arr_yieldsMW` から、受け手を読み直す `each` の高階の仕様 `EachYieldsMW` が出る（`bag_each_yieldsMW`）。

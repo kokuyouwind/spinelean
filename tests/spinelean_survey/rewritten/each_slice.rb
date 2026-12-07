@@ -1,4 +1,4 @@
-# each_slice.rb の書き換え（段階35）: 配列の each_slice は spinelean の Ruby に入った。Range の each_slice と each_with_object はまだないので、
+# each_slice.rb の書き換え: 配列の each_slice は spinelean の Ruby に入った。Range の each_slice と each_with_object はまだないので、
 # Range は配列に集めてから、each_with_object は外の変数で書く
 xs = []
 (1..10).each { |i| xs << i }

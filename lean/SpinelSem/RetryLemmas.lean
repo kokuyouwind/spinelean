@@ -1,7 +1,7 @@
 import SpinelSem.ExcLemmas
 
 /-!
-# 段階41: rescue の else と retry を使う仕様の証明の補題
+# rescue の else と retry を使う仕様の証明の補題
 
 docs/decisions/2026-12-02-struct-retry.md。`begin body rescue ... else els end` と、節の本体に `retry` を書いた
 `begin ... rescue ... end` は、読める Lean のコードでは `rescueExM`（中身は繰り返し `rescueLoop`）になる。

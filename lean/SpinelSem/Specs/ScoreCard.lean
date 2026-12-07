@@ -34,7 +34,7 @@ theorem program_output (m : IntMode) :
 
 
 /-!
-### 段階44: include Enumerable
+### include Enumerable
 
 docs/decisions/2026-12-02-enumerable.md。`ScoreCard` は `each` だけを書き、`include Enumerable` で `sum`・`max`・`count` などを
 意味論が写した Enumerable のメソッド（CRuby の enum.c と同じ手順）から使う。
@@ -124,7 +124,7 @@ theorem max_call (x y z : Int) (k : Nat) (c : Ctx) (st : St) :
   simp [List.max?, optIntV]
 
 /-!
-### 段階45: 途中で止まる each と find
+### 途中で止まる each と find
 
 docs/decisions/2026-12-02-enum-more.md。`each_stops` は、`each` がブロックの失敗（`break` など）をそのまま伝えることも含めた
 高階の仕様 `EachStops`。`find_call` は、それを一般の補題 `enum_find_call`（`EnumMoreLemmas.lean`）に渡して、`card.find { ... }` が
@@ -211,7 +211,7 @@ theorem find_call (x y z : Int) (k : Nat) (c : Ctx) (st : St) (ub : Blk) (q : Va
   exact enum_find_call (by with_unfolding_all rfl) (by with_unfolding_all rfl) (by with_unfolding_all rfl) hc h
     (fun v _ s => hq v s)
 
-/-- 段階46: **`card.any? { ... }` の仕様**: ブロック（状態を変えずに点 `n` について `q n` を返す）の値が真になる点があるかを返し、
+/-- **`card.any? { ... }` の仕様**: ブロック（状態を変えずに点 `n` について `q n` を返す）の値が真になる点があるかを返し、
 状態を変えない。 -/
 theorem any_call (x y z : Int) (k : Nat) (c : Ctx) (st : St) (ub : Blk) (q : Value → Value) (hc : c.blk = some ub)
     (hq : ∀ v s, ub [v] s = (.ok (q v), s)) :
@@ -225,7 +225,7 @@ theorem any_call (x y z : Int) (k : Nat) (c : Ctx) (st : St) (ub : Blk) (q : Val
   exact enum_any_call (by with_unfolding_all rfl) (by with_unfolding_all rfl) (by with_unfolding_all rfl) hc h
     (fun v _ s => hq v s)
 
-/-- 段階46: **`card.first` の仕様**: 1つ目の点を返し、状態を変えない（`each` は1つ目の点を渡したところで止まる）。 -/
+/-- **`card.first` の仕様**: 1つ目の点を返し、状態を変えない（`each` は1つ目の点を渡したところで止まる）。 -/
 theorem first_call (x y z : Int) (k : Nat) (c : Ctx) (st : St) :
     table methods (k + 2) (methodKey "ScoreCard" "first") [card x y z] c st = (.ok (.int x), st) := by
   have h := each_stops [("@first", .int x), ("@second", .int y), ("@third", .int z)] k c
@@ -235,7 +235,7 @@ theorem first_call (x y z : Int) (k : Nat) (c : Ctx) (st : St) :
   rw [e1, e2, e3] at h
   exact enum_first_call (by with_unfolding_all rfl) h
 
-/-- 段階46: **`card.include?(n)` の仕様**（n は Integer）: n と等しい点があるかを返し、状態を変えない。 -/
+/-- **`card.include?(n)` の仕様**（n は Integer）: n と等しい点があるかを返し、状態を変えない。 -/
 theorem include_call (x y z n : Int) (k : Nat) (c : Ctx) (st : St) :
     table methods (k + 2) (methodKey "ScoreCard" "include?") [card x y z, .int n] c st =
       (.ok (.bool ([x, y, z].any (fun m => decide (m = n)))), st) := by

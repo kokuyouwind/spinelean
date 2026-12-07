@@ -1,4 +1,4 @@
-# 段階64: ブロックを覚える chunk の Enumerator の select・reject・to_a
+# ブロックを覚える chunk の Enumerator の select・reject・to_a
 # 偶奇が同じものが2つ以上続く区切り
 def long_runs(xs)
   xs.chunk { |x| x.even? }.select { |_k, v| v.size >= 2 }

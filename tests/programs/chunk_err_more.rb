@@ -1,5 +1,5 @@
 # spinel-bug: reports/2026-12-03-chunk-special-keys.md
-# 段階76: 予約された Symbol のキーの RuntimeError（chunk の Enumerator の reject・each_with_index・take_while・drop_while）
+# 予約された Symbol のキーの RuntimeError（chunk の Enumerator の reject・each_with_index・take_while・drop_while）
 # 負の数のキーを予約された Symbol :_neg にした、偶奇の区切りのうち奇数の区切り
 def odd_runs(xs)
   xs.chunk { |x| x < 0 ? :_neg : x.even? }.reject { |k, _v| k }

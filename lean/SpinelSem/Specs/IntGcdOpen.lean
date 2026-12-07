@@ -34,17 +34,17 @@ theorem program_output (m : IntMode) :
 open SpinelSem.FromRuby
 
 /-!
-### 段階40: 組み込みクラスを開く形のままの Spinel の Integer#gcd・lcm
+### 組み込みクラスを開く形のままの Spinel の Integer#gcd・lcm
 
 docs/decisions/2026-12-02-open-class-inherit.md。Spinel の builtins/integer.rb の `class Integer` の `gcd`・`lcm` を、
-`class Integer ... end` の形のまま書いたもの。段階39 の `Specs/IntGcd.lean`（受け手を第1引数 `x` にした版）と同じ性質を、
+`class Integer ... end` の形のまま書いたもの。`Specs/IntGcd.lean`（受け手を第1引数 `x` にした版）と同じ性質を、
 レシーバつきの呼び出し `x.gcd(y)`・`x.lcm(y)` の言葉で示す。
 
 - `gcd_send`: 整数 x, y について、`x.gcd(y)` は `Int.gcd x y` を返し、状態を変えない
 - `gcd_send_type_error`: Integer でない y について、`x.gcd(y)` は TypeError「not an integer」で止まる
 - `lcm_send`: 整数 x, y について、`x.lcm(y)` は `Int.lcm x y` を返し、状態を変えない
 
-前提は段階39 と同じ（Spinel モードでは |x|, |y|（lcm は結果も）が int64 に収まる。|y| が while の上限 `c.fuel` より小さい）。
+前提は前と同じ（Spinel モードでは |x|, |y|（lcm は結果も）が int64 に収まる。|y| が while の上限 `c.fuel` より小さい）。
 メソッド表 `ms` は、`Integer#gcd`・`Integer#lcm` が `class Integer` で足したメソッドであること（`hmg`・`hml`）だけを前提にする。
 -/
 

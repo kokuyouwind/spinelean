@@ -2,9 +2,9 @@ import SpinelSem.EnumrSelectLemmas
 import SpinelSem.SliceEachLemmas
 
 /-!
-# 段階65: `chunk_while`・`slice_when` の Enumerator の `map`・`select`・`reject`・`to_a` と、Enumerator の `filter_map`
+# `chunk_while`・`slice_when` の Enumerator の `map`・`select`・`reject`・`to_a` と、Enumerator の `filter_map`
 
-docs/decisions/2026-12-03-slice-map.md。段階63・64 の一般の仕様（`enumr_map_yieldsW`・`enumr_select_yieldsW` など）は
+docs/decisions/2026-12-03-slice-map.md。一般の仕様（`enumr_map_yieldsW`・`enumr_select_yieldsW` など）は
 `%each_pack` が `ChunkYieldsW` を満たせば使える。`chunk_while`・`slice_when` の Enumerator の `%each_pack` がそれを満たすこと
 （`enumr_slice_pack_yieldsF`・`enumr_slice_packF`。書き換えてよい番地 `W` つきで、渡す配列は新しい番地にある `sliceRF`）は
 `SliceEachLemmas.lean` にあり、ここではそれを各メソッドの仕様にする。あわせて、Enumerator の `filter_map` の一般の仕様
@@ -20,7 +20,7 @@ namespace SpinelSem
 
 /-! ## `map`・`to_a`・`select`・`reject` -/
 
-/-- `enumr_slice_map` の、Proc が真偽値以外も返してよい形（段階67）: 呼び出しの値 `v` は何でもよく、その真偽（`v.truthy`）が `g a x` であればよい。 -/
+/-- `enumr_slice_map` の、Proc が真偽値以外も返してよい形: 呼び出しの値 `v` は何でもよく、その真偽（`v.truthy`）が `g a x` であればよい。 -/
 theorem enumr_slice_map_v (inv : Bool) {ms : Methods} {k a w b p : Nat} {fs : List (String × Value)} {c : Ctx} {h : Heap}
     {ys : List Value} {g : Value → Value → Bool}
     (hms : NoDef ms "Enumerator#map&")
@@ -49,7 +49,7 @@ theorem enumr_slice_map_v (inv : Bool) {ms : Methods} {k a w b p : Nat} {fs : Li
     Y st J hst hJe hJh hJq hJ0 hY
 
 /-- **`chunk_while`・`slice_when` の Enumerator の `map`**: 区切りの配列を順にブロックに渡し、ブロックの値を集めた新しい配列を返す。
-Proc は状態を変えずに true / false を返し、ブロックはヒープの末尾に足すだけのもの。 段階67 で `enumr_slice_map_v` の系にした（主張は変えていない）。 -/
+Proc は状態を変えずに true / false を返し、ブロックはヒープの末尾に足すだけのもの。 `enumr_slice_map_v` の系にした（主張は変えていない）。 -/
 theorem enumr_slice_map (inv : Bool) {ms : Methods} {k a w b p : Nat} {fs : List (String × Value)} {c : Ctx} {h : Heap}
     {ys : List Value} {g : Value → Value → Bool}
     (hms : NoDef ms "Enumerator#map&")
@@ -109,7 +109,7 @@ theorem SliceAtF.snoc {lo : Nat} {H : Heap} {vs : List Value} {runs rs : List (L
     · rw [List.getElem_append_right (by omega)]; simp [hji, h1]
     · rw [List.getElem_append_right (by omega)]; simp [hjr, h3]
 
-/-- `enumr_slice_to_a` の、Proc が真偽値以外も返してよい形（段階67）: 呼び出しの値 `v` は何でもよく、その真偽（`v.truthy`）が `g a x` であればよい。 -/
+/-- `enumr_slice_to_a` の、Proc が真偽値以外も返してよい形: 呼び出しの値 `v` は何でもよく、その真偽（`v.truthy`）が `g a x` であればよい。 -/
 theorem enumr_slice_to_a_v (inv : Bool) {ms : Methods} {k a w b p : Nat} {f : String} {fs : List (String × Value)} {c : Ctx}
     {h : Heap} {ys : List Value} {g : Value → Value → Bool}
     (htgt : builtinEnumTarget? ("Enumerator#" ++ f) = some (enumMethod "Enumerator" f [] [] enumrToABody, false))
@@ -137,7 +137,7 @@ theorem enumr_slice_to_a_v (inv : Bool) {ms : Methods} {k a w b p : Nat} {f : St
   rwa [List.take_of_length_le (Nat.le_refl _)] at hR
 
 /-- **`chunk_while`・`slice_when` の Enumerator の `to_a`・`entries`**: 区切りの配列を順に集めた新しい配列を返す。中身の配列は
-呼び出しの中で新しく作ったもの（番地は `h.length` より後）。呼び出す前からある番地は変えない。 段階67 で `enumr_slice_to_a_v` の系にした（主張は変えていない）。 -/
+呼び出しの中で新しく作ったもの（番地は `h.length` より後）。呼び出す前からある番地は変えない。 `enumr_slice_to_a_v` の系にした（主張は変えていない）。 -/
 theorem enumr_slice_to_a (inv : Bool) {ms : Methods} {k a w b p : Nat} {f : String} {fs : List (String × Value)} {c : Ctx}
     {h : Heap} {ys : List Value} {g : Value → Value → Bool}
     (htgt : builtinEnumTarget? ("Enumerator#" ++ f) = some (enumMethod "Enumerator" f [] [] enumrToABody, false))
@@ -157,7 +157,7 @@ theorem enumr_slice_to_a (inv : Bool) {ms : Methods} {k a w b p : Nat} {f : Stri
       SliceAtF (h.length + 1) s'.heap vs (sliceRuns (sliceCut inv g) ys) ∧ HeapUpd (fun j => h.length ≤ j) h s'.heap :=
   enumr_slice_to_a_v (inv := inv) (ms := ms) (k := k) (a := a) (w := w) (b := b) (p := p) (f := f) (fs := fs) (c := c) (h := h) (ys := ys) (g := g) (htgt := htgt) (hms := hms) (hpc := hpc) (hms0 := hms0) (hms1 := hms1) (hms2 := hms2) (hf := hf) (hrecv := hrecv) (hmeth := hmeth) (hw := hw) (ha := ha) (hfuel := hfuel) (st := st) (hst := hst) (hcall := fun a ha x hx k' c' s hm hs => ⟨_, hcall a ha x hx k' c' s hm hs, by cases g a x <;> rfl⟩)
 
-/-- `enumr_slice_select` の、Proc が真偽値以外も返してよい形（段階67）: 呼び出しの値 `v` は何でもよく、その真偽（`v.truthy`）が `g a x` であればよい。 -/
+/-- `enumr_slice_select` の、Proc が真偽値以外も返してよい形: 呼び出しの値 `v` は何でもよく、その真偽（`v.truthy`）が `g a x` であればよい。 -/
 theorem enumr_slice_select_v (inv : Bool) {ms : Methods} {k a w b p : Nat} {f : String} {fs : List (String × Value)} {c : Ctx}
     {h : Heap} {ys : List Value} {g : Value → Value → Bool} {sel : List Value → Bool}
     (htgt : builtinEnumTarget? (blockName ("Enumerator#" ++ f)) = some (enumMethod "Enumerator" f [] [] (enumrSelBody f), true))
@@ -207,7 +207,7 @@ theorem enumr_slice_select_v (inv : Bool) {ms : Methods} {k a w b p : Nat} {f : 
 
 /-- **`chunk_while`・`slice_when` の Enumerator の `select`・`filter`・`find_all`**: 区切りの配列のうち、ブロックの値が truthy に
 なるものを順に集めた新しい配列を返す。ブロックの値の truthy かどうかは区切りごとに `sel` で決まり、ブロックは状態の不変条件 `I` を
-保ち、ヒープの末尾に足すだけのものとする。 段階67 で `enumr_slice_select_v` の系にした（主張は変えていない）。 -/
+保ち、ヒープの末尾に足すだけのものとする。 `enumr_slice_select_v` の系にした（主張は変えていない）。 -/
 theorem enumr_slice_select (inv : Bool) {ms : Methods} {k a w b p : Nat} {f : String} {fs : List (String × Value)} {c : Ctx}
     {h : Heap} {ys : List Value} {g : Value → Value → Bool} {sel : List Value → Bool}
     (htgt : builtinEnumTarget? (blockName ("Enumerator#" ++ f)) = some (enumMethod "Enumerator" f [] [] (enumrSelBody f), true))
@@ -237,7 +237,7 @@ theorem enumr_slice_select (inv : Bool) {ms : Methods} {k a w b p : Nat} {f : St
       HeapUpd (fun j => h.length ≤ j) h s'.heap :=
   enumr_slice_select_v (inv := inv) (ms := ms) (k := k) (a := a) (w := w) (b := b) (p := p) (f := f) (fs := fs) (c := c) (h := h) (ys := ys) (g := g) (sel := sel) (htgt := htgt) (hms := hms) (hpc := hpc) (hms0 := hms0) (hms1 := hms1) (hms2 := hms2) (hf := hf) (hrecv := hrecv) (hmeth := hmeth) (hw := hw) (ha := ha) (hfuel := hfuel) (Y := Y) (st := st) (I := I) (hst := hst) (hIe := hIe) (hIh := hIh) (hIq := hIq) (hI0 := hI0) (hY := hY) (hcall := fun a ha x hx k' c' s hm hs => ⟨_, hcall a ha x hx k' c' s hm hs, by cases g a x <;> rfl⟩)
 
-/-- `enumr_slice_reject` の、Proc が真偽値以外も返してよい形（段階67）: 呼び出しの値 `v` は何でもよく、その真偽（`v.truthy`）が `g a x` であればよい。 -/
+/-- `enumr_slice_reject` の、Proc が真偽値以外も返してよい形: 呼び出しの値 `v` は何でもよく、その真偽（`v.truthy`）が `g a x` であればよい。 -/
 theorem enumr_slice_reject_v (inv : Bool) {ms : Methods} {k a w b p : Nat} {fs : List (String × Value)} {c : Ctx}
     {h : Heap} {ys : List Value} {g : Value → Value → Bool} {sel : List Value → Bool}
     (hms : NoDef ms "Enumerator#reject&")
@@ -287,7 +287,7 @@ theorem enumr_slice_reject_v (inv : Bool) {ms : Methods} {k a w b p : Nat} {fs :
   refine ⟨vs, s', hrun, he, hI, hva, ?_, hu⟩
   rwa [List.take_of_length_le (Nat.le_refl _)] at hR
 
-/-- **`chunk_while`・`slice_when` の Enumerator の `reject`**: ブロックの値が truthy にならない区切りの配列を順に集めた新しい配列を返す。 段階67 で `enumr_slice_reject_v` の系にした（主張は変えていない）。 -/
+/-- **`chunk_while`・`slice_when` の Enumerator の `reject`**: ブロックの値が truthy にならない区切りの配列を順に集めた新しい配列を返す。 `enumr_slice_reject_v` の系にした（主張は変えていない）。 -/
 theorem enumr_slice_reject (inv : Bool) {ms : Methods} {k a w b p : Nat} {fs : List (String × Value)} {c : Ctx}
     {h : Heap} {ys : List Value} {g : Value → Value → Bool} {sel : List Value → Bool}
     (hms : NoDef ms "Enumerator#reject&")
@@ -330,7 +330,7 @@ theorem builtinEnumTarget_enumrFilterMap :
       some (enumMethod "Enumerator" "filter_map" [] [] enumrFilterMapBody, true) := by
   with_unfolding_all rfl
 
-/-- **enumr_filter_map_endW の、ブロックが決まった番地を書き換えてよい形**（段階110）: ブロックは呼び出しの前からある番地 `W0` を書き換えてよい
+/-- **enumr_filter_map_endW の、ブロックが決まった番地を書き換えてよい形**: ブロックは呼び出しの前からある番地 `W0` を書き換えてよい
 （たとえば同じ Enumerator の `next` を呼ぶブロックは Enumerator の位置を書き換える）。`%each_pack` は `W0` と結果の配列（番地 `h.length`）を
 書き換えてよい形で、呼ぶときの状態の前提 `P` のもとで値を渡すとする（`P` はヒープだけで決まる、結果の配列を作った直後に成り立つもの）。
 `enumr_filter_map_endW`（`W0` が空で `P` が自明な形）はその系。`enumr_map_endWM` と同じ形。 -/
@@ -471,7 +471,7 @@ theorem enumr_filter_map_endWM {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap}
 /-- **Enumerator の `filter_map` の一般の仕様（2つの終わり方をまとめた形）**: `enumr_filter_map_yieldsW`（`%each_pack` が正常に終わる）と `enumr_filter_map_errW`
 （`%each_pack` が `n` 個を渡したあと例外で止まる）を1つにまとめたもの。メソッドを開くところとブロック1回ぶんの議論は2つの場合で同じなので、
 証明を共有する。`pack` は Enumerator の `%each_pack` の呼び出し（`hpk`）。前提の意味は `enumr_filter_map_yieldsW` の説明を見る。
-ブロックが決まった番地を書き換えてよい形 `enumr_filter_map_endWM`（段階110）の系。 -/
+ブロックが決まった番地を書き換えてよい形 `enumr_filter_map_endWM`の系。 -/
 theorem enumr_filter_map_endW {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} {R : Nat → Heap → Value → Prop}
     (hms : NoDef ms "Enumerator#filter_map&")
     {pack : Blk → St → Outcome Value}
@@ -564,7 +564,7 @@ theorem enumr_chunk_filter_map {ms : Methods} {k a w b p : Nat} {fs : List (Stri
   enumr_filter_map_yieldsW hms (enumr_chunk_packF (k := k) hms0 hms1 hms2 hf hrecv hmeth hw ha hlen hfuel hkey hplain)
     Y st J hst hJe hJh hJq hJ0 hY
 
-/-- `enumr_slice_filter_map` の、Proc が真偽値以外も返してよい形（段階67）: 呼び出しの値 `v` は何でもよく、その真偽（`v.truthy`）が `g a x` であればよい。 -/
+/-- `enumr_slice_filter_map` の、Proc が真偽値以外も返してよい形: 呼び出しの値 `v` は何でもよく、その真偽（`v.truthy`）が `g a x` であればよい。 -/
 theorem enumr_slice_filter_map_v (inv : Bool) {ms : Methods} {k a w b p : Nat} {fs : List (String × Value)} {c : Ctx} {h : Heap}
     {ys : List Value} {g : Value → Value → Bool}
     (hms : NoDef ms "Enumerator#filter_map&")
@@ -594,7 +594,7 @@ theorem enumr_slice_filter_map_v (inv : Bool) {ms : Methods} {k a w b p : Nat} {
     Y st J hst hJe hJh hJq hJ0 hY
 
 /-- **`chunk_while`・`slice_when` の Enumerator の `filter_map`**: 区切りの配列を順にブロックに渡し、ブロックの値のうち truthy な
-ものを集めた新しい配列を返す。 段階67 で `enumr_slice_filter_map_v` の系にした（主張は変えていない）。 -/
+ものを集めた新しい配列を返す。 `enumr_slice_filter_map_v` の系にした（主張は変えていない）。 -/
 theorem enumr_slice_filter_map (inv : Bool) {ms : Methods} {k a w b p : Nat} {fs : List (String × Value)} {c : Ctx} {h : Heap}
     {ys : List Value} {g : Value → Value → Bool}
     (hms : NoDef ms "Enumerator#filter_map&")

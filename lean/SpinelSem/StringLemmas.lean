@@ -3,9 +3,9 @@ import SpinelSem.RubyMLemmas
 namespace SpinelSem
 
 /-!
-# String を使う仕様の証明のための補題（段階2）
+# String を使う仕様の証明のための補題
 
-- 段階2の基本の操作（文字列リテラル・式展開・組み込みメソッド）を状態に当てた形。`simp` の集合 `rubym` に入れる
+- 基本の操作（文字列リテラル・式展開・組み込みメソッド）を状態に当てた形。`simp` の集合 `rubym` に入れる
 - 自然数どうしの `%` と `/`（結果が範囲に収まることを毎回示さなくてよい形）
 - `Integer#to_s` の文字列は数字だけでできていて、改行で終わらない（`puts` の出力の計算に使う）
 - `"#{n}".to_i == n`: `Integer#to_s` と `String#to_i` は互いに逆
@@ -195,7 +195,7 @@ theorem strToI_toString_nat (n : Nat) (hn : m = .cruby ∨ n ≤ 922337203685477
 def callProgram (ds : List MethodDef) (f : String) (xs : List Int) : Program :=
   ds.map .defn ++ [.expr (.call f (xs.map Expr.int))]
 
-/-- 書き出した文字列（逆順。段階49 からは `puts` の1行が改行つきの1つ）から、正常終了した実行結果を作る。 -/
+/-- 書き出した文字列（逆順。は `puts` の1行が改行つきの1つ）から、正常終了した実行結果を作る。 -/
 def outputLines (out : List String) : RunResult :=
   { stdout := String.join out.reverse, error := none }
 
@@ -218,7 +218,7 @@ theorem callProgram_correct (mode : IntMode) (ds : List MethodDef) (f : String) 
 /-! ## プログラム全体: メソッド定義の列と、呼び出しの `puts` の列（引数は状態を変えない式） -/
 
 /-- `def` を並べた後に、`puts f(a1, ..., ak)` を並べたプログラム。引数は文字列リテラルなど、状態を変えない式。
-`callsProgram`（段階1、引数は整数リテラル）を広げたもの。 -/
+`callsProgram`（引数は整数リテラル）を広げたもの。 -/
 def callsProgramE (ds : List MethodDef) (calls : List (String × List Expr)) : Program :=
   ds.map .defn ++ calls.map fun fx => .expr (.puts [.call fx.1 fx.2])
 

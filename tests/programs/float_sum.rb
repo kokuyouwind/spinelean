@@ -1,4 +1,4 @@
-# 段階20: Float の sum（Kahan-Babuska の補正つき）。docs/decisions/2026-12-01-each-with-index.md
+# Float の sum（Kahan-Babuska の補正つき）。docs/decisions/2026-12-01-each-with-index.md
 puts [0.1, 0.2, 0.3].sum
 puts [1, 0.1, 0.2, 0.3].sum
 puts [1, 2, 0.5, 3].sum

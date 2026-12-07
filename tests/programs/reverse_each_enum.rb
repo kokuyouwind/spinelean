@@ -1,4 +1,4 @@
-# 段階115: ブロックなしの reverse_each の Enumerator と、Array 自身の reverse_each（CRuby の rb_ary_reverse_each）
+# ブロックなしの reverse_each の Enumerator と、Array 自身の reverse_each（CRuby の rb_ary_reverse_each）
 # Array・Range・Hash の reverse_each はブロックなしなら Enumerator を返す。Array の reverse_each はブロックが配列を縮めると
 # 新しい終わりから続ける（Spinel は範囲の外を読む。spinel_bug_array_reverse_each_shrink.rb）
 a = [1, 2, 3]

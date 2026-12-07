@@ -1,4 +1,4 @@
-# until と修飾子の if・unless・while・until（段階11）
+# until と修飾子の if・unless・while・until
 n = 0
 until n >= 3
   n += 1

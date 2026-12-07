@@ -1,4 +1,4 @@
-# 段階96: 受け手を書き換えるブロックを渡す Array#group_by と、Hash#group_by
+# 受け手を書き換えるブロックを渡す Array#group_by と、Hash#group_by
 # Array#group_by は Enumerable の本体が each で要素を渡す。each は毎回いまの長さと i 番目を読み直すので、
 # ブロックが元の配列を縮めると早く終わり、伸ばすと足した要素もブロックに渡る。
 # Hash#group_by は組ごとに新しい配列 [k, v] を作ってブロックに渡し、値の配列にはその組の配列が入る。

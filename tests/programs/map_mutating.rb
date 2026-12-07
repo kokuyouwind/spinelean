@@ -1,4 +1,4 @@
-# 段階107: 元の配列を書き換えるブロックを渡す map（docs/decisions/2026-12-06-map-mutating.md）
+# 元の配列を書き換えるブロックを渡す map（docs/decisions/2026-12-06-map-mutating.md）
 # map は毎回いまの長さを読み直す（CRuby の rb_ary_collect）ので、ブロックが受け手を縮めれば早く終わり、伸ばせば長く続く
 
 # 読みながら末尾を取り除く: 前から半分（切り上げ）だけを 10 倍にして返す

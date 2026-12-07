@@ -1,4 +1,4 @@
-# 段階44: include Enumerable（docs/decisions/2026-12-02-enumerable.md）。each を書いたクラスに Enumerable のメソッドを写す
+# include Enumerable（docs/decisions/2026-12-02-enumerable.md）。each を書いたクラスに Enumerable のメソッドを写す
 class Trio
   include Enumerable
   attr_reader :a, :b, :c

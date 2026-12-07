@@ -1,7 +1,7 @@
 # 定理の対象にする Ruby のファイルと、生成する Lean のモジュール名（lean/SpinelSem/FromRuby/<名前>.lean）。
 # 1行に「パス モジュール名 [output-by-spec]」。bin/spinelean add が行を足す。harness/ruby_to_lean.rb と bin/spinelean specs が読む。
 # output-by-spec: 全体の出力の定理を decide で証明すると重いもの。bin/spinelean は主張（ProgramOutput）だけを作り、証明は手で書く
-# （bin/spinelean add FILE.rb Module --by-spec が付ける。add が重すぎて止まったときに案内する。段階26）
+# （bin/spinelean add FILE.rb Module --by-spec が付ける。add が重すぎて止まったときに案内する）
 # 行はパスの順に並べる（ぶつかりにくくするため。bin/spinelean add がその位置に入れ、make check の layout-check が確かめる）
 tests/programs/all_none_index.rb AllNoneIndex
 tests/programs/angle.rb Angle

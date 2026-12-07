@@ -1,4 +1,4 @@
-# 段階61: ブロックを覚える chunk_while・slice_when の Enumerator の each（.to_a をすぐにつけない形）
+# ブロックを覚える chunk_while・slice_when の Enumerator の each（.to_a をすぐにつけない形）
 # 同じ値が続く区切りの数（chunk_while で、となりが等しいあいだ続ける）
 def count_equal_runs(xs)
   n = 0

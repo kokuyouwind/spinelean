@@ -1,7 +1,7 @@
 import SpinelSem.AseqLemmas
 
 /-!
-# 段階82: ArithmeticSequence の `size`・`last` と、Range の `step` で作る形
+# ArithmeticSequence の `size`・`last` と、Range の `step` で作る形
 
 docs/decisions/2026-12-04-aseq-size-last.md。
 -/

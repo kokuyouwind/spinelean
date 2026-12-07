@@ -1,4 +1,4 @@
-# 段階5: ヒープに置くクラス（attr_accessor）のメソッドの yield と、組み込みのブロックの中から渡したブロックへの yield
+# ヒープに置くクラス（attr_accessor）のメソッドの yield と、組み込みのブロックの中から渡したブロックへの yield
 class Counter
   attr_accessor :n
 

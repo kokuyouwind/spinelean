@@ -1,5 +1,5 @@
 # spinel-bug: reports/2026-12-03-chunk-special-keys.md
-# 段階74: キーつき chunk の Enumerator の each_with_index・filter_map と、予約された Symbol のキーの RuntimeError（to_a・select・partition）
+# キーつき chunk の Enumerator の each_with_index・filter_map と、予約された Symbol のキーの RuntimeError（to_a・select・partition）
 # 偶数の並びを番号つきで出す（奇数は nil のキーで捨てる）
 def show_even_runs(xs)
   xs.chunk { |x| x.even? ? :even : nil }.each_with_index { |r, i| puts "#{i}: #{r[0]} #{r[1].size}" }

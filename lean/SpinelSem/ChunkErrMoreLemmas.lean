@@ -3,11 +3,11 @@ import SpinelSem.DropWhileLemmas
 import SpinelSem.SliceMapLemmas
 
 /-!
-# 段階76: 予約された Symbol のキーの例外を `reject`・`each_with_index`・`take_while`・`drop_while` へ、`chunk_while`・`slice_when` の `each_with_index`
+# 予約された Symbol のキーの例外を `reject`・`each_with_index`・`take_while`・`drop_while` へ、`chunk_while`・`slice_when` の `each_with_index`
 
 docs/decisions/2026-12-03-chunk-err-more.md。
 
-- `enumr_reject_errW`・`enumr_each_with_index_errW`・`enumr_take_while_errW`・`enumr_drop_while_errW`: 段階73・74 の
+- `enumr_reject_errW`・`enumr_each_with_index_errW`・`enumr_take_while_errW`・`enumr_drop_while_errW`: 
   `enumr_map_errW`・`enumr_select_errW` と同じ形の、`%each_pack` が途中で例外で止まるとき（`ChunkErrW`）の一般の仕様。
   `take_while` は、止まるまでに渡された値でブロックの値がどれも truthy のとき（途中で `break` しないとき）だけを言う
 - `enumr_chunk_reject_errK`・`enumr_chunk_each_with_index_errK`・`enumr_chunk_take_while_errK`・`enumr_chunk_drop_while_errK`:
@@ -173,7 +173,7 @@ theorem enumr_drop_while_errW {ms : Methods} {k a n : Nat} {cl m : String} {rv :
 
 /-! ## 途中の要素で止まる（予約された Symbol のキーかブロックの例外。`ChunkStop`）`chunk` の Enumerator -/
 
-/-- **`chunk` の Enumerator の `reject` が途中の要素で止まる**（段階87）:
+/-- **`chunk` の Enumerator の `reject` が途中の要素で止まる**:
 `xs` の先頭の `ks.length` 個のキーが `ChunkKey` で、次の要素で止まる（`ChunkStop`: キーが予約された Symbol か、ブロック（Proc）
 が例外 `.exc cl msg rv` を起こす）なら、それまでに閉じた区切りを順にブロックに渡したあと、同じ例外で止まる。 -/
 theorem enumr_chunk_reject_errG {ms : Methods} {k a w b p : Nat} {fs : List (String × Value)} {c : Ctx}
@@ -233,7 +233,7 @@ theorem enumr_chunk_reject_errK {ms : Methods} {k a w b p : Nat} {fs : List (Str
   enumr_chunk_reject_errG hms hms0 hms1 hms2 hf hrecv hmeth hw ha hj hfuel hkey (.reserved hkeyr hr) hck Y st J hst hJe hJh hJq
     hJ0 hY
 
-/-- **`chunk` の Enumerator の `each_with_index` が途中の要素で止まる**（段階87）:
+/-- **`chunk` の Enumerator の `each_with_index` が途中の要素で止まる**:
 `xs` の先頭の `ks.length` 個のキーが `ChunkKey` で、次の要素で止まる（`ChunkStop`: キーが予約された Symbol か、ブロック（Proc）
 が例外 `.exc cl msg rv` を起こす）なら、それまでに閉じた区切り `[キー, 要素の配列]` を、0 から数えた添字と一緒に順にブロックに渡したあと、同じ例外で止まる。
 Spinel のモードでは要素の数が `2^63 - 1` より小さいことを前提にする。 -/
@@ -297,7 +297,7 @@ theorem enumr_chunk_each_with_index_errK {ms : Methods} {k a w b p : Nat} {fs : 
   enumr_chunk_each_with_index_errG hms hms0 hms1 hms2 hf hrecv hmeth hw ha hj hfuel hmode hkey (.reserved
     (fun k' c' s hm hu => hkeyr k' c' s hm (heapUpd_false_iff.1 hu)) hr) hck Y st J hst hJe hJh hJ0 hY
 
-/-- **`chunk` の Enumerator の `take_while` が途中の要素で止まる**（段階87）:
+/-- **`chunk` の Enumerator の `take_while` が途中の要素で止まる**:
 `xs` の先頭の `ks.length` 個のキーが `ChunkKey` で、次の要素で止まる（`ChunkStop`: キーが予約された Symbol か、ブロック（Proc）
 が例外 `.exc cl msg rv` を起こす）なら、それまでに閉じた区切りでブロックの値がどれも truthy なら、区切りを順に集めたあと同じ例外で止まる。
 止まるまでに結果の配列（番地 `h.length`）に集めたのは閉じた区切りすべて。 -/
@@ -371,7 +371,7 @@ theorem enumr_chunk_take_while_errK {ms : Methods} {k a w b p : Nat} {fs : List 
   enumr_chunk_take_while_errG hms hms0 hms1 hms2 hf hrecv hmeth hw ha hj hfuel hkey (.reserved hkeyr hr) hck Y st I hst hIe hIh
     hIq hI0 hY
 
-/-- **`chunk` の Enumerator の `drop_while` が途中の要素で止まる**（段階87）:
+/-- **`chunk` の Enumerator の `drop_while` が途中の要素で止まる**:
 `xs` の先頭の `ks.length` 個のキーが `ChunkKey` で、次の要素で止まる（`ChunkStop`: キーが予約された Symbol か、ブロック（Proc）
 が例外 `.exc cl msg rv` を起こす）なら、それまでに閉じた区切りを順にブロックに渡したあと（捨てるのをやめたあとはブロックを呼ばない）、同じ例外で止まる。 -/
 theorem enumr_chunk_drop_while_errG {ms : Methods} {k a w b p : Nat} {fs : List (String × Value)} {c : Ctx}

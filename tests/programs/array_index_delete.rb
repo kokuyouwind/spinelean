@@ -1,4 +1,4 @@
-# 段階77: Array#index（find_index と同じ rb_ary_index）・Array#delete（rb_ary_delete）・Array#uniq（rb_ary_uniq）・Array#-（rb_ary_diff）
+# Array#index（find_index と同じ rb_ary_index）・Array#delete（rb_ary_delete）・Array#uniq（rb_ary_uniq）・Array#-（rb_ary_diff）
 
 # v が何番目にあるか（なければ nil）
 def pos(xs, v)

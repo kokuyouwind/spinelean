@@ -2,15 +2,15 @@ import SpinelSem.ShiftUniqLemmas
 import SpinelSem.EnumerableLemmas
 
 /-!
-# 段階94: Float のキーの `tally`・`group_by`（`eql?` で比べる）の一般の仕様
+# Float のキーの `tally`・`group_by`（`eql?` で比べる）の一般の仕様
 
-docs/decisions/2026-12-05-float-tally-group-by.md。`tally`・`group_by` は作業用の Hash（段階89 から `eql?` で比べる `hashLookup`。
+docs/decisions/2026-12-05-float-tally-group-by.md。`tally`・`group_by` は作業用の Hash（`eql?` で比べる `hashLookup`。
 -0.0 と 0.0 は同じキーで、表に残るのは先に出たほう）に集める。NaN は多くても1つのとき（2つあれば同じオブジェクトかどうかで
 結果が変わる）を扱う。
 
 - `tallyEql xs`: 前から見て `eql?` ではじめて出た要素（`uniqByL keyNorm xs`）と、`keyNorm` でそろえて同じ要素の数の組の列
-- `tally_step`（段階95、段階96 でここへ移した）: `tally` の本体のブロックの1回
-- `arr_tally_eql_call`: 組み込みの Array の `tally` は、組 `tallyEql xs`・既定値 nil の新しい Hash を返す（段階96 から `tally_step` で示す）
+- `tally_step`（ここへ移した）: `tally` の本体のブロックの1回
+- `arr_tally_eql_call`: 組み込みの Array の `tally` は、組 `tallyEql xs`・既定値 nil の新しい Hash を返す（`tally_step` で示す）
 - `groupEql ks xs`: キーの列 `ks`（ブロックの値）がはじめて出た位置のキーと、同じキーの要素を集めた列の組の列
 - `arr_group_by_eql_call`: 状態を変えないブロックの `group_by` は、キーごとの新しい配列（キーがはじめて出た順に、
   Hash の後ろに置く）を値にした新しい Hash を返す
@@ -168,7 +168,7 @@ theorem builtinEnumTarget_arrTally :
     builtinEnumTarget? "Array#tally" = some (enumMethod "Array" "tally" [cmpA] [enumOptU] tallyBodyE, false) := by
   with_unfolding_all rfl
 
-/-! ### `tally` の本体の1回（段階95。段階96 で `arr_tally_eql_call` もこれで示すようにここへ移した） -/
+/-! ### `tally` の本体の1回（`arr_tally_eql_call` もこれで示すようにここへ移した） -/
 
 /-- `tally` の本体のブロックの式（`tallyBodyE` の `each` に渡す部分。`h[x] = h.fetch(x, 0) + 1`）。 -/
 def tallyItemE : Expr :=
@@ -216,7 +216,7 @@ theorem tally_hin {xs : List Value} (hkey : ∀ v ∈ xs, hashKeyLike v = true) 
     rw [tallyEql_keys] at this
     exact (uniqByL_sublist _ _).subset this)
 
-/-- **組み込みの Array の `tally`（`eql?` で比べる。段階94）**: 要素がどれも Hash のキーにできる種類の値（`hashKeyLike`:
+/-- **組み込みの Array の `tally`（`eql?` で比べる）**: 要素がどれも Hash のキーにできる種類の値（`hashKeyLike`:
 Integer・String・Symbol・nil・true・false・Float）で、NaN が多くても1つなら、`tally` は組 `tallyEql xs`（`eql?` ではじめて出た要素と、
 -0.0 と 0.0 を同じとみなして数えた数）・既定値 nil の新しい Hash をヒープの末尾に置いて返す。出力は変えない。
 数え上げの途中の値が整数のモードに収まること（Spinel モードで要素が 2^63 個未満）を前提にする。 -/
@@ -386,7 +386,7 @@ theorem builtinEnumTarget_arrGroupBy :
     builtinEnumTarget? "Array#group_by&" = some (enumMethod "Array" "group_by" [] [] groupByBodyE, true) := by
   with_unfolding_all rfl
 
-/-- **組み込みの Array の `group_by`（状態を変えないブロック、`eql?` で比べる。段階94）**: ブロックが状態を変えずに要素 `x` について
+/-- **組み込みの Array の `group_by`（状態を変えないブロック、`eql?` で比べる）**: ブロックが状態を変えずに要素 `x` について
 Hash のキーにできる種類の値（`hashKeyLike`。NaN はキーの列の中に多くても1つ）`q x` を返すなら、`group_by` は新しい Hash
 （ヒープの末尾）を返し、その後ろにキーがはじめて出た順の値の配列を置く（`groupHeap`）。Hash のキーは `uniqByL keyNorm (xs.map q)`
 （-0.0 と 0.0 は同じキーで、先に出たほう）、`j` 番目のキーの値は番地 `st.heap.length + 1 + j` の配列で、中身はキーが `eql?` で

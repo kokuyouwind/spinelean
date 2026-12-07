@@ -1,7 +1,7 @@
 import SpinelSem.FoldLemmas
 
 /-!
-# 段階48: 配列を分解して受け取るブロックと、String の配列の min・max・sort の補題
+# 配列を分解して受け取るブロックと、String の配列の min・max・sort の補題
 
 docs/decisions/2026-12-03-block-splat.md。
 

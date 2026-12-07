@@ -31,7 +31,7 @@ theorem program_output (m : IntMode) :
 
 
 /-!
-### 段階60: ブロックを覚える `chunk` の Enumerator の `each`
+### ブロックを覚える `chunk` の Enumerator の `each`
 
 `count_runs` は `xs.chunk { |x| x.even? }` の Enumerator を `each` で回し、区切りの数を数える。`%chunk_e` が組の配列と Enumerator を
 作ること（`arr_chunk_enumr`）と、その Enumerator の `each` が区切りを順に渡すこと（`enumr_chunk_each_yields`）を組み合わせる。

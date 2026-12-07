@@ -1,4 +1,4 @@
-# 段階98: Float の Range の残り（docs/decisions/2026-12-05-float-range-more.md）
+# Float の Range の残り（docs/decisions/2026-12-05-float-range-more.md）
 # minmax、cover? に Range を渡す形、始まりが Integer で終わりが Float の Range の繰り返し
 
 INF = 1.0 / 0

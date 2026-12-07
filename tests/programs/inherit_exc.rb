@@ -1,4 +1,4 @@
-# 段階40: 例外クラスを継承した自前の例外クラス（raise・rescue・is_a?）と、ヒープに置くクラスの継承。
+# 例外クラスを継承した自前の例外クラス（raise・rescue・is_a?）と、ヒープに置くクラスの継承。
 class AppError < StandardError
 end
 

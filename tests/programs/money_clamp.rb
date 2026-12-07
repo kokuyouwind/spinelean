@@ -1,4 +1,4 @@
-# 段階43: モジュールの関数と include Comparable（定理の対象。lean/SpinelSem/Specs/MoneyClamp.lean）
+# モジュールの関数と include Comparable（定理の対象。lean/SpinelSem/Specs/MoneyClamp.lean）
 module Units
   CENTS = 100
 

@@ -31,9 +31,9 @@ theorem program_output (m : IntMode) :
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
 /-!
-### 段階103: 終わりのない `step` の `with_index(off)`
+### 終わりのない `step` の `with_index(off)`
 
-`index_over_from(a, s, lim, off)` は `a.step(nil, s).with_index(off) { |v, i| if v > lim then break i end }`。段階102 の
+`index_over_from(a, s, lim, off)` は `a.step(nil, s).with_index(off) { |v, i| if v > lim then break i end }`。
 `first_index_over`（`each_with_index`）の添字を `off` から数える形（`EndlessWithIndexLemmas.lean` の `enumr_aseq_inf_with_index`）。
 -/
 
@@ -144,10 +144,10 @@ theorem index_over_from_call (k : Nat) (a s lim off : Int) (K : Nat) (c : Ctx) (
   exact ⟨_, table_call (m := EndlessWithIndex.«index_over_from») rfl rfl hb, ho, hu⟩
 
 /-!
-### 段階103: `with_index(off)` の Enumerator の `each`
+### `with_index(off)` の Enumerator の `each`
 
 `index_over_each(a, s, lim, off)` は、ブロックなしの `a.step(nil, s).with_index(off)` が返す Enumerator を `e` に入れ、
-`e.each { |v, i| if v > lim then break i end }` を返す。段階103 で意味論に足した `%with_index_each`（`enumr_aseq_inf_wi_each`）。
+`e.each { |v, i| if v > lim then break i end }` を返す。意味論に足した `%with_index_each`（`enumr_aseq_inf_wi_each`）。
 -/
 
 /-- **`index_over_each` の呼び出しの仕様**: `index_over_from` と同じ値 `off + K` を返す（`with_index(off)` の Enumerator の `each` は、
@@ -231,11 +231,11 @@ theorem index_over_each_call (k : Nat) (a s lim off : Int) (K : Nat) (c : Ctx) (
   exact ⟨_, table_call (m := EndlessWithIndex.«index_over_each») rfl rfl hb, ho, hu⟩
 
 /-!
-### 段階104: `kth_value` — ブロックなしの `each_with_index` の Enumerator の `each`
+### `kth_value` — ブロックなしの `each_with_index` の Enumerator の `each`
 
 `kth_value(a, s, k)` は `a.step(nil, s).each_with_index.each { |v, i| if i == k then break v end }`。ブロックなしの
 `each_with_index` は、覚えた ArithmeticSequence の `with_index` を添字 0 で覚えた Enumerator を作り（`each_with_index_enumr`）、
-その `each` は段階103 の `%with_index_each` に渡る（`enumr_aseq_inf_wi_each`）。
+その `each` は`%with_index_each` に渡る（`enumr_aseq_inf_wi_each`）。
 -/
 
 /-- `|v, i|` のブロック `if i == k then break v end` の1回（値は Integer の `n`、添字は `j`）: `j` が `k` なら `break n`
@@ -339,7 +339,7 @@ theorem kth_value_call (k : Nat) (a s : Int) (K : Nat) (c : Ctx) (st : St) (hs :
   exact ⟨_, table_call (m := EndlessWithIndex.«kth_value») rfl rfl hb, ho, hu⟩
 
 /-!
-### 段階103: `first_none` — 終わりのない列の `first(0)`
+### `first_none` — 終わりのない列の `first(0)`
 
 `a.step(nil, s).first(0)` は `%each_pack` を呼ばずに新しい空の配列を返す（`enumr_first_zero`）。
 -/
@@ -373,7 +373,7 @@ theorem first_none_call (k : Nat) (a s : Int) (c : Ctx) (st : St) (hs : s ≠ 0)
   exact ⟨fs, table_call (m := EndlessWithIndex.«first_none») rfl rfl hb⟩
 
 /-!
-### 段階103: `float_over`・`float_under` — Float の終わりのない `step`
+### `float_over`・`float_under` — Float の終わりのない `step`
 
 `1.0.step(nil, 0.5) { |x| if x > lim then break x end }` は、`i * 0.5 + 1.0`（`fstepInfVal`）のうち、はじめて `lim` を越える値を返す
 （`float_step_inf_breaks`）。`float_under` は幅が負（`2.0.step(nil, -0.25)`、終わりは負の無限大）。比べるのは IEEE の `<`。
@@ -483,9 +483,9 @@ theorem float_under_call (ms : Methods) (hf : ms.find? "float_under" = some Endl
   exact ⟨s', h, ho, hh⟩
 
 /-!
-### 段階104: 前提 `hidx` を外した `float_over`・`float_under` と、Integer の受け手の `int_float_over`
+### 前提 `hidx` を外した `float_over`・`float_under` と、Integer の受け手の `int_float_over`
 
-段階104 で、`|i| < 2^970` の整数を倍精度にした値が無限大より小さいこと（`intToFloat_lt_inf`）を示したので、`hidx` を
+`|i| < 2^970` の整数を倍精度にした値が無限大より小さいこと（`intToFloat_lt_inf`）を示したので、`hidx` を
 `K < 2^970` に置き換えられる。`int_float_over(a, lim)` は `a.step(nil, 0.5) { |x| if x > lim then break x end }`（受け手は Integer）。
 -/
 

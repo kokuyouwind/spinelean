@@ -30,7 +30,7 @@ theorem program_output (m : IntMode) :
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
 /-!
-### 段階98: Float の Range の残り
+### Float の Range の残り
 
 docs/decisions/2026-12-05-float-range-more.md。補題は `lean/SpinelSem/FloatRangeMoreLemmas.lean`。
 

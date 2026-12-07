@@ -3,7 +3,7 @@ import SpinelSem.RubyM
 namespace SpinelSem
 
 /-!
-# 一般の定理: 評価器の結果 = 翻訳した Lean のコードの結果（段階1）
+# 一般の定理: 評価器の結果 = 翻訳した Lean のコードの結果
 
 `eval`（fuel を式の入れ子ごとに数える big-step の評価器）と、`denote`（while の繰り返しと
 メソッド呼び出しだけを数える RubyM の Lean のコード）が、fuel 切れでない結果について一致することを示す。
@@ -84,7 +84,7 @@ theorem bindO_eventually {x : Outcome α} {X : Nat → Outcome α} {k : α → S
   · subst hxe
     exact ((hx hcx).and (hk a s rfl (hck a s rfl))).mono fun F ⟨h1, h2⟩ => by rw [h1]; exact h2
 
-/-! ## handleO と catchBrkO の一般の補題（段階7） -/
+/-! ## handleO と catchBrkO の一般の補題 -/
 
 theorem conv_of_handleO {x : Outcome Value} {k kb : Value → St → Outcome Value} (h : Conv (handleO x k kb)) : Conv x := by
   rcases x with ⟨e | v, s⟩
@@ -124,14 +124,14 @@ theorem handleO_eventually {x : Outcome Value} {X : Nat → Outcome Value} {k kb
   · simp only [handleO] at h ⊢
     exact (hX.and (hk _ _ h)).mono fun F ⟨h1, h2⟩ => by rw [h1]; exact h2
 
-/-! ## catchRetO と noRetO の一般の補題（段階12） -/
+/-! ## catchRetO と noRetO の一般の補題 -/
 
 theorem conv_of_catchRetO {x : Outcome Value} (h : Conv (catchRetO x)) : Conv x := by
   rcases x with ⟨e | v, s⟩
   · cases e <;> simp_all [catchRetO, Conv]
   · exact conv_ok _ _
 
-/-- 段階14: `return` を別の失敗 `f v` にする `retToO`（fuel 切れはそのまま通すので、`f` への前提は要らない）。 -/
+/-- `return` を別の失敗 `f v` にする `retToO`（fuel 切れはそのまま通すので、`f` への前提は要らない）。 -/
 theorem conv_of_retToO {f : Value → Error} {x : Outcome Value} (h : Conv (retToO f x)) :
     Conv x := by
   rcases x with ⟨e | v, s⟩
@@ -146,7 +146,7 @@ theorem conv_of_retSel {lam : Bool} {env : Env} {a : Nat} {x : Outcome Value}
   · exact conv_of_retToO h
   · exact conv_of_catchRetO h
 
-/-- 段階16: 呼び出しの印への proc の `return` を受け止める `catchHomeO`。 -/
+/-- 呼び出しの印への proc の `return` を受け止める `catchHomeO`。 -/
 theorem conv_of_catchHomeO {k : Nat} {x : Outcome Value} (h : Conv (catchHomeO k x)) : Conv x := by
   rcases x with ⟨e | v, s⟩
   · intro he
@@ -154,7 +154,7 @@ theorem conv_of_catchHomeO {k : Nat} {x : Outcome Value} (h : Conv (catchHomeO k
     exact h rfl
   · exact conv_ok _ _
 
-/-- 段階16: メソッドの本体（続き `k`）が（fuel 切れでなければ）等しいなら、呼び出しの印を置いた全体も等しい。 -/
+/-- メソッドの本体（続き `k`）が（fuel 切れでなければ）等しいなら、呼び出しの印を置いた全体も等しい。 -/
 theorem withHomeO_congr {b : Bool} {env : Env} {st : St} {k k' : St → Outcome Value}
     (hk : ∀ s, Conv (k s) → k' s = k s) (h : Conv (withHomeO b env st k)) :
     withHomeO b env st k' = withHomeO b env st k := by
@@ -171,7 +171,7 @@ theorem withHomeO_eventually {b : Bool} {env : Env} {st : St} {k : St → Outcom
   · simp only [withHomeO] at h ⊢
     exact (hk _ (conv_of_catchHomeO h)).mono fun F hF => by rw [hF]
 
-/-- 段階16: メソッドの呼び出しの結果を戻す `match`（正常ならローカル変数を戻す）が fuel 切れでなければ、中身もそう。 -/
+/-- メソッドの呼び出しの結果を戻す `match`（正常ならローカル変数を戻す）が fuel 切れでなければ、中身もそう。 -/
 theorem conv_of_restoreMatch {x : Outcome Value} {f : St → St} {g : Error → St → St}
     (h : Conv (match x with
       | (.ok v, st2) => ((.ok v, f st2) : Outcome Value)
@@ -181,7 +181,7 @@ theorem conv_of_restoreMatch {x : Outcome Value} {f : St → St} {g : Error → 
   · cases e <;> simp [Conv]
   · intro _; exact conv_ok _ _
 
-/-- 段階39: 例外で抜けたときに状態を戻す `excO`。 -/
+/-- 例外で抜けたときに状態を戻す `excO`。 -/
 theorem conv_of_excO {f : St → St} {x : Outcome Value} (h : Conv (excO f x)) : Conv x := by
   rcases x with ⟨e | v, s⟩
   · intro he
@@ -198,7 +198,7 @@ theorem excO_eventually {f : St → St} {x : Outcome Value} {X : Nat → Outcome
     Eventually (fun F => excO f (X F) = excO f x) :=
   (hx (conv_of_excO h)).mono fun _ hF => by rw [hF]
 
-/-- 段階14: `&blk` を受け取るメソッドにブロックを書いた呼び出しの `homeO`。 -/
+/-- `&blk` を受け取るメソッドにブロックを書いた呼び出しの `homeO`。 -/
 theorem conv_of_homeO {lit : Bool} {pv : Value} {st : St} {x : Outcome Value} (h : Conv (homeO lit pv st x)) : Conv x := by
   rcases x with ⟨e | v, s⟩
   · intro he
@@ -235,7 +235,7 @@ theorem catchBrkO_eventually {x : Outcome α} {X : Nat → Outcome α} {k : α �
     (h : Conv (catchBrkO x k)) : Eventually (fun F => catchBrkO (X F) k = catchBrkO x k) :=
   (hx (conv_of_catchBrkO h)).mono fun F h1 => by rw [h1]
 
-/-! ## if と case の続きの一般の補題（段階10） -/
+/-! ## if と case の続きの一般の補題 -/
 
 theorem ite_congr' {p : Bool} {x x' y y' : Outcome Value}
     (hx : p = true → Conv x → x' = x) (hy : p = false → Conv y → y' = y) (h : Conv (if p then x else y)) :
@@ -264,7 +264,7 @@ theorem caseO_eventually {r : Except Error Nat} {k : Nat → St → Outcome Valu
   | error e => exact Eventually.of fun _ => rfl
   | ok i => exact hk i st h
 
-/-! ## rescueO と ensureO の一般の補題（段階39） -/
+/-! ## rescueO と ensureO の一般の補題 -/
 
 theorem conv_of_rescueO {mode : IntMode} {arms : List RescueArm} {x : Outcome Value} {k : Nat → St → Outcome Value}
     (h : Conv (rescueO mode arms x k)) : Conv x := by
@@ -329,7 +329,7 @@ theorem rescueO_eventually {mode : IntMode} {arms : List RescueArm} {x : Outcome
     | _ => exact hX.mono fun F hF => by rw [hF]; rfl
   · exact hX.mono fun F hF => by rw [hF]; rfl
 
-/-! ## retryO と rescueExO の一般の補題（段階41） -/
+/-! ## retryO と rescueExO の一般の補題 -/
 
 theorem conv_of_retryO {y : Outcome Value} {k : St → Outcome Value} (h : Conv (retryO y k)) : Conv y := by
   rcases y with ⟨e | v, s⟩
@@ -745,7 +745,7 @@ theorem invokeBlockO_eventually {mode : IntMode} {ms : Methods} {run : MethodDef
           fun F hF => by rw [hF]
       · exact Eventually.of fun _ => by simp only [ho, Bool.false_eq_true, ite_false]
 
-/-! ### Proc の呼び出し（段階8） -/
+/-! ### Proc の呼び出し -/
 
 theorem invokeProcO_congr {mode : IntMode} {run run' : MethodDef → St → Outcome Value} {vs : List Value} {st : St}
     (hr : ∀ m s, Conv (run m s) → run' m s = run m s) (h : Conv (invokeProcO mode run vs st)) :
@@ -914,7 +914,7 @@ theorem invokeDefO_eventually {run : MethodDef → St → Outcome Value}
         fun F hF => by rw [hF]
     · exact Eventually.of fun _ => by simp only [ho, Bool.false_eq_true, ite_false]
 
-/-- 段階46: 組み込みのクラスの Enumerable の本体の呼び出し。 -/
+/-- 組み込みのクラスの Enumerable の本体の呼び出し。 -/
 theorem invokeBuiltinO_congr {mode : IntMode} {run run' : MethodDef → St → Outcome Value} {m : MethodDef} {b : Bool}
     {vs : List Value} {st : St}
     (hr : ∀ m s, Conv (run m s) → run' m s = run m s) (h : Conv (invokeBuiltinO mode run m b vs st)) :
@@ -1009,7 +1009,7 @@ theorem invokeO_eventually {mode : IntMode} {ms : Methods} {run : MethodDef → 
     rw [hf] at h
     exact invokeDefO_eventually hr h
 
-/-- 組み込みのクラスの値への呼び出し（段階40）は、呼び出し先が（fuel 切れでなければ）等しいなら等しい。 -/
+/-- 組み込みのクラスの値への呼び出しは、呼び出し先が（fuel 切れでなければ）等しいなら等しい。 -/
 theorem primSendO_congr {mode : IntMode} {inv inv' : String → List Value → St → Outcome Value} {v : Value}
     {f : String} {vs : List Value} {st : St}
     (hi : ∀ g ws s, Conv (inv g ws s) → inv' g ws s = inv g ws s) (h : Conv (primSendO mode inv v f vs st)) :
@@ -1048,7 +1048,7 @@ theorem primSendO_eventually {mode : IntMode} {inv : String → List Value → S
            exact hi _ _ _ h)
     | (split <;> exact Eventually.of fun _ => rfl)
 
-/-- 二項演算の呼び出し（段階43）は、呼び出し先を1回呼ぶか、呼び出し先によらないかのどちらか。 -/
+/-- 二項演算の呼び出しは、呼び出し先を1回呼ぶか、呼び出し先によらないかのどちらか。 -/
 theorem binopD_cases (mode : IntMode) (op : BinOp) (v w : Value) (st : St) :
     (∃ g ws, ∀ inv, binopD mode inv op v w st = inv g ws st) ∨
     (∀ inv inv', binopD mode inv op v w st = binopD mode inv' op v w st) := by
@@ -1263,7 +1263,7 @@ theorem dispatchO_eventually {mode : IntMode} {inv : String → List Value → S
         exact primSendO_eventually hi h
   | _ => exact primSendO_eventually hi h
 
-/-- Proc を `&` で渡すレシーバつきの呼び出しは、呼び出し先が（fuel 切れでなければ）等しいなら等しい（段階8）。 -/
+/-- Proc を `&` で渡すレシーバつきの呼び出しは、呼び出し先が（fuel 切れでなければ）等しいなら等しい。 -/
 theorem procDispatchO_congr {inv inv' : String → List Value → St → Outcome Value} {v : Value}
     {f : String} {vs : List Value} {pv : Value} {st : St}
     (hi : ∀ g ws s, Conv (inv g ws s) → inv' g ws s = inv g ws s) (h : Conv (procDispatchO inv v f vs pv st)) :
@@ -1317,7 +1317,7 @@ theorem procDispatchO_eventually {inv : String → List Value → St → Outcome
         exact hi _ _ _ h
   | _ => exact Eventually.of fun _ => rfl
 
-/-! ## ブロックの補題（段階4） -/
+/-! ## ブロックの補題 -/
 
 theorem blockO_congr {ps ls : List String} {run run' : St → Outcome Value} {ws : List Value} {st : St}
     (hr : ∀ s, Conv (run s) → run' s = run s) (h : Conv (blockO ps ls run ws st)) :
@@ -1406,7 +1406,7 @@ theorem blockLoop_eventually' {blk : List Value → St → Outcome Value} {BLK :
   obtain ⟨N, hN⟩ := blockLoop_eventually hb n i st h
   exact ⟨N, fun F hF => hN F F hF hF⟩
 
-/-! ## Hash の each（段階17） -/
+/-! ## Hash の each -/
 
 theorem hashEntryBlk_congr {blk blk' : List Value → St → Outcome Value} {a : Nat}
     (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) :
@@ -1470,7 +1470,7 @@ theorem hashEachO_eventually {blk : List Value → St → Outcome Value} {BLK : 
     Eventually (fun F => hashEachO (BLK F) F v a st = hashEachO blk n v a st) :=
   hashIterO_eventually (hashEntryBlk_eventually hb) h
 
-/-- 段階46: Enumerable の本体から呼ぶ Hash の `each`（組の配列を1つ渡す）。 -/
+/-- Enumerable の本体から呼ぶ Hash の `each`（組の配列を1つ渡す）。 -/
 theorem hashAssocBlk_congr {blk blk' : List Value → St → Outcome Value} {a : Nat}
     (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) :
     ∀ ws s, Conv (hashAssocBlk blk a ws s) → hashAssocBlk blk' a ws s = hashAssocBlk blk a ws s := by
@@ -1495,7 +1495,7 @@ theorem hashAssocBlk_eventually {blk : List Value → St → Outcome Value} {BLK
     simp only [hk] at h ⊢
     exact bindO_eventually (fun _ => Eventually.of fun _ => rfl) (fun _ _ _ hc => hb _ _ hc) h
 
-/-! ## map・select・reject・sum（段階18） -/
+/-! ## map・select・reject・sum -/
 
 theorem postBlk_congr {blk blk' : List Value → St → Outcome Value} {pre : List Value → St → Option (List Value)}
     {post : List Value → List Value → Value → St → Value}
@@ -1545,7 +1545,7 @@ theorem hashSelO_eventually {blk : List Value → St → Outcome Value} {BLK : N
     rw [heq] at h
     exact catchBrkO_eventually (fun hc => blockLoop_eventually' (postBlk_eventually hb) hc) h
 
-/-! ## inject（段階19） -/
+/-! ## inject -/
 
 theorem injLoop_congr {blk blk' : List Value → St → Outcome Value} {next : Nat → St → Option Value}
     (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) :
@@ -1611,7 +1611,7 @@ theorem injectO_eventually {blk : List Value → St → Outcome Value} {BLK : Na
     obtain ⟨N, hN⟩ := injLoop_eventually hb n 0 init st hc
     exact ⟨N, fun F hF => hN F F hF hF⟩) h
 
-/-! ## each_slice（段階35） -/
+/-! ## each_slice -/
 
 theorem sliceBlk_congr {blk blk' : List Value → St → Outcome Value} {a k : Nat}
     (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) :
@@ -1657,7 +1657,7 @@ theorem eachSliceO_eventually {blk : List Value → St → Outcome Value} {BLK :
     simp only [hk, ite_false] at h
     exact catchBrkO_eventually (fun hc => blockLoop_eventually' (sliceBlk_eventually hb) hc) h
 
-/-! ## each_with_object・step（段階45） -/
+/-! ## each_with_object・step -/
 
 theorem memoBlk_congr {blk blk' : List Value → St → Outcome Value} {m : Value}
     (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) :
@@ -1827,7 +1827,7 @@ theorem numStepKwO_eventually {blk : List Value → St → Outcome Value} {BLK :
   · exact fun h => numStepO_eventually hb h
   · exact fun _ => Eventually.of fun _ => rfl
 
-/-! ## String の Range の `each` と `String#upto`（段階118） -/
+/-! ## String の Range の `each` と `String#upto` -/
 
 theorem walkLoop_congr {blk blk' : List Value → St → Outcome Value}
     (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) :
@@ -1902,7 +1902,7 @@ theorem strUptoO_eventually {blk : List Value → St → Outcome Value} {BLK : N
       obtain ⟨N, hN⟩ := walkLoop_eventually hb n w st hc
       exact ⟨N, fun F hF => hN F F hF hF⟩) h
 
-/-! ## 整数の幅の String の Range の `step`（段階119） -/
+/-! ## 整数の幅の String の Range の `step` -/
 
 theorem walkEveryLoop_congr {blk blk' : List Value → St → Outcome Value} {k : Int}
     (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) :
@@ -2061,7 +2061,7 @@ theorem blockSendO_eventually {mode : IntMode} {blk : List Value → St → Outc
     | exact stepMoreO_eventually hb h
     | exact Eventually.of fun _ => rfl
 
-/-! ## yield の補題（段階5） -/
+/-! ## yield の補題 -/
 
 /-- 渡されたブロックが（fuel 切れでなければ）一致する。両方ともないか、両方あって一致する。 -/
 def BlkAgree : Option Blk → Option Blk → Prop
@@ -2926,7 +2926,7 @@ theorem eval_of_whileLoop {mode : IntMode} {ms : Methods} {c : Ctx} {cnd y : Exp
     · simp only [hv] at hk ⊢
       exact Eventually.of fun _ => rfl
 
-/-- `rescue` の else と retry の繰り返しについて（段階41）: 本体・節の本体・else の節が評価器と一致するなら、繰り返し全体も一致する。 -/
+/-- `rescue` の else と retry の繰り返しについて: 本体・節の本体・else の節が評価器と一致するなら、繰り返し全体も一致する。 -/
 theorem eval_of_rescueLoop {mode : IntMode} {ms : Methods} {c : Ctx} {body : Expr} {arms : List RescueArm} {hs : List Expr}
     {els : Expr} {he : Bool} {bd : Option Blk} {db de : RubyM Value} {dhs : List (RubyM Value)} (hm : c.mode = mode)
     (hb : ∀ B, BlkEv B bd → ∀ st, Conv (db c st) → Eventually (fun F => eval mode ms F body st (B F) = db c st))
@@ -2954,7 +2954,7 @@ variable {mode : IntMode} {ms : Methods} {j : Nat} {call : Callee}
 mutual
 /-- 呼び出し先 `call` が評価器のメソッド呼び出しと（十分大きな fuel で）一致するなら、
 `call` を使って翻訳した Lean のコードも評価器と一致する。渡すブロックについても、評価器の側の `B F` と
-Lean のコードの側の `bd` が十分大きな fuel で一致するとき（段階5）。 -/
+Lean のコードの側の `bd` が十分大きな fuel で一致するとき。 -/
 theorem eval_of_denote_open
     (hcall : ∀ (bd : Option Blk) (P : Nat → Option Blk), BlkEv P bd → ∀ f vs st, Conv (call f vs ⟨mode, j, bd⟩ st) →
       Eventually (fun F => invokeO mode ms (fun m s => eval mode ms F m.body s (P F)) f vs st = call f vs ⟨mode, j, bd⟩ st)) :
@@ -3230,7 +3230,7 @@ theorem eval_of_denote_openArgs
       (fun _ s1 _ hc => bindO_eventually (eval_of_denote_openArgs hcall as bd _ hB.shift s1)
         (fun _ _ _ _ => Eventually.of fun _ => rfl) hc) h
 
-/-- `case/when` の本体の並びの i 番目について（段階10）。 -/
+/-- `case/when` の本体の並びの i 番目について。 -/
 theorem eval_of_denote_openList
     (hcall : ∀ (bd : Option Blk) (P : Nat → Option Blk), BlkEv P bd → ∀ f vs st, Conv (call f vs ⟨mode, j, bd⟩ st) →
       Eventually (fun F => invokeO mode ms (fun m s => eval mode ms F m.body s (P F)) f vs st = call f vs ⟨mode, j, bd⟩ st)) :

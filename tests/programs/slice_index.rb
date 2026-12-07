@@ -1,4 +1,4 @@
-# 段階76: chunk_while・slice_when の Enumerator の each_with_index
+# chunk_while・slice_when の Enumerator の each_with_index
 # 1ずつ増える並びを番号つきで出す
 def show_steps(xs)
   xs.chunk_while { |a, b| b == a + 1 }.each_with_index { |r, i| puts "#{i}: #{r.first}..#{r.last}" }

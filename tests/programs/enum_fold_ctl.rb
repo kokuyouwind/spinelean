@@ -1,4 +1,4 @@
-# 段階19: inject・count のブロックの break・next と、ブロックの中で配列を書き換える場合
+# inject・count のブロックの break・next と、ブロックの中で配列を書き換える場合
 ys = [1, 2, 3, 4]
 puts ys.inject(0) { |a, x| break a * 100 if x == 3; a + x }
 puts ys.inject(0) { |a, x| next a if x == 2; a + x }

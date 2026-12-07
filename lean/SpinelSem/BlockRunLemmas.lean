@@ -20,7 +20,7 @@ open SpinelSem
 
 /-- ブロックの本体 `run` が、`frames` が `F` の状態から始めたとき、よく振る舞う: 正常に終わるか `next`・`break`・例外で終わるなら
 `frames` は `F` のまま、`brkOut d`・`retOut d` を出すなら `d` は `F` の長さ（この呼び出しの印）でない。
-段階92 で例外の場合を足した（意味論のブロックが例外のときに `frames` を入ったときのものに戻さなくなったため）。 -/
+例外の場合を足した（意味論のブロックが例外のときに `frames` を入ったときのものに戻さなくなったため）。 -/
 def BlockRunOk (F : List Env) (run : St → Outcome Value) : Prop :=
   ∀ s, s.frames = F →
     (∀ v s', run s = (.ok v, s') → s'.frames = F) ∧
@@ -225,7 +225,7 @@ theorem allM_noOut' {α : Type} {f : α → Except Error Bool} (hf : ∀ x, NoOu
       · cases h
       · exact allM_noOut' hf xs e h
 
-/-- 段階41: Struct をメンバーで比べる `==` も、呼び出しの印をつけた失敗を出さない（段階75: 配列を要素で比べる場合も。段階76: Hash を組で比べる場合も）。 -/
+/-- Struct をメンバーで比べる `==` も、呼び出しの印をつけた失敗を出さない（配列を要素で比べる場合も。Hash を組で比べる場合も）。 -/
 theorem eqH_noOut (mode : IntMode) (hp : Heap) : ∀ n v w, NoOut (eqH mode hp n v w)
   | 0, _, _ => by intro e h; simp only [eqH] at h; cases h; rfl
   | n + 1, v, w => by
@@ -270,7 +270,7 @@ theorem eqH_noOut (mode : IntMode) (hp : Heap) : ∀ n v w, NoOut (eqH mode hp n
       | error e' => rw [hq] at h; injection h with h; rw [← h]; exact evalBinOp_noOut _ _ _ _ e' hq
       | ok _ => rw [hq] at h; cases h
 
-/-- 段階77: 配列どうしの `-`（`arrDiffO`）は、新しい配列を作るか意味論の対象外で止まるだけ。 -/
+/-- 配列どうしの `-`（`arrDiffO`）は、新しい配列を作るか意味論の対象外で止まるだけ。 -/
 theorem Good.arrDiffO {F : List Env} {a b : Nat} {st : St} (h : st.frames = F) : Good F (SpinelSem.arrDiffO a b st) := by
   unfold SpinelSem.arrDiffO
   split

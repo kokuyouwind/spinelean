@@ -2,9 +2,9 @@ import SpinelSem.StringRangeStepLemmas
 import SpinelSem.BlockSplatLemmas
 
 /-!
-# 段階120: String の Range の String の幅の `step` の一般の仕様
+# String の Range の String の幅の `step` の一般の仕様
 
-docs/decisions/2026-12-06-string-plus-step.md。段階119 で意味論に入れた、String の幅 `t` の `(b..e).step(t) { ... }`
+docs/decisions/2026-12-06-string-plus-step.md。意味論に入れた、String の幅 `t` の `(b..e).step(t) { ... }`
 （CRuby 4.0.4 の `range_step` の `+` で進む枝、`strPlusNext`）の一般の仕様。`i` 番目の値は始まりに幅を `i` 回つないだ文字列
 `plusStr b t i` で、どこまで渡すかは始まりと終わりの辞書順で決まる。
 

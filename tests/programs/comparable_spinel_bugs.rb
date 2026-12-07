@@ -1,4 +1,4 @@
-# 段階43: Comparable で CRuby と Spinel が違う形（意味論は CRuby に合わせる）
+# Comparable で CRuby と Spinel が違う形（意味論は CRuby に合わせる）
 # spinel-bug: reports/2026-12-02-integer-eq-comparable-reverse.md
 # Spinel は Integer#== の右辺が Comparable のオブジェクトでも右辺の == を呼ばず、clamp の引数の数の誤りが NoMethodError になる（reports/2026-12-02-comparable-clamp-arity.md も）
 class Loud

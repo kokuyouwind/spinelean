@@ -1,4 +1,4 @@
-# 段階49: format・sprintf・printf・String#% と print（docs/decisions/2026-12-03-format-print.md）
+# format・sprintf・printf・String#% と print（docs/decisions/2026-12-03-format-print.md）
 def row(name, qty, price)
   format("%-8s|%4d|%8.2f", name, qty, price)
 end

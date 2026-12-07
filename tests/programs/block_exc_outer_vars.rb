@@ -1,7 +1,7 @@
-# 段階92: ブロックが例外を起こしたとき、それまでにブロックが書き換えた呼び出し元の変数が残ること
+# ブロックが例外を起こしたとき、それまでにブロックが書き換えた呼び出し元の変数が残ること
 # 組み込みの Enumerable の本体（group_by・find・min_by・uniq）と、メソッドの中で書いたブロックから yield する each の両方。
-# 段階91 までの意味論は、例外のときに frames を入ったときのものに戻していたので、書き換えが消えていた
-# （docs/decisions/2026-12-05-uniq-receiver-mut.md）。
+# 以前の意味論は、例外のときに frames を入ったときのものに戻していたので、書き換えが消えていた
+# docs/decisions/2026-12-05-uniq-receiver-mut.md 。
 
 def count_group_by(xs)
   calls = 0

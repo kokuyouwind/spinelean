@@ -32,7 +32,7 @@ theorem program_output (m : IntMode) :
 open SpinelSem SpinelSem.FromRuby
 
 /-!
-### 段階21: 配列と入れ子のコレクションを表示する Ruby のプログラムの定理
+### 配列と入れ子のコレクションを表示する Ruby のプログラムの定理
 
 `tests/programs/show_table.rb` を Ruby のまま書き、仕様をここで証明する（docs/decisions/2026-12-01-show-collections.md）。
 

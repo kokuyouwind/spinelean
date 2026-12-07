@@ -1,4 +1,4 @@
-# 不変な String の基本（段階2）: リテラル、連結、長さ、添字、==、!=、Integer#to_s、式展開、puts の改行
+# 不変な String の基本: リテラル、連結、長さ、添字、==、!=、Integer#to_s、式展開、puts の改行
 s = "Balas" + "Ruby"
 puts s
 puts s.length

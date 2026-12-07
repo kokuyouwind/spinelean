@@ -30,7 +30,7 @@ theorem program_output (m : IntMode) :
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
 /-!
-### 段階97: Float の Range
+### Float の Range
 
 docs/decisions/2026-12-05-float-range.md。補題は `lean/SpinelSem/FloatRangeLemmas.lean`。比べ方はどれも IEEE（`cmpFloat`。NaN とは
 どの比較も偽）。

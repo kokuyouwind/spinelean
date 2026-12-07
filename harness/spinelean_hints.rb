@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-# bin/spinelean が「spinelean の Ruby の外」を知らせるときの説明と書き換えの案（段階33。docs/decisions/2026-12-01-balas-hints.md）。
+# bin/spinelean が「spinelean の Ruby の外」を知らせるときの説明と書き換えの案（docs/decisions/2026-12-01-balas-hints.md）。
 # harness/ast.rb の Unsupported のメッセージ（「理由 (line N)」）を、日本語の説明と、いまの spinelean の Ruby で書ける形の案にする。
 # 証明の外の道具で、読み方（harness/ast.rb）は変えない。案は意味論で CRuby・Spinel と一致することを
 # tests/spinelean/rewrites.rb（make check の spinelean-smoke）で確かめたものだけを書く。
@@ -14,14 +14,14 @@ module SpineleanHints
   EVAL_LEAN = File.join(ROOT, "lean", "SpinelSem", "Eval.lean")
 
   BLOCK_LIST = SpinelAst::BLOCK_SENDS.join("・")
-  # 段階46: Array・Range・Hash で使える Enumerable のメソッド
+  # Array・Range・Hash で使える Enumerable のメソッド
   ENUM_LIST = (SpinelAst::BUILTIN_ENUM_SENDS - SpinelAst::BLOCK_SENDS - SpinelAst::SENDS).join("・")
 
   # 組み込みメソッドごとの書き換えの案（レシーバつき）
   SEND_HINTS = {
-    "step" => "ブロックつきの `step`（`(a..b).step(s) { |i| ... }`・`a.step(b, s) { |i| ... }`。段階47 から Float も）と、段階81 からブロックなしの `a.step(b, s)`・`(a..b).step(s)`（ArithmeticSequence）が使えます。段階84 から終わりのない `1.step`・`1.step(nil, s)` と、キーワード引数の `a.step(by: s, to: b)`・`a.step(b, by: s)` も使えます",
+    "step" => "ブロックつきの `step`（`(a..b).step(s) { |i| ... }`・`a.step(b, s) { |i| ... }`。Float も）と、ブロックなしの `a.step(b, s)`・`(a..b).step(s)`（ArithmeticSequence）が使えます。終わりのない `1.step`・`1.step(nil, s)` と、キーワード引数の `a.step(by: s, to: b)`・`a.step(b, by: s)` も使えます",
     "nil?" => "`x == nil` で書けます",
-    # 段階48: Enumerator を返すので、すぐに to_a をつけた形だけを読む（段階50 で chunk も。ブロックを覚えた Enumerator はまだない）
+    # Enumerator を返すので、すぐに to_a をつけた形だけを読む（chunk も。ブロックを覚えた Enumerator はまだない）
     "chunk_while" => "`xs.chunk_while { |a, b| ... }.to_a` のように、すぐに `.to_a` をつけて配列にしてください（ブロックを覚える Enumerator はまだありません。続けて `.map { ... }` などは `.to_a` のあとに書けます）",
     "slice_when" => "`xs.slice_when { |a, b| ... }.to_a` のように、すぐに `.to_a` をつけて配列にしてください（ブロックを覚える Enumerator はまだありません。続けて `.map { ... }` などは `.to_a` のあとに書けます）",
     "chunk" => "`xs.chunk { |x| ... }.to_a` のように、すぐに `.to_a` をつけて配列にしてください（ブロックを覚える Enumerator はまだありません。続けて `.each { |k, ys| ... }` などは `.to_a` のあとに書けます）",
@@ -30,7 +30,7 @@ module SpineleanHints
 
   # Kernel のメソッド（レシーバなし）ごとの案
   KERNEL_HINTS = {
-    # 段階51: ブロックつきの loop は読む（ブロックなしは Enumerator を返すのでまだない）
+    # ブロックつきの loop は読む（ブロックなしは Enumerator を返すのでまだない）
     "loop" => "ブロックつきの `loop do ... end` が使えます（ブロックなしの `loop` はまだありません）",
     "rand" => "乱数はまだありません（出力が決まらないので定理にできません）",
     "gets" => "入力を読むのはまだありません"
@@ -44,7 +44,7 @@ module SpineleanHints
 
   # 意味論の対象外の理由から案を出す（なければ nil）
   def sem_hint(reason)
-    # 段階51: 値を使う位置の loop が StopIteration で終わった
+    # 値を使う位置の loop が StopIteration で終わった
     if reason.start_with?("the value of loop ended by StopIteration")
       return "`x = loop do ... end` の値は、StopIteration で終わると StopIteration#result になり、意味論はまだ持ちません。値は `break v` で返すか、loop を値を使わない文にしてください"
     end
@@ -107,7 +107,7 @@ module SpineleanHints
       ["ここでは、レシーバなしの `#{m}` を組み込みの `#{m}` として読めません（#{who}が同じ名前のメソッドを持っていて、" \
        "self がそのオブジェクトなら Ruby はそちらを呼びます）",
        "クラスやモジュールのメソッドを別の名前にしてください"]
-    # 段階38（docs/decisions/2026-12-02-symbol-const-masgn.md）で Symbol・定数・多重代入が入った。残るのはその外の形
+    # docs/decisions/2026-12-02-symbol-const-masgn.md で Symbol・定数・多重代入が入った。残るのはその外の形
     when /\APrism::ConstantPathNode\z/
       ["`A::B` の形の定数（`Float::INFINITY` など）はまだありません", "トップレベルに `LIMIT = 10` のように代入した定数を使ってください"]
     when /\APrism::Constant(Operator|Or|And)WriteNode\z/
@@ -131,7 +131,7 @@ module SpineleanHints
       ["識別子の形でない Symbol（`:\"a b\"`・`:+` など）はまだありません", "`:red`・`:ok?` のような名前にするか、String で表してください"]
     when /\APrism::InterpolatedSymbolNode\z/
       ["式展開を含む Symbol（`:\"a\#{x}\"`）はまだありません", "`\"a\#{x}\".to_sym` で書けます"]
-    # 段階40（docs/decisions/2026-12-02-open-class-inherit.md）で継承と組み込みのクラスを開く形が入った。残るのはその外の形
+    # docs/decisions/2026-12-02-open-class-inherit.md で継承と組み込みのクラスを開く形が入った。残るのはその外の形
     when /\Asuperclass (\S+) \(only a class defined earlier in this file, or an exception class\)\z/
       ["継承できるのは、このファイルで前に定義したクラスと例外クラスです（`#{$1}` は継承できません）",
        "`#{$1}` を先に定義するか、継承せずに書いてください"]
@@ -153,8 +153,8 @@ module SpineleanHints
     when /\Aonly def in a reopened (\S+)\z/, /\Ainstance variable in a reopened (\S+)\z/, /\A&block parameter in a reopened (\S+)\z/,
          /\Asuperclass of a reopened (\S+)\z/
       ["組み込みのクラス `#{$1}` を開いて書けるのは、インスタンス変数と `&blk` を使わない `def` だけです", nil]
-    # 段階39（docs/decisions/2026-12-02-raise-rescue-defaults.md）で既定引数・is_a?・raise・rescue・ensure が入った。残るのはその外の形
-    # 段階41（docs/decisions/2026-12-02-struct-retry.md）で rescue の else・retry と Struct が入った
+    # docs/decisions/2026-12-02-raise-rescue-defaults.md で既定引数・is_a?・raise・rescue・ensure が入った。残るのはその外の形
+    # docs/decisions/2026-12-02-struct-retry.md で rescue の else・retry と Struct が入った
     when /\Abegin with else but without rescue\z/
       ["`rescue` のない `begin ... else ... end` は書けません（Ruby でも警告になる形です）", "`else` の中身を `begin` の本体の最後に書いてください"]
     when /\Aretry outside a rescue clause, or inside a block or a proc\z/
@@ -174,7 +174,7 @@ module SpineleanHints
       ["Struct の本体に書けるのは、`&blk` を使わない `def` だけです", nil]
     when /\Asuperclass (\S+) made by Struct\.new\z/
       ["`Struct.new` で作ったクラス `#{$1}` を継承する形はまだありません", nil]
-    # 段階42（docs/decisions/2026-12-02-data-module.md）で Data・module の include・Struct の to_h・members・each が入った
+    # docs/decisions/2026-12-02-data-module.md で Data・module の include・Struct の to_h・members・each が入った
     when /\AData\.define outside a top-level constant/
       ["`Data.define` はトップレベルの定数への代入（`P = Data.define(:x, :y)`）か `class P < Data.define(:x, :y)` にだけ書けます", nil]
     when /\AData\.define argument /, /\AData\.define without members\z/, /\AData\.define with a repeated member\z/,
@@ -190,7 +190,7 @@ module SpineleanHints
       ["Data の本体に書けるのは、`&blk` を使わない `def` と `include` だけです", nil]
     when /\A(\S+)\.new with keywords not in the member order (.+)\z/
       ["`#{$1}.new` のキーワード引数は、メンバーの順（#{$2}）に前から並べた形だけ書けます", "メンバーの順に並べ替えるか、位置の引数で書いてください"]
-    # 段階84（docs/decisions/2026-12-04-endless-step.md）
+    # docs/decisions/2026-12-04-endless-step.md 
     when /\Astep with keywords other than to: and by:/
       ["`step` のキーワード引数は `to:` と `by:` だけです（CRuby もほかのキーは ArgumentError）", nil]
     when /\Astep with positional arguments and keywords/
@@ -199,7 +199,7 @@ module SpineleanHints
       ["`step` という名前のメソッドを定義したプログラムでは、キーワード引数の `step` は書けません（どのクラスの `step` か読み分けられないため）", "位置の引数の `a.step(b, s)` で書くか、メソッドの名前を変えてください"]
     when /\Akeyword argument /, /\Arepeated keyword argument\z/
       ["キーワード引数は `k: v`（Symbol のキーで、重ならないもの）だけ書けます", nil]
-    # 段階43（docs/decisions/2026-12-02-module-comparable.md）でモジュールの関数・M::K・include Comparable が入った
+    # docs/decisions/2026-12-02-module-comparable.md でモジュールの関数・M::K・include Comparable が入った
     when /\Adef with receiver/
       ["`def` のレシーバに書けるのは、モジュールの本体の中の `self`（`def self.f`）だけです", nil]
     when /\Adefining self\.(\S+) in a module\z/
@@ -229,7 +229,7 @@ module SpineleanHints
       ["`#{$1}` はモジュールなので `new` できません", "クラスに `include #{$1}` して、そのクラスの `new` を使ってください"]
     when /\Ainclude (\S+) \(only Comparable, Enumerable, or a module defined earlier in this file\)\z/
       ["`include #{$1}` は、`Comparable`・`Enumerable` と、このファイルでそれより前に定義したモジュールだけ書けます", "モジュールの定義をクラスより前に書いてください"]
-    # 段階44（docs/decisions/2026-12-02-enumerable.md）で include Enumerable が入った
+    # docs/decisions/2026-12-02-enumerable.md で include Enumerable が入った
     when /\Ainclude Enumerable in a class with a superclass\z/, /\Asuperclass (\S+) includes Enumerable\z/
       ["`include Enumerable` するクラスの継承（する側もされる側も）はまだありません", nil]
     when /\Ainclude Enumerable without def each\z/

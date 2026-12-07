@@ -107,7 +107,7 @@ theorem gcd_rb_program (m : IntMode) :
       (.cons (fun st => gcd_call m 462 1071 (by cases m <;> simp [hmax]) k (by omega) _ rfl st) .nil)⟩
   exact h
 
-/-! ## 段階0の定理と同じ主張であることの確認（`Specs/Fib.lean` と同じ。持ち上げから出した `FromRuby.gcd_*` と型がちょうど同じ） -/
+/-! ## 定理と同じ主張であることの確認（`Specs/Fib.lean` と同じ。持ち上げから出した `FromRuby.gcd_*` と型がちょうど同じ） -/
 
 example : type_of% @FromRuby.gcd_rb_cruby = type_of% @gcd_rb_cruby := rfl
 example : type_of% @FromRuby.gcd_rb_spinel = type_of% @gcd_rb_spinel := rfl

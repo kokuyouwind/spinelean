@@ -1,4 +1,4 @@
-# 段階40: 継承とヒープに置くクラス（親と子のどちらか・両方が attr_writer を持つ）と、引数を書かない super。
+# 継承とヒープに置くクラス（親と子のどちらか・両方が attr_writer を持つ）と、引数を書かない super。
 class Point
   attr_reader :x, :y
 

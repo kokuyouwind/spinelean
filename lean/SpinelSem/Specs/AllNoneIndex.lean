@@ -36,10 +36,10 @@ open SpinelSem.Specs.ArrFindAny (gtv gt_block)
 open SpinelSem.Specs.RangeHashFind (kv_gt_block)
 
 /-!
-### 段階58: 組み込みの Array・Range・Hash の `all?`・`none?`・`find_index`
+### 組み込みの Array・Range・Hash の `all?`・`none?`・`find_index`
 
 どのメソッドも、ブロック `{ |x| x > t }`（Hash は `{ |k, v| v > t }`）をつけて `all?`・`none?`・`find_index` を呼ぶ。
-一般の仕様（PredIndexLemmas.lean の `arr_all_call` など）に、段階54・57 のブロックの補題 `gt_block`・`kv_gt_block` を渡す。
+一般の仕様（PredIndexLemmas.lean の `arr_all_call` など）に、ブロックの補題 `gt_block`・`kv_gt_block` を渡す。
 Array と Hash は Integer の列 `ns`・組の列 `ps` で、Range は答えを閉じた形で書く。
 -/
 

@@ -45,7 +45,7 @@ theorem esiMs_nodef (f : String) (hf : f ∈ ["Enumerator#map&", "Enumerator#eac
   rcases hf with rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 /-!
-### 段階109: Enumerator 自身を書き換えるブロックを渡す `map`
+### Enumerator 自身を書き換えるブロックを渡す `map`
 
 `twice_map(xs)` は `e = xs.each` の `e.map { |x| x + e.next }`。ブロックの中の `e.next` は Enumerator `e` の位置を書き換えるが、
 `map` は覚えた配列を最初に読むだけなので、配列の要素を順に渡し続ける（`enumr_arr_map_mut`。ブロックが書き換えてよい番地に
@@ -142,7 +142,7 @@ theorem twice_map_call (k pa : Nat) (xs : List Int) (c : Ctx) (st : St) (ha : ar
   exact ⟨_, table_call (m := EnumStopIter.«twice_map») rfl rfl hb, ho, ha'⟩
 
 /-!
-### 段階109: `each` の中の `next` が起こす StopIteration
+### `each` の中の `next` が起こす StopIteration
 
 `pair_diffs(xs)` は `e = xs.each` で先に1つ `next` してから、`e.each { |x| r << e.next - x }` を `rescue StopIteration` で囲む。
 `i` 回目のブロックでは `next` の位置は `i + 1` なので、`e.next` は `xs[i + 1]` を返す（`arr_enum_next`）。最後の回（`i + 1` が長さ）
@@ -317,7 +317,7 @@ theorem pair_diffs_call (k pa : Nat) (xs : List Int) (c : Ctx) (st : St) (ha : a
   exact ⟨_, table_call (m := EnumStopIter.«pair_diffs») rfl rfl hb, ho, ha'⟩
 
 /-!
-### 段階110: 段階108 の `diffs`（外の変数 `i` で最後の `next` を避ける形）
+### `diffs`（外の変数 `i` で最後の `next` を避ける形）
 
 `diffs(xs)`（`tests/programs/enum_self_next.rb`）は、長さが 2 以上なら先に1つ `next` してから、`e.each` のブロックで外の変数 `i` が
 `n = xs.length - 1` より小さいときだけ `r << e.next - x` し、`i += 1` する。`each` は止まらないので `arr_enum_chunkStopsW` を使う。

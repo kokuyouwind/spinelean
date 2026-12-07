@@ -1,4 +1,4 @@
-# 段階123: ArithmeticSequence でない Enumerator の size（CRuby 4.0.4 の enumerator_size と、Enumerator を作るメソッドが渡す大きさの関数）
+# ArithmeticSequence でない Enumerator の size（CRuby 4.0.4 の enumerator_size と、Enumerator を作るメソッドが渡す大きさの関数）
 # docs/decisions/2026-12-07-enumerator-size.md。Spinel がコンパイルを断る形は enumerator_size_more.rb に分けた
 a = [1, 2, 3]
 p a.each.size, a.map.size, a.select.size, a.reject.size, a.filter_map.size, a.flat_map.size

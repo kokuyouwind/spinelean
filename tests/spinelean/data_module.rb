@@ -1,4 +1,4 @@
-# 段階42: Data・module のうち、spinelean の Ruby の外の形（bin/spinelean check の説明の確認）
+# Data・module のうち、spinelean の Ruby の外の形（bin/spinelean check の説明の確認）
 module Util
   def self.twice(x)
     x * 2

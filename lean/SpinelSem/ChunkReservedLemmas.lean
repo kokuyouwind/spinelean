@@ -1,12 +1,12 @@
 import SpinelSem.ChunkKeyWhileLemmas
 
 /-!
-# 段階73: `chunk` のブロックが `_` で始まるほかの Symbol を返したときの RuntimeError
+# `chunk` のブロックが `_` で始まるほかの Symbol を返したときの RuntimeError
 
 docs/decisions/2026-12-03-chunk-reserved-key.md。CRuby の `chunk`（enum.c の `chunk_ii`）は、ブロックの値（キー）が
 `:_alone`・`:_separator` 以外の `_` で始まる Symbol なら RuntimeError（`symbols beginning with an underscore are reserved`）を
-起こす。意味論（`enumChunkPE`）は段階50 からこの手順どおりだが、段階70〜72 の一般の仕様はキーを `ChunkKey`（予約された
-Symbol を含まない）に限っていた。段階73 でその場合の仕様を足した。予約された Symbol の名前 `ReservedSym` は `ChunkModel.lean`、
+起こす。意味論（`enumChunkPE`）はこの手順どおりだが、一般の仕様はキーを `ChunkKey`（予約された
+Symbol を含まない）に限っていた。その場合の仕様を足した。予約された Symbol の名前 `ReservedSym` は `ChunkModel.lean`、
 区切りを渡したあと決まった失敗で止まる形 `ChunkErrW` は `YieldProtocol.lean`、中心の繰り返しと受け渡しの段の仕様
 （`arr_chunk_p_errK`・`enumr_chunk_pack_errK`・`enumr_chunk_each_errK`）は `ChunkPLemmas.lean`・`ChunkEachLemmas.lean` にある。
 ここには次を置く。
@@ -40,7 +40,7 @@ theorem enumr_map_errW {ms : Methods} {k a n : Nat} {cl m : String} {rv : Value}
       HeapUpd (fun j => h.length ≤ j) h s'.heap ∧ ∃ (vs : List Value) (e : Env) (F : List Env), J n vs { s' with env := e, frames := F } :=
   (enumr_map_endW hms rfl Y st J hst hJe hJh hJq hJ0 hY).2 cl m rv hpack
 
-/-- **`chunk` の Enumerator の `map` が途中の要素で止まる**（段階86）: `xs.chunk { |x| key }.map { |k, v| ... }` は、`xs` の先頭の
+/-- **`chunk` の Enumerator の `map` が途中の要素で止まる**: `xs.chunk { |x| key }.map { |k, v| ... }` は、`xs` の先頭の
 `ks.length` 個のキーが `ChunkKey` で、次の要素で止まる（`ChunkStop`: キーが予約された Symbol か、ブロック（Proc）が例外
 `.exc cl msg rv` を起こす）なら、それまでに閉じた区切り `[キー, 要素の配列]` を順にブロックに渡したあと、同じ例外で止まる。 -/
 theorem enumr_chunk_map_errG {ms : Methods} {k a w b p : Nat} {fs : List (String × Value)} {c : Ctx} {h : Heap}

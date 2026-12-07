@@ -1,4 +1,4 @@
-# 段階124: Enumerator を受け手にした、ブロックなしの Enumerable の呼び出しの仕様（docs/decisions/2026-12-07-enumerator-chain.md）。
+# Enumerator を受け手にした、ブロックなしの Enumerable の呼び出しの仕様（docs/decisions/2026-12-07-enumerator-chain.md）。
 # each_slice・each_cons の Enumerator の size は、受け手の Enumerator の size から数える
 
 # 0 から n - 1 までを2つずつ組にしたときの組の数

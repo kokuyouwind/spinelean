@@ -1,4 +1,4 @@
-# 段階99: 1..2.5 のブロックなしの sum と端のない Range の仕様の例（lean/SpinelSem/Specs/EndlessRangeSpec.lean）
+# 1..2.5 のブロックなしの sum と端のない Range の仕様の例（lean/SpinelSem/Specs/EndlessRangeSpec.lean）
 
 # 1 から b（Float）までの Integer の和（ブロックなしの sum。1..4.5 は 1 から 4）
 def tri(b)

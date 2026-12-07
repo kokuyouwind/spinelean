@@ -1,4 +1,4 @@
-# 段階15: begin ... end while / until の中の next と break、空の本体、
+# begin ... end while / until の中の next と break、空の本体、
 # rescue のない begin ... end（文の並びをまとめるだけ）
 i = 0
 begin

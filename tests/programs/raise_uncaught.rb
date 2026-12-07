@@ -1,4 +1,4 @@
-# 捕まえない raise はプログラムを例外で終える（段階39）
+# 捕まえない raise はプログラムを例外で終える
 def f(x)
   raise ArgumentError, "bad #{x}" if x > 1
   x

@@ -1,4 +1,4 @@
-# 段階75: Array#==（別の番地の配列どうしは要素ごとに比べる。CRuby の rb_ary_equal）と、それを使う組み込みのメソッド
+# Array#==（別の番地の配列どうしは要素ごとに比べる。CRuby の rb_ary_equal）と、それを使う組み込みのメソッド
 # （Hash の find_index([k, v])・Array の include?・find_index・count）
 S = Struct.new(:xs)
 

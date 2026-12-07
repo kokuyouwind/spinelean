@@ -2,11 +2,11 @@ import SpinelSem.EnumrRevChainLemmas
 import SpinelSem.EnumrConsNextLemmas
 
 /-!
-# 段階130: `reverse_each` の Enumerator を `each_cons` で包んだ Enumerator の `next`
+# `reverse_each` の Enumerator を `each_cons` で包んだ Enumerator の `next`
 
 docs/decisions/2026-12-07-enumerator-rev-cons-next.md。`n.times.reverse_each.each_cons(m)` を `next` で回す。
 
-段階129 で `each_slice` に入れた「中の `%each_pack` の約束を呼び出しの時点のヒープの長さ `L` ごとに受け取る形」を `each_cons` にも
+`each_slice` に入れた「中の `%each_pack` の約束を呼び出しの時点のヒープの長さ `L` ごとに受け取る形」を `each_cons` にも
 入れた（`EnumrConsNextLemmas.lean` の `enumr_each_cons_stopsG`・`enumr_each_cons_stopsL`・`enumr_cons_enumr_packStopsL`）。
 ここではそれを `reverse_each` の Enumerator の約束（`enumr_rev_enumr_chunkStopsL`）につなぐ。
 

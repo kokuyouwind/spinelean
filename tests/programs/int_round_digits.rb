@@ -1,4 +1,4 @@
-# 段階14: Integer#floor・ceil・round・truncate の桁数つき（docs/decisions/2026-12-01-block-return.md）
+# Integer#floor・ceil・round・truncate の桁数つき（docs/decisions/2026-12-01-block-return.md）
 puts 1234.floor(-2)
 puts 1250.floor(-2)
 puts -1234.floor(-2)

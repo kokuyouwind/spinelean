@@ -1,4 +1,4 @@
-# 段階65: ブロックを覚える chunk_while・slice_when の Enumerator の map・select・reject・to_a・filter_map
+# ブロックを覚える chunk_while・slice_when の Enumerator の map・select・reject・to_a・filter_map
 # 同じ値が続く区切りの長さ（ランレングス）
 def run_lengths(xs)
   xs.chunk_while { |a, b| a == b }.map { |r| r.size }

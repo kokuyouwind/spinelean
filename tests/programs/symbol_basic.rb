@@ -1,4 +1,4 @@
-# 段階38: Symbol のリテラル・to_s・to_sym・inspect・==・puts と式展開と p・配列の中の Symbol・case/when のパターン
+# Symbol のリテラル・to_s・to_sym・inspect・==・puts と式展開と p・配列の中の Symbol・case/when のパターン
 s = :apple
 puts s
 p s

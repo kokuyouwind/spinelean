@@ -2,12 +2,12 @@ import SpinelSem.BuiltinEnumLemmas
 import SpinelSem.EnumPeekLemmas
 
 /-!
-# 段階54: 組み込みの Array の `find`・`any?`（ブロックつき）の一般の仕様
+# 組み込みの Array の `find`・`any?`（ブロックつき）の一般の仕様
 
-docs/decisions/2026-12-03-enumerator-int-str.md。段階45・46 の `enum_find_call`・`enum_any_call` は、`include Enumerable` した
+docs/decisions/2026-12-03-enumerator-int-str.md。`enum_find_call`・`enum_any_call` は、`include Enumerable` した
 クラス（`each` を Ruby で書いたもの。高階の仕様 `EachStops`）の形だった。組み込みの Array の `find`・`any?` も Enumerable の本体
 （`builtinEnumTable` の `Array#find`・`Array#any?`）が動かすが、その中の `self.each { ... }` は組み込みの `Array#each`（`blockSendO`）に
-なるので、段階50 の途中で止まる `each_arr_stops` を使って同じ形の仕様を示す。
+なるので、途中で止まる `each_arr_stops` を使って同じ形の仕様を示す。
 
 - `arr_find_call`: ブロックが状態を変えずに要素 `x` について `q x` を返すなら、`find` は `q x` が真になる最初の要素（なければ nil）を返し、
   状態を変えない。見つけたところで `break` するので、それより後の要素ではブロックは動かない

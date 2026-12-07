@@ -35,7 +35,7 @@ open SpinelSem.Specs.ArrFindAny (gtv gt_block)
 open SpinelSem.Specs.AllNoneIndex (gtv_comp)
 
 /-!
-### 段階77: Array#index・Array#delete・Array#uniq・Array#-
+### Array#index・Array#delete・Array#uniq・Array#-
 
 - `pos(xs, v)` は `xs.index(v)`: Integer の配列なら `v` に等しい最初の添字（`arr_index_int_call`）
 - `first_above(xs, t)` は `xs.index { |x| x > t }`: `t` より大きい最初の要素の添字（`arr_index_call`）

@@ -4,7 +4,7 @@ import SpinelSem.SliceMapLemmas
 import SpinelSem.BlockBuiltinLemmas
 
 /-!
-# 段階126: Enumerator を受け手にした `each_slice` の Enumerator の `next`
+# Enumerator を受け手にした `each_slice` の Enumerator の `next`
 
 docs/decisions/2026-12-07-enumerator-chain-next.md。
 -/
@@ -183,8 +183,8 @@ abbrev sliceBlkM (call : Callee) : RubyM Value := do
 
 /-- `each_slice` の `%each_pack` に渡すブロックの不変条件: `i` 個を受け取ったあと。メソッドのローカル変数 `E`（`frames` の先頭）の
 `%r` は組み立てかけの区切り `slicePart ys n i` の配列（番地 `q`）。利用者のブロックの不変条件 `J` は、それまでに渡した区切りの数
-`i / n` について、区切りの配列を作る前のヒープ `H1` で成り立つ。段階129: 組み立てかけの配列の番地 `q` は、中の `%each_pack` に
-渡すブロックが書き換えてよい番地 `Wq` に入る（段階126 は `Wq q` が `h.length ≤ q`）。 -/
+`i / n` について、区切りの配列を作る前のヒープ `H1` で成り立つ。組み立てかけの配列の番地 `q` は、中の `%each_pack` に
+渡すブロックが書き換えてよい番地 `Wq` に入る（以前は `Wq q` が `h.length ≤ q`）。 -/
 def SliceInv (J : Nat → St → Prop) (ys : List Value) (n a : Nat) (Wq : Nat → Prop) (i : Nat) (s : St) : Prop :=
   ∃ E F E2 H1 t q, s.frames = E :: F ∧ List.lookup "%r" E = some (.ref "Array" q) ∧
     List.lookup blockMarker E = some (.bool true) ∧ List.lookup "%x" E = none ∧ List.lookup "%y" E = none ∧
@@ -204,7 +204,7 @@ theorem SliceInv.append {J : Nat → St → Prop} {ys : List Value} {n a : Nat} 
 
 /-- **`each_slice` の `%each_pack` に渡すブロックの1回ぶん**: `i` 番目の値を組み立てかけの区切りに足し、`n` 個たまったら利用者の
 ブロックに渡して新しい配列にする。利用者のブロックが `break` で抜けたら、そのまま抜ける。
-段階129: 中の `%each_pack` に渡すブロックが書き換えてよい番地を `Wi` に一般化した（段階126 は `Wi j` が `W j ∨ h.length ≤ j`）。
+中の `%each_pack` に渡すブロックが書き換えてよい番地を `Wi` に一般化した（以前は `Wi j` が `W j ∨ h.length ≤ j`）。
 `Wi` は利用者のブロックが書き換えてよい番地 `W` を含み、呼び出しの前の番地では `W` を越えない。新しく作る区切りの配列の番地
 （ブロックを呼んだ時点のヒープより後ろ）は `Wi` に入る（`hfresh`）。 -/
 theorem slice_blk_step {W Wi : Nat → Prop} {ms : Methods} {k a n : Nat} {c : Ctx} {Y : Blk} {h : Heap} {ys : List Value}
@@ -325,7 +325,7 @@ theorem sliceLen_of_ndvd {L n : Nat} (hn : 0 < n) (h : L % n ≠ 0) : sliceLen L
   unfold sliceLen
   exact Nat.div_eq_of_lt_le (by rw [Nat.succ_mul, Nat.mul_comm]; omega) (by rw [Nat.succ_mul, Nat.succ_mul, Nat.mul_comm]; omega)
 
-/-- **Enumerator の `each_slice(n) { ... }` の一般形**（段階129）: 中の `%each_pack` の約束を、呼び出す時点のヒープの長さ `L` ごとに
+/-- **Enumerator の `each_slice(n) { ... }` の一般形**: 中の `%each_pack` の約束を、呼び出す時点のヒープの長さ `L` ごとに
 受け取る形。`each_slice` は組み立てかけの配列を呼び出しの時点のヒープの末尾（番地 `L - 1`）に作ってから中の `%each_pack` を
 （ヒープの長さ `L` で）呼ぶ。中のブロックが書き換えてよい番地 `Win L` は、利用者のブロックの `W` と、組み立てかけの配列（最初の配列
 `L - 1` と、中のブロックを呼んだ時点より後ろに作る配列 `hfresh`）を含む。値の関係 `Rin L` は `seqR ys` より強くてよい。 -/
@@ -428,7 +428,7 @@ theorem enumr_each_slice_stopsW {W : Nat → Prop} {ms : Methods} {k a n : Nat} 
     (fun _ _ h => h) (fun _ _ h => .inl h) (fun _ hq => .inr hq) (fun _ _ _ _ _ hH _ hj => .inr (by omega))
     (fun _ _ _ _ h => h) (fun _ y st J Q _ => hin y st J Q)
 
-/-- **Enumerator の `each_slice(n) { ... }`（中の `%each_pack` が呼び出しの時点のヒープの末尾を守る形）**（段階129）:
+/-- **Enumerator の `each_slice(n) { ... }`（中の `%each_pack` が呼び出しの時点のヒープの末尾を守る形）**:
 中の `%each_pack` を、ヒープの長さが `L` の状態から呼ぶとき、中のブロックに番地 `L` を書き換えさせなければよい（`reverse_each` の
 Enumerator は番地 `L` に作業用の配列を作る）。値を受けるときのヒープは `L` より長い。 -/
 theorem enumr_each_slice_stopsL {W : Nat → Prop} {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} {ys : List Value}
@@ -490,7 +490,7 @@ theorem enumr_slice_enumr_packStopsW {W : Nat → Prop} {ms : Methods} {k a b n 
     (fun E v hx hls => restore_xy_set hx (hls "%y" (by simp [enumY])) v) (enumr_each_slice_stopsW hms1 hn hn' hin)
     (fun Y st hst => enumr_slice_pack_unfold hms0 (hst.fieldsGet hbW hf) hrecv hmeth harg) ⟨rfl, rfl, by simp [enumX, enumY]⟩
 
-/-- `enumr_slice_enumr_packStopsW` の、`a` の `%each_pack` の約束を呼び出しの時点のヒープの長さ `L` ごとに受け取る形（段階129。
+/-- `enumr_slice_enumr_packStopsW` の、`a` の `%each_pack` の約束を呼び出しの時点のヒープの長さ `L` ごとに受け取る形（
 `a` が `reverse_each` の Enumerator のとき）。 -/
 theorem enumr_slice_enumr_packStopsL {W : Nat → Prop} {ms : Methods} {k a b n : Nat} {fs : List (String × Value)} {c : Ctx}
     {h : Heap} {ys : List Value}

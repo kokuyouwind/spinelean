@@ -16,7 +16,7 @@ ROOT = File.expand_path("..", __dir__)
 LEAN_SEM = File.join(ROOT, "lean", ".lake", "build", "bin", "spinel-sem")
 abort "#{LEAN_SEM} がありません（cd lean && lake build）" unless File.executable?(LEAN_SEM)
 
-# Ruby のファイル => Lean のモジュール名（lean/SpinelSem/FromRuby/<名前>.lean）。一覧は harness/targets.txt（段階22 で移した）
+# Ruby のファイル => Lean のモジュール名（lean/SpinelSem/FromRuby/<名前>.lean）。一覧は harness/targets.txt（移した）
 TARGETS = File.readlines(File.join(ROOT, "harness", "targets.txt"), chomp: true, encoding: "UTF-8")
                 .reject { _1.strip.empty? || _1.start_with?("#") }
                 .to_h { _1.split(/\s+/).first(2) }.freeze

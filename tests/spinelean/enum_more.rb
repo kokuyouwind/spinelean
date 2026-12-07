@@ -1,4 +1,4 @@
-# 段階45: 残りの Enumerable のうち、意味論の対象外の形（size を定義したクラスの each_slice。CRuby は size を呼ぶ）。
+# 残りの Enumerable のうち、意味論の対象外の形（size を定義したクラスの each_slice。CRuby は size を呼ぶ）。
 # bin/spinelean check が止まった行と理由を知らせることの確認
 class Sized
   include Enumerable

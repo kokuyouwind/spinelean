@@ -2,7 +2,7 @@ import SpinelSem.TallyGroupLemmas
 import SpinelSem.UniqPlainLemmas
 
 /-!
-# 段階95: 状態を変えるブロックの `group_by` と、Range・`include Enumerable` の `tally`・`group_by`
+# 状態を変えるブロックの `group_by` と、Range・`include Enumerable` の `tally`・`group_by`
 
 docs/decisions/2026-12-05-group-tally-enum.md。`group_by`・`tally` は Enumerable の本体（`groupByBodyE`・`tallyBodyE`）が
 `each` に渡すブロックで作業用の Hash に集める。Array・Range・`include Enumerable` のクラスはどれも同じ本体を通るので、
@@ -10,12 +10,12 @@ docs/decisions/2026-12-05-group-tally-enum.md。`group_by`・`tally` は Enumera
 
 - `GroupAt L ps xs ks h`: ヒープ `h` の番地 `L` の Hash の組が、キー `uniqByL keyNorm ks` と値の配列の番地 `ps` の組
   （`groupEntriesP`）で、`j` 番目の値の配列の中身は `groupOf xs ks`（`eql?` でそのキーと同じキーの要素を元の順に並べた列）。
-  状態を変えるブロックはヒープの末尾にオブジェクトを足してよいので、値の配列の番地は決まった形（段階94 の `groupHeap`）に
+  状態を変えるブロックはヒープの末尾にオブジェクトを足してよいので、値の配列の番地は決まった形（`groupHeap`）に
   ならない。番地はどれも `L` より後ろで互いに違う
 - `group_blk_step`: `group_by` の本体のブロックの1回（利用者のブロックはヒープを書き換えてよい）
-- `arr_group_by_blk_mut_inv`（段階96）: 受け手の配列も書き換えうるブロックの Array の `group_by`。`arr_group_by_blk_inv` はその系
+- `arr_group_by_blk_mut_inv`: 受け手の配列も書き換えうるブロックの Array の `group_by`。`arr_group_by_blk_inv` はその系
 - `arr_group_by_blk_inv`・`range_group_by_blk_inv`・`enum_group_by_blk_inv`: 状態を変えるブロックの `group_by` の一般の仕様
-- `tally_step`（`TallyGroupLemmas`）: `tally` の本体のブロックの1回。段階96 から `arr_tally_eql_call`（段階94）もこれで示す
+- `tally_step`（`TallyGroupLemmas`）: `tally` の本体のブロックの1回。`arr_tally_eql_call`もこれで示す
 - `range_tally_call`・`enum_tally_call`: Range・`include Enumerable` のクラスの `tally`
 -/
 
@@ -106,11 +106,11 @@ theorem groupEntriesP_snoc {ps : List Nat} {K : List Value} (hl : ps.length = K.
     subst hjK
     simp [List.getD_eq_getElem?_getD, hl]
 
-/-- `group_by` の本体のブロックの1回（段階96 で強めた形）: 利用者のブロックを呼んでキー `key` を得て、そのキーの値の配列が
+/-- `group_by` の本体のブロックの1回（強めた形）: 利用者のブロックを呼んでキー `key` を得て、そのキーの値の配列が
 あれば `x` を足し、なければ `[x]` の新しい配列（番地はブロックの後のヒープの長さ）を作って Hash に足す。利用者のブロックは `W` の
 番地を書き換え、ヒープの末尾に足してよい（`W` は `H0` の中だけ）。本体が書き換えるのは Hash の番地 `L` と値の配列の番地 `ps`
 だけで、`P` はそれとローカル変数の書き換え・末尾に足すことで変わらないもの。値の配列の番地は元のままか、新しい番地を1つ足したもの。
-`group_by` の値の配列と別の番地（Hash の組の配列）を `P` で追うのに使う。段階95 の形は `group_blk_step`。 -/
+`group_by` の値の配列と別の番地（Hash の組の配列）を `P` で追うのに使う。形は `group_blk_step`。 -/
 theorem group_blk_step_at {call : Callee} {c : Ctx} {ub : Blk} (hc : c.blk = some ub) {W : Nat → Prop} {H0 : Heap} {L : Nat}
     (hL : H0.length ≤ L) (hW : ∀ j, W j → j < H0.length) (P : St → Prop)
     (hPe : ∀ s (e : Env), P s → P { s with env := e })
@@ -244,7 +244,7 @@ theorem group_blk_step_at {call : Callee} {c : Ctx} {ub : Blk} (hc : c.blk = som
 /-- `group_by` の本体のブロックの1回: 利用者のブロックを呼んでキー `key` を得て、そのキーの値の配列があれば `x` を足し、
 なければ `[x]` の新しい配列を作って Hash に足す。利用者のブロックは `W` の番地を書き換え、ヒープの末尾に足してよい（`W` は
 `H0` の中だけ）。本体が書き換えるのは `L` 以降の番地だけで、`P` はそれとローカル変数の書き換え・末尾に足すことで変わらないもの。
-段階96 から `group_blk_step_at` の系（主張は段階95 のまま）。 -/
+`group_blk_step_at` の系（主張は前のまま）。 -/
 theorem group_blk_step {call : Callee} {c : Ctx} {ub : Blk} (hc : c.blk = some ub) {W : Nat → Prop} {H0 : Heap} {L : Nat}
     (hL : H0.length ≤ L) (hW : ∀ j, W j → j < H0.length) (P : St → Prop)
     (hPe : ∀ s (e : Env), P s → P { s with env := e })
@@ -299,7 +299,7 @@ theorem group_iter_step {call : Callee} {c : Ctx} {ub : Blk} (hc : c.blk = some 
 
 /-! ## 組み込みの Array・Range の `group_by`（状態を変えるブロック） -/
 
-/-- **組み込みの Array の `group_by`（受け手の配列も書き換えうるブロック、段階96）**: ブロックが元の配列 `b` を書き換えると、
+/-- **組み込みの Array の `group_by`（受け手の配列も書き換えうるブロック）**: ブロックが元の配列 `b` を書き換えると、
 読む要素も回数も変わる（`each` は毎回いまの配列の `i` 番目を読み直す）。`i` 番目を渡す前（不変条件 `J i`）に配列の `i` 番目が
 `xs[i]` で、`J xs.length` のもとで配列の長さが `xs.length` 以下（そこで終わる）なら、ブロックが `i` 番目の要素を受けて Hash の
 キーにできる種類の値 `ks[i]`（`hashKeyLike`。NaN は列の中に多くても1つ）を返し `J i` を `J (i + 1)` に進めるとき、`group_by` は
@@ -352,14 +352,14 @@ theorem arr_group_by_blk_mut_inv {ms : Methods} {k b : Nat} {xs ks : List Value}
     hJe _ _ _ hJ⟩
   simpa [List.take_of_length_le (Nat.le_refl _), List.take_of_length_le (show ks.length ≤ xs.length by omega)] using hG
 
-/-- **組み込みの Array の `group_by`（状態を変えるブロック、段階95）**: ブロックが `i` 番目の要素を受けて Hash のキーにできる
+/-- **組み込みの Array の `group_by`（状態を変えるブロック）**: ブロックが `i` 番目の要素を受けて Hash のキーにできる
 種類の値 `ks[i]`（`hashKeyLike`。NaN は列の中に多くても1つ）を返し、不変条件 `J i` を `J (i + 1)` に進めるなら、`group_by` は
 新しい Hash（番地 `st.heap.length`）を返し、その組と値の配列は `GroupAt`（キーは `uniqByL keyNorm ks`、`j` 番目のキーの値は
 `eql?` でそのキーと同じキーの要素を元の順に並べた配列）。`J xs.length` が成り立つ。ブロックは呼び出し元の変数（`frames`）・出力・
 ヒープの `W` の番地を書き換え、ヒープの末尾に足してよい。`W` には元の配列の番地 `b` を入れない。`J` は、ローカル変数（`env`）、
 ヒープの末尾に足すこと、`st.heap.length` 以降の番地の書き換え（`group_by` が作る Hash と値の配列）で変わらないものにする。
-状態を変えないブロックで値の配列の番地まで決めた形は `arr_group_by_eql_call`（段階94）。段階96 から
-`arr_group_by_blk_mut_inv` の系（主張は段階95 のまま）。 -/
+状態を変えないブロックで値の配列の番地まで決めた形は `arr_group_by_eql_call`。
+`arr_group_by_blk_mut_inv` の系（主張は前のまま）。 -/
 theorem arr_group_by_blk_inv {ms : Methods} {k b : Nat} {xs ks : List Value} {c : Ctx} {st : St} {ub : Blk}
     {W : Nat → Prop} {J : Nat → St → Prop}
     (hms : NoDef ms "Array#group_by&") (hc : c.blk = some ub) (ha : arrGet st.heap b = some xs) (hfuel : xs.length < c.fuel)
@@ -403,7 +403,7 @@ theorem builtinEnumTarget_rangeTally :
     builtinEnumTarget? "Range#tally" = some (enumMethod "Range" "tally" [cmpA] [enumOptU] tallyBodyE, false) := by
   with_unfolding_all rfl
 
-/-- **組み込みの Range の `tally`（段階95）**: Integer の Range の値 `rangeVals lo up x` はどれも違うので、`tally` はどの値も
+/-- **組み込みの Range の `tally`**: Integer の Range の値 `rangeVals lo up x` はどれも違うので、`tally` はどの値も
 数 1 の組の新しい Hash（既定値 nil、ヒープの末尾）を返す。出力は変えない。前提は、範囲の長さが繰り返しの上限より小さいこと。 -/
 theorem range_tally_call {ms : Methods} {k : Nat} {lo up : Int} {x : Bool} {c : Ctx} {st : St}
     (hms : NoDef ms "Range#tally") (hfuel : rangeLen lo up x < c.fuel) :
@@ -467,7 +467,7 @@ theorem range_tally_call {ms : Methods} {k : Nat} {lo up : Int} {x : Bool} {c : 
   have : tallyEql xs = (rangeVals lo up x).map (fun v => (v, .int 1)) := tallyEql_of_nodup (rangeVals_keys_nodup lo up x)
   cases S; simp_all
 
-/-- **`include Enumerable` のクラスの `tally`（段階95）**: クラス `C` の `each` が、受け手を読み直しながら要素 `xs` を順に渡す
+/-- **`include Enumerable` のクラスの `tally`**: クラス `C` の `each` が、受け手を読み直しながら要素 `xs` を順に渡す
 （`EachYieldsMW`）とし、`tally` を呼ぶ前のヒープの末尾を伸ばしただけのヒープでは各回の条件 `Cur i` と終わりの条件 `Fin` が
 成り立つとする。要素がどれも Hash のキーにできる種類の値（`hashKeyLike`）で、NaN が多くても1つなら、`tally` は組 `tallyEql xs`・
 既定値 nil の新しい Hash をヒープの末尾に置いて返す。出力とローカル変数は変えない。数え上げの途中の値が整数のモードに収まることを
@@ -521,7 +521,7 @@ theorem enum_tally_mw_call {ms : Methods} {k : Nat} {C : String} {fs : List (Str
   simp [bindO, hr]
   exact ⟨ho, hsh⟩
 
-/-- **`include Enumerable` のクラスの `tally`（段階95）**: `each` がブロックに状態を変えさせてよい形（`EachYieldsW`）なら、
+/-- **`include Enumerable` のクラスの `tally`**: `each` がブロックに状態を変えさせてよい形（`EachYieldsW`）なら、
 `tally` は組 `tallyEql xs`・既定値 nil の新しい Hash を返す。`enum_tally_mw_call` の系。 -/
 theorem enum_tally_call {ms : Methods} {k : Nat} {C : String} {fs : List (String × Value)} {xs : List Value} {c : Ctx}
     {st : St}
@@ -538,7 +538,7 @@ theorem builtinEnumTarget_rangeGroupBy :
     builtinEnumTarget? "Range#group_by&" = some (enumMethod "Range" "group_by" [] [] groupByBodyE, true) := by
   with_unfolding_all rfl
 
-/-- **組み込みの Range の `group_by`（状態を変えるブロック、段階95）**: Range の値 `xs = rangeVals lo up x` について、ブロックが
+/-- **組み込みの Range の `group_by`（状態を変えるブロック）**: Range の値 `xs = rangeVals lo up x` について、ブロックが
 `i` 番目の値を受けて Hash のキーにできる種類の値 `ks[i]` を返し、不変条件 `J i` を `J (i + 1)` に進めるなら、`group_by` は
 新しい Hash（番地 `st.heap.length`）を返し、その組と値の配列は `GroupAt`。`J xs.length` が成り立つ。ブロックと `J` の条件は
 `arr_group_by_blk_inv` と同じ（`W` は `st.heap` の中だけ）。 -/
@@ -583,7 +583,7 @@ theorem range_group_by_blk_inv {ms : Methods} {k : Nat} {lo up : Int} {x : Bool}
     simpa [List.take_of_length_le (Nat.le_refl _), List.take_of_length_le (show ks.length ≤ xs.length by omega)] using hG
   · exact hf.elim
 
-/-- **`include Enumerable` のクラスの `group_by`（状態を変えるブロック、段階95）**: クラス `C` の `each` が、受け手を読み直しながら
+/-- **`include Enumerable` のクラスの `group_by`（状態を変えるブロック）**: クラス `C` の `each` が、受け手を読み直しながら
 要素 `xs` を順に渡す（`EachYieldsMW`。`i` 回目の前に `Cur i`、最後に `Fin` が要る）とする。ブロックが `i` 番目の要素を受けて
 Hash のキーにできる種類の値 `ks[i]` を返し、不変条件 `J i` を `J (i + 1)` に進め、`J i` のもとで `Cur i`、`J xs.length` のもとで
 `Fin` が成り立つなら、`group_by` は新しい Hash（番地 `st.heap.length`）を返し、その組と値の配列は `GroupAt`。`J xs.length` が
@@ -639,7 +639,7 @@ theorem enum_group_by_blk_mut_inv {ms : Methods} {k : Nat} {C : String} {fs : Li
     hJe _ _ _ hJ'⟩
   simpa [List.take_of_length_le (Nat.le_refl _), List.take_of_length_le (show ks.length ≤ xs.length by omega)] using hG
 
-/-- **`include Enumerable` のクラスの `group_by`（状態を変えるブロック、段階95）**: `each` がブロックに状態を変えさせてよい形
+/-- **`include Enumerable` のクラスの `group_by`（状態を変えるブロック）**: `each` がブロックに状態を変えさせてよい形
 （`EachYieldsW`）なら、`enum_group_by_blk_mut_inv` の結論が成り立つ（`Cur`・`Fin` の条件は要らない）。 -/
 theorem enum_group_by_blk_inv {ms : Methods} {k : Nat} {C : String} {fs : List (String × Value)} {xs ks : List Value}
     {c : Ctx} {st : St} {ub : Blk} {W : Nat → Prop} {J : Nat → St → Prop}

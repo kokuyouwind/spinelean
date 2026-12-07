@@ -33,12 +33,12 @@ theorem program_output (m : IntMode) :
 
 
 /-!
-### 段階80: `rotate`・`rotate!` と、`chunk_while` のブロックが例外で止まる形
+### `rotate`・`rotate!` と、`chunk_while` のブロックが例外で止まる形
 
 `turn_call`・`turn_spec` は `xs.rotate(k)`（`RotateLemmas.lean` の `arr_rotate_n_run`・`arrRotate_getElem`）、`turn_back_call` は
 `ys = xs.rotate(k); ys.rotate!(-k); ys` が `xs` と同じ中身の新しい配列を返すこと（`arrRotate_neg`）。
 `run_sizes_call` は `xs.chunk_while { |a, b| raise ArgumentError, "negative" if b < 0; a <= b }.map { |r| r.size }` が、要素がどれも
-0 以上なら増えていく区切りの長さの配列を返すこと（段階63 の `enumr_slice_map`）、`run_sizes_raise` は、先頭でない要素に負の数が
+0 以上なら増えていく区切りの長さの配列を返すこと（`enumr_slice_map`）、`run_sizes_raise` は、先頭でない要素に負の数が
 あれば、その手前で閉じた区切りを `map` のブロックに渡したあと ArgumentError で止まること（`SliceErrLemmas.lean` の `enumr_slice_map_err`）。
 -/
 
@@ -145,7 +145,7 @@ theorem srBody_err (pa0 k' : Nat) (c' : Ctx) (s : St) (m n : Int) (hn : n < 0) :
 
 
 /-- **`xs.chunk_while { |a, b| srBody }` の Enumerator を作る**: Proc・組の配列・Enumerator をヒープの末尾に足し、Enumerator を返す
-（段階65 の `SliceMap.sm_slice_enumr` を表 `srMs` で。Proc の呼び出しの前提は、ここでは Proc がヒープにあることだけを返す）。 -/
+（`SliceMap.sm_slice_enumr` を表 `srMs` で。Proc の呼び出しの前提は、ここでは Proc がヒープにあることだけを返す）。 -/
 theorem sr_slice_enumr (k pa0 : Nat) (xs : List Int) (c : Ctx) (st : St) (E : Env)
     (ha : arrGet st.heap pa0 = some (xs.map .int)) :
     ∃ fs, dispatch (table srMs (k + 5)) (.ref "Array" pa0) "%chunk_while_e" [.ref "Proc" st.heap.length] c
@@ -276,7 +276,7 @@ theorem run_sizes_call (k pa : Nat) (xs : List Int) (c : Ctx) (st : St)
 
 /-- **`run_sizes` が ArgumentError で止まる**: Integer の配列 `xs`（番地 `pa`）で、先頭でない `m` 番目の要素が負で、その手前の
 （先頭でない）要素がどれも 0 以上なら、`run_sizes(xs)` は ArgumentError で止まる。それまでに、先頭 `m` 個で閉じた区切りを
-`map` のブロックに渡している（段階80 の `enumr_slice_map_err`）。出力は変えない。 -/
+`map` のブロックに渡している（`enumr_slice_map_err`）。出力は変えない。 -/
 theorem run_sizes_raise (k pa m : Nat) (xs : List Int) (c : Ctx) (st : St)
     (ha : arrGet st.heap pa = some (xs.map .int)) (hfuel : xs.length < c.fuel)
     (hm0 : 0 < m) (hml : m < xs.length) (hneg : xs[m] < 0)

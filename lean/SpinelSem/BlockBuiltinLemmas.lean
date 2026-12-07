@@ -2,7 +2,7 @@ import SpinelSem.RangeLemmas
 import SpinelSem.BuiltinLemmas
 
 /-!
-# 段階35: ブロックつきの組み込みメソッド upto・downto・each_char・each_slice の仕様の証明の補題
+# ブロックつきの組み込みメソッド upto・downto・each_char・each_slice の仕様の証明の補題
 
 docs/decisions/2026-12-02-block-builtins.md。
 

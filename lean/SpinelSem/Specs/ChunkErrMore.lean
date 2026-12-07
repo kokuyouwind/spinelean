@@ -35,7 +35,7 @@ theorem program_output (m : IntMode) :
 
 
 /-!
-### 段階76: `reject` で回す `chunk` が予約された Symbol のキーで止まる
+### `reject` で回す `chunk` が予約された Symbol のキーで止まる
 
 `odd_runs` は `xs.chunk { |x| x < 0 ? :_neg : x.even? }.reject { |k, _v| k }`。`xs` に負の数があれば、最初の負の数より前の要素で
 閉じた区切りをブロックに渡したあと、RuntimeError（`chunkReservedError`。`ChunkErrMoreLemmas.lean` の `enumr_chunk_reject_errK`）で止まる。
@@ -164,7 +164,7 @@ theorem odd_runs_err (k pa : Nat) (xs : List Int) (c : Ctx) (st : St)
   exact ⟨_, table_call_error (m := ChunkErrMore.«odd_runs») rfl rfl hb, by simp [chunkReservedError, ho]⟩
 
 /-!
-### 段階79: `take_while` で回す `chunk` が、例外の前に止まるかどうか
+### `take_while` で回す `chunk` が、例外の前に止まるかどうか
 
 `short_prefix` は `xs.chunk { |x| x < 0 ? :_neg : x.even? }.take_while { |_k, v| v.size < 3 }`。`xs` に負の数があると、最初の負の数
 （位置 `j`）より前で閉じた区切り `rs` をブロックに渡していく。どの区切りも長さ3未満なら RuntimeError（`chunkReservedError`）で止まり、

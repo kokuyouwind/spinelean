@@ -32,9 +32,9 @@ theorem program_output (m : IntMode) :
 
 
 /-!
-### 段階70: キーに nil・Symbol・`:_alone` を返す `chunk` の Enumerator の `map`
+### キーに nil・Symbol・`:_alone` を返す `chunk` の Enumerator の `map`
 
-`ChunkMap.lean`（段階63）の `even_chunk_map` を、キーの Proc の本体 `e` とキーの関数 `κ` で一般にした `key_chunk_map` を作り、
+`ChunkMap.lean`の `even_chunk_map` を、キーの Proc の本体 `e` とキーの関数 `κ` で一般にした `key_chunk_map` を作り、
 3つのメソッドに当てる。区切りは特別なキーを含むモデル `chunkRunsK`（`ChunkModel.lean`）。
 -/
 
@@ -304,7 +304,7 @@ theorem parity_keys_call (k pa : Nat) (xs : List Int) (c : Ctx) (st : St)
   exact ⟨_, table_call (m := ChunkKeys.«parity_keys») rfl rfl hb, ho, hq, hu⟩
 
 /-- **`parity_keys` の仕様**（区切りのモデルを使わない形）: 返す配列の中身は `:even`・`:odd` の列で、となりどうしが違う
-（Symbol のキーもふつうのキーなので、段階63 の `chunkRuns_keys_adj` がそのまま使える）。数は `xs` の要素の数以下。 -/
+（Symbol のキーもふつうのキーなので、`chunkRuns_keys_adj` がそのまま使える）。数は `xs` の要素の数以下。 -/
 theorem parity_keys_spec (k pa : Nat) (xs : List Int) (c : Ctx) (st : St)
     (ha : arrGet st.heap pa = some (xs.map .int)) (hfuel : xs.length < c.fuel) :
     ∃ (q : Nat) (st' : St) (vs : List Value), table ckMs (k + 6) "parity_keys" [.ref "Array" pa] c st = (.ok (.ref "Array" q), st') ∧

@@ -32,7 +32,7 @@ theorem program_output (m : IntMode) :
 open SpinelSem.FromRuby
 
 /-!
-### 段階41: 上限つきのやり直し（rescue の retry と else）
+### 上限つきのやり直し（rescue の retry と else）
 
 docs/decisions/2026-12-02-struct-retry.md。`attempts(n, limit)` は、n 回目より前の試みが失敗する `flaky` を、
 上限 limit 回までやり直す。

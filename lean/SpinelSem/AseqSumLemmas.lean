@@ -2,7 +2,7 @@ import SpinelSem.AseqSizeLemmas
 import SpinelSem.EnumerableLemmas
 
 /-!
-# 段階83: Enumerator の `sum` と ArithmeticSequence の `sum`
+# Enumerator の `sum` と ArithmeticSequence の `sum`
 
 docs/decisions/2026-12-04-aseq-sum.md。Enumerator の `sum` は、Enumerable の `sum` の本体（`enumSumE`）の `each` を
 `%each_pack` にしたもの。

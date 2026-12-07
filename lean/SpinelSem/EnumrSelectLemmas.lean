@@ -1,10 +1,10 @@
 import SpinelSem.ChunkMapLemmas
 
 /-!
-# 段階64: Enumerator の `to_a`・`select`・`reject`
+# Enumerator の `to_a`・`select`・`reject`
 
 docs/decisions/2026-12-03-enumr-select.md。Enumerator の `to_a`・`entries`・`select`・`filter`・`find_all`・`reject` は、
-Enumerable の本体の `each` を `%each_pack` にしたもので、`map`（段階63）と同じく、呼び出しの前に作った結果の配列 `%r` に `<<` で足していく。
+Enumerable の本体の `each` を `%each_pack` にしたもので、`map`と同じく、呼び出しの前に作った結果の配列 `%r` に `<<` で足していく。
 
 - `enumr_to_a_yieldsW`・`enumr_select_yieldsW`・`enumr_reject_yieldsW`: **一般の仕様**。`%each_pack` が結果の配列を書き換えてよい形で
   値を順に渡すなら（`ChunkYieldsW`）、渡された値（`select` はブロックの値が truthy のもの、`reject` は truthy でないもの）を順に集めた
@@ -166,7 +166,7 @@ theorem enumr_to_a_yieldsW {ms : Methods} {k a n : Nat} {f : String} {c : Ctx} {
       HeapUpd (fun j => h.length ≤ j) h s'.heap ∧ J n vs s' :=
   (enumr_to_a_endW htgt hms hpc rfl st J hst hJe hJh hJq hJ0 hstep).1 hpack
 
-/-- **enumr_select_endW の、ブロックが決まった番地を書き換えてよい形**（段階110）: ブロックは呼び出しの前からある番地 `W0` を書き換えてよい
+/-- **enumr_select_endW の、ブロックが決まった番地を書き換えてよい形**: ブロックは呼び出しの前からある番地 `W0` を書き換えてよい
 （たとえば同じ Enumerator の `next` を呼ぶブロックは Enumerator の位置を書き換える）。`%each_pack` は `W0` と結果の配列（番地 `h.length`）を
 書き換えてよい形で、呼ぶときの状態の前提 `P` のもとで値を渡すとする（`P` はヒープだけで決まる、結果の配列を作った直後に成り立つもの）。
 `enumr_select_endW`（`W0` が空で `P` が自明な形）はその系。`enumr_map_endWM` と同じ形。 -/
@@ -305,7 +305,7 @@ theorem enumr_select_endWM {ms : Methods} {k a n : Nat} {f : String} {c : Ctx} {
 /-- **Enumerator の `select` の一般の仕様（2つの終わり方をまとめた形）**: `enumr_select_yieldsW`（`%each_pack` が正常に終わる）と `enumr_select_errW`
 （`%each_pack` が `n` 個を渡したあと例外で止まる）を1つにまとめたもの。メソッドを開くところとブロック1回ぶんの議論は2つの場合で同じなので、
 証明を共有する。`pack` は Enumerator の `%each_pack` の呼び出し（`hpk`）。前提の意味は `enumr_select_yieldsW` の説明を見る。
-ブロックが決まった番地を書き換えてよい形 `enumr_select_endWM`（段階110）の系。 -/
+ブロックが決まった番地を書き換えてよい形 `enumr_select_endWM`の系。 -/
 theorem enumr_select_endW {ms : Methods} {k a n : Nat} {f : String} {c : Ctx} {h : Heap} {R : Nat → Heap → Value → Prop}
     (htgt : builtinEnumTarget? (blockName ("Enumerator#" ++ f)) = some (enumMethod "Enumerator" f [] [] (enumrSelBody f), true))
     (hms : NoDef ms (blockName ("Enumerator#" ++ f))) (hpc : ¬ blockName ("Enumerator#" ++ f) = procCallName)
@@ -367,7 +367,7 @@ theorem enumr_select_yieldsW {ms : Methods} {k a n : Nat} {f : String} {c : Ctx}
       HeapUpd (fun j => h.length ≤ j) h s'.heap ∧ J n vs s' :=
   (enumr_select_endW htgt hms hpc rfl Y st J hst hJe hJh hJq hJ0 hY).1 hpack
 
-/-- **enumr_reject_endW の、ブロックが決まった番地を書き換えてよい形**（段階110）: ブロックは呼び出しの前からある番地 `W0` を書き換えてよい
+/-- **enumr_reject_endW の、ブロックが決まった番地を書き換えてよい形**: ブロックは呼び出しの前からある番地 `W0` を書き換えてよい
 （たとえば同じ Enumerator の `next` を呼ぶブロックは Enumerator の位置を書き換える）。`%each_pack` は `W0` と結果の配列（番地 `h.length`）を
 書き換えてよい形で、呼ぶときの状態の前提 `P` のもとで値を渡すとする（`P` はヒープだけで決まる、結果の配列を作った直後に成り立つもの）。
 `enumr_reject_endW`（`W0` が空で `P` が自明な形）はその系。`enumr_map_endWM` と同じ形。 -/
@@ -505,7 +505,7 @@ theorem enumr_reject_endWM {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} {R 
 /-- **Enumerator の `reject` の一般の仕様（2つの終わり方をまとめた形）**: `enumr_reject_yieldsW`（`%each_pack` が正常に終わる）と `enumr_reject_errW`
 （`%each_pack` が `n` 個を渡したあと例外で止まる）を1つにまとめたもの。メソッドを開くところとブロック1回ぶんの議論は2つの場合で同じなので、
 証明を共有する。`pack` は Enumerator の `%each_pack` の呼び出し（`hpk`）。前提の意味は `enumr_reject_yieldsW` の説明を見る。
-ブロックが決まった番地を書き換えてよい形 `enumr_reject_endWM`（段階110）の系。 -/
+ブロックが決まった番地を書き換えてよい形 `enumr_reject_endWM`の系。 -/
 theorem enumr_reject_endW {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} {R : Nat → Heap → Value → Prop}
     (hms : NoDef ms "Enumerator#reject&")
     {pack : Blk → St → Outcome Value}
@@ -730,7 +730,7 @@ theorem enumr_chunk_reject {ms : Methods} {k a w b p : Nat} {fs : List (String �
 /-! ### 仕様の証明で使う小さな補題 -/
 
 /-- 2つの引数 `|a, b|` のブロック（本体 `body`）の1回: 区切りの組の配列を分解して受け取り、本体の値を返す
-（段階63 の `Specs/ChunkMap.lean` の `pair_blk_step` を、メソッド表によらない補題にしたもの）。 -/
+（`Specs/ChunkMap.lean` の `pair_blk_step` を、メソッド表によらない補題にしたもの）。 -/
 theorem chunk_pair_blk_step {pa pb : String} {body : RubyM Value} (c : Ctx) {s : St} {E : Env} {F : List Env}
     {q : Nat} {kv rv w : Value} {H' : Heap} (hF : s.frames = E :: F) (ha : List.lookup pa E = none) (hb : List.lookup pb E = none)
     (hq : arrGet s.heap q = some [kv, rv])

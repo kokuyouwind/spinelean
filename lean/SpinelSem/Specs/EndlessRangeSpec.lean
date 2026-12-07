@@ -30,7 +30,7 @@ theorem program_output (m : IntMode) :
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
 /-!
-### 段階99: `1..2.5` のブロックなしの `sum` と端のない Range
+### `1..2.5` のブロックなしの `sum` と端のない Range
 
 docs/decisions/2026-12-05-endless-range.md。補題は `lean/SpinelSem/EndlessRangeLemmas.lean`。
 

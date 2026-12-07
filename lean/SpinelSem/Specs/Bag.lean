@@ -32,10 +32,10 @@ theorem program_output (m : IntMode) :
 open SpinelSem.FromRuby
 
 /-!
-### 段階5: yield とブロックを渡すメソッドを使う Ruby のプログラムの定理
+### yield とブロックを渡すメソッドを使う Ruby のプログラムの定理
 
 `tests/programs/bag.rb`（整数を入れる袋のクラス。`each` と `inject` を `yield` で自作し、`sum` をその上に作る）を
-Ruby のまま書き、仕様をここで証明する。流れは段階1〜4と同じで、翻訳した Lean のコード（`FromRuby/Bag.lean` の `Code`）について示す。
+Ruby のまま書き、仕様をここで証明する。流れは前と同じで、翻訳した Lean のコード（`FromRuby/Bag.lean` の `Code`）について示す。
 
 - `bag_each`: 自作の `each` の高階の仕様（ブロックについての不変条件から、繰り返し全体の結果を出す）
 - `bag_inject`: 自作の `inject` の高階の仕様（ブロックが関数 `g` のようにふるまうなら `foldl g`）。`bag_each` を使って示す

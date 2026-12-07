@@ -1,4 +1,4 @@
-# 段階48: 連続する番号をまとめて「1-3,5,7-8」の形にする（chunk_while と、配列を分解して受け取るブロック）
+# 連続する番号をまとめて「1-3,5,7-8」の形にする（chunk_while と、配列を分解して受け取るブロック）
 def ranges(xs)
   xs.chunk_while { |a, b| b == a + 1 }.to_a.map { |c| [c.first, c.last] }
 end

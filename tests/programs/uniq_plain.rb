@@ -1,4 +1,4 @@
-# 段階93: ブロックなしの Range・Hash・include Enumerable の uniq
+# ブロックなしの Range・Hash・include Enumerable の uniq
 # Range と include Enumerable のクラスの uniq は Enumerable#uniq の本体が each で要素を読み、eql? ではじめて出たものを残す。
 # Hash の uniq は組の配列 [k, v] を比べるが、キーがどれも違うので組もどれも違い、結果は to_a と同じになる。
 

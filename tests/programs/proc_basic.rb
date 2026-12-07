@@ -1,4 +1,4 @@
-# Proc の基本（段階8。docs/decisions/2026-11-30-proc.md）: 変数を参照でとらえる・lambda・Proc.new・->・&blk・next
+# Proc の基本（docs/decisions/2026-11-30-proc.md）: 変数を参照でとらえる・lambda・Proc.new・->・&blk・next
 count = 0
 inc = proc { count = count + 1 }
 inc.call

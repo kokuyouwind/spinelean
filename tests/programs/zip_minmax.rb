@@ -1,4 +1,4 @@
-# 段階47: zip・minmax・minmax_by と、ブロックの引数の入れ子の分解 |(k, v), memo|
+# zip・minmax・minmax_by と、ブロックの引数の入れ子の分解 |(k, v), memo|
 p [1, 2, 3].zip([4, 5], [6])
 p [1, 2].zip
 p [1, 2].zip([3], [4, 5], [6])

@@ -1,4 +1,4 @@
-# 既定引数（段階39。docs/decisions/2026-12-02-raise-rescue-defaults.md）
+# 既定引数（docs/decisions/2026-12-02-raise-rescue-defaults.md）
 def add(a, b = 10, c = a + b)
   a + b + c
 end

@@ -2,11 +2,11 @@ import SpinelSem.ChunkKeyLemmas
 import SpinelSem.ChunkTakeWhileLemmas
 
 /-!
-# 段階72: キーが Symbol・nil・`:_separator`・`:_alone` の `chunk` の Enumerator の `partition`・`drop_while`・`take_while`
+# キーが Symbol・nil・`:_separator`・`:_alone` の `chunk` の Enumerator の `partition`・`drop_while`・`take_while`
 
-docs/decisions/2026-12-03-chunk-key-while.md。段階70（`ChunkKeyLemmas.lean`）は、`chunk` のブロックが Symbol・nil・特別な Symbol
+docs/decisions/2026-12-03-chunk-key-while.md。`ChunkKeyLemmas.lean`は、`chunk` のブロックが Symbol・nil・特別な Symbol
 （`ChunkKey`）を返す場合の `each`・`to_a`・`select`・`reject`・`map` の一般の仕様を、区切りのモデル `chunkRunsK` で述べた。
-`partition`（段階66）・`drop_while`（段階68）・`take_while`（段階69）の `chunk` の場合は、キーを Integer・true / false・String
+`partition`・`drop_while`・`take_while`の `chunk` の場合は、キーを Integer・true / false・String
 （`PlainKey`）に限ったままだったので、ここで `ChunkKey` に広げる。`%each_pack` の仕様（`enumr_chunk_packPK`・`enumr_chunk_packK`・
 `enumr_chunk_packSK`）は `ChunkEachLemmas.lean` にある。
 
@@ -17,7 +17,7 @@ docs/decisions/2026-12-03-chunk-key-while.md。段階70（`ChunkKeyLemmas.lean`�
 区切りのキーで中身の性質を言うための補題 `chunkRunsK_mem`（区切りの中の要素は、その区切りのキーを返した要素）は
 `ChunkRunLemmas.lean` にある。
 
-段階66・68・69 の `PlainKey` の定理は消さずに残す（主張は変えていない）。
+`PlainKey` の定理は消さずに残す（主張は変えていない）。
 -/
 
 namespace SpinelSem

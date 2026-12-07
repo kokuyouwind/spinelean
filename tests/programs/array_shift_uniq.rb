@@ -1,4 +1,4 @@
-# 段階78: Array#shift（rb_ary_shift・rb_ary_shift_m）、ブロックつきの uniq・delete、nil・true・false の Hash のキー
+# Array#shift（rb_ary_shift・rb_ary_shift_m）、ブロックつきの uniq・delete、nil・true・false の Hash のキー
 
 # 先頭の要素を取り除いて返す（空なら nil）
 def pop_front(xs)

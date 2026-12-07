@@ -31,7 +31,7 @@ theorem program_output (m : IntMode) :
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
 /-!
-### 段階95: 状態を変えるブロックの `group_by` と、Range・`include Enumerable` の `tally`・`group_by`
+### 状態を変えるブロックの `group_by` と、Range・`include Enumerable` の `tally`・`group_by`
 
 `batch_groups(xs, k)` のブロック `{ |x| i += 1; (i - 1) / k }` は `batch_heads`（uniq_stateful.rb）と同じで、呼び出し元の変数 `i`
 （`frames` の先頭）を書き換える。ブロックの1回は `UniqStateful.batch_blk_step` を使い、一般の仕様 `arr_group_by_blk_inv` に

@@ -1,4 +1,4 @@
-# 段階57: 組み込みの Range と Hash の find と any?（ブロックつき）。
+# 組み込みの Range と Hash の find と any?（ブロックつき）。
 # Range・Hash の find・any? の一般の仕様（lean/SpinelSem/RangeHashFindLemmas.lean）から、どんな Integer の範囲・Hash でも
 # 「t より大きい最初の要素（組）（なければ nil）」「t より大きい要素（値）があるか」になることを証明する（lean/SpinelSem/Specs/RangeHashFind.lean）
 def first_over_r(lo, hi, t)

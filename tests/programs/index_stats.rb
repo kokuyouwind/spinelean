@@ -1,4 +1,4 @@
-# 段階20（each_with_index・Hash の puts・Float の sum）の目標プログラム。定理は lean/SpinelSem/Specs/IndexStats.lean。
+# each_with_index・Hash の puts・Float の sum を使うプログラム。定理は lean/SpinelSem/Specs/IndexStats.lean。
 # docs/decisions/2026-12-01-each-with-index.md
 
 # 添字が偶数の位置の要素の和

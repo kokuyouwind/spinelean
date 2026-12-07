@@ -1,14 +1,14 @@
 import SpinelSem.EnumrRevNextLemmas
 
 /-!
-# 段階129: `reverse_each` の Enumerator を包んだ Enumerator の `next`
+# `reverse_each` の Enumerator を包んだ Enumerator の `next`
 
 docs/decisions/2026-12-07-enumerator-rev-chain-next.md。`n.times.reverse_each.each_slice(m)` のように、Enumerator の
 `reverse_each` の Enumerator をさらに `each_slice` で包んだ Enumerator を `next` で回す。
 
 `reverse_each` は、受け手の値を集めた配列 `%r` を呼び出しの時点のヒープの末尾（番地 `L`）に作り、利用者のブロックを呼ぶあいだも
 読み続ける。外側の `each_slice` が渡すブロックは自分の作業用の配列（`reverse_each` を呼ぶ前と、ブロックを呼んだあとに作る配列）を
-書き換えるので、「呼び出しより後ろの番地はどこでも書き換えてよい」という段階128 までの約束（`PackStopsW` の `W` に `h.length ≤ j` を
+書き換えるので、「呼び出しより後ろの番地はどこでも書き換えてよい」という以前の約束（`PackStopsW` の `W` に `h.length ≤ j` を
 含める形）では、`%r` が守られることを言えない。そこで、呼び出しの時点のヒープの長さ `L` を前提（`ChunkStopsW` の `P`）にとり、
 書き換えてよい番地から `L` だけを除く形にした。
 

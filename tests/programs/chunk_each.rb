@@ -1,4 +1,4 @@
-# 段階60: ブロックを覚える chunk・chunk_while・slice_when の Enumerator（.to_a をすぐにつけない形）
+# ブロックを覚える chunk・chunk_while・slice_when の Enumerator（.to_a をすぐにつけない形）
 # 同じ値が続く長さ（連長）を数える。キーのブロックは要素の値そのもの
 def run_lengths(xs)
   out = []

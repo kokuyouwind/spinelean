@@ -2,7 +2,7 @@ import SpinelSem.RangeHashWhileLemmas
 import SpinelSem.PredIndexLemmas
 
 /-!
-# 段階75: Array#==（別の番地の配列どうしを要素で比べる）と、Hash の `find_index([k, v])` の一般の仕様
+# Array#==（別の番地の配列どうしを要素で比べる）と、Hash の `find_index([k, v])` の一般の仕様
 
 docs/decisions/2026-12-03-array-eq.md。意味論の `eqH` が、別の番地の配列どうしを要素ごとに比べるようになった
 （CRuby の `rb_ary_equal`）。ここでは:
@@ -17,7 +17,7 @@ docs/decisions/2026-12-03-array-eq.md。意味論の `eqH` が、別の番地の
 namespace SpinelSem
 
 
-/-- `==` が値の等しさで決まる値（段階75）。Float は NaN の同一性、オブジェクトは番地や要素を見るので入れない。 -/
+/-- `==` が値の等しさで決まる値。Float は NaN の同一性、オブジェクトは番地や要素を見るので入れない。 -/
 def PlainV : Value → Prop
   | .int _ | .bool _ | .nil | .str _ | .sym _ | .range _ _ _ => True
   | _ => False

@@ -1,4 +1,4 @@
-# 段階115: ブロックなしの reverse_each の Enumerator を map で回す形と、ブロックつきの Array#reverse_each（docs/decisions/2026-12-06-reverse-each.md）
+# ブロックなしの reverse_each の Enumerator を map で回す形と、ブロックつきの Array#reverse_each（docs/decisions/2026-12-06-reverse-each.md）
 
 # 後ろから順に m 倍した値の配列
 def rev_scaled(xs, m)

@@ -19,13 +19,13 @@ inductive IntMode where
   | spinel
   deriving Repr, DecidableEq, Inhabited
 
-/-- Float の Range の端（段階97。docs/decisions/2026-12-05-float-range.md）: Integer か Float。段階99 で、端のない側の `nil`
+/-- Float の Range の端（docs/decisions/2026-12-05-float-range.md）: Integer か Float。端のない側の `nil`
 （終わりのない `1..`・始まりのない `..5`。docs/decisions/2026-12-05-endless-range.md）を足した。 -/
 inductive RangeEnd where
   | int : Int → RangeEnd
   | float : Float.Model → RangeEnd
   | nil : RangeEnd
-  /-- 段階118: String の端（`"a".."e"`・`"a"..`・`.."e"`。docs/decisions/2026-12-06-string-range.md）。String の Range は、両端が
+  /-- String の端（`"a".."e"`・`"a"..`・`.."e"`。docs/decisions/2026-12-06-string-range.md）。String の Range は、両端が
   String か、一方が String で他方が nil のものだけ（`evalRange`） -/
   | str : String → RangeEnd
   deriving Repr, DecidableEq, Inhabited
@@ -35,7 +35,7 @@ def RangeEnd.isNil : RangeEnd → Bool
   | .nil => true
   | _ => false
 
-/-- 段階118: 端が String か。 -/
+/-- 端が String か。 -/
 def RangeEnd.isStr : RangeEnd → Bool
   | .str _ => true
   | _ => false
@@ -56,29 +56,29 @@ inductive Value where
   | int : Int → Value
   | bool : Bool → Value
   | nil : Value
-  /-- 不変な文字列（段階2）。中身は ASCII に限る（`evalStr`） -/
+  /-- 不変な文字列。中身は ASCII に限る（`evalStr`） -/
   | str : String → Value
-  /-- 値オブジェクト（段階3）: クラス名と、インスタンス変数の表（名前は `@` を含む。後に代入したものが先頭）。
+  /-- 値オブジェクト: クラス名と、インスタンス変数の表（名前は `@` を含む。後に代入したものが先頭）。
   インスタンス変数は initialize の中でしか書けず、同一性を見る操作はないので、ヒープを持たずに値として扱う
   （docs/decisions/2026-11-30-value-object.md） -/
   | obj : String → List (String × Value) → Value
-  /-- ヒープに置いたオブジェクトへの参照（段階4）: クラス名（配列は `"Array"`）と番地。
+  /-- ヒープに置いたオブジェクトへの参照: クラス名（配列は `"Array"`）と番地。
   クラスは後から変わらないので、例外メッセージのために参照の側にも持たせる（docs/decisions/2026-11-30-heap-array-block.md） -/
   | ref : String → Nat → Value
-  /-- 倍精度の浮動小数点数（段階6）。IEEE 754 binary64 の論理モデル `Float.Model`（Lean のコア。`@[extern]` を使わない）。
+  /-- 倍精度の浮動小数点数。IEEE 754 binary64 の論理モデル `Float.Model`（Lean のコア。`@[extern]` を使わない）。
   NaN は1つにまとめてある（Ruby から NaN のビット列は観測できない）（docs/decisions/2026-11-30-float.md） -/
   | float : Float.Model → Value
-  /-- Integer を両端にした Range `lo..hi`（`excl = true` なら `lo...hi`）（段階11）。Range は不変で、同一性を見る操作も
+  /-- Integer を両端にした Range `lo..hi`（`excl = true` なら `lo...hi`）。Range は不変で、同一性を見る操作も
   入れていないので、ヒープに置かずに値として扱う（docs/decisions/2026-12-01-range-until.md） -/
   | range : Int → Int → Bool → Value
-  /-- 端の少なくとも一方が Float の Range（段階97。`1.0..2.0`・`1..2.5`・`0.5...3`）。両端は `<=>` で比べられる
+  /-- 端の少なくとも一方が Float の Range（`1.0..2.0`・`1..2.5`・`0.5...3`）。両端は `<=>` で比べられる
   （NaN を含まない。作るときに ArgumentError にする）。Integer の Range と同じく不変なので値として扱う
   （docs/decisions/2026-12-05-float-range.md） -/
   | frange : RangeEnd → RangeEnd → Bool → Value
-  /-- Symbol（段階38。docs/decisions/2026-12-02-symbol-const-masgn.md）。名前で決まる不変の値で、同じ名前の Symbol は
+  /-- Symbol（docs/decisions/2026-12-02-symbol-const-masgn.md）。名前で決まる不変の値で、同じ名前の Symbol は
   同じオブジェクトなので、ヒープに置かずに値として扱う -/
   | sym : String → Value
-  /-- 例外のオブジェクト（段階39。docs/decisions/2026-12-02-raise-rescue-defaults.md）: クラス名とメッセージ。`rescue => e` で受け取る。
+  /-- 例外のオブジェクト（docs/decisions/2026-12-02-raise-rescue-defaults.md）: クラス名とメッセージ。`rescue => e` で受け取る。
   メソッドは `message`・`to_s`・`is_a?` だけで、同一性を見る操作（`==` など）は意味論の対象外なので、ヒープに置かずに値として扱う -/
   | exc : String → String → Value → Value
   deriving Repr, Inhabited
@@ -143,7 +143,7 @@ instance : DecidableEq Value := fun a b => decidable_of_iff _ (Value.beq_iff a b
 def Value.isObj : Value → Bool
   | .obj _ _ => true
   | .ref _ _ => true
-  -- 段階39: 例外のオブジェクト（`==` は同一性とバックトレースを見るので対象外。`puts` と式展開はメッセージ）
+  -- 例外のオブジェクト（`==` は同一性とバックトレースを見るので対象外。`puts` と式展開はメッセージ）
   | .exc _ _ _ => true
   | _ => false
 
@@ -169,15 +169,15 @@ def Value.toS : Value → String
   -- 使われない（`puts` と式展開は、値オブジェクトを意味論の対象外にする）
   | .obj _ _ => ""
   | .ref _ _ => ""
-  -- 往復できる最短の10進表記（段階6。`floatToS`）
+  -- 往復できる最短の10進表記（`floatToS`）
   | .float f => floatToS f
-  -- `1..5`・`1...5`（段階11。Range#to_s は両端の to_s を `..` か `...` でつなぐ）
+  -- `1..5`・`1...5`（Range#to_s は両端の to_s を `..` か `...` でつなぐ）
   | .range a b x => toString a ++ (if x then "..." else "..") ++ toString b
-  -- 段階97: Float の Range も両端の to_s を `..` か `...` でつなぐ
+  -- Float の Range も両端の to_s を `..` か `...` でつなぐ
   | .frange a b x => a.toS ++ (if x then "..." else "..") ++ b.toS
-  -- `Symbol#to_s` は名前（段階38）
+  -- `Symbol#to_s` は名前
   | .sym s => s
-  -- `Exception#to_s` はメッセージ（段階39。使われない: `puts` と式展開は `objToS?` を使う）
+  -- `Exception#to_s` はメッセージ（使われない: `puts` と式展開は `objToS?` を使う）
   | .exc _ m _ => m
 
 /-- `puts` が1行として出す文字列。Ruby の `puts` は、文字列が改行で終わっていれば改行を足さないので、
@@ -211,7 +211,7 @@ def Value.className : Value → String
   | .sym _ => "Symbol"
   | .exc c _ _ => c
 
-/-! ## クラスの継承関係（段階39。docs/decisions/2026-12-02-raise-rescue-defaults.md）
+/-! ## クラスの継承関係（docs/decisions/2026-12-02-raise-rescue-defaults.md）
 
 `is_a?` と `rescue` が使う。組み込みのクラスは、CRuby 4.0 の `ancestors` のうち意味論が扱うクラスとモジュールだけを並べる
 （例外クラスは、意味論が起こすものと `raise` で書けるもの）。ユーザーが定義したクラス（継承なし）は `C, Object, Kernel, BasicObject`。 -/
@@ -265,10 +265,9 @@ def classAncestors (c : String) : List String :=
   | "Array" => ["Array", "Enumerable"] ++ objectTail
   | "Hash" => ["Hash", "Enumerable"] ++ objectTail
   | "Range" => ["Range", "Enumerable"] ++ objectTail
-  -- 段階50
   | "Enumerator" => ["Enumerator", "Enumerable"] ++ objectTail
   | "Struct" => ["Struct", "Enumerable"] ++ objectTail
-  -- 段階42: Data のクラスのすぐ上
+  -- Data のクラスのすぐ上
   | "Data" => ["Data"] ++ objectTail
   | c => if isExcClass c then excChain 5 c ++ objectTail else c :: objectTail
 
@@ -281,7 +280,7 @@ def builtinClassNames : List String :=
    "Numeric", "Comparable", "Enumerable", "Object", "Kernel", "BasicObject", "Struct", "Data", "Enumerator"]
 
 /-- 評価の失敗。
-- `exc`: Ruby の例外（クラス名とメッセージと、StopIteration の `result` の値。段階56 で3つ目を足した。書かなければ nil）
+- `exc`: Ruby の例外（クラス名とメッセージと、StopIteration の `result` の値。3つ目を足した。書かなければ nil）
 - `outOfFuel`: fuel 切れ
 - `outOfModel`: このモードの意味論ではプログラムの挙動を定めない（推測で埋めない）。
   例: Spinel は int64 を超える整数リテラルを Bignum にするが、この意味論は Bignum を持たない -/
@@ -289,35 +288,35 @@ inductive Error where
   | exc : String → String → (result : Value := .nil) → Error
   | outOfFuel : Error
   | outOfModel : String → Error
-  /-- `next v` が、いちばん内側のブロック（か while）まで伝わっているところ（段階7。docs/decisions/2026-11-30-block-control.md）。
+  /-- `next v` が、いちばん内側のブロック（か while）まで伝わっているところ（docs/decisions/2026-11-30-block-control.md）。
   spinelean の Ruby のプログラム（ブロックか while の外の `next` は Prism が構文エラーにする）では、外まで出てこない -/
   | next : Value → Error
-  /-- `break v` が、いちばん内側のブロック（か while）まで伝わっているところ（段階7） -/
+  /-- `break v` が、いちばん内側のブロック（か while）まで伝わっているところ -/
   | brk : Value → Error
-  /-- `yield` で呼ばれたブロックの `break v` が、ブロックを渡した呼び出し（`callBlockO`）まで伝わっているところ（段階7）。
+  /-- `yield` で呼ばれたブロックの `break v` が、ブロックを渡した呼び出し（`callBlockO`）まで伝わっているところ。
   `d` は、ブロックを渡した呼び出しの直前の `frames` の長さ（どの呼び出しで止まるかの印） -/
   | brkOut : Nat → Value → Error
-  /-- `return v` が、いまのメソッドの呼び出し（`invokeO`）まで伝わっているところ（段階12。docs/decisions/2026-12-01-return.md）。
+  /-- `return v` が、いまのメソッドの呼び出し（`invokeO`）まで伝わっているところ（docs/decisions/2026-12-01-return.md）。
   while とブロックつきの組み込みメソッド（`each` など）の本体はそのまま通す。lambda の本体なら lambda の値になり、
   `yield` で呼ばれるブロックと proc の本体からは意味論の対象外にする。トップレベルの `return` は `harness/ast.rb` が読まない -/
   | ret : Value → Error
-  /-- `yield` で呼ばれるブロックの `return v` が、そのブロックを渡した呼び出し（`callBlockO`）まで伝わっているところ（段階14。
+  /-- `yield` で呼ばれるブロックの `return v` が、そのブロックを渡した呼び出し（`callBlockO`）まで伝わっているところ（
   docs/decisions/2026-12-01-block-return.md）。`d` は `brkOut` と同じ印。`callBlockO` が `ret v` に戻し、ブロックを書いたメソッドから戻る -/
   | retOut : Nat → Value → Error
-  /-- proc（lambda でない Proc）の本体の `break v` が伝わっているところ（段階14）。`a` は Proc のヒープの番地。
+  /-- proc（lambda でない Proc）の本体の `break v` が伝わっているところ。`a` は Proc のヒープの番地。
   `&blk` を受け取るメソッドにブロックを書いた呼び出し（`homeO`）が、その番地のものなら値 v で終える。
   どこにも受け止められずにトップレベルまで来たら LocalJumpError（`topError`） -/
   | brkProc : Nat → Value → Error
-  /-- proc の本体の `return v` が伝わっているところ（段階14）。`a` は Proc のヒープの番地。
+  /-- proc の本体の `return v` が伝わっているところ。`a` は Proc のヒープの番地。
   `&blk` を受け取るメソッドにブロックを書いた呼び出し（`homeO`）が、その番地のものなら `ret v` に戻す（呼び出しを書いたメソッドから戻る）。
   受け止められずにトップレベルまで来たら意味論の対象外（`topError`） -/
   | retProc : Nat → Value → Error
-  /-- proc の本体の `return v` が、その proc を作ったメソッド（か lambda）の呼び出しまで伝わっているところ（段階16。
+  /-- proc の本体の `return v` が、その proc を作ったメソッド（か lambda）の呼び出しまで伝わっているところ（
   docs/decisions/2026-12-01-proc-return-home.md）。`k` は、作ったときに動いていた呼び出しの印（ヒープの `HeapObj.home` の番地）。
   印 `k` の呼び出し（`withHomeO`）が値 v で戻る。どこにも受け止められずにトップレベルまで来たら、作った呼び出しがもう終わっているので
   LocalJumpError（`topError`）。トップレベルで作った proc（印がない）の `return` は `retProc` のまま -/
   | retHome : Nat → Value → Error
-  /-- `retry` が、それを書いた `rescue` の節を囲む `begin`（`rescueEx`）まで伝わっているところ（段階41。
+  /-- `retry` が、それを書いた `rescue` の節を囲む `begin`（`rescueEx`）まで伝わっているところ（
   docs/decisions/2026-12-02-struct-retry.md）。spinelean の Ruby のプログラム（`harness/ast.rb` が `rescue` の節の中にだけ `retry` を作る）では、
   外まで出てこない -/
   | retry : Error
@@ -336,16 +335,16 @@ def IntMode.check (mode : IntMode) (opName : String) (n : Int) : Except Error Va
     if inInt64 n then .ok (.int n)
     else .error (.exc "RangeError" s!"integer overflow in {opName}")
 
-/-! ## sum（段階18。docs/decisions/2026-12-01-map-select-sum.md）
+/-! ## sum（docs/decisions/2026-12-01-map-select-sum.md）
 
 `sum` は初期値（なければ 0）に要素を左から順に `+` で足す。Spinel も1つずつ足して、途中であふれたら RangeError（2026-12-01 に確認）。
 Integer 以外の要素や初期値は意味論の対象外だった（Float は CRuby も Spinel も Kahan-Babuska の補正つきで足すので `+` の繰り返しと違う）。
-段階20 で Float を補正つきで足せるようにした（下の `kbSum`）。 -/
+Float を補正つきで足せるようにした（下の `kbSum`）。 -/
 
 /-- Integer と Float 以外を `sum` で足すとき。 -/
 def sumNonInt : Error := .outOfModel "sum of a value other than Integer and Float"
 
-/-! ### Float の sum（段階20。docs/decisions/2026-12-01-each-with-index.md）
+/-! ### Float の sum（docs/decisions/2026-12-01-each-with-index.md）
 
 CRuby の `rb_ary_sum`（Array）と `sum_iter_Kahan_Babuska`（Enumerable）は、最初の Float から先を Kahan-Babuska の補正つきで足す。
 `f` が途中の和、`c` が補正。最後に `f + c` を返す。Spinel も同じ式で足す（2026-12-01 に確認）。 -/
@@ -382,7 +381,7 @@ def kbSum (f : Float.Model) (xs : List Value) : Except Error Value :=
   | none => .error sumNonInt
 
 /-- `sum` の足し算: `acc` に `xs` を左から順に足す（Spinel モードは途中であふれたら RangeError）。
-段階20: Integer の途中の和に Float が来たら、そこから先は Kahan-Babuska の補正つきで足す（`kbSum`）。
+Integer の途中の和に Float が来たら、そこから先は Kahan-Babuska の補正つきで足す（`kbSum`）。
 初期値が Float の場合はここでは扱わない（Array と Enumerable で違う。`sumArrInit`・`sumEnumInit`）。 -/
 def sumInts (mode : IntMode) : Value → List Value → Except Error Value
   | .int acc, [] => .ok (.int acc)
@@ -436,7 +435,7 @@ def rangeSumE (mode : IntMode) (a b : Int) (x : Bool) (s : Int) : Except Error V
       .ok (.int (s + total))
     else .error (.outOfModel "Range#sum that overflows int64 or has more than 2**30 elements (Spinel mode)")
 
-/-! ## count・min・max・sort（段階19。docs/decisions/2026-12-01-count-sort-inject.md） -/
+/-! ## count・min・max・sort（docs/decisions/2026-12-01-count-sort-inject.md） -/
 
 /-- 要素がすべて Integer なら、その整数の並び。 -/
 def intsOf? : List Value → Option (List Int)
@@ -444,7 +443,7 @@ def intsOf? : List Value → Option (List Int)
   | .int n :: vs => (intsOf? vs).map (n :: ·)
   | _ :: _ => none
 
-/-- Integer でない要素を含む配列の `min`・`max`・`sort`（`<=>` が要る。段階19 に入れていない）。 -/
+/-- Integer でない要素を含む配列の `min`・`max`・`sort`（`<=>` が要る。意味論に入れていない）。 -/
 def minMaxNonInt (f : String) : Error := .outOfModel s!"Array#{f} of an array with a non-Integer element"
 
 /-- 整数の配列の `min`（空なら nil）。 -/
@@ -467,7 +466,7 @@ def intSort : List Int → List Int
   | [] => []
   | x :: xs => intInsert x (intSort xs)
 
-/-! ### Integer と Float の混ざった配列の `min`・`max`・`sort`（段階50。docs/decisions/2026-12-03-enumerator-chunk.md）
+/-! ### Integer と Float の混ざった配列の `min`・`max`・`sort`（docs/decisions/2026-12-03-enumerator-chunk.md）
 
 CRuby の `ary_min`・`ary_max` は、要素がどれも Integer（Float）のあいだは速い道で、ほかの数が出てきたら `OPTIMIZED_CMP`（`<=>`）で
 比べ続ける。どれも「前の結果より真に小さい（大きい）ときだけ入れ替える」ので、Integer と Float を正確に比べて（`cmpIntFloat`）
@@ -475,7 +474,7 @@ CRuby の `ary_min`・`ary_max` は、要素がどれも Integer（Float）の�
 NaN を含む配列は `<=>` が nil になる場合と速い道の比べ方が違うので意味論の対象外。
 `sort` は CRuby の並べ方が安定でないので、値として区別できる等しい要素（`1` と `1.0`、`0.0` と `-0.0`）があれば意味論の対象外。 -/
 
-/-- 数どうしの正確な比較（段階50）。数でないか NaN を含めば none。 -/
+/-- 数どうしの正確な比較。数でないか NaN を含めば none。 -/
 def numOrd : Value → Value → Option Ordering
   | .int a, .int b => some (compare a b)
   | .int a, .float f => cmpIntFloat a f
@@ -490,7 +489,7 @@ def RangeEnd.toValue : RangeEnd → Value
   | .nil => .nil
   | .str s => .str s
 
-/-- 段階97: Range どうしの `==`（CRuby の `range_eq`）: 両端を `==` で比べ（`1..2` と `1.0..2.0` は等しい）、端を含むかが同じか。
+/-- Range どうしの `==`（CRuby の `range_eq`）: 両端を `==` で比べ（`1..2` と `1.0..2.0` は等しい）、端を含むかが同じか。
 Range でない値とは等しくない。 -/
 def rangeEqB : Value → Value → Bool
   | .frange a b x, .frange c d y => endEq a c && endEq b d && x == y
@@ -499,15 +498,15 @@ def rangeEqB : Value → Value → Bool
   | .range a b x, .range c d y => a == c && b == d && x == y
   | _, _ => false
 where
-  -- 段階99: 端のない側どうしは `nil == nil` で等しい
+  -- 端のない側どうしは `nil == nil` で等しい
   endEq (a b : RangeEnd) : Bool :=
     if a = .nil ∧ b = .nil then true
-    -- 段階118: String の端どうしは String#==
+    -- String の端どうしは String#==
     else match a, b with
       | .str s, .str t => s == t
       | _, _ => numOrd a.toValue b.toValue == some .eq
 
-/-- 段階97: 左辺が Float の Range の二項演算（と、Integer の Range と Float の Range の組）。`==`・`!=` は `rangeEqB`。
+/-- 左辺が Float の Range の二項演算（と、Integer の Range と Float の Range の組）。`==`・`!=` は `rangeEqB`。
 `%` は Integer の Range と同じく、リテラルでなければ意味論の対象外。ほかは NoMethodError。 -/
 def frangeBinOp (op : BinOp) (v w : Value) : Except Error Value :=
   match op with
@@ -538,22 +537,22 @@ def numsTie : List Value → Bool
   | [] => false
   | x :: xs => xs.any (fun y => numOrd x y = some .eq && !Value.beq x y) || numsTie xs
 
-/-- 文字列の配列の要素（段階45。String でない要素があれば none）。 -/
+/-- 文字列の配列の要素（String でない要素があれば none）。 -/
 def strsOf? : List Value → Option (List String)
   | [] => some []
   | .str s :: vs => (strsOf? vs).map (s :: ·)
   | _ :: _ => none
 
-/-- キーと値の組を、キーが `lt` で小さい順になる位置に入れる（段階45。`sort_by`）。 -/
+/-- キーと値の組を、キーが `lt` で小さい順になる位置に入れる（`sort_by`）。 -/
 def keyInsert (lt : α → α → Bool) (p : α × Value) : List (α × Value) → List (α × Value)
   | [] => [p]
   | q :: qs => if lt q.1 p.1 then q :: keyInsert lt p qs else p :: q :: qs
 
-/-- キーの小さい順に値を並べる（段階45。挿入ソート）。キーがどれも違うときだけ使うので、CRuby の並べ方（安定でない）との違いは結果に現れない。 -/
+/-- キーの小さい順に値を並べる（挿入ソート）。キーがどれも違うときだけ使うので、CRuby の並べ方（安定でない）との違いは結果に現れない。 -/
 def keySort (lt : α → α → Bool) (ps : List (α × Value)) : List Value :=
   (ps.foldr (keyInsert lt) []).map (·.2)
 
-/-- `sort_by` の並べ替え（段階45。docs/decisions/2026-12-02-enum-more.md）: キー `ks` の小さい順に値 `xs` を並べる。
+/-- `sort_by` の並べ替え（docs/decisions/2026-12-02-enum-more.md）: キー `ks` の小さい順に値 `xs` を並べる。
 要素が1つ以下なら CRuby はキーを比べない（どんなキーでもよい）。2つ以上なら、キーがどれも Integer かどれも String で、
 どれも違うときだけを扱う（同じキーがあると、CRuby の並べ方が安定でないため結果が決まらない。ほかのキーは `<=>` を呼ぶ順が CRuby の
 クイックソートの手順で決まるため）。 -/
@@ -568,7 +567,7 @@ def sortByKeys (ks xs : List Value) : Except Error (List Value) :=
     else .error (.outOfModel "sort_by with equal keys (CRuby's sort is not stable)")
   | none, none => .error (.outOfModel "sort_by with keys other than Integers or Strings")
 
-/-- `sort_by` が使う配列の内部のメソッドの名前（段階45。`%` を含むので Ruby からは呼べない）。 -/
+/-- `sort_by` が使う配列の内部のメソッドの名前（`%` を含むので Ruby からは呼べない）。 -/
 def sortByName : String := "%sort_by"
 
 /-- Range `a..b`（`x` なら `a...b`）の要素の数。 -/
@@ -619,7 +618,7 @@ def isAscii (s : String) : Bool := s.toList.all (·.toNat < 128)
 def evalStr (s : String) : Except Error Value :=
   if isAscii s then .ok (.str s) else .error (.outOfModel "non-ASCII string literal")
 
-/-! ## `format`・`String#%`（段階49。docs/decisions/2026-12-03-format-print.md） -/
+/-! ## `format`・`String#%`（docs/decisions/2026-12-03-format-print.md） -/
 
 /-- 整数の指示子に渡す値: Integer はそのまま、Float は 0 の方へ切り捨てる（int64 に収まらないものは意味論の対象外。
 NaN・無限大は FloatDomainError）、nil は TypeError。文字列（CRuby は `Integer(s)` で読む）などは意味論の対象外。 -/
@@ -676,27 +675,27 @@ def formatE (fmt : String) (vs : List Value) : Except Error Value :=
 
 /-- 左辺が String の二項演算（`==` / `!=` は `evalBinOp` が先に扱う）。
 `+` は連結、右辺が String でなければ TypeError。String にない `-` と `/` は NoMethodError。
-`*`（右辺が Integer）は段階34 で足した。String にあるがまだ入れていない `%`・比較と、`*` の右辺が Integer でないものは意味論の対象外。 -/
+`*`（右辺が Integer）は足した。String にあるがまだ入れていない `%`・比較と、`*` の右辺が Integer でないものは意味論の対象外。 -/
 def strBinOp (op : BinOp) (a : String) (w : Value) : Except Error Value :=
   match op, w with
   | .add, .str b => .ok (.str (a ++ b))
   | .add, .nil => .error (.exc "TypeError" "no implicit conversion of nil into String")
   | .add, w => .error (.exc "TypeError" s!"no implicit conversion of {w.className} into String")
   | .sub, _ | .div, _ => .error (.exc "NoMethodError" s!"undefined method '{op.name}' for an instance of String")
-  -- 段階34: `s * n`（n 回つなぐ。負なら ArgumentError。結果が 2^30 文字を超えるものは、CRuby が長さの上限で
+  -- `s * n`（n 回つなぐ。負なら ArgumentError。結果が 2^30 文字を超えるものは、CRuby が長さの上限で
   -- ArgumentError にしうるので意味論の対象外）
   | .mul, .int n =>
     if n < 0 then .error (.exc "ArgumentError" "negative argument")
     else if a.length * n.toNat > 2 ^ 30 then .error (.outOfModel "String#* with a result longer than 2^30 characters")
     else .ok (.str (String.join (List.replicate n.toNat a)))
-  -- 段階49: `fmt % v`（`v` が配列なら要素を引数にする。配列はヒープにあり、ここでは読めないので意味論の対象外。
+  -- `fmt % v`（`v` が配列なら要素を引数にする。配列はヒープにあり、ここでは読めないので意味論の対象外。
   -- 配列のリテラルを右辺に書いた形は `harness/ast.rb` が `format` と同じ形に読む）
   | .mod, w => if w.isObj then .error (.outOfModel "String#% with an object argument") else formatE a [w]
   | _, _ => .error (.outOfModel s!"String#{op.name} is not in the semantics")
 
-/-- 両辺がオブジェクトの `==`（段階4）。ヒープの参照同士は同一性（番地）で比べる（`BasicObject#==`）。
+/-- 両辺がオブジェクトの `==`。ヒープの参照同士は同一性（番地）で比べる（`BasicObject#==`）。
 ただし配列同士は `Array#==` が要素を比べるので、番地が違えば意味論の対象外（同じ番地なら true）。
-値オブジェクトを含む組は段階3と同じく対象外。 -/
+値オブジェクトを含む組は前と同じく対象外。 -/
 def objEq : Value → Value → Except Error Bool
   | .ref c a, .ref d b =>
     if c = "Array" ∧ d = "Array" ∧ a ≠ b then .error (.outOfModel "== between different arrays compares elements, which the semantics does not model")
@@ -704,7 +703,7 @@ def objEq : Value → Value → Except Error Bool
     else .ok (decide (a = b))
   | _, _ => .error (.outOfModel "== between objects compares identity, which the semantics does not model")
 
-/-! ## Float が絡む二項演算（段階6。docs/decisions/2026-11-30-float.md） -/
+/-! ## Float が絡む二項演算（docs/decisions/2026-11-30-float.md） -/
 
 /-- Float が絡む比較の結果。Integer と Float は、Integer を double に変換せずに正確に比べる（CRuby の
 `rb_integer_float_cmp` と同じ。Spinel も同じことを 2026-11-30 に確認）。数でない値とは比べられない（外側の `none`）。
@@ -725,7 +724,7 @@ def Value.toFloat? : Value → Option Float.Model
 - `+ - * /`: 両辺を Float にして IEEE の演算（0 で割っても例外にならず、Infinity か NaN）。右辺が数でなければ TypeError
 - `< <= > >=`: 正確な比較（NaN を含めば false）。右辺が数でなければ ArgumentError
 - `==` / `!=`: 正確な比較（NaN は自分とも等しくない。`0.0 == -0.0`）。数でない値とは等しくない
-- `%`: CRuby の `flodivmod` と同じ（`floatMod`。段階9。符号の合わせ方だけ Spinel モードでは Spinel に合わせる）。右辺が 0 なら ZeroDivisionError、数でなければ TypeError -/
+- `%`: CRuby の `flodivmod` と同じ（`floatMod`。符号の合わせ方だけ Spinel モードでは Spinel に合わせる）。右辺が 0 なら ZeroDivisionError、数でなければ TypeError -/
 def floatBinOp (mode : IntMode) (op : BinOp) (v w : Value) : Except Error Value :=
   match op with
   | .eq => .ok (.bool (match cmpNum v w with | some o => ordEq o | none => false))
@@ -754,7 +753,7 @@ def evalBinOp (mode : IntMode) (op : BinOp) : Value → Value → Except Error V
   | .int a, .int b => intBinOp mode op a b
   | .float a, w => floatBinOp mode op (.float a) w
   | .int a, .float b => floatBinOp mode op (.int a) (.float b)
-  -- 段階97: 左辺が Float の Range か、Integer の Range と Float の Range の組（`frangeBinOp`）
+  -- 左辺が Float の Range か、Integer の Range と Float の Range の組（`frangeBinOp`）
   | .frange a b x, w => frangeBinOp op (.frange a b x) w
   | .range a b x, .frange c d y => frangeBinOp op (.range a b x) (.frange c d y)
   | v, w =>
@@ -764,11 +763,11 @@ def evalBinOp (mode : IntMode) (op : BinOp) : Value → Value → Except Error V
     | _ =>
       match v with
       | .str a => strBinOp op a w
-      -- 配列は `+`・`-`・`*` などを持つが、段階4に入れていない
+      -- 配列は `+`・`-`・`*` などを持つが、意味論に入れていない
       | .ref "Array" _ => .error (.outOfModel s!"Array#{op.name} is not in the semantics")
-      -- Hash は `<`・`<=` など（部分集合の比較）を持つが、段階17に入れていない
+      -- Hash は `<`・`<=` など（部分集合の比較）を持つが、意味論に入れていない
       | .ref "Hash" _ => .error (.outOfModel s!"Hash#{op.name} is not in the semantics")
-      -- Symbol は `<`・`<=` など（Comparable。名前の比較）を持つが、段階38に入れていない。`+` などは持たない（NoMethodError）
+      -- Symbol は `<`・`<=` など（Comparable。名前の比較）を持つが、意味論に入れていない。`+` などは持たない（NoMethodError）
       | .sym _ =>
         match op with
         | .lt | .le | .gt | .ge => .error (.outOfModel s!"Symbol#{op.name} is not in the semantics")
@@ -778,7 +777,7 @@ def evalBinOp (mode : IntMode) (op : BinOp) : Value → Value → Except Error V
         | .lt | .le | .gt | .ge =>
           .error (.exc "ArgumentError" s!"comparison of Integer with {w.className} failed")
         | _ => .error (.exc "TypeError" s!"{w.className} can't be coerced into Integer")
-      -- 段階81: Range#% は `step` と同じ ArithmeticSequence を返す（`harness/ast.rb` は左辺が Range のリテラルなら `step` に読む）。
+      -- Range#% は `step` と同じ ArithmeticSequence を返す（`harness/ast.rb` は左辺が Range のリテラルなら `step` に読む）。
       -- 二項演算はヒープを持たずに評価するので、左辺が変数などの `r % s` は意味論の対象外にする
       | .range _ _ _ =>
         match op with
@@ -848,7 +847,7 @@ def strToI (mode : IntMode) (s : String) : Except Error Value :=
       let v := signed (readDigits p.2)
       if inInt64 v then .ok (.int v) else .error (.exc "RangeError" s!"integer overflow parsing {s.quote}")
 
-/-- Float を Integer にする（`to_i`・`floor`・`ceil`・`round`。段階6）。NaN と無限大は FloatDomainError。
+/-- Float を Integer にする（`to_i`・`floor`・`ceil`・`round`）。NaN と無限大は FloatDomainError。
 結果が int64 に収まらないとき、CRuby は多倍長の整数を返し、Spinel は `RangeError: float out of Integer range`
 （2026-11-30 に実機で確認）。 -/
 def floatToInt (mode : IntMode) (r : FloatRound) (f : Float.Model) : Except Error Value :=
@@ -859,14 +858,14 @@ def floatToInt (mode : IntMode) (r : FloatRound) (f : Float.Model) : Except Erro
     | .cruby => .ok (.int n)
     | .spinel => if inInt64 n then .ok (.int n) else .error (.exc "RangeError" "float out of Integer range")
 
-/-- `Float#round(nd)`（段階9。docs/decisions/2026-11-30-float-mod-round.md）。CRuby の `flo_round` と同じ（`floatRoundDigits`）。
+/-- `Float#round(nd)`（docs/decisions/2026-11-30-float-mod-round.md）。CRuby の `flo_round` と同じ（`floatRoundDigits`）。
 - `nd` が C の `int` に収まらないとき: CRuby は RangeError、Spinel は桁数を読み違えるので対象外
 - `nd = 0`: 引数なしの `round`
 - `nd < 0`: `to_i` してから Integer として丸める。Spinel は倍精度の割り算と掛け算で計算する（2^53 を超えると CRuby と違う値になる）
   ので、Spinel モードでは対象外
 - `nd > 0`: Spinel は `nd` がリテラルのとき `-0.0` の結果を `0.0` にする（`-0.001.round(2)`。変数なら `-0.0`）ので、
   Spinel モードでは 0 でない値から `-0.0` になる場合を対象外にする（reports/ に下書き）。
-  `nd ≥ 15` で CRuby が有理数で計算する場合（`usesRationalRound`。段階15）、Spinel は10進の文字列に直して丸める別の計算
+  `nd ≥ 15` で CRuby が有理数で計算する場合（`usesRationalRound`）、Spinel は10進の文字列に直して丸める別の計算
   （`sp_prec_decimal_round`）で、CRuby と違う値になることがある（reports/ に下書き）ので、Spinel モードでは対象外 -/
 def floatRoundN (mode : IntMode) (f : Float.Model) (nd : Int) : Except Error Value :=
   if ¬(-2147483648 ≤ nd ∧ nd < 2147483648) then .error (.outOfModel "Float#round with digits outside C int")
@@ -889,7 +888,7 @@ def floatRoundN (mode : IntMode) (f : Float.Model) (nd : Int) : Except Error Val
       else .ok (.float r)
     | .cruby => .ok (.float r)
 
-/-- `Float#floor(nd)` / `Float#ceil(nd)`（段階13。docs/decisions/2026-12-01-fuzz-proc-float-floor.md）。
+/-- `Float#floor(nd)` / `Float#ceil(nd)`（docs/decisions/2026-12-01-fuzz-proc-float-floor.md）。
 CRuby の `rb_float_floor` / `rb_float_ceil` と同じ（`floatFloorCeilDigits`）。
 - `nd` が C の `int` に収まらないとき: 対象外（`round(nd)` と同じ）
 - 値が 0: `nd > 0` なら値そのもの（`-0.0` を保つ）、それ以外は Integer の 0
@@ -925,7 +924,7 @@ def intRoundTo (r : FloatRound) (n : Int) (k : Nat) : Int :=
   | .round => intRoundPow10 n k
   | .trunc => if 0 ≤ n then intFloorPow10 n k else intCeilPow10 n k
 
-/-- `Integer#floor(nd)`・`ceil(nd)`・`round(nd)`・`truncate(nd)`（段階14。docs/decisions/2026-12-01-block-return.md）。
+/-- `Integer#floor(nd)`・`ceil(nd)`・`round(nd)`・`truncate(nd)`（docs/decisions/2026-12-01-block-return.md）。
 - `nd` が C の `int` に収まらないとき: 対象外（CRuby は RangeError、Spinel はそのまま計算する）
 - `nd ≥ 0`: 値そのもの
 - `nd < 0`: `10^(-nd)` の倍数に丸める。CRuby モードは正確な整数（Bignum になりうる）。`-nd > 400` は対象外（Float のものと同じ線引き）。
@@ -949,28 +948,28 @@ def strIndex (s : String) (i : Int) : Value :=
   let j : Int := if i < 0 then i + cs.length else i
   if 0 ≤ j ∧ j < cs.length then .str (String.singleton (cs.getD j.toNat 'a')) else .nil
 
-/-! ## Range（段階11。docs/decisions/2026-12-01-range-until.md） -/
+/-! ## Range（docs/decisions/2026-12-01-range-until.md） -/
 
-/-- 段階97: 端の少なくとも一方が Float の Range を作る。CRuby の `range_init` は、両端が Fixnum でなければ `lo <=> hi` を呼び、
+/-- 端の少なくとも一方が Float の Range を作る。CRuby の `range_init` は、両端が Fixnum でなければ `lo <=> hi` を呼び、
 nil なら ArgumentError「bad value for range」にする（数どうしで nil になるのは NaN を含むとき）。 -/
 def mkFRange (lo hi : RangeEnd) (excl : Bool) : Except Error Value :=
   if (numOrd lo.toValue hi.toValue).isSome then .ok (.frange lo hi excl)
   else .error (.exc "ArgumentError" "bad value for range")
 
 /-- `lo..hi`（`excl` なら `lo...hi`）を作る。両端が Integer なら `range`、Integer か Float で少なくとも一方が Float なら
-`frange`（段階97）。端の一方が nil（`1..`・`..5`）なら端のない Range（段階99）。ほかの端（`nil..nil`・`"a".."z"` など）は
+`frange`。端の一方が nil（`1..`・`..5`）なら端のない Range。ほかの端（`nil..nil`・`"a".."z"` など）は
 Ruby では作れても意味論の対象外。 -/
 def evalRange (excl : Bool) : Value → Value → Except Error Value
   | .int a, .int b => .ok (.range a b excl)
   | .int a, .float b => mkFRange (.int a) (.float b) excl
   | .float a, .int b => mkFRange (.float a) (.int b) excl
   | .float a, .float b => mkFRange (.float a) (.float b) excl
-  -- 段階99: 終わりのない `1..`（`1..nil`）と始まりのない `..5`。CRuby の `range_init` は端の一方が nil なら比べない
+  -- 終わりのない `1..`（`1..nil`）と始まりのない `..5`。CRuby の `range_init` は端の一方が nil なら比べない
   | .int a, .nil => .ok (.frange (.int a) .nil excl)
   | .float a, .nil => .ok (.frange (.float a) .nil excl)
   | .nil, .int b => .ok (.frange .nil (.int b) excl)
   | .nil, .float b => .ok (.frange .nil (.float b) excl)
-  -- 段階118: String の Range（CRuby の `range_init` は `"a" <=> "e"` を比べ、String どうしはいつも比べられる）。String と数の組は
+  -- String の Range（CRuby の `range_init` は `"a" <=> "e"` を比べ、String どうしはいつも比べられる）。String と数の組は
   -- `<=>` が nil なので ArgumentError
   | .str a, .str b => .ok (.frange (.str a) (.str b) excl)
   | .str a, .nil => .ok (.frange (.str a) .nil excl)
@@ -984,7 +983,7 @@ def evalRange (excl : Bool) : Value → Value → Except Error Value
 def rangeCover (lo hi : Int) (excl : Bool) : Value → Except Error Bool
   | .int n => .ok (decide (lo ≤ n) && (if excl then decide (n < hi) else decide (n ≤ hi)))
   | .float f => .ok (ordLe (cmpIntFloat lo f) && (if excl then ordGt (cmpIntFloat hi f) else ordGe (cmpIntFloat hi f)))
-  -- 段階98: Float の Range を要素として比べると `<=>` が nil なので false（`include?`・`member?`・`===`。`cover?` に Range を
+  -- Float の Range を要素として比べると `<=>` が nil なので false（`include?`・`member?`・`===`。`cover?` に Range を
   -- 渡す形は `rangeCoverArg` が先に `coverRangeR` で扱う）
   | v => if v.isObj then .error (.outOfModel "Range#cover? with an object") else .ok false
 
@@ -994,16 +993,16 @@ def rangeCoverRange (lo hi : Int) (excl : Bool) (c d : Int) (y : Bool) : Bool :=
   !(decide (d < c) || (y && decide (c = d))) && (decide (lo ≤ c) && (if excl then decide (c < hi) else decide (c ≤ hi))) &&
     (if excl == y then decide (d ≤ hi) else if excl then decide (d < hi) else decide (d - 1 ≤ hi))
 
-/-! ### Float の Range（段階97。docs/decisions/2026-12-05-float-range.md） -/
+/-! ### Float の Range（docs/decisions/2026-12-05-float-range.md） -/
 
-/-- 文字の並びを辞書順で比べる（段階43。段階118 で String の Range のためにここに移した。String#<=>。spinelean の Ruby の文字列は ASCII なのでバイトの順と同じ）。 -/
+/-- 文字の並びを辞書順で比べる（String の Range のためにここに移した。String#<=>。spinelean の Ruby の文字列は ASCII なのでバイトの順と同じ）。 -/
 def charsCmp : List Char → List Char → Int
   | [], [] => 0
   | [], _ :: _ => -1
   | _ :: _, [] => 1
   | a :: as, b :: bs => if a.toNat < b.toNat then -1 else if b.toNat < a.toNat then 1 else charsCmp as bs
 
-/-- 段階118: String の Range の `cover?`・`===`（CRuby の `r_cover_p`。docs/decisions/2026-12-06-string-range.md）: 端と `<=>` で比べる（端のない側は比べない）。String でない値は
+/-- String の Range の `cover?`・`===`（CRuby の `r_cover_p`。docs/decisions/2026-12-06-string-range.md）: 端と `<=>` で比べる（端のない側は比べない）。String でない値は
 `<=>` が nil なので false。オブジェクトは CRuby が相手の `<=>` を呼ぶので意味論の対象外。 -/
 def srangeCover (lo hi : RangeEnd) (x : Bool) : Value → Except Error Bool
   | .str t =>
@@ -1017,15 +1016,15 @@ def srangeCover (lo hi : RangeEnd) (x : Bool) : Value → Except Error Bool
 /-- `Range#cover?`（`include?`・`member?`・`===` も同じ）: `lo <=> v` が 0 以下で、`v <=> hi` が 0 未満（端を含めば 0 以下）。
 Integer と Float は正確に比べる。数でない値・NaN・Range は `<=>` が nil なので false。オブジェクトは意味論の対象外。 -/
 def frangeCover (lo hi : RangeEnd) (excl : Bool) (v : Value) : Except Error Bool :=
-  -- 段階118: String の Range は `srangeCover`
+  -- String の Range は `srangeCover`
   if lo.isStr || hi.isStr then srangeCover lo hi excl v else frangeCoverN lo hi excl v
 where
-  /-- 端が数か nil の Range（段階97〜99） -/
+  /-- 端が数か nil の Range -/
   frangeCoverN (lo hi : RangeEnd) (excl : Bool) : Value → Except Error Bool
-  -- 段階98: Range を要素として比べると `<=>` が nil なので false（`cover?` に Range を渡す形は `frangeSend` の `coverRangeR`）
+  -- Range を要素として比べると `<=>` が nil なので false（`cover?` に Range を渡す形は `frangeSend` の `coverRangeR`）
   | .range _ _ _ | .frange _ _ _ => .ok false
   | v => if v.isObj then .error (.outOfModel "Range#cover? with an object")
-    -- 段階99: 端のない側は比べない（CRuby の `r_cover_p` は `NIL_P(beg) || r_less(beg, val) <= 0`。終わりも同じ）
+    -- 端のない側は比べない（CRuby の `r_cover_p` は `NIL_P(beg) || r_less(beg, val) <= 0`。終わりも同じ）
     else .ok ((lo.isNil || ordLe (numOrd lo.toValue v)) &&
       (hi.isNil || (if excl then ordLt (numOrd v hi.toValue) else ordLe (numOrd v hi.toValue))))
 
@@ -1040,7 +1039,7 @@ def frangeMin (lo hi : RangeEnd) (excl : Bool) : Value :=
 TypeError、`lo = hi` なら nil、始まりが Integer でなければ TypeError（Float の Range では、始まりが Integer で終わりが Integer の
 ものはないので、ここで終わる）。端を含めば `hi`。 -/
 def frangeMax (lo hi : RangeEnd) (excl : Bool) : Except Error Value :=
-  -- 段階99: 終わりのない Range は RangeError（`range_max` の最初の検査）。始まりのない Range は `numOrd` が none になる
+  -- 終わりのない Range は RangeError（`range_max` の最初の検査）。始まりのない Range は `numOrd` が none になる
   if hi = .nil then .error (.exc "RangeError" "cannot get the maximum of endless range")
   else match numOrd lo.toValue hi.toValue with
   | some .gt => .ok .nil
@@ -1051,11 +1050,11 @@ def frangeMax (lo hi : RangeEnd) (excl : Bool) : Except Error Value :=
         if o = some .eq then .ok .nil
         else match lo with
           | .float _ => .error (.exc "TypeError" "cannot exclude end value with non Integer begin value")
-          -- 段階99: 始まりのない Range（`...3`）も `n - 1`（CRuby の `range_max` は始まりが nil なら比べずに進む）
+          -- 始まりのない Range（`...3`）も `n - 1`（CRuby の `range_max` は始まりが nil なら比べずに進む）
           | _ => .ok (.int (n - 1))
       | _ => .error (.exc "TypeError" "cannot exclude non Integer end value")
 
-/-! ### `cover?` に Range を渡す形（段階98。docs/decisions/2026-12-05-float-range-more.md） -/
+/-! ### `cover?` に Range を渡す形（docs/decisions/2026-12-05-float-range-more.md） -/
 
 /-- CRuby の `r_less(a, b)`: `a <=> b` の符号。nil なら `INT_MAX`（`.gt` と同じに扱う）。 -/
 def rLess (a b : RangeEnd) : Ordering := (numOrd a.toValue b.toValue).getD .gt
@@ -1084,7 +1083,7 @@ def coverRangeR (lo hi : RangeEnd) (excl : Bool) (c d : RangeEnd) (y : Bool) : B
        | .nil => false
        | m => (numOrd hi.toValue m).getD .gt != .lt)
 
-/-- Integer の Range の `cover?(v)`: Integer の Range を渡せば `rangeCoverRange`、Float の Range を渡せば `coverRangeR`（段階98）、
+/-- Integer の Range の `cover?(v)`: Integer の Range を渡せば `rangeCoverRange`、Float の Range を渡せば `coverRangeR`、
 ほかは要素として比べる（`rangeCover`）。 -/
 def rangeCoverArg (a b : Int) (x : Bool) : Value → Except Error Value
   | .range c d y => .ok (.bool (rangeCoverRange a b x c d y))
@@ -1099,9 +1098,9 @@ def rangeIterBlockNames : List String :=
 def rangeIterPlainNames : List String := ["sum", "count", "size"]
 
 /-- Float の Range を繰り返そうとしたときの例外。CRuby の `range_each`（`size` は `range_size`）は始まりが Float なら TypeError
-「can't iterate from Float」（始まりのない Range は「can't iterate from NilClass」。段階99）。始まりが Integer の Range（`1..2.5`・
-`1..`）は Integer を渡して繰り返せる（段階98 でブロックつきの `each` と Enumerable の本体、段階99 でブロックなしの `sum`・`count`・
-`size` と `first(n)` を入れた）。`last(n)` は段階100 の `rangeLastM`（`to_a` の `last(n)`）。 -/
+「can't iterate from Float」（始まりのない Range は「can't iterate from NilClass」）。始まりが Integer の Range（`1..2.5`・
+`1..`）は Integer を渡して繰り返せる（ブロックつきの `each` と Enumerable の本体、ブロックなしの `sum`・`count`・
+`size` と `first(n)` を入れた）。`last(n)` は`rangeLastM`（`to_a` の `last(n)`）。 -/
 def frangeIterErr (lo : RangeEnd) (f : String) : Error :=
   match lo with
   | .float _ => .exc "TypeError" "can't iterate from Float"
@@ -1109,7 +1108,7 @@ def frangeIterErr (lo : RangeEnd) (f : String) : Error :=
   | .int _ => .outOfModel s!"Range#{f} on a Range from an Integer to a Float or nil"
   | .str _ => .outOfModel s!"Range#{f} on a String Range"
 
-/-! ### 始まりが Integer で終わりが Float か nil の Range のブロックなしの `sum`・`count`・`size`（段階99。
+/-! ### 始まりが Integer で終わりが Float か nil の Range のブロックなしの `sum`・`count`・`size`（
 docs/decisions/2026-12-05-endless-range.md） -/
 
 /-- `(a..f).sum(s)`（`f` は Float。CRuby の `enum_sum` は終わりが Integer でないので `each` で足す）: 渡す Integer は `a` から、
@@ -1158,7 +1157,7 @@ def frangeCountE (mode : IntMode) (lo hi : RangeEnd) (x : Bool) : Except Error V
     | .int _ => frangeSizeE mode lo hi x
     | _ => .error (frangeIterErr lo "count")
 
-/-! ## 値の inspect（段階20。Hash の表示のために入れ、段階21 で `inspect` メソッドにも使う。docs/decisions/2026-12-01-each-with-index.md） -/
+/-! ## 値の inspect（Hash の表示のために入れ、`inspect` メソッドにも使う。docs/decisions/2026-12-01-each-with-index.md） -/
 
 /-- 16進の1桁（大文字）。 -/
 def hexDigitU (n : Nat) : Char := if n < 10 then Char.ofNat (48 + n) else Char.ofNat (55 + n)
@@ -1196,19 +1195,19 @@ def inspectChars? : List Char → Option String
 /-- `String#inspect`（ASCII だけの文字列）。 -/
 def strInspect? (s : String) : Option String := (inspectChars? s.toList).map (fun t => "\"" ++ t ++ "\"")
 
-/-- 段階118: Range の端の `inspect`（String は `"a"`。nil の端は空）。 -/
+/-- Range の端の `inspect`（String は `"a"`。nil の端は空）。 -/
 def RangeEnd.inspect? : RangeEnd → Option String
   | .str s => strInspect? s
   | e => some e.toS
 
-/-! ## Symbol（段階38。docs/decisions/2026-12-02-symbol-const-masgn.md） -/
+/-! ## Symbol（docs/decisions/2026-12-02-symbol-const-masgn.md） -/
 
 /-- 識別子の文字の並び: 英字か `_` で始まり、英数字と `_` が続く（ASCII）。 -/
 def symIdent : List Char → Bool
   | c :: r => (c.isAlpha || c == '_') && r.all (fun c => c.isAlphanum || c == '_')
   | [] => false
 
-/-- `inspect` が `:name` と引用符なしになる Symbol の名前（段階38）: 識別子と、その後に `?`・`!`・`=` を1つまで。
+/-- `inspect` が `:name` と引用符なしになる Symbol の名前: 識別子と、その後に `?`・`!`・`=` を1つまで。
 これ以外の名前（`:"a b"`・`:+` など）の表示は意味論の対象外にする。 -/
 def symSimple (s : String) : Bool :=
   let cs := s.toList
@@ -1216,10 +1215,10 @@ def symSimple (s : String) : Bool :=
   | some '?' | some '!' | some '=' => symIdent cs.dropLast
   | _ => symIdent cs
 
-/-- `Symbol#inspect`（段階38）。 -/
+/-- `Symbol#inspect`。 -/
 def symInspect? (s : String) : Option String := if symSimple s then some (":" ++ s) else none
 
-/-- Hash の中に置いた値の `inspect`（段階20）。Integer・true・false・nil・String（ASCII）・Float・Range だけ。
+/-- Hash の中に置いた値の `inspect`。Integer・true・false・nil・String（ASCII）・Float・Range だけ。
 オブジェクト（配列・Hash・値オブジェクトなど）を値に持つ Hash は意味論の対象外（none）。 -/
 def valInspect? : Value → Option String
   | .int n => some (toString n)
@@ -1233,7 +1232,7 @@ def valInspect? : Value → Option String
   | .sym s => symInspect? s
   | _ => none
 
-/-! ## よく使う組み込みメソッド（段階34。docs/decisions/2026-12-01-common-builtins.md） -/
+/-! ## よく使う組み込みメソッド（docs/decisions/2026-12-01-common-builtins.md） -/
 
 /-- `Integer#chr` で、inspect が CRuby と Spinel で同じになる文字（印字できる ASCII と、名前のある制御文字 `\a \b \t \n \v \f \r \e`）。
 CRuby の `n.chr` は US-ASCII の文字列で、名前のない制御文字の inspect は `"\x00"`、Spinel は `"\u0000"` になる（2026-12-01 に確認）。 -/
@@ -1292,31 +1291,31 @@ def arrJoin (xs : List Value) (sep : String) : Except Error Value :=
   if xs.any Value.isObj then .error (.outOfModel "Array#join of an array with an object element")
   else .ok (.str (sep.intercalate (xs.map Value.toS)))
 
-/-- 文字列の辞書順の比べ方（段階48）: `t` が `s` より前なら true。意味論の文字列は ASCII だけなので、文字の番号の辞書順は
+/-- 文字列の辞書順の比べ方: `t` が `s` より前なら true。意味論の文字列は ASCII だけなので、文字の番号の辞書順は
 CRuby の `rb_str_cmp`（バイトの辞書順）と同じ。 -/
 def strBefore (t s : String) : Bool := decide (charsCmp t.toList s.toList < 0)
 
-/-- 文字列の配列の `min`（段階48。空なら nil）。CRuby の `ary_min_opt_string` と同じく、前のものより真に小さいときだけ入れ替える。 -/
+/-- 文字列の配列の `min`（空なら nil）。CRuby の `ary_min_opt_string` と同じく、前のものより真に小さいときだけ入れ替える。 -/
 def strsMin : List String → Value
   | [] => .nil
   | s :: ss => .str (ss.foldl (fun m t => if strBefore t m then t else m) s)
 
-/-- 文字列の配列の `max`（段階48。空なら nil）。 -/
+/-- 文字列の配列の `max`（空なら nil）。 -/
 def strsMax : List String → Value
   | [] => .nil
   | s :: ss => .str (ss.foldl (fun m t => if strBefore m t then t else m) s)
 
-/-- 小さい順の文字列の並びに入れる（段階48）。 -/
+/-- 小さい順の文字列の並びに入れる。 -/
 def strInsert (x : String) : List String → List String
   | [] => [x]
   | y :: ys => if strBefore y x then y :: strInsert x ys else x :: y :: ys
 
-/-- 文字列を辞書順に並べる（段階48。挿入ソート）。同じ文字列は値として区別できないので、CRuby の並べ方（安定でない）との違いは結果に現れない。 -/
+/-- 文字列を辞書順に並べる（挿入ソート）。同じ文字列は値として区別できないので、CRuby の並べ方（安定でない）との違いは結果に現れない。 -/
 def strSort : List String → List String
   | [] => []
   | x :: xs => strInsert x (strSort xs)
 
-/-! ## String#succ と String の Range（段階118。docs/decisions/2026-12-06-string-range.md）
+/-! ## String#succ と String の Range（docs/decisions/2026-12-06-string-range.md）
 
 CRuby 4.0.4 の string.c の `str_succ`・`rb_str_upto_each`・`rb_str_upto_endless_each`・`rb_str_include_range_p` と、range.c の
 `range_min`・`range_max`・`range_include_internal`・`r_cover_p` を、ASCII の文字列（意味論の文字列）に写した。 -/
@@ -1504,18 +1503,18 @@ def srangeSend (lo hi : RangeEnd) (x : Bool) (f : String) (vs : List Value) : Ex
     | _, _ => .ok (.float Float.Model.inf)
   | _, _ => .error (.outOfModel s!"Range#{f} with {vs.length} argument(s) on a String Range is not in the semantics")
 
-/-- Float の Range と端のない Range の組み込みのメソッド（ブロックなし。`evalSendMore` が呼ぶ）。段階118 で String の Range を
+/-- Float の Range と端のない Range の組み込みのメソッド（ブロックなし。`evalSendMore` が呼ぶ）。String の Range を
 `srangeSend` に渡す（定義の場所を `srangeSend` のあとに移した）。 -/
 def frangeSend (mode : IntMode) (lo hi : RangeEnd) (x : Bool) (f : String) (vs : List Value) : Except Error Value :=
-  -- 段階118: String の Range は `srangeSend`
+  -- String の Range は `srangeSend`
   if lo.isStr || hi.isStr then srangeSend lo hi x f vs else
   match f, vs with
-  -- 段階98: `cover?` に Range を渡すと、その範囲がまるごと入るか（`coverRangeR`）。段階99: 受け手に端のない側があると、
+  -- `cover?` に Range を渡すと、その範囲がまるごと入るか（`coverRangeR`）。受け手に端のない側があると、
   -- CRuby の `r_cover_range_p` は nil どうしを `<=>` で比べるので、意味論の対象外にした
   | "cover?", [.range c d y] => if lo = .nil ∨ hi = .nil then .error coverNilErr else .ok (.bool (coverRangeR lo hi x (.int c) (.int d) y))
   | "cover?", [.frange c d y] => if lo = .nil ∨ hi = .nil then .error coverNilErr else .ok (.bool (coverRangeR lo hi x c d y))
   | "include?", [v] | "member?", [v] | "cover?", [v] | "===", [v] => (frangeCover lo hi x v).map .bool
-  -- 段階99: 始まりのない Range の `first` は RangeError、終わりのない Range の `last` は RangeError（`begin`・`end` は nil）
+  -- 始まりのない Range の `first` は RangeError、終わりのない Range の `last` は RangeError（`begin`・`end` は nil）
   | "first", [] => if lo = .nil then .error (.exc "RangeError" "cannot get the first element of beginless range") else .ok lo.toValue
   | "begin", [] => .ok lo.toValue
   | "end", [] => .ok hi.toValue
@@ -1523,12 +1522,12 @@ def frangeSend (mode : IntMode) (lo hi : RangeEnd) (x : Bool) (f : String) (vs :
   | "min", [] => if lo = .nil then .error (.exc "RangeError" "cannot get the minimum of beginless range") else .ok (frangeMin lo hi x)
   | "max", [] => frangeMax lo hi x
   | "to_s", [] | "inspect", [] => .ok (.str (Value.frange lo hi x).toS)
-  -- 段階99: ブロックなしの `sum`・`count`・`size`
+  -- ブロックなしの `sum`・`count`・`size`
   | "sum", [] => frangeSumE mode lo hi x 0
   | "sum", [.int s] => frangeSumE mode lo hi x s
   | "count", [] => frangeCountE mode lo hi x
   | "size", [] => frangeSizeE mode lo hi x
-  -- 段階99: 終わりのない Range の `to_a`・`entries`（`range_to_a`）。ほかの Range は Enumerable の本体（`frangeFallback`）
+  -- 終わりのない Range の `to_a`・`entries`（`range_to_a`）。ほかの Range は Enumerable の本体（`frangeFallback`）
   | "to_a", [] | "entries", [] => .error (.exc "RangeError" "cannot convert endless range to an array")
   | _, _ =>
     if rangeIterPlainNames.contains f then .error (frangeIterErr lo f)
@@ -1536,14 +1535,14 @@ def frangeSend (mode : IntMode) (lo hi : RangeEnd) (x : Bool) (f : String) (vs :
 where
   coverNilErr : Error := .outOfModel "Range#cover?(Range) on a beginless or endless Range"
 
-/-- 数どうしの `v <=> w`（段階43）: `<`・`>`・`==` で決める（NaN との比較はどれも false なので nil）。 -/
+/-- 数どうしの `v <=> w`: `<`・`>`・`==` で決める（NaN との比較はどれも false なので nil）。 -/
 def numCmp (mode : IntMode) (v w : Value) : Except Error Value := do
   let lt ← evalBinOp mode .lt v w
   let gt ← evalBinOp mode .gt v w
   let eq ← evalBinOp mode .eq v w
   if lt.truthy then pure (.int (-1)) else if gt.truthy then pure (.int 1) else if eq.truthy then pure (.int 0) else pure .nil
 
-/-- 組み込みの値の `v <=> w`（段階43。docs/decisions/2026-12-02-module-comparable.md）。
+/-- 組み込みの値の `v <=> w`（docs/decisions/2026-12-02-module-comparable.md）。
 - Integer・Float: 相手が数なら -1・0・1（NaN なら nil）。Integer は相手が数でなければ nil（spinelean の Ruby のクラスは `coerce` を定義できない）。
   Float の相手が数でないときは、無限大で相手の `infinite?` を呼ぶ場合があるので意味論の対象外
 - String: 相手が String なら辞書順。相手がオブジェクトなら CRuby は相手の `<=>` を呼んで符号を反転するので意味論の対象外、ほかは nil
@@ -1564,12 +1563,12 @@ def spaceship (mode : IntMode) (v w : Value) : Except Error Value :=
   | .nil, _ | .bool _, _ => .ok .nil
   | v, _ => .error (.outOfModel s!"{v.className}#<=> is not in the semantics")
 
-/-- 組み込みの値への `v.<=>(args)`（段階43）。引数は1つ。 -/
+/-- 組み込みの値への `v.<=>(args)`。引数は1つ。 -/
 def spaceshipL (mode : IntMode) (v : Value) : List Value → Except Error Value
   | [w] => spaceship mode v w
   | vs => .error (.exc "ArgumentError" s!"wrong number of arguments (given {vs.length}, expected 1)")
 
-/-- `evalSend` の残り（段階56）。StopIteration の `result` と、`next` が使う内部のメソッド。ほかは意味論の対象外。
+/-- `evalSend` の残り。StopIteration の `result` と、`next` が使う内部のメソッド。ほかは意味論の対象外。
 `evalSend` の `match` に場合を足すと、その展開が重くなるので分けた。 -/
 def evalSendMore (mode : IntMode) : Value → String → List Value → Except Error Value
   -- StopIteration#result（`next`・`peek` が最後まで回ったときの `each` の値。`raise StopIteration` なら nil）
@@ -1580,24 +1579,24 @@ def evalSendMore (mode : IntMode) : Value → String → List Value → Except E
     else .error (.outOfModel s!"{c}#{f} with 0 argument(s) is not in the semantics")
   -- `"iteration reached an end".%stop_iteration(r)` は、`result` が r の StopIteration を起こす（Enumerator#next の内部）
   | .str m, "%stop_iteration", [r] => .error (.exc "StopIteration" m r)
-  -- 段階81（docs/decisions/2026-12-04-arith-seq.md）: Range の端と、端を含まないか
-  -- 段階125（docs/decisions/2026-12-07-int-range-size.md）: Integer の Range の `size`（`range_size` は `count` と同じ数）
+  -- docs/decisions/2026-12-04-arith-seq.md: Range の端と、端を含まないか
+  -- docs/decisions/2026-12-07-int-range-size.md: Integer の Range の `size`（`range_size` は `count` と同じ数）
   | .range a b x, f, [] =>
     if f = "begin" then .ok (.int a) else if f = "end" then .ok (.int b) else if f = "exclude_end?" then .ok (.bool x)
     else if f = "size" then rangeCountE mode a b x
     else .error (.outOfModel s!"Range#{f} with 0 argument(s) is not in the semantics")
-  -- 段階97: Float の Range
+  -- Float の Range
   | .frange lo hi x, f, vs => frangeSend mode lo hi x f vs
   | v, f, vs => .error (.outOfModel s!"{v.className}#{f} with {vs.length} argument(s) is not in the semantics")
 
-/-- レシーバつきの組み込みメソッド（段階2。段階6で Float のものを足した）。これ以外の組（`nil.to_s`、`String#*`、`s[i, n]` など）は
+/-- レシーバつきの組み込みメソッド（Float のものを足した）。これ以外の組（`nil.to_s`、`String#*`、`s[i, n]` など）は
 Ruby では定義されていても意味論の対象外にする（推測で埋めない。docs/decisions/2026-11-30-string.md）。 -/
 def evalSend (mode : IntMode) : Value → String → List Value → Except Error Value
   | .int n, "to_s", [] => .ok (.str (toString n))
   | .str s, "length", [] => .ok (.int s.length)
   | .str s, "[]", [.int i] => .ok (strIndex s i)
   | .str s, "to_i", [] => strToI mode s
-  -- 段階6（docs/decisions/2026-11-30-float.md）
+  -- docs/decisions/2026-11-30-float.md 
   | .int n, "to_f", [] => .ok (.float (intToFloat n))
   | .float f, "to_f", [] => .ok (.float f)
   | .float f, "to_s", [] => .ok (.str (floatToS f))
@@ -1606,10 +1605,9 @@ def evalSend (mode : IntMode) : Value → String → List Value → Except Error
   | .float f, "ceil", [] => floatToInt mode .ceil f
   | .float f, "round", [] => floatToInt mode .round f
   | .float f, "round", [.int nd] => floatRoundN mode f nd
-  -- 段階13
   | .float f, "floor", [.int nd] => floatFloorCeilN mode false f nd
   | .float f, "ceil", [.int nd] => floatFloorCeilN mode true f nd
-  -- 段階14（docs/decisions/2026-12-01-block-return.md）
+  -- docs/decisions/2026-12-01-block-return.md 
   | .int n, "floor", [] => .ok (.int n)
   | .int n, "ceil", [] => .ok (.int n)
   | .int n, "round", [] => .ok (.int n)
@@ -1619,21 +1617,19 @@ def evalSend (mode : IntMode) : Value → String → List Value → Except Error
   | .int n, "round", [.int nd] => intRoundN mode .round n nd
   | .int n, "truncate", [.int nd] => intRoundN mode .trunc n nd
   | .float f, "truncate", [] => floatToInt mode .trunc f
-  -- 段階11（docs/decisions/2026-12-01-range-until.md）
+  -- docs/decisions/2026-12-01-range-until.md 
   | .range a b x, "include?", [v] => (rangeCover a b x v).map .bool
   | .range a b x, "member?", [v] => (rangeCover a b x v).map .bool
   -- 2026-12-05: `cover?` に Range を渡すと、その範囲がまるごと入るか（CRuby の `r_cover_range_p`。`include?`・`===` は要素として比べる）
   | .range a b x, "cover?", [v] => rangeCoverArg a b x v
   | .range a b x, "===", [v] => (rangeCover a b x v).map .bool
   | .range a _ _, "first", [] => .ok (.int a)
-  -- 段階18
   | .range a b x, "sum", [] => rangeSumE mode a b x 0
   | .range a b x, "sum", [.int s] => rangeSumE mode a b x s
-  -- 段階19
   | .range a b x, "count", [] => rangeCountE mode a b x
   | .range a b x, "min", [] => .ok (rangeMin a b x)
   | .range a b x, "max", [] => .ok (rangeMax a b x)
-  -- 段階21（docs/decisions/2026-12-01-show-collections.md）: `inspect` と、nil・true・false・String・Range の `to_s`
+  -- docs/decisions/2026-12-01-show-collections.md: `inspect` と、nil・true・false・String・Range の `to_s`
   | .int n, "inspect", [] => .ok (.str (toString n))
   | .float f, "inspect", [] => .ok (.str (floatToS f))
   | .str s, "inspect", [] => match strInspect? s with
@@ -1646,7 +1642,7 @@ def evalSend (mode : IntMode) : Value → String → List Value → Except Error
   | .bool b, "to_s", [] => .ok (.str (Value.bool b).toS)
   | .str s, "to_s", [] => .ok (.str s)
   | .range a b x, "to_s", [] => .ok (.str (Value.range a b x).toS)
-  -- 段階34（docs/decisions/2026-12-01-common-builtins.md）
+  -- docs/decisions/2026-12-01-common-builtins.md 
   | .int n, "even?", [] => .ok (.bool (n % 2 == 0))
   | .int n, "odd?", [] => .ok (.bool (n % 2 == 1))
   | .int n, "zero?", [] => .ok (.bool (n == 0))
@@ -1664,7 +1660,7 @@ def evalSend (mode : IntMode) : Value → String → List Value → Except Error
   | .str s, "downcase", [] =>
     if isAscii s then .ok (.str (String.ofList (s.toList.map Char.toLower)))
     else .error (.outOfModel "String#downcase of a string with a non-ASCII character")
-  -- 段階38（docs/decisions/2026-12-02-symbol-const-masgn.md）
+  -- docs/decisions/2026-12-02-symbol-const-masgn.md 
   | .sym s, "to_s", [] => .ok (.str s)
   | .sym s, "to_sym", [] => .ok (.sym s)
   | .sym s, "inspect", [] => match symInspect? s with
@@ -1673,14 +1669,14 @@ def evalSend (mode : IntMode) : Value → String → List Value → Except Error
   | .sym s, "length", [] => .ok (.int s.length)
   | .sym s, "size", [] => .ok (.int s.length)
   | .str s, "to_sym", [] => .ok (.sym s)
-  -- 段階118: `String#succ`・`next`（`strSucc`）
+  -- `String#succ`・`next`（`strSucc`）
   | .str s, "succ", [] | .str s, "next", [] => match strSucc s with
     | some t => .ok (.str t)
     | none => .error strSuccErr
-  -- 段階39（docs/decisions/2026-12-02-raise-rescue-defaults.md）
+  -- docs/decisions/2026-12-02-raise-rescue-defaults.md 
   | .exc _ m _, "message", [] => .ok (.str m)
   | .exc _ m _, "to_s", [] => .ok (.str m)
-  -- 段階49: `format(fmt, ...)`（`harness/ast.rb` が `fmt.%format(...)` に読む。`%` を含む名前は Ruby からは呼べない）
+  -- `format(fmt, ...)`（`harness/ast.rb` が `fmt.%format(...)` に読む。`%` を含む名前は Ruby からは呼べない）
   | .str s, "%format", vs => formatE s vs
   | v, f, vs => evalSendMore mode v f vs
 
@@ -1700,7 +1696,7 @@ abbrev Methods := List MethodDef
 def Methods.find? (ms : Methods) (f : String) : Option MethodDef :=
   List.find? (fun (m : MethodDef) => m.name == f) ms
 
-/-! ## 値オブジェクト（段階3。docs/decisions/2026-11-30-value-object.md）
+/-! ## 値オブジェクト（docs/decisions/2026-11-30-value-object.md）
 
 クラス `C` のインスタンスメソッド `m` は、メソッド表に `C#m` という名前で入る（Ruby のメソッド名は `#` を含まない）。
 レシーバは1つ目の引数として渡し、ローカル変数 `self` に入れる。initialize は作りかけのオブジェクトをローカル変数
@@ -1722,7 +1718,7 @@ def methodKey (c f : String) : String := c ++ "#" ++ f
 /-- クラス `c` の initialize の、メソッド表での名前（`C.new` が呼ぶ）。 -/
 def ctorName (c : String) : String := methodKey c "initialize"
 
-/-! ## 組み込みのクラスを開いて足すメソッド（段階40。docs/decisions/2026-12-02-open-class-inherit.md）
+/-! ## 組み込みのクラスを開いて足すメソッド（docs/decisions/2026-12-02-open-class-inherit.md）
 
 `class Integer; def gcd(other) ... end; end` のように、組み込みのクラスを開いてメソッドを足す形。
 足したメソッドは、ユーザー定義のクラスと同じくメソッド表に `Integer#gcd` の名前で入り、レシーバを1つ目の引数 `self` にして呼ぶ。
@@ -1740,27 +1736,27 @@ def builtinMethodNames : String → List String
   | "Float" => ["initialize", "to_f", "to_s", "to_i", "floor", "ceil", "round", "truncate", "inspect"]
   | "String" => ["initialize", "length", "[]", "to_i", "inspect", "to_s", "ord", "empty?", "include?", "reverse", "upcase",
       "downcase", "to_sym", "split", "chars",
-      -- 段階118: `succ`・`next`（ブロックつきの `upto` は `stepMoreO`、ブロックなしの `upto` は `primEnumrNames`）
+      -- `succ`・`next`（ブロックつきの `upto` は `stepMoreO`、ブロックなしの `upto` は `primEnumrNames`）
       "succ", "next",
-      -- 段階49: `format(fmt, ...)` を読んだ形（`%` を含む名前は Ruby では定義できない）
+      -- `format(fmt, ...)` を読んだ形（`%` を含む名前は Ruby では定義できない）
       "%format",
-      -- 段階56: `result` を持つ StopIteration のオブジェクトを作る（Enumerator#next の内部）
+      -- `result` を持つ StopIteration のオブジェクトを作る（Enumerator#next の内部）
       "%stop_iteration"]
   | _ => []
 
 /-- 組み込みのクラス `c` の値への呼び出し `v.f` が、組み込みのメソッドか（`false` なら開いたクラスに足したメソッドを探す）。 -/
 def isBuiltinMethod (c f : String) : Bool := (builtinMethodNames c).contains f
 
-/-- 段階50: ブロックなしで呼ぶと Enumerator を返す、Integer・String の組み込みのメソッド（ブロックつきは `blockSendO`）。
+/-- ブロックなしで呼ぶと Enumerator を返す、Integer・String の組み込みのメソッド（ブロックつきは `blockSendO`）。
 ブロックなしの呼び出しは開いたクラスのメソッドと同じ道（`primSendO` の `inv`）を通り、`builtinEnumTable` の本体が Enumerator を作る。 -/
 def primEnumrNames : String → List String
   | "Integer" => ["times", "upto", "downto", "step"]
-  -- 段階81: ブロックなしの `step` は ArithmeticSequence
+  -- ブロックなしの `step` は ArithmeticSequence
   | "Float" => ["step"]
   | "String" => ["each_char", "upto"]
   | _ => []
 
-/-- 組み込みのクラス `c` を開いて定義させない名前か（段階40 の組み込みのメソッドと、段階50 の Enumerator を作るもの）。 -/
+/-- 組み込みのクラス `c` を開いて定義させない名前か（組み込みのメソッドと、Enumerator を作るもの）。 -/
 def isReservedOpen (c f : String) : Bool := isBuiltinMethod c f || (primEnumrNames c).contains f
 
 /-- `self`。インスタンスメソッドの外（initialize の中を含む）では意味論の対象外。 -/
@@ -1785,7 +1781,7 @@ def evalIvar (env : Env) (x : String) : Except Error Value :=
   | some fs => .ok (Env.lookup fs x)
   | none => .error (.outOfModel "instance variable outside an instance method")
 
-/-- いまのオブジェクトがヒープにあれば、その番地（段階4。initialize の中なら作りかけのもの）。 -/
+/-- いまのオブジェクトがヒープにあれば、その番地（initialize の中なら作りかけのもの）。 -/
 def curRef (env : Env) : Option Nat :=
   match List.lookup ctorKey env with
   | some (.ref _ a) => some a
@@ -1826,17 +1822,17 @@ def missingMethod (mode : IntMode) (f : String) : Error :=
     match mode with
     | .cruby => .exc "NameError" s!"uninitialized constant ({f})"
     | .spinel => .outOfModel s!"{f} before the class is defined (Spinel resolves classes at compile time)"
-  -- 段階50: オブジェクト（Enumerator など）の本体の中の `outOfModelE` は、その理由をそのまま出す
+  -- オブジェクト（Enumerator など）の本体の中の `outOfModelE` は、その理由をそのまま出す
   else if (f.splitOn "#%oom:").length = 2 then .outOfModel ((f.splitOn "#%oom:").getD 1 f)
   else if f.contains '#' then .outOfModel s!"method {f} is not defined (methods of Object are not in the semantics)"
-  -- 段階43: モジュールの関数 `M.f`（モジュールを定義する前の呼び出し。CRuby は NameError）
+  -- モジュールの関数 `M.f`（モジュールを定義する前の呼び出し。CRuby は NameError）
   else if f.contains '.' then .outOfModel s!"module function {f} before the module is defined"
   else .exc "NoMethodError" s!"undefined method '{f}' for main"
 
-/-- Data の new の引数の数の誤りの印（段階42。`MethodDef.arityMsg` に置く。Ruby のメッセージにはならない文字列）。 -/
+/-- Data の new の引数の数の誤りの印（`MethodDef.arityMsg` に置く。Ruby のメッセージにはならない文字列）。 -/
 def dataArityTag : String := "%data"
 
-/-- Data の new に `n` 個の引数を渡したときの ArgumentError のメッセージ（段階42。CRuby の `rb_data_initialize_m`）。 -/
+/-- Data の new に `n` 個の引数を渡したときの ArgumentError のメッセージ（CRuby の `rb_data_initialize_m`）。 -/
 def dataArityMsg (xs : List String) (n : Nat) : String :=
   if xs.length < n then s!"wrong number of arguments (given {n}, expected 0..{xs.length})"
   else
@@ -1850,9 +1846,9 @@ def variadicArityTag : String := "%variadic"
 /-- 引数の数が合わないときの ArgumentError。インスタンスメソッドはレシーバの分を数えない。 -/
 def arityError (m : MethodDef) (vs : List Value) : Error :=
   let d := if m.name.contains '#' then 1 else 0
-  -- 段階41: Struct の new に多すぎる引数を渡したとき
+  -- Struct の new に多すぎる引数を渡したとき
   if let some msg := m.arityMsg then
-    -- 段階42: Data の new は、足りなければ `missing keyword(s)`、多すぎれば `expected 0..n`
+    -- Data の new は、足りなければ `missing keyword(s)`、多すぎれば `expected 0..n`
     if msg = dataArityTag then .exc "ArgumentError" (dataArityMsg (m.params.drop 1) (vs.length - 1))
     -- 2026-12-05: Ruby では引数の数に上限のないメソッド（`zip`）に、意味論が受け取れる数より多く渡したとき
     else if msg = variadicArityTag then
@@ -1861,11 +1857,11 @@ def arityError (m : MethodDef) (vs : List Value) : Error :=
   if m.defaults.isEmpty then
     .exc "ArgumentError" s!"wrong number of arguments (given {vs.length - d}, expected {m.params.length - d})"
   else
-    -- 段階39: 既定引数があれば `expected 1..2` の形
+    -- 既定引数があれば `expected 1..2` の形
     .exc "ArgumentError"
       s!"wrong number of arguments (given {vs.length - d}, expected {m.params.length - m.defaults.length - d}..{m.params.length - d})"
 
-/-- 既定引数の代入を本体の前に足す（段階39。docs/decisions/2026-12-02-raise-rescue-defaults.md）。 -/
+/-- 既定引数の代入を本体の前に足す（docs/decisions/2026-12-02-raise-rescue-defaults.md）。 -/
 def defaultsPrefix : List (String × Expr) → Expr → Expr
   | [], b => b
   | (x, d) :: r, b => .seq (.assign x d) (defaultsPrefix r b)
@@ -1879,41 +1875,41 @@ def MethodDef.withDefaults (m : MethodDef) (n : Nat) : MethodDef :=
   { m with body := defaultsPrefix ((m.params.drop n).zip (m.defaults.drop (n - (m.params.length - m.defaults.length)))) m.body }
 
 
-/-- ヒープに置くもの（段階4）: インスタンス変数の表を持つオブジェクトか、配列。 -/
+/-- ヒープに置くもの: インスタンス変数の表を持つオブジェクトか、配列。 -/
 inductive HeapObj where
   | fields : List (String × Value) → HeapObj
   | arr : List Value → HeapObj
-  /-- Proc にとらえられたローカル変数の箱（セル。段階8。docs/decisions/2026-11-30-proc.md） -/
+  /-- Proc にとらえられたローカル変数の箱（セル。docs/decisions/2026-11-30-proc.md） -/
   | cell : Value → HeapObj
-  /-- Proc（段階8）: lambda か、引数、本体、作った時点の環境（とらえた変数はセルへの参照、ほかに `self` など） -/
+  /-- Proc: lambda か、引数、本体、作った時点の環境（とらえた変数はセルへの参照、ほかに `self` など） -/
   | proc : Bool → List String → Expr → Env → HeapObj
-  /-- メソッド（か lambda）の呼び出しの印（段階16。docs/decisions/2026-12-01-proc-return-home.md）。本体に `return` を含む proc を
+  /-- メソッド（か lambda）の呼び出しの印（docs/decisions/2026-12-01-proc-return-home.md）。本体に `return` を含む proc を
   書いたメソッドを呼ぶたびに1つ置き、番地を呼び出しの印にする（番地は置くたびに新しいので、呼び出しごとに違う） -/
   | home : HeapObj
-  /-- Hash（段階17。docs/decisions/2026-12-01-hash.md）: 挿入した順のキーと値の組、既定値（`Hash.new(d)` の d。ふつうは nil）、
+  /-- Hash（docs/decisions/2026-12-01-hash.md）: 挿入した順のキーと値の組、既定値（`Hash.new(d)` の d。ふつうは nil）、
   いま動いている `each` の数（Ruby の `iter_lev`。0 でなければ新しいキーを足すと RuntimeError） -/
   | hash : List (Value × Value) → Value → Nat → HeapObj
-  /-- 定数 `X = v`（段階38。docs/decisions/2026-12-02-symbol-const-masgn.md）。定数の表はヒープに置く。ヒープは消さないので、
+  /-- 定数 `X = v`（docs/decisions/2026-12-02-symbol-const-masgn.md）。定数の表はヒープに置く。ヒープは消さないので、
   代入した定数はプログラムの終わりまで残り、メソッドの呼び出しやブロックをまたいでも同じものが見える。
   Ruby の値としては指されない（この番地への参照は作らない） -/
   | const : String → Value → HeapObj
-  /-- 継承したクラス `class C < P` の印（段階40。docs/decisions/2026-12-02-open-class-inherit.md）: クラス C と、すぐ上のクラス P。
+  /-- 継承したクラス `class C < P` の印（docs/decisions/2026-12-02-open-class-inherit.md）: クラス C と、すぐ上のクラス P。
   クラスの定義を実行したときにヒープの末尾に置き、`is_a?` と `rescue` が祖先を調べるときに読む（`classAncestorsH`） -/
   | cls : String → String → HeapObj
-  /-- Struct のクラス `C = Struct.new(:a, :b)` の印（段階41。docs/decisions/2026-12-02-struct-retry.md）: クラス C とメンバーの名前。
+  /-- Struct のクラス `C = Struct.new(:a, :b)` の印（docs/decisions/2026-12-02-struct-retry.md）: クラス C とメンバーの名前。
   クラスの定義を実行したときにヒープの末尾に置き、`==`・`inspect`・`is_a?` が読む。すぐ上のクラスは Struct -/
   | strct : String → List String → HeapObj
-  /-- Data のクラス `C = Data.define(:a, :b)` の印（段階42。docs/decisions/2026-12-02-data-module.md）。`strct` と同じく
+  /-- Data のクラス `C = Data.define(:a, :b)` の印（docs/decisions/2026-12-02-data-module.md）。`strct` と同じく
   クラスの定義を実行したときにヒープの末尾に置く。すぐ上のクラスは Data -/
   | dataC : String → List String → HeapObj
-  /-- `include M` を書いたクラスの印（段階42）: クラス C と、祖先に入るモジュール（後に include したものが先） -/
+  /-- `include M` を書いたクラスの印: クラス C と、祖先に入るモジュール（後に include したものが先） -/
   | incl : String → List String → HeapObj
   deriving Repr, Inhabited
 
 /-- ヒープ。番地はリストの位置で、置いたものは消さない（GC は観測できない）。 -/
 abbrev Heap := List HeapObj
 
-/-! ## 継承したクラスの祖先（段階40。docs/decisions/2026-12-02-open-class-inherit.md） -/
+/-! ## 継承したクラスの祖先（docs/decisions/2026-12-02-open-class-inherit.md） -/
 
 /-- ヒープに置いた印から、クラス `x` のすぐ上のクラス（`class x < P` の P）。 -/
 def userParent : Heap → String → Option String
@@ -1923,13 +1919,13 @@ def userParent : Heap → String → Option String
   | .dataC c _ :: h, x => if c = x then some "Data" else userParent h x
   | _ :: h, x => userParent h x
 
-/-- クラス `x` に include したモジュール（祖先に入る順。段階42）。 -/
+/-- クラス `x` に include したモジュール（祖先に入る順）。 -/
 def includedH : Heap → String → List String
   | [], _ => []
   | .incl c ms :: h, x => if c = x then ms else includedH h x
   | _ :: h, x => includedH h x
 
-/-- 祖先の並びの先頭（クラス自身）の直後に、include したモジュールを入れる（段階42）。 -/
+/-- 祖先の並びの先頭（クラス自身）の直後に、include したモジュールを入れる。 -/
 def withIncl (inc : List String) : List String → List String
   | [] => []
   | c :: r => c :: (inc ++ r)
@@ -1944,33 +1940,33 @@ def ancestorsH (heap : Heap) : Nat → String → List String
   | n + 1, c =>
     if reservedClassNames.contains c || isExcClass c then classAncestors c
     else
-      -- 段階42: include したモジュールはクラス自身の直後
+      -- include したモジュールはクラス自身の直後
       withIncl (includedH heap c) <|
       match userParent heap c with
       | some p =>
-        -- 段階41: Struct のクラスの祖先は C・Struct・Enumerable・Object・Kernel・BasicObject
+        -- Struct のクラスの祖先は C・Struct・Enumerable・Object・Kernel・BasicObject
         if p = "Struct" then c :: classAncestors "Struct"
-        -- 段階42: Data のクラスの祖先は C・Data・Object・Kernel・BasicObject
+        -- Data のクラスの祖先は C・Data・Object・Kernel・BasicObject
         else if p = "Data" then c :: classAncestors "Data"
         else if reservedClassNames.contains p then classAncestors c else c :: ancestorsH heap n p
       | none => classAncestors c
 
 def classAncestorsH (heap : Heap) (c : String) : List String := ancestorsH heap heap.length c
 
-/-- `v.is_a?(c)`（段階40: 継承したクラスの祖先も見る）。`c` が組み込みのクラス（`reservedClassNames`）なら、ヒープを見ない
+/-- `v.is_a?(c)`（継承したクラスの祖先も見る）。`c` が組み込みのクラス（`reservedClassNames`）なら、ヒープを見ない
 `isAV` と同じ（ファイルで定義したクラスは組み込みのクラスを継承できないので、祖先に入る組み込みのクラスは
 `Object`・`Kernel`・`BasicObject` だけで、それは `isAV` でも入っている）。 -/
 def isAVH (heap : Heap) (v : Value) (c : String) : Bool :=
   if reservedClassNames.contains c && !(c = "Struct" || c = "Enumerable" || c = "Data" || c = "Comparable") then isAV v c
   else (classAncestorsH heap v.className).contains c
 
-/-- 評価の状態: ローカル変数と、これまでの stdout（書き出した文字列の逆順。段階49 までは行の逆順で、`St.stdout` が改行を足していた。
-`print` が改行なしで書くので、段階49 から `puts`・`p` は1行ごとに改行つきの文字列を書く）と、ヒープ（段階4）。 -/
+/-- 評価の状態: ローカル変数と、これまでの stdout（書き出した文字列の逆順。以前は行の逆順で、`St.stdout` が改行を足していた。
+`print` が改行なしで書くので、`puts`・`p` は1行ごとに改行つきの文字列を書く）と、ヒープ。 -/
 structure St where
   env : Env
   out : List String
   heap : Heap := []
-  /-- ブロックを渡してメソッドを呼んでいる間、呼び出し元のローカル変数を積んでおく（段階5。先頭が最も内側の呼び出し）。
+  /-- ブロックを渡してメソッドを呼んでいる間、呼び出し元のローカル変数を積んでおく（先頭が最も内側の呼び出し）。
   `yield` はここから呼び出し元の変数を取り出してブロックの本体を実行し、書き戻す（docs/decisions/2026-11-30-yield.md） -/
   frames : List Env := []
   deriving Repr, Inhabited
@@ -1988,9 +1984,9 @@ def liftE (st : St) : Except Error α → Outcome α
   | (.ok a, st') => k a st'
   | (.error e, st') => (.error e, st')
 
-/-! ## ヒープ（段階4。docs/decisions/2026-11-30-heap-array-block.md） -/
+/-! ## ヒープ（docs/decisions/2026-11-30-heap-array-block.md） -/
 
-/-- 例外（`.exc`）で呼び出しやブロックを抜けるときに、状態を `f` で戻す（段階39）。ほかの失敗はそのまま。
+/-- 例外（`.exc`）で呼び出しやブロックを抜けるときに、状態を `f` で戻す。ほかの失敗はそのまま。
 意味論は `rescue` を持つようになったので、例外で抜けた呼び出しのローカル変数を、正常に戻ったときと同じように戻す。 -/
 def excFix (f : St → St) : Error → St → St
   | .exc _ _ _, s => f s
@@ -2009,7 +2005,7 @@ def excFix (f : St → St) : Error → St → St
 @[simp] theorem excFix_retry (f : St → St) (s : St) : excFix f .retry s = s := rfl
 @[simp] theorem excFix_retHome (f : St → St) (k : Nat) (v : Value) (s : St) : excFix f (.retHome k v) s = s := rfl
 
-/-- 結果が例外（`.exc`）なら状態を `f` で戻す（段階39）。 -/
+/-- 結果が例外（`.exc`）なら状態を `f` で戻す。 -/
 def excO (f : St → St) : Outcome Value → Outcome Value
   | (.ok v, s) => (.ok v, s)
   | (.error e, s) => (.error e, excFix f e s)
@@ -2033,23 +2029,23 @@ def fieldsGet (h : Heap) (a : Nat) : Option (List (String × Value)) :=
   | some (.fields fs) => some fs
   | _ => none
 
-/-! ## Struct（段階41。docs/decisions/2026-12-02-struct-retry.md） -/
+/-! ## Struct（docs/decisions/2026-12-02-struct-retry.md） -/
 
 /-- クラス `c` が Struct のクラスなら、そのメンバーの名前（ヒープの印 `HeapObj.strct` から）。 -/
 def structMembersH : Heap → String → Option (List String)
   | [], _ => none
   | .strct c xs :: h, x => if c = x then some xs else structMembersH h x
-  -- 段階42: Data のクラスも同じ（メンバーの値はフィールド `@x`）
+  -- Data のクラスも同じ（メンバーの値はフィールド `@x`）
   | .dataC c xs :: h, x => if c = x then some xs else structMembersH h x
   | _ :: h, x => structMembersH h x
 
-/-- クラス `c` が Data のクラスか（段階42）。 -/
+/-- クラス `c` が Data のクラスか。 -/
 def isDataH : Heap → String → Bool
   | [], _ => false
   | .dataC c _ :: h, x => if c = x then true else isDataH h x
   | _ :: h, x => isDataH h x
 
-/-- Struct・Data の `inspect` の頭（段階42）。 -/
+/-- Struct・Data の `inspect` の頭。 -/
 def structHead (h : Heap) (c : String) : String := if isDataH h c then "#<data " else "#<struct "
 
 /-- Struct のオブジェクト（番地 `a`）のメンバー `x` の値（インスタンス変数 `@x` に置く。未代入なら nil）。 -/
@@ -2058,16 +2054,16 @@ def structField (h : Heap) (a : Nat) (x : String) : Value :=
   | some fs => (fs.lookup ("@" ++ x)).getD .nil
   | none => .nil
 
-/-- クラス `c` が Comparable を include したか（段階43。印 `HeapObj.incl` を見る）。 -/
+/-- クラス `c` が Comparable を include したか（印 `HeapObj.incl` を見る）。 -/
 def cmpClassH (h : Heap) (c : String) : Bool := (includedH h c).contains "Comparable"
 
-/-- 番地 `a` の Hash の中身（段階76 で `eqH` が使うのでここに置く。組、既定値、動いている `each` の数）。 -/
+/-- 番地 `a` の Hash の中身（`eqH` が使うのでここに置く。組、既定値、動いている `each` の数）。 -/
 def hashGet (h : Heap) (a : Nat) : Option (List (Value × Value) × Value × Nat) :=
   match h[a]? with
   | some (.hash es d n) => some (es, d, n)
   | _ => none
 
-/-! ### Hash のキーの比べ方（段階89。docs/decisions/2026-12-05-float-hash-keys.md）
+/-! ### Hash のキーの比べ方（docs/decisions/2026-12-05-float-hash-keys.md）
 
 CRuby の Hash はキーを `hash` と `eql?` で比べる（`rb_any_hash`・`rb_eql`）。意味論の値では、ほとんどのキーで `eql?` が値の
 等しさと一致するが、Float には違いが2つある。
@@ -2078,32 +2074,32 @@ CRuby の Hash はキーを `hash` と `eql?` で比べる（`rb_any_hash`・`rb
   探す・足す、`-` の両辺に NaN がある、`==` の両辺の Hash に NaN のキーがある）は意味論の対象外にする。NaN で探して表に
   NaN のキーがなければ、どのキーとも `eql?` でないので見つからない -/
 
-/-- 段階89: Float の -0.0 か。 -/
+/-- Float の -0.0 か。 -/
 def isNegZeroF (f : Float.Model) : Bool :=
   match f.unpack with
   | .zero .negative => true
   | _ => false
 
-/-- 段階89: NaN の Float か（意味論の NaN は1つにまとめてある）。 -/
+/-- NaN の Float か（意味論の NaN は1つにまとめてある）。 -/
 def isNaNKey : Value → Bool
   | .float f => match f.unpack with
     | .notANumber => true
     | _ => false
   | _ => false
 
-/-- 段階89: Hash のキーとして比べる形: -0.0 を 0.0 にそろえ、ほかはそのまま。 -/
+/-- Hash のキーとして比べる形: -0.0 を 0.0 にそろえ、ほかはそのまま。 -/
 def keyNorm : Value → Value
   | .float f => if isNegZeroF f then .float posZero else .float f
   | v => v
 
-/-- 段階89: 組の列から、キー `k` と `eql?` で等しいキーの組の値を探す（-0.0 と 0.0 は同じキー）。 -/
+/-- 組の列から、キー `k` と `eql?` で等しいキーの組の値を探す（-0.0 と 0.0 は同じキー）。 -/
 def hashLookup (es : List (Value × Value)) (k : Value) : Option Value :=
   (es.map (fun p => (keyNorm p.1, p.2))).lookup (keyNorm k)
 
-/-- 段階89: 組の列に NaN のキーがあるか。 -/
+/-- 組の列に NaN のキーがあるか。 -/
 def hasNaNKey (es : List (Value × Value)) : Bool := es.any (fun p => isNaNKey p.1)
 
-/-- `eqH` が自分では決めず、意味論の対象外にする組（段階75）。CRuby の `rb_equal` は先に同一性で比べ、違えば `==` を呼ぶ。
+/-- `eqH` が自分では決めず、意味論の対象外にする組。CRuby の `rb_equal` は先に同一性で比べ、違えば `==` を呼ぶ。
 - 両方が NaN の Float: 同じオブジェクトかどうかで結果が変わる（`n = 0.0 / 0; [n] == [n]` は true、
   `[0.0 / 0] == [0.0 / 0]` は false）が、意味論の Float は値で同一性を持たない
 - どちらかが Comparable を include したクラスのオブジェクト（番地が同じ組を除く）: `==` が `<=>` を呼ぶが、`eqH` はメソッドを呼べない -/
@@ -2114,7 +2110,7 @@ def eqUnknownH (h : Heap) : Value → Value → Bool
   | _, .ref d _ => cmpClassH h d
   | _, _ => false
 
-/-! ### ArithmeticSequence（段階81。docs/decisions/2026-12-04-arith-seq.md）
+/-! ### ArithmeticSequence（docs/decisions/2026-12-04-arith-seq.md）
 
 ブロックなしの `a.step(b, s)`・`(a..b).step(s)` が返す Enumerator::ArithmeticSequence は、意味論では Enumerator の
 オブジェクトで、覚えたメソッドの名前が `%aseq_y`、レシーバが内部の配列 `[元のレシーバ, 始まり, 終わり, 幅, 端を含まないか]`
@@ -2134,15 +2130,15 @@ def aseqParts (h : Heap) (a : Nat) : Option (List Value) :=
     else none
   | none => none
 
-/-- `v == w`（段階41: Struct のオブジェクトはメンバーごとに `==` で比べる。CRuby の `rb_struct_equal`）。
+/-- `v == w`（Struct のオブジェクトはメンバーごとに `==` で比べる。CRuby の `rb_struct_equal`）。
 Struct でない値は、これまでの `==`（`evalBinOp`）と同じ。同じクラスの別の Struct なら、メンバーを前から順に比べ、
 違うものが見つかったら false。クラスが違えば false、同じオブジェクトなら true。
-段階75: 配列どうしは要素ごとに比べる（CRuby の `rb_ary_equal`）。同じ番地なら true、長さが違えば false、
+配列どうしは要素ごとに比べる（CRuby の `rb_ary_equal`）。同じ番地なら true、長さが違えば false、
 そうでなければ要素を前から順に比べ、違うものが見つかったら false。配列と配列でないものは false（`to_ary` を持つ
 オブジェクトは意味論にない）。比べる組が `eqUnknownH` なら意味論の対象外（docs/decisions/2026-12-03-array-eq.md）。
-段階76: Hash どうしも組ごとに比べる（CRuby の `rb_hash_equal`）。同じ番地なら true、組の数が違えば false、そうでなければ
+Hash どうしも組ごとに比べる（CRuby の `rb_hash_equal`）。同じ番地なら true、組の数が違えば false、そうでなければ
 左辺の組を挿入した順にたどり、右辺に同じキーがなければ false、あれば値を `==` で比べて違えば false。既定値は比べない
-（docs/decisions/2026-12-03-hash-eq.md。段階89 からキーは `eql?` で探す `hashLookup`）。
+（docs/decisions/2026-12-03-hash-eq.md。キーは `eql?` で探す `hashLookup`）。
 `n` は入れ子の深さの上限（自分を含む Struct・配列は CRuby が再帰を見て true にするが、ここでは上限で意味論の対象外にする）。 -/
 def eqH (mode : IntMode) (h : Heap) : Nat → Value → Value → Except Error Bool
   | 0, _, _ => .error (.outOfModel "== between structs nested too deep (or containing themselves)")
@@ -2163,14 +2159,14 @@ def eqH (mode : IntMode) (h : Heap) : Nat → Value → Value → Except Error B
             | some xs, some ys =>
               if xs.length = ys.length then (xs.zip ys).allM (fun p => eqH mode h n p.1 p.2) else .ok false
             | _, _ => .error (.outOfModel "dangling reference (cannot happen for programs run from the start)")
-        -- 段階76: Hash どうしは組ごとに比べる（CRuby の `rb_hash_equal`。既定値は比べない）
+        -- Hash どうしは組ごとに比べる（CRuby の `rb_hash_equal`。既定値は比べない）
         else if c = "Hash" ∧ d = "Hash" then
           if a = b then .ok true
           else
             match hashGet h a, hashGet h b with
             | some (es, _, _), some (fs, _, _) =>
               if es.length = fs.length then
-                -- 段階89: キーは `eql?` で探す（`hashLookup`）。NaN のキーを、NaN のキーがある Hash で探すのは対象外
+                -- キーは `eql?` で探す（`hashLookup`）。NaN のキーを、NaN のキーがある Hash で探すのは対象外
                 es.allM (fun p =>
                   if isNaNKey p.1 && hasNaNKey fs then .error (.outOfModel "Hash#== with NaN keys on both sides (compared by identity)")
                   else match hashLookup fs p.1 with
@@ -2178,7 +2174,7 @@ def eqH (mode : IntMode) (h : Heap) : Nat → Value → Value → Except Error B
                   | none => .ok false)
               else .ok false
             | _, _ => .error (.outOfModel "dangling reference (cannot happen for programs run from the start)")
-        -- 段階81: ArithmeticSequence どうしは始まり・終わり・幅・端を含まないかを `==` で比べる（`arith_seq_eq`）
+        -- ArithmeticSequence どうしは始まり・終わり・幅・端を含まないかを `==` で比べる（`arith_seq_eq`）
         else if c = "Enumerator" ∧ d = "Enumerator" ∧ a ≠ b then
           match aseqParts h a, aseqParts h b with
           | some xs, some ys => (xs.zip ys).allM (fun p => eqH mode h n p.1 p.2)
@@ -2186,7 +2182,7 @@ def eqH (mode : IntMode) (h : Heap) : Nat → Value → Value → Except Error B
         else objEq v w
     | _, _ => (evalBinOp mode .eq v w).map Value.truthy
 
-/-- 段階79: Hash のキーや `eql?` で値の等しさで比べてよい Float: NaN でも -0.0 でもないもの。`Float.Model` はビットの並びなので、
+/-- Hash のキーや `eql?` で値の等しさで比べてよい Float: NaN でも -0.0 でもないもの。`Float.Model` はビットの並びなので、
 この範囲ではビットが等しいことと `eql?`（`rb_float_eql` は C の `==`）が一致し、`rb_dbl_hash` も値で決まる。-0.0 は 0.0 と `eql?`
 なのにビットが違い、NaN は同一性で比べる（`rb_eql` の先頭の `obj1 == obj2`）ので対象外にする。 -/
 def floatKeyOk (f : Float.Model) : Bool :=
@@ -2195,33 +2191,33 @@ def floatKeyOk (f : Float.Model) : Bool :=
   | .zero .negative => false
   | _ => true
 
-/-- 段階77: `Array#-` が値で比べてよい要素（`eql?` と `hash` が値で決まり、同一性を見ても値で比べても同じになるもの）:
+/-- `Array#-` が値で比べてよい要素（`eql?` と `hash` が値で決まり、同一性を見ても値で比べても同じになるもの）:
 Integer・String・Symbol・nil・true・false。Float（NaN の同一性）・配列・Struct などは意味論の対象外にする。 -/
 def eqlPlain : Value → Bool
   | .int _ | .str _ | .sym _ | .nil | .bool _ => true
-  -- 段階79: NaN でも -0.0 でもない Float（ビットの並びが値で決まり、`eql?` が値の等しさ）
+  -- NaN でも -0.0 でもない Float（ビットの並びが値で決まり、`eql?` が値の等しさ）
   | .float f => floatKeyOk f
   | _ => false
 
-/-- 段階89: `Array#-` が `eql?` で比べてよい要素: `eqlPlain` と、どの Float も（-0.0 は `keyNorm` でそろえ、NaN は両辺を見る）。 -/
+/-- `Array#-` が `eql?` で比べてよい要素: `eqlPlain` と、どの Float も（-0.0 は `keyNorm` でそろえ、NaN は両辺を見る）。 -/
 def eqlLike : Value → Bool
   | .float _ => true
   | v => eqlPlain v
 
-/-- 段階77: `ary1 - ary2`（CRuby 4.0.4 の `rb_ary_diff`）: `ary2` が空なら `ary1` の写しを、そうでなければ `ary2` に `eql?` で
+/-- `ary1 - ary2`（CRuby 4.0.4 の `rb_ary_diff`）: `ary2` が空なら `ary1` の写しを、そうでなければ `ary2` に `eql?` で
 等しい要素がない `ary1` の要素を順に並べた新しい配列を返す。要素がどれも `eqlPlain` なら `eql?` は値の等しさ。 -/
 def arrDiffO (a b : Nat) (st : St) : Outcome Value :=
   match arrGet st.heap a, arrGet st.heap b with
   | some xs, some ys =>
     if ys = [] then allocO "Array" (.arr xs) st
-    -- 段階89: Float はどれでもよく、`eql?` で比べる（-0.0 と 0.0 は等しい）。両辺に NaN があれば同一性で決まるので対象外
+    -- Float はどれでもよく、`eql?` で比べる（-0.0 と 0.0 は等しい）。両辺に NaN があれば同一性で決まるので対象外
     else if xs.all eqlLike && ys.all eqlLike then
       if xs.any isNaNKey && ys.any isNaNKey then (.error (.outOfModel "Array#- with NaN on both sides (compared by identity)"), st)
       else allocO "Array" (.arr (xs.filter (fun x => !(ys.map keyNorm).contains (keyNorm x)))) st
     else (.error (.outOfModel "Array#- with an element other than Integer, String, Symbol, nil, true, false or a Float"), st)
   | _, _ => (.error (.outOfModel "dangling reference (cannot happen for programs run from the start)"), st)
 
-/-- 二項演算（段階41: 両辺がヒープのオブジェクトの `==`・`!=` は `eqH` で比べる。ほかは `evalBinOp`）。
+/-- 二項演算（両辺がヒープのオブジェクトの `==`・`!=` は `eqH` で比べる。ほかは `evalBinOp`）。
 左辺がヒープのオブジェクトでなければ `evalBinOp` そのもの。 -/
 def binopO (mode : IntMode) (op : BinOp) (v w : Value) (st : St) : Outcome Value :=
   match v with
@@ -2230,20 +2226,20 @@ def binopO (mode : IntMode) (op : BinOp) (v w : Value) (st : St) : Outcome Value
     | .ref d b =>
       if op = .eq then liftE st ((eqH mode st.heap (st.heap.length + 1) (.ref c a) (.ref d b)).map .bool)
       else if op = .ne then liftE st ((eqH mode st.heap (st.heap.length + 1) (.ref c a) (.ref d b)).map (fun x => .bool !x))
-      -- 段階77: 配列どうしの `-`
+      -- 配列どうしの `-`
       else if op = .sub ∧ c = "Array" ∧ d = "Array" then arrDiffO a b st
       else liftE st (evalBinOp mode op (.ref c a) (.ref d b))
     | w => liftE st (evalBinOp mode op (.ref c a) w)
   | v => liftE st (evalBinOp mode op v w)
 
-/-- Comparable が定義する比較の演算子のメソッド名（段階43）。`!=` は Ruby では BasicObject#!=（`!(a == b)`）だが、
+/-- Comparable が定義する比較の演算子のメソッド名。`!=` は Ruby では BasicObject#!=（`!(a == b)`）だが、
 Comparable を include したクラスでは `==` が Comparable#== になるので、同じ形のメソッドを Comparable の側に置く。 -/
 def BinOp.cmpName? : BinOp → Option String
   | .lt => some "<" | .le => some "<=" | .gt => some ">" | .ge => some ">="
   | .eq => some "==" | .ne => some "!="
   | _ => none
 
-/-- 二項演算の呼び出し（段階43。docs/decisions/2026-12-02-module-comparable.md）。
+/-- 二項演算の呼び出し（docs/decisions/2026-12-02-module-comparable.md）。
 - 左辺が Comparable を include したクラスのオブジェクトで、演算子が比較（`< <= > >= == !=`）なら、そのクラスのメソッド
   `C#<` などを呼ぶ（`inv`）。ただし `a == a`（同じオブジェクト）は Comparable#== と同じく `<=>` を呼ばずに true
 - 左辺が Integer・Float で右辺が Comparable のオブジェクトの `==`・`!=` は、CRuby の `Integer#==`（`num_equal`）と同じく
@@ -2288,9 +2284,9 @@ def arrSet (xs : List Value) (i : Int) (v : Value) : Except Error (List Value) :
   else if j < xs.length then .ok (xs.set j.toNat v)
   else .ok (xs ++ List.replicate (j.toNat - xs.length) .nil ++ [v])
 
-/-! ## 配列と入れ子のコレクションの表示（段階21。docs/decisions/2026-12-01-show-collections.md） -/
+/-! ## 配列と入れ子のコレクションの表示（docs/decisions/2026-12-01-show-collections.md） -/
 
-/-- Hash の `inspect` でのキーの部分（段階21。段階38 で Symbol を足した）。CRuby 3.4 から、Symbol のキーは `a: 1`
+/-- Hash の `inspect` でのキーの部分（Symbol を足した）。CRuby 3.4 から、Symbol のキーは `a: 1`
 （`=` で終わる名前は `"a=": 1`）、ほかのキーは `k => 1` の形（CRuby 4.0.4 と Spinel で同じ。2026-12-02 に確認）。 -/
 def hashKeyShow? : Value → Option String
   | .sym s =>
@@ -2305,7 +2301,7 @@ def arrBrackets (ps : List String) : String := "[" ++ ", ".intercalate ps ++ "]"
 /-- 組の文字列を `{a, b}` の形につなぐ。 -/
 def hashBraces (ps : List String) : String := "{" ++ ", ".intercalate ps ++ "}"
 
-/-- `inspect`（段階21）。配列は `[e1, e2]`、Hash は `{k1 => v1}` で、要素を入れ子まで表示する。
+/-- `inspect`。配列は `[e1, e2]`、Hash は `{k1 => v1}` で、要素を入れ子まで表示する。
 `stk` は表示している途中の配列・Hash の番地（CRuby の `rb_exec_recursive` が `inspect` ごとに持つ表）で、
 もう一度出てきたら `[...]`・`{...}` と書く（自分を含む配列）。値オブジェクト・Proc などは none（意味論の対象外）。
 fuel は入れ子の深さの上限で、`inspectTop?` はヒープの大きさ + 1 を渡す（表示している途中の番地はどれも違うので、深さはそれで足りる）。 -/
@@ -2327,7 +2323,7 @@ def inspectV? (h : Heap) : Nat → List Nat → Value → Option String
           let w ← inspectV? h fuel (a :: stk) p.2
           pure (k ++ w))).map hashBraces
       | none => none
-    -- 段階41: Struct は `#<struct C a=1, b=nil>`（メンバーの値は inspect。自分を含むものは意味論の対象外）
+    -- Struct は `#<struct C a=1, b=nil>`（メンバーの値は inspect。自分を含むものは意味論の対象外）
     | .ref c a =>
       match structMembersH h c with
       | some xs =>
@@ -2337,10 +2333,10 @@ def inspectV? (h : Heap) : Nat → List Nat → Value → Option String
       | none => valInspect? (.ref c a)
     | v => valInspect? v
 
-/-- いちばん外側の `inspect`（段階21）。 -/
+/-- いちばん外側の `inspect`。 -/
 def inspectTop? (h : Heap) (v : Value) : Option String := inspectV? h (h.length + 1) [] v
 
-/-- `puts` が配列を出すときの行（段階21）。CRuby の `io_puts_ary` は要素ごとに `puts` を呼ぶので、入れ子の配列は平らにして
+/-- `puts` が配列を出すときの行。CRuby の `io_puts_ary` は要素ごとに `puts` を呼ぶので、入れ子の配列は平らにして
 1要素1行で出す（空の配列は何も出さない）。表示している途中の配列がまた出てきたら、CRuby は `[...]` の1行を出す
 （Spinel は1段深く出してから `[...]` を出す。Spinel のバグとして reports/2026-12-01-puts-recursive-array.md に下書きした）。
 Hash の要素は `to_s`（= `inspect`。`puts` の表とは別に数えるので、新しい表から始める）を1行で出す。 -/
@@ -2354,28 +2350,28 @@ def putsLinesV? (h : Heap) : Nat → List Nat → Value → Option (List String)
       | some xs => (xs.mapM (putsLinesV? h fuel (a :: stk))).map List.flatten
       | none => none
     | .ref "Hash" _ => (inspectTop? h v).map (fun t => [t])
-    -- 段階39: 例外のオブジェクトは `to_s`（メッセージ）を1行
+    -- 例外のオブジェクトは `to_s`（メッセージ）を1行
     | .exc _ m _ => some [(Value.str m).putsLine]
-    -- 段階41: Struct は `to_s`（= `inspect`）を1行
+    -- Struct は `to_s`（= `inspect`）を1行
     | .ref c a => if (structMembersH h c).isSome then (inspectTop? h (.ref c a)).map (fun t => [t]) else none
     | v => if v.isObj then none else some [v.putsLine]
 
-/-- `puts v` の行（段階21）。 -/
+/-- `puts v` の行。 -/
 def putsLinesTop? (h : Heap) (v : Value) : Option (List String) :=
   putsLinesV? h (h.length + 1) [] v
 
-/-- オブジェクトの `to_s`（`puts` と式展開が使う）。Hash（段階20）と配列（段階21）は `inspect` と同じ。
+/-- オブジェクトの `to_s`（`puts` と式展開が使う）。Hashと配列は `inspect` と同じ。
 ほかのオブジェクトは none（意味論の対象外）。 -/
 def objToS? (h : Heap) : Value → Option String
   | .ref "Hash" a => inspectTop? h (.ref "Hash" a)
   | .ref "Array" a => inspectTop? h (.ref "Array" a)
-  -- 段階39: 例外のオブジェクトの `to_s` はメッセージ
+  -- 例外のオブジェクトの `to_s` はメッセージ
   | .exc _ m _ => some m
-  -- 段階41: Struct の `to_s` は `inspect` と同じ
+  -- Struct の `to_s` は `inspect` と同じ
   | .ref c a => if (structMembersH h c).isSome then inspectTop? h (.ref c a) else none
   | _ => none
 
-/-- `ary.count(x)`（段階19）: 要素 `e` ごとに `e == x` を左から評価し、真の数を数える（CRuby の `rb_ary_count` は `rb_equal(e, x)`）。
+/-- `ary.count(x)`: 要素 `e` ごとに `e == x` を左から評価し、真の数を数える（CRuby の `rb_ary_count` は `rb_equal(e, x)`）。
 Float を含む比較は、`rb_equal` が先に同一性で比べる（同じ NaN のオブジェクトは等しい）ので意味論の対象外。 -/
 def countEqE (mode : IntMode) (h : Heap) (x : Value) : List Value → Except Error Nat
   | [] => .ok 0
@@ -2383,7 +2379,7 @@ def countEqE (mode : IntMode) (h : Heap) (x : Value) : List Value → Except Err
     match e, x with
     | .float _, _ => .error (.outOfModel "count(x) comparing a Float")
     | _, .float _ => .error (.outOfModel "count(x) comparing a Float")
-    -- 段階41: ヒープのオブジェクトどうしは `eqH`（Struct はメンバーで比べる）
+    -- ヒープのオブジェクトどうしは `eqH`（Struct はメンバーで比べる）
     | .ref c a, .ref d b =>
       match eqH mode h (h.length + 1) (.ref c a) (.ref d b) with
       | .ok t =>
@@ -2399,17 +2395,17 @@ def countEqE (mode : IntMode) (h : Heap) (x : Value) : List Value → Except Err
         | .error err => .error err
       | .error err => .error err
 
-/-- 段階77: `ary.delete(x)` の1要素ぶんの比べ方 `e == x`（`countEqE` と同じ。Float を含む比較は意味論の対象外、
+/-- `ary.delete(x)` の1要素ぶんの比べ方 `e == x`（`countEqE` と同じ。Float を含む比較は意味論の対象外、
 ヒープのオブジェクトどうしは `eqH`、ほかは `evalBinOp`）。 -/
 def delEqE (mode : IntMode) (h : Heap) (x e : Value) : Except Error Bool :=
   match e, x with
-  -- 段階79: Float は NaN でなければ `==` で比べる（NaN は `rb_equal` の同一性の比べ方で CRuby と Spinel が食い違いうるので対象外）
+  -- Float は NaN でなければ `==` で比べる（NaN は `rb_equal` の同一性の比べ方で CRuby と Spinel が食い違いうるので対象外）
   | .float f, _ => if f.isNaN then .error (.outOfModel "delete(x) comparing a NaN") else (evalBinOp mode .eq e x).map Value.truthy
   | _, .float f => if f.isNaN then .error (.outOfModel "delete(x) comparing a NaN") else (evalBinOp mode .eq e x).map Value.truthy
   | .ref c a, .ref d b => eqH mode h (h.length + 1) (.ref c a) (.ref d b)
   | _, _ => (evalBinOp mode .eq e x).map Value.truthy
 
-/-- 段階77: `ary.delete(x)`（CRuby 4.0.4 の `rb_ary_delete`）の結果: `e == x` が偽の要素を順に残した列と、真になった最後の要素
+/-- `ary.delete(x)`（CRuby 4.0.4 の `rb_ary_delete`）の結果: `e == x` が偽の要素を順に残した列と、真になった最後の要素
 （なければ none）。`rb_ary_delete` は要素を前から1つずつ `rb_equal(e, x)` で比べ、等しいものを飛ばして詰め、最後に等しかった
 要素を返す。 -/
 def deleteEqE (mode : IntMode) (h : Heap) (x : Value) : List Value → Except Error (List Value × Option Value)
@@ -2422,7 +2418,7 @@ def deleteEqE (mode : IntMode) (h : Heap) (x : Value) : List Value → Except Er
       | .error err => .error err
     | .error err => .error err
 
-/-- 段階79: `insert(i, ...)` の入れる位置（`rb_ary_insert`）: `-1` は末尾、ほかの負の `i` は `i + 1 + 長さ`（`-(長さ) - 1` より小さければ
+/-- `insert(i, ...)` の入れる位置（`rb_ary_insert`）: `-1` は末尾、ほかの負の `i` は `i + 1 + 長さ`（`-(長さ) - 1` より小さければ
 IndexError）。長さを越える位置は間を nil で埋める（`rb_ary_splice`）。位置が `2^30` を越えるものは意味論の対象外にする
 （CRuby はメモリの上限で失敗する）。 -/
 def arrInsertPos (n : Nat) (i : Int) : Except Error Nat :=
@@ -2434,19 +2430,19 @@ def arrInsertPos (n : Nat) (i : Int) : Except Error Nat :=
   else if i > 2 ^ 30 then .error (.outOfModel "Array#insert at a position beyond 2^30")
   else .ok i.toNat
 
-/-- 段階79: 位置 `p` の前に `ws` を入れた列（長さを越える位置は間を nil で埋める）。 -/
+/-- 位置 `p` の前に `ws` を入れた列（長さを越える位置は間を nil で埋める）。 -/
 def arrInsertAt (xs : List Value) (p : Nat) (ws : List Value) : List Value :=
   xs.take p ++ List.replicate (p - xs.length) .nil ++ ws ++ xs.drop p
 
-/-- 段階80: `rotate(n)`・`rotate!(n)` の結果（`rb_ary_rotate`・`rotate_count`）: 空の配列はそのまま、そうでなければ先頭から
+/-- `rotate(n)`・`rotate!(n)` の結果（`rb_ary_rotate`・`rotate_count`）: 空の配列はそのまま、そうでなければ先頭から
 `n` を長さで割った余り（0 以上。負の `n` は後ろから回す）の個数を末尾に回す。 -/
 def arrRotate (xs : List Value) (n : Int) : List Value :=
   if xs = [] then [] else xs.drop (n % xs.length).toNat ++ xs.take (n % xs.length).toNat
 
-/-- 段階80: `rotate(n)` の回す数は C の `long` に直す（`NUM2LONG`）。int64 に収まらなければ RangeError。 -/
+/-- `rotate(n)` の回す数は C の `long` に直す（`NUM2LONG`）。int64 に収まらなければ RangeError。 -/
 def rotateLongErr : Error := .exc "RangeError" "bignum too big to convert into 'long'"
 
-/-- 段階100: `Array#first(n)`・`last(n)`（CRuby 4.0.4 の array.c の `ary_take_first_or_last_n`）: `n` が負なら ArgumentError、
+/-- `Array#first(n)`・`last(n)`（CRuby 4.0.4 の array.c の `ary_take_first_or_last_n`）: `n` が負なら ArgumentError、
 長さより大きければ全体。末尾（`last`）なら長さから `n` を引いた位置から。`n` が long に収まらない（CRuby は RangeError）なら
 意味論の対象外。 -/
 def aryFirstLastN (last : Bool) (xs : List Value) (n : Int) (st : St) : Outcome Value :=
@@ -2455,27 +2451,27 @@ def aryFirstLastN (last : Bool) (xs : List Value) (n : Int) (st : St) : Outcome 
   else if n < 0 then (.error (.exc "ArgumentError" "negative array size"), st)
   else allocO "Array" (.arr (if last then xs.drop (xs.length - n.toNat) else xs.take n.toNat)) st
 
-/-- 配列のメソッドのうち `arraySendO` の場合分けの後に調べるもの（段階100: `first(n)`・`last(n)`）。ほかは意味論の対象外。 -/
+/-- 配列のメソッドのうち `arraySendO` の場合分けの後に調べるもの（`first(n)`・`last(n)`）。ほかは意味論の対象外。 -/
 def arraySendMore (xs : List Value) (f : String) (vs : List Value) (st : St) : Outcome Value :=
   match f, vs with
   | "first", [.int n] => aryFirstLastN false xs n st
   | "last", [.int n] => aryFirstLastN true xs n st
   | f, vs => (.error (.outOfModel s!"Array#{f} with {vs.length} argument(s) is not in the semantics"), st)
 
-/-- 配列のメソッド（段階4: `size`・`length`・`[]`・`[]=`・`push`・`pop`）。添字が Integer でないものなど、
+/-- 配列のメソッド（`size`・`length`・`[]`・`[]=`・`push`・`pop`）。添字が Integer でないものなど、
 これ以外の組は Ruby では定義されていても意味論の対象外にする。 -/
 def arraySendO (mode : IntMode) (a : Nat) (f : String) (vs : List Value) (st : St) : Outcome Value :=
   match arrGet st.heap a with
   | none => (.error danglingError, st)
   | some xs =>
     match f, vs with
-    -- 段階18: `sum`・`sum(s)`（Integer だけ）
+    -- `sum`・`sum(s)`（Integer だけ）
     | "sum", [] => liftE st (sumInts mode (.int 0) xs)
     | "sum", [s] => liftE st (sumArrInit mode s xs)
-    -- 段階19: `count`・`count(x)`・`min`・`max`（Integer だけ）・`sort`（Integer だけ。新しい配列）
+    -- `count`・`count(x)`・`min`・`max`（Integer だけ）・`sort`（Integer だけ。新しい配列）
     | "count", [] => (.ok (.int xs.length), st)
     | "count", [x] => liftE st ((countEqE mode st.heap x xs).map (fun n => .int n))
-    -- 段階48: 要素がどれも String の配列の `min`・`max`・`sort`（`ary_min_opt_string` など。`rb_str_cmp` で比べる）
+    -- 要素がどれも String の配列の `min`・`max`・`sort`（`ary_min_opt_string` など。`rb_str_cmp` で比べる）
     | "min", [] => match intsOf? xs with
       | some ns => (.ok (intsMin ns), st)
       | none => match strsOf? xs with
@@ -2491,11 +2487,11 @@ def arraySendO (mode : IntMode) (a : Nat) (f : String) (vs : List Value) (st : S
       | none => match strsOf? xs with
         | some ss => allocO "Array" (.arr ((strSort ss).map .str)) st
         | none =>
-          -- 段階50: Integer と Float の混ざった配列（等しくて区別できる要素がないとき）
+          -- Integer と Float の混ざった配列（等しくて区別できる要素がないとき）
           if numsOk xs && !numsTie xs then allocO "Array" (.arr (numSort xs)) st else (.error (minMaxNonInt "sort"), st)
     | "size", [] => (.ok (.int xs.length), st)
     | "length", [] => (.ok (.int xs.length), st)
-    -- 段階21: `to_s`・`inspect`（`[e1, e2]`。入れ子の配列・Hash も表示する）
+    -- `to_s`・`inspect`（`[e1, e2]`。入れ子の配列・Hash も表示する）
     | "to_s", [] => match inspectTop? st.heap (.ref "Array" a) with
       | some t => (.ok (.str t), st)
       | none => (.error (.outOfModel "Array#to_s of an array with an element that is not shown in the semantics"), st)
@@ -2508,7 +2504,7 @@ def arraySendO (mode : IntMode) (a : Nat) (f : String) (vs : List Value) (st : S
       | .ok ys => (.ok v, st.setHeap a (.arr ys))
       | .error e => (.error e, st)
     | "push", [v] => (.ok (.ref "Array" a), st.setHeap a (.arr (xs ++ [v])))
-    -- 段階34: `<<`（`push` と同じ）・`first`・`last`・`empty?`・`include?`（`count(x)` と同じ比べ方）・`reverse`（新しい配列）・`join`
+    -- `<<`（`push` と同じ）・`first`・`last`・`empty?`・`include?`（`count(x)` と同じ比べ方）・`reverse`（新しい配列）・`join`
     | "<<", [v] => (.ok (.ref "Array" a), st.setHeap a (.arr (xs ++ [v])))
     | "first", [] => (.ok (xs.head?.getD .nil), st)
     | "last", [] => (.ok (xs.getLast?.getD .nil), st)
@@ -2517,36 +2513,36 @@ def arraySendO (mode : IntMode) (a : Nat) (f : String) (vs : List Value) (st : S
     | "reverse", [] => allocO "Array" (.arr xs.reverse) st
     | "join", [] => liftE st (arrJoin xs "")
     | "join", [.str sep] => liftE st (arrJoin xs sep)
-    -- 段階68: Array#take_while・drop_while の最後の切り出し（`rb_ary_subseq`。Ruby からは呼べない名前）
+    -- Array#take_while・drop_while の最後の切り出し（`rb_ary_subseq`。Ruby からは呼べない名前）
     | "%take", [.int i] => allocO "Array" (.arr (xs.take i.toNat)) st
     | "%drop", [.int i] => allocO "Array" (.arr (xs.drop i.toNat)) st
-    -- 段階77: `delete(x)`（ブロックなし。`rb_ary_delete`）: `e == x` が真の要素を取り除き、最後に取り除いた要素を返す。
+    -- `delete(x)`（ブロックなし。`rb_ary_delete`）: `e == x` が真の要素を取り除き、最後に取り除いた要素を返す。
     -- 1つもなければ配列を変えずに nil（ブロックつきは Enumerable の表の `Array#delete` が `include?` と組み合わせて呼ぶ）
     | "delete", [x] =>
       match deleteEqE mode st.heap x xs with
       | .ok (ys, some r) => (.ok r, st.setHeap a (.arr ys))
       | .ok (_, none) => (.ok .nil, st)
       | .error e => (.error e, st)
-    -- 段階78: `shift`（`rb_ary_shift`）: 先頭の要素を取り除いて返す。空なら配列を変えずに nil
+    -- `shift`（`rb_ary_shift`）: 先頭の要素を取り除いて返す。空なら配列を変えずに nil
     | "shift", [] =>
       match xs with
       | v :: ys => (.ok v, st.setHeap a (.arr ys))
       | [] => (.ok .nil, st)
-    -- 段階78: `shift(n)`（`rb_ary_shift_m`）: 先頭の n 個を新しい配列にして返し、残りをその番地に書く。負なら ArgumentError
+    -- `shift(n)`（`rb_ary_shift_m`）: 先頭の n 個を新しい配列にして返し、残りをその番地に書く。負なら ArgumentError
     | "shift", [.int n] =>
       if n < 0 then (.error (.exc "ArgumentError" "negative array size"), st)
       else allocO "Array" (.arr (xs.take n.toNat)) (st.setHeap a (.arr (xs.drop n.toNat)))
-    -- 段階79: `unshift`・`prepend`（`rb_ary_unshift_m`）: 引数を順に先頭に足し、配列そのものを返す（引数がなければ何もしない）
+    -- `unshift`・`prepend`（`rb_ary_unshift_m`）: 引数を順に先頭に足し、配列そのものを返す（引数がなければ何もしない）
     | "unshift", ws => (.ok (.ref "Array" a), st.setHeap a (.arr (ws ++ xs)))
     | "prepend", ws => (.ok (.ref "Array" a), st.setHeap a (.arr (ws ++ xs)))
-    -- 段階80: `rotate`・`rotate(n)`（`rb_ary_rotate_m`）は回した新しい配列を、`rotate!`・`rotate!(n)`（`rb_ary_rotate_bang`）は
+    -- `rotate`・`rotate(n)`（`rb_ary_rotate_m`）は回した新しい配列を、`rotate!`・`rotate!(n)`（`rb_ary_rotate_bang`）は
     -- その番地を書き換えて配列そのものを返す（`arrRotate`）。`n` は Integer だけ（Float などは意味論の対象外）
     | "rotate", [] => allocO "Array" (.arr (arrRotate xs 1)) st
     | "rotate", [.int n] => if inInt64 n then allocO "Array" (.arr (arrRotate xs n)) st else (.error rotateLongErr, st)
     | "rotate!", [] => (.ok (.ref "Array" a), st.setHeap a (.arr (arrRotate xs 1)))
     | "rotate!", [.int n] =>
       if inInt64 n then (.ok (.ref "Array" a), st.setHeap a (.arr (arrRotate xs n))) else (.error rotateLongErr, st)
-    -- 段階79: `insert(i, v, ...)`（`rb_ary_insert`）: 位置 `i` の前に値を入れ、配列そのものを返す（`arrInsertPos`）
+    -- `insert(i, v, ...)`（`rb_ary_insert`）: 位置 `i` の前に値を入れ、配列そのものを返す（`arrInsertPos`）
     | "insert", [.int _] => (.ok (.ref "Array" a), st)
     | "insert", .int i :: w :: ws =>
       match arrInsertPos xs.length i with
@@ -2556,53 +2552,52 @@ def arraySendO (mode : IntMode) (a : Nat) (f : String) (vs : List Value) (st : S
       match xs.getLast? with
       | some v => (.ok v, st.setHeap a (.arr xs.dropLast))
       | none => (.ok .nil, st)
-    -- 段階45: Enumerable#sort_by の並べ替え（キーの配列を渡す。Ruby からは呼べない名前）
+    -- Enumerable#sort_by の並べ替え（キーの配列を渡す。Ruby からは呼べない名前）
     | "%sort_by", [.ref "Array" k] =>
       match arrGet st.heap k with
       | some ks => match sortByKeys ks xs with
         | .ok ys => allocO "Array" (.arr ys) st
         | .error e => (.error e, st)
       | none => (.error danglingError, st)
-    -- 段階100: `first(n)`・`last(n)` は `arraySendMore`（ここの場合分けを増やすと、配列のメソッドを開く証明が重くなる）
+    -- `first(n)`・`last(n)` は `arraySendMore`（ここの場合分けを増やすと、配列のメソッドを開く証明が重くなる）
     | f, vs => arraySendMore xs f vs st
 
-/-! ## Hash（段階17。docs/decisions/2026-12-01-hash.md）
+/-! ## Hash（docs/decisions/2026-12-01-hash.md）
 
 キーは Integer と String だけを扱う（`hashKeyOk`。のちに Symbol・nil・true・false・Float を足した）。キーは `eql?` で比べる
-（`hashLookup`。段階89 から -0.0 と 0.0 は同じキーで、NaN どうしを比べる場面は対象外）。
+（`hashLookup`。-0.0 と 0.0 は同じキーで、NaN どうしを比べる場面は対象外）。
 組は挿入した順に並べ、すでにあるキーへの代入は位置を変えない（Ruby の Hash と同じ）。 -/
 
-/-- `keyNorm` で変わらず、ほかのキーと値の等しさで比べてよい Hash のキー: Integer と String（段階38 から Symbol、段階78 から nil・true・false、
-段階79 から NaN でも -0.0 でもない Float も）。段階89 から Hash が受けつけるキーは `hashKeyIn`（-0.0 と NaN も）。 -/
+/-- `keyNorm` で変わらず、ほかのキーと値の等しさで比べてよい Hash のキー: Integer と String（Symbol、nil・true・false、
+NaN でも -0.0 でもない Float も）。Hash が受けつけるキーは `hashKeyIn`（-0.0 と NaN も）。 -/
 def hashKeyOk : Value → Bool
   | .int _ => true
   | .str _ => true
-  -- 段階38
   | .sym _ => true
-  -- 段階78: nil・true・false（`eql?` と `hash` が値で決まる。CRuby では特別な定数で、同一性で比べても値で比べても同じ）
+  -- nil・true・false（`eql?` と `hash` が値で決まる。CRuby では特別な定数で、同一性で比べても値で比べても同じ）
   | .nil => true
   | .bool _ => true
-  -- 段階79: NaN でも -0.0 でもない Float（`floatKeyOk`）
+  -- NaN でも -0.0 でもない Float（`floatKeyOk`）
   | .float f => floatKeyOk f
   | _ => false
 
-/-- 段階89: Hash のキーにできる値の種類: `hashKeyOk` と、どの Float も（-0.0 と NaN は `hashKeyIn` が表を見て決める）。 -/
+/-- Hash のキーにできる値の種類: `hashKeyOk` と、どの Float も（-0.0 と NaN は `hashKeyIn` が表を見て決める）。 -/
 def hashKeyLike : Value → Bool
   | .float _ => true
   | v => hashKeyOk v
 
-/-- 段階89: 組の列 `es` の Hash で、キー `k` を探したり足したりしてよいか: `hashKeyLike` で、NaN なら表に NaN のキーがないこと
+/-- 組の列 `es` の Hash で、キー `k` を探したり足したりしてよいか: `hashKeyLike` で、NaN なら表に NaN のキーがないこと
 （あれば同じオブジェクトかどうかで結果が変わる）。 -/
 def hashKeyIn (es : List (Value × Value)) (k : Value) : Bool := hashKeyLike k && !(isNaNKey k && hasNaNKey es)
 
-/-- `h[k] = v` の後の組: キーがあれば値だけを置き換え（位置もキーも変えない）、なければ末尾に足す。キーは `eql?` で比べる（段階89）。 -/
+/-- `h[k] = v` の後の組: キーがあれば値だけを置き換え（位置もキーも変えない）、なければ末尾に足す。キーは `eql?` で比べる。 -/
 def hashInsert (es : List (Value × Value)) (k v : Value) : List (Value × Value) :=
   if (hashLookup es k).isSome then es.map (fun p => if keyNorm p.1 = keyNorm k then (p.1, v) else p) else es ++ [(k, v)]
 
-/-- `h.delete(k)` の後の組。キーは `eql?` で比べる（段階89）。 -/
+/-- `h.delete(k)` の後の組。キーは `eql?` で比べる。 -/
 def hashErase (es : List (Value × Value)) (k : Value) : List (Value × Value) := es.filter (fun p => keyNorm p.1 ≠ keyNorm k)
 
-/-- 段階89: Hash リテラルのキーがどれも `hashKeyLike` で、NaN が多くても1つ（2つあれば同じオブジェクトかどうかで組の数が変わる）。 -/
+/-- Hash リテラルのキーがどれも `hashKeyLike` で、NaN が多くても1つ（2つあれば同じオブジェクトかどうかで組の数が変わる）。 -/
 def hashLitKeysOk (ps : List (Value × Value)) : Bool := ps.all (fun p => hashKeyLike p.1) && ps.countP (fun p => isNaNKey p.1) ≤ 1
 
 /-- Hash リテラルの並び `k₁ :: v₁ :: ...` を組にする（長さが奇数なら none。`harness/ast.rb` は作らない）。 -/
@@ -2632,7 +2627,7 @@ def hashKeyInspect : Value → String
 /-- `each` の間に新しいキーを足したとき（CRuby も Spinel も同じ。2026-12-01 に確認）。 -/
 def hashIterAddError : Error := .exc "RuntimeError" "can't add a new key into hash during iteration"
 
-/-- Hash のメソッド（段階17: `[]`・`[]=`・`size`・`length`・`empty?`・`key?`・`has_key?`・`include?`・`member?`・`fetch`・
+/-- Hash のメソッド（`[]`・`[]=`・`size`・`length`・`empty?`・`key?`・`has_key?`・`include?`・`member?`・`fetch`・
 `delete`・`keys`・`values`）。キーが Integer と String でないものや、これ以外の組は意味論の対象外。
 `each` の間の `delete` も対象外（Ruby は消した組を飛ばしながら続けるが、意味論は位置で数えているため）。 -/
 def hashSendO (a : Nat) (f : String) (vs : List Value) (st : St) : Outcome Value :=
@@ -2650,11 +2645,11 @@ def hashSendO (a : Nat) (f : String) (vs : List Value) (st : St) : Outcome Value
     | "size", [] => (.ok (.int es.length), st)
     | "length", [] => (.ok (.int es.length), st)
     | "count", [] => (.ok (.int es.length), st)
-    -- 段階20: `to_s`（`inspect` と同じ。値が意味論で表示できるものだけ）
+    -- `to_s`（`inspect` と同じ。値が意味論で表示できるものだけ）
     | "to_s", [] => match inspectTop? st.heap (.ref "Hash" a) with
       | some t => (.ok (.str t), st)
       | none => (.error (.outOfModel "Hash#to_s of a Hash with a value that is not shown in the semantics"), st)
-    -- 段階21: `inspect`（`to_s` と同じ）
+    -- `inspect`（`to_s` と同じ）
     | "inspect", [] => match inspectTop? st.heap (.ref "Hash" a) with
       | some t => (.ok (.str t), st)
       | none => (.error (.outOfModel "Hash#inspect of a Hash with a value that is not shown in the semantics"), st)
@@ -2679,8 +2674,8 @@ def hashSendO (a : Nat) (f : String) (vs : List Value) (st : St) : Outcome Value
     | "values", [] => allocO "Array" (.arr (es.map (·.2))) st
     | f, vs => (.error (.outOfModel s!"Hash#{f} with {vs.length} argument(s) is not in the semantics"), st)
 
-/-- `@x = v` の結果。いまのオブジェクトがヒープにあればヒープを書き換える（段階4。どのメソッドの中でもよい）。
-値オブジェクトなら initialize の中だけ（段階3）。 -/
+/-- `@x = v` の結果。いまのオブジェクトがヒープにあればヒープを書き換える（どのメソッドの中でもよい）。
+値オブジェクトなら initialize の中だけ。 -/
 def ivarSetO (st : St) (x : String) (v : Value) : Outcome Value :=
   match curRef st.env with
   | some a =>
@@ -2692,7 +2687,7 @@ def ivarSetO (st : St) (x : String) (v : Value) : Outcome Value :=
     | .ok env' => (.ok v, { st with env := env' })
     | .error e => (.error e, st)
 
-/-- `@x` の結果。いまのオブジェクトがヒープにあればヒープから読む（段階4）。 -/
+/-- `@x` の結果。いまのオブジェクトがヒープにあればヒープから読む。 -/
 def ivarO (st : St) (x : String) : Outcome Value :=
   match curRef st.env with
   | some a =>
@@ -2711,7 +2706,7 @@ theorem ivarSetO_of_ctor {st : St} {cls : String} {fs : List (String × Value)}
   have hr : curRef st.env = none := by simp [curRef, h]
   simp [ivarSetO, hr, setIvar, h]
 
-/-! ## Proc にとらえられる変数（段階8。docs/decisions/2026-11-30-proc.md）
+/-! ## Proc にとらえられる変数（docs/decisions/2026-11-30-proc.md）
 
 Proc の本体が参照する外側のローカル変数は、Proc を作る時点でヒープのセル（`HeapObj.cell`）に移し、変数の値を
 セルへの参照 `.ref "%cell" a` にする。とらえられうる変数は `cvar` / `cassign` で読み書きし、セルなら中身を読み書きする。
@@ -2750,14 +2745,14 @@ def ensureCell (st : St) (x : String) : St :=
 
 def ensureCells (st : St) (cs : List String) : St := cs.foldl ensureCell st
 
-/-- いまの呼び出しの印（`HeapObj.home` への参照）を入れておくローカル変数の名前（段階16。Ruby のローカル変数の名前にならない）。
+/-- いまの呼び出しの印（`HeapObj.home` への参照）を入れておくローカル変数の名前（Ruby のローカル変数の名前にならない）。
 本体に `return` を含む proc を書いたメソッド（か lambda）の呼び出しの中でだけ環境にある。 -/
 @[simp] def homeKey : String := "%home"
 
 /-- 呼び出しの印への参照のクラス名（Ruby の値としては外に出ない）。 -/
 def homeClass : String := "%home"
 
-/-- Proc の環境: `self`（と、ヒープに置くクラスの initialize の中なら作りかけのオブジェクト）と、呼び出しの印（段階16）と、とらえる変数。
+/-- Proc の環境: `self`（と、ヒープに置くクラスの initialize の中なら作りかけのオブジェクト）と、呼び出しの印と、とらえる変数。
 ブロックの印（`blockMarker`）は入れない（Proc の本体の `yield` と `block_given?` は `harness/ast.rb` が読まない）。 -/
 def procEnv (env : Env) (cs : List String) : Env :=
   (match List.lookup selfKey env with | some v => [(selfKey, v)] | none => []) ++
@@ -2788,7 +2783,7 @@ def restoreVars (saved : Env) : List String → Env → Env
        | some v => env.set x v
        | none => env.filter (·.1 != x))
 
-/-- ブロックの本体（か while の本体）の結果 `x` を場合分けする（段階7）: 正常に終わったか `next v` なら `k v`、
+/-- ブロックの本体（か while の本体）の結果 `x` を場合分けする: 正常に終わったか `next v` なら `k v`、
 `break v` なら `kb v`、それ以外の失敗はそのまま。 -/
 def handleO (x : Outcome Value) (k kb : Value → St → Outcome Value) : Outcome Value :=
   match x with
@@ -2818,10 +2813,10 @@ def yieldArgs (ps : List String) (ws : List Value) (h : Heap) : List Value :=
   | [.ref "Array" a] => if 2 ≤ ps.length then (arrGet h a).getD ws else ws
   | _ => ws
 
-/-- ブロックを渡されたメソッドの中で、ブロックがあることを示すローカル変数の名前（段階5。Ruby のローカル変数の名前にならない）。 -/
+/-- ブロックを渡されたメソッドの中で、ブロックがあることを示すローカル変数の名前（Ruby のローカル変数の名前にならない）。 -/
 def blockMarker : String := "%block"
 
-/-- ブロックを渡してメソッド `g` を呼ぶときに、呼び出し先として使う名前（段階5。`&` は Ruby のメソッド名に入らない）。 -/
+/-- ブロックを渡してメソッド `g` を呼ぶときに、呼び出し先として使う名前（`&` は Ruby のメソッド名に入らない）。 -/
 def blockName (g : String) : String := g ++ "&"
 
 /-- 名前 `f` が `blockName g` の形で、`g` がメソッド表にあれば、その `g`。
@@ -2829,7 +2824,7 @@ def blockName (g : String) : String := g ++ "&"
 def blockTarget? (ms : Methods) (f : String) : Option String :=
   (List.find? (fun (m : MethodDef) => blockName m.name == f) ms).map (·.name)
 
-/-- メソッドの本体の結果 `x` で、`return v` が伝わってきたら値 v で正常に終わったことにする（段階12）。 -/
+/-- メソッドの本体の結果 `x` で、`return v` が伝わってきたら値 v で正常に終わったことにする。 -/
 def catchRetO (x : Outcome Value) : Outcome Value :=
   match x with
   | (.error (.ret v), s) => (.ok v, s)
@@ -2846,7 +2841,7 @@ def catchRetO (x : Outcome Value) : Outcome Value :=
 @[simp] theorem catchRetO_brkOut (d : Nat) (v : Value) (s : St) :
     catchRetO (.error (.brkOut d v), s) = (.error (.brkOut d v), s) := rfl
 
-/-- ブロックの本体の結果 `x` で、`return v` が伝わってきたら `f v` にする（段階14。`yield` で呼ばれるブロックは `retOut`、
+/-- ブロックの本体の結果 `x` で、`return v` が伝わってきたら `f v` にする（`yield` で呼ばれるブロックは `retOut`、
 proc は `retProc`）。 -/
 def retToO (f : Value → Error) (x : Outcome Value) : Outcome Value :=
   match x with
@@ -2865,11 +2860,11 @@ def retToO (f : Value → Error) (x : Outcome Value) : Outcome Value :=
 @[simp] theorem retToO_brkOut (f : Value → Error) (d : Nat) (v : Value) (s : St) :
     retToO f (.error (.brkOut d v), s) = (.error (.brkOut d v), s) := rfl
 
-/-- `yield` で呼ばれるブロックと proc の本体の `return`（Ruby ではブロックを書いたメソッドから戻る）。段階12では入れなかった
-（段階14からは `retToO` を使い、`noRetO` はどこからも使わない）。 -/
+/-- `yield` で呼ばれるブロックと proc の本体の `return`（Ruby ではブロックを書いたメソッドから戻る）。は入れなかった
+（は `retToO` を使い、`noRetO` はどこからも使わない）。 -/
 def retInBlockError : Error := .outOfModel "return in a block passed with yield or in a proc"
 
-/-- ブロック（`yield` で呼ばれるものか proc）の本体の結果 `x` で、`return` が伝わってきたら意味論の対象外にする（段階12）。 -/
+/-- ブロック（`yield` で呼ばれるものか proc）の本体の結果 `x` で、`return` が伝わってきたら意味論の対象外にする。 -/
 def noRetO (x : Outcome Value) : Outcome Value :=
   match x with
   | (.error (.ret _), s) => (.error retInBlockError, s)
@@ -2886,7 +2881,7 @@ def noRetO (x : Outcome Value) : Outcome Value :=
 @[simp] theorem noRetO_brkOut (d : Nat) (v : Value) (s : St) :
     noRetO (.error (.brkOut d v), s) = (.error (.brkOut d v), s) := rfl
 
-/-! ## proc の `return` の行き先（段階16。docs/decisions/2026-12-01-proc-return-home.md）
+/-! ## proc の `return` の行き先（docs/decisions/2026-12-01-proc-return-home.md）
 
 proc（lambda でない Proc）の本体の `return v` は、Ruby では proc を作ったメソッド（か lambda）から戻る。作った呼び出しがもう
 終わっていれば LocalJumpError（`unexpected return`）、トップレベルで作った proc ならプログラムを終える。
@@ -2894,7 +2889,7 @@ proc（lambda でない Proc）の本体の `return v` は、Ruby では proc �
 本体に `return` を含む proc を書いたメソッド（`Expr.hasProcRet`）を呼ぶたびに、ヒープに印 `HeapObj.home` を置き、その番地を
 ローカル変数 `homeKey` に入れる（`withHomeO`）。Proc はそれを環境に写す（`procEnv`）。proc の本体の `return v` は、印 `k` があれば
 `retHome k v` になり（`procRetErr`）、印 `k` の呼び出しが値 v で戻る（`catchHomeO`）。そうでないメソッドの呼び出しは、
-段階15 までと同じ（ヒープも環境も変えない）。 -/
+それまでと同じ（ヒープも環境も変えない）。 -/
 
 mutual
 /-- 式が `return` を含むか（入れ子の Proc の本体の中も数える）。 -/
@@ -2925,7 +2920,7 @@ def Expr.hasRetList : List Expr → Bool
 end
 
 mutual
-/-- 式が、本体に `return` を含む proc（lambda でない `procLit`。`&blk` に渡すブロックを含む）を含むか（段階16）。
+/-- 式が、本体に `return` を含む proc（lambda でない `procLit`。`&blk` に渡すブロックを含む）を含むか。
 入れ子の Proc の本体の中も数える。 -/
 def Expr.hasProcRet : Expr → Bool
   | .int _ | .bool _ | .nil | .var _ | .str _ | .self | .ivar _ | .float _ _ | .blockGiven | .cvar _ | .sym _ | .const _ => false
@@ -2960,7 +2955,7 @@ def catchHomeO (k : Nat) (x : Outcome Value) : Outcome Value :=
   | x => x
 
 /-- メソッド（か lambda）の本体 `k` を、ローカル変数 `env` で始める。`b`（本体に `return` を含む proc を書いたか）が true なら、
-ヒープに呼び出しの印を置いて `homeKey` に入れ、その印への proc の `return` を受け止める（段階16）。false なら何もしない。 -/
+ヒープに呼び出しの印を置いて `homeKey` に入れ、その印への proc の `return` を受け止める。false なら何もしない。 -/
 def withHomeO (b : Bool) (env : Env) (st : St) (k : St → Outcome Value) : Outcome Value :=
   match b with
   | false => k { st with env := env }
@@ -2971,20 +2966,20 @@ def withHomeO (b : Bool) (env : Env) (st : St) (k : St → Outcome Value) : Outc
 @[simp] theorem withHomeO_false (env : Env) (st : St) (k : St → Outcome Value) :
     withHomeO false env st k = k { st with env := env } := rfl
 
-/-- 番地 `a` の proc（作った時点の環境 `env`）の本体の `return v` を伝える失敗（段階16）。作った呼び出しの印があれば `retHome`、
+/-- 番地 `a` の proc（作った時点の環境 `env`）の本体の `return v` を伝える失敗。作った呼び出しの印があれば `retHome`、
 なければ（トップレベルで作った proc）`retProc`。 -/
 def procRetErr (env : Env) (a : Nat) (v : Value) : Error :=
   match List.lookup homeKey env with
   | some (.ref _ k) => .retHome k v
   | _ => .retProc a v
 
-/-- Spinel モードで意味論の対象外にする、Proc の本体の中で作る proc の `return`（段階16）。
+/-- Spinel モードで意味論の対象外にする、Proc の本体の中で作る proc の `return`。
 CRuby では proc を作ったメソッド（か lambda）から戻るが、Spinel は proc と lambda の本体の中で作った proc の `return` を
 その proc から戻るだけにする（`reports/` に下書き）。 -/
 def nestedProcRetSpinel : Error :=
   .outOfModel "return in a proc made inside a proc or lambda body (Spinel returns only from the inner proc)"
 
-/-- ブロックを渡してメソッド `g` を呼ぶ（段階5）。本体のローカル変数に `blockMarker` を足し、呼び出しの後は
+/-- ブロックを渡してメソッド `g` を呼ぶ。本体のローカル変数に `blockMarker` を足し、呼び出しの後は
 ローカル変数だけを元に戻す（呼び出し元の変数を積んだ `frames` は、`callBlockO` が戻す）。 -/
 def invokeBlockO (mode : IntMode) (ms : Methods) (run : MethodDef → St → Outcome Value) (g : String) (vs : List Value)
     (st : St) : Outcome Value :=
@@ -2996,7 +2991,7 @@ def invokeBlockO (mode : IntMode) (ms : Methods) (run : MethodDef → St → Out
       | (.ok v, st2) => (.ok v, { st2 with env := st.env })
       | (.error e, st2) => (.error e, st2)
     else if m.optOk vs.length then
-      -- 段階39: 既定引数
+      -- 既定引数
       match withHomeO (m.withDefaults vs.length).body.hasProcRet ((blockMarker, .bool true) :: m.params.zip vs) st
           (fun s => catchRetO (run (m.withDefaults vs.length) s)) with
       | (.ok v, st2) => (.ok v, { st2 with env := st.env })
@@ -3004,11 +2999,11 @@ def invokeBlockO (mode : IntMode) (ms : Methods) (run : MethodDef → St → Out
     else
       (.error (arityError m vs), st)
 
-/-- Proc を呼ぶときに、呼び出し先として使う名前（段階8。`%` は Ruby のメソッド名に入らない）。
+/-- Proc を呼ぶときに、呼び出し先として使う名前（`%` は Ruby のメソッド名に入らない）。
 `p.call(vs)` は、この名前で `p :: vs` を引数にして呼ぶ。 -/
 def procCallName : String := "%call"
 
-/-- Proc を `&p` で渡してメソッド `g` を呼ぶときに、呼び出し先として使う名前（段階8）。 -/
+/-- Proc を `&p` で渡してメソッド `g` を呼ぶときに、呼び出し先として使う名前。 -/
 def procArgName (g : String) : String := g ++ "&proc"
 
 /-- 名前 `f` が `procArgName g` の形で、`g` がメソッド表にあれば、その `g`（`blockTarget?` と同じ作り）。 -/
@@ -3019,14 +3014,14 @@ def procArgTarget? (ms : Methods) (f : String) : Option String :=
 def procArityError (ps : List String) (ws : List Value) : Error :=
   .exc "ArgumentError" s!"wrong number of arguments (given {ws.length}, expected {ps.length})"
 
-/-- Proc を呼ぶ（段階8）。`vs` の先頭が Proc。作った時点の環境に引数を束縛して本体を実行し、呼び出しの後はローカル変数と
+/-- Proc を呼ぶ。`vs` の先頭が Proc。作った時点の環境に引数を束縛して本体を実行し、呼び出しの後はローカル変数と
 `frames` を元に戻す（とらえた変数の書き換えはセルに残る）。
 - proc: 引数の数が合わなければ足りない分は nil、多い分は捨てる。配列1つで引数が2つ以上なら分解する（`yieldArgs`）
 - lambda: 引数の数が合わなければ ArgumentError
 - 本体の `next v` は Proc の値を v にする。`break v` は lambda なら値 v で戻り、proc なら意味論の対象外
-- 本体の `return v`（段階12）は lambda なら値 v で戻る。proc なら、作った呼び出しの印があれば `retHome`、なければ `retProc`
-  にして伝える（段階14・16。`procRetErr`）
-- 本体が、`return` を含む proc を書いた lambda なら、呼び出しの印を置く（段階16。`withHomeO`）。Spinel モードでは、
+- 本体の `return v`は lambda なら値 v で戻る。proc なら、作った呼び出しの印があれば `retHome`、なければ `retProc`
+  にして伝える（`procRetErr`）
+- 本体が、`return` を含む proc を書いた lambda なら、呼び出しの印を置く（`withHomeO`）。Spinel モードでは、
   本体が `return` を含む proc を書いた Proc の呼び出しを意味論の対象外にする（`nestedProcRetSpinel`） -/
 def invokeProcO (mode : IntMode) (run : MethodDef → St → Outcome Value) (vs : List Value) (st : St) : Outcome Value :=
   match vs with
@@ -3050,7 +3045,7 @@ def procArgOk : Value → Bool
   | .nil => true
   | _ => false
 
-/-- Proc を `&blk` の引数に渡してメソッド `g` を呼ぶ（段階8）。`vs` の先頭が渡すもの。`g` が `&blk` を受け取らないメソッド
+/-- Proc を `&blk` の引数に渡してメソッド `g` を呼ぶ。`vs` の先頭が渡すもの。`g` が `&blk` を受け取らないメソッド
 （`yield` で呼ぶメソッド）なら意味論の対象外。 -/
 def invokeProcArgO (mode : IntMode) (ms : Methods) (run : MethodDef → St → Outcome Value) (g : String) (vs : List Value)
     (st : St) : Outcome Value :=
@@ -3064,7 +3059,7 @@ def invokeProcArgO (mode : IntMode) (ms : Methods) (run : MethodDef → St → O
           | (.ok v, st2) => (.ok v, { st2 with env := st.env, frames := st.frames })
           | (.error e, st2) => (.error e, excFix (fun s => { s with env := st.env, frames := st.frames }) e st2)
         else if m.optOk ws.length then
-          -- 段階39: 既定引数
+          -- 既定引数
           match withHomeO (m.withDefaults ws.length).body.hasProcRet ((b, pv) :: m.params.zip ws) st
               (fun s => catchRetO (run (m.withDefaults ws.length) s)) with
           | (.ok v, st2) => (.ok v, { st2 with env := st.env, frames := st.frames })
@@ -3075,14 +3070,14 @@ def invokeProcArgO (mode : IntMode) (ms : Methods) (run : MethodDef → St → O
   | none, _ => (.error (missingMethod mode g), st)
   | some _, [] => (.error danglingError, st)
 
-/-- 式が `&blk` を受け取るメソッドに書いたブロック（`harness/ast.rb` が lambda でない `procLit` にして渡す）か（段階14）。
+/-- 式が `&blk` を受け取るメソッドに書いたブロック（`harness/ast.rb` が lambda でない `procLit` にして渡す）か。
 `f(&proc { ... })` と書いた形は `harness/ast.rb` が読まないので、`&` の後ろの lambda でない `procLit` はいつもこれ。 -/
 def Expr.isBlockLit : Expr → Bool
   | .procLit false _ _ _ => true
   | _ => false
 
 /-- `&blk` を受け取るメソッドにブロックを書いた呼び出し（`lit`）の結果 `x` で、そのブロック（番地 `a` の Proc。`pv`）の
-`break v` が伝わってきたら値 v で終え、`return v` が伝わってきたら、呼び出しを書いたメソッドの `return v` にする（段階14。
+`break v` が伝わってきたら値 v で終え、`return v` が伝わってきたら、呼び出しを書いたメソッドの `return v` にする（
 docs/decisions/2026-12-01-block-return.md）。`st` は呼び出す直前の状態（`break` のときはローカル変数と `frames` をそこに戻す）。 -/
 def homeO (lit : Bool) (pv : Value) (st : St) (x : Outcome Value) : Outcome Value :=
   match lit with
@@ -3099,20 +3094,20 @@ def homeO (lit : Bool) (pv : Value) (st : St) (x : Outcome Value) : Outcome Valu
 
 @[simp] theorem homeO_false (pv : Value) (st : St) (x : Outcome Value) : homeO false pv st x = x := rfl
 
-/-! ## Comparable・Enumerable の本体（段階43〜45 の定義。段階46 で組み込みのクラスにも使うため、invokeO より前に移した） -/
+/-! ## Comparable・Enumerable の本体（定義。組み込みのクラスにも使うため、invokeO より前に移した） -/
 
 
-/-- Comparable を include したクラスの印（段階43）。メソッド表に `C#%comparable` を置く（`%` を含むので Ruby からは呼べない）。 -/
+/-- Comparable を include したクラスの印。メソッド表に `C#%comparable` を置く（`%` を含むので Ruby からは呼べない）。 -/
 def cmpMarker (c : String) : String := methodKey c "%comparable"
 
-/-- Enumerable を include したクラスの印（段階44）。継承させないため。 -/
+/-- Enumerable を include したクラスの印。継承させないため。 -/
 def enumMarker (c : String) : String := methodKey c "%enumerable"
 
-/-- 意味論の対象外にする式（段階42）。`self.%oom` を呼ぶ（Ruby のメソッド名にならないので定義はなく、
+/-- 意味論の対象外にする式。`self.%oom` を呼ぶ（Ruby のメソッド名にならないので定義はなく、
 ヒープのオブジェクトの中では `missingMethod` が意味論の対象外にする）。`what` は説明のためだけの名前。 -/
 def outOfModelE (what : String) : Expr := .send .self ("%oom:" ++ what) []
 
-/-! ### Comparable（段階43。docs/decisions/2026-12-02-module-comparable.md）
+/-! ### Comparable（docs/decisions/2026-12-02-module-comparable.md）
 
 `include Comparable` を書いたクラス `C` には、CRuby の compar.c と同じ手順のメソッドを `C#<` などの名前で写す。
 `<=>` の結果 `c` は `%c` に入れ、nil なら ArgumentError（`rb_cmperr`）、そうでなければ `rb_cmpint` で符号にして比べる。 -/
@@ -3156,20 +3151,20 @@ def clampHiE (c : String) : Expr :=
   .ite (.notOp (.isA (.var cmpB) "NilClass"))
     (cmpChkE c .self (.var cmpB) (.str c) (.ite (.binop .gt (cmpIntE (.var cmpVar)) (.int 0)) (.var cmpB) .self)) .self
 
-/-- Comparable#==（段階43）。 -/
+/-- Comparable#==。 -/
 def cmpEqMethod (c : String) : MethodDef :=
   { name := methodKey c "==", params := [selfKey, cmpA],
     body := .seq (.assign cmpVar (.send .self "<=>" [.var cmpA]))
       (.ite (.isA (.var cmpVar) "NilClass") (.bool false) (.binop .eq (cmpIntE (.var cmpVar)) (.int 0))) }
 
-/-- Comparable#between?（段階43）。 -/
+/-- Comparable#between?。 -/
 def cmpBetweenMethod (c : String) : MethodDef :=
   { name := methodKey c "between?", params := [selfKey, cmpA, cmpB],
     body := cmpChkE c .self (.var cmpA) (.str c)
       (.ite (.binop .lt (cmpIntE (.var cmpVar)) (.int 0)) (.bool false)
         (cmpChkE c .self (.var cmpB) (.str c) (.notOp (.binop .gt (cmpIntE (.var cmpVar)) (.int 0))))) }
 
-/-- Comparable#clamp（段階43）。 -/
+/-- Comparable#clamp。 -/
 def cmpClampMethod (c : String) : MethodDef :=
   { name := methodKey c "clamp", params := [selfKey, cmpA, cmpB],
     defaults := [outOfModelE "Comparable#clamp with a Range"],
@@ -3185,7 +3180,7 @@ def cmpClampMethod (c : String) : MethodDef :=
             (.ite (.binop .lt (cmpIntE (.var cmpVar)) (.int 0)) (.var cmpA) (clampHiE c))))
         (clampHiE c)) }
 
-/-- Comparable を include したクラス `c` に写すメソッド（段階43）:
+/-- Comparable を include したクラス `c` に写すメソッド:
 - `<`・`<=`・`>`・`>=`: `self <=> o` が nil なら ArgumentError、そうでなければ符号を 0 と比べる（`cmp_lt` など）
 - `==`: `self <=> o` が nil なら false、そうでなければ符号が 0 か（`cmp_equal`。同じオブジェクトなら `binopD` が先に true にする）
 - `!=`: `!(self == o)`（BasicObject#!=）
@@ -3200,7 +3195,7 @@ def comparableMethods (c : String) : Methods :=
    cmpBetweenMethod c, cmpClampMethod c,
    { name := cmpMarker c, params := [], body := .nil }]
 
-/-! ### Enumerable（段階44。docs/decisions/2026-12-02-enumerable.md）
+/-! ### Enumerable（docs/decisions/2026-12-02-enumerable.md）
 
 `include Enumerable` を書いたクラス `C`（`each` を定義する）には、CRuby の enum.c と同じ手順のメソッドを `C#map` などの名前で、
 意味論の式（`Expr`）の本体で写す。どれも `self.each { |%x| ... }` で要素を1つずつ受け取り、ユーザーのブロックは `yield` で呼ぶ。
@@ -3280,7 +3275,7 @@ def enumInjectE : Expr :=
             (.assign enumR (.yield [.var enumR, .var enumX])))))
         (enumFoldE (.var cmpA) (.assign enumR (.yield [.var enumR, .var enumX])))))
 
-/-- `find_index` の本体（段階77 で Array#index と共有するために名前をつけた。中身は段階46・59 のまま）。 -/
+/-- `find_index` の本体（Array#index と共有するために名前をつけた。中身は前のまま）。 -/
 def enumFindIndexE : Expr :=
   .seq (.assign enumI (.int 0)) (.ite (.var enumU)
      (enumNeedBlockE "find_index" (enumFoldE .nil
@@ -3289,7 +3284,7 @@ def enumFindIndexE : Expr :=
        (.ite (.opCall .eq (.var enumX) (.var cmpA)) (.seq (.assign enumR (.var enumI)) (.brk .nil))
          (.assign enumI (.binop .add (.var enumI) (.int 1)))))))
 
-/-- `uniq` の本体（段階77 で Array#uniq と共有するために名前をつけた。中身は段階46 のまま）: ブロックの値（なければ要素）を Hash の
+/-- `uniq` の本体（Array#uniq と共有するために名前をつけた。中身は前のまま）: ブロックの値（なければ要素）を Hash の
 キーにして、はじめて出たものだけを集める。 -/
 def enumUniqE : Expr :=
   .seq (.assign enumS (.hash [.nil])) (enumFoldE (.arr [])
@@ -3297,7 +3292,7 @@ def enumUniqE : Expr :=
        (.ite (.send (.var enumS) "key?" [.var enumY]) .nil
          (.seq (.send (.var enumS) "[]=" [.var enumY, .bool true]) (enumPushE enumR (.var enumX))))))
 
-/-- 段階93: Hash#uniq。ブロックつきは Enumerable#uniq と同じ本体。ブロックなしは組の配列 `[k, v]` をキーにする（CRuby の
+/-- Hash#uniq。ブロックつきは Enumerable#uniq と同じ本体。ブロックなしは組の配列 `[k, v]` をキーにする（CRuby の
 `enum_uniq` の `uniq_iter`）が、Hash のキーは `eql?` でどれも違うので、組の配列もどれも `eql?` で違い、結果は `to_a` と同じ
 （組の新しい配列を順に並べる）。組の配列をキーにする Hash は意味論にないので、その結果を直接作る。 -/
 def hashUniqE : Expr := .ite .blockGiven enumUniqE enumToAE
@@ -3306,7 +3301,7 @@ def hashUniqE : Expr := .ite .blockGiven enumUniqE enumToAE
 def enumMethod (c : String) (f : String) (ps : List String) (ds : List Expr) (body : Expr) : MethodDef :=
   { name := methodKey c f, params := selfKey :: ps, defaults := ds, body := body }
 
-/-- `sum`・`count`・`min`・`max` のメソッド（段階44。仕様の補題 `EnumerableLemmas.lean` が名前で指す）。 -/
+/-- `sum`・`count`・`min`・`max` のメソッド（仕様の補題 `EnumerableLemmas.lean` が名前で指す）。 -/
 def enumSumM (c : String) : MethodDef := enumMethod c "sum" [cmpA] [.int 0] enumSumE
 def enumCountM (c : String) : MethodDef :=
   enumMethod c "count" [cmpA] [enumOptU] (.ite (.var enumU)
@@ -3320,38 +3315,38 @@ def enumMaxM (c : String) : MethodDef :=
   enumMethod c "max" [cmpA] [enumOptU] (.ite (.andOp (.var enumU) (.notOp .blockGiven)) (enumMinMaxE c .gt)
      (outOfModelE "Enumerable#max with an argument or a block"))
 
-/-- `find`・`detect`（段階44）: ブロックが真になった最初の要素で `each` を止める（段階45 で名前をつけた。仕様の補題 `enum_find_call` が指す）。 -/
+/-- `find`・`detect`: ブロックが真になった最初の要素で `each` を止める（名前をつけた。仕様の補題 `enum_find_call` が指す）。 -/
 def enumFindM (c f : String) : MethodDef :=
   enumMethod c f [cmpA] [enumOptU] (.ite (.var enumU)
     (enumNeedBlockE f (enumFoldE .nil (.ite (.yield [.var enumX]) (.seq (.assign enumR (.var enumX)) (.brk .nil)) .nil)))
     (outOfModelE "Enumerable#find with ifnone"))
 
-/-- `first`（段階44。段階46 で名前をつけた。仕様の補題 `enum_first_call` が指す）: 引数がなければ最初の要素で `each` を止める。 -/
+/-- `first`（名前をつけた。仕様の補題 `enum_first_call` が指す）: 引数がなければ最初の要素で `each` を止める。 -/
 def enumFirstM (c f : String) : MethodDef :=
   enumMethod c f [cmpA] [enumOptU] (.ite (.var enumU)
     (enumFoldE .nil (.seq (.assign enumR (.var enumX)) (.brk .nil))) (enumTakeE (.var cmpA)))
 
-/-- `any?`・`all?`・`none?` の形（段階44。段階46 で名前をつけた）: パターンの引数は意味論の対象外。 -/
+/-- `any?`・`all?`・`none?` の形（名前をつけた）: パターンの引数は意味論の対象外。 -/
 def enumPredM (c f : String) (pre body : Expr) : MethodDef :=
   enumMethod c f [cmpA] [enumOptU] (.ite (.var enumU) (enumFoldE pre body) (outOfModelE s!"Enumerable#{f} with a pattern"))
 
-/-- `include?`・`member?`（段階44。段階46 で名前をつけた。仕様の補題 `enum_include_call` が指す）: `%x == obj` が真になったら止める。 -/
+/-- `include?`・`member?`（名前をつけた。仕様の補題 `enum_include_call` が指す）: `%x == obj` が真になったら止める。 -/
 def enumIncludeM (c f : String) : MethodDef :=
   enumMethod c f [cmpA] []
     (enumFoldE (.bool false) (.ite (.opCall .eq (.var enumX) (.var cmpA)) (.seq (.assign enumR (.bool true)) (.brk .nil)) .nil))
 
-/-- `any?`（段階46 で名前をつけた。仕様の補題 `enum_any_call` が指す）: 条件が真になったところで `each` を止めて true。 -/
+/-- `any?`（名前をつけた。仕様の補題 `enum_any_call` が指す）: 条件が真になったところで `each` を止めて true。 -/
 def enumAnyM (c : String) : MethodDef :=
   enumPredM c "any?" (.bool false) (.ite enumCondE (.seq (.assign enumR (.bool true)) (.brk .nil)) .nil)
 
-/-- `drop_while` の本体（段階68。CRuby 4.0.4 の enum.c の `drop_while_i`）: 印 `%f` が立つまではブロックを呼び、値が truthy で
+/-- `drop_while` の本体（CRuby 4.0.4 の enum.c の `drop_while_i`）: 印 `%f` が立つまではブロックを呼び、値が truthy で
 なければ印を立てる。印が立っていれば要素を集める（印が立ったあとはブロックを呼ばない）。 -/
 def enumDropWhileBody : Expr :=
   enumNeedBlockE "drop_while" (.seq (.assign enumF (.bool false)) (enumFoldE (.arr [])
     (.ite (.var enumF) (enumPushE enumR (.var enumX))
       (.ite (.yield [.var enumX]) .nil (.seq (.assign enumF (.bool true)) (enumPushE enumR (.var enumX)))))))
 
-/-- Enumerable を include したクラス `c` に写すメソッド（段階44。docs/decisions/2026-12-02-enumerable.md）:
+/-- Enumerable を include したクラス `c` に写すメソッド（docs/decisions/2026-12-02-enumerable.md）:
 - `to_a`・`entries`: 要素を集めた新しい配列。`sort`: その配列の `sort`（`enum_sort`。ブロックつきは意味論の対象外）
 - `map`・`collect`: `yield(%x)` の値を集める。`select`・`filter`・`find_all`・`reject`・`filter_map`・`partition`・`take_while`
 - `find`・`detect`（`ifnone` は意味論の対象外）・`find_index`（ブロックか値）: 見つけたら `each` を止める
@@ -3384,7 +3379,7 @@ def enumerableMethods (c : String) : Methods :=
        (.arr [.var enumR, .var enumS])))),
    enumMethod c "take_while" [] [] (enumNeedBlockE "take_while"
      (enumFoldE (.arr []) (.ite (.yield [.var enumX]) (enumPushE enumR (.var enumX)) (.brk .nil)))),
-   -- 段階68: `drop_while`（`drop_while_i`）: ブロックの値が truthy でない要素が来たら印 `%f` を立て、それから後ろは全部集める
+   -- `drop_while`（`drop_while_i`）: ブロックの値が truthy でない要素が来たら印 `%f` を立て、それから後ろは全部集める
    enumMethod c "drop_while" [] [] enumDropWhileBody,
    findM "find", findM "detect",
    enumMethod c "find_index" [cmpA] [enumOptU] enumFindIndexE,
@@ -3404,9 +3399,9 @@ def enumerableMethods (c : String) : Methods :=
    predM "none?" (.bool true) (.ite enumCondE (.seq (.assign enumR (.bool false)) (.brk .nil)) .nil),
    { name := enumMarker c, params := [], body := .nil }]
 
-/-! ### 残りの Enumerable（段階45。docs/decisions/2026-12-02-enum-more.md）
+/-! ### 残りの Enumerable（docs/decisions/2026-12-02-enum-more.md）
 
-段階44 と同じく、CRuby 4.0.4 の enum.c と同じ手順を意味論の式で書く。 -/
+前と同じく、CRuby 4.0.4 の enum.c と同じ手順を意味論の式で書く。 -/
 
 def enumK : String := "%k"
 def enumW : String := "%w"
@@ -3422,7 +3417,7 @@ def enumByE (c : String) (op : BinOp) : Expr :=
         (cmpChkE c (.var enumY) (.var enumK) (cmpClassE c (.var enumY))
           (.ite (.binop op (cmpIntE (.var cmpVar)) (.int 0)) (.seq (.assign enumK (.var enumY)) (.assign enumR (.var enumX))) .nil)))))
 
-/-- `min_by`・`max_by`（段階45）。数の引数（nil でないもの）は意味論の対象外（`rb_nmin_run`）。 -/
+/-- `min_by`・`max_by`。数の引数（nil でないもの）は意味論の対象外（`rb_nmin_run`）。 -/
 def enumByM (c f : String) (op : BinOp) : MethodDef :=
   enumMethod c f [cmpA] [enumOptU] (enumNeedBlockE f
     (.ite (.orOp (.var enumU) (.isA (.var cmpA) "NilClass")) (enumByE c op) (outOfModelE s!"Enumerable#{f} with a count")))
@@ -3451,7 +3446,7 @@ def builtinClassNameE (own : String) (e : Expr) : Expr :=
   .ite (.isA e "NilClass") (.str "nil") (.ite (.isA e "TrueClass") (.str "true") (.ite (.isA e "FalseClass") (.str "false")
     (cmpClassE own e)))
 
-/-- 段階45 で足した Enumerable のメソッド（docs/decisions/2026-12-02-enum-more.md）。`sized` はクラスが `size` を定義するか
+/-- 足した Enumerable のメソッド（docs/decisions/2026-12-02-enum-more.md）。`sized` はクラスが `size` を定義するか
 （CRuby の `each_slice`・`each_cons` は `size` を呼ぶので、そのときは意味論の対象外）:
 - `min_by`・`max_by`: キーが最小・最大の最初の要素（`<=>` で比べる。空なら nil）
 - `sort_by`: キーの小さい順（キーがどれも違う Integer か、どれも違う String のときだけ。`sortByKeys`）
@@ -3514,7 +3509,7 @@ def enumMoreMethods (c : String) (sized : Bool) : Methods :=
          .self))))]
 
 
-/-! ### zip・minmax（段階47。docs/decisions/2026-12-02-zip-minmax.md） -/
+/-! ### zip・minmax（docs/decisions/2026-12-02-zip-minmax.md） -/
 
 def enumE3 : String := "%e"
 def enumU3 : String := "%g"
@@ -3571,7 +3566,7 @@ def enumZipE (snap : Bool) : Expr :=
       .assign enumI (.binop .add (.var enumI) (.int 1))]),
     .var enumR]
 
-/-- `zip` のメソッド（段階47）。`snap` は上の `enumZipE`。Array#zip でない（Enumerable#zip の）ときは、`%n` を使わないので
+/-- `zip` のメソッド。`snap` は上の `enumZipE`。Array#zip でない（Enumerable#zip の）ときは、`%n` を使わないので
 `self.length` を呼ばない。 -/
 def enumZipM (c : String) (snap : Bool) : MethodDef :=
   { enumMethod c "zip" [cmpA, cmpB, enumE3] [enumOptU, enumOptV, enumOptU3]
@@ -3606,7 +3601,7 @@ def enumMinmaxE (c : String) : Expr :=
     .ite (.var enumH) (minmaxUpdE c (.var enumL) (.var enumL)) .nil,
     .arr [.var enumMn, .var enumMx]]
 
-/-- `minmax` のメソッド（段階47）。`own` なら Array#minmax・Range#minmax（`rb_ary_minmax`・`range_minmax`）で、
+/-- `minmax` のメソッド。`own` なら Array#minmax・Range#minmax（`rb_ary_minmax`・`range_minmax`）で、
 ブロックがなければ `[self.min, self.max]`。ブロックつき（CRuby は Enumerable#minmax を呼ぶ）と、Enumerable#minmax の
 ブロックつきは意味論の対象外。 -/
 def enumMinmaxM (c : String) (own : Bool) : MethodDef :=
@@ -3648,10 +3643,10 @@ def enumMinmaxByE (c : String) : Expr :=
 def enumMinmaxByM (c : String) : MethodDef :=
   enumMethod c "minmax_by" [] [] (enumNeedBlockE "minmax_by" (enumMinmaxByE c))
 
-/-- 段階47 で足した Enumerable のメソッド（`include Enumerable` したクラスと Hash）: `zip`・`minmax`。 -/
+/-- 足した Enumerable のメソッド（`include Enumerable` したクラスと Hash）: `zip`・`minmax`。 -/
 def enumZipMinmaxMethods (c : String) : Methods := [enumZipM c false, enumMinmaxM c false, enumMinmaxByM c]
 
-/-! ### chunk_while・slice_when（段階48。docs/decisions/2026-12-03-block-splat.md）
+/-! ### chunk_while・slice_when（docs/decisions/2026-12-03-block-splat.md）
 
 CRuby の `chunk_while`・`slice_when` は Enumerator を返し、`to_a` などで回したときにブロックを呼ぶ。意味論は Enumerator を持たないので、
 `harness/ast.rb` が `x.chunk_while { |a, b| ... }.to_a` の形だけを、内部のメソッド `x.%chunk_while { |a, b| ... }` に読み替える
@@ -3677,13 +3672,13 @@ def enumSliceWhenE (inverted : Bool) : Expr :=
               (.assign enumW (.var enumX))))))
       (.seq (.ite (.isA (.var enumS) "NilClass") .nil (enumPushE enumR (.var enumS))) (.var enumR))))
 
-/-- `chunk` の内部のメソッドの名前（段階50。`x.chunk { ... }.to_a` を `harness/ast.rb` がこの名前に読む）。 -/
+/-- `chunk` の内部のメソッドの名前（`x.chunk { ... }.to_a` を `harness/ast.rb` がこの名前に読む）。 -/
 def chunkName : String := "%chunk"
 
 /-- `e` が Symbol の `name` か。 -/
 def symIsE (e : Expr) (name : String) : Expr := .andOp (.isA e "Symbol") (.binop .eq e (.sym name))
 
-/-- `chunk_ii`（enum.c。段階50）: 要素ごとに `%y = yield(%x)` でキーを求める。
+/-- `chunk_ii`（enum.c）: 要素ごとに `%y = yield(%x)` でキーを求める。
 - `:_alone` なら、ためている区切り（`%s`）があれば `[%w, %s]` を結果に足し、`[:_alone, [%x]]` を足す
 - nil か `:_separator` なら、ためている区切りがあれば結果に足して捨てる（要素は捨てる）
 - ほかの `_` で始まる Symbol は RuntimeError
@@ -3704,7 +3699,7 @@ def enumChunkE : Expr :=
                 (enumSeqs [flush, .assign enumW (.var enumY), .assign enumS (.arr [.var enumX])]))))))),
     flush, .var enumR]
 
-/-! #### ブロックを覚える `chunk`・`chunk_while`・`slice_when` の Enumerator（段階60。docs/decisions/2026-12-03-chunk-each.md）
+/-! #### ブロックを覚える `chunk`・`chunk_while`・`slice_when` の Enumerator（docs/decisions/2026-12-03-chunk-each.md）
 
 CRuby の `x.chunk { |e| ... }`（`.to_a` をすぐにつけない形）は、ブロックを Proc にして覚えた Enumerator を返す（`enum_chunk` は
 `rb_block_proc()` を `chunk_categorize` に入れる）。その Enumerator を `each { |k, v| ... }` で回すと、`chunk_i` が `x.each` を回し、
@@ -3715,7 +3710,7 @@ CRuby の `x.chunk { |e| ... }`（`.to_a` をすぐにつけない形）は、�
 
 - `%chunk_e(pr)` は、組の配列 `[x, pr]` を受け手にし、`%chunk_y` を覚えた Enumerator を作る（`Enumerator#each` は覚えたメソッドを
   受け手に呼ぶので、組の配列のメソッド `Array#%chunk_y` が `x.%chunk_p(pr) { |e| yield e }` を呼ぶ）
-- `%chunk_p(pr)` は段階50 の `chunk`（`enumChunkE`）と同じ手順で、`yield(%x)` を `pr.call(%x)` に、結果に足すところを
+- `%chunk_p(pr)` は`chunk`（`enumChunkE`）と同じ手順で、`yield(%x)` を `pr.call(%x)` に、結果に足すところを
   `yield([キー, 要素の配列])` にしたもの。値は nil
 - 受け手を組の配列にするのは、外部イテレータ（`next`・`peek`）を意味論の対象外にするため（`enumrNextOkE` の配列の枝が
   覚えたメソッドの名前で断る）。`next` は `%each_pack` を回し直すので、覚えた Proc を何度も呼んでしまう -/
@@ -3773,7 +3768,7 @@ def enumChunkEnumrE (g : String) : Expr := .new "Enumerator" [.arr [.self, .var 
 def enumChunkFwdE (f : String) : Expr :=
   .sendBlock (.send .self "[]" [.int 0]) f [.send .self "[]" [.int 1]] [enumX] [enumX] (.yield [.var enumX])
 
-/-- 段階60: Proc を受けて区切りを yield する本体と、Enumerator を作るメソッド（どのクラスにも写す）。 -/
+/-- Proc を受けて区切りを yield する本体と、Enumerator を作るメソッド（どのクラスにも写す）。 -/
 def enumChunkProcMethods (c : String) : Methods :=
   [enumMethod c chunkPName [cmpA] [] enumChunkPE,
    enumMethod c chunkWhilePName [cmpA] [] (enumSliceWhenPE true),
@@ -3782,20 +3777,20 @@ def enumChunkProcMethods (c : String) : Methods :=
    enumMethod c chunkWhileEName [cmpA] [] (enumChunkEnumrE chunkWhileYName),
    enumMethod c sliceWhenEName [cmpA] [] (enumChunkEnumrE sliceWhenYName)]
 
-/-- 段階60: 組の配列（Array）のメソッド `%chunk_y` など。 -/
+/-- 組の配列（Array）のメソッド `%chunk_y` など。 -/
 def enumChunkFwdMethods : Methods :=
   [enumMethod "Array" chunkYName [] [] (enumChunkFwdE chunkPName),
    enumMethod "Array" chunkWhileYName [] [] (enumChunkFwdE chunkWhilePName),
    enumMethod "Array" sliceWhenYName [] [] (enumChunkFwdE sliceWhenPName)]
 
-/-- 段階48 で足した Enumerable のメソッド: `chunk_while`・`slice_when`（`to_a` まで。内部の名前）。段階50 で `chunk` を足した。
-段階60 で、ブロックを覚える Enumerator の本体（`enumChunkProcMethods`）を足した。 -/
+/-- 足した Enumerable のメソッド: `chunk_while`・`slice_when`（`to_a` まで。内部の名前）。`chunk` を足した。
+ブロックを覚える Enumerator の本体（`enumChunkProcMethods`）を足した。 -/
 def enumSliceWhenMethods (c : String) : Methods :=
   [enumMethod c chunkWhileName [] [] (enumNeedBlockE "chunk_while" (enumSliceWhenE true)),
    enumMethod c sliceWhenName [] [] (enumNeedBlockE "slice_when" (enumSliceWhenE false)),
    enumMethod c chunkName [] [] (enumNeedBlockE "chunk" enumChunkE)] ++ enumChunkProcMethods c
 
-/-! ### Enumerator（段階50。docs/decisions/2026-12-03-enumerator-chunk.md）
+/-! ### Enumerator（docs/decisions/2026-12-03-enumerator-chunk.md）
 
 CRuby は、ブロックが要るメソッドをブロックなしで呼ぶと Enumerator を返す（`RETURN_SIZED_ENUMERATOR`）。Enumerator は
 レシーバとメソッドの名前と引数を覚えておき、`each { ... }` でそのメソッドにブロックを渡して呼ぶ（`enumerator_each`）。
@@ -3809,7 +3804,7 @@ CRuby は、ブロックが要るメソッドをブロックなしで呼ぶと E
   Hash の `each` は、Enumerable の本体と同じく組の配列を1つ渡す `%each_assoc` を覚える
 - `each` は覚えたメソッドに、受けた値をそのまま `yield` するブロックを渡す（値が2つのもの、`each_with_index` などは2つのまま）
 - Enumerable の本体からは、値が2つのものを配列1つにまとめて渡す `%each_pack` を呼ぶ（CRuby の `rb_enum_values_pack`）
-- `size`、`Enumerator.new { |y| ... }`、`inspect` は意味論の対象外。`next`・`peek`・`rewind`（外部イテレータ）は段階51 で足した -/
+- `size`、`Enumerator.new { |y| ... }`、`inspect` は意味論の対象外。`next`・`peek`・`rewind`（外部イテレータ）は足した -/
 
 /-- Enumerator のインスタンス変数の名前（`%` を含むので Ruby からは書けない）。 -/
 def enumrRecv : String := "@%recv"
@@ -3823,13 +3818,13 @@ def enumrKinds : List (String × Bool × Bool) :=
    ("flat_map", false, false), ("each_with_index", false, true), ("each_slice", true, false), ("each_cons", true, false),
    ("each_with_object", true, true), ("times", false, false), ("upto", true, false), ("downto", true, false),
    ("each_char", false, false), ("with_index", true, true), ("%each_assoc", false, false),
-   -- 段階60: ブロックを覚える chunk・chunk_while・slice_when（受け手は組の配列 `[x, pr]`）
+   -- ブロックを覚える chunk・chunk_while・slice_when（受け手は組の配列 `[x, pr]`）
    ("%chunk_y", false, false), ("%chunk_while_y", false, false), ("%slice_when_y", false, false),
-   -- 段階81: ArithmeticSequence（受け手は内部の配列 `[元のレシーバ, 始まり, 終わり, 幅, 端を含まないか]`）
+   -- ArithmeticSequence（受け手は内部の配列 `[元のレシーバ, 始まり, 終わり, 幅, 端を含まないか]`）
    (aseqName, false, false),
-   -- 段階115: ブロックなしの `reverse_each`（Array・Range・Hash）
+   -- ブロックなしの `reverse_each`（Array・Range・Hash）
    ("reverse_each", false, false),
-   -- 段階119: String の Range のブロックなしの `step(s)`・`% s`（`strStepEnumrM`）
+   -- String の Range のブロックなしの `step(s)`・`% s`（`strStepEnumrM`）
    ("step", true, false)]
 
 /-- `Enumerator.new(recv, meth, arg)` の式（意味論の中だけで使う。`harness/ast.rb` は Ruby の `Enumerator.new` を読まない）。 -/
@@ -3845,8 +3840,8 @@ def enumrInitM : MethodDef :=
 /-- 覚えたメソッドを、受けた値を `yield` するブロックをつけて呼ぶ式（`pack` なら2つの値を配列にまとめる）。 -/
 def enumrCallE (pack : Bool) : String × Bool × Bool → Expr
   | (f, a, two) =>
-    -- 段階103: `with_index(offset)` の Enumerator の `each { ... }` は、その Enumerator の `with_index(offset) { ... }` と同じ
-    -- （`%with_index_each`）。段階105 から、覚えたメソッドがブロックの値を使うもの（`map` など）でも同じ（ブロックの値は
+    -- `with_index(offset)` の Enumerator の `each { ... }` は、その Enumerator の `with_index(offset) { ... }` と同じ
+    -- （`%with_index_each`）。覚えたメソッドがブロックの値を使うもの（`map` など）でも同じ（ブロックの値は
     -- `with_index` の本体を通って元のメソッドに返る。`harness/ast.rb` が `each` のブロックの値を読むようにした）
     if !pack && f = "with_index" then
       .sendBlock (.ivar enumrRecv) "%with_index_each" [.ivar enumrArg] [enumX, enumY] [enumX, enumY]
@@ -3855,7 +3850,7 @@ def enumrCallE (pack : Bool) : String × Bool × Bool → Expr
       (if two then [enumX, enumY] else [enumX]) [enumX, enumY]
       (if two then (if pack then .yield [.arr [.var enumX, .var enumY]] else .yield [.var enumX, .var enumY])
        else .yield [.var enumX])
-    -- 段階81: ArithmeticSequence の `each` は自分を返す（`arith_seq_each`）。`%each_pack`（`each_with_index` などが使う）は
+    -- ArithmeticSequence の `each` は自分を返す（`arith_seq_each`）。`%each_pack`（`each_with_index` などが使う）は
     -- Enumerator の `each` と同じく、元のレシーバの `step` の値（元のレシーバ）を返す
     if !pack && f = aseqName then .seq call .self else call
 
@@ -3866,7 +3861,7 @@ def enumrEachE (pack : Bool) : Expr :=
       (enumrKinds.map (enumrCallE pack) ++ [outOfModelE "Enumerator of this method"]))
     .self
 
-/-- Enumerable の本体の `self.each { ... }` を `self.g { ... }` に置き換える（段階46 の `Expr.assocEach` を名前で一般にしたもの）。 -/
+/-- Enumerable の本体の `self.each { ... }` を `self.g { ... }` に置き換える（`Expr.assocEach` を名前で一般にしたもの）。 -/
 def Expr.eachTo (g : String) : Expr → Expr
   | .sendBlock .self "each" args ps ls body => .sendBlock .self g args ps ls body
   | .seq a b => .seq (a.eachTo g) (b.eachTo g)
@@ -3885,7 +3880,7 @@ def enumrWithIndexE (off : Expr) : Expr :=
             (.seq (.assign enumI (.binop .add (.var enumI) (.int 1))) (.var enumY))))
         (.new "Enumerator" [.self, .sym "with_index", .var enumI])))
 
-/-! #### 外部イテレータ（段階51。docs/decisions/2026-12-03-enumerator-next.md）
+/-! #### 外部イテレータ（docs/decisions/2026-12-03-enumerator-next.md）
 
 CRuby の `next` は Fiber の中で `each` を回し、値を1つ渡すたびに止まる。意味論は Fiber を持たないので、`next` のたびに
 `%each_pack` を最初から回し直し、`@%pos` 番目（0 から）に渡された値で止める（`break`）。回し直しても同じ値になるのは、
@@ -3906,22 +3901,22 @@ def enumrHasPeek : String := "@%has_peek"
 /-- `next` が回し直すときに止める位置を入れる変数。 -/
 def enumrK : String := "%k"
 
-/-- StopIteration を起こす式（`result` は nil。段階56 からは Enumerator は `stopIterRE` を使う）。 -/
+/-- StopIteration を起こす式（`result` は nil。は Enumerator は `stopIterRE` を使う）。 -/
 def stopIterE : Expr := .raiseC "StopIteration" (.str "iteration reached an end")
 
-/-- 段階56: `each` を最後まで回した値（StopIteration#result）を覚えるインスタンス変数。 -/
+/-- `each` を最後まで回した値（StopIteration#result）を覚えるインスタンス変数。 -/
 def enumrResult : String := "@%result"
-/-- 段階56: `next` が回し直した `%each_pack` の値を入れる変数。 -/
+/-- `next` が回し直した `%each_pack` の値を入れる変数。 -/
 def enumrRes : String := "%res"
 
-/-- 段階56: `result` が `r` の StopIteration を起こす式（CRuby の `next` が Fiber の終わりで起こすもの。`result` は `each` の値）。 -/
+/-- `result` が `r` の StopIteration を起こす式（CRuby の `next` が Fiber の終わりで起こすもの。`result` は `each` の値）。 -/
 def stopIterRE (r : Expr) : Expr :=
   .send (.str "iteration reached an end") "%stop_iteration" [r]
 
-/-- 段階117: 配列の `reverse_each` の Enumerator の、Fiber の中の添字（最後に渡した要素の添字）を覚えるインスタンス変数。 -/
+/-- 配列の `reverse_each` の Enumerator の、Fiber の中の添字（最後に渡した要素の添字）を覚えるインスタンス変数。 -/
 def enumrRevIdx : String := "@%rj"
 
-/-- 段階117（docs/decisions/2026-12-06-reverse-each-next.md）: 配列の `reverse_each` の Enumerator の `next`・`peek` の前に、
+/-- docs/decisions/2026-12-06-reverse-each-next.md: 配列の `reverse_each` の Enumerator の `next`・`peek` の前に、
 CRuby の Fiber の中の `rb_ary_reverse_each` を1歩進めた添字を求め、回し直しの位置 `@%pos` をその添字に合わせる。
 
 CRuby の Fiber は、最初の `next` で `len = RARRAY_LEN(ary)` から始め、`len--` してから `ary[len]` を渡して止まる。次の `next` で
@@ -3945,7 +3940,7 @@ def enumrRevSyncE : Expr :=
           (.ivarSet enumrPos (.binop .sub (.binop .sub (.var enumL) (.int 1)) (.var enumQ)))))
       (.bool true)))))
 
-/-- 段階126: この Enumerator を回すと、元をたどった受け手が書き換えられない値（Integer・Range・ArithmeticSequence の内部の配列）を
+/-- この Enumerator を回すと、元をたどった受け手が書き換えられない値（Integer・Range・ArithmeticSequence の内部の配列）を
 回すだけか（`%restartable`）。受け手が Enumerator ならその Enumerator に聞く。そうなら、`next` のたびに最初から回し直しても、CRuby の
 Fiber が途中で止めて続きから回すのと同じ値の列になる。配列・Hash・String・ブロックを覚えた `chunk` などの組の配列は false。 -/
 def enumrRestartableE : Expr :=
@@ -3954,15 +3949,15 @@ def enumrRestartableE : Expr :=
       (.ite (.isA (.ivar enumrRecv) "Range") (.bool true) (.binop .eq (.ivar enumrMeth) (.sym aseqName))))
 
 /-- `next`・`peek` を意味論で扱えるか（扱えなければ意味論の対象外）。レシーバが Enumerator（`with_index` など）ならその Enumerator に聞く
-（段階124: 自分が `each_slice`・`each_cons`・`reverse_each` なら意味論の対象外。段階126: ただし元をたどった受け手が書き換えられない値
+（自分が `each_slice`・`each_cons`・`reverse_each` なら意味論の対象外。ただし元をたどった受け手が書き換えられない値
 なら（`enumrRestartableE`）扱う）。
-段階117: 配列の `reverse_each` の Enumerator は、扱えるときに Fiber の添字を進めて true を返す（`enumrRevSyncE`）。ほかは nil を返す。
+配列の `reverse_each` の Enumerator は、扱えるときに Fiber の添字を進めて true を返す（`enumrRevSyncE`）。ほかは nil を返す。
 レシーバの Enumerator が true を返したら（配列の `reverse_each` を外側から回す形）、意味論の対象外。 -/
 def enumrNextOkE : Expr :=
   .ite (.isA (.ivar enumrRecv) "Enumerator")
     (.ite (.send (.ivar enumrRecv) "%next_ok" [])
       (outOfModelE "Enumerator#next on an Enumerator over reverse_each of an Array (the outer Fiber restarts the inner one)")
-      -- 段階124: Enumerator を受け手にした `each_slice`・`each_cons`・`reverse_each` は、配列の `each_slice` などと同じく Fiber の中に
+      -- Enumerator を受け手にした `each_slice`・`each_cons`・`reverse_each` は、配列の `each_slice` などと同じく Fiber の中に
       -- 組み立てかけの塊（`reverse_each` は `to_a` した配列）を持つので、回し直すとそのときの配列と食い違いうる
       (.caseWhen (.ivar enumrMeth) [[CasePat.sym "each_slice", CasePat.sym "each_cons", CasePat.sym "reverse_each"]]
         [.ite (.send (.ivar enumrRecv) "%restartable" []) .nil
@@ -3972,7 +3967,7 @@ def enumrNextOkE : Expr :=
       (.ite (.isA (.ivar enumrRecv) "Array")
         (.caseWhen (.ivar enumrMeth) [[CasePat.sym "each_slice", CasePat.sym "each_cons", CasePat.sym "%chunk_y",
             CasePat.sym "%chunk_while_y", CasePat.sym "%slice_when_y", CasePat.sym "reverse_each"]]
-          -- 段階115 は配列の `reverse_each` の `next` を対象外にした（回し直すといまの長さから数え直す）。段階117 で、Fiber の添字を
+          -- 以前は配列の `reverse_each` の `next` を対象外にした（回し直すといまの長さから数え直す）。Fiber の添字を
           -- 覚えて回し直しの位置を合わせるようにした（`enumrRevSyncE`）。同じ組に置いたまま枝の中で分ける
           [.caseWhen (.ivar enumrMeth) [[CasePat.sym "reverse_each"]]
             [enumrRevSyncE,
@@ -3981,7 +3976,7 @@ def enumrNextOkE : Expr :=
         .nil))
 
 /-- 次の値（`@%pos` 番目）。`peek` で覚えた値があればそれ。なければ回し直して探し、`@%peek` に覚える。
-最後まで回ったら `@%done` を立てて StopIteration。段階56: 回し直すブロックは、止めないときは nil を返し（CRuby の Fiber の
+最後まで回ったら `@%done` を立てて StopIteration。回し直すブロックは、止めないときは nil を返し（CRuby の Fiber の
 `yield` は nil を返す）、最後まで回った `%each_pack` の値を `@%result` に覚えて StopIteration の `result` にする。
 終わったあとの StopIteration も同じ `result`（CRuby は覚えた例外をもう一度起こす）。 -/
 def enumrFetchE : Expr :=
@@ -4012,7 +4007,7 @@ def enumrRewindE : Expr :=
   .seq (.ivarSet enumrPos (.int 0))
     (.seq (.ivarSet enumrHasPeek (.bool false)) (.seq (.ivarSet enumrPeek .nil) (.seq (.ivarSet enumrDone (.bool false)) .self)))
 
-/-! #### ArithmeticSequence のメソッド（段階81。docs/decisions/2026-12-04-arith-seq.md）
+/-! #### ArithmeticSequence のメソッド（docs/decisions/2026-12-04-arith-seq.md）
 
 CRuby の Enumerator::ArithmeticSequence は Enumerator の子クラスで、`each`・`size`・`first`・`last`・`begin`・`end`・`step`・
 `exclude_end?`・`==` を自分で定義する（enumerator.c の `arith_seq_*`）。意味論では、Enumerator のメソッドが覚えたメソッドの名前で
@@ -4050,7 +4045,7 @@ def aseqEachE : Expr :=
 /-- `%aseq_size`（`arith_seq_size`）: どれも Integer なら `len_1 < 0` で 0、端を含まずに `始まり + 幅 * len_1` が終わりなら
 `len_1`、ほかは `len_1 + 1`。Float が絡むなら `ruby_float_step_size`、これは `each` が渡す値の数と同じなので数えて返す。 -/
 def aseqSizeE : Expr :=
-  -- 段階84: 終わりのない列は Float の Infinity（`arith_seq_size`。Float が絡んでも、幅が負でも Infinity）
+  -- 終わりのない列は Float の Infinity（`arith_seq_size`。Float が絡んでも、幅が負でも Infinity）
   .ite (.isA (aseqAt 2) "NilClass") (.binop .div (.float 1 0) (.int 0)) <| .ite aseqAllIntE
     (.seq aseqLen1E
       (.ite (.binop .lt (.var aseqLenV) (.int 0)) (.int 0)
@@ -4063,7 +4058,7 @@ def aseqSizeE : Expr :=
 /-- `%aseq_first`（`arith_seq_first` の引数なし）: 幅が正で始まりが終わりより大きいか、幅が負で始まりが終わりより小さいなら nil、
 ほかは始まり（Float の列でも、始まりが Integer なら Integer のまま。端を含まない `(1...1)` でも 1）。 -/
 def aseqFirstE : Expr :=
-  -- 段階84: 終わりのない列は始まり
+  -- 終わりのない列は始まり
   .ite (.isA (aseqAt 2) "NilClass") (aseqAt 1) <| .ite (.orOp (.andOp (.binop .gt (aseqAt 3) (.int 0)) (.binop .gt (aseqAt 1) (aseqAt 2)))
               (.andOp (.binop .lt (aseqAt 3) (.int 0)) (.binop .lt (aseqAt 1) (aseqAt 2))))
     .nil (aseqAt 1)
@@ -4074,7 +4069,7 @@ def aseqFirstE : Expr :=
 -21 になる。CRuby のとおり）。`n` は長さ（戻したなら `len_1`、ほかは `len_1 + 1`）で頭打ちにし、負なら ArgumentError。
 値は `last - 幅 * n` から幅ずつ足した `n` 個。 -/
 def aseqLastE : Expr :=
-  -- 段階84: 終わりのない列は RangeError（`arith_seq_last` の最初の検査）
+  -- 終わりのない列は RangeError（`arith_seq_last` の最初の検査）
   .ite (.isA (aseqAt 2) "NilClass") (.raiseC "RangeError" (.str "cannot get the last element of endless arithmetic sequence")) <|
   .ite (.notOp aseqAllIntE) (outOfModelE "ArithmeticSequence#last of a sequence with a Float")
     (.seq aseqLen1E
@@ -4102,7 +4097,7 @@ def aseqMakeE (b e s x : Expr) : Expr :=
       (.ite (.binop .eq s (.int 0)) (.raiseC "ArgumentError" (.str "step can't be 0"))
         (.new "Enumerator" [.arr [.self, b, e, s, x], .sym aseqName, .nil])))
 
-/-- Integer・Float のブロックなしの `step(limit, step = 1)`。段階84: 終わりがない（`1.step`・`1.step(nil)`・`1.step(nil, s)`）なら
+/-- Integer・Float のブロックなしの `step(limit, step = 1)`。終わりがない（`1.step`・`1.step(nil)`・`1.step(nil, s)`）なら
 終わりが nil の ArithmeticSequence。終わりが数でない形は意味論の対象外。キーワード引数の形（`%step_kw`）は `primSendO` が
 位置の引数にしてここに来る。 -/
 def aseqNumMakeE : Expr :=
@@ -4110,7 +4105,7 @@ def aseqNumMakeE : Expr :=
     (.ite (.notOp (.orOp (.isA (.var cmpA) "Integer") (.isA (.var cmpA) "Float"))) (outOfModelE "step with a limit that is not a number")
       (aseqMakeE .self (.var cmpA) (.var cmpB) (.bool false)))
 
-/-! 段階84: キーワード引数の step（docs/decisions/2026-12-04-endless-step.md） -/
+/-! キーワード引数の step（docs/decisions/2026-12-04-endless-step.md） -/
 
 /-- キーワード引数の `step(to: e, by: s)` を読んだ内部のメソッドの名前（`harness/ast.rb` が `%step_kw` の呼び出しにする。
 引数はキーの Symbol と値を書いた順に並べたもの。キーは `to`・`by` だけで、重ならない）。 -/
@@ -4129,7 +4124,7 @@ where
     | .nil => .int 1
     | b => b
 
-/-- 段階84: ブロックなしのキーワード引数の `step`（`%step_kw`。引数はキーの Symbol と値を書いた順に2組まで）。`stepKwArgs` と同じく、
+/-- ブロックなしのキーワード引数の `step`（`%step_kw`。引数はキーの Symbol と値を書いた順に2組まで）。`stepKwArgs` と同じく、
 `to:` がなければ終わりは nil、`by:` がないか nil なら幅は 1 にして、位置の引数の `step(終わり, 幅)` を呼ぶ
 （ブロックつきは `blockSendO` が `stepKwArgs` で読む）。 -/
 def stepKwE : Expr :=
@@ -4153,7 +4148,7 @@ def aseqMethods : Methods :=
    enumMethod "Array" "%aseq_first" [] [] aseqFirstE,
    enumMethod "Array" "%aseq_last" [cmpA] [enumOptU] aseqLastE]
 
-/-! #### ArithmeticSequence でない Enumerator の `size`（段階123。docs/decisions/2026-12-07-enumerator-size.md）
+/-! #### ArithmeticSequence でない Enumerator の `size`（docs/decisions/2026-12-07-enumerator-size.md）
 
 CRuby の `Enumerator#size`（`enumerator_size`）は、Enumerator を作ったメソッドが `RETURN_SIZED_ENUMERATOR` で渡した関数を、
 `size` を呼んだ時点の受け手で呼ぶ（受け手を書き換えたあとなら書き換えたあとの数）。関数を渡さない Enumerator は nil。 -/
@@ -4227,10 +4222,10 @@ def enumrPlainSizeE : Expr :=
      .ite (.isA (.ivar enumrRecv) "Range") rangeRevSizeE enumrRecvSizeE,
      enumrRecvSizeE]
 
-/-- `Enumerator#size`: ArithmeticSequence なら `%aseq_size`（段階81）、ほかは `enumrPlainSizeE`（段階123。それまでは意味論の対象外）。 -/
+/-- `Enumerator#size`: ArithmeticSequence なら `%aseq_size`、ほかは `enumrPlainSizeE`（それまでは意味論の対象外）。 -/
 def enumrSizeE : Expr := .ite aseqP (.send (.ivar enumrRecv) "%aseq_size" []) enumrPlainSizeE
 
-/-- Enumerator の、ArithmeticSequence だけが持つメソッド（ほかの Enumerator では意味論の対象外。`size` は段階123 からほかの Enumerator も）と `first`。 -/
+/-- Enumerator の、ArithmeticSequence だけが持つメソッド（ほかの Enumerator では意味論の対象外。`size` はほかの Enumerator も）と `first`。 -/
 def enumrAseqMethods : Methods :=
   [enumMethod "Enumerator" "size" [] [] enumrSizeE,
    -- ArithmeticSequence の引数なしの `first` は自分の式、ほかは Enumerable#first
@@ -4244,13 +4239,12 @@ def enumrAseqMethods : Methods :=
    enumMethod "Enumerator" "end" [] [] (aseqOrE "end" (.send (.ivar enumrRecv) "[]" [.int 2])),
    enumMethod "Enumerator" "step" [] [] (aseqOrE "step" (.send (.ivar enumrRecv) "[]" [.int 3])),
    enumMethod "Enumerator" "exclude_end?" [] [] (aseqOrE "exclude_end?" (.send (.ivar enumrRecv) "[]" [.int 4])),
-   -- 段階126
    enumMethod "Enumerator" "%restartable" [] [] enumrRestartableE]
 
 /-- Enumerator のメソッド（Enumerable の本体の前に置き、同じ名前なら先に見つかる）。 -/
 def enumrOwnMethods : Methods :=
   [enumrInitM,
-   -- 段階51: 外部イテレータ
+   -- 外部イテレータ
    enumMethod "Enumerator" "%next_ok" [] [] enumrNextOkE,
    enumMethod "Enumerator" "next" [] [] enumrNextE,
    enumMethod "Enumerator" "peek" [] [] enumrFetchE,
@@ -4258,12 +4252,11 @@ def enumrOwnMethods : Methods :=
    enumMethod "Enumerator" "each" [] [] (enumrEachE false),
    enumMethod "Enumerator" "%each_pack" [] [] (enumrEachE true),
    enumMethod "Enumerator" "with_index" [cmpA] [enumOptU] (enumrWithIndexE (.ite (.var enumU) (.int 0) (.var cmpA))),
-   -- 段階105: 覚えたメソッドがブロックの値を使うもの（`map` など）でも、`with_index(0)` と同じ（それまでは意味論の対象外だった）
+   -- 覚えたメソッドがブロックの値を使うもの（`map` など）でも、`with_index(0)` と同じ（それまでは意味論の対象外だった）
    enumMethod "Enumerator" "each_with_index" [] [] (enumrWithIndexE (.int 0)),
-   -- 段階103: `with_index(offset)` の Enumerator の `each { ... }` が呼ぶ（`enumrCallE`）。段階105 から、覚えたメソッドが
+   -- `with_index(offset)` の Enumerator の `each { ... }` が呼ぶ（`enumrCallE`）。覚えたメソッドが
    -- ブロックの値を使うものでも同じ
    enumMethod "Enumerator" "%with_index_each" [cmpA] [] (enumrWithIndexE (.var cmpA))] ++
-  -- 段階81
   enumrAseqMethods
 
 /-- ブロックの要る本体の、ブロックがないときの枝を `mk`（Enumerator を作る式）にする。`enumNeedBlockE` の形と、
@@ -4281,7 +4274,7 @@ def Expr.withEnumr : Expr → Expr → Expr
 def enumrWrapNames : List String :=
   ["map", "collect", "select", "filter", "find_all", "reject", "filter_map", "flat_map", "each_with_index", "each_slice",
    "each_cons", "each_with_object",
-   -- 段階115: Range・Hash の `reverse_each`（Array は自分の `aryReverseEachM`）
+   -- Range・Hash の `reverse_each`（Array は自分の `aryReverseEachM`）
    "reverse_each"]
 
 /-- Enumerable の本体 `m`（組み込みのクラス `c` のもの）を、ブロックなしなら Enumerator を返すようにする。引数は `%a` の1つまで。 -/
@@ -4290,7 +4283,7 @@ def enumrWrapM (c : String) (m : MethodDef) : MethodDef :=
   | some f => { m with body := m.body.withEnumr (enumrNewE f (if m.params.length ≥ 2 then .var cmpA else .nil)) }
   | none => m
 
-/-- Enumerator のメソッドの表: 自分のメソッドと、`each` を `%each_pack` にした Enumerable の本体。段階124: 組み込みのクラスと同じく、
+/-- Enumerator のメソッドの表: 自分のメソッドと、`each` を `%each_pack` にした Enumerable の本体。組み込みのクラスと同じく、
 ブロックの要る本体（`enumrWrapNames`）はブロックなしなら Enumerator を返す（`3.times.each_slice(2)`・`xs.each.map` など）。 -/
 def enumrMethods : Methods :=
   enumrOwnMethods ++
@@ -4311,13 +4304,13 @@ def enumrMakers : String → List (String × String × Bool)
 def enumrMakerM (c : String) : String × String × Bool → MethodDef
   | (f, g, a) => enumMethod c f (if a then [cmpA] else []) [] (enumrNewE g (if a then .var cmpA else .nil))
 
-/-- 段階118: ブロックなしの `s.upto(e)` は、`upto` を覚えた Enumerator（CRuby の `RETURN_ENUMERATOR`）。2つ目の引数（端を含まないか）を
+/-- ブロックなしの `s.upto(e)` は、`upto` を覚えた Enumerator（CRuby の `RETURN_ENUMERATOR`）。2つ目の引数（端を含まないか）を
 渡す形は意味論の対象外（Enumerator が覚える引数は1つ）。 -/
 def strUptoEnumrM : MethodDef :=
   enumMethod "String" "upto" [cmpA, cmpB] [enumOptU]
     (.ite (.var enumU) (enumrNewE "upto" (.var cmpA)) (outOfModelE "String#upto with two arguments and no block"))
 
-/-- 段階119: String の Range のブロックなしの `step(s)`（`harness/ast.rb` が `(r) % s` も同じ形に読む）は、`step` と幅を覚えた Enumerator
+/-- String の Range のブロックなしの `step(s)`（`harness/ast.rb` が `(r) % s` も同じ形に読む）は、`step` と幅を覚えた Enumerator
 （CRuby の `range_step` の `RETURN_SIZED_ENUMERATOR`。ArithmeticSequence でない）。`dispatchO` が始まりが String の Range の `step` を
 この名前で呼ぶ。幅を省いた形は意味論の対象外（Enumerator が覚える引数は1つ）。 -/
 def strStepName : String := "%str_step"
@@ -4330,10 +4323,10 @@ def strStepEnumrM : MethodDef :=
 def enumrPrimMethods : Methods :=
   (enumrMakers "Integer").map (enumrMakerM "Integer") ++ (enumrMakers "String").map (enumrMakerM "String") ++ [strUptoEnumrM]
 
-/-! ### 組み込みのクラスの Enumerable（段階46。docs/decisions/2026-12-02-builtin-enum.md）
+/-! ### 組み込みのクラスの Enumerable（docs/decisions/2026-12-02-builtin-enum.md）
 
 CRuby の Array・Range・Hash は Enumerable を include していて、自分で定義しないメソッド（`sort_by`・`group_by`・`tally` など）は
-Enumerable の本体が `each` を呼んで動く。段階44・45 で `include Enumerable` したクラスに写した本体（`enumerableMethods`・
+Enumerable の本体が `each` を呼んで動く。`include Enumerable` したクラスに写した本体（`enumerableMethods`・
 `enumMoreMethods`）を、クラス名を `Array`・`Range`・`Hash` にしてそのまま使う。組み込みの `each` を呼ぶので、
 新しい評価の規則は要らない。呼び出しは `dispatchO`・`blockDispatchO` が、組み込みのメソッドが扱わない名前（`enumFallback`）のときに
 `Array#sort_by` などの名前で `invokeO` に渡し、`invokeO` はメソッド表になければこの表（`builtinEnumTable`）から探す。
@@ -4347,7 +4340,7 @@ Enumerable の本体が `each` を呼んで動く。段階44・45 で `include E
 /-- Hash の Enumerable の本体が呼ぶ、組の配列を1つずつ渡す `each`（`%` を含むので Ruby からは呼べない）。 -/
 def enumAssocEach : String := "%each_assoc"
 
-/-- Enumerable の本体の `self.each { ... }` を `self.%each_assoc { ... }` に置き換える（段階46）。本体の中の `each` の呼び出しは、
+/-- Enumerable の本体の `self.each { ... }` を `self.%each_assoc { ... }` に置き換える。本体の中の `each` の呼び出しは、
 `;`（`seq`）・`if`（`ite`）・レシーバつきの呼び出しのレシーバ（`sort` の `to_a`）の中にしかないので、そこだけをたどる。 -/
 def Expr.assocEach : Expr → Expr
   | .sendBlock .self "each" args ps ls body => .sendBlock .self enumAssocEach args ps ls body
@@ -4356,18 +4349,18 @@ def Expr.assocEach : Expr → Expr
   | .send r f args => .send r.assocEach f args
   | e => e
 
-/-- 組み込みのクラス `c` で、ブロックつきの呼び出しを Enumerable の本体に渡すメソッドの名前（段階46）。 -/
+/-- 組み込みのクラス `c` で、ブロックつきの呼び出しを Enumerable の本体に渡すメソッドの名前。 -/
 def builtinEnumBlockNames : String → List String
   | "Array" => ["collect", "find_all", "filter_map", "partition", "take_while", "drop_while", "find", "detect", "find_index", "any?", "all?", "none?",
       "min_by", "max_by", "sort_by", "group_by", "each_cons", "flat_map", "collect_concat", "zip", "minmax", "minmax_by",
-      -- 段階77: Array#index・ブロックつきの delete・uniq
+      -- Array#index・ブロックつきの delete・uniq
       "index", "delete", "uniq",
-      -- 段階115: Array#reverse_each（`aryReverseEachM`）
+      -- Array#reverse_each（`aryReverseEachM`）
       "reverse_each",
       chunkWhileName, sliceWhenName, chunkName,
-      -- 段階60: ブロックを覚える chunk などの本体と、組の配列のメソッド
+      -- ブロックを覚える chunk などの本体と、組の配列のメソッド
       "%chunk_p", "%chunk_while_p", "%slice_when_p", "%chunk_y", "%chunk_while_y", "%slice_when_y",
-      -- 段階81: ArithmeticSequence の内部の配列
+      -- ArithmeticSequence の内部の配列
       aseqName]
   | "Range" => ["collect", "find_all", "filter_map", "partition", "take_while", "drop_while", "find", "detect", "find_index", "any?", "all?",
       "none?", "min_by", "max_by", "sort_by", "group_by", "uniq", "to_h", "each_slice", "each_cons", "flat_map", "collect_concat",
@@ -4379,62 +4372,62 @@ def builtinEnumBlockNames : String → List String
       chunkWhileName, sliceWhenName, chunkName, "%chunk_p", "%chunk_while_p", "%slice_when_p"]
   | _ => []
 
-/-- 組み込みのクラス `c` で、ブロックなしの呼び出しを Enumerable の本体に渡すメソッドの名前（段階46）。ブロックが要るものは、
+/-- 組み込みのクラス `c` で、ブロックなしの呼び出しを Enumerable の本体に渡すメソッドの名前。ブロックが要るものは、
 本体が意味論の対象外にする（CRuby は Enumerator を返す）。 -/
 def builtinEnumPlainNames : String → List String
   | "Array" => ["entries", "member?", "tally", "uniq", "take", "any?", "all?", "none?", "find_index", "index", "take_while", "drop_while",
       "collect", "find_all", "filter_map", "partition", "find", "detect", "min_by", "max_by", "sort_by", "group_by", "each_cons",
       "flat_map", "collect_concat", "zip", "minmax", "minmax_by",
-      -- 段階50: ブロックなしで Enumerator を返すもの
+      -- ブロックなしで Enumerator を返すもの
       "each", "map", "select", "filter", "reject", "each_with_index", "each_slice", "each_with_object",
-      -- 段階60: ブロックを覚える chunk などの Enumerator を作る
+      -- ブロックを覚える chunk などの Enumerator を作る
       "%chunk_e", "%chunk_while_e", "%slice_when_e",
-      -- 段階81: ArithmeticSequence の内部の配列
+      -- ArithmeticSequence の内部の配列
       "%aseq_size", "%aseq_first", "%aseq_last",
-      -- 段階115: ブロックなしの Array#reverse_each は Enumerator
+      -- ブロックなしの Array#reverse_each は Enumerator
       "reverse_each"]
   | "Range" => ["first", "last", "to_a", "entries", "tally", "uniq", "to_h", "take", "sort", "any?", "all?", "none?", "find_index",
       "collect", "find_all", "filter_map", "partition", "take_while", "drop_while", "find", "detect", "min_by", "max_by", "sort_by", "group_by",
       "each_slice", "each_cons", "flat_map", "collect_concat", "reverse_each", "zip", "minmax", "minmax_by",
-      -- 段階50: ブロックなしで Enumerator を返すもの
+      -- ブロックなしで Enumerator を返すもの
       "each", "map", "select", "filter", "reject", "each_with_index", "each_with_object",
       "%chunk_e", "%chunk_while_e", "%slice_when_e",
-      -- 段階81: ブロックなしの `step` は ArithmeticSequence
+      -- ブロックなしの `step` は ArithmeticSequence
       "step"]
   | "Hash" => ["to_a", "entries", "first", "take", "any?", "all?", "none?", "find_index",
       "collect", "find_all", "filter_map", "partition", "take_while", "drop_while", "find", "detect", "min_by", "max_by", "sort_by", "group_by",
       "uniq", "each_slice", "each_cons", "flat_map", "collect_concat", "reverse_each", "each_with_index", "each_with_object", "zip", "minmax", "minmax_by",
-      -- 段階50: ブロックなしで Enumerator を返す
+      -- ブロックなしで Enumerator を返す
       "each", "%chunk_e", "%chunk_while_e", "%slice_when_e"]
   | _ => []
 
-/-- 組み込みのクラス `c` のメソッド `f` の呼び出し（`blk` はブロックつきか）を Enumerable の本体に渡すか（段階46）。 -/
+/-- 組み込みのクラス `c` のメソッド `f` の呼び出し（`blk` はブロックつきか）を Enumerable の本体に渡すか。 -/
 def enumFallback (c f : String) (blk : Bool) : Bool :=
   (if blk then builtinEnumBlockNames c else builtinEnumPlainNames c).contains f
 
-/-- 段階97: Float の Range のブロックなしの呼び出しを Enumerable の本体に渡すか（Integer の Range と同じ）。段階98 で `minmax` も
+/-- Float の Range のブロックなしの呼び出しを Enumerable の本体に渡すか（Integer の Range と同じ）。`minmax` も
 渡すようにした（Range の `minmax` の本体は CRuby の `range_minmax` と同じ `[self.min, self.max]` で、繰り返さない）。 -/
 def frangeFallback (hi : RangeEnd) (f : String) : Bool :=
-  -- 段階99: 終わりのない Range の `to_a`・`entries` は RangeError（`frangeSend`）
+  -- 終わりのない Range の `to_a`・`entries` は RangeError（`frangeSend`）
   enumFallback "Range" f false && !(hi = .nil && (f = "to_a" || f = "entries"))
 
-/-- 端が Integer か（段階114。始まりのない Range の `reverse_each`）。 -/
+/-- 端が Integer か（始まりのない Range の `reverse_each`）。 -/
 def RangeEnd.isInt : RangeEnd → Bool
   | .int _ => true
   | _ => false
 
-/-- 段階98: Float の Range のブロックつきの呼び出しを Enumerable の本体に渡すか。Integer の Range と同じものに加え、始まりが
+/-- Float の Range のブロックつきの呼び出しを Enumerable の本体に渡すか。Integer の Range と同じものに加え、始まりが
 Integer で終わりが Float の Range（`1..2.5`）なら、Integer の Range が組み込みで繰り返すメソッド（`each` は除く。
 `rangeIterBlockNames`）も本体に渡す。本体は `each`（`stepMoreO` の `frangeNext`）で Integer を渡す（CRuby の Range は `each`
 のほかを Enumerable から受け継ぐ）。 -/
 def frangeBlockFallback (lo hi : RangeEnd) (f : String) : Bool :=
-  -- 段階114: 始まりのない Range の終わりが Integer か、終わりのない Range の `reverse_each` は本体に渡さない（`stepMoreO`）
+  -- 始まりのない Range の終わりが Integer か、終わりのない Range の `reverse_each` は本体に渡さない（`stepMoreO`）
   !(f == "reverse_each" && (hi.isNil || (lo.isNil && hi.isInt))) &&
   (enumFallback "Range" f true ||
-    -- 段階118: String の Range も `each` のほかは本体に渡す（本体は `each`（`srangeEachO`）で文字列を渡す）
+    -- String の Range も `each` のほかは本体に渡す（本体は `each`（`srangeEachO`）で文字列を渡す）
     (match lo with | .int _ | .str _ => f != "each" && rangeIterBlockNames.contains f | _ => false))
 
-/-- Array の `take_while`・`drop_while` の本体（段階68。CRuby 4.0.4 の array.c の `rb_ary_take_while`・`rb_ary_drop_while`）:
+/-- Array の `take_while`・`drop_while` の本体（CRuby 4.0.4 の array.c の `rb_ary_take_while`・`rb_ary_drop_while`）:
 先頭から順にブロックを呼び、値が truthy でない最初の添字 `%i` で止め、**最後に** いまの配列から `%take`（`0...%i`）か
 `%drop`（`%i` から後ろ）で切り出す。Enumerable の本体と違い、ブロックが配列を書き換えると結果が変わる（切り出すのは最後）。 -/
 def aryWhileBody (f g : String) : Expr :=
@@ -4442,21 +4435,21 @@ def aryWhileBody (f g : String) : Expr :=
     (.seq (enumEachE (.ite (.yield [.var enumX]) (.assign enumI (.binop .add (.var enumI) (.int 1))) (.brk .nil)))
       (.send .self g [.var enumI])))
 
-/-- 段階77: Array#index（CRuby 4.0.4 では `find_index` と同じ `rb_ary_index`）。本体は Enumerable#find_index と同じ
+/-- Array#index（CRuby 4.0.4 では `find_index` と同じ `rb_ary_index`）。本体は Enumerable#find_index と同じ
 （`enumFindIndexE`。値を渡す形は `x == obj`、ブロックの形はブロックの値で決める）。 -/
 def aryIndexM : MethodDef := enumMethod "Array" "index" [cmpA] [enumOptU] enumFindIndexE
 
-/-- 段階77: ブロックつきの Array#delete（`rb_ary_delete`）: `e == x` の要素がなければブロックに `x` を渡してその値を返す。
+/-- ブロックつきの Array#delete（`rb_ary_delete`）: `e == x` の要素がなければブロックに `x` を渡してその値を返す。
 あればブロックを呼ばずに取り除く（ブロックなしの `delete` は `arraySendO`。比べ方は `include?` と同じ）。 -/
 def aryDeleteBlkM : MethodDef :=
   enumMethod "Array" "delete" [cmpA] [] (.ite (.send .self "include?" [.var cmpA]) (.send .self "delete" [.var cmpA])
     (.yield [.var cmpA]))
 
-/-- 段階77: Array#uniq（`rb_ary_uniq`）: 長さが1以下なら（ブロックを呼ばずに）写しを返す。ほかは Enumerable#uniq と同じ本体。 -/
+/-- Array#uniq（`rb_ary_uniq`）: 長さが1以下なら（ブロックを呼ばずに）写しを返す。ほかは Enumerable#uniq と同じ本体。 -/
 def aryUniqM : MethodDef :=
   enumMethod "Array" "uniq" [] [] (.ite (.binop .le (.send .self "length" []) (.int 1)) (.send .self "%drop" [.int 0]) enumUniqE)
 
-/-- 段階115: Array#reverse_each の繰り返し（CRuby 4.0.4 の `rb_ary_reverse_each`）: 添字 `%j` を長さから始め、1 減らしてから
+/-- Array#reverse_each の繰り返し（CRuby 4.0.4 の `rb_ary_reverse_each`）: 添字 `%j` を長さから始め、1 減らしてから
 `self[%j]` を渡す。渡したあとで配列が `%j` より短くなっていたら、`%j` を新しい長さにする（ブロックが配列を縮めても、
 範囲の外を読まずに新しい終わりから続ける）。self を返す。 -/
 def aryRevEachE : Expr :=
@@ -4467,17 +4460,17 @@ def aryRevEachE : Expr :=
             (.ite (.binop .lt (.send .self "length" []) (.var enumJ)) (.assign enumJ (.send .self "length" [])) .nil))))
       .self)
 
-/-- 段階115: Array#reverse_each。ブロックがなければ `reverse_each` を覚えた Enumerator。 -/
+/-- Array#reverse_each。ブロックがなければ `reverse_each` を覚えた Enumerator。 -/
 def aryReverseEachM : MethodDef :=
   enumMethod "Array" "reverse_each" [] [] (.ite .blockGiven aryRevEachE (enumrNewE "reverse_each" .nil))
 
-/-- Array が自分で定義する `take_while`・`drop_while`（段階68）。Enumerable の本体より先に置く。 -/
+/-- Array が自分で定義する `take_while`・`drop_while`。Enumerable の本体より先に置く。 -/
 def aryWhileMethods : Methods :=
   [enumMethod "Array" "take_while" [] [] (aryWhileBody "take_while" "%take"),
    enumMethod "Array" "drop_while" [] [] (aryWhileBody "drop_while" "%drop"),
    aryIndexM, aryDeleteBlkM, aryUniqM, aryReverseEachM]
 
-/-- 段階99: `Range#first`（CRuby 4.0.4 の `range_first`）。始まりが nil なら RangeError。引数なしなら始まり（繰り返さない）。
+/-- `Range#first`（CRuby 4.0.4 の `range_first`）。始まりが nil なら RangeError。引数なしなら始まり（繰り返さない）。
 引数 `n` があれば、負なら ArgumentError（`rb_ary_new2`。繰り返す前）、そうでなければ `each` で `n` 個まで集める（`first_i`。
 `n` が 0 でも `each` を呼ぶので、始まりが Float なら TypeError）。Integer でない `n` と、`2^24` 以上の `n`（CRuby は先に
 `n` 個ぶんの場所を取るので、大きいと NoMemoryError になりうる）は意味論の対象外。 -/
@@ -4494,7 +4487,7 @@ def rangeFirstM : MethodDef :=
                     (.seq (enumPushE enumR (.var enumX))
                       (.ite (.binop .eq (.send (.var enumR) "length" []) (.var cmpA)) (.brk .nil) .nil))))))))))
 
-/-- 段階100: `rangeIntLastE` の最後: 終わり `%l` までの `%n` 個の Integer（`%l - %n + 1` から）を新しい配列 `%r` に集める。 -/
+/-- `rangeIntLastE` の最後: 終わり `%l` までの `%n` 個の Integer（`%l - %n + 1` から）を新しい配列 `%r` に集める。 -/
 def rangeLastCollectE : Expr :=
   .seq (.assign enumR (.arr []))
     (.seq (.assign enumI (.binop .sub (.var enumL) (.var enumN)))
@@ -4503,7 +4496,7 @@ def rangeLastCollectE : Expr :=
                 (.seq (enumPushE enumR (.var enumI)) (.assign enumN (.binop .sub (.var enumN) (.int 1))))))
         (.var enumR)))
 
-/-- 段階100: 終わりが Integer で始まりが Integer か nil の Range の `last(n)`（CRuby 4.0.4 の `rb_int_range_last`）。`%l` は終わり、
+/-- 終わりが Integer で始まりが Integer か nil の Range の `last(n)`（CRuby 4.0.4 の `rb_int_range_last`）。`%l` は終わり、
 `%s` は始まり、`%a` は `n`。端を含まなければ終わりを1つ減らし、始まりが終わりより大きければ（`n` を調べる前に）空の配列。
 `n` が負なら ArgumentError。始まりがあれば `n` を長さまでに縮め、`終わり - n + 1` から終わりまでを集める。Integer でない `n`
 （CRuby は `NUM2LONG` で変換する）と long に収まらない `n`、縮めたあとで `2^24` 以上の `n` は意味論の対象外。
@@ -4523,7 +4516,7 @@ def rangeIntLastE : Expr :=
                 (.ite (.binop .ge (.var enumN) (.int 16777216)) (outOfModelE "Range#last with a count of 2**24 or more")
                   rangeLastCollectE)))))))
 
-/-- 段階100: `Range#last`（CRuby 4.0.4 の `range_last`）。終わりが nil なら RangeError。引数なしなら終わり（繰り返さない。端を
+/-- `Range#last`（CRuby 4.0.4 の `range_last`）。終わりが nil なら RangeError。引数なしなら終わり（繰り返さない。端を
 含まなくても終わりそのもの）。引数 `n` があれば、終わりが Integer で始まりが Integer か nil なら `rangeIntLastE`、ほかは
 `to_a` の `last(n)`（`rb_ary_last(rb_Array(range))`。始まりが Float か nil なら `to_a` が TypeError）。 -/
 def rangeLastM : MethodDef :=
@@ -4536,24 +4529,24 @@ def rangeLastM : MethodDef :=
               rangeIntLastE
               (.send (.send .self "to_a" []) "last" [.var cmpA]))))))
 
-/-- 組み込みのクラス `c` に使う Enumerable の本体（段階46）。Hash は `each` を `%each_assoc` に置き換える。 -/
+/-- 組み込みのクラス `c` に使う Enumerable の本体。Hash は `each` を `%each_assoc` に置き換える。 -/
 def builtinEnumMethods (c : String) : Methods :=
-  -- 段階47: Array・Range は自分の zip・minmax（Range の zip は Enumerable#zip）
+  -- Array・Range は自分の zip・minmax（Range の zip は Enumerable#zip）
   let own := if c = "Array" then [enumZipM c true, enumMinmaxM c true, enumMinmaxByM c]
     else if c = "Range" then [enumZipM c false, enumMinmaxM c true, enumMinmaxByM c] else enumZipMinmaxMethods c
-  -- 段階50: Enumerator を作るメソッドを先に置き、ブロックの要る本体はブロックなしなら Enumerator を返す
-  -- 段階99: Range は自分の `first`（`rangeFirstM`。表を前から探すので Enumerable の `first` より先に置く）
+  -- Enumerator を作るメソッドを先に置き、ブロックの要る本体はブロックなしなら Enumerator を返す
+  -- Range は自分の `first`（`rangeFirstM`。表を前から探すので Enumerable の `first` より先に置く）
   let ms := (if c = "Range" then [rangeFirstM, rangeLastM] else []) ++ (enumrMakers c).map (enumrMakerM c) ++
-    -- 段階68: Array の自分の take_while・drop_while
+    -- Array の自分の take_while・drop_while
     (if c = "Array" then aryWhileMethods else []) ++
     (enumerableMethods c ++ enumMoreMethods c false ++ own ++ enumSliceWhenMethods c).map (enumrWrapM c) ++
-    -- 段階60: 組の配列 `[x, pr]` のメソッド（Array だけ）
+    -- 組の配列 `[x, pr]` のメソッド（Array だけ）
     (if c = "Array" then enumChunkFwdMethods else [])
   if c = "Hash" then ms.map (fun m => { m with body := m.body.assocEach }) else ms
 
-/-- 段階51: `Kernel#loop`（`harness/ast.rb` がブロックつきの `loop` を内部の名前 `%loop`・`%loop_v` のトップレベルの
+/-- `Kernel#loop`（`harness/ast.rb` がブロックつきの `loop` を内部の名前 `%loop`・`%loop_v` のトップレベルの
 呼び出しに読む）。ブロックを繰り返し呼び、StopIteration で止まる。値を使わない位置（`%loop`）なら nil。
-段階56: 値を使う位置（`%loop_v`）は、CRuby と同じく StopIteration の `result`（`next` なら `each` の値、`raise StopIteration` なら nil）。
+値を使う位置（`%loop_v`）は、CRuby と同じく StopIteration の `result`（`next` なら `each` の値、`raise StopIteration` なら nil）。
 `break v` の値はどちらも v（ブロックの `break` は呼び出しまで抜ける）。 -/
 def loopStopVar : String := "%stop"
 
@@ -4564,27 +4557,27 @@ def loopM (used : Bool) : MethodDef :=
           [.send (.var loopStopVar) "%result" []]
       else .rescue (.whileLoop (.bool true) (.yield [])) [{ classes := ["StopIteration"], var := none }] [.nil] }
 
-/-- 組み込みのクラスの Enumerable の本体の表（段階46）。 -/
+/-- 組み込みのクラスの Enumerable の本体の表。 -/
 def builtinEnumTable : Methods :=
   builtinEnumMethods "Array" ++ builtinEnumMethods "Range" ++ builtinEnumMethods "Hash" ++
-    -- 段階50: Enumerator と、Integer・String の Enumerator を作るメソッド
+    -- Enumerator と、Integer・String の Enumerator を作るメソッド
     enumrMethods ++ enumrPrimMethods ++
-    -- 段階51: Kernel#loop
+    -- Kernel#loop
     [loopM false, loopM true] ++
-    -- 段階81: ArithmeticSequence
+    -- ArithmeticSequence
     aseqMethods ++
-    -- 段階119: String の Range のブロックなしの `step`
+    -- String の Range のブロックなしの `step`
     [strStepEnumrM]
 
-/-- 名前 `f` の呼び出し先を組み込みのクラスの Enumerable の本体から探す（段階46）。`blockName g` の形ならブロックつき（`true`）。 -/
+/-- 名前 `f` の呼び出し先を組み込みのクラスの Enumerable の本体から探す。`blockName g` の形ならブロックつき（`true`）。 -/
 def builtinEnumTarget? (f : String) : Option (MethodDef × Bool) :=
   match List.find? (fun (m : MethodDef) => blockName m.name == f) builtinEnumTable with
   | some m => some (m, true)
   | none => (builtinEnumTable.find? f).map (·, false)
 
-/-- メソッド `m` をブロックなしで呼ぶ（`invokeO` がメソッド表で見つけたときと、段階46 の組み込みの Enumerable の本体）。
-本体は `run m` で実行し、呼び出しの後はローカル変数（と段階5の `frames`）を元に戻す。引数の数が合わなければ ArgumentError。
-段階39: 既定引数のあるメソッドで省略した引数は、本体の前で既定値の式を評価して代入する（`MethodDef.withDefaults`）。 -/
+/-- メソッド `m` をブロックなしで呼ぶ（`invokeO` がメソッド表で見つけたときと、組み込みの Enumerable の本体）。
+本体は `run m` で実行し、呼び出しの後はローカル変数（と`frames`）を元に戻す。引数の数が合わなければ ArgumentError。
+既定引数のあるメソッドで省略した引数は、本体の前で既定値の式を評価して代入する（`MethodDef.withDefaults`）。 -/
 def invokeDefO (run : MethodDef → St → Outcome Value) (m : MethodDef) (vs : List Value) (st : St) : Outcome Value :=
   if m.params.length = vs.length then
     match withHomeO m.body.hasProcRet (m.params.zip vs) st (fun s => catchRetO (run m s)) with
@@ -4598,15 +4591,15 @@ def invokeDefO (run : MethodDef → St → Outcome Value) (m : MethodDef) (vs : 
   else
     (.error (arityError m vs), st)
 
-/-- 組み込みのクラスの Enumerable の本体を呼ぶ（段階46）。ブロックつきなら `invokeBlockO` と同じ。 -/
+/-- 組み込みのクラスの Enumerable の本体を呼ぶ。ブロックつきなら `invokeBlockO` と同じ。 -/
 def invokeBuiltinO (mode : IntMode) (run : MethodDef → St → Outcome Value) (m : MethodDef) (b : Bool) (vs : List Value)
     (st : St) : Outcome Value :=
   if b then invokeBlockO mode [m] run m.name vs st else invokeDefO run m vs st
 
-/-- メソッド表 `ms` の中のメソッドを呼ぶ。本体は `run m` で実行し、呼び出しの後はローカル変数（と段階5の `frames`）を元に戻す。
+/-- メソッド表 `ms` の中のメソッドを呼ぶ。本体は `run m` で実行し、呼び出しの後はローカル変数（と`frames`）を元に戻す。
 引数の数が合わなければ ArgumentError、見つからなければ `missingMethod`。
-名前が `blockName g` の形なら、ブロックを渡して `g` を呼ぶ（`invokeBlockO`。段階5）。
-名前が `procArgName g` の形なら Proc を `&blk` に渡して `g` を呼び（`invokeProcArgO`）、`procCallName` なら Proc を呼ぶ（`invokeProcO`。段階8）。 -/
+名前が `blockName g` の形なら、ブロックを渡して `g` を呼ぶ（`invokeBlockO`）。
+名前が `procArgName g` の形なら Proc を `&blk` に渡して `g` を呼び（`invokeProcArgO`）、`procCallName` なら Proc を呼ぶ（`invokeProcO`）。 -/
 def invokeO (mode : IntMode) (ms : Methods) (run : MethodDef → St → Outcome Value) (f : String) (vs : List Value)
     (st : St) : Outcome Value :=
   match ms.find? f with
@@ -4619,19 +4612,19 @@ def invokeO (mode : IntMode) (ms : Methods) (run : MethodDef → St → Outcome 
       | none =>
         if f = procCallName then invokeProcO mode run vs st
         else
-          -- 段階46: 組み込みのクラスの Enumerable の本体
+          -- 組み込みのクラスの Enumerable の本体
           match builtinEnumTarget? f with
           | some (m, b) => invokeBuiltinO mode run m b vs st
           | none => (.error (missingMethod mode f), st)
   | some m => invokeDefO run m vs st
 
-/-- 作りかけの値オブジェクトをヒープに移す内部のメソッド名（段階4）。 -/
+/-- 作りかけの値オブジェクトをヒープに移す内部のメソッド名。 -/
 def allocName : String := "%alloc"
 
 /-- `obj.initialize(...)`（Ruby では private なので NoMethodError だが、メッセージの形を決めずに意味論の対象外にする）。 -/
 def initPrivate : Error := .outOfModel "calling initialize directly (it is private)"
 
-/-- 配列を作る String のメソッド（段階34）: `split`・`split(sep)`（sep は String）・`chars`。 -/
+/-- 配列を作る String のメソッド: `split`・`split(sep)`（sep は String）・`chars`。 -/
 def strAllocO (s : String) (f : String) (vs : List Value) (st : St) : Outcome Value :=
   match f, vs with
   | "split", [] => allocO "Array" (.arr ((strSplit s none).map .str)) st
@@ -4639,14 +4632,14 @@ def strAllocO (s : String) (f : String) (vs : List Value) (st : St) : Outcome Va
   | "chars", [] => allocO "Array" (.arr ((strChars s).map .str)) st
   | f, vs => (.error (.outOfModel s!"String#{f} with {vs.length} argument(s) is not in the semantics"), st)
 
-/-- 組み込みのクラスの値への呼び出し（段階40）。Integer・Float・String の値で、組み込みのメソッドの名前でなければ、
+/-- 組み込みのクラスの値への呼び出し。Integer・Float・String の値で、組み込みのメソッドの名前でなければ、
 そのクラスを開いて足したメソッド `C#f` をレシーバを1つ目の引数にして呼ぶ（`inv`）。ほかは組み込みのメソッド（`evalSend`）。 -/
 def primSendO (mode : IntMode) (inv : String → List Value → St → Outcome Value) (v : Value) (f : String)
     (vs : List Value) (st : St) : Outcome Value :=
   match v with
   | .int _ | .float _ | .str _ =>
     if isBuiltinMethod v.className f then liftE st (evalSend mode v f vs)
-    -- 段階43: 組み込みの `<=>`（開いたクラスでは定義させない）
+    -- 組み込みの `<=>`（開いたクラスでは定義させない）
     else if f = "<=>" then liftE st (spaceshipL mode v vs)
     else inv (methodKey v.className f) (v :: vs) st
   | _ => if f = "<=>" then liftE st (spaceshipL mode v vs) else liftE st (evalSend mode v f vs)
@@ -4657,43 +4650,43 @@ def dispatchO (mode : IntMode) (inv : String → List Value → St → Outcome V
     (vs : List Value) (st : St) : Outcome Value :=
   match v with
   | .obj c fs =>
-    -- `%alloc` は、ヒープに置くクラスの initialize の先頭で、作りかけの値オブジェクトをヒープに移す（段階4）。
+    -- `%alloc` は、ヒープに置くクラスの initialize の先頭で、作りかけの値オブジェクトをヒープに移す。
     -- `%` を含む名前は Ruby のメソッド名にならないので、Ruby のプログラムからは呼べない
     if f = allocName then allocO c (.fields fs) st
     else if f = "initialize" then (.error initPrivate, st) else inv (methodKey c f) (v :: vs) st
   | .ref c a =>
-    -- 段階46: 組み込みのメソッドが扱わない Enumerable のメソッドは、Enumerable の本体（`builtinEnumTable`）
+    -- 組み込みのメソッドが扱わない Enumerable のメソッドは、Enumerable の本体（`builtinEnumTable`）
     if c = "Array" then (if enumFallback "Array" f false then inv (methodKey "Array" f) (v :: vs) st else arraySendO mode a f vs st)
     else if c = "Hash" then (if enumFallback "Hash" f false then inv (methodKey "Hash" f) (v :: vs) st else hashSendO a f vs st)
     else if c = "Proc" then
-      -- Proc のメソッドは `call` だけ（段階8）
+      -- Proc のメソッドは `call` だけ
       if f = "call" then inv procCallName (v :: vs) st
       else (.error (.outOfModel s!"Proc#{f} is not in the semantics"), st)
-    -- 段階40: すでにヒープにあるオブジェクトの `%alloc`（継承したクラスの initialize が2度移そうとしたとき）は何もしない
+    -- すでにヒープにあるオブジェクトの `%alloc`（継承したクラスの initialize が2度移そうとしたとき）は何もしない
     else if f = allocName then (.ok v, st)
     else if f = "initialize" then (.error initPrivate, st) else inv (methodKey c f) (v :: vs) st
   | .str s =>
-    -- 段階34: 配列を作る String のメソッド（`split`・`chars`）。ほかは `evalSend`
+    -- 配列を作る String のメソッド（`split`・`chars`）。ほかは `evalSend`
     if f = "split" ∨ f = "chars" then strAllocO s f vs st else primSendO mode inv v f vs st
-  -- 段階46: Range の Enumerable のメソッド
+  -- Range の Enumerable のメソッド
   | .range _ _ _ => if enumFallback "Range" f false then inv (methodKey "Range" f) (v :: vs) st else primSendO mode inv v f vs st
-  -- 段階97: Float の Range も同じ（Enumerable の本体は `each` で TypeError になる。`frangeFallback`）
-  -- 段階118: String の Range のブロックなしの `step` は Enumerator（ArithmeticSequence でない）なので本体に渡さない
+  -- Float の Range も同じ（Enumerable の本体は `each` で TypeError になる。`frangeFallback`）
+  -- String の Range のブロックなしの `step` は Enumerator（ArithmeticSequence でない）なので本体に渡さない
   | .frange lo hi _ =>
     if frangeFallback hi f && !(lo.isStr && f = "step") then inv (methodKey "Range" f) (v :: vs) st
-    -- 段階119: その `step` は Enumerator を作る `strStepEnumrM`
+    -- その `step` は Enumerator を作る `strStepEnumrM`
     else if lo.isStr && f = "step" then inv (methodKey "Range" strStepName) (v :: vs) st
     else primSendO mode inv v f vs st
   | _ => primSendO mode inv v f vs st
 
 /-- レシーバの値 `v` でメソッド `f` を呼ぶと、メソッド表のどの名前のメソッドを呼ぶか（ユーザー定義のクラスのオブジェクトのときだけ。
 組み込みのクラス・`initialize`・`%alloc` は `none`）。`decide` で計算できる。
-`dispatchO` と同じ場合分けで、`bin/spinelean` の文ごとの仕様（段階30）が使う。意味論の定義には使わない。 -/
+`dispatchO` と同じ場合分けで、`bin/spinelean` の文ごとの仕様が使う。意味論の定義には使わない。 -/
 def userTarget : Value → String → Option String
   | .obj c _, f => if f = allocName ∨ f = "initialize" then none else some (methodKey c f)
   | .ref c _, f =>
     if c = "Array" ∨ c = "Hash" ∨ c = "Proc" ∨ f = allocName ∨ f = "initialize" then none else some (methodKey c f)
-  -- 段階40: 組み込みのクラスを開いて足したメソッド
+  -- 組み込みのクラスを開いて足したメソッド
   | .int _, f => if isBuiltinMethod "Integer" f ∨ f = "<=>" then none else some (methodKey "Integer" f)
   | .float _, f => if isBuiltinMethod "Float" f ∨ f = "<=>" then none else some (methodKey "Float" f)
   | .str _, f => if f = "split" ∨ f = "chars" ∨ isBuiltinMethod "String" f ∨ f = "<=>" then none else some (methodKey "String" f)
@@ -4703,7 +4696,7 @@ def userTarget : Value → String → Option String
     (f : String) (vs : List Value) (st : St) (hb : isBuiltinMethod "Integer" f = true) :
     dispatchO mode inv (.int n) f vs st = liftE st (evalSend mode (.int n) f vs) := by
   simp only [dispatchO, primSendO, Value.className, hb, ite_true]
-/-- 段階40: Integer を開いて足したメソッド。 -/
+/-- Integer を開いて足したメソッド。 -/
 theorem dispatchO_int_open (mode : IntMode) (inv : String → List Value → St → Outcome Value) (n : Int)
     (f : String) (vs : List Value) (st : St) (hb : isBuiltinMethod "Integer" f = false) (hf : (f = "<=>") = False) :
     dispatchO mode inv (.int n) f vs st = inv (methodKey "Integer" f) (.int n :: vs) st := by
@@ -4725,15 +4718,15 @@ theorem dispatchO_int_open (mode : IntMode) (inv : String → List Value → St 
     (hb : isBuiltinMethod "String" f = true) :
     dispatchO mode inv (.str s) f vs st = liftE st (evalSend mode (.str s) f vs) := by
   simp only [dispatchO, primSendO, Value.className, h1, h2, hb, or_self, ite_false, ite_true]
-/-- 配列を作る String のメソッド（段階34）。 -/
+/-- 配列を作る String のメソッド。 -/
 theorem dispatchO_str_alloc (mode : IntMode) (inv : String → List Value → St → Outcome Value) (s : String)
     (f : String) (vs : List Value) (st : St) (h : f = "split" ∨ f = "chars") :
     dispatchO mode inv (.str s) f vs st = strAllocO s f vs st := by
   simp only [dispatchO, h, ite_true]
 
-/-- `puts(vs)`。値オブジェクトを出力すると Ruby はアドレスを含む文字列（`#<C:0x...>`）を出すので、意味論の対象外（段階3）。
-段階20: Hash は `inspect` の文字列（`objToS?`）を1行として出す。
-段階21: 配列は要素ごとの行（入れ子は平らにする。`putsLinesTop?`）。ほかのオブジェクトは、これまでどおり対象外。 -/
+/-- `puts(vs)`。値オブジェクトを出力すると Ruby はアドレスを含む文字列（`#<C:0x...>`）を出すので、意味論の対象外。
+Hash は `inspect` の文字列（`objToS?`）を1行として出す。
+配列は要素ごとの行（入れ子は平らにする。`putsLinesTop?`）。ほかのオブジェクトは、これまでどおり対象外。 -/
 def putsO (vs : List Value) (st : St) : Outcome Value :=
   if vs.any Value.isObj then
     match vs.mapM (fun v => if v.isObj then putsLinesTop? st.heap v else some [v.putsLine]) with
@@ -4743,23 +4736,23 @@ def putsO (vs : List Value) (st : St) : Outcome Value :=
     let lines := if vs.isEmpty then [""] else vs.map Value.putsLine
     (.ok .nil, { st with out := (lines.map (· ++ "\n")).reverse ++ st.out })
 
-/-- 式展開。値オブジェクトを埋め込むのは `puts` と同じ理由で意味論の対象外（段階3）。 -/
+/-- 式展開。値オブジェクトを埋め込むのは `puts` と同じ理由で意味論の対象外。 -/
 def interpO (vs : List Value) (st : St) : Outcome Value :=
   if vs.any Value.isObj then
-    -- 段階20: Hash は `inspect` の文字列を埋め込む（段階21: 配列も）
+    -- Hash は `inspect` の文字列を埋め込む（配列も）
     match vs.mapM (fun v => if v.isObj then objToS? st.heap v else some v.toS) with
     | some ss => (.ok (.str (String.join ss)), st)
     | none => (.error (.outOfModel "interpolation of an object (its to_s shows the address)"), st)
   else (.ok (.str (interpStr vs)), st)
 
-/-- `p` の値（段階29）: 引数なしなら nil、1つならその値、2つ以上なら引数を並べた新しい配列（CRuby の `rb_f_p`）。 -/
+/-- `p` の値: 引数なしなら nil、1つならその値、2つ以上なら引数を並べた新しい配列（CRuby の `rb_f_p`）。 -/
 def pResultO (vs : List Value) (st : St) : Outcome Value :=
   match vs with
   | [] => (.ok .nil, st)
   | [v] => (.ok v, st)
   | vs => allocO "Array" (.arr vs) st
 
-/-- `p(vs)`（段階29。docs/decisions/2026-12-01-p.md）。それぞれの `inspect`（`inspectTop?`）を1行ずつ出してから、
+/-- `p(vs)`（docs/decisions/2026-12-01-p.md）。それぞれの `inspect`（`inspectTop?`）を1行ずつ出してから、
 `pResultO` の値を返す。`inspect` が意味論で定まらない値（値オブジェクト・Proc・非 ASCII の文字列、
 それらを含む配列・Hash）があれば、何も出さずに意味論の対象外にする。 -/
 def pO (vs : List Value) (st : St) : Outcome Value :=
@@ -4767,7 +4760,7 @@ def pO (vs : List Value) (st : St) : Outcome Value :=
   | some ls => pResultO vs { st with out := (ls.map (· ++ "\n")).reverse ++ st.out }
   | none => (.error (.outOfModel "p of a value whose inspect is not in the semantics"), st)
 
-/-- `print(vs)`（段階49。docs/decisions/2026-12-03-format-print.md）。それぞれの `to_s`（式展開と同じ。配列と Hash は `inspect`、
+/-- `print(vs)`（docs/decisions/2026-12-03-format-print.md）。それぞれの `to_s`（式展開と同じ。配列と Hash は `inspect`、
 値オブジェクトなどは意味論の対象外で何も出さない）を、改行を足さずに続けて出す。値は nil。 -/
 def printO (vs : List Value) (st : St) : Outcome Value :=
   match vs.mapM (fun v => if v.isObj then objToS? st.heap v else some v.toS) with
@@ -4782,19 +4775,19 @@ def printO (vs : List Value) (st : St) : Outcome Value :=
     interpO vs st = (.ok (.str (interpStr vs)), st) := by
   simp [interpO, h]
 
-/-! ## ブロック（段階4）
+/-! ## ブロック
 
 ブロックは呼び出しの外に出ない（Proc にならない）ので、呼び出した側のローカル変数の上で本体を実行する。
 ブロックの引数とブロックの中だけの変数（`ls`、Prism が決める）は、本体の後で呼び出し前の状態に戻す。 -/
 
 /-- ブロックを1回呼ぶ。引数を束縛して本体 `run` を実行し、ブロックの中だけの変数を戻す。
-Hash の `each` が渡すキーと値の2つを引数2つのブロックで受けるものは段階17 から扱う。
-段階48（docs/decisions/2026-12-03-block-splat.md）: 引数が2つ以上のブロックは、`yield` で呼ばれるブロックと同じく、
+Hash の `each` が渡すキーと値の2つを引数2つのブロックで受けるものは扱う。
+docs/decisions/2026-12-03-block-splat.md: 引数が2つ以上のブロックは、`yield` で呼ばれるブロックと同じく、
 配列を1つだけ渡されたら要素に分解し（`yieldArgs`。`[[1, 2]].map { |a, b| ... }`）、足りない引数は nil、多い値は捨てる（Ruby の Proc と同じ）。
 引数のないブロックは値を捨てる。引数が1つのブロックに値を2つ以上渡す形（Hash の `each { |pair| ... }` は CRuby では組の配列を渡す）は、
 今までどおり意味論の対象外。
-本体の `next v` は値 v で本体を終え、`break v` は変数を戻してから外（`blockSendO`）に伝える（段階7）。
-段階92（docs/decisions/2026-12-05-uniq-receiver-mut.md）: 例外で抜けたときも `frames` は本体の後のものを残す。本体の中の `yield`
+本体の `next v` は値 v で本体を終え、`break v` は変数を戻してから外（`blockSendO`）に伝える。
+docs/decisions/2026-12-05-uniq-receiver-mut.md: 例外で抜けたときも `frames` は本体の後のものを残す。本体の中の `yield`
 （Enumerable の本体や、`@xs.each { |x| yield x }` のようにメソッドの中で書いたブロック）が書き戻した呼び出し元の変数を消さない
 （例外のときも、本体の中の呼び出しはそれぞれ積んだ分を戻しているので、`frames` の長さは入ったときと同じ）。 -/
 def blockO (ps ls : List String) (run : St → Outcome Value) (ws : List Value) (st : St) : Outcome Value :=
@@ -4829,11 +4822,11 @@ def arrNext (a : Nat) (i : Nat) (st : St) : Option Value :=
 /-- `n.times` の `i` 回目。 -/
 def timesNext (n : Int) (i : Nat) (_ : St) : Option Value := if (i : Int) < n then some (.int i) else none
 
-/-- Range `a..b`（`x` なら `a...b`）の `i` 回目（段階11）。 -/
+/-- Range `a..b`（`x` なら `a...b`）の `i` 回目。 -/
 def rangeNext (a b : Int) (x : Bool) (i : Nat) (_ : St) : Option Value :=
   if (if x then a + i < b else a + i ≤ b) then some (.int (a + i)) else none
 
-/-- 繰り返しの結果 `x` が正常なら `k` に続け、ブロックの `break v` なら値 v で終える（段階7）。 -/
+/-- 繰り返しの結果 `x` が正常なら `k` に続け、ブロックの `break v` なら値 v で終える。 -/
 def catchBrkO (x : Outcome α) (k : α → St → Outcome Value) : Outcome Value :=
   match x with
   | (.ok a, s) => k a s
@@ -4850,7 +4843,7 @@ def catchBrkO (x : Outcome α) (k : α → St → Outcome Value) : Outcome Value
 @[simp] theorem catchBrkO_outOfModel (m : String) (s : St) (k : α → St → Outcome Value) :
     catchBrkO (.error (.outOfModel m), s) k = (.error (.outOfModel m), s) := rfl
 
-/-- Hash の `each` の `i` 回目（段階17）: いまの `i` 番目の組のキーと値をブロックに渡す（値の書き換えは後の回に見える）。
+/-- Hash の `each` の `i` 回目: いまの `i` 番目の組のキーと値をブロックに渡す（値の書き換えは後の回に見える）。
 `each` の間はキーを足せず（RuntimeError）、消せない（対象外）ので、組の数は変わらない。 -/
 def hashEntry? (a : Nat) (ws : List Value) (st : St) : Option (Value × Value) :=
   match ws, hashGet st.heap a with
@@ -4862,7 +4855,7 @@ def hashEntryBlk (blk : List Value → St → Outcome Value) (a : Nat) (ws : Lis
   | some (k, v) => blk [k, v] st
   | none => (.error danglingError, st)
 
-/-- Enumerable の本体から呼ぶ Hash の `each` の `i` 回目（段階46）: キーと値の組の新しい配列 `[k, v]` を1つ渡す
+/-- Enumerable の本体から呼ぶ Hash の `each` の `i` 回目: キーと値の組の新しい配列 `[k, v]` を1つ渡す
 （CRuby の `each_pair_i` が `rb_assoc_new` で作る）。 -/
 def hashAssocBlk (blk : List Value → St → Outcome Value) (a : Nat) (ws : List Value) (st : St) : Outcome Value :=
   match hashEntry? a ws st with
@@ -4875,7 +4868,7 @@ def hashIterSet (f : Nat → Nat) (a : Nat) (st : St) : St :=
   | some (.hash es d n) => st.setHeap a (.hash es d (f n))
   | _ => st
 
-/-- Hash の組ごとの繰り返しの共通の形（段階17・18）: `W` に `[.int i]`（`i` 回目）を渡して組の数だけ呼び、集めた値を `k` に渡す。
+/-- Hash の組ごとの繰り返しの共通の形: `W` に `[.int i]`（`i` 回目）を渡して組の数だけ呼び、集めた値を `k` に渡す。
 始める前に `each` の数を1つ増やし、終わったら（`break`・例外・`return` で抜けても）1つ減らす（Ruby の `hash_foreach_ensure` と同じ）。
 `map`・`select`・`sum` も CRuby では `each` と同じ `rb_hash_foreach` で回るので、中で新しいキーを足すと RuntimeError になる。 -/
 def hashIterO (W : List Value → St → Outcome Value) (bound : Nat) (a : Nat) (k : List Value → St → Outcome Value)
@@ -4886,13 +4879,13 @@ def hashIterO (W : List Value → St → Outcome Value) (bound : Nat) (a : Nat) 
     let x := catchBrkO (blockLoop W (timesNext es.length) 0 bound (hashIterSet (· + 1) a st)) k
     (x.1, hashIterSet (· - 1) a x.2)
 
-/-- `h.each { |k, v| ... }`（段階17）: 組ごとにキーと値をブロックに渡し、`h` を返す。 -/
+/-- `h.each { |k, v| ... }`: 組ごとにキーと値をブロックに渡し、`h` を返す。 -/
 def hashEachO (blk : List Value → St → Outcome Value) (bound : Nat) (v : Value) (a : Nat) (st : St) : Outcome Value :=
   hashIterO (hashEntryBlk blk a) bound a (fun _ st' => (.ok v, st')) st
 
-/-! ## map・select・reject・sum（段階18。docs/decisions/2026-12-01-map-select-sum.md） -/
+/-! ## map・select・reject・sum（docs/decisions/2026-12-01-map-select-sum.md） -/
 
-/-- ブロックの前後に手を加える（段階18）。`pre` は繰り返しが渡すもの（添字など）からブロックに渡す値を作り、
+/-- ブロックの前後に手を加える。`pre` は繰り返しが渡すもの（添字など）からブロックに渡す値を作り、
 `post` はブロックの値から繰り返しが集める値を作る（繰り返しが渡したもの・ブロックに渡した値・ブロックの値・ブロックの後の状態から）。 -/
 def postBlk (blk : List Value → St → Outcome Value) (pre : List Value → St → Option (List Value))
     (post : List Value → List Value → Value → St → Value) (ws : List Value) (st : St) : Outcome Value :=
@@ -4968,19 +4961,19 @@ def blockSumO (mode : IntMode) (init : Value) (rs : List Value) (st : St) : Outc
   | .error (.exc _ _ _) => (.error (.outOfModel "sum with a block that overflows int64 (Spinel mode)"), st)
   | .error e => (.error e, st)
 
-/-- 初期値つきのブロックつきの `sum`（段階20）。初期値が Float のときは、配列（`rb_ary_sum`）と Range・Hash（Enumerable）で足し方が違う
+/-- 初期値つきのブロックつきの `sum`。初期値が Float のときは、配列（`rb_ary_sum`）と Range・Hash（Enumerable）で足し方が違う
 （`sumArrInit`・`sumEnumInit`）。それ以外は `blockSumO`。 -/
 def blockSumInitO (mode : IntMode) (enum : Bool) (init : Value) (rs : List Value) (st : St) : Outcome Value :=
   match init with
   | .float _ => liftE st (if enum then sumEnumInit mode init rs else sumArrInit mode init rs)
   | _ => blockSumO mode init rs st
 
-/-! ## count・inject（段階19。docs/decisions/2026-12-01-count-sort-inject.md） -/
+/-! ## count・inject（docs/decisions/2026-12-01-count-sort-inject.md） -/
 
 /-- ブロックの値のうち真のものの数（`count { ... }`）。 -/
 def countTruthy (rs : List Value) (st : St) : Outcome Value := (.ok (.int (rs.countP Value.truthy)), st)
 
-/-- `inject` の繰り返し（段階19）: `acc` は途中の値（初期値がなく、まだ要素を1つも見ていなければ none）。
+/-- `inject` の繰り返し: `acc` は途中の値（初期値がなく、まだ要素を1つも見ていなければ none）。
 最初の要素は（初期値がなければ）ブロックを呼ばずに途中の値にし、あとは途中の値と要素の2つをブロックに渡して、ブロックの値を次の途中の値にする
 （CRuby の `inject_i`。`each` で回るので、配列は毎回いまの長さを読み直す）。終わったら途中の値（空なら nil）。 -/
 def injLoop (blk : List Value → St → Outcome Value) (next : Nat → St → Option Value) (i : Nat) :
@@ -4999,7 +4992,7 @@ def injectO (blk : List Value → St → Outcome Value) (next : Nat → St → O
     (st : St) : Outcome Value :=
   catchBrkO (injLoop blk next 0 bound init st) (fun v st' => (.ok v, st'))
 
-/-! ## each_with_index（段階20。docs/decisions/2026-12-01-each-with-index.md） -/
+/-! ## each_with_index（docs/decisions/2026-12-01-each-with-index.md） -/
 
 /-- 繰り返し `next` の `i` 回目があれば、渡すものを添字 `[.int i]` にする（`each_with_index`）。 -/
 def idxNext (next : Nat → St → Option Value) (i : Nat) (st : St) : Option Value := (next i st).map (fun _ => .int i)
@@ -5019,7 +5012,7 @@ def eachIdxO (blk : List Value → St → Outcome Value) (next : Nat → St → 
     (st : St) : Outcome Value :=
   catchBrkO (blockLoop (postBlk blk (idxPairPre next) valPost) (idxNext next) 0 bound st) (fun _ st' => (.ok recv, st'))
 
-/-! ## upto・downto・each_char・each_slice（段階35。docs/decisions/2026-12-02-block-builtins.md） -/
+/-! ## upto・downto・each_char・each_slice（docs/decisions/2026-12-02-block-builtins.md） -/
 
 /-- `n.downto(m)` の `i` 回目（n から1つずつ減らして m まで）。 -/
 def downNext (n m : Int) (i : Nat) (_ : St) : Option Value := if m ≤ n - i then some (.int (n - i)) else none
@@ -5047,7 +5040,7 @@ def eachSliceO (blk : List Value → St → Outcome Value) (bound : Nat) (recv :
   if k ≤ 0 then (.error (.exc "ArgumentError" "invalid slice size"), st)
   else catchBrkO (blockLoop (sliceBlk blk a k.toNat) (sliceNext a k.toNat) 0 bound st) (fun _ st' => (.ok recv, st'))
 
-/-! ## step・each_with_object（段階45。docs/decisions/2026-12-02-enum-more.md） -/
+/-! ## step・each_with_object（docs/decisions/2026-12-02-enum-more.md） -/
 
 /-- `(a..b).step(s)`（`x` なら `a...b`）・`a.step(b, s)` の `i` 回目（Integer だけ）: `a + i * s`。s が正なら b 以下（`a...b` なら b 未満）の
 あいだ、負なら b 以上（`a...b` なら b より大きい）あいだ（CRuby の range_step・num_step の fixnum の場合）。値はいつも a と b のあいだにある。 -/
@@ -5055,16 +5048,16 @@ def stepNext (a b : Int) (x : Bool) (s : Int) (i : Nat) (_ : St) : Option Value 
   let v := a + i * s
   if (if 0 < s then (if x then v < b else v ≤ b) else (if x then b < v else b ≤ v)) then some (.int v) else none
 
-/-- `step` のブロックつきの呼び出し（段階45）: s が 0 なら ArgumentError「step can't be 0」、そうでなければ値を順にブロックに渡し、受け手を返す。 -/
+/-- `step` のブロックつきの呼び出し: s が 0 なら ArgumentError「step can't be 0」、そうでなければ値を順にブロックに渡し、受け手を返す。 -/
 def stepO (blk : List Value → St → Outcome Value) (bound : Nat) (recv : Value) (a b : Int) (x : Bool) (s : Int) (st : St) :
     Outcome Value :=
   if s = 0 then (.error (.exc "ArgumentError" "step can't be 0"), st)
   else catchBrkO (blockLoop blk (stepNext a b x s) 0 bound st) (fun _ st' => (.ok recv, st'))
 
-/-- Float の `step` の `i` 回目（段階47。`floatStepAt`）。 -/
+/-- Float の `step` の `i` 回目（`floatStepAt`）。 -/
 def fstepNext (beg fin unit n : Float.Model) (i : Nat) (_ : St) : Option Value := (floatStepAt beg fin unit n i).map .float
 
-/-- Float が絡む `step` のブロックつきの呼び出し（段階47。docs/decisions/2026-12-02-float-step.md）: 始まり `b`・終わり `e`・幅 `s` の
+/-- Float が絡む `step` のブロックつきの呼び出し（docs/decisions/2026-12-02-float-step.md）: 始まり `b`・終わり `e`・幅 `s` の
 どれかが Float のとき、CRuby は `ruby_float_step` で回す（Integer は倍精度にする）。幅が 0（`0.0`・`-0.0` を含む）なら
 ArgumentError「step can't be 0」（`rb_equal(step, 0)`）。どれかが数でなければ意味論の対象外。受け手を返す。 -/
 def fstepO (blk : List Value → St → Outcome Value) (bound : Nat) (recv : Value) (b e s : Value) (x : Bool) (st : St) :
@@ -5075,7 +5068,7 @@ def fstepO (blk : List Value → St → Outcome Value) (bound : Nat) (recv : Val
     else catchBrkO (blockLoop blk (fstepNext b' e' s' (floatStepSize b' e' s' x)) 0 bound st) (fun _ st' => (.ok recv, st'))
   | _, _, _ => (.error (.outOfModel "step with a non-numeric argument"), st)
 
-/-! ### 終わりのない step とキーワード引数（段階84。docs/decisions/2026-12-04-endless-step.md） -/
+/-! ### 終わりのない step とキーワード引数（docs/decisions/2026-12-04-endless-step.md） -/
 
 /-- CRuby の Fixnum の範囲（64 ビットの環境で `-2^62` 以上 `2^62` 未満）。 -/
 def fixnumOk (v : Int) : Bool := decide (-(2 ^ 62) ≤ v) && decide (v < 2 ^ 62)
@@ -5105,7 +5098,7 @@ def infStepO (blk : List Value → St → Outcome Value) (bound : Nat) (recv : V
 - 終わりが nil なら終わりがない（CRuby は終わりを幅の符号の向きの Float の無限大にする）。始まりと幅が Integer なら
   Integer を `a + i * s` で渡し続け（`fixBlk`）、Float が絡めば `ruby_float_step`（`fstepO`）
 - 終わりが幅の向きの Float の無限大で、始まりと幅が Integer のときも Integer を渡す（CRuby の `inf` の場合）
-- ほかは段階45 の `stepO`・段階47 の `fstepO`。
+- ほかは`stepO`・`fstepO`。
 始まりか幅が Fixnum でない終わりのない列は、CRuby が Float で回すので意味論の対象外。 -/
 def numStepO (blk : List Value → St → Outcome Value) (bound : Nat) (recv lim s : Value) (st : St) : Outcome Value :=
   match recv, lim, s with
@@ -5128,15 +5121,15 @@ def numStepKwO (blk : List Value → St → Outcome Value) (bound : Nat) (recv :
   | none => (.error (.outOfModel "step with keywords other than to: and by:"), st)
 
 
-/-- 段階98: 始まりが Integer（`a`）で終わりが Float（`hi`）の Range の `i` 回目に渡す値（CRuby の `range_each_func`:
+/-- 始まりが Integer（`a`）で終わりが Float（`hi`）の Range の `i` 回目に渡す値（CRuby の `range_each_func`:
 `r_less(v, e)` が負（端を含めば 0 以下）のうち `v` を渡し、`v.succ` に進む）。 -/
 def frangeNext (a : Int) (hi : RangeEnd) (x : Bool) (i : Nat) (_ : St) : Option Value :=
-  -- 段階99: 終わりのない Range（`range_each` の `FIXNUM_P(beg) && NIL_P(end)` の枝）は止まらない
+  -- 終わりのない Range（`range_each` の `FIXNUM_P(beg) && NIL_P(end)` の枝）は止まらない
   if hi = .nil then some (.int (a + i)) else
   if (if x then ordLt (numOrd (.int (a + i)) hi.toValue) else ordLe (numOrd (.int (a + i)) hi.toValue)) then
     some (.int (a + i)) else none
 
-/-- 段階118: String の Range の `each` と `String#upto` の繰り返し（`blockLoop` と同じ形で、添字の代わりに `StrWalk` を進める）。 -/
+/-- String の Range の `each` と `String#upto` の繰り返し（`blockLoop` と同じ形で、添字の代わりに `StrWalk` を進める）。 -/
 def walkLoop (blk : List Value → St → Outcome Value) : StrWalk → Nat → St → Outcome (List Value)
   | _, 0, st => (.error .outOfFuel, st)
   | w, n + 1, st =>
@@ -5146,7 +5139,7 @@ def walkLoop (blk : List Value → St → Outcome Value) : StrWalk → Nat → S
     | .ok (some (s, w')) =>
       bindO (blk [.str s] st) (fun v st1 => bindO (walkLoop blk w' n st1) (fun vs st2 => (.ok (v :: vs), st2)))
 
-/-- 段階118: `b` から `e` までの String の Range の `each`（`e` が none なら終わりのない Range）と、`b.upto(e, x)` のブロックつきの
+/-- `b` から `e` までの String の Range の `each`（`e` が none なら終わりのない Range）と、`b.upto(e, x)` のブロックつきの
 呼び出し（CRuby の `range_each` の String の枝と `rb_str_upto`。どちらも `rb_str_upto_each` で回し、受け手を返す）。 -/
 def strUptoO (blk : List Value → St → Outcome Value) (bound : Nat) (recv : Value) (b : String) (e : Option String) (x : Bool)
     (st : St) : Outcome Value :=
@@ -5154,7 +5147,7 @@ def strUptoO (blk : List Value → St → Outcome Value) (bound : Nat) (recv : V
   | .error err => (.error err, st)
   | .ok w => catchBrkO (walkLoop blk w bound st) (fun _ st' => (.ok recv, st'))
 
-/-- 段階119: 整数の幅 `k` の String の Range の `step` の繰り返し（CRuby 4.0.4 の `range_step` の String の枝。`rb_str_upto_each` の
+/-- 整数の幅 `k` の String の Range の `step` の繰り返し（CRuby 4.0.4 の `range_step` の String の枝。`rb_str_upto_each` の
 要素ごとに `step_i_iter` が数え `c` を1減らし、0 になった要素だけをブロックに渡して数えを `k` に戻す）。数えは 1 から始まるので最初の
 要素は必ず渡す。`k` が 0 以下なら数えが 0 に戻らないので、2つ目からは渡さずに最後まで進む。 -/
 def walkEveryLoop (blk : List Value → St → Outcome Value) (k : Int) : StrWalk → Int → Nat → St → Outcome (List Value)
@@ -5168,7 +5161,7 @@ def walkEveryLoop (blk : List Value → St → Outcome Value) (k : Int) : StrWal
         bindO (blk [.str s] st) (fun v st1 => bindO (walkEveryLoop blk k w' k n st1) (fun vs st2 => (.ok (v :: vs), st2)))
       else walkEveryLoop blk k w' (c - 1) n st
 
-/-- 段階119: 整数の幅 `k` の String の Range の `step` のブロックつきの呼び出し（`walkEveryLoop`。受け手を返す）。幅が Fixnum でなければ
+/-- 整数の幅 `k` の String の Range の `step` のブロックつきの呼び出し（`walkEveryLoop`。受け手を返す）。幅が Fixnum でなければ
 CRuby は `String#+` の枝に進むので意味論の対象外。 -/
 def strStepO (blk : List Value → St → Outcome Value) (bound : Nat) (recv : Value) (b : String) (e : Option String) (x : Bool)
     (k : Int) (st : St) : Outcome Value :=
@@ -5177,7 +5170,7 @@ def strStepO (blk : List Value → St → Outcome Value) (bound : Nat) (recv : V
   | .error err => (.error err, st)
   | .ok w => catchBrkO (walkEveryLoop blk k w 1 bound st) (fun _ st' => (.ok recv, st'))
 
-/-- 段階119: String の幅 `t` の String の Range の `step` の `i` 番目（CRuby 4.0.4 の `range_step` の `+` で進む枝）: `b` に `t` を `i` 回
+/-- String の幅 `t` の String の Range の `step` の `i` 番目（CRuby 4.0.4 の `range_step` の `+` で進む枝）: `b` に `t` を `i` 回
 つないだ文字列。終わりのない Range は止まらない。終わりがあれば、`dir`（始まりと終わりの `<=>`）が 0 なら端を含むときだけ始まりを1つ、
 `b + t` の向きが `dir` と同じなら、終わりとの `<=>` が `dir` のうち（端を含めば 0 のものまで）渡す。ほかは何も渡さない。 -/
 def strPlusNext (b t : String) (e : Option String) (x : Bool) (i : Nat) (_ : St) : Option Value :=
@@ -5192,10 +5185,10 @@ def strPlusNext (b t : String) (e : Option String) (x : Bool) (i : Nat) (_ : St)
       if c = dir || (!x && c = 0) then some (.str v) else none
     else none
 
-/-- `each_with_object(memo)` のブロック（段階45）: 要素と memo の2つを渡す（CRuby の `rb_yield_values(2, i, memo)`）。 -/
+/-- `each_with_object(memo)` のブロック: 要素と memo の2つを渡す（CRuby の `rb_yield_values(2, i, memo)`）。 -/
 def memoBlk (blk : List Value → St → Outcome Value) (m : Value) (ws : List Value) (st : St) : Outcome Value := blk (ws ++ [m]) st
 
-/-- 段階84: `blockSendO` のほかの場合に当てはまらない呼び出しのうち、終わりが Float の `n.step(m)`・`n.step(m, s)`（`numStepO`）と、終わりのない `n.step { ... }`・`n.step(nil, s) { ... }` と
+/-- `blockSendO` のほかの場合に当てはまらない呼び出しのうち、終わりが Float の `n.step(m)`・`n.step(m, s)`（`numStepO`）と、終わりのない `n.step { ... }`・`n.step(nil, s) { ... }` と
 キーワード引数の `n.step(by: s, to: m) { ... }`（`%step_kw`）。ほかは意味論の対象外。 -/
 def stepMoreO (blk : List Value → St → Outcome Value) (bound : Nat) (v : Value) (f : String) (vs : List Value) (st : St) :
     Outcome Value :=
@@ -5210,13 +5203,13 @@ def stepMoreO (blk : List Value → St → Outcome Value) (bound : Nat) (v : Val
   | .float _, "step", [.nil, s] => numStepO blk bound v .nil s st
   | .int _, "%step_kw", kvs => numStepKwO blk bound v kvs st
   | .float _, "%step_kw", kvs => numStepKwO blk bound v kvs st
-  -- 段階97: Float の Range の `step` は `ruby_float_step`（`fstepO`）。Integer の Range が繰り返すほかのメソッドは、始まりが Float なら
+  -- Float の Range の `step` は `ruby_float_step`（`fstepO`）。Integer の Range が繰り返すほかのメソッドは、始まりが Float なら
   -- TypeError（`frangeIterErr`）
-  -- 段階99: 終わりのない Integer の Range の Integer の幅の `step` は終わりのない `a.step(nil, d)` と同じ値を渡す
+  -- 終わりのない Integer の Range の Integer の幅の `step` は終わりのない `a.step(nil, d)` と同じ値を渡す
   -- （`range_step` の `fixnum_endless`。幅が負なら減っていき、0 なら ArgumentError。Fixnum を越えたら意味論の対象外にするのは
   -- `infStepO` と同じ）。値は Range
   | .frange (.int a) .nil _, "step", [.int d] => infStepO blk bound v a d st
-  -- 段階119: 始まりのない Range のブロックつきの `step` は ArgumentError（`range_step` の `NIL_P(b)`）。String の Range の `step` は、
+  -- 始まりのない Range のブロックつきの `step` は ArgumentError（`range_step` の `NIL_P(b)`）。String の Range の `step` は、
   -- 幅が Integer（省略は 1）なら `rb_str_upto_each` の要素を `k` 個ごとに（`strStepO`）、String なら `+` で進む（`strPlusNext`）
   | .frange .nil _ _, "step", _ => (.error (.exc "ArgumentError" "#step iteration for beginless ranges is meaningless"), st)
   | .frange (.str b) (.str e) x, "step", [] => strStepO blk bound v b (some e) x 1 st
@@ -5228,14 +5221,14 @@ def stepMoreO (blk : List Value → St → Outcome Value) (bound : Nat) (v : Val
   | .frange (.str b) .nil x, "step", [.str t] =>
     catchBrkO (blockLoop blk (strPlusNext b t none x) 0 bound st) (fun _ st' => (.ok v, st'))
   | .frange lo hi x, "step", [s] => fstepO blk bound v lo.toValue hi.toValue s x st
-  -- 段階98: 始まりが Integer で終わりが Float の Range の `each` は、始まりから1つずつ増やした Integer を、終わりと正確に比べて
+  -- 始まりが Integer で終わりが Float の Range の `each` は、始まりから1つずつ増やした Integer を、終わりと正確に比べて
   -- 越えない（端を含まなければ届かない）うちに渡す（CRuby の `range_each_func`。終わりが Float の無限大なら止まらない）
   | .frange (.int a) hi x, "each", [] => catchBrkO (blockLoop blk (frangeNext a hi x) 0 bound st) (fun _ st' => (.ok v, st'))
-  -- 段階114: 始まりのない Range の終わりが Integer なら、`reverse_each` は終わり（端を含まなければその1つ前）から1ずつ減らして渡し続ける
+  -- 始まりのない Range の終わりが Integer なら、`reverse_each` は終わり（端を含まなければその1つ前）から1ずつ減らして渡し続ける
   -- （CRuby の `range_reverse_each` の `NIL_P(beg)` の枝。止まらないので値は返らない。Fixnum を越えたら意味論の対象外にするのは
   -- `infStepO` と同じ）。終わりのない Range の `reverse_each` は TypeError（`NIL_P(end)` の枝）
   | .frange .nil (.int b) x, "reverse_each", [] => infStepO blk bound v (if x then b - 1 else b) (-1) st
-  -- 段階118: String の Range の `each`（終わりのない Range も）と `String#upto`（`strUptoO`）
+  -- String の Range の `each`（終わりのない Range も）と `String#upto`（`strUptoO`）
   | .frange (.str b) (.str e) x, "each", [] => strUptoO blk bound v b (some e) x st
   | .frange (.str b) .nil x, "each", [] => strUptoO blk bound v b none x st
   | .str b, "upto", [.str e] => strUptoO blk bound v b (some e) false st
@@ -5246,31 +5239,31 @@ def stepMoreO (blk : List Value → St → Outcome Value) (bound : Nat) (v : Val
     else (.error (.outOfModel s!"Range#{f} with a block and {vs.length} argument(s) on a Float Range is not in the semantics"), st)
   | v, f, vs => (.error (.outOfModel s!"{v.className}#{f} with a block and {vs.length} argument(s) is not in the semantics"), st)
 
-/-- ブロックつきの組み込みメソッド（段階4）。`bound` は繰り返しの上限（尽きたら fuel 切れ）。
+/-- ブロックつきの組み込みメソッド。`bound` は繰り返しの上限（尽きたら fuel 切れ）。
 - `ary.each { |x| ... }`: 要素ごとにブロックを呼び、`ary` を返す
 - `ary.map { |x| ... }`: ブロックの値を集めた新しい配列を返す
 - `n.times { |i| ... }`: 0 から n - 1 までブロックを呼び、`n` を返す
-- `(a..b).each { |i| ... }`・`(a..b).map { |i| ... }`（段階11）
-- 段階18: 配列・Range・Hash の `select`（別名 `filter`）・`reject`・`sum`、Hash の `map`
-- 段階19: 配列・Range・Hash の `count`、配列・Range の `inject`（別名 `reduce`）
-- 段階20: 配列・Range の `each_with_index`
-- 段階35: Integer の `upto`・`downto`、String の `each_char`、配列の `each_slice` -/
+- `(a..b).each { |i| ... }`・`(a..b).map { |i| ... }`
+- 配列・Range・Hash の `select`（別名 `filter`）・`reject`・`sum`、Hash の `map`
+- 配列・Range・Hash の `count`、配列・Range の `inject`（別名 `reduce`）
+- 配列・Range の `each_with_index`
+- Integer の `upto`・`downto`、String の `each_char`、配列の `each_slice` -/
 def blockSendO (mode : IntMode) (blk : List Value → St → Outcome Value) (bound : Nat) (v : Value) (f : String)
     (vs : List Value) (st : St) : Outcome Value :=
   match v, f, vs with
   | .ref "Array" a, "each", [] => catchBrkO (blockLoop blk (arrNext a) 0 bound st) (fun _ st' => (.ok v, st'))
   | .ref "Array" a, "map", [] => catchBrkO (blockLoop blk (arrNext a) 0 bound st) (fun ws st' => allocO "Array" (.arr ws) st')
   | .int n, "times", [] => catchBrkO (blockLoop blk (timesNext n) 0 bound st) (fun _ st' => (.ok v, st'))
-  -- 段階11: `(a..b).each { |i| ... }` は a から b まで（`a...b` なら b の手前まで）ブロックを呼び、Range を返す。`map` は値を集めた配列
+  -- `(a..b).each { |i| ... }` は a から b まで（`a...b` なら b の手前まで）ブロックを呼び、Range を返す。`map` は値を集めた配列
   | .range a b x, "each", [] => catchBrkO (blockLoop blk (rangeNext a b x) 0 bound st) (fun _ st' => (.ok v, st'))
   | .range a b x, "map", [] =>
     catchBrkO (blockLoop blk (rangeNext a b x) 0 bound st) (fun ws st' => allocO "Array" (.arr ws) st')
-  -- 段階17: `h.each { |k, v| ... }`・`h.each_pair { |k, v| ... }`
+  -- `h.each { |k, v| ... }`・`h.each_pair { |k, v| ... }`
   | .ref "Hash" a, "each", [] => hashEachO blk bound v a st
-  -- 段階46: Hash の Enumerable の本体が呼ぶ `each`（組の配列を1つ渡す。`%` を含むので Ruby からは呼べない）
+  -- Hash の Enumerable の本体が呼ぶ `each`（組の配列を1つ渡す。`%` を含むので Ruby からは呼べない）
   | .ref "Hash" a, "%each_assoc", [] => hashIterO (hashAssocBlk blk a) bound a (fun _ st' => (.ok v, st')) st
   | .ref "Hash" a, "each_pair", [] => hashEachO blk bound v a st
-  -- 段階18: 配列の `select`・`filter`・`reject`・`sum`
+  -- 配列の `select`・`filter`・`reject`・`sum`
   | .ref "Array" a, "select", [] =>
     catchBrkO (blockLoop (postBlk blk (arrIdxPre a) (arrSelPost a)) (arrIdxNext a) 0 bound st)
       (fun rs st' => allocO "Array" (.arr (selVals rs)) st')
@@ -5282,7 +5275,7 @@ def blockSendO (mode : IntMode) (blk : List Value → St → Outcome Value) (bou
       (fun rs st' => allocO "Array" (.arr (selVals rs)) st')
   | .ref "Array" a, "sum", [] => catchBrkO (blockLoop blk (arrNext a) 0 bound st) (fun rs st' => blockSumO mode (.int 0) rs st')
   | .ref "Array" a, "sum", [i] => catchBrkO (blockLoop blk (arrNext a) 0 bound st) (fun rs st' => blockSumInitO mode false i rs st')
-  -- 段階18: Range の `select`・`filter`・`reject`・`sum`
+  -- Range の `select`・`filter`・`reject`・`sum`
   | .range a b x, "select", [] =>
     catchBrkO (blockLoop (postBlk blk preId (keepPost true)) (rangeNext a b x) 0 bound st)
       (fun rs st' => allocO "Array" (.arr (selVals rs)) st')
@@ -5296,14 +5289,14 @@ def blockSendO (mode : IntMode) (blk : List Value → St → Outcome Value) (bou
     catchBrkO (blockLoop blk (rangeNext a b x) 0 bound st) (fun rs st' => blockSumO mode (.int 0) rs st')
   | .range a b x, "sum", [i] =>
     catchBrkO (blockLoop blk (rangeNext a b x) 0 bound st) (fun rs st' => blockSumInitO mode true i rs st')
-  -- 段階18: Hash の `map`（配列）・`select`・`filter`・`reject`（新しい Hash。既定値は nil）・`sum`
+  -- Hash の `map`（配列）・`select`・`filter`・`reject`（新しい Hash。既定値は nil）・`sum`
   | .ref "Hash" a, "map", [] => hashIterO (hashEntryBlk blk a) bound a (fun rs st' => allocO "Array" (.arr rs) st') st
   | .ref "Hash" a, "select", [] => hashSelO blk bound a true st
   | .ref "Hash" a, "filter", [] => hashSelO blk bound a true st
   | .ref "Hash" a, "reject", [] => hashSelO blk bound a false st
   | .ref "Hash" a, "sum", [] => hashIterO (hashEntryBlk blk a) bound a (fun rs st' => blockSumO mode (.int 0) rs st') st
   | .ref "Hash" a, "sum", [i] => hashIterO (hashEntryBlk blk a) bound a (fun rs st' => blockSumInitO mode true i rs st') st
-  -- 段階19: `count { ... }`（配列・Range・Hash）、`inject`・`reduce`（配列・Range。初期値はあってもなくてもよい）
+  -- `count { ... }`（配列・Range・Hash）、`inject`・`reduce`（配列・Range。初期値はあってもなくてもよい）
   | .ref "Array" a, "count", [] => catchBrkO (blockLoop blk (arrNext a) 0 bound st) countTruthy
   | .range a b x, "count", [] => catchBrkO (blockLoop blk (rangeNext a b x) 0 bound st) countTruthy
   | .ref "Hash" a, "count", [] => hashIterO (hashEntryBlk blk a) bound a countTruthy st
@@ -5315,16 +5308,16 @@ def blockSendO (mode : IntMode) (blk : List Value → St → Outcome Value) (bou
   | .range a b x, "inject", [i] => injectO blk (rangeNext a b x) bound (some i) st
   | .range a b x, "reduce", [] => injectO blk (rangeNext a b x) bound none st
   | .range a b x, "reduce", [i] => injectO blk (rangeNext a b x) bound (some i) st
-  -- 段階20: `each_with_index { |x, i| ... }`（配列・Range。レシーバを返す）
+  -- `each_with_index { |x, i| ... }`（配列・Range。レシーバを返す）
   | .ref "Array" a, "each_with_index", [] => eachIdxO blk (arrNext a) bound v st
   | .range a b x, "each_with_index", [] => eachIdxO blk (rangeNext a b x) bound v st
-  -- 段階35: `n.upto(m) { |i| ... }`・`n.downto(m) { |i| ... }`（受け手を返す）、`s.each_char { |c| ... }`（受け手を返す）、
+  -- `n.upto(m) { |i| ... }`・`n.downto(m) { |i| ... }`（受け手を返す）、`s.each_char { |c| ... }`（受け手を返す）、
   -- `ary.each_slice(k) { |sl| ... }`
   | .int n, "upto", [.int m] => catchBrkO (blockLoop blk (rangeNext n m false) 0 bound st) (fun _ st' => (.ok v, st'))
   | .int n, "downto", [.int m] => catchBrkO (blockLoop blk (downNext n m) 0 bound st) (fun _ st' => (.ok v, st'))
   | .str s, "each_char", [] => catchBrkO (blockLoop blk (charNext s) 0 bound st) (fun _ st' => (.ok v, st'))
   | .ref "Array" a, "each_slice", [.int k] => eachSliceO blk bound v a k st
-  -- 段階45: `each_with_object(memo) { |x, memo| ... }`（配列・Range。memo を返す）、`(a..b).step(s) { |i| ... }`・
+  -- `each_with_object(memo) { |x, memo| ... }`（配列・Range。memo を返す）、`(a..b).step(s) { |i| ... }`・
   -- `n.step(m) { |i| ... }`・`n.step(m, s) { |i| ... }`（Integer だけ。受け手を返す）
   | .ref "Array" a, "each_with_object", [m] =>
     catchBrkO (blockLoop (memoBlk blk m) (arrNext a) 0 bound st) (fun _ st' => (.ok m, st'))
@@ -5333,10 +5326,10 @@ def blockSendO (mode : IntMode) (blk : List Value → St → Outcome Value) (bou
   | .range a b x, "step", [.int s] => stepO blk bound v a b x s st
   | .int n, "step", [.int m] => stepO blk bound v n m false 1 st
   | .int n, "step", [.int m, .int s] => stepO blk bound v n m false s st
-  -- 段階47: Float が絡む `step`（`ruby_float_step`）。`(a..b).step(0.5)`・`n.step(2.0)`・`1.0.step(2.0, 0.5)` など
+  -- Float が絡む `step`（`ruby_float_step`）。`(a..b).step(0.5)`・`n.step(2.0)`・`1.0.step(2.0, 0.5)` など
   -- （引数の組み合わせごとに書く。数でない引数は最後の場合で意味論の対象外）
   | .range a b x, "step", [.float s] => fstepO blk bound v (.int a) (.int b) (.float s) x st
-  -- 段階84: `n.step(m)`・`n.step(m, s)`（m は Float、s は Integer）は `stepMoreO`（終わりが幅の向きの Float の無限大なら Integer を渡す）
+  -- `n.step(m)`・`n.step(m, s)`（m は Float、s は Integer）は `stepMoreO`（終わりが幅の向きの Float の無限大なら Integer を渡す）
   | .int n, "step", [.int m, .float s] => fstepO blk bound v (.int n) (.int m) (.float s) false st
   | .int n, "step", [.float m, .float s] => fstepO blk bound v (.int n) (.float m) (.float s) false st
   | .float f, "step", [.int m] => fstepO blk bound v (.float f) (.int m) (.int 1) false st
@@ -5345,10 +5338,10 @@ def blockSendO (mode : IntMode) (blk : List Value → St → Outcome Value) (bou
   | .float f, "step", [.int m, .float s] => fstepO blk bound v (.float f) (.int m) (.float s) false st
   | .float f, "step", [.float m, .int s] => fstepO blk bound v (.float f) (.float m) (.int s) false st
   | .float f, "step", [.float m, .float s] => fstepO blk bound v (.float f) (.float m) (.float s) false st
-  -- 段階84: 終わりのない `step` とキーワード引数の `step`（`stepMoreO`。場合を増やすと `split` の負担が大きいので、残りの場合で分ける）
+  -- 終わりのない `step` とキーワード引数の `step`（`stepMoreO`。場合を増やすと `split` の負担が大きいので、残りの場合で分ける）
   | v, f, vs => stepMoreO blk bound v f vs st
 
-/-! ## yield（段階5。docs/decisions/2026-11-30-yield.md）
+/-! ## yield（docs/decisions/2026-11-30-yield.md）
 
 ユーザー定義のクラスのメソッドにはブロックを渡せる。ブロックは呼び出しの外に出ない（Proc にならない）ので、
 呼ばれたメソッドの中の `yield` だけが呼ぶ。
@@ -5378,7 +5371,7 @@ def yieldO (blk : Option Blk) (vs : List Value) (st : St) : Outcome Value :=
 
 /-- `yield` で呼ばれるブロック。呼び出し元のローカル変数（`frames` の先頭）に引数を束縛して本体 `run` を実行し、
 ブロックの中だけの変数を戻して `frames` に書き戻す。引数の数が合わなければ、足りない分は nil、多い分は捨てる
-（Ruby の Proc と同じ。配列1つの分解は `yieldArgs`）。例外で抜けたときも、`frames` の残りは本体の後のものを使う（段階92。
+（Ruby の Proc と同じ。配列1つの分解は `yieldArgs`）。例外で抜けたときも、`frames` の残りは本体の後のものを使う（
 本体の中の `yield` が書き戻した、さらに外の呼び出し元の変数を消さない）。 -/
 def yieldBlkO (ps ls : List String) (run : St → Outcome Value) (ws : List Value) (st : St) : Outcome Value :=
   match st.frames with
@@ -5389,7 +5382,7 @@ def yieldBlkO (ps ls : List String) (run : St → Outcome Value) (ws : List Valu
         (fun v s => (.ok v, { s with env := st.env, frames := restoreVars E ls s.env :: s.frames }))
         (fun v s => (.error (.brkOut F.length v), { s with env := st.env, frames := restoreVars E ls s.env :: s.frames })))
 
-/-- 積んだ呼び出し元の変数を戻した状態（段階39。例外で抜けたとき）。`frames` は積んだ1つを取り除いた残り（段階92。
+/-- 積んだ呼び出し元の変数を戻した状態（例外で抜けたとき）。`frames` は積んだ1つを取り除いた残り（
 呼び出しの中の `yield` が書き戻した、さらに外の呼び出し元の変数を消さない。例外のときも呼び出しの中は積んだ分を戻しているので、
 残りの長さは呼び出す前と同じ。docs/decisions/2026-12-05-uniq-receiver-mut.md）。 -/
 def popFrameSt (st s : St) : St := { s with env := s.frames.headD st.env, frames := s.frames.tail }
@@ -5403,13 +5396,13 @@ def popFrameO (v : Value) (s : St) : Outcome Value :=
 /-- ブロックを渡してメソッドを呼ぶ（`inv` がメソッドの呼び出し）。呼んでいる間は呼び出し元のローカル変数を
 `frames` に積み、戻ったら（ブロックが書き換えたかもしれない）積んだ変数を呼び出し元の変数にする。
 ブロックの `break v` は、`yieldBlkO` が `brkOut d v`（`d` はブロックの中の `frames` の長さ）にして伝える。`d` がこの呼び出しの直前の
-`frames` の長さと同じなら、このブロックを渡した呼び出しなので、値 v で戻る（段階7）。 -/
+`frames` の長さと同じなら、このブロックを渡した呼び出しなので、値 v で戻る。 -/
 def callBlockO (inv : St → Outcome Value) (st : St) : Outcome Value :=
   match inv { st with frames := st.env :: st.frames } with
   | (.ok v, s) => popFrameO v s
   | (.error (.brkOut d v), s) => if d = st.frames.length then popFrameO v s else (.error (.brkOut d v), s)
   | (.error (.retOut d v), s) => if d = st.frames.length then (.error (.ret v), s) else (.error (.retOut d v), s)
-  -- 段階39: 例外で抜けたら、積んだ呼び出し元の変数を戻す（ブロックを渡したメソッドのローカル変数は `invokeBlockO` では戻さず、ここで戻す）
+  -- 例外で抜けたら、積んだ呼び出し元の変数を戻す（ブロックを渡したメソッドのローカル変数は `invokeBlockO` では戻さず、ここで戻す）
   | (.error e, s) => (.error e, excFix (popFrameSt st) e s)
 
 /-- ブロックつきの呼び出し `v.f(vs) { ... }`。ユーザー定義のクラスのオブジェクトなら、ブロックを渡してメソッド `C#f` を呼ぶ
@@ -5420,14 +5413,14 @@ def blockDispatchO (mode : IntMode) (inv : String → List Value → St → Outc
   | .obj c _ => if f = "initialize" then (.error initPrivate, st) else callBlockO (inv (blockName (methodKey c f)) (v :: vs)) st
   | .ref c _ =>
     if c = "Array" ∨ c = "Hash" then
-      -- 段階46: 組み込みのメソッドが扱わない Enumerable のメソッドは、Enumerable の本体にブロックを渡して呼ぶ
+      -- 組み込みのメソッドが扱わない Enumerable のメソッドは、Enumerable の本体にブロックを渡して呼ぶ
       if enumFallback c f true then callBlockO (inv (blockName (methodKey c f)) (v :: vs)) st
       else blockSendO mode builtin bound v f vs st
     else if f = "initialize" then (.error initPrivate, st) else callBlockO (inv (blockName (methodKey c f)) (v :: vs)) st
   | .range _ _ _ =>
     if enumFallback "Range" f true then callBlockO (inv (blockName (methodKey "Range" f)) (v :: vs)) st
     else blockSendO mode builtin bound v f vs st
-  -- 段階97: Float の Range も Integer の Range と同じに分ける（組み込みのメソッドは `stepMoreO`）
+  -- Float の Range も Integer の Range と同じに分ける（組み込みのメソッドは `stepMoreO`）
   | .frange lo hi _ =>
     if frangeBlockFallback lo hi f then callBlockO (inv (blockName (methodKey "Range" f)) (v :: vs)) st
     else blockSendO mode builtin bound v f vs st
@@ -5435,13 +5428,13 @@ def blockDispatchO (mode : IntMode) (inv : String → List Value → St → Outc
 
 /-- ブロックつきの呼び出し `v.f(vs) { ... }` で、レシーバの値 `v` がユーザー定義のクラスのオブジェクトなら、メソッド表のどの名前の
 メソッドを呼ぶか（`blockDispatchO` と同じ場合分け。組み込みのメソッドと `initialize` は `none`）。`decide` で計算できる。
-`bin/spinelean` の文ごとの仕様（段階30）が使う。意味論の定義には使わない。 -/
+`bin/spinelean` の文ごとの仕様が使う。意味論の定義には使わない。 -/
 def userBlockTarget : Value → String → Option String
   | .obj c _, f => if f = "initialize" then none else some (blockName (methodKey c f))
   | .ref c _, f => if c = "Array" ∨ c = "Hash" ∨ f = "initialize" then none else some (blockName (methodKey c f))
   | _, _ => none
 
-/-- Proc を `&` で渡す、レシーバつきの呼び出し `v.f(vs, &pv)`（段階8）。ユーザー定義のクラスのオブジェクトなら、
+/-- Proc を `&` で渡す、レシーバつきの呼び出し `v.f(vs, &pv)`。ユーザー定義のクラスのオブジェクトなら、
 `C#f` を `procArgName` の名前で呼ぶ（`inv`。渡すもの、レシーバ、引数の順）。組み込みのメソッドに渡すのは意味論の対象外。 -/
 def procDispatchO (inv : String → List Value → St → Outcome Value) (v : Value) (f : String) (vs : List Value) (pv : Value)
     (st : St) : Outcome Value :=
@@ -5452,9 +5445,9 @@ def procDispatchO (inv : String → List Value → St → Outcome Value) (v : Va
     else if f = "initialize" then (.error initPrivate, st) else inv (procArgName (methodKey c f)) (pv :: v :: vs) st
   | _ => (.error (.outOfModel s!"passing a Proc with & to {v.className}#{f}"), st)
 
-/-! ## case/when（段階10。docs/decisions/2026-12-01-logic-case.md） -/
+/-! ## case/when（docs/decisions/2026-12-01-logic-case.md） -/
 
-/-- `when` のパターン（リテラル）の値。範囲（段階11）の両端は Integer のリテラルと同じく、Spinel モードで int64 の外なら
+/-- `when` のパターン（リテラル）の値。範囲の両端は Integer のリテラルと同じく、Spinel モードで int64 の外なら
 意味論の対象外。 -/
 def CasePat.eval (mode : IntMode) : CasePat → Except Error Value
   | .int n => evalLit mode n
@@ -5465,7 +5458,7 @@ def CasePat.eval (mode : IntMode) : CasePat → Except Error Value
     | _, .error e => .error e
     | .ok _, .ok _ => .ok (.range lo hi x)
   | .sym s => .ok (.sym s)
-  -- 段階97: Float の範囲（端は Integer のリテラルか Float のリテラル。Range を作るのは `evalRange`）
+  -- Float の範囲（端は Integer のリテラルか Float のリテラル。Range を作るのは `evalRange`）
   | .frange lo hi x =>
     match litEval lo, litEval hi with
     | .error e, _ => .error e
@@ -5478,7 +5471,7 @@ where
     | .nil => .ok .nil
     | .str s => evalStr s
 
-/-- `pat === v`。Integer と String のリテラルは `==` の別名（段階10）、Range は `Range#===`（`cover?`。段階11）。 -/
+/-- `pat === v`。Integer と String のリテラルは `==` の別名、Range は `Range#===`（`cover?`）。 -/
 def caseEq (mode : IntMode) (pv v : Value) : Except Error Value :=
   match pv with
   | .range a b x => (rangeCover a b x v).map .bool
@@ -5517,7 +5510,7 @@ def pickBody : List Expr → Nat → Expr
   | b :: _, 0 => b
   | _ :: bs, i + 1 => pickBody bs i
 
-/-! ## 定数と多重代入（段階38。docs/decisions/2026-12-02-symbol-const-masgn.md） -/
+/-! ## 定数と多重代入（docs/decisions/2026-12-02-symbol-const-masgn.md） -/
 
 /-- ヒープに置いた定数 `x` の値（最初に見つかったもの。代入は1回だけなので1つしかない）。 -/
 def constGet : Heap → String → Option Value
@@ -5563,7 +5556,7 @@ def masgnLoop : List MTarget → List Value → St → Outcome Value
 def masgnO (ts : List MTarget) (vs : List Value) (st : St) : Outcome Value :=
   masgnLoop ts (masgnVals st.heap vs) st
 
-/-! ## raise・rescue・ensure（段階39。docs/decisions/2026-12-02-raise-rescue-defaults.md） -/
+/-! ## raise・rescue・ensure（docs/decisions/2026-12-02-raise-rescue-defaults.md） -/
 
 /-- `raise C, msg`。メッセージが String でなければ意味論の対象外（CRuby は `to_s` を呼ぶが、Spinel との一致を確かめていない）。 -/
 def raiseCE (c : String) : Value → Except Error Value
@@ -5580,7 +5573,7 @@ def raiseVE : Value → Except Error Value
 def RescueArm.catches (heap : Heap) (c : String) (a : RescueArm) : Bool :=
   (if a.classes.isEmpty then ["StandardError"] else a.classes).any (fun d => (classAncestorsH heap c).contains d)
 
-/-- クラス `c` の例外を捕まえる最初の節の番号と、その節の変数（段階40: 継承した例外クラスの祖先はヒープの印で調べる）。 -/
+/-- クラス `c` の例外を捕まえる最初の節の番号と、その節の変数（継承した例外クラスの祖先はヒープの印で調べる）。 -/
 def rescueSelect (heap : Heap) (c : String) : List RescueArm → Option (Nat × Option MTarget)
   | [] => none
   | a :: as => if a.catches heap c then some (0, a.var) else (rescueSelect heap c as).map (fun p => (p.1 + 1, p.2))
@@ -5616,13 +5609,13 @@ def rescueO (mode : IntMode) (arms : List RescueArm) (x : Outcome Value) (k : Na
   | (.error e, s) => if e.procJump && (rescueSelect s.heap "LocalJumpError" arms).isSome then (.error ljeRescue, s) else (.error e, s)
   | (.ok v, s) => (.ok v, s)
 
-/-- `rescue` の節の本体の結果 `y` が `retry` なら、`k`（本体からやり直す）を続ける（段階41）。 -/
+/-- `rescue` の節の本体の結果 `y` が `retry` なら、`k`（本体からやり直す）を続ける。 -/
 def retryO (y : Outcome Value) (k : St → Outcome Value) : Outcome Value :=
   match y with
   | (.error .retry, s) => k s
   | r => r
 
-/-- `begin body rescue ... else els end`（`retry` を含む形。段階41）の結果。本体の結果 `x` が正常なら `kElse`（`else` の節。
+/-- `begin body rescue ... else els end`（`retry` を含む形）の結果。本体の結果 `x` が正常なら `kElse`（`else` の節。
 なければ本体の値）、例外なら `rescueO` と同じに節を選び、節の本体が `retry` で終わったら `kRetry`（本体からやり直す）。
 本体から出てきた `retry`（外側の `rescue` の節に書いたもの）は、そのまま外へ伝える。 -/
 def rescueExO (mode : IntMode) (arms : List RescueArm) (x : Outcome Value) (k : Nat → St → Outcome Value)
@@ -5645,7 +5638,7 @@ def ensureO (x : Outcome Value) (k : St → Outcome Value) : Outcome Value :=
 
 mutual
 /-- fuel 付きの big-step 評価器。fuel が尽きたら `Error.outOfFuel`。
-最後の引数 `blk` は、いま実行しているメソッドに渡されたブロック（段階5。省略すると `none`）。 -/
+最後の引数 `blk` は、いま実行しているメソッドに渡されたブロック（省略すると `none`）。 -/
 def eval (mode : IntMode) (ms : Methods) : Nat → Expr → St → (blk : Option Blk := none) → Outcome Value
   | 0, _, st, _ => (.error .outOfFuel, st)
   | _ + 1, .int n, st, _ => liftE st (evalLit mode n)
@@ -5876,7 +5869,7 @@ def evalArgs (mode : IntMode) (ms : Methods) : Nat → List Expr → St → (blk
     | (.error e, st1) => (.error e, st1)
 end
 
-/-! ## クラスの定義（段階3） -/
+/-! ## クラスの定義 -/
 
 /-- 識別子（英数字と `_`）。証明の中で `decide` が計算できるよう、文字のリストで書く。 -/
 def isIdentChars (cs : List Char) : Bool := !cs.isEmpty && cs.all (fun c => c.isAlphanum || c == '_')
@@ -5939,7 +5932,7 @@ def ClassMember.ok : ClassMember → Bool
   | .reader x => isMethodName x && !(reservedMethodNames.contains x) && x != "initialize"
   | .writer x => isMethodName x && !(reservedMethodNames.contains x) && x != "initialize"
   | .defn m =>
-    -- 段階43: `<=>` も定義できる（Comparable が呼ぶ）
+    -- `<=>` も定義できる（Comparable が呼ぶ）
     (isMethodName m.name || m.name == "<=>") && !(reservedMethodNames.contains m.name) &&
       m.params.all (fun p => p != selfKey && p != ctorKey)
 
@@ -5964,7 +5957,7 @@ def ClassMember.isInit : ClassMember → Bool
   | .writer _ => false
 
 mutual
-/-- 式が `@x = e` を含むか（段階4: ヒープに置くクラスの判定）。 -/
+/-- 式が `@x = e` を含むか（ヒープに置くクラスの判定）。 -/
 def Expr.hasIvarSet : Expr → Bool
   | .int _ | .bool _ | .nil | .var _ | .str _ | .self | .ivar _ | .float _ _ => false
   | .ivarSet _ _ => true
@@ -6004,7 +5997,7 @@ def Expr.hasIvarSetList : List Expr → Bool
 end
 
 mutual
-/-- 式の中の `yield` が、どれも値を1つ以下しか渡さないか（段階44: Enumerable を include したクラスの `each`）。 -/
+/-- 式の中の `yield` が、どれも値を1つ以下しか渡さないか（Enumerable を include したクラスの `each`）。 -/
 def Expr.yieldsOk : Expr → Bool
   | .int _ | .bool _ | .nil | .var _ | .str _ | .self | .ivar _ | .float _ _ => true
   | .ivarSet _ e | .assign _ e | .neg e => e.yieldsOk
@@ -6040,13 +6033,13 @@ def Expr.yieldsOkList : List Expr → Bool
   | e :: es => e.yieldsOk && Expr.yieldsOkList es
 end
 
-/-- 例外クラスを継承したクラス C の、メソッド表での印の名前（段階40。呼べるメソッドではない）。 -/
+/-- 例外クラスを継承したクラス C の、メソッド表での印の名前（呼べるメソッドではない）。 -/
 def excMarker (c : String) : String := c ++ "<Exception"
 
 /-- クラス `p` が例外クラスか（組み込みの例外クラスか、例外クラスを継承してファイルで定義したクラス）。 -/
 def excBased (ms : Methods) (p : String) : Bool := isExcClass p || (ms.find? (excMarker p)).isSome
 
-/-- 組み込みのクラス `c` を開いて足せるメンバーか（段階40）: `def` だけで、spinelean の Ruby のメソッド名、`initialize` でも
+/-- 組み込みのクラス `c` を開いて足せるメンバーか: `def` だけで、spinelean の Ruby のメソッド名、`initialize` でも
 意味論の組み込みのメソッドの名前でもない、`&blk` を受け取らない、インスタンス変数に代入しない。 -/
 def ClassMember.openOk (c : String) : ClassMember → Bool
   | .defn m =>
@@ -6054,14 +6047,14 @@ def ClassMember.openOk (c : String) : ClassMember → Bool
       !m.body.hasIvarSet
   | _ => false
 
-/-- Struct・Data が作るメソッドのうち、本体の `def` と include したモジュールで定義し直させない名前（段階41・42）。
+/-- Struct・Data が作るメソッドのうち、本体の `def` と include したモジュールで定義し直させない名前。
 `to_s`・`inspect` は `puts`・式展開が直接見るので、モジュールでも定義させない。 -/
 def structGenNames : List String := ["to_a", "to_h", "members", "each", "with", "to_s", "inspect"]
 
-/-- モジュールの印（段階42）。`module M` を定義したときメソッド表に置く（`%` を含むので Ruby からは呼べない）。 -/
+/-- モジュールの印。`module M` を定義したときメソッド表に置く（`%` を含むので Ruby からは呼べない）。 -/
 def modMarker (m : String) : String := m ++ "%module"
 
-/-- モジュールの本体のメソッドとして書けるか（段階42）: `def` だけで、`initialize`・`&blk`・インスタンス変数への代入・
+/-- モジュールの本体のメソッドとして書けるか: `def` だけで、`initialize`・`&blk`・インスタンス変数への代入・
 `structGenNames`・`==` を書かない。 -/
 def ClassMember.moduleOk : ClassMember → Bool
   | .defn m =>
@@ -6069,7 +6062,7 @@ def ClassMember.moduleOk : ClassMember → Bool
       !(structGenNames.contains m.name) && m.name != "==" && m.name != "!="
   | _ => false
 
-/-- Comparable を include するクラスの条件（段階43。docs/decisions/2026-12-02-module-comparable.md）:
+/-- Comparable を include するクラスの条件（docs/decisions/2026-12-02-module-comparable.md）:
 Struct・Data でなく、継承せず、本体か include したモジュールで `<=>` を定義する（`Object#<=>` は意味論に入れていない）。
 Comparable を include したクラスを継承するのは `ClassDef.ok` が断る。 -/
 def ClassDef.comparableOk (ms : Methods) (cd : ClassDef) : Bool :=
@@ -6077,12 +6070,12 @@ def ClassDef.comparableOk (ms : Methods) (cd : ClassDef) : Bool :=
     (cd.members.any (fun m => match m with | .defn d => d.name == "<=>" | _ => false) ||
       cd.includes.any (fun m => (ms.find? (methodKey m "<=>")).isSome))
 
-/-- Enumerable を include するクラスの `each` として扱えるか（段階44）: 引数をとらず（メソッド表の形では self だけ）、`&blk` を受け取らず、
+/-- Enumerable を include するクラスの `each` として扱えるか: 引数をとらず（メソッド表の形では self だけ）、`&blk` を受け取らず、
 `yield` に値を2つ以上渡さない。 -/
 def MethodDef.enumEachOk (m : MethodDef) : Bool :=
   m.params.length == 1 && m.defaults.isEmpty && m.blockParam.isNone && m.body.yieldsOk
 
-/-- Enumerable を include するクラスの条件（段階44。docs/decisions/2026-12-02-enumerable.md）: Struct・Data でなく、継承せず、
+/-- Enumerable を include するクラスの条件（docs/decisions/2026-12-02-enumerable.md）: Struct・Data でなく、継承せず、
 本体で `each` を定義するか（`MethodDef.enumEachOk`）、本体で定義せずに include したモジュールのどれかが定義する（定義するものはどれも
 `enumEachOk`）。Enumerable を include したクラスを継承するのは `ClassDef.ok` が断る。 -/
 def ClassDef.enumerableOk (ms : Methods) (cd : ClassDef) : Bool :=
@@ -6093,7 +6086,7 @@ def ClassDef.enumerableOk (ms : Methods) (cd : ClassDef) : Bool :=
      let mods := cd.includes.filterMap (fun m => ms.find? (methodKey m "each"))
      if own.isEmpty then !mods.isEmpty && mods.all MethodDef.enumEachOk else own.all MethodDef.enumEachOk)
 
-/-- クラスが `size` を定義するか（段階45）: 本体の `def size`・`attr_reader :size` などか、include したモジュールの `size`。
+/-- クラスが `size` を定義するか: 本体の `def size`・`attr_reader :size` などか、include したモジュールの `size`。
 CRuby の `each_slice`・`each_cons` は `size` があれば呼ぶ（`limit_by_enum_size`・`enum_size_over_p`）。 -/
 def ClassDef.definesSize (ms : Methods) (cd : ClassDef) : Bool :=
   cd.members.any (fun m => match m with
@@ -6102,27 +6095,27 @@ def ClassDef.definesSize (ms : Methods) (cd : ClassDef) : Bool :=
     | .writer _ => false) ||
   cd.includes.any (fun m => (ms.find? (methodKey m "size")).isSome)
 
-/-- モジュールの関数 `def self.f` として書けるか（段階43）: spinelean の Ruby のメソッド名で、`&blk` を取らず、インスタンス変数に代入しない。 -/
+/-- モジュールの関数 `def self.f` として書けるか: spinelean の Ruby のメソッド名で、`&blk` を取らず、インスタンス変数に代入しない。 -/
 def MethodDef.moduleFnOk (m : MethodDef) : Bool :=
   isMethodName m.name && !(reservedMethodNames.contains m.name) && m.name != "initialize" && m.blockParam.isNone &&
     !m.body.hasIvarSet && m.params.all (fun p => p != selfKey && p != ctorKey)
 
-/-- include の並びが意味論の扱える形か（段階42）: どれも前に定義したモジュールで、重ならない。Struct・Data のクラスに include するなら、
+/-- include の並びが意味論の扱える形か: どれも前に定義したモジュールで、重ならない。Struct・Data のクラスに include するなら、
 モジュールのメソッドはメンバーの読み書きと同じ名前を持たない（Ruby では `C = Struct.new` と `class C < Struct.new` で
 どちらが先に見つかるかが変わるため）。 -/
 def ClassDef.includesOk (ms : Methods) (cd : ClassDef) : Bool :=
   cd.includes.eraseDups.length == cd.includes.length &&
-    -- 段階43: 組み込みのモジュール Comparable も include できる（`ClassDef.comparableOk`）
+    -- 組み込みのモジュール Comparable も include できる（`ClassDef.comparableOk`）
     cd.includes.all (fun m => m == "Comparable" || m == "Enumerable" || (ms.find? (modMarker m)).isSome) &&
     (!(cd.includes.contains "Comparable") || cd.comparableOk ms) &&
-    -- 段階44: 組み込みのモジュール Enumerable も include できる（`ClassDef.enumerableOk`）
+    -- 組み込みのモジュール Enumerable も include できる（`ClassDef.enumerableOk`）
     (!(cd.includes.contains "Enumerable") || cd.enumerableOk ms) &&
     (match cd.struct with
      | some xs => cd.includes.all (fun m => xs.all (fun x =>
          (ms.find? (methodKey m x)).isNone && (ms.find? (methodKey m (x ++ "="))).isNone))
      | none => true)
 
-/-- Struct のメンバーの名前と、本体に書いたメソッドの組が意味論の扱える形か（段階41）: メンバーは1つ以上で重ならず、
+/-- Struct のメンバーの名前と、本体に書いたメソッドの組が意味論の扱える形か: メンバーは1つ以上で重ならず、
 小文字か `_` で始まる識別子で、予約した名前でない。本体は `def` だけで、`initialize` を定義せず、インスタンス変数に代入せず、
 メンバーの読み書きのメソッドと `to_a` の名前を使わない（Ruby では上書きになるが、意味論では決めない）。 -/
 def ClassDef.structOk (cd : ClassDef) (xs : List String) : Bool :=
@@ -6137,42 +6130,42 @@ def ClassDef.structOk (cd : ClassDef) (xs : List String) : Bool :=
 /-- 意味論が扱えるクラスの定義か: 大文字で始まる識別子の名前、組み込みのクラスでない、まだ定義されていない
 （再オープンでない）、メンバーの名前が spinelean の Ruby のメソッド名。 -/
 def ClassDef.ok (ms : Methods) (cd : ClassDef) : Bool :=
-  -- 段階40: 組み込みのクラスを開く形（何度開いてもよい）
+  -- 組み込みのクラスを開く形（何度開いてもよい）
   if openableClasses.contains cd.name then
     cd.parent.isNone && cd.includes.isEmpty && !cd.isModule && cd.smethods.isEmpty && cd.members.all (ClassMember.openOk cd.name) else
   isIdentChars cd.name.toList && (match cd.name.toList.head? with | some c => c.isUpper | none => false) &&
     !(reservedClassNames.contains cd.name) && (ms.find? (ctorName cd.name)).isNone &&
     (ms.find? (excMarker cd.name)).isNone && !(isExcClass cd.name) &&
-    -- 段階42: モジュールと同じ名前は使わない
+    -- モジュールと同じ名前は使わない
     (ms.find? (modMarker cd.name)).isNone &&
     (if cd.isModule then
-      -- 段階42: モジュールは `def` だけ（継承・include・Struct・Data にしない）
+      -- モジュールは `def` だけ（継承・include・Struct・Data にしない）
       cd.parent.isNone && cd.includes.isEmpty && cd.struct.isNone && !cd.data && cd.members.all ClassMember.moduleOk &&
-        -- 段階43: モジュールの関数
+        -- モジュールの関数
         cd.smethods.all MethodDef.moduleFnOk
     else
-    -- 段階43: モジュールの関数はモジュールだけ
+    -- モジュールの関数はモジュールだけ
     cd.smethods.isEmpty &&
     cd.members.all ClassMember.ok && cd.includesOk ms && (!cd.data || cd.struct.isSome) &&
-    -- 段階41: Struct のクラス
+    -- Struct のクラス
     (match cd.struct with | some xs => cd.structOk xs | none => true) &&
-    -- 段階40: 継承するクラスは、前に定義したクラスか、例外クラス（例外クラスを継承したクラスの本体は空）
+    -- 継承するクラスは、前に定義したクラスか、例外クラス（例外クラスを継承したクラスの本体は空）
     (match cd.parent with
      | none => true
      | some p => if excBased ms p then cd.members.isEmpty else
-        -- 段階41: Struct のクラス（initialize の引数の数の誤りのメッセージが Struct のもの）は継承しない
+        -- Struct のクラス（initialize の引数の数の誤りのメッセージが Struct のもの）は継承しない
         match ms.find? (ctorName p) with
-        -- 段階43: Comparable を include したクラスは継承しない
-        -- 段階44: Enumerable を include したクラスも継承しない
+        -- Comparable を include したクラスは継承しない
+        -- Enumerable を include したクラスも継承しない
         | some m => m.arityMsg.isNone && (ms.find? (cmpMarker p)).isNone && (ms.find? (enumMarker p)).isNone
         | none => false) &&
-    -- 段階42: 例外クラスを継承したクラスには include しない
+    -- 例外クラスを継承したクラスには include しない
     (match cd.parent with
      | some p => !(excBased ms p) || cd.includes.isEmpty
      | none => true))
 
-/-- ヒープに置くクラスか（段階4）: `attr_writer` / `attr_accessor` があるか、initialize の外でインスタンス変数に代入する。
-そうでないクラスは段階3と同じ値オブジェクト（作った後にインスタンス変数が変わらないので、同一性を見る操作がなければ値と区別できない）。 -/
+/-- ヒープに置くクラスか: `attr_writer` / `attr_accessor` があるか、initialize の外でインスタンス変数に代入する。
+そうでないクラスは前と同じ値オブジェクト（作った後にインスタンス変数が変わらないので、同一性を見る操作がなければ値と区別できない）。 -/
 def ClassMember.mutates : ClassMember → Bool
   | .writer _ => true
   | .defn m => m.name != "initialize" && m.body.hasIvarSet
@@ -6191,20 +6184,20 @@ def ClassDef.toMethods (cd : ClassDef) : Methods :=
     else ms ++ [{ name := ctorName cd.name, params := [ctorKey], body := .var ctorKey }]
   if cd.mutable then ms.map (MethodDef.allocFirst cd.name) else ms
 
-/-- `Data#with` のキーワード引数を受け取る引数の名前（段階42）。 -/
+/-- `Data#with` のキーワード引数を受け取る引数の名前。 -/
 def withKw : String := "%kw"
 
-/-- Struct・Data の `to_h`（段階42）: メンバーの Symbol をキーにした新しい Hash。ブロックつきは意味論の対象外。 -/
+/-- Struct・Data の `to_h`: メンバーの Symbol をキーにした新しい Hash。ブロックつきは意味論の対象外。 -/
 def structToH (c : String) (xs : List String) : MethodDef :=
   { name := methodKey c "to_h", params := [selfKey],
     body := .ite .blockGiven (outOfModelE "to_h with a block")
       (.hash (.nil :: xs.flatMap (fun x => [.sym x, .ivar ("@" ++ x)]))) }
 
-/-- Struct・Data の `members`（段階42）: メンバーの Symbol の配列。 -/
+/-- Struct・Data の `members`: メンバーの Symbol の配列。 -/
 def structMembersM (c : String) (xs : List String) : MethodDef :=
   { name := methodKey c "members", params := [selfKey], body := .arr (xs.map .sym) }
 
-/-- Struct のクラス `c`（メンバー `xs`）に、`Struct.new` が作るメソッド（段階41）:
+/-- Struct のクラス `c`（メンバー `xs`）に、`Struct.new` が作るメソッド:
 - `C#initialize(%ctor, x₁ = nil, ...)`: オブジェクトをヒープに移してから、メンバーごとに `@x = x`。引数が多すぎれば
   ArgumentError「struct size differs」
 - メンバーごとの読み書き `C#x`・`C#x=`（`attr_accessor` と同じ。メンバーの値はインスタンス変数 `@x` に置く）
@@ -6217,13 +6210,13 @@ def structMethods (c : String) (xs : List String) : Methods :=
   { name := methodKey c "to_a", params := [selfKey], body := .arr (xs.map (fun x => .ivar ("@" ++ x))) } ::
   { name := methodKey c "to_s", params := [selfKey], body := .interp [.self] } ::
   { name := methodKey c "inspect", params := [selfKey], body := .interp [.self] } ::
-  -- 段階42: `to_h`・`members`・`each`
+  -- `to_h`・`members`・`each`
   structToH c xs :: structMembersM c xs ::
   { name := methodKey c "each", params := [selfKey],
     body := .ite .blockGiven (xs.foldr (fun x b => .seq (.yield [.ivar ("@" ++ x)]) b) .self) (outOfModelE "Struct#each without a block") } ::
   xs.flatMap (fun x => [ClassMember.toMethod c (.reader x), ClassMember.toMethod c (.writer x)])
 
-/-- Data のクラス `c`（メンバー `xs`）に、`Data.define` が作るメソッド（段階42。docs/decisions/2026-12-02-data-module.md）:
+/-- Data のクラス `c`（メンバー `xs`）に、`Data.define` が作るメソッド（docs/decisions/2026-12-02-data-module.md）:
 - `C#initialize(%ctor, x₁, ...)`: オブジェクトをヒープに移してから、メンバーごとに `@x = x`。引数の数の誤りは `dataArityMsg`
 - メンバーごとの読み出し `C#x`（書き込みはない）、`C#to_h`・`C#members`・`C#to_s`・`C#inspect`（`#<data C x=1, y=2>`）
 - `C#with(%kw)`: `harness/ast.rb` は `v.with(x: e, ...)` を Hash を1つ渡す呼び出しに読む。キーがどれもメンバーなら、
@@ -6245,27 +6238,27 @@ def dataMethods (c : String) (xs : List String) : Methods :=
       (outOfModelE "Data#with with a keyword that is not a member") } ::
   xs.map (fun x => ClassMember.toMethod c (.reader x))
 
-/-- 名前が `p#` で始まるメソッドを、クラス `c` のメソッド `c#...` にしたもの（段階40: 継承したメソッド）。 -/
+/-- 名前が `p#` で始まるメソッドを、クラス `c` のメソッド `c#...` にしたもの（継承したメソッド）。 -/
 def MethodDef.inheritTo (p c : String) (m : MethodDef) : Option MethodDef :=
   if m.name.startsWith (p ++ "#") then some { m with name := c ++ "#" ++ String.ofList (m.name.toList.drop (p.length + 1)) }
   else none
 
-/-- include したモジュールのメソッドを、クラスのメソッド `C#m` の名前で写したもの（段階42）。後に include したモジュールが先
+/-- include したモジュールのメソッドを、クラスのメソッド `C#m` の名前で写したもの。後に include したモジュールが先
 （Ruby の祖先の順）。モジュールのメソッドは本体の `self` をクラスのオブジェクトにして動くので、写せばそのクラスのメソッドとして呼べる。 -/
 def ClassDef.inclMethods (cd : ClassDef) (ms : Methods) : Methods :=
   cd.includes.reverse.flatMap (fun m =>
-    -- 段階43: 組み込みのモジュール Comparable
+    -- 組み込みのモジュール Comparable
     if m = "Comparable" then comparableMethods cd.name else
-    -- 段階44: 組み込みのモジュール Enumerable
-    -- 段階45: 残りの Enumerable（`size` を定義するクラスかどうかで each_slice・each_cons が変わる）
+    -- 組み込みのモジュール Enumerable
+    -- 残りの Enumerable（`size` を定義するクラスかどうかで each_slice・each_cons が変わる）
     if m = "Enumerable" then enumerableMethods cd.name ++ enumMoreMethods cd.name (cd.definesSize ms) ++ enumZipMinmaxMethods cd.name
       ++ enumSliceWhenMethods cd.name
     else ms.filterMap (MethodDef.inheritTo m cd.name))
 
-/-- ヒープに置くクラスか（段階43: Comparable を include したクラスも、`==` が同一性を見るのでヒープに置く）。 -/
+/-- ヒープに置くクラスか（Comparable を include したクラスも、`==` が同一性を見るのでヒープに置く）。 -/
 def ClassDef.onHeap (cd : ClassDef) : Bool := cd.mutable || cd.includes.contains "Comparable"
 
-/-- 継承しない・Struct でないクラスに include したとき（段階42）: `toMethods` の本体のメソッドの直後にモジュールのメソッドを入れる。
+/-- 継承しない・Struct でないクラスに include したとき: `toMethods` の本体のメソッドの直後にモジュールのメソッドを入れる。
 モジュールのメソッドはインスタンス変数に代入しない（`ClassMember.moduleOk`）ので、ヒープに置くかどうかは本体だけで決まる。 -/
 def ClassDef.inclToMethods (cd : ClassDef) (ms : Methods) : Methods :=
   let own := cd.members.reverse.map (ClassMember.toMethod cd.name)
@@ -6273,19 +6266,19 @@ def ClassDef.inclToMethods (cd : ClassDef) (ms : Methods) : Methods :=
   let all := own ++ cd.inclMethods ms ++ ctor
   if cd.onHeap then all.map (MethodDef.allocFirst cd.name) else all
 
-/-- クラスの定義を実行したときにメソッド表の先頭に足すメソッド（段階40）。継承しないクラスは `toMethods`。
+/-- クラスの定義を実行したときにメソッド表の先頭に足すメソッド。継承しないクラスは `toMethods`。
 `class C < P` は、C で定義したメソッドの後に、P のメソッド（P が継承したものを含む）を `C#m` の名前で写したものを並べる
 （C で定義した名前は先に見つかる）。initialize がなければ P のものを使う。ヒープに置くクラスなら、initialize の先頭で
 作りかけのオブジェクトをヒープに移す（P の initialize がすでに移していれば何もしない）。
 例外クラスを継承したクラスは、印 `excMarker C` だけを足す。 -/
 def ClassDef.methodsIn (cd : ClassDef) (ms : Methods) : Methods :=
-  -- 段階42: モジュールは、本体のメソッド `M#m` と印
-  -- 段階43: モジュールの関数 `M.f`
+  -- モジュールは、本体のメソッド `M#m` と印
+  -- モジュールの関数 `M.f`
   if cd.isModule then
     cd.smethods.reverse.map (fun m => { m with name := cd.name ++ "." ++ m.name }) ++
     cd.members.reverse.map (ClassMember.toMethod cd.name) ++ [{ name := modMarker cd.name, params := [], body := .nil }] else
-  -- 段階41: Struct のクラスは、本体に書いたメソッドの後に `Struct.new` が作るメソッド
-  -- 段階42: include したモジュールのメソッドは、本体のメソッドの後、Struct・Data が作るメソッドの前
+  -- Struct のクラスは、本体に書いたメソッドの後に `Struct.new` が作るメソッド
+  -- include したモジュールのメソッドは、本体のメソッドの後、Struct・Data が作るメソッドの前
   if let some xs := cd.struct then
     cd.members.reverse.map (ClassMember.toMethod cd.name) ++ cd.inclMethods ms ++
       (if cd.data then dataMethods cd.name xs else structMethods cd.name xs) else
@@ -6298,11 +6291,11 @@ def ClassDef.methodsIn (cd : ClassDef) (ms : Methods) : Methods :=
         ms.filterMap (MethodDef.inheritTo p cd.name)
       if cd.mutable then all.map (MethodDef.allocFirst cd.name) else all
 
-/-- クラスの定義を実行したときの状態（段階40）: 継承したクラスなら、ヒープの末尾に印 `HeapObj.cls C P` を置く。 -/
+/-- クラスの定義を実行したときの状態: 継承したクラスなら、ヒープの末尾に印 `HeapObj.cls C P` を置く。 -/
 def ClassDef.register (cd : ClassDef) (st : St) : St :=
-  -- 段階42: include したモジュールの印 `HeapObj.incl C Ms`（include がなければ置かない）
+  -- include したモジュールの印 `HeapObj.incl C Ms`（include がなければ置かない）
   let st := if cd.includes.isEmpty then st else { st with heap := st.heap ++ [.incl cd.name cd.includes.reverse] }
-  -- 段階41: Struct のクラスは印 `HeapObj.strct C xs`（段階42: Data のクラスは `HeapObj.dataC C xs`）
+  -- Struct のクラスは印 `HeapObj.strct C xs`（Data のクラスは `HeapObj.dataC C xs`）
   if let some xs := cd.struct then { st with heap := st.heap ++ [if cd.data then .dataC cd.name xs else .strct cd.name xs] } else
   match cd.parent with
   | none => st
@@ -6343,12 +6336,12 @@ def Expr.hasWhile : Expr → Bool
   | .call _ args | .puts args | .interp args | .new _ args | .arr args | .yield args | .hash args | .pOut args | .printOut args => Expr.hasWhileList args
   | .send r _ args => r.hasWhile || Expr.hasWhileList args
   | .whileLoop _ _ | .doWhile _ _ => true
-  -- ブロックつきの繰り返し（each など）も、Spinel の Bignum への昇格では while と同じに扱う（段階4）
+  -- ブロックつきの繰り返し（each など）も、Spinel の Bignum への昇格では while と同じに扱う
   | .sendBlock _ _ _ _ _ _ => true
   | .callBlock _ _ _ _ _ => true
   | .blockGiven => false
   | .next e | .brk e | .ret e => e.hasWhile
-  -- Proc もブロックと同じに扱う（段階8）
+  -- Proc もブロックと同じに扱う
   | .cvar _ => false
   | .cassign _ e => e.hasWhile
   | .procLit _ _ _ _ => true
@@ -6365,7 +6358,7 @@ def Expr.hasWhile : Expr → Bool
   | .rescue b _ hs => b.hasWhile || Expr.hasWhileList hs
   | .ensure b e => b.hasWhile || e.hasWhile
   | .rescueEx b _ hs e _ => b.hasWhile || Expr.hasWhileList hs || e.hasWhile
-  -- 段階41: retry は本体をやり直すので、while と同じく繰り返しとして扱う（Spinel の昇格の扱いも while と同じに保守的にする）
+  -- retry は本体をやり直すので、while と同じく繰り返しとして扱う（Spinel の昇格の扱いも while と同じに保守的にする）
   | .retry => true
 
 def Expr.hasWhileList : List Expr → Bool
@@ -6403,14 +6396,14 @@ def runProgramRaw (mode : IntMode) (fuel : Nat) (p : Program) : RunResult :=
   | (.ok (), st) => { stdout := st.stdout, error := none }
   | (.error e, st) => { stdout := st.stdout, error := some e }
 
-/-- トップレベルまで伝わってきた失敗の読み替え（段階14。docs/decisions/2026-12-01-block-return.md）。
+/-- トップレベルまで伝わってきた失敗の読み替え（docs/decisions/2026-12-01-block-return.md）。
 - `ret v`: トップレベルに書いた、`&blk` を受け取るメソッドへのブロックの `return`（`homeO` が `ret` に戻したもの）。
   CRuby も Spinel もプログラムをそこで正常に終える（`harness/ast.rb` はほかのトップレベルの `return` を読まない）
 - `brkProc`: どの呼び出しにも受け止められなかった proc の `break`（作った呼び出しがもう終わっているか、`proc { }` で作ったもの）。
   Ruby では `break` を実行したところで LocalJumpError になる。`rescue` を持たない意味論では、ここまで伝えても出力は同じ
-- `retProc`: トップレベルで作った proc（呼び出しの印がない）の `return`（段階16）。CRuby も Spinel も、メソッドの中で呼んでも
-  プログラムを正常に終える（段階14・15 では意味論の対象外にしていた）
-- `retHome`: 作った呼び出しがもう終わっている proc の `return`（段階16）。LocalJumpError（`unexpected return`）。
+- `retProc`: トップレベルで作った proc（呼び出しの印がない）の `return`。CRuby も Spinel も、メソッドの中で呼んでも
+  プログラムを正常に終える（は意味論の対象外にしていた）
+- `retHome`: 作った呼び出しがもう終わっている proc の `return`。LocalJumpError（`unexpected return`）。
   `brkProc` と同じく、ここまで伝えても出力は同じ
 
 この3つは `&blk` を受け取るメソッドへのブロック・Proc を含むプログラムでしか起きない。そうしたプログラムでは `hasWhile` が true なので、

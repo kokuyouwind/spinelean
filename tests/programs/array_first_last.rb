@@ -1,4 +1,4 @@
-# 段階101: Array#first(n)・last(n) の仕様の例（lean/SpinelSem/Specs/ArrayFirstLast.lean）
+# Array#first(n)・last(n) の仕様の例（lean/SpinelSem/Specs/ArrayFirstLast.lean）
 
 # 前から n 個と、残り（後ろから size - n 個）に分ける
 def split_at(xs, n)

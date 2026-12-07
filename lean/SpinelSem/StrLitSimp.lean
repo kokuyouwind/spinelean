@@ -3,10 +3,10 @@ import SpinelSem.SimpAttr
 import SpinelSem.Eval
 
 /-!
-# 文字列リテラルどうしの等しさを決める simp の手続き（段階34）
+# 文字列リテラルどうしの等しさを決める simp の手続き
 
 `"length" = "split"` のような文字列リテラルどうしの等式を `False`（同じなら `True`）に書き換える。
-段階34 で `dispatchO` の String の場合が「`split`・`chars` か」で分かれたので、`dispatch_str` などの補題の前提
+`dispatchO` の String の場合が「`split`・`chars` か」で分かれたので、`dispatch_str` などの補題の前提
 `(f = "split") = False` を `simp only [rubym]` が自分で示せるようにするために使う。
 Lean の組み込みの `String.reduceEq` と同じことをするが、組み込みのものは `rubym` の集合に入れられないので自分で書く。
 証明の項は `decide` の形（カーネルが文字列の等しさを計算する。コンパイラは使わない）なので、信頼する基盤は増えない。
@@ -27,7 +27,7 @@ simproc [rubym] reduceStrLitEq ((_ : String) = _) := fun e => do
     let hne ← mkDecideProof (mkNot p)
     return .done { expr := mkConst ``False, proof? := some (mkApp2 (mkConst ``eq_false) p hne) }
 
-/-- `isBuiltinMethod "Integer" "gcd"` のように、引数が文字列リテラルの `isBuiltinMethod` を `true` か `false` に書き換える（段階40）。
+/-- `isBuiltinMethod "Integer" "gcd"` のように、引数が文字列リテラルの `isBuiltinMethod` を `true` か `false` に書き換える。
 `dispatch_int` などの前提（呼び出しが組み込みのメソッドか、開いたクラスに足したメソッドか）を `simp` が自分で示せるようにする。
 証明の項は `decide` の形（カーネルが計算する）。 -/
 simproc [simp, rubym] reduceIsBuiltinMethod (isBuiltinMethod _ _) := fun e => do
@@ -39,7 +39,7 @@ simproc [simp, rubym] reduceIsBuiltinMethod (isBuiltinMethod _ _) := fun e => do
   let h ← mkDecideProof p
   return .done { expr := toExpr r, proof? := some h }
 
-/-- `enumFallback "Array" "size" false` のように、引数がリテラルの `enumFallback` を `true` か `false` に書き換える（段階46）。
+/-- `enumFallback "Array" "size" false` のように、引数がリテラルの `enumFallback` を `true` か `false` に書き換える。
 `dispatch_array`・`sendBlock_array` などの前提（呼び出しが組み込みのメソッドか、Enumerable の本体か）を `simp` が自分で示せるようにする。
 証明の項は `decide` の形（カーネルが計算する）。 -/
 simproc [simp, rubym] reduceEnumFallback (enumFallback _ _ _) := fun e => do

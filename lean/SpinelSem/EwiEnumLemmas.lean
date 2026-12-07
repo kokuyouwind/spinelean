@@ -2,12 +2,12 @@ import SpinelSem.WithIndexLemmas
 import SpinelSem.IndexLemmas
 
 /-!
-# 段階59: ブロックなしの `each_with_index` の Enumerator の `next`・`peek`
+# ブロックなしの `each_with_index` の Enumerator の `next`・`peek`
 
 docs/decisions/2026-12-03-each-with-index-enumerator.md。組み込みの配列・Range の `xs.each_with_index`（ブロックなし）は、
 Enumerable の本体（`enumrWrapM`）が `Enumerator.new(xs, :each_with_index, nil)` を作る。その Enumerator の `%each_pack` は
 `xs.each_with_index { |x, i| yield [[x, i]] }` を呼ぶので、値を1つ渡すたびに組の配列 `[x, i]` を**新しく**ヒープの末尾に置き、
-その番地を渡す。段階55 の `with_index` と同じく、ヒープが伸びてよい形の `PackSeqR` で表す。
+その番地を渡す。`with_index` と同じく、ヒープが伸びてよい形の `PackSeqR` で表す。
 
 - `blockLoop_idx_stops`: 組み込みの `each_with_index` の繰り返し（`eachIdxO`）の途中で止まりうる不変条件（値の列を不変条件のもとで読む一般の形）
 - `ewiR ys lo`: `i` 番目に渡す値は、番地 `lo` 以上の新しい配列 `[ys[i], i]`

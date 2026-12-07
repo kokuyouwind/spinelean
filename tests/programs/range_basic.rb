@@ -1,4 +1,4 @@
-# Range（段階11。docs/decisions/2026-12-01-range-until.md）: リテラル、puts と式展開、include? など、each と map、break と next
+# Range（docs/decisions/2026-12-01-range-until.md）: リテラル、puts と式展開、include? など、each と map、break と next
 r = 1..5
 puts r
 puts "#{1...4} #{r}"

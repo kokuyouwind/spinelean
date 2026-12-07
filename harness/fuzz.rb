@@ -5,7 +5,7 @@
 #
 #   ruby harness/fuzz.rb [--seed S] [--count N] [--jobs J] [--depth D] [--no-shrink] [--smoke]
 #   ruby harness/fuzz.rb --replay S:I        # 1つだけ生成して結果を詳しく出す
-#   ruby harness/fuzz.rb --procs ...         # すべてのプログラムで Proc を作る（段階13）
+#   ruby harness/fuzz.rb --procs ...         # すべてのプログラムで Proc を作る
 #
 # 1. harness/fuzz_gen.rb でサブセット内のランダムなプログラムを作る（シードで再現できる）
 # 2. Ruby ソースに直し、Prism で JSON にしたものがプログラム生成器の AST と一致するかを確かめる
@@ -74,7 +74,7 @@ module Fuzz
     end
     # Lean(spinel) と Spinel が違う
     # Lean の Spinel モードが対象外（昇格しうるあふれ）で、Spinel が RangeError か CRuby と同じ（昇格した）なら既知
-    # 段階13: RangeError までの出力は CRuby の出力の先頭と一致しなければならない（Proc を含むプログラムはいつもここに来るので、
+    # RangeError までの出力は CRuby の出力の先頭と一致しなければならない（Proc を含むプログラムはいつもここに来るので、
     # 出力の比較を落とさない）
     if ls.exc == "LeanOutOfModel" && (h[s] == h[c] || (s.exc == "RangeError" && c.stdout.start_with?(s.stdout)))
       return verdict(:known, "spinel-out-of-model")
@@ -107,12 +107,12 @@ module Fuzz
       report: "reports/2026-12-01-blockless-yield-skips-args.md" },
     { id: "hash-fetch-default-lazy", transforms: %i[lazy_fetch_default],
       report: "reports/2026-12-01-hash-fetch-default-lazy.md" },
-    # 段階35 で見つけた
+    # 見つけた
     { id: "neg-proc-call-twice", transforms: %i[neg_pcall_twice],
       report: "reports/2026-12-02-neg-proc-call-twice.md" },
     { id: "range-each-break-endpoints", transforms: %i[range_endpoints_rtl],
       report: "reports/2026-12-02-range-each-break-endpoints.md" },
-    # 段階36 で見つけた
+    # 見つけた
     { id: "hash-literal-value-call-before-key", transforms: %i[hlit_value_call_arg_first],
       report: "reports/2026-12-02-hash-literal-value-call-before-key.md" },
   ].freeze
@@ -123,7 +123,7 @@ module Fuzz
       next if p2 == prog
 
       r = run_lean(JSON.generate(json_program(p2)), "spinel", timeout: TIMEOUT)
-      # 段階35: Proc を含むプログラムでは、書き換えた後のあふれも Lean(spinel) の対象外になる（昇格しうるので）。
+      # Proc を含むプログラムでは、書き換えた後のあふれも Lean(spinel) の対象外になる（昇格しうるので）。
       # そこまでの出力が同じで Spinel が RangeError なら、そのバグで説明できたとみなす
       oom = r.exc == "LeanOutOfModel" && spinel.exc == "RangeError" && r.stdout == spinel.stdout
       next unless r.to_h == spinel.to_h || oom
@@ -140,12 +140,12 @@ module Fuzz
   # - バグ4: ブロックなしでしか呼ばないメソッドの `yield` の値の型が決まらず、その値を `puts` の引数や演算に使うと
   #   Spinel がコンパイルを断るか、型の合わない C を出す（reports/2026-12-01-blockless-yield-untyped.md）。
   #   ブロックなしの呼び出し `k.yN(e)` をすべて `k.yN(e) { |__y| 0 }` に書き換える
-  # - バグ5（段階17）: yield の値が nil になりうる Integer などのとき、`return` するブロックを渡すと、Spinel が
+  # - バグ5: yield の値が nil になりうる Integer などのとき、`return` するブロックを渡すと、Spinel が
   #   return の後に int の 0 を置いて型の合わない C を出す（reports/2026-12-01-yield-block-return-nilable.md）。
   #   `yield` で呼ばれるブロックの `return (e) if c` をすべて外す
-  # - バグ6（段階17）: 別のメソッドに渡した proc の引数は Spinel では型が決まらず（sp_RbVal）、それを `yield` するメソッドに渡すと、
+  # - バグ6: 別のメソッドに渡した proc の引数は Spinel では型が決まらず（sp_RbVal）、それを `yield` するメソッドに渡すと、
   #   `n / yield(x)` などの結果を Integer の変数に入れる型の合わない C を出す（reports/2026-12-01-proc-arg-yield-poly.md）。
-  #   段階16 の `hN(q, e)` を `q.call(e)` に書き換える（proc をほかのメソッドに渡さなくする）
+  #   `hN(q, e)` を `q.call(e)` に書き換える（proc をほかのメソッドに渡さなくする）
   COMPILE_BUGS = [
     { id: "blockless-yield-untyped", report: "reports/2026-12-01-blockless-yield-untyped.md",
       rewrite: ->(e) { e[0] == :kcall ? [:bcall, e[1], e[2], e[3], "__y", [[:int, 0]]] : e } },
@@ -155,10 +155,10 @@ module Fuzz
       rewrite: ->(e) { e[0] == :call && e[2][0] == [:var, "q"] ? [:pcall, "q", e[2][1..]] : e } },
     { id: "hash-fetch-nilable-default", report: "reports/2026-12-01-hash-fetch-nilable-default.md",
       rewrite: ->(e) { e[0] == :hfetch ? [:hfetch, e[1], e[2], [:int, 0]] : e } },
-    # 段階35: 段階17 の空の `{}`（段階18 は避けているが、段階17 は `{}` を作る）
+    # 空の `{}`（Hash を作る文は避けているが、ほかの文が `{}` を作る）
     { id: "empty-hash-literal-string-key", report: "reports/2026-12-01-empty-hash-literal-string-key.md",
       rewrite: ->(e) { e[0] == :hlit && e[1].empty? && e[2].nil? ? [:hlit, [[[:int, 0], [:int, 0]]], nil] : e } },
-    # 段階35: Bignum に昇格しうる Integer への chr・upto・downto（受け手と終わりを 0 に書き換えて、コンパイルできるかを見る）
+    # Bignum に昇格しうる Integer への chr・upto・downto（受け手と終わりを 0 に書き換えて、コンパイルできるかを見る）
     { id: "promoted-int-methods-refused", report: "reports/2026-12-02-promoted-int-methods-refused.md",
       rewrite: lambda { |e|
         if e[0] == :msend && e[3] == "chr" then [:str, "a"]
@@ -166,11 +166,11 @@ module Fuzz
         else e
         end
       } },
-    # 段階37: メソッドが受け取ったブロックを一度も呼ばないとき、ブロックの引数の型が決まらず、それをほかで Integer で呼ばれる
+    # メソッドが受け取ったブロックを一度も呼ばないとき、ブロックの引数の型が決まらず、それをほかで Integer で呼ばれる
     # メソッドに渡すと C がコンパイルできない（reports/2026-12-02-block-param-never-yielded.md）。ブロックの本体を 0 にする
     { id: "block-param-never-yielded", report: "reports/2026-12-02-block-param-never-yielded.md",
       rewrite: ->(e) { e[0] == :bpcall ? [:bpcall, e[1], e[2], e[3], [[:int, 0]]] : e } },
-    # 段階36: 次の3つ。どれも reports/2026-12-02-*.md に下書きがある
+    # 次の3つ。どれも reports/2026-12-02-*.md に下書きがある
     # - ブロックに値つきの break があり、そのメソッドが `p(yield(e))` を使うとき、break を返す呼び出しの結果を別のメソッド呼び出しに
     #   渡して代入すると、Integer の変数に RbVal を入れる C を出す。ブロックの break を外す
     { id: "yield-break-poly-result", report: "reports/2026-12-02-yield-break-poly-result.md",
@@ -192,7 +192,7 @@ module Fuzz
   ].freeze
 
   def explain_compile_error(prog, dir, name)
-    # 1つの書き換えでコンパイルできるようになれば、そのバグ。だめなら2つの書き換えを重ねる（段階37: 複数のバグが重なるプログラム）
+    # 1つの書き換えでコンパイルできるようになれば、そのバグ。だめなら2つの書き換えを重ねる（複数のバグが重なるプログラム）
     COMPILE_BUGS.map { [_1] }.concat(COMPILE_BUGS.combination(2).to_a).each do |bugs|
       p2 = bugs.reduce(prog) { |acc, bug| map_prog(acc, &bug[:rewrite]) }
       next if p2 == prog
@@ -247,7 +247,7 @@ module Fuzz
     when :jump then [:jump, s[1], map_expr(s[2], &f), s[3] && map_expr(s[3], &f)]
     when :ret then [:ret, map_expr(s[1], &f), map_expr(s[2], &f)]
     when :opassign then f.call([:opassign, s[1], s[2], map_expr(s[3], &f)])
-    when :const_set then [:const_set, s[1], map_expr(s[2], &f)] # 段階38
+    when :const_set then [:const_set, s[1], map_expr(s[2], &f)]
     when :masgn then [:masgn, s[1], s[2].map { map_expr(_1, &f) }]
     else map_expr(s, &f)
     end
@@ -281,7 +281,6 @@ module Fuzz
          when :enum then [:enum, e[1], e[2], e[3], e[4] && map_expr(e[4], &f)]
          when :sbin then [:sbin, e[1], map_expr(e[2], &f), map_expr(e[3], &f)]
          when :msend then [:msend, e[1], map_expr(e[2], &f), e[3], e[4].map { map_expr(_1, &f) }]
-         # 段階38
          when :symcase then [:symcase, map_expr(e[1], &f), e[2].map { |ps, b| [ps, map_expr(b, &f)] }, map_expr(e[3], &f)]
          when :shlit then [:shlit, e[1].map { |k, v| [k, map_expr(v, &f)] }]
          when :sfetch then [:sfetch, e[1], map_expr(e[2], &f), map_expr(e[3], &f)]
@@ -306,7 +305,7 @@ module Fuzz
 
       temps = args.map { "__rtl#{n += 1}" }
       steps = temps.zip(args).reverse.map { |t, a| [:assign, t, a] }
-      # 段階22: `/` `%` の右辺が nil なら、受け手を確かめる前に右辺を Integer に直そうとして TypeError になる
+      # `/` `%` の右辺が nil なら、受け手を確かめる前に右辺を Integer に直そうとして TypeError になる
       # （sp_imod(sp_oint_val(a, "%"), sp_oint_arg(b)) の第2引数が先に評価される）。`0 + t2` で同じ TypeError を起こす
       steps.insert(1, [:bin, "+", [:int, 0], [:var, temps[1]]]) if check_arg && e[0] == :bin
       steps.reduce { |acc, st| [:seq, acc, st] }
@@ -314,7 +313,7 @@ module Fuzz
     end
   end
 
-  # 段階22: nil を受け手にした `nil % nil` などが、NoMethodError ではなく TypeError になる
+  # nil を受け手にした `nil % nil` などが、NoMethodError ではなく TypeError になる
   # （reports/2026-12-01-binop-nil-arg-checked-first.md。バグ1と同じく C の引数の評価順が原因）
   def rtl_calls_checked(prog) = rtl_calls(prog, check_arg: true)
 
@@ -338,7 +337,7 @@ module Fuzz
     end
   end
 
-  # 段階18 で見つけた: キーがあるとき、Spinel は `h.fetch(k, d)` の既定値 d で起きる例外を出さない
+  # 見つけた: キーがあるとき、Spinel は `h.fetch(k, d)` の既定値 d で起きる例外を出さない
   # （reports/2026-12-01-hash-fetch-default-lazy.md）。`h.key?(k) ? h[k] : d` に書き換える（k は2回評価するが、
   # 生成するプログラムのメソッドは出力をしないので、例外が同じなら結果は同じ）
   def lazy_fetch_default(prog)
@@ -350,7 +349,7 @@ module Fuzz
     end
   end
 
-  # 段階36 で見つけた: Hash リテラルで、値が引数を2つ以上とる呼び出しのとき、Spinel はその最初の引数を、同じ組のキーより先に評価する
+  # 見つけた: Hash リテラルで、値が引数を2つ以上とる呼び出しのとき、Spinel はその最初の引数を、同じ組のキーより先に評価する
   # （reports/2026-12-02-hash-literal-value-call-before-key.md。Spinel が出す C の評価順の違いで、バグ1と同じ根）。
   # 手前の組は今までどおりの順に評価してから（temp に入れる）、その組の最初の引数、キー、値の残りの順にする。
   #   {k1 => v1, k2 => f(a, b)}  →  (t1 = k1; t2 = v1; t3 = a; t4 = k2; t5 = f(t3, b); {t1 => t2, t4 => t5})
@@ -381,13 +380,13 @@ module Fuzz
     end
   end
 
-  # 段階35 で見つけた: `-q.call(e)` は Proc の呼び出しを2回行う（reports/2026-12-02-neg-proc-call-twice.md）
+  # 見つけた: `-q.call(e)` は Proc の呼び出しを2回行う（reports/2026-12-02-neg-proc-call-twice.md）
   #   -(q.call(e))  →  (q.call(e); -(q.call(e)))
   def neg_pcall_twice(prog)
     map_prog(prog) { |e| e[0] == :neg && e[1][0] == :pcall ? [:seq, e[1], e] : e }
   end
 
-  # 段階35 で見つけた: `(a..b).each` の両端を右から評価し、ブロックに break があれば、繰り返しの後でもう一度両端を評価する
+  # 見つけた: `(a..b).each` の両端を右から評価し、ブロックに break があれば、繰り返しの後でもう一度両端を評価する
   # （reports/2026-12-02-range-each-break-endpoints.md。break で抜けたときは評価し直さないので、その場合は説明できない）
   #   (a..b).each { ... }  →  (t2 = b; t1 = a; (t1..t2).each { ... }; [b; a])
   def range_endpoints_rtl(prog)
@@ -430,11 +429,11 @@ module Fuzz
   def json_expr(e)
     case e[0]
     when :int then { t: "int", v: e[1].to_s }
-    when :float then SpinelAst.float_lit_json(e[1].to_s) # 段階6
+    when :float then SpinelAst.float_lit_json(e[1].to_s)
     when :send0
-      # 段階9: `round(3)` は桁数のリテラルを1つ取る round
-      # 段階14: Integer の `floor(-k)`・`ceil(-k)`・`round(-k)`・`truncate(-k)`（負の桁数。値は Integer）
-      if (m = e[1].match(/\A(round|floor|ceil|truncate)\((-?\d+)\)\z/)) # 段階13: floor(n)・ceil(n)
+      # `round(3)` は桁数のリテラルを1つ取る round
+      # Integer の `floor(-k)`・`ceil(-k)`・`round(-k)`・`truncate(-k)`（負の桁数。値は Integer）
+      if (m = e[1].match(/\A(round|floor|ceil|truncate)\((-?\d+)\)\z/)) # floor(n)・ceil(n)
         json_send(json_expr(e[2]), m[1], [{ t: "int", v: m[2] }])
       else
         json_send(json_expr(e[2]), e[1], [])
@@ -450,7 +449,7 @@ module Fuzz
     when :seq then { t: "seq", first: json_expr(e[1]), second: json_expr(e[2]) } # 診断用の書き換えだけが作る
     when :puts then { t: "puts", args: [json_expr(e[1])] }
     when :ifputs then { t: "if", cond: json_expr(e[1]), then: { t: "puts", args: [json_expr(e[2])] }, else: { t: "nil" } }
-    # 段階4・5: 配列とブロック
+    # 配列とブロック
     when :arr then { t: "array", elems: e[1].map { json_expr(_1) } }
     when :size then json_send({ t: "var", name: e[1] }, "size", [])
     when :index
@@ -468,14 +467,12 @@ module Fuzz
     when :times
       recv = { t: "binop", op: "%", lhs: json_expr(e[1]), rhs: json_expr([:int, 4]) }
       json_block(recv, "times", [], e[2], json_seq(e[3]))
-    # 段階11
     when :reach
       m4 = ->(x) { { t: "binop", op: "%", lhs: json_expr(x), rhs: json_expr([:int, 4]) } }
       json_block({ t: "range", lo: m4.(e[1]), hi: m4.(e[2]), excl: e[3] }, "each", [], e[4], json_seq(e[5]))
     when :incl
       json_send({ t: "range", lo: json_expr([:int, e[1]]), hi: json_expr([:int, e[2]]), excl: e[3] }, "include?", [json_expr(e[4])])
     when :bcall then json_block({ t: "var", name: e[1] }, e[2], e[3].map { json_expr(_1) }, e[4], json_seq(e[5]))
-    # 段階10
     when :and then { t: "and", lhs: json_expr(e[1]), rhs: json_expr(e[2]) }
     when :or then { t: "or", lhs: json_expr(e[1]), rhs: json_expr(e[2]) }
     when :not then { t: "not", arg: json_expr(e[1]) }
@@ -483,21 +480,20 @@ module Fuzz
       pat = ->(p) { p.is_a?(Array) ? { t: "range", lo: p[0].to_s, hi: p[1].to_s, excl: p[2] } : { t: "int", v: p.to_s } }
       { t: "case", subject: json_expr(e[1]), arms: e[2].map { |ps| ps.map(&pat) },
         bodies: e[3].map { json_expr(_1) } + [json_expr(e[4])] }
-    # 段階15
     when :dowhile
       cnt = [:var, e[1]]
       cond = e[2] ? { t: "not", arg: json_expr([:bin, "<=", cnt, [:int, 0]]) } : json_expr([:bin, ">", cnt, [:int, 0]])
       { t: "do_while", body: json_seq([[:opassign, e[1], "-", [:int, 1]], *e[3]]), cond: }
     when :opassign
       { t: "assign", name: e[1], value: { t: "binop", op: e[2], lhs: { t: "var", name: e[1] }, rhs: json_expr(e[3]) } }
-    # 段階13: Proc（とらえる変数 captures と cvar / cassign は json_program の cellify が埋める）
+    # Proc（とらえる変数 captures と cvar / cassign は json_program の cellify が埋める）
     when :proc then { t: "proc", lambda: e[1], params: e[2], captures: [], body: json_seq(e[3]) }
     when :pcall then json_send({ t: "var", name: e[1] }, "call", e[2].map { json_expr(_1) })
     when :bpcall
       { t: "call_proc", name: e[1], args: e[2].map { json_expr(_1) },
         block: { t: "proc", lambda: false, params: [e[3]], captures: [], body: json_seq(e[4]) } }
     when :ppass then { t: "call_proc", name: e[1], args: e[2].map { json_expr(_1) }, block: { t: "var", name: e[3] } }
-    # 段階17: Hash（キーは `% 5`）
+    # Hash（キーは `% 5`）
     when :hlit
       m5 = ->(x) { { t: "binop", op: "%", lhs: json_expr(x), rhs: json_expr([:int, 5]) } }
       if e[2] then { t: "hash", elems: [json_expr(e[2])] }
@@ -515,7 +511,6 @@ module Fuzz
     when :heach
       { t: "send_block", recv: { t: "var", name: e[1] }, name: "each", args: [], params: [e[2], e[3]], locals: [e[2], e[3]],
         body: json_seq(e[4]) }
-    # 段階38
     when :sym then { t: "sym", v: e[1] }
     when :const then { t: "const", name: e[1] }
     when :const_set then { t: "const_set", name: e[1], value: json_expr(e[2]) }
@@ -525,7 +520,6 @@ module Fuzz
         bodies: e[2].map { |_, b| json_expr(b) } + [json_expr(e[3])] }
     when :shlit then { t: "hash", elems: [{ t: "nil" }] + e[1].flat_map { |k, v| [{ t: "sym", v: k }, json_expr(v)] } }
     when :sfetch then json_send({ t: "var", name: e[1] }, "fetch", [json_expr(e[2]), json_expr(e[3])])
-    # 段階39
     when :isa then { t: "is_a", recv: json_expr(e[1]), class: e[2] }
     when :resmod then { t: "rescue", body: json_expr(e[1]), arms: [{ classes: [], var: nil }], handlers: [json_expr(e[2])] }
     when :exmsg then json_send({ t: "var", name: e[1] }, "message", [])
@@ -535,12 +529,10 @@ module Fuzz
     when :begres
       b = json_rescue(json_seq(e[1]), e[2])
       e[3] ? { t: "ensure", body: b, ensure: json_seq(e[3]) } : b
-    # 段階35
     when :str then { t: "str", v: e[1] }
     when :sbin then { t: "binop", op: e[1], lhs: json_expr(e[2]), rhs: json_expr(e[3]) }
     when :msend then json_send(json_expr(e[2]), e[3], e[4].map { json_expr(_1) })
     when :bloop then json_block(json_expr(e[1]), e[2], e[3].map { json_expr(_1) }, e[4], json_seq(e[5]))
-    # 段階18
     when :enum
       recv = { t: "var", name: e[2] }
       blk = ->(name) { { t: "send_block", recv:, name:, args: [], params: e[3], locals: e[3], body: json_expr(e[4]) } }
@@ -551,20 +543,18 @@ module Fuzz
       when "rejsum" then json_send(blk.("reject"), "sum", [])
       when "hmapsum" then json_send(blk.("map"), "sum", [])
       when "hselsize" then json_send(blk.("select"), "size", [])
-      # 段階19
       when "count", "min", "max" then json_send(recv, e[1], [])
       when "bcount", "hcount" then blk.("count")
       when "sort0" then json_send(json_send(recv, "sort", []), "[]", [json_expr([:int, 0])])
       when "inj" then blk.("inject")
       when "inj1" then { t: "send_block", recv:, name: "inject", args: [json_expr([:int, 1])], params: e[3], locals: e[3],
                          body: json_expr(e[4]) }
-      # 段階20
       when "ewi" then json_send(blk.("each_with_index"), "size", [])
       end
     end
   end
 
-  # 段階13: harness/ast.rb の「Proc にとらえられる変数」の解析と同じことを、1つのスコープ（トップレベルかメソッドの本体）の JSON にする。
+  # harness/ast.rb の「Proc にとらえられる変数」の解析と同じことを、1つのスコープ（トップレベルかメソッドの本体）の JSON にする。
   # Proc の本体が参照する外の変数（Proc の引数以外。名前はすべて重ならないように作っている）を、出てきた順にその Proc の captures にし、
   # スコープの中のその変数の読み書きをすべて cvar / cassign にする
   def cellify(nodes)
@@ -611,7 +601,7 @@ module Fuzz
 
   def json_send(recv, name, args) = { t: "send", recv:, name:, args: }
 
-  # 段階39: rescue の節（[[クラス...], 変数 or nil, [文...]]...）
+  # rescue の節（[[クラス...], 変数 or nil, [文...]]...）
   def json_rescue(body, arms)
     { t: "rescue", body:, arms: arms.map { |cs, ex, _| { classes: cs, var: ex ? { t: "var", name: ex } : nil } },
       handlers: arms.map { |_, _, hs| json_seq(hs) } }
@@ -630,10 +620,10 @@ module Fuzz
     jp = ->(x) { JSON.parse(JSON.generate(x)) }
     defs = prog[:methods].map do |m|
       b = json_seq(m[:body])
-      b = json_rescue(b, [m[:rescue]]) if m[:rescue] # 段階39
+      b = json_rescue(b, [m[:rescue]]) if m[:rescue]
       d = { t: "def", name: m[:name], params: m[:params], body: cellify(jp.(b)) }
       d[:block] = "b" if m[:blk]
-      d[:defaults] = m[:defaults].map { json_expr(_1) } if m[:defaults] # 段階39
+      d[:defaults] = m[:defaults].map { json_expr(_1) } if m[:defaults]
       d
     end
     if (k = prog[:klass])
@@ -743,16 +733,16 @@ module Fuzz
       when :and, :or then (1..2).each { |i| walk.(-> { get.call[i] }, ->(v) { get.call[i] = v }, env) }
       when :not then walk.(-> { get.call[1] }, ->(v) { get.call[1] = v }, env)
       when :incl then walk.(-> { get.call[4] }, ->(v) { get.call[4] = v }, env)
-      when :hlit # 段階17
+      when :hlit
         e[1].each_index { |i| (0..1).each { |j| walk.(-> { get.call[1][i][j] }, ->(v) { get.call[1][i][j] = v }, env) } }
         walk.(-> { get.call[2] }, ->(v) { get.call[2] = v }, env) if e[2]
       when :hfetch then (2..3).each { |i| walk.(-> { get.call[i] }, ->(v) { get.call[i] = v }, env) }
-      when :sbin then (2..3).each { |i| walk.(-> { get.call[i] }, ->(v) { get.call[i] = v }, env) } # 段階35
+      when :sbin then (2..3).each { |i| walk.(-> { get.call[i] }, ->(v) { get.call[i] = v }, env) }
       when :msend
         walk.(-> { get.call[2] }, ->(v) { get.call[2] = v }, env)
         e[4].each_index { |i| walk.(-> { get.call[4][i] }, ->(v) { get.call[4][i] = v }, env) }
-      when :enum then walk.(-> { get.call[4] }, ->(v) { get.call[4] = v }, env.merge(e[3].to_h { [_1, :int] })) if e[4] # 段階18
-      when :pcall, :bpcall, :ppass # 段階13
+      when :enum then walk.(-> { get.call[4] }, ->(v) { get.call[4] = v }, env.merge(e[3].to_h { [_1, :int] })) if e[4]
+      when :pcall, :bpcall, :ppass
         e[2].each_index { |i| walk.(-> { get.call[2][i] }, ->(v) { get.call[2][i] = v }, env) }
         stmt_walk.(e[4], env.merge(e[3] => :int)) if e[0] == :bpcall
       when :proc then stmt_walk.(e[3], env.merge(e[2].to_h { [_1, :int] }))
@@ -780,7 +770,7 @@ module Fuzz
           (1..2).each { |j| walk.(-> { stmts[i][j] }, ->(v) { stmts[i][j] = v }, env) }
           stmt_walk.(s[5], env.merge(s[4] => :int))
         when :dowhile then stmt_walk.(s[3], env.merge(s[1] => :int))
-        when :bloop # 段階35
+        when :bloop
           walk.(-> { stmts[i][1] }, ->(v) { stmts[i][1] = v }, env)
           s[3].each_index { |j| walk.(-> { stmts[i][3][j] }, ->(v) { stmts[i][3][j] = v }, env) }
           stmt_walk.(s[5], env.merge(s[4] => s[2] == "each_char" ? :str : (s[2] == "each_slice" ? :arr : :int)))
@@ -826,7 +816,7 @@ module Fuzz
       when :and, :or then repl.concat([e[1], e[2]])
       when :case then repl.concat(e[3] + [e[4]])
       when :int then repl.concat(literal_shrinks(e[1]).map { [:int, _1] })
-      when :sbin then repl << e[2] # 段階35: String の式は左の String に
+      when :sbin then repl << e[2] # String の式は左の String に
       when :msend then repl << e[2] if ty == :str && type_of(e[2], {}, {}) == :str
       when :str then repl << [:str, ""] unless e[1].empty?
       end
@@ -890,9 +880,9 @@ if $PROGRAM_NAME == __FILE__
     o.on("--depth D", Integer) { opts[:depth] = _1 }
     o.on("--no-shrink") { opts[:shrink] = false }
     o.on("--smoke") { opts[:smoke] = true }
-    o.on("--procs") { opts[:procs] = true } # 段階13: すべてのプログラムで Proc を作る
-    o.on("--builtins") { opts[:builtins] = true } # 段階35: すべてのプログラムに段階34 の組み込みメソッドの文を足す
-    o.on("--l1") { opts[:l1] = true } # 段階38・39: すべてのプログラムに L1 の文（Symbol・定数・多重代入、既定引数・is_a?・raise・rescue・ensure）を足す
+    o.on("--procs") { opts[:procs] = true } # すべてのプログラムで Proc を作る
+    o.on("--builtins") { opts[:builtins] = true } # すべてのプログラムに組み込みメソッドの文を足す
+    o.on("--l1") { opts[:l1] = true } # すべてのプログラムに L1 の文（Symbol・定数・多重代入、既定引数・is_a?・raise・rescue・ensure）を足す
     o.on("--only I,J", Array) { opts[:only] = _1.map(&:to_i) } # 指定した番号だけ実行する
     o.on("--replay S:I") { opts[:replay] = _1.split(":").map(&:to_i) }
   end.parse!

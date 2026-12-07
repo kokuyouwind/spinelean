@@ -55,7 +55,7 @@ theorem RevFib.set_arr {h : Heap} {a b q : Nat} {p : Option Nat} (hF : RevFib h 
   exact ⟨fs, by rw [fieldsGet_set_ne hq]; exact hf, rest⟩
 
 /-!
-### 段階117: 配列の `reverse_each` の Enumerator の `next`
+### 配列の `reverse_each` の Enumerator の `next`
 
 `read_after_pop(xs)` は、`e = xs.reverse_each` の `e.next` で最後の要素を読み、`xs.pop` を2回してから、もう一度 `e.next` を読む。
 CRuby の Fiber は、1回目に渡した添字 `L - 1` を持ったまま止まっていて、再開すると長さ `L - 2` を読み直し、新しい終わりの

@@ -1,4 +1,4 @@
-# 段階118: String の Range と String#succ・upto（CRuby 4.0.4 の rb_str_upto_each・str_succ・range_min・range_max・r_cover_p）
+# String の Range と String#succ・upto（CRuby 4.0.4 の rb_str_upto_each・str_succ・range_min・range_max・r_cover_p）
 p "az".succ, "zz".succ, "a9".succ, "Zz".succ, "a-9".succ, "1.9".succ, "-9".succ, "".succ, "**".succ, "a~".succ
 p "b".next, "Az".next, "zz99".succ, "a.z".succ
 p ("a".."e").to_a

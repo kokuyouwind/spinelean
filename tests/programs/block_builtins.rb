@@ -1,4 +1,4 @@
-# 段階35: Integer の upto・downto、String の each_char、Array の each_slice。docs/decisions/2026-12-02-block-builtins.md
+# Integer の upto・downto、String の each_char、Array の each_slice。docs/decisions/2026-12-02-block-builtins.md
 r = 1.upto(4) { |i| puts i }
 p r
 r = 5.downto(3) { |i| puts i }

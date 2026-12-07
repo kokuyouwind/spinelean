@@ -32,7 +32,7 @@ theorem program_output (m : IntMode) :
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
 /-!
-### 段階96: 受け手の配列を書き換えるブロックの `group_by` と、Hash の `group_by`
+### 受け手の配列を書き換えるブロックの `group_by` と、Hash の `group_by`
 
 `group_pop_half` のブロック `{ |x| xs.pop; x }` は `uniq_pop_half`（uniq_mutating.rb）と同じなので、ブロックの1回は
 `UniqMutating.pop_blk_step` を使い、一般の仕様 `arr_group_by_blk_mut_inv` に、読む要素の列 `xs.take ((n + 1) / 2)` と、不変条件

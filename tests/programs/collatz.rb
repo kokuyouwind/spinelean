@@ -1,4 +1,4 @@
-# 段階1の目標プログラム: コラッツの手数（引数への再代入を含む while）
+# 目標プログラム: コラッツの手数（引数への再代入を含む while）
 def collatz_steps(n)
   steps = 0
   while n != 1

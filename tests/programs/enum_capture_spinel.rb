@@ -1,5 +1,5 @@
 # spinel-bug: reports/2026-12-01-select-reject-reread.md
-# 段階18: 配列の reject はブロックに渡した値を残す（CRuby の ary_reject）。Hash の select・reject は Hash の写しを回すので、
+# 配列の reject はブロックに渡した値を残す（CRuby の ary_reject）。Hash の select・reject は Hash の写しを回すので、
 # ブロックの中で元の Hash を書き換えても渡される組と結果は変わらない（rb_hash_select・rb_hash_reject）。
 # Spinel はどちらもブロックの後の値を使う。CRuby と Lean の両モードは 1、4、2、2 を出す
 ys = [1, 2, 3]

@@ -1,5 +1,5 @@
-# 段階110: Enumerator 自身を書き換えるブロックを渡す select・reject・filter_map
-# （docs/decisions/2026-12-06-enum-self-select.md）
+# Enumerator 自身を書き換えるブロックを渡す select・reject・filter_map
+# docs/decisions/2026-12-06-enum-self-select.md 
 # ブロックの中の e.next は Enumerator の位置を進めるが、select・reject・filter_map は覚えた配列を最初に読むだけなので、
 # 配列の要素を順にブロックに渡し続ける。i 回目のブロックの e.next は、そのとき渡された要素と同じ値を返す
 

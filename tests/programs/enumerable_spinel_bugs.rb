@@ -1,4 +1,4 @@
-# 段階44: include Enumerable で CRuby と Spinel が違う形（意味論は CRuby に合わせる）
+# include Enumerable で CRuby と Spinel が違う形（意味論は CRuby に合わせる）
 # spinel-bug: reports/2026-12-02-enumerable-each-not-stopped.md
 # Spinel は、ブロックの break・any?/all? の打ち切り・min/sum の例外で each を止めず、最後まで回してしまう
 class Three

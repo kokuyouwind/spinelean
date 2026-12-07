@@ -1,9 +1,9 @@
 import SpinelSem.FloatRangeLemmas
 
 /-!
-# 段階98: Float の Range の残り
+# Float の Range の残り
 
-docs/decisions/2026-12-05-float-range-more.md。段階97 で意味論の対象外にしていた3つ（`cover?` に Range を渡す形、`minmax`、
+docs/decisions/2026-12-05-float-range-more.md。意味論の対象外にしていた3つ（`cover?` に Range を渡す形、`minmax`、
 始まりが Integer で終わりが Float の Range の繰り返し）の補題。
 
 - `coverRangeR_int`: CRuby の `r_cover_range_p` を写した `coverRangeR` は、両端が Integer なら段階の前からある
@@ -38,7 +38,7 @@ theorem cmp_eq_gt (p q : Int) : (compare p q == .gt) = decide (q < p) := by
   rcases cmp_cases p q with ⟨h, h'⟩ | ⟨h, h'⟩ | ⟨h, h'⟩ <;> rw [h] <;> simp only [ord_facts] <;> simp <;> omega
 theorem cmp_ne_gt (p q : Int) : (compare p q != .gt) = decide (p ≤ q) := by
   rcases cmp_cases p q with ⟨h, h'⟩ | ⟨h, h'⟩ | ⟨h, h'⟩ <;> rw [h] <;> simp only [ord_facts] <;> simp <;> omega
-/-- **両端が Integer なら `coverRangeR` は `rangeCoverRange`**（2026-12-05 に入れた Integer の Range どうしの `cover?` と、段階98 の
+/-- **両端が Integer なら `coverRangeR` は `rangeCoverRange`**（2026-12-05 に入れた Integer の Range どうしの `cover?` と、
 CRuby の `r_cover_range_p` をそのまま写したものが一致する）。 -/
 theorem coverRangeR_int (a b c d : Int) (x y : Bool) :
     coverRangeR (.int a) (.int b) x (.int c) (.int d) y = rangeCoverRange a b x c d y := by
@@ -69,8 +69,8 @@ theorem coverRangeR_int (a b c d : Int) (x y : Bool) :
 section Run
 variable {c : Ctx} {st : St}
 
-/-- Float の Range の `cover?` に Range を渡すと `coverRangeR`。段階99: 受け手の端が数（`nil` でない）という前提をつけた
-（端のない Range の `cover?(Range)` は意味論の対象外にした）。段階118: 端が String でない前提をつけた（String の Range は `srangeSend`）。 -/
+/-- Float の Range の `cover?` に Range を渡すと `coverRangeR`。受け手の端が数（`nil` でない）という前提をつけた
+（端のない Range の `cover?(Range)` は意味論の対象外にした）。端が String でない前提をつけた（String の Range は `srangeSend`）。 -/
 theorem dispatch_frange_cover_range (call : Callee) (lo hi c' d' : RangeEnd) (x y : Bool)
     (hlo : lo ≠ .nil := by simp) (hn : hi ≠ .nil := by simp) (hls : lo.isStr = false := by simp)
     (hhs : hi.isStr = false := by simp) :
@@ -83,7 +83,7 @@ theorem dispatch_range_cover_frange (call : Callee) (a b : Int) (c' d' : RangeEn
       (.ok (.bool (coverRangeR (.int a) (.int b) x c' d' y)), st) := by
   rw [dispatch_range (f := "cover?")]; rfl
 
-/-- Range を要素として比べる `include?`・`===` は false（`<=>` が nil）。段階118: 端が String でない前提をつけた
+/-- Range を要素として比べる `include?`・`===` は false（`<=>` が nil）。端が String でない前提をつけた
 （終わりのない String の Range の `include?` は TypeError）。 -/
 theorem dispatch_frange_include_range (call : Callee) (lo hi c' d' : RangeEnd) (x y : Bool)
     (hls : lo.isStr = false := by simp) (hhs : hi.isStr = false := by simp) :
@@ -100,7 +100,7 @@ theorem builtinEnumTarget_rangeMinmax :
   with_unfolding_all rfl
 
 /-- **Float の Range の `minmax`（ブロックなし）**: CRuby の `range_minmax` と同じく `min` と `max` を呼び、その2つの新しい配列を
-返す（繰り返さない）。`max` が値 `m` のとき。段階118: 端が String でない前提をつけた（String の Range は `srangeSend`）。 -/
+返す（繰り返さない）。`max` が値 `m` のとき。端が String でない前提をつけた（String の Range は `srangeSend`）。 -/
 theorem frange_minmax_call {ms : Methods} {k : Nat} {lo hi : RangeEnd} {x : Bool} {c : Ctx} {st : St} {m : Value}
     (hms : NoDef ms "Range#minmax") (hmax : frangeMax lo hi x = .ok m) (hlo : lo ≠ .nil := by simp)
     (hls : lo.isStr = false := by simp) (hhs : hi.isStr = false := by simp) :
@@ -148,7 +148,7 @@ theorem cmpIntFloat_mono {n n' : Int} {f : Float.Model} (h : n ≤ n') (P : Opti
 
 
 /-- `(a..hi).each` が `i` 回目に `a + i` を渡すか（`frangeNext` の条件。端を含まなければ `a + i < hi`、含めば `a + i <= hi`。
-Integer と Float は正確に比べる）。段階99: 終わりのない Range（`hi = nil`）はいつも渡す。 -/
+Integer と Float は正確に比べる）。終わりのない Range（`hi = nil`）はいつも渡す。 -/
 def frangeIn (a : Int) (hi : RangeEnd) (x : Bool) (i : Nat) : Bool :=
   if hi = .nil then true
   else if x then ordLt (numOrd (.int (a + i)) hi.toValue) else ordLe (numOrd (.int (a + i)) hi.toValue)

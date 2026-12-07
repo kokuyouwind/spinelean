@@ -33,7 +33,7 @@ theorem program_output (m : IntMode) :
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
 /-!
-### 段階86: 終わりのない `step` の `take`・`find`・`take_while` と、`chunk` のブロックの例外
+### 終わりのない `step` の `take`・`find`・`take_while` と、`chunk` のブロックの例外
 
 `take_k` は `a.step(nil, s).take(k)`、`next_multiple` は `a.step(nil, 1).find { |x| x % m == 0 }`、`below` は
 `a.step(nil, s).take_while { |x| x < lim }`。どれも終わりのない ArithmeticSequence を途中で止める（`EndlessTakeLemmas.lean`）。

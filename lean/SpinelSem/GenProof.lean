@@ -33,7 +33,7 @@ theorem GArgs.toExprs_length (fn : String) : (as : GArgs) → (as.toExprs fn).le
 section
 variable (m : IntMode) (ms : Methods) (md : MethodDef) (fn : String)
   (hms : SpinelSem.Methods.find? ms fn = some md)
-  -- 段階16: 呼び出しの印を置かないメソッド（生成したメソッドはそう。`GenFn.codegen_noProcRet`）
+  -- 呼び出しの印を置かないメソッド（生成したメソッドはそう。`GenFn.codegen_noProcRet`）
   (hmd : md.body.hasProcRet = false)
   (call : List Int → Option Int)
   (hcall : ∀ (vs : List Int) (v : Int), vs.length = md.params.length → call vs = some v →

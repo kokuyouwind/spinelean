@@ -1,5 +1,5 @@
 # known-diff: spinel-int64-overflow
-# 段階3: インスタンスメソッドの中の整数のオーバーフロー（Spinel は RangeError、CRuby は多倍長）
+# インスタンスメソッドの中の整数のオーバーフロー（Spinel は RangeError、CRuby は多倍長）
 class Box
   attr_reader :v
 

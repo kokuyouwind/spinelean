@@ -2,7 +2,7 @@ import SpinelSem.EnumrSizeLemmas
 import SpinelSem.EnumPrimLemmas
 
 /-!
-# 段階124: Enumerator を受け手にした、ブロックなしの Enumerable の呼び出し
+# Enumerator を受け手にした、ブロックなしの Enumerable の呼び出し
 
 docs/decisions/2026-12-07-enumerator-chain.md。Enumerator の Enumerable の本体のうちブロックの要るもの（`enumrWrapNames`）は、
 組み込みのクラスと同じくブロックなしなら Enumerator を返す（`3.times.each_slice(2)`・`xs.each.map` など）。

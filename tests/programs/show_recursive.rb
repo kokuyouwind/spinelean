@@ -1,4 +1,4 @@
-# 段階21: 自分を含む配列・Hash の to_s（CRuby の rb_exec_recursive。表示の途中でまた出てきたら [...]・{...}）
+# 自分を含む配列・Hash の to_s（CRuby の rb_exec_recursive。表示の途中でまた出てきたら [...]・{...}）
 b = [1]
 b.push(b)
 puts b.to_s

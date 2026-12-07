@@ -2,7 +2,7 @@ import SpinelSem.ReverseEachLemmas
 import SpinelSem.WithIndexLemmas
 
 /-!
-# 段階117: 配列の `reverse_each` の Enumerator の `next`
+# 配列の `reverse_each` の Enumerator の `next`
 
 docs/decisions/2026-12-06-reverse-each-next.md。CRuby の Fiber の中の `rb_ary_reverse_each` は添字を持ち続け、再開のたびに
 いまの長さを読み直す（短くなっていたら新しい終わりから続ける）。意味論は、配列の `reverse_each` の Enumerator の `%next_ok`

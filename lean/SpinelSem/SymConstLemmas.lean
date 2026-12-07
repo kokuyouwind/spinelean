@@ -1,7 +1,7 @@
 import SpinelSem.LogicLemmas
 
 /-!
-# 段階38: Symbol・定数・多重代入を使う仕様の証明の補題
+# Symbol・定数・多重代入を使う仕様の証明の補題
 
 docs/decisions/2026-12-02-symbol-const-masgn.md。`rubym` の simp の集合にも入れる。
 -/

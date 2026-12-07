@@ -1,4 +1,4 @@
-# 段階4（ヒープ・Array・ブロック）の目標プログラム: 整列済みの配列の二分探索。
+# ヒープ・Array・ブロック を使うプログラム: 整列済みの配列の二分探索。
 # 見つかれば x の位置（最初のもの）、なければ -1 を返す。定理は lean/SpinelSem/Specs/BinarySearch.lean。
 def bsearch(a, x)
   lo = 0

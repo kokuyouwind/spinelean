@@ -1,4 +1,4 @@
-# 段階6（Float）の目標プログラム: ニュートン法で平方根を求める（n 回くり返す）。
+# Float を使うプログラム: ニュートン法で平方根を求める（n 回くり返す）。
 # 定理は lean/SpinelSem/Specs/NewtonSqrt.lean（くり返しは IEEE の四則演算の列とちょうど同じ、など）。
 def sqrt_newton(a, n)
   x = a

@@ -1,4 +1,4 @@
-# 段階47: zip・minmax・minmax_by・ブロックの引数の入れ子の分解と Float の step を使う小さなプログラム
+# zip・minmax・minmax_by・ブロックの引数の入れ子の分解と Float の step を使う小さなプログラム
 names = %w[ann bob cid]
 scores = [72, 95, 64]
 pairs = names.zip(scores)

@@ -32,11 +32,11 @@ theorem program_output (m : IntMode) :
 
 
 /-!
-### 段階65: `chunk_while`・`slice_when` の Enumerator の `map`・`select`・`reject`・`to_a`・`filter_map`
+### `chunk_while`・`slice_when` の Enumerator の `map`・`select`・`reject`・`to_a`・`filter_map`
 
 `%chunk_while_e`・`%slice_when_e` が組の配列と Enumerator を作ること（`arr_slice_enumr`）と、その Enumerator の各メソッドが
-区切りの配列を順に渡して集めること（`SliceMapLemmas.lean` の `enumr_slice_map` など）を組み合わせる。区切りのモデルは段階61 の
-`equalRuns`（`chunk_while { |a, b| a == b }`）と段階62 の `ascRuns`（`slice_when { |a, b| b <= a }`）。
+区切りの配列を順に渡して集めること（`SliceMapLemmas.lean` の `enumr_slice_map` など）を組み合わせる。区切りのモデルは
+`equalRuns`（`chunk_while { |a, b| a == b }`）と`ascRuns`（`slice_when { |a, b| b <= a }`）。
 -/
 
 open SpinelSem.Specs.SliceEach (equalRuns ascRuns leVal ascRuns_maxLen_spec equalRuns_contents)

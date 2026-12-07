@@ -4,13 +4,13 @@ import SpinelSem.BlockCtlLemmas
 namespace SpinelSem
 
 /-!
-# return を使う仕様の証明のための補題（段階12）
+# return を使う仕様の証明のための補題
 
 docs/decisions/2026-12-01-return.md。
 
 - `returnM v` は `.ret v` で止まる。止まった本体は、メソッドの呼び出し（`table`）が値 v の正常な戻りにする
   （`table_call_ret`・`table_call_ret_pure`）
-- while の本体の `return` は、`whileM_of_inv'`（段階7。`next`・`break` 以外の失敗で止まる形）がそのまま使える
+- while の本体の `return` は、`whileM_of_inv'`（`next`・`break` 以外の失敗で止まる形）がそのまま使える
 - `(a..b).each { ... }` のブロックの `return` は、`j` 回目で止まる形の繰り返しの補題（`each_range_stop`）
 -/
 

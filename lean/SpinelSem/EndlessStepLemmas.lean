@@ -1,7 +1,7 @@
 import SpinelSem.AseqSumLemmas
 
 /-!
-# 段階84: 終わりのない `step` と、キーワード引数の `step`
+# 終わりのない `step` と、キーワード引数の `step`
 
 docs/decisions/2026-12-04-endless-step.md。
 
@@ -19,7 +19,7 @@ namespace SpinelSem
 
 /-- **終わりのない繰り返しが途中で止まる形（`N` 回目までの値だけを言う形）**: `nxt` が `N` 回目までは値 `f i` を返すとき、`N` 回目までの
 どこかでブロックが失敗すれば、`blockLoop` はその失敗で止まる。`i < N` のあいだはブロックが成功して `I` を保つか、失敗して `Q` で止まり、
-`N` 回目は必ず失敗する（上限 `n` は `N - i` より大きいこと）。段階103 で、`N` 回目より先の値を言わなくてよい形にした
+`N` 回目は必ず失敗する（上限 `n` は `N - i` より大きいこと）。`N` 回目より先の値を言わなくてよい形にした
 （Float の `step` は、添字を倍精度にした値が無限大より小さいあいだだけ値を渡す）。 -/
 theorem blockLoop_endless_stops_le {blk : List Value → St → Outcome Value} {nxt : Nat → St → Option Value} {f : Nat → Value}
     (I : Nat → St → Prop) (Q : Error → St → Prop) (N : Nat) (hnx : ∀ i s, i ≤ N → nxt i s = some (f i))

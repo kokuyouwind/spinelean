@@ -1,4 +1,4 @@
-# 段階50: Enumerator（ブロックなしの each・map・each_with_index・each_slice・times など）と with_index、chunk、
+# Enumerator（ブロックなしの each・map・each_with_index・each_slice・times など）と with_index、chunk、
 # Integer と Float の混ざった配列の min・max・sort
 words = %w[apple avocado banana blueberry cherry]
 p words.each_with_index.map { |w, i| "#{i}:#{w}" }

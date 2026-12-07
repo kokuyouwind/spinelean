@@ -1,4 +1,4 @@
-# 段階44: include Enumerable（定理の対象。lean/SpinelSem/Specs/ScoreCard.lean）
+# include Enumerable（定理の対象。lean/SpinelSem/Specs/ScoreCard.lean）
 class ScoreCard
   include Enumerable
 

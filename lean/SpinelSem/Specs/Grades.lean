@@ -32,10 +32,10 @@ theorem program_output (m : IntMode) :
 open SpinelSem SpinelSem.FromRuby
 
 /-!
-### 段階11: Range・範囲のパターンの case・until・修飾子を使う Ruby のプログラムの定理
+### Range・範囲のパターンの case・until・修飾子を使う Ruby のプログラムの定理
 
 `tests/programs/grades.rb` を Ruby のまま書き、仕様をここで証明する（docs/decisions/2026-12-01-range-until.md）。
-流れは段階10（`Specs/Calendar.lean`）と同じで、翻訳した Lean のコード（`FromRuby/Grades.lean` の `Code.«m»`）について
+流れは`Specs/Calendar.lean`と同じで、翻訳した Lean のコード（`FromRuby/Grades.lean` の `Code.«m»`）について
 仕様を示し、一般の定理（`runDenote_correct`）で意味論（`runProgram`）の言葉にする。
 -/
 

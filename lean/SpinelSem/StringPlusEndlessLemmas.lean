@@ -2,10 +2,10 @@ import SpinelSem.StringPlusStepLemmas
 import SpinelSem.EndlessStepLemmas
 
 /-!
-# 段階121: 終わりのない String の Range の String の幅の `step`（`break` で抜ける形）
+# 終わりのない String の Range の String の幅の `step`（`break` で抜ける形）
 
-docs/decisions/2026-12-07-string-plus-endless.md。段階119 で意味論に入れた `(b..).step(t) { ... }`（`t` は String。CRuby 4.0.4 の
-`range_step` の `+` で進む枝で、終わりがないので止まらない）の一般の仕様。終わりのある形（段階120、`str_plus_step_inv`）と違って
+docs/decisions/2026-12-07-string-plus-endless.md。意味論に入れた `(b..).step(t) { ... }`（`t` は String。CRuby 4.0.4 の
+`range_step` の `+` で進む枝で、終わりがないので止まらない）の一般の仕様。終わりのある形（`str_plus_step_inv`）と違って
 繰り返しは自分では終わらないので、ブロックが `break` で抜けるところまでを言う。
 
 - `strPlusNext_endless`: 終わりがなければ `i` 番目の値は必ず `plusStr b t i`（幅が空でも同じ値を渡し続ける）

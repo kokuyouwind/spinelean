@@ -32,7 +32,7 @@ theorem program_output (m : IntMode) :
 open SpinelSem.FromRuby
 
 /-!
-### 段階6: Float を使う Ruby のプログラムの定理
+### Float を使う Ruby のプログラムの定理
 
 `tests/programs/newton_sqrt.rb`（ニュートン法の平方根）と `tests/programs/stats.rb`（整数の配列の平均と分散）を
 Ruby のまま書き、仕様をここで証明する（docs/decisions/2026-11-30-float.md）。

@@ -1,4 +1,4 @@
-# 段階51: Enumerator の外部イテレータ（next・peek・rewind）と Kernel#loop
+# Enumerator の外部イテレータ（next・peek・rewind）と Kernel#loop
 # 2つの並びを、小さいほうから1つずつ取り出して合わせる（マージ）
 def merge(xs, ys)
   a = xs.each

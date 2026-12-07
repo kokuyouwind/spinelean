@@ -1,4 +1,4 @@
-# 段階43: モジュールの関数・M::K・include Comparable のうち、spinelean の Ruby の外の形（bin/spinelean check の説明の確認）
+# モジュールの関数・M::K・include Comparable のうち、spinelean の Ruby の外の形（bin/spinelean check の説明の確認）
 module Shapes
   SIDES = 4
   def self.area(w)

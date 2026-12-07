@@ -35,11 +35,11 @@ open SpinelSem.Specs.ArrFindAny (gtv)
 open SpinelSem.Specs.RangeHashFind (kv_gt_block)
 
 /-!
-### 段階71: 組み込みの Range・Hash の `take_while`・`drop_while` と、Range の `find_index(obj)`
+### 組み込みの Range・Hash の `take_while`・`drop_while` と、Range の `find_index(obj)`
 
 `below_prefix_r`・`from_r` は Range `lo..hi` に、`val_over_prefix`・`after_val_over` は Hash に、ブロックをつけて `take_while`・
 `drop_while` を呼ぶ。一般の仕様 `range_take_while_call`・`range_drop_while_call`・`hash_take_while_call`・`hash_drop_while_call`
-（RangeHashWhileLemmas.lean）に、ブロックの値（Range は `{ |x| x < t }` の `lt_block`、Hash は段階57 の `kv_gt_block`）を渡す。
+（RangeHashWhileLemmas.lean）に、ブロックの値（Range は `{ |x| x < t }` の `lt_block`、Hash は`kv_gt_block`）を渡す。
 Range の答えは閉じた形（`lo..min hi (t - 1)`・`max lo t..hi`）で、Hash の答えは Integer の組の列 `ps` の `takeWhile`・`dropWhile`
 を表す組の配列（`HashPairs`）で書く。`index_of_r` は値を渡す `find_index(n)`（`range_find_index_int_call`）。
 -/

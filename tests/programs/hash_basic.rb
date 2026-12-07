@@ -1,4 +1,4 @@
-# 段階17: Hash の基本（リテラル・Hash.new(d)・[]・[]=・+=・size・key? など・fetch・delete・keys・values・each・each_pair・break）
+# Hash の基本（リテラル・Hash.new(d)・[]・[]=・+=・size・key? など・fetch・delete・keys・values・each・each_pair・break）
 h = {1 => 10, 2 => 20}
 puts h[1]
 puts h[3] == nil

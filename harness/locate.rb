@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-# 意味論で止まった場所（意味論の対象外・fuel 切れ）を、メソッドやブロックの中まで探す（段階24。
+# 意味論で止まった場所（意味論の対象外・fuel 切れ）を、メソッドやブロックの中まで探す（
 # docs/decisions/2026-12-01-balas-locate.md）。bin/spinelean check・run が使う。
 #
 # 評価器は位置を持たないので、意味論の AST に「印」を入れたプログラムを作って意味論で実行し、
@@ -82,14 +82,14 @@ module SpinelLocate
     def stmts(nodes, discard: false)
       return super unless @trace
       return { t: "nil" } if nodes.empty?
-      # 段階38: 値を使わない位置（discard）の文は stmt で読む（多重代入を読むため）
+      # 値を使わない位置（discard）の文は stmt で読む（多重代入を読むため）
       traced = ->(n, d) { SpinelLocate.seq(SpinelLocate.mark("s #{n.location.start_line}"), stmt(n, d)) }
       nodes[0..-2].reverse.reduce(traced.(nodes.last, discard)) { |acc, n| { t: "seq", first: traced.(n, true), second: acc } }
     end
 
     def top(node)
       j = super
-      # 段階43: モジュールの定義はクラスの文と定数の代入の文の並び
+      # モジュールの定義はクラスの文と定数の代入の文の並び
       return j unless @trace && j.is_a?(Hash) && j[:t] == "expr"
       j.merge(e: SpinelLocate.seq(SpinelLocate.mark("s #{node.location.start_line}"), j[:e]))
     end
@@ -103,7 +103,7 @@ module SpinelLocate
       @trace_class = saved if @trace
     end
 
-    # 段階43: モジュールの関数の持ち主は `M.f`、インスタンスメソッドは `M#f`
+    # モジュールの関数の持ち主は `M.f`、インスタンスメソッドは `M#f`
     def module_node(node)
       return super unless @trace
       saved = @trace_class

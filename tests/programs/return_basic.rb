@@ -1,4 +1,4 @@
-# 段階12: return の形（docs/decisions/2026-12-01-return.md）。CRuby・Spinel・意味論の一致を見る
+# return の形（docs/decisions/2026-12-01-return.md）。CRuby・Spinel・意味論の一致を見る
 # 値なし・値あり、if / unless の修飾子、while・until・each・map・times の中、case の中、lambda の中、
 # ブロックを受け取るメソッド自身の本体、インスタンスメソッド、return の値を使う式
 def f(x)

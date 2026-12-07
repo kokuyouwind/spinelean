@@ -1,5 +1,5 @@
-# 段階46: 組み込みの Array・Range・Hash で Enumerable のメソッドを使う（docs/decisions/2026-12-02-builtin-enum.md）
-# 組み込みのメソッドが扱わない名前は、意味論が段階44・45 の Enumerable の本体（each を呼ぶ）を使う
+# 組み込みの Array・Range・Hash で Enumerable のメソッドを使う（docs/decisions/2026-12-02-builtin-enum.md）
+# 組み込みのメソッドが扱わない名前は、意味論がEnumerable の本体（each を呼ぶ）を使う
 a = [5, 3, 8, 1]
 p a.sort_by { |x| -x }
 p a.min_by { |x| x % 4 }

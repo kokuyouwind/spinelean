@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-# 段階47（docs/decisions/2026-12-02-float-step.md）: Float の step の差分テスト。
+# docs/decisions/2026-12-02-float-step.md: Float の step の差分テスト。
 #
 # ランダムな始まり・終わり・幅（Integer と Float の組み合わせ、10進の小数、逆向き、NaN・無限大）で
 # `b.step(e, s) { |x| ... }`・`(a..b).step(s)`・`(a...b).step(s)` を CRuby・Spinel・意味論（CRuby モード / Spinel モード）で実行して比べる。

@@ -74,7 +74,7 @@ theorem aseq_next {k e w i : Nat} {r : Value} {a b s : Int} {c : Ctx} {st : St}
   · rw [hq1 j hW, List.getElem?_append_left hj]
 
 /-!
-### 段階112: ArithmeticSequence 自身を書き換えるブロックを渡す `map`
+### ArithmeticSequence 自身を書き換えるブロックを渡す `map`
 
 `aseq_sq(a, b, s)` は `e = a.step(b, s)` の `e.map { |x| x * e.next }`。`map` は覚えた内部の配列を最初に読むだけなので、
 列の値を順に渡し続ける（`enumr_pack_map_mut` と `aseq_enum_packYieldsW`）。`i` 回目のブロックでは `next` の位置も `i` なので、
@@ -169,7 +169,7 @@ theorem aseq_sq_call (k : Nat) (a b s : Int) (c : Ctx) (st : St) (hs : s ≠ 0)
   exact ⟨_, table_call (m := AseqSelf.«aseq_sq») rfl rfl hb, ho, ha'⟩
 
 /-!
-### 段階112: `select` 版
+### `select` 版
 
 `aseq_pos_by_next(a, b, s)` は `e.select { |x| e.next > 0 }`。`i` 回目のブロックの `e.next` は `a + i * s` を返す。
 -/
@@ -259,7 +259,7 @@ theorem aseq_pos_by_next_call (k : Nat) (a b s : Int) (c : Ctx) (st : St) (hs : 
   exact ⟨_, table_call (m := AseqSelf.«aseq_pos_by_next») rfl rfl hb, ho, ha'⟩
 
 /-!
-### 段階112: `reject` 版
+### `reject` 版
 
 `aseq_nonpos_by_next(a, b, s)` は `e.reject { |x| e.next > 0 }`。`i` 回目のブロックの `e.next` は `a + i * s` を返す。
 -/
@@ -349,7 +349,7 @@ theorem aseq_nonpos_by_next_call (k : Nat) (a b s : Int) (c : Ctx) (st : St) (hs
   exact ⟨_, table_call (m := AseqSelf.«aseq_nonpos_by_next») rfl rfl hb, ho, ha'⟩
 
 /-!
-### 段階112: `filter_map` 版
+### `filter_map` 版
 
 `aseq_twice_pos(a, b, s)` は `e.filter_map { |x| y = e.next; x + y if x > 0 }`。`i` 回目のブロックの `e.next` は `a + i * s` を返す。
 -/
@@ -460,7 +460,7 @@ theorem aseq_twice_pos_call (k : Nat) (a b s : Int) (c : Ctx) (st : St) (hs : s 
   exact ⟨_, table_call (m := AseqSelf.«aseq_twice_pos») rfl rfl hb, ho, ha'⟩
 
 /-!
-### 段階112: Range の `step` で作る列
+### Range の `step` で作る列
 
 `range_step_sq(a, b, s)` は `e = (a..b).step(s)` の `e.map { |x| x * e.next }`。内部の配列の先頭が Range になるだけで、`aseq_sq` と同じ。
 -/

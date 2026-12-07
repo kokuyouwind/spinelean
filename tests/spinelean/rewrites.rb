@@ -1,5 +1,5 @@
 # bin/spinelean が「spinelean の Ruby の外」と知らせるときに出す書き換えの案（harness/spinelean_hints.rb）を、
-# いまの spinelean の Ruby で書いて確かめるプログラム（段階33）。make check の spinelean-smoke が bin/spinelean run で
+# いまの spinelean の Ruby で書いて確かめるプログラム。make check の spinelean-smoke が bin/spinelean run で
 # CRuby・Spinel・意味論（両モード）の一致を確かめる
 
 xs = [3, 1, 4]
@@ -12,7 +12,7 @@ puts s
 # x.nil?
 puts xs[10] == nil
 
-# 1.step(9, 3) → while（段階35 で upto・downto・each_char が入ったので、その案は外した）
+# 1.step(9, 3) → while（upto・downto・each_char が入ったので、その案は外した）
 i = 1
 while i <= 9
   puts i
@@ -68,7 +68,7 @@ def fib(n)
 end
 puts fib(30)
 
-# 段階39: 引数なしの raise（投げ直し）→ rescue => e で受けて raise e
+# 引数なしの raise（投げ直し）→ rescue => e で受けて raise e
 def check(n)
   begin
     raise ArgumentError, "negative" if n < 0
@@ -84,25 +84,25 @@ rescue ArgumentError => e
   puts e.message
 end
 
-# 段階39: 自分で定義した例外クラス → 組み込みの例外クラスとメッセージ
+# 自分で定義した例外クラス → 組み込みの例外クラスとメッセージ
 begin
   raise ArgumentError, "invalid input"
 rescue ArgumentError => e
   puts e.message
 end
 
-# 段階38: 多重代入の値を使う → 次の行に返したい値を書く
+# 多重代入の値を使う → 次の行に返したい値を書く
 def swap(a, b)
   a, b = b, a
   [a, b]
 end
 p swap(1, 2)
 
-# 段階38: 式展開を含む Symbol → "...".to_sym
+# 式展開を含む Symbol → "...".to_sym
 k = 3
 p "key#{k}".to_sym
 
-# 段階38: 添字への多重代入 → 一時変数で1つずつ
+# 添字への多重代入 → 一時変数で1つずつ
 ys = [1, 2]
 t = ys[0]
 ys[0] = ys[1]

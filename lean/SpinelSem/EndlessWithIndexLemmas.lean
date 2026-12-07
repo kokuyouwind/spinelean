@@ -2,15 +2,15 @@ import SpinelSem.EndlessIndexLemmas
 import SpinelSem.WithIndexLemmas
 
 /-!
-# 段階103: 終わりのない列の `with_index(offset)` と、`with_index` の Enumerator の `each`
+# 終わりのない列の `with_index(offset)` と、`with_index` の Enumerator の `each`
 
-docs/decisions/2026-12-05-endless-with-index.md。段階102 の `enumr_each_with_index_untilW` は添字を 0 から数える
+docs/decisions/2026-12-05-endless-with-index.md。`enumr_each_with_index_untilW` は添字を 0 から数える
 `each_with_index` だけだった。添字を `o` から数える `with_index(o) { ... }` と、ブロックなしの `with_index(o)`・`each_with_index` が
 返す Enumerator の `each { ... }` を、同じ本体の繰り返し `wi_core_untilW`（`EndlessIndexLemmas.lean`）から示す。
 
 - `enumr_with_index_untilW`: **Enumerator の `with_index(o)` の一般の仕様（自分では終わらない形）**
-- `enumr_wi_each_untilW`: **`with_index(o)` の Enumerator の `each` の一般の仕様**（段階103 で意味論に足した `%with_index_each`。
-  段階105 で、覚えた Enumerator がブロックの値を使うメソッドでもよくなった）
+- `enumr_wi_each_untilW`: **`with_index(o)` の Enumerator の `each` の一般の仕様**（意味論に足した `%with_index_each`。
+  覚えた Enumerator がブロックの値を使うメソッドでもよくなった）
 - `enumr_aseq_inf_with_index`・`enumr_aseq_inf_wi_each`: 終わりのない ArithmeticSequence の当てはめ
 - `enumr_first_zero`: どの Enumerator でも `first(0)`・`take(0)` は `each` を呼ばずに新しい空の配列を返す
 -/
@@ -101,7 +101,7 @@ theorem fwdBlk2_brk {call : Callee} {c0 : Ctx} {Y : Blk} {E0 : Env} {F : List En
     Env.lookup_of_lookup hxv, yieldM, yieldO, hm1, hY2]
 
 /-- **`with_index(o)` の Enumerator の `each` の一般の仕様（自分では終わらない形）**: 番地 `a` の Enumerator が、番地 `b` の
-Enumerator の `with_index(o)` を覚えていて、（段階105 から、`b` が覚えたメソッドは何でもよい）`each { |v, i| ... }` は `b` の
+Enumerator の `with_index(o)` を覚えていて、（`b` が覚えたメソッドは何でもよい）`each { |v, i| ... }` は `b` の
 `with_index(o) { |v, i| ... }` と同じく、`b` の `%each_pack` の `i` 番目の値と添字 `o + i` をブロックに渡し、ブロックが `break` で
 抜けたところで止まる。 -/
 theorem enumr_wi_each_untilW {ms : Methods} {k a b N : Nat} {fs fsb : List (String × Value)} {c : Ctx}
@@ -268,7 +268,7 @@ theorem enumr_aseq_inf_wi_each {ms : Methods} {k a b w N : Nat} {fs fsb : List (
     Y st J Q ⟨[], by simp⟩ hJe hJh hJ0
     (fun i hi x v hJ hfl hh hR => by simp only [infR] at hR; subst hR; exact hY i hi x hJ hfl hh)
 
-/-! ## ブロックなしの `each_with_index`（段階104） -/
+/-! ## ブロックなしの `each_with_index` -/
 
 theorem builtinEnumTarget_enumrEachWithIndexNB :
     builtinEnumTarget? "Enumerator#each_with_index" = some (enumMethod "Enumerator" "each_with_index" [] []

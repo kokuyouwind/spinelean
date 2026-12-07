@@ -33,12 +33,12 @@ theorem program_output (m : IntMode) :
 
 
 /-!
-### 段階68: `take_while`・`drop_while`
+### `take_while`・`drop_while`
 
 `over_prefix`・`after_over` は組み込みの Array の `take_while`・`drop_while`（`DropWhileLemmas.lean` の `arr_take_while_call`・
-`arr_drop_while_call`）に、段階54 のブロックの補題 `gt_block` を渡す。`from_non_positive` は配列の `each` の Enumerator の
+`arr_drop_while_call`）に、ブロックの補題 `gt_block` を渡す。`from_non_positive` は配列の `each` の Enumerator の
 `drop_while`（`enumr_arr_drop_while`）、`runs_from_short` は `slice_when` の Enumerator の `drop_while`
-（`enumr_slice_drop_while_v`）を使う。区切りのモデルは段階62 の `ascRuns`。
+（`enumr_slice_drop_while_v`）を使う。区切りのモデルは`ascRuns`。
 -/
 
 open SpinelSem.Specs.ArrFindAny (gtv gt_block)

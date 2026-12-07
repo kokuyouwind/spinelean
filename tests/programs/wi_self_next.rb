@@ -1,5 +1,5 @@
-# 段階116: with_index の Enumerator を、ブロックの中で同じ Enumerator の next を呼びながら回す
-# （docs/decisions/2026-12-06-wi-self-next.md）
+# with_index の Enumerator を、ブロックの中で同じ Enumerator の next を呼びながら回す
+# docs/decisions/2026-12-06-wi-self-next.md 
 # next は Enumerator の位置を進める（Enumerator 自身を書き換える）が、map・each は next の位置と関係なく最初から回る
 # （CRuby は next を別の Fiber で回す）
 

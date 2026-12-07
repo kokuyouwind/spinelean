@@ -33,7 +33,7 @@ theorem program_output (m : IntMode) :
 
 
 /-!
-### 段階43: モジュールの関数と include Comparable
+### モジュールの関数と include Comparable
 
 docs/decisions/2026-12-02-module-comparable.md。`Units.cents` はモジュールの関数で、メソッド表では `Units.cents` の名前で引く。
 定数 `CENTS` はモジュールの中では `Units::CENTS` を読む。`Money` は `include Comparable` で、`<=>` だけを書き、

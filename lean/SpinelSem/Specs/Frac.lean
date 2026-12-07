@@ -32,10 +32,10 @@ theorem program_output (m : IntMode) :
 open SpinelSem.FromRuby
 
 /-!
-### 段階3: 値オブジェクトを使う Ruby のプログラムの定理
+### 値オブジェクトを使う Ruby のプログラムの定理
 
 `tests/programs/linked_list.rb`（不変な連結リスト）と `tests/programs/fraction.rb`（約分つきの分数）を Ruby のまま書き、
-仕様をここで証明する。流れは段階1・2と同じで、翻訳した Lean のコード（`FromRuby/*.lean` の `Code`）について
+仕様をここで証明する。流れは前と同じで、翻訳した Lean のコード（`FromRuby/*.lean` の `Code`）について
 仕様を示し、一般の定理（`runDenote_correct`）で意味論（`runProgram`）の言葉にする。
 -/
 

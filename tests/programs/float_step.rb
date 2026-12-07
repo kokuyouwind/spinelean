@@ -1,4 +1,4 @@
-# 段階47: Float の step（CRuby の ruby_float_step。回数を先に計算し、i 回目は i * unit + beg、終わりを越えたら終わりの値）
+# Float の step（CRuby の ruby_float_step。回数を先に計算し、i 回目は i * unit + beg、終わりを越えたら終わりの値）
 def collect_step(b, e, s)
   a = []
   r = b.step(e, s) { |x| a << x }

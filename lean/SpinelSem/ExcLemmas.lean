@@ -1,7 +1,7 @@
 import SpinelSem.SymConstLemmas
 
 /-!
-# 段階39: is_a?・raise・rescue・ensure・既定引数を使う仕様の証明の補題
+# is_a?・raise・rescue・ensure・既定引数を使う仕様の証明の補題
 
 docs/decisions/2026-12-02-raise-rescue-defaults.md。よく使うものは `rubym` の simp の集合にも入れる。
 -/
@@ -14,13 +14,13 @@ variable {c : Ctx} {st : St} {m : IntMode}
 
 theorem isAM_run (cls : String) (v : Value) : isAM cls v c st = (.ok (.bool (isAVH st.heap v cls)), st) := rfl
 
-/-- 組み込みのクラスへの `is_a?` はヒープ（継承の印）によらない（段階40）。 -/
+/-- 組み込みのクラスへの `is_a?` はヒープ（継承の印）によらない。 -/
 @[simp] theorem isAVH_reserved (h : Heap) (v : Value) {cls : String} (hc : reservedClassNames.contains cls = true)
     (hs : (cls = "Struct" || cls = "Enumerable" || cls = "Data" || cls = "Comparable") = false := by decide) :
     isAVH h v cls = isAV v cls := by
   simp only [isAVH, hc, hs, Bool.not_false, Bool.and_self, ite_true]
 
-/-- `is_a?(Integer)` はヒープによらない（段階40）。 -/
+/-- `is_a?(Integer)` はヒープによらない。 -/
 @[simp] theorem isAVH_Integer (h : Heap) (v : Value) : isAVH h v "Integer" = isAV v "Integer" :=
   isAVH_reserved h v (by decide)
 

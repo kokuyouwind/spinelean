@@ -31,7 +31,7 @@ theorem program_output (m : IntMode) :
 
 
 /-!
-### 段階75: 配列どうしの `==` と、Hash の `find_index([k, v])`
+### 配列どうしの `==` と、Hash の `find_index([k, v])`
 
 `same_items?(a, b)` は `a == b`。別の番地の Integer の配列どうしなら、中身の並びが等しいかどうか（`binop_arr_eq`）。
 `pair_index(h, k, v)` は `h.find_index([k, v])`。組がどれも Integer の Hash なら、`(k, v)` に等しい最初の組の添字

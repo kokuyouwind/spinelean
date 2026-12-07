@@ -1,4 +1,4 @@
-# 段階43: Comparable のメソッドが <=> を呼ぶ回数と順（同じオブジェクトの ==・between? の途中で止まる形）、モジュールの関数の既定引数
+# Comparable のメソッドが <=> を呼ぶ回数と順（同じオブジェクトの ==・between? の途中で止まる形）、モジュールの関数の既定引数
 class Loud
   include Comparable
   attr_reader :v

@@ -30,7 +30,7 @@ theorem program_output (m : IntMode) :
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
 /-!
-### 段階102: `1..f` の `last(n)`
+### `1..f` の `last(n)`
 
 `tail(f, n)` は `(1..f).last(n)`。終わりが Float なので `to_a` の `last(n)` になる（`FloatRangeLastLemmas.lean`）。`1..f` の値の数
 `N` は、`each` が `1 + i` を渡すのが `i < N` のとき（`frangeIn`。`1 + i <= f` を正確に比べる）として与える。

@@ -5,7 +5,7 @@ import SpinelSem.LogicLemmas
 import SpinelSem.BlockCtlLemmas
 
 /-!
-# 段階44: include Enumerable の仕様の証明の補題
+# include Enumerable の仕様の証明の補題
 
 docs/decisions/2026-12-02-enumerable.md。`include Enumerable` を書いたクラス `C` には、意味論が CRuby の enum.c と同じ手順の
 メソッド（`enumSumM C` など）を写す。どれも `self.each { |%x| ... }` で要素を受け取る。ここでは、`each` が要素 `xs` を順に
@@ -21,9 +21,9 @@ docs/decisions/2026-12-02-enumerable.md。`include Enumerable` を書いたク�
 namespace SpinelSem
 
 
-/-- **`each` の高階の仕様**（段階44）: クラス `C` の `each` を値 `v` について呼ぶと、要素 `xs` を順に1回ずつブロックに渡す。
+/-- **`each` の高階の仕様**: クラス `C` の `each` を値 `v` について呼ぶと、要素 `xs` を順に1回ずつブロックに渡す。
 ブロック `y` が、`i` 回目の要素で呼ばれるたびに不変条件 `J i` を `J (i + 1)` に進め、ローカル変数とヒープを変えないなら、
-`each` は（何かの値を返して）`J xs.length` で終わり、ローカル変数とヒープを変えない（段階5 の `bag_each` と同じ形）。
+`each` は（何かの値を返して）`J xs.length` で終わり、ローカル変数とヒープを変えない（`bag_each` と同じ形）。
 `J` はローカル変数によらない性質。Enumerable のメソッドの仕様（`enum_sum_call` など）は、これだけを `each` について仮定する。 -/
 def EachYields (ms : Methods) (k : Nat) (C : String) (v : Value) (xs : List Value) (c : Ctx) : Prop :=
   ∀ (y : Blk) (st : St) (J : Nat → St → Prop),
@@ -141,7 +141,7 @@ theorem enum_count_call {ms : Methods} {k : Nat} {C : String} {fs : List (String
   rw [h1]; cases st; simp_all
 
 
-/-- `max` の途中の値（段階44）: 最初の要素を取り、次からは `x <=> m` が正なら x に入れ替える。 -/
+/-- `max` の途中の値: 最初の要素を取り、次からは `x <=> m` が正なら x に入れ替える。 -/
 def optMaxStep (o : Option Int) (x : Int) : Option Int := some (match o with | none => x | some m => if 0 < cmpI x m then x else m)
 
 /-- `Option Int` を Ruby の値にする（none は nil）。 -/

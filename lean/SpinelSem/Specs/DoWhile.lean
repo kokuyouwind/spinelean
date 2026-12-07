@@ -34,10 +34,10 @@ open SpinelSem SpinelSem.FromRuby
 open SpinelSem.Specs.Grades (digitsSpec digitsSpec_lt10 digitsSpec_ge10 digitsSpec_le digitsSpec_pos)
 
 /-!
-### 段階15: `begin ... end while` / `begin ... end until` を使う Ruby のプログラムの定理
+### `begin ... end while` / `begin ... end until` を使う Ruby のプログラムの定理
 
 `tests/programs/do_while.rb` を Ruby のまま書き、仕様をここで証明する（docs/decisions/2026-12-01-do-while-round15.md）。
-流れは段階11（`Specs/Grades.lean`）と同じで、翻訳した Lean のコード（`FromRuby/DoWhile.lean` の `Code.«m»`）について
+流れは`Specs/Grades.lean`と同じで、翻訳した Lean のコード（`FromRuby/DoWhile.lean` の `Code.«m»`）について
 仕様を示す。繰り返しは `doWhileM_inv_eq`（本体の直前の状態に置く不変条件）で扱う。
 -/
 
@@ -98,7 +98,7 @@ theorem at_least_once_call (n : Int) (k : Nat) (c : Ctx) (hm : c.mode = .cruby �
 
 /-! ## num_digits（begin ... end while） -/
 
-/-- `num_digits(n)` の本体（`begin ... end while`）は、段階11の `digits(n)`（`until` で書いたもの）と同じ
+/-- `num_digits(n)` の本体（`begin ... end while`）は、`digits(n)`（`until` で書いたもの）と同じ
 `digitsSpec n` を返し、出力しない。Spinel モードでは n が int64 に収まること。繰り返しの上限は桁数より大きいこと。 -/
 theorem num_digits_body (n : Nat) (call : Callee) (c : Ctx) (hm : c.mode = .cruby ∨ n < 9223372036854775807)
     (hfuel : digitsSpec n < c.fuel) (st : St) :
@@ -161,7 +161,7 @@ theorem num_digits_call (n k : Nat) (c : Ctx) (hm : c.mode = .cruby ∨ n < 9223
   rw [table_call (m := DoWhile.«num_digits») rfl rfl (by rw [DoWhile.Code.«num_digits_eq»]; exact h)]
   cases st; cases st'; simp_all
 
-/-- `begin ... end while` で書いた `num_digits` と、段階11の `until` で書いた `digits`（grades.rb）は、
+/-- `begin ... end while` で書いた `num_digits` と、`until` で書いた `digits`（grades.rb）は、
 0 以上のすべての n で同じ値を返す（どちらも `digitsSpec n`）。 -/
 theorem num_digits_eq_digits (n k : Nat) (c : Ctx) (hm : c.mode = .cruby ∨ n < 9223372036854775807)
     (hfuel : digitsSpec n < c.fuel) (st : St) :

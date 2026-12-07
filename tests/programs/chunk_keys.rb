@@ -1,5 +1,5 @@
 # spinel-bug: reports/2026-12-03-chunk-special-keys.md
-# 段階70: chunk のブロックが nil・Symbol・:_alone・:_separator を返す場合（.to_a をすぐにつけない形）
+# chunk のブロックが nil・Symbol・:_alone・:_separator を返す場合（.to_a をすぐにつけない形）
 # 0 で区切った、0 でない数の続きの長さ（キーが nil の 0 は捨てる）
 def nonzero_sizes(xs)
   xs.chunk { |x| x == 0 ? nil : true }.map { |_k, v| v.size }
