@@ -11,6 +11,7 @@ tests/programs/arr_find_any.rb ArrFindAny
 tests/programs/array_eq.rb ArrayEq
 tests/programs/array_first_last.rb ArrayFirstLast
 tests/programs/array_index_delete.rb ArrayIndexDelete
+tests/programs/array_rev_deep.rb ArrayRevDeep
 tests/programs/array_rev_ewi.rb ArrayRevEwi
 tests/programs/array_shift_uniq.rb ArrayShiftUniq
 tests/programs/array_unshift_float.rb ArrayUnshiftFloat
@@ -33,6 +34,7 @@ tests/programs/chunk_select.rb ChunkSelect
 tests/programs/chunk_take_while.rb ChunkTakeWhile
 tests/programs/closure_counter.rb ClosureCounter
 tests/programs/collatz.rb Collatz
+tests/programs/cons_ewi_raise.rb ConsEwiRaise
 tests/programs/data_vec.rb DataVec
 tests/programs/date_jd.rb DateJd
 tests/programs/digits_str.rb DigitsStr
