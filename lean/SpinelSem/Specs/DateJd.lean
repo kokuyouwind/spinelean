@@ -336,6 +336,7 @@ theorem valid_call (y m d : Int) (k : Nat) (c : Ctx) (st : St) :
   by_cases h1 : 1 ≤ m <;> by_cases h2 : m ≤ 12 <;> by_cases h3 : 1 ≤ d <;> simp [h1, h2, h3]
 
 
+set_option maxHeartbeats 1000000 in
 /-- `gregorian_to_jd(y, m, d)` は `g2jd y m d` を返す（Spinel モードでは |y|・|m|・|d| ≤ 10^13）。 -/
 theorem g2jd_call (y m d : Int) (k : Nat) (c : Ctx)
     (hb : c.mode = .cruby ∨ (-10000000000000 ≤ y ∧ y ≤ 10000000000000 ∧ -10000000000000 ≤ m ∧ m ≤ 10000000000000 ∧

@@ -90,7 +90,7 @@ theorem inc_call (k : Nat) (c : Ctx) (st : St) {p a : Nat} {v d : Int}
       (.ok (.int (v + d)), st.setHeap a (.cell (.int (v + d)))) := by
   have hb : denote (table ccMs k) incBody c { st with env := bindParams (cellEnv a) ["d"] (yieldArgs ["d"] [.int d] st.heap) } =
       (.ok (.int (v + d)), { st with env := bindParams (cellEnv a) ["d"] [.int d], heap := st.heap.set a (.cell (.int (v + d))) }) := by
-    simp [incBody, denote, rubym, cvar_run, var_run, binop_r_int, cellEnv, bindParams, yieldArgs, Env.set, Env.lookup, List.lookup,
+    simp [incBody, denote, rubym, cvar_run, var_run, binop_r_int, strDeref_int, strDeref_str, strDeref_nil, strDeref_bool, strDeref_float, strDeref_sym, cellEnv, bindParams, yieldArgs, Env.set, Env.lookup, List.lookup,
       cellRead_cell ha, evalBinOp_add hfit, cassign, cassignO, St.setHeap]
   rw [table_proc_call cc_call_find cc_call_bt cc_call_pt hp hb]
   cases st; rfl
@@ -226,7 +226,7 @@ theorem apply_each_run (k : Nat) (c : Ctx) (st : St) (p b : Nat) (xs : List Valu
       obtain ⟨v, s', hcall, hse', hJ'⟩ := hstep i hlt s hJi
       refine ⟨.int ((i : Int) + 1), { s' with env := aeEnv p b (i + 1) }, ?_, ⟨i + 1, hlt, rfl, hJ _ _ _ hJ' rfl rfl⟩, ?_⟩
       · simp only [RubyM.bind_run, var_run, hlf, hlx, hli, bindO_ok, dispatch_array, arr_index_run rfl harr,
-          arrIndex_of_lt xs hlt, dispatch_proc, hcall, lit_run hc1, binop_r_int, hse', evalBinOp_add (hfit i hlt), liftE_ok,
+          arrIndex_of_lt xs hlt, dispatch_proc, hcall, lit_run hc1, binop_r_int, strDeref_int, strDeref_str, strDeref_nil, strDeref_bool, strDeref_float, strDeref_sym, hse', evalBinOp_add (hfit i hlt), liftE_ok,
           assign_run]
         simp [hse, aeEnv, Env.set]
       · simp [μ, hse, aeEnv, Env.lookup_cons]; omega

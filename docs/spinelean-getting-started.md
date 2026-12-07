@@ -47,7 +47,7 @@ spinelean: tests/spinelean/many_problems.rb は spinelean の Ruby の外です�
   - Array: `length`・`size`・`[]`・`[]=`・`push`・`<<`・`pop`・`first`・`last`・`empty?`・`include?`・`reverse`・`join`・`sum`・`count`・`min`・`max`・`sort`・`to_s`・`inspect`、`shift`・`unshift`・`prepend`・`insert`
   - Hash: `[]`・`[]=`・`fetch`・`key?`・`has_key?`・`include?`・`member?`・`delete`・`keys`・`values`・`empty?`・`length`・`size`・`count`・`to_s`・`inspect`
   - String: `length`・`size`・`[]`・`to_i`・`to_s`・`inspect`・`reverse`・`upcase`・`downcase`・`split`（引数なしか区切り文字の String 1つ）・`chars`・`empty?`・`include?`・`ord`、`+`・`*`・`==`・`!=`・`<=>`（`<` などの大小比較はまだ）
-  - 書き換えできる String: `String.new`・`String.new(s)`・`s.dup`・リテラルに書いた `+"..."` で作り、`<<`（String と 0〜127 の Integer）・`concat`・`prepend`・`replace`・`clear` で書き換える。リテラルや `"a" + b`・`"#{x}"` の結果はそのままでは書き換えられない（`+"..."` か `dup` で作り直す）。比べる・つなぐときは書き換えできる String を左に書く（`s == "a"`・`s + "a"`。`"a" == s` と `s * 3` はまだ）
+  - 書き換えできる String: `String.new`・`String.new(s)`・`s.dup`・リテラルに書いた `+"..."` で作り、`<<`（String と 0〜127 の Integer）・`concat`・`prepend`・`replace`・`clear` で書き換える。リテラルや `"a" + b`・`"#{x}"` の結果はそのままでは書き換えられない（`+"..."` か `dup` で作り直す）。`s == "a"`・`"a" == s`・`"a" + s`・`s * 3` のように、比べる・つなぐ・繰り返すときは書き換えできる String を左右どちらに書いてもよい（`s % x` はまだ）
   - Integer・Float: 四則演算と比較、`to_s`・`to_f`・`to_i`・`floor`・`ceil`・`round`・`truncate`（Float は桁数指定も可能）、Integer の `even?`・`odd?`・`zero?`・`abs`・`chr`（印字可能な ASCII と `\n` など名前付きの制御文字）
   - Symbol: `==`・`!=`・`to_s`・`to_sym`・`inspect`・`length`・`size`（String の `to_sym` も含む）、`case/when` の `when :a`
   - Range: `include?`・`member?`・`cover?`・`===`・`first`・`last`・`sum`・`count`・`min`・`max`
