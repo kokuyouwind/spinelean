@@ -7,7 +7,7 @@ docs/decisions/2026-12-07-enumerator-cons-next.md。`each_slice`（`EnumrSliceNe
 `each_cons(n)` の本体（窓が `n` 個なら先頭を落とした写しを作り、値を足し、`n` 個になったら写しを `yield`）をたどる。
 
 - `copy_run`: 配列の写し `enumCopyE` を1つの式として
-- `cons_blk_step`・`ConsInv`: `%each_pack` に渡すブロックの1回ぶんと不変条件（組み立てかけの窓 `consPart`）
+- `cons_blk_stepE`・`cons_blk_step`・`ConsInv`: `%each_pack` に渡すブロックの1回ぶんと不変条件（組み立てかけの窓 `consPart`）
 - `enumr_each_cons_stopsW`: Enumerator の `each_cons(n) { ... }` は、受け手の値の列 `ys` の窓 `(ys.drop j).take n` を
   `ys.length + 1 - n` 個順に渡す
 - `enumr_cons_enumr_packStopsW`: その Enumerator の `%each_pack` も同じ
@@ -231,7 +231,7 @@ theorem consPart_length_le {ys : List Value} {n i : Nat} (hi : i ≤ ys.length) 
   rw [consPart_length hi]; omega
 
 /-- **`each_cons` の `%each_pack` に渡すブロックの1回ぶん**: `i` 番目の値を窓に足し（`n` 個たまっていれば先頭を落とした写しにしてから）、
-`n` 個たまったら写しを利用者のブロックに渡す。利用者のブロックが `break` で抜けたら、そのまま抜ける。利用者のブロックは、呼び出しの後に
+`n` 個たまったら写しを利用者のブロックに渡す。利用者のブロックが `break` か例外で抜けたら、そのまま抜ける（例外のときは積んだ変数を戻す）。利用者のブロックは、呼び出しの後に
 作った番地を書き換えない（`hWt`）。
 中の `%each_pack` に渡すブロックが書き換えてよい番地を `Wi` に一般化した（以前は `Wi j` が `W j ∨ h.length ≤ j`）。
 `Wi` は利用者のブロックが書き換えてよい番地 `W` を含み、呼び出しの前の番地では `W` を越えない。新しく作る窓の配列の番地

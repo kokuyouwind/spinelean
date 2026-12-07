@@ -244,7 +244,7 @@ theorem SliceInv.append {J : Nat → St → Prop} {ys : List Value} {n a : Nat} 
   exact ⟨E, F, E2, H1, t ++ t2, q, hF, h1, h2, h3, h4, h5, h6, h7, by simp [hH], hq1, hq2, arrGet_append_list hg t2, hi, hJ⟩
 
 /-- **`each_slice` の `%each_pack` に渡すブロックの1回ぶん**: `i` 番目の値を組み立てかけの区切りに足し、`n` 個たまったら利用者の
-ブロックに渡して新しい配列にする。利用者のブロックが `break` で抜けたら、そのまま抜ける。
+ブロックに渡して新しい配列にする。利用者のブロックが `break` か例外で抜けたら、そのまま抜ける（例外のときは積んだ変数を戻す）。
 中の `%each_pack` に渡すブロックが書き換えてよい番地を `Wi` に一般化した（以前は `Wi j` が `W j ∨ h.length ≤ j`）。
 `Wi` は利用者のブロックが書き換えてよい番地 `W` を含み、呼び出しの前の番地では `W` を越えない。新しく作る区切りの配列の番地
 （ブロックを呼んだ時点のヒープより後ろ）は `Wi` に入る（`hfresh`）。 -/
