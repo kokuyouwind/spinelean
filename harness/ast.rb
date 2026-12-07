@@ -242,6 +242,9 @@ module SpinelAst
     @cells = {}.compare_by_identity
     @captures = {}.compare_by_identity
     @slice_to_a = {}.compare_by_identity
+    # `&.` のレシーバのノードと、その値を入れた変数（safe_nav_call）。`&.` ごとに別の名前 `%sn<i>` を使う
+    @safe_recv = {}.compare_by_identity
+    @safe_count = 0
     analyze(result.value, [[result.value, false]])
     @scopes = [result.value]
     @in_proc = false
@@ -1239,6 +1242,7 @@ module SpinelAst
   end
 
   def expr(node)
+    return @safe_recv[node] if @safe_recv.key?(node)
     case node
     when Prism::IntegerNode then { t: "int", v: node.value.to_s }
     when Prism::FloatNode then float_lit(node)
@@ -1357,8 +1361,53 @@ module SpinelAst
         raise Unsupported, "hash element #{e.class} (#{loc(e)})" unless e.is_a?(Prism::AssocNode) && !e.value.nil? && !e.value.is_a?(Prism::ImplicitNode)
         [expr(e.key), expr(e.value)]
       } }
+    when Prism::ForNode then for_node(node)
     else raise Unsupported, "#{node.class} (#{loc(node)})"
     end
+  end
+
+  # docs/decisions/2026-12-07-safe-nav-for.md: `for x in c ... end` は `c.each { |%for| x = %for; ... }` に読む（信頼する基盤）。
+  # for は新しいスコープを作らないので、x と本体で代入した変数は外の変数のまま（ブロックの中だけの変数は `%for` だけ）。
+  # 一度も回らなかったときに x を読むと nil になるのは、意味論の「代入されていない変数は nil」と同じ。
+  # `for a, b in c` は引数2つのブロック `|%for0, %for1|` の値を a・b に代入する（ブロックと同じく配列を分解する）
+  def for_node(node)
+    recv = expr(node.collection)
+    targets =
+      case node.index
+      when Prism::LocalVariableTargetNode then [node.index]
+      when Prism::MultiTargetNode
+        raise Unsupported, "splat in a for variable (#{loc(node.index)})" if node.index.rest || !node.index.rights.empty?
+        node.index.lefts
+      else raise Unsupported, "for variable #{node.index.class} (#{loc(node.index)})"
+      end
+    targets.each do |t|
+      raise Unsupported, "for variable #{t.class} (#{loc(t)})" unless t.is_a?(Prism::LocalVariableTargetNode)
+    end
+    ps = targets.size == 1 ? ["%for"] : targets.each_index.map { |i| "%for#{i}" }
+    user = @class_methods.include?("each")
+    main = with_jump(:block) { body(node.statements, discard: !user) }
+    b = targets.zip(ps).reverse.reduce(main) do |acc, (t, p)|
+      tag = cell?(t.name.to_s, t.depth) ? "cassign" : "assign"
+      { t: "seq", first: { t: tag, name: t.name.to_s, value: { t: "var", name: p } }, second: acc }
+    end
+    { t: "send_block", recv:, name: "each", args: [], params: ps, locals: ps, body: b }
+  end
+
+  # docs/decisions/2026-12-07-safe-nav-for.md: `r&.m(args)` は `(%sn = r).is_a?(NilClass) ? nil : %sn.m(args)` に読む
+  # （信頼する基盤）。引数とブロックは r が nil でないときだけ評価する。`false&.m` は m を呼ぶ（nil だけを調べる）。
+  # 呼び出しの読み方は `&.` のない形と同じで、レシーバの式だけを変数 `%sn<i>` に置き換える。
+  # 読んだ形のレシーバがその変数でないもの（定数のレシーバ、chunk などレシーバの形を見て読む呼び出し）は読まない
+  def safe_nav_call(node)
+    var = { t: "var", name: "%sn#{@safe_count}" }
+    @safe_count += 1
+    recv = expr(node.receiver)
+    @safe_recv[node.receiver] = var
+    inner = call(node)
+    raise Unsupported, "safe navigation (#{loc(node)})" unless inner.is_a?(Hash) && inner[:recv] == var
+    { t: "if", cond: { t: "is_a", recv: { t: "assign", name: var[:name], value: recv }, class: "NilClass" },
+      then: { t: "nil" }, else: inner }
+  ensure
+    @safe_recv.delete(node.receiver)
   end
 
   # --- 複合代入（docs/decisions/2026-12-01-logic-case.md） ---
@@ -1804,7 +1853,7 @@ module SpinelAst
   end
 
   def call(node)
-    raise Unsupported, "safe navigation (#{loc(node)})" if node.safe_navigation?
+    return safe_nav_call(node) if node.safe_navigation? && !@safe_recv.key?(node.receiver)
     return block_call(node) if node.block
     raise Unsupported, "#{node.name} (#{loc(node)})" if NO_BLOCK_KERNEL.include?(node.name.to_s) && node.receiver.nil?
     # raise と is_a?・kind_of?（引数にクラスの名前を書くので、ふつうの引数としては読まない）
