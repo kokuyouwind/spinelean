@@ -923,34 +923,6 @@ theorem range_enum_srcR {ms : Methods} {a : Nat} {lo up : Int} {x : Bool} {g : V
   obtain ⟨fs, hf, hrecv, hmeth, -⟩ := hO
   exact ⟨range_packSeqR hms hf hrecv hmeth hfuel, nextOkNilD_of (range_nextOkNil hms hf hrecv)⟩
 
-/-- `n.times` の Enumerator の状態から、ヒープが伸びてよい形の前提が出る。 -/
-theorem times_enum_srcR {ms : Methods} {a : Nat} {n : Int} {g : Value} {c : Ctx} {h : Heap}
-    (hms : EnumrFree ms) (hO : EnumObj h a (.int n) (.sym "times") g) (hfuel : n.toNat < c.fuel) :
-    PackSeqR ms c h a 0 (timesVals n).length (seqR (timesVals n)) ∧ NextOkNilD ms h a 0 := by
-  obtain ⟨fs, hf, hrecv, hmeth, -⟩ := hO
-  exact ⟨times_packSeqR hms hf hrecv hmeth (by simpa using hfuel), nextOkNilD_of (plain_nextOkNil hms hf hrecv rfl rfl rfl)⟩
-
-/-- `n.upto(m)` の Enumerator の状態から、ヒープが伸びてよい形の前提が出る。 -/
-theorem upto_enum_srcR {ms : Methods} {a : Nat} {n m : Int} {c : Ctx} {h : Heap}
-    (hms : EnumrFree ms) (hO : EnumObj h a (.int n) (.sym "upto") (.int m)) (hfuel : rangeLen n m false < c.fuel) :
-    PackSeqR ms c h a 0 (rangeVals n m false).length (seqR (rangeVals n m false)) ∧ NextOkNilD ms h a 0 := by
-  obtain ⟨fs, hf, hrecv, hmeth, harg⟩ := hO
-  exact ⟨upto_packSeqR hms hf hrecv hmeth harg hfuel, nextOkNilD_of (plain_nextOkNil hms hf hrecv rfl rfl rfl)⟩
-
-/-- `n.downto(m)` の Enumerator の状態から、ヒープが伸びてよい形の前提が出る。 -/
-theorem downto_enum_srcR {ms : Methods} {a : Nat} {n m : Int} {c : Ctx} {h : Heap}
-    (hms : EnumrFree ms) (hO : EnumObj h a (.int n) (.sym "downto") (.int m)) (hfuel : downLen n m < c.fuel) :
-    PackSeqR ms c h a 0 (downVals n m).length (seqR (downVals n m)) ∧ NextOkNilD ms h a 0 := by
-  obtain ⟨fs, hf, hrecv, hmeth, harg⟩ := hO
-  exact ⟨downto_packSeqR hms hf hrecv hmeth harg hfuel, nextOkNilD_of (plain_nextOkNil hms hf hrecv rfl rfl rfl)⟩
-
-/-- `s.each_char` の Enumerator の状態から、ヒープが伸びてよい形の前提が出る。 -/
-theorem each_char_enum_srcR {ms : Methods} {a : Nat} {str : String} {g : Value} {c : Ctx} {h : Heap}
-    (hms : EnumrFree ms) (hO : EnumObj h a (.str str) (.sym "each_char") g) (hfuel : (strChars str).length < c.fuel) :
-    PackSeqR ms c h a 0 (charVals str).length (seqR (charVals str)) ∧ NextOkNilD ms h a 0 := by
-  obtain ⟨fs, hf, hrecv, hmeth, -⟩ := hO
-  exact ⟨char_packSeqR hms hf hrecv hmeth hfuel, nextOkNilD_of (plain_nextOkNil hms hf hrecv rfl rfl rfl)⟩
-
 /-- **`with_index(off)` の Enumerator の状態から、`next`・`peek` の一般の仕様の前提が出る**: 元の Enumerator `b` が
 `PackSeqR`（深さ `d`）と `NextOkNilD`（深さ `d`）を満たせば、`with_index(off)` の Enumerator は深さ `d + 2` で両方を満たす。 -/
 theorem wi_enum_src {ms : Methods} {a b d n : Nat} {off : Int} {c : Ctx} {h : Heap} {R0 : Nat → Heap → Value → Prop}

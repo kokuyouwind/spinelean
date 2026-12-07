@@ -118,10 +118,10 @@ Progress is tracked mechanically by `make coverage` against uncurated upstream t
 
 | Suite | Passing (Matching Semantics) | Mismatches | Total | Report |
 | --- | ---: | ---: | ---: | --- |
-| Spinel test suite (`2026.10.25`) | 572 (6.7%) | 0 | 8,588 | [`docs/coverage/spinel.md`](docs/coverage/spinel.md) (Japanese) |
+| Spinel test suite (`2026.10.25`) | 604 (7.0%) | 0 | 8,588 | [`docs/coverage/spinel.md`](docs/coverage/spinel.md) (Japanese) |
 | CRuby `bootstraptest` `assert_equal` (`v4.0.4`) | 357 (21.1%) | 0 | 1,694 | [`docs/coverage/bootstrap.md`](docs/coverage/bootstrap.md) (Japanese) |
 
-*(As of 2026-12-05.)*
+*(Spinel suite as of 2026-12-07; `bootstraptest` as of 2026-12-05.)*
 
 ## CLI Overview (`bin/spinelean`)
 

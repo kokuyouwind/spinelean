@@ -79,14 +79,6 @@ def SliceCur (ys : List Value) : Option (Value × List Value) → Nat → St →
   | some (w, run), L, s => w ∈ ys ∧ List.lookup enumW s.env = some w ∧
       ∃ q, List.lookup enumS s.env = some (.ref "Array" q) ∧ L ≤ q ∧ arrGet s.heap q = some run
 
-/-- 切るかどうかの条件（`chunk_while` は Proc の値の否定）の評価。 -/
-theorem slice_cond_run (inv : Bool) (call : Callee) (c : Ctx) (s : St) {gv : Bool}
-    (hy : List.lookup enumY s.env = some (.bool gv)) :
-    denote call (if inv then Expr.notOp (.var enumY) else .var enumY) c s =
-      (.ok (.bool (if inv then !gv else gv)), s) := by
-  have hy' : s.env.lookup enumY = .bool gv := Env.lookup_of_lookup hy
-  cases inv <;> cases gv <;> simp [denote, rubym, var_run, hy', notM, Value.truthy, RubyM.bind_run]
-
 /-- 切るかどうかの条件の評価（段階67、Proc の値 `v` は何でもよい）: `chunk_while` は `!v`（真偽値）、`slice_when` は `v` そのもの。 -/
 theorem slice_cond_run_v (inv : Bool) (call : Callee) (c : Ctx) (s : St) {v : Value}
     (hy : List.lookup enumY s.env = some v) :
