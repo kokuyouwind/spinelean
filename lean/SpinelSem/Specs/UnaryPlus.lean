@@ -81,13 +81,17 @@ theorem mag_call (ms : Methods) (hf : ms.find? "mag" = some UnaryPlus.«mag») (
 
 /-! ### tag（`+"<" + s + ">"`） -/
 
-/-- **tag の仕様**: `tag(s)` は s を `<` と `>` で囲んだ文字列を返し、状態を変えない。 -/
+/-- **tag の仕様**: `tag(s)` は s を `<` と `>` で囲んだ文字列を返す。`+"<"` は書き換えできる String をヒープの末尾に1つ作る
+（docs/decisions/2026-12-07-mutable-string.md）。ほかの状態は変えない。 -/
 theorem tag_call (ms : Methods) (hf : ms.find? "tag" = some UnaryPlus.«tag») (s : String) (k : Nat) (c : Ctx) (st : St) :
-    table ms (k + 1) "tag" [.str s] c st = (.ok (.str ("<" ++ s ++ ">")), st) := by
-  refine table_call_pure { st with env := [("s", .str s)] } hf rfl ?_ rfl
+    table ms (k + 1) "tag" [.str s] c st =
+      (.ok (.str ("<" ++ s ++ ">")), { st with heap := st.heap ++ [.strBuf "<"] }) := by
+  rw [table_call (st2 := { env := [("s", .str s)], out := st.out, heap := st.heap ++ [.strBuf "<"], frames := st.frames })
+    hf rfl ?_]
   rw [UnaryPlus.Code.«tag_eq»]
   simp only [UnaryPlus.Code.«tag», UnaryPlus.«tag», RubyM.bind_run, var_run, Env.lookup, List.zip, List.zipWith,
     bindO_ok, strLit, evalStr]
-  rfl
+  simp [dispatch, dispatchO_str_new, allocO, binop, binopO, strDeref, strGet, Value.isStrRef, evalBinOp, strBinOp, liftE,
+    isAscii, String.append_assoc]
 
 end SpinelSem.Specs.UnaryPlus

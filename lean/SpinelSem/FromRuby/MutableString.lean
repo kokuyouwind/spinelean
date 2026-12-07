@@ -1,0 +1,129 @@
+-- このファイルは生成物。手で編集しない（再生成: make ruby-lean-update）。
+-- 生成元: tests/programs/mutable_string.rb（Prism → harness/ast.rb → spinel-sem lean-src）
+import SpinelSem.RubyM
+
+namespace SpinelSem.FromRuby.MutableString
+
+open SpinelSem
+
+/-- `def grow(v)` -/
+def «grow» : MethodDef where
+  name := "grow"
+  params := ["v"]
+  body := (.send (.var "v") "<<" [(.str "x")])
+
+/-- `def wrap(s)` -/
+def «wrap» : MethodDef where
+  name := "wrap"
+  params := ["s"]
+  body := (.seq (.assign "out" (.send (.str "<") "%str_new" [])) (.seq (.send (.send (.var "out") "<<" [(.var "s")]) "<<" [(.str ">")]) (.var "out")))
+
+/-- `def render(items)` -/
+def «render» : MethodDef where
+  name := "render"
+  params := ["items"]
+  body := (.seq (.assign "io" (.send (.str "") "%str_new" [])) (.seq (.send (.var "io") "<<" [(.str "<ul>")]) (.seq (.sendBlock (.var "items") "each" [] ["item"] ["item"] (.send (.send (.send (.var "io") "<<" [(.str "<li>")]) "<<" [(.var "item")]) "<<" [(.str "</li>")])) (.seq (.send (.var "io") "<<" [(.str "</ul>")]) (.var "io")))))
+
+/-- `def letters(n)` -/
+def «letters» : MethodDef where
+  name := "letters"
+  params := ["n"]
+  body := (.seq (.assign "s" (.send (.str "") "%str_new" [])) (.seq (.assign "i" (.int 0)) (.seq (.whileLoop (.binop .lt (.var "i") (.var "n")) (.seq (.send (.var "s") "<<" [(.binop .add (.int 97) (.var "i"))]) (.assign "i" (.binop .add (.var "i") (.int 1))))) (.var "s"))))
+
+/-- `tests/programs/mutable_string.rb` のプログラム全体。 -/
+def program : Program := [
+  .defn «grow»,
+  .defn «wrap»,
+  .defn «render»,
+  .defn «letters»,
+  .expr (.assign "s" (.send (.str "") "%str_new" [])),
+  .expr (.sendBlock (.int 3) "times" [] ["i"] ["i"] (.send (.var "s") "<<" [(.send (.var "i") "to_s" [])])),
+  .expr (.call "grow" [(.var "s")]),
+  .expr (.pOut [(.var "s")]),
+  .expr (.assign "t" (.var "s")),
+  .expr (.send (.var "t") "<<" [(.str "!")]),
+  .expr (.puts [(.var "s")]),
+  .expr (.puts [(.send (.var "s") "length" [])]),
+  .expr (.puts [(.send (.var "s") "size" [])]),
+  .expr (.puts [(.binop .eq (.var "s") (.str "012x!"))]),
+  .expr (.puts [(.binop .ne (.var "s") (.str "012x"))]),
+  .expr (.assign "d" (.send (.var "s") "dup" [])),
+  .expr (.send (.var "d") "<<" [(.str "?")]),
+  .expr (.puts [(.var "s")]),
+  .expr (.puts [(.var "d")]),
+  .expr (.puts [(.binop .eq (.var "s") (.var "d"))]),
+  .expr (.puts [(.call "wrap" [(.str "a")])]),
+  .expr (.puts [(.call "render" [(.arr [(.str "a"), (.str "b")])])]),
+  .expr (.puts [(.call "letters" [(.int 5)])]),
+  .expr (.assign "n" (.send (.str "n") "%str_new" [])),
+  .expr (.assign "arr" (.arr [(.var "n")])),
+  .expr (.send (.var "n") "concat" [(.str "o"), (.str "p")]),
+  .expr (.pOut [(.var "arr")]),
+  .expr (.send (.var "n") "prepend" [(.str ">"), (.str "-")]),
+  .expr (.puts [(.var "n")]),
+  .expr (.send (.var "n") "replace" [(.str "new")]),
+  .expr (.puts [(.interp [(.var "n"), (.str "!")])]),
+  .expr (.puts [(.binop .add (.var "n") (.str "?"))]),
+  .expr (.send (.var "n") "clear" []),
+  .expr (.pOut [(.send (.var "n") "empty?" [])]),
+  .expr (.pOut [(.arr [(.var "s"), (.var "n"), (.str "lit")])]),
+  .expr (.assign "u" (.send (.interp [(.str "u"), (.binop .add (.int 1) (.int 1))]) "%str_new" [])),
+  .expr (.send (.var "u") "<<" [(.str "v")]),
+  .expr (.puts [(.var "u")]),
+  .expr (.puts [(.send (.arr [(.var "s"), (.str "y"), (.var "u")]) "join" [(.str ",")])])]
+
+end SpinelSem.FromRuby.MutableString
+
+/-! ## 読める Lean のコード（翻訳 `denote` の結果） -/
+
+namespace SpinelSem.FromRuby.MutableString.Code
+
+open SpinelSem
+
+/-- `def grow(v)` を翻訳した Lean のコード（引数はローカル変数 `v`）。 -/
+def «grow» (call : Callee) : RubyM Value := do
+  dispatch call (← var "v") "<<" [← strLit "x"]
+
+/-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
+theorem «grow_eq» (call : Callee) : denote call MutableString.«grow».body = «grow» call := by
+  simp only [MutableString.«grow», «grow», denote_unfold] <;> rfl
+
+/-- `def wrap(s)` を翻訳した Lean のコード（引数はローカル変数 `s`）。 -/
+def «wrap» (call : Callee) : RubyM Value := do
+  let _ ← assign "out" (← dispatch call (← strLit "<") "%str_new" [])
+  let _ ← dispatch call (← dispatch call (← var "out") "<<" [← var "s"]) "<<" [← strLit ">"]
+  var "out"
+
+/-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
+theorem «wrap_eq» (call : Callee) : denote call MutableString.«wrap».body = «wrap» call := by
+  simp only [MutableString.«wrap», «wrap», denote_unfold] <;> rfl
+
+/-- `def render(items)` を翻訳した Lean のコード（引数はローカル変数 `items`）。 -/
+def «render» (call : Callee) : RubyM Value := do
+  let _ ← assign "io" (← dispatch call (← strLit "") "%str_new" [])
+  let _ ← dispatch call (← var "io") "<<" [← strLit "<ul>"]
+  let _ ← sendBlock call (← var "items") "each" [] (blockM ["item"] ["item"] (do
+    dispatch call (← dispatch call (← dispatch call (← var "io") "<<" [← strLit "<li>"]) "<<" [← var "item"]) "<<" [← strLit "</li>"]
+  ))
+  let _ ← dispatch call (← var "io") "<<" [← strLit "</ul>"]
+  var "io"
+
+/-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
+theorem «render_eq» (call : Callee) : denote call MutableString.«render».body = «render» call := by
+  simp only [MutableString.«render», «render», denote_unfold] <;> rfl
+
+/-- `def letters(n)` を翻訳した Lean のコード（引数はローカル変数 `n`）。 -/
+def «letters» (call : Callee) : RubyM Value := do
+  let _ ← assign "s" (← dispatch call (← strLit "") "%str_new" [])
+  let _ ← assign "i" (← lit 0)
+  let _ ← whileM (do binop .lt (← var "i") (← var "n")) (do
+    let _ ← dispatch call (← var "s") "<<" [← binop .add (← lit 97) (← var "i")]
+    assign "i" (← binop .add (← var "i") (← lit 1))
+  )
+  var "s"
+
+/-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
+theorem «letters_eq» (call : Callee) : denote call MutableString.«letters».body = «letters» call := by
+  simp only [MutableString.«letters», «letters», denote_unfold] <;> rfl
+
+end SpinelSem.FromRuby.MutableString.Code

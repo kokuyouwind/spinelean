@@ -47,7 +47,8 @@ theorem clamp_call {ms : Methods} {k : Nat} {C : String} {a b d : Nat} {r1 r2 r3
     (h2 : ∀ st' : St, st'.heap = st.heap → st'.out = st.out →
       table ms k (methodKey C "<=>") [.ref C a, .ref C b] c st' = (.ok (.int r2), st'))
     (h3 : ∀ st' : St, st'.heap = st.heap → st'.out = st.out →
-      table ms k (methodKey C "<=>") [.ref C a, .ref C d] c st' = (.ok (.int r3), st')) :
+      table ms k (methodKey C "<=>") [.ref C a, .ref C d] c st' = (.ok (.int r3), st'))
+    (hS : (C = "String") = False := by simp) :
     table ms (k + 1) (methodKey C "clamp") [.ref C a, .ref C b, .ref C d] c st =
       if 0 < r1 then (.error (.exc "ArgumentError" "min argument must be less than or equal to max argument"), st)
       else (.ok (if r2 = 0 then .ref C a else if r2 < 0 then .ref C b else if 0 < r3 then .ref C d else .ref C a), st) := by
@@ -55,7 +56,7 @@ theorem clamp_call {ms : Methods} {k : Nat} {C : String} {a b d : Nat} {r1 r2 r3
   have hi : ∀ (h : Heap) (n : Int), isAVH h (.int n) "NilClass" = false := fun _ _ => rfl
   have hdisp : ∀ (x : Nat) (vs : List Value) (st' : St),
       dispatch (table ms k) (.ref C x) "<=>" vs c st' = table ms k (methodKey C "<=>") (.ref C x :: vs) c st' :=
-    fun x vs st' => dispatch_ref _ x hA hP (by simp) vs hH
+    fun x vs st' => dispatch_ref _ x hA hP (by simp) vs hH (hs := hS)
   have hp : (cmpClampMethod C).body.hasProcRet = false := by
     simp [cmpClampMethod, cmpChkE, clampHiE, cmpIntE, cmpClassE, cmpReprE, outOfModelE, Expr.hasProcRet, Expr.hasProcRetList]
   rw [table_succ]
@@ -75,7 +76,8 @@ theorem between_call {ms : Methods} {k : Nat} {C : String} {a b d : Nat} {r2 r3 
     (h2 : ∀ st' : St, st'.heap = st.heap → st'.out = st.out →
       table ms k (methodKey C "<=>") [.ref C a, .ref C b] c st' = (.ok (.int r2), st'))
     (h3 : ∀ st' : St, st'.heap = st.heap → st'.out = st.out →
-      table ms k (methodKey C "<=>") [.ref C a, .ref C d] c st' = (.ok (.int r3), st')) :
+      table ms k (methodKey C "<=>") [.ref C a, .ref C d] c st' = (.ok (.int r3), st'))
+    (hS : (C = "String") = False := by simp) :
     table ms (k + 1) (methodKey C "between?") [.ref C a, .ref C b, .ref C d] c st =
       (.ok (.bool (decide (0 ≤ r2 ∧ r3 ≤ 0))), st) := by
   have h1 : True := trivial
@@ -83,7 +85,7 @@ theorem between_call {ms : Methods} {k : Nat} {C : String} {a b d : Nat} {r2 r3 
   have hi : ∀ (h : Heap) (n : Int), isAVH h (.int n) "NilClass" = false := fun _ _ => rfl
   have hdisp : ∀ (x : Nat) (vs : List Value) (st' : St),
       dispatch (table ms k) (.ref C x) "<=>" vs c st' = table ms k (methodKey C "<=>") (.ref C x :: vs) c st' :=
-    fun x vs st' => dispatch_ref _ x hA hP (by simp) vs hH
+    fun x vs st' => dispatch_ref _ x hA hP (by simp) vs hH (hs := hS)
   have hp : (cmpBetweenMethod C).body.hasProcRet = false := by
     simp [cmpBetweenMethod, cmpChkE, cmpIntE, cmpClassE, cmpReprE, outOfModelE, Expr.hasProcRet, Expr.hasProcRetList]
   rw [table_succ]

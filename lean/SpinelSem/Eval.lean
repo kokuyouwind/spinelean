@@ -159,6 +159,27 @@ def Value.isObj : Value → Bool
 @[simp] theorem Value.isObj_sym (s : String) : (Value.sym s).isObj = false := rfl
 @[simp] theorem Value.isObj_exc (c m : String) (r : Value) : (Value.exc c m r).isObj = true := rfl
 
+/-- 書き換えできる String（ヒープに置いた文字列。docs/decisions/2026-12-07-mutable-string.md）への参照か。
+ヒープを読まない計算（`evalBinOp` など）は、この参照を中身の文字列と取り違えないよう意味論の対象外にする。 -/
+def Value.isStrRef : Value → Bool
+  | .ref c _ => c == "String"
+  | .int _ | .bool _ | .nil | .str _ | .obj _ _ | .float _ | .range _ _ _ | .frange _ _ _ | .sym _ | .exc _ _ _ => false
+
+@[simp] theorem Value.isStrRef_ref (c : String) (a : Nat) : (Value.ref c a).isStrRef = (c == "String") := rfl
+@[simp] theorem Value.isStrRef_int (n : Int) : (Value.int n).isStrRef = false := rfl
+@[simp] theorem Value.isStrRef_bool (b : Bool) : (Value.bool b).isStrRef = false := rfl
+@[simp] theorem Value.isStrRef_nil : Value.nil.isStrRef = false := rfl
+@[simp] theorem Value.isStrRef_str (s : String) : (Value.str s).isStrRef = false := rfl
+@[simp] theorem Value.isStrRef_obj (c : String) (fs : List (String × Value)) : (Value.obj c fs).isStrRef = false := rfl
+@[simp] theorem Value.isStrRef_float (f : Float.Model) : (Value.float f).isStrRef = false := rfl
+@[simp] theorem Value.isStrRef_range (a b : Int) (x : Bool) : (Value.range a b x).isStrRef = false := rfl
+@[simp] theorem Value.isStrRef_frange (a b : RangeEnd) (x : Bool) : (Value.frange a b x).isStrRef = false := rfl
+@[simp] theorem Value.isStrRef_sym (s : String) : (Value.sym s).isStrRef = false := rfl
+@[simp] theorem Value.isStrRef_exc (c m : String) (r : Value) : (Value.exc c m r).isStrRef = false := rfl
+
+theorem Value.isStrRef_of_isObj {v : Value} (h : v.isObj = false) : v.isStrRef = false := by
+  cases v <;> simp_all [Value.isObj]
+
 /-- `puts` と式展開が使う文字列（Ruby の `to_s`）。 -/
 def Value.toS : Value → String
   | .int n => toString n
@@ -673,12 +694,22 @@ def formatE (fmt : String) (vs : List Value) : Except Error Value :=
   | .ok ps => (fmtPieces ps vs).map .str
   | .error msg => .error (.outOfModel s!"format: {msg}")
 
+/-- 書き換えできる String を、ヒープを読まない計算に渡したとき。 -/
+def strRefPure (what : String) : Error :=
+  .outOfModel s!"a mutable String (made with +\"\", String.new or dup) given to {what}, which does not read the heap"
+
+/-- 片方が文字列の値で、もう片方が書き換えできる String の参照か。ヒープを読まない `==` では中身を比べられない組。 -/
+@[simp] def strValRef : Value → Value → Bool
+  | .str _, .ref c _ | .ref c _, .str _ => decide (c = "String")
+  | _, _ => false
+
 /-- 左辺が String の二項演算（`==` / `!=` は `evalBinOp` が先に扱う）。
 `+` は連結、右辺が String でなければ TypeError。String にない `-` と `/` は NoMethodError。
 `*`（右辺が Integer）は足した。String にあるがまだ入れていない `%`・比較と、`*` の右辺が Integer でないものは意味論の対象外。 -/
 def strBinOp (op : BinOp) (a : String) (w : Value) : Except Error Value :=
   match op, w with
   | .add, .str b => .ok (.str (a ++ b))
+  | .add, .ref "String" _ => .error (strRefPure "String#+")
   | .add, .nil => .error (.exc "TypeError" "no implicit conversion of nil into String")
   | .add, w => .error (.exc "TypeError" s!"no implicit conversion of {w.className} into String")
   | .sub, _ | .div, _ => .error (.exc "NoMethodError" s!"undefined method '{op.name}' for an instance of String")
@@ -747,6 +778,7 @@ def floatBinOp (mode : IntMode) (op : BinOp) (v w : Value) : Except Error Value 
       | none => .error (.exc "ZeroDivisionError" "divided by 0")
     | _, _ => .error (.exc "TypeError" s!"{w.className} can't be coerced into {v.className}")
 
+
 /-- 二項演算。`==` / `!=` はどの値の組でも定義される（両辺が値オブジェクトなら意味論の対象外）。
 それ以外は左辺が Integer でないと NoMethodError。 -/
 def evalBinOp (mode : IntMode) (op : BinOp) : Value → Value → Except Error Value
@@ -758,11 +790,15 @@ def evalBinOp (mode : IntMode) (op : BinOp) : Value → Value → Except Error V
   | .range a b x, .frange c d y => frangeBinOp op (.range a b x) (.frange c d y)
   | v, w =>
     match op with
-    | .eq => if v.isObj && w.isObj then (objEq v w).map .bool else .ok (.bool (decide (v = w)))
-    | .ne => if v.isObj && w.isObj then (objEq v w).map (fun b => .bool !b) else .ok (.bool (decide (v ≠ w)))
+    | .eq => if v.isObj && w.isObj then (objEq v w).map .bool
+      else if strValRef v w then .error (strRefPure "==") else .ok (.bool (decide (v = w)))
+    | .ne => if v.isObj && w.isObj then (objEq v w).map (fun b => .bool !b)
+      else if strValRef v w then .error (strRefPure "!=") else .ok (.bool (decide (v ≠ w)))
     | _ =>
       match v with
       | .str a => strBinOp op a w
+      -- 書き換えできる String は `binopO` が中身を読んでから渡す。ここまで来たもの（右辺が数などの `s * 3`）は対象外
+      | .ref "String" _ => .error (strRefPure op.name)
       -- 配列は `+`・`-`・`*` などを持つが、意味論に入れていない
       | .ref "Array" _ => .error (.outOfModel s!"Array#{op.name} is not in the semantics")
       -- Hash は `<`・`<=` など（部分集合の比較）を持つが、意味論に入れていない
@@ -790,6 +826,7 @@ def evalNeg (mode : IntMode) : Value → Except Error Value
   | .float a => .ok (.float (-a))
   -- String#-@（2026-12-05）: 凍結して重複をなくした同じ内容の文字列。意味論の文字列は書き換えのない値なので、そのまま返す
   | .str s => .ok (.str s)
+  | .ref "String" _ => .error (strRefPure "-@")
   | v => .error (.exc "NoMethodError" s!"undefined method '-@' for an instance of {v.className}")
 
 /-- 式展開の結果: 部分の `to_s` を左からつなぐ。 -/
@@ -1569,14 +1606,17 @@ def spaceshipL (mode : IntMode) (v : Value) : List Value → Except Error Value
   | vs => .error (.exc "ArgumentError" s!"wrong number of arguments (given {vs.length}, expected 1)")
 
 /-- 単項の演算子のメソッド（docs/decisions/2026-12-07-unary-plus.md。`evalSendMore` の残りが呼ぶ）。
-`+x` は Integer・Float・String の `+@` で、値をそのまま返す（String#+@ は凍結した文字列なら複製を返すが、
-意味論の文字列は書き換えのない値なので同じ値になる）。`~n` は Integer#~（ビットの反転 `-n - 1`。固定長の範囲の値の反転は範囲に収まる）。
+`+x` は Integer・Float・String の `+@` で、値をそのまま返す（String#+@ は凍結した文字列なら複製を返し、そうでなければ自分を返す。
+`.str` の値は書き換えられないので、どちらでも同じに見える。文字列のリテラルに直接書いた `+"..."` は `harness/ast.rb` が
+`String.new` と同じ形に読み、書き換えできる String を作る。docs/decisions/2026-12-07-mutable-string.md）。`~n` は Integer#~（ビットの反転 `-n - 1`。固定長の範囲の値の反転は範囲に収まる）。
 ほかの組は意味論の対象外。`evalSend` の場合の並びに足すと、文字列の場合分けが長くなって既存の証明の展開が重くなるので分けた。 -/
 def evalUnary : Value → String → List Value → Except Error Value
   | .int n, "+@", [] => .ok (.int n)
   | .float f, "+@", [] => .ok (.float f)
   | .str s, "+@", [] => .ok (.str s)
   | .int n, "~", [] => .ok (.int (-n - 1))
+  -- String#size は length と同じ
+  | .str s, "size", [] => .ok (.int s.length)
   | v, f, vs => .error (.outOfModel s!"{v.className}#{f} with {vs.length} argument(s) is not in the semantics")
 
 /-- `evalSend` の残り。StopIteration の `result` と、`next` が使う内部のメソッド。ほかは意味論の対象外。
@@ -1754,7 +1794,9 @@ def builtinMethodNames : String → List String
       -- `result` を持つ StopIteration のオブジェクトを作る（Enumerator#next の内部）
       "%stop_iteration",
       -- 単項の `+x`（`evalUnary`）
-      "+@"]
+      "+@",
+      -- 書き換えできる String（`strOwnNames`）と size（docs/decisions/2026-12-07-mutable-string.md）
+      "dup", "%str_new", "<<", "concat", "prepend", "replace", "clear", "size"]
   | _ => []
 
 /-- 組み込みのクラス `c` の値への呼び出し `v.f` が、組み込みのメソッドか（`false` なら開いたクラスに足したメソッドを探す）。 -/
@@ -1917,6 +1959,9 @@ inductive HeapObj where
   | dataC : String → List String → HeapObj
   /-- `include M` を書いたクラスの印: クラス C と、祖先に入るモジュール（後に include したものが先） -/
   | incl : String → List String → HeapObj
+  /-- 書き換えできる String の中身（docs/decisions/2026-12-07-mutable-string.md）。`+""`・`String.new`・`dup` が置き、
+  `<<`・`concat` などが書き換える。Ruby の値としては `.ref "String" a` で指す -/
+  | strBuf : String → HeapObj
   deriving Repr, Inhabited
 
 /-- ヒープ。番地はリストの位置で、置いたものは消さない（GC は観測できない）。 -/
@@ -2035,6 +2080,41 @@ def arrGet (h : Heap) (a : Nat) : Option (List Value) :=
   match h[a]? with
   | some (.arr xs) => some xs
   | _ => none
+
+/-- 番地 `a` の書き換えできる String の中身。 -/
+def strGet (h : Heap) (a : Nat) : Option String :=
+  match h[a]? with
+  | some (.strBuf t) => some t
+  | _ => none
+
+/-- 書き換えできる String を、いまの中身の値（`.str`）に読む。ほかの値はそのまま。
+中身を読む計算（比べる・表示する・組み込みのメソッドの引数）に渡す前に使う。しまう操作（代入・配列に入れる・引数）には使わない。 -/
+def strDeref (h : Heap) (v : Value) : Value :=
+  if v.isStrRef then
+    match v with
+    | .ref _ a => match strGet h a with
+      | some t => .str t
+      | none => v
+    | _ => v
+  else v
+
+@[simp] theorem strDeref_of_isStrRef {h : Heap} {v : Value} (hv : v.isStrRef = false) : strDeref h v = v := by
+  unfold strDeref; rw [hv]; rfl
+@[simp] theorem strDeref_str {h : Heap} {s : String} : strDeref h (.str s) = .str s := rfl
+@[simp] theorem strDeref_int {h : Heap} {n : Int} : strDeref h (.int n) = .int n := rfl
+@[simp] theorem strDeref_nil {h : Heap} : strDeref h .nil = .nil := rfl
+@[simp] theorem strDeref_bool {h : Heap} {b : Bool} : strDeref h (.bool b) = .bool b := rfl
+@[simp] theorem strDeref_float {h : Heap} {x : Float.Model} : strDeref h (.float x) = .float x := rfl
+@[simp] theorem strDeref_sym {h : Heap} {s : String} : strDeref h (.sym s) = .sym s := rfl
+@[simp] theorem strDeref_strIndex {h : Heap} {s : String} {i : Int} : strDeref h (strIndex s i) = strIndex s i := by
+  unfold strIndex; dsimp only; split <;> split <;> rfl
+
+/-- オブジェクトを含まない値の並びは、`strDeref` で変わらない。 -/
+theorem strDeref_map_of_noObj {h : Heap} : ∀ {vs : List Value}, vs.any Value.isObj = false → vs.map (strDeref h) = vs
+  | [], _ => rfl
+  | v :: vs, hv => by
+    simp only [List.any_cons, Bool.or_eq_false_iff] at hv
+    simp only [List.map_cons, strDeref_of_isStrRef (Value.isStrRef_of_isObj hv.1), strDeref_map_of_noObj hv.2]
 
 /-- 番地 `a` のオブジェクトのインスタンス変数の表。 -/
 def fieldsGet (h : Heap) (a : Nat) : Option (List (String × Value)) :=
@@ -2156,7 +2236,9 @@ Hash どうしも組ごとに比べる（CRuby の `rb_hash_equal`）。同じ�
 def eqH (mode : IntMode) (h : Heap) : Nat → Value → Value → Except Error Bool
   | 0, _, _ => .error (.outOfModel "== between structs nested too deep (or containing themselves)")
   | n + 1, v, w =>
-    if eqUnknownH h v w then .error (.outOfModel "== that calls Comparable#== or compares NaN objects by identity")
+    -- 書き換えできる String は中身の文字列で比べる（`String#==`）
+    if v.isStrRef || w.isStrRef then (evalBinOp mode .eq (strDeref h v) (strDeref h w)).map Value.truthy
+    else if eqUnknownH h v w then .error (.outOfModel "== that calls Comparable#== or compares NaN objects by identity")
     else
     match v, w with
     | .ref c a, .ref d b =>
@@ -2233,6 +2315,9 @@ def arrDiffO (a b : Nat) (st : St) : Outcome Value :=
 /-- 二項演算（両辺がヒープのオブジェクトの `==`・`!=` は `eqH` で比べる。ほかは `evalBinOp`）。
 左辺がヒープのオブジェクトでなければ `evalBinOp` そのもの。 -/
 def binopO (mode : IntMode) (op : BinOp) (v w : Value) (st : St) : Outcome Value :=
+  -- 左辺が書き換えできる String で右辺が文字列か String なら、中身の文字列にしてから計算する（`s + t`・`s == "a"`）。
+  -- 右辺が数などの `s * 3` と、左辺が値の `"a" + s`・`"a" == s` は `evalBinOp` が意味論の対象外にする
+  -- （右辺が数のときと左辺が値のときの `binopO` を `evalBinOp` のままにしておくため）
   match v with
   | .ref c a =>
     match w with
@@ -2241,7 +2326,11 @@ def binopO (mode : IntMode) (op : BinOp) (v w : Value) (st : St) : Outcome Value
       else if op = .ne then liftE st ((eqH mode st.heap (st.heap.length + 1) (.ref c a) (.ref d b)).map (fun x => .bool !x))
       -- 配列どうしの `-`
       else if op = .sub ∧ c = "Array" ∧ d = "Array" then arrDiffO a b st
+      else if c = "String" ∨ d = "String" then liftE st (evalBinOp mode op (strDeref st.heap (.ref c a)) (strDeref st.heap (.ref d b)))
       else liftE st (evalBinOp mode op (.ref c a) (.ref d b))
+    | .str t =>
+      if c = "String" then liftE st (evalBinOp mode op (strDeref st.heap (.ref c a)) (.str t))
+      else liftE st (evalBinOp mode op (.ref c a) (.str t))
     | w => liftE st (evalBinOp mode op (.ref c a) w)
   | v => liftE st (evalBinOp mode op v w)
 
@@ -2336,6 +2425,8 @@ def inspectV? (h : Heap) : Nat → List Nat → Value → Option String
           let w ← inspectV? h fuel (a :: stk) p.2
           pure (k ++ w))).map hashBraces
       | none => none
+    -- 書き換えできる String は中身の inspect
+    | .ref "String" a => (strGet h a).bind strInspect?
     -- Struct は `#<struct C a=1, b=nil>`（メンバーの値は inspect。自分を含むものは意味論の対象外）
     | .ref c a =>
       match structMembersH h c with
@@ -2365,6 +2456,8 @@ def putsLinesV? (h : Heap) : Nat → List Nat → Value → Option (List String)
     | .ref "Hash" _ => (inspectTop? h v).map (fun t => [t])
     -- 例外のオブジェクトは `to_s`（メッセージ）を1行
     | .exc _ m _ => some [(Value.str m).putsLine]
+    -- 書き換えできる String は中身（`puts` は文字列と同じに出す）
+    | .ref "String" a => (strGet h a).map (fun t => [(Value.str t).putsLine])
     -- Struct は `to_s`（= `inspect`）を1行
     | .ref c a => if (structMembersH h c).isSome then (inspectTop? h (.ref c a)).map (fun t => [t]) else none
     | v => if v.isObj then none else some [v.putsLine]
@@ -2380,6 +2473,8 @@ def objToS? (h : Heap) : Value → Option String
   | .ref "Array" a => inspectTop? h (.ref "Array" a)
   -- 例外のオブジェクトの `to_s` はメッセージ
   | .exc _ m _ => some m
+  -- 書き換えできる String の `to_s` は中身
+  | .ref "String" a => strGet h a
   -- Struct の `to_s` は `inspect` と同じ
   | .ref c a => if (structMembersH h c).isSome then inspectTop? h (.ref c a) else none
   | _ => none
@@ -2524,8 +2619,9 @@ def arraySendO (mode : IntMode) (a : Nat) (f : String) (vs : List Value) (st : S
     | "empty?", [] => (.ok (.bool xs.isEmpty), st)
     | "include?", [x] => liftE st ((countEqE mode st.heap x xs).map (fun n => .bool (decide (0 < n))))
     | "reverse", [] => allocO "Array" (.arr xs.reverse) st
-    | "join", [] => liftE st (arrJoin xs "")
-    | "join", [.str sep] => liftE st (arrJoin xs sep)
+    -- 書き換えできる String の要素は中身をつなぐ
+    | "join", [] => liftE st (arrJoin (xs.map (strDeref st.heap)) "")
+    | "join", [.str sep] => liftE st (arrJoin (xs.map (strDeref st.heap)) sep)
     -- Array#take_while・drop_while の最後の切り出し（`rb_ary_subseq`。Ruby からは呼べない名前）
     | "%take", [.int i] => allocO "Array" (.arr (xs.take i.toNat)) st
     | "%drop", [.int i] => allocO "Array" (.arr (xs.drop i.toNat)) st
@@ -4643,7 +4739,63 @@ def strAllocO (s : String) (f : String) (vs : List Value) (st : St) : Outcome Va
   | "split", [] => allocO "Array" (.arr ((strSplit s none).map .str)) st
   | "split", [.str t] => allocO "Array" (.arr ((strSplit s (some t)).map .str)) st
   | "chars", [] => allocO "Array" (.arr ((strChars s).map .str)) st
+  -- `s.dup`・`String.new(s)`・`+"..."` は同じ中身の新しい書き換えできる String（docs/decisions/2026-12-07-mutable-string.md）
+  | "dup", [] | "%str_new", [] => allocO "String" (.strBuf s) st
   | f, vs => (.error (.outOfModel s!"String#{f} with {vs.length} argument(s) is not in the semantics"), st)
+
+/-! ## 書き換えできる String（docs/decisions/2026-12-07-mutable-string.md）
+
+ヒープに置いた文字列 `.strBuf s` を `.ref "String" a` で指す。`String.new`・`String.new(s)`・`s.dup`・リテラルに書いた `+"..."` が作り、
+`<<`・`concat`・`prepend`・`replace`・`clear` が書き換える。ほかのメソッドは、いまの中身を `.str` にして（引数も）組み込みのメソッドを呼ぶ。
+書き換えのない値 `.str`（リテラルや計算の結果）を書き換えるメソッドは意味論の対象外（リテラルは Spinel では凍結していて FrozenError、
+CRuby では書き換えられる。計算の結果の文字列は書き換えられるが、意味論はその同一性を持たない）。 -/
+
+/-- 書き換えできる String だけが持つ（ヒープを書き換える・新しく置く）メソッドの名前。 -/
+def strOwnNames : List String := ["<<", "concat", "prepend", "replace", "clear"]
+
+/-- `s << x`・`s.concat(x, ...)` の引数1つが足す文字列: String はそのまま、0〜127 の Integer はその番号の1文字（CRuby の `rb_str_concat`）。
+128 以上の Integer は ASCII でない文字か RangeError なので、ほかの値は TypeError なので、意味論の対象外。 -/
+def strPiece : Value → Except Error String
+  | .str t => .ok t
+  | .int n =>
+    if 0 ≤ n ∧ n < 128 then .ok (String.singleton (Char.ofNat n.toNat))
+    else .error (.outOfModel "String#<< of an Integer outside 0..127 (a non-ASCII character or RangeError)")
+  | v => .error (.outOfModel s!"String#<< of a {v.className} (TypeError)")
+
+/-- 引数を順に `strPiece` にしてつないだもの。 -/
+def strPieces : List Value → Except Error String
+  | [] => .ok ""
+  | w :: ws => match strPiece w, strPieces ws with
+    | .ok t, .ok u => .ok (t ++ u)
+    | .error e, _ => .error e
+    | _, .error e => .error e
+
+/-- 引数がどれも String なら、つないだもの（`prepend`。Integer は受け付けない）。 -/
+def strArgs : List Value → Option String
+  | [] => some ""
+  | .str t :: ws => (strArgs ws).map (t ++ ·)
+  | _ :: _ => none
+
+/-- 番地 `a` の書き換えできる String の中身を `t` にして、自分（`.ref "String" a`）を返す。 -/
+def strSetO (a : Nat) (t : String) (st : St) : Outcome Value :=
+  (.ok (.ref "String" a), st.setHeap a (.strBuf t))
+
+/-- 書き換えできる String（番地 `a`、中身 `s`）を書き換えるメソッド（`strOwnNames`）。引数 `ws` は中身を読んである
+（`concat(s, s)` は書き換える前の中身を足す。CRuby と同じ）。書き換えのない値 `.str` への呼び出しは `evalSend` が対象外にする。 -/
+def strOwnO (a : Nat) (s : String) (f : String) (ws : List Value) (st : St) : Outcome Value :=
+  match f, ws with
+  | "<<", [w] => match strPiece w with
+    | .ok t => strSetO a (s ++ t) st
+    | .error e => (.error e, st)
+  | "concat", ws => match strPieces ws with
+    | .ok t => strSetO a (s ++ t) st
+    | .error e => (.error e, st)
+  | "prepend", ws => match strArgs ws with
+    | some t => strSetO a (t ++ s) st
+    | none => (.error (.outOfModel "String#prepend of a value that is not a String (TypeError)"), st)
+  | "replace", [.str t] => strSetO a t st
+  | "clear", [] => strSetO a "" st
+  | f, ws => (.error (.outOfModel s!"String#{f} with {ws.length} argument(s) is not in the semantics"), st)
 
 /-- 組み込みのクラスの値への呼び出し。Integer・Float・String の値で、組み込みのメソッドの名前でなければ、
 そのクラスを開いて足したメソッド `C#f` をレシーバを1つ目の引数にして呼ぶ（`inv`）。ほかは組み込みのメソッド（`evalSend`）。 -/
@@ -4656,6 +4808,25 @@ def primSendO (mode : IntMode) (inv : String → List Value → St → Outcome V
     else if f = "<=>" then liftE st (spaceshipL mode v vs)
     else inv (methodKey v.className f) (v :: vs) st
   | _ => if f = "<=>" then liftE st (spaceshipL mode v vs) else liftE st (evalSend mode v f vs)
+
+/-- String の値 `.str s` への呼び出し: ヒープに置くものを作る String のメソッド（`split`・`chars`・`dup`・`%str_new`。
+`strAllocO`）と、ほかの組み込みのメソッド（`primSendO`）。 -/
+def strSendO (mode : IntMode) (inv : String → List Value → St → Outcome Value) (s : String) (f : String)
+    (vs : List Value) (st : St) : Outcome Value :=
+  if f = "split" ∨ f = "chars" ∨ f = "dup" ∨ f = "%str_new" then strAllocO s f vs st else primSendO mode inv (.str s) f vs st
+
+/-- 書き換えできる String（番地 `a`）への呼び出し。`+s` は自分、`strOwnNames` は `strOwnO`。String を開いて足したメソッドは
+自分（参照）を `self` にして呼ぶ。ほかの組み込みのメソッドは、自分と引数をいまの中身にして `.str` と同じに呼ぶ。 -/
+def strRefSendO (mode : IntMode) (inv : String → List Value → St → Outcome Value) (a : Nat) (f : String)
+    (vs : List Value) (st : St) : Outcome Value :=
+  if f = "+@" ∧ vs.isEmpty then (.ok (.ref "String" a), st)
+  else if f = "split" ∨ f = "chars" ∨ f = "<=>" ∨ isBuiltinMethod "String" f then
+    match strGet st.heap a with
+    | none => (.error danglingError, st)
+    | some s =>
+      if strOwnNames.contains f then strOwnO a s f (vs.map (strDeref st.heap)) st
+      else strSendO mode inv s f (vs.map (strDeref st.heap)) st
+  else inv (methodKey "String" f) (.ref "String" a :: vs) st
 
 /-- レシーバつきの呼び出し `v.f(vs)`。値オブジェクトならクラスのインスタンスメソッド `C#f` を、
 レシーバを1つ目の引数にして呼ぶ（`inv`）。それ以外は組み込みのメソッド（`evalSend`）。 -/
@@ -4675,12 +4846,15 @@ def dispatchO (mode : IntMode) (inv : String → List Value → St → Outcome V
       -- Proc のメソッドは `call` だけ
       if f = "call" then inv procCallName (v :: vs) st
       else (.error (.outOfModel s!"Proc#{f} is not in the semantics"), st)
+    -- 書き換えできる String
+    else if c = "String" then strRefSendO mode inv a f vs st
     -- すでにヒープにあるオブジェクトの `%alloc`（継承したクラスの initialize が2度移そうとしたとき）は何もしない
     else if f = allocName then (.ok v, st)
     else if f = "initialize" then (.error initPrivate, st) else inv (methodKey c f) (v :: vs) st
   | .str s =>
-    -- 配列を作る String のメソッド（`split`・`chars`）。ほかは `evalSend`
-    if f = "split" ∨ f = "chars" then strAllocO s f vs st else primSendO mode inv v f vs st
+    -- ヒープに置くものを作る String のメソッド（`split`・`chars` は配列、`dup`・`%str_new` は書き換えできる String）。
+    -- ほかは `evalSend`（引数の書き換えできる String は読まない。`evalSend` の多くの場合が対象外にする）
+    if f = "split" ∨ f = "chars" ∨ f = "dup" ∨ f = "%str_new" then strAllocO s f vs st else primSendO mode inv v f vs st
   -- Range の Enumerable のメソッド
   | .range _ _ _ => if enumFallback "Range" f false then inv (methodKey "Range" f) (v :: vs) st else primSendO mode inv v f vs st
   -- Float の Range も同じ（Enumerable の本体は `each` で TypeError になる。`frangeFallback`）
@@ -4698,7 +4872,9 @@ def dispatchO (mode : IntMode) (inv : String → List Value → St → Outcome V
 def userTarget : Value → String → Option String
   | .obj c _, f => if f = allocName ∨ f = "initialize" then none else some (methodKey c f)
   | .ref c _, f =>
-    if c = "Array" ∨ c = "Hash" ∨ c = "Proc" ∨ f = allocName ∨ f = "initialize" then none else some (methodKey c f)
+    if c = "String" then
+      (if f = "split" ∨ f = "chars" ∨ f = "<=>" ∨ isBuiltinMethod "String" f then none else some (methodKey "String" f))
+    else if c = "Array" ∨ c = "Hash" ∨ c = "Proc" ∨ f = allocName ∨ f = "initialize" then none else some (methodKey c f)
   -- 組み込みのクラスを開いて足したメソッド
   | .int _, f => if isBuiltinMethod "Integer" f ∨ f = "<=>" then none else some (methodKey "Integer" f)
   | .float _, f => if isBuiltinMethod "Float" f ∨ f = "<=>" then none else some (methodKey "Float" f)
@@ -4726,16 +4902,23 @@ theorem dispatchO_int_open (mode : IntMode) (inv : String → List Value → St 
     (f : String) (vs : List Value) (st : St) (hf : (f = "<=>") = False) :
     dispatchO mode inv .nil f vs st = liftE st (evalSend mode .nil f vs) := by
   simp only [dispatchO, primSendO, hf, ite_false]
+/-- String の組み込みのメソッド（書き換えできる String のメソッド `strOwnNames` でなく、引数に書き換えできる String がないとき）。 -/
 @[simp] theorem dispatchO_str (mode : IntMode) (inv : String → List Value → St → Outcome Value) (s : String)
     (f : String) (vs : List Value) (st : St) (h1 : (f = "split") = False) (h2 : (f = "chars") = False)
-    (hb : isBuiltinMethod "String" f = true) :
+    (hb : isBuiltinMethod "String" f = true) (h3 : (f = "dup") = False := by simp)
+    (h4 : (f = "%str_new") = False := by simp) :
     dispatchO mode inv (.str s) f vs st = liftE st (evalSend mode (.str s) f vs) := by
-  simp only [dispatchO, primSendO, Value.className, h1, h2, hb, or_self, ite_false, ite_true]
+  simp only [dispatchO, primSendO, Value.className, h1, h2, h3, h4, hb, or_self, ite_false, ite_true]
 /-- 配列を作る String のメソッド。 -/
 theorem dispatchO_str_alloc (mode : IntMode) (inv : String → List Value → St → Outcome Value) (s : String)
     (f : String) (vs : List Value) (st : St) (h : f = "split" ∨ f = "chars") :
     dispatchO mode inv (.str s) f vs st = strAllocO s f vs st := by
-  simp only [dispatchO, h, ite_true]
+  rcases h with rfl | rfl <;> simp [dispatchO]
+/-- 書き換えできる String を作る String のメソッド（`dup`・`%str_new`）。 -/
+theorem dispatchO_str_new (mode : IntMode) (inv : String → List Value → St → Outcome Value) (s : String)
+    (f : String) (st : St) (h : f = "dup" ∨ f = "%str_new") :
+    dispatchO mode inv (.str s) f [] st = allocO "String" (.strBuf s) st := by
+  rcases h with rfl | rfl <;> simp [dispatchO, strAllocO]
 
 /-- `puts(vs)`。値オブジェクトを出力すると Ruby はアドレスを含む文字列（`#<C:0x...>`）を出すので、意味論の対象外。
 Hash は `inspect` の文字列（`objToS?`）を1行として出す。
@@ -5574,12 +5757,13 @@ def masgnO (ts : List MTarget) (vs : List Value) (st : St) : Outcome Value :=
 /-- `raise C, msg`。メッセージが String でなければ意味論の対象外（CRuby は `to_s` を呼ぶが、Spinel との一致を確かめていない）。 -/
 def raiseCE (c : String) : Value → Except Error Value
   | .str m => .error (.exc c m)
-  | _ => .error (.outOfModel "raise with a message that is not a String")
+  | _ => .error (.outOfModel "raise with a message that is not a String (or a mutable String)")
 
 /-- `raise v`: String なら RuntimeError、例外のオブジェクトならその例外、ほかの値なら TypeError。 -/
 def raiseVE : Value → Except Error Value
   | .str m => .error (.exc "RuntimeError" m)
   | .exc c m r => .error (.exc c m r)
+  | .ref "String" _ => .error (strRefPure "raise")
   | _ => .error (.exc "TypeError" "exception class/object expected")
 
 /-- `rescue` の節が、クラス `c` の例外を捕まえるか（クラスを書かない節は `StandardError`）。 -/

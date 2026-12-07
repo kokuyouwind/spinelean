@@ -29,10 +29,11 @@ module SpinelAst
   # begin end exclude_end? を足した（Range と ArithmeticSequence。docs/decisions/2026-12-04-arith-seq.md）
   # 単項の +@（`+x`）と ~（`~n`）を足した（docs/decisions/2026-12-07-unary-plus.md）
   # succ を足した（String#succ・Integer#succ。String の next は ENUMERATOR_SENDS で読む。docs/decisions/2026-12-06-string-range.md）
+  # 書き換えできる String の concat dup replace clear を足した（docs/decisions/2026-12-07-mutable-string.md）
   SENDS = %w[length [] to_s to_i size []= push pop shift unshift prepend insert rotate rotate! to_f floor ceil round call include? member? cover? === first last truncate
              empty? key? has_key? fetch delete keys values sum count min max sort inspect
              << join reverse even? odd? zero? abs chr ord upcase downcase split chars to_sym message <=>
-             begin end exclude_end? succ +@ ~].freeze
+             begin end exclude_end? succ +@ ~ concat dup replace clear].freeze
   # `to_a` をつけた形だけを読む Enumerator のメソッド
   SLICE_WHEN = %w[chunk_while slice_when chunk].freeze
   # docs/decisions/2026-12-03-enumerator-chunk.md: ブロックなしで呼ぶと Enumerator を返す組み込みのメソッドのうち、
@@ -128,7 +129,8 @@ module SpinelAst
   OPEN_CLASSES = {
     "Integer" => %w[initialize to_s to_f floor ceil round truncate inspect even? odd? zero? abs chr times upto downto step succ pred +@ ~],
     "Float" => %w[initialize to_f to_s to_i floor ceil round truncate inspect step +@],
-    "String" => %w[initialize length [] to_i inspect to_s ord empty? include? reverse upcase downcase to_sym split chars succ next upto each_char +@]
+    "String" => %w[initialize length [] to_i inspect to_s ord empty? include? reverse upcase downcase to_sym split chars succ next upto each_char +@
+                   dup << concat prepend replace clear size]
   }.freeze
   # 意味論が組み込みの値に持つメソッドの名前の全部: レシーバつきの呼び出しとして読む名前（下の call の最後の分かれ目と block_call）と、
   # 開ける組み込みのクラスのメソッド（OPEN_CLASSES。SENDS にない succ・pred は、同じ名前のメンバーを持つクラスがファイルにあるときに
@@ -2064,6 +2066,12 @@ module SpinelAst
       raise Unsupported, "Enumerator.new (#{loc(node)})" if node.receiver.name == :Enumerator
       raise Unsupported, "Struct.new outside a top-level constant or a class definition (#{loc(node)})" if node.receiver.name == :Struct
       raise Unsupported, "#{node.receiver.name}.new on a module (#{loc(node)})" if @module_defs.key?(node.receiver.name.to_s)
+      # `String.new`・`String.new(s)` は、同じ中身の書き換えできる String を作る内部のメソッド `%str_new`
+      # （docs/decisions/2026-12-07-mutable-string.md。`String.new` は空の文字列の）。キーワード引数（capacity: など）は読まない
+      if node.receiver.name == :String && !@class_names.include?("String")
+        raise Unsupported, "String.new with #{args.size} arguments (#{loc(node)})" if args.size > 1
+        return { t: "send", recv: args[0] || { t: "str", v: "" }, name: "%str_new", args: [] }
+      end
       # `Hash.new`・`Hash.new(d)`。既定値 d の後にキーと値はない。ブロックつきは上で読まない
       if node.receiver.name == :Hash
         raise Unsupported, "Hash.new with #{args.size} arguments (#{loc(node)})" if args.size > 1
@@ -2098,6 +2106,11 @@ module SpinelAst
       { t: @comparable && CMP_OPS.include?(name) ? "op_call" : "binop", op: name, lhs: recv, rhs: args[0] }
     elsif name == "-@" && args.empty?
       { t: "neg", arg: recv }
+    elsif name == "+@" && args.empty? &&
+          (node.receiver.is_a?(Prism::StringNode) || node.receiver.is_a?(Prism::InterpolatedStringNode))
+      # 文字列のリテラルに直接書いた `+"..."` は、書き換えできる新しい String（リテラルは凍結しているので CRuby も Spinel も
+      # 複製を返し、式展開の結果はほかから指されていないので複製と区別できない）。docs/decisions/2026-12-07-mutable-string.md
+      { t: "send", recv: recv, name: "%str_new", args: [] }
     elsif SENDS.include?(name) || @class_methods.include?(name) || BUILTIN_ENUM_SENDS.include?(name) ||
           ENUMERATOR_SENDS.include?(name)
       { t: "send", recv: recv, name: name, args: args }

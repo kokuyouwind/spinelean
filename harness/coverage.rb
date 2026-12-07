@@ -6,6 +6,8 @@
 #   $CRUBY harness/coverage.rb spinel    [-j N] [--limit N] [--update]
 #   $CRUBY harness/coverage.rb bootstrap [-j N] [--limit N] [--update]
 #
+# --outcomes FILE で1件ごとの分類と理由を TSV（名前・分類・理由）に書く（前後の結果を比べて、増えた・減ったプログラムを見るため）
+#
 # spinel:    Spinel のテスト（$SPINEL の2つ上の test/*.rb、なければ $SPINEL_TESTS）。期待する出力（*.rb.expected）と
 #            意味論の Spinel モードの出力を比べる
 # bootstrap: CRuby の bootstraptest（$CRUBY_BOOTSTRAPTEST のディレクトリ。環境にないので CRuby の版のタグから取ってくる）。
@@ -152,6 +154,7 @@ OptionParser.new do |o|
   o.on("--limit N", Integer) { opts[:limit] = _1 }
   o.on("--timeout SEC", Integer) { opts[:timeout] = _1 }
   o.on("--update") { opts[:update] = true }
+  o.on("--outcomes FILE") { opts[:outcomes] = _1 }
 end.parse!
 corpus = ARGV.shift or abort "使い方: harness/coverage.rb spinel|bootstrap [-j N] [--limit N] [--update]"
 abort "corpus は spinel か bootstrap" unless Corpus.respond_to?(corpus)
@@ -216,6 +219,9 @@ end
 report = lines.join("\n") + "\n"
 
 puts report
+if opts[:outcomes]
+  File.write(opts[:outcomes], outcomes.map { [_1.name, _1.kind, _1.reason.to_s.gsub(/[\t\n]/, " ")].join("\t") + "\n" }.join)
+end
 if opts[:update]
   path = File.join(ROOT, "docs", "coverage", "#{corpus}.md")
   FileUtils.mkdir_p(File.dirname(path))

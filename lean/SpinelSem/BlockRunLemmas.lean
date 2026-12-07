@@ -149,11 +149,15 @@ theorem evalBinOp_noOut (mode : IntMode) (op : BinOp) (a b : Value) : NoOut (eva
     · split at h
       · cases hq : objEq _ _ <;> rw [hq] at h <;> simp [Except.map] at h
         subst h; exact objEq_noOut _ _ _ hq
-      · simp at h
+      · split at h
+        · cases h; rfl
+        · simp at h
     · split at h
       · cases hq : objEq _ _ <;> rw [hq] at h <;> simp [Except.map] at h
         subst h; exact objEq_noOut _ _ _ hq
-      · simp at h
+      · split at h
+        · cases h; rfl
+        · simp at h
     · split at h
       · exact strBinOp_noOut _ _ _ e h
       all_goals (repeat' split at h) <;> first | (cases h; rfl) | simp_all [isOut]
@@ -168,9 +172,7 @@ theorem evalNeg_noOut (mode : IntMode) (v : Value) : NoOut (evalNeg mode v) := b
   unfold evalNeg
   split
   · exact check_noOut _ _ _
-  · noout_tac
-  · noout_tac
-  · noout_tac
+  all_goals noout_tac
 
 /-! ## frames を変えず、呼び出しの印を出さない結果 -/
 
@@ -232,6 +234,10 @@ theorem eqH_noOut (mode : IntMode) (hp : Heap) : ∀ n v w, NoOut (eqH mode hp n
     intro e h
     simp only [eqH] at h
     split at h
+    · cases hq : evalBinOp mode .eq _ _ with
+      | error e' => rw [hq] at h; injection h with h; rw [← h]; exact evalBinOp_noOut _ _ _ _ e' hq
+      | ok _ => rw [hq] at h; cases h
+    split at h
     · cases h; rfl
     split at h
     · split at h
@@ -286,23 +292,14 @@ theorem Good.arrDiffO {F : List Env} {a b : Nat} {st : St} (h : st.frames = F) :
 theorem Good.binopO {F : List Env} {mode : IntMode} {op : BinOp} {v w : Value} {st : St} (h : st.frames = F) :
     Good F (SpinelSem.binopO mode op v w st) := by
   unfold SpinelSem.binopO
-  split
-  · split
-    · split
-      · exact Good.liftE h (fun e he => by
-          cases hq : eqH mode st.heap (st.heap.length + 1) _ _ with
-          | error e' => rw [hq] at he; injection he with he; rw [← he]; exact eqH_noOut _ _ _ _ _ e' hq
-          | ok _ => rw [hq] at he; cases he)
-      · split
-        · exact Good.liftE h (fun e he => by
-            cases hq : eqH mode st.heap (st.heap.length + 1) _ _ with
-            | error e' => rw [hq] at he; injection he with he; rw [← he]; exact eqH_noOut _ _ _ _ _ e' hq
-            | ok _ => rw [hq] at he; cases he)
-        · split
-          · exact Good.arrDiffO h
-          · exact Good.liftE h (evalBinOp_noOut _ _ _ _)
-    · exact Good.liftE h (evalBinOp_noOut _ _ _ _)
-  · exact Good.liftE h (evalBinOp_noOut _ _ _ _)
+  repeat' split
+  all_goals first
+    | exact Good.arrDiffO h
+    | exact Good.liftE h (evalBinOp_noOut _ _ _ _)
+    | exact Good.liftE h (fun e he => by
+        cases hq : eqH mode st.heap (st.heap.length + 1) _ _ with
+        | error e' => rw [hq] at he; injection he with he; rw [← he]; exact eqH_noOut _ _ _ _ _ e' hq
+        | ok _ => rw [hq] at he; cases he)
 
 mutual
 /-- ブロックの本体として、BlockRunOk を確かめた式の範囲: リテラル・変数・代入・演算・`if`・並び・`&&`・`||`・`!`・

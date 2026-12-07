@@ -18,9 +18,9 @@ namespace SpinelSem
 section Run
 variable {st : St} {c : Ctx}
 
-/-- 配列・Hash でない値の `inspect` は、ヒープによらない `valInspect?`。 -/
+/-- 配列・Hash・書き換えできる String でない値の `inspect` は、ヒープによらない `valInspect?`。 -/
 theorem inspectTop_of_scalar (h : Heap) {v : Value} (ha : ∀ a, v ≠ .ref "Array" a) (hh : ∀ a, v ≠ .ref "Hash" a)
-    (hs : ∀ c a, v = .ref c a → structMembersH h c = none) :
+    (hs : ∀ c a, v = .ref c a → structMembersH h c = none) (hS : ∀ a, v ≠ .ref "String" a) :
     inspectTop? h v = valInspect? v := by
   unfold inspectTop?
   cases v with

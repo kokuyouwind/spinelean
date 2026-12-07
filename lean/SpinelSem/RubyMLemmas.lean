@@ -97,12 +97,13 @@ def Value.builtinSend (v : Value) (f : String) : Bool :=
 /-- レシーバが値オブジェクトでなければ、組み込みのメソッドの呼び出し（開いたクラスに足したメソッドの名前でないとき）。 -/
 theorem dispatch_of_noObj (call : Callee) {v : Value} (h : v.isObj = false) (f : String) (vs : List Value)
     (hb : v.builtinSend f = true)
-    (h1 : (f = "split") = False := by simp) (h2 : (f = "chars") = False := by simp) :
+    (h1 : (f = "split") = False := by simp) (h2 : (f = "chars") = False := by simp)
+    (h3 : (f = "dup") = False := by simp) (h4 : (f = "%str_new") = False := by simp) :
     dispatch call v f vs c st = liftE st (evalSend c.mode v f vs) := by
   cases v with
   | int n => exact dispatchO_int _ _ _ _ _ _ hb
   | float x => exact dispatchO_float _ _ _ _ _ _ hb
-  | str s => exact dispatchO_str _ _ _ _ _ _ h1 h2 hb
+  | str s => exact dispatchO_str _ _ _ _ _ _ h1 h2 hb h3 h4
   | obj _ _ => simp at h
   | ref _ _ => simp at h
   | range x y z =>
@@ -144,8 +145,9 @@ theorem dispatch_cmp (call : Callee) (v : Value) (w : Value) (hv : v.isObj = fal
     enumFallback, frangeFallback, builtinEnumPlainNames]
 theorem dispatch_str (call : Callee) (s : String) (f : String) (vs : List Value)
     (h1 : (f = "split") = False := by simp) (h2 : (f = "chars") = False := by simp)
-    (hb : isBuiltinMethod "String" f = true := by decide) :
-    dispatch call (.str s) f vs c st = liftE st (evalSend c.mode (.str s) f vs) := dispatchO_str _ _ _ _ _ _ h1 h2 hb
+    (hb : isBuiltinMethod "String" f = true := by decide) (h3 : (f = "dup") = False := by simp)
+    (h4 : (f = "%str_new") = False := by simp) :
+    dispatch call (.str s) f vs c st = liftE st (evalSend c.mode (.str s) f vs) := dispatchO_str _ _ _ _ _ _ h1 h2 hb h3 h4
 /-- 配列を作る String のメソッド（`split`・`chars`）。 -/
 theorem dispatch_str_alloc (call : Callee) (s : String) (f : String) (vs : List Value)
     (hf : f = "split" ∨ f = "chars" := by simp) :
@@ -180,20 +182,25 @@ theorem binop_sym (op : BinOp) (x : String) (b : Value) :
 theorem binop_exc (op : BinOp) (x m : String) (r b : Value) :
     binop op (.exc x m r) b c st = liftE st (evalBinOp c.mode op (.exc x m r) b) := rfl
 /-- 左辺がヒープのオブジェクトで、右辺がそうでなければ `evalBinOp`（`x == nil` など）。 -/
-theorem binop_ref_nonref (op : BinOp) (cls : String) (a : Nat) (b : Value) (hb : ∀ d y, b ≠ .ref d y) :
+theorem binop_ref_nonref (op : BinOp) (cls : String) (a : Nat) (b : Value) (hb : ∀ d y, b ≠ .ref d y)
+    (hs : (cls = "String") = False := by simp) :
     binop op (.ref cls a) b c st = liftE st (evalBinOp c.mode op (.ref cls a) b) := by
-  cases b <;> first | rfl | exact absurd rfl (hb _ _)
+  cases b <;> first | exact absurd rfl (hb _ _) | simp [binop, binopO, hs]
 theorem binop_ref_nil (op : BinOp) (cls : String) (a : Nat) :
     binop op (.ref cls a) .nil c st = liftE st (evalBinOp c.mode op (.ref cls a) .nil) := rfl
-/-- 右辺がヒープのオブジェクトでなければ、左辺によらず `evalBinOp`。 -/
+/-- 右辺の形ごと（左辺は何でもよい。右辺が文字列なら、左辺の書き換えできる String は中身の文字列にする） -/
 theorem binop_r_nil (op : BinOp) (a : Value) : binop op a .nil c st = liftE st (evalBinOp c.mode op a .nil) := by
   cases a <;> rfl
 theorem binop_r_int (op : BinOp) (a : Value) (n : Int) :
     binop op a (.int n) c st = liftE st (evalBinOp c.mode op a (.int n)) := by
   cases a <;> rfl
 theorem binop_r_str (op : BinOp) (a : Value) (x : String) :
-    binop op a (.str x) c st = liftE st (evalBinOp c.mode op a (.str x)) := by
-  cases a <;> rfl
+    binop op a (.str x) c st = liftE st (evalBinOp c.mode op (strDeref st.heap a) (.str x)) := by
+  cases a <;> try rfl
+  rename_i d y
+  by_cases hd : d = "String"
+  · subst hd; rfl
+  · simp [binop, binopO, hd, strDeref, Value.isStrRef]
 theorem binop_r_bool (op : BinOp) (a : Value) (x : Bool) :
     binop op a (.bool x) c st = liftE st (evalBinOp c.mode op a (.bool x)) := by
   cases a <;> rfl
@@ -529,7 +536,8 @@ theorem whileM_run (cond body : RubyM Value) (c : Ctx) (st : St) :
 
 attribute [rubym] RubyM.bind_run RubyM.pure_run RubyM.ite_run bindO_ok bindO_error liftE_ok liftE_error
   lit_run var_run assign_run puts_run dispatch_int dispatch_bool dispatch_nil dispatch_str dispatch_obj binop_int binop_bool binop_nil binop_str binop_float binop_obj binop_range
-  binop_sym binop_exc binop_ref_nil binop_r_nil binop_r_int binop_r_str binop_r_bool fits_iff
+  binop_sym binop_exc binop_ref_nil binop_r_nil binop_r_int binop_r_str binop_r_bool strDeref_str strDeref_int strDeref_nil strDeref_bool
+  strDeref_float strDeref_sym fits_iff
   binopM_bool binopM_nil binopM_str binopM_obj binopM_range binopM_sym binopM_exc binopM_int binopM_float binopM_r_int
   binopM_int_noeq
   evalBinOp_add evalBinOp_sub evalBinOp_mul evalBinOp_div evalBinOp_mod

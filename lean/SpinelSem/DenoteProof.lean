@@ -1048,7 +1048,72 @@ theorem primSendO_eventually {mode : IntMode} {inv : String → List Value → S
            exact hi _ _ _ h)
     | (split <;> exact Eventually.of fun _ => rfl)
 
-/-- 二項演算の呼び出しは、呼び出し先を1回呼ぶか、呼び出し先によらないかのどちらか。 -/
+theorem strSendO_congr {mode : IntMode} {inv inv' : String → List Value → St → Outcome Value} {s : String}
+    {f : String} {vs : List Value} {st : St}
+    (hi : ∀ g ws s, Conv (inv g ws s) → inv' g ws s = inv g ws s) (h : Conv (strSendO mode inv s f vs st)) :
+    strSendO mode inv' s f vs st = strSendO mode inv s f vs st := by
+  unfold strSendO at h ⊢
+  split
+  · rfl
+  · rename_i hc
+    simp only [hc, ite_false] at h
+    exact primSendO_congr hi h
+
+theorem strSendO_eventually {mode : IntMode} {inv : String → List Value → St → Outcome Value}
+    {I : Nat → String → List Value → St → Outcome Value} {s : String} {f : String} {vs : List Value} {st : St}
+    (hi : ∀ g ws s, Conv (inv g ws s) → Eventually (fun F => I F g ws s = inv g ws s))
+    (h : Conv (strSendO mode inv s f vs st)) :
+    Eventually (fun F => strSendO mode (I F) s f vs st = strSendO mode inv s f vs st) := by
+  unfold strSendO at h ⊢
+  split
+  · exact Eventually.of fun _ => rfl
+  · rename_i hc
+    simp only [hc, ite_false] at h
+    exact primSendO_eventually hi h
+
+theorem strRefSendO_congr {mode : IntMode} {inv inv' : String → List Value → St → Outcome Value} {a : Nat}
+    {f : String} {vs : List Value} {st : St}
+    (hi : ∀ g ws s, Conv (inv g ws s) → inv' g ws s = inv g ws s) (h : Conv (strRefSendO mode inv a f vs st)) :
+    strRefSendO mode inv' a f vs st = strRefSendO mode inv a f vs st := by
+  unfold strRefSendO at h ⊢
+  by_cases h1 : (f = "+@" ∧ vs.isEmpty = true)
+  · simp only [h1, and_self, ite_true]
+  · simp only [h1, ite_false] at h ⊢
+    by_cases h3 : (f = "split" ∨ f = "chars" ∨ f = "<=>" ∨ isBuiltinMethod "String" f = true)
+    · simp only [h3, ite_true] at h ⊢
+      cases hs : strGet st.heap a with
+      | none => rfl
+      | some t =>
+        simp only [hs] at h ⊢
+        by_cases h2 : strOwnNames.contains f = true
+        · simp only [h2, ite_true]
+        · simp only [h2, Bool.false_eq_true, ite_false] at h ⊢
+          exact strSendO_congr hi h
+    · simp only [h3, ite_false] at h ⊢
+      exact hi _ _ _ h
+
+theorem strRefSendO_eventually {mode : IntMode} {inv : String → List Value → St → Outcome Value}
+    {I : Nat → String → List Value → St → Outcome Value} {a : Nat} {f : String} {vs : List Value} {st : St}
+    (hi : ∀ g ws s, Conv (inv g ws s) → Eventually (fun F => I F g ws s = inv g ws s))
+    (h : Conv (strRefSendO mode inv a f vs st)) :
+    Eventually (fun F => strRefSendO mode (I F) a f vs st = strRefSendO mode inv a f vs st) := by
+  unfold strRefSendO at h ⊢
+  by_cases h1 : (f = "+@" ∧ vs.isEmpty = true)
+  · exact Eventually.of fun _ => by simp only [h1, and_self, ite_true]
+  · simp only [h1, ite_false] at h ⊢
+    by_cases h3 : (f = "split" ∨ f = "chars" ∨ f = "<=>" ∨ isBuiltinMethod "String" f = true)
+    · simp only [h3, ite_true] at h ⊢
+      cases hs : strGet st.heap a with
+      | none => exact Eventually.of fun _ => rfl
+      | some t =>
+        simp only [hs] at h ⊢
+        by_cases h2 : strOwnNames.contains f = true
+        · exact Eventually.of fun _ => by simp only [h2, ite_true]
+        · simp only [h2, Bool.false_eq_true, ite_false] at h ⊢
+          exact strSendO_eventually hi h
+    · simp only [h3, ite_false] at h ⊢
+      exact hi _ _ _ h
+
 theorem binopD_cases (mode : IntMode) (op : BinOp) (v w : Value) (st : St) :
     (∃ g ws, ∀ inv, binopD mode inv op v w st = inv g ws st) ∨
     (∀ inv inv', binopD mode inv op v w st = binopD mode inv' op v w st) := by
@@ -1145,14 +1210,21 @@ theorem dispatchO_congr {mode : IntMode} {inv inv' : String → List Value → S
         · rename_i hp
           simp only [hp, ite_false] at h
           split
-          · rfl
-          · rename_i ha'
-            simp only [ha', ite_false] at h
+          · rename_i hS
+            subst hS
+            simp only [ite_true] at h
+            exact strRefSendO_congr hi h
+          · rename_i hS
+            simp only [hS, ite_false] at h
             split
             · rfl
-            · rename_i hf
-              simp only [hf, ite_false] at h
-              exact hi _ _ _ h
+            · rename_i ha'
+              simp only [ha', ite_false] at h
+              split
+              · rfl
+              · rename_i hf
+                simp only [hf, ite_false] at h
+                exact hi _ _ _ h
   | str s =>
     simp only at h ⊢
     split
@@ -1228,14 +1300,21 @@ theorem dispatchO_eventually {mode : IntMode} {inv : String → List Value → S
         · rename_i hp
           simp only [hp, ite_false] at h
           split
-          · exact Eventually.of fun _ => rfl
-          · rename_i ha'
-            simp only [ha', ite_false] at h
+          · rename_i hS
+            subst hS
+            simp only [ite_true] at h
+            exact strRefSendO_eventually hi h
+          · rename_i hS
+            simp only [hS, ite_false] at h
             split
             · exact Eventually.of fun _ => rfl
-            · rename_i hf
-              simp only [hf, ite_false] at h
-              exact hi _ _ _ h
+            · rename_i ha'
+              simp only [ha', ite_false] at h
+              split
+              · exact Eventually.of fun _ => rfl
+              · rename_i hf
+                simp only [hf, ite_false] at h
+                exact hi _ _ _ h
   | str s =>
     simp only at h ⊢
     split
