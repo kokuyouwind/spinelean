@@ -13,16 +13,24 @@ docs/decisions/2026-12-07-fresh-strings.md
 
 ## 主張の変更
 
-凍結した主張も、既存の補題の主張も変えていない。`strRefSendO_congr`・`strRefSendO_eventually`（DenoteProof）と
-`dispatchO_of_userTarget`・`blockDispatchO_of_userBlockTarget`（SpecSupport）は、場合が増えたので証明だけ直した。
+凍結した主張は変えていない。`strRefSendO_congr`・`strRefSendO_eventually`（DenoteProof）と
+`dispatchO_of_userTarget`・`blockDispatchO_of_userBlockTarget`（SpecSupport）は、場合が増えたので証明だけ直した
+（`strBlockO_congr`・`strBlockO_eventually` を足した）。
+
+凍結していない補題の主張を1つ変えた（前提を足したので弱める変更）:
+
+| 補題 | 変更 | 理由 |
+| --- | --- | --- |
+| `sendBlock_ref`（EnumNextLemmas） | 自動で示す前提 `hs : (cls = "String") = False` を足した | 書き換えできる String へのブロックつきの呼び出しは、組み込みの名前なら `strBlockO` に分かれる。使っている10か所はどれも `decide` で示せるので証明は変えていない |
 
 ## 意味論の範囲
 
 - 書き換えできる String の `to_s` は自分を返す（これまでは中身の `.str`。`t = s.to_s; s << "x"` で t が変わらず誤っていた）
 - Hash の `[]`・`[]=`・`key?`・`fetch`・`delete` などのキーが書き換えできる String なら、中身の `.str` をキーにする（`hashRefKeyO`。
   これまでは意味論の対象外）。`hashSendO` は本体を `hashSendCore` に分けた（受けつけないキーのときの結果を引数にとる）
-- 意味論の誤りの修正: 書き換えできる String への組み込みのブロックつきのメソッド（`each_char` など）が、何も渡さずに終わっていた。
-  意味論の対象外にした（`blockDispatchO`・`userBlockTarget`。ランダム差分テストが見つけた）
+- 意味論の誤りの修正: 書き換えできる String への組み込みのブロックつきのメソッド（`each_char` など）が、何も渡さずに終わっていた
+  （ブロックなしの `each_char` の Enumerator も空だった。ランダム差分テストが見つけた）。`each_char { }` は呼んだときの中身の複製を回して
+  自分を返す（`strBlockO`）。ほかとブロックなしは意味論の対象外（`blockDispatchO`・`userBlockTarget`・`strRefSendO`・`userTarget`）
 - 書き換えできる String の `insert(i, t)`・`upcase!`・`downcase!`（`strOwnO`）。`insert` の範囲外の i（IndexError）と ASCII でない文字は対象外
 - テストプログラム `tests/programs/fresh_strings.rb`（CRuby・Spinel・意味論で一致）
 

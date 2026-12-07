@@ -21,7 +21,7 @@ open SpinelSem SpinelSem.FromRuby
 /-- **tests/programs/fresh_strings.rb 全体の出力**（CRuby モードと Spinel モードで同じ） -/
 theorem program_output (m : IntMode) :
     ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel FreshStrings.program =
-      { stdout := "sid=42; HttpOnly\ntheme=dark; HttpOnly\nn3!\n{name: \"ax\"}\n{\"k1\" => 1, \"k12\" => 2}\ntrue\n\"abc\"\n[he-ll_o]\n\"ABCABC\"\nnil\n\"abcabc\"\nabcabc\n", error := none } := by
+      { stdout := "sid=42; HttpOnly\ntheme=dark; HttpOnly\nn3!\n{name: \"ax\"}\n{\"k1\" => 1, \"k12\" => 2}\ntrue\n\"abc\"\n[he-ll_o]\n\"ABCABC\"\nnil\n\"abcabc\"\nabcabc\na\nb\nc\nabcAB!\n", error := none } := by
   cases m
   · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
   · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)

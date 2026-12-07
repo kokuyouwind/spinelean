@@ -39,7 +39,10 @@ Ruby のプログラムからは区別できない。`+`・`*` は意味論で�
   `yield_inline_arg_caller_context.rb`）が対象外になっていたため。Hash のリテラルのキーは引き続き書き換えできる String を受けつけない
 - 書き換えできる String の組み込みのブロックつきのメソッド（`s.each_char { }` など）が、ユーザーのメソッドの表に回って何も渡さずに
   終わっていた（意味論の誤り。[書き換えできる String](2026-12-07-mutable-string.md) では対象外のつもりだった）。ランダム差分テストで
-  `ss = "-" * 2; ss.each_char { ... }` が見つけた。意味論の対象外にした（`blockDispatchO`。String を開いて足したメソッドは呼ぶ）
+  `ss = "-" * 2; ss.each_char { ... }` が見つけた。計算した文字列を包むと `s = a + "x"; s.each_char { }` がこの道を通るので、
+  `each_char { }` を入れた: 呼んだときの中身の複製を回し、自分を返す（CRuby の `rb_str_enumerate_chars` は複製を回す。
+  ブロックの中で書き換えても回る文字は変わらないことを CRuby と Spinel で確かめた）。ほかの組み込みのブロックつきのメソッド（`upto`）と、
+  ブロックなしの `each_char`・`upto`（Enumerator。あとで回すときの中身を読む）は意味論の対象外（`strBlockO`・`strRefSendO`）
 - `insert(i, t)`・`upcase!`・`downcase!` を書き換えるメソッドに足した。`insert` の範囲外の i（IndexError）と ASCII でない文字は意味論の対象外。
   `upcase!`・`downcase!` は変わらなければ nil を返す
 

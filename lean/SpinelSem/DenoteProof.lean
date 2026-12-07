@@ -1090,7 +1090,10 @@ theorem strRefSendO_congr {mode : IntMode} {inv inv' : String → List Value →
         · simp only [h2, Bool.false_eq_true, ite_false] at h ⊢
           exact strSendO_congr hi h
     · simp only [h3, ite_false] at h ⊢
-      exact hi _ _ _ h
+      by_cases h4 : isReservedOpen "String" f = true
+      · simp only [h4, ite_true]
+      · simp only [h4, Bool.false_eq_true, ite_false] at h ⊢
+        exact hi _ _ _ h
 
 theorem strRefSendO_eventually {mode : IntMode} {inv : String → List Value → St → Outcome Value}
     {I : Nat → String → List Value → St → Outcome Value} {a : Nat} {f : String} {vs : List Value} {st : St}
@@ -1112,7 +1115,10 @@ theorem strRefSendO_eventually {mode : IntMode} {inv : String → List Value →
         · simp only [h2, Bool.false_eq_true, ite_false] at h ⊢
           exact strSendO_eventually hi h
     · simp only [h3, ite_false] at h ⊢
-      exact hi _ _ _ h
+      by_cases h4 : isReservedOpen "String" f = true
+      · exact Eventually.of fun _ => by simp only [h4, ite_true]
+      · simp only [h4, Bool.false_eq_true, ite_false] at h ⊢
+        exact hi _ _ _ h
 
 theorem binopD_cases (mode : IntMode) (op : BinOp) (v w : Value) (st : St) :
     (∃ g ws, ∀ inv, binopD mode inv op v w st = inv g ws st) ∨
@@ -2093,6 +2099,26 @@ theorem stepMoreO_eventually {blk : List Value → St → Outcome Value} {BLK : 
   unfold stepMoreO
   split <;> first | exact fun h => numStepO_eventually hb h | exact fun h => numStepKwO_eventually hb h | exact fun h => fstepO_eventually hb h | exact fun h => infStepO_eventually hb h | exact fun h => strUptoO_eventually hb h | exact fun h => strStepO_eventually hb h | exact fun h => catchBrkO_eventually (fun hc => blockLoop_eventually' hb hc) h | exact fun _ => Eventually.of fun _ => rfl
 
+theorem strBlockO_congr {blk blk' : List Value → St → Outcome Value} {n n' a : Nat} {f : String}
+    {vs : List Value} {st : St} (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) (hn : n ≤ n')
+    (h : Conv (strBlockO blk n a f vs st)) : strBlockO blk' n' a f vs st = strBlockO blk n a f vs st := by
+  revert h
+  unfold strBlockO
+  split <;> intro h
+  · exact catchBrkO_congr (blockLoop_congr hb n n' 0 st hn) (fun _ _ _ => rfl) h
+  · rfl
+
+theorem strBlockO_eventually {blk : List Value → St → Outcome Value} {BLK : Nat → List Value → St → Outcome Value}
+    {n a : Nat} {f : String} {vs : List Value} {st : St}
+    (hb : ∀ ws s, Conv (blk ws s) → Eventually (fun F => BLK F ws s = blk ws s))
+    (h : Conv (strBlockO blk n a f vs st)) :
+    Eventually (fun F => strBlockO (BLK F) F a f vs st = strBlockO blk n a f vs st) := by
+  revert h
+  unfold strBlockO
+  split <;> intro h
+  · exact catchBrkO_eventually (fun hc => blockLoop_eventually' hb hc) h
+  · exact Eventually.of fun _ => rfl
+
 theorem blockSendO_congr {mode : IntMode} {blk blk' : List Value → St → Outcome Value} {n n' : Nat} {v : Value} {f : String}
     {vs : List Value} {st : St} (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) (hn : n ≤ n')
     (h : Conv (blockSendO mode blk n v f vs st)) : blockSendO mode blk' n' v f vs st = blockSendO mode blk n v f vs st := by
@@ -2266,7 +2292,8 @@ theorem blockDispatchO_congr {mode : IntMode} {inv inv' : String → List Value 
         exact blockSendO_congr hb hn h
     · simp only [ha, ite_false] at h ⊢
       by_cases hs : c = "String" ∧ isReservedOpen "String" f = true
-      · simp only [hs, and_self, ite_true]
+      · simp only [hs, and_self, ite_true] at h ⊢
+        exact strBlockO_congr hb hn h
       simp only [hs, ite_false] at h ⊢
       by_cases hf : f = "initialize"
       · simp [hf]
@@ -2313,7 +2340,8 @@ theorem blockDispatchO_eventually {mode : IntMode} {inv : String → List Value 
         exact blockSendO_eventually hb h
     · simp only [ha, ite_false] at h ⊢
       by_cases hs : c = "String" ∧ isReservedOpen "String" f = true
-      · exact Eventually.of fun _ => by simp only [hs, and_self, ite_true]
+      · simp only [hs, and_self, ite_true] at h ⊢
+        exact strBlockO_eventually hb h
       simp only [hs, ite_false] at h ⊢
       by_cases hf : f = "initialize"
       · exact Eventually.of fun _ => by simp only [hf, ite_true]

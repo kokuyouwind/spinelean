@@ -59,3 +59,8 @@ p y.upcase!
 p y.upcase!
 p y.downcase!
 puts y
+
+w = "ab" + "c"
+r = w.each_char { |ch| w << ch.upcase if w.size < 5; puts ch }
+r << "!"
+puts w

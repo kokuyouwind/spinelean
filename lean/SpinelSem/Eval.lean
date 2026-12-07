@@ -4895,6 +4895,8 @@ def strRefSendO (mode : IntMode) (inv : String → List Value → St → Outcome
     | some s =>
       if strOwnNames.contains f then strOwnO a s f (vs.map (strDeref st.heap)) st
       else strSendO mode inv s f (vs.map (strDeref st.heap)) st
+  -- ブロックなしの `each_char`・`upto`（Enumerator。Ruby はあとで回すときの中身を読む）は意味論の対象外
+  else if isReservedOpen "String" f then (.error (.outOfModel s!"String#{f} without a block on a mutable String"), st)
   else inv (methodKey "String" f) (.ref "String" a :: vs) st
 
 /-- レシーバつきの呼び出し `v.f(vs)`。値オブジェクトならクラスのインスタンスメソッド `C#f` を、
@@ -4942,7 +4944,8 @@ def userTarget : Value → String → Option String
   | .obj c _, f => if f = allocName ∨ f = "initialize" then none else some (methodKey c f)
   | .ref c _, f =>
     if c = "String" then
-      (if f = "split" ∨ f = "chars" ∨ f = "<=>" ∨ isBuiltinMethod "String" f then none else some (methodKey "String" f))
+      (if f = "split" ∨ f = "chars" ∨ f = "<=>" ∨ isBuiltinMethod "String" f ∨ isReservedOpen "String" f then none
+       else some (methodKey "String" f))
     else if c = "Array" ∨ c = "Hash" ∨ c = "Proc" ∨ f = allocName ∨ f = "initialize" then none else some (methodKey c f)
   -- 組み込みのクラスを開いて足したメソッド
   | .int _, f => if isBuiltinMethod "Integer" f ∨ f = "<=>" then none else some (methodKey "Integer" f)
@@ -5671,21 +5674,28 @@ def callBlockO (inv : St → Outcome Value) (st : St) : Outcome Value :=
   -- 例外などで抜けたら、積んだ呼び出し元の変数を戻す（ブロックを渡したメソッドのローカル変数は `invokeBlockO` では戻さず、ここで戻す）
   | (.error e, s) => (.error e, excFix (popFrameSt st) e s)
 
+/-- 書き換えできる String（番地 `a`）への組み込みのブロックつきのメソッド: `each_char` だけ。 -/
+def strBlockO (blk : List Value → St → Outcome Value) (bound : Nat) (a : Nat) (f : String) (vs : List Value) (st : St) :
+    Outcome Value :=
+  match f, vs, strGet st.heap a with
+  | "each_char", [], some s => catchBrkO (blockLoop blk (charNext s) 0 bound st) (fun _ st' => (.ok (.ref "String" a), st'))
+  | f, _, _ => (.error (.outOfModel s!"String#{f} with a block on a mutable String"), st)
+
 /-- ブロックつきの呼び出し `v.f(vs) { ... }`。ユーザー定義のクラスのオブジェクトなら、ブロックを渡してメソッド `C#f` を呼ぶ
 （`inv`。レシーバを1つ目の引数にする）。それ以外（配列・整数など）は組み込みのメソッド（`blockSendO`）。 -/
 def blockDispatchO (mode : IntMode) (inv : String → List Value → St → Outcome Value) (builtin : Blk) (bound : Nat) (v : Value)
     (f : String) (vs : List Value) (st : St) : Outcome Value :=
   match v with
   | .obj c _ => if f = "initialize" then (.error initPrivate, st) else callBlockO (inv (blockName (methodKey c f)) (v :: vs)) st
-  | .ref c _ =>
+  | .ref c a =>
     if c = "Array" ∨ c = "Hash" then
       -- 組み込みのメソッドが扱わない Enumerable のメソッドは、Enumerable の本体にブロックを渡して呼ぶ
       if enumFallback c f true then callBlockO (inv (blockName (methodKey c f)) (v :: vs)) st
       else blockSendO mode builtin bound v f vs st
-    -- 書き換えできる String の組み込みのブロックつきのメソッド（`each_char` など）は意味論の対象外
-    -- （docs/decisions/2026-12-07-fresh-strings.md。String を開いて足したメソッドは呼ぶ）
-    else if c = "String" ∧ isReservedOpen "String" f then
-      (.error (.outOfModel s!"String#{f} with a block on a mutable String"), st)
+    -- 書き換えできる String の組み込みのブロックつきのメソッド（docs/decisions/2026-12-07-fresh-strings.md）。
+    -- `each_char { }` は呼んだときの中身の複製を回して自分を返す（CRuby の `rb_str_enumerate_chars` も Spinel も同じ）。
+    -- ほか（`upto` など）は意味論の対象外。String を開いて足したメソッドは呼ぶ
+    else if c = "String" ∧ isReservedOpen "String" f then strBlockO builtin bound a f vs st
     else if f = "initialize" then (.error initPrivate, st) else callBlockO (inv (blockName (methodKey c f)) (v :: vs)) st
   | .range _ _ _ =>
     if enumFallback "Range" f true then callBlockO (inv (blockName (methodKey "Range" f)) (v :: vs)) st
