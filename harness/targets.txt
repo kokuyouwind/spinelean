@@ -141,6 +141,7 @@ tests/programs/uniq_range_hash.rb UniqRangeHash
 tests/programs/uniq_receiver_mut.rb UniqReceiverMut
 tests/programs/uniq_stateful.rb UniqStateful
 tests/programs/vote_tally.rb VoteTally
+tests/programs/wi_each_stops.rb WiEachStops
 tests/programs/wi_self_next.rb WiSelfNext
 tests/programs/word_stats.rb WordStats
 tests/programs/word_tools.rb WordTools
