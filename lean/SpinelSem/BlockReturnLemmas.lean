@@ -27,18 +27,20 @@ theorem retOut_ne_ret (d : Nat) (w : Value) : ∀ v, Error.retOut d w ≠ .ret v
     handleO (.error (.retOut d v), s) k kb = (.error (.retOut d v), s) := rfl
 
 /-- `yield` で呼ばれたブロックの本体が `return v` で止まると、`retOut`（ブロックの中の `frames` の長さ）にして返す。
-状態は本体が止まったときのまま（ローカル変数と `frames` は、`return` を受け止めるメソッドの呼び出しが戻す）。 -/
+例外や `break` と同じに、ブロックの中だけの変数を戻し、呼び出し元の変数を `frames` に書き戻す（途中の呼び出しの `ensure` が
+それぞれの変数で動くため。docs/decisions/2026-12-07-unwind-restore.md）。 -/
 theorem yieldBlkO_ret {ps ls : List String} {run : St → Outcome Value} {ws : List Value} {st : St} {E : Env}
     {F : List Env} (h : st.frames = E :: F) {v : Value} {s : St}
     (hr : run { st with env := bindParams E ps (yieldArgs ps ws st.heap), frames := F } = (.error (.ret v), s)) :
-    yieldBlkO ps ls run ws st = (.error (.retOut F.length v), s) := by
+    yieldBlkO ps ls run ws st =
+      (.error (.retOut F.length v), { s with env := st.env, frames := restoreVars E ls s.env :: s.frames }) := by
   rw [yieldBlkO_cons h, hr, retToO_ret, handleO_retOut]; rfl
 
 /-- ブロックの `return v` で戻る: メソッドが `retOut d v`（`d` はこの呼び出しの直前の `frames` の長さ）で止まると、
-呼び出しは `return v` で止まる（ブロックを書いたメソッドから戻る）。 -/
+呼び出しは `return v` で止まる（ブロックを書いたメソッドから戻る）。積んだ呼び出し元の変数は戻す（`popFrameSt`）。 -/
 theorem callBlockO_retOut {inv : St → Outcome Value} {st s : St} {v : Value}
     (h : inv { st with frames := st.env :: st.frames } = (.error (.retOut st.frames.length v), s)) :
-    callBlockO inv st = (.error (.ret v), s) := by
+    callBlockO inv st = (.error (.ret v), popFrameSt st s) := by
   simp [callBlockO, h]
 
 /-! ## `&blk` を受け取るメソッドに書いたブロックの break -/
@@ -56,7 +58,8 @@ theorem homeO_ok (lit : Bool) (pv : Value) (st s : St) (v : Value) : homeO lit p
 theorem callProcM_run (call : Callee) (f : String) (vs : List Value) (pv : Value) (lit : Bool) (c : Ctx) (st : St) :
     callProcM call f vs pv lit c st = homeO lit pv st (call (procArgName f) (pv :: vs) c st) := rfl
 
-/-- proc（lambda でない）の呼び出し: 本体が `break v` で止まると、`brkProc`（Proc の番地）で止まる。 -/
+/-- proc（lambda でない）の呼び出し: 本体が `break v` で止まると、`brkProc`（Proc の番地）で止まる。
+ローカル変数と `frames` は呼び出しの前に戻す（docs/decisions/2026-12-07-unwind-restore.md）。 -/
 theorem table_proc_call_brk {ms : Methods} {k : Nat} {p : Nat} {ps : List String} {body : Expr} {env : Env}
     {ws : List Value} {c : Ctx} {st st2 : St} {v : Value}
     (hf : ms.find? procCallName = none) (hbt : blockTarget? ms procCallName = none)
@@ -64,7 +67,8 @@ theorem table_proc_call_brk {ms : Methods} {k : Nat} {p : Nat} {ps : List String
     (hh : st.heap[p]? = some (.proc false ps body env))
     (hb : denote (table ms k) body c { st with env := bindParams env ps (yieldArgs ps ws st.heap) } = (.error (.brk v), st2))
     (hp : body.hasProcRet = false := by no_proc_ret) :
-    table ms (k + 1) procCallName (.ref "Proc" p :: ws) c st = (.error (.brkProc p v), st2) := by
+    table ms (k + 1) procCallName (.ref "Proc" p :: ws) c st =
+      (.error (.brkProc p v), { st2 with env := st.env, frames := st.frames }) := by
   rw [table_succ]
   simp [invokeO, hf, hbt, hpt, invokeProcO, hh, hb, hp]
 

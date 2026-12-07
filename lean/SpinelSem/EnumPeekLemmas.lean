@@ -33,7 +33,7 @@ def PackSeq (ms : Methods) (c : Ctx) (h : Heap) (a : Nat) (ys : List Value) : Pr
     (∀ i s (e : Env), J i s → J i { s with env := e }) → J 0 st →
     (∀ i (hi : i < ys.length) s, J i s → s.heap = h →
       (∃ v' s', y [ys[i]] s = (.ok v', s') ∧ s'.env = s.env ∧ s'.heap = s.heap ∧ J (i + 1) s') ∨
-      (∃ d w s', y [ys[i]] s = (.error (.brkOut d w), s') ∧ Q (.brkOut d w) s')) →
+      (∃ d w s', y [ys[i]] s = (.error (.brkOut d w), s') ∧ ∀ E : Env, Q (.brkOut d w) { s' with env := E })) →
     ∃ r s', table ms (k + 2) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a] { c with blk := some y } st = (r, s') ∧
       ((∃ v', r = .ok v' ∧ s'.env = st.env ∧ s'.heap = st.heap ∧ J ys.length s') ∨ (∃ e, r = .error e ∧ Q e s'))
 
@@ -94,7 +94,7 @@ theorem enum_scan {ms : Methods} {k a i : Nat} {ys : List Value} {c : Ctx} {st :
       right
       simp [blockM, yieldArgs_one, bindParams, enumrScanBody, denote, rubym, lookup_set_ite, env_lookup_eq, hI, hK,
         enumI, enumX, enumrK, enumF, enumR, enumY, cmpVar, evalBinOp_eq, binop, binopO, breakM, RubyM.throw]
-      refine ⟨_, _, _, ⟨⟨rfl, rfl⟩, rfl⟩, rfl, hsh, hso, _, rfl, ?_, ?_, ?_, ?_⟩ <;>
+      refine ⟨_, _, _, ⟨⟨rfl, rfl⟩, rfl⟩, fun _ => ⟨rfl, hsh, hso, _, rfl, ?_, ?_, ?_, ?_⟩⟩ <;>
         simp only [restoreVars, hX, hYv, hCv, enumF, enumR, selfKey, ctorKey] <;>
         simp only [lookup_filter_ite, lookup_set_ite] <;> simp [hS, hC]
     · left
@@ -569,7 +569,7 @@ theorem range_enum_pack_stops {ms : Methods} {k a : Nat} {lo up : Int} {x : Bool
     (hJ : ∀ i s (e : Env), J i s → J i { s with env := e }) (h0 : J 0 st)
     (hy : ∀ i (hi : i < (rangeVals lo up x).length) s, J i s → s.heap = st.heap →
       (∃ v' s', y [(rangeVals lo up x)[i]] s = (.ok v', s') ∧ s'.env = s.env ∧ s'.heap = s.heap ∧ J (i + 1) s') ∨
-      (∃ d w s', y [(rangeVals lo up x)[i]] s = (.error (.brkOut d w), s') ∧ Q (.brkOut d w) s')) :
+      (∃ d w s', y [(rangeVals lo up x)[i]] s = (.error (.brkOut d w), s') ∧ ∀ E : Env, Q (.brkOut d w) { s' with env := E })) :
     ∃ r s', table ms (k + 2) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a] { c with blk := some y } st = (r, s') ∧
       ((∃ v', r = .ok v' ∧ s'.env = st.env ∧ s'.heap = st.heap ∧ J (rangeVals lo up x).length s') ∨ (∃ e, r = .error e ∧ Q e s')) := by
   obtain ⟨h1, h2, h3⟩ := hms "Enumerator#%each_pack&" (by decide)
@@ -612,7 +612,7 @@ theorem range_enum_pack_stops {ms : Methods} {k a : Nat} {lo up : Int} {x : Bool
         yieldM, yieldO, hmk, c', h1, Env.lookup_set_self]
       rw [he1]; simp [P0, restoreVars, Env.set, List.lookup, enumX, enumY]
     · right
-      refine ⟨_, _, ?_, d, w, rfl, hQ⟩
+      refine ⟨_, { s' with env := restoreVars s.env [enumX, enumY] s'.env }, ?_, d, w, rfl, hQ _⟩
       simp [blk, Block.run, blockM, blockO, bindParams, hes, denoteArgs_cons, denoteArgs_nil, denote, rubym, var,
         yieldM, yieldO, hmk, c', h1, Env.lookup_set_self]
   rcases each_range_stops (mode := c.mode) (bound := c.fuel) (st := { env := P0, out := st.out, heap := st.heap, frames := st.frames })

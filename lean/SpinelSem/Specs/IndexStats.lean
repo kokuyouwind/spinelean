@@ -165,7 +165,7 @@ theorem index_at_least_call (ms : Methods) (hms : ms.find? "index_at_least" = so
   have hret : ∀ (i : Nat) (x : Int), x ≥ t → ∃ s', blk [.int x, .int i] S = (.error (.ret (.int i)), s') ∧
       s'.out = st.out ∧ s'.heap = st.heap := by
     intro i x hx
-    refine ⟨{ S with env := bindParams S.env ["x", "i"] [.int x, .int i] }, ?_, rfl, rfl⟩
+    refine ⟨S, ?_, rfl, rfl⟩
     simp [blk, body, S, blockM, Block.run, blockO, bindParams, restoreVars, Env.set, rubym, Env.lookup_cons,
       List.lookup, hx]
   have hcode : IndexStats.Code.«index_at_least» (table ms k) c S =

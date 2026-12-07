@@ -55,7 +55,7 @@ theorem yieldBlkO_cons {ps ls : List String} {run : St → Outcome Value} {ws : 
       excO (fun s => { s with env := st.env, frames := restoreVars E ls s.env :: s.frames })
         (handleO (retToO (.retOut F.length) (run { st with env := bindParams E ps (yieldArgs ps ws st.heap), frames := F }))
           (fun v s => (.ok v, { s with env := st.env, frames := restoreVars E ls s.env :: s.frames }))
-          (fun v s => (.error (.brkOut F.length v), { s with env := st.env, frames := restoreVars E ls s.env :: s.frames }))) := by
+          (fun v s => (.error (.brkOut F.length v), s))) := by
   simp [yieldBlkO, h]
 
 /-! ## ローカル変数の表（`List.lookup` の形。`yield` の印 `blockMarker` を見るため） -/

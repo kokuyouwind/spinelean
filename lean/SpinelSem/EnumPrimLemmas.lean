@@ -92,7 +92,7 @@ theorem seq_enum_pack_stops {ms : Methods} {k a j : Nat} {f : String} {fs : List
     (hJ : ∀ i s (e : Env), J i s → J i { s with env := e }) (h0 : J 0 st)
     (hy : ∀ i (hi : i < ys.length) s, J i s → s.heap = st.heap →
       (∃ v' s', y [ys[i]] s = (.ok v', s') ∧ s'.env = s.env ∧ s'.heap = s.heap ∧ J (i + 1) s') ∨
-      (∃ d w s', y [ys[i]] s = (.error (.brkOut d w), s') ∧ Q (.brkOut d w) s')) :
+      (∃ d w s', y [ys[i]] s = (.error (.brkOut d w), s') ∧ ∀ E : Env, Q (.brkOut d w) { s' with env := E })) :
     ∃ r s', table ms (k + 2) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a] { c with blk := some y } st = (r, s') ∧
       ((∃ v', r = .ok v' ∧ s'.env = st.env ∧ s'.heap = st.heap ∧ J ys.length s') ∨ (∃ e, r = .error e ∧ Q e s')) := by
   obtain ⟨h1, h2, h3⟩ := hms "Enumerator#%each_pack&" (by decide)
@@ -125,7 +125,7 @@ theorem seq_enum_pack_stops {ms : Methods} {k a j : Nat} {f : String} {fs : List
         yieldM, yieldO, hmk, h1, Env.lookup_set_self]
       rw [he1]; simp [P0, restoreVars, Env.set, List.lookup, enumX, enumY]
     · right
-      refine ⟨_, _, ?_, d, w, rfl, hQ⟩
+      refine ⟨_, { s' with env := restoreVars s.env [enumX, enumY] s'.env }, ?_, d, w, rfl, hQ _⟩
       simp [blk, packBlk, Block.run, blockM, blockO, bindParams, hes, denoteArgs_cons, denoteArgs_nil, denote, rubym, var,
         yieldM, yieldO, hmk, h1, Env.lookup_set_self]
   rcases blockLoop_seq_stops hnx I Q' hstep c.fuel 0 { env := P0, out := st.out, heap := st.heap, frames := st.frames }

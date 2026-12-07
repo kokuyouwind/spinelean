@@ -116,7 +116,7 @@ theorem arr_reverse_each_stopsE {W : Nat → Prop} {ms : Methods} {k b : Nat} {x
         have hneg : ¬ (((n - i - 1 : Nat) : Int) < 0) := by omega
         have hlt : n - i - 1 < xs.length := by omega
         dsimp only [E, enumJ] at hy1
-      · refine ⟨.brkOut d w, s2, ?_, fun _ h => Error.noConfusion h, fun _ h => Error.noConfusion h, Or.inl ⟨⟨d, w, rfl⟩, hQ⟩⟩
+      · refine ⟨.brkOut d w, s2, ?_, fun _ h => Error.noConfusion h, fun _ h => Error.noConfusion h, Or.inl ⟨⟨d, w, rfl⟩, by simpa using hQ s2.env⟩⟩
         simp [rubym, var, hes, E, Env.lookup, List.lookup, enumJ, binop, binopO, evalBinOp_sub hj1, assign, Env.set,
           denoteArgs_cons, denoteArgs_nil, denote, selfVal, evalSelf, liftE, selfKey, dispatch_array, arraySendO, hb2,
           arrIndex, normIndex, yieldM, yieldO, blockMarker, hc]

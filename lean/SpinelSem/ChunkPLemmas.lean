@@ -281,7 +281,7 @@ theorem chunk_p_step {W : Nat → Prop} {ms : Methods} {k b p : Nat} {c : Ctx} {
     (hJh : ∀ i s (t : Heap), J i s → J i { s with heap := s.heap ++ t })
     (hy : ∀ j (_ : j < L.length) s v, J j s → HeapUpd W h s.heap → runRF h.length L j s.heap v →
       (∃ v' s', y [v] s = (.ok v', s') ∧ s'.env = s.env ∧ HeapUpd W s.heap s'.heap ∧ J (j + 1) s') ∨
-      (∃ d w s', y [v] s = (.error (.brkOut d w), s') ∧ Q (.brkOut d w) s'))
+      (∃ d w s', y [v] s = (.error (.brkOut d w), s') ∧ ∀ E : Env, Q (.brkOut d w) { s' with env := E }))
     (hI : ChunkPInv W h b p ys kxs J i s) :
     (∃ v s', (blockM [enumX] [enumX, enumY, cmpVar] (denote (table ms (k + 1)) chunkPBodyE)).run [ys[i]]
         { c with blk := some y } s = (.ok v, s') ∧ ChunkPInv W h b p ys kxs J (i + 1) s') ∨
@@ -374,7 +374,7 @@ theorem chunk_p_step {W : Nat → Prop} {ms : Methods} {k b p : Nat} {c : Ctx} {
           · right
             simp only [yieldM, yieldO, hm2, hy3]
             simp [bindO]
-            exact ⟨_, _, ⟨rfl, rfl⟩, ⟨d3, w3, rfl⟩, hQ3⟩
+            exact ⟨_, _, ⟨rfl, rfl⟩, ⟨d3, w3, rfl⟩, hQ3 _⟩
           left
           simp only [yieldM, yieldO, hm2, hy3]
           simp [bindO, he3, Env.lookup_set_of_ne, Env.lookup_set_self]
@@ -439,7 +439,7 @@ theorem chunk_p_step {W : Nat → Prop} {ms : Methods} {k b p : Nat} {c : Ctx} {
         · right
           simp only [yieldM, yieldO, hm2, hy3]
           simp [bindO]
-          exact ⟨_, _, ⟨rfl, rfl⟩, ⟨d3, w3, rfl⟩, hQ3⟩
+          exact ⟨_, _, ⟨rfl, rfl⟩, ⟨d3, w3, rfl⟩, hQ3 _⟩
         left
         simp only [yieldM, yieldO, hm2, hy3]
         simp [bindO, he3]
@@ -492,7 +492,7 @@ theorem chunk_p_step {W : Nat → Prop} {ms : Methods} {k b p : Nat} {c : Ctx} {
       · right
         simp only [yieldM, yieldO, hm2, hy3]
         simp [bindO]
-        exact ⟨_, _, ⟨rfl, rfl⟩, ⟨d3, w3, rfl⟩, hQ3⟩
+        exact ⟨_, _, ⟨rfl, rfl⟩, ⟨d3, w3, rfl⟩, hQ3 _⟩
       left
       simp only [yieldM, yieldO, hm2, hy3]
       simp [bindO, he3]
@@ -529,7 +529,7 @@ theorem chunk_p_step {W : Nat → Prop} {ms : Methods} {k b p : Nat} {c : Ctx} {
       · right
         simp only [yieldM, yieldO, hm2, hy3]
         simp [bindO]
-        exact ⟨_, _, ⟨rfl, rfl⟩, ⟨d3, w3, rfl⟩, hQ3⟩
+        exact ⟨_, _, ⟨rfl, rfl⟩, ⟨d3, w3, rfl⟩, hQ3 _⟩
       simp only [yieldM, yieldO, hm2, hy3]
       simp [bindO, he3, Env.lookup_set_of_ne, Env.lookup_set_self]
       have hext3 : HeapUpd W h s3.heap := (hext.trans (HeapUpd.append _ _ _)).trans hu3
@@ -547,7 +547,7 @@ theorem chunk_p_step {W : Nat → Prop} {ms : Methods} {k b p : Nat} {c : Ctx} {
       rotate_left
       · right
         simp [hm2, hy5]
-        exact ⟨_, _, ⟨rfl, rfl⟩, ⟨d5, w5, rfl⟩, hQ5⟩
+        exact ⟨_, _, ⟨rfl, rfl⟩, ⟨d5, w5, rfl⟩, hQ5 _⟩
       left
       simp [hm2, hy5, he5]
       refine ⟨_, _, ⟨rfl, rfl⟩, ?_⟩
@@ -739,7 +739,7 @@ theorem arr_chunk_p_stopsK {W : Nat → Prop} {ms : Methods} {k b p : Nat} {c : 
         ⟨v3, s3, hy3, he3, hu3, hJ3⟩ | ⟨d3, w3, s3, hy3, -, hQ3⟩
       rotate_left
       · simp only [Functor.map, RubyM.bind, yieldM, yieldO, hm, hy3, bindO]
-        exact ⟨_, _, rfl, .inr ⟨d3, w3, rfl, hQ3⟩⟩
+        exact ⟨_, _, rfl, .inr ⟨d3, w3, rfl, hQ3 _⟩⟩
       simp only [Functor.map, RubyM.bind, yieldM, yieldO, hm, hy3, bindO, Function.comp, RubyM.pure]
       refine ⟨_, _, rfl, .inl ⟨rfl, (hext.trans (HeapUpd.append _ _ _)).trans hu3, ?_⟩⟩
       show J (chunkRunsK kxs).length s3

@@ -36,7 +36,7 @@ theorem enumr_with_index_untilW {ms : Methods} {k a N : Nat} {c : Ctx}
       (i < N ∧ ∃ v' s', Y [v, .int (o + i)] s = (.ok v', s') ∧ s'.env = s.env ∧ s'.frames.length = s.frames.length ∧
         (∃ t, s'.heap = s.heap ++ t) ∧ J (i + 1) s') ∨
       (∃ d w s', Y [v, .int (o + i)] s = (.error (.brkOut d w), s') ∧ d < st.frames.length ∧ (∃ t, s'.heap = s.heap ++ t) ∧
-        Q d w s')) :
+        ∀ E : Env, Q d w { s' with env := E })) :
     ∃ d w s', table ms (k + 5) (blockName "Enumerator#with_index") [.ref "Enumerator" a, .int o] { c with blk := some Y } st =
         (.error (.brkOut d w), s') ∧ d < st.frames.length ∧ (∃ t, s'.heap = h ++ t) ∧ Q d w s' := by
   obtain ⟨h1, h2, h3⟩ := hms
@@ -86,12 +86,12 @@ theorem fwdBlk2_ok {call : Callee} {c0 : Ctx} {Y : Blk} {E0 : Env} {F : List Env
   rw [he2]
   simp [restoreVars, hx, hy, Env.set, filter_ne_of_lookup_none hx, filter_ne_of_lookup_none hy]
 
-/-- 値を2つ受けてそのまま `yield` するブロックの1回ぶん（外のブロックが `break` する場合）。 -/
+/-- 値を2つ受けてそのまま `yield` するブロックの1回ぶん（外のブロックが `break` する場合。例外と同じに変数を戻す）。 -/
 theorem fwdBlk2_brk {call : Callee} {c0 : Ctx} {Y : Blk} {E0 : Env} {F : List Env} {s s2 : St} {v u w : Value} {d : Nat}
     (hm : List.lookup blockMarker E0 = some (.bool true)) (hF : s.frames = E0 :: F)
     (hY2 : Y [v, u] { env := (E0.set "%x" v).set "%y" u, out := s.out, heap := s.heap, frames := F } = (.error (.brkOut d w), s2)) :
     yieldBlkO [enumX, enumY] [enumX, enumY] (denote call (.yield [.var enumX, .var enumY]) { c0 with blk := some Y }) [v, u] s =
-      (.error (.brkOut d w), s2) := by
+      (.error (.brkOut d w), { s2 with env := s.env, frames := restoreVars E0 [enumX, enumY] s2.env :: s2.frames }) := by
   have hm1 : List.lookup blockMarker ((E0.set "%x" v).set "%y" u) = some (.bool true) := by
     rw [lookup_set_ne _ _ (by decide), lookup_set_ne _ _ (by decide)]; exact hm
   have hxv : List.lookup "%x" ((E0.set "%x" v).set "%y" u) = some v := by
@@ -121,7 +121,7 @@ theorem enumr_wi_each_untilW {ms : Methods} {k a b N : Nat} {fs fsb : List (Stri
       (i < N ∧ ∃ v' s', Y [v, .int (o + i)] s = (.ok v', s') ∧ s'.env = s.env ∧ s'.frames.length = s.frames.length ∧
         (∃ t, s'.heap = s.heap ++ t) ∧ J (i + 1) s') ∨
       (∃ d w s', Y [v, .int (o + i)] s = (.error (.brkOut d w), s') ∧ d < st.frames.length ∧ (∃ t, s'.heap = s.heap ++ t) ∧
-        Q d w s')) :
+        ∀ E : Env, Q d w { s' with env := E })) :
     ∃ d w s', table ms (k + 6) (blockName "Enumerator#each") [.ref "Enumerator" a] { c with blk := some Y } st =
         (.error (.brkOut d w), s') ∧ d < st.frames.length ∧ (∃ t, s'.heap = h ++ t) ∧ Q d w s' := by
   obtain ⟨t0, ht0⟩ := hst
@@ -179,7 +179,8 @@ theorem enumr_wi_each_untilW {ms : Methods} {k a b N : Nat} {fs fsb : List (Stri
     have := hJe _ _ E0 hJ0
     simpa using this
   obtain ⟨d, w, s', hrun, -, ht, hd, hQ⟩ := wi_core_untilW hfit hpack FW st0
-    [("%i", .int o), ("%block", .bool true), ("self", .ref "Enumerator" b), ("%a", .int o)] rfl rfl rfl rfl rfl J0 (fun d w s => d < st.frames.length ∧ Q d w s)
+    [("%i", .int o), ("%block", .bool true), ("self", .ref "Enumerator" b), ("%a", .int o)] rfl rfl rfl rfl rfl J0
+    (fun d w s => d < st.frames.length ∧ ∀ E : Env, Q d w { s with env := E, frames := s.frames.tail })
     ⟨t0, ht0⟩
     (fun i s e ⟨E, F, hF, hFl, h1, h2, h3, hJ⟩ => ⟨E, F, hF, hFl, h1, h2, h3, hJe _ _ e hJ⟩)
     (fun i s t ⟨E, F, hF, hFl, h1, h2, h3, hJ⟩ => ⟨E, F, hF, hFl, h1, h2, h3, hJh _ _ t hJ⟩)
@@ -197,12 +198,14 @@ theorem enumr_wi_each_untilW {ms : Methods} {k a b N : Nat} {fs fsb : List (Stri
           have := hJe _ _ s.env hJ2
           simpa using this
       · right
-        refine ⟨d, w, s2, ?_, by simp [st0]; omega, ⟨t, ht⟩, hd, hQ2⟩
+        refine ⟨d, w, { s2 with env := s.env, frames := restoreVars E [enumX, enumY] s2.env :: s2.frames }, ?_,
+          by simp [st0]; omega, ⟨t, ht⟩, fun _ => ⟨hd, fun E' => by simpa using hQ2 E'⟩⟩
         subst hFW'; exact fwdBlk2_brk hm hF hY2)
   have hdn : d ≠ st.frames.length := by omega
   simp only [show ("Enumerator" ++ "#" ++ "%each_pack") = "Enumerator#%each_pack" from rfl]
   erw [hrun]
-  exact ⟨d, w, s', by simp [hdn], hd, ht, hQ⟩
+  exact ⟨d, w, { s' with env := s'.frames.headD E0, frames := s'.frames.tail }, by simp [hdn, popFrameSt]; rfl, hd, ht,
+    hQ (s'.frames.headD E0)⟩
 
 
 /-! ## 終わりのない ArithmeticSequence の当てはめ -/
@@ -227,7 +230,7 @@ theorem enumr_aseq_inf_with_index {ms : Methods} {k a w N : Nat} {fs : List (Str
       (i < N ∧ ∃ v' x', Y [.int (a' + i * s), .int (o + i)] x = (.ok v', x') ∧ x'.env = x.env ∧
         x'.frames.length = x.frames.length ∧ (∃ t, x'.heap = x.heap ++ t) ∧ J (i + 1) x') ∨
       (∃ d v x', Y [.int (a' + i * s), .int (o + i)] x = (.error (.brkOut d v), x') ∧ d < st.frames.length ∧
-        (∃ t, x'.heap = x.heap ++ t) ∧ Q d v x')) :
+        (∃ t, x'.heap = x.heap ++ t) ∧ ∀ E : Env, Q d v { x' with env := E })) :
     ∃ d v x', table ms (k + 5) (blockName "Enumerator#with_index") [.ref "Enumerator" a, .int o] { c with blk := some Y } st =
         (.error (.brkOut d v), x') ∧ d < st.frames.length ∧ (∃ t, x'.heap = st.heap ++ t) ∧ Q d v x' :=
   enumr_with_index_untilW hms2 hfit
@@ -259,7 +262,7 @@ theorem enumr_aseq_inf_wi_each {ms : Methods} {k a b w N : Nat} {fs fsb : List (
       (i < N ∧ ∃ v' x', Y [.int (a' + i * s), .int (o + i)] x = (.ok v', x') ∧ x'.env = x.env ∧
         x'.frames.length = x.frames.length ∧ (∃ t, x'.heap = x.heap ++ t) ∧ J (i + 1) x') ∨
       (∃ d v x', Y [.int (a' + i * s), .int (o + i)] x = (.error (.brkOut d v), x') ∧ d < st.frames.length ∧
-        (∃ t, x'.heap = x.heap ++ t) ∧ Q d v x')) :
+        (∃ t, x'.heap = x.heap ++ t) ∧ ∀ E : Env, Q d v { x' with env := E })) :
     ∃ d v x', table ms (k + 6) (blockName "Enumerator#each") [.ref "Enumerator" a] { c with blk := some Y } st =
         (.error (.brkOut d v), x') ∧ d < st.frames.length ∧ (∃ t, x'.heap = st.heap ++ t) ∧ Q d v x' :=
   enumr_wi_each_untilW hms2 hms3 hf hrecv hmeth harg hfb hfit

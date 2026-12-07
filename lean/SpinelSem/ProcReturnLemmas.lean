@@ -54,7 +54,8 @@ theorem procRetErr_home (h a : Nat) (E : Env) (v : Value) :
     procRetErr ((homeKey, .ref homeClass h) :: E) a v = .retHome h v := by
   simp [procRetErr, List.lookup]
 
-/-- proc（lambda でない）の呼び出し: 本体が `return v` で止まると、`procRetErr`（作ったときの印があれば `retHome`）で止まる。 -/
+/-- proc（lambda でない）の呼び出し: 本体が `return v` で止まると、`procRetErr`（作ったときの印があれば `retHome`）で止まる。
+ローカル変数と `frames` は呼び出しの前に戻す（docs/decisions/2026-12-07-unwind-restore.md）。 -/
 theorem table_proc_call_ret {ms : Methods} {k : Nat} {p : Nat} {ps : List String} {body : Expr} {env : Env}
     {ws : List Value} {c : Ctx} {st st2 : St} {v : Value}
     (hf : ms.find? procCallName = none) (hbt : blockTarget? ms procCallName = none)
@@ -62,7 +63,8 @@ theorem table_proc_call_ret {ms : Methods} {k : Nat} {p : Nat} {ps : List String
     (hh : st.heap[p]? = some (.proc false ps body env))
     (hb : denote (table ms k) body c { st with env := bindParams env ps (yieldArgs ps ws st.heap) } = (.error (.ret v), st2))
     (hp : body.hasProcRet = false := by no_proc_ret) :
-    table ms (k + 1) procCallName (.ref "Proc" p :: ws) c st = (.error (procRetErr env p v), st2) := by
+    table ms (k + 1) procCallName (.ref "Proc" p :: ws) c st =
+      (.error (procRetErr env p v), { st2 with env := st.env, frames := st.frames }) := by
   rw [table_succ]
   have hne : ∀ w, procRetErr env p v ≠ .next w := fun w h => by
     unfold procRetErr at h; split at h <;> cases h
@@ -70,10 +72,9 @@ theorem table_proc_call_ret {ms : Methods} {k : Nat} {p : Nat} {ps : List String
     unfold procRetErr at h; split at h <;> cases h
   simp only [invokeO, hf, hbt, hpt, ite_true, invokeProcO, hh, hp]
   simp only [Bool.false_and, Bool.and_false, Bool.false_eq_true, ite_false, and_false, withHomeO_false, hb, retToO_ret]
-  have hnx : ∀ c m r, procRetErr env p v ≠ .exc c m r := fun c m r h => by
-    unfold procRetErr at h; split at h <;> cases h
-  generalize procRetErr env p v = E at hne hnb hnx
-  cases E <;> first | rfl | (exfalso; exact hne _ rfl) | (exfalso; exact hnb _ rfl) | (exfalso; exact hnx _ _ _ rfl)
+  have hu : (procRetErr env p v).unwinds = true := by unfold procRetErr; split <;> rfl
+  generalize procRetErr env p v = E at hne hnb hu
+  cases E <;> first | rfl | (simp [Error.unwinds] at hu) | (exfalso; exact hne _ rfl) | (exfalso; exact hnb _ rfl)
 
 /-- `retHome` は `return`・`next`・`break` ではない。 -/
 theorem retHome_ne_ret (h : Nat) (w : Value) : ∀ v, Error.retHome h w ≠ .ret v := fun _ e => by cases e

@@ -120,7 +120,7 @@ theorem enumr_take_stopsW {ms : Methods} {k a n N : Nat} {fs : List (String × V
         · right
           have hd : ((i : Int) + 1 = n) := by omega
           simp [hd, breakM, RubyM.throw]
-          refine ⟨st.frames.length, .nil, _, ⟨⟨rfl, rfl⟩, rfl⟩, by omega, rfl, by omega, hso, _, rfl, hrE, ?_, ?_⟩
+          refine ⟨st.frames.length, .nil, _, ⟨⟨rfl, rfl⟩, rfl⟩, by omega, fun _ => ⟨rfl, by omega, hso, _, rfl, hrE, ?_, ?_⟩⟩
           · simp only [hrng, hlast]; exact arrGet_set_self hql _
           · exact hu.trans (HeapUpd.set (W := (· = st.heap.length)) rfl _)
         · left

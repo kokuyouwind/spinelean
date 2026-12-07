@@ -54,7 +54,8 @@ theorem enumr_each_slice_stopsGE {W : Nat → Prop} {Win : Nat → Nat → Prop}
   let q0 := st.heap.length
   let E1 : Env := [("%r", .ref "Array" q0), ("%block", .bool true), ("self", .ref "Enumerator" a), ("%a", .int n)]
   let B := yieldBlkO [enumX] [enumX, enumY, cmpVar] (sliceBlkM (table ms (k + 2)) { mode := c.mode, fuel := c.fuel, blk := some Y })
-  let Q' : Error → St → Prop := fun e s => (∃ d w, e = .brkOut d w ∧ d < st.frames.length ∧ Q e s) ∨
+  let Q' : Error → St → Prop := fun e s =>
+    (∃ d w, e = .brkOut d w ∧ d < st.frames.length ∧ ∀ E : Env, Q e { s with env := E, frames := s.frames.tail }) ∨
     (∃ cl m rv, e = .exc cl m rv ∧ ∀ E : Env, Q e { s with env := E, frames := s.frames.tail })
   let L := q0 + 1
   have hJ'0 : SliceInv J ys n a (Win L) 0 (St.mk E1 st.out (st.heap ++ [.arr []]) (E1 :: st.frames)) := by
@@ -71,7 +72,7 @@ theorem enumr_each_slice_stopsGE {W : Nat → Prop} {Win : Nat → Nat → Prop}
       rcases slice_blk_stepE (Fl := st.frames.length) hn (hWin L) (hWW L) hJe hJh hY i hi s hs hu hfr with
         hok | ⟨d, w, s', h1, hd, hQ⟩ | ⟨cl, m, rv, s', h1, hQ⟩
       · exact .inl hok
-      · exact .inr (.inl ⟨d, w, s', h1, by simp; omega, .inl ⟨d, w, rfl, hd, hQ⟩⟩)
+      · exact .inr (.inl ⟨d, w, s', h1, by simp; omega, fun _ => .inl ⟨d, w, rfl, hd, hQ⟩⟩)
       · exact .inr (.inr ⟨cl, m, rv, s', h1, fun E => .inr ⟨cl, m, rv, rfl, fun E' => by simpa using hQ E'⟩⟩))
   dsimp only at hrun
   rcases hcase with ⟨x, rfl, he', hu', hJL⟩ | ⟨e, rfl, ⟨d, w, rfl, hd, hQ⟩ | ⟨cl, m, rv, rfl, hQ⟩⟩
@@ -106,16 +107,17 @@ theorem enumr_each_slice_stopsGE {W : Nat → Prop} {Win : Nat → Nat → Prop}
         refine ⟨_, _, ⟨rfl, rfl⟩, .inl ⟨⟨_, rfl⟩, rfl, hUs.trans hu3, ?_⟩⟩
         rw [sliceLen_of_ndvd hn hz]; simpa using hJe _ _ st.env hJ3
       · simp [hY2]
-        exact ⟨_, _, ⟨rfl, rfl⟩, .inr ⟨_, rfl, hQ⟩⟩
+        exact ⟨_, _, ⟨rfl, rfl⟩, .inr ⟨_, rfl, by simpa using hQ s3.env⟩⟩
       · simp [hY2]
         exact ⟨_, _, ⟨rfl, rfl⟩, .inr ⟨_, rfl, by simpa using hQ _⟩⟩
   · have hcb : callBlockO (table ms (k + 2) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a]
-        { c with blk := some B }) (St.mk E1 st.out (st.heap ++ [.arr []]) st.frames) = (.error (.brkOut d w), s') := by
+        { c with blk := some B }) (St.mk E1 st.out (st.heap ++ [.arr []]) st.frames) =
+        (.error (.brkOut d w), popFrameSt (St.mk E1 st.out (st.heap ++ [.arr []]) st.frames) s') := by
       simp only [callBlockO]
       erw [hrun]
       simp [Nat.ne_of_lt hd]
     erw [hcb]
-    exact ⟨_, _, rfl, .inr ⟨_, rfl, hQ⟩⟩
+    exact ⟨_, _, rfl, .inr ⟨_, rfl, by simpa [popFrameSt] using hQ (s'.frames.headD E1)⟩⟩
   · have hcb := callBlockO_exc (st := St.mk E1 st.out (st.heap ++ [.arr []]) st.frames) hrun
     erw [hcb]
     exact ⟨_, _, rfl, .inr ⟨_, rfl, by simpa [popFrameSt] using hQ _⟩⟩
@@ -210,7 +212,8 @@ theorem enumr_each_cons_stopsGE {W : Nat → Prop} {Win : Nat → Nat → Prop} 
   let E1 : Env := [("%r", .ref "Array" q0), ("%block", .bool true), ("self", .ref "Enumerator" a), ("%a", .int n)]
   let B := yieldBlkO [enumX] [enumX, enumY, cmpVar] (denote (table ms (k + 2)) consBlkE
     { mode := c.mode, fuel := c.fuel, blk := some Y })
-  let Q' : Error → St → Prop := fun e s => (∃ d w, e = .brkOut d w ∧ d < st.frames.length ∧ Q e s) ∨
+  let Q' : Error → St → Prop := fun e s =>
+    (∃ d w, e = .brkOut d w ∧ d < st.frames.length ∧ ∀ E : Env, Q e { s with env := E, frames := s.frames.tail }) ∨
     (∃ cl m rv, e = .exc cl m rv ∧ ∀ E : Env, Q e { s with env := E, frames := s.frames.tail })
   let L := q0 + 1
   have hJ'0 : ConsInv J ys n a h (Win L) 0 (St.mk E1 st.out (st.heap ++ [.arr []]) (E1 :: st.frames)) := by
@@ -228,7 +231,7 @@ theorem enumr_each_cons_stopsGE {W : Nat → Prop} {Win : Nat → Nat → Prop} 
       rcases cons_blk_stepE (Fl := st.frames.length) hn hn' hfuel hWt (hWin L) (hWW L) hJe hJh hY i hi s hs hu hfr with
         hok | ⟨d, w, s', h1, hd, hQ⟩ | ⟨cl, m, rv, s', h1, hQ⟩
       · exact .inl hok
-      · exact .inr (.inl ⟨d, w, s', h1, by simp; omega, .inl ⟨d, w, rfl, hd, hQ⟩⟩)
+      · exact .inr (.inl ⟨d, w, s', h1, by simp; omega, fun _ => .inl ⟨d, w, rfl, hd, hQ⟩⟩)
       · exact .inr (.inr ⟨cl, m, rv, s', h1, fun E => .inr ⟨cl, m, rv, rfl, fun E' => by simpa using hQ E'⟩⟩))
   dsimp only at hrun
   rcases hcase with ⟨x, rfl, he', hu', hJL⟩ | ⟨e, rfl, ⟨d, w, rfl, hd, hQ⟩ | ⟨cl, m, rv, rfl, hQ⟩⟩
@@ -240,12 +243,13 @@ theorem enumr_each_cons_stopsGE {W : Nat → Prop} {Win : Nat → Nat → Prop} 
     have := hJe _ _ st.env (hJh _ _ t hJ)
     rw [hH]; simpa using this
   · have hcb : callBlockO (table ms (k + 2) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a]
-        { c with blk := some B }) (St.mk E1 st.out (st.heap ++ [.arr []]) st.frames) = (.error (.brkOut d w), s') := by
+        { c with blk := some B }) (St.mk E1 st.out (st.heap ++ [.arr []]) st.frames) =
+        (.error (.brkOut d w), popFrameSt (St.mk E1 st.out (st.heap ++ [.arr []]) st.frames) s') := by
       simp only [callBlockO]
       erw [hrun]
       simp [Nat.ne_of_lt hd]
     erw [hcb]
-    exact ⟨_, _, rfl, .inr ⟨_, rfl, hQ⟩⟩
+    exact ⟨_, _, rfl, .inr ⟨_, rfl, by simpa [popFrameSt] using hQ (s'.frames.headD E1)⟩⟩
   · have hcb := callBlockO_exc (st := St.mk E1 st.out (st.heap ++ [.arr []]) st.frames) hrun
     erw [hcb]
     exact ⟨_, _, rfl, .inr ⟨_, rfl, by simpa [popFrameSt] using hQ _⟩⟩
