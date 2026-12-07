@@ -126,6 +126,7 @@ tests/programs/rev_deep_slice.rb RevDeepSlice
 tests/programs/rev_ewi_raise.rb RevEwiRaise
 tests/programs/rev_wi_each_raise.rb RevWiEachRaise
 tests/programs/rev_wi_raise.rb RevWiRaise
+tests/programs/rev_wi_rev_each.rb WiRevEach
 tests/programs/reverse_each_next_spec.rb ReverseEachNextSpec
 tests/programs/reverse_each_spec.rb ReverseEachSpec
 tests/programs/run_ranges.rb RunRanges

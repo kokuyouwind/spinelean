@@ -131,6 +131,7 @@ import SpinelSem.TimesStopsLemmas
 import SpinelSem.UniqEnumLemmas
 import SpinelSem.UnshiftInsertLemmas
 import SpinelSem.WiEachStopsLemmas
+import SpinelSem.WiRevEachLemmas
 import SpinelSem.WiSelfLemmas
 import SpinelSem.WithIndexLemmas
 import SpinelSem.YieldProtocol
