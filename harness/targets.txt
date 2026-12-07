@@ -115,6 +115,7 @@ tests/programs/p_trace.rb PTrace
 tests/programs/palindrome.rb Palindrome
 tests/programs/prime.rb Prime
 tests/programs/proc_return_guard.rb ProcReturnGuard
+tests/programs/range_ewi_next.rb RangeEwiNext
 tests/programs/range_hash_find.rb RangeHashFind
 tests/programs/range_hash_while.rb RangeHashWhile
 tests/programs/range_last_spec.rb RangeLastSpec
