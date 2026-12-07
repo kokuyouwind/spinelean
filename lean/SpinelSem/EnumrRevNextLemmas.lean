@@ -38,17 +38,20 @@ theorem builtinEnumTarget_enumrRev :
       some (enumMethod "Enumerator" "reverse_each" [] [] enumrRevBody, true) := by
   with_unfolding_all rfl
 
-/-- **Enumerator の `reverse_each { ... }`（呼び出しの時点のヒープの長さ `L` ごとの形）**: ヒープの長さが `L` の状態から
-呼ぶと、集めた値の配列 `%r` を番地 `L` に作る。利用者のブロックが番地 `L` を書き換えなければ（`hWL`）、受け手の値の列 `ys` を
-後ろから渡す。値を渡すときのヒープは `L` より長い（`%r` がある）。`reverse_each` を包む Enumerator（`each_slice` など）は、
-自分の作業用の配列を書き換えるブロックを渡すので、`W` に後ろの番地を含めてよいこの形が要る。 -/
-theorem enumr_reverse_each_stopsL {W : Nat → Prop} {ms : Methods} {k a L : Nat} {c : Ctx} {h : Heap} {ys : List Value}
+/-- **Enumerator の `reverse_each { ... }` の一般形**: ヒープの長さが `L` の状態から呼ぶと、集めた値の配列 `%r` を番地 `L` に作り、
+中の `%each_pack` をヒープの長さ `L + 1` で呼ぶ。中の約束は、書き換えてよい番地 `Win`（利用者のブロックの `W` と `%r` の番地 `L` を含む）と
+値の関係 `Rin`（`seqR ys` より強くてよい）つきで受け取る。利用者のブロックが番地 `L` を書き換えなければ（`hWL`）、受け手の値の列 `ys` を
+後ろから渡す。値を渡すときのヒープは `L` より長い（`%r` がある）。中の `%each_pack` がさらに `reverse_each` の Enumerator のときは、
+中の `%r`（番地 `L + 1`）を `Win` から除けばよい。 -/
+theorem enumr_reverse_each_stopsG {W Win : Nat → Prop} {Rin : Nat → Heap → Value → Prop} {ms : Methods} {k a L : Nat} {c : Ctx}
+    {h : Heap} {ys : List Value}
     (hms : NoDef ms "Enumerator#reverse_each&") (hfuel : ys.length < c.fuel)
     (hmode : c.mode = .cruby ∨ ys.length < 9223372036854775807)
-    (hWL : ¬ W L)
-    (hin : PackStopsW (fun j => W j ∨ h.length ≤ j)
+    (hWL : ¬ W L) (hWin : ∀ j, Win j → W j ∨ h.length ≤ j) (hWW : ∀ j, W j → Win j) (hfirst : Win L)
+    (hRin : ∀ i H v, Rin i H v → seqR ys i H v)
+    (hin : ChunkStopsW Win
       (fun y s => table ms (k + 2) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a] { c with blk := some y } s)
-      h ys.length (seqR ys)) :
+      (fun s => s.heap.length = L + 1) h ys.length Rin) :
     ChunkStopsW W (fun y s => table ms (k + 3) (blockName "Enumerator#reverse_each") [.ref "Enumerator" a]
       { c with blk := some y } s) (fun s => s.heap.length = L) h ys.length
       (fun i H v => seqR ys.reverse i H v ∧ L < H.length) := by
@@ -78,14 +81,14 @@ theorem enumr_reverse_each_stopsL {W : Nat → Prop} {ms : Methods} {k a L : Nat
     List.lookup blockMarker E = some (.bool true) ∧ s.heap = st.heap ++ t ∧ arrGet s.heap q0 = some (ys.take i) ∧ s.out = st.out
   have hJ'0 : J' 0 (St.mk E1 st.out (st.heap ++ [.arr []]) (E1 :: st.frames)) :=
     ⟨E1, [.arr []], rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, by simp [arrGet, q0], rfl⟩
-  have hq0h : h.length ≤ q0 := hst.1
   obtain ⟨r, s1, hrun, hcase⟩ := hin B (St.mk E1 st.out (st.heap ++ [.arr []]) (E1 :: st.frames)) J' (fun _ _ => False)
-    ((heapUpd_tail_iff.2 hst).trans (HeapUpd.append _ _ _))
+    (by simp [hL]) ((hst.mono hWW).trans (HeapUpd.append _ _ _))
     (fun _ _ e ⟨E, t, hs⟩ => ⟨E, t, hs⟩)
     (fun _ _ t2 ⟨E, t, hF, h1, h2, h3, h4, h5, h6, hH, hg, ho⟩ =>
       ⟨E, t ++ t2, hF, h1, h2, h3, h4, h5, h6, by simp [hH], arrGet_append_list hg t2, ho⟩) hJ'0
     (by
-      intro i hi s v ⟨E, t, hF, hr, hx, hy, hc, hself, hm, hH, hg, ho⟩ _ ⟨_, hv⟩
+      intro i hi s v ⟨E, t, hF, hr, hx, hy, hc, hself, hm, hH, hg, ho⟩ _ hR
+      obtain ⟨_, hv⟩ := hRin i s.heap v hR
       subst hv
       left
       have hql : q0 < s.heap.length := arrGet_lt hg
@@ -101,7 +104,7 @@ theorem enumr_reverse_each_stopsL {W : Nat → Prop} {ms : Methods} {k a L : Nat
         rw [yieldBlkO_cons hF]
         simp [bindParams, yieldArgs_one, enumX, denote, rubym, denoteArgs_cons, denoteArgs_nil, var, hr1,
           Env.lookup_set_self, dispatch_array, hpush]
-      · exact HeapUpd.set (.inr hq0h) _
+      · exact HeapUpd.set (by simp only [q0, hL]; exact hfirst) _
       · refine ⟨restoreVars E [enumX, enumY, cmpVar] (E.set "%x" ys[i]), t2, rfl, ?_, ?_, ?_, ?_, ?_, ?_,
           by simp only [hH]; exact ht2, ?_, ho⟩
         all_goals try simp only [enumX, enumY, cmpVar, lookup_restore_xyc hx hy hc]
@@ -132,7 +135,7 @@ theorem enumr_reverse_each_stopsL {W : Nat → Prop} {ms : Methods} {k a L : Nat
   have hEjj : ∀ j v, (Ej j).set enumJ v = Env.set E enumJ v := fun j v => Env.set_set _ _ _ _
   simp only [whileM]
   generalize hW : whileLoop _ _ _ _ _ = Wr
-  have hu1' : HeapUpd W h s1.heap := heapUpd_tail_iff.1 hu1
+  have hu1' : HeapUpd W h s1.heap := heapUpd_tail_iff.1 (hu1.mono hWin)
   let P : Nat → St → Prop := fun i s => s.env = Ej (L - i) ∧ HeapUpd W h s.heap ∧ arrGet s.heap q0 = some ys ∧ J i s
   have hP0 : P 0 { env := Ej L, out := s1.out, heap := s1.heap, frames := st.frames } := by
     refine ⟨by simp [L], hu1', hg, ?_⟩
@@ -192,6 +195,23 @@ theorem enumr_reverse_each_stopsL {W : Nat → Prop} {ms : Methods} {k a L : Nat
   · refine ⟨.ok (.ref "Enumerator" a), { s' with env := st.env }, ?_, .inl ⟨⟨_, rfl⟩, rfl, hhs', hJe _ _ _ hJn⟩⟩
     simp [hes', Ej, hEs]
   · exact ⟨_, s', rfl, .inr ⟨_, rfl, hQ⟩⟩
+
+/-- **Enumerator の `reverse_each { ... }`（呼び出しの時点のヒープの長さ `L` ごとの形）**: 一般形 `enumr_reverse_each_stopsG` の、
+中の `%each_pack` のブロックが呼び出しより後ろの番地をどれでも書き換えてよい形。`reverse_each` を包む Enumerator（`each_slice` など）は、
+自分の作業用の配列を書き換えるブロックを渡すので、`W` に後ろの番地を含めてよいこの形が要る。 -/
+theorem enumr_reverse_each_stopsL {W : Nat → Prop} {ms : Methods} {k a L : Nat} {c : Ctx} {h : Heap} {ys : List Value}
+    (hms : NoDef ms "Enumerator#reverse_each&") (hfuel : ys.length < c.fuel)
+    (hmode : c.mode = .cruby ∨ ys.length < 9223372036854775807)
+    (hWL : ¬ W L)
+    (hin : PackStopsW (fun j => W j ∨ h.length ≤ j)
+      (fun y s => table ms (k + 2) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a] { c with blk := some y } s)
+      h ys.length (seqR ys)) :
+    ChunkStopsW W (fun y s => table ms (k + 3) (blockName "Enumerator#reverse_each") [.ref "Enumerator" a]
+      { c with blk := some y } s) (fun s => s.heap.length = L) h ys.length
+      (fun i H v => seqR ys.reverse i H v ∧ L < H.length) := by
+  intro Y st J Q hL hst
+  exact enumr_reverse_each_stopsG hms hfuel hmode hWL (fun _ h => h) (fun _ h => .inl h) (.inr (hL ▸ hst.1))
+    (fun _ _ _ h => h) (fun y s J Q _ => hin y s J Q) Y st J Q hL hst
 
 theorem enumr_reverse_each_stopsW {W : Nat → Prop} {ms : Methods} {k a : Nat} {c : Ctx} {h : Heap} {ys : List Value}
     (hms : NoDef ms "Enumerator#reverse_each&") (hfuel : ys.length < c.fuel)
