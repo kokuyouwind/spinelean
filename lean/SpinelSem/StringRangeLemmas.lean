@@ -83,8 +83,6 @@ theorem charSpan_succ (c k : Nat) : charSpan c (k + 1) = String.singleton (Char.
   congr 2
   omega
 
-theorem stop_vals (n : Nat) : StrWalk.stop.vals (n + 1) = some [] := rfl
-
 /-- **1文字どうしの Range が渡す文字列**: 端を含む `c..c+k` は、文字の番号を1つずつ進めた1文字の文字列 `charSpan c k` を渡す。 -/
 theorem chr_vals : ∀ (k c n : Nat), k + 1 < n → (StrWalk.chr c (c + k) false).vals n = some (charSpan c k)
   | _, _, 0, h => absurd h (Nat.not_lt_zero _)

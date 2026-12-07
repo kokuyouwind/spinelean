@@ -363,11 +363,6 @@ theorem uniqL_map_int (ns : List Int) : uniqL (ns.map Value.int) = (uniqL ns).ma
   have := uniqAux_map Value.int (fun a b h => Value.int.inj h) ns []
   simpa [uniqL] using this
 
-theorem uniqL_short {α : Type} [DecidableEq α] {xs : List α} (h : xs.length ≤ 1) : uniqL xs = xs := by
-  match xs, h with
-  | [], _ => rfl
-  | [x], _ => simp [uniqL]
-
 theorem uniqL_snoc {α : Type} [DecidableEq α] (l : List α) (x : α) :
     uniqL (l ++ [x]) = if x ∈ uniqL l then uniqL l else uniqL l ++ [x] := by
   unfold uniqL; rw [List.foldl_append]; rfl

@@ -336,20 +336,6 @@ theorem arr_chunk_y_yields {ms : Methods} {k w b p : Nat} {c : Ctx} {h : Heap} {
   chunkYields_of_W (arr_chunk_y_yieldsW (W := fun _ => False) hms1 hms2 id id hw ha hlen hfuel
     (fun i hi k' c' s hm hs => hkey i hi k' c' s hm (heapUpd_false_iff.1 hs)) hplain)
 
-/-- 段階70: `arr_chunk_y_yields` の、キーに `ChunkKey` を許す形（ブロックはヒープを末尾に伸ばすだけ）。 -/
-theorem arr_chunk_y_yieldsK0 {ms : Methods} {k w b p : Nat} {c : Ctx} {h : Heap} {ys ks : List Value}
-    (hms1 : NoDef ms "Array#%chunk_y&") (hms2 : NoDef ms "Array#%chunk_p&")
-    (hw : arrGet h w = some [.ref "Array" b, .ref "Proc" p])
-    (ha : arrGet h b = some ys) (hlen : ks.length = ys.length) (hfuel : ys.length < c.fuel)
-    (hkey : ∀ i (hi : i < ys.length) k' (c' : Ctx) (s : St), c'.mode = c.mode → (∃ t, s.heap = h ++ t) →
-      table ms (k' + 1) procCallName [.ref "Proc" p, ys[i]] c' s = (.ok (ks[i]'(by omega)), s))
-    (hck : ∀ v ∈ ks, ChunkKey v) :
-    ChunkYields (fun y s => table ms (k + 3) (blockName (methodKey "Array" chunkYName)) [.ref "Array" w]
-      { c with blk := some y } s) (fun _ => True) h (chunkRunsK (ks.zip ys)).length (runR (chunkRunsK (ks.zip ys))) :=
-  chunkYields_of_W (ChunkYieldsW.mono_R (fun _ _ _ h => runRF_runR h)
-    (arr_chunk_y_yieldsK (W := fun _ => False) hms1 hms2 id id hw ha hlen hfuel
-      (fun i hi k' c' s hm hs => hkey i hi k' c' s hm (heapUpd_false_iff.1 hs)) hck))
-
 /-- 組の配列 `[xs, pr]` の `%chunk_y`（予約された Symbol のキーで止まる形）。 `arr_chunk_y_errStopsK` の、ブロックが `break` しない場合。 -/
 theorem arr_chunk_y_errK {W : Nat → Prop} {ms : Methods} {k w b p : Nat} {c : Ctx} {h : Heap} {ys ks : List Value} {r : String}
     (hms1 : NoDef ms "Array#%chunk_y&") (hms2 : NoDef ms "Array#%chunk_p&") (hwW : ¬ W w) (hbW : ¬ W b)

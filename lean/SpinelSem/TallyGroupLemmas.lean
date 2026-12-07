@@ -346,9 +346,6 @@ theorem groups_none {l kl K : List Value} (hl : l.length = kl.length) {x k : Val
   have : ¬ keyNorm k = keyNorm y := fun e => hk (List.mem_map.2 ⟨y, hy, e.symm⟩)
   simp [groupOf_snoc hl, this]
 
-theorem heap_set_head {h r : Heap} {o o' : HeapObj} : (h ++ o :: r).set h.length o' = h ++ o' :: r := by
-  simp [List.set_append_right]
-
 theorem heap_set_tail {h r : Heap} {o o' : HeapObj} {j : Nat} :
     (h ++ o :: r).set (h.length + 1 + j) o' = h ++ o :: r.set j o' := by
   rw [List.set_append_right _ _ (by omega)]

@@ -25,10 +25,6 @@ def enumrToABody : Expr :=
 theorem builtinEnumTarget_enumrToA :
     builtinEnumTarget? "Enumerator#to_a" = some (enumMethod "Enumerator" "to_a" [] [] enumrToABody, false) := by
   with_unfolding_all rfl
-theorem builtinEnumTarget_enumrEntries :
-    builtinEnumTarget? "Enumerator#entries" = some (enumMethod "Enumerator" "entries" [] [] enumrToABody, false) := by
-  with_unfolding_all rfl
-
 /-- Enumerator の `select`・`filter`・`find_all` の本体。 -/
 def enumrSelBody (f : String) : Expr :=
   .ite .blockGiven (.seq (.assign enumR (.arr []))
@@ -39,13 +35,6 @@ def enumrSelBody (f : String) : Expr :=
 theorem builtinEnumTarget_enumrSelect :
     builtinEnumTarget? "Enumerator#select&" = some (enumMethod "Enumerator" "select" [] [] (enumrSelBody "select"), true) := by
   with_unfolding_all rfl
-theorem builtinEnumTarget_enumrFilter :
-    builtinEnumTarget? "Enumerator#filter&" = some (enumMethod "Enumerator" "filter" [] [] (enumrSelBody "filter"), true) := by
-  with_unfolding_all rfl
-theorem builtinEnumTarget_enumrFindAll :
-    builtinEnumTarget? "Enumerator#find_all&" = some (enumMethod "Enumerator" "find_all" [] [] (enumrSelBody "find_all"), true) := by
-  with_unfolding_all rfl
-
 /-- Enumerator の `reject` の本体。 -/
 def enumrRejBody : Expr :=
   .ite .blockGiven (.seq (.assign enumR (.arr []))

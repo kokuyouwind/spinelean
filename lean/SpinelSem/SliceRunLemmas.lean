@@ -44,18 +44,6 @@ theorem adjAll_concat {α : Type} (P : α → α → Prop) (l : List α) (x : α
       · rintro ⟨h1, h2, h3⟩; exact ⟨⟨h1, h2⟩, h3⟩
       · rintro ⟨⟨h1, h2⟩, h3⟩; exact ⟨h1, h2, h3⟩
 
-/-- 前に別の列をつないだ列のとなりどうしがよければ、後ろの列のとなりどうしもよい。 -/
-theorem adjAll_of_append_right {α : Type} (P : α → α → Prop) (l m : List α) (h : AdjAll P (l ++ m)) : AdjAll P m := by
-  induction l with
-  | nil => simpa using h
-  | cons a l ih =>
-    apply ih
-    cases l with
-    | nil => cases m with
-      | nil => trivial
-      | cons b m => exact h.2
-    | cons b l => exact h.2
-
 /-- となりどうしの性質を弱める。 -/
 theorem adjAll_imp {α : Type} {P Q : α → α → Prop} (hPQ : ∀ a b, P a b → Q a b) : ∀ l : List α, AdjAll P l → AdjAll Q l
   | [], _ => trivial

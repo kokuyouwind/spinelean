@@ -49,17 +49,6 @@ theorem table_call_home_retHome {ms : Methods} {k : Nat} {f : String} {m : Metho
   rw [table_call_home hf hl hp, hb]
   simp [catchRetO, catchHomeO]
 
-/-- 印を置くメソッドの本体が `return v` で止まるなら、呼び出しは `v` を返す。 -/
-theorem table_call_home_ret {ms : Methods} {k : Nat} {f : String} {m : MethodDef} {vs : List Value} {c : Ctx}
-    {st st2 : St} {v : Value} (hf : ms.find? f = some m) (hl : m.params.length = vs.length)
-    (hp : m.body.hasProcRet = true)
-    (hb : denote (table ms k) m.body c
-      { st with env := (homeKey, .ref homeClass st.heap.length) :: m.params.zip vs, heap := st.heap ++ [.home] } =
-        (.error (.ret v), st2)) :
-    table ms (k + 1) f vs c st = (.ok v, { st2 with env := st.env, frames := st.frames }) := by
-  rw [table_call_home hf hl hp, hb]
-  rfl
-
 /-- 印 `h` のある環境で作った proc の `return v` は、`retHome h v`。 -/
 theorem procRetErr_home (h a : Nat) (E : Env) (v : Value) :
     procRetErr ((homeKey, .ref homeClass h) :: E) a v = .retHome h v := by

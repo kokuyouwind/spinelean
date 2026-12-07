@@ -413,17 +413,6 @@ theorem aseq_last_tail {ms : Methods} {k w m : Nat} {r : Value} {a b s L : Int} 
   · erw [hF]; simp [hFr]
   · rw [hFh]; simp [S, List.set_append_right _ _ (Nat.le_refl _)]
 
-/-- 呼び出しの後の `catchRetO` とローカル変数を戻す形（`invokeDefO` の中身）を、本体の結果から求める。 -/
-theorem invoke_end_of {X : Outcome Value} {v : Value} {E : Env} {Fr : List Env} {st : St}
-    (h : ∃ F, X = (.ok v, F) ∧ F.out = st.out ∧ F.frames = Fr ∧ F.heap = st.heap) :
-    (match catchRetO X with
-      | (Except.ok v, st2) => ((Except.ok v, { env := E, out := st2.out, heap := st2.heap, frames := Fr }) : Outcome Value)
-      | (Except.error e, st2) =>
-        (Except.error e, excFix (fun s => { env := E, out := s.out, heap := s.heap, frames := Fr }) e st2)) =
-      ((Except.ok v, { st with env := E, frames := Fr }) : Outcome Value) := by
-  obtain ⟨F, rfl, ho, -, hh⟩ := h
-  simp [catchRetO, ho, hh]
-
 /-- 列の値の添字 `i`（`-1` から長さまで）について、`幅 * i` の大きさは、終わりと始まりの差の大きさと幅の大きさの2倍の和を越えない。 -/
 theorem aseq_mul_bound {a b s i : Int} {x : Bool} (hs : s ≠ 0) (hl : ¬ (b - a).fdiv s < 0) (h0 : -1 ≤ i)
     (h1 : i ≤ aseqIntSize a b s x) : (s * i).natAbs ≤ (b - a).natAbs + 2 * s.natAbs := by
