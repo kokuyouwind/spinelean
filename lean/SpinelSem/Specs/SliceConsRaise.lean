@@ -119,7 +119,7 @@ theorem slice_wi_raise_call (kk : Nat) (n k m : Int) (c : Ctx) (st : St) (hk : 0
     have hsrc : RevChainS H2 (.times n) (timesVals n) 0 n0 :=
       ⟨fsA, fieldsGet_append_list hfA _, hrA, hmA, rfl⟩
     have hin := revChainS_each_slice_stopsE (k := kk) (n := K) scrMs_free (scrMs_nodef _ (by simp)) (scrMs_nodef _ (by simp))
-      hsrc (Nat.zero_le _) hK hK' (by simpa using hfuel) (by simpa using hmode)
+      hsrc hK hK' (by simpa using hfuel) (by simpa using hmode)
     have hb := enumr_slice_enumr_chunkStopsE (k := kk) (scrMs_nodef _ (by simp)) (fun h => h) hf2 hr2 hm2 ha2 hin
     let J : Nat → St → Prop := fun i s => i ≤ M ∧ s.out = st.out ∧ s.frames = Et i :: st.frames
     let Q : Error → St → Prop := fun e s => (∃ rv, e = .exc "IndexError" "IndexError" rv) ∧ M < S ∧
@@ -257,7 +257,7 @@ theorem rev_slice_raise_call (kk : Nat) (lo hi k m : Int) (c : Ctx) (st : St) (h
     have hchain : RevChainS H2 (.range lo hi false) (rangeVals lo hi false) 1 d :=
       ⟨fs2, n0, by simp [d, H1, n0], hf2, hr2, hm2, fsA, fieldsGet_append_list hfA _, hrA, hmA, rfl⟩
     have hsl := revChainS_each_slice_stopsE (k := kk) (n := K) scrMs_free (scrMs_nodef _ (by simp))
-      (scrMs_nodef _ (by simp)) hchain (Nat.le_refl _) hK hK' (by simpa using hfuel) (by simpa using hmode)
+      (scrMs_nodef _ (by simp)) hchain hK hK' (by simpa using hfuel) (by simpa using hmode)
     let J : Nat → St → Prop := fun i s => i ≤ M ∧ s.out = st.out ∧ s.frames = Et i :: st.frames
     let Q : Error → St → Prop := fun e s => (∃ rv, e = .exc "IndexError" "IndexError" rv) ∧ M < S ∧
       s.out = st.out ∧ s.frames = Et M :: st.frames
@@ -399,7 +399,7 @@ theorem rev_cons_raise_call (kk : Nat) (n m : Int) (c : Ctx) (st : St)
     have hchain : RevChainS H2 (.times n) (timesVals n) 1 d :=
       ⟨fs2, n0, by simp [d, H1, n0], hf2, hr2, hm2, fsA, fieldsGet_append_list hfA _, hrA, hmA, rfl⟩
     have hcs := revChainS_each_cons_stopsE (k := kk) (n := 2) scrMs_free (scrMs_nodef _ (by simp))
-      (scrMs_nodef _ (by simp)) hchain (Nat.le_refl _) (by decide) (by decide) (by simpa using hfuel) (by simpa using hmode)
+      (scrMs_nodef _ (by simp)) hchain (by decide) (by decide) (by simpa using hfuel) (by simpa using hmode)
     let J : Nat → St → Prop := fun i s => i ≤ Jm ∧ s.out = st.out ∧ s.frames = Et i :: st.frames
     let Q : Error → St → Prop := fun e s => (∃ rv, e = .exc "IndexError" "IndexError" rv) ∧ Jm < L - 1 ∧
       s.out = st.out ∧ s.frames = Et Jm :: st.frames
