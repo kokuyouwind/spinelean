@@ -1,0 +1,32 @@
+# 計算した文字列を書き換えられるようにする
+
+docs/decisions/2026-12-07-fresh-strings.md
+
+## 補題と定理
+
+| 定理 | 内容 |
+| --- | --- |
+| **`hashSendO_ref_key`** | キーが書き換えできる String（中身 `s`）の Hash のメソッドは、`.str s` をキーにした呼び出しと同じ（FreshStringLemmas） |
+| **`strOwnO_insert`** | 範囲の中の `s.insert(i, t)` は、中身を `strInsertPos` の位置で分けた間に t を入れ、自分を返す（同） |
+| `strInsertPos_of_nonneg`・`strInsertPos_of_neg` | `insert` の位置: 0 ≤ i ≤ 長さなら i、-(長さ + 1) ≤ i < 0 なら 長さ + 1 + i（同） |
+| `Specs.FreshStrings.program_output` | `tests/programs/fresh_strings.rb` 全体の出力（生成） |
+
+## 主張の変更
+
+凍結した主張も、既存の補題の主張も変えていない。`strRefSendO_congr`・`strRefSendO_eventually`（DenoteProof）と
+`dispatchO_of_userTarget`（SpecSupport）は、`to_s` の場合が増えたので証明だけ直した。
+
+## 意味論の範囲
+
+- 書き換えできる String の `to_s` は自分を返す（これまでは中身の `.str`。`t = s.to_s; s << "x"` で t が変わらず誤っていた）
+- Hash の `[]`・`[]=`・`key?`・`fetch`・`delete` などのキーが書き換えできる String なら、中身の `.str` をキーにする（`hashRefKeyO`。
+  これまでは意味論の対象外）。`hashSendO` は本体を `hashSendCore` に分けた（受けつけないキーのときの結果を引数にとる）
+- 書き換えできる String の `insert(i, t)`・`upcase!`・`downcase!`（`strOwnO`）。`insert` の範囲外の i（IndexError）と ASCII でない文字は対象外
+- テストプログラム `tests/programs/fresh_strings.rb`（CRuby・Spinel・意味論で一致）
+
+## 信頼する基盤
+
+`harness/fresh_strings.rb`（`harness/ast.rb` が最後に呼ぶ）: 式展開・片方が文字列の `+`・`*`・`format` の式が、代入・`yield` と
+このファイルのメソッドと `new` の引数・配列と Hash のリテラル・`h[k] = v` の v・`<<`・`push` などの引数・書き換えるメソッドのレシーバに
+あるとき、`%str_new`（同じ中身の新しい書き換えできる String）で包む。包む式の値はいつも新しい String で、ほかから指されていないので、
+複製と区別できない（決定の記録）。`harness/ast.rb` の SENDS に `upcase!`・`downcase!` を足した。

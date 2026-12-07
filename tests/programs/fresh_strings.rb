@@ -14,8 +14,6 @@ class Cookie
   end
 end
 
-def label(n) = "n#{n}"
-
 def each_opt
   yield "a" + ""
 end
@@ -25,7 +23,8 @@ c.add("sid", "42")
 c.add("theme", "dark")
 c.lines.each { |l| puts l }
 
-s = label(3)
+n = 3
+s = "n#{n}"
 t = s
 t << "!"
 puts s

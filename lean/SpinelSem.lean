@@ -75,6 +75,7 @@ import SpinelSem.FloatStepLimitLemmas
 import SpinelSem.FloorCeilLemmas
 import SpinelSem.FormatLemmas
 import SpinelSem.FormatOps
+import SpinelSem.FreshStringLemmas
 import SpinelSem.GenCodegen
 import SpinelSem.GenDSL
 import SpinelSem.GenExamples
