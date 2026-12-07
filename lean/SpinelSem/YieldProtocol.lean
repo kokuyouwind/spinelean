@@ -458,17 +458,19 @@ theorem chunkStopsW_fwd {W : Nat → Prop} {inner : Blk → St → Outcome Value
     erw [hrun]
     simp [Nat.ne_of_lt hd]
 
-/-- **受け渡しの段（例外で抜けてよい形）**: `chunkStopsW_fwd` の `ChunkStopsE` 版。外のブロックが例外で抜ければ、
-受け渡しのブロックと中の呼び出しを素通りし、受け渡しの呼び出し（`callBlockO`）が積んだ変数を戻して同じ例外で止まる。 -/
-theorem chunkStopsE_fwd {W : Nat → Prop} {inner : Blk → St → Outcome Value} {h : Heap} {n : Nat}
+/-- **受け渡しの段（例外で抜けてよい形・ヒープについての前提を渡す形）**: `chunkStopsW_fwd` の `ChunkStopsE` 版で、中の呼び出しが
+呼び出しの時点のヒープについての前提 `Ph` をとる形。外のブロックが例外で抜ければ、受け渡しのブロックと中の呼び出しを素通りし、
+受け渡しの呼び出し（`callBlockO`）が積んだ変数を戻して同じ例外で止まる。受け渡しの呼び出しはヒープを変えずに中を呼ぶので、
+前提 `Ph` はそのまま渡る。 -/
+theorem chunkStopsE_fwdH {W : Nat → Prop} {inner : Blk → St → Outcome Value} {Ph : Heap → Prop} {h : Heap} {n : Nat}
     {R : Nat → Heap → Value → Prop}
     {ls : List String} (hrs : ∀ (E : Env) (v : Value), List.lookup "%x" E = none → (∀ z ∈ ls, List.lookup z E = none) →
       restoreVars E ls (E.set "%x" v) = E)
-    (hin : ChunkStopsE W inner (fun _ => True) h n R) (call : Callee) (c0 : Ctx) :
+    (hin : ChunkStopsE W inner (fun s => Ph s.heap) h n R) (call : Callee) (c0 : Ctx) :
     ChunkStopsE W (fun Y s => callBlockO (inner (yieldBlkO [enumX] ls (denote call (.yield [.var enumX]) { c0 with blk := some Y }))) s)
-      (fun s => List.lookup blockMarker s.env = some (.bool true) ∧ List.lookup "%x" s.env = none ∧
+      (fun s => Ph s.heap ∧ List.lookup blockMarker s.env = some (.bool true) ∧ List.lookup "%x" s.env = none ∧
         ∀ z ∈ ls, List.lookup z s.env = none) h n R := by
-  intro Y st J Q ⟨hm, hx, hls⟩ hst hJe hJh hJ0 hY
+  intro Y st J Q ⟨hPh, hm, hx, hls⟩ hst hJe hJh hJ0 hY
   let E0 := st.env
   let J' : Nat → St → Prop := fun i s => ∃ F, s.frames = E0 :: F ∧ J i { s with frames := F }
   let Q' : Error → St → Prop := fun e s => (∃ d w, e = .brkOut d w ∧ d < st.frames.length ∧
@@ -476,7 +478,7 @@ theorem chunkStopsE_fwd {W : Nat → Prop} {inner : Blk → St → Outcome Value
     (∃ cl m rv, e = .exc cl m rv ∧ ∀ E : Env, Q e { s with env := E, frames := s.frames.tail })
   obtain ⟨r, s', hrun, hcase⟩ := hin
     (yieldBlkO [enumX] ls (denote call (.yield [.var enumX]) { c0 with blk := some Y }))
-    { st with frames := E0 :: st.frames } J' Q' trivial hst
+    { st with frames := E0 :: st.frames } J' Q' hPh hst
     (fun i s e ⟨F, hF, hJ⟩ => ⟨F, hF, hJe _ _ e hJ⟩)
     (fun i s t ⟨F, hF, hJ⟩ => ⟨F, hF, hJh _ _ t hJ⟩)
     ⟨st.frames, rfl, by simpa using hJ0⟩ (by
@@ -503,6 +505,17 @@ theorem chunkStopsE_fwd {W : Nat → Prop} {inner : Blk → St → Outcome Value
     · simp only [callBlockO]
       erw [hrun]
     · simpa [popFrameSt] using hQ (s'.frames.headD st.env)
+
+/-- **受け渡しの段（例外で抜けてよい形）**: `chunkStopsE_fwdH` の、中の呼び出しに前提がない形。 -/
+theorem chunkStopsE_fwd {W : Nat → Prop} {inner : Blk → St → Outcome Value} {h : Heap} {n : Nat}
+    {R : Nat → Heap → Value → Prop}
+    {ls : List String} (hrs : ∀ (E : Env) (v : Value), List.lookup "%x" E = none → (∀ z ∈ ls, List.lookup z E = none) →
+      restoreVars E ls (E.set "%x" v) = E)
+    (hin : ChunkStopsE W inner (fun _ => True) h n R) (call : Callee) (c0 : Ctx) :
+    ChunkStopsE W (fun Y s => callBlockO (inner (yieldBlkO [enumX] ls (denote call (.yield [.var enumX]) { c0 with blk := some Y }))) s)
+      (fun s => List.lookup blockMarker s.env = some (.bool true) ∧ List.lookup "%x" s.env = none ∧
+        ∀ z ∈ ls, List.lookup z s.env = none) h n R :=
+  fun Y st J Q hP => chunkStopsE_fwdH (Ph := fun _ => True) hrs hin call c0 Y st J Q ⟨trivial, hP⟩
 
 /-- ブロックを渡した呼び出しが例外で止まれば、積んだ変数を戻して（`excFix`）同じ例外で止まる。 -/
 theorem callBlockO_exc {inv : St → Outcome Value} {st s : St} {cl m : String} {rv : Value}
@@ -623,19 +636,21 @@ theorem chunkStopsW_layer {W : Nat → Prop} {run inner : Blk → St → Outcome
   · exact ⟨_, _, rfl, .inl ⟨_, rfl, rfl, hh', hJe _ _ st.env hJn⟩⟩
   · exact ⟨_, _, rfl, .inr ⟨_, rfl, hQ⟩⟩
 
-/-- **メソッドをはさむ受け渡しの段（例外で抜けてよい形）**: `chunkStopsW_layer` の `ChunkStopsE` 版。 -/
-theorem chunkStopsE_layer {W : Nat → Prop} {run inner : Blk → St → Outcome Value} {P : St → Prop} {h : Heap} {n : Nat}
-    {R : Nat → Heap → Value → Prop} {ls : List String} {E0 : Env} (call : Callee) (c0 : Ctx)
+/-- **メソッドをはさむ受け渡しの段（例外で抜けてよい形・ヒープについての前提を渡す形）**: `chunkStopsW_layer` の `ChunkStopsE` 版で、
+呼ぶときの前提 `P` のうちヒープについての前提 `Ph` を中の呼び出しへ渡す形。 -/
+theorem chunkStopsE_layerH {W : Nat → Prop} {run inner : Blk → St → Outcome Value} {P : St → Prop} {Ph : Heap → Prop} {h : Heap}
+    {n : Nat} {R : Nat → Heap → Value → Prop} {ls : List String} {E0 : Env} (call : Callee) (c0 : Ctx)
     (hrs : ∀ (E : Env) (v : Value), List.lookup "%x" E = none → (∀ z ∈ ls, List.lookup z E = none) →
       restoreVars E ls (E.set "%x" v) = E)
-    (hin : ChunkStopsE W inner (fun _ => True) h n R)
+    (hin : ChunkStopsE W inner (fun s => Ph s.heap) h n R) (hPh : ∀ st, P st → Ph st.heap)
     (hrun : ∀ Y st, P st → HeapUpd W h st.heap →
       run Y st = blockCallEnd st.env (callBlockO (inner (fwdBlk call c0 ls Y)) { st with env := E0 }))
     (hE0 : List.lookup blockMarker E0 = some (.bool true) ∧ List.lookup "%x" E0 = none ∧ ∀ z ∈ ls, List.lookup z E0 = none) :
     ChunkStopsE W run P h n R := by
   intro Y st J Q hP hst hJe hJh hJ0 hY
-  obtain ⟨r, s', hr, hcase⟩ := chunkStopsE_fwd hrs hin call c0 Y { st with env := E0 } J
-    (fun e s => ((∃ d w, e = .brkOut d w) ∨ (∃ cl m rv, e = .exc cl m rv)) ∧ Q e s) hE0 hst hJe hJh (hJe _ _ _ hJ0)
+  obtain ⟨r, s', hr, hcase⟩ := chunkStopsE_fwdH hrs hin call c0 Y { st with env := E0 } J
+    (fun e s => ((∃ d w, e = .brkOut d w) ∨ (∃ cl m rv, e = .exc cl m rv)) ∧ Q e s) ⟨hPh st hP, hE0⟩ hst hJe hJh
+    (hJe _ _ _ hJ0)
     (fun i hi s v hJ hu hR => (hY i hi s v hJ hu hR).imp id (Or.imp
       (fun ⟨d, w, s', h1, h2, h3⟩ => ⟨d, w, s', h1, h2, fun E => ⟨.inl ⟨d, w, rfl⟩, h3 E⟩⟩)
       (fun ⟨cl, m, rv, s', h1, h3⟩ => ⟨cl, m, rv, s', h1, fun E => ⟨.inr ⟨cl, m, rv, rfl⟩, h3 E⟩⟩)))
@@ -645,6 +660,18 @@ theorem chunkStopsE_layer {W : Nat → Prop} {run inner : Blk → St → Outcome
   · exact ⟨_, _, rfl, .inl ⟨_, rfl, rfl, hh', hJe _ _ st.env hJn⟩⟩
   · exact ⟨_, _, rfl, .inr ⟨_, rfl, hQ⟩⟩
   · exact ⟨_, _, rfl, .inr ⟨_, rfl, hQ⟩⟩
+
+/-- **メソッドをはさむ受け渡しの段（例外で抜けてよい形）**: `chunkStopsE_layerH` の、中の呼び出しに前提がない形。 -/
+theorem chunkStopsE_layer {W : Nat → Prop} {run inner : Blk → St → Outcome Value} {P : St → Prop} {h : Heap} {n : Nat}
+    {R : Nat → Heap → Value → Prop} {ls : List String} {E0 : Env} (call : Callee) (c0 : Ctx)
+    (hrs : ∀ (E : Env) (v : Value), List.lookup "%x" E = none → (∀ z ∈ ls, List.lookup z E = none) →
+      restoreVars E ls (E.set "%x" v) = E)
+    (hin : ChunkStopsE W inner (fun _ => True) h n R)
+    (hrun : ∀ Y st, P st → HeapUpd W h st.heap →
+      run Y st = blockCallEnd st.env (callBlockO (inner (fwdBlk call c0 ls Y)) { st with env := E0 }))
+    (hE0 : List.lookup blockMarker E0 = some (.bool true) ∧ List.lookup "%x" E0 = none ∧ ∀ z ∈ ls, List.lookup z E0 = none) :
+    ChunkStopsE W run P h n R :=
+  chunkStopsE_layerH (Ph := fun _ => True) call c0 hrs hin (fun _ _ => trivial) hrun hE0
 
 /-- **メソッドをはさむ受け渡しの段（`P` なしの形）**: `chunkStopsW_layer` の `P` が常に成り立つ場合。 -/
 theorem packStopsW_layer {W : Nat → Prop} {run inner : Blk → St → Outcome Value} {h : Heap} {n : Nat}
