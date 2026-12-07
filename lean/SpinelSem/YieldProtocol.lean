@@ -774,4 +774,10 @@ theorem packUntilW_layer {W : Nat → Prop} {run inner : Blk → St → Outcome 
   rw [hrun Y st hst, hcb]
   rfl
 
+/-- 値の関係を弱めても `ChunkStopsE` は保たれる。 -/
+theorem chunkStopsE_weakenR {W : Nat → Prop} {run : Blk → St → Outcome Value} {P : St → Prop} {h : Heap} {n : Nat}
+    {R R' : Nat → Heap → Value → Prop} (hRR : ∀ i H v, R i H v → R' i H v) (hc : ChunkStopsE W run P h n R) :
+    ChunkStopsE W run P h n R' :=
+  fun y st J Q hP hst hJe hJh hJ0 hy => hc y st J Q hP hst hJe hJh hJ0 (fun i hi s v hJ hu hR => hy i hi s v hJ hu (hRR i _ v hR))
+
 end SpinelSem

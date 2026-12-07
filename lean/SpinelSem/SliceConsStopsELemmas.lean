@@ -150,28 +150,28 @@ theorem enumr_slice_enumr_chunkStopsE {W : Nat → Prop} {ms : Methods} {k a b n
     (fun E v hx hls => restore_xy_set hx (hls "%y" (by simp [enumY])) v) hin
     (fun Y st _ hst => enumr_slice_pack_unfold hms0 (hst.fieldsGet hbW hf) hrecv hmeth harg) ⟨rfl, rfl, by simp [enumX, enumY]⟩
 
-/-- **`reverse_each` で `m` 段（`m ≤ 1`）包んだ Enumerator の `each_slice(n) { ... }`（例外で抜けてよい形）**: 番地 `a` の
+/-- **`reverse_each` で `m` 段包んだ Enumerator の `each_slice(n) { ... }`（例外で抜けてよい形）**: 番地 `a` の
 Enumerator が一番内側の Enumerator（`n.times`・Range・配列の `each`）を `reverse_each` で `m` 段包んだものなら、`each_slice(n)`
 （`0 < n < 2^62`）は `revIter m ys` を `n` 個ずつに区切った新しい配列を順にブロックに渡す。ブロックはヒープのもとからある番地を
-書き換えず、成功して進むか、`break` か例外で抜けてよい。
-（`m ≥ 2` は、値を渡すときのヒープに内側の段の配列があることを `revChainS_chunkStopsEL` が言わないので、ここでは扱わない。） -/
+書き換えず、成功して進むか、`break` か例外で抜けてよい。`each_slice` が作る配列は、値を受けるときのヒープの末尾より後ろに
+できるので、それぞれの段が値を集める配列（番地 `L` から `L + m - 1`。`revChainS_chunkStopsEM`）とは重ならない。 -/
 theorem revChainS_each_slice_stopsE {ms : Methods} {s : RevSrc} {ys : List Value} {c : Ctx} {h : Heap} {m a n k : Nat}
     (hms : EnumrFree ms) (hms1 : NoDef ms "Enumerator#each_slice&") (hms3 : NoDef ms "Enumerator#reverse_each&")
-    (hc : RevChainS h s ys m a) (hm1 : m ≤ 1) (hn : 0 < n) (hn' : n < 2 ^ 62)
+    (hc : RevChainS h s ys m a) (hn : 0 < n) (hn' : n < 2 ^ 62)
     (hfuel : ys.length < c.fuel) (hmode : c.mode = .cruby ∨ ys.length < 9223372036854775807) :
     ChunkStopsE (fun _ => False) (fun y s => table ms (k + 2 * m + 3) (blockName "Enumerator#each_slice")
       [.ref "Enumerator" a, .int n] { c with blk := some y } s) (fun _ => True) h (sliceLen ys.length n)
       (eachSliceR (revIter m ys) n) := by
   have hlen : (revIter m ys).length = ys.length := by simp
   rw [← hlen]
-  refine enumr_each_slice_stopsGE (W := fun _ => False) (Win := fun L j => h.length ≤ j ∧ (0 < m → j ≠ L))
-    (Rin := fun L i H v => seqR (revIter m ys) i H v ∧ (0 < m → L < H.length)) (k := k + 2 * m) hms1 hn hn'
-    (fun _ _ h => .inr h.1) (fun _ _ h => h.elim) (fun _ hq => ⟨hq, fun _ => by omega⟩)
-    (fun _ _ _ _ _ hH ⟨_, hL⟩ hj => ⟨by omega, fun hm => by have := hL hm; omega⟩) (fun _ _ _ _ h => h.1) ?_
+  refine enumr_each_slice_stopsGE (W := fun _ => False) (Win := fun L j => h.length ≤ j ∧ ∀ i, i < m → j ≠ L + i)
+    (Rin := fun L i H v => seqR (revIter m ys) i H v ∧ (0 < m → L + m ≤ H.length)) (k := k + 2 * m) hms1 hn hn'
+    (fun _ _ h => .inr h.1) (fun _ _ h => h.elim) (fun _ hq => ⟨hq, fun _ _ => by omega⟩)
+    (fun _ _ _ _ _ hH ⟨_, hL⟩ hj => ⟨by omega, fun i hi => by have := hL (by omega); omega⟩) (fun _ _ _ _ h => h.1) ?_
   intro L y st J Q hP hst
   rw [hlen]
-  refine revChainS_chunkStopsEL hms hms3 hfuel hmode m a _ L k hc (fun _ h => h.1) (by have := hst.1; have hP' : st.heap.length = L := hP; omega)
-    (fun i hi hw => hw.2 (by omega) (by omega)) y st J Q hP hst
+  refine revChainS_chunkStopsEM hms hms3 hfuel hmode m a _ L k hc (fun _ h => h.1) (by have := hst.1; have hP' : st.heap.length = L := hP; omega)
+    (fun i hi hw => hw.2 i hi rfl) y st J Q hP hst
 
 /-! ## `each_cons` -/
 
@@ -270,25 +270,25 @@ theorem enumr_cons_enumr_chunkStopsE {W : Nat → Prop} {ms : Methods} {k a b n 
     (fun E v hx hls => restore_xy_set hx (hls "%y" (by simp [enumY])) v) hin
     (fun Y st _ hst => enumr_cons_pack_unfold hms0 (hst.fieldsGet hbW hf) hrecv hmeth harg) ⟨rfl, rfl, by simp [enumX, enumY]⟩
 
-/-- **`reverse_each` で `m` 段（`m ≤ 1`）包んだ Enumerator の `each_cons(n) { ... }`（例外で抜けてよい形）**:
+/-- **`reverse_each` で `m` 段包んだ Enumerator の `each_cons(n) { ... }`（例外で抜けてよい形）**:
 `revChainS_each_slice_stopsE` の `each_cons` 版。`revIter m ys` の長さ `n` の窓を新しい配列にして順にブロックに渡す。 -/
 theorem revChainS_each_cons_stopsE {ms : Methods} {s : RevSrc} {ys : List Value} {c : Ctx} {h : Heap} {m a n k : Nat}
     (hms : EnumrFree ms) (hms1 : NoDef ms "Enumerator#each_cons&") (hms3 : NoDef ms "Enumerator#reverse_each&")
-    (hc : RevChainS h s ys m a) (hm1 : m ≤ 1) (hn : 0 < n) (hn' : n < 2 ^ 62)
+    (hc : RevChainS h s ys m a) (hn : 0 < n) (hn' : n < 2 ^ 62)
     (hfuel : ys.length < c.fuel) (hmode : c.mode = .cruby ∨ ys.length < 9223372036854775807) :
     ChunkStopsE (fun _ => False) (fun y s => table ms (k + 2 * m + 3) (blockName "Enumerator#each_cons")
       [.ref "Enumerator" a, .int n] { c with blk := some y } s) (fun _ => True) h (ys.length + 1 - n)
       (eachConsR (revIter m ys) n) := by
   have hlen : (revIter m ys).length = ys.length := by simp
   rw [← hlen]
-  refine enumr_each_cons_stopsGE (W := fun _ => False) (Win := fun L j => h.length ≤ j ∧ (0 < m → j ≠ L))
-    (Rin := fun L i H v => seqR (revIter m ys) i H v ∧ (0 < m → L < H.length)) (k := k + 2 * m) hms1 hn hn'
+  refine enumr_each_cons_stopsGE (W := fun _ => False) (Win := fun L j => h.length ≤ j ∧ ∀ i, i < m → j ≠ L + i)
+    (Rin := fun L i H v => seqR (revIter m ys) i H v ∧ (0 < m → L + m ≤ H.length)) (k := k + 2 * m) hms1 hn hn'
     (by rw [hlen]; exact hfuel) (fun _ _ h => h)
-    (fun _ _ h => .inr h.1) (fun _ _ h => h.elim) (fun _ hq => ⟨hq, fun _ => by omega⟩)
-    (fun _ _ _ _ _ hH ⟨_, hL⟩ hj => ⟨by omega, fun hm => by have := hL hm; omega⟩) (fun _ _ _ _ h => h.1) ?_
+    (fun _ _ h => .inr h.1) (fun _ _ h => h.elim) (fun _ hq => ⟨hq, fun _ _ => by omega⟩)
+    (fun _ _ _ _ _ hH ⟨_, hL⟩ hj => ⟨by omega, fun i hi => by have := hL (by omega); omega⟩) (fun _ _ _ _ h => h.1) ?_
   intro L y st J Q hP hst
   rw [hlen]
-  refine revChainS_chunkStopsEL hms hms3 hfuel hmode m a _ L k hc (fun _ h => h.1) (by have := hst.1; have hP' : st.heap.length = L := hP; omega)
-    (fun i hi hw => hw.2 (by omega) (by omega)) y st J Q hP hst
+  refine revChainS_chunkStopsEM hms hms3 hfuel hmode m a _ L k hc (fun _ h => h.1) (by have := hst.1; have hP' : st.heap.length = L := hP; omega)
+    (fun i hi hw => hw.2 i hi rfl) y st J Q hP hst
 
 end SpinelSem
