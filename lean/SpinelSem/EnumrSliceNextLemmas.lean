@@ -244,25 +244,29 @@ theorem SliceInv.append {J : Nat → St → Prop} {ys : List Value} {n a : Nat} 
   exact ⟨E, F, E2, H1, t ++ t2, q, hF, h1, h2, h3, h4, h5, h6, h7, by simp [hH], hq1, hq2, arrGet_append_list hg t2, hi, hJ⟩
 
 /-- **`each_slice` の `%each_pack` に渡すブロックの1回ぶん**: `i` 番目の値を組み立てかけの区切りに足し、`n` 個たまったら利用者の
-ブロックに渡して新しい配列にする。利用者のブロックが `break` で抜けたら、そのまま抜ける。
+ブロックに渡して新しい配列にする。利用者のブロックが `break` か例外で抜けたら、そのまま抜ける（例外のときは積んだ変数を戻す）。
 中の `%each_pack` に渡すブロックが書き換えてよい番地を `Wi` に一般化した（以前は `Wi j` が `W j ∨ h.length ≤ j`）。
 `Wi` は利用者のブロックが書き換えてよい番地 `W` を含み、呼び出しの前の番地では `W` を越えない。新しく作る区切りの配列の番地
 （ブロックを呼んだ時点のヒープより後ろ）は `Wi` に入る（`hfresh`）。 -/
-theorem slice_blk_step {W Wi : Nat → Prop} {ms : Methods} {k a n : Nat} {c : Ctx} {Y : Blk} {h : Heap} {ys : List Value}
+theorem slice_blk_stepE {W Wi : Nat → Prop} {ms : Methods} {k a n : Nat} {c : Ctx} {Y : Blk} {h : Heap} {ys : List Value}
     {J : Nat → St → Prop} {Q : Error → St → Prop} {Fl : Nat} (hn : 0 < n)
     (hWin : ∀ j, Wi j → W j ∨ h.length ≤ j) (hWW : ∀ j, W j → Wi j)
     (hJe : ∀ i s (e : Env), J i s → J i { s with env := e })
     (hJh : ∀ i s (t : Heap), J i s → J i { s with heap := s.heap ++ t })
     (hY : ∀ j, j < sliceLen ys.length n → ∀ s v, J j s → HeapUpd W h s.heap → eachSliceR ys n j s.heap v →
       (∃ v' s', Y [v] s = (.ok v', s') ∧ s'.env = s.env ∧ HeapUpd W s.heap s'.heap ∧ J (j + 1) s') ∨
-      (∃ d w s', Y [v] s = (.error (.brkOut d w), s') ∧ d < Fl ∧ Q (.brkOut d w) s'))
+      (∃ d w s', Y [v] s = (.error (.brkOut d w), s') ∧ d < Fl ∧ Q (.brkOut d w) s') ∨
+      (∃ cl m rv s', Y [v] s = (.error (.exc cl m rv), s') ∧ ∀ E : Env, Q (.exc cl m rv) { s' with env := E }))
     (i : Nat) (hi : i < ys.length) (s : St) (hs : SliceInv J ys n a Wi i s)
     (hu : HeapUpd Wi h s.heap) (hfresh : ∀ j, s.heap.length ≤ j → Wi j) :
     (∃ v' s', yieldBlkO [enumX] [enumX, enumY, cmpVar] (sliceBlkM (table ms (k + 2)) { mode := c.mode, fuel := c.fuel, blk := some Y })
         [ys[i]] s = (.ok v', s') ∧ s'.env = s.env ∧ HeapUpd Wi s.heap s'.heap ∧
         SliceInv J ys n a Wi (i + 1) s') ∨
     (∃ d w s', yieldBlkO [enumX] [enumX, enumY, cmpVar] (sliceBlkM (table ms (k + 2)) { mode := c.mode, fuel := c.fuel, blk := some Y })
-        [ys[i]] s = (.error (.brkOut d w), s') ∧ d < Fl ∧ Q (.brkOut d w) s') := by
+        [ys[i]] s = (.error (.brkOut d w), s') ∧ d < Fl ∧ Q (.brkOut d w) s') ∨
+    (∃ cl m rv s', yieldBlkO [enumX] [enumX, enumY, cmpVar] (sliceBlkM (table ms (k + 2))
+        { mode := c.mode, fuel := c.fuel, blk := some Y }) [ys[i]] s = (.error (.exc cl m rv), s') ∧
+        ∀ E : Env, Q (.exc cl m rv) { s' with env := E, frames := s'.frames.tail }) := by
   obtain ⟨E, F, E2, H1, t, q, hF, hr, hm, hx, hy, hc, ha, hself, hH, hq1, hq2, hg, hil, hJ⟩ := hs
   have hql : q < s.heap.length := arrGet_lt hg
   have hplen : (slicePart ys n i).length = i % n := slicePart_length (by omega)
@@ -300,7 +304,7 @@ theorem slice_blk_step {W Wi : Nat → Prop} {ms : Methods} {k a n : Nat} {c : C
         { env := E.set "%x" ys[i], out := s.out, heap := H2, frames := F } =
         Y [Value.ref "Array" q] { env := E.set "%x" ys[i], out := s.out, heap := H2, frames := F } :=
       yieldM_run rfl hm1 _
-    rcases hY (i / n) hlt _ _ hJ2 hU2 hR with ⟨v', s3, hY2, he3, hu3, hJ3⟩ | ⟨d, w, s3, hY2, hd, hQ⟩
+    rcases hY (i / n) hlt _ _ hJ2 hU2 hR with ⟨v', s3, hY2, he3, hu3, hJ3⟩ | ⟨d, w, s3, hY2, hd, hQ⟩ | ⟨cl, m, rv, s3, hY2, hQ⟩
     · have hrun : sliceBlkM (table ms (k + 2)) { mode := c.mode, fuel := c.fuel, blk := some Y }
           { env := E.set "%x" ys[i], out := s.out, heap := s.heap, frames := F } =
           (.ok (.ref "Array" s3.heap.length), St.mk ((E.set "%x" ys[i]).set "%r" (.ref "Array" s3.heap.length)) s3.out
@@ -329,8 +333,15 @@ theorem slice_blk_step {W Wi : Nat → Prop} {ms : Methods} {k a n : Nat} {c : C
         simp [var, denoteArgs_cons, denoteArgs_nil, denote, rubym, hr1, ha1, dispatch_array, hpush, hlen, evalBinOp,
           Env.lookup_set_self, hfull, enumX, liftE, intBinOp, hyl, hY2]
       rw [hrun]
-      right
+      right; left
       exact ⟨d, w, s3, rfl, hd, hQ⟩
+    · have hrun : sliceBlkM (table ms (k + 2)) { mode := c.mode, fuel := c.fuel, blk := some Y }
+          { env := E.set "%x" ys[i], out := s.out, heap := s.heap, frames := F } = (.error (.exc cl m rv), s3) := by
+        simp [var, denoteArgs_cons, denoteArgs_nil, denote, rubym, hr1, ha1, dispatch_array, hpush, hlen, evalBinOp,
+          Env.lookup_set_self, hfull, enumX, liftE, intBinOp, hyl, hY2]
+      rw [hrun]
+      right; right
+      exact ⟨cl, m, rv, _, rfl, fun E' => by simpa using hQ E'⟩
   · have hlt' : i % n + 1 < n := by have := Nat.mod_lt i hn; omega
     have hrun : sliceBlkM (table ms (k + 2)) { mode := c.mode, fuel := c.fuel, blk := some Y }
         { env := E.set "%x" ys[i], out := s.out, heap := s.heap, frames := F } =
@@ -355,6 +366,31 @@ theorem slice_blk_step {W Wi : Nat → Prop} {ms : Methods} {k a n : Nat} {c : C
     · simp [lookup_set_ne, hself]
     · rw [slicePart_succ hi hlt']; exact hg2
     · rw [div_succ_lt hlt']; exact hJ
+
+/-- **`each_slice` の `%each_pack` に渡すブロックの1回ぶん（`break` だけで抜ける形）**: `slice_blk_stepE` の系。 -/
+theorem slice_blk_step {W Wi : Nat → Prop} {ms : Methods} {k a n : Nat} {c : Ctx} {Y : Blk} {h : Heap} {ys : List Value}
+    {J : Nat → St → Prop} {Q : Error → St → Prop} {Fl : Nat} (hn : 0 < n)
+    (hWin : ∀ j, Wi j → W j ∨ h.length ≤ j) (hWW : ∀ j, W j → Wi j)
+    (hJe : ∀ i s (e : Env), J i s → J i { s with env := e })
+    (hJh : ∀ i s (t : Heap), J i s → J i { s with heap := s.heap ++ t })
+    (hY : ∀ j, j < sliceLen ys.length n → ∀ s v, J j s → HeapUpd W h s.heap → eachSliceR ys n j s.heap v →
+      (∃ v' s', Y [v] s = (.ok v', s') ∧ s'.env = s.env ∧ HeapUpd W s.heap s'.heap ∧ J (j + 1) s') ∨
+      (∃ d w s', Y [v] s = (.error (.brkOut d w), s') ∧ d < Fl ∧ Q (.brkOut d w) s'))
+    (i : Nat) (hi : i < ys.length) (s : St) (hs : SliceInv J ys n a Wi i s)
+    (hu : HeapUpd Wi h s.heap) (hfresh : ∀ j, s.heap.length ≤ j → Wi j) :
+    (∃ v' s', yieldBlkO [enumX] [enumX, enumY, cmpVar] (sliceBlkM (table ms (k + 2)) { mode := c.mode, fuel := c.fuel, blk := some Y })
+        [ys[i]] s = (.ok v', s') ∧ s'.env = s.env ∧ HeapUpd Wi s.heap s'.heap ∧
+        SliceInv J ys n a Wi (i + 1) s') ∨
+    (∃ d w s', yieldBlkO [enumX] [enumX, enumY, cmpVar] (sliceBlkM (table ms (k + 2)) { mode := c.mode, fuel := c.fuel, blk := some Y })
+        [ys[i]] s = (.error (.brkOut d w), s') ∧ d < Fl ∧ Q (.brkOut d w) s') := by
+  rcases slice_blk_stepE (Q := fun e s => Q e s ∧ ∃ d w, e = .brkOut d w) (ms := ms) (k := k) (c := c) hn hWin hWW hJe hJh
+      (fun j hj s v hJ hu hR => (hY j hj s v hJ hu hR).imp id
+        (fun ⟨d, w, s', h1, h2, h3⟩ => .inl ⟨d, w, s', h1, h2, h3, d, w, rfl⟩)) i hi s hs hu hfresh with
+    h | ⟨d, w, s', h1, h2, h3, -⟩ | ⟨cl, m, rv, s', -, hQ⟩
+  · exact .inl h
+  · exact .inr ⟨d, w, s', h1, h2, h3⟩
+  · obtain ⟨-, d, w, he⟩ := hQ []
+    cases he
 
 theorem sliceLen_of_dvd {L n : Nat} (hn : 0 < n) (h : L % n = 0) : sliceLen L n = L / n := by
   have h1 := Nat.mod_add_div L n

@@ -107,6 +107,7 @@ import SpinelSem.RubyMLemmas
 import SpinelSem.SelectExcLemmas
 import SpinelSem.ShiftUniqLemmas
 import SpinelSem.SimpAttr
+import SpinelSem.SliceConsStopsELemmas
 import SpinelSem.SliceEachLemmas
 import SpinelSem.SliceErrLemmas
 import SpinelSem.SliceMapLemmas
