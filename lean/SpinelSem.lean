@@ -122,6 +122,7 @@ import SpinelSem.SymConstLemmas
 import SpinelSem.Syntax
 import SpinelSem.TakeWhileErrLemmas
 import SpinelSem.TallyGroupLemmas
+import SpinelSem.TimesStopsLemmas
 import SpinelSem.UniqEnumLemmas
 import SpinelSem.UnshiftInsertLemmas
 import SpinelSem.WiEachStopsLemmas
