@@ -138,6 +138,7 @@ tests/programs/string_step_endless_spec.rb StringStepEndlessSpec
 tests/programs/struct_vec.rb StructVec
 tests/programs/tally.rb Tally
 tests/programs/truthy_proc.rb TruthyProc
+tests/programs/unary_plus.rb UnaryPlus
 tests/programs/uniq_mutating.rb UniqMutating
 tests/programs/uniq_plain.rb UniqPlain
 tests/programs/uniq_range_hash.rb UniqRangeHash

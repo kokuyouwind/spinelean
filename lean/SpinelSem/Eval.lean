@@ -1568,6 +1568,17 @@ def spaceshipL (mode : IntMode) (v : Value) : List Value → Except Error Value
   | [w] => spaceship mode v w
   | vs => .error (.exc "ArgumentError" s!"wrong number of arguments (given {vs.length}, expected 1)")
 
+/-- 単項の演算子のメソッド（docs/decisions/2026-12-07-unary-plus.md。`evalSendMore` の残りが呼ぶ）。
+`+x` は Integer・Float・String の `+@` で、値をそのまま返す（String#+@ は凍結した文字列なら複製を返すが、
+意味論の文字列は書き換えのない値なので同じ値になる）。`~n` は Integer#~（ビットの反転 `-n - 1`。固定長の範囲の値の反転は範囲に収まる）。
+ほかの組は意味論の対象外。`evalSend` の場合の並びに足すと、文字列の場合分けが長くなって既存の証明の展開が重くなるので分けた。 -/
+def evalUnary : Value → String → List Value → Except Error Value
+  | .int n, "+@", [] => .ok (.int n)
+  | .float f, "+@", [] => .ok (.float f)
+  | .str s, "+@", [] => .ok (.str s)
+  | .int n, "~", [] => .ok (.int (-n - 1))
+  | v, f, vs => .error (.outOfModel s!"{v.className}#{f} with {vs.length} argument(s) is not in the semantics")
+
 /-- `evalSend` の残り。StopIteration の `result` と、`next` が使う内部のメソッド。ほかは意味論の対象外。
 `evalSend` の `match` に場合を足すと、その展開が重くなるので分けた。 -/
 def evalSendMore (mode : IntMode) : Value → String → List Value → Except Error Value
@@ -1587,7 +1598,7 @@ def evalSendMore (mode : IntMode) : Value → String → List Value → Except E
     else .error (.outOfModel s!"Range#{f} with 0 argument(s) is not in the semantics")
   -- Float の Range
   | .frange lo hi x, f, vs => frangeSend mode lo hi x f vs
-  | v, f, vs => .error (.outOfModel s!"{v.className}#{f} with {vs.length} argument(s) is not in the semantics")
+  | v, f, vs => evalUnary v f vs
 
 /-- レシーバつきの組み込みメソッド（Float のものを足した）。これ以外の組（`nil.to_s`、`String#*`、`s[i, n]` など）は
 Ruby では定義されていても意味論の対象外にする（推測で埋めない。docs/decisions/2026-11-30-string.md）。 -/
@@ -1732,8 +1743,8 @@ def openableClasses : List String := ["Integer", "Float", "String"]
 この名前の呼び出しは組み込みのメソッド（`evalSend` など）になり、ほかの名前は開いたクラスに足したメソッドを探す。 -/
 def builtinMethodNames : String → List String
   | "Integer" => ["initialize", "to_s", "to_f", "floor", "ceil", "round", "truncate", "inspect", "even?", "odd?", "zero?",
-      "abs", "chr", "succ", "pred"]
-  | "Float" => ["initialize", "to_f", "to_s", "to_i", "floor", "ceil", "round", "truncate", "inspect"]
+      "abs", "chr", "succ", "pred", "+@", "~"]
+  | "Float" => ["initialize", "to_f", "to_s", "to_i", "floor", "ceil", "round", "truncate", "inspect", "+@"]
   | "String" => ["initialize", "length", "[]", "to_i", "inspect", "to_s", "ord", "empty?", "include?", "reverse", "upcase",
       "downcase", "to_sym", "split", "chars",
       -- `succ`・`next`（ブロックつきの `upto` は `stepMoreO`、ブロックなしの `upto` は `primEnumrNames`）
@@ -1741,7 +1752,9 @@ def builtinMethodNames : String → List String
       -- `format(fmt, ...)` を読んだ形（`%` を含む名前は Ruby では定義できない）
       "%format",
       -- `result` を持つ StopIteration のオブジェクトを作る（Enumerator#next の内部）
-      "%stop_iteration"]
+      "%stop_iteration",
+      -- 単項の `+x`（`evalUnary`）
+      "+@"]
   | _ => []
 
 /-- 組み込みのクラス `c` の値への呼び出し `v.f` が、組み込みのメソッドか（`false` なら開いたクラスに足したメソッドを探す）。 -/
