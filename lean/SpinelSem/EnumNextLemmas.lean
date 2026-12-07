@@ -232,13 +232,14 @@ theorem env_lookup_set_ite (env : Env) (x y : String) (v : Value) :
   · subst h; simp [Env.lookup_set_self]
   · simp [h, Env.lookup_set_of_ne _ _ h]
 
-/-- ブロックつきの呼び出しで、レシーバがヒープの（配列・Hash・Proc でない）オブジェクトなら、呼び出し元の変数を積んでメソッドを呼ぶ。 -/
+/-- ブロックつきの呼び出しで、レシーバがヒープの（配列・Hash・書き換えできる String でない）オブジェクトなら、呼び出し元の変数を積んでメソッドを呼ぶ。 -/
 theorem sendBlock_ref (call : Callee) {cls : String} (a : Nat) {f : String} (hc : (cls = "Array") = False)
-    (hh : (cls = "Hash") = False) (hf : (f = "initialize") = False) (vs : List Value) (blk : Block) (c : Ctx) (st : St) :
+    (hh : (cls = "Hash") = False) (hf : (f = "initialize") = False) (vs : List Value) (blk : Block) (c : Ctx) (st : St)
+    (hs : (cls = "String") = False := by decide) :
     sendBlock call (.ref cls a) f vs blk c st =
       callBlockO (call (blockName (methodKey cls f)) (.ref cls a :: vs)
         { c with blk := some (yieldBlkO blk.ps blk.ls (blk.body c)) }) st := by
-  simp [sendBlock, blockDispatchO, hc, hh, hf]
+  simp [sendBlock, blockDispatchO, hc, hh, hf, hs]
 
 /-- `next` が回し直すときのブロックの本体（`enumrFetchE` の中）。止めないときは nil を返す。 -/
 def enumrScanBody : Expr :=

@@ -157,13 +157,18 @@ theorem dispatchO_of_userTarget {mode : IntMode} {inv : String → List Value �
     simp only [userTarget] at h
     by_cases hS : c = "String"
     · subst hS
-      by_cases hb : (f = "split" ∨ f = "chars" ∨ f = "<=>" ∨ isBuiltinMethod "String" f = true)
+      by_cases hb : (f = "split" ∨ f = "chars" ∨ f = "<=>" ∨ isBuiltinMethod "String" f = true ∨
+          isReservedOpen "String" f = true)
       · simp only [hb, ite_true] at h; cases h
       · simp only [hb, ite_true, ite_false, Option.some.injEq] at h
         subst h
         have hp : ¬ f = "+@" := by
-          rintro rfl; exact hb (.inr (.inr (.inr (by decide))))
-        simp [dispatchO, strRefSendO, hp, hb]
+          rintro rfl; exact hb (.inr (.inr (.inr (.inl (by decide)))))
+        have ht : ¬ f = "to_s" := by
+          rintro rfl; exact hb (.inr (.inr (.inr (.inl (by decide)))))
+        simp only [not_or] at hb
+        obtain ⟨hb1, hb2, hb3, hb4, hb5⟩ := hb
+        simp [dispatchO, strRefSendO, hp, ht, hb1, hb2, hb3, hb4, hb5]
     simp only [hS, ite_false] at h
     by_cases h1 : c = "Array" ∨ c = "Hash" ∨ c = "Proc" ∨ f = allocName ∨ f = "initialize"
     · rcases h1 with h1 | h1 | h1 | h1 | h1 <;> simp [h1] at h
@@ -246,13 +251,13 @@ theorem blockDispatchO_of_userBlockTarget {mode : IntMode} {inv : String → Lis
       simp [blockDispatchO, h1]
   | ref c a =>
     simp only [userBlockTarget] at h
-    by_cases h1 : c = "Array" ∨ c = "Hash" ∨ f = "initialize"
-    · simp [h1] at h
+    by_cases h1 : c = "Array" ∨ c = "Hash" ∨ (c = "String" ∧ isReservedOpen "String" f = true) ∨ f = "initialize"
+    · simp only [h1, ite_true] at h; cases h
     · simp only [h1, ite_false, Option.some.injEq] at h
       subst h
       simp only [not_or] at h1
-      obtain ⟨h1, h2, h3⟩ := h1
-      simp [blockDispatchO, h1, h2, h3]
+      obtain ⟨h1, h2, h4, h3⟩ := h1
+      simp only [blockDispatchO, h1, h2, h3, h4, or_self, ite_false]
   | _ => simp [userBlockTarget] at h
 
 theorem callBlockO_of_eq {inv : St → Outcome Value} {st : St} {r0 r : Outcome Value}

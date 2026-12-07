@@ -1796,7 +1796,9 @@ def builtinMethodNames : String → List String
       -- 単項の `+x`（`evalUnary`）
       "+@",
       -- 書き換えできる String（`strOwnNames`）と size（docs/decisions/2026-12-07-mutable-string.md）
-      "dup", "%str_new", "<<", "concat", "prepend", "replace", "clear", "size"]
+      "dup", "%str_new", "<<", "concat", "prepend", "replace", "clear", "size",
+      -- docs/decisions/2026-12-07-fresh-strings.md
+      "insert", "upcase!", "downcase!"]
   | _ => []
 
 /-- 組み込みのクラス `c` の値への呼び出し `v.f` が、組み込みのメソッドか（`false` なら開いたクラスに足したメソッドを探す）。 -/
@@ -2764,14 +2766,13 @@ def hashKeyInspect : Value → String
 /-- `each` の間に新しいキーを足したとき（CRuby も Spinel も同じ。2026-12-01 に確認）。 -/
 def hashIterAddError : Error := .exc "RuntimeError" "can't add a new key into hash during iteration"
 
-/-- Hash のメソッド（`[]`・`[]=`・`size`・`length`・`empty?`・`key?`・`has_key?`・`include?`・`member?`・`fetch`・
-`delete`・`keys`・`values`）。キーが Integer と String でないものや、これ以外の組は意味論の対象外。
+/-- Hash のメソッドの本体（`[]`・`[]=`・`size`・`length`・`empty?`・`key?`・`has_key?`・`include?`・`member?`・`fetch`・
+`delete`・`keys`・`values`）。受けつけないキーは `badKey`、これ以外の組は意味論の対象外。
 `each` の間の `delete` も対象外（Ruby は消した組を飛ばしながら続けるが、意味論は位置で数えているため）。 -/
-def hashSendO (a : Nat) (f : String) (vs : List Value) (st : St) : Outcome Value :=
+def hashSendCore (a : Nat) (f : String) (vs : List Value) (st : St) (badKey : Outcome Value) : Outcome Value :=
   match hashGet st.heap a with
   | none => (.error danglingError, st)
   | some (es, d, n) =>
-    let badKey : Outcome Value := (.error (.outOfModel "a Hash key other than Integer, String or Symbol"), st)
     match f, vs with
     | "[]", [k] => if hashKeyIn es k then (.ok ((hashLookup es k).getD d), st) else badKey
     | "[]=", [k, v] =>
@@ -2810,6 +2811,23 @@ def hashSendO (a : Nat) (f : String) (vs : List Value) (st : St) : Outcome Value
     | "keys", [] => allocO "Array" (.arr (es.map (·.1))) st
     | "values", [] => allocO "Array" (.arr (es.map (·.2))) st
     | f, vs => (.error (.outOfModel s!"Hash#{f} with {vs.length} argument(s) is not in the semantics"), st)
+
+attribute [simp] hashSendCore
+
+/-- キーが書き換えできる String の Hash のメソッド: いまの中身の `.str` をキーにして `hashSendCore` を呼ぶ（Ruby の Hash は
+String のキーを複製して凍結してしまい、`eql?` と `hash` は中身で決まる。docs/decisions/2026-12-07-fresh-strings.md）。
+ほかの受けつけないキーは意味論の対象外。 -/
+def hashRefKeyO (a : Nat) (f : String) (vs : List Value) (st : St) : Outcome Value :=
+  let bad : Outcome Value := (.error (.outOfModel "a Hash key other than Integer, String or Symbol"), st)
+  match vs with
+  | .ref "String" b :: r => match strGet st.heap b with
+    | some s => hashSendCore a f (.str s :: r) st bad
+    | none => (.error danglingError, st)
+  | _ => bad
+
+/-- Hash のメソッド（`hashSendCore`）。受けつけないキーは `hashRefKeyO`。 -/
+def hashSendO (a : Nat) (f : String) (vs : List Value) (st : St) : Outcome Value :=
+  hashSendCore a f vs st (hashRefKeyO a f vs st)
 
 /-- `@x = v` の結果。いまのオブジェクトがヒープにあればヒープを書き換える（どのメソッドの中でもよい）。
 値オブジェクトなら initialize の中だけ。 -/
@@ -4779,7 +4797,7 @@ def strAllocO (s : String) (f : String) (vs : List Value) (st : St) : Outcome Va
 CRuby では書き換えられる。計算の結果の文字列は書き換えられるが、意味論はその同一性を持たない）。 -/
 
 /-- 書き換えできる String だけが持つ（ヒープを書き換える・新しく置く）メソッドの名前。 -/
-def strOwnNames : List String := ["<<", "concat", "prepend", "replace", "clear"]
+def strOwnNames : List String := ["<<", "concat", "prepend", "replace", "clear", "insert", "upcase!", "downcase!"]
 
 /-- `s << x`・`s.concat(x, ...)` の引数1つが足す文字列: String はそのまま、0〜127 の Integer はその番号の1文字（CRuby の `rb_str_concat`）。
 128 以上の Integer は ASCII でない文字か RangeError なので、ほかの値は TypeError なので、意味論の対象外。 -/
@@ -4808,6 +4826,21 @@ def strArgs : List Value → Option String
 def strSetO (a : Nat) (t : String) (st : St) : Outcome Value :=
   (.ok (.ref "String" a), st.setHeap a (.strBuf t))
 
+/-- `String#insert(i, t)` が t を入れる位置（文字の数え方）。長さ `n` の文字列で、0 ≤ i ≤ n なら i、-(n+1) ≤ i < 0 なら n + 1 + i。
+ほかは IndexError。 -/
+def strInsertPos (n : Nat) (i : Int) : Option Nat :=
+  if 0 ≤ i ∧ i ≤ n then some i.toNat
+  else if -(n + 1 : Int) ≤ i ∧ i < 0 then some (n + 1 + i).toNat
+  else none
+
+/-- `upcase!`・`downcase!`: 中身の各文字を `g` で写す。変わらなければ書き換えずに nil、変われば自分を返す。
+ASCII でない文字を含むときは意味論の対象外（`upcase` と同じ）。 -/
+def strCaseO (a : Nat) (s : String) (g : Char → Char) (st : St) : Outcome Value :=
+  if isAscii s then
+    let t := String.ofList (s.toList.map g)
+    if t = s then (.ok .nil, st) else strSetO a t st
+  else (.error (.outOfModel "String#upcase! or downcase! of a string with a non-ASCII character"), st)
+
 /-- 書き換えできる String（番地 `a`、中身 `s`）を書き換えるメソッド（`strOwnNames`）。引数 `ws` は中身を読んである
 （`concat(s, s)` は書き換える前の中身を足す。CRuby と同じ）。書き換えのない値 `.str` への呼び出しは `evalSend` が対象外にする。 -/
 def strOwnO (a : Nat) (s : String) (f : String) (ws : List Value) (st : St) : Outcome Value :=
@@ -4823,6 +4856,13 @@ def strOwnO (a : Nat) (s : String) (f : String) (ws : List Value) (st : St) : Ou
     | none => (.error (.outOfModel "String#prepend of a value that is not a String (TypeError)"), st)
   | "replace", [.str t] => strSetO a t st
   | "clear", [] => strSetO a "" st
+  -- `insert(i, t)`: i 文字目の前に t を入れる。負の i は末尾から数えて、その文字の後ろに入れる（-1 は末尾）
+  | "insert", [.int i, .str t] => match strInsertPos s.length i with
+    | some k => strSetO a (String.ofList (s.toList.take k ++ t.toList ++ s.toList.drop k)) st
+    | none => (.error (.outOfModel "String#insert with an index out of the string (IndexError)"), st)
+  -- `upcase!`・`downcase!`: 変わらなければ nil を返す（ASCII だけ）
+  | "upcase!", [] => strCaseO a s Char.toUpper st
+  | "downcase!", [] => strCaseO a s Char.toLower st
   | f, ws => (.error (.outOfModel s!"String#{f} with {ws.length} argument(s) is not in the semantics"), st)
 
 /-- 組み込みのクラスの値への呼び出し。Integer・Float・String の値で、組み込みのメソッドの名前でなければ、
@@ -4847,13 +4887,16 @@ def strSendO (mode : IntMode) (inv : String → List Value → St → Outcome Va
 自分（参照）を `self` にして呼ぶ。ほかの組み込みのメソッドは、自分と引数をいまの中身にして `.str` と同じに呼ぶ。 -/
 def strRefSendO (mode : IntMode) (inv : String → List Value → St → Outcome Value) (a : Nat) (f : String)
     (vs : List Value) (st : St) : Outcome Value :=
-  if f = "+@" ∧ vs.isEmpty then (.ok (.ref "String" a), st)
+  -- `+s`・`s.to_s` は自分（`to_s` は新しい String を作らない。docs/decisions/2026-12-07-fresh-strings.md）
+  if (f = "+@" ∨ f = "to_s") ∧ vs.isEmpty then (.ok (.ref "String" a), st)
   else if f = "split" ∨ f = "chars" ∨ f = "<=>" ∨ isBuiltinMethod "String" f then
     match strGet st.heap a with
     | none => (.error danglingError, st)
     | some s =>
       if strOwnNames.contains f then strOwnO a s f (vs.map (strDeref st.heap)) st
       else strSendO mode inv s f (vs.map (strDeref st.heap)) st
+  -- ブロックなしの `each_char`・`upto`（Enumerator。Ruby はあとで回すときの中身を読む）は意味論の対象外
+  else if isReservedOpen "String" f then (.error (.outOfModel s!"String#{f} without a block on a mutable String"), st)
   else inv (methodKey "String" f) (.ref "String" a :: vs) st
 
 /-- レシーバつきの呼び出し `v.f(vs)`。値オブジェクトならクラスのインスタンスメソッド `C#f` を、
@@ -4901,7 +4944,8 @@ def userTarget : Value → String → Option String
   | .obj c _, f => if f = allocName ∨ f = "initialize" then none else some (methodKey c f)
   | .ref c _, f =>
     if c = "String" then
-      (if f = "split" ∨ f = "chars" ∨ f = "<=>" ∨ isBuiltinMethod "String" f then none else some (methodKey "String" f))
+      (if f = "split" ∨ f = "chars" ∨ f = "<=>" ∨ isBuiltinMethod "String" f ∨ isReservedOpen "String" f then none
+       else some (methodKey "String" f))
     else if c = "Array" ∨ c = "Hash" ∨ c = "Proc" ∨ f = allocName ∨ f = "initialize" then none else some (methodKey c f)
   -- 組み込みのクラスを開いて足したメソッド
   | .int _, f => if isBuiltinMethod "Integer" f ∨ f = "<=>" then none else some (methodKey "Integer" f)
@@ -5630,17 +5674,28 @@ def callBlockO (inv : St → Outcome Value) (st : St) : Outcome Value :=
   -- 例外などで抜けたら、積んだ呼び出し元の変数を戻す（ブロックを渡したメソッドのローカル変数は `invokeBlockO` では戻さず、ここで戻す）
   | (.error e, s) => (.error e, excFix (popFrameSt st) e s)
 
+/-- 書き換えできる String（番地 `a`）への組み込みのブロックつきのメソッド: `each_char` だけ。 -/
+def strBlockO (blk : List Value → St → Outcome Value) (bound : Nat) (a : Nat) (f : String) (vs : List Value) (st : St) :
+    Outcome Value :=
+  match f, vs, strGet st.heap a with
+  | "each_char", [], some s => catchBrkO (blockLoop blk (charNext s) 0 bound st) (fun _ st' => (.ok (.ref "String" a), st'))
+  | f, _, _ => (.error (.outOfModel s!"String#{f} with a block on a mutable String"), st)
+
 /-- ブロックつきの呼び出し `v.f(vs) { ... }`。ユーザー定義のクラスのオブジェクトなら、ブロックを渡してメソッド `C#f` を呼ぶ
 （`inv`。レシーバを1つ目の引数にする）。それ以外（配列・整数など）は組み込みのメソッド（`blockSendO`）。 -/
 def blockDispatchO (mode : IntMode) (inv : String → List Value → St → Outcome Value) (builtin : Blk) (bound : Nat) (v : Value)
     (f : String) (vs : List Value) (st : St) : Outcome Value :=
   match v with
   | .obj c _ => if f = "initialize" then (.error initPrivate, st) else callBlockO (inv (blockName (methodKey c f)) (v :: vs)) st
-  | .ref c _ =>
+  | .ref c a =>
     if c = "Array" ∨ c = "Hash" then
       -- 組み込みのメソッドが扱わない Enumerable のメソッドは、Enumerable の本体にブロックを渡して呼ぶ
       if enumFallback c f true then callBlockO (inv (blockName (methodKey c f)) (v :: vs)) st
       else blockSendO mode builtin bound v f vs st
+    -- 書き換えできる String の組み込みのブロックつきのメソッド（docs/decisions/2026-12-07-fresh-strings.md）。
+    -- `each_char { }` は呼んだときの中身の複製を回して自分を返す（CRuby の `rb_str_enumerate_chars` も Spinel も同じ）。
+    -- ほか（`upto` など）は意味論の対象外。String を開いて足したメソッドは呼ぶ
+    else if c = "String" ∧ isReservedOpen "String" f then strBlockO builtin bound a f vs st
     else if f = "initialize" then (.error initPrivate, st) else callBlockO (inv (blockName (methodKey c f)) (v :: vs)) st
   | .range _ _ _ =>
     if enumFallback "Range" f true then callBlockO (inv (blockName (methodKey "Range" f)) (v :: vs)) st
@@ -5656,7 +5711,9 @@ def blockDispatchO (mode : IntMode) (inv : String → List Value → St → Outc
 `bin/spinelean` の文ごとの仕様が使う。意味論の定義には使わない。 -/
 def userBlockTarget : Value → String → Option String
   | .obj c _, f => if f = "initialize" then none else some (blockName (methodKey c f))
-  | .ref c _, f => if c = "Array" ∨ c = "Hash" ∨ f = "initialize" then none else some (blockName (methodKey c f))
+  | .ref c _, f =>
+    if c = "Array" ∨ c = "Hash" ∨ (c = "String" ∧ isReservedOpen "String" f) ∨ f = "initialize" then none
+    else some (blockName (methodKey c f))
   | _, _ => none
 
 /-- Proc を `&` で渡す、レシーバつきの呼び出し `v.f(vs, &pv)`。ユーザー定義のクラスのオブジェクトなら、

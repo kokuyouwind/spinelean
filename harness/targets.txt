@@ -84,6 +84,7 @@ tests/programs/for_loop.rb ForLoop
 tests/programs/format_print.rb FormatPrint
 tests/programs/fraction.rb Frac
 tests/programs/frange_last.rb FrangeLast
+tests/programs/fresh_strings.rb FreshStrings
 tests/programs/gcd.rb Gcd
 tests/programs/global_var.rb GlobalVar
 tests/programs/grades.rb Grades
