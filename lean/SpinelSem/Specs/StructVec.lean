@@ -32,7 +32,7 @@ theorem program_output (m : IntMode) :
 open SpinelSem.FromRuby
 
 /-!
-### 段階41: Struct の値（Struct.new のブロックに書いたメソッド）
+### Struct の値（Struct.new のブロックに書いたメソッド）
 
 docs/decisions/2026-12-02-struct-retry.md。`Vec = Struct.new(:x, :y) do ... end` のオブジェクトはヒープに置き、
 メンバーの値をフィールド `@x`・`@y` に持つ。

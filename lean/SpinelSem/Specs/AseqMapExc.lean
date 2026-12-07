@@ -77,7 +77,7 @@ theorem am_next_end {k e w i : Nat} {a b s : Int} {c : Ctx} {st : St}
   rw [dispatch_ref _ _ (by decide) (by decide) (by decide)]; exact hnext
 
 /-!
-### 段階113: `map` のブロックの `next` が起こす StopIteration
+### `map` のブロックの `next` が起こす StopIteration
 
 `aseq_gap_sum(a, b, s)` は `e = a.step(b, s)` で先に1つ `next` してから、`e.map { |x| t += e.next - x }` を `rescue StopIteration` で
 囲む。`i` 回目のブロックでは `next` の位置は `i + 1` なので、`e.next` は `a + (i + 1) * s` を返し、`t` は `i * s` から `(i + 1) * s` に

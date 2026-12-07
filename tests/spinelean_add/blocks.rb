@@ -1,6 +1,6 @@
 # bin/spinelean add --by-spec の確認用（harness/spinelean_add_check.rb）。組み込みのメソッドへのブロックつきの呼び出し
 # （`pair(3).each { ... }`）と、`&` で Proc を渡す呼び出し（`twice(10, &add)`・`&f` を受け取るメソッドへのブロック・
-# `Box.new(5).apply(&add)`）も、文の中の呼び出しごとの仕様（Call<i>_<j>）から文の仕様が自動で出る（段階32）。
+# `Box.new(5).apply(&add)`）も、文の中の呼び出しごとの仕様（Call<i>_<j>）から文の仕様が自動で出る。
 # ひな形を埋めた例は tests/spinelean_add/SpineleanBlocks.hand.lean
 
 class Box

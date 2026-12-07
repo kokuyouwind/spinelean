@@ -1,4 +1,4 @@
-# 段階87: chunk のブロックが例外を起こすときの to_a・select・partition（docs/decisions/2026-12-05-chunk-raise-more.md）
+# chunk のブロックが例外を起こすときの to_a・select・partition（docs/decisions/2026-12-05-chunk-raise-more.md）
 # 例外の前に閉じた区切りをブロックに渡すかどうかは CRuby と Spinel で違う（reports/2026-12-04-slice-when-eager-raise.md）ので、
 # select・partition のブロックは出力を変えない形にする
 

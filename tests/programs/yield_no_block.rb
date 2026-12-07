@@ -1,4 +1,4 @@
-# 段階5: ブロックなしで呼んだメソッドの yield は LocalJumpError（CRuby も Spinel も同じ）
+# ブロックなしで呼んだメソッドの yield は LocalJumpError（CRuby も Spinel も同じ）
 class Counter
   def run
     puts "before"

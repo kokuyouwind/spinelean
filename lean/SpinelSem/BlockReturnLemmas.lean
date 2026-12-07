@@ -5,13 +5,13 @@ import SpinelSem.HeapLemmas
 namespace SpinelSem
 
 /-!
-# ブロックの中の return・proc の break・Integer の桁数つきの丸めの仕様の証明のための補題（段階14）
+# ブロックの中の return・proc の break・Integer の桁数つきの丸めの仕様の証明のための補題
 
 docs/decisions/2026-12-01-block-return.md。
 
 - `yield` で呼ばれたブロックの本体が `return v` で止まると、`yieldBlkO` が `retOut d v`（`d` はブロックの中の `frames` の長さ）にして
   返す（`yieldBlkO_ret`）。ブロックを渡した呼び出し（`callBlockO`）は、`d` が自分の直前の `frames` の長さなら `return v` に戻す
-  （`callBlockO_retOut`）。そこから先は段階12の `return` と同じで、ブロックを書いたメソッドの呼び出しが値 v にする
+  （`callBlockO_retOut`）。そこから先は`return` と同じで、ブロックを書いたメソッドの呼び出しが値 v にする
 - proc の本体の `break v` は `brkProc a v`（`a` は Proc の番地）。`&blk` を受け取るメソッドにブロックを書いた呼び出し（`homeO`）が
   値 v にする（`homeO_brkProc`）
 - `Integer#floor(-k)` などは、`1 ≤ k ≤ 18` で結果が範囲に収まれば `intRoundTo` の値（`intRoundN_neg`）
@@ -68,7 +68,7 @@ theorem table_proc_call_brk {ms : Methods} {k : Nat} {p : Nat} {ps : List String
   rw [table_succ]
   simp [invokeO, hf, hbt, hpt, invokeProcO, hh, hb, hp]
 
-/-- `&blk` を受け取るメソッドの本体が（`return` でない失敗で）止まると、呼び出しも同じ失敗で止まる（段階39 から、Ruby の例外ならローカル変数を戻す）。 -/
+/-- `&blk` を受け取るメソッドの本体が（`return` でない失敗で）止まると、呼び出しも同じ失敗で止まる（Ruby の例外ならローカル変数を戻す）。 -/
 theorem table_procArg_call_error {ms : Methods} {k : Nat} {g b : String} {m : MethodDef} {pv : Value} {ws : List Value}
     {c : Ctx} {st st2 : St} {e : Error}
     (hf : ms.find? (procArgName g) = none) (hbt : blockTarget? ms (procArgName g) = none)

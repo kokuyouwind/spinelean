@@ -32,10 +32,10 @@ theorem program_output (m : IntMode) :
 open SpinelSem SpinelSem.FromRuby
 
 /-!
-### 段階12: メソッドからの早期 return を使う Ruby のプログラムの定理
+### メソッドからの早期 return を使う Ruby のプログラムの定理
 
 `tests/programs/early_return.rb` を Ruby のまま書き、仕様をここで証明する（docs/decisions/2026-12-01-return.md）。
-流れは段階11（`Specs/Grades.lean`）と同じで、翻訳した Lean のコード（`FromRuby/EarlyReturn.lean` の `Code.«m»`）について
+流れは`Specs/Grades.lean`と同じで、翻訳した Lean のコード（`FromRuby/EarlyReturn.lean` の `Code.«m»`）について
 仕様を示し、一般の定理（`runDenote_correct`）で意味論（`runProgram`）の言葉にする。
 -/
 

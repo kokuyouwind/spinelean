@@ -30,7 +30,7 @@ theorem program_output (m : IntMode) :
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
 /-!
-### 段階128: `n.times.reverse_each` の Enumerator の `next`
+### `n.times.reverse_each` の Enumerator の `next`
 
 `n.times` の Enumerator を作る `times_enumr`、その `reverse_each` の Enumerator を作る `enumr_reverse_each_enumr` と、
 `next` の補題 `times_rev_next`・`times_rev_next_end`（EnumrRevNextLemmas.lean）を組み合わせる。

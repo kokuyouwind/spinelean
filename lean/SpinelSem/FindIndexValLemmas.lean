@@ -1,7 +1,7 @@
 import SpinelSem.PredIndexLemmas
 
 /-!
-# 段階59: 値を渡す `find_index(obj)` の一般の仕様
+# 値を渡す `find_index(obj)` の一般の仕様
 
 docs/decisions/2026-12-03-each-with-index-enumerator.md。Enumerable#find_index は、ブロックの代わりに値 `obj` を渡すと、
 `x == obj` が真になる最初の要素の添字を返す（CRuby の `find_index_i`、`rb_equal`。意味論の本体は `enumFindIndexM` の2つ目の枝で、

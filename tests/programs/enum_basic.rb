@@ -1,4 +1,4 @@
-# 段階18: 配列・Range・Hash の map・select（filter）・reject・sum（docs/decisions/2026-12-01-map-select-sum.md）
+# 配列・Range・Hash の map・select（filter）・reject・sum（docs/decisions/2026-12-01-map-select-sum.md）
 xs = [3, 1, 4, 1, 5, 9, 2, 6]
 puts xs.sum
 puts xs.sum(100)

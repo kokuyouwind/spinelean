@@ -1,4 +1,4 @@
-# 段階46: 組み込みの Array・Hash の Enumerable のメソッド（定理の対象。lean/SpinelSem/Specs/VoteTally.lean）
+# 組み込みの Array・Hash の Enumerable のメソッド（定理の対象。lean/SpinelSem/Specs/VoteTally.lean）
 votes = ["ruby", "lean", "ruby", "tla", "ruby", "lean"]
 counts = votes.tally
 p counts

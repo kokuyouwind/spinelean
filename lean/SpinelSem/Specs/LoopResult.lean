@@ -31,7 +31,7 @@ theorem program_output (m : IntMode) :
 
 
 /-!
-### 段階56: 値を使う位置の `loop` と StopIteration#result
+### 値を使う位置の `loop` と StopIteration#result
 
 `drain` は `xs.each` で作った Enumerator を `loop` の中で最後まで `next` し、`loop` の値（StopIteration#result）を返す。
 `arr_enum_next`（`next` は i 番目を返して位置を進める）、`arr_enum_next_end`（最後まで回ったら、`result` が配列の

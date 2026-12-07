@@ -1,4 +1,4 @@
-# rescue とクラス・lambda・引数の数のエラー（段階39）
+# rescue とクラス・lambda・引数の数のエラー
 class Acc
   attr_reader :n
   def initialize(n)

@@ -1,9 +1,9 @@
 import SpinelSem.EndlessStepLemmas
 
 /-!
-# 段階85: 終わりのない ArithmeticSequence の `first(n)`・`next`・`peek`
+# 終わりのない ArithmeticSequence の `first(n)`・`next`・`peek`
 
-docs/decisions/2026-12-05-endless-aseq.md。終わりのない列の `%each_pack` は自分では終わらないので、段階60 からの `PackStopsW`
+docs/decisions/2026-12-05-endless-aseq.md。終わりのない列の `%each_pack` は自分では終わらないので、の `PackStopsW`
 （値を `n` 個渡して終わる形）を満たさない。`first(n)`・`next`・`peek` はどれもブロックの `break` で `%each_pack` を止めるので、
 「遅くとも `N` 番目で `break` すれば止まる」形 `PackUntilW`（`YieldProtocol.lean`）と `PackSeqU`（`WithIndexLemmas.lean`）を前提にする。
 
@@ -123,7 +123,7 @@ theorem builtinEnumTarget_enumrTake :
       some (enumMethod "Enumerator" "take" [cmpA] [] ((enumTakeE (.var cmpA)).eachTo "%each_pack"), false) := by
   with_unfolding_all rfl
 
-/-- **Enumerator の `first(n)`・`take(n)` の一般の仕様**（`n ≥ 1`、段階86 で `take` を足した）: 番地 `a` の Enumerator の
+/-- **Enumerator の `first(n)`・`take(n)` の一般の仕様**（`n ≥ 1`、`take` を足した）: 番地 `a` の Enumerator の
 `%each_pack` が、結果の配列（番地 `h.length`）を書き換えてよい形で値 `f 0, f 1, ...` を順に渡し、`n - 1` 番目までに `break` で
 止まるなら（`PackUntilW`）、`first(n)`・`take(n)`（`g`）は `n` 個目を受け取ったところで止めて、新しい配列 `[f 0, ..., f (n - 1)]` を
 返す。出力とローカル変数は変えず、ヒープは末尾に足して、`%each_pack` が書き換えてよい番地だけを書き換える。どちらも
@@ -295,7 +295,7 @@ theorem int_step_inf_aseq {ms : Methods} {k : Nat} {a s : Int} {c : Ctx} {st : S
 
 /-! ## 終わりのない ArithmeticSequence の `first(n)` -/
 
-/-- **終わりのない ArithmeticSequence の `first(n)`・`take(n)`**（`n ≥ 1`、段階86 で `take` を足した）: 番地 `a` の Enumerator が内部の配列 `[a', a', nil, s, false]` の
+/-- **終わりのない ArithmeticSequence の `first(n)`・`take(n)`**（`n ≥ 1`、`take` を足した）: 番地 `a` の Enumerator が内部の配列 `[a', a', nil, s, false]` の
 `%aseq_y` を覚えていれば、`first(n)`・`take(n)`（`g`）は新しい配列 `[a', a' + s, ..., a' + (n - 1) * s]` を返す。値が Fixnum の範囲に収まり
 （`n - 1` 番目まで）、`n` が燃料より小さいこと。 -/
 theorem enumr_aseq_inf_take {ms : Methods} {k a w n : Nat} {fs : List (String × Value)} {a' s : Int} {g : String} {c : Ctx}

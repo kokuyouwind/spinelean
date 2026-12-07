@@ -1,4 +1,4 @@
-# 段階5: yield の細かい挙動（引数の数、値、入れ子、ブロックの変数の範囲、each の中の yield）
+# yield の細かい挙動（引数の数、値、入れ子、ブロックの変数の範囲、each の中の yield）
 class Box
   def initialize(v)
     @v = v

@@ -2,9 +2,9 @@ import SpinelSem.DropWhileLemmas
 import SpinelSem.FindIndexValLemmas
 
 /-!
-# 段階71: 組み込みの Range・Hash の `take_while`・`drop_while` と、Range の `find_index(obj)`
+# 組み込みの Range・Hash の `take_while`・`drop_while` と、Range の `find_index(obj)`
 
-docs/decisions/2026-12-03-range-hash-while.md。段階57・58 の `range_find_call`・`hash_find_index_call` と同じく、組み込みの Range・Hash の
+docs/decisions/2026-12-03-range-hash-while.md。`range_find_call`・`hash_find_index_call` と同じく、組み込みの Range・Hash の
 `take_while`・`drop_while`・`find_index(obj)` は Enumerable の本体（`builtinEnumTable` の `Range#take_while` など）が動かす。
 本体の `self.each { ... }` は、Range なら組み込みの `Range#each`（途中で止まる `each_range_stops'`）、Hash なら `%each_assoc`
 （`each_assoc_stops`。組ごとに新しい配列 `[k, v]` をヒープの末尾に作る）になる。
@@ -14,7 +14,7 @@ docs/decisions/2026-12-03-range-hash-while.md。段階57・58 の `range_find_ca
 - `hash_take_while_call`・`hash_drop_while_call`: ブロックが組の配列 `[k, v]` について状態を変えずに `q k v` を返すなら、結果は
   新しい配列で、その要素は `es.takeWhile`・`es.dropWhile` の組を順に表す配列（`HashPairs`: 要素は番地で、その番地の配列の中身が
   `[k, v]`）。状態はヒープの末尾が伸びるだけ
-- `range_find_index_val_call`・`range_find_index_int_call`: 値を渡す `find_index(obj)`（段階59 の Array 版の Range 版）
+- `range_find_index_val_call`・`range_find_index_int_call`: 値を渡す `find_index(obj)`（Array 版の Range 版）
 -/
 
 namespace SpinelSem

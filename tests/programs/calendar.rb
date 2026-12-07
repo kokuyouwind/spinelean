@@ -1,4 +1,4 @@
-# 段階10の目標プログラム: &&・||・!・複合代入・case/when（docs/decisions/2026-12-01-logic-case.md）
+# 目標プログラム: &&・||・!・複合代入・case/when（docs/decisions/2026-12-01-logic-case.md）
 
 # うるう年（&& と || の短絡評価）
 def leap?(y)

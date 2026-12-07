@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 # ふつうに書いた Ruby のプログラム（tests/spinelean_survey/*.rb）を bin/spinelean check に通し、
-# どれだけそのまま spinelean で通るかと、通らない理由の多い順を出す（段階33。docs/decisions/2026-12-01-balas-hints.md）。
+# どれだけそのまま spinelean で通るかと、通らない理由の多い順を出す（docs/decisions/2026-12-01-balas-hints.md）。
 # 機能を足したら流し直して、詰まりどころが減ったかを見る。make check には入れない（通らないのが前提のプログラムなので）
 #
 #   $CRUBY harness/spinelean_survey.rb [DIR]

@@ -1,5 +1,5 @@
 # lean-out-of-model: spinel
-# Spinel モードの Integer のあふれ（RangeError）を rescue したときは意味論の対象外（段階39）。
+# Spinel モードの Integer のあふれ（RangeError）を rescue したときは意味論の対象外。
 # CRuby では多倍長になるので rescue に入らない
 def big(n)
   x = 1

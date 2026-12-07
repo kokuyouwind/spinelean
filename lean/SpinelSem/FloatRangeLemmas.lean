@@ -3,7 +3,7 @@ import SpinelSem.EndlessStepLemmas
 import SpinelSem.FloatStepLemmas
 
 /-!
-# 段階97: Float の Range
+# Float の Range
 
 docs/decisions/2026-12-05-float-range.md。端の少なくとも一方が Float の Range（`Value.frange`）の仕様の証明に使う補題。
 
@@ -12,7 +12,7 @@ docs/decisions/2026-12-05-float-range.md。端の少なくとも一方が Float 
 - `frange_caseEq`: `when` の Float の範囲のパターンは同じ `cover?`
 - `frange_step_inv`: `(lo..hi).step(s) { ... }` は、`ruby_float_step` の値の列 `ys`（`floatStepAt` の `i` 番目）を順にブロックに渡し、
   受け手を返す（Integer の `step_inv` と同じ形）
-- `frange_step_le_end`: その値は終わりを越えない（段階47 の `fstepNext_not_past_end`）
+- `frange_step_le_end`: その値は終わりを越えない（`fstepNext_not_past_end`）
 - `frange_each_typeError`: 始まりが Float の Range の `each { ... }` は TypeError「can't iterate from Float」
 -/
 
@@ -21,7 +21,7 @@ namespace SpinelSem
 section Run
 variable {c : Ctx} {st : St} {mode : IntMode}
 
-/-- 端を倍精度にしたもの（Integer は round-to-nearest-even。`Value.toFloat?` と同じ）。段階99 の端のない側（`nil`）は
+/-- 端を倍精度にしたもの（Integer は round-to-nearest-even。`Value.toFloat?` と同じ）。端のない側（`nil`）は
 倍精度にならないので、仮に `+0.0` にする（使うのは端が数のときだけ）。 -/
 def RangeEnd.toF : RangeEnd → Float.Model
   | .int n => intToFloat n
@@ -29,7 +29,7 @@ def RangeEnd.toF : RangeEnd → Float.Model
   | .nil => posZero
   | .str _ => posZero
 
-/-- 段階99: 端のない側（`nil`）を足したので、端が数（`nil` でない）という前提をつけた。段階118: String の端を足したので、
+/-- 端のない側（`nil`）を足したので、端が数（`nil` でない）という前提をつけた。String の端を足したので、
 String でない（`hs`）という前提をつけた（既定値の `by simp` で、端が具体的な数なら今までどおり省ける）。 -/
 @[simp] theorem RangeEnd.toValue_toFloat (e : RangeEnd) (hn : e ≠ .nil := by simp) (hs : e.isStr = false := by simp) :
     e.toValue.toFloat? = some e.toF := by
@@ -44,7 +44,7 @@ theorem evalSend_frange (lo hi : RangeEnd) (x : Bool) (f : String) (vs : List Va
 theorem dispatch_frange (call : Callee) (lo hi : RangeEnd) (x : Bool) (f : String) (vs : List Value)
     (hf : (f = "<=>") = False := by simp) (hb : frangeFallback hi f = false := by first | decide | rfl) :
     dispatch call (.frange lo hi x) f vs c st = liftE st (frangeSend c.mode lo hi x f vs) := by
-  -- 段階119: `step` は `frangeFallback` なので、始まりが String の `step`（`strStepEnumrM`）には当たらない
+  -- `step` は `frangeFallback` なので、始まりが String の `step`（`strStepEnumrM`）には当たらない
   have hs : (lo.isStr && decide (f = "step")) = false := by
     cases hfs : decide (f = "step")
     · simp
@@ -111,8 +111,8 @@ theorem casePat_frange_float (m m' : Nat) (e e' : Int) (x : Bool) :
     CasePat.eval mode (.frange (.float false m e) (.float false m' e') x) =
       mkFRange (.float (floatLit m e)) (.float (floatLit m' e')) x := rfl
 
-/-- `(lo..hi).step(s) { ... }` は `fstepO`（`ruby_float_step`）。段階99: 終わりのない Range（`hi = nil`）の Integer の幅の `step` は
-`infStepO` にしたので、終わりが数という前提をつけた。段階119: 始まりのない Range の `step` は ArgumentError、String の Range の
+/-- `(lo..hi).step(s) { ... }` は `fstepO`（`ruby_float_step`）。終わりのない Range（`hi = nil`）の Integer の幅の `step` は
+`infStepO` にしたので、終わりが数という前提をつけた。始まりのない Range の `step` は ArgumentError、String の Range の
 `step` は `strStepO`・`strPlusNext` にしたので、始まりが nil でも String でもないという前提をつけた。 -/
 theorem blockSendO_frange_step (blk : List Value → St → Outcome Value) (bound : Nat) (lo hi : RangeEnd) (x : Bool) (s : Value)
     (hn : hi ≠ .nil := by simp) (hl : lo ≠ .nil := by simp) (hs : lo.isStr = false := by simp) :

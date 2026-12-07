@@ -1,4 +1,4 @@
-# 段階54: String の each_char と Integer の downto の Enumerator を next で回す。
+# String の each_char と Integer の downto の Enumerator を next で回す。
 # next の一般の仕様と、each_char・downto の Enumerator がその前提を満たすことから、どんな文字列・範囲でも
 # 文字の数・和になることを証明する（lean/SpinelSem/Specs/EnumPrimNext.lean）
 def char_count(s)

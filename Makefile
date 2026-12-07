@@ -74,7 +74,7 @@ gen-check: $(LEAN_DEP)
 float-check: $(LEAN_DEP)
 	$(CRUBY) harness/float_check.rb --seed 1 --lines 400 --files 3
 
-# format・String#%・print の差分テスト（ランダムな書式と値。固定シードの軽い版。段階49。docs/decisions/2026-12-03-format-print.md）
+# format・String#%・print の差分テスト（ランダムな書式と値。固定シードの軽い版。docs/decisions/2026-12-03-format-print.md）
 .PHONY: format-check
 format-check: $(LEAN_DEP)
 	$(CRUBY) harness/format_check.rb --seed 1 --lines 300 --files 2
@@ -97,12 +97,12 @@ int-times-check: $(LEAN_DEP)
 date-jd-check: $(LEAN_DEP)
 	$(CRUBY) harness/date_jd_check.rb --seed 1 --count 200
 
-# Float の step の CRuby・Spinel・意味論の一致（段階47。docs/decisions/2026-12-02-float-step.md）
+# Float の step の CRuby・Spinel・意味論の一致（docs/decisions/2026-12-02-float-step.md）
 .PHONY: float-step-check
 float-step-check: $(LEAN_DEP)
 	$(CRUBY) harness/float_step_check.rb --seed 1 --count 120
 
-# ブロックなしの step が返す ArithmeticSequence の差分テスト（固定シードの軽い版。段階81。docs/decisions/2026-12-04-arith-seq.md）
+# ブロックなしの step が返す ArithmeticSequence の差分テスト（固定シードの軽い版。docs/decisions/2026-12-04-arith-seq.md）
 .PHONY: arith-seq-check
 arith-seq-check: $(LEAN_DEP)
 	$(CRUBY) harness/arith_seq_check.rb --seed 1 --count 150
@@ -124,14 +124,14 @@ reports-check:
 fuzz-smoke: $(LEAN_DEP)
 	$(CRUBY) harness/fuzz.rb --smoke --no-shrink --seed 1 --count 60
 
-# bin/spinelean（spinelean のコマンド。段階22）が動くことと、harness/targets.txt の全対象の Specs/<Module>.lean の生成部分
-# （全体の出力の定理）がいまの Ruby ファイルから作り直したものと一致することの確認（bin/spinelean specs。段階25）。
-# tests/spinelean/*.rb は、check が意味論の対象外・fuel 切れを理由と止まった行つきで知らせることの確認（段階23。期待する出力は *.check）。
-# 段階33 から、spinelean の Ruby の外のところをまとめて説明と書き換えの案つきで出すことも確かめる。tests/spinelean/rewrites.rb は、その案で書いた
+# bin/spinelean（spinelean のコマンド）が動くことと、harness/targets.txt の全対象の Specs/<Module>.lean の生成部分
+# （全体の出力の定理）がいまの Ruby ファイルから作り直したものと一致することの確認（bin/spinelean specs）。
+# tests/spinelean/*.rb は、check が意味論の対象外・fuel 切れを理由と止まった行つきで知らせることの確認（期待する出力は *.check）。
+# spinelean の Ruby の外のところをまとめて説明と書き換えの案つきで出すことも確かめる。tests/spinelean/rewrites.rb は、その案で書いた
 # プログラムが CRuby・Spinel・意味論で一致することの確認
-# 段階24 から止まった行はメソッドやブロックの中まで出す。harness/locate_check.rb は、場所を探すために印を入れたプログラムが
+# 止まった行はメソッドやブロックの中まで出す。harness/locate_check.rb は、場所を探すために印を入れたプログラムが
 # tests/programs/*.rb で元と同じに動くことの確認。harness/spinelean_add_check.rb は、add が重すぎる証明を上限で止めて変更を元に戻し
-# --by-spec を案内すること、--by-spec で主張だけを作ること、ふつうの add が定理を証明することの確認（段階26。終わったら変更を元に戻す）
+# --by-spec を案内すること、--by-spec で主張だけを作ること、ふつうの add が定理を証明することの確認（終わったら変更を元に戻す）
 .PHONY: spinelean-smoke
 spinelean-smoke: spinelean-smoke-ro spinelean-specs spinelean-add-check
 	@echo "spinelean-smoke: ok"

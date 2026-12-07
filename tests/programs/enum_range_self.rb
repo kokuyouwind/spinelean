@@ -1,4 +1,4 @@
-# 段階111: 配列以外（Range）の each の Enumerator を、ブロックの中で同じ Enumerator の next を呼びながら回す。
+# 配列以外（Range）の each の Enumerator を、ブロックの中で同じ Enumerator の next を呼びながら回す。
 # と、条件によって next を呼ばない回があるブロック（docs/decisions/2026-12-06-enum-range-self.md）
 # map・select・reject・filter_map は覚えた Range を最初に読むだけなので、Range の要素を順にブロックに渡し続ける。
 # i 回目のブロックの e.next は、そのとき渡された要素と同じ値を返す

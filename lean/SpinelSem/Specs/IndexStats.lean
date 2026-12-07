@@ -32,7 +32,7 @@ theorem program_output (m : IntMode) :
 open SpinelSem SpinelSem.FromRuby
 
 /-!
-### 段階20: each_with_index・Hash の puts・Float の sum を使う Ruby のプログラムの定理
+### each_with_index・Hash の puts・Float の sum を使う Ruby のプログラムの定理
 
 `tests/programs/index_stats.rb` を Ruby のまま書き、仕様をここで証明する（docs/decisions/2026-12-01-each-with-index.md）。
 

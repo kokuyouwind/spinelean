@@ -76,7 +76,7 @@ theorem rs_next_end {k a i : Nat} {lo hi : Int} {c : Ctx} {st : St}
   rw [dispatch_ref _ _ (by decide) (by decide) (by decide)]; exact hnext
 
 /-!
-### 段階114: `select` のブロックの `next` が起こす StopIteration
+### `select` のブロックの `next` が起こす StopIteration
 
 `range_gap_sum(lo, hi)` は `e = (lo..hi).each` で先に1つ `next` してから、`e.select { |x| t += e.next - x }` を `rescue StopIteration` で
 囲む。`i` 回目のブロックでは `next` の位置は `i + 1` なので、`e.next` は `lo + (i + 1)` を返し、`t` は `i` から `i + 1` になる

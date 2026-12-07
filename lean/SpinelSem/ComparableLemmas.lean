@@ -4,7 +4,7 @@ import SpinelSem.ExcLemmas
 import SpinelSem.LogicLemmas
 
 /-!
-# 段階43: include Comparable の仕様の証明の補題
+# include Comparable の仕様の証明の補題
 
 docs/decisions/2026-12-02-module-comparable.md。`include Comparable` を書いたクラス `C` には、意味論が CRuby の compar.c と同じ手順の
 メソッド（`cmpClampMethod C` など）を写す。ここでは、`C#<=>` が整数を返す（状態を変えない）なら、`clamp`・`between?` が

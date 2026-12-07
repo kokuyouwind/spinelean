@@ -1,4 +1,4 @@
-# 段階34 の目標プログラム: split・upcase・downcase・reverse・even?・<<・join などのよく使う組み込みメソッド。
+# 目標プログラム: split・upcase・downcase・reverse・even?・<<・join などのよく使う組み込みメソッド。
 # docs/decisions/2026-12-01-common-builtins.md。仕様は lean/SpinelSem/Specs/WordTools.lean
 def palindrome?(s)
   t = s.downcase

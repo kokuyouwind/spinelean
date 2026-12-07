@@ -25,7 +25,7 @@ def exception_class(stderr)
 end
 
 # timeout（秒）を渡すと coreutils の timeout で包む。時間切れは exc = "Timeout"
-# mem（バイト）を渡すと、仮想メモリの大きさをそこまでに制限する（段階103: 終わりのない列を配列にしようとする Spinel のプログラムが
+# mem（バイト）を渡すと、仮想メモリの大きさをそこまでに制限する（終わりのない列を配列にしようとする Spinel のプログラムが
 # 環境のメモリを使い切らないように。reports/2026-12-04-arith-seq-array.md）
 def run(cmd, stdin_data: "", timeout: nil, mem: nil)
   cmd = ["timeout", "-k", "2", timeout.to_s, *cmd] if timeout

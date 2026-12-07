@@ -1,7 +1,7 @@
 import SpinelSem.UnshiftInsertLemmas
 
 /-!
-# 段階80: Array#rotate・rotate! の補題
+# Array#rotate・rotate! の補題
 
 docs/decisions/2026-12-04-slice-raise-rotate.md。
 

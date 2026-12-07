@@ -1,7 +1,7 @@
 import SpinelSem.YieldLemmas
 
 /-!
-# 段階7: block_given?・next・break の仕様の証明の補題
+# block_given?・next・break の仕様の証明の補題
 
 - `break v` を含むブロックを `yield` で呼ぶと、`yieldBlkO` が `brkOut d v`（`d` はブロックの中の `frames` の長さ）にして返す
   （`yieldBlkO_brk`）。ブロックを渡した呼び出し（`callBlockO`）は、`d` が自分の直前の `frames` の長さなら値 v で戻る（`callBlockO_brkOut`）
@@ -60,8 +60,8 @@ theorem yieldBlkO_ok {ps ls : List String} {run : St → Outcome Value} {ws : Li
   rcases hr with hr | hr <;> rw [yieldBlkO_cons h, hr] <;> rfl
 
 /-- ブロックを渡してメソッド `g` を呼ぶ: 本体が例外（や `brkOut`）で止まると、呼び出しも同じもので止まる（状態もそのまま。
-Ruby の例外で抜けたときにローカル変数を戻すのは、`callBlockO`。段階39）。
-段階12で、`return` でないこと（`he`。具体的な例外なら自動で示す）を前提に足した。 -/
+Ruby の例外で抜けたときにローカル変数を戻すのは、`callBlockO`）。
+`return` でないこと（`he`。具体的な例外なら自動で示す）を前提に足した。 -/
 theorem table_block_call_error {ms : Methods} {k : Nat} {g : String} {m : MethodDef} {vs : List Value} {c : Ctx}
     {st st2 : St} {e : Error} (hn : ms.find? (blockName g) = none) (ht : blockTarget? ms (blockName g) = some g)
     (hf : ms.find? g = some m) (hl : m.params.length = vs.length)

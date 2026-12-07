@@ -32,7 +32,7 @@ theorem program_output (m : IntMode) :
 
 
 /-!
-### 段階61: ブロックを覚える `chunk_while`・`slice_when` の Enumerator の `each`
+### ブロックを覚える `chunk_while`・`slice_when` の Enumerator の `each`
 
 `count_equal_runs` は `xs.chunk_while { |a, b| a == b }` の Enumerator を `each` で回して区切りの数を数え、`total_slice_size` は
 `xs.slice_when { |a, b| b < a }` の区切りの長さを足す。`%chunk_while_e`・`%slice_when_e` が組の配列と Enumerator を作ること
@@ -290,7 +290,7 @@ theorem total_slice_size_call (k pa : Nat) (xs : List Int) (c : Ctx) (st : St)
   exact ⟨_, table_call (m := SliceEach.«total_slice_size») rfl rfl hb, ho⟩
 
 /-!
-### 段階62: 区切りの中身を使う仕様（`longest_ascending`）
+### 区切りの中身を使う仕様（`longest_ascending`）
 
 `longest_ascending` は `xs.slice_when { |a, b| b <= a }` の区切り（増えていく区切り）を `each` で回し、区切りの長さの最大を
 `best = r.size if r.size > best` で求める。まず、返す値が区切りの長さの最大 `maxLen (ascRuns xs)` であることを示し

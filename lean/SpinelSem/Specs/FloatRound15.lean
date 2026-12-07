@@ -32,7 +32,7 @@ theorem program_output_cruby :
 open SpinelSem SpinelSem.FromRuby
 
 /-!
-### 段階15: 15 桁以上の `Float#round(n)`（CRuby の有理数の経路）
+### 15 桁以上の `Float#round(n)`（CRuby の有理数の経路）
 
 docs/decisions/2026-12-01-do-while-round15.md。`tests/programs/float_round_digits15.rb` の出力を CRuby モードで示し、
 Spinel モードでは意味論の対象外になること（Spinel は別の計算で CRuby と違う値を返すことがある。

@@ -1,4 +1,4 @@
-# String#to_i（10進、段階2）。0d の接頭辞と int64 を超える値は別のファイル
+# String#to_i（10進）。0d の接頭辞と int64 を超える値は別のファイル
 puts "42".to_i
 puts "-42".to_i
 puts "+7".to_i

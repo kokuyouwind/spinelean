@@ -1,4 +1,4 @@
-# 段階19（count・min・max・sort・inject）の目標プログラム。定理は lean/SpinelSem/Specs/FoldStats.lean。
+# count・min・max・sort・inject を使うプログラム。定理は lean/SpinelSem/Specs/FoldStats.lean。
 # docs/decisions/2026-12-01-count-sort-inject.md
 
 # t 以上の要素の数

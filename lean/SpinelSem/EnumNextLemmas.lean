@@ -2,9 +2,9 @@ import SpinelSem.NumMixLemmas
 import SpinelSem.BuiltinEnumLemmas
 
 /-!
-# 段階52: Enumerator#next と loop の一般の仕様
+# Enumerator#next と loop の一般の仕様
 
-docs/decisions/2026-12-03-enumerator-next-spec.md。段階51 で入れた外部イテレータ（`next` は `%each_pack` を最初から回し直して
+docs/decisions/2026-12-03-enumerator-next-spec.md。入れた外部イテレータ（`next` は `%each_pack` を最初から回し直して
 `@%pos` 番目で `break` する）について、組み込みの配列の `each` の Enumerator の一般の仕様を示す。
 
 - `arr_each_enumr`: ブロックなしの `xs.each` は、ヒープの末尾に位置 0 の Enumerator を作る
@@ -20,7 +20,7 @@ docs/decisions/2026-12-03-enumerator-next-spec.md。段階51 で入れた外部�
 
 namespace SpinelSem
 
-/-- 段階56: `result` つきの StopIteration を起こす内部のメソッド。 -/
+/-- `result` つきの StopIteration を起こす内部のメソッド。 -/
 theorem evalSend_stop_iteration (mode : IntMode) (m : String) (r : Value) :
     evalSend mode (.str m) "%stop_iteration" [r] = .error (.exc "StopIteration" m r) := by
   simp [evalSend, evalSendMore]
@@ -30,7 +30,7 @@ theorem primSendO_stop_iteration (mode : IntMode) (inv : String → List Value �
   have hb : isBuiltinMethod "String" "%stop_iteration" = true := by decide
   simp [primSendO, Value.className, hb, evalSend_stop_iteration, liftE]
 
-/-- 段階56: 例外のオブジェクトの `%result`（値を使う位置の `loop` が使う）。 -/
+/-- 例外のオブジェクトの `%result`（値を使う位置の `loop` が使う）。 -/
 theorem evalSend_exc_result (mode : IntMode) (c m : String) (r : Value) :
     evalSend mode (.exc c m r) "%result" [] = .ok r := by
   simp [evalSend, evalSendMore]
@@ -128,7 +128,7 @@ theorem arr_enum_pack_stops_v {ms : Methods} {k a b : Nat} {fs : List (String ×
         | (Except.ok v, st2) => _ | (Except.error e, st2) => _) = _
     rw [h]; rfl
 
-/-- **Enumerator の `%each_pack`**（ブロックつき。段階52 の形）: `arr_enum_pack_stops_v` の、回りきったときの値を書かない形。 -/
+/-- **Enumerator の `%each_pack`**（ブロックつき。形）: `arr_enum_pack_stops_v` の、回りきったときの値を書かない形。 -/
 theorem arr_enum_pack_stops {ms : Methods} {k a b : Nat} {fs : List (String × Value)} {ys : List Value} {c : Ctx}
     (hms : EnumrFree ms) (y : Blk) (st : St) (J : Nat → St → Prop) (Q : Error → St → Prop)
     (hf : fieldsGet st.heap a = some fs) (hrecv : Env.lookup fs enumrRecv = .ref "Array" b)
@@ -187,12 +187,12 @@ theorem lookup_filter_ite (env : Env) (x y : String) :
 theorem env_lookup_eq (env : Env) (x : String) : env.lookup x = (List.lookup x env).getD .nil := by
   cases h : List.lookup x env <;> simp [Env.lookup, h]
 
-/-- 段階56: 変数を1つ消した環境での参照。 -/
+/-- 変数を1つ消した環境での参照。 -/
 theorem lookup_filter1 (E : Env) (k y : String) :
     List.lookup y (List.filter (fun x => x.fst != k) E) = if y = k then none else List.lookup y E :=
   lookup_filter_ite E k y
 
-/-- 段階56: 変数を2つ消した環境での参照。 -/
+/-- 変数を2つ消した環境での参照。 -/
 theorem lookup_filter2 (E : Env) (k1 k2 y : String) :
     List.lookup y (List.filter (fun a => a.fst != k1 && a.fst != k2) E) =
       if y = k1 ∨ y = k2 then none else List.lookup y E := by
@@ -240,7 +240,7 @@ theorem sendBlock_ref (call : Callee) {cls : String} (a : Nat) {f : String} (hc 
         { c with blk := some (yieldBlkO blk.ps blk.ls (blk.body c)) }) st := by
   simp [sendBlock, blockDispatchO, hc, hh, hf]
 
-/-- `next` が回し直すときのブロックの本体（`enumrFetchE` の中）。段階56 から、止めないときは nil を返す。 -/
+/-- `next` が回し直すときのブロックの本体（`enumrFetchE` の中）。止めないときは nil を返す。 -/
 def enumrScanBody : Expr :=
   .ite (.binop .eq (.var enumI) (.var enumrK))
     (.seq (.assign enumR (.var enumX)) (.seq (.assign enumF (.bool true)) (.brk .nil)))
@@ -406,7 +406,7 @@ theorem arr_enum_next {ms : Methods} {k a b i : Nat} {ys : List Value} {c : Ctx}
     all_goals simp [env_lookup_set_ite, hrecv, hmeth, hdone]
 
 /-- **最後まで回った `next`**: 位置 `i` が配列の長さ以上なら、`next` は StopIteration（"iteration reached an end"）。
-ヒープは Enumerator の番地 `a` だけを書き換える（終わった印）。段階56: StopIteration の `result` は配列（`each` の値）。 -/
+ヒープは Enumerator の番地 `a` だけを書き換える（終わった印）。StopIteration の `result` は配列（`each` の値）。 -/
 theorem arr_enum_next_end {ms : Methods} {k a b i : Nat} {ys : List Value} {c : Ctx} {st : St} (hms : EnumrFree ms)
     (hE : ArrEnumAt st.heap a b i) (ha : arrGet st.heap b = some ys) (hi : ys.length ≤ i) (hfuel : ys.length < c.fuel)
     (hm : c.mode = .cruby ∨ ys.length < 9223372036854775807) :
@@ -578,7 +578,7 @@ theorem stopIter_catches_var (heap : Heap) :
   simp [rescueSelect, RescueArm.catches, classAncestorsH]
   simpa using h'
 
-/-- **値を使う位置の `loop` の一般の仕様**（段階56。`x = loop do ... end`）: ブロックの本体が、回るたびに不変条件 `I n` を `I (n + 1)` に
+/-- **値を使う位置の `loop` の一般の仕様**（`x = loop do ... end`）: ブロックの本体が、回るたびに不変条件 `I n` を `I (n + 1)` に
 進めて正常に終わるか、`result` が r の StopIteration で止まって `Q r` を満たすなら、`loop` は r（StopIteration#result）を返し、
 止まったときの状態は `Q r`。`Enumerator#next` の StopIteration なら r は `each` の値（配列の `each` なら配列）。 -/
 theorem loop_value {ms : Methods} {k : Nat} {ls : List String} {body : RubyM Value} {c : Ctx} {st : St}

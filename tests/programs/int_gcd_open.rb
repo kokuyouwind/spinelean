@@ -1,6 +1,6 @@
 # Spinel の builtins/integer.rb（2026.10.25、2814693f6）の Integer#gcd・lcm・gcdlcm を、組み込みクラスを開く形のまま
-# spinelean の Ruby に書き写したもの（段階40）。本体は Spinel のファイルと同じ（長いコメントだけ省いた）。
-# 段階39 の int_gcd.rb は、同じ本体を受け手を第1引数にしたトップレベルのメソッドに書き換えた版。
+# spinelean の Ruby に書き写したもの。本体は Spinel のファイルと同じ（長いコメントだけ省いた）。
+# int_gcd.rb は、同じ本体を受け手を第1引数にしたトップレベルのメソッドに書き換えた版。
 class Integer
   def gcd(other)
     if other.is_a?(Integer)

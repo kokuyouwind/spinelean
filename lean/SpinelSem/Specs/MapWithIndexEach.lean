@@ -30,7 +30,7 @@ theorem program_output (m : IntMode) :
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
 /-!
-### 段階105: `xs.map.with_index(1).each { |x, i| x * i }`
+### `xs.map.with_index(1).each { |x, i| x * i }`
 
 `weighted(xs)` は、ブロックなしの `map` と `with_index(1)` で Enumerator を2つ作り（`arr_map_enumr`・`with_index_enumr`）、
 外側の Enumerator の `each` にブロックを渡す。`each` は `with_index(1)` の本体を通って `map` にブロックを渡すので、ブロックの値

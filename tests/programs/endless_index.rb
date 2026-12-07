@@ -1,4 +1,4 @@
-# 段階102: 終わりのない ArithmeticSequence の each_with_index（docs/decisions/2026-12-05-frange-last-endless-index.md）
+# 終わりのない ArithmeticSequence の each_with_index（docs/decisions/2026-12-05-frange-last-endless-index.md）
 # 終わりのない列は自分では終わらないので、ブロックの break で止める
 
 # a, a + s, a + 2s, ... のうち、はじめて lim を越える値の添字

@@ -1,4 +1,4 @@
-# Range#=== と include? に Integer でない値を渡す（段階11）: Float は正確に比べ、数でない値は false
+# Range#=== と include? に Integer でない値を渡す: Float は正確に比べ、数でない値は false
 def t(x)
   case x
   when 1..5 then "in"

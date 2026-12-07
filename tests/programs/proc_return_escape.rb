@@ -1,4 +1,4 @@
-# 段階16: 作ったメソッドが終わった後で呼んだ proc の return は LocalJumpError（CRuby と Spinel で同じ）
+# 作ったメソッドが終わった後で呼んだ proc の return は LocalJumpError（CRuby と Spinel で同じ）
 # 同じメソッドの別の呼び出しの中で呼んでも、作った回の呼び出しではないので LocalJumpError
 def mk(n)
   proc { return n }

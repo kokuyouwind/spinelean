@@ -6,7 +6,7 @@ import SpinelSem.SliceRunLemmas
 
 docs/decisions/2026-12-04-yield-protocol.md。`ChunkModel.lean` の区切りのモデル（`chunkRuns`・`chunkRunsK`）について、区切りの
 中身の性質を示す。どれも要素の列の上の関数の性質で、意味論の評価によらない（`chunk_while`・`slice_when` の `SliceRunLemmas.lean` に
-あたる）。段階63・64・70・72・74・76 の補題のファイルに分かれていたものを1つに集めた。Ruby のコードの仕様では、`chunk` の
+あたる）。補題のファイルに分かれていたものを1つに集めた。Ruby のコードの仕様では、`chunk` の
 Enumerator の一般の仕様（`ChunkEachLemmas.lean` など）が渡す・返す区切りの列について、その中身を言うのに使う。
 
 | 性質 | キーがふつう（`chunkRuns`） | 特別なキーも扱う（`chunkRunsK`） |

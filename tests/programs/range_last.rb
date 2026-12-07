@@ -1,4 +1,4 @@
-# 段階100: Range#last(n)（rb_int_range_last）・Integer の Range の first(n)・Array#first(n)・last(n)
+# Range#last(n)（rb_int_range_last）・Integer の Range の first(n)・Array#first(n)・last(n)
 p (1..10).last(3)
 p (1...10).last(3)
 p (1..4).last(50)

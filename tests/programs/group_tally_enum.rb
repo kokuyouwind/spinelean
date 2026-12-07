@@ -1,4 +1,4 @@
-# 段階95: 状態を変えるブロックの group_by と、Range・include Enumerable の tally・group_by
+# 状態を変えるブロックの group_by と、Range・include Enumerable の tally・group_by
 # group_by・tally は Enumerable の本体が each でブロックを呼び、作業用の Hash に集める。
 # ブロックは呼び出し元の変数を書き換え、別の配列に足してよい。
 

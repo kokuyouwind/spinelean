@@ -1,6 +1,6 @@
 # spinel-bug: reports/2026-12-04-arith-seq-array.md
-# 段階112: ブロックなしの step が返す ArithmeticSequence を、ブロックの中で同じ列の next を呼びながら回す
-# （docs/decisions/2026-12-06-aseq-self.md）。map・select・reject・filter_map は覚えた内部の配列を最初に読むだけなので、
+# ブロックなしの step が返す ArithmeticSequence を、ブロックの中で同じ列の next を呼びながら回す
+# docs/decisions/2026-12-06-aseq-self.md 。map・select・reject・filter_map は覚えた内部の配列を最初に読むだけなので、
 # 列の値を順にブロックに渡し続ける。i 回目のブロックの e.next は、そのとき渡された値と同じ値を返す。
 # Spinel はこの列を配列として作るので、next が NoMethodError になる（T25）
 

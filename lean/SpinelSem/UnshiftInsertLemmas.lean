@@ -1,7 +1,7 @@
 import SpinelSem.ShiftUniqLemmas
 
 /-!
-# 段階79: Array#unshift・insert と、Float を含む uniq・-・delete の補題
+# Array#unshift・insert と、Float を含む uniq・-・delete の補題
 
 docs/decisions/2026-12-04-unshift-insert-float-keys.md。
 

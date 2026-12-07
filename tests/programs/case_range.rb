@@ -1,4 +1,4 @@
-# case の範囲のパターン（段階11）: a..b と a...b、負の端、Integer のパターンとの混在
+# case の範囲のパターン: a..b と a...b、負の端、Integer のパターンとの混在
 def grade(sc)
   case sc
   when 90..100 then "A"

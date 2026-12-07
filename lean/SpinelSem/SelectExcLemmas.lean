@@ -1,9 +1,9 @@
 import SpinelSem.MapExcLemmas
 
 /-!
-# 段階114: ブロックが例外で抜ける Enumerator の `select`・`reject`・`filter_map`
+# ブロックが例外で抜ける Enumerator の `select`・`reject`・`filter_map`
 
-docs/decisions/2026-12-06-select-exc.md。段階113 の `enumr_map_stopsE`（`MapExcLemmas.lean`）と同じ形で、`%each_pack` が
+docs/decisions/2026-12-06-select-exc.md。`enumr_map_stopsE`（`MapExcLemmas.lean`）と同じ形で、`%each_pack` が
 ブロックの `break` か例外で抜けてよい形（`ChunkStopsE`）で値を渡すときの `select`・`filter`・`find_all`・`reject`・`filter_map` の
 一般の仕様を示す。ブロックがどれも値を返せば集めた新しい配列を返し、どこかで例外で抜ければメソッドも同じ例外で止まる。
 
@@ -17,7 +17,7 @@ docs/decisions/2026-12-06-select-exc.md。段階113 の `enumr_map_stopsE`（`Ma
 
 namespace SpinelSem
 
-/-- **ブロックが例外で抜けてよい Enumerator の `select`・`filter`・`find_all` の一般の仕様**（段階114）: `enumr_map_stopsE` と同じ前提で、
+/-- **ブロックが例外で抜けてよい Enumerator の `select`・`filter`・`find_all` の一般の仕様**: `enumr_map_stopsE` と同じ前提で、
 `i` 回目のブロックは、値 `v'` を返して不変条件を `J (i + 1) (if v'.truthy then vs ++ [v] else vs)` に進めるか、例外で抜けて `Q` を
 満たすとする。このとき、ブロックがどれも値を返せばブロックの値が truthy の要素を集めた新しい配列（番地 `h.length`）を返し、
 例外で抜ければ同じ例外で止まって `Q` を満たす。`enumr_select_endWM` の正常に終わる形の、例外を許した形。 -/
@@ -158,7 +158,7 @@ theorem enumr_select_stopsE {ms : Methods} {k a n : Nat} {f : String} {c : Ctx} 
     refine ⟨_, _, rfl, .inr ⟨cl, m, rv, rfl, ?_⟩⟩
     simpa [popFrameSt] using hQ (s'.frames.headD E1)
 
-/-- **ブロックが例外で抜けてよい Enumerator の `reject` の一般の仕様**（段階114）: `enumr_select_stopsE` の、ブロックの値が truthy で
+/-- **ブロックが例外で抜けてよい Enumerator の `reject` の一般の仕様**: `enumr_select_stopsE` の、ブロックの値が truthy で
 ない要素を集める形。`enumr_reject_endWM` の正常に終わる形の、例外を許した形。 -/
 theorem enumr_reject_stopsE {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} {R : Nat → Heap → Value → Prop}
     (hms : NoDef ms "Enumerator#reject&")
@@ -296,7 +296,7 @@ theorem enumr_reject_stopsE {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} {R
     refine ⟨_, _, rfl, .inr ⟨cl, m, rv, rfl, ?_⟩⟩
     simpa [popFrameSt] using hQ (s'.frames.headD E1)
 
-/-- **ブロックが例外で抜けてよい Enumerator の `filter_map` の一般の仕様**（段階114）: `enumr_select_stopsE` の、truthy なブロックの値
+/-- **ブロックが例外で抜けてよい Enumerator の `filter_map` の一般の仕様**: `enumr_select_stopsE` の、truthy なブロックの値
 そのものを集める形。`enumr_filter_map_endWM` の正常に終わる形の、例外を許した形。 -/
 theorem enumr_filter_map_stopsE {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} {R : Nat → Heap → Value → Prop}
     (hms : NoDef ms "Enumerator#filter_map&")

@@ -2,15 +2,15 @@ import SpinelSem.ChunkReservedLemmas
 import SpinelSem.ChunkKeyWhileLemmas
 
 /-!
-# 段階74: キーつき `chunk` の Enumerator の `each_with_index`・`filter_map` と、予約された Symbol のキーの例外を `to_a`・`select`・`filter_map`・`partition` へ
+# キーつき `chunk` の Enumerator の `each_with_index`・`filter_map` と、予約された Symbol のキーの例外を `to_a`・`select`・`filter_map`・`partition` へ
 
 docs/decisions/2026-12-03-chunk-key-index.md。
 
 - `enumr_each_with_index_yields`: **Enumerator の `each_with_index` の一般の仕様**。`%each_pack` が値を順に渡すなら（`ChunkYields`）、
-  `each_with_index { |v, i| ... }` は `i` 番目の値と添字 `i` をブロックに渡す。段階105 で、覚えたメソッドが値を使うもの（`map` など）
+  `each_with_index { |v, i| ... }` は `i` 番目の値と添字 `i` をブロックに渡す。覚えたメソッドが値を使うもの（`map` など）
   でないという前提を外した（値を集める形は `MapWithIndexLemmas.lean`）
-- `enumr_chunk_each_with_indexK`・`enumr_chunk_filter_mapK`: キーが `ChunkKey`（段階70）の `chunk` の Enumerator の場合
-- `enumr_to_a_errW`・`enumr_select_errW`・`enumr_filter_map_errW`・`enumr_partition_errW`: 段階73 の `enumr_map_errW` と同じ形の、
+- `enumr_chunk_each_with_indexK`・`enumr_chunk_filter_mapK`: キーが `ChunkKey`の `chunk` の Enumerator の場合
+- `enumr_to_a_errW`・`enumr_select_errW`・`enumr_filter_map_errW`・`enumr_partition_errW`: `enumr_map_errW` と同じ形の、
   `%each_pack` が途中で例外で止まるとき（`ChunkErrW`）の一般の仕様
 - `enumr_chunk_to_a_errK`・`enumr_chunk_select_errK`・`enumr_chunk_filter_map_errK`・`enumr_chunk_partition_errK`:
   予約された Symbol のキーで止まる `chunk` の Enumerator の場合
@@ -177,7 +177,7 @@ theorem enumr_chunk_each_with_indexK {ms : Methods} {k a w b p : Nat} {fs : List
 
 /-! ## `filter_map` -/
 
-/-- 段階70 の形（キーに `ChunkKey` を許す）の `enumr_chunk_filter_map`（段階65）: 区切り `[キー, 要素の配列]`（`chunkRunsK`）を
+/-- 形（キーに `ChunkKey` を許す）の `enumr_chunk_filter_map`: 区切り `[キー, 要素の配列]`（`chunkRunsK`）を
 順にブロックに渡し、ブロックの値のうち truthy なものを集めた新しい配列を返す。 -/
 theorem enumr_chunk_filter_mapK {ms : Methods} {k a w b p : Nat} {fs : List (String × Value)} {c : Ctx} {h : Heap}
     {ys ks : List Value}
@@ -290,7 +290,7 @@ theorem enumr_partition_errW {ms : Methods} {k a n : Nat} {cl m : String} {rv : 
 
 /-! ## 途中の要素で止まる（予約された Symbol のキーかブロックの例外。`ChunkStop`）`chunk` の Enumerator の `to_a`・`select`・`filter_map`・`partition` -/
 
-/-- **`chunk` の Enumerator の `to_a`・`entries` が途中の要素で止まる**（段階87）:
+/-- **`chunk` の Enumerator の `to_a`・`entries` が途中の要素で止まる**:
 `xs` の先頭の `ks.length` 個のキーが `ChunkKey` で、次の要素で止まる（`ChunkStop`: キーが予約された Symbol か、ブロック（Proc）
 が例外 `.exc cl msg rv` を起こす）なら、同じ例外で止まる。出力は変わらず、止まるまでに結果の配列（番地 `h.length`）に集めたのは、
 それまでに閉じた区切り `(chunkAccK _).2`。 -/
@@ -339,7 +339,7 @@ theorem enumr_chunk_to_a_errK {ms : Methods} {k a w b p : Nat} {f : String} {fs 
       ∃ vs, arrGet s'.heap h.length = some vs ∧ RunsAtF (h.length + 1) s'.heap vs (chunkAccK (ks.zip ys)).2 :=
   enumr_chunk_to_a_errG htgt hms hpc hms0 hms1 hms2 hf hrecv hmeth hw ha hj hfuel hkey (.reserved hkeyr hr) hck st hst
 
-/-- **`chunk` の Enumerator の `select`・`filter`・`find_all` が途中の要素で止まる**（段階87）:
+/-- **`chunk` の Enumerator の `select`・`filter`・`find_all` が途中の要素で止まる**:
 `xs` の先頭の `ks.length` 個のキーが `ChunkKey` で、次の要素で止まる（`ChunkStop`: キーが予約された Symbol か、ブロック（Proc）
 が例外 `.exc cl msg rv` を起こす）なら、それまでに閉じた区切りを順にブロックに渡したあと、同じ例外で止まる。 -/
 theorem enumr_chunk_select_errG {ms : Methods} {k a w b p : Nat} {f : String} {fs : List (String × Value)} {c : Ctx}
@@ -401,7 +401,7 @@ theorem enumr_chunk_select_errK {ms : Methods} {k a w b p : Nat} {f : String} {f
   enumr_chunk_select_errG htgt hms hpc hms0 hms1 hms2 hf hrecv hmeth hw ha hj hfuel hkey (.reserved hkeyr hr) hck Y st J hst hJe
     hJh hJq hJ0 hY
 
-/-- **`chunk` の Enumerator の `filter_map` が途中の要素で止まる**（段階87）:
+/-- **`chunk` の Enumerator の `filter_map` が途中の要素で止まる**:
 `xs` の先頭の `ks.length` 個のキーが `ChunkKey` で、次の要素で止まる（`ChunkStop`: キーが予約された Symbol か、ブロック（Proc）
 が例外 `.exc cl msg rv` を起こす）なら、それまでに閉じた区切りを順にブロックに渡したあと、同じ例外で止まる。 -/
 theorem enumr_chunk_filter_map_errG {ms : Methods} {k a w b p : Nat} {fs : List (String × Value)} {c : Ctx}
@@ -462,7 +462,7 @@ theorem enumr_chunk_filter_map_errK {ms : Methods} {k a w b p : Nat} {fs : List 
   enumr_chunk_filter_map_errG hms hms0 hms1 hms2 hf hrecv hmeth hw ha hj hfuel hkey (.reserved hkeyr hr) hck Y st J hst hJe hJh
     hJq hJ0 hY
 
-/-- **`chunk` の Enumerator の `partition` が途中の要素で止まる**（段階87）:
+/-- **`chunk` の Enumerator の `partition` が途中の要素で止まる**:
 `xs` の先頭の `ks.length` 個のキーが `ChunkKey` で、次の要素で止まる（`ChunkStop`: キーが予約された Symbol か、ブロック（Proc）
 が例外 `.exc cl msg rv` を起こす）なら、それまでに閉じた区切りを順にブロックに渡して2つの配列に分けたあと、同じ例外で止まる。 -/
 theorem enumr_chunk_partition_errG {ms : Methods} {k a w b p : Nat} {fs : List (String × Value)} {c : Ctx}

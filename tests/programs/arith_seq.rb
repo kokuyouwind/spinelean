@@ -1,4 +1,4 @@
-# 段階81: ブロックなしの step が返す ArithmeticSequence（docs/decisions/2026-12-04-arith-seq.md）
+# ブロックなしの step が返す ArithmeticSequence（docs/decisions/2026-12-04-arith-seq.md）
 # Spinel は ArithmeticSequence を配列として作るので、begin・end・step・exclude_end?・next・== と、端を含まない空の列の
 # first・last は CRuby と違う（reports/2026-12-04-arith-seq-array.md、回帰は tests/programs/spinel_bug_arith_seq_array.rb）。
 # ここでは CRuby と Spinel が一致する使い方だけを書く

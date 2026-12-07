@@ -33,11 +33,11 @@ theorem program_output (m : IntMode) :
 
 
 /-!
-### 段階69: `chunk`・`slice_when` の Enumerator の `take_while` と区切りの極大性
+### `chunk`・`slice_when` の Enumerator の `take_while` と区切りの極大性
 
 `long_head_runs` は `chunk` の Enumerator の `take_while`（`ChunkTakeWhileLemmas.lean` の `enumr_chunk_take_while`）、
 `long_ascent_prefix` は `slice_when` の Enumerator の `take_while`（`enumr_slice_take_while_v`）を使う。区切りのモデルは
-段階64 の `evenRuns`・段階62 の `ascRuns`。`long_ascent_prefix_spec`・`long_ascents_maximal` は、区切りが両どなりで切れていること
+`evenRuns`・`ascRuns`。`long_ascent_prefix_spec`・`long_ascents_maximal` は、区切りが両どなりで切れていること
 （`sliceRuns_maximal`）から、返す区切りがそれ以上どちらにも伸ばせない（極大な）増えていく部分であることを述べる。
 -/
 
@@ -344,7 +344,7 @@ theorem long_ascent_prefix_spec (k pa : Nat) (xs : List Int) (c : Ctx) (st : St)
   subst h2
   exact ⟨l, seg, m, h1, rfl, by simpa using hr2, h4, h5, h6⟩
 
-/-- **`long_ascents`（段階65、`tests/programs/slice_map.rb`）の仕様に極大性を足したもの**: `xs.slice_when { |a, b| b <= a }.select
+/-- **`long_ascents`（`tests/programs/slice_map.rb`）の仕様に極大性を足したもの**: `xs.slice_when { |a, b| b <= a }.select
 { |r| r.size >= 2 }` が返す区切りは、どれも `xs` の長さ2以上の狭義に増えていく連続した部分で、どちらにも伸ばせない。 -/
 theorem long_ascents_maximal (k pa : Nat) (xs : List Int) (c : Ctx) (st : St)
     (ha : arrGet st.heap pa = some (xs.map .int)) (hfuel : xs.length < c.fuel) :

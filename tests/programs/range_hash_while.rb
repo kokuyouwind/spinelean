@@ -1,4 +1,4 @@
-# 段階71: 組み込みの Range・Hash の take_while・drop_while と、Range の find_index(obj)。
+# 組み込みの Range・Hash の take_while・drop_while と、Range の find_index(obj)。
 # 一般の仕様（lean/SpinelSem/RangeHashWhileLemmas.lean）から、どんな Integer の範囲・Hash でも
 # 「先頭から続く t より小さい数」「それを捨てた残り」「値が t より大きい組が続くあいだの組」「n の添字」に
 # なることを証明する（lean/SpinelSem/Specs/RangeHashWhile.lean）

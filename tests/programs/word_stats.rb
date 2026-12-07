@@ -1,4 +1,4 @@
-# 段階45: 残りの Enumerable・each_with_object・step（定理の対象。lean/SpinelSem/Specs/WordStats.lean）
+# 残りの Enumerable・each_with_object・step（定理の対象。lean/SpinelSem/Specs/WordStats.lean）
 class WordList
   include Enumerable
 

@@ -32,7 +32,7 @@ theorem program_output (m : IntMode) :
 open SpinelSem.FromRuby
 
 /-!
-### 段階39: Spinel の builtins/integer.rb の gcd・lcm
+### Spinel の builtins/integer.rb の gcd・lcm
 
 docs/decisions/2026-12-02-raise-rescue-defaults.md。Spinel 自身の Ruby で書いた `Integer#gcd`・`Integer#lcm` の本体
 （受け手を第1引数 `x` にしたもの）について、次を示す。

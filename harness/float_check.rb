@@ -1,7 +1,7 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 
-# Float の差分テスト（段階6。docs/decisions/2026-11-30-float.md）。
+# Float の差分テスト（docs/decisions/2026-11-30-float.md）。
 #
 # ランダムな倍精度の値と演算を並べた Ruby のプログラムを作り、CRuby・Spinel・意味論（CRuby モード / Spinel モード）で
 # 実行して stdout を比べる。意味論の Float#to_s（最短の10進表記、floatToS）・リテラルの丸め（floatLit）・
@@ -88,7 +88,7 @@ def line(rng)
   when 11 then "puts #{lit(a)}.to_f == #{lit(a)}"
   when 12 then "puts((#{lit(a)} + #{lit(b)}) * #{lit(b)} - #{lit(a)} / #{lit(b)})"
   when 14, 15
-    # 段階9: Float#%（右辺は 0 でない値。0 で割る例外は tests/programs/float_mod_zero.rb で見る）
+    # Float#%（右辺は 0 でない値。0 で割る例外は tests/programs/float_mod_zero.rb で見る）
     b = 2.5 if b.zero?
     m = n.zero? ? 7 : n
     # CRuby と Spinel で符号の合わせ方が違う組（積 y * mod のアンダーフロー。tests/programs/float_mod_underflow.rb）は作らない
@@ -99,7 +99,7 @@ def line(rng)
                 end
     mod_sign_differs?(x, y) ? "puts #{lit(a)} % 3.0" : "puts #{src}"
   when 16, 17
-    # 段階9: Float#round(nd)（1 ≦ nd ≦ 14 と、それを超える桁数がそのまま / 0.0 になる場合）。
+    # Float#round(nd)（1 ≦ nd ≦ 14 と、それを超える桁数がそのまま / 0.0 になる場合）。
     # Spinel は 0 でない値から -0.0 になる結果を 0.0 にする（意味論の対象外）ので、その組は作らない
     x = rng.rand(3).zero? ? a : round_target(rng)
     nd = rng.rand(4).zero? ? rng.rand(15..40) : rng.rand(1..14)
@@ -107,7 +107,7 @@ def line(rng)
     x = -x if x.finite? && !x.zero? && x.round(nd).zero? && (1.0 / x.round(nd)).negative?
     "puts #{lit(x)}.round(#{nd})"
   when 18, 19, 20
-    # 段階13: Float#floor(nd) / Float#ceil(nd)（1 ≦ nd ≦ 22 と、それを超える桁数がそのまま / 0.0 になる場合）。
+    # Float#floor(nd) / Float#ceil(nd)（1 ≦ nd ≦ 22 と、それを超える桁数がそのまま / 0.0 になる場合）。
     # 桁数は半分ほどリテラルでない式 `(nd + 0)` にする（Spinel は別の経路でコンパイルする）
     m = %w[floor ceil].sample(random: rng)
     x = rng.rand(3).zero? ? a : floor_target(rng)
@@ -156,7 +156,7 @@ def round_short_circuit?(x, nd)
   over || under
 end
 
-# 段階15: 15 桁以上の round（CRuby は有理数で計算する。docs/decisions/2026-12-01-do-while-round15.md）。
+# 15 桁以上の round（CRuby は有理数で計算する。docs/decisions/2026-12-01-do-while-round15.md）。
 # Spinel は別の計算で CRuby と違う値になることがある（reports/2026-12-01-float-round-15-digits.md）ので、CRuby とだけ比べる。
 # 桁が精度を超えない（そのまま返さない）・小さすぎない（0.0 にしない）桁数を選ぶ。指数はふつうの大きさと、非正規化数の近くの両方
 def round15_line(rng)
@@ -171,7 +171,7 @@ def round15_line(rng)
   "puts #{lit(x)}.round(#{rng.rand(lo..hi)})"
 end
 
-# 負の桁数の round・floor・ceil（段階13 で floor・ceil を足した。Spinel は倍精度で計算するので Spinel モードでは対象外。CRuby と意味論の CRuby モードだけを比べる）
+# 負の桁数の round・floor・ceil（floor・ceil を足した。Spinel は倍精度で計算するので Spinel モードでは対象外。CRuby と意味論の CRuby モードだけを比べる）
 def cruby_only_line(rng)
   return round15_line(rng) if rng.rand(2).zero?
   a = rand_float(rng)

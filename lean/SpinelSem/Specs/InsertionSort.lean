@@ -32,11 +32,11 @@ theorem program_output (m : IntMode) :
 open SpinelSem.FromRuby
 
 /-!
-### 段階4: ヒープ・配列・ブロックを使う Ruby のプログラムの定理
+### ヒープ・配列・ブロックを使う Ruby のプログラムの定理
 
 `tests/programs/binary_search.rb`（二分探索）、`tests/programs/insertion_sort.rb`（その場で並べ替える挿入ソート）、
 `tests/programs/stack.rb`（配列を中に持つスタックのクラス）を Ruby のまま書き、仕様をここで証明する。
-流れは段階1〜3と同じで、翻訳した Lean のコード（`FromRuby/*.lean` の `Code`）について仕様を示す。
+流れは前と同じで、翻訳した Lean のコード（`FromRuby/*.lean` の `Code`）について仕様を示す。
 ヒープは分離論理を使わず、番地と中身をそのまま書く（docs/decisions/2026-11-30-heap-array-block.md）。
 -/
 

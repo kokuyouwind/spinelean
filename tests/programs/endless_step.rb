@@ -1,4 +1,4 @@
-# 段階84: 終わりのない step と、キーワード引数の step（docs/decisions/2026-12-04-endless-step.md）
+# 終わりのない step と、キーワード引数の step（docs/decisions/2026-12-04-endless-step.md）
 # Spinel は to: なしの step(by: s) を TypeError にする（reports/2026-12-04-step-by-only.md、回帰は
 # tests/programs/spinel_bug_step_by_only.rb）ので、終わりのない列は位置の引数の step(nil, s) で書く
 

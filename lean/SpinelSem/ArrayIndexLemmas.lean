@@ -3,12 +3,12 @@ import SpinelSem.HashEqLemmas
 import SpinelSem.BuiltinLemmas
 
 /-!
-# 段階77: Array#index・Array#delete・Array#uniq・Array#- の一般の仕様
+# Array#index・Array#delete・Array#uniq・Array#- の一般の仕様
 
 docs/decisions/2026-12-03-array-index-delete-uniq.md。
 
 - `arr_index_val_call`・`arr_index_int_call`・`arr_index_call`: Array#index（CRuby 4.0.4 では `find_index` と同じ `rb_ary_index`）。
-  意味論の本体は Enumerable#find_index と同じ `enumFindIndexE` なので、段階46・59 の `find_index` の証明と同じ形で示す
+  意味論の本体は Enumerable#find_index と同じ `enumFindIndexE` なので、`find_index` の証明と同じ形で示す
 - `deleteEqE_ints`・`arr_delete_int_run`: Integer の配列の `delete(n)`。`n` を取り除いた列をその番地に書き、`n` があれば `n`、なければ
   nil を返す（なければ配列を書き換えない）
 - `arr_diff_run`・`arr_diff_ints`: 配列どうしの `-`。要素がどれも `eqlPlain`（Integer・String・Symbol・nil・true・false）なら、
@@ -258,7 +258,7 @@ theorem arr_diff_run {mode : IntMode} {st : St} {a b : Nat} {xs ys : List Value}
     simp only [binopO, arrDiffO, ha, hb, hn, hl, hnan, hf]
     simp
 
-/-- **配列どうしの `-`（`eql?` で比べる。段階89）**: 要素がどれも `eqlLike`（Integer・String・Symbol・nil・true・false・Float）で、
+/-- **配列どうしの `-`（`eql?` で比べる）**: 要素がどれも `eqlLike`（Integer・String・Symbol・nil・true・false・Float）で、
 両辺に NaN があるのでなければ、`a - b` は、右辺のどの要素とも `eql?` で等しくない（`keyNorm` でそろえて違う。-0.0 と 0.0 は
 等しい）左辺の要素を順に並べた新しい配列をヒープの末尾に作る。 -/
 theorem arr_diff_eql_run {mode : IntMode} {st : St} {a b : Nat} {xs ys : List Value} (ha : arrGet st.heap a = some xs)

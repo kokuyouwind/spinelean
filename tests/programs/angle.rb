@@ -1,4 +1,4 @@
-# 段階9（Float の % と round(n)）の目標プログラム: 角度の正規化・2つの角度の差・小数点以下 n 桁の表示。
+# Float の % と round(n) を使うプログラム: 角度の正規化・2つの角度の差・小数点以下 n 桁の表示。
 # 定理は lean/SpinelSem/Specs/Angle.lean。
 def normalize_deg(a)
   a % 360.0

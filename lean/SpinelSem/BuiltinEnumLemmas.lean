@@ -1,9 +1,9 @@
 import SpinelSem.EnumMoreLemmas
 
 /-!
-# 段階46: 組み込みのクラスの Enumerable と、途中で止まるメソッドの一般の仕様
+# 組み込みのクラスの Enumerable と、途中で止まるメソッドの一般の仕様
 
-docs/decisions/2026-12-02-builtin-enum.md。段階45 の `EachStops`（途中で止まりうる `each` の高階の仕様）から、
+docs/decisions/2026-12-02-builtin-enum.md。`EachStops`（途中で止まりうる `each` の高階の仕様）から、
 `find` と同じ形で `any?`（ブロックつき）・`first`（引数なし）・`include?` の一般の仕様を出す。
 -/
 

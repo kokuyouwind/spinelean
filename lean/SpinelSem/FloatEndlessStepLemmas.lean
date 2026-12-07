@@ -3,9 +3,9 @@ import SpinelSem.FloatStepLemmas
 import SpinelSem.FloatFiniteLemmas
 
 /-!
-# 段階103: Float の終わりのない `step`（ブロックつき）
+# Float の終わりのない `step`（ブロックつき）
 
-docs/decisions/2026-12-05-endless-with-index.md。段階84 で、終わりのない `step` の始まりか幅が Float のとき、意味論は CRuby の
+docs/decisions/2026-12-05-endless-with-index.md。終わりのない `step` の始まりか幅が Float のとき、意味論は CRuby の
 `num_step` と同じく終わりを幅の向きの Float の無限大にして `ruby_float_step`（`fstepO`）で回すようにした（`numStepO`）。
 ここでは、ブロックが `break` で止めるまで `i * unit + beg` を順に渡すことを示す。
 
@@ -14,8 +14,8 @@ docs/decisions/2026-12-05-endless-with-index.md。段階84 で、終わりのな
 - `floatModel_lt_inf_left`・`floatModel_lt_neginf_right`: 正の無限大より大きい値、負の無限大より小さい値はない（IEEE の比較）
 - `ordGt_cmpFloat`・`ordLt_cmpFloat`: 意味論の Float の `>`・`<` は IEEE の `<`（仕様を `Float.Model.lt` で書くため）
 
-回数 `floatStepSize`（終わりが無限大なら無限大）と、`i` を倍精度にした値が無限大より小さいことは、段階103 では前提にした
-（`hsz`・`hidx`）。段階104 で `FloatFiniteLemmas.lean` がどちらも一般に示したので、前提を外した形を足した:
+回数 `floatStepSize`（終わりが無限大なら無限大）と、`i` を倍精度にした値が無限大より小さいことは、は前提にした
+（`hsz`・`hidx`）。`FloatFiniteLemmas.lean` がどちらも一般に示したので、前提を外した形を足した:
 
 - `float_step_inf_breaks_fin`: **始まり `a` が有限で、止まるまでの回数 `N` が `2^970` より小さければ成り立つ形**（`hsz`・`hidx` を外した）
 - `int_float_step_inf_breaks`: **Integer の受け手で幅が Float の終わりのない `a.step(nil, u) { ... }`**（`|a| < 2^970`）

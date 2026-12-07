@@ -2,7 +2,7 @@ import SpinelSem.EnumrChainLemmas
 import SpinelSem.EnumPeekLemmas
 
 /-!
-# 段階125: Integer の Range の `size`
+# Integer の Range の `size`
 
 docs/decisions/2026-12-07-int-range-size.md。端がどちらも Integer の Range の `size`（CRuby の `range_size`）は要素の数
 `rangeSize a b x` で、`count` と同じ。Range の Enumerator の `size`（`enumrRecvSizeE`）も受け手の `size` をそのまま呼ぶ。

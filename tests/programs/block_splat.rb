@@ -1,4 +1,4 @@
-# 段階48: 引数が2つ以上のブロックが配列1つを受け取って分解する形、chunk_while・slice_when（to_a まで）、String の配列の min・max・minmax・sort
+# 引数が2つ以上のブロックが配列1つを受け取って分解する形、chunk_while・slice_when（to_a まで）、String の配列の min・max・minmax・sort
 pairs = [[1, 2], [3, 4], [5, 6]]
 p pairs.map { |a, b| a * b }
 pairs.each { |a, b| puts "#{a}-#{b}" }

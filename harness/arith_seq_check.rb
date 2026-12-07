@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-# 段階81（docs/decisions/2026-12-04-arith-seq.md）: ブロックなしの step が返す ArithmeticSequence の差分テスト。
+# docs/decisions/2026-12-04-arith-seq.md: ブロックなしの step が返す ArithmeticSequence の差分テスト。
 #
 # ランダムな始まり・終わり・幅（Integer と Float、逆向き、空の列、端を含まない Range、`(a..b) % s`）で ArithmeticSequence を作り、
 # 2つのプログラムを実行して比べる。
@@ -79,10 +79,10 @@ cruby_only = cases.each_with_index.map do |(recv, _, odd_last), i|
     "begin\n  puts q.next.inspect\nrescue StopIteration\n  puts \"stop\"\nend\n"
 end
 
-# 段階84（docs/decisions/2026-12-04-endless-step.md）: キーワード引数の step と終わりのない step。
+# docs/decisions/2026-12-04-endless-step.md: キーワード引数の step と終わりのない step。
 # - キーワード引数（`to:` を含む形）の ArithmeticSequence とブロックつきの呼び出しは、位置の引数の形と同じ値になるかを3者で比べる
 # - 終わりのない列（`b.step`・`b.step(nil, s)`）の first(n)・first・size・take・find・break で止める each・ブロックつきの呼び出し、
-#   段階85 から Integer の列の next・peek（3者で比べる）
+#   Integer の列の next・peek（3者で比べる）
 # - `by:` だけの形（終わりがない）は Spinel が TypeError にする（reports/2026-12-04-step-by-only.md）ので CRuby と意味論で比べる。
 #   Float が絡む終わりのない列にブロックを渡す形と、終わりが Float の無限大の形も Spinel が違うので同じ（T26）
 kw_common = []
@@ -119,7 +119,7 @@ ends.each_with_index do |(pos, kw, n, lim, s, float), i|
   # Float が絡む終わりのない列にブロックを渡すと、Spinel は TypeError か違う値（reports/2026-12-04-float-step-endless-block.md）
   (float ? kw_cruby : kw_common) << body.call(pos, "e")
   kw_cruby << body.call(kw, "b")
-  # 段階85: 終わりのない列の外部イテレータ（next・peek）と first(n) の組み合わせ。Integer の列は Spinel も一致する
+  # 終わりのない列の外部イテレータ（next・peek）と first(n) の組み合わせ。Integer の列は Spinel も一致する
   unless float
     kw_common << "r#{i} = #{pos}\nputs \"n#{i}: \#{r#{i}.next.inspect} \#{r#{i}.next.inspect} \#{r#{i}.peek.inspect} " \
                  "\#{r#{i}.next.inspect} \#{r#{i}.first(#{n}).inspect} \#{r#{i}.next.inspect}\"\n"

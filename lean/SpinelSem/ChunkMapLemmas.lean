@@ -2,11 +2,11 @@ import SpinelSem.ChunkEachLemmas
 import SpinelSem.ChunkRunLemmas
 
 /-!
-# 段階63: ブロックを覚える `chunk` の Enumerator の `map`
+# ブロックを覚える `chunk` の Enumerator の `map`
 
 docs/decisions/2026-12-03-chunk-map.md。`xs.chunk { |x| key }.map { |k, v| ... }` は、Enumerator の `map`（Enumerable の本体の
 `each` を `%each_pack` にしたもの）が、呼び出しの前に作った結果の配列 `%r` に、ブロックの値を `<<` で足していく。
-`<<` はヒープの決まった番地を書き換えるので、段階60 の `ChunkYields`（ブロックはヒープを末尾に伸ばすだけ）では扱えない。
+`<<` はヒープの決まった番地を書き換えるので、`ChunkYields`（ブロックはヒープを末尾に伸ばすだけ）では扱えない。
 そこで、書き換えてよい番地 `W` を引数にした `ChunkYieldsW`（`YieldProtocol.lean`）を使う。`chunk` の Enumerator の `%each_pack` が
 `ChunkYieldsW` を満たすこと（`enumr_chunk_pack_yieldsW`）は `ChunkEachLemmas.lean` にある。
 
@@ -20,7 +20,7 @@ docs/decisions/2026-12-03-chunk-map.md。`xs.chunk { |x| key }.map { |k, v| ... 
 namespace SpinelSem
 
 
-/-- Enumerator の `map` の本体（Enumerable の `map` の `each` を `%each_pack` にしたもの。段階124 からブロックなしなら Enumerator）。 -/
+/-- Enumerator の `map` の本体（Enumerable の `map` の `each` を `%each_pack` にしたもの。ブロックなしなら Enumerator）。 -/
 def enumrMapBody : Expr :=
   .ite .blockGiven (.seq (.assign enumR (.arr []))
     (.seq (.sendBlock .self "%each_pack" [] [enumX] [enumX, enumY, cmpVar] (enumPushE enumR (.yield [.var enumX]))) (.var enumR)))
@@ -29,7 +29,7 @@ theorem builtinEnumTarget_enumrMap :
     builtinEnumTarget? "Enumerator#map&" = some (enumMethod "Enumerator" "map" [] [] enumrMapBody, true) := by
   with_unfolding_all rfl
 
-/-- **Enumerator の `map` の一般の仕様（ブロックが決まった番地を書き換えてよい形）**（段階109）: `enumr_map_endW` の、ブロックが
+/-- **Enumerator の `map` の一般の仕様（ブロックが決まった番地を書き換えてよい形）**: `enumr_map_endW` の、ブロックが
 番地 `W0`（呼び出しの前からある番地）を書き換えてよい形。たとえば同じ Enumerator の `next` を呼ぶブロックは Enumerator の
 位置を書き換える。`%each_pack` はブロックの書き換えてよい番地 `W0` と結果の配列（番地 `h.length`）を書き換えてよい形で、
 呼ぶときの状態の前提 `P` のもとで値を渡すとする（`P` はヒープだけで決まる、`map` が結果の配列を作った直後に成り立つもの）。
@@ -155,7 +155,7 @@ theorem enumr_map_endWM {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} {R : N
 
 メソッドを開くところとブロック1回ぶんの議論は2つの場合で同じなので、1つの証明にまとめている。使うときは、下の
 `enumr_map_yieldsW` と `enumr_map_errW`（`ChunkReservedLemmas.lean`）を使う。ブロックが決まった番地を書き換えてよい形
-`enumr_map_endWM`（段階109）の系。 -/
+`enumr_map_endWM`の系。 -/
 theorem enumr_map_endW {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} {R : Nat → Heap → Value → Prop}
     {pack : Blk → St → Outcome Value}
     (hms : NoDef ms "Enumerator#map&")

@@ -1,6 +1,6 @@
 # lean-out-of-model: spinel
 # known-diff: spinel-float-round-15-digits-decimal
-# 段階15: Float#round(ndigits) の ndigits ≧ 15（CRuby は有理数で計算する。rb_flo_round_by_rational）。
+# Float#round(ndigits) の ndigits ≧ 15（CRuby は有理数で計算する。rb_flo_round_by_rational）。
 # 意味論の CRuby モードはその計算の手順（有理数の四捨五入と、約分した分子・分母の Integer#fdiv）を写す。
 # Spinel は 10 進の文字列に直して丸める別の計算で、CRuby と違う値になることがある（reports/2026-12-01-float-round-15-digits.md）。
 # 意味論の Spinel モードでは対象外

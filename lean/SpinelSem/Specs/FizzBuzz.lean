@@ -32,10 +32,10 @@ theorem program_output (m : IntMode) :
 open SpinelSem.FromRuby
 
 /-!
-### 段階2: String を使う Ruby のプログラムの定理
+### String を使う Ruby のプログラムの定理
 
 `tests/programs/fizzbuzz.rb`、`digits_str.rb`、`palindrome.rb` を Ruby のまま書き、仕様をここで証明する。
-流れは段階1（`Specs/Fib.lean・Specs/Gcd.lean・Specs/EvenOdd.lean・Specs/Prime.lean・Specs/Collatz.lean`）と同じで、翻訳した Lean のコード（`FromRuby/*.lean` の `Code.«m»`）について
+流れは`Specs/Fib.lean・Specs/Gcd.lean・Specs/EvenOdd.lean・Specs/Prime.lean・Specs/Collatz.lean`と同じで、翻訳した Lean のコード（`FromRuby/*.lean` の `Code.«m»`）について
 仕様を示し、一般の定理（`runDenote_correct`）で意味論（`runProgram`）の言葉にする。
 計算には simp の集合 `rubym`（`SimpAttr.lean`）を使う。
 -/
@@ -55,7 +55,7 @@ def fizzLines (n : Nat) : List String := (List.range n).map fun j => fizzSpec (j
 theorem fizzLines_succ (n : Nat) : fizzLines (n + 1) = fizzLines n ++ [fizzSpec (n + 1)] := by
   simp [fizzLines, List.range_succ]
 
-/-- `puts` が書き出す文字列（1行ずつ改行つき。段階49 から stdout は書き出した文字列の列）。 -/
+/-- `puts` が書き出す文字列（1行ずつ改行つき。stdout は書き出した文字列の列）。 -/
 def fizzOut (n : Nat) : List String := (fizzLines n).map (· ++ "\n")
 
 theorem fizzOut_succ (n : Nat) : fizzOut (n + 1) = fizzOut n ++ [fizzSpec (n + 1) ++ "\n"] := by

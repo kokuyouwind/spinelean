@@ -1,7 +1,7 @@
 import SpinelSem.ObjectLemmas
 
 /-!
-# 段階4: ヒープ・配列・ブロックを使う仕様の証明の補題
+# ヒープ・配列・ブロックを使う仕様の証明の補題
 
 方針（docs/decisions/2026-11-30-heap-array-block.md）: 分離論理は作らず、ヒープ（`St.heap`、番地はリストの位置）を
 そのまま書いた素朴な補題で進める。
@@ -25,7 +25,7 @@ theorem dispatch_array (call : Callee) (a : Nat) (f : String) (vs : List Value)
   simp [dispatch, dispatchO, hf.ok]
 
 /-- ヒープに置いたオブジェクト（配列でない）への呼び出しは、クラスのメソッド `C#f` をレシーバを1つ目の引数にして呼ぶ。
-段階17 で Hash でないことを、具体的なクラス名なら自動で示す既定の引数 `hh` として足した。 -/
+Hash でないことを、具体的なクラス名なら自動で示す既定の引数 `hh` として足した。 -/
 theorem dispatch_ref (call : Callee) {cls : String} (a : Nat) {f : String} (hc : (cls = "Array") = False)
     (hp : (cls = "Proc") = False) (hf : (f = "initialize") = False) (vs : List Value)
     (hh : (cls = "Hash") = False := by simp) (ha : (f = allocName) = False := by simp [allocName]) :

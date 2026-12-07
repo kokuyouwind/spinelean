@@ -48,7 +48,7 @@ theorem essMs_nodef (f : String) (hf : f ∈ ["Enumerator#select&", "Enumerator#
 theorem fits_zero (m : IntMode) : Fits m 0 := fits_of_le (by decide) (by decide)
 
 /-!
-### 段階110: Enumerator 自身を書き換えるブロックを渡す `select`
+### Enumerator 自身を書き換えるブロックを渡す `select`
 
 `pos_by_next(xs)` は `e = xs.each` の `e.select { |x| e.next > 0 }`。ブロックの中の `e.next` は Enumerator `e` の位置を書き換えるが、
 `select` は覚えた配列を最初に読むだけなので、配列の要素を順に渡し続ける（`enumr_arr_select_mut`）。`i` 回目のブロックでは
@@ -152,7 +152,7 @@ theorem pos_by_next_call (k pa : Nat) (xs : List Int) (c : Ctx) (st : St) (ha : 
   exact ⟨_, table_call (m := EnumSelfSelect.«pos_by_next») rfl rfl hb, ho, ha'⟩
 
 /-!
-### 段階110: `reject` 版
+### `reject` 版
 -/
 
 /-- 正でない整数だけを残す。 -/
@@ -250,7 +250,7 @@ theorem nonpos_by_next_call (k pa : Nat) (xs : List Int) (c : Ctx) (st : St) (ha
   exact ⟨_, table_call (m := EnumSelfSelect.«nonpos_by_next») rfl rfl hb, ho, ha'⟩
 
 /-!
-### 段階110: `filter_map` 版
+### `filter_map` 版
 
 `twice_pos(xs)` は `e.filter_map { |x| y = e.next; x + y if x > 0 }`。`i` 回目のブロックの `e.next` は `xs[i]` を返すので、
 ブロックの値は正の要素では `xs[i] + xs[i]`、そうでなければ `nil`。

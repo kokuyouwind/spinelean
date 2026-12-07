@@ -1,4 +1,4 @@
-# 段階85: 終わりのない ArithmeticSequence の next・peek・first(n)（docs/decisions/2026-12-05-endless-aseq.md）
+# 終わりのない ArithmeticSequence の next・peek・first(n)（docs/decisions/2026-12-05-endless-aseq.md）
 # Spinel は to: なしの step(by: s) を TypeError にする（reports/2026-12-04-step-by-only.md）ので、位置の引数の step(nil, s) で書く
 
 # 終わりのない列の外部イテレータ: 2回 next して、3つ目を peek する

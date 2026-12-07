@@ -6,7 +6,7 @@ import SpinelSem.Correct
 namespace SpinelSem
 
 /-!
-# 読める Lean のコードについて仕様を証明するための補題（段階1）
+# 読める Lean のコードについて仕様を証明するための補題
 
 人が `FromRuby/*.lean` の `Code.«m»`（翻訳した Lean のコード）について仕様を証明するときの部品。
 
@@ -81,20 +81,20 @@ theorem puts_run {vs : List Value} (h : vs.any Value.isObj = false) :
     puts vs c st = (.ok .nil, { st with out := ((if vs.isEmpty then [""] else vs.map Value.putsLine).map (· ++ "\n")).reverse ++ st.out }) :=
   putsO_of_noObj h st
 
-/-- 組み込みのメソッドの呼び出しになる名前か（段階40: Integer・Float・String は、開いたクラスに足したメソッドでない名前）。 -/
+/-- 組み込みのメソッドの呼び出しになる名前か（Integer・Float・String は、開いたクラスに足したメソッドでない名前）。 -/
 def Value.builtinSend (v : Value) (f : String) : Bool :=
   match v with
   | .int _ => isBuiltinMethod "Integer" f
   | .float _ => isBuiltinMethod "Float" f
   | .str _ => isBuiltinMethod "String" f
-  -- 段階46: Range の Enumerable のメソッド（`enumFallback`）は組み込みでない
+  -- Range の Enumerable のメソッド（`enumFallback`）は組み込みでない
   | .range _ _ _ => f != "<=>" && !enumFallback "Range" f false
-  -- 段階97: Float の Range（`frangeFallback`）
+  -- Float の Range（`frangeFallback`）
   | .frange _ hi _ => f != "<=>" && !frangeFallback hi f
-  -- 段階43: `<=>` は組み込みの `spaceship`
+  -- `<=>` は組み込みの `spaceship`
   | _ => f != "<=>"
 
-/-- レシーバが値オブジェクトでなければ、組み込みのメソッドの呼び出し（段階3。段階40: 開いたクラスに足したメソッドの名前でないとき）。 -/
+/-- レシーバが値オブジェクトでなければ、組み込みのメソッドの呼び出し（開いたクラスに足したメソッドの名前でないとき）。 -/
 theorem dispatch_of_noObj (call : Callee) {v : Value} (h : v.isObj = false) (f : String) (vs : List Value)
     (hb : v.builtinSend f = true)
     (h1 : (f = "split") = False := by simp) (h2 : (f = "chars") = False := by simp) :
@@ -112,7 +112,7 @@ theorem dispatch_of_noObj (call : Callee) {v : Value} (h : v.isObj = false) (f :
   | frange x y z =>
     simp only [Value.builtinSend, Bool.and_eq_true, bne_iff_ne, ne_eq, Bool.not_eq_eq_eq_not, Bool.not_true] at hb
     have hf : (f = "<=>") = False := by simp [hb.1]
-    -- 段階119: `step` は `frangeFallback` なので、始まりが String の `step`（`strStepEnumrM`）には当たらない
+    -- `step` は `frangeFallback` なので、始まりが String の `step`（`strStepEnumrM`）には当たらない
     have hs : (x.isStr && decide (f = "step")) = false := by
       cases hfs : decide (f = "step")
       · simp
@@ -128,7 +128,7 @@ theorem dispatch_of_noObj (call : Callee) {v : Value} (h : v.isObj = false) (f :
 theorem dispatch_int (call : Callee) (n : Int) (f : String) (vs : List Value)
     (hb : isBuiltinMethod "Integer" f = true := by decide) :
     dispatch call (.int n) f vs c st = liftE st (evalSend c.mode (.int n) f vs) := dispatchO_int _ _ _ _ _ _ hb
-/-- 段階40: Integer を開いて足したメソッドは、表のメソッド `Integer#f` をレシーバを1つ目の引数にして呼ぶ。 -/
+/-- Integer を開いて足したメソッドは、表のメソッド `Integer#f` をレシーバを1つ目の引数にして呼ぶ。 -/
 theorem dispatch_int_open (call : Callee) (n : Int) (f : String) (vs : List Value)
     (hb : isBuiltinMethod "Integer" f = false := by decide) (hf : (f = "<=>") = False := by simp) :
     dispatch call (.int n) f vs c st = call (methodKey "Integer" f) (.int n :: vs) c st :=
@@ -137,7 +137,7 @@ theorem dispatch_bool (call : Callee) (b : Bool) (f : String) (vs : List Value) 
     dispatch call (.bool b) f vs c st = liftE st (evalSend c.mode (.bool b) f vs) := dispatchO_bool _ _ _ _ _ _ hf
 theorem dispatch_nil (call : Callee) (f : String) (vs : List Value) (hf : (f = "<=>") = False := by simp) :
     dispatch call .nil f vs c st = liftE st (evalSend c.mode .nil f vs) := dispatchO_nil _ _ _ _ _ hf
-/-- 段階43: 組み込みの値の `<=>`（Integer・Float・String・Symbol・nil・true・false）。 -/
+/-- 組み込みの値の `<=>`（Integer・Float・String・Symbol・nil・true・false）。 -/
 theorem dispatch_cmp (call : Callee) (v : Value) (w : Value) (hv : v.isObj = false) :
     dispatch call v "<=>" [w] c st = liftE st (spaceship c.mode v w) := by
   cases v <;> simp_all [dispatch, dispatchO, primSendO, Value.isObj, isBuiltinMethod, builtinMethodNames, spaceshipL, Value.className,
@@ -146,23 +146,23 @@ theorem dispatch_str (call : Callee) (s : String) (f : String) (vs : List Value)
     (h1 : (f = "split") = False := by simp) (h2 : (f = "chars") = False := by simp)
     (hb : isBuiltinMethod "String" f = true := by decide) :
     dispatch call (.str s) f vs c st = liftE st (evalSend c.mode (.str s) f vs) := dispatchO_str _ _ _ _ _ _ h1 h2 hb
-/-- 配列を作る String のメソッド（`split`・`chars`。段階34）。 -/
+/-- 配列を作る String のメソッド（`split`・`chars`）。 -/
 theorem dispatch_str_alloc (call : Callee) (s : String) (f : String) (vs : List Value)
     (hf : f = "split" ∨ f = "chars" := by simp) :
     dispatch call (.str s) f vs c st = strAllocO s f vs st := dispatchO_str_alloc _ _ _ _ _ _ hf
 
-/-- レシーバが値オブジェクトなら、クラスのメソッド `C#f` をレシーバを1つ目の引数にして呼ぶ（段階3）。 -/
+/-- レシーバが値オブジェクトなら、クラスのメソッド `C#f` をレシーバを1つ目の引数にして呼ぶ。 -/
 theorem dispatch_obj (call : Callee) (cls : String) (fs : List (String × Value)) {f : String}
     (hf : (f = "initialize") = False) (vs : List Value) (ha : (f = "%alloc") = False := by decide) :
     dispatch call (.obj cls fs) f vs c st = call (methodKey cls f) (.obj cls fs :: vs) c st := by
   simp [dispatch, dispatchO, hf, allocName, ha]
 
-/-- 二項演算（段階41 から、左辺がヒープのオブジェクトでないとき。左辺が `.int` などの形なら `ha` は自動で示す）。 -/
+/-- 二項演算（左辺がヒープのオブジェクトでないとき。左辺が `.int` などの形なら `ha` は自動で示す）。 -/
 theorem binop_run (op : BinOp) (a b : Value) (ha : ∀ cls x, a ≠ .ref cls x) :
     binop op a b c st = liftE st (evalBinOp c.mode op a b) := by
   cases a <;> first | rfl | exact absurd rfl (ha _ _)
 
-/-! 左辺の形ごとの二項演算（段階41。`rubym` に入れる。左辺がヒープのオブジェクトでなければ `evalBinOp` そのもの） -/
+/-! 左辺の形ごとの二項演算（`rubym` に入れる。左辺がヒープのオブジェクトでなければ `evalBinOp` そのもの） -/
 theorem binop_int (op : BinOp) (n : Int) (b : Value) : binop op (.int n) b c st = liftE st (evalBinOp c.mode op (.int n) b) := rfl
 theorem binop_bool (op : BinOp) (x : Bool) (b : Value) :
     binop op (.bool x) b c st = liftE st (evalBinOp c.mode op (.bool x) b) := rfl
@@ -198,7 +198,7 @@ theorem binop_r_bool (op : BinOp) (a : Value) (x : Bool) :
     binop op a (.bool x) c st = liftE st (evalBinOp c.mode op a (.bool x)) := by
   cases a <;> rfl
 
-/-! 二項演算の呼び出し `binopM`（段階43）。Comparable を include したクラスのオブジェクトがかかわらなければ `binop` と同じ -/
+/-! 二項演算の呼び出し `binopM`。Comparable を include したクラスのオブジェクトがかかわらなければ `binop` と同じ -/
 theorem binopM_eq_binop (call : Callee) (op : BinOp) (a b : Value)
     (h : binopD c.mode (fun g ws s => call g ws c s) op a b st = binopO c.mode op a b st) :
     binopM call op a b c st = binop op a b c st := h
@@ -349,11 +349,11 @@ theorem bindO_of_ok {x : Outcome α} {K : α → St → Outcome β} {R : Outcome
   rw [hx, bindO_ok]
   exact hk a s' hp
 
-/-! ## ブロックつきの呼び出し（段階4・5） -/
+/-! ## ブロックつきの呼び出し -/
 
-/-! ## 組み込みのメソッドの呼び出しか（段階46）
+/-! ## 組み込みのメソッドの呼び出しか
 
-段階46 から、Array・Range・Hash の Enumerable のメソッド（`enumFallback`）は Enumerable の本体を呼ぶ。
+Array・Range・Hash の Enumerable のメソッド（`enumFallback`）は Enumerable の本体を呼ぶ。
 `dispatch_array`・`sendBlock_array` などの補題は、呼ぶのが組み込みのメソッドであること（`EnumBuiltin`）を前提にする。
 前提は型クラスにして、意味論が組み込みとして扱う名前ごとにインスタンスを置く（`rw`・`simp` がメソッド名を決めた後に探す）。 -/
 
@@ -453,7 +453,7 @@ theorem sendBlock_int (call : Callee) (n : Int) (f : String) (vs : List Value) (
 
 /-! ## メソッド呼び出し -/
 
-/-- 段階16: メソッドの本体が、`return` を含む proc を書いていない（呼び出しの印を置かない）ことを示す。
+/-- メソッドの本体が、`return` を含む proc を書いていない（呼び出しの印を置かない）ことを示す。
 具体的な本体なら `decide`、クラスのメソッドに直したものなら展開して示す。 -/
 macro "no_proc_ret" : tactic =>
   `(tactic| first
@@ -479,7 +479,7 @@ theorem table_call_pure {ms : Methods} {k : Nat} {f : String} {m : MethodDef} {v
   rw [table_call hf hl hb hp]
   cases st; cases st2; simp_all
 
-/-- 本体が例外で止まるなら、呼び出しも同じ例外で止まる（段階39 から、Ruby の例外 `.exc` で止まったときはローカル変数を戻す）。段階12で、`return` でないこと（`he`。具体的な例外なら自動で示す）を
+/-- 本体が例外で止まるなら、呼び出しも同じ例外で止まる（Ruby の例外 `.exc` で止まったときはローカル変数を戻す）。`return` でないこと（`he`。具体的な例外なら自動で示す）を
 前提に足した（`return v` で止まった本体は、呼び出しとしては値 v を返す。`table_call_ret`）。 -/
 theorem table_call_error {ms : Methods} {k : Nat} {f : String} {m : MethodDef} {vs : List Value} {c : Ctx}
     {st st2 : St} {e : Error} (hf : ms.find? f = some m) (hl : m.params.length = vs.length)
@@ -490,7 +490,7 @@ theorem table_call_error {ms : Methods} {k : Nat} {f : String} {m : MethodDef} {
   rw [table_succ]
   cases e <;> simp_all [invokeO, invokeDefO, catchRetO]
 
-/-- 本体が `return v` で止まるなら、呼び出しは値 v を返し、ローカル変数は元に戻る（段階12）。 -/
+/-- 本体が `return v` で止まるなら、呼び出しは値 v を返し、ローカル変数は元に戻る。 -/
 theorem table_call_ret {ms : Methods} {k : Nat} {f : String} {m : MethodDef} {vs : List Value} {c : Ctx}
     {st st2 : St} {v : Value} (hf : ms.find? f = some m) (hl : m.params.length = vs.length)
     (hb : denote (table ms k) m.body c { st with env := m.params.zip vs } = (.error (.ret v), st2))
@@ -499,9 +499,9 @@ theorem table_call_ret {ms : Methods} {k : Nat} {f : String} {m : MethodDef} {vs
   rw [table_succ]
   simp [invokeO, invokeDefO, hf, hl, hb, hp]
 
-/-! ## simp の集合 `rubym`（段階2で整理。`SimpAttr.lean`）
+/-! ## simp の集合 `rubym`（整理。`SimpAttr.lean`）
 
-段階1の仕様の証明で毎回 `simp only [...]` に並べていた補題をまとめる。 -/
+仕様の証明で毎回 `simp only [...]` に並べていた補題をまとめる。 -/
 
 /-- 範囲の条件を、数字そのものなら `simp` が決められる形にする。 -/
 theorem fits_iff {m : IntMode} {n : Int} :

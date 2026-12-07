@@ -1,4 +1,4 @@
-# 段階63: ブロックを覚える chunk の Enumerator の map（.to_a をすぐにつけない形）
+# ブロックを覚える chunk の Enumerator の map（.to_a をすぐにつけない形）
 # 偶奇が同じものが続く区切りの長さ
 def run_sizes(xs)
   xs.chunk { |x| x.even? }.map { |_k, v| v.size }

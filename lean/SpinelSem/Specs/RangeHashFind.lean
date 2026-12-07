@@ -34,11 +34,11 @@ theorem program_output (m : IntMode) :
 open SpinelSem.Specs.ArrFindAny (gtv gt_block)
 
 /-!
-### 段階57: 組み込みの Range と Hash の `find`・`any?`
+### 組み込みの Range と Hash の `find`・`any?`
 
 `first_over_r`・`any_over_r` は Range `lo..hi` に、`first_val_over`・`any_val_over` は Hash に、ブロックをつけて `find`・`any?` を呼ぶ。
 一般の仕様 `range_find_call`・`range_any_call`・`hash_find_call`・`hash_any_call`（RangeHashFindLemmas.lean）に、ブロックの値
-（Range は段階54 の `gt_block`、Hash は `{ |k, v| v > t }` を組の配列に呼んだ `kv_gt_block`）を渡す。
+（Range は`gt_block`、Hash は `{ |k, v| v > t }` を組の配列に呼んだ `kv_gt_block`）を渡す。
 Range は答えを閉じた形（`max lo (t + 1)` など）で、Hash は Integer の組の列 `ps` の `find?`・`any` で書く。
 -/
 

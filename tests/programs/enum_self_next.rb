@@ -1,4 +1,4 @@
-# 段階108: Enumerator 自身を書き換えるブロックと、長さより大きい first(n)（docs/decisions/2026-12-06-enum-self-next.md）
+# Enumerator 自身を書き換えるブロックと、長さより大きい first(n)（docs/decisions/2026-12-06-enum-self-next.md）
 # next は Enumerator の位置を進める（Enumerator 自身を書き換える）が、each は next の位置と関係なく最初から回る
 # （CRuby は next を別の Fiber で回す）
 

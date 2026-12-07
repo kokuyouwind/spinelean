@@ -1,4 +1,4 @@
-# 段階6（Float）: 0 で割った結果（Infinity・NaN）と、NaN の比較、巨大な値・非正規化数
+# Float: 0 で割った結果（Infinity・NaN）と、NaN の比較、巨大な値・非正規化数
 inf = 1.0 / 0
 nan = 0.0 / 0.0
 puts inf

@@ -1,4 +1,4 @@
-# 段階7: トップレベルのメソッドと block_given?（docs/decisions/2026-11-30-block-control.md）
+# トップレベルのメソッドと block_given?（docs/decisions/2026-11-30-block-control.md）
 def twice(x)
   if block_given?
     yield(yield(x))

@@ -32,11 +32,11 @@ theorem program_output (m : IntMode) :
 
 
 /-!
-### 段階66: Enumerator の `partition`・`take_while`
+### Enumerator の `partition`・`take_while`
 
 `split_ascents` は `slice_when` の Enumerator の `partition`（`PartitionLemmas.lean` の `enumr_slice_partition_sel`）、
 `positive_prefix`・`before_multiple_of_3` は配列・Range の `each` の Enumerator の `take_while`（`enumr_arr_take_while`・
-`enumr_range_take_while`）を使う。区切りのモデルは段階62 の `ascRuns`（`slice_when { |a, b| b <= a }`）。
+`enumr_range_take_while`）を使う。区切りのモデルは`ascRuns`（`slice_when { |a, b| b <= a }`）。
 -/
 
 open SpinelSem.Specs.SliceEach (ascRuns leVal)

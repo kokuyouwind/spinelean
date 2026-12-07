@@ -14,7 +14,7 @@ import SpinelSem.RubyM
     spinel-sem lean-src <Module> <path> < program.json   # AST を Lean のソースにする
     spinel-sem lean-result <cruby|spinel> [fuel] < program.json   # 結果を Lean の `RunResult` の項で出す
     spinel-sem lean-calls <cruby|spinel> <fuel> < program.json   # トップレベルの呼び出しの引数と値を Lean の項で出す
-    spinel-sem lean-steps <cruby|spinel> <fuel> < program.json   # トップレベルの文ごとの状態と結果を Lean の項で出す（段階28）
+    spinel-sem lean-steps <cruby|spinel> <fuel> < program.json   # トップレベルの文ごとの状態と結果を Lean の項で出す
     spinel-sem tables < names.json   # harness/ast.rb が写している表を出す（harness/tables_check.rb が照合する）
 
 出力の約束（CRuby の振る舞いに合わせ、ハーネスが同じ方法で比較できるようにする）:
@@ -37,7 +37,7 @@ def str (j : Json) (k : String) : Except String String := do (← field j k).get
 
 def arr (j : Json) (k : String) : Except String (Array Json) := do (← field j k).getArr?
 
-/-- `when` のパターン（段階10）。 -/
+/-- `when` のパターン。 -/
 def decodePat (j : Json) : Except String CasePat := do
   match ← str j "t" with
   | "int" =>
@@ -56,7 +56,7 @@ def decodePat (j : Json) : Except String CasePat := do
   | "frange" => pure (.frange (← decodeLit (← field j "lo")) (← decodeLit (← field j "hi")) (← (← field j "excl").getBool?))
   | t => throw s!"unknown case pattern tag: {t}"
 where
-  /-- 段階97: Float の範囲の端（`{t: "int"}`・`{t: "float"}`・`{t: "neg", arg: {t: "float"}}`） -/
+  /-- Float の範囲の端（`{t: "int"}`・`{t: "float"}`・`{t: "neg", arg: {t: "float"}}`） -/
   decodeLit (j : Json) : Except String RangeLit := do
     match ← str j "t" with
     | "int" =>
@@ -72,13 +72,13 @@ where
       match (← str a "m").toNat?, (← str a "e").toInt? with
       | some m, some e => pure (.float true m e)
       | _, _ => throw "bad negative literal in a range pattern"
-    -- 段階118: String のリテラル（`when "a".."m"`）
+    -- String のリテラル（`when "a".."m"`）
     | "str" => pure (.str (← str j "v"))
-    -- 段階99: 書かれていない端（`when 80..`）
+    -- 書かれていない端（`when 80..`）
     | "nil" => pure .nil
     | t => throw s!"unknown range pattern end: {t}"
 
-/-- 多重代入の左辺（段階38）。 -/
+/-- 多重代入の左辺。 -/
 def decodeTarget (j : Json) : Except String MTarget := do
   match ← str j "t" with
   | "var" => pure (.var (← str j "name"))
@@ -86,7 +86,7 @@ def decodeTarget (j : Json) : Except String MTarget := do
   | "ivar" => pure (.ivar (← str j "name"))
   | t => throw s!"unknown assignment target tag: {t}"
 
-/-- `rescue` の節の並び（段階39。段階41 で else と retry の形と共有するために分けた）。 -/
+/-- `rescue` の節の並び（else と retry の形と共有するために分けた）。 -/
 def decodeArms (j : Json) : Except String (List RescueArm) :=
   do (← arr j "arms").toList.mapM fun a => do
     let classes ← (← arr a "classes").toList.mapM (·.getStr?)
@@ -134,7 +134,7 @@ partial def decodeExpr (j : Json) : Except String Expr := do
     match BinOp.ofName? op with
     | some o => pure (.binop o (← decodeExpr (← field j "lhs")) (← decodeExpr (← field j "rhs")))
     | none => throw s!"unknown operator: {op}"
-  -- 段階43: 比較の演算子を左辺のメソッドとして呼ぶ形
+  -- 比較の演算子を左辺のメソッドとして呼ぶ形
   | "op_call" =>
     let op ← str j "op"
     match BinOp.ofName? op with
@@ -210,7 +210,7 @@ partial def decodeExpr (j : Json) : Except String Expr := do
   | "raise_v" => pure (.raiseV (← decodeExpr (← field j "value")))
   | "rescue" =>
     pure (.rescue (← decodeExpr (← field j "body")) (← decodeArms j) (← (← arr j "handlers").toList.mapM decodeExpr))
-  -- 段階41: else と retry のある rescue
+  -- else と retry のある rescue
   | "rescue_ex" =>
     let he ← match j.getObjVal? "else" with
       | .ok .null => pure false
@@ -247,19 +247,19 @@ def decodeTop (j : Json) : Except String TopStmt := do
     let parent : Option String := match j.getObjValAs? String "parent" with
       | .ok p => some p
       | .error _ => none
-    -- 段階41: Struct のクラスはメンバーの名前の並び `struct`
+    -- Struct のクラスはメンバーの名前の並び `struct`
     let struct ← match j.getObjVal? "struct" with
       | .ok .null => pure none
       | .ok a => pure (some (← (← a.getArr?).toList.mapM (·.getStr?)))
       | .error _ => pure none
-    -- 段階42: Data のクラス・モジュール・include
+    -- Data のクラス・モジュール・include
     let data := match j.getObjValAs? Bool "data" with | .ok b => b | .error _ => false
     let isModule := match j.getObjValAs? Bool "module" with | .ok b => b | .error _ => false
     let includes ← match j.getObjVal? "includes" with
       | .ok .null => pure []
       | .ok a => (← a.getArr?).toList.mapM (·.getStr?)
       | .error _ => pure []
-    -- 段階43: モジュールの関数 `def self.f`
+    -- モジュールの関数 `def self.f`
     let smethods ← match j.getObjVal? "smethods" with
       | .ok .null => pure []
       | .ok a => (← a.getArr?).toList.mapM decodeDef
@@ -395,7 +395,7 @@ where
     | .nil => ".nil"
     | .str s => s!"(.str {leanStr s})"
 
-/-- 多重代入の左辺（段階38）。 -/
+/-- 多重代入の左辺。 -/
 def targetToLean : MTarget → String
   | .var x => s!"(.var {leanStr x})"
   | .cvar x => s!"(.cvar {leanStr x})"
@@ -403,11 +403,11 @@ def targetToLean : MTarget → String
 
 def targetsToLean (ts : List MTarget) : String := s!"[{", ".intercalate (ts.map targetToLean)}]"
 
-/-- `when` のパターンの並び（段階10）。 -/
+/-- `when` のパターンの並び。 -/
 def armsToLean (arms : List (List CasePat)) : String :=
   s!"[{", ".intercalate (arms.map fun ps => s!"[{", ".intercalate (ps.map patToLean)}]")}]"
 
-/-- `rescue` の節の並び（段階39）。 -/
+/-- `rescue` の節の並び。 -/
 def rescueArmsToLean (arms : List RescueArm) : String :=
   let one (a : RescueArm) : String :=
     let v := match a.var with | some t => s!"some {targetToLean t}" | none => "none"
@@ -556,7 +556,7 @@ partial def exprCode (lv : Nat) : Expr → Except String String
   -- Proc の本体は意味論の AST のまま（呼ぶときに翻訳する）
   | .procLit lam ps cs body =>
     pure s!"procM {lam} [{", ".intercalate (ps.map leanStr)}] [{", ".intercalate (cs.map leanStr)}] {exprToLean body}"
-  -- `&blk` を受け取るメソッドに書いたブロックなら、最後に `true`（`homeO` がその break / return を受け止める。段階14）
+  -- `&blk` を受け取るメソッドに書いたブロックなら、最後に `true`（`homeO` がその break / return を受け止める）
   | .callProc f args pe => do
     pure s!"callProcM call {leanStr f} {← argsCode lv args} {← liftCode lv pe}{if pe.isBlockLit then " true" else ""}"
   | .sendProc r f args pe => do
@@ -618,7 +618,7 @@ partial def stmtCode (lv : Nat) : Expr → Except String String
 partial def whileCode (lv : Nat) (c b : Expr) : Except String String := do
   pure s!"whileM (do {← exprCode lv c}) (do\n{← blockCode (lv + 1) b}{indent lv})"
 
-/-- `begin ... end while c`（段階15）: 本体が先。 -/
+/-- `begin ... end while c`: 本体が先。 -/
 partial def doWhileCode (lv : Nat) (b c : Expr) : Except String String := do
   pure s!"doWhileM (do\n{← blockCode (lv + 1) b}{indent lv}) (do {← exprCode lv c})"
 end
@@ -626,20 +626,20 @@ end
 /-- Lean の識別子として `«name»` で書けるメソッド名か（Ruby の識別子の形だけ許す。末尾の `?` / `!` は可）。 -/
 def leanSafeName (s : String) : Bool :=
   let core := if s.endsWith "?" || s.endsWith "!" then String.ofList s.toList.dropLast else s
-  -- 段階43: `<=>`（Lean の名前は `«<=>»`）
+  -- `<=>`（Lean の名前は `«<=>»`）
   s == "<=>" || (!core.isEmpty && core.all (fun c => c.isAlphanum || c == '_') && s != "program")
 
 /-- コメントに書く引数の並び（`&blk` を含む）。 -/
 def rubyParams (m : MethodDef) : String :=
   ", ".intercalate ((if m.params.isEmpty then [] else [m.paramsRuby]) ++ (match m.blockParam with | some b => ["&" ++ b] | none => []))
 
-/-- `&blk` の引数（段階8）。なければ何も書かない。 -/
+/-- `&blk` の引数。なければ何も書かない。 -/
 def blockParamLean (m : MethodDef) : String :=
   match m.blockParam with
   | some b => s!"\n  blockParam := some {leanStr b}"
   | none => ""
 
-/-- 既定引数の式（段階39）。なければ何も書かない。 -/
+/-- 既定引数の式。なければ何も書かない。 -/
 def defaultsLean (m : MethodDef) : String :=
   if m.defaults.isEmpty then "" else s!"\n  defaults := [{", ".intercalate (m.defaults.map exprToLean)}]"
 
@@ -682,7 +682,7 @@ theorem {cd.name}.«{m.name}_eq» (call : Callee) : denote call {modName}.{q}.bo
   simp only [{modName}.{q}, {q}, denote_unfold] <;> rfl
 "
           mems := mems.push s!".defn {q}"
-      -- 段階43: モジュールの関数 `def self.f`
+      -- モジュールの関数 `def self.f`
       let mut sms : Array String := #[]
       for m in cd.smethods do
         unless leanSafeName m.name do throw s!"method name not supported by lean-src: {cd.name}.{m.name}"
@@ -714,7 +714,6 @@ theorem {cd.name}.«self.{m.name}_eq» (call : Callee) : denote call {modName}.{
       let structLine := match cd.struct with
         | some xs => s!"\n  struct := some [{", ".intercalate (xs.map leanStr)}]"
         | none => ""
-      -- 段階42
       let structLine := structLine ++ (if cd.data then "\n  data := true" else "") ++
         (if cd.isModule then "\n  isModule := true" else "") ++
         (if cd.includes.isEmpty then "" else s!"\n  includes := [{", ".intercalate (cd.includes.map leanStr)}]") ++
@@ -831,7 +830,7 @@ def genJson : Json :=
       ("in_range", Json.bool c.inRange),
       ("range_error", Json.bool c.rangeError)]
 
-/-! ## `bin/spinelean spec --by-spec` 用: トップレベルの呼び出しが返す値（段階27）
+/-! ## `bin/spinelean spec --by-spec` 用: トップレベルの呼び出しが返す値
 
 `def` を並べた後に `puts f(リテラル, ...)` を並べたプログラム（`callsProgramE` の形）について、
 それぞれの呼び出しを評価器（`table`）で実行し、引数と返した値を Lean の項で出す。
@@ -888,7 +887,7 @@ def callsJson (mode : IntMode) (fuel : Nat) (p : Program) : Except String Json :
     | _ => throw s!"{f} が値を返さない"
   pure (Json.mkObj [("methods", Json.arr (ms.toArray.map fun m => Json.str m.name)), ("calls", Json.arr items.toArray)])
 
-/-! ## `bin/spinelean spec --by-spec` 用: トップレベルの文ごとの状態と結果（段階28）
+/-! ## `bin/spinelean spec --by-spec` 用: トップレベルの文ごとの状態と結果
 
 定義（`def`・`class`）を並べた後にトップレベルの式の文が続くプログラムについて、文を1つずつ意味論（`denote`）で実行し、
 それぞれの文の前後の状態・結果を Lean の項で出す。`bin/spinelean` はこれから文ごとの仕様（`TopStep`）を作る。
@@ -917,7 +916,7 @@ where
     | .nil => ".nil"
     | .str s => s!"(.str {s.quote})"
 
-/-- 例外の3つ目（StopIteration の `result`。段階56）の項。nil なら書かない（既定値）。 -/
+/-- 例外の3つ目（StopIteration の `result`）の項。nil なら書かない（既定値）。 -/
 def excResultTerm : Value → String
   | .nil => ""
   | r => " " ++ valueTermFull r
@@ -962,14 +961,14 @@ partial def simpleArg : Expr → Bool
 def rawOutcomeTerm : Outcome Value → Except String (String × String)
   | (.error (.brkOut d v), st) => pure (s!".error (.brkOut {d} {valueTermFull v})", stTerm st)
   | (.error (.retOut d v), st) => pure (s!".error (.retOut {d} {valueTermFull v})", stTerm st)
-  -- 段階32: `&` で渡した Proc の `break`・`return`（`homeO` が受け止める）
+  -- `&` で渡した Proc の `break`・`return`（`homeO` が受け止める）
   | (.error (.brkProc a v), st) => pure (s!".error (.brkProc {a} {valueTermFull v})", stTerm st)
   | (.error (.retProc a v), st) => pure (s!".error (.retProc {a} {valueTermFull v})", stTerm st)
   | r => outcomeTerm r
 
 /-- 呼び出しの形の文: (包み方, 中の式)。包み方は "call"（式の文そのもの）・"assign"・"puts"。
-中の式は `f(args)`・`obj.f(args)`（レシーバも状態を読むだけの式。段階30）・`C.new(args)`（段階30）・
-ブロックつきの `f(args) { ... }`・`obj.f(args) { ... }`（段階30）。 -/
+中の式は `f(args)`・`obj.f(args)`（レシーバも状態を読むだけの式）・`C.new(args)`・
+ブロックつきの `f(args) { ... }`・`obj.f(args) { ... }`。 -/
 def callForm (e : Expr) : Option (String × Expr) :=
   let inner : Expr → Bool
     | .call _ args | .new _ args | .callBlock _ args _ _ _ => args.all simpleArg
@@ -1012,7 +1011,7 @@ def callTarget (call : Callee) (c : Ctx) (st : St) :
     | _ => none
   | _ => none
 
-/-! ### 入れ子の呼び出しの文（段階31。docs/decisions/2026-12-01-balas-nested-calls.md）
+/-! ### 入れ子の呼び出しの文（docs/decisions/2026-12-01-balas-nested-calls.md）
 
 呼び出しの形（`callForm`）でない文でも、式の木を評価の順にたどり、メソッドの呼び出しごとの結果と、
 呼び出しの仕様から文の仕様を示す証明の項（`SpecSupport.lean` の `topStep_of_*`）を作る。証明の項の中の `(h<j> _)` は
@@ -1122,7 +1121,7 @@ partial def nestStep (ms : Methods) (c : Ctx) (st : St) (e : Expr) :
       let j ← recordCall "sendBlock" g (v :: vs) st2 r0 (some (ps, ls, body))
       return (s!"(topStep_of_sendBlock {pr} {pa} (by decide) (h{j} _) rfl)", callBlockO (fun _ => r0) st2)
     | none =>
-      -- 段階32: 組み込みのメソッドへのブロックつきの呼び出し。値が決まった後の計算を、評価器で同じ結果になる fuel `F` で
+      -- 組み込みのメソッドへのブロックつきの呼び出し。値が決まった後の計算を、評価器で同じ結果になる fuel `F` で
       -- 計算して示す（`topStep_of_blockSend`。呼び出し先は使わない形にする）。Proc を含む状態は評価器の結果と比べられないので扱わない
       unless builtinRecv v do throw s!"{f} のレシーバを扱えない"
       let noInv : String → List Value → St → Outcome Value := fun _ _ s => (.error .outOfFuel, s)
@@ -1137,7 +1136,7 @@ partial def nestStep (ms : Methods) (c : Ctx) (st : St) (e : Expr) :
         | .error e => throw e
       return (s!"(topStep_of_blockSend (res := ({rv}, {rs})) {F} {pr} {pa} (eq_of_outcomeBeqNP (by decide +kernel)) (by simp [Conv]))", r)
   | .callProc f args pe =>
-    -- 段階32: `f(args, &pe)`（`&blk` を受け取るメソッドへのブロックも、ブロックの Proc を渡すこの形）
+    -- `f(args, &pe)`（`&blk` を受け取るメソッドへのブロックも、ブロックの Proc を渡すこの形）
     let (pa, (vs, st1)) ← nestArgs ms c st args
     let (pp, rp) ← nestStep ms c st1 pe
     let (pv, st2) ← okOf rp
@@ -1145,7 +1144,7 @@ partial def nestStep (ms : Methods) (c : Ctx) (st : St) (e : Expr) :
     let j ← recordCall "callProc" (procArgName f) (pv :: vs) st2 r0 none
     return (s!"(topStep_of_callProc {pa} {pp} (h{j} _) rfl)", homeO pe.isBlockLit pv st2 r0)
   | .sendProc recv f args pe =>
-    -- 段階32: `obj.f(args, &pe)`（`obj` はユーザー定義のクラスのオブジェクト）
+    -- `obj.f(args, &pe)`（`obj` はユーザー定義のクラスのオブジェクト）
     let (pr, rr) ← nestStep ms c st recv
     let (v, st1) ← okOf rr
     let (pa, (vs, st2)) ← nestArgs ms c st1 args
@@ -1242,7 +1241,7 @@ def stepsJson (mode : IntMode) (fuel : Nat) (p : Program) : Except String Json :
     -- メソッドを呼ばない文（深さ 0 の呼び出し先でも同じ結果）は、評価器の計算で示す
     let r0 := denote (table ms 0) e c st
     let noCall := match r0.1 with | .error .outOfFuel => false | _ => true
-    -- 入れ子の呼び出し（段階31）: 呼び出しごとの仕様から示す証明の項を作る。作れなければ手で書く文
+    -- 入れ子の呼び出し: 呼び出しごとの仕様から示す証明の項を作る。作れなければ手で書く文
     let nested : Json := match (nestStep ms c st e).run #[] with
       | .ok ((proof, r'), calls) =>
         if !sameOutcome r r' then Json.mkObj (base ++ [("kind", Json.str "hand")])
@@ -1332,7 +1331,7 @@ def main (args : List String) : IO UInt32 := do
     | some .outOfFuel => IO.eprintln "spinel-sem: out of fuel (LeanOutOfFuel)"; return 3
     | some (.outOfModel why) => IO.eprintln s!"spinel-sem: {why} (LeanOutOfModel)"; return 3
     | some _ => IO.eprintln "spinel-sem: control flow escaped (LeanOutOfModel)"; return 3
-  -- `bin/spinelean spec --by-spec` 用: トップレベルの呼び出しが返す値を Lean の項で出す（段階27）
+  -- `bin/spinelean spec --by-spec` 用: トップレベルの呼び出しが返す値を Lean の項で出す
   if let ["lean-calls", m, f] := args then
     let mode ← match m with
       | "cruby" => pure IntMode.cruby
@@ -1346,7 +1345,7 @@ def main (args : List String) : IO UInt32 := do
     | .ok j => IO.println j.compress; return 0
     | .error "fuel" => IO.eprintln "spinel-sem: out of fuel (LeanOutOfFuel)"; return 3
     | .error why => IO.eprintln s!"spinel-sem: {why}"; return 5
-  -- `bin/spinelean spec --by-spec` 用: トップレベルの文ごとの状態と結果を Lean の項で出す（段階28）
+  -- `bin/spinelean spec --by-spec` 用: トップレベルの文ごとの状態と結果を Lean の項で出す
   if let ["lean-steps", m, f] := args then
     let mode ← match m with
       | "cruby" => pure IntMode.cruby
@@ -1384,9 +1383,9 @@ def main (args : List String) : IO UInt32 := do
     IO.eprintln "spinel-sem: next/break outside a block or loop (LeanOutOfModel)"; return 3
   -- メソッドの外まで出た return（harness/ast.rb はトップレベルの return を読まないので起きない）
   | some (.ret _) => IO.eprintln "spinel-sem: return outside a method (LeanOutOfModel)"; return 3
-  -- rescue の節の外まで出た retry（harness/ast.rb は rescue の節の中にだけ retry を作るので起きない。段階41）
+  -- rescue の節の外まで出た retry（harness/ast.rb は rescue の節の中にだけ retry を作るので起きない）
   | some .retry => IO.eprintln "spinel-sem: retry outside a rescue clause (LeanOutOfModel)"; return 3
-  -- 段階14・16: ブロックを渡した呼び出しの外まで出た return・受け止められなかった proc の break / return
+  -- ブロックを渡した呼び出しの外まで出た return・受け止められなかった proc の break / return
   -- （topError が読み替えるので、while もブロックも Proc も含まないプログラムでしか起きない）
   | some (.retOut _ _) | some (.brkProc _ _) | some (.retProc _ _) | some (.retHome _ _) =>
     IO.eprintln "spinel-sem: return/break escaped from a block (LeanOutOfModel)"; return 3

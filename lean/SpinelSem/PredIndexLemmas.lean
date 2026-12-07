@@ -2,9 +2,9 @@ import SpinelSem.RangeHashFindLemmas
 import SpinelSem.WithIndexLemmas
 
 /-!
-# 段階58: 組み込みの Array・Range・Hash の `all?`・`none?`・`find_index`（ブロックつき）の一般の仕様
+# 組み込みの Array・Range・Hash の `all?`・`none?`・`find_index`（ブロックつき）の一般の仕様
 
-docs/decisions/2026-12-03-all-none-find-index.md。段階54・57 の `arr_find_call`・`range_find_call`・`hash_find_call` などと同じ形で、
+docs/decisions/2026-12-03-all-none-find-index.md。`arr_find_call`・`range_find_call`・`hash_find_call` などと同じ形で、
 Enumerable の本体（`builtinEnumTable` の `Array#all?` など）が動かす `all?`・`none?`・`find_index` の仕様を示す。
 
 - `all?`: ブロックの値が偽になった最初の要素で `break` して false、最後まで真なら true

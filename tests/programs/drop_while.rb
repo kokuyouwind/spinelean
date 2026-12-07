@@ -1,4 +1,4 @@
-# 段階68: Array の take_while・drop_while と、Enumerator・Range・Hash の drop_while
+# Array の take_while・drop_while と、Enumerator・Range・Hash の drop_while
 # 先頭から続く t より大きい数
 def over_prefix(xs, t)
   xs.take_while { |x| x > t }

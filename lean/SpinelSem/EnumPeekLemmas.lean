@@ -2,9 +2,9 @@ import SpinelSem.EnumNextLemmas
 import SpinelSem.ReturnLemmas
 
 /-!
-# 段階53: Enumerator#next・peek・rewind の一般の仕様（覚えたメソッドによらない形）と Range の Enumerator
+# Enumerator#next・peek・rewind の一般の仕様（覚えたメソッドによらない形）と Range の Enumerator
 
-docs/decisions/2026-12-03-enumerator-peek-range.md。段階52 の `arr_enum_next` は組み込みの配列の `each` の Enumerator だけだった。
+docs/decisions/2026-12-03-enumerator-peek-range.md。`arr_enum_next` は組み込みの配列の `each` の Enumerator だけだった。
 `next` が使うのは「`%each_pack` が値の列 `ys` を順にブロックに渡す」（`PackSeq`）と「`%next_ok` が nil を返す」（`NextOkNil`）の
 2つだけなので、それを前提にした一般の仕様を示し、配列と Range の Enumerator に当てはめる。
 
@@ -26,7 +26,7 @@ def NoDef (ms : Methods) (f : String) : Prop :=
   ms.find? f = none ∧ blockTarget? ms f = none ∧ procArgTarget? ms f = none
 
 /-- **番地 `a` の Enumerator の値の列**: ヒープが `h` のとき、`%each_pack`（ブロックつき）は値の列 `ys` を順にブロックに渡す。
-ブロックが不変条件 `J i` を `J (i + 1)` に進めるなら正常に終わり、`break` で抜けるならその失敗で終わる（段階52 の
+ブロックが不変条件 `J i` を `J (i + 1)` に進めるなら正常に終わり、`break` で抜けるならその失敗で終わる（
 `arr_enum_pack_stops` の形）。 -/
 def PackSeq (ms : Methods) (c : Ctx) (h : Heap) (a : Nat) (ys : List Value) : Prop :=
   ∀ (k : Nat) (y : Blk) (st : St) (J : Nat → St → Prop) (Q : Error → St → Prop), st.heap = h →
@@ -55,7 +55,7 @@ def EnumDone (h : Heap) (a : Nat) (r m g : Value) : Prop :=
   ∃ fs, fieldsGet h a = some fs ∧ Env.lookup fs enumrRecv = r ∧ Env.lookup fs enumrMeth = m ∧ Env.lookup fs enumrArg = g ∧
     (Env.lookup fs enumrDone).truthy = true
 
-/-- 段階56: 番地 `a` の Enumerator が覚えた StopIteration の `result`（`@%result`）。 -/
+/-- 番地 `a` の Enumerator が覚えた StopIteration の `result`（`@%result`）。 -/
 def enumResultOf (h : Heap) (a : Nat) : Value :=
   match fieldsGet h a with
   | some fs => Env.lookup fs enumrResult
@@ -490,7 +490,7 @@ theorem enum_rewind {ms : Methods} {k a : Nat} {r m g : Value} {c : Ctx} {st : S
 
 /-! ## 配列の Enumerator への当てはめ -/
 
-/-- 配列の `each` の Enumerator の `%each_pack` は、配列の要素の列を順に渡す（段階52 の `arr_enum_pack_stops`）。 -/
+/-- 配列の `each` の Enumerator の `%each_pack` は、配列の要素の列を順に渡す（`arr_enum_pack_stops`）。 -/
 theorem arr_packSeq {ms : Methods} {a b : Nat} {fs : List (String × Value)} {ys : List Value} {c : Ctx} {h : Heap}
     (hms : EnumrFree ms) (hf : fieldsGet h a = some fs) (hrecv : Env.lookup fs enumrRecv = .ref "Array" b)
     (hmeth : Env.lookup fs enumrMeth = .sym "each") (ha : arrGet h b = some ys) (hfuel : ys.length < c.fuel) :

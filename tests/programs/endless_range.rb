@@ -1,4 +1,4 @@
-# 段階99: 始まりが Integer で終わりが Float の Range のブロックなしの sum・count・size・first(n) と、
+# 始まりが Integer で終わりが Float の Range のブロックなしの sum・count・size・first(n) と、
 # 端のない Range（1..・..5）（docs/decisions/2026-12-05-endless-range.md）
 
 # 1..2.5 のブロックなしの sum・count・size・first(n)
@@ -21,7 +21,7 @@ p (-2..-0.5).size
 p (0..1.0e3).sum
 p (0..1.0e3).size
 
-# Integer の Range の first(n)（段階99 で入れた）
+# Integer の Range の first(n)（入れた）
 p (1..5).first(2)
 p (1..5).first(10)
 p (5..1).first(2)

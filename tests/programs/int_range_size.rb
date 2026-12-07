@@ -1,4 +1,4 @@
-# 段階125: Integer の Range の size（docs/decisions/2026-12-07-int-range-size.md）。
+# Integer の Range の size（docs/decisions/2026-12-07-int-range-size.md）。
 # CRuby の range_size は端がどちらも Integer なら要素の数（count と同じ）。空なら 0
 p (1..10).size
 p (1...10).size

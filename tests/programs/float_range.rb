@@ -1,4 +1,4 @@
-# 段階97: Float の Range（docs/decisions/2026-12-05-float-range.md）
+# Float の Range（docs/decisions/2026-12-05-float-range.md）
 
 INF = 1.0 / 0
 NAN = 0.0 / 0

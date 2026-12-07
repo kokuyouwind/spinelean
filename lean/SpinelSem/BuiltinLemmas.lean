@@ -2,9 +2,9 @@ import SpinelSem.HeapLemmas
 import SpinelSem.StringLemmas
 
 /-!
-# 段階34: よく使う組み込みメソッドの仕様の証明の補題
+# よく使う組み込みメソッドの仕様の証明の補題
 
-docs/decisions/2026-12-01-common-builtins.md。段階34 で足した組み込みメソッドを、状態に当てた形と、仕様に使う性質。
+docs/decisions/2026-12-01-common-builtins.md。足した組み込みメソッドを、状態に当てた形と、仕様に使う性質。
 
 - Integer: `even?`・`odd?`・`zero?`・`abs`・`chr`
 - String: `reverse`・`upcase`・`downcase`・`empty?`・`include?`・`ord`・`*`、配列を作る `split`・`chars`

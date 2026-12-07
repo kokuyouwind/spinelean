@@ -1,4 +1,4 @@
-# 段階97: Float の Range の仕様の例（lean/SpinelSem/Specs/FloatRangeSpec.lean）
+# Float の Range の仕様の例（lean/SpinelSem/Specs/FloatRangeSpec.lean）
 
 # 0.0 以上 1.0 以下か（include? は端を含む）
 def in_unit?(x)

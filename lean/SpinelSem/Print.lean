@@ -23,7 +23,7 @@ def rubyStrBody (s : String) : String :=
 
 def intToRuby (n : Int) : String := if n < 0 then s!"({n})" else toString n
 
-/-- `when` のパターン（段階10。範囲は段階11）。 -/
+/-- `when` のパターン（値と範囲）。 -/
 def CasePat.toRuby : CasePat → String
   | .int n => intToRuby n
   | .str s => s!"\"{rubyStrBody s}\""
@@ -37,7 +37,7 @@ where
     | .nil => ""
     | .str s => s!"\"{rubyStrBody s}\""
 
-/-- 多重代入の左辺（段階38）。 -/
+/-- 多重代入の左辺。 -/
 def MTarget.toRuby : MTarget → String
   | .var x | .cvar x | .ivar x => x
 
@@ -46,7 +46,7 @@ partial def Expr.toRuby : Expr → String
   | .bool b => if b then "true" else "false"
   | .nil => "nil"
   | .var x => x
-  -- 段階40: initialize の中の `super(args)`（`%ctor = P#initialize(%ctor, args)` と読んだもの）
+  -- initialize の中の `super(args)`（`%ctor = P#initialize(%ctor, args)` と読んだもの）
   | .assign x (.call f (a :: args)) =>
     if x = "%ctor" ∧ f.contains '#' then s!"super({", ".intercalate (args.map Expr.toRuby)})"
     else s!"({x} = {f}({", ".intercalate ((a :: args).map Expr.toRuby)}))"
@@ -55,7 +55,7 @@ partial def Expr.toRuby : Expr → String
   | .binop op a b | .opCall op a b => s!"({a.toRuby} {op.name} {b.toRuby})"
   | .ite c t e => s!"(if {c.toRuby} then {t.toRuby} else {e.toRuby} end)"
   | .seq a b => s!"({a.toRuby}; {b.toRuby})"
-  -- 段階40: `super(args)`（`P#m(self, args)` と読んだもの）
+  -- `super(args)`（`P#m(self, args)` と読んだもの）
   | .call f (a :: args) =>
     if f.contains '#' then s!"super({", ".intercalate (args.map Expr.toRuby)})"
     else s!"{f}({", ".intercalate ((a :: args).map Expr.toRuby)})"
@@ -143,7 +143,7 @@ partial def Expr.toRubyStmt (lv : Nat) : Expr → String
   | .doWhile b c => s!"{indent lv}begin\n{b.toRubyStmt (lv + 1)}{indent lv}end while {c.toRuby}\n"
   | e => s!"{indent lv}{e.toRuby}\n"
 
-/-- 引数の並び（段階39: 後ろの `defaults.length` 個は `x = 既定値`）。 -/
+/-- 引数の並び（後ろの `defaults.length` 個は `x = 既定値`）。 -/
 def MethodDef.paramsRuby (m : MethodDef) : String :=
   let req := m.params.length - m.defaults.length
   let ps := (m.params.take req) ++ ((m.params.drop req).zip m.defaults).map (fun (x, d) => s!"{x} = {d.toRuby}")
@@ -158,13 +158,13 @@ def TopStmt.toRuby : TopStmt → String
       | .writer x => s!"  attr_writer :{x}\n"
       | .defn m => s!"  def {m.name}({m.paramsRuby})\n{m.body.toRubyStmt 2}  end\n"
     let header := match cd.parent, cd.struct with
-      -- 段階41: Struct のクラスは `class C < Struct.new(:a, :b)` の形で書く（`harness/ast.rb` は `C = Struct.new(...) do ... end` と同じに読む）
+      -- Struct のクラスは `class C < Struct.new(:a, :b)` の形で書く（`harness/ast.rb` は `C = Struct.new(...) do ... end` と同じに読む）
       | _, some xs => s!"class {cd.name} < {if cd.data then "Data.define" else "Struct.new"}({", ".intercalate (xs.map (":" ++ ·))})"
       | some p, none => s!"class {cd.name} < {p}"
       | none, none => s!"{if cd.isModule then "module" else "class"} {cd.name}"
-    -- 段階42: include は本体の先頭に書く
+    -- include は本体の先頭に書く
     let incs := String.join (cd.includes.map (fun m => s!"  include {m}\n"))
-    -- 段階43: モジュールの関数 `def self.f`
+    -- モジュールの関数 `def self.f`
     let sfs := String.join (cd.smethods.map (fun m => s!"  def self.{m.name}({m.paramsRuby})\n{m.body.toRubyStmt 2}  end\n"))
     s!"{header}\n{incs}{sfs}{String.join (cd.members.map mem)}end\n"
 

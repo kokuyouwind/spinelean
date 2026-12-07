@@ -31,12 +31,12 @@ theorem program_output (m : IntMode) :
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
 /-!
-### 段階87: `chunk` のブロックが例外を起こすときの `to_a`・`select`・`partition`
+### `chunk` のブロックが例外を起こすときの `to_a`・`select`・`partition`
 
 3つのメソッドは、どれも `xs.chunk { |x| raise ArgumentError, "negative" if x < 0; x.even? }` の Enumerator を回す。`xs` に負の数が
 あれば、最初の負の数より前で閉じた区切りを集める（`to_a`）か、ブロックに渡したあと（`select`・`partition`）、ArgumentError で止まり、
 出力は変わらない。補題は `ChunkKeyIndexLemmas.lean` の `enumr_chunk_to_a_errG`・`enumr_chunk_select_errG`・`enumr_chunk_partition_errG`。
-ブロックの本体 `ckBody` とキー `evenKey` は段階86 の `Specs/EndlessTake.lean` と同じ。
+ブロックの本体 `ckBody` とキー `evenKey` は`Specs/EndlessTake.lean` と同じ。
 -/
 
 open SpinelSem.Specs.ChunkKeys (pair_blk_step)

@@ -1,9 +1,9 @@
 import SpinelSem.DropWhileLemmas
 
 /-!
-# 段階69: `chunk`・`chunk_while`・`slice_when` の Enumerator の `take_while`
+# `chunk`・`chunk_while`・`slice_when` の Enumerator の `take_while`
 
-docs/decisions/2026-12-03-chunk-take-while.md。Enumerator の `take_while`（段階66 の `enumr_take_while_stopsW`）は、ブロックの値が
+docs/decisions/2026-12-03-chunk-take-while.md。Enumerator の `take_while`（`enumr_take_while_stopsW`）は、ブロックの値が
 truthy でない値が来たら `break` で `%each_pack` を抜ける。`chunk` などの Enumerator の `%each_pack` は、組の配列の `%chunk_y` を経て
 `%chunk_p` の中の `each` から区切りを渡すので、`break` はその3段を素通りして抜ける。そのこと（途中で止まりうる形 `PackStopsW` が
 受け渡しの段で保たれること）は `YieldProtocol.lean` の `chunkStopsW_fwd`・`packStopsW_layer` が示し、`%each_pack` の仕様は

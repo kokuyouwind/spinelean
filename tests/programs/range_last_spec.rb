@@ -1,4 +1,4 @@
-# 段階100: Range#first(n)・last(n) の仕様の例（lean/SpinelSem/Specs/RangeLastSpec.lean）
+# Range#first(n)・last(n) の仕様の例（lean/SpinelSem/Specs/RangeLastSpec.lean）
 
 # 1 から n までのうち最後の k 個
 def tail(n, k)

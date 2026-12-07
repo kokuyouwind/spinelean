@@ -1,4 +1,4 @@
-# 段階4: attr_accessor とインスタンス変数の再代入（ヒープに置くオブジェクト）
+# attr_accessor とインスタンス変数の再代入（ヒープに置くオブジェクト）
 class Counter
   attr_accessor :count
 

@@ -1,4 +1,4 @@
-# is_a?・kind_of?（段階39。docs/decisions/2026-12-02-raise-rescue-defaults.md）
+# is_a?・kind_of?（docs/decisions/2026-12-02-raise-rescue-defaults.md）
 class Point
   attr_reader :x
   def initialize(x)

@@ -32,10 +32,10 @@ theorem program_output (m : IntMode) :
 open SpinelSem.FromRuby
 
 /-!
-### 段階7: block_given?・next・break を使う Ruby のプログラムの定理
+### block_given?・next・break を使う Ruby のプログラムの定理
 
 `tests/programs/search_break.rb`（0 から n - 1 までをブロックに渡すトップレベルのメソッド `each_below` と、その上の
-探索・和）を Ruby のまま書き、仕様をここで証明する。流れは段階1〜6と同じで、翻訳した Lean のコード
+探索・和）を Ruby のまま書き、仕様をここで証明する。流れは前と同じで、翻訳した Lean のコード
 （`FromRuby/SearchBreak.lean` の `Code`）について示す。
 
 - `each_below_run`: `each_below` の高階の仕様。ブロックが `j` 回目まで成功し、`j` 回目で止まる（`break` など）なら、
@@ -60,7 +60,7 @@ example : sbMs.find? (blockName "each_below") = none := by rfl
 def ebEnv (n i : Nat) : Env := [("i", .int i), (blockMarker, .bool true), ("n", .int n)]
 
 /-- **`each_below`**（高階の仕様）: ブロック `y` が、`i < j` 回目（引数 `i`）では成功して不変条件 `J i` を `J (i + 1)` に進め、
-ローカル変数を変えず、`j < n` なら `j` 回目で `next`・`break`・`return`（段階12で足した前提）以外の失敗（`yield` で呼ばれたブロックの `break` は `brkOut`）で
+ローカル変数を変えず、`j < n` なら `j` 回目で `next`・`break`・`return`（足した前提）以外の失敗（`yield` で呼ばれたブロックの `break` は `brkOut`）で
 止まって `R` が成り立つとする。このとき `j = n` なら `each_below(n)` は `n` を返して `J n` で終わり、`j < n` ならブロックと
 同じ失敗で止まる。`J` はローカル変数によらない性質。繰り返しの上限は `n` より大きく、`n` は Integer の範囲に収まること。 -/
 theorem each_below_run (k n j : Nat) (c : Ctx) (y : Blk) (st : St) (hj : j ≤ n)

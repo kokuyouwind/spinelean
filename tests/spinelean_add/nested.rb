@@ -1,6 +1,6 @@
 # bin/spinelean add --by-spec の確認用（harness/spinelean_add_check.rb）。呼び出しが式の中に入れ子になった文
 # （`p.add(q).sum`・`sq(3) + 1`・`sq(sq(2))`・文字列の式展開の中の呼び出し）も、文の中の呼び出しごとの仕様
-# （Call<i>_<j>。j は評価の順）から文の仕様が自動で出る（段階31）。ひな形を埋めた例は tests/spinelean_add/SpineleanNested.hand.lean
+# （Call<i>_<j>。j は評価の順）から文の仕様が自動で出る。ひな形を埋めた例は tests/spinelean_add/SpineleanNested.hand.lean
 
 class Point
   attr_reader :x, :y

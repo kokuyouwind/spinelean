@@ -1,4 +1,4 @@
-# 段階14: yield で呼ばれるブロックの中の return（docs/decisions/2026-12-01-block-return.md）
+# yield で呼ばれるブロックの中の return（docs/decisions/2026-12-01-block-return.md）
 # ブロックを書いたメソッドから戻る。入れ子のブロック、lambda の中のブロック、トップレベルのメソッドへのブロック、
 # return しないで最後まで回ったとき
 class Bag

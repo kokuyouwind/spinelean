@@ -30,9 +30,9 @@ theorem program_output (m : IntMode) :
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
 /-!
-### 段階126: `n.times.each_slice(w)` の Enumerator の `next`
+### `n.times.each_slice(w)` の Enumerator の `next`
 
-`n.times` の Enumerator を作る `times_enumr`、その `each_slice(w)` の Enumerator を作る `enumr_each_slice_enumr`（段階124）と、
+`n.times` の Enumerator を作る `times_enumr`、その `each_slice(w)` の Enumerator を作る `enumr_each_slice_enumr`と、
 `next` の補題 `times_slice_next`・`times_slice_next_end`（EnumrSliceNextLemmas.lean）を組み合わせる。
 -/
 

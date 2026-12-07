@@ -1,4 +1,4 @@
-# 段階42: Data と module の include の仕様（docs/decisions/2026-12-02-data-module.md）
+# Data と module の include の仕様（docs/decisions/2026-12-02-data-module.md）
 module Taxicab
   def norm1
     x.abs + y.abs

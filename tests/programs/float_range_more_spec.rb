@@ -1,4 +1,4 @@
-# 段階98: Float の Range の残りの仕様の例（lean/SpinelSem/Specs/FloatRangeMoreSpec.lean）
+# Float の Range の残りの仕様の例（lean/SpinelSem/Specs/FloatRangeMoreSpec.lean）
 
 # a から b（Float）までの Integer の和（1..2.5 は 1 と 2 を渡す）
 def int_sum(a, b)

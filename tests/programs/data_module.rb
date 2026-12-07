@@ -1,4 +1,4 @@
-# 段階42: Data・module の include・Struct の to_h・members・each
+# Data・module の include・Struct の to_h・members・each
 module Describe
   def describe
     "#{label}: #{size_text}"

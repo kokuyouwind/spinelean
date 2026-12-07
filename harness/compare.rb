@@ -20,7 +20,7 @@ require "etc"
 require_relative "runners"
 
 BUILD = File.join(ROOT, "build", "harness")
-# 段階80: 1つのプログラムが止まらなくても全体が止まらないように、実行に時間切れをつける（秒。時間切れは exc = "Timeout" になり、
+# 1つのプログラムが止まらなくても全体が止まらないように、実行に時間切れをつける（秒。時間切れは exc = "Timeout" になり、
 # 3つの組のどれかが MISMATCH になって失敗する）。重いプログラムで足りなければ環境変数で延ばす
 RUN_TIMEOUT = Integer(ENV.fetch("COMPARE_RUN_TIMEOUT", "120"))
 LEAN_TIMEOUT = Integer(ENV.fetch("COMPARE_LEAN_TIMEOUT", "600"))

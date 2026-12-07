@@ -1,13 +1,13 @@
 import SpinelSem.EnumerableLemmas
 
 /-!
-# 段階45: 残りの Enumerable の仕様の証明の補題
+# 残りの Enumerable の仕様の証明の補題
 
-docs/decisions/2026-12-02-enum-more.md。段階44 の `EachYields` は、ブロックがいつも正常に戻る形だけを扱っていた。
+docs/decisions/2026-12-02-enum-more.md。`EachYields` は、ブロックがいつも正常に戻る形だけを扱っていた。
 `find`・`include?`・`first`・`any?` などは、答えが決まったところで `break` して `each` を止める（CRuby の `rb_iter_break`）。
 ここでは、ブロックが失敗で終わる場合も含めた `each` の高階の仕様 `EachStops` を足し、
 
-- `eachYields_of_eachStops`: `EachStops` から `EachYields` が出る（段階44 の補題もそのまま使える）
+- `eachYields_of_eachStops`: `EachStops` から `EachYields` が出る（補題もそのまま使える）
 - `enum_find_call`: `find` は、ブロックの値が真になった最初の要素（なければ nil）を返し、状態を変えない
 
 を示す。`each` の `EachStops` はクラスごとに示す（例: `Specs/ScoreCard.lean` の `each_stops`）。
@@ -16,7 +16,7 @@ docs/decisions/2026-12-02-enum-more.md。段階44 の `EachYields` は、ブロ�
 namespace SpinelSem
 
 
-/-- **途中で止まりうる `each` の高階の仕様**（段階45）: `EachYields`（段階44）に、ブロックが失敗（`break` など）で終わる場合を足したもの。
+/-- **途中で止まりうる `each` の高階の仕様**: `EachYields`に、ブロックが失敗（`break` など）で終わる場合を足したもの。
 ブロック `y` が `i` 回目の要素で呼ばれるたびに、不変条件 `J i` を `J (i + 1)` に進めて正常に戻るか、`return` でない失敗 `e` で
 状態 `s'` について `Q e s'` を満たして終わるなら、`each` は `J xs.length` で正常に終わるか、ある失敗 `e` で `Q e` を満たして終わる。
 `J` はローカル変数によらない性質。`each` が失敗をそのまま伝える（`rescue`・`ensure` で受けない）ことを表す。 -/

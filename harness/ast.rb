@@ -13,90 +13,88 @@ module SpinelAst
   class Unsupported < StandardError; end
 
   BINOPS = %w[+ - * / % < <= > >= == !=].freeze
-  # レシーバつきで読む組み込みメソッド（段階2。docs/decisions/2026-11-30-string.md。段階4で配列のものを足した）
-  # 段階6（docs/decisions/2026-11-30-float.md）で Float のもの（to_f floor ceil round）を足した
-  # 段階8（docs/decisions/2026-11-30-proc.md）で Proc の call を足した
-  # 段階11（docs/decisions/2026-12-01-range-until.md）で Range のもの（include? member? cover? === first last）を足した
-  # 段階14（docs/decisions/2026-12-01-block-return.md）で truncate（Integer と Float）を足した
-  # 段階17 で Hash のメソッド（empty? key? has_key? fetch delete keys values）を足した（docs/decisions/2026-12-01-hash.md）
-  # 段階18 で sum を足した（docs/decisions/2026-12-01-map-select-sum.md）
-  # 段階19 で count min max sort を足した（docs/decisions/2026-12-01-count-sort-inject.md）
-  # 段階21 で inspect を足した（docs/decisions/2026-12-01-show-collections.md）
-  # 段階38 で to_sym を足した（docs/decisions/2026-12-02-symbol-const-masgn.md）
-  # 段階78 で shift を足した（docs/decisions/2026-12-03-shift-uniq-block.md）
-  # 段階79 で unshift prepend insert を足した（docs/decisions/2026-12-04-unshift-insert-float-keys.md）
-  # 段階80 で rotate rotate! を足した（docs/decisions/2026-12-04-slice-raise-rotate.md）
-  # 段階81 で begin end exclude_end? を足した（Range と ArithmeticSequence。docs/decisions/2026-12-04-arith-seq.md）
-  # 段階118 で succ を足した（String#succ・Integer#succ。String の next は ENUMERATOR_SENDS で読む。docs/decisions/2026-12-06-string-range.md）
+  # レシーバつきで読む組み込みメソッド（docs/decisions/2026-11-30-string.md。配列のものを足した）
+  # docs/decisions/2026-11-30-float.md で Float のもの（to_f floor ceil round）を足した
+  # docs/decisions/2026-11-30-proc.md で Proc の call を足した
+  # docs/decisions/2026-12-01-range-until.md で Range のもの（include? member? cover? === first last）を足した
+  # docs/decisions/2026-12-01-block-return.md で truncate（Integer と Float）を足した
+  # Hash のメソッド（empty? key? has_key? fetch delete keys values）を足した（docs/decisions/2026-12-01-hash.md）
+  # sum を足した（docs/decisions/2026-12-01-map-select-sum.md）
+  # count min max sort を足した（docs/decisions/2026-12-01-count-sort-inject.md）
+  # inspect を足した（docs/decisions/2026-12-01-show-collections.md）
+  # to_sym を足した（docs/decisions/2026-12-02-symbol-const-masgn.md）
+  # shift を足した（docs/decisions/2026-12-03-shift-uniq-block.md）
+  # unshift prepend insert を足した（docs/decisions/2026-12-04-unshift-insert-float-keys.md）
+  # rotate rotate! を足した（docs/decisions/2026-12-04-slice-raise-rotate.md）
+  # begin end exclude_end? を足した（Range と ArithmeticSequence。docs/decisions/2026-12-04-arith-seq.md）
+  # succ を足した（String#succ・Integer#succ。String の next は ENUMERATOR_SENDS で読む。docs/decisions/2026-12-06-string-range.md）
   SENDS = %w[length [] to_s to_i size []= push pop shift unshift prepend insert rotate rotate! to_f floor ceil round call include? member? cover? === first last truncate
              empty? key? has_key? fetch delete keys values sum count min max sort inspect
              << join reverse even? odd? zero? abs chr ord upcase downcase split chars to_sym message <=>
              begin end exclude_end? succ].freeze
-  # 段階48: `to_a` をつけた形だけを読む Enumerator のメソッド
+  # `to_a` をつけた形だけを読む Enumerator のメソッド
   SLICE_WHEN = %w[chunk_while slice_when chunk].freeze
-  # 段階50（docs/decisions/2026-12-03-enumerator-chunk.md）: ブロックなしで呼ぶと Enumerator を返す組み込みのメソッドのうち、
+  # docs/decisions/2026-12-03-enumerator-chunk.md: ブロックなしで呼ぶと Enumerator を返す組み込みのメソッドのうち、
   # ほかの一覧にないもの。`with_index` は Enumerator のメソッド
-  # 段階81: ブロックなしの step（Integer・Float・Range。ArithmeticSequence を返す）
+  # ブロックなしの step（Integer・Float・Range。ArithmeticSequence を返す）
   ENUMERATOR_SENDS0 = %w[each times upto downto each_char with_index step].freeze
-  # 段階51（docs/decisions/2026-12-03-enumerator-next.md）: 外部イテレータの next・peek・rewind（Integer#next などは意味論の対象外）
-  # 段階56: StopIteration#result（rescue で受け取った例外のオブジェクトのメソッド）
+  # docs/decisions/2026-12-03-enumerator-next.md: 外部イテレータの next・peek・rewind（Integer#next などは意味論の対象外）
+  # StopIteration#result（rescue で受け取った例外のオブジェクトのメソッド）
   ENUMERATOR_SENDS = (ENUMERATOR_SENDS0 + %w[next peek rewind result]).freeze
-  # 段階43（docs/decisions/2026-12-02-module-comparable.md）: Comparable が定義する比較の演算子と、レシーバつきで呼ぶメソッド
+  # docs/decisions/2026-12-02-module-comparable.md: Comparable が定義する比較の演算子と、レシーバつきで呼ぶメソッド
   CMP_OPS = %w[< <= > >= == !=].freeze
   COMPARABLE_METHODS = %w[between? clamp].freeze
-  # 段階44（docs/decisions/2026-12-02-enumerable.md）: Enumerable を include したクラスに意味論が写すメソッド（enumerableMethods）。
-  # min_by 以降は段階45（docs/decisions/2026-12-02-enum-more.md。enumMoreMethods）
+  # docs/decisions/2026-12-02-enumerable.md: Enumerable を include したクラスに意味論が写すメソッド（enumerableMethods）。
+  # min_by 以降は（docs/decisions/2026-12-02-enum-more.md。enumMoreMethods）
   ENUMERABLE_METHODS = %w[to_a entries map collect select filter find_all reject filter_map partition take_while drop_while find detect
                           find_index include? member? count sum min max sort inject reduce each_with_index each_with_object
                           first take any? all? none?
                           min_by max_by sort_by group_by tally uniq to_h each_slice each_cons flat_map collect_concat
                           reverse_each zip minmax minmax_by].freeze
-  # 段階46（docs/decisions/2026-12-02-builtin-enum.md）: Array・Range・Hash の値に、ブロックあり・なしで呼べる Enumerable のメソッド。
+  # docs/decisions/2026-12-02-builtin-enum.md: Array・Range・Hash の値に、ブロックあり・なしで呼べる Enumerable のメソッド。
   # 組み込みのメソッドが扱わない名前は、意味論が Enumerable の本体（enumFallback）を呼ぶ。クラスによって扱わない名前は意味論の対象外
-  # 段階77（docs/decisions/2026-12-03-array-index-delete-uniq.md）: Array#index（`find_index` と同じ）とブロックつきの Array#delete
+  # docs/decisions/2026-12-03-array-index-delete-uniq.md: Array#index（`find_index` と同じ）とブロックつきの Array#delete
   BUILTIN_ENUM_SENDS = (ENUMERABLE_METHODS + %w[index delete]).freeze
-  # ブロックつきで読む組み込みメソッド（段階4。docs/decisions/2026-11-30-heap-array-block.md。each_pair は段階17、
-  # select filter reject sum は段階18、count inject reduce は段階19、each_with_index は段階20、
-  # upto downto each_char each_slice は段階35）
+  # ブロックつきで読む組み込みメソッド（docs/decisions/2026-11-30-heap-array-block.md ほか）
   BLOCK_SENDS = %w[each map times each_pair select filter reject sum count inject reduce each_with_index
                    upto downto each_char each_slice each_with_object step with_index].freeze
-  # 引数をとるブロックつきの組み込みメソッド（`sum(init) { ... }`。段階18。`inject(init) { ... }` は段階19。
-  # `upto(m)`・`downto(m)`・`each_slice(k)` は段階35）
-  # `each_with_object(memo)`・`step(s)`・`step(m, s)` は段階45（docs/decisions/2026-12-02-enum-more.md）
+  # 引数をとるブロックつきの組み込みメソッド（`sum(init) { ... }`・`inject(init) { ... }`・
+  # `upto(m)`・`downto(m)`・`each_slice(k)`）
+  # `each_with_object(memo)`・`step(s)`・`step(m, s)` は（docs/decisions/2026-12-02-enum-more.md）
   BLOCK_SENDS_WITH_ARGS = %w[sum inject reduce upto downto each_slice each_with_object step with_index].freeze
-  # ブロックの値を使わない組み込みメソッド（段階38）。段階105（docs/decisions/2026-12-06-enumerator-block-value.md）で
+  # ブロックの値を使わない組み込みメソッド。（docs/decisions/2026-12-06-enumerator-block-value.md）で
   # each と each_with_index を外した: `[1, 2].map.each { ... }`・`map.with_index(1).each { ... }`・`map.each_with_index { ... }` は
   # Enumerator が覚えた map にブロックの値を返すので、ブロックの最後の文を値を使う位置として読む
   BLOCK_VALUE_UNUSED = %w[times each_pair upto downto each_char each_slice each_with_object step].freeze
-  # ブロックなしでは読まない Kernel のメソッド。proc / lambda は段階8（docs/decisions/2026-11-30-proc.md）で、
-  # ブロックつきのときだけ読む。block_given? は段階7で入れた（引数なし・レシーバなし・ブロックなしだけ）
+  # ブロックなしでは読まない Kernel のメソッド。proc / lambda は（docs/decisions/2026-11-30-proc.md）で、
+  # ブロックつきのときだけ読む。block_given? は入れた（引数なし・レシーバなし・ブロックなしだけ）
   NO_BLOCK_KERNEL = %w[proc lambda iterator?].freeze
-  # ブロックを Proc にする Kernel のメソッド（段階8）。`lambda` は引数の数を厳しく見る
+  # ブロックを Proc にする Kernel のメソッド。`lambda` は引数の数を厳しく見る
   PROC_KERNEL = %w[proc lambda].freeze
   ATTRS = %i[attr_reader attr_writer attr_accessor].freeze
-  # 段階39（docs/decisions/2026-12-02-raise-rescue-defaults.md）: `raise C` と `rescue C` に書ける組み込みの例外クラス
+  # docs/decisions/2026-12-02-raise-rescue-defaults.md: `raise C` と `rescue C` に書ける組み込みの例外クラス
   # （意味論の excParent と同じ並び）と、`is_a?` に書ける組み込みのクラスとモジュール（意味論の builtinClassNames）
   EXC_CLASSES = %w[Exception StandardError RuntimeError FrozenError ArgumentError TypeError ZeroDivisionError NameError
                    NoMethodError IndexError KeyError StopIteration RangeError FloatDomainError LocalJumpError].freeze
   IS_A_CLASSES = %w[Integer Float String Symbol Array Hash Range Proc NilClass TrueClass FalseClass
                     Numeric Comparable Enumerable Object Kernel BasicObject Struct Data Enumerator].freeze
-  # 段階41: Struct のメンバーの名前（Ruby の識別子。? ! = で終わる名前と、Struct や Object がすでに持つ名前は入れない）
+  # Struct のメンバーの名前（Ruby の識別子。? ! = で終わる名前と、Struct や Object がすでに持つ名前は入れない）
   STRUCT_MEMBER = /\A[a-z_][A-Za-z0-9_]*\z/
   STRUCT_RESERVED = %w[initialize to_a to_s inspect to_h members values size length each select filter dig hash eql?
                        deconstruct deconstruct_keys class object_id send freeze frozen? dup clone tap then display
                        method methods nil? is_a? kind_of? instance_of? respond_to? equal? itself].freeze
-  # 段階42: Struct・Data が作るメソッドのうち、本体の def と module で定義し直させない名前（意味論の structGenNames）
+  # Struct・Data が作るメソッドのうち、本体の def と module で定義し直させない名前（意味論の structGenNames）
   GEN_NAMES = %w[to_a to_h members each with to_s inspect].freeze
-  # 段階42: Data のメンバーにしない名前（Struct の分に加えて、Data が持つ with）
+  # Data のメンバーにしない名前（Struct の分に加えて、Data が持つ with）
   DATA_RESERVED = (STRUCT_RESERVED + %w[with]).freeze
-  # 既定引数の式に書かないもの（段階39）。既定値はメソッドの本体の前に代入として足すので、本体の中と同じに読めるが、
+  # 既定引数の式に書かないもの。既定値はメソッドの本体の前に代入として足すので、本体の中と同じに読めるが、
   # ブロック・Proc・制御の移動・例外の扱いは、引数の並びの中で CRuby と同じに振る舞うかを確かめていないので入れない
   DEFAULT_FORBIDDEN = %w[proc send_block call_block call_proc send_proc yield block_given next break return
                          rescue ensure raise_c raise_v masgn ivar_set cassign].freeze
 
   module_function
 
-  # spinelean の Ruby のメソッド名（段階3。意味論の isMethodName と同じ形。予約した名前は意味論の ClassDef.ok が外す）
+  # spinelean の Ruby のメソッド名（意味論の isMethodName と同じ形。予約した名前は意味論の ClassDef.ok が外す）
   METHOD_NAME = /\A[a-z_][A-Za-z0-9_]*[?!]?\z/
   # --- レシーバなしの呼び出しの行き先（docs/decisions/2026-12-04-receiverless-calls.md） ---
   # レシーバなしで書くと、同じ名前のメソッドがあっても組み込み（構文）として読む名前。クラス・モジュールの本体に定義させない
@@ -124,7 +122,7 @@ module SpinelAst
                   %w[alias and begin break case class def defined? do else elsif end ensure false for if in module next nil not or
                      redo rescue retry return self super then true undef unless until when while yield
                      __FILE__ __LINE__ __ENCODING__]).uniq.freeze
-  # 段階40: 開いてメソッドを足せる組み込みのクラスと、意味論が組み込みとして扱うメソッドの名前（Eval.lean の
+  # 開いてメソッドを足せる組み込みのクラスと、意味論が組み込みとして扱うメソッドの名前（Eval.lean の
   # openableClasses・builtinMethodNames と同じ。この名前のメソッドは足せない）
   OPEN_CLASSES = {
     "Integer" => %w[initialize to_s to_f floor ceil round truncate inspect even? odd? zero? abs chr times upto downto step succ pred],
@@ -137,7 +135,7 @@ module SpinelAst
   # harness/tables_check.rb が、この名前の操作の中で Ruby が値に暗黙に問い合わせる名前を実測する（TOP_RESERVED）
   RECEIVER_SENDS = (SENDS + BUILTIN_ENUM_SENDS + ENUMERATOR_SENDS + BLOCK_SENDS + SLICE_WHEN + COMPARABLE_METHODS + GEN_NAMES +
                     %w[is_a? kind_of? with new] + OPEN_CLASSES.values.flatten).uniq.freeze
-  # 段階38: Symbol のリテラルとして読む名前（意味論の symSimple と同じ形。`:"a b"`・`:+` などは読まない）
+  # Symbol のリテラルとして読む名前（意味論の symSimple と同じ形。`:"a b"`・`:+` などは読まない）
   SYMBOL_NAME = /\A[A-Za-z_][A-Za-z0-9_]*[?!=]?\z/
 
   def program(source, path = "(source)")
@@ -145,7 +143,7 @@ module SpinelAst
     read_program(source, path)
   end
 
-  # spinelean で読めないところを全部集める（段階33）。トップレベルの文・クラスのメンバー・文の並びの文ごとに読み、
+  # spinelean で読めないところを全部集める。トップレベルの文・クラスのメンバー・文の並びの文ごとに読み、
   # 読めない文は飛ばして次を読む（1つの文の中では最初の1つだけ）。メッセージは Unsupported と同じ「理由 (line N)」の形
   def problems(source, path = "(source)")
     @problems = []
@@ -175,7 +173,7 @@ module SpinelAst
     raise Unsupported, "parse error: #{result.errors.map(&:message).join('; ')}" unless result.success?
 
     stmts = result.value.statements.body
-    # 段階42（docs/decisions/2026-12-02-data-module.md）: トップレベルの `module M ... end`。名前から、本体のノード
+    # docs/decisions/2026-12-02-data-module.md: トップレベルの `module M ... end`。名前から、本体のノード
     @module_defs = {}
     stmts.grep(Prism::ModuleNode).each do |m|
       next unless m.constant_path.is_a?(Prism::ConstantReadNode)
@@ -184,11 +182,11 @@ module SpinelAst
     @defined_modules = []
     # レシーバつきの呼び出し `x.m` として読むメソッド名（どれかのクラスのメンバー）
     @class_methods = stmts.grep(Prism::ClassNode).flat_map { |c| class_member_names(c) }.uniq
-    # ブロックつきの呼び出し `f(...) { }` をトップレベルのメソッドとして読む名前（段階7）
+    # ブロックつきの呼び出し `f(...) { }` をトップレベルのメソッドとして読む名前
     @top_methods = stmts.grep(Prism::DefNode).map { |d| d.name.to_s }.uniq
-    # ファイルの中のクラスの名前と、代入している定数の名前（段階38。どちらでもない定数の参照は読まない）
+    # ファイルの中のクラスの名前と、代入している定数の名前（どちらでもない定数の参照は読まない）
     @class_names = stmts.grep(Prism::ClassNode).map { |c| c.constant_path.name.to_s rescue nil }.compact - OPEN_CLASSES.keys
-    # 段階41（docs/decisions/2026-12-02-struct-retry.md）: Struct のクラス。トップレベルの `C = Struct.new(:a, ...)`（do ... end の
+    # docs/decisions/2026-12-02-struct-retry.md: Struct のクラス。トップレベルの `C = Struct.new(:a, ...)`（do ... end の
     # 中に def を書ける）と `class C < Struct.new(:a, ...) ... end`。クラスの名前から、Struct.new の呼び出しと本体の def の並び
     @struct_defs = {}
     stmts.each do |n|
@@ -211,11 +209,11 @@ module SpinelAst
       @class_methods |= body.grep(Prism::DefNode).map { |d| d.name.to_s }
       @class_methods |= body_includes(body).flat_map { |m| module_method_names(m) }
     end
-    # 段階42: モジュールのメソッドもレシーバつきで呼べる
+    # モジュールのメソッドもレシーバつきで呼べる
     @class_methods |= @module_defs.keys.flat_map { |m| module_method_names(m) }
     @const_names = const_writes(result.value).uniq
     @top_const_names = const_writes(result.value, modules: false).uniq
-    # 段階40: 継承（class C < P）。クラスの名前から、本体のノードとすぐ上のクラスの名前
+    # 継承（class C < P）。クラスの名前から、本体のノードとすぐ上のクラスの名前
     @class_nodes = {}
     @class_parents = {}
     stmts.grep(Prism::ClassNode).each do |c|
@@ -224,7 +222,7 @@ module SpinelAst
       @class_nodes[n] ||= c
       @class_parents[n] = c.superclass.name.to_s if c.superclass.is_a?(Prism::ConstantReadNode)
     end
-    # 段階43: Comparable を include するクラスがあるか（あれば比較の演算子を op_call に読む）
+    # Comparable を include するクラスがあるか（あれば比較の演算子を op_call に読む）
     @comparable = @class_nodes.values.any? do |c|
       body_includes(class_body(c)).include?("Comparable")
     rescue Unsupported
@@ -232,7 +230,7 @@ module SpinelAst
     end
     @comparable ||= @struct_defs.values.any? { |_, body| body_includes(body).include?("Comparable") }
     @defined_classes = []
-    # `&blk` を受け取るメソッドの名前（段階8）。この名前にブロックを書いた呼び出しは、ブロックを Proc にして渡す
+    # `&blk` を受け取るメソッドの名前。この名前にブロックを書いた呼び出しは、ブロックを Proc にして渡す
     @blk_methods = (stmts.grep(Prism::DefNode) + stmts.grep(Prism::ClassNode).flat_map { |c| class_body(c).grep(Prism::DefNode) })
       .select { |d| d.parameters&.block }.map { |d| d.name.to_s }.uniq
     # レシーバなしの呼び出しの行き先（docs/decisions/2026-12-04-receiverless-calls.md）: self が main でないところから
@@ -240,7 +238,7 @@ module SpinelAst
     @nonmain_tops = nonmain_top_methods(stmts)
     @self_classes = builtin_self_classes(stmts)
     @in_nonmain_top = false
-    # Proc にとらえられる変数（段階8）: スコープ（ノード）ごとの変数名と、Proc ごとのとらえる変数の並び
+    # Proc にとらえられる変数: スコープ（ノード）ごとの変数名と、Proc ごとのとらえる変数の並び
     @cells = {}.compare_by_identity
     @captures = {}.compare_by_identity
     @slice_to_a = {}.compare_by_identity
@@ -249,22 +247,22 @@ module SpinelAst
     @in_proc = false
     @in_blk_method = false
     @ctx = nil
-    # いちばん内側の、next / break が抜ける先（:block か :while。メソッドの本体やトップレベルでは nil）。段階7
+    # いちばん内側の、next / break が抜ける先（:block か :while。メソッドの本体やトップレベルでは nil）。
     @jump = nil
-    # return を読んでよいか（メソッドの本体と Proc の本体。initialize の本体とトップレベルでは読まない）。段階12
+    # return を読んでよいか（メソッドの本体と Proc の本体。initialize の本体とトップレベルでは読まない）。
     @ret_ok = false
     # initialize の本体の中か（lambda の本体を除く）。`&blk` を受け取るメソッドに書いたブロックの return は、
-    # ブロックを書いたメソッドから戻るので、initialize の中では読まない。段階14
+    # ブロックを書いたメソッドから戻るので、initialize の中では読まない。
     @in_init = false
     # retry を読んでよいか（rescue の節の本体の中。ブロック・proc・メソッドの定義・while の条件の中を除く）と、
-    # いま読んでいる rescue の節で読んだ retry の数（段階41）
+    # いま読んでいる rescue の節で読んだ retry の数
     @retry_ok = false
     @retry_hits = 0
-    # 段階43: モジュールの定義は、クラスの文と、本体の定数の代入の文の並びになる
+    # モジュールの定義は、クラスの文と、本体の定数の代入の文の並びになる
     stmts.flat_map { |n| r = guard { top(n) }; r.is_a?(Array) ? r : [r] }
   end
 
-  # 段階38: プログラムの中の定数への代入の名前
+  # プログラムの中の定数への代入の名前
   # 代入している定数の名前。modules: false なら、モジュールの本体で代入した定数（モジュールの定数。`module_const_names`）を除く。
   # トップレベルの同じ名前の参照は組み込みの定数（RUBY_ENGINE など）を指しうるので、参照を読むときは除いた方を使う（2026-12-05）
   def const_writes(node, modules: true)
@@ -274,7 +272,7 @@ module SpinelAst
     own + node.compact_child_nodes.flat_map { |c| const_writes(c, modules:) }
   end
 
-  # --- Proc にとらえられる変数の解析（段階8。docs/decisions/2026-11-30-proc.md） ---
+  # --- Proc にとらえられる変数の解析（docs/decisions/2026-11-30-proc.md） ---
   #
   # スコープ（トップレベル・def・ブロック・lambda）の並び `scopes` をたどり、ローカル変数の参照・代入（Prism の depth で
   # どのスコープの変数かわかる）が、その変数のスコープと参照の間に Proc を作るブロックをはさむなら、その変数を
@@ -287,7 +285,7 @@ module SpinelAst
       @blk_methods.include?(name) || chunk_enum?(node)
   end
 
-  # 段階60（docs/decisions/2026-12-03-chunk-each.md）: `.to_a` をすぐにつけない `x.chunk { |e| ... }`・`chunk_while`・`slice_when`。
+  # docs/decisions/2026-12-03-chunk-each.md: `.to_a` をすぐにつけない `x.chunk { |e| ... }`・`chunk_while`・`slice_when`。
   # CRuby はブロックを Proc にして覚えた Enumerator を返すので、ブロックを Proc にして内部のメソッド `x.%chunk_e(pr)` に渡す
   def chunk_enum?(node)
     node.is_a?(Prism::CallNode) && SLICE_WHEN.include?(node.name.to_s) && node.receiver && node.arguments.nil? &&
@@ -303,7 +301,7 @@ module SpinelAst
     when Prism::LambdaNode
       node.compact_child_nodes.each { |c| analyze(c, scopes + [[node, true]]) }
     when Prism::CallNode
-      # 段階60: `x.chunk { ... }.to_a` の chunk は Proc にしない（段階48 の読み替え）
+      # `x.chunk { ... }.to_a` の chunk は Proc にしない（読み替え）
       @slice_to_a[node.receiver] = true if slice_when_to_a?(node)
       ([node.receiver, node.arguments]).each { |c| analyze(c, scopes) }
       if node.block.is_a?(Prism::BlockNode)
@@ -351,14 +349,14 @@ module SpinelAst
     @in_proc, @in_blk_method = saved
   end
 
-  # def の JSON（段階8で `&blk` の引数 `block` を足した）
+  # def の JSON（`&blk` の引数 `block` を足した）
   def def_json(node)
     ps, blk = def_params(node.parameters)
     ret_ok = !@ctx&.dig(:init)
     defaults = with_scope(node, reset: true) { default_exprs(node.parameters) }
     b = with_scope(node, reset: true) do
       with_init(!ret_ok) do
-        # initialize の本体の値は使わない（new の値は作ったオブジェクト。段階38: 多重代入を最後に書ける）
+        # initialize の本体の値は使わない（new の値は作ったオブジェクト。多重代入を最後に書ける）
         with_flags(in_proc: false, in_blk_method: !blk.nil?) { with_ret(ret_ok) { with_jump(nil) { body(node.body, discard: !ret_ok) } } }
       end
     end
@@ -368,7 +366,7 @@ module SpinelAst
     h
   end
 
-  # 既定引数の式（段階39）。必須の引数の後ろに並ぶものだけ（`def f(a = 1, b)` の形は params が断る）
+  # 既定引数の式。必須の引数の後ろに並ぶものだけ（`def f(a = 1, b)` の形は params が断る）
   def default_exprs(node)
     return [] if node.nil?
     node.optionals.map do |o|
@@ -411,7 +409,7 @@ module SpinelAst
       return { t: "expr", e: stmt(node, true) } unless record_call?(node.value)
       struct_class(node.name.to_s, node.value, struct_block_body(node.value), node)
     else
-      # トップレベルの文の値は使わない（段階38: 多重代入をこの位置に書ける）
+      # トップレベルの文の値は使わない（多重代入をこの位置に書ける）
       { t: "expr", e: stmt(node, true) }
     end
   end
@@ -528,7 +526,7 @@ module SpinelAst
     class_body(node).flat_map do |n|
       case n
       when Prism::DefNode then [n.name.to_s]
-      # 段階42: include したモジュールのメソッド
+      # include したモジュールのメソッド
       when Prism::CallNode
         next body_includes([n]).flat_map { |m| module_method_names(m) } if n.name == :include
         names = ATTRS.include?(n.name) ? reader_names(n) : []
@@ -550,8 +548,7 @@ module SpinelAst
     end
   end
 
-  # class C ... end（段階3。docs/decisions/2026-11-30-value-object.md）。入れ子と、同じクラスを開き直す形は入れない
-  # （継承・例外クラス・組み込みのクラスを開く形は段階40、Struct は段階41、Data は段階42）
+  # class C ... end（docs/decisions/2026-11-30-value-object.md）。入れ子と、同じクラスを開き直す形は入れない
   def class_node(node)
     raise Unsupported, "class path #{node.constant_path.class} (#{loc(node)})" unless node.constant_path.is_a?(Prism::ConstantReadNode)
     name = node.constant_path.name.to_s
@@ -562,10 +559,10 @@ module SpinelAst
     # 組み込みのクラスや定数を開き直さない（意味論の reservedClassNames より広く、実行中の Ruby の定数で見る）
     raise Unsupported, "class #{name} reopens a builtin constant (#{loc(node)})" if Object.const_defined?(name)
     raise Unsupported, "class #{name} defined twice (#{loc(node)})" if @defined_classes.include?(name)
-    # 段階40: 継承。すぐ上のクラスは、このファイルで前に定義したクラスか、例外クラス（組み込みか、このファイルで定義したもの）
+    # 継承。すぐ上のクラスは、このファイルで前に定義したクラスか、例外クラス（組み込みか、このファイルで定義したもの）
     parent = nil
     raise Unsupported, "class #{name} has the name of a module (#{loc(node)})" if @module_defs.key?(name)
-    # 段階41: `class C < Struct.new(:a, ...)`（段階42: `class C < Data.define(:a, ...)`）
+    # `class C < Struct.new(:a, ...)`（`class C < Data.define(:a, ...)`）
     return struct_class(name, node.superclass, class_body(node), node) if record_call?(node.superclass)
     if node.superclass
       raise Unsupported, "superclass #{node.superclass.class} (#{loc(node)})" unless node.superclass.is_a?(Prism::ConstantReadNode)
@@ -588,7 +585,7 @@ module SpinelAst
       guard { class_member(n, names, parent) }
     end.flatten
     if incs.include?("Comparable")
-      # 段階43: Comparable を include するクラスは、継承せず、本体か include したモジュールで <=> を定義する
+      # Comparable を include するクラスは、継承せず、本体か include したモジュールで <=> を定義する
       raise Unsupported, "include Comparable in a class with a superclass (#{loc(node)})" if parent
       has_cmp = body_nodes.any? { |n| n.is_a?(Prism::DefNode) && n.name == :<=> } ||
                 incs.any? { |m| module_method_names(m).include?("<=>") }
@@ -598,7 +595,7 @@ module SpinelAst
       raise Unsupported, "superclass #{parent} includes Comparable (#{loc(node)})"
     end
     if incs.include?("Enumerable")
-      # 段階44: Enumerable を include するクラスは、継承せず、本体か include したモジュールで引数のない each を定義する
+      # Enumerable を include するクラスは、継承せず、本体か include したモジュールで引数のない each を定義する
       raise Unsupported, "include Enumerable in a class with a superclass (#{loc(node)})" if parent
       own = body_nodes.select { |n| n.is_a?(Prism::DefNode) && n.name == :each && n.receiver.nil? }
       defs = own.empty? ? incs.filter_map { |m| @module_defs[m] && class_body(@module_defs[m]).find { |d| d.is_a?(Prism::DefNode) && d.name == :each && d.receiver.nil? } } : own
@@ -614,9 +611,9 @@ module SpinelAst
     h
   end
 
-  # --- module と include（段階42。docs/decisions/2026-12-02-data-module.md） ---
+  # --- module と include（docs/decisions/2026-12-02-data-module.md） ---
 
-  # 段階44: Enumerable が呼ぶ each は、引数と &blk をとらず、yield に値を2つ以上渡さない
+  # Enumerable が呼ぶ each は、引数と &blk をとらず、yield に値を2つ以上渡さない
   # （CRuby の Enumerable は、each が yield に渡した値の並びを、メソッドごとに配列にまとめたりまとめなかったりする）
   def enum_each_check(d)
     unless d.parameters.nil?
@@ -658,14 +655,14 @@ module SpinelAst
     class_body(node).grep(Prism::DefNode).reject(&:receiver).map { |d| d.name.to_s }
   end
 
-  # 段階43: モジュール `m` の関数 `def self.f` の名前
+  # モジュール `m` の関数 `def self.f` の名前
   def module_function_names(m)
     node = @module_defs[m]
     return [] unless node
     class_body(node).grep(Prism::DefNode).select { |d| d.receiver.is_a?(Prism::SelfNode) }.map { |d| d.name.to_s }
   end
 
-  # 段階43: モジュール `m` の本体で代入する定数の名前
+  # モジュール `m` の本体で代入する定数の名前
   def module_const_names(m)
     node = @module_defs[m]
     return [] unless node
@@ -747,7 +744,7 @@ module SpinelAst
       class_body(node).each do |n|
         guard do
           raise Unsupported, "include inside a module (#{loc(n)})" if include_call?(n)
-          # 段階43: 定数の代入 `K = e`（モジュールの定義の後に `M::K = e` として読む。e の中で呼べるのは、前に定義した関数だけ）
+          # 定数の代入 `K = e`（モジュールの定義の後に `M::K = e` として読む。e の中で呼べるのは、前に定義した関数だけ）
           if n.is_a?(Prism::ConstantWriteNode)
             kname = n.name.to_s
             raise Unsupported, "#{record_label(n.value)} in a module (#{loc(n)})" if record_call?(n.value)
@@ -766,7 +763,7 @@ module SpinelAst
           raise Unsupported, "&block parameter in a module (#{loc(n)})" if n.parameters&.block
           raise Unsupported, "instance variable assignment in a module (#{loc(n)})" if ivar_write_inside?(n)
           if n.receiver
-            # 段階43: モジュールの関数 `def self.f`。本体の中でレシーバなしに呼ぶ名前は、モジュールの関数を先に探す
+            # モジュールの関数 `def self.f`。本体の中でレシーバなしに呼ぶ名前は、モジュールの関数を先に探す
             raise Unsupported, "def with receiver #{n.receiver.class} (#{loc(n)})" unless n.receiver.is_a?(Prism::SelfNode)
             raise Unsupported, "defining self.#{mname} in a module (#{loc(n)})" if %w[initialize new].include?(mname)
             raise Unsupported, "module function #{name}.#{mname} defined twice (#{loc(n)})" if defined_funcs.include?(mname)
@@ -799,7 +796,7 @@ module SpinelAst
     [h] + consts
   end
 
-  # インスタンス変数を読み書きする式を含むか（段階40: 開いた組み込みのクラス、段階41: Struct の本体、段階43: モジュールの関数の本体）
+  # インスタンス変数を読み書きする式を含むか（開いた組み込みのクラス、Struct の本体、モジュールの関数の本体）
   def ivar_inside?(node)
     return false if node.nil?
     return true if node.class.name.start_with?("Prism::InstanceVariable")
@@ -812,13 +809,13 @@ module SpinelAst
     node.compact_child_nodes.any? { |c| ivar_write_inside?(c) }
   end
 
-  # 段階41: `Struct.new(...)` の呼び出しか（レシーバが定数 Struct）
+  # `Struct.new(...)` の呼び出しか（レシーバが定数 Struct）
   def struct_new_call?(node)
     node.is_a?(Prism::CallNode) && node.name == :new && node.receiver.is_a?(Prism::ConstantReadNode) &&
       node.receiver.name == :Struct
   end
 
-  # 段階42: `Data.define(...)` の呼び出しか
+  # `Data.define(...)` の呼び出しか
   def data_define_call?(node)
     node.is_a?(Prism::CallNode) && node.name == :define && node.receiver.is_a?(Prism::ConstantReadNode) &&
       node.receiver.name == :Data
@@ -828,7 +825,7 @@ module SpinelAst
 
   def record_label(call) = data_define_call?(call) ? "Data.define" : "Struct.new"
 
-  # 段階41: Struct.new の引数（Symbol だけ。1つ以上、重なりなし。keyword_init などは読まない）
+  # Struct.new の引数（Symbol だけ。1つ以上、重なりなし。keyword_init などは読まない）
   def struct_member_list(call)
     args = call.arguments&.arguments || []
     label = record_label(call)
@@ -846,7 +843,7 @@ module SpinelAst
     names
   end
 
-  # 段階41: `Struct.new(...) do ... end` のブロックの本体の文（引数のないブロックだけ）
+  # `Struct.new(...) do ... end` のブロックの本体の文（引数のないブロックだけ）
   def struct_block_body(call)
     blk = call.block
     return [] if blk.nil?
@@ -859,7 +856,7 @@ module SpinelAst
     end
   end
 
-  # 段階41: Struct のクラス。本体には def だけを書ける（initialize・インスタンス変数・&blk・メンバーと同じ名前・
+  # Struct のクラス。本体には def だけを書ける（initialize・インスタンス変数・&blk・メンバーと同じ名前・
   # Struct が作るメソッド（to_a・to_s・inspect）は書かない。メンバーはインスタンス変数ではないので、本体で @x は読まない）
   def struct_class(name, call, defs, node)
     raise Unsupported, "class #{name} reopens a builtin constant (#{loc(node)})" if Object.const_defined?(name)
@@ -869,7 +866,7 @@ module SpinelAst
     raise Unsupported, "#{name} is both a #{kind} and another class (#{loc(node)})" unless @struct_defs[name]&.first.equal?(call)
     xs = struct_member_list(call)
     @defined_classes << name
-    # 段階42: 本体の `include M`。モジュールのメソッドはメンバーの読み書きと同じ名前を持たない
+    # 本体の `include M`。モジュールのメソッドはメンバーの読み書きと同じ名前を持たない
     incs = guard_list { read_includes(defs) }
     raise Unsupported, "include Comparable in #{record_label(call)} (#{loc(node)})" if incs.include?("Comparable")
     raise Unsupported, "include Enumerable in #{record_label(call)} (#{loc(node)})" if incs.include?("Enumerable")
@@ -904,7 +901,7 @@ module SpinelAst
     h
   end
 
-  # 段階40: クラス `name` とその祖先（このファイルで定義したもの）のメンバーの名前
+  # クラス `name` とその祖先（このファイルで定義したもの）のメンバーの名前
   def inherited_member_names(name)
     names = []
     seen = []
@@ -916,7 +913,7 @@ module SpinelAst
     names
   end
 
-  # 段階40: 例外クラスの名前か（組み込みの例外クラスか、それを継承してこのファイルで定義したクラス）
+  # 例外クラスの名前か（組み込みの例外クラスか、それを継承してこのファイルで定義したクラス）
   def exc_class_name?(name)
     seen = []
     while name && !seen.include?(name)
@@ -927,7 +924,7 @@ module SpinelAst
     false
   end
 
-  # 段階40: 組み込みのクラス（Integer・Float・String）を開いてメソッドを足す形。def だけで、initialize・意味論の組み込みの
+  # 組み込みのクラス（Integer・Float・String）を開いてメソッドを足す形。def だけで、initialize・意味論の組み込みの
   # メソッドの名前・&blk・インスタンス変数は書かない。中では、足したメソッドと組み込みのメソッドをレシーバなしで呼べる（self.m）
   def open_class_node(node, name)
     members = class_body(node).map do |n|
@@ -967,7 +964,7 @@ module SpinelAst
       end
     when Prism::DefNode
       raise Unsupported, "def with receiver (#{loc(n)})" if n.receiver
-      # 段階43: `def <=>(other)`（Comparable が呼ぶ）
+      # `def <=>(other)`（Comparable が呼ぶ）
       mname = member_def_name(n, also: "<=>")
       @ctx = { members: names, init: mname == "initialize", parent:, mname:, node: n }
       begin
@@ -979,7 +976,7 @@ module SpinelAst
     end
   end
 
-  # 必須の引数（メソッドの引数では、その後ろに既定引数 `b = e` も。段階39）
+  # 必須の引数（メソッドの引数では、その後ろに既定引数 `b = e` も）
   def params(node, allow_block: false, allow_optional: false, destructure: nil)
     return [] if node.nil?
     others = %i[optionals rest posts keywords keyword_rest block].reject do |k|
@@ -996,12 +993,12 @@ module SpinelAst
     end + (allow_optional ? node.optionals.map { |o| o.name.to_s } : [])
   end
 
-  # 空の本体は nil、複数の文は seq で右に畳む。discard は、並びの値（最後の文の値）を使わない位置か（段階38）
+  # 空の本体は nil、複数の文は seq で右に畳む。discard は、並びの値（最後の文の値）を使わない位置か
   def body(node, discard: false)
     case node
     when nil then { t: "nil" }
     when Prism::StatementsNode then stmts(node.body, discard:)
-    # メソッドの本体とブロックの本体に書いた rescue / ensure（段階39）
+    # メソッドの本体とブロックの本体に書いた rescue / ensure
     when Prism::BeginNode then begin_node(node, discard:)
     else raise Unsupported, "method body #{node.class} (#{loc(node)})"
     end
@@ -1012,7 +1009,7 @@ module SpinelAst
     nodes[0..-2].reverse.reduce(guard { stmt(nodes.last, discard) }) { |acc, n| { t: "seq", first: guard { stmt(n, true) }, second: acc } }
   end
 
-  # 文。discard なら値を使わない位置で、多重代入（段階38）を読む。値を使わない位置は、文の並びの最後でない文・トップレベルの文・
+  # 文。discard なら値を使わない位置で、多重代入を読む。値を使わない位置は、文の並びの最後でない文・トップレベルの文・
   # while / until の本体と、そういう位置にある if / unless / case の枝（その枝の値も使われない）
   def stmt(node, discard)
     return expr(node) unless discard
@@ -1030,7 +1027,7 @@ module SpinelAst
     end
   end
 
-  # 段階51（docs/decisions/2026-12-03-enumerator-next.md）: レシーバなしのブロックつきの `loop`。クラスのメンバーかモジュールの関数に
+  # docs/decisions/2026-12-03-enumerator-next.md: レシーバなしのブロックつきの `loop`。クラスのメンバーかモジュールの関数に
   # 同じ名前のメソッドがあれば、Ruby と同じくそちらを呼ぶ（トップレベルには `loop` を定義できない。top_def_name）
   def loop_call?(node)
     node.name == :loop && node.receiver.nil? && node.block.is_a?(Prism::BlockNode) && node.arguments.nil? &&
@@ -1039,14 +1036,14 @@ module SpinelAst
 
   # `loop { ... }` を意味論の内部のトップレベルのメソッド `%loop`（値を使わない位置）・`%loop_v`（値を使う位置）にブロックを
   # 渡す呼び出しに読む。ブロックなので、ブロックの中で初めて代入した変数は回るたびに新しくなる（while と違う）。
-  # 値を使う位置の `%loop_v` は、StopIteration で終わるとその result を返す（段階56。docs/decisions/2026-12-03-stop-iteration-result.md）
+  # 値を使う位置の `%loop_v` は、StopIteration で終わるとその result を返す（docs/decisions/2026-12-03-stop-iteration-result.md）
   def loop_call(node, discard: false)
     kernel_call_check("loop", node)
     b = block(node.block, discard: true)
     { t: "call_block", name: discard ? "%loop" : "%loop_v", args: [], params: b[:params], locals: b[:locals], body: b[:body] }
   end
 
-  # 段階40: `super(args)`・`super`（引数をそのまま渡す）。すぐ上のクラスのメソッド `P#m` を、レシーバを1つ目の引数にした
+  # `super(args)`・`super`（引数をそのまま渡す）。すぐ上のクラスのメソッド `P#m` を、レシーバを1つ目の引数にした
   # 呼び出し（`P#m(self, args)`）として読む。initialize の中では、値を使わない文として `%ctor = P#initialize(%ctor, args)`
   # （作りかけのオブジェクトを渡して受け取り直す）。ブロックを渡す形と、ブロック・Proc の中の super は読まない。
   # Ruby の super は、いまのメソッドが受け取ったブロックも上のクラスのメソッドに渡すが、意味論の呼び出しはブロックを渡さない。
@@ -1101,12 +1098,12 @@ module SpinelAst
     n.is_a?(Prism::SuperNode) || n.is_a?(Prism::ForwardingSuperNode) || n.compact_child_nodes.any? { |c| contains_super?(c) }
   end
 
-  # --- 例外（段階39。docs/decisions/2026-12-02-raise-rescue-defaults.md） ---
+  # --- 例外（docs/decisions/2026-12-02-raise-rescue-defaults.md） ---
   #
   # `begin body rescue C => e; h ... ensure e2 end`。rescue の節は捕まえるクラス（組み込みの例外クラスだけ。書かなければ
   # StandardError）と、例外を受ける変数（ローカル変数かインスタンス変数）。ensure は rescue の節も囲む。
-  # 段階41（docs/decisions/2026-12-02-struct-retry.md）: else の節と、rescue の節の中の retry。どちらかがあれば rescue_ex の形にする
-  # （どちらもなければ段階39 と同じ rescue の形）
+  # docs/decisions/2026-12-02-struct-retry.md: else の節と、rescue の節の中の retry。どちらかがあれば rescue_ex の形にする
+  # （どちらもなければ前と同じ rescue の形）
   def begin_node(node, discard: false)
     raise Unsupported, "begin with else but without rescue (#{loc(node)})" if node.else_clause && !node.rescue_clause
     b = body(node.statements, discard: discard || !node.else_clause.nil?)
@@ -1155,7 +1152,7 @@ module SpinelAst
     { classes:, var: }
   end
 
-  # `raise`（段階39）: `raise "m"`・`raise e`（式の値）、`raise C`・`raise C, m`・`raise C.new`・`raise C.new(m)`（組み込みの例外クラス）
+  # `raise`: `raise "m"`・`raise e`（式の値）、`raise C`・`raise C, m`・`raise C.new`・`raise C.new(m)`（組み込みの例外クラス）
   def raise_node(node)
     kernel_call_check("raise", node)
     raw = node.arguments&.arguments || []
@@ -1186,7 +1183,7 @@ module SpinelAst
     { t: "raise_v", value: expr(first) }
   end
 
-  # `x.is_a?(C)`・`x.kind_of?(C)`（段階39）。C は組み込みのクラス・モジュール・例外クラスか、このファイルで定義したクラス
+  # `x.is_a?(C)`・`x.kind_of?(C)`。C は組み込みのクラス・モジュール・例外クラスか、このファイルで定義したクラス
   def is_a_node(node)
     raw = node.arguments&.arguments || []
     c = raw[0]
@@ -1200,7 +1197,7 @@ module SpinelAst
     { t: "is_a", recv: expr(node.receiver), class: name }
   end
 
-  # --- 多重代入（段階38。docs/decisions/2026-12-02-symbol-const-masgn.md） ---
+  # --- 多重代入（docs/decisions/2026-12-02-symbol-const-masgn.md） ---
   #
   # `a, b = e1, e2` と `a, b = e`。左辺はローカル変数とインスタンス変数だけ（`a[i], b.x`・`*rest`・入れ子の `(a, b)` は読まない）。
   # 意味論の masgn は値を nil にするので、値を使わない位置（stmt の discard）でだけ読む
@@ -1229,7 +1226,7 @@ module SpinelAst
     { t: "masgn", targets:, values: }
   end
 
-  # 段階105: 値を使う位置の多重代入。右辺が2つ以上で左辺と同じ数、左辺の名前がすべて違う形（`lo, hi = a, b`）だけ読む。
+  # 値を使う位置の多重代入。右辺が2つ以上で左辺と同じ数、左辺の名前がすべて違う形（`lo, hi = a, b`）だけ読む。
   # Ruby ではその値は右辺を並べた新しい配列で、代入のあとの左辺を並べた配列と同じなので、`a, b = x, y; [a, b]` に読む。
   # 右辺が1つの形（`a, b = e` の値は e そのもの）と、名前が重なる形・数が違う形は読まない
   def multi_write_value(node)
@@ -1248,16 +1245,16 @@ module SpinelAst
     when Prism::TrueNode then { t: "true" }
     when Prism::FalseNode then { t: "false" }
     when Prism::NilNode then { t: "nil" }
-    # 段階38（docs/decisions/2026-12-02-symbol-const-masgn.md）: Symbol・定数・多重代入
+    # docs/decisions/2026-12-02-symbol-const-masgn.md: Symbol・定数・多重代入
     when Prism::SymbolNode then { t: "sym", v: symbol_name(node) }
     when Prism::ConstantReadNode
       name = node.name.to_s
-      # 段階43: モジュールの本体の中では、モジュールの定数を先に探す（字句のスコープ）
+      # モジュールの本体の中では、モジュールの定数を先に探す（字句のスコープ）
       return { t: "const", name: "#{@mod}::#{name}" } if @mod && module_const_names(@mod).include?(name)
       raise Unsupported, "class #{name} used as a value (#{loc(node)})" if @class_names.include?(name)
       raise Unsupported, "constant #{name} that is not assigned in this file (#{loc(node)})" unless @top_const_names.include?(name)
       { t: "const", name: }
-    # 段階43: モジュールの定数 `M::K`
+    # モジュールの定数 `M::K`
     when Prism::ConstantPathNode
       par = node.parent
       unless par.is_a?(Prism::ConstantReadNode) && @module_defs.key?(par.name.to_s) &&
@@ -1279,7 +1276,7 @@ module SpinelAst
       tag = cell?(node.name.to_s, node.depth) ? "cassign" : "assign"
       { t: tag, name: node.name.to_s, value: expr(node.value) }
     when Prism::LambdaNode then proc_lit(node, true)
-    # 段階10（docs/decisions/2026-12-01-logic-case.md）: `&&`・`||`（`and`・`or`）と、複合代入
+    # docs/decisions/2026-12-01-logic-case.md: `&&`・`||`（`and`・`or`）と、複合代入
     when Prism::AndNode then { t: "and", lhs: expr(node.left), rhs: expr(node.right) }
     when Prism::OrNode then { t: "or", lhs: expr(node.left), rhs: expr(node.right) }
     when Prism::LocalVariableOperatorWriteNode, Prism::LocalVariableOrWriteNode, Prism::LocalVariableAndWriteNode,
@@ -1288,15 +1285,15 @@ module SpinelAst
     when Prism::IndexOperatorWriteNode, Prism::CallOperatorWriteNode then call_op_write(node)
     when Prism::CaseNode then case_node(node)
     when Prism::ParenthesesNode then node.body.nil? ? { t: "nil" } : body(node.body)
-    # 段階15: rescue / else / ensure のない `begin ... end` は文の並びをまとめるだけ（括弧と同じ）
-    # 段階39: rescue / ensure のついた begin
+    # rescue / else / ensure のない `begin ... end` は文の並びをまとめるだけ（括弧と同じ）
+    # rescue / ensure のついた begin
     when Prism::BeginNode
       if node.rescue_clause || node.else_clause || node.ensure_clause
         begin_node(node)
       else
         body(node.statements)
       end
-    # `x rescue y`（段階39）: StandardError を捕まえる
+    # `x rescue y`: StandardError を捕まえる
     when Prism::RescueModifierNode
       { t: "rescue", body: expr(node.expression), arms: [{ classes: [], var: nil }], handlers: [expr(node.rescue_expression)] }
     when Prism::StatementsNode then stmts(node.body)
@@ -1305,18 +1302,18 @@ module SpinelAst
       { t: "if", cond: expr(node.predicate), then: else_branch(node.else_clause), else: body(node.statements) }
     when Prism::CallNode then call(node)
     when Prism::WhileNode
-      # 段階15（docs/decisions/2026-12-01-do-while-round15.md）: `begin ... end while c` は本体を先に1回実行する形（do_while）
+      # docs/decisions/2026-12-01-do-while-round15.md: `begin ... end while c` は本体を先に1回実行する形（do_while）
       return do_while(node, with_jump(nil) { expr(node.predicate) }) if node.begin_modifier?
-      # 条件の中の next / break は入れない（段階7）。本体の値は使わない（段階38）
+      # 条件の中の next / break は入れない。本体の値は使わない
       { t: "while", cond: with_jump(nil) { expr(node.predicate) }, body: with_jump(:while) { body(node.statements, discard: true) } }
     when Prism::UntilNode
-      # 段階11（docs/decisions/2026-12-01-range-until.md）: `until c ... end`（修飾子の `b until c` も）は `while !c ... end`。
-      # `!` は BasicObject#! で再定義できないので、Ruby の until と同じ意味になる。`begin ... end until c` も同じ（段階15）
+      # docs/decisions/2026-12-01-range-until.md: `until c ... end`（修飾子の `b until c` も）は `while !c ... end`。
+      # `!` は BasicObject#! で再定義できないので、Ruby の until と同じ意味になる。`begin ... end until c` も同じ
       cond = { t: "not", arg: with_jump(nil) { expr(node.predicate) } }
       return do_while(node, cond) if node.begin_modifier?
       { t: "while", cond:, body: with_jump(:while) { body(node.statements, discard: true) } }
     when Prism::RangeNode
-      # 段階11: `a..b`・`a...b`。段階99: 端のない Range（`1..`・`..5`）は書かれていない端を nil にして読む
+      # `a..b`・`a...b`。端のない Range（`1..`・`..5`）は書かれていない端を nil にして読む
       # （Ruby の `1..` は `1..nil` と同じ Range を作る）。両端のない `(..)` は読まない
       raise Unsupported, "range without both ends (#{loc(node)})" if node.left.nil? && node.right.nil?
       { t: "range", lo: node.left ? expr(node.left) : { t: "nil" }, hi: node.right ? expr(node.right) : { t: "nil" },
@@ -1336,12 +1333,12 @@ module SpinelAst
       raise Unsupported, "instance variable outside an instance method (#{loc(node)})" unless @ctx
       { t: "ivar", name: node.name.to_s }
     when Prism::InstanceVariableWriteNode
-      # インスタンスメソッドの中だけ。initialize の外で書くクラスはヒープに置く（段階4。意味論の ClassDef.mutable）
+      # インスタンスメソッドの中だけ。initialize の外で書くクラスはヒープに置く（意味論の ClassDef.mutable）
       raise Unsupported, "instance variable assignment outside an instance method (#{loc(node)})" unless @ctx
       { t: "ivar_set", name: node.name.to_s, value: expr(node.value) }
     when Prism::YieldNode
-      # ブロックを渡されたメソッドの中の yield（段階5）。トップレベルの yield は Prism が構文エラーにする
-      # Proc の本体と `&blk` を受け取るメソッドの中では読まない（段階8）
+      # ブロックを渡されたメソッドの中の yield。トップレベルの yield は Prism が構文エラーにする
+      # Proc の本体と `&blk` を受け取るメソッドの中では読まない
       raise Unsupported, "yield inside a proc (#{loc(node)})" if @in_proc
       raise Unsupported, "yield in a method with a &block parameter (#{loc(node)})" if @in_blk_method
       { t: "yield", args: (node.arguments&.arguments || []).map { |a|
@@ -1354,8 +1351,8 @@ module SpinelAst
         expr(e)
       } }
     when Prism::HashNode
-      # Hash リテラル（段階17。docs/decisions/2026-12-01-hash.md）。並びの先頭は既定値の nil、その後にキーと値を交互に
-      # （`{k => v}` だけ。`**h` と、`{k:}` のような値の省略は読まない。段階38 から Symbol のキー `{a: 1}` も読む）
+      # Hash リテラル（docs/decisions/2026-12-01-hash.md）。並びの先頭は既定値の nil、その後にキーと値を交互に
+      # （`{k => v}` だけ。`**h` と、`{k:}` のような値の省略は読まない。Symbol のキー `{a: 1}` も読む）
       { t: "hash", elems: [{ t: "nil" }] + node.elements.flat_map { |e|
         raise Unsupported, "hash element #{e.class} (#{loc(e)})" unless e.is_a?(Prism::AssocNode) && !e.value.nil? && !e.value.is_a?(Prism::ImplicitNode)
         [expr(e.key), expr(e.value)]
@@ -1364,7 +1361,7 @@ module SpinelAst
     end
   end
 
-  # --- 複合代入（段階10。docs/decisions/2026-12-01-logic-case.md） ---
+  # --- 複合代入（docs/decisions/2026-12-01-logic-case.md） ---
   #
   # Ruby の定義どおりに読み替える（意味論に新しい形は足さない）:
   #   x op= e  → x = x op e      x ||= e → x || (x = e)      x &&= e → x && (x = e)
@@ -1399,7 +1396,7 @@ module SpinelAst
   end
 
   # 何度評価しても同じで、副作用も例外もない式（ローカル変数の読み出しと self、Integer のリテラル、
-  # 段階17 から式展開のない String のリテラル。`h["a"] += 1` のため。String は不変で同一性を見る操作もないので、2回作っても違いは見えない）
+  # 式展開のない String のリテラル。`h["a"] += 1` のため。String は不変で同一性を見る操作もないので、2回作っても違いは見えない）
   def pure_operand?(node)
     node.is_a?(Prism::LocalVariableReadNode) || node.is_a?(Prism::SelfNode) ||
       (node.is_a?(Prism::IntegerNode) && node.value.between?(-(2**63), 2**63 - 1)) ||
@@ -1428,10 +1425,10 @@ module SpinelAst
     end
   end
 
-  # --- case/when（段階10） ---
+  # --- case/when ---
   #
   # `case s when p, ... then b ... else e end`。パターンは Integer と String のリテラル（`pat === v` が `pat == v` と同じもの）と、
-  # Integer のリテラルを両端にした範囲（段階11）。
+  # Integer のリテラルを両端にした範囲。
   # bodies は when ごとの本体のあとに else の本体（なければ nil）を足した並び
   def case_node(node, discard: false)
     raise Unsupported, "case without a subject (#{loc(node)})" if node.predicate.nil?
@@ -1450,10 +1447,10 @@ module SpinelAst
     when Prism::IntegerNode then { t: "int", v: node.value.to_s }
     when Prism::StringNode then { t: "str", v: string_value(node) }
     when Prism::RangeNode
-      # 段階11: Integer のリテラルを両端にした範囲（`1..5`・`-5...0`）。`pat === v` は Range#===（cover?）
-      # 段階97: 端の一方か両方が Float のリテラルの範囲（`0.0...0.5`・`1..2.5`）は Float の Range
-      # 段階99: 端の一方を書かない範囲（`80..`・`..59`）も Float の Range と同じ形（書かれていない端は nil）
-      # 段階118: 端が String のリテラルの範囲（`"a".."m"`・`"n"..`）は String の Range（両端とも String か、一方を書かない）
+      # Integer のリテラルを両端にした範囲（`1..5`・`-5...0`）。`pat === v` は Range#===（cover?）
+      # 端の一方か両方が Float のリテラルの範囲（`0.0...0.5`・`1..2.5`）は Float の Range
+      # 端の一方を書かない範囲（`80..`・`..59`）も Float の Range と同じ形（書かれていない端は nil）
+      # 端が String のリテラルの範囲（`"a".."m"`・`"n"..`）は String の Range（両端とも String か、一方を書かない）
       ends = [node.left, node.right]
       str_ends = ends.compact.size >= 1 && ends.compact.all? { |e| e.is_a?(Prism::StringNode) }
       unless str_ends || (ends.compact.size >= 1 && ends.compact.all? { |e| e.is_a?(Prism::IntegerNode) || e.is_a?(Prism::FloatNode) })
@@ -1475,7 +1472,7 @@ module SpinelAst
     end
   end
 
-  # Float のリテラル（段階6）。ソースの10進表記を仮数 m と指数 e（値は m × 10^e）にそのまま写す。
+  # Float のリテラル。ソースの10進表記を仮数 m と指数 e（値は m × 10^e）にそのまま写す。
   # 倍精度への丸めは意味論（floatLit）が行う。負のリテラル `-1.5` は単項マイナスにする
   FLOAT_LIT = /\A([+-]?)(\d+)(?:\.(\d+))?(?:[eE]([+-]?\d+))?\z/
 
@@ -1525,17 +1522,17 @@ module SpinelAst
     end
   end
 
-  # ブロック `{ |x| ... }`（段階4）。引数は単純な名前だけ。ブロックの中だけの変数は Prism の locals。
-  # 引数が2つ以上のブロックは、ユーザー定義のメソッドに渡すとき（yield で呼ばれる）は段階5 から、組み込みの each などに渡して
-  # 配列を1つ受け取って分解する形（`[[1, 2]].map { |a, b| ... }`）は段階48 から意味論が扱う
+  # ブロック `{ |x| ... }`。引数は単純な名前だけ。ブロックの中だけの変数は Prism の locals。
+  # 引数が2つ以上のブロックは、ユーザー定義のメソッドに渡すとき（yield で呼ばれる）は組み込みの each などに渡して
+  # 配列を1つ受け取って分解する形（`[[1, 2]].map { |a, b| ... }`）は意味論が扱う
   #
-  # 段階47（docs/decisions/2026-12-02-zip-minmax.md）: 引数の入れ子の分解 `|(k, v), memo|` は、その位置の引数を名前 `%d<i>` で受け取り、
+  # docs/decisions/2026-12-02-zip-minmax.md: 引数の入れ子の分解 `|(k, v), memo|` は、その位置の引数を名前 `%d<i>` で受け取り、
   # 本体の前に多重代入 `k, v = %d<i>` を置く形に読み替える（信頼する基盤）。k・v はブロックの中だけの変数（Prism の locals）で、
   # `%d<i>` もブロックの中だけの変数にする。入れ子の中の入れ子と `*` は読まない
   def block(node, discard: false)
     raise Unsupported, "block argument (#{loc(node)})" unless node.is_a?(Prism::BlockNode)
     ps, pre = block_params(node, destructure: true)
-    # 段階48: chunk_while・slice_when のブロックそのものか（その中に書いたブロックは違う）
+    # chunk_while・slice_when のブロックそのものか（その中に書いたブロックは違う）
     pred = @pred_next
     @pred_next = false
     saved_pred = @in_pred
@@ -1567,7 +1564,7 @@ module SpinelAst
     end
   end
 
-  # 入れ子の分解の引数 `(k, v)` の名前（段階47）。中の入れ子と `*` は読まない
+  # 入れ子の分解の引数 `(k, v)` の名前。中の入れ子と `*` は読まない
   def multi_target_names(m)
     raise Unsupported, "splat in a destructuring parameter (#{loc(m)})" if m.rest || !m.rights.empty?
     m.lefts.map do |t|
@@ -1576,9 +1573,9 @@ module SpinelAst
     end
   end
 
-  # Proc を作るブロック（`proc { }`・`lambda { }`・`Proc.new { }`・`->() { }`、`&blk` に渡すブロック）。段階8。
+  # Proc を作るブロック（`proc { }`・`lambda { }`・`Proc.new { }`・`->() { }`、`&blk` に渡すブロック）。
   # 本体の中の yield と block_given? は読まない（block_given? は CRuby と Spinel で値が違う）
-  # proc（lambda でないもの。`&blk` に渡すブロックを含む）の return は、proc を作ったメソッドから戻る（段階14・16）ので、
+  # proc（lambda でないもの。`&blk` に渡すブロックを含む）の return は、proc を作ったメソッドから戻るので、
   # initialize の中では読まない（CRuby では new の値に影響しないが、意味論ではメソッドの値になってしまう）。
   # トップレベルに書いたものはプログラムを終える（意味論の topError）。lambda の return は lambda から戻るので、いつも読む
   def proc_lit(node, lam, block_lit: false, pred: false)
@@ -1603,7 +1600,7 @@ module SpinelAst
     @in_init = saved
   end
 
-  # `begin ... end while c` / `begin ... end until c`（段階15）。Prism は本体を BeginNode 1つの文の並びにする。
+  # `begin ... end while c` / `begin ... end until c`。Prism は本体を BeginNode 1つの文の並びにする。
   # rescue / else / ensure のついた begin は入れない（例外の扱いはまだ意味論にない）
   def do_while(node, cond)
     stmts = node.statements&.body || []
@@ -1617,11 +1614,11 @@ module SpinelAst
     { t: "do_while", body: with_jump(:while) { body(b.statements, discard: true) }, cond: }
   end
 
-  # next / break（段階7。docs/decisions/2026-11-30-block-control.md）。値は0個（nil）か1個。
+  # next / break（docs/decisions/2026-11-30-block-control.md）。値は0個（nil）か1個。
   # ブロックか while の本体の中だけ（それ以外は Prism も構文エラーにする）
   def jump_node(node, tag)
     raise Unsupported, "#{tag} outside a block or while body (#{loc(node)})" unless @jump
-    # 段階48: chunk_while・slice_when のブロックの break（while の中のものは while を抜けるので読む）
+    # chunk_while・slice_when のブロックの break（while の中のものは while を抜けるので読む）
     raise Unsupported, "break in a chunk, chunk_while or slice_when block (#{loc(node)})" if tag == "break" && @in_pred && @jump == :block
     args = node.arguments&.arguments || []
     raise Unsupported, "#{tag} with #{args.size} values (#{loc(node)})" if args.size > 1
@@ -1629,11 +1626,11 @@ module SpinelAst
     { t: tag, value: args.empty? ? { t: "nil" } : expr(args[0]) }
   end
 
-  # return（段階12。docs/decisions/2026-12-01-return.md）。値は0個（nil）か1個。
+  # return（docs/decisions/2026-12-01-return.md）。値は0個（nil）か1個。
   # メソッドの本体（initialize を除く）と Proc の本体の中だけ読む。トップレベルの return（CRuby ではプログラムを終える）と、
   # initialize の中の return（CRuby では new の値に影響しない）は読まない。
-  # yield で呼ばれるブロックの中の return は、ブロックを書いたメソッドから戻る（段階14。評価器の retOut と callBlockO）。
-  # proc の本体の中の return は、proc を作ったメソッド（か lambda）から戻る（段階16。評価器の retHome と withHomeO）。
+  # yield で呼ばれるブロックの中の return は、ブロックを書いたメソッドから戻る（評価器の retOut と callBlockO）。
+  # proc の本体の中の return は、proc を作ったメソッド（か lambda）から戻る（評価器の retHome と withHomeO）。
   # 作った呼び出しが終わっていれば LocalJumpError、トップレベルで作った proc ならプログラムを終える（topError）
   def return_node(node)
     raise Unsupported, "return outside a method body, or in initialize (#{loc(node)})" unless @ret_ok
@@ -1654,14 +1651,14 @@ module SpinelAst
   def with_jump(kind)
     saved = [@jump, @retry_ok]
     @jump = kind
-    # 段階41: ブロック・メソッドの定義・proc の中では retry を読まない（while の本体はそのまま）
+    # ブロック・メソッドの定義・proc の中では retry を読まない（while の本体はそのまま）
     @retry_ok = false unless kind == :while
     yield
   ensure
     @jump, @retry_ok = saved
   end
 
-  # 段階41: rescue の節の本体を読む。読んだ retry があったか（入れ子の begin の rescue の節の中のものは数えない）も返す
+  # rescue の節の本体を読む。読んだ retry があったか（入れ子の begin の rescue の節の中のものは数えない）も返す
   def rescue_handler(stmts, discard:)
     saved = [@retry_ok, @retry_hits]
     @retry_ok = true
@@ -1672,19 +1669,19 @@ module SpinelAst
     @retry_ok, @retry_hits = saved
   end
 
-  # retry（段階41）: いちばん内側の rescue の節を囲む begin を、本体からやり直す
+  # retry: いちばん内側の rescue の節を囲む begin を、本体からやり直す
   def retry_node(node)
     raise Unsupported, "retry outside a rescue clause, or inside a block or a proc (#{loc(node)})" unless @retry_ok
     @retry_hits += 1
     { t: "retry" }
   end
 
-  # ブロックつきの呼び出し。組み込みの each・map・times（段階4。引数なし）と、ユーザー定義のクラスのメソッド（段階5）。
+  # ブロックつきの呼び出し。組み込みの each・map・times（引数なし）と、ユーザー定義のクラスのメソッド。
   # クラスの中でレシーバなしに書いたメンバーの呼び出しは self.m と同じ
   def block_call(node)
     name = node.name.to_s
     if node.block.is_a?(Prism::BlockNode)
-      # Proc を作る（段階8）
+      # Proc を作る
       if node.receiver.nil? && PROC_KERNEL.include?(name)
         raise Unsupported, "#{name} with arguments (#{loc(node)})" if node.arguments
         kernel_call_check(name, node)
@@ -1695,7 +1692,7 @@ module SpinelAst
         return proc_lit(node.block, false)
       end
     end
-    # `&blk` を受け取るメソッドへのブロック、`&p` で渡す Proc（段階8）
+    # `&blk` を受け取るメソッドへのブロック、`&p` で渡す Proc
     return proc_call(node) if node.block.is_a?(Prism::BlockArgumentNode) || @blk_methods.include?(name)
     if class_receiver?(node.receiver) && node.receiver.name == :Enumerator && name == "new"
       raise Unsupported, "Enumerator.new (#{loc(node)})"
@@ -1709,7 +1706,7 @@ module SpinelAst
       elsif @ctx && @ctx[:members].include?(name)
         { t: "self" }
       elsif @top_methods.include?(name)
-        # トップレベルのメソッドにブロックを渡す（段階7）
+        # トップレベルのメソッドにブロックを渡す
         top_call_check(name, node)
         b = block(node.block)
         return { t: "call_block", name:, args: call_args(node), params: b[:params], locals: b[:locals], body: b[:body] }
@@ -1722,9 +1719,9 @@ module SpinelAst
     if !user && !enum && node.arguments && !BLOCK_SENDS_WITH_ARGS.include?(name)
       raise Unsupported, "block on #{name} with arguments (#{loc(node)})"
     end
-    # 組み込みの each などはブロックの値を使わない（段階38: ブロックの最後に多重代入を書ける）。
+    # 組み込みの each などはブロックの値を使わない（ブロックの最後に多重代入を書ける）。
     # 同じ名前のメソッドをクラスに定義していれば、yield の値として使われうるので外す
-    # 段階84: キーワード引数の step（`step_kw_args`）。引数を先に読む（評価の順はレシーバ、引数、ブロック）
+    # キーワード引数の step（`step_kw_args`）。引数を先に読む（評価の順はレシーバ、引数、ブロック）
     if step_kw?(node)
       args = step_kw_args(node)
       name = "%step_kw"
@@ -1735,14 +1732,14 @@ module SpinelAst
     { t: "send_block", recv:, name:, args:, params: b[:params], locals: b[:locals], body: b[:body] }
   end
 
-  # 段階48: `chunk_while`・`slice_when` に `to_a` をつけた形か
+  # `chunk_while`・`slice_when` に `to_a` をつけた形か
   def slice_when_to_a?(node)
     r = node.receiver
     node.name == :to_a && node.arguments.nil? && node.block.nil? && r.is_a?(Prism::CallNode) &&
       SLICE_WHEN.include?(r.name.to_s) && r.receiver && r.arguments.nil? && r.block.is_a?(Prism::BlockNode) && !r.safe_navigation?
   end
 
-  # 段階48: `x.chunk_while { |a, b| ... }.to_a` を `x.%chunk_while { |a, b| ... }` に読む。ブロックは CRuby では Proc になって
+  # `x.chunk_while { |a, b| ... }.to_a` を `x.%chunk_while { |a, b| ... }` に読む。ブロックは CRuby では Proc になって
   # Enumerator から呼ばれるので、本体の `break` は LocalJumpError（Spinel はコンパイルを拒む）。`break` と `return` は読まない
   def slice_when_call(node)
     r = node.receiver
@@ -1752,7 +1749,7 @@ module SpinelAst
     { t: "send_block", recv:, name: "%#{r.name}", args: [], params: b[:params], locals: b[:locals], body: b[:body] }
   end
 
-  # 段階60: `x.chunk { |e| ... }`（`.to_a` をすぐにつけない形）を `x.%chunk_e(proc { |e| ... })` に読む。段階48 と同じく、
+  # `x.chunk { |e| ... }`（`.to_a` をすぐにつけない形）を `x.%chunk_e(proc { |e| ... })` に読む。前と同じく、
   # ブロックの本体の break と return は読まない（CRuby では Proc の break は LocalJumpError、Spinel はコンパイルを拒む）
   def chunk_enum_call(node)
     recv = expr(node.receiver)
@@ -1760,7 +1757,7 @@ module SpinelAst
     { t: "send", recv:, name: "%#{node.name}_e", args: [pr] }
   end
 
-  # 段階48: chunk_while・slice_when のブロックを読むあいだ、break と return を読まない
+  # chunk_while・slice_when のブロックを読むあいだ、break と return を読まない
   def with_pred
     saved = [@pred_next, @ret_ok]
     @pred_next = true
@@ -1770,7 +1767,7 @@ module SpinelAst
     @pred_next, @ret_ok = saved
   end
 
-  # Proc を `&` で渡す呼び出し `f(args, &pe)`・`recv.f(args, &pe)`（段階8）。ブロックを書いたなら、それを Proc にして渡す
+  # Proc を `&` で渡す呼び出し `f(args, &pe)`・`recv.f(args, &pe)`。ブロックを書いたなら、それを Proc にして渡す
   def proc_call(node)
     name = node.name.to_s
     raise Unsupported, "& on a constant receiver (#{loc(node)})" if class_receiver?(node.receiver)
@@ -1781,7 +1778,7 @@ module SpinelAst
       if node.block.is_a?(Prism::BlockArgumentNode)
         raise Unsupported, "anonymous block argument (#{loc(node)})" if node.block.expression.nil?
         e = expr(node.block.expression)
-        # `f(&proc { ... })` は、意味論の AST では `f { ... }` と区別できない（break / return の行き先が違う）ので読まない。段階14
+        # `f(&proc { ... })` は、意味論の AST では `f { ... }` と区別できない（break / return の行き先が違う）ので読まない。
         raise Unsupported, "& with a proc literal (#{loc(node)})" if e[:t] == "proc" && !e[:lambda]
         e
       else
@@ -1810,30 +1807,30 @@ module SpinelAst
     raise Unsupported, "safe navigation (#{loc(node)})" if node.safe_navigation?
     return block_call(node) if node.block
     raise Unsupported, "#{node.name} (#{loc(node)})" if NO_BLOCK_KERNEL.include?(node.name.to_s) && node.receiver.nil?
-    # 段階39: raise と is_a?・kind_of?（引数にクラスの名前を書くので、ふつうの引数としては読まない）
+    # raise と is_a?・kind_of?（引数にクラスの名前を書くので、ふつうの引数としては読まない）
     if node.receiver.nil? && node.name == :raise && !(@ctx && @ctx[:members].include?("raise"))
       return raise_node(node)
     end
     if node.receiver && %i[is_a? kind_of?].include?(node.name) && !@class_methods.include?(node.name.to_s)
       return is_a_node(node)
     end
-    # 段階48（docs/decisions/2026-12-03-block-splat.md）: `x.chunk_while { |a, b| ... }.to_a`・`x.slice_when { ... }.to_a` は、
+    # docs/decisions/2026-12-03-block-splat.md: `x.chunk_while { |a, b| ... }.to_a`・`x.slice_when { ... }.to_a` は、
     # 内部のメソッド `x.%chunk_while { ... }`・`x.%slice_when { ... }` に読む（CRuby は Enumerator を作り、to_a で回す）
     return slice_when_call(node) if slice_when_to_a?(node)
-    # 段階42: `v.with(x: e, ...)`（Data#with）は Hash を1つ渡す呼び出しに読む
+    # `v.with(x: e, ...)`（Data#with）は Hash を1つ渡す呼び出しに読む
     return with_call(node) if node.receiver && node.name == :with && keyword_args?(node)
-    # 段階42: Data のクラスの `C.new(x: e, ...)`。キーがメンバーを前から順に並べたものなら、位置の引数と同じ
+    # Data のクラスの `C.new(x: e, ...)`。キーがメンバーを前から順に並べたものなら、位置の引数と同じ
     if node.receiver && node.name == :new && class_receiver?(node.receiver) && keyword_args?(node) &&
        (d = @struct_defs[node.receiver.name.to_s]) && data_define_call?(d[0])
       return data_kw_new(node, struct_member_list(d[0]))
     end
-    # 段階84: `x.step(to: e, by: s)`・`x.step(e, by: s)` は内部のメソッド `%step_kw` の呼び出しに読む
+    # `x.step(to: e, by: s)`・`x.step(e, by: s)` は内部のメソッド `%step_kw` の呼び出しに読む
     return { t: "send", recv: expr(node.receiver), name: "%step_kw", args: step_kw_args(node) } if step_kw?(node)
     args = call_args(node)
     name = node.name.to_s
     if name == "block_given?" && node.receiver.nil?
       raise Unsupported, "block_given? with arguments (#{loc(node)})" unless args.empty?
-      # Proc の本体では CRuby と Spinel で値が違う。`&blk` を受け取るメソッドでは意味論の印がない（段階8）
+      # Proc の本体では CRuby と Spinel で値が違う。`&blk` を受け取るメソッドでは意味論の印がない
       raise Unsupported, "block_given? inside a proc (#{loc(node)})" if @in_proc
       raise Unsupported, "block_given? in a method with a &block parameter (#{loc(node)})" if @in_blk_method
       kernel_call_check(name, node)
@@ -1843,17 +1840,17 @@ module SpinelAst
     if node.receiver.nil?
       kernel_call_check(name, node) if %w[puts p].include?(name)
       return { t: "puts", args: args } if name == "puts"
-      # `p(a, ...)`（段階29）: inspect を1行ずつ出し、引数なしは nil、1つはその値、2つ以上は配列を返す
+      # `p(a, ...)`: inspect を1行ずつ出し、引数なしは nil、1つはその値、2つ以上は配列を返す
       return { t: "p", args: args } if name == "p"
-      # 段階43: モジュールの関数の本体（と本体の定数の式）では、モジュールの関数を先に探す
+      # モジュールの関数の本体（と本体の定数の式）では、モジュールの関数を先に探す
       return { t: "call", name: "#{@ctx[:mod]}.#{name}", args: args } if @ctx && @ctx[:sfuncs]&.include?(name)
       # クラスの中で、そのクラスのメンバーをレシーバなしで呼ぶのは self.m（initialize の中では意味論の対象外になる）
       return { t: "send", recv: { t: "self" }, name: name, args: args } if @ctx && @ctx[:members].include?(name)
-      # 段階40: 開いた組み込みのクラスの中で、組み込みのメソッドをレシーバなしで呼ぶ（`to_s + "x"` は `self.to_s + "x"`）
+      # 開いた組み込みのクラスの中で、組み込みのメソッドをレシーバなしで呼ぶ（`to_s + "x"` は `self.to_s + "x"`）
       if @ctx && @ctx[:builtin] && SENDS.include?(name) && !@top_methods.include?(name)
         return { t: "send", recv: { t: "self" }, name: name, args: args }
       end
-      # `print`・`format`・`sprintf`・`printf`（段階49。docs/decisions/2026-12-03-format-print.md）。クラスのメンバーかモジュールの
+      # `print`・`format`・`sprintf`・`printf`（docs/decisions/2026-12-03-format-print.md）。クラスのメンバーかモジュールの
       # 関数に同じ名前のメソッドがあれば、上でそちらの呼び出しとして読んでいる（トップレベルにはこの名前を定義できない。top_def_name）
       kernel_call_check(name, node) if %w[print format sprintf printf].include?(name)
       case name
@@ -1870,7 +1867,7 @@ module SpinelAst
         # printf(fmt, a, ...) は print(format(fmt, a, ...))（printf の値も nil）
         return { t: "print", args: [{ t: "send", recv: args[0], name: "%format", args: args[1..] }] }
       end
-      # ファイルの中で定義していないメソッドをレシーバなしで呼ぶ形は読まない（段階33）。意味論はこれを NoMethodError にするが、
+      # ファイルの中で定義していないメソッドをレシーバなしで呼ぶ形は読まない。意味論はこれを NoMethodError にするが、
       # CRuby では Kernel のメソッド（rand など）が動き、引数も括弧もない `foo` は NameError になり、
       # Spinel はコンパイルを断る。どれも意味論と食い違うので、spinelean の Ruby では呼ぶメソッドをファイルの中で定義する
       unless @top_methods.include?(name)
@@ -1882,12 +1879,12 @@ module SpinelAst
       return { t: "call", name: name, args: args }
     end
 
-    # 段階43: モジュールの関数の本体の中の `self.g(...)`
+    # モジュールの関数の本体の中の `self.g(...)`
     if node.receiver.is_a?(Prism::SelfNode) && @ctx && @ctx[:sfuncs]
       raise Unsupported, "self.#{name} in a module function (only a module function) (#{loc(node)})" unless @ctx[:sfuncs].include?(name)
       return { t: "call", name: "#{@ctx[:mod]}.#{name}", args: args }
     end
-    # 段階43: モジュールの関数の呼び出し `M.f(args)`
+    # モジュールの関数の呼び出し `M.f(args)`
     if node.receiver.is_a?(Prism::ConstantReadNode) && @module_defs.key?(node.receiver.name.to_s) &&
        module_function_names(node.receiver.name.to_s).include?(name)
       return { t: "call", name: "#{node.receiver.name}.#{name}", args: args }
@@ -1897,11 +1894,11 @@ module SpinelAst
         raise Unsupported, "Data.define outside a top-level constant or a class definition (#{loc(node)})"
       end
       raise Unsupported, "constant method #{node.receiver.name}.#{name} (#{loc(node)})" unless name == "new"
-      # 段階50: 意味論の Enumerator は組み込みのメソッドがブロックなしで作るものだけ（`Enumerator.new { |y| ... }` は読まない）
+      # 意味論の Enumerator は組み込みのメソッドがブロックなしで作るものだけ（`Enumerator.new { |y| ... }` は読まない）
       raise Unsupported, "Enumerator.new (#{loc(node)})" if node.receiver.name == :Enumerator
       raise Unsupported, "Struct.new outside a top-level constant or a class definition (#{loc(node)})" if node.receiver.name == :Struct
       raise Unsupported, "#{node.receiver.name}.new on a module (#{loc(node)})" if @module_defs.key?(node.receiver.name.to_s)
-      # `Hash.new`・`Hash.new(d)`（段階17）。既定値 d の後にキーと値はない。ブロックつきは上で読まない
+      # `Hash.new`・`Hash.new(d)`。既定値 d の後にキーと値はない。ブロックつきは上で読まない
       if node.receiver.name == :Hash
         raise Unsupported, "Hash.new with #{args.size} arguments (#{loc(node)})" if args.size > 1
         return { t: "hash", elems: [args[0] || { t: "nil" }] }
@@ -1915,23 +1912,23 @@ module SpinelAst
     end
 
     recv = expr(node.receiver)
-    # `!e`・`not e`（段階10）。BasicObject#! で、spinelean の Ruby のクラスは再定義できない
+    # `!e`・`not e`。BasicObject#! で、spinelean の Ruby のクラスは再定義できない
     if name == "!" && args.empty?
       return { t: "not", arg: recv }
     end
-    # 段階49: 文字列リテラル % 配列リテラル（`"%d-%d" % [a, b]`）は format(fmt, a, b) と同じ形に読む。
+    # 文字列リテラル % 配列リテラル（`"%d-%d" % [a, b]`）は format(fmt, a, b) と同じ形に読む。
     # 左辺が文字列だとわかっているときだけで、配列を作らない点のほかは評価の順も同じ（ほかの `s % x` は二項演算のまま）
     if name == "%" && args.size == 1 && args[0][:t] == "array" &&
        (node.receiver.is_a?(Prism::StringNode) || node.receiver.is_a?(Prism::InterpolatedStringNode))
       return { t: "send", recv: recv, name: "%format", args: args[0][:elems] }
     end
-    # 段階81: Range のリテラル % 幅（`(1..10) % 3`）は `(1..10).step(3)` と同じ形に読む（Range#% は step の別名。
+    # Range のリテラル % 幅（`(1..10) % 3`）は `(1..10).step(3)` と同じ形に読む（Range#% は step の別名。
     # 二項演算はヒープを持たないので、左辺が Range だとわかっているときだけ。ほかの `r % s` は二項演算のまま）
     if name == "%" && args.size == 1 && range_literal?(node.receiver)
       return { t: "send", recv: recv, name: "step", args: args }
     end
     if BINOPS.include?(name) && args.size == 1
-      # 段階43: Comparable を include するクラスがあるプログラムでは、比較の演算子を左辺のメソッドの呼び出しとして読む
+      # Comparable を include するクラスがあるプログラムでは、比較の演算子を左辺のメソッドの呼び出しとして読む
       { t: @comparable && CMP_OPS.include?(name) ? "op_call" : "binop", op: name, lhs: recv, rhs: args[0] }
     elsif name == "-@" && args.empty?
       { t: "neg", arg: recv }
@@ -1943,19 +1940,19 @@ module SpinelAst
     end
   end
 
-  # 段階81: `(a..b)`（括弧の中が Range のリテラル1つ）か
+  # `(a..b)`（括弧の中が Range のリテラル1つ）か
   def range_literal?(node)
     node.is_a?(Prism::ParenthesesNode) && node.body.is_a?(Prism::StatementsNode) && node.body.body.size == 1 &&
       node.body.body[0].is_a?(Prism::RangeNode)
   end
 
-  # 段階42: 引数が `k: v, ...`（Symbol のキーのキーワード引数）だけか
+  # 引数が `k: v, ...`（Symbol のキーのキーワード引数）だけか
   def keyword_args?(node)
     args = node.arguments&.arguments || []
     args.size == 1 && args[0].is_a?(Prism::KeywordHashNode)
   end
 
-  # 段階84（docs/decisions/2026-12-04-endless-step.md）: レシーバつきの `step` で、最後の引数がキーワード引数か
+  # docs/decisions/2026-12-04-endless-step.md: レシーバつきの `step` で、最後の引数がキーワード引数か
   def step_kw?(node)
     node.receiver && node.name == :step && node.arguments&.arguments&.last.is_a?(Prism::KeywordHashNode)
   end
@@ -2008,12 +2005,12 @@ module SpinelAst
     { t: "new", class: node.receiver.name.to_s, args: pairs.map { |_, v| expr(v) } }
   end
 
-  # レシーバがクラス（の名前の定数）か。ファイルの中で代入した定数（段階38）は値なので、ふつうのレシーバとして読む
+  # レシーバがクラス（の名前の定数）か。ファイルの中で代入した定数は値なので、ふつうのレシーバとして読む
   def class_receiver?(recv)
     recv.is_a?(Prism::ConstantReadNode) && !(@const_names.include?(recv.name.to_s) && !@class_names.include?(recv.name.to_s))
   end
 
-  # Symbol のリテラルの名前（段階38）。識別子の形（末尾に ? ! = を1つまで）の ASCII の名前だけ
+  # Symbol のリテラルの名前。識別子の形（末尾に ? ! = を1つまで）の ASCII の名前だけ
   def symbol_name(node)
     name = node.unescaped
     raise Unsupported, "symbol :#{name} (only identifier-like names) (#{loc(node)})" unless name.ascii_only? && SYMBOL_NAME.match?(name)

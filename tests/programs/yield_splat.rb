@@ -1,4 +1,4 @@
-# 段階5: 配列1つを、引数が2つ以上のブロックに yield すると要素に分解される（CRuby も Spinel も同じ）
+# 配列1つを、引数が2つ以上のブロックに yield すると要素に分解される（CRuby も Spinel も同じ）
 class Pair
   def run
     yield [5, 6]

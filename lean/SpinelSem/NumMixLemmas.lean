@@ -1,17 +1,17 @@
 import SpinelSem.HeapLemmas
 
 /-!
-# 段階50: Integer と Float の混ざった配列の min・max・sort と、途中で止まる Array#each
+# Integer と Float の混ざった配列の min・max・sort と、途中で止まる Array#each
 
 docs/decisions/2026-12-03-enumerator-chunk.md。
 
-- `numsPick_ints_min`・`numsPick_ints_max`・`numSort_ints`: 段階50 の数の配列の `min`・`max`・`sort` は、要素がどれも Integer なら
-  段階19 の整数の `min`・`max`・`sort` と同じ値になる（混ざった配列の手順は Integer だけの配列の手順を含む）
+- `numsPick_ints_min`・`numsPick_ints_max`・`numSort_ints`: 数の配列の `min`・`max`・`sort` は、要素がどれも Integer なら
+  整数の `min`・`max`・`sort` と同じ値になる（混ざった配列の手順は Integer だけの配列の手順を含む）
 - `numSort_perm`・`numsPick_mem`: `sort` は要素の並べ替え、`min`・`max` は要素のどれか
 - `arr_min_nums_run` ほか: 配列のメソッドを状態に当てた形
-- `each_arr_stops`: 組み込みの `Array#each` で、ブロックが失敗（`break` など）で終わりうる形（段階45 の `EachStops` の、組み込みの配列の版）。
+- `each_arr_stops`: 組み込みの `Array#each` で、ブロックが失敗（`break` など）で終わりうる形（`EachStops` の、組み込みの配列の版）。
   ブロックが毎回不変条件を進めるなら配列を返し、どこかで失敗 `e` で終わるなら、`break v` は値 v に、ほかの失敗はそのまま伝わる
-- `each_arr_mut`・`blockLoop_arr_mut`（段階90）: ブロックが元の配列を書き換えうる形。`each` は毎回いまの配列の `i` 番目を読み直す。
+- `each_arr_mut`・`blockLoop_arr_mut`: ブロックが元の配列を書き換えうる形。`each` は毎回いまの配列の `i` 番目を読み直す。
   `each_arr_stops`・`blockLoop_arr_stops` はこの系
 -/
 
@@ -48,13 +48,13 @@ theorem numsPick_ints_fold_max (a : Int) (ns : List Int) :
       · rw [ite_eq_right (fun e => h (Int.compare_eq_gt.mp e))]; congr 1; omega
     rw [this, ih]
 
-/-- 要素がどれも Integer なら、数の配列の `min` は整数の配列の `min`（段階19）と同じ。 -/
+/-- 要素がどれも Integer なら、数の配列の `min` は整数の配列の `min`と同じ。 -/
 theorem numsPick_ints_min (ns : List Int) : numsPick true (ns.map .int) = intsMin ns := by
   cases ns with
   | nil => rfl
   | cons n ns => exact numsPick_ints_fold_min n ns
 
-/-- 要素がどれも Integer なら、数の配列の `max` は整数の配列の `max`（段階19）と同じ。 -/
+/-- 要素がどれも Integer なら、数の配列の `max` は整数の配列の `max`と同じ。 -/
 theorem numsPick_ints_max (ns : List Int) : numsPick false (ns.map .int) = intsMax ns := by
   cases ns with
   | nil => rfl
@@ -71,7 +71,7 @@ theorem numInsert_ints (x : Int) (ys : List Int) : numInsert (.int x) (ys.map .i
     · have h2 : x ≤ y := by omega
       rw [ite_eq_right (fun e => h (Int.compare_eq_lt.mp e)), ite_eq_left h2]; rfl
 
-/-- 要素がどれも Integer なら、数の配列の `sort` は整数の配列の `sort`（段階19）と同じ。 -/
+/-- 要素がどれも Integer なら、数の配列の `sort` は整数の配列の `sort`と同じ。 -/
 theorem numSort_ints (xs : List Int) : numSort (xs.map .int) = (intSort xs).map .int := by
   induction xs with
   | nil => rfl
@@ -113,7 +113,7 @@ theorem numsPick_mem (b : Bool) {xs : List Value} (h : xs ≠ []) : numsPick b x
   | nil => exact absurd rfl h
   | cons x xs => exact numsPick_fold_mem b x xs
 
-/-- `ary.min`（Integer と Float の混ざった配列。Integer だけの配列と String の配列は段階19・48 の形）。 -/
+/-- `ary.min`（Integer と Float の混ざった配列。Integer だけの配列と String の配列は形）。 -/
 theorem arr_min_nums_run {a : Nat} {xs : List Value} (h : arrGet st.heap a = some xs) (hi : intsOf? xs = none)
     (hs : strsOf? xs = none) (hn : numsOk xs = true) :
     arraySendO mode a "min" [] st = (.ok (numsPick true xs), st) := by
@@ -138,7 +138,7 @@ def brkResult : Error → Except Error Value
   | .brk v => .ok v
   | e => .error e
 
-/-- **元の配列が書き換わりうる `Array#each` の繰り返し**（段階90）: `each` は毎回いまの配列の `i` 番目を読み直す
+/-- **元の配列が書き換わりうる `Array#each` の繰り返し**: `each` は毎回いまの配列の `i` 番目を読み直す
 （`arrNext`。CRuby の `rb_ary_each` も長さを読み直す）。`i < N` の回では、不変条件 `I i` のもとで配列の `i` 番目が `x` にあり、
 ブロックが `x` を受けて `I (i + 1)` に進めて正常に戻るか、失敗 `e` で `Q e` を満たして終わる。`I N` のもとでは配列の長さが
 `N` 以下（ここで繰り返しが終わる）。ブロックは元の配列を書き換えてよい。 -/
@@ -167,7 +167,7 @@ theorem blockLoop_arr_mut {blk : List Value → St → Outcome Value} {b N : Nat
       obtain ⟨zs, hb, hz⟩ := hend s hI
       exact .inl ⟨[], s, by simp [blockLoop, arrNext, hb, List.getElem?_eq_none hz], hI⟩
 
-/-- `blockLoop_arr_mut` で、配列が書き換わらない（いつも `ys`）場合。段階90 から `blockLoop_arr_mut` の系（主張は段階50 のまま）。 -/
+/-- `blockLoop_arr_mut` で、配列が書き換わらない（いつも `ys`）場合。`blockLoop_arr_mut` の系（主張は前のまま）。 -/
 theorem blockLoop_arr_stops {blk : List Value → St → Outcome Value} {b : Nat} {ys : List Value}
     (I : Nat → St → Prop) (Q : Error → St → Prop) (hh : ∀ i s, I i s → arrGet s.heap b = some ys)
     (hstep : ∀ i (hi : i < ys.length) s, I i s →
@@ -179,7 +179,7 @@ theorem blockLoop_arr_stops {blk : List Value → St → Outcome Value} {b : Nat
     (fun i hi s hI => ⟨ys, ys[i], hh i s hI, List.getElem?_eq_getElem hi, hstep i hi s hI⟩)
     (fun s hI => ⟨ys, hh _ s hI, Nat.le_refl _⟩)
 
-/-- **元の配列が書き換わりうる組み込みの `Array#each`**（段階90）: `blockLoop_arr_mut` を `each` に当てた形。ブロックが毎回不変条件を
+/-- **元の配列が書き換わりうる組み込みの `Array#each`**: `blockLoop_arr_mut` を `each` に当てた形。ブロックが毎回不変条件を
 進めるなら配列を返して `I N` で終わり、どこかで失敗 `e` で終わるなら `brkResult e` を返して `Q e` を満たす。 -/
 theorem each_arr_mut {blk : List Value → St → Outcome Value} {b N : Nat} {bound : Nat} {st : St}
     (I : Nat → St → Prop) (Q : Error → St → Prop)
@@ -195,7 +195,7 @@ theorem each_arr_mut {blk : List Value → St → Outcome Value} {b N : Nat} {bo
     simp only [blockSendO, h]
     cases e <;> rfl
 
-/-- **途中で止まりうる組み込みの `Array#each`**（段階50）: ブロックが `i` 回目の要素で不変条件 `I i` を `I (i + 1)` に進めて
+/-- **途中で止まりうる組み込みの `Array#each`**: ブロックが `i` 回目の要素で不変条件 `I i` を `I (i + 1)` に進めて
 正常に戻るか、失敗 `e` で `Q e` を満たして終わるなら、`each` は配列を返して `I ys.length` で終わるか、ある失敗 `e` で `Q e` を
 満たして終わる。そのときの結果は、`break v` なら値 v、ほかの失敗ならその失敗（`brkResult`）。 -/
 theorem each_arr_stops {blk : List Value → St → Outcome Value} {b : Nat} {ys : List Value} {bound : Nat} {st : St}
@@ -209,7 +209,7 @@ theorem each_arr_stops {blk : List Value → St → Outcome Value} {b : Nat} {ys
     (fun i hi s hI => ⟨ys, ys[i], hh i s hI, List.getElem?_eq_getElem hi, hstep i hi s hI⟩)
     (fun s hI => ⟨ys, hh _ s hI, Nat.le_refl _⟩) hbound h0
 
-/-- `each_arr_stops` から、止まらないブロックの形（段階4 の `each_arr_inv`）がそのまま出る。 -/
+/-- `each_arr_stops` から、止まらないブロックの形（`each_arr_inv`）がそのまま出る。 -/
 theorem each_arr_inv_of_stops {blk : List Value → St → Outcome Value} {b : Nat} {ys : List Value} {bound : Nat} {st : St}
     (I : Nat → St → Prop) (hh : ∀ i s, I i s → arrGet s.heap b = some ys)
     (hstep : ∀ i (hi : i < ys.length) s, I i s → ∃ v s', blk [ys[i]] s = (.ok v, s') ∧ I (i + 1) s')

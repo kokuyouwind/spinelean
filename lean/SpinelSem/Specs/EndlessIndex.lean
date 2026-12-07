@@ -31,7 +31,7 @@ theorem program_output (m : IntMode) :
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
 /-!
-### 段階102: 終わりのない `step` の `each_with_index`
+### 終わりのない `step` の `each_with_index`
 
 `first_index_over(a, s, lim)` は `a.step(nil, s).each_with_index { |v, i| if v > lim then break i end }`。終わりのない
 ArithmeticSequence を、利用者のブロックの `break` で止める（`EndlessIndexLemmas.lean` の `enumr_aseq_inf_each_with_index`）。
@@ -139,7 +139,7 @@ theorem first_index_over_call (k : Nat) (a s lim : Int) (K : Nat) (c : Ctx) (st 
   exact ⟨_, table_call (m := EndlessIndex.«first_index_over») rfl rfl hb, ho, hu⟩
 
 /-!
-### 段階107: 外の変数に書いてから `break` する形
+### 外の変数に書いてから `break` する形
 
 `first_index_over_var(a, s, lim)` は、同じ添字を外のローカル変数 `r` に入れてから `break` で抜け、そのあとで `r` を返す。
 ブロックの中の代入は、ブロックを書いたメソッドの変数（`frames` の先頭）を書き換え、`break` で抜けたあとも残る

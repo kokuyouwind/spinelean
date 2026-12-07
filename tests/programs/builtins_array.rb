@@ -1,4 +1,4 @@
-# 段階34: Array の <<・first・last・empty?・include?・reverse・join。docs/decisions/2026-12-01-common-builtins.md
+# Array の <<・first・last・empty?・include?・reverse・join。docs/decisions/2026-12-01-common-builtins.md
 def collect(n)
   xs = []
   i = 0

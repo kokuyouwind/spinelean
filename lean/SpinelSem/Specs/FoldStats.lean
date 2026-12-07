@@ -32,7 +32,7 @@ theorem program_output (m : IntMode) :
 open SpinelSem SpinelSem.FromRuby
 
 /-!
-### 段階19: count・min・max・sort・inject を使う Ruby のプログラムの定理
+### count・min・max・sort・inject を使う Ruby のプログラムの定理
 
 `tests/programs/fold_stats.rb` を Ruby のまま書き、仕様をここで証明する（docs/decisions/2026-12-01-count-sort-inject.md）。
 

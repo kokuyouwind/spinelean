@@ -1,5 +1,5 @@
-# 段階126: Integer の times の Enumerator の each_slice の Enumerator を next で回す仕様
-# （docs/decisions/2026-12-07-enumerator-chain-next.md）。
+# Integer の times の Enumerator の each_slice の Enumerator を next で回す仕様
+# docs/decisions/2026-12-07-enumerator-chain-next.md 。
 # next は呼ぶたびに受け手の Enumerator を最初から回し直すが、Integer の times は何度回しても同じ値を返すので、
 # CRuby の Fiber の next と同じ区切りの列になる
 

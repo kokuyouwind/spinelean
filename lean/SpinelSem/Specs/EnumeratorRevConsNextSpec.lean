@@ -30,7 +30,7 @@ theorem program_output (m : IntMode) :
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
 /-!
-### 段階130: `n.times.reverse_each.each_cons(w)` の Enumerator の `next`
+### `n.times.reverse_each.each_cons(w)` の Enumerator の `next`
 
 `n.times` の Enumerator を作る `times_enumr`、その `reverse_each` の Enumerator を作る `enumr_reverse_each_enumr`、
 その `each_cons(w)` の Enumerator を作る `enumr_each_cons_enumr` と、`next` の補題 `times_rev_cons_next`・

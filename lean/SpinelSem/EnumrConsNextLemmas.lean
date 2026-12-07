@@ -1,9 +1,9 @@
 import SpinelSem.EnumrSliceNextLemmas
 
 /-!
-# 段階127: Enumerator を受け手にした `each_cons` の一般の仕様と `next`
+# Enumerator を受け手にした `each_cons` の一般の仕様と `next`
 
-docs/decisions/2026-12-07-enumerator-cons-next.md。段階126 の `each_slice`（`EnumrSliceNextLemmas.lean`）と同じ組み立てで、
+docs/decisions/2026-12-07-enumerator-cons-next.md。`each_slice`（`EnumrSliceNextLemmas.lean`）と同じ組み立てで、
 `each_cons(n)` の本体（窓が `n` 個なら先頭を落とした写しを作り、値を足し、`n` 個になったら写しを `yield`）をたどる。
 
 - `copy_run`: 配列の写し `enumCopyE` を1つの式として
@@ -208,8 +208,8 @@ def eachConsR (ys : List Value) (n : Nat) : Nat → Heap → Value → Prop :=
 /-- `each_cons` の `%each_pack` に渡すブロックの不変条件: `i` 個を受け取ったあと。メソッドのローカル変数 `E`（`frames` の先頭）の
 `%r` は組み立てかけの窓 `consPart ys n i` の配列（番地 `q`。呼び出しの後で作った番地なので、利用者のブロックは書き換えない）。
 `i < n` のあいだは、窓の配列は利用者のブロックを最後に呼んだ後に作ったもの（`H1` より後ろ）。利用者のブロックの不変条件 `J` は、
-それまでに渡した窓の数 `i + 1 - n` について、窓の配列を作る前のヒープ `H1` で成り立つ。段階130: 窓の配列の番地 `q` は、中の
-`%each_pack` に渡すブロックが書き換えてよい番地 `Wq` に入る（段階127 は `Wq q` が `h.length ≤ q` と同じ）。 -/
+それまでに渡した窓の数 `i + 1 - n` について、窓の配列を作る前のヒープ `H1` で成り立つ。窓の配列の番地 `q` は、中の
+`%each_pack` に渡すブロックが書き換えてよい番地 `Wq` に入る（以前は `Wq q` が `h.length ≤ q` と同じ）。 -/
 def ConsInv (J : Nat → St → Prop) (ys : List Value) (n a : Nat) (h : Heap) (Wq : Nat → Prop) (i : Nat) (s : St) : Prop :=
   ∃ E F E2 H1 t q, s.frames = E :: F ∧ List.lookup "%r" E = some (.ref "Array" q) ∧
     List.lookup blockMarker E = some (.bool true) ∧ List.lookup "%x" E = none ∧ List.lookup "%y" E = none ∧
@@ -233,7 +233,7 @@ theorem consPart_length_le {ys : List Value} {n i : Nat} (hi : i ≤ ys.length) 
 /-- **`each_cons` の `%each_pack` に渡すブロックの1回ぶん**: `i` 番目の値を窓に足し（`n` 個たまっていれば先頭を落とした写しにしてから）、
 `n` 個たまったら写しを利用者のブロックに渡す。利用者のブロックが `break` で抜けたら、そのまま抜ける。利用者のブロックは、呼び出しの後に
 作った番地を書き換えない（`hWt`）。
-段階130: 中の `%each_pack` に渡すブロックが書き換えてよい番地を `Wi` に一般化した（段階127 は `Wi j` が `W j ∨ h.length ≤ j`）。
+中の `%each_pack` に渡すブロックが書き換えてよい番地を `Wi` に一般化した（以前は `Wi j` が `W j ∨ h.length ≤ j`）。
 `Wi` は利用者のブロックが書き換えてよい番地 `W` を含み、呼び出しの前の番地では `W` を越えない。新しく作る窓の配列の番地
 （ブロックを呼んだ時点のヒープより後ろ）は `Wi` に入る（`hfresh`）。 -/
 theorem cons_blk_step {W Wi : Nat → Prop} {ms : Methods} {k a n : Nat} {c : Ctx} {Y : Blk} {h : Heap} {ys : List Value}
@@ -383,7 +383,7 @@ theorem cons_blk_step {W Wi : Nat → Prop} {ms : Methods} {k a n : Nat} {c : Ct
       right
       exact ⟨d, w, s3, rfl, hd, hQ⟩
 
-/-- **Enumerator の `each_cons(n) { ... }` の一般形**（段階130）: 受け手の Enumerator の `%each_pack` が値の列 `ys` を順に渡して
+/-- **Enumerator の `each_cons(n) { ... }` の一般形**: 受け手の Enumerator の `%each_pack` が値の列 `ys` を順に渡して
 終わるなら、`each_cons(n)`（`0 < n < 2^62`）は、`ys` の長さ `n` の窓 `(ys.drop j).take n` を新しい配列にして `ys.length + 1 - n` 個
 順に渡す。利用者のブロックは、呼び出しの後に作った番地を書き換えない（`hWt`）。
 中の `%each_pack` の約束は、呼び出す時点のヒープの長さ `L` ごとに受け取る（`enumr_each_slice_stopsG` と同じ形）。`each_cons` は
@@ -473,7 +473,7 @@ theorem enumr_each_cons_stopsW {W : Nat → Prop} {ms : Methods} {k a n : Nat} {
     (fun _ _ h => h) (fun _ _ h => .inl h) (fun _ hq => .inr hq) (fun _ _ _ _ _ hH _ hj => .inr (by omega))
     (fun _ _ _ _ h => h) (fun _ y st J Q _ => hin y st J Q)
 
-/-- **Enumerator の `each_cons(n) { ... }`（中の `%each_pack` が呼び出しの時点のヒープの末尾を守る形）**（段階130）:
+/-- **Enumerator の `each_cons(n) { ... }`（中の `%each_pack` が呼び出しの時点のヒープの末尾を守る形）**:
 中の `%each_pack` を、ヒープの長さが `L` の状態から呼ぶとき、中のブロックに番地 `L` を書き換えさせなければよい（`reverse_each` の
 Enumerator は番地 `L` に作業用の配列を作る）。値を受けるときのヒープは `L` より長い。 -/
 theorem enumr_each_cons_stopsL {W : Nat → Prop} {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} {ys : List Value}
@@ -537,7 +537,7 @@ theorem enumr_cons_enumr_packStopsW {W : Nat → Prop} {ms : Methods} {k a b n :
     (fun E v hx hls => restore_xy_set hx (hls "%y" (by simp [enumY])) v) (enumr_each_cons_stopsW hms1 hn hn' hfuel hWt hin)
     (fun Y st hst => enumr_cons_pack_unfold hms0 (hst.fieldsGet hbW hf) hrecv hmeth harg) ⟨rfl, rfl, by simp [enumX, enumY]⟩
 
-/-- `enumr_cons_enumr_packStopsW` の、`a` の `%each_pack` の約束を呼び出しの時点のヒープの長さ `L` ごとに受け取る形（段階130。
+/-- `enumr_cons_enumr_packStopsW` の、`a` の `%each_pack` の約束を呼び出しの時点のヒープの長さ `L` ごとに受け取る形（
 `a` が `reverse_each` の Enumerator のとき）。 -/
 theorem enumr_cons_enumr_packStopsL {W : Nat → Prop} {ms : Methods} {k a b n : Nat} {fs : List (String × Value)} {c : Ctx}
     {h : Heap} {ys : List Value}

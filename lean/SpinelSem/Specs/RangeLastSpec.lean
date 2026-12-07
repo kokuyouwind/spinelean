@@ -30,7 +30,7 @@ theorem program_output (m : IntMode) :
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
 /-!
-### 段階100: `Range#first(n)`・`last(n)`
+### `Range#first(n)`・`last(n)`
 
 docs/decisions/2026-12-05-range-last.md。補題は `lean/SpinelSem/RangeLastLemmas.lean`。
 

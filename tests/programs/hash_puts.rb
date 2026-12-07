@@ -1,4 +1,4 @@
-# 段階20: Hash の puts・式展開・to_s（CRuby 3.4 からの `{k => v}` の形）。docs/decisions/2026-12-01-each-with-index.md
+# Hash の puts・式展開・to_s（CRuby 3.4 からの `{k => v}` の形）。docs/decisions/2026-12-01-each-with-index.md
 h = {1 => 2, 3 => 4}
 puts h
 puts({})

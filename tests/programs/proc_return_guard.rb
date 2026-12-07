@@ -1,4 +1,4 @@
-# 段階16（作ったメソッドが動いている間の proc の return）の目標プログラム。
+# 作ったメソッドが動いている間の proc の return を使うプログラム。
 # 定理は lean/SpinelSem/Specs/ProcReturnGuard.lean。docs/decisions/2026-12-01-proc-return-home.md
 
 # 負の値を見つけたら、check の中の return で checked_sum から -1 を返す

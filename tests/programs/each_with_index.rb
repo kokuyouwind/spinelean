@@ -1,4 +1,4 @@
-# 段階20: each_with_index（配列・Range）。docs/decisions/2026-12-01-each-with-index.md
+# each_with_index（配列・Range）。docs/decisions/2026-12-01-each-with-index.md
 a = [10, 20, 30]
 r = a.each_with_index { |x, i| puts x + i }
 puts r.length

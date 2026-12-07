@@ -2,7 +2,7 @@ import SpinelSem.RangeLemmas
 import SpinelSem.HeapLemmas
 
 /-!
-# 段階17: Hash を使う仕様の証明に使う補題
+# Hash を使う仕様の証明に使う補題
 
 docs/decisions/2026-12-01-hash.md。Hash はヒープに `HeapObj.hash 組 既定値 each の数` として置く。
 
@@ -11,7 +11,7 @@ docs/decisions/2026-12-01-hash.md。Hash はヒープに `HeapObj.hash 組 既�
 - `hash_get`・`hash_set`・`hash_key`: `h[k]`・`h[k] = v`・`h.key?(k)`
 - `each_hash_inv`: `h.each { |k, v| ... }` を、組ごとの不変条件で示す
 - `intEntries` と `lookup_intEntries`: キーも値も Integer の組
-- 段階89（docs/decisions/2026-12-05-float-hash-keys.md）: キーは `eql?` で比べる（`keyNorm` で -0.0 を 0.0 にそろえる `hashLookup`）。
+- docs/decisions/2026-12-05-float-hash-keys.md: キーは `eql?` で比べる（`keyNorm` で -0.0 を 0.0 にそろえる `hashLookup`）。
   `KeyAgrees es k`（`es` のどのキーも、`keyNorm` でそろえて `k` と同じなのは `k` そのものだけ）なら、`hashLookup`・`hashInsert`・
   `hashErase` は値の等しさで比べた形（`List.lookup`）と同じ。Float でないキー（`keyAgrees_rigid`）と、どのキーも `hashKeyOk` の
   表（`keyAgrees_ok`）はいつもそう
@@ -40,7 +40,7 @@ theorem hashLit_run (d : Value) :
 
 end Run
 
-/-! ## キーの比べ方（段階89） -/
+/-! ## キーの比べ方 -/
 
 /-- `hashKeyOk` のキー（NaN でも -0.0 でもない）は `keyNorm` で変わらない。 -/
 theorem keyNorm_of_ok {v : Value} (hv : hashKeyOk v = true) : keyNorm v = v := by
@@ -161,7 +161,7 @@ theorem hashLookup_map_pair (U : List Value) (w x : Value) :
     · have : (keyNorm x == y) = false := by simp [h]
       simp [this, ih, h]
 
-/-- `h[k]`: `eql?` で等しいキーがあればその値、なければ既定値（段階89 から `hashLookup`。主張の変更は
+/-- `h[k]`: `eql?` で等しいキーがあればその値、なければ既定値（`hashLookup`。主張の変更は
 docs/trust-boundary/statement-history.md）。 -/
 theorem hash_get {st : St} {a : Nat} {es : List (Value × Value)} {d : Value} {n : Nat} (h : hashGet st.heap a = some (es, d, n))
     {k : Value} (hk : hashKeyIn es k = true) :
@@ -174,7 +174,7 @@ theorem hash_set {st : St} {a : Nat} {es : List (Value × Value)} {d : Value} (h
     hashSendO a "[]=" [k, v] st = (.ok v, st.setHeap a (.hash (hashInsert es k v) d 0)) := by
   simp [hashSendO, h, hashKeyIn_of_ok es hk]
 
-/-- `h.key?(k)`（段階89 から `hashLookup`）。 -/
+/-- `h.key?(k)`（`hashLookup`）。 -/
 theorem hash_key {st : St} {a : Nat} {es : List (Value × Value)} {d : Value} {n : Nat} (h : hashGet st.heap a = some (es, d, n))
     {k : Value} (hk : hashKeyIn es k = true) :
     hashSendO a "key?" [k] st = (.ok (.bool (hashLookup es k).isSome), st) := by

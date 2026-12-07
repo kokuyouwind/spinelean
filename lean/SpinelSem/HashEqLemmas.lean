@@ -1,7 +1,7 @@
 import SpinelSem.ArrayEqLemmas
 
 /-!
-# 段階76: Hash#==（別の番地の Hash どうしを組で比べる）
+# Hash#==（別の番地の Hash どうしを組で比べる）
 
 docs/decisions/2026-12-03-hash-eq.md。意味論の `eqH` が、別の番地の Hash どうしを組ごとに比べるようになった
 （CRuby の `rb_hash_equal`）。ここでは:
@@ -19,7 +19,7 @@ namespace SpinelSem
 def HashOk (h : Heap) : Prop := structMembersH h "Hash" = none ∧ cmpClassH h "Hash" = false
 
 /-- 2つの Hash の組の列が `==` で等しい: 組の数が同じで、左辺のどの組についても、右辺で同じキーに同じ値が対応している
-（キーの並び順は問わない。既定値は比べない）。段階89 からキーは `eql?` で探す（`hashLookup`。-0.0 と 0.0 は同じキー）。 -/
+（キーの並び順は問わない。既定値は比べない）。キーは `eql?` で探す（`hashLookup`。-0.0 と 0.0 は同じキー）。 -/
 def HashSame (es fs : List (Value × Value)) : Prop :=
   es.length = fs.length ∧ ∀ p ∈ es, hashLookup fs p.1 = some p.2
 
@@ -53,8 +53,8 @@ theorem allM_decide_ok {α : Type} {P : α → Prop} [DecidablePred P] :
     · simp [List.allM, hx]; rfl
 
 /-- **別の番地の Hash どうしの `==`（値がどれも `PlainV`）**: 組の数が等しく、左辺のどの組も右辺で同じキーに同じ値が対応して
-いるかどうか（`HashSame`）。キーは `eql?` で探す（段階89）。両辺の Hash に NaN のキーがあると、同じ NaN のオブジェクトかどうかで
-結果が変わるので、どちらかには NaN のキーがないこと（`hnan`。段階89 で足した前提。主張の変更は docs/trust-boundary/statement-history.md）。 -/
+いるかどうか（`HashSame`）。キーは `eql?` で探す。両辺の Hash に NaN のキーがあると、同じ NaN のオブジェクトかどうかで
+結果が変わるので、どちらかには NaN のキーがないこと（`hnan`。足した前提。主張の変更は docs/trust-boundary/statement-history.md）。 -/
 theorem eqH_hash_plain (mode : IntMode) {h : Heap} (n : Nat) {a b : Nat} {es fs : List (Value × Value)} {d1 d2 : Value}
     {i1 i2 : Nat} (hok : HashOk h)
     (ha : hashGet h a = some (es, d1, i1)) (hb : hashGet h b = some (fs, d2, i2)) (hab : a ≠ b)

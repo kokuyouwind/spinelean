@@ -1,4 +1,4 @@
-# 段階114: 先に1つ next した Range の each の Enumerator を select で回し、ブロックの中の同じ Enumerator の next が最後の回で
+# 先に1つ next した Range の each の Enumerator を select で回し、ブロックの中の同じ Enumerator の next が最後の回で
 # StopIteration を起こす形（docs/decisions/2026-12-06-select-exc.md）。i 回目のブロックの e.next は i + 1 番目の値を返すので、
 # t には隣どうしの差（1）が足されていく。最後の回の e.next が StopIteration を起こすと select もその例外で止まり、rescue に来る。
 

@@ -1,5 +1,5 @@
 # spinel-bug: reports/2026-12-06-string-range-step.md
-# 段階120: String の Range の String の幅の step の仕様の例（lean/SpinelSem/Specs/StringPlusStepSpec.lean。
+# String の Range の String の幅の step の仕様の例（lean/SpinelSem/Specs/StringPlusStepSpec.lean。
 # docs/decisions/2026-12-06-string-plus-step.md）。CRuby 4.0.4 は始まりに幅を `+` でつないで進む。
 # Spinel は String の幅を Integer に変えようとして TypeError になる（T30）
 

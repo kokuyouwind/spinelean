@@ -1,9 +1,9 @@
 import SpinelSem.SliceModel
 
 /-!
-# 段階62: 区切りの中身の性質（`sliceRuns` の区切りの中と、区切りをまたぐ並び）
+# 区切りの中身の性質（`sliceRuns` の区切りの中と、区切りをまたぐ並び）
 
-docs/decisions/2026-12-03-slice-runs-contents.md。段階61 の `sliceRuns cut xs`（`slice_when`・`chunk_while` の区切りのモデル。
+docs/decisions/2026-12-03-slice-runs-contents.md。`sliceRuns cut xs`（`slice_when`・`chunk_while` の区切りのモデル。
 `SliceModel.lean`）について、区切りの**中身**を使う仕様のための性質を証明する。どれも要素の列の上の性質で、意味論の評価によらない。
 
 - `AdjAll P l`: となりどうしの要素がどれも `P` を満たす（Batteries の `List.Chain'` にあたる。依存を足さないためにここで定める）
@@ -12,7 +12,7 @@ docs/decisions/2026-12-03-slice-runs-contents.md。段階61 の `sliceRuns cut x
 - `sliceRuns_covers`: 元の列の連続した空でない部分で、となりどうしで `cut` が偽のものは、どれかの区切りより長くない
   （区切りは「切られていない連続した部分」の中で極大）
 - `sliceRuns_bnd`・`sliceRuns_maximal`: となりあう区切りの境目ではいつも `cut` が真で、区切りは両どなりで切れている
-  （段階69。区切りの極大性の、もう1つの形）
+  （区切りの極大性の、もう1つの形）
 - `maxLen`: 区切りの長さの最大（`best = r.size if r.size > best` で求めるもの）と、その性質
 -/
 

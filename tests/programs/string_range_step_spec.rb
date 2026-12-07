@@ -1,4 +1,4 @@
-# 段階119: String の Range の step の仕様の例（lean/SpinelSem/Specs/StringRangeStepSpec.lean。docs/decisions/2026-12-06-string-range-step.md）
+# String の Range の step の仕様の例（lean/SpinelSem/Specs/StringRangeStepSpec.lean。docs/decisions/2026-12-06-string-range-step.md）
 
 # String の Range の要素を k 個ごとに取ってつないだ文字列
 def join_step(a, b, k)

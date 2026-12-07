@@ -2,9 +2,9 @@ import SpinelSem.EnumPeekLemmas
 import SpinelSem.BlockBuiltinLemmas
 
 /-!
-# 段階54: Integer・String の Enumerator の `next`・`peek`・`rewind`
+# Integer・String の Enumerator の `next`・`peek`・`rewind`
 
-docs/decisions/2026-12-03-enumerator-int-str.md。段階53 の一般の仕様（`enum_next`・`enum_peek`・`enum_rewind` など）は、
+docs/decisions/2026-12-03-enumerator-int-str.md。一般の仕様（`enum_next`・`enum_peek`・`enum_rewind` など）は、
 `%each_pack` が値の列を順に渡すこと（`PackSeq`）と `%next_ok` が nil を返すこと（`NextOkNil`）を前提にしている。
 ここでは Integer の `times`・`upto`・`downto` と String の `each_char` の Enumerator がその前提を満たすことを示す。
 

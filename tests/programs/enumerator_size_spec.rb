@@ -1,5 +1,5 @@
 # spinel-bug: reports/2026-12-07-enumerator-size-snapshot.md
-# 段階123: ArithmeticSequence でない Enumerator の size の仕様（docs/decisions/2026-12-07-enumerator-size.md）。
+# ArithmeticSequence でない Enumerator の size の仕様（docs/decisions/2026-12-07-enumerator-size.md）。
 # size は呼んだ時点の受け手で数える。Spinel は作ったときの長さを返す（T19）
 
 # map の Enumerator を作ってから配列に足すと、size は足したあとの長さ

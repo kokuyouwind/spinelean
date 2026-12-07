@@ -3,7 +3,7 @@ import SpinelSem.FloatOps
 namespace SpinelSem
 
 /-!
-# `format`・`String#%` の書式（段階49。docs/decisions/2026-12-03-format-print.md）
+# `format`・`String#%` の書式（docs/decisions/2026-12-03-format-print.md）
 
 書式の文字列を読み（`parseFmt`）、整数・Float・文字列を1つずつ書式に合わせて並べる（`fmtIntBody`・`fmtFixed`・`padField`）。
 値（`Value`）に依らない部分だけをここに置き、どの値をどの指示子で出すか（型の変換・例外）は `Eval.lean` の `formatE` が決める。

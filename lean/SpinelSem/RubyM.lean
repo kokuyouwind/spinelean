@@ -4,9 +4,9 @@ import SpinelSem.SimpAttr
 namespace SpinelSem
 
 /-!
-# RubyM: Ruby のコードを Lean のコードとして書くためのモナド（段階1）
+# RubyM: Ruby のコードを Lean のコードとして書くためのモナド
 
-段階1の新しい土台（docs/decisions/2026-11-30-rubym.md）。
+新しい土台（docs/decisions/2026-11-30-rubym.md）。
 
 ```
 Ruby ソース ─(Prism / harness/ast.rb)→ 意味論の AST（Expr）
@@ -24,7 +24,7 @@ Ruby ソース ─(Prism / harness/ast.rb)→ 意味論の AST（Expr）
 プログラムのメソッド表から作る `table ms k` が、深さ `k` までの呼び出しを表す。
 -/
 
-/-- 読むだけの文脈: Integer のモードと、while の繰り返しの上限。段階5で、いまのメソッドに渡されたブロック `blk` を足した
+/-- 読むだけの文脈: Integer のモードと、while の繰り返しの上限。いまのメソッドに渡されたブロック `blk` を足した
 （docs/decisions/2026-11-30-yield.md。省略すると `none`）。 -/
 structure Ctx where
   mode : IntMode
@@ -93,62 +93,62 @@ def assign (x : String) (v : Value) : RubyM Value := fun _ st => (.ok v, { st wi
 /-- 二項演算（`+ - * / % < <= > >= == !=`）。 -/
 def binop (op : BinOp) (a b : Value) : RubyM Value := fun c st => binopO c.mode op a b st
 
-/-- 範囲 `a..b`（`x` なら `a...b`。段階11）。 -/
+/-- 範囲 `a..b`（`x` なら `a...b`）。 -/
 def rangeM (x : Bool) (a b : Value) : RubyM Value := fun _ st => liftE st (evalRange x a b)
 
 /-- 単項マイナス。 -/
 def neg (a : Value) : RubyM Value := fun c st => liftE st (evalNeg c.mode a)
 
-/-- Symbol のリテラル `:s`（段階38）。 -/
+/-- Symbol のリテラル `:s`。 -/
 def symLit (s : String) : RubyM Value := fun _ st => (.ok (.sym s), st)
 
-/-- 定数 `X` の参照（段階38）。まだ代入されていなければ NameError。 -/
+/-- 定数 `X` の参照。まだ代入されていなければ NameError。 -/
 def constM (x : String) : RubyM Value := fun _ st => constO st x
 
-/-- 定数への代入 `X = v`（段階38）。 -/
+/-- 定数への代入 `X = v`。 -/
 def constSetM (x : String) (v : Value) : RubyM Value := fun _ st => constSetO st x v
 
-/-- 多重代入（段階38）。右辺は評価ずみ。値は nil。 -/
+/-- 多重代入。右辺は評価ずみ。値は nil。 -/
 def masgnM (ts : List MTarget) (vs : List Value) : RubyM Value := fun _ st => masgnO ts vs st
 
-/-- `v.is_a?(C)`（段階39）。 -/
+/-- `v.is_a?(C)`。 -/
 def isAM (c : String) (v : Value) : RubyM Value := fun _ st => (.ok (.bool (isAVH st.heap v c)), st)
 
-/-- `raise C, msg`（段階39）。 -/
+/-- `raise C, msg`。 -/
 def raiseCM (c : String) (v : Value) : RubyM Value := fun _ st => liftE st (raiseCE c v)
 
-/-- `raise v`（段階39）。 -/
+/-- `raise v`。 -/
 def raiseVM (v : Value) : RubyM Value := fun _ st => liftE st (raiseVE v)
 
 /-- `puts(v1, ...)`。値は nil。 -/
 def puts (vs : List Value) : RubyM Value := fun _ st => putsO vs st
 
-/-- `p(v1, ...)`（段階29）。それぞれの `inspect` を1行ずつ出し、引数なしなら nil、1つならその値、2つ以上なら配列を返す。 -/
+/-- `p(v1, ...)`。それぞれの `inspect` を1行ずつ出し、引数なしなら nil、1つならその値、2つ以上なら配列を返す。 -/
 def pM (vs : List Value) : RubyM Value := fun _ st => pO vs st
 
-/-- `print(v1, ...)`（段階49）。それぞれの `to_s` を改行なしで続けて出し、nil を返す。 -/
+/-- `print(v1, ...)`。それぞれの `to_s` を改行なしで続けて出し、nil を返す。 -/
 def printM (vs : List Value) : RubyM Value := fun _ st => printO vs st
 
-/-- 文字列リテラル（ASCII でなければ意味論の対象外）。段階2 -/
+/-- 文字列リテラル（ASCII でなければ意味論の対象外）。 -/
 def strLit (s : String) : RubyM Value := fun _ st => liftE st (evalStr s)
 
-/-- Float のリテラル `m × 10^e`（正しく丸めた倍精度）。段階6 -/
+/-- Float のリテラル `m × 10^e`（正しく丸めた倍精度）。 -/
 def floatLitM (m : Nat) (e : Int) : RubyM Value := pure (.float (floatLit m e))
 
-/-- 式展開 `"…#{v}…"`。部分の値の `to_s` をつなぐ。段階2 -/
+/-- 式展開 `"…#{v}…"`。部分の値の `to_s` をつなぐ。 -/
 def interp (vs : List Value) : RubyM Value := fun _ st => interpO vs st
 
-/-- 組み込みメソッドの呼び出し `v.name(vs)`（`length`、`[]`、`to_s`、`to_i`）。段階2 -/
+/-- 組み込みメソッドの呼び出し `v.name(vs)`（`length`、`[]`、`to_s`、`to_i`）。 -/
 def send (v : Value) (name : String) (vs : List Value) : RubyM Value := fun c st =>
   liftE st (evalSend c.mode v name vs)
 
-/-- `self`（インスタンスメソッドの中のレシーバ）。段階3 -/
+/-- `self`（インスタンスメソッドの中のレシーバ）。 -/
 def selfVal : RubyM Value := fun _ st => liftE st (evalSelf st.env)
 
-/-- インスタンス変数 `@x` を読む（代入されていなければ nil）。段階3 -/
+/-- インスタンス変数 `@x` を読む（代入されていなければ nil）。 -/
 def ivar (x : String) : RubyM Value := fun _ st => ivarO st x
 
-/-- インスタンス変数 `@x` に代入する（initialize の中だけ）。段階3 -/
+/-- インスタンス変数 `@x` に代入する（initialize の中だけ）。 -/
 def ivarSet (x : String) (v : Value) : RubyM Value := fun _ st => ivarSetO st x v
 
 /-- while の繰り返し。`i` 回まで繰り返し、尽きたら fuel 切れ。 -/
@@ -166,11 +166,11 @@ def whileLoop (cond body : RubyM Value) (c : Ctx) : Nat → St → Outcome Value
       else (.ok .nil, st1)
     | (.error e, st1) => (.error e, st1)
 
-/-- `while cond do body end`。値は nil（`break v` で抜けたら v）。本体の `next` は次の繰り返しへ（段階7）。
+/-- `while cond do body end`。値は nil（`break v` で抜けたら v）。本体の `next` は次の繰り返しへ。
 繰り返しの上限は文脈の fuel。 -/
 def whileM (cond body : RubyM Value) : RubyM Value := fun c st => whileLoop cond body c c.fuel st
 
-/-- `begin body end while cond`（段階15）。本体を1回実行し（`next` なら条件へ、`break v` なら v で終わる）、
+/-- `begin body end while cond`。本体を1回実行し（`next` なら条件へ、`break v` なら v で終わる）、
 そのあとは `while cond do body end` と同じ。 -/
 def doWhileM (body cond : RubyM Value) : RubyM Value := fun c st =>
   handleO (body c st) (fun _ st1 => whileLoop cond body c c.fuel st1) (fun v st1 => (.ok v, st1))
@@ -179,63 +179,63 @@ def doWhileM (body cond : RubyM Value) : RubyM Value := fun c st =>
 abbrev Callee := String → List Value → RubyM Value
 
 /-- レシーバつきの呼び出し `v.f(vs)`。値オブジェクトならクラスのメソッド `C#f` を呼び出し先 `call` で呼び、
-それ以外は組み込みのメソッド（`send`）。段階3 -/
+それ以外は組み込みのメソッド（`send`）。 -/
 def dispatch (call : Callee) (v : Value) (f : String) (vs : List Value) : RubyM Value := fun c st =>
   dispatchO c.mode (fun g ws s => call g ws c s) v f vs st
 
-/-- 二項演算の呼び出し（段階43）: Comparable を include したクラスのオブジェクトの比較は、クラスのメソッドを呼び出し先 `call` で呼ぶ。
+/-- 二項演算の呼び出し: Comparable を include したクラスのオブジェクトの比較は、クラスのメソッドを呼び出し先 `call` で呼ぶ。
 ほかは `binop`（`binopD`）。 -/
 def binopM (call : Callee) (op : BinOp) (a b : Value) : RubyM Value := fun c st =>
   binopD c.mode (fun g ws s => call g ws c s) op a b st
 
-/-- `C.new(vs)`: `C#initialize` を、空のオブジェクトを1つ目の引数にして呼ぶ。段階3 -/
+/-- `C.new(vs)`: `C#initialize` を、空のオブジェクトを1つ目の引数にして呼ぶ。 -/
 def newObj (call : Callee) (cls : String) (vs : List Value) : RubyM Value := call (ctorName cls) (.obj cls [] :: vs)
 
-/-- 配列リテラル `[v1, ...]`: 新しい配列をヒープに置く。段階4 -/
+/-- 配列リテラル `[v1, ...]`: 新しい配列をヒープに置く。 -/
 def arrLit (vs : List Value) : RubyM Value := fun _ st => allocO "Array" (.arr vs) st
 
-/-- Hash を作る（段階17）: `vs` は既定値、キー、値、キー、値…（`{k => v, ...}` の既定値は nil）。 -/
+/-- Hash を作る: `vs` は既定値、キー、値、キー、値…（`{k => v, ...}` の既定値は nil）。 -/
 def hashLit (vs : List Value) : RubyM Value := fun _ st => hashLitO vs st
 
-/-- ブロック `{ |ps| body }`（`ps` は引数、`ls` はブロックの中だけの変数、`body` は本体の Lean のコード）。段階4 -/
+/-- ブロック `{ |ps| body }`（`ps` は引数、`ls` はブロックの中だけの変数、`body` は本体の Lean のコード）。 -/
 structure Block where
   ps : List String
   ls : List String
   body : RubyM Value
 
-/-- ブロック `{ |ps| body }` を書くための関数（読める Lean のコードで使う）。段階4 -/
+/-- ブロック `{ |ps| body }` を書くための関数（読める Lean のコードで使う）。 -/
 def blockM (ps ls : List String) (body : RubyM Value) : Block := ⟨ps, ls, body⟩
 
-/-- 組み込みのメソッド（`each` など）から呼ぶときのブロック: 呼び出した側のローカル変数の上で本体を実行する。段階4 -/
+/-- 組み込みのメソッド（`each` など）から呼ぶときのブロック: 呼び出した側のローカル変数の上で本体を実行する。 -/
 def Block.run (b : Block) : List Value → RubyM Value := fun ws c st => blockO b.ps b.ls (b.body c) ws st
 
-/-- ブロックつきの呼び出し `v.f(vs) { ... }`。段階4の組み込みのメソッド（`each`・`map`・`times`。繰り返しの上限は文脈の fuel）と、
-段階5のユーザー定義のクラスのメソッド（呼び出し先 `call` に、`yield` で呼ばれる形のブロックを文脈の `blk` に入れて渡す）。 -/
+/-- ブロックつきの呼び出し `v.f(vs) { ... }`。組み込みのメソッド（`each`・`map`・`times`。繰り返しの上限は文脈の fuel）と、
+ユーザー定義のクラスのメソッド（呼び出し先 `call` に、`yield` で呼ばれる形のブロックを文脈の `blk` に入れて渡す）。 -/
 def sendBlock (call : Callee) (v : Value) (f : String) (vs : List Value) (blk : Block) : RubyM Value := fun c st =>
   blockDispatchO c.mode (fun g ws s => call g ws { c with blk := some (yieldBlkO blk.ps blk.ls (blk.body c)) } s)
     (fun ws s => blk.run ws c s) c.fuel v f vs st
 
-/-- `yield(vs)`: いまのメソッドに渡されたブロックを呼ぶ（なければ LocalJumpError）。段階5 -/
+/-- `yield(vs)`: いまのメソッドに渡されたブロックを呼ぶ（なければ LocalJumpError）。 -/
 def yieldM (vs : List Value) : RubyM Value := fun c st => yieldO c.blk vs st
 
-/-- `block_given?`: いまのメソッドにブロックが渡されたか。段階7 -/
+/-- `block_given?`: いまのメソッドにブロックが渡されたか。 -/
 def blockGivenM : RubyM Value := fun _ st => (.ok (.bool (List.lookup blockMarker st.env).isSome), st)
 
-/-- `next v`: いちばん内側のブロックの本体を値 v で終える（while の中なら次の繰り返しへ）。段階7 -/
+/-- `next v`: いちばん内側のブロックの本体を値 v で終える（while の中なら次の繰り返しへ）。 -/
 def nextM (v : Value) : RubyM Value := RubyM.throw (.next v)
 
-/-- `break v`: いちばん内側のブロックを渡した呼び出し（か while）を値 v で終える。段階7 -/
+/-- `break v`: いちばん内側のブロックを渡した呼び出し（か while）を値 v で終える。 -/
 def breakM (v : Value) : RubyM Value := RubyM.throw (.brk v)
 
-/-- `return v`: いまのメソッドを値 v で終える（`invoke` が受け止める）。段階12 -/
+/-- `return v`: いまのメソッドを値 v で終える（`invoke` が受け止める）。 -/
 def returnM (v : Value) : RubyM Value := RubyM.throw (.ret v)
 
 /-- トップレベルのメソッドへのブロックつきの呼び出し `f(vs) { ... }`（呼び出し先 `call` に、`yield` で呼ばれる形のブロックを
-文脈の `blk` に入れて渡す）。段階7 -/
+文脈の `blk` に入れて渡す）。 -/
 def callBlockM (call : Callee) (f : String) (vs : List Value) (blk : Block) : RubyM Value := fun c st =>
   callBlockO (call (blockName f) vs { c with blk := some (yieldBlkO blk.ps blk.ls (blk.body c)) }) st
 
-/-! ## Proc（段階8。docs/decisions/2026-11-30-proc.md） -/
+/-! ## Proc（docs/decisions/2026-11-30-proc.md） -/
 
 /-- Proc にとらえられうるローカル変数を読む（セルなら中身）。 -/
 def cvar (x : String) : RubyM Value := fun _ st => cvarO st x
@@ -254,7 +254,7 @@ def callProcM (call : Callee) (f : String) (vs : List Value) (pv : Value) (lit :
 def sendProcM (call : Callee) (v : Value) (f : String) (vs : List Value) (pv : Value) (lit : Bool := false) : RubyM Value :=
   fun c st => homeO lit pv st (procDispatchO (fun g ws s => call g ws c s) v f vs pv st)
 
-/-! ## `&&`・`||`・`!`・`case/when`（段階10。docs/decisions/2026-12-01-logic-case.md） -/
+/-! ## `&&`・`||`・`!`・`case/when`（docs/decisions/2026-12-01-logic-case.md） -/
 
 /-- `a && b`: a が truthy なら b の値、そうでなければ a の値（b は実行しない）。 -/
 def andM (a b : RubyM Value) : RubyM Value := do
@@ -280,16 +280,16 @@ def pickM : List (RubyM Value) → Nat → RubyM Value
 def caseM (v : Value) (arms : List (List CasePat)) (bodies : List (RubyM Value)) : RubyM Value := fun c st =>
   caseO (caseSelect c.mode v arms) (fun i s => pickM bodies i c s) st
 
-/-! ## raise・rescue・ensure（段階39） -/
+/-! ## raise・rescue・ensure -/
 
-/-- `begin body rescue ... end`（段階39）。`handlers` は節ごとの本体。 -/
+/-- `begin body rescue ... end`。`handlers` は節ごとの本体。 -/
 def rescueM (body : RubyM Value) (arms : List RescueArm) (handlers : List (RubyM Value)) : RubyM Value := fun c st =>
   rescueO c.mode arms (body c st) (fun i s => pickM handlers i c s)
 
-/-- `begin body ensure e end`（段階39）。 -/
+/-- `begin body ensure e end`。 -/
 def ensureM (body e : RubyM Value) : RubyM Value := fun c st => ensureO (body c st) (fun s => e c s)
 
-/-! ## rescue の else と retry（段階41。docs/decisions/2026-12-02-struct-retry.md） -/
+/-! ## rescue の else と retry（docs/decisions/2026-12-02-struct-retry.md） -/
 
 /-- `begin body rescue ... else els end`（`retry` を含む形）の繰り返し。節の本体が `retry` で終わるたびに本体からやり直し、
 `i` 回まで（while と同じく、繰り返しの上限は文脈の fuel）。`hasElse` でなければ本体の値で終わる（`els` は使わない）。 -/
@@ -300,11 +300,11 @@ def rescueLoop (body : RubyM Value) (arms : List RescueArm) (handlers : List (Ru
     rescueExO c.mode arms (body c st) (fun j s => pickM handlers j c s)
       (fun v s => if hasElse then els c s else (.ok v, s)) (fun s => rescueLoop body arms handlers els hasElse c i s)
 
-/-- `begin body rescue ... else els end`・`retry` を含む `begin ... rescue ... end`（段階41）。 -/
+/-- `begin body rescue ... else els end`・`retry` を含む `begin ... rescue ... end`。 -/
 def rescueExM (body : RubyM Value) (arms : List RescueArm) (handlers : List (RubyM Value)) (els : RubyM Value)
     (hasElse : Bool) : RubyM Value := fun c st => rescueLoop body arms handlers els hasElse c c.fuel st
 
-/-- `retry`（段階41）。 -/
+/-- `retry`。 -/
 def retryM : RubyM Value := fun _ st => (.error .retry, st)
 
 /-! ## 翻訳: Ruby の AST → RubyM の Lean のコード -/
@@ -377,7 +377,7 @@ def denoteArgs (call : Callee) : List Expr → RubyM (List Value)
     let vs ← denoteArgs call as
     pure (v :: vs)
 
-/-- `case/when` の本体の並びを翻訳する（実行はしない。段階10）。 -/
+/-- `case/when` の本体の並びを翻訳する（実行はしない）。 -/
 def denoteList (call : Callee) : List Expr → List (RubyM Value)
   | [] => []
   | b :: bs => denote call b :: denoteList call bs
@@ -403,7 +403,7 @@ def denoteTop (k : Nat) : Methods → Program → RubyM Unit
   | ms, .defn m :: rest => fun c st =>
     if topDefOk m then denoteTop k (m :: ms) rest c st else (.error (topDefError m), st)
   | ms, .classDef cd :: rest => fun c st =>
-    -- 段階40: 継承したクラスの印をヒープに置く（`ClassDef.register`）
+    -- 継承したクラスの印をヒープに置く（`ClassDef.register`）
     if cd.ok ms then denoteTop k (cd.methodsIn ms ++ ms) rest c (cd.register st) else (.error classDefError, st)
   | ms, .expr e :: rest => do let _ ← denote (table ms k) e; denoteTop k ms rest
 

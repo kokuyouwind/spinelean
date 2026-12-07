@@ -1,4 +1,4 @@
-# 段階10: case/when（Integer と String のリテラルのパターン。docs/decisions/2026-12-01-logic-case.md）
+# case/when（Integer と String のリテラルのパターン。docs/decisions/2026-12-01-logic-case.md）
 def g(x)
   puts "g#{x}"
   x

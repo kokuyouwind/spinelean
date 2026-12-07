@@ -32,7 +32,7 @@ theorem program_output (m : IntMode) :
 open SpinelSem.FromRuby
 
 /-!
-### 段階38: Symbol・定数・多重代入の目標プログラム
+### Symbol・定数・多重代入の目標プログラム
 
 docs/decisions/2026-12-02-symbol-const-masgn.md。
 

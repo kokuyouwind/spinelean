@@ -31,7 +31,7 @@ theorem program_output (m : IntMode) :
 
 
 /-!
-### 段階79: Array#unshift・insert と、Float を含む uniq・-・delete
+### Array#unshift・insert と、Float を含む uniq・-・delete
 
 - `push_front(xs, v)` は `xs.unshift(v)`: `v` を先頭に足した列をその番地に書き、配列そのものを返す（`arr_unshift_run`）
 - `insert_at(xs, i, v)` は `xs.insert(i, v)`: `0 ≤ i ≤ 長さ` なら `take i ++ [v] ++ drop i`（`arr_insert_run`・`arrInsertPos_nonneg`）、

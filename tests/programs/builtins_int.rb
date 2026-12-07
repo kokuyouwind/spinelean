@@ -1,4 +1,4 @@
-# 段階34: Integer の even?・odd?・zero?・abs・chr。docs/decisions/2026-12-01-common-builtins.md
+# Integer の even?・odd?・zero?・abs・chr。docs/decisions/2026-12-01-common-builtins.md
 puts 4.even?
 puts 3.even?
 puts (-4).even?

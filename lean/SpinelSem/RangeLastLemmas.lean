@@ -2,7 +2,7 @@ import SpinelSem.EndlessRangeLemmas
 import SpinelSem.RangeHashFindLemmas
 
 /-!
-# 段階100: Integer の Range の `first(n)` と `last(n)`
+# Integer の Range の `first(n)` と `last(n)`
 
 docs/decisions/2026-12-05-range-last.md。
 

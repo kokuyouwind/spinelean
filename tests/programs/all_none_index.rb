@@ -1,4 +1,4 @@
-# 段階58: 組み込みの Array・Range・Hash の all?・none?・find_index（ブロックつき）。
+# 組み込みの Array・Range・Hash の all?・none?・find_index（ブロックつき）。
 # 一般の仕様（lean/SpinelSem/PredIndexLemmas.lean）から、どんな Integer の配列・範囲・Hash でも
 # 「全部 t より大きいか」「t より大きいものがないか」「t より大きい最初の要素の添字（なければ nil）」になることを証明する
 # （lean/SpinelSem/Specs/AllNoneIndex.lean）

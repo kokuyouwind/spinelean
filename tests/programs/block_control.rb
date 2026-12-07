@@ -1,4 +1,4 @@
-# 段階7: next / break / block_given? のいろいろな形（docs/decisions/2026-11-30-block-control.md）
+# next / break / block_given? のいろいろな形（docs/decisions/2026-11-30-block-control.md）
 class Walker
   def initialize(xs)
     @xs = xs

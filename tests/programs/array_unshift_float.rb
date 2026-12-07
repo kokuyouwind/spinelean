@@ -1,4 +1,4 @@
-# 段階79: Array#unshift・prepend・insert（rb_ary_unshift_m・rb_ary_insert）と、Float を含む uniq・-・delete・Hash のキー
+# Array#unshift・prepend・insert（rb_ary_unshift_m・rb_ary_insert）と、Float を含む uniq・-・delete・Hash のキー
 
 # 先頭に足す（配列そのものを返す）
 def push_front(xs, v)

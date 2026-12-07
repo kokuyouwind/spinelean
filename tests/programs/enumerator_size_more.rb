@@ -1,6 +1,6 @@
 # spinel-refuses: Range#reverse_each と、Enumerator の with_index に続く呼び出しを Spinel が断る
-# 段階123: ArithmeticSequence でない Enumerator の size のうち、Spinel がコンパイルを断る形を含むもの
-# （docs/decisions/2026-12-07-enumerator-size.md）。size は呼んだ時点の受け手で数える
+# ArithmeticSequence でない Enumerator の size のうち、Spinel がコンパイルを断る形を含むもの
+# docs/decisions/2026-12-07-enumerator-size.md 。size は呼んだ時点の受け手で数える
 a = [1, 2, 3]
 p a.each.with_index(1).size, a.map.with_index.size
 e = a.map

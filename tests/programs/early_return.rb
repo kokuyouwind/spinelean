@@ -1,4 +1,4 @@
-# 段階12の目標プログラム（docs/decisions/2026-12-01-return.md）: メソッドからの早期 return
+# 目標プログラム（docs/decisions/2026-12-01-return.md）: メソッドからの早期 return
 # 仕様の証明は lean/SpinelSem/Specs/EarlyReturn.lean
 
 # 符号（ガード節の return）

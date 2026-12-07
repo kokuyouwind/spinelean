@@ -1,11 +1,11 @@
 import SpinelSem.ChunkErrMoreLemmas
 
 /-!
-# 段階78: `take_while` のブロックが、予約された Symbol のキーの例外より前に truthy でない値を返して止まる形
+# `take_while` のブロックが、予約された Symbol のキーの例外より前に truthy でない値を返して止まる形
 
 docs/decisions/2026-12-03-shift-uniq-block.md。
 
-段階73・76 の `ChunkErrW` は、`%each_pack` が `n` 個の値を渡したあと例外で止まる形で、ブロックはどれも値を返す（`break` しない）
+`ChunkErrW` は、`%each_pack` が `n` 個の値を渡したあと例外で止まる形で、ブロックはどれも値を返す（`break` しない）
 ことを前提にしていた。ブロックが途中で `break` で抜けてもよい形 `ChunkErrStopsW`（`YieldProtocol.lean`）を前提にすると、`take_while` の
 ブロックが例外より前に truthy でない値を返したときは、例外にならずにそこまでの区切りの配列を返すことが言える。予約された Symbol の
 キーで止まる `chunk` の Enumerator の `%each_pack` が `ChunkErrStopsW` を満たすこと（`enumr_chunk_pack_errStopsKF`）は
@@ -50,7 +50,7 @@ theorem enumr_take_while_errStopsW {ms : Methods} {k a n : Nat} {cl m : String} 
 
 /-! ## 途中の要素で止まる（予約された Symbol のキーかブロックの例外。`ChunkStop`）`chunk` の Enumerator の `take_while` -/
 
-/-- **`chunk` の Enumerator の `take_while`（途中の要素で止まりうる形。段階87）
+/-- **`chunk` の Enumerator の `take_while`（途中の要素で止まりうる形）
 **: `xs` の先頭の `ks.length` 個のキーが `ChunkKey` で次の要素で止まる（`ChunkStop`: キーが予約された Symbol か、ブロック（Proc）
 が例外 `.exc cl msg rv` を起こす）とき、それまでに閉じた区切りを `rs` とする。ブロックの値の真偽が区切りごとに `sel` で決まるなら、
 `take_while` は、`rs.all sel` なら区切りを全部集めたあと同じ例外で止まり、

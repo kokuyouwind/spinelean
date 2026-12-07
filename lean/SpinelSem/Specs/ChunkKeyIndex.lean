@@ -33,7 +33,7 @@ theorem program_output (m : IntMode) :
 
 
 /-!
-### 段階74: Enumerator を変数に入れてから `to_a` で回す `chunk` が予約された Symbol のキーで止まる
+### Enumerator を変数に入れてから `to_a` で回す `chunk` が予約された Symbol のキーで止まる
 
 `runs_of` は `e = xs.chunk { |x| x < 0 ? :_neg : x.even? }; e.to_a`。`xs` に負の数があれば、最初の負の数より前の要素で閉じた
 区切りを結果の配列に集めたあと、RuntimeError（`chunkReservedError`。`ChunkKeyIndexLemmas.lean` の `enumr_chunk_to_a_errK`）で止まる。

@@ -1,5 +1,5 @@
 # spinel-bug: reports/2026-12-06-string-range-step.md
-# 段階119: String の Range の step のうち Spinel だけ違うもの。CRuby 4.0.4 の range_step は、幅が String なら `+` で進み
+# String の Range の step のうち Spinel だけ違うもの。CRuby 4.0.4 の range_step は、幅が String なら `+` で進み
 # （"a", "aa", "aaa"）、始まりのない Range のブロックつきの step を ArgumentError にする。Spinel は String の幅を Integer に
 # 変えようとして TypeError、始まりのない Range は TypeError になる
 s = []

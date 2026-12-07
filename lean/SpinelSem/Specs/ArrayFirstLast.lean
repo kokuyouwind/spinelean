@@ -31,7 +31,7 @@ theorem program_output (m : IntMode) :
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
 /-!
-### 段階101: `Array#first(n)`・`last(n)`
+### `Array#first(n)`・`last(n)`
 
 docs/decisions/2026-12-05-array-first-last.md。補題は `lean/SpinelSem/ArrayFirstLastLemmas.lean`。
 

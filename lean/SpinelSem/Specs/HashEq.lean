@@ -31,7 +31,7 @@ theorem program_output (m : IntMode) :
 
 
 /-!
-### 段階76: Hash どうしの `==`
+### Hash どうしの `==`
 
 `same_map?(a, b)` は `a == b`。別の番地の Hash どうしで値がどれも `PlainV`（Integer・true/false・nil・String・Symbol・Integer の Range）
 なら、組の数が等しく、左辺のどの組も右辺で同じキーに同じ値が対応しているかどうか（`HashSame`。並び順と既定値は問わない。`binop_hash_eq`）。
@@ -41,7 +41,7 @@ theorem program_output (m : IntMode) :
 def heMs : Methods := [HashEq.«same_map?»]
 
 /-- **`same_map?` の仕様**: 別の番地にある Hash（組の列 `es`・`fs`、値はどれも `PlainV`）について、`same_map?(a, b)` は
-`HashSame es fs` かどうかを返し、状態を変えない。段階89 から、どちらかの Hash には NaN のキーがないことも前提にする
+`HashSame es fs` かどうかを返し、状態を変えない。どちらかの Hash には NaN のキーがないことも前提にする
 （両方にあると同じオブジェクトかどうかで結果が変わる）。前提は、ヒープが Hash を Hash として扱えること（`HashOk`: `Hash` という名前の
 Struct や Comparable の include がない）。 -/
 theorem same_map_call (k pa pb : Nat) (es fs : List (Value × Value)) (d1 d2 : Value) (i1 i2 : Nat) (c : Ctx) (st : St)

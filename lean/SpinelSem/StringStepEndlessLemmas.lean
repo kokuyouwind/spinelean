@@ -1,9 +1,9 @@
 import SpinelSem.StringRangeStepLemmas
 
 /-!
-# 段階122: String の Range の整数の幅の `step` を `break` で抜ける形（終わりのない Range を含む）
+# String の Range の整数の幅の `step` を `break` で抜ける形（終わりのない Range を含む）
 
-docs/decisions/2026-12-07-string-step-endless.md。段階119 で意味論に入れた `(b..e).step(k) { ... }`・`(b..).step(k) { ... }`
+docs/decisions/2026-12-07-string-step-endless.md。意味論に入れた `(b..e).step(k) { ... }`・`(b..).step(k) { ... }`
 （CRuby 4.0.4 の `range_step` の String の枝。`rb_str_upto_each`・`rb_str_upto_endless_each` の要素を `k` 個ごとに渡す）で、
 ブロックが `break` などで途中で抜ける形の一般の仕様。終わりのない Range は自分では止まらないので、こちらの形でしか言えない。
 

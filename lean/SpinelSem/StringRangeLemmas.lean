@@ -1,7 +1,7 @@
 import SpinelSem.FloatRangeLemmas
 
 /-!
-# 段階118: String の Range の `each` と `String#upto`
+# String の Range の `each` と `String#upto`
 
 docs/decisions/2026-12-06-string-range.md。String の Range の `each`（と `String#upto`）は、CRuby の `rb_str_upto_each` を写した
 `StrWalk` の状態を進めて文字列を渡す（`strUptoO`・`walkLoop`）。

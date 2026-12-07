@@ -2,9 +2,9 @@ import SpinelSem.HeapLemmas
 import SpinelSem.RubyMLemmas
 
 /-!
-# 段階101: `Array#first(n)`・`last(n)` の一般の補題
+# `Array#first(n)`・`last(n)` の一般の補題
 
-docs/decisions/2026-12-05-array-first-last.md。意味論は段階100 の `aryFirstLastN`（CRuby 4.0.4 の `ary_take_first_or_last_n` の写し）。
+docs/decisions/2026-12-05-array-first-last.md。意味論は`aryFirstLastN`（CRuby 4.0.4 の `ary_take_first_or_last_n` の写し）。
 
 - `arr_first_n_run`・`arr_last_n_run`: `0 <= n`（long に収まる）なら、先頭・末尾の `n` 個の新しい配列（番地はいまのヒープの長さ）。
   元の配列は変えない

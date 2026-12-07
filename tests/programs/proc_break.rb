@@ -1,4 +1,4 @@
-# 段階14: `&blk` を受け取るメソッドに書いたブロックの break と return（docs/decisions/2026-12-01-block-return.md）
+# `&blk` を受け取るメソッドに書いたブロックの break と return（docs/decisions/2026-12-01-block-return.md）
 # break はブロックを書いた呼び出しを値つきで終え、return は呼び出しを書いたメソッドから戻る
 def m(&b)
   r = b.call(1)

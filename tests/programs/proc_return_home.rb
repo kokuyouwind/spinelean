@@ -1,4 +1,4 @@
-# 段階16: proc の return は、proc を作ったメソッドがまだ動いていれば、そのメソッドから戻る（CRuby と Spinel で同じ）
+# proc の return は、proc を作ったメソッドがまだ動いていれば、そのメソッドから戻る（CRuby と Spinel で同じ）
 # docs/decisions/2026-12-01-proc-return-home.md
 
 # 作ったメソッドの中で呼ぶ（each のブロックから）

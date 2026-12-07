@@ -32,7 +32,7 @@ theorem program_output (m : IntMode) :
 open SpinelSem SpinelSem.FromRuby
 
 /-!
-### 段階17: Hash を使う Ruby のプログラムの定理
+### Hash を使う Ruby のプログラムの定理
 
 `tests/programs/tally.rb`（要素ごとに出てきた回数を数える `tally`、値の合計 `total`、キーがあればその値の `count_of`）を
 Ruby のまま書き、仕様をここで証明する（docs/decisions/2026-12-01-hash.md）。

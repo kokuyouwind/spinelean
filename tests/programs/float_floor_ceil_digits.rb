@@ -1,4 +1,4 @@
-# 段階13: Float#floor(ndigits) / Float#ceil(ndigits)（ndigits > 0 と 0）。CRuby の rb_float_floor / rb_float_ceil と同じ。
+# Float#floor(ndigits) / Float#ceil(ndigits)（ndigits > 0 と 0）。CRuby の rb_float_floor / rb_float_ceil と同じ。
 # floor は x * 10^n の丸めで1つ下にずれたのを上に直し（4.35.floor(2) が 4.35）、ceil は直さない。
 puts 4.35.floor(2)
 puts 4.35.ceil(2)

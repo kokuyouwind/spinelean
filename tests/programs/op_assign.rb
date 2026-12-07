@@ -1,4 +1,4 @@
-# 段階10: 複合代入（x op= e・x ||= e・x &&= e。ローカル変数・インスタンス変数・attr_accessor・配列の要素）
+# 複合代入（x op= e・x ||= e・x &&= e。ローカル変数・インスタンス変数・attr_accessor・配列の要素）
 class Counter
   attr_accessor :n
 

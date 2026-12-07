@@ -1,7 +1,7 @@
 import SpinelSem.ChunkPLemmas
 
 /-!
-# 段階60: ブロックを覚える `chunk` の Enumerator の `each`（受け渡しの段）
+# ブロックを覚える `chunk` の Enumerator の `each`（受け渡しの段）
 
 docs/decisions/2026-12-03-chunk-each.md・docs/decisions/2026-12-04-yield-protocol.md。`xs.chunk { |x| key }`（すぐに `.to_a` を
 つけない形）を、`harness/ast.rb` は `xs.%chunk_e(proc { |x| key })` にする。`%chunk_e` は組の配列 `[xs, pr]` を作り、その `%chunk_y` を
@@ -22,7 +22,7 @@ docs/decisions/2026-12-03-chunk-each.md・docs/decisions/2026-12-04-yield-protoc
 （`enumr_fwd_pack_stops` など）。
 
 段ごとの定理は、終わり方の違う 2 本（正常に終わる `*_stopsK` と、予約された Symbol のキーで止まる `*_errStopsK`）をこうして出し、
-残りは `ChunkPLemmas.lean` と同じやり方でその系にしている（段階60〜78 では形ごとに評価器を開いていた。主張は変えていない）。
+残りは `ChunkPLemmas.lean` と同じやり方でその系にしている（は形ごとに評価器を開いていた。主張は変えていない）。
 
 | 形 | キー | ブロックの `break` | 終わり方 | 何から従うか |
 | --- | --- | --- | --- | --- |
@@ -239,7 +239,7 @@ theorem arr_chunk_y_stopsK {W : Nat → Prop} {ms : Methods} {k w b p : Nat} {c 
     (arr_chunk_p_stopsK (k := k) hms2 hbW ha hlen hfuel hkey hck)
     (fun Y st hst => arr_chunk_y_unfold hms1 (hst.arrGet hwW hw)) ⟨rfl, rfl, by simp [enumX]⟩
 
-/-- 組の配列の `%chunk_y` の一般の仕様（途中の要素で止まる形。段階86）: `arr_chunk_p_errStopsG` と同じことが `%chunk_y` でも成り立つ。止まる理由は `ChunkStop`（予約された Symbol のキーか、Proc の例外）。 -/
+/-- 組の配列の `%chunk_y` の一般の仕様（途中の要素で止まる形）: `arr_chunk_p_errStopsG` と同じことが `%chunk_y` でも成り立つ。止まる理由は `ChunkStop`（予約された Symbol のキーか、Proc の例外）。 -/
 theorem arr_chunk_y_errStopsG {W : Nat → Prop} {ms : Methods} {k w b p : Nat} {c : Ctx} {h : Heap} {ys ks : List Value} {cl msg : String} {rv : Value}
     (hms1 : NoDef ms "Array#%chunk_y&") (hms2 : NoDef ms "Array#%chunk_p&") (hwW : ¬ W w) (hbW : ¬ W b)
     (hw : arrGet h w = some [.ref "Array" b, .ref "Proc" p])
@@ -270,7 +270,7 @@ theorem arr_chunk_y_errStopsK {W : Nat → Prop} {ms : Methods} {k w b p : Nat} 
       (runRF h.length (chunkAccK (ks.zip ys)).2) chunkReservedError :=
   arr_chunk_y_errStopsG hms1 hms2 hwW hbW hw ha hj hfuel hkey (.reserved hkeyr hr) hck
 
-/-- 段階70: `arr_chunk_y_yieldsF` の、キーに Symbol・nil・`:_separator`・`:_alone`（`ChunkKey`）を許す形。区切りは `chunkRunsK`。
+/-- `arr_chunk_y_yieldsF` の、キーに Symbol・nil・`:_separator`・`:_alone`（`ChunkKey`）を許す形。区切りは `chunkRunsK`。
 `arr_chunk_y_stopsK` の、ブロックが `break` しない場合。 -/
 theorem arr_chunk_y_yieldsK {W : Nat → Prop} {ms : Methods} {k w b p : Nat} {c : Ctx} {h : Heap} {ys ks : List Value}
     (hms1 : NoDef ms "Array#%chunk_y&") (hms2 : NoDef ms "Array#%chunk_p&") (hwW : ¬ W w) (hbW : ¬ W b)
@@ -283,7 +283,7 @@ theorem arr_chunk_y_yieldsK {W : Nat → Prop} {ms : Methods} {k w b p : Nat} {c
       { c with blk := some y } s) (fun _ => True) h (chunkRunsK (ks.zip ys)).length (runRF h.length (chunkRunsK (ks.zip ys))) :=
   chunkYieldsW_of_packStopsW (arr_chunk_y_stopsK hms1 hms2 hwW hbW hw ha hlen hfuel hkey hck)
 
-/-- 段階69: `arr_chunk_y_yieldsF` の、外のブロックが `break` で抜けてよい形。`arr_chunk_y_stopsK` の、キーがすべて `PlainKey` の場合
+/-- `arr_chunk_y_yieldsF` の、外のブロックが `break` で抜けてよい形。`arr_chunk_y_stopsK` の、キーがすべて `PlainKey` の場合
 （区切りは `chunkRuns` と同じになる）。 -/
 theorem arr_chunk_y_stopsF {W : Nat → Prop} {ms : Methods} {k w b p : Nat} {c : Ctx} {h : Heap} {ys ks : List Value}
     (hms1 : NoDef ms "Array#%chunk_y&") (hms2 : NoDef ms "Array#%chunk_p&") (hwW : ¬ W w) (hbW : ¬ W b)
@@ -297,7 +297,7 @@ theorem arr_chunk_y_stopsF {W : Nat → Prop} {ms : Methods} {k w b p : Nat} {c 
   rw [← chunkRunsK_zip_of_plain (ys := ys) hplain]
   exact arr_chunk_y_stopsK hms1 hms2 hwW hbW hw ha hlen hfuel hkey (fun v hv => (hplain v hv).norm.chunkKey)
 
-/-- 段階64: 組の配列 `[xs, pr]` の `%chunk_y`（書き換えてよい番地つき。渡す配列は新しい番地にある）。`arr_chunk_y_stopsF` の、
+/-- 組の配列 `[xs, pr]` の `%chunk_y`（書き換えてよい番地つき。渡す配列は新しい番地にある）。`arr_chunk_y_stopsF` の、
 ブロックが `break` しない場合。 -/
 theorem arr_chunk_y_yieldsF {W : Nat → Prop} {ms : Methods} {k w b p : Nat} {c : Ctx} {h : Heap} {ys ks : List Value}
     (hms1 : NoDef ms "Array#%chunk_y&") (hms2 : NoDef ms "Array#%chunk_p&") (hwW : ¬ W w) (hbW : ¬ W b)
@@ -310,7 +310,7 @@ theorem arr_chunk_y_yieldsF {W : Nat → Prop} {ms : Methods} {k w b p : Nat} {c
       { c with blk := some y } s) (fun _ => True) h (chunkRuns (ks.zip ys)).length (runRF h.length (chunkRuns (ks.zip ys))) :=
   chunkYieldsW_of_packStopsW (arr_chunk_y_stopsF hms1 hms2 hwW hbW hw ha hlen hfuel hkey hplain)
 
-/-- 段階63 の形（`runR`）。段階64 で `arr_chunk_y_yieldsF` の系にした（主張は変えていない）。 -/
+/-- 形（`runR`）。`arr_chunk_y_yieldsF` の系にした（主張は変えていない）。 -/
 theorem arr_chunk_y_yieldsW {W : Nat → Prop} {ms : Methods} {k w b p : Nat} {c : Ctx} {h : Heap} {ys ks : List Value}
     (hms1 : NoDef ms "Array#%chunk_y&") (hms2 : NoDef ms "Array#%chunk_p&") (hwW : ¬ W w) (hbW : ¬ W b)
     (hw : arrGet h w = some [.ref "Array" b, .ref "Proc" p])
@@ -323,7 +323,7 @@ theorem arr_chunk_y_yieldsW {W : Nat → Prop} {ms : Methods} {k w b p : Nat} {c
   ChunkYieldsW.mono_R (fun _ _ _ h => runRF_runR h) (arr_chunk_y_yieldsF hms1 hms2 hwW hbW hw ha hlen hfuel hkey hplain)
 
 /-- 組の配列 `[xs, pr]` の `%chunk_y`（`Enumerator#each` が呼ぶ）も、`xs` の区切りを順にブロックに渡す。
-段階60 の形（`arr_chunk_y_yieldsW` の、書き換えてよい番地がない場合）。 -/
+形（`arr_chunk_y_yieldsW` の、書き換えてよい番地がない場合）。 -/
 theorem arr_chunk_y_yields {ms : Methods} {k w b p : Nat} {c : Ctx} {h : Heap} {ys ks : List Value}
     (hms1 : NoDef ms "Array#%chunk_y&") (hms2 : NoDef ms "Array#%chunk_p&")
     (hw : arrGet h w = some [.ref "Array" b, .ref "Proc" p])
@@ -372,7 +372,7 @@ theorem enumr_chunk_pack_stopsK {W : Nat → Prop} {ms : Methods} {k a w b p : N
   enumr_fwd_pack_stops (.inl rfl) hms0 haW hf hrecv hmeth
     (arr_chunk_y_stopsK hms1 hms2 hwW hbW hw ha hlen hfuel hkey hck)
 
-/-- `chunk` の Enumerator の `%each_pack`（途中の要素で止まる形。段階86）: `arr_chunk_y_errStopsG` を受け渡しの段に通したもの。 -/
+/-- `chunk` の Enumerator の `%each_pack`（途中の要素で止まる形）: `arr_chunk_y_errStopsG` を受け渡しの段に通したもの。 -/
 theorem enumr_chunk_pack_errStopsG {W : Nat → Prop} {ms : Methods} {k a w b p : Nat} {fs : List (String × Value)} {c : Ctx}
     {h : Heap} {ys ks : List Value} {cl msg : String} {rv : Value}
     (hms0 : NoDef ms "Enumerator#%each_pack&") (hms1 : NoDef ms "Array#%chunk_y&") (hms2 : NoDef ms "Array#%chunk_p&")
@@ -410,7 +410,7 @@ theorem enumr_chunk_pack_errStopsK {W : Nat → Prop} {ms : Methods} {k a w b p 
       (runRF h.length (chunkAccK (ks.zip ys)).2) chunkReservedError :=
   enumr_chunk_pack_errStopsG hms0 hms1 hms2 haW hwW hbW hf hrecv hmeth hw ha hj hfuel hkey (.reserved hkeyr hr) hck
 
-/-- 段階70: `enumr_chunk_pack_yieldsF` の、キーに Symbol・nil・`:_separator`・`:_alone`（`ChunkKey`）を許す形。区切りは `chunkRunsK`。
+/-- `enumr_chunk_pack_yieldsF` の、キーに Symbol・nil・`:_separator`・`:_alone`（`ChunkKey`）を許す形。区切りは `chunkRunsK`。
 `enumr_chunk_pack_stopsK` の、ブロックが `break` しない場合。 -/
 theorem enumr_chunk_pack_yieldsK {W : Nat → Prop} {ms : Methods} {k a w b p : Nat} {fs : List (String × Value)} {c : Ctx}
     {h : Heap} {ys ks : List Value}
@@ -427,7 +427,7 @@ theorem enumr_chunk_pack_yieldsK {W : Nat → Prop} {ms : Methods} {k a w b p : 
       { c with blk := some y } s) (fun _ => True) h (chunkRunsK (ks.zip ys)).length (runRF h.length (chunkRunsK (ks.zip ys))) :=
   chunkYieldsW_of_packStopsW (enumr_chunk_pack_stopsK hms0 hms1 hms2 haW hwW hbW hf hrecv hmeth hw ha hlen hfuel hkey hck)
 
-/-- 段階69: `enumr_chunk_pack_yieldsF` の、外のブロックが `break` で抜けてよい形。`enumr_chunk_pack_stopsK` の、キーがすべて
+/-- `enumr_chunk_pack_yieldsF` の、外のブロックが `break` で抜けてよい形。`enumr_chunk_pack_stopsK` の、キーがすべて
 `PlainKey` の場合（区切りは `chunkRuns` と同じになる）。 -/
 theorem enumr_chunk_pack_stopsF {W : Nat → Prop} {ms : Methods} {k a w b p : Nat} {fs : List (String × Value)} {c : Ctx}
     {h : Heap} {ys ks : List Value}
@@ -445,7 +445,7 @@ theorem enumr_chunk_pack_stopsF {W : Nat → Prop} {ms : Methods} {k a w b p : N
   rw [← chunkRunsK_zip_of_plain (ys := ys) hplain]
   exact enumr_chunk_pack_stopsK hms0 hms1 hms2 haW hwW hbW hf hrecv hmeth hw ha hlen hfuel hkey (fun v hv => (hplain v hv).norm.chunkKey)
 
-/-- 段階64: `chunk` の Enumerator の `%each_pack`（書き換えてよい番地つき。渡す配列は新しい番地にある）。`enumr_chunk_pack_stopsF` の、
+/-- `chunk` の Enumerator の `%each_pack`（書き換えてよい番地つき。渡す配列は新しい番地にある）。`enumr_chunk_pack_stopsF` の、
 ブロックが `break` しない場合。 -/
 theorem enumr_chunk_pack_yieldsF {W : Nat → Prop} {ms : Methods} {k a w b p : Nat} {fs : List (String × Value)} {c : Ctx}
     {h : Heap} {ys ks : List Value}
@@ -462,7 +462,7 @@ theorem enumr_chunk_pack_yieldsF {W : Nat → Prop} {ms : Methods} {k a w b p : 
       { c with blk := some y } s) (fun _ => True) h (chunkRuns (ks.zip ys)).length (runRF h.length (chunkRuns (ks.zip ys))) :=
   chunkYieldsW_of_packStopsW (enumr_chunk_pack_stopsF hms0 hms1 hms2 haW hwW hbW hf hrecv hmeth hw ha hlen hfuel hkey hplain)
 
-/-- 段階63 の形（`runR`）。段階64 で `enumr_chunk_pack_yieldsF` の系にした（主張は変えていない）。 -/
+/-- 形（`runR`）。`enumr_chunk_pack_yieldsF` の系にした（主張は変えていない）。 -/
 theorem enumr_chunk_pack_yieldsW {W : Nat → Prop} {ms : Methods} {k a w b p : Nat} {fs : List (String × Value)} {c : Ctx}
     {h : Heap} {ys ks : List Value}
     (hms0 : NoDef ms "Enumerator#%each_pack&") (hms1 : NoDef ms "Array#%chunk_y&") (hms2 : NoDef ms "Array#%chunk_p&")
@@ -479,7 +479,7 @@ theorem enumr_chunk_pack_yieldsW {W : Nat → Prop} {ms : Methods} {k a w b p : 
   ChunkYieldsW.mono_R (fun _ _ _ h => runRF_runR h)
     (enumr_chunk_pack_yieldsF hms0 hms1 hms2 haW hwW hbW hf hrecv hmeth hw ha hlen hfuel hkey hplain)
 
-/-- 段階70: `enumr_chunk_pack_yieldsW` の、キーに `ChunkKey` を許す形（渡す値は `runR`）。 -/
+/-- `enumr_chunk_pack_yieldsW` の、キーに `ChunkKey` を許す形（渡す値は `runR`）。 -/
 theorem enumr_chunk_pack_yieldsWK {W : Nat → Prop} {ms : Methods} {k a w b p : Nat} {fs : List (String × Value)} {c : Ctx}
     {h : Heap} {ys ks : List Value}
     (hms0 : NoDef ms "Enumerator#%each_pack&") (hms1 : NoDef ms "Array#%chunk_y&") (hms2 : NoDef ms "Array#%chunk_p&")
@@ -496,7 +496,7 @@ theorem enumr_chunk_pack_yieldsWK {W : Nat → Prop} {ms : Methods} {k a w b p :
   ChunkYieldsW.mono_R (fun _ _ _ h => runRF_runR h)
     (enumr_chunk_pack_yieldsK hms0 hms1 hms2 haW hwW hbW hf hrecv hmeth hw ha hlen hfuel hkey hck)
 
-/-- `chunk` の Enumerator の `%each_pack`（Enumerable の本体が呼ぶ `each`）が途中の要素で止まる（段階87）。
+/-- `chunk` の Enumerator の `%each_pack`（Enumerable の本体が呼ぶ `each`）が途中の要素で止まる。
 `enumr_chunk_pack_errStopsG` の、ブロックが `break` しない場合。 -/
 theorem enumr_chunk_pack_errG {W : Nat → Prop} {ms : Methods} {k a w b p : Nat} {fs : List (String × Value)} {c : Ctx}
     {h : Heap} {ys ks : List Value} {cl msg : String} {rv : Value}
@@ -562,7 +562,7 @@ theorem enumr_chunk_packSK {ms : Methods} {k a w b p : Nat} {fs : List (String �
     (fun i hi k' c' s hm hu => hkey i hi k' c' s hm (heapUpd_alloc_mono hu)) hck
   simpa using this
 
-/-- `enumr_chunk_packSK` の、キーがすべて `PlainKey` の場合（段階69 の形。区切りは `chunkRuns`）。 -/
+/-- `enumr_chunk_packSK` の、キーがすべて `PlainKey` の場合（形。区切りは `chunkRuns`）。 -/
 theorem enumr_chunk_packS {ms : Methods} {k a w b p : Nat} {fs : List (String × Value)} {c : Ctx} {h : Heap}
     {ys ks : List Value}
     (hms0 : NoDef ms "Enumerator#%each_pack&") (hms1 : NoDef ms "Array#%chunk_y&") (hms2 : NoDef ms "Array#%chunk_p&")
@@ -579,7 +579,7 @@ theorem enumr_chunk_packS {ms : Methods} {k a w b p : Nat} {fs : List (String ×
   rw [← chunkRunsK_zip_of_plain (ys := ys) hplain]
   exact enumr_chunk_packSK hms0 hms1 hms2 hf hrecv hmeth hw ha hlen hfuel hkey (fun v hv => (hplain v hv).norm.chunkKey)
 
-/-- 段階70: `enumr_chunk_packF` の、キーに Symbol・nil・`:_separator`・`:_alone`（`ChunkKey`）を許す形。区切りは `chunkRunsK`。
+/-- `enumr_chunk_packF` の、キーに Symbol・nil・`:_separator`・`:_alone`（`ChunkKey`）を許す形。区切りは `chunkRunsK`。
 `enumr_chunk_packSK` の、ブロックが `break` しない場合。 -/
 theorem enumr_chunk_packK {ms : Methods} {k a w b p : Nat} {fs : List (String × Value)} {c : Ctx} {h : Heap}
     {ys ks : List Value}
@@ -638,7 +638,7 @@ theorem enumr_chunk_packPK {ms : Methods} {k a w b p : Nat} {fs : List (String �
     (fun i hi k' c' s hm hu => hkey i hi k' c' s hm (heapUpd_part_mono hu)) hck
   simpa [Nat.add_assoc] using this
 
-/-- `enumr_chunk_packPK` の、キーがすべて `PlainKey` の場合（段階66 の形。区切りは `chunkRuns`）。 -/
+/-- `enumr_chunk_packPK` の、キーがすべて `PlainKey` の場合（形。区切りは `chunkRuns`）。 -/
 theorem enumr_chunk_packP {ms : Methods} {k a w b p : Nat} {fs : List (String × Value)} {c : Ctx} {h : Heap}
     {ys ks : List Value}
     (hms0 : NoDef ms "Enumerator#%each_pack&") (hms1 : NoDef ms "Array#%chunk_y&") (hms2 : NoDef ms "Array#%chunk_p&")
@@ -655,7 +655,7 @@ theorem enumr_chunk_packP {ms : Methods} {k a w b p : Nat} {fs : List (String ×
   rw [← chunkRunsK_zip_of_plain (ys := ys) hplain]
   exact enumr_chunk_packPK hms0 hms1 hms2 hf hrecv hmeth hw ha hlen hfuel hkey (fun v hv => (hplain v hv).norm.chunkKey)
 
-/-- `enumr_chunk_pack_errStopsG` の、結果の配列（番地 `h.length`）を書き換えてよい形（`map`・`take_while` などが使う形。段階86）。 -/
+/-- `enumr_chunk_pack_errStopsG` の、結果の配列（番地 `h.length`）を書き換えてよい形（`map`・`take_while` などが使う形）。 -/
 theorem enumr_chunk_pack_errStopsGF {ms : Methods} {k a w b p : Nat} {fs : List (String × Value)} {c : Ctx} {h : Heap}
     {ys ks : List Value} {cl msg : String} {rv : Value}
     (hms0 : NoDef ms "Enumerator#%each_pack&") (hms1 : NoDef ms "Array#%chunk_y&") (hms2 : NoDef ms "Array#%chunk_p&")
@@ -697,7 +697,7 @@ theorem enumr_chunk_pack_errStopsKF {ms : Methods} {k a w b p : Nat} {fs : List 
       (runRF (h.length + 1) (chunkAccK (ks.zip ys)).2) chunkReservedError :=
   enumr_chunk_pack_errStopsGF hms0 hms1 hms2 hf hrecv hmeth hw ha hj hfuel hkey (.reserved hkeyr hr) hck
 
-/-- `enumr_chunk_pack_errStopsGF` の、ブロックが `break` しない形（`ChunkErrW`。`map`・`to_a`・`select` などの本体が使う形。段階86）。 -/
+/-- `enumr_chunk_pack_errStopsGF` の、ブロックが `break` しない形（`ChunkErrW`。`map`・`to_a`・`select` などの本体が使う形）。 -/
 theorem enumr_chunk_pack_errGF {ms : Methods} {k a w b p : Nat} {fs : List (String × Value)} {c : Ctx} {h : Heap}
     {ys ks : List Value} {cl msg : String} {rv : Value}
     (hms0 : NoDef ms "Enumerator#%each_pack&") (hms1 : NoDef ms "Array#%chunk_y&") (hms2 : NoDef ms "Array#%chunk_p&")
@@ -754,7 +754,7 @@ theorem enumr_chunk_each_stopsK {W : Nat → Prop} {ms : Methods} {k a w b p : N
   enumr_fwd_each_stops (.inl rfl) hms0 haW hf hrecv hmeth
     (arr_chunk_y_stopsK hms1 hms2 hwW hbW hw ha hlen hfuel hkey hck)
 
-/-- `chunk` の Enumerator の `each`（途中の要素で止まる形。段階86）: `arr_chunk_y_errStopsG` を受け渡しの段に通したもの。 -/
+/-- `chunk` の Enumerator の `each`（途中の要素で止まる形）: `arr_chunk_y_errStopsG` を受け渡しの段に通したもの。 -/
 theorem enumr_chunk_each_errStopsG {W : Nat → Prop} {ms : Methods} {k a w b p : Nat} {fs : List (String × Value)} {c : Ctx}
     {h : Heap} {ys ks : List Value} {cl msg : String} {rv : Value}
     (hms0 : NoDef ms "Enumerator#each&") (hms1 : NoDef ms "Array#%chunk_y&") (hms2 : NoDef ms "Array#%chunk_p&")
@@ -791,7 +791,7 @@ theorem enumr_chunk_each_errStopsK {W : Nat → Prop} {ms : Methods} {k a w b p 
       (runRF h.length (chunkAccK (ks.zip ys)).2) chunkReservedError :=
   enumr_chunk_each_errStopsG hms0 hms1 hms2 haW hwW hbW hf hrecv hmeth hw ha hj hfuel hkey (.reserved hkeyr hr) hck
 
-/-- 段階70: `enumr_chunk_each_yields` の、キーに Symbol・nil・`:_separator`・`:_alone`（`ChunkKey`）を許す形。区切りは `chunkRunsK`。
+/-- `enumr_chunk_each_yields` の、キーに Symbol・nil・`:_separator`・`:_alone`（`ChunkKey`）を許す形。区切りは `chunkRunsK`。
 `enumr_chunk_each_stopsK` の、ブロックが `break` せず、ヒープの末尾に足すだけの場合。 -/
 theorem enumr_chunk_each_yieldsK {ms : Methods} {k a w b p : Nat} {fs : List (String × Value)} {c : Ctx} {h : Heap}
     {ys ks : List Value}
@@ -810,7 +810,7 @@ theorem enumr_chunk_each_yieldsK {ms : Methods} {k a w b p : Nat} {fs : List (St
       (fun i hi k' c' s hm hs => hkey i hi k' c' s hm (heapUpd_false_iff.1 hs)) hck)))
 
 /-- **`chunk` の Enumerator の `each`**: 番地 `a` の Enumerator が組の配列 `[xs, pr]`（番地 `w`）の `%chunk_y` を覚えていれば、
-`xs` の区切りを順にブロックに渡す。 段階60 の形（`enumr_chunk_each_yieldsK` の、キーがすべて `PlainKey` の場合）。 -/
+`xs` の区切りを順にブロックに渡す。 形（`enumr_chunk_each_yieldsK` の、キーがすべて `PlainKey` の場合）。 -/
 theorem enumr_chunk_each_yields {ms : Methods} {k a w b p : Nat} {fs : List (String × Value)} {c : Ctx} {h : Heap}
     {ys ks : List Value}
     (hms0 : NoDef ms "Enumerator#each&") (hms1 : NoDef ms "Array#%chunk_y&") (hms2 : NoDef ms "Array#%chunk_p&")

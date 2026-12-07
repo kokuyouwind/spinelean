@@ -1,17 +1,7 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 
-# spinelean のコマンド（段階22。docs/decisions/2026-12-01-balas-cli.md。
-# 段階23 で対象外の知らせ方を足した。docs/decisions/2026-12-01-balas-out-of-model.md。
-# 段階24 で止まった場所をメソッドやブロックの中まで知らせるようにした。docs/decisions/2026-12-01-balas-locate.md。
-# 段階25 で既存の定理を Specs/ にそろえ、specs を足した。docs/decisions/2026-12-01-balas-specs.md。
-# 段階26 で add が重い証明を上限つきで確かめ、--by-spec を足した。docs/decisions/2026-12-01-balas-by-spec.md。
-# 段階27 で --by-spec が呼び出しの仕様と証明のひな形を作るようにした。docs/decisions/2026-12-01-balas-call-specs.md。
-# 段階28 で、それ以外の形でもトップレベルの文ごとの仕様と証明のひな形を作るようにした。docs/decisions/2026-12-01-balas-top-steps.md。
-# 段階30 で、obj.f(...)・C.new(...)・ブロックつきの呼び出しの文も呼び出しの仕様から自動で出すようにした。docs/decisions/2026-12-01-balas-send-steps.md。
-# 段階31 で入れ子の呼び出しの文を呼び出しごとの仕様に分けた。docs/decisions/2026-12-01-balas-nested-calls.md。
-# 段階32 で組み込みのメソッドへのブロックつきの呼び出しと & で Proc を渡す呼び出しも分けた。docs/decisions/2026-12-01-balas-block-proc-steps.md。
-# 仕様の書き方の手引きは docs/spinelean-spec-guide.md）
+# spinelean のコマンド（設計は docs/decisions/2026-12-01-balas-*.md、仕様の書き方の手引きは docs/spinelean-spec-guide.md）
 #
 #   bin/spinelean check FILE.rb            spinelean で読めるか（読めないところを行番号つきで出す）と、
 #                                      意味論で両モードの挙動が定まるか（対象外・fuel 切れなら理由と止まった行）
@@ -22,14 +12,14 @@
 #                                      ファイル全体の出力の定理を lean/SpinelSem/Specs/<Module>.lean に書いて、Lean で確かめる
 #                                      （公理の検査は make check の proofs が lean/SpinelSem/ の全定数について行う）
 #                                      Lean で確かめるときはメモリと時間に上限をつけ（SPINELEAN_LEAN_MEMORY MB・SPINELEAN_LEAN_TIMEOUT 秒）、
-#                                      decide +kernel が重すぎて止まったら変更を元に戻して --by-spec を案内する（段階26）
+#                                      decide +kernel が重すぎて止まったら変更を元に戻して --by-spec を案内する
 #   bin/spinelean add FILE.rb Module --by-spec
 #                                      全体の出力の主張（ProgramOutput）だけを作り、harness/targets.txt の3列目に output-by-spec と書く。
 #                                      証明（theorem program_output : ProgramOutput）はメソッドの仕様から手で書く。
 #                                      トップレベルが def と puts f(リテラル, ...) だけなら、呼び出しの仕様（CallSpecs）と
-#                                      それから全体の出力を示す定理（自動で証明）を作り、手で書く部分に sorry を含むひな形を書く（段階27）
+#                                      それから全体の出力を示す定理（自動で証明）を作り、手で書く部分に sorry を含むひな形を書く
 #                                      それ以外（代入・ループ・クラスなどがある）なら、トップレベルの文ごとの仕様（Step<i>・Call<i>）と
-#                                      それから全体の出力を示す定理を作る。メソッドを呼ばない文の仕様は自動で証明する（段階28）
+#                                      それから全体の出力を示す定理を作る。メソッドを呼ばない文の仕様は自動で証明する
 #   bin/spinelean spec FILE.rb Module [--by-spec]
 #                                      add のうち、全体の出力の定理を stdout に出すだけ（何も書き込まない）
 #                                      （--by-spec か harness/targets.txt の3列目が output-by-spec なら、全体の出力の主張だけを作る）
@@ -71,7 +61,7 @@ module Spinelean
 
   GUIDE_HINT = "  spinelean の Ruby で書けるものと書き換え方は docs/spinelean-getting-started.md（入門）と「Ruby の文法と Lean での意味」の対応表を見てください"
 
-  # 読めないところを全部、行と日本語の説明と書き換えの案つきで出して終わる（段階33。harness/spinelean_hints.rb）
+  # 読めないところを全部、行と日本語の説明と書き換えの案つきで出して終わる（harness/spinelean_hints.rb）
   def read_program(file)
     die "#{file} がありません" unless File.file?(file)
     source = File.read(file)
@@ -93,7 +83,7 @@ module Spinelean
     die out.join("\n")
   end
 
-  # 読めるが、意味論がクラスの定義を受け付けない（Eval.lean の ClassDef.ok）ものを、名前と行つきで知らせて終わる（段階33）。
+  # 読めるが、意味論がクラスの定義を受け付けない（Eval.lean の ClassDef.ok）ものを、名前と行つきで知らせて終わる。
   # 意味論で実行すると「class definition outside the spinelean subset」とだけ出て、どの名前が理由かわからないので
   def class_problems(file, source, prog)
     out = []
@@ -149,7 +139,7 @@ module Spinelean
   #
   # 1. 印を入れたプログラム（harness/locate.rb）を意味論で実行し、止まり方（例外のクラスと理由）が同じなら、
   #    印の並びから止まったときの呼び出しの並び（メソッドやブロックの中の行まで）を組み立てる
-  # 2. 止まり方が違えば（印の分だけ fuel を多く使うので、対象外の前に fuel が切れることがある）、段階23 のやり方に戻る:
+  # 2. 止まり方が違えば（印の分だけ fuel を多く使うので、対象外の前に fuel が切れることがある）、やり方に戻る:
   #    先頭から k 個の文だけのプログラムを順に実行し、はじめて正常に終わらなかった k 個目の文が止まった場所。
   #    意味論はトップレベルの文を順に実行するので、それより前の文までは元のプログラムと同じに動く
   #    （止まり方は違うことがある。例: while を含まない先頭だけだと、Spinel モードのオーバーフローは対象外ではなく RangeError）
@@ -282,7 +272,7 @@ module Spinelean
     die "fuel #{FUELS.last} でも終わりません（#{mode}）。止まらないプログラムの全体の出力の定理は作れません"
   end
 
-  # output-by-spec の手助け（段階27。docs/decisions/2026-12-01-balas-call-specs.md）:
+  # output-by-spec の手助け（docs/decisions/2026-12-01-balas-call-specs.md）:
   # `def` を並べた後に `puts f(リテラル, ...)` を並べたプログラムなら、トップレベルの呼び出しがそれぞれ返す値を意味論で計算する
   # （spinel-sem lean-calls）。{ "methods" => [...], "calls" => [{ "method", "args", "value" }] }。形が違う・状態を変えるなら nil
   def lean_calls(json, mode)
@@ -372,7 +362,7 @@ module Spinelean
   end
 
   # メソッドごとの仕様のひな形（calls は [{ "method", "args" }]。引数の型は最初の呼び出しの引数の項から決める）。
-  # skip のメソッド（トップレベルからブロックつきでだけ呼ぶもの。段階30）は、ブロックなしの仕様の形が合わないので作らない
+  # skip のメソッド（トップレベルからブロックつきでだけ呼ぶもの）は、ブロックなしの仕様の形が合わないので作らない
   def method_stubs(prog, mod, calls, skip: [])
     types = { ".int" => ["Int", ".int"], ".str" => ["String", ".str"], ".bool" => ["Bool", ".bool"] }
     prog.select { _1[:t] == "def" && !skip.include?(_1[:name]) }.map do |d|
@@ -401,7 +391,7 @@ module Spinelean
     end
   end
 
-  # output-by-spec の手助け（段階28。docs/decisions/2026-12-01-balas-top-steps.md）:
+  # output-by-spec の手助け（docs/decisions/2026-12-01-balas-top-steps.md）:
   # 定義の後にトップレベルの文が続くプログラムなら、文を1つずつ意味論で実行し、文ごとの前後の状態と結果を Lean の項で得る
   # （spinel-sem lean-steps）。{ "defs", "methods", "steps" => [{ "kind", "expr", "before", "value", "after", ... }] }。
   # 形が違えば [nil, 理由]
@@ -564,7 +554,7 @@ module Spinelean
             cases m <;> exact #{s['proof']}
         LEAN
       when "nested"
-        # 入れ子の呼び出し（段階31）: 呼び出しごとの仕様 Call<i>_<j>（評価の順）から Step<i> を出す
+        # 入れ子の呼び出し: 呼び出しごとの仕様 Call<i>_<j>（評価の順）から Step<i> を出す
         cs = s["calls"]
         cs.each_with_index do |c, k|
           stubs_calls << { "method" => c["method"], "args" => c["args"] } if c["inner"] == "call"
@@ -727,7 +717,7 @@ module Spinelean
         cr + sp
       end
     # output-by-spec で、プログラムが「def の列と puts f(リテラル, ...) の列」の形なら、呼び出しの仕様と、
-    # それから全体の出力の主張を示す定理も作る（段階27）
+    # それから全体の出力の主張を示す定理も作る
     calls = nil
     steps_scaffold = nil
     if by_spec
@@ -741,7 +731,7 @@ module Spinelean
         thms += methods_source(mod, cc) + call_specs_source(path, mod, cc, "ProgramOutputCruby", "program_output_cruby", "cruby")
         thms += call_specs_source(path, mod, cs, "ProgramOutputSpinel", "program_output_spinel", "spinel") if fs && cs
       end
-      # 呼び出しの形でなければ、トップレベルの文ごとの仕様を作る（段階28。両モードで同じ結果・同じ状態のときだけ）
+      # 呼び出しの形でなければ、トップレベルの文ごとの仕様を作る（両モードで同じ結果・同じ状態のときだけ）
       if !calls && same
         sc, why = lean_steps(json, "cruby")
         ss, = lean_steps(json, "spinel")
@@ -797,7 +787,7 @@ module Spinelean
   end
 
   # add が Lean で確かめるときの上限（環境変数で変えられる）。decide +kernel が重すぎるときに、
-  # 機械のメモリを使い切ったり何十分も待たせたりせずに output-by-spec を案内するため（段階26）
+  # 機械のメモリを使い切ったり何十分も待たせたりせずに output-by-spec を案内するため
   LEAN_MEMORY = Integer(ENV.fetch("SPINELEAN_LEAN_MEMORY", "4096")) # MB（lean -M）
   LEAN_TIMEOUT = Integer(ENV.fetch("SPINELEAN_LEAN_TIMEOUT", "300")) # 秒
 
@@ -839,7 +829,7 @@ module Spinelean
 
     # 1. 全体の出力の定理（意味論で実行するだけで、まだ何も書き込まない。対象外などで止まっても後片付けは要らない）
     src, names, claims, scaffold = spec_source(file, mod, by_spec:)
-    # --by-spec で呼び出しの仕様が作れたら、手で書く部分にひな形（sorry を含む）を入れる（段階27）
+    # --by-spec で呼び出しの仕様が作れたら、手で書く部分にひな形（sorry を含む）を入れる
     src = src.sub(/^end SpinelSem\.Specs\.#{mod}\n\z/) { "#{scaffold}\n#{_1}" } if scaffold
 
     from_ruby = File.join(ROOT, "lean", "SpinelSem", "FromRuby", "#{mod}.lean")

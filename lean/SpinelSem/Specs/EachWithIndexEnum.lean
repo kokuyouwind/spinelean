@@ -33,11 +33,11 @@ theorem program_output (m : IntMode) :
 
 
 /-!
-### 段階59: ブロックなしの `each_with_index` の Enumerator の `next`
+### ブロックなしの `each_with_index` の Enumerator の `next`
 
 `idx_sum` は `xs.each_with_index` の Enumerator を `next` で最後まで回し、組 `[x, i]` の積を足す。
 ブロックなしの `each_with_index` が Enumerator を作ること（`arr_each_with_index_enumr`）、その Enumerator が `PackSeqR` を満たすこと
-（`arr_ewi_enum_src`）、ヒープが伸びてよい形の `next` の一般の仕様（段階55 の `enum_next_r`・`enum_next_end_r`）と、段階52 の `loop_stops` を
+（`arr_ewi_enum_src`）、ヒープが伸びてよい形の `next` の一般の仕様（`enum_next_r`・`enum_next_end_r`）と、`loop_stops` を
 組み合わせる。
 -/
 
@@ -181,7 +181,7 @@ theorem idx_sum_call (k pa : Nat) (xs : List Int) (c : Ctx) (st : St)
 
 
 /-!
-### 段階59: 値を渡す `find_index(obj)`
+### 値を渡す `find_index(obj)`
 
 `position(xs, n)` は `xs.find_index(n)`。組み込みの Array の `find_index(obj)` の一般の仕様（`arr_find_index_int_call`）から、
 どんな Integer の配列でも、`n` と等しい最初の要素の添字（なければ nil）を返し、状態を変えないことが出る。

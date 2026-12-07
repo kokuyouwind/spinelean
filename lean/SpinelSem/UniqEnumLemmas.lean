@@ -3,10 +3,10 @@ import SpinelSem.RangeHashFindLemmas
 import SpinelSem.EnumMoreLemmas
 
 /-!
-# 段階91: 状態を変えるブロックを渡す Range・Hash・include Enumerable の `uniq`
+# 状態を変えるブロックを渡す Range・Hash・include Enumerable の `uniq`
 
 ブロックが状態を変えてよい `each` の約束 `EachYieldsW` から、組み込みの Range・Hash と include Enumerable のクラスの
-`uniq { ... }` の一般の仕様を示す。段階92 でブロックが受け手を書き換える形（`hash_uniq_blk_end`・`EachYieldsMW`）を足した。
+`uniq { ... }` の一般の仕様を示す。ブロックが受け手を書き換える形（`hash_uniq_blk_end`・`EachYieldsMW`）を足した。
 -/
 
 namespace SpinelSem
@@ -15,7 +15,7 @@ theorem builtinEnumTarget_rangeUniq :
     builtinEnumTarget? "Range#uniq&" = some (enumMethod "Range" "uniq" [] [] enumUniqE, true) := by
   with_unfolding_all rfl
 
-/-- **組み込みの Range の `uniq`（状態を変えるブロック、段階91）**: Range の値 `xs = rangeVals lo up x` について、ブロックが
+/-- **組み込みの Range の `uniq`（状態を変えるブロック）**: Range の値 `xs = rangeVals lo up x` について、ブロックが
 `i` 番目の値を受けて Hash のキーにできる種類の値 `ks[i]`（`hashKeyLike`。NaN は列の中に多くても1つ）を返し、不変条件 `J i` を
 `J (i + 1)` に進めるなら、`uniq { ... }` はキーがはじめて出た位置の値だけを残した列 `uniqKeysL xs (ks.map keyNorm)` の新しい配列を
 返し、`J xs.length` が成り立つ。Array と違い、値が1つ以下でもブロックを呼ぶ（Enumerable#uniq の本体）。ブロックは呼び出し元の
@@ -128,7 +128,7 @@ theorem PairsAt.snoc {h : Heap} {p : Nat} {kv : Value × Value} (hp : arrGet h p
   | [], [], _ => ⟨hp, trivial⟩
   | _ :: _, _ :: _, ⟨h1, hr⟩ => ⟨h1, hr.snoc hp⟩
 
-/-- **組み込みの Hash の `uniq`（受け手も書き換えうるブロック・例外で止まりうる形、段階92）**: `hash_uniq_blk_mut_inv` の条件で、
+/-- **組み込みの Hash の `uniq`（受け手も書き換えうるブロック・例外で止まりうる形）**: `hash_uniq_blk_mut_inv` の条件で、
 ブロックが例外を起こしてもよい形。ある回でブロックが例外を起こし、そのときの状態で `Q` が成り立つなら、`uniq` も同じ例外で止まり、
 Hash の `each` の数は元に戻る（そのあとは Hash に新しいキーを足せる）。ブロックが Hash に新しいキーを足すと、`each` の間なので
 RuntimeError になる。`Q` は、ローカル変数（`env`）と `frames`、Hash `a` の `each` の数の書き換えで変わらないものにする。 -/
@@ -288,7 +288,7 @@ theorem hash_uniq_blk_end {ms : Methods} {k a : Nat} {es0 es : List (Value × Va
     have hqa : q ≠ a := fun h => hw (.inr h)
     rw [List.getElem?_set_ne (Ne.symm hqa)]; exact hu.2 q hq hw
 
-/-- **組み込みの Hash の `uniq`（受け手も書き換えうるブロック、段階92）**: Hash（番地 `a`、はじめの組 `es0`）について、
+/-- **組み込みの Hash の `uniq`（受け手も書き換えうるブロック）**: Hash（番地 `a`、はじめの組 `es0`）について、
 `%each_assoc` が `i` 回目に読む組を `es[i]`（`es` は `es0` と同じ数）とする。CRuby の Hash の `each` は組の値を毎回読み直すので、
 ブロックがまだ読んでいない組の値を書き換えると、書き換えた値を読む。`i` 回目の前（不変条件 `J i`）に Hash の `i` 番目の組が
 `es[i]` で、ブロックが `i` 番目の組の新しい配列 `[k, v]`（番地 `p`）を受けて Hash のキーにできる種類の値 `ks[i]`（`hashKeyLike`。
@@ -323,7 +323,7 @@ theorem hash_uniq_blk_mut_inv {ms : Methods} {k a : Nat} {es0 es : List (Value �
     (fun _ _ _ _ _ h _ => h) hJ0 hcur (fun i hi s p es' hJ hu hsa hp => .inl (hblk i hi s p es' hJ hu hsa hp))).elim id
     (fun ⟨_, _, _, _, _, h⟩ => h.elim)
 
-/-- **組み込みの Hash の `uniq`（状態を変えるブロック、段階91）**: Hash（番地 `a`、組 `es`）について、ブロックが `i` 番目の組の
+/-- **組み込みの Hash の `uniq`（状態を変えるブロック）**: Hash（番地 `a`、組 `es`）について、ブロックが `i` 番目の組の
 新しい配列 `[k, v]`（番地 `p`）を受けて Hash のキーにできる種類の値 `ks[i]`（`hashKeyLike`。NaN は列の中に多くても1つ）を返し、
 不変条件 `J i` を `J (i + 1)` に進めるなら、`uniq { ... }` は、組ごとに作った配列の番地の列 `ps`（`es` を順に指す）のうち、キーが
 はじめて出た位置のものだけを残した列 `uniqKeysL (ps.map (.ref "Array")) (ks.map keyNorm)` の新しい配列を返し、`J es.length` が
@@ -331,7 +331,7 @@ theorem hash_uniq_blk_mut_inv {ms : Methods} {k a : Nat} {es0 es : List (Value �
 （ブロックには増やした状態が見える。`W` に `a` を足した番地の外は変わっていない）。ブロックは呼び出し元の変数（`frames`）・出力・
 ヒープの `W` の番地（Hash `a` と受け取った組の配列は除く）を書き換え、ヒープの末尾に足してよい。`J` は、ローカル変数（`env`）、
 ヒープの末尾に足すこと、作業用の Hash と結果の配列の番地（`st.heap.length` とその次）の書き換え、Hash `a` の `each` の数の
-書き換えで変わらないものにする。段階92 で `hash_uniq_blk_mut_inv` の系にした（主張は変えていない）。 -/
+書き換えで変わらないものにする。`hash_uniq_blk_mut_inv` の系にした（主張は変えていない）。 -/
 theorem hash_uniq_blk_inv {ms : Methods} {k a : Nat} {es : List (Value × Value)} {d : Value} {n : Nat} {ks : List Value}
     {c : Ctx} {st : St} {ub : Blk} {W : Nat → Prop} {J : Nat → St → Prop}
     (hms : NoDef ms "Hash#uniq&") (hc : c.blk = some ub) (ha : hashGet st.heap a = some (es, d, n))
@@ -398,9 +398,9 @@ theorem yieldBlkO_of_blockO {p : String} {ls : List String} {run : St → Outcom
     cases e <;> simp [handleO, excO, retToO]
     intro h1 h2; subst h1; subst h2; exact ⟨rfl, rfl, rfl, rfl, rfl⟩
 
-/-- **`each` の高階の仕様（ブロックが状態を変えてよい形、段階91）**: クラス `C` の `each` を値 `v` について呼ぶと、要素 `xs` を
+/-- **`each` の高階の仕様（ブロックが状態を変えてよい形）**: クラス `C` の `each` を値 `v` について呼ぶと、要素 `xs` を
 順に1回ずつブロックに渡す。ブロック `y` が、`i` 回目の要素で呼ばれるたびに不変条件 `J i` を `J (i + 1)` に進め、ローカル変数を
-変えないなら、`each` は（何かの値を返して）`J xs.length` で終わり、ローカル変数を変えない。`EachYields`（段階44）と違い、ブロックは
+変えないなら、`each` は（何かの値を返して）`J xs.length` で終わり、ローカル変数を変えない。`EachYields`と違い、ブロックは
 ヒープ・出力・`frames` を書き換えてよい（`each` 自身はそれらを読まず書かない）。`EachYields` はこの系（`eachYields_of_eachYieldsW`）。 -/
 def EachYieldsW (ms : Methods) (k : Nat) (C : String) (v : Value) (xs : List Value) (c : Ctx) : Prop :=
   ∀ (y : Blk) (st : St) (J : Nat → St → Prop),
@@ -419,7 +419,7 @@ theorem eachYields_of_eachYieldsW {ms : Methods} {k : Nat} {C : String} {v : Val
   exact ⟨r, s', hcall, henv, hh, hJ'⟩
 
 
-/-- **受け手を読み直す `each` の高階の仕様（段階92）**: `EachYieldsW` の `each` が、ブロックが受け手を書き換えたときも
+/-- **受け手を読み直す `each` の高階の仕様**: `EachYieldsW` の `each` が、ブロックが受け手を書き換えたときも
 `i` 回目に `xs[i]` を渡す条件を言う形。`Cur i h` は「ヒープ `h` で `i` 回目を始めると `xs[i]` を渡す」、`Fin h` は
 「ヒープ `h` で `xs.length` 回目を始めると終わる」ことを表す（例: 受け手の中の配列 `b` を組み込みの `Array#each` で回す
 `each` なら、`b` の `i` 番目が `xs[i]`、`b` の長さが `xs.length` 以下）。ブロックの不変条件 `J` が各回の前に `Cur` を、
@@ -438,7 +438,7 @@ theorem eachYieldsMW_of_eachYieldsW {ms : Methods} {k : Nat} {C : String} {v : V
     (h : EachYieldsW ms k C v xs c) (Cur : Nat → Heap → Prop) (Fin : Heap → Prop) : EachYieldsMW ms k C v xs Cur Fin c :=
   fun y st J hJ h0 _ _ hy => h y st J hJ h0 hy
 
-/-- **`include Enumerable` のクラスの `uniq`（受け手も書き換えうるブロック、段階92）**: クラス `C` の `each` が、受け手を
+/-- **`include Enumerable` のクラスの `uniq`（受け手も書き換えうるブロック）**: クラス `C` の `each` が、受け手を
 読み直しながら要素 `xs` を順に渡す（`EachYieldsMW`。`i` 回目の前に `Cur i`、最後に `Fin` が要る）とする。ブロックが `i` 番目の要素を
 受けて Hash のキーにできる種類の値 `ks[i]`（`hashKeyLike`。NaN は列の中に多くても1つ）を返し、不変条件 `J i` を `J (i + 1)` に
 進め、`J i` のもとで `Cur i`、`J xs.length` のもとで `Fin` が成り立つなら、`uniq { ... }` はキーがはじめて出た位置の要素だけを残した
@@ -507,11 +507,11 @@ theorem enum_uniq_blk_mut_inv {ms : Methods} {k : Nat} {C : String} {fs : List (
   simp [arrGet, hL1, hUn, uniqKeysL_eq, L]
 
 
-/-- **`include Enumerable` のクラスの `uniq`（状態を変えるブロック、段階91）**: クラス `C` の `each` が要素 `xs` を順に渡し、
+/-- **`include Enumerable` のクラスの `uniq`（状態を変えるブロック）**: クラス `C` の `each` が要素 `xs` を順に渡し、
 ブロックが状態を変えてもよい（`EachYieldsW`）なら、ブロックが `i` 番目の要素を受けて Hash のキーにできる種類の値 `ks[i]`
 （`hashKeyLike`。NaN は列の中に多くても1つ）を返し、不変条件 `J i` を `J (i + 1)` に進めるとき、`uniq { ... }` はキーがはじめて
 出た位置の要素だけを残した列 `uniqKeysL xs (ks.map keyNorm)` の新しい配列を返し、`J xs.length` が成り立つ。ブロックと `J` の
-条件は `range_uniq_blk_inv` と同じ。段階92 で `enum_uniq_blk_mut_inv` の系にした（主張は変えていない）。 -/
+条件は `range_uniq_blk_inv` と同じ。`enum_uniq_blk_mut_inv` の系にした（主張は変えていない）。 -/
 theorem enum_uniq_blk_inv {ms : Methods} {k : Nat} {C : String} {fs : List (String × Value)} {xs ks : List Value} {c : Ctx}
     {st : St} {ub : Blk} {W : Nat → Prop} {J : Nat → St → Prop}
     (hn : ms.find? (blockName (methodKey C "uniq")) = none)

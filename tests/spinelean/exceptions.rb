@@ -1,4 +1,4 @@
-# 段階39 で raise・rescue・ensure・既定引数・is_a? が入った。まだない形を check がまとめて知らせる
+# raise・rescue・ensure・既定引数・is_a? が入った。まだない形を check がまとめて知らせる
 class MyError
 end
 

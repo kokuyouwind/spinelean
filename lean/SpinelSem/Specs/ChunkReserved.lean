@@ -33,7 +33,7 @@ theorem program_output (m : IntMode) :
 
 
 /-!
-### 段階73: `chunk` のキーが予約された Symbol のときの RuntimeError
+### `chunk` のキーが予約された Symbol のときの RuntimeError
 
 `run_sizes` は、負の数のキーを予約された Symbol `:_neg` にした `chunk` の Enumerator の `map`。`xs` に負の数があれば、
 最初の負の数より前の要素で閉じた区切りの長さを（ブロックで）求めたあと、RuntimeError

@@ -1,4 +1,4 @@
-# 段階67: 真偽値以外を返すブロック（Proc）を chunk_while・slice_when に渡す
+# 真偽値以外を返すブロック（Proc）を chunk_while・slice_when に渡す
 # 同じ値が続く区切りの数。ブロックは a == b なら a（Integer。0 も真）、そうでなければ false を返す
 def count_same_runs(xs)
   n = 0

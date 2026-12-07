@@ -1,4 +1,4 @@
-# 段階56: StopIteration#result と、値を使う位置の loop
+# StopIteration#result と、値を使う位置の loop
 # loop は StopIteration で終わると、その result（next なら each の値）を返す
 def drain(e)
   loop { e.next }

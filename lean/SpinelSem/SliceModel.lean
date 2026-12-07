@@ -5,7 +5,7 @@ import SpinelSem.Eval
 
 docs/decisions/2026-12-03-slice-each.md・docs/decisions/2026-12-04-yield-protocol.md。`xs.slice_when { |a, b| ... }`・
 `xs.chunk_while { |a, b| ... }` がどう区切るかを、意味論の評価とは切り離して、要素の列の上の関数として書いたもの（CRuby の enum.c の
-`slicewhen_ii` の手順）。段階61 の `SliceEachLemmas.lean` の前半にあった定義を分けた。評価器がこのモデルどおりに動くことは
+`slicewhen_ii` の手順）。`SliceEachLemmas.lean` の前半にあった定義を分けた。評価器がこのモデルどおりに動くことは
 `SliceEachLemmas.lean` が示し、区切りの中身の性質（となりどうし・極大性）は `SliceRunLemmas.lean` にある。
 
 - `sliceRuns cut ys`: となりどうし `a`・`b` で `cut a b` が真のところで切った区切りの列（`slice_when` のモデル。`chunk_while` は
@@ -68,7 +68,7 @@ theorem sliceAcc_take_succ (cut : Value → Value → Bool) (xs : List Value) (i
     sliceAcc cut (xs.take (i + 1)) = sliceStep cut (sliceAcc cut (xs.take i)) xs[i] := by
   simp only [sliceAcc]; rw [List.take_add_one, List.getElem?_eq_getElem hi, Option.toList_some, List.foldl_append]; rfl
 
-/-- 段階80: 先頭 `i + 1` 個を見たあと、ためている区切りの最後の要素は `ys[i]`。 -/
+/-- 先頭 `i + 1` 個を見たあと、ためている区切りの最後の要素は `ys[i]`。 -/
 theorem sliceAcc_take_cur (cut : Value → Value → Bool) (ys : List Value) (i : Nat) (hi : i < ys.length) :
     ∃ run, (sliceAcc cut (ys.take (i + 1))).1 = some (ys[i], run) := by
   rw [sliceAcc_take_succ cut ys i hi]
@@ -82,11 +82,11 @@ theorem sliceAcc_take_cur (cut : Value → Value → Bool) (ys : List Value) (i 
     · exact ⟨[ys[i]], by simp [sliceStep, hc]⟩
     · exact ⟨s ++ [ys[i]], by simp [sliceStep, hc]⟩
 
-/-- 段階80: まだ何も見ていなければ、ためている区切りはない。 -/
+/-- まだ何も見ていなければ、ためている区切りはない。 -/
 theorem sliceAcc_take_zero (cut : Value → Value → Bool) (ys : List Value) : sliceAcc cut (ys.take 0) = (none, []) := by
   simp [sliceAcc]
 
-/-- 段階80: 見た要素が多いほど、渡し終えた区切りは先に伸びる。 -/
+/-- 見た要素が多いほど、渡し終えた区切りは先に伸びる。 -/
 theorem sliceAcc_take_acc_mono (cut : Value → Value → Bool) (ys : List Value) {i j : Nat} (hij : i ≤ j) :
     ∃ more, (sliceAcc cut (ys.take j)).2 = (sliceAcc cut (ys.take i)).2 ++ more := by
   have hsplit : ys.take j = ys.take i ++ (ys.take j).drop i := by

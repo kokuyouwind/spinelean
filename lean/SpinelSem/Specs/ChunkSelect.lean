@@ -31,7 +31,7 @@ theorem program_output (m : IntMode) :
 
 
 /-!
-### 段階64: ブロックを覚える `chunk` の Enumerator の `select`・`reject`・`to_a`
+### ブロックを覚える `chunk` の Enumerator の `select`・`reject`・`to_a`
 
 `%chunk_e` が組の配列と Enumerator を作ること（`arr_chunk_enumr`）と、その Enumerator の `select`・`reject`・`to_a` が
 区切り `[キー, 要素の配列]` を順に渡して集めること（`enumr_chunk_select`・`enumr_chunk_reject`・`enumr_chunk_to_a`）を組み合わせる。

@@ -1,4 +1,4 @@
-# 段階40: 組み込みのクラス（Integer・Float・String）を開いてメソッドを足す形。
+# 組み込みのクラス（Integer・Float・String）を開いてメソッドを足す形。
 class Integer
   def double
     self * 2

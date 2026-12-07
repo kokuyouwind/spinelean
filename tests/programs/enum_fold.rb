@@ -1,4 +1,4 @@
-# 段階19: count・min・max・sort・inject（reduce）（docs/decisions/2026-12-01-count-sort-inject.md）
+# count・min・max・sort・inject（reduce）（docs/decisions/2026-12-01-count-sort-inject.md）
 xs = [3, 1, 4, 1, 5, 9, 2, 6]
 puts xs.count
 puts xs.count(1)

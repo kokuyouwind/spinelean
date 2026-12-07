@@ -1,4 +1,4 @@
-# 段階41: Struct の値の仕様（docs/decisions/2026-12-02-struct-retry.md）
+# Struct の値の仕様（docs/decisions/2026-12-02-struct-retry.md）
 Vec = Struct.new(:x, :y) do
   def dot(o)
     x * o.x + y * o.y

@@ -1,4 +1,4 @@
-# raise・rescue・ensure（段階39。docs/decisions/2026-12-02-raise-rescue-defaults.md）
+# raise・rescue・ensure（docs/decisions/2026-12-02-raise-rescue-defaults.md）
 def check_positive(n)
   raise ArgumentError, "not positive: #{n}" if n <= 0
   n

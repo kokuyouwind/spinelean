@@ -1,4 +1,4 @@
-# 段階109: each の中の next が StopIteration を起こして each を抜ける形と、
+# each の中の next が StopIteration を起こして each を抜ける形と、
 # Enumerator 自身を書き換えるブロックを渡す map（docs/decisions/2026-12-06-enum-stop-iter.md）
 
 # 先に1つ next して、each の要素とその次の要素の差を集める。最後の要素で next が StopIteration を起こし、

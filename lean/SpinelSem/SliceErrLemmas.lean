@@ -2,7 +2,7 @@ import SpinelSem.SliceMapLemmas
 import SpinelSem.ChunkErrMoreLemmas
 
 /-!
-# 段階80: `chunk_while`・`slice_when` のブロックが例外で止まるとき
+# `chunk_while`・`slice_when` のブロックが例外で止まるとき
 
 docs/decisions/2026-12-04-slice-raise-rotate.md。`xs.slice_when { |a, b| ... }`・`xs.chunk_while { |a, b| ... }` のブロック（`harness/ast.rb`
 が Proc にする）が、となりどうしの `ys[m-1]`・`ys[m]` で例外を起こすとき、CRuby は先頭 `m` 個で閉じた区切りをブロックに渡したあと、
@@ -10,7 +10,7 @@ docs/decisions/2026-12-04-slice-raise-rotate.md。`xs.slice_when { |a, b| ... }`
 
 評価器を開いて示すのは `SliceEachLemmas.lean` の `arr_slice_p_core` だけで、ここではその例外の場合を、`YieldProtocol.lean` の
 受け渡しの段（`chunkErrStopsW_layer`・`enumr_fwd_pack_errStops`・`enumr_fwd_each_errStops`）に通し、Enumerator のメソッドの一般の仕様
-（`enumr_map_errW`・`enumr_to_a_errW`・`enumr_select_errW` など。段階73〜76）に渡す。
+（`enumr_map_errW`・`enumr_to_a_errW`・`enumr_select_errW` など）に渡す。
 
 - `SliceProcErr`: Proc についての前提をまとめたもの（先頭 `m` 個までは状態を変えずに値を返し、`ys[m-1]`・`ys[m]` で例外）
 - `arr_slice_p_errStopsF_v`・`arr_slice_y_errStopsF_v`・`enumr_slice_pack_errStopsF_v`・`enumr_slice_each_errStopsF_v`: 区切り
@@ -25,7 +25,7 @@ Spinel はこの形で CRuby と違う（区切りを先に全部作るので、
 namespace SpinelSem
 
 
-/-- **Proc が例外で止まる前提**（段階80）: Proc `p` は、先頭 `m` 個の要素のとなりどうし `ys[i-1]`・`ys[i]`（`0 < i < m`）では状態を
+/-- **Proc が例外で止まる前提**: Proc `p` は、先頭 `m` 個の要素のとなりどうし `ys[i-1]`・`ys[i]`（`0 < i < m`）では状態を
 変えずに値を返し、その真偽が `g`。`ys[m-1]`・`ys[m]` では例外 `.exc cl msg rv` で止まる（ヒープは末尾に足すだけで、出力は変えない）。
 呼び出しの状態の前提は、ヒープが `h` を `W` の番地だけ書き換えたものであること。 -/
 structure SliceProcErr (W : Nat → Prop) (ms : Methods) (mode : IntMode) (h : Heap) (p : Nat) (ys : List Value)

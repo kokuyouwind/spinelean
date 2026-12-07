@@ -2,12 +2,12 @@ import SpinelSem.EnumSelectMutLemmas
 import SpinelSem.EndlessAseqLemmas
 
 /-!
-# 段階112: ArithmeticSequence の `next` と、`next` を呼ぶブロックを渡す `map`・`select`・`reject`・`filter_map`
+# ArithmeticSequence の `next` と、`next` を呼ぶブロックを渡す `map`・`select`・`reject`・`filter_map`
 
 docs/decisions/2026-12-06-aseq-self.md。
 
 - `aseq_packSeqR`・`enumr_aseq_next`・`enumr_aseq_next_end`: 終わりのある ArithmeticSequence（`a.step(b, s)`・`(a..b).step(s)`）の
-  `next` は `i` 番目の値 `a + i * s` を返し、最後まで回ったら StopIteration を起こす（段階85 の終わりのない列の `next` の、終わりのある版）
+  `next` は `i` 番目の値 `a + i * s` を返し、最後まで回ったら StopIteration を起こす（終わりのない列の `next` の、終わりのある版）
 - `AseqRecv`・`aseq_enum_chunkStopsW`・`aseq_enum_packYieldsW`: ArithmeticSequence の `%each_pack` は、覚えた内部の配列を呼んだときに
   1回読むだけなので、ブロックが Enumerator 自身（`next` の位置）を書き換えても `stepVals` を順に渡す
 - `enumr_pack_{map,select,reject,filter_map}_mut`（`EnumStopIterLemmas.lean`・`EnumSelectMutLemmas.lean`）に上の約束ごとを渡すと、
@@ -34,7 +34,7 @@ theorem aseqRecv_of_append {h : Heap} {a w : Nat} (hR : AseqRecv h a w) :
 
 /-! ## Enumerator 自身を書き換えるブロック -/
 
-/-- **ArithmeticSequence の `%each_pack`（Enumerator 自身を書き換えてよく、例外で抜けてよい形）**（段階113）: 番地 `a` の
+/-- **ArithmeticSequence の `%each_pack`（Enumerator 自身を書き換えてよく、例外で抜けてよい形）**: 番地 `a` の
 Enumerator が内部の配列 `[r, a', b, s, x]`（番地 `w`）の `%aseq_y` を覚えていれば（呼ぶときの状態の前提 `AseqRecv`）、
 `%each_pack` は `stepVals a' b x s` を順にブロックに渡す。ブロックは途中で `break` か例外で抜けてよく、そのときは `%each_pack` も
 同じ失敗で終わる（たとえばブロックの中の `e.next` が最後で起こす StopIteration）。覚えた配列とメソッドを読むのは呼んだときの
@@ -55,7 +55,7 @@ theorem aseq_enum_chunkStopsE {W : Nat → Prop} {ms : Methods} {k a w : Nat} {r
 `[r, a', b, s, x]`（番地 `w`）の `%aseq_y` を覚えていれば（呼ぶときの状態の前提 `AseqRecv`）、`%each_pack` は `stepVals a' b x s` を
 順にブロックに渡す（途中で `break` で抜けてよい）。覚えた配列とメソッドを読むのは呼んだときの1回だけなので、ブロックは
 Enumerator の番地 `a` を書き換えてよい（`W a` でもよい）。内部の配列 `w` は書き換えない。`enumr_aseq_packW`（`¬ W a` の形）の一般化。
-段階113 から `aseq_enum_chunkStopsE` の系。 -/
+`aseq_enum_chunkStopsE` の系。 -/
 theorem aseq_enum_chunkStopsW {W : Nat → Prop} {ms : Methods} {k a w : Nat} {r : Value} {a' b s : Int} {x : Bool}
     {c : Ctx} {h : Heap}
     (hms0 : NoDef ms "Enumerator#%each_pack&") (hms1 : NoDef ms "Array#%aseq_y&") (hwW : ¬ W w)

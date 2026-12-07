@@ -1,4 +1,4 @@
-# 段階55: with_index で重ねた Enumerator を next で回す。
+# with_index で重ねた Enumerator を next で回す。
 # with_index の Enumerator は値と添字の組を毎回新しい配列にして渡すので、next のたびにヒープが伸びる。
 # ヒープが伸びてよい形の next の一般の仕様と、with_index の Enumerator がその前提を満たすことから、
 # どんな Integer の配列でも「要素 × (添字 + 1)」の和になることを証明する（lean/SpinelSem/Specs/EnumWithIndex.lean）

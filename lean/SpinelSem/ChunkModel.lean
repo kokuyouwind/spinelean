@@ -4,7 +4,7 @@ import SpinelSem.Eval
 # `chunk` の区切りのモデル
 
 docs/decisions/2026-12-04-yield-protocol.md。`xs.chunk { |x| key }` がどう区切るかを、意味論の評価とは切り離して、キーと要素の組の
-列 `kxs : List (Value × Value)` の上の関数として書いたもの（CRuby の enum.c の `chunk_ii` の手順）。段階60・70・73 の補題の
+列 `kxs : List (Value × Value)` の上の関数として書いたもの（CRuby の enum.c の `chunk_ii` の手順）。補題の
 ファイルに分かれていた定義を1つに集めた。評価器がこのモデルどおりに動くことは `ChunkPLemmas.lean` が示す。
 
 - 途中の状態 `ChunkSt`: ためている区切り（キーと要素。なければ `none`）と、閉じた区切りの列
@@ -15,8 +15,8 @@ docs/decisions/2026-12-04-yield-protocol.md。`xs.chunk { |x| key }` がどう�
     （その要素だけの区切りを作る）
   - `ReservedSym`: 予約された Symbol の名前（`_` で始まり、`_alone`・`_separator` でない）。キーにすると RuntimeError
 - 手順と区切り
-  - `chunkStep`・`chunkAcc`・`chunkRuns`: キーがすべてふつうのときの手順（段階60）
-  - `chunkStepK`・`chunkAccK`・`chunkRunsK`: 特別なキーも扱う手順（段階70）。キーがすべてふつうなら上と同じ
+  - `chunkStep`・`chunkAcc`・`chunkRuns`: キーがすべてふつうのときの手順
+  - `chunkStepK`・`chunkAccK`・`chunkRunsK`: 特別なキーも扱う手順。キーがすべてふつうなら上と同じ
     （`chunkRunsK_eq_of_norm`・`chunkRunsK_zip_of_plain`）
 - 先頭 `i` 個を見たあとの状態: 閉じた区切りは全体の区切りの先頭にある（`chunkAcc_take_prefix`・`chunkAccK_take_prefix`・
   `chunkAccK_take_acc_prefix`）、要素1つぶん進めた状態（`chunkAcc_take_succ`・`chunkAccK_take_succ`）
@@ -156,7 +156,7 @@ theorem chunkStepK_norm (st : ChunkSt) {k x : Value} (h : NormKey k) : chunkStep
   obtain ⟨cur, acc⟩ := st
   simp [chunkStepK, normKey_not_drop h, normKey_ne_alone h]
 
-/-- キーがすべてふつうなら、段階60 の区切りのモデル `chunkRuns` と同じ。 -/
+/-- キーがすべてふつうなら、区切りのモデル `chunkRuns` と同じ。 -/
 theorem chunkRunsK_eq_of_norm {kxs : List (Value × Value)} (h : ∀ kx ∈ kxs, NormKey kx.1) : chunkRunsK kxs = chunkRuns kxs := by
   have : ∀ (l : List (Value × Value)) (st : ChunkSt), (∀ kx ∈ l, NormKey kx.1) → l.foldl chunkStepK st = l.foldl chunkStep st := by
     intro l
@@ -169,7 +169,7 @@ theorem chunkRunsK_eq_of_norm {kxs : List (Value × Value)} (h : ∀ kx ∈ kxs,
       rw [chunkStepK_norm st (hl (k, x) (by simp)), ih _ (fun y hy => hl y (by simp [hy]))]
   simp [chunkRunsK, chunkRuns, chunkAccK, chunkAcc, this kxs _ h]
 
-/-- キーがすべて `PlainKey` なら、特別なキーを扱う手順の区切りは段階60 の区切りと同じ。 -/
+/-- キーがすべて `PlainKey` なら、特別なキーを扱う手順の区切りは区切りと同じ。 -/
 theorem chunkRunsK_zip_of_plain {ks ys : List Value} (hplain : ∀ v ∈ ks, PlainKey v) :
     chunkRunsK (ks.zip ys) = chunkRuns (ks.zip ys) :=
   chunkRunsK_eq_of_norm (fun _ hkx => (hplain _ (List.of_mem_zip hkx).1).norm)

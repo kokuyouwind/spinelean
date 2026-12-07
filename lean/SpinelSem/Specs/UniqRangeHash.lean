@@ -31,7 +31,7 @@ theorem program_output (m : IntMode) :
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
 /-!
-### 段階91: 状態を変えるブロックを渡す Range・include Enumerable の `uniq`
+### 状態を変えるブロックを渡す Range・include Enumerable の `uniq`
 
 `range_batch_heads(lo, hi, k)` のブロック `{ |x| i += 1; (i - 1) / k }` は `batch_heads`（uniq_stateful.rb）と同じで、呼び出し元の
 変数 `i`（`frames` の先頭）を書き換える。ブロックの1回は `UniqStateful.batch_blk_step` をそのまま使い、一般の仕様

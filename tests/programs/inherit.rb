@@ -1,4 +1,4 @@
-# 段階40: 継承（class C < P）・super・is_a? の目標プログラム。
+# 継承（class C < P）・super・is_a? の目標プログラム。
 class Animal
   attr_reader :name
 

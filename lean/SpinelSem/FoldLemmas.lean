@@ -1,7 +1,7 @@
 import SpinelSem.EnumLemmas
 
 /-!
-# 段階19: count・min・max・sort・inject の仕様の証明に使う補題
+# count・min・max・sort・inject の仕様の証明に使う補題
 
 docs/decisions/2026-12-01-count-sort-inject.md。
 

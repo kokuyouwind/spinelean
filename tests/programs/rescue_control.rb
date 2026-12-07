@@ -1,4 +1,4 @@
-# rescue・ensure と next・break・return・yield（段階39）
+# rescue・ensure と next・break・return・yield
 def each_twice
   yield 1
   yield 2

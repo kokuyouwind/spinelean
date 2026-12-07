@@ -1,7 +1,7 @@
 import SpinelSem.HeapLemmas
 
 /-!
-# `bin/spinelean spec` が作る証明のひな形の共通の補題（段階22）
+# `bin/spinelean spec` が作る証明のひな形の共通の補題
 
 `bin/spinelean spec FILE.rb Module` は、Ruby のファイル全体の出力の定理を `lean/SpinelSem/Specs/<Module>.lean` に書き出す。
 その証明は、決めた fuel で評価器を `decide +kernel` で計算し、`program_output_of_run` で
@@ -27,7 +27,7 @@ theorem program_output_of_run {m : IntMode} {p : Program} {F : Nat} {s : String}
 theorem expectedLines_int (v : Int) : expectedLines [.int v] = DSL.expected v := by
   simp [expectedLines, DSL.expected]
 
-/-! ## トップレベルの文ごとの仕様（段階28。docs/decisions/2026-12-01-balas-top-steps.md）
+/-! ## トップレベルの文ごとの仕様（docs/decisions/2026-12-01-balas-top-steps.md）
 
 `bin/spinelean add --by-spec` は、トップレベルに代入やループがあるプログラムでも、トップレベルの文ごとに
 「この状態でこの文を実行すると、この結果（値と次の状態）になる」（`TopStep`）の主張を作る。
@@ -133,7 +133,7 @@ theorem topStep_puts_call {m : IntMode} {ms : Methods} {f : String} {args : List
   rw [denote_puts, denoteArgs_cons, denote_call, ha, bindO_ok, hN k hk, ← hr]
   rcases r with ⟨_ | v, st2⟩ <;> rfl
 
-/-! ### オブジェクトのメソッドの呼び出しと `C.new`（段階30。docs/decisions/2026-12-01-balas-send-steps.md）
+/-! ### オブジェクトのメソッドの呼び出しと `C.new`（docs/decisions/2026-12-01-balas-send-steps.md）
 
 `obj.f(args)`・`C.new(args)` の文も、`f(args)` と同じく呼び出しの仕様（`TopCall`）から示す。呼ぶメソッドは、レシーバが
 ユーザー定義のクラス `C` のオブジェクトなら表の `C#f`（レシーバを1つ目の引数にする）、`C.new` なら `C#initialize`
@@ -209,7 +209,7 @@ theorem topStep_new {m : IntMode} {ms : Methods} {cls : String} {args : List Exp
   obtain ⟨N, hN⟩ := hc
   exact ⟨N, fun k hk => by rw [denote_new, ha, bindO_ok, hN k hk]⟩
 
-/-- **ブロックつきのトップレベルの呼び出し1つの仕様**（段階30）: 深さ `k` を十分大きくすると、状態 `st` でブロック
+/-- **ブロックつきのトップレベルの呼び出し1つの仕様**: 深さ `k` を十分大きくすると、状態 `st` でブロック
 `{ |ps| body }`（`ls` はブロックの中だけの変数）を渡してメソッド `g`（`f&` の形の名前）を引数の値 `vs` で呼んだ結果が `r`。
 呼び出しの間は呼び出した側のローカル変数を `frames` に積む（`callBlockO`）ので、状態はその形で渡す。 -/
 def TopCallBlock (m : IntMode) (ms : Methods) (g : String) (vs : List Value) (ps ls : List String) (body : Expr)
@@ -285,7 +285,7 @@ theorem topStep_puts {m : IntMode} {ms : Methods} {e : Expr} {st : St} {r r' : O
   rw [denote_puts, denoteArgs_cons, hN k hk, ← hr]
   rcases r with ⟨_ | v, st2⟩ <;> rfl
 
-/-! ### 入れ子の呼び出しの文（段階31。docs/decisions/2026-12-01-balas-nested-calls.md）
+/-! ### 入れ子の呼び出しの文（docs/decisions/2026-12-01-balas-nested-calls.md）
 
 `puts f(x) + 1`・`s.push(2).push(3)`・`puts Fraction.new(1, 2).add(Fraction.new(1, 3)).show` のように、呼び出しが
 式の中に入れ子になった文も、呼び出しごとの仕様（`TopCall`・`TopCallBlock`）から示す。式の木を評価の順にたどり、
@@ -424,7 +424,7 @@ theorem topStep_of_p {m : IntMode} {ms : Methods} {args : List Expr} {st st1 : S
   obtain ⟨N, hN⟩ := ha
   exact ⟨N, fun k hk => by rw [denote_pOut, hN k hk, bindO_ok]; exact h⟩
 
-/-- `print args`（段階49。引数に呼び出しがあってもよい）。 -/
+/-- `print args`（引数に呼び出しがあってもよい）。 -/
 theorem topStep_of_print {m : IntMode} {ms : Methods} {args : List Expr} {st st1 : St} {vs : List Value}
     {r : Outcome Value} (ha : TopArgs m ms args st (.ok vs, st1)) (h : printO vs st1 = r) :
     TopStep m ms (.printOut args) st r := by
@@ -445,7 +445,7 @@ theorem topStep_of_arr {m : IntMode} {ms : Methods} {es : List Expr} {st st1 : S
   obtain ⟨N, hN⟩ := ha
   exact ⟨N, fun k hk => by rw [denote_arr, hN k hk, bindO_ok]; exact h⟩
 
-/-! ### 組み込みのメソッドへのブロックつきの呼び出しと、`&` で Proc を渡す呼び出し（段階32。docs/decisions/2026-12-01-balas-block-proc-steps.md）
+/-! ### 組み込みのメソッドへのブロックつきの呼び出しと、`&` で Proc を渡す呼び出し（docs/decisions/2026-12-01-balas-block-proc-steps.md）
 
 `insertion_sort(c).each { |x| puts x }` のように、組み込みのメソッド（配列の `each`・`map`・`times` など）にブロックを渡す
 部分式は、ブロックの本体を繰り返す回数の上限が深さ `k` によるので `rfl` では示せない。値と状態が決まった後の組み込みの

@@ -1,7 +1,7 @@
-# 段階45: 残りの Enumerable で CRuby と Spinel が違う形（意味論は CRuby に合わせる）
+# 残りの Enumerable で CRuby と Spinel が違う形（意味論は CRuby に合わせる）
 # spinel-bug: reports/2026-12-02-enum-to-h-message.md
 # Spinel は Enumerable#to_h の要素の誤りのメッセージが CRuby と違う（Array#to_h の古い書き方に「at 0」がつき、nil を NilClass と書く）。
-# また段階44 の reports/2026-12-02-enumerable-each-not-stopped.md と同じく、sort_by・group_by・each_slice のブロックの break で
+# またreports/2026-12-02-enumerable-each-not-stopped.md と同じく、sort_by・group_by・each_slice のブロックの break で
 # each を最後まで回してしまう
 class Countdown
   include Enumerable

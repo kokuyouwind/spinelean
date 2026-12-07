@@ -34,11 +34,11 @@ theorem program_output (m : IntMode) :
 open SpinelSem.Specs.SliceEach (equalRuns descCutRuns gtVal)
 
 /-!
-### 段階67: 真偽値以外を返す Proc（`chunk_while`・`slice_when`）
+### 真偽値以外を返す Proc（`chunk_while`・`slice_when`）
 
 `count_same_runs` のブロック `a == b && a` は、等しいときは `a`（Integer。`0` も真）、そうでなければ `false` を返す。
 `count_desc_cuts` のブロック `b if b < a` は、下がったときは `b`（Integer）、そうでなければ `nil` を返す。
-どちらも値は真偽値ではないが、真偽（`Value.truthy`）は段階61 の `a == b`・`b < a` と同じなので、区切りは同じモデル
+どちらも値は真偽値ではないが、真偽（`Value.truthy`）は`a == b`・`b < a` と同じなので、区切りは同じモデル
 （`SliceEach.equalRuns`・`SliceEach.descCutRuns`）になる。Proc の値の真偽だけを前提にする `enumr_slice_each_yields_v` を使う。
 -/
 

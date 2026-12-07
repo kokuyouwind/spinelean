@@ -1,4 +1,4 @@
-# 段階66: Enumerator の partition・take_while
+# Enumerator の partition・take_while
 # 増えていく区切りを、2つ以上続くものとそうでないものに分ける
 def split_ascents(xs)
   xs.slice_when { |a, b| b <= a }.partition { |r| r.size >= 2 }

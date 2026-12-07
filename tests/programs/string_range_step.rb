@@ -1,4 +1,4 @@
-# 段階119: String の Range の step・%（CRuby 4.0.4 の range_step の String の枝。step_i_iter と rb_str_upto_each）
+# String の Range の step・%（CRuby 4.0.4 の range_step の String の枝。step_i_iter と rb_str_upto_each）
 acc = []
 ("a".."k").step(3) { |c| acc << c }
 p acc

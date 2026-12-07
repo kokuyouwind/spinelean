@@ -1,4 +1,4 @@
-# 段階9: Float#%（CRuby の flodivmod。結果の符号は右辺に従う）。docs/decisions/2026-11-30-float-mod-round.md
+# Float#%（CRuby の flodivmod。結果の符号は右辺に従う）。docs/decisions/2026-11-30-float-mod-round.md
 puts 5.5 % 2.0
 puts -5.5 % 2.0
 puts 5.5 % -2.0

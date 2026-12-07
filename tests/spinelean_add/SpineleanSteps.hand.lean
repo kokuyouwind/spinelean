@@ -1,4 +1,4 @@
--- tests/spinelean_add/steps.rb を bin/spinelean add --by-spec したときにできるひな形を埋めた例（段階28）。
+-- tests/spinelean_add/steps.rb を bin/spinelean add --by-spec したときにできるひな形を埋めた例。
 -- harness/spinelean_add_check.rb が Specs/SpineleanSteps.lean の「メソッドの仕様（ここから下は手で書き足す）」より下をこの内容に置き換え、
 -- Lean が通ることと bin/spinelean specs が通ることを確かめる。1行目から3行目（このコメント）は置き換えるときに除く。
 
@@ -30,7 +30,7 @@ theorem call4 (m : IntMode) : Call4 m := by
   exact twice_call "ab" k _ st3
 
 /-- `puts big(2) + y` の中の呼び出し `big(2)` は、メソッドの仕様 `big_call` を状態 `st4` で使う
-（文の仕様 `Step5` は、入れ子の呼び出しの文として `Call5_1` から自動で出る。段階31）。 -/
+（文の仕様 `Step5` は、入れ子の呼び出しの文として `Call5_1` から自動で出る）。 -/
 theorem call5_1 (m : IntMode) : Call5_1 m := by
   refine ⟨1, fun k hk => ?_⟩
   obtain ⟨k, rfl⟩ : ∃ k', k = k' + 1 := ⟨k - 1, by omega⟩

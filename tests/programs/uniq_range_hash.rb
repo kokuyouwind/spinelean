@@ -1,4 +1,4 @@
-# 段階91: 状態を変えるブロックを渡す Range・Hash・include Enumerable の uniq
+# 状態を変えるブロックを渡す Range・Hash・include Enumerable の uniq
 # Range・Hash と include Enumerable のクラスの uniq は Enumerable#uniq の本体が each でブロックを呼ぶ。
 # ブロックは呼び出し元の変数を書き換え、出力し、別の配列に足す。受け手は書き換えない。
 

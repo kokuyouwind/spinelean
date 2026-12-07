@@ -2,7 +2,7 @@ import SpinelSem.MapExcLemmas
 import SpinelSem.WithIndexLemmas
 
 /-!
-# 段階116: `with_index` の Enumerator を、同じ Enumerator の `next` を呼ぶブロックで回す
+# `with_index` の Enumerator を、同じ Enumerator の `next` を呼ぶブロックで回す
 
 docs/decisions/2026-12-06-wi-self-next.md。
 

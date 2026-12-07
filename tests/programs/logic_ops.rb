@@ -1,4 +1,4 @@
-# 段階10: && / || / ! / and / or / not（短絡評価と truthy の判定。docs/decisions/2026-12-01-logic-case.md）
+# && / || / ! / and / or / not（短絡評価と truthy の判定。docs/decisions/2026-12-01-logic-case.md）
 def f(x)
   puts "f#{x}"
   x

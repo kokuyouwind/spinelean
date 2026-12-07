@@ -31,11 +31,11 @@ theorem program_output (m : IntMode) :
 
 
 /-!
-### 段階55: `with_index` で重ねた Enumerator の `next`
+### `with_index` で重ねた Enumerator の `next`
 
 `weighted_sum` は `xs.each.with_index(1)` の Enumerator を `next` で最後まで回し、組 `[x, i]` の積を足す。
 配列の `each` の Enumerator が `PackSeqR` を満たすこと（`arr_enum_srcR`）、`with_index` で重ねた Enumerator も満たすこと
-（`wi_enum_src`）、ヒープが伸びてよい形の `next` の一般の仕様（`enum_next_r`・`enum_next_end_r`）と、段階52 の `loop_stops` を組み合わせる。
+（`wi_enum_src`）、ヒープが伸びてよい形の `next` の一般の仕様（`enum_next_r`・`enum_next_end_r`）と、`loop_stops` を組み合わせる。
 -/
 
 /-- enum_with_index.rb のメソッド表。 -/

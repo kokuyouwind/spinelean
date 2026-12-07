@@ -31,7 +31,7 @@ theorem program_output (m : IntMode) :
 
 
 /-!
-### 段階53: `next`・`peek`・`rewind` の一般の仕様から
+### `next`・`peek`・`rewind` の一般の仕様から
 
 `twice_sum` は `(lo..hi).each` で作った Enumerator を、1周目は `peek` で足してから `next` で進め、`rewind` で巻き戻し、
 2周目は `next` で足す。`range_each_enumr`、`enum_peek`・`enum_next_peeked`・`enum_peek_end`（1周目）、`enum_rewind`（終わった

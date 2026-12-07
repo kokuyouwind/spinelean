@@ -1,4 +1,4 @@
--- tests/spinelean_add/objects.rb を bin/spinelean add --by-spec したときにできるひな形を埋めた例（段階30）。
+-- tests/spinelean_add/objects.rb を bin/spinelean add --by-spec したときにできるひな形を埋めた例。
 -- harness/spinelean_add_check.rb が Specs/SpineleanObjects.lean の「メソッドの仕様（ここから下は手で書き足す）」より下をこの内容に置き換え、
 -- Lean が通ることと bin/spinelean specs が通ることを確かめる。1行目から3行目（このコメント）は置き換えるときに除く。
 

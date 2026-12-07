@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-# bin/spinelean add の確認（段階26。docs/decisions/2026-12-01-balas-by-spec.md）。make check の spinelean-smoke から呼ぶ。
+# bin/spinelean add の確認（docs/decisions/2026-12-01-balas-by-spec.md）。make check の spinelean-smoke から呼ぶ。
 #
 # 1. decide +kernel が重すぎるもの（tests/spinelean_add/heavy_fib.rb。fib(20)）を、上限を小さくして add すると、
 #    exit 1 で --by-spec を案内し、書き換えたファイルがすべて元に戻ること
@@ -10,19 +10,19 @@
 # 4. トップレベルが def と puts f(リテラル) だけのプログラム（tests/spinelean_add/calls.rb）を --by-spec で add すると、
 #    呼び出しの仕様（CallSpecs）と、それから全体の出力を示す定理（自動で証明）と、sorry を含むひな形ができて Lean が通り、
 #    bin/spinelean specs が sorry を知らせること。ひな形を埋めた例（tests/spinelean_add/SpineleanCalls.hand.lean）に置き換えると、
-#    Lean が通り、bin/spinelean specs --update と bin/spinelean specs が通ること（段階27）
+#    Lean が通り、bin/spinelean specs --update と bin/spinelean specs が通ること
 # 5. トップレベルに代入があるプログラム（tests/spinelean_add/steps.rb）を --by-spec で add すると、トップレベルの文ごとの仕様
 #    （Step<i>・Call<i>）と、それから全体の出力を示す定理（自動で証明）と、sorry を含むひな形ができて Lean が通ること。
-#    ひな形を埋めた例（tests/spinelean_add/SpineleanSteps.hand.lean）に置き換えると、Lean と bin/spinelean specs が通ること（段階28）
+#    ひな形を埋めた例（tests/spinelean_add/SpineleanSteps.hand.lean）に置き換えると、Lean と bin/spinelean specs が通ること
 # 6. トップレベルに C.new・obj.f(...)・ブロックつきの呼び出しがあるプログラム（tests/spinelean_add/objects.rb）を --by-spec で add すると、
 #    それらの文の仕様が呼び出しの仕様（Call<i>）から自動で出る形になり、ひな形を埋めた例（tests/spinelean_add/SpineleanObjects.hand.lean）に
-#    置き換えると、Lean と bin/spinelean specs が通ること（段階30）
+#    置き換えると、Lean と bin/spinelean specs が通ること
 # 7. 呼び出しが式の中に入れ子になった文（tests/spinelean_add/nested.rb）を --by-spec で add すると、文の中の呼び出しごとの仕様
 #    （Call<i>_<j>）から文の仕様が自動で出る形になり、ひな形を埋めた例（tests/spinelean_add/SpineleanNested.hand.lean）に置き換えると、
-#    Lean と bin/spinelean specs が通ること（段階31）
+#    Lean と bin/spinelean specs が通ること
 # 8. 組み込みのメソッドへのブロックつきの呼び出しと、`&` で Proc を渡す呼び出し（tests/spinelean_add/blocks.rb）を --by-spec で add すると、
 #    それらの文の仕様も呼び出しごとの仕様から自動で出る形になり、ブロックか Proc を渡してだけ呼ぶメソッドにはブロックなしの
-#    ひな形を作らず、ひな形を埋めた例（tests/spinelean_add/SpineleanBlocks.hand.lean）に置き換えると、Lean と bin/spinelean specs が通ること（段階32）
+#    ひな形を作らず、ひな形を埋めた例（tests/spinelean_add/SpineleanBlocks.hand.lean）に置き換えると、Lean と bin/spinelean specs が通ること
 #
 # add はリポジトリのファイルを書き換えるので、終わったら（失敗しても）元に戻す。
 
@@ -148,7 +148,7 @@ begin
   check(st.success?, "オブジェクトとブロックの呼び出しのひな形を埋めたあと bin/spinelean specs --update が通りません", out + err)
   restore.()
 
-  # 7. 呼び出しが式の中に入れ子になった文も、文の中の呼び出しごとの仕様（Call<i>_<j>）から自動で出る（段階31）
+  # 7. 呼び出しが式の中に入れ子になった文も、文の中の呼び出しごとの仕様（Call<i>_<j>）から自動で出る
   out, err, st = spinelean("add", "tests/spinelean_add/nested.rb", "SpineleanNested", "--by-spec")
   check(st.success?, "入れ子の呼び出しがある --by-spec の add が失敗しました", out + err)
   spec_file = gen_files("SpineleanNested").last
@@ -168,7 +168,7 @@ begin
   check(st.success?, "入れ子の呼び出しのひな形を埋めたあと bin/spinelean specs --update が通りません", out + err)
   restore.()
 
-  # 8. 組み込みのメソッドへのブロックつきの呼び出しと、& で Proc を渡す呼び出しも、呼び出しごとの仕様から自動で出る（段階32）
+  # 8. 組み込みのメソッドへのブロックつきの呼び出しと、& で Proc を渡す呼び出しも、呼び出しごとの仕様から自動で出る
   out, err, st = spinelean("add", "tests/spinelean_add/blocks.rb", "SpineleanBlocks", "--by-spec")
   check(st.success?, "ブロックと Proc を渡す呼び出しがある --by-spec の add が失敗しました", out + err)
   spec_file = gen_files("SpineleanBlocks").last

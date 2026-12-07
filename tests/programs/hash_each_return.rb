@@ -1,4 +1,4 @@
-# 段階17: each の中の return で抜けた後も、each の数が戻ってキーを足せる
+# each の中の return で抜けた後も、each の数が戻ってキーを足せる
 def f(h)
   h.each { |k, v| return k }
   0

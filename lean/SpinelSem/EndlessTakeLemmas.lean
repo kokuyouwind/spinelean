@@ -1,9 +1,9 @@
 import SpinelSem.EndlessAseqLemmas
 
 /-!
-# 段階86: 終わりのない列の `take(n)`・`find`・`take_while`
+# 終わりのない列の `take(n)`・`find`・`take_while`
 
-docs/decisions/2026-12-05-endless-take-chunk-raise.md。段階85 の約束ごと `PackUntilW`（遅くとも `N` 番目で `break` すれば止まる。
+docs/decisions/2026-12-05-endless-take-chunk-raise.md。約束ごと `PackUntilW`（遅くとも `N` 番目で `break` すれば止まる。
 `YieldProtocol.lean`）を前提にして、Enumerator の `find`・`take_while` の一般の仕様を、自分では終わらない `%each_pack` にも
 使える形にする。`take(n)` は `first(n)` と証明を共有した（`EndlessAseqLemmas.lean` の `enumr_take_untilW`）。
 

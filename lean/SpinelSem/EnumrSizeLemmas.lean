@@ -2,7 +2,7 @@ import SpinelSem.AseqSizeLemmas
 import SpinelSem.MapWithIndexLemmas
 
 /-!
-# 段階123: ArithmeticSequence でない Enumerator の `size`
+# ArithmeticSequence でない Enumerator の `size`
 
 docs/decisions/2026-12-07-enumerator-size.md。
 -/

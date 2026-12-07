@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-# harness/locate.rb の自己検査（段階24。make check の spinelean-smoke）。
+# harness/locate.rb の自己検査（make check の spinelean-smoke）。
 # tests/programs/*.rb を、印を入れたものと入れないもので意味論（両モード）で実行し、印を除いた stdout・終了ステータス・
 # 例外のクラスが同じかを確かめる（印を入れても、止まる場所までの動きが変わらないこと）。
 # 印の分だけ fuel を多く使うので、元が fuel 切れでなく印を入れたものだけ fuel 切れなら、比べずに数える

@@ -1,4 +1,4 @@
-# 段階45: 残りの Enumerable と、Array・Range の each_with_object、Range・Integer の step（docs/decisions/2026-12-02-enum-more.md）
+# 残りの Enumerable と、Array・Range の each_with_object、Range・Integer の step（docs/decisions/2026-12-02-enum-more.md）
 class Shelf
   include Enumerable
 

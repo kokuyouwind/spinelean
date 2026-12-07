@@ -1,4 +1,4 @@
-# 段階92: ブロックが受け手そのものを書き換える Hash・include Enumerable の uniq
+# ブロックが受け手そのものを書き換える Hash・include Enumerable の uniq
 # spinel-bug: reports/2026-12-05-enum-uniq-reads-first.md
 # CRuby の Enumerable#uniq は each でブロックを呼ぶ。Hash の each（st_foreach）は毎回いまの組の値を読み直すので、
 # ブロックがまだ読んでいない組の値を書き換えると、その値を読む。each の間に新しいキーを足すと RuntimeError になる。

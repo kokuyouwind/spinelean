@@ -1,7 +1,7 @@
 import SpinelSem.BlockCtlLemmas
 
 /-!
-# 段階8: Proc の仕様の証明の補題
+# Proc の仕様の証明の補題
 
 - とらえられる変数（`cvar` / `cassign`）の読み書き（`cvar_run`・`cassign_cell`・`cassign_plain`）
 - Proc の呼び出し `p.call(vs)` は、メソッド表の呼び出し先を名前 `procCallName` で呼ぶ（`dispatch_proc`）。

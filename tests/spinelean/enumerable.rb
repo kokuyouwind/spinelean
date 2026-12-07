@@ -1,4 +1,4 @@
-# 段階44: include Enumerable のうち、spinelean の Ruby の外の形（bin/spinelean check の説明の確認）
+# include Enumerable のうち、spinelean の Ruby の外の形（bin/spinelean check の説明の確認）
 class NoEach
   include Enumerable
   def size

@@ -1,7 +1,7 @@
 import SpinelSem.FloatModLemmas
 
 /-!
-# 段階47: Float の `step` の性質
+# Float の `step` の性質
 
 docs/decisions/2026-12-02-float-step.md。意味論の Float の `step`（`fstepO`）は、CRuby の `ruby_float_step` と同じく、
 回数を先に計算して（`floatStepSize`）、`i` 回目の値を `i * unit + beg` で作り、終わりを越えたら終わりの値にする（`floatStepAt`）。

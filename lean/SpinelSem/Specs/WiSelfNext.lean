@@ -43,7 +43,7 @@ theorem wsnMs_nodef (f : String)
   rcases hf with rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 /-!
-### 段階116: `with_index` の Enumerator を、同じ Enumerator の `next` を呼ぶブロックで回す
+### `with_index` の Enumerator を、同じ Enumerator の `next` を呼ぶブロックで回す
 
 `scaled_next(xs, o)` は `e = xs.each.with_index(o)` の `e.map { |x, i| x * e.next[1] }`。`map` は `e` の `%each_pack` から組
 `[xs[i], o + i]` を受け取る（`arr_wi_chunkStopsE`。ブロックの中の `e.next` が `e` の位置を書き換えてよい）。`i` 回目のブロックでは

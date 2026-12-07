@@ -3,7 +3,7 @@ import SpinelSem.StringLemmas
 namespace SpinelSem
 
 /-!
-# `&&`・`||`・`!`・`case/when` を使う仕様の証明のための補題（段階10）
+# `&&`・`||`・`!`・`case/when` を使う仕様の証明のための補題
 
 docs/decisions/2026-12-01-logic-case.md。
 

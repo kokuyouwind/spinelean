@@ -1,4 +1,4 @@
-# 段階69: chunk・chunk_while・slice_when の Enumerator の take_while
+# chunk・chunk_while・slice_when の Enumerator の take_while
 # 先頭から続く、偶奇が同じものが2つ以上並ぶ区切り（chunk の Enumerator の take_while）
 def long_head_runs(xs)
   xs.chunk { |x| x.even? }.take_while { |_k, v| v.size >= 2 }

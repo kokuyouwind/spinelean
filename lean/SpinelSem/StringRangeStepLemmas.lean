@@ -1,7 +1,7 @@
 import SpinelSem.StringRangeLemmas
 
 /-!
-# 段階119: String の Range の整数の幅の `step`
+# String の Range の整数の幅の `step`
 
 docs/decisions/2026-12-06-string-range-step.md。String の Range の `step(k) { ... }` は、CRuby の `range_step` の String の枝と同じく、
 `rb_str_upto_each` の要素（`StrWalk`）を数え `c` で数え、0 になった要素だけをブロックに渡す（`strStepO`・`walkEveryLoop`）。

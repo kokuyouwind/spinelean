@@ -44,7 +44,7 @@ theorem resMs_nodef (f : String)
   rcases hf with rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 /-!
-### 段階115: ブロックなしの `reverse_each` の Enumerator の `map`
+### ブロックなしの `reverse_each` の Enumerator の `map`
 
 `rev_scaled(xs, m)` は `e = xs.reverse_each` の `e.map { |x| x * m }`。Enumerator の `map` は `%each_pack` で値を受け取り
 （`enumr_map_stopsE`）、`%each_pack` は配列の `reverse_each` に任せて要素を後ろから渡す（`rev_enum_chunkStopsE`）。
@@ -144,7 +144,7 @@ theorem rev_scaled_call (k pa : Nat) (xs : List Int) (m : Int) (c : Ctx) (st : S
   exact ⟨_, table_call (m := ReverseEachSpec.«rev_scaled») rfl rfl hb, ho, ha'⟩
 
 /-!
-### 段階115: ブロックつきの `Array#reverse_each`
+### ブロックつきの `Array#reverse_each`
 
 `horner(ds, b)` は `n = 0` から `ds.reverse_each { |d| n = n * b + d }`。`reverse_each` は配列を書き換えないブロックに要素を後ろから
 渡す（`arr_reverse_each_stopsE`）。`i` 回目のブロックは `ds` の後ろから `i + 1` 番目の数字を受け取り、`n` は後ろの `i` 個の数字を

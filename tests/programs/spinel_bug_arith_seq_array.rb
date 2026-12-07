@@ -1,5 +1,5 @@
 # spinel-bug: reports/2026-12-04-arith-seq-array.md
-# 段階81: Spinel はブロックなしの step が返す ArithmeticSequence を配列として作る。配列との == が true になり、
+# Spinel はブロックなしの step が返す ArithmeticSequence を配列として作る。配列との == が true になり、
 # Float の列の first が Float になり、each_with_index が元の Range ではなく配列を返す
 s = 1.step(10, 3)
 p(s == [1, 4, 7, 10])

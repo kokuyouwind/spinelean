@@ -79,10 +79,10 @@ theorem GenFn.programMany_noWhile (f : GenFn) (calls : List (List Int)) :
   intro xs _
   simp [Function.comp, TopStmt.hasWhile, Expr.hasWhile, Expr.hasWhileList, hasWhileList_map_int]
 
-/-! ## DSL から生成したメソッドは、`return` を含む proc を書かない（段階16）
+/-! ## DSL から生成したメソッドは、`return` を含む proc を書かない
 
 本体に `return` を含む proc を書いたメソッドだけが、呼び出しの印を置く（`withHomeO`）。生成したメソッドは置かないので、
-呼び出しは段階15 までと同じ。 -/
+呼び出しはそれまでと同じ。 -/
 
 mutual
 theorem IExpr.toExpr_noProcRet {r : Expr} (hr : r.hasProcRet = false) :

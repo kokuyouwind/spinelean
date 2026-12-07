@@ -1,7 +1,7 @@
 import SpinelSem.SliceMapLemmas
 
 /-!
-# 段階66: Enumerator の `partition`・`take_while`
+# Enumerator の `partition`・`take_while`
 
 docs/decisions/2026-12-03-enumr-partition.md。Enumerator の `partition`・`take_while` は、Enumerable の本体の `each` を
 `%each_pack` にしたもの。`%each_pack` の前提の形（`ChunkYieldsW`・`PackStopsW`）と、`partition` が書き換えてよい番地 `PartW` は
@@ -243,7 +243,7 @@ theorem enumr_chunk_partition {ms : Methods} {k a w b p : Nat} {fs : List (Strin
   enumr_partition_yieldsW hms (enumr_chunk_packP (k := k) hms0 hms1 hms2 hf hrecv hmeth hw ha hlen hfuel hkey hplain)
     Y st J hst hJe hJh hJq hJ0 hY
 
-/-- `enumr_slice_partition` の、Proc が真偽値以外も返してよい形（段階67）: 呼び出しの値 `v` は何でもよく、その真偽（`v.truthy`）が `g a x` であればよい。 -/
+/-- `enumr_slice_partition` の、Proc が真偽値以外も返してよい形: 呼び出しの値 `v` は何でもよく、その真偽（`v.truthy`）が `g a x` であればよい。 -/
 theorem enumr_slice_partition_v (inv : Bool) {ms : Methods} {k a w b p : Nat} {fs : List (String × Value)} {c : Ctx} {h : Heap}
     {ys : List Value} {g : Value → Value → Bool}
     (hms : NoDef ms "Enumerator#partition&")
@@ -277,7 +277,7 @@ theorem enumr_slice_partition_v (inv : Bool) {ms : Methods} {k a w b p : Nat} {f
     Y st J hst hJe hJh hJq hJ0 hY
 
 /-- **`chunk_while`・`slice_when` の Enumerator の `partition`**: 区切りの配列を順にブロックに渡し、ブロックの値が truthy な区切りと
-そうでない区切りに分けた2つの配列の組を返す。 段階67 で `enumr_slice_partition_v` の系にした（主張は変えていない）。 -/
+そうでない区切りに分けた2つの配列の組を返す。 `enumr_slice_partition_v` の系にした（主張は変えていない）。 -/
 theorem enumr_slice_partition (inv : Bool) {ms : Methods} {k a w b p : Nat} {fs : List (String × Value)} {c : Ctx} {h : Heap}
     {ys : List Value} {g : Value → Value → Bool}
     (hms : NoDef ms "Enumerator#partition&")
@@ -309,7 +309,7 @@ theorem enumr_slice_partition (inv : Bool) {ms : Methods} {k a w b p : Nat} {fs 
       HeapUpd (fun j => h.length ≤ j) h s'.heap ∧ J (sliceRuns (sliceCut inv g) ys).length ts fs s' :=
   enumr_slice_partition_v (inv := inv) (ms := ms) (k := k) (a := a) (w := w) (b := b) (p := p) (fs := fs) (c := c) (h := h) (ys := ys) (g := g) (hms := hms) (hms0 := hms0) (hms1 := hms1) (hms2 := hms2) (hf := hf) (hrecv := hrecv) (hmeth := hmeth) (hw := hw) (ha := ha) (hfuel := hfuel) (Y := Y) (st := st) (J := J) (hst := hst) (hJe := hJe) (hJh := hJh) (hJq := hJq) (hJ0 := hJ0) (hY := hY) (hcall := fun a ha x hx k' c' s hm hs => ⟨_, hcall a ha x hx k' c' s hm hs, by cases g a x <;> rfl⟩)
 
-/-- `enumr_slice_partition_sel` の、Proc が真偽値以外も返してよい形（段階67）: 呼び出しの値 `v` は何でもよく、その真偽（`v.truthy`）が `g a x` であればよい。 -/
+/-- `enumr_slice_partition_sel` の、Proc が真偽値以外も返してよい形: 呼び出しの値 `v` は何でもよく、その真偽（`v.truthy`）が `g a x` であればよい。 -/
 theorem enumr_slice_partition_sel_v (inv : Bool) {ms : Methods} {k a w b p : Nat} {fs : List (String × Value)} {c : Ctx}
     {h : Heap} {ys : List Value} {g : Value → Value → Bool} {sel : List Value → Bool}
     (hms : NoDef ms "Enumerator#partition&")
@@ -370,7 +370,7 @@ theorem enumr_slice_partition_sel_v (inv : Bool) {ms : Methods} {k a w b p : Nat
 
 /-- **`chunk_while`・`slice_when` の Enumerator の `partition`（区切りで読む形）**: ブロックの値が truthy かどうかが区切りごとに
 `sel` で決まるなら、結果の組の1つ目は区切りのうち `sel` が true のもの、2つ目は false のものを順に並べた配列（どちらの区切りの
-配列も呼び出しの中で新しく作ったもの）。ブロックは状態の不変条件 `I` を保ち、ヒープの末尾に足すだけのものとする。 段階67 で `enumr_slice_partition_sel_v` の系にした（主張は変えていない）。 -/
+配列も呼び出しの中で新しく作ったもの）。ブロックは状態の不変条件 `I` を保ち、ヒープの末尾に足すだけのものとする。 `enumr_slice_partition_sel_v` の系にした（主張は変えていない）。 -/
 theorem enumr_slice_partition_sel (inv : Bool) {ms : Methods} {k a w b p : Nat} {fs : List (String × Value)} {c : Ctx}
     {h : Heap} {ys : List Value} {g : Value → Value → Bool} {sel : List Value → Bool}
     (hms : NoDef ms "Enumerator#partition&")
@@ -417,7 +417,7 @@ theorem builtinEnumTarget_enumrTakeWhile :
 
 /-- **Enumerator の `take_while` の一般の仕様（3つの終わり方をまとめた形）**: `enumr_take_while_stopsW`（`%each_pack` が正常に終わるか、
 ブロックの `break` で止まる）と `enumr_take_while_errStopsW`（`TakeWhileErrLemmas.lean`。`%each_pack` が `n` 個を渡したあと例外で止まるか、
-その前にブロックが偽を返して止まる）と、段階86 の自分では終わらない `%each_pack`（`PackUntilW`。`N` 番目までにブロックが偽を
+その前にブロックが偽を返して止まる）と、自分では終わらない `%each_pack`（`PackUntilW`。`N` 番目までにブロックが偽を
 返すこと、つまり `J (N + 1)` が成り立たないことを前提にする。`EndlessTakeLemmas.lean` の `enumr_aseq_inf_take_while`）を1つにまとめたもの。メソッドを開くところとブロック1回ぶんの議論は2つの場合で同じなので、
 証明を共有する。`pack` は Enumerator の `%each_pack` の呼び出し（`hpk`）。前提の意味は `enumr_take_while_stopsW` の説明を見る。 -/
 theorem enumr_take_while_endW {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} {R : Nat → Heap → Value → Prop}
@@ -631,7 +631,7 @@ theorem ArrEnumAt.recv {h : Heap} {a b i : Nat} (hE : ArrEnumAt h a b i) : ArrEn
 def EnumRecv (h : Heap) (a : Nat) (rv : Value) : Prop :=
   ∃ fs, fieldsGet h a = some fs ∧ Env.lookup fs enumrRecv = rv ∧ Env.lookup fs enumrMeth = .sym "each"
 
-/-- **組み込みの `each` の、途中で止まりうる繰り返し**（段階111）: 受け手 `rv` のブロックつきの `each` は、値の列 `ys` を順にブロックに
+/-- **組み込みの `each` の、途中で止まりうる繰り返し**: 受け手 `rv` のブロックつきの `each` は、値の列 `ys` を順にブロックに
 渡し、ブロックが失敗したらその失敗で止まる。不変条件 `I` から、繰り返しのあいだ保たれる性質 `Inv`（配列なら、配列が `ys` のまま
 であること）が出るものとする。`each_arr_stops`（配列）と `each_range_stops`（Range）をこの形で使う。 -/
 def EachStopsOn (rv : Value) (ys : List Value) (Inv : St → Prop) : Prop :=
@@ -655,7 +655,7 @@ theorem eachStopsOn_range (lo up : Int) (x : Bool) (Inv : St → Prop) :
       simpa [rangeVals_getElem] using hstep i hi' s hs)
     (by simpa using hb) (by simpa using h0) |>.imp (fun ⟨s', h, hI⟩ => ⟨s', h, by simpa using hI⟩) id
 
-/-- **`each` の Enumerator の `each`・`%each_pack`（Enumerator 自身を書き換えてよい形、受け手を問わない形）**（段階111）:
+/-- **`each` の Enumerator の `each`・`%each_pack`（Enumerator 自身を書き換えてよい形、受け手を問わない形）**:
 番地 `a` の Enumerator が値 `rv` の `each` を覚えていれば（呼ぶときの状態の前提 `EnumRecv`）、`e.each { ... }`・`%each_pack` は
 `rv` の `each` が渡す値の列 `ys` を順にブロックに渡す（`EachStopsOn`）。ブロックは途中で `break` か例外で抜けてよく、そのときは
 `each` も同じ失敗で終わる。覚えた受け手とメソッドを読むのは呼んだときの1回だけなので、ブロックは Enumerator の番地 `a` を
@@ -838,7 +838,7 @@ theorem enumr_arr_take_while {ms : Methods} {k a b : Nat} {fs : List (String × 
   subst hv
   exact hY i hi vs s hJ hu hl
 
-/-- **Range の `each` の Enumerator の `each`・`%each_pack`（Enumerator 自身を書き換えてよい形）**（段階111）: 番地 `a` の
+/-- **Range の `each` の Enumerator の `each`・`%each_pack`（Enumerator 自身を書き換えてよい形）**: 番地 `a` の
 Enumerator が Range `lo..up` の `each` を覚えていれば、`e.each { ... }`・`%each_pack` は Range の要素を順にブロックに渡す。
 ブロックは途中で `break` か例外で抜けてよく、Enumerator の番地 `a` を書き換えてよい（`arr_enum_chunkStopsE` の Range 版）。 -/
 theorem range_enum_chunkStopsE {g : String} (hg : g = "Enumerator#%each_pack" ∨ g = "Enumerator#each") {W : Nat → Prop}
@@ -874,7 +874,7 @@ theorem range_enum_chunkStopsW {g : String} (hg : g = "Enumerator#%each_pack" �
     · exact .inr (.inl ⟨d, w, s', h1, hQ⟩))
   simpa using this
 
-/-- Range の `each` の Enumerator の `%each_pack`（書き換えてよい番地つき、途中で止まりうる形）。段階111 から
+/-- Range の `each` の Enumerator の `%each_pack`（書き換えてよい番地つき、途中で止まりうる形）。
 `range_enum_chunkStopsW` の系。 -/
 theorem range_packStopsW {W : Nat → Prop} {ms : Methods} {k a : Nat} {lo up : Int} {x : Bool} {fs : List (String × Value)}
     {c : Ctx} {h : Heap} (hms : EnumrFree ms) (haW : ¬ W a) (hf : fieldsGet h a = some fs)

@@ -1,7 +1,7 @@
 import SpinelSem.GroupTallyEnumLemmas
 
 /-!
-# 段階96: 組み込みの Hash の `group_by`（状態を変えるブロック）
+# 組み込みの Hash の `group_by`（状態を変えるブロック）
 
 docs/decisions/2026-12-05-group-by-hash.md。Hash の Enumerable の本体は `each` の代わりに `%each_assoc` で組を渡す。組ごとに
 新しい配列 `[k, v]` をヒープの末尾に作ってブロックに渡すので、`group_by` の値の配列の中身は組の配列の番地の列になる。
@@ -9,7 +9,7 @@ docs/decisions/2026-12-05-group-by-hash.md。Hash の Enumerable の本体は `e
 - `hash_group_by_blk_mut_inv`: 受け手の Hash の組の値も書き換えうるブロックの `group_by`。結果は、組ごとに作った配列の番地の列
   `qs`（`PairsAt`）を要素の列にした `GroupAt`
 - `hash_group_by_blk_inv`: Hash を書き換えないブロックの形（上の系）
-- `hash_group_by_blk_end`（段階98）: ブロックが例外を起こしてもよい形。`hash_group_by_blk_mut_inv` はこの系
+- `hash_group_by_blk_end`: ブロックが例外を起こしてもよい形。`hash_group_by_blk_mut_inv` はこの系
 
 値の配列の番地 `ps` と組の配列の番地 `qs` はどちらもヒープの末尾に作るので、互いに違うことを繰り返しの不変条件で追う
 （`group_by` が値の配列を書き換えても組の配列は変わらない）。
@@ -51,7 +51,7 @@ theorem builtinEnumTarget_hashGroupBy :
   with_unfolding_all rfl
 
 /-- `group_by` の本体のブロックの1回で、利用者のブロックが例外を起こすと、本体も同じ例外で止まる（ローカル変数と `frames` のほかは
-ブロックの後の状態のまま。段階98）。 -/
+ブロックの後の状態のまま）。 -/
 theorem group_blk_step_exc {call : Callee} {c : Ctx} {ub : Blk} (hc : c.blk = some ub) {L : Nat} {ps : List Nat}
     {l kl : List Value} {x : Value} {s s1 : St} {cl m : String} {r : Value} (hI : GroupInv L ps l kl s)
     (hrun : ub [x] { s with env := s.env.set "%x" x } = (.error (.exc cl m r), s1)) :
@@ -65,8 +65,8 @@ theorem group_blk_step_exc {call : Callee} {c : Ctx} {ub : Blk} (hc : c.blk = so
   rw [hrun]
   simp [bindO, handleO, excO]
 
-/-- **組み込みの Hash の `group_by`（受け手も書き換えうるブロック・例外で止まりうる形、段階98）**: `hash_group_by_blk_mut_inv` の
-条件で、ブロックが例外を起こしてもよい形（段階92 の `hash_uniq_blk_end` と同じ形）。ある回でブロックが例外を起こし、そのときの状態で
+/-- **組み込みの Hash の `group_by`（受け手も書き換えうるブロック・例外で止まりうる形）**: `hash_group_by_blk_mut_inv` の
+条件で、ブロックが例外を起こしてもよい形（`hash_uniq_blk_end` と同じ形）。ある回でブロックが例外を起こし、そのときの状態で
 `Q` が成り立つなら、`group_by` も同じ例外で止まり、Hash の `each` の数は元に戻る（そのあとは Hash に新しいキーを足せる）。`Q` は、
 ローカル変数（`env`）と `frames`、Hash `a` の `each` の数の書き換えで変わらないものにする。 -/
 theorem hash_group_by_blk_end {ms : Methods} {k a : Nat} {es0 es : List (Value × Value)} {d : Value} {n : Nat}
@@ -233,7 +233,7 @@ theorem hash_group_by_blk_end {ms : Methods} {k a : Nat} {es0 es : List (Value �
     have hqa : q ≠ a := fun h => hw (.inr h)
     rw [List.getElem?_set_ne (Ne.symm hqa)]; exact hu.2 q hq hw
 
-/-- **組み込みの Hash の `group_by`（受け手も書き換えうるブロック、段階96）**: Hash（番地 `a`、はじめの組 `es0`）について、
+/-- **組み込みの Hash の `group_by`（受け手も書き換えうるブロック）**: Hash（番地 `a`、はじめの組 `es0`）について、
 `%each_assoc` が `i` 回目に読む組を `es[i]`（`es` は `es0` と同じ数）とする。`i` 回目の前（不変条件 `J i`）に Hash の `i` 番目の
 組が `es[i]` で、ブロックが `i` 番目の組の新しい配列 `[k, v]`（番地 `p`）を受けて Hash のキーにできる種類の値 `ks[i]`
 （`hashKeyLike`。NaN は列の中に多くても1つ）を返し、Hash の組の値だけを書き換えて（既定値と `each` の数は変えない）`J i` を
@@ -267,7 +267,7 @@ theorem hash_group_by_blk_mut_inv {ms : Methods} {k a : Nat} {es0 es : List (Val
     (fun _ _ _ _ _ h _ => h) hJ0 hcur (fun i hi s p es' hJ hu hsa hp => .inl (hblk i hi s p es' hJ hu hsa hp))).elim id
     (fun ⟨_, _, _, _, _, h⟩ => h.elim)
 
-/-- **組み込みの Hash の `group_by`（状態を変えるブロック、段階96）**: Hash（番地 `a`、組 `es`）について、ブロックが `i` 番目の
+/-- **組み込みの Hash の `group_by`（状態を変えるブロック）**: Hash（番地 `a`、組 `es`）について、ブロックが `i` 番目の
 組の新しい配列 `[k, v]`（番地 `p`）を受けて Hash のキーにできる種類の値 `ks[i]`（`hashKeyLike`。NaN は列の中に多くても1つ）を
 返し、不変条件 `J i` を `J (i + 1)` に進めるなら、`group_by` は新しい Hash（番地 `st.heap.length`）を返し、組ごとに作った配列の
 番地の列 `qs` は `es` を順に指し（`PairsAt`）、結果の Hash の組と値の配列は要素の列を `qs.map (.ref "Array")` にした `GroupAt`。

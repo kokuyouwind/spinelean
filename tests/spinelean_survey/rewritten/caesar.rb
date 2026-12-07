@@ -1,4 +1,4 @@
-# tests/spinelean_survey/caesar.rb を check の案どおりに書き換えたもの（段階34: each_char → chars.each、String の << → s = s + t）
+# tests/spinelean_survey/caesar.rb を check の案どおりに書き換えたもの（each_char → chars.each、String の << → s = s + t）
 def shift_char(ch, n)
   code = ch.ord
   if code >= 97 && code <= 122

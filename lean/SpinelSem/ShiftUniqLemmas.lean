@@ -1,7 +1,7 @@
 import SpinelSem.ArrayIndexLemmas
 
 /-!
-# 段階78: ブロックつきの Array#uniq・Array#delete の一般の仕様と Array#shift
+# ブロックつきの Array#uniq・Array#delete の一般の仕様と Array#shift
 
 docs/decisions/2026-12-03-shift-uniq-block.md。
 
@@ -12,10 +12,10 @@ docs/decisions/2026-12-03-shift-uniq-block.md。
 - `arr_delete_blk_int_call`: Integer の配列のブロックつきの `delete(n)`。`n` があればブロックを呼ばずに取り除き、
   なければ状態を変えずにブロックの値を返す
 - `arr_shift_run`・`arr_shift_n_run`: `shift`・`shift(n)`
-- 段階88（docs/decisions/2026-12-05-stateful-uniq.md）: 状態を変えるブロックの `uniq`（`arr_uniq_blk_inv`。結果はキーの列を別に
+- docs/decisions/2026-12-05-stateful-uniq.md: 状態を変えるブロックの `uniq`（`arr_uniq_blk_inv`。結果はキーの列を別に
   与えた `uniqKeysL`）と、要素が1つ以下の `arr_uniq_blk_short`。`arr_uniq_blk_call` はこの2つの系
-- 段階90（docs/decisions/2026-12-05-uniq-mutating-block.md）: 元の配列も書き換えうるブロックの `uniq`（`arr_uniq_blk_mut_inv`。
-  `each` が `i` 番目に読む要素の列を与える）。段階89 の `arr_uniq_blk_eql_inv` はこの系
+- docs/decisions/2026-12-05-uniq-mutating-block.md: 元の配列も書き換えうるブロックの `uniq`（`arr_uniq_blk_mut_inv`。
+  `each` が `i` 番目に読む要素の列を与える）。`arr_uniq_blk_eql_inv` はこの系
 -/
 
 namespace SpinelSem
@@ -147,7 +147,7 @@ theorem uniqByL_comp_inj {α β δ : Type} [DecidableEq β] [DecidableEq δ] (h 
       simp only [hm, hm', ite_false]
 
 
-/-! ## `eql?` で比べる uniq（段階89。docs/decisions/2026-12-05-float-hash-keys.md） -/
+/-! ## `eql?` で比べる uniq（docs/decisions/2026-12-05-float-hash-keys.md） -/
 
 /-- キーの関数が列の上で同じなら、選ばれる要素も同じ。 -/
 theorem uniqByL_congr {α β : Type} [DecidableEq β] {f g : α → β} {xs : List α} (h : ∀ x ∈ xs, f x = g x) :
@@ -171,7 +171,7 @@ theorem nan_before_none {ks : List Value} (h : ks.countP isNaNKey ≤ 1) {i : Na
   intro v hv
   simpa using List.countP_eq_zero.1 h0 v hv
 
-/-- **組み込みの Array の `uniq`（ブロックなし、`eql?` で比べる。段階89）**: 要素がどれも Hash のキーにできる種類の値
+/-- **組み込みの Array の `uniq`（ブロックなし、`eql?` で比べる）**: 要素がどれも Hash のキーにできる種類の値
 （`hashKeyLike`: Integer・String・Symbol・nil・true・false・Float）で、NaN が多くても1つなら、`uniq` は前から見て `eql?` で
 はじめて出た要素だけを残した列 `uniqByL keyNorm xs`（-0.0 と 0.0 は同じとみなし、先に出たほうを残す）の新しい配列を返す。
 出力は変えず、ヒープは末尾が伸びる（長さが2以上なら、作業用の Hash と結果の配列）だけ。NaN が2つあると、同じオブジェクトか
@@ -279,8 +279,8 @@ theorem arr_uniq_eql_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx}
 
 /-- **組み込みの Array の `uniq`**（ブロックなし。`rb_ary_uniq`）: 要素がどれも Hash のキーにできる値（`hashKeyOk`: Integer・String・
 Symbol・nil・true・false、NaN でも -0.0 でもない Float）なら、`uniq` は前から見てはじめて出た要素だけを残した列 `uniqL xs` の
-新しい配列を返す。出力は変えず、ヒープは末尾が伸びる（長さが2以上なら、作業用の Hash と結果の配列）だけ。段階89 から
-`arr_uniq_eql_call` の系（主張は段階77 のまま。段階89 で ArrayIndexLemmas.lean から移した）。 -/
+新しい配列を返す。出力は変えず、ヒープは末尾が伸びる（長さが2以上なら、作業用の Hash と結果の配列）だけ。
+`arr_uniq_eql_call` の系（主張は前のまま。ArrayIndexLemmas.lean から移した）。 -/
 theorem arr_uniq_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx} {st : St}
     (hms : NoDef ms "Array#uniq") (ha : arrGet st.heap b = some xs) (hfuel : xs.length < c.fuel)
     (hkey : ∀ x ∈ xs, hashKeyOk x = true) :
@@ -297,7 +297,7 @@ theorem builtinEnumTarget_arrUniq : builtinEnumTarget? "Array#uniq&" = some (ary
   with_unfolding_all rfl
 
 /-- キーの列 `ks` を要素の列 `xs` と並べて与え、キーがはじめて出た位置の要素だけを残した列。ブロックの値が呼んだときの状態で
-決まる `uniq { ... }`（段階88）の結果で、キーが要素の関数なら `uniqByL` と同じ（`uniqKeysL_map`）。 -/
+決まる `uniq { ... }`の結果で、キーが要素の関数なら `uniqByL` と同じ（`uniqKeysL_map`）。 -/
 def uniqKeysL {α β : Type} [DecidableEq β] (xs : List α) (ks : List β) : List α :=
   (uniqByL Prod.snd (xs.zip ks)).map Prod.fst
 
@@ -406,7 +406,7 @@ theorem uniq_blk_step {call : Callee} {c : Ctx} {ub : Blk} (hc : c.blk = some ub
     all_goals simp [hr, hS, hm', blockMarker]
 
 
-/-- `uniq` の本体のブロックの1回（例外で止まる形、段階92）: 利用者のブロックが例外を起こすと、本体のブロックも同じ例外で止まる。
+/-- `uniq` の本体のブロックの1回（例外で止まる形）: 利用者のブロックが例外を起こすと、本体のブロックも同じ例外で止まる。
 ヒープと出力は利用者のブロックが止まったときのまま（ローカル変数と `frames` だけ戻す）。 -/
 theorem uniq_blk_step_exc {call : Callee} {c : Ctx} {ub : Blk} (hc : c.blk = some ub) {L : Nat}
     {U : List (Value × Value)} {x : Value} {s s1 : St} {cl m : String} {r : Value} (hI : UniqInv L U s)
@@ -461,7 +461,7 @@ theorem arr_uniq_blk_short {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx
   simp [rubym, denote, selfVal, evalSelf, liftE, Env.set, List.lookup, Env.lookup, selfKey, denoteArgs_nil, denoteArgs_cons,
     dispatch, dispatchO, enumFallback, builtinEnumPlainNames, arraySendO, ha, blockMarker, hs', allocO]
 
-/-- **組み込みの Array の `uniq`（元の配列も書き換えうるブロック、段階90）**: 要素が2つ以上の配列（はじめの中身 `xs0`）について、
+/-- **組み込みの Array の `uniq`（元の配列も書き換えうるブロック）**: 要素が2つ以上の配列（はじめの中身 `xs0`）について、
 `each` が `i` 番目に読む要素を `xs[i]`（`i < N`、`N = xs.length`）とする。CRuby の `rb_ary_uniq` は長さを毎回読み直すので、
 ブロックが元の配列 `b` を書き換えると、読む要素も回数も変わる。`i` 番目を渡す前（不変条件 `J i`）に配列の `i` 番目が `xs[i]` で、
 `J N` のもとで配列の長さが `N` 以下（そこで終わる）なら、ブロックが `i` 番目の要素を受けて Hash のキーにできる種類の値 `ks[i]`
@@ -531,12 +531,12 @@ theorem arr_uniq_blk_mut_inv {ms : Methods} {k b : Nat} {xs0 xs ks : List Value}
   refine ⟨{ env := st.env, out := s'.out, heap := s'.heap, frames := s'.frames }, by simp [bindO, hr, L], rfl, hu, ?_,
     hJe _ _ _ hJ⟩
   simp [arrGet, hL1, hUn, uniqKeysL_eq, L]
-/-- **組み込みの Array の `uniq`（状態を変えるブロック、`eql?` で比べる。段階89）**: 要素が2つ以上の配列 `xs` について、
+/-- **組み込みの Array の `uniq`（状態を変えるブロック、`eql?` で比べる）**: 要素が2つ以上の配列 `xs` について、
 ブロックが `i` 番目の要素を受けて Hash のキーにできる種類の値 `ks[i]`（`hashKeyLike`。NaN は列の中に多くても1つ）を返し、不変条件 `J i` を `J (i + 1)` に進めるなら、`uniq { ... }` はキーがはじめて出た位置の
 要素だけを残した列 `uniqKeysL xs (ks.map keyNorm)`（-0.0 と 0.0 は同じキー）の新しい配列を返し、`J xs.length` が成り立つ。ブロックは呼び出し元の変数（`frames`）・出力・
 ヒープの `W` の番地を書き換え、ヒープの末尾に足してよい。`W` には元の配列の番地 `b` を入れない（入れる形は `arr_uniq_blk_mut_inv`）。
 `J` は、ローカル変数（`env`）、ヒープの末尾に足すこと、作業用の Hash と結果の配列の番地（`st.heap.length` とその次）の書き換えで
-変わらないものにする。ブロックが状態を変えないなら `arr_uniq_blk_call` になる。段階90 から `arr_uniq_blk_mut_inv` の系（主張は段階89 のまま）。 -/
+変わらないものにする。ブロックが状態を変えないなら `arr_uniq_blk_call` になる。`arr_uniq_blk_mut_inv` の系（主張は前のまま）。 -/
 theorem arr_uniq_blk_eql_inv {ms : Methods} {k b : Nat} {xs ks : List Value} {c : Ctx} {st : St} {ub : Blk}
     {W : Nat → Prop} {J : Nat → St → Prop}
     (hms : NoDef ms "Array#uniq&") (hc : c.blk = some ub) (ha : arrGet st.heap b = some xs) (hfuel : xs.length < c.fuel)
@@ -555,9 +555,9 @@ theorem arr_uniq_blk_eql_inv {ms : Methods} {k b : Nat} {xs ks : List Value} {c 
   exact arr_uniq_blk_mut_inv hms hc ha h2 hfuel hlen hkey hnan (fun j hj => (hW j hj).1) hJe hJa hJs hJ0
     (fun i hi s _ hu => ⟨xs, hu.arrGet hbW ha, List.getElem?_eq_getElem hi⟩)
     (fun s _ hu => ⟨xs, hu.arrGet hbW ha, Nat.le_refl _⟩) hblk
-/-- **組み込みの Array の `uniq`（状態を変えるブロック、段階88）**: `arr_uniq_blk_eql_inv` で、キーがどれも `hashKeyOk`（NaN でも
--0.0 でもない）の場合。結果はキーがはじめて出た位置の要素だけを残した列 `uniqKeysL xs ks`。段階89 から `arr_uniq_blk_eql_inv` の系
-（主張は段階88 のまま）。 -/
+/-- **組み込みの Array の `uniq`（状態を変えるブロック）**: `arr_uniq_blk_eql_inv` で、キーがどれも `hashKeyOk`（NaN でも
+-0.0 でもない）の場合。結果はキーがはじめて出た位置の要素だけを残した列 `uniqKeysL xs ks`。`arr_uniq_blk_eql_inv` の系
+（主張は前のまま）。 -/
 theorem arr_uniq_blk_inv {ms : Methods} {k b : Nat} {xs ks : List Value} {c : Ctx} {st : St} {ub : Blk}
     {W : Nat → Prop} {J : Nat → St → Prop}
     (hms : NoDef ms "Array#uniq&") (hc : c.blk = some ub) (ha : arrGet st.heap b = some xs) (hfuel : xs.length < c.fuel)
@@ -582,7 +582,7 @@ theorem arr_uniq_blk_inv {ms : Methods} {k b : Nat} {xs ks : List Value} {c : Ct
 /-- **組み込みの Array の `uniq`（ブロックつき）**: ブロックが状態を変えずに要素 `x` について Hash のキーにできる値（`hashKeyOk`:
 Integer・String・Symbol・nil・true・false）`q x` を返すなら、`uniq { ... }` は、キー `q x` がはじめて出た要素だけを残した列
 `uniqByL q xs` の新しい配列を返す。出力は変えず、ヒープは末尾が伸びる（長さが2以上なら、作業用の Hash と結果の配列）だけ。
-段階88 から `arr_uniq_blk_short` と `arr_uniq_blk_inv` の系（主張は段階78 のまま）。 -/
+`arr_uniq_blk_short` と `arr_uniq_blk_inv` の系（主張は前のまま）。 -/
 theorem arr_uniq_blk_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx} {st : St} {ub : Blk} {q : Value → Value}
     (hms : NoDef ms "Array#uniq&") (hc : c.blk = some ub) (ha : arrGet st.heap b = some xs) (hfuel : xs.length < c.fuel)
     (hq : ∀ x ∈ xs, ∀ s, s.frames = st.frames → ub [x] s = (.ok (q x), s))

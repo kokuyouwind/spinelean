@@ -33,11 +33,11 @@ theorem program_output (m : IntMode) :
 
 
 /-!
-### 段階72: キーが Symbol・nil の `chunk` の Enumerator の `take_while`・`drop_while`・`partition`
+### キーが Symbol・nil の `chunk` の Enumerator の `take_while`・`drop_while`・`partition`
 
 `head_pos_runs`・`after_pos_runs` は、0 を捨て（キーが nil）、符号を Symbol のキー（`:pos`・`:neg`）にした区切り `signRuns xs` の
 `take_while`・`drop_while`（`ChunkKeyWhileLemmas.lean` の `enumr_chunk_take_whileK`・`enumr_chunk_drop_whileK`）、`split_runs` は
-偶奇を Symbol のキーにした区切り `parRuns xs` の `partition`（`enumr_chunk_partition_selK`）を使う。区切りのモデルは段階70 の
+偶奇を Symbol のキーにした区切り `parRuns xs` の `partition`（`enumr_chunk_partition_selK`）を使う。区切りのモデルは
 `chunkRunsK`。`*_spec` は区切りのモデルを使わずに、返す区切りの中身（どの要素も正、など）を述べる。
 -/
 

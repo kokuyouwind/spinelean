@@ -6,7 +6,7 @@ import SpinelSem.ArrFindLemmas
 docs/decisions/2026-12-04-yield-protocol.md。`chunk`・`chunk_while`・`slice_when` の Enumerator や、配列・Range の `each` の
 Enumerator は、どれも「値を順にブロックに渡す呼び出し」で、`map`・`select`・`take_while` などの一般の仕様は、その呼び出しが
 どう振る舞うかだけを前提にする。ここには、その前提の形（述語）と、述語どうしの関係と、受け渡しの段（受けた値をそのまま
-`yield` するブロックをはさんでも述語が保たれること）を置く。段階60〜78 で補題のファイルごとに足していったものを、1つに集めた。
+`yield` するブロックをはさんでも述語が保たれること）を置く。補題のファイルごとに足していったものを、1つに集めた。
 
 ## 述語
 
@@ -21,7 +21,7 @@ Enumerator は、どれも「値を順にブロックに渡す呼び出し」で
 | `ChunkStopsW W`・`PackStopsW W`（`P` なし） | 同上 | してよい | 正常に終わり `J n`、または `break` のまま止まり `Q` |
 | `ChunkErrW W … E` | 同上 | しない | `n` 個を渡したあと失敗 `E` で止まり `J n` |
 | `ChunkErrStopsW W … E` | 同上 | してよい | 失敗 `E` で止まり `J n`、または `break` のまま止まり `Q` |
-| `PackUntilW W … N` | 同上 | 遅くとも `N` 番目でする | `break` のまま止まり `Q`（自分では終わらない。段階85） |
+| `PackUntilW W … N` | 同上 | 遅くとも `N` 番目でする | `break` のまま止まり `Q`（自分では終わらない） |
 
 ## 述語どうしの関係
 
@@ -124,7 +124,7 @@ theorem set_append_ext {H0 t : Heap} {q : Nat} (hq : H0.length ≤ q) (o : HeapO
 
 /-! ## 述語 -/
 
-/-- **区切りを順にブロックに渡す呼び出しの仕様**（段階60）: `run y st` はブロック `y` を受けて動く呼び出し。前提 `P st` のもとで、
+/-- **区切りを順にブロックに渡す呼び出しの仕様**: `run y st` はブロック `y` を受けて動く呼び出し。前提 `P st` のもとで、
 `i < n` についてそのときのヒープで `R i` を満たす値を順にブロックに渡す。ブロックはヒープの末尾に足してよく、不変条件 `J i` を
 `J (i + 1)` に進めるなら、呼び出しは正常に終わり、ローカル変数を変えず、ヒープは末尾に足すだけで、`J n` が成り立つ。 -/
 def ChunkYields (run : Blk → St → Outcome Value) (P : St → Prop) (h : Heap) (n : Nat) (R : Nat → Heap → Value → Prop) : Prop :=
@@ -146,7 +146,7 @@ def ChunkYieldsW (W : Nat → Prop) (run : Blk → St → Outcome Value) (P : St
       ∃ v' s', y [v] s = (.ok v', s') ∧ s'.env = s.env ∧ HeapUpd W s.heap s'.heap ∧ J (i + 1) s') →
     ∃ r s', run y st = (.ok r, s') ∧ s'.env = st.env ∧ HeapUpd W h s'.heap ∧ J n s'
 
-/-- **書き換えてよい番地つきで、途中で止まりうる `%each_pack`**: `ChunkYieldsW` に、ブロックが `break` で抜ける場合（段階53 の
+/-- **書き換えてよい番地つきで、途中で止まりうる `%each_pack`**: `ChunkYieldsW` に、ブロックが `break` で抜ける場合（
 `PackSeqR` の形）を足したもの。ブロックが番地 `W` だけを書き換えて（とヒープの末尾に足して）`J i` を `J (i + 1)` に進めるなら
 正常に終わり、`break` で抜けるならその失敗で終わる。 -/
 def PackStopsW (W : Nat → Prop) (run : Blk → St → Outcome Value) (h : Heap) (n : Nat) (R : Nat → Heap → Value → Prop) : Prop :=
@@ -197,7 +197,7 @@ def ChunkErrStopsW (W : Nat → Prop) (run : Blk → St → Outcome Value) (P : 
       ((r = .error E ∧ HeapUpd W h s'.heap ∧ ∃ (e : Env) (F : List Env), J n { s' with env := e, frames := F }) ∨
         (∃ e, r = .error e ∧ Q e s'))
 
-/-- **ブロックが `break` か例外で抜けてよい形**（段階113）: `ChunkStopsW` の、ブロックが例外で抜けてもよい形。ブロックが例外で
+/-- **ブロックが `break` か例外で抜けてよい形**: `ChunkStopsW` の、ブロックが例外で抜けてもよい形。ブロックが例外で
 抜けたら、呼び出しも同じ例外で止まる。例外で抜けたときの状態の前提 `Q` は、ローカル変数（`env`）によらないものとして渡す
 （例外で抜けると、途中の呼び出しがローカル変数を戻すため）。`frames` は途中の呼び出しが積んだ分を戻すので、ブロックが抜けたときの
 ままになる。`ChunkStopsW` はその系（`chunkStopsW_of_chunkStopsE`）。 -/
@@ -381,7 +381,7 @@ theorem fwdBlk_exc {call : Callee} {c0 : Ctx} {ls : List String} {Y : Blk} {E0 :
   simp [bindParams, yieldArgs_one, enumX, denote, rubym, denoteArgs_cons, denoteArgs_nil, var, Env.lookup_set_self,
     yieldM, yieldO, hm1, hY2]
 
-/-- **受け渡しの段（書き換えてよい番地つき）**: 段階60 の `chunkYields_fwd` の `ChunkYieldsW` 版。 -/
+/-- **受け渡しの段（書き換えてよい番地つき）**: `chunkYields_fwd` の `ChunkYieldsW` 版。 -/
 theorem chunkYieldsW_fwd {W : Nat → Prop} {inner : Blk → St → Outcome Value} {h : Heap} {n : Nat}
     {R : Nat → Heap → Value → Prop}
     {ls : List String} (hrs : ∀ (E : Env) (v : Value), List.lookup "%x" E = none → (∀ z ∈ ls, List.lookup z E = none) →
@@ -455,7 +455,7 @@ theorem chunkStopsW_fwd {W : Nat → Prop} {inner : Blk → St → Outcome Value
     erw [hrun]
     simp [Nat.ne_of_lt hd]
 
-/-- **受け渡しの段（例外で抜けてよい形）**: `chunkStopsW_fwd` の `ChunkStopsE` 版（段階113）。外のブロックが例外で抜ければ、
+/-- **受け渡しの段（例外で抜けてよい形）**: `chunkStopsW_fwd` の `ChunkStopsE` 版。外のブロックが例外で抜ければ、
 受け渡しのブロックと中の呼び出しを素通りし、受け渡しの呼び出し（`callBlockO`）が積んだ変数を戻して同じ例外で止まる。 -/
 theorem chunkStopsE_fwd {W : Nat → Prop} {inner : Blk → St → Outcome Value} {h : Heap} {n : Nat}
     {R : Nat → Heap → Value → Prop}
@@ -596,7 +596,7 @@ def blockCallEnd (E : Env) (x : Outcome Value) : Outcome Value :=
 
 /-- **メソッドをはさむ受け渡しの段（途中で止まりうる形）**: 呼び出し `run` が、メソッドのローカル変数 `E0` で始めて、受けた値を
 そのまま `yield` するブロックをつけて `inner` を呼ぶだけのメソッドなら（`hrun`）、`inner` の `PackStopsW` から `run` の `ChunkStopsW` が
-従う。`hrun` は呼ぶときの状態の前提 `P` のもとで示せばよい（段階112。たとえば Enumerator が覚えた受け手を `P` から読むので、ブロックが
+従う。`hrun` は呼ぶときの状態の前提 `P` のもとで示せばよい（たとえば Enumerator が覚えた受け手を `P` から読むので、ブロックが
 Enumerator の番地を書き換えてよい）。`hrs` と `hE0` は、受け渡しのブロックの変数 `%x`・`ls` がメソッドのローカル変数と重ならないこと。 -/
 theorem chunkStopsW_layer {W : Nat → Prop} {run inner : Blk → St → Outcome Value} {P : St → Prop} {h : Heap} {n : Nat}
     {R : Nat → Heap → Value → Prop} {ls : List String} {E0 : Env} (call : Callee) (c0 : Ctx)
@@ -618,7 +618,7 @@ theorem chunkStopsW_layer {W : Nat → Prop} {run inner : Blk → St → Outcome
   · exact ⟨_, _, rfl, .inl ⟨_, rfl, rfl, hh', hJe _ _ st.env hJn⟩⟩
   · exact ⟨_, _, rfl, .inr ⟨_, rfl, hQ⟩⟩
 
-/-- **メソッドをはさむ受け渡しの段（例外で抜けてよい形）**: `chunkStopsW_layer` の `ChunkStopsE` 版（段階113）。 -/
+/-- **メソッドをはさむ受け渡しの段（例外で抜けてよい形）**: `chunkStopsW_layer` の `ChunkStopsE` 版。 -/
 theorem chunkStopsE_layer {W : Nat → Prop} {run inner : Blk → St → Outcome Value} {P : St → Prop} {h : Heap} {n : Nat}
     {R : Nat → Heap → Value → Prop} {ls : List String} {E0 : Env} (call : Callee) (c0 : Ctx)
     (hrs : ∀ (E : Env) (v : Value), List.lookup "%x" E = none → (∀ z ∈ ls, List.lookup z E = none) →
@@ -674,7 +674,7 @@ theorem chunkErrStopsW_layer {W : Nat → Prop} {run inner : Blk → St → Outc
   · exact ⟨_, _, rfl, .inl ⟨rfl, hh', e, F, hJn⟩⟩
   · exact ⟨_, _, rfl, .inr ⟨_, rfl, hQ⟩⟩
 
-/-! ## 自分では終わらない呼び出し（段階85） -/
+/-! ## 自分では終わらない呼び出し -/
 
 /-- **自分では終わらない、`break` で止まる形**: `i ≤ N` 番目にそのときのヒープで `R i` を満たす値を順にブロックに渡す呼び出し。
 ブロックが `i < N` 番目までは不変条件 `J i` を `J (i + 1)` に進め、どこか（遅くとも `N` 番目）で `break` で抜けるなら、呼び出しは

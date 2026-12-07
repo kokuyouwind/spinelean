@@ -1,5 +1,5 @@
 # spinel-bug: reports/2026-12-03-enumerator-next-live-array.md
-# 段階117: 配列の reverse_each の Enumerator の next は、CRuby では Fiber の中の rb_ary_reverse_each が添字を持ち続け、
+# 配列の reverse_each の Enumerator の next は、CRuby では Fiber の中の rb_ary_reverse_each が添字を持ち続け、
 # 再開のたびにいまの長さを読み直す（短くなっていたら新しい終わりから続ける）。Spinel は作ったときの配列を回す
 a = [1, 2, 3]
 e = a.reverse_each

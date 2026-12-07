@@ -31,10 +31,10 @@ theorem program_output (m : IntMode) :
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
 /-!
-### 段階101: 受け手に新しいキーを足すブロックの Hash#group_by
+### 受け手に新しいキーを足すブロックの Hash#group_by
 
 `hash_group_raise(h)` のブロック `{ |k, v| h[k + 100] = v; v }` は `hash_uniq_raise`（uniq_receiver_mut.rb）と同じなので、ブロックの
-1回は `UniqReceiverMut.raise_blk_step` を使う。一般の仕様 `hash_group_by_blk_end`（段階98）の「ブロックが例外を起こす」側から、
+1回は `UniqReceiverMut.raise_blk_step` を使う。一般の仕様 `hash_group_by_blk_end`の「ブロックが例外を起こす」側から、
 1回目のブロックで止まること、`group_by` も同じ例外で止まること、Hash は元のまま（`each` の数も元に戻る）であることを示す。
 -/
 

@@ -1,4 +1,4 @@
-# 段階124: Enumerator を受け手にした、ブロックなしの Enumerable の呼び出し（docs/decisions/2026-12-07-enumerator-chain.md）。
+# Enumerator を受け手にした、ブロックなしの Enumerable の呼び出し（docs/decisions/2026-12-07-enumerator-chain.md）。
 # ブロックなしの map・select・each_slice・each_cons・each_with_object・reverse_each は Enumerator を返し、そのまま繰り返せる
 p 3.times.each_slice(2).to_a
 p 5.times.each_cons(2).to_a

@@ -1,4 +1,4 @@
-# 段階86: 終わりのない列の take(n)・find・take_while と、chunk のブロックが例外を起こす形（docs/decisions/2026-12-05-endless-take-chunk-raise.md）
+# 終わりのない列の take(n)・find・take_while と、chunk のブロックが例外を起こす形（docs/decisions/2026-12-05-endless-take-chunk-raise.md）
 # 例外の前に閉じた区切りをブロックに渡すかどうかは CRuby と Spinel で違う（reports/2026-12-04-slice-when-eager-raise.md）ので、
 # chunk のブロックで例外を起こすのは、ブロックの値を捨てる map だけにする
 

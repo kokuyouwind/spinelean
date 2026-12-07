@@ -1,4 +1,4 @@
-# 段階15の目標プログラム（docs/decisions/2026-12-01-do-while-round15.md）: begin ... end while / until
+# 目標プログラム（docs/decisions/2026-12-01-do-while-round15.md）: begin ... end while / until
 # 本体を先に1回実行してから条件を見る。仕様の証明は lean/SpinelSem/Specs/DoWhile.lean
 
 # 10 進の桁数（0 も 1 桁。本体を先に1回実行するので n = 0 でも 1 になる）

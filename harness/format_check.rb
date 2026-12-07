@@ -1,7 +1,7 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 
-# format・String#%・print の差分テスト（段階49。docs/decisions/2026-12-03-format-print.md）。
+# format・String#%・print の差分テスト（docs/decisions/2026-12-03-format-print.md）。
 #
 # ランダムな指示子（フラグ・幅・精度・変換の文字）と値を並べた Ruby のプログラムを作り、CRuby・Spinel・意味論
 # （CRuby モード / Spinel モード）で実行して stdout を比べる。意味論の書式（lean/SpinelSem/FormatOps.lean と

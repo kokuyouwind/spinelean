@@ -1,4 +1,4 @@
-# 段階17: Hash リテラルの評価順、値に配列、メソッドに渡す・返す、each の next と return、int64 の端のキー
+# Hash リテラルの評価順、値に配列、メソッドに渡す・返す、each の next と return、int64 の端のキー
 def mk(x)
   puts x
   x

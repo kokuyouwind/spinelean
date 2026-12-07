@@ -30,9 +30,9 @@ theorem program_output (m : IntMode) :
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
 /-!
-### 段階127: `n.times.each_cons(w)` の Enumerator の `next`
+### `n.times.each_cons(w)` の Enumerator の `next`
 
-`n.times` の Enumerator を作る `times_enumr`、その `each_cons(w)` の Enumerator を作る `enumr_each_cons_enumr`（段階124）と、
+`n.times` の Enumerator を作る `times_enumr`、その `each_cons(w)` の Enumerator を作る `enumr_each_cons_enumr`と、
 `next` の補題 `times_cons_next`・`times_cons_next_end`（EnumrConsNextLemmas.lean）を組み合わせる。
 -/
 

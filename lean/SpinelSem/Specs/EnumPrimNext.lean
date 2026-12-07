@@ -31,11 +31,11 @@ theorem program_output (m : IntMode) :
 
 
 /-!
-### 段階54: Integer・String の Enumerator の `next`
+### Integer・String の Enumerator の `next`
 
 `char_count` は `s.each_char` で作った Enumerator を `next` で最後まで回して数え、`down_sum` は `hi.downto(lo)` の Enumerator を
 `next` で回して足す。Enumerator を作る `each_char_enumr`・`downto_enumr`、値の列の前提 `each_char_enum_src`・`downto_enum_src`
-（EnumPrimLemmas.lean）と、段階53 の `enum_next`・`enum_next_end`、段階52 の `loop_stops` を組み合わせる。
+（EnumPrimLemmas.lean）と、`enum_next`・`enum_next_end`、`loop_stops` を組み合わせる。
 -/
 
 /-- enum_prim_next.rb のメソッド表。 -/

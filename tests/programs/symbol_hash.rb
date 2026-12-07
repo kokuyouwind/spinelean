@@ -1,4 +1,4 @@
-# 段階38: Symbol をキーにした Hash（`{a: 1}`・`h[:a]`・`fetch`・`key?`・each・表示）
+# Symbol をキーにした Hash（`{a: 1}`・`h[:a]`・`fetch`・`key?`・each・表示）
 h = {apple: 3, banana: 5}
 p h
 puts h[:apple]

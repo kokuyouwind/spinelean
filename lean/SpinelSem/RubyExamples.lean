@@ -9,7 +9,7 @@ open SpinelSem (IntMode runProgram)
 open SpinelSem.DSL SpinelSem.DSL.Examples
 
 /-!
-# Ruby で書いたプログラムの定理（段階0）
+# Ruby で書いたプログラムの定理
 
 `tests/programs/fib.rb` と `tests/programs/gcd.rb` を Prism で読んだ AST（`FromRuby/Fib.lean`、`FromRuby/Gcd.lean`。
 `harness/ruby_to_lean.rb` の生成物で、`make check` が Ruby のファイルと一致するかを確かめる）について述べる。
