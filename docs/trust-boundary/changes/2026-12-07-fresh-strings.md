@@ -14,13 +14,15 @@ docs/decisions/2026-12-07-fresh-strings.md
 ## 主張の変更
 
 凍結した主張も、既存の補題の主張も変えていない。`strRefSendO_congr`・`strRefSendO_eventually`（DenoteProof）と
-`dispatchO_of_userTarget`（SpecSupport）は、`to_s` の場合が増えたので証明だけ直した。
+`dispatchO_of_userTarget`・`blockDispatchO_of_userBlockTarget`（SpecSupport）は、場合が増えたので証明だけ直した。
 
 ## 意味論の範囲
 
 - 書き換えできる String の `to_s` は自分を返す（これまでは中身の `.str`。`t = s.to_s; s << "x"` で t が変わらず誤っていた）
 - Hash の `[]`・`[]=`・`key?`・`fetch`・`delete` などのキーが書き換えできる String なら、中身の `.str` をキーにする（`hashRefKeyO`。
   これまでは意味論の対象外）。`hashSendO` は本体を `hashSendCore` に分けた（受けつけないキーのときの結果を引数にとる）
+- 意味論の誤りの修正: 書き換えできる String への組み込みのブロックつきのメソッド（`each_char` など）が、何も渡さずに終わっていた。
+  意味論の対象外にした（`blockDispatchO`・`userBlockTarget`。ランダム差分テストが見つけた）
 - 書き換えできる String の `insert(i, t)`・`upcase!`・`downcase!`（`strOwnO`）。`insert` の範囲外の i（IndexError）と ASCII でない文字は対象外
 - テストプログラム `tests/programs/fresh_strings.rb`（CRuby・Spinel・意味論で一致）
 

@@ -2265,6 +2265,9 @@ theorem blockDispatchO_congr {mode : IntMode} {inv inv' : String → List Value 
       · simp only [he, Bool.false_eq_true, ite_false] at h ⊢
         exact blockSendO_congr hb hn h
     · simp only [ha, ite_false] at h ⊢
+      by_cases hs : c = "String" ∧ isReservedOpen "String" f = true
+      · simp only [hs, and_self, ite_true]
+      simp only [hs, ite_false] at h ⊢
       by_cases hf : f = "initialize"
       · simp [hf]
       · simp only [hf, ite_false] at h ⊢
@@ -2309,6 +2312,9 @@ theorem blockDispatchO_eventually {mode : IntMode} {inv : String → List Value 
       · simp only [he, Bool.false_eq_true, ite_false] at h ⊢
         exact blockSendO_eventually hb h
     · simp only [ha, ite_false] at h ⊢
+      by_cases hs : c = "String" ∧ isReservedOpen "String" f = true
+      · exact Eventually.of fun _ => by simp only [hs, and_self, ite_true]
+      simp only [hs, ite_false] at h ⊢
       by_cases hf : f = "initialize"
       · exact Eventually.of fun _ => by simp only [hf, ite_true]
       · simp only [hf, ite_false] at h ⊢

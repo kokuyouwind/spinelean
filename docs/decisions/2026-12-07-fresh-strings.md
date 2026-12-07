@@ -37,6 +37,9 @@ Ruby のプログラムからは区別できない。`+`・`*` は意味論で�
 - Hash の `[]`・`[]=`・`key?`・`fetch`・`delete` などのキーが書き換えできる String なら、いまの中身の `.str` をキーにする（Ruby の Hash は
   String のキーを複製して凍結する）。`h["k#{x}"]` のように包んだ式展開がユーザーのメソッドの引数を通ってキーになる例（Spinel の
   `yield_inline_arg_caller_context.rb`）が対象外になっていたため。Hash のリテラルのキーは引き続き書き換えできる String を受けつけない
+- 書き換えできる String の組み込みのブロックつきのメソッド（`s.each_char { }` など）が、ユーザーのメソッドの表に回って何も渡さずに
+  終わっていた（意味論の誤り。[書き換えできる String](2026-12-07-mutable-string.md) では対象外のつもりだった）。ランダム差分テストで
+  `ss = "-" * 2; ss.each_char { ... }` が見つけた。意味論の対象外にした（`blockDispatchO`。String を開いて足したメソッドは呼ぶ）
 - `insert(i, t)`・`upcase!`・`downcase!` を書き換えるメソッドに足した。`insert` の範囲外の i（IndexError）と ASCII でない文字は意味論の対象外。
   `upcase!`・`downcase!` は変わらなければ nil を返す
 

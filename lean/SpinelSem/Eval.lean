@@ -5682,6 +5682,10 @@ def blockDispatchO (mode : IntMode) (inv : String → List Value → St → Outc
       -- 組み込みのメソッドが扱わない Enumerable のメソッドは、Enumerable の本体にブロックを渡して呼ぶ
       if enumFallback c f true then callBlockO (inv (blockName (methodKey c f)) (v :: vs)) st
       else blockSendO mode builtin bound v f vs st
+    -- 書き換えできる String の組み込みのブロックつきのメソッド（`each_char` など）は意味論の対象外
+    -- （docs/decisions/2026-12-07-fresh-strings.md。String を開いて足したメソッドは呼ぶ）
+    else if c = "String" ∧ isReservedOpen "String" f then
+      (.error (.outOfModel s!"String#{f} with a block on a mutable String"), st)
     else if f = "initialize" then (.error initPrivate, st) else callBlockO (inv (blockName (methodKey c f)) (v :: vs)) st
   | .range _ _ _ =>
     if enumFallback "Range" f true then callBlockO (inv (blockName (methodKey "Range" f)) (v :: vs)) st
@@ -5697,7 +5701,9 @@ def blockDispatchO (mode : IntMode) (inv : String → List Value → St → Outc
 `bin/spinelean` の文ごとの仕様が使う。意味論の定義には使わない。 -/
 def userBlockTarget : Value → String → Option String
   | .obj c _, f => if f = "initialize" then none else some (blockName (methodKey c f))
-  | .ref c _, f => if c = "Array" ∨ c = "Hash" ∨ f = "initialize" then none else some (blockName (methodKey c f))
+  | .ref c _, f =>
+    if c = "Array" ∨ c = "Hash" ∨ (c = "String" ∧ isReservedOpen "String" f) ∨ f = "initialize" then none
+    else some (blockName (methodKey c f))
   | _, _ => none
 
 /-- Proc を `&` で渡す、レシーバつきの呼び出し `v.f(vs, &pv)`。ユーザー定義のクラスのオブジェクトなら、

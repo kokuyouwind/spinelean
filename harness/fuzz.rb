@@ -630,7 +630,10 @@ module Fuzz
       members = k[:methods].map { |m| { t: "def", name: m[:name], params: m[:params], body: json_seq(m[:body]) } }
       defs << { t: "class", name: k[:name], members: }
     end
-    jp.(defs + cellify(jp.(prog[:stmts].map { { t: "expr", e: json_expr(_1) } })))
+    out = jp.(defs + cellify(jp.(prog[:stmts].map { { t: "expr", e: json_expr(_1) } })))
+    # ast.rb と同じく、計算した文字列をしまう位置では書き換えできる String にする（docs/decisions/2026-12-07-fresh-strings.md）
+    names = prog[:methods].map { _1[:name] } + (prog[:klass] ? prog[:klass][:methods].map { _1[:name] } : [])
+    jp.(FreshStrings.mark(JSON.parse(JSON.generate(out), symbolize_names: true), names))
   end
 
   # ---- 実行 ----
