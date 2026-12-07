@@ -190,7 +190,7 @@ theorem enumr_reverse_each_stopsGE {W Win : Nat → Prop} {Rin : Nat → Heap �
         rw [he2]; simp only [Ej]; congr 3
       · right
         exact ⟨.brkOut d w, s2, hbody _ hy1, fun _ h => Error.noConfusion h, fun _ h => Error.noConfusion h,
-          .inl ⟨d, w, rfl, hQ⟩⟩
+          .inl ⟨d, w, rfl, by simpa using hQ s2.env⟩⟩
       · right
         exact ⟨.exc cl m rv, s2, hbody _ hy1, fun _ h => Error.noConfusion h, fun _ h => Error.noConfusion h,
           .inr ⟨cl, m, rv, rfl, hQ⟩⟩

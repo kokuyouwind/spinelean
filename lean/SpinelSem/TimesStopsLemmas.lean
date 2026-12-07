@@ -31,7 +31,7 @@ theorem enumr_with_index_stopsW {W : Nat → Prop} {ms : Methods} {k a n : Nat} 
     (hJ0 : J 0 st)
     (hY : ∀ i (_ : i < n) s v, J i s → HeapUpd W h s.heap → R0 i s.heap v →
       (∃ v' s', Y [v, .int (o + i)] s = (.ok v', s') ∧ s'.env = s.env ∧ HeapUpd W s.heap s'.heap ∧ J (i + 1) s') ∨
-      (∃ d w s', Y [v, .int (o + i)] s = (.error (.brkOut d w), s') ∧ d < st.frames.length ∧ Q (.brkOut d w) s')) :
+      (∃ d w s', Y [v, .int (o + i)] s = (.error (.brkOut d w), s') ∧ d < st.frames.length ∧ ∀ E : Env, Q (.brkOut d w) { s' with env := E })) :
     ∃ r s', table ms (k + 5) (blockName "Enumerator#with_index") [.ref "Enumerator" a, .int o] { c with blk := some Y } st =
         (r, s') ∧
       ((∃ v', r = .ok v' ∧ s'.env = st.env ∧ HeapUpd W h s'.heap ∧ J n s') ∨ (∃ e, r = .error e ∧ Q e s')) := by
@@ -76,7 +76,7 @@ theorem times_with_index_stopsE {W : Nat → Prop} {ms : Methods} {k a : Nat} {o
     (hJ0 : J 0 st)
     (hY : ∀ i (_ : i < (timesVals n).length) s v, J i s → HeapUpd W h s.heap → seqR (timesVals n) i s.heap v →
       (∃ v' s', Y [v, .int (o + i)] s = (.ok v', s') ∧ s'.env = s.env ∧ HeapUpd W s.heap s'.heap ∧ J (i + 1) s') ∨
-      (∃ d w s', Y [v, .int (o + i)] s = (.error (.brkOut d w), s') ∧ d < st.frames.length ∧ Q (.brkOut d w) s') ∨
+      (∃ d w s', Y [v, .int (o + i)] s = (.error (.brkOut d w), s') ∧ d < st.frames.length ∧ ∀ E : Env, Q (.brkOut d w) { s' with env := E }) ∨
       (∃ cl m rv s', Y [v, .int (o + i)] s = (.error (.exc cl m rv), s') ∧ ∀ E : Env, Q (.exc cl m rv) { s' with env := E })) :
     ∃ r s', table ms (k + 5) (blockName "Enumerator#with_index") [.ref "Enumerator" a, .int o] { c with blk := some Y } st =
         (r, s') ∧
@@ -99,7 +99,7 @@ theorem times_wi_each_stopsE {W : Nat → Prop} {ms : Methods} {k a b : Nat} {o 
     (hJ0 : J 0 st)
     (hY : ∀ i (_ : i < (timesVals n).length) s v, J i s → HeapUpd W h s.heap → seqR (timesVals n) i s.heap v →
       (∃ v' s', Y [v, .int (o + i)] s = (.ok v', s') ∧ s'.env = s.env ∧ HeapUpd W s.heap s'.heap ∧ J (i + 1) s') ∨
-      (∃ d w s', Y [v, .int (o + i)] s = (.error (.brkOut d w), s') ∧ d < st.frames.length ∧ Q (.brkOut d w) s') ∨
+      (∃ d w s', Y [v, .int (o + i)] s = (.error (.brkOut d w), s') ∧ d < st.frames.length ∧ ∀ E : Env, Q (.brkOut d w) { s' with env := E }) ∨
       (∃ cl m rv s', Y [v, .int (o + i)] s = (.error (.exc cl m rv), s') ∧ ∀ E : Env, Q (.exc cl m rv) { s' with env := E })) :
     ∃ r s', table ms (k + 6) (blockName "Enumerator#each") [.ref "Enumerator" a] { c with blk := some Y } st = (r, s') ∧
       ((∃ v', r = .ok v' ∧ s'.env = st.env ∧ HeapUpd W h s'.heap ∧ J (timesVals n).length s') ∨

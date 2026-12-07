@@ -236,7 +236,7 @@ theorem index_of_spec (k b : Nat) (xs : List Int) (t : Int) (c : Ctx) (st : St) 
     by_cases hjl : j < xs.length
     · obtain ⟨e, s', hs', he, hsh, hso⟩ := hR.2 hjl
       subst he
-      refine ⟨s', .inr ?_, hso, hsh⟩
+      refine ⟨popFrameSt st0 s', .inr ?_, hso, hsh⟩
       rw [hrun _ (callBlockO_retOut hs'), bindO_error, ite_eq_left hjl]
     · obtain ⟨s', hs', -, hsh, hso, hsf⟩ := hR.1 (by omega)
       refine ⟨{ s' with env := E0, frames := st.frames }, .inl ?_, hso, hsh⟩
@@ -311,7 +311,7 @@ theorem bounded_call (k : Nat) (c : Ctx) (st : St) (x cap : Int) (hfit : x ≤ c
   let st3 : St := { st2 with env := [("b", pv), ("n", .int x)] }
   have hpc : ∀ s : St, s.heap = H →
       table brMs (k + 1) procCallName [pv, .int x] c s =
-        if cap < x then (.error (.brkProc (h + 1) (.int cap)), { s with env := [("y", .int x), ("cap", .ref "%cell" h)] })
+        if cap < x then (.error (.brkProc (h + 1) (.int cap)), s)
         else (.ok (.int (x * 2)), s) := by
     intro s hs
     have hb := bBody_run k c s x cap (a := h) (hs ▸ hcell) hfit2
@@ -321,16 +321,16 @@ theorem bounded_call (k : Nat) (c : Ctx) (st : St) (x cap : Int) (hfit : x ≤ c
     by_cases hx : cap < x
     · rw [ite_eq_left hx] at hb ⊢
       rw [← hbp] at hb
-      exact table_proc_call_brk br_call_find br_call_bt br_call_pt (hs ▸ hproc) hb
+      rw [table_proc_call_brk br_call_find br_call_bt br_call_pt (hs ▸ hproc) hb]
     · rw [ite_eq_right hx] at hb ⊢
       rw [← hbp] at hb
       rw [table_proc_call br_call_find br_call_bt br_call_pt (hs ▸ hproc) hb]
   have hap : table brMs (k + 2) (procArgName "apply_plus1") [pv, .int x] c st2 =
-      if cap < x then (.error (.brkProc (h + 1) (.int cap)), { st3 with env := [("y", .int x), ("cap", .ref "%cell" h)] })
+      if cap < x then (.error (.brkProc (h + 1) (.int cap)), st2)
       else (.ok (.int (x * 2 + 1)), st2) := by
     have hpcs := hpc st3 rfl
     have hb : denote (table brMs (k + 1)) BlockReturnSearch.«apply_plus1».body c st3 =
-        if cap < x then (.error (.brkProc (h + 1) (.int cap)), { st3 with env := [("y", .int x), ("cap", .ref "%cell" h)] })
+        if cap < x then (.error (.brkProc (h + 1) (.int cap)), st3)
         else (.ok (.int (x * 2 + 1)), st3) := by
       rw [BlockReturnSearch.Code.«apply_plus1_eq»]
       simp only [BlockReturnSearch.Code.«apply_plus1», RubyM.bind_run, var_run]
@@ -343,7 +343,7 @@ theorem bounded_call (k : Nat) (c : Ctx) (st : St) (x cap : Int) (hfit : x ≤ c
       · simp [hx, lit_run hc1, binop_r_int, strDeref_int, strDeref_str, strDeref_nil, strDeref_bool, strDeref_float, strDeref_sym, evalBinOp_add (hfit (by omega)), liftE_ok]
     by_cases hx : cap < x
     · rw [ite_eq_left hx] at hb ⊢
-      exact table_procArg_call_error br_pa_find br_pa_bt br_pa_pt rfl rfl rfl rfl hb
+      rw [table_procArg_call_error br_pa_find br_pa_bt br_pa_pt rfl rfl rfl rfl hb]; rfl
     · rw [ite_eq_right hx] at hb ⊢
       rw [table_procArg_call br_pa_find br_pa_bt br_pa_pt rfl rfl rfl rfl hb]
   have hbody : denote (table brMs (k + 2)) BlockReturnSearch.«bounded».body c

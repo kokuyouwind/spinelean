@@ -64,7 +64,7 @@ def csHeap (h : Nat) : Heap := [.home, .proc false ["x"] csBody [(homeKey, .ref 
 theorem check_call (k h : Nat) (c : Ctx) (s : St) (x : Int)
     (hp : s.heap[h + 1]? = some (.proc false ["x"] csBody [(homeKey, .ref homeClass h)])) :
     table prMs (k + 1) procCallName [.ref "Proc" (h + 1), .int x] c s =
-      if x < 0 then (.error (.retHome h (.int (-1))), { s with env := [("x", .int x), (homeKey, .ref homeClass h)] })
+      if x < 0 then (.error (.retHome h (.int (-1))), s)
       else (.ok .nil, { s with env := s.env, frames := s.frames }) := by
   have hc0 : Fits c.mode 0 := fits_of_le (by decide) (by decide)
   have hm1 : Fits c.mode (-1) := fits_of_le (by decide) (by decide)
@@ -103,23 +103,23 @@ theorem checked_sum_call (k : Nat) (c : Ctx) (st : St) (a b : Int) (hfit : 0 ≤
       (.ok pv, { st with env := (homeKey, .ref homeClass h) :: ["a", "b"].zip [.int a, .int b], heap := H }) := by
     simp [procM, procLitO, ensureCells, procEnv, allocO, List.lookup, selfKey, ctorKey, pv, H, h, csHeap]
   have hcall : ∀ (s : St) x, s.heap = H → dispatch (table prMs (k + 1)) pv "call" [.int x] c s =
-      if x < 0 then (.error (.retHome h (.int (-1))), { s with env := [("x", .int x), (homeKey, .ref homeClass h)] })
+      if x < 0 then (.error (.retHome h (.int (-1))), s)
       else (.ok .nil, s) := fun s x hs => by
     rw [show pv = .ref "Proc" (h + 1) from rfl, dispatch_proc, check_call k h c s x (hs ▸ hproc)]
   have hb : denote (table prMs (k + 1)) ProcReturnGuard.«checked_sum».body c
       { st with env := (homeKey, .ref homeClass st.heap.length) :: ProcReturnGuard.«checked_sum».params.zip [.int a, .int b],
                 heap := st.heap ++ [.home] } =
-      if a < 0 then (.error (.retHome h (.int (-1))), { st1 with env := [("x", .int a), (homeKey, .ref homeClass h)] })
-      else if b < 0 then (.error (.retHome h (.int (-1))), { st1 with env := [("x", .int b), (homeKey, .ref homeClass h)] })
+      if a < 0 then (.error (.retHome h (.int (-1))), st1)
+      else if b < 0 then (.error (.retHome h (.int (-1))), st1)
       else (.ok (.int (a + b)), st1) := by
     rw [ProcReturnGuard.Code.«checked_sum_eq»]
     simp only [ProcReturnGuard.Code.«checked_sum», RubyM.bind_run]
     rw [show ProcReturnGuard.«checked_sum».params = ["a", "b"] from rfl,
       show (.ite (.binop .lt (.var "x") (.int 0)) (.ret (.int (-1))) .nil : Expr) = csBody from rfl, hmk]
     by_cases ha : a < 0
-    · simp [ha, assign_run, var_run, Env.set, Env.lookup_cons, hcall, st1]
+    · simp [ha, assign_run, var_run, Env.set, Env.lookup_cons, hcall, st1, E1]
     · by_cases hb : b < 0
-      · simp [ha, hb, assign_run, var_run, Env.set, Env.lookup_cons, hcall, st1]
+      · simp [ha, hb, assign_run, var_run, Env.set, Env.lookup_cons, hcall, st1, E1]
       · simp [ha, hb, assign_run, var_run, Env.set, Env.lookup_cons, hcall, st1, E1, binop_r_int, strDeref_int, strDeref_str, strDeref_nil, strDeref_bool, strDeref_float, strDeref_sym,
           evalBinOp_add (hfit (by omega) (by omega)), liftE_ok]
   by_cases ha : a < 0
@@ -150,7 +150,7 @@ def fsHeap (h : Nat) (t : Int) : Heap := [.home, .cell (.int t), .proc false ["x
 theorem found_call (k h : Nat) (c : Ctx) (s : St) (t : Int) (i : Nat) (hsq : Fits c.mode ((i : Int) * i))
     (hcell : s.heap[h + 1]? = some (.cell (.int t))) (hp : s.heap[h + 2]? = some (.proc false ["x"] fsBody (fsEnv h))) :
     table prMs (k + 1) procCallName [.ref "Proc" (h + 2), .int i] c s =
-      if t ≤ (i : Int) * i then (.error (.retHome h (.int i)), { s with env := ("x", .int i) :: fsEnv h })
+      if t ≤ (i : Int) * i then (.error (.retHome h (.int i)), s)
       else (.ok .nil, s) := by
   have hbp : bindParams (fsEnv h) ["x"] (yieldArgs ["x"] [.int i] s.heap) = ("x", .int i) :: fsEnv h := by
     simp [bindParams, yieldArgs, Env.set, fsEnv]
@@ -172,13 +172,13 @@ theorem found_call (k h : Nat) (c : Ctx) (s : St) (t : Int) (i : Nat) (hsq : Fit
 theorem run_check_found (k h : Nat) (c : Ctx) (s : St) (t : Int) (i : Nat) (hsq : Fits c.mode ((i : Int) * i))
     (hcell : s.heap[h + 1]? = some (.cell (.int t))) (hp : s.heap[h + 2]? = some (.proc false ["x"] fsBody (fsEnv h))) :
     table prMs (k + 2) "run_check" [.ref "Proc" (h + 2), .int i] c s =
-      if t ≤ (i : Int) * i then (.error (.retHome h (.int i)), { s with env := ("x", .int i) :: fsEnv h })
+      if t ≤ (i : Int) * i then (.error (.retHome h (.int i)), s)
       else (.ok (.int 0), s) := by
   have hc0 : Fits c.mode 0 := fits_of_le (by decide) (by decide)
   let s1 : St := { s with env := [("f", .ref "Proc" (h + 2)), ("x", .int i)] }
   have hfc := found_call k h c s1 t i hsq hcell hp
   have hb : denote (table prMs (k + 1)) ProcReturnGuard.«run_check».body c s1 =
-      if t ≤ (i : Int) * i then (.error (.retHome h (.int i)), { s with env := ("x", .int i) :: fsEnv h })
+      if t ≤ (i : Int) * i then (.error (.retHome h (.int i)), s1)
       else (.ok (.int 0), s1) := by
     rw [ProcReturnGuard.Code.«run_check_eq»]
     simp only [ProcReturnGuard.Code.«run_check», RubyM.bind_run, var_run]
@@ -189,7 +189,7 @@ theorem run_check_found (k h : Nat) (c : Ctx) (s : St) (t : Int) (i : Nat) (hsq 
     · simp [hx, lit_run hc0]
   by_cases hx : t ≤ (i : Int) * i
   · rw [ite_eq_left hx] at hb ⊢
-    exact table_call_error rfl rfl hb (retHome_ne_ret _ _)
+    rw [table_call_error rfl rfl hb (retHome_ne_ret _ _)]; rfl
   · rw [ite_eq_right hx] at hb ⊢
     rw [table_call rfl rfl hb]
 
@@ -263,7 +263,7 @@ theorem first_square_at_least_spec (k : Nat) (c : Ctx) (st : St) (n : Nat) (t : 
           subst hij'
           have hx : t ≤ (i : Int) * i := hat (by omega)
           rw [ite_eq_left hx] at hrc
-          refine ⟨_, { s with env := ("x", .int i) :: fsEnv h }, ?_, retHome_ne_next _ _, retHome_ne_brk _ _,
+          refine ⟨_, s, ?_, retHome_ne_next _ _, retHome_ne_brk _ _,
             fun h => absurd h (by omega), fun _ => ⟨_, rfl, hsh, hso⟩⟩
           simp only [RubyM.bind_run, var_run, hlf, hli, bindO_ok, hrc, bindO_error]
       · intro hc

@@ -93,7 +93,7 @@ theorem ewiBlk_brkOut {ms : Methods} {k : Nat} {c : Ctx} {y : Blk} {x : Value} {
     (hes : s.env = P) (hmk : List.lookup blockMarker P = some (.bool true))
     (hy : y [.ref "Array" s.heap.length]
       { s with env := (P.set enumX x).set enumY (.int i), heap := s.heap ++ [.arr [x, .int i]] } = (.error (.brkOut d w), s1)) :
-    ewiBlk ms k c y [x, .int i] s = (.error (.brkOut d w), s1) := by
+    ewiBlk ms k c y [x, .int i] s = (.error (.brkOut d w), { s1 with env := restoreVars P [enumX, enumY] s1.env }) := by
   rw [ewiBlk_pre hes hmk, hy]; rfl
 
 /-- **配列の `each_with_index` の Enumerator の `%each_pack`**: 配列 `ys`（番地 `b`）の `i` 番目の要素と添字の組を、そのたびに
@@ -149,7 +149,7 @@ theorem arr_ewi_packSeqR {ms : Methods} {a b : Nat} {fs : List (String × Value)
       show restoreVars P0 [enumX, enumY] s1.env = P0
       rw [he1]; simp [P0, Sy, restoreVars, Env.set, List.lookup, enumX, enumY]
     · right
-      exact ⟨_, _, ewiBlk_brkOut hes hmk hy1, d, w, rfl, hQ⟩
+      exact ⟨_, _, ewiBlk_brkOut hes hmk hy1, d, w, rfl, hQ _⟩
   rcases blockLoop_idx_stops I Q' hnx hstep c.fuel 0 { env := P0, out := st.out, heap := st.heap, frames := st.frames }
       (by omega) (by omega) (show I 0 _ from ⟨hJ 0 st P0 h0, ⟨[], by simp⟩, rfl⟩) with
     ⟨ws, s', h, hJ', hh', -⟩ | ⟨e, s', h, d, w, rfl, hQ⟩
@@ -211,7 +211,7 @@ theorem range_ewi_packSeqR {ms : Methods} {a : Nat} {lo up : Int} {x : Bool} {fs
       show restoreVars P0 [enumX, enumY] s1.env = P0
       rw [he1]; simp [P0, Sy, restoreVars, Env.set, List.lookup, enumX, enumY]
     · right
-      exact ⟨_, _, ewiBlk_brkOut hes hmk hy1, d, w, rfl, hQ⟩
+      exact ⟨_, _, ewiBlk_brkOut hes hmk hy1, d, w, rfl, hQ _⟩
   rcases blockLoop_idx_stops I Q' hnx hstep c.fuel 0 { env := P0, out := st.out, heap := st.heap, frames := st.frames }
       (by omega) (by omega) (show I 0 _ from ⟨hJ 0 st P0 h0, ⟨[], by simp⟩, rfl⟩) with
     ⟨ws, s', h, hJ', hh', -⟩ | ⟨e, s', h, d, w, rfl, hQ⟩

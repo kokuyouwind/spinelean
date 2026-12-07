@@ -243,7 +243,7 @@ theorem cons_blk_stepE {W Wi : Nat → Prop} {ms : Methods} {k a n : Nat} {c : C
     (hJh : ∀ i s (t : Heap), J i s → J i { s with heap := s.heap ++ t })
     (hY : ∀ j, j < ys.length + 1 - n → ∀ s v, J j s → HeapUpd W h s.heap → eachConsR ys n j s.heap v →
       (∃ v' s', Y [v] s = (.ok v', s') ∧ s'.env = s.env ∧ HeapUpd W s.heap s'.heap ∧ J (j + 1) s') ∨
-      (∃ d w s', Y [v] s = (.error (.brkOut d w), s') ∧ d < Fl ∧ Q (.brkOut d w) s') ∨
+      (∃ d w s', Y [v] s = (.error (.brkOut d w), s') ∧ d < Fl ∧ ∀ E : Env, Q (.brkOut d w) { s' with env := E }) ∨
       (∃ cl m rv s', Y [v] s = (.error (.exc cl m rv), s') ∧ ∀ E : Env, Q (.exc cl m rv) { s' with env := E }))
     (i : Nat) (hi : i < ys.length) (s : St) (hs : ConsInv J ys n a h Wi i s)
     (hu : HeapUpd Wi h s.heap) (hfresh : ∀ j, s.heap.length ≤ j → Wi j) :
@@ -252,7 +252,7 @@ theorem cons_blk_stepE {W Wi : Nat → Prop} {ms : Methods} {k a n : Nat} {c : C
         HeapUpd Wi s.heap s'.heap ∧ ConsInv J ys n a h Wi (i + 1) s') ∨
     (∃ d w s', yieldBlkO [enumX] [enumX, enumY, cmpVar] (denote (table ms (k + 2)) consBlkE
         { mode := c.mode, fuel := c.fuel, blk := some Y }) [ys[i]] s = (.error (.brkOut d w), s') ∧ d < Fl ∧
-        Q (.brkOut d w) s') ∨
+        ∀ E : Env, Q (.brkOut d w) { s' with env := E, frames := s'.frames.tail }) ∨
     (∃ cl m rv s', yieldBlkO [enumX] [enumX, enumY, cmpVar] (denote (table ms (k + 2)) consBlkE
         { mode := c.mode, fuel := c.fuel, blk := some Y }) [ys[i]] s = (.error (.exc cl m rv), s') ∧
         ∀ E : Env, Q (.exc cl m rv) { s' with env := E, frames := s'.frames.tail }) := by
@@ -317,7 +317,7 @@ theorem cons_blk_stepE {W Wi : Nat → Prop} {ms : Methods} {k a n : Nat} {c : C
       · simp only [T] at hY2
         rw [hY2]
         right; left
-        exact ⟨d, w, s3, rfl, hd, hQ⟩
+        exact ⟨d, w, _, rfl, hd, fun _ => hQ _⟩
       · simp only [T] at hY2
         rw [hY2]
         right; right
@@ -391,7 +391,7 @@ theorem cons_blk_stepE {W Wi : Nat → Prop} {ms : Methods} {k a n : Nat} {c : C
     · simp only [T] at hY2
       rw [hY2]
       right; left
-      exact ⟨d, w, s3, rfl, hd, hQ⟩
+      exact ⟨d, w, _, rfl, hd, fun _ => hQ _⟩
     · simp only [T] at hY2
       rw [hY2]
       right; right
@@ -405,7 +405,7 @@ theorem cons_blk_step {W Wi : Nat → Prop} {ms : Methods} {k a n : Nat} {c : Ct
     (hJh : ∀ i s (t : Heap), J i s → J i { s with heap := s.heap ++ t })
     (hY : ∀ j, j < ys.length + 1 - n → ∀ s v, J j s → HeapUpd W h s.heap → eachConsR ys n j s.heap v →
       (∃ v' s', Y [v] s = (.ok v', s') ∧ s'.env = s.env ∧ HeapUpd W s.heap s'.heap ∧ J (j + 1) s') ∨
-      (∃ d w s', Y [v] s = (.error (.brkOut d w), s') ∧ d < Fl ∧ Q (.brkOut d w) s'))
+      (∃ d w s', Y [v] s = (.error (.brkOut d w), s') ∧ d < Fl ∧ ∀ E : Env, Q (.brkOut d w) { s' with env := E }))
     (i : Nat) (hi : i < ys.length) (s : St) (hs : ConsInv J ys n a h Wi i s)
     (hu : HeapUpd Wi h s.heap) (hfresh : ∀ j, s.heap.length ≤ j → Wi j) :
     (∃ v' s', yieldBlkO [enumX] [enumX, enumY, cmpVar] (denote (table ms (k + 2)) consBlkE
@@ -413,13 +413,13 @@ theorem cons_blk_step {W Wi : Nat → Prop} {ms : Methods} {k a n : Nat} {c : Ct
         HeapUpd Wi s.heap s'.heap ∧ ConsInv J ys n a h Wi (i + 1) s') ∨
     (∃ d w s', yieldBlkO [enumX] [enumX, enumY, cmpVar] (denote (table ms (k + 2)) consBlkE
         { mode := c.mode, fuel := c.fuel, blk := some Y }) [ys[i]] s = (.error (.brkOut d w), s') ∧ d < Fl ∧
-        Q (.brkOut d w) s') := by
+        ∀ E : Env, Q (.brkOut d w) { s' with env := E, frames := s'.frames.tail }) := by
   rcases cons_blk_stepE (Q := fun e s => Q e s ∧ ∃ d w, e = .brkOut d w) (ms := ms) (k := k) (c := c) (Y := Y) hn hn' hfuel hWt hWin hWW hJe hJh
       (fun j hj s v hJ hu hR => (hY j hj s v hJ hu hR).imp id
-        (fun ⟨d, w, s', h1, h2, h3⟩ => .inl ⟨d, w, s', h1, h2, h3, d, w, rfl⟩)) i hi s hs hu hfresh with
-    h | ⟨d, w, s', h1, h2, h3, -⟩ | ⟨cl, m, rv, s', -, hQ⟩
+        (fun ⟨d, w, s', h1, h2, h3⟩ => .inl ⟨d, w, s', h1, h2, fun E => ⟨h3 E, d, w, rfl⟩⟩)) i hi s hs hu hfresh with
+    h | ⟨d, w, s', h1, h2, h3⟩ | ⟨cl, m, rv, s', -, hQ⟩
   · exact .inl h
-  · exact .inr ⟨d, w, s', h1, h2, h3⟩
+  · exact .inr ⟨d, w, s', h1, h2, fun E => (h3 E).1⟩
   · obtain ⟨-, d, w, he⟩ := hQ []
     cases he
 
@@ -465,7 +465,8 @@ theorem enumr_each_cons_stopsG {W : Nat → Prop} {Win : Nat → Nat → Prop} {
   let E1 : Env := [("%r", .ref "Array" q0), ("%block", .bool true), ("self", .ref "Enumerator" a), ("%a", .int n)]
   let B := yieldBlkO [enumX] [enumX, enumY, cmpVar] (denote (table ms (k + 2)) consBlkE
     { mode := c.mode, fuel := c.fuel, blk := some Y })
-  let Q' : Error → St → Prop := fun e s => ∃ d w, e = .brkOut d w ∧ d < st.frames.length ∧ Q e s
+  let Q' : Error → St → Prop := fun e s => ∃ d w, e = .brkOut d w ∧ d < st.frames.length ∧
+    ∀ E : Env, Q e { s with env := E, frames := s.frames.tail }
   let L := q0 + 1
   have hJ'0 : ConsInv J ys n a h (Win L) 0 (St.mk E1 st.out (st.heap ++ [.arr []]) (E1 :: st.frames)) := by
     refine ⟨E1, st.frames, st.env, st.heap, [.arr []], q0, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ => Nat.le_refl _,
@@ -480,7 +481,7 @@ theorem enumr_each_cons_stopsG {W : Nat → Prop} {Win : Nat → Nat → Prop} {
       obtain ⟨_, hv⟩ := hRin L i s.heap v hR
       subst hv
       exact (cons_blk_step hn hn' hfuel hWt (hWin L) (hWW L) hJe hJh hY i hi s hs hu hfr).imp id
-        (fun ⟨d, w, s', h1, hd, hQ⟩ => ⟨d, w, s', h1, by simp; omega, d, w, rfl, hd, hQ⟩))
+        (fun ⟨d, w, s', h1, hd, hQ⟩ => ⟨d, w, s', h1, by simp; omega, fun _ => ⟨d, w, rfl, hd, hQ⟩⟩))
   dsimp only at hrun
   rcases hcase with ⟨x, rfl, he', hu', hJL⟩ | ⟨e, rfl, d, w, rfl, hd, hQ⟩
   · obtain ⟨E, F, E2, H1, t, q, hF, hr, hm, hx, hy, hc, ha, hself, hH, hq1, hq2, hWq, hg, hil, hJ⟩ := hJL
@@ -491,12 +492,13 @@ theorem enumr_each_cons_stopsG {W : Nat → Prop} {Win : Nat → Nat → Prop} {
     have := hJe _ _ st.env (hJh _ _ t hJ)
     rw [hH]; simpa using this
   · have hcb : callBlockO (table ms (k + 2) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a]
-        { c with blk := some B }) (St.mk E1 st.out (st.heap ++ [.arr []]) st.frames) = (.error (.brkOut d w), s') := by
+        { c with blk := some B }) (St.mk E1 st.out (st.heap ++ [.arr []]) st.frames) =
+        (.error (.brkOut d w), popFrameSt (St.mk E1 st.out (st.heap ++ [.arr []]) st.frames) s') := by
       simp only [callBlockO]
       erw [hrun]
       simp [Nat.ne_of_lt hd]
     erw [hcb]
-    exact ⟨_, _, rfl, .inr ⟨_, rfl, hQ⟩⟩
+    exact ⟨_, _, rfl, .inr ⟨_, rfl, by simpa [popFrameSt] using hQ (s'.frames.headD E1)⟩⟩
 
 /-- **Enumerator の `each_cons(n) { ... }`**: 受け手の Enumerator の `%each_pack` が値の列 `ys` を順に渡して終わるなら（ブロックが呼び出しの
 後ろの番地を書き換えてよい形）、`each_cons(n)`（`0 < n < 2^62`）は、`ys` の長さ `n` の窓 `(ys.drop j).take n` を新しい配列にして

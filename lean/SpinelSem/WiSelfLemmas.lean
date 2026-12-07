@@ -85,11 +85,12 @@ theorem wi_chunkStopsE {W : Nat → Prop} {ms : Methods} {k a b n : Nat} {off : 
     List.lookup enumX V = none ∧ List.lookup enumY V = none ∧ List.lookup cmpVar V = none ∧
     List.lookup "%block" P = some (.bool true) ∧ List.lookup enumX P = none ∧ List.lookup enumY P = none ∧
     J i { s with frames := F }
-  let Q' : Error → St → Prop := fun e s => (∃ d w, e = .brkOut d w ∧ d < st.frames.length ∧ Q e s) ∨
+  let Q' : Error → St → Prop := fun e s => (∃ d w, e = .brkOut d w ∧ d < st.frames.length ∧
+      ∀ E : Env, Q e { s with env := E, frames := s.frames.tail.tail }) ∨
     (∃ cl m rv, e = .exc cl m rv ∧ ∀ E : Env, Q e { s with env := E, frames := s.frames.tail.tail })
   have hstep : ∀ i (_ : i < n) s v, J' i s → HeapUpd W h s.heap → R0 i s.heap v →
       (∃ v' s', Y2 [v] s = (.ok v', s') ∧ s'.env = s.env ∧ HeapUpd W s.heap s'.heap ∧ J' (i + 1) s') ∨
-      (∃ d w s', Y2 [v] s = (.error (.brkOut d w), s') ∧ d < S2.frames.length ∧ Q' (.brkOut d w) s') ∨
+      (∃ d w s', Y2 [v] s = (.error (.brkOut d w), s') ∧ d < S2.frames.length ∧ ∀ E : Env, Q' (.brkOut d w) { s' with env := E }) ∨
       (∃ cl m rv s', Y2 [v] s = (.error (.exc cl m rv), s') ∧ ∀ E : Env, Q' (.exc cl m rv) { s' with env := E }) := by
     intro i hi s v ⟨hin, V, P, F, hsf, hWi, hWb, hWx, hWy, hWc, hPb, hPx, hPy, hJF⟩ hus hR
     let arrO : HeapObj := .arr [v, .int (off + i)]
@@ -105,7 +106,7 @@ theorem wi_chunkStopsE {W : Nat → Prop} {ms : Methods} {k a b n : Nat} {off : 
           excO (fun s1 => { s1 with env := V.set enumX v, frames := restoreVars P [enumX, enumY] s1.env :: s1.frames })
             (handleO (retToO (.retOut F.length) r)
               (fun u s1 => (.ok u, { s1 with env := V.set enumX v, frames := restoreVars P [enumX, enumY] s1.env :: s1.frames }))
-              (fun u s1 => (.error (.brkOut F.length u), { s1 with env := V.set enumX v, frames := restoreVars P [enumX, enumY] s1.env :: s1.frames }))) := by
+              (fun u s1 => (.error (.brkOut F.length u), s1))) := by
       intro r hr
       subst hY hr
       rw [yieldBlkO_cons rfl]
@@ -146,7 +147,7 @@ theorem wi_chunkStopsE {W : Nat → Prop} {ms : Methods} {k a b n : Nat} {off : 
       subst hY2
       rw [yieldBlkO_cons hsf]
       simp [blockM, bindParams, yieldArgs_one, denoteArgs_cons, denoteArgs_nil, denote, rubym, var, yieldM, yieldO, hWb', hWi', hYc]
-      refine ⟨_, _, _, ⟨⟨rfl, rfl⟩, rfl⟩, by simp [S2]; omega, .inl ⟨_, _, rfl, hdd, hQ⟩⟩
+      refine ⟨_, _, _, ⟨⟨rfl, rfl⟩, rfl⟩, by simp [S2]; omega, fun _ => .inl ⟨_, _, rfl, hdd, fun E' => by simpa using hQ E'⟩⟩
     · right; right
       have hYc := hYv _ h1
       simp only [retToO, handleO, excO, excFix] at hYc
@@ -174,7 +175,7 @@ theorem wi_chunkStopsE {W : Nat → Prop} {ms : Methods} {k a b n : Nat} {off : 
   · have n1 : ¬ d' = st.frames.length + 1 := by omega
     have n2 : ¬ d' = st.frames.length := by omega
     simp [n1, n2]
-    exact ⟨_, _, ⟨rfl, rfl⟩, .inr ⟨_, rfl, hQ⟩⟩
+    exact ⟨_, _, ⟨rfl, rfl⟩, .inr ⟨_, rfl, hQ _⟩⟩
   · simp [popFrameSt]
     exact ⟨_, _, ⟨rfl, rfl⟩, .inr ⟨_, rfl, by simpa using hQ _⟩⟩
 

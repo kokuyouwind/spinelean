@@ -287,7 +287,7 @@ theorem first_multiple_call (a b k : Int) (n : Nat) (c : Ctx) (st : St) (hk : 0 
     if (← binop .eq (← binop .mod (← var "i") (← var "k")) (← lit 0)).truthy then returnM (← var "i") else pure .nil
   let blk : List Value → St → Outcome Value := fun ws s => (blockM ["i"] ["i"] body).run ws c s
   have hblk : ∀ i : Nat, blk [.int (a + i)] S =
-      if (a + i) % k = 0 then (.error (.ret (.int (a + i))), { S with env := ("i", .int (a + i)) :: S.env })
+      if (a + i) % k = 0 then (.error (.ret (.int (a + i))), S)
       else (.ok .nil, S) := by
     intro i
     have hm := Int.fmod_eq_emod_of_nonneg (a + i) (show 0 ≤ k by omega)
@@ -326,10 +326,10 @@ theorem first_multiple_call (a b k : Int) (n : Nat) (c : Ctx) (st : St) (hk : 0 
         have := hlt i hi
         simp only [decide_eq_false_iff_not] at this
         rw [hs, hblk i, ite_eq_right this], rfl⟩)
-      (fun e s => e = .ret (.int (a + j)) ∧ s = { S with env := ("i", .int (a + j)) :: S.env })
+      (fun e s => e = .ret (.int (a + j)) ∧ s = S)
       (fun s hs => ⟨_, _, by rw [hs, hblk j, ite_eq_left hpj], ret_ne_brk _, rfl, rfl⟩)
       hfuel rfl
-    refine hcall { S with env := ("i", .int (a + j)) :: S.env } (.inr ?_) rfl rfl
+    refine hcall S (.inr ?_) rfl rfl
     rw [hcode, h, he, hs']
     simp [firstMultipleSpec, hf]
 

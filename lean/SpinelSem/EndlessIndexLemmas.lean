@@ -21,10 +21,10 @@ docs/decisions/2026-12-05-frange-last-endless-index.md。Enumerator の `each_wi
 
 namespace SpinelSem
 
-/-- 捕まえる呼び出しの深さと違う `brkOut` は、`callBlockO` をそのまま通り抜ける。 -/
+/-- 捕まえる呼び出しの深さと違う `brkOut` は、`callBlockO` を通り抜ける（積んだ呼び出し元の変数は戻す）。 -/
 theorem callBlockO_brkOut_ne {inv : St → Outcome Value} {st s : St} {d : Nat} {v : Value}
     (h : inv { st with frames := st.env :: st.frames } = (.error (.brkOut d v), s)) (hd : d ≠ st.frames.length) :
-    callBlockO inv st = (.error (.brkOut d v), s) := by
+    callBlockO inv st = (.error (.brkOut d v), popFrameSt st s) := by
   simp [callBlockO, h, hd]
 
 /-- `with_index`・`each_with_index`（`enumrWithIndexE`）が `%each_pack` に渡すブロックの本体。 -/
@@ -50,7 +50,7 @@ theorem wi_core_untilW {ms : Methods} {k a N : Nat} {c : Ctx} {h : Heap} {R : Na
       (i < N ∧ ∃ v' s', Y [v, .int (o + i)] s = (.ok v', s') ∧ s'.env = s.env ∧ s'.frames.length = s.frames.length ∧
         (∃ t, s'.heap = s.heap ++ t) ∧ J (i + 1) s') ∨
       (∃ d w s', Y [v, .int (o + i)] s = (.error (.brkOut d w), s') ∧ d < st.frames.length ∧ (∃ t, s'.heap = s.heap ++ t) ∧
-        Q d w s')) :
+        ∀ E : Env, Q d w { s' with env := E })) :
     ∃ d w s', callBlockO (table ms (k + 4) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a]
         { c with blk := some (yieldBlkO [enumX] [enumX, enumY, cmpVar]
           (denote (table ms (k + 4)) wiBodyE { c with blk := some Y })) })
@@ -60,7 +60,8 @@ theorem wi_core_untilW {ms : Methods} {k a N : Nat} {c : Ctx} {h : Heap} {R : Na
   let J' : Nat → St → Prop := fun i s => ∃ E F, s.frames = E :: F ∧ F.length = st.frames.length ∧
     List.lookup "%i" E = some (.int (o + i)) ∧ List.lookup blockMarker E = some (.bool true) ∧
     List.lookup "%x" E = none ∧ List.lookup "%y" E = none ∧ List.lookup "%c" E = none ∧ J i { s with frames := F }
-  let Q' : Error → St → Prop := fun e s => ∃ d w, e = .brkOut d w ∧ d < st.frames.length ∧ (∃ t, s.heap = h ++ t) ∧ Q d w s
+  let Q' : Error → St → Prop := fun e s => ∃ d w, e = .brkOut d w ∧ d < st.frames.length ∧ (∃ t, s.heap = h ++ t) ∧
+    ∀ E : Env, Q d w { s with env := E, frames := s.frames.tail }
   obtain ⟨t0, ht0⟩ := hst
   have hJ'0 : J' 0 (St.mk E1 st.out st.heap (E1 :: st.frames)) := by
     refine ⟨E1, st.frames, rfl, rfl, by simpa using hI, hm, hx, hy, hc, ?_⟩
@@ -102,12 +103,14 @@ theorem wi_core_untilW {ms : Methods} {k a N : Nat} {c : Ctx} {h : Heap} {R : Na
             simpa using this
       · right
         obtain ⟨t', ht'⟩ := heapUpd_false_iff.1 hus
-        refine ⟨d, w, s2, ?_, by simp; omega, d, w, rfl, hd, ⟨t' ++ t, by simp at ht; rw [ht, ht']; simp⟩, hQ2⟩
+        refine ⟨d, w, { s2 with env := s.env, frames := restoreVars E [enumX, enumY, cmpVar] s2.env :: s2.frames }, ?_,
+          by simp; omega, fun _ => ⟨d, w, rfl, hd, ⟨t' ++ t, by simp at ht; rw [ht, ht']; simp⟩,
+          fun E => by simpa using hQ2 E⟩⟩
         rw [yieldBlkO_cons hF]
         simp [wiBodyE, bindParams, yieldArgs_one, enumX, enumY, enumI, denote, rubym, denoteArgs_cons, denoteArgs_nil, var,
           hI1, yieldM, yieldO, hm1, hY2])
   have hcb := callBlockO_brkOut_ne (st := St.mk E1 st.out st.heap st.frames) hrun (by simp; omega)
-  exact ⟨d, w, s', hcb, hd, ht1, hQ⟩
+  exact ⟨d, w, _, hcb, hd, ht1, by simpa [popFrameSt] using hQ (s'.frames.headD E1)⟩
 
 
 /-- **Enumerator の `each_with_index` の一般の仕様（自分では終わらない形）**: 番地 `a` の Enumerator の `%each_pack` が、遅くとも
@@ -131,7 +134,7 @@ theorem enumr_each_with_index_untilW {ms : Methods} {k a N : Nat} {c : Ctx}
       (i < N ∧ ∃ v' s', Y [v, .int i] s = (.ok v', s') ∧ s'.env = s.env ∧ s'.frames.length = s.frames.length ∧
         (∃ t, s'.heap = s.heap ++ t) ∧ J (i + 1) s') ∨
       (∃ d w s', Y [v, .int i] s = (.error (.brkOut d w), s') ∧ d < st.frames.length ∧ (∃ t, s'.heap = s.heap ++ t) ∧
-        Q d w s')) :
+        ∀ E : Env, Q d w { s' with env := E })) :
     ∃ d w s', table ms (k + 5) (blockName "Enumerator#each_with_index") [.ref "Enumerator" a] { c with blk := some Y } st =
         (.error (.brkOut d w), s') ∧ d < st.frames.length ∧ (∃ t, s'.heap = h ++ t) ∧ Q d w s' := by
   obtain ⟨h1, h2, h3⟩ := hms
@@ -180,7 +183,7 @@ theorem enumr_aseq_inf_each_with_index {ms : Methods} {k a w N : Nat} {fs : List
       (i < N ∧ ∃ v' x', Y [.int (a' + i * s), .int i] x = (.ok v', x') ∧ x'.env = x.env ∧
         x'.frames.length = x.frames.length ∧ (∃ t, x'.heap = x.heap ++ t) ∧ J (i + 1) x') ∨
       (∃ d v x', Y [.int (a' + i * s), .int i] x = (.error (.brkOut d v), x') ∧ d < st.frames.length ∧
-        (∃ t, x'.heap = x.heap ++ t) ∧ Q d v x')) :
+        (∃ t, x'.heap = x.heap ++ t) ∧ ∀ E : Env, Q d v { x' with env := E })) :
     ∃ d v x', table ms (k + 5) (blockName "Enumerator#each_with_index") [.ref "Enumerator" a] { c with blk := some Y } st =
         (.error (.brkOut d v), x') ∧ d < st.frames.length ∧ (∃ t, x'.heap = st.heap ++ t) ∧ Q d v x' :=
   enumr_each_with_index_untilW hms2 hmode

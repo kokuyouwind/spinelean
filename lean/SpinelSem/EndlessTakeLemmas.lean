@@ -87,7 +87,7 @@ theorem enumr_find_endW {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} {R : N
     fun i s t ⟨E, F, hF, h0, h1, h2, h3, h4, h5, hJ⟩ => ⟨E, F, hF, h0, h1, h2, h3, h4, h5, hJh _ _ t hJ⟩
   have hblk : ∀ i (_ : i < n) s v, J' i s → HeapUpd (fun _ => False) st.heap s.heap → R i s.heap v →
       (∃ v' s', YB [v] s = (.ok v', s') ∧ s'.env = s.env ∧ HeapUpd (fun _ => False) s.heap s'.heap ∧ J' (i + 1) s') ∨
-      (∃ d w s', YB [v] s = (.error (.brkOut d w), s') ∧ d < (E1 :: st.frames).length ∧ Q (.brkOut d w) s') := by
+      (∃ d w s', YB [v] s = (.error (.brkOut d w), s') ∧ d < (E1 :: st.frames).length ∧ ∀ E : Env, Q (.brkOut d w) { s' with env := E }) := by
     intro i hi s v ⟨E, F, hF, hFl, hr, hm, hx, hy, hc, hJs⟩ hus hR
     subst hYB
     have hJ1 : J i { env := E.set "%x" v, out := s.out, heap := s.heap, frames := F } := hJe _ _ _ hJs
@@ -104,11 +104,12 @@ theorem enumr_find_endW {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} {R : N
       · rw [yieldBlkO_cons hF]
         simp [bindParams, yieldArgs_one, enumX, denote, rubym, denoteArgs_cons, denoteArgs_nil, var,
           yieldM, yieldO, hm1, hY2, hv', he2, breakM, RubyM.throw, Env.lookup_set_self, assign]
-      · refine ⟨by rw [hFl], _, s2.frames, v, rfl, ?_, ?_, ?_⟩
+      · refine fun _ => ⟨by rw [hFl], _, s2.frames, v, rfl, ?_, ?_, ?_⟩
         · simp only [enumX, enumY, cmpVar, lookup_restore_xyc hx hy hc]
           simp [lookup_set_self]
         · rw [ht]; exact hus.trans (HeapUpd.append _ _ _)
-        · have := hSe _ _ s.env hJ2
+        · rename_i E'
+          have := hSe _ _ E' hJ2
           simpa using this
     · left
       simp only [hv'] at hJ2

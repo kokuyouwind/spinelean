@@ -486,7 +486,7 @@ theorem enumr_take_while_endW {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} 
   have hblk : ∀ i (_ : i < n) s v, J' i s → HeapUpd (· = st.heap.length) (st.heap ++ [HeapObj.arr []]) s.heap →
       R i s.heap v →
       (∃ v' s', YB [v] s = (.ok v', s') ∧ s'.env = s.env ∧ HeapUpd (· = st.heap.length) s.heap s'.heap ∧ J' (i + 1) s') ∨
-      (∃ d w s', YB [v] s = (.error (.brkOut d w), s') ∧ d < (E1 :: st.frames).length ∧ Q (.brkOut d w) s') := by
+      (∃ d w s', YB [v] s = (.error (.brkOut d w), s') ∧ d < (E1 :: st.frames).length ∧ ∀ E : Env, Q (.brkOut d w) { s' with env := E }) := by
     intro i hi s v ⟨E, F, vs, hF, hFl, hr, hm, hx, hy, hc, hvl, hva, hJs⟩ hus hR
     subst hYB
     have hus' : HeapUpd (fun j => st.heap.length ≤ j) st.heap s.heap :=
@@ -525,7 +525,7 @@ theorem enumr_take_while_endW {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} 
           simpa using this
     · right
       refine ⟨F.length, .nil, St.mk s.env s2.out s2.heap
-        (restoreVars E [enumX, enumY, cmpVar] (E.set "%x" v) :: s2.frames), ?_, by simp [hFl], by rw [hFl], ?_⟩
+        (restoreVars E [enumX, enumY, cmpVar] (E.set "%x" v) :: s2.frames), ?_, by simp [hFl], fun _ => ⟨by rw [hFl], ?_⟩⟩
       · rw [yieldBlkO_cons hF]
         simp [bindParams, yieldArgs_one, enumX, denote, rubym, denoteArgs_cons, denoteArgs_nil, var, 
           yieldM, yieldO, hm1, hY2, hv', he2, breakM, RubyM.throw]
@@ -534,7 +534,8 @@ theorem enumr_take_while_endW {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} 
         · simp only [enumX, enumY, cmpVar, lookup_restore_xyc hx hy hc]
           simp [lookup_set_ne, hr]
         · rw [ht]; exact hus.trans (HeapUpd.append _ _ _)
-        · have := hSe _ _ s.env hJ2
+        · rename_i E'
+          have := hSe _ _ E' hJ2
           simpa using this
   subst hpk
   refine ⟨fun hpack0 => have hpack := fun y st J Q (_ : True) => hpack0 y st J Q; ?_, fun cl m rv hpack => ?_,
@@ -671,7 +672,7 @@ theorem enum_chunkStopsE {g : String} (hg : g = "Enumerator#%each_pack" ∨ g = 
     (hJ : ∀ i s (e : Env), J i s → J i { s with env := e }) (h0 : J 0 st)
     (hy : ∀ i (_ : i < ys.length) s v, J i s → HeapUpd W h s.heap → seqR ys i s.heap v →
       (∃ v' s', y [v] s = (.ok v', s') ∧ s'.env = s.env ∧ HeapUpd W s.heap s'.heap ∧ J (i + 1) s') ∨
-      (∃ d w s', y [v] s = (.error (.brkOut d w), s') ∧ Q (.brkOut d w) s') ∨
+      (∃ d w s', y [v] s = (.error (.brkOut d w), s') ∧ ∀ E : Env, Q (.brkOut d w) { s' with env := E }) ∨
       (∃ cl m rv s', y [v] s = (.error (.exc cl m rv), s') ∧
         ∀ (E : Env), Q (.exc cl m rv) { s' with env := E })) :
     ∃ r s', table ms (k + 2) (blockName g) [.ref "Enumerator" a] { c with blk := some y } st = (r, s') ∧
@@ -730,7 +731,7 @@ theorem enum_chunkStopsE {g : String} (hg : g = "Enumerator#%each_pack" ∨ g = 
           yieldM, yieldO, hmk, c', h1, Env.lookup_set_self]
         rw [he1]; simp [P0, restoreVars, Env.set, List.lookup, enumX, enumY]
       · right
-        refine ⟨_, _, ?_, .inl ⟨d, w, rfl, hQ⟩⟩
+        refine ⟨_, { s' with env := restoreVars s.env [enumX, enumY] s'.env }, ?_, .inl ⟨d, w, rfl, hQ _⟩⟩
         simp [blk, Block.run, blockM, blockO, bindParams, hes, denoteArgs_cons, denoteArgs_nil, denote, rubym, var,
           yieldM, yieldO, hmk, c', h1, Env.lookup_set_self]
       · right
@@ -773,7 +774,7 @@ theorem arr_enum_chunkStopsE {g : String} (hg : g = "Enumerator#%each_pack" ∨ 
     (hJ : ∀ i s (e : Env), J i s → J i { s with env := e }) (h0 : J 0 st)
     (hy : ∀ i (_ : i < ys.length) s v, J i s → HeapUpd W h s.heap → seqR ys i s.heap v →
       (∃ v' s', y [v] s = (.ok v', s') ∧ s'.env = s.env ∧ HeapUpd W s.heap s'.heap ∧ J (i + 1) s') ∨
-      (∃ d w s', y [v] s = (.error (.brkOut d w), s') ∧ Q (.brkOut d w) s') ∨
+      (∃ d w s', y [v] s = (.error (.brkOut d w), s') ∧ ∀ E : Env, Q (.brkOut d w) { s' with env := E }) ∨
       (∃ cl m rv s', y [v] s = (.error (.exc cl m rv), s') ∧
         ∀ (E : Env), Q (.exc cl m rv) { s' with env := E })) :
     ∃ r s', table ms (k + 2) (blockName g) [.ref "Enumerator" a] { c with blk := some y } st = (r, s') ∧
@@ -849,7 +850,7 @@ theorem range_enum_chunkStopsE {g : String} (hg : g = "Enumerator#%each_pack" �
     (hJ : ∀ i s (e : Env), J i s → J i { s with env := e }) (h0 : J 0 st)
     (hy : ∀ i (_ : i < rangeLen lo up x) s v, J i s → HeapUpd W h s.heap → seqR (rangeVals lo up x) i s.heap v →
       (∃ v' s', y [v] s = (.ok v', s') ∧ s'.env = s.env ∧ HeapUpd W s.heap s'.heap ∧ J (i + 1) s') ∨
-      (∃ d w s', y [v] s = (.error (.brkOut d w), s') ∧ Q (.brkOut d w) s') ∨
+      (∃ d w s', y [v] s = (.error (.brkOut d w), s') ∧ ∀ E : Env, Q (.brkOut d w) { s' with env := E }) ∨
       (∃ cl m rv s', y [v] s = (.error (.exc cl m rv), s') ∧
         ∀ (E : Env), Q (.exc cl m rv) { s' with env := E })) :
     ∃ r s', table ms (k + 2) (blockName g) [.ref "Enumerator" a] { c with blk := some y } st = (r, s') ∧

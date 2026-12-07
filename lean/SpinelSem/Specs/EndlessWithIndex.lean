@@ -131,7 +131,7 @@ theorem index_over_from_call (k : Nat) (a s lim off : Int) (K : Nat) (c : Ctx) (
           have hiK : i = K := by omega
           subst hiK
           simp only [hK, ↓reduceIte] at hy
-          exact ⟨_, _, _, hy, by simp [hFl, F0], ⟨[], by simp⟩, hFl, rfl, ho, E', F, rfl⟩)
+          exact ⟨_, _, _, hy, by simp [hFl, F0], ⟨[], by simp⟩, fun _ => ⟨hFl, rfl, ho, E', F, rfl⟩⟩)
     obtain ⟨d, v, s', hrun, -, hu, rfl, rfl, ho, E, F, hF⟩ := hidx
     have hcb := callBlockO_brkOut (st := St.mk E0 st.out H F0) hrun hF
     simp only [show ("Enumerator#" ++ "with_index") = "Enumerator#with_index" from rfl]
@@ -217,7 +217,7 @@ theorem index_over_each_call (k : Nat) (a s lim off : Int) (K : Nat) (c : Ctx) (
           have hiK : i = K := by omega
           subst hiK
           simp only [hK, ↓reduceIte] at hy
-          exact ⟨_, _, _, hy, by simp [hFl, F0], ⟨[], by simp⟩, hFl, rfl, ho, E', F, rfl⟩)
+          exact ⟨_, _, _, hy, by simp [hFl, F0], ⟨[], by simp⟩, fun _ => ⟨hFl, rfl, ho, E', F, rfl⟩⟩)
     obtain ⟨d, v, s', hrun, -, hu, rfl, rfl, ho, E, F, hF⟩ := hidx
     have hcb := callBlockO_brkOut (st := St.mk E1 st.out H' F0) hrun hF
     simp only [show ("Enumerator#" ++ "each") = "Enumerator#each" from rfl]
@@ -325,7 +325,7 @@ theorem kth_value_call (k : Nat) (a s : Int) (K : Nat) (c : Ctx) (st : St) (hs :
           subst hiK
           have hc : ((0 : Int) + (i : Int) = (i : Int)) = True := eq_true (by omega)
           simp only [hc, ↓reduceIte] at hy
-          exact ⟨_, _, _, hy, by simp [hFl, F0], ⟨[], by simp⟩, hFl, rfl, ho, E', F, rfl⟩)
+          exact ⟨_, _, _, hy, by simp [hFl, F0], ⟨[], by simp⟩, fun _ => ⟨hFl, rfl, ho, E', F, rfl⟩⟩)
     obtain ⟨d, v, s', hrun, -, hu, rfl, rfl, ho, E, F, hF⟩ := hidx
     have hcb := callBlockO_brkOut (st := St.mk E0 st.out H' F0) hrun hF
     simp only [show ("Enumerator#" ++ "each") = "Enumerator#each" from rfl]

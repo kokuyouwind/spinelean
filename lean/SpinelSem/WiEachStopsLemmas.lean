@@ -24,8 +24,8 @@ namespace SpinelSem
 theorem wiBody_brk {ms : Methods} {k : Nat} {c : Ctx} {Y : Blk} {o : Int} {i : Nat} {E : Env} {F : List Env}
     {s s2 : St} {v w : Value} {d : Nat} (hF : s.frames = E :: F) (hE : WiFrame o i E)
     (hY2 : Y [v, .int (o + i)] { env := E.set "%x" v, out := s.out, heap := s.heap, frames := F } = (.error (.brkOut d w), s2)) :
-    yieldBlkO [enumX] [enumX, enumY, cmpVar] (denote (table ms (k + 4)) wiBodyE { c with blk := some Y }) [v] s =
-      (.error (.brkOut d w), s2) := by
+    ∃ E', yieldBlkO [enumX] [enumX, enumY, cmpVar] (denote (table ms (k + 4)) wiBodyE { c with blk := some Y }) [v] s =
+      (.error (.brkOut d w), { s2 with env := s.env, frames := E' :: s2.frames }) := by
   obtain ⟨hI, hm, -, -, -⟩ := hE
   have hm1 : List.lookup blockMarker (E.set "%x" v) = some (.bool true) := by
     rw [lookup_set_ne _ _ (by decide)]; exact hm
@@ -66,7 +66,7 @@ theorem wi_core_stopsE {W : Nat → Prop} {ms : Methods} {k b n : Nat} {c : Ctx}
     (hJ0 : J 0 st)
     (hY : ∀ i (_ : i < n) s v, J i s → HeapUpd W h s.heap → R0 i s.heap v →
       (∃ v' s', Y [v, .int (o + i)] s = (.ok v', s') ∧ s'.env = s.env ∧ HeapUpd W s.heap s'.heap ∧ J (i + 1) s') ∨
-      (∃ d w s', Y [v, .int (o + i)] s = (.error (.brkOut d w), s') ∧ d < st.frames.length ∧ Q (.brkOut d w) s') ∨
+      (∃ d w s', Y [v, .int (o + i)] s = (.error (.brkOut d w), s') ∧ d < st.frames.length ∧ ∀ E : Env, Q (.brkOut d w) { s' with env := E }) ∨
       (∃ cl m rv s', Y [v, .int (o + i)] s = (.error (.exc cl m rv), s') ∧ ∀ E : Env, Q (.exc cl m rv) { s' with env := E })) :
     ∃ r s', callBlockO (table ms (k + 4) (blockName "Enumerator#%each_pack") [.ref "Enumerator" b]
         { c with blk := some (yieldBlkO [enumX] [enumX, enumY, cmpVar]
@@ -77,7 +77,8 @@ theorem wi_core_stopsE {W : Nat → Prop} {ms : Methods} {k b n : Nat} {c : Ctx}
         (∃ cl m rv, r = .error (.exc cl m rv) ∧ ∀ E : Env, Q (.exc cl m rv) { s' with env := E })) := by
   generalize hYB : yieldBlkO _ _ _ = YB
   let J' : Nat → St → Prop := fun i s => ∃ E F, s.frames = E :: F ∧ WiFrame o i E ∧ J i { s with frames := F }
-  let Q' : Error → St → Prop := fun e s => (∃ d w, e = .brkOut d w ∧ d < st.frames.length ∧ Q e s) ∨
+  let Q' : Error → St → Prop := fun e s =>
+    (∃ d w, e = .brkOut d w ∧ d < st.frames.length ∧ ∀ E : Env, Q e { s with env := E, frames := s.frames.tail }) ∨
     (∃ cl m rv, e = .exc cl m rv ∧ ∀ E : Env, Q e { s with env := E, frames := s.frames.tail })
   have hJ'0 : J' 0 (St.mk E1 st.out st.heap (E1 :: st.frames)) :=
     ⟨E1, st.frames, rfl, hE1, by simpa using hJe _ _ E1 hJ0⟩
@@ -95,15 +96,16 @@ theorem wi_core_stopsE {W : Nat → Prop} {ms : Methods} {k b n : Nat} {c : Ctx}
         obtain ⟨E', hrun, hE'⟩ := wiBody_ok (ms := ms) (k := k) hfi hF hE hY2 (by simpa using he2)
         exact ⟨_, _, hrun, rfl, hu2, E', s2.frames, rfl, hE', by simpa using hJe _ _ s.env hJ2⟩
       · right; left
-        exact ⟨d, w, s2, wiBody_brk hF hE hY2, by simp; omega, .inl ⟨d, w, rfl, hd, hQ⟩⟩
+        obtain ⟨E', hrun⟩ := wiBody_brk (ms := ms) (k := k) (c := c) hF hE hY2
+        exact ⟨d, w, _, hrun, by simp; omega, fun _ => .inl ⟨d, w, rfl, hd, fun E'' => by simpa using hQ E''⟩⟩
       · right; right
         obtain ⟨E', hrun⟩ := wiBody_exc (ms := ms) (k := k) (c := c) hF hE hY2
         exact ⟨cl, m, rv, _, hrun, fun E => .inr ⟨cl, m, rv, rfl, fun E'' => by simpa using hQ E''⟩⟩)
   rcases hcase with ⟨v', rfl, -, hu, E, F, hF, -, hJn⟩ | ⟨e, rfl, ⟨d, w, rfl, hd, hQ⟩ | ⟨cl, m, rv, rfl, hQ⟩⟩
   · exact ⟨_, _, callBlockO_ok (st := St.mk E1 st.out st.heap st.frames) hrun hF,
       .inl ⟨v', rfl, hu, by simpa using hJe _ _ E hJn⟩⟩
-  · refine ⟨_, s', callBlockO_brkOut_ne (st := St.mk E1 st.out st.heap st.frames) hrun (by simp; omega),
-      .inr (.inl ⟨d, w, rfl, hd, hQ⟩)⟩
+  · refine ⟨_, _, callBlockO_brkOut_ne (st := St.mk E1 st.out st.heap st.frames) hrun (by simp; omega),
+      .inr (.inl ⟨d, w, rfl, hd, by simpa [popFrameSt] using hQ (s'.frames.headD E1)⟩)⟩
   · refine ⟨_, _, callBlockO_exc (st := St.mk E1 st.out st.heap st.frames) hrun, .inr (.inr ⟨cl, m, rv, rfl, fun E => ?_⟩)⟩
     simpa [popFrameSt] using hQ E
 
@@ -140,7 +142,7 @@ theorem enumr_wi_each_stopsE {W : Nat → Prop} {ms : Methods} {k a b n : Nat} {
     (hJ0 : J 0 st)
     (hY : ∀ i (_ : i < n) s v, J i s → HeapUpd W h s.heap → R0 i s.heap v →
       (∃ v' s', Y [v, .int (o + i)] s = (.ok v', s') ∧ s'.env = s.env ∧ HeapUpd W s.heap s'.heap ∧ J (i + 1) s') ∨
-      (∃ d w s', Y [v, .int (o + i)] s = (.error (.brkOut d w), s') ∧ d < st.frames.length ∧ Q (.brkOut d w) s') ∨
+      (∃ d w s', Y [v, .int (o + i)] s = (.error (.brkOut d w), s') ∧ d < st.frames.length ∧ ∀ E : Env, Q (.brkOut d w) { s' with env := E }) ∨
       (∃ cl m rv s', Y [v, .int (o + i)] s = (.error (.exc cl m rv), s') ∧ ∀ E : Env, Q (.exc cl m rv) { s' with env := E })) :
     ∃ r s', table ms (k + 6) (blockName "Enumerator#each") [.ref "Enumerator" a] { c with blk := some Y } st = (r, s') ∧
       ((∃ v', r = .ok v' ∧ s'.env = st.env ∧ HeapUpd W h s'.heap ∧ J n s') ∨ (∃ e, r = .error e ∧ Q e s')) := by
@@ -150,7 +152,8 @@ theorem enumr_wi_each_stopsE {W : Nat → Prop} {ms : Methods} {k a b n : Nat} {
   let J0 : Nat → St → Prop := fun i s => ∃ E F, s.frames = E :: F ∧
     List.lookup blockMarker E = some (.bool true) ∧ List.lookup "%x" E = none ∧ List.lookup "%y" E = none ∧
     J i { s with frames := F }
-  let Q0 : Error → St → Prop := fun e s => (∃ d w, e = .brkOut d w ∧ d < st.frames.length ∧ Q e s) ∨
+  let Q0 : Error → St → Prop := fun e s =>
+    (∃ d w, e = .brkOut d w ∧ d < st.frames.length ∧ ∀ E : Env, Q e { s with env := E, frames := s.frames.tail }) ∨
     (∃ cl m rv, e = .exc cl m rv ∧ ∀ E : Env, Q e { s with env := E, frames := s.frames.tail })
   have hJ00 : J0 0 st0 := ⟨E0, st.frames, rfl, rfl, rfl, rfl, by simpa using hJe _ _ E0 hJ0⟩
   obtain ⟨r, s', hrun, hcase⟩ := wi_core_stopsE hb hfit (wiFwdBlk ms k c Y) st0
@@ -167,7 +170,8 @@ theorem enumr_wi_each_stopsE {W : Nat → Prop} {ms : Methods} {k a b n : Nat} {
         exact ⟨v', { s2 with env := s.env, frames := E :: s2.frames }, fwdBlk2_ok hm hx hy hF hY2 he2, rfl, hu2,
           E, s2.frames, rfl, hm, hx, hy, by simpa using hJe _ _ s.env hJ2⟩
       · right; left
-        exact ⟨d, w, s2, fwdBlk2_brk hm hF hY2, by simp [st0]; omega, .inl ⟨d, w, rfl, hd, hQ⟩⟩
+        exact ⟨d, w, _, fwdBlk2_brk hm hF hY2, by simp [st0]; omega,
+          fun _ => .inl ⟨d, w, rfl, hd, fun E'' => by simpa using hQ E''⟩⟩
       · right; right
         obtain ⟨E', hrun⟩ := fwdBlk2_exc (call := table ms (k + 5)) (c0 := c) hm hF hY2
         exact ⟨cl, m, rv, _, hrun, fun E => .inr ⟨cl, m, rv, rfl, fun E'' => by simpa using hQ E''⟩⟩)
@@ -218,7 +222,7 @@ theorem enumr_wi_each_stopsE {W : Nat → Prop} {ms : Methods} {k a b n : Nat} {
   · cases he
     erw [hrun]
     simp only [show d ≠ st.frames.length by omega, ↓reduceIte]
-    exact ⟨_, _, rfl, .inr ⟨_, rfl, hQ⟩⟩
+    exact ⟨_, _, rfl, .inr ⟨_, rfl, by simpa [popFrameSt] using hQ (s'.frames.headD E0)⟩⟩
   · cases he
   · erw [hrun]
     simp only [excFix_exc]
@@ -244,7 +248,7 @@ theorem enumr_with_index_stopsE {W : Nat → Prop} {ms : Methods} {k a n : Nat} 
     (hJ0 : J 0 st)
     (hY : ∀ i (_ : i < n) s v, J i s → HeapUpd W h s.heap → R0 i s.heap v →
       (∃ v' s', Y [v, .int (o + i)] s = (.ok v', s') ∧ s'.env = s.env ∧ HeapUpd W s.heap s'.heap ∧ J (i + 1) s') ∨
-      (∃ d w s', Y [v, .int (o + i)] s = (.error (.brkOut d w), s') ∧ d < st.frames.length ∧ Q (.brkOut d w) s') ∨
+      (∃ d w s', Y [v, .int (o + i)] s = (.error (.brkOut d w), s') ∧ d < st.frames.length ∧ ∀ E : Env, Q (.brkOut d w) { s' with env := E }) ∨
       (∃ cl m rv s', Y [v, .int (o + i)] s = (.error (.exc cl m rv), s') ∧ ∀ E : Env, Q (.exc cl m rv) { s' with env := E })) :
     ∃ r s', table ms (k + 5) (blockName "Enumerator#with_index") [.ref "Enumerator" a, .int o] { c with blk := some Y } st =
         (r, s') ∧
@@ -293,7 +297,7 @@ theorem arr_wi_each_stopsE {W : Nat → Prop} {ms : Methods} {k a b p : Nat} {o 
     (hJ0 : J 0 st)
     (hY : ∀ i (_ : i < xs.length) s v, J i s → HeapUpd W h s.heap → seqR xs i s.heap v →
       (∃ v' s', Y [v, .int (o + i)] s = (.ok v', s') ∧ s'.env = s.env ∧ HeapUpd W s.heap s'.heap ∧ J (i + 1) s') ∨
-      (∃ d w s', Y [v, .int (o + i)] s = (.error (.brkOut d w), s') ∧ d < st.frames.length ∧ Q (.brkOut d w) s') ∨
+      (∃ d w s', Y [v, .int (o + i)] s = (.error (.brkOut d w), s') ∧ d < st.frames.length ∧ ∀ E : Env, Q (.brkOut d w) { s' with env := E }) ∨
       (∃ cl m rv s', Y [v, .int (o + i)] s = (.error (.exc cl m rv), s') ∧ ∀ E : Env, Q (.exc cl m rv) { s' with env := E })) :
     ∃ r s', table ms (k + 6) (blockName "Enumerator#each") [.ref "Enumerator" a] { c with blk := some Y } st = (r, s') ∧
       ((∃ v', r = .ok v' ∧ s'.env = st.env ∧ HeapUpd W h s'.heap ∧ J xs.length s') ∨ (∃ e, r = .error e ∧ Q e s')) :=
@@ -316,7 +320,7 @@ theorem range_wi_each_stopsE {W : Nat → Prop} {ms : Methods} {k a b : Nat} {o 
     (hJ0 : J 0 st)
     (hY : ∀ i (_ : i < rangeLen lo up x) s v, J i s → HeapUpd W h s.heap → seqR (rangeVals lo up x) i s.heap v →
       (∃ v' s', Y [v, .int (o + i)] s = (.ok v', s') ∧ s'.env = s.env ∧ HeapUpd W s.heap s'.heap ∧ J (i + 1) s') ∨
-      (∃ d w s', Y [v, .int (o + i)] s = (.error (.brkOut d w), s') ∧ d < st.frames.length ∧ Q (.brkOut d w) s') ∨
+      (∃ d w s', Y [v, .int (o + i)] s = (.error (.brkOut d w), s') ∧ d < st.frames.length ∧ ∀ E : Env, Q (.brkOut d w) { s' with env := E }) ∨
       (∃ cl m rv s', Y [v, .int (o + i)] s = (.error (.exc cl m rv), s') ∧ ∀ E : Env, Q (.exc cl m rv) { s' with env := E })) :
     ∃ r s', table ms (k + 6) (blockName "Enumerator#each") [.ref "Enumerator" a] { c with blk := some Y } st = (r, s') ∧
       ((∃ v', r = .ok v' ∧ s'.env = st.env ∧ HeapUpd W h s'.heap ∧ J (rangeLen lo up x) s') ∨ (∃ e, r = .error e ∧ Q e s')) :=
@@ -343,7 +347,7 @@ theorem wi_core_stopsW {W : Nat → Prop} {ms : Methods} {k b n : Nat} {c : Ctx}
     (hJ0 : J 0 st)
     (hY : ∀ i (_ : i < n) s v, J i s → HeapUpd W h s.heap → R0 i s.heap v →
       (∃ v' s', Y [v, .int (o + i)] s = (.ok v', s') ∧ s'.env = s.env ∧ HeapUpd W s.heap s'.heap ∧ J (i + 1) s') ∨
-      (∃ d w s', Y [v, .int (o + i)] s = (.error (.brkOut d w), s') ∧ d < st.frames.length ∧ Q (.brkOut d w) s')) :
+      (∃ d w s', Y [v, .int (o + i)] s = (.error (.brkOut d w), s') ∧ d < st.frames.length ∧ ∀ E : Env, Q (.brkOut d w) { s' with env := E })) :
     ∃ r s', callBlockO (table ms (k + 4) (blockName "Enumerator#%each_pack") [.ref "Enumerator" b]
         { c with blk := some (yieldBlkO [enumX] [enumX, enumY, cmpVar]
           (denote (table ms (k + 4)) wiBodyE { c with blk := some Y })) })
@@ -352,7 +356,8 @@ theorem wi_core_stopsW {W : Nat → Prop} {ms : Methods} {k b n : Nat} {c : Ctx}
         (∃ d w, r = .error (.brkOut d w) ∧ d < st.frames.length ∧ Q (.brkOut d w) s')) := by
   generalize hYB : yieldBlkO _ _ _ = YB
   let J' : Nat → St → Prop := fun i s => ∃ E F, s.frames = E :: F ∧ WiFrame o i E ∧ J i { s with frames := F }
-  let Q' : Error → St → Prop := fun e s => ∃ d w, e = .brkOut d w ∧ d < st.frames.length ∧ Q e s
+  let Q' : Error → St → Prop := fun e s => ∃ d w, e = .brkOut d w ∧ d < st.frames.length ∧
+    ∀ E : Env, Q e { s with env := E, frames := s.frames.tail }
   have hJ'0 : J' 0 (St.mk E1 st.out st.heap (E1 :: st.frames)) :=
     ⟨E1, st.frames, rfl, hE1, by simpa using hJe _ _ E1 hJ0⟩
   obtain ⟨r, s', hrun, hcase⟩ := hb YB (St.mk E1 st.out st.heap (E1 :: st.frames)) J' Q' hPb hst
@@ -369,12 +374,13 @@ theorem wi_core_stopsW {W : Nat → Prop} {ms : Methods} {k b n : Nat} {c : Ctx}
         obtain ⟨E', hrun, hE'⟩ := wiBody_ok (ms := ms) (k := k) hfi hF hE hY2 (by simpa using he2)
         exact ⟨_, _, hrun, rfl, hu2, E', s2.frames, rfl, hE', by simpa using hJe _ _ s.env hJ2⟩
       · right
-        exact ⟨d, w, s2, wiBody_brk hF hE hY2, by simp; omega, d, w, rfl, hd, hQ⟩)
+        obtain ⟨E', hrun⟩ := wiBody_brk (ms := ms) (k := k) (c := c) hF hE hY2
+        exact ⟨d, w, _, hrun, by simp; omega, fun _ => ⟨d, w, rfl, hd, fun E'' => by simpa using hQ E''⟩⟩)
   rcases hcase with ⟨v', rfl, -, hu, E, F, hF, -, hJn⟩ | ⟨e, rfl, d, w, rfl, hd, hQ⟩
   · exact ⟨_, _, callBlockO_ok (st := St.mk E1 st.out st.heap st.frames) hrun hF,
       .inl ⟨v', rfl, hu, by simpa using hJe _ _ E hJn⟩⟩
-  · exact ⟨_, s', callBlockO_brkOut_ne (st := St.mk E1 st.out st.heap st.frames) hrun (by simp; omega),
-      .inr ⟨d, w, rfl, hd, hQ⟩⟩
+  · exact ⟨_, _, callBlockO_brkOut_ne (st := St.mk E1 st.out st.heap st.frames) hrun (by simp; omega),
+      .inr ⟨d, w, rfl, hd, by simpa [popFrameSt] using hQ (s'.frames.headD E1)⟩⟩
 
 /-- **`with_index(o)` の Enumerator の `each` の一般の仕様（`ChunkStopsW` の形）**: `enumr_wi_each_stopsE` の、元の Enumerator の
 `%each_pack` が `ChunkStopsW` の形（`n.times` やそれを `reverse_each` で包んだもの）で、ブロックが例外で抜けない場合。 -/
@@ -391,7 +397,7 @@ theorem enumr_wi_each_stopsW {W : Nat → Prop} {ms : Methods} {k a b n : Nat} {
     (hJ0 : J 0 st)
     (hY : ∀ i (_ : i < n) s v, J i s → HeapUpd W h s.heap → R0 i s.heap v →
       (∃ v' s', Y [v, .int (o + i)] s = (.ok v', s') ∧ s'.env = s.env ∧ HeapUpd W s.heap s'.heap ∧ J (i + 1) s') ∨
-      (∃ d w s', Y [v, .int (o + i)] s = (.error (.brkOut d w), s') ∧ d < st.frames.length ∧ Q (.brkOut d w) s')) :
+      (∃ d w s', Y [v, .int (o + i)] s = (.error (.brkOut d w), s') ∧ d < st.frames.length ∧ ∀ E : Env, Q (.brkOut d w) { s' with env := E })) :
     ∃ r s', table ms (k + 6) (blockName "Enumerator#each") [.ref "Enumerator" a] { c with blk := some Y } st = (r, s') ∧
       ((∃ v', r = .ok v' ∧ s'.env = st.env ∧ HeapUpd W h s'.heap ∧ J n s') ∨ (∃ e, r = .error e ∧ Q e s')) := by
   obtain ⟨fs, hf, hrecv, hmeth, harg⟩ := hP
@@ -400,7 +406,8 @@ theorem enumr_wi_each_stopsW {W : Nat → Prop} {ms : Methods} {k a b n : Nat} {
   let J0 : Nat → St → Prop := fun i s => ∃ E F, s.frames = E :: F ∧
     List.lookup blockMarker E = some (.bool true) ∧ List.lookup "%x" E = none ∧ List.lookup "%y" E = none ∧
     J i { s with frames := F }
-  let Q0 : Error → St → Prop := fun e s => ∃ d w, e = .brkOut d w ∧ d < st.frames.length ∧ Q e s
+  let Q0 : Error → St → Prop := fun e s => ∃ d w, e = .brkOut d w ∧ d < st.frames.length ∧
+    ∀ E : Env, Q e { s with env := E, frames := s.frames.tail }
   have hJ00 : J0 0 st0 := ⟨E0, st.frames, rfl, rfl, rfl, rfl, by simpa using hJe _ _ E0 hJ0⟩
   obtain ⟨r, s', hrun, hcase⟩ := wi_core_stopsW hb hfit (wiFwdBlk ms k c Y) st0
     [("%i", .int o), ("%block", .bool true), ("self", .ref "Enumerator" b), ("%a", .int o)]
@@ -416,7 +423,8 @@ theorem enumr_wi_each_stopsW {W : Nat → Prop} {ms : Methods} {k a b n : Nat} {
         exact ⟨v', { s2 with env := s.env, frames := E :: s2.frames }, fwdBlk2_ok hm hx hy hF hY2 he2, rfl, hu2,
           E, s2.frames, rfl, hm, hx, hy, by simpa using hJe _ _ s.env hJ2⟩
       · right
-        exact ⟨d, w, s2, fwdBlk2_brk hm hF hY2, by simp [st0]; omega, d, w, rfl, hd, hQ⟩)
+        exact ⟨d, w, _, fwdBlk2_brk hm hF hY2, by simp [st0]; omega,
+          fun _ => ⟨d, w, rfl, hd, fun E'' => by simpa using hQ E''⟩⟩)
   obtain ⟨h1, h2, h3⟩ := hms0
   rw [table_succ]
   simp only [blockName] at h1 h2 h3 ⊢
@@ -463,7 +471,7 @@ theorem enumr_wi_each_stopsW {W : Nat → Prop} {ms : Methods} {k a b n : Nat} {
   · cases he
     erw [hrun]
     simp only [show d ≠ st.frames.length by omega, ↓reduceIte]
-    exact ⟨_, _, rfl, .inr ⟨_, rfl, hQ⟩⟩
+    exact ⟨_, _, rfl, .inr ⟨_, rfl, by simpa [popFrameSt] using hQ (s'.frames.headD E0)⟩⟩
 
 /-- **`n.times` の Enumerator の `with_index(o)` の Enumerator の `each`**: 番地 `b` の Enumerator が `n.times` を覚えていれば、
 `n.times.with_index(o).each { |x, i| ... }` は `x = i`（`timesVals n` の `i` 番目）と添字 `o + i` をブロックに渡す
@@ -480,7 +488,7 @@ theorem times_wi_each_stopsW {W : Nat → Prop} {ms : Methods} {k a b : Nat} {o 
     (hJ0 : J 0 st)
     (hY : ∀ i (_ : i < (timesVals n).length) s v, J i s → HeapUpd W h s.heap → seqR (timesVals n) i s.heap v →
       (∃ v' s', Y [v, .int (o + i)] s = (.ok v', s') ∧ s'.env = s.env ∧ HeapUpd W s.heap s'.heap ∧ J (i + 1) s') ∨
-      (∃ d w s', Y [v, .int (o + i)] s = (.error (.brkOut d w), s') ∧ d < st.frames.length ∧ Q (.brkOut d w) s')) :
+      (∃ d w s', Y [v, .int (o + i)] s = (.error (.brkOut d w), s') ∧ d < st.frames.length ∧ ∀ E : Env, Q (.brkOut d w) { s' with env := E })) :
     ∃ r s', table ms (k + 6) (blockName "Enumerator#each") [.ref "Enumerator" a] { c with blk := some Y } st = (r, s') ∧
       ((∃ v', r = .ok v' ∧ s'.env = st.env ∧ HeapUpd W h s'.heap ∧ J (timesVals n).length s') ∨
         (∃ e, r = .error e ∧ Q e s')) :=
