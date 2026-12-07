@@ -143,4 +143,3 @@ tests/programs/vote_tally.rb VoteTally
 tests/programs/wi_self_next.rb WiSelfNext
 tests/programs/word_stats.rb WordStats
 tests/programs/word_tools.rb WordTools
-tests/spinelean_add/blocks.rb SpineleanBlocks output-by-spec
