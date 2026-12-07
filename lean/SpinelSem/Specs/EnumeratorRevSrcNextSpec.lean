@@ -1,6 +1,7 @@
 import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.EnumeratorRevSrcNextSpec
 import SpinelSem.EnumrRevSrcLemmas
+import SpinelSem.EwiStopsLemmas
 
 /-!
 # tests/programs/enumerator_rev_src_next_spec.rb の定理
@@ -289,5 +290,115 @@ theorem rrev3_last_pos (k : Nat) (lo hi : Int) (c : Ctx) (st : St) (hle : lo ≤
   have hl : lastOf lo (rangeLen lo hi false) (rangeLen lo hi false) = .int lo := by simp [lastOf, h0]
   obtain ⟨st', h1, h2⟩ := rrev3_last_call k lo hi c st hfuel hmode
   exact ⟨st', by rw [h1, hl], h2⟩
+
+/-!
+### 配列の `each` を `reverse_each` で2段包んだ Enumerator の `each_with_index`
+
+`arev2_wsum(a)` は `a.each.reverse_each.reverse_each.each_with_index { |x, i| t += x * i }`。`each_with_index` の一般の仕様
+`revChainS_each_with_index_stopsW`（EwiStopsLemmas.lean）を、一番内側が配列の `RevChainS`（`m = 2`）で使う。2回並べ直すので、
+`i` 回目のブロックは `a[i]` と添字 `i` を受ける。
+-/
+
+theorem errMs_ewi : NoDef errMs "Enumerator#each_with_index&" :=
+  ⟨by with_unfolding_all rfl, by with_unfolding_all rfl, by with_unfolding_all rfl⟩
+
+/-- **`arev2_wsum` の仕様**: 番地 `p` の配列が整数の列 `zs` なら、`arev2_wsum(a)` は `zs` の要素に添字（0 から）を掛けた和
+`Σ zs[i] * i` を返す。出力は変えない。前提は、要素の数が繰り返しの上限より小さいこと（Spinel モードでは `Integer` の上限より
+小さいこと）、積と途中の和が整数のモードに収まること。 -/
+theorem arev2_wsum_call (k p : Nat) (zs : List Int) (c : Ctx) (st : St)
+    (hp : arrGet st.heap p = some (zs.map .int))
+    (hfuel : zs.length < c.fuel) (hmode : c.mode = .cruby ∨ zs.length < 9223372036854775807)
+    (hfit : ∀ j, j < zs.length → Fits c.mode (zs.getD j 0 * j) ∧ Fits c.mode (ewiSumTo zs (j + 1))) :
+    ∃ st', table errMs (k + 10) "arev2_wsum" [.ref "Array" p] c st =
+      (.ok (.int (ewiSumTo zs zs.length)), st') ∧ st'.out = st.out := by
+  let ws := zs
+  let L := zs.length
+  have hwl : ws.length = L := by simp [ws, L]
+  have hb : ∃ S2, denote (table errMs (k + 9)) EnumeratorRevSrcNextSpec.«arev2_wsum».body c
+        { st with env := ["a"].zip [Value.ref "Array" p] } =
+        (.ok (.int (ewiSumTo ws L)), S2) ∧ S2.out = st.out := by
+    rw [EnumeratorRevSrcNextSpec.Code.«arev2_wsum_eq»]
+    let Et : Nat → Env := fun j => [("t", .int (ewiSumTo ws j)), ("a", Value.ref "Array" p)]
+    simp only [EnumeratorRevSrcNextSpec.Code.«arev2_wsum», RubyM.bind_run, var_run]
+    simp only [lit_run (fits_zero' c.mode), bindO_ok, assign_run]
+    have hEt0 : Env.set ([("a", Value.ref "Array" p)] : Env) "t" (Value.int 0) = Et 0 := by
+      simp [Et, Env.set, ewiSumTo]
+    simp only [List.zip, List.zipWith]
+    simp only [hEt0]
+    let S0 : St := { st with env := Et 0 }
+    have ha : (Et 0).lookup "a" = .ref "Array" p := by simp [Et, Env.lookup, List.lookup]
+    simp only [ha]
+    obtain ⟨fs1, heach, hA⟩ := arr_each_enumr (ms := errMs) (k := k + 7) (b := p) (c := c) (st := S0) errMs_free
+    erw [heach]
+    simp only [bindO_ok]
+    let n0 := st.heap.length
+    let H1 : Heap := st.heap ++ [.fields fs1]
+    obtain ⟨fs2, hrev, hf2, hr2, hm2, -⟩ := enumr_reverse_each_enumr (ms := errMs) (k := k + 7) (b := n0) (c := c)
+      (st := { S0 with heap := H1 }) errMs_free (errMs_nodef _ (by simp))
+    erw [hrev]
+    simp only [bindO_ok]
+    let d1 := H1.length
+    let H2 : Heap := H1 ++ [.fields fs2]
+    obtain ⟨fs3, hrev2, hf3, hr3, hm3, -⟩ := enumr_reverse_each_enumr (ms := errMs) (k := k + 7) (b := d1) (c := c)
+      (st := { S0 with heap := H2 }) errMs_free (errMs_nodef _ (by simp))
+    erw [hrev2]
+    simp only [bindO_ok]
+    rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
+    simp only [blockM, methodKey, show ("Enumerator" ++ "#" ++ "each_with_index") = "Enumerator#each_with_index" from rfl]
+    generalize hY : yieldBlkO _ _ _ = Y
+    let d := H2.length
+    let H3 : Heap := H2 ++ [.fields fs3]
+    have hH3 : H2 ++ [HeapObj.fields fs3] = H3 := rfl
+    simp only [show List.length H2 = d from rfl, hH3]
+    obtain ⟨fsA, hfA, hrA, hmA, -⟩ := hA
+    have hchain1 : RevChainS H2 (.arr p) (zs.map .int) 1 d1 :=
+      ⟨fs2, n0, by simp [d1, H1, n0], hf2, hr2, hm2, fsA, arrGet_lt hp, fieldsGet_append_list hfA _, hrA, hmA,
+        arrGet_append_list (arrGet_append_list hp _) _⟩
+    have hchain : RevChainS H3 (.arr p) (zs.map .int) 2 d :=
+      ⟨fs3, d1, by simp [d, d1, H2], hf3, hr3, hm3, hchain1.append _⟩
+    have hws : revIter 2 (zs.map Value.int) = ws.map Value.int := by simp [revIter, ws]
+    let J : Nat → St → Prop := fun i s => s.out = st.out ∧ s.frames = Et i :: st.frames
+    let Q : Error → St → Prop := fun _ _ => False
+    obtain ⟨r, s', hrun, hcase⟩ := revChainS_each_with_index_stopsW (W := fun _ => False) (k := k) (L := H3.length)
+      errMs_free (errMs_nodef _ (by simp)) errMs_ewi hchain (fun _ h => h.elim) (Nat.le_refl _)
+      (fun _ _ h => h) (by simpa using hfuel) (by simpa using hmode)
+      Y { env := Et 0, out := st.out, heap := H3, frames := Et 0 :: st.frames } J Q rfl (HeapUpd.refl _ _)
+      (fun i s e h => h) (fun i s t h => h) ⟨rfl, rfl⟩
+      (by
+        intro i hil s v ⟨ho, hfr⟩ _ hR
+        obtain ⟨hi', rfl⟩ := hR
+        have hiL : i < ws.length := by simpa [hwl] using hil
+        have hv : (revIter 2 (zs.map Value.int))[i] = .int ws[i] := by simp only [hws, List.getElem_map]
+        rw [hv]
+        let Ex : Env := ((Et i).set "x" (.int ws[i])).set "i" (.int i)
+        have hbind : bindParams (Et i) ["x", "i"] (yieldArgs ["x", "i"] [Value.int ws[i], .int i] s.heap) = Ex := by
+          simp [yieldArgs, bindParams, Ex]
+        have hlx : Ex.lookup "x" = .int ws[i] := by simp [Ex, Et, Env.set, Env.lookup, List.lookup]
+        have hli : Ex.lookup "i" = .int i := by simp [Ex, Et, Env.set, Env.lookup]
+        have hlt : Ex.lookup "t" = .int (ewiSumTo ws i) := by simp [Ex, Et, Env.set, Env.lookup, List.lookup]
+        subst hY
+        rw [yieldBlkO_cons hfr]
+        left
+        obtain ⟨hfm, hfs⟩ := hfit i (by omega)
+        have hgd : ws.getD i 0 = ws[i] := by simp [List.getD_eq_getElem?_getD, hiL]
+        rw [show zs = ws from rfl, hgd] at hfm
+        simp only [show zs = ws from rfl, ewiSumTo, hgd] at hfs
+        simp only [hbind, RubyM.bind_run, var_run, bindO_ok, hlt, hlx, hli]
+        rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_mul hfm]
+        simp only [liftE, bindO_ok]
+        rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_add hfs]
+        simp only [liftE, bindO_ok, assign_run, retToO, handleO, excO]
+        refine ⟨_, _, rfl, rfl, HeapUpd.refl _ _, ho, ?_⟩
+        show restoreVars (Et i) ["x", "i"] (Ex.set "t" _) :: st.frames = Et (i + 1) :: st.frames
+        simp [restoreVars, Ex, Et, Env.set, List.filter, List.lookup, ewiSumTo, hiL])
+    simp only [List.length_map] at hcase
+    rcases hcase with ⟨v', rfl, -, -, ho, hfr⟩ | ⟨e, -, hQ⟩
+    · have hcb := callBlockO_ok (st := ⟨Et 0, st.out, H3, st.frames⟩) hrun hfr
+      erw [hcb]
+      refine ⟨{ s' with env := Et L, frames := st.frames }, ?_, ho⟩
+      simp [bindO, Et, Env.lookup, List.lookup, L]
+    · exact hQ.elim
+  obtain ⟨S2, hb, ho⟩ := hb
+  exact ⟨_, table_call (m := EnumeratorRevSrcNextSpec.«arev2_wsum») rfl rfl hb, ho⟩
 
 end SpinelSem.Specs.EnumeratorRevSrcNextSpec
