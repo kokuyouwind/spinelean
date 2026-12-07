@@ -30,15 +30,28 @@ module FreshStrings
     return program unless mutates?(program)
 
     @user = user_methods
-    walk(program)
+    begin
+      walk(program)
+    rescue SystemStackError
+      # bootstraptest には数千段に入れ子の式がある。読めないものとして知らせる
+      raise SpinelAst::Unsupported, "an expression nested too deeply to read computed strings"
+    end
   end
 
-  def mutates?(n)
-    case n
-    when Array then n.any? { mutates?(_1) }
-    when Hash then (n[:t] == "send" && MUTATORS.include?(n[:name])) || n.each_value.any? { mutates?(_1) }
-    else false
+  # 入れ子の深い AST でもスタックを使わないように、手で積んで調べる
+  def mutates?(root)
+    stack = [root]
+    until stack.empty?
+      n = stack.pop
+      case n
+      when Array then stack.concat(n)
+      when Hash
+        return true if n[:t] == "send" && MUTATORS.include?(n[:name])
+
+        stack.concat(n.values)
+      end
     end
+    false
   end
 
   # 成功すればいつも新しい String になる式
