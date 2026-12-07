@@ -200,7 +200,7 @@ theorem arr_join_run {a : Nat} {ys : List Value} {hp : Heap} (hh : st.heap = hp)
     (sep : String) (ho : ys.any Value.isObj = false) :
     arraySendO mode a "join" [.str sep] st = (.ok (.str (sep.intercalate (ys.map Value.toS))), st) := by
   subst hh
-  simp [arraySendO, h, arrJoin, ho, liftE]
+  simp [arraySendO, h, arrJoin, ho, liftE, strDeref_map_of_noObj ho]
 
 /-- 整数の配列の `count(x)` は、`x` の数。 -/
 theorem countEqE_ints (x : Int) : ∀ ns : List Int, countEqE mode hp (.int x) (ns.map .int) = .ok (ns.count x)

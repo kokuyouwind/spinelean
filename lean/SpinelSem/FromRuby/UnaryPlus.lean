@@ -22,18 +22,18 @@ def «flip» : MethodDef where
 def «tag» : MethodDef where
   name := "tag"
   params := ["s"]
-  body := (.binop .add (.binop .add (.send (.str "<") "+@" []) (.var "s")) (.str ">"))
+  body := (.binop .add (.binop .add (.send (.str "<") "%str_new" []) (.var "s")) (.str ">"))
 
 /-- `tests/programs/unary_plus.rb` のプログラム全体。 -/
 def program : Program := [
   .defn «mag»,
   .defn «flip»,
   .defn «tag»,
-  .expr (.assign "buf" (.send (.str "") "+@" [])),
+  .expr (.assign "buf" (.send (.str "") "%str_new" [])),
   .expr (.assign "buf" (.binop .add (.var "buf") (.str "ab"))),
   .expr (.puts [(.var "buf")]),
-  .expr (.puts [(.send (.str "lit") "+@" [])]),
-  .expr (.puts [(.send (.interp [(.str "n="), (.call "mag" [(.int (-3))])]) "+@" [])]),
+  .expr (.puts [(.send (.str "lit") "%str_new" [])]),
+  .expr (.puts [(.send (.interp [(.str "n="), (.call "mag" [(.int (-3))])]) "%str_new" [])]),
   .expr (.pOut [(.call "mag" [(.int (-7))])]),
   .expr (.pOut [(.call "mag" [(.int 7)])]),
   .expr (.pOut [(.float 25 (-1))]),
@@ -75,7 +75,7 @@ theorem «flip_eq» (call : Callee) : denote call UnaryPlus.«flip».body = «fl
 
 /-- `def tag(s)` を翻訳した Lean のコード（引数はローカル変数 `s`）。 -/
 def «tag» (call : Callee) : RubyM Value := do
-  binop .add (← binop .add (← dispatch call (← strLit "<") "+@" []) (← var "s")) (← strLit ">")
+  binop .add (← binop .add (← dispatch call (← strLit "<") "%str_new" []) (← var "s")) (← strLit ">")
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «tag_eq» (call : Callee) : denote call UnaryPlus.«tag».body = «tag» call := by

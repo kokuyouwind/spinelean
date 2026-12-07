@@ -935,6 +935,7 @@ def heapObjTerm : HeapObj → String
   | .strct c xs => s!"(.strct {c.quote} {leanList (xs.map String.quote)})"
   | .dataC c xs => s!"(.dataC {c.quote} {leanList (xs.map String.quote)})"
   | .incl c ms => s!"(.incl {c.quote} {leanList (ms.map String.quote)})"
+  | .strBuf s => s!"(.strBuf {s.quote})"
 
 def stTerm (st : St) : String :=
   s!"\{ env := {envTerm st.env}, out := {leanList (st.out.map String.quote)}, heap := {leanList (st.heap.map heapObjTerm)}, frames := {leanList (st.frames.map envTerm)} }"

@@ -34,7 +34,7 @@ spinelean: tests/spinelean/many_problems.rb は spinelean の Ruby の外です�
 細かい対応は「Ruby の文法と Lean での意味」の対応表（Artifact）と `docs/decisions/` を参照する。
 
 - 値: Integer（CRuby は多倍長、Spinel は int64）、Float、String（ASCII）、Symbol（`:name` 形式）、`true` / `false` / `nil`、Array、Hash（キーは Integer・String・Symbol・nil・true・false・Float。Float は NaN と -0.0 を除く）、Range（`a..b`・`a...b`）
-- 式と文: ローカル変数、トップレベル定数（`LIMIT = 10` のように1回だけ代入し、メソッド内からも読める）、多重代入（`a, b = b, a + b`・`a, b = xs`。左辺はローカル変数・インスタンス変数・クラス変数で、式の結果を使わない位置に限る）、複合代入（`+=` など、`||=`）、`if` / `unless` / `elsif` / 三項演算子 / 後置の `if`・`unless`、`case/when`（値と範囲）、`while` / `until` / `begin ... end while`、`for x in c`（`for a, b in c` も）、`&&` / `||` / `!`、単項の `-x`・`+x`（Integer・Float・String。`s = +""` の形も。ただし文字列の書き換え `<<` はまだない）・`~n`（Integer）、安全参照 `x&.m(...)`、式展開 `"#{x}"`、グローバル変数 `$count`（代入の前は nil。`$stdout`・`$0` など Ruby があらかじめ定めるものは除く）
+- 式と文: ローカル変数、トップレベル定数（`LIMIT = 10` のように1回だけ代入し、メソッド内からも読める）、多重代入（`a, b = b, a + b`・`a, b = xs`。左辺はローカル変数・インスタンス変数・クラス変数で、式の結果を使わない位置に限る）、複合代入（`+=` など、`||=`）、`if` / `unless` / `elsif` / 三項演算子 / 後置の `if`・`unless`、`case/when`（値と範囲）、`while` / `until` / `begin ... end while`、`for x in c`（`for a, b in c` も）、`&&` / `||` / `!`、単項の `-x`・`+x`（Integer・Float・String。`s = +""` の形も）・`~n`（Integer）、安全参照 `x&.m(...)`、式展開 `"#{x}"`、グローバル変数 `$count`（代入の前は nil。`$stdout`・`$0` など Ruby があらかじめ定めるものは除く）
 - メソッド: トップレベルの `def`（必須引数、後ろにデフォルト値付き引数 `def f(a, b = a + 1)`と `&blk`）、再帰、`return`、`yield` / `block_given?`、`alias g f`・`alias_method :g, :f`（同じ本体で前に `def f` と書いたメソッドを写す）
   - トップレベルの `def` には、全オブジェクトがすでに持つメソッド名（`puts`・`print`・`format`・`to_s`・`hash`・`select` など）と、Ruby が値に対して暗黙に問い合わせる名前（`to_ary`・`to_str`・`each`・`size`・`call` など）を使えない（トップレベルの `def` は Object のメソッドになり、同名の組み込み挙動を上書きしてしまうため）。該当すると `check` が別の名前（`my_size` など）を案内する
   - クラス・モジュール・Struct の本体からトップレベルメソッドや組み込みの `format`・`loop` などをレシーバなしで呼ぶ場合、self のクラスが同名のメソッドを持ちうるとき（Struct 本体内の `sum`、モジュール関数内の `name` など）は読み込めない。`check` がどちらの名前を変えるべきかを案内する（docs/decisions/2026-12-04-receiverless-calls.md）
@@ -46,7 +46,8 @@ spinelean: tests/spinelean/many_problems.rb は spinelean の Ruby の外です�
 - 組み込みメソッド（レシーバ付き）: クラスによって使えるメソッドが異なる。未対応の組み合わせは `check` が「意味論の対象外」と通知し、書き換え案があれば表示する
   - Array: `length`・`size`・`[]`・`[]=`・`push`・`<<`・`pop`・`first`・`last`・`empty?`・`include?`・`reverse`・`join`・`sum`・`count`・`min`・`max`・`sort`・`to_s`・`inspect`、`shift`・`unshift`・`prepend`・`insert`
   - Hash: `[]`・`[]=`・`fetch`・`key?`・`has_key?`・`include?`・`member?`・`delete`・`keys`・`values`・`empty?`・`length`・`size`・`count`・`to_s`・`inspect`
-  - String: `length`・`[]`・`to_i`・`to_s`・`inspect`・`reverse`・`upcase`・`downcase`・`split`（引数なしか区切り文字の String 1つ）・`chars`・`empty?`・`include?`・`ord`、`+`・`*`・`==`・`!=`・`<=>`（`<` などの大小比較と `<<` はまだ）
+  - String: `length`・`size`・`[]`・`to_i`・`to_s`・`inspect`・`reverse`・`upcase`・`downcase`・`split`（引数なしか区切り文字の String 1つ）・`chars`・`empty?`・`include?`・`ord`、`+`・`*`・`==`・`!=`・`<=>`（`<` などの大小比較はまだ）
+  - 書き換えできる String: `String.new`・`String.new(s)`・`s.dup`・リテラルに書いた `+"..."` で作り、`<<`（String と 0〜127 の Integer）・`concat`・`prepend`・`replace`・`clear` で書き換える。リテラルや `"a" + b`・`"#{x}"` の結果はそのままでは書き換えられない（`+"..."` か `dup` で作り直す）。比べる・つなぐときは書き換えできる String を左に書く（`s == "a"`・`s + "a"`。`"a" == s` と `s * 3` はまだ）
   - Integer・Float: 四則演算と比較、`to_s`・`to_f`・`to_i`・`floor`・`ceil`・`round`・`truncate`（Float は桁数指定も可能）、Integer の `even?`・`odd?`・`zero?`・`abs`・`chr`（印字可能な ASCII と `\n` など名前付きの制御文字）
   - Symbol: `==`・`!=`・`to_s`・`to_sym`・`inspect`・`length`・`size`（String の `to_sym` も含む）、`case/when` の `when :a`
   - Range: `include?`・`member?`・`cover?`・`===`・`first`・`last`・`sum`・`count`・`min`・`max`
@@ -79,13 +80,13 @@ spinelean: tests/spinelean/many_problems.rb は spinelean の Ruby の外です�
   左辺が変数でない多重代入（`xs[i], xs[j] = ...`）、識別子の形でない Symbol（`:"a b"`・`:+`）、Symbol の大小比較
 - 引数: rest 引数（`*args`）、キーワード引数、呼び出しの splat（`f(*xs)`）
 - クラス: 自分で定義したクラスの再オープン、Struct の `keyword_init:` と継承、メンバーの順と違う `P.new(y: 2, x: 1)`（Data）
-- 組み込みメソッド: `nil?`・`dup`・`class`・`**`・`divmod`、Array の `compact`・`sort!`・`+`、String の `center`、`clamp(range)`、Enumerable の `min(n)`、
+- 組み込みメソッド: `nil?`・`dup`（String のほか）・`class`・`**`・`divmod`、Array の `compact`・`sort!`・`+`、String の `center`、`clamp(range)`、Enumerable の `min(n)`、
   Integer の `to_s(base)`、キーに同じ値がある `sort_by`、Integer と String がまざった配列の `min` など
 - ブロック: さらに深い入れ子のブロック引数（`|(a, (b, c))|`）、Hash の `each { |pair| ... }`（引数1つのブロックにペアを渡す書き方）
 - Enumerator: `Enumerator.new { |y| ... }`、`p` で Enumerator を出力すること、Hash の Enumerator と配列の `each_slice` の Enumerator に対する `next`、ブロックなしの `loop`
 - 例外: 引数なしの `raise`、`e.class`、`p e`、Spinel モードで整数のオーバーフロー（RangeError）を `rescue` すること
 - 書式: `%e`、`%<name>d`、引数のない `print`、左辺が文字列リテラルでない `s % [a, b]`
-- String の `<<`（破壊的変更。Spinel では FrozenError になる）・大小比較の `<`（`<=>` と `sort` は使える）・正規表現
+- リテラルや式展開の結果の String を書き換えること（Spinel ではリテラルが凍結していて FrozenError）、`insert`・`upcase!` などのほかの破壊的メソッド、String の大小比較の `<`（`<=>` と `sort` は使える）・正規表現
 - ファイル内で定義していないメソッドをレシーバなしで呼ぶこと（`rand`・`gets`・`require`・未定義の `foo`）。
   CRuby では Kernel のメソッドが動いたり NameError になったりして食い違うので、読み込まない
 
