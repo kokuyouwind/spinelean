@@ -2,6 +2,7 @@ import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.SliceConsRaise
 import SpinelSem.SliceConsStopsELemmas
 import SpinelSem.Specs.RevEwiRaise
+import SpinelSem.Specs.TimesStops
 
 /-!
 # tests/programs/slice_cons_raise.rb の定理
@@ -332,5 +333,150 @@ theorem rev_slice_raise_call (kk : Nat) (lo hi k m : Int) (c : Ctx) (st : St) (h
       simp [bindO, pickM, Et, Env.lookup, List.lookup]
   obtain ⟨S2, hb, ho⟩ := hb
   exact ⟨_, table_call (m := SliceConsRaise.«rev_slice_raise») rfl rfl hb, ho⟩
+
+/-!
+### `reverse_each` で包んだ `n.times` の Enumerator を `each_cons(2)` で回し、ブロックが例外で抜ける
+
+`rev_cons_raise(n, m)` は `n.times.reverse_each.each_cons(2) { |w| raise IndexError if w[1] < m; t += w[0] * w[1] }` を
+`rescue IndexError` で囲む。`each_cons` の一般形 `revChainS_each_cons_stopsE` を一番内側が `n.times` の `RevChainS`（`m = 1`）で使う。
+`j` 回目（0 から）のブロックは窓 `[L - 1 - j, L - 2 - j]`（`L = n.toNat`）を受け、`L - 2 - j < m` なら IndexError で抜ける。
+-/
+
+/-- `Σ_{j < i} (L - 1 - j) * (L - 2 - j)`。 -/
+def consSumTo (L : Nat) : Nat → Int
+  | 0 => 0
+  | i + 1 => consSumTo L i + ((L - 1 - i : Nat) : Int) * ((L - 2 - i : Nat) : Int)
+
+theorem drop_take_two {l : List Value} {j : Nat} (h : j + 1 < l.length) : (l.drop j).take 2 = [l[j], l[j + 1]] := by
+  have h1 : l.drop j = l[j] :: l.drop (j + 1) := List.drop_eq_getElem_cons (by omega)
+  have h2 : l.drop (j + 1) = l[j + 1] :: l.drop (j + 2) := List.drop_eq_getElem_cons h
+  rw [h1, h2]; rfl
+
+/-- **`rev_cons_raise` の仕様**: `L = n.toNat` とすると、`rev_cons_raise(n, m)` は、`L - 1, L - 2, …, 0` の隣り合う2つの積を、
+後ろの値が `m` より小さくなる手前まで（最大 `L - 1` 個）足した和 `consSumTo L (min (L - 1) (L - 1 - m).toNat)` を返す。出力は変えない。
+前提は、`n` が繰り返しの上限より小さいこと（Spinel モードでは `Integer` の上限より小さいこと）、積と途中の和が整数のモードに収まること。 -/
+theorem rev_cons_raise_call (kk : Nat) (n m : Int) (c : Ctx) (st : St)
+    (hfuel : n.toNat < c.fuel) (hmode : c.mode = .cruby ∨ n.toNat < 9223372036854775807)
+    (hfit : ∀ j, j + 1 < n.toNat →
+      Fits c.mode (((n.toNat - 1 - j : Nat) : Int) * ((n.toNat - 2 - j : Nat) : Int)) ∧ Fits c.mode (consSumTo n.toNat (j + 1))) :
+    ∃ st', table scrMs (kk + 6) "rev_cons_raise" [.int n, .int m] c st =
+      (.ok (.int (consSumTo n.toNat (min (n.toNat - 1) ((n.toNat : Int) - 1 - m).toNat))), st') ∧ st'.out = st.out := by
+  let L := n.toNat
+  let Jm := min (L - 1) ((L : Int) - 1 - m).toNat
+  have hb : ∃ S2, denote (table scrMs (kk + 5)) SliceConsRaise.«rev_cons_raise».body c
+        { st with env := ["n", "m"].zip [Value.int n, .int m] } =
+        (.ok (.int (consSumTo L Jm)), S2) ∧ S2.out = st.out := by
+    rw [SliceConsRaise.Code.«rev_cons_raise_eq»]
+    let Et : Nat → Env := fun j => [("t", .int (consSumTo L j)), ("n", Value.int n), ("m", Value.int m)]
+    simp only [SliceConsRaise.Code.«rev_cons_raise», RubyM.bind_run, var_run]
+    simp only [lit_run (fits_zero' c.mode), bindO_ok, assign_run]
+    have hEt0 : Env.set ([("n", Value.int n), ("m", Value.int m)] : Env) "t" (Value.int 0) = Et 0 := by
+      simp [Et, Env.set, consSumTo]
+    simp only [List.zip, List.zipWith]
+    simp only [hEt0]
+    let S0 : St := { st with env := Et 0 }
+    have hn : (Et 0).lookup "n" = .int n := by simp [Et, Env.lookup, List.lookup]
+    simp only [rescueM, RubyM.bind_run, var_run, hn, bindO_ok]
+    obtain ⟨fs1, htimes, hA⟩ := times_enumr (ms := scrMs) (k := kk + 3) (n := n) (c := c) (st := S0) scrMs_free
+      (scrMs_nodef _ (by simp))
+    erw [htimes]
+    simp only [bindO_ok]
+    let n0 := st.heap.length
+    let H1 : Heap := st.heap ++ [.fields fs1]
+    obtain ⟨fs2, hrev, hf2, hr2, hm2, -⟩ := enumr_reverse_each_enumr (ms := scrMs) (k := kk + 3) (b := n0) (c := c)
+      (st := { S0 with heap := H1 }) scrMs_free (scrMs_nodef _ (by simp))
+    erw [hrev]
+    have h2 : Fits c.mode 2 := fits_of_or (.inr ⟨by decide, by decide⟩)
+    simp only [bindO_ok, lit_run h2]
+    rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
+    simp only [blockM, methodKey, show ("Enumerator" ++ "#" ++ "each_cons") = "Enumerator#each_cons" from rfl]
+    generalize hY : yieldBlkO _ _ _ = Y
+    let d := H1.length
+    let H2 : Heap := H1 ++ [.fields fs2]
+    have hH2 : H1 ++ [HeapObj.fields fs2] = H2 := rfl
+    simp only [show List.length H1 = d from rfl, hH2]
+    obtain ⟨fsA, hfA, hrA, hmA, -⟩ := hA
+    have hchain : RevChainS H2 (.times n) (timesVals n) 1 d :=
+      ⟨fs2, n0, by simp [d, H1, n0], hf2, hr2, hm2, fsA, fieldsGet_append_list hfA _, hrA, hmA, rfl⟩
+    have hcs := revChainS_each_cons_stopsE (k := kk) (n := 2) scrMs_free (scrMs_nodef _ (by simp))
+      (scrMs_nodef _ (by simp)) hchain (Nat.le_refl _) (by decide) (by decide) (by simpa using hfuel) (by simpa using hmode)
+    let J : Nat → St → Prop := fun i s => i ≤ Jm ∧ s.out = st.out ∧ s.frames = Et i :: st.frames
+    let Q : Error → St → Prop := fun e s => (∃ rv, e = .exc "IndexError" "IndexError" rv) ∧ Jm < L - 1 ∧
+      s.out = st.out ∧ s.frames = Et Jm :: st.frames
+    obtain ⟨r, s', hrun, hcase⟩ := hcs Y { env := Et 0, out := st.out, heap := H2, frames := Et 0 :: st.frames } J Q trivial
+      (HeapUpd.refl _ _) (fun i s e h => h) (fun i s t h => h) ⟨Nat.zero_le _, rfl, rfl⟩
+      (by
+        intro i hil s v ⟨hiJ, ho, hfr⟩ _ hR
+        obtain ⟨q, rfl, hq⟩ := hR
+        have hiL : i + 1 < L := by have := hil; simp only [timesVals_length] at this; omega
+        have hwin : ((revIter 1 (timesVals n)).drop i).take 2 = [.int ((L - 1 - i : Nat) : Int), .int ((L - 2 - i : Nat) : Int)] := by
+          rw [drop_take_two (by simp only [revIter_length, timesVals_length]; exact hiL), TimesStops.revIter_one_times, TimesStops.revIter_one_times]
+          simp only [L]; congr 3; omega
+        rw [hwin] at hq
+        let Ex : Env := (Et i).set "w" (.ref "Array" q)
+        have hbind : bindParams (Et i) ["w"] (yieldArgs ["w"] [Value.ref "Array" q] s.heap) = Ex := by
+          simp [yieldArgs, bindParams, Ex]
+        have hlw : Ex.lookup "w" = .ref "Array" q := by simp [Ex, Et, Env.set, Env.lookup, List.lookup]
+        have hlm : Ex.lookup "m" = .int m := by simp [Ex, Et, Env.set, Env.lookup, List.lookup]
+        have hlt : Ex.lookup "t" = .int (consSumTo L i) := by simp [Ex, Et, Env.set, Env.lookup, List.lookup]
+        have h0 : Fits c.mode 0 := fits_zero' c.mode
+        have h1 : Fits c.mode 1 := fits_of_or (.inr ⟨by decide, by decide⟩)
+        have hi0 : arraySendO c.mode q "[]" [.int 0] { s with env := Ex, frames := st.frames } =
+            (.ok (.int ((L - 1 - i : Nat) : Int)), { s with env := Ex, frames := st.frames }) := by
+          rw [arr_index_run (st := { s with env := Ex, frames := st.frames }) rfl hq]; rfl
+        have hi1 : arraySendO c.mode q "[]" [.int 1] { s with env := Ex, frames := st.frames } =
+            (.ok (.int ((L - 2 - i : Nat) : Int)), { s with env := Ex, frames := st.frames }) := by
+          rw [arr_index_run (st := { s with env := Ex, frames := st.frames }) rfl hq]; rfl
+        subst hY
+        rw [yieldBlkO_cons hfr]
+        simp only [hbind, RubyM.bind_run, var_run, bindO_ok, hlw, hlm, lit_run h0, lit_run h1, dispatch_array]
+        erw [hi1]
+        simp only [bindO_ok, var_run, hlm]
+        rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_lt]
+        simp only [liftE, bindO_ok]
+        by_cases hlt' : ((L - 2 - i : Nat) : Int) < m
+        · -- 後ろの値が m より小さい: IndexError で抜ける
+          have hiJ' : i = Jm := by simp only [Jm]; omega
+          right; right
+          simp only [decide_eq_true hlt', Value.truthy, ↓reduceIte, RubyM.bind_run, bindO_ok,
+            strLit_run (show isAscii "IndexError" = true by decide), raiseCM_str, bindO_error, excO_error, excFix_exc,
+            retToO, handleO]
+          refine ⟨_, _, _, _, rfl, fun E => ⟨⟨_, rfl⟩, by simp only [Jm] at hiJ' ⊢; omega, ho, ?_⟩⟩
+          show restoreVars (Et i) ["w"] Ex :: st.frames = Et Jm :: st.frames
+          rw [← hiJ']
+          simp [restoreVars, Ex, Et, Env.set, List.filter, List.lookup]
+        · left
+          have hiJ' : i + 1 ≤ Jm := by simp only [Jm] at hiJ ⊢; omega
+          obtain ⟨hfm, hfs⟩ := hfit i hiL
+          simp only [decide_eq_false hlt', Value.truthy, Bool.false_eq_true, ite_false, RubyM.bind_run, bindO_ok,
+            RubyM.pure_run, var_run, hlt, hlw, lit_run h0, lit_run h1, dispatch_array]
+          erw [hi0]
+          simp only [bindO_ok, var_run, hlw, dispatch_array]
+          erw [hi1]
+          simp only [bindO_ok]
+          rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_mul hfm]
+          simp only [liftE, bindO_ok]
+          rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_add hfs]
+          simp only [liftE, bindO_ok, assign_run, retToO, handleO, excO]
+          refine ⟨_, _, rfl, rfl, HeapUpd.refl _ _, hiJ', ho, ?_⟩
+          show restoreVars (Et i) ["w"] (Ex.set "t" _) :: st.frames = Et (i + 1) :: st.frames
+          simp [restoreVars, Ex, Et, Env.set, List.filter, List.lookup, consSumTo]
+          rfl)
+    simp only [timesVals_length] at hcase
+    rcases hcase with ⟨v', rfl, -, -, hLJ, ho, hfr⟩ | ⟨e, rfl, ⟨rv, rfl⟩, hJL, ho, hfr⟩
+    · -- 窓を回し切った
+      have hcb := callBlockO_ok (st := ⟨Et 0, st.out, H2, st.frames⟩) hrun hfr
+      erw [hcb]
+      have hJ : n.toNat + 1 - 2 = Jm := by simp only [Jm, L] at hLJ ⊢; omega
+      refine ⟨{ s' with env := Et (n.toNat + 1 - 2), frames := st.frames }, ?_, ho⟩
+      simp [rescueO, bindO, Et, Env.lookup, List.lookup, hJ]
+    · -- 後ろの値が m より小さくなる窓で IndexError
+      have hcb := callBlockO_exc (st := ⟨Et 0, st.out, H2, st.frames⟩) hrun
+      erw [hcb]
+      simp only [excFix_exc, popFrameSt, hfr, rescueO, RevEwiRaise.indexError_catches]
+      refine ⟨{ s' with env := Et Jm, frames := st.frames }, ?_, ho⟩
+      simp [bindO, pickM, Et, Env.lookup, List.lookup]
+  obtain ⟨S2, hb, ho⟩ := hb
+  exact ⟨_, table_call (m := SliceConsRaise.«rev_cons_raise») rfl rfl hb, ho⟩
 
 end SpinelSem.Specs.SliceConsRaise
