@@ -193,4 +193,144 @@ theorem slice_wi_raise_call (kk : Nat) (n k m : Int) (c : Ctx) (st : St) (hk : 0
   obtain ⟨S2, hb, ho⟩ := hb
   exact ⟨_, table_call (m := SliceConsRaise.«slice_wi_raise») rfl rfl hb, ho⟩
 
+/-!
+### `reverse_each` で包んだ Range の Enumerator を `each_slice` で区切り、ブロックが例外で抜ける
+
+`rev_slice_raise(lo, hi, k, m)` は `(lo..hi).each.reverse_each.each_slice(k) { |s| raise IndexError if c >= m; c += 1; t += s.length }`
+を `rescue IndexError` で囲む。`each_slice` の一般形 `revChainS_each_slice_stopsE` を一番内側が Range の `RevChainS`（`m = 1`）で使う。
+`i` 回目（0 から）のブロックは、Range を後ろから並べた列の `i` 番目の区切りを受け、`i ≥ m` なら IndexError で抜ける。
+-/
+
+/-- **`rev_slice_raise` の仕様**: Range `lo..hi` の要素の数を `L` とすると、`rev_slice_raise(lo, hi, k, m)` は `min L (m.toNat * k)` を
+返す（要素を後ろから `k` 個ずつに区切り、最初の `m` 個の区切りの長さを足す）。出力は変えない。前提は、`0 < k < 2^62`、要素の数が
+繰り返しの上限より小さいこと（Spinel モードでは `Integer` の上限より小さいこと）。 -/
+theorem rev_slice_raise_call (kk : Nat) (lo hi k m : Int) (c : Ctx) (st : St) (hk : 0 < k) (hk' : k < 2 ^ 62)
+    (hfuel : rangeLen lo hi false < c.fuel) (hmode : c.mode = .cruby ∨ rangeLen lo hi false < 9223372036854775807) :
+    ∃ st', table scrMs (kk + 6) "rev_slice_raise" [.int lo, .int hi, .int k, .int m] c st =
+      (.ok (.int (min (rangeLen lo hi false) (m.toNat * k.toNat) : Nat)), st') ∧ st'.out = st.out := by
+  obtain ⟨K, rfl⟩ : ∃ K : Nat, k = (K : Int) := ⟨k.toNat, by omega⟩
+  have hK : 0 < K := by omega
+  have hK' : K < 2 ^ 62 := by omega
+  simp only [Int.toNat_natCast]
+  let L := rangeLen lo hi false
+  let M := m.toNat
+  let S := sliceLen L K
+  have hSL : S ≤ L := sliceLen_le hK
+  have hfitL : ∀ x : Int, 0 ≤ x → x ≤ L + 1 → Fits c.mode x := fun x h0 h1 =>
+    fits_of_or (hmode.imp id (fun h => ⟨h0, by omega⟩))
+  have hb : ∃ S2, denote (table scrMs (kk + 5)) SliceConsRaise.«rev_slice_raise».body c
+        { st with env := ["lo", "hi", "k", "m"].zip [Value.int lo, .int hi, .int K, .int m] } =
+        (.ok (.int (min L (M * K) : Nat)), S2) ∧ S2.out = st.out := by
+    rw [SliceConsRaise.Code.«rev_slice_raise_eq»]
+    let Et : Nat → Env := fun j => [("c", .int (j : Nat)), ("t", .int (min L (j * K) : Nat)), ("lo", Value.int lo),
+      ("hi", Value.int hi), ("k", Value.int K), ("m", Value.int m)]
+    simp only [SliceConsRaise.Code.«rev_slice_raise», RubyM.bind_run, var_run]
+    simp only [lit_run (fits_zero' c.mode), bindO_ok, assign_run]
+    have hEt0 : Env.set (Env.set ([("lo", Value.int lo), ("hi", Value.int hi), ("k", Value.int K), ("m", Value.int m)] : Env)
+        "t" (Value.int 0)) "c" (Value.int 0) = Et 0 := by
+      simp [Et, Env.set]
+    simp only [List.zip, List.zipWith]
+    simp only [hEt0]
+    let S0 : St := { st with env := Et 0 }
+    have hlo : (Et 0).lookup "lo" = .int lo := by simp [Et, Env.lookup, List.lookup]
+    have hhi : (Et 0).lookup "hi" = .int hi := by simp [Et, Env.lookup, List.lookup]
+    simp only [rescueM, RubyM.bind_run, var_run, hlo, hhi, bindO_ok, rangeM_run]
+    obtain ⟨fs1, heach, hA⟩ := range_each_enumr (ms := scrMs) (k := kk + 3) (lo := lo) (up := hi) (x := false) (c := c)
+      (st := S0) scrMs_free (scrMs_nodef _ (by simp))
+    erw [heach]
+    simp only [bindO_ok]
+    let n0 := st.heap.length
+    let H1 : Heap := st.heap ++ [.fields fs1]
+    obtain ⟨fs2, hrev, hf2, hr2, hm2, -⟩ := enumr_reverse_each_enumr (ms := scrMs) (k := kk + 3) (b := n0) (c := c)
+      (st := { S0 with heap := H1 }) scrMs_free (scrMs_nodef _ (by simp))
+    erw [hrev]
+    simp only [bindO_ok]
+    rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
+    simp only [blockM, methodKey, show ("Enumerator" ++ "#" ++ "each_slice") = "Enumerator#each_slice" from rfl]
+    generalize hY : yieldBlkO _ _ _ = Y
+    let d := H1.length
+    let H2 : Heap := H1 ++ [.fields fs2]
+    have hH2 : H1 ++ [HeapObj.fields fs2] = H2 := rfl
+    simp only [show List.length H1 = d from rfl, hH2]
+    obtain ⟨fsA, hfA, hrA, hmA, -⟩ := hA
+    have hchain : RevChainS H2 (.range lo hi false) (rangeVals lo hi false) 1 d :=
+      ⟨fs2, n0, by simp [d, H1, n0], hf2, hr2, hm2, fsA, fieldsGet_append_list hfA _, hrA, hmA, rfl⟩
+    have hsl := revChainS_each_slice_stopsE (k := kk) (n := K) scrMs_free (scrMs_nodef _ (by simp))
+      (scrMs_nodef _ (by simp)) hchain (Nat.le_refl _) hK hK' (by simpa using hfuel) (by simpa using hmode)
+    let J : Nat → St → Prop := fun i s => i ≤ M ∧ s.out = st.out ∧ s.frames = Et i :: st.frames
+    let Q : Error → St → Prop := fun e s => (∃ rv, e = .exc "IndexError" "IndexError" rv) ∧ M < S ∧
+      s.out = st.out ∧ s.frames = Et M :: st.frames
+    obtain ⟨r, s', hrun, hcase⟩ := hsl Y { env := Et 0, out := st.out, heap := H2, frames := Et 0 :: st.frames } J Q trivial
+      (HeapUpd.refl _ _) (fun i s e h => h) (fun i s t h => h) ⟨Nat.zero_le _, rfl, rfl⟩
+      (by
+        intro i hil s v ⟨hiM, ho, hfr⟩ _ hR
+        obtain ⟨q, rfl, hq⟩ := hR
+        have hiS : i < S := by simpa [S, L] using hil
+        let Ex : Env := (Et i).set "s" (.ref "Array" q)
+        have hbind : bindParams (Et i) ["s"] (yieldArgs ["s"] [Value.ref "Array" q] s.heap) = Ex := by
+          simp [yieldArgs, bindParams, Ex]
+        have hls : Ex.lookup "s" = .ref "Array" q := by simp [Ex, Et, Env.set, Env.lookup, List.lookup]
+        have hlc : Ex.lookup "c" = .int (i : Nat) := by simp [Ex, Et, Env.set, Env.lookup, List.lookup]
+        have hlm : Ex.lookup "m" = .int m := by simp [Ex, Et, Env.set, Env.lookup, List.lookup]
+        have hlt : Ex.lookup "t" = .int (min L (i * K) : Nat) := by simp [Ex, Et, Env.set, Env.lookup, List.lookup]
+        subst hY
+        rw [yieldBlkO_cons hfr]
+        simp only [hbind, RubyM.bind_run, var_run, bindO_ok, hlc, hlm]
+        rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_ge]
+        simp only [liftE, bindO_ok]
+        by_cases hge : ((i : Nat) : Int) ≥ m
+        · -- 区切りの数が m に届いた: IndexError で抜ける
+          have hiM' : i = M := by omega
+          right; right
+          simp only [decide_eq_true hge, Value.truthy, ↓reduceIte, RubyM.bind_run, bindO_ok,
+            strLit_run (show isAscii "IndexError" = true by decide), raiseCM_str, bindO_error, excO_error, excFix_exc,
+            retToO, handleO]
+          refine ⟨_, _, _, _, rfl, fun E => ⟨⟨_, rfl⟩, by omega, ho, ?_⟩⟩
+          show restoreVars (Et i) ["s"] Ex :: st.frames = Et M :: st.frames
+          rw [← hiM']
+          simp [restoreVars, Ex, Et, Env.set, List.filter, List.lookup]
+        · left
+          have hiM' : i + 1 ≤ M := by omega
+          have hlen : (sliceAt (revIter 1 (rangeVals lo hi false)) K i).length = min K (L - i * K) := by
+            rw [sliceAt_length_min]; simp [L]
+          have hsum := slice_sum_step L K i
+          have h1 : Fits c.mode 1 := fits_of_or (.inr ⟨by decide, by decide⟩)
+          have hfc : Fits c.mode (((i : Nat) : Int) + 1) := hfitL _ (by omega) (by omega)
+          have hfs : Fits c.mode (((min L (i * K) : Nat) : Int) + ((min K (L - i * K) : Nat) : Int)) :=
+            hfitL _ (by omega) (by omega)
+          simp only [decide_eq_false hge, Value.truthy, Bool.false_eq_true, ite_false, RubyM.bind_run, bindO_ok,
+            RubyM.pure_run, var_run, hlt, hls, dispatch_array, arraySendO, hq, hlen]
+          rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_add hfs]
+          simp only [liftE, bindO_ok, assign_run, var_run]
+          have hlc' : (Ex.set "t" (.int (((min L (i * K) : Nat) : Int) + ((min K (L - i * K) : Nat) : Int)))).lookup "c" =
+              .int (i : Nat) := by
+            simp [Ex, Et, Env.set, Env.lookup, List.lookup]
+          simp only [hlc', lit_run h1, bindO_ok]
+          rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_add hfc]
+          simp only [liftE, bindO_ok, assign_run, retToO, handleO, excO]
+          refine ⟨_, _, rfl, rfl, HeapUpd.refl _ _, hiM', ho, ?_⟩
+          have hsum' : ((min L (i * K) : Nat) : Int) + ((min K (L - i * K) : Nat) : Int) = ((min L ((i + 1) * K) : Nat) : Int) := by
+            rw [← hsum]; push_cast; rfl
+          simp [restoreVars, Ex, Et, Env.set, List.filter, List.lookup, hsum'])
+    simp only [rangeVals_length] at hcase
+    rcases hcase with ⟨v', rfl, -, -, hSM, ho, hfr⟩ | ⟨e, rfl, ⟨rv, rfl⟩, hMS, ho, hfr⟩
+    · -- 区切りを回し切った: t は min L (S * K) = L
+      have hcb := callBlockO_ok (st := ⟨Et 0, st.out, H2, st.frames⟩) hrun hfr
+      erw [hcb]
+      refine ⟨{ s' with env := Et S, frames := st.frames }, ?_, ho⟩
+      have h1 : min L (S * K) = min L (M * K) := by
+        have e1 : L ≤ S * K := le_sliceLen_mul L hK
+        have e2 : S * K ≤ M * K := Nat.mul_le_mul_right K (by simpa [S] using hSM)
+        rw [Nat.min_eq_left e1, Nat.min_eq_left (Nat.le_trans e1 e2)]
+      simp [rescueO, bindO, Et, Env.lookup, List.lookup]
+      exact ⟨by exact_mod_cast h1, rfl, rfl⟩
+    · -- m.toNat + 1 個目の区切りで IndexError: t は min L (M * K)
+      have hcb := callBlockO_exc (st := ⟨Et 0, st.out, H2, st.frames⟩) hrun
+      erw [hcb]
+      simp only [excFix_exc, popFrameSt, hfr, rescueO, RevEwiRaise.indexError_catches]
+      refine ⟨{ s' with env := Et M, frames := st.frames }, ?_, ho⟩
+      simp [bindO, pickM, Et, Env.lookup, List.lookup]
+  obtain ⟨S2, hb, ho⟩ := hb
+  exact ⟨_, table_call (m := SliceConsRaise.«rev_slice_raise») rfl rfl hb, ho⟩
+
 end SpinelSem.Specs.SliceConsRaise

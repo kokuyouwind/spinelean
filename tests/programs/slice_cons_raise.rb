@@ -14,7 +14,7 @@ def rev_slice_raise(lo, hi, k, m)
   t = 0
   c = 0
   begin
-    (lo..hi).each.reverse_each.each_slice(k) { |s| raise IndexError if c >= m; c += 1; t += s.length }
+    (lo..hi).each.reverse_each.each_slice(k) { |s| raise IndexError if c >= m; t += s.length; c += 1 }
   rescue IndexError
   end
   t

@@ -16,7 +16,7 @@ def «slice_wi_raise» : MethodDef where
 def «rev_slice_raise» : MethodDef where
   name := "rev_slice_raise"
   params := ["lo", "hi", "k", "m"]
-  body := (.seq (.assign "t" (.int 0)) (.seq (.assign "c" (.int 0)) (.seq (.rescue (.sendBlock (.send (.send (.range (.var "lo") (.var "hi") false) "each" []) "reverse_each" []) "each_slice" [(.var "k")] ["s"] ["s"] (.seq (.ite (.binop .ge (.var "c") (.var "m")) (.raiseC "IndexError" (.str "IndexError")) .nil) (.seq (.assign "c" (.binop .add (.var "c") (.int 1))) (.assign "t" (.binop .add (.var "t") (.send (.var "s") "length" [])))))) [{ classes := ["IndexError"], var := none }] [.nil]) (.var "t"))))
+  body := (.seq (.assign "t" (.int 0)) (.seq (.assign "c" (.int 0)) (.seq (.rescue (.sendBlock (.send (.send (.range (.var "lo") (.var "hi") false) "each" []) "reverse_each" []) "each_slice" [(.var "k")] ["s"] ["s"] (.seq (.ite (.binop .ge (.var "c") (.var "m")) (.raiseC "IndexError" (.str "IndexError")) .nil) (.seq (.assign "t" (.binop .add (.var "t") (.send (.var "s") "length" []))) (.assign "c" (.binop .add (.var "c") (.int 1)))))) [{ classes := ["IndexError"], var := none }] [.nil]) (.var "t"))))
 
 /-- `def rev_cons_raise(n, m)` -/
 def «rev_cons_raise» : MethodDef where
@@ -74,8 +74,8 @@ def «rev_slice_raise» (call : Callee) : RubyM Value := do
         ) else (do
           pure .nil
         )
-      let _ ← assign "c" (← binop .add (← var "c") (← lit 1))
-      assign "t" (← binop .add (← var "t") (← dispatch call (← var "s") "length" []))
+      let _ ← assign "t" (← binop .add (← var "t") (← dispatch call (← var "s") "length" []))
+      assign "c" (← binop .add (← var "c") (← lit 1))
     ))
   ) [{ classes := ["IndexError"], var := none }] [
     (do
