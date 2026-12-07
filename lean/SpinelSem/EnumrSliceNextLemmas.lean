@@ -7,15 +7,19 @@ import SpinelSem.BlockBuiltinLemmas
 # Enumerator を受け手にした `each_slice` の Enumerator の `next`
 
 docs/decisions/2026-12-07-enumerator-chain-next.md。
+
+`n.times` などの Enumerator の `%each_pack` は、例外で抜けてよい形 `seq_enum_pack_E`・`times_chunkStopsE`
+（docs/decisions/2026-12-07-times-stops.md）と、その系の `break` だけの形 `seq_enum_pack_W`・`times_packStopsW` をここに置く。
 -/
 
 namespace SpinelSem
 
 /-! ## `times` などの Enumerator の `%each_pack`（ブロックが番地を書き換えてよい形） -/
 
-/-- **`%each_pack` の一般の形（ブロックが番地 `W` を書き換えてよい形）**: `seq_enum_pack_r` の `PackStopsW` 版。覚えたメソッドの呼び出しが
-値の列 `ys` を順に渡す組み込みの繰り返し（`blockLoop`）なら、`%each_pack` は `ys` を順にブロックに渡す。 -/
-theorem seq_enum_pack_W {W : Nat → Prop} {ms : Methods} {k a j : Nat} {f : String} {fs : List (String × Value)} {c : Ctx}
+/-- **`%each_pack` の一般の形（例外で抜けてよい形）**: 覚えたメソッド（`enumrKinds` の `j` 番目）の呼び出しが値の列 `ys` を順に渡す
+組み込みの繰り返し（`blockLoop`）なら、`%each_pack` は `ys` を順にブロックに渡し、ブロックは成功して進むか、`break` か例外で
+抜けてよい（`seq_enum_pack_W` の例外の場合を足した形）。 -/
+theorem seq_enum_pack_E {W : Nat → Prop} {ms : Methods} {k a j : Nat} {f : String} {fs : List (String × Value)} {c : Ctx}
     {v : Value} {h : Heap} {nxt : Nat → St → Option Value} {ys : List Value}
     (hms : EnumrFree ms) (haW : ¬ W a) (hf : fieldsGet h a = some fs) (hmeth : Env.lookup fs enumrMeth = .sym f)
     (hj : j < (enumrKinds.map (enumrCallE true)).length)
@@ -27,9 +31,9 @@ theorem seq_enum_pack_W {W : Nat → Prop} {ms : Methods} {k a j : Nat} {f : Str
         { env := [("%block", Value.bool true), ("self", Value.ref "Enumerator" a)], out := s.out, heap := s.heap, frames := s.frames })
         (fun _ st' => (.ok v, st')))
     (hnx : ∀ i s, nxt i s = ys[i]?) (hfuel : ys.length < c.fuel) :
-    PackStopsW W (fun y s => table ms (k + 2) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a] { c with blk := some y } s)
-      h ys.length (seqR ys) := by
-  intro y st J Q hst hJ hJh h0 hy
+    ChunkStopsE W (fun y s => table ms (k + 2) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a] { c with blk := some y } s)
+      (fun _ => True) h ys.length (seqR ys) := by
+  intro y st J Q _ hst hJ hJh h0 hy
   have hf' : fieldsGet st.heap a = some fs := hst.fieldsGet haW hf
   obtain ⟨h1, h2, h3⟩ := hms "Enumerator#%each_pack&" (by decide)
   dsimp only
@@ -48,43 +52,80 @@ theorem seq_enum_pack_W {W : Nat → Prop} {ms : Methods} {k a j : Nat} {f : Str
   let P0 : Env := [("%block", Value.bool true), ("self", Value.ref "Enumerator" a)]
   let blk := packBlk ms k c y
   let I : Nat → St → Prop := fun i s => J i s ∧ HeapUpd W h s.heap ∧ s.env = P0
-  let Q' : Error → St → Prop := fun e s => ∃ d w, e = .brkOut d w ∧ Q e s
+  let Q' : Error → St → Prop := fun e s => (∃ d w, e = .brkOut d w ∧ Q e s) ∨
+    ∃ cl m rv, e = .exc cl m rv ∧ ∀ (E : Env), Q e { s with env := E }
   have hstep : ∀ i (hi : i < ys.length) s, I i s →
       (∃ v s', blk [ys[i]] s = (.ok v, s') ∧ I (i + 1) s') ∨ (∃ e s', blk [ys[i]] s = (.error e, s') ∧ Q' e s') := by
     intro i hi s ⟨hJs, hhs, hes⟩
     have hJ1 := hJ i s (P0.set enumX ys[i]) hJs
     have hmk : List.lookup blockMarker (P0.set enumX ys[i]) = some (.bool true) := by
       simp [P0, Env.set, List.lookup, blockMarker, enumX]
-    rcases hy i hi _ ys[i] hJ1 hhs ⟨hi, rfl⟩ with ⟨v, s', h1, he1, hh1, hJ2⟩ | ⟨d, w, s', h1, -, hQ⟩
+    rcases hy i hi _ ys[i] hJ1 hhs ⟨hi, rfl⟩ with
+      ⟨v, s', h1, he1, hh1, hJ2⟩ | ⟨d, w, s', h1, -, hQ⟩ | ⟨cl, m, rv, s', h1, hQ⟩
     · left
       refine ⟨v, { s' with env := P0 }, ?_, hJ _ _ _ hJ2, hhs.trans hh1, rfl⟩
       simp [blk, packBlk, Block.run, blockM, blockO, bindParams, hes, denoteArgs_cons, denoteArgs_nil, denote, rubym, var,
         yieldM, yieldO, hmk, h1, Env.lookup_set_self]
       rw [he1]; simp [P0, restoreVars, Env.set, List.lookup, enumX, enumY]
     · right
-      refine ⟨_, _, ?_, d, w, rfl, hQ⟩
+      refine ⟨_, _, ?_, .inl ⟨d, w, rfl, hQ⟩⟩
+      simp [blk, packBlk, Block.run, blockM, blockO, bindParams, hes, denoteArgs_cons, denoteArgs_nil, denote, rubym, var,
+        yieldM, yieldO, hmk, h1, Env.lookup_set_self]
+    · right
+      refine ⟨.exc cl m rv, { s' with env := restoreVars P0 [enumX, enumY] s'.env }, ?_,
+        .inr ⟨cl, m, rv, rfl, fun E => by simpa using hQ E⟩⟩
       simp [blk, packBlk, Block.run, blockM, blockO, bindParams, hes, denoteArgs_cons, denoteArgs_nil, denote, rubym, var,
         yieldM, yieldO, hmk, h1, Env.lookup_set_self]
   rcases blockLoop_seq_stops hnx I Q' hstep c.fuel 0 { env := P0, out := st.out, heap := st.heap, frames := st.frames }
       (by omega) (by omega) (show I 0 _ from ⟨hJ 0 st P0 h0, hst, rfl⟩) with
-    ⟨ws, s', hb, hJ', hh', -⟩ | ⟨e, s', hb, d, w, rfl, hQ⟩
+    ⟨ws, s', hb, hJ', hh', -⟩ | ⟨e, s', hb, hk⟩
   · refine ⟨.ok v, { s' with env := st.env }, ?_, .inl ⟨⟨_, rfl⟩, rfl, hh', ?_⟩⟩
     · simp only [blk, P0] at hb; simp only [hb, catchBrkO]; rfl
     · simpa using hJ _ _ st.env hJ'
-  · refine ⟨_, _, ?_, .inr ⟨_, rfl, hQ⟩⟩
-    simp only [blk, P0] at hb; simp only [hb]; rfl
+  · rcases hk with ⟨d, w, rfl, hQ⟩ | ⟨cl, m, rv, rfl, hQ⟩
+    · refine ⟨_, _, ?_, .inr ⟨_, rfl, hQ⟩⟩
+      simp only [blk, P0] at hb; simp only [hb]; rfl
+    · refine ⟨_, _, ?_, .inr ⟨_, rfl, by simpa using hQ s'.env⟩⟩
+      simp only [blk, P0] at hb; simp only [hb]; rfl
 
-/-- **`n.times` の Enumerator の `%each_pack`（ブロックが番地 `W` を書き換えてよい形）**: `0, 1, …, n - 1` を順にブロックに渡す。 -/
-theorem times_packStopsW {W : Nat → Prop} {ms : Methods} {k a : Nat} {n : Int} {fs : List (String × Value)} {c : Ctx} {h : Heap}
-    (hms : EnumrFree ms) (haW : ¬ W a) (hf : fieldsGet h a = some fs) (hrecv : Env.lookup fs enumrRecv = .int n)
+/-- **`n.times` の Enumerator の `%each_pack`（例外で抜けてよい形）**: `0, 1, …, n - 1` を順にブロックに渡し、ブロックは成功して
+進むか、`break` か例外で抜けてよい（`times_packStopsW` の例外の場合を足した形）。 -/
+theorem times_chunkStopsE {W : Nat → Prop} {ms : Methods} {k a : Nat} {n : Int} {fs : List (String × Value)} {c : Ctx}
+    {h : Heap} (hms : EnumrFree ms) (haW : ¬ W a) (hf : fieldsGet h a = some fs) (hrecv : Env.lookup fs enumrRecv = .int n)
     (hmeth : Env.lookup fs enumrMeth = .sym "times") (hfuel : (timesVals n).length < c.fuel) :
-    PackStopsW W (fun y s => table ms (k + 2) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a] { c with blk := some y } s)
-      h (timesVals n).length (seqR (timesVals n)) := by
-  refine seq_enum_pack_W (j := 13) (nxt := timesNext n) (v := .int n) hms haW hf hmeth (by decide)
+    ChunkStopsE W (fun y s => table ms (k + 2) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a] { c with blk := some y } s)
+      (fun _ => True) h (timesVals n).length (seqR (timesVals n)) := by
+  refine seq_enum_pack_E (j := 13) (nxt := timesNext n) (v := .int n) hms haW hf hmeth (by decide)
     (by cases c.mode <;> rfl) ?_ (timesNext_eq n) hfuel
   intro y' s hfs
   simp [enumrKinds, enumrCallE, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hfs, hrecv, denoteArgs_nil, List.lookup]
   rfl
+
+/-- **`%each_pack` の一般の形（ブロックが番地 `W` を書き換えてよい形）**: `seq_enum_pack_r` の `PackStopsW` 版。覚えたメソッドの呼び出しが
+値の列 `ys` を順に渡す組み込みの繰り返し（`blockLoop`）なら、`%each_pack` は `ys` を順にブロックに渡す（`seq_enum_pack_E` の系）。 -/
+theorem seq_enum_pack_W {W : Nat → Prop} {ms : Methods} {k a j : Nat} {f : String} {fs : List (String × Value)} {c : Ctx}
+    {v : Value} {h : Heap} {nxt : Nat → St → Option Value} {ys : List Value}
+    (hms : EnumrFree ms) (haW : ¬ W a) (hf : fieldsGet h a = some fs) (hmeth : Env.lookup fs enumrMeth = .sym f)
+    (hj : j < (enumrKinds.map (enumrCallE true)).length)
+    (hcs : caseSelect c.mode (Value.sym f) (enumrKinds.map (fun k => [CasePat.sym k.fst])) = .ok j)
+    (hrun : ∀ (y' : Blk) (s : St), fieldsGet s.heap a = some fs →
+      denote (table ms (k + 1)) ((enumrKinds.map (enumrCallE true))[j]'hj) { mode := c.mode, fuel := c.fuel, blk := some y' }
+        { env := [("%block", Value.bool true), ("self", Value.ref "Enumerator" a)], out := s.out, heap := s.heap, frames := s.frames } =
+      catchBrkO (blockLoop (packBlk ms k c y') nxt 0 c.fuel
+        { env := [("%block", Value.bool true), ("self", Value.ref "Enumerator" a)], out := s.out, heap := s.heap, frames := s.frames })
+        (fun _ st' => (.ok v, st')))
+    (hnx : ∀ i s, nxt i s = ys[i]?) (hfuel : ys.length < c.fuel) :
+    PackStopsW W (fun y s => table ms (k + 2) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a] { c with blk := some y } s)
+      h ys.length (seqR ys) :=
+  packStopsW_of_chunkStopsE (seq_enum_pack_E hms haW hf hmeth hj hcs hrun hnx hfuel)
+
+/-- **`n.times` の Enumerator の `%each_pack`（ブロックが番地 `W` を書き換えてよい形）**: `0, 1, …, n - 1` を順にブロックに渡す（`times_chunkStopsE` の系）。 -/
+theorem times_packStopsW {W : Nat → Prop} {ms : Methods} {k a : Nat} {n : Int} {fs : List (String × Value)} {c : Ctx} {h : Heap}
+    (hms : EnumrFree ms) (haW : ¬ W a) (hf : fieldsGet h a = some fs) (hrecv : Env.lookup fs enumrRecv = .int n)
+    (hmeth : Env.lookup fs enumrMeth = .sym "times") (hfuel : (timesVals n).length < c.fuel) :
+    PackStopsW W (fun y s => table ms (k + 2) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a] { c with blk := some y } s)
+      h (timesVals n).length (seqR (timesVals n)) :=
+  packStopsW_of_chunkStopsE (times_chunkStopsE hms haW hf hrecv hmeth hfuel)
 
 /-! ## 区切りの途中（`each_slice` の本体が組み立てかけの配列） -/
 
