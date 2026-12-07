@@ -41,9 +41,10 @@ theorem builtinEnumTarget_enumrRev :
 /-- **Enumerator の `reverse_each { ... }` の一般形**: ヒープの長さが `L` の状態から呼ぶと、集めた値の配列 `%r` を番地 `L` に作り、
 中の `%each_pack` をヒープの長さ `L + 1` で呼ぶ。中の約束は、書き換えてよい番地 `Win`（利用者のブロックの `W` と `%r` の番地 `L` を含む）と
 値の関係 `Rin`（`seqR ys` より強くてよい）つきで受け取る。利用者のブロックが番地 `L` を書き換えなければ（`hWL`）、受け手の値の列 `ys` を
-後ろから渡す。値を渡すときのヒープは `L` より長い（`%r` がある）。中の `%each_pack` がさらに `reverse_each` の Enumerator のときは、
+後ろから渡す。利用者のブロックは成功して進むか、`break` か例外で抜けてよい（中の `%each_pack` に渡すのは値を集めるだけのブロック
+なので、中の約束は `ChunkStopsW` でよい）。値を渡すときのヒープは `L` より長い（`%r` がある）。中の `%each_pack` がさらに `reverse_each` の Enumerator のときは、
 中の `%r`（番地 `L + 1`）を `Win` から除けばよい。 -/
-theorem enumr_reverse_each_stopsG {W Win : Nat → Prop} {Rin : Nat → Heap → Value → Prop} {ms : Methods} {k a L : Nat} {c : Ctx}
+theorem enumr_reverse_each_stopsGE {W Win : Nat → Prop} {Rin : Nat → Heap → Value → Prop} {ms : Methods} {k a L : Nat} {c : Ctx}
     {h : Heap} {ys : List Value}
     (hms : NoDef ms "Enumerator#reverse_each&") (hfuel : ys.length < c.fuel)
     (hmode : c.mode = .cruby ∨ ys.length < 9223372036854775807)
@@ -52,7 +53,7 @@ theorem enumr_reverse_each_stopsG {W Win : Nat → Prop} {Rin : Nat → Heap →
     (hin : ChunkStopsW Win
       (fun y s => table ms (k + 2) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a] { c with blk := some y } s)
       (fun s => s.heap.length = L + 1) h ys.length Rin) :
-    ChunkStopsW W (fun y s => table ms (k + 3) (blockName "Enumerator#reverse_each") [.ref "Enumerator" a]
+    ChunkStopsE W (fun y s => table ms (k + 3) (blockName "Enumerator#reverse_each") [.ref "Enumerator" a]
       { c with blk := some y } s) (fun s => s.heap.length = L) h ys.length
       (fun i H v => seqR ys.reverse i H v ∧ L < H.length) := by
   intro Y st J Q hL hst hJe hJh hJ0 hY
@@ -143,9 +144,11 @@ theorem enumr_reverse_each_stopsG {W Win : Nat → Prop} {Rin : Nat → Heap →
     rw [hH, ho] at *
     simpa using this
   obtain ⟨r, s', hr2, hcase2⟩ : ∃ r s', Wr = (r, s') ∧ ((r = .ok .nil ∧ P L s') ∨
-      (∃ e, r = .error e ∧ ∃ d w, e = .brkOut d w ∧ Q e s')) := by
+      (∃ e, r = .error e ∧ ((∃ d w, e = .brkOut d w ∧ Q e s') ∨
+        (∃ cl m rv, e = .exc cl m rv ∧ ∀ E : Env, Q e { s' with env := E })))) := by
     rw [← hW]
-    refine whileLoop_count_err P (P L) (fun e s => ∃ d w, e = .brkOut d w ∧ Q e s) ?_ c.fuel 0 _ (Nat.zero_le _)
+    refine whileLoop_count_err P (P L) (fun e s => (∃ d w, e = .brkOut d w ∧ Q e s) ∨
+      (∃ cl m rv, e = .exc cl m rv ∧ ∀ E : Env, Q e { s with env := E })) ?_ c.fuel 0 _ (Nat.zero_le _)
       (by omega) hP0
     intro i s hi ⟨hes, hhs, hgs, hJs⟩
     have hf1 : Fits c.mode 1 := fits_of_or (.inr ⟨by decide, by decide⟩)
@@ -181,20 +184,40 @@ theorem enumr_reverse_each_stopsG {W Win : Nat → Prop} {Rin : Nat → Heap →
         exact ho
       rcases hY i hin { env := Ej (L - i - 1), out := s.out, heap := s.heap, frames := s.frames } (ys[L - i - 1]'hlt)
           hJ1 hhs ⟨⟨by simp; omega, hv⟩, by rw [← hL]; exact arrGet_lt hgs⟩ with
-        ⟨v', s2, hy1, he2, hh2, hJ2⟩ | ⟨d, w, s2, hy1, -, hQ⟩
+        ⟨v', s2, hy1, he2, hh2, hJ2⟩ | ⟨d, w, s2, hy1, -, hQ⟩ | ⟨cl, m, rv, s2, hy1, hQ⟩
       · left
         refine ⟨v', s2, hbody _ hy1, ?_, (hhs.trans hh2), (hh2.arrGet (by simp only [q0, hL]; exact hWL) hgs), hJ2⟩
         rw [he2]; simp only [Ej]; congr 3
       · right
-        exact ⟨.brkOut d w, s2, hbody _ hy1, fun _ h => Error.noConfusion h, fun _ h => Error.noConfusion h, d, w, rfl, hQ⟩
+        exact ⟨.brkOut d w, s2, hbody _ hy1, fun _ h => Error.noConfusion h, fun _ h => Error.noConfusion h,
+          .inl ⟨d, w, rfl, hQ⟩⟩
+      · right
+        exact ⟨.exc cl m rv, s2, hbody _ hy1, fun _ h => Error.noConfusion h, fun _ h => Error.noConfusion h,
+          .inr ⟨cl, m, rv, rfl, hQ⟩⟩
     · intro hn
       subst hn
       exact ⟨by simp [L], by rw [hes], hhs, hgs, hJs⟩
   rw [hr2]
-  rcases hcase2 with ⟨rfl, hes', hhs', -, hJn⟩ | ⟨e, rfl, d, w, rfl, hQ⟩
+  rcases hcase2 with ⟨rfl, hes', hhs', -, hJn⟩ | ⟨e, rfl, ⟨d, w, rfl, hQ⟩ | ⟨cl, m, rv, rfl, hQ⟩⟩
   · refine ⟨.ok (.ref "Enumerator" a), { s' with env := st.env }, ?_, .inl ⟨⟨_, rfl⟩, rfl, hhs', hJe _ _ _ hJn⟩⟩
     simp [hes', Ej, hEs]
   · exact ⟨_, s', rfl, .inr ⟨_, rfl, hQ⟩⟩
+  · exact ⟨_, s', rfl, .inr ⟨_, rfl, by simpa using hQ s'.env⟩⟩
+
+/-- **Enumerator の `reverse_each { ... }` の一般形（`break` だけで抜ける形）**: `enumr_reverse_each_stopsGE` の系。 -/
+theorem enumr_reverse_each_stopsG {W Win : Nat → Prop} {Rin : Nat → Heap → Value → Prop} {ms : Methods} {k a L : Nat} {c : Ctx}
+    {h : Heap} {ys : List Value}
+    (hms : NoDef ms "Enumerator#reverse_each&") (hfuel : ys.length < c.fuel)
+    (hmode : c.mode = .cruby ∨ ys.length < 9223372036854775807)
+    (hWL : ¬ W L) (hWin : ∀ j, Win j → W j ∨ h.length ≤ j) (hWW : ∀ j, W j → Win j) (hfirst : Win L)
+    (hRin : ∀ i H v, Rin i H v → seqR ys i H v)
+    (hin : ChunkStopsW Win
+      (fun y s => table ms (k + 2) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a] { c with blk := some y } s)
+      (fun s => s.heap.length = L + 1) h ys.length Rin) :
+    ChunkStopsW W (fun y s => table ms (k + 3) (blockName "Enumerator#reverse_each") [.ref "Enumerator" a]
+      { c with blk := some y } s) (fun s => s.heap.length = L) h ys.length
+      (fun i H v => seqR ys.reverse i H v ∧ L < H.length) :=
+  chunkStopsW_of_chunkStopsE (enumr_reverse_each_stopsGE hms hfuel hmode hWL hWin hWW hfirst hRin hin)
 
 /-- **Enumerator の `reverse_each { ... }`（呼び出しの時点のヒープの長さ `L` ごとの形）**: 一般形 `enumr_reverse_each_stopsG` の、
 中の `%each_pack` のブロックが呼び出しより後ろの番地をどれでも書き換えてよい形。`reverse_each` を包む Enumerator（`each_slice` など）は、
