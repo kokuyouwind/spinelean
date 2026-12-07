@@ -2,6 +2,7 @@ import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.EndlessWithIndex
 import SpinelSem.EndlessWithIndexLemmas
 import SpinelSem.FloatEndlessStepLemmas
+import SpinelSem.FloatStepLimitLemmas
 
 /-!
 # tests/programs/endless_with_index.rb の定理
@@ -485,33 +486,50 @@ theorem float_under_call (ms : Methods) (hf : ms.find? "float_under" = some Endl
 /-!
 ### 前提 `hidx` を外した `float_over`・`float_under` と、Integer の受け手の `int_float_over`
 
-`|i| < 2^970` の整数を倍精度にした値が無限大より小さいこと（`intToFloat_lt_inf`）を示したので、`hidx` を
-`K < 2^970` に置き換えられる。`int_float_over(a, lim)` は `a.step(nil, 0.5) { |x| if x > lim then break x end }`（受け手は Integer）。
+整数 `i < 2^1024 - 2^970` を倍精度にした値が無限大より小さいこと（`intToFloat_lt_inf_iff`）を示したので、`hidx` を
+`K < 2^1024 - 2^970` に置き換えられる（`*_lim`。`K < 2^970` の旧形は系）。`int_float_over(a, lim)` は `a.step(nil, 0.5) { |x| if x > lim then break x end }`（受け手は Integer）。
 -/
 
-/-- **`float_over` の呼び出しの仕様（前提 `hidx` を外した形）**: `K < 2^970` なら `float_over_call` の `hidx` が成り立つ。 -/
+/-- **`float_over` の呼び出しの仕様（前提 `hidx` を外した形）**: `K < 2^1024 - 2^970`（`floatIntLimit`）なら `float_over_call` の
+`hidx` が成り立つ（`intToFloat_lt_inf_iff`）。 -/
+theorem float_over_call_lim (ms : Methods) (hf : ms.find? "float_over" = some EndlessWithIndex.«float_over»)
+    (lim : Float.Model) (K k : Nat) (c : Ctx) (st : St)
+    (hpre : ∀ i < K, Float.Model.lt lim (fstepInfVal fOne fHalf i) = false)
+    (hK : Float.Model.lt lim (fstepInfVal fOne fHalf K) = true) (hK2 : K < floatIntLimit) (hfuel : K < c.fuel) :
+    table ms (k + 1) "float_over" [.float lim] c st = (.ok (.float (fstepInfVal fOne fHalf K)), st) :=
+  float_over_call ms hf lim K k c st hpre hK (fun i hi => intToFloat_lt_inf_iff.2 (by omega)) hfuel
+
+/-- **`float_over` の呼び出しの仕様（`K < 2^970` の形）**: `float_over_call_lim` の系。 -/
 theorem float_over_call_fin (ms : Methods) (hf : ms.find? "float_over" = some EndlessWithIndex.«float_over»)
     (lim : Float.Model) (K k : Nat) (c : Ctx) (st : St)
     (hpre : ∀ i < K, Float.Model.lt lim (fstepInfVal fOne fHalf i) = false)
     (hK : Float.Model.lt lim (fstepInfVal fOne fHalf K) = true) (hK2 : K < 2 ^ 970) (hfuel : K < c.fuel) :
     table ms (k + 1) "float_over" [.float lim] c st = (.ok (.float (fstepInfVal fOne fHalf K)), st) :=
-  float_over_call ms hf lim K k c st hpre hK (fun i hi => intToFloat_lt_inf (by simp only [Int.natAbs_natCast]; omega)) hfuel
+  float_over_call_lim ms hf lim K k c st hpre hK (Nat.lt_trans hK2 two_pow_970_lt_floatIntLimit) hfuel
 
-/-- **`float_under` の呼び出しの仕様（前提 `hidx` を外した形）**。 -/
+/-- **`float_under` の呼び出しの仕様（前提 `hidx` を外した形）**: `K < 2^1024 - 2^970` のこと。 -/
+theorem float_under_call_lim (ms : Methods) (hf : ms.find? "float_under" = some EndlessWithIndex.«float_under»)
+    (lim : Float.Model) (K k : Nat) (c : Ctx) (st : St)
+    (hpre : ∀ i < K, Float.Model.lt (fstepInfVal fTwo fQuarterNeg i) lim = false)
+    (hK : Float.Model.lt (fstepInfVal fTwo fQuarterNeg K) lim = true) (hK2 : K < floatIntLimit) (hfuel : K < c.fuel) :
+    table ms (k + 1) "float_under" [.float lim] c st = (.ok (.float (fstepInfVal fTwo fQuarterNeg K)), st) :=
+  float_under_call ms hf lim K k c st hpre hK (fun i hi => intToFloat_lt_inf_iff.2 (by omega)) hfuel
+
+/-- **`float_under` の呼び出しの仕様（`K < 2^970` の形）**: `float_under_call_lim` の系。 -/
 theorem float_under_call_fin (ms : Methods) (hf : ms.find? "float_under" = some EndlessWithIndex.«float_under»)
     (lim : Float.Model) (K k : Nat) (c : Ctx) (st : St)
     (hpre : ∀ i < K, Float.Model.lt (fstepInfVal fTwo fQuarterNeg i) lim = false)
     (hK : Float.Model.lt (fstepInfVal fTwo fQuarterNeg K) lim = true) (hK2 : K < 2 ^ 970) (hfuel : K < c.fuel) :
     table ms (k + 1) "float_under" [.float lim] c st = (.ok (.float (fstepInfVal fTwo fQuarterNeg K)), st) :=
-  float_under_call ms hf lim K k c st hpre hK (fun i hi => intToFloat_lt_inf (by simp only [Int.natAbs_natCast]; omega)) hfuel
+  float_under_call_lim ms hf lim K k c st hpre hK (Nat.lt_trans hK2 two_pow_970_lt_floatIntLimit) hfuel
 
-/-- **`int_float_over` の呼び出しの仕様**: Integer の受け手 `a`（`|a| < 2^970`）から幅 `0.5` で進む `a.to_f, a.to_f + 0.5, ...`
+/-- **`int_float_over` の呼び出しの仕様**: Integer の受け手 `a`（`|a| < 2^1024 - 2^970`）から幅 `0.5` で進む `a.to_f, a.to_f + 0.5, ...`
 （`fstepInfVal (intToFloat a) fHalf i`）のうち、`K` 番目がはじめて `lim` を越える（IEEE の比較で）なら、`int_float_over(a, lim)` は
-その値を返し、状態を変えない。`K` が `2^970` と繰り返しの上限より小さいこと。 -/
-theorem int_float_over_call (ms : Methods) (hf : ms.find? "int_float_over" = some EndlessWithIndex.«int_float_over»)
-    (a : Int) (lim : Float.Model) (K k : Nat) (c : Ctx) (st : St) (ha : a.natAbs < 2 ^ 970)
+その値を返し、状態を変えない。`K` が `2^1024 - 2^970`（`floatIntLimit`）と繰り返しの上限より小さいこと。 -/
+theorem int_float_over_call_lim (ms : Methods) (hf : ms.find? "int_float_over" = some EndlessWithIndex.«int_float_over»)
+    (a : Int) (lim : Float.Model) (K k : Nat) (c : Ctx) (st : St) (ha : a.natAbs < floatIntLimit)
     (hpre : ∀ i < K, Float.Model.lt lim (fstepInfVal (intToFloat a) fHalf i) = false)
-    (hK : Float.Model.lt lim (fstepInfVal (intToFloat a) fHalf K) = true) (hK2 : K < 2 ^ 970) (hfuel : K < c.fuel) :
+    (hK : Float.Model.lt lim (fstepInfVal (intToFloat a) fHalf K) = true) (hK2 : K < floatIntLimit) (hfuel : K < c.fuel) :
     table ms (k + 1) "int_float_over" [.int a, .float lim] c st =
       (.ok (.float (fstepInfVal (intToFloat a) fHalf K)), st) := by
   let E : Env := [("a", .int a), ("lim", .float lim)]
@@ -547,10 +565,20 @@ theorem int_float_over_call (ms : Methods) (hf : ms.find? "int_float_over" = som
       refine ⟨_, S, ?_, rfl, rfl, rfl⟩
       simp [blk, S, E, blockM, Block.run, blockO, bindParams, restoreVars, Env.set, rubym, Env.lookup_cons, List.lookup,
         ordGt_cmpFloat, hK, breakM, RubyM.throw, handleO, excO]
-  obtain ⟨v, s', h, rfl, ho, hh⟩ := int_float_step_inf_breaks (mode := c.mode) (blk := blk) (bound := c.fuel) (st := S)
+  obtain ⟨v, s', h, rfl, ho, hh⟩ := int_float_step_inf_breaks_lim (mode := c.mode) (blk := blk) (bound := c.fuel) (st := S)
     (a := a) (u := fHalf)
     (fun _ s' => s' = S) (fun v s'' => v = .float (fstepInfVal (intToFloat a) fHalf K) ∧ s''.out = st.out ∧ s''.heap = st.heap)
     K ha (by decide +kernel) (by decide +kernel) (.inl (by decide +kernel)) hK2 hstep hfuel rfl
   exact ⟨s', h, ho, hh⟩
+
+/-- **`int_float_over` の呼び出しの仕様（`|a| < 2^970`・`K < 2^970` の形）**: `int_float_over_call_lim` の系。 -/
+theorem int_float_over_call (ms : Methods) (hf : ms.find? "int_float_over" = some EndlessWithIndex.«int_float_over»)
+    (a : Int) (lim : Float.Model) (K k : Nat) (c : Ctx) (st : St) (ha : a.natAbs < 2 ^ 970)
+    (hpre : ∀ i < K, Float.Model.lt lim (fstepInfVal (intToFloat a) fHalf i) = false)
+    (hK : Float.Model.lt lim (fstepInfVal (intToFloat a) fHalf K) = true) (hK2 : K < 2 ^ 970) (hfuel : K < c.fuel) :
+    table ms (k + 1) "int_float_over" [.int a, .float lim] c st =
+      (.ok (.float (fstepInfVal (intToFloat a) fHalf K)), st) :=
+  int_float_over_call_lim ms hf a lim K k c st (Nat.lt_trans ha two_pow_970_lt_floatIntLimit) hpre hK
+    (Nat.lt_trans hK2 two_pow_970_lt_floatIntLimit) hfuel
 
 end SpinelSem.Specs.EndlessWithIndex
