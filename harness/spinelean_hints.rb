@@ -273,6 +273,15 @@ module SpineleanHints
       ["`for` の変数に書けるのはローカル変数（`for a, b in ...` のように並べてもよい）だけです", "`c.each { |x| @x = x; ... }` のように書いてください"]
     when /\Asplat in a for variable\z/
       ["`for` の変数に `*` は書けません", nil]
+    when /\Aalias of (\S+) without a preceding def \S+ in the same body\z/
+      ["`alias`・`alias_method` で写せるのは、同じクラス（トップレベルならトップレベル）の本体で前に `def #{$1}` と書いたメソッドだけです",
+       "`def` のあとに `alias` を書くか、新しい名前のメソッドから `#{$1}` を呼んでください"]
+    when /\Aalias of (\S+) redefined inside a statement\z/
+      ["`#{$1}` を文の中（`if` の中など）で定義し直したあとの `alias` は読めません", nil]
+    when /\Aalias of (\S+) whose body uses super or __method__\z/
+      ["本体に `super`・`__method__` を書いたメソッドの `alias` はまだありません（写した名前でも元の名前を探すため）", nil]
+    when /\Apredefined global variable (\S+)\z/
+      ["Ruby があらかじめ定める `#{$1}` はまだありません", "自分で名前をつけたグローバル変数（`$count` など）は書けます"]
     when /\Anon-ASCII string\z/
       ["ASCII 以外の文字を含む文字列はまだありません", nil]
     when /\Aclass (\S+) reopens a builtin constant\z/
