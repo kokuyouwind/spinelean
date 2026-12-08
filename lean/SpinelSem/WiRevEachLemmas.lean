@@ -52,18 +52,20 @@ private theorem not_win {W : Nat → Prop} {h : Heap} {L q : Nat} (hW : ∀ j, W
     (hq : q < h.length) : ¬ (W q ∨ q = L) :=
   fun hw => hw.elim (fun hw => by have := (hW _ hw).1; omega) (fun h => by omega)
 
-/-- **`with_index(o)` の Enumerator を `reverse_each { ... }` で回す（例外で抜けてよい形の一般形）**: 番地 `a` の Enumerator が
+/-- **`with_index(o)` の Enumerator を `reverse_each { ... }` で回す（例外で抜けてよい形の一般形・中の前提を呼ぶときのヒープの長さつき）**: 番地 `a` の Enumerator が
 番地 `b` の Enumerator の `with_index(o)` を覚え、`b` の `%each_pack` が値の列 `ys` を順に渡す（`b` の前提 `Pb` はヒープだけで決まり、
 `reverse_each` が書き換える番地 `W`・`L` の書き換えで崩れない）なら、ヒープの長さが `L` の状態から呼んだ `a` の `reverse_each { ... }`
 は、`i` 回目に組 `[ys[n - 1 - i], o + (n - 1 - i)]`（`n` は `ys` の長さ。番地 `L + 1` 以上の配列）を渡す。ブロックは成功して進むか、
 `break` か例外で抜けてよい。ブロックが書き換えてよい番地 `W` は、呼び出しより後ろで `L` より前にあること（集めた組の配列と、
 それを集めた配列 `%r` の番地 `L` は書き換えない）。一番内側が配列・Range・`n.times` の場合が `arr_wi_reverse_each_stopsE`・
-`range_wi_reverse_each_stopsE`・`times_wi_reverse_each_stopsE`。 -/
-theorem wi_reverse_each_stopsE {W : Nat → Prop} {ms : Methods} {k a b L : Nat} {o : Int} {ys : List Value}
+`range_wi_reverse_each_stopsE`・`times_wi_reverse_each_stopsE`。中の Enumerator の前提 `hb` は、ヒープの長さが `L + 1`（`reverse_each` が値を集める
+配列を番地 `L` に置いたあと）のときだけでよい（中が `reverse_each` の重ねのように、呼ぶときのヒープの長さで書き換えない番地が決まる
+場合に使う）。 -/
+theorem wi_reverse_each_stopsEL {W : Nat → Prop} {ms : Methods} {k a b L : Nat} {o : Int} {ys : List Value}
     {c : Ctx} {h : Heap} {Pb : Heap → Prop}
     (hms : EnumrFree ms) (hwi : NoDef ms "Enumerator#with_index&") (hrev : NoDef ms "Enumerator#reverse_each&")
     (hW : ∀ j, W j → h.length ≤ j ∧ j < L) (hL : h.length ≤ L) (hwr : WiRecv h a b o)
-    (hb : ∀ H, HeapUpd (fun j => W j ∨ j = L) h H → Pb H ∧
+    (hb : ∀ H, HeapUpd (fun j => W j ∨ j = L) h H → H.length = L + 1 → Pb H ∧
       ChunkStopsE (fun j => W j ∨ j = L) (fun y st => table ms (k + 2) (blockName "Enumerator#%each_pack")
         [.ref "Enumerator" b] { c with blk := some y } st) (fun st => Pb st.heap) H ys.length (seqR ys))
     (hfuel : ys.length < c.fuel) (hmode : c.mode = .cruby ∨ ys.length < 9223372036854775807)
@@ -79,7 +81,7 @@ theorem wi_reverse_each_stopsE {W : Nat → Prop} {ms : Methods} {k a b L : Nat}
       (fun y s => table ms ((k + 2) + 2) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a] { c with blk := some y } s)
       (fun s => s.heap.length = L + 1) h ys.length (wiR (seqR ys) o (L + 1)) := by
     refine chunkStopsW_of_chunkStopsE (chunkStopsE_rebase fun st hst hu => ?_)
-    obtain ⟨hPb, hcs⟩ := hb st.heap hu
+    obtain ⟨hPb, hcs⟩ := hb st.heap hu hst
     have := wi_chunkStopsE (k := k) (a := a) hms hwi hcs (seqR_mono ys) hfit
     rw [hst] at this
     exact fun y s J Q hs => this y s J Q (hs ▸ ⟨⟨fa, hu.fieldsGet (not_win hW hL hal) hfa, hra, hma, hoa⟩, hPb⟩)
@@ -89,6 +91,22 @@ theorem wi_reverse_each_stopsE {W : Nat → Prop} {ms : Methods} {k a b L : Nat}
     (fun _ _ _ h => wiPairR_of_wiR h) (fun _ _ _ _ h hu => wiPairR_stab (fun j hj => Nat.lt_succ_of_le (hWin j hj)) h hu)
     (fun _ _ _ _ => Nat.zero_le _) hin
   exact chunkStopsE_weakenR (fun _ _ _ h => h.1) this
+
+/-- **`with_index(o)` の Enumerator を `reverse_each { ... }` で回す（例外で抜けてよい形の一般形）**: `wi_reverse_each_stopsEL` の、
+中の Enumerator の前提 `hb` をどのヒープの長さでも言う形（系）。 -/
+theorem wi_reverse_each_stopsE {W : Nat → Prop} {ms : Methods} {k a b L : Nat} {o : Int} {ys : List Value}
+    {c : Ctx} {h : Heap} {Pb : Heap → Prop}
+    (hms : EnumrFree ms) (hwi : NoDef ms "Enumerator#with_index&") (hrev : NoDef ms "Enumerator#reverse_each&")
+    (hW : ∀ j, W j → h.length ≤ j ∧ j < L) (hL : h.length ≤ L) (hwr : WiRecv h a b o)
+    (hb : ∀ H, HeapUpd (fun j => W j ∨ j = L) h H → Pb H ∧
+      ChunkStopsE (fun j => W j ∨ j = L) (fun y st => table ms (k + 2) (blockName "Enumerator#%each_pack")
+        [.ref "Enumerator" b] { c with blk := some y } st) (fun st => Pb st.heap) H ys.length (seqR ys))
+    (hfuel : ys.length < c.fuel) (hmode : c.mode = .cruby ∨ ys.length < 9223372036854775807)
+    (hfit : ∀ j : Nat, j ≤ ys.length → Fits c.mode (o + j)) :
+    ChunkStopsE W (fun y s => table ms (k + 5) (blockName "Enumerator#reverse_each") [.ref "Enumerator" a]
+      { c with blk := some y } s) (fun s => s.heap.length = L) h ys.length
+      (revR ys.length (wiPairR ys o (L + 1))) :=
+  wi_reverse_each_stopsEL hms hwi hrev hW hL hwr (fun H hu _ => hb H hu) hfuel hmode hfit
 
 /-- **配列の `each` の Enumerator の `with_index(o)` の Enumerator を `reverse_each { ... }` で回す（例外で抜けてよい形）**:
 番地 `a` の Enumerator が番地 `b` の Enumerator の `with_index(o)` を覚え、`b` が番地 `p` の配列 `xs` の `each` を覚えていれば、
