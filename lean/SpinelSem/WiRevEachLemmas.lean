@@ -52,6 +52,46 @@ private theorem not_win {W : Nat → Prop} {h : Heap} {L q : Nat} (hW : ∀ j, W
     (hq : q < h.length) : ¬ (W q ∨ q = L) :=
   fun hw => hw.elim (fun hw => by have := (hW _ hw).1; omega) (fun h => by omega)
 
+/-- **`with_index(o)` の Enumerator を `reverse_each { ... }` で回す（中が回しているあいだだけ番地を書き換える形）**:
+`wi_reverse_each_stopsELR` の、中の Enumerator `b` の `%each_pack` の約束を `ChunkStopsET`（回しているあいだだけ番地 `T` を書き換えて
+戻す）で受け取る形。`T` は呼び出しの前のヒープ `h` の中の番地で、`W` と重ならないこと（Hash の「動いている `each` の数」の番地）。
+`T` が空の場合が `wi_reverse_each_stopsELR`。 -/
+theorem wi_reverse_each_stopsELRT {W T : Nat → Prop} {ms : Methods} {k a b L n : Nat} {o : Int}
+    {R0 : Nat → Heap → Value → Prop} {c : Ctx} {h : Heap} {Pb : Heap → Prop}
+    (hms : EnumrFree ms) (hwi : NoDef ms "Enumerator#with_index&") (hrev : NoDef ms "Enumerator#reverse_each&")
+    (hW : ∀ j, W j → h.length ≤ j ∧ j < L) (hL : h.length ≤ L) (hwr : WiRecv h a b o)
+    (hTW : ∀ j, T j → ¬ W j) (hTl : ∀ j, T j → j < h.length)
+    (hb : ∀ H, HeapUpd (fun j => W j ∨ j = L) h H → H.length = L + 1 → Pb H ∧
+      ChunkStopsET (fun j => W j ∨ j = L) T (fun y st => table ms (k + 2) (blockName "Enumerator#%each_pack")
+        [.ref "Enumerator" b] { c with blk := some y } st) (fun st => Pb st.heap) H n R0)
+    (hmono : RMono R0) (hstab : ∀ i H H' v, R0 i H v → HeapUpd (fun j => (W j ∨ j = L) ∨ T j) H H' → R0 i H' v)
+    (hfuel : n < c.fuel) (hmode : c.mode = .cruby ∨ n < 9223372036854775807)
+    (hfit : ∀ j : Nat, j ≤ n → Fits c.mode (o + j)) :
+    ChunkStopsE W (fun y s => table ms (k + 5) (blockName "Enumerator#reverse_each") [.ref "Enumerator" a]
+      { c with blk := some y } s) (fun s => s.heap.length = L) h n (revR n (wiR R0 o (L + 1))) := by
+  let Win : Nat → Prop := fun j => W j ∨ j = L
+  have hWin : ∀ j, Win j ∨ T j → j ≤ L := fun j hj => hj.elim
+    (fun hj => hj.elim (fun hw => Nat.le_of_lt (hW j hw).2) Nat.le_of_eq) (fun ht => by have := hTl j ht; omega)
+  obtain ⟨fa, hfa, hra, hma, hoa⟩ := hwr
+  have hal := fieldsGet_lt hfa
+  have hin : ChunkStopsWT Win T
+      (fun y s => table ms ((k + 2) + 2) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a] { c with blk := some y } s)
+      (fun s => s.heap.length = L + 1) h n (wiR R0 o (L + 1)) := by
+    refine chunkStopsWT_of_ET (chunkStopsET_rebase fun st hst hu => ?_)
+    obtain ⟨hPb, hcs⟩ := hb st.heap hu hst
+    have := wi_chunkStopsET (k := k) (a := a) hms hwi hcs hmono hfit
+    rw [hst] at this
+    exact fun y s J Q hs => this y s J Q (hs ▸ ⟨⟨fa, hu.fieldsGet (not_win hW hL hal) hfa, hra, hma, hoa⟩, hPb⟩)
+  have := enumr_reverse_each_stopsGHT (W := W) (Win := Win) (T := T) (Rout := wiR R0 o (L + 1)) (M := 0) (k := k + 2) (L := L)
+    hrev hfuel hmode (fun hw => by have := (hW L hw).2; omega)
+    (fun j hj => hj.elim .inl (fun h => .inr (h ▸ hL))) (fun _ h => .inl h) (.inr rfl)
+    (fun j hj hw => hw.elim (hTW j hj) (fun h => by have := hTl j hj; omega)) hTl
+    (fun _ _ _ h => h)
+    (fun _ _ _ _ ⟨q, x, hv, hq, hg, hr⟩ hu => ⟨q, x, hv, hq,
+      hu.arrGet (fun hw => by have := hWin q hw; omega) hg, hstab _ _ _ _ hr hu⟩)
+    (fun _ _ _ _ => Nat.zero_le _) hin
+  exact chunkStopsE_weakenR (fun _ _ _ h => h.1) this
+
 /-- **`with_index(o)` の Enumerator を `reverse_each { ... }` で回す（例外で抜けてよい形の一般形・中の値をヒープの関係で言う形）**:
 `wi_reverse_each_stopsEL` の、中の Enumerator が `i` 番目に渡す値を値の列ではなくヒープの関係 `R0` で言う形。`R0` はヒープの末尾に
 足しても崩れず（`hmono`）、`reverse_each` が書き換える番地 `W`・`L` の書き換えでも崩れないこと（`hstab`。中が `each_slice` のように
@@ -68,27 +108,10 @@ theorem wi_reverse_each_stopsELR {W : Nat → Prop} {ms : Methods} {k a b L n : 
     (hfuel : n < c.fuel) (hmode : c.mode = .cruby ∨ n < 9223372036854775807)
     (hfit : ∀ j : Nat, j ≤ n → Fits c.mode (o + j)) :
     ChunkStopsE W (fun y s => table ms (k + 5) (blockName "Enumerator#reverse_each") [.ref "Enumerator" a]
-      { c with blk := some y } s) (fun s => s.heap.length = L) h n (revR n (wiR R0 o (L + 1))) := by
-  let Win : Nat → Prop := fun j => W j ∨ j = L
-  have hWin : ∀ j, Win j → j ≤ L := fun j hj => hj.elim (fun hw => Nat.le_of_lt (hW j hw).2) Nat.le_of_eq
-  obtain ⟨fa, hfa, hra, hma, hoa⟩ := hwr
-  have hal := fieldsGet_lt hfa
-  have hin : ChunkStopsW Win
-      (fun y s => table ms ((k + 2) + 2) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a] { c with blk := some y } s)
-      (fun s => s.heap.length = L + 1) h n (wiR R0 o (L + 1)) := by
-    refine chunkStopsW_of_chunkStopsE (chunkStopsE_rebase fun st hst hu => ?_)
-    obtain ⟨hPb, hcs⟩ := hb st.heap hu hst
-    have := wi_chunkStopsE (k := k) (a := a) hms hwi hcs hmono hfit
-    rw [hst] at this
-    exact fun y s J Q hs => this y s J Q (hs ▸ ⟨⟨fa, hu.fieldsGet (not_win hW hL hal) hfa, hra, hma, hoa⟩, hPb⟩)
-  have := enumr_reverse_each_stopsGH (W := W) (Win := Win) (Rout := wiR R0 o (L + 1)) (M := 0) (k := k + 2) (L := L)
-    hrev hfuel hmode (fun hw => by have := (hW L hw).2; omega)
-    (fun j hj => hj.elim .inl (fun h => .inr (h ▸ hL))) (fun _ h => .inl h) (.inr rfl)
-    (fun _ _ _ h => h)
-    (fun _ _ _ _ ⟨q, x, hv, hq, hg, hr⟩ hu => ⟨q, x, hv, hq,
-      hu.arrGet (fun hw => by have := hWin q hw; omega) hg, hstab _ _ _ _ hr hu⟩)
-    (fun _ _ _ _ => Nat.zero_le _) hin
-  exact chunkStopsE_weakenR (fun _ _ _ h => h.1) this
+      { c with blk := some y } s) (fun s => s.heap.length = L) h n (revR n (wiR R0 o (L + 1))) :=
+  wi_reverse_each_stopsELRT (T := fun _ => False) hms hwi hrev hW hL hwr (fun _ h => h.elim) (fun _ h => h.elim)
+    (fun H hu hl => (hb H hu hl).imp id chunkStopsET_of_E) hmono
+    (fun i H H' v hr hu => hstab i H H' v hr (hu.mono fun _ h => h.elim id False.elim)) hfuel hmode hfit
 
 /-- **`with_index(o)` の Enumerator を `reverse_each { ... }` で回す（例外で抜けてよい形の一般形・中の前提を呼ぶときのヒープの長さつき）**: 番地 `a` の Enumerator が
 番地 `b` の Enumerator の `with_index(o)` を覚え、`b` の `%each_pack` が値の列 `ys` を順に渡す（`b` の前提 `Pb` はヒープだけで決まり、
