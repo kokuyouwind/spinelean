@@ -1,0 +1,26 @@
+# 値を2つ渡す Enumerator（each_with_index・each_with_object・with_index）に &:sym を渡す。select・find・sort_by などは
+# 2つの値を [値, 添字] の配列1つにまとめてブロックに渡すので、&:sym はその配列に sym を呼ぶ（docs/decisions/2026-12-08-enumerator-two-specs.md）
+e = [[5, 7], [6, 8], [0, 1]].each_with_index
+p(e.select(&:first))
+p(e.filter(&:last))
+p(e.find_all(&:any?))
+p(e.reject(&:empty?))
+p(e.find(&:last))
+p(e.detect(&:first))
+p(e.sort_by(&:last))
+p(e.group_by(&:size))
+p(e.partition(&:frozen?))
+p(e.min_by(&:last))
+p(e.max_by(&:last))
+p(e.sum(&:size))
+p(e.drop_while(&:empty?))
+n = [3, 1, 2].each_with_index
+p(n.sort_by(&:max))
+p(n.min_by(&:sum))
+p(n.max_by(&:sum))
+p(n.select(&:any?))
+w = [4, 5].each_with_object([])
+p(w.select(&:last))
+p(w.map { |x| x })
+p([4, 5].each.with_index.select(&:first))
+p([4, 5].each.with_index(1).max_by(&:last))

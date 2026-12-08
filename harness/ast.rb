@@ -1959,13 +1959,18 @@ module SpinelAst
       !@class_methods.include?(name) && !@blk_methods.include?(name) && !@top_methods.include?(name)
   end
 
+  # 値を2つ渡す Enumerator の値も、配列1つにまとめてブロックに渡すメソッド（docs/decisions/2026-12-08-enumerator-values.md。
+  # CRuby の `&:sym` もまとめた配列をレシーバにするので、`{ |__sym_x| __sym_x.sym }` と同じ。docs/decisions/2026-12-08-enumerator-two-specs.md）
+  SYM_BLOCK_PACKED = %w[select filter find_all reject find detect sort_by group_by partition min_by max_by sum drop_while].freeze
+
   # `x.m(args, &:sym)` を `x.m(args) { |__sym_x| __sym_x.sym }` に読み、レシーバを
   # `(%sym<i> = x).is_a?(Enumerator) ? %sym<i>.%sym_ok : %sym<i>` にする。Enumerator の `%sym_ok` は、ブロックに値を2つ渡す
-  # Enumerator（`each_with_index`・`with_index`・`each_with_object` のもの。意味論は2つの値を配列1つにまとめて Enumerable の本体に渡す）なら
-  # 意味論の対象外にし、ほかは自分を返す（CRuby の `&:sym` は2つの値を sym の引数に分ける）
+  # Enumerator（`each_with_index`・`with_index`・`each_with_object` のもの）なら意味論の対象外にし、ほかは自分を返す（`map`・`count` などは
+  # 2つの値を分けてブロックに渡し、CRuby の `&:sym` は2つ目を sym の引数にする）。値をまとめて渡すメソッド（SYM_BLOCK_PACKED）は確かめない
   def sym_block_call(node)
     r = block_call(node.copy(block: sym_block(node)))
     raise Unsupported, "&:sym on #{node.name} (#{loc(node)})" unless r.is_a?(Hash) && r[:t] == "send_block"
+    return r if SYM_BLOCK_PACKED.include?(node.name.to_s)
     var = { t: "var", name: "%sym#{@safe_count}" }
     @safe_count += 1
     r.merge(recv: { t: "if", cond: { t: "is_a", recv: { t: "assign", name: var[:name], value: r[:recv] }, class: "Enumerator" },
