@@ -31,7 +31,7 @@ class Version
     end
   end
 
-  def to_s
+  def label
     "#{major}.#{minor}"
   end
 end
@@ -53,9 +53,9 @@ p Money.new(150) < Money.new(299)
 p Money.new(5).between?(Money.new(1), Money.new(9))
 
 vs = [Version.new(1, 10), Version.new(0, 9), Version.new(1, 2)]
-puts vs.sort.map { |v| v.to_s }.join(" ")
-puts vs.min.to_s
-puts vs.max.to_s
+puts vs.sort.map { |v| v.label }.join(" ")
+puts vs.min.label
+puts vs.max.label
 p [Money.new(7)].sort.size
 p [Money.new(7)].min.cents
 
