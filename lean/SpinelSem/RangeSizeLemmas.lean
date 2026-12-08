@@ -10,7 +10,7 @@ docs/decisions/2026-12-07-int-range-size.md。端がどちらも Integer の Ran
 
 namespace SpinelSem
 
-instance instEnumBuiltinRangeSize : EnumBuiltin "Range" "size" false := ⟨by decide⟩
+instance instEnumBuiltinRangeSize : EnumBuiltin "Range" "size" false := ⟨by decide, by decide⟩
 
 /-- `(a..b).size`（`a...b` も）は `count` と同じ `rangeCountE`。 -/
 theorem evalSend_range_size (m : IntMode) (a b : Int) (x : Bool) :

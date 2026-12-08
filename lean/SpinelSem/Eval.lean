@@ -2680,11 +2680,63 @@ def strRefSortO (xs : List Value) (st : St) : Outcome Value :=
     | some ps => allocO "Array" (.arr (keySort strBefore ps)) st
     | none => (.error (minMaxNonInt "sort"), st)
 
+/-! ### ユーザーのクラスのオブジェクトの配列の `sort`（docs/decisions/2026-12-08-user-cmp-sort.md）
+
+CRuby の `Array#sort` は libc の `qsort_r`（glibc ではマージソート）で並べるので、`<=>` を呼ぶ組と順は libc で変わる。
+意味論は呼ぶ順を写さず、異なる要素のすべての組の `<=>` を（`%obj_cmp` で）呼び、結果が厳密な全順序のときだけ並べる。
+どの比べる手順でも結果は同じになる。`<=>` が出力やヒープを変えるとき・例外を起こすとき・nil や Integer でない値・0 を
+返すときは、呼ぶ組と順で結果が変わるので意味論の対象外。 -/
+
+/-- `<=>` の値の符号（Integer だけ）。 -/
+def cmpSign? : Value → Option Int
+  | .int n => some (if n < 0 then -1 else if n = 0 then 0 else 1)
+  | _ => none
+
+/-- 比べた結果の表（配列の配列）を符号の表に読む。 -/
+def cmpTable? (h : Heap) (rows : List Value) : Option (List (List Int)) :=
+  rows.mapIdx (fun i r => match r with
+    | .ref "Array" b => (arrGet h b).bind fun ys => (ys.mapIdx fun j y => if i = j then some 0 else cmpSign? y).mapM id
+    | _ => none) |>.mapM id
+
+/-- 符号の表 `t` の `i` 行 `j` 列（`xs[i] <=> xs[j]` の符号）。 -/
+def cmpAt (t : List (List Int)) (i j : Nat) : Int := (t.getD i []).getD j 0
+
+/-- 符号の表 `t` が厳密な全順序か: 正方形で、対角の外がどれも ±1 で反対称、`-1`（小さい）が推移的。 -/
+def cmpOrderOk (t : List (List Int)) : Bool :=
+  let r := List.range t.length
+  t.all (·.length == t.length) &&
+  r.all (fun i => r.all fun j => i == j || ((cmpAt t i j == 1 || cmpAt t i j == -1) && cmpAt t i j == -cmpAt t j i)) &&
+  r.all (fun i => r.all fun j => r.all fun k => !(cmpAt t i j == -1 && cmpAt t j k == -1) || cmpAt t i k == -1)
+
+/-- 添字 `i` を、表で小さい添字の後ろに入れる（挿入ソート）。 -/
+def idxInsert (t : List (List Int)) (i : Nat) : List Nat → List Nat
+  | [] => [i]
+  | j :: js => if cmpAt t j i == -1 then j :: idxInsert t i js else i :: j :: js
+
+/-- 添字 `0` から `n - 1` を表の小さい順に並べる。 -/
+def idxSort (t : List (List Int)) (n : Nat) : List Nat := (List.range n).foldr (idxInsert t) []
+
+/-- 並べた添字の隣どうしが、どれも表で小さい順か。 -/
+def cmpChainOk (t : List (List Int)) : List Nat → Bool
+  | i :: j :: r => cmpAt t i j == -1 && cmpChainOk t (j :: r)
+  | _ => true
+
+/-- `%sort_ranked(t)`: 比べた結果の表 `t` で配列 `xs` を並べた新しい配列。表が厳密な全順序（`cmpOrderOk`）のときだけ。
+厳密な全順序で並べた列は1つに決まるので、CRuby のどの手順で並べても同じ列になる。 -/
+def sortRankedO (xs : List Value) (m : Nat) (st : St) : Outcome Value :=
+  match (arrGet st.heap m).bind (cmpTable? st.heap) with
+  | none => (.error (.outOfModel "Array#sort with a <=> that returns a value other than an Integer"), st)
+  | some t =>
+    if t.length = xs.length ∧ cmpOrderOk t = true ∧ cmpChainOk t (idxSort t xs.length) = true then
+      allocO "Array" (.arr ((idxSort t xs.length).map (xs.getD · .nil))) st
+    else (.error (.outOfModel "Array#sort with a <=> that is not a strict total order (ties or inconsistent results)"), st)
+
 /-- 配列のメソッドのうち `arraySendO` の場合分けの後に調べるもの（`first(n)`・`last(n)`）。ほかは意味論の対象外。 -/
 def arraySendMore (xs : List Value) (f : String) (vs : List Value) (st : St) : Outcome Value :=
   match f, vs with
   | "first", [.int n] => aryFirstLastN false xs n st
   | "last", [.int n] => aryFirstLastN true xs n st
+  | "%sort_ranked", [.ref "Array" m] => sortRankedO xs m st
   | f, vs => (.error (.outOfModel s!"Array#{f} with {vs.length} argument(s) is not in the semantics"), st)
 
 /-- 配列のメソッド（`size`・`length`・`[]`・`[]=`・`push`・`pop`）。添字が Integer でないものなど、
@@ -4776,6 +4828,17 @@ def rangeLastM : MethodDef :=
               rangeIntLastE
               (.send (.send .self "to_a" []) "last" [.var cmpA]))))))
 
+/-- ユーザーのクラスのオブジェクトの配列の `min`・`max`・`sort`（`objCmpRoute`。docs/decisions/2026-12-08-user-cmp-sort.md）。
+`min`・`max` は CRuby の `ary_min_generic`・`ary_max_generic` と同じく、先頭から順に `x <=> いまの最小` を呼ぶ
+（Enumerable#min の本体と同じ）。`sort` はすべての組（自分どうしも。結果は使わない）を `%obj_cmp` で比べた表を作り、`%sort_ranked` で並べる。 -/
+def aryObjMethods : Methods :=
+  [enumMethod "Array" "%obj_min" [] [] (enumMinMaxE "Array" .lt),
+   enumMethod "Array" "%obj_max" [] [] (enumMinMaxE "Array" .gt),
+   enumMethod "Array" "%obj_sort" [] [] (.seq (.assign enumS (.arr []))
+     (.seq (enumEachE (enumPushE enumS (.sendBlock .self "map" [] [enumY] [enumY]
+        (.send .self "%obj_cmp" [.var enumX, .var enumY]))))
+       (.send .self "%sort_ranked" [.var enumS])))]
+
 /-- 組み込みのクラス `c` に使う Enumerable の本体。Hash は `each` を `%each_assoc` に置き換える。 -/
 def builtinEnumMethods (c : String) : Methods :=
   -- Array・Range は自分の zip・minmax（Range の zip は Enumerable#zip）
@@ -4785,7 +4848,7 @@ def builtinEnumMethods (c : String) : Methods :=
   -- Range は自分の `first`（`rangeFirstM`。表を前から探すので Enumerable の `first` より先に置く）
   let ms := (if c = "Range" then [rangeFirstM, rangeLastM] else []) ++ (enumrMakers c).map (enumrMakerM c) ++
     -- Array の自分の take_while・drop_while
-    (if c = "Array" then aryWhileMethods else []) ++
+    (if c = "Array" then aryWhileMethods ++ aryObjMethods else []) ++
     (enumerableMethods c ++ enumMoreMethods c false ++ own ++ enumSliceWhenMethods c).map (enumrWrapM c) ++
     -- 組の配列 `[x, pr]` のメソッド（Array だけ）
     (if c = "Array" then enumChunkFwdMethods else [])
@@ -5049,6 +5112,62 @@ def strRefSendO (mode : IntMode) (inv : String → List Value → St → Outcome
   else if isReservedOpen "String" f then (.error (.outOfModel s!"String#{f} without a block on a mutable String"), st)
   else inv (methodKey "String" f) (.ref "String" a :: vs) st
 
+/-- ユーザーのクラスのオブジェクトか（組み込みのクラスの値でも、組み込みのクラスの参照でもない）。 -/
+def Value.isUserObj : Value → Bool
+  | .obj c _ | .ref c _ => !builtinClassNames.contains c
+  | _ => false
+
+/-- 要素がどれもユーザーのクラスのオブジェクトの（空でない）配列への、引数のない呼び出しか。CRuby の `min`・`max`・`sort` は
+このとき要素の `<=>` を呼ぶ（`ary_min_generic`・`sort_2`）。 -/
+def objCmpRoute (vs : List Value) : Option (List Value) → Bool
+  | some xs => vs.isEmpty && !xs.isEmpty && xs.all Value.isUserObj
+  | none => false
+
+/-- ヒープに置いたものが変わっていないか。書き換えられるもの（インスタンス変数・配列・セル・Hash・書き換えできる String）は
+中身を、書き換えられないもの（Proc・呼び出しの印など）は種類を比べる。 -/
+def HeapObj.same : HeapObj → HeapObj → Bool
+  | .fields a, .fields b => decide (a = b)
+  | .arr a, .arr b => decide (a = b)
+  | .cell a, .cell b => decide (a = b)
+  | .hash a d n, .hash b e k => decide (a = b) && decide (d = e) && n == k
+  | .strBuf a, .strBuf b => a == b
+  | .const a v, .const b w => a == b && decide (v = w)
+  | .cls a p, .cls b q => a == b && p == q
+  | .strct a ms, .strct b ns => a == b && ms == ns
+  | .dataC a ms, .dataC b ns => a == b && ms == ns
+  | .incl a ms, .incl b ns => a == b && ms == ns
+  | .proc .., .proc .. => true
+  | .home, .home => true
+  | _, _ => false
+
+/-- 2つのヒープが同じか（`HeapObj.same`）。 -/
+def heapSame (a b : Heap) : Bool := a.length == b.length && (a.zip b).all fun p => p.1.same p.2
+
+/-- `Array#sort` が呼ぶ `x <=> y`（`%obj_cmp`）の結果 `r` を、呼ぶ前の状態 `st` と比べる。出力かヒープが変わったら、
+例外や `break` などで抜けたら意味論の対象外（CRuby で呼ぶ組と順は libc で決まるので）。fuel 切れはそのまま。 -/
+def pureCmpO (r : Outcome Value) (st : St) : Outcome Value :=
+  match r with
+  | (.ok v, st2) =>
+    if st2.out = st.out ∧ heapSame st.heap st2.heap = true then (.ok v, st2)
+    else (.error (.outOfModel "Array#sort with a <=> that has a side effect"), st2)
+  | (.error .outOfFuel, st2) => (.error .outOfFuel, st2)
+  | (.error (.outOfModel m), st2) => (.error (.outOfModel m), st2)
+  | (.error _, st2) => (.error (.outOfModel "Array#sort with a <=> that raises an exception or jumps"), st2)
+
+/-- 配列への `%obj_cmp(x, y)`: `x <=> y` をユーザーのクラスのメソッドとして呼ぶ（`pureCmpO`）。 -/
+def objCmpO (inv : String → List Value → St → Outcome Value) (vs : List Value) (st : St) : Outcome Value :=
+  match vs with
+  | [x, y] => pureCmpO (inv (methodKey x.className "<=>") [x, y] st) st
+  | _ => (.error (.outOfModel "Array#%obj_cmp with a wrong number of arguments"), st)
+
+/-- 配列への `min`・`max`・`sort`・`%obj_cmp`。要素がどれもユーザーのクラスのオブジェクトなら（`objCmpRoute`）、
+Enumerable の本体と同じ形の `Array#%obj_min` などに渡す（`aryObjMethods`）。ほかは `arraySendO`。 -/
+def aryObjSendO (mode : IntMode) (inv : String → List Value → St → Outcome Value) (a : Nat) (f : String)
+    (vs : List Value) (st : St) : Outcome Value :=
+  if f = "%obj_cmp" then objCmpO inv vs st
+  else if objCmpRoute vs (arrGet st.heap a) then inv (methodKey "Array" ("%obj_" ++ f)) (.ref "Array" a :: vs) st
+  else arraySendO mode a f vs st
+
 /-- レシーバつきの呼び出し `v.f(vs)`。値オブジェクトならクラスのインスタンスメソッド `C#f` を、
 レシーバを1つ目の引数にして呼ぶ（`inv`）。それ以外は組み込みのメソッド（`evalSend`）。 -/
 def dispatchO (mode : IntMode) (inv : String → List Value → St → Outcome Value) (v : Value) (f : String)
@@ -5061,7 +5180,11 @@ def dispatchO (mode : IntMode) (inv : String → List Value → St → Outcome V
     else if f = "initialize" then (.error initPrivate, st) else inv (methodKey c f) (v :: vs) st
   | .ref c a =>
     -- 組み込みのメソッドが扱わない Enumerable のメソッドは、Enumerable の本体（`builtinEnumTable`）
-    if c = "Array" then (if enumFallback "Array" f false then inv (methodKey "Array" f) (v :: vs) st else arraySendO mode a f vs st)
+    if c = "Array" then
+      (if enumFallback "Array" f false then inv (methodKey "Array" f) (v :: vs) st
+       -- ユーザーのクラスのオブジェクトの配列の `min`・`max`・`sort`（`aryObjSendO`）
+       else if f = "min" ∨ f = "max" ∨ f = "sort" ∨ f = "%obj_cmp" then aryObjSendO mode inv a f vs st
+       else arraySendO mode a f vs st)
     else if c = "Hash" then (if enumFallback "Hash" f false then inv (methodKey "Hash" f) (v :: vs) st else hashSendO a f vs st)
     else if c = "Proc" then
       -- Proc のメソッドは `call` だけ

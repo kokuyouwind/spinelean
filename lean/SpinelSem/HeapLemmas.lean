@@ -22,7 +22,20 @@ variable {c : Ctx} {st : St} {mode : IntMode}
 theorem dispatch_array (call : Callee) (a : Nat) (f : String) (vs : List Value)
     [hf : EnumBuiltin "Array" f false] :
     dispatch call (.ref "Array" a) f vs c st = arraySendO c.mode a f vs st := by
-  simp [dispatch, dispatchO, hf.ok]
+  simp [dispatch, dispatchO, hf.ok, hf.plain rfl rfl]
+
+/-- 配列の `min`・`max`・`sort` は、要素がどれもユーザーのクラスのオブジェクトの配列でなければ（`objCmpRoute`）組み込みのメソッド。 -/
+theorem dispatch_array_cmp (call : Callee) (a : Nat) {f : String} (hf : f = "min" ∨ f = "max" ∨ f = "sort") (vs : List Value)
+    (hr : objCmpRoute vs (arrGet st.heap a) = false) :
+    dispatch call (.ref "Array" a) f vs c st = arraySendO c.mode a f vs st := by
+  rcases hf with rfl | rfl | rfl <;> simp [dispatch, dispatchO, enumFallback, builtinEnumPlainNames, aryObjSendO, hr]
+
+/-- 整数の配列はユーザーのクラスのオブジェクトの配列でない。 -/
+theorem objCmpRoute_ints {h : Heap} {a : Nat} {ns : List Int} (vs : List Value) (ha : arrGet h a = some (ns.map .int)) :
+    objCmpRoute vs (arrGet h a) = false := by
+  cases ns with
+  | nil => simp [ha, objCmpRoute]
+  | cons n ns => simp [ha, objCmpRoute, Value.isUserObj]
 
 /-- ヒープに置いたオブジェクト（配列でない）への呼び出しは、クラスのメソッド `C#f` をレシーバを1つ目の引数にして呼ぶ。
 Hash でないこと・書き換えできる String でないことを、具体的なクラス名なら自動で示す既定の引数 `hh`・`hs` として足した。 -/

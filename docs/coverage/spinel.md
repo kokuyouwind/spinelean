@@ -4,11 +4,11 @@
 
 | 分類 | 件数 | 割合 |
 | --- | ---: | ---: |
-| 一致 | 794 | 9.2% |
+| 一致 | 798 | 9.3% |
 | 不一致 | 1 | 0.0% |
 | 仕様差 | 3 | 0.0% |
 | fuel 切れ | 7 | 0.1% |
-| 意味論の対象外 | 348 | 4.1% |
+| 意味論の対象外 | 344 | 4.0% |
 | 読めない | 7435 | 86.6% |
 | 合計 | 8588 | 100.0% |
 
@@ -36,7 +36,7 @@
 
 | 理由 | 件数 |
 | --- | ---: |
-| passing a Proc with & to Array#map | 30 |
+| passing a Proc with & to Array#map | 32 |
 | Array#+ is not in the semantics | 11 |
 | passing a Proc with & to a method without a &block parameter | 10 |
 | Array#[] with N argument | 9 |
