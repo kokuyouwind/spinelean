@@ -26,7 +26,7 @@ namespace SpinelSem
 集めた値の配列を返す（`S vs`）。 -/
 theorem enumr_take_while_errStopsW {ms : Methods} {k a n : Nat} {cl m : String} {rv : Value} {c : Ctx} {h : Heap}
     {R : Nat → Heap → Value → Prop}
-    (hms : NoDef ms "Enumerator#take_while&")
+    (hms : NoDef ms "Enumerator#take_while&") (hvo : ValsOther h a)
     (hpack : ChunkErrStopsW (· = h.length) (fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack")
       [.ref "Enumerator" a] { c with blk := some y } s) (fun _ => True) (h ++ [.arr []]) n R (.exc cl m rv))
     (Y : Blk) (st : St) (J : Nat → List Value → St → Prop) (S : List Value → St → Prop) (hst : st.heap = h)
@@ -46,7 +46,7 @@ theorem enumr_take_while_errStopsW {ms : Methods} {k a n : Nat} {cl m : String} 
     (∃ vs s', table ms (k + 5) (blockName "Enumerator#take_while") [.ref "Enumerator" a] { c with blk := some Y } st =
         (.ok (.ref "Array" h.length), s') ∧
       s'.env = st.env ∧ arrGet s'.heap h.length = some vs ∧ HeapUpd (fun j => h.length ≤ j) h s'.heap ∧ S vs s') :=
-  (enumr_take_while_endW hms rfl Y st J S hst hJe hJh hJq hSe hJ0 hY).2.1 cl m rv hpack
+  (enumr_take_while_endW hms hvo rfl Y st J S hst hJe hJh hJq hSe hJ0 hY).2.1 cl m rv hpack
 
 /-! ## 途中の要素で止まる（予約された Symbol のキーかブロックの例外。`ChunkStop`）`chunk` の Enumerator の `take_while` -/
 
@@ -87,7 +87,7 @@ theorem enumr_chunk_take_while_errStopsG {ms : Methods} {k a w b p : Nat} {fs : 
         RunsAtF (h.length + 1) s'.heap vs ((chunkAccK (ks.zip ys)).2.takeWhile sel) ∧
         HeapUpd (fun j => h.length ≤ j) h s'.heap) := by
   let rs := (chunkAccK (ks.zip ys)).2
-  rcases enumr_take_while_errStopsW hms
+  rcases enumr_take_while_errStopsW hms (ValsOther.of_meth hf hmeth)
     (enumr_chunk_pack_errStopsGF (k := k) hms0 hms1 hms2 hf hrecv hmeth hw ha hj hfuel hkey hstop hck) Y st
     (fun i vs s => I s ∧ (rs.take i).all sel = true ∧ RunsAtF (h.length + 1) s.heap vs (rs.take i))
     (fun vs s => I s ∧ rs.all sel = false ∧ RunsAtF (h.length + 1) s.heap vs (rs.takeWhile sel)) hst

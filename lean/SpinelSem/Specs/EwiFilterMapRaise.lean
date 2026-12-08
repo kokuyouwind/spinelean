@@ -120,9 +120,10 @@ theorem ewi_big_prod_call (k pa : Nat) (xs : List Int) (m : Int) (c : Ctx) (st :
         (ewiR (xs.map Value.int) (H1.length + 1)) :=
       arr_ewi_pack_stopsE (k := k + 4) efmMs_free (by rw [hH1]; simp) (by rw [hH1]; simp only [false_or]; omega)
         (hA.obj.append _) (arrGet_append_list (arrGet_append_list ha _) _) (by simpa [hL] using hfuel)
-    obtain ⟨r, s', hrun, hcase⟩ := enumr_filter_map_stopsE (k := k + 2) (a := n0) (h := H1) (W0 := fun _ => False)
-      (efmMs_nodef _ (by simp)) (fun _ h => h.elim) (fun s hs => by rw [hs]; simp) hpack
-      Y { env := Et, out := st.out, heap := H1, frames := Et :: st.frames } J Q rfl
+    obtain ⟨r, s', hrun, hcase⟩ := enumr_filter_map_stopsE_two (k := k + 2) (a := n0) (h := H1) (W0 := fun _ => False)
+      (efmMs_nodef _ (by simp)) hA.obj.valsTwo (fun _ h => h.elim) (fun s hs => by rw [hs]; simp) hpack
+      (fun _ _ _ ⟨p, hv, _, _, hg⟩ => ⟨p, _, _, hv, hg⟩)
+      Y (by subst hY; intro s p x0 x1 hp; exact yieldBlkO_split (by decide) hp) { env := Et, out := st.out, heap := H1, frames := Et :: st.frames } J Q rfl
       (fun i vs s e h => h) (fun i vs s t h => h) (fun i vs s o h => h) ⟨Nat.zero_le _, rfl, rfl, rfl⟩
       (by
         intro i hil vs s v ⟨hiK, ho, hfr, hvs⟩ _ _ hR
@@ -245,9 +246,10 @@ theorem range_ewi_even_sum_call (k : Nat) (lo hi m : Int) (c : Ctx) (st : St)
         (fun s => H1.length + 1 ≤ s.heap.length) (H1 ++ [.arr []]) (rangeVals lo hi false).length
         (ewiR (rangeVals lo hi false) (H1.length + 1)) :=
       range_ewi_pack_stopsE (k := k + 4) efmMs_free (by rw [hH1]; simp) (hA.obj.append _) (by rw [hL]; exact hfuel)
-    obtain ⟨r, s', hrun, hcase⟩ := enumr_filter_map_stopsE (k := k + 2) (a := n0) (h := H1) (W0 := fun _ => False)
-      (efmMs_nodef _ (by simp)) (fun _ h => h.elim) (fun s hs => by rw [hs]; simp) hpack
-      Y { env := Et, out := st.out, heap := H1, frames := Et :: st.frames } J Q rfl
+    obtain ⟨r, s', hrun, hcase⟩ := enumr_filter_map_stopsE_two (k := k + 2) (a := n0) (h := H1) (W0 := fun _ => False)
+      (efmMs_nodef _ (by simp)) hA.obj.valsTwo (fun _ h => h.elim) (fun s hs => by rw [hs]; simp) hpack
+      (fun _ _ _ ⟨p, hv, _, _, hg⟩ => ⟨p, _, _, hv, hg⟩)
+      Y (by subst hY; intro s p x0 x1 hp; exact yieldBlkO_split (by decide) hp) { env := Et, out := st.out, heap := H1, frames := Et :: st.frames } J Q rfl
       (fun i vs s e h => h) (fun i vs s t h => h) (fun i vs s o h => h) ⟨Nat.zero_le _, rfl, rfl, rfl⟩
       (by
         intro i hil vs s v ⟨hiK, ho, hfr, hvs⟩ _ _ hR

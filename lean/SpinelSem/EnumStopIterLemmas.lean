@@ -65,7 +65,7 @@ theorem arrEnumRecv_of_append {h : Heap} {a b : Nat} (hR : ArrEnumRecv h a b) :
 `EnumRecv` から任意の `P` にした形。`%each_pack` の約束ごと `hpack` が `P` のもとで成り立てばよい（ArithmeticSequence は
 `aseq_enum_packYieldsW` を渡す）。`enumr_each_map_mut` はその系。 -/
 theorem enumr_pack_map_mut {ms : Methods} {k a : Nat} {P : St → Prop} {ys : List Value} {c : Ctx} {h : Heap} {W0 : Nat → Prop}
-    (hms1 : NoDef ms "Enumerator#map&") (hW0 : ∀ j, W0 j → j < h.length) (hP : ∀ s : St, s.heap = h ++ [.arr []] → P s)
+    (hms1 : NoDef ms "Enumerator#map&") (hvo : ValsOther h a) (hW0 : ∀ j, W0 j → j < h.length) (hP : ∀ s : St, s.heap = h ++ [.arr []] → P s)
     (hpack : ChunkYieldsW (fun j => W0 j ∨ j = h.length)
       (fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a] { c with blk := some y } s)
       P (h ++ [.arr []]) ys.length (seqR ys))
@@ -81,7 +81,7 @@ theorem enumr_pack_map_mut {ms : Methods} {k a : Nat} {P : St → Prop} {ys : Li
         (.ok (.ref "Array" h.length), s') ∧
       s'.env = st.env ∧ vs.length = ys.length ∧ arrGet s'.heap h.length = some vs ∧
       HeapUpd (fun j => W0 j ∨ h.length ≤ j) h s'.heap ∧ J ys.length vs s' := by
-  refine (enumr_map_endWM (W0 := W0) hms1 rfl hW0 hP Y st J hst hJe hJh hJq hJ0 ?_).1 hpack
+  refine (enumr_map_endWM (W0 := W0) hms1 hvo rfl hW0 hP Y st J hst hJe hJh hJq hJ0 ?_).1 hpack
   intro i hi vs s v hJ hu hl ⟨_, hv⟩
   subst hv
   exact hY i hi vs s hJ hu hl
@@ -107,7 +107,7 @@ theorem enumr_each_map_mut {ms : Methods} {k a : Nat} {rv : Value} {ys : List Va
         (.ok (.ref "Array" h.length), s') ∧
       s'.env = st.env ∧ vs.length = ys.length ∧ arrGet s'.heap h.length = some vs ∧
       HeapUpd (fun j => W0 j ∨ h.length ≤ j) h s'.heap ∧ J ys.length vs s' :=
-  enumr_pack_map_mut hms1 hW0 (enumRecv_of_append hR) hpack Y st J hst hJe hJh hJq hJ0 hY
+  enumr_pack_map_mut hms1 hR.vals hW0 (enumRecv_of_append hR) hpack Y st J hst hJe hJh hJq hJ0 hY
 
 /-- **配列の `each` の Enumerator の `map`（ブロックが決まった番地を書き換えてよい形）**: 番地 `a` の Enumerator が番地 `b` の配列の
 `each` を覚えていれば、`e.map { ... }` は配列の要素を順にブロックに渡し、ブロックの値を集めた新しい配列（番地 `h.length`）を返す。

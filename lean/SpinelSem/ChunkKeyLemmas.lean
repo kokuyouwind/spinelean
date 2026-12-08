@@ -177,7 +177,7 @@ theorem enumr_chunk_mapK {ms : Methods} {k a w b p : Nat} {fs : List (String × 
     (by omega) (by omega) (by omega) (fieldsGet_append_list hf _) hrecv hmeth (arrGet_append_list hw _)
     (arrGet_append_list ha _) hlen hfuel
     (fun i hi k' c' s hm hu => hkey i hi k' c' s hm (heapUpd_alloc_mono hu)) hck
-  exact enumr_map_yieldsW hms hpack Y st J hst hJe hJh hJq hJ0 hY
+  exact enumr_map_yieldsW hms (ValsOther.of_meth hf hmeth) hpack Y st J hst hJe hJh hJq hJ0 hY
 
 
 end SpinelSem

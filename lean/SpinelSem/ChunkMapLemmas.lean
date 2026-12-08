@@ -1,5 +1,6 @@
 import SpinelSem.ChunkEachLemmas
 import SpinelSem.ChunkRunLemmas
+import SpinelSem.EnumrValsLemmas
 
 /-!
 # ブロックを覚える `chunk` の Enumerator の `map`
@@ -20,11 +21,16 @@ docs/decisions/2026-12-03-chunk-map.md。`xs.chunk { |x| key }.map { |k, v| ... 
 namespace SpinelSem
 
 
-/-- Enumerator の `map` の本体（Enumerable の `map` の `each` を `%each_pack` にしたもの。ブロックなしなら Enumerator）。 -/
-def enumrMapBody : Expr :=
+/-- Enumerator の `map` の、値を1つ渡す Enumerator のときの本体（Enumerable の `map` の `each` を `%each_pack` にしたもの。
+ブロックなしなら Enumerator）。 -/
+def enumrMapBodyP : Expr :=
   .ite .blockGiven (.seq (.assign enumR (.arr []))
     (.seq (.sendBlock .self "%each_pack" [] [enumX] [enumX, enumY, cmpVar] (enumPushE enumR (.yield [.var enumX]))) (.var enumR)))
     (enumrNewE "map" .nil)
+
+/-- Enumerator の `map` の本体（覚えたメソッドの名前で分ける。docs/decisions/2026-12-08-enumerator-values.md）。 -/
+def enumrMapBody : Expr := enumrValsE enumrMapBodyP
+
 theorem builtinEnumTarget_enumrMap :
     builtinEnumTarget? "Enumerator#map&" = some (enumMethod "Enumerator" "map" [] [] enumrMapBody, true) := by
   with_unfolding_all rfl
@@ -36,7 +42,7 @@ theorem builtinEnumTarget_enumrMap :
 `enumr_map_endW`（`W0` が空で `P` が自明な形）はその系。 -/
 theorem enumr_map_endWM {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} {R : Nat → Heap → Value → Prop}
     {pack : Blk → St → Outcome Value} {W0 : Nat → Prop} {P : St → Prop}
-    (hms : NoDef ms "Enumerator#map&")
+    (hms : NoDef ms "Enumerator#map&") (hvo : ValsOther h a)
     (hpk : pack = fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a] { c with blk := some y } s)
     (hW0 : ∀ j, W0 j → j < h.length) (hP : ∀ s : St, s.heap = h ++ [.arr []] → P s)
     (Y : Blk) (st : St) (J : Nat → List Value → St → Prop) (hst : st.heap = h)
@@ -59,11 +65,17 @@ theorem enumr_map_endWM {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} {R : N
         ∃ (vs : List Value) (e : Env) (F : List Env), J n vs { s' with env := e, frames := F }) := by
   obtain ⟨h1, h2, h3⟩ := hms
   have hpr : enumrMapBody.hasProcRet = false := by decide
+  have hv := hvo.denote_eq
+  rw [← hst] at hv
   rw [table_succ]
   simp only [blockName] at h1 h2 h3 ⊢
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_enumrMap]
+  have hv' : ∀ call body c' fr out, denote call (enumrValsE body) c'
+      ⟨[("%block", .bool true), ("self", .ref "Enumerator" a)], out, st.heap, fr⟩ =
+      denote call body c' ⟨[("%block", .bool true), ("self", .ref "Enumerator" a)], out, st.heap, fr⟩ :=
+    fun call body c' fr out => hv _ _ _ _ (by simp [curRef, ctorKey, selfKey, List.lookup]) rfl
   simp only [invokeBuiltinO, invokeBlockO, enumMethod]
-  simp [enumrMapBody, enumrNewE, denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, arrLit, allocO, enumPushE,
+  simp [hpr, Methods.find?, withHomeO, enumrMapBody, hv', enumrMapBodyP,  enumrNewE, denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, arrLit, allocO, enumPushE,
     Methods.find?, Expr.hasProcRet, Expr.hasProcRetList, withHomeO,
     selfVal, evalSelf, liftE, denoteArgs_nil, Env.set, Env.lookup, catchRetO, enumR, bindO]
   subst hst
@@ -158,7 +170,7 @@ theorem enumr_map_endWM {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} {R : N
 `enumr_map_endWM`の系。 -/
 theorem enumr_map_endW {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} {R : Nat → Heap → Value → Prop}
     {pack : Blk → St → Outcome Value}
-    (hms : NoDef ms "Enumerator#map&")
+    (hms : NoDef ms "Enumerator#map&") (hvo : ValsOther h a)
     (hpk : pack = fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a] { c with blk := some y } s)
     (Y : Blk) (st : St) (J : Nat → List Value → St → Prop) (hst : st.heap = h)
     (hJe : ∀ i vs s (e : Env), J i vs s → J i vs { s with env := e })
@@ -185,7 +197,7 @@ theorem enumr_map_endW {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} {R : Na
     intro i hi vs s v hJ hu hl hR
     obtain ⟨v', s', h1, h2, ht, h4⟩ := hY i hi vs s v hJ (hu.mono (fun j hj => by simpa using hj)) hl hR
     exact ⟨v', s', h1, h2, heapUpd_false_iff.2 ht, h4⟩
-  have hgen := enumr_map_endWM (W0 := fun _ => False) (P := fun _ => True) hms hpk (fun _ h => h.elim) (fun _ _ => trivial)
+  have hgen := enumr_map_endWM (W0 := fun _ => False) (P := fun _ => True) hms hvo hpk (fun _ h => h.elim) (fun _ _ => trivial)
     Y st J hst hJe hJh hJq hJ0 hY'
   rw [hW] at hgen
   have hm : ∀ H, HeapUpd (fun j => False ∨ h.length ≤ j) h H → HeapUpd (fun j => h.length ≤ j) h H :=
@@ -201,7 +213,7 @@ theorem enumr_map_endW {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} {R : Na
 ブロックはヒープの末尾に足すだけで、不変条件 `J i vs`（`vs` はそれまでに集めた値）を `J (i + 1) (vs ++ [v'])` に進めるものとする。
 `J` は環境・ヒープの末尾への追加・結果の配列の書き換えで変わらないものとする。 -/
 theorem enumr_map_yieldsW {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} {R : Nat → Heap → Value → Prop}
-    (hms : NoDef ms "Enumerator#map&")
+    (hms : NoDef ms "Enumerator#map&") (hvo : ValsOther h a)
     (hpack : ChunkYieldsW (· = h.length) (fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack")
       [.ref "Enumerator" a] { c with blk := some y } s) (fun _ => True) (h ++ [.arr []]) n R)
     (Y : Blk) (st : St) (J : Nat → List Value → St → Prop) (hst : st.heap = h)
@@ -216,7 +228,7 @@ theorem enumr_map_yieldsW {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} {R :
         (.ok (.ref "Array" h.length), s') ∧
       s'.env = st.env ∧ vs.length = n ∧ arrGet s'.heap h.length = some vs ∧
       HeapUpd (fun j => h.length ≤ j) h s'.heap ∧ J n vs s' :=
-  (enumr_map_endW hms rfl Y st J hst hJe hJh hJq hJ0 hY).1 hpack
+  (enumr_map_endW hms hvo rfl Y st J hst hJe hJh hJq hJ0 hY).1 hpack
 
 /-- **`chunk` の Enumerator の `map`**: `xs.chunk { |x| key }.map { |k, v| ... }` は、区切り `[キー, 要素の配列]` を順にブロックに渡し、
 ブロックの値を集めた新しい配列を返す。キーの Proc は状態を変えず、ブロックはヒープの末尾に足すだけのもの。 -/
@@ -250,6 +262,6 @@ theorem enumr_chunk_map {ms : Methods} {k a w b p : Nat} {fs : List (String × V
     (by omega) (by omega) (by omega) (fieldsGet_append_list hf _) hrecv hmeth (arrGet_append_list hw _)
     (arrGet_append_list ha _) hlen hfuel
     (fun i hi k' c' s hm hu => hkey i hi k' c' s hm (heapUpd_alloc_mono hu)) hplain
-  exact enumr_map_yieldsW hms hpack Y st J hst hJe hJh hJq hJ0 hY
+  exact enumr_map_yieldsW hms (ValsOther.of_meth hf hmeth) hpack Y st J hst hJe hJh hJq hJ0 hY
 
 end SpinelSem

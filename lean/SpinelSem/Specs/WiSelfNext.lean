@@ -113,17 +113,18 @@ theorem scaled_next_call (k pa : Nat) (xs : List Int) (o : Int) (c : Ctx) (st : 
     have hH2a : arrGet H2 pa = some ys := arrGet_append_list (arrGet_append_list ha _) _
     obtain ⟨fsA, hfA, hrA, hmA, -⟩ := hA
     have hfA2 : fieldsGet H2 n0 = some fsA := fieldsGet_append_list hfA _
-    obtain ⟨r, s', hrun, hcase⟩ := enumr_map_stopsE (k := k) (a := w) (h := H2) (W0 := fun j => j = w)
+    obtain ⟨r, s', hrun, hcase⟩ := enumr_map_stopsE_two (k := k) (a := w) (h := H2) (W0 := fun j => j = w)
       (n := ys.length) (R := wiR (seqR ys) o (H2 ++ [HeapObj.arr []]).length) (Q := fun _ _ => False)
       (P := fun s => WiRecv s.heap w n0 o ∧ ArrEnumRecv s.heap n0 pa)
-      (wsnMs_nodef _ (by simp)) (fun j hj => by rw [hj]; simp [w, H2])
+      (wsnMs_nodef _ (by simp)) hW0.obj.valsTwo (fun j hj => by rw [hj]; simp [w, H2])
       (fun s hs => by
         rw [hs]
         exact ⟨(hW0.append _).wiRecv, fsA, fieldsGet_append_list hfA2 _, hrA, hmA⟩)
       (arr_wi_chunkStopsE (k := k) (a := w) (b := n0) wsnMs_free (wsnMs_nodef _ (by simp))
         (by simp [H2, H1]; omega) (arrGet_append_list hH2a _) (by simpa [hyl] using hfuel)
         (fun j hj => hfit j (by simpa [hyl] using hj)))
-      Y { env := E1, out := st.out, heap := H2, frames := E1 :: st.frames } J rfl
+      (fun _ _ _ ⟨p, x, hv, _, hg, _⟩ => ⟨p, x, _, hv, hg⟩)
+      Y (by subst hY; intro s p x0 x1 hp; exact yieldBlkO_split (by decide) hp) { env := E1, out := st.out, heap := H2, frames := E1 :: st.frames } J rfl
       (fun i vs s e h => h)
       (fun i vs s t ⟨h1, h2, h3, h4⟩ => ⟨h1, h2, h3, h4.append t⟩)
       (fun i vs s q ⟨h1, h2, h3, h4⟩ => ⟨h1, h2, h3, enumSt_set_ne h4 (by simp [H2]; omega) q⟩)

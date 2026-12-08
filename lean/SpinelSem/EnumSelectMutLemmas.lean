@@ -176,7 +176,7 @@ theorem enumr_arr_reject_mut {ms : Methods} {k a b : Nat} {ys : List Value} {c :
 `EnumRecv` から任意の `P` にした形。`%each_pack` の約束ごと `hpack` が `P` のもとで成り立てばよい（ArithmeticSequence は
 `aseq_enum_packYieldsW` を渡す）。`enumr_each_filter_map_mut` はその系。 -/
 theorem enumr_pack_filter_map_mut {ms : Methods} {k a : Nat} {P : St → Prop} {ys : List Value} {c : Ctx} {h : Heap} {W0 : Nat → Prop}
-    (hms1 : NoDef ms "Enumerator#filter_map&")
+    (hms1 : NoDef ms "Enumerator#filter_map&") (hvo : ValsOther h a)
     (hW0 : ∀ j, W0 j → j < h.length) (hP : ∀ s : St, s.heap = h ++ [.arr []] → P s)
     (hpack : ChunkYieldsW (fun j => W0 j ∨ j = h.length)
       (fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a] { c with blk := some y } s)
@@ -194,7 +194,7 @@ theorem enumr_pack_filter_map_mut {ms : Methods} {k a : Nat} {P : St → Prop} {
         (.ok (.ref "Array" h.length), s') ∧
       s'.env = st.env ∧ vs.length ≤ ys.length ∧ arrGet s'.heap h.length = some vs ∧
       HeapUpd (fun j => W0 j ∨ h.length ≤ j) h s'.heap ∧ J ys.length vs s' := by
-  refine (enumr_filter_map_endWM hms1 rfl (W0 := W0) hW0 hP Y st J hst hJe hJh hJq hJ0
+  refine (enumr_filter_map_endWM hms1 hvo rfl (W0 := W0) hW0 hP Y st J hst hJe hJh hJq hJ0
     ?_).1 hpack
   intro i hi vs s v hJ hu hl ⟨_, hv⟩
   subst hv
@@ -221,7 +221,7 @@ theorem enumr_each_filter_map_mut {ms : Methods} {k a : Nat} {rv : Value} {ys : 
         (.ok (.ref "Array" h.length), s') ∧
       s'.env = st.env ∧ vs.length ≤ ys.length ∧ arrGet s'.heap h.length = some vs ∧
       HeapUpd (fun j => W0 j ∨ h.length ≤ j) h s'.heap ∧ J ys.length vs s' :=
-  enumr_pack_filter_map_mut hms1 hW0 (enumRecv_of_append hR) hpack Y st J hst hJe hJh hJq hJ0 hY
+  enumr_pack_filter_map_mut hms1 hR.vals hW0 (enumRecv_of_append hR) hpack Y st J hst hJe hJh hJq hJ0 hY
 
 /-- **配列の `each` の Enumerator の `filter_map`（ブロックが決まった番地を書き換えてよい形）**: `enumr_arr_select_mut` の
 `filter_map` 版。ブロックの値のうち truthy なものを集めた新しい配列を返す。 -/

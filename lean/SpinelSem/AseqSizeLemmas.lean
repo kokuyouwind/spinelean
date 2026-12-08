@@ -576,7 +576,7 @@ theorem enumr_aseq_map_mem {ms : Methods} {k a w : Nat} {fs : List (String × Va
       HeapUpd (fun j => h.length ≤ j) h s'.heap := by
   have hpack := chunkYieldsW_of_packStopsW (enumr_aseq_packW (W := (· = h.length)) (k := k) hms0 hms1 (by omega) (by omega)
     (fieldsGet_append_list hf [.arr []]) hrecv hmeth (arrGet_append_list hw [.arr []]) hr hs hfuel)
-  obtain ⟨vs, s', hrun, he, hvl, hva, hu, hJ⟩ := enumr_map_yieldsW hms hpack Y st
+  obtain ⟨vs, s', hrun, he, hvl, hva, hu, hJ⟩ := enumr_map_yieldsW hms (ValsOther.of_meth hf hmeth) hpack Y st
     (fun i vs t => vs = ((stepVals a' b x s).take i).map g ∧ t.out = st.out) hst
     (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) ⟨rfl, rfl⟩
     (fun i hi vs t v ⟨hJ, ho⟩ _ _ hv => by
