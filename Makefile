@@ -34,6 +34,7 @@ check-static: ruby-lean
 check-static: spinelean-specs
 check-static: reports-check
 check-static: layout-check
+check-static: spinel-cache-check
 
 .PHONY: lean
 lean:
@@ -132,6 +133,10 @@ layout-check:
 
 # Spinel への報告候補の下書きの先頭の束が一覧にあり、tests/programs・fuzz.rb が指す下書きがあるか。
 # 下書きは非公開の Artifact「Spinel バグ報告の下書き」にあり、SPINEL_BUG_REPORTS にその写しの場所を入れたときだけ調べる
+.PHONY: spinel-cache-check
+spinel-cache-check:
+	$(CRUBY) harness/spinel_cache_check.rb
+
 .PHONY: reports-check
 reports-check:
 	$(CRUBY) harness/check_reports.rb
