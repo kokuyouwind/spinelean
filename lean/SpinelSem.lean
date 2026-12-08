@@ -1,4 +1,5 @@
 import SpinelSem.ArrFindLemmas
+import SpinelSem.ArrSliceEnumrLemmas
 import SpinelSem.ArrayEqLemmas
 import SpinelSem.ArrayFirstLastLemmas
 import SpinelSem.ArrayIndexLemmas
