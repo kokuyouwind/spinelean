@@ -1,0 +1,272 @@
+import SpinelSem.MapExcLemmas
+
+/-!
+# 値を2つ渡す Enumerator の `any?`・`all?`・`none?`
+
+docs/decisions/2026-12-08-enumerator-two-specs.md。`each_with_index`・`with_index`・`each_with_object` を覚えた Enumerator
+（`ValsTwo`）の `any?`・`all?`・`none?` は、`%each_pack` がまとめた2要素の配列 `[x, y]` を分けて `yield(x, y)` でブロックに渡す。
+3つの本体は同じ形（`%r` を初めの値 `b0` にし、ブロックの値の truthy が `stopT` になったら `%r` を `!b0` にして `break`）なので、
+その形の一般の仕様 `enumr_pred_two` から3つを出す（`any?` は `b0 = false`・`stopT = true`、`all?` は `true`・`false`、
+`none?` は `true`・`true`）。
+-/
+
+namespace SpinelSem
+
+/-- `any?`・`all?`・`none?` の、ブロックの値で止める本体: 条件の truthy が `stopT` なら `%r` を `!b0` にして `break`。 -/
+def predStopE (b0 stopT : Bool) : Expr :=
+  if stopT then .ite enumCondE (.seq (.assign enumR (.bool !b0)) (.brk .nil)) .nil
+  else .ite enumCondE .nil (.seq (.assign enumR (.bool !b0)) (.brk .nil))
+
+/-- Enumerator の `any?`・`all?`・`none?` の本体（`each` を `%each_pack` にしたもの）。 -/
+def enumrPredBody (f : String) (b0 stopT : Bool) : Expr :=
+  (enumPredM "Enumerator" f (.bool b0) (predStopE b0 stopT)).body.eachTo "%each_pack"
+
+theorem builtinEnumTarget_enumrAny :
+    builtinEnumTarget? "Enumerator#any?&" =
+      some (enumMethod "Enumerator" "any?" [cmpA] [enumOptU] (enumrValsE (enumrPredBody "any?" false true)), true) := by
+  with_unfolding_all rfl
+
+theorem builtinEnumTarget_enumrAll :
+    builtinEnumTarget? "Enumerator#all?&" =
+      some (enumMethod "Enumerator" "all?" [cmpA] [enumOptU] (enumrValsE (enumrPredBody "all?" true false)), true) := by
+  with_unfolding_all rfl
+
+theorem builtinEnumTarget_enumrNone :
+    builtinEnumTarget? "Enumerator#none?&" =
+      some (enumMethod "Enumerator" "none?" [cmpA] [enumOptU] (enumrValsE (enumrPredBody "none?" true true)), true) := by
+  with_unfolding_all rfl
+
+/-- **値を2つ渡す Enumerator の `any?`・`all?`・`none?` の一般の仕様**: 番地 `a` の Enumerator が値を2つ渡すメソッドを覚えていて
+（`ValsTwo`）、`%each_pack` が `n` 個の値（どれも2要素の配列。`hR2`）を `ChunkStopsE` の形で順に渡すとする。`g` は本体が
+`enumrPredBody f b0 stopT` のメソッド（`builtinEnumTarget_enumrAny`・`_enumrAll`・`_enumrNone`）。メソッドは2要素の配列を分けて
+`yield(x0, x1)` でブロック `Y` に渡す。`i` 回目のブロックは値 `v'` を返し、`v'` の truthy が `stopT` なら止まったときの性質 `T` を、
+そうでなければ不変条件 `J (i + 1)` を満たすか、例外で抜けて `Q` を満たすとする。ブロックは `frames` の長さを変えない。
+このとき、最後まで回れば `b0` を返して `J n`、途中で止まれば `!b0` を返して `T`、例外で抜ければ同じ例外で止まって `Q` を満たす。 -/
+theorem enumr_pred_two {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} {R : Nat → Heap → Value → Prop}
+    {W0 : Nat → Prop} {P : St → Prop} {g f : String} {b0 stopT : Bool}
+    (htgt : builtinEnumTarget? g =
+      some (enumMethod "Enumerator" f [cmpA] [enumOptU] (enumrValsE (enumrPredBody f b0 stopT)), true))
+    (hg : g ≠ procCallName) (hms : NoDef ms g) (hvt : ValsTwo h a) (hP : ∀ s : St, s.heap = h → P s)
+    (hpack : ChunkStopsE W0
+      (fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a] { c with blk := some y } s)
+      P h n R)
+    (hR2 : ∀ i H v, R i H v → ∃ p x0 x1, v = .ref "Array" p ∧ arrGet H p = some [x0, x1])
+    (Y : Blk) (st : St) (J : Nat → St → Prop) (T : St → Prop) (Q : Error → St → Prop) (hst : st.heap = h)
+    (hJe : ∀ i s (e : Env), J i s → J i { s with env := e })
+    (hJh : ∀ i s (t : Heap), J i s → J i { s with heap := s.heap ++ t })
+    (hTe : ∀ s (e : Env), T s → T { s with env := e })
+    (hJ0 : J 0 st)
+    (hY : ∀ i (_ : i < n) s p x0 x1, J i s → HeapUpd W0 h s.heap → R i s.heap (.ref "Array" p) →
+      arrGet s.heap p = some [x0, x1] →
+      (∃ v' s', Y [x0, x1] s = (.ok v', s') ∧ s'.env = s.env ∧ s'.frames.length = s.frames.length ∧
+        HeapUpd W0 s.heap s'.heap ∧ (v'.truthy = stopT → T s') ∧ (v'.truthy ≠ stopT → J (i + 1) s')) ∨
+      (∃ cl msg rv s', Y [x0, x1] s = (.error (.exc cl msg rv), s') ∧ ∀ E : Env, Q (.exc cl msg rv) { s' with env := E })) :
+    ∃ r s', table ms (k + 5) g [.ref "Enumerator" a] { c with blk := some Y } st = (r, s') ∧
+      ((r = .ok (.bool b0) ∧ s'.env = st.env ∧ HeapUpd W0 h s'.heap ∧ J n s') ∨
+        (r = .ok (.bool !b0) ∧ s'.env = st.env ∧ HeapUpd W0 h s'.heap ∧ T s') ∨
+        (∃ cl msg rv, r = .error (.exc cl msg rv) ∧ Q (.exc cl msg rv) s')) := by
+  obtain ⟨h1, h2, h3⟩ := hms
+  have hv := hvt.denote_eq
+  subst hst
+  have hv' : ∀ call body c' E out fr, curRef E = some a → denote call (enumrValsE body) c' ⟨E, out, st.heap, fr⟩ =
+      denote call body.splitYield c' ⟨E, out, st.heap, fr⟩ :=
+    fun call body c' E out fr hE => hv _ _ _ _ hE rfl
+  have hpr : (enumrValsE (enumrPredBody f b0 stopT)).hasProcRet = false := by
+    cases b0 <;> cases stopT <;> rfl
+  rw [table_succ]
+  simp [invokeO, h1, h2, h3, hg, htgt]
+  simp only [invokeBuiltinO, invokeBlockO, enumMethod]
+  simp [Methods.find?, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, defaultsPrefix, Expr.hasProcRet, hpr]
+  cases stopT <;>
+  simp [enumrPredBody, enumPredM, predStopE, enumMethod, enumFoldE, enumEachE, enumCondE, outOfModelE, enumOptU, Expr.eachTo,
+    denote, rubym, Env.set, selfKey, blockMarker, List.lookup, cmpA, enumU, hv', curRef, ctorKey, Expr.splitYield, enumX,
+    enumR, selfVal, evalSelf, liftE, denoteArgs_nil, Env.lookup, bindO, Expr.hasProcRet] <;>
+  rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)] <;>
+  simp only [blockM, methodKey] <;>
+  generalize hYB : yieldBlkO _ _ _ = YB
+  case false =>
+    let E1 : Env := [("%r", Value.bool b0), ("%a", Value.nil), ("%u", Value.bool true), ("%block", Value.bool true),
+      ("self", Value.ref "Enumerator" a)]
+    let J' : Nat → St → Prop := fun i s => ∃ (E : Env) (F : List Env), s.frames = E :: F ∧ F.length = st.frames.length ∧
+      List.lookup "%r" E = some (.bool b0) ∧ List.lookup blockMarker E = some (.bool true) ∧
+      List.lookup "%x" E = none ∧ List.lookup "%y" E = none ∧ List.lookup "%c" E = none ∧ J i { s with frames := F }
+    let Q' : Error → St → Prop := fun e s => (∃ cl msg rv, e = .exc cl msg rv ∧
+        ∀ E : Env, Q e { s with env := E, frames := s.frames.tail }) ∨
+      (e = .brkOut st.frames.length .nil ∧ ∃ (E : Env) (F : List Env), s.frames = E :: F ∧
+        List.lookup "%r" E = some (.bool !b0) ∧ HeapUpd W0 st.heap s.heap ∧ T { s with frames := F })
+    let S0 : St := St.mk E1 st.out st.heap (E1 :: st.frames)
+    have hJ'0 : J' 0 S0 := by
+      refine ⟨E1, st.frames, rfl, rfl, rfl, rfl, rfl, rfl, rfl, ?_⟩
+      have := hJe _ _ E1 hJ0
+      simpa using this
+    have hJ'e : ∀ i s (e : Env), J' i s → J' i { s with env := e } :=
+      fun i s e ⟨E, F, hF, h0, h1, h2, h3, h4, h5, hJ⟩ => ⟨E, F, hF, h0, h1, h2, h3, h4, h5, hJe _ _ e hJ⟩
+    have hJ'h : ∀ i s (t : Heap), J' i s → J' i { s with heap := s.heap ++ t } :=
+      fun i s t ⟨E, F, hF, h0, h1, h2, h3, h4, h5, hJ⟩ => ⟨E, F, hF, h0, h1, h2, h3, h4, h5, hJh _ _ t hJ⟩
+    have hstep : ∀ i (_ : i < n) s v, J' i s → HeapUpd W0 st.heap s.heap → R i s.heap v →
+        (∃ v' s', YB [v] s = (.ok v', s') ∧ s'.env = s.env ∧ HeapUpd W0 s.heap s'.heap ∧ J' (i + 1) s') ∨
+        (∃ d w s', YB [v] s = (.error (.brkOut d w), s') ∧ d < S0.frames.length ∧ ∀ E : Env, Q' (.brkOut d w) { s' with env := E }) ∨
+        (∃ cl msg rv s', YB [v] s = (.error (.exc cl msg rv), s') ∧ ∀ E : Env, Q' (.exc cl msg rv) { s' with env := E }) := by
+      intro i hi s v ⟨E, F, hF, hFl, hr, hm, hx, hy, hc, hJs⟩ hus hR
+      obtain ⟨p, x0, x1, rfl, hp⟩ := hR2 _ _ _ hR
+      have hJ1 : J i { env := E.set "%x" (.ref "Array" p), out := s.out, heap := s.heap, frames := F } := hJe _ _ _ hJs
+      have hm1 : List.lookup blockMarker (E.set "%x" (.ref "Array" p)) = some (.bool true) := by
+        rw [lookup_set_ne _ _ (by decide)]; exact hm
+      rcases hY i hi _ p x0 x1 hJ1 hus hR hp with ⟨v', s2, hY2, he2, hfl2, hu2, hT2, hJ2⟩ | ⟨cl, msg, rv, s2, hY2, hQ⟩
+      · simp at he2 hfl2
+        by_cases hs : v'.truthy = false
+        · -- 止める: `%r` を `!b0` にして `break`
+          right; left
+          refine ⟨F.length, .nil, St.mk s.env s2.out s2.heap
+            (restoreVars E [enumX, enumY, cmpVar] ((E.set "%x" (.ref "Array" p)).set "%r" (.bool !b0)) :: s2.frames),
+            ?_, by simp [S0, E1, hFl], fun E' => .inr ⟨by rw [hFl], _, s2.frames, rfl, ?_, hus.trans hu2, ?_⟩⟩
+          · subst hYB
+            rw [yieldBlkO_cons hF]
+            simp [bindParams, yieldArgs_one, enumX, denote, rubym, denoteArgs_cons, denoteArgs_nil, var,
+              blockGivenM_run, hm1, arraySendO_get0 (p := p) (x0 := x0) (x1 := x1), arraySendO_get1 (p := p) (x0 := x0) (x1 := x1),
+              hp, yieldM, yieldO, hY2, dispatch_array, he2, hs, breakM, RubyM.throw]
+          · simp only [enumX, enumY, cmpVar, lookup_restore_xyc hx hy hc]; simp [lookup_set_self]
+          · have := hTe _ E' (hT2 hs)
+            simpa using this
+        · have hs' : v'.truthy = !false := by revert hs; cases v'.truthy <;> simp
+          left
+          refine ⟨.nil, St.mk s.env s2.out s2.heap
+            (restoreVars E [enumX, enumY, cmpVar] (E.set "%x" (.ref "Array" p)) :: s2.frames), ?_, rfl, hu2, ?_⟩
+          · subst hYB
+            rw [yieldBlkO_cons hF]
+            simp [bindParams, yieldArgs_one, enumX, denote, rubym, denoteArgs_cons, denoteArgs_nil, var,
+              blockGivenM_run, hm1, arraySendO_get0 (p := p) (x0 := x0) (x1 := x1), arraySendO_get1 (p := p) (x0 := x0) (x1 := x1),
+              hp, yieldM, yieldO, hY2, dispatch_array, he2, hs']
+          · refine ⟨restoreVars E [enumX, enumY, cmpVar] (E.set "%x" (.ref "Array" p)), s2.frames, rfl, by rw [hfl2, hFl],
+              ?_, ?_, ?_, ?_, ?_, ?_⟩
+            all_goals try simp only [enumX, enumY, cmpVar, lookup_restore_xyc hx hy hc]
+            · simp [lookup_set_ne, hr]
+            · simp [lookup_set_ne, blockMarker] at hm ⊢; exact hm
+            · simp
+            · simp
+            · simp
+            · have := hJe _ _ s.env (hJ2 hs)
+              simpa using this
+      · right; right
+        refine ⟨cl, msg, rv, { s2 with env := s.env, frames := restoreVars E [enumX, enumY, cmpVar] s2.env :: s2.frames }, ?_,
+          fun E' => .inl ⟨cl, msg, rv, rfl, fun E'' => by simpa using hQ E''⟩⟩
+        subst hYB
+        rw [yieldBlkO_cons hF]
+        simp [bindParams, yieldArgs_one, enumX, denote, rubym, denoteArgs_cons, denoteArgs_nil, var,
+          blockGivenM_run, hm1, arraySendO_get0 (p := p) (x0 := x0) (x1 := x1), arraySendO_get1 (p := p) (x0 := x0) (x1 := x1),
+          hp, yieldM, yieldO, hY2, dispatch_array]
+    obtain ⟨r, s', hrun, hcase⟩ := hpack YB S0 J' Q' (hP _ rfl) (HeapUpd.refl _ _) hJ'e hJ'h hJ'0 hstep
+    simp only [show ("Enumerator" ++ "#" ++ "%each_pack") = "Enumerator#%each_pack" from rfl]
+    rcases hcase with ⟨v', rfl, he', hu, E, F, hF, hFl, hr, hm, hx, hy, hc, hJn⟩ |
+      ⟨e, rfl, ⟨cl, msg, rv, rfl, hQ⟩ | ⟨rfl, E, F, hF, hr, hu, hT⟩⟩
+    · have hcb := callBlockO_ok (st := St.mk E1 st.out st.heap st.frames) hrun hF
+      erw [hcb]
+      simp only [hr]
+      refine ⟨_, _, rfl, .inl ⟨rfl, rfl, hu, ?_⟩⟩
+      have := hJe _ _ st.env hJn
+      simpa using this
+    · have hcb := callBlockO_exc (st := St.mk E1 st.out st.heap st.frames) hrun
+      erw [hcb]
+      simp only [excFix_exc]
+      refine ⟨_, _, rfl, .inr (.inr ⟨cl, msg, rv, rfl, ?_⟩)⟩
+      simpa [popFrameSt] using hQ (s'.frames.headD E1)
+    · have hcb := callBlockO_brkOut (st := St.mk E1 st.out st.heap st.frames) hrun hF
+      erw [hcb]
+      simp only [hr]
+      refine ⟨_, _, rfl, .inr (.inl ⟨rfl, rfl, hu, ?_⟩)⟩
+      have := hTe _ st.env hT
+      simpa using this
+  case true =>
+    let E1 : Env := [("%r", Value.bool b0), ("%a", Value.nil), ("%u", Value.bool true), ("%block", Value.bool true),
+      ("self", Value.ref "Enumerator" a)]
+    let J' : Nat → St → Prop := fun i s => ∃ (E : Env) (F : List Env), s.frames = E :: F ∧ F.length = st.frames.length ∧
+      List.lookup "%r" E = some (.bool b0) ∧ List.lookup blockMarker E = some (.bool true) ∧
+      List.lookup "%x" E = none ∧ List.lookup "%y" E = none ∧ List.lookup "%c" E = none ∧ J i { s with frames := F }
+    let Q' : Error → St → Prop := fun e s => (∃ cl msg rv, e = .exc cl msg rv ∧
+        ∀ E : Env, Q e { s with env := E, frames := s.frames.tail }) ∨
+      (e = .brkOut st.frames.length .nil ∧ ∃ (E : Env) (F : List Env), s.frames = E :: F ∧
+        List.lookup "%r" E = some (.bool !b0) ∧ HeapUpd W0 st.heap s.heap ∧ T { s with frames := F })
+    let S0 : St := St.mk E1 st.out st.heap (E1 :: st.frames)
+    have hJ'0 : J' 0 S0 := by
+      refine ⟨E1, st.frames, rfl, rfl, rfl, rfl, rfl, rfl, rfl, ?_⟩
+      have := hJe _ _ E1 hJ0
+      simpa using this
+    have hJ'e : ∀ i s (e : Env), J' i s → J' i { s with env := e } :=
+      fun i s e ⟨E, F, hF, h0, h1, h2, h3, h4, h5, hJ⟩ => ⟨E, F, hF, h0, h1, h2, h3, h4, h5, hJe _ _ e hJ⟩
+    have hJ'h : ∀ i s (t : Heap), J' i s → J' i { s with heap := s.heap ++ t } :=
+      fun i s t ⟨E, F, hF, h0, h1, h2, h3, h4, h5, hJ⟩ => ⟨E, F, hF, h0, h1, h2, h3, h4, h5, hJh _ _ t hJ⟩
+    have hstep : ∀ i (_ : i < n) s v, J' i s → HeapUpd W0 st.heap s.heap → R i s.heap v →
+        (∃ v' s', YB [v] s = (.ok v', s') ∧ s'.env = s.env ∧ HeapUpd W0 s.heap s'.heap ∧ J' (i + 1) s') ∨
+        (∃ d w s', YB [v] s = (.error (.brkOut d w), s') ∧ d < S0.frames.length ∧ ∀ E : Env, Q' (.brkOut d w) { s' with env := E }) ∨
+        (∃ cl msg rv s', YB [v] s = (.error (.exc cl msg rv), s') ∧ ∀ E : Env, Q' (.exc cl msg rv) { s' with env := E }) := by
+      intro i hi s v ⟨E, F, hF, hFl, hr, hm, hx, hy, hc, hJs⟩ hus hR
+      obtain ⟨p, x0, x1, rfl, hp⟩ := hR2 _ _ _ hR
+      have hJ1 : J i { env := E.set "%x" (.ref "Array" p), out := s.out, heap := s.heap, frames := F } := hJe _ _ _ hJs
+      have hm1 : List.lookup blockMarker (E.set "%x" (.ref "Array" p)) = some (.bool true) := by
+        rw [lookup_set_ne _ _ (by decide)]; exact hm
+      rcases hY i hi _ p x0 x1 hJ1 hus hR hp with ⟨v', s2, hY2, he2, hfl2, hu2, hT2, hJ2⟩ | ⟨cl, msg, rv, s2, hY2, hQ⟩
+      · simp at he2 hfl2
+        by_cases hs : v'.truthy = true
+        · -- 止める: `%r` を `!b0` にして `break`
+          right; left
+          refine ⟨F.length, .nil, St.mk s.env s2.out s2.heap
+            (restoreVars E [enumX, enumY, cmpVar] ((E.set "%x" (.ref "Array" p)).set "%r" (.bool !b0)) :: s2.frames),
+            ?_, by simp [S0, E1, hFl], fun E' => .inr ⟨by rw [hFl], _, s2.frames, rfl, ?_, hus.trans hu2, ?_⟩⟩
+          · subst hYB
+            rw [yieldBlkO_cons hF]
+            simp [bindParams, yieldArgs_one, enumX, denote, rubym, denoteArgs_cons, denoteArgs_nil, var,
+              blockGivenM_run, hm1, arraySendO_get0 (p := p) (x0 := x0) (x1 := x1), arraySendO_get1 (p := p) (x0 := x0) (x1 := x1),
+              hp, yieldM, yieldO, hY2, dispatch_array, he2, hs, breakM, RubyM.throw]
+          · simp only [enumX, enumY, cmpVar, lookup_restore_xyc hx hy hc]; simp [lookup_set_self]
+          · have := hTe _ E' (hT2 hs)
+            simpa using this
+        · have hs' : v'.truthy = !true := by revert hs; cases v'.truthy <;> simp
+          left
+          refine ⟨.nil, St.mk s.env s2.out s2.heap
+            (restoreVars E [enumX, enumY, cmpVar] (E.set "%x" (.ref "Array" p)) :: s2.frames), ?_, rfl, hu2, ?_⟩
+          · subst hYB
+            rw [yieldBlkO_cons hF]
+            simp [bindParams, yieldArgs_one, enumX, denote, rubym, denoteArgs_cons, denoteArgs_nil, var,
+              blockGivenM_run, hm1, arraySendO_get0 (p := p) (x0 := x0) (x1 := x1), arraySendO_get1 (p := p) (x0 := x0) (x1 := x1),
+              hp, yieldM, yieldO, hY2, dispatch_array, he2, hs']
+          · refine ⟨restoreVars E [enumX, enumY, cmpVar] (E.set "%x" (.ref "Array" p)), s2.frames, rfl, by rw [hfl2, hFl],
+              ?_, ?_, ?_, ?_, ?_, ?_⟩
+            all_goals try simp only [enumX, enumY, cmpVar, lookup_restore_xyc hx hy hc]
+            · simp [lookup_set_ne, hr]
+            · simp [lookup_set_ne, blockMarker] at hm ⊢; exact hm
+            · simp
+            · simp
+            · simp
+            · have := hJe _ _ s.env (hJ2 hs)
+              simpa using this
+      · right; right
+        refine ⟨cl, msg, rv, { s2 with env := s.env, frames := restoreVars E [enumX, enumY, cmpVar] s2.env :: s2.frames }, ?_,
+          fun E' => .inl ⟨cl, msg, rv, rfl, fun E'' => by simpa using hQ E''⟩⟩
+        subst hYB
+        rw [yieldBlkO_cons hF]
+        simp [bindParams, yieldArgs_one, enumX, denote, rubym, denoteArgs_cons, denoteArgs_nil, var,
+          blockGivenM_run, hm1, arraySendO_get0 (p := p) (x0 := x0) (x1 := x1), arraySendO_get1 (p := p) (x0 := x0) (x1 := x1),
+          hp, yieldM, yieldO, hY2, dispatch_array]
+    obtain ⟨r, s', hrun, hcase⟩ := hpack YB S0 J' Q' (hP _ rfl) (HeapUpd.refl _ _) hJ'e hJ'h hJ'0 hstep
+    simp only [show ("Enumerator" ++ "#" ++ "%each_pack") = "Enumerator#%each_pack" from rfl]
+    rcases hcase with ⟨v', rfl, he', hu, E, F, hF, hFl, hr, hm, hx, hy, hc, hJn⟩ |
+      ⟨e, rfl, ⟨cl, msg, rv, rfl, hQ⟩ | ⟨rfl, E, F, hF, hr, hu, hT⟩⟩
+    · have hcb := callBlockO_ok (st := St.mk E1 st.out st.heap st.frames) hrun hF
+      erw [hcb]
+      simp only [hr]
+      refine ⟨_, _, rfl, .inl ⟨rfl, rfl, hu, ?_⟩⟩
+      have := hJe _ _ st.env hJn
+      simpa using this
+    · have hcb := callBlockO_exc (st := St.mk E1 st.out st.heap st.frames) hrun
+      erw [hcb]
+      simp only [excFix_exc]
+      refine ⟨_, _, rfl, .inr (.inr ⟨cl, msg, rv, rfl, ?_⟩)⟩
+      simpa [popFrameSt] using hQ (s'.frames.headD E1)
+    · have hcb := callBlockO_brkOut (st := St.mk E1 st.out st.heap st.frames) hrun hF
+      erw [hcb]
+      simp only [hr]
+      refine ⟨_, _, rfl, .inr (.inl ⟨rfl, rfl, hu, ?_⟩)⟩
+      have := hTe _ st.env hT
+      simpa using this
+
+end SpinelSem
