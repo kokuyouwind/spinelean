@@ -56,10 +56,10 @@ import SpinelSem.EnumrRevDeepLemmas
 import SpinelSem.EnumrRevNextLemmas
 import SpinelSem.EnumrRevRevLemmas
 import SpinelSem.EnumrRevSrcLemmas
-import SpinelSem.EnumrValsLemmas
 import SpinelSem.EnumrSelectLemmas
 import SpinelSem.EnumrSizeLemmas
 import SpinelSem.EnumrSliceNextLemmas
+import SpinelSem.EnumrValsLemmas
 import SpinelSem.Eval
 import SpinelSem.EwiEachStopsLemmas
 import SpinelSem.EwiEnumLemmas
