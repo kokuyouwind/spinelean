@@ -27,6 +27,12 @@ Comparable の演算子・`between?`・`clamp` と、`include Enumerable` した
   - `<=>` が Integer でない値（nil・Float など）を返すとき。nil なら CRuby は ArgumentError だが、メッセージの相手はどの組を先に比べるかで決まる
   - 0（等しい）があるときと、表が推移的でないとき（CRuby の並べ方は安定でないので、結果が手順で決まる）
 
+## 止まった場所の表示（harness/locate.rb）
+
+`bin/spinelean check`・`run` が止まった場所を探すときに入れる印（`puts` と、呼び出しを包む配列）は出力とヒープを変えるので、
+`<=>` の本体に入れると `sort` が対象外になって止まり方が変わる。`<=>` のメソッドの本体には印を入れないことにした
+（その中で止まったときは、呼び出しの並びが `<=>` の外までになる）。印は場所を知らせるためだけの道具で、信頼する基盤の外。
+
 ## 定理
 
 `UserCmpSortLemmas.lean` の `sortRankedO_spec`: `%sort_ranked` が値を返せば、新しい配列は元の配列の並べ替えで、どの2つも前の要素が
