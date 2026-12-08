@@ -243,9 +243,135 @@ theorem SliceInv.append {J : Nat → St → Prop} {ys : List Value} {n a : Nat} 
   obtain ⟨E, F, E2, H1, t, q, hF, h1, h2, h3, h4, h5, h6, h7, hH, hq1, hq2, hg, hi, hJ⟩ := hs
   exact ⟨E, F, E2, H1, t ++ t2, q, hF, h1, h2, h3, h4, h5, h6, h7, by simp [hH], hq1, hq2, arrGet_append_list hg t2, hi, hJ⟩
 
+/-- `SliceInv` の、本体の `self` を任意の値 `sv` にした形（Range の `each_slice` では `self` が Range）。
+`SliceInv J ys n a` は `SliceInvV J ys n (.ref "Enumerator" a)` と定義の上で同じ。 -/
+def SliceInvV (J : Nat → St → Prop) (ys : List Value) (n : Nat) (sv : Value) (Wq : Nat → Prop) (i : Nat) (s : St) : Prop :=
+  ∃ E F E2 H1 t q, s.frames = E :: F ∧ List.lookup "%r" E = some (.ref "Array" q) ∧
+    List.lookup blockMarker E = some (.bool true) ∧ List.lookup "%x" E = none ∧ List.lookup "%y" E = none ∧
+    List.lookup "%c" E = none ∧ List.lookup "%a" E = some (.int n) ∧ List.lookup "self" E = some sv ∧
+    s.heap = H1 ++ t ∧ H1.length ≤ q ∧ Wq q ∧ arrGet s.heap q = some (slicePart ys n i) ∧ i ≤ ys.length ∧
+    J (i / n) { env := E2, out := s.out, heap := H1, frames := F }
+
+/-- **区切りを組み立てるブロックの本体の1回ぶん**: `slice_blk_stepEQ` の中身を、ブロックの本体 `sliceBlkM` を走らせた結果について
+言う形（本体の `self` は任意の値 `sv`）。`frames` の先頭 `E` が `each_slice` の本体のローカル変数で、本体は `E` に `%x` を束縛した
+ローカル変数と残りの `frames` `F` で走る。 -/
+theorem slice_blk_runEQ {W Wi Wq : Nat → Prop} {ms : Methods} {k n : Nat} {sv : Value} {c : Ctx} {Y : Blk} {h : Heap}
+    {ys : List Value} {J : Nat → St → Prop} {Q : Error → St → Prop} {Fl : Nat} (hn : 0 < n)
+    (hWin : ∀ j, Wi j → W j ∨ h.length ≤ j) (hWW : ∀ j, W j → Wi j) (hWq : ∀ j, Wq j → Wi j)
+    (hJe : ∀ i s (e : Env), J i s → J i { s with env := e })
+    (hJh : ∀ i s (t : Heap), J i s → J i { s with heap := s.heap ++ t })
+    (hY : ∀ j, j < sliceLen ys.length n → ∀ s v, J j s → HeapUpd W h s.heap →
+      eachSliceR ys n j s.heap v → (∃ q, v = .ref "Array" q ∧ Wq q) →
+      (∃ v' s', Y [v] s = (.ok v', s') ∧ s'.env = s.env ∧ HeapUpd W s.heap s'.heap ∧ J (j + 1) s') ∨
+      (∃ d w s', Y [v] s = (.error (.brkOut d w), s') ∧ d < Fl ∧ ∀ E : Env, Q (.brkOut d w) { s' with env := E }) ∨
+      (∃ cl m rv s', Y [v] s = (.error (.exc cl m rv), s') ∧ ∀ E : Env, Q (.exc cl m rv) { s' with env := E }))
+    (i : Nat) (hi : i < ys.length) (s : St) (hs : SliceInvV J ys n sv Wq i s)
+    (hu : HeapUpd Wi h s.heap) (hfresh : ∀ j, s.heap.length ≤ j → Wq j) (E : Env) (F : List Env) (hF : s.frames = E :: F) :
+    (∃ v' s', sliceBlkM (table ms (k + 2)) { mode := c.mode, fuel := c.fuel, blk := some Y }
+        { s with env := E.set "%x" ys[i], frames := F } = (.ok v', s') ∧ HeapUpd Wi s.heap s'.heap ∧
+        SliceInvV J ys n sv Wq (i + 1) { s' with frames := restoreVars E [enumX, enumY, cmpVar] s'.env :: s'.frames }) ∨
+    (∃ d w s', sliceBlkM (table ms (k + 2)) { mode := c.mode, fuel := c.fuel, blk := some Y }
+        { s with env := E.set "%x" ys[i], frames := F } = (.error (.brkOut d w), s') ∧ d < Fl ∧
+        ∀ E : Env, Q (.brkOut d w) { s' with env := E }) ∨
+    (∃ cl m rv s', sliceBlkM (table ms (k + 2)) { mode := c.mode, fuel := c.fuel, blk := some Y }
+        { s with env := E.set "%x" ys[i], frames := F } = (.error (.exc cl m rv), s') ∧
+        ∀ E : Env, Q (.exc cl m rv) { s' with env := E }) := by
+  obtain ⟨E', F', E2, H1, t, q, hF', hr, hm, hx, hy, hc, ha, hself, hH, hq1, hq2, hg, hil, hJ⟩ := hs
+  rw [hF, List.cons.injEq] at hF'
+  obtain ⟨rfl, rfl⟩ := hF'
+  have hql : q < s.heap.length := arrGet_lt hg
+  have hplen : (slicePart ys n i).length = i % n := slicePart_length (by omega)
+  let H2 := s.heap.set q (.arr (slicePart ys n i ++ [ys[i]]))
+  have hg2 : arrGet H2 q = some (slicePart ys n i ++ [ys[i]]) := arrGet_set_self hql _
+  have hu2 : HeapUpd Wi s.heap H2 := HeapUpd.set (hWq _ hq2) _
+  obtain ⟨t2, ht2⟩ := set_append_ext (t := t) hq1 (.arr (slicePart ys n i ++ [ys[i]]))
+  have hH2 : H2 = H1 ++ t2 := by simp only [H2, hH]; exact ht2
+  have hm1 : List.lookup blockMarker (E.set "%x" ys[i]) = some (.bool true) := by
+    rw [lookup_set_ne _ _ (by decide)]; exact hm
+  have hr1 : (E.set "%x" ys[i]).lookup "%r" = .ref "Array" q :=
+    Env.lookup_of_lookup (by rw [lookup_set_ne _ _ (by decide)]; exact hr)
+  have ha1 : (E.set "%x" ys[i]).lookup "%a" = .int n :=
+    Env.lookup_of_lookup (by rw [lookup_set_ne _ _ (by decide)]; exact ha)
+  have hpush : arraySendO c.mode q "<<" [ys[i]] { env := E.set "%x" ys[i], out := s.out, heap := s.heap, frames := F } =
+      (.ok (.ref "Array" q), { env := E.set "%x" ys[i], out := s.out, heap := H2, frames := F }) := by
+    simp [arraySendO, hg, St.setHeap, H2]
+  have hlen : arraySendO c.mode q "length" [] { env := E.set "%x" ys[i], out := s.out, heap := H2, frames := F } =
+      (.ok (.int ((i % n + 1 : Nat) : Int)), { env := E.set "%x" ys[i], out := s.out, heap := H2, frames := F }) := by
+    simp [arraySendO, hg2, hplen]
+  by_cases hfull : i % n + 1 = n
+  · have hlt : i / n < sliceLen ys.length n :=
+      (lt_sliceLen_iff hn).2 (Nat.lt_of_le_of_lt (Nat.div_mul_le_self i n) hi)
+    obtain ⟨hfa, hfb⟩ := slicePart_full hi hfull
+    have hJ2 : J (i / n) { env := E.set "%x" ys[i], out := s.out, heap := H2, frames := F } := by
+      have := hJe _ _ (E.set "%x" ys[i]) (hJh _ _ t2 hJ)
+      rw [hH2]; simpa using this
+    have hU2 : HeapUpd W h H2 := heapUpd_tail_iff.1 ((hu.trans hu2).mono hWin)
+    have hR : eachSliceR ys n (i / n) H2 (.ref "Array" q) := ⟨q, rfl, by rw [hg2, hfa]⟩
+    have hyl : yieldM [Value.ref "Array" q] { mode := c.mode, fuel := c.fuel, blk := some Y }
+        { env := E.set "%x" ys[i], out := s.out, heap := H2, frames := F } =
+        Y [Value.ref "Array" q] { env := E.set "%x" ys[i], out := s.out, heap := H2, frames := F } :=
+      yieldM_run rfl hm1 _
+    rcases hY (i / n) hlt _ _ hJ2 hU2 hR ⟨q, rfl, hq2⟩ with ⟨v', s3, hY2, he3, hu3, hJ3⟩ | ⟨d, w, s3, hY2, hd, hQ⟩ | ⟨cl, m, rv, s3, hY2, hQ⟩
+    · have hrun : sliceBlkM (table ms (k + 2)) { mode := c.mode, fuel := c.fuel, blk := some Y }
+          { s with env := E.set "%x" ys[i], frames := F } =
+          (.ok (.ref "Array" s3.heap.length), St.mk ((E.set "%x" ys[i]).set "%r" (.ref "Array" s3.heap.length)) s3.out
+            (s3.heap ++ [.arr []]) s3.frames) := by
+        simp at he3
+        simp [var, denoteArgs_cons, denoteArgs_nil, denote, rubym, hr1, ha1, dispatch_array, hpush, hlen, evalBinOp,
+          Env.lookup_set_self, hfull, enumX, liftE, intBinOp, hyl, hY2, he3, arrLit, allocO]
+      left
+      refine ⟨_, _, hrun, hu2.trans ((hu3.mono hWW).trans (HeapUpd.append _ _ _)), ?_⟩
+      refine ⟨restoreVars E [enumX, enumY, cmpVar] ((E.set "%x" ys[i]).set "%r" (.ref "Array" s3.heap.length)), s3.frames, s3.env,
+        s3.heap, [.arr []], s3.heap.length, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_, rfl, Nat.le_refl _, ?_, ?_, by omega, ?_⟩
+      all_goals try simp only [enumX, enumY, cmpVar, lookup_restore_xyc hx hy hc]
+      · simp [lookup_set_self]
+      · simp [lookup_set_ne, blockMarker] at hm ⊢; exact hm
+      · simp
+      · simp
+      · simp
+      · simp [lookup_set_ne, ha]
+      · simp [lookup_set_ne, hself]
+      · exact hfresh _ (by have h3 := hu3.1; simp only [H2, List.length_set] at h3; exact h3)
+      · rw [hfb]; simp [arrGet]
+      · rw [div_succ_eq hfull]; exact hJ3
+    · have hrun : sliceBlkM (table ms (k + 2)) { mode := c.mode, fuel := c.fuel, blk := some Y }
+          { s with env := E.set "%x" ys[i], frames := F } = (.error (.brkOut d w), s3) := by
+        simp [var, denoteArgs_cons, denoteArgs_nil, denote, rubym, hr1, ha1, dispatch_array, hpush, hlen, evalBinOp,
+          Env.lookup_set_self, hfull, enumX, liftE, intBinOp, hyl, hY2]
+      right; left
+      exact ⟨d, w, _, hrun, hd, hQ⟩
+    · have hrun : sliceBlkM (table ms (k + 2)) { mode := c.mode, fuel := c.fuel, blk := some Y }
+          { s with env := E.set "%x" ys[i], frames := F } = (.error (.exc cl m rv), s3) := by
+        simp [var, denoteArgs_cons, denoteArgs_nil, denote, rubym, hr1, ha1, dispatch_array, hpush, hlen, evalBinOp,
+          Env.lookup_set_self, hfull, enumX, liftE, intBinOp, hyl, hY2]
+      right; right
+      exact ⟨cl, m, rv, _, hrun, hQ⟩
+  · have hlt' : i % n + 1 < n := by have := Nat.mod_lt i hn; omega
+    have hrun : sliceBlkM (table ms (k + 2)) { mode := c.mode, fuel := c.fuel, blk := some Y }
+        { s with env := E.set "%x" ys[i], frames := F } =
+        (.ok .nil, { env := E.set "%x" ys[i], out := s.out, heap := H2, frames := F }) := by
+      simp [var, denoteArgs_cons, denoteArgs_nil, denote, rubym, hr1, ha1, dispatch_array, hpush, hlen, evalBinOp,
+        Env.lookup_set_self, enumX, liftE, intBinOp]
+      omega
+    left
+    refine ⟨.nil, _, hrun, hu2, ?_⟩
+    refine ⟨restoreVars E [enumX, enumY, cmpVar] (E.set "%x" ys[i]), F, E2, H1, t2, q, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
+      hH2, hq1, hq2, ?_, by omega, ?_⟩
+    all_goals try simp only [enumX, enumY, cmpVar, lookup_restore_xyc hx hy hc]
+    · simp [lookup_set_ne, hr]
+    · simp [lookup_set_ne, blockMarker] at hm ⊢; exact hm
+    · simp
+    · simp
+    · simp
+    · simp [lookup_set_ne, ha]
+    · simp [lookup_set_ne, hself]
+    · rw [slicePart_succ hi hlt']; exact hg2
+    · rw [div_succ_lt hlt']; exact hJ
+
 /-- **`each_slice` の `%each_pack` に渡すブロックの1回ぶん（区切りの配列の番地の条件 `Wq` つき）**: `slice_blk_stepE` の、
 組み立てかけの区切りの配列の番地が満たす条件 `Wq`（`Wi` に含まれる）を不変条件に持ち、利用者のブロックに渡す区切りの配列の番地が
-`Wq` を満たすことも渡す形。`Wq` に「呼び出しより後ろ」を入れると、区切りの配列がもとからある番地でないことが言える。 -/
+`Wq` を満たすことも渡す形。`Wq` に「呼び出しより後ろ」を入れると、区切りの配列がもとからある番地でないことが言える。
+`slice_blk_runEQ` から出す（主張は変えていない）。 -/
 theorem slice_blk_stepEQ {W Wi Wq : Nat → Prop} {ms : Methods} {k a n : Nat} {c : Ctx} {Y : Blk} {h : Heap} {ys : List Value}
     {J : Nat → St → Prop} {Q : Error → St → Prop} {Fl : Nat} (hn : 0 < n)
     (hWin : ∀ j, Wi j → W j ∨ h.length ≤ j) (hWW : ∀ j, W j → Wi j) (hWq : ∀ j, Wq j → Wi j)
@@ -267,105 +393,20 @@ theorem slice_blk_stepEQ {W Wi Wq : Nat → Prop} {ms : Methods} {k a n : Nat} {
     (∃ cl m rv s', yieldBlkO [enumX] [enumX, enumY, cmpVar] (sliceBlkM (table ms (k + 2))
         { mode := c.mode, fuel := c.fuel, blk := some Y }) [ys[i]] s = (.error (.exc cl m rv), s') ∧
         ∀ E : Env, Q (.exc cl m rv) { s' with env := E, frames := s'.frames.tail }) := by
-  obtain ⟨E, F, E2, H1, t, q, hF, hr, hm, hx, hy, hc, ha, hself, hH, hq1, hq2, hg, hil, hJ⟩ := hs
-  have hql : q < s.heap.length := arrGet_lt hg
-  have hplen : (slicePart ys n i).length = i % n := slicePart_length (by omega)
-  let H2 := s.heap.set q (.arr (slicePart ys n i ++ [ys[i]]))
-  have hg2 : arrGet H2 q = some (slicePart ys n i ++ [ys[i]]) := arrGet_set_self hql _
-  have hu2 : HeapUpd Wi s.heap H2 := HeapUpd.set (hWq _ hq2) _
-  obtain ⟨t2, ht2⟩ := set_append_ext (t := t) hq1 (.arr (slicePart ys n i ++ [ys[i]]))
-  have hH2 : H2 = H1 ++ t2 := by simp only [H2, hH]; exact ht2
-  have hm1 : List.lookup blockMarker (E.set "%x" ys[i]) = some (.bool true) := by
-    rw [lookup_set_ne _ _ (by decide)]; exact hm
-  have hr1 : (E.set "%x" ys[i]).lookup "%r" = .ref "Array" q :=
-    Env.lookup_of_lookup (by rw [lookup_set_ne _ _ (by decide)]; exact hr)
-  have ha1 : (E.set "%x" ys[i]).lookup "%a" = .int n :=
-    Env.lookup_of_lookup (by rw [lookup_set_ne _ _ (by decide)]; exact ha)
-  have hpush : arraySendO c.mode q "<<" [ys[i]] { env := E.set "%x" ys[i], out := s.out, heap := s.heap, frames := F } =
-      (.ok (.ref "Array" q), { env := E.set "%x" ys[i], out := s.out, heap := H2, frames := F }) := by
-    simp [arraySendO, hg, St.setHeap, H2]
-  have hlen : arraySendO c.mode q "length" [] { env := E.set "%x" ys[i], out := s.out, heap := H2, frames := F } =
-      (.ok (.int ((i % n + 1 : Nat) : Int)), { env := E.set "%x" ys[i], out := s.out, heap := H2, frames := F }) := by
-    simp [arraySendO, hg2, hplen]
-  rw [yieldBlkO_cons hF]
-  by_cases hfull : i % n + 1 = n
-  · have hb : bindParams E [enumX] (yieldArgs [enumX] [ys[i]] s.heap) = E.set "%x" ys[i] := by
-      simp [bindParams, yieldArgs_one, enumX]
-    rw [hb]
-    have hlt : i / n < sliceLen ys.length n :=
-      (lt_sliceLen_iff hn).2 (Nat.lt_of_le_of_lt (Nat.div_mul_le_self i n) hi)
-    obtain ⟨hfa, hfb⟩ := slicePart_full hi hfull
-    have hJ2 : J (i / n) { env := E.set "%x" ys[i], out := s.out, heap := H2, frames := F } := by
-      have := hJe _ _ (E.set "%x" ys[i]) (hJh _ _ t2 hJ)
-      rw [hH2]; simpa using this
-    have hU2 : HeapUpd W h H2 := heapUpd_tail_iff.1 ((hu.trans hu2).mono hWin)
-    have hR : eachSliceR ys n (i / n) H2 (.ref "Array" q) := ⟨q, rfl, by rw [hg2, hfa]⟩
-    have hyl : yieldM [Value.ref "Array" q] { mode := c.mode, fuel := c.fuel, blk := some Y }
-        { env := E.set "%x" ys[i], out := s.out, heap := H2, frames := F } =
-        Y [Value.ref "Array" q] { env := E.set "%x" ys[i], out := s.out, heap := H2, frames := F } :=
-      yieldM_run rfl hm1 _
-    rcases hY (i / n) hlt _ _ hJ2 hU2 hR ⟨q, rfl, hq2⟩ with ⟨v', s3, hY2, he3, hu3, hJ3⟩ | ⟨d, w, s3, hY2, hd, hQ⟩ | ⟨cl, m, rv, s3, hY2, hQ⟩
-    · have hrun : sliceBlkM (table ms (k + 2)) { mode := c.mode, fuel := c.fuel, blk := some Y }
-          { env := E.set "%x" ys[i], out := s.out, heap := s.heap, frames := F } =
-          (.ok (.ref "Array" s3.heap.length), St.mk ((E.set "%x" ys[i]).set "%r" (.ref "Array" s3.heap.length)) s3.out
-            (s3.heap ++ [.arr []]) s3.frames) := by
-        simp at he3
-        simp [var, denoteArgs_cons, denoteArgs_nil, denote, rubym, hr1, ha1, dispatch_array, hpush, hlen, evalBinOp,
-          Env.lookup_set_self, hfull, enumX, liftE, intBinOp, hyl, hY2, he3, arrLit, allocO]
-      rw [hrun]
-      left
-      refine ⟨_, _, rfl, rfl, hu2.trans ((hu3.mono hWW).trans (HeapUpd.append _ _ _)), ?_⟩
-      refine ⟨restoreVars E [enumX, enumY, cmpVar] ((E.set "%x" ys[i]).set "%r" (.ref "Array" s3.heap.length)), s3.frames, s3.env,
-        s3.heap, [.arr []], s3.heap.length, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_, rfl, Nat.le_refl _, ?_, ?_, by omega, ?_⟩
-      all_goals try simp only [enumX, enumY, cmpVar, lookup_restore_xyc hx hy hc]
-      · simp [lookup_set_self]
-      · simp [lookup_set_ne, blockMarker] at hm ⊢; exact hm
-      · simp
-      · simp
-      · simp
-      · simp [lookup_set_ne, ha]
-      · simp [lookup_set_ne, hself]
-      · exact hfresh _ (by have h3 := hu3.1; simp only [H2, List.length_set] at h3; exact h3)
-      · rw [hfb]; simp [arrGet]
-      · rw [div_succ_eq hfull]; exact hJ3
-    · have hrun : sliceBlkM (table ms (k + 2)) { mode := c.mode, fuel := c.fuel, blk := some Y }
-          { env := E.set "%x" ys[i], out := s.out, heap := s.heap, frames := F } = (.error (.brkOut d w), s3) := by
-        simp [var, denoteArgs_cons, denoteArgs_nil, denote, rubym, hr1, ha1, dispatch_array, hpush, hlen, evalBinOp,
-          Env.lookup_set_self, hfull, enumX, liftE, intBinOp, hyl, hY2]
-      rw [hrun]
-      right; left
-      exact ⟨d, w, _, rfl, hd, fun _ => hQ _⟩
-    · have hrun : sliceBlkM (table ms (k + 2)) { mode := c.mode, fuel := c.fuel, blk := some Y }
-          { env := E.set "%x" ys[i], out := s.out, heap := s.heap, frames := F } = (.error (.exc cl m rv), s3) := by
-        simp [var, denoteArgs_cons, denoteArgs_nil, denote, rubym, hr1, ha1, dispatch_array, hpush, hlen, evalBinOp,
-          Env.lookup_set_self, hfull, enumX, liftE, intBinOp, hyl, hY2]
-      rw [hrun]
-      right; right
-      exact ⟨cl, m, rv, _, rfl, fun E' => by simpa using hQ E'⟩
-  · have hlt' : i % n + 1 < n := by have := Nat.mod_lt i hn; omega
-    have hrun : sliceBlkM (table ms (k + 2)) { mode := c.mode, fuel := c.fuel, blk := some Y }
-        { env := E.set "%x" ys[i], out := s.out, heap := s.heap, frames := F } =
-        (.ok .nil, { env := E.set "%x" ys[i], out := s.out, heap := H2, frames := F }) := by
-      simp [var, denoteArgs_cons, denoteArgs_nil, denote, rubym, hr1, ha1, dispatch_array, hpush, hlen, evalBinOp,
-        Env.lookup_set_self, enumX, liftE, intBinOp]
-      omega
-    have hb : bindParams E [enumX] (yieldArgs [enumX] [ys[i]] s.heap) = E.set "%x" ys[i] := by
-      simp [bindParams, yieldArgs_one, enumX]
-    rw [hb, hrun]
-    left
-    refine ⟨.nil, _, rfl, rfl, hu2, ?_⟩
-    refine ⟨restoreVars E [enumX, enumY, cmpVar] (E.set "%x" ys[i]), F, E2, H1, t2, q, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
-      hH2, hq1, hq2, ?_, by omega, ?_⟩
-    all_goals try simp only [enumX, enumY, cmpVar, lookup_restore_xyc hx hy hc]
-    · simp [lookup_set_ne, hr]
-    · simp [lookup_set_ne, blockMarker] at hm ⊢; exact hm
-    · simp
-    · simp
-    · simp
-    · simp [lookup_set_ne, ha]
-    · simp [lookup_set_ne, hself]
-    · rw [slicePart_succ hi hlt']; exact hg2
-    · rw [div_succ_lt hlt']; exact hJ
+  obtain ⟨E, F, _, _, _, _, hF, -⟩ := id hs
+  rw [yieldBlkO_cons hF, show bindParams E [enumX] (yieldArgs [enumX] [ys[i]] s.heap) = E.set "%x" ys[i] by
+    simp [bindParams, yieldArgs_one, enumX]]
+  rcases slice_blk_runEQ (sv := .ref "Enumerator" a) (ms := ms) (k := k) (c := c) (Q := Q) (Fl := Fl) hn hWin hWW hWq hJe hJh
+      hY i hi s hs hu hfresh E F hF with ⟨v', s', h1, h2, h3⟩ | ⟨d, w, s', h1, h2, h3⟩ | ⟨cl, m, rv, s', h1, h2⟩
+  · left
+    exact ⟨v', { s' with env := s.env, frames := restoreVars E [enumX, enumY, cmpVar] s'.env :: s'.frames },
+      by rw [h1]; rfl, rfl, h2, h3⟩
+  · right; left
+    exact ⟨d, w, { s' with env := s.env, frames := restoreVars E [enumX, enumY, cmpVar] s'.env :: s'.frames },
+      by rw [h1]; rfl, h2, fun E' => h3 E'⟩
+  · right; right
+    exact ⟨cl, m, rv, { s' with env := s.env, frames := restoreVars E [enumX, enumY, cmpVar] s'.env :: s'.frames },
+      by rw [h1]; rfl, fun E' => h2 E'⟩
 
 /-- **`each_slice` の `%each_pack` に渡すブロックの1回ぶん**: `i` 番目の値を組み立てかけの区切りに足し、`n` 個たまったら利用者の
 ブロックに渡して新しい配列にする。利用者のブロックが `break` か例外で抜けたら、そのまま抜ける（例外のときは積んだ変数を戻す）。
