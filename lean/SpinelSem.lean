@@ -69,8 +69,8 @@ import SpinelSem.EwiEachStopsLemmas
 import SpinelSem.EwiEnumLemmas
 import SpinelSem.EwiPackStopsLemmas
 import SpinelSem.EwiRevEachLemmas
-import SpinelSem.EwoPackStopsLemmas
 import SpinelSem.EwiStopsLemmas
+import SpinelSem.EwoPackStopsLemmas
 import SpinelSem.Examples
 import SpinelSem.ExcLemmas
 import SpinelSem.FindIndexValLemmas
