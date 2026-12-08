@@ -83,8 +83,9 @@ MIN_AGREE = 300
 # Spinel はブロックなしの `map` が返す Enumerator にすぐ続けてメソッドを呼ぶと NoMethodError（`[4, 5].map.map { |x| x }`。
 # 変数に入れてから呼ぶと動く。reports/2026-12-08-blockless-map-chain.md）。Spinel は `each`・`each_char`・`reverse_each` の
 # Enumerator の `uniq(&:sym)` が要素を配列に包む（`[4, 5].each.uniq(&:to_s)` が `[[4], [5]]`。ブロックなら動く。
-# reports/2026-12-08-enumerator-uniq-symbol-wraps.md）。この2つの形は CRuby と意味論で比べる
-SPINEL_SKIP = /\]\.map\.(?!with_index)|\.(each|each_char|reverse_each)\.uniq\(&/
+# reports/2026-12-08-enumerator-uniq-symbol-wraps.md）。Spinel は each_with_index の Enumerator の each_slice・map を
+# コンパイルしない（`[1, 2].each_with_index.map.select { |x| x }` も unsupported call）。この3つの形は CRuby と意味論で比べる
+SPINEL_SKIP = /\]\.map\.(?!with_index)|\.(each|each_char|reverse_each)\.uniq\(&|\.each_with_index\.(each_slice|map)\b/
 
 cases = []
 RECEIVERS.each do |recv, syms|
