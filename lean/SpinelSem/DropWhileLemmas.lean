@@ -58,8 +58,8 @@ theorem takeWhile_length_le {α : Type} (p : α → Bool) : ∀ xs : List α, (x
 
 /-! ## 組み込みの Array の `take_while`・`drop_while` -/
 
-instance : EnumBuiltin "Array" "%take" false := ⟨by decide⟩
-instance : EnumBuiltin "Array" "%drop" false := ⟨by decide⟩
+instance : EnumBuiltin "Array" "%take" false := ⟨by decide, by decide⟩
+instance : EnumBuiltin "Array" "%drop" false := ⟨by decide, by decide⟩
 
 theorem builtinEnumTarget_aryTakeWhile :
     builtinEnumTarget? "Array#take_while&" =

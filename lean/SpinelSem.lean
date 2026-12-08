@@ -135,6 +135,7 @@ import SpinelSem.TallyGroupLemmas
 import SpinelSem.TimesStopsLemmas
 import SpinelSem.UniqEnumLemmas
 import SpinelSem.UnshiftInsertLemmas
+import SpinelSem.UserCmpSortLemmas
 import SpinelSem.WiEachStopsLemmas
 import SpinelSem.WiRevEachLemmas
 import SpinelSem.WiSelfLemmas
