@@ -24,6 +24,7 @@ check-diff: spinelean-smoke-ro
 check-diff: int-base-check
 check-diff: int-times-check
 check-diff: date-jd-check
+check-diff: sym-block-check
 .PHONY: check-add
 check-add: spinelean-add-check
 .PHONY: check-static
@@ -101,6 +102,11 @@ date-jd-check: $(LEAN_DEP)
 .PHONY: float-step-check
 float-step-check: $(LEAN_DEP)
 	$(CRUBY) harness/float_step_check.rb --seed 1 --count 120
+
+# 組み込みのメソッドに `&:sym` で渡す Symbol の読み替えの差分テスト（docs/decisions/2026-12-08-symbol-block.md）
+.PHONY: sym-block-check
+sym-block-check: $(LEAN_DEP)
+	$(CRUBY) harness/sym_block_check.rb
 
 # ブロックなしの step が返す ArithmeticSequence の差分テスト（固定シードの軽い版。docs/decisions/2026-12-04-arith-seq.md）
 .PHONY: arith-seq-check
