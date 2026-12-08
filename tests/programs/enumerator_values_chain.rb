@@ -1,6 +1,7 @@
 # spinel-refuses: ブロックなしの map・each の Enumerator を受け手にした呼び出し（.map.with_index・.each.to_a など）を Spinel が断る
 # 値を2つ渡す Enumerator を受け手にした Enumerator（each・map・with_index など）が、値をどう渡すか
 # （docs/decisions/2026-12-08-enumerator-values.md）。each・map は元の2つの値をそのまま渡す
+w = [5, 6].each_with_object([])
 p(w.map { |x, m| m })
 p([5, 6].each.with_index.map { |x| x })
 p([5, 6].each_with_index.each_with_index.map { |x| x })
