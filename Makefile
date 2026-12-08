@@ -37,7 +37,18 @@ check-static: layout-check
 
 .PHONY: lean
 lean:
+	scripts/lean-snapshot.sh unpack
 	cd lean && lake build
+
+# lake build の成果物のスナップショット（docs/decisions/2026-12-08-lean-snapshot.md）。
+# lean-snapshot-build はクラウド環境のセットアップスクリプトが main で呼ぶ。lean は成果物が空のとき自動で展開する
+.PHONY: lean-snapshot-build
+lean-snapshot-build:
+	scripts/lean-snapshot.sh build $(or $(SNAPSHOT),/opt/spinelean/lean-snapshot.tar.gz)
+
+.PHONY: lean-snapshot-pack
+lean-snapshot-pack:
+	scripts/lean-snapshot.sh pack $(or $(SNAPSHOT),/opt/spinelean/lean-snapshot.tar.gz)
 
 # 証明のルールの検査: 禁止語、全ファイルの全定数の公理と凍結した主張の定理（scripts/AxiomAudit.lean）
 .PHONY: proofs

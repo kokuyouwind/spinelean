@@ -24,17 +24,21 @@
 #    それらの文の仕様も呼び出しごとの仕様から自動で出る形になり、ブロックか Proc を渡してだけ呼ぶメソッドにはブロックなしの
 #    ひな形を作らず、ひな形を埋めた例（tests/spinelean_add/SpineleanBlocks.hand.lean）に置き換えると、Lean と bin/spinelean specs が通ること
 #
-# add はリポジトリのファイルを書き換えるので、終わったら（失敗しても）元に戻す。
+# add はリポジトリのファイルを書き換える。場面ごとに作業用のコピー（build/add-check/<場面>。lean/.lake の成果物も含む）で流すので、
+# リポジトリ自体は書き換わらず、場面どうしも干渉せず、並列に流せる（既定は nproc 本、SPINELEAN_ADD_CHECK_JOBS で変える）。
+# 引数に場面の名前を渡すと、その場面だけを今のリポジトリで流す（コピーの中の子プロセスがこの形で呼ばれる）。
 
 Encoding.default_external = Encoding::UTF_8
 require "open3"
 require "fileutils"
+require "etc"
+require "shellwords"
 
-ROOT = File.expand_path("..", __dir__)
+REPO = File.expand_path("..", __dir__)
+ROOT = ENV.fetch("SPINELEAN_ADD_CHECK_ROOT", REPO)
 CRUBY = ENV.fetch("CRUBY")
 SPINELEAN = File.join(ROOT, "bin", "spinelean")
 TARGETS = File.join(ROOT, "harness", "targets.txt")
-MODS = %w[HeavyFib Overflow SpineleanCalls SpineleanSteps SpineleanObjects SpineleanNested SpineleanBlocks].freeze
 MARK = "/-! ## メソッドの仕様（ここから下は手で書き足す） -/\n"
 
 def gen_files(mod) = [File.join(ROOT, "lean", "SpinelSem", "FromRuby", "#{mod}.lean"), File.join(ROOT, "lean", "SpinelSem", "Specs", "#{mod}.lean")]
@@ -52,20 +56,18 @@ def check(cond, msg, detail = nil)
 end
 
 saved = { TARGETS => File.read(TARGETS) }
-MODS.each { |m| gen_files(m).each { check(!File.exist?(_1), "#{_1} がもうあります") } }
-restore = lambda do
-  saved.each { |f, t| File.write(f, t) }
-  MODS.each { |m| gen_files(m).each { FileUtils.rm_f(_1) } }
-end
+SCENARIOS = {}
 
-begin
+SCENARIOS["heavy"] = lambda do
   # 1. 重すぎる証明（時間の上限を小さくして、すぐ止まるようにする）
   out, err, st = spinelean("add", "tests/spinelean_add/heavy_fib.rb", "HeavyFib", env: { "SPINELEAN_LEAN_TIMEOUT" => "10" })
   check(st.exitstatus == 1, "重すぎる add が exit 1 になりません（exit=#{st.exitstatus}）", out + err)
   check(err.include?("bin/spinelean add tests/spinelean_add/heavy_fib.rb HeavyFib --by-spec"), "--by-spec を案内しません", err)
   check(saved.all? { |f, t| File.read(f) == t }, "重すぎる add のあと targets.txt が元に戻っていません")
   check(gen_files("HeavyFib").none? { File.exist?(_1) }, "重すぎる add のあと生成したファイルが残っています")
+end
 
+SCENARIOS["by_spec_flag"] = lambda do
   # 2. --by-spec（CRuby モードと Spinel モードで出力が違う。主張は ProgramOutputCruby と ProgramOutputSpinel）
   out, err, st = spinelean("add", "tests/spinelean_add/overflow.rb", "Overflow", "--by-spec")
   check(st.success?, "--by-spec の add が失敗しました", out + err)
@@ -76,8 +78,9 @@ begin
   check(!st.success? && err.include?("theorem program_output_cruby : ProgramOutputCruby がありません") &&
         err.include?("theorem program_output_spinel : ProgramOutputSpinel がありません"),
         "bin/spinelean specs が手で書く定理がないことを知らせません", out + err)
-  restore.()
+end
 
+SCENARIOS["plain_add"] = lambda do
   # 3. ふつうの add（decide +kernel で両モードの定理を証明する）
   out, err, st = spinelean("add", "tests/spinelean_add/overflow.rb", "Overflow")
   check(st.success?, "ふつうの add が失敗しました", out + err)
@@ -87,8 +90,9 @@ begin
   end
   out, err, st = spinelean("specs")
   check(st.success?, "ふつうの add のあと bin/spinelean specs が通りません", out + err)
-  restore.()
+end
 
+SCENARIOS["calls"] = lambda do
   # 4. --by-spec で呼び出しの仕様とひな形ができる
   out, err, st = spinelean("add", "tests/spinelean_add/calls.rb", "SpineleanCalls", "--by-spec")
   check(st.success?, "呼び出しの仕様を作る --by-spec の add が失敗しました", out + err)
@@ -107,8 +111,9 @@ begin
   check(st.success? && !out.include?("sorry"), "ひな形を埋めた例が Lean で通りません", out)
   out, err, st = spinelean("specs", "--update")
   check(st.success?, "ひな形を埋めたあと bin/spinelean specs --update が通りません", out + err)
-  restore.()
+end
 
+SCENARIOS["steps"] = lambda do
   # 5. --by-spec でトップレベルの文ごとの仕様とひな形ができる
   out, err, st = spinelean("add", "tests/spinelean_add/steps.rb", "SpineleanSteps", "--by-spec")
   check(st.success?, "文ごとの仕様を作る --by-spec の add が失敗しました", out + err)
@@ -126,8 +131,9 @@ begin
   check(st.success? && !out.include?("sorry"), "文ごとの仕様のひな形を埋めた例が Lean で通りません", out)
   out, err, st = spinelean("specs", "--update")
   check(st.success?, "文ごとの仕様のひな形を埋めたあと bin/spinelean specs --update が通りません", out + err)
-  restore.()
+end
 
+SCENARIOS["objects"] = lambda do
   # 6. C.new・obj.f(...)・ブロックつきの呼び出しの文も、呼び出しの仕様から自動で出る
   out, err, st = spinelean("add", "tests/spinelean_add/objects.rb", "SpineleanObjects", "--by-spec")
   check(st.success?, "オブジェクトとブロックの呼び出しがある --by-spec の add が失敗しました", out + err)
@@ -146,8 +152,9 @@ begin
   check(st.success? && !out.include?("sorry"), "オブジェクトとブロックの呼び出しのひな形を埋めた例が Lean で通りません", out)
   out, err, st = spinelean("specs", "--update")
   check(st.success?, "オブジェクトとブロックの呼び出しのひな形を埋めたあと bin/spinelean specs --update が通りません", out + err)
-  restore.()
+end
 
+SCENARIOS["nested"] = lambda do
   # 7. 呼び出しが式の中に入れ子になった文も、文の中の呼び出しごとの仕様（Call<i>_<j>）から自動で出る
   out, err, st = spinelean("add", "tests/spinelean_add/nested.rb", "SpineleanNested", "--by-spec")
   check(st.success?, "入れ子の呼び出しがある --by-spec の add が失敗しました", out + err)
@@ -166,8 +173,9 @@ begin
   check(st.success? && !out.include?("sorry"), "入れ子の呼び出しのひな形を埋めた例が Lean で通りません", out)
   out, err, st = spinelean("specs", "--update")
   check(st.success?, "入れ子の呼び出しのひな形を埋めたあと bin/spinelean specs --update が通りません", out + err)
-  restore.()
+end
 
+SCENARIOS["blocks"] = lambda do
   # 8. 組み込みのメソッドへのブロックつきの呼び出しと、& で Proc を渡す呼び出しも、呼び出しごとの仕様から自動で出る
   out, err, st = spinelean("add", "tests/spinelean_add/blocks.rb", "SpineleanBlocks", "--by-spec")
   check(st.success?, "ブロックと Proc を渡す呼び出しがある --by-spec の add が失敗しました", out + err)
@@ -186,8 +194,55 @@ begin
   check(st.success? && !out.include?("sorry"), "ブロックと Proc を渡す呼び出しのひな形を埋めた例が Lean で通りません", out)
   out, err, st = spinelean("specs", "--update")
   check(st.success?, "ブロックと Proc を渡す呼び出しのひな形を埋めたあと bin/spinelean specs --update が通りません", out + err)
-ensure
-  restore.()
 end
 
+def run_scenario(name)
+  SCENARIOS.fetch(name).call
+  puts "spinelean_add_check #{name}: ok"
+end
+
+# 作業用のコピー: 追跡されているファイルと、まだ追跡されていない手元のファイル（lean/.lake と build/ は除く）に、ビルド済みの lean/.lake を足す
+def make_copy(dest)
+  FileUtils.rm_rf(dest)
+  FileUtils.mkdir_p(dest)
+  files, = Open3.capture2("git", "ls-files", "-z", "-co", "--exclude-standard", chdir: REPO)
+  list = files.split("\0").select { File.exist?(File.join(REPO, _1)) }
+  listfile = File.join(dest, ".files")
+  File.write(listfile, list.join("\0"))
+  out, st = Open3.capture2e("tar -C #{REPO.shellescape} --null -T #{listfile.shellescape} -cf - | tar -C #{dest.shellescape} -xf -")
+  abort "spinelean_add_check: コピーに失敗しました\n#{out}" unless st.success?
+  FileUtils.rm_f(listfile)
+  lake = File.join(REPO, "lean", ".lake")
+  FileUtils.cp_r(lake, File.join(dest, "lean"), preserve: true) if File.directory?(lake)
+end
+
+if ARGV[0]
+  run_scenario(ARGV[0])
+  exit 0
+end
+
+jobs = Integer(ENV.fetch("SPINELEAN_ADD_CHECK_JOBS", Etc.nprocessors.to_s))
+work = File.join(REPO, "build", "add-check")
+queue = Queue.new
+SCENARIOS.each_key { queue << _1 }
+results = {}
+lock = Mutex.new
+threads = Array.new([jobs, SCENARIOS.size].min) do
+  Thread.new do
+    until (name = (queue.pop(true) rescue nil)).nil?
+      dest = File.join(work, name)
+      make_copy(dest)
+      out, st = Open3.capture2e({ "SPINELEAN_ADD_CHECK_ROOT" => dest }, CRUBY, File.join(dest, "harness", "spinelean_add_check.rb"), name, chdir: dest)
+      lock.synchronize { results[name] = [st.success?, out] }
+      FileUtils.rm_rf(dest) if st.success?
+    end
+  end
+end
+threads.each(&:join)
+FileUtils.rmdir(work) if Dir.exist?(work) && Dir.empty?(work)
+
+failed = results.reject { |_, (ok, _)| ok }
+failed.each { |name, (_, out)| warn "--- #{name} ---", out }
+warn "spinelean_add_check: 失敗した場面のコピーは #{work} に残してあります" unless failed.empty?
+exit 1 unless failed.empty?
 puts "spinelean_add_check: ok"

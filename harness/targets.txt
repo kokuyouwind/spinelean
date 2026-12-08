@@ -7,6 +7,7 @@ tests/programs/alias_method.rb AliasMethod
 tests/programs/all_none_index.rb AllNoneIndex
 tests/programs/angle.rb Angle
 tests/programs/arith_seq.rb ArithSeq
+tests/programs/arr_cons_enumr.rb ArrConsEnumr
 tests/programs/arr_find_any.rb ArrFindAny
 tests/programs/arr_slice_enumr.rb ArrSliceEnumr
 tests/programs/array_eq.rb ArrayEq
@@ -128,6 +129,7 @@ tests/programs/range_hash_find.rb RangeHashFind
 tests/programs/range_hash_while.rb RangeHashWhile
 tests/programs/range_last_spec.rb RangeLastSpec
 tests/programs/range_select_exc.rb RangeSelectExc
+tests/programs/range_slice_cons_enumr.rb RangeSliceConsEnumr
 tests/programs/range_wi_rev_each.rb RangeWiRevEach
 tests/programs/retry_attempts.rb RetryAttempts
 tests/programs/rev_deep_slice.rb RevDeepSlice

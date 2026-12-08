@@ -1,3 +1,4 @@
+import SpinelSem.ArrConsEnumrLemmas
 import SpinelSem.ArrFindLemmas
 import SpinelSem.ArrSliceEnumrLemmas
 import SpinelSem.ArrayEqLemmas
@@ -104,6 +105,7 @@ import SpinelSem.ProcReturnLemmas
 import SpinelSem.RangeHashWhileLemmas
 import SpinelSem.RangeLastLemmas
 import SpinelSem.RangeSizeLemmas
+import SpinelSem.RangeSliceConsEnumrLemmas
 import SpinelSem.RecLazy
 import SpinelSem.RetryLemmas
 import SpinelSem.ReturnLemmas
