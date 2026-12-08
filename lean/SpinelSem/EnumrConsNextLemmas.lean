@@ -227,12 +227,34 @@ theorem ConsInv.append {J : Nat → St → Prop} {ys : List Value} {n a : Nat} {
   obtain ⟨E, F, E2, H1, t, q, hF, h1, h2, h3, h4, h5, h6, h7, hH, hq1, hq2, hWq, hg, hi, hJ⟩ := hs
   exact ⟨E, F, E2, H1, t ++ t2, q, hF, h1, h2, h3, h4, h5, h6, h7, by simp [hH], hq1, hq2, hWq, arrGet_append_list hg t2, hi, hJ⟩
 
+/-- `ConsInv` の、本体の `self` を任意の値 `sv` にした形（配列の `each_cons` では `self` が配列）。
+`ConsInv J ys n a` は `ConsInvV J ys n (.ref "Enumerator" a)` と定義の上で同じ。 -/
+def ConsInvV (J : Nat → St → Prop) (ys : List Value) (n : Nat) (sv : Value) (h : Heap) (Wq : Nat → Prop) (i : Nat) (s : St) :
+    Prop :=
+  ∃ E F E2 H1 t q, s.frames = E :: F ∧ List.lookup "%r" E = some (.ref "Array" q) ∧
+    List.lookup blockMarker E = some (.bool true) ∧ List.lookup "%x" E = none ∧ List.lookup "%y" E = none ∧
+    List.lookup "%c" E = none ∧ List.lookup "%a" E = some (.int n) ∧ List.lookup "self" E = some sv ∧
+    s.heap = H1 ++ t ∧ (i < n → H1.length ≤ q) ∧ h.length ≤ q ∧ Wq q ∧ arrGet s.heap q = some (consPart ys n i) ∧
+    i ≤ ys.length ∧ J (i + 1 - n) { env := E2, out := s.out, heap := H1, frames := F }
+
+theorem ConsInvV.env {J : Nat → St → Prop} {ys : List Value} {n : Nat} {sv : Value} {h : Heap} {Wq : Nat → Prop} {i : Nat}
+    {s : St} (hs : ConsInvV J ys n sv h Wq i s) (e : Env) : ConsInvV J ys n sv h Wq i { s with env := e } := by
+  obtain ⟨E, F, E2, H1, t, q, hF, rest⟩ := hs
+  exact ⟨E, F, E2, H1, t, q, hF, rest⟩
+
+theorem ConsInvV.append {J : Nat → St → Prop} {ys : List Value} {n : Nat} {sv : Value} {h : Heap} {Wq : Nat → Prop} {i : Nat}
+    {s : St} (hs : ConsInvV J ys n sv h Wq i s) (t2 : Heap) : ConsInvV J ys n sv h Wq i { s with heap := s.heap ++ t2 } := by
+  obtain ⟨E, F, E2, H1, t, q, hF, h1, h2, h3, h4, h5, h6, h7, hH, hq1, hq2, hWq, hg, hi, hJ⟩ := hs
+  exact ⟨E, F, E2, H1, t ++ t2, q, hF, h1, h2, h3, h4, h5, h6, h7, by simp [hH], hq1, hq2, hWq, arrGet_append_list hg t2, hi, hJ⟩
+
 theorem consPart_length_le {ys : List Value} {n i : Nat} (hi : i ≤ ys.length) : (consPart ys n i).length ≤ n := by
   rw [consPart_length hi]; omega
 
-/-- **`each_cons` の `%each_pack` に渡すブロックの1回ぶん（窓の配列が新しいことつき）**: `cons_blk_stepE` の、利用者のブロックに渡す
-窓の写しの番地が呼び出しの前のヒープ `h` より後ろにあることも渡す形。 -/
-theorem cons_blk_stepEF {W Wi : Nat → Prop} {ms : Methods} {k a n : Nat} {c : Ctx} {Y : Blk} {h : Heap} {ys : List Value}
+/-- **`each_cons` の窓を組み立てるブロックの本体の1回ぶん（呼び出し元の変数を外した形）**: `cons_blk_stepEF` の中身。
+`frames` の先頭 `E`（`each_cons` の本体のローカル変数）に `%x` を入れ、残りの `F` を `frames` にして本体 `consBlkE` を走らせる。
+`self` は `ConsInvV` の値 `sv`（Enumerator でも配列でもよい）。成功したら、ローカル変数を戻した `E` を `frames` の先頭に積み直した
+状態で `ConsInvV` が次に進む。`yield` で呼ぶ形（`cons_blk_stepEF`）と、組み込みの `each` が呼ぶ形（`cons_blk_stepB`）の共通部分。 -/
+theorem cons_blk_runEF {W Wi : Nat → Prop} {ms : Methods} {n : Nat} {sv : Value} {k : Nat} {c : Ctx} {Y : Blk} {h : Heap} {ys : List Value}
     {J : Nat → St → Prop} {Q : Error → St → Prop} {Fl : Nat} (hn : 0 < n) (hn' : n < 2 ^ 62) (hfuel : ys.length < c.fuel)
     (hWt : ∀ j, h.length ≤ j → ¬ W j) (hWin : ∀ j, Wi j → W j ∨ h.length ≤ j) (hWW : ∀ j, W j → Wi j)
     (hJe : ∀ i s (e : Env), J i s → J i { s with env := e })
@@ -242,28 +264,27 @@ theorem cons_blk_stepEF {W Wi : Nat → Prop} {ms : Methods} {k a n : Nat} {c : 
       (∃ v' s', Y [v] s = (.ok v', s') ∧ s'.env = s.env ∧ HeapUpd W s.heap s'.heap ∧ J (j + 1) s') ∨
       (∃ d w s', Y [v] s = (.error (.brkOut d w), s') ∧ d < Fl ∧ ∀ E : Env, Q (.brkOut d w) { s' with env := E }) ∨
       (∃ cl m rv s', Y [v] s = (.error (.exc cl m rv), s') ∧ ∀ E : Env, Q (.exc cl m rv) { s' with env := E }))
-    (i : Nat) (hi : i < ys.length) (s : St) (hs : ConsInv J ys n a h Wi i s)
-    (hu : HeapUpd Wi h s.heap) (hfresh : ∀ j, s.heap.length ≤ j → Wi j) :
-    (∃ v' s', yieldBlkO [enumX] [enumX, enumY, cmpVar] (denote (table ms (k + 2)) consBlkE
-        { mode := c.mode, fuel := c.fuel, blk := some Y }) [ys[i]] s = (.ok v', s') ∧ s'.env = s.env ∧
-        HeapUpd Wi s.heap s'.heap ∧ ConsInv J ys n a h Wi (i + 1) s') ∨
-    (∃ d w s', yieldBlkO [enumX] [enumX, enumY, cmpVar] (denote (table ms (k + 2)) consBlkE
-        { mode := c.mode, fuel := c.fuel, blk := some Y }) [ys[i]] s = (.error (.brkOut d w), s') ∧ d < Fl ∧
-        ∀ E : Env, Q (.brkOut d w) { s' with env := E, frames := s'.frames.tail }) ∨
-    (∃ cl m rv s', yieldBlkO [enumX] [enumX, enumY, cmpVar] (denote (table ms (k + 2)) consBlkE
-        { mode := c.mode, fuel := c.fuel, blk := some Y }) [ys[i]] s = (.error (.exc cl m rv), s') ∧
-        ∀ E : Env, Q (.exc cl m rv) { s' with env := E, frames := s'.frames.tail }) := by
-  obtain ⟨E, F, E2, H1, t, q, hF, hr, hm, hx, hy, hc, ha, hself, hH, hq1, hq2, hWq, hg, hil, hJ⟩ := hs
+    (i : Nat) (hi : i < ys.length) (s : St) (hs : ConsInvV J ys n sv h Wi i s)
+    (hu : HeapUpd Wi h s.heap) (hfresh : ∀ j, s.heap.length ≤ j → Wi j) (E : Env) (F : List Env) (hF : s.frames = E :: F) :
+    (∃ v' s', denote (table ms (k + 2)) consBlkE { mode := c.mode, fuel := c.fuel, blk := some Y }
+        { s with env := E.set "%x" ys[i], frames := F } = (.ok v', s') ∧ HeapUpd Wi s.heap s'.heap ∧
+        ConsInvV J ys n sv h Wi (i + 1) { s' with frames := restoreVars E [enumX, enumY, cmpVar] s'.env :: s'.frames }) ∨
+    (∃ d w s', denote (table ms (k + 2)) consBlkE { mode := c.mode, fuel := c.fuel, blk := some Y }
+        { s with env := E.set "%x" ys[i], frames := F } = (.error (.brkOut d w), s') ∧ d < Fl ∧
+        ∀ E : Env, Q (.brkOut d w) { s' with env := E }) ∨
+    (∃ cl m rv s', denote (table ms (k + 2)) consBlkE { mode := c.mode, fuel := c.fuel, blk := some Y }
+        { s with env := E.set "%x" ys[i], frames := F } = (.error (.exc cl m rv), s') ∧
+        ∀ E : Env, Q (.exc cl m rv) { s' with env := E }) := by
+  obtain ⟨E', F', E2, H1, t, q, hF', hr, hm, hx, hy, hc, ha, hself, hH, hq1, hq2, hWq, hg, hil, hJ⟩ := hs
+  rw [hF, List.cons.injEq] at hF'
+  obtain ⟨rfl, rfl⟩ := hF'
   have hql : q < s.heap.length := arrGet_lt hg
   have hcl : (consPart ys n i).length ≤ n := consPart_length_le (by omega)
   have hcl' : (consPart ys n i).length = i - (i - n) := consPart_length (by omega)
-  have hb : bindParams E [enumX] (yieldArgs [enumX] [ys[i]] s.heap) = E.set "%x" ys[i] := by
-    simp [bindParams, yieldArgs_one, enumX]
   have hr' : List.lookup "%r" (E.set "%x" ys[i]) = some (.ref "Array" q) := by rw [lookup_set_ne _ _ (by decide)]; exact hr
   have ha' : List.lookup "%a" (E.set "%x" ys[i]) = some (.int n) := by rw [lookup_set_ne _ _ (by decide)]; exact ha
   have hm' : List.lookup blockMarker (E.set "%x" ys[i]) = some (.bool true) := by rw [lookup_set_ne _ _ (by decide)]; exact hm
   have hx' : List.lookup "%x" (E.set "%x" ys[i]) = some ys[i] := lookup_set_self _ _ _
-  rw [yieldBlkO_cons hF, hb]
   simp only [consBlkE]
   rw [denote_seq]
   by_cases hin : i < n
@@ -298,9 +319,8 @@ theorem cons_blk_stepEF {W Wi : Nat → Prop} {ms : Methods} {k a n : Nat} {c : 
           ⟨cl, m, rv, s3, hY2, hQ⟩
       · simp only [T] at hY2 he3 hu3
         rw [hY2]
-        simp only [retToO_ok, handleO, excO_ok]
         left
-        refine ⟨v', _, rfl, rfl, (hu2.trans (HeapUpd.append _ _ _)).trans (hu3.mono hWW), ?_⟩
+        refine ⟨v', _, rfl, (hu2.trans (HeapUpd.append _ _ _)).trans (hu3.mono hWW), ?_⟩
         refine ⟨restoreVars E [enumX, enumY, cmpVar] s3.env, s3.frames, s3.env, s3.heap, [], q, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
           by simp, fun h => absurd h (Nat.lt_irrefl _), hq2, hWq, hu3.arrGet (hWt q hq2) (arrGet_append_list hg2 _), by omega, ?_⟩
         all_goals try simp only [enumX, enumY, cmpVar, lookup_restore_xyc hx hy hc, he3]
@@ -315,14 +335,14 @@ theorem cons_blk_stepEF {W Wi : Nat → Prop} {ms : Methods} {k a n : Nat} {c : 
       · simp only [T] at hY2
         rw [hY2]
         right; left
-        exact ⟨d, w, _, rfl, hd, fun _ => hQ _⟩
+        exact ⟨d, w, _, rfl, hd, hQ⟩
       · simp only [T] at hY2
         rw [hY2]
         right; right
-        exact ⟨cl, m, rv, _, rfl, fun E' => by simpa using hQ E'⟩
+        exact ⟨cl, m, rv, _, rfl, hQ⟩
     · simp only [hcl2, hfull, ite_false]
       left
-      refine ⟨.nil, _, rfl, rfl, hu2, ?_⟩
+      refine ⟨.nil, _, rfl, hu2, ?_⟩
       refine ⟨restoreVars E [enumX, enumY, cmpVar] (E.set "%x" ys[i]), F, E2, H1, t2, q, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
         hH2, fun _ => hq1 hin, hq2, hWq, hg2, by omega, ?_⟩
       all_goals try simp only [enumX, enumY, cmpVar, lookup_restore_xyc hx hy hc]
@@ -370,12 +390,11 @@ theorem cons_blk_stepEF {W Wi : Nat → Prop} {ms : Methods} {k a n : Nat} {c : 
         ⟨cl, m, rv, s3, hY2, hQ⟩
     · simp only [T] at hY2 he3 hu3
       rw [hY2]
-      simp only [retToO_ok, handleO, excO_ok]
       left
       have hu4 : HeapUpd Wi (S ++ ([HeapObj.arr (consPart ys n (i + 1))] ++
           [HeapObj.arr (consPart ys n (i + 1))])) s3.heap := by
         simpa [List.append_assoc] using hu3.mono (W' := Wi) hWW
-      refine ⟨v', _, rfl, rfl, (HeapUpd.append _ _ _).trans hu4, ?_⟩
+      refine ⟨v', _, rfl, (HeapUpd.append _ _ _).trans hu4, ?_⟩
       refine ⟨restoreVars E [enumX, enumY, cmpVar] s3.env, s3.frames, s3.env, s3.heap, [], S.length, rfl, ?_, ?_, ?_, ?_, ?_,
         ?_, ?_, by simp, fun h => absurd h (by omega), hu.1, hfresh _ (Nat.le_refl _), hu3.arrGet (hWt _ hu.1) (arrGet_append_list hg3 _), by omega, ?_⟩
       all_goals try simp only [enumX, enumY, cmpVar, lookup_restore_xyc hx hy hc, he3]
@@ -390,11 +409,50 @@ theorem cons_blk_stepEF {W Wi : Nat → Prop} {ms : Methods} {k a n : Nat} {c : 
     · simp only [T] at hY2
       rw [hY2]
       right; left
-      exact ⟨d, w, _, rfl, hd, fun _ => hQ _⟩
+      exact ⟨d, w, _, rfl, hd, hQ⟩
     · simp only [T] at hY2
       rw [hY2]
       right; right
-      exact ⟨cl, m, rv, _, rfl, fun E' => by simpa using hQ E'⟩
+      exact ⟨cl, m, rv, _, rfl, hQ⟩
+
+
+/-- **`each_cons` の `%each_pack` に渡すブロックの1回ぶん（窓の配列が新しいことつき）**: `cons_blk_stepE` の、利用者のブロックに渡す
+窓の写しの番地が呼び出しの前のヒープ `h` より後ろにあることも渡す形。 -/
+theorem cons_blk_stepEF {W Wi : Nat → Prop} {ms : Methods} {k a n : Nat} {c : Ctx} {Y : Blk} {h : Heap} {ys : List Value}
+    {J : Nat → St → Prop} {Q : Error → St → Prop} {Fl : Nat} (hn : 0 < n) (hn' : n < 2 ^ 62) (hfuel : ys.length < c.fuel)
+    (hWt : ∀ j, h.length ≤ j → ¬ W j) (hWin : ∀ j, Wi j → W j ∨ h.length ≤ j) (hWW : ∀ j, W j → Wi j)
+    (hJe : ∀ i s (e : Env), J i s → J i { s with env := e })
+    (hJh : ∀ i s (t : Heap), J i s → J i { s with heap := s.heap ++ t })
+    (hY : ∀ j, j < ys.length + 1 - n → ∀ s v, J j s → HeapUpd W h s.heap →
+      eachConsR ys n j s.heap v → (∃ q, v = .ref "Array" q ∧ h.length ≤ q) →
+      (∃ v' s', Y [v] s = (.ok v', s') ∧ s'.env = s.env ∧ HeapUpd W s.heap s'.heap ∧ J (j + 1) s') ∨
+      (∃ d w s', Y [v] s = (.error (.brkOut d w), s') ∧ d < Fl ∧ ∀ E : Env, Q (.brkOut d w) { s' with env := E }) ∨
+      (∃ cl m rv s', Y [v] s = (.error (.exc cl m rv), s') ∧ ∀ E : Env, Q (.exc cl m rv) { s' with env := E }))
+    (i : Nat) (hi : i < ys.length) (s : St) (hs : ConsInv J ys n a h Wi i s)
+    (hu : HeapUpd Wi h s.heap) (hfresh : ∀ j, s.heap.length ≤ j → Wi j) :
+    (∃ v' s', yieldBlkO [enumX] [enumX, enumY, cmpVar] (denote (table ms (k + 2)) consBlkE
+        { mode := c.mode, fuel := c.fuel, blk := some Y }) [ys[i]] s = (.ok v', s') ∧ s'.env = s.env ∧
+        HeapUpd Wi s.heap s'.heap ∧ ConsInv J ys n a h Wi (i + 1) s') ∨
+    (∃ d w s', yieldBlkO [enumX] [enumX, enumY, cmpVar] (denote (table ms (k + 2)) consBlkE
+        { mode := c.mode, fuel := c.fuel, blk := some Y }) [ys[i]] s = (.error (.brkOut d w), s') ∧ d < Fl ∧
+        ∀ E : Env, Q (.brkOut d w) { s' with env := E, frames := s'.frames.tail }) ∨
+    (∃ cl m rv s', yieldBlkO [enumX] [enumX, enumY, cmpVar] (denote (table ms (k + 2)) consBlkE
+        { mode := c.mode, fuel := c.fuel, blk := some Y }) [ys[i]] s = (.error (.exc cl m rv), s') ∧
+        ∀ E : Env, Q (.exc cl m rv) { s' with env := E, frames := s'.frames.tail }) := by
+  obtain ⟨E, F, _, _, _, _, hF, -⟩ := id hs
+  rw [yieldBlkO_cons hF, show bindParams E [enumX] (yieldArgs [enumX] [ys[i]] s.heap) = E.set "%x" ys[i] by
+    simp [bindParams, yieldArgs_one, enumX]]
+  rcases cons_blk_runEF (sv := .ref "Enumerator" a) (Q := Q) (Fl := Fl) hn hn' hfuel hWt hWin hWW hJe hJh hY i hi s hs hu hfresh E F hF with
+    ⟨v', s', h1, h2, h3⟩ | ⟨d, w, s', h1, h2, h3⟩ | ⟨cl, m, rv, s', h1, h2⟩
+  · left
+    exact ⟨v', { s' with env := s.env, frames := restoreVars E [enumX, enumY, cmpVar] s'.env :: s'.frames },
+      by rw [h1]; rfl, rfl, h2, h3⟩
+  · right; left
+    exact ⟨d, w, { s' with env := s.env, frames := restoreVars E [enumX, enumY, cmpVar] s'.env :: s'.frames },
+      by rw [h1]; rfl, h2, fun E' => h3 E'⟩
+  · right; right
+    exact ⟨cl, m, rv, { s' with env := s.env, frames := restoreVars E [enumX, enumY, cmpVar] s'.env :: s'.frames },
+      by rw [h1]; rfl, fun E' => h2 E'⟩
 
 /-- **`each_cons` の `%each_pack` に渡すブロックの1回ぶん**: `i` 番目の値を窓に足し（`n` 個たまっていれば先頭を落とした写しにしてから）、
 `n` 個たまったら写しを利用者のブロックに渡す。利用者のブロックが `break` か例外で抜けたら、そのまま抜ける（例外のときは積んだ変数を戻す）。利用者のブロックは、呼び出しの後に
