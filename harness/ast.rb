@@ -1863,6 +1863,8 @@ module SpinelAst
         return proc_lit(node.block, false)
       end
     end
+    # 組み込みのメソッドに `&:sym` で渡す Symbol は、ブロック `{ |x| x.sym }` に読む（sym_block?）
+    return sym_block_call(node) if sym_block?(node)
     # `&blk` を受け取るメソッドへのブロック、`&p` で渡す Proc
     return proc_call(node) if node.block.is_a?(Prism::BlockArgumentNode) || @blk_methods.include?(name)
     if class_receiver?(node.receiver) && node.receiver.name == :Enumerator && name == "new"
@@ -1936,6 +1938,54 @@ module SpinelAst
     yield
   ensure
     @pred_next, @ret_ok = saved
+  end
+
+  # docs/decisions/2026-12-08-symbol-block.md: 組み込みのメソッドに `&:sym` で渡した Symbol（Symbol#to_proc）は、渡された値の
+  # 1つ目をレシーバ、残りを引数にして sym を呼ぶ。ブロックに値を1つ渡すメソッド（SYM_BLOCK_ONE）ではブロック
+  # `{ |__sym_x| __sym_x.sym }`、2つ渡す inject・reduce（SYM_BLOCK_TWO）では `{ |__sym_x, __sym_y| __sym_x.sym(__sym_y) }` に読む
+  # （信頼する基盤）。組み込みのメソッドが引数1つのブロックに値を2つ以上渡す形は意味論の対象外（blockO）なので、
+  # 値の数がずれる形は答えを出さない。同じ名前のメソッドをファイルの中で定義していれば（yield の値の数がわからない）読まない
+  SYM_BLOCK_ONE = %w[each map collect select filter find_all reject filter_map flat_map collect_concat find detect find_index
+                     count sum min_by max_by sort_by group_by partition any? all? none? uniq take_while drop_while
+                     times upto downto each_char each_slice each_cons step each_key each_value
+                     transform_values transform_keys].freeze
+  SYM_BLOCK_TWO = %w[inject reduce].freeze
+
+  def sym_block?(node)
+    return false unless node.block.is_a?(Prism::BlockArgumentNode) && node.block.expression.is_a?(Prism::SymbolNode)
+    name = node.name.to_s
+    node.receiver && !class_receiver?(node.receiver) && !node.safe_navigation? &&
+      (SYM_BLOCK_ONE.include?(name) || SYM_BLOCK_TWO.include?(name)) &&
+      !@class_methods.include?(name) && !@blk_methods.include?(name) && !@top_methods.include?(name)
+  end
+
+  # `x.m(args, &:sym)` を `x.m(args) { |__sym_x| __sym_x.sym }` に読み、レシーバを
+  # `(%sym<i> = x).is_a?(Enumerator) ? %sym<i>.%sym_ok : %sym<i>` にする。Enumerator の `%sym_ok` は、ブロックに値を2つ渡す
+  # Enumerator（`each_with_index`・`with_index`・`each_with_object` のもの。意味論は2つの値を配列1つにまとめて Enumerable の本体に渡す）なら
+  # 意味論の対象外にし、ほかは自分を返す（CRuby の `&:sym` は2つの値を sym の引数に分ける）
+  def sym_block_call(node)
+    r = block_call(node.copy(block: sym_block(node)))
+    raise Unsupported, "&:sym on #{node.name} (#{loc(node)})" unless r.is_a?(Hash) && r[:t] == "send_block"
+    var = { t: "var", name: "%sym#{@safe_count}" }
+    @safe_count += 1
+    r.merge(recv: { t: "if", cond: { t: "is_a", recv: { t: "assign", name: var[:name], value: r[:recv] }, class: "Enumerator" },
+                    then: { t: "send", recv: var, name: "%sym_ok", args: [] }, else: var })
+  end
+
+  # `&:sym` を読み替えたブロック（Prism のブロックの節）。sym が `x.sym`・`x.sym(y)` の形で書けない名前なら読まない
+  def sym_block(node)
+    sym = node.block.expression.unescaped
+    two = SYM_BLOCK_TWO.include?(node.name.to_s)
+    call = two ? "__sym_x.#{sym}(__sym_y)" : "__sym_x.#{sym}"
+    src = "_.f { |#{two ? '__sym_x, __sym_y' : '__sym_x'}| #{call} }"
+    r = Prism.parse(src, line: node.location.start_line)
+    blk = r.success? && r.value.statements.body[0].block
+    c = blk && blk.body&.body&.size == 1 && blk.body.body[0]
+    unless c.is_a?(Prism::CallNode) && c.name.to_s == sym && c.receiver.is_a?(Prism::LocalVariableReadNode) &&
+           (c.arguments&.arguments&.size || 0) == (two ? 1 : 0) && c.block.nil?
+      raise Unsupported, "&:#{sym} (a symbol that is not a method name) (#{loc(node)})"
+    end
+    blk
   end
 
   # Proc を `&` で渡す呼び出し `f(args, &pe)`・`recv.f(args, &pe)`。ブロックを書いたなら、それを Proc にして渡す
