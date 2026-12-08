@@ -60,6 +60,7 @@ import SpinelSem.EnumrRevSrcLemmas
 import SpinelSem.EnumrSelectLemmas
 import SpinelSem.EnumrSizeLemmas
 import SpinelSem.EnumrSliceNextLemmas
+import SpinelSem.EnumrOneUniqLemmas
 import SpinelSem.EnumrTwoCountLemmas
 import SpinelSem.EnumrTwoPredLemmas
 import SpinelSem.EnumrTwoUniqLemmas

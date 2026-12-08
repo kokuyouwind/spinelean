@@ -3,6 +3,7 @@ import SpinelSem.FromRuby.EwoUniqSelect
 import SpinelSem.EwoPackStopsLemmas
 import SpinelSem.EnumrTwoUniqLemmas
 import SpinelSem.SelectExcLemmas
+import SpinelSem.EnumrOneUniqLemmas
 import SpinelSem.Specs.EwoTwoApply
 
 /-!
@@ -25,7 +26,7 @@ open SpinelSem SpinelSem.FromRuby
 /-- **tests/programs/ewo_uniq_select.rb 全体の出力**（CRuby モードと Spinel モードで同じ） -/
 theorem program_output (m : IntMode) :
     ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel EwoUniqSelect.program =
-      { stdout := "2\n1\n0\n2\n0\n[[5, 3], [4, 3]]\n[]\n[[4, 3], [5, 3], [6, 3]]\n[]\n", error := none } := by
+      { stdout := "2\n1\n0\n2\n0\n[[5, 3], [4, 3]]\n[]\n[[4, 3], [5, 3], [6, 3]]\n[]\n2\n1\n0\n", error := none } := by
   cases m
   · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
   · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
@@ -36,7 +37,7 @@ open SpinelSem.Specs.EwoTwoApply (ewoR_get)
 
 /-- ewo_uniq_select.rb のメソッド表。 -/
 def eusMs : Methods := [EwoUniqSelect.«ewo_uniq_gt», EwoUniqSelect.«range_ewo_uniq», EwoUniqSelect.«ewo_select_gt»,
-  EwoUniqSelect.«range_ewo_select»]
+  EwoUniqSelect.«range_ewo_select», EwoUniqSelect.«range_each_uniq»]
 
 theorem eusMs_free : EnumrFree eusMs := by
   intro f hf
@@ -44,10 +45,11 @@ theorem eusMs_free : EnumrFree eusMs := by
   rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem eusMs_nodef (f : String)
-    (hf : f ∈ ["Enumerator#uniq&", "Enumerator#select&", "Array#each_with_object", "Range#each_with_object"]) :
+    (hf : f ∈ ["Enumerator#uniq&", "Enumerator#select&", "Array#each_with_object", "Range#each_with_object",
+      "Enumerator#%each_pack&", "Range#each"]) :
     NoDef eusMs f := by
   simp only [List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 /-- 残した組の数は、true・false のキーの列だけを見て数えたものと同じ。 -/
 theorem uniq_bool_pairs_length {α : Type} (f : α → Bool) (Z : List (Value × Value)) (xs : List α)
@@ -401,5 +403,84 @@ theorem range_ewo_select_call (k : Nat) (lo up t : Int) (c : Ctx) (st : St) (hfu
     · exact hF.elim
   obtain ⟨p, ps, S2, hb, ho, h1, h2⟩ := hb
   exact ⟨p, ps, _, table_call (m := EwoUniqSelect.«range_ewo_select») rfl rfl hb, ho, h1, h2⟩
+
+/-!
+### 値を1つ渡す Enumerator の `uniq`
+
+`range_each_uniq(lo, up, k)` は `(lo..up).each.uniq { |x| x > k }.size`。`each` の Enumerator は受けた値をそのまま渡すので
+（`ValsOther`）、`%each_pack` が `i` 番目に `lo + i` を渡し（`range_enum_stopsE`）、`enumr_uniq_one` がそれをブロックに渡す。
+-/
+
+/-- **`range_each_uniq` の仕様**: Range `lo..up` と整数 `t` について、`range_each_uniq(lo, up, t)` は `t` より大きいかどうかで
+分けた種類の数（`uniqByL (· > t)` の長さ）を返す。出力は変えない。前提は、要素の数が繰り返しの上限より小さいこと。 -/
+theorem range_each_uniq_call (k : Nat) (lo up t : Int) (c : Ctx) (st : St) (hfuel : rangeLen lo up false < c.fuel) :
+    ∃ st', table eusMs (k + 8) "range_each_uniq" [.int lo, .int up, .int t] c st =
+      (.ok (.int (uniqByL (fun x : Int => decide (x > t)) (rangeInts lo up)).length), st') ∧ st'.out = st.out := by
+  let xs := rangeInts lo up
+  let T := table eusMs (k + 7)
+  have hb : ∃ S2, denote T EwoUniqSelect.«range_each_uniq».body c
+        { st with env := ["lo", "up", "k"].zip [Value.int lo, .int up, .int t] } =
+        (.ok (.int (uniqByL (fun x : Int => decide (x > t)) xs).length), S2) ∧ S2.out = st.out := by
+    rw [EwoUniqSelect.Code.«range_each_uniq_eq»]
+    let E0 : Env := [("lo", Value.int lo), ("up", Value.int up), ("k", Value.int t)]
+    simp only [EwoUniqSelect.Code.«range_each_uniq», RubyM.bind_run, var_run]
+    simp only [List.zip, List.zipWith]
+    have hlo : E0.lookup "lo" = .int lo := by simp [E0, Env.lookup, List.lookup]
+    have hup : E0.lookup "up" = .int up := by simp [E0, Env.lookup, List.lookup]
+    simp only [show ([("lo", Value.int lo), ("up", Value.int up), ("k", Value.int t)] : Env) = E0 from rfl, hlo, hup,
+      bindO_ok, rangeM_run]
+    obtain ⟨fs1, heach, hA⟩ := range_each_enumr (ms := eusMs) (k := k + 5) (lo := lo) (up := up) (x := false)
+      (c := c) (st := { st with env := E0 }) eusMs_free (eusMs_nodef _ (by simp))
+    let n0 := st.heap.length
+    let H1 : Heap := st.heap ++ [.fields fs1]
+    erw [heach]
+    simp only [bindO_ok]
+    rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
+    simp only [blockM, methodKey, show ("Enumerator" ++ "#" ++ "uniq") = "Enumerator#uniq" from rfl]
+    generalize hY : yieldBlkO _ _ _ = Y
+    have hR1 : EnumRecv H1 n0 (.range lo up false) := by
+      obtain ⟨fs', hf, h1, h2, -⟩ := hA; exact ⟨fs', hf, h1, h2⟩
+    let J : Nat → List (Value × Value) → St → Prop := fun i Z s => s.out = st.out ∧ s.frames = E0 :: st.frames ∧
+      Z.map Prod.snd = (xs.take i).map (fun x => Value.bool (decide (x > t)))
+    have hpack := range_enum_stopsE (W := fun j => False ∨ j = H1.length ∨ j = H1.length + 1) (k := k + 4) (a := n0)
+      (lo := lo) (up := up) (x := false) (c := c) (h := H1 ++ [.hash [] .nil 0, .arr []]) (.inl rfl)
+      (eusMs_nodef _ (by simp [blockName])) hfuel
+    obtain ⟨r, s', hrun, hcase⟩ := enumr_uniq_one (k := k + 2) (a := n0) (h := H1) (W0 := fun _ => False)
+      (P := fun s => EnumRecv s.heap n0 (.range lo up false))
+      (eusMs_nodef _ (by simp)) hR1.vals (fun _ h => h.elim)
+      (fun s hs => by
+        obtain ⟨fs', hf, h1, h2⟩ := hR1
+        exact ⟨fs', by rw [hs]; exact fieldsGet_append_list hf _, h1, h2⟩) hpack
+      Y { env := E0, out := st.out, heap := H1, frames := E0 :: st.frames } J (fun _ _ => False) rfl
+      (fun i Z s e h => h) (fun i Z s t h => h) (fun i Z s j o h _ => h) ⟨rfl, rfl, by simp⟩
+      (by
+        intro i hil Z s v ⟨ho, hfr, hZ⟩ _ hR
+        obtain ⟨hi, rfl⟩ := hR
+        rw [rangeVals_getElem]
+        have hi' : i < xs.length := by simpa [xs, rangeInts] using hil
+        left
+        subst hY
+        rw [yieldBlkO_cons hfr]
+        simp [bindParams, yieldArgs_one, Env.set]
+        simp only [RubyM.bind_run, var_run, bindO_ok]
+        simp only [Env.lookup, List.lookup, beq_self_eq_true, show ("k" == "x") = false by decide]
+        rw [binop_run _ _ _ (by intro _ _ h; cases h)]
+        simp only [show List.lookup "k" (List.filter (fun x => x.fst != "x") E0) = some (.int t) from rfl, evalBinOp_gt]
+        simp only [liftE, retToO, handleO, excO]
+        refine ⟨_, _, rfl, rfl, HeapUpd.refl _ _, by simp [hashKeyLike, hashKeyOk], by simp [isNaNKey], ho, ?_, ?_⟩
+        · simp [restoreVars, E0, List.lookup]
+        · rw [List.map_append, hZ, List.take_add_one, List.getElem?_eq_getElem hi']
+          simp [xs, rangeInts])
+    rcases hcase with ⟨Z, rfl, -, hZl, hZa, -, ho, hfr, hZ⟩ | ⟨_, _, _, _, hF⟩
+    · have hcb := callBlockO_ok (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr
+      erw [hcb]
+      simp only [bindO_ok]
+      rw [dispatch_array, arr_size_run (st := { env := E0, out := s'.out, heap := s'.heap, frames := st.frames }) rfl hZa]
+      refine ⟨{ env := E0, out := s'.out, heap := s'.heap, frames := st.frames }, ?_, ho⟩
+      rw [List.length_map, uniq_bool_pairs_length (fun x : Int => decide (x > t)) Z xs
+        (by rw [hZ, List.take_of_length_le (by simp [xs, rangeInts])])]
+    · exact hF.elim
+  obtain ⟨S2, hb, ho⟩ := hb
+  exact ⟨_, table_call (m := EwoUniqSelect.«range_each_uniq») rfl rfl hb, ho⟩
 
 end SpinelSem.Specs.EwoUniqSelect

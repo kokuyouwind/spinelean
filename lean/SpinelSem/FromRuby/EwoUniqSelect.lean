@@ -30,12 +30,19 @@ def «range_ewo_select» : MethodDef where
   params := ["lo", "up", "k"]
   body := (.sendBlock (.send (.range (.var "lo") (.var "up") false) "each_with_object" [(.var "k")]) "select" [] ["x", "m"] ["x", "m"] (.binop .gt (.var "x") (.var "m")))
 
+/-- `def range_each_uniq(lo, up, k)` -/
+def «range_each_uniq» : MethodDef where
+  name := "range_each_uniq"
+  params := ["lo", "up", "k"]
+  body := (.send (.sendBlock (.send (.range (.var "lo") (.var "up") false) "each" []) "uniq" [] ["x"] ["x"] (.binop .gt (.var "x") (.var "k"))) "size" [])
+
 /-- `tests/programs/ewo_uniq_select.rb` のプログラム全体。 -/
 def program : Program := [
   .defn «ewo_uniq_gt»,
   .defn «range_ewo_uniq»,
   .defn «ewo_select_gt»,
   .defn «range_ewo_select»,
+  .defn «range_each_uniq»,
   .expr (.puts [(.call "ewo_uniq_gt" [(.arr [(.int 1), (.int 5), (.int 3), (.int 4)]), (.int 3)])]),
   .expr (.puts [(.call "ewo_uniq_gt" [(.arr [(.int 1), (.int 2)]), (.int 3)])]),
   .expr (.puts [(.call "ewo_uniq_gt" [(.arr []), (.int 0)])]),
@@ -44,7 +51,10 @@ def program : Program := [
   .expr (.pOut [(.call "ewo_select_gt" [(.arr [(.int 1), (.int 5), (.int 3), (.int 4)]), (.int 3)])]),
   .expr (.pOut [(.call "ewo_select_gt" [(.arr []), (.int 0)])]),
   .expr (.pOut [(.call "range_ewo_select" [(.int 1), (.int 6), (.int 3)])]),
-  .expr (.pOut [(.call "range_ewo_select" [(.int 1), (.int 6), (.int 9)])])]
+  .expr (.pOut [(.call "range_ewo_select" [(.int 1), (.int 6), (.int 9)])]),
+  .expr (.puts [(.call "range_each_uniq" [(.int 1), (.int 6), (.int 3)])]),
+  .expr (.puts [(.call "range_each_uniq" [(.int 1), (.int 6), (.int 9)])]),
+  .expr (.puts [(.call "range_each_uniq" [(.int 5), (.int 2), (.int 0)])])]
 
 end SpinelSem.FromRuby.EwoUniqSelect
 
@@ -93,5 +103,15 @@ def «range_ewo_select» (call : Callee) : RubyM Value := do
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «range_ewo_select_eq» (call : Callee) : denote call EwoUniqSelect.«range_ewo_select».body = «range_ewo_select» call := by
   simp only [EwoUniqSelect.«range_ewo_select», «range_ewo_select», denote_unfold] <;> rfl
+
+/-- `def range_each_uniq(lo, up, k)` を翻訳した Lean のコード（引数はローカル変数 `lo`, `up`, `k`）。 -/
+def «range_each_uniq» (call : Callee) : RubyM Value := do
+  dispatch call (← sendBlock call (← dispatch call (← rangeM false (← var "lo") (← var "up")) "each" []) "uniq" [] (blockM ["x"] ["x"] (do
+    binop .gt (← var "x") (← var "k")
+  ))) "size" []
+
+/-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
+theorem «range_each_uniq_eq» (call : Callee) : denote call EwoUniqSelect.«range_each_uniq».body = «range_each_uniq» call := by
+  simp only [EwoUniqSelect.«range_each_uniq», «range_each_uniq», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.EwoUniqSelect.Code
