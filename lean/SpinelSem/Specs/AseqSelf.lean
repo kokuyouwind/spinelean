@@ -124,7 +124,7 @@ theorem aseq_sq_call (k : Nat) (a b s : Int) (c : Ctx) (st : St) (hs : s ≠ 0)
       simp [H1, n0, arrGet]
     obtain ⟨vs, s', hrun, -, -, hva, -, ho, hfr, -, hvs⟩ := enumr_pack_map_mut (k := k) (a := n0 + 1)
       (W0 := (· = n0 + 1)) (ys := stepVals a b false s)
-      (asMs_nodef _ (by simp)) (fun j hj => by rw [hH1l]; omega) (aseqRecv_of_append hE.aseqRecv)
+      (asMs_nodef _ (by simp)) hE.obj.valsOther (fun j hj => by rw [hH1l]; omega) (aseqRecv_of_append hE.aseqRecv)
       (aseq_enum_packYieldsW (k := k) asMs_free (asMs_nodef _ (by simp)) (by omega) hw (.inl ⟨rfl, rfl⟩) hs hfuel)
       Y { env := E1, out := st.out, heap := H1, frames := E1 :: st.frames } J rfl
       (fun i vs s e h => h)
@@ -397,7 +397,7 @@ theorem aseq_twice_pos_call (k : Nat) (a b s : Int) (c : Ctx) (st : St) (hs : s 
       simp [H1, n0, arrGet]
     obtain ⟨vs, s', hrun, -, -, hva, -, ho, hfr, -, hvs⟩ := enumr_pack_filter_map_mut (k := k) (a := n0 + 1)
       (W0 := (· = n0 + 1)) (ys := stepVals a b false s)
-      (asMs_nodef _ (by simp)) (fun j hj => by rw [hH1l]; omega) (aseqRecv_of_append hE.aseqRecv)
+      (asMs_nodef _ (by simp)) hE.obj.valsOther (fun j hj => by rw [hH1l]; omega) (aseqRecv_of_append hE.aseqRecv)
       (aseq_enum_packYieldsW (k := k) asMs_free (asMs_nodef _ (by simp)) (by omega) hw (.inl ⟨rfl, rfl⟩) hs hfuel)
       Y { env := E1, out := st.out, heap := H1, frames := E1 :: st.frames } J rfl
       (fun i vs s e h => h)
@@ -508,7 +508,7 @@ theorem range_step_sq_call (k : Nat) (a b s : Int) (c : Ctx) (st : St) (hs : s �
       simp [H1, n0, arrGet]
     obtain ⟨vs, s', hrun, -, -, hva, -, ho, hfr, -, hvs⟩ := enumr_pack_map_mut (k := k) (a := n0 + 1)
       (W0 := (· = n0 + 1)) (ys := stepVals a b false s)
-      (asMs_nodef _ (by simp)) (fun j hj => by rw [hH1l]; omega) (aseqRecv_of_append hE.aseqRecv)
+      (asMs_nodef _ (by simp)) hE.obj.valsOther (fun j hj => by rw [hH1l]; omega) (aseqRecv_of_append hE.aseqRecv)
       (aseq_enum_packYieldsW (k := k) asMs_free (asMs_nodef _ (by simp)) (by omega) hw (.inr rfl) hs hfuel)
       Y { env := E1, out := st.out, heap := H1, frames := E1 :: st.frames } J rfl
       (fun i vs s e h => h)

@@ -198,7 +198,7 @@ theorem enumr_slice_map_err (inv : Bool) {ms : Methods} {k a w b p : Nat} {fs : 
       HeapUpd (fun j => h.length ≤ j) h s'.heap ∧
       ∃ (vs : List Value) (e : Env) (F : List Env),
         J (sliceAcc (sliceCut inv g) (ys.take m)).2.length vs { s' with env := e, frames := F } :=
-  enumr_map_errW hms (enumr_slice_packErrF_v inv (k := k) hms0 hms1 hms2 hf hrecv hmeth hw ha hfuel hp)
+  enumr_map_errW hms (ValsOther.of_meth hf hmeth (by cases inv <;> decide)) (enumr_slice_packErrF_v inv (k := k) hms0 hms1 hms2 hf hrecv hmeth hw ha hfuel hp)
     Y st J hst hJe hJh hJq hJ0 hY
 
 end SpinelSem

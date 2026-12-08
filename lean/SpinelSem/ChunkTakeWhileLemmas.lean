@@ -31,7 +31,7 @@ theorem takeWhile_eq_take_of {α : Type} {p : α → Bool} {xs : List α} {i : N
 足すだけで、`frames` の長さを変えないものとする。 -/
 theorem enumr_take_while_sel {α : Type} {ms : Methods} {k a : Nat} {c : Ctx} {h : Heap} {R : Nat → Heap → Value → Prop}
     (rs : List α) (sel : α → Bool) (P : Heap → List Value → List α → Prop)
-    (hms : NoDef ms "Enumerator#take_while&")
+    (hms : NoDef ms "Enumerator#take_while&") (hvo : ValsOther h a)
     (hpack : PackStopsW (· = h.length) (fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack")
       [.ref "Enumerator" a] { c with blk := some y } s) (h ++ [.arr []]) rs.length R)
     (hPa : ∀ H vs l (t : Heap), P H vs l → P (H ++ t) vs l)
@@ -51,7 +51,7 @@ theorem enumr_take_while_sel {α : Type} {ms : Methods} {k a : Nat} {c : Ctx} {h
         (.ok (.ref "Array" h.length), s') ∧
       s'.env = st.env ∧ I s' ∧ arrGet s'.heap h.length = some vs ∧ P s'.heap vs (rs.takeWhile sel) ∧
       HeapUpd (fun j => h.length ≤ j) h s'.heap := by
-  obtain ⟨vs, s', hrun, he, hva, hu, hcase⟩ := enumr_take_while_stopsW hms hpack Y st
+  obtain ⟨vs, s', hrun, he, hva, hu, hcase⟩ := enumr_take_while_stopsW hms hvo hpack Y st
     (fun i vs s => I s ∧ (rs.take i).all sel = true ∧ P s.heap vs (rs.take i))
     (fun vs s => I s ∧ P s.heap vs (rs.takeWhile sel)) hst
     (fun _ _ _ e ⟨hi, hd, hp⟩ => ⟨hIe _ e hi, hd, hp⟩)
@@ -109,7 +109,7 @@ theorem enumr_chunk_take_while {ms : Methods} {k a w b p : Nat} {fs : List (Stri
         (.ok (.ref "Array" h.length), s') ∧
       s'.env = st.env ∧ I s' ∧ arrGet s'.heap h.length = some vs ∧
       RunsAtF (h.length + 1) s'.heap vs ((chunkRuns (ks.zip ys)).takeWhile sel) ∧ HeapUpd (fun j => h.length ≤ j) h s'.heap :=
-  enumr_take_while_sel _ sel (RunsAtF (h.length + 1)) hms
+  enumr_take_while_sel _ sel (RunsAtF (h.length + 1)) hms (ValsOther.of_meth hf hmeth)
     (enumr_chunk_packS (k := k) hms0 hms1 hms2 hf hrecv hmeth hw ha hlen hfuel hkey hplain)
     (fun _ _ _ t hr => hr.append t) (fun _ _ _ o hr => hr.set_lt (by omega) o) (fun _ => by simp [RunsAtF])
     (fun _ _ _ _ _ _ hr hv => hr.snoc hv) Y st I hst hIe hIh hIq hI0 hY
@@ -146,7 +146,7 @@ theorem enumr_slice_take_while_v (inv : Bool) {ms : Methods} {k a w b p : Nat} {
       s'.env = st.env ∧ I s' ∧ arrGet s'.heap h.length = some vs ∧
       SliceAtF (h.length + 1) s'.heap vs ((sliceRuns (sliceCut inv g) ys).takeWhile sel) ∧
       HeapUpd (fun j => h.length ≤ j) h s'.heap :=
-  enumr_take_while_sel _ sel (SliceAtF (h.length + 1)) hms
+  enumr_take_while_sel _ sel (SliceAtF (h.length + 1)) hms (ValsOther.of_meth hf hmeth (by cases inv <;> decide))
     (enumr_slice_packS_v inv (k := k) hms0 hms1 hms2 hf hrecv hmeth hw ha hfuel hcall)
     (fun _ _ _ t hr => hr.append t) (fun _ _ _ o hr => hr.set_lt (by omega) o) (fun _ => by simp [SliceAtF])
     (fun _ _ _ _ _ _ hr hv => hr.snoc hv) Y st I hst hIe hIh hIq hI0 hY

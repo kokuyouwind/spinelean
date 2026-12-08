@@ -24,7 +24,7 @@ namespace SpinelSem
 /-- **Enumerator の `map` が止まる形**（`enumr_map_yieldsW` の失敗版）: `%each_pack` が `n` 個を渡したあと例外で止まれば、
 `map` も同じ例外で止まる。止まったときの状態は、`env`・`frames` を除いて `J n` を満たす（`vs` はそれまでに集めた値）。 -/
 theorem enumr_map_errW {ms : Methods} {k a n : Nat} {cl m : String} {rv : Value} {c : Ctx} {h : Heap} {R : Nat → Heap → Value → Prop}
-    (hms : NoDef ms "Enumerator#map&")
+    (hms : NoDef ms "Enumerator#map&") (hvo : ValsOther h a)
     (hpack : ChunkErrW (· = h.length) (fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack")
       [.ref "Enumerator" a] { c with blk := some y } s) (fun _ => True) (h ++ [.arr []]) n R (.exc cl m rv))
     (Y : Blk) (st : St) (J : Nat → List Value → St → Prop) (hst : st.heap = h)
@@ -38,7 +38,7 @@ theorem enumr_map_errW {ms : Methods} {k a n : Nat} {cl m : String} {rv : Value}
     ∃ s', table ms (k + 5) (blockName "Enumerator#map") [.ref "Enumerator" a] { c with blk := some Y } st =
         (.error (.exc cl m rv), s') ∧
       HeapUpd (fun j => h.length ≤ j) h s'.heap ∧ ∃ (vs : List Value) (e : Env) (F : List Env), J n vs { s' with env := e, frames := F } :=
-  (enumr_map_endW hms rfl Y st J hst hJe hJh hJq hJ0 hY).2 cl m rv hpack
+  (enumr_map_endW hms hvo rfl Y st J hst hJe hJh hJq hJ0 hY).2 cl m rv hpack
 
 /-- **`chunk` の Enumerator の `map` が途中の要素で止まる**: `xs.chunk { |x| key }.map { |k, v| ... }` は、`xs` の先頭の
 `ks.length` 個のキーが `ChunkKey` で、次の要素で止まる（`ChunkStop`: キーが予約された Symbol か、ブロック（Proc）が例外
@@ -68,7 +68,7 @@ theorem enumr_chunk_map_errG {ms : Methods} {k a w b p : Nat} {fs : List (String
       ∃ (vs : List Value) (e : Env) (F : List Env), J (chunkAccK (ks.zip ys)).2.length vs { s' with env := e, frames := F } := by
   have hpack := ChunkErrW.mono_R (fun _ _ _ h => runRF_runR h)
     (enumr_chunk_pack_errGF (k := k) hms0 hms1 hms2 hf hrecv hmeth hw ha hj hfuel hkey hstop hck)
-  exact enumr_map_errW hms hpack Y st J hst hJe hJh hJq hJ0 hY
+  exact enumr_map_errW hms (ValsOther.of_meth hf hmeth) hpack Y st J hst hJe hJh hJq hJ0 hY
 
 /-- **`chunk` の Enumerator の `map` が予約された Symbol のキーで止まる**: `xs.chunk { |x| key }.map { |k, v| ... }` は、
 `xs` の先頭の `ks.length` 個のキーが `ChunkKey` で、次のキーが予約された Symbol なら、それまでに閉じた区切り

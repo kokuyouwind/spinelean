@@ -162,7 +162,7 @@ theorem aseq_gap_sum_call (k : Nat) (a b s : Int) (c : Ctx) (st : St) (hs : s �
           s'.out = st.out ∧ s'.frames = Et (L - 1) :: st.frames
         obtain ⟨r, s', hrun, hcase⟩ := enumr_map_stopsE (k := k) (a := n0 + 1) (h := H1') (W0 := (· = n0 + 1))
           (n := (stepVals a b false s).length) (R := seqR (stepVals a b false s))
-          (amMs_nodef _ (by simp)) (fun j (hj : j = n0 + 1) => by omega) (aseqRecv_of_append hE1.aseqRecv)
+          (amMs_nodef _ (by simp)) hE1.obj.valsOther (fun j (hj : j = n0 + 1) => by omega) (aseqRecv_of_append hE1.aseqRecv)
           (aseq_enum_chunkStopsE (k := k) (amMs_nodef _ (by simp)) (amMs_nodef _ (by simp))
             (fun h => by rcases h with h | h <;> omega)
             (arrGet_append_list hw1 _) (.inl ⟨rfl, rfl⟩) hs (by rw [hL]; exact hfuel))

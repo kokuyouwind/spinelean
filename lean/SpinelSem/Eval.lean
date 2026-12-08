@@ -4136,6 +4136,22 @@ def enumrInitM : MethodDef :=
       (.seq (.ivarSet enumrRecv (.var cmpA)) (.seq (.ivarSet enumrMeth (.var cmpB))
         (.seq (.ivarSet enumrArg (.var enumE3)) (.var ctorKey)))) }
 
+/-- docs/decisions/2026-12-08-enumerator-values.md: 受けた値をそのまま次へ渡すメソッド（CRuby の `map`・`flat_map`・`filter_map` は、
+レシーバが `yield` した値をいくつでもそのまま利用者のブロックに渡す）。これらを覚えた Enumerator は、元のレシーバが値を2つ渡す
+Enumerator なら、自分も値を2つ渡す（`enumrTwoE`）。`each` も同じだが、Enumerator の `each` はブロックなしなら自分を返すので、
+`each` を覚えた Enumerator の元のレシーバは Enumerator にならない。 -/
+def enumrFwdNames : List String := ["map", "collect", "flat_map", "filter_map"]
+
+/-- この Enumerator がブロックに値を2つ渡すか（`%two`）: `enumrKinds` の3つ目が true のものか、`enumrFwdNames` のもので
+元のレシーバの Enumerator が値を2つ渡すもの。 -/
+def enumrTwoE : Expr :=
+  .caseWhen (.ivar enumrMeth)
+    [[CasePat.sym "each_with_index", CasePat.sym "with_index", CasePat.sym "each_with_object"],
+     enumrFwdNames.map CasePat.sym]
+    [.bool true,
+     .ite (.isA (.ivar enumrRecv) "Enumerator") (.send (.ivar enumrRecv) "%two" []) (.bool false),
+     .bool false]
+
 /-- 覚えたメソッドを、受けた値を `yield` するブロックをつけて呼ぶ式（`pack` なら2つの値を配列にまとめる）。 -/
 def enumrCallE (pack : Bool) : String × Bool × Bool → Expr
   | (f, a, two) =>
@@ -4145,10 +4161,15 @@ def enumrCallE (pack : Bool) : String × Bool × Bool → Expr
     if !pack && f = "with_index" then
       .sendBlock (.ivar enumrRecv) "%with_index_each" [.ivar enumrArg] [enumX, enumY] [enumX, enumY]
         (.yield [.var enumX, .var enumY]) else
-    let call : Expr := .sendBlock (.ivar enumrRecv) f (if a then [.ivar enumrArg] else [])
-      (if two then [enumX, enumY] else [enumX]) [enumX, enumY]
-      (if two then (if pack then .yield [.arr [.var enumX, .var enumY]] else .yield [.var enumX, .var enumY])
-       else .yield [.var enumX])
+    let args : List Expr := if a then [.ivar enumrArg] else []
+    let callTwo : Expr := .sendBlock (.ivar enumrRecv) f args [enumX, enumY] [enumX, enumY]
+      (if pack then .yield [.arr [.var enumX, .var enumY]] else .yield [.var enumX, .var enumY])
+    let callOne : Expr := .sendBlock (.ivar enumrRecv) f args [enumX] [enumX, enumY] (.yield [.var enumX])
+    -- `enumrFwdNames` のものは、元のレシーバが値を2つ渡す Enumerator なら値を2つ受ける（simp が場合を計算できるように名前を並べる）
+    let call : Expr := if two then callTwo else
+      if f = "map" ∨ f = "collect" ∨ f = "flat_map" ∨ f = "filter_map" then
+        .ite (.isA (.ivar enumrRecv) "Enumerator") (.ite (.send (.ivar enumrRecv) "%two" []) callTwo callOne) callOne
+      else callOne
     -- ArithmeticSequence の `each` は自分を返す（`arith_seq_each`）。`%each_pack`（`each_with_index` などが使う）は
     -- Enumerator の `each` と同じく、元のレシーバの `step` の値（元のレシーバ）を返す
     if !pack && f = aseqName then .seq call .self else call
@@ -4159,6 +4180,42 @@ def enumrEachE (pack : Bool) : Expr :=
     (.caseWhen (.ivar enumrMeth) (enumrKinds.map (fun k => [CasePat.sym k.1]))
       (enumrKinds.map (enumrCallE pack) ++ [outOfModelE "Enumerator of this method"]))
     .self
+
+/-! #### 値を分けて渡すメソッド（docs/decisions/2026-12-08-enumerator-values.md）
+
+CRuby の Enumerable のメソッドは、`each` が値を2つ渡すとき（`each_with_index` の Enumerator など）、利用者のブロックへの渡し方が
+メソッドごとに違う。`map`・`flat_map`・`filter_map`・`count`・`all?`・`any?`・`none?`・`take_while`・`find_index`・`uniq`・`to_h` は
+2つの値をそのまま渡し（`{ |x| }` の x は1つ目）、`select`・`reject`・`find`・`partition`・`sort_by`・`group_by` などは
+配列1つにまとめて渡す（x は `[値, 添字]`）。集めるのはどちらも配列1つにまとめたもの。
+
+分けて渡すメソッドの Enumerator の本体は、覚えたメソッドの名前で分ける（`enumrValsE`）。値を2つ渡す Enumerator なら、
+`%each_pack` がまとめた新しい配列 `[x, y]` を、本体の `yield(%x)` で `yield(%x[0], %x[1])` に分けて渡す（`Expr.splitYield`）。
+ほかの Enumerator は今までの本体のまま。 -/
+
+/-- 分けて渡すメソッドの名前。 -/
+def enumValsNames : List String :=
+  ["map", "collect", "flat_map", "collect_concat", "filter_map", "count", "all?", "any?", "none?", "take_while",
+   "find_index", "uniq", "to_h"]
+
+/-- 本体の `yield(%x)` を `yield(%x[0], %x[1])` にする。 -/
+def Expr.splitYield : Expr → Expr
+  | .yield [.var x] => if x = enumX then .yield [.send (.var enumX) "[]" [.int 0], .send (.var enumX) "[]" [.int 1]]
+      else .yield [.var x]
+  | .seq a b => .seq a.splitYield b.splitYield
+  | .ite c t e => .ite c.splitYield t.splitYield e.splitYield
+  | .assign x e => .assign x e.splitYield
+  | .send r f [a] => .send r.splitYield f [a.splitYield]
+  | .sendBlock r f args ps ls body => .sendBlock r f args ps ls body.splitYield
+  | e => e
+
+/-- 分けて渡すメソッドの Enumerator の本体: 値を2つ渡す Enumerator（`enumrTwoE` と同じ分け方）なら `body.splitYield`、ほかは `body`。 -/
+def enumrValsE (body : Expr) : Expr :=
+  .caseWhen (.ivar enumrMeth)
+    [[CasePat.sym "each_with_index", CasePat.sym "with_index", CasePat.sym "each_with_object"],
+     enumrFwdNames.map CasePat.sym]
+    [body.splitYield,
+     .ite (.isA (.ivar enumrRecv) "Enumerator") (.ite (.send (.ivar enumrRecv) "%two" []) body.splitYield body) body,
+     body]
 
 /-- Enumerable の本体の `self.each { ... }` を `self.g { ... }` に置き換える（`Expr.assocEach` を名前で一般にしたもの）。 -/
 def Expr.eachTo (g : String) : Expr → Expr
@@ -4560,6 +4617,7 @@ def enumrOwnMethods : Methods :=
    enumMethod "Enumerator" "rewind" [] [] enumrRewindE,
    enumMethod "Enumerator" "each" [] [] (enumrEachE false),
    enumMethod "Enumerator" "%each_pack" [] [] (enumrEachE true),
+   enumMethod "Enumerator" "%two" [] [] enumrTwoE,
    enumMethod "Enumerator" "with_index" [cmpA] [enumOptU] (enumrWithIndexE (.ite (.var enumU) (.int 0) (.var cmpA))),
    -- 覚えたメソッドがブロックの値を使うもの（`map` など）でも、`with_index(0)` と同じ（それまでは意味論の対象外だった）
    enumMethod "Enumerator" "each_with_index" [] [] (enumrWithIndexE (.int 0)),
@@ -4597,7 +4655,9 @@ def enumrWrapM (c : String) (m : MethodDef) : MethodDef :=
 def enumrMethods : Methods :=
   enumrOwnMethods ++
     (enumerableMethods "Enumerator" ++ enumMoreMethods "Enumerator" false ++ enumZipMinmaxMethods "Enumerator" ++
-      enumSliceWhenMethods "Enumerator").map (fun m => enumrWrapM "Enumerator" { m with body := m.body.eachTo "%each_pack" })
+      enumSliceWhenMethods "Enumerator").map (fun m =>
+        let m' := enumrWrapM "Enumerator" { m with body := m.body.eachTo "%each_pack" }
+        if enumValsNames.any (fun f => methodKey "Enumerator" f == m.name) then { m' with body := enumrValsE m'.body } else m')
 
 /-- 組み込みのクラス `c` で、Enumerable の本体にない（自分で定義する）メソッドの、ブロックなしの呼び出しが作る Enumerator。
 名前と覚えるメソッドの名前、引数を1つとるか。 -/

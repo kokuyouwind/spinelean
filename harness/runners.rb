@@ -39,16 +39,61 @@ end
 
 def run_cruby(src, timeout: nil) = run([CRUBY, src], timeout:)
 
+# Spinel のコンパイル結果のキャッシュ。鍵は「ソースの中身 + Spinel の実行ファイルの中身とバージョン表示」の SHA256。
+# Spinel の版が変われば実行ファイルの中身が変わるので鍵も変わり、古いキャッシュは使われない。
+# SPINEL_CACHE=0 で無効にする。置き場は SPINEL_CACHE_DIR（既定は ROOT/.cache/spinel）。
+# 時間切れのコンパイルは入れない。
+SPINEL_CACHE_DIR = ENV.fetch("SPINEL_CACHE_DIR") { File.join(ROOT, ".cache", "spinel") }
+SPINEL_CACHE_ON = ENV["SPINEL_CACHE"] != "0"
+SPINEL_IDENTITY = {}
+
+def spinel_identity(spinel)
+  SPINEL_IDENTITY[spinel] ||= begin
+    ver, = Open3.capture2e(spinel, "--version")
+    require "digest"
+    "#{Digest::SHA256.file(spinel).hexdigest}:#{ver}"
+  end
+end
+
+def spinel_cache_key(src, spinel)
+  require "digest"
+  Digest::SHA256.hexdigest("#{spinel_identity(spinel)}\0#{File.binread(src)}")
+end
+
 # timeout を渡すと、コンパイルにも同じ時間切れをつける（コンパイルの時間切れは exc = "Timeout"）
 # spinel: で別の Spinel（harness/upstream_check.rb の upstream のビルド）を使える
 def run_spinel(src, build_dir, timeout: nil, spinel: SPINEL)
   exe = File.join(build_dir, File.basename(src, ".rb"))
+  dir = File.join(SPINEL_CACHE_DIR, spinel_cache_key(src, spinel)) if SPINEL_CACHE_ON
+  if dir && File.exist?(File.join(dir, "fail"))
+    return Result.new(stdout: "", status: -1, exc: File.read(File.join(dir, "fail"), encoding: "UTF-8"))
+  end
+  if dir && File.exist?(File.join(dir, "exe"))
+    # 書き込み中のファイルを実行する競合（ETXTBSY、終了ステータス 126）を避けるため、コピーせずキャッシュのものを直接動かす
+    return run([File.join(dir, "exe")], timeout:, mem: SPINEL_RUN_MEM)
+  end
   cmd = [spinel, src, "-o", exe]
   cmd = ["timeout", "-k", "2", timeout.to_s, *cmd] if timeout
   _, err, st = Open3.capture3(*cmd)
   return Result.new(stdout: "", status: st.exitstatus, exc: "Timeout") if timeout && [124, 137].include?(st.exitstatus)
-  return Result.new(stdout: "", status: -1, exc: "SpinelCompileError: #{err.lines.last}") unless st.success?
+  unless st.success?
+    msg = "SpinelCompileError: #{err.lines.last}"
+    spinel_cache_store(dir) { |tmp| File.write(File.join(tmp, "fail"), msg) } if dir
+    return Result.new(stdout: "", status: -1, exc: msg)
+  end
+  spinel_cache_store(dir) { |tmp| FileUtils.cp(exe, File.join(tmp, "exe")) } if dir
   run([exe], timeout:, mem: SPINEL_RUN_MEM)
+end
+
+# 並列の実行どうしがぶつからないよう、一時ディレクトリに作ってから rename で置く
+def spinel_cache_store(dir)
+  FileUtils.mkdir_p(File.dirname(dir))
+  tmp = "#{dir}.tmp#{Process.pid}"
+  FileUtils.mkdir_p(tmp)
+  yield tmp
+  File.rename(tmp, dir)
+rescue SystemCallError
+  FileUtils.rm_rf(tmp) if tmp
 end
 
 def run_lean(json, mode, timeout: nil)

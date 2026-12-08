@@ -61,7 +61,7 @@ theorem enumr_each_with_index_errW {ms : Methods} {k a n : Nat} {cl m : String} 
 止まり、渡された値でブロックの値がどれも truthy なら（途中で `break` しないなら）、`take_while` も同じ例外で止まる。 -/
 theorem enumr_take_while_errW {ms : Methods} {k a n : Nat} {cl m : String} {rv : Value} {c : Ctx} {h : Heap}
     {R : Nat → Heap → Value → Prop}
-    (hms : NoDef ms "Enumerator#take_while&")
+    (hms : NoDef ms "Enumerator#take_while&") (hvo : ValsOther h a)
     (hpack : ChunkErrW (· = h.length) (fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack")
       [.ref "Enumerator" a] { c with blk := some y } s) (fun _ => True) (h ++ [.arr []]) n R (.exc cl m rv))
     (Y : Blk) (st : St) (J : Nat → List Value → St → Prop) (hst : st.heap = h)
@@ -80,11 +80,17 @@ theorem enumr_take_while_errW {ms : Methods} {k a n : Nat} {cl m : String} {rv :
         J n vs { s' with env := e, frames := F } := by
   obtain ⟨h1, h2, h3⟩ := hms
   have hpr : enumrTakeWhileBody.hasProcRet = false := by decide
+  have hv := hvo.denote_eq
+  rw [← hst] at hv
+  have hv' : ∀ call body c' fr out, denote call (enumrValsE body) c'
+      ⟨[("%block", .bool true), ("self", .ref "Enumerator" a)], out, st.heap, fr⟩ =
+      denote call body c' ⟨[("%block", .bool true), ("self", .ref "Enumerator" a)], out, st.heap, fr⟩ :=
+    fun call body c' fr out => hv _ _ _ _ (by simp [curRef, ctorKey, selfKey, List.lookup]) rfl
   rw [table_succ]
   simp only [blockName] at h1 h2 h3 ⊢
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_enumrTakeWhile]
   simp only [invokeBuiltinO, invokeBlockO, enumMethod]
-  simp [enumrTakeWhileBody, enumNeedBlockE, denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, arrLit, allocO,
+  simp [hpr, Methods.find?, withHomeO, enumrTakeWhileBody, hv', enumrTakeWhileBodyP, enumNeedBlockE, denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, arrLit, allocO,
     enumPushE, Methods.find?, Expr.hasProcRet, Expr.hasProcRetList,
     withHomeO, selfVal, evalSelf, liftE, denoteArgs_nil, Env.set, Env.lookup, catchRetO, enumR, outOfModelE, bindO]
   subst hst
@@ -325,7 +331,7 @@ theorem enumr_chunk_take_while_errG {ms : Methods} {k a w b p : Nat} {fs : List 
       HeapUpd (fun j => h.length ≤ j) h s'.heap ∧
       ∃ (vs : List Value) (e : Env) (F : List Env), arrGet s'.heap h.length = some vs ∧
         RunsAtF (h.length + 1) s'.heap vs (chunkAccK (ks.zip ys)).2 ∧ I { s' with env := e, frames := F } := by
-  obtain ⟨s', hrun, hu, vs, e, F, hvl, hva, hI, hR⟩ := enumr_take_while_errW hms
+  obtain ⟨s', hrun, hu, vs, e, F, hvl, hva, hI, hR⟩ := enumr_take_while_errW hms (ValsOther.of_meth hf hmeth)
     (enumr_chunk_pack_errGF (k := k) hms0 hms1 hms2 hf hrecv hmeth hw ha hj hfuel hkey hstop hck) Y st
     (fun i vs s => I s ∧ RunsAtF (h.length + 1) s.heap vs ((chunkAccK (ks.zip ys)).2.take i)) hst
     (fun _ _ _ e ⟨hi, hr⟩ => ⟨hIe _ e hi, hr⟩) (fun _ _ _ t ⟨hi, hr⟩ => ⟨hIh _ t hi, hr.append t⟩)
