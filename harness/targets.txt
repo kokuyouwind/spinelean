@@ -73,6 +73,8 @@ tests/programs/enumerator_rev_rev_next_spec.rb EnumeratorRevRevNextSpec
 tests/programs/enumerator_rev_src_next_spec.rb EnumeratorRevSrcNextSpec
 tests/programs/enumerator_size_spec.rb EnumeratorSizeSpec
 tests/programs/enumr_partition.rb EnumrPartition
+tests/programs/enumr_two_apply.rb EnumrTwoApply
+tests/programs/enumr_two_uniq.rb EnumrTwoUniq
 tests/programs/even_odd.rb EvenOdd
 tests/programs/ewi_count_pred.rb EwiCountPred
 tests/programs/ewi_each_stops.rb EwiEachStops
