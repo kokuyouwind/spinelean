@@ -106,6 +106,7 @@ import SpinelSem.RecLazy
 import SpinelSem.RetryLemmas
 import SpinelSem.ReturnLemmas
 import SpinelSem.RevNextLemmas
+import SpinelSem.RevWiRevEachLemmas
 import SpinelSem.RevWiStopsLemmas
 import SpinelSem.ReverseEachLemmas
 import SpinelSem.RotateLemmas
