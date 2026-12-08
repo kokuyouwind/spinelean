@@ -19,6 +19,7 @@ tests/programs/array_shift_uniq.rb ArrayShiftUniq
 tests/programs/array_unshift_float.rb ArrayUnshiftFloat
 tests/programs/aseq_map_exc.rb AseqMapExc
 tests/programs/aseq_self.rb AseqSelf
+tests/programs/aseq_slice_cons_wi_rev.rb AseqSliceConsWiRev
 tests/programs/bag.rb Bag
 tests/programs/binary_search.rb BinarySearch
 tests/programs/block_return_search.rb BlockReturnSearch
