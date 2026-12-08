@@ -1,5 +1,6 @@
 import SpinelSem.MapExcLemmas
 import SpinelSem.WithIndexLemmas
+import SpinelSem.TmpWriteProtocol
 
 /-!
 # `with_index` の Enumerator を、同じ Enumerator の `next` を呼ぶブロックで回す
@@ -28,20 +29,18 @@ theorem EnumSt.wiRecv {h : Heap} {a b i : Nat} {off : Int} {pk : Option Value}
   obtain ⟨fs, hf, hr, hm, ha, -⟩ := hE
   exact ⟨fs, hf, hr, hm, ha⟩
 
-/-- **`with_index(off)` の Enumerator の `%each_pack`（Enumerator 自身を書き換えてよく、例外で抜けてよい形）**: 番地 `a` の
-Enumerator が番地 `b` の Enumerator の `with_index(off)` を覚えていて（呼ぶときの状態の前提 `WiRecv`）、`b` の `%each_pack` が
-値 `R0 i` を順にブロックに渡す（`ChunkStopsE`。`b` の前提 `Pb` はヒープだけで決まる）なら、`a` の `%each_pack` は `i` 番目に組
-`[x, off + i]`（ヒープの末尾に置く新しい配列。`x` は `R0 i` を満たす）を渡す。ブロックは途中で `break` か例外で抜けてよい。
-`R0` はヒープの末尾に足しても保たれ、添字 `off + j` が整数のモードに収まること。 -/
-theorem wi_chunkStopsE {W : Nat → Prop} {ms : Methods} {k a b n : Nat} {off : Int} {c : Ctx} {h : Heap}
+/-- **`with_index(off)` の Enumerator の `%each_pack`（中が回しているあいだだけ番地を書き換える形）**: `wi_chunkStopsE` の、中の
+Enumerator `b` の `%each_pack` の約束を `ChunkStopsET`（回しているあいだだけ番地 `T` を書き換えて戻す）で受け取る形。`with_index` は
+組の配列をヒープの末尾に足すだけなので、同じ `T` の約束になる。`T` が空の場合が `wi_chunkStopsE`。 -/
+theorem wi_chunkStopsET {W T : Nat → Prop} {ms : Methods} {k a b n : Nat} {off : Int} {c : Ctx} {h : Heap}
     {Pb : Heap → Prop} {R0 : Nat → Heap → Value → Prop}
     (hms : EnumrFree ms) (hwi : NoDef ms "Enumerator#with_index&")
-    (hb : ChunkStopsE W (fun y st => table ms (k + 2) (blockName "Enumerator#%each_pack") [.ref "Enumerator" b]
+    (hb : ChunkStopsET W T (fun y st => table ms (k + 2) (blockName "Enumerator#%each_pack") [.ref "Enumerator" b]
       { c with blk := some y } st) (fun st => Pb st.heap) h n R0)
     (hmono : RMono R0) (hfit : ∀ j : Nat, j ≤ n → Fits c.mode (off + j)) :
-    ChunkStopsE W (fun y st => table ms (k + 4) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a]
+    ChunkStopsET W T (fun y st => table ms (k + 4) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a]
       { c with blk := some y } st) (fun st => WiRecv st.heap a b off ∧ Pb st.heap) h n (wiR R0 off h.length) := by
-  intro y st J Q ⟨⟨fs, hf, hrecv, hmeth, harg⟩, hPb⟩ hst hJ hJh h0 hy
+  intro y st J Q ⟨⟨fs, hf, hrecv, hmeth, harg⟩, hPb⟩ hst hJ hJT hQT h0 hy
   obtain ⟨h1, h2, h3⟩ := hms "Enumerator#%each_pack&" (by decide)
   show ∃ r s', table ms ((k + 3) + 1) _ _ _ st = (r, s') ∧ _
   rw [table_succ]
@@ -88,7 +87,7 @@ theorem wi_chunkStopsE {W : Nat → Prop} {ms : Methods} {k a b n : Nat} {off : 
   let Q' : Error → St → Prop := fun e s => (∃ d w, e = .brkOut d w ∧ d < st.frames.length ∧
       ∀ E : Env, Q e { s with env := E, frames := s.frames.tail.tail }) ∨
     (∃ cl m rv, e = .exc cl m rv ∧ ∀ E : Env, Q e { s with env := E, frames := s.frames.tail.tail })
-  have hstep : ∀ i (_ : i < n) s v, J' i s → HeapUpd W h s.heap → R0 i s.heap v →
+  have hstep : ∀ i (_ : i < n) s v, J' i s → HeapUpd (fun j => W j ∨ T j) h s.heap → R0 i s.heap v →
       (∃ v' s', Y2 [v] s = (.ok v', s') ∧ s'.env = s.env ∧ HeapUpd W s.heap s'.heap ∧ J' (i + 1) s') ∨
       (∃ d w s', Y2 [v] s = (.error (.brkOut d w), s') ∧ d < S2.frames.length ∧ ∀ E : Env, Q' (.brkOut d w) { s' with env := E }) ∨
       (∃ cl m rv s', Y2 [v] s = (.error (.exc cl m rv), s') ∧ ∀ E : Env, Q' (.exc cl m rv) { s' with env := E }) := by
@@ -97,7 +96,7 @@ theorem wi_chunkStopsE {W : Nat → Prop} {ms : Methods} {k a b n : Nat} {off : 
     let Ey : Env := (P.set enumX v).set enumY (.int (off + i))
     let Sy : St := { env := Ey, out := s.out, heap := s.heap ++ [arrO], frames := F }
     have hJy : J i Sy := by
-      have := hJh i _ [arrO] (hJ i _ Ey hJF)
+      have := hJT i _ (s.heap ++ [arrO]) (hJ i _ Ey hJF) (HeapUpd.append _ _ _)
       exact this
     have hRy : wiR R0 off h.length i Sy.heap (.ref "Array" s.heap.length) := by
       refine ⟨s.heap.length, v, rfl, hus.1, by simp [Sy, arrO], hmono _ _ _ _ hR⟩
@@ -122,7 +121,7 @@ theorem wi_chunkStopsE {W : Nat → Prop} {ms : Methods} {k a b n : Nat} {off : 
     have hWi' : (V.set enumX v).lookup "%i" = .int (off + i) := by
       rw [Env.lookup_set_of_ne _ _ (by decide)]; simp [env_lookup_eq, hWi]
     have hfi : Fits c.mode (off + i + 1) := by have := hfit (i + 1) (by omega); simpa [Int.add_assoc] using this
-    have huy : HeapUpd W h Sy.heap := hus.trans (HeapUpd.append _ _ _)
+    have huy : HeapUpd (fun j => W j ∨ T j) h Sy.heap := hus.trans (HeapUpd.append _ _ _)
     rcases hy i hi Sy (.ref "Array" s.heap.length) hJy huy hRy with
       ⟨v', s', h1, he1, hu1, hJ1⟩ | ⟨dd, w, s', h1, hdd, hQ⟩ | ⟨cl, m, rv, s', h1, hQ⟩
     · left
@@ -160,10 +159,15 @@ theorem wi_chunkStopsE {W : Nat → Prop} {ms : Methods} {k a b n : Nat} {off : 
   have hJe : ∀ i s (e : Env), J' i s → J' i { s with env := e } := by
     intro i s e ⟨hin, V, P, F, hsf, r1, r2, r3, r4, r5, r6, r7, r8, hJF⟩
     exact ⟨hin, V, P, F, hsf, r1, r2, r3, r4, r5, r6, r7, r8, hJ _ _ e hJF⟩
-  have hJt : ∀ i s (t : Heap), J' i s → J' i { s with heap := s.heap ++ t } := by
-    intro i s t ⟨hin, V, P, F, hsf, r1, r2, r3, r4, r5, r6, r7, r8, hJF⟩
-    exact ⟨hin, V, P, F, hsf, r1, r2, r3, r4, r5, r6, r7, r8, hJh _ _ t hJF⟩
-  obtain ⟨r, sf, hcall, hcase⟩ := hb Y2 S2 J' Q' hPb hst hJe hJt hJ0 hstep
+  have hJT' : ∀ i s (H : Heap), J' i s → HeapUpd T s.heap H → J' i { s with heap := H } := by
+    intro i s H ⟨hin, V, P, F, hsf, r1, r2, r3, r4, r5, r6, r7, r8, hJF⟩ hu
+    exact ⟨hin, V, P, F, hsf, r1, r2, r3, r4, r5, r6, r7, r8, hJT _ _ H hJF hu⟩
+  have hQT' : ∀ e s (H : Heap), Q' e s → HeapUpd T s.heap H → H.length = s.heap.length → Q' e { s with heap := H } := by
+    intro e s H hq hu hl
+    rcases hq with ⟨d, w, rfl, hd, hQ⟩ | ⟨cl, m, rv, rfl, hQ⟩
+    · exact .inl ⟨d, w, rfl, hd, fun E => hQT _ _ H (hQ E) hu hl⟩
+    · exact .inr ⟨cl, m, rv, rfl, fun E => hQT _ _ H (hQ E) hu hl⟩
+  obtain ⟨r, sf, hcall, hcase⟩ := hb Y2 S2 J' Q' hPb hst hJe hJT' hQT' hJ0 hstep
   have hcall' : table ms (k + 2) (blockName (methodKey "Enumerator" "%each_pack")) [Value.ref "Enumerator" b]
       { mode := c.mode, fuel := c.fuel, blk := some Y2 }
       { env := W1, out := st.out, heap := st.heap, frames := W1 :: P0 :: st.frames } = (r, sf) := hcall
@@ -178,6 +182,21 @@ theorem wi_chunkStopsE {W : Nat → Prop} {ms : Methods} {k a b n : Nat} {off : 
     exact ⟨_, _, ⟨rfl, rfl⟩, .inr ⟨_, rfl, hQ _⟩⟩
   · simp [popFrameSt]
     exact ⟨_, _, ⟨rfl, rfl⟩, .inr ⟨_, rfl, by simpa using hQ _⟩⟩
+
+/-- **`with_index(off)` の Enumerator の `%each_pack`（Enumerator 自身を書き換えてよく、例外で抜けてよい形）**: 番地 `a` の
+Enumerator が番地 `b` の Enumerator の `with_index(off)` を覚えていて（呼ぶときの状態の前提 `WiRecv`）、`b` の `%each_pack` が
+値 `R0 i` を順にブロックに渡す（`ChunkStopsE`。`b` の前提 `Pb` はヒープだけで決まる）なら、`a` の `%each_pack` は `i` 番目に組
+`[x, off + i]`（ヒープの末尾に置く新しい配列。`x` は `R0 i` を満たす）を渡す。ブロックは途中で `break` か例外で抜けてよい。
+`R0` はヒープの末尾に足しても保たれ、添字 `off + j` が整数のモードに収まること。 -/
+theorem wi_chunkStopsE {W : Nat → Prop} {ms : Methods} {k a b n : Nat} {off : Int} {c : Ctx} {h : Heap}
+    {Pb : Heap → Prop} {R0 : Nat → Heap → Value → Prop}
+    (hms : EnumrFree ms) (hwi : NoDef ms "Enumerator#with_index&")
+    (hb : ChunkStopsE W (fun y st => table ms (k + 2) (blockName "Enumerator#%each_pack") [.ref "Enumerator" b]
+      { c with blk := some y } st) (fun st => Pb st.heap) h n R0)
+    (hmono : RMono R0) (hfit : ∀ j : Nat, j ≤ n → Fits c.mode (off + j)) :
+    ChunkStopsE W (fun y st => table ms (k + 4) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a]
+      { c with blk := some y } st) (fun st => WiRecv st.heap a b off ∧ Pb st.heap) h n (wiR R0 off h.length) :=
+  chunkStopsE_of_ET (wi_chunkStopsET hms hwi (chunkStopsET_of_E hb) hmono hfit)
 
 /-- **配列の `each` の Enumerator の `with_index(off)` の Enumerator の `%each_pack`**: 番地 `b` の Enumerator が番地 `p` の配列
 `xs` の `each` を覚えていれば、`with_index(off)` の Enumerator（番地 `a`）の `%each_pack` は `i` 番目に組 `[xs[i], off + i]` を渡す

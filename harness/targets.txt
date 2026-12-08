@@ -100,7 +100,9 @@ tests/programs/grades.rb Grades
 tests/programs/group_mutating.rb GroupMutating
 tests/programs/group_raise.rb GroupRaise
 tests/programs/group_tally_enum.rb GroupTallyEnum
+tests/programs/hash_each_rev.rb HashEachRev
 tests/programs/hash_eq.rb HashEq
+tests/programs/hash_wi_rev.rb HashWiRev
 tests/programs/index_stats.rb IndexStats
 tests/programs/inherit.rb Inherit
 tests/programs/inherit_exc.rb InheritExc

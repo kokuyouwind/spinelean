@@ -1,4 +1,5 @@
 import SpinelSem.UniqEnumLemmas
+import SpinelSem.TmpWriteProtocol
 
 /-!
 # ブロックなしの Range・include Enumerable の `uniq`
@@ -80,11 +81,6 @@ theorem uniq_nb_step {call : Callee} {c : Ctx} {L : Nat} (P : St → Prop)
 theorem builtinEnumTarget_rangeUniqNB :
     builtinEnumTarget? "Range#uniq" = some (enumMethod "Range" "uniq" [] [] enumUniqE, false) := by
   with_unfolding_all rfl
-
-/-- 番地 `L` 以降だけを書き換えても、`L` より前の番地は変わらない（`HeapUpd` の形）。 -/
-theorem HeapUpd.set_ge {W : Nat → Prop} {H0 H : Heap} {j : Nat} (o : HeapObj) (hj : H0.length ≤ j) (h : HeapUpd W H0 H) :
-    HeapUpd W H0 (H.set j o) :=
-  ⟨by simpa using h.1, fun q hq hw => by rw [List.getElem?_set_ne (by omega)]; exact h.2 q hq hw⟩
 
 /-- 要素のキーがどれも違うなら、`uniqByL` は元の列のまま。 -/
 theorem uniqByL_of_nodup {α β : Type} [DecidableEq β] {f : α → β} {xs : List α} (h : (xs.map f).Nodup) :
