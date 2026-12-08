@@ -106,6 +106,7 @@ tests/programs/group_tally_enum.rb GroupTallyEnum
 tests/programs/hash_each_rev.rb HashEachRev
 tests/programs/hash_eq.rb HashEq
 tests/programs/hash_slice_cons_contents.rb HashSliceConsContents
+tests/programs/hash_slice_cons_direct.rb HashSliceConsDirect
 tests/programs/hash_slice_cons_each.rb HashSliceConsEach
 tests/programs/hash_slice_cons_wi_rev.rb HashSliceConsWiRev
 tests/programs/hash_wi_rev.rb HashWiRev
