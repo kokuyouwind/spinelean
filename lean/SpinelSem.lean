@@ -7,6 +7,7 @@ import SpinelSem.ArrayIndexLemmas
 import SpinelSem.AseqLemmas
 import SpinelSem.AseqSelfLemmas
 import SpinelSem.AseqSizeLemmas
+import SpinelSem.AseqSliceConsWiRevLemmas
 import SpinelSem.AseqSumLemmas
 import SpinelSem.BlockBuiltinLemmas
 import SpinelSem.BlockReturnLemmas
