@@ -4247,6 +4247,15 @@ def enumrRestartableE : Expr :=
     (.ite (.isA (.ivar enumrRecv) "Integer") (.bool true)
       (.ite (.isA (.ivar enumrRecv) "Range") (.bool true) (.binop .eq (.ivar enumrMeth) (.sym aseqName))))
 
+/-- `x.m(&:sym)` の読み替え（`harness/ast.rb` の `sym_block_call`。docs/decisions/2026-12-08-symbol-block.md）が、レシーバの Enumerator に
+確かめる（`%sym_ok`）。ブロックに値を2つ渡すもの（`each_with_index`・`with_index`・`each_with_object`）か、それを元をたどった受け手に持つ
+ものは、Enumerable の本体に2つの値を配列1つにまとめて渡す（`%each_pack`）ので、`{ |x| x.sym }` に読んだブロックは CRuby の `&:sym`
+（2つの値を sym のレシーバと引数に分ける）と違う。意味論の対象外にする。ほかは自分を返す。 -/
+def enumrSymOkE : Expr :=
+  .caseWhen (.ivar enumrMeth) [[CasePat.sym "each_with_index", CasePat.sym "with_index", CasePat.sym "each_with_object"]]
+    [outOfModelE "&:sym to an Enumerator whose block gets two values",
+     .ite (.isA (.ivar enumrRecv) "Enumerator") (.seq (.send (.ivar enumrRecv) "%sym_ok" []) .self) .self]
+
 /-- `next`・`peek` を意味論で扱えるか（扱えなければ意味論の対象外）。レシーバが Enumerator（`with_index` など）ならその Enumerator に聞く
 （自分が `each_slice`・`each_cons`・`reverse_each` なら意味論の対象外。ただし元をたどった受け手が書き換えられない値
 なら（`enumrRestartableE`）扱う）。
@@ -4538,7 +4547,8 @@ def enumrAseqMethods : Methods :=
    enumMethod "Enumerator" "end" [] [] (aseqOrE "end" (.send (.ivar enumrRecv) "[]" [.int 2])),
    enumMethod "Enumerator" "step" [] [] (aseqOrE "step" (.send (.ivar enumrRecv) "[]" [.int 3])),
    enumMethod "Enumerator" "exclude_end?" [] [] (aseqOrE "exclude_end?" (.send (.ivar enumrRecv) "[]" [.int 4])),
-   enumMethod "Enumerator" "%restartable" [] [] enumrRestartableE]
+   enumMethod "Enumerator" "%restartable" [] [] enumrRestartableE,
+   enumMethod "Enumerator" "%sym_ok" [] [] enumrSymOkE]
 
 /-- Enumerator のメソッド（Enumerable の本体の前に置き、同じ名前なら先に見つかる）。 -/
 def enumrOwnMethods : Methods :=
