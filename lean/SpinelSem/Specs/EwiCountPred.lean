@@ -3,6 +3,7 @@ import SpinelSem.FromRuby.EwiCountPred
 import SpinelSem.EwiPackStopsLemmas
 import SpinelSem.EnumrTwoCountLemmas
 import SpinelSem.EnumrTwoPredLemmas
+import SpinelSem.EnumrTwoUniqLemmas
 
 /-!
 # tests/programs/ewi_count_pred.rb の定理
@@ -45,16 +46,6 @@ theorem ecpMs_nodef (f : String)
       "Array#each_with_index"]) : NoDef ecpMs f := by
   simp only [List.mem_cons, List.mem_nil_iff, or_false] at hf
   rcases hf with rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
-
-/-- `ewiR` の値は、`i` 番目の要素と添字の組 `[ys[i], i]`。 -/
-theorem ewiR_get {ys : List Value} {lo i : Nat} {H : Heap} {p : Nat} {x0 x1 : Value}
-    (hR : ewiR ys lo i H (.ref "Array" p)) (hp : arrGet H p = some [x0, x1]) :
-    ∃ hi : i < ys.length, x0 = ys[i] ∧ x1 = .int i := by
-  obtain ⟨q, hq, -, hi, hg⟩ := hR
-  cases hq
-  rw [hp] at hg
-  simp only [Option.some.injEq, List.cons.injEq, and_true] at hg
-  exact ⟨hi, hg.1, hg.2⟩
 
 /-!
 ### 要素だけを受けるブロックの `count`
