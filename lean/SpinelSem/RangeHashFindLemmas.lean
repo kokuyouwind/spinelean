@@ -199,7 +199,7 @@ theorem range_any_call {ms : Methods} {k : Nat} {lo up : Int} {x : Bool} {c : Ct
 
 /-! ## Hash: 組の配列を1つずつ渡す `%each_assoc` -/
 
-instance : EnumBuiltin "Hash" enumAssocEach true := ⟨by decide⟩
+instance : EnumBuiltin "Hash" enumAssocEach true := ⟨by decide, by decide⟩
 
 theorem hashGet_append_left {h ys : Heap} {a : Nat} {es : List (Value × Value)} {d : Value} {n : Nat}
     (ha : hashGet h a = some (es, d, n)) : hashGet (h ++ ys) a = some (es, d, n) := by

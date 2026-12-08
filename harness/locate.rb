@@ -115,6 +115,9 @@ module SpinelLocate
 
     def def_json(node)
       return super unless @trace
+      # `<=>` の本体には印を入れない。Array#sort は `<=>` が出力もヒープも変えないときだけ意味論で並べる
+      # （docs/decisions/2026-12-08-user-cmp-sort.md）ので、印の puts と呼び出しを包む配列で止まり方が変わってしまう
+      return untraced { super } if node.name == :<=>
       saved = @trace_owner
       @trace_owner = if @trace_class
                        node.receiver ? "#{@trace_class}.#{node.name}" : "#{@trace_class}##{node.name}"
@@ -137,6 +140,13 @@ module SpinelLocate
       h = super
       return h unless @trace
       h.merge(body: SpinelLocate.seq(block_mark(node), h[:body]))
+    end
+
+    def untraced
+      @trace = false
+      yield
+    ensure
+      @trace = true
     end
 
     def block_mark(node) = SpinelLocate.mark(["b", node.location.start_line, @trace_owner].compact.join(" "))

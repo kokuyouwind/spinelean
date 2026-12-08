@@ -14,9 +14,9 @@ docs/decisions/2026-12-05-range-last.md。
 
 namespace SpinelSem
 
-instance : EnumBuiltin "Range" "begin" false := ⟨by decide⟩
-instance : EnumBuiltin "Range" "end" false := ⟨by decide⟩
-instance : EnumBuiltin "Range" "exclude_end?" false := ⟨by decide⟩
+instance : EnumBuiltin "Range" "begin" false := ⟨by decide, by decide⟩
+instance : EnumBuiltin "Range" "end" false := ⟨by decide, by decide⟩
+instance : EnumBuiltin "Range" "exclude_end?" false := ⟨by decide, by decide⟩
 
 /-! ## `Range#first(n)` -/
 

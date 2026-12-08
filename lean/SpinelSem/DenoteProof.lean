@@ -1182,6 +1182,60 @@ theorem binopD_eventually {mode : IntMode} {inv : String → List Value → St �
   · rw [hg] at h; simp only [hg]; exact hi _ _ _ h
   · exact Eventually.of fun _ => hr _ _
 
+/-- `%obj_cmp` の結果の検査（`pureCmpO`）は fuel 切れを残す。 -/
+theorem pureCmpO_conv {r : Outcome Value} {st : St} (h : Conv (pureCmpO r st)) : Conv r := by
+  obtain ⟨r1, s⟩ := r
+  intro hr
+  simp only at hr
+  subst hr
+  exact h rfl
+
+theorem objCmpO_congr {inv inv' : String → List Value → St → Outcome Value} {vs : List Value} {st : St}
+    (hi : ∀ g ws s, Conv (inv g ws s) → inv' g ws s = inv g ws s) (h : Conv (objCmpO inv vs st)) :
+    objCmpO inv' vs st = objCmpO inv vs st := by
+  rcases vs with _ | ⟨x, _ | ⟨y, _ | ⟨z, zs⟩⟩⟩ <;> simp only [objCmpO] at h ⊢
+  rw [hi _ _ _ (pureCmpO_conv h)]
+
+theorem objCmpO_eventually {inv : String → List Value → St → Outcome Value}
+    {I : Nat → String → List Value → St → Outcome Value} {vs : List Value} {st : St}
+    (hi : ∀ g ws s, Conv (inv g ws s) → Eventually (fun F => I F g ws s = inv g ws s))
+    (h : Conv (objCmpO inv vs st)) : Eventually (fun F => objCmpO (I F) vs st = objCmpO inv vs st) := by
+  rcases vs with _ | ⟨x, _ | ⟨y, _ | ⟨z, zs⟩⟩⟩
+  · exact Eventually.of fun _ => rfl
+  · exact Eventually.of fun _ => rfl
+  · simp only [objCmpO] at h ⊢
+    exact (hi _ _ _ (pureCmpO_conv h)).mono fun F hF => by rw [hF]
+  · exact Eventually.of fun _ => rfl
+
+theorem aryObjSendO_congr {mode : IntMode} {inv inv' : String → List Value → St → Outcome Value} {a : Nat} {f : String}
+    {vs : List Value} {st : St}
+    (hi : ∀ g ws s, Conv (inv g ws s) → inv' g ws s = inv g ws s) (h : Conv (aryObjSendO mode inv a f vs st)) :
+    aryObjSendO mode inv' a f vs st = aryObjSendO mode inv a f vs st := by
+  unfold aryObjSendO at h ⊢
+  by_cases hc : f = "%obj_cmp"
+  · simp only [hc, ite_true] at h ⊢
+    exact objCmpO_congr hi h
+  · simp only [hc, ite_false] at h ⊢
+    by_cases hr : objCmpRoute vs (arrGet st.heap a) = true
+    · simp only [hr, ite_true] at h ⊢
+      exact hi _ _ _ h
+    · simp only [hr, Bool.false_eq_true, ite_false]
+
+theorem aryObjSendO_eventually {mode : IntMode} {inv : String → List Value → St → Outcome Value}
+    {I : Nat → String → List Value → St → Outcome Value} {a : Nat} {f : String} {vs : List Value} {st : St}
+    (hi : ∀ g ws s, Conv (inv g ws s) → Eventually (fun F => I F g ws s = inv g ws s))
+    (h : Conv (aryObjSendO mode inv a f vs st)) :
+    Eventually (fun F => aryObjSendO mode (I F) a f vs st = aryObjSendO mode inv a f vs st) := by
+  unfold aryObjSendO at h ⊢
+  by_cases hc : f = "%obj_cmp"
+  · simp only [hc, ite_true] at h ⊢
+    exact objCmpO_eventually hi h
+  · simp only [hc, ite_false] at h ⊢
+    by_cases hr : objCmpRoute vs (arrGet st.heap a) = true
+    · simp only [hr, ite_true] at h ⊢
+      exact hi _ _ _ h
+    · exact Eventually.of fun _ => by simp only [hr, Bool.false_eq_true, ite_false]
+
 /-- レシーバつきの呼び出しは、呼び出し先が（fuel 切れでなければ）等しいなら等しい。 -/
 theorem dispatchO_congr {mode : IntMode} {inv inv' : String → List Value → St → Outcome Value} {v : Value}
     {f : String} {vs : List Value} {st : St}
@@ -1208,7 +1262,11 @@ theorem dispatchO_congr {mode : IntMode} {inv inv' : String → List Value → S
       by_cases hf : enumFallback "Array" f false = true
       · simp only [hf, ite_true] at h ⊢
         exact hi _ _ _ h
-      · simp only [hf, Bool.false_eq_true, ite_false]
+      · simp only [hf, Bool.false_eq_true, ite_false] at h ⊢
+        by_cases hm : f = "min" ∨ f = "max" ∨ f = "sort" ∨ f = "%obj_cmp"
+        · simp only [hm, ite_true] at h ⊢
+          exact aryObjSendO_congr hi h
+        · simp only [hm, ite_false]
     · simp only [hA, ite_false] at h ⊢
       by_cases hH : c = "Hash"
       · subst hH
@@ -1298,7 +1356,11 @@ theorem dispatchO_eventually {mode : IntMode} {inv : String → List Value → S
       by_cases hf : enumFallback "Array" f false = true
       · simp only [hf, ite_true] at h ⊢
         exact hi _ _ _ h
-      · exact Eventually.of fun _ => by simp only [hf, Bool.false_eq_true, ite_false]
+      · simp only [hf, Bool.false_eq_true, ite_false] at h ⊢
+        by_cases hm : f = "min" ∨ f = "max" ∨ f = "sort" ∨ f = "%obj_cmp"
+        · simp only [hm, ite_true] at h ⊢
+          exact aryObjSendO_eventually hi h
+        · exact Eventually.of fun _ => by simp only [hm, ite_false]
     · simp only [hA, ite_false] at h ⊢
       by_cases hH : c = "Hash"
       · subst hH
