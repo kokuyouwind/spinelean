@@ -230,18 +230,15 @@ theorem ConsInv.append {J : Nat → St → Prop} {ys : List Value} {n a : Nat} {
 theorem consPart_length_le {ys : List Value} {n i : Nat} (hi : i ≤ ys.length) : (consPart ys n i).length ≤ n := by
   rw [consPart_length hi]; omega
 
-/-- **`each_cons` の `%each_pack` に渡すブロックの1回ぶん**: `i` 番目の値を窓に足し（`n` 個たまっていれば先頭を落とした写しにしてから）、
-`n` 個たまったら写しを利用者のブロックに渡す。利用者のブロックが `break` か例外で抜けたら、そのまま抜ける（例外のときは積んだ変数を戻す）。利用者のブロックは、呼び出しの後に
-作った番地を書き換えない（`hWt`）。
-中の `%each_pack` に渡すブロックが書き換えてよい番地を `Wi` に一般化した（以前は `Wi j` が `W j ∨ h.length ≤ j`）。
-`Wi` は利用者のブロックが書き換えてよい番地 `W` を含み、呼び出しの前の番地では `W` を越えない。新しく作る窓の配列の番地
-（ブロックを呼んだ時点のヒープより後ろ）は `Wi` に入る（`hfresh`）。 -/
-theorem cons_blk_stepE {W Wi : Nat → Prop} {ms : Methods} {k a n : Nat} {c : Ctx} {Y : Blk} {h : Heap} {ys : List Value}
+/-- **`each_cons` の `%each_pack` に渡すブロックの1回ぶん（窓の配列が新しいことつき）**: `cons_blk_stepE` の、利用者のブロックに渡す
+窓の写しの番地が呼び出しの前のヒープ `h` より後ろにあることも渡す形。 -/
+theorem cons_blk_stepEF {W Wi : Nat → Prop} {ms : Methods} {k a n : Nat} {c : Ctx} {Y : Blk} {h : Heap} {ys : List Value}
     {J : Nat → St → Prop} {Q : Error → St → Prop} {Fl : Nat} (hn : 0 < n) (hn' : n < 2 ^ 62) (hfuel : ys.length < c.fuel)
     (hWt : ∀ j, h.length ≤ j → ¬ W j) (hWin : ∀ j, Wi j → W j ∨ h.length ≤ j) (hWW : ∀ j, W j → Wi j)
     (hJe : ∀ i s (e : Env), J i s → J i { s with env := e })
     (hJh : ∀ i s (t : Heap), J i s → J i { s with heap := s.heap ++ t })
-    (hY : ∀ j, j < ys.length + 1 - n → ∀ s v, J j s → HeapUpd W h s.heap → eachConsR ys n j s.heap v →
+    (hY : ∀ j, j < ys.length + 1 - n → ∀ s v, J j s → HeapUpd W h s.heap →
+      eachConsR ys n j s.heap v → (∃ q, v = .ref "Array" q ∧ h.length ≤ q) →
       (∃ v' s', Y [v] s = (.ok v', s') ∧ s'.env = s.env ∧ HeapUpd W s.heap s'.heap ∧ J (j + 1) s') ∨
       (∃ d w s', Y [v] s = (.error (.brkOut d w), s') ∧ d < Fl ∧ ∀ E : Env, Q (.brkOut d w) { s' with env := E }) ∨
       (∃ cl m rv s', Y [v] s = (.error (.exc cl m rv), s') ∧ ∀ E : Env, Q (.exc cl m rv) { s' with env := E }))
@@ -296,7 +293,8 @@ theorem cons_blk_stepE {W Wi : Nat → Prop} {ms : Methods} {k a n : Nat} {c : C
       have hUT : HeapUpd W h T.heap := heapUpd_tail_iff.1 (((hu.trans hu2).trans (HeapUpd.append _ _ _)).mono hWin)
       have hRT : eachConsR ys (i + 1) 0 T.heap (.ref "Array" H2.length) :=
         ⟨_, rfl, by rw [← hwin]; simp [T, arrGet]⟩
-      rcases hY 0 hlt T _ hJT hUT hRT with ⟨v', s3, hY2, he3, hu3, hJ3⟩ | ⟨d, w, s3, hY2, hd, hQ⟩ |
+      rcases hY 0 hlt T _ hJT hUT hRT
+          ⟨_, rfl, by have := hu.1; simp only [H2, List.length_set]; omega⟩ with ⟨v', s3, hY2, he3, hu3, hJ3⟩ | ⟨d, w, s3, hY2, hd, hQ⟩ |
           ⟨cl, m, rv, s3, hY2, hQ⟩
       · simp only [T] at hY2 he3 hu3
         rw [hY2]
@@ -367,7 +365,8 @@ theorem cons_blk_stepE {W Wi : Nat → Prop} {ms : Methods} {k a n : Nat} {c : C
       simp only [T, S, List.append_assoc]; exact HeapUpd.append _ _ _
     have hRT : eachConsR ys n (i + 1 - n) T.heap (.ref "Array" (S ++ [HeapObj.arr (consPart ys n (i + 1))]).length) :=
       ⟨_, rfl, by rw [← consPart_win (by omega)]; simp [T, arrGet]⟩
-    rcases hY (i + 1 - n) hlt T _ hJT hUT hRT with ⟨v', s3, hY2, he3, hu3, hJ3⟩ | ⟨d, w, s3, hY2, hd, hQ⟩ |
+    rcases hY (i + 1 - n) hlt T _ hJT hUT hRT
+        ⟨_, rfl, by have := hu.1; simp only [S, List.length_append]; omega⟩ with ⟨v', s3, hY2, he3, hu3, hJ3⟩ | ⟨d, w, s3, hY2, hd, hQ⟩ |
         ⟨cl, m, rv, s3, hY2, hQ⟩
     · simp only [T] at hY2 he3 hu3
       rw [hY2]
@@ -396,6 +395,34 @@ theorem cons_blk_stepE {W Wi : Nat → Prop} {ms : Methods} {k a n : Nat} {c : C
       rw [hY2]
       right; right
       exact ⟨cl, m, rv, _, rfl, fun E' => by simpa using hQ E'⟩
+
+/-- **`each_cons` の `%each_pack` に渡すブロックの1回ぶん**: `i` 番目の値を窓に足し（`n` 個たまっていれば先頭を落とした写しにしてから）、
+`n` 個たまったら写しを利用者のブロックに渡す。利用者のブロックが `break` か例外で抜けたら、そのまま抜ける（例外のときは積んだ変数を戻す）。利用者のブロックは、呼び出しの後に
+作った番地を書き換えない（`hWt`）。
+中の `%each_pack` に渡すブロックが書き換えてよい番地を `Wi` に一般化した（以前は `Wi j` が `W j ∨ h.length ≤ j`）。
+`Wi` は利用者のブロックが書き換えてよい番地 `W` を含み、呼び出しの前の番地では `W` を越えない。新しく作る窓の配列の番地
+（ブロックを呼んだ時点のヒープより後ろ）は `Wi` に入る（`hfresh`）。`cons_blk_stepEF` の系。 -/
+theorem cons_blk_stepE {W Wi : Nat → Prop} {ms : Methods} {k a n : Nat} {c : Ctx} {Y : Blk} {h : Heap} {ys : List Value}
+    {J : Nat → St → Prop} {Q : Error → St → Prop} {Fl : Nat} (hn : 0 < n) (hn' : n < 2 ^ 62) (hfuel : ys.length < c.fuel)
+    (hWt : ∀ j, h.length ≤ j → ¬ W j) (hWin : ∀ j, Wi j → W j ∨ h.length ≤ j) (hWW : ∀ j, W j → Wi j)
+    (hJe : ∀ i s (e : Env), J i s → J i { s with env := e })
+    (hJh : ∀ i s (t : Heap), J i s → J i { s with heap := s.heap ++ t })
+    (hY : ∀ j, j < ys.length + 1 - n → ∀ s v, J j s → HeapUpd W h s.heap → eachConsR ys n j s.heap v →
+      (∃ v' s', Y [v] s = (.ok v', s') ∧ s'.env = s.env ∧ HeapUpd W s.heap s'.heap ∧ J (j + 1) s') ∨
+      (∃ d w s', Y [v] s = (.error (.brkOut d w), s') ∧ d < Fl ∧ ∀ E : Env, Q (.brkOut d w) { s' with env := E }) ∨
+      (∃ cl m rv s', Y [v] s = (.error (.exc cl m rv), s') ∧ ∀ E : Env, Q (.exc cl m rv) { s' with env := E }))
+    (i : Nat) (hi : i < ys.length) (s : St) (hs : ConsInv J ys n a h Wi i s)
+    (hu : HeapUpd Wi h s.heap) (hfresh : ∀ j, s.heap.length ≤ j → Wi j) :
+    (∃ v' s', yieldBlkO [enumX] [enumX, enumY, cmpVar] (denote (table ms (k + 2)) consBlkE
+        { mode := c.mode, fuel := c.fuel, blk := some Y }) [ys[i]] s = (.ok v', s') ∧ s'.env = s.env ∧
+        HeapUpd Wi s.heap s'.heap ∧ ConsInv J ys n a h Wi (i + 1) s') ∨
+    (∃ d w s', yieldBlkO [enumX] [enumX, enumY, cmpVar] (denote (table ms (k + 2)) consBlkE
+        { mode := c.mode, fuel := c.fuel, blk := some Y }) [ys[i]] s = (.error (.brkOut d w), s') ∧ d < Fl ∧
+        ∀ E : Env, Q (.brkOut d w) { s' with env := E, frames := s'.frames.tail }) ∨
+    (∃ cl m rv s', yieldBlkO [enumX] [enumX, enumY, cmpVar] (denote (table ms (k + 2)) consBlkE
+        { mode := c.mode, fuel := c.fuel, blk := some Y }) [ys[i]] s = (.error (.exc cl m rv), s') ∧
+        ∀ E : Env, Q (.exc cl m rv) { s' with env := E, frames := s'.frames.tail }) :=
+  cons_blk_stepEF hn hn' hfuel hWt hWin hWW hJe hJh (fun j hj s v hJ hu hR _ => hY j hj s v hJ hu hR) i hi s hs hu hfresh
 
 /-- **`each_cons` の `%each_pack` に渡すブロックの1回ぶん（`break` だけで抜ける形）**: `cons_blk_stepE` の系。 -/
 theorem cons_blk_step {W Wi : Nat → Prop} {ms : Methods} {k a n : Nat} {c : Ctx} {Y : Blk} {h : Heap} {ys : List Value}
