@@ -94,7 +94,7 @@ theorem rev_scaled_call (k pa : Nat) (xs : List Int) (m : Int) (c : Ctx) (st : S
     obtain ⟨r, s', hrun, hcase⟩ := enumr_map_stopsE (k := k) (a := n0) (h := H1) (W0 := fun _ => False)
       (n := ys.length) (R := seqR ys.reverse) (Q := fun _ _ => False)
       (P := fun s => RevEnumRecv s.heap n0 pa)
-      (resMs_nodef _ (by simp)) (fun _ h => h.elim)
+      (resMs_nodef _ (by simp)) (by obtain ⟨fs', hf, -, h2⟩ := hE; exact ValsOther.of_meth hf h2) (fun _ h => h.elim)
       (fun s hs => by
         obtain ⟨fs', hf, h1, h2⟩ := hE
         exact ⟨fs', by rw [hs]; exact fieldsGet_append_list hf _, h1, h2⟩)

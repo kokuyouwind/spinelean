@@ -203,7 +203,7 @@ theorem enumr_chunk_filter_mapK {ms : Methods} {k a w b p : Nat} {fs : List (Str
         (.ok (.ref "Array" h.length), s') ∧
       s'.env = st.env ∧ vs.length ≤ (chunkRunsK (ks.zip ys)).length ∧ arrGet s'.heap h.length = some vs ∧
       HeapUpd (fun j => h.length ≤ j) h s'.heap ∧ J (chunkRunsK (ks.zip ys)).length vs s' :=
-  enumr_filter_map_yieldsW hms (enumr_chunk_packK (k := k) hms0 hms1 hms2 hf hrecv hmeth hw ha hlen hfuel hkey hck)
+  enumr_filter_map_yieldsW hms (ValsOther.of_meth hf hmeth) (enumr_chunk_packK (k := k) hms0 hms1 hms2 hf hrecv hmeth hw ha hlen hfuel hkey hck)
     Y st J hst hJe hJh hJq hJ0 hY
 
 /-! ## 途中で例外で止まる `%each_pack`（`ChunkErrW`）の `to_a`・`select`・`filter_map`・`partition` -/
@@ -251,7 +251,7 @@ theorem enumr_select_errW {ms : Methods} {k a n : Nat} {f cl m : String} {rv : V
 
 /-- **Enumerator の `filter_map` が止まる形**（`enumr_filter_map_yieldsW` の失敗版）。 -/
 theorem enumr_filter_map_errW {ms : Methods} {k a n : Nat} {cl m : String} {rv : Value} {c : Ctx} {h : Heap} {R : Nat → Heap → Value → Prop}
-    (hms : NoDef ms "Enumerator#filter_map&")
+    (hms : NoDef ms "Enumerator#filter_map&") (hvo : ValsOther h a)
     (hpack : ChunkErrW (· = h.length) (fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack")
       [.ref "Enumerator" a] { c with blk := some y } s) (fun _ => True) (h ++ [.arr []]) n R (.exc cl m rv))
     (Y : Blk) (st : St) (J : Nat → List Value → St → Prop) (hst : st.heap = h)
@@ -266,7 +266,7 @@ theorem enumr_filter_map_errW {ms : Methods} {k a n : Nat} {cl m : String} {rv :
     ∃ s', table ms (k + 5) (blockName "Enumerator#filter_map") [.ref "Enumerator" a] { c with blk := some Y } st =
         (.error (.exc cl m rv), s') ∧
       HeapUpd (fun j => h.length ≤ j) h s'.heap ∧ ∃ (vs : List Value) (e : Env) (F : List Env), J n vs { s' with env := e, frames := F } :=
-  (enumr_filter_map_endW hms rfl Y st J hst hJe hJh hJq hJ0 hY).2 cl m rv hpack
+  (enumr_filter_map_endW hms hvo rfl Y st J hst hJe hJh hJq hJ0 hY).2 cl m rv hpack
 
 /-- **Enumerator の `partition` が止まる形**（`enumr_partition_yieldsW` の失敗版）。 -/
 theorem enumr_partition_errW {ms : Methods} {k a n : Nat} {cl m : String} {rv : Value} {c : Ctx} {h : Heap} {R : Nat → Heap → Value → Prop}
@@ -428,7 +428,7 @@ theorem enumr_chunk_filter_map_errG {ms : Methods} {k a w b p : Nat} {fs : List 
         (.error (.exc cl msg rv), s') ∧
       HeapUpd (fun j => h.length ≤ j) h s'.heap ∧
       ∃ (vs : List Value) (e : Env) (F : List Env), J (chunkAccK (ks.zip ys)).2.length vs { s' with env := e, frames := F } :=
-  enumr_filter_map_errW hms (enumr_chunk_pack_errGF (k := k) hms0 hms1 hms2 hf hrecv hmeth hw ha hj hfuel hkey hstop hck)
+  enumr_filter_map_errW hms (ValsOther.of_meth hf hmeth) (enumr_chunk_pack_errGF (k := k) hms0 hms1 hms2 hf hrecv hmeth hw ha hj hfuel hkey hstop hck)
     Y st J hst hJe hJh hJq hJ0 hY
 
 /-- `enumr_chunk_filter_map_errG` の、キーが予約された Symbol の場合（RuntimeError の `chunkReservedError` で止ま

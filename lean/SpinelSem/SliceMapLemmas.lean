@@ -45,7 +45,7 @@ theorem enumr_slice_map_v (inv : Bool) {ms : Methods} {k a w b p : Nat} {fs : Li
         (.ok (.ref "Array" h.length), s') ∧
       s'.env = st.env ∧ vs.length = (sliceRuns (sliceCut inv g) ys).length ∧ arrGet s'.heap h.length = some vs ∧
       HeapUpd (fun j => h.length ≤ j) h s'.heap ∧ J (sliceRuns (sliceCut inv g) ys).length vs s' :=
-  enumr_map_yieldsW hms (enumr_slice_packF_v inv (k := k) hms0 hms1 hms2 hf hrecv hmeth hw ha hfuel hcall)
+  enumr_map_yieldsW hms (ValsOther.of_meth hf hmeth (by cases inv <;> decide)) (enumr_slice_packF_v inv (k := k) hms0 hms1 hms2 hf hrecv hmeth hw ha hfuel hcall)
     Y st J hst hJe hJh hJq hJ0 hY
 
 /-- **`chunk_while`・`slice_when` の Enumerator の `map`**: 区切りの配列を順にブロックに渡し、ブロックの値を集めた新しい配列を返す。
@@ -318,12 +318,15 @@ theorem enumr_slice_reject (inv : Bool) {ms : Methods} {k a w b p : Nat} {fs : L
 
 /-! ## Enumerator の `filter_map` -/
 
-/-- Enumerator の `filter_map` の本体（Enumerable の `filter_map` の `each` を `%each_pack` にしたもの）。 -/
-def enumrFilterMapBody : Expr :=
+/-- Enumerator の `filter_map` の、値を1つ渡す Enumerator のときの本体（Enumerable の `filter_map` の `each` を `%each_pack` にしたもの）。 -/
+def enumrFilterMapBodyP : Expr :=
   .ite .blockGiven (.seq (.assign enumR (.arr []))
     (.seq (.sendBlock .self "%each_pack" [] [enumX] [enumX, enumY, cmpVar]
       (.seq (.assign enumY (.yield [.var enumX])) (.ite (.var enumY) (enumPushE enumR (.var enumY)) .nil))) (.var enumR)))
     (enumrNewE "filter_map" .nil)
+
+/-- Enumerator の `filter_map` の本体（覚えたメソッドの名前で分ける。docs/decisions/2026-12-08-enumerator-values.md）。 -/
+def enumrFilterMapBody : Expr := enumrValsE enumrFilterMapBodyP
 
 theorem builtinEnumTarget_enumrFilterMap :
     builtinEnumTarget? "Enumerator#filter_map&" =
@@ -335,7 +338,7 @@ theorem builtinEnumTarget_enumrFilterMap :
 書き換えてよい形で、呼ぶときの状態の前提 `P` のもとで値を渡すとする（`P` はヒープだけで決まる、結果の配列を作った直後に成り立つもの）。
 `enumr_filter_map_endW`（`W0` が空で `P` が自明な形）はその系。`enumr_map_endWM` と同じ形。 -/
 theorem enumr_filter_map_endWM {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} {R : Nat → Heap → Value → Prop}
-    (hms : NoDef ms "Enumerator#filter_map&")
+    (hms : NoDef ms "Enumerator#filter_map&") (hvo : ValsOther h a)
     {pack : Blk → St → Outcome Value}
     (hpk : pack = fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack")
       [.ref "Enumerator" a] { c with blk := some y } s)
@@ -361,11 +364,17 @@ theorem enumr_filter_map_endWM {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap}
         HeapUpd (fun j => W0 j ∨ h.length ≤ j) h s'.heap ∧ ∃ (vs : List Value) (e : Env) (F : List Env), J n vs { s' with env := e, frames := F }) := by
   obtain ⟨h1, h2, h3⟩ := hms
   have hpr : enumrFilterMapBody.hasProcRet = false := by decide
+  have hv := hvo.denote_eq
+  rw [← hst] at hv
+  have hv' : ∀ call body c' fr out, denote call (enumrValsE body) c'
+      ⟨[("%block", .bool true), ("self", .ref "Enumerator" a)], out, st.heap, fr⟩ =
+      denote call body c' ⟨[("%block", .bool true), ("self", .ref "Enumerator" a)], out, st.heap, fr⟩ :=
+    fun call body c' fr out => hv _ _ _ _ (by simp [curRef, ctorKey, selfKey, List.lookup]) rfl
   rw [table_succ]
   simp only [blockName] at h1 h2 h3 ⊢
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_enumrFilterMap]
   simp only [invokeBuiltinO, invokeBlockO, enumMethod]
-  simp [enumrFilterMapBody, enumrNewE, denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, arrLit, allocO,
+  simp [hpr, Methods.find?, withHomeO, enumrFilterMapBody, hv', enumrFilterMapBodyP, enumrNewE, denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, arrLit, allocO,
     enumPushE, Methods.find?, Expr.hasProcRet, Expr.hasProcRetList,
     withHomeO, selfVal, evalSelf, liftE, denoteArgs_nil, Env.set, Env.lookup, catchRetO, enumR, bindO]
   subst hst
@@ -473,7 +482,7 @@ theorem enumr_filter_map_endWM {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap}
 証明を共有する。`pack` は Enumerator の `%each_pack` の呼び出し（`hpk`）。前提の意味は `enumr_filter_map_yieldsW` の説明を見る。
 ブロックが決まった番地を書き換えてよい形 `enumr_filter_map_endWM`の系。 -/
 theorem enumr_filter_map_endW {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} {R : Nat → Heap → Value → Prop}
-    (hms : NoDef ms "Enumerator#filter_map&")
+    (hms : NoDef ms "Enumerator#filter_map&") (hvo : ValsOther h a)
     {pack : Blk → St → Outcome Value}
     (hpk : pack = fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack")
       [.ref "Enumerator" a] { c with blk := some y } s)
@@ -500,7 +509,7 @@ theorem enumr_filter_map_endW {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} 
     intro i hi vs s v hJ hu hl hR
     obtain ⟨v', s', h1, h2, ht, h4⟩ := hY i hi vs s v hJ (hu.mono (fun j hj => by simpa using hj)) hl hR
     exact ⟨v', s', h1, h2, heapUpd_false_iff.2 ht, h4⟩
-  have hgen := enumr_filter_map_endWM hms (W0 := fun _ => False) (P := fun _ => True) (hpk := hpk) (fun _ h => h.elim) (fun _ _ => trivial)
+  have hgen := enumr_filter_map_endWM hms hvo (W0 := fun _ => False) (P := fun _ => True) (hpk := hpk) (fun _ h => h.elim) (fun _ _ => trivial)
     Y st J hst hJe hJh hJq hJ0 hY'
   have hW : (fun j => False ∨ j = h.length) = (· = h.length) := by funext j; simp
   rw [hW] at hgen
@@ -517,7 +526,7 @@ theorem enumr_filter_map_endW {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} 
 truthy なものを順に集めて返す。ブロックはヒープの末尾に足すだけで、不変条件 `J i vs` を、ブロックの値 `v'` が truthy なら
 `J (i + 1) (vs ++ [v'])`、そうでなければ `J (i + 1) vs` に進めるものとする。 -/
 theorem enumr_filter_map_yieldsW {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} {R : Nat → Heap → Value → Prop}
-    (hms : NoDef ms "Enumerator#filter_map&")
+    (hms : NoDef ms "Enumerator#filter_map&") (hvo : ValsOther h a)
     (hpack : ChunkYieldsW (· = h.length) (fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack")
       [.ref "Enumerator" a] { c with blk := some y } s) (fun _ => True) (h ++ [.arr []]) n R)
     (Y : Blk) (st : St) (J : Nat → List Value → St → Prop) (hst : st.heap = h)
@@ -533,7 +542,7 @@ theorem enumr_filter_map_yieldsW {ms : Methods} {k a n : Nat} {c : Ctx} {h : Hea
         (.ok (.ref "Array" h.length), s') ∧
       s'.env = st.env ∧ vs.length ≤ n ∧ arrGet s'.heap h.length = some vs ∧
       HeapUpd (fun j => h.length ≤ j) h s'.heap ∧ J n vs s' :=
-  (enumr_filter_map_endW hms rfl Y st J hst hJe hJh hJq hJ0 hY).1 hpack
+  (enumr_filter_map_endW hms hvo rfl Y st J hst hJe hJh hJq hJ0 hY).1 hpack
 
 /-- **`chunk` の Enumerator の `filter_map`**: 区切り `[キー, 要素の配列]` を順にブロックに渡し、ブロックの値のうち truthy なものを
 集めた新しい配列を返す。 -/
@@ -561,7 +570,7 @@ theorem enumr_chunk_filter_map {ms : Methods} {k a w b p : Nat} {fs : List (Stri
         (.ok (.ref "Array" h.length), s') ∧
       s'.env = st.env ∧ vs.length ≤ (chunkRuns (ks.zip ys)).length ∧ arrGet s'.heap h.length = some vs ∧
       HeapUpd (fun j => h.length ≤ j) h s'.heap ∧ J (chunkRuns (ks.zip ys)).length vs s' :=
-  enumr_filter_map_yieldsW hms (enumr_chunk_packF (k := k) hms0 hms1 hms2 hf hrecv hmeth hw ha hlen hfuel hkey hplain)
+  enumr_filter_map_yieldsW hms (ValsOther.of_meth hf hmeth) (enumr_chunk_packF (k := k) hms0 hms1 hms2 hf hrecv hmeth hw ha hlen hfuel hkey hplain)
     Y st J hst hJe hJh hJq hJ0 hY
 
 /-- `enumr_slice_filter_map` の、Proc が真偽値以外も返してよい形: 呼び出しの値 `v` は何でもよく、その真偽（`v.truthy`）が `g a x` であればよい。 -/
@@ -590,7 +599,7 @@ theorem enumr_slice_filter_map_v (inv : Bool) {ms : Methods} {k a w b p : Nat} {
         (.ok (.ref "Array" h.length), s') ∧
       s'.env = st.env ∧ vs.length ≤ (sliceRuns (sliceCut inv g) ys).length ∧ arrGet s'.heap h.length = some vs ∧
       HeapUpd (fun j => h.length ≤ j) h s'.heap ∧ J (sliceRuns (sliceCut inv g) ys).length vs s' :=
-  enumr_filter_map_yieldsW hms (enumr_slice_packF_v inv (k := k) hms0 hms1 hms2 hf hrecv hmeth hw ha hfuel hcall)
+  enumr_filter_map_yieldsW hms (ValsOther.of_meth hf hmeth (by cases inv <;> decide)) (enumr_slice_packF_v inv (k := k) hms0 hms1 hms2 hf hrecv hmeth hw ha hfuel hcall)
     Y st J hst hJe hJh hJq hJ0 hY
 
 /-- **`chunk_while`・`slice_when` の Enumerator の `filter_map`**: 区切りの配列を順にブロックに渡し、ブロックの値のうち truthy な

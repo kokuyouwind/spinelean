@@ -215,7 +215,7 @@ theorem enumr_aseq_inf_take_while {ms : Methods} {k a w N : Nat} {fs : List (Str
       S vs x' := by
   have hal := fieldsGet_lt hf
   have hwl := arrGet_lt hw
-  exact (enumr_take_while_endW (n := N + 1) hms2 rfl Y st J S rfl hJe hJh hJq hSe hJ0
+  exact (enumr_take_while_endW (n := N + 1) hms2 (ValsOther.of_meth hf hmeth) rfl Y st J S rfl hJe hJh hJq hSe hJ0
     (fun i hi vs x v hJ hu hl hR => by simp only [infR] at hR; subst hR; exact hY i (by omega) vs x hJ hu hl)).2.2 N rfl
     (enumr_aseq_inf_untilW (W := (· = st.heap.length)) (k := k) (hms "Enumerator#%each_pack&" (by decide)) hms1
       (Nat.ne_of_lt hal) (Nat.ne_of_lt hwl) (fieldsGet_append_list hf [.arr []]) hrecv hmeth

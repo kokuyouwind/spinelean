@@ -404,11 +404,14 @@ theorem enumr_slice_partition_sel (inv : Bool) {ms : Methods} {k a w b p : Nat} 
 
 /-! ## `take_while` -/
 
-/-- Enumerator の `take_while` の本体（Enumerable の `take_while` の `each` を `%each_pack` にしたもの）。 -/
-def enumrTakeWhileBody : Expr :=
+/-- Enumerator の `take_while` の、値を1つ渡す Enumerator のときの本体（Enumerable の `take_while` の `each` を `%each_pack` にしたもの）。 -/
+def enumrTakeWhileBodyP : Expr :=
   enumNeedBlockE "take_while" (.seq (.assign enumR (.arr []))
     (.seq (.sendBlock .self "%each_pack" [] [enumX] [enumX, enumY, cmpVar]
       (.ite (.yield [.var enumX]) (enumPushE enumR (.var enumX)) (.brk .nil))) (.var enumR)))
+
+/-- Enumerator の `take_while` の本体（覚えたメソッドの名前で分ける。docs/decisions/2026-12-08-enumerator-values.md）。 -/
+def enumrTakeWhileBody : Expr := enumrValsE enumrTakeWhileBodyP
 
 theorem builtinEnumTarget_enumrTakeWhile :
     builtinEnumTarget? "Enumerator#take_while&" =
@@ -421,7 +424,7 @@ theorem builtinEnumTarget_enumrTakeWhile :
 返すこと、つまり `J (N + 1)` が成り立たないことを前提にする。`EndlessTakeLemmas.lean` の `enumr_aseq_inf_take_while`）を1つにまとめたもの。メソッドを開くところとブロック1回ぶんの議論は2つの場合で同じなので、
 証明を共有する。`pack` は Enumerator の `%each_pack` の呼び出し（`hpk`）。前提の意味は `enumr_take_while_stopsW` の説明を見る。 -/
 theorem enumr_take_while_endW {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} {R : Nat → Heap → Value → Prop}
-    (hms : NoDef ms "Enumerator#take_while&")
+    (hms : NoDef ms "Enumerator#take_while&") (hvo : ValsOther h a)
     {pack : Blk → St → Outcome Value}
     (hpk : pack = fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack")
       [.ref "Enumerator" a] { c with blk := some y } s)
@@ -454,11 +457,17 @@ theorem enumr_take_while_endW {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} 
         s'.env = st.env ∧ arrGet s'.heap h.length = some vs ∧ HeapUpd (fun j => h.length ≤ j) h s'.heap ∧ S vs s') := by
   obtain ⟨h1, h2, h3⟩ := hms
   have hpr : enumrTakeWhileBody.hasProcRet = false := by decide
+  have hv := hvo.denote_eq
+  rw [← hst] at hv
+  have hv' : ∀ call body c' fr out, denote call (enumrValsE body) c'
+      ⟨[("%block", .bool true), ("self", .ref "Enumerator" a)], out, st.heap, fr⟩ =
+      denote call body c' ⟨[("%block", .bool true), ("self", .ref "Enumerator" a)], out, st.heap, fr⟩ :=
+    fun call body c' fr out => hv _ _ _ _ (by simp [curRef, ctorKey, selfKey, List.lookup]) rfl
   rw [table_succ]
   simp only [blockName] at h1 h2 h3 ⊢
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_enumrTakeWhile]
   simp only [invokeBuiltinO, invokeBlockO, enumMethod]
-  simp [enumrTakeWhileBody, enumNeedBlockE, denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, arrLit, allocO,
+  simp [hpr, Methods.find?, withHomeO, enumrTakeWhileBody, hv', enumrTakeWhileBodyP, enumNeedBlockE, denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, arrLit, allocO,
     enumPushE, Methods.find?, Expr.hasProcRet, Expr.hasProcRetList,
     withHomeO, selfVal, evalSelf, liftE, denoteArgs_nil, Env.set, Env.lookup, catchRetO, enumR, outOfModelE, bindO]
   subst hst
@@ -595,7 +604,7 @@ theorem enumr_take_while_endW {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} 
 `frames` の長さを変えない。不変条件 `J i vs` を、ブロックの値 `v'` が truthy なら `J (i + 1) (vs ++ [v])` に進め、そうでなければ
 止まったときの性質 `S vs` にする。最後まで回れば `J n vs`、途中で止まれば `S vs` が成り立つ。 -/
 theorem enumr_take_while_stopsW {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} {R : Nat → Heap → Value → Prop}
-    (hms : NoDef ms "Enumerator#take_while&")
+    (hms : NoDef ms "Enumerator#take_while&") (hvo : ValsOther h a)
     (hpack : PackStopsW (· = h.length) (fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack")
       [.ref "Enumerator" a] { c with blk := some y } s) (h ++ [.arr []]) n R)
     (Y : Blk) (st : St) (J : Nat → List Value → St → Prop) (S : List Value → St → Prop) (hst : st.heap = h)
@@ -612,7 +621,7 @@ theorem enumr_take_while_stopsW {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap
         (.ok (.ref "Array" h.length), s') ∧
       s'.env = st.env ∧ arrGet s'.heap h.length = some vs ∧ HeapUpd (fun j => h.length ≤ j) h s'.heap ∧
       (J n vs s' ∨ S vs s') :=
-  (enumr_take_while_endW hms rfl Y st J S hst hJe hJh hJq hSe hJ0 hY).1 hpack
+  (enumr_take_while_endW hms hvo rfl Y st J S hst hJe hJh hJq hSe hJ0 hY).1 hpack
 
 /-! ### 配列・Range の `each` の Enumerator -/
 
@@ -631,6 +640,13 @@ theorem ArrEnumAt.recv {h : Heap} {a b i : Nat} (hE : ArrEnumAt h a b i) : ArrEn
 `ArrEnumRecv h a b` は `rv` が配列 `.ref "Array" b` の場合。 -/
 def EnumRecv (h : Heap) (a : Nat) (rv : Value) : Prop :=
   ∃ fs, fieldsGet h a = some fs ∧ Env.lookup fs enumrRecv = rv ∧ Env.lookup fs enumrMeth = .sym "each"
+
+/-- `each` を覚えた Enumerator は、値を分けて渡すメソッドの本体で今までの枝を通る（`enumrValsE`）。 -/
+theorem EnumRecv.vals {h : Heap} {a : Nat} {rv : Value} (hR : EnumRecv h a rv) : ValsOther h a :=
+  let ⟨_, hf, _, hm⟩ := hR; ValsOther.of_meth hf hm
+
+theorem ArrEnumRecv.vals {h : Heap} {a b : Nat} (hR : ArrEnumRecv h a b) : ValsOther h a :=
+  let ⟨_, hf, _, hm⟩ := hR; ValsOther.of_meth hf hm
 
 /-- **組み込みの `each` の、途中で止まりうる繰り返し**: 受け手 `rv` のブロックつきの `each` は、値の列 `ys` を順にブロックに
 渡し、ブロックが失敗したらその失敗で止まる。不変条件 `I` から、繰り返しのあいだ保たれる性質 `Inv`（配列なら、配列が `ys` のまま
@@ -831,7 +847,7 @@ theorem enumr_arr_take_while {ms : Methods} {k a b : Nat} {fs : List (String × 
       (J ys.length vs s' ∨ S vs s') := by
   have hal : a < h.length := fieldsGet_lt hf
   have hbl : b < h.length := arrGet_lt ha
-  refine enumr_take_while_stopsW hms1
+  refine enumr_take_while_stopsW hms1 (ValsOther.of_meth hf hmeth)
     (arr_packStopsW (W := (· = h.length)) (k := k + 2) hms (by omega) (by omega) (fieldsGet_append_list hf _) hrecv hmeth
       (arrGet_append_list ha _) hfuel)
     Y st J S hst hJe hJh hJq hSe hJ0 ?_
@@ -907,7 +923,7 @@ theorem enumr_range_take_while {ms : Methods} {k a : Nat} {lo up : Int} {x : Boo
       s'.env = st.env ∧ arrGet s'.heap h.length = some vs ∧ HeapUpd (fun j => h.length ≤ j) h s'.heap ∧
       (J (rangeLen lo up x) vs s' ∨ S vs s') := by
   have hal : a < h.length := fieldsGet_lt hf
-  have := enumr_take_while_stopsW hms1
+  have := enumr_take_while_stopsW hms1 (ValsOther.of_meth hf hmeth)
     (range_packStopsW (W := (· = h.length)) (k := k + 2) hms (by omega) (fieldsGet_append_list hf _) hrecv hmeth hfuel)
     Y st J S hst hJe hJh hJq hSe hJ0 (by
       intro i hi vs s v hJ hu hl ⟨hi', hv⟩

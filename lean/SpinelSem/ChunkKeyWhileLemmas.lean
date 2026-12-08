@@ -180,7 +180,7 @@ theorem enumr_chunk_take_whileK {ms : Methods} {k a w b p : Nat} {fs : List (Str
         (.ok (.ref "Array" h.length), s') ∧
       s'.env = st.env ∧ I s' ∧ arrGet s'.heap h.length = some vs ∧
       RunsAtF (h.length + 1) s'.heap vs ((chunkRunsK (ks.zip ys)).takeWhile sel) ∧ HeapUpd (fun j => h.length ≤ j) h s'.heap :=
-  enumr_take_while_sel _ sel (RunsAtF (h.length + 1)) hms
+  enumr_take_while_sel _ sel (RunsAtF (h.length + 1)) hms (ValsOther.of_meth hf hmeth)
     (enumr_chunk_packSK (k := k) hms0 hms1 hms2 hf hrecv hmeth hw ha hlen hfuel hkey hck)
     (fun _ _ _ t hr => hr.append t) (fun _ _ _ o hr => hr.set_lt (by omega) o) (fun _ => by simp [RunsAtF])
     (fun _ _ _ _ _ _ hr hv => hr.snoc hv) Y st I hst hIe hIh hIq hI0 hY
