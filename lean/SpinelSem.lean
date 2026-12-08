@@ -93,6 +93,7 @@ import SpinelSem.GenProof
 import SpinelSem.GenRangeError
 import SpinelSem.GroupHashLemmas
 import SpinelSem.GroupTallyEnumLemmas
+import SpinelSem.HashEnumRevLemmas
 import SpinelSem.HashEqLemmas
 import SpinelSem.Lemmas
 import SpinelSem.LiftProof
@@ -142,6 +143,7 @@ import SpinelSem.Syntax
 import SpinelSem.TakeWhileErrLemmas
 import SpinelSem.TallyGroupLemmas
 import SpinelSem.TimesStopsLemmas
+import SpinelSem.TmpWriteProtocol
 import SpinelSem.UniqEnumLemmas
 import SpinelSem.UnshiftInsertLemmas
 import SpinelSem.UserCmpSortLemmas
