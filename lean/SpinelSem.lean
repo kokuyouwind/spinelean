@@ -51,6 +51,7 @@ import SpinelSem.EnumStopIterLemmas
 import SpinelSem.EnumerableLemmas
 import SpinelSem.EnumrChainLemmas
 import SpinelSem.EnumrConsNextLemmas
+import SpinelSem.EnumrOneUniqLemmas
 import SpinelSem.EnumrRevChainLemmas
 import SpinelSem.EnumrRevConsLemmas
 import SpinelSem.EnumrRevDeepLemmas
