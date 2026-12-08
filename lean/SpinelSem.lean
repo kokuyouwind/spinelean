@@ -121,6 +121,7 @@ import SpinelSem.SliceErrLemmas
 import SpinelSem.SliceMapLemmas
 import SpinelSem.SliceModel
 import SpinelSem.SliceRunLemmas
+import SpinelSem.StrSymCompareLemmas
 import SpinelSem.StringLemmas
 import SpinelSem.StringPlusEndlessLemmas
 import SpinelSem.StringPlusStepLemmas

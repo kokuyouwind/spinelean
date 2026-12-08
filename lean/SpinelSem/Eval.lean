@@ -694,6 +694,27 @@ def formatE (fmt : String) (vs : List Value) : Except Error Value :=
   | .ok ps => (fmtPieces ps vs).map .str
   | .error msg => .error (.outOfModel s!"format: {msg}")
 
+/-- 文字の並びを辞書順で比べる（String の比較と Range のためにここに置く。String#<=>。spinelean の Ruby の文字列は ASCII なのでバイトの順と同じ）。 -/
+def charsCmp : List Char → List Char → Int
+  | [], [] => 0
+  | [], _ :: _ => -1
+  | _ :: _, [] => 1
+  | a :: as, b :: bs => if a.toNat < b.toNat then -1 else if b.toNat < a.toNat then 1 else charsCmp as bs
+
+/-- 文字列の辞書順の比べ方: `t` が `s` より前なら true。意味論の文字列は ASCII だけなので、文字の番号の辞書順は
+CRuby の `rb_str_cmp`（バイトの辞書順）と同じ。 -/
+def strBefore (t s : String) : Bool := decide (charsCmp t.toList s.toList < 0)
+
+/-- `rb_cmperr` の相手の書き方（`cmpReprE` の値の版）: fixnum の範囲の Integer・Float・Symbol・nil・true・false は `inspect`、
+ほかはクラスの名前。 -/
+def cmpRepr : Value → String
+  | .int n => if -(2 ^ 62) ≤ n ∧ n < 2 ^ 62 then toString n else "Integer"
+  | .float f => Value.toS (.float f)
+  | .sym s => ":" ++ s
+  | .nil => "nil"
+  | .bool b => toString b
+  | v => v.className
+
 /-- 書き換えできる String を、ヒープを読まない計算に渡したとき。 -/
 def strRefPure (what : String) : Error :=
   .outOfModel s!"a mutable String (made with +\"\", String.new or dup) given to {what}, which does not read the heap"
@@ -705,7 +726,9 @@ def strRefPure (what : String) : Error :=
 
 /-- 左辺が String の二項演算（`==` / `!=` は `evalBinOp` が先に扱う）。
 `+` は連結、右辺が String でなければ TypeError。String にない `-` と `/` は NoMethodError。
-`*`（右辺が Integer）は足した。String にあるがまだ入れていない `%`・比較と、`*` の右辺が Integer でないものは意味論の対象外。 -/
+`*`（右辺が Integer）は足した。比較 `< <= > >=`（Comparable。docs/decisions/2026-12-08-str-sym-compare.md）は右辺が String なら
+辞書順（`strBefore`）、右辺がオブジェクトでない String 以外の値なら `<=>` が nil なので ArgumentError。右辺がオブジェクトの比較
+（CRuby は相手の `<=>` を呼ぶ）と、`*` の右辺が Integer でないものは意味論の対象外。 -/
 def strBinOp (op : BinOp) (a : String) (w : Value) : Except Error Value :=
   match op, w with
   | .add, .str b => .ok (.str (a ++ b))
@@ -722,6 +745,13 @@ def strBinOp (op : BinOp) (a : String) (w : Value) : Except Error Value :=
   -- `fmt % v`（`v` が配列なら要素を引数にする。配列はヒープにあり、ここでは読めないので意味論の対象外。
   -- 配列のリテラルを右辺に書いた形は `harness/ast.rb` が `format` と同じ形に読む）
   | .mod, w => if w.isObj then .error (.outOfModel "String#% with an object argument") else formatE a [w]
+  | .lt, .str b => .ok (.bool (strBefore a b))
+  | .le, .str b => .ok (.bool !(strBefore b a))
+  | .gt, .str b => .ok (.bool (strBefore b a))
+  | .ge, .str b => .ok (.bool !(strBefore a b))
+  | .lt, w | .le, w | .gt, w | .ge, w =>
+    if w.isObj then .error (.outOfModel s!"String#{op.name} with an object argument (CRuby calls the other's <=>)")
+    else .error (.exc "ArgumentError" s!"comparison of String with {cmpRepr w} failed")
   | _, _ => .error (.outOfModel s!"String#{op.name} is not in the semantics")
 
 /-- 両辺がオブジェクトの `==`。ヒープの参照同士は同一性（番地）で比べる（`BasicObject#==`）。
@@ -803,11 +833,16 @@ def evalBinOp (mode : IntMode) (op : BinOp) : Value → Value → Except Error V
       | .ref "Array" _ => .error (.outOfModel s!"Array#{op.name} is not in the semantics")
       -- Hash は `<`・`<=` など（部分集合の比較）を持つが、意味論に入れていない
       | .ref "Hash" _ => .error (.outOfModel s!"Hash#{op.name} is not in the semantics")
-      -- Symbol は `<`・`<=` など（Comparable。名前の比較）を持つが、意味論に入れていない。`+` などは持たない（NoMethodError）
-      | .sym _ =>
-        match op with
-        | .lt | .le | .gt | .ge => .error (.outOfModel s!"Symbol#{op.name} is not in the semantics")
-        | _ => .error (.exc "NoMethodError" s!"undefined method '{op.name}' for an instance of Symbol")
+      -- Symbol の `<`・`<=` など（Comparable。`sym_cmp` は名前の `rb_str_cmp`）: 相手が Symbol なら名前の辞書順、ほかは
+      -- `<=>` が nil なので ArgumentError（docs/decisions/2026-12-08-str-sym-compare.md）。`+` などは持たない（NoMethodError）
+      | .sym a =>
+        match op, w with
+        | .lt, .sym b => .ok (.bool (strBefore a b))
+        | .le, .sym b => .ok (.bool !(strBefore b a))
+        | .gt, .sym b => .ok (.bool (strBefore b a))
+        | .ge, .sym b => .ok (.bool !(strBefore a b))
+        | .lt, _ | .le, _ | .gt, _ | .ge, _ => .error (.exc "ArgumentError" s!"comparison of Symbol with {cmpRepr w} failed")
+        | _, _ => .error (.exc "NoMethodError" s!"undefined method '{op.name}' for an instance of Symbol")
       | .int _ =>
         match op with
         | .lt | .le | .gt | .ge =>
@@ -1031,13 +1066,6 @@ def rangeCoverRange (lo hi : Int) (excl : Bool) (c d : Int) (y : Bool) : Bool :=
     (if excl == y then decide (d ≤ hi) else if excl then decide (d < hi) else decide (d - 1 ≤ hi))
 
 /-! ### Float の Range（docs/decisions/2026-12-05-float-range.md） -/
-
-/-- 文字の並びを辞書順で比べる（String の Range のためにここに移した。String#<=>。spinelean の Ruby の文字列は ASCII なのでバイトの順と同じ）。 -/
-def charsCmp : List Char → List Char → Int
-  | [], [] => 0
-  | [], _ :: _ => -1
-  | _ :: _, [] => 1
-  | a :: as, b :: bs => if a.toNat < b.toNat then -1 else if b.toNat < a.toNat then 1 else charsCmp as bs
 
 /-- String の Range の `cover?`・`===`（CRuby の `r_cover_p`。docs/decisions/2026-12-06-string-range.md）: 端と `<=>` で比べる（端のない側は比べない）。String でない値は
 `<=>` が nil なので false。オブジェクトは CRuby が相手の `<=>` を呼ぶので意味論の対象外。 -/
@@ -1328,10 +1356,6 @@ def arrJoin (xs : List Value) (sep : String) : Except Error Value :=
   if xs.any Value.isObj then .error (.outOfModel "Array#join of an array with an object element")
   else .ok (.str (sep.intercalate (xs.map Value.toS)))
 
-/-- 文字列の辞書順の比べ方: `t` が `s` より前なら true。意味論の文字列は ASCII だけなので、文字の番号の辞書順は
-CRuby の `rb_str_cmp`（バイトの辞書順）と同じ。 -/
-def strBefore (t s : String) : Bool := decide (charsCmp t.toList s.toList < 0)
-
 /-- 文字列の配列の `min`（空なら nil）。CRuby の `ary_min_opt_string` と同じく、前のものより真に小さいときだけ入れ替える。 -/
 def strsMin : List String → Value
   | [] => .nil
@@ -1538,6 +1562,14 @@ def srangeSend (lo hi : RangeEnd) (x : Bool) (f : String) (vs : List Value) : Ex
     match lo, hi with
     | .str a, .str b => do pure (.int (← (← strWalkInit a (some b) x).toList strWalkCap).length)
     | _, _ => .ok (.float Float.Model.inf)
+  -- `count(v)`: Enumerable#count（要素を順に作り `e == v` の数。要素は String なので、String でない値とは等しくない）。
+  -- 端のない Range（CRuby は終わらないか TypeError）と、`v` がオブジェクト（書き換えできる String など）は意味論の対象外
+  | "count", [v] =>
+    match lo, hi with
+    | .str a, .str b =>
+      if v.isObj then .error (.outOfModel "String Range#count with an object")
+      else do pure (.int ((← (← strWalkInit a (some b) x).toList strWalkCap).filter (fun t => Value.str t == v)).length)
+    | _, _ => .error (.outOfModel "count(x) on an endless or beginless String Range")
   | _, _ => .error (.outOfModel s!"Range#{f} with {vs.length} argument(s) on a String Range is not in the semantics")
 
 /-- Float の Range と端のない Range の組み込みのメソッド（ブロックなし。`evalSendMore` が呼ぶ）。String の Range を
@@ -2619,20 +2651,34 @@ def aryFirstLastN (last : Bool) (xs : List Value) (n : Int) (st : St) : Outcome 
   else if n < 0 then (.error (.exc "ArgumentError" "negative array size"), st)
   else allocO "Array" (.arr (if last then xs.drop (xs.length - n.toNat) else xs.take n.toNat)) st
 
-/-- 書き換えできる String を含む String の配列の `min`（`lt = true`）・`max`。要素がどれも String でなければ意味論の対象外。 -/
+/-- Symbol の配列の、名前と要素の組の列（docs/decisions/2026-12-08-str-sym-compare.md）。Symbol でない要素があれば none。
+同じ名前の Symbol は同じ値なので、`strPairsTie` は偽になる。 -/
+def symPairs? : List Value → Option (List (String × Value))
+  | [] => some []
+  | .sym s :: vs => (symPairs? vs).map ((s, .sym s) :: ·)
+  | _ :: _ => none
+
+/-- 書き換えできる String を含む String の配列か、Symbol の配列の `min`（`lt = true`）・`max`。Symbol は名前で比べる
+（`sym_cmp`）。要素がどれも String でもどれも Symbol でもなければ意味論の対象外。 -/
 def strRefPickO (lt : Bool) (xs : List Value) (st : St) : Outcome Value :=
   match strPairsH? st.heap xs with
   | some ps => (.ok (if lt then strPairsMin ps else strPairsMax ps), st)
-  | none => (.error (minMaxNonInt (if lt then "min" else "max")), st)
+  | none =>
+    match symPairs? xs with
+    | some ps => (.ok (if lt then strPairsMin ps else strPairsMax ps), st)
+    | none => (.error (minMaxNonInt (if lt then "min" else "max")), st)
 
-/-- 書き換えできる String を含む String の配列の `sort`。中身が等しく区別できる要素があれば、並べ方が CRuby の手順に
-依存するので意味論の対象外。 -/
+/-- 書き換えできる String を含む String の配列か、Symbol の配列の `sort`。String の中身が等しく区別できる要素があれば、
+並べ方が CRuby の手順に依存するので意味論の対象外。 -/
 def strRefSortO (xs : List Value) (st : St) : Outcome Value :=
   match strPairsH? st.heap xs with
   | some ps =>
     if strPairsTie ps then (.error (.outOfModel "Array#sort of Strings with equal contents that are different objects"), st)
     else allocO "Array" (.arr (keySort strBefore ps)) st
-  | none => (.error (minMaxNonInt "sort"), st)
+  | none =>
+    match symPairs? xs with
+    | some ps => allocO "Array" (.arr (keySort strBefore ps)) st
+    | none => (.error (minMaxNonInt "sort"), st)
 
 /-- 配列のメソッドのうち `arraySendO` の場合分けの後に調べるもの（`first(n)`・`last(n)`）。ほかは意味論の対象外。 -/
 def arraySendMore (xs : List Value) (f : String) (vs : List Value) (st : St) : Outcome Value :=
