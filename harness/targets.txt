@@ -107,6 +107,7 @@ tests/programs/group_raise.rb GroupRaise
 tests/programs/group_tally_enum.rb GroupTallyEnum
 tests/programs/hash_each_rev.rb HashEachRev
 tests/programs/hash_eq.rb HashEq
+tests/programs/hash_ewo_map_pred.rb HashEwoMapPred
 tests/programs/hash_ewo_two.rb HashEwoTwo
 tests/programs/hash_slice_cons_contents.rb HashSliceConsContents
 tests/programs/hash_slice_cons_direct.rb HashSliceConsDirect
