@@ -1,4 +1,5 @@
 import SpinelSem.MapExcLemmas
+import SpinelSem.TmpWriteProtocol
 
 /-!
 # ブロックが例外で抜ける Enumerator の `select`・`reject`・`filter_map`
@@ -7,7 +8,9 @@ docs/decisions/2026-12-06-select-exc.md。`enumr_map_stopsE`（`MapExcLemmas.lea
 ブロックの `break` か例外で抜けてよい形（`ChunkStopsE`）で値を渡すときの `select`・`filter`・`find_all`・`reject`・`filter_map` の
 一般の仕様を示す。ブロックがどれも値を返せば集めた新しい配列を返し、どこかで例外で抜ければメソッドも同じ例外で止まる。
 
-- `enumr_select_stopsE`: `select`・`filter`・`find_all`（ブロックの値が truthy の要素を集める）
+- `enumr_select_stopsET`: `select`・`filter`・`find_all`（ブロックの値が truthy の要素を集める）。`%each_pack` は回しているあいだだけ
+  番地 `T` を書き換えてよい（`ChunkStopsET`。docs/decisions/2026-12-09-hash-ewo-two.md）
+- `enumr_select_stopsE`: その `T` が空の形（`ChunkStopsE`）
 - `enumr_reject_stopsE`: `reject`（ブロックの値が truthy でない要素を集める）
 - `enumr_filter_map_stopsE`: `filter_map`（truthy なブロックの値を集める）
 
@@ -20,21 +23,24 @@ namespace SpinelSem
 /-- **ブロックが例外で抜けてよい Enumerator の `select`・`filter`・`find_all` の一般の仕様**: `enumr_map_stopsE` と同じ前提で、
 `i` 回目のブロックは、値 `v'` を返して不変条件を `J (i + 1) (if v'.truthy then vs ++ [v] else vs)` に進めるか、例外で抜けて `Q` を
 満たすとする。このとき、ブロックがどれも値を返せばブロックの値が truthy の要素を集めた新しい配列（番地 `h.length`）を返し、
-例外で抜ければ同じ例外で止まって `Q` を満たす。`enumr_select_endWM` の正常に終わる形の、例外を許した形。 -/
-theorem enumr_select_stopsE {ms : Methods} {k a n : Nat} {f : String} {c : Ctx} {h : Heap} {R : Nat → Heap → Value → Prop}
+例外で抜ければ同じ例外で止まって `Q` を満たす。`enumr_select_endWM` の正常に終わる形の、例外を許した形。`%each_pack` は回している
+あいだだけ `h` の中の番地 `T` を書き換えてよく（`ChunkStopsET`）、`J` は `T` の書き換えで、`Q` は長さを変えない `T` の書き換えで
+崩れないこと。 -/
+theorem enumr_select_stopsET {ms : Methods} {k a n : Nat} {f : String} {c : Ctx} {h : Heap} {R : Nat → Heap → Value → Prop}
     (htgt : builtinEnumTarget? (blockName ("Enumerator#" ++ f)) = some (enumMethod "Enumerator" f [] [] (enumrSelBody f), true))
     (hms : NoDef ms (blockName ("Enumerator#" ++ f))) (hpc : ¬ blockName ("Enumerator#" ++ f) = procCallName)
-    {W0 : Nat → Prop} {P : St → Prop}
-    (hW0 : ∀ j, W0 j → j < h.length) (hP : ∀ s : St, s.heap = h ++ [.arr []] → P s)
-    (hpack : ChunkStopsE (fun j => W0 j ∨ j = h.length)
+    {W0 T : Nat → Prop} {P : St → Prop}
+    (hW0 : ∀ j, W0 j → j < h.length) (hT : ∀ j, T j → j < h.length) (hP : ∀ s : St, s.heap = h ++ [.arr []] → P s)
+    (hpack : ChunkStopsET (fun j => W0 j ∨ j = h.length) T
       (fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a] { c with blk := some y } s)
       P (h ++ [.arr []]) n R)
     (Y : Blk) (st : St) (J : Nat → List Value → St → Prop) (Q : Error → St → Prop) (hst : st.heap = h)
     (hJe : ∀ i vs s (e : Env), J i vs s → J i vs { s with env := e })
-    (hJh : ∀ i vs s (t : Heap), J i vs s → J i vs { s with heap := s.heap ++ t })
+    (hJT : ∀ i vs s (H : Heap), J i vs s → HeapUpd T s.heap H → J i vs { s with heap := H })
+    (hQT : ∀ e s (H : Heap), Q e s → HeapUpd T s.heap H → H.length = s.heap.length → Q e { s with heap := H })
     (hJq : ∀ i vs s (o : HeapObj), J i vs s → J i vs { s with heap := s.heap.set h.length o })
     (hJ0 : J 0 [] st)
-    (hY : ∀ i (_ : i < n) vs s v, J i vs s → HeapUpd (fun j => W0 j ∨ h.length ≤ j) h s.heap → h.length < s.heap.length →
+    (hY : ∀ i (_ : i < n) vs s v, J i vs s → HeapUpd (fun j => W0 j ∨ T j ∨ h.length ≤ j) h s.heap → h.length < s.heap.length →
       R i s.heap v →
       (∃ v' s', Y [v] s = (.ok v', s') ∧ s'.env = s.env ∧ HeapUpd W0 s.heap s'.heap ∧ J (i + 1) (if v'.truthy then vs ++ [v] else vs) s') ∨
       (∃ cl m rv s', Y [v] s = (.error (.exc cl m rv), s') ∧ ∀ E : Env, Q (.exc cl m rv) { s' with env := E })) :
@@ -43,6 +49,8 @@ theorem enumr_select_stopsE {ms : Methods} {k a n : Nat} {f : String} {c : Ctx} 
           HeapUpd (fun j => W0 j ∨ h.length ≤ j) h s'.heap ∧ J n vs s') ∨
         (∃ cl m rv, r = .error (.exc cl m rv) ∧ Q (.exc cl m rv) s')) := by
   obtain ⟨h1, h2, h3⟩ := hms
+  have hJh : ∀ i vs s (t : Heap), J i vs s → J i vs { s with heap := s.heap ++ t } :=
+    fun i vs s t hJ => hJT i vs s _ hJ (HeapUpd.append _ _ _)
   rw [table_succ]
   simp [invokeO, h1, h2, h3, hpc, htgt]
   simp only [invokeBuiltinO, invokeBlockO, enumMethod]
@@ -66,9 +74,11 @@ theorem enumr_select_stopsE {ms : Methods} {k a n : Nat} {f : String} {c : Ctx} 
   let S0 : St := St.mk E1 st.out (st.heap ++ [HeapObj.arr []]) (E1 :: st.frames)
   have hJ'e : ∀ i s (e : Env), J' i s → J' i { s with env := e } :=
     fun i s e ⟨E, F, vs, hF, h1, h2, h3, h4, h5, h6, h7, hJ⟩ => ⟨E, F, vs, hF, h1, h2, h3, h4, h5, h6, h7, hJe _ _ _ e hJ⟩
-  have hJ'h : ∀ i s (t : Heap), J' i s → J' i { s with heap := s.heap ++ t } :=
-    fun i s t ⟨E, F, vs, hF, h1, h2, h3, h4, h5, h6, h7, hJ⟩ =>
-      ⟨E, F, vs, hF, h1, h2, h3, h4, h5, h6, arrGet_append_list h7 t, hJh _ _ _ t hJ⟩
+  have hJ'T : ∀ i s (H : Heap), J' i s → HeapUpd T s.heap H → J' i { s with heap := H } :=
+    fun i s H ⟨E, F, vs, hF, h1, h2, h3, h4, h5, h6, h7, hJ⟩ hu =>
+      ⟨E, F, vs, hF, h1, h2, h3, h4, h5, h6, hu.arrGet (fun h => Nat.lt_irrefl _ (hT _ h)) h7, hJT _ _ _ H hJ hu⟩
+  have hQ'T : ∀ e s (H : Heap), Q' e s → HeapUpd T s.heap H → H.length = s.heap.length → Q' e { s with heap := H } :=
+    fun e s H ⟨cl, m, rv, he, hQ⟩ hu hl => ⟨cl, m, rv, he, fun E => hQT _ _ H (hQ E) hu hl⟩
   let WQ : Nat → Prop := fun j => W0 j ∨ j = st.heap.length
   have hq0 : ¬ W0 q := fun h => Nat.lt_irrefl _ (hW0 _ h)
   let YB : Blk := yieldBlkO [enumX] [enumX, enumY, cmpVar] ((denoteArgs (table ms (k + 4)) [Expr.var enumX] >>= fun x => do
@@ -78,13 +88,15 @@ theorem enumr_select_stopsE {ms : Methods} {k a n : Nat} {f : String} {c : Ctx} 
           let __do_lift_1 ← denoteArgs (table ms (k + 4)) [Expr.var enumX]
           dispatch (table ms (k + 4)) __do_lift "<<" __do_lift_1
         else pure Value.nil : RubyM Value) { c with blk := some Y })
-  have hstep : ∀ i (_ : i < n) s v, J' i s → HeapUpd WQ (st.heap ++ [HeapObj.arr []]) s.heap → R i s.heap v →
+  have hstep : ∀ i (_ : i < n) s v, J' i s → HeapUpd (fun j => WQ j ∨ T j) (st.heap ++ [HeapObj.arr []]) s.heap →
+      R i s.heap v →
       (∃ v' s', YB [v] s = (.ok v', s') ∧ s'.env = s.env ∧ HeapUpd WQ s.heap s'.heap ∧ J' (i + 1) s') ∨
       (∃ d w s', YB [v] s = (.error (.brkOut d w), s') ∧ d < S0.frames.length ∧ ∀ E : Env, Q' (.brkOut d w) { s' with env := E }) ∨
       (∃ cl m rv s', YB [v] s = (.error (.exc cl m rv), s') ∧ ∀ E : Env, Q' (.exc cl m rv) { s' with env := E }) := by
     intro i hi s v ⟨E, F, vs, hF, hr, hm, hx, hy, hc, hvl, hva, hJs⟩ hus hR
-    have hus' : HeapUpd (fun j => W0 j ∨ st.heap.length ≤ j) st.heap s.heap :=
-      HeapUpd.mono (fun j (hj : WQ j) => hj.imp id (fun hj => Nat.le_of_eq hj.symm)) ((HeapUpd.append _ _ _).trans hus)
+    have hus' : HeapUpd (fun j => W0 j ∨ T j ∨ st.heap.length ≤ j) st.heap s.heap :=
+      HeapUpd.mono (fun j (hj : WQ j ∨ T j) => hj.elim (fun hj => hj.elim .inl (fun hj => .inr (.inr (Nat.le_of_eq hj.symm))))
+        (fun hj => .inr (.inl hj))) ((HeapUpd.append _ _ _).trans hus)
     have hJ1 : J i vs { env := E.set "%x" v, out := s.out, heap := s.heap, frames := F } := hJe _ _ _ _ hJs
     have hm1 : List.lookup blockMarker (E.set "%x" v) = some (.bool true) := by
       rw [lookup_set_ne _ _ (by decide)]; exact hm
@@ -142,7 +154,7 @@ theorem enumr_select_stopsE {ms : Methods} {k a n : Nat} {f : String} {c : Ctx} 
       rw [yieldBlkO_cons hF]
       simp [bindParams, yieldArgs_one, enumX, enumY, denote, rubym, denoteArgs_cons, denoteArgs_nil, var,
         yieldM, yieldO, hm1, hY2]
-  obtain ⟨r, s', hrun, hcase⟩ := hpack YB S0 J' Q' (hP _ rfl) (HeapUpd.refl _ _) hJ'e hJ'h hJ'0 hstep
+  obtain ⟨r, s', hrun, hcase⟩ := hpack YB S0 J' Q' (hP _ rfl) (HeapUpd.refl _ _) hJ'e hJ'T hQ'T hJ'0 hstep
   simp only [show ("Enumerator" ++ "#" ++ "%each_pack") = "Enumerator#%each_pack" from rfl]
   rcases hcase with ⟨v', rfl, he', hu, E, F, vs, hF, hr, hm, hx, hy, hc, hvl, hva, hJn⟩ | ⟨e, rfl, cl, m, rv, rfl, hQ⟩
   · have hcb := callBlockO_ok (st := St.mk E1 st.out (st.heap ++ [HeapObj.arr []]) st.frames) hrun hF
@@ -157,6 +169,37 @@ theorem enumr_select_stopsE {ms : Methods} {k a n : Nat} {f : String} {c : Ctx} 
     simp only [excFix_exc]
     refine ⟨_, _, rfl, .inr ⟨cl, m, rv, rfl, ?_⟩⟩
     simpa [popFrameSt] using hQ (s'.frames.headD E1)
+
+/-- **ブロックが例外で抜けてよい Enumerator の `select`・`filter`・`find_all` の一般の仕様（回しているあいだに書き換える番地が
+ない形）**: `enumr_select_stopsET` の `T` が空の場合（`chunkStopsET_of_E`）。 -/
+theorem enumr_select_stopsE {ms : Methods} {k a n : Nat} {f : String} {c : Ctx} {h : Heap} {R : Nat → Heap → Value → Prop}
+    (htgt : builtinEnumTarget? (blockName ("Enumerator#" ++ f)) = some (enumMethod "Enumerator" f [] [] (enumrSelBody f), true))
+    (hms : NoDef ms (blockName ("Enumerator#" ++ f))) (hpc : ¬ blockName ("Enumerator#" ++ f) = procCallName)
+    {W0 : Nat → Prop} {P : St → Prop}
+    (hW0 : ∀ j, W0 j → j < h.length) (hP : ∀ s : St, s.heap = h ++ [.arr []] → P s)
+    (hpack : ChunkStopsE (fun j => W0 j ∨ j = h.length)
+      (fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a] { c with blk := some y } s)
+      P (h ++ [.arr []]) n R)
+    (Y : Blk) (st : St) (J : Nat → List Value → St → Prop) (Q : Error → St → Prop) (hst : st.heap = h)
+    (hJe : ∀ i vs s (e : Env), J i vs s → J i vs { s with env := e })
+    (hJh : ∀ i vs s (t : Heap), J i vs s → J i vs { s with heap := s.heap ++ t })
+    (hJq : ∀ i vs s (o : HeapObj), J i vs s → J i vs { s with heap := s.heap.set h.length o })
+    (hJ0 : J 0 [] st)
+    (hY : ∀ i (_ : i < n) vs s v, J i vs s → HeapUpd (fun j => W0 j ∨ h.length ≤ j) h s.heap → h.length < s.heap.length →
+      R i s.heap v →
+      (∃ v' s', Y [v] s = (.ok v', s') ∧ s'.env = s.env ∧ HeapUpd W0 s.heap s'.heap ∧ J (i + 1) (if v'.truthy then vs ++ [v] else vs) s') ∨
+      (∃ cl m rv s', Y [v] s = (.error (.exc cl m rv), s') ∧ ∀ E : Env, Q (.exc cl m rv) { s' with env := E })) :
+    ∃ r s', table ms (k + 5) (blockName ("Enumerator#" ++ f)) [.ref "Enumerator" a] { c with blk := some Y } st = (r, s') ∧
+      ((∃ vs, r = .ok (.ref "Array" h.length) ∧ s'.env = st.env ∧ vs.length ≤ n ∧ arrGet s'.heap h.length = some vs ∧
+          HeapUpd (fun j => W0 j ∨ h.length ≤ j) h s'.heap ∧ J n vs s') ∨
+        (∃ cl m rv, r = .error (.exc cl m rv) ∧ Q (.exc cl m rv) s')) :=
+  enumr_select_stopsET (T := fun _ => False) htgt hms hpc hW0 (fun _ h => h.elim) hP (chunkStopsET_of_E hpack) Y st J Q hst hJe
+    (fun i vs s H hJ hu => by obtain ⟨t, rfl⟩ := heapUpd_false_iff.1 hu; exact hJh i vs s t hJ)
+    (fun e s H hQ hu hl => by
+      obtain ⟨t, rfl⟩ := heapUpd_false_iff.1 hu
+      obtain rfl : t = [] := List.eq_nil_of_length_eq_zero (by simpa using hl)
+      simpa using hQ) hJq hJ0
+    (fun i hi vs s v hJ hu => hY i hi vs s v hJ (hu.mono fun _ h => h.elim .inl fun h => h.elim False.elim .inr))
 
 /-- **ブロックが例外で抜けてよい Enumerator の `reject` の一般の仕様**: `enumr_select_stopsE` の、ブロックの値が truthy で
 ない要素を集める形。`enumr_reject_endWM` の正常に終わる形の、例外を許した形。 -/
