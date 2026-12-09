@@ -7,6 +7,7 @@ tests/programs/alias_method.rb AliasMethod
 tests/programs/all_none_index.rb AllNoneIndex
 tests/programs/angle.rb Angle
 tests/programs/arith_seq.rb ArithSeq
+tests/programs/arr_cons_break_val.rb ArrConsBreakVal
 tests/programs/arr_cons_enumr.rb ArrConsEnumr
 tests/programs/arr_find_any.rb ArrFindAny
 tests/programs/arr_slice_break_val.rb ArrSliceBreakVal
