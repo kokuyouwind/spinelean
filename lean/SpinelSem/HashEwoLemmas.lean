@@ -68,21 +68,6 @@ theorem hash_each_with_object_enumr {ms : Methods} {k a : Nat} {g : Value} {c : 
   refine ⟨_, fieldsGet_append_self _ _, ?_, ?_, ?_, .inr ⟨rfl, ?_⟩, ?_, ?_⟩ <;>
     simp [Env.lookup, List.lookup, enumrRecv, enumrMeth, enumrArg, enumrPos, enumrDone, enumrHasPeek, Value.truthy]
 
-/-- 回しているあいだ `each` の数を1つ増やしていた Hash を戻すと、`h` から `W` だけを書き換えたヒープになる: `s` が `h` から `W` と
-Hash の番地 `a` だけを書き換えたもので、`a` の `each` の数が `h` より1つ多いなら、`each` の数を1つ減らしたヒープは `h` から `W` だけを
-書き換えたもの。 -/
-theorem hashIterSet_restore {W : Nat → Prop} {h : Heap} {s : St} {a : Nat} {es : List (Value × Value)} {d : Value} {m : Nat}
-    (hh : hashGet h a = some (es, d, m)) (hu : HeapUpd (fun j => W j ∨ j = a) h s.heap)
-    (hg : hashGet s.heap a = some (es, d, m + 1)) : HeapUpd W h (hashIterSet (· - 1) a s).heap := by
-  rw [hashIterSet_heap (heap_of_hashGet hg)]
-  refine ⟨by simpa using hu.1, fun j hj hw => ?_⟩
-  by_cases hja : j = a
-  · subst hja
-    rw [List.getElem?_set_self (by have := hu.1; omega)]
-    exact (heap_of_hashGet hh).symm
-  · rw [List.getElem?_set_ne (Ne.symm hja)]
-    exact hu.2 j hj (fun h => h.elim hw hja)
-
 /-- **Hash の `each_with_object(g)` の Enumerator の `%each_pack`（回しているあいだだけ Hash の番地を書き換える形）**: 番地 `b` の
 Enumerator が番地 `a` の Hash（組の列 `es`）の `each_with_object(g)` を覚えていれば、ヒープの長さが `L0` 以上の状態から呼んだ
 `%each_pack` は、`i` 回目に、ヒープの末尾に作った新しい配列 `[組の配列, g]` を渡す。組の配列も直前に作った新しい配列 `[k, v]`（`es` の
