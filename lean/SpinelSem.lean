@@ -98,6 +98,7 @@ import SpinelSem.GroupHashLemmas
 import SpinelSem.GroupTallyEnumLemmas
 import SpinelSem.HashEnumRevLemmas
 import SpinelSem.HashEqLemmas
+import SpinelSem.HashEwoLemmas
 import SpinelSem.HashSliceConsContentsLemmas
 import SpinelSem.HashSliceConsDirectLemmas
 import SpinelSem.HashSliceConsEachLemmas
