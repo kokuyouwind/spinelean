@@ -9,6 +9,7 @@ tests/programs/angle.rb Angle
 tests/programs/arith_seq.rb ArithSeq
 tests/programs/arr_cons_enumr.rb ArrConsEnumr
 tests/programs/arr_find_any.rb ArrFindAny
+tests/programs/arr_slice_break_val.rb ArrSliceBreakVal
 tests/programs/arr_slice_enumr.rb ArrSliceEnumr
 tests/programs/array_eq.rb ArrayEq
 tests/programs/array_first_last.rb ArrayFirstLast

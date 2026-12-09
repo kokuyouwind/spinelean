@@ -59,32 +59,39 @@ theorem assocConsR_get {es : List (Value × Value)} {n L0 j : Nat} {H : Heap} {v
   subst hkv
   exact ⟨p, hv', hjt, hg'⟩
 
-/-- `kv` を持たない環境 `E` で、`t` を書き換えたあと `kv` を外すと、`E` の `t` を書き換えたものになる（`t` を書いた環境から始めても同じ）。 -/
-theorem restore_kv_set {E E' : Env} (hkv : ∀ x ∈ E, x.1 ≠ "kv") (hE' : E' = E ∨ ∃ y, E' = E.set "t" y) (p x : Value) :
-    restoreVars E' ["kv"] (((E'.set "kv" p).set "t" x)) = E.set "t" x := by
-  have hnone : ∀ E0 : Env, (∀ z ∈ E0, z.1 ≠ "kv") → List.lookup "kv" E0 = none := fun E0 h0 => by
+/-- `y`（`t` でない名前）を持たない環境 `E` で、`t` を書き換えたあと `y` を外すと、`E` の `t` を書き換えたものになる
+（`t` を書いた環境から始めても同じ）。 -/
+theorem restore_name_set {y : String} (hy : y ≠ "t") {E E' : Env} (hkv : ∀ x ∈ E, x.1 ≠ y)
+    (hE' : E' = E ∨ ∃ v, E' = E.set "t" v) (p x : Value) :
+    restoreVars E' [y] (((E'.set y p).set "t" x)) = E.set "t" x := by
+  have hnone : ∀ E0 : Env, (∀ z ∈ E0, z.1 ≠ y) → List.lookup y E0 = none := fun E0 h0 => by
     rw [List.lookup_eq_none_iff]
     intro z hz
     have := h0 z hz
     simp only [bne_iff_ne, ne_eq]
     exact fun h => this h.symm
-  have hne : ∀ z ∈ E, (z.1 != "kv") = true := fun z hz => by simpa using hkv z hz
-  rcases hE' with rfl | ⟨y, rfl⟩
+  have hne : ∀ z ∈ E, (z.1 != y) = true := fun z hz => by simpa using hkv z hz
+  have hyt : (y != "t") = true := bne_iff_ne.2 hy
+  have hty : ("t" != y) = true := bne_iff_ne.2 (Ne.symm hy)
+  rcases hE' with rfl | ⟨v, rfl⟩
   · simp only [restoreVars, hnone _ hkv, Env.set, List.filter_cons, List.filter_filter]
-    simp only [show ("kv" != "t") = true by decide, ↓reduceIte, List.filter_cons, List.filter_filter,
-      show ("t" != "kv") = true by decide, bne_self_eq_false, Bool.false_eq_true]
+    simp only [hyt, ↓reduceIte, List.filter_cons, List.filter_filter, hty, bne_self_eq_false, Bool.false_eq_true]
     exact congrArg _ (List.filter_congr (fun z hz => by simp [hne z hz]))
-  · have hl' : List.lookup "kv" (("t", y) :: List.filter (fun x => x.fst != "t") E) = none := by
+  · have hl' : List.lookup y (("t", v) :: List.filter (fun x => x.fst != "t") E) = none := by
       apply hnone
       intro z hz
       simp only [List.mem_cons, List.mem_filter] at hz
       rcases hz with rfl | ⟨hz, -⟩
-      · show "t" ≠ "kv"; decide
+      · exact Ne.symm hy
       · exact hkv z hz
     simp only [restoreVars, Env.set, List.filter_cons, List.filter_filter, hl']
-    simp only [show ("kv" != "t") = true by decide, ↓reduceIte, List.filter_cons, List.filter_filter,
-      show ("t" != "kv") = true by decide, bne_self_eq_false, Bool.false_eq_true]
+    simp only [hyt, ↓reduceIte, List.filter_cons, List.filter_filter, hty, bne_self_eq_false, Bool.false_eq_true]
     exact congrArg _ (List.filter_congr (fun z hz => by simp [hne z hz]))
+
+/-- `kv` を持たない環境 `E` で、`t` を書き換えたあと `kv` を外すと、`E` の `t` を書き換えたものになる（`t` を書いた環境から始めても同じ）。 -/
+theorem restore_kv_set {E E' : Env} (hkv : ∀ x ∈ E, x.1 ≠ "kv") (hE' : E' = E ∨ ∃ y, E' = E.set "t" y) (p x : Value) :
+    restoreVars E' ["kv"] (((E'.set "kv" p).set "t" x)) = E.set "t" x :=
+  restore_name_set (by decide) hkv hE' p x
 
 /-- **組の配列を `each` で回して組の `sel` 番目を足す**: 番地 `q` の配列 `ps`（空でない）の `t` 番目が、`sel` 番目が整数
 `f (a + t)` の配列のとき、`ps.each { |kv| t += kv[sel] }` は配列を返し、環境の `t` を `base` から `base + rangeSum f a ps.length`
