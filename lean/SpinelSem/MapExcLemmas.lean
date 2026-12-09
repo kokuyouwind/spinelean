@@ -17,6 +17,8 @@ docs/decisions/2026-12-06-map-exc.md。
 - `enumr_map_stopsE_twoT`: 値を2つ渡す Enumerator の `map` で、`%each_pack` が回しているあいだだけ番地 `T` を書き換えてよい形
   （`ChunkStopsET`。Hash の `each_with_object` の Enumerator。docs/decisions/2026-12-09-hash-ewo-map-pred.md）。
   `enumr_map_stopsE_two` はその `T` が空の形
+- `enumr_map_stopsE_twoTB`: 利用者のブロックが `break` で抜けてもよく、`%each_pack` が `ChunkStopsETB` の形
+  （docs/decisions/2026-12-09-map-select-break.md）。`enumr_map_stopsE_twoT` はその系
 -/
 
 namespace SpinelSem
@@ -173,12 +175,15 @@ theorem enumr_map_stopsE {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} {R : 
 `with_index`・`each_with_object` を覚えた Enumerator（`ValsTwo`）の `map` は、`%each_pack` がまとめた2要素の配列 `[x, y]` を分けて
 `yield(x, y)` でブロックに渡す。`%each_pack` が渡す値はどれも2要素の配列で（`hR2`）、ブロックは2要素の配列1つと、その要素2つを
 同じに受ける（`hsplit`。引数が2つ以上の Ruby のブロックはそう。`yieldBlkO_split`）とする。ほかの前提と結論は `enumr_map_stopsE` と同じ。`%each_pack` は回しているあいだだけ `h` の中の番地 `T` を書き換えてよく
-（`ChunkStopsET`。Hash の `each_with_object` の Enumerator）、`J` は `T` の書き換えで、`Q` は長さを変えない `T` の書き換えで崩れないこと。 -/
-theorem enumr_map_stopsE_twoT {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} {R : Nat → Heap → Value → Prop}
+（`ChunkStopsET`。Hash の `each_with_object` の Enumerator）、`J` は `T` の書き換えで、`Q` は長さを変えない `T` の書き換えで崩れないこと。
+ブロックは `break` で抜けてもよく（`d` は呼び出し元より外の深さ）、そのとき `map` も同じ `break` で止まって `Q` を満たす。`%each_pack` が
+`break` で抜けたあとも `T` を戻すなら（`ChunkStopsETB` の `B`）、止まったときのヒープは `h` から `W0` と結果の配列だけを書き換えたもの
+（docs/decisions/2026-12-09-map-select-break.md）。 -/
+theorem enumr_map_stopsE_twoTB {B : Prop} {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} {R : Nat → Heap → Value → Prop}
     {W0 T : Nat → Prop} {P : St → Prop}
     (hms : NoDef ms "Enumerator#map&") (hvt : ValsTwo h a) (hW0 : ∀ j, W0 j → j < h.length) (hT : ∀ j, T j → j < h.length)
     (hP : ∀ s : St, s.heap = h ++ [.arr []] → P s)
-    (hpack : ChunkStopsET (fun j => W0 j ∨ j = h.length) T
+    (hpack : ChunkStopsETB B (fun j => W0 j ∨ j = h.length) T
       (fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a] { c with blk := some y } s)
       P (h ++ [.arr []]) n R)
     (hR2 : ∀ i H v, R i H v → ∃ p x0 x1, v = .ref "Array" p ∧ arrGet H p = some [x0, x1])
@@ -192,11 +197,15 @@ theorem enumr_map_stopsE_twoT {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} 
     (hY : ∀ i (_ : i < n) vs s v, J i vs s → HeapUpd (fun j => W0 j ∨ T j ∨ h.length ≤ j) h s.heap → h.length < s.heap.length →
       R i s.heap v →
       (∃ v' s', Y [v] s = (.ok v', s') ∧ s'.env = s.env ∧ HeapUpd W0 s.heap s'.heap ∧ J (i + 1) (vs ++ [v']) s') ∨
+      (∃ d w s', Y [v] s = (.error (.brkOut d w), s') ∧ d < st.frames.length ∧ (B → HeapUpd W0 s.heap s'.heap) ∧
+        ∀ E : Env, Q (.brkOut d w) { s' with env := E }) ∨
       (∃ cl m rv s', Y [v] s = (.error (.exc cl m rv), s') ∧ ∀ E : Env, Q (.exc cl m rv) { s' with env := E })) :
     ∃ r s', table ms (k + 5) (blockName "Enumerator#map") [.ref "Enumerator" a] { c with blk := some Y } st = (r, s') ∧
       ((∃ vs, r = .ok (.ref "Array" h.length) ∧ s'.env = st.env ∧ vs.length = n ∧ arrGet s'.heap h.length = some vs ∧
           HeapUpd (fun j => W0 j ∨ h.length ≤ j) h s'.heap ∧ J n vs s') ∨
-        (∃ cl m rv, r = .error (.exc cl m rv) ∧ Q (.exc cl m rv) s')) := by
+        (∃ cl m rv, r = .error (.exc cl m rv) ∧ Q (.exc cl m rv) s') ∨
+        (∃ d w, r = .error (.brkOut d w) ∧ d < st.frames.length ∧ Q (.brkOut d w) s' ∧
+          (B → HeapUpd (fun j => W0 j ∨ h.length ≤ j) h s'.heap))) := by
   obtain ⟨h1, h2, h3⟩ := hms
   have hJh : ∀ i vs s (t : Heap), J i vs s → J i vs { s with heap := s.heap ++ t } :=
     fun i vs s t hJ => hJT i vs s _ hJ (HeapUpd.append _ _ _)
@@ -223,7 +232,8 @@ theorem enumr_map_stopsE_twoT {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} 
     List.lookup "%r" E = some (.ref "Array" q) ∧ List.lookup blockMarker E = some (.bool true) ∧
     List.lookup "%x" E = none ∧ List.lookup "%y" E = none ∧ List.lookup "%c" E = none ∧
     vs.length = i ∧ arrGet s.heap q = some vs ∧ J i vs { s with frames := F }
-  let Q' : Error → St → Prop := fun e s => ∃ cl m rv, e = .exc cl m rv ∧ ∀ E : Env, Q e { s with env := E, frames := s.frames.tail }
+  let Q' : Error → St → Prop := fun e s => (∀ E : Env, Q e { s with env := E, frames := s.frames.tail }) ∧
+    ((∃ cl m rv, e = .exc cl m rv) ∨ ∃ d w, e = .brkOut d w ∧ d < st.frames.length)
   have hJ'0 : J' 0 (St.mk E1 st.out (st.heap ++ [HeapObj.arr []]) (E1 :: st.frames)) := by
     refine ⟨E1, st.frames, [], rfl, rfl, rfl, rfl, rfl, rfl, rfl, by simp [arrGet, q], ?_⟩
     have := hJe _ _ _ E1 (hJh _ _ _ [HeapObj.arr []] hJ0)
@@ -240,13 +250,14 @@ theorem enumr_map_stopsE_twoT {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} 
     fun i s H ⟨E, F, vs, hF, h1, h2, h3, h4, h5, h6, h7, hJ⟩ hu =>
       ⟨E, F, vs, hF, h1, h2, h3, h4, h5, h6, hu.arrGet (fun h => Nat.lt_irrefl _ (hT _ h)) h7, hJT _ _ _ H hJ hu⟩
   have hQ'T : ∀ e s (H : Heap), Q' e s → HeapUpd T s.heap H → H.length = s.heap.length → Q' e { s with heap := H } :=
-    fun e s H ⟨cl, m, rv, he, hQ⟩ hu hl => ⟨cl, m, rv, he, fun E => hQT _ _ H (hQ E) hu hl⟩
+    fun e s H ⟨hQ, he⟩ hu hl => ⟨fun E => hQT _ _ H (hQ E) hu hl, he⟩
   let WQ : Nat → Prop := fun j => W0 j ∨ j = st.heap.length
   have hq0 : ¬ W0 q := fun h => Nat.lt_irrefl _ (hW0 _ h)
   have hstep : ∀ i (_ : i < n) s v, J' i s → HeapUpd (fun j => WQ j ∨ T j) (st.heap ++ [HeapObj.arr []]) s.heap →
       R i s.heap v →
       (∃ v' s', YB [v] s = (.ok v', s') ∧ s'.env = s.env ∧ HeapUpd WQ s.heap s'.heap ∧ J' (i + 1) s') ∨
-      (∃ d w s', YB [v] s = (.error (.brkOut d w), s') ∧ d < S0.frames.length ∧ ∀ E : Env, Q' (.brkOut d w) { s' with env := E }) ∨
+      (∃ d w s', YB [v] s = (.error (.brkOut d w), s') ∧ d < S0.frames.length ∧ (B → HeapUpd WQ s.heap s'.heap) ∧
+        ∀ E : Env, Q' (.brkOut d w) { s' with env := E }) ∨
       (∃ cl m rv s', YB [v] s = (.error (.exc cl m rv), s') ∧ ∀ E : Env, Q' (.exc cl m rv) { s' with env := E }) := by
     intro i hi s v ⟨E, F, vs, hF, hr, hm, hx, hy, hc, hvl, hva, hJs⟩ hus hR
     obtain ⟨p, x0, x1, hvp, hp⟩ := hR2 _ _ _ hR
@@ -258,7 +269,8 @@ theorem enumr_map_stopsE_twoT {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} 
       rw [lookup_set_ne _ _ (by decide)]; exact hm
     have hr1 : (E.set "%x" v).lookup "%r" = .ref "Array" q := by
       rw [Env.lookup_of_lookup (by rw [lookup_set_ne _ _ (by decide)]; exact hr)]
-    rcases hY i hi vs _ v hJ1 hus' (arrGet_lt hva) hR with ⟨v', s2, hY2, he2, hu2, hJ2⟩ | ⟨cl, m, rv, s2, hY2, hQ⟩
+    rcases hY i hi vs _ v hJ1 hus' (arrGet_lt hva) hR with ⟨v', s2, hY2, he2, hu2, hJ2⟩ | ⟨d, w, s2, hY2, hd, hB2, hQ⟩ |
+      ⟨cl, m, rv, s2, hY2, hQ⟩
     · left
       have hq2 : arrGet s2.heap q = some vs := hu2.arrGet hq0 hva
       have hql : q < s2.heap.length := arrGet_lt hq2
@@ -285,9 +297,19 @@ theorem enumr_map_stopsE_twoT {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} 
         · simp
         · have := hJe _ _ _ s.env (hJq _ _ _ (.arr (vs ++ [v'])) hJ2)
           simpa using this
+    · right; left
+      refine ⟨d, w, { s2 with env := s.env, frames := restoreVars E [enumX, enumY, cmpVar] s2.env :: s2.frames }, ?_,
+        by simp [S0]; omega, fun hb => (hB2 hb).mono fun _ h => .inl h,
+        fun E' => ⟨fun E'' => by simpa using hQ E'', .inr ⟨d, w, rfl, hd⟩⟩⟩
+      dsimp only [YB]
+      rw [yieldBlkO_cons hF]
+      simp only [hvp] at hY2 hr1 hm1 ⊢
+      simp [bindParams, yieldArgs_one, enumX, denote, rubym, denoteArgs_cons, denoteArgs_nil, var, hr1,
+        arraySendO_get0 (p := p) (x0 := x0) (x1 := x1), arraySendO_get1 (p := p) (x0 := x0) (x1 := x1), hp, yieldM, yieldO, hm1, (fun s => hsplit s p x0 x1), hY2, dispatch_array]
+      all_goals simp [hvp]
     · right; right
       refine ⟨cl, m, rv, { s2 with env := s.env, frames := restoreVars E [enumX, enumY, cmpVar] s2.env :: s2.frames }, ?_,
-        fun E' => ⟨cl, m, rv, rfl, fun E'' => by simpa using hQ E''⟩⟩
+        fun E' => ⟨fun E'' => by simpa using hQ E'', .inl ⟨cl, m, rv, rfl⟩⟩⟩
       dsimp only [YB]
       rw [yieldBlkO_cons hF]
       simp only [hvp] at hY2 hr1 hm1 ⊢
@@ -296,7 +318,7 @@ theorem enumr_map_stopsE_twoT {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} 
       all_goals simp [hvp]
   obtain ⟨r, s', hrun, hcase⟩ := hpack YB S0 J' Q' (hP _ rfl) (HeapUpd.refl _ _) hJ'e hJ'T hQ'T hJ'0 hstep
   simp only [show ("Enumerator" ++ "#" ++ "%each_pack") = "Enumerator#%each_pack" from rfl]
-  rcases hcase with ⟨v', rfl, he', hu, E, F, vs, hF, hr, hm, hx, hy, hc, hvl, hva, hJn⟩ | ⟨e, rfl, cl, m, rv, rfl, hQ⟩
+  rcases hcase with ⟨v', rfl, he', hu, E, F, vs, hF, hr, hm, hx, hy, hc, hvl, hva, hJn⟩ | ⟨e, rfl, ⟨hQ, he⟩, hB⟩
   · have hcb := callBlockO_ok (st := St.mk E1 st.out (st.heap ++ [HeapObj.arr []]) st.frames) hrun hF
     erw [hcb]
     simp only [hr]
@@ -304,12 +326,56 @@ theorem enumr_map_stopsE_twoT {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} 
     · exact HeapUpd.mono (fun j (hj : WQ j) => hj.imp id (fun hj => Nat.le_of_eq hj.symm)) ((HeapUpd.append _ _ _).trans hu)
     · have := hJe _ _ _ st.env hJn
       simpa using this
-  · have hcb := callBlockO_exc (st := St.mk E1 st.out (st.heap ++ [HeapObj.arr []]) st.frames) hrun
-    erw [hcb]
-    simp only [excFix_exc]
-    refine ⟨_, _, rfl, .inr ⟨cl, m, rv, rfl, ?_⟩⟩
-    simpa [popFrameSt] using hQ (s'.frames.headD E1)
+  · rcases he with ⟨cl, m, rv, rfl⟩ | ⟨d, w, rfl, hd⟩
+    · have hcb := callBlockO_exc (st := St.mk E1 st.out (st.heap ++ [HeapObj.arr []]) st.frames) hrun
+      erw [hcb]
+      simp only [excFix_exc]
+      refine ⟨_, _, rfl, .inr (.inl ⟨cl, m, rv, rfl, ?_⟩)⟩
+      simpa [popFrameSt] using hQ (s'.frames.headD E1)
+    · have hcb := callBlockO_brkOut_ne (st := St.mk E1 st.out (st.heap ++ [HeapObj.arr []]) st.frames) hrun (Nat.ne_of_lt hd)
+      erw [hcb]
+      refine ⟨_, _, rfl, .inr (.inr ⟨d, w, rfl, hd, ?_, fun hb => ?_⟩)⟩
+      · simpa [popFrameSt] using hQ (s'.frames.headD E1)
+      · exact HeapUpd.mono (fun j (hj : WQ j) => hj.imp id (fun hj => Nat.le_of_eq hj.symm))
+          ((HeapUpd.append _ _ _).trans (hB hb d w rfl))
 
+
+
+/-- **`enumr_map_stopsE` の、値を2つ渡す Enumerator の形**: `enumr_map_stopsE_twoTB` の `B` が偽で、ブロックが `break` で抜けない形。
+`%each_pack` は回しているあいだだけ `h` の中の番地 `T` を書き換えてよい（`ChunkStopsET`。Hash の `each_with_object` の Enumerator）。 -/
+theorem enumr_map_stopsE_twoT {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} {R : Nat → Heap → Value → Prop}
+    {W0 T : Nat → Prop} {P : St → Prop}
+    (hms : NoDef ms "Enumerator#map&") (hvt : ValsTwo h a) (hW0 : ∀ j, W0 j → j < h.length) (hT : ∀ j, T j → j < h.length)
+    (hP : ∀ s : St, s.heap = h ++ [.arr []] → P s)
+    (hpack : ChunkStopsET (fun j => W0 j ∨ j = h.length) T
+      (fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a] { c with blk := some y } s)
+      P (h ++ [.arr []]) n R)
+    (hR2 : ∀ i H v, R i H v → ∃ p x0 x1, v = .ref "Array" p ∧ arrGet H p = some [x0, x1])
+    (Y : Blk) (hsplit : ∀ s p x0 x1, arrGet s.heap p = some [x0, x1] → Y [x0, x1] s = Y [.ref "Array" p] s)
+    (st : St) (J : Nat → List Value → St → Prop) (Q : Error → St → Prop) (hst : st.heap = h)
+    (hJe : ∀ i vs s (e : Env), J i vs s → J i vs { s with env := e })
+    (hJT : ∀ i vs s (H : Heap), J i vs s → HeapUpd T s.heap H → J i vs { s with heap := H })
+    (hQT : ∀ e s (H : Heap), Q e s → HeapUpd T s.heap H → H.length = s.heap.length → Q e { s with heap := H })
+    (hJq : ∀ i vs s (o : HeapObj), J i vs s → J i vs { s with heap := s.heap.set h.length o })
+    (hJ0 : J 0 [] st)
+    (hY : ∀ i (_ : i < n) vs s v, J i vs s → HeapUpd (fun j => W0 j ∨ T j ∨ h.length ≤ j) h s.heap → h.length < s.heap.length →
+      R i s.heap v →
+      (∃ v' s', Y [v] s = (.ok v', s') ∧ s'.env = s.env ∧ HeapUpd W0 s.heap s'.heap ∧ J (i + 1) (vs ++ [v']) s') ∨
+      (∃ cl m rv s', Y [v] s = (.error (.exc cl m rv), s') ∧ ∀ E : Env, Q (.exc cl m rv) { s' with env := E })) :
+    ∃ r s', table ms (k + 5) (blockName "Enumerator#map") [.ref "Enumerator" a] { c with blk := some Y } st = (r, s') ∧
+      ((∃ vs, r = .ok (.ref "Array" h.length) ∧ s'.env = st.env ∧ vs.length = n ∧ arrGet s'.heap h.length = some vs ∧
+          HeapUpd (fun j => W0 j ∨ h.length ≤ j) h s'.heap ∧ J n vs s') ∨
+        (∃ cl m rv, r = .error (.exc cl m rv) ∧ Q (.exc cl m rv) s')) := by
+  obtain ⟨r, s', hrun, hc⟩ := enumr_map_stopsE_twoTB (B := False)
+    (Q := fun e s => (∃ cl m rv, e = .exc cl m rv) ∧ Q e s) hms hvt hW0 hT hP (chunkStopsETB_of_ET hpack) hR2 Y hsplit st J
+    hst hJe hJT (fun e s H hQ hu hl => ⟨hQ.1, hQT e s H hQ.2 hu hl⟩) hJq hJ0
+    (fun i hi vs s v hJ hu hl hR => (hY i hi vs s v hJ hu hl hR).imp id
+      (fun ⟨cl, m, rv, s', h1, hQ⟩ => .inr ⟨cl, m, rv, s', h1, fun E => ⟨⟨cl, m, rv, rfl⟩, hQ E⟩⟩))
+  refine ⟨r, s', hrun, ?_⟩
+  rcases hc with hc | ⟨cl, m, rv, h1, _, hQ⟩ | ⟨d, w, _, _, ⟨⟨_, _, _, he⟩, _⟩, _⟩
+  · exact .inl hc
+  · exact .inr ⟨cl, m, rv, h1, hQ⟩
+  · cases he
 
 /-- **`enumr_map_stopsE` の、値を2つ渡す Enumerator の形（回しているあいだに書き換える番地がない形）**: `enumr_map_stopsE_twoT` の
 `T` が空の場合（`chunkStopsET_of_E`）。 -/
