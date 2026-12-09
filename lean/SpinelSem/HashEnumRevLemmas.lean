@@ -12,6 +12,7 @@ Hash の「動いている `each` の数」を1つ増やす（`hashIterSet`）�
 
 - `assocR`: `i` 回目の値は、番地 `L0` 以上の配列で、中身は `i` 番目の組 `[k, v]`
 - `hash_each_enumr`: ブロックなしの `h.each` が作る Enumerator
+- `hash_enum_chunkStopsETX`: 下の `hash_enum_chunkStopsETB` を例外で抜けたあとにも広げた形（`ChunkStopsETX`）
 - `hash_enum_chunkStopsETB`: その Enumerator の `%each_pack` は組の配列を順に渡す（`break`・例外で抜けてよい）。`break` で抜けたあとも
   Hash の番地が戻る（`ChunkStopsETB`。docs/decisions/2026-12-09-hash-break-restore.md）。`B` のない `hash_enum_chunkStopsET` はその系
 - `hashIterSet_restore`: 回しているあいだ増やした `each` の数を戻すと、`h` から `W` だけを書き換えたヒープになる
@@ -97,16 +98,16 @@ theorem hash_each_enumr {ms : Methods} {k a : Nat} {c : Ctx} {st : St} (hms : En
 番地 `a` の Hash（組の列 `es`）の `%each_assoc` を覚えていれば、`%each_pack` は `i` 回目に、ヒープの末尾に作った新しい配列
 `[k, v]`（`es` の `i` 番目の組）を渡す。呼ぶときのヒープの長さが `L0` 以上なら、組の配列の番地も `L0` 以上（`assocR es L0`）。
 回しているあいだだけ Hash の番地 `a` を書き換え（動いている `each` の数）、終わったら（`break`・例外で抜けても）戻す。ブロックは成功して
-進むか、`break` か例外で抜けてよい。ブロックは Enumerator `b` と Hash `a` のほかの番地 `W` を書き換えてよい。`B` が成り立ち、
-ブロックが `break` で抜けるときも `W` だけを書き換えるなら、`break` で止まったときのヒープも `h` から `W` だけを書き換えたもの
-（Hash の番地は戻っている。`ChunkStopsETB`）。 -/
-theorem hash_enum_chunkStopsETB {B : Prop} {W : Nat → Prop} {ms : Methods} {k b a L0 : Nat} {fs : List (String × Value)}
+進むか、`break` か例外で抜けてよい。ブロックは Enumerator `b` と Hash `a` のほかの番地 `W` を書き換えてよい。`B`（`X`）が成り立ち、
+ブロックが `break`（例外）で抜けるときも `W` だけを書き換えるなら、`break`（例外）で止まったときのヒープも `h` から `W` だけを
+書き換えたもの（Hash の番地は戻っている。`ChunkStopsETX`）。 -/
+theorem hash_enum_chunkStopsETX {B X : Prop} {W : Nat → Prop} {ms : Methods} {k b a L0 : Nat} {fs : List (String × Value)}
     {es : List (Value × Value)} {d : Value} {m : Nat} {c : Ctx} {h : Heap}
     (hms0 : NoDef ms "Enumerator#%each_pack&") (hbW : ¬ W b) (haW : ¬ W a)
     (hf : fieldsGet h b = some fs) (hrecv : Env.lookup fs enumrRecv = .ref "Hash" a)
     (hmeth : Env.lookup fs enumrMeth = .sym "%each_assoc")
     (hh : hashGet h a = some (es, d, m)) (hfuel : es.length < c.fuel) :
-    ChunkStopsETB B W (· = a) (fun y s => table ms (k + 2) (blockName "Enumerator#%each_pack") [.ref "Enumerator" b]
+    ChunkStopsETX B X W (· = a) (fun y s => table ms (k + 2) (blockName "Enumerator#%each_pack") [.ref "Enumerator" b]
       { c with blk := some y } s) (fun s => L0 ≤ s.heap.length) h es.length (assocR es L0) := by
   intro y st J Q hL0 hst hJe hJT hQT hJ0 hy
   dsimp only
@@ -137,7 +138,8 @@ theorem hash_enum_chunkStopsETB {B : Prop} {W : Nat → Prop} {ms : Methods} {k 
     hashGet s.heap a = some (es, d, m + 1) ∧ L0 ≤ s.heap.length
   let Q' : Error → St → Prop := fun e s => (∃ d0 w, e = .brkOut d0 w ∧ Q e s ∧
       (B → HeapUpd (fun j => W j ∨ j = a) h s.heap ∧ hashGet s.heap a = some (es, d, m + 1))) ∨
-    ∃ cl m rv, e = .exc cl m rv ∧ ∀ (E : Env), Q e { s with env := E }
+    ∃ cl m0 rv, e = .exc cl m0 rv ∧ (∀ (E : Env), Q e { s with env := E }) ∧
+      (X → HeapUpd (fun j => W j ∨ j = a) h s.heap ∧ hashGet s.heap a = some (es, d, m + 1))
   have hstep : ∀ i (hi : i < es.length) s, I i s →
       (∃ v s', blk [.ref "Array" s.heap.length] { s with heap := s.heap ++ [.arr [es[i].1, es[i].2]] } = (.ok v, s') ∧
         I (i + 1) s') ∨
@@ -152,7 +154,7 @@ theorem hash_enum_chunkStopsETB {B : Prop} {W : Nat → Prop} {ms : Methods} {k 
       ⟨s.heap.length, es[i], List.getElem?_eq_getElem hi, rfl, hls, by simp [s1, arrGet]⟩
     have hmk : List.lookup blockMarker (P0.set enumX v) = some (.bool true) := by
       simp [P0, Env.set, List.lookup, blockMarker, enumX]
-    rcases hy i hi _ v hJ1 hhs1 hR with ⟨v', s', e1, he1, hh1, hJ2⟩ | ⟨d', w, s', e1, -, hB, hQ⟩ | ⟨cl, m, rv, s', e1, hQ⟩
+    rcases hy i hi _ v hJ1 hhs1 hR with ⟨v', s', e1, he1, hh1, hJ2⟩ | ⟨d', w, s', e1, -, hB, hQ⟩ | ⟨cl, m0, rv, s', e1, hX, hQ⟩
     · left
       refine ⟨v', { s' with env := P0 }, ?_, ⟨hJe _ _ _ hJ2, hhs1.trans (hh1.mono fun _ h => .inl h), rfl,
         hashGet_upd hh1 haW (hashGet_append_left hhg), by have := hh1.1; simp only [s1, List.length_append] at this; show L0 ≤ s'.heap.length; omega⟩⟩
@@ -165,8 +167,9 @@ theorem hash_enum_chunkStopsETB {B : Prop} {W : Nat → Prop} {ms : Methods} {k 
       simp [blk, Block.run, blockM, blockO, bindParams, hes, denoteArgs_cons, denoteArgs_nil, denote, rubym, var,
         yieldM, yieldO, hmk, c', e1, Env.lookup_set_self, s1, v]
     · right
-      refine ⟨.exc cl m rv, { s' with env := restoreVars P0 [enumX, enumY] s'.env }, ?_,
-        .inr ⟨cl, m, rv, rfl, fun E => by simpa using hQ E⟩⟩
+      refine ⟨.exc cl m0 rv, { s' with env := restoreVars P0 [enumX, enumY] s'.env }, ?_,
+        .inr ⟨cl, m0, rv, rfl, fun E => by simpa using hQ E, fun hx =>
+          ⟨hhs1.trans ((hX hx).mono fun _ h => .inl h), hashGet_upd (hX hx) haW (hashGet_append_left hhg)⟩⟩⟩
       simp [blk, Block.run, blockM, blockO, bindParams, hes, denoteArgs_cons, denoteArgs_nil, denote, rubym, var,
         yieldM, yieldO, hmk, c', e1, Env.lookup_set_self, s1, v]
   let S0 : St := { env := P0, out := st.out, heap := st.heap, frames := st.frames }
@@ -198,16 +201,30 @@ theorem hash_enum_chunkStopsETB {B : Prop} {W : Nat → Prop} {ms : Methods} {k 
         exact hh'.2 j hj (fun h => h.elim hw hja)
   · obtain ⟨hb2, hb1, hb3⟩ := hashIterSet_upd (f := (· - 1)) (a := a) (s := s')
     rw [show enumAssocEach = "%each_assoc" from rfl] at e2
-    rcases hk with ⟨d', w, rfl, hQ, hB⟩ | ⟨cl, m, rv, rfl, hQ⟩
-    · refine ⟨_, _, ?_, .inr ⟨_, rfl, hQT _ _ _ hQ hb2 hb3, fun hb _ _ _ => ?_⟩⟩
+    rcases hk with ⟨d', w, rfl, hQ, hB⟩ | ⟨cl, m0, rv, rfl, hQ, hX⟩
+    · refine ⟨_, _, ?_, .inr ⟨_, rfl, hQT _ _ _ hQ hb2 hb3, fun hb _ _ _ => ?_, fun _ _ _ _ h => by cases h⟩⟩
       · show (match catchRetO (blockSendO c'.mode blk c'.fuel _ _ _ _) with
             | (Except.ok v, st2) => _ | (Except.error e, st2) => _) = _
         rw [e2, hb1]; rfl
       · exact hashIterSet_restore hh (hB hb).1 (hB hb).2
-    · refine ⟨_, _, ?_, .inr ⟨_, rfl, by simpa using hQT _ _ _ (hQ s'.env) hb2 hb3, fun _ _ _ h => by cases h⟩⟩
-      show (match catchRetO (blockSendO c'.mode blk c'.fuel _ _ _ _) with
-          | (Except.ok v, st2) => _ | (Except.error e, st2) => _) = _
-      rw [e2, hb1]; rfl
+    · refine ⟨_, _, ?_, .inr ⟨_, rfl, by simpa using hQT _ _ _ (hQ s'.env) hb2 hb3, fun _ _ _ h => (by cases h),
+        fun hx _ _ _ _ => ?_⟩⟩
+      · show (match catchRetO (blockSendO c'.mode blk c'.fuel _ _ _ _) with
+            | (Except.ok v, st2) => _ | (Except.error e, st2) => _) = _
+        rw [e2, hb1]; rfl
+      · exact hashIterSet_restore hh (hX hx).1 (hX hx).2
+
+/-- **Hash の `each` の Enumerator の `%each_pack`（`break` のあとも Hash の番地が戻る形）**: `hash_enum_chunkStopsETX` の
+`X` が偽の場合（`chunkStopsETB_of_X`）。 -/
+theorem hash_enum_chunkStopsETB {B : Prop} {W : Nat → Prop} {ms : Methods} {k b a L0 : Nat} {fs : List (String × Value)}
+    {es : List (Value × Value)} {d : Value} {m : Nat} {c : Ctx} {h : Heap}
+    (hms0 : NoDef ms "Enumerator#%each_pack&") (hbW : ¬ W b) (haW : ¬ W a)
+    (hf : fieldsGet h b = some fs) (hrecv : Env.lookup fs enumrRecv = .ref "Hash" a)
+    (hmeth : Env.lookup fs enumrMeth = .sym "%each_assoc")
+    (hh : hashGet h a = some (es, d, m)) (hfuel : es.length < c.fuel) :
+    ChunkStopsETB B W (· = a) (fun y s => table ms (k + 2) (blockName "Enumerator#%each_pack") [.ref "Enumerator" b]
+      { c with blk := some y } s) (fun s => L0 ≤ s.heap.length) h es.length (assocR es L0) :=
+  chunkStopsETB_of_X (hash_enum_chunkStopsETX hms0 hbW haW hf hrecv hmeth hh hfuel)
 
 /-- **Hash の `each` の Enumerator の `%each_pack`（回しているあいだだけ Hash の番地を書き換える形）**: `hash_enum_chunkStopsETB` の
 `B` が偽の場合（`chunkStopsET_of_B`）。 -/
