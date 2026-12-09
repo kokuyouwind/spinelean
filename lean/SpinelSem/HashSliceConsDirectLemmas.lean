@@ -79,26 +79,27 @@ abbrev untilSt (E : Env) (base : Int) (f : Nat → Int) (a t : Nat) (kv : Value)
     (frames : List Env) : St :=
   { env := (sumEnv E base f a t).set "kv" kv, out := out, heap := H, frames := frames }
 
-/-- **組の配列を `each` で回し、一般の条件で値を持つ `break` をする**: 番地 `q` の配列 `ps` の `t` 番目が、`sel` 番目が整数
-`f (a + t)` の配列のとき、`ps.each { |kv| break w if cond; t += kv[sel] }` は、条件が成り立つ最初の組（`u0` 番目）の手前までの
-`f` を足す。条件と `break` の部分 `cb`（`if cond then break w else nil`）は、`u0` より前の組では状態を変えずに値を返し、`u0` 番目の
-組では状態を変えずに `break w` すること。環境は `sumEnv E base f a u0`、ヒープ・出力・frames は変えない。結果の値は、回し切れば
-（`u0 = ps.length`）配列、`break` したら `w`。`kv` は外の環境にない名前、途中の和は整数のモードに収まること。 -/
-theorem pairs_each_add_until {call : Callee} {c : Ctx} {H : Heap} {q : Nat} {ps : List Value} {E : Env} {out : List String}
-    {frames : List Env} {sel base : Int} {f : Nat → Int} {a u0 : Nat} {cb : RubyM Value} {w : Value}
+/-- **組の配列を `each` で回し、一般の条件で値を持つ `break` をし、一般の式を足す**: 番地 `q` の配列 `ps` を
+`ps.each { |kv| break w if cond; t += ge }` で回すと、条件が成り立つ最初の組（`u0` 番目）の手前までの `f` を足す。条件と `break` の
+部分 `cb`（`if cond then break w else nil`）は、`u0` より前の組では状態を変えずに値を返し、`u0` 番目の組では状態を変えずに
+`break w` すること。足す式 `ge` は、`u0` より前の `t` 番目の組で、状態を変えずに整数 `f (a + t)` を返すこと。環境は
+`sumEnv E base f a u0`、ヒープ・出力・frames は変えない。結果の値は、回し切れば（`u0 = ps.length`）配列、`break` したら `w`。
+`kv` は外の環境にない名前、途中の和は整数のモードに収まること。 -/
+theorem pairs_each_add_untilG {call : Callee} {c : Ctx} {H : Heap} {q : Nat} {ps : List Value} {E : Env} {out : List String}
+    {frames : List Env} {base : Int} {f : Nat → Int} {a u0 : Nat} {cb ge : RubyM Value} {w : Value}
     (hq : arrGet H q = some ps)
-    (hp : ∀ t (ht : t < ps.length), ∃ p xs, ps[t] = .ref "Array" p ∧ arrGet H p = some xs ∧
-      arrIndex xs sel = .int (f (a + t)))
     (hu0 : u0 ≤ ps.length)
     (hgo : ∀ t (ht : t < ps.length), t < u0 →
       ∃ v, cb c (untilSt E base f a t ps[t] out H frames) = (.ok v, untilSt E base f a t ps[t] out H frames))
     (hstop : ∀ (h : u0 < ps.length),
       cb c (untilSt E base f a u0 ps[u0] out H frames) = (.error (.brk w), untilSt E base f a u0 ps[u0] out H frames))
-    (hsel : Fits c.mode sel) (hE : E.lookup "t" = .int base) (hkv : ∀ x ∈ E, x.1 ≠ "kv")
+    (hge : ∀ t (ht : t < ps.length), t < u0 →
+      ge c (untilSt E base f a t ps[t] out H frames) = (.ok (.int (f (a + t))), untilSt E base f a t ps[t] out H frames))
+    (hE : E.lookup "t" = .int base) (hkv : ∀ x ∈ E, x.1 ≠ "kv")
     (hfit : ∀ u, u ≤ u0 → Fits c.mode (base + rangeSum f a u)) (hfuel : ps.length < c.fuel) :
     ∃ v, sendBlock call (.ref "Array" q) "each" [] (blockM ["kv"] ["kv"] (do
         let _ ← cb
-        assign "t" (← binop .add (← var "t") (← dispatch call (← var "kv") "[]" [← lit sel])))) c
+        assign "t" (← binop .add (← var "t") (← ge)))) c
       { env := E, out := out, heap := H, frames := frames } =
       (.ok v, { env := sumEnv E base f a u0, out := out, heap := H, frames := frames }) ∧
       (u0 = ps.length → v = .ref "Array" q) ∧ (u0 < ps.length → v = w) := by
@@ -106,7 +107,7 @@ theorem pairs_each_add_until {call : Callee} {c : Ctx} {H : Heap} {q : Nat} {ps 
   let blk : List Value → St → Outcome Value := fun ws s =>
     (blockM ["kv"] ["kv"] (do
         let _ ← cb
-        assign "t" (← binop .add (← var "t") (← dispatch call (← var "kv") "[]" [← lit sel])))).run ws c s
+        assign "t" (← binop .add (← var "t") (← ge)))).run ws c s
   have hkvl : List.lookup "kv" (sumEnv E base f a 0) = none := by
     simp only [sumEnv, ↓reduceIte, List.lookup_eq_none_iff]
     intro z hz
@@ -117,10 +118,8 @@ theorem pairs_each_add_until {call : Callee} {c : Ctx} {H : Heap} {q : Nat} {ps 
       (∃ v s', blk [ps[u]] s = (.ok v, s') ∧ I (u + 1) s') ∨ (∃ e s', blk [ps[u]] s = (.error e, s') ∧ Q e s') := by
     intro u hu s ⟨hu0', hs⟩
     subst hs
-    obtain ⟨p, xs, hpu, hpg, hix⟩ := hp u hu
-    have hk : ((sumEnv E base f a u).set "kv" (.ref "Array" p)).lookup "t" = .int (base + rangeSum f a u) := by
+    have hk : ((sumEnv E base f a u).set "kv" ps[u]).lookup "t" = .int (base + rangeSum f a u) := by
       rw [Env.lookup_set_of_ne _ _ (by decide), sumEnv_lookup_t hE]
-    have hkp : ((sumEnv E base f a u).set "kv" (.ref "Array" p)).lookup "kv" = .ref "Array" p := Env.lookup_set_self _ _ _
     simp only [blk, Block.run, blockM, blockO, List.length_singleton, Nat.le_refl, and_self, true_or, ↓reduceIte,
       bindParams, List.headD_cons, RubyM.bind_run, Su]
     by_cases hbr : u = u0
@@ -128,9 +127,9 @@ theorem pairs_each_add_until {call : Callee} {c : Ctx} {H : Heap} {q : Nat} {ps 
       subst hbr
       right
       rw [hstop hu]
-      simp only [hpu, bindO_error, handleO_brk, excO_error]
+      simp only [bindO_error, handleO_brk, excO_error]
       refine ⟨_, _, rfl, rfl, ?_, hu⟩
-      have hr : restoreVars (sumEnv E base f a u) ["kv"] ((sumEnv E base f a u).set "kv" (.ref "Array" p)) =
+      have hr : restoreVars (sumEnv E base f a u) ["kv"] ((sumEnv E base f a u).set "kv" ps[u]) =
           sumEnv E base f a u := by
         apply restore_set_of_none
         rcases sumEnv_cases E base f a u with h | ⟨y, h⟩ <;> rw [h]
@@ -149,13 +148,13 @@ theorem pairs_each_add_until {call : Callee} {c : Ctx} {H : Heap} {q : Nat} {ps 
       have hadd : Fits c.mode (base + rangeSum f a u + f (a + u)) := by
         have := hfit (u + 1) (by omega); rwa [rangeSum_succ, ← Int.add_assoc] at this
       rw [hcb]
-      simp only [bindO_ok, hpu, var_run, hk, hkp, lit_run hsel, dispatch_array]
-      rw [arr_index_run rfl hpg, hix]
+      simp only [bindO_ok, var_run, hk]
+      rw [hge u hu hlt]
       simp only [bindO_ok]
       rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_add hadd]
       simp only [liftE, bindO_ok, assign_run, handleO, excO]
       refine ⟨_, _, rfl, by omega, ?_⟩
-      have hr := restore_kv_set (E' := sumEnv E base f a u) hkv (sumEnv_cases E base f a u) (.ref "Array" p)
+      have hr := restore_kv_set (E' := sumEnv E base f a u) hkv (sumEnv_cases E base f a u) ps[u]
         (.int (base + rangeSum f a u + f (a + u)))
       rw [hr]
       simp [Su, sumEnv, rangeSum_succ, ← Int.add_assoc]
@@ -175,6 +174,40 @@ theorem pairs_each_add_until {call : Callee} {c : Ctx} {H : Heap} {q : Nat} {ps 
     refine h.trans ?_
     rw [hs']
     rfl
+
+/-- **組の配列を `each` で回し、一般の条件で値を持つ `break` をする**: 番地 `q` の配列 `ps` の `t` 番目が、`sel` 番目が整数
+`f (a + t)` の配列のとき、`ps.each { |kv| break w if cond; t += kv[sel] }` は、条件が成り立つ最初の組（`u0` 番目）の手前までの
+`f` を足す。`pairs_each_add_untilG` の足す式を `kv[sel]` にした系。 -/
+theorem pairs_each_add_until {call : Callee} {c : Ctx} {H : Heap} {q : Nat} {ps : List Value} {E : Env} {out : List String}
+    {frames : List Env} {sel base : Int} {f : Nat → Int} {a u0 : Nat} {cb : RubyM Value} {w : Value}
+    (hq : arrGet H q = some ps)
+    (hp : ∀ t (ht : t < ps.length), ∃ p xs, ps[t] = .ref "Array" p ∧ arrGet H p = some xs ∧
+      arrIndex xs sel = .int (f (a + t)))
+    (hu0 : u0 ≤ ps.length)
+    (hgo : ∀ t (ht : t < ps.length), t < u0 →
+      ∃ v, cb c (untilSt E base f a t ps[t] out H frames) = (.ok v, untilSt E base f a t ps[t] out H frames))
+    (hstop : ∀ (h : u0 < ps.length),
+      cb c (untilSt E base f a u0 ps[u0] out H frames) = (.error (.brk w), untilSt E base f a u0 ps[u0] out H frames))
+    (hsel : Fits c.mode sel) (hE : E.lookup "t" = .int base) (hkv : ∀ x ∈ E, x.1 ≠ "kv")
+    (hfit : ∀ u, u ≤ u0 → Fits c.mode (base + rangeSum f a u)) (hfuel : ps.length < c.fuel) :
+    ∃ v, sendBlock call (.ref "Array" q) "each" [] (blockM ["kv"] ["kv"] (do
+        let _ ← cb
+        assign "t" (← binop .add (← var "t") (← dispatch call (← var "kv") "[]" [← lit sel])))) c
+      { env := E, out := out, heap := H, frames := frames } =
+      (.ok v, { env := sumEnv E base f a u0, out := out, heap := H, frames := frames }) ∧
+      (u0 = ps.length → v = .ref "Array" q) ∧ (u0 < ps.length → v = w) := by
+  let ge : RubyM Value := do dispatch call (← var "kv") "[]" [← lit sel]
+  have hge : ∀ t (ht : t < ps.length), t < u0 →
+      ge c (untilSt E base f a t ps[t] out H frames) = (.ok (.int (f (a + t))), untilSt E base f a t ps[t] out H frames) := by
+    intro t ht _
+    obtain ⟨p, xs, hpu, hpg, hix⟩ := hp t ht
+    have hkp : ((sumEnv E base f a t).set "kv" (.ref "Array" p)).lookup "kv" = .ref "Array" p := Env.lookup_set_self _ _ _
+    simp only [ge, untilSt, hpu, RubyM.bind_run, var_run, hkp, bindO_ok, lit_run hsel, dispatch_array]
+    rw [arr_index_run rfl hpg, hix]
+  obtain ⟨v, hv, h1, h2⟩ := pairs_each_add_untilG (ge := ge) (call := call) hq hu0 hgo hstop hge hE hkv hfit hfuel
+  refine ⟨v, ?_, h1, h2⟩
+  rw [← hv]
+  simp only [ge, bind_assoc]
 
 /-- **組の配列を `each` で回し、条件に当たる組で `break` する**: 番地 `q` の配列 `ps` の `t` 番目が、`bsel` 番目が整数 `g (a + t)`、
 `sel` 番目が整数 `f (a + t)` の配列のとき、`ps.each { |kv| break if kv[bsel] > m; t += kv[sel] }` は、`g` が `m` の値 `lim` を
