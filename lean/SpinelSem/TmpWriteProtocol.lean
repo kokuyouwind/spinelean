@@ -30,6 +30,7 @@ docs/decisions/2026-12-08-hash-tmp-write.md。Hash の `each`（`%each_assoc`）
   例外の `X` を足した。`chunkStopsETB_of_X`・`chunkStopsETX_of_B` で `X` が偽の形と `ChunkStopsETB` が行き来する
 - `chunkStopsETX_fwd`・`chunkStopsETX_layer`: 受け渡しの段の `ChunkStopsETX` 版（docs/decisions/2026-12-09-pred-exc-restore.md）。
   `chunkStopsETB_fwd`・`chunkStopsETB_layer` はその系
+- `chunkStopsETX_mono_R`: 渡す値の関係 `R` を弱める（`R` を強めた補題から、元の `R` の補題を系として出すのに使う）
 -/
 
 namespace SpinelSem
@@ -319,5 +320,13 @@ theorem chunkStopsET_layer {W T : Nat → Prop} {run inner : Blk → St → Outc
     (hE0 : List.lookup blockMarker E0 = some (.bool true) ∧ List.lookup "%x" E0 = none ∧ ∀ z ∈ ls, List.lookup z E0 = none) :
     ChunkStopsET W T run P h n R :=
   chunkStopsET_of_B (chunkStopsETB_layer call c0 hrs (chunkStopsETB_of_ET hin) hrun hE0)
+
+/-- **渡す値の関係を弱める**: 渡す値がより強い関係 `R'` を満たすと約束した `ChunkStopsETX` から、それより弱い `R` の約束が従う
+（ブロックの側は `R` しか使わないので、`R'` を渡されても困らない）。 -/
+theorem chunkStopsETX_mono_R {B X : Prop} {W T : Nat → Prop} {run : Blk → St → Outcome Value} {P : St → Prop} {h : Heap} {n : Nat}
+    {R R' : Nat → Heap → Value → Prop} (hR : ∀ i H v, R' i H v → R i H v) (hc : ChunkStopsETX B X W T run P h n R') :
+    ChunkStopsETX B X W T run P h n R :=
+  fun y st J Q hP hst hJe hJT hQT hJ0 hy =>
+    hc y st J Q hP hst hJe hJT hQT hJ0 (fun i hi s v hJ hu hr => hy i hi s v hJ hu (hR _ _ _ hr))
 
 end SpinelSem
