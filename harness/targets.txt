@@ -39,6 +39,7 @@ tests/programs/chunk_select.rb ChunkSelect
 tests/programs/chunk_take_while.rb ChunkTakeWhile
 tests/programs/closure_counter.rb ClosureCounter
 tests/programs/collatz.rb Collatz
+tests/programs/cons_break_push.rb ConsBreakPush
 tests/programs/cons_ewi_raise.rb ConsEwiRaise
 tests/programs/data_vec.rb DataVec
 tests/programs/date_jd.rb DateJd
