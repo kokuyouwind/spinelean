@@ -22,6 +22,8 @@ docs/decisions/2026-12-08-hash-tmp-write.md。Hash の `each`（`%each_assoc`）
 - `chunkStopsWT_of_ET`: 例外で抜けてよい形から `break` だけの形
 - `chunkStopsWT_of_W`・`chunkStopsET_of_E`: `T` が空なら `ChunkStopsW`・`ChunkStopsE` から従う（`T` のない約束を `T` つきの補題に渡すのに使う）
 - `chunkStopsE_of_ET`: 逆向き（`T` つきの補題から `T` のない補題を系として出すのに使う）
+- `ChunkStopsETB`: `break` で抜けたあとも `T` が戻る形（docs/decisions/2026-12-09-tmp-write-break-restore.md）。ブロックが `break` で
+  抜けるときも `W` だけを書き換えるなら、止まったときのヒープも `h` から `W` だけを書き換えたもの。`chunkStopsET_of_B` で元の形に戻る
 -/
 
 namespace SpinelSem
@@ -54,6 +56,40 @@ def ChunkStopsET (W T : Nat → Prop) (run : Blk → St → Outcome Value) (P : 
       (∃ cl m rv s', y [v] s = (.error (.exc cl m rv), s') ∧ ∀ E : Env, Q (.exc cl m rv) { s' with env := E })) →
     ∃ r s', run y st = (r, s') ∧
       ((∃ v', r = .ok v' ∧ s'.env = st.env ∧ HeapUpd W h s'.heap ∧ J n s') ∨ (∃ e, r = .error e ∧ Q e s'))
+
+/-- **`break` で抜けたあとも `T` が戻る `ChunkStopsET`**: `B` が成り立つなら、ブロックは `break` で抜けるときも `W` の番地だけを
+書き換えると約束する代わりに、呼び出しが `break` で止まったときのヒープも `h` から `W` の番地だけを書き換えたもの（`T` は戻っている）。
+`B` が偽なら `ChunkStopsET` と同じ（`chunkStopsET_of_B`）。 -/
+def ChunkStopsETB (B : Prop) (W T : Nat → Prop) (run : Blk → St → Outcome Value) (P : St → Prop) (h : Heap) (n : Nat)
+    (R : Nat → Heap → Value → Prop) : Prop :=
+  ∀ (y : Blk) (st : St) (J : Nat → St → Prop) (Q : Error → St → Prop), P st → HeapUpd W h st.heap →
+    (∀ i s (e : Env), J i s → J i { s with env := e }) →
+    (∀ i s (H : Heap), J i s → HeapUpd T s.heap H → J i { s with heap := H }) →
+    (∀ e s (H : Heap), Q e s → HeapUpd T s.heap H → H.length = s.heap.length → Q e { s with heap := H }) → J 0 st →
+    (∀ i (_ : i < n) s v, J i s → HeapUpd (fun j => W j ∨ T j) h s.heap → R i s.heap v →
+      (∃ v' s', y [v] s = (.ok v', s') ∧ s'.env = s.env ∧ HeapUpd W s.heap s'.heap ∧ J (i + 1) s') ∨
+      (∃ d w s', y [v] s = (.error (.brkOut d w), s') ∧ d < st.frames.length ∧ (B → HeapUpd W s.heap s'.heap) ∧
+        ∀ E : Env, Q (.brkOut d w) { s' with env := E }) ∨
+      (∃ cl m rv s', y [v] s = (.error (.exc cl m rv), s') ∧ ∀ E : Env, Q (.exc cl m rv) { s' with env := E })) →
+    ∃ r s', run y st = (r, s') ∧
+      ((∃ v', r = .ok v' ∧ s'.env = st.env ∧ HeapUpd W h s'.heap ∧ J n s') ∨
+        (∃ e, r = .error e ∧ Q e s' ∧ (B → ∀ d w, e = .brkOut d w → HeapUpd W h s'.heap)))
+
+/-- `B` が偽の `ChunkStopsETB` は `ChunkStopsET`。 -/
+theorem chunkStopsET_of_B {W T : Nat → Prop} {run : Blk → St → Outcome Value} {P : St → Prop} {h : Heap} {n : Nat}
+    {R : Nat → Heap → Value → Prop} (hc : ChunkStopsETB False W T run P h n R) : ChunkStopsET W T run P h n R :=
+  fun y st J Q hP hst hJe hJT hQT hJ0 hy => by
+    obtain ⟨r, s', h1, hc⟩ := hc y st J Q hP hst hJe hJT hQT hJ0 (fun i hi s v hJ hu hR =>
+      (hy i hi s v hJ hu hR).imp id (Or.imp (fun ⟨d, w, s', h1, h2, h3⟩ => ⟨d, w, s', h1, h2, False.elim, h3⟩) id))
+    exact ⟨r, s', h1, hc.imp id fun ⟨e, h1, h2, _⟩ => ⟨e, h1, h2⟩⟩
+
+/-- `ChunkStopsET` は `B` が偽の `ChunkStopsETB`（`chunkStopsET_of_B` の逆）。`B` つきの補題から、`B` のない補題を系として出すのに使う。 -/
+theorem chunkStopsETB_of_ET {W T : Nat → Prop} {run : Blk → St → Outcome Value} {P : St → Prop} {h : Heap} {n : Nat}
+    {R : Nat → Heap → Value → Prop} (hc : ChunkStopsET W T run P h n R) : ChunkStopsETB False W T run P h n R :=
+  fun y st J Q hP hst hJe hJT hQT hJ0 hy => by
+    obtain ⟨r, s', h1, hc⟩ := hc y st J Q hP hst hJe hJT hQT hJ0 (fun i hi s v hJ hu hR =>
+      (hy i hi s v hJ hu hR).imp id (Or.imp (fun ⟨d, w, s', h1, h2, _, h3⟩ => ⟨d, w, s', h1, h2, h3⟩) id))
+    exact ⟨r, s', h1, hc.imp id fun ⟨e, h1, h2⟩ => ⟨e, h1, h2, False.elim⟩⟩
 
 /-- 例外で抜けてよい形 `ChunkStopsET` から、`break` だけで抜ける形 `ChunkStopsWT` が従う。 -/
 theorem chunkStopsWT_of_ET {W T : Nat → Prop} {run : Blk → St → Outcome Value} {P : St → Prop} {h : Heap} {n : Nat}
