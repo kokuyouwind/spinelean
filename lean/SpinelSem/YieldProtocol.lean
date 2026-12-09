@@ -517,6 +517,12 @@ theorem chunkStopsE_fwd {W : Nat → Prop} {inner : Blk → St → Outcome Value
         ∀ z ∈ ls, List.lookup z s.env = none) h n R :=
   fun Y st J Q hP => chunkStopsE_fwdH (Ph := fun _ => True) hrs hin call c0 Y st J Q ⟨trivial, hP⟩
 
+/-- 捕まえる呼び出しの深さと違う `brkOut` は、`callBlockO` を通り抜ける（積んだ呼び出し元の変数は戻す）。 -/
+theorem callBlockO_brkOut_ne {inv : St → Outcome Value} {st s : St} {d : Nat} {v : Value}
+    (h : inv { st with frames := st.env :: st.frames } = (.error (.brkOut d v), s)) (hd : d ≠ st.frames.length) :
+    callBlockO inv st = (.error (.brkOut d v), popFrameSt st s) := by
+  simp [callBlockO, h, hd]
+
 /-- ブロックを渡した呼び出しが例外で止まれば、積んだ変数を戻して（`excFix`）同じ例外で止まる。 -/
 theorem callBlockO_exc {inv : St → Outcome Value} {st s : St} {cl m : String} {rv : Value}
     (h : inv { st with frames := st.env :: st.frames } = (.error (.exc cl m rv), s)) :

@@ -21,12 +21,6 @@ docs/decisions/2026-12-05-frange-last-endless-index.md。Enumerator の `each_wi
 
 namespace SpinelSem
 
-/-- 捕まえる呼び出しの深さと違う `brkOut` は、`callBlockO` を通り抜ける（積んだ呼び出し元の変数は戻す）。 -/
-theorem callBlockO_brkOut_ne {inv : St → Outcome Value} {st s : St} {d : Nat} {v : Value}
-    (h : inv { st with frames := st.env :: st.frames } = (.error (.brkOut d v), s)) (hd : d ≠ st.frames.length) :
-    callBlockO inv st = (.error (.brkOut d v), popFrameSt st s) := by
-  simp [callBlockO, h, hd]
-
 /-- `with_index`・`each_with_index`（`enumrWithIndexE`）が `%each_pack` に渡すブロックの本体。 -/
 def wiBodyE : Expr :=
   .seq (.assign enumY (.yield [.var enumX, .var enumI]))
