@@ -130,6 +130,7 @@ tests/programs/hash_slice_cons_each.rb HashSliceConsEach
 tests/programs/hash_slice_cons_inner_set.rb HashSliceConsInnerSet
 tests/programs/hash_slice_cons_lookup_hash.rb HashSliceConsLookupHash
 tests/programs/hash_slice_cons_lookup_push.rb HashSliceConsLookupPush
+tests/programs/hash_slice_cons_pred_uniq.rb HashSliceConsPredUniq
 tests/programs/hash_slice_cons_set_hash.rb HashSliceConsSetHash
 tests/programs/hash_slice_cons_wi_rev.rb HashSliceConsWiRev
 tests/programs/hash_slice_map_restore.rb HashSliceMapRestore
