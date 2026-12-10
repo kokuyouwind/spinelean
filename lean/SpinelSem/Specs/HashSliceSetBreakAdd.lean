@@ -22,7 +22,7 @@ open SpinelSem SpinelSem.FromRuby
 /-- **tests/programs/hash_slice_set_break_add.rb 全体の出力**（CRuby モードと Spinel モードで同じ） -/
 theorem program_output (m : IntMode) :
     ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel HashSliceSetBreakAdd.program =
-      { stdout := "1\n{0 => 0, 1 => 6, 2 => 7, 3 => 8, 4 => 9, -1 => 1}\n2\n{0 => 0, 1 => 6, 2 => 1, 3 => 8, 4 => 9, -1 => 2}\n0\n{0 => 3, 1 => 4, -1 => 0}\n2\n{0 => 0, 1 => 2, 2 => 1, -1 => 2}\n", error := none } := by
+      { stdout := "1\n{0 => 0, 1 => 6, 2 => 7, 3 => 8, 4 => 9, -1 => 1}\n2\n{0 => 0, 1 => 6, 2 => 1, 3 => 8, 4 => 9, -1 => 2}\n0\n{0 => 3, 1 => 4, -1 => 0}\n2\n{0 => 0, 1 => 2, 2 => 1, -1 => 2}\n2\n{0 => 0, 1 => 2, 2 => 1, 3 => 4, -1 => 2}\n1\n{0 => 0, 1 => 7, -1 => 1}\n", error := none } := by
   cases m
   · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
   · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
@@ -88,47 +88,55 @@ theorem keyed_lookup_neg (f : Nat → Value) (s L : Nat) (x : Int) (hx : x < 0) 
     rw [this]
     exact ih (s + 1)
 
-/-- **`slice_set_break_add` の仕様**: 番地 `ha` の Hash の組が、キーが `0, 1, …, L - 1` で `j` の値が `f j`（`keyed f 0 L`）、既定値 `d`、
-回している `each` がない（数が 0）とき、`slice_set_break_add(h, K, m)`（`0 < K`、`m * K < L`）は `m` を返す。Hash は前から `m` 個の
-区切りの最初のキー `j * K` の値が `j` に書き換わり（`cntV`）、最後に新しいキー `-1` に `m` が足される。回している `each` の数は 0 に
-戻る。出力と既定値は変えない。前提は、`K < 2^62`（`each_slice` の引数の範囲）、`2 * L < 2^62`（数が Integer に収まる）と、`L` が繰り返しの上限より小さいこと。 -/
-theorem slice_set_break_add_call (kk ha : Nat) (f : Nat → Value) (L : Nat) (d : Value) (K m : Nat) (c : Ctx) (st : St)
-    (hh : hashGet st.heap ha = some (keyed f 0 L, d, 0)) (hK : 0 < K) (hK' : K < 2 ^ 62) (hmL : m * K < L) (hL : 2 * L < 2 ^ 62)
+/-- 区切りの大きさが要素の数に抑えられても（`0 < L < K`）、区切りは1つだけなので、`M ≤ 1` 個の区切りの書き換えは大きさ `K` で
+言っても同じ。 -/
+theorem cntV_cap (f : Nat → Value) (L K M : Nat) (hLK : L < K) :
+    keyed (cntV f L M) 0 L = keyed (cntV f K M) 0 L :=
+  keyed_congr (fun y _ hy => by
+    have h1 : y / L = 0 := Nat.div_eq_of_lt (by omega)
+    have h2 : y / K = 0 := Nat.div_eq_of_lt (by omega)
+    have h3 : y % L = y := Nat.mod_eq_of_lt (by omega)
+    have h4 : y % K = y := Nat.mod_eq_of_lt (by omega)
+    simp only [cntV, h1, h2, h3, h4])
+
+/-- **`slice_set_break_add` の仕様（回し切る場合も含めて）**: 番地 `ha` の Hash の組が、キーが `0, 1, …, L - 1` で `j` の値が
+`f j`（`keyed f 0 L`）、既定値 `d`、回している `each` がない（数が 0）とき、`slice_set_break_add(h, K, m)`（`0 < K`）は、区切りの数
+`sliceLen L K`（`L / K` の切り上げ）と `m` の小さいほう `M` を返す。Hash は前から `M` 個の区切りの最初のキー `j * K` の値が `j` に
+書き換わり（`cntV`）、最後に新しいキー `-1` に `M` が足される。回している `each` の数は 0 に戻る。出力と既定値は変えない。
+`m` 番目の区切りで `break` で抜ける場合（`m < sliceLen L K`）も、`break` せずに回し切る場合も、抜けたあと・終わったあとの Hash に
+新しいキーを足せる。前提は、`K < 2^62`（`each_slice` の引数の範囲）、`2 * L < 2^62`（数が Integer に収まる）と、`L` が繰り返しの
+上限より小さいこと。 -/
+theorem slice_set_break_add_min_call (kk ha : Nat) (f : Nat → Value) (L : Nat) (d : Value) (K m : Nat) (c : Ctx) (st : St)
+    (hh : hashGet st.heap ha = some (keyed f 0 L, d, 0)) (hK : 0 < K) (hK' : K < 2 ^ 62) (hL : 2 * L < 2 ^ 62)
     (hfuel : L < c.fuel) :
-    ∃ st', table sbMs (kk + 4) "slice_set_break_add" [.ref "Hash" ha, .int K, .int m] c st = (.ok (.int m), st') ∧
-      st'.out = st.out ∧ hashGet st'.heap ha = some (keyed (cntV f K m) 0 L ++ [(.int (-1), .int m)], d, 0) := by
+    ∃ st', table sbMs (kk + 4) "slice_set_break_add" [.ref "Hash" ha, .int K, .int m] c st =
+        (.ok (.int (min m (sliceLen L K) : Nat)), st') ∧ st'.out = st.out ∧
+      hashGet st'.heap ha = some (keyed (cntV f K (min m (sliceLen L K))) 0 L ++
+        [(.int (-1), .int (min m (sliceLen L K) : Nat))], d, 0) := by
   have hal : ha < st.heap.length := (List.getElem?_eq_some_iff.1 (heap_of_hashGet hh)).1
   -- 区切りの大きさ（要素が K 個より少なければその数）
   obtain ⟨n, hnN⟩ : ∃ n, n = if 0 < L ∧ L < K then L else K := ⟨_, rfl⟩
   have hn : 0 < n := by split at hnN <;> omega
-  have hmn : m * n < L := by
+  have hSn : sliceLen L n = sliceLen L K := by
     split at hnN
-    · have : m = 0 := by
-        rcases Nat.eq_zero_or_pos m with h | h
-        · exact h
-        · have : K ≤ m * K := Nat.le_mul_of_pos_left K h
-          omega
-      subst this; omega
-    · subst hnN; exact hmL
-  have hcnt : cntV f n m = cntV f K m := by
-    split at hnN
-    · have : m = 0 := by
-        rcases Nat.eq_zero_or_pos m with h | h
-        · exact h
-        · have : K ≤ m * K := Nat.le_mul_of_pos_left K h
-          omega
-      subst this; rw [cntV_zero, cntV_zero]
+    · subst hnN; rw [sliceLen_one (by omega) (Nat.le_refl _), sliceLen_one (by omega) (by omega)]
     · subst hnN; rfl
-  have hmL' : m < L := by
-    have : m ≤ m * n := Nat.le_mul_of_pos_right m hn
-    omega
-  have hmle : m ≤ L / n := by
-    rw [Nat.le_div_iff_mul_le hn]; omega
+  obtain ⟨M, hM⟩ : ∃ M, M = min m (sliceLen L K) := ⟨_, rfl⟩
+  rw [← hM]
+  have hcnt : keyed (cntV f n M) 0 L = keyed (cntV f K M) 0 L := by
+    split at hnN
+    · rw [hnN]; exact cntV_cap f L K M (by omega)
+    · subst hnN; rfl
+  rw [← hSn] at hM
+  have hdm := Nat.div_add_mod L n
+  rw [Nat.mul_comm] at hdm
+  have hml := Nat.mod_lt L hn
+  have hSL : sliceLen L n ≤ L := sliceLen_le hn
   let Et : Nat → Env := fun j => [("c", .int j), ("h", Value.ref "Hash" ha), ("k", Value.int K), ("m", Value.int m)]
   have hb : ∃ S2, denote (table sbMs (kk + 3)) HashSliceSetBreakAdd.«slice_set_break_add».body c
         { st with env := ["h", "k", "m"].zip [Value.ref "Hash" ha, .int K, .int m] } =
-        (.ok (.int m), S2) ∧ S2.out = st.out ∧
-        hashGet S2.heap ha = some (keyed (cntV f K m) 0 L ++ [(.int (-1), .int m)], d, 0) := by
+        (.ok (.int M), S2) ∧ S2.out = st.out ∧
+        hashGet S2.heap ha = some (keyed (cntV f K M) 0 L ++ [(.int (-1), .int M)], d, 0) := by
     rw [HashSliceSetBreakAdd.Code.«slice_set_break_add_eq»]
     simp only [HashSliceSetBreakAdd.Code.«slice_set_break_add», RubyM.bind_run, var_run]
     simp only [lit_run (fits_zero' c.mode), bindO_ok, assign_run]
@@ -143,12 +151,13 @@ theorem slice_set_break_add_call (kk ha : Nat) (f : Nat → Value) (L : Nat) (d 
     rw [sendBlock_hash_enum _ _ (by decide)]
     simp only [blockM, methodKey, show ("Hash" ++ "#" ++ "each_slice") = "Hash#each_slice" from rfl]
     generalize hY : yieldBlkO _ _ _ = Y
+    -- 動いている each の数は、満ちた区切りのあいだは 1、満ちていない最後の区切り（each のあとで渡る）では 0
     let J : Nat → St → Prop := fun j s => j ≤ m ∧ s.out = st.out ∧ s.frames = Et j :: st.frames ∧
-      hashGet s.heap ha = some (keyed (cntV f n j) 0 L, d, 1)
-    let Q : Error → St → Prop := fun e s => e = .brkOut st.frames.length .nil ∧ s.out = st.out ∧
+      hashGet s.heap ha = some (keyed (cntV f n j) 0 L, d, if j ≤ L / n then 1 else 0)
+    let Q : Error → St → Prop := fun e s => e = .brkOut st.frames.length .nil ∧ m < L / n ∧ s.out = st.out ∧
       s.frames = Et m :: st.frames ∧ hashGet s.heap ha = some (keyed (cntV f n m) 0 L, d, 1)
-    let Ql : Error → St → Prop := fun e s => e = .brkOut st.frames.length .nil ∧ s.out = st.out ∧
-      s.frames = Et m :: st.frames ∧ hashGet s.heap ha = some (keyed (cntV f n m) 0 L, d, 0)
+    let Ql : Error → St → Prop := fun e s => e = .brkOut st.frames.length .nil ∧ m = L / n ∧ 0 < L % n ∧
+      s.out = st.out ∧ s.frames = Et m :: st.frames ∧ hashGet s.heap ha = some (keyed (cntV f n m) 0 L, d, 0)
     have hone : Fits c.mode 1 := fits_of_or (.inr ⟨by decide, by decide⟩)
     -- 区切りのブロック: 数えた数が m に達していれば break、そうでなければ最初のキーを書き換えて数を進める
     have hblk : ∀ j s (q ct : Nat), j ≤ m → s.out = st.out → s.frames = Et j :: st.frames →
@@ -189,6 +198,7 @@ theorem slice_set_break_add_call (kk ha : Nat) (f : Nat → Value) (L : Nat) (d 
         simp [restoreVars, Es, Et, Env.set, List.filter, List.lookup]
       · right
         have hjm' : j < m := by omega
+        have : j ≤ j * n := Nat.le_mul_of_pos_right j hn
         have hc1 : Fits c.mode ((j : Int) + 1) := fits_of_or (.inr ⟨by omega, by omega⟩)
         simp only [decide_eq_false hge, Value.truthy, Bool.false_eq_true, ite_false, RubyM.bind_run, bindO_ok,
           RubyM.pure_run, var_run, hlh', hls, lit_run (fits_zero' c.mode), dispatch_array]
@@ -234,18 +244,20 @@ theorem slice_set_break_add_call (kk ha : Nat) (f : Nat → Value) (L : Nat) (d 
           have h1 := (Nat.le_div_iff_mul_le hn).1 (show j + 1 ≤ L / n by omega)
           rw [Nat.succ_mul] at h1
           omega
-        rcases hblk j s q 1 hJ.1 hJ.2.1 hJ.2.2.1 hJ.2.2.2 hjL hR with
-          ⟨rfl, s'', hy, ho, hfr, hhp⟩ | ⟨hjm, s'', hy, he, hu, ho, hfr, hg⟩
+        have hg := hJ.2.2.2
+        rw [ite_eq_left (show j ≤ L / n by omega)] at hg
+        rcases hblk j s q 1 hJ.1 hJ.2.1 hJ.2.2.1 hg hjL hR with
+          ⟨rfl, s'', hy, ho, hfr, hhp⟩ | ⟨hjm, s'', hy, he, hu, ho, hfr, hg'⟩
         · right; left
-          exact ⟨_, _, _, hy, by simp, fun _ => ⟨rfl, ho, hfr, by rw [show _ = _ from hhp]; exact hJ.2.2.2⟩⟩
+          exact ⟨_, _, _, hy, by simp, fun _ => ⟨rfl, hj, ho, hfr, by rw [show _ = _ from hhp]; exact hg⟩⟩
         · left
-          exact ⟨_, _, hy, he, hu, hjm, ho, hfr, hg⟩)
+          refine ⟨_, _, hy, he, hu, hjm, ho, hfr, ?_⟩
+          rw [ite_eq_left (show j + 1 ≤ L / n by omega)]
+          exact hg')
       (by
         intro hpos s v ⟨hjm, ho, hfr, hg⟩ _ hR
         simp only [keyed_length] at hpos hjm hfr hg hR ⊢
-        have hjm' : L / n = m := by omega
-        have hmod := Nat.div_add_mod L n
-        rw [Nat.mul_comm] at hmod
+        rw [ite_eq_left (Nat.le_refl _)] at hg
         have hjL : L / n * n < L := by omega
         rw [hashIterSet_heap (heap_of_hashGet hg)] at hR ⊢
         obtain ⟨q, -, hv, -⟩ := id hR
@@ -254,60 +266,101 @@ theorem slice_set_break_add_call (kk ha : Nat) (f : Nat → Value) (L : Nat) (d 
         have hg0 : hashGet (s.heap.set ha (.hash (keyed (cntV f n (L / n)) 0 L) d (1 - 1))) ha =
             some (keyed (cntV f n (L / n)) 0 L, d, 0) := by simp [hashGet, hsl]
         rcases hblk (L / n) { s with heap := s.heap.set ha (.hash (keyed (cntV f n (L / n)) 0 L) d (1 - 1)) } q 0
-            (by omega) ho hfr hg0 hjL hR with
-          ⟨hj, s'', hy, ho', hfr', hhp⟩ | ⟨hj, -⟩
+            hjm ho hfr hg0 hjL hR with
+          ⟨hj, s'', hy, ho', hfr', hhp⟩ | ⟨hj, s'', hy, he, -, ho', hfr', hg'⟩
         · right; left
-          refine ⟨_, _, _, hy, fun _ => ⟨rfl, ho', hfr', ?_⟩⟩
+          refine ⟨_, _, _, hy, fun _ => ⟨rfl, hj.symm, hpos, ho', hfr', ?_⟩⟩
           show hashGet s''.heap ha = _
           rw [hhp, ← hj]; exact hg0
-        · omega)
+        · left
+          refine ⟨_, _, hy, he, by omega, ho', hfr', ?_⟩
+          rw [ite_eq_right (show ¬ (L / n + 1 ≤ L / n) by omega)]
+          exact hg')
     simp only [keyed_length] at hcase
-    rcases hcase with ⟨v', s1, rfl, -, hdiv, hndiv⟩ | ⟨e, s1, rfl, ⟨rfl, ho, hfr, hg1⟩, rfl⟩ |
-        ⟨e, s1, rfl, ⟨rfl, ho, hfr, hg1⟩, rfl⟩
-    · exfalso
-      by_cases hz : L % n = 0
-      · have := (hdiv hz).1.1
-        have hmod := Nat.div_add_mod L n
-        rw [hz, Nat.add_zero, Nat.mul_comm] at hmod
-        have : L / n * n ≤ m * n := Nat.mul_le_mul_right n (by omega)
-        omega
-      · have := (hndiv (by omega)).1.1
-        omega
-    · rw [hashIterSet_heap (heap_of_hashGet hg1)] at hrun
-      have hcb := callBlockO_brkOut (st := ⟨Et 0, st.out, st.heap, st.frames⟩) hrun hfr
-      erw [hcb]
-      have hs1 := (List.getElem?_eq_some_iff.1 (heap_of_hashGet hg1)).1
-      have hg2 : hashGet (s1.heap.set ha (.hash (keyed (cntV f n m) 0 L) d (1 - 1))) ha =
-          some (keyed (cntV f n m) 0 L, d, 0) := by simp [hashGet, hs1]
-      have hlh2 : (Et m).lookup "h" = .ref "Hash" ha := by simp [Et, Env.lookup, List.lookup]
-      have hlc2 : (Et m).lookup "c" = .int m := by simp [Et, Env.lookup, List.lookup]
-      simp only [bindO_ok, lit_run (fits_of_le (by decide) (by decide) : Fits c.mode (-1)), hlh2, hlc2, dispatch_hash]
-      rw [hash_set hg2 rfl (Value.int m)]
-      simp only [bindO_ok, St.setHeap, hlc2]
-      refine ⟨_, rfl, ho, ?_⟩
-      have hins : hashInsert (keyed (cntV f n m) 0 L) (Value.int (-1)) (.int m) =
-          keyed (cntV f K m) 0 L ++ [(.int (-1), .int m)] := by
-        rw [hashInsert_of_agrees (keyAgrees_rigid _ (by simp)), keyed_lookup_neg _ _ _ _ (by decide), hcnt]
-        rfl
-      rw [hins]
-      have hlt := (List.getElem?_eq_some_iff.1 (heap_of_hashGet hg2)).1
-      simp only [hashGet]; rw [List.getElem?_set_self hlt]
-    · have hcb := callBlockO_brkOut (st := ⟨Et 0, st.out, st.heap, st.frames⟩) hrun hfr
-      erw [hcb]
-      have hlh2 : (Et m).lookup "h" = .ref "Hash" ha := by simp [Et, Env.lookup, List.lookup]
-      have hlc2 : (Et m).lookup "c" = .int m := by simp [Et, Env.lookup, List.lookup]
-      simp only [bindO_ok, lit_run (fits_of_le (by decide) (by decide) : Fits c.mode (-1)), hlh2, hlc2, dispatch_hash]
-      rw [hash_set (st := { env := Et m, out := s'.out, heap := s'.heap, frames := st.frames }) hg1 rfl (Value.int m)]
-      simp only [bindO_ok, St.setHeap, hlc2]
-      refine ⟨_, rfl, ho, ?_⟩
-      have hins : hashInsert (keyed (cntV f n m) 0 L) (Value.int (-1)) (.int m) =
-          keyed (cntV f K m) 0 L ++ [(.int (-1), .int m)] := by
-        rw [hashInsert_of_agrees (keyAgrees_rigid _ (by simp)), keyed_lookup_neg _ _ _ _ (by decide), hcnt]
-        rfl
-      rw [hins]
-      have hlt := (List.getElem?_eq_some_iff.1 (heap_of_hashGet hg1)).1
-      simp only [hashGet]; rw [List.getElem?_set_self hlt]
+    -- どの終わり方でも、each_slice のあとは c が M、Hash は前から M 個の区切りを書き換えて each の数が 0
+    have hcall : ∃ v0 o H, callBlockO (table sbMs (kk + 3) (blockName "Hash#each_slice") [.ref "Hash" ha, .int K]
+          { c with blk := some Y }) ⟨Et 0, st.out, st.heap, st.frames⟩ = (.ok v0, ⟨Et M, o, H, st.frames⟩) ∧
+        o = st.out ∧ hashGet H ha = some (keyed (cntV f n M) 0 L, d, 0) := by
+      rcases hcase with ⟨v', s1, rfl, -, hdiv, hndiv⟩ | ⟨e, s1, rfl, ⟨rfl, hmL, ho, hfr, hg1⟩, rfl⟩ |
+          ⟨e, s1, rfl, ⟨rfl, hmL, hpos, ho, hfr, hg1⟩, rfl⟩
+      · by_cases hz : L % n = 0
+        · obtain ⟨⟨hjm, ho, hfr, hg1⟩, rfl⟩ := hdiv hz
+          rw [ite_eq_left (Nat.le_refl _)] at hg1
+          have hMv : M = L / n := by rw [hM, sliceLen_of_dvd hn hz]; omega
+          rw [hashIterSet_heap (heap_of_hashGet hg1)] at hrun
+          have hcb := callBlockO_ok (st := ⟨Et 0, st.out, st.heap, st.frames⟩) hrun hfr
+          have hs1 := (List.getElem?_eq_some_iff.1 (heap_of_hashGet hg1)).1
+          rw [hMv]
+          exact ⟨_, _, _, hcb, ho, by simp [hashGet, hs1]⟩
+        · obtain ⟨⟨hjm, ho, hfr, hg1⟩, rfl⟩ := hndiv (by omega)
+          rw [ite_eq_right (show ¬ (L / n + 1 ≤ L / n) by omega)] at hg1
+          have hMv : M = L / n + 1 := by rw [hM, sliceLen_of_ndvd hn hz]; omega
+          have hcb := callBlockO_ok (st := ⟨Et 0, st.out, st.heap, st.frames⟩) hrun hfr
+          rw [hMv]
+          exact ⟨_, _, _, hcb, ho, hg1⟩
+      · have hMv : M = m := by
+          rw [hM]
+          by_cases hz : L % n = 0
+          · rw [sliceLen_of_dvd hn hz]; omega
+          · rw [sliceLen_of_ndvd hn hz]; omega
+        rw [hashIterSet_heap (heap_of_hashGet hg1)] at hrun
+        have hcb := callBlockO_brkOut (st := ⟨Et 0, st.out, st.heap, st.frames⟩) hrun hfr
+        have hs1 := (List.getElem?_eq_some_iff.1 (heap_of_hashGet hg1)).1
+        rw [hMv]
+        exact ⟨_, _, _, hcb, ho, by simp [hashGet, hs1]⟩
+      · have hMv : M = m := by rw [hM, sliceLen_of_ndvd hn (by omega)]; omega
+        have hcb := callBlockO_brkOut (st := ⟨Et 0, st.out, st.heap, st.frames⟩) hrun hfr
+        rw [hMv]
+        exact ⟨_, _, _, hcb, ho, hg1⟩
+    obtain ⟨v0, o, H, hcb, ho, hg2⟩ := hcall
+    erw [hcb]
+    have hlh2 : (Et M).lookup "h" = .ref "Hash" ha := by simp [Et, Env.lookup, List.lookup]
+    have hlc2 : (Et M).lookup "c" = .int M := by simp [Et, Env.lookup, List.lookup]
+    simp only [bindO_ok, lit_run (fits_of_le (by decide) (by decide) : Fits c.mode (-1)), hlh2, hlc2, dispatch_hash]
+    rw [hash_set (st := { env := Et M, out := o, heap := H, frames := st.frames }) hg2 rfl (Value.int M)]
+    simp only [bindO_ok, St.setHeap, hlc2]
+    refine ⟨_, rfl, ho, ?_⟩
+    have hins : hashInsert (keyed (cntV f n M) 0 L) (Value.int (-1)) (.int M) =
+        keyed (cntV f K M) 0 L ++ [(.int (-1), .int M)] := by
+      rw [hashInsert_of_agrees (keyAgrees_rigid _ (by simp)), keyed_lookup_neg _ _ _ _ (by decide), hcnt]
+      rfl
+    rw [hins]
+    have hlt := (List.getElem?_eq_some_iff.1 (heap_of_hashGet hg2)).1
+    simp only [hashGet]; rw [List.getElem?_set_self hlt]
   obtain ⟨S2, hb, ho, hag⟩ := hb
   exact ⟨_, table_call (m := HashSliceSetBreakAdd.«slice_set_break_add») rfl rfl hb, ho, hag⟩
+
+/-- **`slice_set_break_add` の仕様（`break` で抜ける場合）**: `slice_set_break_add_min_call` の、`m * K < L` の場合。前から `m` 個の
+区切りを書き換えて `m` 番目の区切りで `break` で抜け、`m` を返す。 -/
+theorem slice_set_break_add_call (kk ha : Nat) (f : Nat → Value) (L : Nat) (d : Value) (K m : Nat) (c : Ctx) (st : St)
+    (hh : hashGet st.heap ha = some (keyed f 0 L, d, 0)) (hK : 0 < K) (hK' : K < 2 ^ 62) (hmL : m * K < L) (hL : 2 * L < 2 ^ 62)
+    (hfuel : L < c.fuel) :
+    ∃ st', table sbMs (kk + 4) "slice_set_break_add" [.ref "Hash" ha, .int K, .int m] c st = (.ok (.int m), st') ∧
+      st'.out = st.out ∧ hashGet st'.heap ha = some (keyed (cntV f K m) 0 L ++ [(.int (-1), .int m)], d, 0) := by
+  have hmS : min m (sliceLen L K) = m := by
+    apply Nat.min_eq_left
+    unfold sliceLen
+    apply (Nat.le_div_iff_mul_le hK).2
+    have : m * K + 1 ≤ L := hmL
+    omega
+  have := slice_set_break_add_min_call kk ha f L d K m c st hh hK hK' hL hfuel
+  rw [hmS] at this
+  exact this
+
+/-- **`slice_set_break_add` の仕様（回し切る場合）**: `slice_set_break_add_min_call` の、`L ≤ m * K` の場合。`break` せずにすべての
+区切り（`sliceLen L K` 個）の最初のキーを書き換えて回し切り、そのあと新しいキー `-1` を足して区切りの数を返す。 -/
+theorem slice_set_full_add_call (kk ha : Nat) (f : Nat → Value) (L : Nat) (d : Value) (K m : Nat) (c : Ctx) (st : St)
+    (hh : hashGet st.heap ha = some (keyed f 0 L, d, 0)) (hK : 0 < K) (hK' : K < 2 ^ 62) (hmL : L ≤ m * K) (hL : 2 * L < 2 ^ 62)
+    (hfuel : L < c.fuel) :
+    ∃ st', table sbMs (kk + 4) "slice_set_break_add" [.ref "Hash" ha, .int K, .int m] c st =
+        (.ok (.int (sliceLen L K : Nat)), st') ∧ st'.out = st.out ∧
+      hashGet st'.heap ha = some (keyed (cntV f K (sliceLen L K)) 0 L ++ [(.int (-1), .int (sliceLen L K : Nat))], d, 0) := by
+  have hmS : min m (sliceLen L K) = sliceLen L K := by
+    apply Nat.min_eq_right
+    unfold sliceLen
+    exact Nat.lt_succ_iff.1 ((Nat.div_lt_iff_lt_mul hK).2 (by rw [Nat.succ_mul]; omega))
+  have := slice_set_break_add_min_call kk ha f L d K m c st hh hK hK' hL hfuel
+  rw [hmS] at this
+  exact this
 
 end SpinelSem.Specs.HashSliceSetBreakAdd

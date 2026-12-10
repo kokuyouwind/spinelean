@@ -21,6 +21,8 @@ def program : Program := [
   .expr (.pOut [(.call "pad_last" [(.var "b"), (.int 2)]), (.var "b")]),
   .expr (.assign "e" (.arr [(.int 7), (.int 8)])),
   .expr (.pOut [(.call "pad_last" [(.var "e"), (.int 3)]), (.var "e")]),
+  .expr (.assign "d" (.arr [(.int 1), (.int 2), (.int 3)])),
+  .expr (.pOut [(.call "pad_last" [(.var "d"), (.int 5)]), (.var "d")]),
   .expr (.assign "f" (.arr [])),
   .expr (.pOut [(.call "pad_last" [(.var "f"), (.int 2)]), (.var "f")]),
   .expr (.assign "g" (.arr [(.int 1), (.int 2), (.int 3), (.int 4), (.int 5), (.int 6), (.int 7)])),
