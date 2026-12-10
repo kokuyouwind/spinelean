@@ -53,6 +53,7 @@ import SpinelSem.EnumerableLemmas
 import SpinelSem.EnumrChainLemmas
 import SpinelSem.EnumrConsNextLemmas
 import SpinelSem.EnumrOneCountLemmas
+import SpinelSem.EnumrOnePredUniqLemmas
 import SpinelSem.EnumrOneUniqLemmas
 import SpinelSem.EnumrRevChainLemmas
 import SpinelSem.EnumrRevConsLemmas
