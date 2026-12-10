@@ -47,6 +47,10 @@ lean:
 lean-snapshot-build:
 	scripts/lean-snapshot.sh build $(or $(SNAPSHOT),/opt/spinelean/lean-snapshot.tar.gz)
 
+.PHONY: lean-snapshot-publish
+lean-snapshot-publish:
+	scripts/lean-snapshot.sh publish
+
 .PHONY: lean-snapshot-pack
 lean-snapshot-pack:
 	scripts/lean-snapshot.sh pack $(or $(SNAPSHOT),/opt/spinelean/lean-snapshot.tar.gz)
