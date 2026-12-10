@@ -10,7 +10,10 @@ Enumerator になる。その `%each_pack` は、配列の `each_cons` に、受
 同じブロックを `%each_pack` に渡す）。
 
 - `cons_blk_stepB`: 窓を組み立てるブロックの1回ぶんの、組み込みの `each` が呼ぶ形（`blockO`。`cons_blk_runEF` から）
-- `arr_each_cons_stopsGEF`: 配列の `each_cons(n) { ... }` は、窓の新しい配列を順にブロックに渡す（`ChunkStopsE`。例外・`break` で抜けてよい）
+- `arr_each_cons_grow`: 配列の `each_cons(n) { ... }` は、読む要素の列 `F` の窓の新しい配列を順にブロックに渡す。利用者のブロックは
+  受け手の配列を書き換えて（伸ばして）よく、`F` は利用者のブロックの不変条件が決める（docs/decisions/2026-12-10-array-cons-grow.md）
+- `arr_each_cons_stopsGEF`: 配列の `each_cons(n) { ... }` は、窓の新しい配列を順にブロックに渡す（`ChunkStopsE`。例外・`break` で抜けてよい）。
+  `arr_each_cons_grow` の、配列を書き換えない場合
 - `arr_cons_enumr_chunkStopsE`: 配列の `each_cons(n)` の Enumerator の `%each_pack` も同じ
 - `arr_cons_wi_reverse_each_stopsE`: その `with_index(o)` の Enumerator を `reverse_each { ... }` で回す
 -/
@@ -70,23 +73,31 @@ theorem cons_blk_stepB {W Wi : Nat → Prop} {ms : Methods} {n : Nat} {sv : Valu
     exact ⟨cl, m, rv, { s' with env := restoreVars s.env [enumX, enumY, cmpVar] s'.env }, by rw [h1]; rfl,
       fun E => by simpa using h2 E⟩
 
-/-- **配列の `each_cons(n) { ... }`（例外で抜けてよい形・窓の配列が新しいことつき）**: 番地 `p` の配列 `ys` について、`each_cons(n)`
-（`0 < n < 2^62`）は、`ys` の長さ `n` の窓 `(ys.drop j).take n` を、呼び出しの前のヒープ `h` より後ろの新しい配列にして
-`ys.length + 1 - n` 個順に渡す。ブロックは成功して進むか、`break` か例外で抜けてよい。利用者のブロックは配列 `p` と、呼び出しの後に
-作った番地を書き換えない。`enumr_each_cons_stopsGEF` の、受け手が配列の場合。 -/
-theorem arr_each_cons_stopsGEF {W : Nat → Prop} {ms : Methods} {k p n : Nat} {c : Ctx} {h : Heap} {ys : List Value}
-    (hms : NoDef ms "Array#each_cons&") (hpW : ¬ W p) (ha : arrGet h p = some ys)
-    (hn : 0 < n) (hn' : n < 2 ^ 62) (hfuel : ys.length < c.fuel) (hWt : ∀ j, h.length ≤ j → ¬ W j) :
-    ChunkStopsE W (fun y s => table ms (k + 3) (blockName "Array#each_cons") [.ref "Array" p, .int n]
-      { c with blk := some y } s) (fun _ => True) h (ys.length + 1 - n)
-      (fun i H v => eachConsR ys n i H v ∧ ∃ q, v = .ref "Array" q ∧ h.length ≤ q) := by
-  intro Y st J Q _ hst hJe hJh hJ0 hY
+/-- **ブロックが受け手を書き換えてよい配列の `each_cons(n) { ... }`**: 番地 `p` の配列について、`each_cons(n)`（`0 < n < 2^62`）は、
+読む要素の列 `F` の長さ `n` の窓 `(F.drop j).take n` を、呼び出しの前のヒープ `h` より後ろの新しい配列にして `F.length + 1 - n` 個
+順に渡す。`F` は利用者のブロックの不変条件 `J` で決まる: `j` 個の窓を渡したあと（`i` 個目までを読み、`j = i + 1 - n`）の配列の `i` 番目は
+`F[i]`（`hread`）で、窓を全部渡したあとの配列の長さは `F.length` 以下（`hend`）。ブロックは成功して進むか、`break` か例外で抜けてよい。
+利用者のブロックは呼び出しの後に作った番地を書き換えない（受け手の配列 `p` は書き換えてよい）。 -/
+theorem arr_each_cons_grow {W : Nat → Prop} {ms : Methods} {k p n : Nat} {c : Ctx} {h : Heap} {F : List Value}
+    (hms : NoDef ms "Array#each_cons&") (hn : 0 < n) (hn' : n < 2 ^ 62) (hfuel : F.length < c.fuel)
+    (hWt : ∀ j, h.length ≤ j → ¬ W j) (Y : Blk) (st : St) (J : Nat → St → Prop) (Q : Error → St → Prop)
+    (hst : HeapUpd W h st.heap)
+    (hJe : ∀ i s (e : Env), J i s → J i { s with env := e })
+    (hJh : ∀ i s (t : Heap), J i s → J i { s with heap := s.heap ++ t }) (hJ0 : J 0 st)
+    (hread : ∀ i (hi : i < F.length) s, J (i + 1 - n) s → ∃ zs, arrGet s.heap p = some zs ∧ zs[i]? = some F[i])
+    (hend : ∀ s, J (F.length + 1 - n) s → ∃ zs, arrGet s.heap p = some zs ∧ zs.length ≤ F.length)
+    (hY : ∀ i (_ : i < F.length + 1 - n) s v, J i s → HeapUpd W h s.heap →
+      (eachConsR F n i s.heap v ∧ ∃ q, v = .ref "Array" q ∧ h.length ≤ q) →
+      (∃ v' s', Y [v] s = (.ok v', s') ∧ s'.env = s.env ∧ HeapUpd W s.heap s'.heap ∧ J (i + 1) s') ∨
+      (∃ d w s', Y [v] s = (.error (.brkOut d w), s') ∧ d < st.frames.length ∧ ∀ E : Env, Q (.brkOut d w) { s' with env := E }) ∨
+      (∃ cl m rv s', Y [v] s = (.error (.exc cl m rv), s') ∧ ∀ E : Env, Q (.exc cl m rv) { s' with env := E })) :
+    ∃ r s', table ms (k + 3) (blockName "Array#each_cons") [.ref "Array" p, .int n] { c with blk := some Y } st = (r, s') ∧
+      ((∃ v', r = .ok v' ∧ s'.env = st.env ∧ HeapUpd W h s'.heap ∧ J (F.length + 1 - n) s') ∨ (∃ e, r = .error e ∧ Q e s')) := by
   obtain ⟨h1, h2, h3⟩ := hms
   have hpr : arrEachConsBody.hasProcRet = false := by decide
   have hpr2 : consBlkE.hasProcRet = false := by decide
   have hlt : ¬ ((4611686018427387904 : Int) ≤ (n : Int)) := by omega
   have hn0 : n ≠ 0 := by omega
-  dsimp only
   rw [table_succ]
   simp only [blockName] at h1 h2 h3 ⊢
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_arrEachConsB]
@@ -100,7 +111,7 @@ theorem arr_each_cons_stopsGEF {W : Nat → Prop} {ms : Methods} {k p n : Nat} {
   let E1 : Env := [("%r", Value.ref "Array" st.heap.length), ("%block", Value.bool true), ("self", Value.ref "Array" p),
     ("%a", Value.int n)]
   let I : Nat → St → Prop := fun i s =>
-    ConsInvV J ys n (.ref "Array" p) h Wi i { s with frames := s.env :: s.frames } ∧ HeapUpd Wi h s.heap
+    ConsInvV J F n (.ref "Array" p) h Wi i { s with frames := s.env :: s.frames } ∧ HeapUpd Wi h s.heap
   let Q' : Error → St → Prop := fun e s => (∃ d w, e = .brkOut d w ∧ ∀ E : Env, Q e { s with env := E }) ∨
     ∃ cl m rv, e = .exc cl m rv ∧ ∀ E : Env, Q e { s with env := E }
   have h0 : I 0 (St.mk E1 st.out (st.heap ++ [.arr []]) st.frames) := by
@@ -109,10 +120,10 @@ theorem arr_each_cons_stopsGEF {W : Nat → Prop} {ms : Methods} {k p n : Nat} {
       (hst.mono (fun j hj => .inl hj)).trans (HeapUpd.append _ _ _)⟩
     · rw [consPart_zero]; simp [arrGet]
     · rw [show 0 + 1 - n = 0 by omega]; simpa using hJ0
-  have hstep : ∀ i (hi : i < ys.length) s, I i s →
-      (∃ v s', (blockM [enumX] [enumX, enumY, cmpVar] (denote (table ms (k + 2)) consBlkE)).run [ys[i]]
+  have hstep : ∀ i (hi : i < F.length) s, I i s →
+      (∃ v s', (blockM [enumX] [enumX, enumY, cmpVar] (denote (table ms (k + 2)) consBlkE)).run [F[i]]
           { mode := c.mode, fuel := c.fuel, blk := some Y } s = (.ok v, s') ∧ I (i + 1) s') ∨
-      (∃ e s', (blockM [enumX] [enumX, enumY, cmpVar] (denote (table ms (k + 2)) consBlkE)).run [ys[i]]
+      (∃ e s', (blockM [enumX] [enumX, enumY, cmpVar] (denote (table ms (k + 2)) consBlkE)).run [F[i]]
           { mode := c.mode, fuel := c.fuel, blk := some Y } s = (.error e, s') ∧ Q' e s') := by
     intro i hi s ⟨hs, hu⟩
     rcases cons_blk_stepB (ms := ms) (k := k) (c := c) (Y := Y) (Q := Q) (Fl := st.frames.length) hn hn' hfuel hWt
@@ -121,13 +132,25 @@ theorem arr_each_cons_stopsGEF {W : Nat → Prop} {ms : Methods} {k p n : Nat} {
     · exact .inl ⟨v', s', h1, h3, hu.trans h2⟩
     · exact .inr ⟨_, s', h1, .inl ⟨d, w, rfl, h3⟩⟩
     · exact .inr ⟨_, s', h1, .inr ⟨cl, m, rv, rfl, h2⟩⟩
-  have harr : ∀ i s, I i s → arrGet s.heap p = some ys := fun i s hs =>
-    hs.2.arrGet (fun hw => hw.elim hpW (fun hl => by have := arrGet_lt ha; omega)) ha
+  have hreadI : ∀ i (hi : i < F.length) s, I i s → ∃ zs, arrGet s.heap p = some zs ∧ zs[i]? = some F[i] := by
+    intro i hi s hI
+    obtain ⟨⟨E, F', E2, H1, t, q, -, -, -, -, -, -, -, -, hH, -, -, -, -, -, hJ⟩, -⟩ := hI
+    obtain ⟨zs, hg, hz⟩ := hread i hi _ hJ
+    exact ⟨zs, by rw [show s.heap = H1 ++ t from hH]; exact arrGet_append_list hg t, hz⟩
+  have hendI : ∀ s, I F.length s → ∃ zs, arrGet s.heap p = some zs ∧ zs.length ≤ F.length := by
+    intro s hI
+    obtain ⟨⟨E, F', E2, H1, t, q, -, -, -, -, -, -, -, -, hH, -, -, -, -, -, hJ⟩, -⟩ := hI
+    obtain ⟨zs, hg, hz⟩ := hend _ hJ
+    exact ⟨zs, by rw [show s.heap = H1 ++ t from hH]; exact arrGet_append_list hg t, hz⟩
   dsimp only
-  rcases each_arr_stops (mode := c.mode) (bound := c.fuel)
+  rcases each_arr_mut (mode := c.mode) (bound := c.fuel) (N := F.length)
       (blk := fun ws s => (blockM [enumX] [enumX, enumY, cmpVar] (denote (table ms (k + 2)) consBlkE)).run ws
-        { mode := c.mode, fuel := c.fuel, blk := some Y } s) I Q' harr hstep hfuel h0 with ⟨s', e, hI, hu'⟩ | ⟨e, s', e2, hq⟩
-  · obtain ⟨E, F, E2, H1, t, q, hF, -, -, -, -, -, -, hself, hH, -, -, -, -, -, hJ⟩ := hI
+        { mode := c.mode, fuel := c.fuel, blk := some Y } s) I Q'
+      (fun i hi s hI => by
+        obtain ⟨zs, hg, hz⟩ := hreadI i hi s hI
+        exact ⟨zs, F[i], hg, hz, hstep i hi s hI⟩)
+      hendI hfuel h0 with ⟨s', e, hI, hu'⟩ | ⟨e, s', e2, hq⟩
+  · obtain ⟨E, F', E2, H1, t, q, hF, -, -, -, -, -, -, hself, hH, -, -, -, -, -, hJ⟩ := hI
     simp only [List.cons.injEq] at hF
     obtain ⟨rfl, rfl⟩ := hF
     erw [e]
@@ -139,6 +162,28 @@ theorem arr_each_cons_stopsGEF {W : Nat → Prop} {ms : Methods} {k p n : Nat} {
     rcases hq with ⟨d, w, rfl, hQ⟩ | ⟨cl, m, rv, rfl, hQ⟩
     · exact ⟨_, _, rfl, .inr ⟨_, rfl, by simpa using hQ s'.env⟩⟩
     · exact ⟨_, _, rfl, .inr ⟨_, rfl, by simpa using hQ s'.env⟩⟩
+
+/-- **配列の `each_cons(n) { ... }`（例外で抜けてよい形・窓の配列が新しいことつき）**: 番地 `p` の配列 `ys` について、`each_cons(n)`
+（`0 < n < 2^62`）は、`ys` の長さ `n` の窓 `(ys.drop j).take n` を、呼び出しの前のヒープ `h` より後ろの新しい配列にして
+`ys.length + 1 - n` 個順に渡す。ブロックは成功して進むか、`break` か例外で抜けてよい。利用者のブロックは配列 `p` と、呼び出しの後に
+作った番地を書き換えない。`enumr_each_cons_stopsGEF` の、受け手が配列の場合。 -/
+theorem arr_each_cons_stopsGEF {W : Nat → Prop} {ms : Methods} {k p n : Nat} {c : Ctx} {h : Heap} {ys : List Value}
+    (hms : NoDef ms "Array#each_cons&") (hpW : ¬ W p) (ha : arrGet h p = some ys)
+    (hn : 0 < n) (hn' : n < 2 ^ 62) (hfuel : ys.length < c.fuel) (hWt : ∀ j, h.length ≤ j → ¬ W j) :
+    ChunkStopsE W (fun y s => table ms (k + 3) (blockName "Array#each_cons") [.ref "Array" p, .int n]
+      { c with blk := some y } s) (fun _ => True) h (ys.length + 1 - n)
+      (fun i H v => eachConsR ys n i H v ∧ ∃ q, v = .ref "Array" q ∧ h.length ≤ q) := by
+  intro Y st J Q _ hst hJe hJh hJ0 hY
+  have hpl : ¬ W p := hpW
+  obtain ⟨r, s', hrun, hcase⟩ := arr_each_cons_grow (F := ys) (k := k) hms hn hn' hfuel hWt Y st
+    (fun i s => J i s ∧ HeapUpd W h s.heap) Q hst
+    (fun i s e hJ => ⟨hJe i s e hJ.1, hJ.2⟩)
+    (fun i s t hJ => ⟨hJh i s t hJ.1, hJ.2.trans (HeapUpd.append _ _ _)⟩) ⟨hJ0, hst⟩
+    (fun i hi s hJ => ⟨ys, hJ.2.arrGet hpl ha, List.getElem?_eq_getElem hi⟩)
+    (fun s hJ => ⟨ys, hJ.2.arrGet hpl ha, Nat.le_refl _⟩)
+    (fun i hi s v hJ _ hR => (hY i hi s v hJ.1 hJ.2 hR).imp
+      (fun ⟨v', s', h1, h2, h3, h4⟩ => ⟨v', s', h1, h2, h3, h4, hJ.2.trans h3⟩) id)
+  exact ⟨r, s', hrun, hcase.imp (fun ⟨v', hr, he, hu, hJ⟩ => ⟨v', hr, he, hu, hJ.1⟩) id⟩
 
 /-- 番地 `b` の Enumerator が、配列（番地 `p`）の `each_cons(n)` を覚えていれば、その `%each_pack` は、受けた値をそのまま
 `yield` するブロックをつけて配列の `each_cons(n)` を呼ぶ。 -/
