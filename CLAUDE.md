@@ -111,6 +111,7 @@ CRuby・Spinel・意味論の差分テストで支えます。
 ## 完了の定義
 
 - `make check` が通ること。最終メッセージに結果の要約行を貼る
+- PR をマージしたら、main を取り込んで `make lean` が通った作業コピーで `make lean-snapshot-publish` を流す（共有の lean-snapshot を新しくして、次のスレッドの最初のビルドを短くする。docs/decisions/2026-12-10-lean-snapshot-publish.md）
 - 定理を足しても一覧に並べる作業は要らない（`make check` の `proofs` が `lean/SpinelSem/` の全定数の公理を調べる。docs/decisions/2026-12-04-remove-checks-lean.md）
 - 段階や変更ごとの記録は `docs/trust-boundary/changes/<決定の記録と同じ名前>.md` に1ファイルで書く
   （節は「補題と定理」「主張の変更」「意味論の範囲」「信頼する基盤」。書き方は changes/README.md）。
