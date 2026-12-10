@@ -13,6 +13,9 @@ docs/decisions/2026-12-10-array-slice-grow.md。CRuby の `each_slice` は `Enum
 - `sliceLoop_growL`・`eachSliceO_growL`: 満ちていない最後の区切りのブロックが配列を伸ばしてもそこで終わる形（上の2つはその系。
   docs/decisions/2026-12-10-array-slice-pad-last.md）
 - `sliceCap_single`: 要素が1つの配列では、区切りの大きさはいつも 1
+- `sliceLoop_outOfFuel`・`eachSliceO_outOfFuel`: 上限の回数まで、どの回でもいまの配列に満ちた区切りがあってブロックが成功すれば、
+  繰り返しは終わらずに上限で尽きる（`.outOfFuel`）。どの上限でもそうなら、意味論でも終わらない
+  （docs/decisions/2026-12-10-hash-cons-last-add.md）
 -/
 
 namespace SpinelSem
@@ -126,5 +129,53 @@ theorem sliceCap_single {a k : Nat} {x : Value} {st : St} (hk : 0 < k) (ha : arr
   · rfl
   · rename_i h
     omega
+
+/-- **終わらない `each_slice` の繰り返し**: 上限 `B` より前のどの回 `i` でも、いまの配列 `zs` が `i * k + k` 個以上あり（満ちた区切り）、
+ブロックがその区切りを受け取って成功し `I (i + 1)` に進めるなら、繰り返しは上限で尽きる（`.outOfFuel`）。 -/
+theorem sliceLoop_outOfFuel {blk : List Value → St → Outcome Value} {recv : Value} {a k : Nat} (hk : 0 < k) (B : Nat)
+    (I : Nat → St → Prop)
+    (hstep : ∀ i, i < B → ∀ s, I i s → ∃ zs, arrGet s.heap a = some zs ∧ i * k + k ≤ zs.length ∧
+      ∃ v s', blk [.ref "Array" s.heap.length] { s with heap := s.heap ++ [.arr ((zs.drop (i * k)).take k)] } =
+        (.ok v, s') ∧ I (i + 1) s') :
+    ∀ n i s, i + n ≤ B → I i s →
+      ∃ s', catchBrkO (blockLoop (sliceBlk blk recv a k) (sliceNext a k) i n s) (fun _ st' => (.ok recv, st')) =
+        (.error .outOfFuel, s') := by
+  intro n
+  induction n with
+  | zero => intro i s _ _; exact ⟨s, by simp [blockLoop, catchBrkO]⟩
+  | succ n ih =>
+    intro i s hn hI
+    obtain ⟨zs, ha, hlen, v, s1, h1, hI1⟩ := hstep i (by omega) s hI
+    have hnx : sliceNext a k i s = some (.int i) := by
+      have : i * k < zs.length := by
+        have : 0 < i * k + k := by omega
+        omega
+      simp [sliceNext, ha, this]
+    have hpart : ¬ ((zs.drop (i * k)).take k).length < k := by simp; omega
+    have hb : sliceBlk blk recv a k [.int (i : Int)] s = (.ok v, s1) := by
+      simp only [sliceBlk, ha, Int.toNat_natCast, allocO, bindO_ok, hpart, ite_false]
+      exact h1
+    obtain ⟨s2, h2⟩ := ih (i + 1) s1 (by omega) hI1
+    refine ⟨s2, ?_⟩
+    rw [← h2]
+    simp only [blockLoop, hnx, hb, bindO_ok]
+    cases blockLoop (sliceBlk blk recv a k) (sliceNext a k) (i + 1) n s1 with
+    | mk r s3 => cases r <;> rfl
+
+/-- **終わらない組み込みの `ary.each_slice(k) { ... }`**: 呼んだ時点の区切りの大きさ `sliceCap a k st` が `k'` のとき、上限 `bound`
+より前のどの回でも満ちた区切りがあってブロックが成功するなら（`sliceLoop_outOfFuel` の前提）、呼び出しは上限で尽きる。 -/
+theorem eachSliceO_outOfFuel {blk : List Value → St → Outcome Value} {recv : Value} {a k k' : Nat} {bound : Nat} {st : St}
+    (hk : 0 < k) (hcap : sliceCap a k st = k') (hk' : 0 < k') (I : Nat → St → Prop)
+    (hstep : ∀ i, i < bound → ∀ s, I i s → ∃ zs, arrGet s.heap a = some zs ∧ i * k' + k' ≤ zs.length ∧
+      ∃ v s', blk [.ref "Array" s.heap.length] { s with heap := s.heap ++ [.arr ((zs.drop (i * k')).take k')] } =
+        (.ok v, s') ∧ I (i + 1) s')
+    (h0 : I 0 st) :
+    ∃ s', eachSliceO blk bound recv a k st = (.error .outOfFuel, s') := by
+  have hkz : ¬ ((k : Int) ≤ 0) := by omega
+  have hunf : eachSliceO blk bound recv a k st = catchBrkO (blockLoop (sliceBlk blk recv a k')
+      (sliceNext a k') 0 bound st) (fun _ st' => (.ok recv, st')) := by
+    simp only [eachSliceO, hkz, ite_false, Int.toNat_natCast, hcap]
+  rw [hunf]
+  exact sliceLoop_outOfFuel hk' bound I hstep bound 0 st (by omega) h0
 
 end SpinelSem

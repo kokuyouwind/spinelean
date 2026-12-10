@@ -204,7 +204,7 @@ theorem sliceCap_of_lt {a k : Nat} {xs : List Value} {st : St} (ha : arrGet st.h
 
 区切りの大きさは呼んだ時点の長さ `L` に抑えられる（`sliceCap`）。唯一の満ちた区切り（長さ `L`）は `each` の途中で渡り、その長さは
 `k` より短いので 0 を足す。足した 0 は大きさ `L` の満ちていない最後の区切りとして `each` のあとで渡り、もう一度 0 を足してそこで
-終わる（`eachSliceO_growL`）。`L = 1` だとどの区切りも満ちたまま 0 を足し続けるので終わらない（前提 `2 ≤ L` で除く）。
+終わる（`eachSliceO_growL`）。`L = 1` だとどの区切りも満ちたまま 0 を足し続けるので終わらない（前提 `2 ≤ L` で除く。終わらないことは `pad_last_single_outOfFuel`）。
 -/
 
 /-- **`pad_last` の仕様（要素が `K` 個より少ない配列）**: 番地 `aa` の配列の中身が `xs`（長さ `L`）で `2 ≤ L < K` のとき、
@@ -314,5 +314,102 @@ theorem pad_last_short_call (kk aa : Nat) (xs : List Value) (K : Nat) (c : Ctx) 
     simp [bindO, he, Ei, Env.lookup]
   obtain ⟨S2, hb, ho, hag⟩ := hb
   exact ⟨_, table_call (m := ArraySlicePadLast.«pad_last») rfl rfl hb, ho, hag⟩
+
+/-!
+### 要素が1つの配列: 終わらない
+
+区切りの大きさは 1 に抑えられ（`sliceCap_single`）、どの区切りも満ちたまま `each` の途中で渡る。その長さ 1 は `k`（2 以上）より
+短いのでブロックが 0 を足し、足した 0 が次の満ちた区切りになる。だから繰り返しはどの上限でも尽きる（`eachSliceO_outOfFuel`）。
+CRuby でも終わらない（メモリを使い切るまで配列を伸ばし続ける）。
+-/
+
+/-- **`pad_last` は要素1つの配列では終わらない**: 番地 `aa` の配列の中身が `[x]` で `2 ≤ K` のとき、`pad_last(xs, K)` はどの繰り返しの
+上限（`c.fuel`）でも、その上限で尽きる（`.outOfFuel`）。上限によらずこうなるので、意味論でもこの呼び出しは終わらない。前提の
+`c.fuel < 2^62` は、数える `c` が Integer に収まる範囲（Spinel モードでは、それより先は数があふれて例外になる）。 -/
+theorem pad_last_single_outOfFuel (kk aa : Nat) (x : Value) (K : Nat) (c : Ctx) (st : St)
+    (ha : arrGet st.heap aa = some [x]) (hK2 : 2 ≤ K) (hfuel : c.fuel < 2 ^ 62) :
+    ∃ st', table plMs (kk + 1) "pad_last" [.ref "Array" aa, .int K] c st = (.error .outOfFuel, st') := by
+  have hK : 0 < K := by omega
+  have hcap := sliceCap_single (k := K) hK ha
+  let call := table plMs kk
+  let Ei : Nat → Env := fun i => [("c", Value.int i), ("xs", Value.ref "Array" aa), ("k", Value.int K)]
+  have hb : ∃ S2, denote call ArraySlicePadLast.«pad_last».body c
+        { st with env := ["xs", "k"].zip [Value.ref "Array" aa, .int K] } = (.error .outOfFuel, S2) := by
+    rw [ArraySlicePadLast.Code.«pad_last_eq»]
+    simp only [ArraySlicePadLast.Code.«pad_last», RubyM.bind_run, var_run, List.zip, List.zipWith,
+      lit_run (fits_zero' c.mode), bindO_ok, assign_run]
+    have hE0 : Env.set [("xs", Value.ref "Array" aa), ("k", Value.int K)] "c" (Value.int 0) = Ei 0 := by
+      simp [Ei, Env.set]
+    have hlx : ∀ i, (Ei i).lookup "xs" = .ref "Array" aa := fun i => by simp [Ei, Env.lookup, List.lookup]
+    have hlk : ∀ i, (Ei i).lookup "k" = .int K := fun i => by simp [Ei, Env.lookup, List.lookup]
+    simp only [hE0, hlx, hlk]
+    rw [sendBlock_array]
+    generalize hB : (fun (ws : List Value) (s : St) => (blockM ["s"] ["s"] _).run ws c s) = B
+    -- 区切りのブロック: 数を1つ進め、区切りが K 個より少なければ 0 を足す
+    have hblk : ∀ i (s : St) (sl ys : List Value), s.env = Ei i → arrGet s.heap aa = some ys → i < 2 ^ 62 → sl.length ≤ K →
+        ∃ v s', B [.ref "Array" s.heap.length] { s with heap := s.heap ++ [.arr sl] } = (.ok v, s') ∧
+          s'.env = Ei (i + 1) ∧ s'.out = s.out ∧ s'.frames = s.frames ∧
+          arrGet s'.heap aa = some (if sl.length < K then ys ++ [.int 0] else ys) := by
+      intro i s sl ys he hag hiL hsl
+      let H := s.heap ++ [HeapObj.arr sl]
+      have hqg : arrGet H s.heap.length = some sl := arrGet_append_self _ _
+      have hag' : arrGet H aa = some ys := arrGet_append_left hag
+      have hal : aa < H.length := arrGet_lt hag'
+      have hc1 : Fits c.mode ((i : Int) + 1) := fits_of_or (.inr ⟨by omega, by omega⟩)
+      subst hB
+      obtain ⟨env0, out0, heap0, fr0⟩ := s
+      simp only at he hag hqg hag' hal H ⊢
+      subst he
+      let Es := (Ei i).set "s" (.ref "Array" heap0.length)
+      have hls : Es.lookup "s" = .ref "Array" heap0.length := by simp [Es, Ei, Env.set, Env.lookup]
+      have hlc : Es.lookup "c" = .int i := by simp [Es, Ei, Env.set, Env.lookup, List.lookup]
+      have hlk' : ∀ j : Int, (Es.set "c" (.int j)).lookup "k" = .int K := fun j => by
+        simp [Es, Ei, Env.set, Env.lookup, List.lookup]
+      have hls' : ∀ j : Int, (Es.set "c" (.int j)).lookup "s" = .ref "Array" heap0.length := fun j => by
+        simp [Es, Ei, Env.set, Env.lookup, List.lookup]
+      have hlx' : ∀ j : Int, (Es.set "c" (.int j)).lookup "xs" = .ref "Array" aa := fun j => by
+        simp [Es, Ei, Env.set, Env.lookup, List.lookup]
+      simp only [Block.run, blockM, blockO, List.length_singleton, Nat.le_refl, and_self, true_or, ↓reduceIte,
+        bindParams, List.headD_cons, RubyM.bind_run, var_run]
+      simp only [show (Ei i).set "s" (.ref "Array" heap0.length) = Es from rfl, hlc, lit_run (fits_of_or (.inr ⟨by decide, by decide⟩) : Fits c.mode 1), bindO_ok]
+      rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_add hc1]
+      simp only [liftE, bindO_ok, assign_run, hls', dispatch_array]
+      rw [arr_length_run rfl hqg]
+      simp only [bindO_ok]
+      rw [binop_run _ _ _ (by intro _ _ h; cases h)]
+      simp only [hlk', evalBinOp_lt, liftE, bindO_ok]
+      by_cases hlt : sl.length < K
+      · simp only [show ((sl.length : Nat) : Int) < (K : Int) by omega, decide_true, Value.truthy, ↓reduceIte,
+          RubyM.bind_run, var_run, hlx', bindO_ok, lit_run (fits_zero' c.mode), dispatch_array]
+        rw [arr_shovel_run rfl hag']
+        refine ⟨_, _, rfl, ?_, rfl, rfl, ?_⟩
+        · simp [restoreVars, Es, Ei, Env.set, List.filter, List.lookup]
+        · show arrGet (H.set aa (.arr (ys ++ [.int 0]))) aa = _
+          rw [arrGet_set_self hal]; simp only [hlt, ite_true]
+      · simp only [show ¬ (((sl.length : Nat) : Int) < (K : Int)) by omega, decide_false, Value.truthy,
+          Bool.false_eq_true, ↓reduceIte, RubyM.pure_run]
+        refine ⟨_, _, rfl, ?_, rfl, rfl, ?_⟩
+        · simp [restoreVars, Es, Ei, Env.set, List.filter, List.lookup]
+        · simp only [hlt, ite_false]; exact hag'
+    let I : Nat → St → Prop := fun i s => s.env = Ei i ∧ s.out = st.out ∧ s.frames = st.frames ∧
+      arrGet s.heap aa = some (x :: List.replicate i (.int 0))
+    obtain ⟨s', h⟩ := eachSliceO_outOfFuel (blk := B) (recv := .ref "Array" aa) (bound := c.fuel)
+      (st := { env := Ei 0, out := st.out, heap := st.heap, frames := st.frames }) hK hcap (by omega) I
+      (by
+        intro i hi s ⟨he, ho, hfr, hag⟩
+        refine ⟨_, hag, by simp, ?_⟩
+        have hsl : (((x :: List.replicate i (Value.int 0)).drop (i * 1)).take 1).length = 1 := by simp
+        obtain ⟨v, s', hy, he', ho', hfr', hag'⟩ :=
+          hblk i s _ _ he hag (by omega) (by rw [hsl]; omega)
+        rw [hsl, ite_eq_left (by omega)] at hag'
+        exact ⟨v, s', hy, he', by rw [ho', ho], by rw [hfr', hfr], by simpa [List.replicate_succ'] using hag'⟩)
+      ⟨rfl, rfl, rfl, by simpa using ha⟩
+    have h' : blockSendO c.mode B c.fuel (.ref "Array" aa) "each_slice" [.int K]
+        { env := Ei 0, out := st.out, heap := st.heap, frames := st.frames } = (.error .outOfFuel, s') := by
+      simpa [blockSendO] using h
+    rw [h']
+    exact ⟨_, rfl⟩
+  obtain ⟨S2, hb⟩ := hb
+  exact ⟨_, table_call_error (m := ArraySlicePadLast.«pad_last») rfl rfl hb⟩
 
 end SpinelSem.Specs.ArraySlicePadLast
