@@ -185,6 +185,7 @@ tests/programs/palindrome.rb Palindrome
 tests/programs/paren_seq_value.rb ParenSeqValue
 tests/programs/prime.rb Prime
 tests/programs/proc_return_guard.rb ProcReturnGuard
+tests/programs/range_all_none_break.rb RangeAllNoneBreak
 tests/programs/range_ewi_next.rb RangeEwiNext
 tests/programs/range_hash_find.rb RangeHashFind
 tests/programs/range_hash_while.rb RangeHashWhile
