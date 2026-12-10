@@ -22,7 +22,11 @@ def program : Program := [
   .expr (.assign "e" (.hash [.nil, (.int 0), (.int 3), (.int 1), (.int 4)])),
   .expr (.pOut [(.call "slice_set_break_add" [(.var "e"), (.int 3), (.int 0)]), (.var "e")]),
   .expr (.assign "f" (.hash [.nil, (.int 0), (.int 1), (.int 1), (.int 2), (.int 2), (.int 3)])),
-  .expr (.pOut [(.call "slice_set_break_add" [(.var "f"), (.int 2), (.int 5)]), (.var "f")])]
+  .expr (.pOut [(.call "slice_set_break_add" [(.var "f"), (.int 2), (.int 5)]), (.var "f")]),
+  .expr (.assign "q" (.hash [.nil, (.int 0), (.int 1), (.int 1), (.int 2), (.int 2), (.int 3), (.int 3), (.int 4)])),
+  .expr (.pOut [(.call "slice_set_break_add" [(.var "q"), (.int 2), (.int 2)]), (.var "q")]),
+  .expr (.assign "r" (.hash [.nil, (.int 0), (.int 6), (.int 1), (.int 7)])),
+  .expr (.pOut [(.call "slice_set_break_add" [(.var "r"), (.int 3), (.int 4)]), (.var "r")])]
 
 end SpinelSem.FromRuby.HashSliceSetBreakAdd
 

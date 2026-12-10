@@ -22,3 +22,9 @@ p slice_set_break_add(e, 3, 0), e
 # 回し切る（break しない）
 f = { 0 => 1, 1 => 2, 2 => 3 }
 p slice_set_break_add(f, 2, 5), f
+# 組の数が k で割り切れ、ちょうど m 個の区切りで回し切る
+q = { 0 => 1, 1 => 2, 2 => 3, 3 => 4 }
+p slice_set_break_add(q, 2, 2), q
+# 要素が k 個より少ない: 区切りは1つで、回し切る
+r = { 0 => 6, 1 => 7 }
+p slice_set_break_add(r, 3, 4), r
