@@ -36,6 +36,44 @@ theorem builtinEnumTarget_arrEachConsB :
 /-- **窓を組み立てるブロックの1回ぶん（組み込みの `each` が呼ぶ形）**: `cons_blk_runEF` の、ブロックを `blockO` で呼ぶ形。
 ローカル変数 `s.env` が `each_cons` の本体の変数で、`frames` は呼び出し元のまま。不変条件は、ローカル変数を `frames` の先頭に
 積んだ状態で `ConsInvV` を言う。 -/
+theorem cons_blk_stepBN {W Wi : Nat → Prop} {ms : Methods} {n : Nat} {sv : Value} {k : Nat} {c : Ctx} {Y : Blk} {h : Heap}
+    {ys : List Value} {J : Nat → St → Prop} {Q : Error → St → Prop} {Fl : Nat} (hn : 0 < n) (hn' : n < 2 ^ 62)
+    (hfuel : min n ys.length < c.fuel)
+    (hWt : ∀ j, h.length ≤ j → ¬ W j) (hWin : ∀ j, Wi j → W j ∨ h.length ≤ j) (hWW : ∀ j, W j → Wi j)
+    (hJe : ∀ i s (e : Env), J i s → J i { s with env := e })
+    (hJh : ∀ i s (t : Heap), J i s → J i { s with heap := s.heap ++ t })
+    (hY : ∀ j, j < ys.length + 1 - n → ∀ s v, J j s → HeapUpd W h s.heap →
+      eachConsR ys n j s.heap v → (∃ q, v = .ref "Array" q ∧ h.length ≤ q) →
+      (∃ v' s', Y [v] s = (.ok v', s') ∧ s'.env = s.env ∧ HeapUpd W s.heap s'.heap ∧ J (j + 1) s') ∨
+      (∃ d w s', Y [v] s = (.error (.brkOut d w), s') ∧ d < Fl ∧ ∀ E : Env, Q (.brkOut d w) { s' with env := E }) ∨
+      (∃ cl m rv s', Y [v] s = (.error (.exc cl m rv), s') ∧ ∀ E : Env, Q (.exc cl m rv) { s' with env := E }))
+    (i : Nat) (hi : i < ys.length) (s : St) (hs : ConsInvV J ys n sv h Wi i { s with frames := s.env :: s.frames })
+    (hu : HeapUpd Wi h s.heap) (hfresh : ∀ j, s.heap.length ≤ j → Wi j) :
+    (∃ v' s', blockO [enumX] [enumX, enumY, cmpVar] (denote (table ms (k + 2)) consBlkE
+        { mode := c.mode, fuel := c.fuel, blk := some Y }) [ys[i]] s = (.ok v', s') ∧
+        HeapUpd Wi s.heap s'.heap ∧ ConsInvV J ys n sv h Wi (i + 1) { s' with frames := s'.env :: s'.frames }) ∨
+    (∃ d w s', blockO [enumX] [enumX, enumY, cmpVar] (denote (table ms (k + 2)) consBlkE
+        { mode := c.mode, fuel := c.fuel, blk := some Y }) [ys[i]] s = (.error (.brkOut d w), s') ∧ d < Fl ∧
+        ∀ E : Env, Q (.brkOut d w) { s' with env := E }) ∨
+    (∃ cl m rv s', blockO [enumX] [enumX, enumY, cmpVar] (denote (table ms (k + 2)) consBlkE
+        { mode := c.mode, fuel := c.fuel, blk := some Y }) [ys[i]] s = (.error (.exc cl m rv), s') ∧
+        ∀ E : Env, Q (.exc cl m rv) { s' with env := E }) := by
+  have hrun := cons_blk_runEFN (ms := ms) (k := k) (Q := Q) (Fl := Fl) hn hn' hfuel hWt hWin hWW hJe hJh hY i hi _ hs hu hfresh
+    s.env s.frames rfl
+  have hb : bindParams s.env [enumX] [ys[i]] = s.env.set "%x" ys[i] := by simp [bindParams, enumX]
+  simp only [blockO, List.length_singleton, Nat.le_refl, and_self, true_or, ite_true, hb]
+  rcases hrun with ⟨v', s', h1, h2, h3⟩ | ⟨d, w, s', h1, h2, h3⟩ | ⟨cl, m, rv, s', h1, h2⟩
+  · left
+    refine ⟨v', { s' with env := restoreVars s.env [enumX, enumY, cmpVar] s'.env }, by rw [h1]; rfl, h2, ?_⟩
+    simpa using h3.env (restoreVars s.env [enumX, enumY, cmpVar] s'.env)
+  · right; left
+    exact ⟨d, w, { s' with env := restoreVars s.env [enumX, enumY, cmpVar] s'.env }, by rw [h1]; rfl, h2,
+      fun E => by simpa using h3 E⟩
+  · right; right
+    exact ⟨cl, m, rv, { s' with env := restoreVars s.env [enumX, enumY, cmpVar] s'.env }, by rw [h1]; rfl,
+      fun E => by simpa using h2 E⟩
+
+/-- `cons_blk_stepBN` の系（主張は前のまま）。 -/
 theorem cons_blk_stepB {W Wi : Nat → Prop} {ms : Methods} {n : Nat} {sv : Value} {k : Nat} {c : Ctx} {Y : Blk} {h : Heap}
     {ys : List Value} {J : Nat → St → Prop} {Q : Error → St → Prop} {Fl : Nat} (hn : 0 < n) (hn' : n < 2 ^ 62)
     (hfuel : ys.length < c.fuel)
@@ -57,21 +95,8 @@ theorem cons_blk_stepB {W Wi : Nat → Prop} {ms : Methods} {n : Nat} {sv : Valu
         ∀ E : Env, Q (.brkOut d w) { s' with env := E }) ∨
     (∃ cl m rv s', blockO [enumX] [enumX, enumY, cmpVar] (denote (table ms (k + 2)) consBlkE
         { mode := c.mode, fuel := c.fuel, blk := some Y }) [ys[i]] s = (.error (.exc cl m rv), s') ∧
-        ∀ E : Env, Q (.exc cl m rv) { s' with env := E }) := by
-  have hrun := cons_blk_runEF (ms := ms) (k := k) (Q := Q) (Fl := Fl) hn hn' hfuel hWt hWin hWW hJe hJh hY i hi _ hs hu hfresh
-    s.env s.frames rfl
-  have hb : bindParams s.env [enumX] [ys[i]] = s.env.set "%x" ys[i] := by simp [bindParams, enumX]
-  simp only [blockO, List.length_singleton, Nat.le_refl, and_self, true_or, ite_true, hb]
-  rcases hrun with ⟨v', s', h1, h2, h3⟩ | ⟨d, w, s', h1, h2, h3⟩ | ⟨cl, m, rv, s', h1, h2⟩
-  · left
-    refine ⟨v', { s' with env := restoreVars s.env [enumX, enumY, cmpVar] s'.env }, by rw [h1]; rfl, h2, ?_⟩
-    simpa using h3.env (restoreVars s.env [enumX, enumY, cmpVar] s'.env)
-  · right; left
-    exact ⟨d, w, { s' with env := restoreVars s.env [enumX, enumY, cmpVar] s'.env }, by rw [h1]; rfl, h2,
-      fun E => by simpa using h3 E⟩
-  · right; right
-    exact ⟨cl, m, rv, { s' with env := restoreVars s.env [enumX, enumY, cmpVar] s'.env }, by rw [h1]; rfl,
-      fun E => by simpa using h2 E⟩
+        ∀ E : Env, Q (.exc cl m rv) { s' with env := E }) :=
+  cons_blk_stepBN hn hn' (Nat.lt_of_le_of_lt (Nat.min_le_right _ _) hfuel) hWt hWin hWW hJe hJh hY i hi s hs hu hfresh
 
 /-- **ブロックが受け手を書き換えてよい配列の `each_cons(n) { ... }`**: 番地 `p` の配列について、`each_cons(n)`（`0 < n < 2^62`）は、
 読む要素の列 `F` の長さ `n` の窓 `(F.drop j).take n` を、呼び出しの前のヒープ `h` より後ろの新しい配列にして `F.length + 1 - n` 個

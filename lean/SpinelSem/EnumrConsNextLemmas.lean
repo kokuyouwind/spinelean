@@ -256,8 +256,8 @@ theorem consPart_length_le {ys : List Value} {n i : Nat} (hi : i ≤ ys.length) 
 状態で `ConsInvV` が次に進む。`yield` で呼ぶ形（`cons_blk_stepEF`）と、組み込みの `each` が呼ぶ形（`cons_blk_stepB`）の共通部分。
 利用者のブロックに窓の写しを渡すときのヒープは、受けたときのヒープ `s.heap` から、組み立てかけの窓の配列（`E` の `%r`）とヒープの末尾
 だけを書き換えたもの（`hY` の最後の前提。渡す値をヒープの関係で追う呼び出し側が使う）。 -/
-theorem cons_blk_runEFH {W Wu Wi Wq : Nat → Prop} {ms : Methods} {n : Nat} {sv : Value} {k : Nat} {c : Ctx} {Y : Blk} {h : Heap} {ys : List Value}
-    {J : Nat → St → Prop} {Q : Error → St → Prop} {Fl : Nat} (hn : 0 < n) (hn' : n < 2 ^ 62) (hfuel : ys.length < c.fuel)
+theorem cons_blk_runEFHN {W Wu Wi Wq : Nat → Prop} {ms : Methods} {n : Nat} {sv : Value} {k : Nat} {c : Ctx} {Y : Blk} {h : Heap} {ys : List Value}
+    {J : Nat → St → Prop} {Q : Error → St → Prop} {Fl : Nat} (hn : 0 < n) (hn' : n < 2 ^ 62) (hfuel : min n ys.length < c.fuel)
     (hWt : ∀ j, h.length ≤ j → ¬ W j) (hWu : ∀ j, Wu j → W j) (hWin : ∀ j, Wi j → W j ∨ h.length ≤ j) (hWqi : ∀ j, Wq j → Wi j)
     (hJe : ∀ i s (e : Env), J i s → J i { s with env := e })
     (hJh : ∀ i s (t : Heap), J i s → J i { s with heap := s.heap ++ t })
@@ -423,11 +423,37 @@ theorem cons_blk_runEFH {W Wu Wi Wq : Nat → Prop} {ms : Methods} {n : Nat} {sv
       right; right
       exact ⟨cl, m, rv, _, rfl, hQ⟩
 
+/-- `cons_blk_runEFHN` の系（主張は前のまま）。 -/
+theorem cons_blk_runEFH {W Wu Wi Wq : Nat → Prop} {ms : Methods} {n : Nat} {sv : Value} {k : Nat} {c : Ctx} {Y : Blk} {h : Heap} {ys : List Value}
+    {J : Nat → St → Prop} {Q : Error → St → Prop} {Fl : Nat} (hn : 0 < n) (hn' : n < 2 ^ 62) (hfuel : ys.length < c.fuel)
+    (hWt : ∀ j, h.length ≤ j → ¬ W j) (hWu : ∀ j, Wu j → W j) (hWin : ∀ j, Wi j → W j ∨ h.length ≤ j) (hWqi : ∀ j, Wq j → Wi j)
+    (hJe : ∀ i s (e : Env), J i s → J i { s with env := e })
+    (hJh : ∀ i s (t : Heap), J i s → J i { s with heap := s.heap ++ t })
+    (i : Nat) (hi : i < ys.length) (s : St) (hs : ConsInvV J ys n sv h Wq i s)
+    (hu : HeapUpd Wi h s.heap) (hfresh : ∀ j, s.heap.length ≤ j → Wq j) (E : Env) (F : List Env) (hF : s.frames = E :: F)
+    (hY : ∀ j, j < ys.length + 1 - n → ∀ s1 v, J j s1 → HeapUpd W h s1.heap →
+      eachConsR ys n j s1.heap v → (∃ q, v = .ref "Array" q ∧ h.length ≤ q) →
+      HeapUpd (fun j => List.lookup "%r" E = some (.ref "Array" j) ∨ s.heap.length ≤ j) s.heap s1.heap →
+      (∃ v' s', Y [v] s1 = (.ok v', s') ∧ s'.env = s1.env ∧ HeapUpd Wu s1.heap s'.heap ∧ J (j + 1) s') ∨
+      (∃ d w s', Y [v] s1 = (.error (.brkOut d w), s') ∧ d < Fl ∧ ∀ E : Env, Q (.brkOut d w) { s' with env := E }) ∨
+      (∃ cl m rv s', Y [v] s1 = (.error (.exc cl m rv), s') ∧ ∀ E : Env, Q (.exc cl m rv) { s' with env := E })) :
+    (∃ v' s', denote (table ms (k + 2)) consBlkE { mode := c.mode, fuel := c.fuel, blk := some Y }
+        { s with env := E.set "%x" ys[i], frames := F } = (.ok v', s') ∧
+        HeapUpd (fun j => Wu j ∨ List.lookup "%r" E = some (.ref "Array" j) ∨ s.heap.length ≤ j) s.heap s'.heap ∧
+        ConsInvV J ys n sv h Wq (i + 1) { s' with frames := restoreVars E [enumX, enumY, cmpVar] s'.env :: s'.frames }) ∨
+    (∃ d w s', denote (table ms (k + 2)) consBlkE { mode := c.mode, fuel := c.fuel, blk := some Y }
+        { s with env := E.set "%x" ys[i], frames := F } = (.error (.brkOut d w), s') ∧ d < Fl ∧
+        ∀ E : Env, Q (.brkOut d w) { s' with env := E }) ∨
+    (∃ cl m rv s', denote (table ms (k + 2)) consBlkE { mode := c.mode, fuel := c.fuel, blk := some Y }
+        { s with env := E.set "%x" ys[i], frames := F } = (.error (.exc cl m rv), s') ∧
+        ∀ E : Env, Q (.exc cl m rv) { s' with env := E }) :=
+  cons_blk_runEFHN hn hn' (Nat.lt_of_le_of_lt (Nat.min_le_right _ _) hfuel) hWt hWu hWin hWqi hJe hJh i hi s hs hu hfresh E F hF hY
+
 
 /-- **`each_cons` の窓を組み立てるブロックの本体の1回ぶん（呼び出し元の変数を外した形）**: `cons_blk_runEFH` の、利用者のブロックに
 渡すときのヒープと受けたときのヒープの関係を使わない形（主張は変えていない）。 -/
-theorem cons_blk_runEF {W Wi : Nat → Prop} {ms : Methods} {n : Nat} {sv : Value} {k : Nat} {c : Ctx} {Y : Blk} {h : Heap} {ys : List Value}
-    {J : Nat → St → Prop} {Q : Error → St → Prop} {Fl : Nat} (hn : 0 < n) (hn' : n < 2 ^ 62) (hfuel : ys.length < c.fuel)
+theorem cons_blk_runEFN {W Wi : Nat → Prop} {ms : Methods} {n : Nat} {sv : Value} {k : Nat} {c : Ctx} {Y : Blk} {h : Heap} {ys : List Value}
+    {J : Nat → St → Prop} {Q : Error → St → Prop} {Fl : Nat} (hn : 0 < n) (hn' : n < 2 ^ 62) (hfuel : min n ys.length < c.fuel)
     (hWt : ∀ j, h.length ≤ j → ¬ W j) (hWin : ∀ j, Wi j → W j ∨ h.length ≤ j) (hWW : ∀ j, W j → Wi j)
     (hJe : ∀ i s (e : Env), J i s → J i { s with env := e })
     (hJh : ∀ i s (t : Heap), J i s → J i { s with heap := s.heap ++ t })
@@ -452,11 +478,35 @@ theorem cons_blk_runEF {W Wi : Nat → Prop} {ms : Methods} {n : Nat} {sv : Valu
     rw [hF, List.cons.injEq] at hF'
     obtain ⟨rfl, rfl⟩ := hF'
     intro j hj; rw [hr] at hj; cases hj; exact hWq
-  rcases cons_blk_runEFH hn hn' hfuel hWt (fun _ h => h) hWin (fun _ h => h) hJe hJh i hi s hs hu hfresh E F hF
+  rcases cons_blk_runEFHN hn hn' hfuel hWt (fun _ h => h) hWin (fun _ h => h) hJe hJh i hi s hs hu hfresh E F hF
       (fun j hj s1 v hJ hu hR hq _ => hY j hj s1 v hJ hu hR hq) with ⟨v', s', h1, h2, h3⟩ | h | h
   · exact .inl ⟨v', s', h1, h2.mono fun j hj => hj.elim (hWW j) (fun hj => hj.elim (hrq j) (hfresh j)), h3⟩
   · exact .inr (.inl h)
   · exact .inr (.inr h)
+
+/-- `cons_blk_runEFN` の系（主張は前のまま）。 -/
+theorem cons_blk_runEF {W Wi : Nat → Prop} {ms : Methods} {n : Nat} {sv : Value} {k : Nat} {c : Ctx} {Y : Blk} {h : Heap} {ys : List Value}
+    {J : Nat → St → Prop} {Q : Error → St → Prop} {Fl : Nat} (hn : 0 < n) (hn' : n < 2 ^ 62) (hfuel : ys.length < c.fuel)
+    (hWt : ∀ j, h.length ≤ j → ¬ W j) (hWin : ∀ j, Wi j → W j ∨ h.length ≤ j) (hWW : ∀ j, W j → Wi j)
+    (hJe : ∀ i s (e : Env), J i s → J i { s with env := e })
+    (hJh : ∀ i s (t : Heap), J i s → J i { s with heap := s.heap ++ t })
+    (hY : ∀ j, j < ys.length + 1 - n → ∀ s v, J j s → HeapUpd W h s.heap →
+      eachConsR ys n j s.heap v → (∃ q, v = .ref "Array" q ∧ h.length ≤ q) →
+      (∃ v' s', Y [v] s = (.ok v', s') ∧ s'.env = s.env ∧ HeapUpd W s.heap s'.heap ∧ J (j + 1) s') ∨
+      (∃ d w s', Y [v] s = (.error (.brkOut d w), s') ∧ d < Fl ∧ ∀ E : Env, Q (.brkOut d w) { s' with env := E }) ∨
+      (∃ cl m rv s', Y [v] s = (.error (.exc cl m rv), s') ∧ ∀ E : Env, Q (.exc cl m rv) { s' with env := E }))
+    (i : Nat) (hi : i < ys.length) (s : St) (hs : ConsInvV J ys n sv h Wi i s)
+    (hu : HeapUpd Wi h s.heap) (hfresh : ∀ j, s.heap.length ≤ j → Wi j) (E : Env) (F : List Env) (hF : s.frames = E :: F) :
+    (∃ v' s', denote (table ms (k + 2)) consBlkE { mode := c.mode, fuel := c.fuel, blk := some Y }
+        { s with env := E.set "%x" ys[i], frames := F } = (.ok v', s') ∧ HeapUpd Wi s.heap s'.heap ∧
+        ConsInvV J ys n sv h Wi (i + 1) { s' with frames := restoreVars E [enumX, enumY, cmpVar] s'.env :: s'.frames }) ∨
+    (∃ d w s', denote (table ms (k + 2)) consBlkE { mode := c.mode, fuel := c.fuel, blk := some Y }
+        { s with env := E.set "%x" ys[i], frames := F } = (.error (.brkOut d w), s') ∧ d < Fl ∧
+        ∀ E : Env, Q (.brkOut d w) { s' with env := E }) ∨
+    (∃ cl m rv s', denote (table ms (k + 2)) consBlkE { mode := c.mode, fuel := c.fuel, blk := some Y }
+        { s with env := E.set "%x" ys[i], frames := F } = (.error (.exc cl m rv), s') ∧
+        ∀ E : Env, Q (.exc cl m rv) { s' with env := E })  :=
+  cons_blk_runEFN hn hn' (Nat.lt_of_le_of_lt (Nat.min_le_right _ _) hfuel) hWt hWin hWW hJe hJh hY i hi s hs hu hfresh E F hF
 
 /-- **`each_cons` の `%each_pack` に渡すブロックの1回ぶん（窓の配列が新しいことつき）**: `cons_blk_stepE` の、利用者のブロックに渡す
 窓の写しの番地が呼び出しの前のヒープ `h` より後ろにあることも渡す形。 -/
