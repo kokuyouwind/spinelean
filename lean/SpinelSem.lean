@@ -114,6 +114,7 @@ import SpinelSem.HashSliceConsWiRevLemmas
 import SpinelSem.HashSliceMutLemmas
 import SpinelSem.Lemmas
 import SpinelSem.LiftProof
+import SpinelSem.LoopFuelLemmas
 import SpinelSem.MapExcLemmas
 import SpinelSem.MapMutLemmas
 import SpinelSem.MapWithIndexLemmas
