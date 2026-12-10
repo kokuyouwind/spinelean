@@ -112,6 +112,7 @@ tests/programs/group_mutating.rb GroupMutating
 tests/programs/group_raise.rb GroupRaise
 tests/programs/group_tally_enum.rb GroupTallyEnum
 tests/programs/hash_cons_break_val.rb HashConsBreakVal
+tests/programs/hash_cons_last_add.rb HashConsLastAdd
 tests/programs/hash_cons_rewrite.rb HashConsRewrite
 tests/programs/hash_cons_set_break_add.rb HashConsSetBreakAdd
 tests/programs/hash_each_pred_uniq_raise.rb HashEachPredUniqRaise
