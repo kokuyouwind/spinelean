@@ -1774,26 +1774,43 @@ theorem injectO_eventually {blk : List Value → St → Outcome Value} {BLK : Na
 
 /-! ## each_slice -/
 
-theorem sliceBlk_congr {blk blk' : List Value → St → Outcome Value} {a k : Nat}
+theorem sliceBlk_congr {blk blk' : List Value → St → Outcome Value} {recv : Value} {a k : Nat}
     (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) :
-    ∀ ws s, Conv (sliceBlk blk a k ws s) → sliceBlk blk' a k ws s = sliceBlk blk a k ws s := by
+    ∀ ws s, Conv (sliceBlk blk recv a k ws s) → sliceBlk blk' recv a k ws s = sliceBlk blk recv a k ws s := by
   intro ws s h
   unfold sliceBlk at h ⊢
   split
   · rename_i heq
     simp only [heq] at h
-    exact bindO_congr (fun _ => rfl) (fun _ _ _ hc => hb _ _ hc) h
+    refine bindO_congr (fun _ => rfl) (fun _ _ _ hc => ?_) h
+    try dsimp only at hc ⊢
+    split
+    · rename_i hl
+      simp only [hl, ite_true] at hc
+      exact bindO_congr (hb _ _) (fun _ _ _ _ => rfl) hc
+    · rename_i hl
+      simp only [hl, ite_false] at hc
+      exact hb _ _ hc
   · rfl
 
 theorem sliceBlk_eventually {blk : List Value → St → Outcome Value} {BLK : Nat → List Value → St → Outcome Value}
-    {a k : Nat} (hb : ∀ ws s, Conv (blk ws s) → Eventually (fun F => BLK F ws s = blk ws s)) :
-    ∀ ws s, Conv (sliceBlk blk a k ws s) → Eventually (fun F => sliceBlk (BLK F) a k ws s = sliceBlk blk a k ws s) := by
+    {recv : Value} {a k : Nat} (hb : ∀ ws s, Conv (blk ws s) → Eventually (fun F => BLK F ws s = blk ws s)) :
+    ∀ ws s, Conv (sliceBlk blk recv a k ws s) →
+      Eventually (fun F => sliceBlk (BLK F) recv a k ws s = sliceBlk blk recv a k ws s) := by
   intro ws s h
   unfold sliceBlk at h ⊢
   split
   · rename_i heq
     simp only [heq] at h
-    exact bindO_eventually (fun _ => Eventually.of fun _ => rfl) (fun _ _ _ hc => hb _ _ hc) h
+    refine bindO_eventually (fun _ => Eventually.of fun _ => rfl) (fun _ _ _ hc => ?_) h
+    try dsimp only at hc ⊢
+    split
+    · rename_i hl
+      simp only [hl, ite_true] at hc
+      exact bindO_eventually (hb _ _) (fun _ _ _ _ => Eventually.of fun _ => rfl) hc
+    · rename_i hl
+      simp only [hl, ite_false] at hc
+      exact hb _ _ hc
   · exact Eventually.of fun _ => rfl
 
 theorem eachSliceO_congr {blk blk' : List Value → St → Outcome Value} {n n' : Nat} {v : Value} {a : Nat} {k : Int}

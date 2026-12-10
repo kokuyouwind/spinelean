@@ -10,7 +10,8 @@ docs/decisions/2026-12-02-block-builtins.md。
 - `n.downto(m) { |i| ... }`: i 回目にブロックへ `n - i` を渡し、`downLen n m` 回で終わる（`downto_inv`）
 - `s.each_char { |c| ... }`: i 回目にブロックへ i 文字目（1文字の String）を渡し、受け手を返す（`each_char_inv`）
 - `ary.each_slice(k) { |sl| ... }`: ブロックが配列を書き換えないとき、i 回目にブロックへ `i * k` 番目から k 個の新しい配列を渡す
-  （`each_slice_inv`。新しい配列はヒープの末尾に置かれる）
+  （`each_slice_inv`。新しい配列はヒープの末尾に置かれる）。区切りの大きさは呼んだ時点の長さで抑え（`sliceCap`）、満ちていない
+  最後の区切りのあとは終わる（`sliceBlk`）が、配列を書き換えなければ区切りは変わらない（`sliceCap_spec`・`sliceLoop_stops`）
 
 どれも `blockLoop` の不変条件の形で、`(a..b).each` の `each_range_inv` と同じ使い方をする。
 -/
@@ -139,15 +140,22 @@ theorem lt_sliceLen_iff {n k i : Nat} (hk : 0 < k) : i < sliceLen n k ↔ i * k 
   rw [Nat.lt_div_iff_mul_lt hk]
   constructor <;> intro h <;> omega
 
-/-- `each_slice` の繰り返しの不変条件。配列 `a` の中身はいつも `xs`（ブロックが書き換えない）とし、i 回目のブロックは
-ヒープの末尾に置いた新しい配列 `sliceAt xs k i` を受け取る。 -/
-theorem blockLoop_slice_inv {blk : List Value → St → Outcome Value} {a k : Nat} {xs : List Value} (hk : 0 < k)
-    (I : Nat → St → Prop) (harr : ∀ i s, I i s → arrGet s.heap a = some xs)
+/-- **`each_slice` の繰り返し（途中で止まりうる形）**。配列 `a` の中身はいつも `xs`（ブロックが書き換えない）とし、i 回目の
+ブロックはヒープの末尾に置いた新しい配列 `sliceAt xs k i` を受け取って、不変条件を `I (i + 1)` に進めるか、失敗 `e` で
+`Q e` を満たして終わる。満ちていない最後の区切りのあとは `break` と同じ形で終わる（`sliceBlk`）ので、結果は `catchBrkO` を
+通した形で言う: 回し切れば `recv` を返し、失敗 `e` で終われば `catchBrkO` に `e` を渡したのと同じ。 -/
+theorem sliceLoop_stops {blk : List Value → St → Outcome Value} {recv : Value} {a k : Nat} {xs : List Value}
+    (hk : 0 < k) (I : Nat → St → Prop) (Q : Error → St → Prop) (harr : ∀ i s, I i s → arrGet s.heap a = some xs)
     (hstep : ∀ i, i < sliceLen xs.length k → ∀ s, I i s →
-      ∃ v s', blk [.ref "Array" s.heap.length] { s with heap := s.heap ++ [.arr (sliceAt xs k i)] } = (.ok v, s') ∧
-        I (i + 1) s') :
+      (∃ v s', blk [.ref "Array" s.heap.length] { s with heap := s.heap ++ [.arr (sliceAt xs k i)] } = (.ok v, s') ∧
+        I (i + 1) s') ∨
+      (∃ e s', blk [.ref "Array" s.heap.length] { s with heap := s.heap ++ [.arr (sliceAt xs k i)] } = (.error e, s') ∧
+        Q e s')) :
     ∀ n i s, sliceLen xs.length k - i < n → i ≤ sliceLen xs.length k → I i s →
-      ∃ ws s', blockLoop (sliceBlk blk a k) (sliceNext a k) i n s = (.ok ws, s') ∧ I (sliceLen xs.length k) s' := by
+      (∃ s', catchBrkO (blockLoop (sliceBlk blk recv a k) (sliceNext a k) i n s) (fun _ st' => (.ok recv, st')) =
+        (.ok recv, s') ∧ I (sliceLen xs.length k) s') ∨
+      (∃ e s', catchBrkO (blockLoop (sliceBlk blk recv a k) (sliceNext a k) i n s) (fun _ st' => (.ok recv, st')) =
+        catchBrkO ((.error e, s') : Outcome (List Value)) (fun _ st' => (.ok recv, st')) ∧ Q e s') := by
   intro n
   induction n with
   | zero => intro i s h; omega
@@ -155,15 +163,49 @@ theorem blockLoop_slice_inv {blk : List Value → St → Outcome Value} {a k : N
     intro i s hn hi hI
     have ha := harr i s hI
     by_cases hlt : i < sliceLen xs.length k
-    · obtain ⟨v, s1, h1, hI1⟩ := hstep i hlt s hI
-      obtain ⟨ws, s2, h2, hI2⟩ := ih (i + 1) s1 (by omega) (by omega) hI1
-      refine ⟨v :: ws, s2, ?_, hI2⟩
-      have hnx : sliceNext a k i s = some (.int i) := by
+    · have hnx : sliceNext a k i s = some (.int i) := by
         simp [sliceNext, ha, (lt_sliceLen_iff hk).1 hlt]
-      have hb : sliceBlk blk a k [.int (i : Int)] s = (.ok v, s1) := by
-        simp only [sliceBlk, ha, Int.toNat_natCast, allocO, bindO_ok]
-        exact h1
-      simp [blockLoop, hnx, hb, h2]
+      have hsl : ((xs.drop (i * k)).take k).length = min k (xs.length - i * k) := by simp
+      by_cases hfull : xs.length - i * k < k
+      · -- 満ちていない最後の区切り: ブロックが成功したら `break` と同じ形で終わる
+        have hlast : i + 1 = sliceLen xs.length k := by
+          have : ¬ (i + 1 < sliceLen xs.length k) := fun h => by
+            have := (lt_sliceLen_iff hk).1 h
+            rw [Nat.succ_mul] at this
+            omega
+          omega
+        have hpart : ((xs.drop (i * k)).take k).length < k := by rw [hsl]; omega
+        rcases hstep i hlt s hI with ⟨v, s1, h1, hI1⟩ | ⟨e, s1, h1, hQ⟩
+        · have hb : sliceBlk blk recv a k [.int (i : Int)] s = (.error (.brk recv), s1) := by
+            simp only [sliceBlk, ha, Int.toNat_natCast, allocO, bindO_ok, hpart, ite_true]
+            simp only [sliceAt] at h1
+            simp [h1]
+          exact .inl ⟨s1, by simp [blockLoop, hnx, hb], hlast ▸ hI1⟩
+        · have hb : sliceBlk blk recv a k [.int (i : Int)] s = (.error e, s1) := by
+            simp only [sliceBlk, ha, Int.toNat_natCast, allocO, bindO_ok, hpart, ite_true]
+            simp only [sliceAt] at h1
+            simp [h1]
+          exact .inr ⟨e, s1, by simp [blockLoop, hnx, hb], hQ⟩
+      · have hpart : ¬ ((xs.drop (i * k)).take k).length < k := by rw [hsl]; omega
+        rcases hstep i hlt s hI with ⟨v, s1, h1, hI1⟩ | ⟨e, s1, h1, hQ⟩
+        · have hb : sliceBlk blk recv a k [.int (i : Int)] s = (.ok v, s1) := by
+            simp only [sliceBlk, ha, Int.toNat_natCast, allocO, bindO_ok, hpart, ite_false]
+            exact h1
+          rcases ih (i + 1) s1 (by omega) (by omega) hI1 with ⟨s2, h2, hI2⟩ | ⟨e, s2, h2, hQ⟩
+          · refine .inl ⟨s2, ?_, hI2⟩
+            rw [← h2]
+            simp only [blockLoop, hnx, hb, bindO_ok]
+            cases blockLoop (sliceBlk blk recv a k) (sliceNext a k) (i + 1) n s1 with
+            | mk r s3 => cases r <;> rfl
+          · refine .inr ⟨e, s2, ?_, hQ⟩
+            rw [← h2]
+            simp only [blockLoop, hnx, hb, bindO_ok]
+            cases blockLoop (sliceBlk blk recv a k) (sliceNext a k) (i + 1) n s1 with
+            | mk r s3 => cases r <;> rfl
+        · have hb : sliceBlk blk recv a k [.int (i : Int)] s = (.error e, s1) := by
+            simp only [sliceBlk, ha, Int.toNat_natCast, allocO, bindO_ok, hpart, ite_false]
+            exact h1
+          exact .inr ⟨e, s1, by simp [blockLoop, hnx, hb], hQ⟩
     · have hi' : i = sliceLen xs.length k := by omega
       subst hi'
       have hnx : sliceNext a k (sliceLen xs.length k) s = none := by
@@ -171,9 +213,67 @@ theorem blockLoop_slice_inv {blk : List Value → St → Outcome Value} {a k : N
           have := (lt_sliceLen_iff hk).2 h
           omega
         simp [sliceNext, ha, this]
-      exact ⟨[], s, by simp [blockLoop, hnx], hI⟩
+      exact .inl ⟨s, by simp [blockLoop, hnx], hI⟩
 
-/-- `ary.each_slice(k) { |sl| ... }`（k は正）: 上の不変条件で、受け手を返す。 -/
+/-- **区切りの大きさを呼んだ時点の長さで抑えても変わらない**（`sliceCap`）: 配列 `a` の中身が `xs` なら、抑えた大きさも正で、
+区切りの数と各区切りの中身は抑える前と同じ（抑えるのは区切りが1つになるときだけで、そのときの区切りは `xs` 全体）。 -/
+theorem sliceCap_spec {a k : Nat} {xs : List Value} {st : St} (hk : 0 < k) (ha : arrGet st.heap a = some xs) :
+    0 < sliceCap a k st ∧ sliceLen xs.length (sliceCap a k st) = sliceLen xs.length k ∧
+      ∀ i, i < sliceLen xs.length k → sliceAt xs (sliceCap a k st) i = sliceAt xs k i := by
+  unfold sliceCap
+  simp only [ha]
+  split
+  · rename_i h
+    obtain ⟨h1, h2⟩ := h
+    have hl1 : sliceLen xs.length xs.length = 1 := by
+      unfold sliceLen
+      exact Nat.div_eq_of_lt_le (by omega) (by omega)
+    have hl2 : sliceLen xs.length k = 1 := by
+      unfold sliceLen
+      exact Nat.div_eq_of_lt_le (by omega) (by omega)
+    refine ⟨h2, by rw [hl1, hl2], ?_⟩
+    intro i hi
+    have : i = 0 := by omega
+    subst this
+    simp [sliceAt, List.take_of_length_le, Nat.le_of_lt h1]
+  · exact ⟨hk, rfl, fun _ _ => rfl⟩
+
+/-- **途中で止まりうる組み込みの `ary.each_slice(k) { ... }`**（`k` は正）の、`blockSendO` を開く前の形: 区切りの大きさを
+`sliceCap` で抑えたうえで `sliceLoop_stops` を当てる。 -/
+theorem eachSliceO_stops {blk : List Value → St → Outcome Value} {recv : Value} {a k : Nat} {xs : List Value}
+    {bound : Nat} {st : St} (hk : 0 < k) (I : Nat → St → Prop) (Q : Error → St → Prop)
+    (harr : ∀ i s, I i s → arrGet s.heap a = some xs)
+    (hstep : ∀ i, i < sliceLen xs.length k → ∀ s, I i s →
+      (∃ v s', blk [.ref "Array" s.heap.length] { s with heap := s.heap ++ [.arr (sliceAt xs k i)] } = (.ok v, s') ∧
+        I (i + 1) s') ∨
+      (∃ e s', blk [.ref "Array" s.heap.length] { s with heap := s.heap ++ [.arr (sliceAt xs k i)] } = (.error e, s') ∧
+        Q e s'))
+    (hbound : sliceLen xs.length k < bound) (h0 : I 0 st) :
+    (∃ s', eachSliceO blk bound recv a k st = (.ok recv, s') ∧ I (sliceLen xs.length k) s') ∨
+    (∃ e s', eachSliceO blk bound recv a k st =
+      catchBrkO ((.error e, s') : Outcome (List Value)) (fun _ st' => (.ok recv, st')) ∧ Q e s') := by
+  obtain ⟨hk', hlen, hat⟩ := sliceCap_spec (st := st) hk (harr 0 st h0)
+  have hstep' : ∀ i, i < sliceLen xs.length (sliceCap a k st) → ∀ s, I i s →
+      (∃ v s', blk [.ref "Array" s.heap.length]
+          { s with heap := s.heap ++ [.arr (sliceAt xs (sliceCap a k st) i)] } = (.ok v, s') ∧ I (i + 1) s') ∨
+      (∃ e s', blk [.ref "Array" s.heap.length]
+          { s with heap := s.heap ++ [.arr (sliceAt xs (sliceCap a k st) i)] } = (.error e, s') ∧ Q e s') := by
+    intro i hi s hs
+    rw [hlen] at hi
+    rw [hat i hi]
+    exact hstep i hi s hs
+  have hkz : ¬ ((k : Int) ≤ 0) := by omega
+  have hunf : eachSliceO blk bound recv a k st = catchBrkO (blockLoop (sliceBlk blk recv a (sliceCap a k st))
+      (sliceNext a (sliceCap a k st)) 0 bound st) (fun _ st' => (.ok recv, st')) := by
+    simp only [eachSliceO, hkz, ite_false, Int.toNat_natCast]
+  rw [hunf]
+  rcases sliceLoop_stops (recv := recv) hk' I Q harr hstep' bound 0 st (by omega) (by omega) h0 with
+    ⟨s', h, hI⟩ | ⟨e, s', h, hQ⟩
+  · exact .inl ⟨s', h, hlen ▸ hI⟩
+  · exact .inr ⟨e, s', h, hQ⟩
+
+/-- `ary.each_slice(k) { |sl| ... }`（k は正）: ブロックが配列を書き換えないとき、i 回目にブロックへ `sliceAt xs k i` の新しい
+配列を渡す不変条件で、受け手を返す。 -/
 theorem each_slice_inv {blk : List Value → St → Outcome Value} {a : Nat} {k : Nat} {xs : List Value} {bound : Nat}
     {st : St} (hk : 0 < k)
     (I : Nat → St → Prop) (harr : ∀ i s, I i s → arrGet s.heap a = some xs)
@@ -183,8 +283,10 @@ theorem each_slice_inv {blk : List Value → St → Outcome Value} {a : Nat} {k 
     (hbound : sliceLen xs.length k < bound) (h0 : I 0 st) :
     ∃ s', blockSendO mode blk bound (.ref "Array" a) "each_slice" [.int k] st = (.ok (.ref "Array" a), s') ∧
       I (sliceLen xs.length k) s' := by
-  obtain ⟨ws, s', h, hI⟩ := blockLoop_slice_inv hk I harr hstep bound 0 st (by omega) (by omega) h0
-  exact ⟨s', by simp [blockSendO, eachSliceO, Int.toNat_natCast, h]; omega, hI⟩
+  rcases eachSliceO_stops (recv := .ref "Array" a) (Q := fun _ _ => False) hk I harr
+      (fun i hi s hs => .inl (hstep i hi s hs)) hbound h0 with ⟨s', h, hI⟩ | ⟨_, _, _, hQ⟩
+  · exact ⟨s', by simpa [blockSendO] using h, hI⟩
+  · exact hQ.elim
 
 /-- `each_slice` の大きさが正でなければ ArgumentError。 -/
 theorem each_slice_nonpos {blk : List Value → St → Outcome Value} {a : Nat} {k : Int} {bound : Nat} {st : St}
