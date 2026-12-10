@@ -154,6 +154,7 @@ tests/programs/hash_slice_set_break_add.rb HashSliceSetBreakAdd
 tests/programs/hash_slice_tail.rb HashSliceTail
 tests/programs/hash_wi_rev.rb HashWiRev
 tests/programs/index_stats.rb IndexStats
+tests/programs/inf_range_hit.rb InfRangeHit
 tests/programs/inherit.rb Inherit
 tests/programs/inherit_exc.rb InheritExc
 tests/programs/insertion_sort.rb InsertionSort
@@ -231,6 +232,7 @@ tests/programs/uniq_receiver_mut.rb UniqReceiverMut
 tests/programs/uniq_stateful.rb UniqStateful
 tests/programs/user_cmp_sort.rb UserCmpSort
 tests/programs/vote_tally.rb VoteTally
+tests/programs/while_next.rb WhileNext
 tests/programs/wi_each_stops.rb WiEachStops
 tests/programs/wi_self_next.rb WiSelfNext
 tests/programs/word_stats.rb WordStats

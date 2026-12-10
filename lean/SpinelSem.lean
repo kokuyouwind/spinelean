@@ -112,6 +112,7 @@ import SpinelSem.HashSliceConsDirectLemmas
 import SpinelSem.HashSliceConsEachLemmas
 import SpinelSem.HashSliceConsWiRevLemmas
 import SpinelSem.HashSliceMutLemmas
+import SpinelSem.InfRangeFuelLemmas
 import SpinelSem.Lemmas
 import SpinelSem.LiftProof
 import SpinelSem.LoopFuelLemmas
@@ -165,6 +166,7 @@ import SpinelSem.TmpWriteProtocol
 import SpinelSem.UniqEnumLemmas
 import SpinelSem.UnshiftInsertLemmas
 import SpinelSem.UserCmpSortLemmas
+import SpinelSem.WhileNextLemmas
 import SpinelSem.WiEachStopsLemmas
 import SpinelSem.WiRevEachLemmas
 import SpinelSem.WiSelfLemmas
