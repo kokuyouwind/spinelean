@@ -35,6 +35,9 @@ Hash の「動いている `each` の数」を書き換える（`ChunkStopsET` �
 - `hash_each_cons_mut`: 利用者のブロックが受け手の Hash の既にあるキーの値を書き換えてよい `each_cons(n) { ... }`。読む組の列 `F` は
   利用者のブロックの不変条件が決める（docs/decisions/2026-12-10-hash-cons-rewrite.md）。`hash_each_cons_stopsETXI` は、Hash を
   書き換えない場合としてこれから出す
+- `hash_each_slice_mutL`: 同じく受け手の Hash を書き換えてよい `each_slice(N) { ... }`。満ちていない最後の区切りは「動いている `each` の数」を
+  戻してから渡す（docs/decisions/2026-12-10-hash-slice-mut.md）。最後の区切りのブロックが `break`・例外で抜けたときの性質は別の `Ql` で
+  言う（docs/decisions/2026-12-10-hash-slice-full-add.md）。`hash_each_slice_stopsETXI_lim` は、Hash を書き換えない場合としてこれから出す
 -/
 
 namespace SpinelSem
@@ -341,34 +344,57 @@ theorem HashIterAt.has {H : Heap} {a : Nat} {es : List (Value × Value)} {d : Va
     (h : HashIterAt H a es d busy) : HashHas H a es d :=
   let ⟨m, hm, _⟩ := h; ⟨m, hm⟩
 
-/-- **Hash の `each_slice(n) { ... }`（回しているあいだだけ Hash の番地を書き換える形）**: 番地 `a` の Hash（組の列 `es`）の
-`each_slice(n)`（`0 < n < 2^62`）は、組の配列を `n` 個ずつに区切った、呼び出しの前のヒープ `h` より後ろの新しい配列を順に渡す
-（`assocSliceR es n h.length`）。区切りの中の組の配列も `h` より後ろ。回しているあいだだけ Hash の番地 `a` を書き換え（動いている
-`each` の数）、最後の区切り（`n` 個に満たないもの）を渡す前に戻す。ブロックは成功して進むか、`break` か例外で抜けてよい。利用者の
-ブロックは Hash と、呼び出しの後に作った番地を書き換えない。 例外で抜けたあとも Hash の番地が戻る（`ChunkStopsETX`。docs/decisions/2026-12-09-pred-exc-restore.md）。
-区切りを渡すときの Hash は組と既定値が変わらず（`HashIterAt`）、満ちた区切り（`j < es.length / n`）は回している最中（数が 0 でない）に
-渡す。満ちていない最後の区切りは数を戻してから渡す（CRuby の `enum_each_slice` も `each` が終わってから渡す。
-docs/decisions/2026-12-10-hash-slice-cons-inner-add.md）。 -/
-theorem hash_each_slice_stopsETXI_lim {B X : Prop} {W : Nat → Prop} {ms : Methods} {k n N a : Nat}
-    {es : List (Value × Value)} {d : Value} {m : Nat} {c : Ctx} {h : Heap}
+/-- 回している数を変えることと、ローカル変数を取り替えることは入れ替えられる。 -/
+theorem hashIterSet_env (f : Nat → Nat) (a : Nat) (s : St) (e : Env) :
+    hashIterSet f a { s with env := e } = { hashIterSet f a s with env := e } := by
+  unfold hashIterSet
+  split <;> simp_all [St.setHeap]
+
+/-- **ブロックが受け手の値を書き換えてよい Hash の `each_slice(N) { ... }`**: 番地 `a` の Hash（呼んだときの組の列 `es`）の
+`each_slice(N)`（`0 < N < 2^62`）は、区切りの大きさを `n`（組の数が `N` より少なければその数、ほかは `N`）にして、読む組の列 `F` を
+`n` 個ずつに区切った、呼び出しの前のヒープ `h` より後ろの新しい配列を順に渡す（`assocSliceR F n h.length`）。`F` は利用者のブロックの
+不変条件 `J` で決まる: `j` 個の区切りを渡したあと（`j = i / n`）の Hash の `i` 番目の組は `F[i]`（`hread`）で、組の数は呼んだときと同じ。
+`J 0` は回し始めた（`each` の数を1つ増やした）状態で言う。満ちた区切り（`j < F.length / n`）は回している最中に渡す（`hY`）。
+満ちていない最後の区切りは、`J (F.length / n)` が成り立つ状態の `each` の数を1つ戻した状態で渡す（`hYl`）。ブロックは成功して進むか、
+`break` か例外で抜けてよい。利用者のブロックは呼び出しの後に作った番地を書き換えない（受け手の Hash は書き換えてよい）。
+満ちていない最後の区切りのブロックが `break` か例外で抜けたときは、`Q` の代わりに `Ql` が成り立つ（そのときは数を戻さない）。
+終わった状態は、割り切れるときは `J (F.length / n)` が成り立つ状態の数を1つ戻したもの、割り切れないときは最後の区切りのブロックが
+`J (F.length / n + 1)` を成り立たせた状態。 -/
+theorem hash_each_slice_mutL {W : Nat → Prop} {ms : Methods} {k n N a : Nat} {es F : List (Value × Value)} {d : Value}
+    {m : Nat} {c : Ctx} {h : Heap}
     (hms : NoDef ms "Hash#each_slice&") (hN : 0 < N) (hN' : N < 2 ^ 62)
-    (hnN : n = if 0 < es.length ∧ es.length < N then es.length else N) (hfuel : es.length < c.fuel)
-    (haW : ¬ W a) (hWt : ∀ j, h.length ≤ j → ¬ W j) (hh : hashGet h a = some (es, d, m)) :
-    ChunkStopsETX B X W (· = a) (fun y s => table ms (k + 3) (blockName "Hash#each_slice") [.ref "Hash" a, .int N]
-      { c with blk := some y } s) (fun _ => True) h (sliceLen es.length n)
-      (fun j H v => assocSliceR es n h.length j H v ∧ HashIterAt H a es d (j < es.length / n)) := by
-  intro Y st J Q _ hst hJe hJT hQT hJ0 hY
+    (hnN : n = if 0 < es.length ∧ es.length < N then es.length else N) (hfuel : F.length < c.fuel)
+    (hlen : es.length = F.length) (hal : a < h.length) (hWt : ∀ j, h.length ≤ j → ¬ W j)
+    (Y : Blk) (st : St) (J : Nat → St → Prop) (Q Ql : Error → St → Prop)
+    (hst : HeapUpd W h st.heap) (hh : hashGet st.heap a = some (es, d, m))
+    (hJe : ∀ i s (e : Env), J i s → J i { s with env := e })
+    (hJh : ∀ i s (t : Heap), J i s → J i { s with heap := s.heap ++ t })
+    (hJ0 : J 0 { st with heap := st.heap.set a (.hash es d (m + 1)) })
+    (hread : ∀ i (hi : i < F.length) s, J (i / n) s →
+      ∃ es' d' m', hashGet s.heap a = some (es', d', m') ∧ es'[i]? = some F[i])
+    (hY : ∀ j (_ : j < F.length / n) s v, J j s → HeapUpd (fun j => W j ∨ j = a) h s.heap →
+      assocSliceR F n h.length j s.heap v →
+      (∃ v' s', Y [v] s = (.ok v', s') ∧ s'.env = s.env ∧ HeapUpd W s.heap s'.heap ∧ J (j + 1) s') ∨
+      (∃ d w s', Y [v] s = (.error (.brkOut d w), s') ∧ d < st.frames.length ∧ ∀ E : Env, Q (.brkOut d w) { s' with env := E }) ∨
+      (∃ cl m rv s', Y [v] s = (.error (.exc cl m rv), s') ∧ ∀ E : Env, Q (.exc cl m rv) { s' with env := E }))
+    (hYl : 0 < F.length % n → ∀ s v, J (F.length / n) s → HeapUpd (fun j => W j ∨ j = a) h s.heap →
+      assocSliceR F n h.length (F.length / n) (hashIterSet (· - 1) a s).heap v →
+      (∃ v' s', Y [v] (hashIterSet (· - 1) a s) = (.ok v', s') ∧ s'.env = s.env ∧ J (F.length / n + 1) s') ∨
+      (∃ d w s', Y [v] (hashIterSet (· - 1) a s) = (.error (.brkOut d w), s') ∧ ∀ E : Env, Ql (.brkOut d w) { s' with env := E }) ∨
+      (∃ cl m rv s', Y [v] (hashIterSet (· - 1) a s) = (.error (.exc cl m rv), s') ∧
+        ∀ E : Env, Ql (.exc cl m rv) { s' with env := E })) :
+    ∃ r s', table ms (k + 3) (blockName "Hash#each_slice") [.ref "Hash" a, .int N] { c with blk := some Y } st = (r, s') ∧
+      ((∃ v' s1, r = .ok v' ∧ s'.env = st.env ∧
+          (F.length % n = 0 → J (F.length / n) s1 ∧ s' = { hashIterSet (· - 1) a s1 with env := st.env }) ∧
+          (0 < F.length % n → J (F.length / n + 1) s1 ∧ s' = { s1 with env := st.env })) ∨
+       (∃ e s1, r = .error e ∧ Q e s1 ∧ s' = hashIterSet (· - 1) a s1) ∨
+       (∃ e s1, r = .error e ∧ Ql e s1 ∧ s' = s1)) := by
   obtain ⟨h1, h2, h3⟩ := hms
   have hpr : hashEachSliceBody.hasProcRet = false := by decide
   have hn : 0 < n := by split at hnN <;> omega
-  have hn' : n < 2 ^ 62 := by split at hnN <;> omega
   have hlt : ¬ ((4611686018427387904 : Int) ≤ (N : Int)) := by omega
   have hn0 : N ≠ 0 := by omega
-  have hal : a < h.length := (List.getElem?_eq_some_iff.1 (heap_of_hashGet hh)).1
-  have hha : st.heap[a]? = some (.hash es d m) := hst.getElem? haW (heap_of_hashGet hh)
-  have hJh : ∀ i s (t : Heap), J i s → J i { s with heap := s.heap ++ t } :=
-    fun i s t hJ => hJT i s _ hJ (HeapUpd.append _ _ _)
-  dsimp only
+  have hha : st.heap[a]? = some (.hash es d m) := heap_of_hashGet hh
   rw [table_succ]
   simp only [blockName] at h1 h2 h3 ⊢
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_hashEachSliceB]
@@ -381,7 +407,7 @@ theorem hash_each_slice_stopsETXI_lim {B X : Prop} {W : Nat → Prop} {ms : Meth
   have hprL : hashSliceLimitE.assocEach.hasProcRet = false := by decide
   have hlim := hashSliceLimit_run (call := table ms (k + 2)) (c := { mode := c.mode, fuel := c.fuel, blk := some Y })
     (out := st.out) (H := st.heap) (F := st.frames)
-    (E := [("%block", Value.bool true), ("self", Value.ref "Hash" a), ("%a", Value.int N)]) rfl rfl (hashGet_of_eq hha) hnN
+    (E := [("%block", Value.bool true), ("self", Value.ref "Hash" a), ("%a", Value.int N)]) rfl rfl hh hnN
   simp only [hprL, hlim]
   simp [Env.set, List.filter, List.lookup]
   rw [sendBlock_hash]
@@ -393,12 +419,9 @@ theorem hash_each_slice_stopsETXI_lim {B X : Prop} {W : Nat → Prop} {ms : Meth
   let ctx : Ctx := { mode := c.mode, fuel := c.fuel, blk := some Y }
   let I : Nat → St → Prop := fun i s => ∃ zs : List Value, zs.length = i ∧
     SliceInvV J zs n (.ref "Hash" a) Wq i { s with frames := s.env :: s.frames } ∧ HeapUpd Wi h s.heap ∧
-    hashGet s.heap a = some (es, d, m + 1) ∧ AssocTrack es h.length zs s.env s.heap
-  let Qx : Error → St → Prop := fun e s => Q e s ∧
-    (B → ∀ d0 w, e = .brkOut d0 w → HeapUpd Wi h s.heap ∧ hashGet s.heap a = some (es, d, m + 1)) ∧
-    (X → ∀ cl m0 rv, e = .exc cl m0 rv → HeapUpd Wi h s.heap ∧ hashGet s.heap a = some (es, d, m + 1))
-  let Q' : Error → St → Prop := fun e s => (∃ d w, e = .brkOut d w ∧ ∀ E : Env, Qx e { s with env := E }) ∨
-    ∃ cl m rv, e = .exc cl m rv ∧ ∀ E : Env, Qx e { s with env := E }
+    AssocTrack F h.length zs s.env s.heap
+  let Q' : Error → St → Prop := fun e s => (∃ d w, e = .brkOut d w ∧ ∀ E : Env, Q e { s with env := E }) ∨
+    ∃ cl m rv, e = .exc cl m rv ∧ ∀ E : Env, Q e { s with env := E }
   let S0 : St := St.mk E1 st.out (st.heap ++ [.arr []]) st.frames
   have hal' : a < st.heap.length := (List.getElem?_eq_some_iff.1 hha).1
   have hha0 : S0.heap[a]? = some (.hash es d m) := by
@@ -409,20 +432,20 @@ theorem hash_each_slice_stopsETXI_lim {B X : Prop} {W : Nat → Prop} {ms : Meth
     have hset : (st.heap ++ [HeapObj.arr []]).set a (.hash es d (m + 1)) =
         st.heap.set a (.hash es d (m + 1)) ++ [.arr []] := List.set_append_left _ _ hal'
     refine ⟨[], rfl, ⟨E1, st.frames, st.env, st.heap.set a (.hash es d (m + 1)), [.arr []], st.heap.length, rfl, rfl, rfl, rfl,
-      rfl, rfl, rfl, rfl, by simp only [S0, hset], by simp, hst.1, ?_, Nat.zero_le _, ?_⟩, ?_, ?_, assocTrack_nil⟩
+      rfl, rfl, rfl, rfl, by simp only [S0, hset], by simp, hst.1, ?_, Nat.zero_le _, ?_⟩, ?_, assocTrack_nil⟩
     · simp only [S0, hset, slicePart_zero]; simp [arrGet]
-    · simpa using hJT 0 st _ hJ0 (HeapUpd.set (W := fun x => x = a) rfl _)
+    · rw [Nat.zero_div]
+      simpa using hJ0
     · exact ((hst.mono fun j hj => .inl (.inl hj)).trans (HeapUpd.append _ _ _)).trans
         (HeapUpd.set (W := Wi) (.inl (.inr rfl)) _)
-    · exact hashGet_of_eq (by simp only [S0, hset]; rw [List.getElem?_append_left (by simp; omega)]; simp [hal'])
-  have hstep : ∀ i (hi : i < es.length) s, I i s →
+  have hstep : ∀ i (hi : i < F.length) s, I i s →
       (∃ v s', blockO [enumX] [enumX, enumY, cmpVar] (sliceBlkM (table ms (k + 2)) ctx) [.ref "Array" s.heap.length]
-          { s with heap := s.heap ++ [.arr [es[i].1, es[i].2]] } = (.ok v, s') ∧ I (i + 1) s') ∨
+          { s with heap := s.heap ++ [.arr [F[i].1, F[i].2]] } = (.ok v, s') ∧ I (i + 1) s') ∨
       (∃ e s', blockO [enumX] [enumX, enumY, cmpVar] (sliceBlkM (table ms (k + 2)) ctx) [.ref "Array" s.heap.length]
-          { s with heap := s.heap ++ [.arr [es[i].1, es[i].2]] } = (.error e, s') ∧ Q' e s') := by
-    intro i hi s ⟨zs, hzl, hsl, hu, hhg, htr⟩
+          { s with heap := s.heap ++ [.arr [F[i].1, F[i].2]] } = (.error e, s') ∧ Q' e s') := by
+    intro i hi s ⟨zs, hzl, hsl, hu, htr⟩
     let v : Value := .ref "Array" s.heap.length
-    let s1 : St := { s with heap := s.heap ++ [.arr [es[i].1, es[i].2]] }
+    let s1 : St := { s with heap := s.heap ++ [.arr [F[i].1, F[i].2]] }
     obtain ⟨q0, hr0, hq0, hq0'⟩ : ∃ q0, List.lookup "%r" s.env = some (.ref "Array" q0) ∧ q0 < s.heap.length ∧
         h.length ≤ q0 := by
       obtain ⟨E, F, _, _, _, q, hF, hr, -, -, -, -, -, -, -, -, hq2, hg, -⟩ := hsl
@@ -436,35 +459,25 @@ theorem hash_each_slice_stopsETXI_lim {B X : Prop} {W : Nat → Prop} {ms : Meth
         obtain ⟨rfl, -⟩ := hF
         exact ⟨hq, .inl hr⟩)
     have hu1 : HeapUpd Wi h s1.heap := hu.trans (HeapUpd.append _ _ _)
-    have htr1 : AssocTrack es h.length (zs ++ [v]) s1.env s1.heap := htr.snoc hzl hi hu.1 hr0 hq0
+    have htr1 : AssocTrack F h.length (zs ++ [v]) s1.env s1.heap := htr.snoc hzl hi hu.1 hr0 hq0
     have hil : i < (zs ++ [v]).length := by simp [hzl]
     have hyi : (zs ++ [v])[i] = v := by simp [hzl]
-    have hs1l : s1.heap.length = s.heap.length + 1 := by simp [s1]
-    rcases slice_blk_stepBH (W := W') (Wu := W) (Wi := Wi) (Wq := Wqs) (ms := ms) (k := k) (c := c) (Y := Y) (Q := Qx)
+    rcases slice_blk_stepBH (W := W') (Wu := W) (Wi := Wi) (Wq := Wqs) (ms := ms) (k := k) (c := c) (Y := Y) (Q := Q)
         (Fl := st.frames.length) hn (fun j hj => hj) (fun j hj => .inr hj.1) hJe hJh i hil s1 hsl1 hu1
         (fun j hj => ⟨Nat.le_trans hu1.1 hj, .inr hj⟩) (by
           intro j hj s2 v' hJ hu2 ⟨q, hv', hg⟩ ⟨q', hq', hwq, _⟩ hrel hfull
           rw [hv'] at hq'; cases hq'
-          have hjl : j < sliceLen es.length n :=
-            Nat.lt_of_lt_of_le hj (sliceLen_mono (by simp [hzl]; omega))
+          have hjl : j < F.length / n := by
+            have h1 : (j + 1) * n ≤ F.length := by rw [Nat.succ_mul]; omega
+            have h2 := (Nat.le_div_iff_mul_le hn).2 h1
+            omega
           have htr2 := htr1.upd hrel (fun p _ hp hne hx => hx.elim hne (fun h => by omega)) (fun _ _ h => h)
-          have hR : assocSliceR es n h.length j s2.heap v' := by
+          have hR : assocSliceR F n h.length j s2.heap v' := by
             rw [hv']
             refine assocSliceR_of htr2 hg hwq ?_
             simp only [List.length_append, List.length_singleton, hzl]
             omega
-          have hg2 : hashGet s2.heap a = some (es, d, m + 1) := hashGet_upd hrel (fun hx => by
-            rcases hx with hx | hx
-            · rw [show s1.env = s.env from rfl, hr0] at hx; cases hx; omega
-            · have := hu.1; simp [s1] at hx; omega) (hashGet_append_left hhg)
-          rcases hY j hjl s2 v' hJ hu2 ⟨hR, _, hg2, fun _ => Nat.succ_ne_zero m⟩ with ⟨v'', s', a1, a2, a3, a4⟩ | hb | hb
-          · exact .inl ⟨v'', s', a1, a2, a3, a4⟩
-          · obtain ⟨d0, w0, s', a1, a2, hB, a3⟩ := hb
-            refine .inr (.inl ⟨d0, w0, s', a1, a2, fun E => ⟨a3 E, fun hb' _ _ _ => ?_, (fun _ _ _ _ h => by cases h)⟩⟩)
-            exact ⟨(hu2.trans ((hB hb').mono fun _ h => .inl h)).mono fun j hj => .inl hj, hashGet_upd (hB hb') haW hg2⟩
-          · obtain ⟨cl, m0, rv, s', a1, hX, a3⟩ := hb
-            refine .inr (.inr ⟨cl, m0, rv, s', a1, fun E => ⟨a3 E, (fun _ _ _ h => by cases h), fun hx _ _ _ _ => ?_⟩⟩)
-            exact ⟨(hu2.trans ((hX hx).mono fun _ h => .inl h)).mono fun j hj => .inl hj, hashGet_upd (hX hx) haW hg2⟩) with ⟨v', s', e1, hu', hsl'⟩ | ⟨d, w, s', e1, -, hQ⟩ | ⟨cl, m, rv, s', e1, hQ⟩
+          exact hY j hjl s2 v' hJ hu2 hR) with ⟨v', s', e1, hu', hsl'⟩ | ⟨d, w, s', e1, -, hQ⟩ | ⟨cl, m, rv, s', e1, hQ⟩
     · left
       rw [hyi] at e1
       have hnX : ∀ p, h.length ≤ p → p < s1.heap.length → List.lookup "%r" s1.env ≠ some (.ref "Array" p) →
@@ -476,16 +489,11 @@ theorem hash_each_slice_stopsETXI_lim {B X : Prop} {W : Nat → Prop} {ms : Meth
         obtain ⟨rfl, -⟩ := hF
         exact ⟨q, hr, hq2⟩
       refine ⟨v', s', e1, zs ++ [v], by simp [hzl], hsl'.retarget (fun _ _ _ _ _ h => h.1),
-        hu1.trans (hu'.mono fun j hj => ?_), ?_, htr1.upd hu' (fun p hp hpl hne => hnX p hp hpl hne) ?_⟩
+        hu1.trans (hu'.mono fun j hj => ?_), htr1.upd hu' (fun p hp hpl hne => hnX p hp hpl hne) ?_⟩
       · rcases hj with hj | hj | hj
         · exact .inl (.inl hj)
         · rw [show s1.env = s.env from rfl, hr0] at hj; cases hj; exact .inr hq0'
         · exact .inr (Nat.le_trans hu1.1 hj)
-      · refine hashGet_of_eq (hu'.getElem? (fun hx => ?_) (heap_of_hashGet (hashGet_append_left hhg)))
-        rcases hx with hx | hx | hx
-        · exact haW hx
-        · rw [show s1.env = s.env from rfl, hr0] at hx; cases hx; omega
-        · have := hu.1; simp [s1] at hx; omega
       · intro p hp hrp
         rw [hr'] at hrp; cases hrp
         rcases hq''.2 with h' | h'
@@ -498,80 +506,171 @@ theorem hash_each_slice_stopsETXI_lim {B X : Prop} {W : Nat → Prop} {ms : Meth
       rw [hyi] at e1
       exact ⟨_, s', e1, .inr ⟨cl, m, rv, rfl, hQ⟩⟩
   have hh0 : hashGet S0.heap a = some (es, d, m) := hashGet_of_eq hha0
-  rcases each_assoc_stops (mode := c.mode) (bound := c.fuel) (st := S0)
+  have hreadI : ∀ i (hi : i < F.length) s, I i s → ∃ es' d' m', hashGet s.heap a = some (es', d', m') ∧ es'[i]? = some F[i] := by
+    rintro i hi s ⟨_, _, ⟨E, F', E2, H1, t, q, -, -, -, -, -, -, -, -, hH, -, -, -, -, hJ⟩, -⟩
+    obtain ⟨es', d', m', hg, hz⟩ := hread i hi _ hJ
+    exact ⟨es', d', m', by rw [show s.heap = H1 ++ t from hH]; exact hashGet_append_left hg, hz⟩
+  rcases each_assoc_mut (mode := c.mode) (bound := c.fuel) (st := S0)
       (blk := fun ws s => blockO [enumX] [enumX, enumY, cmpVar] (sliceBlkM (table ms (k + 2)) ctx) ws s) I Q' hh0
-      (fun i s hs => by obtain ⟨_, _, _, _, hg, _⟩ := hs; exact hg) hstep hfuel h0 with ⟨s', e, hI⟩ | ⟨e, s', e2, hq⟩
+      hlen hreadI hstep hfuel h0 with ⟨s', e, hI⟩ | ⟨e, s', e2, hq⟩
   · rw [show enumAssocEach = "%each_assoc" from rfl] at e
-    obtain ⟨zs, hzl, ⟨E, F, E2, H1, t, q, hF, hr, hm, hx, hy, hc, ha, hself, hH, hq1, hq2, hg, hil, hJ⟩, hu', hhg', htr⟩ := hI
+    obtain ⟨zs, hzl, ⟨E, F', E2, H1, t, q, hF, hr, hm, hx, hy, hc, ha, hself, hH, hq1, hq2, hg, hil, hJ⟩, hu', htr⟩ := hI
     simp only [List.cons.injEq] at hF
     obtain ⟨hE, hFr⟩ := hF
-    have hb1 : hashIterSet (· - 1) a s' = { s' with heap := s'.heap.set a (.hash es d m) } :=
-      hashIterSet_heap (heap_of_hashGet hhg')
+    obtain ⟨hb2, hb1, hb3⟩ := hashIterSet_upd (f := (· - 1)) (a := a) (s := s')
     erw [e, hb1]
-    have hqa : a ≠ q := by have : h.length ≤ q := hq2; omega
-    have hgS : arrGet (s'.heap.set a (.hash es d m)) q = some (slicePart zs n zs.length) := by
-      rw [arrGet_set_ne hqa]; rw [hzl]; exact hg
-    have hlen : (slicePart zs n zs.length).length = es.length % n := by
+    have hqa : ¬ q = a := by have : h.length ≤ q := hq2; omega
+    have hgS : arrGet (hashIterSet (· - 1) a s').heap q = some (slicePart zs n zs.length) := by
+      rw [hzl]; exact hb2.arrGet hqa hg
+    have hlen' : (slicePart zs n zs.length).length = F.length % n := by
       rw [slicePart_length (Nat.le_refl _), hzl]
     have hr0 : List.lookup "%r" s'.env = some (.ref "Array" q) := by rw [hE]; exact hr
     have hm0 : List.lookup blockMarker s'.env = some (.bool true) := by rw [hE]; exact hm
     have hs0 : List.lookup "self" s'.env = some (.ref "Hash" a) := by rw [hE]; exact hself
-    have hJs : J (es.length / n) { s' with heap := s'.heap.set a (.hash es d m) } := by
-      have h1 := hJT _ _ _ (hJh _ _ t hJ) (HeapUpd.set (W := fun x => x = a) (H := H1 ++ t) rfl (.hash es d m))
-      have h2 := hJe _ _ s'.env h1
+    have hJs : J (F.length / n) s' := by
+      have h1 := hJe _ _ s'.env (hJh _ _ t hJ)
       simp only at hH
-      rw [← hH, ← hFr] at h2
-      simpa using h2
-    have hUs : HeapUpd W h (s'.heap.set a (.hash es d m)) := heapUpd_set_back hu' (heap_of_hashGet hh)
-    have htrS : AssocTrack es h.length zs s'.env (s'.heap.set a (.hash es d m)) :=
-      htr.upd (HeapUpd.set (W := fun x => x = a) rfl _) (fun p hp _ _ hx => by omega) (fun _ _ h => h)
+      rw [← hH, ← hFr] at h1
+      simpa using h1
+    have hUs : HeapUpd W' h s'.heap := ⟨hu'.1, fun j hj hw => hu'.2 j hj (fun hx => hx.elim hw (fun hx => by omega))⟩
+    have htrS : AssocTrack F h.length zs s'.env (hashIterSet (· - 1) a s').heap :=
+      htr.upd hb2 (fun p hp _ _ hx => by omega) (fun _ _ h => h)
     dsimp only
     simp only [hr0]
-    simp [dispatch_array, arraySendO, hgS, hlen, evalBinOp, intBinOp]
-    by_cases hz : es.length % n = 0
-    · have hJs' : J (sliceLen es.length n) { s' with env := st.env, heap := s'.heap.set a (.hash es d m) } := by
-        rw [sliceLen_of_dvd hn hz]; simpa using hJe _ _ st.env hJs
-      have hzz : ¬ (0 : Int) < (es.length : Int) % (n : Int) := by rw [← Int.natCast_emod]; omega
+    simp [dispatch_array, arraySendO, hgS, hlen', evalBinOp, intBinOp]
+    by_cases hz : F.length % n = 0
+    · have hzz : ¬ (0 : Int) < (F.length : Int) % (n : Int) := by rw [← Int.natCast_emod]; omega
       simp [hzz, hs0]
-      exact ⟨_, _, ⟨rfl, rfl⟩, .inl ⟨⟨_, rfl⟩, rfl, hUs, hJs'⟩⟩
-    · have hpos : 0 < es.length % n := Nat.pos_of_ne_zero hz
-      have hlt : es.length / n < sliceLen es.length n := by rw [sliceLen_of_ndvd hn hz]; omega
-      have hR : assocSliceR es n h.length (es.length / n) (s'.heap.set a (.hash es d m)) (.ref "Array" q) := by
+      refine ⟨_, _, ⟨rfl, rfl⟩, .inl ⟨⟨_, rfl⟩, rfl, { s' with env := st.env }, fun _ => ⟨hJe _ _ _ hJs, ?_⟩,
+        fun h => absurd hz (by omega)⟩⟩
+      refine Eq.trans ?_ (congrArg (fun s : St => { s with env := st.env }) (hashIterSet_env _ _ s' st.env).symm)
+      rw [hb1]
+    · have hpos : 0 < F.length % n := Nat.pos_of_ne_zero hz
+      have hR : assocSliceR F n h.length (F.length / n) (hashIterSet (· - 1) a s').heap (.ref "Array" q) := by
         refine assocSliceR_of htrS (by rw [hgS, ← hzl, slicePart_end hn]) hq2 (by rw [hzl])
       have hyl : yieldM [Value.ref "Array" q] { mode := c.mode, fuel := c.fuel, blk := some Y }
-          { s' with heap := s'.heap.set a (.hash es d m) } =
-          Y [Value.ref "Array" q] { s' with heap := s'.heap.set a (.hash es d m) } := yieldM_run rfl (st := { s' with heap := s'.heap.set a (.hash es d m) }) hm0 _
-      have hzz : (0 : Int) < (es.length : Int) % (n : Int) := by rw [← Int.natCast_emod]; omega
+          { s' with heap := (hashIterSet (· - 1) a s').heap } =
+          Y [Value.ref "Array" q] { s' with heap := (hashIterSet (· - 1) a s').heap } :=
+        yieldM_run rfl (st := { s' with heap := (hashIterSet (· - 1) a s').heap }) hm0 _
+      have hzz : (0 : Int) < (F.length : Int) % (n : Int) := by rw [← Int.natCast_emod]; omega
       simp [hzz, denoteArgs_cons, denoteArgs_nil, denote, rubym, var, Env.lookup_of_lookup hr0]
       erw [hyl]
-      have hHs : HashHas (s'.heap.set a (.hash es d m)) a es d :=
-        ⟨m, hashGet_of_eq (List.getElem?_set_self (by have := hu'.1; omega))⟩
-      rcases hY (es.length / n) hlt _ _ hJs (hUs.mono fun _ h => .inl h) ⟨hR, hHs.choose, hHs.choose_spec, fun h => absurd h (Nat.lt_irrefl _)⟩ with
-          ⟨v', s3, hY2, he3, hu3, hJ3⟩ | ⟨d0, w, s3, hY2, hd, hB, hQ⟩ | ⟨cl, m, rv, s3, hY2, hX, hQ⟩
-      · erw [hY2]
+      rcases hYl hpos s' _ hJs hUs hR with ⟨v', s3, hY2, he3, hJ3⟩ | ⟨d0, w, s3, hY2, hQ⟩ | ⟨cl, m0, rv, s3, hY2, hQ⟩
+      · rw [hb1] at hY2
+        erw [hY2]
         simp [he3, hs0]
-        refine ⟨_, _, ⟨rfl, rfl⟩, .inl ⟨⟨_, rfl⟩, rfl, hUs.trans hu3, ?_⟩⟩
-        rw [sliceLen_of_ndvd hn hz]; simpa using hJe _ _ st.env hJ3
-      · erw [hY2]
-        exact ⟨_, _, rfl, .inr ⟨_, rfl, by simpa using hQ s3.env, fun hb _ _ _ => hUs.trans (hB hb),
-          (fun _ _ _ _ h => by cases h)⟩⟩
-      · erw [hY2]
-        exact ⟨_, _, rfl, .inr ⟨_, rfl, by simpa using hQ _, (fun _ _ _ h => by cases h),
-          fun hx _ _ _ _ => hUs.trans (hX hx)⟩⟩
+        exact ⟨_, _, ⟨rfl, rfl⟩, .inl ⟨⟨_, rfl⟩, rfl, s3, fun h => absurd h hz, fun _ => ⟨hJ3, rfl⟩⟩⟩
+      · rw [hb1] at hY2
+        erw [hY2]
+        exact ⟨_, _, rfl, .inr (.inr ⟨_, rfl, by simpa using hQ s3.env⟩)⟩
+      · rw [hb1] at hY2
+        erw [hY2]
+        exact ⟨_, _, rfl, .inr (.inr ⟨_, rfl, by simpa using hQ s3.env⟩)⟩
   · rw [show enumAssocEach = "%each_assoc" from rfl] at e2
-    obtain ⟨hb2, hb1, hb3⟩ := hashIterSet_upd (f := (· - 1)) (a := a) (s := s')
     erw [e2]
     rcases hq with ⟨d0, w, rfl, hQ⟩ | ⟨cl, m0, rv, rfl, hQ⟩
-    · refine ⟨_, _, rfl, .inr ⟨_, rfl, ?_, fun hb _ _ _ => ?_, (fun _ _ _ _ h => by cases h)⟩⟩
-      · rw [hb1]; simpa using hQT _ _ _ (hQ s'.env).1 hb2 hb3
-      · obtain ⟨hu', hg'⟩ := (hQ s'.env).2.1 hb d0 w rfl
-        rw [hashIterSet_heap (heap_of_hashGet hg')]
-        exact heapUpd_set_back hu' (heap_of_hashGet hh)
-    · refine ⟨_, _, rfl, .inr ⟨_, rfl, ?_, (fun _ _ _ h => by cases h), fun hx _ _ _ _ => ?_⟩⟩
-      · rw [hb1]; simpa using hQT _ _ _ (hQ s'.env).1 hb2 hb3
-      · obtain ⟨hu', hg'⟩ := (hQ s'.env).2.2 hx cl m0 rv rfl
-        rw [hashIterSet_heap (heap_of_hashGet hg')]
-        exact heapUpd_set_back hu' (heap_of_hashGet hh)
+    · exact ⟨_, _, rfl, .inr (.inl ⟨_, rfl, s', by simpa using hQ s'.env, rfl⟩)⟩
+    · exact ⟨_, _, rfl, .inr (.inl ⟨_, rfl, s', by simpa using hQ s'.env, rfl⟩)⟩
+
+/-- **Hash の `each_slice(n) { ... }`（回しているあいだだけ Hash の番地を書き換える形）**: 番地 `a` の Hash（組の列 `es`）の
+`each_slice(n)`（`0 < n < 2^62`）は、組の配列を `n` 個ずつに区切った、呼び出しの前のヒープ `h` より後ろの新しい配列を順に渡す
+（`assocSliceR es n h.length`）。区切りの中の組の配列も `h` より後ろ。回しているあいだだけ Hash の番地 `a` を書き換え（動いている
+`each` の数）、最後の区切り（`n` 個に満たないもの）を渡す前に戻す。ブロックは成功して進むか、`break` か例外で抜けてよい。利用者の
+ブロックは Hash と、呼び出しの後に作った番地を書き換えない。 例外で抜けたあとも Hash の番地が戻る（`ChunkStopsETX`。docs/decisions/2026-12-09-pred-exc-restore.md）。
+区切りを渡すときの Hash は組と既定値が変わらず（`HashIterAt`）、満ちた区切り（`j < es.length / n`）は回している最中（数が 0 でない）に
+渡す。満ちていない最後の区切りは数を戻してから渡す（CRuby の `enum_each_slice` も `each` が終わってから渡す。
+docs/decisions/2026-12-10-hash-slice-cons-inner-add.md）。`hash_each_slice_mutL` の、Hash を書き換えない場合
+（docs/decisions/2026-12-10-hash-slice-full-add.md）。 -/
+theorem hash_each_slice_stopsETXI_lim {B X : Prop} {W : Nat → Prop} {ms : Methods} {k n N a : Nat}
+    {es : List (Value × Value)} {d : Value} {m : Nat} {c : Ctx} {h : Heap}
+    (hms : NoDef ms "Hash#each_slice&") (hN : 0 < N) (hN' : N < 2 ^ 62)
+    (hnN : n = if 0 < es.length ∧ es.length < N then es.length else N) (hfuel : es.length < c.fuel)
+    (haW : ¬ W a) (hWt : ∀ j, h.length ≤ j → ¬ W j) (hh : hashGet h a = some (es, d, m)) :
+    ChunkStopsETX B X W (· = a) (fun y s => table ms (k + 3) (blockName "Hash#each_slice") [.ref "Hash" a, .int N]
+      { c with blk := some y } s) (fun _ => True) h (sliceLen es.length n)
+      (fun j H v => assocSliceR es n h.length j H v ∧ HashIterAt H a es d (j < es.length / n)) := by
+  intro Y st J Q _ hst hJe hJT hQT hJ0 hY
+  have hn : 0 < n := by split at hnN <;> omega
+  have hal : a < h.length := (List.getElem?_eq_some_iff.1 (heap_of_hashGet hh)).1
+  have hha : hashGet st.heap a = some (es, d, m) := hashGet_upd hst haW hh
+  have hsl : a < st.heap.length := (List.getElem?_eq_some_iff.1 (heap_of_hashGet hha)).1
+  let Wa : Nat → Prop := fun j => W j ∨ j = a
+  let J' : Nat → St → Prop := fun i s => J i s ∧
+    (i ≤ es.length / n → HeapUpd Wa h s.heap ∧ hashGet s.heap a = some (es, d, m + 1)) ∧
+    (es.length / n < i → HeapUpd W h s.heap)
+  let Q' : Error → St → Prop := fun e s => Q e s ∧
+    (B → ∀ d0 w, e = .brkOut d0 w → HeapUpd Wa h s.heap ∧ hashGet s.heap a = some (es, d, m + 1)) ∧
+    (X → ∀ cl m0 rv, e = .exc cl m0 rv → HeapUpd Wa h s.heap ∧ hashGet s.heap a = some (es, d, m + 1))
+  let Ql : Error → St → Prop := fun e s => Q e s ∧
+    (B → ∀ d0 w, e = .brkOut d0 w → HeapUpd W h s.heap) ∧ (X → ∀ cl m0 rv, e = .exc cl m0 rv → HeapUpd W h s.heap)
+  obtain ⟨r, s', hrun, hcase⟩ := hash_each_slice_mutL (F := es) (k := k) (c := c) hms hN hN' hnN hfuel rfl hal hWt
+    Y st J' Q' Ql hst hha
+    (fun i s e hJ => ⟨hJe i s e hJ.1, hJ.2.1, hJ.2.2⟩)
+    (fun i s t hJ => ⟨hJT i s _ hJ.1 (HeapUpd.append _ _ _),
+      fun hi => ⟨(hJ.2.1 hi).1.trans (HeapUpd.append _ _ _), hashGet_append_left (hJ.2.1 hi).2⟩,
+      fun hi => (hJ.2.2 hi).trans (HeapUpd.append _ _ _)⟩)
+    ⟨by simpa using hJT 0 st _ hJ0 (HeapUpd.set (W := fun x => x = a) rfl _),
+      fun _ => ⟨(hst.mono fun _ h => .inl h).trans (HeapUpd.set (W := Wa) (.inr rfl) _), by simp [hashGet, hsl]⟩,
+      fun h => absurd h (Nat.not_lt_zero _)⟩
+    (fun i hi s hJ => ⟨es, d, m + 1, (hJ.2.1 (Nat.div_le_div_right (Nat.le_of_lt hi))).2, List.getElem?_eq_getElem hi⟩)
+    (by
+      intro j hj s v ⟨hJ, hJa, _⟩ hu2 hR
+      obtain ⟨hu, hg⟩ := hJa (Nat.le_of_lt hj)
+      have hjl : j < sliceLen es.length n := by
+        have h1 := (Nat.le_div_iff_mul_le hn).1 (show j + 1 ≤ es.length / n by omega)
+        rw [Nat.succ_mul] at h1
+        exact (lt_sliceLen_iff hn).2 (by omega)
+      rcases hY j hjl s v hJ hu2 ⟨hR, m + 1, hg, fun _ => Nat.succ_ne_zero m⟩ with
+        ⟨v', s', a1, a2, a3, a4⟩ | ⟨d0, w0, s', a1, a2, hB, a3⟩ | ⟨cl, m0, rv, s', a1, hX, a3⟩
+      · exact .inl ⟨v', s', a1, a2, a3, a4, fun _ => ⟨hu.trans (a3.mono fun _ h => .inl h), hashGet_upd a3 haW hg⟩,
+          fun h => absurd h (by omega)⟩
+      · exact .inr (.inl ⟨d0, w0, s', a1, a2, fun E => ⟨a3 E, fun hb _ _ _ =>
+          ⟨hu.trans ((hB hb).mono fun _ h => .inl h), hashGet_upd (hB hb) haW hg⟩, fun _ _ _ _ h => by cases h⟩⟩)
+      · exact .inr (.inr ⟨cl, m0, rv, s', a1, fun E => ⟨a3 E, (fun _ _ _ h => by cases h), fun hx _ _ _ _ =>
+          ⟨hu.trans ((hX hx).mono fun _ h => .inl h), hashGet_upd (hX hx) haW hg⟩⟩⟩))
+    (by
+      intro hpos s v ⟨hJ, hJa, _⟩ _ hR
+      obtain ⟨hu, hg⟩ := hJa (Nat.le_refl _)
+      obtain ⟨hb2, hb1, -⟩ := hashIterSet_upd (f := (· - 1)) (a := a) (s := s)
+      have hsl' : a < s.heap.length := (List.getElem?_eq_some_iff.1 (heap_of_hashGet hg)).1
+      have hHs : (hashIterSet (· - 1) a s).heap = s.heap.set a (.hash es d m) := by
+        rw [hashIterSet_heap (heap_of_hashGet hg)]; rfl
+      have hUs : HeapUpd W h (hashIterSet (· - 1) a s).heap := by
+        rw [hHs]; exact heapUpd_set_back (hu.mono fun _ h => .inl h) (heap_of_hashGet hh)
+      have hJs : J (es.length / n) (hashIterSet (· - 1) a s) := by rw [hb1]; exact hJT _ _ _ hJ hb2
+      have hlt : es.length / n < sliceLen es.length n := by rw [sliceLen_of_ndvd hn (by omega)]; omega
+      have hgs : hashGet (hashIterSet (· - 1) a s).heap a = some (es, d, m) := by
+        rw [hHs]; exact hashGet_of_eq (List.getElem?_set_self hsl')
+      rcases hY _ hlt _ v hJs (hUs.mono fun _ h => .inl h) ⟨hR, m, hgs, fun h => absurd h (Nat.lt_irrefl _)⟩ with
+        ⟨v', s3, a1, a2, a3, a4⟩ | ⟨d0, w0, s3, a1, -, hB, a3⟩ | ⟨cl, m0, rv, s3, a1, hX, a3⟩
+      · refine .inl ⟨v', s3, a1, by rw [a2, hb1], a4, fun h => absurd h (by omega), fun _ => hUs.trans a3⟩
+      · exact .inr (.inl ⟨d0, w0, s3, a1, fun E => ⟨a3 E, fun hb _ _ _ => hUs.trans (hB hb), fun _ _ _ _ h => by cases h⟩⟩)
+      · exact .inr (.inr ⟨cl, m0, rv, s3, a1, fun E => ⟨a3 E, (fun _ _ _ h => by cases h), fun hx _ _ _ _ =>
+          hUs.trans (hX hx)⟩⟩))
+  refine ⟨r, s', hrun, ?_⟩
+  rcases hcase with ⟨v', s1, hr, henv, hdiv, hndiv⟩ | ⟨e, s1, hr, ⟨hQ, hB, hX⟩, rfl⟩ | ⟨e, s1, hr, ⟨hQ, hB, hX⟩, rfl⟩
+  · by_cases hz : es.length % n = 0
+    · obtain ⟨⟨hJ, hJa, _⟩, rfl⟩ := hdiv hz
+      obtain ⟨hu, hg⟩ := hJa (Nat.le_refl _)
+      obtain ⟨hb2, hb1, -⟩ := hashIterSet_upd (f := (· - 1)) (a := a) (s := s1)
+      rw [sliceLen_of_dvd hn hz]
+      refine .inl ⟨v', hr, henv, ?_, ?_⟩
+      · show HeapUpd W h (hashIterSet (· - 1) a s1).heap
+        rw [hashIterSet_heap (heap_of_hashGet hg)]
+        exact heapUpd_set_back (hu.mono fun _ h => .inl h) (heap_of_hashGet hh)
+      · rw [hb1]; exact hJe _ _ _ (hJT _ _ _ hJ hb2)
+    · obtain ⟨⟨hJ, _, hJb⟩, rfl⟩ := hndiv (Nat.pos_of_ne_zero hz)
+      rw [sliceLen_of_ndvd hn hz]
+      exact .inl ⟨v', hr, henv, hJb (Nat.lt_succ_self _), hJe _ _ _ hJ⟩
+  · obtain ⟨hb2, hb1, hb3⟩ := hashIterSet_upd (f := (· - 1)) (a := a) (s := s1)
+    refine .inr ⟨e, hr, by rw [hb1]; exact hQT _ _ _ hQ hb2 hb3, fun hb d0 w he => ?_, fun hx cl m0 rv he => ?_⟩
+    · obtain ⟨hu, hg⟩ := hB hb d0 w he
+      rw [hashIterSet_heap (heap_of_hashGet hg)]
+      exact heapUpd_set_back (hu.mono fun _ h => .inl h) (heap_of_hashGet hh)
+    · obtain ⟨hu, hg⟩ := hX hx cl m0 rv he
+      rw [hashIterSet_heap (heap_of_hashGet hg)]
+      exact heapUpd_set_back (hu.mono fun _ h => .inl h) (heap_of_hashGet hh)
+  · exact .inr ⟨e, hr, hQ, hB, hX⟩
 
 /-- `chunkStopsETX_mono_R` の、回数より小さい添字でだけ関係を移せばよい形。 -/
 theorem chunkStopsETX_mono_R_lt {B X : Prop} {W T : Nat → Prop} {run : Blk → St → Outcome Value} {P : St → Prop} {h : Heap}
@@ -748,12 +847,6 @@ theorem builtinEnumTarget_hashEachConsB :
     builtinEnumTarget? "Hash#each_cons&" =
       some (enumMethod "Hash" "each_cons" [cmpA] [] hashEachConsBody, true) := by
   with_unfolding_all rfl
-
-/-- 回している数を変えることと、ローカル変数を取り替えることは入れ替えられる。 -/
-theorem hashIterSet_env (f : Nat → Nat) (a : Nat) (s : St) (e : Env) :
-    hashIterSet f a { s with env := e } = { hashIterSet f a s with env := e } := by
-  unfold hashIterSet
-  split <;> simp_all [St.setHeap]
 
 /-- **ブロックが受け手の値を書き換えてよい Hash の `each_cons(n) { ... }`**: 番地 `a` の Hash（呼んだときの組の列 `es`）の
 `each_cons(n)`（`0 < n < 2^62`）は、読む組の列 `F` の長さ `n` の窓を、呼び出しの前のヒープ `h` より後ろの新しい配列にして順に渡す
