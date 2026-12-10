@@ -33,6 +33,9 @@ p hash_slice_inner_add(h, 2), h
 g = { 1 => -2, 3 => 4, 5 => -6, 7 => 8 }
 p hash_slice_inner_add(g, 1), g
 p hash_slice_inner_add({}, 2), hash_slice_inner_add({ 1 => 2 }, 3)
+# 組が k 個以上あって満ちていない最後の区切りは each の後で渡すので、そこでは足せる
+r = { 1 => -2, 3 => -4, 5 => 6 }
+p hash_slice_inner_add(r, 2), r
 c = { 1 => -2, 3 => -4, 5 => 6 }
 p hash_cons_inner_add(c, 2), c
 d = { 1 => -2, 3 => 4, 5 => 6 }

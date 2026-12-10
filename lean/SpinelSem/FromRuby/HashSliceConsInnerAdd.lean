@@ -27,6 +27,8 @@ def program : Program := [
   .expr (.assign "g" (.hash [.nil, (.int 1), (.int (-2)), (.int 3), (.int 4), (.int 5), (.int (-6)), (.int 7), (.int 8)])),
   .expr (.pOut [(.call "hash_slice_inner_add" [(.var "g"), (.int 1)]), (.var "g")]),
   .expr (.pOut [(.call "hash_slice_inner_add" [(.hash [.nil]), (.int 2)]), (.call "hash_slice_inner_add" [(.hash [.nil, (.int 1), (.int 2)]), (.int 3)])]),
+  .expr (.assign "r" (.hash [.nil, (.int 1), (.int (-2)), (.int 3), (.int (-4)), (.int 5), (.int 6)])),
+  .expr (.pOut [(.call "hash_slice_inner_add" [(.var "r"), (.int 2)]), (.var "r")]),
   .expr (.assign "c" (.hash [.nil, (.int 1), (.int (-2)), (.int 3), (.int (-4)), (.int 5), (.int 6)])),
   .expr (.pOut [(.call "hash_cons_inner_add" [(.var "c"), (.int 2)]), (.var "c")]),
   .expr (.assign "d" (.hash [.nil, (.int 1), (.int (-2)), (.int 3), (.int 4), (.int 5), (.int 6)])),

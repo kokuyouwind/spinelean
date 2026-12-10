@@ -23,7 +23,7 @@ open SpinelSem SpinelSem.FromRuby
 /-- **tests/programs/hash_slice_cons_inner_add.rb 全体の出力**（CRuby モードと Spinel モードで同じ） -/
 theorem program_output (m : IntMode) :
     ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel HashSliceConsInnerAdd.program =
-      { stdout := "true\n{1 => -2, 3 => 4, 5 => -6, 7 => 8, last: 0}\nfalse\n{1 => -2, 3 => 4, 5 => -6, 7 => 8, last: 0}\ntrue\ntrue\ntrue\n{1 => -2, 3 => -4, 5 => 6, last: 0}\nfalse\n{1 => -2, 3 => 4, 5 => 6, last: 0}\ntrue\nfalse\n", error := none } := by
+      { stdout := "true\n{1 => -2, 3 => 4, 5 => -6, 7 => 8, last: 0}\nfalse\n{1 => -2, 3 => 4, 5 => -6, 7 => 8, last: 0}\ntrue\nfalse\ntrue\n{1 => -2, 3 => -4, 5 => 6, last: 0}\ntrue\n{1 => -2, 3 => -4, 5 => 6, last: 0}\nfalse\n{1 => -2, 3 => 4, 5 => 6, last: 0}\ntrue\nfalse\n", error := none } := by
   cases m
   · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
   · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
@@ -46,9 +46,10 @@ theorem iaMs_nodef (f : String) (hf : f ∈ ["Hash#each_slice&", "Hash#each_cons
 `hash_each_cons_stopsETXI` で、区切り・窓を渡すときに Hash が回っている最中かを受け取る（`HashIterAt`）。例外で抜けたあとも Hash の
 数は戻っている（`ChunkStopsETX` の `X`）ので、`rescue RuntimeError` のあとの `h[:last] = 0` は通る。
 
-`each_slice` は満ちていない最後の区切りを、Hash の `each` が終わって数を戻してから渡す（CRuby の `enum_each_slice` も同じ）。そこで
-足すと例外にならずにキーが足される（`tests/programs/hash_slice_cons_inner_add.rb` の `hash_slice_inner_add({ 1 => 2 }, 3)`）。外の約束は
-ブロックが受け手の Hash を書き換えないことを求めるので、`hash_slice_inner_add_call` は、満ちていない最後の区切りがあればその最初の
+`each_slice` は、組が `k` 個以上あって満ちていない最後の区切りを、Hash の `each` が終わって数を戻してから渡す（CRuby の
+`enum_each_slice` も同じ。組が `k` 個より少なければ区切りの大きさを組の数にするので、唯一の区切りは `each` の中で渡す）。最後の区切りで
+足すと例外にならずにキーが足される（`tests/programs/hash_slice_cons_inner_add.rb` の `hash_slice_inner_add({ 1 => 2, 3 => 4, 5 => 6 }, 2)`）。
+外の約束はブロックが受け手の Hash を書き換えないことを求めるので、`hash_slice_inner_add_call` は、そのような区切りがあればその最初の
 組の値が負であることを前提にする。
 -/
 
@@ -161,27 +162,31 @@ theorem win_first_add {call : Callee} {c : Ctx} {E0 : Env} {F : List Env} {out :
     subst he hs'
     by_cases hneg : y < 0 <;> simp [e0, hneg, brkResult, hashIterAddError, S0]
 
-/-- 満ちていない最後の区切りの最初の組の値が負なら、最初の組の値が 0 以上の区切りは満ちている（回している最中に渡される）。 -/
+/-- `K` 個以上の組があって満ちていない最後の区切りの最初の組の値が負なら、最初の組の値が 0 以上の区切りは、満ちているか、組が `K` 個
+より少ないときの唯一の区切り（どちらも回している最中に渡される）。 -/
 theorem busy_of_slice {L K i : Nat} {vf : Nat → Int} (hK : 0 < K) (hi : i < sliceLen L K)
-    (hpart : L % K ≠ 0 → vf (L / K * K) < 0) (hy : 0 ≤ vf (i * K)) : i < L / K := by
+    (hpart : K ≤ L → L % K ≠ 0 → vf (L / K * K) < 0) (hy : 0 ≤ vf (i * K)) : i < L / K ∨ L < K := by
+  by_cases hLK : L < K
+  · exact .inr hLK
+  left
   by_cases hz : L % K = 0
   · rwa [sliceLen_of_dvd hK hz] at hi
   · rw [sliceLen_of_ndvd hK hz] at hi
     rcases Nat.lt_succ_iff_lt_or_eq.1 hi with h | rfl
     · exact h
-    · have := hpart hz; omega
+    · have := hpart (by omega) hz; omega
 
 /-- **`hash_slice_inner_add` の仕様**: 番地 `ha` の Hash（組の列 `es`、`j` 番目のキーは整数 `kf j`、値は整数 `vf j`、動いている
 `each` がない）について、`hash_slice_inner_add(h, k)`（`0 < k < 2^62`）は、区切り（`S` 個）のどれかの最初の組の値が 0 以上なら
 false（その区切りで `h[:last] = …` が RuntimeError になり、`rescue` が受け止める）、なければ true を返す。どちらでも Hash は
 `:last` に 0 を足したもの（`hashInsert`）になり、動いている `each` の数は 0 に戻っている。出力は変えない。前提は、組の数が繰り返しの
-上限より小さいことと、満ちていない最後の区切りがあればその最初の組の値が負であること（その区切りは数を戻してから渡されるので、
-足すと例外にならずにキーが足される。外の約束はそれを扱わない）。 -/
+上限より小さいことと、組が `k` 個以上あって満ちていない最後の区切りがあれば、その最初の組の値が負であること（その区切りは数を
+戻してから渡されるので、足すと例外にならずにキーが足される。外の約束はそれを扱わない）。 -/
 theorem hash_slice_inner_add_call (kk ha : Nat) (es : List (Value × Value)) (d : Value) (k : Int) (c : Ctx) (st : St)
     (kf vf : Nat → Int) (hh : hashGet st.heap ha = some (es, d, 0))
     (hkey : ∀ j (hj : j < es.length), es[j].1 = .int (kf j)) (hv : ∀ j (hj : j < es.length), es[j].2 = .int (vf j))
     (hk : 0 < k) (hk' : k < 2 ^ 62) (hfuel : es.length < c.fuel)
-    (hpart : es.length % k.toNat ≠ 0 → vf (es.length / k.toNat * k.toNat) < 0) :
+    (hpart : k.toNat ≤ es.length → es.length % k.toNat ≠ 0 → vf (es.length / k.toNat * k.toNat) < 0) :
     ∃ st', table iaMs (kk + 8) "hash_slice_inner_add" [.ref "Hash" ha, .int k] c st =
       (.ok (.bool (!headNonneg vf (· * k.toNat) (sliceLen es.length k.toNat))), st') ∧
       hashGet st'.heap ha = some (hashInsert es (.sym "last") (.int 0), d, 0) ∧ st'.out = st.out := by
