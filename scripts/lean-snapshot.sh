@@ -32,7 +32,8 @@ pack() {
   tmp="$(mktemp -d)"
   toolchain > "$tmp/lean-toolchain"
   git -C "$root" rev-parse HEAD > "$tmp/commit" 2>/dev/null || echo unknown > "$tmp/commit"
-  tar -C "$lean_dir/.lake" -cf - build | gzip -3 > "$tmp/build.tar.gz"
+  # 共有フォルダは1ファイル 500 MiB まで。-3 では 2026-12-11 に越えたので -6 にする（-9 は数 % しか縮まず7分かかる）
+  tar -C "$lean_dir/.lake" -cf - build | gzip -6 > "$tmp/build.tar.gz"
   tar -C "$tmp" -cf "$out.part.$$" lean-toolchain commit build.tar.gz
   mv "$out.part.$$" "$out"
   rm -rf "$tmp"
