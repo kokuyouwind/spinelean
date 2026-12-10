@@ -23,7 +23,7 @@ open SpinelSem SpinelSem.FromRuby
 /-- **tests/programs/hash_slice_both.rb 全体の出力**（CRuby モードと Spinel モードで同じ） -/
 theorem program_output (m : IntMode) :
     ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel HashSliceBoth.program =
-      { stdout := "{0 => 2, 1 => 2, 2 => 3, 3 => 3, 4 => 4, 5 => 4}\n{0 => 3, 1 => 2, 2 => 3, 3 => 6, 4 => 5, 5 => 6, 6 => 8, 7 => 8}\n{0 => 3, 1 => 6, 2 => 12, 3 => 24}\n{0 => 5, 1 => 5}\n{0 => 2, 1 => 2, 2 => 3}\n", error := none } := by
+      { stdout := "{0 => 2, 1 => 2, 2 => 3, 3 => 3, 4 => 4, 5 => 4}\n{0 => 3, 1 => 2, 2 => 3, 3 => 6, 4 => 5, 5 => 6, 6 => 8, 7 => 8}\n{0 => 3, 1 => 6, 2 => 12, 3 => 24}\n{0 => 5, 1 => 5}\n{0 => 2, 1 => 2, 2 => 3}\n{0 => 9, 1 => 8, 2 => 9}\n{0 => 6}\n", error := none } := by
   cases m
   · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
   · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
@@ -158,12 +158,14 @@ theorem assocSliceR_ends {es : List (Value × Value)} {n L0 j : Nat} {H : Heap} 
   exact h1
 
 /-- **`slice_both` の仕様**: 番地 `ha` の Hash の組が、キーが `0, 1, …, L - 1` で `j` の値が整数 `f j`、既定値 `d`、動いている `each`
-の数 `m` のとき、`slice_both(h, K)`（`0 < K ≤ L`）は Hash の値を `finV` に書き換えて、その Hash を返す。`finV` は、区切りの最初のキー
+の数 `m` のとき、`slice_both(h, K)`（`0 < K`）は Hash の値を `finV` に書き換えて、その Hash を返す。`finV` は、区切りの最初のキー
 （`K` の倍数）が区切りの最後の値 `gv (min (j + K) L - 1)`、ほかが `gv j`（元の値）。`gv` は `K` の倍数のキー（`K` 以上）が
 `gv (j - K) + gv (j - 1)`、ほかが `f j`。キー・既定値・`each` の数と出力は変えない。前提は、`L < 2^62`（キーと `each_slice` の引数が
-Integer に収まる）、区切りに入る値 `gv j`（`j < L`）が Integer に収まること、`L` が繰り返しの上限より小さいこと。 -/
-theorem slice_both_call (kk ha : Nat) (f : Nat → Int) (L : Nat) (d : Value) (m K : Nat) (c : Ctx) (st : St)
-    (hh : hashGet st.heap ha = some (keyed (fun j => .int (f j)) 0 L, d, m)) (hK : 0 < K) (hKL : K ≤ L)
+Integer に収まる）、`K < 2^62`（`x + k` が Integer に収まる）、区切りに入る値 `gv j`（`j < L`）が Integer に収まること、
+`L` が繰り返しの上限より小さいこと。`K > L`（組が `K` より少ない）なら区切りは1つで、`each_slice` の幅は `L` になる。
+最初のキー `0` は最後の値 `f (L - 1)` になり、ほかのキーは変わらない（`L = 0` なら区切りはない）。 -/
+theorem slice_both_call_all (kk ha : Nat) (f : Nat → Int) (L : Nat) (d : Value) (m K : Nat) (c : Ctx) (st : St)
+    (hh : hashGet st.heap ha = some (keyed (fun j => .int (f j)) 0 L, d, m)) (hK : 0 < K) (hK62 : K < 2 ^ 62)
     (hL : L < 2 ^ 62) (hg : ∀ j, j < L → Fits c.mode (gv f K j)) (hfuel : L < c.fuel) :
     ∃ st', table sbMs (kk + 4) "slice_both" [.ref "Hash" ha, .int K] c st = (.ok (.ref "Hash" ha), st') ∧
       st'.out = st.out ∧ hashGet st'.heap ha = some (keyed (finV f K L) 0 L, d, m) := by
@@ -171,6 +173,22 @@ theorem slice_both_call (kk ha : Nat) (f : Nat → Int) (L : Nat) (d : Value) (m
   have hdm := Nat.div_add_mod L K
   rw [Nat.mul_comm] at hdm
   have hml := Nat.mod_lt L hK
+  -- each_slice の区切りの幅: Hash の組が K より少ない（0 < L < K）ときは L、ほかは K
+  obtain ⟨n0, hn0⟩ : ∃ n0, n0 = if 0 < L ∧ L < K then L else K := ⟨_, rfl⟩
+  have hn0c : (n0 = K ∧ (L = 0 ∨ K ≤ L)) ∨ (n0 = L ∧ 0 < L ∧ L < K) := by
+    rw [hn0]; split <;> omega
+  have hn0p : 0 < n0 := by omega
+  -- 区切りの幅が L のときは区切りは1つ（番号 0）で、その中で K と L は同じ区切りを作る
+  have hdivL : ∀ j, j < L / n0 → j * K < L ∧ j * n0 = j * K := by
+    intro j hj
+    rcases hn0c with ⟨rfl, -⟩ | ⟨rfl, h0, -⟩
+    · have h1 := (Nat.le_div_iff_mul_le hK).1 (show j + 1 ≤ L / n0 by omega)
+      rw [Nat.succ_mul] at h1
+      exact ⟨by omega, rfl⟩
+    · rw [Nat.div_self h0] at hj
+      have : j = 0 := by omega
+      subst this
+      simp; omega
   let F := keyed (fun j => .int (gv f K j)) 0 L
   let E0 : Env := [("h", Value.ref "Hash" ha), ("k", Value.int K)]
   have hb : ∃ S2, denote (table sbMs (kk + 3)) HashSliceBoth.«slice_both».body c
@@ -187,7 +205,7 @@ theorem slice_both_call (kk ha : Nat) (f : Nat → Int) (L : Nat) (d : Value) (m
     -- 動いている each の数は、満ちた区切りのあいだは m + 1、満ちていない最後の区切り（each のあとで渡る）では m
     let J : Nat → St → Prop := fun j s =>
       s.out = st.out ∧ s.frames = E0 :: st.frames ∧
-      hashGet s.heap ha = some (keyed (stV f K L j) 0 L, d, if j ≤ L / K then m + 1 else m)
+      hashGet s.heap ha = some (keyed (stV f K L j) 0 L, d, if j ≤ L / n0 then m + 1 else m)
     have hone : Fits c.mode 1 := fits_of_or (.inr ⟨by decide, by decide⟩)
     have hneg : Fits c.mode (-1) := fits_of_le (by decide) (by decide)
     have hkin : ∀ (es : List (Value × Value)) (y : Nat), hashKeyIn es (.int (y : Int)) = true :=
@@ -314,8 +332,8 @@ theorem slice_both_call (kk ha : Nat) (f : Nat → Int) (L : Nat) (d : Value) (m
           rw [← hsame]
           exact hg1
     obtain ⟨r, s', hrun, hcase⟩ := hash_each_slice_mutL (W := (· = ha)) (k := kk) (a := ha) (h := st.heap)
-      (F := F) (N := K) (n := K)
-      sbMs_nodef hK (by omega) (by simp only [F, keyed_length]; rw [ite_eq_right (by omega)]) (by simp [F]; omega) (by simp [F])
+      (F := F) (N := K) (n := n0)
+      sbMs_nodef hK (by omega) (by simp only [F, keyed_length]; exact hn0) (by simp [F]; omega) (by simp [F])
       hal (fun j hj hja => by omega)
       Y { env := E0, out := st.out, heap := st.heap, frames := E0 :: st.frames } J (fun _ _ => False) (fun _ _ => False)
       (HeapUpd.refl _ _) hh (fun i s e h => h) (fun i s t h => ⟨h.1, h.2.1, hashGet_append_left h.2.2⟩)
@@ -324,25 +342,43 @@ theorem slice_both_call (kk ha : Nat) (f : Nat → Int) (L : Nat) (d : Value) (m
         intro i hi s ⟨_, _, hgs⟩
         refine ⟨_, _, _, hgs, ?_⟩
         simp only [F, keyed_length] at hi
-        rw [keyed_getElem? _ _ _ hi, keyed_getElem, stV_read f K L i hK])
+        have hiK : i / n0 = i / K := by
+          rcases hn0c with ⟨rfl, -⟩ | ⟨rfl, -, h2⟩
+          · rfl
+          · rw [Nat.div_eq_of_lt hi, Nat.div_eq_of_lt (by omega)]
+        rw [keyed_getElem? _ _ _ hi, keyed_getElem, hiK, stV_read f K L i hK])
       (by
         intro j hj s v ⟨ho, hfr, hgs⟩ _ hR
         simp only [F, keyed_length] at hj
         obtain ⟨q, -, hv, -⟩ := id hR
         subst hv
-        have hjL : j * K < L := by
-          have h1 := (Nat.le_div_iff_mul_le hK).1 (show j + 1 ≤ L / K by omega)
-          rw [Nat.succ_mul] at h1
-          omega
-        rw [ite_eq_left (show j ≤ L / K by omega)] at hgs
-        obtain ⟨v', s'', hy, he, hu, ho', hfr', hg'⟩ := hblk j s q (m + 1) ho hfr hgs hjL hR
+        obtain ⟨hjL, hjn⟩ := hdivL j hj
+        have hRK : assocSliceR F K st.heap.length j s.heap (.ref "Array" q) := by
+          obtain ⟨q', ps, hv, hq, hg, hl, hp⟩ := hR
+          refine ⟨q', ps, hv, hq, hg, ?_, ?_⟩
+          · have hFL : F.length = L := by simp [F]
+            rw [hl, hFL]
+            rcases hn0c with ⟨h1, -⟩ | ⟨h1, -, h2⟩
+            · rw [h1]
+            · have hj0 : j = 0 := by rw [h1, Nat.div_self (by omega)] at hj; omega
+              subst hj0
+              simp only [h1, hFL, Nat.zero_mul, Nat.sub_zero]; omega
+          · intro t ht; rw [← hjn]; exact hp t ht
+        rw [ite_eq_left (show j ≤ L / n0 by omega)] at hgs
+        obtain ⟨v', s'', hy, he, hu, ho', hfr', hg'⟩ := hblk j s q (m + 1) ho hfr hgs hjL hRK
         left
         refine ⟨_, _, hy, he, hu, ho', hfr', ?_⟩
-        rw [ite_eq_left (show j + 1 ≤ L / K by omega)]
+        rw [ite_eq_left (show j + 1 ≤ L / n0 by omega)]
         exact hg')
       (by
         intro hpos s v ⟨ho, hfr, hgs⟩ _ hR
         simp only [F, keyed_length] at hpos hgs ⊢
+        -- 満ちていない区切りがあるのは幅が K のときだけ（幅が L なら L % L = 0）
+        have hnK : n0 = K := by
+          rcases hn0c with ⟨h, -⟩ | ⟨rfl, -, -⟩
+          · exact h
+          · rw [Nat.mod_self] at hpos; omega
+        clear hn0; subst n0
         rw [ite_eq_left (Nat.le_refl _)] at hgs
         have hjL : L / K * K < L := by omega
         have hFL : F.length = L := by simp [F]
@@ -362,18 +398,27 @@ theorem slice_both_call (kk ha : Nat) (f : Nat → Int) (L : Nat) (d : Value) (m
         exact hg')
     simp only [F, keyed_length] at hcase
     rcases hcase with ⟨v', s1, rfl, -, hdiv, hndiv⟩ | ⟨e, s1, rfl, hf, -⟩ | ⟨e, s1, rfl, hf, -⟩
-    · by_cases hz : L % K = 0
+    · by_cases hz : L % n0 = 0
       · obtain ⟨⟨ho, hfr, hg1⟩, rfl⟩ := hdiv hz
         rw [ite_eq_left (Nat.le_refl _)] at hg1
         rw [hashIterSet_heap (heap_of_hashGet hg1)] at hrun
         have hcb := callBlockO_ok (st := ⟨E0, st.out, st.heap, st.frames⟩) hrun hfr
         erw [hcb]
         have hs1 : ha < s1.heap.length := (List.getElem?_eq_some_iff.1 (heap_of_hashGet hg1)).1
-        let Hf : Heap := s1.heap.set ha (HeapObj.hash (keyed (stV f K L (L / K)) 0 L) d (m + 1 - 1))
+        have hfin : L ≤ L / n0 * K := by
+          rcases hn0c with ⟨rfl, -⟩ | ⟨rfl, h0, h2⟩
+          · omega
+          · rw [Nat.div_self h0]; omega
+        let Hf : Heap := s1.heap.set ha (HeapObj.hash (keyed (stV f K L (L / n0)) 0 L) d (m + 1 - 1))
         refine ⟨St.mk E0 s1.out Hf st.frames, ?_, ho, ?_⟩
         · simp [bindO, E0, Env.lookup, List.lookup, Hf]
-        · simp [Hf, hashGet, hs1, stV_fin f K L (L / K) hK (by omega)]
-      · obtain ⟨⟨ho, hfr, hg1⟩, rfl⟩ := hndiv (by omega)
+        · simp [Hf, hashGet, hs1, stV_fin f K L (L / n0) hK hfin]
+      · have hnK : n0 = K := by
+          rcases hn0c with ⟨h, -⟩ | ⟨rfl, -, -⟩
+          · exact h
+          · rw [Nat.mod_self] at hz; omega
+        clear hn0; subst n0
+        obtain ⟨⟨ho, hfr, hg1⟩, rfl⟩ := hndiv (by omega)
         rw [ite_eq_right (show ¬ (L / K + 1 ≤ L / K) by omega)] at hg1
         have hcb := callBlockO_ok (st := ⟨E0, st.out, st.heap, st.frames⟩) hrun hfr
         erw [hcb]
@@ -385,6 +430,35 @@ theorem slice_both_call (kk ha : Nat) (f : Nat → Int) (L : Nat) (d : Value) (m
     · exact hf.elim
   obtain ⟨S2, hb, ho, hag⟩ := hb
   exact ⟨_, table_call (m := HashSliceBoth.«slice_both») rfl rfl hb, ho, hag⟩
+
+/-- `slice_both_call_all` の `K ≤ L` の場合（もとの主張。`K < 2^62` は `K ≤ L < 2^62` から従う）。 -/
+theorem slice_both_call (kk ha : Nat) (f : Nat → Int) (L : Nat) (d : Value) (m K : Nat) (c : Ctx) (st : St)
+    (hh : hashGet st.heap ha = some (keyed (fun j => .int (f j)) 0 L, d, m)) (hK : 0 < K) (hKL : K ≤ L)
+    (hL : L < 2 ^ 62) (hg : ∀ j, j < L → Fits c.mode (gv f K j)) (hfuel : L < c.fuel) :
+    ∃ st', table sbMs (kk + 4) "slice_both" [.ref "Hash" ha, .int K] c st = (.ok (.ref "Hash" ha), st') ∧
+      st'.out = st.out ∧ hashGet st'.heap ha = some (keyed (finV f K L) 0 L, d, m) :=
+  slice_both_call_all kk ha f L d m K c st hh hK (by omega) hL hg hfuel
+
+/-- `K > L` の場合: 区切りは1つで、最初のキー `0` が最後の値 `f (L - 1)` になり、ほかは変わらない。 -/
+theorem slice_both_call_short (kk ha : Nat) (f : Nat → Int) (L : Nat) (d : Value) (m K : Nat) (c : Ctx) (st : St)
+    (hh : hashGet st.heap ha = some (keyed (fun j => .int (f j)) 0 L, d, m)) (hLK : L < K) (hK62 : K < 2 ^ 62)
+    (hg : ∀ j, j < L → Fits c.mode (f j)) (hfuel : L < c.fuel) :
+    ∃ st', table sbMs (kk + 4) "slice_both" [.ref "Hash" ha, .int K] c st = (.ok (.ref "Hash" ha), st') ∧
+      st'.out = st.out ∧
+      hashGet st'.heap ha = some (keyed (fun j => .int (if j = 0 then f (L - 1) else f j)) 0 L, d, m) := by
+  have hgv : ∀ j, j < L → gv f K j = f j := fun j hj => gv_of f K j (.inl (by omega))
+  obtain ⟨st', h1, h2, h3⟩ := slice_both_call_all kk ha f L d m K c st hh (by omega) hK62 (by omega)
+    (fun j hj => hgv j hj ▸ hg j hj) hfuel
+  refine ⟨st', h1, h2, ?_⟩
+  rw [h3]
+  congr 2
+  apply keyed_congr
+  intro x _ hx
+  simp only [finV]
+  by_cases h0 : x = 0
+  · subst h0
+    rw [ite_eq_left (Nat.zero_mod _), ite_eq_left rfl, hgv _ (by omega), show min (0 + K) L - 1 = L - 1 by omega]
+  · rw [ite_eq_right (by rw [Nat.mod_eq_of_lt (by omega)]; exact h0), ite_eq_right h0, hgv _ (by omega)]
 
 
 end SpinelSem.Specs.HashSliceBoth
