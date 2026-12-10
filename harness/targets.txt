@@ -18,6 +18,7 @@ tests/programs/array_index_delete.rb ArrayIndexDelete
 tests/programs/array_rev_deep.rb ArrayRevDeep
 tests/programs/array_rev_ewi.rb ArrayRevEwi
 tests/programs/array_shift_uniq.rb ArrayShiftUniq
+tests/programs/array_slice_grow.rb ArraySliceGrow
 tests/programs/array_unshift_float.rb ArrayUnshiftFloat
 tests/programs/aseq_map_exc.rb AseqMapExc
 tests/programs/aseq_self.rb AseqSelf

@@ -3748,7 +3748,7 @@ def builtinClassNameE (own : String) (e : Expr) : Expr :=
 /-- Hash の `each_slice(n)` の区切りの大きさ（CRuby の `limit_by_enum_size`）: 受け手の `size` が `n` より小さく 0 より大きければ、
 区切りの大きさをその数にする。区切りが1つだけのとき、それは Hash を回している最中（`each` の中）に満ちて渡されるので、ブロックが
 新しいキーを足すと RuntimeError になる（docs/decisions/2026-12-10-hash-slice-cons-inner-add.md）。ほかの組み込みの受け手
-（Array は自前の `each_slice`、Range は書き換えられない）では見分けがつかないので Hash にだけ使う。 -/
+（Array は組み込みの `each_slice` の `sliceCap`、Range は書き換えられない）では見分けがつかないので Hash にだけ使う。 -/
 def hashSliceLimitE : Expr :=
   .seq (.assign enumS (.send .self "size" []))
     (.assign cmpA (.ite (.binop .lt (.var enumS) (.var cmpA))
@@ -5651,17 +5651,33 @@ def sliceNext (a k : Nat) (i : Nat) (st : St) : Option Value :=
   | some xs => if i * k < xs.length then some (.int i) else none
   | none => none
 
-/-- 添字 `[.int i]` から、いまの配列の `i * k` 番目から k 個の新しい配列を作ってブロックに渡す（CRuby も毎回新しい配列を渡す）。 -/
-def sliceBlk (blk : List Value → St → Outcome Value) (a k : Nat) (ws : List Value) (st : St) : Outcome Value :=
+/-- 添字 `[.int i]` から、いまの配列の `i * k` 番目から k 個の新しい配列を作ってブロックに渡す（CRuby も毎回新しい配列を渡す）。
+区切りが k 個に満たなければ、それは CRuby では `each` が終わったあとに渡す最後の区切りなので、ブロックが受け手に要素を足しても
+もう回らない。そこでブロックが成功したら `break` と同じ形で繰り返しを終え、`recv` を返す（`each_slice` は受け手を返す）。 -/
+def sliceBlk (blk : List Value → St → Outcome Value) (recv : Value) (a k : Nat) (ws : List Value) (st : St) :
+    Outcome Value :=
   match ws, arrGet st.heap a with
-  | [.int i], some xs => bindO (allocO "Array" (.arr ((xs.drop (i.toNat * k)).take k)) st) (fun r st1 => blk [r] st1)
+  | [.int i], some xs =>
+    let sl := (xs.drop (i.toNat * k)).take k
+    bindO (allocO "Array" (.arr sl) st) (fun r st1 =>
+      if sl.length < k then bindO (blk [r] st1) (fun _ st2 => (.error (.brk recv), st2)) else blk [r] st1)
   | _, _ => (.error danglingError, st)
 
-/-- `ary.each_slice(k) { |sl| ... }`: k が正でなければ ArgumentError、そうでなければ受け手を返す（Ruby 3.1 から）。 -/
+/-- 区切りの大きさ（CRuby の `limit_by_enum_size`）: 呼んだ時点の配列の長さが k より小さく 0 より大きければ、その長さ。
+区切りが1つになるとき、CRuby はそれを `each` の途中で満ちた区切りとして渡すので、ブロックが受け手に要素を足すと続きを回る。 -/
+def sliceCap (a k : Nat) (st : St) : Nat :=
+  match arrGet st.heap a with
+  | some xs => if xs.length < k ∧ 0 < xs.length then xs.length else k
+  | none => k
+
+/-- `ary.each_slice(k) { |sl| ... }`: k が正でなければ ArgumentError、そうでなければ受け手を返す（Ruby 3.1 から）。
+区切りの大きさは呼んだ時点の長さで抑える（`sliceCap`）。 -/
 def eachSliceO (blk : List Value → St → Outcome Value) (bound : Nat) (recv : Value) (a : Nat) (k : Int) (st : St) :
     Outcome Value :=
   if k ≤ 0 then (.error (.exc "ArgumentError" "invalid slice size"), st)
-  else catchBrkO (blockLoop (sliceBlk blk a k.toNat) (sliceNext a k.toNat) 0 bound st) (fun _ st' => (.ok recv, st'))
+  else
+    let k' := sliceCap a k.toNat st
+    catchBrkO (blockLoop (sliceBlk blk recv a k') (sliceNext a k') 0 bound st) (fun _ st' => (.ok recv, st'))
 
 /-! ## step・each_with_object（docs/decisions/2026-12-02-enum-more.md） -/
 
