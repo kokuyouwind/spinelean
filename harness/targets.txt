@@ -55,6 +55,7 @@ tests/programs/each_with_index_enum.rb EachWithIndexEnum
 tests/programs/early_return.rb EarlyReturn
 tests/programs/endless_aseq.rb EndlessAseq
 tests/programs/endless_index.rb EndlessIndex
+tests/programs/endless_range_hit.rb EndlessRangeHit
 tests/programs/endless_range_spec.rb EndlessRangeSpec
 tests/programs/endless_step.rb EndlessStep
 tests/programs/endless_take.rb EndlessTake
