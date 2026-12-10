@@ -127,6 +127,7 @@ tests/programs/hash_slice_cons_break_push.rb HashSliceConsBreakPush
 tests/programs/hash_slice_cons_contents.rb HashSliceConsContents
 tests/programs/hash_slice_cons_direct.rb HashSliceConsDirect
 tests/programs/hash_slice_cons_each.rb HashSliceConsEach
+tests/programs/hash_slice_cons_lookup_hash.rb HashSliceConsLookupHash
 tests/programs/hash_slice_cons_lookup_push.rb HashSliceConsLookupPush
 tests/programs/hash_slice_cons_set_hash.rb HashSliceConsSetHash
 tests/programs/hash_slice_cons_wi_rev.rb HashSliceConsWiRev
