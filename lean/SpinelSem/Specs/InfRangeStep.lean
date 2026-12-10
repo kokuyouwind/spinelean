@@ -1,6 +1,7 @@
 import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.InfRangeStep
 import SpinelSem.InfRangeStepLemmas
+import SpinelSem.IntToFloatNonzeroLemmas
 import SpinelSem.Specs.InfRangeHit
 
 /-!
@@ -36,7 +37,7 @@ theorem program_output (m : IntMode) :
 `{ |x| if x > lim then break x end }`（`first_under` は `<`）を渡す。値は終わりのない `a.step(nil, d)` と同じく `i * d + a`
 （`fstepInfVal`。`a`・`d` は倍精度にしてから計算する）で、はじめて `lim` を越える値を返す（`range_step_inf_breaks`）。
 `lim` との比べ方は正確な比較（`cmpIntFloat`）。幅が Integer のときは、倍精度にした幅が正（負）の有限の値なこと（`PosStep`・`NegStep`）を
-前提にする。
+前提にする（前提を `0 < d`・`d < 0` で書いた系は末尾の `*_call_int`。`posStep_intToFloat`・`negStep_intToFloat`）。
 -/
 
 theorem negOne_eval (m : IntMode) : evalNeg m (.float (floatLit 10 (-1))) = .ok (.float (-floatLit 10 (-1))) := by cases m <;> rfl
@@ -388,5 +389,40 @@ theorem neg_each_count_call (ms : Methods) (hf : ms.find? "neg_each_count" = som
   rw [sendBlock_frange (lo := .int a) (hi := .float (-Float.Model.inf)) (f := "each") (hb := rfl)]
   rw [each_negInf_empty floatModel_unpack_neginf hfuel]
   rfl
+
+/-! ### 幅が Integer の前提を `0 < d`・`d < 0` で書いた形 -/
+
+/-- **`first_over` の呼び出しの仕様（幅の前提を Integer の範囲で書いた形）**: `first_over_call` の前提 `PosStep (intToFloat d)` を、
+`0 < d` と `d < 2^1024 - 2^970` に置き換えた形（`posStep_intToFloat`）。 -/
+theorem first_over_call_int (ms : Methods) (hf : ms.find? "first_over" = some InfRangeStep.«first_over») (a d lim : Int)
+    (K k : Nat) (c : Ctx) (st : St) (ha : a.natAbs < floatIntLimit) (hd : 0 < d) (hdl : d < floatIntLimit)
+    (hpre : ∀ i < K, cmpIntFloat lim (fstepInfVal (intToFloat a) (intToFloat d) i) ≠ some .lt)
+    (hK : cmpIntFloat lim (fstepInfVal (intToFloat a) (intToFloat d) K) = some .lt)
+    (hKl : K < floatIntLimit) (hfuel : K < c.fuel) :
+    table ms (k + 1) "first_over" [.int a, .int d, .int lim] c st =
+      (.ok (.float (fstepInfVal (intToFloat a) (intToFloat d) K)), st) :=
+  first_over_call ms hf a d lim K k c st ha (posStep_intToFloat hd hdl) hpre hK hKl hfuel
+
+/-- **`first_over_excl` の呼び出しの仕様（幅の前提を Integer の範囲で書いた形）**: `first_over_excl_call` の前提 `PosStep (intToFloat d)` を、
+`0 < d` と `d < 2^1024 - 2^970` に置き換えた形（`posStep_intToFloat`）。 -/
+theorem first_over_excl_call_int (ms : Methods) (hf : ms.find? "first_over_excl" = some InfRangeStep.«first_over_excl») (a d lim : Int)
+    (K k : Nat) (c : Ctx) (st : St) (ha : a.natAbs < floatIntLimit) (hd : 0 < d) (hdl : d < floatIntLimit)
+    (hpre : ∀ i < K, cmpIntFloat lim (fstepInfVal (intToFloat a) (intToFloat d) i) ≠ some .lt)
+    (hK : cmpIntFloat lim (fstepInfVal (intToFloat a) (intToFloat d) K) = some .lt)
+    (hKl : K < floatIntLimit) (hfuel : K < c.fuel) :
+    table ms (k + 1) "first_over_excl" [.int a, .int d, .int lim] c st =
+      (.ok (.float (fstepInfVal (intToFloat a) (intToFloat d) K)), st) :=
+  first_over_excl_call ms hf a d lim K k c st ha (posStep_intToFloat hd hdl) hpre hK hKl hfuel
+
+/-- **`first_under` の呼び出しの仕様（幅の前提を Integer の範囲で書いた形）**: `first_under_call` の前提 `NegStep (intToFloat d)` を、
+`d < 0` と `|d| < 2^1024 - 2^970` に置き換えた形（`negStep_intToFloat`）。 -/
+theorem first_under_call_int (ms : Methods) (hf : ms.find? "first_under" = some InfRangeStep.«first_under») (a d lim : Int)
+    (K k : Nat) (c : Ctx) (st : St) (ha : a.natAbs < floatIntLimit) (hd : d < 0) (hdl : d.natAbs < floatIntLimit)
+    (hpre : ∀ i < K, cmpIntFloat lim (fstepInfVal (intToFloat a) (intToFloat d) i) ≠ some .gt)
+    (hK : cmpIntFloat lim (fstepInfVal (intToFloat a) (intToFloat d) K) = some .gt)
+    (hKl : K < floatIntLimit) (hfuel : K < c.fuel) :
+    table ms (k + 1) "first_under" [.int a, .int d, .int lim] c st =
+      (.ok (.float (fstepInfVal (intToFloat a) (intToFloat d) K)), st) :=
+  first_under_call ms hf a d lim K k c st ha (negStep_intToFloat hd hdl) hpre hK hKl hfuel
 
 end SpinelSem.Specs.InfRangeStep
