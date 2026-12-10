@@ -20,6 +20,7 @@ tests/programs/array_rev_deep.rb ArrayRevDeep
 tests/programs/array_rev_ewi.rb ArrayRevEwi
 tests/programs/array_shift_uniq.rb ArrayShiftUniq
 tests/programs/array_slice_grow.rb ArraySliceGrow
+tests/programs/array_slice_pad_last.rb ArraySlicePadLast
 tests/programs/array_unshift_float.rb ArrayUnshiftFloat
 tests/programs/aseq_map_exc.rb AseqMapExc
 tests/programs/aseq_self.rb AseqSelf
@@ -142,6 +143,7 @@ tests/programs/hash_slice_cons_set_hash.rb HashSliceConsSetHash
 tests/programs/hash_slice_cons_wi_rev.rb HashSliceConsWiRev
 tests/programs/hash_slice_full_add.rb HashSliceFullAdd
 tests/programs/hash_slice_map_restore.rb HashSliceMapRestore
+tests/programs/hash_slice_set_break_add.rb HashSliceSetBreakAdd
 tests/programs/hash_slice_tail.rb HashSliceTail
 tests/programs/hash_wi_rev.rb HashWiRev
 tests/programs/index_stats.rb IndexStats

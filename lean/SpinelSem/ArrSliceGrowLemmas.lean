@@ -10,23 +10,29 @@ docs/decisions/2026-12-10-array-slice-grow.md。CRuby の `each_slice` は `Enum
 - `sliceLoop_grow`: どの回でもいまの配列が区切り1つぶん以上あり（満ちた区切り）、`N` 回目のあとは配列が `N` 個の区切りに
   収まっていれば、ブロックが配列を書き換えても `N` 回で終わって受け手を返す
 - `eachSliceO_grow`: それを、区切りの大きさを `sliceCap` で抑えた `eachSliceO` に当てた形
+- `sliceLoop_growL`・`eachSliceO_growL`: 満ちていない最後の区切りのブロックが配列を伸ばしてもそこで終わる形（上の2つはその系。
+  docs/decisions/2026-12-10-array-slice-pad-last.md）
 - `sliceCap_single`: 要素が1つの配列では、区切りの大きさはいつも 1
 -/
 
 namespace SpinelSem
 
-/-- **ブロックが受け手を書き換える `each_slice` の繰り返し**（満ちた区切りだけの形）: `i < N` 回目には、いまの配列 `zs` が
-`i * k + k` 個以上あり、ブロックはその `i * k` 番目から k 個の新しい配列を受け取って不変条件を `I (i + 1)` に進める。
-`I N` では配列が `N * k` 個以下。 -/
-theorem sliceLoop_grow {blk : List Value → St → Outcome Value} {recv : Value} {a k : Nat} (hk : 0 < k) (N : Nat)
-    (I : Nat → St → Prop)
+/-- **ブロックが受け手を書き換える `each_slice` の繰り返し**（満ちていない最後の区切りまで）: `i < N` 回目には、いまの配列 `zs` が
+`i * k + k` 個以上あり、ブロックはその `i * k` 番目から k 個の新しい配列を受け取って不変条件を `I (i + 1)` に進める。`I N` では
+配列が `N * k` 個以下で `P` が成り立つか、`N * k` 個より多く `N * k + k` 個より少なく、満ちていない最後の区切りを受け取った
+ブロックが成功して `P` を成り立たせる。最後の区切りのブロックが配列を伸ばしても、そこで終わって受け手を返す。 -/
+theorem sliceLoop_growL {blk : List Value → St → Outcome Value} {recv : Value} {a k : Nat} (hk : 0 < k) (N : Nat)
+    (I : Nat → St → Prop) (P : St → Prop)
     (hstep : ∀ i, i < N → ∀ s, I i s → ∃ zs, arrGet s.heap a = some zs ∧ i * k + k ≤ zs.length ∧
       ∃ v s', blk [.ref "Array" s.heap.length] { s with heap := s.heap ++ [.arr ((zs.drop (i * k)).take k)] } =
         (.ok v, s') ∧ I (i + 1) s')
-    (hend : ∀ s, I N s → ∃ zs, arrGet s.heap a = some zs ∧ zs.length ≤ N * k) :
+    (hend : ∀ s, I N s → ∃ zs, arrGet s.heap a = some zs ∧ ((zs.length ≤ N * k ∧ P s) ∨
+      (N * k < zs.length ∧ zs.length < N * k + k ∧
+        ∃ v s', blk [.ref "Array" s.heap.length] { s with heap := s.heap ++ [.arr ((zs.drop (N * k)).take k)] } =
+          (.ok v, s') ∧ P s'))) :
     ∀ n i s, N - i < n → i ≤ N → I i s →
       ∃ s', catchBrkO (blockLoop (sliceBlk blk recv a k) (sliceNext a k) i n s) (fun _ st' => (.ok recv, st')) =
-        (.ok recv, s') ∧ I N s' := by
+        (.ok recv, s') ∧ P s' := by
   intro n
   induction n with
   | zero => intro i s h; omega
@@ -49,11 +55,53 @@ theorem sliceLoop_grow {blk : List Value → St → Outcome Value} {recv : Value
       | mk r s3 => cases r <;> rfl
     · have hi' : i = N := by omega
       subst hi'
-      obtain ⟨zs, ha, hlen⟩ := hend s hI
-      have hnx : sliceNext a k i s = none := by
-        have : ¬ i * k < zs.length := by omega
-        simp [sliceNext, ha, this]
-      exact ⟨s, by simp [blockLoop, hnx], hI⟩
+      obtain ⟨zs, ha, ⟨hlen, hP⟩ | ⟨hlo, hhi, v, s1, h1, hP⟩⟩ := hend s hI
+      · have hnx : sliceNext a k i s = none := by
+          have : ¬ i * k < zs.length := by omega
+          simp [sliceNext, ha, this]
+        exact ⟨s, by simp [blockLoop, hnx], hP⟩
+      · have hnx : sliceNext a k i s = some (.int i) := by
+          simp [sliceNext, ha, hlo]
+        have hpart : ((zs.drop (i * k)).take k).length < k := by simp; omega
+        have hb : sliceBlk blk recv a k [.int (i : Int)] s = (.error (.brk recv), s1) := by
+          simp only [sliceBlk, ha, Int.toNat_natCast, allocO, bindO_ok, hpart, ite_true]
+          rw [h1]; rfl
+        exact ⟨s1, by simp [blockLoop, hnx, hb], hP⟩
+
+/-- **ブロックが受け手を書き換える `each_slice` の繰り返し**（満ちた区切りだけの形）: `sliceLoop_growL` の、`N` 回のあとに配列が
+`N * k` 個以下の場合。 -/
+theorem sliceLoop_grow {blk : List Value → St → Outcome Value} {recv : Value} {a k : Nat} (hk : 0 < k) (N : Nat)
+    (I : Nat → St → Prop)
+    (hstep : ∀ i, i < N → ∀ s, I i s → ∃ zs, arrGet s.heap a = some zs ∧ i * k + k ≤ zs.length ∧
+      ∃ v s', blk [.ref "Array" s.heap.length] { s with heap := s.heap ++ [.arr ((zs.drop (i * k)).take k)] } =
+        (.ok v, s') ∧ I (i + 1) s')
+    (hend : ∀ s, I N s → ∃ zs, arrGet s.heap a = some zs ∧ zs.length ≤ N * k) :
+    ∀ n i s, N - i < n → i ≤ N → I i s →
+      ∃ s', catchBrkO (blockLoop (sliceBlk blk recv a k) (sliceNext a k) i n s) (fun _ st' => (.ok recv, st')) =
+        (.ok recv, s') ∧ I N s' :=
+  sliceLoop_growL hk N I (I N) hstep (fun s hI => by
+    obtain ⟨zs, ha, hlen⟩ := hend s hI
+    exact ⟨zs, ha, .inl ⟨hlen, hI⟩⟩)
+
+/-- **ブロックが受け手を書き換える組み込みの `ary.each_slice(k) { ... }`**（満ちていない最後の区切りまで）: 呼んだ時点の区切りの
+大きさ `sliceCap a k st` が `k'` のとき、`sliceLoop_growL` の前提（大きさ `k'` で言ったもの）のもとで受け手を返し、`P` が成り立つ。 -/
+theorem eachSliceO_growL {blk : List Value → St → Outcome Value} {recv : Value} {a k k' : Nat} {bound : Nat} {st : St}
+    (hk : 0 < k) (hcap : sliceCap a k st = k') (hk' : 0 < k') (N : Nat) (I : Nat → St → Prop) (P : St → Prop)
+    (hstep : ∀ i, i < N → ∀ s, I i s → ∃ zs, arrGet s.heap a = some zs ∧ i * k' + k' ≤ zs.length ∧
+      ∃ v s', blk [.ref "Array" s.heap.length] { s with heap := s.heap ++ [.arr ((zs.drop (i * k')).take k')] } =
+        (.ok v, s') ∧ I (i + 1) s')
+    (hend : ∀ s, I N s → ∃ zs, arrGet s.heap a = some zs ∧ ((zs.length ≤ N * k' ∧ P s) ∨
+      (N * k' < zs.length ∧ zs.length < N * k' + k' ∧
+        ∃ v s', blk [.ref "Array" s.heap.length] { s with heap := s.heap ++ [.arr ((zs.drop (N * k')).take k')] } =
+          (.ok v, s') ∧ P s')))
+    (hbound : N < bound) (h0 : I 0 st) :
+    ∃ s', eachSliceO blk bound recv a k st = (.ok recv, s') ∧ P s' := by
+  have hkz : ¬ ((k : Int) ≤ 0) := by omega
+  have hunf : eachSliceO blk bound recv a k st = catchBrkO (blockLoop (sliceBlk blk recv a k')
+      (sliceNext a k') 0 bound st) (fun _ st' => (.ok recv, st')) := by
+    simp only [eachSliceO, hkz, ite_false, Int.toNat_natCast, hcap]
+  rw [hunf]
+  exact sliceLoop_growL hk' N I P hstep hend bound 0 st (by omega) (by omega) h0
 
 /-- **ブロックが受け手を書き換える組み込みの `ary.each_slice(k) { ... }`**: 呼んだ時点の区切りの大きさ `sliceCap a k st` が `k'`
 のとき、`sliceLoop_grow` の前提（大きさ `k'` で言ったもの）のもとで、`N` 回で終わって受け手を返す。 -/
@@ -64,13 +112,10 @@ theorem eachSliceO_grow {blk : List Value → St → Outcome Value} {recv : Valu
         (.ok v, s') ∧ I (i + 1) s')
     (hend : ∀ s, I N s → ∃ zs, arrGet s.heap a = some zs ∧ zs.length ≤ N * k')
     (hbound : N < bound) (h0 : I 0 st) :
-    ∃ s', eachSliceO blk bound recv a k st = (.ok recv, s') ∧ I N s' := by
-  have hkz : ¬ ((k : Int) ≤ 0) := by omega
-  have hunf : eachSliceO blk bound recv a k st = catchBrkO (blockLoop (sliceBlk blk recv a k')
-      (sliceNext a k') 0 bound st) (fun _ st' => (.ok recv, st')) := by
-    simp only [eachSliceO, hkz, ite_false, Int.toNat_natCast, hcap]
-  rw [hunf]
-  exact sliceLoop_grow hk' N I hstep hend bound 0 st (by omega) (by omega) h0
+    ∃ s', eachSliceO blk bound recv a k st = (.ok recv, s') ∧ I N s' :=
+  eachSliceO_growL hk hcap hk' N I (I N) hstep (fun s hI => by
+    obtain ⟨zs, ha, hlen⟩ := hend s hI
+    exact ⟨zs, ha, .inl ⟨hlen, hI⟩⟩) hbound h0
 
 /-- **要素が1つの配列の区切りの大きさ**: 呼んだ時点の配列が要素1つなら、`each_slice(k)`（`0 < k`）の区切りの大きさは 1。 -/
 theorem sliceCap_single {a k : Nat} {x : Value} {st : St} (hk : 0 < k) (ha : arrGet st.heap a = some [x]) :
