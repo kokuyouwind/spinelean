@@ -50,6 +50,7 @@ tests/programs/data_vec.rb DataVec
 tests/programs/date_jd.rb DateJd
 tests/programs/digits_str.rb DigitsStr
 tests/programs/do_while.rb DoWhile
+tests/programs/do_while_value.rb DoWhileValue
 tests/programs/drop_while.rb DropWhile
 tests/programs/each_with_index_enum.rb EachWithIndexEnum
 tests/programs/early_return.rb EarlyReturn
