@@ -27,6 +27,8 @@ Hash の「動いている `each` の数」を書き換える（`ChunkStopsET` �
 - `HashHas`・`hash_each_slice_stopsETXH`・`hash_each_cons_stopsETXH`: 区切り・窓を渡すときに、受け手の Hash の組と既定値も
   変わっていないことを約束に足した形（docs/decisions/2026-12-10-hash-slice-cons-lookup-push.md）。`*_stopsETX` はその系（`chunkStopsETX_mono_R`）、
   `*_stopsETH` は `B`・`X` が偽の形
+- `HashIterAt`・`hash_each_slice_stopsETXI`・`hash_each_cons_stopsETXI`: さらに、渡すときに Hash が回っている最中（数が 0 でない）かを
+  足した形（docs/decisions/2026-12-10-hash-slice-cons-inner-add.md）。`*_stopsETXH` はその系
 - `hash_slice_enumr_chunkStopsETXH`・`hash_cons_enumr_chunkStopsETXH`: その Enumerator の `%each_pack` の同じ形
   （docs/decisions/2026-12-10-hash-has-enumr.md）。`*_chunkStopsETX` はその系、`*_chunkStopsETH` は `B`・`X` が偽の形
 - `hash_slice_wi_reverse_each_stopsE`・`hash_cons_wi_reverse_each_stopsE`: `with_index(o).reverse_each { ... }`
@@ -276,30 +278,89 @@ theorem assocConsR_of {es : List (Value × Value)} {n L0 j q : Nat} {zs : List V
 /-! ## Hash の `each_slice` -/
 
 /-- Hash の `each_slice` の本体（Enumerable の `each_slice` の `self.each` を `self.%each_assoc` にしたもの）。 -/
-def hashEachSliceBody : Expr := rangeEachSliceBody.assocEach
+def hashEachSliceBody : Expr :=
+  (enumSizeArgE "each_slice" "invalid slice size" (.ite .blockGiven
+    (.seq hashSliceLimitE (.seq (.assign enumR (.arr []))
+      (.seq (.sendBlock .self "each" [] [enumX] [enumX, enumY, cmpVar] (.seq (enumPushE enumR (.var enumX))
+           (.ite (.binop .eq (.send (.var enumR) "length" []) (.var cmpA))
+             (.seq (.yield [.var enumR]) (.assign enumR (.arr []))) .nil)))
+         (.seq (.ite (.binop .gt (.send (.var enumR) "length" []) (.int 0)) (.yield [.var enumR]) .nil) .self))))
+    (enumrNewE "each_slice" (.var cmpA)))).assocEach
+
+/-- **区切りの大きさを受け手の数で抑える部分**（`hashSliceLimitE`）: `self` が番地 `a` の Hash（組の数 `L`）、`%a` が `N` の環境で、
+`%s` に `L` を、`%a` に `n`（`0 < L < N` なら `L`、そうでなければ `N`）を入れる。ヒープ・出力・frames は変えない。 -/
+theorem hashSliceLimit_run {call : Callee} {c : Ctx} {E : Env} {out : List String} {H : Heap} {F : List Env} {a N n m : Nat}
+    {es : List (Value × Value)} {d : Value}
+    (hs : List.lookup "self" E = some (.ref "Hash" a)) (hA : List.lookup "%a" E = some (.int N)) (hh : hashGet H a = some (es, d, m))
+    (hnN : n = if 0 < es.length ∧ es.length < N then es.length else N) :
+    denote call hashSliceLimitE.assocEach c ⟨E, out, H, F⟩ =
+      (.ok (.int n), ⟨(E.set "%s" (.int es.length)).set "%a" (.int n), out, H, F⟩) := by
+  have hsz : dispatch call (.ref "Hash" a) "size" [] c ⟨E, out, H, F⟩ = (.ok (.int es.length), ⟨E, out, H, F⟩) := by
+    rw [dispatch_hash]; simp [hashSendO, hh]
+  simp only [hashSliceLimitE, Expr.assocEach, denote, rubym, RubyM.bind_run, selfVal, evalSelf, selfKey, hs, liftE, bindO_ok,
+    denoteArgs_nil]
+  rw [hsz]
+  simp only [bindO_ok]
+  have h1 : (E.set enumS (.int es.length)).lookup enumS = .int es.length := Env.lookup_set_self _ _ _
+  have h2 : (E.set enumS (.int es.length)).lookup cmpA = .int N := by
+    rw [Env.lookup_set_of_ne _ _ (by decide)]; simp [Env.lookup, cmpA, hA]
+  simp only [h1, h2]
+  rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_lt]
+  simp only [liftE, bindO_ok, lit_run (fits_zero' c.mode), h1]
+  rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_lt]
+  simp only [liftE, bindO_ok]
+  have h1' : (E.set "%s" (.int es.length)).lookup "%s" = .int es.length := Env.lookup_set_self _ _ _
+  have h2' : (E.set "%s" (.int es.length)).lookup "%a" = .int N := h2
+  by_cases hc : 0 < es.length ∧ es.length < N
+  · have hc1 : (es.length : Int) < N := by omega
+    simp only [hc] at hnN
+    subst hnN
+    simp [hc1, hc.1, Value.truthy, h1', enumS, cmpA]
+  · simp only [hc, ↓reduceIte] at hnN
+    subst hnN
+    by_cases hc1 : (es.length : Int) < n
+    · have hc2 : ¬ (0 : Int) < es.length := by omega
+      have hc3 : ¬ 0 < es.length := by omega
+      simp [hc1, hc3, Value.truthy, h2', enumS, cmpA]
+    · simp [hc1, Value.truthy, h2', enumS, cmpA]
 
 theorem builtinEnumTarget_hashEachSliceB :
     builtinEnumTarget? "Hash#each_slice&" =
       some (enumMethod "Hash" "each_slice" [cmpA] [] hashEachSliceBody, true) := by
   with_unfolding_all rfl
 
+/-- **回している最中の受け手の Hash**: 番地 `a` の Hash の組と既定値が `es`・`d` で、`busy` なら「動いている `each` の数」が 0 でない
+（そのときに新しいキーを足すと RuntimeError になる。`hashIterAddError`）。 -/
+def HashIterAt (H : Heap) (a : Nat) (es : List (Value × Value)) (d : Value) (busy : Prop) : Prop :=
+  ∃ m, hashGet H a = some (es, d, m) ∧ (busy → m ≠ 0)
+
+theorem HashIterAt.has {H : Heap} {a : Nat} {es : List (Value × Value)} {d : Value} {busy : Prop}
+    (h : HashIterAt H a es d busy) : HashHas H a es d :=
+  let ⟨m, hm, _⟩ := h; ⟨m, hm⟩
+
 /-- **Hash の `each_slice(n) { ... }`（回しているあいだだけ Hash の番地を書き換える形）**: 番地 `a` の Hash（組の列 `es`）の
 `each_slice(n)`（`0 < n < 2^62`）は、組の配列を `n` 個ずつに区切った、呼び出しの前のヒープ `h` より後ろの新しい配列を順に渡す
 （`assocSliceR es n h.length`）。区切りの中の組の配列も `h` より後ろ。回しているあいだだけ Hash の番地 `a` を書き換え（動いている
 `each` の数）、最後の区切り（`n` 個に満たないもの）を渡す前に戻す。ブロックは成功して進むか、`break` か例外で抜けてよい。利用者の
-ブロックは Hash と、呼び出しの後に作った番地を書き換えない。 例外で抜けたあとも Hash の番地が戻る（`ChunkStopsETX`。docs/decisions/2026-12-09-pred-exc-restore.md）。 -/
-theorem hash_each_slice_stopsETXH {B X : Prop} {W : Nat → Prop} {ms : Methods} {k n a : Nat} {es : List (Value × Value)} {d : Value}
-    {m : Nat} {c : Ctx} {h : Heap}
-    (hms : NoDef ms "Hash#each_slice&") (hn : 0 < n) (hn' : n < 2 ^ 62) (hfuel : es.length < c.fuel)
+ブロックは Hash と、呼び出しの後に作った番地を書き換えない。 例外で抜けたあとも Hash の番地が戻る（`ChunkStopsETX`。docs/decisions/2026-12-09-pred-exc-restore.md）。
+区切りを渡すときの Hash は組と既定値が変わらず（`HashIterAt`）、満ちた区切り（`j < es.length / n`）は回している最中（数が 0 でない）に
+渡す。満ちていない最後の区切りは数を戻してから渡す（CRuby の `enum_each_slice` も `each` が終わってから渡す。
+docs/decisions/2026-12-10-hash-slice-cons-inner-add.md）。 -/
+theorem hash_each_slice_stopsETXI_lim {B X : Prop} {W : Nat → Prop} {ms : Methods} {k n N a : Nat}
+    {es : List (Value × Value)} {d : Value} {m : Nat} {c : Ctx} {h : Heap}
+    (hms : NoDef ms "Hash#each_slice&") (hN : 0 < N) (hN' : N < 2 ^ 62)
+    (hnN : n = if 0 < es.length ∧ es.length < N then es.length else N) (hfuel : es.length < c.fuel)
     (haW : ¬ W a) (hWt : ∀ j, h.length ≤ j → ¬ W j) (hh : hashGet h a = some (es, d, m)) :
-    ChunkStopsETX B X W (· = a) (fun y s => table ms (k + 3) (blockName "Hash#each_slice") [.ref "Hash" a, .int n]
+    ChunkStopsETX B X W (· = a) (fun y s => table ms (k + 3) (blockName "Hash#each_slice") [.ref "Hash" a, .int N]
       { c with blk := some y } s) (fun _ => True) h (sliceLen es.length n)
-      (fun j H v => assocSliceR es n h.length j H v ∧ HashHas H a es d) := by
+      (fun j H v => assocSliceR es n h.length j H v ∧ HashIterAt H a es d (j < es.length / n)) := by
   intro Y st J Q _ hst hJe hJT hQT hJ0 hY
   obtain ⟨h1, h2, h3⟩ := hms
   have hpr : hashEachSliceBody.hasProcRet = false := by decide
-  have hlt : ¬ ((4611686018427387904 : Int) ≤ (n : Int)) := by omega
-  have hn0 : n ≠ 0 := by omega
+  have hn : 0 < n := by split at hnN <;> omega
+  have hn' : n < 2 ^ 62 := by split at hnN <;> omega
+  have hlt : ¬ ((4611686018427387904 : Int) ≤ (N : Int)) := by omega
+  have hn0 : N ≠ 0 := by omega
   have hal : a < h.length := (List.getElem?_eq_some_iff.1 (heap_of_hashGet hh)).1
   have hha : st.heap[a]? = some (.hash es d m) := hst.getElem? haW (heap_of_hashGet hh)
   have hJh : ∀ i s (t : Heap), J i s → J i { s with heap := s.heap ++ t } :=
@@ -309,17 +370,23 @@ theorem hash_each_slice_stopsETXH {B X : Prop} {W : Nat → Prop} {ms : Methods}
   simp only [blockName] at h1 h2 h3 ⊢
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_hashEachSliceB]
   simp only [invokeBuiltinO, invokeBlockO, enumMethod]
-  simp [hashEachSliceBody, rangeEachSliceBody, Expr.assocEach, enumSizeArgE, enumrNewE, denote, blockGivenM, selfKey, blockMarker,
+  simp [hashEachSliceBody, Expr.assocEach, enumSizeArgE, enumrNewE, denote, blockGivenM, selfKey, blockMarker,
     List.lookup, rubym, arrLit, allocO,
     enumPushE, Methods.find?, Expr.hasProcRet, Expr.hasProcRetList, cmpA, isAVH, isAV, Value.className, classAncestors, objectTail,
     reservedClassNames, evalBinOp_le, evalBinOp_ge, hlt, hn0,
     withHomeO, selfVal, evalSelf, liftE, denoteArgs_nil, Env.set, Env.lookup, catchRetO, enumR, outOfModelE, bindO]
+  have hprL : hashSliceLimitE.assocEach.hasProcRet = false := by decide
+  have hlim := hashSliceLimit_run (call := table ms (k + 2)) (c := { mode := c.mode, fuel := c.fuel, blk := some Y })
+    (out := st.out) (H := st.heap) (F := st.frames)
+    (E := [("%block", Value.bool true), ("self", Value.ref "Hash" a), ("%a", Value.int N)]) rfl rfl (hashGet_of_eq hha) hnN
+  simp only [hprL, hlim]
+  simp [Env.set, List.filter, List.lookup]
   rw [sendBlock_hash]
   let W' : Nat → Prop := fun j => W j ∨ j = a
   let Wi : Nat → Prop := fun j => W' j ∨ h.length ≤ j
   let Wq : Nat → Prop := fun j => h.length ≤ j
-  let E1 : Env := [("%r", Value.ref "Array" st.heap.length), ("%block", Value.bool true), ("self", Value.ref "Hash" a),
-    ("%a", Value.int n)]
+  let E1 : Env := [("%r", Value.ref "Array" st.heap.length), ("%a", Value.int n), ("%s", Value.int es.length),
+    ("%block", Value.bool true), ("self", Value.ref "Hash" a)]
   let ctx : Ctx := { mode := c.mode, fuel := c.fuel, blk := some Y }
   let I : Nat → St → Prop := fun i s => ∃ zs : List Value, zs.length = i ∧
     SliceInvV J zs n (.ref "Hash" a) Wq i { s with frames := s.env :: s.frames } ∧ HeapUpd Wi h s.heap ∧
@@ -387,7 +454,7 @@ theorem hash_each_slice_stopsETXH {B X : Prop} {W : Nat → Prop} {ms : Methods}
             rcases hx with hx | hx
             · rw [show s1.env = s.env from rfl, hr0] at hx; cases hx; omega
             · have := hu.1; simp [s1] at hx; omega) (hashGet_append_left hhg)
-          rcases hY j hjl s2 v' hJ hu2 ⟨hR, _, hg2⟩ with ⟨v'', s', a1, a2, a3, a4⟩ | hb | hb
+          rcases hY j hjl s2 v' hJ hu2 ⟨hR, _, hg2, fun _ => Nat.succ_ne_zero m⟩ with ⟨v'', s', a1, a2, a3, a4⟩ | hb | hb
           · exact .inl ⟨v'', s', a1, a2, a3, a4⟩
           · obtain ⟨d0, w0, s', a1, a2, hB, a3⟩ := hb
             refine .inr (.inl ⟨d0, w0, s', a1, a2, fun E => ⟨a3 E, fun hb' _ _ _ => ?_, (fun _ _ _ _ h => by cases h)⟩⟩)
@@ -476,7 +543,7 @@ theorem hash_each_slice_stopsETXH {B X : Prop} {W : Nat → Prop} {ms : Methods}
       erw [hyl]
       have hHs : HashHas (s'.heap.set a (.hash es d m)) a es d :=
         ⟨m, hashGet_of_eq (List.getElem?_set_self (by have := hu'.1; omega))⟩
-      rcases hY (es.length / n) hlt _ _ hJs (hUs.mono fun _ h => .inl h) ⟨hR, hHs⟩ with
+      rcases hY (es.length / n) hlt _ _ hJs (hUs.mono fun _ h => .inl h) ⟨hR, hHs.choose, hHs.choose_spec, fun h => absurd h (Nat.lt_irrefl _)⟩ with
           ⟨v', s3, hY2, he3, hu3, hJ3⟩ | ⟨d0, w, s3, hY2, hd, hB, hQ⟩ | ⟨cl, m, rv, s3, hY2, hX, hQ⟩
       · erw [hY2]
         simp [he3, hs0]
@@ -502,6 +569,59 @@ theorem hash_each_slice_stopsETXH {B X : Prop} {W : Nat → Prop} {ms : Methods}
       · obtain ⟨hu', hg'⟩ := (hQ s'.env).2.2 hx cl m0 rv rfl
         rw [hashIterSet_heap (heap_of_hashGet hg')]
         exact heapUpd_set_back hu' (heap_of_hashGet hh)
+
+/-- `chunkStopsETX_mono_R` の、回数より小さい添字でだけ関係を移せばよい形。 -/
+theorem chunkStopsETX_mono_R_lt {B X : Prop} {W T : Nat → Prop} {run : Blk → St → Outcome Value} {P : St → Prop} {h : Heap}
+    {n : Nat} {R R' : Nat → Heap → Value → Prop} (hR : ∀ i, i < n → ∀ H v, R' i H v → R i H v)
+    (hc : ChunkStopsETX B X W T run P h n R') : ChunkStopsETX B X W T run P h n R :=
+  fun y st J Q hP hst hJe hJT hQT hJ0 hy =>
+    hc y st J Q hP hst hJe hJT hQT hJ0 (fun i hi s v hJ hu hr => hy i hi s v hJ hu (hR i hi _ _ hr))
+
+/-- 区切りが1つだけのとき（`0 < L ≤ n`）。 -/
+theorem sliceLen_one {L n : Nat} (hL : 0 < L) (hLn : L ≤ n) : sliceLen L n = 1 := by
+  unfold sliceLen
+  exact Nat.div_eq_of_lt_le (by omega) (by rw [Nat.succ_mul]; omega)
+
+/-- **Hash の `each_slice(n) { ... }`（回している最中かを渡す形）**: `hash_each_slice_stopsETXI_lim` の、区切りの大きさを受け手の数で
+抑えたあとの形を、引数の `n` で言い直したもの。区切りを渡すときの Hash は組と既定値が変わらず（`HashIterAt`）、満ちた区切り
+（`j < es.length / n`）と、組の数が `n` より少ないときの唯一の区切りは、回している最中（数が 0 でない）に渡す。`n` 個以上の組があって
+満ちていない最後の区切りだけは、数を戻してから渡す（CRuby の `enum_each_slice` が `limit_by_enum_size` で区切りの大きさを
+`size` で抑え、残りは `each` の後で渡すのと同じ。docs/decisions/2026-12-10-hash-slice-cons-inner-add.md）。 -/
+theorem hash_each_slice_stopsETXI {B X : Prop} {W : Nat → Prop} {ms : Methods} {k n a : Nat} {es : List (Value × Value)} {d : Value}
+    {m : Nat} {c : Ctx} {h : Heap}
+    (hms : NoDef ms "Hash#each_slice&") (hn : 0 < n) (hn' : n < 2 ^ 62) (hfuel : es.length < c.fuel)
+    (haW : ¬ W a) (hWt : ∀ j, h.length ≤ j → ¬ W j) (hh : hashGet h a = some (es, d, m)) :
+    ChunkStopsETX B X W (· = a) (fun y s => table ms (k + 3) (blockName "Hash#each_slice") [.ref "Hash" a, .int n]
+      { c with blk := some y } s) (fun _ => True) h (sliceLen es.length n)
+      (fun j H v => assocSliceR es n h.length j H v ∧ HashIterAt H a es d (j < es.length / n ∨ es.length < n)) := by
+  by_cases hc : 0 < es.length ∧ es.length < n
+  · have hl := hash_each_slice_stopsETXI_lim (B := B) (X := X) (k := k) (c := c) (n := es.length) (N := n) hms hn hn'
+      (by simp [hc]) hfuel haW hWt hh
+    rw [sliceLen_one hc.1 (Nat.le_refl _), ← sliceLen_one hc.1 (Nat.le_of_lt hc.2)] at hl
+    refine chunkStopsETX_mono_R_lt (fun i hi H v ⟨hr, mh, hg, hb⟩ => ?_) hl
+    rw [sliceLen_one hc.1 (Nat.le_of_lt hc.2)] at hi
+    obtain rfl : i = 0 := by omega
+    obtain ⟨q, ps, hv, hq, hgq, hpl, hp⟩ := hr
+    refine ⟨⟨q, ps, hv, hq, hgq, by rw [hpl]; simp; omega, fun t ht => by simpa using hp t ht⟩, mh, hg, fun _ => hb ?_⟩
+    rw [Nat.div_self hc.1]; omega
+  · have hl := hash_each_slice_stopsETXI_lim (B := B) (X := X) (k := k) (c := c) (n := n) (N := n) hms hn hn'
+      (by simp [hc]) hfuel haW hWt hh
+    refine chunkStopsETX_mono_R_lt (fun i hi H v ⟨hr, mh, hg, hb⟩ => ⟨hr, mh, hg, fun hx => hb ?_⟩) hl
+    rcases hx with hx | hx
+    · exact hx
+    · have hL0 : es.length = 0 := by omega
+      have h0 : sliceLen 0 n = 0 := by unfold sliceLen; exact Nat.div_eq_of_lt (by omega)
+      rw [hL0, h0] at hi; omega
+
+/-- `hash_each_slice_stopsETXI` から、渡すときに Hash が回っている最中かどうかを忘れた形（`chunkStopsETX_mono_R`）。 -/
+theorem hash_each_slice_stopsETXH {B X : Prop} {W : Nat → Prop} {ms : Methods} {k n a : Nat} {es : List (Value × Value)} {d : Value}
+    {m : Nat} {c : Ctx} {h : Heap}
+    (hms : NoDef ms "Hash#each_slice&") (hn : 0 < n) (hn' : n < 2 ^ 62) (hfuel : es.length < c.fuel)
+    (haW : ¬ W a) (hWt : ∀ j, h.length ≤ j → ¬ W j) (hh : hashGet h a = some (es, d, m)) :
+    ChunkStopsETX B X W (· = a) (fun y s => table ms (k + 3) (blockName "Hash#each_slice") [.ref "Hash" a, .int n]
+      { c with blk := some y } s) (fun _ => True) h (sliceLen es.length n)
+      (fun j H v => assocSliceR es n h.length j H v ∧ HashHas H a es d) :=
+  chunkStopsETX_mono_R (fun _ _ _ hr => ⟨hr.1, hr.2.has⟩) (hash_each_slice_stopsETXI hms hn hn' hfuel haW hWt hh)
 
 /-- `hash_each_slice_stopsETXH` から、渡すときの Hash の中身（`HashHas`）を忘れた形（`chunkStopsETX_mono_R`）。 -/
 theorem hash_each_slice_stopsETX {B X : Prop} {W : Nat → Prop} {ms : Methods} {k n a : Nat} {es : List (Value × Value)} {d : Value}
@@ -629,14 +749,15 @@ theorem builtinEnumTarget_hashEachConsB :
 /-- **Hash の `each_cons(n) { ... }`（回しているあいだだけ Hash の番地を書き換える形）**: 番地 `a` の Hash（組の列 `es`）の
 `each_cons(n)`（`0 < n < 2^62`）は、組の配列の長さ `n` の窓を、呼び出しの前のヒープ `h` より後ろの新しい配列にして順に渡す
 （`assocConsR es n h.length`）。回しているあいだだけ Hash の番地 `a` を書き換え、終わったら戻す。ブロックは成功して進むか、`break` か
-例外で抜けてよい。利用者のブロックは Hash と、呼び出しの後に作った番地を書き換えない。 例外で抜けたあとも Hash の番地が戻る（`ChunkStopsETX`。docs/decisions/2026-12-09-pred-exc-restore.md）。 -/
-theorem hash_each_cons_stopsETXH {B X : Prop} {W : Nat → Prop} {ms : Methods} {k n a : Nat} {es : List (Value × Value)} {d : Value}
+例外で抜けてよい。利用者のブロックは Hash と、呼び出しの後に作った番地を書き換えない。 例外で抜けたあとも Hash の番地が戻る（`ChunkStopsETX`。docs/decisions/2026-12-09-pred-exc-restore.md）。
+どの窓も回している最中（数が 0 でない）に渡す（`HashIterAt`。docs/decisions/2026-12-10-hash-slice-cons-inner-add.md）。 -/
+theorem hash_each_cons_stopsETXI {B X : Prop} {W : Nat → Prop} {ms : Methods} {k n a : Nat} {es : List (Value × Value)} {d : Value}
     {m : Nat} {c : Ctx} {h : Heap}
     (hms : NoDef ms "Hash#each_cons&") (hn : 0 < n) (hn' : n < 2 ^ 62) (hfuel : es.length < c.fuel)
     (haW : ¬ W a) (hWt : ∀ j, h.length ≤ j → ¬ W j) (hh : hashGet h a = some (es, d, m)) :
     ChunkStopsETX B X W (· = a) (fun y s => table ms (k + 3) (blockName "Hash#each_cons") [.ref "Hash" a, .int n]
       { c with blk := some y } s) (fun _ => True) h (es.length + 1 - n)
-      (fun j H v => assocConsR es n h.length j H v ∧ HashHas H a es d) := by
+      (fun j H v => assocConsR es n h.length j H v ∧ HashIterAt H a es d True) := by
   intro Y st J Q _ hst hJe hJT hQT hJ0 hY
   obtain ⟨h1, h2, h3⟩ := hms
   have hpr2 : consBlkE.hasProcRet = false := by decide
@@ -730,7 +851,7 @@ theorem hash_each_cons_stopsETXH {B X : Prop} {W : Nat → Prop} {ms : Methods} 
             rcases hx with hx | hx
             · rw [show s1.env = s.env from rfl, hr0] at hx; cases hx; omega
             · have := hu.1; simp [s1] at hx; omega) (hashGet_append_left hhg)
-          rcases hY j hjl s2 v' hJ hu2 ⟨hR, _, hg2⟩ with ⟨v'', s', a1, a2, a3, a4⟩ | hb | hb
+          rcases hY j hjl s2 v' hJ hu2 ⟨hR, _, hg2, fun _ => Nat.succ_ne_zero m⟩ with ⟨v'', s', a1, a2, a3, a4⟩ | hb | hb
           · exact .inl ⟨v'', s', a1, a2, a3, a4⟩
           · obtain ⟨d0, w0, s', a1, a2, hB, a3⟩ := hb
             refine .inr (.inl ⟨d0, w0, s', a1, a2, fun E => ⟨a3 E, fun hb' _ _ _ => ?_, (fun _ _ _ _ h => by cases h)⟩⟩)
@@ -805,6 +926,16 @@ theorem hash_each_cons_stopsETXH {B X : Prop} {W : Nat → Prop} {ms : Methods} 
       · obtain ⟨hu', hg'⟩ := (hQ s'.env).2.2 hx cl m0 rv rfl
         rw [hashIterSet_heap (heap_of_hashGet hg')]
         exact heapUpd_set_back hu' (heap_of_hashGet hh)
+
+/-- `hash_each_cons_stopsETXI` から、渡すときに Hash が回っている最中であることを忘れた形（`chunkStopsETX_mono_R`）。 -/
+theorem hash_each_cons_stopsETXH {B X : Prop} {W : Nat → Prop} {ms : Methods} {k n a : Nat} {es : List (Value × Value)} {d : Value}
+    {m : Nat} {c : Ctx} {h : Heap}
+    (hms : NoDef ms "Hash#each_cons&") (hn : 0 < n) (hn' : n < 2 ^ 62) (hfuel : es.length < c.fuel)
+    (haW : ¬ W a) (hWt : ∀ j, h.length ≤ j → ¬ W j) (hh : hashGet h a = some (es, d, m)) :
+    ChunkStopsETX B X W (· = a) (fun y s => table ms (k + 3) (blockName "Hash#each_cons") [.ref "Hash" a, .int n]
+      { c with blk := some y } s) (fun _ => True) h (es.length + 1 - n)
+      (fun j H v => assocConsR es n h.length j H v ∧ HashHas H a es d) :=
+  chunkStopsETX_mono_R (fun _ _ _ hr => ⟨hr.1, hr.2.has⟩) (hash_each_cons_stopsETXI hms hn hn' hfuel haW hWt hh)
 
 /-- `hash_each_cons_stopsETXH` から、渡すときの Hash の中身（`HashHas`）を忘れた形（`chunkStopsETX_mono_R`）。 -/
 theorem hash_each_cons_stopsETX {B X : Prop} {W : Nat → Prop} {ms : Methods} {k n a : Nat} {es : List (Value × Value)} {d : Value}

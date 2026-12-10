@@ -3745,6 +3745,15 @@ def builtinClassNameE (own : String) (e : Expr) : Expr :=
   .ite (.isA e "NilClass") (.str "nil") (.ite (.isA e "TrueClass") (.str "true") (.ite (.isA e "FalseClass") (.str "false")
     (cmpClassE own e)))
 
+/-- Hash の `each_slice(n)` の区切りの大きさ（CRuby の `limit_by_enum_size`）: 受け手の `size` が `n` より小さく 0 より大きければ、
+区切りの大きさをその数にする。区切りが1つだけのとき、それは Hash を回している最中（`each` の中）に満ちて渡されるので、ブロックが
+新しいキーを足すと RuntimeError になる（docs/decisions/2026-12-10-hash-slice-cons-inner-add.md）。ほかの組み込みの受け手
+（Array は自前の `each_slice`、Range は書き換えられない）では見分けがつかないので Hash にだけ使う。 -/
+def hashSliceLimitE : Expr :=
+  .seq (.assign enumS (.send .self "size" []))
+    (.assign cmpA (.ite (.binop .lt (.var enumS) (.var cmpA))
+      (.ite (.binop .lt (.int 0) (.var enumS)) (.var enumS) (.var cmpA)) (.var cmpA)))
+
 /-- 足した Enumerable のメソッド（docs/decisions/2026-12-02-enum-more.md）。`sized` はクラスが `size` を定義するか
 （CRuby の `each_slice`・`each_cons` は `size` を呼ぶので、そのときは意味論の対象外）:
 - `min_by`・`max_by`: キーが最小・最大の最初の要素（`<=>` で比べる。空なら nil）
@@ -3785,11 +3794,12 @@ def enumMoreMethods (c : String) (sized : Bool) : Methods :=
            (.send (.var enumR) "[]=" [.send (.var enumY) "[]" [.int 0], .send (.var enumY) "[]" [.int 1]]))))),
    enumMethod c "each_slice" [cmpA] [] (enumSizeArgE "each_slice" "invalid slice size" (enumNeedBlockE "each_slice"
      (if sized then outOfModelE "Enumerable#each_slice in a class that defines size" else
-     (.seq (.assign enumR (.arr []))
+     let core : Expr := .seq (.assign enumR (.arr []))
        (.seq (enumEachE (.seq (enumPushE enumR (.var enumX))
            (.ite (.binop .eq (.send (.var enumR) "length" []) (.var cmpA))
              (.seq (.yield [.var enumR]) (.assign enumR (.arr []))) .nil)))
-         (.seq (.ite (.binop .gt (.send (.var enumR) "length" []) (.int 0)) (.yield [.var enumR]) .nil) .self)))))),
+         (.seq (.ite (.binop .gt (.send (.var enumR) "length" []) (.int 0)) (.yield [.var enumR]) .nil) .self))
+     if c = "Hash" then .seq hashSliceLimitE core else core))),
    enumMethod c "each_cons" [cmpA] [] (enumSizeArgE "each_cons" "invalid size" (enumNeedBlockE "each_cons"
      (if sized then outOfModelE "Enumerable#each_cons in a class that defines size" else
      (.seq (.assign enumR (.arr []))
