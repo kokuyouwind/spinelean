@@ -18,7 +18,8 @@ def program : Program := [
   .expr (.pOut [(.call "slice_both" [(.hash [.nil, (.int 0), (.int 1), (.int 1), (.int 2), (.int 2), (.int 0), (.int 3), (.int 3), (.int 4), (.int 0), (.int 5), (.int 4)]), (.int 2)])]),
   .expr (.pOut [(.call "slice_both" [(.hash [.nil, (.int 0), (.int 1), (.int 1), (.int 2), (.int 2), (.int 3), (.int 3), (.int 0), (.int 4), (.int 5), (.int 5), (.int 6), (.int 6), (.int 0), (.int 7), (.int 8)]), (.int 3)])]),
   .expr (.pOut [(.call "slice_both" [(.hash [.nil, (.int 0), (.int 3), (.int 1), (.int 0), (.int 2), (.int 0), (.int 3), (.int 0)]), (.int 1)])]),
-  .expr (.pOut [(.call "slice_both" [(.hash [.nil, (.int 0), (.int 4), (.int 1), (.int 5)]), (.int 2)]), (.call "slice_both" [(.hash [.nil, (.int 0), (.int 1), (.int 1), (.int 2), (.int 2), (.int 0)]), (.int 2)])])]
+  .expr (.pOut [(.call "slice_both" [(.hash [.nil, (.int 0), (.int 4), (.int 1), (.int 5)]), (.int 2)]), (.call "slice_both" [(.hash [.nil, (.int 0), (.int 1), (.int 1), (.int 2), (.int 2), (.int 0)]), (.int 2)])]),
+  .expr (.pOut [(.call "slice_both" [(.hash [.nil, (.int 0), (.int 7), (.int 1), (.int 8), (.int 2), (.int 9)]), (.int 5)]), (.call "slice_both" [(.hash [.nil, (.int 0), (.int 6)]), (.int 4)])])]
 
 end SpinelSem.FromRuby.HashSliceBoth
 

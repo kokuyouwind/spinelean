@@ -179,6 +179,7 @@ tests/programs/newton_sqrt.rb NewtonSqrt
 tests/programs/open_class.rb OpenClass
 tests/programs/p_trace.rb PTrace
 tests/programs/palindrome.rb Palindrome
+tests/programs/paren_seq_value.rb ParenSeqValue
 tests/programs/prime.rb Prime
 tests/programs/proc_return_guard.rb ProcReturnGuard
 tests/programs/range_ewi_next.rb RangeEwiNext
