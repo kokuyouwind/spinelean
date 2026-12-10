@@ -165,6 +165,7 @@ tests/programs/int_times.rb IntTimes
 tests/programs/light_fib.rb LightFib
 tests/programs/linked_list.rb LinkedList
 tests/programs/loop_hit.rb LoopHit
+tests/programs/loop_next.rb LoopNext
 tests/programs/loop_result.rb LoopResult
 tests/programs/map_mutating.rb MapMutating
 tests/programs/map_with_index_each.rb MapWithIndexEach
