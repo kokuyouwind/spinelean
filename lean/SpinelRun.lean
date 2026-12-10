@@ -588,7 +588,9 @@ partial def exprCode (lv : Nat) : Expr → Except String String
     pure s!"rescueExM (do\n{← blockCode (lv + 1) b}{indent lv}) {rescueArmsToLean arms} [\n{indent (lv + 1)}{(",\n" ++ indent (lv + 1)).intercalate bs}] {es} {he}"
   | .retry => pure "retryM"
   | .seq _ _ => throw "lean-code: `a; b` in expression position is not supported"
-  | .whileLoop _ _ | .doWhile _ _ => throw "lean-code: while in expression position is not supported"
+  -- `x = while ... end` など: while の値（`break` の値か nil）を使う
+  | .whileLoop c b => whileCode lv c b
+  | .doWhile b c => doWhileCode lv b c
 
 partial def argsCode (lv : Nat) (args : List Expr) : Except String String := do
   let xs ← args.mapM fun a => do
