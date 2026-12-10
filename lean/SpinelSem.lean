@@ -37,6 +37,7 @@ import SpinelSem.DSL
 import SpinelSem.DataLemmas
 import SpinelSem.DenoteProof
 import SpinelSem.DoWhileLemmas
+import SpinelSem.DoWhileNextLemmas
 import SpinelSem.DropWhileLemmas
 import SpinelSem.ElemsEachPushLemmas
 import SpinelSem.ElemsEachSetLemmas

@@ -587,7 +587,8 @@ partial def exprCode (lv : Nat) : Expr → Except String String
     let es ← if he then pure s!"(do\n{← blockCode (lv + 1) e}{indent lv})" else pure "(pure .nil)"
     pure s!"rescueExM (do\n{← blockCode (lv + 1) b}{indent lv}) {rescueArmsToLean arms} [\n{indent (lv + 1)}{(",\n" ++ indent (lv + 1)).intercalate bs}] {es} {he}"
   | .retry => pure "retryM"
-  | .seq _ _ => throw "lean-code: `a; b` in expression position is not supported"
+  -- `x = begin a; b end` など: 文を順に実行して最後の値を使う
+  | .seq a b => do pure s!"(do\n{← blockCode (lv + 1) (.seq a b)}{indent lv})"
   -- `x = while ... end` など: while の値（`break` の値か nil）を使う
   | .whileLoop c b => whileCode lv c b
   | .doWhile b c => doWhileCode lv b c
