@@ -41,6 +41,7 @@ import SpinelSem.DropWhileLemmas
 import SpinelSem.ElemsEachPushLemmas
 import SpinelSem.ElemsEachSetLemmas
 import SpinelSem.EndlessAseqLemmas
+import SpinelSem.EndlessFuelLemmas
 import SpinelSem.EndlessIndexLemmas
 import SpinelSem.EndlessRangeLemmas
 import SpinelSem.EndlessStepLemmas
