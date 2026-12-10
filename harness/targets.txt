@@ -141,6 +141,7 @@ tests/programs/hash_slice_cons_pred_uniq.rb HashSliceConsPredUniq
 tests/programs/hash_slice_cons_set_hash.rb HashSliceConsSetHash
 tests/programs/hash_slice_cons_wi_rev.rb HashSliceConsWiRev
 tests/programs/hash_slice_map_restore.rb HashSliceMapRestore
+tests/programs/hash_slice_tail.rb HashSliceTail
 tests/programs/hash_wi_rev.rb HashWiRev
 tests/programs/index_stats.rb IndexStats
 tests/programs/inherit.rb Inherit

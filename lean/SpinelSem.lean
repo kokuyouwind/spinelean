@@ -108,6 +108,7 @@ import SpinelSem.HashSliceConsContentsLemmas
 import SpinelSem.HashSliceConsDirectLemmas
 import SpinelSem.HashSliceConsEachLemmas
 import SpinelSem.HashSliceConsWiRevLemmas
+import SpinelSem.HashSliceMutLemmas
 import SpinelSem.Lemmas
 import SpinelSem.LiftProof
 import SpinelSem.MapExcLemmas
