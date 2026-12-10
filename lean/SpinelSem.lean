@@ -1,6 +1,7 @@
 import SpinelSem.ArrConsEnumrLemmas
 import SpinelSem.ArrEachGrowLemmas
 import SpinelSem.ArrFindLemmas
+import SpinelSem.ArrIterGrowLemmas
 import SpinelSem.ArrSliceEnumrLemmas
 import SpinelSem.ArrSliceGrowLemmas
 import SpinelSem.ArrayEqLemmas
