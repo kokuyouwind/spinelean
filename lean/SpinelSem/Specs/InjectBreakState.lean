@@ -17,7 +17,7 @@ import SpinelSem.Specs.InjectBreak
 
 namespace SpinelSem.Specs.InjectBreakState
 
-open SpinelSem SpinelSem.FromRuby SpinelSem.Specs.InjectBreak
+open SpinelSem SpinelSem.FromRuby
 
 /-- **tests/programs/inject_break_state.rb 全体の出力**（CRuby モードと Spinel モードで同じ） -/
 theorem program_output (m : IntMode) :
@@ -28,6 +28,8 @@ theorem program_output (m : IntMode) :
   · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
+
+open SpinelSem.Specs.InjectBreak
 
 
 /-! ## seen_until(xs, u) -/
