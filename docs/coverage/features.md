@@ -6,8 +6,8 @@
 
 | | 割合 | | 🟢 | 🟡 | 🔴 | ⚪ |
 | --- | ---: | --- | ---: | ---: | ---: | ---: |
-| 文法要素 | 68.6% | `███████░░░` | 59 | 0 | 25 | 2 |
-| クラスとメソッド | 26.7% | `███░░░░░░░` | 294 | 35 | 834 | 235 |
+| 文法要素 | 69.8% | `███████░░░` | 60 | 0 | 24 | 2 |
+| クラスとメソッド | 30.7% | `███░░░░░░░` | 339 | 39 | 785 | 235 |
 
 ## 文法要素
 
@@ -21,7 +21,7 @@
 | 型 | 41.7% | `████░░░░░░` | 10 | 0 | 14 | 1 |
 | 表示 | 50.0% | `█████░░░░░` | 1 | 0 | 1 | 0 |
 | グローバル変数 | 100.0% | `██████████` | 1 | 0 | 0 | 0 |
-| 文字列 | 50.0% | `█████░░░░░` | 2 | 0 | 2 | 0 |
+| 文字列 | 75.0% | `████████░░` | 3 | 0 | 1 | 0 |
 | 正規表現 | 0.0% | `░░░░░░░░░░` | 0 | 0 | 1 | 0 |
 | 入出力 | 42.9% | `████░░░░░░` | 3 | 0 | 4 | 0 |
 | FFI | — | `░░░░░░░░░░` | 0 | 0 | 0 | 1 |
@@ -155,14 +155,14 @@
 
 </details>
 
-<details><summary><b>文字列</b> 50.0% <code>█████░░░░░</code></summary>
+<details><summary><b>文字列</b> 75.0% <code>████████░░</code></summary>
 
 | 項目 | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
 | 式展開 | 🟢 済 | 1 / 1 |  |
 | split | 🟢 済 | 1 / 1 |  |
 | tr | 🔴 未 | 0 / 1 | 組み込みメソッド `tr` は spinelean の Ruby にありません |
-| ljust / rjust / center | 🔴 未 | 0 / 1 | 組み込みメソッド `ljust` は spinelean の Ruby にありません |
+| ljust / rjust / center | 🟢 済 | 1 / 1 |  |
 
 </details>
 
@@ -202,8 +202,8 @@
 | --- | ---: | --- | ---: | ---: | ---: | ---: |
 | Integer | 53.7% | `█████░░░░░` | 45 | 2 | 39 | 6 |
 | Float | 55.9% | `██████░░░░` | 34 | 4 | 25 | 4 |
-| String | 21.9% | `██░░░░░░░░` | 31 | 3 | 92 | 13 |
-| Symbol | 31.4% | `███░░░░░░░` | 11 | 0 | 22 | 2 |
+| String | 43.8% | `████░░░░░░` | 58 | 7 | 61 | 13 |
+| Symbol | 88.6% | `█████████░` | 29 | 0 | 4 | 2 |
 | Array | 45.9% | `█████░░░░░` | 52 | 9 | 59 | 18 |
 | Hash | 27.5% | `███░░░░░░░` | 28 | 6 | 71 | 16 |
 | Range | 69.4% | `███████░░░` | 42 | 7 | 14 | 12 |
@@ -302,11 +302,11 @@
 | `abs2` | 🔴 未 | 0 / 1 | `p(x.abs2)` 意味論の対象外 |
 | `angle` | 🔴 未 | 0 / 1 | `p(x.angle)` 組み込みメソッド `angle` は spinelean の Ruby にありません |
 | `arg` | 🔴 未 | 0 / 1 | `p(x.arg)` 組み込みメソッド `arg` は spinelean の Ruby にありません |
-| `between?` | 🔴 未 | 0 / 1 | `p(x.between?(5, 2))` 組み込みメソッド `between?` は spinelean の Ruby にありません |
-| `clamp` | 🔴 未 | 0 / 1 | `p(x.clamp(2.5, 5))` 組み込みメソッド `clamp` は spinelean の Ruby にありません |
+| `between?` | 🔴 未 | 0 / 1 | `p(x.between?(5, 2))` 意味論の対象外 |
+| `clamp` | 🔴 未 | 0 / 1 | `p(x.clamp(2.5, 5))` 意味論の対象外 |
 | `conj` | 🔴 未 | 0 / 1 | `p(x.conj)` 組み込みメソッド `conj` は spinelean の Ruby にありません |
 | `conjugate` | 🔴 未 | 0 / 1 | `p(x.conjugate)` 組み込みメソッド `conjugate` は spinelean の Ruby にありません |
-| `eql?` | 🔴 未 | 0 / 1 | `p(x.eql?(5))` 組み込みメソッド `eql?` は spinelean の Ruby にありません |
+| `eql?` | 🔴 未 | 0 / 1 | `p(x.eql?(5))` 意味論の対象外 |
 | `finite?` | 🟢 済 | 1 / 1 |  |
 | `i` | 🔴 未 | 0 / 1 | `p(x.i)` 組み込みメソッド `i` は spinelean の Ruby にありません |
 | `imag` | 🔴 未 | 0 / 1 | `p(x.imag)` 組み込みメソッド `imag` は spinelean の Ruby にありません |
@@ -353,7 +353,7 @@
 | `coerce` | 🔴 未 | 0 / 1 | `p(x.coerce(1.5))` 組み込みメソッド `coerce` は spinelean の Ruby にありません |
 | `denominator` | 🔴 未 | 0 / 1 | `p(x.denominator)` 組み込みメソッド `denominator` は spinelean の Ruby にありません |
 | `divmod` | 🔴 未 | 0 / 1 | `p(x.divmod(1.5))` 組み込みメソッド `divmod` は spinelean の Ruby にありません |
-| `eql?` | 🔴 未 | 0 / 1 | `p(x.eql?(1.5))` 組み込みメソッド `eql?` は spinelean の Ruby にありません |
+| `eql?` | 🔴 未 | 0 / 1 | `p(x.eql?(1.5))` 意味論の対象外 |
 | `fdiv` | 🟢 済 | 1 / 1 |  |
 | `finite?` | 🟢 済 | 1 / 1 |  |
 | `floor` | 🟡 一部 | 1 / 2 | `p(x.floor(1.5))` 意味論の対象外 |
@@ -380,8 +380,8 @@
 | `zero?` | 🟢 済 | 1 / 1 |  |
 | `+@` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `abs2` | 🟢 済 | 1 / 1 |  |
-| `between?` | 🔴 未 | 0 / 1 | `p(x.between?(1.5, 4.0))` 組み込みメソッド `between?` は spinelean の Ruby にありません |
-| `clamp` | 🔴 未 | 0 / 1 | `p(x.clamp(1.5, 4.0))` 組み込みメソッド `clamp` は spinelean の Ruby にありません |
+| `between?` | 🔴 未 | 0 / 1 | `p(x.between?(1.5, 4.0))` 意味論の対象外 |
+| `clamp` | 🔴 未 | 0 / 1 | `p(x.clamp(1.5, 4.0))` 意味論の対象外 |
 | `conj` | 🔴 未 | 0 / 1 | `p(x.conj)` 組み込みメソッド `conj` は spinelean の Ruby にありません |
 | `conjugate` | 🔴 未 | 0 / 1 | `p(x.conjugate)` 組み込みメソッド `conjugate` は spinelean の Ruby にありません |
 | `div` | 🟢 済 | 1 / 1 |  |
@@ -402,7 +402,7 @@
 
 </details>
 
-<details><summary><b>String</b> 21.9% <code>██░░░░░░░░</code></summary>
+<details><summary><b>String</b> 43.8% <code>████░░░░░░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -414,30 +414,30 @@
 | `<<` | 🟢 済 | 1 / 1 |  |
 | `<=>` | 🟢 済 | 1 / 1 |  |
 | `==` | 🟢 済 | 1 / 1 |  |
-| `===` | 🔴 未 | 0 / 1 | `p(x === "l")` 意味論の対象外 |
+| `===` | 🟢 済 | 1 / 1 |  |
 | `=~` | 🔴 未 | 0 / 1 | `p(x =~ /l/)` Prism::RegularExpressionNode |
-| `[]` | 🔴 未 | 0 / 1 | `p(x["l"])` 意味論の対象外 |
+| `[]` | 🟢 済 | 1 / 1 |  |
 | `[]=` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `append_as_bytes` | 🔴 未 | 0 / 3 | `p(x.append_as_bytes)` 組み込みメソッド `append_as_bytes` は spinelean の Ruby にありません |
-| `ascii_only?` | 🔴 未 | 0 / 1 | `p(x.ascii_only?)` 組み込みメソッド `ascii_only?` は spinelean の Ruby にありません |
+| `ascii_only?` | 🟢 済 | 1 / 1 |  |
 | `b` | 🔴 未 | 0 / 1 | `p(x.b)` 組み込みメソッド `b` は spinelean の Ruby にありません |
 | `byteindex` | 🔴 未 | 0 / 1 | `p(x.byteindex("l"))` 組み込みメソッド `byteindex` は spinelean の Ruby にありません |
 | `byterindex` | 🔴 未 | 0 / 1 | `p(x.byterindex("l"))` 組み込みメソッド `byterindex` は spinelean の Ruby にありません |
 | `bytes` | 🔴 未 | 0 / 2 | `p(x.bytes)` 組み込みメソッド `bytes` は spinelean の Ruby にありません |
-| `bytesize` | 🔴 未 | 0 / 1 | `p(x.bytesize)` 組み込みメソッド `bytesize` は spinelean の Ruby にありません |
+| `bytesize` | 🟢 済 | 1 / 1 |  |
 | `byteslice` | 🔴 未 | 0 / 1 | `p(x.byteslice(2))` 組み込みメソッド `byteslice` は spinelean の Ruby にありません |
 | `bytesplice` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `capitalize` | 🔴 未 | 0 / 1 | `p(x.capitalize)` 組み込みメソッド `capitalize` は spinelean の Ruby にありません |
+| `capitalize` | 🟢 済 | 1 / 1 |  |
 | `capitalize!` | 🔴 未 | 0 / 1 | `p(x.capitalize!)` 組み込みメソッド `capitalize!` は spinelean の Ruby にありません |
-| `casecmp` | 🔴 未 | 0 / 1 | `p(x.casecmp("l"))` 組み込みメソッド `casecmp` は spinelean の Ruby にありません |
-| `casecmp?` | 🔴 未 | 0 / 1 | `p(x.casecmp?("l"))` 組み込みメソッド `casecmp?` は spinelean の Ruby にありません |
-| `center` | 🔴 未 | 0 / 2 | `p(x.center(2))` 組み込みメソッド `center` は spinelean の Ruby にありません |
+| `casecmp` | 🟢 済 | 1 / 1 |  |
+| `casecmp?` | 🟢 済 | 1 / 1 |  |
+| `center` | 🟢 済 | 2 / 2 |  |
 | `chars` | 🟡 一部 | 1 / 2 | `p(x.chars { \|v\| v })` ブロックつきの `chars` は spinelean の Ruby にありません |
-| `chomp` | 🔴 未 | 0 / 2 | `p(x.chomp)` 組み込みメソッド `chomp` は spinelean の Ruby にありません |
+| `chomp` | 🟢 済 | 2 / 2 |  |
 | `chomp!` | 🔴 未 | 0 / 2 | `p(x.chomp!)` 組み込みメソッド `chomp!` は spinelean の Ruby にありません |
-| `chop` | 🔴 未 | 0 / 1 | `p(x.chop)` 組み込みメソッド `chop` は spinelean の Ruby にありません |
+| `chop` | 🟢 済 | 1 / 1 |  |
 | `chop!` | 🔴 未 | 0 / 1 | `p(x.chop!)` 組み込みメソッド `chop!` は spinelean の Ruby にありません |
-| `chr` | 🔴 未 | 0 / 1 | `p(x.chr)` 意味論の対象外 |
+| `chr` | 🟢 済 | 1 / 1 |  |
 | `clear` | 🟢 済 | 1 / 1 |  |
 | `codepoints` | 🔴 未 | 0 / 2 | `p(x.codepoints)` 組み込みメソッド `codepoints` は spinelean の Ruby にありません |
 | `concat` | 🟢 済 | 3 / 3 |  |
@@ -446,9 +446,9 @@
 | `dedup` | 🔴 未 | 0 / 1 | `p(x.dedup)` 組み込みメソッド `dedup` は spinelean の Ruby にありません |
 | `delete` | 🔴 未 | 0 / 2 | `p(x.delete("l"))` 意味論の対象外 |
 | `delete!` | 🔴 未 | 0 / 2 | `p(x.delete!("l"))` 組み込みメソッド `delete!` は spinelean の Ruby にありません |
-| `delete_prefix` | 🔴 未 | 0 / 1 | `p(x.delete_prefix("l"))` 組み込みメソッド `delete_prefix` は spinelean の Ruby にありません |
+| `delete_prefix` | 🟢 済 | 1 / 1 |  |
 | `delete_prefix!` | 🔴 未 | 0 / 1 | `p(x.delete_prefix!("l"))` 組み込みメソッド `delete_prefix!` は spinelean の Ruby にありません |
-| `delete_suffix` | 🔴 未 | 0 / 1 | `p(x.delete_suffix("l"))` 組み込みメソッド `delete_suffix` は spinelean の Ruby にありません |
+| `delete_suffix` | 🟢 済 | 1 / 1 |  |
 | `delete_suffix!` | 🔴 未 | 0 / 1 | `p(x.delete_suffix!("l"))` 組み込みメソッド `delete_suffix!` は spinelean の Ruby にありません |
 | `downcase` | 🟢 済 | 1 / 1 |  |
 | `downcase!` | 🟢 済 | 1 / 1 |  |
@@ -462,23 +462,23 @@
 | `encode` | 🔴 未 | 0 / 1 | `p(x.encode)` 組み込みメソッド `encode` は spinelean の Ruby にありません |
 | `encode!` | 🔴 未 | 0 / 1 | `p(x.encode!)` 組み込みメソッド `encode!` は spinelean の Ruby にありません |
 | `encoding` | 🔴 未 | 0 / 1 | `p(x.encoding)` 組み込みメソッド `encoding` は spinelean の Ruby にありません |
-| `end_with?` | 🔴 未 | 0 / 3 | `p(x.end_with?)` 組み込みメソッド `end_with?` は spinelean の Ruby にありません |
-| `eql?` | 🔴 未 | 0 / 1 | `p(x.eql?("l"))` 組み込みメソッド `eql?` は spinelean の Ruby にありません |
+| `end_with?` | 🟢 済 | 3 / 3 |  |
+| `eql?` | 🟢 済 | 1 / 1 |  |
 | `force_encoding` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `getbyte` | 🔴 未 | 0 / 1 | `p(x.getbyte(2))` 組み込みメソッド `getbyte` は spinelean の Ruby にありません |
+| `getbyte` | 🟢 済 | 1 / 1 |  |
 | `grapheme_clusters` | 🔴 未 | 0 / 2 | `p(x.grapheme_clusters)` 組み込みメソッド `grapheme_clusters` は spinelean の Ruby にありません |
 | `gsub` | 🔴 未 | 0 / 2 | `p(x.gsub("l", "lo"))` 組み込みメソッド `gsub` は spinelean の Ruby にありません |
 | `gsub!` | 🔴 未 | 0 / 2 | `p(x.gsub!("l", "lo"))` 組み込みメソッド `gsub!` は spinelean の Ruby にありません |
 | `hex` | 🔴 未 | 0 / 1 | `p(x.hex)` 組み込みメソッド `hex` は spinelean の Ruby にありません |
 | `include?` | 🟢 済 | 1 / 1 |  |
-| `index` | 🔴 未 | 0 / 1 | `p(x.index("l"))` 意味論の対象外 |
+| `index` | 🟢 済 | 1 / 1 |  |
 | `insert` | 🟢 済 | 1 / 1 |  |
 | `inspect` | 🟢 済 | 1 / 1 |  |
-| `intern` | 🔴 未 | 0 / 1 | `p(x.intern)` 組み込みメソッド `intern` は spinelean の Ruby にありません |
+| `intern` | 🟢 済 | 1 / 1 |  |
 | `length` | 🟢 済 | 1 / 1 |  |
 | `lines` | 🔴 未 | 0 / 3 | `p(x.lines)` 組み込みメソッド `lines` は spinelean の Ruby にありません |
-| `ljust` | 🔴 未 | 0 / 2 | `p(x.ljust(2))` 組み込みメソッド `ljust` は spinelean の Ruby にありません |
-| `lstrip` | 🔴 未 | 0 / 3 | `p(x.lstrip)` 組み込みメソッド `lstrip` は spinelean の Ruby にありません |
+| `ljust` | 🟢 済 | 2 / 2 |  |
+| `lstrip` | 🟡 一部 | 1 / 3 | `p(x.lstrip("l"))` 意味論の対象外 |
 | `lstrip!` | 🔴 未 | 0 / 3 | `p(x.lstrip!)` 組み込みメソッド `lstrip!` は spinelean の Ruby にありません |
 | `match` | 🔴 未 | 0 / 1 | `p(x.match("l"))` 組み込みメソッド `match` は spinelean の Ruby にありません |
 | `match?` | 🔴 未 | 0 / 1 | `p(x.match?("l"))` 組み込みメソッド `match?` は spinelean の Ruby にありません |
@@ -491,37 +491,37 @@
 | `replace` | 🟢 済 | 1 / 1 |  |
 | `reverse` | 🟢 済 | 1 / 1 |  |
 | `reverse!` | 🔴 未 | 0 / 1 | `p(x.reverse!)` 組み込みメソッド `reverse!` は spinelean の Ruby にありません |
-| `rindex` | 🔴 未 | 0 / 1 | `p(x.rindex("l"))` 組み込みメソッド `rindex` は spinelean の Ruby にありません |
-| `rjust` | 🔴 未 | 0 / 2 | `p(x.rjust(2))` 組み込みメソッド `rjust` は spinelean の Ruby にありません |
+| `rindex` | 🟢 済 | 1 / 1 |  |
+| `rjust` | 🟢 済 | 2 / 2 |  |
 | `rpartition` | 🔴 未 | 0 / 1 | `p(x.rpartition("l"))` 組み込みメソッド `rpartition` は spinelean の Ruby にありません |
-| `rstrip` | 🔴 未 | 0 / 3 | `p(x.rstrip)` 組み込みメソッド `rstrip` は spinelean の Ruby にありません |
+| `rstrip` | 🟡 一部 | 1 / 3 | `p(x.rstrip("l"))` 意味論の対象外 |
 | `rstrip!` | 🔴 未 | 0 / 3 | `p(x.rstrip!)` 組み込みメソッド `rstrip!` は spinelean の Ruby にありません |
 | `scan` | 🔴 未 | 0 / 2 | `p(x.scan("l"))` 組み込みメソッド `scan` は spinelean の Ruby にありません |
 | `scrub` | 🔴 未 | 0 / 2 | `p(x.scrub)` 組み込みメソッド `scrub` は spinelean の Ruby にありません |
 | `scrub!` | 🔴 未 | 0 / 2 | `p(x.scrub!)` 組み込みメソッド `scrub!` は spinelean の Ruby にありません |
 | `setbyte` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `size` | 🟢 済 | 1 / 1 |  |
-| `slice` | 🔴 未 | 0 / 1 | `p(x.slice("l"))` 組み込みメソッド `slice` は spinelean の Ruby にありません |
+| `slice` | 🟢 済 | 1 / 1 |  |
 | `slice!` | 🔴 未 | 0 / 1 | `p(x.slice!("l"))` 組み込みメソッド `slice!` は spinelean の Ruby にありません |
 | `split` | 🟡 一部 | 2 / 3 | `p(x.split { \|v\| v })` ブロックつきの `split` は spinelean の Ruby にありません |
-| `squeeze` | 🔴 未 | 0 / 3 | `p(x.squeeze)` 組み込みメソッド `squeeze` は spinelean の Ruby にありません |
+| `squeeze` | 🟡 一部 | 1 / 3 | `p(x.squeeze("l"))` 意味論の対象外 |
 | `squeeze!` | 🔴 未 | 0 / 3 | `p(x.squeeze!)` 組み込みメソッド `squeeze!` は spinelean の Ruby にありません |
-| `start_with?` | 🔴 未 | 0 / 3 | `p(x.start_with?)` 組み込みメソッド `start_with?` は spinelean の Ruby にありません |
-| `strip` | 🔴 未 | 0 / 3 | `p(x.strip)` 組み込みメソッド `strip` は spinelean の Ruby にありません |
+| `start_with?` | 🟢 済 | 3 / 3 |  |
+| `strip` | 🟡 一部 | 1 / 3 | `p(x.strip("l"))` 意味論の対象外 |
 | `strip!` | 🔴 未 | 0 / 3 | `p(x.strip!)` 組み込みメソッド `strip!` は spinelean の Ruby にありません |
 | `sub` | 🔴 未 | 0 / 2 | `p(x.sub("l", "lo"))` 組み込みメソッド `sub` は spinelean の Ruby にありません |
 | `sub!` | 🔴 未 | 0 / 2 | `p(x.sub!("l", "lo"))` 組み込みメソッド `sub!` は spinelean の Ruby にありません |
 | `succ` | 🟢 済 | 1 / 1 |  |
 | `succ!` | 🔴 未 | 0 / 1 | `p(x.succ!)` 組み込みメソッド `succ!` は spinelean の Ruby にありません |
 | `sum` | 🔴 未 | 0 / 2 | `p(x.sum)` 意味論の対象外 |
-| `swapcase` | 🔴 未 | 0 / 1 | `p(x.swapcase)` 組み込みメソッド `swapcase` は spinelean の Ruby にありません |
+| `swapcase` | 🟢 済 | 1 / 1 |  |
 | `swapcase!` | 🔴 未 | 0 / 1 | `p(x.swapcase!)` 組み込みメソッド `swapcase!` は spinelean の Ruby にありません |
 | `to_c` | 🔴 未 | 0 / 1 | `p(x.to_c)` 組み込みメソッド `to_c` は spinelean の Ruby にありません |
 | `to_f` | 🔴 未 | 0 / 1 | `p(x.to_f)` 意味論の対象外 |
 | `to_i` | 🟡 一部 | 1 / 2 | `p(x.to_i(2))` 意味論の対象外 |
 | `to_r` | 🔴 未 | 0 / 1 | `p(x.to_r)` 組み込みメソッド `to_r` は spinelean の Ruby にありません |
 | `to_s` | 🟢 済 | 1 / 1 |  |
-| `to_str` | 🔴 未 | 0 / 1 | `p(x.to_str)` 組み込みメソッド `to_str` は spinelean の Ruby にありません |
+| `to_str` | 🟢 済 | 1 / 1 |  |
 | `to_sym` | 🟢 済 | 1 / 1 |  |
 | `tr` | 🔴 未 | 0 / 1 | `p(x.tr("l", "lo"))` 組み込みメソッド `tr` は spinelean の Ruby にありません |
 | `tr!` | ⚪ Spinel で動かず | 0 / 0 | `p(x.tr!("l", "lo"))` Spinel: 出力が CRuby と違う |
@@ -541,52 +541,52 @@
 | `<=` | 🟢 済 | 1 / 1 |  |
 | `>` | 🟢 済 | 1 / 1 |  |
 | `>=` | 🟢 済 | 1 / 1 |  |
-| `between?` | 🔴 未 | 0 / 1 | `p(x.between?("l", "lo"))` 組み込みメソッド `between?` は spinelean の Ruby にありません |
-| `clamp` | 🔴 未 | 0 / 1 | `p(x.clamp("l", "lo"))` 組み込みメソッド `clamp` は spinelean の Ruby にありません |
+| `between?` | 🟢 済 | 1 / 1 |  |
+| `clamp` | 🟢 済 | 1 / 1 |  |
 | `parse_csv` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `to_json` | ⚪ 数えられず | 0 / 0 | `p(x.to_json)` CRuby 単体では例外になった |
 
 </details>
 
-<details><summary><b>Symbol</b> 31.4% <code>███░░░░░░░</code></summary>
+<details><summary><b>Symbol</b> 88.6% <code>█████████░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
 | `<=>` | 🟢 済 | 1 / 1 |  |
 | `==` | 🟢 済 | 1 / 1 |  |
-| `===` | 🔴 未 | 0 / 1 | `p(x === :he)` 意味論の対象外 |
+| `===` | 🟢 済 | 1 / 1 |  |
 | `=~` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `[]` | 🔴 未 | 0 / 1 | `p(x[2])` 意味論の対象外 |
-| `capitalize` | 🔴 未 | 0 / 1 | `p(x.capitalize)` 組み込みメソッド `capitalize` は spinelean の Ruby にありません |
-| `casecmp` | 🔴 未 | 0 / 1 | `p(x.casecmp(:he))` 組み込みメソッド `casecmp` は spinelean の Ruby にありません |
-| `casecmp?` | 🔴 未 | 0 / 1 | `p(x.casecmp?(:he))` 組み込みメソッド `casecmp?` は spinelean の Ruby にありません |
-| `downcase` | 🔴 未 | 0 / 1 | `p(x.downcase)` 意味論の対象外 |
-| `empty?` | 🔴 未 | 0 / 1 | `p(x.empty?)` 意味論の対象外 |
+| `[]` | 🟢 済 | 1 / 1 |  |
+| `capitalize` | 🟢 済 | 1 / 1 |  |
+| `casecmp` | 🟢 済 | 1 / 1 |  |
+| `casecmp?` | 🟢 済 | 1 / 1 |  |
+| `downcase` | 🟢 済 | 1 / 1 |  |
+| `empty?` | 🟢 済 | 1 / 1 |  |
 | `encoding` | 🔴 未 | 0 / 1 | `p(x.encoding)` 組み込みメソッド `encoding` は spinelean の Ruby にありません |
-| `end_with?` | 🔴 未 | 0 / 2 | `p(x.end_with?)` 組み込みメソッド `end_with?` は spinelean の Ruby にありません |
-| `id2name` | 🔴 未 | 0 / 1 | `p(x.id2name)` 組み込みメソッド `id2name` は spinelean の Ruby にありません |
+| `end_with?` | 🟢 済 | 2 / 2 |  |
+| `id2name` | 🟢 済 | 1 / 1 |  |
 | `inspect` | 🟢 済 | 1 / 1 |  |
-| `intern` | 🔴 未 | 0 / 1 | `p(x.intern)` 組み込みメソッド `intern` は spinelean の Ruby にありません |
+| `intern` | 🔴 未 | 0 / 1 | `p(x.intern)` 意味論の対象外 |
 | `length` | 🟢 済 | 1 / 1 |  |
 | `match` | 🔴 未 | 0 / 1 | `p(x.match("l"))` 組み込みメソッド `match` は spinelean の Ruby にありません |
 | `match?` | 🔴 未 | 0 / 1 | `p(x.match?("l"))` 組み込みメソッド `match?` は spinelean の Ruby にありません |
-| `name` | 🔴 未 | 0 / 1 | `p(x.name)` 組み込みメソッド `name` は spinelean の Ruby にありません |
-| `next` | 🔴 未 | 0 / 1 | `p(x.next)` 意味論の対象外 |
+| `name` | 🟢 済 | 1 / 1 |  |
+| `next` | 🟢 済 | 1 / 1 |  |
 | `size` | 🟢 済 | 1 / 1 |  |
-| `slice` | 🔴 未 | 0 / 1 | `p(x.slice(2))` 組み込みメソッド `slice` は spinelean の Ruby にありません |
-| `start_with?` | 🔴 未 | 0 / 2 | `p(x.start_with?)` 組み込みメソッド `start_with?` は spinelean の Ruby にありません |
-| `succ` | 🔴 未 | 0 / 1 | `p(x.succ)` 意味論の対象外 |
-| `swapcase` | 🔴 未 | 0 / 1 | `p(x.swapcase)` 組み込みメソッド `swapcase` は spinelean の Ruby にありません |
+| `slice` | 🟢 済 | 1 / 1 |  |
+| `start_with?` | 🟢 済 | 2 / 2 |  |
+| `succ` | 🟢 済 | 1 / 1 |  |
+| `swapcase` | 🟢 済 | 1 / 1 |  |
 | `to_proc` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `to_s` | 🟢 済 | 1 / 1 |  |
 | `to_sym` | 🟢 済 | 1 / 1 |  |
-| `upcase` | 🔴 未 | 0 / 1 | `p(x.upcase)` 意味論の対象外 |
+| `upcase` | 🟢 済 | 1 / 1 |  |
 | `<` | 🟢 済 | 1 / 1 |  |
 | `<=` | 🟢 済 | 1 / 1 |  |
 | `>` | 🟢 済 | 1 / 1 |  |
 | `>=` | 🟢 済 | 1 / 1 |  |
-| `between?` | 🔴 未 | 0 / 1 | `p(x.between?(:he, :lo))` 組み込みメソッド `between?` は spinelean の Ruby にありません |
-| `clamp` | 🔴 未 | 0 / 1 | `p(x.clamp(:he, :lo))` 組み込みメソッド `clamp` は spinelean の Ruby にありません |
+| `between?` | 🟢 済 | 1 / 1 |  |
+| `clamp` | 🟢 済 | 1 / 1 |  |
 
 </details>
 
@@ -631,7 +631,7 @@
 | `each` | 🟢 済 | 1 / 1 |  |
 | `each_index` | 🔴 未 | 0 / 1 | `p(x.each_index { \|v\| v })` ブロックつきの `each_index` は spinelean の Ruby にありません |
 | `empty?` | 🟢 済 | 1 / 1 |  |
-| `eql?` | 🔴 未 | 0 / 1 | `p(x.eql?([1, 4]))` 組み込みメソッド `eql?` は spinelean の Ruby にありません |
+| `eql?` | 🔴 未 | 0 / 1 | `p(x.eql?([1, 4]))` 意味論の対象外 |
 | `fetch` | 🔴 未 | 0 / 2 | `p(x.fetch(2))` 意味論の対象外 |
 | `fetch_values` | 🔴 未 | 0 / 2 | `p(x.fetch_values)` 組み込みメソッド `fetch_values` は spinelean の Ruby にありません |
 | `fill` | 🔴 未 | 0 / 3 | `p(x.fill([1, 4]))` 組み込みメソッド `fill` は spinelean の Ruby にありません |
@@ -675,14 +675,14 @@
 | `reverse!` | 🔴 未 | 0 / 1 | `p(x.reverse!)` 組み込みメソッド `reverse!` は spinelean の Ruby にありません |
 | `reverse_each` | 🟢 済 | 1 / 1 |  |
 | `rfind` | 🔴 未 | 0 / 1 | `p(x.rfind { \|v\| v })` ブロックつきの `rfind` は spinelean の Ruby にありません |
-| `rindex` | 🔴 未 | 0 / 2 | `p(x.rindex([1, 4]))` 組み込みメソッド `rindex` は spinelean の Ruby にありません |
+| `rindex` | 🔴 未 | 0 / 2 | `p(x.rindex([1, 4]))` 意味論の対象外 |
 | `rotate` | 🟢 済 | 2 / 2 |  |
 | `rotate!` | 🟢 済 | 2 / 2 |  |
 | `select` | 🟢 済 | 1 / 1 |  |
 | `select!` | 🔴 未 | 0 / 1 | `p(x.select! { \|v\| v })` ブロックつきの `select!` は spinelean の Ruby にありません |
 | `shift` | 🟢 済 | 2 / 2 |  |
 | `size` | 🟢 済 | 1 / 1 |  |
-| `slice` | 🔴 未 | 0 / 2 | `p(x.slice(2))` 組み込みメソッド `slice` は spinelean の Ruby にありません |
+| `slice` | 🔴 未 | 0 / 2 | `p(x.slice(2))` 意味論の対象外 |
 | `slice!` | 🔴 未 | 0 / 2 | `p(x.slice!(2))` 組み込みメソッド `slice!` は spinelean の Ruby にありません |
 | `sort` | 🟡 一部 | 1 / 2 | `p(x.sort { \|v\| v })` 意味論の対象外 |
 | `sort!` | 🔴 未 | 0 / 2 | `p(x.sort!)` 組み込みメソッド `sort!` は spinelean の Ruby にありません |
@@ -766,7 +766,7 @@
 | `each_pair` | 🔴 未 | 0 / 1 | `p(x.each_pair { \|v\| v })` 意味論の対象外 |
 | `each_value` | 🔴 未 | 0 / 1 | `p(x.each_value { \|v\| v })` ブロックつきの `each_value` は spinelean の Ruby にありません |
 | `empty?` | 🟢 済 | 1 / 1 |  |
-| `eql?` | 🔴 未 | 0 / 1 | `p(x.eql?({ c: 3 }))` 組み込みメソッド `eql?` は spinelean の Ruby にありません |
+| `eql?` | 🔴 未 | 0 / 1 | `p(x.eql?({ c: 3 }))` 意味論の対象外 |
 | `except` | 🔴 未 | 0 / 3 | `p(x.except)` 組み込みメソッド `except` は spinelean の Ruby にありません |
 | `fetch` | 🟡 一部 | 1 / 2 | `p(x.fetch({ c: 3 }, { a: 5 }))` 意味論の対象外 |
 | `fetch_values` | 🔴 未 | 0 / 2 | `p(x.fetch_values)` 組み込みメソッド `fetch_values` は spinelean の Ruby にありません |
@@ -795,7 +795,7 @@
 | `select!` | 🔴 未 | 0 / 1 | `p(x.select! { \|v\| v })` ブロックつきの `select!` は spinelean の Ruby にありません |
 | `shift` | 🔴 未 | 0 / 1 | `p(x.shift)` 意味論の対象外 |
 | `size` | 🟢 済 | 1 / 1 |  |
-| `slice` | 🔴 未 | 0 / 3 | `p(x.slice)` 組み込みメソッド `slice` は spinelean の Ruby にありません |
+| `slice` | 🔴 未 | 0 / 3 | `p(x.slice)` 意味論の対象外 |
 | `store` | 🔴 未 | 0 / 1 | `p(x.store({ c: 3 }, { a: 5 }))` 組み込みメソッド `store` は spinelean の Ruby にありません |
 | `to_a` | 🟢 済 | 1 / 1 |  |
 | `to_h` | 🔴 未 | 0 / 1 | `p(x.to_h)` 意味論の対象外 |
@@ -877,7 +877,7 @@
 | `each` | 🟢 済 | 1 / 1 |  |
 | `end` | 🟢 済 | 1 / 1 |  |
 | `entries` | 🟢 済 | 1 / 1 |  |
-| `eql?` | 🔴 未 | 0 / 1 | `p(x.eql?((2..3)))` 組み込みメソッド `eql?` は spinelean の Ruby にありません |
+| `eql?` | 🔴 未 | 0 / 1 | `p(x.eql?((2..3)))` 意味論の対象外 |
 | `exclude_end?` | 🟢 済 | 1 / 1 |  |
 | `first` | 🟢 済 | 2 / 2 |  |
 | `include?` | 🟢 済 | 1 / 1 |  |
@@ -991,7 +991,7 @@
 | `>>` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `arity` | 🔴 未 | 0 / 1 | `p(x.arity)` 組み込みメソッド `arity` は spinelean の Ruby にありません |
 | `curry` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `eql?` | 🔴 未 | 0 / 1 | `p(x.eql?(proc { \|v\| v }))` 組み込みメソッド `eql?` は spinelean の Ruby にありません |
+| `eql?` | 🔴 未 | 0 / 1 | `p(x.eql?(proc { \|v\| v }))` 意味論の対象外 |
 | `inspect` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `lambda?` | 🔴 未 | 0 / 1 | `p(x.lambda?)` 組み込みメソッド `lambda?` は spinelean の Ruby にありません |
 | `parameters` | 🔴 未 | 0 / 1 | `p(x.parameters)` 組み込みメソッド `parameters` は spinelean の Ruby にありません |

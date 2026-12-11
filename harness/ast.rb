@@ -35,13 +35,17 @@ module SpinelAst
   # Integer の positive? negative? nonzero? integer? finite? infinite? pred div modulo remainder ceildiv を足した（docs/decisions/2026-12-11-int-queries.md）
   # Integer のビット演算 & | ^ >> bit_length allbits? anybits? nobits? を足した（<< と [] はもとからある。docs/decisions/2026-12-11-int-bits.md）
   # Float の magnitude nan? abs2 to_int next_float prev_float fdiv quo を足した（abs zero? positive? などは Integer と共通。docs/decisions/2026-12-11-float-queries.md）
+  # String と Symbol の strip から rindex までと Symbol の name id2name を足した（between? clamp は COMPARABLE_METHODS。docs/decisions/2026-12-11-string-queries.md）
   SENDS = %w[length [] to_s to_i size []= push pop shift unshift prepend insert rotate rotate! to_f floor ceil round call include? member? cover? === first last truncate
              empty? key? has_key? fetch delete keys values sum count min max sort inspect
              << join reverse even? odd? zero? abs chr ord upcase downcase split chars to_sym message <=>
              begin end exclude_end? succ +@ ~ concat dup replace clear upcase! downcase!
              positive? negative? nonzero? integer? finite? infinite? pred div modulo remainder ceildiv
              & | ^ >> bit_length allbits? anybits? nobits?
-             magnitude nan? abs2 to_int next_float prev_float fdiv quo].freeze
+             magnitude nan? abs2 to_int next_float prev_float fdiv quo
+             strip lstrip rstrip chomp chop capitalize swapcase squeeze to_str intern bytesize ascii_only? getbyte slice
+             ljust rjust center eql? casecmp casecmp? start_with? end_with? delete_prefix delete_suffix index rindex
+             name id2name between? clamp].freeze
   # `to_a` をつけた形だけを読む Enumerator のメソッド
   SLICE_WHEN = %w[chunk_while slice_when chunk].freeze
   # docs/decisions/2026-12-03-enumerator-chunk.md: ブロックなしで呼ぶと Enumerator を返す組み込みのメソッドのうち、
@@ -142,7 +146,10 @@ module SpinelAst
                  abs magnitude zero? positive? negative? nonzero? integer? finite? infinite? nan? abs2
                  to_int next_float prev_float fdiv quo modulo div remainder],
     "String" => %w[initialize length [] to_i inspect to_s ord empty? include? reverse upcase downcase to_sym split chars succ next upto each_char +@
-                   dup << concat prepend replace clear size insert upcase! downcase!]
+                   dup << concat prepend replace clear size insert upcase! downcase!
+                   strip lstrip rstrip chomp chop capitalize swapcase squeeze chr to_str intern bytesize ascii_only? getbyte slice
+                   ljust rjust center eql? === casecmp casecmp? start_with? end_with? delete_prefix delete_suffix index rindex
+                   between? clamp]
   }.freeze
   # 意味論が組み込みの値に持つメソッドの名前の全部: レシーバつきの呼び出しとして読む名前（下の call の最後の分かれ目と block_call）と、
   # 開ける組み込みのクラスのメソッド（OPEN_CLASSES。SENDS にない succ・pred は、同じ名前のメンバーを持つクラスがファイルにあるときに
