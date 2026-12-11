@@ -29,7 +29,8 @@ theorem program_output (m : IntMode) :
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
-open SpinelSem.Specs.EnumrAllNoneBreak (firstStopVal firstStopVal_of_none firstStopVal_of_some)
+open SpinelSem.Specs.EnumrAllNoneBreak (firstStopVal firstStopVal_of_none firstStopVal_of_some breakIdxVal breakIdxVal_none breakIdxVal_hit
+  breakIdxVal_brk)
 open SpinelSem.Specs.ArrHashSliceConsFindBreak (arrIndex_window_zero arrIndex_sliceAt_zero)
 open SpinelSem.Specs.RangeSliceConsAllNoneBreak (sliceHead arrIndex_sliceAt_range_zero arrIndex_window_range_zero)
 open SpinelSem.Specs.ArrRangeSliceConsWi0 (wiR_get)
@@ -71,11 +72,6 @@ theorem wiPairAtO_zero {H : Heap} {r : Value} {i : Nat} {xs : List Value} :
 
 /-- `arr_slice_wio_index` で止まる区切り: `o` から数えた番号が `t` より大きいか、先頭が番号と等しい。 -/
 def sliceIdxStopO (g : Nat → Int) (o t : Int) (j : Nat) : Bool := decide (o + (j : Int) > t) || decide (g j = o + j)
-
-/-- `arr_slice_wio_index` の値: 止まる区切りがなければ nil、最初に止まる区切り（`j` 番目）の番号 `o + j` が `t` より大きければ nil、
-そうでなければ位置 `j`（`find_index` は番号ではなく 0 から数えた位置を返す）。 -/
-def sliceIdxValO (S : Nat) (g : Nat → Int) (o t : Int) : Value :=
-  firstStopVal S (sliceIdxStopO g o t) .nil (fun j => if o + (j : Int) > t then .nil else .int j)
 
 /-- `range_cons_wio_find` で止まる窓: 先頭が `t` より大きいか、`o` から数えた番号が `u`。 -/
 def consFindStopO (lo o t u : Int) (j : Nat) : Bool := decide (lo + j > t) || decide (o + (j : Int) = u)
@@ -230,7 +226,7 @@ theorem arr_cons_wio_find_call (kk pa : Nat) (ys : List Value) (vf : Nat → Int
 /-- **`arr_slice_wio_index` の仕様**: 番地 `pa` の配列 `ys`（`j` 番目は整数 `vf j`）について、`arr_slice_wio_index(ys, n, o, t)`
 （`0 < n < 2^62`）は、`n` 個ずつの区切りを `o` から数えた番号と組にして先頭から見て、番号が `t` より大きくなる前に先頭が番号と等しい
 区切り（`j` 番目、番号は `o + j`）に出会えば位置 `j` を、出会う前に番号が `t` より大きくなれば nil を（`break nil`）、どちらもなければ
-nil を返す（`sliceIdxValO`）。出力は変えない。前提は、要素の数が繰り返しの上限より小さいこと、要素の数までの整数と、`o` に要素の数までを
+nil を返す（`breakIdxVal`）。出力は変えない。前提は、要素の数が繰り返しの上限より小さいこと、要素の数までの整数と、`o` に要素の数までを
 足した整数がモードに収まること。 -/
 theorem arr_slice_wio_index_call (kk pa : Nat) (ys : List Value) (vf : Nat → Int) (n o t : Int) (c : Ctx) (st : St)
     (ha : arrGet st.heap pa = some ys) (hv : ∀ j (hj : j < ys.length), ys[j] = .int (vf j))
@@ -238,7 +234,8 @@ theorem arr_slice_wio_index_call (kk pa : Nat) (ys : List Value) (vf : Nat → I
     (hfit : ∀ j : Nat, j ≤ ys.length → Fits c.mode (o + j))
     (hfitI : ∀ j : Nat, j ≤ ys.length → Fits c.mode (j : Int)) :
     ∃ st', table wofMs (kk + 8) "arr_slice_wio_index" [.ref "Array" pa, .int n, .int o, .int t] c st =
-      (.ok (sliceIdxValO (sliceLen ys.length n.toNat) (fun j => vf (j * n.toNat)) o t), st') ∧ st'.out = st.out := by
+      (.ok (breakIdxVal (sliceLen ys.length n.toNat) (fun j => decide (o + j > t)) (fun j => decide ((vf (j * n.toNat)) = o + j))), st')
+        ∧ st'.out = st.out := by
   obtain ⟨K, rfl⟩ : ∃ K : Nat, n = (K : Int) := ⟨n.toNat, by omega⟩
   have hK : 0 < K := by omega
   have hK' : K < 2 ^ 62 := by omega
@@ -248,7 +245,7 @@ theorem arr_slice_wio_index_call (kk pa : Nat) (ys : List Value) (vf : Nat → I
   have hSiff : ∀ j, j < S ↔ j * K < ys.length := fun j => lt_sliceLen_iff hK
   have hb : ∃ S2, denote (table wofMs (kk + 7)) ArrRangeSliceConsWiOffFind.«arr_slice_wio_index».body c
         { st with env := ["a", "n", "o", "t"].zip [Value.ref "Array" pa, .int K, .int o, .int t] } =
-        (.ok (sliceIdxValO S g o t), S2) ∧ S2.out = st.out := by
+        (.ok (breakIdxVal S (fun j => decide (o + j > t)) (fun j => decide (g j = o + j))), S2) ∧ S2.out = st.out := by
     rw [ArrRangeSliceConsWiOffFind.Code.«arr_slice_wio_index_eq»]
     let E0 : Env := [("a", Value.ref "Array" pa), ("n", Value.int K), ("o", Value.int o), ("t", Value.int t)]
     simp only [ArrRangeSliceConsWiOffFind.Code.«arr_slice_wio_index», RubyM.bind_run, var_run]
@@ -334,23 +331,16 @@ theorem arr_slice_wio_index_call (kk pa : Nat) (ys : List Value) (vf : Nat → I
               exact ⟨by omega, hne⟩)
     rcases hcase with ⟨rfl, -, -, ho, hfr, hJn⟩ | ⟨i, rfl, -, -, -, ho, hfr, hiS, hpre, hgt, heq⟩ |
       ⟨_, _, _, _, ⟨-, -, _, _, he, _⟩, _⟩ | ⟨d', w', rfl, -, ⟨ho, hfr, i, hiS, he, hpre, hgt⟩, -⟩
-    · have hval : sliceIdxValO S g o t = .nil := firstStopVal_of_none hJn
-      erw [callBlockO_ok (st := ⟨E0, st.out, H2, st.frames⟩) hrun hfr]
-      rw [hval]
+    · erw [callBlockO_ok (st := ⟨E0, st.out, H2, st.frames⟩) hrun hfr]
+      rw [breakIdxVal_none hJn]
       exact ⟨_, rfl, ho⟩
-    · have hval : sliceIdxValO S g o t = .int i := by
-        rw [sliceIdxValO, firstStopVal_of_some hiS hpre (by simp [sliceIdxStopO]; omega)]
-        simp [hgt]
-      erw [callBlockO_ok (st := ⟨E0, st.out, H2, st.frames⟩) hrun hfr]
-      rw [hval]
+    · erw [callBlockO_ok (st := ⟨E0, st.out, H2, st.frames⟩) hrun hfr]
+      rw [breakIdxVal_hit hiS hpre (by simp; omega) (by simp; omega)]
       exact ⟨_, rfl, ho⟩
     · cases he
     · cases he
-      have hval : sliceIdxValO S g o t = .nil := by
-        rw [sliceIdxValO, firstStopVal_of_some hiS hpre (by simp [sliceIdxStopO]; omega)]
-        simp [hgt]
       erw [callBlockO_brkOut (st := ⟨E0, st.out, H2, st.frames⟩) hrun hfr]
-      rw [hval]
+      rw [breakIdxVal_brk hiS hpre (by simp; omega)]
       exact ⟨_, rfl, ho⟩
   obtain ⟨S2, hb, ho⟩ := hb
   exact ⟨_, table_call (m := ArrRangeSliceConsWiOffFind.«arr_slice_wio_index») rfl rfl hb, ho⟩

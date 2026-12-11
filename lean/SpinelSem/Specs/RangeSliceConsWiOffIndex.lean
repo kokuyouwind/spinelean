@@ -29,7 +29,7 @@ theorem program_output (m : IntMode) :
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
-open SpinelSem.Specs.EnumrAllNoneBreak (firstStopVal firstStopVal_of_none firstStopVal_of_some)
+open SpinelSem.Specs.EnumrAllNoneBreak (breakIdxVal breakIdxVal_none breakIdxVal_hit breakIdxVal_brk)
 open SpinelSem.Specs.RangeSliceConsAllNoneBreak (sliceHead arrIndex_sliceAt_range_zero arrIndex_window_range_zero)
 open SpinelSem.Specs.ArrRangeSliceConsWi0 (wiR_get)
 
@@ -49,25 +49,6 @@ theorem wfiMs_nodef (f : String)
   simp only [List.mem_cons, List.mem_nil_iff, or_false] at hf
   rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
     refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
-
-/-- ブロックが `break nil if brk; hit` の形の `find_index` の値: 先頭から見て `brk` か `hit` が真になる最初の位置 `j` が
-なければ nil、`brk j` が真なら nil（`break nil`）、そうでなければ位置 `j`（`find_index` は番号ではなく 0 から数えた位置を返す）。 -/
-def breakIdxVal (S : Nat) (brk hit : Nat → Bool) : Value :=
-  firstStopVal S (fun j => brk j || hit j) .nil (fun j => if brk j then .nil else .int j)
-
-theorem breakIdxVal_none {S : Nat} {brk hit : Nat → Bool} (h : ∀ j < S, (brk j || hit j) = false) :
-    breakIdxVal S brk hit = .nil :=
-  firstStopVal_of_none h
-
-theorem breakIdxVal_hit {S i : Nat} {brk hit : Nat → Bool} (hi : i < S) (hpre : ∀ j < i, (brk j || hit j) = false)
-    (hb : brk i = false) (hh : hit i = true) : breakIdxVal S brk hit = .int i := by
-  rw [breakIdxVal, firstStopVal_of_some hi hpre (by simp [hh])]
-  simp [hb]
-
-theorem breakIdxVal_brk {S i : Nat} {brk hit : Nat → Bool} (hi : i < S) (hpre : ∀ j < i, (brk j || hit j) = false)
-    (hb : brk i = true) : breakIdxVal S brk hit = .nil := by
-  rw [breakIdxVal, firstStopVal_of_some hi hpre (by simp [hb])]
-  simp [hb]
 
 /-!
 ### Range の `each_cons(n).with_index(off)` の `find_index` を利用者の `break` で抜ける

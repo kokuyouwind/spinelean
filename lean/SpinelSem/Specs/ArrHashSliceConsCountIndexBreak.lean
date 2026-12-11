@@ -30,7 +30,8 @@ theorem program_output (m : IntMode) :
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
-open SpinelSem.Specs.EnumrAllNoneBreak (firstStopVal firstStopVal_of_none firstStopVal_of_some)
+open SpinelSem.Specs.EnumrAllNoneBreak (firstStopVal firstStopVal_of_none firstStopVal_of_some breakIdxVal breakIdxVal_none breakIdxVal_hit
+  breakIdxVal_brk)
 open SpinelSem.Specs.ArrHashSliceConsFindBreak (arrIndex_window_zero arrIndex_sliceAt_zero negEqStop)
 open SpinelSem.Specs.ArrHashSliceConsAnyBreak (gtEqStop assocSliceR_upd)
 
@@ -52,11 +53,6 @@ theorem acxMs_nodef (f : String)
   rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;>
     with_unfolding_all rfl
 
-/-- `find_index { |x| break x[0] if x[0] > t; x[0] == u }` の値: `S` 個の先頭の値 `g` のうち止まるもの（`gtEqStop`）がなければ nil、
-最初に止まるもの（`j` 番目）が `t` より大きければその値、そうでなければ `j`。 -/
-def gtIdxVal (S : Nat) (g : Nat → Int) (t u : Int) : Value :=
-  firstStopVal S (gtEqStop g t u) .nil (fun j => if g j > t then .int (g j) else .int j)
-
 /-- 位置 `0, 1, …, S - 1` のうち `p` が真のものの数。 -/
 def cntPos (S : Nat) (p : Nat → Bool) : Nat := ((List.range S).filter p).length
 
@@ -76,14 +72,15 @@ Enumerator の `%each_pack`（`arr_cons_enumr_chunkStopsE`）を `enumr_find_ind
 
 /-- **`arr_cons_index_eq` の仕様**: 番地 `pa` の配列 `ys`（`j` 番目は整数 `vf j`）について、`arr_cons_index_eq(ys, n, t, u)`（`0 < n < 2^62`）は、
 長さ `n` の窓を先頭から見て、先頭が `t` より大きい窓にも `u` と等しい窓にも出会わなければ nil を、先に先頭が `t` より大きい窓に
-出会えばその先頭を（`break w[0]`）、先に先頭が `u` と等しい窓（`j` 番目）に出会えば `j` を返す（`gtIdxVal`）。出力は変えない。
+出会えばその先頭を（`break w[0]`）、先に先頭が `u` と等しい窓（`j` 番目）に出会えば `j` を返す（`breakIdxVal`）。出力は変えない。
 前提は、要素の数が繰り返しの上限より小さいこと、要素の数までの整数がモードに収まること。 -/
 theorem arr_cons_index_eq_call (kk pa : Nat) (ys : List Value) (vf : Nat → Int) (n t u : Int) (c : Ctx) (st : St)
     (ha : arrGet st.heap pa = some ys) (hv : ∀ j (hj : j < ys.length), ys[j] = .int (vf j))
     (hn : 0 < n) (hn' : n < 2 ^ 62) (hfuel : ys.length < c.fuel)
     (hfit : ∀ j : Nat, j ≤ ys.length → Fits c.mode (j : Int)) :
     ∃ st', table acxMs (kk + 8) "arr_cons_index_eq" [.ref "Array" pa, .int n, .int t, .int u] c st =
-      (.ok (gtIdxVal (ys.length + 1 - n.toNat) vf t u), st') ∧ st'.out = st.out := by
+      (.ok (breakIdxVal (ys.length + 1 - n.toNat) (fun j => decide (vf j > t)) (fun j => decide (vf j = u)) (fun j => .int (vf j))), st')
+        ∧ st'.out = st.out := by
   obtain ⟨K, rfl⟩ : ∃ K : Nat, n = (K : Int) := ⟨n.toNat, by omega⟩
   have hK : 0 < K := by omega
   have hK' : K < 2 ^ 62 := by omega
@@ -91,7 +88,7 @@ theorem arr_cons_index_eq_call (kk pa : Nat) (ys : List Value) (vf : Nat → Int
   let S := ys.length + 1 - K
   have hb : ∃ S2, denote (table acxMs (kk + 7)) ArrHashSliceConsCountIndexBreak.«arr_cons_index_eq».body c
         { st with env := ["a", "n", "t", "u"].zip [Value.ref "Array" pa, .int K, .int t, .int u] } =
-        (.ok (gtIdxVal S vf t u), S2) ∧ S2.out = st.out := by
+        (.ok (breakIdxVal S (fun j => decide (vf j > t)) (fun j => decide (vf j = u)) (fun j => .int (vf j))), S2) ∧ S2.out = st.out := by
     rw [ArrHashSliceConsCountIndexBreak.Code.«arr_cons_index_eq_eq»]
     let E0 : Env := [("a", Value.ref "Array" pa), ("n", Value.int K), ("t", Value.int t), ("u", Value.int u)]
     simp only [ArrHashSliceConsCountIndexBreak.Code.«arr_cons_index_eq», RubyM.bind_run, var_run]
@@ -177,23 +174,16 @@ theorem arr_cons_index_eq_call (kk pa : Nat) (ys : List Value) (vf : Nat → Int
               exact ⟨by omega, hne⟩)
     rcases hcase with ⟨rfl, -, -, ho, hfr, hJn⟩ | ⟨i, rfl, -, -, -, ho, hfr, hiS, hpre, hgt, heq⟩ |
       ⟨_, _, _, _, ⟨-, -, _, _, he, _⟩, _⟩ | ⟨d', w, rfl, -, ⟨ho, hfr, i, hiS, he, hpre, hgt⟩, -⟩
-    · have hval : gtIdxVal S vf t u = .nil := firstStopVal_of_none hJn
-      erw [callBlockO_ok (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
-      rw [hval]
+    · erw [callBlockO_ok (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
+      rw [breakIdxVal_none hJn]
       exact ⟨_, rfl, ho⟩
-    · have hval : gtIdxVal S vf t u = .int i := by
-        rw [gtIdxVal, firstStopVal_of_some hiS hpre (by simp [gtEqStop]; omega)]
-        simp [hgt]
-      erw [callBlockO_ok (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
-      rw [hval]
+    · erw [callBlockO_ok (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
+      rw [breakIdxVal_hit hiS hpre (by simp; omega) (by simp; omega)]
       exact ⟨_, rfl, ho⟩
     · cases he
     · cases he
-      have hval : gtIdxVal S vf t u = .int (vf i) := by
-        rw [gtIdxVal, firstStopVal_of_some hiS hpre (by simp [gtEqStop]; omega)]
-        simp [hgt]
       erw [callBlockO_brkOut (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
-      rw [hval]
+      rw [breakIdxVal_brk hiS hpre (by simp; omega)]
       exact ⟨_, rfl, ho⟩
   obtain ⟨S2, hb, ho⟩ := hb
   exact ⟨_, table_call (m := ArrHashSliceConsCountIndexBreak.«arr_cons_index_eq») rfl rfl hb, ho⟩
