@@ -26,6 +26,7 @@ check-diff: int-base-check
 check-diff: int-bits-check
 check-diff: int-query-check
 check-diff: int-times-check
+check-diff: str-query-check
 check-diff: date-jd-check
 check-diff: sym-block-check
 .PHONY: check-add
@@ -119,6 +120,11 @@ int-bits-check: $(LEAN_DEP)
 .PHONY: int-query-check
 int-query-check: $(LEAN_DEP)
 	$(CRUBY) harness/int_query_check.rb --seed 1 --count 200
+
+# String と Symbol の問い合わせと新しい String を返すメソッドのランダムな差分テスト（固定シードの軽い版。docs/decisions/2026-12-11-string-queries.md）
+.PHONY: str-query-check
+str-query-check: $(LEAN_DEP)
+	$(CRUBY) harness/str_query_check.rb --seed 1 --count 300
 
 # 実証「Integer#times の裏づけ」（tests/programs/int_times.rb）の差分テスト（固定シードの軽い版）。
 # int_times の CRuby・Spinel・意味論の一致と、組み込みの times との一致（docs/decisions/2026-12-02-int-times-demo.md）

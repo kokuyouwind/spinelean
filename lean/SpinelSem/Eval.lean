@@ -3,6 +3,7 @@ import SpinelSem.FloatOps
 import SpinelSem.FloatQueryOps
 import SpinelSem.FormatOps
 import SpinelSem.IntBitOps
+import SpinelSem.StrQueryOps
 
 namespace SpinelSem
 
@@ -1761,6 +1762,128 @@ def floatSendMore (mode : IntMode) (x : Float.Model) : String → List Value →
   | "remainder", [w] => floatRemainderE mode x w
   | f, vs => evalUnary (.float x) f vs
 
+/-! ## String と Symbol の問い合わせと新しい String を返すメソッド（docs/decisions/2026-12-11-string-queries.md）
+
+CRuby 4.0.4 の string.c を写した（部品は `StrQueryOps.lean`）。意味論の文字列は ASCII だけを扱うので、レシーバか String の引数が
+ASCII でなければ意味論の対象外。String でない引数は、CRuby が TypeError にするものも含めて意味論の対象外にする
+（書き換えできる String（`.ref`）の引数は `evalSend` まで読まれずに届くことがあるので、TypeError と決めつけない）。 -/
+
+/-- 引数がどれも ASCII の String なら、その文字の並び。 -/
+def strArgChars? : List Value → Option (List (List Char))
+  | [] => some []
+  | .str t :: vs => if isAscii t then (strArgChars? vs).map (t.toList :: ·) else none
+  | _ :: _ => none
+
+/-- `ljust`・`rjust`・`center` の引数（幅と、省略すれば `" "` の詰め物）。 -/
+def strJustE (which : Nat) (cs : List Char) : List Value → Except Error Value
+  | [.int w] => .ok (.str (String.ofList (charsJust which cs w [' '])))
+  | [.int w, .str p] =>
+    if p.isEmpty then .error (.exc "ArgumentError" "zero width padding")
+    else if isAscii p then .ok (.str (String.ofList (charsJust which cs w p.toList)))
+    else .error (.outOfModel "String#ljust with a non-ASCII padding")
+  | vs => .error (.outOfModel s!"String#ljust/rjust/center with {vs.length} argument(s) of these classes is not in the semantics")
+
+/-- 位置を返すメソッドの値（見つからなければ nil）。 -/
+def optIdx : Option Nat → Value
+  | some i => .int i
+  | none => .nil
+
+/-- String の値の、`evalSend` の場合の並びにないメソッド。ほかは `evalUnary`。 -/
+def strSendMore (s : String) (f : String) (vs : List Value) : Except Error Value :=
+  if !isAscii s then .error (.outOfModel s!"String#{f} of a string with a non-ASCII character")
+  else
+  let cs := s.toList
+  let mk (r : List Char) : Except Error Value := .ok (.str (String.ofList r))
+  match f, vs with
+  | "strip", [] => mk (charsRstrip (charsLstrip cs))
+  | "lstrip", [] => mk (charsLstrip cs)
+  | "rstrip", [] => mk (charsRstrip cs)
+  | "chomp", [] => mk (charsChomp cs)
+  | "chop", [] => mk (charsChop cs)
+  | "capitalize", [] => mk (charsCapitalize cs)
+  | "swapcase", [] => mk (cs.map swapCaseChar)
+  | "squeeze", [] => mk (charsSqueeze cs)
+  | "chr", [] => mk (cs.take 1)
+  | "to_str", [] => .ok (.str s)
+  | "intern", [] => .ok (.sym s)
+  | "bytesize", [] => .ok (.int cs.length)
+  | "ascii_only?", [] => .ok (.bool true)
+  | "getbyte", [.int i] =>
+    let j : Int := if i < 0 then i + cs.length else i
+    .ok (if 0 ≤ j ∧ j < cs.length then .int (cs.getD j.toNat 'a').toNat else .nil)
+  | "slice", [.int i] => .ok (strIndex s i)
+  | "ljust", ws => strJustE 0 cs ws
+  | "rjust", ws => strJustE 1 cs ws
+  | "center", ws => strJustE 2 cs ws
+  | "eql?", [.str t] | "===", [.str t] => .ok (.bool (s == t))
+  | "eql?", [w] | "===", [w] =>
+    match w with
+    | .int _ | .float _ | .nil | .bool _ | .sym _ => .ok (.bool false)
+    | _ => .error (.outOfModel s!"String#{f} with a {w.className}")
+  | "casecmp", [w] =>
+    match w with
+    | .str t => if isAscii t then .ok (.int (charsCmp (cs.map Char.toLower) (t.toList.map Char.toLower)))
+      else .error (.outOfModel "String#casecmp with a non-ASCII string")
+    | .int _ | .float _ | .nil | .bool _ | .sym _ => .ok .nil
+    | _ => .error (.outOfModel s!"String#casecmp with a {w.className}")
+  | "casecmp?", [w] =>
+    match w with
+    | .str t => if isAscii t then .ok (.bool (cs.map Char.toLower == t.toList.map Char.toLower))
+      else .error (.outOfModel "String#casecmp? with a non-ASCII string")
+    | .int _ | .float _ | .nil | .bool _ | .sym _ => .ok .nil
+    | _ => .error (.outOfModel s!"String#casecmp? with a {w.className}")
+  | "index", [.str t, .int p] | "rindex", [.str t, .int p] =>
+    if !isAscii t then .error (.outOfModel s!"String#{f} with a non-ASCII string")
+    else if f = "index" then .ok (optIdx (charsIndex cs t.toList p)) else .ok (optIdx (charsRindex cs t.toList p))
+  | f, ws =>
+    match strArgChars? ws with
+    | none => evalUnary (.str s) f ws
+    | some ts =>
+      match f, ts with
+      | "start_with?", ts => .ok (.bool (ts.any (·.isPrefixOf cs)))
+      | "end_with?", ts => .ok (.bool (ts.any (·.isSuffixOf cs)))
+      | "delete_prefix", [t] => mk (if t.isPrefixOf cs then cs.drop t.length else cs)
+      | "delete_suffix", [t] => mk (if t.isSuffixOf cs then cs.take (cs.length - t.length) else cs)
+      | "chomp", [t] => mk (charsChompArg cs t)
+      | "[]", [t] | "slice", [t] => .ok (if charsHas t cs then .str (String.ofList t) else .nil)
+      | "index", [t] => .ok (optIdx (charsIndex cs t 0))
+      | "rindex", [t] => .ok (optIdx (charsRindex cs t cs.length))
+      | "between?", [a, b] => .ok (.bool (decide (0 ≤ charsCmp cs a ∧ charsCmp cs b ≤ 0)))
+      | "clamp", [a, b] =>
+        if 0 < charsCmp a b then .error (.exc "ArgumentError" "min argument must be less than or equal to max argument")
+        else if charsCmp cs a < 0 then mk a else if 0 < charsCmp cs b then mk b else .ok (.str s)
+      | _, _ => evalUnary (.str s) f ws
+
+/-- Symbol の値の、`evalSend` の場合の並びにないメソッド。名前の文字列で `String` の同じメソッドを呼ぶ
+（大文字・小文字と `succ` は結果を Symbol に戻す）。引数の Symbol は名前の文字列にして比べる。 -/
+def symSendMore (s : String) (f : String) (vs : List Value) : Except Error Value :=
+  let symOf (r : Except Error Value) : Except Error Value :=
+    match r with
+    | .ok (.str t) => .ok (.sym t)
+    | r => r
+  match f, vs with
+  | "upcase", [] | "downcase", [] | "succ", [] | "next", [] =>
+    if isAscii s then symOf (evalSend' f) else .error (.outOfModel s!"Symbol#{f} of a non-ASCII name")
+  | "capitalize", [] | "swapcase", [] => symOf (strSendMore s f [])
+  | "empty?", [] => .ok (.bool s.isEmpty)
+  | "name", [] | "id2name", [] => .ok (.str s)
+  | "===", [w] => .ok (.bool (w == .sym s))
+  | "casecmp", [.sym t] | "casecmp?", [.sym t] => strSendMore s f [.str t]
+  | "casecmp", [_] | "casecmp?", [_] => .ok .nil
+  | "between?", [.sym a, .sym b] => strSendMore s f [.str a, .str b]
+  | "clamp", [.sym a, .sym b] => symOf (strSendMore s f [.str a, .str b])
+  | "start_with?", ws | "end_with?", ws => strSendMore s f ws
+  | "[]", [w] | "slice", [w] => strSendMore s "slice" [w]
+  | f, ws => evalUnary (.sym s) f ws
+where
+  /-- `upcase`・`downcase`・`succ` は `evalSend` の String の場合と同じ計算（`evalSend` はこの後に定義するので写した）。 -/
+  evalSend' (f : String) : Except Error Value :=
+    if f = "upcase" then .ok (.str (String.ofList (s.toList.map Char.toUpper)))
+    else if f = "downcase" then .ok (.str (String.ofList (s.toList.map Char.toLower)))
+    else match strSucc s with
+      | some t => .ok (.str t)
+      | none => .error strSuccErr
+
 /-- `evalSend` の残り。StopIteration の `result` と、`next` が使う内部のメソッド。ほかは意味論の対象外。
 `evalSend` の `match` に場合を足すと、その展開が重くなるので分けた。 -/
 def evalSendMore (mode : IntMode) : Value → String → List Value → Except Error Value
@@ -1782,6 +1905,9 @@ def evalSendMore (mode : IntMode) : Value → String → List Value → Except E
   | .frange lo hi x, f, vs => frangeSend mode lo hi x f vs
   | .int n, f, vs => intSendMore mode n f vs
   | .float x, f, vs => floatSendMore mode x f vs
+  -- docs/decisions/2026-12-11-string-queries.md（`strSendMore`・`symSendMore`）
+  | .str s, f, vs => strSendMore s f vs
+  | .sym s, f, vs => symSendMore s f vs
   | v, f, vs => evalUnary v f vs
 
 /-- レシーバつきの組み込みメソッド（Float のものを足した）。これ以外の組（`nil.to_s`、`String#*`、`s[i, n]` など）は
@@ -1949,7 +2075,11 @@ def builtinMethodNames : String → List String
       -- 書き換えできる String（`strOwnNames`）と size（docs/decisions/2026-12-07-mutable-string.md）
       "dup", "%str_new", "<<", "concat", "prepend", "replace", "clear", "size",
       -- docs/decisions/2026-12-07-fresh-strings.md
-      "insert", "upcase!", "downcase!"]
+      "insert", "upcase!", "downcase!",
+      -- docs/decisions/2026-12-11-string-queries.md（`strSendMore`）
+      "strip", "lstrip", "rstrip", "chomp", "chop", "capitalize", "swapcase", "squeeze", "chr", "to_str", "intern",
+      "bytesize", "ascii_only?", "getbyte", "slice", "ljust", "rjust", "center", "eql?", "===", "casecmp", "casecmp?",
+      "start_with?", "end_with?", "delete_prefix", "delete_suffix", "index", "rindex", "between?", "clamp"]
   | _ => []
 
 /-- 組み込みのクラス `c` の値への呼び出し `v.f` が、組み込みのメソッドか（`false` なら開いたクラスに足したメソッドを探す）。 -/
@@ -5226,7 +5356,10 @@ def strOwnO (a : Nat) (s : String) (f : String) (ws : List Value) (st : St) : Ou
 （`split`・`chars` は要素を書き換えできる新しい String にした配列）。 -/
 
 /-- String の値に呼ぶと、いつも新しい String を返す組み込みのメソッド（CRuby 4.0.4 で確かめた。変わらないときも複製を返す）。 -/
-def strFreshNames : List String := ["upcase", "downcase", "reverse", "succ", "next"]
+def strFreshNames : List String := ["upcase", "downcase", "reverse", "succ", "next",
+  -- docs/decisions/2026-12-11-string-queries.md（`slice`・`[]` と、自分か引数を返す `to_str`・`clamp` は入れない）
+  "strip", "lstrip", "rstrip", "chomp", "chop", "capitalize", "swapcase", "squeeze", "chr", "ljust", "rjust", "center",
+  "delete_prefix", "delete_suffix"]
 
 /-- Integer・Float の値に呼ぶと新しい String を返す組み込みのメソッド。 -/
 def numFreshNames : List String := ["to_s", "inspect"]
