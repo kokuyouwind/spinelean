@@ -12,6 +12,7 @@ tests/programs/arr_cons_enumr.rb ArrConsEnumr
 tests/programs/arr_find_any.rb ArrFindAny
 tests/programs/arr_hash_slice_cons_all_none_break.rb ArrHashSliceConsAllNoneBreak
 tests/programs/arr_hash_slice_cons_any_break.rb ArrHashSliceConsAnyBreak
+tests/programs/arr_hash_slice_cons_count_index_break.rb ArrHashSliceConsCountIndexBreak
 tests/programs/arr_hash_slice_cons_find_break.rb ArrHashSliceConsFindBreak
 tests/programs/arr_slice_break_val.rb ArrSliceBreakVal
 tests/programs/arr_slice_enumr.rb ArrSliceEnumr
