@@ -31,7 +31,8 @@ theorem program_output (m : IntMode) :
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
-open SpinelSem.Specs.EnumrAllNoneBreak (firstStopVal firstStopVal_of_none firstStopVal_of_some)
+open SpinelSem.Specs.EnumrAllNoneBreak (firstStopVal firstStopVal_of_none firstStopVal_of_some breakIdxVal breakIdxVal_none breakIdxVal_hit
+  breakIdxVal_brk)
 open SpinelSem.Specs.RangeSliceConsAllNoneBreak (sliceHead arrIndex_sliceAt_range_zero arrIndex_window_range_zero)
 open SpinelSem.Specs.RangeSliceConsAnyFindBreak (sliceFindStop)
 
@@ -62,27 +63,23 @@ theorem rfiMs_nodef (f : String)
 /-- `range_cons_index_eq` で止まる窓: 先頭が `t` より大きいか、`u` と等しい。 -/
 def consIdxStop (lo t u : Int) (j : Nat) : Bool := decide (lo + j > t) || decide (lo + j = u)
 
-/-- `range_cons_index_eq` の値: 止まる窓がなければ nil、最初に止まる窓（`j` 番目）の先頭が `t` より大きければその先頭、
-そうでなければ `j`。 -/
-def consIdxVal (lo hi : Int) (K : Nat) (t u : Int) : Value :=
-  firstStopVal (rangeLen lo hi false + 1 - K) (consIdxStop lo t u) .nil
-    (fun j => if lo + j > t then .int (lo + j) else .int j)
-
 /-- **`range_cons_index_eq` の仕様**: `range_cons_index_eq(lo, hi, n, t, u)`（`0 < n < 2^62`）は、Range `lo..hi` の長さ `n` の窓を
 先頭から見て、先頭が `t` より大きい窓にも `u` と等しい窓にも出会わなければ nil を、先に先頭が `t` より大きい窓に出会えばその先頭を
-（`break w[0]`）、先に先頭が `u` と等しい窓（`j` 番目）に出会えば `j` を返す（`consIdxVal`）。出力は変えない。前提は、要素の数が
+（`break w[0]`）、先に先頭が `u` と等しい窓（`j` 番目）に出会えば `j` を返す（`breakIdxVal`）。出力は変えない。前提は、要素の数が
 繰り返しの上限より小さいこと、要素の数までの整数がモードに収まること。 -/
 theorem range_cons_index_eq_call (k : Nat) (lo hi n t u : Int) (c : Ctx) (st : St) (hn : 0 < n) (hn' : n < 2 ^ 62)
     (hfuel : rangeLen lo hi false < c.fuel) (hfit : ∀ j : Nat, j ≤ rangeLen lo hi false → Fits c.mode (j : Int)) :
     ∃ st', table rfiMs (k + 8) "range_cons_index_eq" [.int lo, .int hi, .int n, .int t, .int u] c st =
-      (.ok (consIdxVal lo hi n.toNat t u), st') ∧ st'.out = st.out := by
+      (.ok (breakIdxVal (rangeLen lo hi false + 1 - n.toNat) (fun j => decide (lo + j > t)) (fun j => decide (lo + j = u))
+        (fun j => .int (lo + j))), st') ∧ st'.out = st.out := by
   obtain ⟨K, rfl⟩ : ∃ K : Nat, n = (K : Int) := ⟨n.toNat, by omega⟩
   have hK : 0 < K := by omega
   have hK' : K < 2 ^ 62 := by omega
   simp only [Int.toNat_natCast]
   have hb : ∃ S2, denote (table rfiMs (k + 7)) RangeEwiFindIndexBreak.«range_cons_index_eq».body c
         { st with env := ["lo", "hi", "n", "t", "u"].zip [Value.int lo, .int hi, .int K, .int t, .int u] } =
-        (.ok (consIdxVal lo hi K t u), S2) ∧ S2.out = st.out := by
+        (.ok (breakIdxVal (rangeLen lo hi false + 1 - K) (fun j => decide (lo + j > t)) (fun j => decide (lo + j = u))
+          (fun j => .int (lo + j))), S2) ∧ S2.out = st.out := by
     rw [RangeEwiFindIndexBreak.Code.«range_cons_index_eq_eq»]
     let E0 : Env := [("lo", Value.int lo), ("hi", Value.int hi), ("n", Value.int K), ("t", Value.int t), ("u", Value.int u)]
     simp only [RangeEwiFindIndexBreak.Code.«range_cons_index_eq», RubyM.bind_run, var_run]
@@ -169,23 +166,16 @@ theorem range_cons_index_eq_call (k : Nat) (lo hi n t u : Int) (c : Ctx) (st : S
               exact ⟨by omega, hne⟩)
     rcases hcase with ⟨rfl, -, -, ho, hfr, hJn⟩ | ⟨i, rfl, -, -, -, ho, hfr, hiS, hpre, hgt, heq⟩ |
       ⟨_, _, _, _, ⟨-, -, _, _, he, _⟩, _⟩ | ⟨d', w, rfl, -, ⟨ho, hfr, i, hiS, he, hpre, hgt⟩, -⟩
-    · have hval : consIdxVal lo hi K t u = .nil := firstStopVal_of_none hJn
-      erw [callBlockO_ok (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
-      rw [hval]
+    · erw [callBlockO_ok (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
+      rw [breakIdxVal_none hJn]
       exact ⟨_, rfl, ho⟩
-    · have hval : consIdxVal lo hi K t u = .int i := by
-        rw [consIdxVal, firstStopVal_of_some hiS hpre (by simp [consIdxStop]; omega)]
-        simp [hgt]
-      erw [callBlockO_ok (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
-      rw [hval]
+    · erw [callBlockO_ok (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
+      rw [breakIdxVal_hit hiS hpre (by simp; omega) (by simp; omega)]
       exact ⟨_, rfl, ho⟩
     · cases he
     · cases he
-      have hval : consIdxVal lo hi K t u = .int (lo + i) := by
-        rw [consIdxVal, firstStopVal_of_some hiS hpre (by simp [consIdxStop]; omega)]
-        simp [hgt]
       erw [callBlockO_brkOut (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
-      rw [hval]
+      rw [breakIdxVal_brk hiS hpre (by simp; omega)]
       exact ⟨_, rfl, ho⟩
   obtain ⟨S2, hb, ho⟩ := hb
   exact ⟨_, table_call (m := RangeEwiFindIndexBreak.«range_cons_index_eq») rfl rfl hb, ho⟩
@@ -198,27 +188,23 @@ theorem range_cons_index_eq_call (k : Nat) (lo hi n t u : Int) (c : Ctx) (st : S
 止まる区切りは `range_slice_find_eq` と同じ `sliceFindStop`。
 -/
 
-/-- `range_slice_index_eq` の値: 止まる区切りがなければ nil、最初に止まる区切り（`j` 番目）の先頭が `t` より大きければ nil、
-そうでなければ `j`。 -/
-def sliceIdxVal (lo hi : Int) (K : Nat) (t u : Int) : Value :=
-  firstStopVal (sliceLen (rangeLen lo hi false) K) (sliceFindStop lo K t u) .nil
-    (fun j => if sliceHead lo K j > t then .nil else .int j)
-
 /-- **`range_slice_index_eq` の仕様**: `range_slice_index_eq(lo, hi, n, t, u)`（`0 < n < 2^62`）は、Range `lo..hi` を `n` 個ずつに
 区切って先頭から見て、先頭が `t` より大きい区切りにも `u` と等しい区切りにも出会わないか、先に先頭が `t` より大きい区切りに
-出会えば（`break nil`）nil を、先に先頭が `u` と等しい区切り（`j` 番目）に出会えば `j` を返す（`sliceIdxVal`）。出力は変えない。
+出会えば（`break nil`）nil を、先に先頭が `u` と等しい区切り（`j` 番目）に出会えば `j` を返す（`breakIdxVal`）。出力は変えない。
 前提は、要素の数が繰り返しの上限より小さいこと、要素の数までの整数がモードに収まること。 -/
 theorem range_slice_index_eq_call (k : Nat) (lo hi n t u : Int) (c : Ctx) (st : St) (hn : 0 < n) (hn' : n < 2 ^ 62)
     (hfuel : rangeLen lo hi false < c.fuel) (hfit : ∀ j : Nat, j ≤ rangeLen lo hi false → Fits c.mode (j : Int)) :
     ∃ st', table rfiMs (k + 8) "range_slice_index_eq" [.int lo, .int hi, .int n, .int t, .int u] c st =
-      (.ok (sliceIdxVal lo hi n.toNat t u), st') ∧ st'.out = st.out := by
+      (.ok (breakIdxVal (sliceLen (rangeLen lo hi false) n.toNat) (fun j => decide (sliceHead lo n.toNat j > t))
+        (fun j => decide (sliceHead lo n.toNat j = u))), st') ∧ st'.out = st.out := by
   obtain ⟨K, rfl⟩ : ∃ K : Nat, n = (K : Int) := ⟨n.toNat, by omega⟩
   have hK : 0 < K := by omega
   have hK' : K < 2 ^ 62 := by omega
   simp only [Int.toNat_natCast]
   have hb : ∃ S2, denote (table rfiMs (k + 7)) RangeEwiFindIndexBreak.«range_slice_index_eq».body c
         { st with env := ["lo", "hi", "n", "t", "u"].zip [Value.int lo, .int hi, .int K, .int t, .int u] } =
-        (.ok (sliceIdxVal lo hi K t u), S2) ∧ S2.out = st.out := by
+        (.ok (breakIdxVal (sliceLen (rangeLen lo hi false) K) (fun j => decide (sliceHead lo K j > t))
+          (fun j => decide (sliceHead lo K j = u))), S2) ∧ S2.out = st.out := by
     rw [RangeEwiFindIndexBreak.Code.«range_slice_index_eq_eq»]
     let E0 : Env := [("lo", Value.int lo), ("hi", Value.int hi), ("n", Value.int K), ("t", Value.int t), ("u", Value.int u)]
     simp only [RangeEwiFindIndexBreak.Code.«range_slice_index_eq», RubyM.bind_run, var_run]
@@ -305,23 +291,16 @@ theorem range_slice_index_eq_call (k : Nat) (lo hi n t u : Int) (c : Ctx) (st : 
               exact ⟨by omega, hne⟩)
     rcases hcase with ⟨rfl, -, -, ho, hfr, hJn⟩ | ⟨i, rfl, -, -, -, ho, hfr, hiS, hpre, hgt, heq⟩ |
       ⟨_, _, _, _, ⟨-, -, _, _, he, _⟩, _⟩ | ⟨d', w, rfl, -, ⟨ho, hfr, i, hiS, he, hpre, hgt⟩, -⟩
-    · have hval : sliceIdxVal lo hi K t u = .nil := firstStopVal_of_none hJn
-      erw [callBlockO_ok (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
-      rw [hval]
+    · erw [callBlockO_ok (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
+      rw [breakIdxVal_none hJn]
       exact ⟨_, rfl, ho⟩
-    · have hval : sliceIdxVal lo hi K t u = .int i := by
-        rw [sliceIdxVal, firstStopVal_of_some hiS hpre (by simp [sliceFindStop]; omega)]
-        simp [hgt]
-      erw [callBlockO_ok (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
-      rw [hval]
+    · erw [callBlockO_ok (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
+      rw [breakIdxVal_hit hiS hpre (by simp; omega) (by simp; omega)]
       exact ⟨_, rfl, ho⟩
     · cases he
     · cases he
-      have hval : sliceIdxVal lo hi K t u = .nil := by
-        rw [sliceIdxVal, firstStopVal_of_some hiS hpre (by simp [sliceFindStop]; omega)]
-        simp [hgt]
       erw [callBlockO_brkOut (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
-      rw [hval]
+      rw [breakIdxVal_brk hiS hpre (by simp; omega)]
       exact ⟨_, rfl, ho⟩
   obtain ⟨S2, hb, ho⟩ := hb
   exact ⟨_, table_call (m := RangeEwiFindIndexBreak.«range_slice_index_eq») rfl rfl hb, ho⟩
@@ -336,20 +315,18 @@ Enumerator の `%each_pack`（`arr_ewi_pack_stopsE`）を、値を2つ渡す `en
 /-- `ewi_index_at_least` で止まる位置: 要素が負か、`t` 以上。 -/
 def atLeastStop (xs : List Int) (t : Int) (j : Nat) : Bool := decide (xs.getD j 0 < 0) || decide (xs.getD j 0 ≥ t)
 
-/-- `ewi_index_at_least` の値: 止まる位置がなければ nil、最初に止まる位置 `j` の要素が負ならその要素、そうでなければ `j`。 -/
-def atLeastVal (xs : List Int) (t : Int) : Value :=
-  firstStopVal xs.length (atLeastStop xs t) .nil (fun j => if xs.getD j 0 < 0 then .int (xs.getD j 0) else .int j)
-
 /-- **`ewi_index_at_least` の仕様**: 番地 `pa` の整数の配列 `xs` について、`ewi_index_at_least(xs, t)` は、要素を先頭から見て、負の要素にも
 `t` 以上の要素にも出会わなければ nil を、先に負の要素に出会えばその要素を（`break x`）、先に `t` 以上の要素（`j` 番目）に出会えば
-`j` を返す（`atLeastVal`）。出力は変えない。前提は、要素の数が繰り返しの上限より小さいこと、要素の数までの整数がモードに収まること。 -/
+`j` を返す（`breakIdxVal`）。出力は変えない。前提は、要素の数が繰り返しの上限より小さいこと、要素の数までの整数がモードに収まること。 -/
 theorem ewi_index_at_least_call (k pa : Nat) (xs : List Int) (t : Int) (c : Ctx) (st : St)
     (ha : arrGet st.heap pa = some (xs.map .int)) (hfuel : xs.length < c.fuel)
     (hfit : ∀ j : Nat, j ≤ xs.length → Fits c.mode (j : Int)) :
-    ∃ st', table rfiMs (k + 8) "ewi_index_at_least" [.ref "Array" pa, .int t] c st = (.ok (atLeastVal xs t), st') ∧
+    ∃ st', table rfiMs (k + 8) "ewi_index_at_least" [.ref "Array" pa, .int t] c st = (.ok (breakIdxVal xs.length
+      (fun j => decide (xs.getD j 0 < 0)) (fun j => decide (xs.getD j 0 ≥ t)) (fun j => .int (xs.getD j 0))), st') ∧
       st'.out = st.out := by
   have hb : ∃ S2, denote (table rfiMs (k + 7)) RangeEwiFindIndexBreak.«ewi_index_at_least».body c
-        { st with env := ["xs", "t"].zip [Value.ref "Array" pa, .int t] } = (.ok (atLeastVal xs t), S2) ∧
+        { st with env := ["xs", "t"].zip [Value.ref "Array" pa, .int t] } = (.ok (breakIdxVal xs.length
+          (fun j => decide (xs.getD j 0 < 0)) (fun j => decide (xs.getD j 0 ≥ t)) (fun j => .int (xs.getD j 0))), S2) ∧
         S2.out = st.out := by
     rw [RangeEwiFindIndexBreak.Code.«ewi_index_at_least_eq»]
     let E0 : Env := [("xs", Value.ref "Array" pa), ("t", Value.int t)]
@@ -424,25 +401,18 @@ theorem ewi_index_at_least_call (k pa : Nat) (xs : List Int) (t : Int) (c : Ctx)
               exact ⟨by omega, by omega⟩)
     rcases hcase with ⟨rfl, -, -, ho, hfr, hJn⟩ | ⟨i, rfl, -, -, -, ho, hfr, hi, hpre, hneg, hge⟩ |
       ⟨_, _, _, _, ⟨-, -, _, _, he, _⟩, _⟩ | ⟨d', w, rfl, -, ⟨ho, hfr, i, hi, he, hpre, hneg⟩, -⟩
-    · have hval : atLeastVal xs t = .nil := firstStopVal_of_none (fun j hj => hJn j (by simpa using hj))
-      erw [callBlockO_ok (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
-      rw [hval]
+    · erw [callBlockO_ok (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
+      rw [breakIdxVal_none (fun j hj => hJn j (by simpa using hj))]
       exact ⟨_, rfl, ho⟩
     · simp only [List.getD_eq_getElem?_getD] at hneg hge
-      have hval : atLeastVal xs t = .int i := by
-        rw [atLeastVal, firstStopVal_of_some hi hpre (by simp [atLeastStop]; omega)]
-        simp [hneg]
       erw [callBlockO_ok (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
-      rw [hval]
+      rw [breakIdxVal_hit hi hpre (by simp; omega) (by simp; omega)]
       exact ⟨_, rfl, ho⟩
     · cases he
     · cases he
       simp only [List.getD_eq_getElem?_getD] at hneg
-      have hval : atLeastVal xs t = .int (xs.getD i 0) := by
-        rw [atLeastVal, firstStopVal_of_some hi hpre (by simp [atLeastStop]; omega)]
-        simp [hneg]
       erw [callBlockO_brkOut (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
-      rw [hval]
+      rw [breakIdxVal_brk hi hpre (by simp; omega)]
       exact ⟨_, rfl, ho⟩
   obtain ⟨S2, hb, ho⟩ := hb
   exact ⟨_, table_call (m := RangeEwiFindIndexBreak.«ewi_index_at_least») rfl rfl hb, ho⟩
@@ -458,22 +428,18 @@ Enumerator の `with_index(1)` の Enumerator の `%each_pack`（`range_wi_chunk
 open SpinelSem.Specs.RangeAllNoneBreak (wiNoneEqStop)
 open SpinelSem.Specs.EnumrTwoApply (wiR_seq_get)
 
-/-- `range_wi_index_eq` の値: 止まる位置がなければ nil、最初に止まる位置 `j` の番号が `t` より大きければ nil、そうでなければ `j`。 -/
-def wiIdxVal (lo hi t u : Int) : Value :=
-  firstStopVal (rangeLen lo hi false) (wiNoneEqStop lo t u) .nil (fun j => if 1 + j > t then .nil else .int j)
-
 /-- **`range_wi_index_eq` の仕様**: `range_wi_index_eq(lo, hi, t, u)` は、Range `lo..hi` の要素を 1 から数えた番号と組にして先頭から
 見て、番号が `t` より大きくなる前に `u` と等しい要素（`j` 番目）に出会えば `j` を、出会う前に番号が `t` より大きくなれば nil を
-（`break nil`）、どちらもなければ nil を返す（`wiIdxVal`）。出力は変えない。前提は、要素の数が繰り返しの上限より小さいこと、
+（`break nil`）、どちらもなければ nil を返す（`breakIdxVal`）。出力は変えない。前提は、要素の数が繰り返しの上限より小さいこと、
 番号と要素の数までの整数が整数のモードに収まること。 -/
 theorem range_wi_index_eq_call (k : Nat) (lo hi t u : Int) (c : Ctx) (st : St) (hfuel : rangeLen lo hi false < c.fuel)
     (hoff : ∀ j : Nat, j ≤ rangeLen lo hi false → Fits c.mode (1 + j))
     (hfit : ∀ j : Nat, j ≤ rangeLen lo hi false → Fits c.mode (j : Int)) :
     ∃ st', table rfiMs (k + 8) "range_wi_index_eq" [.int lo, .int hi, .int t, .int u] c st =
-      (.ok (wiIdxVal lo hi t u), st') ∧ st'.out = st.out := by
+      (.ok (breakIdxVal (rangeLen lo hi false) (fun j => decide (1 + j > t)) (fun j => decide (lo + j = u))), st') ∧ st'.out = st.out := by
   have hb : ∃ S2, denote (table rfiMs (k + 7)) RangeEwiFindIndexBreak.«range_wi_index_eq».body c
         { st with env := ["lo", "hi", "t", "u"].zip [Value.int lo, .int hi, .int t, .int u] } =
-        (.ok (wiIdxVal lo hi t u), S2) ∧ S2.out = st.out := by
+        (.ok (breakIdxVal (rangeLen lo hi false) (fun j => decide (1 + j > t)) (fun j => decide (lo + j = u))), S2) ∧ S2.out = st.out := by
     rw [RangeEwiFindIndexBreak.Code.«range_wi_index_eq_eq»]
     let E0 : Env := [("lo", Value.int lo), ("hi", Value.int hi), ("t", Value.int t), ("u", Value.int u)]
     simp only [RangeEwiFindIndexBreak.Code.«range_wi_index_eq», RubyM.bind_run, var_run]
@@ -561,23 +527,16 @@ theorem range_wi_index_eq_call (k : Nat) (lo hi t u : Int) (c : Ctx) (st : St) (
               exact ⟨by omega, hne⟩)
     rcases hcase with ⟨rfl, -, -, ho, hfr, hJn⟩ | ⟨i, rfl, -, -, -, ho, hfr, hiL, hpre, hgt, heq⟩ |
       ⟨_, _, _, _, ⟨-, -, _, _, he, _⟩, _⟩ | ⟨d', w', rfl, -, ⟨ho, hfr, i, hiL, he, hpre, hgt⟩, -⟩
-    · have hval : wiIdxVal lo hi t u = .nil := firstStopVal_of_none (fun j hj => hJn j (by simpa using hj))
-      erw [callBlockO_ok (st := ⟨E0, st.out, H2, st.frames⟩) hrun hfr]
-      rw [hval]
+    · erw [callBlockO_ok (st := ⟨E0, st.out, H2, st.frames⟩) hrun hfr]
+      rw [breakIdxVal_none (fun j hj => hJn j (by simpa using hj))]
       exact ⟨_, rfl, ho⟩
-    · have hval : wiIdxVal lo hi t u = .int i := by
-        rw [wiIdxVal, firstStopVal_of_some hiL hpre (by simp [wiNoneEqStop]; omega)]
-        simp [hgt]
-      erw [callBlockO_ok (st := ⟨E0, st.out, H2, st.frames⟩) hrun hfr]
-      rw [hval]
+    · erw [callBlockO_ok (st := ⟨E0, st.out, H2, st.frames⟩) hrun hfr]
+      rw [breakIdxVal_hit hiL hpre (by simp; omega) (by simp; omega)]
       exact ⟨_, rfl, ho⟩
     · cases he
     · cases he
-      have hval : wiIdxVal lo hi t u = .nil := by
-        rw [wiIdxVal, firstStopVal_of_some hiL hpre (by simp [wiNoneEqStop]; omega)]
-        simp [hgt]
       erw [callBlockO_brkOut (st := ⟨E0, st.out, H2, st.frames⟩) hrun hfr]
-      rw [hval]
+      rw [breakIdxVal_brk hiL hpre (by simp; omega)]
       exact ⟨_, rfl, ho⟩
   obtain ⟨S2, hb, ho⟩ := hb
   exact ⟨_, table_call (m := RangeEwiFindIndexBreak.«range_wi_index_eq») rfl rfl hb, ho⟩

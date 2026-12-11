@@ -68,6 +68,27 @@ theorem firstStopVal_of_some {S : Nat} {p : Nat → Bool} {vn : Value} {vs : Nat
     List.find?_range_eq_some.2 ⟨hs, List.mem_range.2 hi, fun j hj => by simp [hpre j hj]⟩
   simp [firstStopVal, this]
 
+/-- ブロックが `break v if brk; hit` の形の `find_index` の値: 先頭から見て `brk` か `hit` が真になる最初の位置 `j` がなければ nil、
+`brk j` が真なら `bv j`（`break` に渡した値。既定は `break nil` の nil）、そうでなければ位置 `j`（`find_index` は番号ではなく
+0 から数えた位置を返す）。 -/
+def breakIdxVal (S : Nat) (brk hit : Nat → Bool) (bv : Nat → Value := fun _ => .nil) : Value :=
+  firstStopVal S (fun j => brk j || hit j) .nil (fun j => if brk j then bv j else .int j)
+
+theorem breakIdxVal_none {S : Nat} {brk hit : Nat → Bool} {bv : Nat → Value} (h : ∀ j < S, (brk j || hit j) = false) :
+    breakIdxVal S brk hit bv = .nil :=
+  firstStopVal_of_none h
+
+theorem breakIdxVal_hit {S i : Nat} {brk hit : Nat → Bool} {bv : Nat → Value} (hi : i < S)
+    (hpre : ∀ j < i, (brk j || hit j) = false) (hb : brk i = false) (hh : hit i = true) :
+    breakIdxVal S brk hit bv = .int i := by
+  rw [breakIdxVal, firstStopVal_of_some hi hpre (by simp [hh])]
+  simp [hb]
+
+theorem breakIdxVal_brk {S i : Nat} {brk hit : Nat → Bool} {bv : Nat → Value} (hi : i < S)
+    (hpre : ∀ j < i, (brk j || hit j) = false) (hb : brk i = true) : breakIdxVal S brk hit bv = bv i := by
+  rw [breakIdxVal, firstStopVal_of_some hi hpre (by simp [hb])]
+  simp [hb]
+
 /-!
 ### `each_with_index` の Enumerator の `all?` を利用者の `break` で抜ける
 
