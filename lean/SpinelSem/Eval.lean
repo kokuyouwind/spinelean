@@ -2699,14 +2699,11 @@ def hashLe (h : Heap) (es fs : List (Value × Value)) : Except Error Bool :=
 def hashCmpO (op : BinOp) (a b : Nat) (st : St) : Outcome Value :=
   match hashGet st.heap a, hashGet st.heap b with
   | some (es, _, _), some (fs, _, _) =>
-    let r := match op with
+    liftE st ((match op with
       | .le => hashLe st.heap es fs
       | .lt => if es.length < fs.length then hashLe st.heap es fs else .ok false
       | .ge => hashLe st.heap fs es
-      | _ => if fs.length < es.length then hashLe st.heap fs es else .ok false
-    match r with
-    | .ok t => (.ok (.bool t), st)
-    | .error e => (.error e, st)
+      | _ => if fs.length < es.length then hashLe st.heap fs es else .ok false).map .bool)
   -- `danglingError` と同じ（ここより後で定義している）
   | _, _ => (.error (.outOfModel "dangling reference (cannot happen for programs run from the start)"), st)
 

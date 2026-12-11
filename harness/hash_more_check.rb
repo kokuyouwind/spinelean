@@ -38,8 +38,8 @@ lit = lambda do |(keys, vals), min = 0|
   "{ #{ks.map { |k| "#{k} => #{pick.(vals)}" }.join(', ')} }"
 end
 
-# 引数に Hash を2つ以上渡すときの Hash。Spinel は空の `{}` と中身のある Hash を同じ呼び出しに渡すと NoMethodError にする
-# （`h.update({ b: 2 }, {})`。既知の未調査の差）ので、2つ以上のときは空にしない
+# 引数に Hash を2つ以上渡すときの Hash。Spinel は `update` に空の `{}` と中身のある Hash を一緒に渡すと NoMethodError にする
+# （reports/2026-12-12-hash-update-empty-literal-arg.md）ので、2つ以上のときは空にしない
 args_of = lambda do |fam, n|
   n >= 2 ? Array.new(n) { lit.(fam, 1) } : Array.new(n) { lit.(fam) }
 end

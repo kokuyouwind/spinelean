@@ -131,9 +131,9 @@ theorem hashLookup_merge (es fs : List (Value × Value)) (hd : NormNodup fs) (j 
     hashLookup (hashMergeAll es [fs]) j = (hashLookup fs j).or (hashLookup es j) := by
   simp [hashMergeAll, hashLookup_foldl_insert, hashLookup_reverse hd]
 
-instance : EnumBuiltin "Hash" "merge" false := ⟨by decide, by decide⟩
-instance : EnumBuiltin "Hash" "values_at" false := ⟨by decide, by decide⟩
-instance : EnumBuiltin "Hash" "key" false := ⟨by decide, by decide⟩
+instance instEnumBuiltinHashMerge : EnumBuiltin "Hash" "merge" false := ⟨by decide, by decide⟩
+instance instEnumBuiltinHashValuesAt : EnumBuiltin "Hash" "values_at" false := ⟨by decide, by decide⟩
+instance instEnumBuiltinHashKey : EnumBuiltin "Hash" "key" false := ⟨by decide, by decide⟩
 
 section Send
 variable {st : St} {a b : Nat} {es fs : List (Value × Value)} {d d2 : Value} {n n2 : Nat}
