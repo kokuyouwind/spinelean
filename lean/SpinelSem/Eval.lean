@@ -1651,6 +1651,37 @@ def evalUnary : Value → String → List Value → Except Error Value
   | .str s, "size", [] => .ok (.int s.length)
   | v, f, vs => .error (.outOfModel s!"{v.className}#{f} with {vs.length} argument(s) is not in the semantics")
 
+/-! ## Integer の問い合わせと割り算の仲間（docs/decisions/2026-12-11-int-queries.md）
+
+CRuby 4.0.4 の numeric.c（`int_pos_p`・`int_neg_p`・`num_nonzero_p`・`int_int_p`・`num_finite_p`・`num_infinite_p`・
+`rb_int_succ`・`rb_int_pred`・`rb_int_idiv`・`rb_int_modulo`・`int_remainder`）と numeric.rb の `Integer#ceildiv`
+（`-div(0 - other)`）を写した。Spinel モードでは、結果が int64 に収まらなければ RangeError（途中の値は見ない）。
+割り算の仲間の引数が Float のものは意味論の対象外、数でない値は `/`・`%` と同じ TypeError。 -/
+
+/-- 割り算の仲間の引数が Integer でないとき: Float は意味論の対象外、ほかは `n / w` と同じ（TypeError）。 -/
+def intDivArgErr (mode : IntMode) (f : String) (n : Int) (w : Value) : Except Error Value :=
+  match w with
+  | .float _ => .error (.outOfModel s!"Integer#{f} with a Float argument is not in the semantics")
+  | w => evalBinOp mode .div (.int n) w
+
+/-- Integer の値の、`evalSend` の場合の並びにないメソッド。ほかは `evalUnary`。 -/
+def intSendMore (mode : IntMode) (n : Int) : String → List Value → Except Error Value
+  | "positive?", [] => .ok (.bool (decide (0 < n)))
+  | "negative?", [] => .ok (.bool (decide (n < 0)))
+  | "nonzero?", [] => .ok (if n = 0 then .nil else .int n)
+  | "integer?", [] => .ok (.bool true)
+  | "finite?", [] => .ok (.bool true)
+  | "infinite?", [] => .ok .nil
+  | "succ", [] => mode.check "+" (n + 1)
+  | "pred", [] => mode.check "-" (n - 1)
+  | "div", [.int b] => intBinOp mode .div n b
+  | "modulo", [w] => evalBinOp mode .mod (.int n) w
+  | "remainder", [.int b] => if b = 0 then .error (.exc "ZeroDivisionError" "divided by 0") else mode.check "%" (n.tmod b)
+  | "ceildiv", [.int b] => if b = 0 then .error (.exc "ZeroDivisionError" "divided by 0") else mode.check "/" (-((-n).fdiv b))
+  | f, [w] =>
+    if f = "div" ∨ f = "remainder" ∨ f = "ceildiv" then intDivArgErr mode f n w else evalUnary (.int n) f [w]
+  | f, vs => evalUnary (.int n) f vs
+
 /-- `evalSend` の残り。StopIteration の `result` と、`next` が使う内部のメソッド。ほかは意味論の対象外。
 `evalSend` の `match` に場合を足すと、その展開が重くなるので分けた。 -/
 def evalSendMore (mode : IntMode) : Value → String → List Value → Except Error Value
@@ -1670,6 +1701,7 @@ def evalSendMore (mode : IntMode) : Value → String → List Value → Except E
     else .error (.outOfModel s!"Range#{f} with 0 argument(s) is not in the semantics")
   -- Float の Range
   | .frange lo hi x, f, vs => frangeSend mode lo hi x f vs
+  | .int n, f, vs => intSendMore mode n f vs
   | v, f, vs => evalUnary v f vs
 
 /-- レシーバつきの組み込みメソッド（Float のものを足した）。これ以外の組（`nil.to_s`、`String#*`、`s[i, n]` など）は
@@ -1815,7 +1847,9 @@ def openableClasses : List String := ["Integer", "Float", "String"]
 この名前の呼び出しは組み込みのメソッド（`evalSend` など）になり、ほかの名前は開いたクラスに足したメソッドを探す。 -/
 def builtinMethodNames : String → List String
   | "Integer" => ["initialize", "to_s", "to_f", "floor", "ceil", "round", "truncate", "inspect", "even?", "odd?", "zero?",
-      "abs", "chr", "succ", "pred", "+@", "~"]
+      "abs", "chr", "succ", "pred", "+@", "~",
+      -- docs/decisions/2026-12-11-int-queries.md（`intSendMore`）
+      "positive?", "negative?", "nonzero?", "integer?", "finite?", "infinite?", "div", "modulo", "remainder", "ceildiv"]
   | "Float" => ["initialize", "to_f", "to_s", "to_i", "floor", "ceil", "round", "truncate", "inspect", "+@"]
   | "String" => ["initialize", "length", "[]", "to_i", "inspect", "to_s", "ord", "empty?", "include?", "reverse", "upcase",
       "downcase", "to_sym", "split", "chars",
