@@ -1,5 +1,5 @@
 import SpinelSem.MapExcLemmas
-import SpinelSem.TmpWriteProtocol
+import SpinelSem.TmpWriteShapeProtocol
 
 /-!
 # 値を2つ渡す Enumerator の `any?`・`all?`・`none?`
@@ -16,6 +16,8 @@ docs/decisions/2026-12-08-enumerator-two-specs.md。`each_with_index`・`with_in
 - `enumr_pred_twoTXB`: 例外で抜けたあとも `TW` が戻る形（`ChunkStopsETX`。docs/decisions/2026-12-09-pred-exc-restore.md）で、
   利用者のブロックが `break` で抜けてもよい（docs/decisions/2026-12-10-two-value-pred-break.md）。`enumr_pred_twoTX` はブロックが
   `break` で抜けない系、`enumr_pred_twoTB` はさらに `X` が偽の系
+- `enumr_pred_twoTXBS`: `enumr_pred_twoTXB` を、ブロックが受け手の Hash の値を書き換えてよい約束（`ChunkStopsETXS`。
+  docs/decisions/2026-12-11-hash-ewo-pred-rewrite.md）に広げた形。`enumr_pred_twoTXB` はその系
 - `enumr_pred_twoT`: その `B` が偽の形（`ChunkStopsET`）
 - `enumr_pred_two`: その `TW` が空の形（`ChunkStopsE`）
 -/
@@ -60,35 +62,37 @@ theorem builtinEnumTarget_enumrNone :
 利用者のブロック `Y` は `break`（`d` は呼び出し元より外の深さ）で抜けてもよく、そのときメソッドも同じ `break` で止まって `Q` を満たし、
 `B` なら止まったときのヒープは `h` から `W0` だけを書き換えたもの（docs/decisions/2026-12-10-two-value-pred-break.md）。
 `enumr_pred_twoTX` は `Y` が `break` で抜けない系。 -/
-theorem enumr_pred_twoTXB {B X : Prop} {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} {R : Nat → Heap → Value → Prop}
-    {W0 TW : Nat → Prop} {P : St → Prop} {g f : String} {b0 stopT : Bool}
+theorem enumr_pred_twoTXBS {B X : Prop} {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} {R : Nat → Heap → Value → Prop}
+    {W0 TW : Nat → Prop} {SR TR : Heap → Heap → Prop} {P : St → Prop} {g f : String} {b0 stopT : Bool}
     (htgt : builtinEnumTarget? g =
       some (enumMethod "Enumerator" f [cmpA] [enumOptU] (enumrValsE (enumrPredBody f b0 stopT)), true))
     (hg : g ≠ procCallName) (hms : NoDef ms g) (hvt : ValsTwo h a) (hP : ∀ s : St, s.heap = h → P s)
-    (hpack : ChunkStopsETX B X W0 TW
+    (hSR0 : SR h h) (hpack : ChunkStopsETXS B X W0 TW SR TR
       (fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a] { c with blk := some y } s)
       P h n R)
     (hR2 : ∀ i H v, R i H v → ∃ p x0 x1, v = .ref "Array" p ∧ arrGet H p = some [x0, x1])
     (Y : Blk) (st : St) (J : Nat → St → Prop) (T : St → Prop) (Q : Error → St → Prop) (hst : st.heap = h)
     (hJe : ∀ i s (e : Env), J i s → J i { s with env := e })
-    (hJT : ∀ i s (H : Heap), J i s → HeapUpd TW s.heap H → J i { s with heap := H })
+    (hJT : ∀ i s (H : Heap), J i s → HeapUpd TW s.heap H → TR s.heap H → J i { s with heap := H })
     (hTe : ∀ s (e : Env), T s → T { s with env := e })
-    (hTT : ∀ s (H : Heap), T s → HeapUpd TW s.heap H → H.length = s.heap.length → T { s with heap := H })
-    (hQT : ∀ e s (H : Heap), Q e s → HeapUpd TW s.heap H → H.length = s.heap.length → Q e { s with heap := H })
+    (hTT : ∀ s (H : Heap), T s → HeapUpd TW s.heap H → TR s.heap H → H.length = s.heap.length → T { s with heap := H })
+    (hQT : ∀ e s (H : Heap), Q e s → HeapUpd TW s.heap H → TR s.heap H → H.length = s.heap.length → Q e { s with heap := H })
     (hJ0 : J 0 st)
     (hY : ∀ i (_ : i < n) s p x0 x1, J i s → HeapUpd (fun j => W0 j ∨ TW j) h s.heap → R i s.heap (.ref "Array" p) →
       arrGet s.heap p = some [x0, x1] →
       (∃ v' s', Y [x0, x1] s = (.ok v', s') ∧ s'.env = s.env ∧ s'.frames.length = s.frames.length ∧
-        HeapUpd W0 s.heap s'.heap ∧ (v'.truthy = stopT → T s') ∧ (v'.truthy ≠ stopT → J (i + 1) s')) ∨
-      (∃ d w s', Y [x0, x1] s = (.error (.brkOut d w), s') ∧ d < st.frames.length ∧ (B → HeapUpd W0 s.heap s'.heap) ∧
+        HeapUpd W0 s.heap s'.heap ∧ SR s.heap s'.heap ∧ (v'.truthy = stopT → T s') ∧ (v'.truthy ≠ stopT → J (i + 1) s')) ∨
+      (∃ d w s', Y [x0, x1] s = (.error (.brkOut d w), s') ∧ d < st.frames.length ∧ (B → HeapUpd W0 s.heap s'.heap ∧ SR s.heap s'.heap) ∧
         ∀ E : Env, Q (.brkOut d w) { s' with env := E }) ∨
-      (∃ cl msg rv s', Y [x0, x1] s = (.error (.exc cl msg rv), s') ∧ (X → HeapUpd W0 s.heap s'.heap) ∧
+      (∃ cl msg rv s', Y [x0, x1] s = (.error (.exc cl msg rv), s') ∧ (X → HeapUpd W0 s.heap s'.heap ∧ SR s.heap s'.heap) ∧
         ∀ E : Env, Q (.exc cl msg rv) { s' with env := E })) :
     ∃ r s', table ms (k + 5) g [.ref "Enumerator" a] { c with blk := some Y } st = (r, s') ∧
-      ((r = .ok (.bool b0) ∧ s'.env = st.env ∧ HeapUpd W0 h s'.heap ∧ J n s') ∨
-        (r = .ok (.bool !b0) ∧ s'.env = st.env ∧ HeapUpd (fun j => W0 j ∨ TW j) h s'.heap ∧ (B → HeapUpd W0 h s'.heap) ∧ T s') ∨
-        (∃ cl msg rv, r = .error (.exc cl msg rv) ∧ Q (.exc cl msg rv) s' ∧ (X → HeapUpd W0 h s'.heap)) ∨
-        (∃ d w, r = .error (.brkOut d w) ∧ d < st.frames.length ∧ Q (.brkOut d w) s' ∧ (B → HeapUpd W0 h s'.heap))) := by
+      ((r = .ok (.bool b0) ∧ s'.env = st.env ∧ HeapUpd W0 h s'.heap ∧ SR h s'.heap ∧ J n s') ∨
+        (r = .ok (.bool !b0) ∧ s'.env = st.env ∧ HeapUpd (fun j => W0 j ∨ TW j) h s'.heap ∧
+          (B → HeapUpd W0 h s'.heap ∧ SR h s'.heap) ∧ T s') ∨
+        (∃ cl msg rv, r = .error (.exc cl msg rv) ∧ Q (.exc cl msg rv) s' ∧ (X → HeapUpd W0 h s'.heap ∧ SR h s'.heap)) ∨
+        (∃ d w, r = .error (.brkOut d w) ∧ d < st.frames.length ∧ Q (.brkOut d w) s' ∧
+          (B → HeapUpd W0 h s'.heap ∧ SR h s'.heap))) := by
   obtain ⟨h1, h2, h3⟩ := hms
   have hv := hvt.denote_eq
   subst hst
@@ -126,25 +130,25 @@ theorem enumr_pred_twoTXB {B X : Prop} {ms : Methods} {k a n : Nat} {c : Ctx} {h
       simpa using this
     have hJ'e : ∀ i s (e : Env), J' i s → J' i { s with env := e } :=
       fun i s e ⟨E, F, hF, h0, h1, h2, h3, h4, h5, hJ⟩ => ⟨E, F, hF, h0, h1, h2, h3, h4, h5, hJe _ _ e hJ⟩
-    have hJ'T : ∀ i s (H : Heap), J' i s → HeapUpd TW s.heap H → J' i { s with heap := H } :=
-      fun i s H ⟨E, F, hF, h0, h1, h2, h3, h4, h5, hJ⟩ hu => ⟨E, F, hF, h0, h1, h2, h3, h4, h5, hJT _ _ H hJ hu⟩
-    have hQ'T : ∀ e s (H : Heap), Q' e s → HeapUpd TW s.heap H → H.length = s.heap.length → Q' e { s with heap := H } :=
-      fun e s H hQ hu hl => hQ.elim
-        (fun ⟨cl, msg, rv, he, hQ⟩ => .inl ⟨cl, msg, rv, he, fun E => hQT _ _ H (hQ E) hu hl⟩)
+    have hJ'T : ∀ i s (H : Heap), J' i s → HeapUpd TW s.heap H → TR s.heap H → J' i { s with heap := H } :=
+      fun i s H ⟨E, F, hF, h0, h1, h2, h3, h4, h5, hJ⟩ hu ht => ⟨E, F, hF, h0, h1, h2, h3, h4, h5, hJT _ _ H hJ hu ht⟩
+    have hQ'T : ∀ e s (H : Heap), Q' e s → HeapUpd TW s.heap H → TR s.heap H → H.length = s.heap.length → Q' e { s with heap := H } :=
+      fun e s H hQ hu ht hl => hQ.elim
+        (fun ⟨cl, msg, rv, he, hQ⟩ => .inl ⟨cl, msg, rv, he, fun E => hQT _ _ H (hQ E) hu ht hl⟩)
         (fun hQ => hQ.elim
-          (fun ⟨he, E, F, hF, hr, hW, hTs⟩ => .inr (.inl ⟨he, E, F, hF, hr, hW.trans (hu.mono fun _ h => .inr h), hTT _ H hTs hu hl⟩))
-          (fun ⟨d, w, he, hd, hQ⟩ => .inr (.inr ⟨d, w, he, hd, fun E => hQT _ _ H (hQ E) hu hl⟩)))
+          (fun ⟨he, E, F, hF, hr, hW, hTs⟩ => .inr (.inl ⟨he, E, F, hF, hr, hW.trans (hu.mono fun _ h => .inr h), hTT _ H hTs hu ht hl⟩))
+          (fun ⟨d, w, he, hd, hQ⟩ => .inr (.inr ⟨d, w, he, hd, fun E => hQT _ _ H (hQ E) hu ht hl⟩)))
     have hstep : ∀ i (_ : i < n) s v, J' i s → HeapUpd (fun j => W0 j ∨ TW j) st.heap s.heap → R i s.heap v →
-        (∃ v' s', YB [v] s = (.ok v', s') ∧ s'.env = s.env ∧ HeapUpd W0 s.heap s'.heap ∧ J' (i + 1) s') ∨
-        (∃ d w s', YB [v] s = (.error (.brkOut d w), s') ∧ d < S0.frames.length ∧ (B → HeapUpd W0 s.heap s'.heap) ∧ ∀ E : Env, Q' (.brkOut d w) { s' with env := E }) ∨
-        (∃ cl msg rv s', YB [v] s = (.error (.exc cl msg rv), s') ∧ (X → HeapUpd W0 s.heap s'.heap) ∧
+        (∃ v' s', YB [v] s = (.ok v', s') ∧ s'.env = s.env ∧ HeapUpd W0 s.heap s'.heap ∧ SR s.heap s'.heap ∧ J' (i + 1) s') ∨
+        (∃ d w s', YB [v] s = (.error (.brkOut d w), s') ∧ d < S0.frames.length ∧ (B → HeapUpd W0 s.heap s'.heap ∧ SR s.heap s'.heap) ∧ ∀ E : Env, Q' (.brkOut d w) { s' with env := E }) ∨
+        (∃ cl msg rv s', YB [v] s = (.error (.exc cl msg rv), s') ∧ (X → HeapUpd W0 s.heap s'.heap ∧ SR s.heap s'.heap) ∧
           ∀ E : Env, Q' (.exc cl msg rv) { s' with env := E }) := by
       intro i hi s v ⟨E, F, hF, hFl, hr, hm, hx, hy, hc, hJs⟩ hus hR
       obtain ⟨p, x0, x1, rfl, hp⟩ := hR2 _ _ _ hR
       have hJ1 : J i { env := E.set "%x" (.ref "Array" p), out := s.out, heap := s.heap, frames := F } := hJe _ _ _ hJs
       have hm1 : List.lookup blockMarker (E.set "%x" (.ref "Array" p)) = some (.bool true) := by
         rw [lookup_set_ne _ _ (by decide)]; exact hm
-      rcases hY i hi _ p x0 x1 hJ1 hus hR hp with ⟨v', s2, hY2, he2, hfl2, hu2, hT2, hJ2⟩ | ⟨d, w, s2, hY2, hd, hB2, hQ⟩ |
+      rcases hY i hi _ p x0 x1 hJ1 hus hR hp with ⟨v', s2, hY2, he2, hfl2, hu2, hsr2, hT2, hJ2⟩ | ⟨d, w, s2, hY2, hd, hB2, hQ⟩ |
         ⟨cl, msg, rv, s2, hY2, hX2, hQ⟩
       · simp at he2 hfl2
         by_cases hs : v'.truthy = false
@@ -152,7 +156,7 @@ theorem enumr_pred_twoTXB {B X : Prop} {ms : Methods} {k a n : Nat} {c : Ctx} {h
           right; left
           refine ⟨F.length, .nil, St.mk s.env s2.out s2.heap
             (restoreVars E [enumX, enumY, cmpVar] ((E.set "%x" (.ref "Array" p)).set "%r" (.bool !b0)) :: s2.frames),
-            ?_, by simp [S0, E1, hFl], fun _ => hu2, fun E' => .inr (.inl ⟨by rw [hFl], _, s2.frames, rfl, ?_, hus.trans (hu2.mono fun _ h => .inl h), ?_⟩)⟩
+            ?_, by simp [S0, E1, hFl], fun _ => ⟨hu2, hsr2⟩, fun E' => .inr (.inl ⟨by rw [hFl], _, s2.frames, rfl, ?_, hus.trans (hu2.mono fun _ h => .inl h), ?_⟩)⟩
           · subst hYB
             rw [yieldBlkO_cons hF]
             simp [bindParams, yieldArgs_one, enumX, denote, rubym, denoteArgs_cons, denoteArgs_nil, var,
@@ -164,7 +168,7 @@ theorem enumr_pred_twoTXB {B X : Prop} {ms : Methods} {k a n : Nat} {c : Ctx} {h
         · have hs' : v'.truthy = !false := by revert hs; cases v'.truthy <;> simp
           left
           refine ⟨.nil, St.mk s.env s2.out s2.heap
-            (restoreVars E [enumX, enumY, cmpVar] (E.set "%x" (.ref "Array" p)) :: s2.frames), ?_, rfl, hu2, ?_⟩
+            (restoreVars E [enumX, enumY, cmpVar] (E.set "%x" (.ref "Array" p)) :: s2.frames), ?_, rfl, hu2, hsr2, ?_⟩
           · subst hYB
             rw [yieldBlkO_cons hF]
             simp [bindParams, yieldArgs_one, enumX, denote, rubym, denoteArgs_cons, denoteArgs_nil, var,
@@ -196,14 +200,14 @@ theorem enumr_pred_twoTXB {B X : Prop} {ms : Methods} {k a n : Nat} {c : Ctx} {h
         simp [bindParams, yieldArgs_one, enumX, denote, rubym, denoteArgs_cons, denoteArgs_nil, var,
           blockGivenM_run, hm1, arraySendO_get0 (p := p) (x0 := x0) (x1 := x1), arraySendO_get1 (p := p) (x0 := x0) (x1 := x1),
           hp, yieldM, yieldO, hY2, dispatch_array]
-    obtain ⟨r, s', hrun, hcase⟩ := hpack YB S0 J' Q' (hP _ rfl) (HeapUpd.refl _ _) hJ'e hJ'T hQ'T hJ'0 hstep
+    obtain ⟨r, s', hrun, hcase⟩ := hpack YB S0 J' Q' (hP _ rfl) (HeapUpd.refl _ _) hSR0 hJ'e hJ'T hQ'T hJ'0 hstep
     simp only [show ("Enumerator" ++ "#" ++ "%each_pack") = "Enumerator#%each_pack" from rfl]
-    rcases hcase with ⟨v', rfl, he', hu, E, F, hF, hFl, hr, hm, hx, hy, hc, hJn⟩ |
+    rcases hcase with ⟨v', rfl, he', hu, hsr, E, F, hF, hFl, hr, hm, hx, hy, hc, hJn⟩ |
       ⟨e, rfl, ⟨cl, msg, rv, rfl, hQ⟩ | ⟨rfl, E, F, hF, hr, hu, hT⟩ | ⟨d, w, rfl, hd, hQ⟩, hB, hX⟩
     · have hcb := callBlockO_ok (st := St.mk E1 st.out st.heap st.frames) hrun hF
       erw [hcb]
       simp only [hr]
-      refine ⟨_, _, rfl, .inl ⟨rfl, rfl, hu, ?_⟩⟩
+      refine ⟨_, _, rfl, .inl ⟨rfl, rfl, hu, hsr, ?_⟩⟩
       have := hJe _ _ st.env hJn
       simpa using this
     · have hcb := callBlockO_exc (st := St.mk E1 st.out st.heap st.frames) hrun
@@ -239,25 +243,25 @@ theorem enumr_pred_twoTXB {B X : Prop} {ms : Methods} {k a n : Nat} {c : Ctx} {h
       simpa using this
     have hJ'e : ∀ i s (e : Env), J' i s → J' i { s with env := e } :=
       fun i s e ⟨E, F, hF, h0, h1, h2, h3, h4, h5, hJ⟩ => ⟨E, F, hF, h0, h1, h2, h3, h4, h5, hJe _ _ e hJ⟩
-    have hJ'T : ∀ i s (H : Heap), J' i s → HeapUpd TW s.heap H → J' i { s with heap := H } :=
-      fun i s H ⟨E, F, hF, h0, h1, h2, h3, h4, h5, hJ⟩ hu => ⟨E, F, hF, h0, h1, h2, h3, h4, h5, hJT _ _ H hJ hu⟩
-    have hQ'T : ∀ e s (H : Heap), Q' e s → HeapUpd TW s.heap H → H.length = s.heap.length → Q' e { s with heap := H } :=
-      fun e s H hQ hu hl => hQ.elim
-        (fun ⟨cl, msg, rv, he, hQ⟩ => .inl ⟨cl, msg, rv, he, fun E => hQT _ _ H (hQ E) hu hl⟩)
+    have hJ'T : ∀ i s (H : Heap), J' i s → HeapUpd TW s.heap H → TR s.heap H → J' i { s with heap := H } :=
+      fun i s H ⟨E, F, hF, h0, h1, h2, h3, h4, h5, hJ⟩ hu ht => ⟨E, F, hF, h0, h1, h2, h3, h4, h5, hJT _ _ H hJ hu ht⟩
+    have hQ'T : ∀ e s (H : Heap), Q' e s → HeapUpd TW s.heap H → TR s.heap H → H.length = s.heap.length → Q' e { s with heap := H } :=
+      fun e s H hQ hu ht hl => hQ.elim
+        (fun ⟨cl, msg, rv, he, hQ⟩ => .inl ⟨cl, msg, rv, he, fun E => hQT _ _ H (hQ E) hu ht hl⟩)
         (fun hQ => hQ.elim
-          (fun ⟨he, E, F, hF, hr, hW, hTs⟩ => .inr (.inl ⟨he, E, F, hF, hr, hW.trans (hu.mono fun _ h => .inr h), hTT _ H hTs hu hl⟩))
-          (fun ⟨d, w, he, hd, hQ⟩ => .inr (.inr ⟨d, w, he, hd, fun E => hQT _ _ H (hQ E) hu hl⟩)))
+          (fun ⟨he, E, F, hF, hr, hW, hTs⟩ => .inr (.inl ⟨he, E, F, hF, hr, hW.trans (hu.mono fun _ h => .inr h), hTT _ H hTs hu ht hl⟩))
+          (fun ⟨d, w, he, hd, hQ⟩ => .inr (.inr ⟨d, w, he, hd, fun E => hQT _ _ H (hQ E) hu ht hl⟩)))
     have hstep : ∀ i (_ : i < n) s v, J' i s → HeapUpd (fun j => W0 j ∨ TW j) st.heap s.heap → R i s.heap v →
-        (∃ v' s', YB [v] s = (.ok v', s') ∧ s'.env = s.env ∧ HeapUpd W0 s.heap s'.heap ∧ J' (i + 1) s') ∨
-        (∃ d w s', YB [v] s = (.error (.brkOut d w), s') ∧ d < S0.frames.length ∧ (B → HeapUpd W0 s.heap s'.heap) ∧ ∀ E : Env, Q' (.brkOut d w) { s' with env := E }) ∨
-        (∃ cl msg rv s', YB [v] s = (.error (.exc cl msg rv), s') ∧ (X → HeapUpd W0 s.heap s'.heap) ∧
+        (∃ v' s', YB [v] s = (.ok v', s') ∧ s'.env = s.env ∧ HeapUpd W0 s.heap s'.heap ∧ SR s.heap s'.heap ∧ J' (i + 1) s') ∨
+        (∃ d w s', YB [v] s = (.error (.brkOut d w), s') ∧ d < S0.frames.length ∧ (B → HeapUpd W0 s.heap s'.heap ∧ SR s.heap s'.heap) ∧ ∀ E : Env, Q' (.brkOut d w) { s' with env := E }) ∨
+        (∃ cl msg rv s', YB [v] s = (.error (.exc cl msg rv), s') ∧ (X → HeapUpd W0 s.heap s'.heap ∧ SR s.heap s'.heap) ∧
           ∀ E : Env, Q' (.exc cl msg rv) { s' with env := E }) := by
       intro i hi s v ⟨E, F, hF, hFl, hr, hm, hx, hy, hc, hJs⟩ hus hR
       obtain ⟨p, x0, x1, rfl, hp⟩ := hR2 _ _ _ hR
       have hJ1 : J i { env := E.set "%x" (.ref "Array" p), out := s.out, heap := s.heap, frames := F } := hJe _ _ _ hJs
       have hm1 : List.lookup blockMarker (E.set "%x" (.ref "Array" p)) = some (.bool true) := by
         rw [lookup_set_ne _ _ (by decide)]; exact hm
-      rcases hY i hi _ p x0 x1 hJ1 hus hR hp with ⟨v', s2, hY2, he2, hfl2, hu2, hT2, hJ2⟩ | ⟨d, w, s2, hY2, hd, hB2, hQ⟩ |
+      rcases hY i hi _ p x0 x1 hJ1 hus hR hp with ⟨v', s2, hY2, he2, hfl2, hu2, hsr2, hT2, hJ2⟩ | ⟨d, w, s2, hY2, hd, hB2, hQ⟩ |
         ⟨cl, msg, rv, s2, hY2, hX2, hQ⟩
       · simp at he2 hfl2
         by_cases hs : v'.truthy = true
@@ -265,7 +269,7 @@ theorem enumr_pred_twoTXB {B X : Prop} {ms : Methods} {k a n : Nat} {c : Ctx} {h
           right; left
           refine ⟨F.length, .nil, St.mk s.env s2.out s2.heap
             (restoreVars E [enumX, enumY, cmpVar] ((E.set "%x" (.ref "Array" p)).set "%r" (.bool !b0)) :: s2.frames),
-            ?_, by simp [S0, E1, hFl], fun _ => hu2, fun E' => .inr (.inl ⟨by rw [hFl], _, s2.frames, rfl, ?_, hus.trans (hu2.mono fun _ h => .inl h), ?_⟩)⟩
+            ?_, by simp [S0, E1, hFl], fun _ => ⟨hu2, hsr2⟩, fun E' => .inr (.inl ⟨by rw [hFl], _, s2.frames, rfl, ?_, hus.trans (hu2.mono fun _ h => .inl h), ?_⟩)⟩
           · subst hYB
             rw [yieldBlkO_cons hF]
             simp [bindParams, yieldArgs_one, enumX, denote, rubym, denoteArgs_cons, denoteArgs_nil, var,
@@ -277,7 +281,7 @@ theorem enumr_pred_twoTXB {B X : Prop} {ms : Methods} {k a n : Nat} {c : Ctx} {h
         · have hs' : v'.truthy = !true := by revert hs; cases v'.truthy <;> simp
           left
           refine ⟨.nil, St.mk s.env s2.out s2.heap
-            (restoreVars E [enumX, enumY, cmpVar] (E.set "%x" (.ref "Array" p)) :: s2.frames), ?_, rfl, hu2, ?_⟩
+            (restoreVars E [enumX, enumY, cmpVar] (E.set "%x" (.ref "Array" p)) :: s2.frames), ?_, rfl, hu2, hsr2, ?_⟩
           · subst hYB
             rw [yieldBlkO_cons hF]
             simp [bindParams, yieldArgs_one, enumX, denote, rubym, denoteArgs_cons, denoteArgs_nil, var,
@@ -309,14 +313,14 @@ theorem enumr_pred_twoTXB {B X : Prop} {ms : Methods} {k a n : Nat} {c : Ctx} {h
         simp [bindParams, yieldArgs_one, enumX, denote, rubym, denoteArgs_cons, denoteArgs_nil, var,
           blockGivenM_run, hm1, arraySendO_get0 (p := p) (x0 := x0) (x1 := x1), arraySendO_get1 (p := p) (x0 := x0) (x1 := x1),
           hp, yieldM, yieldO, hY2, dispatch_array]
-    obtain ⟨r, s', hrun, hcase⟩ := hpack YB S0 J' Q' (hP _ rfl) (HeapUpd.refl _ _) hJ'e hJ'T hQ'T hJ'0 hstep
+    obtain ⟨r, s', hrun, hcase⟩ := hpack YB S0 J' Q' (hP _ rfl) (HeapUpd.refl _ _) hSR0 hJ'e hJ'T hQ'T hJ'0 hstep
     simp only [show ("Enumerator" ++ "#" ++ "%each_pack") = "Enumerator#%each_pack" from rfl]
-    rcases hcase with ⟨v', rfl, he', hu, E, F, hF, hFl, hr, hm, hx, hy, hc, hJn⟩ |
+    rcases hcase with ⟨v', rfl, he', hu, hsr, E, F, hF, hFl, hr, hm, hx, hy, hc, hJn⟩ |
       ⟨e, rfl, ⟨cl, msg, rv, rfl, hQ⟩ | ⟨rfl, E, F, hF, hr, hu, hT⟩ | ⟨d, w, rfl, hd, hQ⟩, hB, hX⟩
     · have hcb := callBlockO_ok (st := St.mk E1 st.out st.heap st.frames) hrun hF
       erw [hcb]
       simp only [hr]
-      refine ⟨_, _, rfl, .inl ⟨rfl, rfl, hu, ?_⟩⟩
+      refine ⟨_, _, rfl, .inl ⟨rfl, rfl, hu, hsr, ?_⟩⟩
       have := hJe _ _ st.env hJn
       simpa using this
     · have hcb := callBlockO_exc (st := St.mk E1 st.out st.heap st.frames) hrun
@@ -334,6 +338,51 @@ theorem enumr_pred_twoTXB {B X : Prop} {ms : Methods} {k a n : Nat} {c : Ctx} {h
       erw [hcb]
       refine ⟨_, _, rfl, .inr (.inr (.inr ⟨d, w, rfl, hd, ?_, fun hb => hB hb d w rfl⟩))⟩
       simpa [popFrameSt] using hQ (s'.frames.headD E1)
+
+/-- **`enumr_pred_twoTXBS` の、ブロックと呼び出しが保つ関係 `SR` と、`J`・`T`・`Q` が崩れなくてよい書き換えを絞る関係 `TR` が
+自明な形**（`ChunkStopsETX`。`chunkStopsETXS_of_ETX`）。 -/
+theorem enumr_pred_twoTXB {B X : Prop} {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} {R : Nat → Heap → Value → Prop}
+    {W0 TW : Nat → Prop} {P : St → Prop} {g f : String} {b0 stopT : Bool}
+    (htgt : builtinEnumTarget? g =
+      some (enumMethod "Enumerator" f [cmpA] [enumOptU] (enumrValsE (enumrPredBody f b0 stopT)), true))
+    (hg : g ≠ procCallName) (hms : NoDef ms g) (hvt : ValsTwo h a) (hP : ∀ s : St, s.heap = h → P s)
+    (hpack : ChunkStopsETX B X W0 TW
+      (fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a] { c with blk := some y } s)
+      P h n R)
+    (hR2 : ∀ i H v, R i H v → ∃ p x0 x1, v = .ref "Array" p ∧ arrGet H p = some [x0, x1])
+    (Y : Blk) (st : St) (J : Nat → St → Prop) (T : St → Prop) (Q : Error → St → Prop) (hst : st.heap = h)
+    (hJe : ∀ i s (e : Env), J i s → J i { s with env := e })
+    (hJT : ∀ i s (H : Heap), J i s → HeapUpd TW s.heap H → J i { s with heap := H })
+    (hTe : ∀ s (e : Env), T s → T { s with env := e })
+    (hTT : ∀ s (H : Heap), T s → HeapUpd TW s.heap H → H.length = s.heap.length → T { s with heap := H })
+    (hQT : ∀ e s (H : Heap), Q e s → HeapUpd TW s.heap H → H.length = s.heap.length → Q e { s with heap := H })
+    (hJ0 : J 0 st)
+    (hY : ∀ i (_ : i < n) s p x0 x1, J i s → HeapUpd (fun j => W0 j ∨ TW j) h s.heap → R i s.heap (.ref "Array" p) →
+      arrGet s.heap p = some [x0, x1] →
+      (∃ v' s', Y [x0, x1] s = (.ok v', s') ∧ s'.env = s.env ∧ s'.frames.length = s.frames.length ∧
+        HeapUpd W0 s.heap s'.heap ∧ (v'.truthy = stopT → T s') ∧ (v'.truthy ≠ stopT → J (i + 1) s')) ∨
+      (∃ d w s', Y [x0, x1] s = (.error (.brkOut d w), s') ∧ d < st.frames.length ∧ (B → HeapUpd W0 s.heap s'.heap) ∧
+        ∀ E : Env, Q (.brkOut d w) { s' with env := E }) ∨
+      (∃ cl msg rv s', Y [x0, x1] s = (.error (.exc cl msg rv), s') ∧ (X → HeapUpd W0 s.heap s'.heap) ∧
+        ∀ E : Env, Q (.exc cl msg rv) { s' with env := E })) :
+    ∃ r s', table ms (k + 5) g [.ref "Enumerator" a] { c with blk := some Y } st = (r, s') ∧
+      ((r = .ok (.bool b0) ∧ s'.env = st.env ∧ HeapUpd W0 h s'.heap ∧ J n s') ∨
+        (r = .ok (.bool !b0) ∧ s'.env = st.env ∧ HeapUpd (fun j => W0 j ∨ TW j) h s'.heap ∧ (B → HeapUpd W0 h s'.heap) ∧ T s') ∨
+        (∃ cl msg rv, r = .error (.exc cl msg rv) ∧ Q (.exc cl msg rv) s' ∧ (X → HeapUpd W0 h s'.heap)) ∨
+        (∃ d w, r = .error (.brkOut d w) ∧ d < st.frames.length ∧ Q (.brkOut d w) s' ∧ (B → HeapUpd W0 h s'.heap))) := by
+  obtain ⟨r, s', hrun, hcase⟩ := enumr_pred_twoTXBS (SR := fun _ _ => True) (TR := fun _ _ => True) htgt hg hms hvt hP trivial
+    (chunkStopsETXS_of_ETX hpack) hR2 Y st J T Q hst hJe (fun i s H hJ hu _ => hJT i s H hJ hu) hTe
+    (fun s H hT hu _ hl => hTT s H hT hu hl) (fun e s H hQ hu _ hl => hQT e s H hQ hu hl) hJ0
+    (fun i hi s p x0 x1 hJ hu hR hp => (hY i hi s p x0 x1 hJ hu hR hp).imp
+      (fun ⟨v', s', a1, a2, a3, a4, a5, a6⟩ => ⟨v', s', a1, a2, a3, a4, trivial, a5, a6⟩)
+      (Or.imp (fun ⟨d, w, s', a1, a2, a3, a4⟩ => ⟨d, w, s', a1, a2, fun hb => ⟨a3 hb, trivial⟩, a4⟩)
+        (fun ⟨cl, msg, rv, s', a1, a2, a3⟩ => ⟨cl, msg, rv, s', a1, fun hx => ⟨a2 hx, trivial⟩, a3⟩)))
+  refine ⟨r, s', hrun, ?_⟩
+  rcases hcase with ⟨a1, a2, a3, -, a5⟩ | ⟨a1, a2, a3, a4, a5⟩ | ⟨cl, msg, rv, a1, a2, a3⟩ | ⟨d, w, a1, a2, a3, a4⟩
+  · exact .inl ⟨a1, a2, a3, a5⟩
+  · exact .inr (.inl ⟨a1, a2, a3, fun hb => (a4 hb).1, a5⟩)
+  · exact .inr (.inr (.inl ⟨cl, msg, rv, a1, a2, fun hx => (a3 hx).1⟩))
+  · exact .inr (.inr (.inr ⟨d, w, a1, a2, a3, fun hb => (a4 hb).1⟩))
 
 /-- **値を2つ渡す Enumerator の `any?`・`all?`・`none?` の一般の仕様（利用者のブロックが `break` で抜けない形）**:
 `enumr_pred_twoTXB` の系。`Q` を「例外で、かつ `Q`」に絞って重ねると、`break` で止まる場合は起こらない。 -/
