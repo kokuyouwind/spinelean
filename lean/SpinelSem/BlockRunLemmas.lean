@@ -289,12 +289,45 @@ theorem Good.arrDiffO {F : List Env} {a b : Nat} {st : St} (h : st.frames = F) :
       · exact Good.err h (fun d v => ⟨by simp, by simp⟩)
   · exact Good.err h (fun d v => ⟨by simp, by simp⟩)
 
+/-- Hash の部分集合の比較（`hashLe`）は、呼び出しの印をつけた失敗を出さない。 -/
+theorem hashLe_noOut (hp : Heap) (es fs : List (Value × Value)) : NoOut (hashLe hp es fs) := by
+  unfold hashLe
+  split
+  · intro e h; cases h
+  · refine allM_noOut' (fun p => ?_) _
+    intro e h
+    split at h
+    · cases h; rfl
+    · split at h
+      · exact eqH_noOut _ _ _ _ _ e h
+      · cases h
+
+/-- Hash どうしの `<=`・`<`・`>=`・`>`（`hashCmpO`）。 -/
+theorem Good.hashCmpO {F : List Env} {op : BinOp} {a b : Nat} {st : St} (h : st.frames = F) :
+    Good F (SpinelSem.hashCmpO op a b st) := by
+  unfold SpinelSem.hashCmpO
+  split
+  · refine Good.liftE h (fun e he => ?_)
+    revert he
+    split
+    all_goals first
+      | (intro he; cases hq : hashLe st.heap _ _ with
+          | error e' => rw [hq] at he; injection he with he; rw [← he]; exact hashLe_noOut _ _ _ e' hq
+          | ok _ => rw [hq] at he; cases he)
+      | (split <;> intro he <;> first
+          | (cases hq : hashLe st.heap _ _ with
+              | error e' => rw [hq] at he; injection he with he; rw [← he]; exact hashLe_noOut _ _ _ e' hq
+              | ok _ => rw [hq] at he; cases he)
+          | cases he)
+  · exact Good.err h (fun d v => ⟨by simp, by simp⟩)
+
 theorem Good.binopO {F : List Env} {mode : IntMode} {op : BinOp} {v w : Value} {st : St} (h : st.frames = F) :
     Good F (SpinelSem.binopO mode op v w st) := by
   unfold SpinelSem.binopO
   repeat' split
   all_goals first
     | exact Good.arrDiffO h
+    | exact Good.hashCmpO h
     | exact Good.liftE h (evalBinOp_noOut _ _ _ _)
     | exact Good.liftE h (fun e he => by
         cases hq : eqH mode st.heap (st.heap.length + 1) _ _ with
