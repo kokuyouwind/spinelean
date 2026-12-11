@@ -12,7 +12,7 @@ Hash の `each_with_object` の Enumerator のように組を読んですぐ渡�
 「その時点の組がその列のとおり」（`G`）を約束する形を足す（`hash_each_cons_mut`・`hash_each_slice_mutL` の `hread` と同じ考え）。
 
 - `ChunkStopsETXSG`: `ChunkStopsETXS` に、`J i` が成り立つ状態のヒープで `G i` が成り立つという前提を足した形
-- `chunkStopsETXSG_of_ETXS`: `ChunkStopsETXS` から従う（`G` は使わない）
+- `chunkStopsETXSG_of_ETXS`: `ChunkStopsETXS` から従う（`G` は使わない）。`chunkStopsETX_of_ETXSG` は関係がどれも自明な形の逆向き
 - `chunkStopsETXSG_fwd`・`chunkStopsETXSG_layer`: 受け渡しの段（`chunkStopsETX_fwd`・`chunkStopsETX_layer` の同じ形）
 - `chunkStopsETXSG_mono_R_lt`・`chunkStopsETXSG_mono_G`: 渡す値の関係を弱める・`G` を強める
 -/
@@ -52,6 +52,21 @@ theorem chunkStopsETXSG_of_ETX {B X : Prop} {W T : Nat → Prop} {G : Nat → He
     (hc : ChunkStopsETX B X W T run P h n R) :
     ChunkStopsETXSG B X W T (fun _ _ => True) (fun _ _ => True) G run P h n R :=
   chunkStopsETXSG_of_ETXS (chunkStopsETXS_of_ETX hc)
+
+/-- `SR`・`TR`・`G` がいつも成り立つ `ChunkStopsETXSG` から `ChunkStopsETX` が従う（`chunkStopsETXSG_of_ETX` の逆）。
+`ChunkStopsETXSG` の補題から、`ChunkStopsETX` などの補題を系として出すのに使う。 -/
+theorem chunkStopsETX_of_ETXSG {B X : Prop} {W T : Nat → Prop} {run : Blk → St → Outcome Value} {P : St → Prop} {h : Heap}
+    {n : Nat} {R : Nat → Heap → Value → Prop}
+    (hc : ChunkStopsETXSG B X W T (fun _ _ => True) (fun _ _ => True) (fun _ _ => True) run P h n R) :
+    ChunkStopsETX B X W T run P h n R :=
+  fun y st J Q hP hst hJe hJT hQT hJ0 hy => by
+    obtain ⟨r, s', h1, hc⟩ := hc y st J Q hP hst trivial hJe (fun i s H hJ hu _ => hJT i s H hJ hu)
+      (fun e s H hQ hu _ hl => hQT e s H hQ hu hl) (fun _ _ _ => trivial) hJ0 (fun i hi s v hJ hu hR =>
+        (hy i hi s v hJ hu hR).imp (fun ⟨v', s', a1, a2, a3, a4⟩ => ⟨v', s', a1, a2, a3, trivial, a4⟩)
+          (Or.imp (fun ⟨d, w, s', a1, a2, a3, a4⟩ => ⟨d, w, s', a1, a2, fun hb => ⟨a3 hb, trivial⟩, a4⟩)
+            (fun ⟨cl, m, rv, s', a1, a2, a3⟩ => ⟨cl, m, rv, s', a1, fun hx => ⟨a2 hx, trivial⟩, a3⟩)))
+    exact ⟨r, s', h1, hc.imp (fun ⟨v', a1, a2, a3, _, a5⟩ => ⟨v', a1, a2, a3, a5⟩)
+      (fun ⟨e, a1, a2, a3, a4⟩ => ⟨e, a1, a2, fun hb d w he => (a3 hb d w he).1, fun hx cl m rv he => (a4 hx cl m rv he).1⟩)⟩
 
 /-- **渡す値の関係を弱める**: `chunkStopsETX_mono_R` の `ChunkStopsETXSG` 版（回数より小さい添字でだけ関係を移せばよい形）。 -/
 theorem chunkStopsETXSG_mono_R_lt {B X : Prop} {W T : Nat → Prop} {SR TR : Heap → Heap → Prop} {G : Nat → Heap → Prop}
