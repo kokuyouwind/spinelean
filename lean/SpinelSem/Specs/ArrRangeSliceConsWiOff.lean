@@ -31,11 +31,11 @@ theorem program_output (m : IntMode) :
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
-open SpinelSem.Specs.EnumrAllNoneBreak (firstStopVal firstStopVal_of_none firstStopVal_of_some)
+open SpinelSem.Specs.EnumrAllNoneBreak (breakPredVal firstStopVal firstStopVal_of_none firstStopVal_of_some)
 open SpinelSem.Specs.ArrHashSliceConsFindBreak (arrIndex_window_zero arrIndex_sliceAt_zero)
 open SpinelSem.Specs.RangeSliceConsAllNoneBreak (sliceHead arrIndex_sliceAt_range_zero arrIndex_window_range_zero)
-open SpinelSem.Specs.ArrHashSliceConsCountIndexBreak (cntPos cntPos_succ)
-open SpinelSem.Specs.ArrRangeSliceConsWi0 (wiR_get sliceIdxStop consAllStop consAllVal)
+open SpinelSem.Specs.ArrHashSliceConsCountIndexBreak (breakCntVal cntPos cntPos_succ)
+open SpinelSem.Specs.ArrRangeSliceConsWi0 (wiR_get sliceIdxStop consAllStop)
 open SpinelSem.Specs.ArrRangeSliceConsWi0Find (WiPairAt WiPairAt.upd)
 
 /-- arr_range_slice_cons_wi_off.rb のメソッド表。 -/
@@ -67,20 +67,16 @@ Enumerator に `with_index(o)` を重ねた Enumerator の `%each_pack`（`arr_c
 /-- `arr_cons_wio_any` で止まる窓: 先頭が `t` より大きいか、`o` から数えた番号 `o + j` と等しい。 -/
 def consAnyStop (vf : Nat → Int) (o t : Int) (j : Nat) : Bool := decide (vf j > t) || decide (vf j = o + j)
 
-/-- `arr_cons_wio_any` の値: 止まる窓がなければ false、最初に止まる窓の先頭が `t` より大きければその先頭、そうでなければ true。 -/
-def consAnyVal (S : Nat) (vf : Nat → Int) (o t : Int) : Value :=
-  firstStopVal S (consAnyStop vf o t) (.bool false) (fun j => if vf j > t then .int (vf j) else .bool true)
-
 /-- **`arr_cons_wio_any` の仕様**: 番地 `pa` の配列 `ys`（`j` 番目は整数 `vf j`）について、`arr_cons_wio_any(ys, n, o, t)`（`0 < n < 2^62`）は、
 長さ `n` の窓を `o` から数えた番号と組にして先頭から見て、先頭が `t` より大きい窓にも先頭が番号と等しい窓にも出会わなければ false を、
-先に先頭が `t` より大きい窓に出会えばその先頭を（`break w[0]`）、先に先頭が番号と等しい窓に出会えば true を返す（`consAnyVal`）。
+先に先頭が `t` より大きい窓に出会えばその先頭を（`break w[0]`）、先に先頭が番号と等しい窓に出会えば true を返す（`breakPredVal`）。
 出力は変えない。前提は、要素の数が繰り返しの上限より小さいこと、`o` に要素の数までを足した整数がモードに収まること。 -/
 theorem arr_cons_wio_any_call (kk pa : Nat) (ys : List Value) (vf : Nat → Int) (n o t : Int) (c : Ctx) (st : St)
     (ha : arrGet st.heap pa = some ys) (hv : ∀ j (hj : j < ys.length), ys[j] = .int (vf j))
     (hn : 0 < n) (hn' : n < 2 ^ 62) (hfuel : ys.length < c.fuel)
     (hfit : ∀ j : Nat, j ≤ ys.length → Fits c.mode (o + j)) :
     ∃ st', table woMs (kk + 8) "arr_cons_wio_any" [.ref "Array" pa, .int n, .int o, .int t] c st =
-      (.ok (consAnyVal (ys.length + 1 - n.toNat) vf o t), st') ∧ st'.out = st.out := by
+      (.ok (breakPredVal (ys.length + 1 - n.toNat) (fun j => decide (vf j > t)) (fun j => decide (vf j = o + j)) false (fun j => .int (vf j))), st') ∧ st'.out = st.out := by
   obtain ⟨K, rfl⟩ : ∃ K : Nat, n = (K : Int) := ⟨n.toNat, by omega⟩
   have hK : 0 < K := by omega
   have hK' : K < 2 ^ 62 := by omega
@@ -88,7 +84,7 @@ theorem arr_cons_wio_any_call (kk pa : Nat) (ys : List Value) (vf : Nat → Int)
   let S := ys.length + 1 - K
   have hb : ∃ S2, denote (table woMs (kk + 7)) ArrRangeSliceConsWiOff.«arr_cons_wio_any».body c
         { st with env := ["a", "n", "o", "t"].zip [Value.ref "Array" pa, .int K, .int o, .int t] } =
-        (.ok (consAnyVal S vf o t), S2) ∧ S2.out = st.out := by
+        (.ok (breakPredVal S (fun j => decide (vf j > t)) (fun j => decide (vf j = o + j)) false (fun j => .int (vf j))), S2) ∧ S2.out = st.out := by
     rw [ArrRangeSliceConsWiOff.Code.«arr_cons_wio_any_eq»]
     let E0 : Env := [("a", Value.ref "Array" pa), ("n", Value.int K), ("o", Value.int o), ("t", Value.int t)]
     simp only [ArrRangeSliceConsWiOff.Code.«arr_cons_wio_any», RubyM.bind_run, var_run]
@@ -180,20 +176,20 @@ theorem arr_cons_wio_any_call (kk pa : Nat) (ys : List Value) (vf : Nat → Int)
               exact ⟨by omega, hne⟩)
     rcases hcase with ⟨rfl, -, -, ho, hfr, hJn⟩ | ⟨rfl, -, -, -, ho, hfr, i, hiS, hpre, hgt, heq⟩ |
       ⟨_, _, _, _, ⟨-, -, _, _, he, _⟩, _⟩ | ⟨d', w', rfl, -, ⟨ho, hfr, i, hiS, he, hpre, hgt⟩, -⟩
-    · have hval : consAnyVal S vf o t = .bool false := firstStopVal_of_none hJn
+    · have hval : breakPredVal S (fun j => decide (vf j > t)) (fun j => decide (vf j = o + j)) false (fun j => .int (vf j)) = .bool false := firstStopVal_of_none hJn
       erw [callBlockO_ok (st := ⟨E0, st.out, H2, st.frames⟩) hrun hfr]
       rw [hval]
       exact ⟨_, rfl, ho⟩
-    · have hval : consAnyVal S vf o t = .bool true := by
-        rw [consAnyVal, firstStopVal_of_some hiS hpre (by simp [consAnyStop]; omega)]
+    · have hval : breakPredVal S (fun j => decide (vf j > t)) (fun j => decide (vf j = o + j)) false (fun j => .int (vf j)) = .bool true := by
+        rw [breakPredVal]; erw [firstStopVal_of_some hiS hpre (by simp [consAnyStop]; omega)]
         simp [hgt]
       erw [callBlockO_ok (st := ⟨E0, st.out, H2, st.frames⟩) hrun hfr]
       rw [hval]
       exact ⟨_, rfl, ho⟩
     · cases he
     · cases he
-      have hval : consAnyVal S vf o t = .int (vf i) := by
-        rw [consAnyVal, firstStopVal_of_some hiS hpre (by simp [consAnyStop]; omega)]
+      have hval : breakPredVal S (fun j => decide (vf j > t)) (fun j => decide (vf j = o + j)) false (fun j => .int (vf j)) = .int (vf i) := by
+        rw [breakPredVal]; erw [firstStopVal_of_some hiS hpre (by simp [consAnyStop]; omega)]
         simp [hgt]
       erw [callBlockO_brkOut (st := ⟨E0, st.out, H2, st.frames⟩) hrun hfr]
       rw [hval]
@@ -346,12 +342,12 @@ theorem arr_slice_ewi_find_call (kk pa : Nat) (ys : List Value) (vf : Nat → In
 
 /-- **`range_cons_ewi_all` の仕様**: `range_cons_ewi_all(lo, hi, n, t, u)`（`0 < n < 2^62`）は、Range `lo..hi` の長さ `n` の窓を 0 から
 数えた番号と組にして先頭から見て、先頭が `t` より大きい窓にも番号が `u` の窓にも出会わなければ true を、先に先頭が `t` より大きい窓
-（`j` 番目）に出会えば `j` を（`break i`）、先に番号が `u` の窓に出会えば false を返す（`consAllVal`）。出力は変えない。前提は、
+（`j` 番目）に出会えば `j` を（`break i`）、先に番号が `u` の窓に出会えば false を返す（`breakPredVal`）。出力は変えない。前提は、
 要素の数が繰り返しの上限より小さいこと、要素の数までの整数がモードに収まること。 -/
 theorem range_cons_ewi_all_call (kk : Nat) (lo hi n t u : Int) (c : Ctx) (st : St) (hn : 0 < n) (hn' : n < 2 ^ 62)
     (hfuel : rangeLen lo hi false < c.fuel) (hfit : ∀ j : Nat, j ≤ rangeLen lo hi false → Fits c.mode (j : Int)) :
     ∃ st', table woMs (kk + 8) "range_cons_ewi_all" [.int lo, .int hi, .int n, .int t, .int u] c st =
-      (.ok (consAllVal (rangeLen lo hi false + 1 - n.toNat) lo t u), st') ∧ st'.out = st.out := by
+      (.ok (breakPredVal (rangeLen lo hi false + 1 - n.toNat) (fun j => decide (lo + j > t)) (fun j => decide ((j : Int) = u)) true (fun j => .int j)), st') ∧ st'.out = st.out := by
   obtain ⟨K, rfl⟩ : ∃ K : Nat, n = (K : Int) := ⟨n.toNat, by omega⟩
   have hK : 0 < K := by omega
   have hK' : K < 2 ^ 62 := by omega
@@ -360,7 +356,7 @@ theorem range_cons_ewi_all_call (kk : Nat) (lo hi n t u : Int) (c : Ctx) (st : S
   let S := L + 1 - K
   have hb : ∃ S2, denote (table woMs (kk + 7)) ArrRangeSliceConsWiOff.«range_cons_ewi_all».body c
         { st with env := ["lo", "hi", "n", "t", "u"].zip [Value.int lo, .int hi, .int K, .int t, .int u] } =
-        (.ok (consAllVal S lo t u), S2) ∧ S2.out = st.out := by
+        (.ok (breakPredVal S (fun j => decide (lo + j > t)) (fun j => decide ((j : Int) = u)) true (fun j => .int j)), S2) ∧ S2.out = st.out := by
     rw [ArrRangeSliceConsWiOff.Code.«range_cons_ewi_all_eq»]
     let E0 : Env := [("lo", Value.int lo), ("hi", Value.int hi), ("n", Value.int K), ("t", Value.int t), ("u", Value.int u)]
     simp only [ArrRangeSliceConsWiOff.Code.«range_cons_ewi_all», RubyM.bind_run, var_run]
@@ -446,20 +442,20 @@ theorem range_cons_ewi_all_call (kk : Nat) (lo hi n t u : Int) (c : Ctx) (st : S
               exact ⟨by omega, hne⟩)
     rcases hcase with ⟨rfl, -, -, ho, hfr, hJn⟩ | ⟨rfl, -, -, -, ho, hfr, i, hiS, hpre, hgt, heq⟩ |
       ⟨_, _, _, _, ⟨-, -, _, _, he, _⟩, _⟩ | ⟨d', w', rfl, -, ⟨ho, hfr, i, hiS, he, hpre, hgt⟩, -⟩
-    · have hval : consAllVal S lo t u = .bool true := firstStopVal_of_none hJn
+    · have hval : breakPredVal S (fun j => decide (lo + j > t)) (fun j => decide ((j : Int) = u)) true (fun j => .int j) = .bool true := firstStopVal_of_none hJn
       erw [callBlockO_ok (st := ⟨E0, st.out, H2, st.frames⟩) hrun hfr]
       rw [hval]
       exact ⟨_, rfl, ho⟩
-    · have hval : consAllVal S lo t u = .bool false := by
-        rw [consAllVal, firstStopVal_of_some hiS hpre (by simp [consAllStop]; omega)]
+    · have hval : breakPredVal S (fun j => decide (lo + j > t)) (fun j => decide ((j : Int) = u)) true (fun j => .int j) = .bool false := by
+        rw [breakPredVal]; erw [firstStopVal_of_some hiS hpre (by simp [consAllStop]; omega)]
         simp [hgt]
       erw [callBlockO_ok (st := ⟨E0, st.out, H2, st.frames⟩) hrun hfr]
       rw [hval]
       exact ⟨_, rfl, ho⟩
     · cases he
     · cases he
-      have hval : consAllVal S lo t u = .int i := by
-        rw [consAllVal, firstStopVal_of_some hiS hpre (by simp [consAllStop]; omega)]
+      have hval : breakPredVal S (fun j => decide (lo + j > t)) (fun j => decide ((j : Int) = u)) true (fun j => .int j) = .int i := by
+        rw [breakPredVal]; erw [firstStopVal_of_some hiS hpre (by simp [consAllStop]; omega)]
         simp [hgt]
       erw [callBlockO_brkOut (st := ⟨E0, st.out, H2, st.frames⟩) hrun hfr]
       rw [hval]
@@ -476,21 +472,15 @@ theorem range_cons_ewi_all_call (kk : Nat) (lo hi n t u : Int) (c : Ctx) (st : S
 `enumr_count_twoTX` に重ねる。`i` 番目の区切りの先頭は `sliceHead lo n i`（`lo + i * n`）。
 -/
 
-/-- `range_slice_wio_count` の値: `S` 個の区切りのうち先頭が `t` より大きいものがなければ番号が `u` より小さい区切りの数、
-あれば最初のその先頭。 -/
-def sliceCntVal (S : Nat) (lo : Int) (K : Nat) (o t u : Int) : Value :=
-  firstStopVal S (fun j => decide (sliceHead lo K j > t)) (.int (cntPos S (fun j => decide (o + j < u))))
-    (fun j => .int (sliceHead lo K j))
-
 /-- **`range_slice_wio_count` の仕様**: `range_slice_wio_count(lo, hi, n, o, t, u)`（`0 < n < 2^62`）は、Range `lo..hi` を `n` 個ずつに
 区切って `o` から数えた番号と組にして先頭から見て、先頭が `t` より大きい区切りに出会わなければ番号が `u` より小さい区切りの数を、出会えば
-最初のその先頭を（`break s[0]`）返す（`sliceCntVal`）。出力は変えない。前提は、要素の数が繰り返しの上限より小さいこと、要素の数までの
+最初のその先頭を（`break s[0]`）返す（`breakCntVal`）。出力は変えない。前提は、要素の数が繰り返しの上限より小さいこと、要素の数までの
 整数と、`o` に要素の数までを足した整数がモードに収まること。 -/
 theorem range_slice_wio_count_call (kk : Nat) (lo hi n o t u : Int) (c : Ctx) (st : St) (hn : 0 < n) (hn' : n < 2 ^ 62)
     (hfuel : rangeLen lo hi false < c.fuel) (hfit : ∀ j : Nat, j ≤ rangeLen lo hi false → Fits c.mode (j : Int))
     (hfito : ∀ j : Nat, j ≤ rangeLen lo hi false → Fits c.mode (o + j)) :
     ∃ st', table woMs (kk + 8) "range_slice_wio_count" [.int lo, .int hi, .int n, .int o, .int t, .int u] c st =
-      (.ok (sliceCntVal (sliceLen (rangeLen lo hi false) n.toNat) lo n.toNat o t u), st') ∧ st'.out = st.out := by
+      (.ok (breakCntVal (sliceLen (rangeLen lo hi false) n.toNat) (fun j => decide (sliceHead lo n.toNat j > t)) (fun j => decide (o + j < u)) (fun j => .int (sliceHead lo n.toNat j))), st') ∧ st'.out = st.out := by
   obtain ⟨K, rfl⟩ : ∃ K : Nat, n = (K : Int) := ⟨n.toNat, by omega⟩
   have hK : 0 < K := by omega
   have hK' : K < 2 ^ 62 := by omega
@@ -500,7 +490,7 @@ theorem range_slice_wio_count_call (kk : Nat) (lo hi n o t u : Int) (c : Ctx) (s
   have hSiff : ∀ j, j < S ↔ j * K < L := fun j => lt_sliceLen_iff hK
   have hb : ∃ S2, denote (table woMs (kk + 7)) ArrRangeSliceConsWiOff.«range_slice_wio_count».body c
         { st with env := ["lo", "hi", "n", "o", "t", "u"].zip [Value.int lo, .int hi, .int K, .int o, .int t, .int u] } =
-        (.ok (sliceCntVal S lo K o t u), S2) ∧ S2.out = st.out := by
+        (.ok (breakCntVal S (fun j => decide (sliceHead lo K j > t)) (fun j => decide (o + j < u)) (fun j => .int (sliceHead lo K j))), S2) ∧ S2.out = st.out := by
     rw [ArrRangeSliceConsWiOff.Code.«range_slice_wio_count_eq»]
     let E0 : Env := [("lo", Value.int lo), ("hi", Value.int hi), ("n", Value.int K), ("o", Value.int o), ("t", Value.int t), ("u", Value.int u)]
     simp only [ArrRangeSliceConsWiOff.Code.«range_slice_wio_count», RubyM.bind_run, var_run]
@@ -582,13 +572,13 @@ theorem range_slice_wio_count_call (kk : Nat) (lo hi n o t u : Int) (c : Ctx) (s
             by_cases hl : o + (i : Int) < u <;> simp [hl])
     rcases hcase with ⟨m, rfl, -, -, ho, hfr, hpre, hm⟩ | ⟨_, _, _, _, ⟨-, -, _, _, he, _⟩, _⟩ |
       ⟨d', w', rfl, -, ⟨ho, hfr, i, hiS, he, hpre, hgt⟩, -⟩
-    · have hval : sliceCntVal S lo K o t u = .int (cntPos S (fun j => decide (o + j < u))) := firstStopVal_of_none hpre
+    · have hval : breakCntVal S (fun j => decide (sliceHead lo K j > t)) (fun j => decide (o + j < u)) (fun j => .int (sliceHead lo K j)) = .int (cntPos S (fun j => decide (o + j < u))) := firstStopVal_of_none hpre
       erw [callBlockO_ok (st := ⟨E0, st.out, H2, st.frames⟩) hrun hfr]
       rw [hval, hm]
       exact ⟨_, rfl, ho⟩
     · cases he
     · cases he
-      have hval : sliceCntVal S lo K o t u = .int (sliceHead lo K i) := firstStopVal_of_some hiS hpre (by simpa using hgt)
+      have hval : breakCntVal S (fun j => decide (sliceHead lo K j > t)) (fun j => decide (o + j < u)) (fun j => .int (sliceHead lo K j)) = .int (sliceHead lo K i) := firstStopVal_of_some hiS hpre (by simpa using hgt)
       erw [callBlockO_brkOut (st := ⟨E0, st.out, H2, st.frames⟩) hrun hfr]
       rw [hval]
       exact ⟨_, rfl, ho⟩

@@ -30,7 +30,7 @@ theorem program_output (m : IntMode) :
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
-open SpinelSem.Specs.EnumrAllNoneBreak (firstStopVal firstStopVal_of_none firstStopVal_of_some)
+open SpinelSem.Specs.EnumrAllNoneBreak (breakPredVal firstStopVal firstStopVal_of_none firstStopVal_of_some)
 open SpinelSem.Specs.RangeSliceConsAllNoneBreak (sliceHead arrIndex_sliceAt_range_zero arrIndex_window_range_zero)
 
 /-- range_slice_cons_any_find_break.rb のメソッド表。 -/
@@ -58,26 +58,21 @@ theorem rcfMs_nodef (f : String)
 /-- `range_cons_any_eq` で止まる窓: 先頭が `t` より大きいか、`u` と等しい。 -/
 def consAnyEqStop (lo t u : Int) (j : Nat) : Bool := decide (lo + j > t) || decide (lo + j = u)
 
-/-- `range_cons_any_eq` の値: 止まる窓がなければ false、最初に止まる窓の先頭が `t` より大きければその先頭、そうでなければ true。 -/
-def consAnyEqVal (lo hi : Int) (K : Nat) (t u : Int) : Value :=
-  firstStopVal (rangeLen lo hi false + 1 - K) (consAnyEqStop lo t u) (.bool false)
-    (fun j => if lo + j > t then .int (lo + j) else .bool true)
-
 /-- **`range_cons_any_eq` の仕様**: `range_cons_any_eq(lo, hi, n, t, u)`（`0 < n < 2^62`）は、Range `lo..hi` の長さ `n` の窓を先頭から
 見て、先頭が `t` より大きい窓にも `u` と等しい窓にも出会わなければ false を、先に先頭が `t` より大きい窓に出会えばその先頭を
-（`break w[0]`）、先に先頭が `u` と等しい窓に出会えば true を返す（`consAnyEqVal`）。出力は変えない。前提は、要素の数が繰り返しの
+（`break w[0]`）、先に先頭が `u` と等しい窓に出会えば true を返す（`breakPredVal`）。出力は変えない。前提は、要素の数が繰り返しの
 上限より小さいこと。 -/
 theorem range_cons_any_eq_call (k : Nat) (lo hi n t u : Int) (c : Ctx) (st : St) (hn : 0 < n) (hn' : n < 2 ^ 62)
     (hfuel : rangeLen lo hi false < c.fuel) :
     ∃ st', table rcfMs (k + 8) "range_cons_any_eq" [.int lo, .int hi, .int n, .int t, .int u] c st =
-      (.ok (consAnyEqVal lo hi n.toNat t u), st') ∧ st'.out = st.out := by
+      (.ok (breakPredVal (rangeLen lo hi false + 1 - n.toNat) (fun j => decide (lo + j > t)) (fun j => decide (lo + j = u)) false (fun j => .int (lo + j))), st') ∧ st'.out = st.out := by
   obtain ⟨K, rfl⟩ : ∃ K : Nat, n = (K : Int) := ⟨n.toNat, by omega⟩
   have hK : 0 < K := by omega
   have hK' : K < 2 ^ 62 := by omega
   simp only [Int.toNat_natCast]
   have hb : ∃ S2, denote (table rcfMs (k + 7)) RangeSliceConsAnyFindBreak.«range_cons_any_eq».body c
         { st with env := ["lo", "hi", "n", "t", "u"].zip [Value.int lo, .int hi, .int K, .int t, .int u] } =
-        (.ok (consAnyEqVal lo hi K t u), S2) ∧ S2.out = st.out := by
+        (.ok (breakPredVal (rangeLen lo hi false + 1 - K) (fun j => decide (lo + j > t)) (fun j => decide (lo + j = u)) false (fun j => .int (lo + j))), S2) ∧ S2.out = st.out := by
     rw [RangeSliceConsAnyFindBreak.Code.«range_cons_any_eq_eq»]
     let E0 : Env := [("lo", Value.int lo), ("hi", Value.int hi), ("n", Value.int K), ("t", Value.int t), ("u", Value.int u)]
     simp only [RangeSliceConsAnyFindBreak.Code.«range_cons_any_eq», RubyM.bind_run, var_run]
@@ -164,20 +159,20 @@ theorem range_cons_any_eq_call (k : Nat) (lo hi n t u : Int) (c : Ctx) (st : St)
               exact ⟨by omega, hne⟩)
     rcases hcase with ⟨rfl, -, -, ho, hfr, hJn⟩ | ⟨rfl, -, -, -, ho, hfr, i, hiS, hpre, hgt, heq⟩ |
       ⟨_, _, _, _, ⟨-, -, _, _, he, _⟩, _⟩ | ⟨d', w, rfl, -, ⟨ho, hfr, i, hiS, he, hpre, hgt⟩, -⟩
-    · have hval : consAnyEqVal lo hi K t u = .bool false := firstStopVal_of_none hJn
+    · have hval : breakPredVal (rangeLen lo hi false + 1 - K) (fun j => decide (lo + j > t)) (fun j => decide (lo + j = u)) false (fun j => .int (lo + j)) = .bool false := firstStopVal_of_none hJn
       erw [callBlockO_ok (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
       rw [hval]
       exact ⟨_, rfl, ho⟩
-    · have hval : consAnyEqVal lo hi K t u = .bool true := by
-        rw [consAnyEqVal, firstStopVal_of_some hiS hpre (by simp [consAnyEqStop]; omega)]
+    · have hval : breakPredVal (rangeLen lo hi false + 1 - K) (fun j => decide (lo + j > t)) (fun j => decide (lo + j = u)) false (fun j => .int (lo + j)) = .bool true := by
+        rw [breakPredVal]; erw [firstStopVal_of_some hiS hpre (by simp [consAnyEqStop]; omega)]
         simp [hgt]
       erw [callBlockO_ok (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
       rw [hval]
       exact ⟨_, rfl, ho⟩
     · cases he
     · cases he
-      have hval : consAnyEqVal lo hi K t u = .int (lo + i) := by
-        rw [consAnyEqVal, firstStopVal_of_some hiS hpre (by simp [consAnyEqStop]; omega)]
+      have hval : breakPredVal (rangeLen lo hi false + 1 - K) (fun j => decide (lo + j > t)) (fun j => decide (lo + j = u)) false (fun j => .int (lo + j)) = .int (lo + i) := by
+        rw [breakPredVal]; erw [firstStopVal_of_some hiS hpre (by simp [consAnyEqStop]; omega)]
         simp [hgt]
       erw [callBlockO_brkOut (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
       rw [hval]

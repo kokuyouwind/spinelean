@@ -31,7 +31,7 @@ theorem program_output (m : IntMode) :
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
 open SpinelSem.Specs.EnumrTwoApply (wiR_seq_get)
-open SpinelSem.Specs.EnumrAllNoneBreak (firstStopVal firstStopVal_of_none firstStopVal_of_some)
+open SpinelSem.Specs.EnumrAllNoneBreak (breakPredVal firstStopVal firstStopVal_of_none firstStopVal_of_some)
 
 /-- range_all_none_break.rb のメソッド表。 -/
 def ranMs : Methods := [RangeAllNoneBreak.«range_ewi_all_ne», RangeAllNoneBreak.«range_wi_none_eq»]
@@ -59,20 +59,15 @@ Enumerator の `%each_pack`（`range_ewi_pack_stopsE`）を `enumr_pred_twoTXB` 
 /-- `range_ewi_all_ne` で止まる位置: 要素が `t` より大きいか、`u` と等しい。 -/
 def ewiAllNeStop (lo t u : Int) (j : Nat) : Bool := decide (lo + j > t) || decide (lo + j = u)
 
-/-- `range_ewi_all_ne` の値: 止まる位置がなければ true、最初に止まる位置 `j` の要素が `t` より大きければ `j`、そうでなければ false。 -/
-def ewiAllNeVal (lo hi t u : Int) : Value :=
-  firstStopVal (rangeLen lo hi false) (ewiAllNeStop lo t u) (.bool true)
-    (fun j => if lo + j > t then .int j else .bool false)
-
 /-- **`range_ewi_all_ne` の仕様**: `range_ewi_all_ne(lo, hi, t, u)` は、Range `lo..hi` の要素を先頭から見て、`t` より大きい要素にも
 `u` と等しい要素にも出会わなければ true を、先に `t` より大きい要素に出会えばその添字を（`break i`）、先に `u` と等しい要素に
-出会えば false を返す（`ewiAllNeVal`）。出力は変えない。前提は、要素の数が繰り返しの上限より小さいこと。 -/
+出会えば false を返す（`breakPredVal`）。出力は変えない。前提は、要素の数が繰り返しの上限より小さいこと。 -/
 theorem range_ewi_all_ne_call (k : Nat) (lo hi t u : Int) (c : Ctx) (st : St) (hfuel : rangeLen lo hi false < c.fuel) :
     ∃ st', table ranMs (k + 8) "range_ewi_all_ne" [.int lo, .int hi, .int t, .int u] c st =
-      (.ok (ewiAllNeVal lo hi t u), st') ∧ st'.out = st.out := by
+      (.ok (breakPredVal (rangeLen lo hi false) (fun j => decide (lo + j > t)) (fun j => decide (lo + j = u)) true (fun j => .int j)), st') ∧ st'.out = st.out := by
   have hb : ∃ S2, denote (table ranMs (k + 7)) RangeAllNoneBreak.«range_ewi_all_ne».body c
         { st with env := ["lo", "hi", "t", "u"].zip [Value.int lo, .int hi, .int t, .int u] } =
-        (.ok (ewiAllNeVal lo hi t u), S2) ∧ S2.out = st.out := by
+        (.ok (breakPredVal (rangeLen lo hi false) (fun j => decide (lo + j > t)) (fun j => decide (lo + j = u)) true (fun j => .int j)), S2) ∧ S2.out = st.out := by
     rw [RangeAllNoneBreak.Code.«range_ewi_all_ne_eq»]
     let E0 : Env := [("lo", Value.int lo), ("hi", Value.int hi), ("t", Value.int t), ("u", Value.int u)]
     simp only [RangeAllNoneBreak.Code.«range_ewi_all_ne», RubyM.bind_run, var_run]
@@ -153,20 +148,20 @@ theorem range_ewi_all_ne_call (k : Nat) (lo hi t u : Int) (c : Ctx) (st : St) (h
               exact ⟨by omega, hne⟩)
     rcases hcase with ⟨rfl, -, -, ho, hfr, hJn⟩ | ⟨rfl, -, -, -, ho, hfr, i, hiL, hpre, hgt, heq⟩ |
       ⟨_, _, _, _, ⟨-, -, _, _, he, _⟩, _⟩ | ⟨d', w, rfl, -, ⟨ho, hfr, i, hiL, he, hpre, hgt⟩, -⟩
-    · have hval : ewiAllNeVal lo hi t u = .bool true := firstStopVal_of_none (fun j hj => hJn j (by simpa using hj))
+    · have hval : breakPredVal (rangeLen lo hi false) (fun j => decide (lo + j > t)) (fun j => decide (lo + j = u)) true (fun j => .int j) = .bool true := firstStopVal_of_none (fun j hj => hJn j (by simpa using hj))
       erw [callBlockO_ok (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
       rw [hval]
       exact ⟨_, rfl, ho⟩
-    · have hval : ewiAllNeVal lo hi t u = .bool false := by
-        rw [ewiAllNeVal, firstStopVal_of_some hiL hpre (by simp [ewiAllNeStop]; omega)]
+    · have hval : breakPredVal (rangeLen lo hi false) (fun j => decide (lo + j > t)) (fun j => decide (lo + j = u)) true (fun j => .int j) = .bool false := by
+        rw [breakPredVal]; erw [firstStopVal_of_some hiL hpre (by simp [ewiAllNeStop]; omega)]
         simp [hgt]
       erw [callBlockO_ok (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
       rw [hval]
       exact ⟨_, rfl, ho⟩
     · cases he
     · cases he
-      have hval : ewiAllNeVal lo hi t u = .int i := by
-        rw [ewiAllNeVal, firstStopVal_of_some hiL hpre (by simp [ewiAllNeStop]; omega)]
+      have hval : breakPredVal (rangeLen lo hi false) (fun j => decide (lo + j > t)) (fun j => decide (lo + j = u)) true (fun j => .int j) = .int i := by
+        rw [breakPredVal]; erw [firstStopVal_of_some hiL hpre (by simp [ewiAllNeStop]; omega)]
         simp [hgt]
       erw [callBlockO_brkOut (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
       rw [hval]
@@ -185,22 +180,17 @@ theorem range_ewi_all_ne_call (k : Nat) (lo hi t u : Int) (c : Ctx) (st : St) (h
 /-- `range_wi_none_eq` で止まる位置: 1 から数えた番号が `t` より大きいか、要素が `u` と等しい。 -/
 def wiNoneEqStop (lo t u : Int) (j : Nat) : Bool := decide (1 + j > t) || decide (lo + j = u)
 
-/-- `range_wi_none_eq` の値: 止まる位置がなければ true、最初に止まる位置 `j` の番号が `t` より大きければ nil、そうでなければ false。 -/
-def wiNoneEqVal (lo hi t u : Int) : Value :=
-  firstStopVal (rangeLen lo hi false) (wiNoneEqStop lo t u) (.bool true)
-    (fun j => if 1 + j > t then .nil else .bool false)
-
 /-- **`range_wi_none_eq` の仕様**: `range_wi_none_eq(lo, hi, t, u)` は、Range `lo..hi` の要素を 1 から数えた番号と組にして先頭から見て、
 番号が `t` より大きくなる前に `u` と等しい要素に出会えば false を、出会う前に番号が `t` より大きくなれば nil を（`break nil`）、
-どちらもなければ true を返す（`wiNoneEqVal`）。出力は変えない。前提は、要素の数が繰り返しの上限より小さいこと、番号が整数の
+どちらもなければ true を返す（`breakPredVal`）。出力は変えない。前提は、要素の数が繰り返しの上限より小さいこと、番号が整数の
 モードに収まること。 -/
 theorem range_wi_none_eq_call (k : Nat) (lo hi t u : Int) (c : Ctx) (st : St) (hfuel : rangeLen lo hi false < c.fuel)
     (hoff : ∀ j : Nat, j ≤ rangeLen lo hi false → Fits c.mode (1 + j)) :
     ∃ st', table ranMs (k + 8) "range_wi_none_eq" [.int lo, .int hi, .int t, .int u] c st =
-      (.ok (wiNoneEqVal lo hi t u), st') ∧ st'.out = st.out := by
+      (.ok (breakPredVal (rangeLen lo hi false) (fun j => decide (1 + j > t)) (fun j => decide (lo + j = u)) true (fun _ => .nil)), st') ∧ st'.out = st.out := by
   have hb : ∃ S2, denote (table ranMs (k + 7)) RangeAllNoneBreak.«range_wi_none_eq».body c
         { st with env := ["lo", "hi", "t", "u"].zip [Value.int lo, .int hi, .int t, .int u] } =
-        (.ok (wiNoneEqVal lo hi t u), S2) ∧ S2.out = st.out := by
+        (.ok (breakPredVal (rangeLen lo hi false) (fun j => decide (1 + j > t)) (fun j => decide (lo + j = u)) true (fun _ => .nil)), S2) ∧ S2.out = st.out := by
     rw [RangeAllNoneBreak.Code.«range_wi_none_eq_eq»]
     let E0 : Env := [("lo", Value.int lo), ("hi", Value.int hi), ("t", Value.int t), ("u", Value.int u)]
     simp only [RangeAllNoneBreak.Code.«range_wi_none_eq», RubyM.bind_run, var_run]
@@ -289,20 +279,20 @@ theorem range_wi_none_eq_call (k : Nat) (lo hi t u : Int) (c : Ctx) (st : St) (h
               exact ⟨by omega, hne⟩)
     rcases hcase with ⟨rfl, -, -, ho, hfr, hJn⟩ | ⟨rfl, -, -, -, ho, hfr, i, hiL, hpre, hgt, heq⟩ |
       ⟨_, _, _, _, ⟨-, -, _, _, he, _⟩, _⟩ | ⟨d', w', rfl, -, ⟨ho, hfr, i, hiL, he, hpre, hgt⟩, -⟩
-    · have hval : wiNoneEqVal lo hi t u = .bool true := firstStopVal_of_none (fun j hj => hJn j (by simpa using hj))
+    · have hval : breakPredVal (rangeLen lo hi false) (fun j => decide (1 + j > t)) (fun j => decide (lo + j = u)) true (fun _ => .nil) = .bool true := firstStopVal_of_none (fun j hj => hJn j (by simpa using hj))
       erw [callBlockO_ok (st := ⟨E0, st.out, H2, st.frames⟩) hrun hfr]
       rw [hval]
       exact ⟨_, rfl, ho⟩
-    · have hval : wiNoneEqVal lo hi t u = .bool false := by
-        rw [wiNoneEqVal, firstStopVal_of_some hiL hpre (by simp [wiNoneEqStop]; omega)]
+    · have hval : breakPredVal (rangeLen lo hi false) (fun j => decide (1 + j > t)) (fun j => decide (lo + j = u)) true (fun _ => .nil) = .bool false := by
+        rw [breakPredVal]; erw [firstStopVal_of_some hiL hpre (by simp [wiNoneEqStop]; omega)]
         simp [hgt]
       erw [callBlockO_ok (st := ⟨E0, st.out, H2, st.frames⟩) hrun hfr]
       rw [hval]
       exact ⟨_, rfl, ho⟩
     · cases he
     · cases he
-      have hval : wiNoneEqVal lo hi t u = .nil := by
-        rw [wiNoneEqVal, firstStopVal_of_some hiL hpre (by simp [wiNoneEqStop]; omega)]
+      have hval : breakPredVal (rangeLen lo hi false) (fun j => decide (1 + j > t)) (fun j => decide (lo + j = u)) true (fun _ => .nil) = .nil := by
+        rw [breakPredVal]; erw [firstStopVal_of_some hiL hpre (by simp [wiNoneEqStop]; omega)]
         simp [hgt]
       erw [callBlockO_brkOut (st := ⟨E0, st.out, H2, st.frames⟩) hrun hfr]
       rw [hval]

@@ -29,7 +29,7 @@ theorem program_output (m : IntMode) :
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
-open SpinelSem.Specs.EnumrAllNoneBreak (firstStopVal firstStopVal_of_none firstStopVal_of_some)
+open SpinelSem.Specs.EnumrAllNoneBreak (breakPredVal firstStopVal firstStopVal_of_none firstStopVal_of_some)
 open SpinelSem.Specs.ArrHashSliceConsFindBreak (arrIndex_window_zero arrIndex_sliceAt_zero negEqStop)
 open SpinelSem.Specs.ArrHashSliceConsAnyBreak (gtEqStop assocSliceR_upd)
 
@@ -51,11 +51,6 @@ theorem ahnMs_nodef (f : String)
   rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;>
     with_unfolding_all rfl
 
-/-- `all?`・`none?` のブロックが `x[0] > t` で `break x[0]` する形の値: `S` 個の先頭の値 `g` のうち止まるもの（`p`）がなければ true、
-最初に止まるものが `t` より大きければその値、そうでなければ false。 -/
-def gtBrkVal (S : Nat) (p : Nat → Bool) (g : Nat → Int) (t : Int) : Value :=
-  firstStopVal S p (.bool true) (fun j => if g j > t then .int (g j) else .bool false)
-
 /-- 先頭の値（`j` 番目は `g j`）が `t` より大きいか `u` 以上のところで止まる（`all? { |x| … x[0] < u }` が止まるところ）。 -/
 def gtGeStop (g : Nat → Int) (t u : Int) (j : Nat) : Bool := decide (g j > t) || !decide (g j < u)
 
@@ -68,13 +63,13 @@ Enumerator の `%each_pack`（`arr_cons_enumr_chunkStopsE`）を `enumr_pred_TXB
 
 /-- **`arr_cons_all_lt` の仕様**: 番地 `pa` の配列 `ys`（`j` 番目は整数 `vf j`）について、`arr_cons_all_lt(ys, n, t, u)`（`0 < n < 2^62`）は、
 長さ `n` の窓を先頭から見て、先頭が `t` より大きい窓にも `u` 以上の窓にも出会わなければ true を、先に先頭が `t` より大きい窓に
-出会えばその先頭を（`break w[0]`）、先に先頭が `u` 以上の窓に出会えば false を返す（`gtBrkVal`）。出力は変えない。
+出会えばその先頭を（`break w[0]`）、先に先頭が `u` 以上の窓に出会えば false を返す（`breakPredVal`）。出力は変えない。
 前提は、要素の数が繰り返しの上限より小さいこと。 -/
 theorem arr_cons_all_lt_call (kk pa : Nat) (ys : List Value) (vf : Nat → Int) (n t u : Int) (c : Ctx) (st : St)
     (ha : arrGet st.heap pa = some ys) (hv : ∀ j (hj : j < ys.length), ys[j] = .int (vf j))
     (hn : 0 < n) (hn' : n < 2 ^ 62) (hfuel : ys.length < c.fuel) :
     ∃ st', table ahnMs (kk + 8) "arr_cons_all_lt" [.ref "Array" pa, .int n, .int t, .int u] c st =
-      (.ok (gtBrkVal (ys.length + 1 - n.toNat) (gtGeStop vf t u) vf t), st') ∧ st'.out = st.out := by
+      (.ok (breakPredVal (ys.length + 1 - n.toNat) (fun j => decide (vf j > t)) (fun j => !decide (vf j < u)) true (fun j => .int (vf j))), st') ∧ st'.out = st.out := by
   obtain ⟨K, rfl⟩ : ∃ K : Nat, n = (K : Int) := ⟨n.toNat, by omega⟩
   have hK : 0 < K := by omega
   have hK' : K < 2 ^ 62 := by omega
@@ -82,7 +77,7 @@ theorem arr_cons_all_lt_call (kk pa : Nat) (ys : List Value) (vf : Nat → Int) 
   let S := ys.length + 1 - K
   have hb : ∃ S2, denote (table ahnMs (kk + 7)) ArrHashSliceConsAllNoneBreak.«arr_cons_all_lt».body c
         { st with env := ["a", "n", "t", "u"].zip [Value.ref "Array" pa, .int K, .int t, .int u] } =
-        (.ok (gtBrkVal S (gtGeStop vf t u) vf t), S2) ∧ S2.out = st.out := by
+        (.ok (breakPredVal S (fun j => decide (vf j > t)) (fun j => !decide (vf j < u)) true (fun j => .int (vf j))), S2) ∧ S2.out = st.out := by
     rw [ArrHashSliceConsAllNoneBreak.Code.«arr_cons_all_lt_eq»]
     let E0 : Env := [("a", Value.ref "Array" pa), ("n", Value.int K), ("t", Value.int t), ("u", Value.int u)]
     simp only [ArrHashSliceConsAllNoneBreak.Code.«arr_cons_all_lt», RubyM.bind_run, var_run]
@@ -168,20 +163,20 @@ theorem arr_cons_all_lt_call (kk pa : Nat) (ys : List Value) (vf : Nat → Int) 
               exact ⟨by omega, hlt'⟩)
     rcases hcase with ⟨rfl, -, -, ho, hfr, hJn⟩ | ⟨rfl, -, -, -, ho, hfr, i, hiS, hpre, hgt, hge⟩ |
       ⟨_, _, _, _, ⟨-, -, _, _, he, _⟩, _⟩ | ⟨d', w, rfl, -, ⟨ho, hfr, i, hiS, he, hpre, hgt⟩, -⟩
-    · have hval : gtBrkVal S (gtGeStop vf t u) vf t = .bool true := firstStopVal_of_none hJn
+    · have hval : breakPredVal S (fun j => decide (vf j > t)) (fun j => !decide (vf j < u)) true (fun j => .int (vf j)) = .bool true := firstStopVal_of_none hJn
       erw [callBlockO_ok (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
       rw [hval]
       exact ⟨_, rfl, ho⟩
-    · have hval : gtBrkVal S (gtGeStop vf t u) vf t = .bool false := by
-        rw [gtBrkVal, firstStopVal_of_some hiS hpre (by simp [gtGeStop]; omega)]
+    · have hval : breakPredVal S (fun j => decide (vf j > t)) (fun j => !decide (vf j < u)) true (fun j => .int (vf j)) = .bool false := by
+        rw [breakPredVal]; erw [firstStopVal_of_some hiS hpre (by simp [gtGeStop]; omega)]
         simp [hgt]
       erw [callBlockO_ok (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
       rw [hval]
       exact ⟨_, rfl, ho⟩
     · cases he
     · cases he
-      have hval : gtBrkVal S (gtGeStop vf t u) vf t = .int (vf i) := by
-        rw [gtBrkVal, firstStopVal_of_some hiS hpre (by simp [gtGeStop]; omega)]
+      have hval : breakPredVal S (fun j => decide (vf j > t)) (fun j => !decide (vf j < u)) true (fun j => .int (vf j)) = .int (vf i) := by
+        rw [breakPredVal]; erw [firstStopVal_of_some hiS hpre (by simp [gtGeStop]; omega)]
         simp [hgt]
       erw [callBlockO_brkOut (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
       rw [hval]
@@ -198,13 +193,13 @@ Enumerator の `%each_pack`（`arr_slice_enumr_chunkStopsE`）を `enumr_pred_TX
 
 /-- **`arr_slice_none_eq` の仕様**: 番地 `pa` の配列 `ys`（`j` 番目は整数 `vf j`）について、`arr_slice_none_eq(ys, n, t, u)`（`0 < n < 2^62`）は、
 `n` 個ずつの区切りを先頭から見て、先頭が `t` より大きい区切りにも `u` と等しい区切りにも出会わなければ true を、先に先頭が `t` より
-大きい区切りに出会えばその先頭を（`break s[0]`）、先に先頭が `u` と等しい区切りに出会えば false を返す（`gtBrkVal`）。出力は変えない。
+大きい区切りに出会えばその先頭を（`break s[0]`）、先に先頭が `u` と等しい区切りに出会えば false を返す（`breakPredVal`）。出力は変えない。
 前提は、要素の数が繰り返しの上限より小さいこと。 -/
 theorem arr_slice_none_eq_call (kk pa : Nat) (ys : List Value) (vf : Nat → Int) (n t u : Int) (c : Ctx) (st : St)
     (ha : arrGet st.heap pa = some ys) (hv : ∀ j (hj : j < ys.length), ys[j] = .int (vf j))
     (hn : 0 < n) (hn' : n < 2 ^ 62) (hfuel : ys.length < c.fuel) :
     ∃ st', table ahnMs (kk + 8) "arr_slice_none_eq" [.ref "Array" pa, .int n, .int t, .int u] c st =
-      (.ok (gtBrkVal (sliceLen ys.length n.toNat) (gtEqStop (fun j => vf (j * n.toNat)) t u) (fun j => vf (j * n.toNat)) t), st') ∧ st'.out = st.out := by
+      (.ok (breakPredVal (sliceLen ys.length n.toNat) (fun j => decide (vf (j * n.toNat) > t)) (fun j => decide (vf (j * n.toNat) = u)) true (fun j => .int (vf (j * n.toNat)))), st') ∧ st'.out = st.out := by
   obtain ⟨K, rfl⟩ : ∃ K : Nat, n = (K : Int) := ⟨n.toNat, by omega⟩
   have hK : 0 < K := by omega
   have hK' : K < 2 ^ 62 := by omega
@@ -214,7 +209,7 @@ theorem arr_slice_none_eq_call (kk pa : Nat) (ys : List Value) (vf : Nat → Int
   have hSiff : ∀ j, j < S ↔ j * K < ys.length := fun j => lt_sliceLen_iff hK
   have hb : ∃ S2, denote (table ahnMs (kk + 7)) ArrHashSliceConsAllNoneBreak.«arr_slice_none_eq».body c
         { st with env := ["a", "n", "t", "u"].zip [Value.ref "Array" pa, .int K, .int t, .int u] } =
-        (.ok (gtBrkVal S (gtEqStop g t u) g t), S2) ∧ S2.out = st.out := by
+        (.ok (breakPredVal S (fun j => decide (g j > t)) (fun j => decide (g j = u)) true (fun j => .int (g j))), S2) ∧ S2.out = st.out := by
     rw [ArrHashSliceConsAllNoneBreak.Code.«arr_slice_none_eq_eq»]
     let E0 : Env := [("a", Value.ref "Array" pa), ("n", Value.int K), ("t", Value.int t), ("u", Value.int u)]
     simp only [ArrHashSliceConsAllNoneBreak.Code.«arr_slice_none_eq», RubyM.bind_run, var_run]
@@ -303,31 +298,26 @@ theorem arr_slice_none_eq_call (kk pa : Nat) (ys : List Value) (vf : Nat → Int
               exact ⟨by omega, hne⟩)
     rcases hcase with ⟨rfl, -, -, ho, hfr, hJn⟩ | ⟨rfl, -, -, -, ho, hfr, i, hiS, hpre, hgt, heq⟩ |
       ⟨_, _, _, _, ⟨-, -, _, _, he, _⟩, _⟩ | ⟨d', w, rfl, -, ⟨ho, hfr, i, hiS, he, hpre, hgt⟩, -⟩
-    · have hval : gtBrkVal S (gtEqStop g t u) g t = .bool true := firstStopVal_of_none hJn
+    · have hval : breakPredVal S (fun j => decide (g j > t)) (fun j => decide (g j = u)) true (fun j => .int (g j)) = .bool true := firstStopVal_of_none hJn
       erw [callBlockO_ok (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
       rw [hval]
       exact ⟨_, rfl, ho⟩
-    · have hval : gtBrkVal S (gtEqStop g t u) g t = .bool false := by
-        rw [gtBrkVal, firstStopVal_of_some hiS hpre (by simp [gtEqStop]; omega)]
+    · have hval : breakPredVal S (fun j => decide (g j > t)) (fun j => decide (g j = u)) true (fun j => .int (g j)) = .bool false := by
+        rw [breakPredVal]; erw [firstStopVal_of_some hiS hpre (by simp [gtEqStop]; omega)]
         simp [hgt]
       erw [callBlockO_ok (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
       rw [hval]
       exact ⟨_, rfl, ho⟩
     · cases he
     · cases he
-      have hval : gtBrkVal S (gtEqStop g t u) g t = .int (g i) := by
-        rw [gtBrkVal, firstStopVal_of_some hiS hpre (by simp [gtEqStop]; omega)]
+      have hval : breakPredVal S (fun j => decide (g j > t)) (fun j => decide (g j = u)) true (fun j => .int (g j)) = .int (g i) := by
+        rw [breakPredVal]; erw [firstStopVal_of_some hiS hpre (by simp [gtEqStop]; omega)]
         simp [hgt]
       erw [callBlockO_brkOut (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
       rw [hval]
       exact ⟨_, rfl, ho⟩
   obtain ⟨S2, hb, ho⟩ := hb
   exact ⟨_, table_call (m := ArrHashSliceConsAllNoneBreak.«arr_slice_none_eq») rfl rfl hb, ho⟩
-
-/-- Hash の `all?`・`none?` のブロックが最初の組の値が負のとき `break nil` する形の値: `S` 個の値 `g` のうち止まるもの（`p`）が
-なければ true、最初に止まるものの値が負なら nil、そうでなければ false。 -/
-def negNilVal (S : Nat) (p : Nat → Bool) (g : Nat → Int) : Value :=
-  firstStopVal S p (.bool true) (fun j => if g j < 0 then .nil else .bool false)
 
 /-!
 ### Hash の `each_slice(n)` の Enumerator の `none?` を利用者の `break` で抜けたあとに新しいキーを足す
@@ -340,13 +330,13 @@ def negNilVal (S : Nat) (p : Nat → Bool) (g : Nat → Int) : Value :=
 /-- **`hash_slice_none_break_add` の仕様**: 番地 `pa` の Hash の組の列が `es`（`j` 番目の値は整数 `vf j`）で、動いている `each` がない
 （数が 0）とき、`hash_slice_none_break_add(h, n, u)`（`0 < n < 2^62`）は、`n` 組ずつの区切りを先頭から見て、最初の組の値が負の区切りにも
 `u` と等しい区切りにも出会わなければ true を、先に最初の組の値が負の区切りに出会えば nil を（`break nil`）、先に最初の組の値が `u` と
-等しい区切りに出会えば false を返す（`negNilVal`）。どの場合も Hash は `u` に 0 を足したもの（`hashInsert`）になり、`break` で抜けても
+等しい区切りに出会えば false を返す（`breakPredVal`）。どの場合も Hash は `u` に 0 を足したもの（`hashInsert`）になり、`break` で抜けても
 RuntimeError にならない。出力は変えない。前提は、組の数が繰り返しの上限より小さいこと。 -/
 theorem hash_slice_none_break_add_call (kk pa : Nat) (es : List (Value × Value)) (d : Value) (vf : Nat → Int) (n u : Int)
     (c : Ctx) (st : St) (hh : hashGet st.heap pa = some (es, d, 0)) (hv : ∀ j (hj : j < es.length), es[j].2 = .int (vf j))
     (hn : 0 < n) (hn' : n < 2 ^ 62) (hfuel : es.length < c.fuel) :
     ∃ st', table ahnMs (kk + 8) "hash_slice_none_break_add" [.ref "Hash" pa, .int n, .int u] c st =
-      (.ok (negNilVal (sliceLen es.length n.toNat) (negEqStop (fun j => vf (j * n.toNat)) u) (fun j => vf (j * n.toNat))),
+      (.ok (breakPredVal (sliceLen es.length n.toNat) (fun j => decide (vf (j * n.toNat) < 0)) (fun j => decide (vf (j * n.toNat) = u)) true (fun _ => .nil)),
         st') ∧
       st'.out = st.out ∧ hashGet st'.heap pa = some (hashInsert es (.int u) (.int 0), d, 0) := by
   obtain ⟨K, rfl⟩ : ∃ K : Nat, n = (K : Int) := ⟨n.toNat, by omega⟩
@@ -358,7 +348,7 @@ theorem hash_slice_none_break_add_call (kk pa : Nat) (es : List (Value × Value)
   have hSiff : ∀ j, j < S ↔ j * K < es.length := fun j => lt_sliceLen_iff hK
   have hb : ∃ S2, denote (table ahnMs (kk + 7)) ArrHashSliceConsAllNoneBreak.«hash_slice_none_break_add».body c
         { st with env := ["h", "n", "u"].zip [Value.ref "Hash" pa, .int K, .int u] } =
-        (.ok (negNilVal S (negEqStop g u) g), S2) ∧
+        (.ok (breakPredVal S (fun j => decide (g j < 0)) (fun j => decide (g j = u)) true (fun _ => .nil)), S2) ∧
         S2.out = st.out ∧ hashGet S2.heap pa = some (hashInsert es (.int u) (.int 0), d, 0) := by
     rw [ArrHashSliceConsAllNoneBreak.Code.«hash_slice_none_break_add_eq»]
     let E0 : Env := [("h", Value.ref "Hash" pa), ("n", Value.int K), ("u", Value.int u)]
@@ -451,7 +441,7 @@ theorem hash_slice_none_break_add_call (kk pa : Nat) (es : List (Value × Value)
     rcases hcase with ⟨rfl, -, hu, ho, hfr, hJn⟩ | ⟨rfl, -, -, hu, ho, hfr, i, hiS, hpre, hng, heq⟩ |
       ⟨_, _, _, _, ⟨he, _⟩, _⟩ | ⟨d', w, rfl, -, ⟨he, ho, hfr, i, hiS, hpre, hneg⟩, hB⟩
     · have hg1 := hg0 _ hu
-      have hval : negNilVal S (negEqStop g u) g = .bool true := firstStopVal_of_none hJn
+      have hval : breakPredVal S (fun j => decide (g j < 0)) (fun j => decide (g j = u)) true (fun _ => .nil) = .bool true := firstStopVal_of_none hJn
       erw [callBlockO_ok (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
       simp only [bindO_ok, assign_run]
       have l1 : List.lookup "h" (E0.set "r" (.bool true)) = some (.ref "Hash" pa) := by
@@ -468,8 +458,8 @@ theorem hash_slice_none_break_add_call (kk pa : Nat) (es : List (Value × Value)
         have hlt : pa < s'.heap.length := (List.getElem?_eq_some_iff.1 (heap_of_hashGet hg1)).1
         simp [hlt])
     · have hg1 := hg0 _ (hu trivial)
-      have hval : negNilVal S (negEqStop g u) g = .bool false := by
-        rw [negNilVal, firstStopVal_of_some hiS hpre (by simp [negEqStop]; omega)]
+      have hval : breakPredVal S (fun j => decide (g j < 0)) (fun j => decide (g j = u)) true (fun _ => .nil) = .bool false := by
+        rw [breakPredVal]; erw [firstStopVal_of_some hiS hpre (by simp [negEqStop]; omega)]
         simp [hng]
       erw [callBlockO_ok (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
       simp only [bindO_ok, assign_run, Bool.not_true]
@@ -489,8 +479,8 @@ theorem hash_slice_none_break_add_call (kk pa : Nat) (es : List (Value × Value)
     · cases he
     · cases he
       have hg1 := hg0 _ (hB trivial)
-      have hval : negNilVal S (negEqStop g u) g = .nil := by
-        rw [negNilVal, firstStopVal_of_some hiS hpre (by simp [negEqStop]; omega)]
+      have hval : breakPredVal S (fun j => decide (g j < 0)) (fun j => decide (g j = u)) true (fun _ => .nil) = .nil := by
+        rw [breakPredVal]; erw [firstStopVal_of_some hiS hpre (by simp [negEqStop]; omega)]
         simp [hneg]
       erw [callBlockO_brkOut (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
       simp only [bindO_ok, assign_run]
@@ -525,13 +515,13 @@ def negLeStop (vf : Nat → Int) (k : Int) (j : Nat) : Bool := decide (vf j < 0)
 /-- **`hash_cons_all_break_add` の仕様**: 番地 `pa` の Hash の組の列が `es`（`j` 番目の値は整数 `vf j`）で、動いている `each` がない
 （数が 0）とき、`hash_cons_all_break_add(h, n, k)`（`0 < n < 2^62`）は、長さ `n` の窓を先頭から見て、最初の組の値が負の窓にも `k` 以下の
 窓にも出会わなければ true を、先に最初の組の値が負の窓に出会えば nil を（`break nil`）、先に最初の組の値が `k` 以下の窓に出会えば
-false を返す（`negNilVal`）。どの場合も Hash は `k` に 0 を足したもの（`hashInsert`）になり、`break` で抜けても RuntimeError にならない。
+false を返す（`breakPredVal`）。どの場合も Hash は `k` に 0 を足したもの（`hashInsert`）になり、`break` で抜けても RuntimeError にならない。
 出力は変えない。前提は、組の数が繰り返しの上限より小さいこと。 -/
 theorem hash_cons_all_break_add_call (kk pa : Nat) (es : List (Value × Value)) (d : Value) (vf : Nat → Int) (n k : Int)
     (c : Ctx) (st : St) (hh : hashGet st.heap pa = some (es, d, 0)) (hv : ∀ j (hj : j < es.length), es[j].2 = .int (vf j))
     (hn : 0 < n) (hn' : n < 2 ^ 62) (hfuel : es.length < c.fuel) :
     ∃ st', table ahnMs (kk + 8) "hash_cons_all_break_add" [.ref "Hash" pa, .int n, .int k] c st =
-      (.ok (negNilVal (es.length + 1 - n.toNat) (negLeStop vf k) vf),
+      (.ok (breakPredVal (es.length + 1 - n.toNat) (fun j => decide (vf j < 0)) (fun j => !decide (vf j > k)) true (fun _ => .nil)),
         st') ∧
       st'.out = st.out ∧ hashGet st'.heap pa = some (hashInsert es (.int k) (.int 0), d, 0) := by
   obtain ⟨K, rfl⟩ : ∃ K : Nat, n = (K : Int) := ⟨n.toNat, by omega⟩
@@ -541,7 +531,7 @@ theorem hash_cons_all_break_add_call (kk pa : Nat) (es : List (Value × Value)) 
   let S := es.length + 1 - K
   have hb : ∃ S2, denote (table ahnMs (kk + 7)) ArrHashSliceConsAllNoneBreak.«hash_cons_all_break_add».body c
         { st with env := ["h", "n", "k"].zip [Value.ref "Hash" pa, .int K, .int k] } =
-        (.ok (negNilVal S (negLeStop vf k) vf), S2) ∧
+        (.ok (breakPredVal S (fun j => decide (vf j < 0)) (fun j => !decide (vf j > k)) true (fun _ => .nil)), S2) ∧
         S2.out = st.out ∧ hashGet S2.heap pa = some (hashInsert es (.int k) (.int 0), d, 0) := by
     rw [ArrHashSliceConsAllNoneBreak.Code.«hash_cons_all_break_add_eq»]
     let E0 : Env := [("h", Value.ref "Hash" pa), ("n", Value.int K), ("k", Value.int k)]
@@ -630,7 +620,7 @@ theorem hash_cons_all_break_add_call (kk pa : Nat) (es : List (Value × Value)) 
     rcases hcase with ⟨rfl, -, hu, ho, hfr, hJn⟩ | ⟨rfl, -, -, hu, ho, hfr, i, hiS, hpre, hng, heq⟩ |
       ⟨_, _, _, _, ⟨he, _⟩, _⟩ | ⟨d', w, rfl, -, ⟨he, ho, hfr, i, hiS, hpre, hneg⟩, hB⟩
     · have hg1 := hg0 _ hu
-      have hval : negNilVal S (negLeStop vf k) vf = .bool true := firstStopVal_of_none hJn
+      have hval : breakPredVal S (fun j => decide (vf j < 0)) (fun j => !decide (vf j > k)) true (fun _ => .nil) = .bool true := firstStopVal_of_none hJn
       erw [callBlockO_ok (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
       simp only [bindO_ok, assign_run]
       have l1 : List.lookup "h" (E0.set "r" (.bool true)) = some (.ref "Hash" pa) := by
@@ -647,8 +637,8 @@ theorem hash_cons_all_break_add_call (kk pa : Nat) (es : List (Value × Value)) 
         have hlt : pa < s'.heap.length := (List.getElem?_eq_some_iff.1 (heap_of_hashGet hg1)).1
         simp [hlt])
     · have hg1 := hg0 _ (hu trivial)
-      have hval : negNilVal S (negLeStop vf k) vf = .bool false := by
-        rw [negNilVal, firstStopVal_of_some hiS hpre (by simp [negLeStop]; omega)]
+      have hval : breakPredVal S (fun j => decide (vf j < 0)) (fun j => !decide (vf j > k)) true (fun _ => .nil) = .bool false := by
+        rw [breakPredVal]; erw [firstStopVal_of_some hiS hpre (by simp [negLeStop]; omega)]
         simp [hng]
       erw [callBlockO_ok (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
       simp only [bindO_ok, assign_run, Bool.not_true]
@@ -668,8 +658,8 @@ theorem hash_cons_all_break_add_call (kk pa : Nat) (es : List (Value × Value)) 
     · cases he
     · cases he
       have hg1 := hg0 _ (hB trivial)
-      have hval : negNilVal S (negLeStop vf k) vf = .nil := by
-        rw [negNilVal, firstStopVal_of_some hiS hpre (by simp [negLeStop]; omega)]
+      have hval : breakPredVal S (fun j => decide (vf j < 0)) (fun j => !decide (vf j > k)) true (fun _ => .nil) = .nil := by
+        rw [breakPredVal]; erw [firstStopVal_of_some hiS hpre (by simp [negLeStop]; omega)]
         simp [hneg]
       erw [callBlockO_brkOut (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
       simp only [bindO_ok, assign_run]
