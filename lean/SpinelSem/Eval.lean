@@ -1,5 +1,6 @@
 import SpinelSem.Syntax
 import SpinelSem.FloatOps
+import SpinelSem.FloatQueryOps
 import SpinelSem.FormatOps
 import SpinelSem.IntBitOps
 
@@ -1704,6 +1705,62 @@ def intSendMore (mode : IntMode) (n : Int) : String → List Value → Except Er
     else evalUnary (.int n) f [w]
   | f, vs => evalUnary (.int n) f vs
 
+/-! ## Float の問い合わせと割り算の仲間（docs/decisions/2026-12-11-float-queries.md）
+
+CRuby 4.0.4 の numeric.c（`flo_abs`・`flo_zero_p`・`flo_positive_p`・`flo_negative_p`・`flo_is_finite_p`・`flo_is_infinite_p`・
+`flo_is_nan_p`・`flo_next_float`・`flo_prev_float`・`flo_quo`・`flo_mod`）と、Float が Numeric から受け継ぐもの
+（`num_nonzero_p`・`num_int_p`・`num_abs2`・`num_div`・`num_remainder`）を写した。Integer にするもの（`div`・`to_int`）は
+`floor`・`to_i` と同じく、NaN と無限大は FloatDomainError、Spinel モードで int64 に収まらなければ RangeError。 -/
+
+/-- `x.div(w)`（`num_div`）: w が 0（`0`・`0.0`・`-0.0`）なら ZeroDivisionError、そうでなければ `(x / w).floor`。
+数でない w は `/` と同じ TypeError。 -/
+def floatDivE (mode : IntMode) (x : Float.Model) (w : Value) : Except Error Value :=
+  match w.toFloat? with
+  | some b => if isZero b then .error (.exc "ZeroDivisionError" "divided by 0") else floatToInt mode .floor (x / b)
+  | none => .error (.exc "TypeError" s!"{w.className} can't be coerced into Float")
+
+/-- `x.remainder(w)`。CRuby は `num_remainder`: `z = x % w` が 0 でなく、x と w の符号が逆なら `z - w`（w が無限大の Float なら x）。
+符号は `x < 0`・`w > 0` などの比較で決める（`-0.0` と NaN はどちらでもない）。`z - w` は丸めるので、w が x よりずっと大きいと
+`(-4.5).remainder(4.0e25)` が `0.0` になる。Spinel は C の `fmod(x, w)`（`sp_fremainder`。w が 0 なら ZeroDivisionError）で、
+こちらは `-4.5`（ドキュメントの `x - w * (x / w).truncate` と同じ）。数でない w はどちらも `%` と同じ TypeError。 -/
+def floatRemainderE (mode : IntMode) (x : Float.Model) (w : Value) : Except Error Value :=
+  match mode, w.toFloat? with
+  | .spinel, some y =>
+    if y.isNaN then .ok (.float y)
+    else if isZero y then .error (.exc "ZeroDivisionError" "divided by 0")
+    else .ok (.float (cFmod x y))
+  | _, _ =>
+  match evalBinOp mode .mod (.float x) w, w.toFloat? with
+  | .ok (.float z), some y =>
+    if isZero z then .ok (.float z)
+    else if (Float.Model.lt x posZero && Float.Model.lt posZero y) || (Float.Model.lt posZero x && Float.Model.lt y posZero) then
+      (match w with
+       | .float _ => if y.isInf then .ok (.float x) else .ok (.float (z - y))
+       | _ => .ok (.float (z - y)))
+    else .ok (.float z)
+  | r, _ => r
+
+/-- Float の値の、`evalSend` の場合の並びにないメソッド。ほかは `evalUnary`。 -/
+def floatSendMore (mode : IntMode) (x : Float.Model) : String → List Value → Except Error Value
+  | "abs", [] | "magnitude", [] => .ok (.float x.abs)
+  | "zero?", [] => .ok (.bool (isZero x))
+  | "positive?", [] => .ok (.bool (Float.Model.lt posZero x))
+  | "negative?", [] => .ok (.bool (Float.Model.lt x posZero))
+  | "nonzero?", [] => .ok (if isZero x then .nil else .float x)
+  | "integer?", [] => .ok (.bool false)
+  | "finite?", [] => .ok (.bool x.isFinite)
+  | "infinite?", [] => .ok (if x.isInf then .int (if Float.Model.lt x posZero then -1 else 1) else .nil)
+  | "nan?", [] => .ok (.bool x.isNaN)
+  | "abs2", [] => .ok (.float (x * x))
+  | "to_int", [] => floatToInt mode .trunc x
+  | "next_float", [] => .ok (.float (floatNextUp x))
+  | "prev_float", [] => .ok (.float (floatNextDown x))
+  | "fdiv", [w] | "quo", [w] => evalBinOp mode .div (.float x) w
+  | "modulo", [w] => evalBinOp mode .mod (.float x) w
+  | "div", [w] => floatDivE mode x w
+  | "remainder", [w] => floatRemainderE mode x w
+  | f, vs => evalUnary (.float x) f vs
+
 /-- `evalSend` の残り。StopIteration の `result` と、`next` が使う内部のメソッド。ほかは意味論の対象外。
 `evalSend` の `match` に場合を足すと、その展開が重くなるので分けた。 -/
 def evalSendMore (mode : IntMode) : Value → String → List Value → Except Error Value
@@ -1724,6 +1781,7 @@ def evalSendMore (mode : IntMode) : Value → String → List Value → Except E
   -- Float の Range
   | .frange lo hi x, f, vs => frangeSend mode lo hi x f vs
   | .int n, f, vs => intSendMore mode n f vs
+  | .float x, f, vs => floatSendMore mode x f vs
   | v, f, vs => evalUnary v f vs
 
 /-- レシーバつきの組み込みメソッド（Float のものを足した）。これ以外の組（`nil.to_s`、`String#*`、`s[i, n]` など）は
@@ -1874,7 +1932,10 @@ def builtinMethodNames : String → List String
       "positive?", "negative?", "nonzero?", "integer?", "finite?", "infinite?", "div", "modulo", "remainder", "ceildiv",
       -- docs/decisions/2026-12-11-int-bits.md
       "&", "|", "^", "<<", ">>", "[]", "bit_length", "allbits?", "anybits?", "nobits?"]
-  | "Float" => ["initialize", "to_f", "to_s", "to_i", "floor", "ceil", "round", "truncate", "inspect", "+@"]
+  | "Float" => ["initialize", "to_f", "to_s", "to_i", "floor", "ceil", "round", "truncate", "inspect", "+@",
+      -- docs/decisions/2026-12-11-float-queries.md（`floatSendMore`）
+      "abs", "magnitude", "zero?", "positive?", "negative?", "nonzero?", "integer?", "finite?", "infinite?", "nan?", "abs2",
+      "to_int", "next_float", "prev_float", "fdiv", "quo", "modulo", "div", "remainder"]
   | "String" => ["initialize", "length", "[]", "to_i", "inspect", "to_s", "ord", "empty?", "include?", "reverse", "upcase",
       "downcase", "to_sym", "split", "chars",
       -- `succ`・`next`（ブロックつきの `upto` は `stepMoreO`、ブロックなしの `upto` は `primEnumrNames`）

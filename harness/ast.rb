@@ -34,12 +34,14 @@ module SpinelAst
   # 書き換えできる String の upcase! downcase! を足した（docs/decisions/2026-12-07-fresh-strings.md）
   # Integer の positive? negative? nonzero? integer? finite? infinite? pred div modulo remainder ceildiv を足した（docs/decisions/2026-12-11-int-queries.md）
   # Integer のビット演算 & | ^ >> bit_length allbits? anybits? nobits? を足した（<< と [] はもとからある。docs/decisions/2026-12-11-int-bits.md）
+  # Float の magnitude nan? abs2 to_int next_float prev_float fdiv quo を足した（abs zero? positive? などは Integer と共通。docs/decisions/2026-12-11-float-queries.md）
   SENDS = %w[length [] to_s to_i size []= push pop shift unshift prepend insert rotate rotate! to_f floor ceil round call include? member? cover? === first last truncate
              empty? key? has_key? fetch delete keys values sum count min max sort inspect
              << join reverse even? odd? zero? abs chr ord upcase downcase split chars to_sym message <=>
              begin end exclude_end? succ +@ ~ concat dup replace clear upcase! downcase!
              positive? negative? nonzero? integer? finite? infinite? pred div modulo remainder ceildiv
-             & | ^ >> bit_length allbits? anybits? nobits?].freeze
+             & | ^ >> bit_length allbits? anybits? nobits?
+             magnitude nan? abs2 to_int next_float prev_float fdiv quo].freeze
   # `to_a` をつけた形だけを読む Enumerator のメソッド
   SLICE_WHEN = %w[chunk_while slice_when chunk].freeze
   # docs/decisions/2026-12-03-enumerator-chunk.md: ブロックなしで呼ぶと Enumerator を返す組み込みのメソッドのうち、
@@ -136,7 +138,9 @@ module SpinelAst
     "Integer" => %w[initialize to_s to_f floor ceil round truncate inspect even? odd? zero? abs chr times upto downto step succ pred +@ ~
                    positive? negative? nonzero? integer? finite? infinite? div modulo remainder ceildiv
                    & | ^ << >> [] bit_length allbits? anybits? nobits?],
-    "Float" => %w[initialize to_f to_s to_i floor ceil round truncate inspect step +@],
+    "Float" => %w[initialize to_f to_s to_i floor ceil round truncate inspect step +@
+                 abs magnitude zero? positive? negative? nonzero? integer? finite? infinite? nan? abs2
+                 to_int next_float prev_float fdiv quo modulo div remainder],
     "String" => %w[initialize length [] to_i inspect to_s ord empty? include? reverse upcase downcase to_sym split chars succ next upto each_char +@
                    dup << concat prepend replace clear size insert upcase! downcase!]
   }.freeze

@@ -91,6 +91,8 @@ import SpinelSem.FloatEndlessStepLemmas
 import SpinelSem.FloatFiniteLemmas
 import SpinelSem.FloatLemmas
 import SpinelSem.FloatOps
+import SpinelSem.FloatQueryLemmas
+import SpinelSem.FloatQueryOps
 import SpinelSem.FloatRangeLastLemmas
 import SpinelSem.FloatRangeLemmas
 import SpinelSem.FloatRangeMoreLemmas
