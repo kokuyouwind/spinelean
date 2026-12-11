@@ -33,11 +33,13 @@ module SpinelAst
   # 書き換えできる String の concat dup replace clear を足した（docs/decisions/2026-12-07-mutable-string.md）
   # 書き換えできる String の upcase! downcase! を足した（docs/decisions/2026-12-07-fresh-strings.md）
   # Integer の positive? negative? nonzero? integer? finite? infinite? pred div modulo remainder ceildiv を足した（docs/decisions/2026-12-11-int-queries.md）
+  # Integer のビット演算 & | ^ >> bit_length allbits? anybits? nobits? を足した（<< と [] はもとからある。docs/decisions/2026-12-11-int-bits.md）
   SENDS = %w[length [] to_s to_i size []= push pop shift unshift prepend insert rotate rotate! to_f floor ceil round call include? member? cover? === first last truncate
              empty? key? has_key? fetch delete keys values sum count min max sort inspect
              << join reverse even? odd? zero? abs chr ord upcase downcase split chars to_sym message <=>
              begin end exclude_end? succ +@ ~ concat dup replace clear upcase! downcase!
-             positive? negative? nonzero? integer? finite? infinite? pred div modulo remainder ceildiv].freeze
+             positive? negative? nonzero? integer? finite? infinite? pred div modulo remainder ceildiv
+             & | ^ >> bit_length allbits? anybits? nobits?].freeze
   # `to_a` をつけた形だけを読む Enumerator のメソッド
   SLICE_WHEN = %w[chunk_while slice_when chunk].freeze
   # docs/decisions/2026-12-03-enumerator-chunk.md: ブロックなしで呼ぶと Enumerator を返す組み込みのメソッドのうち、
@@ -132,7 +134,8 @@ module SpinelAst
   # openableClasses・builtinMethodNames と同じ。この名前のメソッドは足せない）
   OPEN_CLASSES = {
     "Integer" => %w[initialize to_s to_f floor ceil round truncate inspect even? odd? zero? abs chr times upto downto step succ pred +@ ~
-                   positive? negative? nonzero? integer? finite? infinite? div modulo remainder ceildiv],
+                   positive? negative? nonzero? integer? finite? infinite? div modulo remainder ceildiv
+                   & | ^ << >> [] bit_length allbits? anybits? nobits?],
     "Float" => %w[initialize to_f to_s to_i floor ceil round truncate inspect step +@],
     "String" => %w[initialize length [] to_i inspect to_s ord empty? include? reverse upcase downcase to_sym split chars succ next upto each_char +@
                    dup << concat prepend replace clear size insert upcase! downcase!]
@@ -1396,7 +1399,7 @@ module SpinelAst
     when Prism::GlobalVariableReadNode then gvar_read(node)
     when Prism::GlobalVariableWriteNode then gvar_write(node, expr(node.value))
     when Prism::GlobalVariableOperatorWriteNode
-      gvar_write(node, { t: "binop", op: op_assign_name(node), lhs: gvar_read(node), rhs: expr(node.value) })
+      gvar_write(node, op_apply(op_assign_name(node), gvar_read(node), expr(node.value)))
     when Prism::GlobalVariableOrWriteNode then { t: "or", lhs: gvar_read(node), rhs: gvar_write(node, expr(node.value)) }
     when Prism::GlobalVariableAndWriteNode then { t: "and", lhs: gvar_read(node), rhs: gvar_write(node, expr(node.value)) }
     when Prism::LocalVariableReadNode
@@ -1540,12 +1543,20 @@ module SpinelAst
   # Ruby の定義どおりに読み替える（意味論に新しい形は足さない）:
   #   x op= e  → x = x op e      x ||= e → x || (x = e)      x &&= e → x && (x = e)
   # （ローカル変数とインスタンス変数。`x` の読み出しは1回で、副作用がない）
+  # ビット演算の複合代入 `x &= e` などは、二項演算ではなく左辺へのメソッドの呼び出し `x = x.&(e)` に読む
+  # （`&` などは BINOPS にない。docs/decisions/2026-12-11-int-bits.md）
   OP_ASSIGN = %w[+ - * / %].freeze
+  SEND_OP_ASSIGN = %w[& | ^ << >>].freeze
 
   def op_assign_name(node)
     op = node.binary_operator.to_s
-    raise Unsupported, "compound assignment #{op}= (#{loc(node)})" unless OP_ASSIGN.include?(op)
+    raise Unsupported, "compound assignment #{op}= (#{loc(node)})" unless OP_ASSIGN.include?(op) || SEND_OP_ASSIGN.include?(op)
     op
+  end
+
+  # 複合代入の右辺の `lhs op rhs`
+  def op_apply(op, lhs, rhs)
+    SEND_OP_ASSIGN.include?(op) ? { t: "send", recv: lhs, name: op, args: [rhs] } : { t: "binop", op:, lhs:, rhs: }
   end
 
   def var_op_write(node)
@@ -1561,7 +1572,7 @@ module SpinelAst
     end
     case node
     when Prism::LocalVariableOperatorWriteNode, Prism::InstanceVariableOperatorWriteNode
-      write.({ t: "binop", op: op_assign_name(node), lhs: read, rhs: expr(node.value) })
+      write.(op_apply(op_assign_name(node), read, expr(node.value)))
     when Prism::LocalVariableOrWriteNode, Prism::InstanceVariableOrWriteNode
       { t: "or", lhs: read, rhs: write.(expr(node.value)) }
     else
@@ -1589,13 +1600,13 @@ module SpinelAst
       raise Unsupported, "index compound assignment with a block (#{loc(node)})" if node.block
       raise Unsupported, "index compound assignment with an index that is not a variable (#{loc(node)})" unless pure_operand?(args[0])
       cur = { t: "send", recv: expr(node.receiver), name: "[]", args: [expr(args[0])] }
-      { t: "send", recv: expr(node.receiver), name: "[]=", args: [expr(args[0]), { t: "binop", op:, lhs: cur, rhs: expr(node.value) }] }
+      { t: "send", recv: expr(node.receiver), name: "[]=", args: [expr(args[0]), op_apply(op, cur, expr(node.value))] }
     else
       reader = node.read_name.to_s
       writer = node.write_name.to_s
       raise Unsupported, "compound assignment to #{reader} (#{loc(node)})" unless @class_methods.include?(reader) && @class_methods.include?(writer)
       recv = expr(node.receiver)
-      { t: "send", recv:, name: writer, args: [{ t: "binop", op:, lhs: { t: "send", recv:, name: reader, args: [] }, rhs: expr(node.value) }] }
+      { t: "send", recv:, name: writer, args: [op_apply(op, { t: "send", recv:, name: reader, args: [] }, expr(node.value))] }
     end
   end
 
