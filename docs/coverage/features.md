@@ -7,7 +7,7 @@
 | | 割合 | | 🟢 | 🟡 | 🔴 | ⚪ |
 | --- | ---: | --- | ---: | ---: | ---: | ---: |
 | 文法要素 | 69.8% | `███████░░░` | 60 | 0 | 24 | 2 |
-| クラスとメソッド | 30.7% | `███░░░░░░░` | 339 | 39 | 785 | 235 |
+| クラスとメソッド | 35.1% | `████░░░░░░` | 387 | 39 | 737 | 235 |
 
 ## 文法要素
 
@@ -205,10 +205,10 @@
 | String | 43.8% | `████░░░░░░` | 58 | 7 | 61 | 13 |
 | Symbol | 88.6% | `█████████░` | 29 | 0 | 4 | 2 |
 | Array | 45.9% | `█████░░░░░` | 52 | 9 | 59 | 18 |
-| Hash | 27.5% | `███░░░░░░░` | 28 | 6 | 71 | 16 |
+| Hash | 66.7% | `███████░░░` | 66 | 6 | 33 | 16 |
 | Range | 69.4% | `███████░░░` | 42 | 7 | 14 | 12 |
-| NilClass | 12.5% | `█░░░░░░░░░` | 2 | 0 | 13 | 1 |
-| TrueClass | 33.3% | `███░░░░░░░` | 2 | 0 | 4 | 1 |
+| NilClass | 50.0% | `█████░░░░░` | 8 | 0 | 7 | 1 |
+| TrueClass | 100.0% | `██████████` | 6 | 0 | 0 | 1 |
 | Proc | 25.0% | `███░░░░░░░` | 2 | 0 | 8 | 7 |
 | Kernel | 43.8% | `████░░░░░░` | 2 | 1 | 6 | 0 |
 | Enumerator | 75.7% | `████████░░` | 43 | 3 | 10 | 14 |
@@ -606,7 +606,7 @@
 | `all?` | 🟡 一部 | 2 / 3 | `p(x.all?([1, 4]))` 意味論の対象外 |
 | `any?` | 🟡 一部 | 2 / 3 | `p(x.any?([1, 4]))` 意味論の対象外 |
 | `append` | 🔴 未 | 0 / 3 | `p(x.append)` 組み込みメソッド `append` は spinelean の Ruby にありません |
-| `assoc` | 🔴 未 | 0 / 1 | `p(x.assoc([1, 4]))` 組み込みメソッド `assoc` は spinelean の Ruby にありません |
+| `assoc` | 🔴 未 | 0 / 1 | `p(x.assoc([1, 4]))` 意味論の対象外 |
 | `at` | 🔴 未 | 0 / 1 | `p(x.at(2))` 組み込みメソッド `at` は spinelean の Ruby にありません |
 | `bsearch` | 🔴 未 | 0 / 1 | `p(x.bsearch { \|v\| v })` ブロックつきの `bsearch` は spinelean の Ruby にありません |
 | `bsearch_index` | 🔴 未 | 0 / 1 | `p(x.bsearch_index { \|v\| v })` ブロックつきの `bsearch_index` は spinelean の Ruby にありません |
@@ -614,8 +614,8 @@
 | `collect` | 🟢 済 | 1 / 1 |  |
 | `collect!` | 🔴 未 | 0 / 1 | `p(x.collect! { \|v\| v })` ブロックつきの `collect!` は spinelean の Ruby にありません |
 | `combination` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `compact` | 🔴 未 | 0 / 1 | `p(x.compact)` 組み込みメソッド `compact` は spinelean の Ruby にありません |
-| `compact!` | 🔴 未 | 0 / 1 | `p(x.compact!)` 組み込みメソッド `compact!` は spinelean の Ruby にありません |
+| `compact` | 🔴 未 | 0 / 1 | `p(x.compact)` 意味論の対象外 |
+| `compact!` | 🔴 未 | 0 / 1 | `p(x.compact!)` 意味論の対象外 |
 | `concat` | 🔴 未 | 0 / 3 | `p(x.concat)` 意味論の対象外 |
 | `count` | 🟢 済 | 3 / 3 |  |
 | `cycle` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
@@ -633,14 +633,14 @@
 | `empty?` | 🟢 済 | 1 / 1 |  |
 | `eql?` | 🔴 未 | 0 / 1 | `p(x.eql?([1, 4]))` 意味論の対象外 |
 | `fetch` | 🔴 未 | 0 / 2 | `p(x.fetch(2))` 意味論の対象外 |
-| `fetch_values` | 🔴 未 | 0 / 2 | `p(x.fetch_values)` 組み込みメソッド `fetch_values` は spinelean の Ruby にありません |
+| `fetch_values` | 🔴 未 | 0 / 2 | `p(x.fetch_values)` 意味論の対象外 |
 | `fill` | 🔴 未 | 0 / 3 | `p(x.fill([1, 4]))` 組み込みメソッド `fill` は spinelean の Ruby にありません |
 | `filter` | 🟢 済 | 1 / 1 |  |
 | `filter!` | 🔴 未 | 0 / 1 | `p(x.filter! { \|v\| v })` ブロックつきの `filter!` は spinelean の Ruby にありません |
 | `find` | 🟢 済 | 1 / 1 |  |
 | `find_index` | 🟢 済 | 2 / 2 |  |
 | `first` | 🟢 済 | 2 / 2 |  |
-| `flatten` | 🔴 未 | 0 / 2 | `p(x.flatten)` 組み込みメソッド `flatten` は spinelean の Ruby にありません |
+| `flatten` | 🔴 未 | 0 / 2 | `p(x.flatten)` 意味論の対象外 |
 | `flatten!` | 🔴 未 | 0 / 2 | `p(x.flatten!)` 組み込みメソッド `flatten!` は spinelean の Ruby にありません |
 | `include?` | 🟢 済 | 1 / 1 |  |
 | `index` | 🟢 済 | 2 / 2 |  |
@@ -665,7 +665,7 @@
 | `prepend` | 🟢 済 | 3 / 3 |  |
 | `product` | 🔴 未 | 0 / 3 | `p(x.product)` 組み込みメソッド `product` は spinelean の Ruby にありません |
 | `push` | 🟡 一部 | 1 / 3 | `p(x.push)` 意味論の対象外 |
-| `rassoc` | 🔴 未 | 0 / 1 | `p(x.rassoc([1, 4]))` 組み込みメソッド `rassoc` は spinelean の Ruby にありません |
+| `rassoc` | 🔴 未 | 0 / 1 | `p(x.rassoc([1, 4]))` 意味論の対象外 |
 | `reject` | 🟢 済 | 1 / 1 |  |
 | `reject!` | 🔴 未 | 0 / 1 | `p(x.reject! { \|v\| v })` ブロックつきの `reject!` は spinelean の Ruby にありません |
 | `repeated_combination` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
@@ -699,7 +699,7 @@
 | `uniq` | 🟢 済 | 2 / 2 |  |
 | `uniq!` | 🔴 未 | 0 / 2 | `p(x.uniq!)` 組み込みメソッド `uniq!` は spinelean の Ruby にありません |
 | `unshift` | 🟢 済 | 3 / 3 |  |
-| `values_at` | 🔴 未 | 0 / 3 | `p(x.values_at)` 組み込みメソッド `values_at` は spinelean の Ruby にありません |
+| `values_at` | 🔴 未 | 0 / 3 | `p(x.values_at)` 意味論の対象外 |
 | `zip` | 🟢 済 | 3 / 3 |  |
 | `\|` | 🔴 未 | 0 / 1 | `p(x \| [1, 4])` 意味論の対象外 |
 | `chunk` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
@@ -735,30 +735,30 @@
 
 </details>
 
-<details><summary><b>Hash</b> 27.5% <code>███░░░░░░░</code></summary>
+<details><summary><b>Hash</b> 66.7% <code>███████░░░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
-| `<` | 🔴 未 | 0 / 1 | `p(x < { c: 3 })` 意味論の対象外 |
-| `<=` | 🔴 未 | 0 / 1 | `p(x <= { c: 3 })` 意味論の対象外 |
+| `<` | 🟢 済 | 1 / 1 |  |
+| `<=` | 🟢 済 | 1 / 1 |  |
 | `==` | 🟢 済 | 1 / 1 |  |
-| `>` | 🔴 未 | 0 / 1 | `p(x > { c: 3 })` 意味論の対象外 |
-| `>=` | 🔴 未 | 0 / 1 | `p(x >= { c: 3 })` 意味論の対象外 |
-| `[]` | 🔴 未 | 0 / 1 | `p(x[{ c: 3 }])` 意味論の対象外 |
+| `>` | 🟢 済 | 1 / 1 |  |
+| `>=` | 🟢 済 | 1 / 1 |  |
+| `[]` | 🟢 済 | 1 / 1 |  |
 | `[]=` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `any?` | 🟡 一部 | 2 / 3 | `p(x.any?({ c: 3 }))` 意味論の対象外 |
-| `assoc` | 🔴 未 | 0 / 1 | `p(x.assoc({ c: 3 }))` 組み込みメソッド `assoc` は spinelean の Ruby にありません |
-| `clear` | 🔴 未 | 0 / 1 | `p(x.clear)` 意味論の対象外 |
-| `compact` | 🔴 未 | 0 / 1 | `p(x.compact)` 組み込みメソッド `compact` は spinelean の Ruby にありません |
-| `compact!` | 🔴 未 | 0 / 1 | `p(x.compact!)` 組み込みメソッド `compact!` は spinelean の Ruby にありません |
+| `assoc` | 🟢 済 | 1 / 1 |  |
+| `clear` | 🟢 済 | 1 / 1 |  |
+| `compact` | 🟢 済 | 1 / 1 |  |
+| `compact!` | 🟢 済 | 1 / 1 |  |
 | `compare_by_identity` | ⚪ Spinel で動かず | 0 / 0 | `p(x.compare_by_identity)` Spinel: コンパイルできない: spinel: 1 refusal, nothing written |
-| `compare_by_identity?` | 🔴 未 | 0 / 1 | `p(x.compare_by_identity?)` 組み込みメソッド `compare_by_identity?` は spinelean の Ruby にありません |
-| `deconstruct_keys` | 🔴 未 | 0 / 1 | `p(x.deconstruct_keys({ c: 3 }))` 組み込みメソッド `deconstruct_keys` は spinelean の Ruby にありません |
-| `default` | 🔴 未 | 0 / 2 | `p(x.default)` 組み込みメソッド `default` は spinelean の Ruby にありません |
+| `compare_by_identity?` | 🟢 済 | 1 / 1 |  |
+| `deconstruct_keys` | 🟢 済 | 1 / 1 |  |
+| `default` | 🟢 済 | 2 / 2 |  |
 | `default=` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `default_proc` | 🔴 未 | 0 / 1 | `p(x.default_proc)` 組み込みメソッド `default_proc` は spinelean の Ruby にありません |
+| `default_proc` | 🟢 済 | 1 / 1 |  |
 | `default_proc=` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `delete` | 🔴 未 | 0 / 1 | `p(x.delete({ c: 3 }))` 意味論の対象外 |
+| `delete` | 🟢 済 | 1 / 1 |  |
 | `delete_if` | 🔴 未 | 0 / 1 | `p(x.delete_if { \|v\| v })` ブロックつきの `delete_if` は spinelean の Ruby にありません |
 | `dig` | 🔴 未 | 0 / 1 | `p(x.dig({ c: 3 }))` 組み込みメソッド `dig` は spinelean の Ruby にありません |
 | `each` | 🔴 未 | 0 / 1 | `p(x.each { \|v\| v })` 意味論の対象外 |
@@ -766,50 +766,50 @@
 | `each_pair` | 🔴 未 | 0 / 1 | `p(x.each_pair { \|v\| v })` 意味論の対象外 |
 | `each_value` | 🔴 未 | 0 / 1 | `p(x.each_value { \|v\| v })` ブロックつきの `each_value` は spinelean の Ruby にありません |
 | `empty?` | 🟢 済 | 1 / 1 |  |
-| `eql?` | 🔴 未 | 0 / 1 | `p(x.eql?({ c: 3 }))` 意味論の対象外 |
-| `except` | 🔴 未 | 0 / 3 | `p(x.except)` 組み込みメソッド `except` は spinelean の Ruby にありません |
-| `fetch` | 🟡 一部 | 1 / 2 | `p(x.fetch({ c: 3 }, { a: 5 }))` 意味論の対象外 |
-| `fetch_values` | 🔴 未 | 0 / 2 | `p(x.fetch_values)` 組み込みメソッド `fetch_values` は spinelean の Ruby にありません |
+| `eql?` | 🟢 済 | 1 / 1 |  |
+| `except` | 🟢 済 | 3 / 3 |  |
+| `fetch` | 🟢 済 | 2 / 2 |  |
+| `fetch_values` | 🟢 済 | 2 / 2 |  |
 | `filter` | 🔴 未 | 0 / 1 | `p(x.filter { \|v\| v })` 意味論の対象外 |
 | `filter!` | 🔴 未 | 0 / 1 | `p(x.filter! { \|v\| v })` ブロックつきの `filter!` は spinelean の Ruby にありません |
-| `flatten` | 🔴 未 | 0 / 2 | `p(x.flatten)` 組み込みメソッド `flatten` は spinelean の Ruby にありません |
-| `has_key?` | 🔴 未 | 0 / 1 | `p(x.has_key?({ c: 3 }))` 意味論の対象外 |
-| `has_value?` | 🔴 未 | 0 / 1 | `p(x.has_value?({ c: 3 }))` 組み込みメソッド `has_value?` は spinelean の Ruby にありません |
-| `include?` | 🔴 未 | 0 / 1 | `p(x.include?({ c: 3 }))` 意味論の対象外 |
+| `flatten` | 🟢 済 | 2 / 2 |  |
+| `has_key?` | 🟢 済 | 1 / 1 |  |
+| `has_value?` | 🟢 済 | 1 / 1 |  |
+| `include?` | 🟢 済 | 1 / 1 |  |
 | `inspect` | 🟢 済 | 1 / 1 |  |
-| `invert` | 🔴 未 | 0 / 1 | `p(x.invert)` 組み込みメソッド `invert` は spinelean の Ruby にありません |
+| `invert` | 🟢 済 | 1 / 1 |  |
 | `keep_if` | 🔴 未 | 0 / 1 | `p(x.keep_if { \|v\| v })` ブロックつきの `keep_if` は spinelean の Ruby にありません |
-| `key` | 🔴 未 | 0 / 1 | `p(x.key({ c: 3 }))` 組み込みメソッド `key` は spinelean の Ruby にありません |
-| `key?` | 🔴 未 | 0 / 1 | `p(x.key?({ c: 3 }))` 意味論の対象外 |
+| `key` | 🟢 済 | 1 / 1 |  |
+| `key?` | 🟢 済 | 1 / 1 |  |
 | `keys` | 🟢 済 | 1 / 1 |  |
 | `length` | 🟢 済 | 1 / 1 |  |
-| `member?` | 🔴 未 | 0 / 1 | `p(x.member?({ c: 3 }))` 意味論の対象外 |
-| `merge` | 🔴 未 | 0 / 3 | `p(x.merge)` 組み込みメソッド `merge` は spinelean の Ruby にありません |
-| `merge!` | 🔴 未 | 0 / 3 | `p(x.merge!)` 組み込みメソッド `merge!` は spinelean の Ruby にありません |
-| `rassoc` | 🔴 未 | 0 / 1 | `p(x.rassoc({ c: 3 }))` 組み込みメソッド `rassoc` は spinelean の Ruby にありません |
-| `rehash` | 🔴 未 | 0 / 1 | `p(x.rehash)` 組み込みメソッド `rehash` は spinelean の Ruby にありません |
+| `member?` | 🟢 済 | 1 / 1 |  |
+| `merge` | 🟢 済 | 3 / 3 |  |
+| `merge!` | 🟢 済 | 3 / 3 |  |
+| `rassoc` | 🟢 済 | 1 / 1 |  |
+| `rehash` | 🟢 済 | 1 / 1 |  |
 | `reject` | 🔴 未 | 0 / 1 | `p(x.reject { \|v\| v })` 意味論の対象外 |
 | `reject!` | 🔴 未 | 0 / 1 | `p(x.reject! { \|v\| v })` ブロックつきの `reject!` は spinelean の Ruby にありません |
-| `replace` | 🔴 未 | 0 / 1 | `p(x.replace({ c: 3 }))` 意味論の対象外 |
+| `replace` | 🟢 済 | 1 / 1 |  |
 | `select` | 🔴 未 | 0 / 1 | `p(x.select { \|v\| v })` 意味論の対象外 |
 | `select!` | 🔴 未 | 0 / 1 | `p(x.select! { \|v\| v })` ブロックつきの `select!` は spinelean の Ruby にありません |
-| `shift` | 🔴 未 | 0 / 1 | `p(x.shift)` 意味論の対象外 |
+| `shift` | 🟢 済 | 1 / 1 |  |
 | `size` | 🟢 済 | 1 / 1 |  |
-| `slice` | 🔴 未 | 0 / 3 | `p(x.slice)` 意味論の対象外 |
-| `store` | 🔴 未 | 0 / 1 | `p(x.store({ c: 3 }, { a: 5 }))` 組み込みメソッド `store` は spinelean の Ruby にありません |
+| `slice` | 🟢 済 | 3 / 3 |  |
+| `store` | 🔴 未 | 0 / 1 | `p(x.store({ c: 3 }, { a: 5 }))` 意味論の対象外 |
 | `to_a` | 🟢 済 | 1 / 1 |  |
-| `to_h` | 🔴 未 | 0 / 1 | `p(x.to_h)` 意味論の対象外 |
-| `to_hash` | 🔴 未 | 0 / 1 | `p(x.to_hash)` 組み込みメソッド `to_hash` は spinelean の Ruby にありません |
+| `to_h` | 🟢 済 | 1 / 1 |  |
+| `to_hash` | 🟢 済 | 1 / 1 |  |
 | `to_proc` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `to_s` | 🟢 済 | 1 / 1 |  |
-| `transform_keys` | 🔴 未 | 0 / 2 | `p(x.transform_keys({ c: 3 }))` 組み込みメソッド `transform_keys` は spinelean の Ruby にありません |
+| `transform_keys` | 🟡 一部 | 1 / 2 | `p(x.transform_keys { \|v\| v })` ブロックつきの `transform_keys` は spinelean の Ruby にありません |
 | `transform_keys!` | 🔴 未 | 0 / 2 | `p(x.transform_keys!({ c: 3 }))` 組み込みメソッド `transform_keys!` は spinelean の Ruby にありません |
 | `transform_values` | 🔴 未 | 0 / 1 | `p(x.transform_values { \|v\| v })` ブロックつきの `transform_values` は spinelean の Ruby にありません |
 | `transform_values!` | 🔴 未 | 0 / 1 | `p(x.transform_values! { \|v\| v })` ブロックつきの `transform_values!` は spinelean の Ruby にありません |
-| `update` | 🔴 未 | 0 / 3 | `p(x.update)` 組み込みメソッド `update` は spinelean の Ruby にありません |
-| `value?` | 🔴 未 | 0 / 1 | `p(x.value?({ c: 3 }))` 組み込みメソッド `value?` は spinelean の Ruby にありません |
+| `update` | 🟢 済 | 3 / 3 |  |
+| `value?` | 🟢 済 | 1 / 1 |  |
 | `values` | 🟢 済 | 1 / 1 |  |
-| `values_at` | 🔴 未 | 0 / 3 | `p(x.values_at)` 組み込みメソッド `values_at` は spinelean の Ruby にありません |
+| `values_at` | 🟢 済 | 3 / 3 |  |
 | `all?` | 🟡 一部 | 2 / 3 | `p(x.all?({ c: 3 }))` 意味論の対象外 |
 | `chunk` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `chunk_while` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
@@ -945,40 +945,40 @@
 
 </details>
 
-<details><summary><b>NilClass</b> 12.5% <code>█░░░░░░░░░</code></summary>
+<details><summary><b>NilClass</b> 50.0% <code>█████░░░░░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
-| `&` | 🔴 未 | 0 / 1 | `p(x & nil)` 意味論の対象外 |
-| `===` | 🔴 未 | 0 / 1 | `p(x === nil)` 意味論の対象外 |
+| `&` | 🟢 済 | 1 / 1 |  |
+| `===` | 🟢 済 | 1 / 1 |  |
 | `=~` | 🔴 未 | 0 / 1 | `p(x =~ nil)` 組み込みメソッド `=~` は spinelean の Ruby にありません |
-| `^` | 🔴 未 | 0 / 1 | `p(x ^ nil)` 意味論の対象外 |
+| `^` | 🟢 済 | 1 / 1 |  |
 | `inspect` | 🟢 済 | 1 / 1 |  |
 | `nil?` | 🔴 未 | 0 / 1 | `p(x.nil?)` 組み込みメソッド `nil?` は spinelean の Ruby にありません |
 | `rationalize` | 🔴 未 | 0 / 2 | `p(x.rationalize)` 組み込みメソッド `rationalize` は spinelean の Ruby にありません |
 | `to_a` | 🔴 未 | 0 / 1 | `p(x.to_a)` 意味論の対象外 |
 | `to_c` | 🔴 未 | 0 / 1 | `p(x.to_c)` 組み込みメソッド `to_c` は spinelean の Ruby にありません |
-| `to_f` | 🔴 未 | 0 / 1 | `p(x.to_f)` 意味論の対象外 |
+| `to_f` | 🟢 済 | 1 / 1 |  |
 | `to_h` | 🔴 未 | 0 / 1 | `p(x.to_h)` 意味論の対象外 |
-| `to_i` | 🔴 未 | 0 / 1 | `p(x.to_i)` 意味論の対象外 |
+| `to_i` | 🟢 済 | 1 / 1 |  |
 | `to_json` | ⚪ 数えられず | 0 / 0 | `p(x.to_json)` CRuby 単体では例外になった |
 | `to_r` | 🔴 未 | 0 / 1 | `p(x.to_r)` 組み込みメソッド `to_r` は spinelean の Ruby にありません |
 | `to_s` | 🟢 済 | 1 / 1 |  |
-| `\|` | 🔴 未 | 0 / 1 | `p(x \| nil)` 意味論の対象外 |
+| `\|` | 🟢 済 | 1 / 1 |  |
 
 </details>
 
-<details><summary><b>TrueClass</b> 33.3% <code>███░░░░░░░</code></summary>
+<details><summary><b>TrueClass</b> 100.0% <code>██████████</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
-| `&` | 🔴 未 | 0 / 1 | `p(x & true)` 意味論の対象外 |
-| `===` | 🔴 未 | 0 / 1 | `p(x === true)` 意味論の対象外 |
-| `^` | 🔴 未 | 0 / 1 | `p(x ^ true)` 意味論の対象外 |
+| `&` | 🟢 済 | 1 / 1 |  |
+| `===` | 🟢 済 | 1 / 1 |  |
+| `^` | 🟢 済 | 1 / 1 |  |
 | `inspect` | 🟢 済 | 1 / 1 |  |
 | `to_json` | ⚪ 数えられず | 0 / 0 | `p(x.to_json)` CRuby 単体では例外になった |
 | `to_s` | 🟢 済 | 1 / 1 |  |
-| `\|` | 🔴 未 | 0 / 1 | `p(x \| true)` 意味論の対象外 |
+| `\|` | 🟢 済 | 1 / 1 |  |
 
 </details>
 
@@ -1033,7 +1033,7 @@
 | `chunk_while` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `collect` | 🟢 済 | 1 / 1 |  |
 | `collect_concat` | 🟢 済 | 1 / 1 |  |
-| `compact` | 🔴 未 | 0 / 1 | `p(x.compact)` 組み込みメソッド `compact` は spinelean の Ruby にありません |
+| `compact` | 🔴 未 | 0 / 1 | `p(x.compact)` 意味論の対象外 |
 | `count` | 🟢 済 | 3 / 3 |  |
 | `cycle` | 🔴 未 | 0 / 1 | `p(x.cycle(1) { \|v\| v })` ブロックつきの `cycle` は spinelean の Ruby にありません |
 | `detect` | 🟢 済 | 1 / 1 |  |
