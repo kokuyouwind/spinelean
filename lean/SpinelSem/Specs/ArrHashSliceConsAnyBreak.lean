@@ -2,6 +2,7 @@ import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.ArrHashSliceConsAnyBreak
 import SpinelSem.Specs.ArrHashSliceConsFindBreak
 import SpinelSem.Specs.EnumrAllNoneBreak
+import SpinelSem.PairReadLemmas
 
 /-!
 # tests/programs/arr_hash_slice_cons_any_break.rb の定理
@@ -687,5 +688,28 @@ theorem hash_cons_any_break_add_call (kk pa : Nat) (es : List (Value × Value)) 
         simp [hlt])
   obtain ⟨S2, hb, ho, hg⟩ := hb
   exact ⟨_, table_call (m := ArrHashSliceConsAnyBreak.«hash_cons_any_break_add») rfl rfl hb, ho, hg⟩
+
+
+/-! ### 見つけた区切りを組の列として読む -/
+
+/-- **`hash_slice_find_break_add` が返す区切りの組**: `hash_slice_find_break_add_call` で見つけた `i` 番目の区切りをヒープから組の列に
+読み戻すと（`readPairs`）、Hash の組の列 `es` の `i * n` 番目からの（多くて）`n` 個（`(es.drop (i * n)).take n`）になる。回す間に
+Hash を書き換えないので、読み戻した組は呼び出しの前の Hash の組そのもの。 -/
+theorem hash_slice_find_break_add_pairs (kk pa : Nat) (es : List (Value × Value)) (d : Value) (vf : Nat → Int) (n t : Int)
+    (c : Ctx) (st : St) (hh : hashGet st.heap pa = some (es, d, 0)) (hv : ∀ j (hj : j < es.length), es[j].2 = .int (vf j))
+    (hn : 0 < n) (hn' : n < 2 ^ 62) (hfuel : es.length < c.fuel) :
+    ∃ r st', table ahaMs (kk + 8) "hash_slice_find_break_add" [.ref "Hash" pa, .int n, .int t] c st = (.ok r, st') ∧
+      st'.out = st.out ∧ hashGet st'.heap pa = some (hashInsert es (.int t) (.int 0), d, 0) ∧
+      ((r = .nil ∧ ((∀ j < sliceLen es.length n.toNat, negGtStop (fun j => vf (j * n.toNat)) t j = false) ∨
+          ∃ i < sliceLen es.length n.toNat, (∀ j < i, negGtStop (fun j => vf (j * n.toNat)) t j = false) ∧
+            vf (i * n.toNat) < 0)) ∨
+        ∃ i < sliceLen es.length n.toNat, (∀ j < i, negGtStop (fun j => vf (j * n.toNat)) t j = false) ∧
+          ¬ vf (i * n.toNat) < 0 ∧ vf (i * n.toNat) > t ∧
+          readPairs st'.heap r = some ((es.drop (i * n.toNat)).take n.toNat)) := by
+  obtain ⟨r, st', hr, ho, hg, hs⟩ := hash_slice_find_break_add_call kk pa es d vf n t c st hh hv hn hn' hfuel
+  refine ⟨r, st', hr, ho, hg, ?_⟩
+  rcases hs with hs | ⟨i, hi, h1, h2, h3, h4⟩
+  · exact .inl hs
+  · exact .inr ⟨i, hi, h1, h2, h3, assocSliceR_readPairs h4⟩
 
 end SpinelSem.Specs.ArrHashSliceConsAnyBreak

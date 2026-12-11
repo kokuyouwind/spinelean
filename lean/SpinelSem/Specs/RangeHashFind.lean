@@ -2,6 +2,7 @@ import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.RangeHashFind
 import SpinelSem.RangeHashFindLemmas
 import SpinelSem.Specs.ArrFindAny
+import SpinelSem.PairReadLemmas
 
 /-!
 # tests/programs/range_hash_find.rb の定理
@@ -227,5 +228,25 @@ theorem any_val_over_call (k a : Nat) (ps : List (Int × Int)) (d : Value) (n : 
       (st := S) hany rfl, any_intEntries]
   have := table_call (m := RangeHashFind.«any_val_over») (f := "any_val_over") (k := k + 2) rfl rfl hb
   rw [this]
+
+
+/-! ### 見つけた組を組として読む -/
+
+/-- **`first_val_over` が返す組**: `first_val_over_call` の戻り値をヒープから組に読み戻すと（`readPair`）、値が `t` より大きい最初の
+組（`ps.find?` を値に写したもの）になる。見つからなければ戻り値は nil で、読み戻しも `none`。場合分けのない1つの式で言える。 -/
+theorem first_val_over_pair (k a : Nat) (ps : List (Int × Int)) (d : Value) (n : Nat) (t : Int) (c : Ctx) (st : St)
+    (ha : hashGet st.heap a = some (intEntries ps, d, n)) (hfuel : ps.length < c.fuel) :
+    ∃ r ys, table rhMs (k + 3) "first_val_over" [.ref "Hash" a, .int t] c st = (.ok r, { st with heap := st.heap ++ ys }) ∧
+      readPair (st.heap ++ ys) r = (ps.find? (fun p => decide (p.2 > t))).map (fun p => (Value.int p.1, Value.int p.2)) := by
+  obtain ⟨r, ys, hr, hs⟩ := first_val_over_call k a ps d n t c st ha hfuel
+  refine ⟨r, ys, hr, ?_⟩
+  revert hs
+  cases ps.find? (fun p => decide (p.2 > t)) with
+  | none => intro hs; subst hs; rfl
+  | some p =>
+    obtain ⟨x, y⟩ := p
+    intro ⟨b, hb, hg⟩
+    subst hb
+    simp [readPair, hg]
 
 end SpinelSem.Specs.RangeHashFind

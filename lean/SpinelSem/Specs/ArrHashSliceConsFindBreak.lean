@@ -4,6 +4,7 @@ import SpinelSem.EnumrFindBreakLemmas
 import SpinelSem.ArrConsEnumrLemmas
 import SpinelSem.ArrSliceEnumrLemmas
 import SpinelSem.HashSliceConsContentsLemmas
+import SpinelSem.PairReadLemmas
 
 /-!
 # tests/programs/arr_hash_slice_cons_find_break.rb の定理
@@ -515,5 +516,26 @@ theorem hash_cons_find_break_add_call (kk pa : Nat) (es : List (Value × Value))
         simp [hlt])
   obtain ⟨r, S2, hb, ho, hg, hspec⟩ := hb
   exact ⟨r, _, table_call (m := ArrHashSliceConsFindBreak.«hash_cons_find_break_add») rfl rfl hb, ho, hg, hspec⟩
+
+
+/-! ### 見つけた窓を組の列として読む -/
+
+/-- **`hash_cons_find_break_add` が返す窓の組**: `hash_cons_find_break_add_call` で見つけた `i` 番目の窓をヒープから組の列に
+読み戻すと（`readPairs`）、Hash の組の列 `es` の `i` 番目からの `n` 個（`(es.drop i).take n`）になる。回す間に Hash を書き換えない
+ので、読み戻した組は呼び出しの前の Hash の組そのもの。 -/
+theorem hash_cons_find_break_add_pairs (kk pa : Nat) (es : List (Value × Value)) (d : Value) (vf : Nat → Int) (n t : Int)
+    (c : Ctx) (st : St) (hh : hashGet st.heap pa = some (es, d, 0)) (hv : ∀ j (hj : j < es.length), es[j].2 = .int (vf j))
+    (hn : 0 < n) (hn' : n < 2 ^ 62) (hfuel : es.length < c.fuel) :
+    ∃ r st', table ahfMs (kk + 8) "hash_cons_find_break_add" [.ref "Hash" pa, .int n, .int t] c st = (.ok r, st') ∧
+      st'.out = st.out ∧ hashGet st'.heap pa = some (hashInsert es (.int t) (.int 0), d, 0) ∧
+      ((r = .nil ∧ ((∀ j < es.length + 1 - n.toNat, negGtStop vf t j = false) ∨
+          ∃ i < es.length + 1 - n.toNat, (∀ j < i, negGtStop vf t j = false) ∧ vf i < 0)) ∨
+        ∃ i < es.length + 1 - n.toNat, (∀ j < i, negGtStop vf t j = false) ∧ ¬ vf i < 0 ∧ vf i > t ∧
+          readPairs st'.heap r = some ((es.drop i).take n.toNat)) := by
+  obtain ⟨r, st', hr, ho, hg, hs⟩ := hash_cons_find_break_add_call kk pa es d vf n t c st hh hv hn hn' hfuel
+  refine ⟨r, st', hr, ho, hg, ?_⟩
+  rcases hs with hs | ⟨i, hi, h1, h2, h3, h4⟩
+  · exact .inl hs
+  · exact .inr ⟨i, hi, h1, h2, h3, assocConsR_readPairs h4⟩
 
 end SpinelSem.Specs.ArrHashSliceConsFindBreak
