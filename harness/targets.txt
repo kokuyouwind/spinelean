@@ -165,6 +165,7 @@ tests/programs/hash_slice_full_add.rb HashSliceFullAdd
 tests/programs/hash_slice_map_restore.rb HashSliceMapRestore
 tests/programs/hash_slice_set_break_add.rb HashSliceSetBreakAdd
 tests/programs/hash_slice_tail.rb HashSliceTail
+tests/programs/hash_slice_wi_rewrite.rb HashSliceWiRewrite
 tests/programs/hash_wi_rev.rb HashWiRev
 tests/programs/hash_wi_rewrite.rb HashWiRewrite
 tests/programs/index_stats.rb IndexStats
