@@ -230,6 +230,12 @@ coverage: $(LEAN_DEP)
 coverage-features: $(LEAN_DEP)
 	$(CRUBY) harness/feature_coverage.rb --update
 
+# docs/coverage/ の Markdown から、Artifact「spinelean の対応状況一覧」が読む JSON を build/coverage-artifact/ に作る
+# （harness/coverage_artifact.rb。Artifact に載せる手順はその先頭）。試し書きは動かさないので数秒で終わる
+.PHONY: coverage-artifact
+coverage-artifact:
+	$(CRUBY) harness/coverage_artifact.rb
+
 # Spinel の upstream（matz/spinel の master）をビルドして、reports/ の下書き（SPINEL_BUG_REPORTS）と tests/programs が直ったか・壊れたかを見る。
 # make check には入れない（ネットワークと Spinel のビルドが要る）。前回の結果と比べるときは PREVIOUS=path/to/result.json
 .PHONY: upstream-check

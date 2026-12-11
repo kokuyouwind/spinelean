@@ -64,6 +64,7 @@ CRuby・Spinel・意味論の差分テストで支えます。
 │   ├── upstream_check.rb    # Spinel の upstream（master）をビルドし、reports/ の下書きと tests/programs が直ったか・壊れたかを固定版と比べる（make upstream-check。make check には入れない。固定版は変えない）
 │   ├── format_check.rb      # 段階49: format・String#%・print のランダムな差分テスト（CRuby・Spinel・意味論）
 │   ├── feature_coverage.rb  # 文法要素・組み込みクラスのメソッドごとに、意味論が CRuby と同じ結果を出すかを数える（make coverage-features。make check には入れない。結果は docs/coverage/features.md）
+│   ├── coverage_artifact.rb # docs/coverage/ の Markdown から Artifact「spinelean の対応状況一覧」用の JSON を作る（make coverage-artifact。載せる手順はファイルの先頭）
 │   ├── coverage.rb          # Spinel のテストと CRuby の bootstraptest のうち、spinelean で拾える（読めて意味論の出力が期待どおり）件数を数える（make coverage。make check には入れない。結果は docs/coverage/）
 │   ├── spinelean_hints.rb       # bin/spinelean が spinelean の Ruby の外を知らせるときの説明と書き換えの案（段階33）
 │   ├── core_methods.rb      # CRuby の組み込みのクラスが持つメソッドの名前（harness/tables_check.rb --update の生成物。手で編集しない。ast.rb がレシーバなしの呼び出しの読み方を決めるのに使う）
@@ -114,6 +115,10 @@ CRuby・Spinel・意味論の差分テストで支えます。
 
 - `make check` が通ること。最終メッセージに結果の要約行を貼る
 - PR をマージしたら、main を取り込んで `make lean` が通った作業コピーで `make lean-snapshot-publish` を流す（共有の lean-snapshot を新しくして、次のスレッドの最初のビルドを短くする。docs/decisions/2026-12-10-lean-snapshot-publish.md）
+- 対応するクラス・メソッド・文法を変えたら、PR の前に `make coverage-features` で docs/coverage/features.md を作り直す。
+  マージしたあとは、上の main の作業コピーで `make coverage-artifact` を流し、Artifact「spinelean の対応状況一覧」を新しくする
+  （main の数を載せるため、マージの前には載せない。手順は harness/coverage_artifact.rb の先頭。Artifact は題名で探せる。
+  docs/decisions/2026-12-12-coverage-artifact.md）
 - 定理を足しても一覧に並べる作業は要らない（`make check` の `proofs` が `lean/SpinelSem/` の全定数の公理を調べる。docs/decisions/2026-12-04-remove-checks-lean.md）
 - 段階や変更ごとの記録は `docs/trust-boundary/changes/<決定の記録と同じ名前>.md` に1ファイルで書く
   （節は「補題と定理」「主張の変更」「意味論の範囲」「信頼する基盤」。書き方は changes/README.md）。
