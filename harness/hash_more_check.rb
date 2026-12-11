@@ -4,7 +4,7 @@
 # ランダムな差分テスト。
 #
 # キーと値の種類をそろえた小さな Hash（Symbol のキーと Integer の値、String のキーと Integer の値、Integer のキーと Symbol の値）で
-# merge・values_at・fetch_values・slice・except・invert・key・rassoc・has_value?・value?・dig・assoc・to_h・flatten・<=・<・>=・>・
+# merge・values_at・fetch_values・slice・except・invert・key・rassoc・has_value?・value?・assoc・to_h・flatten・<=・<・>=・>・
 # eql?・compact・transform_keys・store・update・merge!・shift・clear・replace・default を呼び、nil・true・false の演算を混ぜた
 # プログラムを作って、CRuby と意味論（CRuby モード）、Spinel と意味論（Spinel モード）を比べる。
 #
@@ -46,7 +46,7 @@ end
 
 READ1 = %w[values_at fetch_values slice except].freeze
 VAL1 = %w[key rassoc has_value? value?].freeze
-KEY1 = %w[dig assoc].freeze
+KEY1 = %w[assoc].freeze
 CMP = %w[<= < >= > eql?].freeze
 READ0 = %w[invert to_h flatten compact default].freeze
 WRITE = %w[update merge! replace].freeze
@@ -88,7 +88,7 @@ hash_case = lambda do
     var += 1
     g = "g#{var}"
     k = pick.(keys)
-    "#{g} = Hash.new(#{pick.(vals)})\n#{g}[#{k}] = #{pick.(vals)}\np(#{g}.values_at(#{k}, #{pick.(keys)}))\np(#{g}.dig(#{pick.(keys)}))\np(#{g}.default)"
+    "#{g} = Hash.new(#{pick.(vals)})\n#{g}[#{k}] = #{pick.(vals)}\np(#{g}.values_at(#{k}, #{pick.(keys)}))\np(#{g}[#{pick.(keys)}])\np(#{g}.default)"
   end
 end
 

@@ -14,7 +14,7 @@ Spinel が CRuby と同じ結果を返すもの。
 | `to_h`・`to_hash`・`deconstruct_keys(k)` | 自分 | `rb_hash_to_h` ほか |
 | `compare_by_identity?`・`default`・`default(k)`・`default_proc` | false・既定値・既定値・nil（`Hash.new` のブロックは意味論にない） | |
 | `store(k, v)` | `h[k] = v` と同じ | |
-| `dig(k)` | `h[k]`（既定値を使う）。キーを2つ以上渡すものは入れていない | `rb_hash_dig` |
+| `dig(k)` | `h[k]`（既定値を使う）。キーを2つ以上渡すものは入れていない。意味論にはあるが、`harness/ast.rb` はまだ読まない（下） | `rb_hash_dig` |
 | `assoc(k)` | `[k, v]` か nil。キーを `==` で比べるので、Float のキーか引数は意味論の対象外 | `rb_hash_assoc` |
 | `values_at(k, ...)`・`fetch_values(k, ...)` | 値（なければ既定値）の配列・なければ KeyError | |
 | `slice(k, ...)`・`except(k, ...)` | 引数のキーの組だけ・除いた新しい Hash（既定値は nil） | |
@@ -49,7 +49,9 @@ nil の `to_a`・`to_h` はヒープに置くものを作るので入れてい�
 - 書き換えるもの（`store` を除く）は、`each` の間（`n ≠ 0`）なら意味論の対象外にした（CRuby は一部を許すが、意味論は位置で数えているため）
 - nil・true・false は `evalSendMore` に `nilSendMore`・`boolSendMore` を足し、名前の表 `nilBoolQueryNames` にない名前はこれまでどおり
   `evalUnary` に渡す
-- `harness/ast.rb` の `SENDS` に Hash の新しい名前を足した（`flatten`・`compact`・`dig` などは Array も同じ名前を持つが、
+- `harness/ast.rb` の `SENDS` に Hash の新しい名前を足した。ただし `dig` は足していない（意味論の `hashSendMore` にはある）。
+  `Array#dig` は要素に `dig` を暗黙に呼ぶので、`SENDS` に足すと `tables-check` が `dig` をトップレベルに定義させない名前
+  （`TOP_RESERVED`・意味論の `topReservedNames`）に入れるよう求める。名前の表を変えるのは別の作業にする（`flatten`・`compact`・`dig` などは Array も同じ名前を持つが、
   Array の値では意味論の対象外のまま）
 
 ## 入れなかったもの
