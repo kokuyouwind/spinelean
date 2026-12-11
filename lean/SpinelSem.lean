@@ -115,6 +115,7 @@ import SpinelSem.HashEwoMutLemmas
 import SpinelSem.HashSliceConsContentsLemmas
 import SpinelSem.HashSliceConsDirectLemmas
 import SpinelSem.HashSliceConsEachLemmas
+import SpinelSem.HashSliceConsRewriteLemmas
 import SpinelSem.HashSliceConsWiRevLemmas
 import SpinelSem.HashSliceMutLemmas
 import SpinelSem.InfRangeFuelLemmas
@@ -171,6 +172,7 @@ import SpinelSem.TakeWhileErrLemmas
 import SpinelSem.TallyGroupLemmas
 import SpinelSem.TimesStopsLemmas
 import SpinelSem.TmpWriteProtocol
+import SpinelSem.TmpWriteReadProtocol
 import SpinelSem.TmpWriteShapeProtocol
 import SpinelSem.UniqEnumLemmas
 import SpinelSem.UnshiftInsertLemmas
