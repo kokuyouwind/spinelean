@@ -73,6 +73,7 @@ import SpinelSem.EnumrSelectLemmas
 import SpinelSem.EnumrSizeLemmas
 import SpinelSem.EnumrSliceNextLemmas
 import SpinelSem.EnumrTwoCountLemmas
+import SpinelSem.EnumrTwoFindIndexBreakLemmas
 import SpinelSem.EnumrTwoPredLemmas
 import SpinelSem.EnumrTwoUniqLemmas
 import SpinelSem.EnumrValsLemmas
