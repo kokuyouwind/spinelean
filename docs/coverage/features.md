@@ -7,7 +7,7 @@
 | | 割合 | | 🟢 | 🟡 | 🔴 | ⚪ |
 | --- | ---: | --- | ---: | ---: | ---: | ---: |
 | 文法要素 | 68.6% | `███████░░░` | 59 | 0 | 25 | 2 |
-| クラスとメソッド | 25.4% | `███░░░░░░░` | 275 | 35 | 853 | 235 |
+| クラスとメソッド | 26.7% | `███░░░░░░░` | 294 | 35 | 834 | 235 |
 
 ## 文法要素
 
@@ -201,7 +201,7 @@
 | | 割合 | | 🟢 | 🟡 | 🔴 | ⚪ |
 | --- | ---: | --- | ---: | ---: | ---: | ---: |
 | Integer | 53.7% | `█████░░░░░` | 45 | 2 | 39 | 6 |
-| Float | 27.9% | `███░░░░░░░` | 15 | 4 | 44 | 4 |
+| Float | 55.9% | `██████░░░░` | 34 | 4 | 25 | 4 |
 | String | 21.9% | `██░░░░░░░░` | 31 | 3 | 92 | 13 |
 | Symbol | 31.4% | `███░░░░░░░` | 11 | 0 | 22 | 2 |
 | Array | 45.9% | `█████░░░░░` | 52 | 9 | 59 | 18 |
@@ -266,14 +266,14 @@
 | `divmod` | 🔴 未 | 0 / 1 | `p(x.divmod(5))` 組み込みメソッド `divmod` は spinelean の Ruby にありません |
 | `downto` | 🟢 済 | 1 / 1 |  |
 | `even?` | 🟢 済 | 1 / 1 |  |
-| `fdiv` | 🔴 未 | 0 / 1 | `p(x.fdiv(5))` 組み込みメソッド `fdiv` は spinelean の Ruby にありません |
+| `fdiv` | 🔴 未 | 0 / 1 | `p(x.fdiv(5))` 意味論の対象外 |
 | `floor` | 🟢 済 | 2 / 2 |  |
 | `gcd` | 🔴 未 | 0 / 1 | `p(x.gcd(5))` 組み込みメソッド `gcd` は spinelean の Ruby にありません |
 | `gcdlcm` | 🔴 未 | 0 / 1 | `p(x.gcdlcm(5))` 組み込みメソッド `gcdlcm` は spinelean の Ruby にありません |
 | `inspect` | 🟢 済 | 1 / 1 |  |
 | `integer?` | 🟢 済 | 1 / 1 |  |
 | `lcm` | 🔴 未 | 0 / 1 | `p(x.lcm(5))` 組み込みメソッド `lcm` は spinelean の Ruby にありません |
-| `magnitude` | 🔴 未 | 0 / 1 | `p(x.magnitude)` 組み込みメソッド `magnitude` は spinelean の Ruby にありません |
+| `magnitude` | 🔴 未 | 0 / 1 | `p(x.magnitude)` 意味論の対象外 |
 | `modulo` | 🟢 済 | 1 / 1 |  |
 | `next` | 🔴 未 | 0 / 1 | `p(x.next)` 意味論の対象外 |
 | `nobits?` | 🟢 済 | 1 / 1 |  |
@@ -290,7 +290,7 @@
 | `times` | 🟢 済 | 1 / 1 |  |
 | `to_f` | 🟢 済 | 1 / 1 |  |
 | `to_i` | 🔴 未 | 0 / 1 | `p(x.to_i)` 意味論の対象外 |
-| `to_int` | 🔴 未 | 0 / 1 | `p(x.to_int)` 組み込みメソッド `to_int` は spinelean の Ruby にありません |
+| `to_int` | 🔴 未 | 0 / 1 | `p(x.to_int)` 意味論の対象外 |
 | `to_r` | 🔴 未 | 0 / 1 | `p(x.to_r)` 組み込みメソッド `to_r` は spinelean の Ruby にありません |
 | `to_s` | 🟡 一部 | 1 / 2 | `p(x.to_s(5))` 意味論の対象外 |
 | `truncate` | 🟢 済 | 2 / 2 |  |
@@ -299,7 +299,7 @@
 | `\|` | 🟢 済 | 1 / 1 |  |
 | `~` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `+@` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `abs2` | 🔴 未 | 0 / 1 | `p(x.abs2)` 組み込みメソッド `abs2` は spinelean の Ruby にありません |
+| `abs2` | 🔴 未 | 0 / 1 | `p(x.abs2)` 意味論の対象外 |
 | `angle` | 🔴 未 | 0 / 1 | `p(x.angle)` 組み込みメソッド `angle` は spinelean の Ruby にありません |
 | `arg` | 🔴 未 | 0 / 1 | `p(x.arg)` 組み込みメソッド `arg` は spinelean の Ruby にありません |
 | `between?` | 🔴 未 | 0 / 1 | `p(x.between?(5, 2))` 組み込みメソッド `between?` は spinelean の Ruby にありません |
@@ -317,7 +317,7 @@
 | `phase` | 🔴 未 | 0 / 1 | `p(x.phase)` 組み込みメソッド `phase` は spinelean の Ruby にありません |
 | `polar` | 🔴 未 | 0 / 1 | `p(x.polar)` 組み込みメソッド `polar` は spinelean の Ruby にありません |
 | `positive?` | 🟢 済 | 1 / 1 |  |
-| `quo` | 🔴 未 | 0 / 1 | `p(x.quo(5))` 組み込みメソッド `quo` は spinelean の Ruby にありません |
+| `quo` | 🔴 未 | 0 / 1 | `p(x.quo(5))` 意味論の対象外 |
 | `real` | 🔴 未 | 0 / 1 | `p(x.real)` 組み込みメソッド `real` は spinelean の Ruby にありません |
 | `real?` | 🔴 未 | 0 / 1 | `p(x.real?)` 組み込みメソッド `real?` は spinelean の Ruby にありません |
 | `rect` | 🔴 未 | 0 / 1 | `p(x.rect)` 組み込みメソッド `rect` は spinelean の Ruby にありません |
@@ -328,7 +328,7 @@
 
 </details>
 
-<details><summary><b>Float</b> 27.9% <code>███░░░░░░░</code></summary>
+<details><summary><b>Float</b> 55.9% <code>██████░░░░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -346,7 +346,7 @@
 | `===` | 🔴 未 | 0 / 1 | `p(x === 1.5)` 意味論の対象外 |
 | `>` | 🟢 済 | 1 / 1 |  |
 | `>=` | 🟢 済 | 1 / 1 |  |
-| `abs` | 🔴 未 | 0 / 1 | `p(x.abs)` 意味論の対象外 |
+| `abs` | 🟢 済 | 1 / 1 |  |
 | `angle` | 🔴 未 | 0 / 1 | `p(x.angle)` 組み込みメソッド `angle` は spinelean の Ruby にありません |
 | `arg` | 🔴 未 | 0 / 1 | `p(x.arg)` 組み込みメソッド `arg` は spinelean の Ruby にありません |
 | `ceil` | 🟡 一部 | 1 / 2 | `p(x.ceil(1.5))` 意味論の対象外 |
@@ -354,48 +354,48 @@
 | `denominator` | 🔴 未 | 0 / 1 | `p(x.denominator)` 組み込みメソッド `denominator` は spinelean の Ruby にありません |
 | `divmod` | 🔴 未 | 0 / 1 | `p(x.divmod(1.5))` 組み込みメソッド `divmod` は spinelean の Ruby にありません |
 | `eql?` | 🔴 未 | 0 / 1 | `p(x.eql?(1.5))` 組み込みメソッド `eql?` は spinelean の Ruby にありません |
-| `fdiv` | 🔴 未 | 0 / 1 | `p(x.fdiv(1.5))` 組み込みメソッド `fdiv` は spinelean の Ruby にありません |
-| `finite?` | 🔴 未 | 0 / 1 | `p(x.finite?)` 意味論の対象外 |
+| `fdiv` | 🟢 済 | 1 / 1 |  |
+| `finite?` | 🟢 済 | 1 / 1 |  |
 | `floor` | 🟡 一部 | 1 / 2 | `p(x.floor(1.5))` 意味論の対象外 |
-| `infinite?` | 🔴 未 | 0 / 1 | `p(x.infinite?)` 意味論の対象外 |
+| `infinite?` | 🟢 済 | 1 / 1 |  |
 | `inspect` | 🟢 済 | 1 / 1 |  |
-| `magnitude` | 🔴 未 | 0 / 1 | `p(x.magnitude)` 組み込みメソッド `magnitude` は spinelean の Ruby にありません |
-| `modulo` | 🔴 未 | 0 / 1 | `p(x.modulo(1.5))` 意味論の対象外 |
-| `nan?` | 🔴 未 | 0 / 1 | `p(x.nan?)` 組み込みメソッド `nan?` は spinelean の Ruby にありません |
-| `negative?` | 🔴 未 | 0 / 1 | `p(x.negative?)` 意味論の対象外 |
-| `next_float` | 🔴 未 | 0 / 1 | `p(x.next_float)` 組み込みメソッド `next_float` は spinelean の Ruby にありません |
+| `magnitude` | 🟢 済 | 1 / 1 |  |
+| `modulo` | 🟢 済 | 1 / 1 |  |
+| `nan?` | 🟢 済 | 1 / 1 |  |
+| `negative?` | 🟢 済 | 1 / 1 |  |
+| `next_float` | 🟢 済 | 1 / 1 |  |
 | `numerator` | 🔴 未 | 0 / 1 | `p(x.numerator)` 組み込みメソッド `numerator` は spinelean の Ruby にありません |
 | `phase` | 🔴 未 | 0 / 1 | `p(x.phase)` 組み込みメソッド `phase` は spinelean の Ruby にありません |
-| `positive?` | 🔴 未 | 0 / 1 | `p(x.positive?)` 意味論の対象外 |
-| `prev_float` | 🔴 未 | 0 / 1 | `p(x.prev_float)` 組み込みメソッド `prev_float` は spinelean の Ruby にありません |
-| `quo` | 🔴 未 | 0 / 1 | `p(x.quo(1.5))` 組み込みメソッド `quo` は spinelean の Ruby にありません |
+| `positive?` | 🟢 済 | 1 / 1 |  |
+| `prev_float` | 🟢 済 | 1 / 1 |  |
+| `quo` | 🟢 済 | 1 / 1 |  |
 | `rationalize` | 🔴 未 | 0 / 2 | `p(x.rationalize)` 組み込みメソッド `rationalize` は spinelean の Ruby にありません |
 | `round` | 🟡 一部 | 1 / 2 | `p(x.round(1.5))` 意味論の対象外 |
 | `to_f` | 🟢 済 | 1 / 1 |  |
 | `to_i` | 🟢 済 | 1 / 1 |  |
-| `to_int` | 🔴 未 | 0 / 1 | `p(x.to_int)` 組み込みメソッド `to_int` は spinelean の Ruby にありません |
+| `to_int` | 🟢 済 | 1 / 1 |  |
 | `to_r` | 🔴 未 | 0 / 1 | `p(x.to_r)` 組み込みメソッド `to_r` は spinelean の Ruby にありません |
 | `to_s` | 🟢 済 | 1 / 1 |  |
 | `truncate` | 🟡 一部 | 1 / 2 | `p(x.truncate(1.5))` 意味論の対象外 |
-| `zero?` | 🔴 未 | 0 / 1 | `p(x.zero?)` 意味論の対象外 |
+| `zero?` | 🟢 済 | 1 / 1 |  |
 | `+@` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `abs2` | 🔴 未 | 0 / 1 | `p(x.abs2)` 組み込みメソッド `abs2` は spinelean の Ruby にありません |
+| `abs2` | 🟢 済 | 1 / 1 |  |
 | `between?` | 🔴 未 | 0 / 1 | `p(x.between?(1.5, 4.0))` 組み込みメソッド `between?` は spinelean の Ruby にありません |
 | `clamp` | 🔴 未 | 0 / 1 | `p(x.clamp(1.5, 4.0))` 組み込みメソッド `clamp` は spinelean の Ruby にありません |
 | `conj` | 🔴 未 | 0 / 1 | `p(x.conj)` 組み込みメソッド `conj` は spinelean の Ruby にありません |
 | `conjugate` | 🔴 未 | 0 / 1 | `p(x.conjugate)` 組み込みメソッド `conjugate` は spinelean の Ruby にありません |
-| `div` | 🔴 未 | 0 / 1 | `p(x.div(1.5))` 意味論の対象外 |
+| `div` | 🟢 済 | 1 / 1 |  |
 | `i` | 🔴 未 | 0 / 1 | `p(x.i)` 組み込みメソッド `i` は spinelean の Ruby にありません |
 | `imag` | 🔴 未 | 0 / 1 | `p(x.imag)` 組み込みメソッド `imag` は spinelean の Ruby にありません |
 | `imaginary` | 🔴 未 | 0 / 1 | `p(x.imaginary)` 組み込みメソッド `imaginary` は spinelean の Ruby にありません |
-| `integer?` | 🔴 未 | 0 / 1 | `p(x.integer?)` 意味論の対象外 |
-| `nonzero?` | 🔴 未 | 0 / 1 | `p(x.nonzero?)` 意味論の対象外 |
+| `integer?` | 🟢 済 | 1 / 1 |  |
+| `nonzero?` | 🟢 済 | 1 / 1 |  |
 | `polar` | 🔴 未 | 0 / 1 | `p(x.polar)` 組み込みメソッド `polar` は spinelean の Ruby にありません |
 | `real` | 🔴 未 | 0 / 1 | `p(x.real)` 組み込みメソッド `real` は spinelean の Ruby にありません |
 | `real?` | 🔴 未 | 0 / 1 | `p(x.real?)` 組み込みメソッド `real?` は spinelean の Ruby にありません |
 | `rect` | 🔴 未 | 0 / 1 | `p(x.rect)` 組み込みメソッド `rect` は spinelean の Ruby にありません |
 | `rectangular` | 🔴 未 | 0 / 1 | `p(x.rectangular)` 組み込みメソッド `rectangular` は spinelean の Ruby にありません |
-| `remainder` | 🔴 未 | 0 / 1 | `p(x.remainder(1.5))` 意味論の対象外 |
+| `remainder` | 🟢 済 | 1 / 1 |  |
 | `step` | ⚪ Spinel で動かず | 0 / 0 | `p(x.step)` Spinel: 出力が CRuby と違う |
 | `to_c` | 🔴 未 | 0 / 1 | `p(x.to_c)` 組み込みメソッド `to_c` は spinelean の Ruby にありません |
 | `to_json` | ⚪ 数えられず | 0 / 0 | `p(x.to_json)` CRuby 単体では例外になった |
