@@ -37,6 +37,9 @@ theorem HashShape.trans {a : Nat} {H1 H2 H3 : Heap} (h1 : HashShape a H1 H2) (h2
 theorem hashCntOnly_append {a : Nat} {H : Heap} (t : Heap) : HashCntOnly a H (H ++ t) :=
   fun _ _ c hg => ⟨c, hashGet_append_left hg⟩
 
+theorem hashShape_append {a : Nat} {H : Heap} (t : Heap) : HashShape a H (H ++ t) :=
+  fun es _ _ hg => ⟨es, hashGet_append_left hg, rfl⟩
+
 theorem hashCntOnly_iterSet (f : Nat → Nat) (a : Nat) (s : St) : HashCntOnly a s.heap (hashIterSet f a s).heap := by
   intro es d c hg
   rw [hashIterSet_heap (heap_of_hashGet hg)]

@@ -1,5 +1,5 @@
 import SpinelSem.MapExcLemmas
-import SpinelSem.TmpWriteShapeProtocol
+import SpinelSem.TmpWriteReadProtocol
 
 /-!
 # 値を2つ渡す Enumerator の `any?`・`all?`・`none?`
@@ -18,6 +18,8 @@ docs/decisions/2026-12-08-enumerator-two-specs.md。`each_with_index`・`with_in
   `break` で抜けない系、`enumr_pred_twoTB` はさらに `X` が偽の系
 - `enumr_pred_twoTXBS`: `enumr_pred_twoTXB` を、ブロックが受け手の Hash の値を書き換えてよい約束（`ChunkStopsETXS`。
   docs/decisions/2026-12-11-hash-ewo-pred-rewrite.md）に広げた形。`enumr_pred_twoTXB` はその系
+- `enumr_pred_twoTXBSG`: さらに読む組を呼ぶ側の不変条件が決める約束（`ChunkStopsETXSG`。docs/decisions/2026-12-11-hash-wi-rewrite.md）に
+  広げた形。`enumr_pred_twoTXBS` はその系
 - `enumr_pred_twoT`: その `B` が偽の形（`ChunkStopsET`）
 - `enumr_pred_two`: その `TW` が空の形（`ChunkStopsE`）
 -/
@@ -61,13 +63,14 @@ theorem builtinEnumTarget_enumrNone :
 止まったときのヒープも `h` から `W0` だけを書き換えたもの（docs/decisions/2026-12-09-pred-exc-restore.md）。
 利用者のブロック `Y` は `break`（`d` は呼び出し元より外の深さ）で抜けてもよく、そのときメソッドも同じ `break` で止まって `Q` を満たし、
 `B` なら止まったときのヒープは `h` から `W0` だけを書き換えたもの（docs/decisions/2026-12-10-two-value-pred-break.md）。
-`enumr_pred_twoTX` は `Y` が `break` で抜けない系。 -/
-theorem enumr_pred_twoTXBS {B X : Prop} {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} {R : Nat → Heap → Value → Prop}
-    {W0 TW : Nat → Prop} {SR TR : Heap → Heap → Prop} {P : St → Prop} {g f : String} {b0 stopT : Bool}
+`enumr_pred_twoTX` は `Y` が `break` で抜けない系。
+`J` が成り立つ状態のヒープで `G` が成り立つとき、読む組を呼ぶ側が決める約束（`ChunkStopsETXSG`。docs/decisions/2026-12-11-hash-wi-rewrite.md）に広げた形。 -/
+theorem enumr_pred_twoTXBSG {B X : Prop} {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} {R : Nat → Heap → Value → Prop}
+    {W0 TW : Nat → Prop} {SR TR : Heap → Heap → Prop} {G : Nat → Heap → Prop} {P : St → Prop} {g f : String} {b0 stopT : Bool}
     (htgt : builtinEnumTarget? g =
       some (enumMethod "Enumerator" f [cmpA] [enumOptU] (enumrValsE (enumrPredBody f b0 stopT)), true))
     (hg : g ≠ procCallName) (hms : NoDef ms g) (hvt : ValsTwo h a) (hP : ∀ s : St, s.heap = h → P s)
-    (hSR0 : SR h h) (hpack : ChunkStopsETXS B X W0 TW SR TR
+    (hSR0 : SR h h) (hpack : ChunkStopsETXSG B X W0 TW SR TR G
       (fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a] { c with blk := some y } s)
       P h n R)
     (hR2 : ∀ i H v, R i H v → ∃ p x0 x1, v = .ref "Array" p ∧ arrGet H p = some [x0, x1])
@@ -77,6 +80,7 @@ theorem enumr_pred_twoTXBS {B X : Prop} {ms : Methods} {k a n : Nat} {c : Ctx} {
     (hTe : ∀ s (e : Env), T s → T { s with env := e })
     (hTT : ∀ s (H : Heap), T s → HeapUpd TW s.heap H → TR s.heap H → H.length = s.heap.length → T { s with heap := H })
     (hQT : ∀ e s (H : Heap), Q e s → HeapUpd TW s.heap H → TR s.heap H → H.length = s.heap.length → Q e { s with heap := H })
+    (hG : ∀ i s, J i s → G i s.heap)
     (hJ0 : J 0 st)
     (hY : ∀ i (_ : i < n) s p x0 x1, J i s → HeapUpd (fun j => W0 j ∨ TW j) h s.heap → R i s.heap (.ref "Array" p) →
       arrGet s.heap p = some [x0, x1] →
@@ -200,7 +204,8 @@ theorem enumr_pred_twoTXBS {B X : Prop} {ms : Methods} {k a n : Nat} {c : Ctx} {
         simp [bindParams, yieldArgs_one, enumX, denote, rubym, denoteArgs_cons, denoteArgs_nil, var,
           blockGivenM_run, hm1, arraySendO_get0 (p := p) (x0 := x0) (x1 := x1), arraySendO_get1 (p := p) (x0 := x0) (x1 := x1),
           hp, yieldM, yieldO, hY2, dispatch_array]
-    obtain ⟨r, s', hrun, hcase⟩ := hpack YB S0 J' Q' (hP _ rfl) (HeapUpd.refl _ _) hSR0 hJ'e hJ'T hQ'T hJ'0 hstep
+    obtain ⟨r, s', hrun, hcase⟩ := hpack YB S0 J' Q' (hP _ rfl) (HeapUpd.refl _ _) hSR0 hJ'e hJ'T hQ'T
+      (fun i s ⟨_, F, _, _, _, _, _, _, _, hJ⟩ => hG i { s with frames := F } hJ) hJ'0 hstep
     simp only [show ("Enumerator" ++ "#" ++ "%each_pack") = "Enumerator#%each_pack" from rfl]
     rcases hcase with ⟨v', rfl, he', hu, hsr, E, F, hF, hFl, hr, hm, hx, hy, hc, hJn⟩ |
       ⟨e, rfl, ⟨cl, msg, rv, rfl, hQ⟩ | ⟨rfl, E, F, hF, hr, hu, hT⟩ | ⟨d, w, rfl, hd, hQ⟩, hB, hX⟩
@@ -313,7 +318,8 @@ theorem enumr_pred_twoTXBS {B X : Prop} {ms : Methods} {k a n : Nat} {c : Ctx} {
         simp [bindParams, yieldArgs_one, enumX, denote, rubym, denoteArgs_cons, denoteArgs_nil, var,
           blockGivenM_run, hm1, arraySendO_get0 (p := p) (x0 := x0) (x1 := x1), arraySendO_get1 (p := p) (x0 := x0) (x1 := x1),
           hp, yieldM, yieldO, hY2, dispatch_array]
-    obtain ⟨r, s', hrun, hcase⟩ := hpack YB S0 J' Q' (hP _ rfl) (HeapUpd.refl _ _) hSR0 hJ'e hJ'T hQ'T hJ'0 hstep
+    obtain ⟨r, s', hrun, hcase⟩ := hpack YB S0 J' Q' (hP _ rfl) (HeapUpd.refl _ _) hSR0 hJ'e hJ'T hQ'T
+      (fun i s ⟨_, F, _, _, _, _, _, _, _, hJ⟩ => hG i { s with frames := F } hJ) hJ'0 hstep
     simp only [show ("Enumerator" ++ "#" ++ "%each_pack") = "Enumerator#%each_pack" from rfl]
     rcases hcase with ⟨v', rfl, he', hu, hsr, E, F, hF, hFl, hr, hm, hx, hy, hc, hJn⟩ |
       ⟨e, rfl, ⟨cl, msg, rv, rfl, hQ⟩ | ⟨rfl, E, F, hF, hr, hu, hT⟩ | ⟨d, w, rfl, hd, hQ⟩, hB, hX⟩
@@ -338,6 +344,54 @@ theorem enumr_pred_twoTXBS {B X : Prop} {ms : Methods} {k a n : Nat} {c : Ctx} {
       erw [hcb]
       refine ⟨_, _, rfl, .inr (.inr (.inr ⟨d, w, rfl, hd, ?_, fun hb => hB hb d w rfl⟩))⟩
       simpa [popFrameSt] using hQ (s'.frames.headD E1)
+
+/-- **値を2つ渡す Enumerator の `any?`・`all?`・`none?` の一般の仕様**: 番地 `a` の Enumerator が値を2つ渡すメソッドを覚えていて
+（`ValsTwo`）、`%each_pack` が `n` 個の値（どれも2要素の配列。`hR2`）を `ChunkStopsE` の形で順に渡すとする。`g` は本体が
+`enumrPredBody f b0 stopT` のメソッド（`builtinEnumTarget_enumrAny`・`_enumrAll`・`_enumrNone`）。メソッドは2要素の配列を分けて
+`yield(x0, x1)` でブロック `Y` に渡す。`i` 回目のブロックは値 `v'` を返し、`v'` の truthy が `stopT` なら止まったときの性質 `T` を、
+そうでなければ不変条件 `J (i + 1)` を満たすか、例外で抜けて `Q` を満たすとする。ブロックは `frames` の長さを変えない。
+このとき、最後まで回れば `b0` を返して `J n`、途中で止まれば `!b0` を返して `T`、例外で抜ければ同じ例外で止まって `Q` を満たす。
+`%each_pack` は回しているあいだだけ番地 `TW` を書き換えてよく（`ChunkStopsET`。Hash の `each_with_object` の Enumerator）、`J` は
+`TW` の書き換えで、`T`・`Q` は長さを変えない `TW` の書き換えで崩れないこと。途中で止まったときのヒープは、`h` から `W0` と `TW` の
+番地を書き換えたもの。`%each_pack` が `break` で抜けたあとも `TW` を戻すなら（`ChunkStopsETB` の `B`）、`h` から `W0` だけを書き換えた
+もの（docs/decisions/2026-12-09-tmp-write-break-restore.md）。例外で抜けたあとも `TW` を戻すなら（`ChunkStopsETX` の `X`）、例外で
+止まったときのヒープも `h` から `W0` だけを書き換えたもの（docs/decisions/2026-12-09-pred-exc-restore.md）。
+利用者のブロック `Y` は `break`（`d` は呼び出し元より外の深さ）で抜けてもよく、そのときメソッドも同じ `break` で止まって `Q` を満たし、
+`B` なら止まったときのヒープは `h` から `W0` だけを書き換えたもの（docs/decisions/2026-12-10-two-value-pred-break.md）。
+`enumr_pred_twoTX` は `Y` が `break` で抜けない系。
+`enumr_pred_twoTXBSG` の `G` が自明な系。 -/
+theorem enumr_pred_twoTXBS {B X : Prop} {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} {R : Nat → Heap → Value → Prop}
+    {W0 TW : Nat → Prop} {SR TR : Heap → Heap → Prop} {P : St → Prop} {g f : String} {b0 stopT : Bool}
+    (htgt : builtinEnumTarget? g =
+      some (enumMethod "Enumerator" f [cmpA] [enumOptU] (enumrValsE (enumrPredBody f b0 stopT)), true))
+    (hg : g ≠ procCallName) (hms : NoDef ms g) (hvt : ValsTwo h a) (hP : ∀ s : St, s.heap = h → P s)
+    (hSR0 : SR h h) (hpack : ChunkStopsETXS B X W0 TW SR TR
+      (fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a] { c with blk := some y } s)
+      P h n R)
+    (hR2 : ∀ i H v, R i H v → ∃ p x0 x1, v = .ref "Array" p ∧ arrGet H p = some [x0, x1])
+    (Y : Blk) (st : St) (J : Nat → St → Prop) (T : St → Prop) (Q : Error → St → Prop) (hst : st.heap = h)
+    (hJe : ∀ i s (e : Env), J i s → J i { s with env := e })
+    (hJT : ∀ i s (H : Heap), J i s → HeapUpd TW s.heap H → TR s.heap H → J i { s with heap := H })
+    (hTe : ∀ s (e : Env), T s → T { s with env := e })
+    (hTT : ∀ s (H : Heap), T s → HeapUpd TW s.heap H → TR s.heap H → H.length = s.heap.length → T { s with heap := H })
+    (hQT : ∀ e s (H : Heap), Q e s → HeapUpd TW s.heap H → TR s.heap H → H.length = s.heap.length → Q e { s with heap := H })
+    (hJ0 : J 0 st)
+    (hY : ∀ i (_ : i < n) s p x0 x1, J i s → HeapUpd (fun j => W0 j ∨ TW j) h s.heap → R i s.heap (.ref "Array" p) →
+      arrGet s.heap p = some [x0, x1] →
+      (∃ v' s', Y [x0, x1] s = (.ok v', s') ∧ s'.env = s.env ∧ s'.frames.length = s.frames.length ∧
+        HeapUpd W0 s.heap s'.heap ∧ SR s.heap s'.heap ∧ (v'.truthy = stopT → T s') ∧ (v'.truthy ≠ stopT → J (i + 1) s')) ∨
+      (∃ d w s', Y [x0, x1] s = (.error (.brkOut d w), s') ∧ d < st.frames.length ∧ (B → HeapUpd W0 s.heap s'.heap ∧ SR s.heap s'.heap) ∧
+        ∀ E : Env, Q (.brkOut d w) { s' with env := E }) ∨
+      (∃ cl msg rv s', Y [x0, x1] s = (.error (.exc cl msg rv), s') ∧ (X → HeapUpd W0 s.heap s'.heap ∧ SR s.heap s'.heap) ∧
+        ∀ E : Env, Q (.exc cl msg rv) { s' with env := E })) :
+    ∃ r s', table ms (k + 5) g [.ref "Enumerator" a] { c with blk := some Y } st = (r, s') ∧
+      ((r = .ok (.bool b0) ∧ s'.env = st.env ∧ HeapUpd W0 h s'.heap ∧ SR h s'.heap ∧ J n s') ∨
+        (r = .ok (.bool !b0) ∧ s'.env = st.env ∧ HeapUpd (fun j => W0 j ∨ TW j) h s'.heap ∧
+          (B → HeapUpd W0 h s'.heap ∧ SR h s'.heap) ∧ T s') ∨
+        (∃ cl msg rv, r = .error (.exc cl msg rv) ∧ Q (.exc cl msg rv) s' ∧ (X → HeapUpd W0 h s'.heap ∧ SR h s'.heap)) ∨
+        (∃ d w, r = .error (.brkOut d w) ∧ d < st.frames.length ∧ Q (.brkOut d w) s' ∧
+          (B → HeapUpd W0 h s'.heap ∧ SR h s'.heap))) :=
+  enumr_pred_twoTXBSG (G := fun _ _ => True) htgt hg hms hvt hP hSR0 (chunkStopsETXSG_of_ETXS hpack) hR2 Y st J T Q hst hJe hJT hTe hTT hQT (fun _ _ _ => trivial) hJ0 hY
 
 /-- **`enumr_pred_twoTXBS` の、ブロックと呼び出しが保つ関係 `SR` と、`J`・`T`・`Q` が崩れなくてよい書き換えを絞る関係 `TR` が
 自明な形**（`ChunkStopsETX`。`chunkStopsETXS_of_ETX`）。 -/

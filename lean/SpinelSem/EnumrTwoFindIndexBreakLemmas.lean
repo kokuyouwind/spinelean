@@ -1,6 +1,6 @@
 import SpinelSem.EnumrFindIndexBreakLemmas
 import SpinelSem.EnumrTwoCountLemmas
-import SpinelSem.TmpWriteShapeProtocol
+import SpinelSem.TmpWriteReadProtocol
 
 /-!
 # 値を2つ渡す Enumerator の `find_index`（利用者のブロックが `break` や例外で抜けてよい形）
@@ -10,7 +10,9 @@ docs/decisions/2026-12-11-range-ewi-find-index-break.md。`each_with_index`・`w
 （`enumrValsE`）。ほかは値を1つ渡す版 `enumr_find_index_TXB` と同じ。
 
 - `enumr_find_index_twoTXBS`: 見つからなければ nil、`i` 番目で見つかれば `i`、利用者のブロックの `break`・例外ならメソッドも同じ形で止まる。
-  ブロックが受け手の Hash の値を書き換えてよい約束（`ChunkStopsETXS`。docs/decisions/2026-12-11-hash-ewo-rewrite-more.md）の形
+  ブロックが受け手の Hash の値を書き換えてよい約束（`ChunkStopsETXS`。docs/decisions/2026-12-11-hash-ewo-rewrite-more.md）の形。
+  `enumr_find_index_twoTXBSG` は読む組を呼ぶ側の不変条件が決める約束（`ChunkStopsETXSG`。docs/decisions/2026-12-11-hash-wi-rewrite.md）に
+  広げた形で、`enumr_find_index_twoTXBS` はその系
 - `enumr_find_index_twoTXB`: その `SR`・`TR` が自明な形（`ChunkStopsETX`）
 -/
 
@@ -18,11 +20,12 @@ namespace SpinelSem
 
 /-- **値を2つ渡す Enumerator の `find_index` の一般の仕様**（利用者のブロックが `break` や例外で抜けてよい形）: `enumr_find_index_TXB` の
 Enumerator が値を2つ渡すメソッドを覚えている版（`ValsTwo`）。渡す値はどれも2要素の配列で（`hR2`）、`find_index` はそれを分けて
-`yield(x0, x1)` でブロック `Y` に渡す。 -/
-theorem enumr_find_index_twoTXBS {B X : Prop} {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} {R : Nat → Heap → Value → Prop}
-    {W0 TW : Nat → Prop} {SR TR : Heap → Heap → Prop} {P : St → Prop}
+`yield(x0, x1)` でブロック `Y` に渡す。
+`J` が成り立つ状態のヒープで `G` が成り立つとき、読む組を呼ぶ側が決める約束（`ChunkStopsETXSG`。docs/decisions/2026-12-11-hash-wi-rewrite.md）に広げた形。 -/
+theorem enumr_find_index_twoTXBSG {B X : Prop} {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} {R : Nat → Heap → Value → Prop}
+    {W0 TW : Nat → Prop} {SR TR : Heap → Heap → Prop} {G : Nat → Heap → Prop} {P : St → Prop}
     (hms : NoDef ms "Enumerator#find_index&") (hvt : ValsTwo h a) (hP : ∀ s : St, s.heap = h → P s)
-    (hSR0 : SR h h) (hpack : ChunkStopsETXS B X W0 TW SR TR
+    (hSR0 : SR h h) (hpack : ChunkStopsETXSG B X W0 TW SR TR G
       (fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a] { c with blk := some y } s)
       P h n R)
     (hR2 : ∀ i H v, R i H v → ∃ p x0 x1, v = .ref "Array" p ∧ arrGet H p = some [x0, x1])
@@ -33,6 +36,7 @@ theorem enumr_find_index_twoTXBS {B X : Prop} {ms : Methods} {k a n : Nat} {c : 
     (hTe : ∀ i s (e : Env), T i s → T i { s with env := e })
     (hTT : ∀ i s (H : Heap), T i s → HeapUpd TW s.heap H → TR s.heap H → H.length = s.heap.length → T i { s with heap := H })
     (hQT : ∀ e s (H : Heap), Q e s → HeapUpd TW s.heap H → TR s.heap H → H.length = s.heap.length → Q e { s with heap := H })
+    (hG : ∀ i s, J i s → G i s.heap)
     (hJ0 : J 0 st)
     (hY : ∀ i (_ : i < n) s p x0 x1, J i s → HeapUpd (fun j => W0 j ∨ TW j) h s.heap → R i s.heap (.ref "Array" p) →
       arrGet s.heap p = some [x0, x1] →
@@ -168,7 +172,8 @@ theorem enumr_find_index_twoTXBS {B X : Prop} {ms : Methods} {k a n : Nat} {c : 
       simp [bindParams, yieldArgs_one, enumX, denote, rubym, denoteArgs_cons, denoteArgs_nil, var,
         arraySendO_get0 (p := p) (x0 := x0) (x1 := x1),
             arraySendO_get1 (p := p) (x0 := x0) (x1 := x1), hp, dispatch_array, yieldM, yieldO, hm1, hY2]
-  obtain ⟨r, s', hrun, hcase⟩ := hpack YB S0 J' Q' (hP _ rfl) (HeapUpd.refl _ _) hSR0 hJ'e hJ'T hQ'T hJ'0 hstep
+  obtain ⟨r, s', hrun, hcase⟩ := hpack YB S0 J' Q' (hP _ rfl) (HeapUpd.refl _ _) hSR0 hJ'e hJ'T hQ'T
+      (fun i s ⟨_, F, _, _, _, _, _, _, _, _, hJ⟩ => hG i { s with frames := F } hJ) hJ'0 hstep
   simp only [show ("Enumerator" ++ "#" ++ "%each_pack") = "Enumerator#%each_pack" from rfl]
   rcases hcase with ⟨v', rfl, he', hu, hsr, E, F, hF, hFl, hr, hix, hm, hx, hy, hc, hJn⟩ |
     ⟨e, rfl, ⟨cl, msg, rv, rfl, hQ⟩ | ⟨rfl, E, F, i, hF, hr, hu, hT⟩ | ⟨d, w, rfl, hd, hQ⟩, hB, hX⟩
@@ -193,6 +198,42 @@ theorem enumr_find_index_twoTXBS {B X : Prop} {ms : Methods} {k a n : Nat} {c : 
     erw [hcb]
     refine ⟨_, _, rfl, .inr (.inr (.inr ⟨d, w, rfl, hd, ?_, fun hb => hB hb d w rfl⟩))⟩
     simpa [popFrameSt] using hQ (s'.frames.headD E1)
+
+/-- **値を2つ渡す Enumerator の `find_index` の一般の仕様**（利用者のブロックが `break` や例外で抜けてよい形）: `enumr_find_index_TXB` の
+Enumerator が値を2つ渡すメソッドを覚えている版（`ValsTwo`）。渡す値はどれも2要素の配列で（`hR2`）、`find_index` はそれを分けて
+`yield(x0, x1)` でブロック `Y` に渡す。
+`enumr_find_index_twoTXBSG` の `G` が自明な系。 -/
+theorem enumr_find_index_twoTXBS {B X : Prop} {ms : Methods} {k a n : Nat} {c : Ctx} {h : Heap} {R : Nat → Heap → Value → Prop}
+    {W0 TW : Nat → Prop} {SR TR : Heap → Heap → Prop} {P : St → Prop}
+    (hms : NoDef ms "Enumerator#find_index&") (hvt : ValsTwo h a) (hP : ∀ s : St, s.heap = h → P s)
+    (hSR0 : SR h h) (hpack : ChunkStopsETXS B X W0 TW SR TR
+      (fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a] { c with blk := some y } s)
+      P h n R)
+    (hR2 : ∀ i H v, R i H v → ∃ p x0 x1, v = .ref "Array" p ∧ arrGet H p = some [x0, x1])
+    (hfit : ∀ j : Nat, j ≤ n → Fits c.mode (j : Int))
+    (Y : Blk) (st : St) (J : Nat → St → Prop) (T : Nat → St → Prop) (Q : Error → St → Prop) (hst : st.heap = h)
+    (hJe : ∀ i s (e : Env), J i s → J i { s with env := e })
+    (hJT : ∀ i s (H : Heap), J i s → HeapUpd TW s.heap H → TR s.heap H → J i { s with heap := H })
+    (hTe : ∀ i s (e : Env), T i s → T i { s with env := e })
+    (hTT : ∀ i s (H : Heap), T i s → HeapUpd TW s.heap H → TR s.heap H → H.length = s.heap.length → T i { s with heap := H })
+    (hQT : ∀ e s (H : Heap), Q e s → HeapUpd TW s.heap H → TR s.heap H → H.length = s.heap.length → Q e { s with heap := H })
+    (hJ0 : J 0 st)
+    (hY : ∀ i (_ : i < n) s p x0 x1, J i s → HeapUpd (fun j => W0 j ∨ TW j) h s.heap → R i s.heap (.ref "Array" p) →
+      arrGet s.heap p = some [x0, x1] →
+      (∃ v' s', Y [x0, x1] s = (.ok v', s') ∧ s'.env = s.env ∧ s'.frames.length = s.frames.length ∧
+        HeapUpd W0 s.heap s'.heap ∧ SR s.heap s'.heap ∧ (v'.truthy = true → T i s') ∧ (v'.truthy = false → J (i + 1) s')) ∨
+      (∃ d w s', Y [x0, x1] s = (.error (.brkOut d w), s') ∧ d < st.frames.length ∧ (B → HeapUpd W0 s.heap s'.heap ∧ SR s.heap s'.heap) ∧
+        ∀ E : Env, Q (.brkOut d w) { s' with env := E }) ∨
+      (∃ cl msg rv s', Y [x0, x1] s = (.error (.exc cl msg rv), s') ∧ (X → HeapUpd W0 s.heap s'.heap ∧ SR s.heap s'.heap) ∧
+        ∀ E : Env, Q (.exc cl msg rv) { s' with env := E })) :
+    ∃ r s', table ms (k + 5) (blockName "Enumerator#find_index") [.ref "Enumerator" a] { c with blk := some Y } st = (r, s') ∧
+      ((r = .ok .nil ∧ s'.env = st.env ∧ HeapUpd W0 h s'.heap ∧ SR h s'.heap ∧ J n s') ∨
+        (∃ i : Nat, r = .ok (.int i) ∧ s'.env = st.env ∧ HeapUpd (fun j => W0 j ∨ TW j) h s'.heap ∧
+          (B → HeapUpd W0 h s'.heap ∧ SR h s'.heap) ∧ T i s') ∨
+        (∃ cl msg rv, r = .error (.exc cl msg rv) ∧ Q (.exc cl msg rv) s' ∧ (X → HeapUpd W0 h s'.heap ∧ SR h s'.heap)) ∨
+        (∃ d w, r = .error (.brkOut d w) ∧ d < st.frames.length ∧ Q (.brkOut d w) s' ∧
+          (B → HeapUpd W0 h s'.heap ∧ SR h s'.heap))) :=
+  enumr_find_index_twoTXBSG (G := fun _ _ => True) hms hvt hP hSR0 (chunkStopsETXSG_of_ETXS hpack) hR2 hfit Y st J T Q hst hJe hJT hTe hTT hQT (fun _ _ _ => trivial) hJ0 hY
 
 /-- **`enumr_find_index_twoTXBS` の、ブロックと呼び出しが保つ関係 `SR` と、`J`・`T`・`Q` が崩れなくてよい書き換えを絞る関係 `TR` が
 自明な形**（`ChunkStopsETX`。`chunkStopsETXS_of_ETX`）。 -/
