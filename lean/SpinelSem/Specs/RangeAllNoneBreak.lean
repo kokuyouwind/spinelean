@@ -31,7 +31,7 @@ theorem program_output (m : IntMode) :
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
 open SpinelSem.Specs.EnumrTwoApply (wiR_seq_get)
-open SpinelSem.Specs.EnumrAllNoneBreak (breakPredVal firstStopVal firstStopVal_of_none firstStopVal_of_some)
+open SpinelSem.Specs.EnumrAllNoneBreak (breakPredVal breakPredVal_brk breakPredVal_hit breakPredVal_none)
 
 /-- range_all_none_break.rb のメソッド表。 -/
 def ranMs : Methods := [RangeAllNoneBreak.«range_ewi_all_ne», RangeAllNoneBreak.«range_wi_none_eq»]
@@ -148,23 +148,16 @@ theorem range_ewi_all_ne_call (k : Nat) (lo hi t u : Int) (c : Ctx) (st : St) (h
               exact ⟨by omega, hne⟩)
     rcases hcase with ⟨rfl, -, -, ho, hfr, hJn⟩ | ⟨rfl, -, -, -, ho, hfr, i, hiL, hpre, hgt, heq⟩ |
       ⟨_, _, _, _, ⟨-, -, _, _, he, _⟩, _⟩ | ⟨d', w, rfl, -, ⟨ho, hfr, i, hiL, he, hpre, hgt⟩, -⟩
-    · have hval : breakPredVal (rangeLen lo hi false) (fun j => decide (lo + j > t)) (fun j => decide (lo + j = u)) true (fun j => .int j) = .bool true := firstStopVal_of_none (fun j hj => hJn j (by simpa using hj))
-      erw [callBlockO_ok (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
-      rw [hval]
+    · erw [callBlockO_ok (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
+      rw [breakPredVal_none (fun j hj => hJn j (by simpa using hj))]
       exact ⟨_, rfl, ho⟩
-    · have hval : breakPredVal (rangeLen lo hi false) (fun j => decide (lo + j > t)) (fun j => decide (lo + j = u)) true (fun j => .int j) = .bool false := by
-        rw [breakPredVal]; erw [firstStopVal_of_some hiL hpre (by simp [ewiAllNeStop]; omega)]
-        simp [hgt]
-      erw [callBlockO_ok (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
-      rw [hval]
+    · erw [callBlockO_ok (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
+      rw [breakPredVal_hit hiL hpre (by simpa using hgt) (by simp; omega)]
       exact ⟨_, rfl, ho⟩
     · cases he
     · cases he
-      have hval : breakPredVal (rangeLen lo hi false) (fun j => decide (lo + j > t)) (fun j => decide (lo + j = u)) true (fun j => .int j) = .int i := by
-        rw [breakPredVal]; erw [firstStopVal_of_some hiL hpre (by simp [ewiAllNeStop]; omega)]
-        simp [hgt]
       erw [callBlockO_brkOut (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
-      rw [hval]
+      rw [breakPredVal_brk hiL hpre (by simpa using hgt)]
       exact ⟨_, rfl, ho⟩
   obtain ⟨S2, hb, ho⟩ := hb
   exact ⟨_, table_call (m := RangeAllNoneBreak.«range_ewi_all_ne») rfl rfl hb, ho⟩
@@ -279,23 +272,16 @@ theorem range_wi_none_eq_call (k : Nat) (lo hi t u : Int) (c : Ctx) (st : St) (h
               exact ⟨by omega, hne⟩)
     rcases hcase with ⟨rfl, -, -, ho, hfr, hJn⟩ | ⟨rfl, -, -, -, ho, hfr, i, hiL, hpre, hgt, heq⟩ |
       ⟨_, _, _, _, ⟨-, -, _, _, he, _⟩, _⟩ | ⟨d', w', rfl, -, ⟨ho, hfr, i, hiL, he, hpre, hgt⟩, -⟩
-    · have hval : breakPredVal (rangeLen lo hi false) (fun j => decide (1 + j > t)) (fun j => decide (lo + j = u)) true (fun _ => .nil) = .bool true := firstStopVal_of_none (fun j hj => hJn j (by simpa using hj))
-      erw [callBlockO_ok (st := ⟨E0, st.out, H2, st.frames⟩) hrun hfr]
-      rw [hval]
+    · erw [callBlockO_ok (st := ⟨E0, st.out, H2, st.frames⟩) hrun hfr]
+      rw [breakPredVal_none (fun j hj => hJn j (by simpa using hj))]
       exact ⟨_, rfl, ho⟩
-    · have hval : breakPredVal (rangeLen lo hi false) (fun j => decide (1 + j > t)) (fun j => decide (lo + j = u)) true (fun _ => .nil) = .bool false := by
-        rw [breakPredVal]; erw [firstStopVal_of_some hiL hpre (by simp [wiNoneEqStop]; omega)]
-        simp [hgt]
-      erw [callBlockO_ok (st := ⟨E0, st.out, H2, st.frames⟩) hrun hfr]
-      rw [hval]
+    · erw [callBlockO_ok (st := ⟨E0, st.out, H2, st.frames⟩) hrun hfr]
+      rw [breakPredVal_hit hiL hpre (by simpa using hgt) (by simp; omega)]
       exact ⟨_, rfl, ho⟩
     · cases he
     · cases he
-      have hval : breakPredVal (rangeLen lo hi false) (fun j => decide (1 + j > t)) (fun j => decide (lo + j = u)) true (fun _ => .nil) = .nil := by
-        rw [breakPredVal]; erw [firstStopVal_of_some hiL hpre (by simp [wiNoneEqStop]; omega)]
-        simp [hgt]
       erw [callBlockO_brkOut (st := ⟨E0, st.out, H2, st.frames⟩) hrun hfr]
-      rw [hval]
+      rw [breakPredVal_brk hiL hpre (by simpa using hgt)]
       exact ⟨_, rfl, ho⟩
   obtain ⟨S2, hb, ho⟩ := hb
   exact ⟨_, table_call (m := RangeAllNoneBreak.«range_wi_none_eq») rfl rfl hb, ho⟩

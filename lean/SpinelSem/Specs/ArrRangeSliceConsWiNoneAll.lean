@@ -29,10 +29,9 @@ theorem program_output (m : IntMode) :
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
-open SpinelSem.Specs.EnumrAllNoneBreak (firstStopVal_of_none firstStopVal_of_some breakPredVal breakPredVal_none breakPredVal_hit
-  breakPredVal_brk)
+open SpinelSem.Specs.EnumrAllNoneBreak (breakPredVal breakPredVal_none breakPredVal_hit breakPredVal_brk)
 open SpinelSem.Specs.ArrHashSliceConsFindBreak (arrIndex_window_zero arrIndex_sliceAt_zero)
-open SpinelSem.Specs.ArrHashSliceConsCountIndexBreak (cntPos cntPos_succ breakCntVal)
+open SpinelSem.Specs.ArrHashSliceConsCountIndexBreak (cntPos cntPos_succ breakCntVal breakCntVal_none breakCntVal_brk)
 open SpinelSem.Specs.RangeSliceConsAllNoneBreak (sliceHead arrIndex_sliceAt_range_zero)
 open SpinelSem.Specs.ArrRangeSliceConsWi0 (wiR_get)
 
@@ -424,12 +423,12 @@ theorem arr_cons_ewi_count_call (kk pa : Nat) (ys : List Value) (vf : Nat → In
     rcases hcase with ⟨m, rfl, -, -, ho, hfr, hpre, hm⟩ | ⟨_, _, _, _, ⟨-, -, _, _, he, _⟩, _⟩ |
       ⟨d', w', rfl, -, ⟨ho, hfr, i, hiS, he, hpre, hgt⟩, -⟩
     · erw [callBlockO_ok (st := ⟨E0, st.out, H2, st.frames⟩) hrun hfr]
-      rw [breakCntVal, firstStopVal_of_none hpre, hm]
+      rw [breakCntVal_none hpre, hm]
       exact ⟨_, rfl, ho⟩
     · cases he
     · cases he
       erw [callBlockO_brkOut (st := ⟨E0, st.out, H2, st.frames⟩) hrun hfr]
-      rw [breakCntVal, firstStopVal_of_some hiS hpre (by simpa using hgt)]
+      rw [breakCntVal_brk hiS hpre (by simpa using hgt)]
       exact ⟨_, rfl, ho⟩
   obtain ⟨S2, hb, ho⟩ := hb
   exact ⟨_, table_call (m := ArrRangeSliceConsWiNoneAll.«arr_cons_ewi_count») rfl rfl hb, ho⟩

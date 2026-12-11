@@ -29,7 +29,7 @@ theorem program_output (m : IntMode) :
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
-open SpinelSem.Specs.EnumrAllNoneBreak (breakPredVal firstStopVal firstStopVal_of_none firstStopVal_of_some)
+open SpinelSem.Specs.EnumrAllNoneBreak (breakPredVal breakPredVal_brk breakPredVal_hit breakPredVal_none)
 open SpinelSem.Specs.ArrHashSliceConsFindBreak (arrIndex_window_zero arrIndex_sliceAt_zero negEqStop)
 open SpinelSem.Specs.ArrHashSliceConsAnyBreak (gtEqStop assocSliceR_upd)
 
@@ -163,23 +163,16 @@ theorem arr_cons_all_lt_call (kk pa : Nat) (ys : List Value) (vf : Nat → Int) 
               exact ⟨by omega, hlt'⟩)
     rcases hcase with ⟨rfl, -, -, ho, hfr, hJn⟩ | ⟨rfl, -, -, -, ho, hfr, i, hiS, hpre, hgt, hge⟩ |
       ⟨_, _, _, _, ⟨-, -, _, _, he, _⟩, _⟩ | ⟨d', w, rfl, -, ⟨ho, hfr, i, hiS, he, hpre, hgt⟩, -⟩
-    · have hval : breakPredVal S (fun j => decide (vf j > t)) (fun j => !decide (vf j < u)) true (fun j => .int (vf j)) = .bool true := firstStopVal_of_none hJn
-      erw [callBlockO_ok (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
-      rw [hval]
+    · erw [callBlockO_ok (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
+      rw [breakPredVal_none hJn]
       exact ⟨_, rfl, ho⟩
-    · have hval : breakPredVal S (fun j => decide (vf j > t)) (fun j => !decide (vf j < u)) true (fun j => .int (vf j)) = .bool false := by
-        rw [breakPredVal]; erw [firstStopVal_of_some hiS hpre (by simp [gtGeStop]; omega)]
-        simp [hgt]
-      erw [callBlockO_ok (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
-      rw [hval]
+    · erw [callBlockO_ok (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
+      rw [breakPredVal_hit hiS hpre (by simpa using hgt) (by simp; omega)]
       exact ⟨_, rfl, ho⟩
     · cases he
     · cases he
-      have hval : breakPredVal S (fun j => decide (vf j > t)) (fun j => !decide (vf j < u)) true (fun j => .int (vf j)) = .int (vf i) := by
-        rw [breakPredVal]; erw [firstStopVal_of_some hiS hpre (by simp [gtGeStop]; omega)]
-        simp [hgt]
       erw [callBlockO_brkOut (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
-      rw [hval]
+      rw [breakPredVal_brk hiS hpre (by simpa using hgt)]
       exact ⟨_, rfl, ho⟩
   obtain ⟨S2, hb, ho⟩ := hb
   exact ⟨_, table_call (m := ArrHashSliceConsAllNoneBreak.«arr_cons_all_lt») rfl rfl hb, ho⟩
@@ -298,23 +291,16 @@ theorem arr_slice_none_eq_call (kk pa : Nat) (ys : List Value) (vf : Nat → Int
               exact ⟨by omega, hne⟩)
     rcases hcase with ⟨rfl, -, -, ho, hfr, hJn⟩ | ⟨rfl, -, -, -, ho, hfr, i, hiS, hpre, hgt, heq⟩ |
       ⟨_, _, _, _, ⟨-, -, _, _, he, _⟩, _⟩ | ⟨d', w, rfl, -, ⟨ho, hfr, i, hiS, he, hpre, hgt⟩, -⟩
-    · have hval : breakPredVal S (fun j => decide (g j > t)) (fun j => decide (g j = u)) true (fun j => .int (g j)) = .bool true := firstStopVal_of_none hJn
-      erw [callBlockO_ok (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
-      rw [hval]
+    · erw [callBlockO_ok (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
+      rw [breakPredVal_none hJn]
       exact ⟨_, rfl, ho⟩
-    · have hval : breakPredVal S (fun j => decide (g j > t)) (fun j => decide (g j = u)) true (fun j => .int (g j)) = .bool false := by
-        rw [breakPredVal]; erw [firstStopVal_of_some hiS hpre (by simp [gtEqStop]; omega)]
-        simp [hgt]
-      erw [callBlockO_ok (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
-      rw [hval]
+    · erw [callBlockO_ok (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
+      rw [breakPredVal_hit hiS hpre (by simpa using hgt) (by simp; omega)]
       exact ⟨_, rfl, ho⟩
     · cases he
     · cases he
-      have hval : breakPredVal S (fun j => decide (g j > t)) (fun j => decide (g j = u)) true (fun j => .int (g j)) = .int (g i) := by
-        rw [breakPredVal]; erw [firstStopVal_of_some hiS hpre (by simp [gtEqStop]; omega)]
-        simp [hgt]
       erw [callBlockO_brkOut (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
-      rw [hval]
+      rw [breakPredVal_brk hiS hpre (by simpa using hgt)]
       exact ⟨_, rfl, ho⟩
   obtain ⟨S2, hb, ho⟩ := hb
   exact ⟨_, table_call (m := ArrHashSliceConsAllNoneBreak.«arr_slice_none_eq») rfl rfl hb, ho⟩
@@ -441,7 +427,6 @@ theorem hash_slice_none_break_add_call (kk pa : Nat) (es : List (Value × Value)
     rcases hcase with ⟨rfl, -, hu, ho, hfr, hJn⟩ | ⟨rfl, -, -, hu, ho, hfr, i, hiS, hpre, hng, heq⟩ |
       ⟨_, _, _, _, ⟨he, _⟩, _⟩ | ⟨d', w, rfl, -, ⟨he, ho, hfr, i, hiS, hpre, hneg⟩, hB⟩
     · have hg1 := hg0 _ hu
-      have hval : breakPredVal S (fun j => decide (g j < 0)) (fun j => decide (g j = u)) true (fun _ => .nil) = .bool true := firstStopVal_of_none hJn
       erw [callBlockO_ok (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
       simp only [bindO_ok, assign_run]
       have l1 : List.lookup "h" (E0.set "r" (.bool true)) = some (.ref "Hash" pa) := by
@@ -452,15 +437,12 @@ theorem hash_slice_none_break_add_call (kk pa : Nat) (es : List (Value × Value)
       rw [hash_set (st := { env := E0.set "r" (.bool true), out := s'.out, heap := s'.heap, frames := st.frames }) hg1
         (by rfl) (Value.int 0)]
       simp only [bindO_ok, St.setHeap, Env.set, List.lookup]
-      rw [hval]
+      rw [breakPredVal_none hJn]
       refine ⟨_, rfl, ho, ?_⟩
       exact hashGet_of_eq (by
         have hlt : pa < s'.heap.length := (List.getElem?_eq_some_iff.1 (heap_of_hashGet hg1)).1
         simp [hlt])
     · have hg1 := hg0 _ (hu trivial)
-      have hval : breakPredVal S (fun j => decide (g j < 0)) (fun j => decide (g j = u)) true (fun _ => .nil) = .bool false := by
-        rw [breakPredVal]; erw [firstStopVal_of_some hiS hpre (by simp [negEqStop]; omega)]
-        simp [hng]
       erw [callBlockO_ok (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
       simp only [bindO_ok, assign_run, Bool.not_true]
       have l1 : List.lookup "h" (E0.set "r" (.bool false)) = some (.ref "Hash" pa) := by
@@ -471,7 +453,7 @@ theorem hash_slice_none_break_add_call (kk pa : Nat) (es : List (Value × Value)
       rw [hash_set (st := { env := E0.set "r" (.bool false), out := s'.out, heap := s'.heap, frames := st.frames }) hg1
         (by rfl) (Value.int 0)]
       simp only [bindO_ok, St.setHeap, Env.set, List.lookup]
-      rw [hval]
+      rw [breakPredVal_hit hiS hpre (by simpa using hng) (by simp; omega)]
       refine ⟨_, rfl, ho, ?_⟩
       exact hashGet_of_eq (by
         have hlt : pa < s'.heap.length := (List.getElem?_eq_some_iff.1 (heap_of_hashGet hg1)).1
@@ -479,9 +461,6 @@ theorem hash_slice_none_break_add_call (kk pa : Nat) (es : List (Value × Value)
     · cases he
     · cases he
       have hg1 := hg0 _ (hB trivial)
-      have hval : breakPredVal S (fun j => decide (g j < 0)) (fun j => decide (g j = u)) true (fun _ => .nil) = .nil := by
-        rw [breakPredVal]; erw [firstStopVal_of_some hiS hpre (by simp [negEqStop]; omega)]
-        simp [hneg]
       erw [callBlockO_brkOut (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
       simp only [bindO_ok, assign_run]
       have l1 : List.lookup "h" (E0.set "r" .nil) = some (.ref "Hash" pa) := by
@@ -492,7 +471,7 @@ theorem hash_slice_none_break_add_call (kk pa : Nat) (es : List (Value × Value)
       rw [hash_set (st := { env := E0.set "r" .nil, out := s'.out, heap := s'.heap, frames := st.frames }) hg1
         (by rfl) (Value.int 0)]
       simp only [bindO_ok, St.setHeap, Env.set, List.lookup]
-      rw [hval]
+      rw [breakPredVal_brk hiS hpre (by simpa using hneg)]
       refine ⟨_, rfl, ho, ?_⟩
       exact hashGet_of_eq (by
         have hlt : pa < s'.heap.length := (List.getElem?_eq_some_iff.1 (heap_of_hashGet hg1)).1
@@ -620,7 +599,6 @@ theorem hash_cons_all_break_add_call (kk pa : Nat) (es : List (Value × Value)) 
     rcases hcase with ⟨rfl, -, hu, ho, hfr, hJn⟩ | ⟨rfl, -, -, hu, ho, hfr, i, hiS, hpre, hng, heq⟩ |
       ⟨_, _, _, _, ⟨he, _⟩, _⟩ | ⟨d', w, rfl, -, ⟨he, ho, hfr, i, hiS, hpre, hneg⟩, hB⟩
     · have hg1 := hg0 _ hu
-      have hval : breakPredVal S (fun j => decide (vf j < 0)) (fun j => !decide (vf j > k)) true (fun _ => .nil) = .bool true := firstStopVal_of_none hJn
       erw [callBlockO_ok (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
       simp only [bindO_ok, assign_run]
       have l1 : List.lookup "h" (E0.set "r" (.bool true)) = some (.ref "Hash" pa) := by
@@ -631,15 +609,12 @@ theorem hash_cons_all_break_add_call (kk pa : Nat) (es : List (Value × Value)) 
       rw [hash_set (st := { env := E0.set "r" (.bool true), out := s'.out, heap := s'.heap, frames := st.frames }) hg1
         (by rfl) (Value.int 0)]
       simp only [bindO_ok, St.setHeap, Env.set, List.lookup]
-      rw [hval]
+      rw [breakPredVal_none hJn]
       refine ⟨_, rfl, ho, ?_⟩
       exact hashGet_of_eq (by
         have hlt : pa < s'.heap.length := (List.getElem?_eq_some_iff.1 (heap_of_hashGet hg1)).1
         simp [hlt])
     · have hg1 := hg0 _ (hu trivial)
-      have hval : breakPredVal S (fun j => decide (vf j < 0)) (fun j => !decide (vf j > k)) true (fun _ => .nil) = .bool false := by
-        rw [breakPredVal]; erw [firstStopVal_of_some hiS hpre (by simp [negLeStop]; omega)]
-        simp [hng]
       erw [callBlockO_ok (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
       simp only [bindO_ok, assign_run, Bool.not_true]
       have l1 : List.lookup "h" (E0.set "r" (.bool false)) = some (.ref "Hash" pa) := by
@@ -650,7 +625,7 @@ theorem hash_cons_all_break_add_call (kk pa : Nat) (es : List (Value × Value)) 
       rw [hash_set (st := { env := E0.set "r" (.bool false), out := s'.out, heap := s'.heap, frames := st.frames }) hg1
         (by rfl) (Value.int 0)]
       simp only [bindO_ok, St.setHeap, Env.set, List.lookup]
-      rw [hval]
+      rw [breakPredVal_hit hiS hpre (by simpa using hng) (by simp; omega)]
       refine ⟨_, rfl, ho, ?_⟩
       exact hashGet_of_eq (by
         have hlt : pa < s'.heap.length := (List.getElem?_eq_some_iff.1 (heap_of_hashGet hg1)).1
@@ -658,9 +633,6 @@ theorem hash_cons_all_break_add_call (kk pa : Nat) (es : List (Value × Value)) 
     · cases he
     · cases he
       have hg1 := hg0 _ (hB trivial)
-      have hval : breakPredVal S (fun j => decide (vf j < 0)) (fun j => !decide (vf j > k)) true (fun _ => .nil) = .nil := by
-        rw [breakPredVal]; erw [firstStopVal_of_some hiS hpre (by simp [negLeStop]; omega)]
-        simp [hneg]
       erw [callBlockO_brkOut (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
       simp only [bindO_ok, assign_run]
       have l1 : List.lookup "h" (E0.set "r" .nil) = some (.ref "Hash" pa) := by
@@ -671,7 +643,7 @@ theorem hash_cons_all_break_add_call (kk pa : Nat) (es : List (Value × Value)) 
       rw [hash_set (st := { env := E0.set "r" .nil, out := s'.out, heap := s'.heap, frames := st.frames }) hg1
         (by rfl) (Value.int 0)]
       simp only [bindO_ok, St.setHeap, Env.set, List.lookup]
-      rw [hval]
+      rw [breakPredVal_brk hiS hpre (by simpa using hneg)]
       refine ⟨_, rfl, ho, ?_⟩
       exact hashGet_of_eq (by
         have hlt : pa < s'.heap.length := (List.getElem?_eq_some_iff.1 (heap_of_hashGet hg1)).1
