@@ -1,0 +1,88 @@
+# Spinel の README「Supported Ruby Features」を項目に切ったもの（harness/feature_coverage.rb が読む）。
+# 分野<TAB>項目<TAB>試し書き（tests/feature_probes/ のファイル。空白区切り。空なら試していない）
+基本	クラスとインスタンス変数	core_class.rb
+基本	継承	core_inherit.rb
+基本	super	core_super.rb
+基本	include（mixin）	core_include.rb
+基本	attr_accessor	core_attr.rb
+基本	Struct.new	core_struct.rb
+基本	alias	core_alias.rb
+基本	モジュールの定数（M::K）	core_modconst.rb
+基本	組み込みクラスを開く	core_openclass.rb
+制御	if / elsif / else	cf_if.rb
+制御	unless	cf_unless.rb
+制御	case / when	cf_case.rb
+制御	case / in（パターンマッチ）	cf_casein.rb
+制御	while	cf_while.rb
+制御	until	cf_until.rb
+制御	loop	cf_loop.rb
+制御	for .. in	cf_for.rb
+制御	break / next	cf_breaknext.rb
+制御	return	cf_return.rb
+制御	catch / throw	cf_catch.rb
+制御	&.（safe navigation）	cf_safenav.rb
+ブロック	yield	blk_yield.rb
+ブロック	block_given?	blk_given.rb
+ブロック	&block	blk_amp.rb
+ブロック	proc {}	blk_proc.rb
+ブロック	Proc.new	blk_procnew.rb
+ブロック	lambda ->	blk_lambda.rb
+ブロック	method(:name)	blk_method.rb
+ブロックのメソッド	each	bm_each.rb
+ブロックのメソッド	each_with_index	bm_ewi.rb
+ブロックのメソッド	map	bm_map.rb
+ブロックのメソッド	select	bm_select.rb
+ブロックのメソッド	reject	bm_reject.rb
+ブロックのメソッド	reduce	bm_reduce.rb
+ブロックのメソッド	sort_by	bm_sortby.rb
+ブロックのメソッド	any?	bm_any.rb
+ブロックのメソッド	all?	bm_all.rb
+ブロックのメソッド	none?	bm_none.rb
+ブロックのメソッド	times	bm_times.rb
+ブロックのメソッド	upto	bm_upto.rb
+ブロックのメソッド	downto	bm_downto.rb
+例外	begin / rescue / ensure	exc_rescue.rb
+例外	retry	exc_retry.rb
+例外	raise	exc_rescue.rb
+例外	独自の例外クラス	exc_custom.rb
+型	Integer	ty_int.rb
+型	Float	ty_float.rb
+型	String（変更しない）	ty_str.rb
+型	String（変更する <<）	ty_strmut.rb
+型	Symbol	ty_sym.rb
+型	Array	ty_array.rb
+型	Hash	ty_hash.rb
+型	Range	ty_range.rb
+型	Enumerator	ty_enumerator.rb
+型	Bigint（自動の多倍長）	ty_bigint.rb ty_bigint2.rb
+型	nil になりうるオブジェクト（連結リストなど）	ty_nullable.rb
+型	Time	ty_time.rb
+型	StringIO	ty_stringio.rb
+型	File	ty_file.rb
+型	Regexp	ty_regexp.rb
+型	MatchData	ty_matchdata.rb
+型	Complex	ty_complex.rb
+型	Rational	ty_rational.rb
+型	Set	ty_set.rb
+型	Fiber	ty_fiber.rb
+型	Thread	ty_thread.rb
+型	Mutex	ty_mutex.rb
+型	Queue / SizedQueue	ty_queue.rb
+型	ConditionVariable	
+型	Marshal	ty_marshal.rb
+表示	p・inspect（数・文字列・配列・Hash など）	io_p.rb
+表示	ユーザーのクラスの inspect	io_inspect_obj.rb
+グローバル変数	$name	gv.rb
+文字列	式展開	str_interp.rb
+文字列	split	str_split.rb
+文字列	tr	str_tr.rb
+文字列	ljust / rjust / center	str_ljust.rb
+正規表現	=~・$1・gsub・sub・scan・split(/re/)	re_gsub.rb re_dollar.rb re_scan.rb
+入出力	puts	io_p.rb
+入出力	print	io_print.rb
+入出力	printf	io_printf.rb
+入出力	gets	io_gets.rb
+入出力	ARGV	io_argv.rb
+入出力	ENV[]	io_env.rb
+入出力	system・バッククォート	io_system.rb
+FFI	ffi_func など	
