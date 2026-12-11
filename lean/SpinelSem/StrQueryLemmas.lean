@@ -15,30 +15,30 @@ variable {m : IntMode}
 
 theorem evalSend_str_strip (s : String) (h : isAscii s = true) :
     evalSend m (.str s) "strip" [] = .ok (.str (String.ofList (charsRstrip (charsLstrip s.toList)))) := by
-  simp [evalSend, evalSendMore, strSendMore, h]
+  simp [evalSend, evalSendMore, strSendMore, strQueryNames, h]
 
 theorem evalSend_str_start_with (s t : String) (h : isAscii s = true) (ht : isAscii t = true) :
     evalSend m (.str s) "start_with?" [.str t] = .ok (.bool (t.toList.isPrefixOf s.toList)) := by
-  simp [evalSend, evalSendMore, strSendMore, h, strArgChars?, ht]
+  simp [evalSend, evalSendMore, strSendMore, strQueryNames, h, strArgChars?, ht]
 
 theorem evalSend_str_end_with (s t : String) (h : isAscii s = true) (ht : isAscii t = true) :
     evalSend m (.str s) "end_with?" [.str t] = .ok (.bool (t.toList.isSuffixOf s.toList)) := by
-  simp [evalSend, evalSendMore, strSendMore, h, strArgChars?, ht]
+  simp [evalSend, evalSendMore, strSendMore, strQueryNames, h, strArgChars?, ht]
 
 theorem evalSend_str_rjust (s p : String) (w : Int) (h : isAscii s = true) (hp : isAscii p = true) (hne : p.isEmpty = false) :
     evalSend m (.str s) "rjust" [.int w, .str p] = .ok (.str (String.ofList (charsJust 1 s.toList w p.toList))) := by
-  simp [evalSend, evalSendMore, strSendMore, h, strJustE, hp, hne]
+  simp [evalSend, evalSendMore, strSendMore, strQueryNames, h, strJustE, hp, hne]
 
 theorem evalSend_str_ljust (s p : String) (w : Int) (h : isAscii s = true) (hp : isAscii p = true) (hne : p.isEmpty = false) :
     evalSend m (.str s) "ljust" [.int w, .str p] = .ok (.str (String.ofList (charsJust 0 s.toList w p.toList))) := by
-  simp [evalSend, evalSendMore, strSendMore, h, strJustE, hp, hne]
+  simp [evalSend, evalSendMore, strSendMore, strQueryNames, h, strJustE, hp, hne]
 
 theorem evalSend_str_capitalize (s : String) (h : isAscii s = true) :
     evalSend m (.str s) "capitalize" [] = .ok (.str (String.ofList (charsCapitalize s.toList))) := by
-  simp [evalSend, evalSendMore, strSendMore, h]
+  simp [evalSend, evalSendMore, strSendMore, strQueryNames, h]
 
 @[rubym] theorem evalSend_sym_name (s : String) : evalSend m (.sym s) "name" [] = .ok (.str s) := by
-  simp [evalSend, evalSendMore, symSendMore]
+  simp [evalSend, evalSendMore, symSendMore, symQueryNames]
 
 end Send
 

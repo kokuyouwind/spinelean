@@ -1768,6 +1768,17 @@ CRuby 4.0.4 の string.c を写した（部品は `StrQueryOps.lean`）。意味
 ASCII でなければ意味論の対象外。String でない引数は、CRuby が TypeError にするものも含めて意味論の対象外にする
 （書き換えできる String（`.ref`）の引数は `evalSend` まで読まれずに届くことがあるので、TypeError と決めつけない）。 -/
 
+/-- `strSendMore` が扱うメソッドの名前（ほかの名前は `strSendMore` を通さずに `evalUnary` へ）。 -/
+def strQueryNames : List String :=
+  ["strip", "lstrip", "rstrip", "chomp", "chop", "capitalize", "swapcase", "squeeze", "chr", "to_str", "intern",
+   "bytesize", "ascii_only?", "getbyte", "slice", "ljust", "rjust", "center", "eql?", "===", "casecmp", "casecmp?",
+   "start_with?", "end_with?", "delete_prefix", "delete_suffix", "index", "rindex", "between?", "clamp", "[]"]
+
+/-- `symSendMore` が扱うメソッドの名前。 -/
+def symQueryNames : List String :=
+  ["upcase", "downcase", "succ", "next", "capitalize", "swapcase", "empty?", "name", "id2name", "===", "casecmp",
+   "casecmp?", "between?", "clamp", "start_with?", "end_with?", "[]", "slice"]
+
 /-- 引数がどれも ASCII の String なら、その文字の並び。 -/
 def strArgChars? : List Value → Option (List (List Char))
   | [] => some []
@@ -1906,8 +1917,8 @@ def evalSendMore (mode : IntMode) : Value → String → List Value → Except E
   | .int n, f, vs => intSendMore mode n f vs
   | .float x, f, vs => floatSendMore mode x f vs
   -- docs/decisions/2026-12-11-string-queries.md（`strSendMore`・`symSendMore`）
-  | .str s, f, vs => strSendMore s f vs
-  | .sym s, f, vs => symSendMore s f vs
+  | .str s, f, vs => if strQueryNames.contains f then strSendMore s f vs else evalUnary (.str s) f vs
+  | .sym s, f, vs => if symQueryNames.contains f then symSendMore s f vs else evalUnary (.sym s) f vs
   | v, f, vs => evalUnary v f vs
 
 /-- レシーバつきの組み込みメソッド（Float のものを足した）。これ以外の組（`nil.to_s`、`String#*`、`s[i, n]` など）は

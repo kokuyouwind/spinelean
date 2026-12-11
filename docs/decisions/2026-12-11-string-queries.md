@@ -35,7 +35,8 @@ Integer（docs/decisions/2026-12-11-int-queries.md・2026-12-11-int-bits.md）�
 ## 意味論に入れる場所
 
 `Eval.lean` に `strSendMore`・`symSendMore` を足し、`evalSendMore` の String と Symbol の場合から呼ぶ（`intSendMore`・`floatSendMore` と同じ形で、
-`evalSend` の場合の並びには足していない）。文字の並びの上の関数は新しいファイル `StrQueryOps.lean` に置いた。
+`evalSend` の場合の並びには足していない）。扱う名前の表 `strQueryNames`・`symQueryNames` にない名前は、これまでどおり `evalUnary` に渡す
+（`"a".+@` などの既存の `rfl` の等式を崩さないため）。文字の並びの上の関数は新しいファイル `StrQueryOps.lean` に置いた。
 
 - レシーバか String の引数が ASCII でなければ意味論の対象外（意味論の文字列は ASCII だけを扱う。`upcase` と同じ）
 - String でない引数は、CRuby が TypeError にするものも意味論の対象外にした。書き換えできる String（`.ref`）の引数は `evalSend` まで読まれずに
