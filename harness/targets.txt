@@ -134,6 +134,7 @@ tests/programs/hash_each_rev.rb HashEachRev
 tests/programs/hash_enumr_lookup_map.rb HashEnumrLookupMap
 tests/programs/hash_enumr_lookup_select.rb HashEnumrLookupSelect
 tests/programs/hash_eq.rb HashEq
+tests/programs/hash_ewi_ewo_find_pairs.rb HashEwiEwoFindPairs
 tests/programs/hash_ewi_rewrite.rb HashEwiRewrite
 tests/programs/hash_ewo_any_break.rb HashEwoAnyBreak
 tests/programs/hash_ewo_any_restore.rb HashEwoAnyRestore
