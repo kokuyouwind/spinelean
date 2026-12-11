@@ -1,5 +1,6 @@
 import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.HashSliceWiRewrite
+import SpinelSem.PairReadLemmas
 import SpinelSem.Specs.HashWiRewrite
 import SpinelSem.Specs.ArrHashSliceConsAnyBreak
 import SpinelSem.EnumrFindBreakLemmas
@@ -938,5 +939,28 @@ theorem carry_wi_find_call (kk ha : Nat) (g : Nat → Int) (L K : Nat) (d : Valu
     · exact hq.elim
   obtain ⟨r, S2, hb, ho, hspec⟩ := hb
   exact ⟨r, _, table_call (m := HashSliceWiRewrite.«carry_wi_find») rfl rfl hb, ho, hspec⟩
+
+/-! ### 見つけた区切りを組の列として読む -/
+
+/-- **`carry_wi_find` が返す区切りの組**: `carry_wi_find_call` の組 `[区切り, 1 + i]` の区切りを組の列に読み戻すと（`readPairs`）、
+キー `i * K, …` と、キー `j` の値 `g (carryIdx K j)` の組の、`i * K` 番目からの（多くて）`K` 個になる。 -/
+theorem carry_wi_find_pairs (kk ha : Nat) (g : Nat → Int) (L K : Nat) (d : Value) (c : Ctx) (st : St)
+    (hh : hashGet st.heap ha = some (keyed (fun j => .int (g j)) 0 L, d, 0)) (hK : 0 < K) (hK' : K < 2 ^ 62)
+    (hL : 2 * L < 2 ^ 62) (hfuel : L < c.fuel) :
+    ∃ r st', table hswrMs (kk + 8) "carry_wi_find" [.ref "Hash" ha, .int K] c st = (.ok r, st') ∧ st'.out = st.out ∧
+      ((r = .nil ∧ (∀ i < sliceLen L K, carLt g i = false) ∧
+          hashGet st'.heap ha = some (keyed (fun j => .int (g (carryIdx K j))) 0 L, d, 0)) ∨
+        ∃ i < sliceLen L K, (∀ j < i, carLt g j = false) ∧ carLt g i = true ∧
+          hashGet st'.heap ha = some (keyed (carryV (fun j => .int (g j)) K (i + 1)) 0 L, d, 0) ∧
+          ∃ p w, r = .ref "Array" p ∧ arrGet st'.heap p = some [w, .int (1 + i)] ∧
+            readPairs st'.heap w = some (keyed (fun j => .int (g (carryIdx K j))) (i * K) (min K (L - i * K)))) := by
+  obtain ⟨r, st', hr, ho, hs⟩ := carry_wi_find_call kk ha g L K d c st hh hK hK' hL hfuel
+  refine ⟨r, st', hr, ho, ?_⟩
+  rcases hs with hs | ⟨i, hi, h1, h2, h3, p, w, hp, -, hg, hw⟩
+  · exact .inl hs
+  · refine .inr ⟨i, hi, h1, h2, h3, p, w, hp, by simpa using hg, ?_⟩
+    rw [assocSliceR_readPairs hw]
+    simp only [keyed]
+    rw [range'_map_drop_take, Nat.zero_add]
 
 end SpinelSem.Specs.HashSliceWiRewrite

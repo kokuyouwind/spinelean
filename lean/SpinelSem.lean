@@ -131,6 +131,7 @@ import SpinelSem.MutStrArrayLemmas
 import SpinelSem.NoWhile
 import SpinelSem.NumMixLemmas
 import SpinelSem.PLemmas
+import SpinelSem.PairReadLemmas
 import SpinelSem.PartitionLemmas
 import SpinelSem.ProcReturnLemmas
 import SpinelSem.RangeHashWhileLemmas

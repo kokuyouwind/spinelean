@@ -1,5 +1,6 @@
 import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.HashSliceConsFindRewrite
+import SpinelSem.PairReadLemmas
 import SpinelSem.Specs.HashSliceConsPredRewrite
 import SpinelSem.Specs.ArrHashSliceConsFindBreak
 import SpinelSem.Specs.ArrHashSliceConsAnyBreak
@@ -762,5 +763,52 @@ theorem carry_find_call (kk ha : Nat) (g : Nat → Int) (L K : Nat) (t : Int) (d
     · exact hq.elim
   obtain ⟨r, S2, hb, ho, hspec⟩ := hb
   exact ⟨r, _, table_call (m := HashSliceConsFindRewrite.«carry_find») rfl rfl hb, ho, hspec⟩
+
+/-! ### 見つけた窓・区切りを組の列として読む -/
+
+/-- **`cycle_find` が返す窓の組**: `cycle_find_call` の窓をヒープから組の列に読み戻すと（`readPairs`）、キー `i, i + 1, …,
+i + K - 1` と、キー `j` の値 `g (j % K)`（はじめの `K` 個を繰り返した値）の組の列になる。 -/
+theorem cycle_find_pairs (kk ha : Nat) (g : Nat → Int) (L K : Nat) (t : Int) (d : Value) (c : Ctx) (st : St)
+    (hh : hashGet st.heap ha = some (keyed (fun j => .int (g j)) 0 L, d, 0)) (hK : 0 < K) (hKL : K ≤ L)
+    (hL : 2 * L < 2 ^ 62) (hfuel : L < c.fuel) :
+    ∃ r st', table cfrMs (kk + 8) "cycle_find" [.ref "Hash" ha, .int K, .int t] c st = (.ok r, st') ∧ st'.out = st.out ∧
+      ((r = .nil ∧ (∀ i < L + 1 - K, cycGt g K t i = false) ∧
+          hashGet st'.heap ha = some (keyed (fun j => .int (g (j % K))) 0 L, d, 0)) ∨
+        ∃ i < L + 1 - K, (∀ j < i, cycGt g K t j = false) ∧ cycGt g K t i = true ∧
+          hashGet st'.heap ha = some (keyed (stageV (fun j => .int (g j)) K (i + 1)) 0 L, d, 0) ∧
+          readPairs st'.heap r = some (keyed (fun j => .int (g (j % K))) i K)) := by
+  obtain ⟨r, st', hr, ho, hs⟩ := cycle_find_call kk ha g L K t d c st hh hK hKL hL hfuel
+  refine ⟨r, st', hr, ho, ?_⟩
+  rcases hs with hs | ⟨i, hi, h1, h2, h3, h4⟩
+  · exact .inl hs
+  · refine .inr ⟨i, hi, h1, h2, h3, ?_⟩
+    rw [assocConsR_readPairs h4]
+    simp only [keyed]
+    rw [range'_map_drop_take, Nat.min_eq_left (by omega), Nat.zero_add]
+
+/-- **`carry_find` が返す区切りの組**: `carry_find_call` で見つけた最初の区切りを組の列に読み戻すと、キー `0, 1, …` と元の値
+`g j` の組の、はじめの `min K L` 個になる（最初の区切りは書き換えの前に読む）。 -/
+theorem carry_find_pairs (kk ha : Nat) (g : Nat → Int) (L K : Nat) (t : Int) (d : Value) (c : Ctx) (st : St)
+    (hh : hashGet st.heap ha = some (keyed (fun j => .int (g j)) 0 L, d, 0)) (hK : 0 < K) (hK' : K < 2 ^ 62) (hL0 : 0 < L)
+    (hL : 2 * L < 2 ^ 62) (hfuel : L < c.fuel) :
+    ∃ r st', table cfrMs (kk + 8) "carry_find" [.ref "Hash" ha, .int K, .int t] c st = (.ok r, st') ∧ st'.out = st.out ∧
+      ((g 0 > t ∧ readPairs st'.heap r = some (keyed (fun j => .int (g j)) 0 (min K L)) ∧
+          hashGet st'.heap ha = some (keyed (carryV (fun j => .int (g j)) K 1) 0 L, d, 0)) ∨
+        (¬ g 0 > t ∧ r = .nil ∧ hashGet st'.heap ha = some (keyed (fun j => .int (g (carryIdx K j))) 0 L, d, 0))) := by
+  obtain ⟨r, st', hr, ho, hs⟩ := carry_find_call kk ha g L K t d c st hh hK hK' hL0 hL hfuel
+  refine ⟨r, st', hr, ho, ?_⟩
+  rcases hs with ⟨h1, h2, h3⟩ | hs
+  · refine .inl ⟨h1, ?_, h3⟩
+    rw [assocSliceR_readPairs h2]
+    simp only [keyed, Nat.zero_mul]
+    rw [range'_map_drop_take, Nat.zero_add, Nat.sub_zero]
+    refine congrArg some (List.map_congr_left fun j hj => ?_)
+    have hjK : j < K := by simp [List.mem_range'] at hj; omega
+    have : carryIdx K j = j := by
+      unfold carryIdx; split
+      · rename_i h; rw [Nat.mod_eq_of_lt hjK] at h; omega
+      · rfl
+    simp [this]
+  · exact .inr hs
 
 end SpinelSem.Specs.HashSliceConsFindRewrite

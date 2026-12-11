@@ -7,7 +7,7 @@
 | | 割合 | | 🟢 | 🟡 | 🔴 | ⚪ |
 | --- | ---: | --- | ---: | ---: | ---: | ---: |
 | 文法要素 | 68.6% | `███████░░░` | 59 | 0 | 25 | 2 |
-| クラスとメソッド | 23.9% | `██░░░░░░░░` | 254 | 34 | 874 | 236 |
+| クラスとメソッド | 23.8% | `██░░░░░░░░` | 254 | 34 | 875 | 235 |
 
 ## 文法要素
 
@@ -209,7 +209,7 @@
 | Range | 69.4% | `███████░░░` | 42 | 7 | 14 | 12 |
 | NilClass | 12.5% | `█░░░░░░░░░` | 2 | 0 | 13 | 1 |
 | TrueClass | 33.3% | `███░░░░░░░` | 2 | 0 | 4 | 1 |
-| Proc | 26.7% | `███░░░░░░░` | 2 | 0 | 7 | 8 |
+| Proc | 25.0% | `███░░░░░░░` | 2 | 0 | 8 | 7 |
 | Kernel | 43.8% | `████░░░░░░` | 2 | 1 | 6 | 0 |
 | Enumerator | 75.7% | `████████░░` | 43 | 3 | 10 | 14 |
 | Struct | 0.0% | `░░░░░░░░░░` | 0 | 0 | 62 | 11 |
@@ -982,7 +982,7 @@
 
 </details>
 
-<details><summary><b>Proc</b> 26.7% <code>███░░░░░░░</code></summary>
+<details><summary><b>Proc</b> 25.0% <code>███░░░░░░░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -996,7 +996,7 @@
 | `lambda?` | 🔴 未 | 0 / 1 | `p(x.lambda?)` 組み込みメソッド `lambda?` は spinelean の Ruby にありません |
 | `parameters` | 🔴 未 | 0 / 1 | `p(x.parameters)` 組み込みメソッド `parameters` は spinelean の Ruby にありません |
 | `ruby2_keywords` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `source_location` | ⚪ Spinel で動かず | 0 / 0 | `p(x.source_location)` Spinel: 出力が CRuby と違う |
+| `source_location` | 🔴 未 | 0 / 1 | `p(x.source_location)` 組み込みメソッド `source_location` は spinelean の Ruby にありません |
 | `to_proc` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `to_s` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `call` | 🟢 済 | 3 / 3 |  |
@@ -1400,7 +1400,7 @@
 | `collect!` | 🔴 未 | 0 / 1 | `p(x.collect! { \|v\| v })` constant method Set.[] |
 | `collect_concat` | 🔴 未 | 0 / 1 | `p(x.collect_concat { \|v\| v })` constant method Set.[] |
 | `compact` | 🔴 未 | 0 / 1 | `p(x.compact)` constant method Set.[] |
-| `compare_by_identity` | ⚪ Spinel で動かず | 0 / 0 | `p(x.compare_by_identity)` Spinel: コンパイルできない: spinel: /home/user/spinelean/build/method-probe/Set_636f6d706172655f627 |
+| `compare_by_identity` | ⚪ Spinel で動かず | 0 / 0 | `p(x.compare_by_identity)` Spinel: コンパイルできない: spinel: /home/user/spinelean/build/feature-probe/p1127_0.rb:1: a value  |
 | `compare_by_identity?` | 🔴 未 | 0 / 1 | `p(x.compare_by_identity?)` constant method Set.[] |
 | `count` | 🔴 未 | 0 / 3 | `p(x.count)` constant method Set.[] |
 | `cycle` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
