@@ -26,7 +26,7 @@ theorem hashSendO_ref_key {a b : Nat} {f : String} {r : List Value} {st : St} {s
   split
   · rfl
   · rename_i es d n _
-    rcases r with _ | ⟨v, _ | ⟨w, _ | ⟨_, _⟩⟩⟩ <;> split <;> simp_all <;> split <;> simp_all
+    rcases r with _ | ⟨v, _ | ⟨w, _ | ⟨_, _⟩⟩⟩ <;> split <;> simp_all <;> (try split) <;> simp_all [strDeref]
 
 /-- 0 ≤ i ≤ 長さ なら i 文字目の前。 -/
 theorem strInsertPos_of_nonneg {n : Nat} {i : Int} (h0 : 0 ≤ i) (h1 : i ≤ n) : strInsertPos n i = some i.toNat := by

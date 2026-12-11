@@ -115,6 +115,7 @@ import SpinelSem.HashEqLemmas
 import SpinelSem.HashEwiPackLemmas
 import SpinelSem.HashEwoLemmas
 import SpinelSem.HashEwoMutLemmas
+import SpinelSem.HashMoreLemmas
 import SpinelSem.HashSliceConsContentsLemmas
 import SpinelSem.HashSliceConsDirectLemmas
 import SpinelSem.HashSliceConsEachLemmas

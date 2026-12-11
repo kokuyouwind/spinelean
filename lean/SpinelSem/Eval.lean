@@ -1895,6 +1895,29 @@ where
       | some t => .ok (.str t)
       | none => .error strSuccErr
 
+/-- nil・true・false のメソッドの続き（docs/decisions/2026-12-12-hash-methods.md）: `&`・`|`・`^`・`===` と nil の `to_i`・`to_f`。 -/
+def nilBoolQueryNames : List String := ["&", "|", "^", "===", "to_i", "to_f"]
+
+/-- nil の `&`・`|`・`^`・`===`・`to_i`・`to_f`（`NilClass` の nil_and・nil_or・nil_xor と、`Kernel#===` は `rb_equal`）。 -/
+def nilSendMore (f : String) (vs : List Value) : Except Error Value :=
+  match f, vs with
+  | "&", [_] => .ok (.bool false)
+  | "|", [x] => .ok (.bool x.truthy)
+  | "^", [x] => .ok (.bool x.truthy)
+  | "===", [x] => .ok (.bool (decide (x = .nil)))
+  | "to_i", [] => .ok (.int 0)
+  | "to_f", [] => .ok (.float posZero)
+  | f, vs => evalUnary .nil f vs
+
+/-- true・false の `&`・`|`・`^`・`===`（`TrueClass`・`FalseClass` の true_and ほか。`===` は同じ真偽値か）。 -/
+def boolSendMore (b : Bool) (f : String) (vs : List Value) : Except Error Value :=
+  match f, vs with
+  | "&", [x] => .ok (.bool (b && x.truthy))
+  | "|", [x] => .ok (.bool (b || x.truthy))
+  | "^", [x] => .ok (.bool (b != x.truthy))
+  | "===", [x] => .ok (.bool (decide (x = .bool b)))
+  | f, vs => evalUnary (.bool b) f vs
+
 /-- `evalSend` の残り。StopIteration の `result` と、`next` が使う内部のメソッド。ほかは意味論の対象外。
 `evalSend` の `match` に場合を足すと、その展開が重くなるので分けた。 -/
 def evalSendMore (mode : IntMode) : Value → String → List Value → Except Error Value
@@ -1919,6 +1942,10 @@ def evalSendMore (mode : IntMode) : Value → String → List Value → Except E
   -- docs/decisions/2026-12-11-string-queries.md（`strSendMore`・`symSendMore`）
   | .str s, f, vs => if strQueryNames.contains f then strSendMore s f vs else evalUnary (.str s) f vs
   | .sym s, f, vs => if symQueryNames.contains f then symSendMore s f vs else evalUnary (.sym s) f vs
+  -- docs/decisions/2026-12-12-hash-methods.md（`nilSendMore`・`boolSendMore`）
+  | .nil, f, vs => if nilBoolQueryNames.contains f then nilSendMore f vs else evalUnary .nil f vs
+  | .bool b, f, vs => if nilBoolQueryNames.contains f && f != "to_i" && f != "to_f" then boolSendMore b f vs
+    else evalUnary (.bool b) f vs
   | v, f, vs => evalUnary v f vs
 
 /-- レシーバつきの組み込みメソッド（Float のものを足した）。これ以外の組（`nil.to_s`、`String#*`、`s[i, n]` など）は
@@ -2651,6 +2678,38 @@ def arrDiffO (a b : Nat) (st : St) : Outcome Value :=
     else (.error (.outOfModel "Array#- with an element other than Integer, String, Symbol, nil, true, false or a Float"), st)
   | _, _ => (.error (.outOfModel "dangling reference (cannot happen for programs run from the start)"), st)
 
+/-! ### Hash の部分集合の比較（docs/decisions/2026-12-12-hash-methods.md） -/
+
+/-- 値の `==`（`eqH`）。Integer・Float・String などの `==` は Integer の範囲のモードによらない（`eqH_mode`）ので、
+Hash のメソッドはモードを受け取らずに CRuby モードの `eqH` で比べる。 -/
+def hashValEq (h : Heap) (v w : Value) : Except Error Bool := eqH .cruby h (h.length + 1) v w
+
+/-- `es <= fs`（Hash の部分集合）: 組の数が多くなく、`es` のどの組も `fs` に同じキーがあって値が `==`（CRuby の `hash_le`）。
+NaN のキーを NaN のキーがある Hash で探すのは意味論の対象外。 -/
+def hashLe (h : Heap) (es fs : List (Value × Value)) : Except Error Bool :=
+  if es.length > fs.length then .ok false
+  else es.allM (fun p =>
+    if isNaNKey p.1 && hasNaNKey fs then .error (.outOfModel "Hash#<= with NaN keys on both sides (compared by identity)")
+    else match hashLookup fs p.1 with
+    | some w => hashValEq h p.2 w
+    | none => .ok false)
+
+/-- Hash どうしの `<=`・`<`・`>=`・`>`（部分集合。docs/decisions/2026-12-12-hash-methods.md）。`h < g` も `g.send(:<, h)` と同じく
+`hashSendMore` から呼ぶ。 -/
+def hashCmpO (op : BinOp) (a b : Nat) (st : St) : Outcome Value :=
+  match hashGet st.heap a, hashGet st.heap b with
+  | some (es, _, _), some (fs, _, _) =>
+    let r := match op with
+      | .le => hashLe st.heap es fs
+      | .lt => if es.length < fs.length then hashLe st.heap es fs else .ok false
+      | .ge => hashLe st.heap fs es
+      | _ => if fs.length < es.length then hashLe st.heap fs es else .ok false
+    match r with
+    | .ok t => (.ok (.bool t), st)
+    | .error e => (.error e, st)
+  -- `danglingError` と同じ（ここより後で定義している）
+  | _, _ => (.error (.outOfModel "dangling reference (cannot happen for programs run from the start)"), st)
+
 /-- 二項演算（両辺がヒープのオブジェクトの `==`・`!=` は `eqH` で比べる。ほかは `evalBinOp`）。
 左辺がヒープのオブジェクトでなければ `evalBinOp` そのもの。 -/
 def binopO (mode : IntMode) (op : BinOp) (v w : Value) (st : St) : Outcome Value :=
@@ -2666,6 +2725,8 @@ def binopO (mode : IntMode) (op : BinOp) (v w : Value) (st : St) : Outcome Value
       -- 配列どうしの `-`
       else if op = .sub ∧ c = "Array" ∧ d = "Array" then arrDiffO a b st
       else if c = "String" ∨ d = "String" then liftE st (evalBinOp mode op (strDeref st.heap (.ref c a)) (strDeref st.heap (.ref d b)))
+      -- Hash どうしの部分集合の比較（`hashCmpO`）
+      else if c = "Hash" ∧ d = "Hash" ∧ (op = .lt ∨ op = .le ∨ op = .gt ∨ op = .ge) then hashCmpO op a b st
       else liftE st (evalBinOp mode op (.ref c a) (.ref d b))
     | .str t =>
       if c = "String" then liftE st (evalBinOp mode op (strDeref st.heap (.ref c a)) (.str t))
@@ -3170,6 +3231,236 @@ def hashKeyInspect : Value → String
 /-- `each` の間に新しいキーを足したとき（CRuby も Spinel も同じ。2026-12-01 に確認）。 -/
 def hashIterAddError : Error := .exc "RuntimeError" "can't add a new key into hash during iteration"
 
+/-! ### Hash のブロックなしのメソッドの続き（docs/decisions/2026-12-12-hash-methods.md）
+
+`hashSendCore` が扱わない名前は `hashSendMore` に渡す（`hashSendCore` の場合を増やすと、Hash のメソッドを開く証明が重くなる）。
+キーに Array・Hash を渡したときは、表に同じキーはない（`hashMissKey`）として `hashMissO` が答える。 -/
+
+/-- キーに探す Array・Hash（`.ref`）が表のどのキーとも `eql?` で等しくないか: 表のキーがどれも `hashKeyLike`
+（Integer・String・Symbol・nil・true・false・Float）なら等しいものはない。`Array#eql?`・`Hash#eql?` は Array・Hash でない値には
+false で、`hash` と `eql?` はユーザーのクラスに定義できない（`reservedMethodNames`）ので、探す途中でユーザーのメソッドも呼ばれない。 -/
+def hashMissKey (es : List (Value × Value)) : Value → Bool
+  | .ref c _ => (c == "Array" || c == "Hash") && es.all (fun p => hashKeyLike p.1)
+  | _ => false
+
+/-- キー `k` で探した結果。探してよいキーなら `some`（見つかった値か none）、意味論で決めないキーなら none。 -/
+def hashFind (es : List (Value × Value)) (k : Value) : Option (Option Value) :=
+  if hashKeyIn es k then some (hashLookup es k) else if hashMissKey es k then some none else none
+
+/-- KeyError のメッセージ（`key not found: キーの inspect`）。表示できないキーは意味論の対象外。 -/
+def hashKeyError (h : Heap) (k : Value) : Error :=
+  match inspectTop? h k with
+  | some t => .exc "KeyError" s!"key not found: {t}"
+  | none => .outOfModel "KeyError for a key that is not shown in the semantics"
+
+/-- 引数の Hash の組の列（`merge`・`update` など）。Hash でない引数（CRuby は `to_hash` で変換するか TypeError）と、
+NaN のキーを持つ Hash（同じオブジェクトかどうかで結果が変わる）は none。 -/
+def hashArgs (h : Heap) : List Value → Option (List (List (Value × Value)))
+  | [] => some []
+  | .ref "Hash" b :: r =>
+    match hashGet h b with
+    | some (fs, _, _) => if hasNaNKey fs then none else (hashArgs h r).map (fs :: ·)
+    | none => none
+  | _ :: _ => none
+
+/-- `merge`・`update`: 引数の Hash の組を順に `hashInsert` で足す（あるキーは値だけを置き換え、位置とキーは変えない）。 -/
+def hashMergeAll (es : List (Value × Value)) (fss : List (List (Value × Value))) : List (Value × Value) :=
+  fss.foldl (fun acc fs => fs.foldl (fun acc p => hashInsert acc p.1 p.2) acc) es
+
+/-- 組の列の値を `x` と `==` で比べ（`value == x`。CRuby の `rb_equal(value, x)`）、最初に等しい組。 -/
+def hashFindValue (h : Heap) (x : Value) : List (Value × Value) → Except Error (Option (Value × Value))
+  | [] => .ok none
+  | p :: r =>
+    match hashValEq h p.2 x with
+    | .ok true => .ok (some p)
+    | .ok false => hashFindValue h x r
+    | .error e => .error e
+
+/-- Hash の値の `eql?`: どちらも `hashKeyOk`（Integer・String・Symbol・nil・true・false と、NaN でも -0.0 でもない Float）なら
+値が等しいこと（1 と 1.0 は違う）。ほかは意味論の対象外。 -/
+def hashValEql (h : Heap) (v w : Value) : Except Error Bool :=
+  let v := strDeref h v
+  let w := strDeref h w
+  if hashKeyOk v && hashKeyOk w then .ok (decide (v = w))
+  else .error (.outOfModel "Hash#eql? with a value other than Integer, String, Symbol, nil, true, false or Float")
+
+/-- `eql?` で比べる Hash どうし（CRuby の `hash_equal(h1, h2, TRUE)`）: 組の数が違えば false、そうでなければ `es` の組を順に
+`fs` で探し、なければ false、あれば値を `hashValEql` で比べる。 -/
+def hashEql (h : Heap) (es fs : List (Value × Value)) : Except Error Bool :=
+  if es.length ≠ fs.length then .ok false
+  else es.allM (fun p =>
+    if isNaNKey p.1 && hasNaNKey fs then .error (.outOfModel "Hash#eql? with NaN keys on both sides (compared by identity)")
+    else match hashLookup fs p.1 with
+    | some w => hashValEql h p.2 w
+    | none => .ok false)
+
+/-- Float の値か（`assoc` は `==` でキーを比べるので、1 と 1.0 が等しくなる）。 -/
+def isFloatV : Value → Bool
+  | .float _ => true
+  | _ => false
+
+/-- 組の列を、キーに `hashInsert` で順に入れた Hash の組にする。キーがどれも `hashKeyLike` で NaN が多くても1つのときだけ。 -/
+def hashFromPairs? (ps : List (Value × Value)) : Option (List (Value × Value)) :=
+  if hashLitKeysOk ps then some (ps.foldl (fun es p => hashInsert es p.1 p.2) []) else none
+
+/-- Hash のブロックなしのメソッドの続き（`hashSendCore` の残り）。CRuby 4.0.4 の hash.c と同じ値を返す。
+書き換えるもの（`store` を除く）は、`each` の間（`n ≠ 0`）なら意味論の対象外。 -/
+def hashSendMore (a : Nat) (es : List (Value × Value)) (d : Value) (n : Nat) (f : String) (vs : List Value) (st : St) :
+    Outcome Value :=
+  let h := st.heap
+  let oom (m : String) : Outcome Value := (.error (.outOfModel m), st)
+  match f, vs with
+  -- 自分を返す（CRuby の `rb_hash_to_h` は Hash のサブクラスでなければ自分）
+  | "to_h", [] => (.ok (.ref "Hash" a), st)
+  | "to_hash", [] => (.ok (.ref "Hash" a), st)
+  | "deconstruct_keys", [_] => (.ok (.ref "Hash" a), st)
+  | "compare_by_identity?", [] => (.ok (.bool false), st)
+  -- 既定値（`Hash.new` のブロックは意味論にないので、既定のブロックはいつも nil）
+  | "default", [] => (.ok d, st)
+  | "default", [_] => (.ok d, st)
+  | "default_proc", [] => (.ok .nil, st)
+  -- `store`（`[]=` と同じ）
+  | "store", [k, v] =>
+    let k := strDeref h k
+    if hashKeyIn es k then
+      if n ≠ 0 ∧ (hashLookup es k).isNone then (.error hashIterAddError, st)
+      else (.ok v, st.setHeap a (.hash (hashInsert es k v) d n))
+    else oom "a Hash key other than Integer, String or Symbol"
+  -- `dig(k)` は `self[k]`（既定値を使う）
+  | "dig", [k] =>
+    match hashFind es (strDeref h k) with
+    | some r => (.ok (r.getD d), st)
+    | none => oom "a Hash key other than Integer, String or Symbol"
+  -- `assoc(k)` はキーを `==` で比べる。Float のキーか引数は意味論の対象外（1 と 1.0 が等しく、返すキーが表の大きさで変わる）
+  | "assoc", [k] =>
+    let k := strDeref h k
+    if isFloatV k || es.any (fun p => isFloatV p.1) then oom "Hash#assoc with a Float key"
+    else match hashFind es k with
+      | some (some v) => allocO "Array" (.arr [k, v]) st
+      | some none => (.ok .nil, st)
+      | none => oom "a Hash key other than Integer, String or Symbol"
+  | "values_at", ks =>
+    match ks.mapM (fun k => hashFind es (strDeref h k)) with
+    | some rs => allocO "Array" (.arr (rs.map (·.getD d))) st
+    | none => oom "a Hash key other than Integer, String or Symbol"
+  -- `fetch_values`: 見つからない最初のキーで KeyError
+  | "fetch_values", ks =>
+    match ks.mapM (fun k => (hashFind es (strDeref h k)).map (fun r => (strDeref h k, r))) with
+    | some rs =>
+      match rs.find? (fun p => p.2.isNone) with
+      | some (k, _) => (.error (hashKeyError h k), st)
+      | none => allocO "Array" (.arr (rs.map (fun p => p.2.getD .nil))) st
+    | none => oom "a Hash key other than Integer, String or Symbol"
+  -- `slice(k, ...)`: 見つかったキーを引数の順に（キーは引数のもの）。既定値は nil
+  | "slice", ks =>
+    match ks.mapM (fun k => (hashFind es (strDeref h k)).map (fun r => (strDeref h k, r))) with
+    | some rs => allocO "Hash" (.hash (rs.foldl (fun acc p =>
+        match p.2 with
+        | some v => hashInsert acc p.1 v
+        | none => acc) []) .nil 0) st
+    | none => oom "a Hash key other than Integer, String or Symbol"
+  -- `except(k, ...)`: 引数のキーを除いた Hash。既定値は nil
+  | "except", ks =>
+    let ks := ks.map (strDeref h)
+    if ks.all (fun k => (hashFind es k).isSome) then
+      allocO "Hash" (.hash (es.filter (fun p => !ks.any (fun k => hashKeyIn es k && keyNorm p.1 == keyNorm k))) .nil 0) st
+    else oom "a Hash key other than Integer, String or Symbol"
+  -- `invert`: 値をキーにする（書き換えできる String は中身の String に。CRuby も複製して凍結する）
+  | "invert", [] =>
+    match hashFromPairs? (es.map (fun p => (strDeref h p.2, p.1))) with
+    | some fs => allocO "Hash" (.hash fs .nil 0) st
+    | none => oom "Hash#invert with a value that is not a Hash key in the semantics"
+  -- `compact`: 値が nil の組を除く（既定値は残す）
+  | "compact", [] => allocO "Hash" (.hash (es.filter (fun p => p.2 != .nil)) d 0) st
+  | "compact!", [] =>
+    if n ≠ 0 then oom "Hash#compact! during each"
+    else if es.any (fun p => p.2 == .nil) then (.ok (.ref "Hash" a), st.setHeap a (.hash (es.filter (fun p => p.2 != .nil)) d n))
+    else (.ok .nil, st)
+  | "clear", [] =>
+    if n ≠ 0 then oom "Hash#clear during each" else (.ok (.ref "Hash" a), st.setHeap a (.hash [] d n))
+  -- キーは Integer・String などの値なので、ハッシュ値を計算し直しても変わらない
+  | "rehash", [] => if n ≠ 0 then oom "Hash#rehash during each" else (.ok (.ref "Hash" a), st)
+  -- `shift`: 最初の組を取り除いて `[k, v]`。空なら nil（既定値によらない）
+  | "shift", [] =>
+    if n ≠ 0 then oom "Hash#shift during each"
+    else match es with
+      | [] => (.ok .nil, st)
+      | (k, v) :: r => allocO "Array" (.arr [k, v]) (st.setHeap a (.hash r d n))
+  -- `flatten`・`flatten(1)`: キーと値を交互に並べた配列（値の配列は平らにしない）
+  | "flatten", [] => allocO "Array" (.arr (es.flatMap (fun p => [p.1, p.2]))) st
+  | "flatten", [.int 1] => allocO "Array" (.arr (es.flatMap (fun p => [p.1, p.2]))) st
+  -- `merge`: 写した Hash に引数の Hash を順に足す（既定値は残す）
+  | "merge", hs =>
+    match hashArgs h hs with
+    | some fss => if hasNaNKey es && !fss.isEmpty then oom "Hash#merge with NaN keys"
+      else allocO "Hash" (.hash (hashMergeAll es fss) d 0) st
+    | none => oom "Hash#merge with an argument other than a Hash"
+  | "merge!", hs | "update", hs =>
+    if n ≠ 0 then oom s!"Hash#{f} during each"
+    else match hashArgs h hs with
+      | some fss => if hasNaNKey es && !fss.isEmpty then oom s!"Hash#{f} with NaN keys"
+        else (.ok (.ref "Hash" a), st.setHeap a (.hash (hashMergeAll es fss) d n))
+      | none => oom s!"Hash#{f} with an argument other than a Hash"
+  -- `replace(other)`: 組と既定値を写す
+  | "replace", [.ref "Hash" b] =>
+    if n ≠ 0 then oom "Hash#replace during each"
+    else match hashGet h b with
+      | some (fs, d2, _) => (.ok (.ref "Hash" a), st.setHeap a (.hash fs d2 n))
+      | none => (.error danglingError, st)
+  -- `transform_keys(map)`: 新しいキーは `map[k]`、なければ k（同じキーになれば後の値）。既定値は nil
+  | "transform_keys", [.ref "Hash" b] =>
+    match hashGet h b with
+    | some (ms, _, _) =>
+      if hasNaNKey es && hasNaNKey ms then oom "Hash#transform_keys with NaN keys"
+      else match hashFromPairs? (es.map (fun p => (strDeref h ((hashLookup ms p.1).getD p.1), p.2))) with
+        | some fs => allocO "Hash" (.hash fs .nil 0) st
+        | none => oom "Hash#transform_keys to a key that is not a Hash key in the semantics"
+    | none => (.error danglingError, st)
+  -- 値を `==` で探す
+  | "has_value?", [x] | "value?", [x] =>
+    match hashFindValue h x es with
+    | .ok r => (.ok (.bool r.isSome), st)
+    | .error e => (.error e, st)
+  | "key", [x] =>
+    match hashFindValue h x es with
+    | .ok r => (.ok ((r.map (·.1)).getD .nil), st)
+    | .error e => (.error e, st)
+  | "rassoc", [x] =>
+    match hashFindValue h x es with
+    | .ok (some (k, v)) => allocO "Array" (.arr [k, v]) st
+    | .ok none => (.ok .nil, st)
+    | .error e => (.error e, st)
+  -- 部分集合の比較（相手が Hash でなければ CRuby は `to_hash` で変換するか TypeError。意味論の対象外）
+  | "<=", [.ref "Hash" b] => hashCmpO .le a b st
+  | "<", [.ref "Hash" b] => hashCmpO .lt a b st
+  | ">=", [.ref "Hash" b] => hashCmpO .ge a b st
+  | ">", [.ref "Hash" b] => hashCmpO .gt a b st
+  -- `eql?`: Hash でなければ false（`to_hash` はユーザーのクラスに定義できない）
+  | "eql?", [.ref "Hash" b] =>
+    if a = b then (.ok (.bool true), st)
+    else match hashGet h b with
+      | some (fs, _, _) => match hashEql h es fs with
+        | .ok t => (.ok (.bool t), st)
+        | .error e => (.error e, st)
+      | none => (.error danglingError, st)
+  | "eql?", [_] => (.ok (.bool false), st)
+  | f, vs => oom s!"Hash#{f} with {vs.length} argument(s) is not in the semantics"
+
+/-- キーに Array・Hash を渡した Hash のメソッド（`hashMissKey` なら見つからない）。 -/
+def hashMissO (a : Nat) (f : String) (k : Value) (r : List Value) (st : St) : Outcome Value :=
+  match hashGet st.heap a with
+  | none => (.error danglingError, st)
+  | some (es, d, _) =>
+    if hashMissKey es k then
+      match f, r with
+      | "[]", [] => (.ok d, st)
+      | "key?", [] | "has_key?", [] | "include?", [] | "member?", [] => (.ok (.bool false), st)
+      | "fetch", [dv] => (.ok dv, st)
+      | "fetch", [] => (.error (hashKeyError st.heap k), st)
+      | "delete", [] => (.ok .nil, st)
+      | _, _ => (.error (.outOfModel "a Hash key other than Integer, String or Symbol"), st)
+    else (.error (.outOfModel "a Hash key other than Integer, String or Symbol"), st)
+
 /-- Hash のメソッドの本体（`[]`・`[]=`・`size`・`length`・`empty?`・`key?`・`has_key?`・`include?`・`member?`・`fetch`・
 `delete`・`keys`・`values`）。受けつけないキーは `badKey`、これ以外の組は意味論の対象外。
 `each` の間の `delete` も対象外（Ruby は消した組を飛ばしながら続けるが、意味論は位置で数えているため）。 -/
@@ -3214,19 +3505,23 @@ def hashSendCore (a : Nat) (f : String) (vs : List Value) (st : St) (badKey : Ou
       else badKey
     | "keys", [] => allocO "Array" (.arr (es.map (·.1))) st
     | "values", [] => allocO "Array" (.arr (es.map (·.2))) st
-    | f, vs => (.error (.outOfModel s!"Hash#{f} with {vs.length} argument(s) is not in the semantics"), st)
+    -- 1つ目の引数の書き換えできる String は中身の String にして渡す（キーと、`==` で比べる値。`store` の値は2つ目）
+    | f, vs => hashSendMore a es d n f (match vs with | v :: r => strDeref st.heap v :: r | [] => []) st
 
 attribute [simp] hashSendCore
 
 /-- キーが書き換えできる String の Hash のメソッド: いまの中身の `.str` をキーにして `hashSendCore` を呼ぶ（Ruby の Hash は
 String のキーを複製して凍結してしまい、`eql?` と `hash` は中身で決まる。docs/decisions/2026-12-07-fresh-strings.md）。
-ほかの受けつけないキーは意味論の対象外。 -/
+Array・Hash のキーは `hashMissO`、ほかの受けつけないキーは意味論の対象外。 -/
 def hashRefKeyO (a : Nat) (f : String) (vs : List Value) (st : St) : Outcome Value :=
   let bad : Outcome Value := (.error (.outOfModel "a Hash key other than Integer, String or Symbol"), st)
   match vs with
   | .ref "String" b :: r => match strGet st.heap b with
     | some s => hashSendCore a f (.str s :: r) st bad
     | none => (.error danglingError, st)
+  -- Array・Hash のキー（`hashMissO`）
+  | .ref "Array" b :: r => hashMissO a f (.ref "Array" b) r st
+  | .ref "Hash" b :: r => hashMissO a f (.ref "Hash" b) r st
   | _ => bad
 
 /-- Hash のメソッド（`hashSendCore`）。受けつけないキーは `hashRefKeyO`。 -/

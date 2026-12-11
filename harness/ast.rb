@@ -36,6 +36,7 @@ module SpinelAst
   # Integer のビット演算 & | ^ >> bit_length allbits? anybits? nobits? を足した（<< と [] はもとからある。docs/decisions/2026-12-11-int-bits.md）
   # Float の magnitude nan? abs2 to_int next_float prev_float fdiv quo を足した（abs zero? positive? などは Integer と共通。docs/decisions/2026-12-11-float-queries.md）
   # String と Symbol の strip から rindex までと Symbol の name id2name を足した（between? clamp は COMPARABLE_METHODS。docs/decisions/2026-12-11-string-queries.md）
+  # Hash の store から compare_by_identity? までを足した（docs/decisions/2026-12-12-hash-methods.md）
   SENDS = %w[length [] to_s to_i size []= push pop shift unshift prepend insert rotate rotate! to_f floor ceil round call include? member? cover? === first last truncate
              empty? key? has_key? fetch delete keys values sum count min max sort inspect
              << join reverse even? odd? zero? abs chr ord upcase downcase split chars to_sym message <=>
@@ -45,7 +46,9 @@ module SpinelAst
              magnitude nan? abs2 to_int next_float prev_float fdiv quo
              strip lstrip rstrip chomp chop capitalize swapcase squeeze to_str intern bytesize ascii_only? getbyte slice
              ljust rjust center eql? casecmp casecmp? start_with? end_with? delete_prefix delete_suffix index rindex
-             name id2name between? clamp].freeze
+             name id2name between? clamp
+             store dig assoc rassoc values_at fetch_values except invert compact compact! rehash flatten merge merge! update
+             transform_keys has_value? value? key to_hash deconstruct_keys default default_proc compare_by_identity?].freeze
   # `to_a` をつけた形だけを読む Enumerator のメソッド
   SLICE_WHEN = %w[chunk_while slice_when chunk].freeze
   # docs/decisions/2026-12-03-enumerator-chunk.md: ブロックなしで呼ぶと Enumerator を返す組み込みのメソッドのうち、
