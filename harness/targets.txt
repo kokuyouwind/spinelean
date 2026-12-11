@@ -192,6 +192,7 @@ tests/programs/range_hash_while.rb RangeHashWhile
 tests/programs/range_last_spec.rb RangeLastSpec
 tests/programs/range_select_exc.rb RangeSelectExc
 tests/programs/range_slice_cons_all_none_break.rb RangeSliceConsAllNoneBreak
+tests/programs/range_slice_cons_any_find_break.rb RangeSliceConsAnyFindBreak
 tests/programs/range_slice_cons_enumr.rb RangeSliceConsEnumr
 tests/programs/range_wi_rev_each.rb RangeWiRevEach
 tests/programs/retry_attempts.rb RetryAttempts
