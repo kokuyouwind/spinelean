@@ -1,5 +1,6 @@
 import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.HashEwiRewrite
+import SpinelSem.PairReadLemmas
 import SpinelSem.Specs.HashSliceConsPredRewrite
 import SpinelSem.Specs.ArrHashSliceConsFindBreak
 import SpinelSem.EnumrFindBreakLemmas
@@ -1034,5 +1035,28 @@ theorem carry_ewi_any_call (kk ha : Nat) (g : Nat → Int) (L K : Nat) (d : Valu
     · exact hq.elim
   obtain ⟨S2, hb, ho⟩ := hb
   exact ⟨_, table_call (m := HashEwiRewrite.«carry_ewi_any») rfl rfl hb, ho⟩
+
+/-! ### 見つけた窓を組の列として読む -/
+
+/-- **`cycle_wi0_find` が返す窓の組**: `cycle_wi0_find_call` の組 `[窓, i]` の窓を組の列に読み戻すと（`readPairs`）、キー
+`i, …, i + K - 1` と、キー `j` の値 `g (j % K)` の組の列になる。 -/
+theorem cycle_wi0_find_pairs (kk ha : Nat) (g : Nat → Int) (L K : Nat) (d : Value) (c : Ctx) (st : St)
+    (hh : hashGet st.heap ha = some (keyed (fun j => .int (g j)) 0 L, d, 0)) (hK : 0 < K) (hKL : K ≤ L)
+    (hL : 2 * L < 2 ^ 62) (hfuel : L < c.fuel) :
+    ∃ r st', table hewrMs (kk + 8) "cycle_wi0_find" [.ref "Hash" ha, .int K] c st = (.ok r, st') ∧ st'.out = st.out ∧
+      ((r = .nil ∧ (∀ i < L + 1 - K, cycEwi g K i = false) ∧
+          hashGet st'.heap ha = some (keyed (fun j => .int (g (j % K))) 0 L, d, 0)) ∨
+        ∃ i < L + 1 - K, (∀ j < i, cycEwi g K j = false) ∧ cycEwi g K i = true ∧
+          hashGet st'.heap ha = some (keyed (stageV (fun j => .int (g j)) K (i + 1)) 0 L, d, 0) ∧
+          ∃ p w, r = .ref "Array" p ∧ arrGet st'.heap p = some [w, .int i] ∧
+            readPairs st'.heap w = some (keyed (fun j => .int (g (j % K))) i K)) := by
+  obtain ⟨r, st', hr, ho, hs⟩ := cycle_wi0_find_call kk ha g L K d c st hh hK hKL hL hfuel
+  refine ⟨r, st', hr, ho, ?_⟩
+  rcases hs with hs | ⟨i, hi, h1, h2, h3, p, w, hp, -, hg, hw⟩
+  · exact .inl hs
+  · refine .inr ⟨i, hi, h1, h2, h3, p, w, hp, by simpa using hg, ?_⟩
+    rw [assocConsR_readPairs hw]
+    simp only [keyed]
+    rw [range'_map_drop_take, Nat.min_eq_left (by omega), Nat.zero_add]
 
 end SpinelSem.Specs.HashEwiRewrite
