@@ -22,6 +22,7 @@ check-diff: format-check
 check-diff: fuzz-smoke
 check-diff: spinelean-smoke-ro
 check-diff: int-base-check
+check-diff: int-bits-check
 check-diff: int-query-check
 check-diff: int-times-check
 check-diff: date-jd-check
@@ -102,6 +103,11 @@ format-check: $(LEAN_DEP)
 .PHONY: int-base-check
 int-base-check: $(LEAN_DEP)
 	$(CRUBY) harness/int_base_check.rb --seed 1 --count 300
+
+# Integer のビット演算のランダムな差分テスト（固定シードの軽い版。docs/decisions/2026-12-11-int-bits.md）
+.PHONY: int-bits-check
+int-bits-check: $(LEAN_DEP)
+	$(CRUBY) harness/int_bits_check.rb --seed 1 --count 200
 
 # Integer の問い合わせと割り算の仲間のランダムな差分テスト（固定シードの軽い版。docs/decisions/2026-12-11-int-queries.md）
 .PHONY: int-query-check

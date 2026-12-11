@@ -1,6 +1,7 @@
 import SpinelSem.Syntax
 import SpinelSem.FloatOps
 import SpinelSem.FormatOps
+import SpinelSem.IntBitOps
 
 namespace SpinelSem
 
@@ -1664,6 +1665,14 @@ def intDivArgErr (mode : IntMode) (f : String) (n : Int) (w : Value) : Except Er
   | .float _ => .error (.outOfModel s!"Integer#{f} with a Float argument is not in the semantics")
   | w => evalBinOp mode .div (.int n) w
 
+/-- `n << k`（`>>` は k の符号を変えて渡す）。右へずらすのはあふれない。Spinel モードでは結果が int64 に収まらなければ
+RangeError（0 でない n を 64 桁以上ずらすと必ずあふれるので、大きな数を作らずに決める）。CRuby モードは多倍長のまま
+（CRuby は幅が大きすぎると NoMemoryError になるが、意味論はメモリの上限を持たない）。 -/
+def intShiftE (mode : IntMode) (op : String) (n k : Int) : Except Error Value :=
+  if k ≤ 0 then .ok (.int (intShift n k))
+  else if mode = .spinel ∧ n ≠ 0 ∧ 64 ≤ k then .error (.exc "RangeError" s!"integer overflow in {op}")
+  else mode.check op (intShift n k)
+
 /-- Integer の値の、`evalSend` の場合の並びにないメソッド。ほかは `evalUnary`。 -/
 def intSendMore (mode : IntMode) (n : Int) : String → List Value → Except Error Value
   | "positive?", [] => .ok (.bool (decide (0 < n)))
@@ -1678,8 +1687,21 @@ def intSendMore (mode : IntMode) (n : Int) : String → List Value → Except Er
   | "modulo", [w] => evalBinOp mode .mod (.int n) w
   | "remainder", [.int b] => if b = 0 then .error (.exc "ZeroDivisionError" "divided by 0") else mode.check "%" (n.tmod b)
   | "ceildiv", [.int b] => if b = 0 then .error (.exc "ZeroDivisionError" "divided by 0") else mode.check "/" (-((-n).fdiv b))
+  -- ビット演算（docs/decisions/2026-12-11-int-bits.md、`IntBitOps.lean`）
+  | "&", [.int b] => .ok (.int (intAnd n b))
+  | "|", [.int b] => .ok (.int (intOr n b))
+  | "^", [.int b] => .ok (.int (intXor n b))
+  | "<<", [.int k] => intShiftE mode "<<" n k
+  | ">>", [.int k] => intShiftE mode ">>" n (-k)
+  | "[]", [.int i] => .ok (.int (intBit n i))
+  | "bit_length", [] => .ok (.int (intBitLength n))
+  | "allbits?", [.int b] => .ok (.bool (intAnd n b == b))
+  | "anybits?", [.int b] => .ok (.bool (intAnd n b != 0))
+  | "nobits?", [.int b] => .ok (.bool (intAnd n b == 0))
   | f, [w] =>
-    if f = "div" ∨ f = "remainder" ∨ f = "ceildiv" then intDivArgErr mode f n w else evalUnary (.int n) f [w]
+    if f = "div" ∨ f = "remainder" ∨ f = "ceildiv" then intDivArgErr mode f n w
+    else if f = "&" ∨ f = "|" ∨ f = "^" then .error (.exc "TypeError" s!"{w.className} can't be coerced into Integer")
+    else evalUnary (.int n) f [w]
   | f, vs => evalUnary (.int n) f vs
 
 /-- `evalSend` の残り。StopIteration の `result` と、`next` が使う内部のメソッド。ほかは意味論の対象外。
@@ -1849,7 +1871,9 @@ def builtinMethodNames : String → List String
   | "Integer" => ["initialize", "to_s", "to_f", "floor", "ceil", "round", "truncate", "inspect", "even?", "odd?", "zero?",
       "abs", "chr", "succ", "pred", "+@", "~",
       -- docs/decisions/2026-12-11-int-queries.md（`intSendMore`）
-      "positive?", "negative?", "nonzero?", "integer?", "finite?", "infinite?", "div", "modulo", "remainder", "ceildiv"]
+      "positive?", "negative?", "nonzero?", "integer?", "finite?", "infinite?", "div", "modulo", "remainder", "ceildiv",
+      -- docs/decisions/2026-12-11-int-bits.md
+      "&", "|", "^", "<<", ">>", "[]", "bit_length", "allbits?", "anybits?", "nobits?"]
   | "Float" => ["initialize", "to_f", "to_s", "to_i", "floor", "ceil", "round", "truncate", "inspect", "+@"]
   | "String" => ["initialize", "length", "[]", "to_i", "inspect", "to_s", "ord", "empty?", "include?", "reverse", "upcase",
       "downcase", "to_sym", "split", "chars",

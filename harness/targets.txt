@@ -183,6 +183,7 @@ tests/programs/inherit.rb Inherit
 tests/programs/inherit_exc.rb InheritExc
 tests/programs/insertion_sort.rb InsertionSort
 tests/programs/int_base.rb IntBase
+tests/programs/int_bits.rb IntBits
 tests/programs/int_gcd.rb IntGcd
 tests/programs/int_gcd_open.rb IntGcdOpen
 tests/programs/int_queries.rb IntQueries
