@@ -22,6 +22,7 @@ check-diff: format-check
 check-diff: fuzz-smoke
 check-diff: spinelean-smoke-ro
 check-diff: int-base-check
+check-diff: int-query-check
 check-diff: int-times-check
 check-diff: date-jd-check
 check-diff: sym-block-check
@@ -101,6 +102,11 @@ format-check: $(LEAN_DEP)
 .PHONY: int-base-check
 int-base-check: $(LEAN_DEP)
 	$(CRUBY) harness/int_base_check.rb --seed 1 --count 300
+
+# Integer の問い合わせと割り算の仲間のランダムな差分テスト（固定シードの軽い版。docs/decisions/2026-12-11-int-queries.md）
+.PHONY: int-query-check
+int-query-check: $(LEAN_DEP)
+	$(CRUBY) harness/int_query_check.rb --seed 1 --count 200
 
 # 実証「Integer#times の裏づけ」（tests/programs/int_times.rb）の差分テスト（固定シードの軽い版）。
 # int_times の CRuby・Spinel・意味論の一致と、組み込みの times との一致（docs/decisions/2026-12-02-int-times-demo.md）

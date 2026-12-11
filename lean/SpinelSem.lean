@@ -121,6 +121,7 @@ import SpinelSem.HashSliceConsWiRevLemmas
 import SpinelSem.HashSliceMutLemmas
 import SpinelSem.InfRangeFuelLemmas
 import SpinelSem.InfRangeStepLemmas
+import SpinelSem.IntQueryLemmas
 import SpinelSem.IntToFloatNonzeroLemmas
 import SpinelSem.Lemmas
 import SpinelSem.LiftProof

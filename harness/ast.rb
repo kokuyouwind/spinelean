@@ -32,10 +32,12 @@ module SpinelAst
   # succ を足した（String#succ・Integer#succ。String の next は ENUMERATOR_SENDS で読む。docs/decisions/2026-12-06-string-range.md）
   # 書き換えできる String の concat dup replace clear を足した（docs/decisions/2026-12-07-mutable-string.md）
   # 書き換えできる String の upcase! downcase! を足した（docs/decisions/2026-12-07-fresh-strings.md）
+  # Integer の positive? negative? nonzero? integer? finite? infinite? pred div modulo remainder ceildiv を足した（docs/decisions/2026-12-11-int-queries.md）
   SENDS = %w[length [] to_s to_i size []= push pop shift unshift prepend insert rotate rotate! to_f floor ceil round call include? member? cover? === first last truncate
              empty? key? has_key? fetch delete keys values sum count min max sort inspect
              << join reverse even? odd? zero? abs chr ord upcase downcase split chars to_sym message <=>
-             begin end exclude_end? succ +@ ~ concat dup replace clear upcase! downcase!].freeze
+             begin end exclude_end? succ +@ ~ concat dup replace clear upcase! downcase!
+             positive? negative? nonzero? integer? finite? infinite? pred div modulo remainder ceildiv].freeze
   # `to_a` をつけた形だけを読む Enumerator のメソッド
   SLICE_WHEN = %w[chunk_while slice_when chunk].freeze
   # docs/decisions/2026-12-03-enumerator-chunk.md: ブロックなしで呼ぶと Enumerator を返す組み込みのメソッドのうち、
@@ -129,7 +131,8 @@ module SpinelAst
   # 開いてメソッドを足せる組み込みのクラスと、意味論が組み込みとして扱うメソッドの名前（Eval.lean の
   # openableClasses・builtinMethodNames と同じ。この名前のメソッドは足せない）
   OPEN_CLASSES = {
-    "Integer" => %w[initialize to_s to_f floor ceil round truncate inspect even? odd? zero? abs chr times upto downto step succ pred +@ ~],
+    "Integer" => %w[initialize to_s to_f floor ceil round truncate inspect even? odd? zero? abs chr times upto downto step succ pred +@ ~
+                   positive? negative? nonzero? integer? finite? infinite? div modulo remainder ceildiv],
     "Float" => %w[initialize to_f to_s to_i floor ceil round truncate inspect step +@],
     "String" => %w[initialize length [] to_i inspect to_s ord empty? include? reverse upcase downcase to_sym split chars succ next upto each_char +@
                    dup << concat prepend replace clear size insert upcase! downcase!]
