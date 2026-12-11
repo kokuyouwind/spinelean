@@ -89,6 +89,27 @@ theorem breakIdxVal_brk {S i : Nat} {brk hit : Nat → Bool} {bv : Nat → Value
   rw [breakIdxVal, firstStopVal_of_some hi hpre (by simp [hb])]
   simp [hb]
 
+/-- ブロックが `break v if brk; …` の形の `all?`・`any?`・`none?` の値: 先頭から見て `brk` か `hit`（`all?` ならブロックが偽になる、
+`any?`・`none?` なら真になる位置）が真になる最初の位置 `j` がなければ `dflt`（`all?`・`none?` は true、`any?` は false）、`brk j` が
+真なら `bv j`（`break` に渡した値）、そうでなければ `!dflt`。 -/
+def breakPredVal (S : Nat) (brk hit : Nat → Bool) (dflt : Bool) (bv : Nat → Value) : Value :=
+  firstStopVal S (fun j => brk j || hit j) (.bool dflt) (fun j => if brk j then bv j else .bool !dflt)
+
+theorem breakPredVal_none {S : Nat} {brk hit : Nat → Bool} {dflt : Bool} {bv : Nat → Value}
+    (h : ∀ j < S, (brk j || hit j) = false) : breakPredVal S brk hit dflt bv = .bool dflt :=
+  firstStopVal_of_none h
+
+theorem breakPredVal_hit {S i : Nat} {brk hit : Nat → Bool} {dflt : Bool} {bv : Nat → Value} (hi : i < S)
+    (hpre : ∀ j < i, (brk j || hit j) = false) (hb : brk i = false) (hh : hit i = true) :
+    breakPredVal S brk hit dflt bv = .bool !dflt := by
+  rw [breakPredVal]; erw [firstStopVal_of_some hi hpre (by simp [hh])]
+  simp [hb]
+
+theorem breakPredVal_brk {S i : Nat} {brk hit : Nat → Bool} {dflt : Bool} {bv : Nat → Value} (hi : i < S)
+    (hpre : ∀ j < i, (brk j || hit j) = false) (hb : brk i = true) : breakPredVal S brk hit dflt bv = bv i := by
+  rw [breakPredVal]; erw [firstStopVal_of_some hi hpre (by simp [hb])]
+  simp [hb]
+
 /-!
 ### `each_with_index` の Enumerator の `all?` を利用者の `break` で抜ける
 
@@ -101,19 +122,15 @@ theorem breakIdxVal_brk {S i : Nat} {brk hit : Nat → Bool} {bv : Nat → Value
 /-- `ewi_all_below` で止まる位置: 要素が負か、`t` 未満でない。 -/
 def allBelowStop (xs : List Int) (t : Int) (j : Nat) : Bool := decide (xs.getD j 0 < 0) || !decide (xs.getD j 0 < t)
 
-/-- `ewi_all_below` の値: 止まる位置がなければ true、最初に止まる位置 `j` の要素が負なら `j`、そうでなければ false。 -/
-def allBelowVal (xs : List Int) (t : Int) : Value :=
-  firstStopVal xs.length (allBelowStop xs t) (.bool true) (fun j => if xs.getD j 0 < 0 then .int j else .bool false)
-
 /-- **`ewi_all_below` の仕様**: 番地 `pa` の整数の配列 `xs` について、`ewi_all_below(xs, t)` は、要素を先頭から見て、負の要素にも
 `t` 以上の要素にも出会わなければ true を、先に負の要素に出会えばその添字を（`break i`）、先に `t` 以上の要素に出会えば false を返す
-（`allBelowVal`）。出力は変えない。前提は、要素の数が繰り返しの上限より小さいこと。 -/
+（`breakPredVal`）。出力は変えない。前提は、要素の数が繰り返しの上限より小さいこと。 -/
 theorem ewi_all_below_call (k pa : Nat) (xs : List Int) (t : Int) (c : Ctx) (st : St)
     (ha : arrGet st.heap pa = some (xs.map .int)) (hfuel : xs.length < c.fuel) :
-    ∃ st', table eanMs (k + 8) "ewi_all_below" [.ref "Array" pa, .int t] c st = (.ok (allBelowVal xs t), st') ∧
+    ∃ st', table eanMs (k + 8) "ewi_all_below" [.ref "Array" pa, .int t] c st = (.ok (breakPredVal xs.length (fun j => decide (xs.getD j 0 < 0)) (fun j => !decide (xs.getD j 0 < t)) true (fun j => .int j)), st') ∧
       st'.out = st.out := by
   have hb : ∃ S2, denote (table eanMs (k + 7)) EnumrAllNoneBreak.«ewi_all_below».body c
-        { st with env := ["xs", "t"].zip [Value.ref "Array" pa, .int t] } = (.ok (allBelowVal xs t), S2) ∧
+        { st with env := ["xs", "t"].zip [Value.ref "Array" pa, .int t] } = (.ok (breakPredVal xs.length (fun j => decide (xs.getD j 0 < 0)) (fun j => !decide (xs.getD j 0 < t)) true (fun j => .int j)), S2) ∧
         S2.out = st.out := by
     rw [EnumrAllNoneBreak.Code.«ewi_all_below_eq»]
     let E0 : Env := [("xs", Value.ref "Array" pa), ("t", Value.int t)]
@@ -188,13 +205,13 @@ theorem ewi_all_below_call (k pa : Nat) (xs : List Int) (t : Int) (c : Ctx) (st 
     have hS : (xs.map Value.int).length = xs.length := by simp
     rcases hcase with ⟨rfl, -, -, ho, hfr, hJn⟩ | ⟨rfl, -, -, -, ho, hfr, i, hi, hpre, hneg, hge⟩ |
       ⟨_, _, _, _, ⟨-, -, _, _, he, _⟩, _⟩ | ⟨d', w, rfl, -, ⟨ho, hfr, i, hi, he, hpre, hneg⟩, -⟩
-    · have hval : allBelowVal xs t = .bool true := firstStopVal_of_none (fun j hj => hJn j (by rw [hS]; exact hj))
+    · have hval : breakPredVal xs.length (fun j => decide (xs.getD j 0 < 0)) (fun j => !decide (xs.getD j 0 < t)) true (fun j => .int j) = .bool true := firstStopVal_of_none (fun j hj => hJn j (by rw [hS]; exact hj))
       erw [callBlockO_ok (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
       rw [hval]
       exact ⟨_, rfl, ho⟩
     · simp only [List.getD_eq_getElem?_getD] at hneg hge
-      have hval : allBelowVal xs t = .bool false := by
-        rw [allBelowVal, firstStopVal_of_some hi hpre (by simp [allBelowStop]; omega)]
+      have hval : breakPredVal xs.length (fun j => decide (xs.getD j 0 < 0)) (fun j => !decide (xs.getD j 0 < t)) true (fun j => .int j) = .bool false := by
+        rw [breakPredVal]; erw [firstStopVal_of_some hi hpre (by simp [allBelowStop]; omega)]
         simp [hneg]
       erw [callBlockO_ok (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
       rw [hval]
@@ -202,8 +219,8 @@ theorem ewi_all_below_call (k pa : Nat) (xs : List Int) (t : Int) (c : Ctx) (st 
     · cases he
     · cases he
       simp only [List.getD_eq_getElem?_getD] at hneg
-      have hval : allBelowVal xs t = .int i := by
-        rw [allBelowVal, firstStopVal_of_some hi hpre (by simp [allBelowStop]; omega)]
+      have hval : breakPredVal xs.length (fun j => decide (xs.getD j 0 < 0)) (fun j => !decide (xs.getD j 0 < t)) true (fun j => .int j) = .int i := by
+        rw [breakPredVal]; erw [firstStopVal_of_some hi hpre (by simp [allBelowStop]; omega)]
         simp [hneg]
       erw [callBlockO_brkOut (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
       rw [hval]
@@ -221,21 +238,17 @@ theorem ewi_all_below_call (k pa : Nat) (xs : List Int) (t : Int) (c : Ctx) (st 
 /-- `wi_none_fixed` で止まる位置: 要素が負か、1 から数えた番号と等しい。 -/
 def wiNoneStop (xs : List Int) (j : Nat) : Bool := decide (xs.getD j 0 < 0) || decide (xs.getD j 0 = 1 + j)
 
-/-- `wi_none_fixed` の値: 止まる位置がなければ true、最初に止まる位置の要素が負なら nil、そうでなければ false。 -/
-def wiNoneVal (xs : List Int) : Value :=
-  firstStopVal xs.length (wiNoneStop xs) (.bool true) (fun j => if xs.getD j 0 < 0 then .nil else .bool false)
-
 /-- **`wi_none_fixed` の仕様**: 番地 `pa` の整数の配列 `xs` について、`wi_none_fixed(xs)` は、要素を先頭から見て、負の要素にも
 1 から数えた番号と等しい要素にも出会わなければ true を、先に負の要素に出会えば nil を（`break nil`）、先に番号と等しい要素に
-出会えば false を返す（`wiNoneVal`）。出力は変えない。前提は、要素の数が繰り返しの上限より小さいこと、番号が整数のモードに収まること。 -/
+出会えば false を返す（`breakPredVal`）。出力は変えない。前提は、要素の数が繰り返しの上限より小さいこと、番号が整数のモードに収まること。 -/
 theorem wi_none_fixed_call (k pa : Nat) (xs : List Int) (c : Ctx) (st : St)
     (ha : arrGet st.heap pa = some (xs.map .int)) (hfuel : xs.length < c.fuel)
     (hoff : ∀ j : Nat, j ≤ xs.length → Fits c.mode (1 + j)) :
-    ∃ st', table eanMs (k + 8) "wi_none_fixed" [.ref "Array" pa] c st = (.ok (wiNoneVal xs), st') ∧ st'.out = st.out := by
+    ∃ st', table eanMs (k + 8) "wi_none_fixed" [.ref "Array" pa] c st = (.ok (breakPredVal xs.length (fun j => decide (xs.getD j 0 < 0)) (fun j => decide (xs.getD j 0 = 1 + j)) true (fun _ => .nil)), st') ∧ st'.out = st.out := by
   let ys : List Value := xs.map .int
   have hyl : ys.length = xs.length := by simp [ys]
   have hb : ∃ S2, denote (table eanMs (k + 7)) EnumrAllNoneBreak.«wi_none_fixed».body c
-        { st with env := ["xs"].zip [Value.ref "Array" pa] } = (.ok (wiNoneVal xs), S2) ∧ S2.out = st.out := by
+        { st with env := ["xs"].zip [Value.ref "Array" pa] } = (.ok (breakPredVal xs.length (fun j => decide (xs.getD j 0 < 0)) (fun j => decide (xs.getD j 0 = 1 + j)) true (fun _ => .nil)), S2) ∧ S2.out = st.out := by
     rw [EnumrAllNoneBreak.Code.«wi_none_fixed_eq»]
     let E0 : Env := [("xs", Value.ref "Array" pa)]
     simp only [EnumrAllNoneBreak.Code.«wi_none_fixed», RubyM.bind_run, var_run]
@@ -318,13 +331,13 @@ theorem wi_none_fixed_call (k pa : Nat) (xs : List Int) (c : Ctx) (st : St)
     have hS : ys.length = xs.length := hyl
     rcases hcase with ⟨rfl, -, -, ho, hfr, hJn⟩ | ⟨rfl, -, -, -, ho, hfr, i, hi, hpre, hneg, heq⟩ |
       ⟨_, _, _, _, ⟨-, -, _, _, he, _⟩, _⟩ | ⟨d', w', rfl, -, ⟨ho, hfr, i, hi, he, hpre, hneg⟩, -⟩
-    · have hval : wiNoneVal xs = .bool true := firstStopVal_of_none (fun j hj => hJn j (by rw [hS]; exact hj))
+    · have hval : breakPredVal xs.length (fun j => decide (xs.getD j 0 < 0)) (fun j => decide (xs.getD j 0 = 1 + j)) true (fun _ => .nil) = .bool true := firstStopVal_of_none (fun j hj => hJn j (by rw [hS]; exact hj))
       erw [callBlockO_ok (st := ⟨E0, st.out, H2, st.frames⟩) hrun hfr]
       rw [hval]
       exact ⟨_, rfl, ho⟩
     · simp only [List.getD_eq_getElem?_getD] at hneg heq
-      have hval : wiNoneVal xs = .bool false := by
-        rw [wiNoneVal, firstStopVal_of_some hi hpre (by simp [wiNoneStop]; omega)]
+      have hval : breakPredVal xs.length (fun j => decide (xs.getD j 0 < 0)) (fun j => decide (xs.getD j 0 = 1 + j)) true (fun _ => .nil) = .bool false := by
+        rw [breakPredVal]; erw [firstStopVal_of_some hi hpre (by simp [wiNoneStop]; omega)]
         simp [hneg]
       erw [callBlockO_ok (st := ⟨E0, st.out, H2, st.frames⟩) hrun hfr]
       rw [hval]
@@ -332,8 +345,8 @@ theorem wi_none_fixed_call (k pa : Nat) (xs : List Int) (c : Ctx) (st : St)
     · cases he
     · cases he
       simp only [List.getD_eq_getElem?_getD] at hneg
-      have hval : wiNoneVal xs = .nil := by
-        rw [wiNoneVal, firstStopVal_of_some hi hpre (by simp [wiNoneStop]; omega)]
+      have hval : breakPredVal xs.length (fun j => decide (xs.getD j 0 < 0)) (fun j => decide (xs.getD j 0 = 1 + j)) true (fun _ => .nil) = .nil := by
+        rw [breakPredVal]; erw [firstStopVal_of_some hi hpre (by simp [wiNoneStop]; omega)]
         simp [hneg]
       erw [callBlockO_brkOut (st := ⟨E0, st.out, H2, st.frames⟩) hrun hfr]
       rw [hval]
