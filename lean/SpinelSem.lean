@@ -83,6 +83,7 @@ import SpinelSem.EwiEnumLemmas
 import SpinelSem.EwiPackStopsLemmas
 import SpinelSem.EwiRevEachLemmas
 import SpinelSem.EwiStopsLemmas
+import SpinelSem.EwoEnumrLemmas
 import SpinelSem.EwoPackStopsLemmas
 import SpinelSem.Examples
 import SpinelSem.ExcLemmas
