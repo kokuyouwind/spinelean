@@ -138,6 +138,7 @@ tests/programs/hash_ewo_pred_inner_add.rb HashEwoPredInnerAdd
 tests/programs/hash_ewo_pred_raise.rb HashEwoPredRaise
 tests/programs/hash_ewo_pred_rewrite.rb HashEwoPredRewrite
 tests/programs/hash_ewo_raise_restore.rb HashEwoRaiseRestore
+tests/programs/hash_ewo_rewrite_more.rb HashEwoRewriteMore
 tests/programs/hash_ewo_select_uniq_restore.rb HashEwoSelectUniqRestore
 tests/programs/hash_ewo_two.rb HashEwoTwo
 tests/programs/hash_slice_any_break.rb HashSliceAnyBreak
