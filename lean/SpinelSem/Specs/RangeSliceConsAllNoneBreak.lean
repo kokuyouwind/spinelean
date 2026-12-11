@@ -32,7 +32,7 @@ theorem program_output (m : IntMode) :
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
 
-open SpinelSem.Specs.EnumrAllNoneBreak (breakPredVal firstStopVal firstStopVal_of_none firstStopVal_of_some)
+open SpinelSem.Specs.EnumrAllNoneBreak (breakPredVal breakPredVal_brk breakPredVal_hit breakPredVal_none)
 
 /-- range_slice_cons_all_none_break.rb のメソッド表。 -/
 def rscMs : Methods := [RangeSliceConsAllNoneBreak.«range_slice_all_ne», RangeSliceConsAllNoneBreak.«range_cons_none_eq»]
@@ -188,23 +188,16 @@ theorem range_slice_all_ne_call (k : Nat) (lo hi n t u : Int) (c : Ctx) (st : St
               exact ⟨by omega, hne⟩)
     rcases hcase with ⟨rfl, -, -, ho, hfr, hJn⟩ | ⟨rfl, -, -, -, ho, hfr, i, hiS, hpre, hgt, heq⟩ |
       ⟨_, _, _, _, ⟨-, -, _, _, he, _⟩, _⟩ | ⟨d', w, rfl, -, ⟨ho, hfr, i, hiS, he, hpre, hgt⟩, -⟩
-    · have hval : breakPredVal (sliceLen (rangeLen lo hi false) K) (fun j => decide (sliceHead lo K j > t)) (fun j => decide (sliceHead lo K j = u)) true (fun j => .int (sliceHead lo K j)) = .bool true := firstStopVal_of_none hJn
-      erw [callBlockO_ok (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
-      rw [hval]
+    · erw [callBlockO_ok (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
+      rw [breakPredVal_none hJn]
       exact ⟨_, rfl, ho⟩
-    · have hval : breakPredVal (sliceLen (rangeLen lo hi false) K) (fun j => decide (sliceHead lo K j > t)) (fun j => decide (sliceHead lo K j = u)) true (fun j => .int (sliceHead lo K j)) = .bool false := by
-        rw [breakPredVal]; erw [firstStopVal_of_some hiS hpre (by simp [sliceAllNeStop]; omega)]
-        simp [hgt]
-      erw [callBlockO_ok (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
-      rw [hval]
+    · erw [callBlockO_ok (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
+      rw [breakPredVal_hit hiS hpre (by simpa using hgt) (by simp; omega)]
       exact ⟨_, rfl, ho⟩
     · cases he
     · cases he
-      have hval : breakPredVal (sliceLen (rangeLen lo hi false) K) (fun j => decide (sliceHead lo K j > t)) (fun j => decide (sliceHead lo K j = u)) true (fun j => .int (sliceHead lo K j)) = .int (sliceHead lo K i) := by
-        rw [breakPredVal]; erw [firstStopVal_of_some hiS hpre (by simp [sliceAllNeStop]; omega)]
-        simp [hgt]
       erw [callBlockO_brkOut (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
-      rw [hval]
+      rw [breakPredVal_brk hiS hpre (by simpa using hgt)]
       exact ⟨_, rfl, ho⟩
   obtain ⟨S2, hb, ho⟩ := hb
   exact ⟨_, table_call (m := RangeSliceConsAllNoneBreak.«range_slice_all_ne») rfl rfl hb, ho⟩
@@ -317,23 +310,16 @@ theorem range_cons_none_eq_call (k : Nat) (lo hi n t u : Int) (c : Ctx) (st : St
               exact ⟨by omega, hne⟩)
     rcases hcase with ⟨rfl, -, -, ho, hfr, hJn⟩ | ⟨rfl, -, -, -, ho, hfr, i, hiS, hpre, hgt, heq⟩ |
       ⟨_, _, _, _, ⟨-, -, _, _, he, _⟩, _⟩ | ⟨d', w, rfl, -, ⟨ho, hfr, i, hiS, he, hpre, hgt⟩, -⟩
-    · have hval : breakPredVal (rangeLen lo hi false + 1 - K) (fun j => decide (lo + j > t)) (fun j => decide (lo + j = u)) true (fun _ => .nil) = .bool true := firstStopVal_of_none hJn
-      erw [callBlockO_ok (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
-      rw [hval]
+    · erw [callBlockO_ok (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
+      rw [breakPredVal_none hJn]
       exact ⟨_, rfl, ho⟩
-    · have hval : breakPredVal (rangeLen lo hi false + 1 - K) (fun j => decide (lo + j > t)) (fun j => decide (lo + j = u)) true (fun _ => .nil) = .bool false := by
-        rw [breakPredVal]; erw [firstStopVal_of_some hiS hpre (by simp [consNoneEqStop]; omega)]
-        simp [hgt]
-      erw [callBlockO_ok (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
-      rw [hval]
+    · erw [callBlockO_ok (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
+      rw [breakPredVal_hit hiS hpre (by simpa using hgt) (by simp; omega)]
       exact ⟨_, rfl, ho⟩
     · cases he
     · cases he
-      have hval : breakPredVal (rangeLen lo hi false + 1 - K) (fun j => decide (lo + j > t)) (fun j => decide (lo + j = u)) true (fun _ => .nil) = .nil := by
-        rw [breakPredVal]; erw [firstStopVal_of_some hiS hpre (by simp [consNoneEqStop]; omega)]
-        simp [hgt]
       erw [callBlockO_brkOut (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
-      rw [hval]
+      rw [breakPredVal_brk hiS hpre (by simpa using hgt)]
       exact ⟨_, rfl, ho⟩
   obtain ⟨S2, hb, ho⟩ := hb
   exact ⟨_, table_call (m := RangeSliceConsAllNoneBreak.«range_cons_none_eq») rfl rfl hb, ho⟩

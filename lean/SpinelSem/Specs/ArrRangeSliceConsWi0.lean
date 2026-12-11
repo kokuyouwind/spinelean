@@ -34,11 +34,11 @@ theorem program_output (m : IntMode) :
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
-open SpinelSem.Specs.EnumrAllNoneBreak (breakPredVal firstStopVal firstStopVal_of_none firstStopVal_of_some breakIdxVal breakIdxVal_none breakIdxVal_hit
-  breakIdxVal_brk)
+open SpinelSem.Specs.EnumrAllNoneBreak (breakPredVal breakIdxVal breakIdxVal_none breakIdxVal_hit breakIdxVal_brk breakPredVal_brk breakPredVal_hit
+  breakPredVal_none)
 open SpinelSem.Specs.ArrHashSliceConsFindBreak (arrIndex_window_zero arrIndex_sliceAt_zero)
 open SpinelSem.Specs.RangeSliceConsAllNoneBreak (sliceHead arrIndex_sliceAt_range_zero arrIndex_window_range_zero)
-open SpinelSem.Specs.ArrHashSliceConsCountIndexBreak (breakCntVal cntPos cntPos_succ)
+open SpinelSem.Specs.ArrHashSliceConsCountIndexBreak (breakCntVal cntPos cntPos_succ breakCntVal_brk breakCntVal_none)
 
 /-- arr_range_slice_cons_wi0.rb のメソッド表。 -/
 def wi0Ms : Methods := [ArrRangeSliceConsWi0.«arr_cons_wi_any», ArrRangeSliceConsWi0.«arr_slice_wi_index»,
@@ -188,23 +188,16 @@ theorem arr_cons_wi_any_call (kk pa : Nat) (ys : List Value) (vf : Nat → Int) 
               exact ⟨by omega, hne⟩)
     rcases hcase with ⟨rfl, -, -, ho, hfr, hJn⟩ | ⟨rfl, -, -, -, ho, hfr, i, hiS, hpre, hgt, heq⟩ |
       ⟨_, _, _, _, ⟨-, -, _, _, he, _⟩, _⟩ | ⟨d', w', rfl, -, ⟨ho, hfr, i, hiS, he, hpre, hgt⟩, -⟩
-    · have hval : breakPredVal S (fun j => decide (vf j > t)) (fun j => decide (vf j = j)) false (fun j => .int (vf j)) = .bool false := firstStopVal_of_none hJn
-      erw [callBlockO_ok (st := ⟨E0, st.out, H2, st.frames⟩) hrun hfr]
-      rw [hval]
+    · erw [callBlockO_ok (st := ⟨E0, st.out, H2, st.frames⟩) hrun hfr]
+      rw [breakPredVal_none hJn]
       exact ⟨_, rfl, ho⟩
-    · have hval : breakPredVal S (fun j => decide (vf j > t)) (fun j => decide (vf j = j)) false (fun j => .int (vf j)) = .bool true := by
-        rw [breakPredVal]; erw [firstStopVal_of_some hiS hpre (by simp [consAnyStop]; omega)]
-        simp [hgt]
-      erw [callBlockO_ok (st := ⟨E0, st.out, H2, st.frames⟩) hrun hfr]
-      rw [hval]
+    · erw [callBlockO_ok (st := ⟨E0, st.out, H2, st.frames⟩) hrun hfr]
+      rw [breakPredVal_hit hiS hpre (by simpa using hgt) (by simp; omega)]
       exact ⟨_, rfl, ho⟩
     · cases he
     · cases he
-      have hval : breakPredVal S (fun j => decide (vf j > t)) (fun j => decide (vf j = j)) false (fun j => .int (vf j)) = .int (vf i) := by
-        rw [breakPredVal]; erw [firstStopVal_of_some hiS hpre (by simp [consAnyStop]; omega)]
-        simp [hgt]
       erw [callBlockO_brkOut (st := ⟨E0, st.out, H2, st.frames⟩) hrun hfr]
-      rw [hval]
+      rw [breakPredVal_brk hiS hpre (by simpa using hgt)]
       exact ⟨_, rfl, ho⟩
   obtain ⟨S2, hb, ho⟩ := hb
   exact ⟨_, table_call (m := ArrRangeSliceConsWi0.«arr_cons_wi_any») rfl rfl hb, ho⟩
@@ -453,23 +446,16 @@ theorem range_cons_wi_all_call (kk : Nat) (lo hi n t u : Int) (c : Ctx) (st : St
               exact ⟨by omega, hne⟩)
     rcases hcase with ⟨rfl, -, -, ho, hfr, hJn⟩ | ⟨rfl, -, -, -, ho, hfr, i, hiS, hpre, hgt, heq⟩ |
       ⟨_, _, _, _, ⟨-, -, _, _, he, _⟩, _⟩ | ⟨d', w', rfl, -, ⟨ho, hfr, i, hiS, he, hpre, hgt⟩, -⟩
-    · have hval : breakPredVal S (fun j => decide (lo + j > t)) (fun j => decide ((j : Int) = u)) true (fun j => .int j) = .bool true := firstStopVal_of_none hJn
-      erw [callBlockO_ok (st := ⟨E0, st.out, H2, st.frames⟩) hrun hfr]
-      rw [hval]
+    · erw [callBlockO_ok (st := ⟨E0, st.out, H2, st.frames⟩) hrun hfr]
+      rw [breakPredVal_none hJn]
       exact ⟨_, rfl, ho⟩
-    · have hval : breakPredVal S (fun j => decide (lo + j > t)) (fun j => decide ((j : Int) = u)) true (fun j => .int j) = .bool false := by
-        rw [breakPredVal]; erw [firstStopVal_of_some hiS hpre (by simp [consAllStop]; omega)]
-        simp [hgt]
-      erw [callBlockO_ok (st := ⟨E0, st.out, H2, st.frames⟩) hrun hfr]
-      rw [hval]
+    · erw [callBlockO_ok (st := ⟨E0, st.out, H2, st.frames⟩) hrun hfr]
+      rw [breakPredVal_hit hiS hpre (by simpa using hgt) (by simp; omega)]
       exact ⟨_, rfl, ho⟩
     · cases he
     · cases he
-      have hval : breakPredVal S (fun j => decide (lo + j > t)) (fun j => decide ((j : Int) = u)) true (fun j => .int j) = .int i := by
-        rw [breakPredVal]; erw [firstStopVal_of_some hiS hpre (by simp [consAllStop]; omega)]
-        simp [hgt]
       erw [callBlockO_brkOut (st := ⟨E0, st.out, H2, st.frames⟩) hrun hfr]
-      rw [hval]
+      rw [breakPredVal_brk hiS hpre (by simpa using hgt)]
       exact ⟨_, rfl, ho⟩
   obtain ⟨S2, hb, ho⟩ := hb
   exact ⟨_, table_call (m := ArrRangeSliceConsWi0.«range_cons_wi_all») rfl rfl hb, ho⟩
@@ -581,15 +567,13 @@ theorem range_slice_wi_count_call (kk : Nat) (lo hi n t u : Int) (c : Ctx) (st :
             by_cases hl : (i : Int) < u <;> simp [hl])
     rcases hcase with ⟨m, rfl, -, -, ho, hfr, hpre, hm⟩ | ⟨_, _, _, _, ⟨-, -, _, _, he, _⟩, _⟩ |
       ⟨d', w', rfl, -, ⟨ho, hfr, i, hiS, he, hpre, hgt⟩, -⟩
-    · have hval : breakCntVal S (fun j => decide (sliceHead lo K j > t)) (fun j => decide ((j : Int) < u)) (fun j => .int (sliceHead lo K j)) = .int (cntPos S (fun j => decide ((j : Int) < u))) := firstStopVal_of_none hpre
-      erw [callBlockO_ok (st := ⟨E0, st.out, H2, st.frames⟩) hrun hfr]
-      rw [hval, hm]
+    · erw [callBlockO_ok (st := ⟨E0, st.out, H2, st.frames⟩) hrun hfr]
+      rw [breakCntVal_none hpre, hm]
       exact ⟨_, rfl, ho⟩
     · cases he
     · cases he
-      have hval : breakCntVal S (fun j => decide (sliceHead lo K j > t)) (fun j => decide ((j : Int) < u)) (fun j => .int (sliceHead lo K j)) = .int (sliceHead lo K i) := firstStopVal_of_some hiS hpre (by simpa using hgt)
       erw [callBlockO_brkOut (st := ⟨E0, st.out, H2, st.frames⟩) hrun hfr]
-      rw [hval]
+      rw [breakCntVal_brk hiS hpre (by simpa using hgt)]
       exact ⟨_, rfl, ho⟩
   obtain ⟨S2, hb, ho⟩ := hb
   exact ⟨_, table_call (m := ArrRangeSliceConsWi0.«range_slice_wi_count») rfl rfl hb, ho⟩
