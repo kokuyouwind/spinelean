@@ -205,25 +205,18 @@ theorem ewi_all_below_call (k pa : Nat) (xs : List Int) (t : Int) (c : Ctx) (st 
     have hS : (xs.map Value.int).length = xs.length := by simp
     rcases hcase with ⟨rfl, -, -, ho, hfr, hJn⟩ | ⟨rfl, -, -, -, ho, hfr, i, hi, hpre, hneg, hge⟩ |
       ⟨_, _, _, _, ⟨-, -, _, _, he, _⟩, _⟩ | ⟨d', w, rfl, -, ⟨ho, hfr, i, hi, he, hpre, hneg⟩, -⟩
-    · have hval : breakPredVal xs.length (fun j => decide (xs.getD j 0 < 0)) (fun j => !decide (xs.getD j 0 < t)) true (fun j => .int j) = .bool true := firstStopVal_of_none (fun j hj => hJn j (by rw [hS]; exact hj))
-      erw [callBlockO_ok (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
-      rw [hval]
+    · erw [callBlockO_ok (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
+      rw [breakPredVal_none (fun j hj => hJn j (by rw [hS]; exact hj))]
       exact ⟨_, rfl, ho⟩
     · simp only [List.getD_eq_getElem?_getD] at hneg hge
-      have hval : breakPredVal xs.length (fun j => decide (xs.getD j 0 < 0)) (fun j => !decide (xs.getD j 0 < t)) true (fun j => .int j) = .bool false := by
-        rw [breakPredVal]; erw [firstStopVal_of_some hi hpre (by simp [allBelowStop]; omega)]
-        simp [hneg]
       erw [callBlockO_ok (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
-      rw [hval]
+      rw [breakPredVal_hit hi hpre (by simpa using hneg) (by simp; omega)]
       exact ⟨_, rfl, ho⟩
     · cases he
     · cases he
       simp only [List.getD_eq_getElem?_getD] at hneg
-      have hval : breakPredVal xs.length (fun j => decide (xs.getD j 0 < 0)) (fun j => !decide (xs.getD j 0 < t)) true (fun j => .int j) = .int i := by
-        rw [breakPredVal]; erw [firstStopVal_of_some hi hpre (by simp [allBelowStop]; omega)]
-        simp [hneg]
       erw [callBlockO_brkOut (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr]
-      rw [hval]
+      rw [breakPredVal_brk hi hpre (by simpa using hneg)]
       exact ⟨_, rfl, ho⟩
   obtain ⟨S2, hb, ho⟩ := hb
   exact ⟨_, table_call (m := EnumrAllNoneBreak.«ewi_all_below») rfl rfl hb, ho⟩
@@ -331,25 +324,18 @@ theorem wi_none_fixed_call (k pa : Nat) (xs : List Int) (c : Ctx) (st : St)
     have hS : ys.length = xs.length := hyl
     rcases hcase with ⟨rfl, -, -, ho, hfr, hJn⟩ | ⟨rfl, -, -, -, ho, hfr, i, hi, hpre, hneg, heq⟩ |
       ⟨_, _, _, _, ⟨-, -, _, _, he, _⟩, _⟩ | ⟨d', w', rfl, -, ⟨ho, hfr, i, hi, he, hpre, hneg⟩, -⟩
-    · have hval : breakPredVal xs.length (fun j => decide (xs.getD j 0 < 0)) (fun j => decide (xs.getD j 0 = 1 + j)) true (fun _ => .nil) = .bool true := firstStopVal_of_none (fun j hj => hJn j (by rw [hS]; exact hj))
-      erw [callBlockO_ok (st := ⟨E0, st.out, H2, st.frames⟩) hrun hfr]
-      rw [hval]
+    · erw [callBlockO_ok (st := ⟨E0, st.out, H2, st.frames⟩) hrun hfr]
+      rw [breakPredVal_none (fun j hj => hJn j (by rw [hS]; exact hj))]
       exact ⟨_, rfl, ho⟩
     · simp only [List.getD_eq_getElem?_getD] at hneg heq
-      have hval : breakPredVal xs.length (fun j => decide (xs.getD j 0 < 0)) (fun j => decide (xs.getD j 0 = 1 + j)) true (fun _ => .nil) = .bool false := by
-        rw [breakPredVal]; erw [firstStopVal_of_some hi hpre (by simp [wiNoneStop]; omega)]
-        simp [hneg]
       erw [callBlockO_ok (st := ⟨E0, st.out, H2, st.frames⟩) hrun hfr]
-      rw [hval]
+      rw [breakPredVal_hit hi hpre (by simpa using hneg) (by simp; omega)]
       exact ⟨_, rfl, ho⟩
     · cases he
     · cases he
       simp only [List.getD_eq_getElem?_getD] at hneg
-      have hval : breakPredVal xs.length (fun j => decide (xs.getD j 0 < 0)) (fun j => decide (xs.getD j 0 = 1 + j)) true (fun _ => .nil) = .nil := by
-        rw [breakPredVal]; erw [firstStopVal_of_some hi hpre (by simp [wiNoneStop]; omega)]
-        simp [hneg]
       erw [callBlockO_brkOut (st := ⟨E0, st.out, H2, st.frames⟩) hrun hfr]
-      rw [hval]
+      rw [breakPredVal_brk hi hpre (by simpa using hneg)]
       exact ⟨_, rfl, ho⟩
   obtain ⟨S2, hb, ho⟩ := hb
   exact ⟨_, table_call (m := EnumrAllNoneBreak.«wi_none_fixed») rfl rfl hb, ho⟩
