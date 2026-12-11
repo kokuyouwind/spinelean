@@ -1,0 +1,2 @@
+x = gets
+p x

@@ -194,6 +194,12 @@ coverage: $(LEAN_DEP)
 	$(CRUBY) harness/coverage.rb spinel --update
 	$(if $(CRUBY_BOOTSTRAPTEST),$(CRUBY) harness/coverage.rb bootstrap --update,@echo "coverage: CRUBY_BOOTSTRAPTEST がないので bootstraptest は飛ばしました")
 
+# Spinel の文法要素・組み込みクラスのメソッドごとに、意味論が CRuby と同じ結果を出すかを数える（harness/feature_coverage.rb）。
+# 試し書きを千本以上コンパイルするので make check には入れない。結果を docs/coverage/features.md に書く
+.PHONY: coverage-features
+coverage-features: $(LEAN_DEP)
+	$(CRUBY) harness/feature_coverage.rb --update
+
 # Spinel の upstream（matz/spinel の master）をビルドして、reports/ の下書き（SPINEL_BUG_REPORTS）と tests/programs が直ったか・壊れたかを見る。
 # make check には入れない（ネットワークと Spinel のビルドが要る）。前回の結果と比べるときは PREVIOUS=path/to/result.json
 .PHONY: upstream-check
