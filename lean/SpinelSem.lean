@@ -182,4 +182,5 @@ import SpinelSem.WiEachStopsLemmas
 import SpinelSem.WiRevEachLemmas
 import SpinelSem.WiSelfLemmas
 import SpinelSem.WithIndexLemmas
+import SpinelSem.WithIndexNoArgLemmas
 import SpinelSem.YieldProtocol
