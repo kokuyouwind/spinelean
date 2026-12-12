@@ -116,7 +116,7 @@ theorem arr_ewi_slice_any_call (kk pa : Nat) (ys : List Value) (vf : Nat → Int
     have hya2 : arrGet H2 pa = some ys := arrGet_append_list (arrGet_append_list hya _) _
     have hpack := arr_ewi_slice_chunkStopsETX (B := True) (X := False) (W := fun _ => False) (k := kk + 2)
       (a := n1) (b := n0) (ba := pa) (c := c) (h := H2)
-      aeMs_free (aeMs_nodef _ (by simp)) (fun _ hj => hj.elim) id id id hO hya2 hf2 hr2 hm2 ha2 hfuel hK hK'
+      aeMs_free (aeMs_nodef _ (by simp)) id id id hO hya2 hf2 hr2 hm2 ha2 hfuel hK hK'
     obtain ⟨r, s', hrun, hcase⟩ := enumr_pred_TXB (k := kk + 2) (a := n1) (h := H2) (g := blockName "Enumerator#any?")
       (f := "any?") (b0 := false) (stopT := true) builtinEnumTarget_enumrAny (by decide)
       (aeMs_nodef _ (by simp [blockName])) (ValsOther.of_meth hf2 hm2) (fun _ _ => trivial) hpack
@@ -290,7 +290,7 @@ theorem arr_ewi_slice_find_call (kk pa : Nat) (ys : List Value) (vf : Nat → In
     have hya2 : arrGet H2 pa = some ys := arrGet_append_list (arrGet_append_list hya _) _
     have hpack := arr_ewi_slice_chunkStopsETX (B := True) (X := False) (W := fun _ => False) (k := kk + 2)
       (a := n1) (b := n0) (ba := pa) (c := c) (h := H2)
-      aeMs_free (aeMs_nodef _ (by simp)) (fun _ hj => hj.elim) id id id hO hya2 hf2 hr2 hm2 ha2 hfuel hK hK'
+      aeMs_free (aeMs_nodef _ (by simp)) id id id hO hya2 hf2 hr2 hm2 ha2 hfuel hK hK'
     have hH2 : st.heap.length ≤ H2.length := by simp [H2, H1]
     obtain ⟨r, s', hrun, hcase⟩ := enumr_find_TXB (k := kk + 2) (a := n1) (h := H2)
       (aeMs_nodef _ (by simp)) (fun _ _ => trivial) hpack

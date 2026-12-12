@@ -118,7 +118,7 @@ theorem hash_ewi_slice_any_call (kk pa : Nat) (es : List (Value × Value)) (d : 
     have hO : EnumObj H2 n0 (.ref "Hash" pa) (.sym "each_with_index") .nil := hA.obj.append _
     have hpack := hash_ewi_slice_chunkStopsETX (B := True) (X := False) (W := fun _ => False) (k := kk)
       (a := n1) (b := n0) (ha := pa) (c := c) (h := H2)
-      (heMs_nodef _ (by simp)) (heMs_nodef _ (by simp)) (heMs_nodef _ (by simp)) (fun _ hj => hj.elim)
+      (heMs_nodef _ (by simp)) (heMs_nodef _ (by simp)) (heMs_nodef _ (by simp))
       id id id hO hf2 hr2 hm2 ha2 (hashGet_append_left (hashGet_append_left hh)) hfuel hfit hK hK'
     obtain ⟨r, s', hrun, hcase⟩ := enumr_pred_TXB (k := kk + 2) (a := n1) (h := H2) (g := blockName "Enumerator#any?")
       (f := "any?") (b0 := false) (stopT := true) builtinEnumTarget_enumrAny (by decide)
@@ -303,7 +303,7 @@ theorem hash_ewi_slice_find_call (kk pa : Nat) (es : List (Value × Value)) (d :
     have hO : EnumObj H2 n0 (.ref "Hash" pa) (.sym "each_with_index") .nil := hA.obj.append _
     have hpack := hash_ewi_slice_chunkStopsETX (B := True) (X := False) (W := fun _ => False) (k := kk)
       (a := n1) (b := n0) (ha := pa) (c := c) (h := H2)
-      (heMs_nodef _ (by simp)) (heMs_nodef _ (by simp)) (heMs_nodef _ (by simp)) (fun _ hj => hj.elim)
+      (heMs_nodef _ (by simp)) (heMs_nodef _ (by simp)) (heMs_nodef _ (by simp))
       id id id hO hf2 hr2 hm2 ha2 (hashGet_append_left (hashGet_append_left hh)) hfuel hfit hK hK'
     have hH2 : st.heap.length ≤ H2.length := by simp [H2, H1]
     obtain ⟨r, s', hrun, hcase⟩ := enumr_find_TXB (k := kk + 2) (a := n1) (h := H2)

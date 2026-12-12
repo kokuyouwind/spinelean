@@ -133,11 +133,11 @@ theorem EnumObj.lt {h : Heap} {a : Nat} {rv m g : Value} (hO : EnumObj h a rv m 
 /-- **`xs.each_with_index.each_slice(n)` の Enumerator の `%each_pack`**: `hash_ewi_slice_chunkStopsETX` の受け手が配列の形。
 番地 `b` の Enumerator が番地 `ba` の配列 `ys` の `each_with_index` を覚え、番地 `a` の Enumerator が `b` の `each_slice(n)`
 （`0 < n < 2^62`）を覚えていれば、`a` の `%each_pack` は、`[x, 番号]` を `n` 個ずつに区切った、呼び出しより後ろの新しい配列を順に渡す
-（`heldSliceR`。`j` 番目の区切りの `t` 番目の値は `ewiR ys M (j * n + t)`）。利用者のブロックは、呼び出しより前の番地のうち
-Enumerator と配列のほかの番地 `W` を書き換えてよい。 -/
+（`heldSliceR`。`j` 番目の区切りの `t` 番目の値は `ewiR ys M (j * n + t)`）。利用者のブロックは、
+Enumerator と配列のほかの番地 `W` を書き換えてよい（呼び出しより後ろの番地を入れてもよい。渡した区切りの配列とその中の配列も書き換えてよい）。 -/
 theorem arr_ewi_slice_chunkStopsETX {B X : Prop} {W : Nat → Prop} {ms : Methods} {k a b ba n : Nat}
     {fs : List (String × Value)} {ys : List Value} {g : Value} {c : Ctx} {h : Heap}
-    (hms : EnumrFree ms) (hms2 : NoDef ms "Enumerator#each_slice&") (hWt : ∀ j, W j → j < h.length)
+    (hms : EnumrFree ms) (hms2 : NoDef ms "Enumerator#each_slice&")
     (haW : ¬ W a) (hbW : ¬ W b) (hyW : ¬ W ba)
     (hO : EnumObj h b (.ref "Array" ba) (.sym "each_with_index") g) (hya : arrGet h ba = some ys)
     (hf : fieldsGet h a = some fs) (hrecv : Env.lookup fs enumrRecv = .ref "Enumerator" b)
@@ -147,7 +147,7 @@ theorem arr_ewi_slice_chunkStopsETX {B X : Prop} {W : Nat → Prop} {ms : Method
       [.ref "Enumerator" a] { c with blk := some y } s) (fun _ => True) h (sliceLen ys.length n)
       (heldSliceR (fun i M H v => ewiR ys M i H v) ys.length n h.length) :=
   enumr_slice_enumr_chunkStopsETX (hms "Enumerator#%each_pack&" (by decide)) haW hf hrecv hmeth harg
-    (enumr_each_slice_stopsETXM hms2 hn hn' hWt (fun _ hj => hj.elim)
+    (enumr_each_slice_stopsETXM hms2 hn hn' (fun _ hj => hj.elim)
       (fun _ _ _ _ _ _ hr hu hX => ewiR_stabM hr hu hX)
       (arr_ewi_pack_stopsETXM (k := k) hms (fun hx => hx.elim hbW (fun h => by have := hO.lt; omega))
         (fun hx => hx.elim hyW (fun h => by have := arrGet_lt hya; omega)) hO hya hfuel))
@@ -172,10 +172,11 @@ theorem arr_ewi_cons_chunkStopsETX {B X : Prop} {W : Nat → Prop} {ms : Methods
       (arr_ewi_pack_stopsETXM (k := k) hms (fun hx => hx.elim hbW (fun h => by have := hO.lt; omega))
         (fun hx => hx.elim hyW (fun h => by have := arrGet_lt hya; omega)) hO hya hfuel))
 
-/-- **`(lo..up).each_with_index.each_slice(n)` の Enumerator の `%each_pack`**: `arr_ewi_slice_chunkStopsETX` の受け手が Range の形。 -/
+/-- **`(lo..up).each_with_index.each_slice(n)` の Enumerator の `%each_pack`**: `arr_ewi_slice_chunkStopsETX` の受け手が Range の形
+（ブロックが書き換えてよい番地も同じ）。 -/
 theorem range_ewi_slice_chunkStopsETX {B X : Prop} {W : Nat → Prop} {ms : Methods} {k a b n : Nat}
     {fs : List (String × Value)} {lo up : Int} {x : Bool} {g : Value} {c : Ctx} {h : Heap}
-    (hms : EnumrFree ms) (hms2 : NoDef ms "Enumerator#each_slice&") (hWt : ∀ j, W j → j < h.length)
+    (hms : EnumrFree ms) (hms2 : NoDef ms "Enumerator#each_slice&")
     (haW : ¬ W a) (hbW : ¬ W b)
     (hO : EnumObj h b (.range lo up x) (.sym "each_with_index") g)
     (hf : fieldsGet h a = some fs) (hrecv : Env.lookup fs enumrRecv = .ref "Enumerator" b)
@@ -185,7 +186,7 @@ theorem range_ewi_slice_chunkStopsETX {B X : Prop} {W : Nat → Prop} {ms : Meth
       [.ref "Enumerator" a] { c with blk := some y } s) (fun _ => True) h (sliceLen (rangeVals lo up x).length n)
       (heldSliceR (fun i M H v => ewiR (rangeVals lo up x) M i H v) (rangeVals lo up x).length n h.length) :=
   enumr_slice_enumr_chunkStopsETX (hms "Enumerator#%each_pack&" (by decide)) haW hf hrecv hmeth harg
-    (enumr_each_slice_stopsETXM hms2 hn hn' hWt (fun _ hj => hj.elim)
+    (enumr_each_slice_stopsETXM hms2 hn hn' (fun _ hj => hj.elim)
       (fun _ _ _ _ _ _ hr hu hX => ewiR_stabM hr hu hX)
       (range_ewi_pack_stopsETXM (k := k) hms (fun hx => hx.elim hbW (fun h => by have := hO.lt; omega)) hO hfuel))
 
