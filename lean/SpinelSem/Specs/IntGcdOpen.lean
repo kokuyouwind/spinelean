@@ -98,12 +98,13 @@ theorem gcd_loop (x y : Int) (c : Ctx) (st : St) (a b : Nat) (hb : Fits c.mode (
   obtain ⟨s', rfl, rfl⟩ := hres
   rfl
 
-/-- メソッド表の `Integer#gcd` を呼ぶと `Int.gcd x y` を返し、状態を変えない。 -/
-theorem gcd_table (ms : Methods) (hms : ms.find? (methodKey "Integer" "gcd") = some gcdM) (k : Nat) (x y : Int)
+/-- `gcd` の本体は `Int.gcd x y` を返し、出力とヒープを変えない（メソッド表によらない。組み込みの `Integer#gcd` も同じ本体。
+`Specs/IntArrays.lean`）。 -/
+theorem gcd_body (ms : Methods) (k : Nat) (x y : Int)
     (c : Ctx) (st : St) (hx : Fits c.mode (x.natAbs : Int)) (hy : Fits c.mode (y.natAbs : Int))
     (hfuel : y.natAbs < c.fuel) :
-    table ms (k + 1) (methodKey "Integer" "gcd") [.int x, .int y] c st = (.ok (.int (Int.gcd x y : Int)), st) := by
-  refine table_call_pure (m := gcdM) (gcdSt st x y (Int.gcd x y) 0) hms rfl ?_ rfl
+    denote (table ms k) gcdM.body c { st with env := gcdM.params.zip [.int x, .int y] } =
+      (.ok (.int (Int.gcd x y : Int)), gcdSt st x y (Int.gcd x y) 0) := by
   show denote _ IntGcdOpen.Integer.«gcd».body _ _ = _
   rw [IntGcdOpen.Code.Integer.«gcd_eq»]
   have hp : gcdM.params = [selfKey, "other"] := rfl
@@ -121,6 +122,13 @@ theorem gcd_table (ms : Methods) (hms : ms.find? (methodKey "Integer" "gcd") = s
     simp only [hx0, hy0, ite_true, ite_false, selfKey] at hloop
     rw [hloop]
     simp [Env.lookup, List.lookup, Int.gcd]
+
+/-- メソッド表の `Integer#gcd` を呼ぶと `Int.gcd x y` を返し、状態を変えない。 -/
+theorem gcd_table (ms : Methods) (hms : ms.find? (methodKey "Integer" "gcd") = some gcdM) (k : Nat) (x y : Int)
+    (c : Ctx) (st : St) (hx : Fits c.mode (x.natAbs : Int)) (hy : Fits c.mode (y.natAbs : Int))
+    (hfuel : y.natAbs < c.fuel) :
+    table ms (k + 1) (methodKey "Integer" "gcd") [.int x, .int y] c st = (.ok (.int (Int.gcd x y : Int)), st) :=
+  table_call_pure (m := gcdM) _ hms rfl (gcd_body ms k x y c st hx hy hfuel) rfl
 
 /-- **`x.gcd(y)` の仕様**: 整数 x, y について、`class Integer` で足した `gcd` は `Int.gcd x y` を返し、状態を変えない
 （|x|, |y| がモードの範囲に収まり、|y| が while の上限 `c.fuel` より小さい）。 -/

@@ -249,6 +249,8 @@ def excParent : String → Option String
   | "RuntimeError" => some "StandardError"
   | "FrozenError" => some "RuntimeError"
   | "ArgumentError" => some "StandardError"
+  -- `Integer#digits` の負の受け手（docs/decisions/2026-12-13-int-arrays.md）
+  | "Math::DomainError" => some "StandardError"
   | "TypeError" => some "StandardError"
   | "ZeroDivisionError" => some "StandardError"
   | "NameError" => some "StandardError"
@@ -1697,7 +1699,8 @@ def intArefE (mode : IntMode) (r : Int) : Except Error Value :=
 /-! ## Integer の残りのメソッド（docs/decisions/2026-12-13-int-more.md）
 
 CRuby 4.0.4 の numeric.c・complex.c・rational.c・compar.c（Comparable#between?・clamp）を写した。結果が配列になるもの
-（`digits`・`divmod`・`coerce`・`gcdlcm`）と Rational・Complex を返すものはまだ足していない。 -/
+（`digits`・`divmod`・`coerce`・`gcdlcm`）と `gcd`・`lcm` は、本体を意味論の式で書いた `intArrMethods`
+（docs/decisions/2026-12-13-int-arrays.md）。Rational・Complex を返すものはまだ足していない。 -/
 
 /-- Comparable の比べ方（compar.c の `cmpint`）: `x <=> w` の符号。比べられない（NaN）なら ArgumentError。
 相手が数でないものは意味論の対象外（CRuby は相手の `coerce` を呼ぶことがある）。 -/
@@ -1795,6 +1798,34 @@ def intToSBase (n b : Int) : Except Error Value :=
 /-- `Math::PI`（Integer#angle の負の数の値）。 -/
 def floatPi : Float.Model := Float.Model.ofBits 0x400921FB54442D18
 
+/-- 倍精度が無限大か。 -/
+def isInfF (f : Float.Model) : Bool :=
+  match f.unpack with
+  | .infinity _ => true
+  | _ => false
+
+/-- CRuby の `flodivmod`（numeric.c）の商（Integer にする前の倍精度）。右辺が 0 なら `none`（ZeroDivisionError）。
+余りは `floatMod` と同じ値で、符号を合わせるとき（`modNeedsAdjust`）に商から 1 を引く。 -/
+def floDivmodQ (cruby : Bool) (x y : Float.Model) : Option Float.Model :=
+  if y.isNaN then some y
+  else if isZero y then none
+  else
+    let m := if isZero x || (isInfF y && !isInfF x) then x else cFmod x y
+    let d := if isInfF x && !isInfF y then x else cRound ((x - m) / y)
+    some (if modNeedsAdjust cruby m y then d - floatOne else d)
+
+/-- `n.divmod(w)` の商（`intArrMethods` の `divmod` が `%divmod_q` の名前で呼ぶ。余りは `modulo`）。Integer の w は `div`、
+Float の w は `flodivmod` の商を Integer にしたもの（NaN・無限大は FloatDomainError。`div` とは値が違うことがある:
+`1.divmod(0.1)` は `[9, 0.09999999999999995]` だが `1.div(0.1)` は 10）。ほかの w は `/` と同じ TypeError。 -/
+def intDivmodQE (mode : IntMode) (n : Int) (w : Value) : Except Error Value :=
+  match w with
+  | .int b => intBinOp mode .div n b
+  | .float y =>
+    match floDivmodQ (decide (mode = .cruby)) (intToFloat n) y with
+    | none => .error (.exc "ZeroDivisionError" "divided by 0")
+    | some d => floatToInt mode .trunc d
+  | w => evalBinOp mode .div (.int n) w
+
 /-- Integer の値の、`evalSend` の場合の並びにないメソッド。ほかは `evalUnary`。 -/
 def intSendMore (mode : IntMode) (n : Int) : String → List Value → Except Error Value
   | "positive?", [] => .ok (.bool (decide (0 < n)))
@@ -1846,6 +1877,7 @@ def intSendMore (mode : IntMode) (n : Int) : String → List Value → Except Er
   | "pow", [e, m] => intPowModE n e m
   | "fdiv", [w] => intFdivE n w
   | "to_s", [.int b] => intToSBase n b
+  | "%divmod_q", [w] => intDivmodQE mode n w
   | f, [w] =>
     if f = "div" ∨ f = "remainder" ∨ f = "ceildiv" ∨ f = "**" ∨ f = "pow" then intDivArgErr mode f n w
     else if f = "&" ∨ f = "|" ∨ f = "^" then .error (.exc "TypeError" s!"{w.className} can't be coerced into Integer")
@@ -2369,7 +2401,9 @@ def builtinMethodNames : String → List String
       "&", "|", "^", "<<", ">>", "[]", "bit_length", "allbits?", "anybits?", "nobits?",
       -- docs/decisions/2026-12-13-int-more.md
       "magnitude", "next", "ord", "to_i", "to_int", "numerator", "real", "conj", "conjugate", "denominator", "imag",
-      "imaginary", "real?", "angle", "arg", "phase", "abs2", "size", "eql?", "===", "between?", "clamp", "**", "pow", "fdiv"]
+      "imaginary", "real?", "angle", "arg", "phase", "abs2", "size", "eql?", "===", "between?", "clamp", "**", "pow", "fdiv",
+      -- docs/decisions/2026-12-13-int-arrays.md（`divmod` の商。`%` を含む名前は Ruby では定義できない）
+      "%divmod_q"]
   | "Float" => ["initialize", "to_f", "to_s", "to_i", "floor", "ceil", "round", "truncate", "inspect", "+@",
       -- docs/decisions/2026-12-11-float-queries.md（`floatSendMore`）
       "abs", "magnitude", "zero?", "positive?", "negative?", "nonzero?", "integer?", "finite?", "infinite?", "nan?", "abs2",
@@ -6449,6 +6483,78 @@ def loopM (used : Bool) : MethodDef :=
           [.send (.var loopStopVar) "%result" []]
       else .rescue (.whileLoop (.bool true) (.yield [])) [{ classes := ["StopIteration"], var := none }] [.nil] }
 
+/-! ### Integer の配列を返すメソッドと gcd・lcm（docs/decisions/2026-12-13-int-arrays.md）
+
+`digits`・`divmod`・`coerce`・`gcd`・`lcm`・`gcdlcm` は、本体を意味論の式で書いて組み込みのメソッドの表（`builtinEnumTable`）に置く。
+名前は `builtinMethodNames` に入れないので、呼び出しは開いたクラスに足したメソッドと同じ道（`primSendO` の `inv`）を通り、
+`invokeO` はプログラムのメソッド表を先に探す。プログラムが `class Integer` で同じ名前を定義していればそちらが呼ばれ、
+CRuby で組み込みのメソッドを定義し直したときと同じになる（tests/programs/int_gcd_open.rb）。
+`lcm`・`gcdlcm` の中の最大公約数は `%gcd`・`%lcm`（Ruby では定義できない名前）を呼ぶので、定義し直した `gcd` は使わない（CRuby と同じ）。 -/
+
+/-- 本体の引数（`intArrMethods`。`gcd`・`lcm` は Spinel の builtins/integer.rb と同じ名前にする）。 -/
+def intArgO : String := "other"
+
+/-- `gcd` の本体。Spinel の builtins/integer.rb の `Integer#gcd` と同じ式（tests/programs/int_gcd_open.rb を読んだ形と一致する）。
+Integer でない引数は TypeError「not an integer」（CRuby も同じ）。 -/
+def intGcdE : Expr :=
+  .ite (.isA (.var intArgO) "Integer")
+    (.seq (.assign "a" (.ite (.binop .lt .self (.int 0)) (.neg .self) .self))
+      (.seq (.assign "b" (.ite (.binop .lt (.var intArgO) (.int 0)) (.neg (.var intArgO)) (.var intArgO)))
+        (.seq (.whileLoop (.binop .ne (.var "b") (.int 0)) (.masgn [.var "a", .var "b"] [.var "b", .binop .mod (.var "a") (.var "b")]))
+          (.var "a"))))
+    (.raiseC "TypeError" (.str "not an integer"))
+
+/-- `lcm` の本体。Spinel の `Integer#lcm` と同じ式だが、最大公約数は定義し直せない `%gcd` で求める（どちらかが 0 なら 0、
+ほかは `|self| / gcd * |other|`）。 -/
+def intLcmE : Expr :=
+  .ite (.isA (.var intArgO) "Integer")
+    (.ite (.orOp (.binop .eq .self (.int 0)) (.binop .eq (.var intArgO) (.int 0))) (.int 0)
+      (.seq (.assign "g" (.send .self "%gcd" [.var intArgO]))
+        (.seq (.assign "a" (.ite (.binop .lt .self (.int 0)) (.neg .self) .self))
+          (.seq (.assign "b" (.ite (.binop .lt (.var intArgO) (.int 0)) (.neg (.var intArgO)) (.var intArgO)))
+            (.binop .mul (.binop .div (.var "a") (.var "g")) (.var "b"))))))
+    (.raiseC "TypeError" (.str "not an integer"))
+
+/-- `digits(base = 10)`。CRuby の `rb_int_digits` と同じ順に、負の受け手は Math::DomainError、負の base は「negative radix」、
+2 未満の base は「invalid radix」の ArgumentError。0 は `[0]`。Integer でない base は意味論の対象外（CRuby は Float を切り捨てて使う）。 -/
+def intDigitsE : Expr :=
+  .ite (.binop .lt .self (.int 0)) (.raiseC "Math::DomainError" (.str "out of domain"))
+    (.ite (.isA (.var intArgO) "Integer")
+      (.ite (.binop .lt (.var intArgO) (.int 0)) (.raiseC "ArgumentError" (.str "negative radix"))
+        (.ite (.binop .lt (.var intArgO) (.int 2)) (.raiseC "ArgumentError" (.interp [.str "invalid radix ", .var intArgO]))
+          (.ite (.binop .eq .self (.int 0)) (.arr [.int 0])
+            (.seq (.assign "r" (.arr []))
+              (.seq (.assign "n" .self)
+                (.seq (.whileLoop (.binop .gt (.var "n") (.int 0))
+                    (.seq (.send (.var "r") "push" [.binop .mod (.var "n") (.var intArgO)])
+                      (.assign "n" (.binop .div (.var "n") (.var intArgO)))))
+                  (.var "r")))))))
+      (outOfModelE "Integer#digits with a base that is not an Integer"))
+
+/-- `coerce(o)`。Integer は `[o, self]`、Float は `[o, self.to_f]`、nil・true・false は TypeError。
+String（CRuby は `Float(o)` で読む）などほかの値は意味論の対象外。 -/
+def intCoerceE : Expr :=
+  .ite (.isA (.var intArgO) "Integer") (.arr [.var intArgO, .self])
+    (.ite (.isA (.var intArgO) "Float") (.arr [.var intArgO, .send .self "to_f" []])
+      (.ite (.orOp (.binop .eq (.var intArgO) .nil) (.orOp (.binop .eq (.var intArgO) (.bool true)) (.binop .eq (.var intArgO) (.bool false))))
+        (.raiseC "TypeError" (.interp [.str "can't convert ", .send (.var intArgO) "inspect" [], .str " into Float"]))
+        (outOfModelE "Integer#coerce with an argument that is not a number, nil, true or false")))
+
+/-- Integer の配列を返すメソッドと `gcd`・`lcm` の表。 -/
+def intArrMethods : Methods :=
+  [enumMethod "Integer" "digits" [intArgO] [.int 10] intDigitsE,
+   enumMethod "Integer" "divmod" [intArgO] []
+     (.arr [.send .self "%divmod_q" [.var intArgO], .send .self "modulo" [.var intArgO]]),
+   enumMethod "Integer" "coerce" [intArgO] [] intCoerceE,
+   enumMethod "Integer" "gcd" [intArgO] [] intGcdE,
+   enumMethod "Integer" "%gcd" [intArgO] [] intGcdE,
+   enumMethod "Integer" "lcm" [intArgO] [] intLcmE,
+   enumMethod "Integer" "%lcm" [intArgO] [] intLcmE,
+   enumMethod "Integer" "gcdlcm" [intArgO] []
+     (.ite (.isA (.var intArgO) "Integer")
+       (.arr [.send .self "%gcd" [.var intArgO], .send .self "%lcm" [.var intArgO]])
+       (.raiseC "TypeError" (.str "not an integer")))]
+
 /-- 組み込みのクラスの Enumerable の本体の表。 -/
 def builtinEnumTable : Methods :=
   builtinEnumMethods "Array" ++ builtinEnumMethods "Range" ++ builtinEnumMethods "Hash" ++
@@ -6459,7 +6565,9 @@ def builtinEnumTable : Methods :=
     -- ArithmeticSequence
     aseqMethods ++
     -- String の Range のブロックなしの `step`
-    [strStepEnumrM]
+    [strStepEnumrM] ++
+    -- Integer の配列を返すメソッドと gcd・lcm
+    intArrMethods
 
 /-- 名前 `f` の呼び出し先を組み込みのクラスの Enumerable の本体から探す。`blockName g` の形ならブロックつき（`true`）。 -/
 def builtinEnumTarget? (f : String) : Option (MethodDef × Bool) :=
