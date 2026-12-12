@@ -74,7 +74,10 @@ module SpinelAst
   # docs/decisions/2026-12-02-builtin-enum.md: Array・Range・Hash の値に、ブロックあり・なしで呼べる Enumerable のメソッド。
   # 組み込みのメソッドが扱わない名前は、意味論が Enumerable の本体（enumFallback）を呼ぶ。クラスによって扱わない名前は意味論の対象外
   # docs/decisions/2026-12-03-array-index-delete-uniq.md: Array#index（`find_index` と同じ）とブロックつきの Array#delete
-  BUILTIN_ENUM_SENDS = (ENUMERABLE_METHODS + %w[index delete]).freeze
+  # docs/decisions/2026-12-12-array-block-methods.md: Array が自分で定義するブロックをとるメソッド（意味論の aryBlockMethods）
+  ARRAY_BLOCK_METHODS = %w[map! collect! select! filter! keep_if reject! delete_if each_index sort_by! rindex uniq!
+                           bsearch bsearch_index combination permutation].freeze
+  BUILTIN_ENUM_SENDS = (ENUMERABLE_METHODS + %w[index delete] + ARRAY_BLOCK_METHODS).freeze
   # ブロックつきで読む組み込みメソッド（docs/decisions/2026-11-30-heap-array-block.md ほか）
   BLOCK_SENDS = %w[each map times each_pair select filter reject sum count inject reduce each_with_index
                    upto downto each_char each_slice each_with_object step with_index].freeze
