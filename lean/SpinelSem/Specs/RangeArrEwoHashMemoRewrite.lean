@@ -61,7 +61,7 @@ theorem fits_fmod {m : IntMode} {k : Int} (hk : 0 < k) (hkf : Fits m k) (x : Int
 `range_mod_until(lo, up, k, t)` は `m = {}` のあと
 `(lo..up).each_with_object(m).any? { |x, w| break nil if x < 0; w[x % k] = x; x > t }` を呼び、最後に `m.size` を返す。
 キーの余りは `k` 個ごとに同じものに戻るので、2巡目からは `hashInsert` が値だけを置き換える。memo の組は
-`setL [] (余り) (値) 0 i`（`HashMemoRewriteLemmas`）で、組の数は `keyCnt_fmod` で `i` と `k` の小さいほうになる。
+`setL [] (余り) (値) 0 i`（`HashMemoRewriteLemmas`）で、組の数は `distinctCnt_fmod` で `i` と `k` の小さいほうになる。
 -/
 
 /-- **`range_mod_until` の仕様**: `range_mod_until(lo, up, k, t)`（`0 < k`）は、Range `lo..up` の値を先頭から `k` で割った余りを
@@ -190,7 +190,7 @@ theorem range_mod_until_call (kk : Nat) (lo up k t : Int) (c : Ctx) (st : St) (h
         dispatch (table hrMs (kk + 7)) (.ref "Hash" q) "size" [] c ⟨E1, o, H, st.frames⟩ =
           (.ok (.int (min i k.toNat : Nat)), ⟨E1, o, H, st.frames⟩) := by
       intro i H o hm
-      rw [dispatch_hash]; simp [hashSendO, show hashGet H q = _ from hm, length_setL_int, f, keyCnt_fmod hk]
+      rw [dispatch_hash]; simp [hashSendO, show hashGet H q = _ from hm, length_setL_int, f, distinctCnt_fmod hk]
     rcases hcase with ⟨rfl, -, -, ho, hfr, hJn, hq⟩ | ⟨rfl, -, -, -, ho, hfr, i, hi, hpre, hb, hh, hq⟩ |
       ⟨_, _, _, _, ⟨-, -, _, _, he, _⟩, _⟩ | ⟨d', w, rfl, -, ⟨ho, hfr, i, hi, he, hpre, hb, hq⟩, -⟩
     · erw [callBlockO_ok (st := ⟨E1, st.out, H1, st.frames⟩) hrun hfr]
@@ -371,7 +371,7 @@ theorem parity_seen_count_call (kk pa : Nat) (xs : List Int) (c : Ctx) (st : St)
 
 `all_residues_index(xs)` は `m = {}` のあと
 `xs.each_with_object(m).find_index { |x, w| break nil if x < 0; w[x % 3] = x; w.size == 3 }` を返す。ブロックが読む
-`w.size` は、それまでの要素の余りの違うものの数（`length_setL_int`・`keyCnt`）。
+`w.size` は、それまでの要素の余りの違うものの数（`length_setL_int`・`distinctCnt`）。
 -/
 
 /-- **`all_residues_index` の仕様**: 番地 `pa` の整数の配列 `xs` について、`all_residues_index(xs)` は、負の要素に出会う前に、先頭から
@@ -382,10 +382,10 @@ theorem all_residues_index_call (kk pa : Nat) (xs : List Int) (c : Ctx) (st : St
     (hfit : ∀ j : Nat, j ≤ xs.length → Fits c.mode (j : Int)) :
     ∃ st', table hrMs (kk + 8) "all_residues_index" [.ref "Array" pa] c st =
       (.ok (breakIdxVal xs.length (fun j => decide (xs.getD j 0 < 0))
-        (fun j => decide (keyCnt (fun j => (xs.getD j 0).fmod 3) (j + 1) = 3))), st') ∧ st'.out = st.out := by
+        (fun j => decide (distinctCnt (fun j => (xs.getD j 0).fmod 3) (j + 1) = 3))), st') ∧ st'.out = st.out := by
   let f : Nat → Int := fun j => (xs.getD j 0).fmod 3
   let brk : Nat → Bool := fun j => decide (xs.getD j 0 < 0)
-  let hit : Nat → Bool := fun j => decide (keyCnt f (j + 1) = 3)
+  let hit : Nat → Bool := fun j => decide (distinctCnt f (j + 1) = 3)
   have hb : ∃ S2, denote (table hrMs (kk + 7)) RangeArrEwoHashMemoRewrite.«all_residues_index».body c
         { st with env := ["xs"].zip [Value.ref "Array" pa] } =
         (.ok (breakIdxVal xs.length brk hit), S2) ∧ S2.out = st.out := by
@@ -475,7 +475,7 @@ theorem all_residues_index_call (kk pa : Nat) (xs : List Int) (c : Ctx) (st : St
           have hsz : hashSendO q "size" [] ⟨("w", Value.ref "Hash" q) :: ("x", Value.int xs[i]) :: E1, s.out, s.heap.set q
               (.hash (hashInsert (setL [] (fun j => .int (f j)) (fun j => .int (xs.getD j 0)) 0 i) (.int (f i))
                 (.int xs[i])) .nil 0), st.frames⟩ =
-              (.ok (.int (keyCnt f (i + 1))), ⟨("w", Value.ref "Hash" q) :: ("x", Value.int xs[i]) :: E1, s.out,
+              (.ok (.int (distinctCnt f (i + 1))), ⟨("w", Value.ref "Hash" q) :: ("x", Value.int xs[i]) :: E1, s.out,
                 s.heap.set q (.hash (hashInsert (setL [] (fun j => .int (f j)) (fun j => .int (xs.getD j 0)) 0 i)
                   (.int (f i)) (.int xs[i])) .nil 0), st.frames⟩) := by
             have hq' := hm1
@@ -489,15 +489,15 @@ theorem all_residues_index_call (kk pa : Nat) (xs : List Int) (c : Ctx) (st : St
           · intro ht
             refine ⟨ho, by simp [restoreVars, E1, E0, Env.set, List.lookup, List.filter], hi', hJ,
               by simp [brk, List.getElem?_eq_getElem hi', hneg], ?_⟩
-            by_cases he : keyCnt f (i + 1) = 3
+            by_cases he : distinctCnt f (i + 1) = 3
             · simp [hit, he]
-            · simp [show ¬ ((keyCnt f (i + 1) : Int) = 3) by omega] at ht
+            · simp [show ¬ ((distinctCnt f (i + 1) : Int) = 3) by omega] at ht
           · intro ht
             refine ⟨ho, by simp [restoreVars, E1, E0, Env.set, List.lookup, List.filter], ?_, hm1⟩
             intro j hj
             rcases Nat.lt_succ_iff_lt_or_eq.1 hj with hj | rfl
             · exact hJ j hj
-            · by_cases he : keyCnt f (j + 1) = 3
+            · by_cases he : distinctCnt f (j + 1) = 3
               · simp [he] at ht
               · simp [brk, hit, he, List.getElem?_eq_getElem hi', hneg])
     rcases hcase with ⟨rfl, -, -, ho, hfr, hJn, -⟩ | ⟨i, rfl, -, -, -, ho, hfr, hiS, hpre, hb, hh⟩ |

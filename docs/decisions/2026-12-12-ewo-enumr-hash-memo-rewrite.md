@@ -12,9 +12,9 @@ docs/decisions/2026-12-12-ewo-enumr-hash-memo.md では、`each_with_object(memo
 重ねたもの）のまま持ち、キーの関数 `f : Nat → Int` の言葉で読み直す補題を新しい `HashMemoRewriteLemmas` に置いた。
 
 - `lookup_setL_int`: キー `k` の検索は、最後に `k` を書いた位置 `lastHit f k i` の値
-- `length_setL_int`: 組の数は、違うキーの数 `keyCnt f i`
+- `length_setL_int`: 組の数は、違うキーの数 `distinctCnt f i`
 - `lookup_setL_cnt`: `w[k] += 1` の形（値がそれまでに書いた回数）なら、既定値 0 で補った検索はキーを書いた回数 `hitCnt f k i`
-- `keyCnt_fmod`: 続いた整数 `lo, lo + 1, …` を `k` で割った余り（`Int.fmod`、`0 < k`）の違うものの数は、整数の数と `k` の小さいほう
+- `distinctCnt_fmod`: 続いた整数 `lo, lo + 1, …` を `k` で割った余り（`Int.fmod`、`0 < k`）の違うものの数は、整数の数と `k` の小さいほう
 
 土台は整数のキーの `hashInsert` の検索と長さ（`lookup_hashInsert_int`・`length_hashInsert_int`）。キーが整数なら `keyNorm` は何もしないので、
 `hashLookup` は `List.lookup` で言える。

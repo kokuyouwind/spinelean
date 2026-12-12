@@ -9,10 +9,10 @@ Hash の組 `setL [] (fun j => .int (f j)) w 0 i`（`ElemsEachSetLemmas`）を�
 `k` を書いた位置の値になる。
 
 - `lastHit f k i`: `j < i` のうち `f j = k` となる最後の `j`
-- `keyCnt f i`: `f 0`, …, `f (i - 1)` のうち違うものの数
+- `distinctCnt f i`: `f 0`, …, `f (i - 1)` のうち違うものの数
 - `hitCnt f k i`: `j < i` のうち `f j = k` となる `j` の数
 - `lookup_setL_int`・`length_setL_int`・`lookup_setL_cnt`: 組の列の検索と長さ
-- `keyCnt_fmod`: 続いた整数を `k` で割った余り（`Int.fmod`）の違うものの数は、整数の数と `k` の小さいほう
+- `distinctCnt_fmod`: 続いた整数を `k` で割った余り（`Int.fmod`）の違うものの数は、整数の数と `k` の小さいほう
 -/
 
 namespace SpinelSem
@@ -92,9 +92,9 @@ theorem lastHit_eq_none {f : Nat → Int} {k : Int} {i : Nat} : lastHit f k i = 
         fun hall j hj => hall j (by omega)⟩
 
 /-- **違うキーの数**: `f 0`, …, `f (i - 1)` のうち、それより前に出ていないものの数。 -/
-def keyCnt (f : Nat → Int) : Nat → Nat
+def distinctCnt (f : Nat → Int) : Nat → Nat
   | 0 => 0
-  | i + 1 => keyCnt f i + if (lastHit f (f i) i).isSome then 0 else 1
+  | i + 1 => distinctCnt f i + if (lastHit f (f i) i).isSome then 0 else 1
 
 /-- **キー `k` を書いた回数**: `j < i` のうち `f j = k` となる `j` の数。 -/
 def hitCnt (f : Nat → Int) (k : Int) : Nat → Nat
@@ -113,12 +113,12 @@ theorem lookup_setL_int (f : Nat → Int) (w : Nat → Value) (i : Nat) (k : Int
 
 /-- 組の列の長さは、違うキーの数。 -/
 theorem length_setL_int (f : Nat → Int) (w : Nat → Value) (i : Nat) :
-    (setL [] (fun j => .int (f j)) w 0 i).length = keyCnt f i := by
+    (setL [] (fun j => .int (f j)) w 0 i).length = distinctCnt f i := by
   induction i with
   | zero => rfl
   | succ i ih =>
     rw [setL_succ, length_hashInsert_int, ih]
-    simp only [Nat.zero_add, lookup_setL_int, keyCnt, Option.isSome_map]
+    simp only [Nat.zero_add, lookup_setL_int, distinctCnt, Option.isSome_map]
 
 /-- 書いた回数を値にした組の列（`h[k] += 1` の形）: キー `k` の検索の値は、既定値 0 で補えば `k` を書いた回数。 -/
 theorem lookup_setL_cnt (f : Nat → Int) (i : Nat) (k : Int) :
@@ -174,12 +174,12 @@ theorem fmod_add_self {lo k : Int} (i : Int) (hk : 0 < k) : (lo + i + k).fmod k 
 
 /-- **続いた整数の余りの違うものの数**: `lo, lo + 1, …, lo + i - 1` を `k` で割った余り（`Int.fmod`、`0 < k`）の違うものの数は、
 `i` と `k` の小さいほう。 -/
-theorem keyCnt_fmod {lo k : Int} (hk : 0 < k) (i : Nat) :
-    keyCnt (fun j => (lo + j).fmod k) i = min i k.toNat := by
+theorem distinctCnt_fmod {lo k : Int} (hk : 0 < k) (i : Nat) :
+    distinctCnt (fun j => (lo + j).fmod k) i = min i k.toNat := by
   induction i with
-  | zero => simp [keyCnt]
+  | zero => simp [distinctCnt]
   | succ i ih =>
-    simp only [keyCnt, ih]
+    simp only [distinctCnt, ih]
     by_cases hik : (i : Int) < k
     · have hn : lastHit (fun j => (lo + j).fmod k) ((lo + i).fmod k) i = none :=
         lastHit_eq_none.2 fun j hj => fmod_consec_ne hk hj (by omega)
