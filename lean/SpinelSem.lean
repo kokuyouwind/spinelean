@@ -4,6 +4,7 @@ import SpinelSem.ArrFindLemmas
 import SpinelSem.ArrIterGrowLemmas
 import SpinelSem.ArrSliceEnumrLemmas
 import SpinelSem.ArrSliceGrowLemmas
+import SpinelSem.ArrayBlockLemmas
 import SpinelSem.ArrayEqLemmas
 import SpinelSem.ArrayFirstLastLemmas
 import SpinelSem.ArrayIndexLemmas

@@ -5605,6 +5605,9 @@ def builtinEnumBlockNames : String → List String
       "index", "delete", "uniq",
       -- Array#reverse_each（`aryReverseEachM`）
       "reverse_each",
+      -- Array が自分で定義するブロックをとるメソッド（`aryBlockMethods`）
+      "map!", "collect!", "select!", "filter!", "keep_if", "reject!", "delete_if", "each_index", "sort_by!", "rindex", "uniq!",
+      "min", "max", "bsearch", "bsearch_index", "combination", "permutation",
       chunkWhileName, sliceWhenName, chunkName,
       -- ブロックを覚える chunk などの本体と、組の配列のメソッド
       "%chunk_p", "%chunk_while_p", "%slice_when_p", "%chunk_y", "%chunk_while_y", "%slice_when_y",
@@ -5718,6 +5721,228 @@ def aryWhileMethods : Methods :=
    enumMethod "Array" "drop_while" [] [] (aryWhileBody "drop_while" "%drop"),
    aryIndexM, aryDeleteBlkM, aryUniqM, aryReverseEachM]
 
+/-! ### Array のブロックをとるメソッドの続き（docs/decisions/2026-12-12-array-block-methods.md）
+
+CRuby 4.0.4 の array.c と同じ手順を、添字 `%i` で配列をその都度読む繰り返しで書く（ブロックが配列を書き換えても
+CRuby と同じところを読む）。ブロックなしの呼び出し（CRuby は Enumerator を返す）は意味論の対象外。 -/
+
+/-- `x += 1`。 -/
+def aryIncE (x : String) : Expr := .assign x (.binop .add (.var x) (.int 1))
+
+/-- `self[i]`。 -/
+def arySelfAtE (i : Expr) : Expr := .send .self "[]" [i]
+
+/-- Array#map!・collect!（`rb_ary_collect_bang`）: 添字ごとに `self[i] = yield(self[i])`。self を返す。 -/
+def aryMapBangE (f : String) : Expr :=
+  enumNeedBlockE f (.seq (.assign enumI (.int 0))
+    (.seq (.whileLoop (.binop .lt (.var enumI) (.send .self "length" []))
+        (.seq (.send .self "[]=" [.var enumI, .yield [arySelfAtE (.var enumI)]]) (aryIncE enumI)))
+      .self))
+
+/-- `select!`・`reject!` の後始末（`select_bang_ensure`）: 調べた数 `%i` と残した数 `%j` から、ブロックが途中で抜けても
+まだ調べていない要素（`%i` から後ろ）を `%j` の後ろに詰め、長さを `%j` ＋ 残りの数にする。 -/
+def aryKeepEnsureE : Expr :=
+  .seq (.assign enumN (.send .self "length" []))
+    (.ite (.andOp (.binop .lt (.var enumJ) (.var enumN)) (.binop .lt (.var enumJ) (.var enumI)))
+      (.ite (.binop .lt (.var enumI) (.var enumN))
+        (.seq (.assign enumK (.var enumI))
+          (.seq (.whileLoop (.binop .lt (.var enumK) (.var enumN))
+              (.seq (.send .self "[]=" [.binop .sub (.binop .add (.var enumJ) (.var enumK)) (.var enumI), arySelfAtE (.var enumK)])
+                (aryIncE enumK)))
+            (.send .self "pop" [.binop .sub (.var enumI) (.var enumJ)])))
+        (.send .self "pop" [.binop .sub (.var enumN) (.var enumJ)]))
+      .nil)
+
+/-- `select!`（`keep` が true）・`reject!`（false）の本体（`select_bang_i`・`reject_bang_i` と `select_bang_ensure`）:
+ブロックの値が `keep` と同じ真偽の要素を前に詰めていく。何も除かなければ nil、除いたら self。 -/
+def aryKeepE (f : String) (keep : Bool) : Expr :=
+  let kept : Expr := .seq (.ite (.binop .ne (.var enumI) (.var enumJ)) (.send .self "[]=" [.var enumJ, .var enumX]) .nil) (aryIncE enumJ)
+  enumNeedBlockE f (.seq (.assign enumI (.int 0)) (.seq (.assign enumJ (.int 0))
+    (.ensure
+      (.seq (.whileLoop (.binop .lt (.var enumI) (.send .self "length" []))
+          (.seq (.assign enumX (arySelfAtE (.var enumI)))
+            (.seq (if keep then .ite (.yield [.var enumX]) kept .nil else .ite (.yield [.var enumX]) .nil kept) (aryIncE enumI))))
+        (.ite (.binop .eq (.var enumI) (.var enumJ)) .nil .self))
+      aryKeepEnsureE)))
+
+/-- Array#each_index（`rb_ary_each_index`）: 添字を渡す。self を返す。 -/
+def aryEachIndexE : Expr :=
+  enumNeedBlockE "each_index" (.seq (.assign enumI (.int 0))
+    (.seq (.whileLoop (.binop .lt (.var enumI) (.send .self "length" [])) (.seq (.yield [.var enumI]) (aryIncE enumI))) .self))
+
+/-- Array#sort_by!（`rb_ary_sort_by_bang`）: 長さが 2 以上なら `sort_by` の結果で置き換える。self を返す。 -/
+def arySortByBangE : Expr :=
+  enumNeedBlockE "sort_by!" (.seq (.ite (.binop .gt (.send .self "length" []) (.int 1))
+      (.send .self "replace" [.sendBlock .self "sort_by" [] [enumX] [enumX] (.yield [.var enumX])]) .nil) .self)
+
+/-- ブロックつきの Array#rindex（`rb_ary_rindex`）: 後ろから渡し、真になった添字を返す。渡したあとで配列が添字より短く
+なっていたら、添字を新しい長さにする。値の引数があればブロックを使わずに値で探す。 -/
+def aryRindexE : Expr :=
+  .ite (.var enumU)
+    (.seq (.assign enumI (.send .self "length" [])) (.seq (.assign enumR .nil)
+      (.seq (.whileLoop (.binop .gt (.var enumI) (.int 0))
+          (.seq (.assign enumI (.binop .sub (.var enumI) (.int 1)))
+            (.ite (.yield [arySelfAtE (.var enumI)]) (.seq (.assign enumR (.var enumI)) (.brk .nil))
+              (.ite (.binop .gt (.var enumI) (.send .self "length" [])) (.assign enumI (.send .self "length" [])) .nil))))
+        (.var enumR))))
+    (.send .self "rindex" [.var cmpA])
+
+/-- ブロックつきの Array#uniq!（`rb_ary_uniq_bang` と `ary_make_hash_by`）: 長さが1以下なら（ブロックを呼ばずに）nil。
+ほかはブロックの値を Hash のキーにして最初の要素を集め、数が変わらなければ nil、変われば集めたもので置き換えて self。 -/
+def aryUniqBangE : Expr :=
+  .ite (.binop .le (.send .self "length" []) (.int 1)) .nil
+    (.seq (.assign enumS (.hash [.nil])) (.seq (.assign enumR (.arr [])) (.seq (.assign enumI (.int 0))
+      (.seq (.whileLoop (.binop .lt (.var enumI) (.send .self "length" []))
+          (.seq (.assign enumX (arySelfAtE (.var enumI)))
+            (.seq (.assign enumY (.yield [.var enumX]))
+              (.seq (.ite (.send (.var enumS) "key?" [.var enumY]) .nil
+                  (.seq (.send (.var enumS) "[]=" [.var enumY, .bool true]) (enumPushE enumR (.var enumX))))
+                (aryIncE enumI)))))
+        (.ite (.binop .eq (.send .self "length" []) (.send (.var enumR) "length" [])) .nil
+          (.send .self "replace" [.var enumR]))))))
+
+/-- ブロックつきの Array#min・max（`rb_ary_min`・`rb_ary_max`）: 最初の要素を `%r` に入れ、次からは `yield(x, %r)` を
+`rb_cmpint` で符号にして `op` と 0 を比べ、成り立てば入れ替える。ブロックの値が nil なら ArgumentError（`rb_cmperr(x, %r)`）。
+数の引数（nil でないもの）は意味論の対象外（`rb_nmin_run`）。 -/
+def aryMinMaxBlkE (f : String) (op : BinOp) : Expr :=
+  .ite (.notOp (.orOp (.var enumU) (.isA (.var cmpA) "NilClass"))) (outOfModelE s!"Array#{f} with a count and a block")
+    (.seq (.assign enumF (.bool true)) (.seq (.assign enumR .nil) (.seq (.assign enumI (.int 0))
+      (.seq (.whileLoop (.binop .lt (.var enumI) (.send .self "length" []))
+          (.seq (.assign enumX (arySelfAtE (.var enumI)))
+            (.seq (.ite (.var enumF) (.seq (.assign enumF (.bool false)) (.assign enumR (.var enumX)))
+                (.seq (.assign cmpVar (.yield [.var enumX, .var enumR]))
+                  (.ite (.isA (.var cmpVar) "NilClass")
+                    (.raiseC "ArgumentError" (.interp [.str "comparison of ", cmpClassE "Array" (.var enumX), .str " with ",
+                      cmpReprE "Array" (.var enumR), .str " failed"]))
+                    (.ite (.binop op (cmpIntE (.var cmpVar)) (.int 0)) (.assign enumR (.var enumX)) .nil))))
+              (aryIncE enumI))))
+        (.var enumR)))))
+
+/-- Array#bsearch_index の本体（`rb_ary_bsearch_index`）: `%l`〜`%n` を半分にしていく。ブロックの値が 0（Integer、または
+`<=> 0` が 0 の Float）なら真ん中の添字、true なら「見つけた」印 `%f` を立てて左へ、false・nil なら右へ、Integer・Float は
+符号で決める（負なら左）。Float の `<=> 0` が nil なら ArgumentError、ほかの値は TypeError。 -/
+def aryBsearchIdxE : Expr :=
+  let goLeft : Expr := .assign enumS (.bool true)
+  let goRight : Expr := .assign enumS (.bool false)
+  let found : Expr := .seq (.assign enumR (.var enumK)) (.brk .nil)
+  .seq (.assign enumL (.int 0)) (.seq (.assign enumN (.send .self "length" [])) (.seq (.assign enumF (.bool false))
+    (.seq (.assign enumR .nil)
+      (.seq (.whileLoop (.binop .lt (.var enumL) (.var enumN))
+          (.seq (.assign enumK (.binop .add (.var enumL) (.binop .div (.binop .sub (.var enumN) (.var enumL)) (.int 2))))
+            (.seq (.assign enumY (.yield [arySelfAtE (.var enumK)]))
+              (.seq
+                (.ite (.isA (.var enumY) "Integer")
+                  (.ite (.binop .eq (.var enumY) (.int 0)) found (.assign enumS (.binop .lt (.var enumY) (.int 0))))
+                  (.ite (.isA (.var enumY) "TrueClass") (.seq (.assign enumF (.bool true)) goLeft)
+                    (.ite (.notOp (.var enumY)) goRight
+                      (.ite (.isA (.var enumY) "Float")
+                        (cmpChkE "Array" (.var enumY) (.int 0) (.str "Float")
+                          (.ite (.binop .eq (.var cmpVar) (.int 0)) found
+                            (.ite (.binop .gt (.var cmpVar) (.int 0)) goRight goLeft)))
+                        (.raiseC "TypeError" (.interp [.str "wrong argument type ", cmpClassE "Array" (.var enumY),
+                          .str " (must be numeric, true, false or nil)"]))))))
+                (.ite (.var enumS) (.assign enumN (.var enumK)) (.assign enumL (.binop .add (.var enumK) (.int 1))))))))
+        (.ite (.notOp (.isA (.var enumR) "NilClass")) (.var enumR) (.ite (.var enumF) (.var enumL) .nil))))))
+
+/-- Array#bsearch（`rb_ary_bsearch`）: `bsearch_index` の添字の要素。 -/
+def aryBsearchE : Expr :=
+  .seq (.assign enumE3 aryBsearchIdxE) (.ite (.isA (.var enumE3) "Integer") (arySelfAtE (.var enumE3)) (.var enumE3))
+
+/-- `yield` に渡す、写し `%h` の添字の配列 `%s` の `from` 番目から `%l` 個の要素の新しい配列（`yield_indexed_values`）。 -/
+def aryYieldPickedE (frm : Int) : Expr :=
+  .seq (.assign enumMx (.arr [])) (.seq (.assign enumMn (.int 0))
+    (.seq (.whileLoop (.binop .lt (.var enumMn) (.var enumL))
+        (.seq (enumPushE enumMx (.send (.var enumH) "[]" [.send (.var enumS) "[]" [.binop .add (.var enumMn) (.int frm)]]))
+          (aryIncE enumMn)))
+      (.yield [.var enumMx])))
+
+/-- `combination(n)`・`permutation(n)` で n が 0 か 1 のとき（CRuby はその場の配列を読む）。どちらでもなければ `k`。 -/
+def aryPickSmallE (k : Expr) : Expr :=
+  .ite (.binop .eq (.var enumL) (.int 0)) (.yield [.arr []])
+    (.ite (.binop .eq (.var enumL) (.int 1))
+      (.seq (.assign enumI (.int 0)) (.whileLoop (.binop .lt (.var enumI) (.send .self "length" []))
+        (.seq (.yield [.arr [arySelfAtE (.var enumI)]]) (aryIncE enumI))))
+      k)
+
+/-- Array#combination(n)（`rb_ary_combination` と `combinate0`）: 写し `%h` の添字の組を辞書順に作って渡す。`%s` は
+`stack`（`%s[0] = -1`）、`%k` は `lev`。n が負か長さより大きければ渡さない。self を返す。 -/
+def aryCombinationE : Expr :=
+  -- do { if (lev == 0) return; stack[lev--]++; } while (stack[lev+1]+n == len+lev+1);
+  let stepDown : Expr := .ite (.binop .eq (.var enumK) (.int 0)) (.seq (.assign enumF (.bool false)) (.assign enumE3 (.bool true)))
+    (enumSeqs [.send (.var enumS) "[]=" [.var enumK, .binop .add (.send (.var enumS) "[]" [.var enumK]) (.int 1)],
+      .assign enumK (.binop .sub (.var enumK) (.int 1)),
+      .assign enumF (.binop .eq (.binop .add (.send (.var enumS) "[]" [.binop .add (.var enumK) (.int 1)]) (.var enumL))
+        (.binop .add (.binop .add (.var enumN) (.var enumK)) (.int 1)))])
+  let loop : Expr := .whileLoop (.bool true) (enumSeqs [
+    aryIncE enumK,
+    .whileLoop (.binop .lt (.var enumK) (.var enumL))
+      (.seq (.send (.var enumS) "[]=" [.binop .add (.var enumK) (.int 1), .binop .add (.send (.var enumS) "[]" [.var enumK]) (.int 1)])
+        (aryIncE enumK)),
+    aryYieldPickedE 1,
+    .assign enumF (.bool true), .assign enumE3 (.bool false),
+    .whileLoop (.var enumF) stepDown,
+    .ite (.var enumE3) (.brk .nil) .nil])
+  let general : Expr := enumSeqs [
+    .assign enumH (.send .self "%drop" [.int 0]),
+    .assign enumS (.arr [.int (-1)]), .assign enumJ (.int 0),
+    .whileLoop (.binop .lt (.var enumJ) (.var enumL)) (.seq (enumPushE enumS (.int 0)) (aryIncE enumJ)),
+    .assign enumK (.int 0), loop]
+  enumNeedBlockE "combination" (.ite (.notOp (.isA (.var cmpA) "Integer")) (outOfModelE "Array#combination with a non-Integer size")
+    (enumSeqs [.assign enumL (.var cmpA), .assign enumN (.send .self "length" []),
+      .ite (.orOp (.binop .lt (.var enumL) (.int 0)) (.binop .lt (.var enumN) (.var enumL))) .nil (aryPickSmallE general),
+      .self]))
+
+/-- Array#permutation・permutation(n)（`rb_ary_permutation` と `permute0`）: 写し `%h` の添字の並びを辞書順に作って渡す。
+`%s` は `p`、`%w` は `used`、`%k` は `index`、`%i` は `i`。n が負か長さより大きければ渡さない。self を返す。 -/
+def aryPermutationE : Expr :=
+  -- i = p[--index]; used[i] = 0; i++
+  let pop : Expr := enumSeqs [.assign enumK (.binop .sub (.var enumK) (.int 1)), .assign enumI (.send (.var enumS) "[]" [.var enumK]),
+    .send (.var enumW) "[]=" [.var enumI, .bool false], aryIncE enumI]
+  let yieldAll : Expr := enumSeqs [.assign enumJ (.int 0),
+    .whileLoop (.binop .lt (.var enumJ) (.var enumN))
+      (.seq (.ite (.send (.var enumW) "[]" [.var enumJ]) .nil
+          (.seq (.send (.var enumS) "[]=" [.var enumK, .var enumJ]) (aryYieldPickedE 0)))
+        (aryIncE enumJ)),
+    pop, .send (.var enumS) "[]=" [.var enumK, .var enumI]]
+  let push : Expr := enumSeqs [.assign enumI (.var enumY), .send (.var enumS) "[]=" [.var enumK, .var enumI],
+    .send (.var enumW) "[]=" [.var enumI, .bool true], aryIncE enumK,
+    .ite (.binop .lt (.var enumK) (.binop .sub (.var enumL) (.int 1)))
+      (.seq (.send (.var enumS) "[]=" [.var enumK, .int 0]) (.assign enumI (.int 0))) yieldAll]
+  -- unused = memchr(&used[i], 0, n - i)
+  let loop : Expr := .whileLoop (.bool true) (enumSeqs [.assign enumY (.var enumI),
+    .whileLoop (.andOp (.binop .lt (.var enumY) (.var enumN)) (.send (.var enumW) "[]" [.var enumY])) (aryIncE enumY),
+    .ite (.binop .eq (.var enumY) (.var enumN)) (.ite (.binop .eq (.var enumK) (.int 0)) (.brk .nil) pop) push])
+  let general : Expr := enumSeqs [.assign enumH (.send .self "%drop" [.int 0]),
+    .assign enumS (.arr []), .assign enumW (.arr []), .assign enumJ (.int 0),
+    .whileLoop (.binop .lt (.var enumJ) (.var enumN)) (.seq (enumPushE enumW (.bool false)) (aryIncE enumJ)),
+    .assign enumI (.int 0), .assign enumK (.int 0), loop]
+  enumNeedBlockE "permutation" (.seq (.assign enumN (.send .self "length" []))
+    (.ite (.notOp (.orOp (.var enumU) (.orOp (.isA (.var cmpA) "NilClass") (.isA (.var cmpA) "Integer"))))
+      (outOfModelE "Array#permutation with a non-Integer size")
+      (enumSeqs [.assign enumL (.ite (.orOp (.var enumU) (.isA (.var cmpA) "NilClass")) (.var enumN) (.var cmpA)),
+        .ite (.orOp (.binop .lt (.var enumL) (.int 0)) (.binop .lt (.var enumN) (.var enumL))) .nil (aryPickSmallE general),
+        .self])))
+
+/-- Array が自分で定義するブロックをとるメソッド（docs/decisions/2026-12-12-array-block-methods.md）。 -/
+def aryBlockMethods : Methods :=
+  [enumMethod "Array" "map!" [] [] (aryMapBangE "map!"),
+   enumMethod "Array" "collect!" [] [] (aryMapBangE "collect!"),
+   enumMethod "Array" "select!" [] [] (aryKeepE "select!" true),
+   enumMethod "Array" "filter!" [] [] (aryKeepE "filter!" true),
+   enumMethod "Array" "keep_if" [] [] (.seq (aryKeepE "keep_if" true) .self),
+   enumMethod "Array" "reject!" [] [] (aryKeepE "reject!" false),
+   enumMethod "Array" "delete_if" [] [] (.seq (aryKeepE "delete_if" false) .self),
+   enumMethod "Array" "each_index" [] [] aryEachIndexE,
+   enumMethod "Array" "sort_by!" [] [] arySortByBangE,
+   enumMethod "Array" "rindex" [cmpA] [enumOptU] aryRindexE,
+   enumMethod "Array" "uniq!" [] [] aryUniqBangE,
+   enumMethod "Array" "min" [cmpA] [enumOptU] (aryMinMaxBlkE "min" .lt),
+   enumMethod "Array" "max" [cmpA] [enumOptU] (aryMinMaxBlkE "max" .gt),
+   enumMethod "Array" "bsearch" [] [] (enumNeedBlockE "bsearch" aryBsearchE),
+   enumMethod "Array" "bsearch_index" [] [] (enumNeedBlockE "bsearch_index" aryBsearchIdxE),
+   enumMethod "Array" "combination" [cmpA] [] aryCombinationE,
+   enumMethod "Array" "permutation" [cmpA] [enumOptU] aryPermutationE]
+
 /-- `Range#first`（CRuby 4.0.4 の `range_first`）。始まりが nil なら RangeError。引数なしなら始まり（繰り返さない）。
 引数 `n` があれば、負なら ArgumentError（`rb_ary_new2`。繰り返す前）、そうでなければ `each` で `n` 個まで集める（`first_i`。
 `n` が 0 でも `each` を呼ぶので、始まりが Float なら TypeError）。Integer でない `n` と、`2^24` 以上の `n`（CRuby は先に
@@ -5797,7 +6022,7 @@ def builtinEnumMethods (c : String) : Methods :=
   -- Range は自分の `first`（`rangeFirstM`。表を前から探すので Enumerable の `first` より先に置く）
   let ms := (if c = "Range" then [rangeFirstM, rangeLastM] else []) ++ (enumrMakers c).map (enumrMakerM c) ++
     -- Array の自分の take_while・drop_while
-    (if c = "Array" then aryWhileMethods ++ aryObjMethods else []) ++
+    (if c = "Array" then aryWhileMethods ++ aryBlockMethods ++ aryObjMethods else []) ++
     (enumerableMethods c ++ enumMoreMethods c false ++ own ++ enumSliceWhenMethods c).map (enumrWrapM c) ++
     -- 組の配列 `[x, pr]` のメソッド（Array だけ）
     (if c = "Array" then enumChunkFwdMethods else [])
