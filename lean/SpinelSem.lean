@@ -1,5 +1,6 @@
 import SpinelSem.ArrConsEnumrLemmas
 import SpinelSem.ArrEachGrowLemmas
+import SpinelSem.ArrEwiSliceConsLemmas
 import SpinelSem.ArrFindLemmas
 import SpinelSem.ArrIterGrowLemmas
 import SpinelSem.ArrSliceEnumrLemmas
@@ -118,6 +119,7 @@ import SpinelSem.GroupTallyEnumLemmas
 import SpinelSem.HashEnumRevLemmas
 import SpinelSem.HashEqLemmas
 import SpinelSem.HashEwiPackLemmas
+import SpinelSem.HashEwiSliceConsLemmas
 import SpinelSem.HashEwoEwiWiLemmas
 import SpinelSem.HashEwoLemmas
 import SpinelSem.HashEwoMutLemmas
@@ -136,6 +138,7 @@ import SpinelSem.InfRangeStepLemmas
 import SpinelSem.InjectBreakLemmas
 import SpinelSem.IntBitLemmas
 import SpinelSem.IntBitOps
+import SpinelSem.IntMoreLemmas
 import SpinelSem.IntQueryLemmas
 import SpinelSem.IntToFloatNonzeroLemmas
 import SpinelSem.Lemmas

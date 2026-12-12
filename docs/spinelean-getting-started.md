@@ -82,7 +82,7 @@ spinelean: tests/spinelean/many_problems.rb は spinelean の Ruby の外です�
 - クラス: 自分で定義したクラスの再オープン、Struct の `keyword_init:` と継承、メンバーの順と違う `P.new(y: 2, x: 1)`（Data）
 - 組み込みメソッド: `nil?`・`dup`（String のほか）・`class`・`**`・`divmod`、Array の `compact`・`sort!`・`+`、String の `center`、`clamp(range)`、Enumerable の `min(n)`、
   Integer の `to_s(base)`、キーに同じ値がある `sort_by`、Integer と String がまざった配列の `min` など
-- ブロック: さらに深い入れ子のブロック引数（`|(a, (b, c))|`）、Hash の `each { |pair| ... }`（引数1つのブロックにペアを渡す書き方）
+- ブロック: さらに深い入れ子のブロック引数（`|(a, (b, c))|`）、Hash の `sum { |pair| ... }`（引数1つのブロック。`each`・`map`・`count`・`select` などには渡せる）
 - Enumerator: `Enumerator.new { |y| ... }`、`p` で Enumerator を出力すること、Hash の Enumerator と配列の `each_slice` の Enumerator に対する `next`、ブロックなしの `loop`
 - 例外: 引数なしの `raise`、`e.class`、`p e`、Spinel モードで整数のオーバーフロー（RangeError）を `rescue` すること
 - 書式: `%e`、`%<name>d`、引数のない `print`、左辺が文字列リテラルでない `s % [a, b]`

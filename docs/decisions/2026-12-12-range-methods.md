@@ -17,7 +17,6 @@ docs/coverage/features.md の Range の「未」「一部」の項目から、�
 | `bsearch { }` | 両端が fixnum なら `BSEARCH_FIXNUM`（符号が違うと真ん中を 0 の向きに丸める）、そうでなければ `bsearch_integer_range`。ブロックの値の扱いは Array#bsearch と同じ | `range_bsearch` |
 | 幅を省いた `step { }` | 幅 1 | `range_step` |
 | `all?(pat)`・`any?(pat)`・`none?(pat)` | `pat === 要素` をブロックの代わりにする。Array・Enumerator・Hash の Enumerable の本体も同じ | `ENUMFUNC` の `*_eqq` |
-| `Integer#===` | `==` と同じ（上のパターンが呼ぶ） | `int_equal` |
 
 意味論の対象外にしたもの: `count` の Float の値とオブジェクト、`overlap?` の Float の端・端のない Range、`drop` の Integer でない n と long に
 収まらない n、Float・端のない Range のこれらのメソッド（`frange`）。
@@ -39,7 +38,7 @@ docs/coverage/features.md の Range の「未」「一部」の項目から、�
   これに置き換えた。レシーバは `self` の入ったローカル変数で書く（`Expr.eachTo` が `self.each` の形を書き換えるので、名前の決まらない
   `f` で止まらないように）。`enumPredM` を開く証明の `simp` に `enumPatCallE` を足した
 - 幅を省いた `step` は `blockSendO` の `(a..b).step` の場合に1行足した
-- `Integer#===` は `intSendMore` と `builtinMethodNames "Integer"`
+- パターンが呼ぶ `Integer#===` は、並行して入った docs/decisions/2026-12-13-int-more.md のものを使う
 - `harness/ast.rb` の `SENDS` に `overlap?`、`BUILTIN_ENUM_SENDS` に `one?`・`grep`・`grep_v`（`RANGE_ENUM_METHODS`）を足した
 
 Hash の `all?(pat)` などは、`[k, v] === 組` の Array#=== が意味論にないので、いまは意味論の対象外のまま（誤った値は出さない）。

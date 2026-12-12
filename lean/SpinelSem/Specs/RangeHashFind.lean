@@ -195,7 +195,7 @@ theorem first_val_over_call (k a : Nat) (ps : List (Int × Int)) (d : Value) (n 
     rw [RangeHashFind.Code.«first_val_over_eq»]
     simp only [RangeHashFind.Code.«first_val_over», RubyM.bind_run, var_run, bindO_ok]
     have hfb : enumFallback "Hash" "find" true = true := by decide
-    simp [sendBlock, blockDispatchO, hfb, Env.lookup]
+    simp [sendBlock, blockDispatchO, pairBlockName_of_fallback hfb, hfb, Env.lookup]
     simp only [blockM]
     rw [callBlockO_ok (inv := fun s => table rhMs (k + 2) (blockName (methodKey "Hash" "find")) [.ref "Hash" a] c' s)
       (st := S) hfind rfl]
@@ -222,7 +222,7 @@ theorem any_val_over_call (k a : Nat) (ps : List (Int × Int)) (d : Value) (n : 
     rw [RangeHashFind.Code.«any_val_over_eq»]
     simp only [RangeHashFind.Code.«any_val_over», RubyM.bind_run, var_run, bindO_ok]
     have hfb : enumFallback "Hash" "any?" true = true := by decide
-    simp [sendBlock, blockDispatchO, hfb, Env.lookup]
+    simp [sendBlock, blockDispatchO, pairBlockName_of_fallback hfb, hfb, Env.lookup]
     simp only [blockM]
     rw [callBlockO_ok (inv := fun s => table rhMs (k + 2) (blockName (methodKey "Hash" "any?")) [.ref "Hash" a] c' s)
       (st := S) hany rfl, any_intEntries]

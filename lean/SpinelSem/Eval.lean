@@ -1694,6 +1694,107 @@ def intArefE (mode : IntMode) (r : Int) : Except Error Value :=
   if mode = .spinel ∧ inInt64 r = false then .error (.outOfModel "Integer#[] whose result does not fit in int64 (Spinel mode)")
   else .ok (.int r)
 
+/-! ## Integer の残りのメソッド（docs/decisions/2026-12-13-int-more.md）
+
+CRuby 4.0.4 の numeric.c・complex.c・rational.c・compar.c（Comparable#between?・clamp）を写した。結果が配列になるもの
+（`digits`・`divmod`・`coerce`・`gcdlcm`）と Rational・Complex を返すものはまだ足していない。 -/
+
+/-- Comparable の比べ方（compar.c の `cmpint`）: `x <=> w` の符号。比べられない（NaN）なら ArgumentError。
+相手が数でないものは意味論の対象外（CRuby は相手の `coerce` を呼ぶことがある）。 -/
+def intCmpE (mode : IntMode) (x w : Value) : Except Error Int :=
+  match x, w with
+  | .int _, .int _ | .int _, .float _ | .float _, .int _ | .float _, .float _ =>
+    match spaceship mode x w with
+    | .ok (.int c) => .ok c
+    | .ok _ => .error (.exc "ArgumentError" s!"comparison of {x.className} with {w.toS} failed")
+    | .error e => .error e
+  | _, _ => .error (.outOfModel s!"Integer#between? or clamp with a non-numeric argument")
+
+/-- `n.between?(lo, hi)`（`cmp_between`）: `n < lo` なら hi とは比べずに false。 -/
+def intBetweenE (mode : IntMode) (n : Int) (lo hi : Value) : Except Error Value := do
+  let c ← intCmpE mode (.int n) lo
+  if c < 0 then return .bool false
+  let d ← intCmpE mode (.int n) hi
+  return .bool (decide (d ≤ 0))
+
+/-- `n.clamp(lo, hi)`（`cmp_clamp`）: 両端が nil でなければ先に `lo <=> hi` を確かめる。`n` が lo と等しければ n
+（`7.clamp(7.0, 9)` は 7）。nil の端は比べない。 -/
+def intClampE (mode : IntMode) (n : Int) (lo hi : Value) : Except Error Value := do
+  let given : Value → Bool := fun | .nil => false | _ => true
+  if given lo && given hi then
+    let c ← intCmpE mode lo hi
+    if 0 < c then throw (.exc "ArgumentError" "min argument must be less than or equal to max argument")
+  if given lo then
+    let c ← intCmpE mode (.int n) lo
+    if c = 0 then return .int n
+    if c < 0 then return lo
+  if given hi then
+    let c ← intCmpE mode (.int n) hi
+    if 0 < c then return hi
+  return .int n
+
+/-- `n ** e`・`n.pow(e)`（`rb_int_pow`。e は 0 以上の Integer）。負の e は Rational になるので意味論の対象外。
+Spinel モードは結果が int64 に収まらなければ RangeError（2 以上の |n| を 64 乗以上すれば必ずあふれるので、大きな数を作らずに決める）。
+CRuby モードで結果が 2^20 ビットを超えそうなものは意味論の対象外（大きすぎる数を計算しない）。 -/
+def intPowE (mode : IntMode) (n e : Int) : Except Error Value :=
+  if e < 0 then .error (.outOfModel "Integer#** with a negative exponent (Rational) is not in the semantics")
+  else if n = 0 ∨ n = 1 then .ok (.int (n ^ e.toNat))
+  else if n = -1 then .ok (.int (if e % 2 = 0 then 1 else -1))
+  else if mode = .spinel ∧ 64 ≤ e then .error (.exc "RangeError" "integer overflow in **")
+  else if 2 ^ 20 < intBitLength n * e.toNat then .error (.outOfModel "Integer#** whose result is too large")
+  else mode.check "**" (n ^ e.toNat)
+
+/-- `b ^ e mod m`（m は 1 以上）を2乗を重ねて計算する。`fuel` は e の桁を1つずつ落とす回数の上限。 -/
+def natPowModAux : Nat → Nat → Nat → Nat → Nat → Nat
+  | 0, _, _, _, acc => acc
+  | fuel + 1, b, e, m, acc =>
+    if e = 0 then acc
+    else natPowModAux fuel (b * b % m) (e / 2) m (if e % 2 = 1 then acc * b % m else acc)
+
+/-- `n.pow(e, m)`（`rb_int_powm`）: e が負なら RangeError、m が 0 なら ZeroDivisionError。結果は `n ** e % m`（m の符号）。
+Integer でない引数は TypeError。 -/
+def intPowModE (n : Int) (e m : Value) : Except Error Value :=
+  match e, m with
+  | .int e, .int m =>
+    if e < 0 then .error (.exc "RangeError" "Integer#pow() 1st argument cannot be negative when 2nd argument specified")
+    else if m = 0 then .error (.exc "ZeroDivisionError" "divided by 0")
+    else
+      let k := m.natAbs
+      let r : Int := natPowModAux (e.toNat + 1) (n % (k : Int)).toNat e.toNat k (1 % k)
+      .ok (.int (if m < 0 ∧ r ≠ 0 then r + m else r))
+  | .int _, _ =>
+    .error (.exc "TypeError" "Integer#pow() 2nd argument not allowed unless all arguments are integers")
+  | _, _ => .error (.exc "TypeError" "Integer#pow() 2nd argument not allowed unless a 1st argument is integer")
+
+/-- `n.fdiv(w)`（`rb_int_fdiv_double`）: 両方を Float にして割る。CRuby は先に最大公約数で割るが、|n|・|w| が 2^53 以下なら
+Float にするときに丸めないので結果は同じ。それより大きいものは意味論の対象外。 -/
+def intFdivE (n : Int) (w : Value) : Except Error Value :=
+  if 2 ^ 53 < n.natAbs then .error (.outOfModel "Integer#fdiv of an Integer larger than 2**53")
+  else match w with
+    | .int m =>
+      if 2 ^ 53 < m.natAbs then .error (.outOfModel "Integer#fdiv by an Integer larger than 2**53")
+      else .ok (.float (intToFloat n / intToFloat m))
+    | .float y => .ok (.float (intToFloat n / y))
+    | w => .error (.outOfModel s!"Integer#fdiv with a {w.className} argument")
+
+/-- 0 以上の m の、b 進数の桁（下の桁から）。0 は `[0]`。`fuel` は桁の数の上限（m + 1 で足りる）。 -/
+def natDigitsLE (b : Nat) : Nat → Nat → List Nat
+  | 0, _ => []
+  | fuel + 1, m => if m < b then [m] else (m % b) :: natDigitsLE b fuel (m / b)
+
+/-- 桁の文字（`0`〜`9`、`a`〜`z`）。 -/
+def digitCharLower (d : Nat) : Char := if d < 10 then Char.ofNat (48 + d) else Char.ofNat (87 + d)
+
+/-- `n.to_s(b)`（`rb_int2str`）: b が 2 から 36 でなければ ArgumentError。 -/
+def intToSBase (n b : Int) : Except Error Value :=
+  if b < 2 ∨ 36 < b then .error (.exc "ArgumentError" s!"invalid radix {b}")
+  else
+    let ds := (natDigitsLE b.toNat (n.natAbs + 1) n.natAbs).reverse.map digitCharLower
+    .ok (.str (String.ofList (if n < 0 then '-' :: ds else ds)))
+
+/-- `Math::PI`（Integer#angle の負の数の値）。 -/
+def floatPi : Float.Model := Float.Model.ofBits 0x400921FB54442D18
+
 /-- Integer の値の、`evalSend` の場合の並びにないメソッド。ほかは `evalUnary`。 -/
 def intSendMore (mode : IntMode) (n : Int) : String → List Value → Except Error Value
   | "positive?", [] => .ok (.bool (decide (0 < n)))
@@ -1706,8 +1807,6 @@ def intSendMore (mode : IntMode) (n : Int) : String → List Value → Except Er
   | "pred", [] => mode.check "-" (n - 1)
   | "div", [.int b] => intBinOp mode .div n b
   | "modulo", [w] => evalBinOp mode .mod (.int n) w
-  -- `Integer#===` は `==` と同じ（パターンつきの `grep`・`all?` などが呼ぶ。docs/decisions/2026-12-12-range-methods.md）
-  | "===", [w] => evalBinOp mode .eq (.int n) w
   | "remainder", [.int b] => if b = 0 then .error (.exc "ZeroDivisionError" "divided by 0") else mode.check "%" (n.tmod b)
   | "ceildiv", [.int b] => if b = 0 then .error (.exc "ZeroDivisionError" "divided by 0") else mode.check "/" (-((-n).fdiv b))
   -- ビット演算（docs/decisions/2026-12-11-int-bits.md、`IntBitOps.lean`）
@@ -1728,8 +1827,27 @@ def intSendMore (mode : IntMode) (n : Int) : String → List Value → Except Er
   | "allbits?", [.int b] => .ok (.bool (intAnd n b == b))
   | "anybits?", [.int b] => .ok (.bool (intAnd n b != 0))
   | "nobits?", [.int b] => .ok (.bool (intAnd n b == 0))
+  -- docs/decisions/2026-12-13-int-more.md
+  | "magnitude", [] => mode.check "abs" (n.natAbs : Int)
+  | "next", [] => mode.check "+" (n + 1)
+  | "ord", [] | "to_i", [] | "to_int", [] | "numerator", [] | "real", [] | "conj", [] | "conjugate", [] => .ok (.int n)
+  | "denominator", [] => .ok (.int 1)
+  | "imag", [] | "imaginary", [] => .ok (.int 0)
+  | "real?", [] => .ok (.bool true)
+  | "angle", [] | "arg", [] | "phase", [] => .ok (if n < 0 then .float floatPi else .int 0)
+  | "abs2", [] => mode.check "*" (n * n)
+  -- CRuby の Fixnum（-2^62 以上 2^62 未満）は 8、Bignum は |n| を表すのに要るバイトの数
+  | "size", [] => .ok (.int (if -2 ^ 62 ≤ n ∧ n < 2 ^ 62 then 8 else ((intBitLength n.natAbs + 7) / 8 : Nat)))
+  | "eql?", [w] => .ok (.bool (match w with | .int m => decide (n = m) | _ => false))
+  | "===", [w] => evalBinOp mode .eq (.int n) w
+  | "between?", [lo, hi] => intBetweenE mode n lo hi
+  | "clamp", [lo, hi] => intClampE mode n lo hi
+  | "**", [.int e] | "pow", [.int e] => intPowE mode n e
+  | "pow", [e, m] => intPowModE n e m
+  | "fdiv", [w] => intFdivE n w
+  | "to_s", [.int b] => intToSBase n b
   | f, [w] =>
-    if f = "div" ∨ f = "remainder" ∨ f = "ceildiv" then intDivArgErr mode f n w
+    if f = "div" ∨ f = "remainder" ∨ f = "ceildiv" ∨ f = "**" ∨ f = "pow" then intDivArgErr mode f n w
     else if f = "&" ∨ f = "|" ∨ f = "^" then .error (.exc "TypeError" s!"{w.className} can't be coerced into Integer")
     else evalUnary (.int n) f [w]
   | f, vs => evalUnary (.int n) f vs
@@ -2249,8 +2367,9 @@ def builtinMethodNames : String → List String
       "positive?", "negative?", "nonzero?", "integer?", "finite?", "infinite?", "div", "modulo", "remainder", "ceildiv",
       -- docs/decisions/2026-12-11-int-bits.md
       "&", "|", "^", "<<", ">>", "[]", "bit_length", "allbits?", "anybits?", "nobits?",
-      -- docs/decisions/2026-12-12-range-methods.md
-      "==="]
+      -- docs/decisions/2026-12-13-int-more.md
+      "magnitude", "next", "ord", "to_i", "to_int", "numerator", "real", "conj", "conjugate", "denominator", "imag",
+      "imaginary", "real?", "angle", "arg", "phase", "abs2", "size", "eql?", "===", "between?", "clamp", "**", "pow", "fdiv"]
   | "Float" => ["initialize", "to_f", "to_s", "to_i", "floor", "ceil", "round", "truncate", "inspect", "+@",
       -- docs/decisions/2026-12-11-float-queries.md（`floatSendMore`）
       "abs", "magnitude", "zero?", "positive?", "negative?", "nonzero?", "integer?", "finite?", "infinite?", "nan?", "abs2",
@@ -6914,8 +7033,10 @@ def printO (vs : List Value) (st : St) : Outcome Value :=
 Hash の `each` が渡すキーと値の2つを引数2つのブロックで受けるものは扱う。
 docs/decisions/2026-12-03-block-splat.md: 引数が2つ以上のブロックは、`yield` で呼ばれるブロックと同じく、
 配列を1つだけ渡されたら要素に分解し（`yieldArgs`。`[[1, 2]].map { |a, b| ... }`）、足りない引数は nil、多い値は捨てる（Ruby の Proc と同じ）。
-引数のないブロックは値を捨てる。引数が1つのブロックに値を2つ以上渡す形（Hash の `each { |pair| ... }` は CRuby では組の配列を渡す）は、
-今までどおり意味論の対象外。
+引数のないブロックは値を捨てる。docs/decisions/2026-12-12-hash-one-param-block.md: 引数が1つのブロックに値を2つ以上渡すと、
+最初の値を束縛して残りを捨てる（Ruby の Proc と同じ。CRuby の `rb_yield_values` で呼ぶ Hash の `select`・`keep_if` などはキーを、
+`each_with_index`・`inject` は1つ目の値を渡す）。Hash の `each`・`map` など CRuby が組の配列を渡すものは、呼び出しの名前を
+`pairBlockName` で組の配列を渡す内部のメソッドに替えるので、ここには来ない。
 本体の `next v` は値 v で本体を終え、`break v` は変数を戻してから外（`blockSendO`）に伝える。
 docs/decisions/2026-12-05-uniq-receiver-mut.md: 例外で抜けたときも `frames` は本体の後のものを残す。本体の中の `yield`
 （Enumerable の本体や、`@xs.each { |x| yield x }` のようにメソッドの中で書いたブロック）が書き戻した呼び出し元の変数を消さない
@@ -6926,12 +7047,11 @@ def blockO (ps ls : List String) (run : St → Outcome Value) (ws : List Value) 
       (handleO (run { st with env := bindParams st.env ps ws })
         (fun v st' => (.ok v, { st' with env := restoreVars st.env ls st'.env }))
         (fun v st' => (.error (.brk v), { st' with env := restoreVars st.env ls st'.env })))
-  else if ps.length ≠ 1 then
+  else
     excO (fun st' => { st' with env := restoreVars st.env ls st'.env })
       (handleO (run { st with env := bindParams st.env ps (yieldArgs ps ws st.heap) })
         (fun v st' => (.ok v, { st' with env := restoreVars st.env ls st'.env }))
         (fun v st' => (.error (.brk v), { st' with env := restoreVars st.env ls st'.env })))
-  else (.error (.outOfModel "a block with one parameter given two or more values"), st)
 
 /-- 繰り返しでブロックに渡す次の値（`i` 回目）。なければ繰り返しを終える。 -/
 def blockLoop (blk : List Value → St → Outcome Value) (next : Nat → St → Option Value) (i : Nat) :
@@ -7441,6 +7561,10 @@ def hashBangSendO (blk : List Value → St → Outcome Value) (bound : Nat) (v :
   | .ref "Hash" a, "keep_if", [] => hashKeepBangO blk bound v a true false st
   | .ref "Hash" a, "reject!", [] => hashKeepBangO blk bound v a false true st
   | .ref "Hash" a, "delete_if", [] => hashKeepBangO blk bound v a false false st
+  -- 引数1つのブロックの Hash の `map`・`count`（`pairBlockName`）: 組の配列を1つ渡す。`sum` は対象外
+  | .ref "Hash" a, "%map_assoc", [] => hashIterO (hashAssocBlk blk a) bound a (fun rs st' => allocO "Array" (.arr rs) st') st
+  | .ref "Hash" _, "%sum_assoc", _ => (.error (.outOfModel "Hash#sum with a block with one parameter"), st)
+  | .ref "Hash" a, "%count_assoc", [] => hashIterO (hashAssocBlk blk a) bound a countTruthy st
   | v, f, vs => strValBlockO blk bound v f vs st
 
 /-- `blockSendO` のほかの場合に当てはまらない呼び出しのうち、終わりが Float の `n.step(m)`・`n.step(m, s)`（`numStepO`）と、終わりのない `n.step { ... }`・`n.step(nil, s) { ... }` と
@@ -7700,6 +7824,71 @@ def strBlockO (blk : List Value → St → Outcome Value) (bound : Nat) (a : Nat
     | none => (.error (.outOfModel s!"String#{f} with a block on a mutable String"), st)
   | f, _, _ => (.error (.outOfModel s!"String#{f} with a block on a mutable String"), st)
 
+/-- 引数が1つのブロック（`ps` が名前1つ）を Hash の `each`・`each_pair`・`map`・`sum`・`count` に渡すときに呼ぶ名前
+（docs/decisions/2026-12-12-hash-one-param-block.md）。CRuby の `each_pair` はブロックの引数が2つ以上ならキーと値の2つを、
+そうでなければ組の新しい配列 `[k, v]` を1つ渡す（`rb_block_pair_yield_optimizable`）。`map`・`sum`・`count` は Enumerable の
+本体から `each` を呼ぶので、いつも組の配列を渡す。引数が2つ以上のブロックは配列を分解するので、組の配列を渡すのは引数が1つのときだけ
+違いが出る。そのときは組の配列を1つ渡す内部のメソッド（`%` を含むので Ruby からは呼べない）に替える。ほかはそのまま。 -/
+def pairRename (ps : List String) (v : Value) (f : String) : Option String :=
+  match ps, v with
+  | [_], .ref "Hash" _ =>
+    if f = "each" ∨ f = "each_pair" then some "%each_assoc"
+    else if f = "map" then some "%map_assoc"
+    else if f = "sum" then some "%sum_assoc"
+    else if f = "count" then some "%count_assoc"
+    else none
+  | _, _ => none
+
+/-- 引数 `ps` のブロックを `v.f` に渡すときに呼ぶ名前（`pairRename`。替えないものはそのまま）。 -/
+def pairBlockName (ps : List String) (v : Value) (f : String) : String := (pairRename ps v f).getD f
+
+/-- `pairBlockName ps v f` を `k` に渡す。替えないときは `f` をそのまま渡す（評価器で計算するときに、呼ぶ名前が
+文字列のリテラルのまま `blockSendO` の場合分けに届くようにする。届く値は `pairBlockName` と同じ: `withPairName_eq`）。 -/
+def withPairName (ps : List String) (v : Value) (f : String) (k : String → α) : α :=
+  match pairRename ps v f with
+  | some g => k g
+  | none => k f
+
+theorem withPairName_eq (ps : List String) (v : Value) (f : String) (k : String → α) :
+    withPairName ps v f k = k (pairBlockName ps v f) := by
+  unfold withPairName pairBlockName; split <;> simp_all
+
+/-- レシーバが Hash でなければ、名前はそのまま。 -/
+@[simp] theorem pairBlockName_ref {ps : List String} {c : String} (a : Nat) (f : String) (h : (c = "Hash") = False) :
+    pairBlockName ps (.ref c a) f = f := by
+  unfold pairBlockName pairRename; split <;> simp_all
+
+@[simp] theorem pairBlockName_range (ps : List String) (a b : Int) (x : Bool) (f : String) :
+    pairBlockName ps (.range a b x) f = f := by
+  unfold pairBlockName pairRename; split <;> simp_all
+@[simp] theorem pairBlockName_frange (ps : List String) (lo hi : RangeEnd) (x : Bool) (f : String) :
+    pairBlockName ps (.frange lo hi x) f = f := by
+  unfold pairBlockName pairRename; split <;> simp_all
+@[simp] theorem pairBlockName_int (ps : List String) (n : Int) (f : String) : pairBlockName ps (.int n) f = f := by
+  unfold pairBlockName pairRename; split <;> simp_all
+@[simp] theorem pairBlockName_float (ps : List String) (x : Float.Model) (f : String) :
+    pairBlockName ps (.float x) f = f := by
+  unfold pairBlockName pairRename; split <;> simp_all
+@[simp] theorem pairBlockName_str (ps : List String) (x : String) (f : String) : pairBlockName ps (.str x) f = f := by
+  unfold pairBlockName pairRename; split <;> simp_all
+@[simp] theorem pairBlockName_obj (ps : List String) (c : String) (fs : List (String × Value)) (f : String) :
+    pairBlockName ps (.obj c fs) f = f := by
+  unfold pairBlockName pairRename; split <;> simp_all
+
+/-- Hash の Enumerable の本体に渡す名前なら、名前はそのまま。 -/
+@[simp] theorem pairBlockName_of_fallback {ps : List String} {a : Nat} {f : String} (h : enumFallback "Hash" f true = true) :
+    pairBlockName ps (.ref "Hash" a) f = f := by
+  by_cases hc : f = "each" ∨ f = "each_pair" ∨ f = "map" ∨ f = "sum" ∨ f = "count"
+  · rcases hc with rfl | rfl | rfl | rfl | rfl <;> simp_all [enumFallback] <;> contradiction
+  · simp only [not_or] at hc
+    unfold pairBlockName pairRename
+    split <;> simp_all
+
+/-- ブロックの引数が1つでなければ、名前はそのまま。 -/
+theorem pairBlockName_of_ne {ps : List String} (v : Value) (f : String) (h : ∀ p, ps ≠ [p]) :
+    pairBlockName ps v f = f := by
+  unfold pairBlockName pairRename; split <;> simp_all
+
 /-- ブロックつきの呼び出し `v.f(vs) { ... }`。ユーザー定義のクラスのオブジェクトなら、ブロックを渡してメソッド `C#f` を呼ぶ
 （`inv`。レシーバを1つ目の引数にする）。それ以外（配列・整数など）は組み込みのメソッド（`blockSendO`）。 -/
 def blockDispatchO (mode : IntMode) (inv : String → List Value → St → Outcome Value) (builtin : Blk) (bound : Nat) (v : Value)
@@ -7734,6 +7923,15 @@ def userBlockTarget : Value → String → Option String
     if c = "Array" ∨ c = "Hash" ∨ (c = "String" ∧ isReservedOpen "String" f) ∨ f = "initialize" then none
     else some (blockName (methodKey c f))
   | _, _ => none
+
+/-- ユーザー定義のクラスのメソッドを呼ぶ値なら、`pairBlockName` は名前を替えない。 -/
+theorem pairBlockName_of_userBlockTarget {ps : List String} {v : Value} {f g : String} (h : userBlockTarget v f = some g) :
+    pairBlockName ps v f = f := by
+  unfold userBlockTarget at h
+  unfold pairBlockName pairRename
+  split
+  · simp at h
+  · rfl
 
 /-- Proc を `&` で渡す、レシーバつきの呼び出し `v.f(vs, &pv)`。ユーザー定義のクラスのオブジェクトなら、
 `C#f` を `procArgName` の名前で呼ぶ（`inv`。渡すもの、レシーバ、引数の順）。組み込みのメソッドに渡すのは意味論の対象外。 -/
@@ -8047,10 +8245,10 @@ def eval (mode : IntMode) (ms : Methods) : Nat → Expr → St → (blk : Option
     | (.ok v, st1) =>
       match evalArgs mode ms fuel args st1 blk with
       | (.ok vs, st2) =>
-        blockDispatchO mode
+        withPairName ps v f (fun f' => blockDispatchO mode
           (fun g ws s => invokeO mode ms
             (fun m s' => eval mode ms fuel m.body s' (some (yieldBlkO ps ls (fun s'' => eval mode ms fuel body s'' blk)))) g ws s)
-          (blockO ps ls (fun s => eval mode ms fuel body s blk)) fuel v f vs st2
+          (blockO ps ls (fun s => eval mode ms fuel body s blk)) fuel v f' vs st2)
       | (.error e, st2) => (.error e, st2)
     | r => r
   | fuel + 1, .yield args, st, blk =>

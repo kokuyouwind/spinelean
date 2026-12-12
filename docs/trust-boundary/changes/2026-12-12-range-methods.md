@@ -18,7 +18,7 @@ RangeHashFindLemmas・ArrFindLemmas・EnumrTwoPredLemmas・EnumrOnePredUniqLemma
 ## 意味論の範囲
 
 Integer の Range の `eql?`・`count(v)`・`overlap?`・`drop`・`one?`・`grep`・`grep_v`・`bsearch`・幅を省いたブロックつきの `step`、
-Enumerable の `all?`・`any?`・`none?`・`one?` のパターンの引数、`Integer#===`。
+Enumerable の `all?`・`any?`・`none?`・`one?` のパターンの引数。
 テストプログラム tests/programs/range_methods.rb（定理の対象）と、Spinel との差の回帰 range_bsearch_mid_spinel_bugs.rb・
 range_step_noarg_spinel_bugs.rb、ランダムな差分テスト harness/range_more_check.rb（make check の range-more-check）。
 

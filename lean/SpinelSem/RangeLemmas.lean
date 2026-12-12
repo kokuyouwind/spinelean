@@ -30,7 +30,7 @@ theorem sendBlock_range (call : Callee) (a b : Int) (x : Bool) (f : String) (vs 
     [he : EnumBuiltin "Range" f true] :
     sendBlock call (.range a b x) f vs blk c st =
       blockSendO c.mode (fun ws s => blk.run ws c s) c.fuel (.range a b x) f vs st := by
-  simp only [sendBlock, blockDispatchO, he.ok, Bool.false_eq_true, ite_false]
+  simp only [sendBlock, blockDispatchO, pairBlockName_range, he.ok, Bool.false_eq_true, ite_false]
 
 /-- `(lo..hi).include?(n)`（`lo...hi` も）。 -/
 theorem evalSend_range_include (a b : Int) (x : Bool) (n : Int) :

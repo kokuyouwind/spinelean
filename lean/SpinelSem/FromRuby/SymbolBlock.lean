@@ -37,19 +37,19 @@ def program : Program := [
   .expr (.pOut [(.sendBlock (.var "words") "sort_by" [] ["__sym_x"] ["__sym_x"] (.send (.var "__sym_x") "size" []))]),
   .expr (.pOut [(.sendBlock (.var "words") "group_by" [] ["__sym_x"] ["__sym_x"] (.send (.var "__sym_x") "size" []))]),
   .expr (.assign "nums" (.arr [(.int 3), (.int 8), (.int 5), (.int 6)])),
-  .expr (.pOut [(.sendBlock (.var "nums") "select" [] ["__sym_x"] ["__sym_x"] (.send (.var "__sym_x") "even?" []))]),
-  .expr (.pOut [(.sendBlock (.var "nums") "reject" [] ["__sym_x"] ["__sym_x"] (.send (.var "__sym_x") "even?" []))]),
-  .expr (.pOut [(.sendBlock (.ite (.isA (.assign "%sym3" (.var "nums")) "Enumerator") (.send (.var "%sym3") "%sym_ok" []) (.var "%sym3")) "count" [] ["__sym_x"] ["__sym_x"] (.send (.var "__sym_x") "odd?" []))]),
+  .expr (.pOut [(.sendBlock (.ite (.isA (.assign "%sym3" (.var "nums")) "Hash") (.send (.var "%sym3") "%sym_hash_two" []) (.var "%sym3")) "select" [] ["__sym_x"] ["__sym_x"] (.send (.var "__sym_x") "even?" []))]),
+  .expr (.pOut [(.sendBlock (.ite (.isA (.assign "%sym4" (.var "nums")) "Hash") (.send (.var "%sym4") "%sym_hash_two" []) (.var "%sym4")) "reject" [] ["__sym_x"] ["__sym_x"] (.send (.var "__sym_x") "even?" []))]),
+  .expr (.pOut [(.sendBlock (.ite (.isA (.assign "%sym5" (.var "nums")) "Enumerator") (.send (.var "%sym5") "%sym_ok" []) (.var "%sym5")) "count" [] ["__sym_x"] ["__sym_x"] (.send (.var "__sym_x") "odd?" []))]),
   .expr (.pOut [(.sendBlock (.var "nums") "partition" [] ["__sym_x"] ["__sym_x"] (.send (.var "__sym_x") "odd?" []))]),
-  .expr (.pOut [(.sendBlock (.ite (.isA (.assign "%sym4" (.var "nums")) "Enumerator") (.send (.var "%sym4") "%sym_ok" []) (.var "%sym4")) "any?" [] ["__sym_x"] ["__sym_x"] (.send (.var "__sym_x") "zero?" []))]),
-  .expr (.pOut [(.sendBlock (.ite (.isA (.assign "%sym5" (.var "nums")) "Enumerator") (.send (.var "%sym5") "%sym_ok" []) (.var "%sym5")) "all?" [] ["__sym_x"] ["__sym_x"] (.send (.var "__sym_x") "odd?" []))]),
+  .expr (.pOut [(.sendBlock (.ite (.isA (.assign "%sym6" (.var "nums")) "Enumerator") (.send (.var "%sym6") "%sym_ok" []) (.var "%sym6")) "any?" [] ["__sym_x"] ["__sym_x"] (.send (.var "__sym_x") "zero?" []))]),
+  .expr (.pOut [(.sendBlock (.ite (.isA (.assign "%sym7" (.var "nums")) "Enumerator") (.send (.var "%sym7") "%sym_ok" []) (.var "%sym7")) "all?" [] ["__sym_x"] ["__sym_x"] (.send (.var "__sym_x") "odd?" []))]),
   .expr (.pOut [(.sendBlock (.var "nums") "find" [] ["__sym_x"] ["__sym_x"] (.send (.var "__sym_x") "even?" []))]),
-  .expr (.pOut [(.sendBlock (.ite (.isA (.assign "%sym6" (.var "nums")) "Enumerator") (.send (.var "%sym6") "%sym_ok" []) (.var "%sym6")) "inject" [] ["__sym_x", "__sym_y"] ["__sym_x", "__sym_y"] (.binop .add (.var "__sym_x") (.var "__sym_y")))]),
-  .expr (.pOut [(.sendBlock (.ite (.isA (.assign "%sym7" (.var "nums")) "Enumerator") (.send (.var "%sym7") "%sym_ok" []) (.var "%sym7")) "reduce" [(.int 1)] ["__sym_x", "__sym_y"] ["__sym_x", "__sym_y"] (.binop .mul (.var "__sym_x") (.var "__sym_y")))]),
-  .expr (.pOut [(.sendBlock (.ite (.isA (.assign "%sym8" (.range (.int 1) (.int 5) false)) "Enumerator") (.send (.var "%sym8") "%sym_ok" []) (.var "%sym8")) "map" [] ["__sym_x"] ["__sym_x"] (.send (.var "__sym_x") "to_s" []))]),
+  .expr (.pOut [(.sendBlock (.ite (.isA (.assign "%sym8" (.var "nums")) "Enumerator") (.send (.var "%sym8") "%sym_ok" []) (.var "%sym8")) "inject" [] ["__sym_x", "__sym_y"] ["__sym_x", "__sym_y"] (.binop .add (.var "__sym_x") (.var "__sym_y")))]),
+  .expr (.pOut [(.sendBlock (.ite (.isA (.assign "%sym9" (.var "nums")) "Enumerator") (.send (.var "%sym9") "%sym_ok" []) (.var "%sym9")) "reduce" [(.int 1)] ["__sym_x", "__sym_y"] ["__sym_x", "__sym_y"] (.binop .mul (.var "__sym_x") (.var "__sym_y")))]),
+  .expr (.pOut [(.sendBlock (.ite (.isA (.assign "%sym10" (.range (.int 1) (.int 5) false)) "Enumerator") (.send (.var "%sym10") "%sym_ok" []) (.var "%sym10")) "map" [] ["__sym_x"] ["__sym_x"] (.send (.var "__sym_x") "to_s" []))]),
   .expr (.pOut [(.sendBlock (.range (.int 1) (.int 5) false) "min_by" [] ["__sym_x"] ["__sym_x"] (.neg (.var "__sym_x")))]),
-  .expr (.pOut [(.sendBlock (.ite (.isA (.assign "%sym9" (.arr [(.arr [(.int 1), (.int 2)]), (.arr [(.int 3), (.int 4)])])) "Enumerator") (.send (.var "%sym9") "%sym_ok" []) (.var "%sym9")) "map" [] ["__sym_x"] ["__sym_x"] (.send (.var "__sym_x") "sum" []))]),
-  .expr (.pOut [(.sendBlock (.ite (.isA (.assign "%sym10" (.send (.int 3) "times" [])) "Enumerator") (.send (.var "%sym10") "%sym_ok" []) (.var "%sym10")) "map" [] ["__sym_x"] ["__sym_x"] (.send (.var "__sym_x") "to_s" []))])]
+  .expr (.pOut [(.sendBlock (.ite (.isA (.assign "%sym11" (.arr [(.arr [(.int 1), (.int 2)]), (.arr [(.int 3), (.int 4)])])) "Enumerator") (.send (.var "%sym11") "%sym_ok" []) (.var "%sym11")) "map" [] ["__sym_x"] ["__sym_x"] (.send (.var "__sym_x") "sum" []))]),
+  .expr (.pOut [(.sendBlock (.ite (.isA (.assign "%sym12" (.send (.int 3) "times" [])) "Enumerator") (.send (.var "%sym12") "%sym_ok" []) (.var "%sym12")) "map" [] ["__sym_x"] ["__sym_x"] (.send (.var "__sym_x") "to_s" []))])]
 
 end SpinelSem.FromRuby.SymbolBlock
 

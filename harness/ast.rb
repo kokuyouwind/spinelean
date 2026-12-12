@@ -41,6 +41,7 @@ module SpinelAst
   # Array・Hash の dig を足した（docs/decisions/2026-12-12-dig.md）
   # String の count から slice! までを足した（docs/decisions/2026-12-12-string-edits.md）
   # Range の overlap? を足した（docs/decisions/2026-12-12-range-methods.md）
+  # Integer の ** pow numerator から phase までを足した（next は ENUMERATOR_SENDS にある。docs/decisions/2026-12-13-int-more.md）
   SENDS = %w[length [] to_s to_i size []= push pop shift unshift prepend insert rotate rotate! to_f floor ceil round call include? member? cover? === first last truncate
              empty? key? has_key? fetch delete keys values sum count min max sort inspect
              << join reverse even? odd? zero? abs chr ord upcase downcase split chars to_sym message <=>
@@ -58,7 +59,8 @@ module SpinelAst
              count delete tr tr_s sub gsub match? byteindex byterindex byteslice hex oct sum bytes codepoints lines partition rpartition scan
              strip! lstrip! rstrip! chomp! chop! capitalize! swapcase! squeeze! delete_prefix! delete_suffix! delete! tr! tr_s! sub! gsub!
              reverse! succ! next! slice!
-             overlap?].freeze
+             overlap?
+             ** pow numerator denominator real? real imag imaginary conj conjugate angle arg phase].freeze
   # `to_a` をつけた形だけを読む Enumerator のメソッド
   SLICE_WHEN = %w[chunk_while slice_when chunk].freeze
   # docs/decisions/2026-12-03-enumerator-chunk.md: ブロックなしで呼ぶと Enumerator を返す組み込みのメソッドのうち、
@@ -164,7 +166,9 @@ module SpinelAst
   OPEN_CLASSES = {
     "Integer" => %w[initialize to_s to_f floor ceil round truncate inspect even? odd? zero? abs chr times upto downto step succ pred +@ ~
                    positive? negative? nonzero? integer? finite? infinite? div modulo remainder ceildiv
-                   & | ^ << >> [] bit_length allbits? anybits? nobits? ===],
+                   & | ^ << >> [] bit_length allbits? anybits? nobits?
+                   magnitude next ord to_i to_int numerator real conj conjugate denominator imag imaginary real? angle arg phase
+                   abs2 size eql? === between? clamp ** pow fdiv],
     "Float" => %w[initialize to_f to_s to_i floor ceil round truncate inspect step +@
                  abs magnitude zero? positive? negative? nonzero? integer? finite? infinite? nan? abs2
                  to_int next_float prev_float fdiv quo modulo div remainder],
@@ -2021,12 +2025,20 @@ module SpinelAst
   def sym_block_call(node)
     r = block_call(node.copy(block: sym_block(node)))
     raise Unsupported, "&:sym on #{node.name} (#{loc(node)})" unless r.is_a?(Hash) && r[:t] == "send_block"
-    return r if SYM_BLOCK_PACKED.include?(node.name.to_s)
+    name = node.name.to_s
+    return r if SYM_BLOCK_PACKED.include?(name) && !SYM_BLOCK_HASH_TWO.include?(name)
     var = { t: "var", name: "%sym#{@safe_count}" }
     @safe_count += 1
-    r.merge(recv: { t: "if", cond: { t: "is_a", recv: { t: "assign", name: var[:name], value: r[:recv] }, class: "Enumerator" },
-                    then: { t: "send", recv: var, name: "%sym_ok", args: [] }, else: var })
+    cls, ok = SYM_BLOCK_HASH_TWO.include?(name) ? ["Hash", "%sym_hash_two"] : ["Enumerator", "%sym_ok"]
+    r.merge(recv: { t: "if", cond: { t: "is_a", recv: { t: "assign", name: var[:name], value: r[:recv] }, class: cls },
+                    then: { t: "send", recv: var, name: ok, args: [] }, else: var })
   end
+
+  # Hash 自身の select・filter・reject はブロックにキーと値を分けて2つ渡し（rb_yield_values）、CRuby の `&:sym` は値を sym の引数にする。
+  # 意味論の引数1つのブロックは1つ目（キー）だけを受け取るので（docs/decisions/2026-12-12-hash-one-param-block.md）、受け手が Hash なら
+  # 意味論にないメソッド `%sym_hash_two` を呼んで意味論の対象外にする。select!・filter!・reject!・keep_if・delete_if も同じく2つ渡すが、
+  # SYM_BLOCK_ONE に無いので `&:sym` を読まない（Proc を渡す形で対象外）。SYM_BLOCK_ONE に足しても守られるよう、ここに並べておく
+  SYM_BLOCK_HASH_TWO = %w[select filter reject select! filter! reject! keep_if delete_if].freeze
 
   # `&:sym` を読み替えたブロック（Prism のブロックの節）。sym が `x.sym`・`x.sym(y)` の形で書けない名前なら読まない
   def sym_block(node)

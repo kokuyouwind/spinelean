@@ -266,7 +266,7 @@ theorem hash_uniq_seen_call (k a : Nat) (es : List (Value × Value)) (d : Value)
     simp only [UniqRangeHash.Code.«hash_uniq_seen», RubyM.bind_run, var_run, bindO_ok, assign_run]
     simp [Env.lookup, Env.set, List.lookup, arrLit, allocO]
     have hfb : enumFallback "Hash" "uniq" true = true := by decide
-    simp [sendBlock, blockDispatchO, hfb]
+    simp [sendBlock, blockDispatchO, pairBlockName_of_fallback hfb, hfb]
     simp only [blockM]
     have hlt : a < st.heap.length := (List.getElem?_eq_some_iff.1 (heap_of_hashGet ha)).1
     let q := st.heap.length
