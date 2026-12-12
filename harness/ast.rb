@@ -2016,12 +2016,19 @@ module SpinelAst
   def sym_block_call(node)
     r = block_call(node.copy(block: sym_block(node)))
     raise Unsupported, "&:sym on #{node.name} (#{loc(node)})" unless r.is_a?(Hash) && r[:t] == "send_block"
-    return r if SYM_BLOCK_PACKED.include?(node.name.to_s)
+    name = node.name.to_s
+    return r if SYM_BLOCK_PACKED.include?(name) && !SYM_BLOCK_HASH_TWO.include?(name)
     var = { t: "var", name: "%sym#{@safe_count}" }
     @safe_count += 1
-    r.merge(recv: { t: "if", cond: { t: "is_a", recv: { t: "assign", name: var[:name], value: r[:recv] }, class: "Enumerator" },
-                    then: { t: "send", recv: var, name: "%sym_ok", args: [] }, else: var })
+    cls, ok = SYM_BLOCK_HASH_TWO.include?(name) ? ["Hash", "%sym_hash_two"] : ["Enumerator", "%sym_ok"]
+    r.merge(recv: { t: "if", cond: { t: "is_a", recv: { t: "assign", name: var[:name], value: r[:recv] }, class: cls },
+                    then: { t: "send", recv: var, name: ok, args: [] }, else: var })
   end
+
+  # Hash 自身の select・filter・reject はブロックにキーと値を分けて2つ渡し（rb_yield_values）、CRuby の `&:sym` は値を sym の引数にする。
+  # 意味論の引数1つのブロックは1つ目（キー）だけを受け取るので（docs/decisions/2026-12-12-hash-one-param-block.md）、受け手が Hash なら
+  # 意味論にないメソッド `%sym_hash_two` を呼んで意味論の対象外にする
+  SYM_BLOCK_HASH_TWO = %w[select filter reject].freeze
 
   # `&:sym` を読み替えたブロック（Prism のブロックの節）。sym が `x.sym`・`x.sym(y)` の形で書けない名前なら読まない
   def sym_block(node)

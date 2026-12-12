@@ -36,6 +36,8 @@ Spinel（固定版）も、tests/programs/hash_one_param_block.rb の範囲で�
 検査が 64 秒から 80 秒に延びて上限を超えた。リテラルのまま渡す形にして、45 秒（main と同じ程度）に戻した。
 
 引数が2つ以上のブロック・引数のないブロックの評価は変わらない（`pairBlockName` は名前を替えず、`blockO` の場合分けもその範囲では同じ）。
+`&:sym` の読み替え（`harness/ast.rb`）は、Hash の `select`・`filter`・`reject` に渡したとき受け手が Hash なら意味論の対象外にする
+（`%sym_hash_two`）。CRuby の Symbol#to_proc はキーをレシーバ、値を引数にするが、読み替えのブロック `{ |__sym_x| ... }` はキーだけを受け取るため。
 
 ## 入れなかったもの
 

@@ -33,4 +33,8 @@ docs/decisions/2026-12-12-hash-one-param-block.md
 
 ## 信頼する基盤
 
-変えていない。
+`harness/ast.rb` の `&:sym` の読み替え（信頼する基盤）を1か所変えた。これまでは「引数1つのブロックに値を2つ以上渡す形は意味論の
+対象外」（`blockO`）に頼って、Hash の `select(&:sym)`・`filter`・`reject`（キーと値を分けて渡し、CRuby は値を sym の引数にする）で
+答えを出さないようにしていた。`blockO` が1つ目の値を受け取るようになったので、この3つでは受け手を
+`(%symN = x).is_a?(Hash) ? %symN.%sym_hash_two : %symN` にし、Hash なら意味論にないメソッドで対象外にする（`SYM_BLOCK_HASH_TWO`）。
+`make check` の sym-block-check がこの形の違いを見つけた。生成物は FromRuby/SymbolBlock.lean が変わった（仕様の証明はそのまま通る）。
