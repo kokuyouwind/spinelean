@@ -122,6 +122,7 @@ import SpinelSem.HashSliceConsContentsLemmas
 import SpinelSem.HashSliceConsDirectLemmas
 import SpinelSem.HashSliceConsEachLemmas
 import SpinelSem.HashSliceConsEwoLemmas
+import SpinelSem.HashSliceConsEwoWiLemmas
 import SpinelSem.HashSliceConsRewriteLemmas
 import SpinelSem.HashSliceConsWiRevLemmas
 import SpinelSem.HashSliceMutLemmas
