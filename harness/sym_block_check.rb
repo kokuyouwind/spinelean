@@ -78,6 +78,9 @@ EXTRA = [
   "[1, 2, 3].inject(&:+)", "(1..4).reduce(&:*)", "[[1], [2, 3]].inject(&:+)", "[1, 2].inject(10, &:-)", "[3].reduce(&:+)",
   "[].inject(&:+)", '["a", "b"].inject(&:+)', "{ a: 1, b: 2 }.inject(&:+)", "Box.new([1, 2, 3]).inject(&:+)", "[1, 2].inject(&:foo)",
   "[1, 2, 3].sum(10, &:succ)", "[2, 7].each_with_index.inject(&:+)", "1.step(7, 3).map(&:to_s)", "p(1.step(7, 3, &:to_s))",
+  # Hash 自身のキーと値を分けて2つ渡すメソッド（CRuby は値を sym の引数にする。ast.rb の SYM_BLOCK_HASH_TWO）
+  "{ 1 => 10 }.select(&:odd?)", "{ 1 => 10 }.filter(&:odd?)", "{ 1 => 10 }.reject(&:odd?)", "{ 1 => 10 }.select!(&:odd?)",
+  "{ 1 => 10 }.filter!(&:odd?)", "{ 1 => 10 }.reject!(&:odd?)", "{ 1 => 10 }.keep_if(&:odd?)", "{ 1 => 10 }.delete_if(&:odd?)",
 ].freeze
 MIN_AGREE = 300
 # Spinel はブロックなしの `map` が返す Enumerator にすぐ続けてメソッドを呼ぶと NoMethodError（`[4, 5].map.map { |x| x }`。

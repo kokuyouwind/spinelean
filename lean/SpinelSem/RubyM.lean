@@ -213,7 +213,7 @@ def Block.run (b : Block) : List Value → RubyM Value := fun ws c st => blockO 
 ユーザー定義のクラスのメソッド（呼び出し先 `call` に、`yield` で呼ばれる形のブロックを文脈の `blk` に入れて渡す）。 -/
 def sendBlock (call : Callee) (v : Value) (f : String) (vs : List Value) (blk : Block) : RubyM Value := fun c st =>
   blockDispatchO c.mode (fun g ws s => call g ws { c with blk := some (yieldBlkO blk.ps blk.ls (blk.body c)) } s)
-    (fun ws s => blk.run ws c s) c.fuel v f vs st
+    (fun ws s => blk.run ws c s) c.fuel v (pairBlockName blk.ps v f) vs st
 
 /-- `yield(vs)`: いまのメソッドに渡されたブロックを呼ぶ（なければ LocalJumpError）。 -/
 def yieldM (vs : List Value) : RubyM Value := fun c st => yieldO c.blk vs st

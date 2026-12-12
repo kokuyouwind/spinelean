@@ -30,10 +30,9 @@ theorem blockO_splat {ps ls : List String} {run : St → Outcome Value} {a : Nat
           (fun v st' => (.error (.brk v), { st' with env := restoreVars st.env ls st'.env }))) := by
   have h1 : ¬ (ps.length ≤ 1 ∧ [Value.ref "Array" a].length ≤ 1 ∨ ps.length = 2 ∧ [Value.ref "Array" a].length = 2) := by
     simp; omega
-  have h2 : ps.length ≠ 1 := by omega
   have hy : yieldArgs ps [.ref "Array" a] st.heap = xs := by
     simp [yieldArgs, hp, ha]
-  rw [blockO, ite_eq_right h1, ite_eq_left h2, hy]
+  rw [blockO, ite_eq_right h1, hy]
 
 /-- 配列の長さがブロックの引数の数（2つ以上）と同じなら、配列を1つ渡すのは、要素を1つずつ渡すのと同じ
 （`[[1, 2]].each { |a, b| ... }` の1回は、`h.each { |k, v| ... }` の1回と同じ形）。 -/
@@ -50,7 +49,7 @@ theorem blockO_splat_eq {ps ls : List String} {run : St → Outcome Value} {a : 
       split
       · simp_all
       · rfl
-    rw [blockO, ite_eq_right hc, ite_eq_left (by omega), hy]
+    rw [blockO, ite_eq_right hc, hy]
 
 /-! ## 文字の並びの辞書順 -/
 

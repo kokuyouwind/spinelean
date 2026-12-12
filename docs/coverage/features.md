@@ -7,7 +7,7 @@
 | | 割合 | | 🟢 | 🟡 | 🔴 | ⚪ |
 | --- | ---: | --- | ---: | ---: | ---: | ---: |
 | 文法要素 | 70.9% | `███████░░░` | 61 | 0 | 23 | 2 |
-| クラスとメソッド | 45.6% | `█████░░░░░` | 488 | 35 | 644 | 231 |
+| クラスとメソッド | 46.9% | `█████░░░░░` | 507 | 35 | 625 | 231 |
 
 ## 文法要素
 
@@ -204,9 +204,9 @@
 | Float | 55.9% | `██████░░░░` | 34 | 4 | 25 | 4 |
 | String | 81.0% | `████████░░` | 99 | 6 | 22 | 12 |
 | Symbol | 88.6% | `█████████░` | 29 | 0 | 4 | 2 |
-| Array | 89.1% | `█████████░` | 105 | 7 | 9 | 17 |
-| Hash | 70.5% | `███████░░░` | 72 | 6 | 28 | 15 |
-| Range | 69.4% | `███████░░░` | 42 | 7 | 14 | 12 |
+| Array | 91.3% | `█████████░` | 109 | 7 | 5 | 17 |
+| Hash | 79.1% | `████████░░` | 83 | 6 | 17 | 15 |
+| Range | 74.1% | `███████░░░` | 46 | 7 | 10 | 12 |
 | NilClass | 50.0% | `█████░░░░░` | 8 | 0 | 7 | 1 |
 | TrueClass | 100.0% | `██████████` | 6 | 0 | 0 | 1 |
 | Proc | 25.0% | `███░░░░░░░` | 2 | 0 | 8 | 7 |
@@ -590,7 +590,7 @@
 
 </details>
 
-<details><summary><b>Array</b> 89.1% <code>█████████░</code></summary>
+<details><summary><b>Array</b> 91.3% <code>█████████░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -708,8 +708,8 @@
 | `each_cons` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `each_entry` | 🔴 未 | 0 / 1 | `p(x.each_entry { \|v\| v })` ブロックつきの `each_entry` は spinelean の Ruby にありません |
 | `each_slice` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `each_with_index` | 🔴 未 | 0 / 1 | `p(x.each_with_index { \|v\| v })` 意味論の対象外 |
-| `each_with_object` | 🔴 未 | 0 / 1 | `p(x.each_with_object([1, 4]) { \|v\| v })` 意味論の対象外 |
+| `each_with_index` | 🟢 済 | 1 / 1 |  |
+| `each_with_object` | 🟢 済 | 1 / 1 |  |
 | `entries` | 🟢 済 | 1 / 1 |  |
 | `filter_map` | 🟢 済 | 1 / 1 |  |
 | `find_all` | 🟢 済 | 1 / 1 |  |
@@ -717,14 +717,14 @@
 | `grep` | 🔴 未 | 0 / 1 | `p(x.grep([1, 4]))` 組み込みメソッド `grep` は spinelean の Ruby にありません |
 | `grep_v` | 🔴 未 | 0 / 2 | `p(x.grep_v([1, 4]))` 組み込みメソッド `grep_v` は spinelean の Ruby にありません |
 | `group_by` | 🟢 済 | 1 / 1 |  |
-| `inject` | 🔴 未 | 0 / 1 | `p(x.inject { \|v\| v })` 意味論の対象外 |
+| `inject` | 🟢 済 | 1 / 1 |  |
 | `lazy` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `max_by` | 🟢 済 | 1 / 1 |  |
 | `member?` | 🟢 済 | 1 / 1 |  |
 | `min_by` | 🟢 済 | 1 / 1 |  |
 | `minmax_by` | 🟢 済 | 1 / 1 |  |
 | `partition` | 🟢 済 | 1 / 1 |  |
-| `reduce` | 🔴 未 | 0 / 1 | `p(x.reduce { \|v\| v })` 意味論の対象外 |
+| `reduce` | 🟢 済 | 1 / 1 |  |
 | `slice_after` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `slice_before` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `slice_when` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
@@ -735,7 +735,7 @@
 
 </details>
 
-<details><summary><b>Hash</b> 70.5% <code>███████░░░</code></summary>
+<details><summary><b>Hash</b> 79.1% <code>████████░░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -759,26 +759,26 @@
 | `default_proc` | 🟢 済 | 1 / 1 |  |
 | `default_proc=` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `delete` | 🟢 済 | 1 / 1 |  |
-| `delete_if` | 🔴 未 | 0 / 1 | `p(x.delete_if { \|v\| v })` 意味論の対象外 |
+| `delete_if` | 🟢 済 | 1 / 1 |  |
 | `dig` | 🟢 済 | 1 / 1 |  |
-| `each` | 🔴 未 | 0 / 1 | `p(x.each { \|v\| v })` 意味論の対象外 |
+| `each` | 🟢 済 | 1 / 1 |  |
 | `each_key` | 🔴 未 | 0 / 1 | `p(x.each_key { \|v\| v })` ブロックつきの `each_key` は spinelean の Ruby にありません |
-| `each_pair` | 🔴 未 | 0 / 1 | `p(x.each_pair { \|v\| v })` 意味論の対象外 |
+| `each_pair` | 🟢 済 | 1 / 1 |  |
 | `each_value` | 🔴 未 | 0 / 1 | `p(x.each_value { \|v\| v })` ブロックつきの `each_value` は spinelean の Ruby にありません |
 | `empty?` | 🟢 済 | 1 / 1 |  |
 | `eql?` | 🟢 済 | 1 / 1 |  |
 | `except` | 🟢 済 | 3 / 3 |  |
 | `fetch` | 🟢 済 | 2 / 2 |  |
 | `fetch_values` | 🟢 済 | 2 / 2 |  |
-| `filter` | 🔴 未 | 0 / 1 | `p(x.filter { \|v\| v })` 意味論の対象外 |
-| `filter!` | 🔴 未 | 0 / 1 | `p(x.filter! { \|v\| v })` 意味論の対象外 |
+| `filter` | 🟢 済 | 1 / 1 |  |
+| `filter!` | 🟢 済 | 1 / 1 |  |
 | `flatten` | 🟢 済 | 2 / 2 |  |
 | `has_key?` | 🟢 済 | 1 / 1 |  |
 | `has_value?` | 🟢 済 | 1 / 1 |  |
 | `include?` | 🟢 済 | 1 / 1 |  |
 | `inspect` | 🟢 済 | 1 / 1 |  |
 | `invert` | 🟢 済 | 1 / 1 |  |
-| `keep_if` | 🔴 未 | 0 / 1 | `p(x.keep_if { \|v\| v })` 意味論の対象外 |
+| `keep_if` | 🟢 済 | 1 / 1 |  |
 | `key` | 🟢 済 | 1 / 1 |  |
 | `key?` | 🟢 済 | 1 / 1 |  |
 | `keys` | 🟢 済 | 1 / 1 |  |
@@ -788,11 +788,11 @@
 | `merge!` | 🟢 済 | 3 / 3 |  |
 | `rassoc` | 🟢 済 | 1 / 1 |  |
 | `rehash` | 🟢 済 | 1 / 1 |  |
-| `reject` | 🔴 未 | 0 / 1 | `p(x.reject { \|v\| v })` 意味論の対象外 |
-| `reject!` | 🔴 未 | 0 / 1 | `p(x.reject! { \|v\| v })` 意味論の対象外 |
+| `reject` | 🟢 済 | 1 / 1 |  |
+| `reject!` | 🟢 済 | 1 / 1 |  |
 | `replace` | 🟢 済 | 1 / 1 |  |
-| `select` | 🔴 未 | 0 / 1 | `p(x.select { \|v\| v })` 意味論の対象外 |
-| `select!` | 🔴 未 | 0 / 1 | `p(x.select! { \|v\| v })` 意味論の対象外 |
+| `select` | 🟢 済 | 1 / 1 |  |
+| `select!` | 🟢 済 | 1 / 1 |  |
 | `shift` | 🟢 済 | 1 / 1 |  |
 | `size` | 🟢 済 | 1 / 1 |  |
 | `slice` | 🟢 済 | 3 / 3 |  |
@@ -815,7 +815,7 @@
 | `chunk_while` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `collect` | 🟢 済 | 1 / 1 |  |
 | `collect_concat` | 🟢 済 | 1 / 1 |  |
-| `count` | 🟡 一部 | 1 / 3 | `p(x.count({ c: 3 }))` 意味論の対象外 |
+| `count` | 🟡 一部 | 2 / 3 | `p(x.count({ c: 3 }))` 意味論の対象外 |
 | `cycle` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `detect` | 🟢 済 | 1 / 1 |  |
 | `drop` | 🔴 未 | 0 / 1 | `p(x.drop(1))` 意味論の対象外 |
@@ -837,7 +837,7 @@
 | `group_by` | 🔴 未 | 0 / 1 | `p(x.group_by { \|v\| v })` 意味論の対象外 |
 | `inject` | 🟢 済 | 1 / 1 |  |
 | `lazy` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `map` | 🔴 未 | 0 / 1 | `p(x.map { \|v\| v })` 意味論の対象外 |
+| `map` | 🟢 済 | 1 / 1 |  |
 | `max` | 🔴 未 | 0 / 2 | `p(x.max)` 意味論の対象外 |
 | `max_by` | 🟢 済 | 1 / 1 |  |
 | `min` | 🔴 未 | 0 / 2 | `p(x.min)` 意味論の対象外 |
@@ -863,7 +863,7 @@
 
 </details>
 
-<details><summary><b>Range</b> 69.4% <code>███████░░░</code></summary>
+<details><summary><b>Range</b> 74.1% <code>███████░░░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -908,8 +908,8 @@
 | `each_cons` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `each_entry` | 🔴 未 | 0 / 1 | `p(x.each_entry { \|v\| v })` ブロックつきの `each_entry` は spinelean の Ruby にありません |
 | `each_slice` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `each_with_index` | 🔴 未 | 0 / 1 | `p(x.each_with_index { \|v\| v })` 意味論の対象外 |
-| `each_with_object` | 🔴 未 | 0 / 1 | `p(x.each_with_object((2..3)) { \|v\| v })` 意味論の対象外 |
+| `each_with_index` | 🟢 済 | 1 / 1 |  |
+| `each_with_object` | 🟢 済 | 1 / 1 |  |
 | `filter` | 🟢 済 | 1 / 1 |  |
 | `filter_map` | 🟢 済 | 1 / 1 |  |
 | `find` | 🟢 済 | 1 / 1 |  |
@@ -919,7 +919,7 @@
 | `grep` | 🔴 未 | 0 / 2 | `p(x.grep((2..3)))` 組み込みメソッド `grep` は spinelean の Ruby にありません |
 | `grep_v` | 🔴 未 | 0 / 2 | `p(x.grep_v((2..3)))` 組み込みメソッド `grep_v` は spinelean の Ruby にありません |
 | `group_by` | 🟢 済 | 1 / 1 |  |
-| `inject` | 🔴 未 | 0 / 1 | `p(x.inject { \|v\| v })` 意味論の対象外 |
+| `inject` | 🟢 済 | 1 / 1 |  |
 | `lazy` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `map` | 🟢 済 | 1 / 1 |  |
 | `max_by` | 🟢 済 | 1 / 1 |  |
@@ -928,7 +928,7 @@
 | `none?` | 🟡 一部 | 2 / 3 | `p(x.none?((2..3)))` 意味論の対象外 |
 | `one?` | 🔴 未 | 0 / 3 | `p(x.one?)` 意味論の対象外 |
 | `partition` | 🟢 済 | 1 / 1 |  |
-| `reduce` | 🔴 未 | 0 / 1 | `p(x.reduce { \|v\| v })` 意味論の対象外 |
+| `reduce` | 🟢 済 | 1 / 1 |  |
 | `reject` | 🟢 済 | 1 / 1 |  |
 | `select` | 🟢 済 | 1 / 1 |  |
 | `slice_after` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |

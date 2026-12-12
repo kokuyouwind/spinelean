@@ -414,6 +414,19 @@ class EnumBuiltin (c f : String) (b : Bool) : Prop where
   /-- 配列のブロックなしの呼び出しなら、要素の種類で道を選ぶ `min`・`max`・`sort`（`aryObjSendO`）でもない -/
   plain : c = "Array" → b = false → ¬(f = "min" ∨ f = "max" ∨ f = "sort" ∨ f = "%obj_cmp")
 
+/-- Hash へのブロックつきの呼び出しで、ブロック `b` と名前 `f` から、呼ぶ名前が替わらない（`pairBlockName`）。
+引数が1つでないブロックと、組の配列を渡すかどうかで違いが出ない名前（docs/decisions/2026-12-12-hash-one-param-block.md）。 -/
+class PairKeep (b : Block) (f : String) : Prop where
+  ok : ∀ v, pairBlockName b.ps v f = f
+
+theorem pairKeep_of_ne {b : Block} {f : String} (h : ∀ p, b.ps ≠ [p]) : PairKeep b f := ⟨fun v => pairBlockName_of_ne v f h⟩
+
+instance : PairKeep (blockM [] ls body) f := pairKeep_of_ne (by simp [blockM])
+instance : PairKeep (blockM (p :: q :: r) ls body) f := pairKeep_of_ne (by simp [blockM])
+instance : PairKeep (blockM [p] ls body) "%each_assoc" := ⟨fun v => by unfold pairBlockName pairRename; split <;> simp_all [blockM]⟩
+instance : PairKeep (blockM [p] ls body) enumAssocEach :=
+  ⟨fun v => by unfold pairBlockName pairRename; split <;> simp_all [blockM, enumAssocEach]⟩
+
 instance : EnumBuiltin "Array" "%sort_by" false := ⟨by decide, by decide⟩
 instance : EnumBuiltin "Array" "<<" false := ⟨by decide, by decide⟩
 instance : EnumBuiltin "Array" "[]" false := ⟨by decide, by decide⟩
@@ -495,11 +508,12 @@ instance : EnumBuiltin "Range" "sum" true := ⟨by decide, by decide⟩
 theorem sendBlock_array (call : Callee) (a : Nat) (f : String) (vs : List Value) (blk : Block) (c : Ctx) (st : St)
     [hf : EnumBuiltin "Array" f true] :
     sendBlock call (.ref "Array" a) f vs blk c st = blockSendO c.mode (fun ws s => blk.run ws c s) c.fuel (.ref "Array" a) f vs st := by
-  simp [sendBlock, blockDispatchO, hf.ok]
+  simp [sendBlock, blockDispatchO, hf.ok, pairBlockName_ref (c := "Array") a f (by decide)]
 
 /-- 整数へのブロックつきの呼び出しは、組み込みのメソッド（`times`）。 -/
 theorem sendBlock_int (call : Callee) (n : Int) (f : String) (vs : List Value) (blk : Block) (c : Ctx) (st : St) :
-    sendBlock call (.int n) f vs blk c st = blockSendO c.mode (fun ws s => blk.run ws c s) c.fuel (.int n) f vs st := rfl
+    sendBlock call (.int n) f vs blk c st = blockSendO c.mode (fun ws s => blk.run ws c s) c.fuel (.int n) f vs st := by
+  simp only [sendBlock, pairBlockName_int]; rfl
 
 /-! ## メソッド呼び出し -/
 

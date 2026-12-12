@@ -23,7 +23,8 @@ variable {c : Ctx} {st : St}
 
 /-- String へのブロックつきの呼び出しは、組み込みのメソッド（`each_char`）。 -/
 theorem sendBlock_str (call : Callee) (s : String) (f : String) (vs : List Value) (blk : Block) :
-    sendBlock call (.str s) f vs blk c st = blockSendO c.mode (fun ws s' => blk.run ws c s') c.fuel (.str s) f vs st := rfl
+    sendBlock call (.str s) f vs blk c st = blockSendO c.mode (fun ws s' => blk.run ws c s') c.fuel (.str s) f vs st := by
+  simp only [sendBlock, pairBlockName_str]; rfl
 
 end Dispatch
 

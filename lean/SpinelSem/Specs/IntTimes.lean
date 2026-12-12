@@ -312,7 +312,7 @@ theorem int_times_eq_times {e body : Expr} {ps ls : List String} {st st1 : St} {
   rw [eval_callBlock, evalArgs_cons, hN G (by omega), bindO_ok]
   obtain ⟨G0, hG0⟩ : ∃ G0, G = G0 + 1 := ⟨G - 1, by omega⟩
   rw [hG0, evalArgs_nil_succ, bindO_ok, bindO_ok, ← hG0, eval_sendBlock, hN (G + 1) (by omega), bindO_ok,
-    evalArgs_nil_succ, bindO_ok]
+    evalArgs_nil_succ, bindO_ok, pairBlockName_int]
   exact int_times_call hf ht hd rfl (hrun (G + 1)) hps hn (by omega) (by omega)
 
 end Loop

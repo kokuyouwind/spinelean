@@ -768,7 +768,7 @@ theorem sendBlock_hash_enum (call : Callee) (a : Nat) {f : String} (hf : enumFal
     sendBlock call (.ref "Hash" a) f vs blk c st =
       callBlockO (call (blockName (methodKey "Hash" f)) (.ref "Hash" a :: vs)
         { c with blk := some (yieldBlkO blk.ps blk.ls (blk.body c)) }) st := by
-  simp [sendBlock, blockDispatchO, hf]
+  simp [sendBlock, blockDispatchO, pairBlockName_of_fallback hf, hf]
 
 theorem builtinEnumTarget_hashEachSlice : ∃ E, builtinEnumTarget? "Hash#each_slice" =
     some (enumMethod "Hash" "each_slice" [cmpA] [] (enumSizeArgE "each_slice" "invalid slice size"
