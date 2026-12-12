@@ -266,10 +266,11 @@ theorem cons_blk_runEFHM {W Wu Wi Wq : Nat → Prop} {ms : Methods} {n : Nat} {s
     (i : Nat) (hi : i < ys.length) (s : St) (hs : ConsInvV J ys n sv h Wq i s)
     (hu : HeapUpd Wi h s.heap) (hfresh : ∀ j, s.heap.length ≤ j → Wq j) (E : Env) (F : List Env) (hF : s.frames = E :: F)
     (hY : ∀ j, j < ys.length + 1 - n → ∀ s1 v, J j s1 → HeapUpd W h s1.heap →
-      eachConsR ys n j s1.heap v → (∃ q, v = .ref "Array" q ∧ h.length ≤ q) →
+      eachConsR ys n j s1.heap v → (∃ q, v = .ref "Array" q ∧ h.length ≤ q ∧ q + 1 = s1.heap.length) →
       HeapUpd (fun j => (i < n ∧ List.lookup "%r" E = some (.ref "Array" j)) ∨ s.heap.length ≤ j) s.heap s1.heap →
       j = i + 1 - n →
-      (∃ v' s', Y [v] s1 = (.ok v', s') ∧ s'.env = s1.env ∧ HeapUpd Wu s1.heap s'.heap ∧ J (j + 1) s') ∨
+      (∃ v' s', Y [v] s1 = (.ok v', s') ∧ s'.env = s1.env ∧ HeapUpd (fun p => Wu p ∨ s1.heap.length ≤ p + 1) s1.heap s'.heap ∧
+        J (j + 1) s') ∨
       (∃ d w s', Y [v] s1 = (.error (.brkOut d w), s') ∧ d < Fl ∧ ∀ E : Env, Q (.brkOut d w) { s' with env := E }) ∨
       (∃ cl m rv s', Y [v] s1 = (.error (.exc cl m rv), s') ∧ ∀ E : Env, Q (.exc cl m rv) { s' with env := E })) :
     (∃ v' s', denote (table ms (k + 2)) consBlkE { mode := c.mode, fuel := c.fuel, blk := some Y }
@@ -323,7 +324,7 @@ theorem cons_blk_runEFHM {W Wu Wi Wq : Nat → Prop} {ms : Methods} {n : Nat} {s
       have hRT : eachConsR ys (i + 1) 0 T.heap (.ref "Array" H2.length) :=
         ⟨_, rfl, by rw [← hwin]; simp [T, arrGet]⟩
       rcases hY 0 hlt T _ hJT hUT hRT
-          ⟨_, rfl, by have := hu.1; simp only [H2, List.length_set]; omega⟩
+          ⟨_, rfl, by have := hu.1; simp only [H2, List.length_set]; omega, by simp [T]⟩
           ((HeapUpd.set (W := fun j => (i < i + 1 ∧ List.lookup "%r" E = some (.ref "Array" j)) ∨ s.heap.length ≤ j) (.inl ⟨hin, hr⟩) _).trans
             (HeapUpd.append _ _ _)) (by omega) with ⟨v', s3, hY2, he3, hu3, hJ3⟩ | ⟨d, w, s3, hY2, hd, hQ⟩ |
           ⟨cl, m, rv, s3, hY2, hQ⟩
@@ -331,9 +332,9 @@ theorem cons_blk_runEFHM {W Wu Wi Wq : Nat → Prop} {ms : Methods} {n : Nat} {s
         rw [hY2]
         left
         refine ⟨v', _, rfl, ((HeapUpd.set (W := (fun j => Wu j ∨ (i < i + 1 ∧ List.lookup "%r" E = some (.ref "Array" j)) ∨ s.heap.length ≤ j)) (.inr (.inl ⟨hin, hr⟩)) _).trans
-          (HeapUpd.append _ _ _)).trans (hu3.mono fun _ h => .inl h), ?_, ?_⟩
+          (HeapUpd.append _ _ _)).trans (hu3.mono fun _ h => h.elim .inl (fun h => .inr (.inr (by simp [H2] at h; omega)))), ?_, ?_⟩
         refine ⟨restoreVars E [enumX, enumY, cmpVar] s3.env, s3.frames, s3.env, s3.heap, [], q, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
-          by simp, fun h => absurd h (Nat.lt_irrefl _), hq2, hWq, hu3.arrGet (fun hw => hWt q hq2 (hWu q hw)) (arrGet_append_list hg2 _), by omega, ?_⟩
+          by simp, fun h => absurd h (Nat.lt_irrefl _), hq2, hWq, hu3.arrGet (fun hw => hw.elim (fun hw => hWt q hq2 (hWu q hw)) (fun h => by simp [H2] at h; omega)) (arrGet_append_list hg2 _), by omega, ?_⟩
         all_goals try simp only [enumX, enumY, cmpVar, lookup_restore_xyc hx hy hc, he3]
         · simp [lookup_set_ne, hr, enumW, enumJ]
         · simp [lookup_set_ne, blockMarker, enumW, enumJ] at hm ⊢; exact hm
@@ -399,7 +400,7 @@ theorem cons_blk_runEFHM {W Wu Wi Wq : Nat → Prop} {ms : Methods} {n : Nat} {s
     have hRT : eachConsR ys n (i + 1 - n) T.heap (.ref "Array" (S ++ [HeapObj.arr (consPart ys n (i + 1))]).length) :=
       ⟨_, rfl, by rw [← consPart_win (by omega)]; simp [T, arrGet]⟩
     rcases hY (i + 1 - n) hlt T _ hJT hUT hRT
-        ⟨_, rfl, by have := hu.1; simp only [S, List.length_append]; omega⟩
+        ⟨_, rfl, by have := hu.1; simp only [S, List.length_append]; omega, by simp [T]⟩
         (by simp only [T, S, List.append_assoc]; exact HeapUpd.append _ _ _) rfl with ⟨v', s3, hY2, he3, hu3, hJ3⟩ | ⟨d, w, s3, hY2, hd, hQ⟩ |
         ⟨cl, m, rv, s3, hY2, hQ⟩
     · simp only [T] at hY2 he3 hu3
@@ -407,10 +408,11 @@ theorem cons_blk_runEFHM {W Wu Wi Wq : Nat → Prop} {ms : Methods} {n : Nat} {s
       left
       have hu4 : HeapUpd (fun j => Wu j ∨ (i < n ∧ List.lookup "%r" E = some (.ref "Array" j)) ∨ s.heap.length ≤ j) (S ++ ([HeapObj.arr (consPart ys n (i + 1))] ++
           [HeapObj.arr (consPart ys n (i + 1))])) s3.heap := by
-        simpa [List.append_assoc] using hu3.mono (W' := (fun j => Wu j ∨ (i < n ∧ List.lookup "%r" E = some (.ref "Array" j)) ∨ s.heap.length ≤ j)) fun _ h => .inl h
+        simpa [List.append_assoc] using hu3.mono (W' := (fun j => Wu j ∨ (i < n ∧ List.lookup "%r" E = some (.ref "Array" j)) ∨ s.heap.length ≤ j))
+          fun _ h => h.elim .inl (fun h => .inr (.inr (by simp [S] at h; omega)))
       refine ⟨v', _, rfl, (HeapUpd.append _ _ _).trans hu4, ?_, fun h => absurd h hin⟩
       refine ⟨restoreVars E [enumX, enumY, cmpVar] s3.env, s3.frames, s3.env, s3.heap, [], S.length, rfl, ?_, ?_, ?_, ?_, ?_,
-        ?_, ?_, by simp, fun h => absurd h (by omega), hu.1, hfresh _ (Nat.le_refl _), hu3.arrGet (fun hw => hWt _ hu.1 (hWu _ hw)) (arrGet_append_list hg3 _), by omega, ?_⟩
+        ?_, ?_, by simp, fun h => absurd h (by omega), hu.1, hfresh _ (Nat.le_refl _), hu3.arrGet (fun hw => hw.elim (fun hw => hWt _ hu.1 (hWu _ hw)) (fun h => by simp [S] at h)) (arrGet_append_list hg3 _), by omega, ?_⟩
       all_goals try simp only [enumX, enumY, cmpVar, lookup_restore_xyc hx hy hc, he3]
       · simp [E1, lookup_set_ne, enumW, enumJ, enumR, lookup_set_self]
       · simp [E1, lookup_set_ne, enumW, enumJ, enumR, blockMarker] at hm ⊢; exact hm
@@ -454,7 +456,8 @@ theorem cons_blk_runEFHN {W Wu Wi Wq : Nat → Prop} {ms : Methods} {n : Nat} {s
         { s with env := E.set "%x" ys[i], frames := F } = (.error (.exc cl m rv), s') ∧
         ∀ E : Env, Q (.exc cl m rv) { s' with env := E }) :=
   (cons_blk_runEFHM hn hn' hfuel hWt hWu hWin hWqi hJe hJh i hi s hs hu hfresh E F hF
-    (fun j hj s1 v hJ hu1 hR hq hrel _ => hY j hj s1 v hJ hu1 hR hq (hrel.mono fun _ h => h.imp_left And.right))).imp
+    (fun j hj s1 v hJ hu1 hR hq hrel _ => (hY j hj s1 v hJ hu1 hR (hq.imp fun _ ⟨a, b, _⟩ => ⟨a, b⟩) (hrel.mono fun _ h => h.imp_left And.right)).imp
+      (fun ⟨v', s', a1, a2, a3, a4⟩ => ⟨v', s', a1, a2, a3.mono fun _ h => .inl h, a4⟩) id)).imp
     (fun ⟨v', s', h1, h2, h3, _⟩ => ⟨v', s', h1, h2.mono fun _ h => h.imp_right (Or.imp_left And.right), h3⟩) id
 
 /-- `cons_blk_runEFHN` の系（主張は前のまま）。 -/
