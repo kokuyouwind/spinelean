@@ -73,6 +73,7 @@ import SpinelSem.EnumrRevRevLemmas
 import SpinelSem.EnumrRevSrcLemmas
 import SpinelSem.EnumrSelectLemmas
 import SpinelSem.EnumrSizeLemmas
+import SpinelSem.EnumrSliceFreshLemmas
 import SpinelSem.EnumrSliceNextLemmas
 import SpinelSem.EnumrTwoCountLemmas
 import SpinelSem.EnumrTwoFindIndexBreakLemmas
@@ -190,6 +191,7 @@ import SpinelSem.Syntax
 import SpinelSem.TakeWhileErrLemmas
 import SpinelSem.TallyGroupLemmas
 import SpinelSem.TimesStopsLemmas
+import SpinelSem.TmpWriteFreshProtocol
 import SpinelSem.TmpWriteProtocol
 import SpinelSem.TmpWriteReadProtocol
 import SpinelSem.TmpWriteShapeProtocol
