@@ -37,6 +37,7 @@ check-diff: array-block-check
 check-diff: hash-bang-check
 check-diff: date-jd-check
 check-diff: sym-block-check
+check-diff: range-more-check
 .PHONY: check-add
 check-add: spinelean-add-check
 .PHONY: check-static
@@ -157,6 +158,13 @@ array-block-check: $(LEAN_DEP)
 hash-bang-check: $(LEAN_DEP)
 	$(CRUBY) harness/hash_bang_check.rb --seed 1 --count 300
 	$(CRUBY) harness/hash_bang_check.rb --seed 1 --count 200 --cruby-only
+
+# Integer の Range のメソッドの続きのランダムな差分テスト（固定シードの軽い版。Spinel と違う形は --cruby-only で CRuby とだけ比べる。
+# docs/decisions/2026-12-12-range-methods.md）
+.PHONY: range-more-check
+range-more-check: $(LEAN_DEP)
+	$(CRUBY) harness/range_more_check.rb --seed 1 --count 300
+	$(CRUBY) harness/range_more_check.rb --seed 1 --count 200 --cruby-only
 
 # Hash のブロックなしのメソッドの続きと nil・true・false の演算のランダムな差分テスト（固定シードの軽い版。docs/decisions/2026-12-12-hash-methods.md）
 .PHONY: hash-more-check

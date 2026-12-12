@@ -40,6 +40,7 @@ module SpinelAst
   # Array の at から one? までを足した（docs/decisions/2026-12-12-array-methods.md）
   # Array・Hash の dig を足した（docs/decisions/2026-12-12-dig.md）
   # String の count から slice! までを足した（docs/decisions/2026-12-12-string-edits.md）
+  # Range の overlap? を足した（docs/decisions/2026-12-12-range-methods.md）
   # Integer の ** pow numerator から phase までを足した（next は ENUMERATOR_SENDS にある。docs/decisions/2026-12-13-int-more.md）
   # Integer の digits から gcdlcm までを足した（docs/decisions/2026-12-13-int-arrays.md）
   SENDS = %w[length [] to_s to_i size []= push pop shift unshift prepend insert rotate rotate! to_f floor ceil round call include? member? cover? === first last truncate
@@ -59,6 +60,7 @@ module SpinelAst
              count delete tr tr_s sub gsub match? byteindex byterindex byteslice hex oct sum bytes codepoints lines partition rpartition scan
              strip! lstrip! rstrip! chomp! chop! capitalize! swapcase! squeeze! delete_prefix! delete_suffix! delete! tr! tr_s! sub! gsub!
              reverse! succ! next! slice!
+             overlap?
              ** pow numerator denominator real? real imag imaginary conj conjugate angle arg phase
              digits divmod coerce gcd lcm gcdlcm].freeze
   # `to_a` をつけた形だけを読む Enumerator のメソッド
@@ -86,7 +88,10 @@ module SpinelAst
   # docs/decisions/2026-12-12-array-block-methods.md: Array が自分で定義するブロックをとるメソッド（意味論の aryBlockMethods）
   ARRAY_BLOCK_METHODS = %w[map! collect! select! filter! keep_if reject! delete_if each_index sort_by! rindex uniq!
                            bsearch bsearch_index combination permutation].freeze
-  BUILTIN_ENUM_SENDS = (ENUMERABLE_METHODS + %w[index delete] + ARRAY_BLOCK_METHODS).freeze
+  # docs/decisions/2026-12-12-range-methods.md: Integer の Range が自分で定義する（か Enumerable から使う）ブロックをとれるメソッド
+  # （意味論の rangeMoreMethods。bsearch は ARRAY_BLOCK_METHODS にある）
+  RANGE_ENUM_METHODS = %w[one? grep grep_v].freeze
+  BUILTIN_ENUM_SENDS = (ENUMERABLE_METHODS + %w[index delete] + ARRAY_BLOCK_METHODS + RANGE_ENUM_METHODS).freeze
   # ブロックつきで読む組み込みメソッド（docs/decisions/2026-11-30-heap-array-block.md ほか）
   # docs/decisions/2026-12-12-string-blocks.md: String の each_byte から gsub まで（意味論の strValBlockO・strBlockO）
   STRING_BLOCK_SENDS = %w[each_byte each_codepoint each_line bytes chars codepoints lines split scan sub gsub].freeze

@@ -243,6 +243,7 @@ tests/programs/range_ewi_next.rb RangeEwiNext
 tests/programs/range_hash_find.rb RangeHashFind
 tests/programs/range_hash_while.rb RangeHashWhile
 tests/programs/range_last_spec.rb RangeLastSpec
+tests/programs/range_methods.rb RangeMethods
 tests/programs/range_select_exc.rb RangeSelectExc
 tests/programs/range_slice_cons_all_none_break.rb RangeSliceConsAllNoneBreak
 tests/programs/range_slice_cons_any_find_break.rb RangeSliceConsAnyFindBreak

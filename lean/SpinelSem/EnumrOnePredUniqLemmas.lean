@@ -62,7 +62,7 @@ theorem enumr_pred_TXBSG {B X : Prop} {ms : Methods} {k a n : Nat} {c : Ctx} {h 
   simp only [invokeBuiltinO, invokeBlockO, enumMethod]
   simp [Methods.find?, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, defaultsPrefix, Expr.hasProcRet, hpr]
   cases stopT <;>
-  simp [enumrPredBody, enumPredM, predStopE, enumMethod, enumFoldE, enumEachE, enumCondE, outOfModelE, enumOptU, Expr.eachTo,
+  simp [enumrPredBody, enumPredM, enumPatCallE, predStopE, enumMethod, enumFoldE, enumEachE, enumCondE, outOfModelE, enumOptU, Expr.eachTo,
     denote, rubym, Env.set, selfKey, blockMarker, List.lookup, cmpA, enumU, hv', curRef, ctorKey, enumX,
     enumR, selfVal, evalSelf, liftE, denoteArgs_nil, Env.lookup, bindO, Expr.hasProcRet] <;>
   rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)] <;>
