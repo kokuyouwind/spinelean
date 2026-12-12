@@ -6560,8 +6560,10 @@ def printO (vs : List Value) (st : St) : Outcome Value :=
 Hash の `each` が渡すキーと値の2つを引数2つのブロックで受けるものは扱う。
 docs/decisions/2026-12-03-block-splat.md: 引数が2つ以上のブロックは、`yield` で呼ばれるブロックと同じく、
 配列を1つだけ渡されたら要素に分解し（`yieldArgs`。`[[1, 2]].map { |a, b| ... }`）、足りない引数は nil、多い値は捨てる（Ruby の Proc と同じ）。
-引数のないブロックは値を捨てる。引数が1つのブロックに値を2つ以上渡す形（Hash の `each { |pair| ... }` は CRuby では組の配列を渡す）は、
-今までどおり意味論の対象外。
+引数のないブロックは値を捨てる。docs/decisions/2026-12-12-hash-one-param-block.md: 引数が1つのブロックに値を2つ以上渡すと、
+最初の値を束縛して残りを捨てる（Ruby の Proc と同じ。CRuby の `rb_yield_values` で呼ぶ Hash の `select`・`keep_if` などはキーを、
+`each_with_index`・`inject` は1つ目の値を渡す）。Hash の `each`・`map` など CRuby が組の配列を渡すものは、呼び出しの名前を
+`pairBlockName` で組の配列を渡す内部のメソッドに替えるので、ここには来ない。
 本体の `next v` は値 v で本体を終え、`break v` は変数を戻してから外（`blockSendO`）に伝える。
 docs/decisions/2026-12-05-uniq-receiver-mut.md: 例外で抜けたときも `frames` は本体の後のものを残す。本体の中の `yield`
 （Enumerable の本体や、`@xs.each { |x| yield x }` のようにメソッドの中で書いたブロック）が書き戻した呼び出し元の変数を消さない
@@ -6572,12 +6574,11 @@ def blockO (ps ls : List String) (run : St → Outcome Value) (ws : List Value) 
       (handleO (run { st with env := bindParams st.env ps ws })
         (fun v st' => (.ok v, { st' with env := restoreVars st.env ls st'.env }))
         (fun v st' => (.error (.brk v), { st' with env := restoreVars st.env ls st'.env })))
-  else if ps.length ≠ 1 then
+  else
     excO (fun st' => { st' with env := restoreVars st.env ls st'.env })
       (handleO (run { st with env := bindParams st.env ps (yieldArgs ps ws st.heap) })
         (fun v st' => (.ok v, { st' with env := restoreVars st.env ls st'.env }))
         (fun v st' => (.error (.brk v), { st' with env := restoreVars st.env ls st'.env })))
-  else (.error (.outOfModel "a block with one parameter given two or more values"), st)
 
 /-- 繰り返しでブロックに渡す次の値（`i` 回目）。なければ繰り返しを終える。 -/
 def blockLoop (blk : List Value → St → Outcome Value) (next : Nat → St → Option Value) (i : Nat) :
@@ -7030,6 +7031,10 @@ def hashBangSendO (blk : List Value → St → Outcome Value) (bound : Nat) (v :
   | .ref "Hash" a, "keep_if", [] => hashKeepBangO blk bound v a true false st
   | .ref "Hash" a, "reject!", [] => hashKeepBangO blk bound v a false true st
   | .ref "Hash" a, "delete_if", [] => hashKeepBangO blk bound v a false false st
+  -- 引数1つのブロックの Hash の `map`・`count`（`pairBlockName`）: 組の配列を1つ渡す。`sum` は対象外
+  | .ref "Hash" a, "%map_assoc", [] => hashIterO (hashAssocBlk blk a) bound a (fun rs st' => allocO "Array" (.arr rs) st') st
+  | .ref "Hash" _, "%sum_assoc", _ => (.error (.outOfModel "Hash#sum with a block with one parameter"), st)
+  | .ref "Hash" a, "%count_assoc", [] => hashIterO (hashAssocBlk blk a) bound a countTruthy st
   | v, f, vs => (.error (.outOfModel s!"{v.className}#{f} with a block and {vs.length} argument(s) is not in the semantics"), st)
 
 /-- `blockSendO` のほかの場合に当てはまらない呼び出しのうち、終わりが Float の `n.step(m)`・`n.step(m, s)`（`numStepO`）と、終わりのない `n.step { ... }`・`n.step(nil, s) { ... }` と
@@ -7258,6 +7263,71 @@ def strBlockO (blk : List Value → St → Outcome Value) (bound : Nat) (a : Nat
   | "each_char", [], some s => catchBrkO (blockLoop blk (charNext s) 0 bound st) (fun _ st' => (.ok (.ref "String" a), st'))
   | f, _, _ => (.error (.outOfModel s!"String#{f} with a block on a mutable String"), st)
 
+/-- 引数が1つのブロック（`ps` が名前1つ）を Hash の `each`・`each_pair`・`map`・`sum`・`count` に渡すときに呼ぶ名前
+（docs/decisions/2026-12-12-hash-one-param-block.md）。CRuby の `each_pair` はブロックの引数が2つ以上ならキーと値の2つを、
+そうでなければ組の新しい配列 `[k, v]` を1つ渡す（`rb_block_pair_yield_optimizable`）。`map`・`sum`・`count` は Enumerable の
+本体から `each` を呼ぶので、いつも組の配列を渡す。引数が2つ以上のブロックは配列を分解するので、組の配列を渡すのは引数が1つのときだけ
+違いが出る。そのときは組の配列を1つ渡す内部のメソッド（`%` を含むので Ruby からは呼べない）に替える。ほかはそのまま。 -/
+def pairRename (ps : List String) (v : Value) (f : String) : Option String :=
+  match ps, v with
+  | [_], .ref "Hash" _ =>
+    if f = "each" ∨ f = "each_pair" then some "%each_assoc"
+    else if f = "map" then some "%map_assoc"
+    else if f = "sum" then some "%sum_assoc"
+    else if f = "count" then some "%count_assoc"
+    else none
+  | _, _ => none
+
+/-- 引数 `ps` のブロックを `v.f` に渡すときに呼ぶ名前（`pairRename`。替えないものはそのまま）。 -/
+def pairBlockName (ps : List String) (v : Value) (f : String) : String := (pairRename ps v f).getD f
+
+/-- `pairBlockName ps v f` を `k` に渡す。替えないときは `f` をそのまま渡す（評価器で計算するときに、呼ぶ名前が
+文字列のリテラルのまま `blockSendO` の場合分けに届くようにする。届く値は `pairBlockName` と同じ: `withPairName_eq`）。 -/
+def withPairName (ps : List String) (v : Value) (f : String) (k : String → α) : α :=
+  match pairRename ps v f with
+  | some g => k g
+  | none => k f
+
+theorem withPairName_eq (ps : List String) (v : Value) (f : String) (k : String → α) :
+    withPairName ps v f k = k (pairBlockName ps v f) := by
+  unfold withPairName pairBlockName; split <;> simp_all
+
+/-- レシーバが Hash でなければ、名前はそのまま。 -/
+@[simp] theorem pairBlockName_ref {ps : List String} {c : String} (a : Nat) (f : String) (h : (c = "Hash") = False) :
+    pairBlockName ps (.ref c a) f = f := by
+  unfold pairBlockName pairRename; split <;> simp_all
+
+@[simp] theorem pairBlockName_range (ps : List String) (a b : Int) (x : Bool) (f : String) :
+    pairBlockName ps (.range a b x) f = f := by
+  unfold pairBlockName pairRename; split <;> simp_all
+@[simp] theorem pairBlockName_frange (ps : List String) (lo hi : RangeEnd) (x : Bool) (f : String) :
+    pairBlockName ps (.frange lo hi x) f = f := by
+  unfold pairBlockName pairRename; split <;> simp_all
+@[simp] theorem pairBlockName_int (ps : List String) (n : Int) (f : String) : pairBlockName ps (.int n) f = f := by
+  unfold pairBlockName pairRename; split <;> simp_all
+@[simp] theorem pairBlockName_float (ps : List String) (x : Float.Model) (f : String) :
+    pairBlockName ps (.float x) f = f := by
+  unfold pairBlockName pairRename; split <;> simp_all
+@[simp] theorem pairBlockName_str (ps : List String) (x : String) (f : String) : pairBlockName ps (.str x) f = f := by
+  unfold pairBlockName pairRename; split <;> simp_all
+@[simp] theorem pairBlockName_obj (ps : List String) (c : String) (fs : List (String × Value)) (f : String) :
+    pairBlockName ps (.obj c fs) f = f := by
+  unfold pairBlockName pairRename; split <;> simp_all
+
+/-- Hash の Enumerable の本体に渡す名前なら、名前はそのまま。 -/
+@[simp] theorem pairBlockName_of_fallback {ps : List String} {a : Nat} {f : String} (h : enumFallback "Hash" f true = true) :
+    pairBlockName ps (.ref "Hash" a) f = f := by
+  by_cases hc : f = "each" ∨ f = "each_pair" ∨ f = "map" ∨ f = "sum" ∨ f = "count"
+  · rcases hc with rfl | rfl | rfl | rfl | rfl <;> simp_all [enumFallback] <;> contradiction
+  · simp only [not_or] at hc
+    unfold pairBlockName pairRename
+    split <;> simp_all
+
+/-- ブロックの引数が1つでなければ、名前はそのまま。 -/
+theorem pairBlockName_of_ne {ps : List String} (v : Value) (f : String) (h : ∀ p, ps ≠ [p]) :
+    pairBlockName ps v f = f := by
+  unfold pairBlockName pairRename; split <;> simp_all
+
 /-- ブロックつきの呼び出し `v.f(vs) { ... }`。ユーザー定義のクラスのオブジェクトなら、ブロックを渡してメソッド `C#f` を呼ぶ
 （`inv`。レシーバを1つ目の引数にする）。それ以外（配列・整数など）は組み込みのメソッド（`blockSendO`）。 -/
 def blockDispatchO (mode : IntMode) (inv : String → List Value → St → Outcome Value) (builtin : Blk) (bound : Nat) (v : Value)
@@ -7292,6 +7362,15 @@ def userBlockTarget : Value → String → Option String
     if c = "Array" ∨ c = "Hash" ∨ (c = "String" ∧ isReservedOpen "String" f) ∨ f = "initialize" then none
     else some (blockName (methodKey c f))
   | _, _ => none
+
+/-- ユーザー定義のクラスのメソッドを呼ぶ値なら、`pairBlockName` は名前を替えない。 -/
+theorem pairBlockName_of_userBlockTarget {ps : List String} {v : Value} {f g : String} (h : userBlockTarget v f = some g) :
+    pairBlockName ps v f = f := by
+  unfold userBlockTarget at h
+  unfold pairBlockName pairRename
+  split
+  · simp at h
+  · rfl
 
 /-- Proc を `&` で渡す、レシーバつきの呼び出し `v.f(vs, &pv)`。ユーザー定義のクラスのオブジェクトなら、
 `C#f` を `procArgName` の名前で呼ぶ（`inv`。渡すもの、レシーバ、引数の順）。組み込みのメソッドに渡すのは意味論の対象外。 -/
@@ -7605,10 +7684,10 @@ def eval (mode : IntMode) (ms : Methods) : Nat → Expr → St → (blk : Option
     | (.ok v, st1) =>
       match evalArgs mode ms fuel args st1 blk with
       | (.ok vs, st2) =>
-        blockDispatchO mode
+        withPairName ps v f (fun f' => blockDispatchO mode
           (fun g ws s => invokeO mode ms
             (fun m s' => eval mode ms fuel m.body s' (some (yieldBlkO ps ls (fun s'' => eval mode ms fuel body s'' blk)))) g ws s)
-          (blockO ps ls (fun s => eval mode ms fuel body s blk)) fuel v f vs st2
+          (blockO ps ls (fun s => eval mode ms fuel body s blk)) fuel v f' vs st2)
       | (.error e, st2) => (.error e, st2)
     | r => r
   | fuel + 1, .yield args, st, blk =>

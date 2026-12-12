@@ -291,7 +291,7 @@ theorem topStep_sendBlock {m : IntMode} {ms : Methods} {r : Expr} {f g : String}
     (hres : callBlockO (fun _ => r0) st2 = res) : TopStep m ms (.sendBlock r f args ps ls body) st res := by
   obtain ⟨N, hN⟩ := hc
   exact ⟨N, fun k hk => by
-    rw [denote_sendBlock, hr, bindO_ok, ha, bindO_ok, blockDispatchO_of_userBlockTarget hg]
+    rw [denote_sendBlock, hr, bindO_ok, ha, bindO_ok, pairBlockName_of_userBlockTarget hg, blockDispatchO_of_userBlockTarget hg]
     exact callBlockO_of_eq (hN k hk) hres⟩
 
 /-- 文 `x = e` の仕様を、`e` の仕様から示す。 -/
@@ -412,7 +412,7 @@ theorem topStep_of_sendBlock {m : IntMode} {ms : Methods} {r : Expr} {f g : Stri
   obtain ⟨N2, h2⟩ := ha
   obtain ⟨N3, h3⟩ := hc
   exact ⟨N1 + N2 + N3, fun k hk => by
-    rw [denote_sendBlock, h1 k (by omega), bindO_ok, h2 k (by omega), bindO_ok, blockDispatchO_of_userBlockTarget hg]
+    rw [denote_sendBlock, h1 k (by omega), bindO_ok, h2 k (by omega), bindO_ok, pairBlockName_of_userBlockTarget hg, blockDispatchO_of_userBlockTarget hg]
     exact callBlockO_of_eq (h3 k (by omega)) hres⟩
 
 /-- `a op b`（両辺に呼び出しがあってもよい）。 -/
@@ -485,7 +485,8 @@ theorem topStep_of_arr {m : IntMode} {ms : Methods} {es : List Expr} {st st1 : S
 theorem topStep_of_blockSend {m : IntMode} {ms : Methods} {r : Expr} {f : String} {args : List Expr}
     {ps ls : List String} {body : Expr} {st st1 st2 : St} {v : Value} {vs : List Value} {res : Outcome Value} (F : Nat)
     (hr : TopStep m ms r st (.ok v, st1)) (ha : TopArgs m ms args st1 (.ok vs, st2))
-    (h : blockDispatchO m (fun _ _ s => (.error .outOfFuel, s)) (blockO ps ls (fun s => eval m ms F body s)) F v f vs st2 = res)
+    (h : blockDispatchO m (fun _ _ s => (.error .outOfFuel, s)) (blockO ps ls (fun s => eval m ms F body s)) F v
+      (pairBlockName ps v f) vs st2 = res)
     (hc : Conv res) : TopStep m ms (.sendBlock r f args ps ls body) st res := by
   obtain ⟨N1, h1⟩ := hr
   obtain ⟨N2, h2⟩ := ha

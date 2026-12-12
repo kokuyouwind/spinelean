@@ -60,7 +60,7 @@ theorem sendBlock_frange (call : Callee) (lo hi : RangeEnd) (x : Bool) (f : Stri
     (hb : frangeBlockFallback lo hi f = false := by first | decide | rfl) :
     sendBlock call (.frange lo hi x) f vs blk c st =
       blockSendO c.mode (fun ws s => blk.run ws c s) c.fuel (.frange lo hi x) f vs st := by
-  simp only [sendBlock, blockDispatchO, hb, Bool.false_eq_true, ite_false]
+  simp only [sendBlock, blockDispatchO, pairBlockName_frange, hb, Bool.false_eq_true, ite_false]
 
 /-- 両端が NaN でなければ Float の Range ができる。 -/
 theorem rangeM_frange (x : Bool) (lo hi : RangeEnd) (a b : Value) (ha : a = lo.toValue) (hb : b = hi.toValue)

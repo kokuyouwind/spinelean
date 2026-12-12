@@ -570,11 +570,13 @@ theorem eval_sendBlock (r : Expr) (f : String) (args : List Expr) (ps ls : List 
           blockDispatchO mode
             (fun g ws s => invokeO mode ms
               (fun m s' => eval mode ms F m.body s' (some (yieldBlkO ps ls (fun s'' => eval mode ms F body s'' bk)))) g ws s)
-            (blockO ps ls (fun s => eval mode ms F body s bk)) F v f vs st2)) := by
+            (blockO ps ls (fun s => eval mode ms F body s bk)) F v (pairBlockName ps v f) vs st2)) := by
   simp only [eval]
   rcases eval mode ms F r st bk with ⟨_ | _, st1⟩
   · rfl
-  · simp only [bindO_ok]; rcases evalArgs mode ms F args st1 bk with ⟨_ | _, _⟩ <;> rfl
+  · simp only [bindO_ok]; rcases evalArgs mode ms F args st1 bk with ⟨_ | _, _⟩
+    · rfl
+    · exact withPairName_eq ps _ f _
 
 theorem eval_yield (args : List Expr) :
     eval mode ms (F + 1) (.yield args) st bk = bindO (evalArgs mode ms F args st bk) (fun vs st1 => yieldO bk vs st1) := by
@@ -1490,11 +1492,7 @@ theorem blockO_congr {ps ls : List String} {run run' : St → Outcome Value} {ws
     exact excO_congr (fun h => handleO_congr (hr _) (fun _ _ _ => rfl) (fun _ _ _ => rfl) h) h
   · rename_i hp
     rw [ite_eq_right hp] at h
-    split
-    · rename_i hq
-      rw [ite_eq_left hq] at h
-      exact excO_congr (fun h => handleO_congr (hr _) (fun _ _ _ => rfl) (fun _ _ _ => rfl) h) h
-    · rfl
+    exact excO_congr (fun h => handleO_congr (hr _) (fun _ _ _ => rfl) (fun _ _ _ => rfl) h) h
 
 theorem blockO_eventually {ps ls : List String} {run : St → Outcome Value} {R : Nat → St → Outcome Value}
     {ws : List Value} {st : St}
@@ -1508,12 +1506,8 @@ theorem blockO_eventually {ps ls : List String} {run : St → Outcome Value} {R 
       (fun _ _ _ => Eventually.of fun _ => rfl) (fun _ _ _ => Eventually.of fun _ => rfl) h) h
   · rename_i hp
     rw [ite_eq_right hp] at h
-    split
-    · rename_i hq
-      rw [ite_eq_left hq] at h
-      exact excO_eventually (fun h => handleO_eventually (K := fun _ => _) (KB := fun _ => _) (hr _)
-        (fun _ _ _ => Eventually.of fun _ => rfl) (fun _ _ _ => Eventually.of fun _ => rfl) h) h
-    · exact Eventually.of fun _ => rfl
+    exact excO_eventually (fun h => handleO_eventually (K := fun _ => _) (KB := fun _ => _) (hr _)
+      (fun _ _ _ => Eventually.of fun _ => rfl) (fun _ _ _ => Eventually.of fun _ => rfl) h) h
 
 /-- 繰り返しは、ブロックが（fuel 切れでなければ）等しく、上限が大きければ等しい。 -/
 theorem blockLoop_congr {blk blk' : List Value → St → Outcome Value} {next : Nat → St → Option Value}
@@ -2240,7 +2234,11 @@ theorem hashBangSendO_congr {blk blk' : List Value → St → Outcome Value} {n 
     (h : Conv (hashBangSendO blk n v f vs st)) : hashBangSendO blk' n' v f vs st = hashBangSendO blk n v f vs st := by
   revert h
   unfold hashBangSendO
-  split <;> first | exact fun h => hashKeepBangO_congr hb hn h | exact fun _ => rfl
+  split <;>
+    first
+    | exact fun h => hashKeepBangO_congr hb hn h
+    | exact fun h => hashIterO_congr (hashAssocBlk_congr hb) hn h
+    | exact fun _ => rfl
 
 theorem hashBangSendO_eventually {blk : List Value → St → Outcome Value} {BLK : Nat → List Value → St → Outcome Value}
     {n : Nat} {v : Value} {f : String} {vs : List Value} {st : St}
@@ -2249,7 +2247,11 @@ theorem hashBangSendO_eventually {blk : List Value → St → Outcome Value} {BL
     Eventually (fun F => hashBangSendO (BLK F) F v f vs st = hashBangSendO blk n v f vs st) := by
   revert h
   unfold hashBangSendO
-  split <;> first | exact fun h => hashKeepBangO_eventually hb h | exact fun _ => Eventually.of fun _ => rfl
+  split <;>
+    first
+    | exact fun h => hashKeepBangO_eventually hb h
+    | exact fun h => hashIterO_eventually (hashAssocBlk_eventually hb) h
+    | exact fun _ => Eventually.of fun _ => rfl
 
 theorem stepMoreO_congr {blk blk' : List Value → St → Outcome Value} {n n' : Nat} {v : Value} {f : String}
     {vs : List Value} {st : St} (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) (hn : n ≤ n')
@@ -2831,7 +2833,7 @@ theorem denote_sendBlock (r : Expr) (f : String) (args : List Expr) (ps ls : Lis
       bindO (denote call r c st) (fun v st1 =>
         bindO (denoteArgs call args c st1) (fun vs st2 =>
           blockDispatchO c.mode (fun g ws s => call g ws { c with blk := some (yieldBlkO ps ls (fun s => denote call body c s)) } s)
-            (blockO ps ls (fun s => denote call body c s)) c.fuel v f vs st2)) := rfl
+            (blockO ps ls (fun s => denote call body c s)) c.fuel v (pairBlockName ps v f) vs st2)) := rfl
 theorem denote_yield (args : List Expr) :
     denote call (.yield args) c st = bindO (denoteArgs call args c st) (fun vs st1 => yieldO c.blk vs st1) := rfl
 theorem denote_blockGiven : denote call .blockGiven c st = (.ok (.bool (List.lookup blockMarker st.env).isSome), st) := rfl
