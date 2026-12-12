@@ -1694,6 +1694,107 @@ def intArefE (mode : IntMode) (r : Int) : Except Error Value :=
   if mode = .spinel ∧ inInt64 r = false then .error (.outOfModel "Integer#[] whose result does not fit in int64 (Spinel mode)")
   else .ok (.int r)
 
+/-! ## Integer の残りのメソッド（docs/decisions/2026-12-13-int-more.md）
+
+CRuby 4.0.4 の numeric.c・complex.c・rational.c・compar.c（Comparable#between?・clamp）を写した。結果が配列になるもの
+（`digits`・`divmod`・`coerce`・`gcdlcm`）と Rational・Complex を返すものはまだ足していない。 -/
+
+/-- Comparable の比べ方（compar.c の `cmpint`）: `x <=> w` の符号。比べられない（NaN）なら ArgumentError。
+相手が数でないものは意味論の対象外（CRuby は相手の `coerce` を呼ぶことがある）。 -/
+def intCmpE (mode : IntMode) (x w : Value) : Except Error Int :=
+  match x, w with
+  | .int _, .int _ | .int _, .float _ | .float _, .int _ | .float _, .float _ =>
+    match spaceship mode x w with
+    | .ok (.int c) => .ok c
+    | .ok _ => .error (.exc "ArgumentError" s!"comparison of {x.className} with {w.toS} failed")
+    | .error e => .error e
+  | _, _ => .error (.outOfModel s!"Integer#between? or clamp with a non-numeric argument")
+
+/-- `n.between?(lo, hi)`（`cmp_between`）: `n < lo` なら hi とは比べずに false。 -/
+def intBetweenE (mode : IntMode) (n : Int) (lo hi : Value) : Except Error Value := do
+  let c ← intCmpE mode (.int n) lo
+  if c < 0 then return .bool false
+  let d ← intCmpE mode (.int n) hi
+  return .bool (decide (d ≤ 0))
+
+/-- `n.clamp(lo, hi)`（`cmp_clamp`）: 両端が nil でなければ先に `lo <=> hi` を確かめる。`n` が lo と等しければ n
+（`7.clamp(7.0, 9)` は 7）。nil の端は比べない。 -/
+def intClampE (mode : IntMode) (n : Int) (lo hi : Value) : Except Error Value := do
+  let given : Value → Bool := fun | .nil => false | _ => true
+  if given lo && given hi then
+    let c ← intCmpE mode lo hi
+    if 0 < c then throw (.exc "ArgumentError" "min argument must be less than or equal to max argument")
+  if given lo then
+    let c ← intCmpE mode (.int n) lo
+    if c = 0 then return .int n
+    if c < 0 then return lo
+  if given hi then
+    let c ← intCmpE mode (.int n) hi
+    if 0 < c then return hi
+  return .int n
+
+/-- `n ** e`・`n.pow(e)`（`rb_int_pow`。e は 0 以上の Integer）。負の e は Rational になるので意味論の対象外。
+Spinel モードは結果が int64 に収まらなければ RangeError（2 以上の |n| を 64 乗以上すれば必ずあふれるので、大きな数を作らずに決める）。
+CRuby モードで結果が 2^20 ビットを超えそうなものは意味論の対象外（大きすぎる数を計算しない）。 -/
+def intPowE (mode : IntMode) (n e : Int) : Except Error Value :=
+  if e < 0 then .error (.outOfModel "Integer#** with a negative exponent (Rational) is not in the semantics")
+  else if n = 0 ∨ n = 1 then .ok (.int (n ^ e.toNat))
+  else if n = -1 then .ok (.int (if e % 2 = 0 then 1 else -1))
+  else if mode = .spinel ∧ 64 ≤ e then .error (.exc "RangeError" "integer overflow in **")
+  else if 2 ^ 20 < intBitLength n * e.toNat then .error (.outOfModel "Integer#** whose result is too large")
+  else mode.check "**" (n ^ e.toNat)
+
+/-- `b ^ e mod m`（m は 1 以上）を2乗を重ねて計算する。`fuel` は e の桁を1つずつ落とす回数の上限。 -/
+def natPowModAux : Nat → Nat → Nat → Nat → Nat → Nat
+  | 0, _, _, _, acc => acc
+  | fuel + 1, b, e, m, acc =>
+    if e = 0 then acc
+    else natPowModAux fuel (b * b % m) (e / 2) m (if e % 2 = 1 then acc * b % m else acc)
+
+/-- `n.pow(e, m)`（`rb_int_powm`）: e が負なら RangeError、m が 0 なら ZeroDivisionError。結果は `n ** e % m`（m の符号）。
+Integer でない引数は TypeError。 -/
+def intPowModE (n : Int) (e m : Value) : Except Error Value :=
+  match e, m with
+  | .int e, .int m =>
+    if e < 0 then .error (.exc "RangeError" "Integer#pow() 1st argument cannot be negative when 2nd argument specified")
+    else if m = 0 then .error (.exc "ZeroDivisionError" "divided by 0")
+    else
+      let k := m.natAbs
+      let r : Int := natPowModAux (e.toNat + 1) (n % (k : Int)).toNat e.toNat k (1 % k)
+      .ok (.int (if m < 0 ∧ r ≠ 0 then r + m else r))
+  | .int _, _ =>
+    .error (.exc "TypeError" "Integer#pow() 2nd argument not allowed unless all arguments are integers")
+  | _, _ => .error (.exc "TypeError" "Integer#pow() 2nd argument not allowed unless a 1st argument is integer")
+
+/-- `n.fdiv(w)`（`rb_int_fdiv_double`）: 両方を Float にして割る。CRuby は先に最大公約数で割るが、|n|・|w| が 2^53 以下なら
+Float にするときに丸めないので結果は同じ。それより大きいものは意味論の対象外。 -/
+def intFdivE (n : Int) (w : Value) : Except Error Value :=
+  if 2 ^ 53 < n.natAbs then .error (.outOfModel "Integer#fdiv of an Integer larger than 2**53")
+  else match w with
+    | .int m =>
+      if 2 ^ 53 < m.natAbs then .error (.outOfModel "Integer#fdiv by an Integer larger than 2**53")
+      else .ok (.float (intToFloat n / intToFloat m))
+    | .float y => .ok (.float (intToFloat n / y))
+    | w => .error (.outOfModel s!"Integer#fdiv with a {w.className} argument")
+
+/-- 0 以上の m の、b 進数の桁（下の桁から）。0 は `[0]`。`fuel` は桁の数の上限（m + 1 で足りる）。 -/
+def natDigitsLE (b : Nat) : Nat → Nat → List Nat
+  | 0, _ => []
+  | fuel + 1, m => if m < b then [m] else (m % b) :: natDigitsLE b fuel (m / b)
+
+/-- 桁の文字（`0`〜`9`、`a`〜`z`）。 -/
+def digitCharLower (d : Nat) : Char := if d < 10 then Char.ofNat (48 + d) else Char.ofNat (87 + d)
+
+/-- `n.to_s(b)`（`rb_int2str`）: b が 2 から 36 でなければ ArgumentError。 -/
+def intToSBase (n b : Int) : Except Error Value :=
+  if b < 2 ∨ 36 < b then .error (.exc "ArgumentError" s!"invalid radix {b}")
+  else
+    let ds := (natDigitsLE b.toNat (n.natAbs + 1) n.natAbs).reverse.map digitCharLower
+    .ok (.str (String.ofList (if n < 0 then '-' :: ds else ds)))
+
+/-- `Math::PI`（Integer#angle の負の数の値）。 -/
+def floatPi : Float.Model := Float.Model.ofBits 0x400921FB54442D18
+
 /-- Integer の値の、`evalSend` の場合の並びにないメソッド。ほかは `evalUnary`。 -/
 def intSendMore (mode : IntMode) (n : Int) : String → List Value → Except Error Value
   | "positive?", [] => .ok (.bool (decide (0 < n)))
@@ -1726,8 +1827,27 @@ def intSendMore (mode : IntMode) (n : Int) : String → List Value → Except Er
   | "allbits?", [.int b] => .ok (.bool (intAnd n b == b))
   | "anybits?", [.int b] => .ok (.bool (intAnd n b != 0))
   | "nobits?", [.int b] => .ok (.bool (intAnd n b == 0))
+  -- docs/decisions/2026-12-13-int-more.md
+  | "magnitude", [] => mode.check "abs" (n.natAbs : Int)
+  | "next", [] => mode.check "+" (n + 1)
+  | "ord", [] | "to_i", [] | "to_int", [] | "numerator", [] | "real", [] | "conj", [] | "conjugate", [] => .ok (.int n)
+  | "denominator", [] => .ok (.int 1)
+  | "imag", [] | "imaginary", [] => .ok (.int 0)
+  | "real?", [] => .ok (.bool true)
+  | "angle", [] | "arg", [] | "phase", [] => .ok (if n < 0 then .float floatPi else .int 0)
+  | "abs2", [] => mode.check "*" (n * n)
+  -- CRuby の Fixnum（-2^62 以上 2^62 未満）は 8、Bignum は |n| を表すのに要るバイトの数
+  | "size", [] => .ok (.int (if -2 ^ 62 ≤ n ∧ n < 2 ^ 62 then 8 else ((intBitLength n.natAbs + 7) / 8 : Nat)))
+  | "eql?", [w] => .ok (.bool (match w with | .int m => decide (n = m) | _ => false))
+  | "===", [w] => evalBinOp mode .eq (.int n) w
+  | "between?", [lo, hi] => intBetweenE mode n lo hi
+  | "clamp", [lo, hi] => intClampE mode n lo hi
+  | "**", [.int e] | "pow", [.int e] => intPowE mode n e
+  | "pow", [e, m] => intPowModE n e m
+  | "fdiv", [w] => intFdivE n w
+  | "to_s", [.int b] => intToSBase n b
   | f, [w] =>
-    if f = "div" ∨ f = "remainder" ∨ f = "ceildiv" then intDivArgErr mode f n w
+    if f = "div" ∨ f = "remainder" ∨ f = "ceildiv" ∨ f = "**" ∨ f = "pow" then intDivArgErr mode f n w
     else if f = "&" ∨ f = "|" ∨ f = "^" then .error (.exc "TypeError" s!"{w.className} can't be coerced into Integer")
     else evalUnary (.int n) f [w]
   | f, vs => evalUnary (.int n) f vs
@@ -2209,7 +2329,10 @@ def builtinMethodNames : String → List String
       -- docs/decisions/2026-12-11-int-queries.md（`intSendMore`）
       "positive?", "negative?", "nonzero?", "integer?", "finite?", "infinite?", "div", "modulo", "remainder", "ceildiv",
       -- docs/decisions/2026-12-11-int-bits.md
-      "&", "|", "^", "<<", ">>", "[]", "bit_length", "allbits?", "anybits?", "nobits?"]
+      "&", "|", "^", "<<", ">>", "[]", "bit_length", "allbits?", "anybits?", "nobits?",
+      -- docs/decisions/2026-12-13-int-more.md
+      "magnitude", "next", "ord", "to_i", "to_int", "numerator", "real", "conj", "conjugate", "denominator", "imag",
+      "imaginary", "real?", "angle", "arg", "phase", "abs2", "size", "eql?", "===", "between?", "clamp", "**", "pow", "fdiv"]
   | "Float" => ["initialize", "to_f", "to_s", "to_i", "floor", "ceil", "round", "truncate", "inspect", "+@",
       -- docs/decisions/2026-12-11-float-queries.md（`floatSendMore`）
       "abs", "magnitude", "zero?", "positive?", "negative?", "nonzero?", "integer?", "finite?", "infinite?", "nan?", "abs2",
