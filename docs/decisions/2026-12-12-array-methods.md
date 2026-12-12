@@ -49,4 +49,9 @@ Spinel が CRuby と同じ結果を返すもの。
 試した範囲（harness/array_more_check.rb の固定シード 1〜3 の 900 個の呼び出しと tests/programs/array_pages.rb）では、Spinel は CRuby と
 同じ値と例外を返した。
 
+配列の `+` が意味論に入ったので、harness/sym_block_check.rb の `{ a: 1, b: 2 }.inject(&:+)` に意味論が答えを出すようになり、
+Spinel がこの形を NoMethodError にすることが見えた（ブロック `{ |x, y| x + y }` なら動く）。下書き
+reports/2026-12-12-hash-inject-symbol-block.md と回帰 tests/programs/spinel_bug_hash_inject_symbol.rb を足し、sym-block-check の
+SPINEL_SKIP にこの形を足した。
+
 凍結した定理の主張は変えていない。
