@@ -3225,6 +3225,70 @@ def arySetOpO (xs : List Value) (f : String) (vs : List Value) (st : St) : Outco
       | _ => (.ok (.bool (xs.any (eqlMem (yss.flatten)))), st)
   | none => (.error (.outOfModel s!"Array#{f} with an argument other than an Array"), st)
 
+/-! ### dig（docs/decisions/2026-12-12-dig.md）
+
+Hash のキーの扱い（`hashKeyOk`・`hashKeyIn`・`hashFind`）は、Array#dig・Hash#dig（`digO`）が使うので配列のメソッドより前に置く。 -/
+
+/-- `keyNorm` で変わらず、ほかのキーと値の等しさで比べてよい Hash のキー: Integer と String（Symbol、nil・true・false、
+NaN でも -0.0 でもない Float も）。Hash が受けつけるキーは `hashKeyIn`（-0.0 と NaN も）。 -/
+def hashKeyOk : Value → Bool
+  | .int _ => true
+  | .str _ => true
+  | .sym _ => true
+  -- nil・true・false（`eql?` と `hash` が値で決まる。CRuby では特別な定数で、同一性で比べても値で比べても同じ）
+  | .nil => true
+  | .bool _ => true
+  -- NaN でも -0.0 でもない Float（`floatKeyOk`）
+  | .float f => floatKeyOk f
+  | _ => false
+
+/-- Hash のキーにできる値の種類: `hashKeyOk` と、どの Float も（-0.0 と NaN は `hashKeyIn` が表を見て決める）。 -/
+def hashKeyLike : Value → Bool
+  | .float _ => true
+  | v => hashKeyOk v
+
+/-- 組の列 `es` の Hash で、キー `k` を探したり足したりしてよいか: `hashKeyLike` で、NaN なら表に NaN のキーがないこと
+（あれば同じオブジェクトかどうかで結果が変わる）。 -/
+def hashKeyIn (es : List (Value × Value)) (k : Value) : Bool := hashKeyLike k && !(isNaNKey k && hasNaNKey es)
+
+/-- キーに探す Array・Hash（`.ref`）が表のどのキーとも `eql?` で等しくないか: 表のキーがどれも `hashKeyLike`
+（Integer・String・Symbol・nil・true・false・Float）なら等しいものはない。`Array#eql?`・`Hash#eql?` は Array・Hash でない値には
+false で、`hash` と `eql?` はユーザーのクラスに定義できない（`reservedMethodNames`）ので、探す途中でユーザーのメソッドも呼ばれない。 -/
+def hashMissKey (es : List (Value × Value)) : Value → Bool
+  | .ref c _ => (c == "Array" || c == "Hash") && es.all (fun p => hashKeyLike p.1)
+  | _ => false
+
+/-- キー `k` で探した結果。探してよいキーなら `some`（見つかった値か none）、意味論で決めないキーなら none。 -/
+def hashFind (es : List (Value × Value)) (k : Value) : Option (Option Value) :=
+  if hashKeyIn es k then some (hashLookup es k) else if hashMissKey es k then some none else none
+
+/-- `v.dig(k, ...)`（CRuby 4.0.4 の `rb_hash_dig`・`rb_ary_dig` と `rb_obj_dig`）: キーを順に、いまの値が nil なら nil で終わり、
+Hash なら `self[k]`（既定値を使う）、Array なら `at(k)` で進む。ほかの値は、CRuby では `dig` を持てば呼び、持たなければ TypeError。
+`dig` を定義できない true・false・Symbol・Range・Proc は TypeError（トップレベルの `def dig` は `topReservedNames` が断る）。
+開いてメソッドを足せる Integer・Float・String と、ユーザーのクラスのオブジェクトは `dig` を定義しうるので意味論の対象外。 -/
+def digO (st : St) (v : Value) : List Value → Outcome Value
+  | [] => (.ok v, st)
+  | k :: ks =>
+    match v with
+    | .nil => (.ok .nil, st)
+    | .ref "Hash" a =>
+      match hashGet st.heap a with
+      | some (es, d, _) =>
+        match hashFind es (strDeref st.heap k) with
+        | some r => digO st (r.getD d) ks
+        | none => (.error (.outOfModel "a Hash key other than Integer, String or Symbol"), st)
+      | none => (.error danglingError, st)
+    | .ref "Array" a =>
+      match arrGet st.heap a, k with
+      | some xs, .int i =>
+        if inInt64 i then digO st (arrIndex xs i) ks
+        else (.error (.outOfModel "Array#dig with an Integer that is not a long"), st)
+      | some _, _ => (.error (.outOfModel "Array#dig with an index other than an Integer"), st)
+      | none, _ => (.error danglingError, st)
+    | .bool _ | .sym _ | .range .. | .frange .. | .ref "Proc" _ =>
+      (.error (.exc "TypeError" s!"{v.className} does not have #dig method"), st)
+    | _ => (.error (.outOfModel s!"dig on {v.className}, which may define #dig"), st)
+
 /-- 配列のブロックなしのメソッドの続き（`arraySendMore` の残り）。書き換えるものは番地 `a` の中身を置き換える。 -/
 def arraySendRest (mode : IntMode) (a : Nat) (xs : List Value) (f : String) (vs : List Value) (st : St) : Outcome Value :=
   let h := st.heap
@@ -3240,6 +3304,8 @@ def arraySendRest (mode : IntMode) (a : Nat) (xs : List Value) (f : String) (vs 
   | "deconstruct", [] => (.ok self, st)
   -- 位置で読む（`rb_ary_at`・`rb_ary_fetch`・`rb_ary_values_at`）
   | "at", [.int i] => if inInt64 i then (.ok (arrIndex xs i), st) else notLong
+  -- `dig`（`digO`）
+  | "dig", k :: ks => digO st self (k :: ks)
   | "fetch", [.int i] =>
     if !inInt64 i then notLong
     else
@@ -3510,27 +3576,6 @@ def arraySendO (mode : IntMode) (a : Nat) (f : String) (vs : List Value) (st : S
 （`hashLookup`。-0.0 と 0.0 は同じキーで、NaN どうしを比べる場面は対象外）。
 組は挿入した順に並べ、すでにあるキーへの代入は位置を変えない（Ruby の Hash と同じ）。 -/
 
-/-- `keyNorm` で変わらず、ほかのキーと値の等しさで比べてよい Hash のキー: Integer と String（Symbol、nil・true・false、
-NaN でも -0.0 でもない Float も）。Hash が受けつけるキーは `hashKeyIn`（-0.0 と NaN も）。 -/
-def hashKeyOk : Value → Bool
-  | .int _ => true
-  | .str _ => true
-  | .sym _ => true
-  -- nil・true・false（`eql?` と `hash` が値で決まる。CRuby では特別な定数で、同一性で比べても値で比べても同じ）
-  | .nil => true
-  | .bool _ => true
-  -- NaN でも -0.0 でもない Float（`floatKeyOk`）
-  | .float f => floatKeyOk f
-  | _ => false
-
-/-- Hash のキーにできる値の種類: `hashKeyOk` と、どの Float も（-0.0 と NaN は `hashKeyIn` が表を見て決める）。 -/
-def hashKeyLike : Value → Bool
-  | .float _ => true
-  | v => hashKeyOk v
-
-/-- 組の列 `es` の Hash で、キー `k` を探したり足したりしてよいか: `hashKeyLike` で、NaN なら表に NaN のキーがないこと
-（あれば同じオブジェクトかどうかで結果が変わる）。 -/
-def hashKeyIn (es : List (Value × Value)) (k : Value) : Bool := hashKeyLike k && !(isNaNKey k && hasNaNKey es)
 
 /-- `h[k] = v` の後の組: キーがあれば値だけを置き換え（位置もキーも変えない）、なければ末尾に足す。キーは `eql?` で比べる。 -/
 def hashInsert (es : List (Value × Value)) (k v : Value) : List (Value × Value) :=
@@ -3574,16 +3619,6 @@ def hashIterAddError : Error := .exc "RuntimeError" "can't add a new key into ha
 `hashSendCore` が扱わない名前は `hashSendMore` に渡す（`hashSendCore` の場合を増やすと、Hash のメソッドを開く証明が重くなる）。
 キーに Array・Hash を渡したときは、表に同じキーはない（`hashMissKey`）として `hashMissO` が答える。 -/
 
-/-- キーに探す Array・Hash（`.ref`）が表のどのキーとも `eql?` で等しくないか: 表のキーがどれも `hashKeyLike`
-（Integer・String・Symbol・nil・true・false・Float）なら等しいものはない。`Array#eql?`・`Hash#eql?` は Array・Hash でない値には
-false で、`hash` と `eql?` はユーザーのクラスに定義できない（`reservedMethodNames`）ので、探す途中でユーザーのメソッドも呼ばれない。 -/
-def hashMissKey (es : List (Value × Value)) : Value → Bool
-  | .ref c _ => (c == "Array" || c == "Hash") && es.all (fun p => hashKeyLike p.1)
-  | _ => false
-
-/-- キー `k` で探した結果。探してよいキーなら `some`（見つかった値か none）、意味論で決めないキーなら none。 -/
-def hashFind (es : List (Value × Value)) (k : Value) : Option (Option Value) :=
-  if hashKeyIn es k then some (hashLookup es k) else if hashMissKey es k then some none else none
 
 /-- KeyError のメッセージ（`key not found: キーの inspect`）。表示できないキーは意味論の対象外。 -/
 def hashKeyError (h : Heap) (k : Value) : Error :=
@@ -3664,11 +3699,8 @@ def hashSendMore (a : Nat) (es : List (Value × Value)) (d : Value) (n : Nat) (f
       if n ≠ 0 ∧ (hashLookup es k).isNone then (.error hashIterAddError, st)
       else (.ok v, st.setHeap a (.hash (hashInsert es k v) d n))
     else oom "a Hash key other than Integer, String or Symbol"
-  -- `dig(k)` は `self[k]`（既定値を使う）
-  | "dig", [k] =>
-    match hashFind es (strDeref h k) with
-    | some r => (.ok (r.getD d), st)
-    | none => oom "a Hash key other than Integer, String or Symbol"
+  -- `dig(k, ...)` は `self[k]`（既定値を使う）から続ける（`digO`）
+  | "dig", k :: ks => digO st (.ref "Hash" a) (k :: ks)
   -- `assoc(k)` はキーを `==` で比べる。Float のキーか引数は意味論の対象外（1 と 1.0 が等しく、返すキーが表の大きさで変わる）
   | "assoc", [k] =>
     let k := strDeref h k
@@ -7730,7 +7762,7 @@ def topReservedNames : List String :=
   ["__ENCODING__", "__FILE__", "__LINE__", "__callee__", "__dir__", "__id__", "__method__", "__send__", "abort",
    "alias", "allocate", "and", "at_exit", "autoload", "autoload?", "begin", "binding", "block_given?", "break",
    "call", "caller", "caller_locations", "case", "catch", "class", "clone", "coerce", "def", "define_method",
-   "define_singleton_method", "defined?", "display", "do", "dup", "each", "else", "elsif", "end", "ensure",
+   "define_singleton_method", "defined?", "dig", "display", "do", "dup", "each", "else", "elsif", "end", "ensure",
    "enum_for", "eql?", "equal?", "eval", "exception", "exec", "exit", "exit!", "extend", "fail", "false", "for",
    "fork", "format", "freeze", "frozen?", "gem", "gem_original_require", "gets", "global_variables", "hash", "if",
    "in", "include", "infinite?", "initialize", "initialize_clone", "initialize_copy", "initialize_dup", "inspect",
