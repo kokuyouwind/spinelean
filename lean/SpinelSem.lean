@@ -177,6 +177,8 @@ import SpinelSem.SliceMapLemmas
 import SpinelSem.SliceModel
 import SpinelSem.SliceRunLemmas
 import SpinelSem.SliceWiRevEachLemmas
+import SpinelSem.StrBlockLemmas
+import SpinelSem.StrBlockOps
 import SpinelSem.StrEditLemmas
 import SpinelSem.StrEditOps
 import SpinelSem.StrQueryLemmas

@@ -3,6 +3,7 @@ import SpinelSem.FloatOps
 import SpinelSem.FloatQueryOps
 import SpinelSem.FormatOps
 import SpinelSem.IntBitOps
+import SpinelSem.StrBlockOps
 import SpinelSem.StrQueryOps
 import SpinelSem.StrEditOps
 
@@ -2235,7 +2236,9 @@ def builtinMethodNames : String → List String
       "count", "delete", "tr", "tr_s", "sub", "gsub", "match?", "byteindex", "byterindex", "byteslice",
       "hex", "oct", "sum", "bytes", "codepoints", "lines", "partition", "rpartition", "scan",
       "strip!", "lstrip!", "rstrip!", "chomp!", "chop!", "capitalize!", "swapcase!", "squeeze!", "delete_prefix!",
-      "delete_suffix!", "delete!", "tr!", "tr_s!", "sub!", "gsub!", "reverse!", "succ!", "next!", "slice!"]
+      "delete_suffix!", "delete!", "tr!", "tr_s!", "sub!", "gsub!", "reverse!", "succ!", "next!", "slice!",
+      -- docs/decisions/2026-12-12-string-blocks.md（ブロックつきは `strValBlockO`・`strBlockO`。ブロックなしは意味論の対象外）
+      "each_byte", "each_codepoint", "each_line"]
   | _ => []
 
 /-- 組み込みのクラス `c` の値への呼び出し `v.f` が、組み込みのメソッドか（`false` なら開いたクラスに足したメソッドを探す）。 -/
@@ -6261,6 +6264,16 @@ def initPrivate : Error := .outOfModel "calling initialize directly (it is priva
 /-- 配列を作る String のメソッドのうち、`split`・`chars` のほか（docs/decisions/2026-12-12-string-edits.md）。 -/
 def strArrNames : List String := ["bytes", "codepoints", "lines", "partition", "rpartition", "scan"]
 
+/-- 行の並び（`each_line`・`lines { }`・`lines(sep)`）。引数なしなら `\n` の後ろ、nil なら全体（空の文字列でも1行）、
+空でない String ならその後ろで分ける（`StrBlockOps.lean` の `charsLinesSep`）。空の String（段落ごとに分ける）とほかの引数は
+意味論の対象外（`none`）。ASCII の文字列だけ。 -/
+def strLinesArg (s : String) : List Value → Option (List String)
+  | [] => if isAscii s then some ((charsLines s.toList).map String.ofList) else none
+  | [.nil] => some [s]
+  | [.str t] =>
+    if isAscii s && isAscii t && !t.isEmpty then some ((charsLinesSep t.toList s.toList).map String.ofList) else none
+  | _ => none
+
 /-- 文字列を並べた配列を作る `lines`・`partition(t)`・`rpartition(t)`・`scan(t)`（t は文字列。ASCII だけ）の要素。 -/
 def strNewElems (s : String) (f : String) (vs : List Value) : Option (List String) :=
   if !isAscii s then none
@@ -6269,6 +6282,8 @@ def strNewElems (s : String) (f : String) (vs : List Value) : Option (List Strin
     let strs (ls : List (List Char)) : List String := ls.map String.ofList
     match f, vs with
     | "lines", [] => some (strs (charsLines cs))
+    -- docs/decisions/2026-12-12-string-blocks.md: `lines(sep)`・`lines(nil)`
+    | "lines", vs => strLinesArg s vs
     | "partition", [.str t] =>
       if !isAscii t then none
       else some (match charsIndex cs t.toList 0 with
@@ -7223,8 +7238,65 @@ def strPlusNext (b t : String) (e : Option String) (x : Bool) (i : Nat) (_ : St)
 /-- `each_with_object(memo)` のブロック: 要素と memo の2つを渡す（CRuby の `rb_yield_values(2, i, memo)`）。 -/
 def memoBlk (blk : List Value → St → Outcome Value) (m : Value) (ws : List Value) (st : St) : Outcome Value := blk (ws ++ [m]) st
 
+/-! ## ブロックをとる String のメソッド（docs/decisions/2026-12-12-string-blocks.md） -/
+
+/-- 書き換えのない String `s` のブロックつきのメソッドが、順にブロックに渡す値（`each_byte`・`bytes`・`each_codepoint`・
+`codepoints` は文字の番号、`chars` は1文字の String、`each_line`・`lines` は行、`split`・`scan` は配列にしたときの要素）。
+`none` は意味論の対象外。 -/
+def strBlockItems (s : String) (f : String) (vs : List Value) : Option (List Value) :=
+  match f, vs with
+  | "each_byte", [] | "bytes", [] | "each_codepoint", [] | "codepoints", [] =>
+    if isAscii s then some (s.toList.map (fun c => .int c.toNat)) else none
+  | "chars", [] => some ((strChars s).map .str)
+  | "each_line", vs | "lines", vs => (strLinesArg s vs).map (·.map .str)
+  | "split", [] => some ((strSplit s none).map .str)
+  | "split", [.str t] => some ((strSplit s (some t)).map .str)
+  | "scan", [.str t] => if isAscii s && isAscii t then some ((charsScan t.toList s.toList).map (.str ∘ String.ofList)) else none
+  | _, _ => none
+
+/-- 値の並び `ys` の `i` 番目（決まった並びを渡す繰り返し）。 -/
+def itemNext (ys : List Value) (i : Nat) (_ : St) : Option Value := ys[i]?
+
+/-- 決まった並び `ys`（`none` は意味論の対象外）を順にブロックに渡し、受け手 `v` を返す。 -/
+def strItemsO (blk : List Value → St → Outcome Value) (bound : Nat) (v : Value) (f : String) (ys : Option (List Value))
+    (st : St) : Outcome Value :=
+  match ys with
+  | some ys => catchBrkO (blockLoop blk (itemNext ys) 0 bound st) (fun _ st' => (.ok v, st'))
+  | none => (.error (.outOfModel s!"String#{f} with a block and these arguments is not in the semantics"), st)
+
+/-- ブロックの値を文字列にする（`gsub`・`sub` のブロック。CRuby の `rb_obj_as_string` は式展開と同じ）。 -/
+def blockStrsO : List Value → St → Outcome (List String)
+  | [], st => (.ok [], st)
+  | v :: vs, st =>
+    bindO (interpO [v] st) (fun r st1 =>
+      match r with
+      | .str t => bindO (blockStrsO vs st1) (fun ts st2 => (.ok (t :: ts), st2))
+      | _ => (.error danglingError, st1))
+
+/-- `s.gsub(t) { |m| ... }`・`s.sub(t) { |m| ... }`（t は文字列。正規表現にしない）: t が現れるたびに（`sub` は最初の1つだけ）
+t をブロックに渡し、ブロックの値の文字列に置き換えた新しい String。t が現れなければブロックを呼ばずに複製。ASCII の文字列だけ。 -/
+def strGsubBlkO (blk : List Value → St → Outcome Value) (bound : Nat) (all : Bool) (s t : String) (st : St) :
+    Outcome Value :=
+  if isAscii s && isAscii t then
+    let ps := gsubPieces t.toList s.toList
+    -- `sub` は最初の t の前と後ろの2つに分ける
+    let ps := if all || ps.length ≤ 2 then ps else [ps.head!, t.toList.intercalate ps.tail]
+    catchBrkO (blockLoop blk (itemNext (List.replicate (ps.length - 1) (.str t))) 0 bound st)
+      (fun rs st1 => bindO (blockStrsO rs st1) (fun ts st2 => (.ok (.str (String.ofList (interleave ps (ts.map String.toList)))), st2)))
+  else (.error (.outOfModel s!"String#{if all then "gsub" else "sub"} with a block on a string with a non-ASCII character"), st)
+
+/-- `blockSendO`・`stepMoreO`・`hashBangSendO` のほかの場合に当てはまらない呼び出しのうち、書き換えのない String のブロックつきの
+メソッド（`strBlockItems` と `gsub`・`sub`）。ほかは意味論の対象外。 -/
+def strValBlockO (blk : List Value → St → Outcome Value) (bound : Nat) (v : Value) (f : String) (vs : List Value)
+    (st : St) : Outcome Value :=
+  match v, f, vs with
+  | .str s, "gsub", [.str t] => strGsubBlkO blk bound true s t st
+  | .str s, "sub", [.str t] => strGsubBlkO blk bound false s t st
+  | .str s, f, vs => strItemsO blk bound v f (strBlockItems s f vs) st
+  | v, f, vs => (.error (.outOfModel s!"{v.className}#{f} with a block and {vs.length} argument(s) is not in the semantics"), st)
+
 /-- `blockSendO`・`stepMoreO` のほかの場合に当てはまらない呼び出しのうち、Hash の `select!`・`filter!`・`keep_if`・`reject!`・
-`delete_if`（`hashKeepBangO`）。ほかは意味論の対象外。 -/
+`delete_if`（`hashKeepBangO`）。ほかは `strValBlockO`。 -/
 def hashBangSendO (blk : List Value → St → Outcome Value) (bound : Nat) (v : Value) (f : String) (vs : List Value)
     (st : St) : Outcome Value :=
   match v, f, vs with
@@ -7233,7 +7305,7 @@ def hashBangSendO (blk : List Value → St → Outcome Value) (bound : Nat) (v :
   | .ref "Hash" a, "keep_if", [] => hashKeepBangO blk bound v a true false st
   | .ref "Hash" a, "reject!", [] => hashKeepBangO blk bound v a false true st
   | .ref "Hash" a, "delete_if", [] => hashKeepBangO blk bound v a false false st
-  | v, f, vs => (.error (.outOfModel s!"{v.className}#{f} with a block and {vs.length} argument(s) is not in the semantics"), st)
+  | v, f, vs => strValBlockO blk bound v f vs st
 
 /-- `blockSendO` のほかの場合に当てはまらない呼び出しのうち、終わりが Float の `n.step(m)`・`n.step(m, s)`（`numStepO`）と、終わりのない `n.step { ... }`・`n.step(nil, s) { ... }` と
 キーワード引数の `n.step(by: s, to: m) { ... }`（`%step_kw`）。ほかは意味論の対象外。 -/
@@ -7454,11 +7526,40 @@ def callBlockO (inv : St → Outcome Value) (st : St) : Outcome Value :=
   -- 例外などで抜けたら、積んだ呼び出し元の変数を戻す（ブロックを渡したメソッドのローカル変数は `invokeBlockO` では戻さず、ここで戻す）
   | (.error e, s) => (.error e, excFix (popFrameSt st) e s)
 
-/-- 書き換えできる String（番地 `a`）への組み込みのブロックつきのメソッド: `each_char` だけ。 -/
+/-- 書き換えできる String（番地 `a`）の `each_byte` などの `i` 回目: いまの中身の `i` 番目の文字の番号（CRuby の
+`rb_str_enumerate_bytes` は毎回いまの長さと中身を読む。ASCII の文字列では `each_codepoint`・`codepoints` も同じ）。
+中身が ASCII でなければ止める（`refAsciiEndO` が意味論の対象外にする）。 -/
+def refByteNext (a : Nat) (i : Nat) (st : St) : Option Value :=
+  match strGet st.heap a with
+  | some s => if isAscii s then s.toList[i]?.map (fun c => .int c.toNat) else none
+  | none => none
+
+/-- `refByteNext` の繰り返しが止まったあと: 中身が ASCII なら（長さまで読んだので）自分を返し、ASCII でなければ意味論の対象外。 -/
+def refAsciiEndO (a : Nat) (st : St) : Outcome Value :=
+  match strGet st.heap a with
+  | some s => if isAscii s then (.ok (.ref "String" a), st)
+    else (.error (.outOfModel "String#each_byte of a string with a non-ASCII character"), st)
+  | none => (.error danglingError, st)
+
+/-- 書き換えできる String で、呼んだときの中身の複製を回すブロックつきのメソッド（`chars`・`each_line`・`lines`。CRuby の
+`rb_str_enumerate_chars`・`rb_str_enumerate_lines` は `rb_str_new_frozen` の複製を読む）が渡す値。 -/
+def strSnapItems (s : String) (f : String) (vs : List Value) : Option (List Value) :=
+  if f = "chars" ∨ f = "each_line" ∨ f = "lines" then strBlockItems s f vs else none
+
+/-- 書き換えできる String（番地 `a`）への組み込みのブロックつきのメソッド。`each_char`・`chars`・`each_line`・`lines` は
+呼んだときの中身を回し、`each_byte`・`bytes`・`each_codepoint`・`codepoints` はいまの中身を読みながら回す。どれも自分を返す。
+`split`・`scan`・`sub`・`gsub` などは意味論の対象外（CRuby はブロックが中身を書き換えると RuntimeError にするが、
+それは中身の置き場所が変わったかで決まる）。 -/
 def strBlockO (blk : List Value → St → Outcome Value) (bound : Nat) (a : Nat) (f : String) (vs : List Value) (st : St) :
     Outcome Value :=
   match f, vs, strGet st.heap a with
   | "each_char", [], some s => catchBrkO (blockLoop blk (charNext s) 0 bound st) (fun _ st' => (.ok (.ref "String" a), st'))
+  | "each_byte", [], some _ | "bytes", [], some _ | "each_codepoint", [], some _ | "codepoints", [], some _ =>
+    catchBrkO (blockLoop blk (refByteNext a) 0 bound st) (fun _ st' => refAsciiEndO a st')
+  | f, vs, some s =>
+    match strSnapItems s f vs with
+    | some ys => catchBrkO (blockLoop blk (itemNext ys) 0 bound st) (fun _ st' => (.ok (.ref "String" a), st'))
+    | none => (.error (.outOfModel s!"String#{f} with a block on a mutable String"), st)
   | f, _, _ => (.error (.outOfModel s!"String#{f} with a block on a mutable String"), st)
 
 /-- ブロックつきの呼び出し `v.f(vs) { ... }`。ユーザー定義のクラスのオブジェクトなら、ブロックを渡してメソッド `C#f` を呼ぶ

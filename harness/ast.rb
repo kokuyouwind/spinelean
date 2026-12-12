@@ -84,16 +84,20 @@ module SpinelAst
                            bsearch bsearch_index combination permutation].freeze
   BUILTIN_ENUM_SENDS = (ENUMERABLE_METHODS + %w[index delete] + ARRAY_BLOCK_METHODS).freeze
   # ブロックつきで読む組み込みメソッド（docs/decisions/2026-11-30-heap-array-block.md ほか）
-  BLOCK_SENDS = %w[each map times each_pair select filter reject sum count inject reduce each_with_index
-                   upto downto each_char each_slice each_with_object step with_index].freeze
+  # docs/decisions/2026-12-12-string-blocks.md: String の each_byte から gsub まで（意味論の strValBlockO・strBlockO）
+  STRING_BLOCK_SENDS = %w[each_byte each_codepoint each_line bytes chars codepoints lines split scan sub gsub].freeze
+  BLOCK_SENDS = (%w[each map times each_pair select filter reject sum count inject reduce each_with_index
+                    upto downto each_char each_slice each_with_object step with_index] + STRING_BLOCK_SENDS).freeze
   # 引数をとるブロックつきの組み込みメソッド（`sum(init) { ... }`・`inject(init) { ... }`・
   # `upto(m)`・`downto(m)`・`each_slice(k)`）
   # `each_with_object(memo)`・`step(s)`・`step(m, s)` は（docs/decisions/2026-12-02-enum-more.md）
-  BLOCK_SENDS_WITH_ARGS = %w[sum inject reduce upto downto each_slice each_with_object step with_index].freeze
+  BLOCK_SENDS_WITH_ARGS = %w[sum inject reduce upto downto each_slice each_with_object step with_index
+                             each_line lines split scan sub gsub].freeze
   # ブロックの値を使わない組み込みメソッド。（docs/decisions/2026-12-06-enumerator-block-value.md）で
   # each と each_with_index を外した: `[1, 2].map.each { ... }`・`map.with_index(1).each { ... }`・`map.each_with_index { ... }` は
   # Enumerator が覚えた map にブロックの値を返すので、ブロックの最後の文を値を使う位置として読む
-  BLOCK_VALUE_UNUSED = %w[times each_pair upto downto each_char each_slice each_with_object step].freeze
+  BLOCK_VALUE_UNUSED = (%w[times each_pair upto downto each_char each_slice each_with_object step] +
+                        STRING_BLOCK_SENDS - %w[sub gsub]).freeze
   # ブロックなしでは読まない Kernel のメソッド。proc / lambda は（docs/decisions/2026-11-30-proc.md）で、
   # ブロックつきのときだけ読む。block_given? は入れた（引数なし・レシーバなし・ブロックなしだけ）
   NO_BLOCK_KERNEL = %w[proc lambda iterator?].freeze
@@ -166,7 +170,7 @@ module SpinelAst
                    between? clamp
                    count delete tr tr_s sub gsub match? byteindex byterindex byteslice hex oct sum bytes codepoints lines partition
                    rpartition scan strip! lstrip! rstrip! chomp! chop! capitalize! swapcase! squeeze! delete_prefix! delete_suffix!
-                   delete! tr! tr_s! sub! gsub! reverse! succ! next! slice!]
+                   delete! tr! tr_s! sub! gsub! reverse! succ! next! slice! each_byte each_codepoint each_line]
   }.freeze
   # 意味論が組み込みの値に持つメソッドの名前の全部: レシーバつきの呼び出しとして読む名前（下の call の最後の分かれ目と block_call）と、
   # 開ける組み込みのクラスのメソッド（OPEN_CLASSES。SENDS にない succ・pred は、同じ名前のメンバーを持つクラスがファイルにあるときに
