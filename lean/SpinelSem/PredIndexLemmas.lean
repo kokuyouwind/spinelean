@@ -67,7 +67,7 @@ theorem enum_all_call {ms : Methods} {k : Nat} {C : String} {fs : List (String �
       (.ok (.bool (xs.all (fun x => (q x).truthy))), st) := by
   rw [table_succ]
   simp only [invokeO, hn, ht, invokeBlockO, hf]
-  simp [enumAllM, enumPredM, enumCondE, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
+  simp [enumAllM, enumPredM, enumPatCallE, enumCondE, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
     defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU]
   generalize hB : Expr.seq _ _ = B
   have key : ∃ S, denote (table ms (k+1)) B c { env := [(blockMarker, Value.bool true), (selfKey, Value.obj C fs)], out := st.out, heap := st.heap, frames := st.frames } = (.ok (.bool (xs.all (fun x => (q x).truthy))), S) ∧ S.out = st.out ∧ S.heap = st.heap ∧ S.frames = st.frames := by
@@ -147,7 +147,7 @@ theorem enum_none_call {ms : Methods} {k : Nat} {C : String} {fs : List (String 
       (.ok (.bool (!xs.any (fun x => (q x).truthy))), st) := by
   rw [table_succ]
   simp only [invokeO, hn, ht, invokeBlockO, hf]
-  simp [enumNoneM, enumPredM, enumCondE, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
+  simp [enumNoneM, enumPredM, enumPatCallE, enumCondE, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
     defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU]
   generalize hB : Expr.seq _ _ = B
   have key : ∃ S, denote (table ms (k+1)) B c { env := [(blockMarker, Value.bool true), (selfKey, Value.obj C fs)], out := st.out, heap := st.heap, frames := st.frames } = (.ok (.bool (!xs.any (fun x => (q x).truthy))), S) ∧ S.out = st.out ∧ S.heap = st.heap ∧ S.frames = st.frames := by
@@ -231,7 +231,7 @@ theorem arr_all_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx} {st 
   rw [table_succ]
   simp only [blockName, methodKey, Methods.find?] at h1 h2 h3 ⊢
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_arrAll, invokeBuiltinO, invokeBlockO, Methods.find?]
-  simp [enumAllM, enumPredM, enumCondE, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
+  simp [enumAllM, enumPredM, enumPatCallE, enumCondE, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
     defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU]
   generalize hB : Expr.seq _ _ = B
   have key : ∃ S, denote (table ms (k+1)) B c { env := [(blockMarker, Value.bool true), (selfKey, Value.ref "Array" b)], out := st.out, heap := st.heap, frames := st.frames } = (.ok (.bool (xs.all (fun x => (q x).truthy))), S) ∧ S.out = st.out ∧ S.heap = st.heap ∧ S.frames = st.frames := by
@@ -315,7 +315,7 @@ theorem arr_none_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx} {st
   rw [table_succ]
   simp only [blockName, methodKey, Methods.find?] at h1 h2 h3 ⊢
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_arrNone, invokeBuiltinO, invokeBlockO, Methods.find?]
-  simp [enumNoneM, enumPredM, enumCondE, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
+  simp [enumNoneM, enumPredM, enumPatCallE, enumCondE, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
     defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU]
   generalize hB : Expr.seq _ _ = B
   have key : ∃ S, denote (table ms (k+1)) B c { env := [(blockMarker, Value.bool true), (selfKey, Value.ref "Array" b)], out := st.out, heap := st.heap, frames := st.frames } = (.ok (.bool (!xs.any (fun x => (q x).truthy))), S) ∧ S.out = st.out ∧ S.heap = st.heap ∧ S.frames = st.frames := by
@@ -485,7 +485,7 @@ theorem range_all_call {ms : Methods} {k : Nat} {lo up : Int} {x : Bool} {c : Ct
   rw [table_succ]
   simp only [blockName, methodKey, Methods.find?] at h1 h2 h3 ⊢
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_rangeAll, invokeBuiltinO, invokeBlockO, Methods.find?]
-  simp [enumAllM, enumPredM, enumCondE, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
+  simp [enumAllM, enumPredM, enumPatCallE, enumCondE, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
     defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU]
   generalize hB : Expr.seq _ _ = B
   generalize hxs : rangeVals lo up x = xs at hq ⊢
@@ -571,7 +571,7 @@ theorem range_none_call {ms : Methods} {k : Nat} {lo up : Int} {x : Bool} {c : C
   rw [table_succ]
   simp only [blockName, methodKey, Methods.find?] at h1 h2 h3 ⊢
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_rangeNone, invokeBuiltinO, invokeBlockO, Methods.find?]
-  simp [enumNoneM, enumPredM, enumCondE, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
+  simp [enumNoneM, enumPredM, enumPatCallE, enumCondE, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
     defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU]
   generalize hB : Expr.seq _ _ = B
   generalize hxs : rangeVals lo up x = xs at hq ⊢
@@ -747,7 +747,7 @@ theorem hash_all_call {ms : Methods} {k a : Nat} {es : List (Value × Value)} {d
   rw [table_succ]
   simp only [blockName, methodKey, Methods.find?] at h1 h2 h3 ⊢
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_hashAll, invokeBuiltinO, invokeBlockO, Methods.find?]
-  simp [enumAllM, enumPredM, enumCondE, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE,
+  simp [enumAllM, enumPredM, enumPatCallE, enumCondE, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE,
     enumEachE, defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU, Expr.assocEach]
   generalize hB : Expr.seq _ _ = B
   let p : Value × Value → Bool := fun kv => (q kv.1 kv.2).truthy
@@ -850,7 +850,7 @@ theorem hash_none_call {ms : Methods} {k a : Nat} {es : List (Value × Value)} {
   rw [table_succ]
   simp only [blockName, methodKey, Methods.find?] at h1 h2 h3 ⊢
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_hashNone, invokeBuiltinO, invokeBlockO, Methods.find?]
-  simp [enumNoneM, enumPredM, enumCondE, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE,
+  simp [enumNoneM, enumPredM, enumPatCallE, enumCondE, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE,
     enumEachE, defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU, Expr.assocEach]
   generalize hB : Expr.seq _ _ = B
   let p : Value × Value → Bool := fun kv => (q kv.1 kv.2).truthy
