@@ -1701,37 +1701,37 @@ CRuby 4.0.4 の numeric.c・complex.c・rational.c・compar.c（Comparable#betwe
 
 /-- Comparable の比べ方（compar.c の `cmpint`）: `x <=> w` の符号。比べられない（NaN）なら ArgumentError。
 相手が数でないものは意味論の対象外（CRuby は相手の `coerce` を呼ぶことがある）。 -/
-def intCmpE (mode : IntMode) (x w : Value) : Except Error Int :=
+def numCmpE (mode : IntMode) (x w : Value) : Except Error Int :=
   match x, w with
   | .int _, .int _ | .int _, .float _ | .float _, .int _ | .float _, .float _ =>
     match spaceship mode x w with
     | .ok (.int c) => .ok c
     | .ok _ => .error (.exc "ArgumentError" s!"comparison of {x.className} with {w.toS} failed")
     | .error e => .error e
-  | _, _ => .error (.outOfModel s!"Integer#between? or clamp with a non-numeric argument")
+  | _, _ => .error (.outOfModel s!"{x.className}#between? or clamp with a non-numeric argument")
 
-/-- `n.between?(lo, hi)`（`cmp_between`）: `n < lo` なら hi とは比べずに false。 -/
-def intBetweenE (mode : IntMode) (n : Int) (lo hi : Value) : Except Error Value := do
-  let c ← intCmpE mode (.int n) lo
+/-- 数 `x`（Integer か Float）の `x.between?(lo, hi)`（`cmp_between`）: `x < lo` なら hi とは比べずに false。 -/
+def numBetweenE (mode : IntMode) (x lo hi : Value) : Except Error Value := do
+  let c ← numCmpE mode x lo
   if c < 0 then return .bool false
-  let d ← intCmpE mode (.int n) hi
+  let d ← numCmpE mode x hi
   return .bool (decide (d ≤ 0))
 
-/-- `n.clamp(lo, hi)`（`cmp_clamp`）: 両端が nil でなければ先に `lo <=> hi` を確かめる。`n` が lo と等しければ n
-（`7.clamp(7.0, 9)` は 7）。nil の端は比べない。 -/
-def intClampE (mode : IntMode) (n : Int) (lo hi : Value) : Except Error Value := do
+/-- 数 `x`（Integer か Float）の `x.clamp(lo, hi)`（`cmp_clamp`）: 両端が nil でなければ先に `lo <=> hi` を確かめる。
+`x` が lo と等しければ x（`7.clamp(7.0, 9)` は 7、`2.0.clamp(2, 3)` は 2.0）。nil の端は比べない。 -/
+def numClampE (mode : IntMode) (x lo hi : Value) : Except Error Value := do
   let given : Value → Bool := fun | .nil => false | _ => true
   if given lo && given hi then
-    let c ← intCmpE mode lo hi
+    let c ← numCmpE mode lo hi
     if 0 < c then throw (.exc "ArgumentError" "min argument must be less than or equal to max argument")
   if given lo then
-    let c ← intCmpE mode (.int n) lo
-    if c = 0 then return .int n
+    let c ← numCmpE mode x lo
+    if c = 0 then return x
     if c < 0 then return lo
   if given hi then
-    let c ← intCmpE mode (.int n) hi
+    let c ← numCmpE mode x hi
     if 0 < c then return hi
-  return .int n
+  return x
 
 /-- `n ** e`・`n.pow(e)`（`rb_int_pow`。e は 0 以上の Integer）。負の e は Rational になるので意味論の対象外。
 Spinel モードは結果が int64 に収まらなければ RangeError（2 以上の |n| を 64 乗以上すれば必ずあふれるので、大きな数を作らずに決める）。
@@ -1840,8 +1840,8 @@ def intSendMore (mode : IntMode) (n : Int) : String → List Value → Except Er
   | "size", [] => .ok (.int (if -2 ^ 62 ≤ n ∧ n < 2 ^ 62 then 8 else ((intBitLength n.natAbs + 7) / 8 : Nat)))
   | "eql?", [w] => .ok (.bool (match w with | .int m => decide (n = m) | _ => false))
   | "===", [w] => evalBinOp mode .eq (.int n) w
-  | "between?", [lo, hi] => intBetweenE mode n lo hi
-  | "clamp", [lo, hi] => intClampE mode n lo hi
+  | "between?", [lo, hi] => numBetweenE mode (.int n) lo hi
+  | "clamp", [lo, hi] => numClampE mode (.int n) lo hi
   | "**", [.int e] | "pow", [.int e] => intPowE mode n e
   | "pow", [e, m] => intPowModE n e m
   | "fdiv", [w] => intFdivE n w
@@ -1887,6 +1887,39 @@ def floatRemainderE (mode : IntMode) (x : Float.Model) (w : Value) : Except Erro
     else .ok (.float z)
   | r, _ => r
 
+/-! ## Float の残りのメソッド（docs/decisions/2026-12-13-float-more.md）
+
+CRuby 4.0.4 の numeric.c（`flo_eql`・`flo_truncate`・`flo_ndigits`）・complex.c（`float_arg`）・rational.c（`rb_float_numerator`・
+`rb_float_denominator`）・compar.c（Comparable#between?・clamp）を写した。結果が配列になるもの（`divmod`・`coerce`・`rect`・`polar`）、
+Rational・Complex を返すもの、`**` はまだ足していない。 -/
+
+/-- `x.numerator`（`num = true`）・`x.denominator`。NaN と無限大は自分と 1。
+Spinel（`sp_float_to_rational`）は分数を int64 で作るので、分子が `2^63 - 1` を超える（`-2^63` も）と、`denominator` でも
+`RangeError` になる（CRuby は多倍長の整数、分母は 1）。約分した分母が `2^63` 以上（`|x| < 2^-62` くらいの小さな値）だと、
+Spinel は近い分数を探して違う値を返す（`5.0e-324.denominator` が 1）ので、Spinel モードでは意味論の対象外。 -/
+def floatRatPartE (mode : IntMode) (num : Bool) (x : Float.Model) : Except Error Value :=
+  match floatRat x with
+  | none => .ok (if num then .float x else .int 1)
+  | some (n, d) =>
+    let r : Value := .int (if num then n else d)
+    match mode with
+    | .cruby => .ok r
+    | .spinel =>
+      if 2 ^ 63 ≤ d then .error (.outOfModel "Float#numerator/denominator below 2^-62 (Spinel approximates the fraction)")
+      else if 2 ^ 63 ≤ n.natAbs then .error (.exc "RangeError" "Rational out of sp_int range")
+      else .ok r
+
+/-- 桁数 `nd` の `round`・`floor`・`ceil`・`truncate`。`truncate` は符号のビットが立っていれば `ceil`、そうでなければ `floor`
+（`flo_truncate`。NaN はどちらでも同じ値）。 -/
+def floatDigitsE (mode : IntMode) (f : String) (x : Float.Model) (nd : Int) : Except Error Value :=
+  if f = "round" then floatRoundN mode x nd
+  else if f = "floor" then floatFloorCeilN mode false x nd
+  else if f = "ceil" then floatFloorCeilN mode true x nd
+  else floatFloorCeilN mode (floatSignBit x) x nd
+
+/-- 桁数を受け取る丸めのメソッド。 -/
+def floatDigitsNames : List String := ["round", "floor", "ceil", "truncate"]
+
 /-- Float の値の、`evalSend` の場合の並びにないメソッド。ほかは `evalUnary`。 -/
 def floatSendMore (mode : IntMode) (x : Float.Model) : String → List Value → Except Error Value
   | "abs", [] | "magnitude", [] => .ok (.float x.abs)
@@ -1906,6 +1939,29 @@ def floatSendMore (mode : IntMode) (x : Float.Model) : String → List Value →
   | "modulo", [w] => evalBinOp mode .mod (.float x) w
   | "div", [w] => floatDivE mode x w
   | "remainder", [w] => floatRemainderE mode x w
+  -- docs/decisions/2026-12-13-float-more.md
+  | "eql?", [w] => .ok (.bool (match w with | .float y => ordEq (cmpFloat x y) | _ => false))
+  | "===", [w] => evalBinOp mode .eq (.float x) w
+  | "between?", [lo, hi] => numBetweenE mode (.float x) lo hi
+  | "clamp", [lo, hi] => numClampE mode (.float x) lo hi
+  | "real", [] | "conj", [] | "conjugate", [] => .ok (.float x)
+  | "imag", [] | "imaginary", [] => .ok (.int 0)
+  | "real?", [] => .ok (.bool true)
+  | "angle", [] | "arg", [] | "phase", [] =>
+    .ok (if x.isNaN then .float x else if floatSignBit x then .float floatPi else .int 0)
+  | "numerator", [] => floatRatPartE mode true x
+  | "denominator", [] => floatRatPartE mode false x
+  | "truncate", [.int nd] => floatDigitsE mode "truncate" x nd
+  -- 桁数の Float は `NUM2INT` で 0 の方向に切り捨てる（NaN・無限大は対象外）。ただし `round` が有理数の経路
+  -- （`rb_flo_round_by_rational`）に入ると、CRuby は元の Float の桁数を読み直して TypeError（not an integer）にする
+  | f, [.float d] =>
+    if floatDigitsNames.contains f then
+      match floatToIntWith .trunc d with
+      | some nd =>
+        if f = "round" ∧ mode = .cruby ∧ usesRationalRound x nd then .error (.exc "TypeError" "not an integer")
+        else floatDigitsE mode f x nd
+      | none => .error (.outOfModel s!"Float#{f} with a non-finite digits argument")
+    else evalUnary (.float x) f [.float d]
   | f, vs => evalUnary (.float x) f vs
 
 /-! ## String と Symbol の問い合わせと新しい String を返すメソッド（docs/decisions/2026-12-11-string-queries.md）
@@ -2373,7 +2429,10 @@ def builtinMethodNames : String → List String
   | "Float" => ["initialize", "to_f", "to_s", "to_i", "floor", "ceil", "round", "truncate", "inspect", "+@",
       -- docs/decisions/2026-12-11-float-queries.md（`floatSendMore`）
       "abs", "magnitude", "zero?", "positive?", "negative?", "nonzero?", "integer?", "finite?", "infinite?", "nan?", "abs2",
-      "to_int", "next_float", "prev_float", "fdiv", "quo", "modulo", "div", "remainder"]
+      "to_int", "next_float", "prev_float", "fdiv", "quo", "modulo", "div", "remainder",
+      -- docs/decisions/2026-12-13-float-more.md
+      "eql?", "===", "between?", "clamp", "real", "conj", "conjugate", "imag", "imaginary", "real?", "angle", "arg", "phase",
+      "numerator", "denominator"]
   | "String" => ["initialize", "length", "[]", "to_i", "inspect", "to_s", "ord", "empty?", "include?", "reverse", "upcase",
       "downcase", "to_sym", "split", "chars",
       -- `succ`・`next`（ブロックつきの `upto` は `stepMoreO`、ブロックなしの `upto` は `primEnumrNames`）

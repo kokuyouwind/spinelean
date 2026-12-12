@@ -74,15 +74,15 @@ theorem evalSend_int_next {n : Int} (h : Fits m (n + 1)) : evalSend m (.int n) "
 theorem evalSend_int_abs2 {n : Int} (h : Fits m (n * n)) : evalSend m (.int n) "abs2" [] = .ok (.int (n * n)) :=
   check_of_fits h "*"
 
-theorem intCmpE_int (x y : Int) : intCmpE m (.int x) (.int y) = .ok (cmpI x y) := by
-  simp [intCmpE, spaceship_int]
+theorem numCmpE_int (x y : Int) : numCmpE m (.int x) (.int y) = .ok (cmpI x y) := by
+  simp [numCmpE, spaceship_int]
 
 /-- `n.clamp(lo, hi)`（Integer の端、lo ≤ hi）: 端の間に収めた値。 -/
 theorem evalSend_int_clamp (n lo hi : Int) (h : lo ≤ hi) :
     evalSend m (.int n) "clamp" [.int lo, .int hi] = .ok (.int (max lo (min n hi))) := by
-  show intClampE m n (.int lo) (.int hi) = _
+  show numClampE m (.int n) (.int lo) (.int hi) = _
   have h0 : ¬0 < cmpI lo hi := by rw [cmpI_pos]; omega
-  simp only [intClampE, intCmpE_int, h0, bind, Except.bind, pure, Except.pure, Bool.and_self, ite_true, ite_false]
+  simp only [numClampE, numCmpE_int, h0, bind, Except.bind, pure, Except.pure, Bool.and_self, ite_true, ite_false]
   by_cases a1 : n = lo
   · simp only [cmpI_zero.2 a1, ite_true]; congr 2; omega
   · simp only [mt cmpI_zero.1 a1, ite_false]
@@ -96,8 +96,8 @@ theorem evalSend_int_clamp (n lo hi : Int) (h : lo ≤ hi) :
 /-- `n.between?(lo, hi)`（Integer の端）。 -/
 theorem evalSend_int_between (n lo hi : Int) :
     evalSend m (.int n) "between?" [.int lo, .int hi] = .ok (.bool (decide (lo ≤ n ∧ n ≤ hi))) := by
-  show intBetweenE m n (.int lo) (.int hi) = _
-  simp only [intBetweenE, intCmpE_int, bind, Except.bind, pure, Except.pure]
+  show numBetweenE m (.int n) (.int lo) (.int hi) = _
+  simp only [numBetweenE, numCmpE_int, bind, Except.bind, pure, Except.pure]
   by_cases a2 : n < lo
   · simp only [cmpI_neg.2 a2, ite_true]; simp; omega
   · simp only [mt cmpI_neg.1 a2, ite_false]

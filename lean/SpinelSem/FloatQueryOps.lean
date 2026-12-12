@@ -8,6 +8,9 @@ IEEE 754 binary64 のビット列は、符号を除けば値の順に並んで�
 正の無限大の方向の隣になる（0 は ±0 とも最小の非正規化数、正の無限大と NaN はそのまま）。
 `prev_float` は符号を反転した値の `next_float` の符号を反転したもの。
 評価器（`Eval.lean` の `floatSendMore`）が使う。
+
+`numerator`・`denominator`（docs/decisions/2026-12-13-float-more.md）は、有限の値 `±m · 2^e` を約分した分数
+（rational.c の `float_to_r` を `nurat_numerator`・`nurat_denominator` で分けたもの）。分母は2の冪になる。
 -/
 
 namespace SpinelSem
@@ -28,5 +31,24 @@ def floatNextUp (x : Float.Model) : Float.Model :=
 
 /-- `x.prev_float`（`nextafter(x, -∞)`）。 -/
 def floatNextDown (x : Float.Model) : Float.Model := -(floatNextUp (-x))
+
+/-- 符号のビットが立っているか（`-0.0` と負の値・負の無限大）。NaN は false（complex.c の `f_signbit` と同じ）。 -/
+def floatSignBit (x : Float.Model) : Bool :=
+  match x.unpack with
+  | .zero .negative | .infinity .negative | .finite .negative _ _ _ => true
+  | _ => false
+
+/-- 有限の値 `x` の正確な値を約分した分数（分子と、1 以上の分母）。NaN と無限大は `none`。0 は `0 / 1`。 -/
+def floatRat (x : Float.Model) : Option (Int × Nat) :=
+  match x.unpack with
+  | .zero _ => some (0, 1)
+  | .finite s m e _ =>
+    if 0 ≤ e then some (s.apply (m * 2 ^ e.toNat : Nat), 1)
+    else
+      let d := 2 ^ (-e).toNat
+      let g := Nat.gcd m d
+      let q := m / g
+      some (s.apply q, d / g)
+  | _ => none
 
 end SpinelSem

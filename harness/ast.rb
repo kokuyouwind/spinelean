@@ -171,7 +171,8 @@ module SpinelAst
                    abs2 size eql? === between? clamp ** pow fdiv],
     "Float" => %w[initialize to_f to_s to_i floor ceil round truncate inspect step +@
                  abs magnitude zero? positive? negative? nonzero? integer? finite? infinite? nan? abs2
-                 to_int next_float prev_float fdiv quo modulo div remainder],
+                 to_int next_float prev_float fdiv quo modulo div remainder
+                 eql? === between? clamp real conj conjugate imag imaginary real? angle arg phase numerator denominator],
     "String" => %w[initialize length [] to_i inspect to_s ord empty? include? reverse upcase downcase to_sym split chars succ next upto each_char +@
                    dup << concat prepend replace clear size insert upcase! downcase!
                    strip lstrip rstrip chomp chop capitalize swapcase squeeze chr to_str intern bytesize ascii_only? getbyte slice
