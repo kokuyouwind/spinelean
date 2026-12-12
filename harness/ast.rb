@@ -40,6 +40,7 @@ module SpinelAst
   # Array の at から one? までを足した（docs/decisions/2026-12-12-array-methods.md）
   # Array・Hash の dig を足した（docs/decisions/2026-12-12-dig.md）
   # String の count から slice! までを足した（docs/decisions/2026-12-12-string-edits.md）
+  # Integer の ** pow numerator から phase までを足した（next は ENUMERATOR_SENDS にある。docs/decisions/2026-12-13-int-more.md）
   SENDS = %w[length [] to_s to_i size []= push pop shift unshift prepend insert rotate rotate! to_f floor ceil round call include? member? cover? === first last truncate
              empty? key? has_key? fetch delete keys values sum count min max sort inspect
              << join reverse even? odd? zero? abs chr ord upcase downcase split chars to_sym message <=>
@@ -56,7 +57,8 @@ module SpinelAst
              to_ary deconstruct product transpose one? dig
              count delete tr tr_s sub gsub match? byteindex byterindex byteslice hex oct sum bytes codepoints lines partition rpartition scan
              strip! lstrip! rstrip! chomp! chop! capitalize! swapcase! squeeze! delete_prefix! delete_suffix! delete! tr! tr_s! sub! gsub!
-             reverse! succ! next! slice!].freeze
+             reverse! succ! next! slice!
+             ** pow numerator denominator real? real imag imaginary conj conjugate angle arg phase].freeze
   # `to_a` をつけた形だけを読む Enumerator のメソッド
   SLICE_WHEN = %w[chunk_while slice_when chunk].freeze
   # docs/decisions/2026-12-03-enumerator-chunk.md: ブロックなしで呼ぶと Enumerator を返す組み込みのメソッドのうち、
@@ -159,7 +161,9 @@ module SpinelAst
   OPEN_CLASSES = {
     "Integer" => %w[initialize to_s to_f floor ceil round truncate inspect even? odd? zero? abs chr times upto downto step succ pred +@ ~
                    positive? negative? nonzero? integer? finite? infinite? div modulo remainder ceildiv
-                   & | ^ << >> [] bit_length allbits? anybits? nobits?],
+                   & | ^ << >> [] bit_length allbits? anybits? nobits?
+                   magnitude next ord to_i to_int numerator real conj conjugate denominator imag imaginary real? angle arg phase
+                   abs2 size eql? === between? clamp ** pow fdiv],
     "Float" => %w[initialize to_f to_s to_i floor ceil round truncate inspect step +@
                  abs magnitude zero? positive? negative? nonzero? integer? finite? infinite? nan? abs2
                  to_int next_float prev_float fdiv quo modulo div remainder],

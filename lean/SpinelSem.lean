@@ -137,6 +137,7 @@ import SpinelSem.InfRangeStepLemmas
 import SpinelSem.InjectBreakLemmas
 import SpinelSem.IntBitLemmas
 import SpinelSem.IntBitOps
+import SpinelSem.IntMoreLemmas
 import SpinelSem.IntQueryLemmas
 import SpinelSem.IntToFloatNonzeroLemmas
 import SpinelSem.Lemmas
