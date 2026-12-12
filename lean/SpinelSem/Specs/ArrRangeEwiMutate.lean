@@ -249,4 +249,121 @@ theorem arr_ewi_cons_last_any_call (kk pa : Nat) (ys : List Value) (vf : Nat →
   exact ⟨_, table_call (m := ArrRangeEwiMutate.«arr_ewi_cons_last_any») rfl rfl hb, ho, hg⟩
 
 
+/-!
+### 窓の配列の最後に先頭を足す `count`
+
+`range_ewi_cons_dup_count(lo, up, k, t)` は
+`(lo..up).each_with_index.each_cons(k).count { |s| s << s[0]; s.last[0] > t }`。窓の配列は回すたびに作る写しなので、ブロックが
+その最後に値を足しても次の窓は長さ `k` のまま。
+-/
+
+/-- **`range_ewi_cons_dup_count` の仕様**: `range_ewi_cons_dup_count(lo, up, k, t)`（`0 < k < 2^62`）は、Range `lo..up` の値と番号の組の
+長さ `k` の窓のうち、最初の値が `t` より大きい窓の数を返す。出力は変えない。前提は、要素の数が繰り返しの上限より小さいこと、
+要素の数までの整数がモードに収まること。 -/
+theorem range_ewi_cons_dup_count_call (kk : Nat) (lo up n t : Int) (c : Ctx) (st : St)
+    (hn : 0 < n) (hn' : n < 2 ^ 62) (hfuel : rangeLen lo up false < c.fuel)
+    (hfit : ∀ j : Nat, j ≤ rangeLen lo up false → Fits c.mode (j : Int)) :
+    ∃ st', table amMs (kk + 8) "range_ewi_cons_dup_count" [.int lo, .int up, .int n, .int t] c st =
+      (.ok (.int (cntPos (rangeLen lo up false + 1 - n.toNat) (fun j => decide (lo + (j : Int) > t)))), st') ∧
+      st'.out = st.out := by
+  obtain ⟨K, rfl⟩ : ∃ K : Nat, n = (K : Int) := ⟨n.toNat, by omega⟩
+  have hK : 0 < K := by omega
+  have hK' : K < 2 ^ 62 := by omega
+  simp only [Int.toNat_natCast]
+  let ys := rangeVals lo up false
+  have hyl : ys.length = rangeLen lo up false := rangeVals_length _ _ _
+  let S := (rangeLen lo up false + 1 - K)
+  have hSiff : ∀ j, j < S ↔ j + K ≤ ys.length := fun j => by rw [hyl]; show j < rangeLen lo up false + 1 - K ↔ _; omega
+  have hb : ∃ S2, denote (table amMs (kk + 7)) ArrRangeEwiMutate.«range_ewi_cons_dup_count».body c
+        { st with env := ["lo", "up", "k", "t"].zip [Value.int lo, .int up, .int K, .int t] } =
+        (.ok (.int (cntPos S (fun j => decide (lo + (j : Int) > t)))), S2) ∧ S2.out = st.out := by
+    rw [ArrRangeEwiMutate.Code.«range_ewi_cons_dup_count_eq»]
+    let E0 : Env := [("lo", Value.int lo), ("up", Value.int up), ("k", Value.int K), ("t", Value.int t)]
+    simp only [ArrRangeEwiMutate.Code.«range_ewi_cons_dup_count», RubyM.bind_run, var_run]
+    simp only [List.zip, List.zipWith,
+      show ([("lo", Value.int lo), ("up", Value.int up), ("k", Value.int K), ("t", Value.int t)] : Env) = E0
+      from rfl, bindO_ok]
+    have hlo : E0.lookup "lo" = .int lo := by simp [E0, Env.lookup, List.lookup]
+    have hup : E0.lookup "up" = .int up := by simp [E0, Env.lookup, List.lookup]
+    have hlk : E0.lookup "k" = .int K := by simp [E0, Env.lookup, List.lookup]
+    simp only [hlo, hup, bindO_ok, rangeM_run]
+    obtain ⟨fs1, hewi, hA⟩ := range_each_with_index_enumr (ms := amMs) (k := kk + 5) (lo := lo) (up := up) (x := false)
+      (c := c) (st := { st with env := E0 }) amMs_free (amMs_nodef _ (by simp))
+    let n0 := st.heap.length
+    let H1 : Heap := st.heap ++ [.fields fs1]
+    erw [hewi]
+    simp only [bindO_ok, hlk]
+    obtain ⟨fs2, hsl, hf2, hr2, hm2, ha2, -⟩ := enumr_each_cons_enumr (ms := amMs) (k := kk + 5) (b := n0) (c := c)
+      (st := { st with env := E0, heap := H1 }) (n := K) amMs_free (amMs_nodef _ (by simp)) (by omega) (by omega)
+    let n1 := H1.length
+    let H2 : Heap := H1 ++ [.fields fs2]
+    erw [hsl]
+    simp only [bindO_ok]
+    rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
+    simp only [blockM, methodKey, show ("Enumerator" ++ "#" ++ "count") = "Enumerator#count" from rfl]
+    generalize hY : yieldBlkO _ _ _ = Y
+    let hit : Nat → Bool := fun j => decide (lo + (j : Int) > t)
+    let J : Nat → Nat → St → Prop := fun i m s => s.out = st.out ∧ s.frames = E0 :: st.frames ∧ m = cntPos i hit
+    let Q : Error → St → Prop := fun _ _ => False
+    have hO : EnumObj H2 n0 (.range lo up false) (.sym "each_with_index") .nil := hA.obj.append _
+    have hpack := range_ewi_cons_chunkStopsETXSG (B := False) (X := False) (W := fun j => H2.length ≤ j) (k := kk + 2)
+      (a := n1) (b := n0) (c := c) (h := H2)
+      amMs_free (amMs_nodef _ (by simp)) (by simp [n1, H2, H1]) (by simp [n0, H2, H1]) hO hf2 hr2 hm2 ha2 hfuel hK hK'
+    obtain ⟨r, s', hrun, hcase⟩ := enumr_count_TXSG (k := kk + 2) (a := n1) (h := H2)
+      (amMs_nodef _ (by simp)) (ValsOther.of_meth hf2 hm2) (fun _ _ => trivial) (consSR_refl _ _) hpack
+      (fun j hj => hfit j (by simp at hj; omega))
+      Y { env := E0, out := st.out, heap := H2, frames := E0 :: st.frames } J Q rfl
+      (fun i m s e h => h) (fun i m s H h _ _ => h) (fun _ _ _ h _ _ _ => h) (fun _ _ _ _ => trivial)
+      ⟨rfl, rfl, by simp [cntPos]⟩
+      (by
+        intro i hil m s v ⟨ho, hfr, hm⟩ _ ⟨hR, hRl⟩
+        have hiL : i + K ≤ ys.length := (hSiff _).1 (by simpa using hil)
+        obtain ⟨q0, ps, p0, rfl, hq0l, hqg, hidx, -, hjt, hpg⟩ := heldArrEwiC_at hR (t := 0) (by omega)
+        have hq0last : q0 + 1 = s.heap.length := hRl q0 rfl
+        simp only [Nat.add_zero] at hjt hpg
+        rw [rangeVals_getElem] at hpg
+        have hidx0 : arrIndex ps 0 = .ref "Array" p0 := hidx
+        have hq0p0 : q0 ≠ p0 := fun he => heldArrEwiC_not_pair hR (he ▸ hpg)
+        have hql0 : q0 < s.heap.length := arrGet_lt hqg
+        let Ex : Env := E0.set "s" (.ref "Array" q0)
+        have hbind : bindParams E0 ["s"] (yieldArgs ["s"] [Value.ref "Array" q0] s.heap) = Ex := by
+          simp [yieldArgs_one, bindParams, Ex]
+        have hres : restoreVars E0 ["s"] Ex = E0 := by
+          simp [restoreVars, Ex, E0, Env.set, List.filter, List.lookup]
+        have hfr' : restoreVars E0 ["s"] Ex :: st.frames = E0 :: st.frames := by rw [hres]
+        have hls : Ex.lookup "s" = .ref "Array" q0 := by simp [Ex, E0, Env.set, Env.lookup]
+        have hlt : Ex.lookup "t" = .int t := by simp [Ex, E0, Env.set, Env.lookup, List.lookup]
+        subst hY
+        rw [yieldBlkO_cons hfr]
+        simp only [hbind, RubyM.bind_run, var_run, bindO_ok]
+        simp only [hls, lit_run (fits_zero' c.mode), bindO_ok, dispatch_array]
+        rw [arr_index_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hqg]
+        simp only [bindO_ok, hidx0]
+        have hsh := arr_shovel_run (mode := c.mode) (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hqg (.ref "Array" p0)
+        simp only [hsh, bindO_ok, St.setHeap]
+        let Hs := s.heap.set q0 (.arr (ps ++ [.ref "Array" p0]))
+        have hqg' : arrGet Hs q0 = some (ps ++ [.ref "Array" p0]) := arrGet_set_self hql0 _
+        have hlastv : (ps ++ [Value.ref "Array" p0]).getLast?.getD .nil = .ref "Array" p0 := by simp
+        have hpg' : arrGet Hs p0 = some [.int (lo + ((i : Nat) : Int)), .int ((i : Nat) : Int)] := by
+          rw [arrGet_set_ne hq0p0]; exact hpg
+        simp only [hls, dispatch_array]
+        erw [arr_last_run (st := ⟨Ex, s.out, Hs, st.frames⟩) rfl hqg']
+        simp only [bindO_ok, hlastv, dispatch_array, lit_run (fits_zero' c.mode)]
+        erw [arr_index_run (st := ⟨Ex, s.out, Hs, st.frames⟩) rfl hpg']
+        simp only [arrIndex_pair_zero, bindO_ok, hlt]
+        rw [binop_run _ _ _ (by intro _ _ h; cases h)]
+        simp only [evalBinOp_gt, liftE, retToO, handleO, excO]
+        left
+        refine ⟨_, _, rfl, by simp, HeapUpd.set (W := fun j => H2.length ≤ j) hq0l _, consSR_set hq0last _, ho, hfr', ?_⟩
+        rw [hm, cntPos_succ]
+        by_cases hk : t < lo + (i : Int) <;> simp [hk, hit])
+    rcases hcase with ⟨m, rfl, -, hu, -, ho, hfr, hm⟩ | ⟨_, _, _, _, he, _⟩ | ⟨_, _, _, _, he, _⟩
+    · erw [callBlockO_ok (st := ⟨E0, st.out, H2, st.frames⟩) hrun hfr]
+      rw [hm, rangeVals_length]
+      exact ⟨_, rfl, ho⟩
+    · exact he.elim
+    · exact he.elim
+  obtain ⟨S2, hb, ho⟩ := hb
+  exact ⟨_, table_call (m := ArrRangeEwiMutate.«range_ewi_cons_dup_count») rfl rfl hb, ho⟩
+
 end SpinelSem.Specs.ArrRangeEwiMutate
