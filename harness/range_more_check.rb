@@ -5,8 +5,9 @@
 # 小さな Integer の Range（負の端・空の Range・`...` を含む）で、drop・one?・パターンつきの all?・any?・none?・count(v)・eql?・
 # overlap?・bsearch（ブロックの値が true・false・nil・Integer・Float のもの）・grep・grep_v（ブロックあり・なし）を呼ぶプログラムを
 # 作って、CRuby と意味論（CRuby モード）、Spinel と意味論（Spinel モード）を比べる。
+# min(n)・max(n)・ブロックつきの min・max・each_entry も混ぜる（docs/decisions/2026-12-13-range-minmax-n.md）。
 # --cruby-only では、CRuby と意味論だけを比べ、Spinel が CRuby と違う形（幅を省いたブロックつきの step と、始まりと終わりの符号が違う
-# Range の bsearch）も混ぜる。
+# Range の bsearch、Spinel がコンパイルできない min・max のブロックの形）も混ぜる。
 #
 #   harness/range_more_check.rb [--seed N] [--count N] [--cruby-only]
 
@@ -42,7 +43,7 @@ cond = -> { k = num.(); pick.(["v > #{k}", "v.even?", "v == #{k}", "v < #{k}"]) 
 
 range_case = lambda do
   r = range.()
-  case rng.rand(12)
+  case rng.rand(15)
   when 0 then "p(#{r}.drop(#{rng.rand(-1..7)}))"
   when 1 then pick.(["p(#{r}.one?)", "p(#{r}.one? { |v| #{cond.()} })", "p(#{r}.one?(#{pat.()}))"])
   when 2 then "p(#{r}.#{pick.(%w[all? any? none?])}(#{pat.()}))"
@@ -58,6 +59,18 @@ range_case = lambda do
   when 9, 10
     f = pick.(%w[grep grep_v])
     rng.rand(2).zero? ? "p(#{r}.#{f}(#{pat.()}))" : "p(#{r}.#{f}(#{pat.()}) { |v| print v; v * 10 })"
+  # 負の n の ArgumentError のメッセージは Spinel が短い（"negative array size"）ので、Spinel と比べるときは負の n を入れない
+  when 12 then "p(#{r}.#{pick.(%w[min max])}(#{rng.rand((cruby_only ? -1 : 0)..7)}))"
+  when 13
+    # Spinel は String を返すブロックと break のあるブロックをコンパイルできない（Float を返すブロックも）
+    blks = ["print a, b; b <=> a", "a <=> b", "(a % 3) <=> (b % 3)", "a.abs <=> b.abs", "nil"]
+    blks += ["\"x\"", "break a * 10", "1.5", "a - b"] if cruby_only
+    "p(#{r}.#{pick.(%w[min max])} { |a, b| #{pick.(blks)} })"
+  when 14
+    # Spinel は break のあるブロックの each_entry を引数の位置に直接書くと、break しなかったときに要素の配列を返すので、
+    # Spinel と比べるときは変数に入れてから出す
+    call = "#{r}.each_entry { |v| print v; #{pick.(["v", "break v * 10 if v > #{num.()}"])} }"
+    cruby_only ? "p(#{call})" : "x = #{call}\np(x)"
   else
     cruby_only ? "p(#{r}.step { |v| print v })" : "p(#{r}.eql?(#{r}))"
   end
