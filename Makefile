@@ -29,6 +29,7 @@ check-diff: int-times-check
 check-diff: str-query-check
 check-diff: hash-more-check
 check-diff: array-more-check
+check-diff: array-block-check
 check-diff: date-jd-check
 check-diff: sym-block-check
 .PHONY: check-add
@@ -127,6 +128,13 @@ int-query-check: $(LEAN_DEP)
 .PHONY: array-more-check
 array-more-check: $(LEAN_DEP)
 	$(CRUBY) harness/array_more_check.rb --seed 1 --count 300
+
+# 配列のブロックをとるメソッドの続きのランダムな差分テスト（固定シードの軽い版。Spinel と違う形は --cruby-only で CRuby とだけ比べる。
+# docs/decisions/2026-12-12-array-block-methods.md）
+.PHONY: array-block-check
+array-block-check: $(LEAN_DEP)
+	$(CRUBY) harness/array_block_check.rb --seed 1 --count 300
+	$(CRUBY) harness/array_block_check.rb --seed 1 --count 200 --cruby-only
 
 # Hash のブロックなしのメソッドの続きと nil・true・false の演算のランダムな差分テスト（固定シードの軽い版。docs/decisions/2026-12-12-hash-methods.md）
 .PHONY: hash-more-check
