@@ -1675,6 +1675,23 @@ def intShiftE (mode : IntMode) (op : String) (n k : Int) : Except Error Value :=
   else if mode = .spinel ∧ n ≠ 0 ∧ 64 ≤ k then .error (.exc "RangeError" s!"integer overflow in {op}")
   else mode.check op (intShift n k)
 
+/-! Integer#[] の2引数と Range（docs/decisions/2026-12-12-hash-bang-dig.md）。CRuby 4.0.4 の numeric.c の `int_aref2`・`int_aref1`。 -/
+
+/-- `n[b, l]`（`int_aref2`）: `(n >> b) & ((1 << l) - 1)`。`l` が負なら `1 << l` は 0 で、`n >> b` そのもの。 -/
+def intAref2 (n b l : Int) : Int := intAnd (intShift n (-b)) (intShift 1 l - 1)
+
+/-- `n[b..e]`・`n[b...e]`（`int_aref1` の両端が Integer の枝）: `b < e` なら `b` から幅 `e - b`（端を含めば ＋1）を取り出し、
+`b = e` なら端を含めば `b` 桁目の1つ（含まなければ 0）、`b > e` なら `n >> b`。 -/
+def intArefRange (n b e : Int) (x : Bool) : Int :=
+  if b < e then intAref2 n b (if x then e - b else e - b + 1)
+  else if b = e then (if x then 0 else intBit n b)
+  else intShift n (-b)
+
+/-- Integer#[] の結果。Spinel モードで int64 に収まらなければ意味論の対象外（Spinel は C の整数のまま計算して桁を落とす）。 -/
+def intArefE (mode : IntMode) (r : Int) : Except Error Value :=
+  if mode = .spinel ∧ inInt64 r = false then .error (.outOfModel "Integer#[] whose result does not fit in int64 (Spinel mode)")
+  else .ok (.int r)
+
 /-- Integer の値の、`evalSend` の場合の並びにないメソッド。ほかは `evalUnary`。 -/
 def intSendMore (mode : IntMode) (n : Int) : String → List Value → Except Error Value
   | "positive?", [] => .ok (.bool (decide (0 < n)))
@@ -1696,6 +1713,13 @@ def intSendMore (mode : IntMode) (n : Int) : String → List Value → Except Er
   | "<<", [.int k] => intShiftE mode "<<" n k
   | ">>", [.int k] => intShiftE mode ">>" n (-k)
   | "[]", [.int i] => .ok (.int (intBit n i))
+  | "[]", [.int b, .int l] => intArefE mode (intAref2 n b l)
+  | "[]", [.range b e x] => intArefE mode (intArefRange n b e x)
+  | "[]", [.frange (.int b) .nil _] => intArefE mode (intShift n (-b))
+  | "[]", [.frange .nil (.int e) x] =>
+    if e < 0 then .ok (.int 0)
+    else if intAnd n (intShift 1 (if x then e else e + 1) - 1) = 0 then .ok (.int 0)
+    else .error (.exc "ArgumentError" "The beginless range for Integer#[] results in infinity")
   | "bit_length", [] => .ok (.int (intBitLength n))
   | "allbits?", [.int b] => .ok (.bool (intAnd n b == b))
   | "anybits?", [.int b] => .ok (.bool (intAnd n b != 0))
@@ -6673,6 +6697,46 @@ def hashSelO (blk : List Value → St → Outcome Value) (bound : Nat) (a : Nat)
     catchBrkO (blockLoop (postBlk blk (snapPre es) (keepPost keep)) (timesNext es.length) 0 bound st)
       (fun rs st' => allocO "Hash" (.hash (selPairs rs) .nil 0) st')
 
+/-! ## Hash の select!・filter!・keep_if・reject!・delete_if（docs/decisions/2026-12-12-hash-bang-dig.md） -/
+
+/-- Hash の `select!` などの `i` 回目（`[.int i]`）に渡す組と、その位置。始めたときの組の数 `l0` から、いままでに消した数
+（`l0` といまの組の数の差）を `i` から引いた位置の組。繰り返しの間（`each` の数が 0 でない）はブロックが組を足せず
+（RuntimeError）、消せない（対象外）ので、組を消すのは `hashKeepPost` だけで、位置はずれない。 -/
+def hashKeepEntry? (a l0 : Nat) (ws : List Value) (st : St) : Option (Value × Value × Nat) :=
+  match ws, hashGet st.heap a with
+  | [.int i], some (es, _, _) =>
+    let p := i.toNat - (l0 - es.length)
+    es[p]?.map (fun e => (e.1, e.2, p))
+  | _, _ => none
+
+/-- ブロックの後: ブロックの値の真偽が `keep` と違えば、位置 `p` の組をすぐに消す（CRuby の `ST_DELETE`。後の回のブロックからは
+消えて見える）。 -/
+def hashKeepPost (a p : Nat) (keep : Bool) (r : Value) (s : St) : Outcome Value :=
+  if r.truthy = keep then (.ok .nil, s)
+  else match hashGet s.heap a with
+    | some (es, d, n) => (.ok .nil, s.setHeap a (.hash (es.eraseIdx p) d n))
+    | none => (.error danglingError, s)
+
+/-- Hash の `select!` などの `i` 回目（CRuby 4.0.4 の `keep_if_i`・`delete_if_i`）: 組のキーと値の2つをブロックに渡し、
+`hashKeepPost` で組を残すか消すかを決める。 -/
+def hashKeepBlk (blk : List Value → St → Outcome Value) (a l0 : Nat) (keep : Bool) (ws : List Value) (st : St) :
+    Outcome Value :=
+  match hashKeepEntry? a l0 ws st with
+  | some (k, v, p) => bindO (blk [k, v] st) (hashKeepPost a p keep)
+  | none => (.error danglingError, st)
+
+/-- Hash の `select!`・`filter!`・`keep_if`（`keep` が true）と `reject!`・`delete_if`（false）。`bang` なら（`select!`・`filter!`・
+`reject!`）、組が1つも消えなければ nil、消えれば self。ほかはいつも self。ブロックが途中で `break`・例外で抜けても、それまでに
+消した組は消えたまま。ほかの `each` の途中で呼ぶもの（CRuby は組を消せる）は意味論の対象外。 -/
+def hashKeepBangO (blk : List Value → St → Outcome Value) (bound : Nat) (v : Value) (a : Nat) (keep bang : Bool)
+    (st : St) : Outcome Value :=
+  match hashGet st.heap a with
+  | none => (.error danglingError, st)
+  | some (es, _, n) =>
+    if n ≠ 0 then (.error (.outOfModel "Hash#select! and the like during each"), st)
+    else hashIterO (hashKeepBlk blk a es.length keep) bound a
+      (fun _ st' => (.ok (if bang ∧ (hashGet st'.heap a).map (·.1.length) = some es.length then .nil else v), st')) st
+
 /-- ブロックつきの `sum`: ブロックの値を初期値に足す。Spinel モードで途中であふれると、Spinel はそこで止まって後のブロックを呼ばないが、
 意味論はブロックを全部呼んでから足すので、あふれる場合は意味論の対象外にする（CRuby モードではあふれない）。 -/
 def blockSumO (mode : IntMode) (init : Value) (rs : List Value) (st : St) : Outcome Value :=
@@ -6924,6 +6988,18 @@ def strPlusNext (b t : String) (e : Option String) (x : Bool) (i : Nat) (_ : St)
 /-- `each_with_object(memo)` のブロック: 要素と memo の2つを渡す（CRuby の `rb_yield_values(2, i, memo)`）。 -/
 def memoBlk (blk : List Value → St → Outcome Value) (m : Value) (ws : List Value) (st : St) : Outcome Value := blk (ws ++ [m]) st
 
+/-- `blockSendO`・`stepMoreO` のほかの場合に当てはまらない呼び出しのうち、Hash の `select!`・`filter!`・`keep_if`・`reject!`・
+`delete_if`（`hashKeepBangO`）。ほかは意味論の対象外。 -/
+def hashBangSendO (blk : List Value → St → Outcome Value) (bound : Nat) (v : Value) (f : String) (vs : List Value)
+    (st : St) : Outcome Value :=
+  match v, f, vs with
+  | .ref "Hash" a, "select!", [] => hashKeepBangO blk bound v a true true st
+  | .ref "Hash" a, "filter!", [] => hashKeepBangO blk bound v a true true st
+  | .ref "Hash" a, "keep_if", [] => hashKeepBangO blk bound v a true false st
+  | .ref "Hash" a, "reject!", [] => hashKeepBangO blk bound v a false true st
+  | .ref "Hash" a, "delete_if", [] => hashKeepBangO blk bound v a false false st
+  | v, f, vs => (.error (.outOfModel s!"{v.className}#{f} with a block and {vs.length} argument(s) is not in the semantics"), st)
+
 /-- `blockSendO` のほかの場合に当てはまらない呼び出しのうち、終わりが Float の `n.step(m)`・`n.step(m, s)`（`numStepO`）と、終わりのない `n.step { ... }`・`n.step(nil, s) { ... }` と
 キーワード引数の `n.step(by: s, to: m) { ... }`（`%step_kw`）。ほかは意味論の対象外。 -/
 def stepMoreO (blk : List Value → St → Outcome Value) (bound : Nat) (v : Value) (f : String) (vs : List Value) (st : St) :
@@ -6973,7 +7049,8 @@ def stepMoreO (blk : List Value → St → Outcome Value) (bound : Nat) (v : Val
   | .frange lo _ _, f, vs =>
     if rangeIterBlockNames.contains f then (.error (frangeIterErr lo f), st)
     else (.error (.outOfModel s!"Range#{f} with a block and {vs.length} argument(s) on a Float Range is not in the semantics"), st)
-  | v, f, vs => (.error (.outOfModel s!"{v.className}#{f} with a block and {vs.length} argument(s) is not in the semantics"), st)
+  -- Hash の `select!` などは `hashBangSendO`（場合を増やすと `split` の負担が大きいので、残りの場合で分ける）
+  | v, f, vs => hashBangSendO blk bound v f vs st
 
 /-- ブロックつきの組み込みメソッド。`bound` は繰り返しの上限（尽きたら fuel 切れ）。
 - `ary.each { |x| ... }`: 要素ごとにブロックを呼び、`ary` を返す
