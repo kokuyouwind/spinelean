@@ -169,6 +169,7 @@ tests/programs/hash_slice_cons_break_push.rb HashSliceConsBreakPush
 tests/programs/hash_slice_cons_contents.rb HashSliceConsContents
 tests/programs/hash_slice_cons_direct.rb HashSliceConsDirect
 tests/programs/hash_slice_cons_each.rb HashSliceConsEach
+tests/programs/hash_slice_cons_ewo_memo.rb HashSliceConsEwoMemo
 tests/programs/hash_slice_cons_find_rewrite.rb HashSliceConsFindRewrite
 tests/programs/hash_slice_cons_inner_add.rb HashSliceConsInnerAdd
 tests/programs/hash_slice_cons_inner_lookup.rb HashSliceConsInnerLookup

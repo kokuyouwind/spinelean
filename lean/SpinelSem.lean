@@ -121,6 +121,7 @@ import SpinelSem.HashMoreLemmas
 import SpinelSem.HashSliceConsContentsLemmas
 import SpinelSem.HashSliceConsDirectLemmas
 import SpinelSem.HashSliceConsEachLemmas
+import SpinelSem.HashSliceConsEwoLemmas
 import SpinelSem.HashSliceConsRewriteLemmas
 import SpinelSem.HashSliceConsWiRevLemmas
 import SpinelSem.HashSliceMutLemmas
