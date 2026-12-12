@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
-# Hash の select!・filter!・keep_if・reject!・delete_if と Integer#[] の2引数・Range（docs/decisions/2026-12-12-hash-bang-dig.md）の
-# ランダムな差分テスト。
+# Hash の select!・filter!・keep_if・reject!・delete_if と Integer#[] の2引数・Range（docs/decisions/2026-12-12-hash-bang-dig.md）、
+# Array・Hash の dig（docs/decisions/2026-12-12-dig.md）のランダムな差分テスト。
 #
 # 小さな Hash で select! などを呼ぶプログラムと、Integer#[] を呼ぶプログラムを作って、CRuby と意味論（CRuby モード）、
 # Spinel と意味論（Spinel モード）を比べる。ブロックはキーと値を記録し、ときどき break で抜け、ほかのキーの値を書き換え、
@@ -77,11 +77,43 @@ int_case = lambda do
   end
 end
 
-cases = Array.new(count) { rng.rand(3).zero? ? int_case.call : hash_case.call }
+# dig: Hash と Array を入れ子にした値と、キーの並び。途中で Integer・String に dig を問い合わせる形（意味論の対象外）は作らない
+leaf = -> { pick.(["1", "-2", ":s", "true", "nil", "1..2"]) }
+nest = lambda do |depth|
+  if depth.zero? || rng.rand(4).zero?
+    leaf.()
+  elsif rng.rand(2).zero?
+    "{#{KEYS.sample(rng.rand(1..3), random: rng).map { "#{_1}: #{nest.(depth - 1)}" }.join(', ')}}"
+  else
+    "[#{Array.new(rng.rand(1..3)) { nest.(depth - 1) }.join(', ')}]"
+  end
+end
+dig_case = lambda do
+  loop do
+    recv = rng.rand(2).zero? ? "{#{KEYS.sample(rng.rand(1..3), random: rng).map { "#{_1}: #{nest.(2)}" }.join(', ')}}" : "[#{nest.(2)}, #{nest.(2)}]"
+    keys = Array.new(rng.rand(1..4)) { rng.rand(2).zero? ? ":#{pick.(KEYS)}" : rng.rand(-3..3).to_s }
+    src = "p((#{recv}).dig(#{keys.join(', ')}))"
+    begin
+      eval(src.sub(/\Ap/, "")) # rubocop:disable Security/Eval
+    rescue TypeError => e
+      next if e.message.match?(/\A(Integer|String) |\Ano implicit conversion/) # 途中の値に dig がない・Array の添字が Integer でない（意味論の対象外）
+    end
+    return src
+  end
+end
+
+cases = Array.new(count) do
+  case rng.rand(4)
+  when 0 then int_case.call
+  when 1 then dig_case.call
+  else hash_case.call
+  end
+end
 
 line = lambda do |src|
   "begin\n#{src}\nrescue ArgumentError => e\n  puts \"ArgumentError: \#{e.message}\"\n" \
-    "rescue RuntimeError => e\n  puts \"RuntimeError: \#{e.message}\"\nend\n"
+    "rescue RuntimeError => e\n  puts \"RuntimeError: \#{e.message}\"\n" \
+    "rescue TypeError => e\n  puts \"TypeError: \#{e.message}\"\nend\n"
 end
 
 build = File.join(ROOT, "build", "hash_bang_check")

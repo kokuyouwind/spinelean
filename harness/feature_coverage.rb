@@ -90,6 +90,10 @@ module Gen
     recv, same, other, setup, direct = CLASSES[cls]
     args = ([[]] + same.map { [_1] } + other.map { [_1] } +
             [[same[0], same[-1]], [other[0], other[-1]], [other[0], same[0]]]).uniq
+    # `[]=` は2引数の形だけで、ほかの種類の引数の組（Hash なら `x[:a] = :c`）を先に試す
+    if m == "[]="
+      args = args.select { _1.size == 2 }.each_with_index.sort_by { |a, i| [a.all? { other.include?(_1) } ? 0 : 1, i] }.map(&:first)
+    end
     forms = args.map { [_1, nil] } + args.first(3).flat_map { |a| BLOCKS.map { |b| [a, b] } }
     forms.filter_map do |a, b|
       call = if recv.nil?
@@ -100,6 +104,9 @@ module Gen
                nil
              elsif m == "[]" && b.nil?
                "x[#{a.join(", ")}]"
+             elsif m == "[]=" && a.size == 2 && b.nil?
+               # 代入した値ではなく、代入したあとの受け手を出す
+               "(x[#{a[0]}] = #{a[1]}; x)"
              elsif (m.end_with?("=") && m.match?(/\A\w/)) || m == "[]="
                nil
              else

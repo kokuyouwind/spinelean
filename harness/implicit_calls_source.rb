@@ -57,7 +57,6 @@ EXPLAINED = {
   "set_backtrace" => "own: 例外のオブジェクト（Exception）に呼ぶ",
   "default" => "own: Hash 自身に呼ぶ（Hash#default）",
   "flatten!" => "own: Hash#flatten が作った配列に呼ぶ",
-  "dig" => "out: dig は意味論にない",
   "min" => "own: Range#minmax が Range 自身に呼ぶ",
   "max" => "own: Range#minmax が Range 自身に呼ぶ",
   "div" => "own: each_slice などの大きさ（意味論では Integer）と ArithmeticSequence（意味論にない）の内部",
