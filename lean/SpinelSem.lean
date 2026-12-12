@@ -119,6 +119,7 @@ import SpinelSem.HashEwiPackLemmas
 import SpinelSem.HashEwoEwiWiLemmas
 import SpinelSem.HashEwoLemmas
 import SpinelSem.HashEwoMutLemmas
+import SpinelSem.HashMemoRewriteLemmas
 import SpinelSem.HashMoreLemmas
 import SpinelSem.HashSliceConsContentsLemmas
 import SpinelSem.HashSliceConsDirectLemmas

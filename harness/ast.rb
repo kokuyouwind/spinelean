@@ -38,6 +38,7 @@ module SpinelAst
   # String と Symbol の strip から rindex までと Symbol の name id2name を足した（between? clamp は COMPARABLE_METHODS。docs/decisions/2026-12-11-string-queries.md）
   # Hash の store から compare_by_identity? までを足した（docs/decisions/2026-12-12-hash-methods.md）
   # Array の at から one? までを足した（docs/decisions/2026-12-12-array-methods.md）
+  # Array・Hash の dig を足した（docs/decisions/2026-12-12-dig.md）
   # String の count から slice! までを足した（docs/decisions/2026-12-12-string-edits.md）
   SENDS = %w[length [] to_s to_i size []= push pop shift unshift prepend insert rotate rotate! to_f floor ceil round call include? member? cover? === first last truncate
              empty? key? has_key? fetch delete keys values sum count min max sort inspect
@@ -52,7 +53,7 @@ module SpinelAst
              store assoc rassoc values_at fetch_values except invert compact compact! rehash flatten merge merge! update
              transform_keys has_value? value? key to_hash deconstruct_keys default default_proc compare_by_identity?
              at drop delete_at append difference union intersection intersect? fill reverse! sort! uniq! flatten! slice!
-             to_ary deconstruct product transpose one?
+             to_ary deconstruct product transpose one? dig
              count delete tr tr_s sub gsub match? byteindex byterindex byteslice hex oct sum bytes codepoints lines partition rpartition scan
              strip! lstrip! rstrip! chomp! chop! capitalize! swapcase! squeeze! delete_prefix! delete_suffix! delete! tr! tr_s! sub! gsub!
              reverse! succ! next! slice!].freeze
@@ -135,7 +136,7 @@ module SpinelAst
   # 2つ目は、Object 全体に効くときだけ困る変換（`format("%d", true)` の to_i、`zip` の to_a、`raise obj` の exception など）。
   # 3つ目は、組み込みの操作が、その名前を持たない値に「応答すれば呼ぶ」形で問い合わせる名前のうち、上の2つにないもの
   # （`e.rewind` は元の配列の rewind、Enumerable の `each_slice` は size、`zip(x)` は x の each、`find(x)` は x の call、
-  # Range の `each`・`count` は端の succ・integer?、Float の比較は相手の infinite?）。harness/implicit_calls_probe.rb が
+  # Range の `each`・`count` は端の succ・integer?、Float の比較は相手の infinite?、Array・Hash の `dig` は途中の値の dig）。harness/implicit_calls_probe.rb が
   # 固定した CRuby で実測し、実測した名前がこの表か CoreMethods::OBJECT にあることを tables-check が確かめる。
   # 4つ目はキーワード（レシーバなしでは呼べない。`begin`・`end` は添字の Range らしさの問い合わせにも使われる）。
   # Object・Kernel・main がすでに持つ名前（CoreMethods::OBJECT）も定義させない（top_def_name）
@@ -145,7 +146,7 @@ module SpinelAst
                      instance_variable_get instance_variable_set freeze dup clone equal? object_id __id__
                      hash eql? inspect to_s] +
                   %w[to_a to_h to_i to_f to_r to_c to_open exception] +
-                  %w[call each infinite? integer? rewind size succ] +
+                  %w[call dig each infinite? integer? rewind size succ] +
                   %w[alias and begin break case class def defined? do else elsif end ensure false for if in module next nil not or
                      redo rescue retry return self super then true undef unless until when while yield
                      __FILE__ __LINE__ __ENCODING__]).uniq.freeze

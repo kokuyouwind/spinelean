@@ -67,6 +67,7 @@ tests/programs/cons_break_push.rb ConsBreakPush
 tests/programs/cons_ewi_raise.rb ConsEwiRaise
 tests/programs/data_vec.rb DataVec
 tests/programs/date_jd.rb DateJd
+tests/programs/dig_paths.rb DigPaths
 tests/programs/digits_str.rb DigitsStr
 tests/programs/do_while.rb DoWhile
 tests/programs/do_while_value.rb DoWhileValue
@@ -154,6 +155,8 @@ tests/programs/hash_ewo_any_restore.rb HashEwoAnyRestore
 tests/programs/hash_ewo_break_restore.rb HashEwoBreakRestore
 tests/programs/hash_ewo_ewi_wi.rb HashEwoEwiWi
 tests/programs/hash_ewo_find_rewrite.rb HashEwoFindRewrite
+tests/programs/hash_ewo_hash_memo.rb HashEwoHashMemo
+tests/programs/hash_ewo_hash_memo_rewrite.rb HashEwoHashMemoRewrite
 tests/programs/hash_ewo_map_pred.rb HashEwoMapPred
 tests/programs/hash_ewo_pred_inner_add.rb HashEwoPredInnerAdd
 tests/programs/hash_ewo_pred_raise.rb HashEwoPredRaise
@@ -227,6 +230,7 @@ tests/programs/prime.rb Prime
 tests/programs/proc_return_guard.rb ProcReturnGuard
 tests/programs/range_all_none_break.rb RangeAllNoneBreak
 tests/programs/range_arr_ewo_hash_memo.rb RangeArrEwoHashMemo
+tests/programs/range_arr_ewo_hash_memo_rewrite.rb RangeArrEwoHashMemoRewrite
 tests/programs/range_ewi_find_index_break.rb RangeEwiFindIndexBreak
 tests/programs/range_ewi_next.rb RangeEwiNext
 tests/programs/range_hash_find.rb RangeHashFind
