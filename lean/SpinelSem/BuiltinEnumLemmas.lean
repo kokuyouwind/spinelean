@@ -22,7 +22,7 @@ theorem enum_any_call {ms : Methods} {k : Nat} {C : String} {fs : List (String �
       (.ok (.bool (xs.any (fun x => (q x).truthy))), st) := by
   rw [table_succ]
   simp only [invokeO, hn, ht, invokeBlockO, hf]
-  simp [enumAnyM, enumPredM, enumCondE, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
+  simp [enumAnyM, enumPredM, enumPatCallE, enumCondE, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
     defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU]
   generalize hB : Expr.seq _ _ = B
   have key : ∃ S, denote (table ms (k+1)) B c { env := [(blockMarker, Value.bool true), (selfKey, Value.obj C fs)], out := st.out, heap := st.heap, frames := st.frames } = (.ok (.bool (xs.any (fun x => (q x).truthy))), S) ∧ S.out = st.out ∧ S.heap = st.heap ∧ S.frames = st.frames := by

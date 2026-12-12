@@ -2150,6 +2150,40 @@ def boolSendMore (b : Bool) (f : String) (vs : List Value) : Except Error Value 
   | "===", [x] => .ok (.bool (decide (x = .bool b)))
   | f, vs => evalUnary (.bool b) f vs
 
+/-! ### Integer の Range の問い合わせの続き（docs/decisions/2026-12-12-range-methods.md） -/
+
+/-- `(a..b).eql?(v)`（CRuby 4.0.4 の `range_eql`）: v が Range で、両端が `eql?` で等しく、端を含むかが同じ。Integer の端と
+Float・nil の端は `eql?` で等しくならないので、Float の Range・端のない Range（`frange`）とは等しくない。 -/
+def rangeEql (a b : Int) (x : Bool) : Value → Bool
+  | .range c d y => a == c && b == d && x == y
+  | _ => false
+
+/-- `(a..b).count(v)`（Enumerable#count に値を渡す形。`count_i` は要素ごとに `要素 == v`）: Integer の v は範囲に入れば 1。
+Integer と `==` で等しくならない値（String・Symbol・nil・true・false・Range）は 0。Float の v と、`==` を定義しうるオブジェクトは
+意味論の対象外。 -/
+def rangeCountArg (a b : Int) (x : Bool) : Value → Except Error Value
+  | .int n => .ok (.int (if decide (a ≤ n) && (if x then decide (n < b) else decide (n ≤ b)) then 1 else 0))
+  | .float _ => .error (.outOfModel "Range#count with a Float")
+  | v => if v.isObj then .error (.outOfModel "Range#count with an object") else .ok (.int 0)
+
+/-- 端 `s`・`e` の範囲が空か（CRuby の `empty_region_p` を Integer の端で写したもの）。 -/
+def emptyRegion (s e : Int) (excl : Bool) : Bool := decide (e < s) || (excl && decide (s = e))
+
+/-- `(a..b).overlap?(c..d)`（CRuby 4.0.4 の `range_overlap`）を Integer の端で写したもの: 自分の始まりから相手の終わりまでと、
+相手の始まりから自分の終わりまでのどちらかが空なら false。始まりが同じなら true。どちらかの範囲が空なら false。 -/
+def rangeOverlapInt (a b : Int) (x : Bool) (c d : Int) (y : Bool) : Bool :=
+  if emptyRegion a d y || emptyRegion c b x then false
+  else if a = c then true
+  else !(emptyRegion a b x || emptyRegion c d y)
+
+/-- `(a..b).overlap?(v)`: v が Integer の Range なら `rangeOverlapInt`。Range でなければ TypeError（メッセージは CRuby のもの）。
+Float の端・端のない Range（`frange`）とオブジェクトは意味論の対象外。 -/
+def rangeOverlap (a b : Int) (x : Bool) : Value → Except Error Value
+  | .range c d y => .ok (.bool (rangeOverlapInt a b x c d y))
+  | .frange _ _ _ => .error (.outOfModel "Range#overlap? with a Range whose ends are not Integers")
+  | v => if v.isObj then .error (.outOfModel "Range#overlap? with an object")
+    else .error (.exc "TypeError" s!"wrong argument type {v.className} (expected Range)")
+
 /-- `evalSend` の残り。StopIteration の `result` と、`next` が使う内部のメソッド。ほかは意味論の対象外。
 `evalSend` の `match` に場合を足すと、その展開が重くなるので分けた。 -/
 def evalSendMore (mode : IntMode) : Value → String → List Value → Except Error Value
@@ -2163,6 +2197,9 @@ def evalSendMore (mode : IntMode) : Value → String → List Value → Except E
   | .str m, "%stop_iteration", [r] => .error (.exc "StopIteration" m r)
   -- docs/decisions/2026-12-04-arith-seq.md: Range の端と、端を含まないか
   -- docs/decisions/2026-12-07-int-range-size.md: Integer の Range の `size`（`range_size` は `count` と同じ数）
+  | .range a b x, "eql?", [v] => .ok (.bool (rangeEql a b x v))
+  | .range a b x, "count", [v] => rangeCountArg a b x v
+  | .range a b x, "overlap?", [v] => rangeOverlap a b x v
   | .range a b x, f, [] =>
     if f = "begin" then .ok (.int a) else if f = "end" then .ok (.int b) else if f = "exclude_end?" then .ok (.bool x)
     else if f = "size" then rangeCountE mode a b x
@@ -4770,9 +4807,16 @@ def enumFirstM (c f : String) : MethodDef :=
   enumMethod c f [cmpA] [enumOptU] (.ite (.var enumU)
     (enumFoldE .nil (.seq (.assign enumR (.var enumX)) (.brk .nil))) (enumTakeE (.var cmpA)))
 
-/-- `any?`・`all?`・`none?` の形（名前をつけた）: パターンの引数は意味論の対象外。 -/
+/-- パターン `%a` を `===` で当てるブロックをつけて、自分の `f` を呼び直す（`all?(pat)` は `all? { |x| pat === x }` と同じ順に
+`===` を呼ぶ。`ENUMFUNC` の `*_eqq`）。CRuby はパターンとブロックの両方があればブロックを使わない（警告を出す）。
+レシーバは `self` の入ったローカル変数で書く（`Expr.eachTo`・`Expr.assocEach` が `self.each` の形だけを書き換えるので、
+名前 `f` を決めなくても書き換えの対象でないとわかるように）。 -/
+def enumPatCallE (f : String) : Expr :=
+  .sendBlock (.var selfKey) f [] [enumX] [enumX] (.send (.var cmpA) "===" [.var enumX])
+
+/-- `any?`・`all?`・`none?` の形（名前をつけた）: パターンの引数は `enumPatCallE`（docs/decisions/2026-12-12-range-methods.md）。 -/
 def enumPredM (c f : String) (pre body : Expr) : MethodDef :=
-  enumMethod c f [cmpA] [enumOptU] (.ite (.var enumU) (enumFoldE pre body) (outOfModelE s!"Enumerable#{f} with a pattern"))
+  enumMethod c f [cmpA] [enumOptU] (.ite (.var enumU) (enumFoldE pre body) (enumPatCallE f))
 
 /-- `include?`・`member?`（名前をつけた。仕様の補題 `enum_include_call` が指す）: `%x == obj` が真になったら止める。 -/
 def enumIncludeM (c f : String) : MethodDef :=
@@ -5892,7 +5936,9 @@ def builtinEnumBlockNames : String → List String
   | "Range" => ["collect", "find_all", "filter_map", "partition", "take_while", "drop_while", "find", "detect", "find_index", "any?", "all?",
       "none?", "min_by", "max_by", "sort_by", "group_by", "uniq", "to_h", "each_slice", "each_cons", "flat_map", "collect_concat",
       "reverse_each", "zip", "minmax", "minmax_by", chunkWhileName, sliceWhenName, chunkName,
-      "%chunk_p", "%chunk_while_p", "%slice_when_p"]
+      "%chunk_p", "%chunk_while_p", "%slice_when_p",
+      -- docs/decisions/2026-12-12-range-methods.md（`rangeMoreMethods`）
+      "one?", "grep", "grep_v", "bsearch"]
   | "Hash" => ["collect", "find_all", "filter_map", "partition", "take_while", "drop_while", "find", "detect", "find_index", "any?", "all?",
       "none?", "min_by", "max_by", "sort_by", "group_by", "uniq", "each_slice", "each_cons", "flat_map", "collect_concat",
       "reverse_each", "each_with_index", "each_with_object", "inject", "reduce", "zip", "minmax", "minmax_by",
@@ -5914,6 +5960,8 @@ def builtinEnumPlainNames : String → List String
       -- ブロックなしの Array#reverse_each は Enumerator
       "reverse_each"]
   | "Range" => ["first", "last", "to_a", "entries", "tally", "uniq", "to_h", "take", "sort", "any?", "all?", "none?", "find_index",
+      -- docs/decisions/2026-12-12-range-methods.md（`rangeMoreMethods`）
+      "drop", "one?", "grep", "grep_v", "bsearch",
       "collect", "find_all", "filter_map", "partition", "take_while", "drop_while", "find", "detect", "min_by", "max_by", "sort_by", "group_by",
       "each_slice", "each_cons", "flat_map", "collect_concat", "reverse_each", "zip", "minmax", "minmax_by",
       -- ブロックなしで Enumerator を返すもの
@@ -6278,6 +6326,90 @@ def rangeLastM : MethodDef :=
               rangeIntLastE
               (.send (.send .self "to_a" []) "last" [.var cmpA]))))))
 
+/-! ### Integer の Range の Enumerable のメソッドの続き（docs/decisions/2026-12-12-range-methods.md）
+
+CRuby 4.0.4 の enum.c・range.c と同じ手順を意味論の式で書く。Integer の Range（`range`）だけがここに来る（`builtinEnumPlainNames`）。 -/
+
+/-- `drop(n)`（`enum_drop`・`drop_i`）: n が負なら ArgumentError（繰り返す前）。そうでなければ `each` で、残りの数 `%i` が 0 になってから
+の要素を集める。Integer でない n（CRuby は `NUM2LONG` で変換する）と long に収まらない n は意味論の対象外。 -/
+def rangeDropM : MethodDef :=
+  enumMethod "Range" "drop" [cmpA] []
+    (.ite (.notOp (.isA (.var cmpA) "Integer")) (outOfModelE "Range#drop with a non-Integer count")
+      (.ite (.orOp (.binop .lt (.var cmpA) (.int (-9223372036854775808))) (.binop .gt (.var cmpA) (.int 9223372036854775807)))
+        (outOfModelE "Range#drop with a count that is not a long")
+        (.ite (.binop .lt (.var cmpA) (.int 0)) (.raiseC "ArgumentError" (.str "attempt to drop negative size"))
+          (.seq (.assign enumI (.var cmpA))
+            (enumFoldE (.arr []) (.ite (.binop .eq (.var enumI) (.int 0)) (enumPushE enumR (.var enumX))
+              (.assign enumI (.binop .sub (.var enumI) (.int 1)))))))))
+
+/-- `one?`（`one_i`・`one_iter_i`・`one_eqq`）: 条件が真の要素が来たら `%r` を true にし、2つ目が来たら false にして `each` を止める。
+条件はブロックがあればその値、なければ要素。パターンは `enumPatCallE`。 -/
+def rangeOneM : MethodDef :=
+  enumMethod "Range" "one?" [cmpA] [enumOptU]
+    (.ite (.var enumU)
+      (enumFoldE (.bool false)
+        (.ite enumCondE (.ite (.var enumR) (.seq (.assign enumR (.bool false)) (.brk .nil)) (.assign enumR (.bool true))) .nil))
+      (enumPatCallE "one?"))
+
+/-- `grep(pat)`・`grep_v(pat)`（`enum_grep0` の `grep_i`・`grep_iter_i`）: `pat === 要素` の真偽が `keep` と同じ要素を、ブロックが
+あればその値に変えて集める（要素ごとに `===` を呼んでからブロックを呼ぶ）。 -/
+def rangeGrepM (f : String) (keep : Bool) : MethodDef :=
+  let hit : Expr := .send (.var cmpA) "===" [.var enumX]
+  enumMethod "Range" f [cmpA] []
+    (enumFoldE (.arr [])
+      (.ite (if keep then hit else .notOp hit)
+        (enumPushE enumR (.ite .blockGiven (.yield [.var enumX]) (.var enumX))) .nil))
+
+/-- `(%l + %n) / 2` を 0 の向きに丸めたもの（C の `/`）。 -/
+def truncHalfE : Expr :=
+  .ite (.binop .lt (.binop .add (.var enumL) (.var enumN)) (.int 0))
+    (.neg (.binop .div (.neg (.binop .add (.var enumL) (.var enumN))) (.int 2)))
+    (.binop .div (.binop .add (.var enumL) (.var enumN)) (.int 2))
+
+/-- Integer の Range の `bsearch`（CRuby 4.0.4 の `range_bsearch`）: `%l` を始まり - 1、`%n` を終わり（含むなら + 1）にして、
+`%l + 1 < %n` のあいだ真ん中 `%k` をブロックに渡す。真ん中は、両端が fixnum（`|x| < 2^62`）なら `BSEARCH_FIXNUM`（`%l` と `%n` の符号が
+同じなら `%l + (%n - %l) / 2`、違えば `(%l + %n) / 2` を 0 の向きに丸めたもの）、そうでなければ `bsearch_integer_range`（`(%n + %l).div(2)`）。
+ブロックの値（`BSEARCH_CHECK`）が 0（Integer、または `<=> 0` が 0 の Float）なら真ん中を返す。true なら真ん中を覚えて左へ、false・nil なら
+右へ、Integer・Float は符号で決める（負なら左）。Float の `<=> 0` が nil なら ArgumentError、ほかの値は TypeError。最後に覚えた真ん中
+（なければ nil）を返す。 -/
+def rangeBsearchE : Expr :=
+  let fix (e : Expr) : Expr := .andOp (.binop .ge e (.int (-(2 ^ 62)))) (.binop .lt e (.int (2 ^ 62)))
+  let goLeft : Expr := .assign enumS (.bool true)
+  let goRight : Expr := .assign enumS (.bool false)
+  let found : Expr := .seq (.assign enumR (.var enumK)) (.brk .nil)
+  .seq (.assign enumL (.send .self "begin" [])) (.seq (.assign enumN (.send .self "end" []))
+    (.seq (.assign enumW (.andOp (fix (.var enumL)) (fix (.var enumN))))
+    (.seq (.ite (.send .self "exclude_end?" []) .nil (.assign enumN (.binop .add (.var enumN) (.int 1))))
+    (.seq (.assign enumL (.binop .sub (.var enumL) (.int 1)))
+    (.seq (.assign enumR .nil)
+      (.seq (.whileLoop
+          (.seq (.assign enumK
+              (.ite (.var enumW)
+                (.ite (.binop .eq (.binop .lt (.var enumN) (.int 0)) (.binop .lt (.var enumL) (.int 0)))
+                  (.binop .add (.var enumL) (.binop .div (.binop .sub (.var enumN) (.var enumL)) (.int 2)))
+                  truncHalfE)
+                (.binop .div (.binop .add (.var enumN) (.var enumL)) (.int 2))))
+            (.ite (.var enumW) (.binop .lt (.binop .add (.var enumL) (.int 1)) (.var enumN)) (.binop .lt (.var enumL) (.var enumK))))
+          (.seq (.assign enumY (.yield [.var enumK]))
+            (.seq
+              (.ite (.isA (.var enumY) "Integer")
+                (.ite (.binop .eq (.var enumY) (.int 0)) found (.assign enumS (.binop .lt (.var enumY) (.int 0))))
+                (.ite (.isA (.var enumY) "TrueClass") (.seq (.assign enumR (.var enumK)) goLeft)
+                  (.ite (.notOp (.var enumY)) goRight
+                    (.ite (.isA (.var enumY) "Float")
+                      (cmpChkE "Range" (.var enumY) (.int 0) (.str "Float")
+                        (.ite (.binop .eq (.var cmpVar) (.int 0)) found
+                          (.ite (.binop .gt (.var cmpVar) (.int 0)) goRight goLeft)))
+                      (.raiseC "TypeError" (.interp [.str "wrong argument type ", cmpClassE "Range" (.var enumY),
+                        .str " (must be numeric, true, false or nil)"]))))))
+              (.ite (.var enumS) (.assign enumN (.var enumK)) (.assign enumL (.var enumK))))))
+        (.var enumR)))))))
+
+/-- Integer の Range が自分で定義する（か、Enumerable から使う）メソッドの続き。 -/
+def rangeMoreMethods : Methods :=
+  [rangeDropM, rangeOneM, rangeGrepM "grep" true, rangeGrepM "grep_v" false,
+   enumMethod "Range" "bsearch" [] [] (enumNeedBlockE "bsearch" rangeBsearchE)]
+
 /-- ユーザーのクラスのオブジェクトの配列の `min`・`max`・`sort`（`objCmpRoute`。docs/decisions/2026-12-08-user-cmp-sort.md）。
 `min`・`max` は CRuby の `ary_min_generic`・`ary_max_generic` と同じく、先頭から順に `x <=> いまの最小` を呼ぶ
 （Enumerable#min の本体と同じ）。`sort` はすべての組（自分どうしも。結果は使わない）を `%obj_cmp` で比べた表を作り、`%sort_ranked` で並べる。 -/
@@ -6296,7 +6428,7 @@ def builtinEnumMethods (c : String) : Methods :=
     else if c = "Range" then [enumZipM c false, enumMinmaxM c true, enumMinmaxByM c] else enumZipMinmaxMethods c
   -- Enumerator を作るメソッドを先に置き、ブロックの要る本体はブロックなしなら Enumerator を返す
   -- Range は自分の `first`（`rangeFirstM`。表を前から探すので Enumerable の `first` より先に置く）
-  let ms := (if c = "Range" then [rangeFirstM, rangeLastM] else []) ++ (enumrMakers c).map (enumrMakerM c) ++
+  let ms := (if c = "Range" then [rangeFirstM, rangeLastM] ++ rangeMoreMethods else []) ++ (enumrMakers c).map (enumrMakerM c) ++
     -- Array の自分の take_while・drop_while
     (if c = "Array" then aryWhileMethods ++ aryBlockMethods ++ aryObjMethods else []) ++
     (enumerableMethods c ++ enumMoreMethods c false ++ own ++ enumSliceWhenMethods c).map (enumrWrapM c) ++
@@ -7572,6 +7704,8 @@ def blockSendO (mode : IntMode) (blk : List Value → St → Outcome Value) (bou
   | .range a b x, "each_with_object", [m] =>
     catchBrkO (blockLoop (memoBlk blk m) (rangeNext a b x) 0 bound st) (fun _ st' => (.ok m, st'))
   | .range a b x, "step", [.int s] => stepO blk bound v a b x s st
+  -- 幅を省いた `(a..b).step { |i| ... }` は幅 1（CRuby 4.0.4 の `range_step`。docs/decisions/2026-12-12-range-methods.md）
+  | .range a b x, "step", [] => stepO blk bound v a b x 1 st
   | .int n, "step", [.int m] => stepO blk bound v n m false 1 st
   | .int n, "step", [.int m, .int s] => stepO blk bound v n m false s st
   -- Float が絡む `step`（`ruby_float_step`）。`(a..b).step(0.5)`・`n.step(2.0)`・`1.0.step(2.0, 0.5)` など
