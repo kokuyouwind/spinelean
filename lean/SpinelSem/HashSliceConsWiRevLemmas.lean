@@ -71,10 +71,10 @@ theorem slice_blk_stepBH {W Wu Wi Wq : Nat → Prop} {ms : Methods} {k n : Nat} 
         { mode := c.mode, fuel := c.fuel, blk := some Y }) [ys[i]] s = (.error (.exc cl m rv), s') ∧
         ∀ E : Env, Q (.exc cl m rv) { s' with env := E }) := by
   have hrun := slice_blk_runEQH (ms := ms) (k := k) (c := c) (Q := Q) (Fl := Fl) hn hWin hWq hJe hJh i hi _ hs hu hfresh
-    s.env s.frames rfl hY
+    s.env s.frames rfl (fun j hj s1 v hJ hu hR hq hrel hfull _ => hY j hj s1 v hJ hu hR hq hrel hfull)
   have hb : bindParams s.env [enumX] [ys[i]] = s.env.set "%x" ys[i] := by simp [bindParams, enumX]
   simp only [blockO, List.length_singleton, Nat.le_refl, and_self, true_or, ite_true, hb]
-  rcases hrun with ⟨v', s', h1, h2, h3⟩ | ⟨d, w, s', h1, h2, h3⟩ | ⟨cl, m, rv, s', h1, h2⟩
+  rcases hrun with ⟨v', s', h1, h2, h3, -⟩ | ⟨d, w, s', h1, h2, h3⟩ | ⟨cl, m, rv, s', h1, h2⟩
   · left
     refine ⟨v', { s' with env := restoreVars s.env [enumX, enumY, cmpVar] s'.env }, by rw [h1]; rfl, h2, ?_⟩
     obtain ⟨E, F, rest⟩ := h3

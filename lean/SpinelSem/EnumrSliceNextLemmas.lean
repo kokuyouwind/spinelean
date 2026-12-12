@@ -255,7 +255,7 @@ def SliceInvV (J : Nat → St → Prop) (ys : List Value) (n : Nat) (sv : Value)
 /-- **区切りを組み立てるブロックの本体の1回ぶん**: `slice_blk_stepEQ` の中身を、ブロックの本体 `sliceBlkM` を走らせた結果について
 言う形（本体の `self` は任意の値 `sv`）。`frames` の先頭 `E` が `each_slice` の本体のローカル変数で、本体は `E` に `%x` を束縛した
 ローカル変数と残りの `frames` `F` で走る。利用者のブロックに区切りを渡すときのヒープは、受けたときのヒープ `s.heap` から、組み立てかけの
-区切りの配列（`E` の `%r`）とヒープの末尾だけを書き換えたもの（`hY` の最後の前提）。渡す値をヒープの関係で追う呼び出し側（Hash の
+区切りの配列（`E` の `%r`）とヒープの末尾だけを書き換えたもの（`hY` の前提）。渡す区切りは `i / n` 番目（`hY` の最後の前提）。渡す値をヒープの関係で追う呼び出し側（Hash の
 `each_slice`）は、この前提で、前に受けた値の配列が区切りを渡すときにも変わっていないことを言う。 -/
 theorem slice_blk_runEQH {W Wu Wi Wq : Nat → Prop} {ms : Methods} {k n : Nat} {sv : Value} {c : Ctx} {Y : Blk} {h : Heap}
     {ys : List Value} {J : Nat → St → Prop} {Q : Error → St → Prop} {Fl : Nat} (hn : 0 < n)
@@ -267,13 +267,15 @@ theorem slice_blk_runEQH {W Wu Wi Wq : Nat → Prop} {ms : Methods} {k n : Nat} 
     (hY : ∀ j, j < sliceLen ys.length n → ∀ s1 v, J j s1 → HeapUpd W h s1.heap →
       eachSliceR ys n j s1.heap v → (∃ q, v = .ref "Array" q ∧ Wq q) →
       HeapUpd (fun j => List.lookup "%r" E = some (.ref "Array" j) ∨ s.heap.length ≤ j) s.heap s1.heap → j * n + n ≤ i + 1 →
+      j = i / n →
       (∃ v' s', Y [v] s1 = (.ok v', s') ∧ s'.env = s1.env ∧ HeapUpd Wu s1.heap s'.heap ∧ J (j + 1) s') ∨
       (∃ d w s', Y [v] s1 = (.error (.brkOut d w), s') ∧ d < Fl ∧ ∀ E : Env, Q (.brkOut d w) { s' with env := E }) ∨
       (∃ cl m rv s', Y [v] s1 = (.error (.exc cl m rv), s') ∧ ∀ E : Env, Q (.exc cl m rv) { s' with env := E })) :
     (∃ v' s', sliceBlkM (table ms (k + 2)) { mode := c.mode, fuel := c.fuel, blk := some Y }
         { s with env := E.set "%x" ys[i], frames := F } = (.ok v', s') ∧
         HeapUpd (fun j => Wu j ∨ List.lookup "%r" E = some (.ref "Array" j) ∨ s.heap.length ≤ j) s.heap s'.heap ∧
-        SliceInvV J ys n sv Wq (i + 1) { s' with frames := restoreVars E [enumX, enumY, cmpVar] s'.env :: s'.frames }) ∨
+        SliceInvV J ys n sv Wq (i + 1) { s' with frames := restoreVars E [enumX, enumY, cmpVar] s'.env :: s'.frames } ∧
+        (i % n + 1 < n → List.lookup "%r" (restoreVars E [enumX, enumY, cmpVar] s'.env) = List.lookup "%r" E)) ∨
     (∃ d w s', sliceBlkM (table ms (k + 2)) { mode := c.mode, fuel := c.fuel, blk := some Y }
         { s with env := E.set "%x" ys[i], frames := F } = (.error (.brkOut d w), s') ∧ d < Fl ∧
         ∀ E : Env, Q (.brkOut d w) { s' with env := E }) ∨
@@ -317,7 +319,7 @@ theorem slice_blk_runEQH {W Wu Wi Wq : Nat → Prop} {ms : Methods} {k n : Nat} 
       yieldM_run rfl hm1 _
     rcases hY (i / n) hlt _ _ hJ2 hU2 hR ⟨q, rfl, hq2⟩
         (HeapUpd.set (W := fun j => List.lookup "%r" E = some (.ref "Array" j) ∨ s.heap.length ≤ j) (.inl hr) _)
-        (by have := Nat.div_add_mod i n; rw [Nat.mul_comm] at this; omega) with ⟨v', s3, hY2, he3, hu3, hJ3⟩ | ⟨d, w, s3, hY2, hd, hQ⟩ | ⟨cl, m, rv, s3, hY2, hQ⟩
+        (by have := Nat.div_add_mod i n; rw [Nat.mul_comm] at this; omega) rfl with ⟨v', s3, hY2, he3, hu3, hJ3⟩ | ⟨d, w, s3, hY2, hd, hQ⟩ | ⟨cl, m, rv, s3, hY2, hQ⟩
     · have hrun : sliceBlkM (table ms (k + 2)) { mode := c.mode, fuel := c.fuel, blk := some Y }
           { s with env := E.set "%x" ys[i], frames := F } =
           (.ok (.ref "Array" s3.heap.length), St.mk ((E.set "%x" ys[i]).set "%r" (.ref "Array" s3.heap.length)) s3.out
@@ -327,7 +329,7 @@ theorem slice_blk_runEQH {W Wu Wi Wq : Nat → Prop} {ms : Methods} {k n : Nat} 
           Env.lookup_set_self, hfull, enumX, liftE, intBinOp, hyl, hY2, he3, arrLit, allocO]
       left
       refine ⟨_, _, hrun, (HeapUpd.set (W := (fun j => Wu j ∨ List.lookup "%r" E = some (.ref "Array" j) ∨ s.heap.length ≤ j)) (.inr (.inl hr)) _).trans
-        ((hu3.mono fun _ h => .inl h).trans (HeapUpd.append _ _ _)), ?_⟩
+        ((hu3.mono fun _ h => .inl h).trans (HeapUpd.append _ _ _)), ?_, fun h => absurd hfull (by omega)⟩
       refine ⟨restoreVars E [enumX, enumY, cmpVar] ((E.set "%x" ys[i]).set "%r" (.ref "Array" s3.heap.length)), s3.frames, s3.env,
         s3.heap, [.arr []], s3.heap.length, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_, rfl, Nat.le_refl _, ?_, ?_, by omega, ?_⟩
       all_goals try simp only [enumX, enumY, cmpVar, lookup_restore_xyc hx hy hc]
@@ -361,7 +363,8 @@ theorem slice_blk_runEQH {W Wu Wi Wq : Nat → Prop} {ms : Methods} {k n : Nat} 
         Env.lookup_set_self, enumX, liftE, intBinOp]
       omega
     left
-    refine ⟨.nil, _, hrun, HeapUpd.set (W := (fun j => Wu j ∨ List.lookup "%r" E = some (.ref "Array" j) ∨ s.heap.length ≤ j)) (.inr (.inl hr)) _, ?_⟩
+    refine ⟨.nil, _, hrun, HeapUpd.set (W := (fun j => Wu j ∨ List.lookup "%r" E = some (.ref "Array" j) ∨ s.heap.length ≤ j)) (.inr (.inl hr)) _, ?_,
+      fun _ => by simp only [enumX, enumY, cmpVar, lookup_restore_xyc hx hy hc]; simp [lookup_set_ne]⟩
     refine ⟨restoreVars E [enumX, enumY, cmpVar] (E.set "%x" ys[i]), F, E2, H1, t2, q, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
       hH2, hq1, hq2, ?_, by omega, ?_⟩
     all_goals try simp only [enumX, enumY, cmpVar, lookup_restore_xyc hx hy hc]
@@ -404,7 +407,7 @@ theorem slice_blk_runEQ {W Wi Wq : Nat → Prop} {ms : Methods} {k n : Nat} {sv 
     obtain ⟨rfl, rfl⟩ := hF'
     intro j hj; rw [hr] at hj; cases hj; exact hq2
   rcases slice_blk_runEQH hn hWin hWq hJe hJh i hi s hs hu hfresh E F hF
-      (fun j hj s1 v hJ hu hR hq _ _ => hY j hj s1 v hJ hu hR hq) with ⟨v', s', h1, h2, h3⟩ | h | h
+      (fun j hj s1 v hJ hu hR hq _ _ _ => hY j hj s1 v hJ hu hR hq) with ⟨v', s', h1, h2, h3, -⟩ | h | h
   · exact .inl ⟨v', s', h1, h2.mono fun j hj => hj.elim (hWW j) (fun hj => hj.elim (fun hr => hWq j (hrq j hr))
       (fun hf => hWq j (hfresh j hf))), h3⟩
   · exact .inr (.inl h)
