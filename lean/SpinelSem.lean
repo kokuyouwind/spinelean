@@ -7,6 +7,7 @@ import SpinelSem.ArrSliceGrowLemmas
 import SpinelSem.ArrayEqLemmas
 import SpinelSem.ArrayFirstLastLemmas
 import SpinelSem.ArrayIndexLemmas
+import SpinelSem.ArrayMoreLemmas
 import SpinelSem.AseqLemmas
 import SpinelSem.AseqSelfLemmas
 import SpinelSem.AseqSizeLemmas

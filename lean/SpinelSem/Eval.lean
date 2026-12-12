@@ -2678,6 +2678,29 @@ def arrDiffO (a b : Nat) (st : St) : Outcome Value :=
     else (.error (.outOfModel "Array#- with an element other than Integer, String, Symbol, nil, true, false or a Float"), st)
   | _, _ => (.error (.outOfModel "dangling reference (cannot happen for programs run from the start)"), st)
 
+/-! ### 配列の `+`・`*`（docs/decisions/2026-12-12-array-methods.md） -/
+
+/-- `ary1 + ary2`（`rb_ary_plus`）: つないだ新しい配列。 -/
+def arrPlusO (a b : Nat) (st : St) : Outcome Value :=
+  match arrGet st.heap a, arrGet st.heap b with
+  | some xs, some ys => allocO "Array" (.arr (xs ++ ys)) st
+  | _, _ => (.error (.outOfModel "dangling reference (cannot happen for programs run from the start)"), st)
+
+/-- `ary * n`（`rb_ary_times`）: `n` 回くり返した新しい配列。負なら ArgumentError。長さが 2^30 を越えるものは意味論の対象外。 -/
+def arrTimesO (a : Nat) (n : Int) (st : St) : Outcome Value :=
+  match arrGet st.heap a with
+  | some xs =>
+    if n < 0 then (.error (.exc "ArgumentError" "negative argument"), st)
+    else if xs.length * n.toNat > 2 ^ 30 then (.error (.outOfModel "Array#* with a result longer than 2^30"), st)
+    else allocO "Array" (.arr (List.replicate n.toNat xs).flatten) st
+  | none => (.error (.outOfModel "dangling reference (cannot happen for programs run from the start)"), st)
+
+/-- `ary * str`（`rb_ary_times` は String の引数なら `join`）。 -/
+def arrTimesStrO (a : Nat) (sep : String) (st : St) : Outcome Value :=
+  match arrGet st.heap a with
+  | some xs => liftE st (arrJoin (xs.map (strDeref st.heap)) sep)
+  | none => (.error (.outOfModel "dangling reference (cannot happen for programs run from the start)"), st)
+
 /-! ### Hash の部分集合の比較（docs/decisions/2026-12-12-hash-methods.md） -/
 
 /-- 値の `==`（`eqH`）。Integer・Float・String などの `==` は Integer の範囲のモードによらない（`eqH_mode`）ので、
@@ -2721,16 +2744,22 @@ def binopO (mode : IntMode) (op : BinOp) (v w : Value) (st : St) : Outcome Value
       else if op = .ne then liftE st ((eqH mode st.heap (st.heap.length + 1) (.ref c a) (.ref d b)).map (fun x => .bool !x))
       -- 配列どうしの `-`
       else if op = .sub ∧ c = "Array" ∧ d = "Array" then arrDiffO a b st
+      -- 配列どうしの `+`
+      else if op = .add ∧ c = "Array" ∧ d = "Array" then arrPlusO a b st
       else if c = "String" ∨ d = "String" then liftE st (evalBinOp mode op (strDeref st.heap (.ref c a)) (strDeref st.heap (.ref d b)))
       -- Hash どうしの部分集合の比較（`hashCmpO`）
       else if c = "Hash" ∧ d = "Hash" ∧ (op = .lt ∨ op = .le ∨ op = .gt ∨ op = .ge) then hashCmpO op a b st
       else liftE st (evalBinOp mode op (.ref c a) (.ref d b))
     | .str t =>
       if c = "String" then liftE st (evalBinOp mode op (strDeref st.heap (.ref c a)) (.str t))
+      -- 配列と文字列の `*`（`join`）
+      else if op = .mul ∧ c = "Array" then arrTimesStrO a t st
       else liftE st (evalBinOp mode op (.ref c a) (.str t))
     -- 左辺が書き換えできる String で右辺が Integer（`s * 3`）
     | .int n =>
       if c = "String" then liftE st (evalBinOp mode op (strDeref st.heap (.ref c a)) (.int n))
+      -- 配列と Integer の `*`（くり返し）
+      else if op = .mul ∧ c = "Array" then arrTimesO a n st
       else liftE st (evalBinOp mode op (.ref c a) (.int n))
     | w => liftE st (evalBinOp mode op (.ref c a) w)
   -- 左辺が文字列の値で右辺が書き換えできる String（`"a" == s`・`"a" + s`）
@@ -3049,13 +3078,301 @@ def sortRankedO (xs : List Value) (m : Nat) (st : St) : Outcome Value :=
       allocO "Array" (.arr ((idxSort t xs.length).map (xs.getD · .nil))) st
     else (.error (.outOfModel "Array#sort with a <=> that is not a strict total order (ties or inconsistent results)"), st)
 
-/-- 配列のメソッドのうち `arraySendO` の場合分けの後に調べるもの（`first(n)`・`last(n)`）。ほかは意味論の対象外。 -/
-def arraySendMore (xs : List Value) (f : String) (vs : List Value) (st : St) : Outcome Value :=
+/-! ### 配列のブロックなしのメソッドの続き（docs/decisions/2026-12-12-array-methods.md）
+
+`arraySendO`・`arraySendMore` が扱わない名前は `arraySendRest` に渡す（`arraySendO` の場合を増やすと、配列のメソッドを開く証明が
+重くなる）。CRuby 4.0.4 の array.c と同じ値を返す。 -/
+
+/-- 引数の配列の中身の列（`concat`・`product`・`union` など）。Array でない引数（CRuby は `to_ary` で変換するか TypeError）は none。 -/
+def arrArgs (h : Heap) : List Value → Option (List (List Value))
+  | [] => some []
+  | .ref "Array" b :: r =>
+    match arrGet h b with
+    | some ys => (arrArgs h r).map (ys :: ·)
+    | none => none
+  | _ :: _ => none
+
+/-- `eql?`（`keyNorm`）で比べる集合の演算をしてよい要素の列: どの要素も `eqlLike` で、NaN がない（NaN は同一性で比べる）。 -/
+def eqlSetOk (xss : List (List Value)) : Bool := xss.all (fun xs => xs.all eqlLike && !xs.any isNaNKey)
+
+/-- `ys` に `eql?` で等しい要素があるか。 -/
+def eqlMem (ys : List Value) (x : Value) : Bool := (ys.map keyNorm).contains (keyNorm x)
+
+/-- 最初に出た要素だけを残す（`eql?` で比べる。`rb_ary_uniq` など）。 -/
+def eqlUniq (xs : List Value) : List Value := xs.foldl (fun acc x => if eqlMem acc x then acc else acc ++ [x]) []
+
+/-- `ary & other`（`rb_ary_and`）: `ary` の要素のうち `other` にもあるものを、重なりを除いて順に。 -/
+def eqlAnd (xs ys : List Value) : List Value := eqlUniq (xs.filter (eqlMem ys))
+
+/-- 長さ `len` の配列の、位置 `i` から `l` 個の切り出しの範囲（`rb_ary_subseq`）: 負の位置は後ろから数え、先頭より前・長さより後ろ・
+負の個数なら none。 -/
+def arrSubRange (len : Nat) (i l : Int) : Option (Nat × Nat) :=
+  let j := normIndex len i
+  if j < 0 ∨ len < j ∨ l < 0 then none else some (j.toNat, l.toNat)
+
+/-- `flatten` の本体: 深さ `lv`（負なら全部）まで入れ子の配列を開く。`fuel` が尽きたら（再帰する配列など）none。 -/
+def arrFlat (h : Heap) : Nat → Int → List Value → Option (List Value)
+  | 0, _, _ => none
+  | fuel + 1, lv, xs =>
+    (xs.mapM (fun (x : Value) => match x with
+      | .ref "Array" b => if lv = 0 then some [x] else (arrGet h b).bind (arrFlat h fuel (lv - 1))
+      | x => some [x])).map List.flatten
+
+/-- 要素のうち配列の、位置 `pos` の値が `k` と `==` の最初のもの（`assoc` は 0、`rassoc` は 1。CRuby の `rb_equal(e[pos], k)`）。 -/
+def arrAssocE (mode : IntMode) (h : Heap) (k : Value) (pos : Nat) : List Value → Except Error Value
+  | [] => .ok .nil
+  | x :: r =>
+    match x with
+    | .ref "Array" b =>
+      match arrGet h b with
+      | some ys =>
+        if pos < ys.length then
+          match delEqE mode h k (ys.getD pos .nil) with
+          | .ok true => .ok x
+          | .ok false => arrAssocE mode h k pos r
+          | .error e => .error e
+        else arrAssocE mode h k pos r
+      | none => .error danglingError
+    | _ => arrAssocE mode h k pos r
+
+/-- `rindex(x)`（`rb_ary_rindex`）: 後ろから `e == x` を調べ、最初に真になった位置。`ps` は位置と要素の組を後ろから並べたもの。 -/
+def arrRindexE (mode : IntMode) (h : Heap) (x : Value) : List (Value × Nat) → Except Error Value
+  | [] => .ok .nil
+  | (e, i) :: r =>
+    match delEqE mode h x e with
+    | .ok true => .ok (.int i)
+    | .ok false => arrRindexE mode h x r
+    | .error err => .error err
+
+/-- 配列どうしの `<=>`（`rb_ary_cmp`）: 要素を前から `<=>` で比べ、0 でない最初の値（nil を含む）。全部 0 なら長さで比べる。
+要素の `<=>` は組み込みの値の `spaceship`（入れ子の配列やオブジェクトの要素は意味論の対象外）。 -/
+def arrCmpE (mode : IntMode) : List Value → List Value → Except Error Value
+  | x :: xs, y :: ys =>
+    match spaceship mode x y with
+    | .ok (.int n) => if n = 0 then arrCmpE mode xs ys else .ok (.int n)
+    | .ok r => .ok r
+    | .error e => .error e
+  | [], [] => .ok (.int 0)
+  | [], _ :: _ => .ok (.int (-1))
+  | _ :: _, [] => .ok (.int 1)
+
+/-- `product` の組（前の配列ほどゆっくり変わる）。 -/
+def prodRows : List (List Value) → List (List Value)
+  | [] => [[]]
+  | ys :: r => ys.flatMap (fun y => (prodRows r).map (y :: ·))
+
+/-- 配列の配列を作る: 行を順に新しい番地に置き、その参照を並べた配列を置く。 -/
+def allocRowsO (rows : List (List Value)) (st : St) : Outcome Value :=
+  allocO "Array" (.arr ((List.range rows.length).map (fun i => .ref "Array" (st.heap.length + i))))
+    { st with heap := st.heap ++ rows.map .arr }
+
+/-- `min(n)`・`max(n)`（Integer だけ、String だけか Symbol だけの配列）: 小さい順（`max` は大きい順）に並べた先頭の `n` 個。 -/
+def arrMinMaxN (isMax : Bool) (xs : List Value) (n : Nat) : Option (List Value) :=
+  match intsOf? xs with
+  | some ns => some (((if isMax then (intSort ns).reverse else intSort ns).take n).map .int)
+  | none =>
+    match strsOf? xs with
+    | some ss => some (((if isMax then (strSort ss).reverse else strSort ss).take n).map .str)
+    | none =>
+      -- Symbol の配列（名前で比べる。同じ名前の Symbol は同じ値）
+      match symPairs? xs with
+      | some ps => some ((if isMax then (keySort strBefore ps).reverse else keySort strBefore ps).take n)
+      | none => none
+
+/-- `ary[i, n]`・`slice(i, n)`（`rb_ary_subseq`）: 切り出した新しい配列か nil。位置か個数が long に収まらなければ意味論の対象外。 -/
+def arySubseqO (xs : List Value) (i l : Int) (st : St) : Outcome Value :=
+  if !(inInt64 i && inInt64 l) then (.error (.outOfModel "Array#[] or #slice with an Integer that is not a long"), st)
+  else match arrSubRange xs.length i l with
+    | some (j, k) => allocO "Array" (.arr ((xs.drop j).take k)) st
+    | none => (.ok .nil, st)
+
+/-- `&`・`|`・`difference`・`union`・`intersection`・`intersect?`（引数がある形）: `eql?` で比べる集合の演算。 -/
+def arySetOpO (xs : List Value) (f : String) (vs : List Value) (st : St) : Outcome Value :=
+  match arrArgs st.heap vs with
+  | some yss =>
+    if !eqlSetOk (xs :: yss) then
+      (.error (.outOfModel s!"Array#{f} with an element other than Integer, String, Symbol, nil, true, false or a non-NaN Float"), st)
+    else match f with
+      | "&" => allocO "Array" (.arr (yss.foldl eqlAnd xs)) st
+      | "intersection" => allocO "Array" (.arr (yss.foldl eqlAnd xs)) st
+      | "|" => allocO "Array" (.arr (eqlUniq (xs ++ yss.flatten))) st
+      | "union" => allocO "Array" (.arr (eqlUniq (xs ++ yss.flatten))) st
+      | "difference" => allocO "Array" (.arr (yss.foldl (fun acc ys => acc.filter (fun x => !eqlMem ys x)) xs)) st
+      | _ => (.ok (.bool (xs.any (eqlMem (yss.flatten)))), st)
+  | none => (.error (.outOfModel s!"Array#{f} with an argument other than an Array"), st)
+
+/-- 配列のブロックなしのメソッドの続き（`arraySendMore` の残り）。書き換えるものは番地 `a` の中身を置き換える。 -/
+def arraySendRest (mode : IntMode) (a : Nat) (xs : List Value) (f : String) (vs : List Value) (st : St) : Outcome Value :=
+  let h := st.heap
+  let oom (m : String) : Outcome Value := (.error (.outOfModel m), st)
+  let notLong : Outcome Value := oom s!"Array#{f} with an Integer that is not a long"
+  let self : Value := .ref "Array" a
+  let put (ys : List Value) : St := st.setHeap a (.arr ys)
+  let len := xs.length
+  match f, vs with
+  -- 自分を返す（Array のサブクラスは意味論にない）
+  | "to_a", [] => (.ok self, st)
+  | "to_ary", [] => (.ok self, st)
+  | "deconstruct", [] => (.ok self, st)
+  -- 位置で読む（`rb_ary_at`・`rb_ary_fetch`・`rb_ary_values_at`）
+  | "at", [.int i] => if inInt64 i then (.ok (arrIndex xs i), st) else notLong
+  | "fetch", [.int i] =>
+    if !inInt64 i then notLong
+    else
+      let j := normIndex len i
+      if 0 ≤ j ∧ j < len then (.ok (xs.getD j.toNat .nil), st)
+      else (.error (.exc "IndexError" s!"index {i} outside of array bounds: {-(len : Int)}...{len}"), st)
+  | "fetch", [.int i, d] =>
+    if !inInt64 i then notLong
+    else
+      let j := normIndex len i
+      if 0 ≤ j ∧ j < len then (.ok (xs.getD j.toNat .nil), st) else (.ok d, st)
+  | "values_at", is =>
+    match is.mapM (fun v => match v with | .int i => if inInt64 i then some (arrIndex xs i) else none | _ => none) with
+    | some ys => allocO "Array" (.arr ys) st
+    | none => oom "Array#values_at with an argument other than an Integer (a long)"
+  -- 切り出し（`ary[i, n]`・`slice`・`drop`）
+  | "[]", [.int i, .int l] => arySubseqO xs i l st
+  | "slice", [.int i] => if inInt64 i then (.ok (arrIndex xs i), st) else notLong
+  | "slice", [.int i, .int l] => arySubseqO xs i l st
+  | "drop", [.int n] =>
+    if !inInt64 n then notLong
+    else if n < 0 then (.error (.exc "ArgumentError" "attempt to drop negative size"), st)
+    else allocO "Array" (.arr (xs.drop n.toNat)) st
+  -- 取り除く（`delete_at`・`slice!`・`pop(n)`・`compact!`・`clear`）
+  | "delete_at", [.int i] =>
+    if !inInt64 i then notLong
+    else
+      let j := normIndex len i
+      if 0 ≤ j ∧ j < len then (.ok (xs.getD j.toNat .nil), put (xs.eraseIdx j.toNat)) else (.ok .nil, st)
+  | "slice!", [.int i] =>
+    if !inInt64 i then notLong
+    else
+      let j := normIndex len i
+      if 0 ≤ j ∧ j < len then (.ok (xs.getD j.toNat .nil), put (xs.eraseIdx j.toNat)) else (.ok .nil, st)
+  | "slice!", [.int i, .int l] =>
+    if !(inInt64 i && inInt64 l) then notLong
+    else match arrSubRange len i l with
+      | some (j, k) => allocO "Array" (.arr ((xs.drop j).take k)) (put (xs.take j ++ xs.drop (j + k)))
+      | none => (.ok .nil, st)
+  | "pop", [.int n] =>
+    if !inInt64 n then notLong
+    else if n < 0 then (.error (.exc "ArgumentError" "negative array size"), st)
+    else allocO "Array" (.arr (xs.drop (len - n.toNat))) (put (xs.take (len - n.toNat)))
+  | "compact", [] => allocO "Array" (.arr (xs.filter (· != .nil))) st
+  | "compact!", [] => if xs.any (· == .nil) then (.ok self, put (xs.filter (· != .nil))) else (.ok .nil, st)
+  | "clear", [] => (.ok self, put [])
+  -- 書き換える（`replace`・`concat`・`push`・`append`・`fill`・`reverse!`・`sort!`・`uniq!`）
+  | "replace", [.ref "Array" b] =>
+    match arrGet h b with
+    | some ys => (.ok self, put ys)
+    | none => (.error danglingError, st)
+  | "concat", ws =>
+    match arrArgs h ws with
+    | some yss => (.ok self, put (xs ++ yss.flatten))
+    | none => oom "Array#concat with an argument other than an Array"
+  | "push", ws => (.ok self, put (xs ++ ws))
+  | "append", ws => (.ok self, put (xs ++ ws))
+  | "fill", [v] => (.ok self, put (List.replicate len v))
+  | "reverse!", [] => (.ok self, put xs.reverse)
+  | "sort!", [] =>
+    match intsOf? xs with
+    | some ns => (.ok self, put ((intSort ns).map .int))
+    | none =>
+      match strsOf? xs with
+      | some ss => (.ok self, put ((strSort ss).map .str))
+      | none =>
+        match symPairs? xs with
+        | some ps => (.ok self, put (keySort strBefore ps))
+        | none => oom "Array#sort! of an array that is not all Integers, all Strings or all Symbols"
+  | "uniq!", [] =>
+    if eqlSetOk [xs] then
+      let ys := eqlUniq xs
+      if ys.length = len then (.ok .nil, st) else (.ok self, put ys)
+    else oom "Array#uniq! with an element other than Integer, String, Symbol, nil, true, false or a non-NaN Float"
+  -- 入れ子の配列（`flatten`・`flatten!`・`assoc`・`rassoc`・`transpose`・`product`）
+  | "flatten", [] =>
+    match arrFlat h (h.length + 1) (-1) xs with
+    | some ys => allocO "Array" (.arr ys) st
+    | none => oom "Array#flatten of a recursive array"
+  | "flatten", [.int lv] =>
+    match arrFlat h (h.length + 1) lv xs with
+    | some ys => allocO "Array" (.arr ys) st
+    | none => oom "Array#flatten of a recursive array"
+  | "flatten!", [] =>
+    if !xs.any (fun x => match x with | .ref "Array" _ => true | _ => false) then (.ok .nil, st)
+    else match arrFlat h (h.length + 1) (-1) xs with
+      | some ys => (.ok self, put ys)
+      | none => oom "Array#flatten! of a recursive array"
+  | "flatten!", [.int lv] =>
+    if lv = 0 ∨ !xs.any (fun x => match x with | .ref "Array" _ => true | _ => false) then (.ok .nil, st)
+    else match arrFlat h (h.length + 1) lv xs with
+      | some ys => (.ok self, put ys)
+      | none => oom "Array#flatten! of a recursive array"
+  | "assoc", [k] => liftE st (arrAssocE mode h (strDeref h k) 0 xs)
+  | "rassoc", [k] => liftE st (arrAssocE mode h (strDeref h k) 1 xs)
+  | "transpose", [] =>
+    match arrArgs h xs with
+    | some [] => allocO "Array" (.arr []) st
+    | some (r0 :: rows) =>
+      match (r0 :: rows).find? (fun r => r.length ≠ r0.length) with
+      | some r => (.error (.exc "IndexError" s!"element size differs ({r.length} should be {r0.length})"), st)
+      | none => allocRowsO ((List.range r0.length).map (fun j => (r0 :: rows).map (·.getD j .nil))) st
+    | none => oom "Array#transpose with an element other than an Array"
+  | "product", ws =>
+    match arrArgs h ws with
+    | some yss =>
+      if ((xs :: yss).map List.length).foldl (· * ·) 1 > 2 ^ 20 then oom "Array#product with more than 2^20 combinations"
+      else allocRowsO (prodRows (xs :: yss)) st
+    | none => oom "Array#product with an argument other than an Array"
+  -- 探す（`rindex`・`one?`・`min(n)`・`max(n)`）
+  | "rindex", [x] => liftE st (arrRindexE mode h (strDeref h x) (xs.zipIdx.reverse))
+  | "one?", [] => (.ok (.bool ((xs.filter Value.truthy).length = 1)), st)
+  | "min", [.int n] =>
+    if !inInt64 n then notLong
+    else if n < 0 then (.error (.exc "ArgumentError" s!"negative size ({n})"), st)
+    else match arrMinMaxN false xs n.toNat with
+      | some ys => allocO "Array" (.arr ys) st
+      | none => oom "Array#min(n) of an array that is not all Integers, all Strings or all Symbols"
+  | "max", [.int n] =>
+    if !inInt64 n then notLong
+    else if n < 0 then (.error (.exc "ArgumentError" s!"negative size ({n})"), st)
+    else match arrMinMaxN true xs n.toNat with
+      | some ys => allocO "Array" (.arr ys) st
+      | none => oom "Array#max(n) of an array that is not all Integers, all Strings or all Symbols"
+  -- 比べる（`eql?`・`<=>`）
+  | "eql?", [.ref "Array" b] =>
+    if a = b then (.ok (.bool true), st)
+    else match arrGet h b with
+      | some ys =>
+        if xs.length ≠ ys.length then (.ok (.bool false), st)
+        else if xs.all eqlPlain && ys.all eqlPlain then (.ok (.bool (decide (xs = ys))), st)
+        else oom "Array#eql? with an element other than Integer, String, Symbol, nil, true, false or a Float"
+      | none => (.error danglingError, st)
+  | "eql?", [_] => (.ok (.bool false), st)
+  | "<=>", [.ref "Array" b] =>
+    if a = b then (.ok (.int 0), st)
+    else match arrGet h b with
+      | some ys => liftE st (arrCmpE mode xs ys)
+      | none => (.error danglingError, st)
+  | "<=>", [_] => (.ok .nil, st)
+  -- 集合の演算（`eql?` で比べる。`&`・`|`・`difference`・`union`・`intersection`・`intersect?`）
+  | "&", [_] | "|", [_] | "difference", _ :: _ | "union", _ :: _ | "intersection", _ :: _ | "intersect?", [_] =>
+    arySetOpO xs f vs st
+  | "difference", [] => allocO "Array" (.arr xs) st
+  | "intersection", [] => allocO "Array" (.arr xs) st
+  | "union", [] =>
+    if eqlSetOk [xs] then allocO "Array" (.arr (eqlUniq xs)) st
+    else oom "Array#union with an element other than Integer, String, Symbol, nil, true, false or a non-NaN Float"
+  | f, vs => oom s!"Array#{f} with {vs.length} argument(s) is not in the semantics"
+
+/-- 配列のメソッドのうち `arraySendO` の場合分けの後に調べるもの（`first(n)`・`last(n)`）。ほかは `arraySendRest`。 -/
+def arraySendMore (mode : IntMode) (a : Nat) (xs : List Value) (f : String) (vs : List Value) (st : St) : Outcome Value :=
   match f, vs with
   | "first", [.int n] => aryFirstLastN false xs n st
   | "last", [.int n] => aryFirstLastN true xs n st
   | "%sort_ranked", [.ref "Array" m] => sortRankedO xs m st
-  | f, vs => (.error (.outOfModel s!"Array#{f} with {vs.length} argument(s) is not in the semantics"), st)
+  | f, vs => arraySendRest mode a xs f vs st
 
 /-- 配列のメソッド（`size`・`length`・`[]`・`[]=`・`push`・`pop`）。添字が Integer でないものなど、
 これ以外の組は Ruby では定義されていても意味論の対象外にする。 -/
@@ -3161,7 +3478,7 @@ def arraySendO (mode : IntMode) (a : Nat) (f : String) (vs : List Value) (st : S
         | .error e => (.error e, st)
       | none => (.error danglingError, st)
     -- `first(n)`・`last(n)` は `arraySendMore`（ここの場合分けを増やすと、配列のメソッドを開く証明が重くなる）
-    | f, vs => arraySendMore xs f vs st
+    | f, vs => arraySendMore mode a xs f vs st
 
 /-! ## Hash（docs/decisions/2026-12-01-hash.md）
 

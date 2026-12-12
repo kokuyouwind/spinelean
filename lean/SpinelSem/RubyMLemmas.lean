@@ -189,30 +189,61 @@ theorem binop_sym (op : BinOp) (x : String) (b : Value) :
     binop op (.sym x) b c st = liftE st (evalBinOp c.mode op (.sym x) b) := rfl
 theorem binop_exc (op : BinOp) (x m : String) (r b : Value) :
     binop op (.exc x m r) b c st = liftE st (evalBinOp c.mode op (.exc x m r) b) := rfl
+/-- 二項演算 `a op b` が配列の `*`（`arrTimesO`・`arrTimesStrO`。docs/decisions/2026-12-12-array-methods.md）でない:
+`op` が `*` でないか、`a` が配列の参照でない。`binop_r_int`・`binop_r_str` を simp で使うとき、具体的な `op` か `a` から
+インスタンスで決まる。 -/
+class NoArrMul (op : BinOp) (a : Value) : Prop where
+  h : ∀ y, a = .ref "Array" y → op ≠ .mul
+
+instance (a : Value) : NoArrMul .add a := ⟨by simp⟩
+instance (a : Value) : NoArrMul .sub a := ⟨by simp⟩
+instance (a : Value) : NoArrMul .div a := ⟨by simp⟩
+instance (a : Value) : NoArrMul .mod a := ⟨by simp⟩
+instance (a : Value) : NoArrMul .lt a := ⟨by simp⟩
+instance (a : Value) : NoArrMul .le a := ⟨by simp⟩
+instance (a : Value) : NoArrMul .gt a := ⟨by simp⟩
+instance (a : Value) : NoArrMul .ge a := ⟨by simp⟩
+instance (a : Value) : NoArrMul .eq a := ⟨by simp⟩
+instance (a : Value) : NoArrMul .ne a := ⟨by simp⟩
+instance (op : BinOp) (n : Int) : NoArrMul op (.int n) := ⟨by simp⟩
+instance (op : BinOp) (x : Float.Model) : NoArrMul op (.float x) := ⟨by simp⟩
+instance (op : BinOp) (x : String) : NoArrMul op (.str x) := ⟨by simp⟩
+instance (op : BinOp) (x : String) : NoArrMul op (.sym x) := ⟨by simp⟩
+instance (op : BinOp) (x : Bool) : NoArrMul op (.bool x) := ⟨by simp⟩
+instance (op : BinOp) : NoArrMul op .nil := ⟨by simp⟩
+instance (op : BinOp) (c : String) (fs : List (String × Value)) : NoArrMul op (.obj c fs) := ⟨by simp⟩
+instance (op : BinOp) (x y : Int) (e : Bool) : NoArrMul op (.range x y e) := ⟨by simp⟩
+instance (op : BinOp) (x y : RangeEnd) (e : Bool) : NoArrMul op (.frange x y e) := ⟨by simp⟩
+instance (op : BinOp) (x m : String) (r : Value) : NoArrMul op (.exc x m r) := ⟨by simp⟩
+instance (op : BinOp) (b : Nat) : NoArrMul op (.ref "String" b) := ⟨by simp⟩
+
 /-- 左辺がヒープのオブジェクトで、右辺がそうでなければ `evalBinOp`（`x == nil` など）。 -/
 theorem binop_ref_nonref (op : BinOp) (cls : String) (a : Nat) (b : Value) (hb : ∀ d y, b ≠ .ref d y)
-    (hs : (cls = "String") = False := by simp) :
+    (hs : (cls = "String") = False := by simp) (hm : cls = "Array" → op ≠ .mul := by simp) :
     binop op (.ref cls a) b c st = liftE st (evalBinOp c.mode op (.ref cls a) b) := by
-  cases b <;> first | exact absurd rfl (hb _ _) | simp [binop, binopO, hs]
+  have hm' : ¬ (op = .mul ∧ cls = "Array") := fun ⟨h1, h2⟩ => hm h2 h1
+  cases b <;> first | exact absurd rfl (hb _ _) | simp [binop, binopO, hs, hm']
 theorem binop_ref_nil (op : BinOp) (cls : String) (a : Nat) :
     binop op (.ref cls a) .nil c st = liftE st (evalBinOp c.mode op (.ref cls a) .nil) := rfl
 /-- 右辺の形ごと（左辺は何でもよい。右辺が文字列なら、左辺の書き換えできる String は中身の文字列にする） -/
 theorem binop_r_nil (op : BinOp) (a : Value) : binop op a .nil c st = liftE st (evalBinOp c.mode op a .nil) := by
   cases a <;> rfl
-theorem binop_r_int (op : BinOp) (a : Value) (n : Int) :
+theorem binop_r_int (op : BinOp) (a : Value) (n : Int) [hm : NoArrMul op a] :
     binop op a (.int n) c st = liftE st (evalBinOp c.mode op (strDeref st.heap a) (.int n)) := by
   cases a <;> try rfl
   rename_i d y
   by_cases hd : d = "String"
   · subst hd; rfl
-  · simp [binop, binopO, hd, strDeref, Value.isStrRef]
-theorem binop_r_str (op : BinOp) (a : Value) (x : String) :
+  · have hm' : ¬ (op = .mul ∧ d = "Array") := fun ⟨h1, h2⟩ => hm.h y (by rw [h2]) h1
+    simp [binop, binopO, hd, strDeref, Value.isStrRef, hm']
+theorem binop_r_str (op : BinOp) (a : Value) (x : String) [hm : NoArrMul op a] :
     binop op a (.str x) c st = liftE st (evalBinOp c.mode op (strDeref st.heap a) (.str x)) := by
   cases a <;> try rfl
   rename_i d y
   by_cases hd : d = "String"
   · subst hd; rfl
-  · simp [binop, binopO, hd, strDeref, Value.isStrRef]
+  · have hm' : ¬ (op = .mul ∧ d = "Array") := fun ⟨h1, h2⟩ => hm.h y (by rw [h2]) h1
+    simp [binop, binopO, hd, strDeref, Value.isStrRef, hm']
 theorem binop_r_bool (op : BinOp) (a : Value) (x : Bool) :
     binop op a (.bool x) c st = liftE st (evalBinOp c.mode op a (.bool x)) := by
   cases a <;> rfl
