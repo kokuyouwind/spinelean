@@ -14,6 +14,7 @@ tests/programs/arr_hash_slice_cons_all_none_break.rb ArrHashSliceConsAllNoneBrea
 tests/programs/arr_hash_slice_cons_any_break.rb ArrHashSliceConsAnyBreak
 tests/programs/arr_hash_slice_cons_count_index_break.rb ArrHashSliceConsCountIndexBreak
 tests/programs/arr_hash_slice_cons_find_break.rb ArrHashSliceConsFindBreak
+tests/programs/arr_range_ewi_mutate.rb ArrRangeEwiMutate
 tests/programs/arr_range_ewi_slice_cons.rb ArrRangeEwiSliceCons
 tests/programs/arr_range_ewo_break.rb ArrRangeEwoBreak
 tests/programs/arr_range_ewo_memo.rb ArrRangeEwoMemo
