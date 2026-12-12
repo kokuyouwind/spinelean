@@ -2027,8 +2027,9 @@ module SpinelAst
 
   # Hash 自身の select・filter・reject はブロックにキーと値を分けて2つ渡し（rb_yield_values）、CRuby の `&:sym` は値を sym の引数にする。
   # 意味論の引数1つのブロックは1つ目（キー）だけを受け取るので（docs/decisions/2026-12-12-hash-one-param-block.md）、受け手が Hash なら
-  # 意味論にないメソッド `%sym_hash_two` を呼んで意味論の対象外にする
-  SYM_BLOCK_HASH_TWO = %w[select filter reject].freeze
+  # 意味論にないメソッド `%sym_hash_two` を呼んで意味論の対象外にする。select!・filter!・reject!・keep_if・delete_if も同じく2つ渡すが、
+  # SYM_BLOCK_ONE に無いので `&:sym` を読まない（Proc を渡す形で対象外）。SYM_BLOCK_ONE に足しても守られるよう、ここに並べておく
+  SYM_BLOCK_HASH_TWO = %w[select filter reject select! filter! reject! keep_if delete_if].freeze
 
   # `&:sym` を読み替えたブロック（Prism のブロックの節）。sym が `x.sym`・`x.sym(y)` の形で書けない名前なら読まない
   def sym_block(node)

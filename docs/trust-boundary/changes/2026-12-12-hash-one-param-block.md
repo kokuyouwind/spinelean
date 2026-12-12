@@ -37,4 +37,4 @@ docs/decisions/2026-12-12-hash-one-param-block.md
 対象外」（`blockO`）に頼って、Hash の `select(&:sym)`・`filter`・`reject`（キーと値を分けて渡し、CRuby は値を sym の引数にする）で
 答えを出さないようにしていた。`blockO` が1つ目の値を受け取るようになったので、この3つでは受け手を
 `(%symN = x).is_a?(Hash) ? %symN.%sym_hash_two : %symN` にし、Hash なら意味論にないメソッドで対象外にする（`SYM_BLOCK_HASH_TWO`）。
-`make check` の sym-block-check がこの形の違いを見つけた。生成物は FromRuby/SymbolBlock.lean が変わった（仕様の証明はそのまま通る）。
+select!・filter!・reject!・keep_if・delete_if も同じく2つ渡すが、`&:sym` を読む SYM_BLOCK_ONE に無いので今は Proc を渡す形で対象外。SYM_BLOCK_ONE に足しても守られるよう `SYM_BLOCK_HASH_TWO` に並べ、sym-block-check に8つとも足した。`make check` の sym-block-check がこの形の違いを見つけた。生成物は FromRuby/SymbolBlock.lean が変わった（仕様の証明はそのまま通る）。
