@@ -53,4 +53,19 @@ simproc [simp, rubym] reduceEnumFallback (enumFallback _ _ _) := fun e => do
   let h ← mkDecideProof p
   return .done { expr := toExpr r, proof? := some h }
 
+-- 配列を作る String のメソッドの名前の表（docs/decisions/2026-12-12-string-edits.md）を開いて、`dispatch_str` の前提
+-- （`strArrNames.contains "length" = false`）や `dispatchO` の分かれ目を、名前がリテラルのときに `simp` が決められるようにする。
+attribute [simp, rubym] strArrNames
+
+/-- `strArrNames.contains "length"` のように、引数が文字列リテラルのものを `true` か `false` に書き換える。
+`simp only [dispatch_str, reduceStrArrNames, ...]` で `dispatch_str` の前提を示すのに使う（`simp` と `rubym` は上の表を開く）。
+証明の項は `decide` の形（カーネルが計算する）。 -/
+simproc reduceStrArrNames (List.contains strArrNames _) := fun e => do
+  let_expr List.contains _ _ _ b := e | return .continue
+  let .lit (.strVal y) := b.consumeMData | return .continue
+  let r := strArrNames.contains y
+  let p ← mkEq e (toExpr r)
+  let h ← mkDecideProof p
+  return .done { expr := toExpr r, proof? := some h }
+
 end SpinelSem

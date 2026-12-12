@@ -98,12 +98,13 @@ def Value.builtinSend (v : Value) (f : String) : Bool :=
 theorem dispatch_of_noObj (call : Callee) {v : Value} (h : v.isObj = false) (f : String) (vs : List Value)
     (hb : v.builtinSend f = true)
     (h1 : (f = "split") = False := by simp) (h2 : (f = "chars") = False := by simp)
-    (h3 : (f = "dup") = False := by simp) (h4 : (f = "%str_new") = False := by simp) :
+    (h3 : (f = "dup") = False := by simp) (h4 : (f = "%str_new") = False := by simp)
+    (h5 : strArrNames.contains f = false := by decide) :
     dispatch call v f vs c st = liftE st (evalSend c.mode v f vs) := by
   cases v with
   | int n => exact dispatchO_int _ _ _ _ _ _ hb
   | float x => exact dispatchO_float _ _ _ _ _ _ hb
-  | str s => exact dispatchO_str _ _ _ _ _ _ h1 h2 hb h3 h4
+  | str s => exact dispatchO_str _ _ _ _ _ _ h1 h2 hb h3 h4 h5
   | obj _ _ => simp at h
   | ref _ _ => simp at h
   | range x y z =>
@@ -143,12 +144,12 @@ theorem dispatch_nil (call : Callee) (f : String) (vs : List Value) (hf : (f = "
 theorem dispatch_cmp (call : Callee) (v : Value) (w : Value) (hv : v.isObj = false) :
     dispatch call v "<=>" [w] c st = liftE st (spaceship c.mode v w) := by
   cases v <;> simp_all [dispatch, dispatchO, primSendO, Value.isObj, isBuiltinMethod, builtinMethodNames, spaceshipL, Value.className,
-    enumFallback, frangeFallback, builtinEnumPlainNames]
+    enumFallback, frangeFallback, builtinEnumPlainNames, strArrNames]
 theorem dispatch_str (call : Callee) (s : String) (f : String) (vs : List Value)
     (h1 : (f = "split") = False := by simp) (h2 : (f = "chars") = False := by simp)
     (hb : isBuiltinMethod "String" f = true := by decide) (h3 : (f = "dup") = False := by simp)
-    (h4 : (f = "%str_new") = False := by simp) :
-    dispatch call (.str s) f vs c st = liftE st (evalSend c.mode (.str s) f vs) := dispatchO_str _ _ _ _ _ _ h1 h2 hb h3 h4
+    (h4 : (f = "%str_new") = False := by simp) (h5 : strArrNames.contains f = false := by decide) :
+    dispatch call (.str s) f vs c st = liftE st (evalSend c.mode (.str s) f vs) := dispatchO_str _ _ _ _ _ _ h1 h2 hb h3 h4 h5
 /-- 配列を作る String のメソッド（`split`・`chars`）。 -/
 theorem dispatch_str_alloc (call : Callee) (s : String) (f : String) (vs : List Value)
     (hf : f = "split" ∨ f = "chars" := by simp) :

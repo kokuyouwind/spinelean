@@ -153,8 +153,11 @@ tests/programs/hash_ewi_rewrite.rb HashEwiRewrite
 tests/programs/hash_ewo_any_break.rb HashEwoAnyBreak
 tests/programs/hash_ewo_any_restore.rb HashEwoAnyRestore
 tests/programs/hash_ewo_break_restore.rb HashEwoBreakRestore
+tests/programs/hash_ewo_cons_memo.rb HashEwoConsMemo
 tests/programs/hash_ewo_ewi_wi.rb HashEwoEwiWi
 tests/programs/hash_ewo_find_rewrite.rb HashEwoFindRewrite
+tests/programs/hash_ewo_hash_memo.rb HashEwoHashMemo
+tests/programs/hash_ewo_hash_memo_rewrite.rb HashEwoHashMemoRewrite
 tests/programs/hash_ewo_map_pred.rb HashEwoMapPred
 tests/programs/hash_ewo_pred_inner_add.rb HashEwoPredInnerAdd
 tests/programs/hash_ewo_pred_raise.rb HashEwoPredRaise
@@ -162,6 +165,7 @@ tests/programs/hash_ewo_pred_rewrite.rb HashEwoPredRewrite
 tests/programs/hash_ewo_raise_restore.rb HashEwoRaiseRestore
 tests/programs/hash_ewo_rewrite_more.rb HashEwoRewriteMore
 tests/programs/hash_ewo_select_uniq_restore.rb HashEwoSelectUniqRestore
+tests/programs/hash_ewo_slice_memo.rb HashEwoSliceMemo
 tests/programs/hash_ewo_two.rb HashEwoTwo
 tests/programs/hash_keep_bang.rb HashKeepBang
 tests/programs/hash_one_param_block.rb HashOneParamBlock
@@ -268,6 +272,8 @@ tests/programs/slice_wi_rev_src.rb SliceWiRevSrc
 tests/programs/stack.rb Stack
 tests/programs/stats.rb Stats
 tests/programs/str_sym_compare.rb StrSymCompare
+tests/programs/string_block_specs.rb StringBlockSpecs
+tests/programs/string_edits.rb StringEdits
 tests/programs/string_plus_endless_spec.rb StringPlusEndlessSpec
 tests/programs/string_plus_step_spec.rb StringPlusStepSpec
 tests/programs/string_queries.rb StringQueries

@@ -3,7 +3,9 @@ import SpinelSem.FloatOps
 import SpinelSem.FloatQueryOps
 import SpinelSem.FormatOps
 import SpinelSem.IntBitOps
+import SpinelSem.StrBlockOps
 import SpinelSem.StrQueryOps
+import SpinelSem.StrEditOps
 
 namespace SpinelSem
 
@@ -1796,7 +1798,9 @@ ASCII でなければ意味論の対象外。String でない引数は、CRuby �
 def strQueryNames : List String :=
   ["strip", "lstrip", "rstrip", "chomp", "chop", "capitalize", "swapcase", "squeeze", "chr", "to_str", "intern",
    "bytesize", "ascii_only?", "getbyte", "slice", "ljust", "rjust", "center", "eql?", "===", "casecmp", "casecmp?",
-   "start_with?", "end_with?", "delete_prefix", "delete_suffix", "index", "rindex", "between?", "clamp", "[]"]
+   "start_with?", "end_with?", "delete_prefix", "delete_suffix", "index", "rindex", "between?", "clamp", "[]",
+   -- docs/decisions/2026-12-12-string-edits.md
+   "count", "delete", "tr", "tr_s", "sub", "gsub", "match?", "byteindex", "byterindex", "byteslice"]
 
 /-- `symSendMore` が扱うメソッドの名前。 -/
 def symQueryNames : List String :=
@@ -1823,6 +1827,29 @@ def optIdx : Option Nat → Value
   | some i => .int i
   | none => .nil
 
+/-- 文字の集合の指定（`count`・`delete`・`squeeze`・`strip` などの引数）を読んで `k` に渡す。`\` の書き方は意味論の対象外、
+誤った範囲（`"c-a"`）は ArgumentError。 -/
+def withSels (ts : List (List Char)) (k : List (Bool × List Char) → Except Error Value) : Except Error Value :=
+  if ts.any (·.contains '\\') then .error (.outOfModel "a character set with a backslash escape")
+  else match parseSels ts with
+    | .ok ss => k ss
+    | .error m => .error (.exc "ArgumentError" m)
+
+/-- `tr(src, repl)`・`tr_s(src, repl)` の値（`squeeze` なら `tr_s`）。repl が空なら `delete(src)` と同じ。 -/
+def strTrE (squeeze : Bool) (cs src repl : List Char) : Except Error Value :=
+  if src.contains '\\' ∨ repl.contains '\\' then .error (.outOfModel "String#tr with a backslash escape")
+  else if repl = [] then withSels [src] (fun ss => .ok (.str (String.ofList (cs.filter (fun c => !selsMem ss c)))))
+  else
+    match parseSel src, trExpand repl with
+    | .ok (neg, sx), .ok rx =>
+      .ok (.str (String.ofList (if squeeze then charsTrSqueeze neg sx rx none cs else charsTr neg sx rx cs)))
+    | .error m, _ | _, .error m => .error (.exc "ArgumentError" m)
+
+/-- 文字列で探す位置（`byteindex`・`byterindex`。ASCII なので `index`・`rindex` と同じ）。 -/
+def strFindE (rev : Bool) (cs : List Char) (t : String) (p : Int) : Except Error Value :=
+  if !isAscii t then .error (.outOfModel "String#byteindex with a non-ASCII string")
+  else .ok (optIdx (if rev then charsRindex cs t.toList p else charsIndex cs t.toList p))
+
 /-- String の値の、`evalSend` の場合の並びにないメソッド。ほかは `evalUnary`。 -/
 def strSendMore (s : String) (f : String) (vs : List Value) : Except Error Value :=
   if !isAscii s then .error (.outOfModel s!"String#{f} of a string with a non-ASCII character")
@@ -1847,6 +1874,16 @@ def strSendMore (s : String) (f : String) (vs : List Value) : Except Error Value
     let j : Int := if i < 0 then i + cs.length else i
     .ok (if 0 ≤ j ∧ j < cs.length then .int (cs.getD j.toNat 'a').toNat else .nil)
   | "slice", [.int i] => .ok (strIndex s i)
+  -- docs/decisions/2026-12-12-string-edits.md: `s[i, len]`・`slice(i, len)`・`byteslice` と `byteindex`・`byterindex`
+  | "byteslice", [.int i] => .ok (strIndex s i)
+  | "[]", [.int i, .int l] | "slice", [.int i, .int l] | "byteslice", [.int i, .int l] =>
+    .ok (match charsSlice2 cs i l with
+      | some r => .str (String.ofList r)
+      | none => .nil)
+  | "byteindex", [.str t] => strFindE false cs t 0
+  | "byteindex", [.str t, .int p] => strFindE false cs t p
+  | "byterindex", [.str t] => strFindE true cs t cs.length
+  | "byterindex", [.str t, .int p] => strFindE true cs t p
   | "ljust", ws => strJustE 0 cs ws
   | "rjust", ws => strJustE 1 cs ws
   | "center", ws => strJustE 2 cs ws
@@ -1884,6 +1921,31 @@ def strSendMore (s : String) (f : String) (vs : List Value) : Except Error Value
       | "index", [t] => .ok (optIdx (charsIndex cs t 0))
       | "rindex", [t] => .ok (optIdx (charsRindex cs t cs.length))
       | "between?", [a, b] => .ok (.bool (decide (0 ≤ charsCmp cs a ∧ charsCmp cs b ≤ 0)))
+      -- docs/decisions/2026-12-12-string-edits.md: 文字の集合を引数にとるもの（集合を並べると共通部分）
+      | "count", t :: ts => withSels (t :: ts) (fun ss => .ok (.int (cs.filter (selsMem ss)).length))
+      -- 空の String の `delete`・`tr`・`tr_s` は引数を読まずに `""`（誤った範囲でも ArgumentError にならない）
+      | "delete", t :: ts =>
+        if cs = [] then mk [] else withSels (t :: ts) (fun ss => mk (cs.filter (fun c => !selsMem ss c)))
+      | "squeeze", t :: ts => withSels (t :: ts) (fun ss => mk (charsSqueezeIf (selsMem ss) cs))
+      | "strip", t :: ts => withSels (t :: ts) (fun ss =>
+          mk (((cs.dropWhile (selsMem ss)).reverse.dropWhile (selsMem ss)).reverse))
+      | "lstrip", t :: ts => withSels (t :: ts) (fun ss => mk (cs.dropWhile (selsMem ss)))
+      | "rstrip", t :: ts => withSels (t :: ts) (fun ss => mk ((cs.reverse.dropWhile (selsMem ss)).reverse))
+      | "tr", [a, b] => if cs = [] then mk [] else strTrE false cs a b
+      | "tr_s", [a, b] => if cs = [] then mk [] else strTrE true cs a b
+      -- 文字列の t を探す（正規表現にしない）。置き換えの `\` は後方参照などの書き方なので意味論の対象外
+      | "sub", [t, r] =>
+        if r.contains '\\' then .error (.outOfModel "String#sub with a backslash in the replacement")
+        else match charsIndex cs t 0 with
+          | some i => mk (charsSubAt t r cs i)
+          | none => .ok (.str s)
+      | "gsub", [t, r] =>
+        if r.contains '\\' then .error (.outOfModel "String#gsub with a backslash in the replacement")
+        else mk (charsGsub t r cs)
+      -- `match?` は String の引数を正規表現にするので、正規表現で特別な文字を含まないものだけ
+      | "match?", [t] =>
+        if t.any isRegexMeta then .error (.outOfModel "String#match? with a pattern that has a regexp metacharacter")
+        else .ok (.bool (charsHas t cs))
       | "clamp", [a, b] =>
         if 0 < charsCmp a b then .error (.exc "ArgumentError" "min argument must be less than or equal to max argument")
         else if charsCmp cs a < 0 then mk a else if 0 < charsCmp cs b then mk b else .ok (.str s)
@@ -1918,6 +1980,32 @@ where
     else match strSucc s with
       | some t => .ok (.str t)
       | none => .error strSuccErr
+
+/-- 数を返す String のメソッド（docs/decisions/2026-12-12-string-edits.md）。Spinel は int64 なので、収まらない値は Spinel モードで
+意味論の対象外。 -/
+def strNumNames : List String := ["hex", "oct", "to_i", "sum"]
+
+/-- `hex`・`oct`・`to_i(base)`・`sum`（bignum.c の `rb_int_parse_cstr`、string.c の `rb_str_sum`）。 -/
+def strNumSend (mode : IntMode) (s : String) (f : String) (vs : List Value) : Except Error Value :=
+  if !isAscii s then .error (.outOfModel s!"String#{f} of a string with a non-ASCII character")
+  else
+  let cs := s.toList
+  let fit (n : Int) : Except Error Value :=
+    match mode with
+    | .cruby => .ok (.int n)
+    | .spinel => if inInt64 n then .ok (.int n) else .error (.outOfModel s!"String#{f} beyond int64 in Spinel")
+  let total : Nat := (cs.map Char.toNat).sum
+  -- `sum(bits)`: bits が 0 以下なら和、そうでなければ 2^bits で割った余り（和は 2^64 より小さいので bits が 64 以上なら和）
+  let sumBits (b : Int) : Int := if b ≤ 0 ∨ (64 ≤ b ∧ total < 2 ^ 64) then total else total % 2 ^ b.toNat
+  match f, vs with
+  | "hex", [] => fit (parseInum isRubySpace 16 cs)
+  | "oct", [] => fit (parseInum isRubySpace (-8) cs)
+  | "to_i", [.int b] =>
+    if b = 0 ∨ (2 ≤ b ∧ b ≤ 36) then fit (parseInum isRubySpace b cs)
+    else .error (.exc "ArgumentError" s!"invalid radix {b}")
+  | "sum", [] => fit (sumBits 16)
+  | "sum", [.int b] => fit (sumBits b)
+  | f, vs => evalUnary (.str s) f vs
 
 /-- nil・true・false のメソッドの続き（docs/decisions/2026-12-12-hash-methods.md）: `&`・`|`・`^`・`===` と nil の `to_i`・`to_f`。 -/
 def nilBoolQueryNames : List String := ["&", "|", "^", "===", "to_i", "to_f"]
@@ -1964,7 +2052,9 @@ def evalSendMore (mode : IntMode) : Value → String → List Value → Except E
   | .int n, f, vs => intSendMore mode n f vs
   | .float x, f, vs => floatSendMore mode x f vs
   -- docs/decisions/2026-12-11-string-queries.md（`strSendMore`・`symSendMore`）
-  | .str s, f, vs => if strQueryNames.contains f then strSendMore s f vs else evalUnary (.str s) f vs
+  | .str s, f, vs =>
+    if strQueryNames.contains f then strSendMore s f vs
+    else if strNumNames.contains f then strNumSend mode s f vs else evalUnary (.str s) f vs
   | .sym s, f, vs => if symQueryNames.contains f then symSendMore s f vs else evalUnary (.sym s) f vs
   -- docs/decisions/2026-12-12-hash-methods.md（`nilSendMore`・`boolSendMore`）
   | .nil, f, vs => if nilBoolQueryNames.contains f then nilSendMore f vs else evalUnary .nil f vs
@@ -2141,7 +2231,14 @@ def builtinMethodNames : String → List String
       -- docs/decisions/2026-12-11-string-queries.md（`strSendMore`）
       "strip", "lstrip", "rstrip", "chomp", "chop", "capitalize", "swapcase", "squeeze", "chr", "to_str", "intern",
       "bytesize", "ascii_only?", "getbyte", "slice", "ljust", "rjust", "center", "eql?", "===", "casecmp", "casecmp?",
-      "start_with?", "end_with?", "delete_prefix", "delete_suffix", "index", "rindex", "between?", "clamp"]
+      "start_with?", "end_with?", "delete_prefix", "delete_suffix", "index", "rindex", "between?", "clamp",
+      -- docs/decisions/2026-12-12-string-edits.md（`strSendMore`・`strNumSend`・`strAllocO`・`strOwnO`）
+      "count", "delete", "tr", "tr_s", "sub", "gsub", "match?", "byteindex", "byterindex", "byteslice",
+      "hex", "oct", "sum", "bytes", "codepoints", "lines", "partition", "rpartition", "scan",
+      "strip!", "lstrip!", "rstrip!", "chomp!", "chop!", "capitalize!", "swapcase!", "squeeze!", "delete_prefix!",
+      "delete_suffix!", "delete!", "tr!", "tr_s!", "sub!", "gsub!", "reverse!", "succ!", "next!", "slice!",
+      -- docs/decisions/2026-12-12-string-blocks.md（ブロックつきは `strValBlockO`・`strBlockO`。ブロックなしは意味論の対象外）
+      "each_byte", "each_codepoint", "each_line"]
   | _ => []
 
 /-- 組み込みのクラス `c` の値への呼び出し `v.f` が、組み込みのメソッドか（`false` なら開いたクラスに足したメソッドを探す）。 -/
@@ -6164,7 +6261,43 @@ def allocName : String := "%alloc"
 /-- `obj.initialize(...)`（Ruby では private なので NoMethodError だが、メッセージの形を決めずに意味論の対象外にする）。 -/
 def initPrivate : Error := .outOfModel "calling initialize directly (it is private)"
 
-/-- 配列を作る String のメソッド: `split`・`split(sep)`（sep は String）・`chars`。 -/
+/-- 配列を作る String のメソッドのうち、`split`・`chars` のほか（docs/decisions/2026-12-12-string-edits.md）。 -/
+def strArrNames : List String := ["bytes", "codepoints", "lines", "partition", "rpartition", "scan"]
+
+/-- 行の並び（`each_line`・`lines { }`・`lines(sep)`）。引数なしなら `\n` の後ろ、nil なら全体（空の文字列でも1行）、
+空でない String ならその後ろで分ける（`StrBlockOps.lean` の `charsLinesSep`）。空の String（段落ごとに分ける）とほかの引数は
+意味論の対象外（`none`）。ASCII の文字列だけ。 -/
+def strLinesArg (s : String) : List Value → Option (List String)
+  | [] => if isAscii s then some ((charsLines s.toList).map String.ofList) else none
+  | [.nil] => some [s]
+  | [.str t] =>
+    if isAscii s && isAscii t && !t.isEmpty then some ((charsLinesSep t.toList s.toList).map String.ofList) else none
+  | _ => none
+
+/-- 文字列を並べた配列を作る `lines`・`partition(t)`・`rpartition(t)`・`scan(t)`（t は文字列。ASCII だけ）の要素。 -/
+def strNewElems (s : String) (f : String) (vs : List Value) : Option (List String) :=
+  if !isAscii s then none
+  else
+    let cs := s.toList
+    let strs (ls : List (List Char)) : List String := ls.map String.ofList
+    match f, vs with
+    | "lines", [] => some (strs (charsLines cs))
+    -- docs/decisions/2026-12-12-string-blocks.md: `lines(sep)`・`lines(nil)`
+    | "lines", vs => strLinesArg s vs
+    | "partition", [.str t] =>
+      if !isAscii t then none
+      else some (match charsIndex cs t.toList 0 with
+        | some i => strs [cs.take i, t.toList, cs.drop (i + t.length)]
+        | none => [s, "", ""])
+    | "rpartition", [.str t] =>
+      if !isAscii t then none
+      else some (match charsRindex cs t.toList cs.length with
+        | some i => strs [cs.take i, t.toList, cs.drop (i + t.length)]
+        | none => ["", "", s])
+    | "scan", [.str t] => if !isAscii t then none else some (strs (charsScan t.toList cs))
+    | _, _ => none
+
+/-- 配列を作る String のメソッド: `split`・`split(sep)`（sep は String）・`chars` と `strArrNames`。 -/
 def strAllocO (s : String) (f : String) (vs : List Value) (st : St) : Outcome Value :=
   match f, vs with
   | "split", [] => allocO "Array" (.arr ((strSplit s none).map .str)) st
@@ -6172,7 +6305,14 @@ def strAllocO (s : String) (f : String) (vs : List Value) (st : St) : Outcome Va
   | "chars", [] => allocO "Array" (.arr ((strChars s).map .str)) st
   -- `s.dup`・`String.new(s)`・`+"..."` は同じ中身の新しい書き換えできる String（docs/decisions/2026-12-07-mutable-string.md）
   | "dup", [] | "%str_new", [] => allocO "String" (.strBuf s) st
-  | f, vs => (.error (.outOfModel s!"String#{f} with {vs.length} argument(s) is not in the semantics"), st)
+  -- docs/decisions/2026-12-12-string-edits.md: `bytes`・`codepoints` は文字の番号（ASCII だけ）
+  | "bytes", [] | "codepoints", [] =>
+    if isAscii s then allocO "Array" (.arr (s.toList.map (fun c => .int c.toNat))) st
+    else (.error (.outOfModel s!"String#{f} of a string with a non-ASCII character"), st)
+  | f, vs =>
+    match strNewElems s f vs with
+    | some ts => allocO "Array" (.arr (ts.map .str)) st
+    | none => (.error (.outOfModel s!"String#{f} with {vs.length} argument(s) is not in the semantics"), st)
 
 /-! ## 書き換えできる String（docs/decisions/2026-12-07-mutable-string.md）
 
@@ -6182,7 +6322,10 @@ def strAllocO (s : String) (f : String) (vs : List Value) (st : St) : Outcome Va
 CRuby では書き換えられる。計算の結果の文字列は書き換えられるが、意味論はその同一性を持たない）。 -/
 
 /-- 書き換えできる String だけが持つ（ヒープを書き換える・新しく置く）メソッドの名前。 -/
-def strOwnNames : List String := ["<<", "concat", "prepend", "replace", "clear", "insert", "upcase!", "downcase!"]
+def strOwnNames : List String := ["<<", "concat", "prepend", "replace", "clear", "insert", "upcase!", "downcase!",
+  -- docs/decisions/2026-12-12-string-edits.md
+  "strip!", "lstrip!", "rstrip!", "chomp!", "chop!", "capitalize!", "swapcase!", "squeeze!", "delete_prefix!",
+  "delete_suffix!", "delete!", "tr!", "tr_s!", "sub!", "gsub!", "reverse!", "succ!", "next!", "slice!"]
 
 /-- `s << x`・`s.concat(x, ...)` の引数1つが足す文字列: String はそのまま、0〜127 の Integer はその番号の1文字（CRuby の `rb_str_concat`）。
 128 以上の Integer は ASCII でない文字か RangeError なので、ほかの値は TypeError なので、意味論の対象外。 -/
@@ -6226,6 +6369,47 @@ def strCaseO (a : Nat) (s : String) (g : Char → Char) (st : St) : Outcome Valu
     if t = s then (.ok .nil, st) else strSetO a t st
   else (.error (.outOfModel "String#upcase! or downcase! of a string with a non-ASCII character"), st)
 
+/-- `g!`: 中身に `g`（`strSendMore`）を呼んだ結果に書き換える。結果が元と同じなら書き換えずに nil、違えば自分を返す
+（docs/decisions/2026-12-12-string-edits.md）。 -/
+def strBangO (a : Nat) (s : String) (g : String) (ws : List Value) (st : St) : Outcome Value :=
+  match strSendMore s g ws with
+  | .ok (.str t) => if t = s then (.ok .nil, st) else strSetO a t st
+  | .ok v => (.ok v, st)
+  | .error e => (.error e, st)
+
+/-- `tr!`・`tr_s!`: src の集合に入る文字が1つでもあれば（写して同じ文字になっても）書き換えて自分、なければ nil。
+repl が空なら `delete!` と同じ（変わらなければ nil）。 -/
+def strTrBangO (a : Nat) (s : String) (g : String) (ws : List Value) (st : St) : Outcome Value :=
+  match ws with
+  | [.str x, .str y] =>
+    if y.isEmpty then strBangO a s "delete" [.str x] st
+    else match strSendMore s g ws with
+      | .ok (.str t) =>
+        let hit := match parseSel x.toList with
+          | .ok (neg, sx) => s.toList.any (fun c => (trMap neg sx [' '] c).isSome)
+          | .error _ => false
+        if hit then strSetO a t st else (.ok .nil, st)
+      | .ok v => (.ok v, st)
+      | .error e => (.error e, st)
+  | ws => strBangO a s g ws st
+
+/-- `slice!(t)`・`slice!(i)`: 取り出した部分を中身から除いて、取り出した部分を返す（なければ書き換えずに nil）。 -/
+def strSliceBangO (a : Nat) (s : String) (ws : List Value) (st : St) : Outcome Value :=
+  let cs := s.toList
+  match ws with
+  | [.str t] =>
+    if !isAscii s ∨ !isAscii t then (.error (.outOfModel "String#slice! with a non-ASCII string"), st)
+    else match charsIndex cs t.toList 0 with
+      | some i => (.ok (.str t), st.setHeap a (.strBuf (String.ofList (cs.take i ++ cs.drop (i + t.length)))))
+      | none => (.ok .nil, st)
+  | [.int i] =>
+    match strIndex s i with
+    | .str c =>
+      let j : Nat := (if i < 0 then i + cs.length else i).toNat
+      (.ok (.str c), st.setHeap a (.strBuf (String.ofList (cs.take j ++ cs.drop (j + 1)))))
+    | v => (.ok v, st)
+  | ws => (.error (.outOfModel s!"String#slice! with {ws.length} argument(s) of these classes is not in the semantics"), st)
+
 /-- 書き換えできる String（番地 `a`、中身 `s`）を書き換えるメソッド（`strOwnNames`）。引数 `ws` は中身を読んである
 （`concat(s, s)` は書き換える前の中身を足す。CRuby と同じ）。書き換えのない値 `.str` への呼び出しは `evalSend` が対象外にする。 -/
 def strOwnO (a : Nat) (s : String) (f : String) (ws : List Value) (st : St) : Outcome Value :=
@@ -6248,6 +6432,35 @@ def strOwnO (a : Nat) (s : String) (f : String) (ws : List Value) (st : St) : Ou
   -- `upcase!`・`downcase!`: 変わらなければ nil を返す（ASCII だけ）
   | "upcase!", [] => strCaseO a s Char.toUpper st
   | "downcase!", [] => strCaseO a s Char.toLower st
+  -- docs/decisions/2026-12-12-string-edits.md: 変わらなければ nil を返すもの
+  | "strip!", ws => strBangO a s "strip" ws st
+  | "lstrip!", ws => strBangO a s "lstrip" ws st
+  | "rstrip!", ws => strBangO a s "rstrip" ws st
+  | "chomp!", ws => strBangO a s "chomp" ws st
+  | "chop!", ws => strBangO a s "chop" ws st
+  | "capitalize!", ws => strBangO a s "capitalize" ws st
+  | "swapcase!", ws => strBangO a s "swapcase" ws st
+  | "squeeze!", ws => strBangO a s "squeeze" ws st
+  | "delete_prefix!", ws => strBangO a s "delete_prefix" ws st
+  | "delete_suffix!", ws => strBangO a s "delete_suffix" ws st
+  | "delete!", ws => strBangO a s "delete" ws st
+  -- `tr!`・`tr_s!` は src の集合に入る文字があれば、同じ中身になっても自分を返す
+  | "tr!", ws => strTrBangO a s "tr" ws st
+  | "tr_s!", ws => strTrBangO a s "tr_s" ws st
+  -- `sub!`・`gsub!` は t が見つからなければ nil（置き換えて同じ中身になっても自分を返す）
+  | "sub!", [.str t, .str r] | "gsub!", [.str t, .str r] =>
+    if isAscii s ∧ isAscii t ∧ charsHas t.toList s.toList = false then (.ok .nil, st)
+    else match strSendMore s (if f = "sub!" then "sub" else "gsub") [.str t, .str r] with
+      | .ok (.str u) => strSetO a u st
+      | .ok v => (.ok v, st)
+      | .error e => (.error e, st)
+  -- `reverse!`・`succ!`・`next!` はいつも自分を返す
+  | "reverse!", [] => strSetO a (String.ofList s.toList.reverse) st
+  | "succ!", [] | "next!", [] =>
+    match strSucc s with
+    | some t => strSetO a t st
+    | none => (.error strSuccErr, st)
+  | "slice!", ws => strSliceBangO a s ws st
   | f, ws => (.error (.outOfModel s!"String#{f} with {ws.length} argument(s) is not in the semantics"), st)
 
 /-! ## 新しい String を返す組み込みのメソッド（docs/decisions/2026-12-08-fresh-results.md）
@@ -6260,7 +6473,9 @@ def strOwnO (a : Nat) (s : String) (f : String) (ws : List Value) (st : St) : Ou
 def strFreshNames : List String := ["upcase", "downcase", "reverse", "succ", "next",
   -- docs/decisions/2026-12-11-string-queries.md（`slice`・`[]` と、自分か引数を返す `to_str`・`clamp` は入れない）
   "strip", "lstrip", "rstrip", "chomp", "chop", "capitalize", "swapcase", "squeeze", "chr", "ljust", "rjust", "center",
-  "delete_prefix", "delete_suffix"]
+  "delete_prefix", "delete_suffix",
+  -- docs/decisions/2026-12-12-string-edits.md
+  "delete", "tr", "tr_s", "sub", "gsub", "byteslice"]
 
 /-- Integer・Float の値に呼ぶと新しい String を返す組み込みのメソッド。 -/
 def numFreshNames : List String := ["to_s", "inspect"]
@@ -6283,7 +6498,7 @@ def strElems (s : String) : String → List Value → Option (List String)
   | "split", [] => some (strSplit s none)
   | "split", [.str t] => some (strSplit s (some t))
   | "chars", [] => some (strChars s)
-  | _, _ => none
+  | f, vs => strNewElems s f vs
 
 /-- `v.%fresh("g", ws)`: 組み込みのメソッド `g` を呼んで、新しい String を返すもの（`strFreshNames`・`numFreshNames`）なら
 結果を書き換えできる新しい String に、`split`・`chars` なら要素をそうした配列にする。ほかの組み込みのメソッドは結果をそのまま返す
@@ -6325,7 +6540,8 @@ def primSendO (mode : IntMode) (inv : String → List Value → St → Outcome V
 `strAllocO`）と、ほかの組み込みのメソッド（`primSendO`）。 -/
 def strSendO (mode : IntMode) (inv : String → List Value → St → Outcome Value) (s : String) (f : String)
     (vs : List Value) (st : St) : Outcome Value :=
-  if f = "split" ∨ f = "chars" ∨ f = "dup" ∨ f = "%str_new" then strAllocO s f vs st else primSendO mode inv (.str s) f vs st
+  if f = "split" ∨ f = "chars" ∨ f = "dup" ∨ f = "%str_new" ∨ strArrNames.contains f then strAllocO s f vs st
+  else primSendO mode inv (.str s) f vs st
 
 /-- 書き換えできる String（番地 `a`）への呼び出し。`+s` は自分、`strOwnNames` は `strOwnO`。String を開いて足したメソッドは
 自分（参照）を `self` にして呼ぶ。ほかの組み込みのメソッドは、自分と引数をいまの中身にして `.str` と同じに呼ぶ。 -/
@@ -6431,7 +6647,8 @@ def dispatchO (mode : IntMode) (inv : String → List Value → St → Outcome V
   | .str s =>
     -- ヒープに置くものを作る String のメソッド（`split`・`chars` は配列、`dup`・`%str_new` は書き換えできる String）。
     -- ほかは `evalSend`（引数の書き換えできる String は読まない。`evalSend` の多くの場合が対象外にする）
-    if f = "split" ∨ f = "chars" ∨ f = "dup" ∨ f = "%str_new" then strAllocO s f vs st else primSendO mode inv v f vs st
+    if f = "split" ∨ f = "chars" ∨ f = "dup" ∨ f = "%str_new" ∨ strArrNames.contains f then strAllocO s f vs st
+    else primSendO mode inv v f vs st
   -- Range の Enumerable のメソッド
   | .range _ _ _ => if enumFallback "Range" f false then inv (methodKey "Range" f) (v :: vs) st else primSendO mode inv v f vs st
   -- Float の Range も同じ（Enumerable の本体は `each` で TypeError になる。`frangeFallback`）
@@ -6486,9 +6703,10 @@ theorem dispatchO_int_open (mode : IntMode) (inv : String → List Value → St 
 @[simp] theorem dispatchO_str (mode : IntMode) (inv : String → List Value → St → Outcome Value) (s : String)
     (f : String) (vs : List Value) (st : St) (h1 : (f = "split") = False) (h2 : (f = "chars") = False)
     (hb : isBuiltinMethod "String" f = true) (h3 : (f = "dup") = False := by simp)
-    (h4 : (f = "%str_new") = False := by simp) :
+    (h4 : (f = "%str_new") = False := by simp) (h5 : strArrNames.contains f = false := by decide) :
     dispatchO mode inv (.str s) f vs st = liftE st (evalSend mode (.str s) f vs) := by
-  simp only [dispatchO, primSendO, Value.className, h1, h2, h3, h4, hb, or_self, ite_false, ite_true]
+  simp only [dispatchO, primSendO, Value.className, h1, h2, h3, h4, h5, hb, or_self, Bool.false_eq_true, ite_false,
+    ite_true]
 /-- 配列を作る String のメソッド。 -/
 theorem dispatchO_str_alloc (mode : IntMode) (inv : String → List Value → St → Outcome Value) (s : String)
     (f : String) (vs : List Value) (st : St) (h : f = "split" ∨ f = "chars") :
@@ -7021,8 +7239,65 @@ def strPlusNext (b t : String) (e : Option String) (x : Bool) (i : Nat) (_ : St)
 /-- `each_with_object(memo)` のブロック: 要素と memo の2つを渡す（CRuby の `rb_yield_values(2, i, memo)`）。 -/
 def memoBlk (blk : List Value → St → Outcome Value) (m : Value) (ws : List Value) (st : St) : Outcome Value := blk (ws ++ [m]) st
 
+/-! ## ブロックをとる String のメソッド（docs/decisions/2026-12-12-string-blocks.md） -/
+
+/-- 書き換えのない String `s` のブロックつきのメソッドが、順にブロックに渡す値（`each_byte`・`bytes`・`each_codepoint`・
+`codepoints` は文字の番号、`chars` は1文字の String、`each_line`・`lines` は行、`split`・`scan` は配列にしたときの要素）。
+`none` は意味論の対象外。 -/
+def strBlockItems (s : String) (f : String) (vs : List Value) : Option (List Value) :=
+  match f, vs with
+  | "each_byte", [] | "bytes", [] | "each_codepoint", [] | "codepoints", [] =>
+    if isAscii s then some (s.toList.map (fun c => .int c.toNat)) else none
+  | "chars", [] => some ((strChars s).map .str)
+  | "each_line", vs | "lines", vs => (strLinesArg s vs).map (·.map .str)
+  | "split", [] => some ((strSplit s none).map .str)
+  | "split", [.str t] => some ((strSplit s (some t)).map .str)
+  | "scan", [.str t] => if isAscii s && isAscii t then some ((charsScan t.toList s.toList).map (.str ∘ String.ofList)) else none
+  | _, _ => none
+
+/-- 値の並び `ys` の `i` 番目（決まった並びを渡す繰り返し）。 -/
+def itemNext (ys : List Value) (i : Nat) (_ : St) : Option Value := ys[i]?
+
+/-- 決まった並び `ys`（`none` は意味論の対象外）を順にブロックに渡し、受け手 `v` を返す。 -/
+def strItemsO (blk : List Value → St → Outcome Value) (bound : Nat) (v : Value) (f : String) (ys : Option (List Value))
+    (st : St) : Outcome Value :=
+  match ys with
+  | some ys => catchBrkO (blockLoop blk (itemNext ys) 0 bound st) (fun _ st' => (.ok v, st'))
+  | none => (.error (.outOfModel s!"String#{f} with a block and these arguments is not in the semantics"), st)
+
+/-- ブロックの値を文字列にする（`gsub`・`sub` のブロック。CRuby の `rb_obj_as_string` は式展開と同じ）。 -/
+def blockStrsO : List Value → St → Outcome (List String)
+  | [], st => (.ok [], st)
+  | v :: vs, st =>
+    bindO (interpO [v] st) (fun r st1 =>
+      match r with
+      | .str t => bindO (blockStrsO vs st1) (fun ts st2 => (.ok (t :: ts), st2))
+      | _ => (.error danglingError, st1))
+
+/-- `s.gsub(t) { |m| ... }`・`s.sub(t) { |m| ... }`（t は文字列。正規表現にしない）: t が現れるたびに（`sub` は最初の1つだけ）
+t をブロックに渡し、ブロックの値の文字列に置き換えた新しい String。t が現れなければブロックを呼ばずに複製。ASCII の文字列だけ。 -/
+def strGsubBlkO (blk : List Value → St → Outcome Value) (bound : Nat) (all : Bool) (s t : String) (st : St) :
+    Outcome Value :=
+  if isAscii s && isAscii t then
+    let ps := gsubPieces t.toList s.toList
+    -- `sub` は最初の t の前と後ろの2つに分ける
+    let ps := if all || ps.length ≤ 2 then ps else [ps.head!, t.toList.intercalate ps.tail]
+    catchBrkO (blockLoop blk (itemNext (List.replicate (ps.length - 1) (.str t))) 0 bound st)
+      (fun rs st1 => bindO (blockStrsO rs st1) (fun ts st2 => (.ok (.str (String.ofList (interleave ps (ts.map String.toList)))), st2)))
+  else (.error (.outOfModel s!"String#{if all then "gsub" else "sub"} with a block on a string with a non-ASCII character"), st)
+
+/-- `blockSendO`・`stepMoreO`・`hashBangSendO` のほかの場合に当てはまらない呼び出しのうち、書き換えのない String のブロックつきの
+メソッド（`strBlockItems` と `gsub`・`sub`）。ほかは意味論の対象外。 -/
+def strValBlockO (blk : List Value → St → Outcome Value) (bound : Nat) (v : Value) (f : String) (vs : List Value)
+    (st : St) : Outcome Value :=
+  match v, f, vs with
+  | .str s, "gsub", [.str t] => strGsubBlkO blk bound true s t st
+  | .str s, "sub", [.str t] => strGsubBlkO blk bound false s t st
+  | .str s, f, vs => strItemsO blk bound v f (strBlockItems s f vs) st
+  | v, f, vs => (.error (.outOfModel s!"{v.className}#{f} with a block and {vs.length} argument(s) is not in the semantics"), st)
+
 /-- `blockSendO`・`stepMoreO` のほかの場合に当てはまらない呼び出しのうち、Hash の `select!`・`filter!`・`keep_if`・`reject!`・
-`delete_if`（`hashKeepBangO`）。ほかは意味論の対象外。 -/
+`delete_if`（`hashKeepBangO`）。ほかは `strValBlockO`。 -/
 def hashBangSendO (blk : List Value → St → Outcome Value) (bound : Nat) (v : Value) (f : String) (vs : List Value)
     (st : St) : Outcome Value :=
   match v, f, vs with
@@ -7035,7 +7310,7 @@ def hashBangSendO (blk : List Value → St → Outcome Value) (bound : Nat) (v :
   | .ref "Hash" a, "%map_assoc", [] => hashIterO (hashAssocBlk blk a) bound a (fun rs st' => allocO "Array" (.arr rs) st') st
   | .ref "Hash" _, "%sum_assoc", _ => (.error (.outOfModel "Hash#sum with a block with one parameter"), st)
   | .ref "Hash" a, "%count_assoc", [] => hashIterO (hashAssocBlk blk a) bound a countTruthy st
-  | v, f, vs => (.error (.outOfModel s!"{v.className}#{f} with a block and {vs.length} argument(s) is not in the semantics"), st)
+  | v, f, vs => strValBlockO blk bound v f vs st
 
 /-- `blockSendO` のほかの場合に当てはまらない呼び出しのうち、終わりが Float の `n.step(m)`・`n.step(m, s)`（`numStepO`）と、終わりのない `n.step { ... }`・`n.step(nil, s) { ... }` と
 キーワード引数の `n.step(by: s, to: m) { ... }`（`%step_kw`）。ほかは意味論の対象外。 -/
@@ -7256,11 +7531,40 @@ def callBlockO (inv : St → Outcome Value) (st : St) : Outcome Value :=
   -- 例外などで抜けたら、積んだ呼び出し元の変数を戻す（ブロックを渡したメソッドのローカル変数は `invokeBlockO` では戻さず、ここで戻す）
   | (.error e, s) => (.error e, excFix (popFrameSt st) e s)
 
-/-- 書き換えできる String（番地 `a`）への組み込みのブロックつきのメソッド: `each_char` だけ。 -/
+/-- 書き換えできる String（番地 `a`）の `each_byte` などの `i` 回目: いまの中身の `i` 番目の文字の番号（CRuby の
+`rb_str_enumerate_bytes` は毎回いまの長さと中身を読む。ASCII の文字列では `each_codepoint`・`codepoints` も同じ）。
+中身が ASCII でなければ止める（`refAsciiEndO` が意味論の対象外にする）。 -/
+def refByteNext (a : Nat) (i : Nat) (st : St) : Option Value :=
+  match strGet st.heap a with
+  | some s => if isAscii s then s.toList[i]?.map (fun c => .int c.toNat) else none
+  | none => none
+
+/-- `refByteNext` の繰り返しが止まったあと: 中身が ASCII なら（長さまで読んだので）自分を返し、ASCII でなければ意味論の対象外。 -/
+def refAsciiEndO (a : Nat) (st : St) : Outcome Value :=
+  match strGet st.heap a with
+  | some s => if isAscii s then (.ok (.ref "String" a), st)
+    else (.error (.outOfModel "String#each_byte of a string with a non-ASCII character"), st)
+  | none => (.error danglingError, st)
+
+/-- 書き換えできる String で、呼んだときの中身の複製を回すブロックつきのメソッド（`chars`・`each_line`・`lines`。CRuby の
+`rb_str_enumerate_chars`・`rb_str_enumerate_lines` は `rb_str_new_frozen` の複製を読む）が渡す値。 -/
+def strSnapItems (s : String) (f : String) (vs : List Value) : Option (List Value) :=
+  if f = "chars" ∨ f = "each_line" ∨ f = "lines" then strBlockItems s f vs else none
+
+/-- 書き換えできる String（番地 `a`）への組み込みのブロックつきのメソッド。`each_char`・`chars`・`each_line`・`lines` は
+呼んだときの中身を回し、`each_byte`・`bytes`・`each_codepoint`・`codepoints` はいまの中身を読みながら回す。どれも自分を返す。
+`split`・`scan`・`sub`・`gsub` などは意味論の対象外（CRuby はブロックが中身を書き換えると RuntimeError にするが、
+それは中身の置き場所が変わったかで決まる）。 -/
 def strBlockO (blk : List Value → St → Outcome Value) (bound : Nat) (a : Nat) (f : String) (vs : List Value) (st : St) :
     Outcome Value :=
   match f, vs, strGet st.heap a with
   | "each_char", [], some s => catchBrkO (blockLoop blk (charNext s) 0 bound st) (fun _ st' => (.ok (.ref "String" a), st'))
+  | "each_byte", [], some _ | "bytes", [], some _ | "each_codepoint", [], some _ | "codepoints", [], some _ =>
+    catchBrkO (blockLoop blk (refByteNext a) 0 bound st) (fun _ st' => refAsciiEndO a st')
+  | f, vs, some s =>
+    match strSnapItems s f vs with
+    | some ys => catchBrkO (blockLoop blk (itemNext ys) 0 bound st) (fun _ st' => (.ok (.ref "String" a), st'))
+    | none => (.error (.outOfModel s!"String#{f} with a block on a mutable String"), st)
   | f, _, _ => (.error (.outOfModel s!"String#{f} with a block on a mutable String"), st)
 
 /-- 引数が1つのブロック（`ps` が名前1つ）を Hash の `each`・`each_pair`・`map`・`sum`・`count` に渡すときに呼ぶ名前

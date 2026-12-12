@@ -18,20 +18,23 @@ module FreshStrings
   module_function
 
   # レシーバを書き換える String のメソッド。レシーバの位置の計算した文字列（`"k#{x}" << y`）も包む
-  MUTATORS = %w[<< concat prepend replace clear insert upcase! downcase!].freeze
+  MUTATORS = %w[<< concat prepend replace clear insert upcase! downcase!
+                strip! lstrip! rstrip! chomp! chop! capitalize! swapcase! squeeze! delete_prefix! delete_suffix! delete! tr! tr_s!
+                sub! gsub! reverse! succ! next! slice!].freeze
   # 引数をしまう組み込みのメソッド（Array の push・unshift・append）。`<<` は String では引数を読むだけなので包まない
   # （包むと、ループで `s << "#{x}"` と足すたびにヒープが伸びる。Array#<< でしまった計算した文字列は書き換えのない `.str` のまま）
   STORING = %w[push unshift append].freeze
   # いつも新しい String を返す組み込みのメソッド（意味論の strFreshNames・numFreshNames。docs/decisions/2026-12-08-fresh-results.md）。
   # しまう位置で、このファイルで同じ名前のメソッドを定義していなければ `x.%fresh("g", ...)` に読む
   FRESH_CALLS = %w[upcase downcase reverse succ next to_s inspect
-                   strip lstrip rstrip chomp chop capitalize swapcase squeeze chr ljust rjust center delete_prefix delete_suffix].freeze
+                   strip lstrip rstrip chomp chop capitalize swapcase squeeze chr ljust rjust center delete_prefix delete_suffix
+                   delete tr tr_s sub gsub byteslice].freeze
   # Array・Hash も持つ名前。Array・Hash のレシーバの `%fresh` は意味論の対象外なので、レシーバが Integer・Float・String と
   # わかるとき（リテラル・式展開と、`times`・`upto`・`downto` のブロックの引数）だけ読み替える
-  SHARED_NAMES = %w[reverse to_s inspect].freeze
+  SHARED_NAMES = %w[reverse to_s inspect delete partition].freeze
   COUNTERS = %w[times upto downto].freeze
   # 要素がいつも新しい String の配列を返すメソッド。要素を書き換えられるように、位置によらず `x.%fresh("split", ...)` に読む
-  FRESH_ELEMS = %w[split chars].freeze
+  FRESH_ELEMS = %w[split chars lines partition rpartition scan].freeze
 
   # program: ast.rb の JSON（Hash と Array の木）。user_methods: このファイルで定義したメソッドの名前
   def mark(program, user_methods)
@@ -75,7 +78,8 @@ module FreshStrings
   end
 
   # 配列を返すとみなす組み込みのメソッド（数えるかどうかを決めるだけで、外れても誤った値にはならない）
-  ARRAY_MAKERS = %w[split chars map select reject filter_map sort sort_by to_a keys values zip flatten uniq].freeze
+  ARRAY_MAKERS = %w[split chars map select reject filter_map sort sort_by to_a keys values zip flatten uniq
+                    bytes codepoints lines partition rpartition scan].freeze
 
   def array_value?(v) = v.is_a?(Hash) && (v[:t] == "array" || (v[:t] == "send" && ARRAY_MAKERS.include?(v[:name])))
 
