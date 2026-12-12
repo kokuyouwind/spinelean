@@ -256,7 +256,8 @@ def SliceInvV (J : Nat → St → Prop) (ys : List Value) (n : Nat) (sv : Value)
 言う形（本体の `self` は任意の値 `sv`）。`frames` の先頭 `E` が `each_slice` の本体のローカル変数で、本体は `E` に `%x` を束縛した
 ローカル変数と残りの `frames` `F` で走る。利用者のブロックに区切りを渡すときのヒープは、受けたときのヒープ `s.heap` から、組み立てかけの
 区切りの配列（`E` の `%r`）とヒープの末尾だけを書き換えたもの（`hY` の前提）。渡す区切りは `i / n` 番目（`hY` の最後の前提）。渡す値をヒープの関係で追う呼び出し側（Hash の
-`each_slice`）は、この前提で、前に受けた値の配列が区切りを渡すときにも変わっていないことを言う。 -/
+`each_slice`）は、この前提で、前に受けた値の配列が区切りを渡すときにも変わっていないことを言う。区切りが満ちなかった回
+（`i % n + 1 < n`）は利用者のブロックを呼ばないので、書き換えるのは組み立てかけの区切りの配列だけ（結論の最後）。 -/
 theorem slice_blk_runEQH {W Wu Wi Wq : Nat → Prop} {ms : Methods} {k n : Nat} {sv : Value} {c : Ctx} {Y : Blk} {h : Heap}
     {ys : List Value} {J : Nat → St → Prop} {Q : Error → St → Prop} {Fl : Nat} (hn : 0 < n)
     (hWin : ∀ j, Wi j → W j ∨ h.length ≤ j) (hWq : ∀ j, Wq j → Wi j)
@@ -275,7 +276,8 @@ theorem slice_blk_runEQH {W Wu Wi Wq : Nat → Prop} {ms : Methods} {k n : Nat} 
         { s with env := E.set "%x" ys[i], frames := F } = (.ok v', s') ∧
         HeapUpd (fun j => Wu j ∨ List.lookup "%r" E = some (.ref "Array" j) ∨ s.heap.length ≤ j) s.heap s'.heap ∧
         SliceInvV J ys n sv Wq (i + 1) { s' with frames := restoreVars E [enumX, enumY, cmpVar] s'.env :: s'.frames } ∧
-        (i % n + 1 < n → List.lookup "%r" (restoreVars E [enumX, enumY, cmpVar] s'.env) = List.lookup "%r" E)) ∨
+        (i % n + 1 < n → List.lookup "%r" (restoreVars E [enumX, enumY, cmpVar] s'.env) = List.lookup "%r" E ∧
+          HeapUpd (fun j => List.lookup "%r" E = some (.ref "Array" j)) s.heap s'.heap)) ∨
     (∃ d w s', sliceBlkM (table ms (k + 2)) { mode := c.mode, fuel := c.fuel, blk := some Y }
         { s with env := E.set "%x" ys[i], frames := F } = (.error (.brkOut d w), s') ∧ d < Fl ∧
         ∀ E : Env, Q (.brkOut d w) { s' with env := E }) ∨
@@ -364,7 +366,8 @@ theorem slice_blk_runEQH {W Wu Wi Wq : Nat → Prop} {ms : Methods} {k n : Nat} 
       omega
     left
     refine ⟨.nil, _, hrun, HeapUpd.set (W := (fun j => Wu j ∨ List.lookup "%r" E = some (.ref "Array" j) ∨ s.heap.length ≤ j)) (.inr (.inl hr)) _, ?_,
-      fun _ => by simp only [enumX, enumY, cmpVar, lookup_restore_xyc hx hy hc]; simp [lookup_set_ne]⟩
+      fun _ => ⟨by simp only [enumX, enumY, cmpVar, lookup_restore_xyc hx hy hc]; simp [lookup_set_ne],
+        HeapUpd.set (W := fun j => List.lookup "%r" E = some (.ref "Array" j)) hr _⟩⟩
     refine ⟨restoreVars E [enumX, enumY, cmpVar] (E.set "%x" ys[i]), F, E2, H1, t2, q, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
       hH2, hq1, hq2, ?_, by omega, ?_⟩
     all_goals try simp only [enumX, enumY, cmpVar, lookup_restore_xyc hx hy hc]

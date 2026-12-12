@@ -28,12 +28,12 @@ theorem hashEwiR_stab {es : List (Value × Value)} {M i : Nat} {H H' : Heap} {v 
 番地 `b` の Enumerator が番地 `ha` の Hash（組の列 `es`）の `each_with_index` を覚え、番地 `a` の Enumerator が `b` の `each_slice(n)`
 （`0 < n < 2^62`）を覚えていれば、`a` の `%each_pack` は、`[組の配列, 番号]` を `n` 個ずつに区切った、呼び出しより後ろの新しい配列を
 順に渡す（`heldSliceR`。`j` 番目の区切りの `t` 番目の値は `hashEwiR es M (j * n + t)`）。回しているあいだだけ Hash の番地を書き換え、
-`break`・例外で抜けても戻す。利用者のブロックは、呼び出しより前の番地のうち Enumerator と Hash のほかの番地 `W` を書き換えてよい。
+`break`・例外で抜けても戻す。利用者のブロックは、Enumerator と Hash のほかの番地 `W` を書き換えてよい（呼び出しより後ろの番地を入れてもよい。渡した区切りの配列とその中の配列も書き換えてよい）。
 番号（組の数まで）が整数のモードに収まること。 -/
 theorem hash_ewi_slice_chunkStopsETX {B X : Prop} {W : Nat → Prop} {ms : Methods} {k a b ha n : Nat}
     {fs : List (String × Value)} {es : List (Value × Value)} {d : Value} {m : Nat} {c : Ctx} {h : Heap}
     (hms0 : NoDef ms "Enumerator#%each_pack&") (hms1 : NoDef ms "Hash#each_with_index&")
-    (hms2 : NoDef ms "Enumerator#each_slice&") (hWt : ∀ j, W j → j < h.length) (haW : ¬ W a) (hbW : ¬ W b) (hhW : ¬ W ha)
+    (hms2 : NoDef ms "Enumerator#each_slice&") (haW : ¬ W a) (hbW : ¬ W b) (hhW : ¬ W ha)
     (hO : EnumObj h b (.ref "Hash" ha) (.sym "each_with_index") .nil)
     (hf : fieldsGet h a = some fs) (hrecv : Env.lookup fs enumrRecv = .ref "Enumerator" b)
     (hmeth : Env.lookup fs enumrMeth = .sym "each_slice") (harg : Env.lookup fs enumrArg = .int n)
@@ -45,7 +45,7 @@ theorem hash_ewi_slice_chunkStopsETX {B X : Prop} {W : Nat → Prop} {ms : Metho
   have hbl : b < h.length := by obtain ⟨_, hfb, -⟩ := hO; exact fieldsGet_lt hfb
   have hal : ha < h.length := (List.getElem?_eq_some_iff.1 (heap_of_hashGet hh)).1
   exact enumr_slice_enumr_chunkStopsETX (k := k + 2) hms0 haW hf hrecv hmeth harg
-    (enumr_each_slice_stopsETXM (k := k + 2) hms2 hn hn' hWt (fun j hj => hj ▸ hal)
+    (enumr_each_slice_stopsETXM (k := k + 2) hms2 hn hn' (fun j hj => hj ▸ hal)
       (fun _ _ _ _ _ _ ⟨hr, hM⟩ hu hX => ⟨hashEwiR_stab hr hu hX, hM⟩)
       (chunkStopsETXM_mono_R (fun _ _ _ _ hr => hr.1)
         (hash_ewi_pack_stopsETXIM (k := k) (L0 := h.length) hms0 hms1 (fun hx => hx.elim hbW (fun h => by omega))
