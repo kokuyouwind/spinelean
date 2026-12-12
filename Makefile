@@ -27,6 +27,7 @@ check-diff: int-bits-check
 check-diff: int-query-check
 check-diff: int-times-check
 check-diff: str-query-check
+check-diff: str-edit-check
 check-diff: hash-more-check
 check-diff: array-more-check
 check-diff: array-block-check
@@ -153,6 +154,11 @@ hash-more-check: $(LEAN_DEP)
 .PHONY: str-query-check
 str-query-check: $(LEAN_DEP)
 	$(CRUBY) harness/str_query_check.rb --seed 1 --count 300
+
+# 文字の集合・置き換え・数の読み取りの String のメソッドと書き換える ! のメソッドのランダムな差分テスト（固定シードの軽い版。docs/decisions/2026-12-12-string-edits.md）
+.PHONY: str-edit-check
+str-edit-check: $(LEAN_DEP)
+	$(CRUBY) harness/str_edit_check.rb --seed 1 --count 300
 
 # 実証「Integer#times の裏づけ」（tests/programs/int_times.rb）の差分テスト（固定シードの軽い版）。
 # int_times の CRuby・Spinel・意味論の一致と、組み込みの times との一致（docs/decisions/2026-12-02-int-times-demo.md）
