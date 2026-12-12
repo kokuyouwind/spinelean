@@ -42,6 +42,7 @@ module SpinelAst
   # String の count から slice! までを足した（docs/decisions/2026-12-12-string-edits.md）
   # Range の overlap? を足した（docs/decisions/2026-12-12-range-methods.md）
   # Integer の ** pow numerator から phase までを足した（next は ENUMERATOR_SENDS にある。docs/decisions/2026-12-13-int-more.md）
+  # Integer の digits から gcdlcm までを足した（docs/decisions/2026-12-13-int-arrays.md）
   SENDS = %w[length [] to_s to_i size []= push pop shift unshift prepend insert rotate rotate! to_f floor ceil round call include? member? cover? === first last truncate
              empty? key? has_key? fetch delete keys values sum count min max sort inspect
              << join reverse even? odd? zero? abs chr ord upcase downcase split chars to_sym message <=>
@@ -60,7 +61,8 @@ module SpinelAst
              strip! lstrip! rstrip! chomp! chop! capitalize! swapcase! squeeze! delete_prefix! delete_suffix! delete! tr! tr_s! sub! gsub!
              reverse! succ! next! slice!
              overlap?
-             ** pow numerator denominator real? real imag imaginary conj conjugate angle arg phase].freeze
+             ** pow numerator denominator real? real imag imaginary conj conjugate angle arg phase
+             digits divmod coerce gcd lcm gcdlcm].freeze
   # `to_a` をつけた形だけを読む Enumerator のメソッド
   SLICE_WHEN = %w[chunk_while slice_when chunk].freeze
   # docs/decisions/2026-12-03-enumerator-chunk.md: ブロックなしで呼ぶと Enumerator を返す組み込みのメソッドのうち、
@@ -114,7 +116,7 @@ module SpinelAst
   # docs/decisions/2026-12-02-raise-rescue-defaults.md: `raise C` と `rescue C` に書ける組み込みの例外クラス
   # （意味論の excParent と同じ並び）と、`is_a?` に書ける組み込みのクラスとモジュール（意味論の builtinClassNames）
   EXC_CLASSES = %w[Exception StandardError RuntimeError FrozenError ArgumentError TypeError ZeroDivisionError NameError
-                   NoMethodError IndexError KeyError StopIteration RangeError FloatDomainError LocalJumpError].freeze
+                   NoMethodError IndexError KeyError StopIteration RangeError FloatDomainError LocalJumpError Math::DomainError].freeze
   IS_A_CLASSES = %w[Integer Float String Symbol Array Hash Range Proc NilClass TrueClass FalseClass
                     Numeric Comparable Enumerable Object Kernel BasicObject Struct Data Enumerator].freeze
   # Struct のメンバーの名前（Ruby の識別子。? ! = で終わる名前と、Struct や Object がすでに持つ名前は入れない）

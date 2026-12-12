@@ -23,6 +23,7 @@ check-diff: fuzz-smoke
 check-diff: spinelean-smoke-ro
 check-diff: float-more-check
 check-diff: float-query-check
+check-diff: int-arrays-check
 check-diff: int-base-check
 check-diff: int-bits-check
 check-diff: int-more-check
@@ -124,6 +125,11 @@ float-more-check: $(LEAN_DEP)
 .PHONY: float-query-check
 float-query-check: $(LEAN_DEP)
 	$(CRUBY) harness/float_query_check.rb --seed 1 --count 300
+
+# Integer の配列を返すメソッドと gcd・lcm のランダムな差分テスト（固定シードの軽い版。docs/decisions/2026-12-13-int-arrays.md）
+.PHONY: int-arrays-check
+int-arrays-check: $(LEAN_DEP)
+	$(CRUBY) harness/int_arrays_check.rb --seed 1 --count 200
 
 # Integer のビット演算のランダムな差分テスト（固定シードの軽い版。docs/decisions/2026-12-11-int-bits.md）
 .PHONY: int-bits-check

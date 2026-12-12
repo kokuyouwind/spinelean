@@ -169,6 +169,7 @@ tests/programs/hash_ewo_raise_restore.rb HashEwoRaiseRestore
 tests/programs/hash_ewo_rewrite_more.rb HashEwoRewriteMore
 tests/programs/hash_ewo_select_uniq_restore.rb HashEwoSelectUniqRestore
 tests/programs/hash_ewo_slice_memo.rb HashEwoSliceMemo
+tests/programs/hash_ewo_slice_mutate.rb HashEwoSliceMutate
 tests/programs/hash_ewo_two.rb HashEwoTwo
 tests/programs/hash_keep_bang.rb HashKeepBang
 tests/programs/hash_one_param_block.rb HashOneParamBlock
@@ -209,6 +210,7 @@ tests/programs/inject_break.rb InjectBreak
 tests/programs/inject_break_read_state.rb InjectBreakReadState
 tests/programs/inject_break_state.rb InjectBreakState
 tests/programs/insertion_sort.rb InsertionSort
+tests/programs/int_arrays.rb IntArrays
 tests/programs/int_base.rb IntBase
 tests/programs/int_bits.rb IntBits
 tests/programs/int_gcd.rb IntGcd
