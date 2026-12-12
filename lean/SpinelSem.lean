@@ -153,6 +153,7 @@ import SpinelSem.PartitionLemmas
 import SpinelSem.ProcReturnLemmas
 import SpinelSem.RangeHashWhileLemmas
 import SpinelSem.RangeLastLemmas
+import SpinelSem.RangeMoreLemmas
 import SpinelSem.RangeSizeLemmas
 import SpinelSem.RangeSliceConsEnumrLemmas
 import SpinelSem.RangeWiChunkLemmas

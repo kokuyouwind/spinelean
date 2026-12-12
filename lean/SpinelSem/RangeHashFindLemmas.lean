@@ -126,7 +126,7 @@ theorem range_any_call {ms : Methods} {k : Nat} {lo up : Int} {x : Bool} {c : Ct
   rw [table_succ]
   simp only [blockName, methodKey, Methods.find?] at h1 h2 h3 ⊢
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_rangeAny, invokeBuiltinO, invokeBlockO, Methods.find?]
-  simp [enumAnyM, enumPredM, enumCondE, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
+  simp [enumAnyM, enumPredM, enumPatCallE, enumCondE, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
     defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU]
   generalize hB : Expr.seq _ _ = B
   generalize hxs : rangeVals lo up x = xs at hq ⊢
@@ -470,7 +470,7 @@ theorem hash_any_call {ms : Methods} {k a : Nat} {es : List (Value × Value)} {d
   rw [table_succ]
   simp only [blockName, methodKey, Methods.find?] at h1 h2 h3 ⊢
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_hashAny, invokeBuiltinO, invokeBlockO, Methods.find?]
-  simp [enumAnyM, enumPredM, enumCondE, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE,
+  simp [enumAnyM, enumPredM, enumPatCallE, enumCondE, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE,
     enumEachE, defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU, Expr.assocEach]
   generalize hB : Expr.seq _ _ = B
   let p : Value × Value → Bool := fun kv => (q kv.1 kv.2).truthy
