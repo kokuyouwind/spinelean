@@ -2235,12 +2235,68 @@ theorem strStepO_eventually {blk : List Value → St → Outcome Value} {BLK : N
         obtain ⟨N, hN⟩ := walkEveryLoop_eventually hb n w 1 st hc
         exact ⟨N, fun F hF => hN F F hF hF⟩) h
 
+theorem strItemsO_congr {blk blk' : List Value → St → Outcome Value} {n n' : Nat} {v : Value} {f : String}
+    {ys : Option (List Value)} {st : St} (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) (hn : n ≤ n')
+    (h : Conv (strItemsO blk n v f ys st)) : strItemsO blk' n' v f ys st = strItemsO blk n v f ys st := by
+  revert h
+  unfold strItemsO
+  split <;> intro h
+  · exact catchBrkO_congr (blockLoop_congr hb n n' 0 st hn) (fun _ _ _ => rfl) h
+  · rfl
+
+theorem strItemsO_eventually {blk : List Value → St → Outcome Value} {BLK : Nat → List Value → St → Outcome Value}
+    {n : Nat} {v : Value} {f : String} {ys : Option (List Value)} {st : St}
+    (hb : ∀ ws s, Conv (blk ws s) → Eventually (fun F => BLK F ws s = blk ws s))
+    (h : Conv (strItemsO blk n v f ys st)) :
+    Eventually (fun F => strItemsO (BLK F) F v f ys st = strItemsO blk n v f ys st) := by
+  revert h
+  unfold strItemsO
+  split <;> intro h
+  · exact catchBrkO_eventually (fun hc => blockLoop_eventually' hb hc) h
+  · exact Eventually.of fun _ => rfl
+
+theorem strGsubBlkO_congr {blk blk' : List Value → St → Outcome Value} {n n' : Nat} {all : Bool} {s t : String}
+    {st : St} (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) (hn : n ≤ n')
+    (h : Conv (strGsubBlkO blk n all s t st)) : strGsubBlkO blk' n' all s t st = strGsubBlkO blk n all s t st := by
+  revert h
+  unfold strGsubBlkO
+  split <;> intro h
+  · exact catchBrkO_congr (blockLoop_congr hb n n' 0 st hn) (fun _ _ _ => rfl) h
+  · rfl
+
+theorem strGsubBlkO_eventually {blk : List Value → St → Outcome Value} {BLK : Nat → List Value → St → Outcome Value}
+    {n : Nat} {all : Bool} {s t : String} {st : St}
+    (hb : ∀ ws s, Conv (blk ws s) → Eventually (fun F => BLK F ws s = blk ws s))
+    (h : Conv (strGsubBlkO blk n all s t st)) :
+    Eventually (fun F => strGsubBlkO (BLK F) F all s t st = strGsubBlkO blk n all s t st) := by
+  revert h
+  unfold strGsubBlkO
+  split <;> intro h
+  · exact catchBrkO_eventually (fun hc => blockLoop_eventually' hb hc) h
+  · exact Eventually.of fun _ => rfl
+
+theorem strValBlockO_congr {blk blk' : List Value → St → Outcome Value} {n n' : Nat} {v : Value} {f : String}
+    {vs : List Value} {st : St} (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) (hn : n ≤ n')
+    (h : Conv (strValBlockO blk n v f vs st)) : strValBlockO blk' n' v f vs st = strValBlockO blk n v f vs st := by
+  revert h
+  unfold strValBlockO
+  split <;> first | exact fun h => strGsubBlkO_congr hb hn h | exact fun h => strItemsO_congr hb hn h | exact fun _ => rfl
+
+theorem strValBlockO_eventually {blk : List Value → St → Outcome Value} {BLK : Nat → List Value → St → Outcome Value}
+    {n : Nat} {v : Value} {f : String} {vs : List Value} {st : St}
+    (hb : ∀ ws s, Conv (blk ws s) → Eventually (fun F => BLK F ws s = blk ws s))
+    (h : Conv (strValBlockO blk n v f vs st)) :
+    Eventually (fun F => strValBlockO (BLK F) F v f vs st = strValBlockO blk n v f vs st) := by
+  revert h
+  unfold strValBlockO
+  split <;> first | exact fun h => strGsubBlkO_eventually hb h | exact fun h => strItemsO_eventually hb h | exact fun _ => Eventually.of fun _ => rfl
+
 theorem hashBangSendO_congr {blk blk' : List Value → St → Outcome Value} {n n' : Nat} {v : Value} {f : String}
     {vs : List Value} {st : St} (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) (hn : n ≤ n')
     (h : Conv (hashBangSendO blk n v f vs st)) : hashBangSendO blk' n' v f vs st = hashBangSendO blk n v f vs st := by
   revert h
   unfold hashBangSendO
-  split <;> first | exact fun h => hashKeepBangO_congr hb hn h | exact fun _ => rfl
+  split <;> first | exact fun h => hashKeepBangO_congr hb hn h | exact fun h => strValBlockO_congr hb hn h | exact fun _ => rfl
 
 theorem hashBangSendO_eventually {blk : List Value → St → Outcome Value} {BLK : Nat → List Value → St → Outcome Value}
     {n : Nat} {v : Value} {f : String} {vs : List Value} {st : St}
@@ -2249,7 +2305,7 @@ theorem hashBangSendO_eventually {blk : List Value → St → Outcome Value} {BL
     Eventually (fun F => hashBangSendO (BLK F) F v f vs st = hashBangSendO blk n v f vs st) := by
   revert h
   unfold hashBangSendO
-  split <;> first | exact fun h => hashKeepBangO_eventually hb h | exact fun _ => Eventually.of fun _ => rfl
+  split <;> first | exact fun h => hashKeepBangO_eventually hb h | exact fun h => strValBlockO_eventually hb h | exact fun _ => Eventually.of fun _ => rfl
 
 theorem stepMoreO_congr {blk blk' : List Value → St → Outcome Value} {n n' : Nat} {v : Value} {f : String}
     {vs : List Value} {st : St} (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) (hn : n ≤ n')
@@ -2272,9 +2328,10 @@ theorem strBlockO_congr {blk blk' : List Value → St → Outcome Value} {n n' a
     (h : Conv (strBlockO blk n a f vs st)) : strBlockO blk' n' a f vs st = strBlockO blk n a f vs st := by
   revert h
   unfold strBlockO
-  split <;> intro h
-  · exact catchBrkO_congr (blockLoop_congr hb n n' 0 st hn) (fun _ _ _ => rfl) h
-  · rfl
+  split <;> intro h <;> first
+    | exact catchBrkO_congr (blockLoop_congr hb n n' 0 st hn) (fun _ _ _ => rfl) h
+    | (revert h; split <;> intro h <;> first | exact catchBrkO_congr (blockLoop_congr hb n n' 0 st hn) (fun _ _ _ => rfl) h | rfl)
+    | rfl
 
 theorem strBlockO_eventually {blk : List Value → St → Outcome Value} {BLK : Nat → List Value → St → Outcome Value}
     {n a : Nat} {f : String} {vs : List Value} {st : St}
@@ -2283,9 +2340,10 @@ theorem strBlockO_eventually {blk : List Value → St → Outcome Value} {BLK : 
     Eventually (fun F => strBlockO (BLK F) F a f vs st = strBlockO blk n a f vs st) := by
   revert h
   unfold strBlockO
-  split <;> intro h
-  · exact catchBrkO_eventually (fun hc => blockLoop_eventually' hb hc) h
-  · exact Eventually.of fun _ => rfl
+  split <;> intro h <;> first
+    | exact catchBrkO_eventually (fun hc => blockLoop_eventually' hb hc) h
+    | (revert h; split <;> intro h <;> first | exact catchBrkO_eventually (fun hc => blockLoop_eventually' hb hc) h | exact Eventually.of fun _ => rfl)
+    | exact Eventually.of fun _ => rfl
 
 theorem blockSendO_congr {mode : IntMode} {blk blk' : List Value → St → Outcome Value} {n n' : Nat} {v : Value} {f : String}
     {vs : List Value} {st : St} (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) (hn : n ≤ n')
