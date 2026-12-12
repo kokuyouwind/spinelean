@@ -11,8 +11,9 @@ Enumerator になる。その `%each_pack` は Hash の `each_with_index` に、
 
 - `hashEwiR`: `i` 回目の値は、番地 `L0` 以上の新しい配列 `[組の配列, i]` で、組の配列も番地 `L0` 以上、中身は `i` 番目の組 `[k, v]`
 - `hash_each_with_index_enumr`: ブロックなしの `h.each_with_index` が作る Enumerator
-- `hash_ewi_pack_stopsETXI`: その Enumerator の `%each_pack`（`break`・例外で抜けてよく、抜けたあとも Hash の番地が戻る。値を渡すとき
-  Hash の組と既定値が変わっておらず、動いている `each` の数が 0 でない）。`hash_ewi_pack_stopsETX` はその系
+- `hash_ewi_pack_stopsETXIM`: その Enumerator の `%each_pack`（`break`・例外で抜けてよく、抜けたあとも Hash の番地が戻る。値を渡すとき
+  Hash の組と既定値が変わっておらず、動いている `each` の数が 0 でない。渡す2つの配列はその回の始まりより後ろにある（`ChunkStopsETXM`））。
+  `hash_ewi_pack_stopsETXI` はその系（`hashEwiR_le`）、`hash_ewi_pack_stopsETX` はさらにその系
 - `hash_wi_chunkStopsETX`: `h.each.with_index(off)` の Enumerator の `%each_pack`（`break`・例外のあとも Hash の番地が戻る形）
 -/
 
@@ -74,17 +75,17 @@ theorem builtinEnumTarget_hashEwiB :
 回しているあいだだけ Hash の番地 `a` を書き換え（動いている `each` の数）、終わったら（`break`・例外で抜けても）戻す。ブロックは成功して
 進むか、`break` か例外で抜けてよい。ブロックは Enumerator `b` と Hash `a` のほかの番地 `W` を書き換えてよい。`B`（`X`）が成り立ち、
 ブロックが `break`（例外）で抜けるときも `W` だけを書き換えるなら、`break`（例外）で止まったときのヒープも `h` から `W` だけを
-書き換えたもの（`ChunkStopsETX`）。値を渡すときの Hash は組と既定値が変わっておらず、動いている `each` の数が 0 でない（`HashIterAt`）。
-番号 `i`（`es` の長さまで）が整数のモードに収まること。 -/
-theorem hash_ewi_pack_stopsETXI {B X : Prop} {W : Nat → Prop} {ms : Methods} {k b a L0 : Nat}
+書き換えたもの。値を渡すときの Hash は組と既定値が変わっておらず、動いている `each` の数が 0 でない（`HashIterAt`）。
+渡す2つの配列は、その回の始まりのヒープより後ろにある（`ChunkStopsETXM`。docs/decisions/2026-12-12-hash-ewi-slice-cons.md）。番号 `i`（`es` の長さまで）が整数のモードに収まること。 -/
+theorem hash_ewi_pack_stopsETXIM {B X : Prop} {W : Nat → Prop} {ms : Methods} {k b a L0 : Nat}
     {es : List (Value × Value)} {d : Value} {m : Nat} {c : Ctx} {h : Heap}
     (hms0 : NoDef ms "Enumerator#%each_pack&") (hms1 : NoDef ms "Hash#each_with_index&") (hbW : ¬ W b) (haW : ¬ W a)
     (hO : EnumObj h b (.ref "Hash" a) (.sym "each_with_index") .nil)
     (hh : hashGet h a = some (es, d, m)) (hfuel : es.length < c.fuel)
     (hfit : ∀ j : Nat, j ≤ es.length → Fits c.mode j) :
-    ChunkStopsETX B X W (· = a) (fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack") [.ref "Enumerator" b]
+    ChunkStopsETXM B X W (· = a) (fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack") [.ref "Enumerator" b]
       { c with blk := some y } s) (fun s => L0 ≤ s.heap.length) h es.length
-      (fun i H v => hashEwiR es L0 i H v ∧ HashIterAt H a es d True) := by
+      (fun i M H v => (hashEwiR es M i H v ∧ L0 ≤ M) ∧ HashIterAt H a es d True) := by
   intro y st J Q hL0 hst hJe hJT hQT hJ0 hy
   obtain ⟨fs, hf, hrecv, hmeth, harg⟩ := hO
   have hf' := hst.fieldsGet hbW hf
@@ -162,17 +163,15 @@ theorem hash_ewi_pack_stopsETXI {B X : Prop} {W : Nat → Prop} {ms : Methods} {
     let Sy : St := St.mk [("%y", Value.int i), ("%x", Value.ref "Array" s.heap.length), ("%block", Value.bool true),
         ("self", Value.ref "Enumerator" b)] s.out
       (s.heap ++ [.arr [es[i].1, es[i].2], .arr [.ref "Array" s.heap.length, .int i]]) F
-    have hJy : J i Sy := by
-      have := hJe _ _ Sy.env (hJT i _ Sy.heap hJs (by simpa [Sy] using HeapUpd.append (fun x => x = a) s.heap _))
-      simpa [Sy] using this
     have huy : HeapUpd (fun j => W j ∨ j = a) h Sy.heap := hhs.trans (HeapUpd.append _ _ _)
-    have hRy : hashEwiR es L0 i Sy.heap (.ref "Array" (s.heap.length + 1)) := by
-      refine ⟨s.heap.length + 1, s.heap.length, es[i], List.getElem?_eq_getElem hi, rfl, by omega, hls, ?_, ?_⟩
+    have hRy : hashEwiR es s.heap.length i Sy.heap (.ref "Array" (s.heap.length + 1)) := by
+      refine ⟨s.heap.length + 1, s.heap.length, es[i], List.getElem?_eq_getElem hi, rfl, by omega, Nat.le_refl _, ?_, ?_⟩
       · simp [Sy, arrGet]
       · simp [Sy, arrGet]
     have hadd : evalBinOp c.mode BinOp.add (Value.int i) (Value.int 1) = .ok (.int ((i + 1 : Nat) : Int)) := by
       rw [evalBinOp_add (by simpa using hfit (i + 1) (by omega))]; simp
-    rcases hy i hi Sy _ hJy huy ⟨hRy, m + 1, hashGet_append_left hhg, fun _ => Nat.succ_ne_zero m⟩ with ⟨v', s2, hY2, he2, hu2, hJ2⟩ | ⟨d', w, s2, hY2, hd, hB, hQ⟩ |
+    rcases hy i hi { s with frames := F } Sy.env Sy.heap _ hJs (HeapUpd.append _ _ _) huy
+        ⟨⟨hRy, hls⟩, m + 1, hashGet_append_left hhg, fun _ => Nat.succ_ne_zero m⟩ with ⟨v', s2, hY2, he2, hu2, hJ2⟩ | ⟨d', w, s2, hY2, hd, hB, hQ⟩ |
         ⟨cl, m', rv, s2, hY2, hX, hQ⟩
     · left
       simp only [Sy] at hY2
@@ -241,6 +240,24 @@ theorem hash_ewi_pack_stopsETXI {B X : Prop} {W : Nat → Prop} {ms : Methods} {
       · rw [hb1]; simpa using hQT _ _ _ (hQ ((s'.frames.head?).getD [("%block", Value.bool true), ("self", Value.ref "Enumerator" b)])) hb2 hb3
       · exact hashIterSet_restore hh (hX hx).1 (hX hx).2
 
+theorem hashEwiR_le {es : List (Value × Value)} {L0 M i : Nat} {H : Heap} {v : Value} (hM : L0 ≤ M)
+    (hr : hashEwiR es M i H v) : hashEwiR es L0 i H v := by
+  obtain ⟨p, q, kv, he, hv, hp, hq, hg1, hg2⟩ := hr
+  exact ⟨p, q, kv, he, hv, by omega, by omega, hg1, hg2⟩
+
+/-- **Hash の `each_with_index` の Enumerator の `%each_pack`（`HashIterAt` つき）**: `hash_ewi_pack_stopsETXIM` から、その回の
+始まりのヒープの長さを忘れた形（`chunkStopsETX_of_ETXM`）。 -/
+theorem hash_ewi_pack_stopsETXI {B X : Prop} {W : Nat → Prop} {ms : Methods} {k b a L0 : Nat}
+    {es : List (Value × Value)} {d : Value} {m : Nat} {c : Ctx} {h : Heap}
+    (hms0 : NoDef ms "Enumerator#%each_pack&") (hms1 : NoDef ms "Hash#each_with_index&") (hbW : ¬ W b) (haW : ¬ W a)
+    (hO : EnumObj h b (.ref "Hash" a) (.sym "each_with_index") .nil)
+    (hh : hashGet h a = some (es, d, m)) (hfuel : es.length < c.fuel)
+    (hfit : ∀ j : Nat, j ≤ es.length → Fits c.mode j) :
+    ChunkStopsETX B X W (· = a) (fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack") [.ref "Enumerator" b]
+      { c with blk := some y } s) (fun s => L0 ≤ s.heap.length) h es.length
+      (fun i H v => hashEwiR es L0 i H v ∧ HashIterAt H a es d True) :=
+  chunkStopsETX_mono_R (fun _ _ _ ⟨_, ⟨hr, hM⟩, hi⟩ => ⟨hashEwiR_le hM hr, hi⟩)
+    (chunkStopsETX_of_ETXM (hash_ewi_pack_stopsETXIM hms0 hms1 hbW haW hO hh hfuel hfit))
 
 /-- `hash_ewi_pack_stopsETXI` から、渡すときの Hash の中身を忘れた形（`chunkStopsETX_mono_R`）。 -/
 theorem hash_ewi_pack_stopsETX {B X : Prop} {W : Nat → Prop} {ms : Methods} {k b a L0 : Nat}
