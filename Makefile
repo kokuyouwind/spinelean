@@ -28,6 +28,7 @@ check-diff: int-query-check
 check-diff: int-times-check
 check-diff: str-query-check
 check-diff: hash-more-check
+check-diff: array-more-check
 check-diff: date-jd-check
 check-diff: sym-block-check
 .PHONY: check-add
@@ -121,6 +122,11 @@ int-bits-check: $(LEAN_DEP)
 .PHONY: int-query-check
 int-query-check: $(LEAN_DEP)
 	$(CRUBY) harness/int_query_check.rb --seed 1 --count 200
+
+# 配列のブロックなしのメソッドの続きのランダムな差分テスト（固定シードの軽い版。docs/decisions/2026-12-12-array-methods.md）
+.PHONY: array-more-check
+array-more-check: $(LEAN_DEP)
+	$(CRUBY) harness/array_more_check.rb --seed 1 --count 300
 
 # Hash のブロックなしのメソッドの続きと nil・true・false の演算のランダムな差分テスト（固定シードの軽い版。docs/decisions/2026-12-12-hash-methods.md）
 .PHONY: hash-more-check

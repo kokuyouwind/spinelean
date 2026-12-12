@@ -289,6 +289,33 @@ theorem Good.arrDiffO {F : List Env} {a b : Nat} {st : St} (h : st.frames = F) :
       · exact Good.err h (fun d v => ⟨by simp, by simp⟩)
   · exact Good.err h (fun d v => ⟨by simp, by simp⟩)
 
+/-- 配列どうしの `+`（`arrPlusO`）。 -/
+theorem Good.arrPlusO {F : List Env} {a b : Nat} {st : St} (h : st.frames = F) : Good F (SpinelSem.arrPlusO a b st) := by
+  unfold SpinelSem.arrPlusO
+  split
+  · exact Good.ok (st := { st with heap := _ }) h _
+  · exact Good.err h (fun d v => ⟨by simp, by simp⟩)
+
+/-- 配列と Integer の `*`（`arrTimesO`）。 -/
+theorem Good.arrTimesO {F : List Env} {a : Nat} {n : Int} {st : St} (h : st.frames = F) :
+    Good F (SpinelSem.arrTimesO a n st) := by
+  unfold SpinelSem.arrTimesO
+  split
+  · split
+    · exact Good.err h (fun d v => ⟨by simp, by simp⟩)
+    · split
+      · exact Good.err h (fun d v => ⟨by simp, by simp⟩)
+      · exact Good.ok (st := { st with heap := _ }) h _
+  · exact Good.err h (fun d v => ⟨by simp, by simp⟩)
+
+/-- 配列と文字列の `*`（`arrTimesStrO`）。 -/
+theorem Good.arrTimesStrO {F : List Env} {a : Nat} {t : String} {st : St} (h : st.frames = F) :
+    Good F (SpinelSem.arrTimesStrO a t st) := by
+  unfold SpinelSem.arrTimesStrO
+  split
+  · exact Good.liftE h (by unfold arrJoin; noout_tac)
+  · exact Good.err h (fun d v => ⟨by simp, by simp⟩)
+
 /-- Hash の部分集合の比較（`hashLe`）は、呼び出しの印をつけた失敗を出さない。 -/
 theorem hashLe_noOut (hp : Heap) (es fs : List (Value × Value)) : NoOut (hashLe hp es fs) := by
   unfold hashLe
@@ -328,6 +355,9 @@ theorem Good.binopO {F : List Env} {mode : IntMode} {op : BinOp} {v w : Value} {
   all_goals first
     | exact Good.arrDiffO h
     | exact Good.hashCmpO h
+    | exact Good.arrPlusO h
+    | exact Good.arrTimesO h
+    | exact Good.arrTimesStrO h
     | exact Good.liftE h (evalBinOp_noOut _ _ _ _)
     | exact Good.liftE h (fun e he => by
         cases hq : eqH mode st.heap (st.heap.length + 1) _ _ with
