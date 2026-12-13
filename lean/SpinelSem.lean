@@ -98,6 +98,7 @@ import SpinelSem.FindIndexValLemmas
 import SpinelSem.FloatEndlessStepLemmas
 import SpinelSem.FloatFiniteLemmas
 import SpinelSem.FloatLemmas
+import SpinelSem.FloatMoreLemmas
 import SpinelSem.FloatOps
 import SpinelSem.FloatQueryLemmas
 import SpinelSem.FloatQueryOps
