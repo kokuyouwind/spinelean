@@ -6,7 +6,10 @@ docs/decisions/2026-12-13-regexp.md。Regexp のリテラルの中身（ASCII）
 `*`・`+`・`?`・`{n,m}` は長い方から、`*?` などは短い方から、`|` は左から）を写した。
 扱う書き方: 文字、`.`、`[...]`（範囲・否定・`\d\w\s\h` とその否定）、`\d\D\w\W\s\S\h\H`、`^ $ \A \z \Z \b \B`、
 `(...)`・`(?:...)`、`|`、`* + ? {n} {n,} {n,m} {,m}` とその `?` つき（短い方から）。オプションは `i`（ASCII の大文字・小文字を
-同じに見る）と `m`（`.` が改行にも当たる）。ほかの書き方（後方参照・名前つきの組・先読み・`x` オプションなど）は読まない（`none`）。
+同じに見る）と `m`（`.` が改行にも当たる）と `x`（読み取りで空白とコメントを飛ばす）。
+後から足した書き方（名前つきの組・先読み・後読み・後方参照、中に書くオプション `(?imx-imx)`・`(?imx-imx:…)`）は
+docs/decisions/2026-12-13-regexp-more.md・2026-12-13-regexp-lookaround.md・2026-12-14-regexp-inline-options.md。
+ほかの書き方は読まない（`none`）。
 
 照合は fuel つきで、fuel が切れたときと、`*` などの繰り返しの1回が空に当たったとき（Onigmo は空の繰り返しを特別に扱う）は
 「決めない」（`MRes.stuck`、評価器は意味論の対象外にする）。評価器（`Eval.lean` の `reStrSend` ほか）が使う。
@@ -46,6 +49,9 @@ inductive ReNode where
   | behind : Bool → Nat → ReNode → ReNode
   /-- 後方参照 `\1`〜`\9`・`\k<名前>`（g 番目の組と同じ文字の並び）。 -/
   | bref : Nat → ReNode
+  /-- 中に書くオプション（`(?i-m:…)`・`(?i)`）: `i`・`m` を、`some` なら付けるか外すかに変えて a を照合する（`none` はそのまま）。
+  `x` は読み取りだけで使うので、木には残さない。 -/
+  | opt : Option Bool → Option Bool → ReNode → ReNode
   deriving Repr, Inhabited
 
 /-! ## 文字の種類（ASCII） -/
@@ -208,13 +214,28 @@ def reSkipX : List Char → List Char
   | '#' :: _ => []
   | cs => cs
 
+/-- 中に書くオプションの文字の並び（`imx` のどれかが0個以上、あれば `-` と `imx` のどれかが0個以上）を、`)` か `:` の前まで読む。
+返すのは `i`・`m`・`x` のそれぞれを付けるか外すか（書いていなければ none）と、`)` か `:` から始まる残り。`imx` でない文字（`a`・`d`・`u` など）は読まない。 -/
+def reOptFlags (cs : List Char) : Option ((Option Bool × Option Bool × Option Bool) × List Char) :=
+  let isFlag (c : Char) := c == 'i' || c == 'm' || c == 'x'
+  let on := cs.takeWhile isFlag
+  let r := cs.drop on.length
+  let (off, r) := match r with
+    | '-' :: r => (r.takeWhile isFlag, r.drop (r.takeWhile isFlag).length)
+    | r => ([], r)
+  -- 後に書いた方が勝つ（`(?i-i)` は外す）
+  let fl (c : Char) : Option Bool := if off.contains c then some false else if on.contains c then some true else none
+  match r with
+  | ')' :: _ | ':' :: _ => some ((fl 'i', fl 'm', fl 'x'), r)
+  | _ => none
+
 mutual
 /-- 後読みの中に書けるもの（長さが決まる木）の長さ。組・先読み・後読み・後方参照・`\z`・`\Z`・長さの決まらない繰り返しと、
 枝の長さが違う `|`（後読みのいちばん外の `|` は枝ごとに分ける）は none（Onigmo が断るものを含めて、読まない側に倒す）。 -/
 def ReNode.fixLen : ReNode → Option Nat
   | .ch _ | .any | .cls _ _ => some 1
   | .bol | .eol | .bos | .wordB _ => some 0
-  | .group none a => a.fixLen
+  | .group none a | .opt _ _ a => a.fixLen
   | .cat as => (reFixLens as).map List.sum
   | .alt as => match reFixLens as with
     | some (l :: ls) => if ls.all (· == l) then some l else none
@@ -263,11 +284,19 @@ def reCat (named ext : Bool) : Nat → List Char → List String → List ReNode
   | 0, _, _, _ => none
   | fuel + 1, cs0, ns, acc =>
     let cs := if ext then reSkipX cs0 else cs0
-    match cs with
-    | [] => some (.cat acc.reverse, [], ns)
-    | '|' :: _ => some (.cat acc.reverse, cs, ns)
-    | ')' :: _ => some (.cat acc.reverse, cs, ns)
-    | _ =>
+    -- `(?imx-imx)`: 囲む組の終わりまで（後ろの `|` の枝も含めて）を、そのオプションで読む（Onigmo。`/a(?i)b|c/` は `a(?i:b|c)`）
+    let flagsHere : Option ((Option Bool × Option Bool × Option Bool) × List Char) := match cs with
+      | '(' :: '?' :: r => match reOptFlags r with
+        | some (f, ')' :: r) => some (f, r)
+        | _ => none
+      | _ => none
+    match cs, flagsHere with
+    | [], _ => some (.cat acc.reverse, [], ns)
+    | '|' :: _, _ => some (.cat acc.reverse, cs, ns)
+    | ')' :: _, _ => some (.cat acc.reverse, cs, ns)
+    | _, some ((ic, ml, xx), r) =>
+      (reAlt named (xx.getD ext) fuel r ns).map (fun (b, r, ns) => (.cat (acc.reverse ++ [.opt ic ml b]), r, ns))
+    | _, none =>
       match reAtom named ext fuel cs ns with
       | none => none
       | some (a, r, ns) =>
@@ -293,7 +322,7 @@ def reAtom (named ext : Bool) : Nat → List Char → List String → Option (Re
         | some (a, ')' :: r, ns2) => some (.group (some ns1.length) a, r, ns2)
         | _ => none
     -- 組にならない括弧の中身（`(?:…)`・先読み・後読み）。後読みの中は組を開かない
-    let inner (r : List Char) : Option (ReNode × List Char × List String) :=
+    let inner (r : List Char) (ext : Bool := ext) : Option (ReNode × List Char × List String) :=
       match reAlt named ext fuel r ns with
       | some (a, ')' :: r, ns) => some (a, r, ns)
       | _ => none
@@ -311,7 +340,11 @@ def reAtom (named ext : Bool) : Nat → List Char → List String → Option (Re
       (inner r).bind (fun (a, r, ns2) => if ns2.length == ns.length then (reBehind true a).map (·, r, ns2) else none)
     | '(' :: '?' :: '<' :: r => (reGroupName '>' r).bind (fun (nm, r) => open_ nm r)
     | '(' :: '?' :: '\'' :: r => (reGroupName '\'' r).bind (fun (nm, r) => open_ nm r)
-    | '(' :: '?' :: _ => none
+    | '(' :: '?' :: r =>
+      -- `(?imx-imx:…)`: 中だけそのオプション
+      match reOptFlags r with
+      | some ((ic, ml, xx), ':' :: r) => (inner r (xx.getD ext)).map (fun (a, r, ns) => (.opt ic ml a, r, ns))
+      | _ => none
     | '(' :: r =>
       if named then (inner r).map (fun (a, r, ns) => (.group none a, r, ns))
       else open_ "" r
@@ -343,7 +376,7 @@ mutual
 /-- 木の中の後方参照の番号の最大（なければ 0）。 -/
 def ReNode.maxBref : ReNode → Nat
   | .bref g => g
-  | .group _ a | .ahead _ a | .behind _ _ a | .rep a _ _ _ => a.maxBref
+  | .group _ a | .ahead _ a | .behind _ _ a | .rep a _ _ _ | .opt _ _ a => a.maxBref
   | .cat as | .alt as => reMaxBrefs as
   | _ => 0
 termination_by structural n => n
@@ -448,6 +481,8 @@ def reM (cx : ReCtx) : Nat → ReNode → Nat → ReCaps → (Nat → ReCaps →
           k (i + t.length) caps
         else .fail
       | _ => .fail
+    -- 中に書くオプションは a の中だけ（続き k は外のオプションのまま）
+    | .opt ic ml a => reM { cx with icase := ic.getD cx.icase, multi := ml.getD cx.multi } fuel a i caps k
     | .rep a m mx g =>
       match m with
       | m + 1 => reM cx fuel a i caps (fun j c => reM cx fuel (.rep a m (mx.map (· - 1)) g) j c k)
@@ -467,7 +502,7 @@ def reM (cx : ReCtx) : Nat → ReNode → Nat → ReCaps → (Nat → ReCaps →
 
 /-- 木の大きさ（繰り返しの回数の上限を掛けたもの）。fuel を決めるのに使う。 -/
 def ReNode.weight : ReNode → Nat
-  | .group _ a | .ahead _ a | .behind _ _ a => a.weight + 1
+  | .group _ a | .ahead _ a | .behind _ _ a | .opt _ _ a => a.weight + 1
   | .cat as => (as.map ReNode.weight).sum + 1
   | .alt as => (as.map ReNode.weight).sum + 1
   | .rep a m mx _ => (a.weight + 1) * (max m (mx.getD 0) + 2)
