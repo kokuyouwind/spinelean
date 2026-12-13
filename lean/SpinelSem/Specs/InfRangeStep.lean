@@ -288,7 +288,7 @@ theorem first_under_call (ms : Methods) (hf : ms.find? "first_under" = some InfR
   rw [InfRangeStep.Code.«first_under_eq»]
   simp only [InfRangeStep.Code.«first_under», RubyM.bind_run, var_run, List.zip, floatLitM_run,
     lit_run (fits_zero' c.mode), bindO_ok, assign_run]
-  simp only [neg, liftE, negOne_eval, bindO_ok]
+  simp only [neg, negO_float, liftE, negOne_eval, bindO_ok]
   rw [binop_run _ _ _ (by intro _ _ h; cases h), div_zero_neginf]
   simp only [liftE, bindO_ok]
   have hE : Env.set (List.zipWith Prod.mk InfRangeStep.«first_under».params [Value.int a, Value.int d, Value.int lim]) "ninf"
@@ -335,7 +335,7 @@ theorem neg_cover_call (ms : Methods) (hf : ms.find? "neg_cover" = some InfRange
     ⟨{ st with env := [("ninf", .float (-Float.Model.inf)), ("b", .int b), ("x", .int x)] }, ?_, rfl, rfl⟩
   rw [InfRangeStep.Code.«neg_cover_eq»]
   simp only [InfRangeStep.Code.«neg_cover», RubyM.bind_run, var_run, List.zip, floatLitM_run,
-    lit_run (fits_zero' c.mode), bindO_ok, assign_run, neg, liftE, negOne_eval]
+    lit_run (fits_zero' c.mode), bindO_ok, assign_run, neg, negO_float, liftE, negOne_eval]
   rw [binop_run _ _ _ (by intro _ _ h; cases h), div_zero_neginf]
   simp only [liftE, bindO_ok]
   have hE : Env.set (List.zipWith Prod.mk InfRangeStep.«neg_cover».params [Value.int b, Value.int x]) "ninf"
@@ -356,7 +356,7 @@ theorem neg_include_excl_call (ms : Methods) (hf : ms.find? "neg_include_excl" =
     ⟨{ st with env := [("ninf", .float (-Float.Model.inf)), ("b", .int b), ("x", .int x)] }, ?_, rfl, rfl⟩
   rw [InfRangeStep.Code.«neg_include_excl_eq»]
   simp only [InfRangeStep.Code.«neg_include_excl», RubyM.bind_run, var_run, List.zip, floatLitM_run,
-    lit_run (fits_zero' c.mode), bindO_ok, assign_run, neg, liftE, negOne_eval]
+    lit_run (fits_zero' c.mode), bindO_ok, assign_run, neg, negO_float, liftE, negOne_eval]
   rw [binop_run _ _ _ (by intro _ _ h; cases h), div_zero_neginf]
   simp only [liftE, bindO_ok]
   have hE : Env.set (List.zipWith Prod.mk InfRangeStep.«neg_include_excl».params [Value.int b, Value.int x]) "ninf"
@@ -378,7 +378,7 @@ theorem neg_each_count_call (ms : Methods) (hf : ms.find? "neg_each_count" = som
   refine table_call_pure' (m := InfRangeStep.«neg_each_count») hf rfl ⟨{ st with env := E }, ?_, rfl, rfl⟩
   rw [InfRangeStep.Code.«neg_each_count_eq»]
   simp only [InfRangeStep.Code.«neg_each_count», RubyM.bind_run, var_run, List.zip, floatLitM_run,
-    lit_run (fits_zero' c.mode), bindO_ok, assign_run, neg, liftE, negOne_eval]
+    lit_run (fits_zero' c.mode), bindO_ok, assign_run, neg, negO_float, liftE, negOne_eval]
   rw [binop_run _ _ _ (by intro _ _ h; cases h), div_zero_neginf]
   simp only [liftE, bindO_ok]
   have hE : Env.set (Env.set (List.zipWith Prod.mk InfRangeStep.«neg_each_count».params [Value.int a]) "ninf"

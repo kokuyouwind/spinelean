@@ -6,8 +6,8 @@
 
 | | 割合 | | 🟢 | 🟡 | 🔴 | ⚪ |
 | --- | ---: | --- | ---: | ---: | ---: | ---: |
-| 文法要素 | 70.9% | `███████░░░` | 61 | 0 | 23 | 2 |
-| クラスとメソッド | 55.7% | `██████░░░░` | 613 | 21 | 533 | 231 |
+| 文法要素 | 76.7% | `████████░░` | 64 | 0 | 20 | 2 |
+| クラスとメソッド | 57.3% | `██████░░░░` | 646 | 28 | 505 | 219 |
 
 ## 文法要素
 
@@ -18,11 +18,11 @@
 | ブロック | 85.7% | `█████████░` | 6 | 0 | 1 | 0 |
 | ブロックのメソッド | 100.0% | `██████████` | 13 | 0 | 0 | 0 |
 | 例外 | 100.0% | `██████████` | 4 | 0 | 0 | 0 |
-| 型 | 41.7% | `████░░░░░░` | 10 | 0 | 14 | 1 |
+| 型 | 50.0% | `█████░░░░░` | 12 | 0 | 12 | 1 |
 | 表示 | 50.0% | `█████░░░░░` | 1 | 0 | 1 | 0 |
 | グローバル変数 | 100.0% | `██████████` | 1 | 0 | 0 | 0 |
 | 文字列 | 100.0% | `██████████` | 4 | 0 | 0 | 0 |
-| 正規表現 | 0.0% | `░░░░░░░░░░` | 0 | 0 | 1 | 0 |
+| 正規表現 | 100.0% | `██████████` | 1 | 0 | 0 | 0 |
 | 入出力 | 42.9% | `████░░░░░░` | 3 | 0 | 4 | 0 |
 | FFI | — | `░░░░░░░░░░` | 0 | 0 | 0 | 1 |
 
@@ -106,7 +106,7 @@
 
 </details>
 
-<details><summary><b>型</b> 41.7% <code>████░░░░░░</code></summary>
+<details><summary><b>型</b> 50.0% <code>█████░░░░░</code></summary>
 
 | 項目 | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -124,8 +124,8 @@
 | Time | 🔴 未 | 0 / 1 | constant method Time.now |
 | StringIO | 🔴 未 | 0 / 1 | Kernel のメソッド `require` は spinelean の Ruby にありません |
 | File | 🔴 未 | 0 / 1 | constant method File.write |
-| Regexp | 🔴 未 | 0 / 1 | Prism::RegularExpressionNode |
-| MatchData | 🔴 未 | 0 / 1 | Prism::RegularExpressionNode |
+| Regexp | 🟢 済 | 1 / 1 |  |
+| MatchData | 🟢 済 | 1 / 1 |  |
 | Complex | 🔴 未 | 0 / 1 | Kernel のメソッド `Complex` は spinelean の Ruby にありません |
 | Rational | 🔴 未 | 0 / 1 | Kernel のメソッド `Rational` は spinelean の Ruby にありません |
 | Set | 🔴 未 | 0 / 1 | Kernel のメソッド `require` は spinelean の Ruby にありません |
@@ -166,11 +166,11 @@
 
 </details>
 
-<details><summary><b>正規表現</b> 0.0% <code>░░░░░░░░░░</code></summary>
+<details><summary><b>正規表現</b> 100.0% <code>██████████</code></summary>
 
 | 項目 | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
-| =~・$1・gsub・sub・scan・split(/re/) | 🔴 未 | 0 / 3 | Prism::RegularExpressionNode |
+| =~・$1・gsub・sub・scan・split(/re/) | 🟢 済 | 3 / 3 |  |
 
 </details>
 
@@ -200,24 +200,24 @@
 
 | | 割合 | | 🟢 | 🟡 | 🔴 | ⚪ |
 | --- | ---: | --- | ---: | ---: | ---: | ---: |
-| Integer | 93.7% | `█████████░` | 81 | 0 | 5 | 6 |
-| Float | 91.2% | `█████████░` | 58 | 0 | 5 | 4 |
-| String | 90.5% | `█████████░` | 111 | 6 | 10 | 12 |
-| Symbol | 88.6% | `█████████░` | 29 | 0 | 4 | 2 |
-| Array | 98.9% | `██████████` | 119 | 2 | 0 | 17 |
+| Integer | 93.9% | `█████████░` | 84 | 0 | 5 | 3 |
+| Float | 91.4% | `█████████░` | 60 | 0 | 5 | 2 |
+| String | 91.7% | `█████████░` | 115 | 6 | 8 | 10 |
+| Symbol | 91.4% | `█████████░` | 30 | 0 | 3 | 2 |
+| Array | 91.3% | `█████████░` | 109 | 7 | 5 | 17 |
 | Hash | 90.6% | `█████████░` | 93 | 8 | 5 | 15 |
 | Range | 96.5% | `██████████` | 61 | 1 | 1 | 12 |
-| NilClass | 50.0% | `█████░░░░░` | 8 | 0 | 7 | 1 |
+| NilClass | 56.2% | `██████░░░░` | 9 | 0 | 6 | 1 |
 | TrueClass | 100.0% | `██████████` | 6 | 0 | 0 | 1 |
 | Proc | 25.0% | `███░░░░░░░` | 2 | 0 | 8 | 7 |
 | Kernel | 43.8% | `████░░░░░░` | 2 | 1 | 6 | 0 |
 | Enumerator | 75.7% | `████████░░` | 43 | 3 | 10 | 14 |
 | Struct | 0.0% | `░░░░░░░░░░` | 0 | 0 | 63 | 10 |
 | Exception | 0.0% | `░░░░░░░░░░` | 0 | 0 | 8 | 3 |
-| Regexp | 0.0% | `░░░░░░░░░░` | 0 | 0 | 16 | 1 |
-| MatchData | 0.0% | `░░░░░░░░░░` | 0 | 0 | 24 | 1 |
-| Complex | 0.0% | `░░░░░░░░░░` | 0 | 0 | 33 | 10 |
-| Rational | 0.0% | `░░░░░░░░░░` | 0 | 0 | 57 | 5 |
+| Regexp | 72.2% | `███████░░░` | 12 | 1 | 4 | 0 |
+| MatchData | 84.0% | `████████░░` | 20 | 1 | 3 | 1 |
+| Complex | 0.0% | `░░░░░░░░░░` | 0 | 0 | 35 | 8 |
+| Rational | 0.0% | `░░░░░░░░░░` | 0 | 0 | 59 | 3 |
 | Set | 0.0% | `░░░░░░░░░░` | 0 | 0 | 98 | 11 |
 | Time | 0.0% | `░░░░░░░░░░` | 0 | 0 | 61 | 8 |
 | StringIO | 0.0% | `░░░░░░░░░░` | 0 | 0 | 71 | 37 |
@@ -229,7 +229,7 @@
 | Fiber | 0.0% | `░░░░░░░░░░` | 0 | 0 | 2 | 8 |
 | Thread | 0.0% | `░░░░░░░░░░` | 0 | 0 | 8 | 24 |
 
-<details><summary><b>Integer</b> 93.7% <code>█████████░</code></summary>
+<details><summary><b>Integer</b> 93.9% <code>█████████░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -239,7 +239,7 @@
 | `**` | 🟢 済 | 1 / 1 |  |
 | `+` | 🟢 済 | 1 / 1 |  |
 | `-` | 🟢 済 | 1 / 1 |  |
-| `-@` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
+| `-@` | 🟢 済 | 1 / 1 |  |
 | `/` | 🟢 済 | 1 / 1 |  |
 | `<` | 🟢 済 | 1 / 1 |  |
 | `<<` | 🟢 済 | 1 / 1 |  |
@@ -297,8 +297,8 @@
 | `upto` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `zero?` | 🟢 済 | 1 / 1 |  |
 | `\|` | 🟢 済 | 1 / 1 |  |
-| `~` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `+@` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
+| `~` | 🟢 済 | 1 / 1 |  |
+| `+@` | 🟢 済 | 1 / 1 |  |
 | `abs2` | 🟢 済 | 1 / 1 |  |
 | `angle` | 🟢 済 | 1 / 1 |  |
 | `arg` | 🟢 済 | 1 / 1 |  |
@@ -328,7 +328,7 @@
 
 </details>
 
-<details><summary><b>Float</b> 91.2% <code>█████████░</code></summary>
+<details><summary><b>Float</b> 91.4% <code>█████████░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -337,7 +337,7 @@
 | `**` | 🔴 未 | 0 / 1 | `p(x ** 1.5)` 意味論の対象外 |
 | `+` | 🟢 済 | 1 / 1 |  |
 | `-` | 🟢 済 | 1 / 1 |  |
-| `-@` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
+| `-@` | 🟢 済 | 1 / 1 |  |
 | `/` | 🟢 済 | 1 / 1 |  |
 | `<` | 🟢 済 | 1 / 1 |  |
 | `<=` | 🟢 済 | 1 / 1 |  |
@@ -378,7 +378,7 @@
 | `to_s` | 🟢 済 | 1 / 1 |  |
 | `truncate` | 🟢 済 | 2 / 2 |  |
 | `zero?` | 🟢 済 | 1 / 1 |  |
-| `+@` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
+| `+@` | 🟢 済 | 1 / 1 |  |
 | `abs2` | 🟢 済 | 1 / 1 |  |
 | `between?` | 🟢 済 | 1 / 1 |  |
 | `clamp` | 🟢 済 | 1 / 1 |  |
@@ -402,20 +402,20 @@
 
 </details>
 
-<details><summary><b>String</b> 90.5% <code>█████████░</code></summary>
+<details><summary><b>String</b> 91.7% <code>█████████░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
 | `%` | 🟢 済 | 1 / 1 |  |
 | `*` | 🟢 済 | 1 / 1 |  |
 | `+` | 🟢 済 | 1 / 1 |  |
-| `+@` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `-@` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
+| `+@` | 🟢 済 | 1 / 1 |  |
+| `-@` | 🟢 済 | 1 / 1 |  |
 | `<<` | 🟢 済 | 1 / 1 |  |
 | `<=>` | 🟢 済 | 1 / 1 |  |
 | `==` | 🟢 済 | 1 / 1 |  |
 | `===` | 🟢 済 | 1 / 1 |  |
-| `=~` | 🔴 未 | 0 / 1 | `p(x =~ /l/)` Prism::RegularExpressionNode |
+| `=~` | 🟢 済 | 1 / 1 |  |
 | `[]` | 🟢 済 | 1 / 1 |  |
 | `[]=` | 🟢 済 | 1 / 1 |  |
 | `append_as_bytes` | 🟢 済 | 3 / 3 |  |
@@ -480,7 +480,7 @@
 | `ljust` | 🟢 済 | 2 / 2 |  |
 | `lstrip` | 🟢 済 | 3 / 3 |  |
 | `lstrip!` | 🟢 済 | 3 / 3 |  |
-| `match` | 🔴 未 | 0 / 1 | `p(x.match("l"))` 組み込みメソッド `match` は spinelean の Ruby にありません |
+| `match` | 🟢 済 | 1 / 1 |  |
 | `match?` | 🟢 済 | 1 / 1 |  |
 | `next` | 🟢 済 | 1 / 1 |  |
 | `next!` | 🟢 済 | 1 / 1 |  |
@@ -548,7 +548,7 @@
 
 </details>
 
-<details><summary><b>Symbol</b> 88.6% <code>█████████░</code></summary>
+<details><summary><b>Symbol</b> 91.4% <code>█████████░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -568,7 +568,7 @@
 | `inspect` | 🟢 済 | 1 / 1 |  |
 | `intern` | 🔴 未 | 0 / 1 | `p(x.intern)` 意味論の対象外 |
 | `length` | 🟢 済 | 1 / 1 |  |
-| `match` | 🔴 未 | 0 / 1 | `p(x.match("l"))` 組み込みメソッド `match` は spinelean の Ruby にありません |
+| `match` | 🟢 済 | 1 / 1 |  |
 | `match?` | 🔴 未 | 0 / 1 | `p(x.match?("l"))` 意味論の対象外 |
 | `name` | 🟢 済 | 1 / 1 |  |
 | `next` | 🟢 済 | 1 / 1 |  |
@@ -590,7 +590,7 @@
 
 </details>
 
-<details><summary><b>Array</b> 98.9% <code>██████████</code></summary>
+<details><summary><b>Array</b> 91.3% <code>█████████░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -603,8 +603,8 @@
 | `==` | 🟢 済 | 1 / 1 |  |
 | `[]` | 🟢 済 | 2 / 2 |  |
 | `[]=` | 🟢 済 | 1 / 1 |  |
-| `all?` | 🟢 済 | 3 / 3 |  |
-| `any?` | 🟢 済 | 3 / 3 |  |
+| `all?` | 🟡 一部 | 2 / 3 | `p(x.all?([1, 4]))` 意味論の対象外 |
+| `any?` | 🟡 一部 | 2 / 3 | `p(x.any?([1, 4]))` 意味論の対象外 |
 | `append` | 🟢 済 | 3 / 3 |  |
 | `assoc` | 🟢 済 | 1 / 1 |  |
 | `at` | 🟢 済 | 1 / 1 |  |
@@ -633,8 +633,8 @@
 | `empty?` | 🟢 済 | 1 / 1 |  |
 | `eql?` | 🟢 済 | 1 / 1 |  |
 | `fetch` | 🟢 済 | 2 / 2 |  |
-| `fetch_values` | 🟢 済 | 2 / 2 |  |
-| `fill` | 🟢 済 | 3 / 3 |  |
+| `fetch_values` | 🔴 未 | 0 / 2 | `p(x.fetch_values)` 意味論の対象外 |
+| `fill` | 🟡 一部 | 1 / 3 | `p(x.fill(2, 3))` 意味論の対象外 |
 | `filter` | 🟢 済 | 1 / 1 |  |
 | `filter!` | 🟢 済 | 1 / 1 |  |
 | `find` | 🟢 済 | 1 / 1 |  |
@@ -657,8 +657,8 @@
 | `max` | 🟢 済 | 3 / 3 |  |
 | `min` | 🟢 済 | 3 / 3 |  |
 | `minmax` | 🟢 済 | 1 / 1 |  |
-| `none?` | 🟢 済 | 3 / 3 |  |
-| `one?` | 🟢 済 | 3 / 3 |  |
+| `none?` | 🟡 一部 | 2 / 3 | `p(x.none?([1, 4]))` 意味論の対象外 |
+| `one?` | 🟡 一部 | 1 / 3 | `p(x.one?([1, 4]))` 意味論の対象外 |
 | `pack` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `permutation` | 🟢 済 | 1 / 1 |  |
 | `pop` | 🟢 済 | 2 / 2 |  |
@@ -674,7 +674,7 @@
 | `reverse` | 🟢 済 | 1 / 1 |  |
 | `reverse!` | 🟢 済 | 1 / 1 |  |
 | `reverse_each` | 🟢 済 | 1 / 1 |  |
-| `rfind` | 🟢 済 | 1 / 1 |  |
+| `rfind` | 🔴 未 | 0 / 1 | `p(x.rfind { \|v\| v })` ブロックつきの `rfind` は spinelean の Ruby にありません |
 | `rindex` | 🟢 済 | 2 / 2 |  |
 | `rotate` | 🟢 済 | 2 / 2 |  |
 | `rotate!` | 🟢 済 | 2 / 2 |  |
@@ -685,7 +685,7 @@
 | `slice` | 🟢 済 | 2 / 2 |  |
 | `slice!` | 🟢 済 | 2 / 2 |  |
 | `sort` | 🟡 一部 | 1 / 2 | `p(x.sort { \|v\| v })` 意味論の対象外 |
-| `sort!` | 🟡 一部 | 1 / 2 | `p(x.sort! { \|v\| v })` 意味論の対象外 |
+| `sort!` | 🟡 一部 | 1 / 2 | `p(x.sort! { \|v\| v })` ブロックつきの `sort!` は spinelean の Ruby にありません |
 | `sort_by!` | 🟢 済 | 1 / 1 |  |
 | `sum` | 🟢 済 | 3 / 3 |  |
 | `take` | 🟢 済 | 1 / 1 |  |
@@ -706,7 +706,7 @@
 | `chunk_while` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `collect_concat` | 🟢 済 | 1 / 1 |  |
 | `each_cons` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `each_entry` | 🟢 済 | 1 / 1 |  |
+| `each_entry` | 🔴 未 | 0 / 1 | `p(x.each_entry { \|v\| v })` 意味論の対象外 |
 | `each_slice` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `each_with_index` | 🟢 済 | 1 / 1 |  |
 | `each_with_object` | 🟢 済 | 1 / 1 |  |
@@ -714,8 +714,8 @@
 | `filter_map` | 🟢 済 | 1 / 1 |  |
 | `find_all` | 🟢 済 | 1 / 1 |  |
 | `flat_map` | 🟢 済 | 1 / 1 |  |
-| `grep` | 🟢 済 | 1 / 1 |  |
-| `grep_v` | 🟢 済 | 2 / 2 |  |
+| `grep` | 🔴 未 | 0 / 1 | `p(x.grep([1, 4]))` 意味論の対象外 |
+| `grep_v` | 🔴 未 | 0 / 2 | `p(x.grep_v([1, 4]))` 意味論の対象外 |
 | `group_by` | 🟢 済 | 1 / 1 |  |
 | `inject` | 🟢 済 | 1 / 1 |  |
 | `lazy` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
@@ -945,13 +945,13 @@
 
 </details>
 
-<details><summary><b>NilClass</b> 50.0% <code>█████░░░░░</code></summary>
+<details><summary><b>NilClass</b> 56.2% <code>██████░░░░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
 | `&` | 🟢 済 | 1 / 1 |  |
 | `===` | 🟢 済 | 1 / 1 |  |
-| `=~` | 🔴 未 | 0 / 1 | `p(x =~ nil)` 組み込みメソッド `=~` は spinelean の Ruby にありません |
+| `=~` | 🟢 済 | 1 / 1 |  |
 | `^` | 🟢 済 | 1 / 1 |  |
 | `inspect` | 🟢 済 | 1 / 1 |  |
 | `nil?` | 🔴 未 | 0 / 1 | `p(x.nil?)` 組み込みメソッド `nil?` は spinelean の Ruby にありません |
@@ -1197,59 +1197,59 @@
 
 </details>
 
-<details><summary><b>Regexp</b> 0.0% <code>░░░░░░░░░░</code></summary>
+<details><summary><b>Regexp</b> 72.2% <code>███████░░░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
-| `==` | 🔴 未 | 0 / 1 | `p(x == "hello")` Prism::RegularExpressionNode |
-| `===` | 🔴 未 | 0 / 1 | `p(x === "hello")` Prism::RegularExpressionNode |
-| `=~` | 🔴 未 | 0 / 1 | `p(x =~ "hello")` Prism::RegularExpressionNode |
-| `casefold?` | 🔴 未 | 0 / 1 | `p(x.casefold?)` Prism::RegularExpressionNode |
-| `encoding` | 🔴 未 | 0 / 1 | `p(x.encoding)` Prism::RegularExpressionNode |
-| `eql?` | 🔴 未 | 0 / 1 | `p(x.eql?("hello"))` Prism::RegularExpressionNode |
-| `fixed_encoding?` | 🔴 未 | 0 / 1 | `p(x.fixed_encoding?)` Prism::RegularExpressionNode |
-| `inspect` | 🔴 未 | 0 / 1 | `p(x.inspect)` Prism::RegularExpressionNode |
-| `match` | 🔴 未 | 0 / 2 | `p(x.match("hello"))` Prism::RegularExpressionNode |
-| `match?` | 🔴 未 | 0 / 1 | `p(x.match?("hello"))` Prism::RegularExpressionNode |
-| `named_captures` | 🔴 未 | 0 / 1 | `p(x.named_captures)` Prism::RegularExpressionNode |
-| `names` | 🔴 未 | 0 / 1 | `p(x.names)` Prism::RegularExpressionNode |
-| `options` | 🔴 未 | 0 / 1 | `p(x.options)` Prism::RegularExpressionNode |
-| `source` | 🔴 未 | 0 / 1 | `p(x.source)` Prism::RegularExpressionNode |
-| `timeout` | 🔴 未 | 0 / 1 | `p(x.timeout)` Prism::RegularExpressionNode |
-| `to_s` | 🔴 未 | 0 / 1 | `p(x.to_s)` Prism::RegularExpressionNode |
-| `~` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
+| `==` | 🟢 済 | 1 / 1 |  |
+| `===` | 🟢 済 | 1 / 1 |  |
+| `=~` | 🟢 済 | 1 / 1 |  |
+| `casefold?` | 🟢 済 | 1 / 1 |  |
+| `encoding` | 🔴 未 | 0 / 1 | `p(x.encoding)` 組み込みメソッド `encoding` は spinelean の Ruby にありません |
+| `eql?` | 🟢 済 | 1 / 1 |  |
+| `fixed_encoding?` | 🟢 済 | 1 / 1 |  |
+| `inspect` | 🟢 済 | 1 / 1 |  |
+| `match` | 🟡 一部 | 1 / 2 | `p(x.match("hello") { \|v\| v })` ブロックつきの `match` は spinelean の Ruby にありません |
+| `match?` | 🟢 済 | 1 / 1 |  |
+| `named_captures` | 🔴 未 | 0 / 1 | `p(x.named_captures)` 意味論の対象外 |
+| `names` | 🟢 済 | 1 / 1 |  |
+| `options` | 🟢 済 | 1 / 1 |  |
+| `source` | 🟢 済 | 1 / 1 |  |
+| `timeout` | 🔴 未 | 0 / 1 | `p(x.timeout)` 組み込みメソッド `timeout` は spinelean の Ruby にありません |
+| `to_s` | 🟢 済 | 1 / 1 |  |
+| `~` | 🔴 未 | 0 / 1 | `p(~x)` 意味論の対象外 |
 
 </details>
 
-<details><summary><b>MatchData</b> 0.0% <code>░░░░░░░░░░</code></summary>
+<details><summary><b>MatchData</b> 84.0% <code>████████░░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
-| `==` | 🔴 未 | 0 / 1 | `p(x == 1)` Prism::RegularExpressionNode |
-| `[]` | 🔴 未 | 0 / 2 | `p(x[1])` Prism::RegularExpressionNode |
-| `begin` | 🔴 未 | 0 / 1 | `p(x.begin(1))` Prism::RegularExpressionNode |
-| `bytebegin` | 🔴 未 | 0 / 1 | `p(x.bytebegin(1))` Prism::RegularExpressionNode |
-| `byteend` | 🔴 未 | 0 / 1 | `p(x.byteend(1))` Prism::RegularExpressionNode |
-| `byteoffset` | 🔴 未 | 0 / 1 | `p(x.byteoffset(1))` Prism::RegularExpressionNode |
-| `captures` | 🔴 未 | 0 / 1 | `p(x.captures)` Prism::RegularExpressionNode |
-| `deconstruct` | 🔴 未 | 0 / 1 | `p(x.deconstruct)` Prism::RegularExpressionNode |
+| `==` | 🟢 済 | 1 / 1 |  |
+| `[]` | 🟡 一部 | 1 / 2 | `p(x[1, 0])` ArgumentError |
+| `begin` | 🟢 済 | 1 / 1 |  |
+| `bytebegin` | 🔴 未 | 0 / 1 | `p(x.bytebegin(1))` 組み込みメソッド `bytebegin` は spinelean の Ruby にありません |
+| `byteend` | 🔴 未 | 0 / 1 | `p(x.byteend(1))` 組み込みメソッド `byteend` は spinelean の Ruby にありません |
+| `byteoffset` | 🟢 済 | 1 / 1 |  |
+| `captures` | 🟢 済 | 1 / 1 |  |
+| `deconstruct` | 🟢 済 | 1 / 1 |  |
 | `deconstruct_keys` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `end` | 🔴 未 | 0 / 1 | `p(x.end(1))` Prism::RegularExpressionNode |
-| `eql?` | 🔴 未 | 0 / 1 | `p(x.eql?(1))` Prism::RegularExpressionNode |
-| `inspect` | 🔴 未 | 0 / 1 | `p(x.inspect)` Prism::RegularExpressionNode |
-| `length` | 🔴 未 | 0 / 1 | `p(x.length)` Prism::RegularExpressionNode |
-| `match` | 🔴 未 | 0 / 1 | `p(x.match(1))` Prism::RegularExpressionNode |
-| `match_length` | 🔴 未 | 0 / 1 | `p(x.match_length(1))` Prism::RegularExpressionNode |
-| `named_captures` | 🔴 未 | 0 / 1 | `p(x.named_captures)` Prism::RegularExpressionNode |
-| `names` | 🔴 未 | 0 / 1 | `p(x.names)` Prism::RegularExpressionNode |
-| `offset` | 🔴 未 | 0 / 1 | `p(x.offset(1))` Prism::RegularExpressionNode |
-| `post_match` | 🔴 未 | 0 / 1 | `p(x.post_match)` Prism::RegularExpressionNode |
-| `pre_match` | 🔴 未 | 0 / 1 | `p(x.pre_match)` Prism::RegularExpressionNode |
-| `regexp` | 🔴 未 | 0 / 1 | `p(x.regexp)` Prism::RegularExpressionNode |
-| `size` | 🔴 未 | 0 / 1 | `p(x.size)` Prism::RegularExpressionNode |
-| `string` | 🔴 未 | 0 / 1 | `p(x.string)` Prism::RegularExpressionNode |
-| `to_a` | 🔴 未 | 0 / 1 | `p(x.to_a)` Prism::RegularExpressionNode |
-| `to_s` | 🔴 未 | 0 / 1 | `p(x.to_s)` Prism::RegularExpressionNode |
+| `end` | 🟢 済 | 1 / 1 |  |
+| `eql?` | 🟢 済 | 1 / 1 |  |
+| `inspect` | 🟢 済 | 1 / 1 |  |
+| `length` | 🟢 済 | 1 / 1 |  |
+| `match` | 🟢 済 | 1 / 1 |  |
+| `match_length` | 🟢 済 | 1 / 1 |  |
+| `named_captures` | 🔴 未 | 0 / 1 | `p(x.named_captures)` 意味論の対象外 |
+| `names` | 🟢 済 | 1 / 1 |  |
+| `offset` | 🟢 済 | 1 / 1 |  |
+| `post_match` | 🟢 済 | 1 / 1 |  |
+| `pre_match` | 🟢 済 | 1 / 1 |  |
+| `regexp` | 🟢 済 | 1 / 1 |  |
+| `size` | 🟢 済 | 1 / 1 |  |
+| `string` | 🟢 済 | 1 / 1 |  |
+| `to_a` | 🟢 済 | 1 / 1 |  |
+| `to_s` | 🟢 済 | 1 / 1 |  |
 
 </details>
 
@@ -1260,9 +1260,9 @@
 | `*` | 🔴 未 | 0 / 1 | `p(x * Complex(3, 4))` Kernel のメソッド `Complex` は spinelean の Ruby にありません |
 | `**` | ⚪ Spinel で動かず | 0 / 0 | `p(x ** Complex(3, 4))` Spinel: 出力が CRuby と違う |
 | `+` | 🔴 未 | 0 / 1 | `p(x + Complex(3, 4))` Kernel のメソッド `Complex` は spinelean の Ruby にありません |
-| `+@` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
+| `+@` | 🔴 未 | 0 / 1 | `p(+x)` Kernel のメソッド `Complex` は spinelean の Ruby にありません |
 | `-` | 🔴 未 | 0 / 1 | `p(x - Complex(3, 4))` Kernel のメソッド `Complex` は spinelean の Ruby にありません |
-| `-@` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
+| `-@` | 🔴 未 | 0 / 1 | `p(-x)` Kernel のメソッド `Complex` は spinelean の Ruby にありません |
 | `/` | ⚪ Spinel で動かず | 0 / 0 | `p(x / Complex(3, 4))` Spinel: 出力が CRuby と違う |
 | `<=>` | 🔴 未 | 0 / 1 | `p(x <=> Complex(3, 4))` Kernel のメソッド `Complex` は spinelean の Ruby にありません |
 | `==` | 🔴 未 | 0 / 1 | `p(x == Complex(3, 4))` Kernel のメソッド `Complex` は spinelean の Ruby にありません |
@@ -1311,9 +1311,9 @@
 | `*` | 🔴 未 | 0 / 1 | `p(x * Rational(1, 2))` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
 | `**` | 🔴 未 | 0 / 1 | `p(x ** Rational(1, 2))` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
 | `+` | 🔴 未 | 0 / 1 | `p(x + Rational(1, 2))` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
-| `+@` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
+| `+@` | 🔴 未 | 0 / 1 | `p(+x)` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
 | `-` | 🔴 未 | 0 / 1 | `p(x - Rational(1, 2))` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
-| `-@` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
+| `-@` | 🔴 未 | 0 / 1 | `p(-x)` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
 | `/` | 🔴 未 | 0 / 1 | `p(x / Rational(1, 2))` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
 | `<` | 🔴 未 | 0 / 1 | `p(x < Rational(1, 2))` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
 | `<=` | 🔴 未 | 0 / 1 | `p(x <= Rational(1, 2))` Kernel のメソッド `Rational` は spinelean の Ruby にありません |

@@ -261,6 +261,7 @@ tests/programs/range_slice_cons_any_find_break.rb RangeSliceConsAnyFindBreak
 tests/programs/range_slice_cons_enumr.rb RangeSliceConsEnumr
 tests/programs/range_slice_cons_wi_off_index.rb RangeSliceConsWiOffIndex
 tests/programs/range_wi_rev_each.rb RangeWiRevEach
+tests/programs/regexp_specs.rb RegexpSpecs
 tests/programs/retry_attempts.rb RetryAttempts
 tests/programs/rev_deep_slice.rb RevDeepSlice
 tests/programs/rev_ewi_raise.rb RevEwiRaise
@@ -270,6 +271,7 @@ tests/programs/rev_wi_rev_each.rb WiRevEach
 tests/programs/rev_wi_rev_src.rb RevWiRevSrc
 tests/programs/reverse_each_next_spec.rb ReverseEachNextSpec
 tests/programs/reverse_each_spec.rb ReverseEachSpec
+tests/programs/rubyos_rubyfs.rb RubyosRubyfs
 tests/programs/run_ranges.rb RunRanges
 tests/programs/safe_nav.rb SafeNav
 tests/programs/score_card.rb ScoreCard

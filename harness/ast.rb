@@ -45,6 +45,7 @@ module SpinelAst
   # Integer の digits から gcdlcm までを足した（docs/decisions/2026-12-13-int-arrays.md）
   # Integer・Float の rect rectangular polar を足した（Float の divmod coerce は上と同じ名前。docs/decisions/2026-12-13-float-arrays.md）
   # String の dump から append_as_bytes までを足した（docs/decisions/2026-12-13-string-misc.md）
+  # 正規表現の match と、Regexp・MatchData のメソッドの source から regexp までを足した（docs/decisions/2026-12-13-regexp.md）
   SENDS = %w[length [] to_s to_i size []= push pop shift unshift prepend insert rotate rotate! to_f floor ceil round call include? member? cover? === first last truncate
              empty? key? has_key? fetch delete keys values sum count min max sort inspect
              << join reverse even? odd? zero? abs chr ord upcase downcase split chars to_sym message <=>
@@ -66,7 +67,9 @@ module SpinelAst
              ** pow numerator denominator real? real imag imaginary conj conjugate angle arg phase
              digits divmod coerce gcd lcm gcdlcm
              rect rectangular polar
-             dump dedup encode encode! scrub scrub! valid_encoding? grapheme_clusters append_as_bytes].freeze
+             dump dedup encode encode! scrub scrub! valid_encoding? grapheme_clusters append_as_bytes
+             match source options casefold? fixed_encoding? names named_captures pre_match post_match captures
+             offset byteoffset match_length string regexp].freeze
   # `to_a` をつけた形だけを読む Enumerator のメソッド
   SLICE_WHEN = %w[chunk_while slice_when chunk].freeze
   # docs/decisions/2026-12-03-enumerator-chunk.md: ブロックなしで呼ぶと Enumerator を返す組み込みのメソッドのうち、
@@ -126,6 +129,10 @@ module SpinelAst
   # ブロックを Proc にする Kernel のメソッド。`lambda` は引数の数を厳しく見る
   PROC_KERNEL = %w[proc lambda].freeze
   ATTRS = %i[attr_reader attr_writer attr_accessor].freeze
+  # `Array.new(n, v)` の v に書けるノード（リテラル・定数・ローカル変数。評価しても何も起きないもの）
+  ARRAY_NEW_FILL = [Prism::IntegerNode, Prism::FloatNode, Prism::StringNode, Prism::SymbolNode, Prism::NilNode,
+                    Prism::TrueNode, Prism::FalseNode, Prism::ConstantReadNode, Prism::ConstantPathNode,
+                    Prism::LocalVariableReadNode].freeze
   # docs/decisions/2026-12-02-raise-rescue-defaults.md: `raise C` と `rescue C` に書ける組み込みの例外クラス
   # （意味論の excParent と同じ並び）と、`is_a?` に書ける組み込みのクラスとモジュール（意味論の builtinClassNames）
   EXC_CLASSES = %w[Exception StandardError RuntimeError FrozenError ArgumentError TypeError ZeroDivisionError NameError
@@ -160,6 +167,7 @@ module SpinelAst
   # ようになるので、Ruby が値に暗黙に問い合わせる名前（変換・フック）と重なると、組み込みのクラスの値の挙動が変わる。
   # 1つ目の並びは意味論の reservedMethodNames と同じ（クラスのメンバーに定義させない名前。harness/tables_check.rb が照合する）。
   # 2つ目は、Object 全体に効くときだけ困る変換（`format("%d", true)` の to_i、`zip` の to_a、`raise obj` の exception など）。
+  # allocate もここ（トップレベルの def は Object 全体に効くので断るが、クラスのインスタンスのメソッドには定義してよい）。
   # 3つ目は、組み込みの操作が、その名前を持たない値に「応答すれば呼ぶ」形で問い合わせる名前のうち、上の2つにないもの
   # （`e.rewind` は元の配列の rewind、Enumerable の `each_slice` は size、`zip(x)` は x の each、`find(x)` は x の call、
   # Range の `each`・`count` は端の succ・integer?、Float の比較は相手の infinite?、Array・Hash の `dig` は途中の値の dig）。harness/implicit_calls_probe.rb が
@@ -168,10 +176,10 @@ module SpinelAst
   # Object・Kernel・main がすでに持つ名前（CoreMethods::OBJECT）も定義させない（top_def_name）
   TOP_RESERVED = (%w[coerce to_str to_int to_ary to_hash to_proc to_sym to_io to_path to_regexp
                      method_missing respond_to_missing? respond_to? initialize_copy initialize_clone initialize_dup
-                     puts p print raise new allocate class send __send__ public_send
+                     puts p print raise new class send __send__ public_send
                      instance_variable_get instance_variable_set freeze dup clone equal? object_id __id__
                      hash eql? inspect to_s] +
-                  %w[to_a to_h to_i to_f to_r to_c to_open exception] +
+                  %w[to_a to_h to_i to_f to_r to_c to_open exception allocate] +
                   %w[call dig each infinite? integer? rewind size succ] +
                   %w[alias and begin break case class def defined? do else elsif end ensure false for if in module next nil not or
                      redo rescue retry return self super then true undef unless until when while yield
@@ -197,7 +205,7 @@ module SpinelAst
                    rpartition scan strip! lstrip! rstrip! chomp! chop! capitalize! swapcase! squeeze! delete_prefix! delete_suffix!
                    delete! tr! tr_s! sub! gsub! reverse! succ! next! slice! each_byte each_codepoint each_line
                    dump dedup encode scrub valid_encoding? []= append_as_bytes encode! scrub! grapheme_clusters
-                   each_grapheme_cluster]
+                   each_grapheme_cluster match]
   }.freeze
   # 意味論が組み込みの値に持つメソッドの名前の全部: レシーバつきの呼び出しとして読む名前（下の call の最後の分かれ目と block_call）と、
   # 開ける組み込みのクラスのメソッド（OPEN_CLASSES。SENDS にない succ・pred は、同じ名前のメンバーを持つクラスがファイルにあるときに
@@ -333,6 +341,7 @@ module SpinelAst
     @defined_modules = []
     # レシーバつきの呼び出し `x.m` として読むメソッド名（どれかのクラスのメンバー）
     @class_methods = stmts.grep(Prism::ClassNode).flat_map { |c| class_member_names(c) }.uniq
+    @private_names = private_method_names(stmts)
     # ブロックつきの呼び出し `f(...) { }` をトップレベルのメソッドとして読む名前
     @top_methods = stmts.grep(Prism::DefNode).map { |d| d.name.to_s }.uniq
     # ファイルの中のクラスの名前と、代入している定数の名前（どちらでもない定数の参照は読まない）
@@ -412,10 +421,90 @@ module SpinelAst
     # いま読んでいる rescue の節で読んだ retry の数
     @retry_ok = false
     @retry_hits = 0
+    # `$~` を読むトップレベル（docs/decisions/2026-12-13-regexp.md）
+    @re_scope = stmts.any? { re_reads?(_1) }
     # モジュールの定義は、クラスの文と、本体の定数の代入の文の並びになる
     out = stmts.flat_map { |n| r = guard { top(n) }; r.is_a?(Array) ? r : [r] }
+    out = top_last_match_init(out) if @re_scope
     # 計算した文字列をしまう位置では書き換えできる String にする（docs/decisions/2026-12-07-fresh-strings.md）
     FreshStrings.mark(gvar_init(root, out), @class_methods | @top_methods)
+  end
+
+  # --- 正規表現の `$~`（docs/decisions/2026-12-13-regexp.md） ---
+  #
+  # Ruby の `$~`（最後に当たった MatchData）はメソッドの呼び出しごとの値で、ブロックはそれを書いたメソッドのものを共有する。
+  # そこで、`$~`・`$1`・`$&` などを読むメソッドの本体（とトップレベル）では、隠れたローカル変数 `$~` に持つ: 本体の最初に
+  # `$~ = nil` を置き、`a =~ b` を `($~ = a.%tilde(b)) ? $~.begin(0) : nil`、`a.match(...)` を `$~ = a.%match_md(...)` に読む。
+  # `$~` を書く組み込みのメソッドはほかにもある（sub・gsub・scan・split・index など）ので、そのスコープではそれらの名前の
+  # 呼び出しを読まない（ユーザーのクラスのメソッドも含めて、名前で断る）。Proc の本体はとらえる変数の解析が `$~` を知らないので、
+  # そのスコープの Proc の中の `=~`・`match`・`$~` も読まない。`$~` を読まないスコープの `a =~ b` も同じ形に読む（`$~` は使われない）。
+  RE_SETTERS = %w[sub gsub sub! gsub! scan split index rindex slice slice! partition rpartition start_with? ===
+                  byteindex byterindex grep grep_v slice_before slice_after].freeze
+  # 引数を `===` で比べるもの（引数のないブロックの形は `$~` を書かない）
+  RE_SETTERS_WITH_ARG = %w[any? all? none? one?].freeze
+
+  # node の中（メソッド・クラス・モジュールの定義の中を除く）で `$~`・`$1`・`$&` などを読むか
+  def re_reads?(node)
+    return false if node.nil?
+    return false if node.is_a?(Prism::DefNode) || node.is_a?(Prism::ClassNode) || node.is_a?(Prism::ModuleNode)
+    return true if node.is_a?(Prism::NumberedReferenceReadNode) || node.is_a?(Prism::BackReferenceReadNode)
+    return true if node.is_a?(Prism::GlobalVariableReadNode) && node.name == :$~
+
+    node.compact_child_nodes.any? { re_reads?(_1) }
+  end
+
+  def with_re_scope(v)
+    saved = @re_scope
+    @re_scope = v
+    yield
+  ensure
+    @re_scope = saved
+  end
+
+  def last_match_init(b) = { t: "seq", first: { t: "assign", name: "$~", value: { t: "nil" } }, second: b }
+
+  # トップレベルの最初の文の前に `$~ = nil`（gvar_init と同じ位置）
+  def top_last_match_init(out)
+    i = out.index { _1[:t] == "expr" }
+    return out unless i
+
+    out[i] = { t: "expr", e: last_match_init(out[i][:e]) }
+    out
+  end
+
+  def last_match_read(node)
+    raise Unsupported, "#{node.slice} inside a proc (#{loc(node)})" if @in_proc
+    { t: "var", name: "$~" }
+  end
+
+  # `$~` を読むスコープでは、`$~` を書くほかの組み込みのメソッドの名前の呼び出しを読まない
+  def re_setter_check(node)
+    return unless @re_scope && node.receiver
+    return unless RE_SETTERS.include?(node.name.to_s) || (RE_SETTERS_WITH_ARG.include?(node.name.to_s) && node.arguments)
+
+    raise Unsupported, "#{node.name} in a method that reads $~ or $1 (it also sets $~) (#{loc(node)})"
+  end
+
+  # `a =~ b`・`a !~ b`
+  def tilde_call(node, args)
+    raise Unsupported, "#{node.name} inside a proc in a method that reads $~ (#{loc(node)})" if @in_proc && @re_scope
+    raise Unsupported, "#{node.name} with #{args.size} arguments (#{loc(node)})" unless args.size == 1
+
+    md = { t: "assign", name: "$~", value: { t: "send", recv: expr(node.receiver), name: "%tilde", args: args } }
+    pos = { t: "if", cond: md, then: { t: "send", recv: { t: "var", name: "$~" }, name: "begin", args: [{ t: "int", v: "0" }] }, else: { t: "nil" } }
+    node.name == :!~ ? { t: "not", arg: pos } : pos
+  end
+
+  # 正規表現のリテラル `/.../i` は、中身の文字列の内部のメソッド `%regexp(オプション)`。オプションは i と m だけ
+  REGEXP_FLAGS = %i[extended? once? euc_jp? ascii_8bit? windows_31j? utf_8? forced_utf8_encoding? forced_binary_encoding?].freeze
+
+  def regexp_lit(node)
+    bad = REGEXP_FLAGS.find { node.send(_1) }
+    raise Unsupported, "regexp option or encoding #{bad} (#{loc(node)})" if bad
+    src = node.unescaped.b
+    raise Unsupported, "regexp with a character that is not printable ASCII (#{loc(node)})" unless src.each_byte.all? { _1.between?(32, 126) }
+    opts = (node.ignore_case? ? 1 : 0) + (node.multi_line? ? 4 : 0)
+    { t: "send", recv: { t: "str", v: src.force_encoding(Encoding::UTF_8) }, name: "%regexp", args: [{ t: "int", v: opts.to_s }] }
   end
 
   # docs/decisions/2026-12-07-alias-gvar.md: グローバル変数 `$g` は、隠れた定数 `$g`（Ruby の定数の名前にならない）に入れた
@@ -424,7 +513,8 @@ module SpinelAst
   # トップレベルの文が def・class だけなら、どのメソッドも呼ばれないので作らなくてよい。
   # Ruby があらかじめ定める名前（`$stdout`・`$0`・`$~` など。読むこの Ruby の global_variables）は読まない
   def gvar_init(root, out)
-    names = find_nodes(root) { _1.class.name.start_with?("Prism::GlobalVariable") }.map { _1.name.to_s }.uniq
+    # `$~` は読み替えない（ローカル変数 `$~`。docs/decisions/2026-12-13-regexp.md）
+    names = find_nodes(root) { _1.class.name.start_with?("Prism::GlobalVariable") && _1.name != :$~ }.map { _1.name.to_s }.uniq
     return out if names.empty?
 
     i = out.index { _1[:t] == "expr" }
@@ -538,12 +628,15 @@ module SpinelAst
     ps, blk = def_params(node.parameters)
     ret_ok = !@ctx&.dig(:init)
     defaults = with_scope(node, reset: true) { default_exprs(node.parameters) }
-    b = with_scope(node, reset: true) do
-      with_init(!ret_ok) do
-        # initialize の本体の値は使わない（new の値は作ったオブジェクト。多重代入を最後に書ける）
-        with_flags(in_proc: false, in_blk_method: !blk.nil?) { with_ret(ret_ok) { with_jump(nil) { body(node.body, discard: !ret_ok) } } }
+    b = with_re_scope(re_reads?(node.body)) do
+      with_scope(node, reset: true) do
+        with_init(!ret_ok) do
+          # initialize の本体の値は使わない（new の値は作ったオブジェクト。多重代入を最後に書ける）
+          with_flags(in_proc: false, in_blk_method: !blk.nil?) { with_ret(ret_ok) { with_jump(nil) { body(node.body, discard: !ret_ok) } } }
+        end
       end
     end
+    b = last_match_init(b) if re_reads?(node.body)
     h = { t: "def", name: node.name.to_s, params: ps, body: b }
     h[:block] = blk if blk
     h[:defaults] = defaults unless defaults.empty?
@@ -709,7 +802,8 @@ module SpinelAst
   def class_member_names(node)
     class_body(node).flat_map do |n|
       case n
-      when Prism::DefNode then [n.name.to_s]
+      # `def self.f` はクラスの関数で、インスタンスのメソッドではない
+      when Prism::DefNode then n.receiver ? [] : [n.name.to_s]
       # include したモジュールのメソッド
       when Prism::CallNode
         next body_includes([n]).flat_map { |m| module_method_names(m) } if n.name == :include
@@ -765,9 +859,31 @@ module SpinelAst
     names = inherited_member_names(name)
     body_nodes = class_body(node)
     incs = guard_list { read_includes(body_nodes) }
-    members = body_nodes.reject { |n| include_call?(n) }.map do |n|
-      guard { class_member(n, names, parent) }
-    end.flatten
+    # docs/decisions/2026-12-13-class-consts-functions.md: 本体の定数 `K = e`（クラスの定義の後に `C::K = e` として読む）と、
+    # クラスの関数 `def self.f`（`C.f`）。引数のない `private` は、この後の def を self 以外のレシーバで呼ばないことだけを確かめる
+    funcs = class_function_names(name)
+    consts = []
+    smethods = []
+    defined_funcs = []
+    @mod = name
+    begin
+      members = body_nodes.reject { |n| include_call?(n) }.map do |n|
+        guard do
+          if n.is_a?(Prism::ConstantWriteNode)
+            consts << class_const(n, name, defined_funcs)
+            next []
+          end
+          if n.is_a?(Prism::DefNode) && n.receiver
+            smethods << class_function(n, name, funcs, defined_funcs)
+            next []
+          end
+          next [] if bare_private?(n)
+          class_member(n, names, parent)
+        end
+      end.flatten
+    ensure
+      @mod = nil
+    end
     if incs.include?("Comparable")
       # Comparable を include するクラスは、継承せず、本体か include したモジュールで <=> を定義する
       raise Unsupported, "include Comparable in a class with a superclass (#{loc(node)})" if parent
@@ -792,7 +908,54 @@ module SpinelAst
     h = { t: "class", name:, members: }
     h[:parent] = parent if parent
     h[:includes] = incs unless incs.empty?
-    h
+    h[:smethods] = smethods unless smethods.empty?
+    consts.empty? ? h : [h] + consts
+  end
+
+  # クラスの本体の定数 `K = e`。e の中で呼べるのは、本体でそれより前に定義したクラスの関数と組み込みのメソッドだけ
+  # （Ruby では本体の残りの def がまだないので、このファイルのクラスのオブジェクトを作ったりメソッドを呼んだりしない）
+  def class_const(n, name, defined_funcs)
+    kname = n.name.to_s
+    raise Unsupported, "#{record_label(n.value)} in a class body (#{loc(n)})" if record_call?(n.value)
+    if class_body(@class_nodes[name]).grep(Prism::ConstantWriteNode).count { |k| k.name.to_s == kname } > 1
+      raise Unsupported, "constant #{kname} assigned twice in class #{name} (#{loc(n)})"
+    end
+    @ctx = { members: [], init: false, parent: nil, mname: nil, node: n, sfuncs: defined_funcs.dup, mod: name,
+             const_init: true, class_const: true }
+    begin
+      v = with_flags(in_proc: true) { with_ret(false) { with_jump(nil) { expr(n.value) } } }
+    ensure
+      @ctx = nil
+    end
+    user = json_sends(v) & @class_methods
+    raise Unsupported, "call of #{user.first} in a constant of a class body (#{loc(n)})" unless user.empty?
+    { t: "expr", e: { t: "const_set", name: "#{name}::#{kname}", value: v } }
+  end
+
+  # 式の中の、レシーバつきの呼び出しの名前
+  def json_sends(j)
+    case j
+    when Hash then (j[:t] == "send" ? [j[:name]] : []) + j.values.flat_map { |v| json_sends(v) }
+    when Array then j.flat_map { |v| json_sends(v) }
+    else []
+    end
+  end
+
+  # クラスの関数 `def self.f`。モジュールの関数と同じに読む（本体ではインスタンス変数を使わず、self.g・g はクラスの関数を先に探す）
+  def class_function(n, name, funcs, defined_funcs)
+    mname = member_def_name(n)
+    raise Unsupported, "def with receiver #{n.receiver.class} (#{loc(n)})" unless n.receiver.is_a?(Prism::SelfNode)
+    raise Unsupported, "defining self.#{mname} in a class (#{loc(n)})" if %w[initialize new allocate].include?(mname)
+    raise Unsupported, "class function #{name}.#{mname} defined twice (#{loc(n)})" if defined_funcs.include?(mname)
+    raise Unsupported, "&block parameter in a class function (#{loc(n)})" if n.parameters&.block
+    raise Unsupported, "instance variable in a class function (#{loc(n)})" if ivar_inside?(n.body)
+    defined_funcs << mname
+    @ctx = { members: [], init: false, parent: nil, mname:, node: n, sfuncs: funcs, mod: name }
+    begin
+      def_json(n)
+    ensure
+      @ctx = nil
+    end
   end
 
   # --- module と include（docs/decisions/2026-12-02-data-module.md） ---
@@ -851,6 +1014,63 @@ module SpinelAst
     node = @module_defs[m]
     return [] unless node
     class_body(node).grep(Prism::ConstantWriteNode).map { |c| c.name.to_s }
+  end
+
+  # docs/decisions/2026-12-13-class-consts-functions.md: クラス `c` の本体で代入する定数の名前
+  def class_const_names(c)
+    node = @class_nodes[c]
+    return [] unless node
+    class_body(node).grep(Prism::ConstantWriteNode).map { |k| k.name.to_s }
+  rescue Unsupported
+    []
+  end
+
+  # モジュールかクラスの本体で代入する定数の名前
+  def scope_const_names(name) = @module_defs.key?(name) ? module_const_names(name) : class_const_names(name)
+
+  # クラス `c` の関数 `def self.f` の名前
+  def class_function_names(c)
+    node = @class_nodes[c]
+    return [] unless node
+    class_body(node).grep(Prism::DefNode).select { |d| d.receiver.is_a?(Prism::SelfNode) }.map { |d| d.name.to_s }
+  rescue Unsupported
+    []
+  end
+
+  # クラスの本体の、引数のない `private`（この後の def を private にする）
+  def bare_private?(n)
+    n.is_a?(Prism::CallNode) && n.name == :private && n.receiver.nil? && n.arguments.nil? && n.block.nil?
+  end
+
+  # ファイルの中のクラスで、引数のない `private` の後に定義したインスタンスメソッドの名前
+  def private_method_names(stmts)
+    stmts.grep(Prism::ClassNode).flat_map do |c|
+      body = begin
+        class_body(c)
+      rescue Unsupported
+        []
+      end
+      priv = false
+      body.flat_map do |n|
+        priv = true if bare_private?(n)
+        next [] unless priv
+        next(n.receiver.nil? ? [n.name.to_s] : []) if n.is_a?(Prism::DefNode)
+        private_attr_names(n)
+      end
+    end.uniq
+  end
+
+  # `private` の後の `attr_reader :x`・`attr_writer :x`・`attr_accessor :x` が定義する名前（`x`・`x=`。Ruby ではどれも private）
+  def private_attr_names(n)
+    return [] unless n.is_a?(Prism::CallNode) && n.receiver.nil? && %i[attr_reader attr_writer attr_accessor].include?(n.name)
+    syms = (n.arguments&.arguments || []).grep(Prism::SymbolNode).map { |a| a.unescaped }
+    syms.flat_map do |x|
+      case n.name
+      when :attr_reader then [x]
+      when :attr_writer then ["#{x}="]
+      else [x, "#{x}="]
+      end
+    end
   end
 
   # 本体の `include M` を読む。M はこのファイルで前に定義したモジュールで、重ならない。引数は1つ、ブロックなし
@@ -933,7 +1153,7 @@ module SpinelAst
             kname = n.name.to_s
             raise Unsupported, "#{record_label(n.value)} in a module (#{loc(n)})" if record_call?(n.value)
             raise Unsupported, "constant #{kname} assigned twice in module #{name} (#{loc(n)})" if consts.any? { |c| c[:e][:name] == "#{name}::#{kname}" }
-            @ctx = { members: [], init: false, parent: nil, mname: nil, node: n, sfuncs: defined_funcs.dup, mod: name }
+            @ctx = { members: [], init: false, parent: nil, mname: nil, node: n, sfuncs: defined_funcs.dup, mod: name, const_init: true }
             begin
               v = with_flags(in_proc: true) { with_ret(false) { with_jump(nil) { expr(n.value) } } }
             ensure
@@ -1434,17 +1654,27 @@ module SpinelAst
     when Prism::SymbolNode then { t: "sym", v: symbol_name(node) }
     when Prism::ConstantReadNode
       name = node.name.to_s
-      # モジュールの本体の中では、モジュールの定数を先に探す（字句のスコープ）
-      return { t: "const", name: "#{@mod}::#{name}" } if @mod && module_const_names(@mod).include?(name)
+      # モジュール・クラスの本体の中では、その本体の定数を先に探す（字句のスコープ）
+      return { t: "const", name: "#{@mod}::#{name}" } if @mod && scope_const_names(@mod).include?(name)
+      # クラスの本体の中で、すぐ上のクラスたちの定数を指しうる名前は読まない（Ruby は継承した定数を探す）
+      if @mod && @class_nodes.key?(@mod)
+        up = @class_parents[@mod]
+        seen = [@mod]
+        while up && !seen.include?(up)
+          raise Unsupported, "constant #{name} of the superclass #{up} (#{loc(node)})" if class_const_names(up).include?(name)
+          seen << up
+          up = @class_parents[up]
+        end
+      end
       raise Unsupported, "class #{name} used as a value (#{loc(node)})" if @class_names.include?(name)
       raise Unsupported, "constant #{name} that is not assigned in this file (#{loc(node)})" unless @top_const_names.include?(name)
       { t: "const", name: }
     # モジュールの定数 `M::K`
     when Prism::ConstantPathNode
       par = node.parent
-      unless par.is_a?(Prism::ConstantReadNode) && @module_defs.key?(par.name.to_s) &&
-             module_const_names(par.name.to_s).include?(node.name.to_s)
-        raise Unsupported, "constant path #{node.slice} (only M::K for a constant K assigned in module M) (#{loc(node)})"
+      unless par.is_a?(Prism::ConstantReadNode) && (@module_defs.key?(par.name.to_s) || @class_nodes.key?(par.name.to_s)) &&
+             scope_const_names(par.name.to_s).include?(node.name.to_s)
+        raise Unsupported, "constant path #{node.slice} (only M::K for a constant K assigned in the body of module or class M) (#{loc(node)})"
       end
       { t: "const", name: "#{par.name}::#{node.name}" }
     when Prism::ConstantWriteNode
@@ -1455,7 +1685,19 @@ module SpinelAst
       end
       { t: "const_set", name:, value: expr(node.value) }
     when Prism::MultiWriteNode then multi_write_value(node)
-    when Prism::GlobalVariableReadNode then gvar_read(node)
+    when Prism::GlobalVariableReadNode
+      node.name == :$~ ? last_match_read(node) : gvar_read(node)
+    # docs/decisions/2026-12-13-regexp.md: 正規表現のリテラルと、`$1`・`$&`・`` $` ``・`$'`
+    when Prism::RegularExpressionNode then regexp_lit(node)
+    when Prism::NumberedReferenceReadNode
+      last_match_read(node)
+      { t: "if", cond: { t: "var", name: "$~" }, then: { t: "send", recv: { t: "var", name: "$~" }, name: "[]", args: [{ t: "int", v: node.number.to_s }] },
+        else: { t: "nil" } }
+    when Prism::BackReferenceReadNode
+      last_match_read(node)
+      m = { "$&" => "to_s", "$`" => "pre_match", "$'" => "post_match" }[node.name.to_s]
+      raise Unsupported, "back reference #{node.name} (#{loc(node)})" unless m
+      { t: "if", cond: { t: "var", name: "$~" }, then: { t: "send", recv: { t: "var", name: "$~" }, name: m, args: [] }, else: { t: "nil" } }
     when Prism::GlobalVariableWriteNode then gvar_write(node, expr(node.value))
     when Prism::GlobalVariableOperatorWriteNode
       gvar_write(node, op_apply(op_assign_name(node), gvar_read(node), expr(node.value)))
@@ -1664,6 +1906,10 @@ module SpinelAst
       reader = node.read_name.to_s
       writer = node.write_name.to_s
       raise Unsupported, "compound assignment to #{reader} (#{loc(node)})" unless @class_methods.include?(reader) && @class_methods.include?(writer)
+      unless node.receiver.is_a?(Prism::SelfNode)
+        priv = [reader, writer].find { |m| @private_names.include?(m) }
+        raise Unsupported, "call of the private method #{priv} with a receiver (#{loc(node)})" if priv
+      end
       recv = expr(node.receiver)
       { t: "send", recv:, name: writer, args: [op_apply(op, { t: "send", recv:, name: reader, args: [] }, expr(node.value))] }
     end
@@ -1923,6 +2169,8 @@ module SpinelAst
   # ブロックつきの呼び出し。組み込みの each・map・times（引数なし）と、ユーザー定義のクラスのメソッド。
   # クラスの中でレシーバなしに書いたメンバーの呼び出しは self.m と同じ
   def block_call(node)
+    re_setter_check(node)
+    raise Unsupported, "match with a block in a method that reads $~ (#{loc(node)})" if @re_scope && node.name == :match
     name = node.name.to_s
     if node.block.is_a?(Prism::BlockNode)
       # Proc を作る
@@ -1939,6 +2187,10 @@ module SpinelAst
     # 組み込みのメソッドに `&:sym` で渡す Symbol は、ブロック `{ |x| x.sym }` に読む（sym_block?）
     return sym_block_call(node) if sym_block?(node)
     # `&blk` を受け取るメソッドへのブロック、`&p` で渡す Proc
+    # `Array.new(n) { |i| ... }`・`Array.new(n, &f)` はまだ読まない（`[v] * n` の読み替えはブロックを使わない）
+    if class_receiver?(node.receiver) && node.receiver.name == :Array && name == "new" && !@class_names.include?("Array")
+      raise Unsupported, "Array.new with a block (#{loc(node)})"
+    end
     return proc_call(node) if node.block.is_a?(Prism::BlockArgumentNode) || @blk_methods.include?(name)
     if class_receiver?(node.receiver) && node.receiver.name == :Enumerator && name == "new"
       raise Unsupported, "Enumerator.new (#{loc(node)})"
@@ -2133,8 +2385,15 @@ module SpinelAst
     end
     # `x.step(to: e, by: s)`・`x.step(e, by: s)` は内部のメソッド `%step_kw` の呼び出しに読む
     return { t: "send", recv: expr(node.receiver), name: "%step_kw", args: step_kw_args(node) } if step_kw?(node)
+    re_setter_check(node)
+    return tilde_call(node, call_args(node)) if node.receiver && %i[=~ !~].include?(node.name)
     args = call_args(node)
     name = node.name.to_s
+    # `$~` を読むスコープの `a.match(...)` は `$~` に入れる
+    if @re_scope && node.receiver && name == "match"
+      raise Unsupported, "match inside a proc in a method that reads $~ (#{loc(node)})" if @in_proc
+      return { t: "assign", name: "$~", value: { t: "send", recv: expr(node.receiver), name: "%match_md", args: args } }
+    end
     if name == "block_given?" && node.receiver.nil?
       raise Unsupported, "block_given? with arguments (#{loc(node)})" unless args.empty?
       # Proc の本体では CRuby と Spinel で値が違う。`&blk` を受け取るメソッドでは意味論の印がない
@@ -2191,9 +2450,14 @@ module SpinelAst
       raise Unsupported, "self.#{name} in a module function (only a module function) (#{loc(node)})" unless @ctx[:sfuncs].include?(name)
       return { t: "call", name: "#{@ctx[:mod]}.#{name}", args: args }
     end
-    # モジュールの関数の呼び出し `M.f(args)`
-    if node.receiver.is_a?(Prism::ConstantReadNode) && @module_defs.key?(node.receiver.name.to_s) &&
-       module_function_names(node.receiver.name.to_s).include?(name)
+    # モジュールの関数の呼び出し `M.f(args)` と、クラスの関数の呼び出し `C.f(args)`
+    if node.receiver.is_a?(Prism::ConstantReadNode) &&
+       ((@module_defs.key?(node.receiver.name.to_s) && module_function_names(node.receiver.name.to_s).include?(name)) ||
+        (@class_nodes.key?(node.receiver.name.to_s) && class_function_names(node.receiver.name.to_s).include?(name)))
+      # 本体の定数の式の中では、本体でまだ定義していない関数を呼ばない（Ruby では NoMethodError）
+      if @ctx && @ctx[:const_init] && @ctx[:mod] == node.receiver.name.to_s && !@ctx[:sfuncs].include?(name)
+        raise Unsupported, "#{node.receiver.name}.#{name} before its definition in the body (#{loc(node)})"
+      end
       return { t: "call", name: "#{node.receiver.name}.#{name}", args: args }
     end
     if class_receiver?(node.receiver)
@@ -2205,6 +2469,17 @@ module SpinelAst
       raise Unsupported, "Enumerator.new (#{loc(node)})" if node.receiver.name == :Enumerator
       raise Unsupported, "Struct.new outside a top-level constant or a class definition (#{loc(node)})" if node.receiver.name == :Struct
       raise Unsupported, "#{node.receiver.name}.new on a module (#{loc(node)})" if @module_defs.key?(node.receiver.name.to_s)
+      # docs/decisions/2026-12-13-class-consts-functions.md: `Array.new(n)`・`Array.new(n, v)` は `[v] * n`（v を省けば nil）。
+      # どれも同じ1つの v を n 個並べる。v はリテラル・定数・ローカル変数だけ（評価の順が n、v から v、n に入れ替わっても変わらないもの）
+      if node.receiver.name == :Array && !@class_names.include?("Array")
+        raise Unsupported, "Array.new with a block (#{loc(node)})" if node.block
+        raise Unsupported, "Array.new with #{args.size} arguments (#{loc(node)})" unless [1, 2].include?(args.size)
+        v = node.arguments.arguments[1]
+        unless v.nil? || ARRAY_NEW_FILL.any? { |k| v.is_a?(k) }
+          raise Unsupported, "Array.new(n, v) with v other than a literal or a constant (#{loc(node)})"
+        end
+        return { t: "binop", op: "*", lhs: { t: "array", elems: [args[1] || { t: "nil" }] }, rhs: args[0] }
+      end
       # `String.new`・`String.new(s)` は、同じ中身の書き換えできる String を作る内部のメソッド `%str_new`
       # （docs/decisions/2026-12-07-mutable-string.md。`String.new` は空の文字列の）。キーワード引数（capacity: など）は読まない
       if node.receiver.name == :String && !@class_names.include?("String")
@@ -2221,9 +2496,19 @@ module SpinelAst
       if CoreMethods::CLASSES.include?(node.receiver.name.to_s) && !@class_names.include?(node.receiver.name.to_s)
         raise Unsupported, "#{node.receiver.name}.new on a built-in class (#{loc(node)})"
       end
+      # クラスの本体の定数の式の中では、このファイルのクラスのオブジェクトを作らない（Ruby では本体の残りの def がまだない）
+      raise Unsupported, "#{node.receiver.name}.new in a constant of a class body (#{loc(node)})" if @ctx && @ctx[:class_const]
       return { t: "new", class: node.receiver.name.to_s, args: args }
     end
 
+    # 文字列リテラルの `'s'.freeze` は、そのリテラル（意味論ではリテラルの文字列を書き換えない。書き換えは意味論の対象外）
+    if name == "freeze" && node.receiver.is_a?(Prism::StringNode) && args.empty? && node.block.nil?
+      return expr(node.receiver)
+    end
+    # 引数のない `private` の後に定義したメソッドの名前は、self 以外のレシーバでは呼ばない（Ruby では NoMethodError）
+    if @private_names.include?(name) && !node.receiver.is_a?(Prism::SelfNode)
+      raise Unsupported, "call of the private method #{name} with a receiver (#{loc(node)})"
+    end
     recv = expr(node.receiver)
     # `!e`・`not e`。BasicObject#! で、spinelean の Ruby のクラスは再定義できない
     if name == "!" && args.empty?

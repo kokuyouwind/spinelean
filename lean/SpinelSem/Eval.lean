@@ -7,6 +7,7 @@ import SpinelSem.StrBlockOps
 import SpinelSem.StrQueryOps
 import SpinelSem.StrEditOps
 import SpinelSem.StrMiscOps
+import SpinelSem.RegexOps
 
 namespace SpinelSem
 
@@ -1305,6 +1306,287 @@ def symSimple (s : String) : Bool :=
 /-- `Symbol#inspect`。 -/
 def symInspect? (s : String) : Option String := if symSimple s then some (":" ++ s) else none
 
+/-! ## 正規表現の値（docs/decisions/2026-12-13-regexp.md）
+
+Regexp と MatchData は値オブジェクト（`.obj`）で持つ。どちらも作ったあと変わらず、同一性を見る操作（`equal?` など）は
+意味論の対象外なので、ヒープに置かない。照合そのものは `RegexOps.lean`。
+- Regexp: `.obj "Regexp" [("@source", 中身), ("@options", オプションの数)]`
+- MatchData: `.obj "MatchData" [("@regexp", Regexp), ("@string", 対象の文字列), ("@caps", 組の位置)]`。組の位置は
+  `.obj "%caps" [("", 始まり..終わり または nil), …]`（0番が全体） -/
+
+/-- Regexp の値。 -/
+def regexpVal (src : String) (o : Int) : Value := .obj "Regexp" [("@source", .str src), ("@options", .int o)]
+
+/-- Regexp の値の中身とオプション。 -/
+def regexpOf? : Value → Option (String × Int)
+  | .obj "Regexp" [("@source", .str src), ("@options", .int o)] => some (src, o)
+  | _ => none
+
+/-- Regexp の値を照合できる形に読む（読めない書き方は none）。 -/
+def reProgOf? (v : Value) : Option ReProg := (regexpOf? v).bind (fun (src, o) => reCompile src o)
+
+/-- 組の位置の値。 -/
+def capsVal (caps : ReCaps) : Value :=
+  .obj "%caps" (caps.map (fun c => ("", match c with
+    | some (b, e) => .range (b : Int) (e : Int) false
+    | none => .nil)))
+
+/-- MatchData の値。 -/
+def mdVal (re : Value) (s : String) (caps : ReCaps) : Value :=
+  .obj "MatchData" [("@regexp", re), ("@string", .str s), ("@caps", capsVal caps)]
+
+/-- MatchData の値の Regexp・対象の文字列・組の位置。 -/
+def mdOf? : Value → Option (Value × String × ReCaps)
+  | .obj "MatchData" [("@regexp", re), ("@string", .str s), ("@caps", .obj "%caps" fs)] =>
+    (fs.mapM (fun (p : String × Value) => match p.2 with
+      | .range b e _ => some (some (b.toNat, e.toNat))
+      | .nil => some none
+      | _ => none)).map (fun caps => (re, s, caps))
+  | _ => none
+
+/-- Regexp の `inspect`・`to_s` に出す中身: `\` の後ろの1文字はそのまま、ほかの `/` は `\/`（CRuby の `rb_reg_expr_str`）。 -/
+def reShowSrc : List Char → List Char
+  | '\\' :: c :: r => '\\' :: c :: reShowSrc r
+  | '/' :: r => '\\' :: '/' :: reShowSrc r
+  | c :: r => c :: reShowSrc r
+  | [] => []
+
+/-- `Regexp#inspect`（`/中身/` の後ろに m・i の順でオプション。CRuby の `rb_reg_desc`）。 -/
+def regexpInspect (src : String) (o : Int) : String :=
+  "/" ++ String.ofList (reShowSrc src.toList) ++ "/" ++ (if o == 4 || o == 5 then "m" else "") ++
+    (if o == 1 || o == 5 then "i" else "")
+
+/-- `Regexp#to_s`（`(?mi-x:中身)` の形。CRuby の `rb_reg_to_s`）。中身が `(?:…)` で、内側だけでも読めるときは
+外側の `(?:` と `)` を外す（CRuby の `rb_reg_str_with_term`。意味論が読める `(?` は `(?:` だけ）。 -/
+def regexpToS (src : String) (o : Int) : String :=
+  let cs := src.toList
+  let inner := (cs.drop 3).dropLast
+  let body :=
+    if 4 ≤ cs.length ∧ cs.take 3 = ['(', '?', ':'] ∧ cs.getLast? = some ')' ∧ (reParse (String.ofList inner)).isSome then inner
+    else cs
+  let m := o == 4 || o == 5
+  let i := o == 1 || o == 5
+  let on := (if m then "m" else "") ++ (if i then "i" else "")
+  let off := (if m then "" else "m") ++ (if i then "" else "i") ++ "x"
+  "(?" ++ on ++ "-" ++ off ++ ":" ++ String.ofList (reShowSrc body) ++ ")"
+
+/-- 組 g の文字列の値（当たっていなければ nil）。 -/
+def mdGroup (s : String) (caps : ReCaps) (g : Nat) : Value :=
+  match capStr s.toList caps g with
+  | some cs => .str (String.ofList cs)
+  | none => .nil
+
+/-- `MatchData#inspect`（`#<MatchData "全体" 1:"組1" 2:nil>`）。 -/
+def mdInspect? (s : String) (caps : ReCaps) : Option String :=
+  let grp (g : Nat) : Option String := match capStr s.toList caps g with
+    | some cs => strInspect? (String.ofList cs)
+    | none => some "nil"
+  do
+    let w ← grp 0
+    let gs ← (List.range (caps.length - 1)).mapM (fun g => (grp (g + 1)).map (fun t => " " ++ toString (g + 1) ++ ":" ++ t))
+    pure ("#<MatchData " ++ w ++ String.join gs ++ ">")
+
+/-- Regexp・MatchData の `inspect`（ほかの値オブジェクトは none）。 -/
+def reObjInspect? (v : Value) : Option String :=
+  match regexpOf? v with
+  | some (src, o) => some (regexpInspect src o)
+  | none => (mdOf? v).bind (fun (_, s, caps) => mdInspect? s caps)
+
+/-- `Regexp.escape`（CRuby の `rb_reg_quote`）: 記号の前に `\`、空白は `\ `、`\t \n \r \f \v` は `\t` などに。 -/
+def reQuote : List Char → List Char
+  | [] => []
+  | c :: r =>
+    let e : List Char :=
+      if "[]{}()|-*.\\?+^$#".toList.contains c then ['\\', c]
+      else if c == ' ' then ['\\', ' ']
+      else if c == '\t' then ['\\', 't'] else if c == '\n' then ['\\', 'n'] else if c == '\r' then ['\\', 'r']
+      else if c.toNat == 12 then ['\\', 'f'] else if c.toNat == 11 then ['\\', 'v']
+      else [c]
+    e ++ reQuote r
+
+/-- 正規表現の引数の決まり: Regexp ならそのまま、String なら `Regexp.escape` した中身の Regexp（`match` などは String を
+正規表現に直す。CRuby の `get_pat`）。 -/
+def rePatOf? (v : Value) : Option Value :=
+  match v with
+  | .str t => if isAscii t then some (regexpVal (String.ofList (reQuote t.toList)) 0) else none
+  | v => (regexpOf? v).map (fun _ => v)
+
+/-- 位置 pos から探して MatchData か nil。負の pos は末尾から数え、先頭より前なら nil。末尾より後ろの pos は、clamp なら
+末尾から探し（`Regexp#match(s, pos)`・`String#match`。CRuby の `rb_str_offset`）、そうでなければ nil（`match?`・`index`）。 -/
+def reMatchV (re : Value) (s : String) (pos : Int) (clamp : Bool := false) : Except Error Value :=
+  match reProgOf? re with
+  | none => .error (.outOfModel "a regular expression that is not in the semantics")
+  | some p =>
+    if !isAscii s then .error (.outOfModel "matching a string with a non-ASCII character")
+    else
+      let pos := if pos < 0 then pos + s.length else pos
+      if pos < 0 then .ok .nil
+      else match p.exec s.toList (if clamp then min pos.toNat s.length else pos.toNat) with
+        | none => .error (.outOfModel "a regular expression match that the semantics does not decide")
+        | some none => .ok .nil
+        | some (some caps) => .ok (mdVal re s caps)
+
+/-- 組 g の始まりと終わり。 -/
+def capAt (caps : ReCaps) (g : Nat) : Option (Nat × Nat) := (caps[g]?).getD none
+
+/-- `MatchData` の組の番号の決まり（`begin(n)` など）: 0 以上で組の数より小さくなければ IndexError。 -/
+def mdIdx (caps : ReCaps) (n : Int) : Except Error Nat :=
+  if 0 ≤ n ∧ n < caps.length then .ok n.toNat else .error (.exc "IndexError" s!"index {n} out of matches")
+
+/-- `m[i]`（CRuby の `rb_reg_nth_match`）: 負の i は組の数を足し、0 以下になれば nil（`m[-size]` は全体ではなく nil）。 -/
+def mdNth (s : String) (caps : ReCaps) (i : Int) : Value :=
+  let j := if i < 0 then i + caps.length else i
+  if (if i < 0 then 0 < j else 0 ≤ j) ∧ j < caps.length then mdGroup s caps j.toNat else .nil
+
+/-- 引数を省いた印（`values_at` の本体の既定値。Ruby のプログラムからは作れない）。 -/
+def reNoArg : Value := .obj "%none" []
+
+/-- Regexp のメソッド（`Regexp` の本体が `"".%rx("名前", self, …)` で呼ぶ）。 -/
+def rxSend (g : String) (re : Value) (args : List Value) : Except Error Value :=
+  match regexpOf? re, g, args with
+  | some (src, _), "source", [] => .ok (.str src)
+  | some (src, o), "to_s", [] => .ok (.str (regexpToS src o))
+  | some (src, o), "inspect", [] => .ok (.str (regexpInspect src o))
+  | some (_, o), "options", [] => .ok (.int o)
+  | some (_, o), "casefold?", [] => .ok (.bool (o == 1 || o == 5))
+  | some _, "fixed_encoding?", [] => .ok (.bool false)
+  | some _, "==", [x] | some _, "eql?", [x] => .ok (.bool (decide (re = x)))
+  -- 引数を省いた印（`reNoArgE`）
+  | _, "%none", [] => .ok reNoArg
+  | _, _, _ => .error (.outOfModel s!"Regexp#{g} with {args.length} argument(s) is not in the semantics")
+
+/-- MatchData のメソッドのうち、配列を返さないもの（`MatchData` の本体が `"".%md("名前", self, …)` で呼ぶ）。 -/
+def mdSend (g : String) (md : Value) (args : List Value) : Except Error Value :=
+  match mdOf? md with
+  | none => .error (.outOfModel s!"MatchData#{g} of a value that is not a MatchData")
+  | some (re, s, caps) =>
+    let (b, e) := capWhole caps
+    let cs := s.toList
+    match g, args with
+    | "[]", [.int i] =>
+      .ok (mdNth s caps i)
+    | "to_s", [] => .ok (mdGroup s caps 0)
+    | "pre_match", [] => .ok (.str (String.ofList (cs.take b)))
+    | "post_match", [] => .ok (.str (String.ofList (cs.drop e)))
+    | "string", [] => .ok (.str s)
+    | "regexp", [] => .ok re
+    | "size", [] | "length", [] => .ok (.int caps.length)
+    | "begin", [.int n] => (mdIdx caps n).map (fun g => match capAt caps g with
+        | some (b, _) => .int b
+        | none => .nil)
+    | "end", [.int n] => (mdIdx caps n).map (fun g => match capAt caps g with
+        | some (_, e) => .int e
+        | none => .nil)
+    | "match", [.int n] => (mdIdx caps n).map (mdGroup s caps)
+    | "match_length", [.int n] => (mdIdx caps n).map (fun g => match capAt caps g with
+        | some (b, e) => .int (e - b : Nat)
+        | none => .nil)
+    | "inspect", [] => match mdInspect? s caps with
+      | some t => .ok (.str t)
+      | none => .error (.outOfModel "MatchData#inspect")
+    | "==", [x] | "eql?", [x] => .ok (.bool (decide (md = x)))
+    | _, _ => .error (.outOfModel s!"MatchData#{g} with {args.length} argument(s) is not in the semantics")
+
+/-- MatchData のメソッドのうち、配列を返すものの要素（`"".%md_arr("名前", self, …)`）。 -/
+def mdArrElems (g : String) (md : Value) (args : List Value) : Except Error (List Value) :=
+  match mdOf? md with
+  | none => .error (.outOfModel s!"MatchData#{g} of a value that is not a MatchData")
+  | some (_, s, caps) =>
+    match g, args with
+    | "captures", [] | "deconstruct", [] => .ok ((List.range (caps.length - 1)).map (fun g => mdGroup s caps (g + 1)))
+    | "to_a", [] => .ok ((List.range caps.length).map (mdGroup s caps))
+    | "offset", [.int n] | "byteoffset", [.int n] => (mdIdx caps n).map (fun g => match capAt caps g with
+        | some (b, e) => [.int b, .int e]
+        | none => [.nil, .nil])
+    | "names", [] => .ok []
+    | "values_at", vs =>
+      (vs.filter (· != reNoArg)).mapM (fun v => match v with
+        | .int i => .ok (mdNth s caps i)
+        | _ => .error (.outOfModel "MatchData#values_at with an argument that is not an Integer"))
+    | _, _ => .error (.outOfModel s!"MatchData#{g} with {args.length} argument(s) is not in the semantics")
+
+
+/-- 正規表現の対象外の理由。 -/
+def reOom (f : String) (n : Nat) : Error := .outOfModel s!"String#{f} with a regular expression and {n} argument(s) is not in the semantics"
+
+/-- String の値を返す、正規表現を使う String のメソッド（`match`・`match?`・`=~` の中身 `%tilde`・`sub`・`gsub`・`index`・
+`start_with?`）と、Regexp・MatchData のメソッドが使う内部のメソッド（`%re_match` など）。 -/
+def reStrSend (s : String) (f : String) (vs : List Value) : Except Error Value :=
+  let reOr (v : Value) (k : Value → Except Error Value) : Except Error Value :=
+    match rePatOf? v with
+    | some re => k re
+    | none => .error (reOom f vs.length)
+  match f, vs with
+  -- 正規表現のリテラル（`/中身/オプション` を読んだ形 `"中身".%regexp(オプション)`）。読めない書き方は意味論の対象外
+  | "%regexp", [.int o] => match reCompile s o with
+    | some _ => .ok (regexpVal s o)
+    | none => .error (.outOfModel s!"the regular expression /{s}/ is not in the semantics")
+  -- `s.match(re)`・`s.match(re, pos)`（`$~` を書く形 `%match_md` も同じ）、`re.match(s)` の中身 `%re_match`
+  | "match", [v] | "%match_md", [v] => reOr v (fun re => reMatchV re s 0)
+  | "match", [v, .int p] | "%match_md", [v, .int p] => reOr v (fun re => reMatchV re s p true)
+  | "%re_match", [re, .int p] => reMatchV re s p true
+  | "match?", [v] => reOr v (fun re => (reMatchV re s 0).map (fun r => .bool r.truthy))
+  | "match?", [v, .int p] | "%re_match_p", [v, .int p] => reOr v (fun re => (reMatchV re s p).map (fun r => .bool r.truthy))
+  -- `s =~ x`: x が Regexp なら照合（MatchData か nil。位置は `=~` を読んだ形が取り出す）、String なら TypeError
+  | "%tilde", [.str _] => .error (.exc "TypeError" "wrong argument type String (expected Regexp)")
+  | "%tilde", [v] => match regexpOf? v with
+    | some _ => reMatchV v s 0
+    | none => .error (reOom f 1)
+  | "index", [re] => (reMatchV re s 0).map (fun r => match mdOf? r with
+      | some (_, _, caps) => .int (capWhole caps).1
+      | none => .nil)
+  | "index", [re, .int p] => (reMatchV re s p).map (fun r => match mdOf? r with
+      | some (_, _, caps) => .int (capWhole caps).1
+      | none => .nil)
+  -- `start_with?(re)`: 先頭から当たるか（CRuby の `rb_reg_start_with_p`）
+  | "start_with?", [re] => match reProgOf? re with
+    | some p =>
+      if !isAscii s then .error (reOom f 1)
+      else match reMatchAt p.node p.ng ⟨s.toList, p.icase, p.multi⟩ 0 with
+        | .ok _ _ => .ok (.bool true)
+        | .fail => .ok (.bool false)
+        | .stuck => .error (reOom f 1)
+    | none => .error (reOom f 1)
+  | "sub", [re, .str t] | "gsub", [re, .str t] =>
+    match reProgOf? re with
+    | some p =>
+      if !isAscii s || !isAscii t then .error (reOom f 2)
+      else match (if f = "sub" then reSub p s.toList t.toList else reGsub p s.toList t.toList) with
+        | some r => .ok (.str (String.ofList r))
+        | none => .error (reOom f 2)
+    | none => .error (reOom f 2)
+  -- Regexp・MatchData の本体が呼ぶ内部のメソッド（受け手の文字列は使わない）
+  | "%rx", .str g :: re :: args => rxSend g re args
+  | "%md", .str g :: md :: args => mdSend g md args
+  | _, _ => .error (reOom f vs.length)
+
+/-- 正規表現を引数にとる String のメソッドで、ほかの引数のとき（String など）は今までどおりのもの。 -/
+def rePatNames : List String := ["match?", "sub", "gsub", "index", "start_with?"]
+
+/-- Symbol で `reStrSend` に渡す名前。 -/
+def reSymNames : List String := ["%tilde", "match", "match?", "%match_md"]
+
+/-- いつも `reStrSend` に渡す名前。 -/
+def reStrNames : List String := ["%regexp", "match", "%match_md", "%re_match", "%re_match_p", "%tilde", "%rx", "%md"]
+
+/-- `reStrSend`（と Regexp・MatchData の内部のメソッド）に渡すか: `reStrNames` か、`rePatNames` で最初の引数が Regexp。 -/
+def reRoute (f : String) (vs : List Value) : Bool :=
+  reStrNames.contains f || (rePatNames.contains f && (match vs with
+    | v :: _ => (regexpOf? v).isSome
+    | [] => false))
+
+-- 正規表現でない引数の呼び出しを simp が今までどおりに開けるように、名前の表と Regexp でない値を開く
+attribute [simp] reRoute reStrNames rePatNames reSymNames
+
+@[simp] theorem regexpOf?_int (n : Int) : regexpOf? (.int n) = none := rfl
+@[simp] theorem regexpOf?_bool (b : Bool) : regexpOf? (.bool b) = none := rfl
+@[simp] theorem regexpOf?_nil : regexpOf? .nil = none := rfl
+@[simp] theorem regexpOf?_str (t : String) : regexpOf? (.str t) = none := rfl
+@[simp] theorem regexpOf?_ref (c : String) (a : Nat) : regexpOf? (.ref c a) = none := rfl
+@[simp] theorem regexpOf?_float (x : Float.Model) : regexpOf? (.float x) = none := rfl
+@[simp] theorem regexpOf?_range (a b : Int) (e : Bool) : regexpOf? (.range a b e) = none := rfl
+@[simp] theorem regexpOf?_sym (t : String) : regexpOf? (.sym t) = none := rfl
+
 /-- Hash の中に置いた値の `inspect`。Integer・true・false・nil・String（ASCII）・Float・Range だけ。
 オブジェクト（配列・Hash・値オブジェクトなど）を値に持つ Hash は意味論の対象外（none）。 -/
 def valInspect? : Value → Option String
@@ -1317,6 +1599,8 @@ def valInspect? : Value → Option String
   | .range a b x => some (toString a ++ (if x then "..." else "..") ++ toString b)
   | .frange a b x => do pure ((← a.inspect?) ++ (if x then "..." else "..") ++ (← b.inspect?))
   | .sym s => symInspect? s
+  -- docs/decisions/2026-12-13-regexp.md: Regexp・MatchData
+  | .obj c fs => reObjInspect? (.obj c fs)
   | _ => none
 
 /-! ## よく使う組み込みメソッド（docs/decisions/2026-12-01-common-builtins.md） -/
@@ -2359,12 +2643,20 @@ def evalSendMore (mode : IntMode) : Value → String → List Value → Except E
   | .float x, f, vs => floatSendMore mode x f vs
   -- docs/decisions/2026-12-11-string-queries.md（`strSendMore`・`symSendMore`）
   | .str s, f, vs =>
-    if strQueryNames.contains f then strSendMore s f vs
+    -- docs/decisions/2026-12-13-regexp.md: 正規表現を使うもの
+    if reRoute f vs then reStrSend s f vs
+    else if strQueryNames.contains f then strSendMore s f vs
     else if strMiscNames.contains f then strMiscSend s f vs
     else if strNumNames.contains f then strNumSend mode s f vs else evalUnary (.str s) f vs
-  | .sym s, f, vs => if symQueryNames.contains f then symSendMore s f vs else evalUnary (.sym s) f vs
+  | .sym s, f, vs =>
+    -- Symbol の `=~`・`match`・`match?` は名前の文字列で（CRuby の `sym_match` などは `rb_sym2str` を渡す）
+    if reSymNames.contains f && reRoute f vs then reStrSend s f vs
+    else if symQueryNames.contains f then symSendMore s f vs else evalUnary (.sym s) f vs
   -- docs/decisions/2026-12-12-hash-methods.md（`nilSendMore`・`boolSendMore`）
-  | .nil, f, vs => if nilBoolQueryNames.contains f then nilSendMore f vs else evalUnary .nil f vs
+  | .nil, f, vs =>
+    -- `nil =~ x` は nil（`NilClass#=~`）
+    if f = "%tilde" ∧ vs.length = 1 then .ok .nil
+    else if nilBoolQueryNames.contains f then nilSendMore f vs else evalUnary .nil f vs
   | .bool b, f, vs => if nilBoolQueryNames.contains f && f != "to_i" && f != "to_f" then boolSendMore b f vs
     else evalUnary (.bool b) f vs
   | v, f, vs => evalUnary v f vs
@@ -2539,6 +2831,8 @@ def builtinMethodNames : String → List String
       "%format",
       -- `result` を持つ StopIteration のオブジェクトを作る（Enumerator#next の内部）
       "%stop_iteration",
+      -- docs/decisions/2026-12-13-regexp.md: 正規表現（`match`、`=~` を読んだ形 `%tilde`、Regexp・MatchData の本体が呼ぶもの）
+      "%regexp", "match", "%match_md", "%re_match", "%re_match_p", "%tilde", "%rx", "%md", "%md_arr",
       -- 単項の `+x`（`evalUnary`）
       "+@",
       -- 書き換えできる String（`strOwnNames`）と size（docs/decisions/2026-12-07-mutable-string.md）
@@ -2576,11 +2870,15 @@ def primEnumrNames : String → List String
 /-- 組み込みのクラス `c` を開いて定義させない名前か（組み込みのメソッドと、Enumerator を作るもの）。 -/
 def isReservedOpen (c f : String) : Bool := isBuiltinMethod c f || (primEnumrNames c).contains f
 
-/-- `self`。インスタンスメソッドの外（initialize の中を含む）では意味論の対象外。 -/
+/-- `self`。ヒープに置くクラスの initialize の中では、ヒープに移した作りかけのオブジェクト（docs/decisions/2026-12-13-rubyos-rubyfs.md。
+initialize から自分のメソッドを呼べる）。インスタンスメソッドの外と、値オブジェクトの initialize の中では意味論の対象外。 -/
 def evalSelf (env : Env) : Except Error Value :=
   match List.lookup selfKey env with
   | some v => .ok v
-  | none => .error (.outOfModel "self outside an instance method (or inside initialize)")
+  | none =>
+    match List.lookup ctorKey env with
+    | some (.ref c a) => .ok (.ref c a)
+    | _ => .error (.outOfModel "self outside an instance method (or inside initialize)")
 
 /-- いまのオブジェクトのインスタンス変数（initialize の中なら作りかけのもの）。 -/
 def curFields (env : Env) : Option (List (String × Value)) :=
@@ -6980,6 +7278,52 @@ def floatArrMethods : Methods :=
    enumMethod "Float" "coerce" [intArgO] [] floatCoerceE] ++
   numRectPolarMethods "Float" ++ numRectPolarMethods "Integer"
 
+/-! ### Regexp・MatchData の本体（docs/decisions/2026-12-13-regexp.md）
+
+Regexp・MatchData は値オブジェクト（`.obj`）なので、メソッドの呼び出しはメソッド表を探す。その本体をここに置く。
+照合などの中身は String の内部のメソッド（`reStrSend`・`strAllocO` の `%md_arr`）で、受け手の文字列は使わない（`""`）。 -/
+
+/-- `"".%名前("メソッド名", self, 引数…)`。 -/
+def reGateE (gate : String) (f : String) (ps : List String) : Expr :=
+  .send (.str "") gate (.str f :: .self :: ps.map .var)
+
+/-- 引数を省いた印を作る式。 -/
+def reNoArgE : Expr := .send (.str "") "%rx" [.str "%none", .nil]
+
+/-- 照合する対象: Symbol は名前の文字列にする（CRuby の `reg_operand`）。 -/
+def reSubjE : Expr := .ite (.isA (.var "%s") "Symbol") (.send (.var "%s") "to_s" []) (.var "%s")
+
+/-- Regexp の本体。`match`・`match?`・`=~`（`%tilde`）は対象の文字列の内部のメソッド `%re_match`・`%re_match_p` を呼ぶ
+（nil なら nil・false）。 -/
+def regexpMethods : Methods :=
+  let rx (f : String) (ps : List String) : MethodDef := enumMethod "Regexp" f ps [] (reGateE "%rx" f ps)
+  let isNil : Expr := .binop .eq (.var "%s") .nil
+  let matchE : Expr := .ite isNil .nil (.send reSubjE "%re_match" [.self, .var "%p"])
+  [rx "source" [], rx "to_s" [], rx "inspect" [], rx "options" [], rx "casefold?" [], rx "fixed_encoding?" [],
+   rx "==" ["%x"], rx "eql?" ["%x"],
+   enumMethod "Regexp" "match" ["%s", "%p"] [.int 0] matchE,
+   enumMethod "Regexp" "%match_md" ["%s", "%p"] [.int 0] matchE,
+   enumMethod "Regexp" "match?" ["%s", "%p"] [.int 0]
+     (.ite isNil (.bool false) (.send reSubjE "%re_match_p" [.self, .var "%p"])),
+   enumMethod "Regexp" "%tilde" ["%s"] [] (.ite isNil .nil (.send reSubjE "%re_match" [.self, .int 0])),
+   enumMethod "Regexp" "===" ["%s"] []
+     (.ite (.orOp (.isA (.var "%s") "String") (.isA (.var "%s") "Symbol"))
+       (.send reSubjE "%re_match_p" [.self, .int 0]) (.bool false)),
+   enumMethod "Regexp" "names" [] [] (.arr []),
+   enumMethod "Regexp" "named_captures" [] [] (.hash [])]
+
+/-- MatchData の本体。 -/
+def matchDataMethods : Methods :=
+  let md (f : String) (ps : List String) : MethodDef := enumMethod "MatchData" f ps [] (reGateE "%md" f ps)
+  let mda (f : String) (ps : List String) : MethodDef := enumMethod "MatchData" f ps [] (reGateE "%md_arr" f ps)
+  [md "[]" ["%i"], md "to_s" [], md "pre_match" [], md "post_match" [], md "string" [], md "regexp" [], md "size" [],
+   md "length" [], md "begin" ["%i"], md "end" ["%i"], md "match" ["%i"], md "match_length" ["%i"], md "inspect" [],
+   md "==" ["%x"], md "eql?" ["%x"],
+   mda "captures" [], mda "deconstruct" [], mda "to_a" [], mda "offset" ["%i"], mda "byteoffset" ["%i"], mda "names" [],
+   enumMethod "MatchData" "values_at" ["%a", "%b", "%c"] [reNoArgE, reNoArgE, reNoArgE]
+     (reGateE "%md_arr" "values_at" ["%a", "%b", "%c"]),
+   enumMethod "MatchData" "named_captures" [] [] (.hash [])]
+
 /-- 組み込みのクラスの Enumerable の本体の表。 -/
 def builtinEnumTable : Methods :=
   builtinEnumMethods "Array" ++ builtinEnumMethods "Range" ++ builtinEnumMethods "Hash" ++
@@ -6996,7 +7340,9 @@ def builtinEnumTable : Methods :=
     -- Float の配列を返すメソッドと Integer の rect・polar
     floatArrMethods ++
     -- Hash の Enumerable のメソッドの続きと、Hash が自分で定義するブロックつきのメソッド
-    hashMoreMethods
+    hashMoreMethods ++
+    -- Regexp・MatchData
+    regexpMethods ++ matchDataMethods
 
 /-- 名前 `f` の呼び出し先を組み込みのクラスの Enumerable の本体から探す。`blockName g` の形ならブロックつき（`true`）。 -/
 def builtinEnumTarget? (f : String) : Option (MethodDef × Bool) :=
@@ -7054,7 +7400,9 @@ def allocName : String := "%alloc"
 def initPrivate : Error := .outOfModel "calling initialize directly (it is private)"
 
 /-- 配列を作る String のメソッドのうち、`split`・`chars` のほか（docs/decisions/2026-12-12-string-edits.md）。 -/
-def strArrNames : List String := ["bytes", "codepoints", "lines", "partition", "rpartition", "scan", "grapheme_clusters"]
+def strArrNames : List String := ["bytes", "codepoints", "lines", "partition", "rpartition", "scan", "grapheme_clusters",
+  -- docs/decisions/2026-12-13-regexp.md: 配列を返す MatchData のメソッド
+  "%md_arr"]
 
 /-- 行の並び（`each_line`・`lines { }`・`lines(sep)`）。引数なしなら `\n` の後ろ、nil なら全体（空の文字列でも1行）、
 空でない String ならその後ろで分ける（`StrBlockOps.lean` の `charsLinesSep`）。空の String（段落ごとに分ける）とほかの引数は
@@ -7091,12 +7439,37 @@ def strNewElems (s : String) (f : String) (vs : List Value) : Option (List Strin
     | "grapheme_clusters", [] => some (strs (asciiGraphemes cs))
     | _, _ => none
 
+/-- `s.scan(re)`: 組がなければ当たった文字列の配列、組があれば組の文字列（当たっていなければ nil）の配列の配列
+（CRuby の `rb_str_scan`・`scan_once`）。 -/
+def reScanO (s : String) (re : Value) (st : St) : Outcome Value :=
+  match reProgOf? re, (if isAscii s then some s.toList else none) with
+  | some p, some cs =>
+    match reAll p cs with
+    | some all =>
+      if p.ng = 0 then allocO "Array" (.arr (all.map (fun caps => mdGroup s caps 0))) st
+      else allocRowsO (all.map (fun caps => (List.range p.ng).map (fun g => mdGroup s caps (g + 1)))) st
+    | none => (.error (reOom "scan" 1), st)
+  | _, _ => (.error (reOom "scan" 1), st)
+
 /-- 配列を作る String のメソッド: `split`・`split(sep)`（sep は String）・`chars` と `strArrNames`。 -/
 def strAllocO (s : String) (f : String) (vs : List Value) (st : St) : Outcome Value :=
   match f, vs with
   | "split", [] => allocO "Array" (.arr ((strSplit s none).map .str)) st
   | "split", [.str t] => allocO "Array" (.arr ((strSplit s (some t)).map .str)) st
   | "chars", [] => allocO "Array" (.arr ((strChars s).map .str)) st
+  -- docs/decisions/2026-12-13-regexp.md: 正規表現の `scan`・`split` と、配列を返す MatchData のメソッド
+  | "scan", [.obj "Regexp" fs] => reScanO s (.obj "Regexp" fs) st
+  | "split", [.obj "Regexp" fs] =>
+    match reProgOf? (.obj "Regexp" fs) with
+    | some p =>
+      match (if isAscii s then reSplit p s.toList else none) with
+      | some ts => allocO "Array" (.arr (ts.map (fun t => .str (String.ofList t)))) st
+      | none => (.error (reOom "split" 1), st)
+    | none => (.error (reOom "split" 1), st)
+  | "%md_arr", .str g :: md :: args =>
+    match mdArrElems g md args with
+    | .ok xs => allocO "Array" (.arr xs) st
+    | .error e => (.error e, st)
   -- `s.dup`・`String.new(s)`・`+"..."` は同じ中身の新しい書き換えできる String（docs/decisions/2026-12-07-mutable-string.md）
   | "dup", [] | "%str_new", [] => allocO "String" (.strBuf s) st
   -- docs/decisions/2026-12-12-string-edits.md: `bytes`・`codepoints` は文字の番号（ASCII だけ）
@@ -7285,6 +7658,15 @@ def strOwnO (a : Nat) (s : String) (f : String) (raw ws : List Value) (st : St) 
   | "tr!", ws => strTrBangO a s "tr" ws st
   | "tr_s!", ws => strTrBangO a s "tr_s" ws st
   -- `sub!`・`gsub!` は t が見つからなければ nil（置き換えて同じ中身になっても自分を返す）
+  -- docs/decisions/2026-12-13-regexp.md: 正規表現の `sub!`・`gsub!`（当たらなければ nil）
+  | "sub!", [.obj "Regexp" fs, .str r] | "gsub!", [.obj "Regexp" fs, .str r] =>
+    match reMatchV (.obj "Regexp" fs) s 0 with
+    | .ok .nil => (.ok .nil, st)
+    | .ok _ => match reStrSend s (if f = "sub!" then "sub" else "gsub") [.obj "Regexp" fs, .str r] with
+      | .ok (.str u) => strSetO a u st
+      | .ok v => (.ok v, st)
+      | .error e => (.error e, st)
+    | .error e => (.error e, st)
   | "sub!", [.str t, .str r] | "gsub!", [.str t, .str r] =>
     if isAscii s ∧ isAscii t ∧ charsHas t.toList s.toList = false then (.ok .nil, st)
     else match strSendMore s (if f = "sub!" then "sub" else "gsub") [.str t, .str r] with
@@ -7341,11 +7723,28 @@ def allocStrsO (ts : List String) (st : St) : Outcome Value :=
   allocO "Array" (.arr ((List.range ts.length).map (fun i => .ref "String" (n + i))))
     { st with heap := st.heap ++ ts.map .strBuf }
 
+/-- 正規表現の `split` と、組のない正規表現の `scan` の要素の並び。 -/
+def reElems (s : String) (f : String) (re : Value) : Option (List String) :=
+  match reProgOf? re, isAscii s with
+  | some p, true =>
+    if f = "split" then (reSplit p s.toList).map (·.map String.ofList)
+    else if f = "scan" ∧ p.ng = 0 then (reAll p s.toList).map (·.map (fun caps => String.ofList ((capStr s.toList caps 0).getD [])))
+    else none
+  | _, _ => none
+
+/-- 引数が正規表現1つか（組のある `scan` を `freshO` が `reScanO` に渡す）。 -/
+def reGroupScan : List Value → Bool
+  | [re] => (reProgOf? re).isSome
+  | _ => false
+
 /-- `split`・`chars` の要素の並び（`strAllocO` と同じ引数を受け付ける）。 -/
 def strElems (s : String) : String → List Value → Option (List String)
   | "split", [] => some (strSplit s none)
   | "split", [.str t] => some (strSplit s (some t))
   | "chars", [] => some (strChars s)
+  -- docs/decisions/2026-12-13-regexp.md
+  | "split", [.obj "Regexp" fs] => reElems s "split" (.obj "Regexp" fs)
+  | "scan", [.obj "Regexp" fs] => reElems s "scan" (.obj "Regexp" fs)
   | f, vs => strNewElems s f vs
 
 /-- `v.%fresh("g", ws)`: 組み込みのメソッド `g` を呼んで、新しい String を返すもの（`strFreshNames`・`numFreshNames`）なら
@@ -7358,7 +7757,9 @@ def freshO (mode : IntMode) (v : Value) (g : String) (ws : List Value) (st : St)
     match strElems s g ws with
     | some ts => allocStrsO ts st
     | none =>
-      if isBuiltinMethod "String" g then freshenO (strFreshNames.contains g) (evalSend mode v g ws) st
+      -- 組のある正規表現の `scan` は、組の文字列（書き換えのない String）の配列の配列（docs/decisions/2026-12-13-regexp.md）
+      if g = "scan" ∧ reGroupScan ws = true then reScanO s (ws.headD .nil) st
+      else if isBuiltinMethod "String" g then freshenO (strFreshNames.contains g) (evalSend mode v g ws) st
       else (.error (.outOfModel s!"String#{g} in a position that stores a new String"), st)
   | .int _ | .float _ =>
     if isBuiltinMethod v.className g then freshenO (numFreshNames.contains g) (evalSend mode v g ws) st
@@ -7390,6 +7791,19 @@ def strSendO (mode : IntMode) (inv : String → List Value → St → Outcome Va
     (vs : List Value) (st : St) : Outcome Value :=
   if f = "split" ∨ f = "chars" ∨ f = "dup" ∨ f = "%str_new" ∨ strArrNames.contains f then strAllocO s f vs st
   else primSendO mode inv (.str s) f vs st
+
+/-- 単項の `-x`。書き換えできる String は、いまの中身の書き換えのない String（`String#-@` は凍結して重複をなくした文字列を返す。
+docs/decisions/2026-12-13-regexp.md）。ほかは `evalNeg`。 -/
+def negO (mode : IntMode) (v : Value) (st : St) : Outcome Value :=
+  match v with
+  | .ref "String" a => match strGet st.heap a with
+    | some s => (.ok (.str s), st)
+    | none => (.error danglingError, st)
+  | v => liftE st (evalNeg mode v)
+
+@[simp] theorem negO_int (mode : IntMode) (a : Int) (st : St) : negO mode (.int a) st = liftE st (evalNeg mode (.int a)) := rfl
+@[simp] theorem negO_float (mode : IntMode) (x : Float.Model) (st : St) :
+    negO mode (.float x) st = liftE st (evalNeg mode (.float x)) := rfl
 
 /-- 書き換えできる String（番地 `a`）への呼び出し。`+s` は自分、`strOwnNames` は `strOwnO`。String を開いて足したメソッドは
 自分（参照）を `self` にして呼ぶ。ほかの組み込みのメソッドは、自分と引数をいまの中身にして `.str` と同じに呼ぶ。 -/
@@ -8821,7 +9235,7 @@ def eval (mode : IntMode) (ms : Methods) : Nat → Expr → St → (blk : Option
     | r => r
   | fuel + 1, .neg e, st, blk =>
     match eval mode ms fuel e st blk with
-    | (.ok v, st') => liftE st' (evalNeg mode v)
+    | (.ok v, st') => negO mode v st'
     | r => r
   | fuel + 1, .binop op a b, st, blk =>
     match eval mode ms fuel a st blk with
@@ -9055,7 +9469,7 @@ def isMethodName (s : String) : Bool :=
 def reservedMethodNames : List String :=
   ["coerce", "to_str", "to_int", "to_ary", "to_hash", "to_proc", "to_sym", "to_io", "to_path", "to_regexp",
    "method_missing", "respond_to_missing?", "respond_to?", "initialize_copy", "initialize_clone", "initialize_dup",
-   "puts", "p", "print", "raise", "new", "allocate", "class", "send", "__send__", "public_send",
+   "puts", "p", "print", "raise", "new", "class", "send", "__send__", "public_send",
    "instance_variable_get", "instance_variable_set", "freeze", "dup", "clone", "equal?", "object_id", "__id__",
    "hash", "eql?", "inspect", "to_s"]
 
@@ -9314,8 +9728,8 @@ def ClassDef.ok (ms : Methods) (cd : ClassDef) : Bool :=
         -- モジュールの関数
         cd.smethods.all MethodDef.moduleFnOk
     else
-    -- モジュールの関数はモジュールだけ
-    cd.smethods.isEmpty &&
+    -- クラスの関数 `def self.f`（docs/decisions/2026-12-13-class-consts-functions.md）。モジュールの関数と同じ形
+    cd.smethods.all MethodDef.moduleFnOk &&
     cd.members.all ClassMember.ok && cd.includesOk ms && (!cd.data || cd.struct.isSome) &&
     -- Struct のクラス
     (match cd.struct with | some xs => cd.structOk xs | none => true) &&
@@ -9442,10 +9856,10 @@ def ClassDef.inclToMethods (cd : ClassDef) (ms : Methods) : Methods :=
 作りかけのオブジェクトをヒープに移す（P の initialize がすでに移していれば何もしない）。
 例外クラスを継承したクラスは、印 `excMarker C` だけを足す。 -/
 def ClassDef.methodsIn (cd : ClassDef) (ms : Methods) : Methods :=
+  -- モジュールの関数 `M.f` とクラスの関数 `C.f`（docs/decisions/2026-12-13-class-consts-functions.md）が先
+  cd.smethods.reverse.map (fun m => { m with name := cd.name ++ "." ++ m.name }) ++
   -- モジュールは、本体のメソッド `M#m` と印
-  -- モジュールの関数 `M.f`
   if cd.isModule then
-    cd.smethods.reverse.map (fun m => { m with name := cd.name ++ "." ++ m.name }) ++
     cd.members.reverse.map (ClassMember.toMethod cd.name) ++ [{ name := modMarker cd.name, params := [], body := .nil }] else
   -- Struct のクラスは、本体に書いたメソッドの後に `Struct.new` が作るメソッド
   -- include したモジュールのメソッドは、本体のメソッドの後、Struct・Data が作るメソッドの前

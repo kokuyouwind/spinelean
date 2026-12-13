@@ -1,0 +1,53 @@
+spinelean: tests/spinelean/class_consts.rb は spinelean の Ruby の外です（17 か所）
+  4 行目: 本体の定数の式の中では、それより前に定義した関数だけ呼べます（`Base.new` はまだ定義されていません）
+       4 |   K = Base.new
+         → 関数の定義を定数より前に書いてください
+  7 行目: クラスの中で同じ名前の関数・定数を2回定義する形はまだありません
+       7 |   def self.make = 2
+         → どちらかの名前を変えてください
+  8 行目: クラスの関数に `new` という名前は使えません
+       8 |   def self.new = 3
+         → 別の名前にしてください
+  9 行目: クラスの関数（`def self.f`）で `&blk` を受け取る形はまだありません
+       9 |   def self.grow(&blk) = blk
+  10 行目: クラスの関数（`def self.f`）ではインスタンス変数を使えません
+      10 |   def self.size = @size
+         → 引数か定数で渡してください
+  14 行目: すぐ上のクラス `Base` の定数 `LIMIT` を継承して読む形はまだありません
+      14 |   def over = LIMIT
+         → `Base::LIMIT` と書いてください
+  18 行目: 本体の定数の式の中では、それより前に定義した関数だけ呼べます（`Box.twice` はまだ定義されていません）
+      18 |   N = Box.twice(2)
+         → 関数の定義を定数より前に書いてください
+  32 行目: `private` の後に定義したメソッド `secret` を、self 以外のレシーバで呼ぶ形は読みません（Ruby では NoMethodError）
+      32 |   Box.new.secret
+         → レシーバなしで呼ぶか、`private` の前に定義してください
+  33 行目: `Array.new(n, v)` の v に書けるのはリテラル・定数・ローカル変数だけです
+      33 |   Array.new(2, x + 1)
+         → `v = ...` と変数に入れてから `Array.new(n, v)` と書いてください
+  34 行目: `Array.new` は `Array.new(n)` と `Array.new(n, v)` だけ書けます（ブロックつきもまだありません）
+      34 |   Array.new(1, 2, 3)
+         → `Array.new(n) { |i| ... }` は `(0...n).map { |i| ... }` で書けます
+  36 行目: `private` の後に定義したメソッド `secret` を、self 以外のレシーバで呼ぶ形は読みません（Ruby では NoMethodError）
+      36 |   [b].map(&:secret)
+         → レシーバなしで呼ぶか、`private` の前に定義してください
+  37 行目: `private` の後に定義したメソッド `r` を、self 以外のレシーバで呼ぶ形は読みません（Ruby では NoMethodError）
+      37 |   b.r
+         → レシーバなしで呼ぶか、`private` の前に定義してください
+  38 行目: `private` の後に定義したメソッド `w=` を、self 以外のレシーバで呼ぶ形は読みません（Ruby では NoMethodError）
+      38 |   b.w = 1
+         → レシーバなしで呼ぶか、`private` の前に定義してください
+  39 行目: `private` の後に定義したメソッド `a` を、self 以外のレシーバで呼ぶ形は読みません（Ruby では NoMethodError）
+      39 |   b.a
+         → レシーバなしで呼ぶか、`private` の前に定義してください
+  40 行目: `private` の後に定義したメソッド `a` を、self 以外のレシーバで呼ぶ形は読みません（Ruby では NoMethodError）
+      40 |   b.a += 1
+         → レシーバなしで呼ぶか、`private` の前に定義してください
+  41 行目: `Array.new(n) { |i| ... }`（ブロックつきの `Array.new`）はまだありません
+      41 |   Array.new(3) { |i| i * 10 }
+         → `(0...n).map { |i| ... }` で書けます
+  42 行目: `Array.new(n) { |i| ... }`（ブロックつきの `Array.new`）はまだありません
+      42 |   Array.new(3, &:itself)
+         → `(0...n).map { |i| ... }` で書けます
+  spinelean の Ruby で書けるものと書き換え方は docs/spinelean-getting-started.md（入門）と「Ruby の文法と Lean での意味」の対応表を見てください
+exit=1

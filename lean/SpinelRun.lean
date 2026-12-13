@@ -685,21 +685,21 @@ theorem {cd.name}.«{m.name}_eq» (call : Callee) : denote call {modName}.{q}.bo
   simp only [{modName}.{q}, {q}, denote_unfold] <;> rfl
 "
           mems := mems.push s!".defn {q}"
-      -- モジュールの関数 `def self.f`
+      -- モジュール・クラスの関数 `def self.f`
       let mut sms : Array String := #[]
       for m in cd.smethods do
         unless leanSafeName m.name do throw s!"method name not supported by lean-src: {cd.name}.{m.name}"
         if mseen.contains ("self." ++ m.name) then throw s!"method defined twice: {cd.name}.{m.name}"
         mseen := ("self." ++ m.name) :: mseen
         let q := s!"{cd.name}.«self.{m.name}»"
-        defs := defs.push s!"/-- `module {cd.name}` の `def self.{m.name}({rubyParams m})` -/
+        defs := defs.push s!"/-- `{if cd.isModule then "module" else "class"} {cd.name}` の `def self.{m.name}({rubyParams m})` -/
 def {q} : MethodDef where
   name := {leanStr m.name}
   params := [{", ".intercalate (m.params.map leanStr)}]
   body := {exprToLean m.body}{blockParamLean m}{defaultsLean m}
 "
         let code ← blockCode 1 m.body
-        codes := codes.push s!"{unusedCallNote code}/-- `module {cd.name}` の `def self.{m.name}({rubyParams m})` を翻訳した Lean のコード。 -/
+        codes := codes.push s!"{unusedCallNote code}/-- `{if cd.isModule then "module" else "class"} {cd.name}` の `def self.{m.name}({rubyParams m})` を翻訳した Lean のコード。 -/
 def {q} (call : Callee) : RubyM Value := do
 {code}
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
@@ -1169,7 +1169,7 @@ partial def nestStep (ms : Methods) (c : Ctx) (st : St) (e : Expr) :
   | .neg a =>
     let (pa, ra) ← nestStep ms c st a
     let (v, st1) ← okOf ra
-    return (s!"(topStep_of_neg {pa} rfl)", liftE st1 (evalNeg c.mode v))
+    return (s!"(topStep_of_neg {pa} rfl)", negO c.mode v st1)
   | .notOp a =>
     let (pa, ra) ← nestStep ms c st a
     let (v, st1) ← okOf ra
