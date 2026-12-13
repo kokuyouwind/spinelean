@@ -1,8 +1,8 @@
 # クラスの本体の定数・クラスの関数 `def self.f`・引数のない `private`・`Array.new(n, v)`（2026-12-13）
 
-RubyOS（Spinel でコンパイルする Ruby 製の OS）の `lib/rubyfs.rb` を spinelean で読む試し（docs/decisions/2026-12-13-rubyos-rubyfs.md）で、
+外部の Ruby のプログラム（Ruby 製の OS のファイルシステム）を spinelean で読む試し（docs/decisions/2026-12-13-rubyos-rubyfs.md）で、
 読めなかった形の多くはふつうの Ruby のクラスの書き方だった（`bin/spinelean check` で 75 か所。うち 43 か所がクラスの本体の定数）。
-同じ形は RubyOS のほかのファイルにも多いので、ここで足した。サブセットに機能を足すのはおすすめで進めてよい（2026-12-02 のユーザーの判断）。
+ふつうの Ruby に多い形なので、ここで足した。サブセットに機能を足すのはおすすめで進めてよい（2026-12-02 のユーザーの判断）。
 
 `Correct.lean` の主張の文面と凍結した主張は変えていない。
 
@@ -66,7 +66,6 @@ self のレシーバ（`self.m`）とレシーバなしは読む（Ruby 2.7 か�
 
 - `tests/programs/class_consts_functions.rb`: 読む形（CRuby・Spinel・意味論で一致）
 - `tests/spinelean/class_consts.rb`: 読まない形と、`bin/spinelean check` の説明（`harness/spinelean_hints.rb`）
-- `tests/programs/rubyos_rubyfs.rb`・`rubyos_rubyfs_disk.rb`: RubyOS の `lib/rubyfs.rb`
 
 ## 残るリスク
 
