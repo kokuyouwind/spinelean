@@ -162,6 +162,7 @@ tests/programs/hash_ewi_slice_cons.rb HashEwiSliceCons
 tests/programs/hash_ewo_any_break.rb HashEwoAnyBreak
 tests/programs/hash_ewo_any_restore.rb HashEwoAnyRestore
 tests/programs/hash_ewo_break_restore.rb HashEwoBreakRestore
+tests/programs/hash_ewo_cons_carry.rb HashEwoConsCarry
 tests/programs/hash_ewo_cons_memo.rb HashEwoConsMemo
 tests/programs/hash_ewo_cons_mutate.rb HashEwoConsMutate
 tests/programs/hash_ewo_ewi_wi.rb HashEwoEwiWi
