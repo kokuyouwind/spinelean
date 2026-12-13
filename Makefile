@@ -34,6 +34,7 @@ check-diff: str-query-check
 check-diff: str-edit-check
 check-diff: str-block-check
 check-diff: hash-enum-check
+check-diff: str-misc-check
 check-diff: hash-more-check
 check-diff: array-more-check
 check-diff: array-block-check
@@ -202,6 +203,11 @@ str-edit-check: $(LEAN_DEP)
 
 # ブロックをとる String のメソッドのランダムな差分テスト（固定シードの軽い版。Spinel と違う形は --cruby-only で CRuby とだけ比べる。
 # docs/decisions/2026-12-12-string-blocks.md）
+.PHONY: str-misc-check
+str-misc-check: $(LEAN_DEP)
+	$(CRUBY) harness/str_misc_check.rb --seed 1 --count 300
+	$(CRUBY) harness/str_misc_check.rb --seed 1 --count 200 --cruby-only
+
 .PHONY: str-block-check
 str-block-check: $(LEAN_DEP)
 	$(CRUBY) harness/str_block_check.rb --seed 1 --count 300
