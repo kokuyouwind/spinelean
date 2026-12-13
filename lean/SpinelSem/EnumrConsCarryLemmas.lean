@@ -12,8 +12,10 @@ docs/decisions/2026-12-13-enumr-cons-carry.md。`EnumrConsMutateLemmas` の `enu
 - `consSRV Rv L H H'`: 窓の回の約束。`L` 以上で `H` の最後より前の番地は、窓の中の値の配列のほかは変わらない。窓の2番目より後ろの値は、
   版 `j` の値の関係 `Rv j` から版 `j + 1` の値の関係に進む
 - `heldConsLRV`: 版つきの値の関係で言う、渡す窓
-- `enumr_each_cons_stopsETXSGV`: 中の `%each_pack` が版 `i + 1 - n` の値を渡す `ChunkStopsETXM` なら、`each_cons(n) { ... }` は
-  `ChunkStopsETXSG`（`SR` が `consSRV`）
+- `consWinF Fv`・`consSRVF Fv`: 書き換えてよい番地を、窓の中の値が持つ番地 `Fv`（Hash の値 `[組の配列, 番号]` の組の配列など）に広げた形
+  （docs/decisions/2026-12-13-hash-cons-pair-carry.md）。`consSRV` は `Fv H v p := v = .ref "Array" p` の `consSRVF`（`consSRV_eq_F`）
+- `enumr_each_cons_stopsETXSGVF`: 中の `%each_pack` が版 `i + 1 - n` の値を渡す `ChunkStopsETXM` なら、`each_cons(n) { ... }` は
+  `ChunkStopsETXSG`（`SR` が `consSRVF Fv`）。`enumr_each_cons_stopsETXSGV`（`SR` が `consSRV`）はその系
 -/
 
 namespace SpinelSem
@@ -28,6 +30,36 @@ def consSRV (Rv : Nat → Nat → Nat → Heap → Value → Prop) (L : Nat) (H 
   (∀ p, L ≤ p → p + 1 < H.length → ¬ consWin H p → H'[p]? = H[p]?) ∧
   ∀ j ws, H.getLast? = some (.arr ws) → ∀ t (ht : t < ws.length), 0 < t → ∀ M L', L ≤ M → M < L' → L' ≤ H.length →
     Rv j (j + t) M (H.take L') ws[t] → Rv (j + 1) (j + t) M (H'.take L') ws[t]
+
+/-- **値が持つ番地で言う窓の中の番地**: ヒープ `H` の最後の番地が配列で、その中のある値 `v` について `Fv H v p`。`Fv` は値が持つ
+（ブロックが書き換えてよい）配列の番地。`Fv H v p := v = .ref "Array" p` なら `consWin` と同じ。 -/
+def consWinF (Fv : Heap → Value → Nat → Prop) (H : Heap) (p : Nat) : Prop :=
+  ∃ ws, H.getLast? = some (.arr ws) ∧ ∃ v ∈ ws, Fv H v p
+
+/-- **窓の回の約束（値が持つ番地を書き換えて持ち越す形）**: `consSRV` の前半の「窓の中の値の配列」を、値が持つ番地 `Fv`
+（`consWinF`）に広げたもの。後半は `consSRV` と同じ。 -/
+def consSRVF (Fv : Heap → Value → Nat → Prop) (Rv : Nat → Nat → Nat → Heap → Value → Prop) (L : Nat) (H H' : Heap) : Prop :=
+  (∀ p, L ≤ p → p + 1 < H.length → ¬ consWinF Fv H p → H'[p]? = H[p]?) ∧
+  ∀ j ws, H.getLast? = some (.arr ws) → ∀ t (ht : t < ws.length), 0 < t → ∀ M L', L ≤ M → M < L' → L' ≤ H.length →
+    Rv j (j + t) M (H.take L') ws[t] → Rv (j + 1) (j + t) M (H'.take L') ws[t]
+
+/-- `consSRV` は、値が持つ番地を値の配列そのものにした `consSRVF`。 -/
+theorem consSRV_eq_F (Rv : Nat → Nat → Nat → Heap → Value → Prop) :
+    consSRV Rv = consSRVF (fun _ v p => v = .ref "Array" p) Rv := by
+  funext L H H'
+  simp only [consSRV, consSRVF, consWin, consWinF, exists_eq_right]
+
+theorem consSRVF_of_le {Fv : Heap → Value → Nat → Prop} {Rv : Nat → Nat → Nat → Heap → Value → Prop} {L : Nat} {H H' : Heap}
+    (hl : H.length ≤ L) : consSRVF Fv Rv L H H' :=
+  ⟨fun _ hp hp' _ => by omega, fun _ _ _ _ _ _ _ _ h1 h2 h3 _ => by omega⟩
+
+theorem heapUpd_of_consSRVF {Fv : Heap → Value → Nat → Prop} {Rv : Nat → Nat → Nat → Heap → Value → Prop} {W : Nat → Prop}
+    {L : Nat} {H H' : Heap} (hu : HeapUpd W H H') (hs : consSRVF Fv Rv L H H') :
+    HeapUpd (fun p => (W p ∧ p < L) ∨ H.length ≤ p + 1 ∨ consWinF Fv H p) H H' := by
+  refine ⟨hu.1, fun p hp hx => ?_⟩
+  by_cases hpL : p < L
+  · exact hu.2 p hp fun hw => hx (.inl ⟨hw, hpL⟩)
+  · exact hs.1 p (by omega) (Decidable.byContradiction fun h => hx (.inr (.inl (by omega)))) (fun hc => hx (.inr (.inr hc)))
 
 /-- **版つきの値の関係で言う窓**: `j` 番目の窓は番地 `L` 以上の配列で、そのときのヒープの最後の番地にあり、要素の数は `n`、`t` 番目の
 値は、ある `L` 以上の `M` について版 `j` の関係 `Rv j (j + t) M`。 -/
@@ -66,6 +98,18 @@ theorem consWin_win {H : Heap} {q j n p : Nat} {ys : List Value}
   rw [← he]
   simp [List.getElem_take, List.getElem_drop]
 
+/-- 窓の配列が最後の番地にあれば、`consWinF Fv` の番地は窓のどこかの値が持つ番地。 -/
+theorem consWinF_win {Fv : Heap → Value → Nat → Prop} {H : Heap} {q j n p : Nat} {ys : List Value}
+    (hg : arrGet H q = some ((ys.drop j).take n)) (hq : q + 1 = H.length) (hc : consWinF Fv H p) :
+    ∃ t, t < n ∧ ∃ v, ys[j + t]? = some v ∧ Fv H v p := by
+  obtain ⟨ws, hl, v, hm, hf⟩ := hc
+  rw [getLast_of_arrGet hq hg] at hl
+  cases hl
+  obtain ⟨t, ht, he⟩ := List.getElem_of_mem hm
+  refine ⟨t, by simp at ht; omega, v, ?_, hf⟩
+  rw [← he]
+  simp [List.getElem_take, List.getElem_drop]
+
 theorem ConsInvV.mono {J J' : Nat → St → Prop} {ys : List Value} {n : Nat} {sv : Value} {h : Heap} {Wq : Nat → Prop} {i : Nat}
     {s : St} (hs : ConsInvV J ys n sv h Wq i s) (hJ : ∀ s, J (i + 1 - n) s → J' (i + 1 - n) s) :
     ConsInvV J' ys n sv h Wq i s := by
@@ -83,17 +127,19 @@ theorem ConsInvV.prefix {J : Nat → St → Prop} {ys : List Value} {n : Nat} {s
 窓で、`W` の番地のほか、窓の配列とそれより後ろ、窓の中の値の配列を書き換えてよく、窓の2番目より後ろの値の関係を版 `j` から
 版 `j + 1` に進める（`consSRV`）。`Rv j i M H v` は、ヒープの `M` 以上 `H` の長さ未満の番地だけで決まり（`hloc`）、値は `M` 以上の
 番地の配列（`hpos`）。中の Enumerator が回しているあいだだけ書き換える番地 `T` は、呼び出しより前の番地。 -/
-theorem enumr_each_cons_stopsETXSGV {B X : Prop} {W T : Nat → Prop} {Rv : Nat → Nat → Nat → Heap → Value → Prop}
+theorem enumr_each_cons_stopsETXSGVF {B X : Prop} {W T : Nat → Prop} {Rv : Nat → Nat → Nat → Heap → Value → Prop}
+    {Fv : Heap → Value → Nat → Prop}
     {ms : Methods} {k a n N : Nat} {c : Ctx} {h : Heap}
     (hms : NoDef ms "Enumerator#each_cons&") (hn : 0 < n) (hn' : n < 2 ^ 62) (hfuel : min n N < c.fuel)
     (hTt : ∀ j, T j → j < h.length)
     (hloc : ∀ j i M H H' v, Rv j i M H v → H.length ≤ H'.length → (∀ p, M ≤ p → p < H.length → H'[p]? = H[p]?) →
       Rv j i M H' v)
     (hpos : ∀ j i M H v, Rv j i M H v → ∃ p, v = .ref "Array" p ∧ M ≤ p ∧ p < H.length)
+    (hfp : ∀ j i M H L v p, Rv j i M (H.take L) v → Fv H v p → M ≤ p ∧ p < L)
     (hin : ChunkStopsETXM B X (fun j => W j ∨ h.length ≤ j) T
       (fun y s => table ms (k + 2) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a] { c with blk := some y } s)
       (fun s => h.length ≤ s.heap.length) h N (fun i M H v => Rv (i + 1 - n) i M H v)) :
-    ChunkStopsETXSG B X W T (consSRV Rv h.length) (fun _ _ => True) (fun _ _ => True)
+    ChunkStopsETXSG B X W T (consSRVF Fv Rv h.length) (fun _ _ => True) (fun _ _ => True)
       (fun y s => table ms (k + 3) (blockName "Enumerator#each_cons") [.ref "Enumerator" a, .int n]
       { c with blk := some y } s) (fun _ => True) h (N + 1 - n) (heldConsLRV Rv n h.length) := by
   intro Y st J Q _ hst _ hJe hJT hQT _ hJ0 hY
@@ -102,7 +148,7 @@ theorem enumr_each_cons_stopsETXSGV {B X : Prop} {W T : Nat → Prop} {Rv : Nat 
   have hpr2 : consBlkE.hasProcRet = false := by decide
   have hlt : ¬ ((4611686018427387904 : Int) ≤ (n : Int)) := by omega
   have hn0 : n ≠ 0 := by omega
-  have hsr : ∀ H', consSRV Rv h.length h H' := fun _ => consSRV_of_le (by omega)
+  have hsr : ∀ H', consSRVF Fv Rv h.length h H' := fun _ => consSRVF_of_le (by omega)
   dsimp only
   rw [table_succ]
   simp only [blockName] at h1 h2 h3 ⊢
@@ -182,16 +228,8 @@ theorem enumr_each_cons_stopsETXSGV {B X : Prop} {W T : Nat → Prop} {Rv : Nat 
           rw [List.getElem_append_right (Nat.le_refl _)]
           simp only [Nat.sub_self, List.getElem_singleton]
           rw [List.take_length]; exact hzl ▸ hR
-      let Xb : Nat → Prop := fun p => n ≤ i + 1 ∧ ∃ t, i + 1 - n ≤ t ∧ zs'[t]? = some (.ref "Array" p)
-      have hXb : ∀ p, Xb p → h.length ≤ p ∧ p < H.length ∧ (i < n → q < p) := by
-        intro p ⟨_, t, hle, hp⟩
-        have hlt : t < zs'.length := (List.getElem?_eq_some_iff.1 hp).1
-        obtain ⟨M, L, hM1, hM2, hL, hM3⟩ := htr1 t hlt hle
-        have hpv : zs'[t] = .ref "Array" p := (List.getElem?_eq_some_iff.1 hp).2
-        obtain ⟨p', hp', hMp, hpL⟩ := hpos _ _ _ _ _ hM3
-        rw [hpv] at hp'; cases hp'
-        have : (H.take L).length ≤ L := by rw [List.length_take]; omega
-        exact ⟨by omega, by omega, fun hlt' => by have := hM2 hlt'; omega⟩
+      let Xb : Nat → Prop := fun p => n ≤ i + 1 ∧ h.length ≤ p ∧ p < H.length ∧ (i < n → q < p)
+      have hXb : ∀ p, Xb p → h.length ≤ p ∧ p < H.length ∧ (i < n → q < p) := fun _ hp => hp.2
       have hil : i < zs'.length := by simp [zs', hzl]
       have hyi : zs'[i] = v := by simp [zs', hzl]
       have hiN : i + 1 ≤ N := hi
@@ -254,12 +292,16 @@ theorem enumr_each_cons_stopsETXSGV {B X : Prop} {W T : Nat → Prop} {Rv : Nat 
               exact ⟨M, hM1, hji ▸ (hfrz _ _ M L hM1 hM2 hL hM3).1⟩
             rcases hY j hjN s1 vv hJ.1 (hu'.mono fun p hp => hp.imp_left And.left) hR' with
                 ⟨v', s3, hY2, he3, hu3, hsr3, hJ3⟩ | ⟨d, w, s3, hY2, hd, hB, hQ⟩ | ⟨cl, m, rv, s3, hY2, hX, hQ⟩
-            · refine .inl ⟨v', s3, hY2, he3, (heapUpd_of_consSRV hu3 hsr3).mono fun p hp => ?_, hJ3, fun _ hni => ?_⟩
+            · refine .inl ⟨v', s3, hY2, he3, (heapUpd_of_consSRVF hu3 hsr3).mono fun p hp => ?_, hJ3, fun _ hni => ?_⟩
               · rcases hp with hp | hp | hp
                 · exact .inl (.inl hp)
                 · exact .inr hp
-                · obtain ⟨t, ht, hpt⟩ := consWin_win hg1 hql hp
-                  exact .inl (.inr ⟨by omega, j + t, by omega, hpt⟩)
+                · obtain ⟨t, ht, v0, hpt, hfv⟩ := consWinF_win hg1 hql hp
+                  have hjt : j + t < zs'.length := (List.getElem?_eq_some_iff.1 hpt).1
+                  have hv0 : zs'[j + t] = v0 := (List.getElem?_eq_some_iff.1 hpt).2
+                  obtain ⟨M, L, hM1, hM2, hL, hM3⟩ := htr1 (j + t) hjt (by omega)
+                  have hb := hfp _ _ _ _ _ _ _ (hv0 ▸ (hfrz _ _ M L hM1 hM2 hL hM3).2) hfv
+                  exact .inl (.inr ⟨by omega, by omega, by omega, fun hlt' => by have := hM2 hlt'; omega⟩)
               · intro t ht hle M L hM1 hM2 hL hM3
                 have hjt : j + 1 ≤ t := by omega
                 obtain ⟨d, rfl⟩ : ∃ d, t = j + d := ⟨t - j, by omega⟩
@@ -342,5 +384,27 @@ theorem enumr_each_cons_stopsETXSGV {B X : Prop} {W T : Nat → Prop} {Rv : Nat 
     erw [hcb]
     exact ⟨_, _, rfl, .inr ⟨_, rfl, by simpa [popFrameSt] using hQ _, (fun _ _ _ h => by cases h),
       fun hx _ _ _ _ => ⟨by simpa [popFrameSt] using heapUpd_tail_iff.1 (hXr hx cl m rv rfl), hsr _⟩⟩⟩
+
+/-- **Enumerator の `each_cons(n) { ... }`（ブロックが窓の中の値の配列を書き換えてよい形）**: `enumr_each_cons_stopsETXSGVF` の、値が持つ
+番地を値の配列そのものにした系。 -/
+theorem enumr_each_cons_stopsETXSGV {B X : Prop} {W T : Nat → Prop} {Rv : Nat → Nat → Nat → Heap → Value → Prop}
+    {ms : Methods} {k a n N : Nat} {c : Ctx} {h : Heap}
+    (hms : NoDef ms "Enumerator#each_cons&") (hn : 0 < n) (hn' : n < 2 ^ 62) (hfuel : min n N < c.fuel)
+    (hTt : ∀ j, T j → j < h.length)
+    (hloc : ∀ j i M H H' v, Rv j i M H v → H.length ≤ H'.length → (∀ p, M ≤ p → p < H.length → H'[p]? = H[p]?) →
+      Rv j i M H' v)
+    (hpos : ∀ j i M H v, Rv j i M H v → ∃ p, v = .ref "Array" p ∧ M ≤ p ∧ p < H.length)
+    (hin : ChunkStopsETXM B X (fun j => W j ∨ h.length ≤ j) T
+      (fun y s => table ms (k + 2) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a] { c with blk := some y } s)
+      (fun s => h.length ≤ s.heap.length) h N (fun i M H v => Rv (i + 1 - n) i M H v)) :
+    ChunkStopsETXSG B X W T (consSRV Rv h.length) (fun _ _ => True) (fun _ _ => True)
+      (fun y s => table ms (k + 3) (blockName "Enumerator#each_cons") [.ref "Enumerator" a, .int n]
+      { c with blk := some y } s) (fun _ => True) h (N + 1 - n) (heldConsLRV Rv n h.length) := by
+  rw [consSRV_eq_F]
+  exact enumr_each_cons_stopsETXSGVF hms hn hn' hfuel hTt hloc hpos (fun _ _ _ _ _ _ _ hr hf => by
+    subst hf
+    obtain ⟨p', hp', hM, hl⟩ := hpos _ _ _ _ _ hr
+    cases hp'
+    exact ⟨hM, by simp at hl; omega⟩) hin
 
 end SpinelSem
