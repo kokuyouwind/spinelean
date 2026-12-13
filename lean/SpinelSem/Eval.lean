@@ -771,6 +771,12 @@ def objEq : Value → Value → Except Error Bool
     if c = "Array" ∧ d = "Array" ∧ a ≠ b then .error (.outOfModel "== between different arrays compares elements, which the semantics does not model")
     else if c = "Hash" ∧ d = "Hash" ∧ a ≠ b then .error (.outOfModel "== between different hashes compares entries, which the semantics does not model")
     else .ok (decide (a = b))
+  -- `Exception#==`（CRuby 4.0.4 の `exc_equal`）: クラスが違えば false、同じクラスならメッセージと backtrace を比べる。
+  -- backtrace は意味論にないので、メッセージが違うときだけ決まる（docs/decisions/2026-12-13-exception-methods.md）
+  | .exc c m _, .exc d n _ =>
+    if c = d ∧ m = n then .error (.outOfModel "Exception#== between exceptions of the same class and message compares backtraces")
+    else .ok false
+  | .exc _ _ _, _ => .ok false
   | _, _ => .error (.outOfModel "== between objects compares identity, which the semantics does not model")
 
 /-! ## Float が絡む二項演算（docs/decisions/2026-11-30-float.md） -/
@@ -1639,6 +1645,67 @@ attribute [simp] reRoute reStrNames rePatNames reSymNames
 @[simp] theorem regexpOf?_range (a b : Int) (e : Bool) : regexpOf? (.range a b e) = none := rfl
 @[simp] theorem regexpOf?_sym (t : String) : regexpOf? (.sym t) = none := rfl
 
+/-! ## 例外のオブジェクト（docs/decisions/2026-12-13-exception-methods.md） -/
+
+/-- `C.new(m)`・`e.exception(m)` のメッセージ（CRuby の `message` は `to_s`）。nil はクラス名、String はそのまま、
+Integer・Symbol は `to_s`。ほかの値（オブジェクトや Float）は意味論の対象外（none）。 -/
+def excMsg? (c : String) : Value → Option String
+  | .nil => some c
+  | .str m => some m
+  | .int n => some (toString n)
+  | .sym s => some s
+  | _ => none
+
+/-- `Exception#inspect`（CRuby 4.0.4 の `exc_inspect`）: メッセージが空ならクラス名、改行を含めば `#<C:"a\nb">`
+（メッセージの inspect。印字できない文字を含むものは none）、ほかは `#<C: m>`。 -/
+def excInspect? (c m : String) : Option String :=
+  if m.isEmpty then some c
+  else if m.contains '\n' then (strInspect? m).map (fun t => "#<" ++ c ++ ":" ++ t ++ ">")
+  else some ("#<" ++ c ++ ": " ++ m ++ ">")
+
+/-- `Exception#detailed_message`（CRuby 4.0.4 の `rb_decorate_message`、highlight なし）: 空のメッセージは
+`unhandled exception`。ほかは1行目の後ろに ` (C)` を足し、最初の改行より後ろが空でなければ改行とその残りを続ける。 -/
+def excDetailed (c m : String) : String :=
+  if m.isEmpty then "unhandled exception"
+  else
+    match m.splitOn "\n" with
+    | [] => m ++ " (" ++ c ++ ")"
+    | l :: rest =>
+      let r := "\n".intercalate rest
+      l ++ " (" ++ c ++ ")" ++ (if r.isEmpty then "" else "\n" ++ r)
+
+/-- CRuby の error_highlight・did_you_mean が `detailed_message` に行を足しうるクラス（NameError・TypeError・ArgumentError・
+KeyError とその下）。足すかは `raise` したかと、した場所で決まる。 -/
+def excDecorated (c : String) : Bool :=
+  (excChain 5 c).any (fun d => d == "NameError" || d == "TypeError" || d == "ArgumentError" || d == "KeyError")
+
+/-- 例外のオブジェクトへの、引数のない呼び出しの残り（`message`・`to_s` は `evalSend`、`result` は `evalSendMore`）:
+`inspect`・`detailed_message`・`exception`（自分を返す）。`backtrace`・`cause` は `raise` したかと、そのときの `$!` で決まるので
+意味論の対象外。 -/
+def excSend0 (c m : String) (r : Value) (f : String) : Except Error Value :=
+  if f = "inspect" then
+    match excInspect? c m with
+    | some t => .ok (.str t)
+    | none => .error (.outOfModel "Exception#inspect of a multi-line message with a character that is not printable ASCII")
+  else if f = "detailed_message" then
+    if excDecorated c then .error (.outOfModel s!"{c}#detailed_message (error_highlight and did_you_mean add lines to raised ones)")
+    else .ok (.str (excDetailed c m))
+  else if f = "exception" then .ok (.exc c m r)
+  else .error (.outOfModel s!"{c}#{f} with 0 argument(s) is not in the semantics")
+
+/-- 例外のオブジェクトへの、引数が1つの呼び出し: `exception(m)` は、メッセージを m にした写し（CRuby の `exc_exception` は
+`clone` するので、StopIteration の `result` も写す）。引数が自分と同じオブジェクトなら自分を返すが、意味論は例外のオブジェクトの
+同一性を持たないので、例外のオブジェクトを渡すのは意味論の対象外。 -/
+def excSend1 (c : String) (r : Value) (f : String) (w : Value) : Except Error Value :=
+  if f = "exception" then
+    match w with
+    | .exc _ _ _ => .error (.outOfModel "Exception#exception with an exception object (self only for the same object)")
+    | _ =>
+      match excMsg? c w with
+      | some m' => .ok (.exc c m' r)
+      | none => .error (.outOfModel "Exception#exception with a message other than nil, a String, an Integer or a Symbol")
+  else .error (.outOfModel s!"{c}#{f} with 1 argument(s) is not in the semantics")
+
 /-- Hash の中に置いた値の `inspect`。Integer・true・false・nil・String（ASCII）・Float・Range だけ。
 オブジェクト（配列・Hash・値オブジェクトなど）を値に持つ Hash は意味論の対象外（none）。 -/
 def valInspect? : Value → Option String
@@ -1653,6 +1720,8 @@ def valInspect? : Value → Option String
   | .sym s => symInspect? s
   -- docs/decisions/2026-12-13-regexp.md: Regexp・MatchData
   | .obj c fs => reObjInspect? (.obj c fs)
+  -- docs/decisions/2026-12-13-exception-methods.md
+  | .exc c m _ => excInspect? c m
   | _ => none
 
 /-! ## よく使う組み込みメソッド（docs/decisions/2026-12-01-common-builtins.md） -/
@@ -2673,11 +2742,17 @@ def rangeOverlap (a b : Int) (x : Bool) : Value → Except Error Value
 `evalSend` の `match` に場合を足すと、その展開が重くなるので分けた。 -/
 def evalSendMore (mode : IntMode) : Value → String → List Value → Except Error Value
   -- StopIteration#result（`next`・`peek` が最後まで回ったときの `each` の値。`raise StopIteration` なら nil）
-  | .exc c _ r, f, [] =>
+  | .exc c m r, f, [] =>
     if f = "result" ∧ c = "StopIteration" then .ok r
     -- 値を使う位置の `loop` が使う内部の名前（StopIteration を継承したユーザーのクラスの例外の `result` は nil）
     else if f = "%result" then .ok r
-    else .error (.outOfModel s!"{c}#{f} with 0 argument(s) is not in the semantics")
+    else excSend0 c m r f
+  | .exc c _ r, f, [w] => excSend1 c r f w
+  -- `C.new(m)`（`harness/ast.rb` が組み込みの例外クラスの new を `nil.%exc_new("C", m)` に読む。m を省けば nil）
+  | .nil, "%exc_new", [.str c, w] =>
+    match excMsg? c w with
+    | some m => .ok (.exc c m .nil)
+    | none => .error (.outOfModel s!"{c}.new with a message other than nil, a String, an Integer or a Symbol")
   -- `"iteration reached an end".%stop_iteration(r)` は、`result` が r の StopIteration を起こす（Enumerator#next の内部）
   | .str m, "%stop_iteration", [r] => .error (.exc "StopIteration" m r)
   -- docs/decisions/2026-12-04-arith-seq.md: Range の端と、端を含まないか
