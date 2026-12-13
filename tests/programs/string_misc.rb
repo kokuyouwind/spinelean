@@ -14,14 +14,14 @@ p((x[5] = "-"))
 p x
 r = begin
   x["zz"] = "q"
-rescue IndexError => e
-  e.class
+rescue IndexError
+  :index_error
 end
 p r
 r = begin
   x[9..10] = "q"
-rescue RangeError => e
-  e.class
+rescue RangeError
+  :range_error
 end
 p r
 y = +"a8"
