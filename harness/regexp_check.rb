@@ -2,9 +2,11 @@
 
 # 正規表現（docs/decisions/2026-12-13-regexp.md）のランダムな差分テスト。
 #
-# 意味論が読む書き方（文字・`.`・文字クラス・`\d\w\s\h`・アンカー・組・`|`・繰り返し）でランダムな正規表現を作り、
+# 意味論が読む書き方（文字・`.`・文字クラス・`\d\w\s\h`・アンカー・組・名前つきの組・`|`・繰り返し）でランダムな正規表現を作り、
 # `=~`・`$~`・`$1`・`match`・`match?`・`scan`・`gsub`・`sub`・`gsub!`・`split`・`index`・`start_with?`・`===` と、
-# Regexp・MatchData のメソッドを呼ぶプログラムを作って、CRuby と意味論（CRuby モード）、Spinel と意味論（Spinel モード）を比べる。
+# `s[re]`・`slice`・`rindex`・`partition`・`rpartition`・limit つきの `split`・`gsub`/`sub` のブロックと Hash
+# （docs/decisions/2026-12-13-regexp-more.md）と、Regexp・MatchData のメソッドを呼ぶプログラムを作って、
+# CRuby と意味論（CRuby モード）、Spinel と意味論（Spinel モード）を比べる。
 # 意味論が決めない形（繰り返しの1回が空に当たるもの）を作らないよう、繰り返す部分はいつも1文字以上に当たる形にする。
 # --cruby-only では CRuby と意味論だけを比べ、Spinel が CRuby と違う形（下書きは「Spinel バグ報告の下書き」の reports/）も足す。
 #
@@ -41,8 +43,10 @@ gen.define_singleton_method(:atom) do |depth, groups|
   else
     cap = rng.rand(3).positive?
     groups[0] += 1 if cap
+    # 名前つきの組の正規表現（groups[1]）では、組はどれも名前つき（g1, g2, …）
+    open = cap && groups[1] ? "(?<g#{groups[0]}>" : "("
     inner, nn = alt(depth - 1, groups)
-    [cap ? "(#{inner})" : "(?:#{inner})", nn]
+    [cap ? "#{open}#{inner})" : "(?:#{inner})", nn]
   end
 end
 gen.define_singleton_method(:seq) do |depth, groups|
@@ -63,17 +67,17 @@ gen.define_singleton_method(:alt) do |depth, groups|
   [bs.map(&:first).join("|"), bs.all?(&:last)]
 end
 make_re = lambda do
-  groups = [0]
+  groups = [0, rng.rand(4).zero?]
   src, = gen.alt(2, groups)
   opts = pick.(["", "", "", "i", "m", "mi"])
-  ["/#{src.gsub("/", "\\/")}/#{opts}", groups[0]]
+  ["/#{src.gsub("/", "\\/")}/#{opts}", groups[0], groups[1] && groups[0].positive?]
 end
 ALPHA = ["a", "b", "c", "A", "1", "2", " ", "_", "\n", ".", "-"].freeze
 pick_str = -> { Array.new(rng.rand(0..8)) { pick.(ALPHA) }.join }
-REPLS = ["X", "\\0", "<\\1>", "\\\\", "[\\&]", "\\`|\\'", "\\2", "", "\\x"].freeze
+REPLS = ["X", "\\0", "<\\1>", "\\\\", "[\\&]", "\\`|\\'", "\\2", "", "\\x", "(\\+)", "\\k"].freeze
 
 cases = Array.new(count) do |i|
-  re, ng = make_re.call
+  re, ng, named = make_re.call
   raw = pick_str.call
   s = raw.inspect
   pos = rng.rand(-3..9)
@@ -82,19 +86,36 @@ cases = Array.new(count) do |i|
   # Spinel は中身が (?:…) の Regexp の to_s で外側を外さない。比べるのは --cruby-only のときだけ
   to_s = cruby_only || !re.start_with?("/(?") ? "re.to_s" : "re.source"
   k = rng.rand(0..ng)
+  # 名前つきの組の正規表現では、組を名前で指すこともある（ない名前は IndexError）
+  key = named && rng.rand(2).zero? ? ":g#{rng.rand(1..ng + 1)}" : k.to_s
+  repls = named ? REPLS + ["<\\k<g1>>", "\\k<g#{ng}>\\k<g1>"] : REPLS
+  lim = rng.rand(-2..3)
   body =
-    case rng.rand(8)
+    case rng.rand(13)
     when 0
       "  r = #{s} =~ #{re}\n  p r\n  p $~\n  p [$~ && $~.size, $1, $2, $&, $`, $']"
     when 1
       "  m = #{re}.match(#{s}, #{mpos})\n  p m\n" \
         "  p [m.pre_match, m.post_match, m.captures, m.to_a, m.begin(0), m.end(#{k}), m.offset(#{k}), m.size, m[-1], m.values_at(0, -1), m.string] if m"
     when 2 then "  p #{s}.scan(#{re})\n  p #{s}.split(#{re})"
-    when 3 then "  p #{s}.gsub(#{re}, #{pick.(REPLS).inspect})\n  p #{s}.sub(#{re}, #{pick.(REPLS).inspect})"
-    when 4 then "  x = +#{s}\n  p x.#{pick.(%w[gsub! sub!])}(#{re}, #{pick.(REPLS).inspect})\n  p x"
+    when 3 then "  p #{s}.gsub(#{re}, #{pick.(repls).inspect})\n  p #{s}.sub(#{re}, #{pick.(repls).inspect})"
+    when 4 then "  x = +#{s}\n  p x.#{pick.(%w[gsub! sub!])}(#{re}, #{pick.(repls).inspect})\n  p x"
     when 5 then "  p #{s}.index(#{re}, #{pos})\n  p #{s}.match?(#{re}, #{pos})\n  p #{s}.start_with?(#{re})"
     when 6 then "  re = #{re}\n  p re\n  p [re.source, #{to_s}, re.options, re.casefold?]\n  p(re === #{s})"
-    else "  p(#{s}.match(#{re}))\n  p(#{s} !~ #{re})"
+    when 7 then "  p(#{s}.match(#{re}))\n  p(#{s} !~ #{re})"
+    when 8
+      # Spinel は s[re, n] の負の n で nil を返す（CRuby は m[n] と同じ）。比べるのは --cruby-only のときだけ
+      sl = cruby_only ? rng.rand(-2..ng + 1) : rng.rand(0..ng + 1)
+      "  p [#{s}[#{re}], #{s}.slice(#{re}, #{sl}), #{s}.rindex(#{re}), #{s}.rindex(#{re}, #{pos})]\n" \
+        "  p((#{s}[#{re}, #{key}] rescue :err))"
+    when 9 then "  p #{s}.partition(#{re})\n  p #{s}.rpartition(#{re})\n  p #{s}.split(#{re}, #{lim})"
+    when 10
+      "  p #{s}.gsub(#{re}) { |x| \"<\#{x}>\" }\n  p #{s}.sub(#{re}) { |x| x.upcase }\n" \
+        "  p #{s}.gsub(#{re}, \"a\" => \"Z\", \"b\" => 1, \"1\" => :s)"
+    when 11
+      "  m = #{re}.match(#{s})\n  p m\n  p [m.names, m.named_captures, m.to_a, m[1, 2]] if m\n" \
+        "  p((m.begin(#{key}) rescue :err)) if m\n  p [#{re}.names, #{re}.named_captures]"
+    else "  p #{s}.split(#{pick.(["\",\"", "\"a\"", "\"\"", "\"ab\""])}, #{lim})\n  p #{s}.split(#{re}) { |x| p x }"
     end
   "def c#{i}\n#{body}\nend\nc#{i}\n"
 end
