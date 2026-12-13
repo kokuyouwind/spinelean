@@ -100,7 +100,10 @@ module Gen
                "#{m}(#{a.join(", ")})"
              elsif m.match?(OPERATORS) && a.size == 1 && b.nil?
                "x #{m} #{a[0]}"
-             elsif m.match?(/\A[+\-~]@?\z/) && a.empty? && b.nil?
+             elsif m.match?(/\A([+\-]@|~)\z/) && a.empty? && b.nil?
+               # 単項の演算子は `-x` の形で呼ぶ
+               "#{m[0]}#{direct ? "(#{recv})" : "x"}"
+             elsif m.match?(/\A[+\-]\z/) && a.empty? && b.nil?
                nil
              elsif m == "[]" && b.nil?
                "x[#{a.join(", ")}]"

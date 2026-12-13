@@ -168,6 +168,7 @@ import SpinelSem.RangeSizeLemmas
 import SpinelSem.RangeSliceConsEnumrLemmas
 import SpinelSem.RangeWiChunkLemmas
 import SpinelSem.RecLazy
+import SpinelSem.RegexLemmas
 import SpinelSem.RetryLemmas
 import SpinelSem.ReturnLemmas
 import SpinelSem.RevNextLemmas

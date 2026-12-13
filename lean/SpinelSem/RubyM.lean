@@ -97,7 +97,7 @@ def binop (op : BinOp) (a b : Value) : RubyM Value := fun c st => binopO c.mode 
 def rangeM (x : Bool) (a b : Value) : RubyM Value := fun _ st => liftE st (evalRange x a b)
 
 /-- 単項マイナス。 -/
-def neg (a : Value) : RubyM Value := fun c st => liftE st (evalNeg c.mode a)
+def neg (a : Value) : RubyM Value := fun c st => negO c.mode a st
 
 /-- Symbol のリテラル `:s`。 -/
 def symLit (s : String) : RubyM Value := fun _ st => (.ok (.sym s), st)

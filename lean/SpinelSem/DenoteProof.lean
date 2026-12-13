@@ -437,7 +437,7 @@ theorem eval_assign (x : String) (e : Expr) :
   simp only [eval]; rcases eval mode ms F e st bk with ⟨_ | _, _⟩ <;> rfl
 
 theorem eval_neg (e : Expr) :
-    eval mode ms (F + 1) (.neg e) st bk = bindO (eval mode ms F e st bk) (fun v st' => liftE st' (evalNeg mode v)) := by
+    eval mode ms (F + 1) (.neg e) st bk = bindO (eval mode ms F e st bk) (fun v st' => negO mode v st') := by
   simp only [eval]; rcases eval mode ms F e st bk with ⟨_ | _, _⟩ <;> rfl
 
 theorem eval_binop (op : BinOp) (a b : Expr) :
@@ -2838,7 +2838,7 @@ theorem denote_assign (x : String) (e : Expr) :
     denote call (.assign x e) c st =
       bindO (denote call e c st) (fun v st' => (.ok v, { st' with env := st'.env.set x v })) := rfl
 theorem denote_neg (e : Expr) :
-    denote call (.neg e) c st = bindO (denote call e c st) (fun v st' => liftE st' (evalNeg c.mode v)) := rfl
+    denote call (.neg e) c st = bindO (denote call e c st) (fun v st' => negO c.mode v st') := rfl
 theorem denote_binop (op : BinOp) (a b : Expr) :
     denote call (.binop op a b) c st =
       bindO (denote call a c st) (fun va st1 =>

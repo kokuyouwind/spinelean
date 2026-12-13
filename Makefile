@@ -35,6 +35,7 @@ check-diff: str-edit-check
 check-diff: str-block-check
 check-diff: hash-enum-check
 check-diff: str-misc-check
+check-diff: regexp-check
 check-diff: hash-more-check
 check-diff: array-more-check
 check-diff: array-block-check
@@ -234,6 +235,12 @@ float-step-check: $(LEAN_DEP)
 .PHONY: sym-block-check
 sym-block-check: $(LEAN_DEP)
 	$(CRUBY) harness/sym_block_check.rb
+
+# 正規表現（Regexp・MatchData・=~・$~ と、正規表現をとる String のメソッド）のランダムな差分テスト（固定シードの軽い版。
+# docs/decisions/2026-12-13-regexp.md）
+.PHONY: regexp-check
+regexp-check: $(LEAN_DEP)
+	$(CRUBY) harness/regexp_check.rb --seed 1 --count 120
 
 # ブロックなしの step が返す ArithmeticSequence の差分テスト（固定シードの軽い版。docs/decisions/2026-12-04-arith-seq.md）
 .PHONY: arith-seq-check

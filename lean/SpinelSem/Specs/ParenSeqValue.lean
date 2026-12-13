@@ -187,7 +187,7 @@ theorem tri2_call (ms : Methods) (hf : ms.find? "tri2" = some ParenSeqValue.«tr
 /-! ### `pick(n)` — 三項演算子の両方の枝が括弧の中の並び -/
 
 theorem neg_run' {c : Ctx} {st : St} {a : Int} (h : Fits c.mode (-a)) : neg (.int a) c st = (.ok (.int (-a)), st) := by
-  simp [neg, evalNeg, check_of_fits h, liftE]
+  simp [neg, negO_int, evalNeg, check_of_fits h, liftE]
 
 /-- **`pick` の仕様**: `pick(n)` は `2 < n` なら `11 * n`（`u = n; u * 10` に `u` を足す）、ほかは `-2 * n`（`u = -n; u` に `u`
 を足す）を返し、状態を変えない。どちらの枝でも括弧の中で `u` に代入し、括弧の外で使う。前提は `|n| < 2^59`。 -/
