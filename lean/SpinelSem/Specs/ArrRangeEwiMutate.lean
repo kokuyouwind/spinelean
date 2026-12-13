@@ -35,6 +35,7 @@ theorem program_output (m : IntMode) :
 open SpinelSem.Specs.EnumrAllNoneBreak (firstStopVal firstStopVal_of_none firstStopVal_of_some breakIdxVal
   breakIdxVal_none breakIdxVal_hit breakIdxVal_brk breakPredVal breakPredVal_none breakPredVal_hit breakPredVal_brk)
 open SpinelSem.Specs.ArrHashSliceConsCountIndexBreak (cntPos cntPos_succ)
+open SpinelSem.Specs.HashEwoSliceMutate (lastIx)
 
 /-- arr_range_ewi_mutate.rb のメソッド表。 -/
 def amMs : Methods := [ArrRangeEwiMutate.«arr_ewi_cons_last_any», ArrRangeEwiMutate.«range_ewi_cons_dup_count»,
@@ -498,5 +499,201 @@ theorem arr_ewi_slice_double_count_call (kk pa : Nat) (ys : List Value) (vf : Na
     · exact he.elim
   obtain ⟨S2, hb, ho, hg⟩ := hb
   exact ⟨_, table_call (m := ArrRangeEwiMutate.«arr_ewi_slice_double_count») rfl rfl hb, ho, hg⟩
+
+/-- 区切りの中の値はどれも番地を指す配列なので、区切りの配列の中身が、2つ目が整数の `[a, b]` になることはない
+（`heldArrEwiC_not_pair` の `each_slice` 版。2つ目の値がない短い区切りでは長さが合わない）。 -/
+theorem heldArrEwi_not_pair {ys : List Value} {N n L j : Nat} {H : Heap} {q : Nat} {a : Value} {z : Int}
+    (hr : heldSliceR (fun i M H v => ewiR ys M i H v) N n L j H (.ref "Array" q))
+    (hg : arrGet H q = some [a, .int z]) : False := by
+  obtain ⟨q', ps, hv, -, hg', -, hp⟩ := hr
+  cases hv
+  rw [hg] at hg'
+  cases hg'
+  obtain ⟨M, -, p, hv1, -⟩ := hp 1 (by simp)
+  cases hv1
+
+/-!
+### 区切りの配列の先頭を書き換える `find_index`
+
+`range_ewi_slice_last_index(lo, up, k, u, t)` は
+`(lo..up).each_with_index.each_slice(k).find_index { |s| break nil if s[0][1] > t; s[0] = s.last; s[0][0] == u }`。区切りの配列は
+回すたびに作る新しい配列なので、ブロックがその先頭を書き換えても次の区切りには届かない。`j` 番目の区切りの最後は
+`lastIx k L j` 番目（`L` は Range の長さ）。
+-/
+
+/-- **`range_ewi_slice_last_index` の仕様**: `range_ewi_slice_last_index(lo, up, k, u, t)`（`0 < k < 2^62`）は、Range `lo..up` の値と
+番号の組の `k` 個ずつの区切りを先頭から見て、最初の番号が `t` より大きい区切りに先に出会えば nil を（`break nil`）、最後の値が
+`u` の区切りに先に出会えばその位置を、どちらにも出会わなければ nil を返す（`breakIdxVal`）。出力は変えない。前提は、要素の数が
+繰り返しの上限より小さいこと、区切りの数までの整数がモードに収まること。 -/
+theorem range_ewi_slice_last_index_call (kk : Nat) (lo up n u t : Int) (c : Ctx) (st : St)
+    (hn : 0 < n) (hn' : n < 2 ^ 62) (hfuel : rangeLen lo up false < c.fuel)
+    (hfit : ∀ j : Nat, j ≤ sliceLen (rangeLen lo up false) n.toNat → Fits c.mode (j : Int)) :
+    ∃ st', table amMs (kk + 8) "range_ewi_slice_last_index" [.int lo, .int up, .int n, .int u, .int t] c st =
+      (.ok (breakIdxVal (sliceLen (rangeLen lo up false) n.toNat) (fun j => decide (t < ((j * n.toNat : Nat) : Int)))
+        (fun j => decide (lo + ((lastIx n.toNat (rangeLen lo up false) j : Nat) : Int) = u))), st') ∧
+      st'.out = st.out := by
+  obtain ⟨K, rfl⟩ : ∃ K : Nat, n = (K : Int) := ⟨n.toNat, by omega⟩
+  have hK : 0 < K := by omega
+  have hK' : K < 2 ^ 62 := by omega
+  simp only [Int.toNat_natCast] at hfit ⊢
+  let ys := rangeVals lo up false
+  have hyl : ys.length = rangeLen lo up false := rangeVals_length _ _ _
+  let S := sliceLen (rangeLen lo up false) K
+  have hSiff : ∀ j, j < S ↔ j * K < ys.length := fun j => by rw [hyl]; exact lt_sliceLen_iff hK
+  have hb : ∃ S2, denote (table amMs (kk + 7)) ArrRangeEwiMutate.«range_ewi_slice_last_index».body c
+        { st with env := ["lo", "up", "k", "u", "t"].zip [Value.int lo, .int up, .int K, .int u, .int t] } =
+        (.ok (breakIdxVal S (fun j => decide (t < ((j * K : Nat) : Int)))
+          (fun j => decide (lo + ((lastIx K (rangeLen lo up false) j : Nat) : Int) = u))), S2) ∧ S2.out = st.out := by
+    rw [ArrRangeEwiMutate.Code.«range_ewi_slice_last_index_eq»]
+    let E0 : Env := [("lo", Value.int lo), ("up", Value.int up), ("k", Value.int K), ("u", Value.int u), ("t", Value.int t)]
+    simp only [ArrRangeEwiMutate.Code.«range_ewi_slice_last_index», RubyM.bind_run, var_run]
+    simp only [List.zip, List.zipWith,
+      show ([("lo", Value.int lo), ("up", Value.int up), ("k", Value.int K), ("u", Value.int u), ("t", Value.int t)] : Env) = E0
+      from rfl, bindO_ok]
+    have hlo : E0.lookup "lo" = .int lo := by simp [E0, Env.lookup, List.lookup]
+    have hup : E0.lookup "up" = .int up := by simp [E0, Env.lookup, List.lookup]
+    have hlk : E0.lookup "k" = .int K := by simp [E0, Env.lookup, List.lookup]
+    simp only [hlo, hup, bindO_ok, rangeM_run]
+    obtain ⟨fs1, hewi, hA⟩ := range_each_with_index_enumr (ms := amMs) (k := kk + 5) (lo := lo) (up := up) (x := false)
+      (c := c) (st := { st with env := E0 }) amMs_free (amMs_nodef _ (by simp))
+    let n0 := st.heap.length
+    let H1 : Heap := st.heap ++ [.fields fs1]
+    erw [hewi]
+    simp only [bindO_ok, hlk]
+    obtain ⟨fs2, hsl, hf2, hr2, hm2, ha2, -⟩ := enumr_each_slice_enumr (ms := amMs) (k := kk + 5) (b := n0) (c := c)
+      (st := { st with env := E0, heap := H1 }) (n := K) amMs_free (amMs_nodef _ (by simp)) (by omega) (by omega)
+    let n1 := H1.length
+    let H2 : Heap := H1 ++ [.fields fs2]
+    erw [hsl]
+    simp only [bindO_ok]
+    rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
+    simp only [blockM, methodKey, show ("Enumerator" ++ "#" ++ "find_index") = "Enumerator#find_index" from rfl]
+    generalize hY : yieldBlkO _ _ _ = Y
+    let brk : Nat → Bool := fun j => decide (t < ((j * K : Nat) : Int))
+    let hit : Nat → Bool := fun j => decide (lo + ((lastIx K (rangeLen lo up false) j : Nat) : Int) = u)
+    let J : Nat → St → Prop := fun i s => s.out = st.out ∧ s.frames = E0 :: st.frames ∧
+      (∀ j < i, (brk j || hit j) = false)
+    let TT : Nat → St → Prop := fun i s => s.out = st.out ∧ s.frames = E0 :: st.frames ∧
+      i < S ∧ (∀ j < i, (brk j || hit j) = false) ∧ brk i = false ∧ hit i = true
+    let Q : Error → St → Prop := fun e s => s.out = st.out ∧ s.frames = E0 :: st.frames ∧
+      ∃ i < S, e = .brkOut st.frames.length .nil ∧ (∀ j < i, (brk j || hit j) = false) ∧ brk i = true
+    have hO : EnumObj H2 n0 (.range lo up false) (.sym "each_with_index") .nil := hA.obj.append _
+    have hpack := range_ewi_slice_chunkStopsETX (B := True) (X := False) (W := fun j => H2.length ≤ j) (k := kk + 2)
+      (a := n1) (b := n0) (c := c) (h := H2)
+      amMs_free (amMs_nodef _ (by simp)) (by simp [n1, H2, H1]) (by simp [n0, H2, H1]) hO hf2 hr2 hm2 ha2 hfuel hK hK'
+    obtain ⟨r, s', hrun, hcase⟩ := enumr_find_index_TXB (k := kk + 2) (a := n1) (h := H2)
+      (amMs_nodef _ (by simp)) (ValsOther.of_meth hf2 hm2) (fun _ _ => trivial) hpack
+      (fun j hj => hfit j (by rw [rangeVals_length] at hj; exact hj))
+      Y { env := E0, out := st.out, heap := H2, frames := E0 :: st.frames } J TT Q rfl
+      (fun i s e h => h) (fun _ _ _ h _ => h) (fun i s e h => h)
+      (fun _ _ _ h _ _ => h) (fun _ _ _ h _ _ => h)
+      ⟨rfl, rfl, by simp⟩
+      (by
+        intro i hil s v ⟨ho, hfr, hJ⟩ _ hR
+        have hil' : i < S := by rw [rangeVals_length] at hil; exact hil
+        have hiL : i * K < ys.length := (hSiff _).1 hil'
+        let len := min K (ys.length - i * K)
+        have hlen : 0 < len := by omega
+        obtain ⟨q0, ps, p0, rfl, hq0l, hqg, hidx, -, hjt, hpg⟩ := heldArrEwi_at hR (t := 0) (by omega)
+        obtain ⟨q0', ps', pl, hq0e, -, hqg', hidxl, -, hjtl, hplg⟩ := heldArrEwi_at hR (t := len - 1)
+          (by show len - 1 < min K ((rangeVals lo up false).length - i * K); simp only [len, ys]; omega)
+        simp only [Value.ref.injEq, true_and] at hq0e
+        subst hq0e
+        rw [hqg] at hqg'
+        cases hqg'
+        have hpsl : ps.length = len := by
+          obtain ⟨_, ps0, hv0, -, hg0, hl0, -⟩ := hR
+          cases hv0
+          rw [hqg] at hg0
+          cases hg0
+          exact hl0
+        have hpos : 0 < ps.length := by rw [hpsl]; exact hlen
+        simp only [Nat.add_zero] at hjt hpg
+        rw [rangeVals_getElem] at hpg hplg
+        have hlix : i * K + (len - 1) = lastIx K (rangeLen lo up false) i := by simp only [lastIx, len, hyl]
+        rw [hlix] at hplg
+        have hidx0 : arrIndex ps 0 = .ref "Array" p0 := hidx
+        have hq0pl : q0 ≠ pl := fun he => heldArrEwi_not_pair hR (he ▸ hplg)
+        have hlastv : ps.getLast?.getD .nil = .ref "Array" pl := by
+          rw [List.getLast?_eq_getElem?, hpsl, List.getElem?_eq_getElem (by omega), Option.getD_some,
+            ← arrIndex_of_lt ps (by omega)]
+          exact hidxl
+        let Ex : Env := E0.set "s" (.ref "Array" q0)
+        have hbind : bindParams E0 ["s"] (yieldArgs ["s"] [Value.ref "Array" q0] s.heap) = Ex := by
+          simp [yieldArgs_one, bindParams, Ex]
+        have hres : restoreVars E0 ["s"] Ex = E0 := by
+          simp [restoreVars, Ex, E0, Env.set, List.filter, List.lookup]
+        have hfr' : restoreVars E0 ["s"] Ex :: st.frames = E0 :: st.frames := by rw [hres]
+        have hls : Ex.lookup "s" = .ref "Array" q0 := by simp [Ex, E0, Env.set, Env.lookup]
+        have hlt : Ex.lookup "t" = .int t := by simp [Ex, E0, Env.set, Env.lookup, List.lookup]
+        have hlu : Ex.lookup "u" = .int u := by simp [Ex, E0, Env.set, Env.lookup, List.lookup]
+        subst hY
+        rw [yieldBlkO_cons hfr]
+        simp only [hbind, RubyM.bind_run, var_run, bindO_ok]
+        simp only [hls, lit_run (fits_zero' c.mode), bindO_ok, dispatch_array]
+        rw [arr_index_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hqg]
+        simp only [bindO_ok, hidx0, dispatch_array, lit_run (fits_of_le (by decide) (by decide) : Fits c.mode 1)]
+        rw [arr_index_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hpg, arrIndex_pair_one]
+        simp only [bindO_ok, hlt]
+        rw [binop_run _ _ _ (by intro _ _ h; cases h)]
+        simp only [evalBinOp_gt, liftE, bindO_ok]
+        by_cases hneg : t < ((i * K : Nat) : Int)
+        · right; left
+          simp only [decide_eq_true hneg, Value.truthy, ↓reduceIte, RubyM.bind_run, breakM_run, retToO, handleO, excO,
+            excFix, bindO_error]
+          exact ⟨_, _, _, rfl, by simp, fun _ => HeapUpd.refl _ _, fun _ => ⟨ho, hfr', i, hil', rfl, hJ,
+            by simp only [brk, decide_eq_true_eq]; exact hneg⟩⟩
+        · left
+          simp only [decide_eq_false hneg, Value.truthy, Bool.false_eq_true, ite_false, RubyM.bind_run, bindO_ok,
+            RubyM.pure_run, var_run, hls, lit_run (fits_zero' c.mode), dispatch_array]
+          rw [arr_last_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hqg]
+          simp only [bindO_ok, hlastv]
+          have hset := arr_set_run (mode := c.mode) (st := ⟨Ex, s.out, s.heap, st.frames⟩) (i := 0)
+            (v := .ref "Array" pl) rfl hqg (zs := ps.set 0 (.ref "Array" pl)) (by simp [arrSet, normIndex, hpos])
+          simp only [hset, bindO_ok, St.setHeap]
+          let Hs := s.heap.set q0 (.arr (ps.set 0 (.ref "Array" pl)))
+          have hq0l' : q0 < s.heap.length := arrGet_lt hqg
+          have hqg2 : arrGet Hs q0 = some (ps.set 0 (.ref "Array" pl)) := arrGet_set_self hq0l' _
+          have hix : arrIndex (ps.set 0 (.ref "Array" pl)) 0 = .ref "Array" pl := by
+            have := arrIndex_of_lt (ps.set 0 (.ref "Array" pl)) (i := 0) (by simp [hpos])
+            simpa using this
+          have hplg' : arrGet Hs pl = some [.int (lo + ((lastIx K (rangeLen lo up false) i : Nat) : Int)),
+              .int ((lastIx K (rangeLen lo up false) i : Nat) : Int)] := by rw [arrGet_set_ne hq0pl]; exact hplg
+          simp only [hls, dispatch_array]
+          erw [arr_index_run (st := ⟨Ex, s.out, Hs, st.frames⟩) rfl hqg2]
+          simp only [bindO_ok, hix, dispatch_array]
+          erw [arr_index_run (st := ⟨Ex, s.out, Hs, st.frames⟩) rfl hplg']
+          simp only [arrIndex_pair_zero, bindO_ok, hlu]
+          rw [binop_run _ _ _ (by intro _ _ h; cases h)]
+          simp only [liftE, retToO, handleO, excO]
+          refine ⟨_, _, rfl, rfl, by simp [hfr], HeapUpd.set (W := fun j => H2.length ≤ j) hq0l _, ?_, ?_⟩
+          · intro ht
+            refine ⟨ho, hfr', hil', hJ, by simp [brk]; omega, ?_⟩
+            by_cases hk : lo + ((lastIx K (rangeLen lo up false) i : Nat) : Int) = u
+            · simp [hit, hk]
+            · simp [hk] at ht
+          · intro ht
+            refine ⟨ho, hfr', ?_⟩
+            intro j hj
+            rcases Nat.lt_succ_iff_lt_or_eq.1 hj with hj | rfl
+            · exact hJ j hj
+            · by_cases hk : lo + ((lastIx K (rangeLen lo up false) j : Nat) : Int) = u
+              · simp [hk] at ht
+              · simp [brk, hit, hk]; omega)
+    rcases hcase with ⟨rfl, -, hu, ho, hfr, hJn⟩ | ⟨i, rfl, -, -, hu, ho, hfr, hi, hpre, hb, hh'⟩ |
+      ⟨_, _, _, _, ⟨-, -, _, _, he, _⟩, _⟩ | ⟨d', w, rfl, -, ⟨ho, hfr, i, hi, he, hpre, hb⟩, hu⟩
+    · erw [callBlockO_ok (st := ⟨E0, st.out, H2, st.frames⟩) hrun hfr]
+      rw [breakIdxVal_none (fun j hj => hJn j (by rw [rangeVals_length]; exact hj))]
+      exact ⟨_, rfl, ho⟩
+    · erw [callBlockO_ok (st := ⟨E0, st.out, H2, st.frames⟩) hrun hfr]
+      rw [breakIdxVal_hit hi hpre hb hh']
+      exact ⟨_, rfl, ho⟩
+    · cases he
+    · cases he
+      erw [callBlockO_brkOut (st := ⟨E0, st.out, H2, st.frames⟩) hrun hfr]
+      rw [breakIdxVal_brk hi hpre hb]
+      exact ⟨_, rfl, ho⟩
+  obtain ⟨S2, hb, ho⟩ := hb
+  exact ⟨_, table_call (m := ArrRangeEwiMutate.«range_ewi_slice_last_index») rfl rfl hb, ho⟩
 
 end SpinelSem.Specs.ArrRangeEwiMutate
