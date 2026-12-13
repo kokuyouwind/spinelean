@@ -115,6 +115,7 @@ tests/programs/ewi_cons_carry_memo.rb EwiConsCarryMemo
 tests/programs/ewi_cons_head_mutate.rb EwiConsHeadMutate
 tests/programs/ewi_count_pred.rb EwiCountPred
 tests/programs/ewi_each_stops.rb EwiEachStops
+tests/programs/ewi_ewo_cons_carry_memo.rb EwiEwoConsCarryMemo
 tests/programs/ewi_filter_map_raise.rb EwiFilterMapRaise
 tests/programs/ewi_map_raise.rb EwiMapRaise
 tests/programs/ewi_rev_each.rb EwiRevEach
