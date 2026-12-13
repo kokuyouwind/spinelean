@@ -1,5 +1,6 @@
 import SpinelSem.ArrConsEnumrLemmas
 import SpinelSem.ArrEachGrowLemmas
+import SpinelSem.ArrEwiConsMutateLemmas
 import SpinelSem.ArrEwiSliceConsLemmas
 import SpinelSem.ArrFindLemmas
 import SpinelSem.ArrIterGrowLemmas
@@ -97,6 +98,7 @@ import SpinelSem.FindIndexValLemmas
 import SpinelSem.FloatEndlessStepLemmas
 import SpinelSem.FloatFiniteLemmas
 import SpinelSem.FloatLemmas
+import SpinelSem.FloatMoreLemmas
 import SpinelSem.FloatOps
 import SpinelSem.FloatQueryLemmas
 import SpinelSem.FloatQueryOps
