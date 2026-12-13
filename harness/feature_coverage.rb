@@ -36,7 +36,7 @@ CLASSES = {
   "Range" => ["(1..5)", ["(2..3)", "(1..2)"], ["2", "3", "1"]],
   "NilClass" => ["nil", ["nil"], ["1", "\"a\""]],
   "TrueClass" => ["true", ["true", "false"], ["1"]],
-  "Proc" => ["proc { |v| v }", ["proc { |v| v }"], ["1", "2"]],
+  "Proc" => ["proc { |v| v + 1 }", ["proc { |v| v * 2 }"], ["1", "2"]],
   "Kernel" => [nil, ["1", "\"a\""], ["2", "[1]"]],
   "Enumerator" => ["[1, 2, 3].each", ["1"], ["2", "[4]"]],
   "Struct" => ["S.new(1, 2)", ["S.new(1, 3)", ":a"], ["0", "1"], "S = Struct.new(:a, :b)\n"],
@@ -153,6 +153,11 @@ module Gen
         next if try(src.sub(/\{ \|([^|]*)\| /) { "{ |#{$1}| $blk_called = true; " }).nil? || !$blk_called
       end
       o1 = try(src)
+      # 値が Proc なら、出力がアドレスになるので、1 を渡して呼んだ値を出す（`<<`・`curry` など）
+      if o1&.start_with?("#<Proc") && src.end_with?(")\n")
+        src = src.sub(/^p\((.*)\)\n\z/) { "p((#{$1}).call(1))\n" }
+        o1 = try(src)
+      end
       next if o1.nil? || o1.empty? || o1.size > 400 || o1.match?(/0x\h|#<Enumerator|#<Proc|#<Method|#<Thread/)
       next unless try(src) == o1
 

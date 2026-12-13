@@ -46,6 +46,7 @@ module SpinelAst
   # Integer・Float の rect rectangular polar を足した（Float の divmod coerce は上と同じ名前。docs/decisions/2026-12-13-float-arrays.md）
   # String の dump から append_as_bytes までを足した（docs/decisions/2026-12-13-string-misc.md）
   # 正規表現の match と、Regexp・MatchData のメソッドの source から regexp までを足した（docs/decisions/2026-12-13-regexp.md）
+  # Proc の arity から yield までを足した（<< >> [] === は上と同じ名前。docs/decisions/2026-12-13-proc-compose-curry.md）
   SENDS = %w[length [] to_s to_i size []= push pop shift unshift prepend insert rotate rotate! to_f floor ceil round call include? member? cover? === first last truncate
              empty? key? has_key? fetch delete keys values sum count min max sort inspect
              << join reverse even? odd? zero? abs chr ord upcase downcase split chars to_sym message <=>
@@ -70,7 +71,8 @@ module SpinelAst
              rect rectangular polar
              dump dedup encode encode! scrub scrub! valid_encoding? grapheme_clusters append_as_bytes
              match source options casefold? fixed_encoding? names named_captures pre_match post_match captures
-             offset byteoffset match_length string regexp].freeze
+             offset byteoffset match_length string regexp
+             arity lambda? parameters curry to_proc yield].freeze
   # `to_a` をつけた形だけを読む Enumerator のメソッド
   SLICE_WHEN = %w[chunk_while slice_when chunk].freeze
   # docs/decisions/2026-12-03-enumerator-chunk.md: ブロックなしで呼ぶと Enumerator を返す組み込みのメソッドのうち、

@@ -38,7 +38,13 @@ theorem cassign_plain {x : String} (hx : ∀ a, st.env.lookup x ≠ .ref "%cell"
 /-- Proc の `call` は、呼び出し先を名前 `procCallName` で、Proc を先頭の引数にして呼ぶ。 -/
 theorem dispatch_proc (call : Callee) (p : Nat) (vs : List Value) :
     dispatch call (.ref "Proc" p) "call" vs c st = call procCallName (.ref "Proc" p :: vs) c st := by
-  simp [dispatch, dispatchO]
+  simp [dispatch, dispatchO, procSendO]
+
+/-- Proc の `[]`・`===`・`yield` は `call` と同じ（docs/decisions/2026-12-13-proc-compose-curry.md）。 -/
+theorem dispatch_proc_alias (call : Callee) (p : Nat) (f : String) (vs : List Value)
+    (hf : f = "[]" ∨ f = "===" ∨ f = "yield") :
+    dispatch call (.ref "Proc" p) f vs c st = call procCallName (.ref "Proc" p :: vs) c st := by
+  rcases hf with rfl | rfl | rfl <;> simp [dispatch, dispatchO, procSendO]
 
 end Run
 
