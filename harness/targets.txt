@@ -156,6 +156,7 @@ tests/programs/hash_enumr_lookup_map.rb HashEnumrLookupMap
 tests/programs/hash_enumr_lookup_select.rb HashEnumrLookupSelect
 tests/programs/hash_eq.rb HashEq
 tests/programs/hash_ewi_cons_carry.rb HashEwiConsCarry
+tests/programs/hash_ewi_cons_carry_memo.rb HashEwiConsCarryMemo
 tests/programs/hash_ewi_ewo_find_pairs.rb HashEwiEwoFindPairs
 tests/programs/hash_ewi_pred.rb HashEwiPred
 tests/programs/hash_ewi_rewrite.rb HashEwiRewrite
