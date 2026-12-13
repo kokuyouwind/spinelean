@@ -21,9 +21,9 @@ theorem rangeM_run (x : Bool) (a b : Int) : rangeM x (.int a) (.int b) c st = (.
 
 /-- Range へのレシーバつきの呼び出しは組み込みのメソッド。 -/
 theorem dispatch_range (call : Callee) (a b : Int) (x : Bool) (f : String) (vs : List Value) (hf : (f = "<=>") = False := by simp)
-    [he : EnumBuiltin "Range" f false] :
+    [he : EnumBuiltin "Range" f false] (hn : rangeNArg f vs = false := by simp [rangeNArg]) :
     dispatch call (.range a b x) f vs c st = liftE st (evalSend c.mode (.range a b x) f vs) := by
-  simp only [dispatch, dispatchO, primSendO, hf, he.ok, Bool.false_eq_true, ite_false]
+  simp only [dispatch, dispatchO, primSendO, hf, he.ok, hn, Bool.false_eq_true, Bool.or_self, ite_false]
 
 /-- Range へのブロックつきの呼び出しは組み込みのメソッド（`each`・`map`）。 -/
 theorem sendBlock_range (call : Callee) (a b : Int) (x : Bool) (f : String) (vs : List Value) (blk : Block)

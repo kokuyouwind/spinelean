@@ -6031,7 +6031,9 @@ def builtinEnumBlockNames : String → List String
       "reverse_each", "zip", "minmax", "minmax_by", chunkWhileName, sliceWhenName, chunkName,
       "%chunk_p", "%chunk_while_p", "%slice_when_p",
       -- docs/decisions/2026-12-12-range-methods.md（`rangeMoreMethods`）
-      "one?", "grep", "grep_v", "bsearch"]
+      "one?", "grep", "grep_v", "bsearch",
+      -- docs/decisions/2026-12-13-range-minmax-n.md（`rangeMinM`・`rangeMaxM`・`rangeEachEntryM`）
+      "min", "max", "each_entry"]
   | "Hash" => ["collect", "find_all", "filter_map", "partition", "take_while", "drop_while", "find", "detect", "find_index", "any?", "all?",
       "none?", "min_by", "max_by", "sort_by", "group_by", "uniq", "each_slice", "each_cons", "flat_map", "collect_concat",
       "reverse_each", "each_with_index", "each_with_object", "inject", "reduce", "zip", "minmax", "minmax_by",
@@ -6072,6 +6074,11 @@ def builtinEnumPlainNames : String → List String
 /-- 組み込みのクラス `c` のメソッド `f` の呼び出し（`blk` はブロックつきか）を Enumerable の本体に渡すか。 -/
 def enumFallback (c f : String) (blk : Bool) : Bool :=
   (if blk then builtinEnumBlockNames c else builtinEnumPlainNames c).contains f
+
+/-- Integer の Range のブロックなしの `min(n)`・`max(n)`（引数があるとき）を Range の本体（`rangeMinM`・`rangeMaxM`）に渡すか。
+引数のない `min`・`max` は `evalSend`（`rangeMin`・`rangeMax`）のまま。 -/
+@[simp] def rangeNArg (f : String) (vs : List Value) : Bool :=
+  (f == "min" || f == "max") && !vs.isEmpty
 
 /-- Float の Range のブロックなしの呼び出しを Enumerable の本体に渡すか（Integer の Range と同じ）。`minmax` も
 渡すようにした（Range の `minmax` の本体は CRuby の `range_minmax` と同じ `[self.min, self.max]` で、繰り返さない）。 -/
@@ -6498,10 +6505,59 @@ def rangeBsearchE : Expr :=
               (.ite (.var enumS) (.assign enumN (.var enumK)) (.assign enumL (.var enumK))))))
         (.var enumR)))))))
 
+/-- ブロックつきの `min`・`max`（Enumerable の `min_ii`・`max_ii`）: 最初の要素を `%r` に入れ、次からは `yield(%x, %r)` を
+`rb_cmpint` で符号にして `op` と 0 を比べ、成り立てば入れ替える。ブロックの値が nil なら ArgumentError（`rb_cmperr(%x, %r)`）。
+nil でない数の引数（`rb_nmin_run`。ブロックを呼ぶ順が CRuby の選び方による）は意味論の対象外。 -/
+def rangeMinMaxBlkE (f : String) (op : BinOp) : Expr :=
+  .ite (.notOp (.orOp (.var enumU) (.isA (.var cmpA) "NilClass"))) (outOfModelE s!"Range#{f} with a count and a block")
+    (.seq (.assign enumF (.bool true)) (enumFoldE .nil
+      (.ite (.var enumF) (.seq (.assign enumF (.bool false)) (.assign enumR (.var enumX)))
+        (.seq (.assign cmpVar (.yield [.var enumX, .var enumR]))
+          (.ite (.isA (.var cmpVar) "NilClass")
+            (.raiseC "ArgumentError" (.interp [.str "comparison of ", cmpClassE "Range" (.var enumX), .str " with ",
+              cmpReprE "Range" (.var enumR), .str " failed"]))
+            (.ite (.binop op (cmpIntE (.var cmpVar)) (.int 0)) (.assign enumR (.var enumX)) .nil))))))
+
+/-- `min(n)`・`min { }`（CRuby 4.0.4 の `range_min`）: 始まりが nil なら RangeError。ブロックがあれば、終わりが nil なら RangeError、
+そうでなければ Enumerable#min（`rangeMinMaxBlkE`）。ブロックがなく数の引数があれば `first(n)`（`range_first`）。
+引数もブロックもない `min` は `dispatchO` がここに渡さない（`evalSend` の `rangeMin`）。 -/
+def rangeMinM : MethodDef :=
+  enumMethod "Range" "min" [cmpA] [enumOptU]
+    (.ite (.isA (.send .self "begin" []) "NilClass") (.raiseC "RangeError" (.str "cannot get the minimum of beginless range"))
+      (.ite .blockGiven
+        (.ite (.isA (.send .self "end" []) "NilClass")
+          (.raiseC "RangeError" (.str "cannot get the minimum of endless range with custom comparison method"))
+          (rangeMinMaxBlkE "min" .lt))
+        (.ite (.var enumU) (.send .self "min" []) (.send .self "first" [.var cmpA]))))
+
+/-- `max(n)`・`max { }`（CRuby 4.0.4 の `range_max`）: 終わりが nil なら RangeError。ブロックがあれば、始まりが nil なら RangeError、
+そうでなければ Enumerable#max（`rangeMinMaxBlkE`）。ブロックがなく数の引数 n があれば、`rb_ary_new2(n)` の負の n の ArgumentError の
+あと、`reverse_each` で n 個まで集める（Integer の Range では `last(n).reverse` と同じ）。Integer でない n（`NUM2LONG`）と `2^24` 以上の
+n は意味論の対象外（`rangeFirstM` と同じ）。端が Integer でない Range の数の引数は `dispatchO` がここに渡さない。 -/
+def rangeMaxM : MethodDef :=
+  enumMethod "Range" "max" [cmpA] [enumOptU]
+    (.ite (.isA (.send .self "end" []) "NilClass") (.raiseC "RangeError" (.str "cannot get the maximum of endless range"))
+      (.ite .blockGiven
+        (.ite (.isA (.send .self "begin" []) "NilClass")
+          (.raiseC "RangeError" (.str "cannot get the maximum of beginless range with custom comparison method"))
+          (rangeMinMaxBlkE "max" .gt))
+        (.ite (.var enumU) (.send .self "max" [])
+          (.ite (.notOp (.isA (.var cmpA) "Integer")) (outOfModelE "Range#max with a non-Integer count")
+            (.ite (.binop .lt (.var cmpA) (.int 0)) (.raiseC "ArgumentError" (.str "negative array size (or size too big)"))
+              (.ite (.binop .ge (.var cmpA) (.int 16777216)) (outOfModelE "Range#max with a count of 2**24 or more")
+                (.send (.send .self "last" [.var cmpA]) "reverse" [])))))))
+
+/-- ブロックつきの `each_entry`（Enumerable の `enum_each_entry`・`each_val_i`）: `each` の値を1つずつブロックに渡し、自分を返す。
+ブロックなし（Enumerator）は意味論の対象外。 -/
+def rangeEachEntryM : MethodDef :=
+  enumMethod "Range" "each_entry" [] [] (enumNeedBlockE "each_entry" (.seq (enumEachE (.yield [.var enumX])) .self))
+
 /-- Integer の Range が自分で定義する（か、Enumerable から使う）メソッドの続き。 -/
 def rangeMoreMethods : Methods :=
   [rangeDropM, rangeOneM, rangeGrepM "grep" true, rangeGrepM "grep_v" false,
-   enumMethod "Range" "bsearch" [] [] (enumNeedBlockE "bsearch" rangeBsearchE)]
+   enumMethod "Range" "bsearch" [] [] (enumNeedBlockE "bsearch" rangeBsearchE),
+   -- docs/decisions/2026-12-13-range-minmax-n.md
+   rangeMinM, rangeMaxM, rangeEachEntryM]
 
 /-- ユーザーのクラスのオブジェクトの配列の `min`・`max`・`sort`（`objCmpRoute`。docs/decisions/2026-12-08-user-cmp-sort.md）。
 `min`・`max` は CRuby の `ary_min_generic`・`ary_max_generic` と同じく、先頭から順に `x <=> いまの最小` を呼ぶ
@@ -7072,7 +7128,8 @@ def dispatchO (mode : IntMode) (inv : String → List Value → St → Outcome V
     if f = "split" ∨ f = "chars" ∨ f = "dup" ∨ f = "%str_new" ∨ strArrNames.contains f then strAllocO s f vs st
     else primSendO mode inv v f vs st
   -- Range の Enumerable のメソッド
-  | .range _ _ _ => if enumFallback "Range" f false then inv (methodKey "Range" f) (v :: vs) st else primSendO mode inv v f vs st
+  -- 数の引数をとる `min(n)`・`max(n)` は Range の本体（`rangeMinM`・`rangeMaxM`。docs/decisions/2026-12-13-range-minmax-n.md）
+  | .range _ _ _ => if enumFallback "Range" f false || rangeNArg f vs then inv (methodKey "Range" f) (v :: vs) st else primSendO mode inv v f vs st
   -- Float の Range も同じ（Enumerable の本体は `each` で TypeError になる。`frangeFallback`）
   -- String の Range のブロックなしの `step` は Enumerator（ArithmeticSequence でない）なので本体に渡さない
   | .frange lo hi _ =>

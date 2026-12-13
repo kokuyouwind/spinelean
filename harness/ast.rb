@@ -89,8 +89,8 @@ module SpinelAst
   ARRAY_BLOCK_METHODS = %w[map! collect! select! filter! keep_if reject! delete_if each_index sort_by! rindex uniq!
                            bsearch bsearch_index combination permutation].freeze
   # docs/decisions/2026-12-12-range-methods.md: Integer の Range が自分で定義する（か Enumerable から使う）ブロックをとれるメソッド
-  # （意味論の rangeMoreMethods。bsearch は ARRAY_BLOCK_METHODS にある）
-  RANGE_ENUM_METHODS = %w[one? grep grep_v].freeze
+  # （意味論の rangeMoreMethods。bsearch は ARRAY_BLOCK_METHODS にある。each_entry は docs/decisions/2026-12-13-range-minmax-n.md）
+  RANGE_ENUM_METHODS = %w[one? grep grep_v each_entry].freeze
   BUILTIN_ENUM_SENDS = (ENUMERABLE_METHODS + %w[index delete] + ARRAY_BLOCK_METHODS + RANGE_ENUM_METHODS).freeze
   # ブロックつきで読む組み込みメソッド（docs/decisions/2026-11-30-heap-array-block.md ほか）
   # docs/decisions/2026-12-12-string-blocks.md: String の each_byte から gsub まで（意味論の strValBlockO・strBlockO）

@@ -99,7 +99,7 @@ theorem dispatch_of_noObj (call : Callee) {v : Value} (h : v.isObj = false) (f :
     (hb : v.builtinSend f = true)
     (h1 : (f = "split") = False := by simp) (h2 : (f = "chars") = False := by simp)
     (h3 : (f = "dup") = False := by simp) (h4 : (f = "%str_new") = False := by simp)
-    (h5 : strArrNames.contains f = false := by decide) :
+    (h5 : strArrNames.contains f = false := by decide) (hn : rangeNArg f vs = false := by simp [rangeNArg]) :
     dispatch call v f vs c st = liftE st (evalSend c.mode v f vs) := by
   cases v with
   | int n => exact dispatchO_int _ _ _ _ _ _ hb
@@ -110,7 +110,7 @@ theorem dispatch_of_noObj (call : Callee) {v : Value} (h : v.isObj = false) (f :
   | range x y z =>
     simp only [Value.builtinSend, Bool.and_eq_true, bne_iff_ne, ne_eq, Bool.not_eq_eq_eq_not, Bool.not_true] at hb
     have hf : (f = "<=>") = False := by simp [hb.1]
-    simp only [dispatch, dispatchO, primSendO, hf, hb.2, Bool.false_eq_true, ite_false]
+    simp only [dispatch, dispatchO, primSendO, hf, hb.2, hn, Bool.or_self, Bool.false_eq_true, ite_false]
   | frange x y z =>
     simp only [Value.builtinSend, Bool.and_eq_true, bne_iff_ne, ne_eq, Bool.not_eq_eq_eq_not, Bool.not_true] at hb
     have hf : (f = "<=>") = False := by simp [hb.1]
@@ -144,7 +144,7 @@ theorem dispatch_nil (call : Callee) (f : String) (vs : List Value) (hf : (f = "
 theorem dispatch_cmp (call : Callee) (v : Value) (w : Value) (hv : v.isObj = false) :
     dispatch call v "<=>" [w] c st = liftE st (spaceship c.mode v w) := by
   cases v <;> simp_all [dispatch, dispatchO, primSendO, Value.isObj, isBuiltinMethod, builtinMethodNames, spaceshipL, Value.className,
-    enumFallback, frangeFallback, builtinEnumPlainNames, strArrNames]
+    enumFallback, frangeFallback, builtinEnumPlainNames, strArrNames, rangeNArg]
 theorem dispatch_str (call : Callee) (s : String) (f : String) (vs : List Value)
     (h1 : (f = "split") = False := by simp) (h2 : (f = "chars") = False := by simp)
     (hb : isBuiltinMethod "String" f = true := by decide) (h3 : (f = "dup") = False := by simp)
