@@ -19,9 +19,12 @@ docs/decisions/2026-12-13-enumr-cons-mutate.md。`EnumrConsFreshLemmas` の `enu
 
 namespace SpinelSem
 
-/-- **窓の回の約束**: 番地 `L` 以上で、`H` の最後の番地より前は、`H'` でも変わらない。`each_cons` が渡す窓の配列は、その回のヒープの
-最後の番地にある。 -/
-def consSR (L : Nat) (H H' : Heap) : Prop := ∀ p, L ≤ p → p + 1 < H.length → H'[p]? = H[p]?
+/-- **窓の先頭の値の番地**: ヒープ `H` の最後の番地が配列で、その先頭が番地 `p` の配列。`each_cons` が渡す窓の配列はその回のヒープの
+最後の番地にあり、その先頭は、次の窓には入らない値。 -/
+def consHead (H : Heap) (p : Nat) : Prop := ∃ ws, H.getLast? = some (.arr ws) ∧ ws.head? = some (.ref "Array" p)
+
+/-- **窓の回の約束**: 番地 `L` 以上で、`H` の最後の番地より前は、窓の先頭の値の配列（`consHead`）のほかは `H'` でも変わらない。 -/
+def consSR (L : Nat) (H H' : Heap) : Prop := ∀ p, L ≤ p → p + 1 < H.length → ¬ consHead H p → H'[p]? = H[p]?
 
 /-- **窓とその番地**: `heldConsR` に、窓の配列がそのときのヒープの最後の番地にあることを足したもの。 -/
 def heldConsLR (Rin : Nat → Nat → Heap → Value → Prop) (n L : Nat) : Nat → Heap → Value → Prop :=
@@ -29,18 +32,42 @@ def heldConsLR (Rin : Nat → Nat → Heap → Value → Prop) (n L : Nat) : Nat
 
 /-- 最後の番地だけを書き換えても `consSR` は成り立つ。 -/
 theorem consSR_set {L q : Nat} {H : Heap} (hq : q + 1 = H.length) (x : HeapObj) : consSR L H (H.set q x) :=
-  fun p _ hp => List.getElem?_set_ne (by omega)
+  fun p _ hp _ => List.getElem?_set_ne (by omega)
 
-theorem consSR_refl (L : Nat) (H : Heap) : consSR L H H := fun _ _ _ => rfl
+theorem consSR_refl (L : Nat) (H : Heap) : consSR L H H := fun _ _ _ _ => rfl
 
-theorem consSR_of_le {L : Nat} {H H' : Heap} (hl : H.length ≤ L) : consSR L H H' := fun _ hp hp' => by omega
+theorem consSR_of_le {L : Nat} {H H' : Heap} (hl : H.length ≤ L) : consSR L H H' := fun _ hp hp' _ => by omega
+
+/-- 窓の配列が最後の番地 `q` にあれば、その先頭の値の配列（番地 `p`）だけを書き換えても `consSR` は成り立つ。 -/
+theorem consSR_set_head {L q p : Nat} {H : Heap} {ws : List Value} (hq : q + 1 = H.length) (hg : arrGet H q = some ws)
+    (hh : ws.head? = some (.ref "Array" p)) (x : HeapObj) : consSR L H (H.set p x) := by
+  intro p' _ hp' hnc
+  by_cases hpp : p = p'
+  · subst hpp
+    refine absurd ⟨ws, ?_, hh⟩ hnc
+    rw [List.getLast?_eq_getElem?, show H.length - 1 = q by omega]
+    unfold arrGet at hg
+    split at hg <;> simp_all
+  · exact List.getElem?_set_ne hpp
+
+/-- 窓の配列が最後の番地にあれば、その先頭の値の番地（`consHead`）は窓の `j` 番目の値。 -/
+theorem consHead_win {H : Heap} {q j n p : Nat} {ys : List Value} (hn : 0 < n)
+    (hg : arrGet H q = some ((ys.drop j).take n)) (hq : q + 1 = H.length) (hc : consHead H p) :
+    ys[j]? = some (.ref "Array" p) := by
+  obtain ⟨ws, hl, hh⟩ := hc
+  have hq' : H[q]? = some (.arr ws) := by
+    rw [List.getLast?_eq_getElem?, show H.length - 1 = q by omega] at hl; exact hl
+  simp only [arrGet, hq'] at hg
+  cases hg
+  obtain ⟨n', rfl⟩ : ∃ n', n = n' + 1 := ⟨n - 1, by omega⟩
+  simpa [List.head?_take, List.head?_drop] using hh
 
 theorem heapUpd_of_consSR {W : Nat → Prop} {L : Nat} {H H' : Heap} (hu : HeapUpd W H H') (hs : consSR L H H') :
-    HeapUpd (fun p => (W p ∧ p < L) ∨ H.length ≤ p + 1) H H' := by
+    HeapUpd (fun p => (W p ∧ p < L) ∨ H.length ≤ p + 1 ∨ consHead H p) H H' := by
   refine ⟨hu.1, fun p hp hx => ?_⟩
   by_cases hpL : p < L
   · exact hu.2 p hp fun hw => hx (.inl ⟨hw, hpL⟩)
-  · exact hs p (by omega) (Decidable.byContradiction fun h => hx (.inr (by omega)))
+  · exact hs p (by omega) (Decidable.byContradiction fun h => hx (.inr (.inl (by omega)))) (fun hc => hx (.inr (.inr hc)))
 
 /-- **番地 `M` から `L` までで決まる値の関係**: `H` の先頭 `L` 個で `Rin` が成り立ち、`M` 以上 `L` 未満の番地を書き換えない更新なら、
 更新したヒープでも、その先頭 `L` 個でも成り立つ。 -/
@@ -68,6 +95,7 @@ theorem enumr_each_cons_stopsETXSG {B X : Prop} {W T : Nat → Prop} {Rin : Nat 
     (hTt : ∀ j, T j → j < h.length)
     (hloc : ∀ i M H H' v, Rin i M H v → H.length ≤ H'.length → (∀ p, M ≤ p → p < H.length → H'[p]? = H[p]?) →
       Rin i M H' v)
+    (hpos : ∀ i M H v p, Rin i M H v → v = .ref "Array" p → M ≤ p ∧ p < H.length)
     (hin : ChunkStopsETXM B X (fun j => W j ∨ h.length ≤ j) T
       (fun y s => table ms (k + 2) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a] { c with blk := some y } s)
       (fun s => h.length ≤ s.heap.length) h N Rin) :
@@ -104,8 +132,9 @@ theorem enumr_each_cons_stopsETXSG {B X : Prop} {W T : Nat → Prop} {Rin : Nat 
   let I : Nat → St → Prop := fun i s => ∃ zs : List Value, zs.length = i ∧
     ConsInvV J zs n (.ref "Enumerator" a) h Wq i s ∧ HeapUpd Wi h s.heap ∧
     ∀ E F q, s.frames = E :: F → List.lookup "%r" E = some (.ref "Array" q) →
-      ∀ t (ht : t < zs.length), i - n ≤ t → ∃ M L, h.length ≤ M ∧ (i < n → q < M) ∧ L ≤ s.heap.length ∧
-        Rin t M (s.heap.take L) zs[t]
+      ∀ t (ht : t < zs.length), i + 1 - n ≤ t → ∃ M L, h.length ≤ M ∧ (i < n → q < M) ∧ L ≤ s.heap.length ∧
+        Rin t M (s.heap.take L) zs[t] ∧
+        ∀ t' (ht' : t' < t), i + 1 - n ≤ t' → ∀ p, zs[t']'(Nat.lt_trans ht' ht) = .ref "Array" p → p < M
   let Q' : Error → St → Prop := fun e s =>
     (∃ d w, e = .brkOut d w ∧ d < st.frames.length ∧ ∀ E : Env, Q e { s with env := E, frames := s.frames.tail }) ∨
     (∃ cl m rv, e = .exc cl m rv ∧ ∀ E : Env, Q e { s with env := E, frames := s.frames.tail })
@@ -123,9 +152,9 @@ theorem enumr_each_cons_stopsETXSG {B X : Prop} {W T : Nat → Prop} {Rin : Nat 
     (fun _ _ _ hs => hs)
     (fun i s H ⟨zs, hzl, hsl, hu, htr⟩ hT => ⟨zs, hzl, by simpa using hsl.updT (fun i s H hJ hu => hJT i s H hJ hu trivial) hqT hT s.env,
       hu.trans (hT.mono fun _ h => .inl (.inr h)), fun E F q hF hr t ht hle =>
-        (htr E F q hF hr t ht hle).imp fun M ⟨L, hM1, hM2, hL, hM3⟩ =>
+        (htr E F q hF hr t ht hle).imp fun M ⟨L, hM1, hM2, hL, hM3, hM4⟩ =>
           ⟨L, hM1, hM2, Nat.le_trans hL hT.1,
-            (rin_take_upd hloc hM3 hL hT (fun p hp _ hx => by have := hTt p hx; omega)).2⟩⟩)
+            (rin_take_upd hloc hM3 hL hT (fun p hp _ hx => by have := hTt p hx; omega)).2, hM4⟩⟩)
     (fun e s H hQ hT hl => by
       rcases hQ with ⟨d, w, rfl, hd, hQ⟩ | ⟨cl, m, rv, rfl, hQ⟩
       · exact .inl ⟨d, w, rfl, hd, fun E => by simpa using hQT _ _ H (hQ E) hT trivial hl⟩
@@ -144,19 +173,37 @@ theorem enumr_each_cons_stopsETXSG {B X : Prop} {W T : Nat → Prop} {Rin : Nat 
         · exact .inl (.inl hj)
         · exact .inr hj
         · exact .inl (.inr hj)
-      have htr1 : ∀ t (ht : t < (zs ++ [v]).length), i - n ≤ t →
-          ∃ M L, h.length ≤ M ∧ (i < n → q < M) ∧ L ≤ H.length ∧ Rin t M (H.take L) (zs ++ [v])[t] := by
+      have htr1 : ∀ t (ht : t < (zs ++ [v]).length), i + 1 - n ≤ t →
+          ∃ M L, h.length ≤ M ∧ (i < n → q < M) ∧ L ≤ H.length ∧ Rin t M (H.take L) (zs ++ [v])[t] ∧
+            ∀ t' (ht' : t' < t), i + 1 - n ≤ t' → ∀ p, (zs ++ [v])[t']'(Nat.lt_trans ht' ht) = .ref "Array" p → p < M := by
         intro t ht hle
         by_cases htl : t < zs.length
-        · rw [List.getElem_append_left htl]
-          obtain ⟨M, L, hM1, hM2, hL, hM3⟩ := htr E F q hF hr t htl hle
-          exact ⟨M, L, hM1, hM2, Nat.le_trans hL hT.1,
-            (rin_take_upd hloc hM3 hL hT (fun p hp _ hx => by have := hTt p hx; omega)).2⟩
+        · obtain ⟨M, L, hM1, hM2, hL, hM3, hM4⟩ := htr E F q hF hr t htl hle
+          refine ⟨M, L, hM1, hM2, Nat.le_trans hL hT.1, ?_, fun t' ht' hle' p hp => ?_⟩
+          · rw [List.getElem_append_left htl]
+            exact (rin_take_upd hloc hM3 hL hT (fun p hp _ hx => by have := hTt p hx; omega)).2
+          · rw [List.getElem_append_left (Nat.lt_trans ht' htl)] at hp
+            exact hM4 t' ht' hle' p hp
         · have hte : t = zs.length := by simp at ht; omega
           subst hte
-          rw [List.getElem_append_right (Nat.le_refl _)]
-          simp only [Nat.sub_self, List.getElem_singleton]
-          exact ⟨s0.heap.length, H.length, hu0.1, fun _ => hqlt, Nat.le_refl _, by rw [List.take_length]; exact hzl ▸ hR⟩
+          refine ⟨s0.heap.length, H.length, hu0.1, fun _ => hqlt, Nat.le_refl _, ?_, fun t' ht' hle' p hp => ?_⟩
+          · rw [List.getElem_append_right (Nat.le_refl _)]
+            simp only [Nat.sub_self, List.getElem_singleton]
+            rw [List.take_length]; exact hzl ▸ hR
+          · rw [List.getElem_append_left ht'] at hp
+            obtain ⟨M, L, -, -, hL, hM3, -⟩ := htr E F q hF hr t' ht' (by omega)
+            have := (hpos _ _ _ _ _ hM3 hp).2
+            have : (s0.heap.take L).length ≤ L := by rw [List.length_take]; omega
+            omega
+      let Xb : Nat → Prop := fun p => n ≤ i + 1 ∧ (zs ++ [v])[i + 1 - n]? = some (.ref "Array" p)
+      have hXb : ∀ p, Xb p → h.length ≤ p ∧ p < H.length ∧ (i < n → q < p) := by
+        intro p ⟨_, hp⟩
+        have hlt : i + 1 - n < (zs ++ [v]).length := by simp [hzl]; omega
+        obtain ⟨M, L, hM1, hM2, hL, hM3, -⟩ := htr1 (i + 1 - n) hlt (Nat.le_refl _)
+        have hpv : (zs ++ [v])[i + 1 - n] = .ref "Array" p := (List.getElem?_eq_some_iff.1 hp).2
+        obtain ⟨hMp, hpL⟩ := hpos _ _ _ _ _ hM3 hpv
+        have : (H.take L).length ≤ L := by rw [List.length_take]; omega
+        exact ⟨by omega, by omega, fun hlt' => by have := hM2 hlt'; omega⟩
       have hil : i < (zs ++ [v]).length := by simp [hzl]
       have hyi : (zs ++ [v])[i] = v := by simp [hzl]
       have hiN : i + 1 ≤ N := hi
@@ -168,8 +215,8 @@ theorem enumr_each_cons_stopsETXSG {B X : Prop} {W T : Nat → Prop} {Rin : Nat 
           HeapUpd W s1.heap s3.heap → HeapUpd W' H s3.heap := fun s1 s3 hrel hw =>
         (hrel.mono fun p hp => hp.elim (fun hx => .inr (by rw [hr] at hx; cases hx.2; exact hqW))
           (fun hx => .inr (Nat.le_trans hu1.1 hx))).trans (hw.mono fun _ h => .inl h)
-      rcases cons_blk_stepEQH (W := fun j => Wu j ∨ T j) (Wu := Wu) (Wi := Wi) (Wq := Wq) (ms := ms) (k := k) (a := a) (c := c)
-          (Y := Y) (J := J) (Q := Qs) (Fl := st.frames.length) hn hn' hfuel' hWt' (fun j hj => .inl hj)
+      rcases cons_blk_stepEQH (W := fun j => Wu j ∨ T j) (Wu := fun p => Wu p ∨ Xb p) (Wi := Wi) (Wq := Wq) (ms := ms) (k := k) (a := a) (c := c)
+          (Y := Y) (J := J) (Q := Qs) (Fl := st.frames.length) hn hn' hfuel'
           (fun j hj => by
             rcases hj with (hj | hj) | hj
             · by_cases hjl : j < h.length
@@ -179,6 +226,10 @@ theorem enumr_each_cons_stopsETXSG {B X : Prop} {W T : Nat → Prop} {Rin : Nat 
             · exact .inr hj)
           (fun j hj => .inr hj) hJe (fun i s t hJ => hJT i s _ hJ (HeapUpd.append _ _ _) trivial) i hil s E F hF hsl1 hu1
           (fun j hj => Nat.le_trans hu1.1 hj)
+          (fun p hp => hp.elim (fun hw => ⟨Nat.lt_of_lt_of_le hw.2 hu1.1, fun _ q' hq' p_eq => by
+              rw [hr] at hq'; cases hq'; subst p_eq; have := hw.2; simp only [Wq] at hqW; omega⟩)
+            (fun hx => ⟨(hXb p hx).2.1, fun hlt' q' hq' p_eq => by
+              rw [hr] at hq'; cases hq'; subst p_eq; have := (hXb _ hx).2.2 hlt'; omega⟩))
           (by
             intro j hj s1 vv hJ hu' hEach hq hrel hji
             have hjN : j < N + 1 - n := by simp [hzl] at hj; omega
@@ -193,12 +244,20 @@ theorem enumr_each_cons_stopsETXSG {B X : Prop} {W T : Nat → Prop} {Rin : Nat 
               have heq : (((zs ++ [v]).drop j).take n)[t] = (zs ++ [v])[j + t]'(by simp [hzl]; omega) := by
                 simp [List.getElem_take, List.getElem_drop]
               rw [heq]
-              obtain ⟨M, L, hM1, hM2, hL, hM3⟩ := htr1 (j + t) (by simp [hzl]; omega) (by omega)
+              obtain ⟨M, L, hM1, hM2, hL, hM3, -⟩ := htr1 (j + t) (by simp [hzl]; omega) (by omega)
               exact ⟨M, hM1, (rin_take_upd hloc hM3 hL hrel (fun p hp hpL hx => hx.elim
                 (fun hx => by rw [hr] at hx; cases hx.2; have := hM2 hx.1; omega) (fun hx => absurd (Nat.lt_of_lt_of_le hpL hL) (Nat.not_lt.2 hx)))).1⟩
             rcases hY j hjN s1 vv hJ (hu'.mono fun p hp => hp.imp_left And.left) hR' with
                 ⟨v', s3, hY2, he3, hu3, hsr3, hJ3⟩ | ⟨d, w, s3, hY2, hd, hB, hQ⟩ | ⟨cl, m, rv, s3, hY2, hX, hQ⟩
-            · exact .inl ⟨v', s3, hY2, he3, heapUpd_of_consSR hu3 hsr3, hJ3⟩
+            · obtain ⟨q1, hv1, hg1⟩ := hEach
+              obtain ⟨q2, hv2, -, hql⟩ := hq
+              rw [hv1] at hv2; cases hv2
+              exact .inl ⟨v', s3, hY2, he3, (heapUpd_of_consSR hu3 hsr3).mono fun p hp => by
+                rcases hp with hp | hp | hp
+                · exact .inl (.inl hp)
+                · exact .inr hp
+                · exact .inl (.inr ⟨by simp [hzl] at hj; omega,
+                    by rw [← hji]; exact consHead_win hn hg1 hql hp⟩), hJ3⟩
             · exact .inr (.inl ⟨d, w, s3, hY2, hd, fun E => ⟨hQ E, fun hb _ => hrelW s1 s3 hrel (hB hb).1,
                 (fun _ ⟨_, _, _, h⟩ => by cases h)⟩⟩)
             · exact .inr (.inr ⟨cl, m, rv, s3, hY2, fun E => ⟨hQ E, (fun _ ⟨_, _, h⟩ => by cases h),
@@ -206,20 +265,26 @@ theorem enumr_each_cons_stopsETXSG {B X : Prop} {W T : Nat → Prop} {Rin : Nat 
         ⟨v', s'', e1, he1, hu'', hsl'', hsame⟩ | ⟨d, w, s'', e1, hd, hQ⟩ | ⟨cl, m, rv, s'', e1, hQ⟩
       · rw [hyi] at e1
         refine .inl ⟨v', s'', e1, he1, hu''.mono fun j hj => ?_, zs ++ [v], by simp [hzl], hsl'', hu1.trans (hu''.mono fun j hj => ?_), ?_⟩
-        · rcases hj with hj | hj | hj
+        · rcases hj with (hj | hj) | hj | hj
           · exact .inl hj.1
+          · exact .inr (hXb j hj).1
           · rw [hr] at hj; cases hj.2; exact .inr hqW
           · exact .inr (Nat.le_trans hu1.1 hj)
-        · rcases hj with hj | hj | hj
+        · rcases hj with (hj | hj) | hj | hj
           · exact .inl (.inl hj.1)
+          · exact .inr (hXb j hj).1
           · rw [hr] at hj; cases hj.2; exact .inr hqW
           · exact .inr (Nat.le_trans hu1.1 hj)
         · intro E' F' q' hF' hr' t ht hle
-          obtain ⟨M, L, hM1, hM2, hL, hM3⟩ := htr1 t ht (by omega)
+          obtain ⟨M, L, hM1, hM2, hL, hM3, hM4⟩ := htr1 t ht (by omega)
           refine ⟨M, L, hM1, fun hlt' => ?_, Nat.le_trans hL hu''.1, (rin_take_upd hloc hM3 hL hu'' (fun p hp hpL hx => hx.elim
-            (fun hW => by have := hW.2; omega)
+            (fun hW => hW.elim (fun hW => by have := hW.2; omega)
+              (fun hX => by
+                have := hM4 (i + 1 - n) (by have := hX.1; omega) (Nat.le_refl _) p (List.getElem?_eq_some_iff.1 hX.2).2
+                omega))
             (fun hx => hx.elim (fun hx => by rw [hr] at hx; cases hx.2; have := hM2 hx.1; omega)
-              (fun hx => absurd (Nat.lt_of_lt_of_le hpL hL) (Nat.not_lt.2 hx))))).2⟩
+              (fun hx => absurd (Nat.lt_of_lt_of_le hpL hL) (Nat.not_lt.2 hx))))).2,
+            fun t' ht' hle' p hp => hM4 t' ht' (by omega) p hp⟩
           have hqq : q' = q := by
             have := hsame (by omega) E' F' hF'
             rw [hr', hr] at this; cases this; rfl
@@ -276,6 +341,13 @@ theorem hashEwoR_loc {es : List (Value × Value)} {g : Value} {M i : Nat} {H H' 
   · unfold SpinelSem.arrGet at hg1 ⊢; rw [hag p hp (arrGet_lt hg1)]; exact hg1
   · unfold SpinelSem.arrGet at hg2 ⊢; rw [hag q hq (arrGet_lt hg2)]; exact hg2
 
+/-- `hashEwoR` の値の配列は、番地 `M` 以上でヒープの長さ未満。 -/
+theorem hashEwoR_pos {es : List (Value × Value)} {g : Value} {M i p : Nat} {H : Heap} {v : Value}
+    (hr : hashEwoR es g M i H v) (hv : v = .ref "Array" p) : M ≤ p ∧ p < H.length := by
+  obtain ⟨p', q, kv, he, hv', hp, hq, hg1, hg2⟩ := hr
+  rw [hv'] at hv; cases hv
+  exact ⟨hp, arrGet_lt hg1⟩
+
 /-- **`h.each_with_object(g).each_cons(n)` の Enumerator の `%each_pack`（ブロックが窓の配列を書き換えてよい形）**:
 `hash_ewo_cons_chunkStopsETX` の `ChunkStopsETXSG` 版。利用者のブロックは、Enumerator と Hash のほかの番地 `W`（呼び出しより後ろの番地を
 入れてもよい）を書き換えてよいが、窓の回ごとに、渡された窓の配列とそれより後ろの番地のほかは呼び出しより後ろの番地を書き換えない
@@ -298,6 +370,7 @@ theorem hash_ewo_cons_chunkStopsETXSG {B X : Prop} {W : Nat → Prop} {ms : Meth
     (enumr_each_cons_stopsETXSG (k := k + 2) hms2 hn hn' (Nat.lt_of_le_of_lt (Nat.min_le_right _ _) hfuel)
       (fun j hj => hj ▸ hal)
       (fun _ _ _ _ _ ⟨hr, hM⟩ _ hag => ⟨hashEwoR_loc hr hag, hM⟩)
+      (fun _ _ _ _ _ ⟨hr, _⟩ hv => hashEwoR_pos hr hv)
       (chunkStopsETXM_mono_R (fun _ _ _ _ hr => hr.1)
         (hash_ewo_pack_stopsETXIM (k := k) (L0 := h.length) hms0 hms1 (fun hx => hx.elim hbW (fun h => by omega))
           (fun hx => hx.elim hhW (fun h => by omega)) hO hh hfuel)))
