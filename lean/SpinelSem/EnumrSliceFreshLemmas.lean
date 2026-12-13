@@ -38,7 +38,8 @@ theorem SliceInvV.updT {J : Nat → St → Prop} {ys : List Value} {n : Nat} {sv
   simpa using hJT _ _ _ hJ hu1
 
 /-- **`each_slice` の `%each_pack` に渡すブロックの1回ぶん（ヒープの関係を受け渡す形）**: `slice_blk_stepEQ` の、`slice_blk_runEQH` の
-前提と結論のヒープの関係をそのまま受け渡す形。区切りが満ちなかった回は、組み立てかけの区切りの配列（`%r`）が変わらない。 -/
+前提と結論のヒープの関係をそのまま受け渡す形。区切りが満ちなかった回は、組み立てかけの区切りの配列（`%r`）が変わらず、
+ヒープで書き換えるのもその配列だけ。 -/
 theorem slice_blk_stepEQH {W Wu Wi Wq : Nat → Prop} {ms : Methods} {k a n : Nat} {c : Ctx} {Y : Blk} {h : Heap}
     {ys : List Value} {J : Nat → St → Prop} {Q : Error → St → Prop} {Fl : Nat} (hn : 0 < n)
     (hWin : ∀ j, Wi j → W j ∨ h.length ≤ j) (hWq : ∀ j, Wq j → Wi j)
@@ -58,7 +59,8 @@ theorem slice_blk_stepEQH {W Wu Wi Wq : Nat → Prop} {ms : Methods} {k a n : Na
         [ys[i]] s = (.ok v', s') ∧ s'.env = s.env ∧
         HeapUpd (fun j => Wu j ∨ List.lookup "%r" E = some (.ref "Array" j) ∨ s.heap.length ≤ j) s.heap s'.heap ∧
         SliceInvV J ys n (.ref "Enumerator" a) Wq (i + 1) s' ∧
-        (i % n + 1 < n → ∀ E' F', s'.frames = E' :: F' → List.lookup "%r" E' = List.lookup "%r" E)) ∨
+        (i % n + 1 < n → (∀ E' F', s'.frames = E' :: F' → List.lookup "%r" E' = List.lookup "%r" E) ∧
+          HeapUpd (fun j => List.lookup "%r" E = some (.ref "Array" j)) s.heap s'.heap)) ∨
     (∃ d w s', yieldBlkO [enumX] [enumX, enumY, cmpVar] (sliceBlkM (table ms (k + 2)) { mode := c.mode, fuel := c.fuel, blk := some Y })
         [ys[i]] s = (.error (.brkOut d w), s') ∧ d < Fl ∧
         ∀ E : Env, Q (.brkOut d w) { s' with env := E, frames := s'.frames.tail }) ∨
@@ -71,10 +73,10 @@ theorem slice_blk_stepEQH {W Wu Wi Wq : Nat → Prop} {ms : Methods} {k a n : Na
       i hi s hs hu hfresh E F hF hY with ⟨v', s', h1, h2, h3, h4⟩ | ⟨d, w, s', h1, h2, h3⟩ | ⟨cl, m, rv, s', h1, h2⟩
   · left
     refine ⟨v', { s' with env := s.env, frames := restoreVars E [enumX, enumY, cmpVar] s'.env :: s'.frames },
-      by rw [h1]; rfl, rfl, h2, h3, fun hlt E' F' hF' => ?_⟩
+      by rw [h1]; rfl, rfl, h2, h3, fun hlt => ⟨fun E' F' hF' => ?_, (h4 hlt).2⟩⟩
     simp only [List.cons.injEq] at hF'
     obtain ⟨rfl, -⟩ := hF'
-    exact h4 hlt
+    exact (h4 hlt).1
   · right; left
     exact ⟨d, w, { s' with env := s.env, frames := restoreVars E [enumX, enumY, cmpVar] s'.env :: s'.frames },
       by rw [h1]; rfl, h2, fun E' => h3 E'⟩
@@ -92,11 +94,13 @@ def heldSliceR (Rin : Nat → Nat → Heap → Value → Prop) (N n L0 : Nat) : 
 その回の始まりより後ろの値（`Rin i M`。`M` はその回の始まりのヒープの長さ）を `N` 個渡す（`ChunkStopsETXM`。中の約束では、
 呼び出しより後ろの番地も書き換えてよい）なら、`a` の `each_slice(n)`（`0 < n < 2^62`）は、`N` 個の値を `n` 個ずつに区切った、呼び出しより
 後ろの新しい配列を順に渡す（`heldSliceR`）。`Rin i M H v` は、ヒープの `M` より前の番地だけの書き換えで崩れないこと（`hstab`）。
-利用者のブロックが書き換えてよい番地 `W` と、中の Enumerator が回しているあいだだけ書き換える番地 `T` は、呼び出しより前の番地。 -/
+中の Enumerator が回しているあいだだけ書き換える番地 `T` は、呼び出しより前の番地。利用者のブロックが書き換えてよい番地 `W` には
+呼び出しより後ろの番地も入れてよい（渡した区切りの配列とその中の値の配列を書き換えてよい）。区切りを渡すのは、それまでにためた値が
+みなその区切りに入ったときだけで、次の区切りの値はブロックのあとで作るので、ブロックの書き換えは前にためた値に届かない。 -/
 theorem enumr_each_slice_stopsETXM {B X : Prop} {W T : Nat → Prop} {Rin : Nat → Nat → Heap → Value → Prop}
     {ms : Methods} {k a n N : Nat} {c : Ctx} {h : Heap}
     (hms : NoDef ms "Enumerator#each_slice&") (hn : 0 < n) (hn' : n < 2 ^ 62)
-    (hWt : ∀ j, W j → j < h.length) (hTt : ∀ j, T j → j < h.length)
+    (hTt : ∀ j, T j → j < h.length)
     (hstab : ∀ i M H H' v (Xw : Nat → Prop), Rin i M H v → HeapUpd Xw H H' → (∀ p, p < H.length → Xw p → p < M) →
       Rin i M H' v)
     (hin : ChunkStopsETXM B X (fun j => W j ∨ h.length ≤ j) T
@@ -232,13 +236,12 @@ theorem enumr_each_slice_stopsETXM {B X : Prop} {W T : Nat → Prop} {Rin : Nat 
             omega
           · have hlt' : i % n + 1 < n := by have := Nat.mod_lt i hn; omega
             have hqq : q' = q := by
-              have := hsame hlt' E' F' hF'
+              have := (hsame hlt').1 E' F' hF'
               rw [hr', hr] at this; cases this; rfl
             subst hqq
             rw [div_succ_lt hlt'] at hle
             obtain ⟨M, hM1, hM2, hM3⟩ := htr1 t ht hle
-            exact ⟨M, hM1, hM2, hstab _ _ _ _ _ _ hM3 hu'' (fun p hp hx => hx.elim (fun hW => by have := hWt p hW; omega)
-              (fun hx => hx.elim (fun hx => by rw [hr] at hx; cases hx; exact hM2) (fun hx => absurd hx (Nat.not_le.2 hp))))⟩
+            exact ⟨M, hM1, hM2, hstab _ _ _ _ _ _ hM3 (hsame hlt').2 (fun p _ hx => by rw [hr] at hx; cases hx; exact hM2)⟩
       · rw [hyi] at e1
         exact .inr (.inl ⟨d, w, s'', e1, by simp; omega, fun hb => by simpa using (hQ s''.env).2.1 hb ⟨d, w, rfl⟩,
           fun E => .inl ⟨d, w, rfl, hd, fun E' => by simpa using (hQ E').1⟩⟩)
@@ -335,11 +338,11 @@ theorem hashEwoR_stab {es : List (Value × Value)} {g : Value} {M i : Nat} {H H'
 `each_with_object(g)` を覚え、番地 `a` の Enumerator が `b` の `each_slice(n)`（`0 < n < 2^62`）を覚えていれば、`a` の `%each_pack` は、
 `[組の配列, g]` を `n` 個ずつに区切った、呼び出しより後ろの新しい配列を順に渡す（`heldSliceR`。`j` 番目の区切りの `t` 番目の値は
 `hashEwoR es g M (j * n + t)`）。回しているあいだだけ Hash の番地を書き換え、`break`・例外で抜けても戻す。利用者のブロックは、
-呼び出しより前の番地のうち Enumerator と Hash のほかの番地 `W` を書き換えてよい。 -/
+Enumerator と Hash のほかの番地 `W` を書き換えてよい（呼び出しより後ろの番地を入れてもよい。渡した区切りの配列とその中の配列も書き換えてよい）。 -/
 theorem hash_ewo_slice_chunkStopsETX {B X : Prop} {W : Nat → Prop} {ms : Methods} {k a b ha n : Nat} {g : Value}
     {fs : List (String × Value)} {es : List (Value × Value)} {d : Value} {m : Nat} {c : Ctx} {h : Heap}
     (hms0 : NoDef ms "Enumerator#%each_pack&") (hms1 : NoDef ms "Hash#each_with_object&")
-    (hms2 : NoDef ms "Enumerator#each_slice&") (hWt : ∀ j, W j → j < h.length) (haW : ¬ W a) (hbW : ¬ W b) (hhW : ¬ W ha)
+    (hms2 : NoDef ms "Enumerator#each_slice&") (haW : ¬ W a) (hbW : ¬ W b) (hhW : ¬ W ha)
     (hO : EnumObj h b (.ref "Hash" ha) (.sym "each_with_object") g)
     (hf : fieldsGet h a = some fs) (hrecv : Env.lookup fs enumrRecv = .ref "Enumerator" b)
     (hmeth : Env.lookup fs enumrMeth = .sym "each_slice") (harg : Env.lookup fs enumrArg = .int n)
@@ -350,7 +353,7 @@ theorem hash_ewo_slice_chunkStopsETX {B X : Prop} {W : Nat → Prop} {ms : Metho
   have hbl : b < h.length := by obtain ⟨_, hfb, -⟩ := hO; exact fieldsGet_lt hfb
   have hal : ha < h.length := (List.getElem?_eq_some_iff.1 (heap_of_hashGet hh)).1
   exact enumr_slice_enumr_chunkStopsETX (k := k + 2) hms0 haW hf hrecv hmeth harg
-    (enumr_each_slice_stopsETXM (k := k + 2) hms2 hn hn' hWt (fun j hj => hj ▸ hal)
+    (enumr_each_slice_stopsETXM (k := k + 2) hms2 hn hn' (fun j hj => hj ▸ hal)
       (fun _ _ _ _ _ _ ⟨hr, hM⟩ hu hX => ⟨hashEwoR_stab hr hu hX, hM⟩)
       (chunkStopsETXM_mono_R (fun _ _ _ _ hr => hr.1)
         (hash_ewo_pack_stopsETXIM (k := k) (L0 := h.length) hms0 hms1 (fun hx => hx.elim hbW (fun h => by omega))

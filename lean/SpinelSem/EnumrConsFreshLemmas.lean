@@ -48,10 +48,11 @@ theorem cons_blk_stepEQH {W Wu Wi Wq : Nat → Prop} {ms : Methods} {k a n : Nat
     (hs : ConsInvV J ys n (.ref "Enumerator" a) h Wq i s)
     (hu : HeapUpd Wi h s.heap) (hfresh : ∀ j, s.heap.length ≤ j → Wq j)
     (hY : ∀ j, j < ys.length + 1 - n → ∀ s1 v, J j s1 → HeapUpd W h s1.heap →
-      eachConsR ys n j s1.heap v → (∃ q, v = .ref "Array" q ∧ h.length ≤ q) →
+      eachConsR ys n j s1.heap v → (∃ q, v = .ref "Array" q ∧ h.length ≤ q ∧ q + 1 = s1.heap.length) →
       HeapUpd (fun j => (i < n ∧ List.lookup "%r" E = some (.ref "Array" j)) ∨ s.heap.length ≤ j) s.heap s1.heap →
       j = i + 1 - n →
-      (∃ v' s', Y [v] s1 = (.ok v', s') ∧ s'.env = s1.env ∧ HeapUpd Wu s1.heap s'.heap ∧ J (j + 1) s') ∨
+      (∃ v' s', Y [v] s1 = (.ok v', s') ∧ s'.env = s1.env ∧ HeapUpd (fun p => Wu p ∨ s1.heap.length ≤ p + 1) s1.heap s'.heap ∧
+        J (j + 1) s') ∨
       (∃ d w s', Y [v] s1 = (.error (.brkOut d w), s') ∧ d < Fl ∧ ∀ E : Env, Q (.brkOut d w) { s' with env := E }) ∨
       (∃ cl m rv s', Y [v] s1 = (.error (.exc cl m rv), s') ∧ ∀ E : Env, Q (.exc cl m rv) { s' with env := E })) :
     (∃ v' s', yieldBlkO [enumX] [enumX, enumY, cmpVar] (denote (table ms (k + 2)) consBlkE
@@ -201,7 +202,7 @@ theorem enumr_each_cons_stopsETXM {B X : Prop} {W T : Nat → Prop} {Rin : Nat �
             have hjN : j < N + 1 - n := by simp [hzl] at hj; omega
             have hR' : heldConsR Rin n h.length j s1.heap vv := by
               obtain ⟨q1, hv1, hg1⟩ := hEach
-              obtain ⟨q2, hv2, hq2⟩ := hq
+              obtain ⟨q2, hv2, hq2, -⟩ := hq
               rw [hv1] at hv2; cases hv2
               have hjn : j + n = zs.length + 1 := by simp [hzl] at hj; omega
               refine ⟨q1, _, hv1, hq2, hg1, by simp [hzl]; omega, fun t ht => ?_⟩
@@ -214,7 +215,7 @@ theorem enumr_each_cons_stopsETXM {B X : Prop} {W T : Nat → Prop} {Rin : Nat �
                 (fun hx => by rw [hr] at hx; cases hx.2; exact hM2 hx.1) (fun hx => absurd hx (Nat.not_le.2 hp)))⟩
             rcases hY j hjN s1 vv hJ hu' hR' with ⟨v', s3, hY2, he3, hu3, hJ3⟩ | ⟨d, w, s3, hY2, hd, hB, hQ⟩ |
                 ⟨cl, m, rv, s3, hY2, hX, hQ⟩
-            · exact .inl ⟨v', s3, hY2, he3, hu3, hJ3⟩
+            · exact .inl ⟨v', s3, hY2, he3, hu3.mono fun _ h => .inl h, hJ3⟩
             · exact .inr (.inl ⟨d, w, s3, hY2, hd, fun E => ⟨hQ E, fun hb _ => hrelW s1 s3 hrel (hB hb),
                 (fun _ ⟨_, _, _, h⟩ => by cases h)⟩⟩)
             · exact .inr (.inr ⟨cl, m, rv, s3, hY2, fun E => ⟨hQ E, (fun _ ⟨_, _, h⟩ => by cases h),

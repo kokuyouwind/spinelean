@@ -131,7 +131,7 @@ theorem hash_ewo_slice_collect_until_call (kk pa : Nat) (es : List (Value × Val
     have hqa : ¬ q = pa := by omega
     have hpack := hash_ewo_slice_chunkStopsETX (B := True) (X := False) (W := fun j => j = q) (k := kk)
       (g := .ref "Array" q) (a := n1) (b := n0) (ha := pa) (c := c) (h := H2)
-      (heMs_nodef _ (by simp)) (heMs_nodef _ (by simp)) (heMs_nodef _ (by simp)) (fun j hj => hj ▸ hqH2)
+      (heMs_nodef _ (by simp)) (heMs_nodef _ (by simp)) (heMs_nodef _ (by simp))
       (by simp [n1, H1, H0, q]; omega) (by simp [n0, H0, q]) (by omega) hO
       hf2 hr2 hm2 ha2 (hashGet_append3 _ _ _ hh) hfuel hK hK'
     have hq0 : memo 0 H2 := by
@@ -327,7 +327,7 @@ theorem hash_ewo_slice_count_over_first_call (kk pa : Nat) (es : List (Value × 
     have hqa : ¬ q = pa := by omega
     have hpack := hash_ewo_slice_chunkStopsETX (B := True) (X := False) (W := fun j => j = q) (k := kk)
       (g := .ref "Array" q) (a := n1) (b := n0) (ha := pa) (c := c) (h := H2)
-      (heMs_nodef _ (by simp)) (heMs_nodef _ (by simp)) (heMs_nodef _ (by simp)) (fun j hj => hj ▸ hqH2)
+      (heMs_nodef _ (by simp)) (heMs_nodef _ (by simp)) (heMs_nodef _ (by simp))
       (by simp [n1, H1, H0, q]; omega) (by simp [n0, H0, q]) (by omega) hO
       hf2 hr2 hm2 ha2 (hashGet_append3 _ _ _ hh) hfuel hK hK'
     have hq0 : memo 0 H2 := by
@@ -511,7 +511,7 @@ theorem hash_ewo_slice_collect_index_call (kk pa : Nat) (es : List (Value × Val
     have hqa : ¬ q = pa := by omega
     have hpack := hash_ewo_slice_chunkStopsETX (B := True) (X := False) (W := fun j => j = q) (k := kk)
       (g := .ref "Array" q) (a := n1) (b := n0) (ha := pa) (c := c) (h := H2)
-      (heMs_nodef _ (by simp)) (heMs_nodef _ (by simp)) (heMs_nodef _ (by simp)) (fun j hj => hj ▸ hqH2)
+      (heMs_nodef _ (by simp)) (heMs_nodef _ (by simp)) (heMs_nodef _ (by simp))
       (by simp [n1, H1, H0, q]; omega) (by simp [n0, H0, q]) (by omega) hO
       hf2 hr2 hm2 ha2 (hashGet_append3 _ _ _ hh) hfuel hK hK'
     have hq0 : memo 0 H2 := by
@@ -739,7 +739,7 @@ theorem hash_ewo_slice_find_call (kk pa : Nat) (es : List (Value × Value)) (d :
     have hqa : ¬ q = pa := by omega
     have hpack := hash_ewo_slice_chunkStopsETX (B := True) (X := False) (W := fun j => j = q) (k := kk)
       (g := .ref "Array" q) (a := n1) (b := n0) (ha := pa) (c := c) (h := H2)
-      (heMs_nodef _ (by simp)) (heMs_nodef _ (by simp)) (heMs_nodef _ (by simp)) (fun j hj => hj ▸ hqH2)
+      (heMs_nodef _ (by simp)) (heMs_nodef _ (by simp)) (heMs_nodef _ (by simp))
       (by simp [n1, H1, H0, q]; omega) (by simp [n0, H0, q]) (by omega) hO
       hf2 hr2 hm2 ha2 (hashGet_append3 _ _ _ hh) hfuel hK hK'
     have hq0 : memo 0 H2 := by
