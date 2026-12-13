@@ -201,7 +201,32 @@ module SpineleanHints
       ["キーワード引数は `k: v`（Symbol のキーで、重ならないもの）だけ書けます", nil]
     # docs/decisions/2026-12-02-module-comparable.md でモジュールの関数・M::K・include Comparable が入った
     when /\Adef with receiver/
-      ["`def` のレシーバに書けるのは、モジュールの本体の中の `self`（`def self.f`）だけです", nil]
+      ["`def` のレシーバに書けるのは、モジュール・クラスの本体の中の `self`（`def self.f`）だけです", nil]
+    # docs/decisions/2026-12-13-class-consts-functions.md でクラスの定数・クラスの関数・private が入った
+    when /\Adefining self\.(\S+) in a class\z/
+      ["クラスの関数に `#{$1}` という名前は使えません", "別の名前にしてください"]
+    when /\Aclass function (\S+) defined twice\z/, /\Aconstant (\S+) assigned twice in class (\S+)\z/
+      ["クラスの中で同じ名前の関数・定数を2回定義する形はまだありません", "どちらかの名前を変えてください"]
+    when /\Ainstance variable in a class function\z/
+      ["クラスの関数（`def self.f`）ではインスタンス変数を使えません", "引数か定数で渡してください"]
+    when /\A&block parameter in a class function\z/
+      ["クラスの関数（`def self.f`）で `&blk` を受け取る形はまだありません", nil]
+    when /\A(\S+) before its definition in the body\z/
+      ["本体の定数の式の中では、それより前に定義した関数だけ呼べます（`#{$1}` はまだ定義されていません）", "関数の定義を定数より前に書いてください"]
+    when /\A(\S+)\.new in a constant of a class body\z/, /\Acall of (\S+) in a constant of a class body\z/
+      ["クラスの本体の定数の式の中では、このファイルのクラスのオブジェクトを作ったりメソッドを呼んだりする形はまだありません（`#{$1}`）",
+       "トップレベルの定数にしてください"]
+    when /\Aconstant (\S+) of the superclass (\S+)\z/
+      ["すぐ上のクラス `#{$2}` の定数 `#{$1}` を継承して読む形はまだありません", "`#{$2}::#{$1}` と書いてください"]
+    when /\Acall of the private method (\S+) with a receiver\z/
+      ["`private` の後に定義したメソッド `#{$1}` を、self 以外のレシーバで呼ぶ形は読みません（Ruby では NoMethodError）",
+       "レシーバなしで呼ぶか、`private` の前に定義してください"]
+    when /\AArray\.new with (\d+) arguments\z/
+      ["`Array.new` は `Array.new(n)` と `Array.new(n, v)` だけ書けます（ブロックつきもまだありません）", "`Array.new(n) { |i| ... }` は `(0...n).map { |i| ... }` で書けます"]
+    when /\AArray\.new with a block\z/
+      ["`Array.new(n) { |i| ... }`（ブロックつきの `Array.new`）はまだありません", "`(0...n).map { |i| ... }` で書けます"]
+    when /\AArray\.new\(n, v\) with v other than/
+      ["`Array.new(n, v)` の v に書けるのはリテラル・定数・ローカル変数だけです", "`v = ...` と変数に入れてから `Array.new(n, v)` と書いてください"]
     when /\Adefining self\.(\S+) in a module\z/
       ["モジュールの関数に `#{$1}` という名前は使えません", "別の名前にしてください"]
     when /\Amodule function (\S+) defined twice\z/, /\Aconstant (\S+) assigned twice in module (\S+)\z/
@@ -211,8 +236,8 @@ module SpineleanHints
     when /\Aself\.(\S+) in a module function/
       ["モジュールの関数の中の `self.#{$1}` は、同じモジュールの関数だけ呼べます", nil]
     when /\Aconstant path /
-      ["`A::B` の形の定数（`Float::INFINITY` など）は、モジュール `M` の本体で代入した定数の `M::K` だけ書けます",
-       "トップレベルに `LIMIT = 10` のように代入した定数か、モジュールの本体で代入した定数を使ってください"]
+      ["`A::B` の形の定数（`Float::INFINITY` など）は、モジュール・クラス `M` の本体で代入した定数の `M::K` だけ書けます",
+       "トップレベルに `LIMIT = 10` のように代入した定数か、モジュール・クラスの本体で代入した定数を使ってください"]
     when /\Ainclude Comparable in a class with a superclass\z/, /\Asuperclass (\S+) includes Comparable\z/
       ["`include Comparable` するクラスの継承（する側もされる側も）はまだありません", nil]
     when /\Ainclude Comparable without def <=>\z/
