@@ -39,8 +39,8 @@ theorem strInsertPos_of_neg {n : Nat} {i : Int} (h0 : -(n + 1 : Int) ≤ i) (h1 
   simp [strInsertPos, this, h0, h1]
 
 /-- **`s.insert(i, t)`**: 位置が範囲の中（`strInsertPos` が `some k`）なら、中身を k 文字目で分けた間に t を入れ、自分を返す。 -/
-theorem strOwnO_insert {a : Nat} {s t : String} {i : Int} {k : Nat} {st : St} (hk : strInsertPos s.length i = some k) :
-    strOwnO a s "insert" [.int i, .str t] st =
+theorem strOwnO_insert {a : Nat} {s t : String} {i : Int} {k : Nat} {st : St} {raw : List Value} (hk : strInsertPos s.length i = some k) :
+    strOwnO a s "insert" raw [.int i, .str t] st =
       (.ok (.ref "String" a), st.setHeap a (.strBuf (String.ofList (s.toList.take k ++ t.toList ++ s.toList.drop k)))) := by
   simp [strOwnO, hk, strSetO]
 
