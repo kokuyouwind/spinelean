@@ -475,6 +475,32 @@ module SpinelAst
     raise Unsupported, "#{node.name} in a method that reads $~ or $1 (it also sets $~) (#{loc(node)})"
   end
 
+  # Hash リテラル（docs/decisions/2026-12-01-hash.md）。並びの先頭は既定値の nil、その後にキーと値を交互に
+  # （`{k => v}` だけ。`**h` と、`{k:}` のような値の省略は読まない。Symbol のキー `{a: 1}` も読む）。
+  # 括弧のない `f(x, "k" => v)`（KeywordHashNode）も、Hash を引数にとる組み込みのメソッドではこの形に読む
+  def hash_lit(node)
+    { t: "hash", elems: [{ t: "nil" }] + node.elements.flat_map { |e|
+      raise Unsupported, "hash element #{e.class} (#{loc(e)})" unless e.is_a?(Prism::AssocNode) && !e.value.nil? && !e.value.is_a?(Prism::ImplicitNode)
+      [expr(e.key), expr(e.value)]
+    } }
+  end
+
+  # `/(?<x>…)/ =~ s`（docs/decisions/2026-12-13-regexp-more.md）: `$~ = re.%tilde(s)` のあと、名前ごとに
+  # `x = $~ ? $~[:x] : nil`、値は `$~ ? $~.begin(0) : nil`（CRuby は当たらなければ名前の変数を nil にする）
+  def match_write(node)
+    call = node.call
+    raise Unsupported, "=~ inside a proc in a method that reads $~ (#{loc(node)})" if @in_proc && @re_scope
+    md = { t: "var", name: "$~" }
+    set = { t: "assign", name: "$~", value: { t: "send", recv: expr(call.receiver), name: "%tilde", args: call_args(call) } }
+    sets = node.targets.map do |t|
+      name = t.name.to_s
+      { t: cell?(name, t.depth) ? "cassign" : "assign", name:,
+        value: { t: "if", cond: md, then: { t: "send", recv: md, name: "[]", args: [{ t: "sym", v: name }] }, else: { t: "nil" } } }
+    end
+    pos = { t: "if", cond: md, then: { t: "send", recv: md, name: "begin", args: [{ t: "int", v: "0" }] }, else: { t: "nil" } }
+    ([set] + sets + [pos]).reverse.reduce { |acc, e| { t: "seq", first: e, second: acc } }
+  end
+
   # `a =~ b`・`a !~ b`
   def tilde_call(node, args)
     raise Unsupported, "#{node.name} inside a proc in a method that reads $~ (#{loc(node)})" if @in_proc && @re_scope
@@ -1636,13 +1662,9 @@ module SpinelAst
         raise Unsupported, "array element #{e.class} (#{loc(e)})" if e.is_a?(Prism::SplatNode) || e.is_a?(Prism::KeywordHashNode)
         expr(e)
       } }
-    when Prism::HashNode
-      # Hash リテラル（docs/decisions/2026-12-01-hash.md）。並びの先頭は既定値の nil、その後にキーと値を交互に
-      # （`{k => v}` だけ。`**h` と、`{k:}` のような値の省略は読まない。Symbol のキー `{a: 1}` も読む）
-      { t: "hash", elems: [{ t: "nil" }] + node.elements.flat_map { |e|
-        raise Unsupported, "hash element #{e.class} (#{loc(e)})" unless e.is_a?(Prism::AssocNode) && !e.value.nil? && !e.value.is_a?(Prism::ImplicitNode)
-        [expr(e.key), expr(e.value)]
-      } }
+    when Prism::HashNode then hash_lit(node)
+    # docs/decisions/2026-12-13-regexp-more.md: `/(?<x>…)/ =~ s` は名前つきの組をローカル変数に入れる
+    when Prism::MatchWriteNode then match_write(node)
     when Prism::ForNode then for_node(node)
     else raise Unsupported, "#{node.class} (#{loc(node)})"
     end
@@ -2200,8 +2222,15 @@ module SpinelAst
     end
   end
 
+  # Hash を最後の引数にとる組み込みのメソッド（括弧のない `"k" => v` を Hash リテラルに読む）
+  HASH_LAST_ARG = %i[sub gsub sub! gsub!].freeze
+
   def call_args(node)
-    (node.arguments&.arguments || []).map do |a|
+    args = node.arguments&.arguments || []
+    args.each_with_index.map do |a, i|
+      if a.is_a?(Prism::KeywordHashNode) && node.receiver && HASH_LAST_ARG.include?(node.name) && i == args.size - 1
+        next hash_lit(a)
+      end
       raise Unsupported, "argument #{a.class} (#{loc(a)})" if a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) || a.is_a?(Prism::BlockArgumentNode)
       expr(a)
     end
