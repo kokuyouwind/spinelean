@@ -1826,6 +1826,33 @@ def intDivmodQE (mode : IntMode) (n : Int) (w : Value) : Except Error Value :=
     | some d => floatToInt mode .trunc d
   | w => evalBinOp mode .div (.int n) w
 
+/-- `x.divmod(w)` の商（Float の受け手。`floatArrMethods` の `divmod` が `%divmod_q` の名前で呼ぶ。余りは `%divmod_r`）。
+CRuby の `flo_divmod` と同じく、Integer の w は倍精度にしてから `flodivmod` の商を Integer にする（NaN・無限大は FloatDomainError）。
+ほかの w は `/` と同じ TypeError。Spinel も `divmod` には CRuby の `flodivmod` をそのまま写した `sp_flo_divmod` を使うので、
+符号の合わせ方は Spinel モードでも CRuby のもの（Spinel の `Float#%` とは違う。`(-3.6e-240).divmod(6.8e-236)` の余りは
+`-3.6e-240` だが、Spinel の `-3.6e-240 % 6.8e-236` は `6.8e-236` に近い値）。 -/
+def floatDivmodQE (mode : IntMode) (x : Float.Model) (w : Value) : Except Error Value :=
+  let q (y : Float.Model) : Except Error Value :=
+    match floDivmodQ true x y with
+    | none => .error (.exc "ZeroDivisionError" "divided by 0")
+    | some d => floatToInt mode .trunc d
+  match w with
+  | .int b => q (intToFloat b)
+  | .float y => q y
+  | w => evalBinOp mode .div (.float x) w
+
+/-- `x.divmod(w)` の余り（`floatArrMethods` の `divmod` が商の後に `%divmod_r` の名前で呼ぶ）。CRuby の `flodivmod` の余りで、
+モードによらず CRuby の符号の合わせ方（`floatMod true`）。0 の w と数でない w は商が先に例外にする。 -/
+def floatDivmodRE (mode : IntMode) (x : Float.Model) (w : Value) : Except Error Value :=
+  let r (y : Float.Model) : Except Error Value :=
+    match floatMod true x y with
+    | none => .error (.exc "ZeroDivisionError" "divided by 0")
+    | some m => .ok (.float m)
+  match w with
+  | .int b => r (intToFloat b)
+  | .float y => r y
+  | w => evalBinOp mode .mod (.float x) w
+
 /-- Integer の値の、`evalSend` の場合の並びにないメソッド。ほかは `evalUnary`。 -/
 def intSendMore (mode : IntMode) (n : Int) : String → List Value → Except Error Value
   | "positive?", [] => .ok (.bool (decide (0 < n)))
@@ -1922,8 +1949,8 @@ def floatRemainderE (mode : IntMode) (x : Float.Model) (w : Value) : Except Erro
 /-! ## Float の残りのメソッド（docs/decisions/2026-12-13-float-more.md）
 
 CRuby 4.0.4 の numeric.c（`flo_eql`・`flo_truncate`・`flo_ndigits`）・complex.c（`float_arg`）・rational.c（`rb_float_numerator`・
-`rb_float_denominator`）・compar.c（Comparable#between?・clamp）を写した。結果が配列になるもの（`divmod`・`coerce`・`rect`・`polar`）、
-Rational・Complex を返すもの、`**` はまだ足していない。 -/
+`rb_float_denominator`）・compar.c（Comparable#between?・clamp）を写した。結果が配列になるもの（`divmod`・`coerce`・`rect`・`polar`）は
+`floatArrMethods`（docs/decisions/2026-12-13-float-arrays.md）。Rational・Complex を返すもの、`**` はまだ足していない。 -/
 
 /-- `x.numerator`（`num = true`）・`x.denominator`。NaN と無限大は自分と 1。
 Spinel（`sp_float_to_rational`）は分数を int64 で作るので、分子が `2^63 - 1` を超える（`-2^63` も）と、`denominator` でも
@@ -1971,6 +1998,9 @@ def floatSendMore (mode : IntMode) (x : Float.Model) : String → List Value →
   | "modulo", [w] => evalBinOp mode .mod (.float x) w
   | "div", [w] => floatDivE mode x w
   | "remainder", [w] => floatRemainderE mode x w
+  -- docs/decisions/2026-12-13-float-arrays.md（`divmod` の商）
+  | "%divmod_q", [w] => floatDivmodQE mode x w
+  | "%divmod_r", [w] => floatDivmodRE mode x w
   -- docs/decisions/2026-12-13-float-more.md
   | "eql?", [w] => .ok (.bool (match w with | .float y => ordEq (cmpFloat x y) | _ => false))
   | "===", [w] => evalBinOp mode .eq (.float x) w
@@ -2466,7 +2496,9 @@ def builtinMethodNames : String → List String
       "to_int", "next_float", "prev_float", "fdiv", "quo", "modulo", "div", "remainder",
       -- docs/decisions/2026-12-13-float-more.md
       "eql?", "===", "between?", "clamp", "real", "conj", "conjugate", "imag", "imaginary", "real?", "angle", "arg", "phase",
-      "numerator", "denominator"]
+      "numerator", "denominator",
+      -- docs/decisions/2026-12-13-float-arrays.md（`divmod` の商と余り。`%` を含む名前は Ruby では定義できない）
+      "%divmod_q", "%divmod_r"]
   | "String" => ["initialize", "length", "[]", "to_i", "inspect", "to_s", "ord", "empty?", "include?", "reverse", "upcase",
       "downcase", "to_sym", "split", "chars",
       -- `succ`・`next`（ブロックつきの `upto` は `stepMoreO`、ブロックなしの `upto` は `primEnumrNames`）
@@ -6738,6 +6770,32 @@ def intArrMethods : Methods :=
        (.arr [.send .self "%gcd" [.var intArgO], .send .self "%lcm" [.var intArgO]])
        (.raiseC "TypeError" (.str "not an integer")))]
 
+/-! ### Float の配列を返すメソッドと Integer の rect・polar（docs/decisions/2026-12-13-float-arrays.md）
+
+`intArrMethods` と同じく、本体を意味論の式で書いて組み込みのメソッドの表に置く。 -/
+
+/-- Float の `coerce(o)`（CRuby の `num_coerce`）。Float は `[o, self]`、Integer は `[o.to_f, self]`、nil・true・false は TypeError。
+String（CRuby は `Float(o)` で読む）などほかの値は意味論の対象外。 -/
+def floatCoerceE : Expr :=
+  .ite (.isA (.var intArgO) "Float") (.arr [.var intArgO, .self])
+    (.ite (.isA (.var intArgO) "Integer") (.arr [.send (.var intArgO) "to_f" [], .self])
+      (.ite (.orOp (.binop .eq (.var intArgO) .nil) (.orOp (.binop .eq (.var intArgO) (.bool true)) (.binop .eq (.var intArgO) (.bool false))))
+        (.raiseC "TypeError" (.interp [.str "can't convert ", .send (.var intArgO) "inspect" [], .str " into Float"]))
+        (outOfModelE "Float#coerce with an argument that is not a number, nil, true or false")))
+
+/-- `rect`・`rectangular`（CRuby の `numeric_rect`）は `[self, 0]`、`polar`（`numeric_polar`）は `[abs, arg]`。 -/
+def numRectPolarMethods (c : String) : Methods :=
+  [enumMethod c "rect" [] [] (.arr [.self, .int 0]),
+   enumMethod c "rectangular" [] [] (.arr [.self, .int 0]),
+   enumMethod c "polar" [] [] (.arr [.send .self "abs" [], .send .self "arg" []])]
+
+/-- Float の配列を返すメソッドと、Integer の `rect`・`polar` の表。 -/
+def floatArrMethods : Methods :=
+  [enumMethod "Float" "divmod" [intArgO] []
+     (.arr [.send .self "%divmod_q" [.var intArgO], .send .self "%divmod_r" [.var intArgO]]),
+   enumMethod "Float" "coerce" [intArgO] [] floatCoerceE] ++
+  numRectPolarMethods "Float" ++ numRectPolarMethods "Integer"
+
 /-- 組み込みのクラスの Enumerable の本体の表。 -/
 def builtinEnumTable : Methods :=
   builtinEnumMethods "Array" ++ builtinEnumMethods "Range" ++ builtinEnumMethods "Hash" ++
@@ -6751,6 +6809,8 @@ def builtinEnumTable : Methods :=
     [strStepEnumrM] ++
     -- Integer の配列を返すメソッドと gcd・lcm
     intArrMethods ++
+    -- Float の配列を返すメソッドと Integer の rect・polar
+    floatArrMethods ++
     -- Hash の Enumerable のメソッドの続きと、Hash が自分で定義するブロックつきのメソッド
     hashMoreMethods
 

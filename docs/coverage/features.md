@@ -1,13 +1,13 @@
 # spinelean の対応状況: 文法要素とクラス・メソッド
 
-`harness/feature_coverage.rb --update` の生成物（手で編集しない）。Spinel: spinel 2026.10.25 (2814693f6e) [gcc 13.3.0 (cc)]。CRuby: 4.0.4。
+`harness/feature_coverage.rb --update` の生成物（手で編集しない）。Spinel: spinel 2026.10.25 (2814693f6) [gcc 13.3.0 (cc)]。CRuby: 4.0.4。
 
 割合 = 意味論の出力が CRuby と一致した試し書き ÷ Spinel の出力が CRuby と一致した試し書き。文法要素は Spinel の README「Supported Ruby Features」の項目（tests/feature_probes/）、メソッドは Spinel の src/builtin_arity.inc の各クラスの分で、1 メソッドにつき書き方を最大 3 通り自動で作った。🟢 済・🟡 一部・🔴 未・⚪ Spinel で動かない、または CRuby で動く書き方を作れなかった（割合に入れない）。File・Dir は試し書きがファイルを書き換えるので入れていない。プログラム単位の数は [spinel.md](spinel.md)・[bootstrap.md](bootstrap.md)。
 
 | | 割合 | | 🟢 | 🟡 | 🔴 | ⚪ |
 | --- | ---: | --- | ---: | ---: | ---: | ---: |
 | 文法要素 | 70.9% | `███████░░░` | 61 | 0 | 23 | 2 |
-| クラスとメソッド | 53.0% | `█████░░░░░` | 583 | 26 | 558 | 231 |
+| クラスとメソッド | 52.4% | `█████░░░░░` | 581 | 24 | 562 | 231 |
 
 ## 文法要素
 
@@ -200,12 +200,12 @@
 
 | | 割合 | | 🟢 | 🟡 | 🔴 | ⚪ |
 | --- | ---: | --- | ---: | ---: | ---: | ---: |
-| Integer | 90.5% | `█████████░` | 78 | 0 | 8 | 6 |
-| Float | 83.8% | `████████░░` | 53 | 0 | 10 | 4 |
+| Integer | 93.7% | `█████████░` | 81 | 0 | 5 | 6 |
+| Float | 91.2% | `█████████░` | 58 | 0 | 5 | 4 |
 | String | 81.0% | `████████░░` | 99 | 6 | 22 | 12 |
 | Symbol | 88.6% | `█████████░` | 29 | 0 | 4 | 2 |
 | Array | 91.3% | `█████████░` | 109 | 7 | 5 | 17 |
-| Hash | 90.6% | `█████████░` | 93 | 8 | 5 | 15 |
+| Hash | 79.1% | `████████░░` | 83 | 6 | 17 | 15 |
 | Range | 96.5% | `██████████` | 61 | 1 | 1 | 12 |
 | NilClass | 50.0% | `█████░░░░░` | 8 | 0 | 7 | 1 |
 | TrueClass | 100.0% | `██████████` | 6 | 0 | 0 | 1 |
@@ -229,7 +229,7 @@
 | Fiber | 0.0% | `░░░░░░░░░░` | 0 | 0 | 2 | 8 |
 | Thread | 0.0% | `░░░░░░░░░░` | 0 | 0 | 8 | 24 |
 
-<details><summary><b>Integer</b> 90.5% <code>█████████░</code></summary>
+<details><summary><b>Integer</b> 93.7% <code>█████████░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -315,20 +315,20 @@
 | `negative?` | 🟢 済 | 1 / 1 |  |
 | `nonzero?` | 🟢 済 | 1 / 1 |  |
 | `phase` | 🟢 済 | 1 / 1 |  |
-| `polar` | 🔴 未 | 0 / 1 | `p(x.polar)` 組み込みメソッド `polar` は spinelean の Ruby にありません |
+| `polar` | 🟢 済 | 1 / 1 |  |
 | `positive?` | 🟢 済 | 1 / 1 |  |
 | `quo` | 🔴 未 | 0 / 1 | `p(x.quo(5))` 意味論の対象外 |
 | `real` | 🟢 済 | 1 / 1 |  |
 | `real?` | 🟢 済 | 1 / 1 |  |
-| `rect` | 🔴 未 | 0 / 1 | `p(x.rect)` 組み込みメソッド `rect` は spinelean の Ruby にありません |
-| `rectangular` | 🔴 未 | 0 / 1 | `p(x.rectangular)` 組み込みメソッド `rectangular` は spinelean の Ruby にありません |
+| `rect` | 🟢 済 | 1 / 1 |  |
+| `rectangular` | 🟢 済 | 1 / 1 |  |
 | `step` | ⚪ Spinel で動かず | 0 / 0 | `p(x.step)` Spinel: 出力が CRuby と違う |
 | `to_c` | 🔴 未 | 0 / 1 | `p(x.to_c)` 組み込みメソッド `to_c` は spinelean の Ruby にありません |
 | `to_json` | ⚪ 数えられず | 0 / 0 | `p(x.to_json)` CRuby 単体では例外になった |
 
 </details>
 
-<details><summary><b>Float</b> 83.8% <code>████████░░</code></summary>
+<details><summary><b>Float</b> 91.2% <code>█████████░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -350,9 +350,9 @@
 | `angle` | 🟢 済 | 1 / 1 |  |
 | `arg` | 🟢 済 | 1 / 1 |  |
 | `ceil` | 🟢 済 | 2 / 2 |  |
-| `coerce` | 🔴 未 | 0 / 1 | `p(x.coerce(1.5))` 意味論の対象外 |
+| `coerce` | 🟢 済 | 1 / 1 |  |
 | `denominator` | 🟢 済 | 1 / 1 |  |
-| `divmod` | 🔴 未 | 0 / 1 | `p(x.divmod(1.5))` 意味論の対象外 |
+| `divmod` | 🟢 済 | 1 / 1 |  |
 | `eql?` | 🟢 済 | 1 / 1 |  |
 | `fdiv` | 🟢 済 | 1 / 1 |  |
 | `finite?` | 🟢 済 | 1 / 1 |  |
@@ -390,11 +390,11 @@
 | `imaginary` | 🟢 済 | 1 / 1 |  |
 | `integer?` | 🟢 済 | 1 / 1 |  |
 | `nonzero?` | 🟢 済 | 1 / 1 |  |
-| `polar` | 🔴 未 | 0 / 1 | `p(x.polar)` 組み込みメソッド `polar` は spinelean の Ruby にありません |
+| `polar` | 🟢 済 | 1 / 1 |  |
 | `real` | 🟢 済 | 1 / 1 |  |
 | `real?` | 🟢 済 | 1 / 1 |  |
-| `rect` | 🔴 未 | 0 / 1 | `p(x.rect)` 組み込みメソッド `rect` は spinelean の Ruby にありません |
-| `rectangular` | 🔴 未 | 0 / 1 | `p(x.rectangular)` 組み込みメソッド `rectangular` は spinelean の Ruby にありません |
+| `rect` | 🟢 済 | 1 / 1 |  |
+| `rectangular` | 🟢 済 | 1 / 1 |  |
 | `remainder` | 🟢 済 | 1 / 1 |  |
 | `step` | ⚪ Spinel で動かず | 0 / 0 | `p(x.step)` Spinel: 出力が CRuby と違う |
 | `to_c` | 🔴 未 | 0 / 1 | `p(x.to_c)` 組み込みメソッド `to_c` は spinelean の Ruby にありません |
@@ -735,7 +735,7 @@
 
 </details>
 
-<details><summary><b>Hash</b> 90.6% <code>█████████░</code></summary>
+<details><summary><b>Hash</b> 79.1% <code>████████░░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -762,9 +762,9 @@
 | `delete_if` | 🟢 済 | 1 / 1 |  |
 | `dig` | 🟢 済 | 1 / 1 |  |
 | `each` | 🟢 済 | 1 / 1 |  |
-| `each_key` | 🟢 済 | 1 / 1 |  |
+| `each_key` | 🔴 未 | 0 / 1 | `p(x.each_key { \|v\| v })` ブロックつきの `each_key` は spinelean の Ruby にありません |
 | `each_pair` | 🟢 済 | 1 / 1 |  |
-| `each_value` | 🟢 済 | 1 / 1 |  |
+| `each_value` | 🔴 未 | 0 / 1 | `p(x.each_value { \|v\| v })` ブロックつきの `each_value` は spinelean の Ruby にありません |
 | `empty?` | 🟢 済 | 1 / 1 |  |
 | `eql?` | 🟢 済 | 1 / 1 |  |
 | `except` | 🟢 済 | 3 / 3 |  |
@@ -802,10 +802,10 @@
 | `to_hash` | 🟢 済 | 1 / 1 |  |
 | `to_proc` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `to_s` | 🟢 済 | 1 / 1 |  |
-| `transform_keys` | 🟢 済 | 2 / 2 |  |
-| `transform_keys!` | 🟡 一部 | 1 / 2 | `p(x.transform_keys!({ c: 3 }))` 意味論の対象外 |
-| `transform_values` | 🟢 済 | 1 / 1 |  |
-| `transform_values!` | 🟢 済 | 1 / 1 |  |
+| `transform_keys` | 🟡 一部 | 1 / 2 | `p(x.transform_keys { \|v\| v })` ブロックつきの `transform_keys` は spinelean の Ruby にありません |
+| `transform_keys!` | 🔴 未 | 0 / 2 | `p(x.transform_keys!({ c: 3 }))` 組み込みメソッド `transform_keys!` は spinelean の Ruby にありません |
+| `transform_values` | 🔴 未 | 0 / 1 | `p(x.transform_values { \|v\| v })` ブロックつきの `transform_values` は spinelean の Ruby にありません |
+| `transform_values!` | 🔴 未 | 0 / 1 | `p(x.transform_values! { \|v\| v })` ブロックつきの `transform_values!` は spinelean の Ruby にありません |
 | `update` | 🟢 済 | 3 / 3 |  |
 | `value?` | 🟢 済 | 1 / 1 |  |
 | `values` | 🟢 済 | 1 / 1 |  |
@@ -818,10 +818,10 @@
 | `count` | 🟡 一部 | 2 / 3 | `p(x.count({ c: 3 }))` 意味論の対象外 |
 | `cycle` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `detect` | 🟢 済 | 1 / 1 |  |
-| `drop` | 🟢 済 | 1 / 1 |  |
+| `drop` | 🔴 未 | 0 / 1 | `p(x.drop(1))` 意味論の対象外 |
 | `drop_while` | 🟢 済 | 1 / 1 |  |
 | `each_cons` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `each_entry` | 🟢 済 | 1 / 1 |  |
+| `each_entry` | 🔴 未 | 0 / 1 | `p(x.each_entry { \|v\| v })` 意味論の対象外 |
 | `each_slice` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `each_with_index` | 🟢 済 | 1 / 1 |  |
 | `each_with_object` | 🟢 済 | 1 / 1 |  |
@@ -832,20 +832,20 @@
 | `find_index` | 🟢 済 | 1 / 1 |  |
 | `first` | 🟢 済 | 2 / 2 |  |
 | `flat_map` | 🟢 済 | 1 / 1 |  |
-| `grep` | 🟢 済 | 1 / 1 |  |
-| `grep_v` | 🟢 済 | 2 / 2 |  |
+| `grep` | 🔴 未 | 0 / 1 | `p(x.grep({ c: 3 }))` 意味論の対象外 |
+| `grep_v` | 🔴 未 | 0 / 2 | `p(x.grep_v({ c: 3 }))` 意味論の対象外 |
 | `group_by` | 🔴 未 | 0 / 1 | `p(x.group_by { \|v\| v })` 意味論の対象外 |
 | `inject` | 🟢 済 | 1 / 1 |  |
 | `lazy` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `map` | 🟢 済 | 1 / 1 |  |
-| `max` | 🟡 一部 | 1 / 2 | `p(x.max(1))` 意味論の対象外 |
+| `max` | 🔴 未 | 0 / 2 | `p(x.max)` 意味論の対象外 |
 | `max_by` | 🟢 済 | 1 / 1 |  |
-| `min` | 🟡 一部 | 1 / 2 | `p(x.min(1))` 意味論の対象外 |
+| `min` | 🔴 未 | 0 / 2 | `p(x.min)` 意味論の対象外 |
 | `min_by` | 🟢 済 | 1 / 1 |  |
 | `minmax` | 🟢 済 | 1 / 1 |  |
 | `minmax_by` | 🟢 済 | 1 / 1 |  |
 | `none?` | 🟡 一部 | 2 / 3 | `p(x.none?({ c: 3 }))` 意味論の対象外 |
-| `one?` | 🟢 済 | 3 / 3 |  |
+| `one?` | 🔴 未 | 0 / 3 | `p(x.one?)` 意味論の対象外 |
 | `partition` | 🟢 済 | 1 / 1 |  |
 | `reduce` | 🟢 済 | 1 / 1 |  |
 | `reverse_each` | 🟢 済 | 1 / 1 |  |
