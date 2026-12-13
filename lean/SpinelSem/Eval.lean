@@ -5588,8 +5588,11 @@ def enumAnyM (c : String) : MethodDef :=
 - `drop(n)`: n は Integer だけを扱う。負なら ArgumentError、そうでなければ先頭の n 個を飛ばして集める（`enum_drop`）
 - `each_entry`: 要素ごとに `yield(%x)` を呼び、self を返す（`each` が値を1つずつ渡すクラスでは `each` と同じ順。ブロックなしは対象外）
 - `one?`: 条件が真の要素がちょうど1つか。2つ目が見つかったら `each` を止めて false（`one_i`）。パターンの引数は `enumPatCallE` -/
+def enumCompactM (c : String) : MethodDef :=
+  enumMethod c "compact" [] [] (enumFoldE (.arr []) (.ite (.isA (.var enumX) "NilClass") .nil (enumPushE enumR (.var enumX))))
+
 def enumExtraMethods (c : String) : Methods :=
-  [enumMethod c "compact" [] [] (enumFoldE (.arr []) (.ite (.isA (.var enumX) "NilClass") .nil (enumPushE enumR (.var enumX)))),
+  [enumCompactM c,
    enumMethod c "drop" [cmpA] []
      (.ite (.notOp (.isA (.var cmpA) "Integer")) (outOfModelE "Enumerable#drop with a non-Integer count")
        (.ite (.binop .lt (.var cmpA) (.int 0)) (.raiseC "ArgumentError" (.str "attempt to drop negative size"))
@@ -5609,12 +5612,19 @@ def enumDropWhileBody : Expr :=
     (.ite (.var enumF) (enumPushE enumR (.var enumX))
       (.ite (.yield [.var enumX]) .nil (.seq (.assign enumF (.bool true)) (enumPushE enumR (.var enumX)))))))
 
+/-- ブロックつきの `sort`（CRuby 4.0.4 の `enum_sort`: `rb_ary_sort_bang(enum_to_a(...))` に同じブロックを渡す）: 要素を集めた新しい
+配列 `%r` を、ブロックで比べる Array#sort で並べる（docs/decisions/2026-12-14-builtin-enum-rest.md）。集める式を `seq` の先頭に置くので、
+`Expr.eachTo`・`Expr.assocEach` が中の `each` を書き換える。 -/
+def enumSortBlkE : Expr :=
+  .seq enumToAE (.sendBlock (.var enumR) "sort" [] [enumX, enumY] [enumX, enumY] (.yield [.var enumX, .var enumY]))
+
 /-- Enumerable を include したクラス `c` に写すメソッド（docs/decisions/2026-12-02-enumerable.md）:
 - `to_a`・`entries`: 要素を集めた新しい配列。`sort`: その配列の `sort`（`enum_sort`。ブロックつきは意味論の対象外）
 - `map`・`collect`: `yield(%x)` の値を集める。`select`・`filter`・`find_all`・`reject`・`filter_map`・`partition`・`take_while`
 - `find`・`detect`（`ifnone` は意味論の対象外）・`find_index`（ブロックか値）: 見つけたら `each` を止める
 - `include?`・`member?`: `%x == obj` が真になったら止める（`rb_equal`）。`count`: 全部・ブロックが真・`%x == obj` の数
 - `sum`（Float が絡むものは意味論の対象外）・`min`・`max`（引数とブロックは意味論の対象外）・`inject`・`reduce`
+- `sort`: ブロックなしは `to_a.sort`、ブロックつきは `enumSortBlkE`
 - `each_with_index`（`yield(%x, i)`、self を返す）・`each_with_object(memo)`（`yield(%x, memo)`、memo を返す）
 - `first`・`first(n)`・`take(n)`、`any?`・`all?`・`none?`（パターンの引数は意味論の対象外）
 - 印 `C#%enumerable`
@@ -5648,7 +5658,7 @@ def enumerableMethods (c : String) : Methods :=
    enumMethod c "find_index" [cmpA] [enumOptU] enumFindIndexE,
    inclM "include?", inclM "member?",
    enumCountM c, enumSumM c, enumMinM c, enumMaxM c,
-   enumMethod c "sort" [] [] (.ite .blockGiven (outOfModelE "Enumerable#sort with a block") (.send enumToAE "sort" [])),
+   enumMethod c "sort" [] [] (.ite .blockGiven enumSortBlkE (.send enumToAE "sort" [])),
    injM "inject", injM "reduce",
    enumMethod c "each_with_index" [] [] (enumNeedBlockE "each_with_index"
      (.seq (.assign enumI (.int 0)) (.seq (enumEachE (.seq (.yield [.var enumX, .var enumI])
@@ -6717,14 +6727,18 @@ def builtinEnumBlockNames : String → List String
       -- docs/decisions/2026-12-12-range-methods.md（`rangeMoreMethods`）
       "one?", "grep", "grep_v", "bsearch",
       -- docs/decisions/2026-12-13-range-minmax-n.md（`rangeMinM`・`rangeMaxM`・`enumEachEntryM`）
-      "min", "max", "each_entry"]
+      "min", "max", "each_entry",
+      -- docs/decisions/2026-12-14-builtin-enum-rest.md（ブロックつきの `sort`）
+      "sort"]
   | "Hash" => ["collect", "find_all", "filter_map", "partition", "take_while", "drop_while", "find", "detect", "find_index", "any?", "all?",
       "none?", "min_by", "max_by", "sort_by", "group_by", "uniq", "each_slice", "each_cons", "flat_map", "collect_concat",
       "reverse_each", "each_with_index", "each_with_object", "inject", "reduce", "zip", "minmax", "minmax_by",
       chunkWhileName, sliceWhenName, chunkName, "%chunk_p", "%chunk_while_p", "%slice_when_p",
       -- docs/decisions/2026-12-13-hash-enum-methods.md（`hashMoreMethods`）
       "one?", "grep", "grep_v", "each_entry", "each_key", "each_value", "transform_values", "transform_keys",
-      "transform_values!", "transform_keys!"]
+      "transform_values!", "transform_keys!",
+      -- docs/decisions/2026-12-14-builtin-enum-rest.md（ブロックつきの `sort`）
+      "sort"]
   | _ => []
 
 /-- 組み込みのクラス `c` で、ブロックなしの呼び出しを Enumerable の本体に渡すメソッドの名前。ブロックが要るものは、
@@ -7349,6 +7363,19 @@ def hashMoreMethods : Methods :=
    hashTransformM "transform_values" false, hashTransformM "transform_keys" true,
    hashTransformValuesBangM, hashTransformKeysBangM].map (fun m => { m with body := m.body.assocEach })
 
+/-- Enumerator の Enumerable のメソッドの続き（docs/decisions/2026-12-14-builtin-enum-rest.md）: `compact`・`drop`・`grep`・`grep_v`・
+ブロックつきの `each_entry`・`one?`。本体は Range・Hash と同じものを、`each` を `%each_pack`（値が2つなら配列1つにまとめる）にして使う。
+CRuby 4.0.4 の enum.c では、`one?` だけがブロックに値を分けて渡し（`enum_yield`）、ほかは `ENUM_WANT_SVALUE` でまとめた値を使う。
+そこで `one?` は `enumrValsE` で分ける。パターンの引数の `one?` は自分を呼び直さず（呼び直すとブロックが値を分けて受けてしまう）、
+まとめた値を `hashEqqE` で比べる。`grep`・`grep_v` のパターンも `hashEqqE`（Array と Hash のパターンは `==`）。 -/
+def enumrMoreMethods : Methods :=
+  ([enumCompactM "Enumerator", enumDropM "Enumerator", enumGrepM "Enumerator" "grep" true hashEqqE,
+    enumGrepM "Enumerator" "grep_v" false hashEqqE, enumEachEntryM "Enumerator"].map
+      (fun m => { m with body := m.body.eachTo "%each_pack" })) ++
+  [enumMethod "Enumerator" "one?" [cmpA] [enumOptU] (enumrValsE ((enumFoldE (.bool false)
+    (.ite (.ite (.var enumU) enumCondE hashEqqE)
+      (.ite (.var enumR) (.seq (.assign enumR (.bool false)) (.brk .nil)) (.assign enumR (.bool true))) .nil)).eachTo "%each_pack"))]
+
 /-- ユーザーのクラスのオブジェクトの配列の `min`・`max`・`sort`（`objCmpRoute`。docs/decisions/2026-12-08-user-cmp-sort.md）。
 `min`・`max` は CRuby の `ary_min_generic`・`ary_max_generic` と同じく、先頭から順に `x <=> いまの最小` を呼ぶ
 （Enumerable#min の本体と同じ）。`sort` はすべての組（自分どうしも。結果は使わない）を `%obj_cmp` で比べた表を作り、`%sort_ranked` で並べる。 -/
@@ -7549,6 +7576,8 @@ def builtinEnumTable : Methods :=
     floatArrMethods ++
     -- Hash の Enumerable のメソッドの続きと、Hash が自分で定義するブロックつきのメソッド
     hashMoreMethods ++
+    -- Enumerator の Enumerable のメソッドの続き
+    enumrMoreMethods ++
     -- Regexp・MatchData
     regexpMethods ++ matchDataMethods
 
