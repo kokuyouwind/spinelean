@@ -21,6 +21,7 @@ check-diff: arith-seq-check
 check-diff: format-check
 check-diff: fuzz-smoke
 check-diff: spinelean-smoke-ro
+check-diff: float-arrays-check
 check-diff: float-more-check
 check-diff: float-query-check
 check-diff: int-arrays-check
@@ -115,6 +116,11 @@ format-check: $(LEAN_DEP)
 .PHONY: int-base-check
 int-base-check: $(LEAN_DEP)
 	$(CRUBY) harness/int_base_check.rb --seed 1 --count 300
+
+# Float の配列を返すメソッドと Integer の rect・polar のランダムな差分テスト（固定シードの軽い版。docs/decisions/2026-12-13-float-arrays.md）
+.PHONY: float-arrays-check
+float-arrays-check: $(LEAN_DEP)
+	$(CRUBY) harness/float_arrays_check.rb --seed 1 --count 300
 
 # Float の残りのメソッドのランダムな差分テスト（固定シードの軽い版。docs/decisions/2026-12-13-float-more.md）
 .PHONY: float-more-check
