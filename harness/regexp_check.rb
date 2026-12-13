@@ -32,14 +32,30 @@ pick = ->(xs) { xs.sample(random: rng) }
 
 # 正規表現の木を文字列で作る。返すのは [中身, 1文字以上に当たるか, 組の数]
 gen = Object.new
+# 後読みの中身（長さが決まるもの。docs/decisions/2026-12-13-regexp-lookaround.md）
+BEHIND = ["a", "b", "\\d", "[ab]", ".", "ab", "a|bc", "\\w\\s", "^a", "\\ba", "a{2}", "(?:a|b)c", "\\A", "$"].freeze
+gen.instance_variable_set(:@x, false)
+gen.define_singleton_method(:x=) { |v| @x = v }
 gen.define_singleton_method(:atom) do |depth, groups|
-  case rng.rand(depth.positive? ? 11 : 9)
+  case rng.rand(depth.positive? ? 15 : 13)
   when 0, 1, 2 then [pick.(%w[a b c 1]), true]
   when 3 then [".", true]
   when 4 then [pick.(["[ab]", "[^a]", "[a-c]", "[^\\d]", "[b1-2]", "[\\w ]"]), true]
   when 5 then [pick.(["\\d", "\\w", "\\s", "\\D", "\\W", "\\S", "\\h"]), true]
-  when 6 then [pick.(["\\.", "\\-", " "]), true]
+  # x オプションでは空白は読み飛ばされるので、空白の文字は `\ ` と書く
+  when 6 then [pick.(["\\.", "\\-", @x ? "\\ " : " "]), true]
   when 7, 8 then [pick.(["a", "b"]), true]
+  # 先読み・後読み（空に当たるので繰り返さない）
+  when 9
+    next ["(?<=#{pick.(BEHIND)})", false] if depth.zero?
+    inner, = alt(depth - 1, groups)
+    ["(?#{pick.(%w[= !])}#{inner})", false]
+  when 10 then ["(?#{pick.(%w[<= <!])}#{pick.(BEHIND)})", false]
+  # 後方参照（すでに開いた組だけ。空に当たりうるので繰り返さない。後ろの数字と続けて読まれないよう (?:…) で包む）
+  when 11, 12
+    next [pick.(%w[a b]), true] if groups[0].zero?
+    n = rng.rand(1..groups[0])
+    [groups[1] ? "\\k<g#{n}>" : "(?:\\#{n})", false]
   else
     cap = rng.rand(3).positive?
     groups[0] += 1 if cap
@@ -56,11 +72,12 @@ gen.define_singleton_method(:seq) do |depth, groups|
     else
       a, nn = atom(depth, groups)
       # 空に当たりうるものは繰り返さない（意味論は空の繰り返しを決めない）
-      q = nn ? pick.(["", "", "", "*", "+", "?", "{1,2}", "{2}", "{0,2}", "*?", "+?", "??", "{,2}"]) : ""
+      q = nn ? pick.(["", "", "", "*", "+", "?", "{1,2}", "{2}", "{0,2}", "*?", "+?", "??", "{,2}", "{2}?"]) : ""
       [a + q, nn && ["", "+", "{1,2}", "{2}", "+?"].include?(q)]
     end
   end
-  [items.map(&:first).join, items.any?(&:last)]
+  # x オプションでは、並べたものの間に空白を置く（繰り返しの記号の前には置かない）
+  [items.map(&:first).join(@x ? pick.([" ", "", "  "]) : ""), items.any?(&:last)]
 end
 gen.define_singleton_method(:alt) do |depth, groups|
   bs = Array.new(rng.rand(3).zero? ? 2 : 1) { seq(depth, groups) }
@@ -68,8 +85,10 @@ gen.define_singleton_method(:alt) do |depth, groups|
 end
 make_re = lambda do
   groups = [0, rng.rand(4).zero?]
+  opts = pick.(["", "", "", "i", "m", "mi", "x", "ix", "mix"])
+  gen.x = opts.include?("x")
   src, = gen.alt(2, groups)
-  opts = pick.(["", "", "", "i", "m", "mi"])
+  src += pick.(["", " # c", " #"]) if gen.instance_variable_get(:@x)
   ["/#{src.gsub("/", "\\/")}/#{opts}", groups[0], groups[1] && groups[0].positive?]
 end
 ALPHA = ["a", "b", "c", "A", "1", "2", " ", "_", "\n", ".", "-"].freeze
@@ -91,7 +110,7 @@ cases = Array.new(count) do |i|
   repls = named ? REPLS + ["<\\k<g1>>", "\\k<g#{ng}>\\k<g1>"] : REPLS
   lim = rng.rand(-2..3)
   body =
-    case rng.rand(13)
+    case rng.rand(14)
     when 0
       "  r = #{s} =~ #{re}\n  p r\n  p $~\n  p [$~ && $~.size, $1, $2, $&, $`, $']"
     when 1
@@ -115,6 +134,11 @@ cases = Array.new(count) do |i|
     when 11
       "  m = #{re}.match(#{s})\n  p m\n  p [m.names, m.named_captures, m.to_a, m[1, 2]] if m\n" \
         "  p((m.begin(#{key}) rescue :err)) if m\n  p [#{re}.names, #{re}.named_captures]"
+    when 12
+      # `$~` を読むスコープの sub・gsub・scan（docs/decisions/2026-12-13-regexp-lookaround.md）
+      "  p #{s}.sub(#{re}, #{pick.(repls).inspect})\n  p [$~, $1]\n  p #{s}.gsub(#{re}, #{pick.(repls).inspect})\n  p [$~, $&]\n" \
+        "  p #{s}.scan(#{re})\n  p $~\n" \
+        "  x = +#{s}\n  p x.#{pick.(%w[gsub! sub!])}(#{re}, \"Z\")\n  p [x, $~ && $~.pre_match]"
     else "  p #{s}.split(#{pick.(["\",\"", "\"a\"", "\"\"", "\"ab\""])}, #{lim})\n  p #{s}.split(#{re}) { |x| p x }"
     end
   "def c#{i}\n#{body}\nend\nc#{i}\n"
