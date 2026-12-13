@@ -97,4 +97,19 @@ module CoreMethods
     SystemCallError SystemExit SystemStackError Thread ThreadError ThreadGroup Time TracePoint TrueClass TypeError
     UnboundMethod UncaughtThrowError UnicodeNormalize Warning ZeroDivisionError
   ].freeze
+  # トップレベルの定数の名前すべて（クラス名・定数名にさせない。ハーネスのプロセスが後から定義した定数は入らない）
+  CONSTANTS = %w[
+    ARGF ARGV ArgumentError Array BasicObject Binding CROSS_COMPILING Class ClosedQueueError Comparable Complex
+    ConditionVariable Data DidYouMean Dir ENV EOFError Encoding EncodingError Enumerable Enumerator Errno
+    ErrorHighlight Exception FalseClass Fiber FiberError File FileTest Float FloatDomainError FrozenError GC Gem
+    Hash IO IOError IndexError Integer Interrupt Kernel KeyError LoadError LocalJumpError Marshal MatchData Math
+    Method Module Monitor MonitorMixin Mutex NameError NilClass NoMatchingPatternError NoMatchingPatternKeyError
+    NoMemoryError NoMethodError NotImplementedError Numeric Object ObjectSpace Pathname Proc Process Queue
+    RUBYGEMS_ACTIVATION_MONITOR RUBY_COPYRIGHT RUBY_DESCRIPTION RUBY_ENGINE RUBY_ENGINE_VERSION RUBY_PATCHLEVEL
+    RUBY_PLATFORM RUBY_RELEASE_DATE RUBY_REVISION RUBY_VERSION Ractor Random Range RangeError Rational RbConfig
+    Refinement Regexp RegexpError Ruby RubyVM RuntimeError STDERR STDIN STDOUT ScriptError SecurityError Set
+    Signal SignalException SizedQueue StandardError StopIteration String Struct Symbol SyntaxError SyntaxSuggest
+    SystemCallError SystemExit SystemStackError TOPLEVEL_BINDING Thread ThreadError ThreadGroup Time TracePoint
+    TrueClass TypeError UnboundMethod UncaughtThrowError UnicodeNormalize Warning ZeroDivisionError
+  ].freeze
 end

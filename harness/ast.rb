@@ -835,7 +835,7 @@ module SpinelAst
       return open_class_node(node, name)
     end
     # 組み込みのクラスや定数を開き直さない（意味論の reservedClassNames より広く、実行中の Ruby の定数で見る）
-    raise Unsupported, "class #{name} reopens a builtin constant (#{loc(node)})" if Object.const_defined?(name)
+    raise Unsupported, "class #{name} reopens a builtin constant (#{loc(node)})" if CoreMethods::CONSTANTS.include?(name)
     raise Unsupported, "class #{name} defined twice (#{loc(node)})" if @defined_classes.include?(name)
     # 継承。すぐ上のクラスは、このファイルで前に定義したクラスか、例外クラス（組み込みか、このファイルで定義したもの）
     parent = nil
@@ -1131,7 +1131,7 @@ module SpinelAst
   def module_node(node)
     raise Unsupported, "module path #{node.constant_path.class} (#{loc(node)})" unless node.constant_path.is_a?(Prism::ConstantReadNode)
     name = node.constant_path.name.to_s
-    raise Unsupported, "module #{name} reopens a builtin constant (#{loc(node)})" if Object.const_defined?(name)
+    raise Unsupported, "module #{name} reopens a builtin constant (#{loc(node)})" if CoreMethods::CONSTANTS.include?(name)
     if @defined_modules.include?(name) || @defined_classes.include?(name) || !@module_defs[name].equal?(node)
       raise Unsupported, "module #{name} defined twice (#{loc(node)})"
     end
@@ -1263,7 +1263,7 @@ module SpinelAst
   # Struct のクラス。本体には def だけを書ける（initialize・インスタンス変数・&blk・メンバーと同じ名前・
   # Struct が作るメソッド（to_a・to_s・inspect）は書かない。メンバーはインスタンス変数ではないので、本体で @x は読まない）
   def struct_class(name, call, defs, node)
-    raise Unsupported, "class #{name} reopens a builtin constant (#{loc(node)})" if Object.const_defined?(name)
+    raise Unsupported, "class #{name} reopens a builtin constant (#{loc(node)})" if CoreMethods::CONSTANTS.include?(name)
     raise Unsupported, "class #{name} defined twice (#{loc(node)})" if @defined_classes.include?(name)
     raise Unsupported, "class #{name} has the name of a module (#{loc(node)})" if @module_defs.key?(name)
     kind = data_define_call?(call) ? "Data" : "Struct"
@@ -1680,7 +1680,7 @@ module SpinelAst
     when Prism::ConstantWriteNode
       name = node.name.to_s
       raise Unsupported, "#{record_label(node.value)} outside a top-level constant assignment (#{loc(node)})" if record_call?(node.value)
-      if @class_names.include?(name) || Object.const_defined?(name)
+      if @class_names.include?(name) || CoreMethods::CONSTANTS.include?(name)
         raise Unsupported, "constant #{name} that names a class or a builtin constant (#{loc(node)})"
       end
       { t: "const_set", name:, value: expr(node.value) }
