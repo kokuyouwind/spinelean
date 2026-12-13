@@ -5448,6 +5448,25 @@ def enumIncludeM (c f : String) : MethodDef :=
 def enumAnyM (c : String) : MethodDef :=
   enumPredM c "any?" (.bool false) (.ite enumCondE (.seq (.assign enumR (.bool true)) (.brk .nil)) .nil)
 
+/-- `include Enumerable` したクラスと Struct に写す、残りの Enumerable のメソッド（docs/decisions/2026-12-13-struct-enumerable.md）:
+- `compact`: nil でない要素を集めた新しい配列（`enum_compact`）
+- `drop(n)`: n は Integer だけを扱う。負なら ArgumentError、そうでなければ先頭の n 個を飛ばして集める（`enum_drop`）
+- `each_entry`: 要素ごとに `yield(%x)` を呼び、self を返す（`each` が値を1つずつ渡すクラスでは `each` と同じ順。ブロックなしは対象外）
+- `one?`: 条件が真の要素がちょうど1つか。2つ目が見つかったら `each` を止めて false（`one_i`）。パターンの引数は `enumPatCallE` -/
+def enumExtraMethods (c : String) : Methods :=
+  [enumMethod c "compact" [] [] (enumFoldE (.arr []) (.ite (.isA (.var enumX) "NilClass") .nil (enumPushE enumR (.var enumX)))),
+   enumMethod c "drop" [cmpA] []
+     (.ite (.notOp (.isA (.var cmpA) "Integer")) (outOfModelE "Enumerable#drop with a non-Integer count")
+       (.ite (.binop .lt (.var cmpA) (.int 0)) (.raiseC "ArgumentError" (.str "attempt to drop negative size"))
+         (.seq (.assign enumI (.int 0)) (enumFoldE (.arr [])
+           (.ite (.binop .lt (.var enumI) (.var cmpA)) (.assign enumI (.binop .add (.var enumI) (.int 1)))
+             (enumPushE enumR (.var enumX))))))),
+   enumMethod c "each_entry" [] [] (enumNeedBlockE "each_entry" (.seq (enumEachE (.yield [.var enumX])) .self)),
+   enumPredM c "one?" (.seq (.assign enumF (.bool false)) (.bool false))
+     (.ite enumCondE
+       (.ite (.var enumF) (.seq (.assign enumR (.bool false)) (.brk .nil)) (.seq (.assign enumF (.bool true)) (.assign enumR (.bool true))))
+       .nil)]
+
 /-- `drop_while` の本体（CRuby 4.0.4 の enum.c の `drop_while_i`）: 印 `%f` が立つまではブロックを呼び、値が truthy で
 なければ印を立てる。印が立っていれば要素を集める（印が立ったあとはブロックを呼ばない）。 -/
 def enumDropWhileBody : Expr :=
@@ -9944,11 +9963,60 @@ def structToH (c : String) (xs : List String) : MethodDef :=
 def structMembersM (c : String) (xs : List String) : MethodDef :=
   { name := methodKey c "members", params := [selfKey], body := .arr (xs.map .sym) }
 
+/-- Struct の `[]`・`[]=` の引数と添字を入れる変数の名前（Ruby のローカル変数の名前にならない）。 -/
+def structK : String := "%k"
+def structI : String := "%i"
+def structV : String := "%v"
+
+/-- Struct の `[]`・`[]=` の引数 `%k` からメンバーを選び、`hit x` を評価する（CRuby の `rb_struct_pos`・`invalid_struct_pos`）:
+- Integer: 負なら長さを足す。まだ負なら IndexError「offset k too small for struct(size:n)」、長さ以上なら
+  IndexError「offset k too large for struct(size:n)」（k は渡した値）
+- Symbol・String: その名前のメンバー。なければ NameError「no member 'k' in struct」
+- ほか（Float は to_int で切り捨て、nil は TypeError。Spinel は nil に NameError を出す）は意味論の対象外 -/
+def structPickE (xs : List String) (hit : String → Expr) : Expr :=
+  let k := Expr.var structK
+  let i := Expr.var structI
+  let n : Int := xs.length
+  let byName := fun (lit : String → Expr) =>
+    xs.foldr (fun x r => .ite (.binop .eq k (lit x)) (hit x) r)
+      (.raiseC "NameError" (.interp [.str "no member '", k, .str "' in struct"]))
+  .ite (.isA k "Integer")
+    (.seq (.assign structI (.ite (.binop .lt k (.int 0)) (.binop .add k (.int n)) k))
+      (.ite (.binop .lt i (.int 0))
+        (.raiseC "IndexError" (.interp [.str "offset ", k, .str s!" too small for struct(size:{xs.length})"]))
+        (((xs.zip (List.range xs.length)).foldr (fun (x, j) r => .ite (.binop .eq i (.int j)) (hit x) r))
+          (.raiseC "IndexError" (.interp [.str "offset ", k, .str s!" too large for struct(size:{xs.length})"])))))
+    (.ite (.isA k "Symbol") (byName .sym)
+      (.ite (.isA k "String") (byName .str) (outOfModelE "Struct#[] with an index that is not an Integer, Symbol or String")))
+
+/-- Struct が作る、メンバーを並べて読み書きするメソッド:
+- `size`・`length`: メンバーの数。`values`・`deconstruct`: `to_a` と同じ新しい配列
+- `[]`・`[]=`: `structPickE` で選んだメンバーを読む・書く（`[]=` は書いた値を返す）
+- `each_pair`: メンバーごとに `[:x, 値]` を1つ渡し、self を返す（ブロックの引数が2つなら組が分かれる。ブロックなしは意味論の対象外）
+- `eql?`: 同じクラスのオブジェクトで、メンバーごとに `eql?` が真（CRuby の `rb_struct_eql`） -/
+def structIndexMethods (c : String) (xs : List String) : Methods :=
+  let vals := Expr.arr (xs.map (fun x => .ivar ("@" ++ x)))
+  [{ name := methodKey c "size", params := [selfKey], body := .int xs.length },
+   { name := methodKey c "length", params := [selfKey], body := .int xs.length },
+   { name := methodKey c "values", params := [selfKey], body := vals },
+   { name := methodKey c "deconstruct", params := [selfKey], body := vals },
+   { name := methodKey c "[]", params := [selfKey, structK], body := structPickE xs (fun x => .ivar ("@" ++ x)) },
+   { name := methodKey c "[]=", params := [selfKey, structK, structV],
+     body := structPickE xs (fun x => .seq (.ivarSet ("@" ++ x) (.var structV)) (.var structV)) },
+   { name := methodKey c "each_pair", params := [selfKey],
+     body := .ite .blockGiven (xs.foldr (fun x b => .seq (.yield [.arr [.sym x, .ivar ("@" ++ x)]]) b) .self)
+       (outOfModelE "Struct#each_pair without a block") },
+   { name := methodKey c "eql?", params := [selfKey, structV],
+     body := .ite (.isA (.var structV) c)
+       (xs.foldr (fun x r => .andOp (.send (.ivar ("@" ++ x)) "eql?" [.send (.var structV) x []]) r) (.bool true))
+       (.bool false) }]
+
 /-- Struct のクラス `c`（メンバー `xs`）に、`Struct.new` が作るメソッド:
 - `C#initialize(%ctor, x₁ = nil, ...)`: オブジェクトをヒープに移してから、メンバーごとに `@x = x`。引数が多すぎれば
   ArgumentError「struct size differs」
 - メンバーごとの読み書き `C#x`・`C#x=`（`attr_accessor` と同じ。メンバーの値はインスタンス変数 `@x` に置く）
-- `C#to_a`（メンバーの値を並べた新しい配列）、`C#to_s`・`C#inspect`（`#<struct C x=1, y=2>`。式展開の `objToS?` と同じ） -/
+- `C#to_a`（メンバーの値を並べた新しい配列）、`C#to_s`・`C#inspect`（`#<struct C x=1, y=2>`。式展開の `objToS?` と同じ）
+- `structIndexMethods` と Enumerable のメソッド（docs/decisions/2026-12-13-struct-enumerable.md） -/
 def structMethods (c : String) (xs : List String) : Methods :=
   { name := ctorName c, params := ctorKey :: xs, defaults := xs.map (fun _ => .nil),
     body := .seq (.assign ctorKey (.send (.var ctorKey) allocName []))
@@ -9961,7 +10029,10 @@ def structMethods (c : String) (xs : List String) : Methods :=
   structToH c xs :: structMembersM c xs ::
   { name := methodKey c "each", params := [selfKey],
     body := .ite .blockGiven (xs.foldr (fun x b => .seq (.yield [.ivar ("@" ++ x)]) b) .self) (outOfModelE "Struct#each without a block") } ::
-  xs.flatMap (fun x => [ClassMember.toMethod c (.reader x), ClassMember.toMethod c (.writer x)])
+  xs.flatMap (fun x => [ClassMember.toMethod c (.reader x), ClassMember.toMethod c (.writer x)]) ++
+  -- Struct が持つほかのメソッドと、Struct が include する Enumerable（Struct のメソッドが先に見つかる。`size` があるので sized）
+  structIndexMethods c xs ++
+  enumerableMethods c ++ enumMoreMethods c true ++ enumZipMinmaxMethods c ++ enumSliceWhenMethods c ++ enumExtraMethods c
 
 /-- Data のクラス `c`（メンバー `xs`）に、`Data.define` が作るメソッド（docs/decisions/2026-12-02-data-module.md）:
 - `C#initialize(%ctor, x₁, ...)`: オブジェクトをヒープに移してから、メンバーごとに `@x = x`。引数の数の誤りは `dataArityMsg`
@@ -9999,7 +10070,7 @@ def ClassDef.inclMethods (cd : ClassDef) (ms : Methods) : Methods :=
     -- 組み込みのモジュール Enumerable
     -- 残りの Enumerable（`size` を定義するクラスかどうかで each_slice・each_cons が変わる）
     if m = "Enumerable" then enumerableMethods cd.name ++ enumMoreMethods cd.name (cd.definesSize ms) ++ enumZipMinmaxMethods cd.name
-      ++ enumSliceWhenMethods cd.name
+      ++ enumSliceWhenMethods cd.name ++ enumExtraMethods cd.name
     else ms.filterMap (MethodDef.inheritTo m cd.name))
 
 /-- ヒープに置くクラスか（Comparable を include したクラスも、`==` が同一性を見るのでヒープに置く）。 -/
