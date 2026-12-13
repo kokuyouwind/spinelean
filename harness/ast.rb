@@ -43,6 +43,7 @@ module SpinelAst
   # Range の overlap? を足した（docs/decisions/2026-12-12-range-methods.md）
   # Integer の ** pow numerator から phase までを足した（next は ENUMERATOR_SENDS にある。docs/decisions/2026-12-13-int-more.md）
   # Integer の digits から gcdlcm までを足した（docs/decisions/2026-12-13-int-arrays.md）
+  # Integer・Float の rect rectangular polar を足した（Float の divmod coerce は上と同じ名前。docs/decisions/2026-12-13-float-arrays.md）
   # String の dump から append_as_bytes までを足した（docs/decisions/2026-12-13-string-misc.md）
   SENDS = %w[length [] to_s to_i size []= push pop shift unshift prepend insert rotate rotate! to_f floor ceil round call include? member? cover? === first last truncate
              empty? key? has_key? fetch delete keys values sum count min max sort inspect
@@ -64,6 +65,7 @@ module SpinelAst
              overlap?
              ** pow numerator denominator real? real imag imaginary conj conjugate angle arg phase
              digits divmod coerce gcd lcm gcdlcm
+             rect rectangular polar
              dump dedup encode encode! scrub scrub! valid_encoding? grapheme_clusters append_as_bytes].freeze
   # `to_a` をつけた形だけを読む Enumerator のメソッド
   SLICE_WHEN = %w[chunk_while slice_when chunk].freeze
