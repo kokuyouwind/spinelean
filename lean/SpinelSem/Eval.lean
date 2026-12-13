@@ -3722,7 +3722,7 @@ def RangeEnd.intOrNil? : RangeEnd → Option (Option Int)
 
 /-- `rb_range_component_beg_len(b, e, excl, len, err = 1)`: 始まりは nil なら 0、負なら長さを足し、まだ負なら none（RangeError）。
 終わりは nil なら長さ（`excl` を見ない）、負なら長さを足し、含むなら 1 を足す。`err = 1` なので長さで切り詰めない。数は 0 以上。 -/
-def rangeBegLen (b e : Option Int) (excl : Bool) (len : Int) : Option (Int × Int) :=
+def aryRangeBegLen (b e : Option Int) (excl : Bool) (len : Int) : Option (Int × Int) :=
   let beg := b.getD 0
   let beg := if beg < 0 then beg + len else beg
   if beg < 0 then none
@@ -3733,7 +3733,7 @@ def rangeBegLen (b e : Option Int) (excl : Bool) (len : Int) : Option (Int × In
     some (beg, max (fin - beg) 0)
 
 /-- `rb_ary_fill` の位置の引数（ブロックつきなら全部、ブロックなしなら埋める値の後ろ）から、埋める範囲 `(始まり, 終わり)` を決める。
-none は数が負で、配列を変えない。引数がなければ全体、1つで Range なら `rangeBegLen`（始まりが前にはみ出せば RangeError）、
+none は数が負で、配列を変えない。引数がなければ全体、1つで Range なら `aryRangeBegLen`（始まりが前にはみ出せば RangeError）、
 ほかは始まり（nil なら 0、負なら長さを足して 0 で止める）と数（nil なら残り全部）。始まりか終わりが `ARY_MAX_SIZE` を越えれば
 ArgumentError。Integer・nil・Integer か nil を端にもつ Range でない引数と、long に収まらない Integer と、`aryFillGrowMax` より
 長く伸ばすものは意味論の対象外。 -/
@@ -3759,14 +3759,14 @@ def aryFillSpan (len : Int) (args : List Value) : Except Error (Option (Int × I
   | [] => finish 0 len
   | [.range a b x] =>
     if !(inInt64 a && inInt64 b) then oom "with a Range whose ends are not longs"
-    else match rangeBegLen (some a) (some b) x len with
+    else match aryRangeBegLen (some a) (some b) x len with
       | some (beg, cnt) => finish beg cnt
       | none => .error (.exc "RangeError" s!"{a}{if x then "..." else ".."}{b} out of range")
   | [.frange lo hi x] =>
     match lo.intOrNil?, hi.intOrNil? with
     | some b, some e =>
       if !(inInt64 (b.getD 0) && inInt64 (e.getD 0)) then oom "with a Range whose ends are not longs"
-      else match rangeBegLen b e x len with
+      else match aryRangeBegLen b e x len with
         | some (beg, cnt) => finish beg cnt
         | none => .error (.exc "RangeError"
             s!"{(b.map toString).getD ""}{if x then "..." else ".."}{(e.map toString).getD ""} out of range")
