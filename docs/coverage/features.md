@@ -7,7 +7,7 @@
 | | 割合 | | 🟢 | 🟡 | 🔴 | ⚪ |
 | --- | ---: | --- | ---: | ---: | ---: | ---: |
 | 文法要素 | 70.9% | `███████░░░` | 61 | 0 | 23 | 2 |
-| クラスとメソッド | 51.7% | `█████░░░░░` | 570 | 26 | 571 | 231 |
+| クラスとメソッド | 51.9% | `█████░░░░░` | 573 | 24 | 569 | 232 |
 
 ## 文法要素
 
@@ -206,7 +206,7 @@
 | Symbol | 88.6% | `█████████░` | 29 | 0 | 4 | 2 |
 | Array | 91.3% | `█████████░` | 109 | 7 | 5 | 17 |
 | Hash | 79.1% | `████████░░` | 83 | 6 | 17 | 15 |
-| Range | 92.9% | `█████████░` | 58 | 3 | 2 | 12 |
+| Range | 96.5% | `██████████` | 61 | 1 | 1 | 12 |
 | NilClass | 50.0% | `█████░░░░░` | 8 | 0 | 7 | 1 |
 | TrueClass | 100.0% | `██████████` | 6 | 0 | 0 | 1 |
 | Proc | 25.0% | `███░░░░░░░` | 2 | 0 | 8 | 7 |
@@ -227,7 +227,7 @@
 | Queue | 0.0% | `░░░░░░░░░░` | 0 | 0 | 2 | 12 |
 | ConditionVariable | — | `░░░░░░░░░░` | 0 | 0 | 0 | 4 |
 | Fiber | 0.0% | `░░░░░░░░░░` | 0 | 0 | 2 | 8 |
-| Thread | 0.0% | `░░░░░░░░░░` | 0 | 0 | 8 | 24 |
+| Thread | 0.0% | `░░░░░░░░░░` | 0 | 0 | 7 | 25 |
 
 <details><summary><b>Integer</b> 90.5% <code>█████████░</code></summary>
 
@@ -706,7 +706,7 @@
 | `chunk_while` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `collect_concat` | 🟢 済 | 1 / 1 |  |
 | `each_cons` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `each_entry` | 🔴 未 | 0 / 1 | `p(x.each_entry { \|v\| v })` ブロックつきの `each_entry` は spinelean の Ruby にありません |
+| `each_entry` | 🔴 未 | 0 / 1 | `p(x.each_entry { \|v\| v })` 意味論の対象外 |
 | `each_slice` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `each_with_index` | 🟢 済 | 1 / 1 |  |
 | `each_with_object` | 🟢 済 | 1 / 1 |  |
@@ -821,7 +821,7 @@
 | `drop` | 🔴 未 | 0 / 1 | `p(x.drop(1))` 意味論の対象外 |
 | `drop_while` | 🟢 済 | 1 / 1 |  |
 | `each_cons` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `each_entry` | 🔴 未 | 0 / 1 | `p(x.each_entry { \|v\| v })` ブロックつきの `each_entry` は spinelean の Ruby にありません |
+| `each_entry` | 🔴 未 | 0 / 1 | `p(x.each_entry { \|v\| v })` 意味論の対象外 |
 | `each_slice` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `each_with_index` | 🟢 済 | 1 / 1 |  |
 | `each_with_object` | 🟢 済 | 1 / 1 |  |
@@ -863,7 +863,7 @@
 
 </details>
 
-<details><summary><b>Range</b> 92.9% <code>█████████░</code></summary>
+<details><summary><b>Range</b> 96.5% <code>██████████</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -883,9 +883,9 @@
 | `include?` | 🟢 済 | 1 / 1 |  |
 | `inspect` | 🟢 済 | 1 / 1 |  |
 | `last` | 🟢 済 | 2 / 2 |  |
-| `max` | 🟡 一部 | 1 / 2 | `p(x.max(2))` 意味論の対象外 |
+| `max` | 🟢 済 | 2 / 2 |  |
 | `member?` | 🟢 済 | 1 / 1 |  |
-| `min` | 🟡 一部 | 1 / 2 | `p(x.min(2))` 意味論の対象外 |
+| `min` | 🟢 済 | 2 / 2 |  |
 | `minmax` | 🟢 済 | 1 / 1 |  |
 | `overlap?` | 🟢 済 | 1 / 1 |  |
 | `reverse_each` | 🟢 済 | 1 / 1 |  |
@@ -906,7 +906,7 @@
 | `drop` | 🟢 済 | 1 / 1 |  |
 | `drop_while` | 🟢 済 | 1 / 1 |  |
 | `each_cons` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `each_entry` | 🔴 未 | 0 / 1 | `p(x.each_entry { \|v\| v })` ブロックつきの `each_entry` は spinelean の Ruby にありません |
+| `each_entry` | 🟢 済 | 1 / 1 |  |
 | `each_slice` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `each_with_index` | 🟢 済 | 1 / 1 |  |
 | `each_with_object` | 🟢 済 | 1 / 1 |  |
@@ -1811,7 +1811,7 @@
 | `run` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `set_trace_func` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `status` | 🔴 未 | 0 / 1 | `p(x.status)` block on a constant |
-| `stop?` | 🔴 未 | 0 / 1 | `p(x.stop?)` block on a constant |
+| `stop?` | ⚪ Spinel で動かず | 0 / 0 | `p(x.stop?)` Spinel: 出力が CRuby と違う |
 | `terminate` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `thread_variable?` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `thread_variable_get` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
