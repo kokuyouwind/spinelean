@@ -1362,18 +1362,49 @@ def regexpInspect (src : String) (o : Int) : String :=
   "/" ++ String.ofList (reShowSrc src.toList) ++ "/" ++ (if reOptHas o 4 then "m" else "") ++
     (if reOptHas o 1 then "i" else "") ++ (if reOptHas o 2 then "x" else "")
 
-/-- `Regexp#to_s`（`(?mi-x:中身)` の形。CRuby の `rb_reg_to_s`）。中身が `(?:…)` で、内側だけでも読めるときは
-外側の `(?:` と `)` を外す（CRuby の `rb_reg_str_with_term`。外すのは `(?:` で始まるものだけ）。 -/
+/-- `Regexp#to_s` が中身の頭から読むオプション（m・i・x）。`(?` の後ろの `imx` で付け、`-` の後ろの `imx` で外す。 -/
+abbrev ReShowOpts := Bool × Bool × Bool
+
+/-- オプションの文字 c を v にする（`imx` でない文字はそのまま）。 -/
+def reShowSet (v : Bool) (o : ReShowOpts) (c : Char) : ReShowOpts :=
+  if c == 'm' then (v, o.2.1, o.2.2) else if c == 'i' then (o.1, v, o.2.2) else if c == 'x' then (o.1, o.2.1, v) else o
+
+/-- `Regexp#to_s` の中身の頭を外す（CRuby の `rb_reg_str_with_term`）。中身が4文字以上で `(?` で始まるあいだ、
+`(?imx-imx)` を外してオプションに入れて続け、`(?imx-imx:…)` で終わりが `)` なら、内側がそのオプションで読めるときだけ
+内側にする。ほかの形（`(?=…)` など）や読めない内側は `none`（CRuby は中身とオプションを最初のものに戻す）。 -/
+def reShowStrip : Nat → ReShowOpts → List Char → Option (ReShowOpts × List Char)
+  | 0, o, cs => some (o, cs)
+  | fuel + 1, o, cs =>
+    match cs with
+    | '(' :: '?' :: r =>
+      if cs.length < 4 then some (o, cs)
+      else
+        let isFlag (c : Char) := c == 'm' || c == 'i' || c == 'x'
+        let on := r.takeWhile isFlag
+        let o := on.foldl (reShowSet true) o
+        let r := r.drop on.length
+        let (o, r) := match r with
+          | '-' :: r' =>
+            if 1 < r.length then
+              let off := r'.takeWhile isFlag
+              (off.foldl (reShowSet false) o, r'.drop off.length)
+            else (o, r)
+          | _ => (o, r)
+        match r with
+        | ')' :: rest => reShowStrip fuel o rest
+        | ':' :: rest =>
+          if rest.getLast? = some ')' ∧ (reParse (String.ofList rest.dropLast) o.2.2).isSome then some (o, rest.dropLast)
+          else none
+        | _ => none
+    | _ => some (o, cs)
+
+/-- `Regexp#to_s`（`(?mi-x:中身)` の形。CRuby の `rb_reg_to_s`）。中身の頭の `(?imx-imx)` と、全体を囲む `(?imx-imx:…)` を
+オプションに入れて外す（`reShowStrip`）。 -/
 def regexpToS (src : String) (o : Int) : String :=
   let cs := src.toList
-  let inner := (cs.drop 3).dropLast
-  let body :=
-    if 4 ≤ cs.length ∧ cs.take 3 = ['(', '?', ':'] ∧ cs.getLast? = some ')' ∧
-        (reParse (String.ofList inner) (reOptHas o 2)).isSome then inner
-    else cs
-  let m := reOptHas o 4
-  let i := reOptHas o 1
-  let x := reOptHas o 2
+  let o0 : ReShowOpts := (reOptHas o 4, reOptHas o 1, reOptHas o 2)
+  let (opts, body) := (reShowStrip cs.length o0 cs).getD (o0, cs)
+  let (m, i, x) := opts
   let on := (if m then "m" else "") ++ (if i then "i" else "") ++ (if x then "x" else "")
   let off := (if m then "" else "m") ++ (if i then "" else "i") ++ (if x then "" else "x")
   "(?" ++ on ++ (if off.isEmpty then "" else "-" ++ off) ++ ":" ++ String.ofList (reShowSrc body) ++ ")"
@@ -1635,6 +1666,28 @@ def reStrSend (s : String) (f : String) (vs : List Value) : Except Error Value :
           | none => .nil)
         | none => .error (reOom f vs.length)
     | none => .error (reOom f vs.length)
+  -- `$~` を読むスコープの `index(re)`・`index(re, pos)`・`rindex(re)`・`rindex(re, pos)` が `$~` に残す MatchData
+  -- （docs/decisions/2026-12-14-regexp-inline-options.md）。当たらないときと、pos が範囲の外のときは nil。パターンが Regexp でないものは
+  -- 意味論の対象外
+  | "%index_md", [re] | "%index_md", [re, .int _] =>
+    if (regexpOf? re).isNone then .error (reOom f vs.length)
+    else reMatchV re s (match vs with
+      | [_, .int q] => q
+      | _ => 0)
+  | "%rindex_md", [re] | "%rindex_md", [re, .int _] =>
+    match reProgOf? re with
+    | some p =>
+      if !isAscii s then .error (reOom f vs.length)
+      else
+        let pos : Int := match vs with
+          | [_, .int q] => if q < 0 then q + s.length else q
+          | _ => s.length
+        if pos < 0 then .ok .nil
+        else match p.execBack s.toList pos.toNat with
+          | some (some caps) => .ok (mdVal re s caps)
+          | some none => .ok .nil
+          | none => .error (reOom f vs.length)
+    | none => .error (reOom f vs.length)
   -- Regexp・MatchData の本体が呼ぶ内部のメソッド（受け手の文字列は使わない）
   | "%rx", .str g :: re :: args => rxSend g re args
   | "%md", .str g :: md :: args => mdSend g md args
@@ -1648,7 +1701,7 @@ def reSymNames : List String := ["%tilde", "match", "match?", "%match_md", "[]",
 
 /-- いつも `reStrSend` に渡す名前。 -/
 def reStrNames : List String := ["%regexp", "match", "%match_md", "%re_match", "%re_match_p", "%tilde", "%rx", "%md",
-  "%sub_md", "%gsub_md", "%scan_md"]
+  "%sub_md", "%gsub_md", "%scan_md", "%index_md", "%rindex_md"]
 
 /-- `reStrSend`（と Regexp・MatchData の内部のメソッド）に渡すか: `reStrNames` か、`rePatNames` で最初の引数が Regexp。 -/
 def reRoute (f : String) (vs : List Value) : Bool :=
@@ -2986,7 +3039,7 @@ def builtinMethodNames : String → List String
       -- docs/decisions/2026-12-13-regexp.md: 正規表現（`match`、`=~` を読んだ形 `%tilde`、Regexp・MatchData の本体が呼ぶもの）
       "%regexp", "match", "%match_md", "%re_match", "%re_match_p", "%tilde", "%rx", "%md", "%md_arr", "%re_alloc",
       -- docs/decisions/2026-12-13-regexp-lookaround.md: `$~` を読むスコープの `sub`・`gsub`・`scan` が `$~` に残すもの
-      "%sub_md", "%gsub_md", "%scan_md",
+      "%sub_md", "%gsub_md", "%scan_md", "%index_md", "%rindex_md",
       -- 単項の `+x`（`evalUnary`）
       "+@",
       -- 書き換えできる String（`strOwnNames`）と size（docs/decisions/2026-12-07-mutable-string.md）

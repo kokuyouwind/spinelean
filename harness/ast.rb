@@ -497,11 +497,17 @@ module SpinelAst
   # 求めてから、もとの呼び出しをする:
   #   (%rs<i> = s; %ra<i>_0 = p; %ra<i>_1 = t; $~ = %rs<i>.%sub_md(%ra<i>_0, %ra<i>_1); %rs<i>.sub(%ra<i>_0, %ra<i>_1))
   # 内部のメソッドは、もとの呼び出しが例外になりうるもの（置き換えが String でない・`\k<…>` が例外になる）を意味論の対象外にする
-  RE_LAST_ARITY = { "sub" => 2, "gsub" => 2, "sub!" => 2, "gsub!" => 2, "scan" => 1 }.freeze
+  # `index`・`rindex` は、最初の引数が正規表現のリテラルのものだけ（Array の `index` は `$~` を書かないので、受け手が
+  # String とわかるものに絞る。docs/decisions/2026-12-14-regexp-inline-options.md）
+  RE_LAST_ARITY = { "sub" => [2], "gsub" => [2], "sub!" => [2], "gsub!" => [2], "scan" => [1],
+                    "index" => [1, 2], "rindex" => [1, 2] }.freeze
+  RE_LAST_LITERAL_ONLY = %w[index rindex].freeze
 
   def re_last_call?(node)
+    args = node.arguments&.arguments || []
     @re_scope && node.receiver && !node.block && !node.safe_navigation? &&
-      RE_LAST_ARITY[node.name.to_s] == (node.arguments&.arguments || []).size
+      RE_LAST_ARITY.fetch(node.name.to_s, []).include?(args.size) &&
+      (!RE_LAST_LITERAL_ONLY.include?(node.name.to_s) || args.first.is_a?(Prism::RegularExpressionNode))
   end
 
   def re_last_call(node)
@@ -514,7 +520,8 @@ module SpinelAst
     # 書き換えできる String にしてしまう
     vars = call_args(node).each_with_index.filter_map { |a, k| ["%ra#{i}_#{k}", a] unless re_pure_arg?(a) }
     args = call_args(node).each_with_index.map { |a, k| re_pure_arg?(a) ? a : { t: "var", name: "%ra#{i}_#{k}" } }
-    md_name = { "sub" => "%sub_md", "sub!" => "%sub_md", "gsub" => "%gsub_md", "gsub!" => "%gsub_md", "scan" => "%scan_md" }[name]
+    md_name = { "sub" => "%sub_md", "sub!" => "%sub_md", "gsub" => "%gsub_md", "gsub!" => "%gsub_md", "scan" => "%scan_md",
+                "index" => "%index_md", "rindex" => "%rindex_md" }[name]
     r = expr(node.receiver)
     # 受け手も、変数なら隠れた変数に移さない（書き換えできる String を別の変数に移すと `sub!` などが読めない）
     recv_e = re_pure_arg?(r) ? r : { t: "var", name: recv }

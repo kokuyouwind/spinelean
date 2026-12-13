@@ -37,7 +37,7 @@ BEHIND = ["a", "b", "\\d", "[ab]", ".", "ab", "a|bc", "\\w\\s", "^a", "\\ba", "a
 gen.instance_variable_set(:@x, false)
 gen.define_singleton_method(:x=) { |v| @x = v }
 gen.define_singleton_method(:atom) do |depth, groups|
-  case rng.rand(depth.positive? ? 15 : 13)
+  case rng.rand(depth.positive? ? 16 : 13)
   when 0, 1, 2 then [pick.(%w[a b c 1]), true]
   when 3 then [".", true]
   when 4 then [pick.(["[ab]", "[^a]", "[a-c]", "[^\\d]", "[b1-2]", "[\\w ]"]), true]
@@ -56,6 +56,16 @@ gen.define_singleton_method(:atom) do |depth, groups|
     next [pick.(%w[a b]), true] if groups[0].zero?
     n = rng.rand(1..groups[0])
     [groups[1] ? "\\k<g#{n}>" : "(?:\\#{n})", false]
+  # 中に書くオプション `(?imx-imx:…)`（docs/decisions/2026-12-14-regexp-inline-options.md）。x を付け外しするときは、
+  # 中の空白の書き方をそれに合わせる
+  when 15
+    fl = pick.(%w[i -i m i-m -m im x -x ix i-x])
+    saved = @x
+    @x = true if fl.match?(/\A[^-]*x/)
+    @x = false if fl.match?(/-.*x/)
+    inner, nn = alt(depth - 1, groups)
+    @x = saved
+    ["(?#{fl}:#{inner})", nn]
   else
     cap = rng.rand(3).positive?
     groups[0] += 1 if cap
@@ -69,6 +79,9 @@ gen.define_singleton_method(:seq) do |depth, groups|
   items = Array.new(rng.rand(1..3)) do
     if rng.rand(8).zero?
       [pick.(["^", "$", "\\b", "\\B", "\\A", "\\z", "\\Z"]), false]
+    # `(?i)` などは囲む組の終わりまで（後ろの `|` の枝も）にかかる。空白の読み方を変えないよう x は付け外ししない
+    elsif rng.rand(12).zero?
+      [pick.(%w[(?i) (?-i) (?m) (?i-m) (?-m) (?mi)]), false]
     else
       a, nn = atom(depth, groups)
       # 空に当たりうるものは繰り返さない（意味論は空の繰り返しを決めない）
@@ -110,7 +123,7 @@ cases = Array.new(count) do |i|
   repls = named ? REPLS + ["<\\k<g1>>", "\\k<g#{ng}>\\k<g1>"] : REPLS
   lim = rng.rand(-2..3)
   body =
-    case rng.rand(14)
+    case rng.rand(15)
     when 0
       "  r = #{s} =~ #{re}\n  p r\n  p $~\n  p [$~ && $~.size, $1, $2, $&, $`, $']"
     when 1
@@ -139,6 +152,12 @@ cases = Array.new(count) do |i|
       "  p #{s}.sub(#{re}, #{pick.(repls).inspect})\n  p [$~, $1]\n  p #{s}.gsub(#{re}, #{pick.(repls).inspect})\n  p [$~, $&]\n" \
         "  p #{s}.scan(#{re})\n  p $~\n" \
         "  x = +#{s}\n  p x.#{pick.(%w[gsub! sub!])}(#{re}, \"Z\")\n  p [x, $~ && $~.pre_match]"
+    when 13
+      # `$~` を読むスコープの index・rindex（docs/decisions/2026-12-14-regexp-inline-options.md）。Spinel は rindex で `$~` を
+      # 書かず、pos つきの index が当たらないとき前の `$~` を残す（下書き T53）。比べるのは --cruby-only のときだけ
+      "  p #{s}.index(#{re})\n  p [$~, $1]\n" +
+        (cruby_only ? "  p #{s}.index(#{re}, #{pos})\n  p $~\n  p #{s}.rindex(#{re})\n  p [$~, $&]\n" \
+                      "  p #{s}.rindex(#{re}, #{pos})\n  p [$~, $`]" : "")
     else "  p #{s}.split(#{pick.(["\",\"", "\"a\"", "\"\"", "\"ab\""])}, #{lim})\n  p #{s}.split(#{re}) { |x| p x }"
     end
   "def c#{i}\n#{body}\nend\nc#{i}\n"
