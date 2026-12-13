@@ -2,6 +2,7 @@ import SpinelSem.ArrConsEnumrLemmas
 import SpinelSem.ArrEachGrowLemmas
 import SpinelSem.ArrEwiConsCarryLemmas
 import SpinelSem.ArrEwiConsMutateLemmas
+import SpinelSem.ArrEwiEwoConsCarryLemmas
 import SpinelSem.ArrEwiSliceConsLemmas
 import SpinelSem.ArrFindLemmas
 import SpinelSem.ArrIterGrowLemmas
@@ -171,6 +172,7 @@ import SpinelSem.RangeSizeLemmas
 import SpinelSem.RangeSliceConsEnumrLemmas
 import SpinelSem.RangeWiChunkLemmas
 import SpinelSem.RecLazy
+import SpinelSem.RegexInlineOptionLemmas
 import SpinelSem.RegexLemmas
 import SpinelSem.RegexLookaroundLemmas
 import SpinelSem.RegexMoreLemmas
