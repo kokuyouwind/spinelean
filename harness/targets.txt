@@ -110,6 +110,7 @@ tests/programs/enumr_partition.rb EnumrPartition
 tests/programs/enumr_two_apply.rb EnumrTwoApply
 tests/programs/enumr_two_uniq.rb EnumrTwoUniq
 tests/programs/even_odd.rb EvenOdd
+tests/programs/ewi_cons_carry.rb EwiConsCarry
 tests/programs/ewi_cons_head_mutate.rb EwiConsHeadMutate
 tests/programs/ewi_count_pred.rb EwiCountPred
 tests/programs/ewi_each_stops.rb EwiEachStops
@@ -287,6 +288,7 @@ tests/programs/stats.rb Stats
 tests/programs/str_sym_compare.rb StrSymCompare
 tests/programs/string_block_specs.rb StringBlockSpecs
 tests/programs/string_edits.rb StringEdits
+tests/programs/string_misc_specs.rb StringMiscSpecs
 tests/programs/string_plus_endless_spec.rb StringPlusEndlessSpec
 tests/programs/string_plus_step_spec.rb StringPlusStepSpec
 tests/programs/string_queries.rb StringQueries
