@@ -121,6 +121,7 @@ import SpinelSem.GroupHashLemmas
 import SpinelSem.GroupTallyEnumLemmas
 import SpinelSem.HashEnumRevLemmas
 import SpinelSem.HashEqLemmas
+import SpinelSem.HashEwiConsMutateLemmas
 import SpinelSem.HashEwiPackLemmas
 import SpinelSem.HashEwiSliceConsLemmas
 import SpinelSem.HashEwoEwiWiLemmas

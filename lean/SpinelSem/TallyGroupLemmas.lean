@@ -386,6 +386,8 @@ theorem builtinEnumTarget_arrGroupBy :
     builtinEnumTarget? "Array#group_by&" = some (enumMethod "Array" "group_by" [] [] groupByBodyE, true) := by
   with_unfolding_all rfl
 
+-- Range の本体の表に3つ足したあと、表を引く simp が既定の上限を越えるようになった（docs/decisions/2026-12-13-range-minmax-n.md）
+set_option maxHeartbeats 400000 in
 /-- **組み込みの Array の `group_by`（状態を変えないブロック、`eql?` で比べる）**: ブロックが状態を変えずに要素 `x` について
 Hash のキーにできる種類の値（`hashKeyLike`。NaN はキーの列の中に多くても1つ）`q x` を返すなら、`group_by` は新しい Hash
 （ヒープの末尾）を返し、その後ろにキーがはじめて出た順の値の配列を置く（`groupHeap`）。Hash のキーは `uniqByL keyNorm (xs.map q)`

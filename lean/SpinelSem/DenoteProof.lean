@@ -1314,7 +1314,7 @@ theorem dispatchO_congr {mode : IntMode} {inv inv' : String → List Value → S
       exact primSendO_congr hi h
   | range x y z =>
     simp only at h ⊢
-    by_cases hf : enumFallback "Range" f false = true
+    by_cases hf : (enumFallback "Range" f false || rangeNArg f vs) = true
     · simp only [hf, ite_true] at h ⊢
       exact hi _ _ _ h
     · simp only [hf, Bool.false_eq_true, ite_false] at h ⊢
@@ -1408,7 +1408,7 @@ theorem dispatchO_eventually {mode : IntMode} {inv : String → List Value → S
       exact primSendO_eventually hi h
   | range x y z =>
     simp only at h ⊢
-    by_cases hf : enumFallback "Range" f false = true
+    by_cases hf : (enumFallback "Range" f false || rangeNArg f vs) = true
     · simp only [hf, ite_true] at h ⊢
       exact hi _ _ _ h
     · simp only [hf, Bool.false_eq_true, ite_false] at h ⊢

@@ -109,6 +109,7 @@ tests/programs/enumr_partition.rb EnumrPartition
 tests/programs/enumr_two_apply.rb EnumrTwoApply
 tests/programs/enumr_two_uniq.rb EnumrTwoUniq
 tests/programs/even_odd.rb EvenOdd
+tests/programs/ewi_cons_head_mutate.rb EwiConsHeadMutate
 tests/programs/ewi_count_pred.rb EwiCountPred
 tests/programs/ewi_each_stops.rb EwiEachStops
 tests/programs/ewi_filter_map_raise.rb EwiFilterMapRaise
@@ -249,6 +250,7 @@ tests/programs/range_hash_find.rb RangeHashFind
 tests/programs/range_hash_while.rb RangeHashWhile
 tests/programs/range_last_spec.rb RangeLastSpec
 tests/programs/range_methods.rb RangeMethods
+tests/programs/range_minmax_n.rb RangeMinmaxN
 tests/programs/range_select_exc.rb RangeSelectExc
 tests/programs/range_slice_cons_all_none_break.rb RangeSliceConsAllNoneBreak
 tests/programs/range_slice_cons_any_find_break.rb RangeSliceConsAnyFindBreak

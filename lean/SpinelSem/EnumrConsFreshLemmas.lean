@@ -41,12 +41,13 @@ theorem ConsInvV.updT {J : Nat → St → Prop} {ys : List Value} {n : Nat} {sv 
 theorem cons_blk_stepEQH {W Wu Wi Wq : Nat → Prop} {ms : Methods} {k a n : Nat} {c : Ctx} {Y : Blk} {h : Heap}
     {ys : List Value} {J : Nat → St → Prop} {Q : Error → St → Prop} {Fl : Nat} (hn : 0 < n) (hn' : n < 2 ^ 62)
     (hfuel : min n ys.length < c.fuel)
-    (hWt : ∀ j, h.length ≤ j → ¬ W j) (hWu : ∀ j, Wu j → W j) (hWin : ∀ j, Wi j → W j ∨ h.length ≤ j) (hWqi : ∀ j, Wq j → Wi j)
+    (hWin : ∀ j, Wi j → W j ∨ h.length ≤ j) (hWqi : ∀ j, Wq j → Wi j)
     (hJe : ∀ i s (e : Env), J i s → J i { s with env := e })
     (hJh : ∀ i s (t : Heap), J i s → J i { s with heap := s.heap ++ t })
     (i : Nat) (hi : i < ys.length) (s : St) (E : Env) (F : List Env) (hF : s.frames = E :: F)
     (hs : ConsInvV J ys n (.ref "Enumerator" a) h Wq i s)
     (hu : HeapUpd Wi h s.heap) (hfresh : ∀ j, s.heap.length ≤ j → Wq j)
+    (hWur : ∀ j, Wu j → j < s.heap.length ∧ (i < n → ∀ q, List.lookup "%r" E = some (.ref "Array" q) → j ≠ q))
     (hY : ∀ j, j < ys.length + 1 - n → ∀ s1 v, J j s1 → HeapUpd W h s1.heap →
       eachConsR ys n j s1.heap v → (∃ q, v = .ref "Array" q ∧ h.length ≤ q ∧ q + 1 = s1.heap.length) →
       HeapUpd (fun j => (i < n ∧ List.lookup "%r" E = some (.ref "Array" j)) ∨ s.heap.length ≤ j) s.heap s1.heap →
@@ -68,8 +69,8 @@ theorem cons_blk_stepEQH {W Wu Wi Wq : Nat → Prop} {ms : Methods} {k a n : Nat
         ∀ E : Env, Q (.exc cl m rv) { s' with env := E, frames := s'.frames.tail }) := by
   rw [yieldBlkO_cons hF, show bindParams E [enumX] (yieldArgs [enumX] [ys[i]] s.heap) = E.set "%x" ys[i] by
     simp [bindParams, yieldArgs_one, enumX]]
-  rcases cons_blk_runEFHM (sv := .ref "Enumerator" a) (ms := ms) (k := k) (c := c) (Q := Q) (Fl := Fl) hn hn' hfuel hWt hWu
-      hWin hWqi hJe hJh i hi s hs hu hfresh E F hF hY with ⟨v', s', h1, h2, h3, h4⟩ | ⟨d, w, s', h1, h2, h3⟩ | ⟨cl, m, rv, s', h1, h2⟩
+  rcases cons_blk_runEFHM (sv := .ref "Enumerator" a) (ms := ms) (k := k) (c := c) (Q := Q) (Fl := Fl) hn hn' hfuel
+      hWin hWqi hJe hJh i hi s hs hu hfresh E F hF hWur hY with ⟨v', s', h1, h2, h3, h4⟩ | ⟨d, w, s', h1, h2, h3⟩ | ⟨cl, m, rv, s', h1, h2⟩
   · left
     refine ⟨v', { s' with env := s.env, frames := restoreVars E [enumX, enumY, cmpVar] s'.env :: s'.frames },
       by rw [h1]; rfl, rfl, h2, h3, fun hlt E' F' hF' => ?_⟩
@@ -194,9 +195,9 @@ theorem enumr_each_cons_stopsETXM {B X : Prop} {W T : Nat → Prop} {Rin : Nat �
         (hrel.mono fun p hp => hp.elim (fun hx => .inr (by rw [hr] at hx; cases hx.2; exact hqW))
           (fun hx => .inr (Nat.le_trans hu1.1 hx))).trans (hw.mono fun _ h => .inl h)
       rcases cons_blk_stepEQH (W := fun j => W j ∨ T j) (Wu := W) (Wi := Wi) (Wq := Wq) (ms := ms) (k := k) (a := a) (c := c)
-          (Y := Y) (J := J) (Q := Qs) (Fl := st.frames.length) hn hn' hfuel' hWt' (fun j hj => .inl hj) (fun j hj => hj)
+          (Y := Y) (J := J) (Q := Qs) (Fl := st.frames.length) hn hn' hfuel' (fun j hj => hj)
           (fun j hj => .inr hj) hJe (fun i s t hJ => hJT i s _ hJ (HeapUpd.append _ _ _)) i hil s E F hF hsl1 hu1
-          (fun j hj => Nat.le_trans hu1.1 hj)
+          (fun j hj => Nat.le_trans hu1.1 hj) (consInv_wur hsl1 hu1 hF hWt' (fun j hj => .inl hj))
           (by
             intro j hj s1 vv hJ hu' hEach hq hrel hji
             have hjN : j < N + 1 - n := by simp [hzl] at hj; omega

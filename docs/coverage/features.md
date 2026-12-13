@@ -7,7 +7,7 @@
 | | 割合 | | 🟢 | 🟡 | 🔴 | ⚪ |
 | --- | ---: | --- | ---: | ---: | ---: | ---: |
 | 文法要素 | 70.9% | `███████░░░` | 61 | 0 | 23 | 2 |
-| クラスとメソッド | 52.2% | `█████░░░░░` | 578 | 26 | 563 | 231 |
+| クラスとメソッド | 51.9% | `█████░░░░░` | 573 | 24 | 569 | 232 |
 
 ## 文法要素
 
@@ -200,13 +200,13 @@
 
 | | 割合 | | 🟢 | 🟡 | 🔴 | ⚪ |
 | --- | ---: | --- | ---: | ---: | ---: | ---: |
-| Integer | 93.7% | `█████████░` | 81 | 0 | 5 | 6 |
-| Float | 91.2% | `█████████░` | 58 | 0 | 5 | 4 |
+| Integer | 90.5% | `█████████░` | 78 | 0 | 8 | 6 |
+| Float | 83.8% | `████████░░` | 53 | 0 | 10 | 4 |
 | String | 81.0% | `████████░░` | 99 | 6 | 22 | 12 |
 | Symbol | 88.6% | `█████████░` | 29 | 0 | 4 | 2 |
 | Array | 91.3% | `█████████░` | 109 | 7 | 5 | 17 |
 | Hash | 79.1% | `████████░░` | 83 | 6 | 17 | 15 |
-| Range | 92.9% | `█████████░` | 58 | 3 | 2 | 12 |
+| Range | 96.5% | `██████████` | 61 | 1 | 1 | 12 |
 | NilClass | 50.0% | `█████░░░░░` | 8 | 0 | 7 | 1 |
 | TrueClass | 100.0% | `██████████` | 6 | 0 | 0 | 1 |
 | Proc | 25.0% | `███░░░░░░░` | 2 | 0 | 8 | 7 |
@@ -227,9 +227,9 @@
 | Queue | 0.0% | `░░░░░░░░░░` | 0 | 0 | 2 | 12 |
 | ConditionVariable | — | `░░░░░░░░░░` | 0 | 0 | 0 | 4 |
 | Fiber | 0.0% | `░░░░░░░░░░` | 0 | 0 | 2 | 8 |
-| Thread | 0.0% | `░░░░░░░░░░` | 0 | 0 | 8 | 24 |
+| Thread | 0.0% | `░░░░░░░░░░` | 0 | 0 | 7 | 25 |
 
-<details><summary><b>Integer</b> 93.7% <code>█████████░</code></summary>
+<details><summary><b>Integer</b> 90.5% <code>█████████░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -315,20 +315,20 @@
 | `negative?` | 🟢 済 | 1 / 1 |  |
 | `nonzero?` | 🟢 済 | 1 / 1 |  |
 | `phase` | 🟢 済 | 1 / 1 |  |
-| `polar` | 🟢 済 | 1 / 1 |  |
+| `polar` | 🔴 未 | 0 / 1 | `p(x.polar)` 組み込みメソッド `polar` は spinelean の Ruby にありません |
 | `positive?` | 🟢 済 | 1 / 1 |  |
 | `quo` | 🔴 未 | 0 / 1 | `p(x.quo(5))` 意味論の対象外 |
 | `real` | 🟢 済 | 1 / 1 |  |
 | `real?` | 🟢 済 | 1 / 1 |  |
-| `rect` | 🟢 済 | 1 / 1 |  |
-| `rectangular` | 🟢 済 | 1 / 1 |  |
+| `rect` | 🔴 未 | 0 / 1 | `p(x.rect)` 組み込みメソッド `rect` は spinelean の Ruby にありません |
+| `rectangular` | 🔴 未 | 0 / 1 | `p(x.rectangular)` 組み込みメソッド `rectangular` は spinelean の Ruby にありません |
 | `step` | ⚪ Spinel で動かず | 0 / 0 | `p(x.step)` Spinel: 出力が CRuby と違う |
 | `to_c` | 🔴 未 | 0 / 1 | `p(x.to_c)` 組み込みメソッド `to_c` は spinelean の Ruby にありません |
 | `to_json` | ⚪ 数えられず | 0 / 0 | `p(x.to_json)` CRuby 単体では例外になった |
 
 </details>
 
-<details><summary><b>Float</b> 91.2% <code>█████████░</code></summary>
+<details><summary><b>Float</b> 83.8% <code>████████░░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -350,9 +350,9 @@
 | `angle` | 🟢 済 | 1 / 1 |  |
 | `arg` | 🟢 済 | 1 / 1 |  |
 | `ceil` | 🟢 済 | 2 / 2 |  |
-| `coerce` | 🟢 済 | 1 / 1 |  |
+| `coerce` | 🔴 未 | 0 / 1 | `p(x.coerce(1.5))` 意味論の対象外 |
 | `denominator` | 🟢 済 | 1 / 1 |  |
-| `divmod` | 🟢 済 | 1 / 1 |  |
+| `divmod` | 🔴 未 | 0 / 1 | `p(x.divmod(1.5))` 意味論の対象外 |
 | `eql?` | 🟢 済 | 1 / 1 |  |
 | `fdiv` | 🟢 済 | 1 / 1 |  |
 | `finite?` | 🟢 済 | 1 / 1 |  |
@@ -390,11 +390,11 @@
 | `imaginary` | 🟢 済 | 1 / 1 |  |
 | `integer?` | 🟢 済 | 1 / 1 |  |
 | `nonzero?` | 🟢 済 | 1 / 1 |  |
-| `polar` | 🟢 済 | 1 / 1 |  |
+| `polar` | 🔴 未 | 0 / 1 | `p(x.polar)` 組み込みメソッド `polar` は spinelean の Ruby にありません |
 | `real` | 🟢 済 | 1 / 1 |  |
 | `real?` | 🟢 済 | 1 / 1 |  |
-| `rect` | 🟢 済 | 1 / 1 |  |
-| `rectangular` | 🟢 済 | 1 / 1 |  |
+| `rect` | 🔴 未 | 0 / 1 | `p(x.rect)` 組み込みメソッド `rect` は spinelean の Ruby にありません |
+| `rectangular` | 🔴 未 | 0 / 1 | `p(x.rectangular)` 組み込みメソッド `rectangular` は spinelean の Ruby にありません |
 | `remainder` | 🟢 済 | 1 / 1 |  |
 | `step` | ⚪ Spinel で動かず | 0 / 0 | `p(x.step)` Spinel: 出力が CRuby と違う |
 | `to_c` | 🔴 未 | 0 / 1 | `p(x.to_c)` 組み込みメソッド `to_c` は spinelean の Ruby にありません |
@@ -706,7 +706,7 @@
 | `chunk_while` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `collect_concat` | 🟢 済 | 1 / 1 |  |
 | `each_cons` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `each_entry` | 🔴 未 | 0 / 1 | `p(x.each_entry { \|v\| v })` ブロックつきの `each_entry` は spinelean の Ruby にありません |
+| `each_entry` | 🔴 未 | 0 / 1 | `p(x.each_entry { \|v\| v })` 意味論の対象外 |
 | `each_slice` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `each_with_index` | 🟢 済 | 1 / 1 |  |
 | `each_with_object` | 🟢 済 | 1 / 1 |  |
@@ -821,7 +821,7 @@
 | `drop` | 🔴 未 | 0 / 1 | `p(x.drop(1))` 意味論の対象外 |
 | `drop_while` | 🟢 済 | 1 / 1 |  |
 | `each_cons` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `each_entry` | 🔴 未 | 0 / 1 | `p(x.each_entry { \|v\| v })` ブロックつきの `each_entry` は spinelean の Ruby にありません |
+| `each_entry` | 🔴 未 | 0 / 1 | `p(x.each_entry { \|v\| v })` 意味論の対象外 |
 | `each_slice` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `each_with_index` | 🟢 済 | 1 / 1 |  |
 | `each_with_object` | 🟢 済 | 1 / 1 |  |
@@ -863,7 +863,7 @@
 
 </details>
 
-<details><summary><b>Range</b> 92.9% <code>█████████░</code></summary>
+<details><summary><b>Range</b> 96.5% <code>██████████</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -883,9 +883,9 @@
 | `include?` | 🟢 済 | 1 / 1 |  |
 | `inspect` | 🟢 済 | 1 / 1 |  |
 | `last` | 🟢 済 | 2 / 2 |  |
-| `max` | 🟡 一部 | 1 / 2 | `p(x.max(2))` 意味論の対象外 |
+| `max` | 🟢 済 | 2 / 2 |  |
 | `member?` | 🟢 済 | 1 / 1 |  |
-| `min` | 🟡 一部 | 1 / 2 | `p(x.min(2))` 意味論の対象外 |
+| `min` | 🟢 済 | 2 / 2 |  |
 | `minmax` | 🟢 済 | 1 / 1 |  |
 | `overlap?` | 🟢 済 | 1 / 1 |  |
 | `reverse_each` | 🟢 済 | 1 / 1 |  |
@@ -906,7 +906,7 @@
 | `drop` | 🟢 済 | 1 / 1 |  |
 | `drop_while` | 🟢 済 | 1 / 1 |  |
 | `each_cons` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `each_entry` | 🔴 未 | 0 / 1 | `p(x.each_entry { \|v\| v })` ブロックつきの `each_entry` は spinelean の Ruby にありません |
+| `each_entry` | 🟢 済 | 1 / 1 |  |
 | `each_slice` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `each_with_index` | 🟢 済 | 1 / 1 |  |
 | `each_with_object` | 🟢 済 | 1 / 1 |  |
@@ -1811,7 +1811,7 @@
 | `run` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `set_trace_func` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `status` | 🔴 未 | 0 / 1 | `p(x.status)` block on a constant |
-| `stop?` | 🔴 未 | 0 / 1 | `p(x.stop?)` block on a constant |
+| `stop?` | ⚪ Spinel で動かず | 0 / 0 | `p(x.stop?)` Spinel: 出力が CRuby と違う |
 | `terminate` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `thread_variable?` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `thread_variable_get` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
