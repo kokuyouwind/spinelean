@@ -68,4 +68,21 @@ simproc reduceStrArrNames (List.contains strArrNames _) := fun e => do
   let h ← mkDecideProof p
   return .done { expr := toExpr r, proof? := some h }
 
+/-- 名前が `sub`・`gsub` でなければ、Hash で置き換える呼び出しではない。 -/
+theorem reHashArgs_of_name (f : String) (vs : List Value) (h : (f == "sub" || f == "gsub") = false) :
+    reHashArgs f vs = false := by
+  simp [reHashArgs, h]
+
+/-- `reHashArgs "length" vs` のように、名前が文字列リテラルで `sub`・`gsub` でないものを `false` に書き換える
+（`dispatch_str` の前提 `reHashArgs f vs = false` を `simp only [dispatch_str, ...]` が示せるようにする。
+docs/decisions/2026-12-13-regexp-more.md）。証明の項は `decide` の形（カーネルが計算する）。 -/
+simproc [simp, rubym] reduceReHashArgs (reHashArgs _ _) := fun e => do
+  let_expr reHashArgs a vs := e | return .continue
+  let .lit (.strVal x) := a.consumeMData | return .continue
+  if x == "sub" || x == "gsub" then return .continue
+  let thm := mkApp2 (mkConst ``reHashArgs_of_name) a vs
+  let .forallE _ hty _ _ ← whnfR (← inferType thm) | return .continue
+  let h ← mkDecideProof hty
+  return .done { expr := toExpr false, proof? := some (mkApp thm h) }
+
 end SpinelSem
