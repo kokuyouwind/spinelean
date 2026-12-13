@@ -98,7 +98,10 @@ module SpinelAst
   # docs/decisions/2026-12-12-range-methods.md: Integer の Range が自分で定義する（か Enumerable から使う）ブロックをとれるメソッド
   # （意味論の rangeMoreMethods。bsearch は ARRAY_BLOCK_METHODS にある。each_entry は docs/decisions/2026-12-13-range-minmax-n.md）
   RANGE_ENUM_METHODS = %w[one? grep grep_v each_entry].freeze
-  BUILTIN_ENUM_SENDS = (ENUMERABLE_METHODS + %w[index delete] + ARRAY_BLOCK_METHODS + RANGE_ENUM_METHODS).freeze
+  # docs/decisions/2026-12-13-hash-enum-methods.md: Hash が自分で定義するブロックをとるメソッド（意味論の hashMoreMethods）。
+  # drop・one?・grep・grep_v・each_entry は RANGE_ENUM_METHODS と SENDS にある
+  HASH_BLOCK_METHODS = %w[each_key each_value transform_values transform_keys transform_values! transform_keys!].freeze
+  BUILTIN_ENUM_SENDS = (ENUMERABLE_METHODS + %w[index delete] + ARRAY_BLOCK_METHODS + RANGE_ENUM_METHODS + HASH_BLOCK_METHODS).freeze
   # ブロックつきで読む組み込みメソッド（docs/decisions/2026-11-30-heap-array-block.md ほか）
   # docs/decisions/2026-12-12-string-blocks.md: String の each_byte から gsub まで（意味論の strValBlockO・strBlockO）
   # each_grapheme_cluster・grapheme_clusters は docs/decisions/2026-12-13-string-misc.md
