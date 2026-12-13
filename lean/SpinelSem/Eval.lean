@@ -6103,12 +6103,15 @@ def builtinEnumBlockNames : String → List String
       "%chunk_p", "%chunk_while_p", "%slice_when_p",
       -- docs/decisions/2026-12-12-range-methods.md（`rangeMoreMethods`）
       "one?", "grep", "grep_v", "bsearch",
-      -- docs/decisions/2026-12-13-range-minmax-n.md（`rangeMinM`・`rangeMaxM`・`rangeEachEntryM`）
+      -- docs/decisions/2026-12-13-range-minmax-n.md（`rangeMinM`・`rangeMaxM`・`enumEachEntryM`）
       "min", "max", "each_entry"]
   | "Hash" => ["collect", "find_all", "filter_map", "partition", "take_while", "drop_while", "find", "detect", "find_index", "any?", "all?",
       "none?", "min_by", "max_by", "sort_by", "group_by", "uniq", "each_slice", "each_cons", "flat_map", "collect_concat",
       "reverse_each", "each_with_index", "each_with_object", "inject", "reduce", "zip", "minmax", "minmax_by",
-      chunkWhileName, sliceWhenName, chunkName, "%chunk_p", "%chunk_while_p", "%slice_when_p"]
+      chunkWhileName, sliceWhenName, chunkName, "%chunk_p", "%chunk_while_p", "%slice_when_p",
+      -- docs/decisions/2026-12-13-hash-enum-methods.md（`hashMoreMethods`）
+      "one?", "grep", "grep_v", "each_entry", "each_key", "each_value", "transform_values", "transform_keys",
+      "transform_values!", "transform_keys!"]
   | _ => []
 
 /-- 組み込みのクラス `c` で、ブロックなしの呼び出しを Enumerable の本体に渡すメソッドの名前。ブロックが要るものは、
@@ -6139,7 +6142,9 @@ def builtinEnumPlainNames : String → List String
       "collect", "find_all", "filter_map", "partition", "take_while", "drop_while", "find", "detect", "min_by", "max_by", "sort_by", "group_by",
       "uniq", "each_slice", "each_cons", "flat_map", "collect_concat", "reverse_each", "each_with_index", "each_with_object", "zip", "minmax", "minmax_by",
       -- ブロックなしで Enumerator を返す
-      "each", "%chunk_e", "%chunk_while_e", "%slice_when_e"]
+      "each", "%chunk_e", "%chunk_while_e", "%slice_when_e",
+      -- docs/decisions/2026-12-13-hash-enum-methods.md（`hashMoreMethods` と Enumerable の本体の `min`・`max`）
+      "drop", "one?", "grep", "grep_v", "min", "max"]
   | _ => []
 
 /-- 組み込みのクラス `c` のメソッド `f` の呼び出し（`blk` はブロックつきか）を Enumerable の本体に渡すか。 -/
@@ -6499,34 +6504,35 @@ def rangeLastM : MethodDef :=
 
 /-! ### Integer の Range の Enumerable のメソッドの続き（docs/decisions/2026-12-12-range-methods.md）
 
-CRuby 4.0.4 の enum.c・range.c と同じ手順を意味論の式で書く。Integer の Range（`range`）だけがここに来る（`builtinEnumPlainNames`）。 -/
+CRuby 4.0.4 の enum.c・range.c と同じ手順を意味論の式で書く。Integer の Range（`range`）だけがここに来る（`builtinEnumPlainNames`）。`drop`・`one?`・`grep`・`grep_v`・ブロックつきの `each_entry` は
+Hash にも使う（`hashMoreMethods`）。 -/
 
 /-- `drop(n)`（`enum_drop`・`drop_i`）: n が負なら ArgumentError（繰り返す前）。そうでなければ `each` で、残りの数 `%i` が 0 になってから
 の要素を集める。Integer でない n（CRuby は `NUM2LONG` で変換する）と long に収まらない n は意味論の対象外。 -/
-def rangeDropM : MethodDef :=
-  enumMethod "Range" "drop" [cmpA] []
-    (.ite (.notOp (.isA (.var cmpA) "Integer")) (outOfModelE "Range#drop with a non-Integer count")
+def enumDropM (c : String) : MethodDef :=
+  enumMethod c "drop" [cmpA] []
+    (.ite (.notOp (.isA (.var cmpA) "Integer")) (outOfModelE s!"{c}#drop with a non-Integer count")
       (.ite (.orOp (.binop .lt (.var cmpA) (.int (-9223372036854775808))) (.binop .gt (.var cmpA) (.int 9223372036854775807)))
-        (outOfModelE "Range#drop with a count that is not a long")
+        (outOfModelE s!"{c}#drop with a count that is not a long")
         (.ite (.binop .lt (.var cmpA) (.int 0)) (.raiseC "ArgumentError" (.str "attempt to drop negative size"))
           (.seq (.assign enumI (.var cmpA))
             (enumFoldE (.arr []) (.ite (.binop .eq (.var enumI) (.int 0)) (enumPushE enumR (.var enumX))
               (.assign enumI (.binop .sub (.var enumI) (.int 1)))))))))
 
 /-- `one?`（`one_i`・`one_iter_i`・`one_eqq`）: 条件が真の要素が来たら `%r` を true にし、2つ目が来たら false にして `each` を止める。
-条件はブロックがあればその値、なければ要素。パターンは `enumPatCallE`。 -/
-def rangeOneM : MethodDef :=
-  enumMethod "Range" "one?" [cmpA] [enumOptU]
+条件はブロックがあればその値、なければ要素。パターンの引数のときは `pat`（Range は `enumPatCallE`、Hash は `hashPatCallE`）。 -/
+def enumOneM (c : String) (pat : Expr) : MethodDef :=
+  enumMethod c "one?" [cmpA] [enumOptU]
     (.ite (.var enumU)
       (enumFoldE (.bool false)
         (.ite enumCondE (.ite (.var enumR) (.seq (.assign enumR (.bool false)) (.brk .nil)) (.assign enumR (.bool true))) .nil))
-      (enumPatCallE "one?"))
+      pat)
 
 /-- `grep(pat)`・`grep_v(pat)`（`enum_grep0` の `grep_i`・`grep_iter_i`）: `pat === 要素` の真偽が `keep` と同じ要素を、ブロックが
-あればその値に変えて集める（要素ごとに `===` を呼んでからブロックを呼ぶ）。 -/
-def rangeGrepM (f : String) (keep : Bool) : MethodDef :=
-  let hit : Expr := .send (.var cmpA) "===" [.var enumX]
-  enumMethod "Range" f [cmpA] []
+あればその値に変えて集める（要素ごとに `===` を呼んでからブロックを呼ぶ）。`hit` は `pat === 要素`（Range は `===` を呼ぶ式、
+Hash は `hashEqqE`）。 -/
+def enumGrepM (c f : String) (keep : Bool) (hit : Expr) : MethodDef :=
+  enumMethod c f [cmpA] []
     (enumFoldE (.arr [])
       (.ite (if keep then hit else .notOp hit)
         (enumPushE enumR (.ite .blockGiven (.yield [.var enumX]) (.var enumX))) .nil))
@@ -6620,15 +6626,77 @@ def rangeMaxM : MethodDef :=
 
 /-- ブロックつきの `each_entry`（Enumerable の `enum_each_entry`・`each_val_i`）: `each` の値を1つずつブロックに渡し、自分を返す。
 ブロックなし（Enumerator）は意味論の対象外。 -/
-def rangeEachEntryM : MethodDef :=
-  enumMethod "Range" "each_entry" [] [] (enumNeedBlockE "each_entry" (.seq (enumEachE (.yield [.var enumX])) .self))
+def enumEachEntryM (c : String) : MethodDef :=
+  enumMethod c "each_entry" [] [] (enumNeedBlockE "each_entry" (.seq (enumEachE (.yield [.var enumX])) .self))
 
 /-- Integer の Range が自分で定義する（か、Enumerable から使う）メソッドの続き。 -/
 def rangeMoreMethods : Methods :=
-  [rangeDropM, rangeOneM, rangeGrepM "grep" true, rangeGrepM "grep_v" false,
+  [enumDropM "Range", enumOneM "Range" (enumPatCallE "one?"),
+   enumGrepM "Range" "grep" true (.send (.var cmpA) "===" [.var enumX]),
+   enumGrepM "Range" "grep_v" false (.send (.var cmpA) "===" [.var enumX]),
    enumMethod "Range" "bsearch" [] [] (enumNeedBlockE "bsearch" rangeBsearchE),
    -- docs/decisions/2026-12-13-range-minmax-n.md
-   rangeMinM, rangeMaxM, rangeEachEntryM]
+   rangeMinM, rangeMaxM, enumEachEntryM "Range"]
+
+/-! ### Hash の Enumerable のメソッドの続きと、Hash が自分で定義するブロックつきのメソッド（docs/decisions/2026-12-13-hash-enum-methods.md）
+
+Enumerable の本体は、組の配列 `[k, v]` を1つずつ受け取る（`Expr.assocEach`）。Hash が自分で定義するメソッドも、CRuby 4.0.4 の hash.c と
+同じ手順を意味論の式で書く。 -/
+
+/-- Hash の `one?`・`grep`・`grep_v` のパターン `%a` と要素 `%x`（組の配列）の `%a === %x`。Array と Hash は `===` を定義せず
+`Kernel#===`（`rb_equal`: 同じものか `%a == %x`）なので `==` で比べる。ほかは `===` を呼ぶ。 -/
+def hashEqqE : Expr :=
+  .ite (.orOp (.isA (.var cmpA) "Array") (.isA (.var cmpA) "Hash")) (.opCall .eq (.var cmpA) (.var enumX))
+    (.send (.var cmpA) "===" [.var enumX])
+
+/-- Hash の `one?(pat)`（`enumPatCallE` の `===` を `hashEqqE` にしたもの）。 -/
+def hashPatCallE (f : String) : Expr := .sendBlock (.var selfKey) f [] [enumX] [enumX] hashEqqE
+
+/-- `%x` の組のキー・値。 -/
+def assocKeyE : Expr := .send (.var enumX) "[]" [.int 0]
+def assocValE : Expr := .send (.var enumX) "[]" [.int 1]
+
+/-- ブロックつきの `each_key`・`each_value`（`rb_hash_each_key`・`rb_hash_each_value`）: キー（値）を1つずつ渡し、自分を返す。 -/
+def hashEachPartM (f : String) (e : Expr) : MethodDef :=
+  enumMethod "Hash" f [] [] (enumNeedBlockE f (.seq (enumEachE (.yield [e])) .self))
+
+/-- ブロックつきの `transform_values`（`rb_hash_transform_values`）: キーはそのまま、値をブロックの値に替えた新しい Hash。
+`transform_keys`（`rb_hash_transform_keys`）: 新しい Hash に、ブロックの値をキーにして値を入れていく（同じキーになれば後のもの）。
+引数の Hash は意味論の対象外。 -/
+def hashTransformM (f : String) (keys : Bool) : MethodDef :=
+  enumMethod "Hash" f [cmpA] [enumOptU]
+    (.ite (.notOp (.var enumU)) (outOfModelE s!"Hash#{f} with an argument")
+      (enumNeedBlockE f (enumFoldE (.hash [.nil])
+        (if keys then .send (.var enumR) "[]=" [.yield [assocKeyE], assocValE]
+         else .send (.var enumR) "[]=" [assocKeyE, .yield [assocValE]]))))
+
+/-- ブロックつきの `transform_values!`（`rb_hash_transform_values_bang`）: 値を1つずつブロックに渡し、その値に置き換える。自分を返す。 -/
+def hashTransformValuesBangM : MethodDef :=
+  enumMethod "Hash" "transform_values!" [] []
+    (enumNeedBlockE "transform_values!" (.seq (enumEachE (.send .self "[]=" [assocKeyE, .yield [assocValE]])) .self))
+
+/-- ブロックつきの `transform_keys!`（`rb_hash_transform_keys_bang`）: 呼んだときの組の配列 `%s`（`rb_hash_flatten`）を順に、
+キーをブロックに渡して新しいキー `%y` を作る。新しいキーの Hash `%r` にいまのキーがなければいまのキーを消し、`self[%y] = 値`、
+`%r[%y] = nil`。自分を返す。引数の Hash は意味論の対象外。 -/
+def hashTransformKeysBangM : MethodDef :=
+  enumMethod "Hash" "transform_keys!" [cmpA] [enumOptU]
+    (.ite (.notOp (.var enumU)) (outOfModelE "Hash#transform_keys! with an argument")
+      (enumNeedBlockE "transform_keys!"
+        (.seq (.assign enumS (.send .self "to_a" [])) (.seq (.assign enumR (.hash [.nil]))
+          (.seq (.sendBlock (.var enumS) "each" [] [enumX] [enumX, enumY, cmpVar]
+              (.seq (.assign enumY (.yield [assocKeyE]))
+                (.seq (.ite (.send (.var enumR) "key?" [assocKeyE]) .nil (.send .self "delete" [assocKeyE]))
+                  (.seq (.send .self "[]=" [.var enumY, assocValE]) (.send (.var enumR) "[]=" [.var enumY, .nil])))))
+            .self)))))
+
+/-- Hash の Enumerable のメソッドの続きと、Hash が自分で定義するブロックつきのメソッド。`min`・`max` は Enumerable の本体
+（`enumerableMethods`）のまま。表の最後に置く（`builtinEnumTable`）。 -/
+def hashMoreMethods : Methods :=
+  [enumDropM "Hash", enumOneM "Hash" (hashPatCallE "one?"), enumGrepM "Hash" "grep" true hashEqqE,
+   enumGrepM "Hash" "grep_v" false hashEqqE, enumEachEntryM "Hash",
+   hashEachPartM "each_key" assocKeyE, hashEachPartM "each_value" assocValE,
+   hashTransformM "transform_values" false, hashTransformM "transform_keys" true,
+   hashTransformValuesBangM, hashTransformKeysBangM].map (fun m => { m with body := m.body.assocEach })
 
 /-- ユーザーのクラスのオブジェクトの配列の `min`・`max`・`sort`（`objCmpRoute`。docs/decisions/2026-12-08-user-cmp-sort.md）。
 `min`・`max` は CRuby の `ary_min_generic`・`ary_max_generic` と同じく、先頭から順に `x <=> いまの最小` を呼ぶ
@@ -6781,7 +6849,9 @@ def builtinEnumTable : Methods :=
     -- Integer の配列を返すメソッドと gcd・lcm
     intArrMethods ++
     -- Float の配列を返すメソッドと Integer の rect・polar
-    floatArrMethods
+    floatArrMethods ++
+    -- Hash の Enumerable のメソッドの続きと、Hash が自分で定義するブロックつきのメソッド
+    hashMoreMethods
 
 /-- 名前 `f` の呼び出し先を組み込みのクラスの Enumerable の本体から探す。`blockName g` の形ならブロックつき（`true`）。 -/
 def builtinEnumTarget? (f : String) : Option (MethodDef × Bool) :=

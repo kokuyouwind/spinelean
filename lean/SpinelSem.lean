@@ -1,5 +1,6 @@
 import SpinelSem.ArrConsEnumrLemmas
 import SpinelSem.ArrEachGrowLemmas
+import SpinelSem.ArrEwiConsCarryLemmas
 import SpinelSem.ArrEwiConsMutateLemmas
 import SpinelSem.ArrEwiSliceConsLemmas
 import SpinelSem.ArrFindLemmas
@@ -61,6 +62,7 @@ import SpinelSem.EnumSelfLemmas
 import SpinelSem.EnumStopIterLemmas
 import SpinelSem.EnumerableLemmas
 import SpinelSem.EnumrChainLemmas
+import SpinelSem.EnumrConsCarryLemmas
 import SpinelSem.EnumrConsFreshLemmas
 import SpinelSem.EnumrConsMutateLemmas
 import SpinelSem.EnumrConsNextLemmas
