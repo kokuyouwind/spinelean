@@ -3671,6 +3671,96 @@ def digO (st : St) (v : Value) : List Value → Outcome Value
       (.error (.exc "TypeError" s!"{v.className} does not have #dig method"), st)
     | _ => (.error (.outOfModel s!"dig on {v.className}, which may define #dig"), st)
 
+/-! ### Array の fill・fetch_values（docs/decisions/2026-12-13-array-rest.md） -/
+
+/-- CRuby 4.0.4 の `ARY_MAX_SIZE`（`LONG_MAX / sizeof(VALUE)`）。 -/
+def aryMaxSize : Int := 1152921504606846975
+
+/-- `fill` で伸ばしてよい長さの上限。これより長くなる `fill` は意味論の対象外にする（CRuby は確保できればそのまま伸ばす）。 -/
+def aryFillGrowMax : Int := 2 ^ 24
+
+/-- Range の端を `rb_range_component_beg_len` が読む形（nil は省いた端）に。Integer と nil でない端は none。 -/
+def RangeEnd.intOrNil? : RangeEnd → Option (Option Int)
+  | .int n => some (some n)
+  | .nil => some none
+  | _ => none
+
+/-- `rb_range_component_beg_len(b, e, excl, len, err = 1)`: 始まりは nil なら 0、負なら長さを足し、まだ負なら none（RangeError）。
+終わりは nil なら長さ（`excl` を見ない）、負なら長さを足し、含むなら 1 を足す。`err = 1` なので長さで切り詰めない。数は 0 以上。 -/
+def rangeBegLen (b e : Option Int) (excl : Bool) (len : Int) : Option (Int × Int) :=
+  let beg := b.getD 0
+  let beg := if beg < 0 then beg + len else beg
+  if beg < 0 then none
+  else
+    let fin := match e with
+      | none => len
+      | some e => (if e < 0 then e + len else e) + (if excl then 0 else 1)
+    some (beg, max (fin - beg) 0)
+
+/-- `rb_ary_fill` の位置の引数（ブロックつきなら全部、ブロックなしなら埋める値の後ろ）から、埋める範囲 `(始まり, 終わり)` を決める。
+none は数が負で、配列を変えない。引数がなければ全体、1つで Range なら `rangeBegLen`（始まりが前にはみ出せば RangeError）、
+ほかは始まり（nil なら 0、負なら長さを足して 0 で止める）と数（nil なら残り全部）。始まりか終わりが `ARY_MAX_SIZE` を越えれば
+ArgumentError。Integer・nil・Integer か nil を端にもつ Range でない引数と、long に収まらない Integer と、`aryFillGrowMax` より
+長く伸ばすものは意味論の対象外。 -/
+def aryFillSpan (len : Int) (args : List Value) : Except Error (Option (Int × Int)) :=
+  let oom (m : String) : Except Error (Option (Int × Int)) := .error (.outOfModel s!"Array#fill {m}")
+  let pos (v : Value) : Except Error (Option Int) :=
+    match v with
+    | .nil => .ok none
+    | .int n => if inInt64 n then .ok (some n) else .error (.outOfModel "Array#fill with an Integer that is not a long")
+    | _ => .error (.outOfModel "Array#fill with a position other than an Integer, nil or a Range")
+  let finish (beg cnt : Int) : Except Error (Option (Int × Int)) :=
+    if cnt < 0 then .ok none
+    else if beg ≥ aryMaxSize ∨ cnt > aryMaxSize - beg then .error (.exc "ArgumentError" "argument too big")
+    else if beg + cnt > max len aryFillGrowMax then oom "that grows the array past 2^24 elements"
+    else .ok (some (beg, beg + cnt))
+  let start (a1 a2 : Value) : Except Error (Option (Int × Int)) := do
+    let b ← pos a1
+    let beg := b.getD 0
+    let beg := if beg < 0 then max (beg + len) 0 else beg
+    let c ← pos a2
+    finish beg (c.getD (len - beg))
+  match args with
+  | [] => finish 0 len
+  | [.range a b x] =>
+    if !(inInt64 a && inInt64 b) then oom "with a Range whose ends are not longs"
+    else match rangeBegLen (some a) (some b) x len with
+      | some (beg, cnt) => finish beg cnt
+      | none => .error (.exc "RangeError" s!"{a}{if x then "..." else ".."}{b} out of range")
+  | [.frange lo hi x] =>
+    match lo.intOrNil?, hi.intOrNil? with
+    | some b, some e =>
+      if !(inInt64 (b.getD 0) && inInt64 (e.getD 0)) then oom "with a Range whose ends are not longs"
+      else match rangeBegLen b e x len with
+        | some (beg, cnt) => finish beg cnt
+        | none => .error (.exc "RangeError"
+            s!"{(b.map toString).getD ""}{if x then "..." else ".."}{(e.map toString).getD ""} out of range")
+    | _, _ => oom "with a Range whose ends are not Integers"
+  | [a1] => start a1 .nil
+  | [a1, a2] => start a1 a2
+  | _ => oom "with too many arguments"
+
+/-- `xs` を `(始まり, 終わり)` まで nil で伸ばしたもの（`rb_ary_fill` の `ary_mem_clear`）。 -/
+def aryGrowTo (xs : List Value) (fin : Int) : List Value :=
+  xs ++ List.replicate (fin.toNat - xs.length) .nil
+
+/-- 位置 `beg` から `fin` の手前までを `v` で埋める（`ary_memfill`）。 -/
+def aryFillWith (xs : List Value) (beg fin : Int) (v : Value) : List Value :=
+  (aryGrowTo xs fin).mapIdx fun i y => if beg ≤ i ∧ i < fin then v else y
+
+/-- `fetch_values(*indexes)`（ブロックなし。array.rb の `indexes.map! { |i| fetch(i) }`）: 前から順に `fetch` し、範囲の外なら
+IndexError（メッセージは `rb_ary_fetch`）。Integer でない添字と long に収まらない添字は意味論の対象外。 -/
+def aryFetchValues (xs : List Value) : List Value → Except Error (List Value)
+  | [] => .ok []
+  | .int i :: is =>
+    if !inInt64 i then .error (.outOfModel "Array#fetch_values with an Integer that is not a long")
+    else
+      let len := xs.length
+      let j := normIndex len i
+      if 0 ≤ j ∧ j < len then (aryFetchValues xs is).map (xs.getD j.toNat .nil :: ·)
+      else .error (.exc "IndexError" s!"index {i} outside of array bounds: {-(len : Int)}...{len}")
+  | _ :: _ => .error (.outOfModel "Array#fetch_values with an index other than an Integer")
+
 /-- 配列のブロックなしのメソッドの続き（`arraySendMore` の残り）。書き換えるものは番地 `a` の中身を置き換える。 -/
 def arraySendRest (mode : IntMode) (a : Nat) (xs : List Value) (f : String) (vs : List Value) (st : St) : Outcome Value :=
   let h := st.heap
@@ -3746,6 +3836,26 @@ def arraySendRest (mode : IntMode) (a : Nat) (xs : List Value) (f : String) (vs 
   | "push", ws => (.ok self, put (xs ++ ws))
   | "append", ws => (.ok self, put (xs ++ ws))
   | "fill", [v] => (.ok self, put (List.replicate len v))
+  -- 位置つきの `fill`（`rb_ary_fill`。docs/decisions/2026-12-13-array-rest.md）
+  | "fill", v :: ps =>
+    match aryFillSpan len ps with
+    | .ok (some (beg, fin)) => (.ok self, put (aryFillWith xs beg fin v))
+    | .ok none => (.ok self, st)
+    | .error e => (.error e, st)
+  -- ブロックつきの `fill` の本体（`aryFillE`）が使う、埋める範囲 `[始まり, 終わり]`（数が負なら nil）。範囲まで nil で伸ばす
+  | "%fill_span", ps =>
+    match aryFillSpan len ps with
+    | .ok (some (beg, fin)) => allocO "Array" (.arr [.int beg, .int fin]) (put (aryGrowTo xs fin))
+    | .ok none => (.ok .nil, st)
+    | .error e => (.error e, st)
+  | "fetch_values", is =>
+    match aryFetchValues xs is with
+    | .ok ys => allocO "Array" (.arr ys) st
+    | .error e => (.error e, st)
+  -- `dup`（`rb_obj_dup`。中身を写した新しい配列）
+  | "dup", [] => allocO "Array" (.arr xs) st
+  -- `===` は Object#===（`rb_equal`）で `==` と同じ
+  | "===", [w] => binopO mode .eq self w st
   | "reverse!", [] => (.ok self, put xs.reverse)
   | "sort!", [] =>
     match intsOf? xs with
@@ -3799,7 +3909,6 @@ def arraySendRest (mode : IntMode) (a : Nat) (xs : List Value) (f : String) (vs 
     | none => oom "Array#product with an argument other than an Array"
   -- 探す（`rindex`・`one?`・`min(n)`・`max(n)`）
   | "rindex", [x] => liftE st (arrRindexE mode h (strDeref h x) (xs.zipIdx.reverse))
-  | "one?", [] => (.ok (.bool ((xs.filter Value.truthy).length = 1)), st)
   | "min", [.int n] =>
     if !inInt64 n then notLong
     else if n < 0 then (.error (.exc "ArgumentError" s!"negative size ({n})"), st)
@@ -6053,6 +6162,8 @@ def builtinEnumBlockNames : String → List String
       -- Array が自分で定義するブロックをとるメソッド（`aryBlockMethods`）
       "map!", "collect!", "select!", "filter!", "keep_if", "reject!", "delete_if", "each_index", "sort_by!", "rindex", "uniq!",
       "min", "max", "bsearch", "bsearch_index", "combination", "permutation",
+      -- docs/decisions/2026-12-13-array-rest.md（`aryRestMethods`）
+      "one?", "grep", "grep_v", "each_entry", "rfind", "fill",
       chunkWhileName, sliceWhenName, chunkName,
       -- ブロックを覚える chunk などの本体と、組の配列のメソッド
       "%chunk_p", "%chunk_while_p", "%slice_when_p", "%chunk_y", "%chunk_while_y", "%slice_when_y",
@@ -6064,7 +6175,7 @@ def builtinEnumBlockNames : String → List String
       "%chunk_p", "%chunk_while_p", "%slice_when_p",
       -- docs/decisions/2026-12-12-range-methods.md（`rangeMoreMethods`）
       "one?", "grep", "grep_v", "bsearch",
-      -- docs/decisions/2026-12-13-range-minmax-n.md（`rangeMinM`・`rangeMaxM`・`rangeEachEntryM`）
+      -- docs/decisions/2026-12-13-range-minmax-n.md（`rangeMinM`・`rangeMaxM`・`enumEachEntryM`）
       "min", "max", "each_entry"]
   | "Hash" => ["collect", "find_all", "filter_map", "partition", "take_while", "drop_while", "find", "detect", "find_index", "any?", "all?",
       "none?", "min_by", "max_by", "sort_by", "group_by", "uniq", "each_slice", "each_cons", "flat_map", "collect_concat",
@@ -6085,7 +6196,9 @@ def builtinEnumPlainNames : String → List String
       -- ArithmeticSequence の内部の配列
       "%aseq_size", "%aseq_first", "%aseq_last",
       -- ブロックなしの Array#reverse_each は Enumerator
-      "reverse_each"]
+      "reverse_each",
+      -- docs/decisions/2026-12-13-array-rest.md（`aryRestMethods`）
+      "one?", "grep", "grep_v"]
   | "Range" => ["first", "last", "to_a", "entries", "tally", "uniq", "to_h", "take", "sort", "any?", "all?", "none?", "find_index",
       -- docs/decisions/2026-12-12-range-methods.md（`rangeMoreMethods`）
       "drop", "one?", "grep", "grep_v", "bsearch",
@@ -6476,8 +6589,8 @@ def rangeDropM : MethodDef :=
 
 /-- `one?`（`one_i`・`one_iter_i`・`one_eqq`）: 条件が真の要素が来たら `%r` を true にし、2つ目が来たら false にして `each` を止める。
 条件はブロックがあればその値、なければ要素。パターンは `enumPatCallE`。 -/
-def rangeOneM : MethodDef :=
-  enumMethod "Range" "one?" [cmpA] [enumOptU]
+def enumOneM (c : String) : MethodDef :=
+  enumMethod c "one?" [cmpA] [enumOptU]
     (.ite (.var enumU)
       (enumFoldE (.bool false)
         (.ite enumCondE (.ite (.var enumR) (.seq (.assign enumR (.bool false)) (.brk .nil)) (.assign enumR (.bool true))) .nil))
@@ -6485,9 +6598,9 @@ def rangeOneM : MethodDef :=
 
 /-- `grep(pat)`・`grep_v(pat)`（`enum_grep0` の `grep_i`・`grep_iter_i`）: `pat === 要素` の真偽が `keep` と同じ要素を、ブロックが
 あればその値に変えて集める（要素ごとに `===` を呼んでからブロックを呼ぶ）。 -/
-def rangeGrepM (f : String) (keep : Bool) : MethodDef :=
+def enumGrepM (c f : String) (keep : Bool) : MethodDef :=
   let hit : Expr := .send (.var cmpA) "===" [.var enumX]
-  enumMethod "Range" f [cmpA] []
+  enumMethod c f [cmpA] []
     (enumFoldE (.arr [])
       (.ite (if keep then hit else .notOp hit)
         (enumPushE enumR (.ite .blockGiven (.yield [.var enumX]) (.var enumX))) .nil))
@@ -6581,15 +6694,50 @@ def rangeMaxM : MethodDef :=
 
 /-- ブロックつきの `each_entry`（Enumerable の `enum_each_entry`・`each_val_i`）: `each` の値を1つずつブロックに渡し、自分を返す。
 ブロックなし（Enumerator）は意味論の対象外。 -/
-def rangeEachEntryM : MethodDef :=
-  enumMethod "Range" "each_entry" [] [] (enumNeedBlockE "each_entry" (.seq (enumEachE (.yield [.var enumX])) .self))
+def enumEachEntryM (c : String) : MethodDef :=
+  enumMethod c "each_entry" [] [] (enumNeedBlockE "each_entry" (.seq (enumEachE (.yield [.var enumX])) .self))
 
 /-- Integer の Range が自分で定義する（か、Enumerable から使う）メソッドの続き。 -/
 def rangeMoreMethods : Methods :=
-  [rangeDropM, rangeOneM, rangeGrepM "grep" true, rangeGrepM "grep_v" false,
+  [rangeDropM, enumOneM "Range", enumGrepM "Range" "grep" true, enumGrepM "Range" "grep_v" false,
    enumMethod "Range" "bsearch" [] [] (enumNeedBlockE "bsearch" rangeBsearchE),
    -- docs/decisions/2026-12-13-range-minmax-n.md
-   rangeMinM, rangeMaxM, rangeEachEntryM]
+   rangeMinM, rangeMaxM, enumEachEntryM "Range"]
+
+/-! ### Array のブロックをとるメソッドの続き（docs/decisions/2026-12-13-array-rest.md） -/
+
+/-- Array#rfind（CRuby 4.0.4 の `rb_ary_rfind`）: 後ろから要素をブロックに渡し、真になった要素を返す。ブロックのあとで配列が
+縮んで位置が長さ以上なら、位置を長さにする（次は最後の要素）。見つからなければ、`if_none_proc` が nil でなければその `call` の値、
+なければ nil。 -/
+def aryRfindE : Expr :=
+  .seq (.assign enumI (.send .self "length" [])) (.seq (.assign enumS (.bool false))
+    (.seq (.whileLoop (.binop .gt (.var enumI) (.int 0))
+        (.seq (.assign enumI (.binop .sub (.var enumI) (.int 1)))
+          (.seq (.assign enumX (arySelfAtE (.var enumI)))
+            (.ite (.yield [.var enumX]) (.seq (.assign enumS (.bool true)) (.brk .nil))
+              (.ite (.binop .ge (.var enumI) (.send .self "length" [])) (.assign enumI (.send .self "length" [])) .nil)))))
+      (.ite (.var enumS) (.var enumX)
+        (.ite (.orOp (.var enumU) (.binop .eq (.var cmpA) .nil)) .nil (.send (.var cmpA) "call" [])))))
+
+/-- ブロックつきの Array#fill（`rb_ary_fill`）: 埋める範囲を `%fill_span` で決めて（範囲まで nil で伸ばす）、始まりから終わりの手前まで
+位置をブロックに渡し、その値を書く。ブロックのあとで位置が長さ以上なら止める。self を返す。 -/
+def aryFillE : Expr :=
+  .seq (.assign enumS (.ite (.var enumU) (.send .self "%fill_span" [])
+      (.ite (.var enumV) (.send .self "%fill_span" [.var cmpA]) (.send .self "%fill_span" [.var cmpA, .var cmpB]))))
+    (.seq (.ite (.binop .eq (.var enumS) .nil) .nil
+        (.seq (.assign enumI (.send (.var enumS) "[]" [.int 0])) (.seq (.assign enumN (.send (.var enumS) "[]" [.int 1]))
+          (.whileLoop (.binop .lt (.var enumI) (.var enumN))
+            (.seq (.assign enumY (.yield [.var enumI]))
+              (.ite (.binop .ge (.var enumI) (.send .self "length" [])) (.brk .nil)
+                (.seq (.send .self "[]=" [.var enumI, .var enumY]) (aryIncE enumI))))))))
+      .self)
+
+/-- Array が Enumerable から使う（か自分で定義する）ブロックをとれるメソッドの続き。`one?` は Array も自分で定義するが
+（`rb_ary_one_p`）、要素を前から毎回いまの長さまで読み、空なら何も呼ばずに false で、Enumerable の本体と同じ順に呼ぶ。 -/
+def aryRestMethods : Methods :=
+  [enumOneM "Array", enumGrepM "Array" "grep" true, enumGrepM "Array" "grep_v" false, enumEachEntryM "Array",
+   enumMethod "Array" "rfind" [cmpA] [enumOptU] (enumNeedBlockE "rfind" aryRfindE),
+   enumMethod "Array" "fill" [cmpA, cmpB] [enumOptU, enumOptV] (enumNeedBlockE "fill" aryFillE)]
 
 /-- ユーザーのクラスのオブジェクトの配列の `min`・`max`・`sort`（`objCmpRoute`。docs/decisions/2026-12-08-user-cmp-sort.md）。
 `min`・`max` は CRuby の `ary_min_generic`・`ary_max_generic` と同じく、先頭から順に `x <=> いまの最小` を呼ぶ
@@ -6611,7 +6759,7 @@ def builtinEnumMethods (c : String) : Methods :=
   -- Range は自分の `first`（`rangeFirstM`。表を前から探すので Enumerable の `first` より先に置く）
   let ms := (if c = "Range" then [rangeFirstM, rangeLastM] ++ rangeMoreMethods else []) ++ (enumrMakers c).map (enumrMakerM c) ++
     -- Array の自分の take_while・drop_while
-    (if c = "Array" then aryWhileMethods ++ aryBlockMethods ++ aryObjMethods else []) ++
+    (if c = "Array" then aryWhileMethods ++ aryBlockMethods ++ aryObjMethods ++ aryRestMethods else []) ++
     (enumerableMethods c ++ enumMoreMethods c false ++ own ++ enumSliceWhenMethods c).map (enumrWrapM c) ++
     -- 組の配列 `[x, pr]` のメソッド（Array だけ）
     (if c = "Array" then enumChunkFwdMethods else [])
@@ -7903,6 +8051,65 @@ def stepMoreO (blk : List Value → St → Outcome Value) (bound : Nat) (v : Val
   -- Hash の `select!` などは `hashBangSendO`（場合を増やすと `split` の負担が大きいので、残りの場合で分ける）
   | v, f, vs => hashBangSendO blk bound v f vs st
 
+/-! ### ブロックつきの Array#sort・sort!（docs/decisions/2026-12-13-array-rest.md）
+
+CRuby の `sort` はブロックを呼ぶ組と順が libc の `qsort_r` で決まる（`%obj_sort` と同じ。docs/decisions/2026-12-08-user-cmp-sort.md）ので、
+意味論は手順を写さず、自分どうしでない組をすべてブロックで比べた符号の表を作り、表が全前順序で、等しい（0）組がどれも同じ値の
+ときだけ、その順に並べる。ブロックが出力・ヒープ・変数を変えたら、例外・`break` などで抜けたら、Integer でない値を返したら対象外。 -/
+
+/-- ブロックで `x` と `y` を比べた符号（`rb_cmpint` の Integer の場合）。 -/
+def blkCmpO (blk : List Value → St → Outcome Value) (x y : Value) (st : St) : Outcome Int :=
+  match blk [x, y] st with
+  | (.ok (.int n), st2) =>
+    if st2.out = st.out ∧ heapSame st.heap st2.heap = true ∧ st2.env = st.env ∧ st2.frames = st.frames then
+      (.ok (if n < 0 then -1 else if n = 0 then 0 else 1), st2)
+    else (.error (.outOfModel "Array#sort with a block that has a side effect"), st2)
+  | (.ok _, st2) => (.error (.outOfModel "Array#sort with a block that returns a value other than an Integer"), st2)
+  | (.error .outOfFuel, st2) => (.error .outOfFuel, st2)
+  | (.error (.outOfModel m), st2) => (.error (.outOfModel m), st2)
+  | (.error _, st2) => (.error (.outOfModel "Array#sort with a block that raises an exception or jumps"), st2)
+
+/-- 表の `i` 行（`x` = `xs[i]` と、`j` から先の要素を比べる。自分どうしは呼ばずに 0）。 -/
+def blkCmpRowO (blk : List Value → St → Outcome Value) (i : Nat) (x : Value) : Nat → List Value → St → Outcome (List Int)
+  | _, [], st => (.ok [], st)
+  | j, y :: ys, st =>
+    if i = j then bindO (blkCmpRowO blk i x (j + 1) ys st) (fun r st' => (.ok (0 :: r), st'))
+    else bindO (blkCmpO blk x y st) (fun c st1 => bindO (blkCmpRowO blk i x (j + 1) ys st1) (fun r st2 => (.ok (c :: r), st2)))
+
+/-- 符号の表（`i` 行から先）。 -/
+def blkCmpTableO (blk : List Value → St → Outcome Value) (all : List Value) : Nat → List Value → St → Outcome (List (List Int))
+  | _, [], st => (.ok [], st)
+  | i, x :: xs, st =>
+    bindO (blkCmpRowO blk i x 0 all st) (fun r st1 => bindO (blkCmpTableO blk all (i + 1) xs st1) (fun t st2 => (.ok (r :: t), st2)))
+
+/-- 符号の表 `t` が `xs` の全前順序で、等しい組がどれも同じ値か: 正方形で、反対称、「以下」が推移的、0 の組は同じ値。 -/
+def cmpPreorderOk (t : List (List Int)) (xs : List Value) : Bool :=
+  let r := List.range t.length
+  t.length == xs.length && t.all (·.length == t.length) &&
+  r.all (fun i => r.all fun j => i == j ||
+    (cmpAt t i j == -cmpAt t j i && (cmpAt t i j != 0 || decide (xs.getD i .nil = xs.getD j .nil)))) &&
+  r.all (fun i => r.all fun j => r.all fun k => !(cmpAt t i j ≤ 0 && cmpAt t j k ≤ 0) || cmpAt t i k ≤ 0)
+
+/-- 並べた添字の隣どうしが、どれも表で「以下」か。 -/
+def cmpChainLe (t : List (List Int)) : List Nat → Bool
+  | i :: j :: r => cmpAt t i j ≤ 0 && cmpChainLe t (j :: r)
+  | _ => true
+
+/-- ブロックで比べて並べた列。全前順序で等しい組が同じ値なら、並べた列は1つに決まるので CRuby のどの手順でも同じ列になる。 -/
+def sortBlockO (blk : List Value → St → Outcome Value) (xs : List Value) (st : St) : Outcome (List Value) :=
+  bindO (blkCmpTableO blk xs 0 xs st) fun t st' =>
+    if cmpPreorderOk t xs = true ∧ cmpChainLe t (idxSort t xs.length) = true then
+      (.ok ((idxSort t xs.length).map (xs.getD · .nil)), st')
+    else (.error (.outOfModel "Array#sort with a block that is not a consistent order (or ties between different values)"), st')
+
+/-- 番地 `a` の配列のブロックつきの `sort`（新しい配列）・`sort!`（`bang`。長さが 2 以上なら並べた列で置き換えて配列そのもの）。 -/
+def arySortBlockO (blk : List Value → St → Outcome Value) (a : Nat) (bang : Bool) (st : St) : Outcome Value :=
+  match arrGet st.heap a with
+  | some xs => bindO (sortBlockO blk xs st) (fun ys st' =>
+      if bang then (.ok (.ref "Array" a), if xs.length ≤ 1 then st' else st'.setHeap a (.arr ys))
+      else allocO "Array" (.arr ys) st')
+  | none => (.error danglingError, st)
+
 /-- ブロックつきの組み込みメソッド。`bound` は繰り返しの上限（尽きたら fuel 切れ）。
 - `ary.each { |x| ... }`: 要素ごとにブロックを呼び、`ary` を返す
 - `ary.map { |x| ... }`: ブロックの値を集めた新しい配列を返す
@@ -7917,6 +8124,9 @@ def blockSendO (mode : IntMode) (blk : List Value → St → Outcome Value) (bou
   match v, f, vs with
   | .ref "Array" a, "each", [] => catchBrkO (blockLoop blk (arrNext a) 0 bound st) (fun _ st' => (.ok v, st'))
   | .ref "Array" a, "map", [] => catchBrkO (blockLoop blk (arrNext a) 0 bound st) (fun ws st' => allocO "Array" (.arr ws) st')
+  -- ブロックつきの `sort`・`sort!`（`sortBlockO`。`sort!` は長さが 2 以上なら並べた列で置き換える）
+  | .ref "Array" a, "sort", [] => arySortBlockO blk a false st
+  | .ref "Array" a, "sort!", [] => arySortBlockO blk a true st
   | .int n, "times", [] => catchBrkO (blockLoop blk (timesNext n) 0 bound st) (fun _ st' => (.ok v, st'))
   -- `(a..b).each { |i| ... }` は a から b まで（`a...b` なら b の手前まで）ブロックを呼び、Range を返す。`map` は値を集めた配列
   | .range a b x, "each", [] => catchBrkO (blockLoop blk (rangeNext a b x) 0 bound st) (fun _ st' => (.ok v, st'))
