@@ -2349,6 +2349,97 @@ theorem strBlockO_eventually {blk : List Value → St → Outcome Value} {BLK : 
     | (revert h; split <;> intro h <;> first | exact catchBrkO_eventually (fun hc => blockLoop_eventually' hb hc) h | exact strUptoO_eventually hb h | exact Eventually.of fun _ => rfl)
     | exact Eventually.of fun _ => rfl
 
+/-! ## ブロックつきの Array#sort・sort!（docs/decisions/2026-12-13-array-rest.md） -/
+
+theorem blkCmpO_congr {blk blk' : List Value → St → Outcome Value} {x y : Value} {st : St}
+    (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) (h : Conv (blkCmpO blk x y st)) :
+    blkCmpO blk' x y st = blkCmpO blk x y st := by
+  rcases hr : blk [x, y] st with ⟨r, s⟩
+  by_cases hc : r = .error .outOfFuel
+  · subst hc; simp [blkCmpO, hr, Conv] at h
+  · unfold blkCmpO; rw [hb [x, y] st (by simp [Conv, hr, hc])]
+
+theorem blkCmpO_eventually {blk : List Value → St → Outcome Value} {BLK : Nat → List Value → St → Outcome Value}
+    {x y : Value} {st : St} (hb : ∀ ws s, Conv (blk ws s) → Eventually (fun F => BLK F ws s = blk ws s))
+    (h : Conv (blkCmpO blk x y st)) : Eventually (fun F => blkCmpO (BLK F) x y st = blkCmpO blk x y st) := by
+  rcases hr : blk [x, y] st with ⟨r, s⟩
+  by_cases hc : r = .error .outOfFuel
+  · subst hc; simp [blkCmpO, hr, Conv] at h
+  · exact (hb [x, y] st (by simp [Conv, hr, hc])).mono fun F hF => by unfold blkCmpO; rw [hF]
+
+theorem blkCmpRowO_congr {blk blk' : List Value → St → Outcome Value} {i : Nat} {x : Value}
+    (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) :
+    ∀ (j : Nat) (ys : List Value) (st : St), Conv (blkCmpRowO blk i x j ys st) →
+      blkCmpRowO blk' i x j ys st = blkCmpRowO blk i x j ys st
+  | _, [], _, _ => rfl
+  | j, y :: ys, st, h => by
+    unfold blkCmpRowO at h ⊢
+    split
+    · exact bindO_congr (fun hc => blkCmpRowO_congr hb (j + 1) ys st hc) (fun _ _ _ _ => rfl) (by simpa [*] using h)
+    · exact bindO_congr (fun hc => blkCmpO_congr hb hc)
+        (fun _ s _ hc => bindO_congr (fun hc' => blkCmpRowO_congr hb (j + 1) ys s hc') (fun _ _ _ _ => rfl) hc)
+        (by simpa [*] using h)
+
+theorem blkCmpRowO_eventually {blk : List Value → St → Outcome Value} {BLK : Nat → List Value → St → Outcome Value}
+    {i : Nat} {x : Value} (hb : ∀ ws s, Conv (blk ws s) → Eventually (fun F => BLK F ws s = blk ws s)) :
+    ∀ (j : Nat) (ys : List Value) (st : St), Conv (blkCmpRowO blk i x j ys st) →
+      Eventually (fun F => blkCmpRowO (BLK F) i x j ys st = blkCmpRowO blk i x j ys st)
+  | _, [], _, _ => Eventually.of fun _ => rfl
+  | j, y :: ys, st, h => by
+    unfold blkCmpRowO at h ⊢
+    split
+    · exact bindO_eventually (K := fun _ r st' => (.ok (0 :: r), st'))
+        (fun hc => blkCmpRowO_eventually hb (j + 1) ys st hc) (fun _ _ _ _ => Eventually.of fun _ => rfl) (by simpa [*] using h)
+    · exact bindO_eventually (fun hc => blkCmpO_eventually hb hc)
+        (fun _ s _ hc => bindO_eventually (K := fun _ r st2 => (.ok (_ :: r), st2))
+          (fun hc' => blkCmpRowO_eventually hb (j + 1) ys s hc') (fun _ _ _ _ => Eventually.of fun _ => rfl) hc)
+        (by simpa [*] using h)
+
+theorem blkCmpTableO_congr {blk blk' : List Value → St → Outcome Value} {all : List Value}
+    (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) :
+    ∀ (i : Nat) (xs : List Value) (st : St), Conv (blkCmpTableO blk all i xs st) →
+      blkCmpTableO blk' all i xs st = blkCmpTableO blk all i xs st
+  | _, [], _, _ => rfl
+  | i, x :: xs, st, h => by
+    unfold blkCmpTableO at h ⊢
+    exact bindO_congr (fun hc => blkCmpRowO_congr hb 0 all st hc)
+      (fun _ s _ hc => bindO_congr (fun hc' => blkCmpTableO_congr hb (i + 1) xs s hc') (fun _ _ _ _ => rfl) hc) h
+
+theorem blkCmpTableO_eventually {blk : List Value → St → Outcome Value} {BLK : Nat → List Value → St → Outcome Value}
+    {all : List Value} (hb : ∀ ws s, Conv (blk ws s) → Eventually (fun F => BLK F ws s = blk ws s)) :
+    ∀ (i : Nat) (xs : List Value) (st : St), Conv (blkCmpTableO blk all i xs st) →
+      Eventually (fun F => blkCmpTableO (BLK F) all i xs st = blkCmpTableO blk all i xs st)
+  | _, [], _, _ => Eventually.of fun _ => rfl
+  | i, x :: xs, st, h => by
+    unfold blkCmpTableO at h ⊢
+    exact bindO_eventually (fun hc => blkCmpRowO_eventually hb 0 all st hc)
+      (fun r s _ hc => bindO_eventually (K := fun _ t st2 => (.ok (r :: t), st2))
+        (fun hc' => blkCmpTableO_eventually hb (i + 1) xs s hc') (fun _ _ _ _ => Eventually.of fun _ => rfl) hc) h
+
+theorem arySortBlockO_congr {blk blk' : List Value → St → Outcome Value} {a : Nat} {bang : Bool} {st : St}
+    (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) (h : Conv (arySortBlockO blk a bang st)) :
+    arySortBlockO blk' a bang st = arySortBlockO blk a bang st := by
+  unfold arySortBlockO sortBlockO at h ⊢
+  split
+  · rename_i hxs
+    rw [hxs] at h
+    exact bindO_congr (fun hc => bindO_congr (fun hc' => blkCmpTableO_congr hb 0 _ st hc') (fun _ _ _ _ => rfl) hc)
+      (fun _ _ _ _ => rfl) h
+  · rfl
+
+theorem arySortBlockO_eventually {blk : List Value → St → Outcome Value} {BLK : Nat → List Value → St → Outcome Value}
+    {a : Nat} {bang : Bool} {st : St} (hb : ∀ ws s, Conv (blk ws s) → Eventually (fun F => BLK F ws s = blk ws s))
+    (h : Conv (arySortBlockO blk a bang st)) :
+    Eventually (fun F => arySortBlockO (BLK F) a bang st = arySortBlockO blk a bang st) := by
+  unfold arySortBlockO sortBlockO at h ⊢
+  split
+  · rename_i hxs
+    rw [hxs] at h
+    exact bindO_eventually (fun hc => bindO_eventually (fun hc' => blkCmpTableO_eventually hb 0 _ st hc')
+        (fun _ _ _ _ => Eventually.of fun _ => rfl) hc)
+      (fun _ _ _ _ => Eventually.of fun _ => rfl) h
+  · exact Eventually.of fun _ => rfl
+
 theorem blockSendO_congr {mode : IntMode} {blk blk' : List Value → St → Outcome Value} {n n' : Nat} {v : Value} {f : String}
     {vs : List Value} {st : St} (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) (hn : n ≤ n')
     (h : Conv (blockSendO mode blk n v f vs st)) : blockSendO mode blk' n' v f vs st = blockSendO mode blk n v f vs st := by
@@ -2369,6 +2460,7 @@ theorem blockSendO_congr {mode : IntMode} {blk blk' : List Value → St → Outc
     | exact stepO_congr hb hn h
     | exact fstepO_congr hb hn h
     | exact stepMoreO_congr hb hn h
+    | exact arySortBlockO_congr hb h
     | rfl
 
 theorem blockSendO_eventually {mode : IntMode} {blk : List Value → St → Outcome Value}
@@ -2394,6 +2486,7 @@ theorem blockSendO_eventually {mode : IntMode} {blk : List Value → St → Outc
     | exact stepO_eventually hb h
     | exact fstepO_eventually hb h
     | exact stepMoreO_eventually hb h
+    | exact arySortBlockO_eventually hb h
     | exact Eventually.of fun _ => rfl
 
 /-! ## yield の補題 -/

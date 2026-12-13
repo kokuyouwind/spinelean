@@ -39,6 +39,7 @@ tests/programs/array_first_last.rb ArrayFirstLast
 tests/programs/array_index_delete.rb ArrayIndexDelete
 tests/programs/array_iter_grow.rb ArrayIterGrow
 tests/programs/array_pages.rb ArrayPages
+tests/programs/array_rest.rb ArrayRest
 tests/programs/array_rev_deep.rb ArrayRevDeep
 tests/programs/array_rev_ewi.rb ArrayRevEwi
 tests/programs/array_shift_uniq.rb ArrayShiftUniq
