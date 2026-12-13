@@ -63,6 +63,7 @@ import SpinelSem.EnumStopIterLemmas
 import SpinelSem.EnumerableLemmas
 import SpinelSem.EnumrChainLemmas
 import SpinelSem.EnumrConsCarryLemmas
+import SpinelSem.EnumrConsCarryMemoLemmas
 import SpinelSem.EnumrConsFreshLemmas
 import SpinelSem.EnumrConsMutateLemmas
 import SpinelSem.EnumrConsNextLemmas
