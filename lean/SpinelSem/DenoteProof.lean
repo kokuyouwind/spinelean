@@ -2334,7 +2334,7 @@ theorem strBlockO_congr {blk blk' : List Value → St → Outcome Value} {n n' a
   unfold strBlockO
   split <;> intro h <;> first
     | exact catchBrkO_congr (blockLoop_congr hb n n' 0 st hn) (fun _ _ _ => rfl) h
-    | (revert h; split <;> intro h <;> first | exact catchBrkO_congr (blockLoop_congr hb n n' 0 st hn) (fun _ _ _ => rfl) h | rfl)
+    | (revert h; split <;> intro h <;> first | exact catchBrkO_congr (blockLoop_congr hb n n' 0 st hn) (fun _ _ _ => rfl) h | exact strUptoO_congr hb hn h | rfl)
     | rfl
 
 theorem strBlockO_eventually {blk : List Value → St → Outcome Value} {BLK : Nat → List Value → St → Outcome Value}
@@ -2346,7 +2346,7 @@ theorem strBlockO_eventually {blk : List Value → St → Outcome Value} {BLK : 
   unfold strBlockO
   split <;> intro h <;> first
     | exact catchBrkO_eventually (fun hc => blockLoop_eventually' hb hc) h
-    | (revert h; split <;> intro h <;> first | exact catchBrkO_eventually (fun hc => blockLoop_eventually' hb hc) h | exact Eventually.of fun _ => rfl)
+    | (revert h; split <;> intro h <;> first | exact catchBrkO_eventually (fun hc => blockLoop_eventually' hb hc) h | exact strUptoO_eventually hb h | exact Eventually.of fun _ => rfl)
     | exact Eventually.of fun _ => rfl
 
 theorem blockSendO_congr {mode : IntMode} {blk blk' : List Value → St → Outcome Value} {n n' : Nat} {v : Value} {f : String}

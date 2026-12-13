@@ -188,6 +188,8 @@ import SpinelSem.StrBlockLemmas
 import SpinelSem.StrBlockOps
 import SpinelSem.StrEditLemmas
 import SpinelSem.StrEditOps
+import SpinelSem.StrMiscLemmas
+import SpinelSem.StrMiscOps
 import SpinelSem.StrQueryLemmas
 import SpinelSem.StrQueryOps
 import SpinelSem.StrSymCompareLemmas

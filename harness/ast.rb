@@ -43,6 +43,7 @@ module SpinelAst
   # Range の overlap? を足した（docs/decisions/2026-12-12-range-methods.md）
   # Integer の ** pow numerator から phase までを足した（next は ENUMERATOR_SENDS にある。docs/decisions/2026-12-13-int-more.md）
   # Integer の digits から gcdlcm までを足した（docs/decisions/2026-12-13-int-arrays.md）
+  # String の dump から append_as_bytes までを足した（docs/decisions/2026-12-13-string-misc.md）
   SENDS = %w[length [] to_s to_i size []= push pop shift unshift prepend insert rotate rotate! to_f floor ceil round call include? member? cover? === first last truncate
              empty? key? has_key? fetch delete keys values sum count min max sort inspect
              << join reverse even? odd? zero? abs chr ord upcase downcase split chars to_sym message <=>
@@ -62,7 +63,8 @@ module SpinelAst
              reverse! succ! next! slice!
              overlap?
              ** pow numerator denominator real? real imag imaginary conj conjugate angle arg phase
-             digits divmod coerce gcd lcm gcdlcm].freeze
+             digits divmod coerce gcd lcm gcdlcm
+             dump dedup encode encode! scrub scrub! valid_encoding? grapheme_clusters append_as_bytes].freeze
   # `to_a` をつけた形だけを読む Enumerator のメソッド
   SLICE_WHEN = %w[chunk_while slice_when chunk].freeze
   # docs/decisions/2026-12-03-enumerator-chunk.md: ブロックなしで呼ぶと Enumerator を返す組み込みのメソッドのうち、
@@ -94,7 +96,9 @@ module SpinelAst
   BUILTIN_ENUM_SENDS = (ENUMERABLE_METHODS + %w[index delete] + ARRAY_BLOCK_METHODS + RANGE_ENUM_METHODS).freeze
   # ブロックつきで読む組み込みメソッド（docs/decisions/2026-11-30-heap-array-block.md ほか）
   # docs/decisions/2026-12-12-string-blocks.md: String の each_byte から gsub まで（意味論の strValBlockO・strBlockO）
-  STRING_BLOCK_SENDS = %w[each_byte each_codepoint each_line bytes chars codepoints lines split scan sub gsub].freeze
+  # each_grapheme_cluster・grapheme_clusters は docs/decisions/2026-12-13-string-misc.md
+  STRING_BLOCK_SENDS = %w[each_byte each_codepoint each_line bytes chars codepoints lines split scan sub gsub
+                          each_grapheme_cluster grapheme_clusters].freeze
   BLOCK_SENDS = (%w[each map times each_pair select filter reject sum count inject reduce each_with_index
                     upto downto each_char each_slice each_with_object step with_index] + STRING_BLOCK_SENDS).freeze
   # 引数をとるブロックつきの組み込みメソッド（`sum(init) { ... }`・`inject(init) { ... }`・
@@ -182,7 +186,9 @@ module SpinelAst
                    between? clamp
                    count delete tr tr_s sub gsub match? byteindex byterindex byteslice hex oct sum bytes codepoints lines partition
                    rpartition scan strip! lstrip! rstrip! chomp! chop! capitalize! swapcase! squeeze! delete_prefix! delete_suffix!
-                   delete! tr! tr_s! sub! gsub! reverse! succ! next! slice! each_byte each_codepoint each_line]
+                   delete! tr! tr_s! sub! gsub! reverse! succ! next! slice! each_byte each_codepoint each_line
+                   dump dedup encode scrub valid_encoding? []= append_as_bytes encode! scrub! grapheme_clusters
+                   each_grapheme_cluster]
   }.freeze
   # 意味論が組み込みの値に持つメソッドの名前の全部: レシーバつきの呼び出しとして読む名前（下の call の最後の分かれ目と block_call）と、
   # 開ける組み込みのクラスのメソッド（OPEN_CLASSES。SENDS にない succ・pred は、同じ名前のメンバーを持つクラスがファイルにあるときに
