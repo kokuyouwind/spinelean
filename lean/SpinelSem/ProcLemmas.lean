@@ -7,6 +7,7 @@ import SpinelSem.BlockCtlLemmas
 - Proc の呼び出し `p.call(vs)` は、メソッド表の呼び出し先を名前 `procCallName` で呼ぶ（`dispatch_proc`）。
   呼び出し先は、Proc の環境に引数を束縛して本体を実行する（`table_proc_call`）
 - `&blk` を受け取るメソッドに Proc を渡す呼び出し（`table_procArg_call`）
+- Proc の `call` に渡したブロックは使われない（`blockDispatchO_proc_call`）。`Hash#to_proc` の Proc（`dispatch_hash_to_proc`）
 
 docs/decisions/2026-11-30-proc.md
 -/
@@ -38,13 +39,27 @@ theorem cassign_plain {x : String} (hx : ∀ a, st.env.lookup x ≠ .ref "%cell"
 /-- Proc の `call` は、呼び出し先を名前 `procCallName` で、Proc を先頭の引数にして呼ぶ。 -/
 theorem dispatch_proc (call : Callee) (p : Nat) (vs : List Value) :
     dispatch call (.ref "Proc" p) "call" vs c st = call procCallName (.ref "Proc" p :: vs) c st := by
-  simp [dispatch, dispatchO, procSendO]
+  simp [dispatch, dispatchO, procSendO, procCallAlias]
 
 /-- Proc の `[]`・`===`・`yield` は `call` と同じ（docs/decisions/2026-12-13-proc-compose-curry.md）。 -/
 theorem dispatch_proc_alias (call : Callee) (p : Nat) (f : String) (vs : List Value)
     (hf : f = "[]" ∨ f = "===" ∨ f = "yield") :
     dispatch call (.ref "Proc" p) f vs c st = call procCallName (.ref "Proc" p :: vs) c st := by
-  rcases hf with rfl | rfl | rfl <;> simp [dispatch, dispatchO, procSendO]
+  rcases hf with rfl | rfl | rfl <;> simp [dispatch, dispatchO, procSendO, procCallAlias]
+
+/-- Proc の `call`・`[]`・`===`・`yield` にブロックを渡しても、ブロックは使われず、ブロックなしの呼び出しと同じ
+（docs/decisions/2026-12-14-proc-block-hash-to-proc.md）。 -/
+theorem blockDispatchO_proc_call {mode : IntMode} {inv : String → List Value → St → Outcome Value} {b : Blk}
+    {bound : Nat} (p : Nat) (f : String) (vs : List Value) (st : St) (hf : procCallAlias f = true) :
+    blockDispatchO mode inv b bound (.ref "Proc" p) f vs st = inv procCallName (.ref "Proc" p :: vs) st := by
+  simp [blockDispatchO, hf]
+
+/-- `h.to_proc` は、引数 `%k` の lambda で本体が `%h[%k]` の Proc を新しい番地に置く
+（docs/decisions/2026-12-14-proc-block-hash-to-proc.md）。 -/
+theorem dispatch_hash_to_proc (call : Callee) (a : Nat) (es : List (Value × Value)) (d : Value) (n : Nat)
+    (ha : hashGet st.heap a = some (es, d, n)) :
+    dispatch call (.ref "Hash" a) "to_proc" [] c st = allocO "Proc" (hashProcObj a) st := by
+  simp [dispatch, dispatchO, enumFallback, builtinEnumPlainNames, hashSendO, hashSendCore, ha]
 
 end Run
 

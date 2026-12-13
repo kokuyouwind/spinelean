@@ -114,13 +114,16 @@ module SpinelAst
   # each_grapheme_cluster・grapheme_clusters は docs/decisions/2026-12-13-string-misc.md
   STRING_BLOCK_SENDS = %w[each_byte each_codepoint each_line bytes chars codepoints lines split scan sub gsub
                           each_grapheme_cluster grapheme_clusters].freeze
+  # Proc の call と別名。渡したブロックは使われない（docs/decisions/2026-12-14-proc-block-hash-to-proc.md）
+  PROC_CALL_SENDS = %w[call [] === yield].freeze
   BLOCK_SENDS = (%w[each map times each_pair select filter reject sum count inject reduce each_with_index
-                    upto downto each_char each_slice each_with_object step with_index] + STRING_BLOCK_SENDS).freeze
+                    upto downto each_char each_slice each_with_object step with_index] + STRING_BLOCK_SENDS +
+                 PROC_CALL_SENDS).freeze
   # 引数をとるブロックつきの組み込みメソッド（`sum(init) { ... }`・`inject(init) { ... }`・
   # `upto(m)`・`downto(m)`・`each_slice(k)`）
   # `each_with_object(memo)`・`step(s)`・`step(m, s)` は（docs/decisions/2026-12-02-enum-more.md）
-  BLOCK_SENDS_WITH_ARGS = %w[sum inject reduce upto downto each_slice each_with_object step with_index
-                             each_line lines split scan sub gsub].freeze
+  BLOCK_SENDS_WITH_ARGS = (%w[sum inject reduce upto downto each_slice each_with_object step with_index
+                             each_line lines split scan sub gsub] + PROC_CALL_SENDS).freeze
   # ブロックの値を使わない組み込みメソッド。（docs/decisions/2026-12-06-enumerator-block-value.md）で
   # each と each_with_index を外した: `[1, 2].map.each { ... }`・`map.with_index(1).each { ... }`・`map.each_with_index { ... }` は
   # Enumerator が覚えた map にブロックの値を返すので、ブロックの最後の文を値を使う位置として読む
