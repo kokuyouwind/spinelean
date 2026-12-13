@@ -99,12 +99,13 @@ theorem dispatch_of_noObj (call : Callee) {v : Value} (h : v.isObj = false) (f :
     (hb : v.builtinSend f = true)
     (h1 : (f = "split") = False := by simp) (h2 : (f = "chars") = False := by simp)
     (h3 : (f = "dup") = False := by simp) (h4 : (f = "%str_new") = False := by simp)
-    (h5 : strArrNames.contains f = false := by decide) (hn : rangeNArg f vs = false := by simp [rangeNArg]) :
+    (h5 : strArrNames.contains f = false := by decide) (hn : rangeNArg f vs = false := by simp [rangeNArg])
+    (h6 : reHashArgs f vs = false := by simp) :
     dispatch call v f vs c st = liftE st (evalSend c.mode v f vs) := by
   cases v with
   | int n => exact dispatchO_int _ _ _ _ _ _ hb
   | float x => exact dispatchO_float _ _ _ _ _ _ hb
-  | str s => exact dispatchO_str _ _ _ _ _ _ h1 h2 hb h3 h4 h5
+  | str s => exact dispatchO_str _ _ _ _ _ _ h1 h2 hb h3 h4 h5 h6
   | obj _ _ => simp at h
   | ref _ _ => simp at h
   | range x y z =>
@@ -148,8 +149,10 @@ theorem dispatch_cmp (call : Callee) (v : Value) (w : Value) (hv : v.isObj = fal
 theorem dispatch_str (call : Callee) (s : String) (f : String) (vs : List Value)
     (h1 : (f = "split") = False := by simp) (h2 : (f = "chars") = False := by simp)
     (hb : isBuiltinMethod "String" f = true := by decide) (h3 : (f = "dup") = False := by simp)
-    (h4 : (f = "%str_new") = False := by simp) (h5 : strArrNames.contains f = false := by decide) :
-    dispatch call (.str s) f vs c st = liftE st (evalSend c.mode (.str s) f vs) := dispatchO_str _ _ _ _ _ _ h1 h2 hb h3 h4 h5
+    (h4 : (f = "%str_new") = False := by simp) (h5 : strArrNames.contains f = false := by decide)
+    (h6 : reHashArgs f vs = false := by simp) :
+    dispatch call (.str s) f vs c st = liftE st (evalSend c.mode (.str s) f vs) :=
+  dispatchO_str _ _ _ _ _ _ h1 h2 hb h3 h4 h5 h6
 /-- 配列を作る String のメソッド（`split`・`chars`）。 -/
 theorem dispatch_str_alloc (call : Callee) (s : String) (f : String) (vs : List Value)
     (hf : f = "split" ∨ f = "chars" := by simp) :

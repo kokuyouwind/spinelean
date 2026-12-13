@@ -216,8 +216,13 @@ theorem dispatchO_of_userTarget {mode : IntMode} {inv : String → List Value �
         have h5 : strArrNames.contains f = false := by
           rw [Bool.eq_false_iff]; intro h5
           simp only [strArrNames, List.contains_iff_mem, List.mem_cons, List.mem_nil_iff, or_false] at h5
-          rcases h5 with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> simp [isBuiltinMethod, builtinMethodNames] at hb
-        simp only [dispatchO, primSendO, Value.className, h3, h4, h5, hb, hf, hfr, Bool.false_eq_true, or_self, ite_false]
+          rcases h5 with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> simp [isBuiltinMethod, builtinMethodNames] at hb
+        -- Hash で置き換える `sub`・`gsub` も組み込みのメソッド
+        have h6 : reHashArgs f vs = false := by
+          rw [Bool.eq_false_iff]; intro h6
+          simp only [reHashArgs, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at h6
+          rcases h6.1 with rfl | rfl <;> simp [isBuiltinMethod, builtinMethodNames] at hb
+        simp only [dispatchO, primSendO, Value.className, h3, h4, h5, h6, hb, hf, hfr, Bool.false_eq_true, or_self, ite_false]
         simp only [or_false]
         simp only [h1, ↓reduceIte]
       · simp [hb] at h

@@ -179,86 +179,109 @@ def reClassItems : Nat → List Char → List ReItem → Option (List ReItem × 
             | none => none
         | _ => reClassItems fuel r (.ch a :: acc)
 
+/-- 名前つきの組の名前を、閉じる記号 `close` まで読む（英字か `_` で始まり、英字・数字・`_` が続く）。読めなければ none。 -/
+def reGroupName (close : Char) (cs : List Char) : Option (String × List Char) :=
+  let nm := cs.takeWhile reIsWord
+  match cs.drop nm.length, nm with
+  | c :: r, d :: _ => if c == close && !reIsDigit d then some (String.ofList nm, r) else none
+  | _, _ => none
+
 mutual
-/-- `|` で並べたもの。返すのは木と、残りの文字と、それまでに開いた組の数。 -/
-def reAlt : Nat → List Char → Nat → Option (ReNode × List Char × Nat)
+/-- `|` で並べたもの。返すのは木と、残りの文字と、それまでに開いた組の名前の並び（名前のない組は `""`）。
+`named` なら名前のない `(...)` は組にしない（Onigmo は名前つきの組があると `(...)` を数えない）。 -/
+def reAlt (named : Bool) : Nat → List Char → List String → Option (ReNode × List Char × List String)
   | 0, _, _ => none
-  | fuel + 1, cs, ng =>
-    match reCat fuel cs ng [] with
+  | fuel + 1, cs, ns =>
+    match reCat named fuel cs ns [] with
     | none => none
-    | some (a, r, ng) =>
+    | some (a, r, ns) =>
       match r with
       | '|' :: r =>
-        match reAlt fuel r ng with
-        | some (.alt bs, r, ng) => some (.alt (a :: bs), r, ng)
-        | some (b, r, ng) => some (.alt [a, b], r, ng)
+        match reAlt named fuel r ns with
+        | some (.alt bs, r, ns) => some (.alt (a :: bs), r, ns)
+        | some (b, r, ns) => some (.alt [a, b], r, ns)
         | none => none
-      | _ => some (a, r, ng)
+      | _ => some (a, r, ns)
 
 /-- 続けて並べたもの（`|`・`)`・終わりまで）。 -/
-def reCat : Nat → List Char → Nat → List ReNode → Option (ReNode × List Char × Nat)
+def reCat (named : Bool) : Nat → List Char → List String → List ReNode → Option (ReNode × List Char × List String)
   | 0, _, _, _ => none
-  | fuel + 1, cs, ng, acc =>
+  | fuel + 1, cs, ns, acc =>
     match cs with
-    | [] => some (.cat acc.reverse, [], ng)
-    | '|' :: _ => some (.cat acc.reverse, cs, ng)
-    | ')' :: _ => some (.cat acc.reverse, cs, ng)
+    | [] => some (.cat acc.reverse, [], ns)
+    | '|' :: _ => some (.cat acc.reverse, cs, ns)
+    | ')' :: _ => some (.cat acc.reverse, cs, ns)
     | _ =>
-      match reAtom fuel cs ng with
+      match reAtom named fuel cs ns with
       | none => none
-      | some (a, r, ng) =>
+      | some (a, r, ns) =>
         match reQuant r with
         | none => none
-        | some none => reCat fuel r ng (a :: acc)
+        | some none => reCat named fuel r ns (a :: acc)
         | some (some ((m, mx), g, r)) =>
           -- 繰り返しの後ろにまた繰り返しの記号（`a**`）は読まない
           match reQuant r with
-          | some none => reCat fuel r ng (.rep a m mx g :: acc)
+          | some none => reCat named fuel r ns (.rep a m mx g :: acc)
           | _ => none
 
 /-- 1つのもの（繰り返しの記号の前）。 -/
-def reAtom : Nat → List Char → Nat → Option (ReNode × List Char × Nat)
+def reAtom (named : Bool) : Nat → List Char → List String → Option (ReNode × List Char × List String)
   | 0, _, _ => none
-  | fuel + 1, cs, ng =>
+  | fuel + 1, cs, ns =>
+    -- 組を開く: 番号は開いた順（名前の並びの長さ）。同じ名前を2度使うものは読まない
+    let open_ (nm : String) (r : List Char) : Option (ReNode × List Char × List String) :=
+      if nm != "" && ns.contains nm then none
+      else
+        let ns1 := ns ++ [nm]
+        match reAlt named fuel r ns1 with
+        | some (a, ')' :: r, ns2) => some (.group (some ns1.length) a, r, ns2)
+        | _ => none
     match cs with
     | [] => none
     | '(' :: '?' :: ':' :: r =>
-      match reAlt fuel r ng with
-      | some (a, ')' :: r, ng) => some (.group none a, r, ng)
+      match reAlt named fuel r ns with
+      | some (a, ')' :: r, ns) => some (.group none a, r, ns)
       | _ => none
+    | '(' :: '?' :: '<' :: r => (reGroupName '>' r).bind (fun (nm, r) => open_ nm r)
+    | '(' :: '?' :: '\'' :: r => (reGroupName '\'' r).bind (fun (nm, r) => open_ nm r)
     | '(' :: '?' :: _ => none
     | '(' :: r =>
-      match reAlt fuel r (ng + 1) with
-      | some (a, ')' :: r, ng2) => some (.group (some (ng + 1)) a, r, ng2)
-      | _ => none
-    | '[' :: '^' :: r => (reClassItems (r.length + 1) r []).map (fun (its, r) => (.cls true its, r, ng))
-    | '[' :: r => (reClassItems (r.length + 1) r []).map (fun (its, r) => (.cls false its, r, ng))
-    | '.' :: r => some (.any, r, ng)
-    | '^' :: r => some (.bol, r, ng)
-    | '$' :: r => some (.eol, r, ng)
+      if named then
+        match reAlt named fuel r ns with
+        | some (a, ')' :: r, ns) => some (.group none a, r, ns)
+        | _ => none
+      else open_ "" r
+    | '[' :: '^' :: r => (reClassItems (r.length + 1) r []).map (fun (its, r) => (.cls true its, r, ns))
+    | '[' :: r => (reClassItems (r.length + 1) r []).map (fun (its, r) => (.cls false its, r, ns))
+    | '.' :: r => some (.any, r, ns)
+    | '^' :: r => some (.bol, r, ns)
+    | '$' :: r => some (.eol, r, ns)
     | '\\' :: d :: r =>
-      if d == 'A' then some (.bos, r, ng)
-      else if d == 'z' then some (.eos, r, ng)
-      else if d == 'Z' then some (.eosNl, r, ng)
-      else if d == 'b' then some (.wordB true, r, ng)
-      else if d == 'B' then some (.wordB false, r, ng)
+      if d == 'A' then some (.bos, r, ns)
+      else if d == 'z' then some (.eos, r, ns)
+      else if d == 'Z' then some (.eosNl, r, ns)
+      else if d == 'b' then some (.wordB true, r, ns)
+      else if d == 'B' then some (.wordB false, r, ns)
       else match reClassEsc d with
-        | some it => some (.cls false [it], r, ng)
-        | none => (reCharEsc d).map (fun e => (.ch e, r, ng))
+        | some it => some (.cls false [it], r, ns)
+        | none => (reCharEsc d).map (fun e => (.ch e, r, ns))
     | c :: r =>
       if c == '*' ∨ c == '+' ∨ c == '?' ∨ c == '{' ∨ c == '}' ∨ c == ']' ∨ c == ')' ∨ c == '\\' then none
-      else some (.ch c, r, ng)
+      else some (.ch c, r, ns)
 end
 
-/-- 正規表現の中身を読む。返すのは木と組の数。印字できる ASCII（空白から `~` まで）でない文字を含むものと、
+/-- 正規表現の中身を読む。返すのは木と組の名前の並び（名前つきの組がなければ、組の数だけの `""`）。
+名前つきの組があれば、名前のない `(...)` を組にしないで読み直す。印字できる ASCII（空白から `~` まで）でない文字を含むものと、
 読めない書き方は none。 -/
-def reParse (src : String) : Option (ReNode × Nat) :=
+def reParse (src : String) : Option (ReNode × List String) :=
   let cs := src.toList
-  if !cs.all (fun c => 32 ≤ c.toNat && c.toNat < 127) then none
-  else
-    match reAlt (4 * cs.length + 8) cs 0 with
-    | some (n, [], ng) => some (n, ng)
+  let go (named : Bool) := match reAlt named (4 * cs.length + 8) cs [] with
+    | some (n, [], ns) => some (n, ns)
     | _ => none
+  if !cs.all (fun c => 32 ≤ c.toNat && c.toNat < 127) then none
+  else match go false with
+    | some (n, ns) => if ns.any (· != "") then go true else some (n, ns)
+    | none => none
 
 /-! ## 照合 -/
 
@@ -370,17 +393,24 @@ def reSearch (n : ReNode) (ng : Nat) (cx : ReCtx) (start : Nat) : Option (Option
 /-- オプションの数（`Regexp::IGNORECASE` = 1、`EXTENDED` = 2、`MULTILINE` = 4）のうち、扱うもの。 -/
 def reOptsOk (o : Int) : Bool := o == 0 || o == 1 || o == 4 || o == 5
 
-/-- 読んだ正規表現: 木・組の数・`i`・`m`。 -/
+/-- 読んだ正規表現: 木・組の数・`i`・`m` と、組の名前（名前つきの組がなければ空。あれば組の順の名前）。 -/
 structure ReProg where
   node : ReNode
   ng : Nat
   icase : Bool
   multi : Bool
+  names : List String := []
 
 /-- 中身とオプションから読む。 -/
 def reCompile (src : String) (o : Int) : Option ReProg :=
   if !reOptsOk o then none
-  else (reParse src).map (fun (n, ng) => ⟨n, ng, o == 1 || o == 5, o == 4 || o == 5⟩)
+  else (reParse src).map (fun (n, ns) =>
+    { node := n, ng := ns.length, icase := o == 1 || o == 5, multi := o == 4 || o == 5,
+      names := if ns.any (· != "") then ns else [] })
+
+/-- 組の名前の番号（1から）。名前つきの組がない正規表現や、ない名前は none。 -/
+def reNameIdx (names : List String) (nm : String) : Option Nat :=
+  (names.idxOf? nm).map (· + 1)
 
 /-- 文字の並び s の位置 start から探す（`none` は決めない、`some none` は当たらない）。 -/
 def ReProg.exec (p : ReProg) (s : List Char) (start : Nat) : Option (Option ReCaps) :=
@@ -395,23 +425,53 @@ def capStr (s : List Char) (caps : ReCaps) (g : Nat) : Option (List Char) :=
 /-- 全体の始まりと終わり。 -/
 def capWhole (caps : ReCaps) : Nat × Nat := (caps[0]?.getD none).getD (0, 0)
 
-/-- 置き換えの文字列（`sub`・`gsub` の2つ目の引数）の `\0`〜`\9`・`\&`・`` \` ``・`\'`・`\\` を、当たったところで埋める
-（CRuby の `rb_reg_regsub`）。`\k`（名前つきの組）と `\+` は扱わない（none）。ほかの `\c` はそのまま。 -/
-def reSubst (s : List Char) (caps : ReCaps) : List Char → Option (List Char)
-  | [] => some []
+/-- 置き換えで起きる例外（クラスとメッセージ）。 -/
+abbrev ReExc := String × String
+
+/-- 組の名前がないときの例外（CRuby の `name_to_backref_error`）。 -/
+def reNameErr (nm : String) : ReExc := ("IndexError", "undefined group name reference: " ++ nm)
+
+/-- 組の最後の当たったもの（`\+`。なければ 0）。 -/
+def reLastCap (caps : ReCaps) : Nat :=
+  match ((List.range caps.length).reverse.filter (fun g => 0 < g ∧ (caps[g]?.getD none).isSome)).head? with
+  | some g => g
+  | none => 0
+
+/-- 置き換えの文字列（`sub`・`gsub` の2つ目の引数）の `\0`〜`\9`・`\&`・`` \` ``・`\'`・`\\`・`\k<名前>`・`\+` を、
+当たったところで埋める（CRuby の `rb_reg_regsub`）。名前つきの組のある正規表現（`names` が空でない）では `\1`〜`\9` は
+何も出さない。`\k<名前>` のない名前は IndexError、`>` で閉じない `\k<` は RuntimeError。ほかの `\c` はそのまま。 -/
+def reSubst (names : List String) (s : List Char) (caps : ReCaps) : List Char → Except ReExc (List Char)
+  | [] => .ok []
   | '\\' :: c :: r =>
-    let rest := reSubst s caps r
+    let rest := reSubst names s caps r
     let (b, e) := capWhole caps
+    let grp (g : Nat) : Except ReExc (List Char) := rest.map (fun t => (capStr s caps g).getD [] ++ t)
     if reIsDigit c then
-      let g := c.toNat - '0'.toNat
-      rest.map (fun t => (capStr s caps g).getD [] ++ t)
-    else if c == '&' then rest.map (fun t => (capStr s caps 0).getD [] ++ t)
+      if c != '0' && !names.isEmpty then rest else grp (c.toNat - '0'.toNat)
+    else if c == '&' then grp 0
     else if c == '`' then rest.map (fun t => s.take b ++ t)
     else if c == '\'' then rest.map (fun t => s.drop e ++ t)
     else if c == '\\' then rest.map (fun t => '\\' :: t)
-    else if c == 'k' || c == '+' then none
+    else if c == '+' then (if reLastCap caps == 0 then rest else grp (reLastCap caps))
+    else if c == 'k' then
+      match r with
+      | '<' :: r2 =>
+        let nm := r2.takeWhile (· != '>')
+        match _h : r2.drop nm.length with
+        | '>' :: r3 =>
+          match reNameIdx names (String.ofList nm) with
+          | some g => (reSubst names s caps r3).map (fun t => (capStr s caps g).getD [] ++ t)
+          | none => .error (reNameErr (String.ofList nm))
+        | _ => .error ("RuntimeError", "invalid group name reference format")
+      | _ => rest.map (fun t => '\\' :: 'k' :: t)
     else rest.map (fun t => '\\' :: c :: t)
-  | c :: r => (reSubst s caps r).map (c :: ·)
+  | c :: r => (reSubst names s caps r).map (c :: ·)
+termination_by cs => cs.length
+decreasing_by
+  all_goals simp_wf
+  all_goals first
+    | omega
+    | (have := congrArg List.length _h; simp at this; omega)
 
 /-- 当たったところを順に集める（`gsub`・`scan` の進め方: 空に当たったら1文字進める）。
 返すのは当たったところの組の並び。`none` は決めない。 -/
@@ -429,59 +489,82 @@ def reAllFrom (p : ReProg) (s : List Char) : Nat → Nat → Option (List ReCaps
 /-- 文字の並び s で当たるところすべて。 -/
 def reAll (p : ReProg) (s : List Char) : Option (List ReCaps) := reAllFrom p s (s.length + 2) 0
 
-/-- `gsub` の組み立て: 前の終わり `off` から次の当たりまでをそのまま、当たったところを `rep` で置き換える（CRuby の `str_gsub`）。 -/
-def reGsubPieces (s : List Char) (rep : ReCaps → Option (List Char)) : Nat → List ReCaps → Option (List Char)
-  | off, [] => some (s.drop off)
-  | off, caps :: cs =>
+/-- `gsub` の組み立て: 前の終わり `off` から次の当たりまでをそのまま、当たったところを置き換えの文字の並びにする
+（CRuby の `str_gsub`）。並びは当たったところとその置き換えの組。 -/
+def reGsubPieces (s : List Char) : Nat → List (ReCaps × List Char) → List Char
+  | off, [] => s.drop off
+  | off, (caps, t) :: cs =>
     let (b, e) := capWhole caps
-    match rep caps with
-    | none => none
-    | some t =>
-      if b == e then
-        -- 空に当たったら、その後ろの1文字を写して進める（末尾なら終わり）
-        if s.length ≤ e then some ((s.drop off).take (b - off) ++ t)
-        else (reGsubPieces s rep (e + 1) cs).map (fun r => (s.drop off).take (b - off) ++ t ++ (s.drop e).take 1 ++ r)
-      else (reGsubPieces s rep e cs).map (fun r => (s.drop off).take (b - off) ++ t ++ r)
+    if b == e then
+      -- 空に当たったら、その後ろの1文字を写して進める（末尾なら終わり）
+      if s.length ≤ e then (s.drop off).take (b - off) ++ t
+      else (s.drop off).take (b - off) ++ t ++ (s.drop e).take 1 ++ reGsubPieces s (e + 1) cs
+    else (s.drop off).take (b - off) ++ t ++ reGsubPieces s e cs
 
-/-- `s.gsub(re, t)`。 -/
-def reGsub (p : ReProg) (s t : List Char) : Option (List Char) :=
-  (reAll p s).bind (reGsubPieces s (fun caps => reSubst s caps t) 0)
+/-- 当たったところを置き換えの文字列 t で置き換える（`sub` は最初の1つだけ）。`none` は決めない。 -/
+def reSubAll (p : ReProg) (all : Bool) (s t : List Char) : Option (Except ReExc (List Char)) :=
+  let ms := if all then reAll p s else (p.exec s 0).map (fun r => r.toList)
+  ms.map (fun ms => (ms.mapM (fun caps => (reSubst p.names s caps t).map (caps, ·))).map (reGsubPieces s 0))
 
-/-- `s.sub(re, t)`。 -/
-def reSub (p : ReProg) (s t : List Char) : Option (List Char) :=
-  match p.exec s 0 with
-  | none => none
-  | some none => some s
-  | some (some caps) =>
-    let (b, e) := capWhole caps
-    (reSubst s caps t).map (fun r => s.take b ++ r ++ s.drop e)
+/-- 当たったところ（`sub` は最初の1つだけ）。`gsub`・`sub` のブロックと Hash の置き換えが使う。`none` は決めない。 -/
+def reHits (p : ReProg) (all : Bool) (s : List Char) : Option (List ReCaps) :=
+  if all then reAll p s else (p.exec s 0).map (fun r => r.toList)
 
-/-- `split(re)` の区切り（CRuby の `rb_str_split_m` の正規表現の場合、limit なし）。`beg` はまだ出していない部分の始まり、
-`start` は探し始め、`lastNull` は前に空に当たって1文字進めたか。返すのは出す部分（後ろの空の部分を消す前）。 -/
-def reSplitFrom (p : ReProg) (s : List Char) : Nat → Nat → Nat → Bool → Option (List (List Char))
-  | 0, _, _, _ => none
-  | fuel + 1, beg, start, lastNull =>
-    let tail := if s.length > beg then [s.drop beg] else []
+/-- 位置 `start` から左へ、最初に当たる始まりを探す（`rindex`・`rpartition`。CRuby の `rb_reg_search` の後ろ向き）。
+始まりを決めたあとの照合はふつうと同じ。`none` は決めない、`some none` は当たらない。 -/
+def reSearchBack (n : ReNode) (ng : Nat) (cx : ReCtx) : Nat → Option (Option ReCaps)
+  | 0 =>
+    match reMatchAt n ng cx 0 with
+    | .ok j c => some (some (c.set 0 (some (0, j))))
+    | .stuck => none
+    | .fail => some none
+  | i + 1 =>
+    match reMatchAt n ng cx (i + 1) with
+    | .ok j c => some (some (c.set 0 (some (i + 1, j))))
+    | .stuck => none
+    | .fail => reSearchBack n ng cx i
+
+/-- 文字の並び s の位置 start（長さより後ろなら長さ）から左へ探す。 -/
+def ReProg.execBack (p : ReProg) (s : List Char) (start : Nat) : Option (Option ReCaps) :=
+  reSearchBack p.node p.ng ⟨s, p.icase, p.multi⟩ (min start s.length)
+
+/-- `split(re, limit)` の区切り（CRuby の `rb_str_split_m` の正規表現の場合）。`beg` はまだ出していない部分の始まり、
+`start` は探し始め、`lastNull` は前に空に当たって1文字進めたか、`i` は出した区切りの数に1を足したもの、`lim` は正の limit
+（0 なら limit なし）。返すのは出した部分（組も入る）と、最後の部分の始まり。 -/
+def reSplitLoop (p : ReProg) (s : List Char) (lim : Nat) :
+    Nat → Nat → Nat → Bool → Nat → Option (List (List Char) × Nat)
+  | 0, _, _, _, _ => none
+  | fuel + 1, beg, start, lastNull, i =>
     match p.exec s start with
     | none => none
-    | some none => some tail
+    | some none => some ([], beg)
     | some (some caps) =>
       let (b, e) := capWhole caps
       let groups := (List.range p.ng).filterMap (fun g => capStr s caps (g + 1))
+      -- 部分 piece を出して、beg と start を進める（limit に届いたら終わり）
+      let emit (piece : List Char) (beg' start' : Nat) : Option (List (List Char) × Nat) :=
+        if 0 < lim ∧ lim ≤ i + 1 then some (piece :: groups, beg')
+        else (reSplitLoop p s lim fuel beg' start' false (i + 1)).map (fun (r, z) => (piece :: groups ++ r, z))
       if start == b ∧ b == e then
-        if s.isEmpty then some [[]]
-        else if lastNull then
-          ((reSplitFrom p s fuel start start false).map (fun r => (s.drop beg).take 1 :: groups ++ r))
-        else reSplitFrom p s fuel beg (start + 1) true
-      else
-        (reSplitFrom p s fuel e e false).map (fun r => (s.drop beg).take (b - beg) :: groups ++ r)
+        if lastNull then emit ((s.drop beg).take 1) start start
+        else reSplitLoop p s lim fuel beg (start + 1) true i
+      else emit ((s.drop beg).take (b - beg)) e e
 
 /-- 後ろの空の部分を消す。 -/
 def dropTrailingEmpty (xs : List (List Char)) : List (List Char) :=
   (xs.reverse.dropWhile (·.isEmpty)).reverse
 
+/-- `s.split(re, lim)`（`lim` = 0 は limit なしと同じ）。limit が 1 なら全体（空なら空の配列）。正の limit は区切りの数を
+`lim - 1` までにして、残りを（空でも）最後に出す。負の limit は後ろの空の部分を消さない。 -/
+def reSplitN (p : ReProg) (s : List Char) (lim : Int) : Option (List (List Char)) :=
+  if lim == 1 then some (if s.isEmpty then [] else [s])
+  else
+    let limN := if 1 < lim then lim.toNat else 0
+    (reSplitLoop p s limN (2 * s.length + 4) 0 0 false 1).map (fun (xs, beg) =>
+      let xs := if !s.isEmpty ∧ (0 < limN ∨ beg < s.length ∨ lim < 0) then xs ++ [s.drop beg] else xs
+      if lim == 0 then dropTrailingEmpty xs else xs)
+
 /-- `s.split(re)`。 -/
-def reSplit (p : ReProg) (s : List Char) : Option (List (List Char)) :=
-  (reSplitFrom p s (2 * s.length + 4) 0 0 false).map dropTrailingEmpty
+def reSplit (p : ReProg) (s : List Char) : Option (List (List Char)) := reSplitN p s 0
 
 end SpinelSem
