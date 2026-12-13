@@ -749,6 +749,37 @@ theorem invokeBlockO_eventually {mode : IntMode} {ms : Methods} {run : MethodDef
 
 /-! ### Proc の呼び出し -/
 
+theorem procSendO_congr {inv inv' : String → List Value → St → Outcome Value} {a : Nat} {f : String} {vs : List Value}
+    {st : St} (hi : ∀ g ws s, Conv (inv g ws s) → inv' g ws s = inv g ws s) (h : Conv (procSendO inv a f vs st)) :
+    procSendO inv' a f vs st = procSendO inv a f vs st := by
+  unfold procSendO at h ⊢
+  by_cases hc : f = "call" ∨ f = "[]" ∨ f = "===" ∨ f = "yield"
+  · rw [if_pos hc] at h; rw [if_pos hc, if_pos hc]; exact hi _ _ _ h
+  · rw [if_neg hc, if_neg hc]
+
+theorem procSendO_eventually {inv : String → List Value → St → Outcome Value}
+    {I : Nat → String → List Value → St → Outcome Value} {a : Nat} {f : String} {vs : List Value} {st : St}
+    (hi : ∀ g ws s, Conv (inv g ws s) → Eventually (fun F => I F g ws s = inv g ws s))
+    (h : Conv (procSendO inv a f vs st)) :
+    Eventually (fun F => procSendO (I F) a f vs st = procSendO inv a f vs st) := by
+  unfold procSendO at h ⊢
+  by_cases hc : f = "call" ∨ f = "[]" ∨ f = "===" ∨ f = "yield"
+  · rw [if_pos hc] at h; exact (hi _ _ _ h).mono fun F hF => by rw [if_pos hc, if_pos hc, hF]
+  · exact Eventually.of fun _ => by rw [if_neg hc, if_neg hc]
+
+theorem procBodyO_congr {run run' : MethodDef → St → Outcome Value} {body : Expr} {env : Env} {st : St}
+    (hr : ∀ m s, Conv (run m s) → run' m s = run m s) (h : Conv (procBodyO run body env st)) :
+    procBodyO run' body env st = procBodyO run body env st := by
+  unfold procBodyO at h ⊢
+  rw [hr _ _ (conv_of_restoreMatch h)]
+
+theorem procBodyO_eventually {run : MethodDef → St → Outcome Value}
+    {R : Nat → MethodDef → St → Outcome Value} {body : Expr} {env : Env} {st : St}
+    (hr : ∀ m s, Conv (run m s) → Eventually (fun F => R F m s = run m s)) (h : Conv (procBodyO run body env st)) :
+    Eventually (fun F => procBodyO (R F) body env st = procBodyO run body env st) := by
+  unfold procBodyO at h ⊢
+  exact (hr _ _ (conv_of_restoreMatch h)).mono fun F hF => by rw [hF]
+
 theorem invokeProcO_congr {mode : IntMode} {run run' : MethodDef → St → Outcome Value} {vs : List Value} {st : St}
     (hr : ∀ m s, Conv (run m s) → run' m s = run m s) (h : Conv (invokeProcO mode run vs st)) :
     invokeProcO mode run' vs st = invokeProcO mode run vs st := by
@@ -776,6 +807,15 @@ theorem invokeProcO_congr {mode : IntMode} {run run' : MethodDef → St → Outc
           exact excO_congr (fun h => handleO_congr
             (fun hc => withHomeO_congr (fun s hs' => by rw [hr _ _ (conv_of_retSel hs')]) hc)
             (fun _ _ _ => rfl) (fun _ _ _ => rfl) h) h
+    | procComp lam p q =>
+      simp only at h ⊢
+      exact procBodyO_congr hr h
+    | procCurry lam n p got =>
+      simp only at h ⊢
+      by_cases hl : (((got ++ ws).length : Int) < n)
+      · simp only [hl, ite_true]
+      · simp only [hl, ite_false] at h ⊢
+        exact procBodyO_congr hr h
     | _ => rfl
 
 theorem invokeProcO_eventually {mode : IntMode} {run : MethodDef → St → Outcome Value}
@@ -809,6 +849,15 @@ theorem invokeProcO_eventually {mode : IntMode} {run : MethodDef → St → Outc
             (fun hc => withHomeO_eventually (K := fun F' s => (if lam then catchRetO else retToO (procRetErr env a)) (R F' _ s))
               (fun s hs' => (hr _ _ (conv_of_retSel hs')).mono fun F' hF => by simp only [hF]) hc)
             (fun _ _ _ => Eventually.of fun _ => rfl) (fun _ _ _ => Eventually.of fun _ => rfl) h) h
+    | procComp lam p q =>
+      simp only at h ⊢
+      exact procBodyO_eventually hr h
+    | procCurry lam n p got =>
+      simp only at h ⊢
+      by_cases hl : (((got ++ ws).length : Int) < n)
+      · exact Eventually.of fun _ => by simp only [hl, ite_true]
+      · simp only [hl, ite_false] at h ⊢
+        exact procBodyO_eventually hr h
     | _ => exact Eventually.of fun _ => rfl
 
 theorem invokeProcArgO_congr {mode : IntMode} {ms : Methods} {run run' : MethodDef → St → Outcome Value} {g : String}
@@ -1281,12 +1330,8 @@ theorem dispatchO_congr {mode : IntMode} {inv inv' : String → List Value → S
         split
         · rename_i hp
           subst hp
-          simp only [ite_true] at h
-          split
-          · rename_i hf
-            simp only [hf, ite_true] at h
-            exact hi _ _ _ h
-          · rfl
+          simp only [ite_true] at h ⊢
+          exact procSendO_congr hi h
         · rename_i hp
           simp only [hp, ite_false] at h
           split
@@ -1375,12 +1420,8 @@ theorem dispatchO_eventually {mode : IntMode} {inv : String → List Value → S
         split
         · rename_i hp
           subst hp
-          simp only [ite_true] at h
-          split
-          · rename_i hf
-            simp only [hf, ite_true] at h
-            exact hi _ _ _ h
-          · exact Eventually.of fun _ => rfl
+          simp only [ite_true] at h ⊢
+          exact procSendO_eventually hi h
         · rename_i hp
           simp only [hp, ite_false] at h
           split

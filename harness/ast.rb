@@ -46,6 +46,7 @@ module SpinelAst
   # Integer・Float の rect rectangular polar を足した（Float の divmod coerce は上と同じ名前。docs/decisions/2026-12-13-float-arrays.md）
   # String の dump から append_as_bytes までを足した（docs/decisions/2026-12-13-string-misc.md）
   # 正規表現の match と、Regexp・MatchData のメソッドの source から regexp までを足した（docs/decisions/2026-12-13-regexp.md）
+  # Proc の arity から yield までを足した（<< >> [] === は上と同じ名前。docs/decisions/2026-12-13-proc-compose-curry.md）
   SENDS = %w[length [] to_s to_i size []= push pop shift unshift prepend insert rotate rotate! to_f floor ceil round call include? member? cover? === first last truncate
              empty? key? has_key? fetch delete keys values sum count min max sort inspect
              << join reverse even? odd? zero? abs chr ord upcase downcase split chars to_sym message <=>
@@ -70,7 +71,8 @@ module SpinelAst
              rect rectangular polar
              dump dedup encode encode! scrub scrub! valid_encoding? grapheme_clusters append_as_bytes
              match source options casefold? fixed_encoding? names named_captures pre_match post_match captures
-             offset byteoffset match_length string regexp].freeze
+             offset byteoffset match_length string regexp
+             arity lambda? parameters curry to_proc yield].freeze
   # `to_a` をつけた形だけを読む Enumerator のメソッド
   SLICE_WHEN = %w[chunk_while slice_when chunk].freeze
   # docs/decisions/2026-12-03-enumerator-chunk.md: ブロックなしで呼ぶと Enumerator を返す組み込みのメソッドのうち、
@@ -437,7 +439,8 @@ module SpinelAst
   # そこで、`$~`・`$1`・`$&` などを読むメソッドの本体（とトップレベル）では、隠れたローカル変数 `$~` に持つ: 本体の最初に
   # `$~ = nil` を置き、`a =~ b` を `($~ = a.%tilde(b)) ? $~.begin(0) : nil`、`a.match(...)` を `$~ = a.%match_md(...)` に読む。
   # `$~` を書く組み込みのメソッドはほかにもある（sub・gsub・scan・split・index など）ので、そのスコープではそれらの名前の
-  # 呼び出しを読まない（ユーザーのクラスのメソッドも含めて、名前で断る）。Proc の本体はとらえる変数の解析が `$~` を知らないので、
+  # 呼び出しを読まない（ユーザーのクラスのメソッドも含めて、名前で断る）。ただしブロックのない sub・gsub・sub!・gsub!・scan は
+  # `$~` に残すものを求める形に読む（re_last_call）。Proc の本体はとらえる変数の解析が `$~` を知らないので、
   # そのスコープの Proc の中の `=~`・`match`・`$~` も読まない。`$~` を読まないスコープの `a =~ b` も同じ形に読む（`$~` は使われない）。
   RE_SETTERS = %w[sub gsub sub! gsub! scan split index rindex slice slice! partition rpartition start_with? ===
                   byteindex byterindex grep grep_v slice_before slice_after].freeze
@@ -486,6 +489,43 @@ module SpinelAst
     raise Unsupported, "#{node.name} in a method that reads $~ or $1 (it also sets $~) (#{loc(node)})"
   end
 
+  # `$~` を読むスコープの、ブロックのない `s.sub(p, t)`・`gsub`・`sub!`・`gsub!`・`s.scan(p)`（docs/decisions/2026-12-13-regexp-lookaround.md）。
+  # 受け手と（リテラル・変数でない）引数を一度ずつ隠れた変数に入れ、`$~` に残す MatchData を内部のメソッド（`%sub_md` など）で
+  # 求めてから、もとの呼び出しをする:
+  #   (%rs<i> = s; %ra<i>_0 = p; %ra<i>_1 = t; $~ = %rs<i>.%sub_md(%ra<i>_0, %ra<i>_1); %rs<i>.sub(%ra<i>_0, %ra<i>_1))
+  # 内部のメソッドは、もとの呼び出しが例外になりうるもの（置き換えが String でない・`\k<…>` が例外になる）を意味論の対象外にする
+  RE_LAST_ARITY = { "sub" => 2, "gsub" => 2, "sub!" => 2, "gsub!" => 2, "scan" => 1 }.freeze
+
+  def re_last_call?(node)
+    @re_scope && node.receiver && !node.block && !node.safe_navigation? &&
+      RE_LAST_ARITY[node.name.to_s] == (node.arguments&.arguments || []).size
+  end
+
+  def re_last_call(node)
+    raise Unsupported, "#{node.name} inside a proc in a method that reads $~ (#{loc(node)})" if @in_proc
+    i = @safe_count
+    @safe_count += 1
+    name = node.name.to_s
+    recv = "%rs#{i}"
+    # 副作用のない引数（リテラル・変数）はそのまま書く。隠れた変数に入れると、FreshStrings が String のリテラルを
+    # 書き換えできる String にしてしまう
+    vars = call_args(node).each_with_index.filter_map { |a, k| ["%ra#{i}_#{k}", a] unless re_pure_arg?(a) }
+    args = call_args(node).each_with_index.map { |a, k| re_pure_arg?(a) ? a : { t: "var", name: "%ra#{i}_#{k}" } }
+    md_name = { "sub" => "%sub_md", "sub!" => "%sub_md", "gsub" => "%gsub_md", "gsub!" => "%gsub_md", "scan" => "%scan_md" }[name]
+    r = expr(node.receiver)
+    # 受け手も、変数なら隠れた変数に移さない（書き換えできる String を別の変数に移すと `sub!` などが読めない）
+    recv_e = re_pure_arg?(r) ? r : { t: "var", name: recv }
+    steps = (re_pure_arg?(r) ? [] : [{ t: "assign", name: recv, value: r }]) +
+            vars.map { |v, a| { t: "assign", name: v, value: a } } +
+            [{ t: "assign", name: "$~", value: { t: "send", recv: recv_e, name: md_name, args: } },
+             { t: "send", recv: recv_e, name:, args: }]
+    steps.reverse.reduce { |acc, e| { t: "seq", first: e, second: acc } }
+  end
+
+  def re_pure_arg?(e)
+    %w[str int nil sym var].include?(e[:t]) || (e[:t] == "send" && e[:name] == "%regexp" && e[:recv][:t] == "str")
+  end
+
   # Hash リテラル（docs/decisions/2026-12-01-hash.md）。並びの先頭は既定値の nil、その後にキーと値を交互に
   # （`{k => v}` だけ。`**h` と、`{k:}` のような値の省略は読まない。Symbol のキー `{a: 1}` も読む）。
   # 括弧のない `f(x, "k" => v)`（KeywordHashNode）も、Hash を引数にとる組み込みのメソッドではこの形に読む
@@ -522,15 +562,15 @@ module SpinelAst
     node.name == :!~ ? { t: "not", arg: pos } : pos
   end
 
-  # 正規表現のリテラル `/.../i` は、中身の文字列の内部のメソッド `%regexp(オプション)`。オプションは i と m だけ
-  REGEXP_FLAGS = %i[extended? once? euc_jp? ascii_8bit? windows_31j? utf_8? forced_utf8_encoding? forced_binary_encoding?].freeze
+  # 正規表現のリテラル `/.../imx` は、中身の文字列の内部のメソッド `%regexp(オプション)`。オプションは i・m・x
+  REGEXP_FLAGS = %i[once? euc_jp? ascii_8bit? windows_31j? utf_8? forced_utf8_encoding? forced_binary_encoding?].freeze
 
   def regexp_lit(node)
     bad = REGEXP_FLAGS.find { node.send(_1) }
     raise Unsupported, "regexp option or encoding #{bad} (#{loc(node)})" if bad
     src = node.unescaped.b
     raise Unsupported, "regexp with a character that is not printable ASCII (#{loc(node)})" unless src.each_byte.all? { _1.between?(32, 126) }
-    opts = (node.ignore_case? ? 1 : 0) + (node.multi_line? ? 4 : 0)
+    opts = (node.ignore_case? ? 1 : 0) + (node.extended? ? 2 : 0) + (node.multi_line? ? 4 : 0)
     { t: "send", recv: { t: "str", v: src.force_encoding(Encoding::UTF_8) }, name: "%regexp", args: [{ t: "int", v: opts.to_s }] }
   end
 
@@ -2415,6 +2455,7 @@ module SpinelAst
     end
     # `x.step(to: e, by: s)`・`x.step(e, by: s)` は内部のメソッド `%step_kw` の呼び出しに読む
     return { t: "send", recv: expr(node.receiver), name: "%step_kw", args: step_kw_args(node) } if step_kw?(node)
+    return re_last_call(node) if re_last_call?(node)
     re_setter_check(node)
     return tilde_call(node, call_args(node)) if node.receiver && %i[=~ !~].include?(node.name)
     args = call_args(node)
