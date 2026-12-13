@@ -3176,6 +3176,12 @@ inductive HeapObj where
   /-- 書き換えできる String の中身（docs/decisions/2026-12-07-mutable-string.md）。`+""`・`String.new`・`dup` が置き、
   `<<`・`concat` などが書き換える。Ruby の値としては `.ref "String" a` で指す -/
   | strBuf : String → HeapObj
+  /-- `f << g`・`f >> g` で作った Proc（docs/decisions/2026-12-13-proc-compose-curry.md）: lambda か（先に呼ぶ Proc と同じ）、
+  先に呼ぶ Proc、その値を渡す Proc。呼ぶと、引数をそのまま先の Proc に渡し、値を後の Proc に1つの引数で渡す -/
+  | procComp : Bool → Value → Value → HeapObj
+  /-- `curry` で作った Proc: lambda か（もとの Proc と同じ）、引数の数、もとの Proc、それまでに集めた引数。
+  呼ぶと引数を集め、数に届けばもとの Proc を集めた引数で呼び、届かなければ集めた引数の多い `curry` の Proc を作る -/
+  | procCurry : Bool → Int → Value → List Value → HeapObj
   deriving Repr, Inhabited
 
 /-- ヒープ。番地はリストの位置で、置いたものは消さない（GC は観測できない）。 -/
@@ -5216,6 +5222,20 @@ def procArgTarget? (ms : Methods) (f : String) : Option String :=
 def procArityError (ps : List String) (ws : List Value) : Error :=
   .exc "ArgumentError" s!"wrong number of arguments (given {ws.length}, expected {ps.length})"
 
+/-- 合成・`curry` の Proc（`procComp`・`procCurry`）を呼ぶときの、引数 `i` 番目を入れる変数。`%` を含むので Ruby の変数と重ならない -/
+def procArgVar (i : Nat) : String := s!"%a{i}"
+
+/-- 値 `ws` を `procArgVar 0`, `procArgVar 1`, … に入れた環境と、それを読む式の並び。 -/
+def procArgEnv (ws : List Value) : Env := (List.range ws.length).map procArgVar |>.zip ws
+def procArgExprs (n : Nat) : List Expr := (List.range n).map fun i => .var (procArgVar i)
+
+/-- 合成・`curry` の Proc の本体: 環境 `env` で式 `body`（Proc を `procCallName` で呼ぶ式）を実行し、呼び出しの後は
+ローカル変数と `frames` を元に戻す。 -/
+def procBodyO (run : MethodDef → St → Outcome Value) (body : Expr) (env : Env) (st : St) : Outcome Value :=
+  match run { name := procCallName, params := [], body } { st with env := env } with
+  | (.ok v, st2) => (.ok v, { st2 with env := st.env, frames := st.frames })
+  | (.error e, st2) => (.error e, excFix (fun s => { s with env := st.env, frames := st.frames }) e st2)
+
 /-- Proc を呼ぶ。`vs` の先頭が Proc。作った時点の環境に引数を束縛して本体を実行し、呼び出しの後はローカル変数と
 `frames` を元に戻す（とらえた変数の書き換えはセルに残る）。
 - proc: 引数の数が合わなければ足りない分は nil、多い分は捨てる。配列1つで引数が2つ以上なら分解する（`yieldArgs`）
@@ -5238,6 +5258,14 @@ def invokeProcO (mode : IntMode) (run : MethodDef → St → Outcome Value) (vs 
             (fun s => (if lam then catchRetO else retToO (procRetErr env a)) (run { name := procCallName, params := ps, body } s)))
           (fun v s => (.ok v, { s with env := st.env, frames := st.frames }))
           (fun v s => if lam then (.ok v, { s with env := st.env, frames := st.frames }) else (.error (.brkProc a v), s)))
+    -- `f << g`・`f >> g`: 先の Proc `p` を引数のまま呼び、その値で後の Proc `q` を呼ぶ（CRuby の proc.c の compose）
+    | some (.procComp _ p q) =>
+      procBodyO run (.call procCallName [.var "%q", .call procCallName (.var "%p" :: procArgExprs ws.length)])
+        ([("%p", p), ("%q", q)] ++ procArgEnv ws) st
+    -- `curry`: 集めた引数が `n` 個に届かなければ、集めた引数を足した Proc を作る（CRuby の proc.c の curry）
+    | some (.procCurry lam n p got) =>
+      if ((got ++ ws).length : Int) < n then allocO "Proc" (.procCurry lam n p (got ++ ws)) st
+      else procBodyO run (.call procCallName (.var "%p" :: procArgExprs (got ++ ws).length)) (("%p", p) :: procArgEnv (got ++ ws)) st
     | _ => (.error danglingError, st)
   | _ => (.error danglingError, st)
 
@@ -8103,6 +8131,8 @@ def HeapObj.same : HeapObj → HeapObj → Bool
   | .dataC a ms, .dataC b ns => a == b && ms == ns
   | .incl a ms, .incl b ns => a == b && ms == ns
   | .proc .., .proc .. => true
+  | .procComp .., .procComp .. => true
+  | .procCurry .., .procCurry .. => true
   | .home, .home => true
   | _, _ => false
 
@@ -8134,6 +8164,51 @@ def aryObjSendO (mode : IntMode) (inv : String → List Value → St → Outcome
   else if objCmpRoute vs (arrGet st.heap a) then inv (methodKey "Array" ("%obj_" ++ f)) (.ref "Array" a :: vs) st
   else arraySendO mode a f vs st
 
+/-- 番地 `a` の Proc が lambda か（`lambda?`）。合成・`curry` の Proc は作ったときに決めたもの。 -/
+def procLambda? (h : Heap) (a : Nat) : Option Bool :=
+  match h[a]? with
+  | some (.proc lam _ _ _) | some (.procComp lam _ _) | some (.procCurry lam _ _ _) => some lam
+  | _ => none
+
+/-- Proc のメソッド（docs/decisions/2026-12-13-proc-compose-curry.md）。`call` と同じ `[]`・`===`・`yield`、自分を返す
+`to_proc`、`lambda?`・`arity`・`parameters`、合成の `<<`・`>>`（引数は Proc だけ）、`curry`。
+`proc { }` で作った Proc の引数はどれも必須の引数（`harness/ast.rb` がほかの形を読まない）なので、`arity` は引数の数、
+`parameters` は lambda なら `[:req, :x]`、proc なら `[:opt, :x]` の並び。合成・`curry` の Proc は CRuby では C の関数の Proc で、
+`arity` は -1、`parameters` は `[[:rest]]`、`curry` の引数の数は 0（必須の引数がない）。 -/
+def procSendO (inv : String → List Value → St → Outcome Value) (a : Nat) (f : String) (vs : List Value) (st : St) :
+    Outcome Value :=
+  if f = "call" ∨ f = "[]" ∨ f = "===" ∨ f = "yield" then inv procCallName (.ref "Proc" a :: vs) st
+  else
+    match f, vs, st.heap[a]? with
+    | "to_proc", [], _ => (.ok (.ref "Proc" a), st)
+    -- `eql?` は `==` と同じ（`proc { }` を書いた場所と環境が同じものだけ等しい。意味論では同じ番地のものだけ）
+    | "eql?", [w], _ => (.ok (.bool (w == .ref "Proc" a)), st)
+    | "lambda?", [], _ =>
+      match procLambda? st.heap a with
+      | some lam => (.ok (.bool lam), st)
+      | none => (.error danglingError, st)
+    | "arity", [], some (.proc _ ps _ _) => (.ok (.int ps.length), st)
+    | "arity", [], some (.procComp ..) | "arity", [], some (.procCurry ..) => (.ok (.int (-1)), st)
+    | "parameters", [], some (.proc lam ps _ _) =>
+      allocRowsO (ps.map fun x => [.sym (if lam then "req" else "opt"), .sym x]) st
+    | "parameters", [], some (.procComp ..) | "parameters", [], some (.procCurry ..) => allocRowsO [[.sym "rest"]] st
+    | "<<", [.ref "Proc" b], _ =>
+      match procLambda? st.heap b with
+      | some lam => allocO "Proc" (.procComp lam (.ref "Proc" b) (.ref "Proc" a)) st
+      | none => (.error danglingError, st)
+    | ">>", [.ref "Proc" b], _ =>
+      match procLambda? st.heap a with
+      | some lam => allocO "Proc" (.procComp lam (.ref "Proc" a) (.ref "Proc" b)) st
+      | none => (.error danglingError, st)
+    | "curry", [], some (.proc lam ps _ _) => allocO "Proc" (.procCurry lam ps.length (.ref "Proc" a) []) st
+    | "curry", [], some (.procComp lam ..) | "curry", [], some (.procCurry lam ..) => allocO "Proc" (.procCurry lam 0 (.ref "Proc" a) []) st
+    | "curry", [.int n], some (.proc lam ps _ _) =>
+      -- lambda の引数の数は、もとの引数の数と同じでなければ ArgumentError（CRuby の rb_check_arity）
+      if lam ∧ n ≠ ps.length then
+        (.error (.exc "ArgumentError" s!"wrong number of arguments (given {n}, expected {ps.length})"), st)
+      else allocO "Proc" (.procCurry lam n (.ref "Proc" a) []) st
+    | _, _, _ => (.error (.outOfModel s!"Proc#{f} is not in the semantics"), st)
+
 /-- レシーバつきの呼び出し `v.f(vs)`。値オブジェクトならクラスのインスタンスメソッド `C#f` を、
 レシーバを1つ目の引数にして呼ぶ（`inv`）。それ以外は組み込みのメソッド（`evalSend`）。 -/
 def dispatchO (mode : IntMode) (inv : String → List Value → St → Outcome Value) (v : Value) (f : String)
@@ -8152,10 +8227,7 @@ def dispatchO (mode : IntMode) (inv : String → List Value → St → Outcome V
        else if f = "min" ∨ f = "max" ∨ f = "sort" ∨ f = "%obj_cmp" then aryObjSendO mode inv a f vs st
        else arraySendO mode a f vs st)
     else if c = "Hash" then (if enumFallback "Hash" f false then inv (methodKey "Hash" f) (v :: vs) st else hashSendO a f vs st)
-    else if c = "Proc" then
-      -- Proc のメソッドは `call` だけ
-      if f = "call" then inv procCallName (v :: vs) st
-      else (.error (.outOfModel s!"Proc#{f} is not in the semantics"), st)
+    else if c = "Proc" then procSendO inv a f vs st
     -- 書き換えできる String
     else if c = "String" then strRefSendO mode inv a f vs st
     -- すでにヒープにあるオブジェクトの `%alloc`（継承したクラスの initialize が2度移そうとしたとき）は何もしない
