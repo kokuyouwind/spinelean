@@ -216,7 +216,7 @@ theorem dispatchO_of_userTarget {mode : IntMode} {inv : String → List Value �
         have h5 : strArrNames.contains f = false := by
           rw [Bool.eq_false_iff]; intro h5
           simp only [strArrNames, List.contains_iff_mem, List.mem_cons, List.mem_nil_iff, or_false] at h5
-          rcases h5 with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> simp [isBuiltinMethod, builtinMethodNames] at hb
+          rcases h5 with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> simp [isBuiltinMethod, builtinMethodNames] at hb
         simp only [dispatchO, primSendO, Value.className, h3, h4, h5, hb, hf, hfr, Bool.false_eq_true, or_self, ite_false]
         simp only [or_false]
         simp only [h1, ↓reduceIte]
@@ -430,7 +430,7 @@ theorem topStep_of_binop {m : IntMode} {ms : Methods} {op : BinOp} {a b : Expr} 
 
 /-- `-e`。 -/
 theorem topStep_of_neg {m : IntMode} {ms : Methods} {e : Expr} {st st1 : St} {v : Value} {r : Outcome Value}
-    (he : TopStep m ms e st (.ok v, st1)) (h : liftE st1 (evalNeg m v) = r) : TopStep m ms (.neg e) st r := by
+    (he : TopStep m ms e st (.ok v, st1)) (h : negO m v st1 = r) : TopStep m ms (.neg e) st r := by
   obtain ⟨N, hN⟩ := he
   exact ⟨N, fun k hk => by rw [denote_neg, hN k hk, bindO_ok]; exact h⟩
 

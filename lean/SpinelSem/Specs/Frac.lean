@@ -88,7 +88,7 @@ def fracVal (p : Int × Int) : Value := .obj "Fraction" [("@den", .int p.2), ("@
 def frMs : Methods := [Frac.«harmonic»] ++ Frac.«Fraction».toMethods ++ [Frac.«abs», Frac.«gcd»]
 
 theorem neg_run {c : Ctx} {st : St} {a : Int} (h : Fits c.mode (-a)) : neg (.int a) c st = (.ok (.int (-a)), st) := by
-  simp [neg, evalNeg, check_of_fits h, liftE]
+  simp [neg, negO_int, evalNeg, check_of_fits h, liftE]
 
 /-- gcd(a, b) の呼び出しは `Nat.gcd a b` を返し、状態を変えない（`gcd_call` と同じ。メソッド表が fraction.rb のもの）。 -/
 theorem gcd_call_fr (m : IntMode) (b : Nat) : ∀ (a : Nat),

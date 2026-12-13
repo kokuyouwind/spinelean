@@ -1,0 +1,125 @@
+# frozen_string_literal: true
+
+# 正規表現（docs/decisions/2026-12-13-regexp.md）のランダムな差分テスト。
+#
+# 意味論が読む書き方（文字・`.`・文字クラス・`\d\w\s\h`・アンカー・組・`|`・繰り返し）でランダムな正規表現を作り、
+# `=~`・`$~`・`$1`・`match`・`match?`・`scan`・`gsub`・`sub`・`gsub!`・`split`・`index`・`start_with?`・`===` と、
+# Regexp・MatchData のメソッドを呼ぶプログラムを作って、CRuby と意味論（CRuby モード）、Spinel と意味論（Spinel モード）を比べる。
+# 意味論が決めない形（繰り返しの1回が空に当たるもの）を作らないよう、繰り返す部分はいつも1文字以上に当たる形にする。
+# --cruby-only では CRuby と意味論だけを比べ、Spinel が CRuby と違う形（下書きは「Spinel バグ報告の下書き」の reports/）も足す。
+#
+#   harness/regexp_check.rb [--seed N] [--count N] [--cruby-only]
+
+require_relative "runners"
+
+seed = 1
+count = 200
+cruby_only = false
+args = ARGV.dup
+until args.empty?
+  case args.shift
+  when "--seed" then seed = Integer(args.shift)
+  when "--count" then count = Integer(args.shift)
+  when "--cruby-only" then cruby_only = true
+  else abort "usage: harness/regexp_check.rb [--seed N] [--count N] [--cruby-only]"
+  end
+end
+
+rng = Random.new(seed)
+pick = ->(xs) { xs.sample(random: rng) }
+
+# 正規表現の木を文字列で作る。返すのは [中身, 1文字以上に当たるか, 組の数]
+gen = Object.new
+gen.define_singleton_method(:atom) do |depth, groups|
+  case rng.rand(depth.positive? ? 11 : 9)
+  when 0, 1, 2 then [pick.(%w[a b c 1]), true]
+  when 3 then [".", true]
+  when 4 then [pick.(["[ab]", "[^a]", "[a-c]", "[^\\d]", "[b1-2]", "[\\w ]"]), true]
+  when 5 then [pick.(["\\d", "\\w", "\\s", "\\D", "\\W", "\\S", "\\h"]), true]
+  when 6 then [pick.(["\\.", "\\-", " "]), true]
+  when 7, 8 then [pick.(["a", "b"]), true]
+  else
+    cap = rng.rand(3).positive?
+    groups[0] += 1 if cap
+    inner, nn = alt(depth - 1, groups)
+    [cap ? "(#{inner})" : "(?:#{inner})", nn]
+  end
+end
+gen.define_singleton_method(:seq) do |depth, groups|
+  items = Array.new(rng.rand(1..3)) do
+    if rng.rand(8).zero?
+      [pick.(["^", "$", "\\b", "\\B", "\\A", "\\z", "\\Z"]), false]
+    else
+      a, nn = atom(depth, groups)
+      # 空に当たりうるものは繰り返さない（意味論は空の繰り返しを決めない）
+      q = nn ? pick.(["", "", "", "*", "+", "?", "{1,2}", "{2}", "{0,2}", "*?", "+?", "??", "{,2}"]) : ""
+      [a + q, nn && ["", "+", "{1,2}", "{2}", "+?"].include?(q)]
+    end
+  end
+  [items.map(&:first).join, items.any?(&:last)]
+end
+gen.define_singleton_method(:alt) do |depth, groups|
+  bs = Array.new(rng.rand(3).zero? ? 2 : 1) { seq(depth, groups) }
+  [bs.map(&:first).join("|"), bs.all?(&:last)]
+end
+make_re = lambda do
+  groups = [0]
+  src, = gen.alt(2, groups)
+  opts = pick.(["", "", "", "i", "m", "mi"])
+  ["/#{src.gsub("/", "\\/")}/#{opts}", groups[0]]
+end
+ALPHA = ["a", "b", "c", "A", "1", "2", " ", "_", "\n", ".", "-"].freeze
+pick_str = -> { Array.new(rng.rand(0..8)) { pick.(ALPHA) }.join }
+REPLS = ["X", "\\0", "<\\1>", "\\\\", "[\\&]", "\\`|\\'", "\\2", "", "\\x"].freeze
+
+cases = Array.new(count) do |i|
+  re, ng = make_re.call
+  raw = pick_str.call
+  s = raw.inspect
+  pos = rng.rand(-3..9)
+  # Spinel は Regexp#match の pos が長さより後ろだと nil（CRuby は長さに丸める）。比べるのは --cruby-only のときだけ
+  mpos = cruby_only ? pos : [pos, raw.size].min
+  # Spinel は中身が (?:…) の Regexp の to_s で外側を外さない。比べるのは --cruby-only のときだけ
+  to_s = cruby_only || !re.start_with?("/(?") ? "re.to_s" : "re.source"
+  k = rng.rand(0..ng)
+  body =
+    case rng.rand(8)
+    when 0
+      "  r = #{s} =~ #{re}\n  p r\n  p $~\n  p [$~ && $~.size, $1, $2, $&, $`, $']"
+    when 1
+      "  m = #{re}.match(#{s}, #{mpos})\n  p m\n" \
+        "  p [m.pre_match, m.post_match, m.captures, m.to_a, m.begin(0), m.end(#{k}), m.offset(#{k}), m.size, m[-1], m.values_at(0, -1), m.string] if m"
+    when 2 then "  p #{s}.scan(#{re})\n  p #{s}.split(#{re})"
+    when 3 then "  p #{s}.gsub(#{re}, #{pick.(REPLS).inspect})\n  p #{s}.sub(#{re}, #{pick.(REPLS).inspect})"
+    when 4 then "  x = +#{s}\n  p x.#{pick.(%w[gsub! sub!])}(#{re}, #{pick.(REPLS).inspect})\n  p x"
+    when 5 then "  p #{s}.index(#{re}, #{pos})\n  p #{s}.match?(#{re}, #{pos})\n  p #{s}.start_with?(#{re})"
+    when 6 then "  re = #{re}\n  p re\n  p [re.source, #{to_s}, re.options, re.casefold?]\n  p(re === #{s})"
+    else "  p(#{s}.match(#{re}))\n  p(#{s} !~ #{re})"
+    end
+  "def c#{i}\n#{body}\nend\nc#{i}\n"
+end
+
+build = File.join(ROOT, "build", "regexp_check")
+FileUtils.mkdir_p(build)
+ok = true
+compare = lambda do |label, expected, actual|
+  next if actual.to_h == expected.to_h
+  ok = false
+  # 最初に違う行を示す
+  e = expected.stdout.lines
+  a = actual.stdout.lines
+  i = (0...[e.size, a.size].max).find { e[_1] != a[_1] }
+  puts "regexp-check: #{label} が違う（#{i.inspect} 行目: 期待 #{e[i].inspect}、実際 #{a[i].inspect}）\n  期待: #{expected.show[-300..] || expected.show}\n  実際: #{actual.show[-300..] || actual.show}"
+end
+
+prog = cases.join
+path = File.join(build, cruby_only ? "cruby_only.rb" : "all.rb")
+File.write(path, prog)
+json = JSON.generate(SpinelAst.program(prog, path))
+c = run_cruby(path, timeout: 60)
+abort "regexp-check: CRuby の実行が失敗した: #{c.show[0, 300]}" unless c.status.zero?
+compare.call("意味論(cruby) と CRuby", c, run_lean(json, "cruby", timeout: 300))
+compare.call("意味論(spinel) と Spinel", run_spinel(path, build, timeout: 300), run_lean(json, "spinel", timeout: 300)) unless cruby_only
+
+abort "regexp-check: 失敗" unless ok
+puts "regexp-check: ok（#{count} 個の呼び出しで CRuby と意味論(cruby)#{cruby_only ? "" : "、Spinel と意味論(spinel)"} が一致）"

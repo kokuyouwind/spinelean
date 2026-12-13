@@ -45,6 +45,7 @@ module SpinelAst
   # Integer の digits から gcdlcm までを足した（docs/decisions/2026-12-13-int-arrays.md）
   # Integer・Float の rect rectangular polar を足した（Float の divmod coerce は上と同じ名前。docs/decisions/2026-12-13-float-arrays.md）
   # String の dump から append_as_bytes までを足した（docs/decisions/2026-12-13-string-misc.md）
+  # 正規表現の match と、Regexp・MatchData のメソッドの source から regexp までを足した（docs/decisions/2026-12-13-regexp.md）
   SENDS = %w[length [] to_s to_i size []= push pop shift unshift prepend insert rotate rotate! to_f floor ceil round call include? member? cover? === first last truncate
              empty? key? has_key? fetch delete keys values sum count min max sort inspect
              << join reverse even? odd? zero? abs chr ord upcase downcase split chars to_sym message <=>
@@ -66,7 +67,9 @@ module SpinelAst
              ** pow numerator denominator real? real imag imaginary conj conjugate angle arg phase
              digits divmod coerce gcd lcm gcdlcm
              rect rectangular polar
-             dump dedup encode encode! scrub scrub! valid_encoding? grapheme_clusters append_as_bytes].freeze
+             dump dedup encode encode! scrub scrub! valid_encoding? grapheme_clusters append_as_bytes
+             match source options casefold? fixed_encoding? names named_captures pre_match post_match captures
+             offset byteoffset match_length string regexp].freeze
   # `to_a` をつけた形だけを読む Enumerator のメソッド
   SLICE_WHEN = %w[chunk_while slice_when chunk].freeze
   # docs/decisions/2026-12-03-enumerator-chunk.md: ブロックなしで呼ぶと Enumerator を返す組み込みのメソッドのうち、
@@ -190,7 +193,7 @@ module SpinelAst
                    rpartition scan strip! lstrip! rstrip! chomp! chop! capitalize! swapcase! squeeze! delete_prefix! delete_suffix!
                    delete! tr! tr_s! sub! gsub! reverse! succ! next! slice! each_byte each_codepoint each_line
                    dump dedup encode scrub valid_encoding? []= append_as_bytes encode! scrub! grapheme_clusters
-                   each_grapheme_cluster]
+                   each_grapheme_cluster match]
   }.freeze
   # 意味論が組み込みの値に持つメソッドの名前の全部: レシーバつきの呼び出しとして読む名前（下の call の最後の分かれ目と block_call）と、
   # 開ける組み込みのクラスのメソッド（OPEN_CLASSES。SENDS にない succ・pred は、同じ名前のメンバーを持つクラスがファイルにあるときに
@@ -405,10 +408,90 @@ module SpinelAst
     # いま読んでいる rescue の節で読んだ retry の数
     @retry_ok = false
     @retry_hits = 0
+    # `$~` を読むトップレベル（docs/decisions/2026-12-13-regexp.md）
+    @re_scope = stmts.any? { re_reads?(_1) }
     # モジュールの定義は、クラスの文と、本体の定数の代入の文の並びになる
     out = stmts.flat_map { |n| r = guard { top(n) }; r.is_a?(Array) ? r : [r] }
+    out = top_last_match_init(out) if @re_scope
     # 計算した文字列をしまう位置では書き換えできる String にする（docs/decisions/2026-12-07-fresh-strings.md）
     FreshStrings.mark(gvar_init(root, out), @class_methods | @top_methods)
+  end
+
+  # --- 正規表現の `$~`（docs/decisions/2026-12-13-regexp.md） ---
+  #
+  # Ruby の `$~`（最後に当たった MatchData）はメソッドの呼び出しごとの値で、ブロックはそれを書いたメソッドのものを共有する。
+  # そこで、`$~`・`$1`・`$&` などを読むメソッドの本体（とトップレベル）では、隠れたローカル変数 `$~` に持つ: 本体の最初に
+  # `$~ = nil` を置き、`a =~ b` を `($~ = a.%tilde(b)) ? $~.begin(0) : nil`、`a.match(...)` を `$~ = a.%match_md(...)` に読む。
+  # `$~` を書く組み込みのメソッドはほかにもある（sub・gsub・scan・split・index など）ので、そのスコープではそれらの名前の
+  # 呼び出しを読まない（ユーザーのクラスのメソッドも含めて、名前で断る）。Proc の本体はとらえる変数の解析が `$~` を知らないので、
+  # そのスコープの Proc の中の `=~`・`match`・`$~` も読まない。`$~` を読まないスコープの `a =~ b` も同じ形に読む（`$~` は使われない）。
+  RE_SETTERS = %w[sub gsub sub! gsub! scan split index rindex slice slice! partition rpartition start_with? ===
+                  byteindex byterindex grep grep_v slice_before slice_after].freeze
+  # 引数を `===` で比べるもの（引数のないブロックの形は `$~` を書かない）
+  RE_SETTERS_WITH_ARG = %w[any? all? none? one?].freeze
+
+  # node の中（メソッド・クラス・モジュールの定義の中を除く）で `$~`・`$1`・`$&` などを読むか
+  def re_reads?(node)
+    return false if node.nil?
+    return false if node.is_a?(Prism::DefNode) || node.is_a?(Prism::ClassNode) || node.is_a?(Prism::ModuleNode)
+    return true if node.is_a?(Prism::NumberedReferenceReadNode) || node.is_a?(Prism::BackReferenceReadNode)
+    return true if node.is_a?(Prism::GlobalVariableReadNode) && node.name == :$~
+
+    node.compact_child_nodes.any? { re_reads?(_1) }
+  end
+
+  def with_re_scope(v)
+    saved = @re_scope
+    @re_scope = v
+    yield
+  ensure
+    @re_scope = saved
+  end
+
+  def last_match_init(b) = { t: "seq", first: { t: "assign", name: "$~", value: { t: "nil" } }, second: b }
+
+  # トップレベルの最初の文の前に `$~ = nil`（gvar_init と同じ位置）
+  def top_last_match_init(out)
+    i = out.index { _1[:t] == "expr" }
+    return out unless i
+
+    out[i] = { t: "expr", e: last_match_init(out[i][:e]) }
+    out
+  end
+
+  def last_match_read(node)
+    raise Unsupported, "#{node.slice} inside a proc (#{loc(node)})" if @in_proc
+    { t: "var", name: "$~" }
+  end
+
+  # `$~` を読むスコープでは、`$~` を書くほかの組み込みのメソッドの名前の呼び出しを読まない
+  def re_setter_check(node)
+    return unless @re_scope && node.receiver
+    return unless RE_SETTERS.include?(node.name.to_s) || (RE_SETTERS_WITH_ARG.include?(node.name.to_s) && node.arguments)
+
+    raise Unsupported, "#{node.name} in a method that reads $~ or $1 (it also sets $~) (#{loc(node)})"
+  end
+
+  # `a =~ b`・`a !~ b`
+  def tilde_call(node, args)
+    raise Unsupported, "#{node.name} inside a proc in a method that reads $~ (#{loc(node)})" if @in_proc && @re_scope
+    raise Unsupported, "#{node.name} with #{args.size} arguments (#{loc(node)})" unless args.size == 1
+
+    md = { t: "assign", name: "$~", value: { t: "send", recv: expr(node.receiver), name: "%tilde", args: args } }
+    pos = { t: "if", cond: md, then: { t: "send", recv: { t: "var", name: "$~" }, name: "begin", args: [{ t: "int", v: "0" }] }, else: { t: "nil" } }
+    node.name == :!~ ? { t: "not", arg: pos } : pos
+  end
+
+  # 正規表現のリテラル `/.../i` は、中身の文字列の内部のメソッド `%regexp(オプション)`。オプションは i と m だけ
+  REGEXP_FLAGS = %i[extended? once? euc_jp? ascii_8bit? windows_31j? utf_8? forced_utf8_encoding? forced_binary_encoding?].freeze
+
+  def regexp_lit(node)
+    bad = REGEXP_FLAGS.find { node.send(_1) }
+    raise Unsupported, "regexp option or encoding #{bad} (#{loc(node)})" if bad
+    src = node.unescaped.b
+    raise Unsupported, "regexp with a character that is not printable ASCII (#{loc(node)})" unless src.each_byte.all? { _1.between?(32, 126) }
+    opts = (node.ignore_case? ? 1 : 0) + (node.multi_line? ? 4 : 0)
+    { t: "send", recv: { t: "str", v: src.force_encoding(Encoding::UTF_8) }, name: "%regexp", args: [{ t: "int", v: opts.to_s }] }
   end
 
   # docs/decisions/2026-12-07-alias-gvar.md: グローバル変数 `$g` は、隠れた定数 `$g`（Ruby の定数の名前にならない）に入れた
@@ -417,7 +500,8 @@ module SpinelAst
   # トップレベルの文が def・class だけなら、どのメソッドも呼ばれないので作らなくてよい。
   # Ruby があらかじめ定める名前（`$stdout`・`$0`・`$~` など。読むこの Ruby の global_variables）は読まない
   def gvar_init(root, out)
-    names = find_nodes(root) { _1.class.name.start_with?("Prism::GlobalVariable") }.map { _1.name.to_s }.uniq
+    # `$~` は読み替えない（ローカル変数 `$~`。docs/decisions/2026-12-13-regexp.md）
+    names = find_nodes(root) { _1.class.name.start_with?("Prism::GlobalVariable") && _1.name != :$~ }.map { _1.name.to_s }.uniq
     return out if names.empty?
 
     i = out.index { _1[:t] == "expr" }
@@ -531,12 +615,15 @@ module SpinelAst
     ps, blk = def_params(node.parameters)
     ret_ok = !@ctx&.dig(:init)
     defaults = with_scope(node, reset: true) { default_exprs(node.parameters) }
-    b = with_scope(node, reset: true) do
-      with_init(!ret_ok) do
-        # initialize の本体の値は使わない（new の値は作ったオブジェクト。多重代入を最後に書ける）
-        with_flags(in_proc: false, in_blk_method: !blk.nil?) { with_ret(ret_ok) { with_jump(nil) { body(node.body, discard: !ret_ok) } } }
+    b = with_re_scope(re_reads?(node.body)) do
+      with_scope(node, reset: true) do
+        with_init(!ret_ok) do
+          # initialize の本体の値は使わない（new の値は作ったオブジェクト。多重代入を最後に書ける）
+          with_flags(in_proc: false, in_blk_method: !blk.nil?) { with_ret(ret_ok) { with_jump(nil) { body(node.body, discard: !ret_ok) } } }
+        end
       end
     end
+    b = last_match_init(b) if re_reads?(node.body)
     h = { t: "def", name: node.name.to_s, params: ps, body: b }
     h[:block] = blk if blk
     h[:defaults] = defaults unless defaults.empty?
@@ -1448,7 +1535,19 @@ module SpinelAst
       end
       { t: "const_set", name:, value: expr(node.value) }
     when Prism::MultiWriteNode then multi_write_value(node)
-    when Prism::GlobalVariableReadNode then gvar_read(node)
+    when Prism::GlobalVariableReadNode
+      node.name == :$~ ? last_match_read(node) : gvar_read(node)
+    # docs/decisions/2026-12-13-regexp.md: 正規表現のリテラルと、`$1`・`$&`・`` $` ``・`$'`
+    when Prism::RegularExpressionNode then regexp_lit(node)
+    when Prism::NumberedReferenceReadNode
+      last_match_read(node)
+      { t: "if", cond: { t: "var", name: "$~" }, then: { t: "send", recv: { t: "var", name: "$~" }, name: "[]", args: [{ t: "int", v: node.number.to_s }] },
+        else: { t: "nil" } }
+    when Prism::BackReferenceReadNode
+      last_match_read(node)
+      m = { "$&" => "to_s", "$`" => "pre_match", "$'" => "post_match" }[node.name.to_s]
+      raise Unsupported, "back reference #{node.name} (#{loc(node)})" unless m
+      { t: "if", cond: { t: "var", name: "$~" }, then: { t: "send", recv: { t: "var", name: "$~" }, name: m, args: [] }, else: { t: "nil" } }
     when Prism::GlobalVariableWriteNode then gvar_write(node, expr(node.value))
     when Prism::GlobalVariableOperatorWriteNode
       gvar_write(node, op_apply(op_assign_name(node), gvar_read(node), expr(node.value)))
@@ -1916,6 +2015,8 @@ module SpinelAst
   # ブロックつきの呼び出し。組み込みの each・map・times（引数なし）と、ユーザー定義のクラスのメソッド。
   # クラスの中でレシーバなしに書いたメンバーの呼び出しは self.m と同じ
   def block_call(node)
+    re_setter_check(node)
+    raise Unsupported, "match with a block in a method that reads $~ (#{loc(node)})" if @re_scope && node.name == :match
     name = node.name.to_s
     if node.block.is_a?(Prism::BlockNode)
       # Proc を作る
@@ -2126,8 +2227,15 @@ module SpinelAst
     end
     # `x.step(to: e, by: s)`・`x.step(e, by: s)` は内部のメソッド `%step_kw` の呼び出しに読む
     return { t: "send", recv: expr(node.receiver), name: "%step_kw", args: step_kw_args(node) } if step_kw?(node)
+    re_setter_check(node)
+    return tilde_call(node, call_args(node)) if node.receiver && %i[=~ !~].include?(node.name)
     args = call_args(node)
     name = node.name.to_s
+    # `$~` を読むスコープの `a.match(...)` は `$~` に入れる
+    if @re_scope && node.receiver && name == "match"
+      raise Unsupported, "match inside a proc in a method that reads $~ (#{loc(node)})" if @in_proc
+      return { t: "assign", name: "$~", value: { t: "send", recv: expr(node.receiver), name: "%match_md", args: args } }
+    end
     if name == "block_given?" && node.receiver.nil?
       raise Unsupported, "block_given? with arguments (#{loc(node)})" unless args.empty?
       # Proc の本体では CRuby と Spinel で値が違う。`&blk` を受け取るメソッドでは意味論の印がない

@@ -201,6 +201,15 @@ theorem Good.err {F : List Env} {st : St} (h : st.frames = F) {e : Error} (he : 
     Good F ((.error e, st) : Outcome α) :=
   ⟨h, fun d v => ⟨fun h' => (he d v).1 (by cases h'; rfl), fun h' => (he d v).2 (by cases h'; rfl)⟩⟩
 
+/-- 単項の `-x`（書き換えできる String は中身を読むだけ）。 -/
+theorem negO_good {F : List Env} {st : St} (h : st.frames = F) (mode : IntMode) (v : Value) : Good F (negO mode v st) := by
+  unfold negO
+  split
+  · split
+    · exact Good.ok h _
+    · exact Good.err h (fun _ _ => ⟨by simp [danglingError], by simp [danglingError]⟩)
+  · exact Good.liftE h (evalNeg_noOut _ _)
+
 theorem allM_noOut {f : String → Except Error Bool} (hf : ∀ x, NoOut (f x)) : ∀ xs : List String, NoOut (xs.allM f)
   | [] => by intro e h; simp [List.allM] at h; cases h
   | x :: xs => by
@@ -416,7 +425,7 @@ theorem tame_good : ∀ G,
       | assign x e =>
         rw [eval_assign]; exact (ih e st blk h).bindO (fun _ s hs => Good.ok hs _)
       | neg e =>
-        rw [eval_neg]; exact (ih e st blk h).bindO (fun v s hs => Good.liftE hs (evalNeg_noOut _ v))
+        rw [eval_neg]; exact (ih e st blk h).bindO (fun v s hs => negO_good hs _ v)
       | notOp e =>
         rw [eval_notOp]; exact (ih e st blk h).bindO (fun _ s hs => Good.ok hs _)
       | next e =>

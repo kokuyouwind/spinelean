@@ -1169,7 +1169,7 @@ partial def nestStep (ms : Methods) (c : Ctx) (st : St) (e : Expr) :
   | .neg a =>
     let (pa, ra) ← nestStep ms c st a
     let (v, st1) ← okOf ra
-    return (s!"(topStep_of_neg {pa} rfl)", liftE st1 (evalNeg c.mode v))
+    return (s!"(topStep_of_neg {pa} rfl)", negO c.mode v st1)
   | .notOp a =>
     let (pa, ra) ← nestStep ms c st a
     let (v, st1) ← okOf ra
