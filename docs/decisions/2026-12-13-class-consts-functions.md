@@ -47,13 +47,15 @@ RubyOS（Spinel でコンパイルする Ruby 製の OS）の `lib/rubyfs.rb` �
 
 クラスの本体の、引数もブロックもない `private` を読み、その後に定義したインスタンスメソッドの名前を覚える。意味論は可視性を持たないので、
 その名前を self 以外のレシーバで呼ぶ形（Ruby では NoMethodError）を、どのクラスのメソッドかにかかわらず読まない。
+`private` の後の `attr_reader :x`・`attr_writer :x`・`attr_accessor :x` の名前（`x`・`x=`）も private として覚える。
+`b.x += 1` のような複合代入の読み書きの名前も確かめる。`[b].map(&:secret)` のようなシンボルのブロックはもともと読まない。
 self のレシーバ（`self.m`）とレシーバなしは読む（Ruby 2.7 からどちらも private を呼べる）。`private :m`・`private def m` はまだ読まない。
 
 ### `Array.new(n)`・`Array.new(n, v)`（`harness/ast.rb` だけ）
 
 `[v] * n`（`v` を省けば `nil`）に読む。どちらも同じ1つの `v` を `n` 個並べる（`v` が文字列でも、要素はみな同じオブジェクト）。
 `n` が負なら、どちらも ArgumentError。評価の順が「n、v」から「v、n」に変わるので、`v` は評価しても何も起きないもの
-（リテラル・定数・ローカル変数）だけにした。ブロックつきの `Array.new(n) { |i| ... }` はまだ読まない。
+（リテラル・定数・ローカル変数）だけにした。ブロックつきの `Array.new(n) { |i| ... }`・`Array.new(n, &f)` はまだ読まない（`Array.new with a block` で断る）。
 
 ### 文字列リテラルの `freeze`（`harness/ast.rb` だけ）
 

@@ -962,9 +962,24 @@ module SpinelAst
       priv = false
       body.flat_map do |n|
         priv = true if bare_private?(n)
-        priv && n.is_a?(Prism::DefNode) && n.receiver.nil? ? [n.name.to_s] : []
+        next [] unless priv
+        next(n.receiver.nil? ? [n.name.to_s] : []) if n.is_a?(Prism::DefNode)
+        private_attr_names(n)
       end
     end.uniq
+  end
+
+  # `private` の後の `attr_reader :x`・`attr_writer :x`・`attr_accessor :x` が定義する名前（`x`・`x=`。Ruby ではどれも private）
+  def private_attr_names(n)
+    return [] unless n.is_a?(Prism::CallNode) && n.receiver.nil? && %i[attr_reader attr_writer attr_accessor].include?(n.name)
+    syms = (n.arguments&.arguments || []).grep(Prism::SymbolNode).map { |a| a.unescaped }
+    syms.flat_map do |x|
+      case n.name
+      when :attr_reader then [x]
+      when :attr_writer then ["#{x}="]
+      else [x, "#{x}="]
+      end
+    end
   end
 
   # 本体の `include M` を読む。M はこのファイルで前に定義したモジュールで、重ならない。引数は1つ、ブロックなし
@@ -1788,6 +1803,10 @@ module SpinelAst
       reader = node.read_name.to_s
       writer = node.write_name.to_s
       raise Unsupported, "compound assignment to #{reader} (#{loc(node)})" unless @class_methods.include?(reader) && @class_methods.include?(writer)
+      unless node.receiver.is_a?(Prism::SelfNode)
+        priv = [reader, writer].find { |m| @private_names.include?(m) }
+        raise Unsupported, "call of the private method #{priv} with a receiver (#{loc(node)})" if priv
+      end
       recv = expr(node.receiver)
       { t: "send", recv:, name: writer, args: [op_apply(op, { t: "send", recv:, name: reader, args: [] }, expr(node.value))] }
     end
@@ -2063,6 +2082,10 @@ module SpinelAst
     # 組み込みのメソッドに `&:sym` で渡す Symbol は、ブロック `{ |x| x.sym }` に読む（sym_block?）
     return sym_block_call(node) if sym_block?(node)
     # `&blk` を受け取るメソッドへのブロック、`&p` で渡す Proc
+    # `Array.new(n) { |i| ... }`・`Array.new(n, &f)` はまだ読まない（`[v] * n` の読み替えはブロックを使わない）
+    if class_receiver?(node.receiver) && node.receiver.name == :Array && name == "new" && !@class_names.include?("Array")
+      raise Unsupported, "Array.new with a block (#{loc(node)})"
+    end
     return proc_call(node) if node.block.is_a?(Prism::BlockArgumentNode) || @blk_methods.include?(name)
     if class_receiver?(node.receiver) && node.receiver.name == :Enumerator && name == "new"
       raise Unsupported, "Enumerator.new (#{loc(node)})"
@@ -2337,6 +2360,7 @@ module SpinelAst
       # docs/decisions/2026-12-13-class-consts-functions.md: `Array.new(n)`・`Array.new(n, v)` は `[v] * n`（v を省けば nil）。
       # どれも同じ1つの v を n 個並べる。v はリテラル・定数・ローカル変数だけ（評価の順が n、v から v、n に入れ替わっても変わらないもの）
       if node.receiver.name == :Array && !@class_names.include?("Array")
+        raise Unsupported, "Array.new with a block (#{loc(node)})" if node.block
         raise Unsupported, "Array.new with #{args.size} arguments (#{loc(node)})" unless [1, 2].include?(args.size)
         v = node.arguments.arguments[1]
         unless v.nil? || ARRAY_NEW_FILL.any? { |k| v.is_a?(k) }

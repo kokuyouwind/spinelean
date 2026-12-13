@@ -22,6 +22,9 @@ class Box
   private
 
   def secret = 1
+  attr_reader :r
+  attr_writer :w
+  attr_accessor :a
 end
 
 def run
@@ -29,4 +32,12 @@ def run
   Box.new.secret
   Array.new(2, x + 1)
   Array.new(1, 2, 3)
+  b = Box.new
+  [b].map(&:secret)
+  b.r
+  b.w = 1
+  b.a
+  b.a += 1
+  Array.new(3) { |i| i * 10 }
+  Array.new(3, &:itself)
 end
