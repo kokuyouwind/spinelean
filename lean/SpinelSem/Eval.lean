@@ -1357,24 +1357,26 @@ def reShowSrc : List Char → List Char
   | c :: r => c :: reShowSrc r
   | [] => []
 
-/-- `Regexp#inspect`（`/中身/` の後ろに m・i の順でオプション。CRuby の `rb_reg_desc`）。 -/
+/-- `Regexp#inspect`（`/中身/` の後ろに m・i・x の順でオプション。CRuby の `rb_reg_desc`）。 -/
 def regexpInspect (src : String) (o : Int) : String :=
-  "/" ++ String.ofList (reShowSrc src.toList) ++ "/" ++ (if o == 4 || o == 5 then "m" else "") ++
-    (if o == 1 || o == 5 then "i" else "")
+  "/" ++ String.ofList (reShowSrc src.toList) ++ "/" ++ (if reOptHas o 4 then "m" else "") ++
+    (if reOptHas o 1 then "i" else "") ++ (if reOptHas o 2 then "x" else "")
 
 /-- `Regexp#to_s`（`(?mi-x:中身)` の形。CRuby の `rb_reg_to_s`）。中身が `(?:…)` で、内側だけでも読めるときは
-外側の `(?:` と `)` を外す（CRuby の `rb_reg_str_with_term`。意味論が読める `(?` は `(?:` だけ）。 -/
+外側の `(?:` と `)` を外す（CRuby の `rb_reg_str_with_term`。外すのは `(?:` で始まるものだけ）。 -/
 def regexpToS (src : String) (o : Int) : String :=
   let cs := src.toList
   let inner := (cs.drop 3).dropLast
   let body :=
-    if 4 ≤ cs.length ∧ cs.take 3 = ['(', '?', ':'] ∧ cs.getLast? = some ')' ∧ (reParse (String.ofList inner)).isSome then inner
+    if 4 ≤ cs.length ∧ cs.take 3 = ['(', '?', ':'] ∧ cs.getLast? = some ')' ∧
+        (reParse (String.ofList inner) (reOptHas o 2)).isSome then inner
     else cs
-  let m := o == 4 || o == 5
-  let i := o == 1 || o == 5
-  let on := (if m then "m" else "") ++ (if i then "i" else "")
-  let off := (if m then "" else "m") ++ (if i then "" else "i") ++ "x"
-  "(?" ++ on ++ "-" ++ off ++ ":" ++ String.ofList (reShowSrc body) ++ ")"
+  let m := reOptHas o 4
+  let i := reOptHas o 1
+  let x := reOptHas o 2
+  let on := (if m then "m" else "") ++ (if i then "i" else "") ++ (if x then "x" else "")
+  let off := (if m then "" else "m") ++ (if i then "" else "i") ++ (if x then "" else "x")
+  "(?" ++ on ++ (if off.isEmpty then "" else "-" ++ off) ++ ":" ++ String.ofList (reShowSrc body) ++ ")"
 
 /-- 組 g の文字列の値（当たっていなければ nil）。 -/
 def mdGroup (s : String) (caps : ReCaps) (g : Nat) : Value :=
@@ -1471,7 +1473,7 @@ def rxSend (g : String) (re : Value) (args : List Value) : Except Error Value :=
   | some (src, o), "to_s", [] => .ok (.str (regexpToS src o))
   | some (src, o), "inspect", [] => .ok (.str (regexpInspect src o))
   | some (_, o), "options", [] => .ok (.int o)
-  | some (_, o), "casefold?", [] => .ok (.bool (o == 1 || o == 5))
+  | some (_, o), "casefold?", [] => .ok (.bool (reOptHas o 1))
   | some _, "fixed_encoding?", [] => .ok (.bool false)
   | some _, "==", [x] | some _, "eql?", [x] => .ok (.bool (decide (re = x)))
   -- 引数を省いた印（`reNoArgE`）
@@ -1613,6 +1615,26 @@ def reStrSend (s : String) (f : String) (vs : List Value) : Except Error Value :
           | some none => .ok .nil
           | none => .error (reOom f vs.length)
     | none => .error (reOom f vs.length)
+  -- `$~` を読むスコープの `sub`・`gsub`（`!` つきも）・`scan` が `$~` に残す MatchData（docs/decisions/2026-12-13-regexp-lookaround.md）。
+  -- `sub` は当たったところ、`gsub`・`scan` は最後に当たったところ、当たらなければ nil。パターンが String のもの（CRuby の
+  -- MatchData の `inspect` が、`regexp` を一度呼んだかで変わる）、置き換えが String でないもの（Hash など）、置き換えが例外に
+  -- なるもの（`\k<…>`。CRuby は当たったところを `$~` に入れてから例外にする）は意味論の対象外
+  | "%sub_md", [re, .str _] | "%gsub_md", [re, .str _] | "%scan_md", [re] =>
+    let all := f != "%sub_md"
+    match (reProgOf? re).map (re, ·) with
+    | some (re, p) =>
+      let ok := match vs with
+        | [_, .str t] => isAscii t && (match reSubAll p all s.toList t.toList with
+          | some (.ok _) => true
+          | _ => false)
+        | _ => true
+      if !isAscii s || !ok then .error (reOom f vs.length)
+      else match reHits p all s.toList with
+        | some hits => .ok (match hits.getLast? with
+          | some caps => mdVal re s caps
+          | none => .nil)
+        | none => .error (reOom f vs.length)
+    | none => .error (reOom f vs.length)
   -- Regexp・MatchData の本体が呼ぶ内部のメソッド（受け手の文字列は使わない）
   | "%rx", .str g :: re :: args => rxSend g re args
   | "%md", .str g :: md :: args => mdSend g md args
@@ -1625,7 +1647,8 @@ def rePatNames : List String := ["match?", "sub", "gsub", "index", "start_with?"
 def reSymNames : List String := ["%tilde", "match", "match?", "%match_md", "[]", "slice"]
 
 /-- いつも `reStrSend` に渡す名前。 -/
-def reStrNames : List String := ["%regexp", "match", "%match_md", "%re_match", "%re_match_p", "%tilde", "%rx", "%md"]
+def reStrNames : List String := ["%regexp", "match", "%match_md", "%re_match", "%re_match_p", "%tilde", "%rx", "%md",
+  "%sub_md", "%gsub_md", "%scan_md"]
 
 /-- `reStrSend`（と Regexp・MatchData の内部のメソッド）に渡すか: `reStrNames` か、`rePatNames` で最初の引数が Regexp。 -/
 def reRoute (f : String) (vs : List Value) : Bool :=
@@ -2962,6 +2985,8 @@ def builtinMethodNames : String → List String
       "%stop_iteration",
       -- docs/decisions/2026-12-13-regexp.md: 正規表現（`match`、`=~` を読んだ形 `%tilde`、Regexp・MatchData の本体が呼ぶもの）
       "%regexp", "match", "%match_md", "%re_match", "%re_match_p", "%tilde", "%rx", "%md", "%md_arr", "%re_alloc",
+      -- docs/decisions/2026-12-13-regexp-lookaround.md: `$~` を読むスコープの `sub`・`gsub`・`scan` が `$~` に残すもの
+      "%sub_md", "%gsub_md", "%scan_md",
       -- 単項の `+x`（`evalUnary`）
       "+@",
       -- 書き換えできる String（`strOwnNames`）と size（docs/decisions/2026-12-07-mutable-string.md）
