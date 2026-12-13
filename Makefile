@@ -32,6 +32,7 @@ check-diff: int-times-check
 check-diff: str-query-check
 check-diff: str-edit-check
 check-diff: str-block-check
+check-diff: hash-enum-check
 check-diff: hash-more-check
 check-diff: array-more-check
 check-diff: array-block-check
@@ -176,6 +177,12 @@ range-more-check: $(LEAN_DEP)
 .PHONY: hash-more-check
 hash-more-check: $(LEAN_DEP)
 	$(CRUBY) harness/hash_more_check.rb --seed 1 --count 300
+
+# Hash の Enumerable のメソッドの続きと、Hash が自分で定義するブロックつきのメソッドのランダムな差分テスト（docs/decisions/2026-12-13-hash-enum-methods.md）
+.PHONY: hash-enum-check
+hash-enum-check: $(LEAN_DEP)
+	$(CRUBY) harness/hash_enum_check.rb --seed 1 --count 300
+	$(CRUBY) harness/hash_enum_check.rb --seed 1 --count 200 --cruby-only
 
 # String と Symbol の問い合わせと新しい String を返すメソッドのランダムな差分テスト（固定シードの軽い版。docs/decisions/2026-12-11-string-queries.md）
 .PHONY: str-query-check

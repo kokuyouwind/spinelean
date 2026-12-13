@@ -148,6 +148,7 @@ tests/programs/hash_cons_rewrite.rb HashConsRewrite
 tests/programs/hash_cons_set_break_add.rb HashConsSetBreakAdd
 tests/programs/hash_each_pred_uniq_raise.rb HashEachPredUniqRaise
 tests/programs/hash_each_rev.rb HashEachRev
+tests/programs/hash_enum_methods.rb HashEnumMethods
 tests/programs/hash_enumr_lookup_map.rb HashEnumrLookupMap
 tests/programs/hash_enumr_lookup_select.rb HashEnumrLookupSelect
 tests/programs/hash_eq.rb HashEq
