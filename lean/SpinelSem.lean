@@ -127,6 +127,7 @@ import SpinelSem.HashEwiConsCarryLemmas
 import SpinelSem.HashEwiConsMutateLemmas
 import SpinelSem.HashEwiPackLemmas
 import SpinelSem.HashEwiSliceConsLemmas
+import SpinelSem.HashEwoConsCarryLemmas
 import SpinelSem.HashEwoEwiWiLemmas
 import SpinelSem.HashEwoLemmas
 import SpinelSem.HashEwoMutLemmas
