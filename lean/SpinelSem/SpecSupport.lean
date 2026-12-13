@@ -267,13 +267,14 @@ theorem blockDispatchO_of_userBlockTarget {mode : IntMode} {inv : String → Lis
       simp [blockDispatchO, h1]
   | ref c a =>
     simp only [userBlockTarget] at h
-    by_cases h1 : c = "Array" ∨ c = "Hash" ∨ (c = "String" ∧ isReservedOpen "String" f = true) ∨ f = "initialize"
+    by_cases h1 : c = "Array" ∨ c = "Hash" ∨ (c = "String" ∧ isReservedOpen "String" f = true) ∨
+        (c = "Proc" ∧ procCallAlias f = true) ∨ f = "initialize"
     · simp only [h1, ite_true] at h; cases h
     · simp only [h1, ite_false, Option.some.injEq] at h
       subst h
       simp only [not_or] at h1
-      obtain ⟨h1, h2, h4, h3⟩ := h1
-      simp only [blockDispatchO, h1, h2, h3, h4, or_self, ite_false]
+      obtain ⟨h1, h2, h4, h5, h3⟩ := h1
+      simp only [blockDispatchO, h1, h2, h3, h4, h5, or_self, ite_false]
   | _ => simp [userBlockTarget] at h
 
 theorem callBlockO_of_eq {inv : St → Outcome Value} {st : St} {r0 r : Outcome Value}

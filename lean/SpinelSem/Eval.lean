@@ -4815,6 +4815,10 @@ def hashMissO (a : Nat) (f : String) (k : Value) (r : List Value) (st : St) : Ou
       | _, _ => (.error (.outOfModel "a Hash key other than Integer, String or Symbol"), st)
     else (.error (.outOfModel "a Hash key other than Integer, String or Symbol"), st)
 
+/-- `Hash#to_proc` の Proc: 引数 `%k` の lambda で、本体は `%h[%k]`（`%h` は Hash）。`%` を含む名前は Ruby の変数と重ならない -/
+def hashProcObj (a : Nat) : HeapObj :=
+  .proc true ["%k"] (.send (.var "%h") "[]" [.var "%k"]) [("%h", .ref "Hash" a)]
+
 /-- Hash のメソッドの本体（`[]`・`[]=`・`size`・`length`・`empty?`・`key?`・`has_key?`・`include?`・`member?`・`fetch`・
 `delete`・`keys`・`values`）。受けつけないキーは `badKey`、これ以外の組は意味論の対象外。
 `each` の間の `delete` も対象外（Ruby は消した組を飛ばしながら続けるが、意味論は位置で数えているため）。 -/
@@ -4841,6 +4845,9 @@ def hashSendCore (a : Nat) (f : String) (vs : List Value) (st : St) (badKey : Ou
       | some t => (.ok (.str t), st)
       | none => (.error (.outOfModel "Hash#inspect of a Hash with a value that is not shown in the semantics"), st)
     | "empty?", [] => (.ok (.bool es.isEmpty), st)
+    -- `to_proc`: 引数1つの lambda で、呼ぶと `h[k]`（CRuby の hash.c の `hash_proc_call` は `rb_hash_aref`。
+    -- docs/decisions/2026-12-14-proc-block-hash-to-proc.md）
+    | "to_proc", [] => allocO "Proc" (hashProcObj a) st
     | "key?", [k] => if hashKeyIn es k then (.ok (.bool (hashLookup es k).isSome), st) else badKey
     | "has_key?", [k] => if hashKeyIn es k then (.ok (.bool (hashLookup es k).isSome), st) else badKey
     | "include?", [k] => if hashKeyIn es k then (.ok (.bool (hashLookup es k).isSome), st) else badKey
@@ -8164,11 +8171,18 @@ def aryObjSendO (mode : IntMode) (inv : String → List Value → St → Outcome
   else if objCmpRoute vs (arrGet st.heap a) then inv (methodKey "Array" ("%obj_" ++ f)) (.ref "Array" a :: vs) st
   else arraySendO mode a f vs st
 
+/-- Proc を呼ぶメソッドの名前: `call` と、その別名の `[]`・`===`・`yield`（CRuby の proc.c の `proc_call`）。 -/
+def procCallAlias (f : String) : Bool := f == "call" || f == "[]" || f == "===" || f == "yield"
+
 /-- 番地 `a` の Proc が lambda か（`lambda?`）。合成・`curry` の Proc は作ったときに決めたもの。 -/
 def procLambda? (h : Heap) (a : Nat) : Option Bool :=
   match h[a]? with
   | some (.proc lam _ _ _) | some (.procComp lam _ _) | some (.procCurry lam _ _ _) => some lam
   | _ => none
+
+/-- `parameters` の1つの引数の行。`%` で始まる名前（`Hash#to_proc` の Proc の引数）は、CRuby の C の関数の Proc と同じく名前を出さない。 -/
+def procParamRow (lam : Bool) (x : String) : List Value :=
+  if x.startsWith "%" then [.sym (if lam then "req" else "opt")] else [.sym (if lam then "req" else "opt"), .sym x]
 
 /-- Proc のメソッド（docs/decisions/2026-12-13-proc-compose-curry.md）。`call` と同じ `[]`・`===`・`yield`、自分を返す
 `to_proc`、`lambda?`・`arity`・`parameters`、合成の `<<`・`>>`（引数は Proc だけ）、`curry`。
@@ -8177,7 +8191,7 @@ def procLambda? (h : Heap) (a : Nat) : Option Bool :=
 `arity` は -1、`parameters` は `[[:rest]]`、`curry` の引数の数は 0（必須の引数がない）。 -/
 def procSendO (inv : String → List Value → St → Outcome Value) (a : Nat) (f : String) (vs : List Value) (st : St) :
     Outcome Value :=
-  if f = "call" ∨ f = "[]" ∨ f = "===" ∨ f = "yield" then inv procCallName (.ref "Proc" a :: vs) st
+  if procCallAlias f then inv procCallName (.ref "Proc" a :: vs) st
   else
     match f, vs, st.heap[a]? with
     | "to_proc", [], _ => (.ok (.ref "Proc" a), st)
@@ -8190,7 +8204,7 @@ def procSendO (inv : String → List Value → St → Outcome Value) (a : Nat) (
     | "arity", [], some (.proc _ ps _ _) => (.ok (.int ps.length), st)
     | "arity", [], some (.procComp ..) | "arity", [], some (.procCurry ..) => (.ok (.int (-1)), st)
     | "parameters", [], some (.proc lam ps _ _) =>
-      allocRowsO (ps.map fun x => [.sym (if lam then "req" else "opt"), .sym x]) st
+      allocRowsO (ps.map fun x => procParamRow lam x) st
     | "parameters", [], some (.procComp ..) | "parameters", [], some (.procCurry ..) => allocRowsO [[.sym "rest"]] st
     | "<<", [.ref "Proc" b], _ =>
       match procLambda? st.heap b with
@@ -9342,6 +9356,8 @@ def blockDispatchO (mode : IntMode) (inv : String → List Value → St → Outc
     -- `each_char { }` は呼んだときの中身の複製を回して自分を返す（CRuby の `rb_str_enumerate_chars` も Spinel も同じ）。
     -- ほか（`upto` など）は意味論の対象外。String を開いて足したメソッドは呼ぶ
     else if c = "String" ∧ isReservedOpen "String" f then strBlockO builtin bound a f vs st
+    -- Proc の `call`（と別名）に渡したブロックは使われない（Proc の引数に `&b` はない。docs/decisions/2026-12-14-proc-block-hash-to-proc.md）
+    else if c = "Proc" ∧ procCallAlias f = true then inv procCallName (v :: vs) st
     else if f = "initialize" then (.error initPrivate, st) else callBlockO (inv (blockName (methodKey c f)) (v :: vs)) st
   | .range _ _ _ =>
     if enumFallback "Range" f true then callBlockO (inv (blockName (methodKey "Range" f)) (v :: vs)) st
@@ -9358,7 +9374,7 @@ def blockDispatchO (mode : IntMode) (inv : String → List Value → St → Outc
 def userBlockTarget : Value → String → Option String
   | .obj c _, f => if f = "initialize" then none else some (blockName (methodKey c f))
   | .ref c _, f =>
-    if c = "Array" ∨ c = "Hash" ∨ (c = "String" ∧ isReservedOpen "String" f) ∨ f = "initialize" then none
+    if c = "Array" ∨ c = "Hash" ∨ (c = "String" ∧ isReservedOpen "String" f) ∨ (c = "Proc" ∧ procCallAlias f) ∨ f = "initialize" then none
     else some (blockName (methodKey c f))
   | _, _ => none
 

@@ -5,3 +5,5 @@ g = lambda { |v| v * 2 }
 p((f << g).parameters)
 p((f >> g).parameters)
 p f.parameters
+# spinel-bug: reports/2026-12-14-hash-to-proc-parameters.md
+p({ 1 => 2 }.to_proc.parameters)

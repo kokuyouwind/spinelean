@@ -753,7 +753,7 @@ theorem procSendO_congr {inv inv' : String → List Value → St → Outcome Val
     {st : St} (hi : ∀ g ws s, Conv (inv g ws s) → inv' g ws s = inv g ws s) (h : Conv (procSendO inv a f vs st)) :
     procSendO inv' a f vs st = procSendO inv a f vs st := by
   unfold procSendO at h ⊢
-  by_cases hc : f = "call" ∨ f = "[]" ∨ f = "===" ∨ f = "yield"
+  by_cases hc : procCallAlias f = true
   · rw [if_pos hc] at h; rw [if_pos hc, if_pos hc]; exact hi _ _ _ h
   · rw [if_neg hc, if_neg hc]
 
@@ -763,7 +763,7 @@ theorem procSendO_eventually {inv : String → List Value → St → Outcome Val
     (h : Conv (procSendO inv a f vs st)) :
     Eventually (fun F => procSendO (I F) a f vs st = procSendO inv a f vs st) := by
   unfold procSendO at h ⊢
-  by_cases hc : f = "call" ∨ f = "[]" ∨ f = "===" ∨ f = "yield"
+  by_cases hc : procCallAlias f = true
   · rw [if_pos hc] at h; exact (hi _ _ _ h).mono fun F hF => by rw [if_pos hc, if_pos hc, hF]
   · exact Eventually.of fun _ => by rw [if_neg hc, if_neg hc]
 
@@ -2681,6 +2681,10 @@ theorem blockDispatchO_congr {mode : IntMode} {inv inv' : String → List Value 
       · simp only [hs, and_self, ite_true] at h ⊢
         exact strBlockO_congr hb hn h
       simp only [hs, ite_false] at h ⊢
+      by_cases hp : c = "Proc" ∧ procCallAlias f = true
+      · simp only [hp, and_self, ite_true] at h ⊢
+        exact hi _ _ _ h
+      simp only [hp, ite_false] at h ⊢
       by_cases hf : f = "initialize"
       · simp [hf]
       · simp only [hf, ite_false] at h ⊢
@@ -2729,6 +2733,10 @@ theorem blockDispatchO_eventually {mode : IntMode} {inv : String → List Value 
       · simp only [hs, and_self, ite_true] at h ⊢
         exact strBlockO_eventually hb h
       simp only [hs, ite_false] at h ⊢
+      by_cases hp : c = "Proc" ∧ procCallAlias f = true
+      · simp only [hp, and_self, ite_true] at h ⊢
+        exact hi _ _ _ h
+      simp only [hp, ite_false] at h ⊢
       by_cases hf : f = "initialize"
       · exact Eventually.of fun _ => by simp only [hf, ite_true]
       · simp only [hf, ite_false] at h ⊢
