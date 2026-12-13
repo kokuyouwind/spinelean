@@ -44,6 +44,8 @@ PROBE = <<~'RUBY'
   puts "Exceptions #{excs.sort.join(' ')}"
   # トップレベルの定数のうちクラス・モジュールの名前（ast.rb が `C.new` を読まない組み込みのクラス）
   puts "Classes #{Object.constants.select { |n| Object.const_get(n).is_a?(Module) }.map(&:to_s).sort.join(' ')}"
+  # トップレベルの定数の名前すべて（ast.rb がクラス名・定数名にさせない組み込みの名前）
+  puts "Constants #{Object.constants.map(&:to_s).sort.join(' ')}"
 RUBY
 
 def probe_cruby
@@ -84,6 +86,10 @@ def core_methods_source(probe)
       # トップレベルの定数のうち、クラス・モジュールの名前（このファイルで定義していなければ `C.new` を読まない）
       CLASSES = %w[
     #{wrap(probe.fetch('Classes'), '    ')}
+      ].freeze
+      # トップレベルの定数の名前すべて（クラス名・定数名にさせない。ハーネスのプロセスが後から定義した定数は入らない）
+      CONSTANTS = %w[
+    #{wrap(probe.fetch('Constants'), '    ')}
       ].freeze
     end
   RUBY
