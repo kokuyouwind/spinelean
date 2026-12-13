@@ -12,6 +12,7 @@ docs/decisions/2026-12-13-array-rest.md
 ## 主張の変更
 
 変えていない。`blockSendO` に `sort`・`sort!` の場合を足したので、`blockSendO_congr`・`blockSendO_eventually` の証明に上の補題を足した（証明だけ）。
+Array の表が大きくなったので、Specs/EnumStopIter.lean の `pair_diffs_call` に `set_option maxRecDepth 4000 in` を足した（証明だけ）。
 `rangeOneM`・`rangeGrepM`・`rangeEachEntryM` はクラスを引数にとる `enumOneM`・`enumGrepM`・`enumEachEntryM` にした（Range の値は同じ）。
 
 ## 意味論の範囲
