@@ -7,7 +7,7 @@
 | | 割合 | | 🟢 | 🟡 | 🔴 | ⚪ |
 | --- | ---: | --- | ---: | ---: | ---: | ---: |
 | 文法要素 | 76.7% | `████████░░` | 64 | 0 | 20 | 2 |
-| クラスとメソッド | 63.4% | `██████░░░░` | 713 | 29 | 437 | 219 |
+| クラスとメソッド | 63.8% | `██████░░░░` | 719 | 29 | 431 | 219 |
 
 ## 文法要素
 
@@ -213,7 +213,7 @@
 | Kernel | 43.8% | `████░░░░░░` | 2 | 1 | 6 | 0 |
 | Enumerator | 75.7% | `████████░░` | 43 | 3 | 10 | 14 |
 | Struct | 84.5% | `████████░░` | 53 | 7 | 3 | 10 |
-| Exception | 0.0% | `░░░░░░░░░░` | 0 | 0 | 8 | 3 |
+| Exception | 77.8% | `████████░░` | 6 | 0 | 2 | 3 |
 | Regexp | 77.8% | `████████░░` | 13 | 1 | 3 | 0 |
 | MatchData | 92.0% | `█████████░` | 22 | 0 | 2 | 1 |
 | Complex | 0.0% | `░░░░░░░░░░` | 0 | 0 | 35 | 8 |
@@ -1179,21 +1179,21 @@
 
 </details>
 
-<details><summary><b>Exception</b> 0.0% <code>░░░░░░░░░░</code></summary>
+<details><summary><b>Exception</b> 77.8% <code>████████░░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
-| `==` | 🔴 未 | 0 / 1 | `p(x == "x")` RuntimeError.new on a built-in class |
-| `backtrace` | 🔴 未 | 0 / 1 | `p(x.backtrace)` RuntimeError.new on a built-in class |
+| `==` | 🟢 済 | 1 / 1 |  |
+| `backtrace` | 🔴 未 | 0 / 1 | `p(x.backtrace)` 組み込みメソッド `backtrace` は spinelean の Ruby にありません |
 | `backtrace_locations` | ⚪ Spinel で動かず | 0 / 0 | `p(x.backtrace_locations)` Spinel: コンパイルできない: spinel: 1 refusal, nothing written |
-| `cause` | 🔴 未 | 0 / 1 | `p(x.cause)` RuntimeError.new on a built-in class |
-| `detailed_message` | 🔴 未 | 0 / 1 | `p(x.detailed_message)` RuntimeError.new on a built-in class |
-| `exception` | 🔴 未 | 0 / 2 | `p(x.exception)` RuntimeError.new on a built-in class |
+| `cause` | 🔴 未 | 0 / 1 | `p(x.cause)` 組み込みメソッド `cause` は spinelean の Ruby にありません |
+| `detailed_message` | 🟢 済 | 1 / 1 |  |
+| `exception` | 🟢 済 | 2 / 2 |  |
 | `full_message` | ⚪ Spinel で動かず | 0 / 0 | `p(x.full_message)` Spinel: 出力が CRuby と違う |
-| `inspect` | 🔴 未 | 0 / 1 | `p(x.inspect)` RuntimeError.new on a built-in class |
-| `message` | 🔴 未 | 0 / 1 | `p(x.message)` RuntimeError.new on a built-in class |
+| `inspect` | 🟢 済 | 1 / 1 |  |
+| `message` | 🟢 済 | 1 / 1 |  |
 | `set_backtrace` | ⚪ Spinel で動かず | 0 / 0 | `p(x.set_backtrace("x"))` Spinel: 出力が CRuby と違う |
-| `to_s` | 🔴 未 | 0 / 1 | `p(x.to_s)` RuntimeError.new on a built-in class |
+| `to_s` | 🟢 済 | 1 / 1 |  |
 
 </details>
 

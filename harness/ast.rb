@@ -64,6 +64,7 @@ module SpinelAst
              strip! lstrip! rstrip! chomp! chop! capitalize! swapcase! squeeze! delete_prefix! delete_suffix! delete! tr! tr_s! sub! gsub!
              reverse! succ! next! slice!
              overlap?
+             detailed_message exception
              ** pow numerator denominator real? real imag imaginary conj conjugate angle arg phase
              digits divmod coerce gcd lcm gcdlcm
              rect rectangular polar
@@ -2519,6 +2520,13 @@ module SpinelAst
       if node.receiver.name == :Hash
         raise Unsupported, "Hash.new with #{args.size} arguments (#{loc(node)})" if args.size > 1
         return { t: "hash", elems: [args[0] || { t: "nil" }] }
+      end
+      # 組み込みの例外クラスの `C.new`・`C.new(m)` は、内部のメソッド `nil.%exc_new("C", m)`（m を省けば nil。
+      # docs/decisions/2026-12-13-exception-methods.md）。レシーバの nil と "C" は何もしないので、評価の順は m だけ
+      if EXC_CLASSES.include?(node.receiver.name.to_s) && !@class_names.include?(node.receiver.name.to_s)
+        raise Unsupported, "#{node.receiver.name}.new with a block (#{loc(node)})" if node.block
+        raise Unsupported, "#{node.receiver.name}.new with #{args.size} arguments (#{loc(node)})" if args.size > 1
+        return { t: "send", recv: { t: "nil" }, name: "%exc_new", args: [{ t: "str", v: node.receiver.name.to_s }, args[0] || { t: "nil" }] }
       end
       # 組み込みのクラス（Ractor・String・例外クラスなど）の new は意味論にない。意味論はこのファイルで定義していないクラスの
       # new を NameError（定義する前に使った）にするので、ここで断る（2026-12-05）

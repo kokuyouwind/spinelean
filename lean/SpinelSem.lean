@@ -96,6 +96,7 @@ import SpinelSem.EwoEnumrLemmas
 import SpinelSem.EwoPackStopsLemmas
 import SpinelSem.Examples
 import SpinelSem.ExcLemmas
+import SpinelSem.ExceptionLemmas
 import SpinelSem.FindIndexValLemmas
 import SpinelSem.FloatEndlessStepLemmas
 import SpinelSem.FloatFiniteLemmas
