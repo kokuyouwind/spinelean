@@ -8156,6 +8156,8 @@ def procSendO (inv : String → List Value → St → Outcome Value) (a : Nat) (
   else
     match f, vs, st.heap[a]? with
     | "to_proc", [], _ => (.ok (.ref "Proc" a), st)
+    -- `eql?` は `==` と同じ（`proc { }` を書いた場所と環境が同じものだけ等しい。意味論では同じ番地のものだけ）
+    | "eql?", [w], _ => (.ok (.bool (w == .ref "Proc" a)), st)
     | "lambda?", [], _ =>
       match procLambda? st.heap a with
       | some lam => (.ok (.bool lam), st)

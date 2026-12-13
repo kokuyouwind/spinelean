@@ -17,6 +17,7 @@ docs/coverage/features.md の Proc（25.0%）を広げる。範囲はユーザ�
 | --- | --- | --- |
 | `[]`・`===`・`yield` | `call` と同じ | `proc_call` の別名 |
 | `to_proc` | 自分 | `proc_to_proc` |
+| `eql?` | `==` と同じ（意味論では同じ番地の Proc だけ等しい） | `proc_eq` |
 | `lambda?` | lambda か（合成・curry の Proc は作ったときに決めた値） | `rb_proc_lambda_p` |
 | `arity` | 引数の数（`proc { }` で作った Proc の引数はどれも必須の引数）。合成・curry の Proc は -1 | `proc_arity` |
 | `parameters` | lambda なら `[[:req, :x], …]`、proc なら `[[:opt, :x], …]`。合成・curry の Proc は `[[:rest]]` | `rb_proc_parameters` |

@@ -15,7 +15,7 @@ docs/decisions/2026-12-13-proc-compose-curry.md
 
 ## 意味論の範囲
 
-Proc のメソッドに `[]`・`===`・`yield`・`to_proc`・`lambda?`・`arity`・`parameters`・`<<`・`>>`・`curry` を足した（`procSendO`）。
+Proc のメソッドに `[]`・`===`・`yield`・`to_proc`・`eql?`・`lambda?`・`arity`・`parameters`・`<<`・`>>`・`curry` を足した（`procSendO`）。
 ヒープに合成と curry の Proc（`HeapObj.procComp`・`HeapObj.procCurry`）を足した。合成の引数が Proc でないとき、
 合成・curry の Proc の `curry(n)` は意味論の対象外。テストプログラム `tests/programs/proc_compose_curry.rb`。
 
