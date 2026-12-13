@@ -266,6 +266,7 @@ tests/programs/rev_wi_rev_each.rb WiRevEach
 tests/programs/rev_wi_rev_src.rb RevWiRevSrc
 tests/programs/reverse_each_next_spec.rb ReverseEachNextSpec
 tests/programs/reverse_each_spec.rb ReverseEachSpec
+tests/programs/rubyos_rubyfs.rb RubyosRubyfs
 tests/programs/run_ranges.rb RunRanges
 tests/programs/safe_nav.rb SafeNav
 tests/programs/score_card.rb ScoreCard

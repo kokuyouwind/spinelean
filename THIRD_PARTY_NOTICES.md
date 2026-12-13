@@ -72,3 +72,37 @@ LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
 OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
 SUCH DAMAGE.
 ```
+
+## RubyOS
+
+Files:
+
+- `tests/programs/rubyos_rubyfs.rb`, `tests/programs/rubyos_rubyfs_disk.rb` (from RubyOS `lib/rubyfs.rb`, with the
+  constant `SECTOR_BYTES` of `lib/ata.rb`; the changes are marked in the files)
+- The generated `lean/SpinelSem/FromRuby/` files and the `lean/SpinelSem/Specs/` files for these programs, which
+  contain translations of the code above
+
+Source: https://github.com/largo/rubyos at commit 640df5928a06db1b1e6f0768fde84f2660f9be20.
+License: MIT.
+
+```text
+Copyright (c) 2026 Largo
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```

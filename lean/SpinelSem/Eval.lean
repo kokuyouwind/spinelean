@@ -2576,11 +2576,15 @@ def primEnumrNames : String → List String
 /-- 組み込みのクラス `c` を開いて定義させない名前か（組み込みのメソッドと、Enumerator を作るもの）。 -/
 def isReservedOpen (c f : String) : Bool := isBuiltinMethod c f || (primEnumrNames c).contains f
 
-/-- `self`。インスタンスメソッドの外（initialize の中を含む）では意味論の対象外。 -/
+/-- `self`。ヒープに置くクラスの initialize の中では、ヒープに移した作りかけのオブジェクト（docs/decisions/2026-12-13-rubyos-rubyfs.md。
+initialize から自分のメソッドを呼べる）。インスタンスメソッドの外と、値オブジェクトの initialize の中では意味論の対象外。 -/
 def evalSelf (env : Env) : Except Error Value :=
   match List.lookup selfKey env with
   | some v => .ok v
-  | none => .error (.outOfModel "self outside an instance method (or inside initialize)")
+  | none =>
+    match List.lookup ctorKey env with
+    | some (.ref c a) => .ok (.ref c a)
+    | _ => .error (.outOfModel "self outside an instance method (or inside initialize)")
 
 /-- いまのオブジェクトのインスタンス変数（initialize の中なら作りかけのもの）。 -/
 def curFields (env : Env) : Option (List (String × Value)) :=
@@ -8774,7 +8778,7 @@ def isMethodName (s : String) : Bool :=
 def reservedMethodNames : List String :=
   ["coerce", "to_str", "to_int", "to_ary", "to_hash", "to_proc", "to_sym", "to_io", "to_path", "to_regexp",
    "method_missing", "respond_to_missing?", "respond_to?", "initialize_copy", "initialize_clone", "initialize_dup",
-   "puts", "p", "print", "raise", "new", "allocate", "class", "send", "__send__", "public_send",
+   "puts", "p", "print", "raise", "new", "class", "send", "__send__", "public_send",
    "instance_variable_get", "instance_variable_set", "freeze", "dup", "clone", "equal?", "object_id", "__id__",
    "hash", "eql?", "inspect", "to_s"]
 
@@ -9033,8 +9037,8 @@ def ClassDef.ok (ms : Methods) (cd : ClassDef) : Bool :=
         -- モジュールの関数
         cd.smethods.all MethodDef.moduleFnOk
     else
-    -- モジュールの関数はモジュールだけ
-    cd.smethods.isEmpty &&
+    -- クラスの関数 `def self.f`（docs/decisions/2026-12-13-class-consts-functions.md）。モジュールの関数と同じ形
+    cd.smethods.all MethodDef.moduleFnOk &&
     cd.members.all ClassMember.ok && cd.includesOk ms && (!cd.data || cd.struct.isSome) &&
     -- Struct のクラス
     (match cd.struct with | some xs => cd.structOk xs | none => true) &&
@@ -9161,10 +9165,10 @@ def ClassDef.inclToMethods (cd : ClassDef) (ms : Methods) : Methods :=
 作りかけのオブジェクトをヒープに移す（P の initialize がすでに移していれば何もしない）。
 例外クラスを継承したクラスは、印 `excMarker C` だけを足す。 -/
 def ClassDef.methodsIn (cd : ClassDef) (ms : Methods) : Methods :=
+  -- モジュールの関数 `M.f` とクラスの関数 `C.f`（docs/decisions/2026-12-13-class-consts-functions.md）が先
+  cd.smethods.reverse.map (fun m => { m with name := cd.name ++ "." ++ m.name }) ++
   -- モジュールは、本体のメソッド `M#m` と印
-  -- モジュールの関数 `M.f`
   if cd.isModule then
-    cd.smethods.reverse.map (fun m => { m with name := cd.name ++ "." ++ m.name }) ++
     cd.members.reverse.map (ClassMember.toMethod cd.name) ++ [{ name := modMarker cd.name, params := [], body := .nil }] else
   -- Struct のクラスは、本体に書いたメソッドの後に `Struct.new` が作るメソッド
   -- include したモジュールのメソッドは、本体のメソッドの後、Struct・Data が作るメソッドの前
