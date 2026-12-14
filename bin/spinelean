@@ -1100,7 +1100,7 @@ module Spinelean
   # CRuby・Spinel・意味論の差分テストが一致する、を順に確かめる。1つでも失敗したら止まる
   def verify(run_diff: true)
     need_project!("verify")
-    me = [CRUBY || RbConfig.ruby, __FILE__]
+    me = [CRUBY || RbConfig.ruby, File.expand_path(__FILE__)]
     # Lake が固定した spinelean（意味論）と、この bin/spinelean（Ruby の読み込み）の版がそろっているか。違っても止めない（知らせるだけ）
     manifest = File.join(PROJECT, "lake-manifest.json")
     if File.file?(manifest)
