@@ -22,7 +22,7 @@ variable {c : Ctx} {st : St}
 theorem dispatch_array_obj (call : Callee) (a : Nat) {f : String} (hf : f = "min" ∨ f = "max" ∨ f = "sort")
     (hr : objCmpRoute [] (arrGet st.heap a) = true) :
     dispatch call (.ref "Array" a) f [] c st = call (methodKey "Array" ("%obj_" ++ f)) [.ref "Array" a] c st := by
-  rcases hf with rfl | rfl | rfl <;> simp [dispatch, dispatchO, enumFallback, builtinEnumPlainNames, aryObjSendO, hr]
+  rcases hf with rfl | rfl | rfl <;> simp [dispatch, dispatchO, enumFallback, builtinEnumPlainNames, aryObjSendO, objRouteName, hr]
 
 end Dispatch
 
