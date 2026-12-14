@@ -214,7 +214,7 @@ module SpinelAst
                    strip lstrip rstrip chomp chop capitalize swapcase squeeze chr to_str intern bytesize ascii_only? getbyte slice
                    ljust rjust center eql? === casecmp casecmp? start_with? end_with? delete_prefix delete_suffix index rindex
                    between? clamp
-                   count delete tr tr_s sub gsub match? byteindex byterindex byteslice hex oct sum bytes codepoints lines partition
+                   count delete tr tr_s sub gsub match? byteindex byterindex byteslice hex oct sum to_f bytes codepoints lines partition
                    rpartition scan strip! lstrip! rstrip! chomp! chop! capitalize! swapcase! squeeze! delete_prefix! delete_suffix!
                    delete! tr! tr_s! sub! gsub! reverse! succ! next! slice! each_byte each_codepoint each_line
                    dump dedup encode scrub valid_encoding? []= append_as_bytes encode! scrub! grapheme_clusters
@@ -2441,6 +2441,31 @@ module SpinelAst
   # Hash を最後の引数にとる組み込みのメソッド（括弧のない `"k" => v` を Hash リテラルに読む）
   HASH_LAST_ARG = %i[sub gsub sub! gsub!].freeze
 
+  # docs/decisions/2026-12-14-kernel-conversions-more.md: `Integer(x, exception: false)`・`Float(x, exception: false)` は
+  # `nil.%conv("Integer?", x)`・`nil.%conv("Float?", x)`（`exception: true` は書かないのと同じ）。大文字で始まる名前は
+  # メソッドとして定義できないので、レシーバなしならいつも Kernel の関数
+  def conv_exception_call?(node)
+    node.receiver.nil? && %i[Integer Float].include?(node.name) && !node.block &&
+      node.arguments&.arguments&.last.is_a?(Prism::KeywordHashNode)
+  end
+
+  def conv_exception_call(node)
+    *pos, kw = node.arguments.arguments
+    el = kw.elements
+    ok = el.size == 1 && el[0].is_a?(Prism::AssocNode) && el[0].key.is_a?(Prism::SymbolNode) &&
+         el[0].key.unescaped == "exception" && (el[0].value.is_a?(Prism::TrueNode) || el[0].value.is_a?(Prism::FalseNode))
+    raise Unsupported, "#{node.name}() with keyword arguments other than exception: true/false (#{loc(node)})" unless ok
+    name = node.name.to_s
+    arity = name == "Integer" ? [1, 2] : [1]
+    raise Unsupported, "#{name}() with #{pos.size} arguments (#{loc(node)})" unless arity.include?(pos.size)
+    args = pos.map do |a|
+      raise Unsupported, "argument #{a.class} (#{loc(a)})" if a.is_a?(Prism::SplatNode) || a.is_a?(Prism::BlockArgumentNode)
+      expr(a)
+    end
+    kind = el[0].value.is_a?(Prism::FalseNode) ? "#{name}?" : name
+    { t: "send", recv: { t: "nil" }, name: "%conv", args: [{ t: "str", v: kind }] + args }
+  end
+
   # docs/decisions/2026-12-14-set-rest.md: Set#divide はブロックの引数の数で手順が変わる（2つなら互いに関係する要素の組に分ける）。
   # 意味論は `classify` で分ける形だけなので、`|v|` か引数なしのブロックリテラルだけを読む（`&p` は数がわからない）
   def divide_block_check(node)
@@ -2496,6 +2521,7 @@ module SpinelAst
     return re_last_call(node) if re_last_call?(node)
     re_setter_check(node)
     return tilde_call(node, call_args(node)) if node.receiver && %i[=~ !~].include?(node.name)
+    return conv_exception_call(node) if conv_exception_call?(node)
     args = call_args(node)
     name = node.name.to_s
     # `$~` を読むスコープの `a.match(...)` は `$~` に入れる
@@ -2540,7 +2566,7 @@ module SpinelAst
       when "Integer", "Float", "String", "Array"
         # docs/decisions/2026-12-14-kernel-conversions.md: 変換関数 `Integer(x)`・`Integer(s, base)`・`Float(x)`・`String(x)`・
         # `Array(x)` は内部のメソッド `nil.%conv("Integer", x, ...)`（大文字で始まる名前はメソッドとして定義できない）。
-        # キーワード引数（`exception: false`）は call_args が断る
+        # `exception:` のキーワード引数は上の conv_exception_call が読む
         arity = name == "Integer" ? [1, 2] : [1]
         raise Unsupported, "#{name}() with #{args.size} arguments (#{loc(node)})" unless arity.include?(args.size)
         return { t: "send", recv: { t: "nil" }, name: "%conv", args: [{ t: "str", v: name }] + args }

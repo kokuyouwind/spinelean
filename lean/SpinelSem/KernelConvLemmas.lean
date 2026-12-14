@@ -141,12 +141,12 @@ theorem strictInum_digits {b : Nat} (hb : 2 ≤ b ∧ b ≤ 36) {base : Int} (hb
 
 theorem dispatchO_integer_int (mode : IntMode) (inv : String → List Value → St → Outcome Value) (n : Int) (st : St) :
     dispatchO mode inv .nil "%conv" [.str "Integer", .int n] st = (.ok (.int n), st) := by
-  simp [dispatchO, convToARecv, nilConvO, intConvE, strDeref, liftE]
+  simp [dispatchO, convO, convKind, convUserObj, convToARecv, nilConvO, intConvE, strDeref, liftE]
 
 theorem dispatchO_integer_float (mode : IntMode) (inv : String → List Value → St → Outcome Value) (x : Float.Model)
     (st : St) :
     dispatchO mode inv .nil "%conv" [.str "Integer", .float x] st = liftE st (floatToInt mode .trunc x) := by
-  simp [dispatchO, convToARecv, nilConvO, intConvE, strDeref]
+  simp [dispatchO, convO, convKind, convUserObj, convToARecv, nilConvO, intConvE, strDeref]
 
 /-- `Integer(s)`: NUL を含まない s を `strictInum`（基数 0）で読めれば、その数（Spinel モードでは int64 に収まるとき）。 -/
 theorem dispatchO_integer_str (mode : IntMode) (inv : String → List Value → St → Outcome Value) (s : String) (st : St)
@@ -154,12 +154,12 @@ theorem dispatchO_integer_str (mode : IntMode) (inv : String → List Value → 
     (hfit : mode = .cruby ∨ inInt64 n) :
     dispatchO mode inv .nil "%conv" [.str "Integer", .str s] st = (.ok (.int n), st) := by
   rcases hfit with rfl | hfit
-  · simp [dispatchO, convToARecv, nilConvO, intConvE, strDeref, strIntConv, hnul, h, liftE]
-  · cases mode <;> simp [dispatchO, convToARecv, nilConvO, intConvE, strDeref, strIntConv, hnul, h, liftE, hfit]
+  · simp [dispatchO, convO, convKind, convUserObj, convToARecv, nilConvO, intConvE, strDeref, strIntConv, hnul, h, liftE]
+  · cases mode <;> simp [dispatchO, convO, convKind, convUserObj, convToARecv, nilConvO, intConvE, strDeref, strIntConv, hnul, h, liftE, hfit]
 
 theorem dispatchO_float_int (mode : IntMode) (inv : String → List Value → St → Outcome Value) (n : Int) (st : St) :
     dispatchO mode inv .nil "%conv" [.str "Float", .int n] st = (.ok (.float (intToFloat n)), st) := by
-  simp [dispatchO, convToARecv, nilConvO, floatConvE, strDeref, liftE]
+  simp [dispatchO, convO, convKind, convUserObj, convToARecv, nilConvO, floatConvE, strDeref, liftE]
 
 theorem dispatchO_nil_to_a (mode : IntMode) (inv : String → List Value → St → Outcome Value) (st : St) :
     dispatchO mode inv .nil "to_a" [] st = allocO "Array" (.arr []) st := by
@@ -171,16 +171,16 @@ theorem dispatchO_nil_to_h (mode : IntMode) (inv : String → List Value → St 
 
 theorem dispatchO_array_nil (mode : IntMode) (inv : String → List Value → St → Outcome Value) (st : St) :
     dispatchO mode inv .nil "%conv" [.str "Array", .nil] st = allocO "Array" (.arr []) st := by
-  simp [dispatchO, convToARecv, nilConvO]
+  simp [dispatchO, convO, convKind, convUserObj, convToARecv, nilConvO]
 
 theorem dispatchO_array_ary (mode : IntMode) (inv : String → List Value → St → Outcome Value) (a : Nat) (st : St) :
     dispatchO mode inv .nil "%conv" [.str "Array", .ref "Array" a] st = (.ok (.ref "Array" a), st) := by
-  simp [dispatchO, convToARecv, nilConvO]
+  simp [dispatchO, convO, convKind, convUserObj, builtinClassNames, convToARecv, nilConvO]
 
 /-- `Array(a..b)` は Range の `to_a`（`(a..b).to_a` と同じ本体の表のメソッド）。 -/
 theorem dispatchO_array_range (mode : IntMode) (inv : String → List Value → St → Outcome Value) (a b : Int) (x : Bool)
     (st : St) :
     dispatchO mode inv .nil "%conv" [.str "Array", .range a b x] st = inv (methodKey "Range" "to_a") [.range a b x] st := by
-  simp [dispatchO, convToARecv, Value.className]
+  simp [dispatchO, convO, convKind, convUserObj, convToARecv, Value.className]
 
 end SpinelSem
