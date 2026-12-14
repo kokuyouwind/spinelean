@@ -3957,28 +3957,6 @@ def symPairs? : List Value → Option (List (String × Value))
   | .sym s :: vs => (symPairs? vs).map ((s, .sym s) :: ·)
   | _ :: _ => none
 
-/-- 書き換えできる String を含む String の配列か、Symbol の配列の `min`（`lt = true`）・`max`。Symbol は名前で比べる
-（`sym_cmp`）。要素がどれも String でもどれも Symbol でもなければ意味論の対象外。 -/
-def strRefPickO (lt : Bool) (xs : List Value) (st : St) : Outcome Value :=
-  match strPairsH? st.heap xs with
-  | some ps => (.ok (if lt then strPairsMin ps else strPairsMax ps), st)
-  | none =>
-    match symPairs? xs with
-    | some ps => (.ok (if lt then strPairsMin ps else strPairsMax ps), st)
-    | none => (.error (minMaxNonInt (if lt then "min" else "max")), st)
-
-/-- 書き換えできる String を含む String の配列か、Symbol の配列の `sort`。String の中身が等しく区別できる要素があれば、
-並べ方が CRuby の手順に依存するので意味論の対象外。 -/
-def strRefSortO (xs : List Value) (st : St) : Outcome Value :=
-  match strPairsH? st.heap xs with
-  | some ps =>
-    if strPairsTie ps then (.error (.outOfModel "Array#sort of Strings with equal contents that are different objects"), st)
-    else allocO "Array" (.arr (keySort strBefore ps)) st
-  | none =>
-    match symPairs? xs with
-    | some ps => allocO "Array" (.arr (keySort strBefore ps)) st
-    | none => (.error (minMaxNonInt "sort"), st)
-
 /-! ### ユーザーのクラスのオブジェクトの配列の `sort`（docs/decisions/2026-12-08-user-cmp-sort.md）
 
 CRuby の `Array#sort` は libc の `qsort_r`（glibc ではマージソート）で並べるので、`<=>` を呼ぶ組と順は libc で変わる。
@@ -4107,6 +4085,89 @@ def arrCmpE (mode : IntMode) : List Value → List Value → Except Error Value
   | [], [] => .ok (.int 0)
   | [], _ :: _ => .ok (.int (-1))
   | _ :: _, [] => .ok (.int 1)
+
+/-! ### 配列の配列の `sort`・`min`・`max`・`min(n)`・`max(n)`（Hash のブロックなしの `sort` もここを通る）
+
+要素がどれも配列のとき、配列どうしを `Array#<=>`（`arrCmpE`。要素は Integer・String・Symbol などの組み込みの値）で比べる。
+`sort`・`min(n)`・`max(n)` は、異なる要素の組がどれも `<=>` で Integer を返し、同じ中身の配列がなく、厳密な全順序になるときだけ
+扱う（等しい要素があると CRuby の並べ方で結果が変わる。`<=>` が nil なら CRuby は ArgumentError だが、どの組から比べて
+気づくかが並べ方の手順で決まるので意味論の対象外）。`min`・`max` は CRuby の `ary_min_generic` と同じく先頭から順に比べ、
+等しいときは先のものを残す。 -/
+
+/-- 要素がどれも配列のとき、その中身の列。 -/
+def rowsOf? (h : Heap) : List Value → Option (List (List Value))
+  | [] => some []
+  | .ref "Array" b :: r =>
+    match arrGet h b with
+    | some ys => (rowsOf? h r).map (ys :: ·)
+    | none => none
+  | _ :: _ => none
+
+/-- 配列の配列の比べた結果の符号の表（`<=>` が Integer でない組があれば none）。 -/
+def rowsSign? (rows : List (List Value)) : Option (List (List Int)) :=
+  (rows.mapIdx fun i r =>
+    (rows.mapIdx fun j s =>
+      if i = j then some 0
+      else match arrCmpE .cruby r s with
+        | .ok (.int n) => some (if n < 0 then -1 else if n = 0 then 0 else 1)
+        | _ => none).mapM id).mapM id
+
+/-- 要素がどれも配列の列 `xs` を小さい順に並べたもの（厳密な全順序のときだけ）。 -/
+def rowsOrder? (h : Heap) (xs : List Value) : Option (List Value) :=
+  match rowsOf? h xs with
+  | none => none
+  | some rows =>
+    match rowsSign? rows with
+    | none => none
+    | some t =>
+      if t.length = xs.length ∧ cmpOrderOk t = true ∧ cmpChainOk t (idxSort t xs.length) = true then
+        some ((idxSort t xs.length).map (xs.getD · .nil))
+      else none
+
+/-- `min`（`lt = true`）・`max` の選び方: 先頭から順に、いまの値より小さい（`max` は大きい）ものに入れ替える。 -/
+def rowsPickGo (lt : Bool) : List (Value × List Value) → Value × List Value → Option Value
+  | [], (v, _) => some v
+  | (y, s) :: r, (v, rv) =>
+    match arrCmpE .cruby s rv with
+    | .ok (.int n) => rowsPickGo lt r (if (if lt then n < 0 else 0 < n) then (y, s) else (v, rv))
+    | _ => none
+
+def rowsPick? (lt : Bool) (h : Heap) (xs : List Value) : Option Value :=
+  match xs, rowsOf? h xs with
+  | x :: xr, some (r :: rr) => rowsPickGo lt (xr.zip rr) (x, r)
+  | _, _ => none
+
+/-- `min(n)`・`max(n)`: 小さい順（`max` は大きい順）に並べた先頭の `n` 個。 -/
+def rowsMinMaxN? (isMax : Bool) (h : Heap) (xs : List Value) (n : Nat) : Option (List Value) :=
+  (rowsOrder? h xs).map fun ys => (if isMax then ys.reverse else ys).take n
+
+/-- 書き換えできる String を含む String の配列か、Symbol の配列の `min`（`lt = true`）・`max`。Symbol は名前で比べる
+（`sym_cmp`）。要素がどれも String でもどれも Symbol でもなければ意味論の対象外。 -/
+def strRefPickO (lt : Bool) (xs : List Value) (st : St) : Outcome Value :=
+  match strPairsH? st.heap xs with
+  | some ps => (.ok (if lt then strPairsMin ps else strPairsMax ps), st)
+  | none =>
+    match symPairs? xs with
+    | some ps => (.ok (if lt then strPairsMin ps else strPairsMax ps), st)
+    | none =>
+      match rowsPick? lt st.heap xs with
+      | some r => (.ok r, st)
+      | none => (.error (minMaxNonInt (if lt then "min" else "max")), st)
+
+/-- 書き換えできる String を含む String の配列か、Symbol の配列の `sort`。String の中身が等しく区別できる要素があれば、
+並べ方が CRuby の手順に依存するので意味論の対象外。 -/
+def strRefSortO (xs : List Value) (st : St) : Outcome Value :=
+  match strPairsH? st.heap xs with
+  | some ps =>
+    if strPairsTie ps then (.error (.outOfModel "Array#sort of Strings with equal contents that are different objects"), st)
+    else allocO "Array" (.arr (keySort strBefore ps)) st
+  | none =>
+    match symPairs? xs with
+    | some ps => allocO "Array" (.arr (keySort strBefore ps)) st
+    | none =>
+      match rowsOrder? st.heap xs with
+      | some ys => allocO "Array" (.arr ys) st
+      | none => (.error (minMaxNonInt "sort"), st)
 
 /-- `product` の組（前の配列ほどゆっくり変わる）。 -/
 def prodRows : List (List Value) → List (List Value)
@@ -4460,13 +4521,19 @@ def arraySendRest (mode : IntMode) (a : Nat) (xs : List Value) (f : String) (vs 
     else if n < 0 then (.error (.exc "ArgumentError" s!"negative size ({n})"), st)
     else match arrMinMaxN false xs n.toNat with
       | some ys => allocO "Array" (.arr ys) st
-      | none => oom "Array#min(n) of an array that is not all Integers, all Strings or all Symbols"
+      | none =>
+        match rowsMinMaxN? false st.heap xs n.toNat with
+        | some ys => allocO "Array" (.arr ys) st
+        | none => oom "Array#min(n) of an array that is not all Integers, all Strings, all Symbols or all Arrays that compare strictly"
   | "max", [.int n] =>
     if !inInt64 n then notLong
     else if n < 0 then (.error (.exc "ArgumentError" s!"negative size ({n})"), st)
     else match arrMinMaxN true xs n.toNat with
       | some ys => allocO "Array" (.arr ys) st
-      | none => oom "Array#max(n) of an array that is not all Integers, all Strings or all Symbols"
+      | none =>
+        match rowsMinMaxN? true st.heap xs n.toNat with
+        | some ys => allocO "Array" (.arr ys) st
+        | none => oom "Array#max(n) of an array that is not all Integers, all Strings, all Symbols or all Arrays that compare strictly"
   -- 比べる（`eql?`・`<=>`）
   | "eql?", [.ref "Array" b] =>
     if a = b then (.ok (.bool true), st)
@@ -5600,10 +5667,12 @@ def enumCountM (c : String) : MethodDef :=
        (enumFoldE (.int 0) (.ite (.opCall .eq (.var enumX) (.var cmpA)) (.assign enumR (.binop .add (.var enumR) (.int 1))) .nil))))
 def enumMinM (c : String) : MethodDef :=
   enumMethod c "min" [cmpA] [enumOptU] (.ite (.andOp (.var enumU) (.notOp .blockGiven)) (enumMinMaxE c .lt)
-     (outOfModelE "Enumerable#min with an argument or a block"))
+     (.ite (.andOp (.notOp (.var enumU)) (.notOp .blockGiven)) (.send enumToAE "min" [.var cmpA])
+       (outOfModelE "Enumerable#min with a block")))
 def enumMaxM (c : String) : MethodDef :=
   enumMethod c "max" [cmpA] [enumOptU] (.ite (.andOp (.var enumU) (.notOp .blockGiven)) (enumMinMaxE c .gt)
-     (outOfModelE "Enumerable#max with an argument or a block"))
+     (.ite (.andOp (.notOp (.var enumU)) (.notOp .blockGiven)) (.send enumToAE "max" [.var cmpA])
+       (outOfModelE "Enumerable#max with a block")))
 
 /-- `find`・`detect`: ブロックが真になった最初の要素で `each` を止める（名前をつけた。仕様の補題 `enum_find_call` が指す）。 -/
 def enumFindM (c f : String) : MethodDef :=
@@ -6826,7 +6895,9 @@ def builtinEnumPlainNames : String → List String
       -- ブロックなしで Enumerator を返す
       "each", "%chunk_e", "%chunk_while_e", "%slice_when_e",
       -- docs/decisions/2026-12-13-hash-enum-methods.md（`hashMoreMethods` と Enumerable の本体の `min`・`max`）
-      "drop", "one?", "grep", "grep_v", "min", "max"]
+      "drop", "one?", "grep", "grep_v", "min", "max",
+      -- docs/decisions/2026-12-14-minmax-n-hash-sort.md（ブロックなしの `sort` は `to_a.sort`）
+      "sort"]
   | _ => []
 
 /-- 組み込みのクラス `c` のメソッド `f` の呼び出し（`blk` はブロックつきか）を Enumerable の本体に渡すか。 -/
