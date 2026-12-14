@@ -2453,6 +2453,11 @@ module SpinelAst
     if node.receiver && %i[is_a? kind_of?].include?(node.name) && !@class_methods.include?(node.name.to_s)
       return is_a_node(node)
     end
+    # docs/decisions/2026-12-14-kernel-conversions.md: `x.nil?` は `x.is_a?(NilClass)`。`nil?` を定義したクラスがなければ、
+    # nil? が真になるのは nil だけで、NilClass を祖先に持つのも nil だけ（is_a? は定義し直させない）
+    if node.receiver && node.name == :nil? && !node.arguments && !node.block && !@class_methods.include?("nil?")
+      return { t: "is_a", recv: expr(node.receiver), class: "NilClass" }
+    end
     # docs/decisions/2026-12-03-block-splat.md: `x.chunk_while { |a, b| ... }.to_a`・`x.slice_when { ... }.to_a` は、
     # 内部のメソッド `x.%chunk_while { ... }`・`x.%slice_when { ... }` に読む（CRuby は Enumerator を作り、to_a で回す）
     return slice_when_call(node) if slice_when_to_a?(node)
@@ -2509,6 +2514,13 @@ module SpinelAst
         raise Unsupported, "#{name} without arguments (#{loc(node)})" if args.empty?
         # format(fmt, a, ...) は fmt.%format(a, ...)。評価の順（fmt、a、...）は同じ
         return { t: "send", recv: args[0], name: "%format", args: args[1..] }
+      when "Integer", "Float", "String", "Array"
+        # docs/decisions/2026-12-14-kernel-conversions.md: 変換関数 `Integer(x)`・`Integer(s, base)`・`Float(x)`・`String(x)`・
+        # `Array(x)` は内部のメソッド `nil.%conv("Integer", x, ...)`（大文字で始まる名前はメソッドとして定義できない）。
+        # キーワード引数（`exception: false`）は call_args が断る
+        arity = name == "Integer" ? [1, 2] : [1]
+        raise Unsupported, "#{name}() with #{args.size} arguments (#{loc(node)})" unless arity.include?(args.size)
+        return { t: "send", recv: { t: "nil" }, name: "%conv", args: [{ t: "str", v: name }] + args }
       when "printf"
         raise Unsupported, "printf without arguments (#{loc(node)})" if args.empty?
         # printf(fmt, a, ...) は print(format(fmt, a, ...))（printf の値も nil）

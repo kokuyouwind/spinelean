@@ -31,6 +31,7 @@ check-diff: int-bits-check
 check-diff: int-more-check
 check-diff: int-query-check
 check-diff: int-times-check
+check-diff: kernel-conv-check
 check-diff: str-query-check
 check-diff: str-edit-check
 check-diff: str-block-check
@@ -121,6 +122,12 @@ format-check: $(LEAN_DEP)
 .PHONY: int-base-check
 int-base-check: $(LEAN_DEP)
 	$(CRUBY) harness/int_base_check.rb --seed 1 --count 300
+
+# Kernel の変換関数（Integer・Float・String・Array）と nil の to_a・to_h・nil? の差分テスト（固定シードの軽い版。
+# docs/decisions/2026-12-14-kernel-conversions.md）
+.PHONY: kernel-conv-check
+kernel-conv-check: $(LEAN_DEP)
+	$(CRUBY) harness/kernel_conv_check.rb --seed 1 --count 400
 
 # Float の配列を返すメソッドと Integer の rect・polar のランダムな差分テスト（固定シードの軽い版。docs/decisions/2026-12-13-float-arrays.md）
 .PHONY: float-arrays-check

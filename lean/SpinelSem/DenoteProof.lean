@@ -1375,6 +1375,17 @@ theorem dispatchO_congr {mode : IntMode} {inv inv' : String → List Value → S
         exact hi _ _ _ h
       · simp only [hs, Bool.false_eq_true, ite_false] at h ⊢
         exact primSendO_congr hi h
+  | nil =>
+    simp only at h ⊢
+    by_cases hf : (f = "to_a" ∨ f = "to_h" ∨ f = "%conv")
+    · simp only [hf, ite_true] at h ⊢
+      split
+      · rename_i r hr
+        simp only [hr] at h
+        exact hi _ _ _ h
+      · rfl
+    · simp only [hf, ite_false] at h ⊢
+      exact primSendO_congr hi h
   | _ => exact primSendO_congr hi h
 
 theorem dispatchO_eventually {mode : IntMode} {inv : String → List Value → St → Outcome Value}
@@ -1465,6 +1476,17 @@ theorem dispatchO_eventually {mode : IntMode} {inv : String → List Value → S
         exact hi _ _ _ h
       · simp only [hs, Bool.false_eq_true, ite_false] at h ⊢
         exact primSendO_eventually hi h
+  | nil =>
+    simp only at h ⊢
+    by_cases hf : (f = "to_a" ∨ f = "to_h" ∨ f = "%conv")
+    · simp only [hf, ite_true] at h ⊢
+      split
+      · rename_i r hr
+        simp only [hr] at h
+        exact hi _ _ _ h
+      · exact Eventually.of fun _ => rfl
+    · simp only [hf, ite_false] at h ⊢
+      exact primSendO_eventually hi h
   | _ => exact primSendO_eventually hi h
 
 /-- Proc を `&` で渡すレシーバつきの呼び出しは、呼び出し先が（fuel 切れでなければ）等しいなら等しい。 -/
