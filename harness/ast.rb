@@ -2453,7 +2453,7 @@ module SpinelAst
 
   def call_args(node)
     args = node.arguments&.arguments || []
-    if node.name == :merge && node.receiver && args.size > SET_MERGE_MAX_ARGS && !@class_methods.include?("merge")
+    if node.respond_to?(:name) && node.name == :merge && node.receiver && args.size > SET_MERGE_MAX_ARGS && !@class_methods.include?("merge")
       raise Unsupported, "merge with more than #{SET_MERGE_MAX_ARGS} arguments (#{loc(node)})"
     end
     args.each_with_index.map do |a, i|
