@@ -134,6 +134,7 @@ Progress is tracked mechanically by `make coverage` against uncurated upstream t
 | `bin/spinelean add FILE.rb Module --by-spec` | Same as `add`, but emits only the output statement and a proof scaffold when direct kernel evaluation is too heavy (you prove it from method specs instead). |
 | `bin/spinelean spec FILE.rb Module [--by-spec]` | Preview the generated `Specs/<Module>.lean` file on stdout without writing files. |
 | `bin/spinelean specs [--update]` | Verify that all generated headers in `Specs/*.lean` match their Ruby sources (`--update` regenerates headers while keeping handwritten specs below the marker). |
+| `bin/spinelean init`, `gen [--check]`, `audit`, `verify [--no-run]` | For a project outside spinelean (a directory with `spinelean.txt`): scaffold it with a Lake dependency on spinelean, regenerate/check generated Lean, audit axioms, and run everything CI needs in one command. |
 
 Resource limits for `add` can be configured with `SPINELEAN_LEAN_MEMORY` (MB, default `4096`) and `SPINELEAN_LEAN_TIMEOUT` (seconds, default `300`). If `add` exceeds limits or fails, it rolls back changes and suggests `--by-spec`.
 
@@ -145,6 +146,7 @@ Resource limits for `add` can be configured with `SPINELEAN_LEAN_MEMORY` (MB, de
 | --- | --- |
 | Adapt ordinary Ruby to spinelean's supported subset | [`docs/spinelean-getting-started.md`](docs/spinelean-getting-started.md) (Japanese) |
 | Write and prove method specifications in Lean 4 | [`docs/spinelean-spec-guide.md`](docs/spinelean-spec-guide.md) (Japanese), [`Specs/Fib.lean`](lean/SpinelSem/Specs/Fib.lean), [`Specs/IntGcdOpen.lean`](lean/SpinelSem/Specs/IntGcdOpen.lean) |
+| Prove properties of Ruby code in your own repository (outside spinelean) | [`docs/decisions/2026-12-14-external-project.md`](docs/decisions/2026-12-14-external-project.md) (Japanese), example: [spinelean-examples](https://github.com/kokuyouwind/spinelean-examples) |
 | Read the Lean semantics definition and coverage details | [`lean/SpinelSem/Eval.lean`](lean/SpinelSem/Eval.lean), [`docs/trust-boundary/semantics.md`](docs/trust-boundary/semantics.md) (Japanese) |
 | Check what is proven vs. tested vs. trusted | [`docs/trust-boundary.md`](docs/trust-boundary.md) (Japanese) |
 | See roadmap and upstream test coverage | [`docs/roadmap.md`](docs/roadmap.md) (Japanese), [`docs/coverage/`](docs/coverage/) (Japanese) |

@@ -21,6 +21,7 @@ check-diff: arith-seq-check
 check-diff: format-check
 check-diff: fuzz-smoke
 check-diff: spinelean-smoke-ro
+check-diff: project-check
 check-diff: float-arrays-check
 check-diff: float-more-check
 check-diff: float-query-check
@@ -289,6 +290,11 @@ spinelean-smoke: spinelean-smoke-ro spinelean-specs spinelean-add-check
 	@echo "spinelean-smoke: ok"
 
 # 書き換えない部分（check-diff に入れる）
+# 外のリポジトリで使うときの bin/spinelean（docs/decisions/2026-12-14-external-project.md）。build/project-check/ の下だけに書く
+.PHONY: project-check
+project-check: $(LEAN_DEP)
+	$(CRUBY) harness/project_check.rb
+
 .PHONY: spinelean-smoke-ro
 spinelean-smoke-ro: $(LEAN_DEP)
 	$(CRUBY) bin/spinelean check tests/programs/sieve.rb > /dev/null

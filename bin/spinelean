@@ -28,6 +28,13 @@
 #                                      あるかを確かめる。
 #                                      --update なら生成部分を作り直す（足した import と見出しの下の手で書いた部分は残す）
 #
+#
+# 外のリポジトリで使うとき（spinelean.txt があるディレクトリ。docs/decisions/2026-12-14-external-project.md）:
+#   bin/spinelean init [--git URL] [--rev COMMIT | --path DIR]   lakefile.toml・spinelean.txt などを作る（Lake の依存で spinelean を固定）
+#   bin/spinelean gen [--check]           Proofs/Gen/ の生成物を作り直す（--check は Ruby と一致するかだけ）
+#   bin/spinelean audit                   Proofs/Specs/ の定理の公理（propext・Classical.choice・Quot.sound だけ許す）と禁止の書き方を検査する
+#   bin/spinelean verify [--no-run]       gen --check → specs → lake build → audit → run（CRuby・Spinel・意味論）を順に流す
+# check・run・lean・add・spec・specs はそのままプロジェクトの中でも使える（置き場所だけ Proofs/Gen・Proofs/Specs になる）。
 # 環境変数 CRUBY・SPINEL が要る（harness/runners.rb と同じ）。run・add の前に `cd lean && lake build` しておく。
 # このコマンド自体は証明の外の道具。定理の正しさは Lean が確かめる（add の最後の手順）。
 
@@ -44,9 +51,25 @@ require_relative "../harness/spinelean_hints"
 module Spinelean
   module_function
 
-  BUILD = File.join(ROOT, "build", "spinelean")
-  TARGETS_FILE = File.join(ROOT, "harness", "targets.txt")
-  SPECS_DIR = File.join(ROOT, "lean", "SpinelSem", "Specs")
+  # 外のリポジトリで使うとき（docs/decisions/2026-12-14-external-project.md）は、いまのディレクトリかその親に spinelean.txt が
+  # あれば、その場所をプロジェクトの根にする。生成物・証明・ビルドはプロジェクトの中に置き、ROOT（この spinelean）は道具として使うだけ
+  def find_project(dir)
+    dir = File.expand_path(dir)
+    loop do
+      return dir if File.file?(File.join(dir, PROJECT_FILE))
+      parent = File.dirname(dir)
+      return nil if parent == dir
+      dir = parent
+    end
+  end
+
+  PROJECT_FILE = "spinelean.txt"
+  PROJECT = find_project(Dir.pwd)
+  BASE = PROJECT || ROOT
+  BUILD = File.join(BASE, PROJECT ? ".spinelean" : "build/spinelean")
+  TARGETS_FILE = PROJECT ? File.join(PROJECT, PROJECT_FILE) : File.join(ROOT, "harness", "targets.txt")
+  SPECS_DIR = PROJECT ? File.join(PROJECT, "Proofs", "Specs") : File.join(ROOT, "lean", "SpinelSem", "Specs")
+  GEN_DIR = PROJECT ? File.join(PROJECT, "Proofs", "Gen") : File.join(ROOT, "lean", "SpinelSem", "FromRuby")
   SPEC_MARK = "メソッドの仕様（ここから下は手で書き足す）"
   # harness/targets.txt の3列目に書くと、全体の出力の定理を decide で証明せず、主張だけを生成する（評価器での計算が重いもの）
   BY_SPEC = "output-by-spec"
@@ -57,7 +80,11 @@ module Spinelean
     exit 1
   end
 
-  def rel(path) = File.expand_path(path).delete_prefix("#{ROOT}/")
+  def rel(path) = File.expand_path(path).delete_prefix("#{BASE}/")
+
+  # 生成物（Ruby の AST を Lean にしたもの）と、定理のファイルの Lean のモジュール名。外のリポジトリでは Proofs.Gen.<M>・Proofs.Specs.<M>
+  def gen_module(mod) = PROJECT ? "Proofs.Gen.#{mod}" : "SpinelSem.FromRuby.#{mod}"
+  def gen_file(mod) = File.join(GEN_DIR, "#{mod}.lean")
 
   GUIDE_HINT = "  spinelean の Ruby で書けるものと書き換え方は docs/spinelean-getting-started.md（入門）と「Ruby の文法と Lean での意味」の対応表を見てください"
 
@@ -251,7 +278,7 @@ module Spinelean
     json = JSON.generate(read_program(file))
     src, err, st = Open3.capture3(LEAN_SEM, "lean-src", mod, rel(file), stdin_data: json)
     die "Lean のソースにできません: #{err}" unless st.success?
-    src
+    PROJECT ? src.sub("make ruby-lean-update", "bin/spinelean gen") : src
   end
 
   def module_name!(mod)
@@ -753,7 +780,7 @@ module Spinelean
       end
     src = <<~LEAN
       import SpinelSem.SpecSupport
-      import SpinelSem.FromRuby.#{mod}
+      import #{gen_module(mod)}
 
       /-!
       # #{path} の定理
@@ -761,7 +788,7 @@ module Spinelean
       `bin/spinelean add` が作ったひな形。#{head}
 
       メソッドの仕様は「#{SPEC_MARK}」の見出しの下に書き足す。Ruby のメソッドを読める Lean のコードにしたもの（`#{mod}.Code.<メソッド名>`）と、
-      それが評価器と一致すること（`#{mod}.Code.<メソッド名>_eq`）は `lean/SpinelSem/FromRuby/#{mod}.lean` にある。
+      それが評価器と一致すること（`#{mod}.Code.<メソッド名>_eq`）は `#{rel(gen_file(mod))}` にある。
       書き方は docs/spinelean-spec-guide.md、例は `lean/SpinelSem/Specs/Fib.lean`（fib）や `lean/SpinelSem/Specs/ShowTable.lean`。
       仕様の証明に使う補題のファイルは、2行目の import の下に足してよい。
       見出しより上は `bin/spinelean specs` が Ruby のファイルと一致するか確かめ、`bin/spinelean specs --update` が作り直す。
@@ -796,13 +823,13 @@ module Spinelean
 
   # Specs/<Module>.lean を上限つきで Lean にかける。[:ok | :heavy | :error, Lean の出力]
   def lean_check(spec_file, mod)
-    lean_dir = File.join(ROOT, "lean")
-    deps = ["SpinelSem.SpecSupport", "SpinelSem.FromRuby.#{mod}"]
+    lean_dir = PROJECT || File.join(ROOT, "lean")
+    deps = ["SpinelSem.SpecSupport", gen_module(mod)]
     out, st = Open3.capture2e("lake", "build", "-q", "--log-level=error", *deps, chdir: lean_dir)
     return [:error, out] unless st.success?
 
     out, st = Open3.capture2e("timeout", "-k", "5", LEAN_TIMEOUT.to_s, "lake", "env", "lean", "-M", LEAN_MEMORY.to_s,
-                              rel(spec_file).delete_prefix("lean/"), chdir: lean_dir)
+                              PROJECT ? rel(spec_file) : rel(spec_file).delete_prefix("lean/"), chdir: lean_dir)
     return [:ok, out] if st.success?
     return [:heavy, "#{LEAN_TIMEOUT} 秒で終わりませんでした"] if [124, 137].include?(st.exitstatus)
     return [:heavy, out] if HEAVY.any? { out.include?(_1) }
@@ -832,7 +859,7 @@ module Spinelean
     # --by-spec で呼び出しの仕様が作れたら、手で書く部分にひな形（sorry を含む）を入れる
     src = src.sub(/^end SpinelSem\.Specs\.#{mod}\n\z/) { "#{scaffold}\n#{_1}" } if scaffold
 
-    from_ruby = File.join(ROOT, "lean", "SpinelSem", "FromRuby", "#{mod}.lean")
+    from_ruby = gen_file(mod)
     saved = { TARGETS_FILE => File.read(TARGETS_FILE),
               from_ruby => (File.read(from_ruby) if File.exist?(from_ruby)), spec_file => nil }
     restore = lambda do
@@ -845,7 +872,13 @@ module Spinelean
       head = lines.take_while { _1.start_with?("#") || _1.strip.empty? }
       entries = lines.drop(head.size) + ["#{path} #{mod}#{by_spec ? " #{BY_SPEC}" : ''}\n"]
       File.write(TARGETS_FILE, (head + entries.sort_by { _1.split.first }).join)
-      system(CRUBY, File.join(ROOT, "harness", "ruby_to_lean.rb"), path, exception: true)
+      if PROJECT
+        FileUtils.mkdir_p(GEN_DIR)
+        File.write(from_ruby, lean_src(file, mod))
+        puts "spinelean: wrote #{rel(from_ruby)}"
+      else
+        system(CRUBY, File.join(ROOT, "harness", "ruby_to_lean.rb"), path, exception: true)
+      end
       FileUtils.mkdir_p(SPECS_DIR)
       File.write(spec_file, src)
       puts "spinelean: wrote #{rel(spec_file)}"
@@ -928,7 +961,7 @@ module Spinelean
     read_targets.each do |path, mod, opts|
       spec_file = File.join(SPECS_DIR, "#{mod}.lean")
       by_spec = opts.include?(BY_SPEC)
-      gen, _names, claims = spec_source(File.join(ROOT, path), mod, by_spec:, quiet: true)
+      gen, _names, claims = spec_source(File.join(BASE, path), mod, by_spec:, quiet: true)
       g_imports, g_body, = split_spec(gen, mod)
       unless File.exist?(spec_file)
         bad << "#{rel(spec_file)} がありません（bin/spinelean add #{path} #{mod} で作れます）"
@@ -959,6 +992,136 @@ module Spinelean
     puts "spinelean: Specs/ は #{read_targets.size} 件の対象とそろっています"
   end
 
+  # --- 外のリポジトリで使うためのコマンド（docs/decisions/2026-12-14-external-project.md） ---
+
+  def need_project!(cmd)
+    die "#{cmd} は spinelean のプロジェクトの中（#{PROJECT_FILE} があるディレクトリ）で使います。bin/spinelean init で作れます" unless PROJECT
+  end
+
+  SPINELEAN_GIT = "https://github.com/kokuyouwind/spinelean"
+  # spinelean-examples のような外のリポジトリが、Lean の部分（lean/ の SpinelSem）を Lake の依存として固定するコミット。
+  # 固定したコミットの Lean の意味論と、この bin/spinelean（Ruby の読み込み）の版がそろっている必要がある
+  def init(git: SPINELEAN_GIT, rev: nil, path: nil)
+    die "このディレクトリはもうプロジェクトです（#{PROJECT_FILE} があります）" if PROJECT
+    rev ||= `git -C #{ROOT} rev-parse HEAD`.strip unless path
+    die "spinelean のコミットを決められません（--rev で指定してください）" if !path && rev.to_s.empty?
+    # path を渡すと git でなく手元の spinelean の lean/ を使う（spinelean の開発中と、harness/project_check.rb 用）
+    source = path ? %(path = "#{File.expand_path(path)}") : %(git = "#{git}"\nrev = "#{rev}")
+    name = File.basename(Dir.pwd).tr("-", "_")
+    files = {
+      "lean-toolchain" => File.read(File.join(ROOT, "lean", "lean-toolchain")),
+      "lakefile.toml" => <<~TOML,
+        name = "#{name}"
+        defaultTargets = ["Proofs"]
+
+        # spinelean の意味論（Lean の部分）。コミットを固定する。bin/spinelean は同じコミットの checkout のものを使う
+        [[require]]
+        name = "spinelean"
+        #{source}
+        #{path ? '' : 'subDir = "lean"'}
+
+        # Proofs/Gen/ は bin/spinelean add が作る生成物（手で編集しない）、Proofs/Specs/ は定理（見出しの下を手で書く）
+        [[lean_lib]]
+        name = "Proofs"
+        globs = ["Proofs.+"]
+      TOML
+      PROJECT_FILE => <<~TXT,
+        # 定理の対象にする Ruby のファイルと、生成する Lean のモジュール名（Proofs/Gen/<名前>.lean）。
+        # 1行に「パス モジュール名 [output-by-spec]」。bin/spinelean add が行を足す。
+        # このファイルがあるディレクトリが、spinelean のプロジェクトの根になる
+      TXT
+      ".gitignore" => ".lake/\n.spinelean/\n"
+    }
+    files.each do |f, text|
+      if File.exist?(f)
+        warn "spinelean: #{f} はもうあるので、そのままにします"
+      else
+        File.write(f, text)
+        puts "spinelean: wrote #{f}"
+      end
+    end
+    FileUtils.mkdir_p(%w[Proofs/Gen Proofs/Specs])
+    puts "spinelean: 次は Ruby のファイルを置いて bin/spinelean add FILE.rb Module（spinelean: #{path ? File.expand_path(path) : rev[0, 12]}）"
+  end
+
+  # 生成物（Proofs/Gen/<Module>.lean）が、いまの Ruby のファイルから作ったものと一致するかを確かめる（check）か、作り直す
+  def gen(check: false)
+    need_project!("gen")
+    stale = []
+    read_targets.each do |path, mod, _|
+      src = lean_src(File.join(BASE, path), mod)
+      out = gen_file(mod)
+      if check
+        same = File.exist?(out) && File.read(out) == src
+        puts "spinelean: gen #{same ? 'ok   ' : 'STALE'} #{path} -> #{rel(out)}"
+        stale << path unless same
+      else
+        FileUtils.mkdir_p(GEN_DIR)
+        File.write(out, src)
+        puts "spinelean: wrote #{rel(out)}"
+      end
+    end
+    return if stale.empty?
+
+    die "生成物が Ruby のファイルと一致しません（#{stale.join(', ')}）。bin/spinelean gen で作り直してください"
+  end
+
+  AXIOMS_OK = %w[propext Classical.choice Quot.sound].freeze
+  FORBIDDEN = [/\bsorry\b/, /\bnative_decide\b/, /^\s*axiom\b/, /\bimplemented_by\b/, /\bunsafe\b/, /@\[extern/].freeze
+
+  # Specs/*.lean の定理が使う公理を調べる（`#print axioms`）。propext・Classical.choice・Quot.sound だけが許される
+  def audit
+    need_project!("audit")
+    bad = []
+    mods = read_targets.map { _2 }
+    names = []
+    mods.each do |mod|
+      text = File.read(File.join(SPECS_DIR, "#{mod}.lean"))
+      FORBIDDEN.each { |re| bad << "#{rel(File.join(SPECS_DIR, "#{mod}.lean"))} に #{re.source.gsub('\\b', '')} があります" if text.match?(re) }
+      text.scan(/^\s*theorem\s+([\w.«»]+)/).flatten.each { names << "SpinelSem.Specs.#{mod}.#{_1}" }
+    end
+    unless names.empty?
+      FileUtils.mkdir_p(BUILD)
+      file = File.join(BUILD, "Audit.lean")
+      File.write(file, mods.map { "import Proofs.Specs.#{_1}\n" }.join + "\n" + names.map { "#print axioms #{_1}\n" }.join)
+      out, st = Open3.capture2e("lake", "env", "lean", file, chdir: PROJECT)
+      bad << "公理の検査を実行できません:\n#{out}" unless st.success?
+      out.scan(/'([^']+)' depends on axioms: \[([^\]]*)\]/).each do |name, axioms|
+        extra = axioms.split(",").map(&:strip) - AXIOMS_OK
+        bad << "#{name} が許されない公理を使っています: #{extra.join(', ')}" unless extra.empty?
+      end
+      puts "spinelean: 定理 #{names.size} 件の公理を調べました（許可: #{AXIOMS_OK.join('・')} だけ）"
+    end
+    bad.each { warn "spinelean: #{_1}" }
+    exit 1 unless bad.empty?
+  end
+
+  # verify: CI で呼ぶ1本。生成物が Ruby と一致する・Specs が生成部分とそろい sorry がない・lake build が通る・公理が許されたものだけ・
+  # CRuby・Spinel・意味論の差分テストが一致する、を順に確かめる。1つでも失敗したら止まる
+  def verify(run_diff: true)
+    need_project!("verify")
+    me = [CRUBY || RbConfig.ruby, File.expand_path(__FILE__)]
+    # Lake が固定した spinelean（意味論）と、この bin/spinelean（Ruby の読み込み）の版がそろっているか。違っても止めない（知らせるだけ）
+    manifest = File.join(PROJECT, "lake-manifest.json")
+    if File.file?(manifest)
+      pinned = JSON.parse(File.read(manifest))["packages"].to_a.find { _1["name"] == "spinelean" }&.dig("rev")
+      mine = `git -C #{ROOT} rev-parse HEAD 2>/dev/null`.strip
+      warn "spinelean: 注意: Lake の依存の spinelean は #{pinned[0, 12]}、この bin/spinelean は #{mine[0, 12]} です。版をそろえると結果が再現します" if pinned && !mine.empty? && pinned != mine
+    end
+    steps = [["生成物が Ruby のファイルと一致する", me + ["gen", "--check"]],
+             ["Specs/ が生成部分とそろい、sorry がない", me + ["specs"]],
+             ["lake build", ["lake", "build"]],
+             ["公理の検査", me + ["audit"]]]
+    read_targets.each { |path, _, _| steps << ["差分テスト #{path}", me + ["run", path]] } if run_diff
+    steps.each_with_index do |(label, cmd), i|
+      puts "== [#{i + 1}/#{steps.size}] #{label}"
+      next if system(*cmd, chdir: PROJECT)
+
+      die "verify: 「#{label}」が通りませんでした"
+    end
+    puts "spinelean: verify ok（#{read_targets.size} 件の対象）"
+  end
+
   USAGE = <<~TXT
     usage: bin/spinelean check FILE.rb
            bin/spinelean run FILE.rb
@@ -966,12 +1129,28 @@ module Spinelean
            bin/spinelean add FILE.rb Module [--by-spec]
            bin/spinelean spec FILE.rb Module [--by-spec]
            bin/spinelean specs [--update]
+         外のリポジトリで使うとき（spinelean.txt があるディレクトリで）:
+           bin/spinelean init [--git URL] [--rev COMMIT | --path DIR]
+           bin/spinelean gen [--check]
+           bin/spinelean audit
+           bin/spinelean verify [--no-run]
   TXT
 
   def main(argv)
     by_spec = !argv.delete("--by-spec").nil?
+    if argv.first == "init"
+      git = (i = argv.index("--git")) ? argv.slice!(i, 2).last : SPINELEAN_GIT
+      rev = (i = argv.index("--rev")) ? argv.slice!(i, 2).last : nil
+      path = (i = argv.index("--path")) ? argv.slice!(i, 2).last : nil
+      return argv.size == 1 ? init(git:, rev:, path:) : (warn(USAGE); exit(2))
+    end
     cmd, file, mod = argv
     case [cmd, argv.size]
+    in ["gen", 1] then gen
+    in ["gen", 2] if file == "--check" then gen(check: true)
+    in ["audit", 1] then audit
+    in ["verify", 1] then verify
+    in ["verify", 2] if file == "--no-run" then verify(run_diff: false)
     in ["check", 2] if !by_spec then check(file)
     in ["run", 2] if !by_spec then run_all(file)
     in ["lean", 2 | 3] if !by_spec then print lean_src(file, module_name!(mod || "Program"))
