@@ -76,6 +76,10 @@ simp [rubym, Fib.Code.«fib», Fib.«fib», binop_int, lit_run h1, evalBinOp_sub
 - 整数リテラルは `lit_run (h : Fits c.mode n)`、四則演算は `evalBinOp_add`・`evalBinOp_sub`・`evalBinOp_mul`（`Fits` を渡す）、比較は `evalBinOp_lt`・`evalBinOp_eq`、`%` は `evalBinOp_mod_nat` を使う。
 - `Fits` には `fits_cruby`（CRuby モード）、`fits_of_nonneg (0 ≤ n) (n ≤ 9223372036854775807)`、`fits_of_or` を使う。
 - 条件分岐は `by_cases` で場合分けし `simp [h]` で進める。`Int` と `Nat` の変換は `omega`・`push_cast` を使う。
+- インスタンス変数を書き換えてから `true` などを返す本体（`let _ ← ivarSet ...; pure (.bool true)`）は、`simp` が `(fun _ => .bool true) <$> ivarSet ...` に直して止まる。`simp` に `map_run` を渡すと、実行の形に戻って進む。
+- 状態を `{ st with env := [...], heap := ... }` と書いて2つ目のフィールドを改行したら、最初のフィールド（`env`）と同じ列か、それより右から書く。
+  左にずらすと Lean の構造体の書き方の決まりに外れ、`unexpected identifier; expected '}'` になる（中身が文字列かどうかは関係ない）。
+  `{ st with` の直後で改行してフィールドをそろえるか、`St.mk env out heap frames` と書けば避けられる。
 
 ### メソッドの呼び出し方で使う補題
 
@@ -87,6 +91,7 @@ simp [rubym, Fib.Code.«fib», Fib.«fib», binop_int, lit_run h1, evalBinOp_sub
 | 他のメソッドを呼ぶ | 呼ばれるメソッドの仕様を先に証明し、`simp [..., g_call]` に渡す | `Specs/Calendar.lean` の `common_year_call` |
 | `puts`・`p` で出力する | `table_call`（本体実行後の状態 `st2` を書いて示し、出力が増えた状態を結論にする）。`p` の1回分は `pM_int_run` など（`lean/SpinelSem/PLemmas.lean`） | `Specs/PTrace.lean` の `tri_call` |
 | 引数の配列をその場で書き換える（ヒープを書き換える） | `table_call`（呼んだあとの状態を `∃ st'` で書き、ヒープの変化は `st'.heap = st.heap.set a (.arr (ints ys))` の形で結論にする。配列は `arrGet st.heap a = some (ints xs)` を前提にする。while の不変条件にも「`i` 回まわったあとのヒープ」を同じ形で書く） | spinelean-examples の [lib/array_mutate.rb](https://github.com/kokuyouwind/spinelean-examples/blob/main/lib/array_mutate.rb)・[Proofs/Specs/ArrayMutate.lean](https://github.com/kokuyouwind/spinelean-examples/blob/main/Proofs/Specs/ArrayMutate.lean) の `double_all_call` |
+| ヒープに置いたオブジェクトのインスタンス変数・Struct のメンバーを書き換える | `table_call`（呼んだあとの状態を `∃ st'` で書き、オブジェクトは `fieldsGet st.heap r = some fs` とフィールドの値で表す）。`@x` の読み書きは `ivarO_ref`・`ivarSetO_ref`、Struct の `x`・`self.x =` は `struct_reader_call`・`struct_writer_call`、`obj.m(...)` は `dispatch_ref` で呼ばれるメソッドの仕様につなぐ | `Specs/Stack.lean`・`Specs/StructVec.lean`、spinelean-examples の [Proofs/Specs/Account.lean](https://github.com/kokuyouwind/spinelean-examples/blob/main/Proofs/Specs/Account.lean)（2つの口座の間の送金 `transfer_call`）・[Proofs/Specs/Interval.lean](https://github.com/kokuyouwind/spinelean-examples/blob/main/Proofs/Specs/Interval.lean) |
 
 ### 再帰
 

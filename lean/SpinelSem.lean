@@ -156,6 +156,8 @@ import SpinelSem.IntBitOps
 import SpinelSem.IntMoreLemmas
 import SpinelSem.IntQueryLemmas
 import SpinelSem.IntToFloatNonzeroLemmas
+import SpinelSem.KernelConvLemmas
+import SpinelSem.KernelConvOps
 import SpinelSem.Lemmas
 import SpinelSem.LiftProof
 import SpinelSem.LoopFuelLemmas

@@ -9,6 +9,7 @@ import SpinelSem.ObjectLemmas
 - 配列のメソッドの呼び出しを、ヒープの中身の計算に書き換える（`arr_size_run` など）
 - 整数の配列（`IntArrAt`）の読み書き（`arrIndex_ints`・`arrSet_ints`）
 - ヒープの書き換えは、ほかの番地を変えない（`arrGet_setHeap_ne`）
+- 書き換えてから値を返す本体（`let _ ← x; pure v`）を `simp` が直した `f <$> x` を、実行の形に戻す（`map_run`）
 - 固定したプログラム全体の出力は、ある fuel での計算から、それより大きいすべての fuel に広げられる（`runProgram_of_fuel`）
 -/
 
@@ -144,6 +145,12 @@ theorem ivarSetO_ref {st : St} {r : Nat} {fs : List (String × Value)} (hr : cur
     (hf : fieldsGet st.heap r = some fs) (x : String) (v : Value) :
     ivarSetO st x v = (.ok v, st.setHeap r (.fields (Env.set fs x v))) := by
   simp [ivarSetO, hr, hf]
+
+/-- `let _ ← x; pure v` で終わる本体（インスタンス変数を書き換えてから `true` を返すなど）は、`simp` が
+`(fun _ => v) <$> x` に直す（`bind_pure_comp`）。それを、`x` を実行してから値を返す形に戻す。 -/
+theorem map_run {α β : Type} (f : α → β) (x : RubyM α) (c : Ctx) (st : St) :
+    (f <$> x) c st = bindO (x c st) (fun a s => (.ok (f a), s)) := by
+  rw [← bind_pure_comp]; rfl
 
 theorem fieldsGet_arrGet_ne {h : Heap} {r b : Nat} {fs : List (String × Value)} {ys : List Value}
     (hf : fieldsGet h r = some fs) (ha : arrGet h b = some ys) : b ≠ r := by

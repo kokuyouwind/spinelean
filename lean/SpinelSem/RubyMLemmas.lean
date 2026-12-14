@@ -91,6 +91,8 @@ def Value.builtinSend (v : Value) (f : String) : Bool :=
   | .range _ _ _ => f != "<=>" && !enumFallback "Range" f false
   -- Float の Range（`frangeFallback`）
   | .frange _ hi _ => f != "<=>" && !frangeFallback hi f
+  -- nil の `to_a`・`to_h`・`%conv`（`nilConvO`）は配列などを作る
+  | .nil => f != "<=>" && f != "to_a" && f != "to_h" && f != "%conv"
   -- `<=>` は組み込みの `spaceship`
   | _ => f != "<=>"
 
@@ -124,6 +126,9 @@ theorem dispatch_of_noObj (call : Callee) {v : Value} (h : v.isObj = false) (f :
         have : frangeFallback y "step" = true := by unfold frangeFallback; simp
         simp [this] at hb
     simp only [dispatch, dispatchO, primSendO, hf, hb.2, hs, Bool.false_and, Bool.false_eq_true, ite_false]
+  | nil =>
+    simp only [Value.builtinSend, Bool.and_eq_true, bne_iff_ne, ne_eq] at hb
+    simp only [dispatch, dispatchO, primSendO, hb.1.1.1, hb.1.1.2, hb.1.2, hb.2, or_self, ite_false]
   | _ =>
     have hf : (f = "<=>") = False := by simpa [Value.builtinSend] using hb
     simp only [dispatch, dispatchO, primSendO, hf, ite_false]
@@ -139,8 +144,9 @@ theorem dispatch_int_open (call : Callee) (n : Int) (f : String) (vs : List Valu
   dispatchO_int_open _ _ _ _ _ _ hb hf hfr
 theorem dispatch_bool (call : Callee) (b : Bool) (f : String) (vs : List Value) (hf : (f = "<=>") = False := by simp) :
     dispatch call (.bool b) f vs c st = liftE st (evalSend c.mode (.bool b) f vs) := dispatchO_bool _ _ _ _ _ _ hf
-theorem dispatch_nil (call : Callee) (f : String) (vs : List Value) (hf : (f = "<=>") = False := by simp) :
-    dispatch call .nil f vs c st = liftE st (evalSend c.mode .nil f vs) := dispatchO_nil _ _ _ _ _ hf
+theorem dispatch_nil (call : Callee) (f : String) (vs : List Value) (hf : (f = "<=>") = False := by simp)
+    (ha : (f = "to_a") = False := by simp) (hh : (f = "to_h") = False := by simp) (hc : (f = "%conv") = False := by simp) :
+    dispatch call .nil f vs c st = liftE st (evalSend c.mode .nil f vs) := dispatchO_nil _ _ _ _ _ hf ha hh hc
 /-- 組み込みの値の `<=>`（Integer・Float・String・Symbol・nil・true・false）。 -/
 theorem dispatch_cmp (call : Callee) (v : Value) (w : Value) (hv : v.isObj = false) :
     dispatch call v "<=>" [w] c st = liftE st (spaceship c.mode v w) := by

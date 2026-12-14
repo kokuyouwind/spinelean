@@ -3,6 +3,7 @@ import SpinelSem.FloatOps
 import SpinelSem.FloatQueryOps
 import SpinelSem.FormatOps
 import SpinelSem.IntBitOps
+import SpinelSem.KernelConvOps
 import SpinelSem.StrBlockOps
 import SpinelSem.StrQueryOps
 import SpinelSem.StrEditOps
@@ -2540,7 +2541,7 @@ def strQueryNames : List String :=
 /-- `symSendMore` が扱うメソッドの名前。 -/
 def symQueryNames : List String :=
   ["upcase", "downcase", "succ", "next", "capitalize", "swapcase", "empty?", "name", "id2name", "===", "casecmp",
-   "casecmp?", "between?", "clamp", "start_with?", "end_with?", "[]", "slice"]
+   "casecmp?", "between?", "clamp", "start_with?", "end_with?", "[]", "slice", "intern"]
 
 /-- 引数がどれも ASCII の String なら、その文字の並び。 -/
 def strArgChars? : List Value → Option (List (List Char))
@@ -2715,6 +2716,8 @@ def symSendMore (s : String) (f : String) (vs : List Value) : Except Error Value
   | "capitalize", [] | "swapcase", [] => symOf (strSendMore s f [])
   | "empty?", [] => .ok (.bool s.isEmpty)
   | "name", [] | "id2name", [] => .ok (.str s)
+  -- `Symbol#intern` は自分（`to_sym` と同じ）
+  | "intern", [] => .ok (.sym s)
   | "===", [w] => .ok (.bool (w == .sym s))
   | "casecmp", [.sym t] | "casecmp?", [.sym t] => strSendMore s f [.str t]
   | "casecmp", [_] | "casecmp?", [_] => .ok .nil
@@ -8547,6 +8550,96 @@ def strSendO (mode : IntMode) (inv : String → List Value → St → Outcome Va
     strAllocO s f vs st
   else primSendO mode inv (.str s) f vs st
 
+/-! ### nil の `to_a`・`to_h` と Kernel の変換関数（docs/decisions/2026-12-14-kernel-conversions.md）
+
+`Integer(x)`・`Float(x)`・`String(x)`・`Array(x)` は、harness/ast.rb が内部のメソッド `nil.%conv("Integer", x)` などに読む
+（`nil.%exc_new` と同じく、Ruby のプログラムからは呼べない名前で nil を受け手にする）。CRuby 4.0.4 の object.c の
+`rb_convert_to_integer`・`rb_convert_to_float`・`rb_String`・`rb_Array` を写した。ユーザーのクラスのオブジェクトは
+`to_i`・`to_s`・`to_a` を定義しうるので意味論の対象外。 -/
+
+/-- 変換できない値の TypeError（`can't convert C into Integer`）。nil・true・false は値の名前、ほかはクラス名。
+意味論が `to_int`・`to_i` などを持たないと知っている組み込みの値だけ（ほかは対象外）。 -/
+def convTypeErr (into : String) (v : Value) : Except Error Value :=
+  let msg (c : String) : Except Error Value := .error (.exc "TypeError" s!"can't convert {c} into {into}")
+  match v with
+  | .nil => msg "nil"
+  | .bool true => msg "true"
+  | .bool false => msg "false"
+  | .sym _ | .range _ _ _ | .frange _ _ _ => msg v.className
+  | .ref c _ => if c = "Array" ∨ c = "Hash" ∨ c = "Proc" then msg c
+    else .error (.outOfModel s!"{into}() of an instance of {c}")
+  | .exc c _ _ => if isExcClass c then msg c else .error (.outOfModel s!"{into}() of an instance of {c}")
+  | v => .error (.outOfModel s!"{into}() of an instance of {v.className}")
+
+/-- `Integer(s, base)` の文字列 s（`rb_str_convert_to_inum` の `badcheck`。`strictInum`）。Spinel モードで int64 に
+収まらなければ、`String#to_i` と同じ RangeError（2026-12-14 に Spinel の固定版で確認）。 -/
+def strIntConv (mode : IntMode) (s : String) (base : Int) : Except Error Value :=
+  -- NUL を含む文字列は、CRuby の読み取りが `_` の有無で NUL を終わりとみなすかが変わるので意味論の対象外
+  if s.toList.contains '\x00' then .error (.outOfModel "Integer() of a string with a NUL character") else
+  match strictInum isRubySpace base s.toList with
+  | .ok n =>
+    match mode with
+    | .cruby => .ok (.int n)
+    | .spinel => if inInt64 n then .ok (.int n) else .error (.exc "RangeError" s!"integer overflow parsing {s.quote}")
+  | .radix b => .error (.exc "ArgumentError" s!"invalid radix {b}")
+  | .bad => match strInspect? s with
+    | some q => .error (.exc "ArgumentError" s!"invalid value for Integer(): {q}")
+    | none => .error (.outOfModel "Integer() of a string whose inspect is not in the semantics")
+
+/-- `Integer(v)` と `Integer(v, base)`（`rb_convert_to_integer`）。base を渡すと、v が String でなければ ArgumentError。
+Float は `to_i` と同じ（NaN・無限大は FloatDomainError）。base は Integer だけ（nil などは意味論の対象外）。 -/
+def intConvE (mode : IntMode) (v : Value) (base : Option Int) : Except Error Value :=
+  match v, base with
+  | .str s, b => strIntConv mode s (b.getD 0)
+  | _, some 0 | _, none =>
+    match v with
+    | .int n => .ok (.int n)
+    | .float x => floatToInt mode .trunc x
+    | v => convTypeErr "Integer" v
+  | _, some _ => .error (.exc "ArgumentError" "base specified for non string value")
+
+/-- `Float(v)`（`rb_convert_to_float`）。Integer は `to_f`、Float は自分。String の読み取りは意味論の対象外。 -/
+def floatConvE (v : Value) : Except Error Value :=
+  match v with
+  | .int n => .ok (.float (intToFloat n))
+  | .float x => .ok (.float x)
+  | .str _ => .error (.outOfModel "Float() of a String")
+  | v => convTypeErr "Float" v
+
+/-- nil の `to_a`・`to_h` と `nil.%conv(...)` のうち、Range と Hash の `Array(v)` 以外（それは `dispatchO` が `to_a` を呼ぶ）。
+- `String(v)`: 書き換えできる String は自分。ほかは式展開と同じ `to_s`（`rb_String` は `to_str` の後に `to_s`）
+- `Array(v)`: nil は `[]`、配列は自分。`to_ary`・`to_a` を持たない組み込みの値は `[v]`。ほかのオブジェクトは意味論の対象外
+- 書き換えできる String を渡した `Integer`・`Float` はいまの中身で読む -/
+def nilConvO (mode : IntMode) (f : String) (vs : List Value) (st : St) : Outcome Value :=
+  match f, vs with
+  | "to_a", [] => allocO "Array" (.arr []) st
+  | "to_h", [] => allocO "Hash" (.hash [] .nil 0) st
+  | "%conv", [.str "String", .ref "String" a] => (.ok (.ref "String" a), st)
+  | "%conv", [.str "String", v] =>
+    match (if v.isObj then objToS? st.heap v else some v.toS) with
+    | some t => (.ok (.str t), st)
+    | none => (.error (.outOfModel "String() of an object (its to_s is not in the semantics)"), st)
+  | "%conv", [.str "Integer", v] => liftE st (intConvE mode (strDeref st.heap v) none)
+  | "%conv", [.str "Integer", v, .int b] => liftE st (intConvE mode (strDeref st.heap v) (some b))
+  | "%conv", [.str "Float", v] => liftE st (floatConvE (strDeref st.heap v))
+  | "%conv", [.str "Array", v] =>
+    match v with
+    | .nil => allocO "Array" (.arr []) st
+    | .ref "Array" a => (.ok (.ref "Array" a), st)
+    | .ref "String" a => allocO "Array" (.arr [.ref "String" a]) st
+    | .ref "Proc" a => allocO "Array" (.arr [.ref "Proc" a]) st
+    | .int _ | .float _ | .str _ | .sym _ | .bool _ => allocO "Array" (.arr [v]) st
+    | .exc c _ _ => if isExcClass c then allocO "Array" (.arr [v]) st
+      else (.error (.outOfModel s!"Array() of an instance of {c}"), st)
+    | v => (.error (.outOfModel s!"Array() of an instance of {v.className}"), st)
+  | f, vs => (.error (.outOfModel s!"NilClass#{f} with {vs.length} argument(s) is not in the semantics"), st)
+
+/-- `Array(v)` で `to_a` を呼ぶ値（Integer の Range と Hash。`dispatchO` はどちらの `to_a` も本体の表のメソッドで呼ぶ）。 -/
+def convToARecv : List Value → Option Value
+  | [.str "Array", .range a b x] => some (.range a b x)
+  | [.str "Array", .ref "Hash" a] => some (.ref "Hash" a)
+  | _ => none
+
 /-- 単項の `-x`。書き換えできる String は、いまの中身の書き換えのない String（`String#-@` は凍結して重複をなくした文字列を返す。
 docs/decisions/2026-12-13-regexp.md）。ほかは `evalNeg`。 -/
 def negO (mode : IntMode) (v : Value) (st : St) : Outcome Value :=
@@ -8729,6 +8822,13 @@ def dispatchO (mode : IntMode) (inv : String → List Value → St → Outcome V
     -- その `step` は Enumerator を作る `strStepEnumrM`
     else if lo.isStr && f = "step" then inv (methodKey "Range" strStepName) (v :: vs) st
     else primSendO mode inv v f vs st
+  -- nil の `to_a`・`to_h` と Kernel の変換関数（`nilConvO`）
+  | .nil =>
+    if f = "to_a" ∨ f = "to_h" ∨ f = "%conv" then
+      match (if f = "%conv" then convToARecv vs else none) with
+      | some r => inv (methodKey r.className "to_a") [r] st
+      | none => nilConvO mode f vs st
+    else primSendO mode inv .nil f vs st
   | _ => primSendO mode inv v f vs st
 
 /-- レシーバの値 `v` でメソッド `f` を呼ぶと、メソッド表のどの名前のメソッドを呼ぶか（ユーザー定義のクラスのオブジェクトのときだけ。
@@ -8767,9 +8867,10 @@ theorem dispatchO_int_open (mode : IntMode) (inv : String → List Value → St 
     dispatchO mode inv (.bool b) f vs st = liftE st (evalSend mode (.bool b) f vs) := by
   simp only [dispatchO, primSendO, hf, ite_false]
 @[simp] theorem dispatchO_nil (mode : IntMode) (inv : String → List Value → St → Outcome Value)
-    (f : String) (vs : List Value) (st : St) (hf : (f = "<=>") = False) :
+    (f : String) (vs : List Value) (st : St) (hf : (f = "<=>") = False) (ha : (f = "to_a") = False)
+    (hh : (f = "to_h") = False) (hc : (f = "%conv") = False) :
     dispatchO mode inv .nil f vs st = liftE st (evalSend mode .nil f vs) := by
-  simp only [dispatchO, primSendO, hf, ite_false]
+  simp only [dispatchO, primSendO, hf, ha, hh, hc, or_self, ite_false]
 /-- String の組み込みのメソッド（書き換えできる String のメソッド `strOwnNames` でなく、引数に書き換えできる String がないとき）。 -/
 @[simp] theorem dispatchO_str (mode : IntMode) (inv : String → List Value → St → Outcome Value) (s : String)
     (f : String) (vs : List Value) (st : St) (h1 : (f = "split") = False) (h2 : (f = "chars") = False)
