@@ -109,6 +109,7 @@ import SpinelSem.FloatFiniteLemmas
 import SpinelSem.FloatLemmas
 import SpinelSem.FloatMoreLemmas
 import SpinelSem.FloatOps
+import SpinelSem.FloatParseOps
 import SpinelSem.FloatQueryLemmas
 import SpinelSem.FloatQueryOps
 import SpinelSem.FloatRangeLastLemmas
@@ -157,6 +158,7 @@ import SpinelSem.IntMoreLemmas
 import SpinelSem.IntQueryLemmas
 import SpinelSem.IntToFloatNonzeroLemmas
 import SpinelSem.KernelConvLemmas
+import SpinelSem.KernelConvMoreLemmas
 import SpinelSem.KernelConvOps
 import SpinelSem.Lemmas
 import SpinelSem.LiftProof

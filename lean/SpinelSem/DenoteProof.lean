@@ -1288,6 +1288,148 @@ theorem aryObjSendO_eventually {mode : IntMode} {inv : String → List Value →
       exact hi _ _ _ h
     · exact Eventually.of fun _ => by simp only [hr, Bool.false_eq_true, ite_false]
 
+/-! ### Kernel の変換関数がユーザーのオブジェクトのメソッドを呼ぶところ（`convChain`。docs/decisions/2026-12-14-kernel-conversions-more.md） -/
+
+/-- 手順の関数が、fuel 切れの結果をそのまま終わりにすること。 -/
+def ConvStepsFuel (steps : List (String × (Option (Outcome Value) → St → ConvStep))) : Prop :=
+  ∀ p ∈ steps, ∀ s s0, p.2 (some (.error .outOfFuel, s)) s0 = .inl (.error .outOfFuel, s)
+
+theorem ConvStepsFuel.tail {p : String × (Option (Outcome Value) → St → ConvStep)} {steps}
+    (h : ConvStepsFuel (p :: steps)) : ConvStepsFuel steps := fun q hq => h q (List.mem_cons_of_mem _ hq)
+
+/-- 結果が fuel 切れでなければ、最初のメソッドの呼び出しも fuel 切れでない。 -/
+theorem conv_of_convChain {mode : IntMode} {inv : String → List Value → St → Outcome Value} {c : String} {v : Value}
+    {f : String} {k : Option (Outcome Value) → St → ConvStep} {steps} {last : St → Outcome Value} {st : St}
+    (hk : ConvStepsFuel ((f, k) :: steps)) (h : Conv (convChain mode inv c v ((f, k) :: steps) last st)) :
+    Conv (inv (methodKey c f) [v] st) := by
+  unfold Conv at h ⊢
+  intro he
+  apply h
+  rcases hinv : inv (methodKey c f) [v] st with ⟨r, s⟩
+  simp only [hinv] at he
+  subst he
+  have hcall : convCallO mode inv c f v st = some (.error .outOfFuel, s) := by
+    unfold convCallO; rw [hinv]
+  have hk0 : k (some (.error .outOfFuel, s)) st = .inl (.error .outOfFuel, s) := hk (f, k) List.mem_cons_self s st
+  simp only [convChain, hcall, hk0]
+
+theorem convChain_congr {mode : IntMode} {inv inv' : String → List Value → St → Outcome Value} {c : String} {v : Value}
+    (hi : ∀ g ws s, Conv (inv g ws s) → inv' g ws s = inv g ws s) :
+    ∀ (steps : List (String × (Option (Outcome Value) → St → ConvStep))) (last : St → Outcome Value) (st : St),
+      ConvStepsFuel steps → Conv (convChain mode inv c v steps last st) →
+      convChain mode inv' c v steps last st = convChain mode inv c v steps last st
+  | [], _, _, _, _ => rfl
+  | (f, k) :: steps, last, st, hk, h => by
+    have hcall : convCallO mode inv' c f v st = convCallO mode inv c f v st := by
+      unfold convCallO; rw [hi _ _ _ (conv_of_convChain hk h)]
+    simp only [convChain, hcall] at h ⊢
+    split
+    · rfl
+    · rename_i s hs
+      rw [hs] at h
+      exact convChain_congr hi steps last s hk.tail h
+
+theorem convChain_eventually {mode : IntMode} {inv : String → List Value → St → Outcome Value}
+    {I : Nat → String → List Value → St → Outcome Value} {c : String} {v : Value}
+    (hi : ∀ g ws s, Conv (inv g ws s) → Eventually (fun F => I F g ws s = inv g ws s)) :
+    ∀ (steps : List (String × (Option (Outcome Value) → St → ConvStep))) (last : St → Outcome Value) (st : St),
+      ConvStepsFuel steps → Conv (convChain mode inv c v steps last st) →
+      Eventually (fun F => convChain mode (I F) c v steps last st = convChain mode inv c v steps last st)
+  | [], _, _, _, _ => Eventually.of fun _ => rfl
+  | (f, k) :: steps, last, st, hk, h => by
+    have hcall : Eventually (fun F => convCallO mode (I F) c f v st = convCallO mode inv c f v st) :=
+      (hi _ _ _ (conv_of_convChain hk h)).mono fun F hF => by unfold convCallO; rw [hF]
+    cases hks : k (convCallO mode inv c f v st) st with
+    | inl o => exact hcall.mono fun F hF => by simp only [convChain, hF, hks]
+    | inr s =>
+      have h' : Conv (convChain mode inv c v steps last s) := by simpa only [convChain, hks] using h
+      exact (hcall.and (convChain_eventually hi steps last s hk.tail h')).mono fun F ⟨h1, h2⟩ => by
+        simp only [convChain, h1, hks, h2]
+
+/-- `userConvO` の手順は、どれも fuel 切れをそのまま終わりにする。 -/
+theorem userConvO_eq_chain (mode : IntMode) (inv : String → List Value → St → Outcome Value) (kind : String) (exc : Bool)
+    (c : String) (v : Value) (rest : List Value) (st : St) :
+    (∃ steps last, ConvStepsFuel steps ∧ ∀ inv' : String → List Value → St → Outcome Value,
+        userConvO mode inv' kind exc c v rest st = convChain mode inv' c v steps last st) ∨
+      ∀ inv' : String → List Value → St → Outcome Value,
+        userConvO mode inv' kind exc c v rest st = userConvO mode inv kind exc c v rest st := by
+  unfold userConvO
+  split
+  · refine .inl ⟨_, _, ?_, fun _ => rfl⟩
+    intro p hp s s0
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
+    rcases hp with rfl | rfl | rfl <;> cases exc <;> rfl
+  · split
+    · refine .inl ⟨_, _, ?_, fun _ => rfl⟩
+      intro p hp s s0
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
+      rcases hp with rfl | rfl | rfl <;> cases exc <;> rfl
+    · refine .inl ⟨_, _, ?_, fun _ => rfl⟩
+      intro p hp s s0
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
+      rcases hp with rfl <;> cases exc <;> rfl
+  all_goals first
+    | exact .inr fun _ => rfl
+    | refine .inl ⟨_, _, ?_, fun _ => rfl⟩
+      intro p hp s s0
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
+      rcases hp with rfl | rfl <;> cases exc <;> rfl
+
+theorem userConvO_congr {mode : IntMode} {inv inv' : String → List Value → St → Outcome Value} {kind : String}
+    {exc : Bool} {c : String} {v : Value} {rest : List Value} {st : St}
+    (hi : ∀ g ws s, Conv (inv g ws s) → inv' g ws s = inv g ws s) (h : Conv (userConvO mode inv kind exc c v rest st)) :
+    userConvO mode inv' kind exc c v rest st = userConvO mode inv kind exc c v rest st := by
+  rcases userConvO_eq_chain mode inv kind exc c v rest st with ⟨steps, last, hk, he⟩ | he
+  · rw [he] at h; rw [he, he]; exact convChain_congr hi steps last st hk h
+  · exact he inv'
+
+theorem userConvO_eventually {mode : IntMode} {inv : String → List Value → St → Outcome Value}
+    {I : Nat → String → List Value → St → Outcome Value} {kind : String} {exc : Bool} {c : String} {v : Value}
+    {rest : List Value} {st : St}
+    (hi : ∀ g ws s, Conv (inv g ws s) → Eventually (fun F => I F g ws s = inv g ws s))
+    (h : Conv (userConvO mode inv kind exc c v rest st)) :
+    Eventually (fun F => userConvO mode (I F) kind exc c v rest st = userConvO mode inv kind exc c v rest st) := by
+  rcases userConvO_eq_chain mode inv kind exc c v rest st with ⟨steps, last, hk, he⟩ | he
+  · rw [he] at h
+    exact (convChain_eventually hi steps last st hk h).mono fun F hF => by rw [he, he, hF]
+  · exact Eventually.of fun F => he (I F)
+
+theorem convO_congr {mode : IntMode} {inv inv' : String → List Value → St → Outcome Value} {vs : List Value} {st : St}
+    (hi : ∀ g ws s, Conv (inv g ws s) → inv' g ws s = inv g ws s) (h : Conv (convO mode inv vs st)) :
+    convO mode inv' vs st = convO mode inv vs st := by
+  unfold convO at h ⊢
+  split
+  · rename_i k v rest
+    split
+    · rename_i kind exc c hk hc
+      simp only [hk, hc] at h
+      exact userConvO_congr hi h
+    · split
+      · rename_i r hr
+        simp only [hr] at h
+        exact hi _ _ _ h
+      · rfl
+  · rfl
+
+theorem convO_eventually {mode : IntMode} {inv : String → List Value → St → Outcome Value}
+    {I : Nat → String → List Value → St → Outcome Value} {vs : List Value} {st : St}
+    (hi : ∀ g ws s, Conv (inv g ws s) → Eventually (fun F => I F g ws s = inv g ws s))
+    (h : Conv (convO mode inv vs st)) :
+    Eventually (fun F => convO mode (I F) vs st = convO mode inv vs st) := by
+  unfold convO at h ⊢
+  split
+  · rename_i k v rest
+    split
+    · rename_i kind exc c hk hc
+      simp only [hk, hc] at h
+      exact userConvO_eventually hi h
+    · split
+      · rename_i r hr
+        simp only [hr] at h
+        exact hi _ _ _ h
+      · exact Eventually.of fun _ => rfl
+  · exact Eventually.of fun _ => rfl
+
 /-- レシーバつきの呼び出しは、呼び出し先が（fuel 切れでなければ）等しいなら等しい。 -/
 theorem dispatchO_congr {mode : IntMode} {inv inv' : String → List Value → St → Outcome Value} {v : Value}
     {f : String} {vs : List Value} {st : St}
@@ -1381,9 +1523,9 @@ theorem dispatchO_congr {mode : IntMode} {inv inv' : String → List Value → S
     by_cases hf : (f = "to_a" ∨ f = "to_h" ∨ f = "%conv")
     · simp only [hf, ite_true] at h ⊢
       split
-      · rename_i r hr
-        simp only [hr] at h
-        exact hi _ _ _ h
+      · rename_i hc
+        simp only [hc, ite_true] at h
+        exact convO_congr hi h
       · rfl
     · simp only [hf, ite_false] at h ⊢
       exact primSendO_congr hi h
@@ -1482,9 +1624,9 @@ theorem dispatchO_eventually {mode : IntMode} {inv : String → List Value → S
     by_cases hf : (f = "to_a" ∨ f = "to_h" ∨ f = "%conv")
     · simp only [hf, ite_true] at h ⊢
       split
-      · rename_i r hr
-        simp only [hr] at h
-        exact hi _ _ _ h
+      · rename_i hc
+        simp only [hc, ite_true] at h
+        exact convO_eventually hi h
       · exact Eventually.of fun _ => rfl
     · simp only [hf, ite_false] at h ⊢
       exact primSendO_eventually hi h

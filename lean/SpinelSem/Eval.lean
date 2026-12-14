@@ -1,5 +1,6 @@
 import SpinelSem.Syntax
 import SpinelSem.FloatOps
+import SpinelSem.FloatParseOps
 import SpinelSem.FloatQueryOps
 import SpinelSem.FormatOps
 import SpinelSem.IntBitOps
@@ -2735,9 +2736,16 @@ where
       | some t => .ok (.str t)
       | none => .error strSuccErr
 
+/-- `String#to_f`（`rb_str_to_dbl` の `badcheck` でない形）: 読めるところまで読み、読めなければ 0.0。C の文字列として読むので、
+NUL があればそこで終わる。 -/
+def strToF (s : String) : Except Error Value :=
+  match cstrToDbl isRubySpace false (s.toList.takeWhile (· ≠ '\x00')) with
+  | .ok x => .ok (.float x)
+  | _ => .error (.outOfModel "String#to_f of a hexadecimal string with more than 53 significant bits")
+
 /-- 数を返す String のメソッド（docs/decisions/2026-12-12-string-edits.md）。Spinel は int64 なので、収まらない値は Spinel モードで
 意味論の対象外。 -/
-def strNumNames : List String := ["hex", "oct", "to_i", "sum"]
+def strNumNames : List String := ["hex", "oct", "to_i", "sum", "to_f"]
 
 /-- `hex`・`oct`・`to_i(base)`・`sum`（bignum.c の `rb_int_parse_cstr`、string.c の `rb_str_sum`）。 -/
 def strNumSend (mode : IntMode) (s : String) (f : String) (vs : List Value) : Except Error Value :=
@@ -2759,6 +2767,8 @@ def strNumSend (mode : IntMode) (s : String) (f : String) (vs : List Value) : Ex
     else .error (.exc "ArgumentError" s!"invalid radix {b}")
   | "sum", [] => fit (sumBits 16)
   | "sum", [.int b] => fit (sumBits b)
+  -- docs/decisions/2026-12-14-kernel-conversions-more.md
+  | "to_f", [] => strToF s
   | f, vs => evalUnary (.str s) f vs
 
 /-- nil・true・false のメソッドの続き（docs/decisions/2026-12-12-hash-methods.md）: `&`・`|`・`^`・`===` と nil の `to_i`・`to_f`。 -/
@@ -3056,7 +3066,7 @@ def builtinMethodNames : String → List String
       "start_with?", "end_with?", "delete_prefix", "delete_suffix", "index", "rindex", "between?", "clamp",
       -- docs/decisions/2026-12-12-string-edits.md（`strSendMore`・`strNumSend`・`strAllocO`・`strOwnO`）
       "count", "delete", "tr", "tr_s", "sub", "gsub", "match?", "byteindex", "byterindex", "byteslice",
-      "hex", "oct", "sum", "bytes", "codepoints", "lines", "partition", "rpartition", "scan",
+      "hex", "oct", "sum", "to_f", "bytes", "codepoints", "lines", "partition", "rpartition", "scan",
       "strip!", "lstrip!", "rstrip!", "chomp!", "chop!", "capitalize!", "swapcase!", "squeeze!", "delete_prefix!",
       "delete_suffix!", "delete!", "tr!", "tr_s!", "sub!", "gsub!", "reverse!", "succ!", "next!", "slice!",
       -- docs/decisions/2026-12-12-string-blocks.md（ブロックつきは `strValBlockO`・`strBlockO`。ブロックなしは意味論の対象外）
@@ -8403,8 +8413,15 @@ def strSendO (mode : IntMode) (inv : String → List Value → St → Outcome Va
 
 `Integer(x)`・`Float(x)`・`String(x)`・`Array(x)` は、harness/ast.rb が内部のメソッド `nil.%conv("Integer", x)` などに読む
 （`nil.%exc_new` と同じく、Ruby のプログラムからは呼べない名前で nil を受け手にする）。CRuby 4.0.4 の object.c の
-`rb_convert_to_integer`・`rb_convert_to_float`・`rb_String`・`rb_Array` を写した。ユーザーのクラスのオブジェクトは
-`to_i`・`to_s`・`to_a` を定義しうるので意味論の対象外。 -/
+`rb_convert_to_integer`・`rb_convert_to_float`・`rb_String`・`rb_Array` を写した。`Integer(x, exception: false)`・
+`Float(x, exception: false)` は `nil.%conv("Integer?", x)`・`nil.%conv("Float?", x)`（docs/decisions/2026-12-14-kernel-conversions-more.md）。
+ユーザーのクラスのオブジェクトは、`to_int`・`to_str`・`to_i` などを定義していれば呼ぶ（`userConvO`）。 -/
+
+/-- `exception: false` のときは、例外の代わりに nil。 -/
+def convOrNil (exc : Bool) (r : Except Error Value) : Except Error Value :=
+  match exc, r with
+  | false, .error (.exc _ _ _) => .ok .nil
+  | _, r => r
 
 /-- 変換できない値の TypeError（`can't convert C into Integer`）。nil・true・false は値の名前、ほかはクラス名。
 意味論が `to_int`・`to_i` などを持たないと知っている組み込みの値だけ（ほかは対象外）。 -/
@@ -8421,39 +8438,60 @@ def convTypeErr (into : String) (v : Value) : Except Error Value :=
   | v => .error (.outOfModel s!"{into}() of an instance of {v.className}")
 
 /-- `Integer(s, base)` の文字列 s（`rb_str_convert_to_inum` の `badcheck`。`strictInum`）。Spinel モードで int64 に
-収まらなければ、`String#to_i` と同じ RangeError（2026-12-14 に Spinel の固定版で確認）。 -/
-def strIntConv (mode : IntMode) (s : String) (base : Int) : Except Error Value :=
+収まらなければ、`String#to_i` と同じ RangeError（2026-12-14 に Spinel の固定版で確認）。`exc` が偽（`exception: false`）なら、
+読めない文字列は nil（基数が 2〜36 でない ArgumentError はそのまま。Spinel モードの収まらない数も nil で、Spinel の固定版と同じ）。 -/
+def strIntConv (mode : IntMode) (exc : Bool) (s : String) (base : Int) : Except Error Value :=
   -- NUL を含む文字列は、CRuby の読み取りが `_` の有無で NUL を終わりとみなすかが変わるので意味論の対象外
   if s.toList.contains '\x00' then .error (.outOfModel "Integer() of a string with a NUL character") else
   match strictInum isRubySpace base s.toList with
   | .ok n =>
     match mode with
     | .cruby => .ok (.int n)
-    | .spinel => if inInt64 n then .ok (.int n) else .error (.exc "RangeError" s!"integer overflow parsing {s.quote}")
+    | .spinel => if inInt64 n then .ok (.int n)
+      else convOrNil exc (.error (.exc "RangeError" s!"integer overflow parsing {s.quote}"))
   | .radix b => .error (.exc "ArgumentError" s!"invalid radix {b}")
   | .bad => match strInspect? s with
-    | some q => .error (.exc "ArgumentError" s!"invalid value for Integer(): {q}")
+    | some q => convOrNil exc (.error (.exc "ArgumentError" s!"invalid value for Integer(): {q}"))
     | none => .error (.outOfModel "Integer() of a string whose inspect is not in the semantics")
 
 /-- `Integer(v)` と `Integer(v, base)`（`rb_convert_to_integer`）。base を渡すと、v が String でなければ ArgumentError。
-Float は `to_i` と同じ（NaN・無限大は FloatDomainError）。base は Integer だけ（nil などは意味論の対象外）。 -/
-def intConvE (mode : IntMode) (v : Value) (base : Option Int) : Except Error Value :=
+Float は `to_i` と同じ（NaN・無限大は FloatDomainError）。base は Integer だけ（nil などは意味論の対象外）。
+`exc` が偽なら、変換できない値・NaN・無限大は nil。Spinel モードで int64 に収まらない Float は、Spinel の固定版が
+`exception: false` で int64 の最小値を返すので意味論の対象外。 -/
+def intConvE (mode : IntMode) (exc : Bool) (v : Value) (base : Option Int) : Except Error Value :=
   match v, base with
-  | .str s, b => strIntConv mode s (b.getD 0)
+  | .str s, b => strIntConv mode exc s (b.getD 0)
   | _, some 0 | _, none =>
     match v with
     | .int n => .ok (.int n)
-    | .float x => floatToInt mode .trunc x
-    | v => convTypeErr "Integer" v
-  | _, some _ => .error (.exc "ArgumentError" "base specified for non string value")
+    | .float x =>
+      match exc, floatToIntWith .trunc x, mode with
+      | false, none, _ => .ok .nil
+      | false, some n, .spinel =>
+        if inInt64 n then .ok (.int n) else .error (.outOfModel "Integer(float, exception: false) beyond int64 in Spinel")
+      | _, _, _ => floatToInt mode .trunc x
+    | v => convOrNil exc (convTypeErr "Integer" v)
+  | _, some _ => convOrNil exc (.error (.exc "ArgumentError" "base specified for non string value"))
 
-/-- `Float(v)`（`rb_convert_to_float`）。Integer は `to_f`、Float は自分。String の読み取りは意味論の対象外。 -/
-def floatConvE (v : Value) : Except Error Value :=
+/-- `Float(s)`（`rb_str_to_dbl` の `badcheck`。`cstrToDbl`）。NUL を含む文字列と読めない文字列は ArgumentError
+（`exc` が偽なら nil）。 -/
+def strFloatConv (exc : Bool) (s : String) : Except Error Value :=
+  if s.toList.contains '\x00' then convOrNil exc (.error (.exc "ArgumentError" "string for Float contains null byte")) else
+  match cstrToDbl isRubySpace true s.toList with
+  | .ok x => .ok (.float x)
+  | .oom => .error (.outOfModel "Float() of a hexadecimal string with more than 53 significant bits")
+  | .bad => match strInspect? s with
+    | some q => convOrNil exc (.error (.exc "ArgumentError" s!"invalid value for Float(): {q}"))
+    | none => .error (.outOfModel "Float() of a string whose inspect is not in the semantics")
+
+/-- `Float(v)`（`rb_convert_to_float`）。Integer は `to_f`、Float は自分、String は `strFloatConv`。`exc` が偽なら、
+変換できない値は nil。 -/
+def floatConvE (exc : Bool) (v : Value) : Except Error Value :=
   match v with
   | .int n => .ok (.float (intToFloat n))
   | .float x => .ok (.float x)
-  | .str _ => .error (.outOfModel "Float() of a String")
-  | v => convTypeErr "Float" v
+  | .str s => strFloatConv exc s
+  | v => convOrNil exc (convTypeErr "Float" v)
 
 /-- nil の `to_a`・`to_h` と `nil.%conv(...)` のうち、Range と Hash の `Array(v)` 以外（それは `dispatchO` が `to_a` を呼ぶ）。
 - `String(v)`: 書き換えできる String は自分。ほかは式展開と同じ `to_s`（`rb_String` は `to_str` の後に `to_s`）
@@ -8468,9 +8506,12 @@ def nilConvO (mode : IntMode) (f : String) (vs : List Value) (st : St) : Outcome
     match (if v.isObj then objToS? st.heap v else some v.toS) with
     | some t => (.ok (.str t), st)
     | none => (.error (.outOfModel "String() of an object (its to_s is not in the semantics)"), st)
-  | "%conv", [.str "Integer", v] => liftE st (intConvE mode (strDeref st.heap v) none)
-  | "%conv", [.str "Integer", v, .int b] => liftE st (intConvE mode (strDeref st.heap v) (some b))
-  | "%conv", [.str "Float", v] => liftE st (floatConvE (strDeref st.heap v))
+  | "%conv", [.str "Integer", v] => liftE st (intConvE mode true (strDeref st.heap v) none)
+  | "%conv", [.str "Integer", v, .int b] => liftE st (intConvE mode true (strDeref st.heap v) (some b))
+  | "%conv", [.str "Integer?", v] => liftE st (intConvE mode false (strDeref st.heap v) none)
+  | "%conv", [.str "Integer?", v, .int b] => liftE st (intConvE mode false (strDeref st.heap v) (some b))
+  | "%conv", [.str "Float", v] => liftE st (floatConvE true (strDeref st.heap v))
+  | "%conv", [.str "Float?", v] => liftE st (floatConvE false (strDeref st.heap v))
   | "%conv", [.str "Array", v] =>
     match v with
     | .nil => allocO "Array" (.arr []) st
@@ -8488,6 +8529,141 @@ def convToARecv : List Value → Option Value
   | [.str "Array", .range a b x] => some (.range a b x)
   | [.str "Array", .ref "Hash" a] => some (.ref "Hash" a)
   | _ => none
+
+/-- 変換関数が `to_int`・`to_str` などを呼ぶ、ユーザーのクラスのオブジェクトのクラス。意味論が組み込みのクラスを表すのに使う
+名前（`builtinClassNames`・Regexp・MatchData・`%` で始まる名前）は除く。Ruby の Object は変換のメソッドのうち `to_s` だけを
+持つ（`userConvO` が扱う）。 -/
+def convUserObj : Value → Option String
+  | .obj c _ | .ref c _ =>
+    if builtinClassNames.contains c ∨ c = "Regexp" ∨ c = "MatchData" ∨ c.startsWith "%" then none else some c
+  | _ => none
+
+/-- ユーザーのクラス c のオブジェクト v でメソッド f を呼ぶ。メソッドの表に `C#f` がなければ `none`（呼んで `missingMethod`
+になったとき。定義したメソッドの本体がこの誤りを出すことはない: 名前が同じメソッドはあるので）。 -/
+def convCallO (mode : IntMode) (inv : String → List Value → St → Outcome Value) (c f : String) (v : Value) (st : St) :
+    Option (Outcome Value) :=
+  match inv (methodKey c f) [v] st with
+  | (.error (.outOfModel m), s) =>
+    match missingMethod mode (methodKey c f) with
+    | .outOfModel m' => if m = m' then none else some (.error (.outOfModel m), s)
+    | _ => some (.error (.outOfModel m), s)
+  | o => some o
+
+/-- 変換のメソッドが別の型の値を返したときの TypeError（`conversion_mismatch`）。 -/
+def convMismatch (c tname meth : String) (r : Value) : Error :=
+  .exc "TypeError" s!"can't convert {c} to {tname} ({c}#{meth} gives {r.className})"
+
+/-- Ruby の例外か（`rb_protect` が捕まえるもの）。 -/
+def Error.isExc : Error → Bool
+  | .exc _ _ _ => true
+  | _ => false
+
+/-- 値が String（書き換えできる String を含む）なら、いまの中身。 -/
+def convStr? (h : Heap) (v : Value) : Option String :=
+  match strDeref h v with
+  | .str t => some t
+  | _ => none
+
+/-- 変換の1つの手順の結果: 終わる（`inl`）か、次のメソッドへ進む（`inr`、そのときの状態）。 -/
+abbrev ConvStep := Outcome Value ⊕ St
+
+/-- 変換のメソッドを順に探して呼ぶ（`convCallO`）。手順はメソッドの名前と、呼んだ結果（定義がなければ `none`）と呼ぶ前の状態で
+終わるか進むかを決める関数。どの手順も進めば `last`。 -/
+def convChain (mode : IntMode) (inv : String → List Value → St → Outcome Value) (c : String) (v : Value) :
+    List (String × (Option (Outcome Value) → St → ConvStep)) → (St → Outcome Value) → St → Outcome Value
+  | [], last, st => last st
+  | (f, k) :: steps, last, st =>
+    match k (convCallO mode inv c f v st) st with
+    | .inl o => o
+    | .inr s => convChain mode inv c v steps last s
+
+/-- ユーザーのクラス c のオブジェクト v の変換関数（`kind` は `Integer`・`Float`・`String`・`Array`、`exc` が偽なら
+`exception: false`、`rest` は Integer の基数）。CRuby 4.0.4 の object.c のとおり、次の順にメソッドを探して呼ぶ:
+- `Integer(v)`: `to_int`（Integer を返したときだけ使う。例外は捕まえて先へ進む）、`to_str`（String なら読む）、`to_i`
+  （ないと TypeError `can't convert C into Integer`、Integer でなければ TypeError）。基数を渡すと `to_str` だけ
+- `Float(v)`: `to_f`（ないと TypeError、Float でなければ TypeError）
+- `String(v)`: `to_str`（nil なら次へ）、`to_s`（定義がなければ Object#to_s なので意味論の対象外）
+- `Array(v)`: `to_ary`（nil なら次へ）、`to_a`（nil かなければ `[v]`）
+`exception: false` では、`to_i`・`to_f` の誤り（例外・ない・型が違う）は nil（`rb_protect`）。`to_str` の誤りはそのまま。 -/
+def userConvO (mode : IntMode) (inv : String → List Value → St → Outcome Value) (kind : String) (exc : Bool) (c : String)
+    (v : Value) (rest : List Value) (st : St) : Outcome Value :=
+  let fail (e : Error) (s : St) : Outcome Value := if !exc && e.isExc then (.ok .nil, s) else (.error e, s)
+  let noMethod (tname : String) : Error := .exc "TypeError" s!"can't convert {c} into {tname}"
+  -- `to_str`（Integer の基数は b）: String なら読み、nil かなければ進む
+  let toStrInt (b : Int) (r : Option (Outcome Value)) (s0 : St) : ConvStep :=
+    match r with
+    | none | some (.ok .nil, _) => .inr s0
+    | some (.ok r, s) =>
+      match convStr? s.heap r with
+      | some t => .inl (liftE s (strIntConv mode exc t b))
+      | none => .inl (.error (convMismatch c "String" "to_str" r), s)
+    | some (.error e, s) => .inl (.error e, s)
+  -- 型 `ok` の値を返したら終わり、`nil` かなければ進むメソッド（`rb_check_convert_type`）
+  let check (tname meth : String) (ok : Value → Bool) (r : Option (Outcome Value)) (s0 : St) : ConvStep :=
+    match r with
+    | none | some (.ok .nil, _) => .inr s0
+    | some (.ok r, s) => if ok r then .inl (.ok r, s) else .inl (.error (convMismatch c tname meth r), s)
+    | some (.error e, s) => .inl (.error e, s)
+  -- 型 `ok` の値でなければ誤りのメソッド（`rb_convert_type`。`exception: false` なら nil）。なければ進む
+  let need (tname meth : String) (ok : Value → Bool) (r : Option (Outcome Value)) (s0 : St) : ConvStep :=
+    match r with
+    | none => .inr s0
+    | some (.ok r, s) => if ok r then .inl (.ok r, s) else .inl (fail (convMismatch c tname meth r) s)
+    | some (.error e, s) => .inl (fail e s)
+  let isInt (r : Value) : Bool := match r with | .int _ => true | _ => false
+  let isFloat (r : Value) : Bool := match r with | .float _ => true | _ => false
+  let isArr (r : Value) : Bool := match r with | .ref "Array" _ => true | _ => false
+  -- `to_int` は Integer を返したときだけ使い、例外は捕まえる（`rb_protect(rb_check_to_int)`）
+  let toInt (r : Option (Outcome Value)) (s0 : St) : ConvStep :=
+    match r with
+    | some (.ok (.int n), s) => .inl (.ok (.int n), s)
+    | some (.error e, s) => if e.isExc then .inr s else .inl (.error e, s)
+    | some (.ok _, s) => .inr s
+    | none => .inr s0
+  match kind, rest with
+  | "Integer", [] =>
+    convChain mode inv c v [("to_int", toInt), ("to_str", toStrInt 0), ("to_i", need "Integer" "to_i" isInt)]
+      (fail (noMethod "Integer")) st
+  | "Integer", [.int b] =>
+    -- 基数 0 は渡さないのと同じ
+    if b = 0 then
+      convChain mode inv c v [("to_int", toInt), ("to_str", toStrInt 0), ("to_i", need "Integer" "to_i" isInt)]
+        (fail (noMethod "Integer")) st
+    else
+      convChain mode inv c v [("to_str", toStrInt b)] (fail (.exc "ArgumentError" "base specified for non string value")) st
+  | "Float", [] => convChain mode inv c v [("to_f", need "Float" "to_f" isFloat)] (fail (noMethod "Float")) st
+  | "String", [] =>
+    let isStr (r : Value) : Bool := r matches .str _ || r.isStrRef
+    convChain mode inv c v [("to_str", check "String" "to_str" isStr), ("to_s", need "String" "to_s" isStr)]
+      (fun s => (.error (.outOfModel s!"String() of an instance of {c} without to_s (Object#to_s is not in the semantics)"), s)) st
+  | "Array", [] =>
+    convChain mode inv c v [("to_ary", check "Array" "to_ary" isArr), ("to_a", check "Array" "to_a" isArr)]
+      (fun s => allocO "Array" (.arr [v]) s) st
+  | _, _ => (.error (.outOfModel s!"{kind}() with {rest.length + 1} argument(s)"), st)
+
+/-- 変換関数の名前（`nil.%conv` の最初の引数）: 関数と、例外を起こすか（`exception: false` なら名前の後ろに `?`）。 -/
+def convKind : String → Option (String × Bool)
+  | "Integer" => some ("Integer", true)
+  | "Float" => some ("Float", true)
+  | "String" => some ("String", true)
+  | "Array" => some ("Array", true)
+  | "Integer?" => some ("Integer", false)
+  | "Float?" => some ("Float", false)
+  | _ => none
+
+/-- `nil.%conv(k, v, ...)`: ユーザーのクラスのオブジェクトは `userConvO`、Integer の Range と Hash の `Array(v)` は `to_a`、
+ほかは `nilConvO`。 -/
+def convO (mode : IntMode) (inv : String → List Value → St → Outcome Value) (vs : List Value) (st : St) :
+    Outcome Value :=
+  match vs with
+  | .str k :: v :: rest =>
+    match convKind k, convUserObj v with
+    | some (kind, exc), some c => userConvO mode inv kind exc c v rest st
+    | _, _ =>
+      match convToARecv vs with
+      | some r => inv (methodKey r.className "to_a") [r] st
+      | none => nilConvO mode "%conv" vs st
+  | _ => nilConvO mode "%conv" vs st
 
 /-- 単項の `-x`。書き換えできる String は、いまの中身の書き換えのない String（`String#-@` は凍結して重複をなくした文字列を返す。
 docs/decisions/2026-12-13-regexp.md）。ほかは `evalNeg`。 -/
@@ -8674,9 +8850,7 @@ def dispatchO (mode : IntMode) (inv : String → List Value → St → Outcome V
   -- nil の `to_a`・`to_h` と Kernel の変換関数（`nilConvO`）
   | .nil =>
     if f = "to_a" ∨ f = "to_h" ∨ f = "%conv" then
-      match (if f = "%conv" then convToARecv vs else none) with
-      | some r => inv (methodKey r.className "to_a") [r] st
-      | none => nilConvO mode f vs st
+      if f = "%conv" then convO mode inv vs st else nilConvO mode f vs st
     else primSendO mode inv .nil f vs st
   | _ => primSendO mode inv v f vs st
 
