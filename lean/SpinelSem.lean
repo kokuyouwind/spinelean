@@ -1,7 +1,10 @@
 import SpinelSem.ArrConsEnumrLemmas
 import SpinelSem.ArrEachGrowLemmas
 import SpinelSem.ArrEwiConsCarryLemmas
+import SpinelSem.ArrEwiConsEwoCarryLemmas
 import SpinelSem.ArrEwiConsMutateLemmas
+import SpinelSem.ArrEwiConsWiCarryLemmas
+import SpinelSem.ArrEwiConsWiEwoCarryLemmas
 import SpinelSem.ArrEwiEwoConsCarryLemmas
 import SpinelSem.ArrEwiSliceConsLemmas
 import SpinelSem.ArrEwiWiConsCarryLemmas
