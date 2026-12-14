@@ -113,6 +113,7 @@ tests/programs/even_odd.rb EvenOdd
 tests/programs/ewi_cons_carry.rb EwiConsCarry
 tests/programs/ewi_cons_carry_memo.rb EwiConsCarryMemo
 tests/programs/ewi_cons_ewo_carry.rb EwiConsEwoCarry
+tests/programs/ewi_cons_ewo_wi_carry.rb EwiConsEwoWiCarry
 tests/programs/ewi_cons_head_mutate.rb EwiConsHeadMutate
 tests/programs/ewi_cons_wi_carry.rb EwiConsWiCarry
 tests/programs/ewi_cons_wi_ewo_carry.rb EwiConsWiEwoCarry
