@@ -4,6 +4,7 @@ import SpinelSem.ArrEwiConsCarryLemmas
 import SpinelSem.ArrEwiConsMutateLemmas
 import SpinelSem.ArrEwiEwoConsCarryLemmas
 import SpinelSem.ArrEwiSliceConsLemmas
+import SpinelSem.ArrEwiWiConsCarryLemmas
 import SpinelSem.ArrFindLemmas
 import SpinelSem.ArrIterGrowLemmas
 import SpinelSem.ArrSliceEnumrLemmas
