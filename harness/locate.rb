@@ -155,6 +155,8 @@ module SpinelLocate
       # ブロックつきの Array#sort・sort! も、ブロックが出力も変数も変えないときだけ意味論で並べる（docs/decisions/2026-12-13-array-rest.md）
       # ので、ブロックに印を入れない（呼び出しごと印なしで読む）
       return untraced { super } if @trace && node.is_a?(Prism::CallNode) && %i[sort sort!].include?(node.name) && node.block
+      # Set のブロックつきの min(n)・max(n) も同じ（ブロックつきの sort で並べる。docs/decisions/2026-12-14-set-rest.md）
+      return untraced { super } if @trace && node.is_a?(Prism::CallNode) && %i[min max].include?(node.name) && node.block && node.arguments
       j = super
       return j unless @trace && (node.is_a?(Prism::CallNode) || node.is_a?(Prism::YieldNode)) && user_code?(j)
       id = (@trace_id += 1)
