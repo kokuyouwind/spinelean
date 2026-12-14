@@ -281,7 +281,7 @@ def excChain : Nat → String → List String
 /-- 組み込みのクラス（再オープンになるのでクラス名にさせない）。 -/
 def reservedClassNames : List String :=
   ["Integer", "String", "NilClass", "TrueClass", "FalseClass", "Object", "BasicObject", "Kernel", "Comparable",
-   "Numeric", "Float", "Symbol", "Array", "Hash", "Class", "Module", "Struct", "Proc", "Range", "Data", "Enumerator"]
+   "Numeric", "Float", "Symbol", "Array", "Hash", "Class", "Module", "Struct", "Proc", "Range", "Data", "Enumerator", "Set"]
 
 /-- `Object` から上（`Kernel` は `Object` に include されたモジュール）。 -/
 def objectTail : List String := ["Object", "Kernel", "BasicObject"]
@@ -295,6 +295,7 @@ def classAncestors (c : String) : List String :=
   | "Symbol" => ["Symbol", "Comparable"] ++ objectTail
   | "Array" => ["Array", "Enumerable"] ++ objectTail
   | "Hash" => ["Hash", "Enumerable"] ++ objectTail
+  | "Set" => ["Set", "Enumerable"] ++ objectTail
   | "Range" => ["Range", "Enumerable"] ++ objectTail
   | "Enumerator" => ["Enumerator", "Enumerable"] ++ objectTail
   | "Struct" => ["Struct", "Enumerable"] ++ objectTail
@@ -308,7 +309,7 @@ def isAV (v : Value) (c : String) : Bool := (classAncestors v.className).contain
 /-- `is_a?` に書ける組み込みのクラスとモジュールの名前（`harness/ast.rb` がこれとプログラムで定義したクラスだけを読む）。 -/
 def builtinClassNames : List String :=
   ["Integer", "Float", "String", "Symbol", "Array", "Hash", "Range", "Proc", "NilClass", "TrueClass", "FalseClass",
-   "Numeric", "Comparable", "Enumerable", "Object", "Kernel", "BasicObject", "Struct", "Data", "Enumerator"]
+   "Numeric", "Comparable", "Enumerable", "Object", "Kernel", "BasicObject", "Struct", "Data", "Enumerator", "Set"]
 
 /-- 評価の失敗。
 - `exc`: Ruby の例外（クラス名とメッセージと、StopIteration の `result` の値。3つ目を足した。書かなければ nil）
@@ -3742,6 +3743,7 @@ def BinOp.cmpName? : BinOp → Option String
 def binopD (mode : IntMode) (inv : String → List Value → St → Outcome Value) (op : BinOp) (v w : Value) (st : St) :
     Outcome Value :=
   match v with
+  | .ref "Set" _ => inv (methodKey "Set" op.name) [v, w] st
   | .ref c a =>
     match op.cmpName? with
     | some f =>
@@ -3795,6 +3797,15 @@ def arrBrackets (ps : List String) : String := "[" ++ ", ".intercalate ps ++ "]"
 /-- 組の文字列を `{a, b}` の形につなぐ。 -/
 def hashBraces (ps : List String) : String := "{" ++ ", ".intercalate ps ++ "}"
 
+/-- 番地 `a` の Set の要素（インスタンス変数 `@h` の Hash のキーを挿入順に。docs/decisions/2026-12-14-set.md）。 -/
+def setKeysH (h : Heap) (a : Nat) : Option (List Value) :=
+  match h[a]? with
+  | some (.fields fs) =>
+    match fs.lookup "@h" with
+    | some (.ref "Hash" b) => (hashGet h b).map (fun t => t.1.map (·.1))
+    | _ => none
+  | _ => none
+
 /-- `inspect`。配列は `[e1, e2]`、Hash は `{k1 => v1}` で、要素を入れ子まで表示する。
 `stk` は表示している途中の配列・Hash の番地（CRuby の `rb_exec_recursive` が `inspect` ごとに持つ表）で、
 もう一度出てきたら `[...]`・`{...}` と書く（自分を含む配列）。値オブジェクト・Proc などは none（意味論の対象外）。
@@ -3819,6 +3830,11 @@ def inspectV? (h : Heap) : Nat → List Nat → Value → Option String
       | none => none
     -- 書き換えできる String は中身の inspect
     | .ref "String" a => (strGet h a).bind strInspect?
+    -- Set は `Set[1, 2]`
+    | .ref "Set" a =>
+      match setKeysH h a with
+      | some ks => (ks.mapM (inspectV? h fuel (a :: stk))).map (fun ts => "Set[" ++ ", ".intercalate ts ++ "]")
+      | none => none
     -- Struct は `#<struct C a=1, b=nil>`（メンバーの値は inspect。自分を含むものは意味論の対象外）
     | .ref c a =>
       match structMembersH h c with
@@ -3846,6 +3862,7 @@ def putsLinesV? (h : Heap) : Nat → List Nat → Value → Option (List String)
       | some xs => (xs.mapM (putsLinesV? h fuel (a :: stk))).map List.flatten
       | none => none
     | .ref "Hash" _ => (inspectTop? h v).map (fun t => [t])
+    | .ref "Set" _ => (inspectTop? h v).map (fun t => [t])
     -- 例外のオブジェクトは `to_s`（メッセージ）を1行
     | .exc _ m _ => some [(Value.str m).putsLine]
     -- 書き換えできる String は中身（`puts` は文字列と同じに出す）
@@ -3863,6 +3880,7 @@ def putsLinesTop? (h : Heap) (v : Value) : Option (List String) :=
 def objToS? (h : Heap) : Value → Option String
   | .ref "Hash" a => inspectTop? h (.ref "Hash" a)
   | .ref "Array" a => inspectTop? h (.ref "Array" a)
+  | .ref "Set" a => inspectTop? h (.ref "Set" a)
   -- 例外のオブジェクトの `to_s` はメッセージ
   | .exc _ m _ => some m
   -- 書き換えできる String の `to_s` は中身
@@ -6881,7 +6899,9 @@ def builtinEnumPlainNames : String → List String
       -- ブロックなしの Array#reverse_each は Enumerator
       "reverse_each",
       -- docs/decisions/2026-12-13-array-rest.md（`aryRestMethods`）
-      "one?", "grep", "grep_v"]
+      "one?", "grep", "grep_v",
+      -- docs/decisions/2026-12-14-set.md
+      "to_set"]
   | "Range" => ["first", "last", "to_a", "entries", "tally", "uniq", "to_h", "take", "sort", "any?", "all?", "none?", "find_index",
       -- docs/decisions/2026-12-12-range-methods.md（`rangeMoreMethods`）
       "drop", "one?", "grep", "grep_v", "bsearch",
@@ -6891,7 +6911,7 @@ def builtinEnumPlainNames : String → List String
       "each", "map", "select", "filter", "reject", "each_with_index", "each_with_object",
       "%chunk_e", "%chunk_while_e", "%slice_when_e",
       -- ブロックなしの `step` は ArithmeticSequence
-      "step"]
+      "step", "to_set"]
   | "Hash" => ["to_a", "entries", "first", "take", "any?", "all?", "none?", "find_index",
       "collect", "find_all", "filter_map", "partition", "take_while", "drop_while", "find", "detect", "min_by", "max_by", "sort_by", "group_by",
       "uniq", "each_slice", "each_cons", "flat_map", "collect_concat", "reverse_each", "each_with_index", "each_with_object", "zip", "minmax", "minmax_by",
@@ -6900,7 +6920,7 @@ def builtinEnumPlainNames : String → List String
       -- docs/decisions/2026-12-13-hash-enum-methods.md（`hashMoreMethods` と Enumerable の本体の `min`・`max`）
       "drop", "one?", "grep", "grep_v", "min", "max",
       -- docs/decisions/2026-12-14-minmax-n-hash-sort.md（ブロックなしの `sort` は `to_a.sort`）
-      "sort"]
+      "sort", "to_set"]
   | _ => []
 
 /-- 組み込みのクラス `c` のメソッド `f` の呼び出し（`blk` はブロックつきか）を Enumerable の本体に渡すか。 -/
@@ -7686,6 +7706,145 @@ def matchDataMethods : Methods :=
      (reGateE "%md_arr" "values_at" ["%a", "%b", "%c"]),
    enumMethod "MatchData" "named_captures" [] [] (reGateE "%re_alloc" "md_named_captures" [])]
 
+/-! ### Set（docs/decisions/2026-12-14-set.md）
+
+Set は、組み込みのクラスだがユーザーのクラスと同じ形で持つ。`Set.new` が作るオブジェクトはヒープの `.fields` で、
+インスタンス変数 `@h` に Hash（要素 → true。挿入順）を1つ持つ。メソッドは `Set#f` の名前で意味論の式に書き、
+`builtinEnumTable` に置く（`harness/ast.rb` は `Set.new(e)`・`Set[a, b]` を `Set.new` に、`x.to_set` を `to_set` の呼び出しに読む）。
+要素の比べ方・入れられる値は Hash のキーと同じ（`hashKeyLike`）。手順は CRuby 4.0.4 の Set と同じ並びになるように書いた
+（`&` は小さいほうの Set を回す、`^` は自分の複製に相手の要素を足したり消したりする、など）。 -/
+
+/-- Set の要素の Hash（`@h`）。 -/
+def setH : Expr := .ivar "@h"
+/-- 要素を挿入順に並べた新しい配列。 -/
+def setKeysE : Expr := .send setH "keys" []
+/-- `Set.new(e)`。 -/
+def setNewE (e : Expr) : Expr := .new "Set" [e]
+/-- 要素の配列 `setKeysE` を `{ |%x| body }` で回す（回している間に変えても影響しない）。 -/
+def setEachE (body : Expr) : Expr := .sendBlock setKeysE "each" [] [enumX] [enumX, enumY, cmpVar] body
+/-- 配列 `arr` を `{ |%x| body }` で回す。 -/
+def setArrEachE (arr : Expr) (body : Expr) : Expr := .sendBlock arr "each" [] [enumX] [enumX, enumY, cmpVar] body
+/-- 引数 `%a` が Array・Range・Set のどれかなら `body`、Hash なら意味論の対象外、ほかは ArgumentError（`do_with_enum`）。 -/
+def setEnumArgE (body : Expr) : Expr :=
+  .ite (.orOp (.isA (.var cmpA) "Array") (.orOp (.isA (.var cmpA) "Set") (.isA (.var cmpA) "Range"))) body
+    (.ite (.isA (.var cmpA) "Hash") (outOfModelE "Set operation with a Hash argument")
+      (.raiseC "ArgumentError" (.str "value must be enumerable")))
+/-- 引数 `%a` が Set なら `body`、そうでなければ ArgumentError（`value must be a set`）。 -/
+def setSetArgE (body : Expr) : Expr :=
+  .ite (.isA (.var cmpA) "Set") body (.raiseC "ArgumentError" (.str "value must be a set"))
+/-- 引数 `%a` の要素の配列。 -/
+def setArgToA : Expr := .send (.var cmpA) "to_a" []
+/-- ブロックなしなら Enumerator を返すので意味論の対象外。 -/
+def setNeedBlockE (f : String) (e : Expr) : Expr :=
+  .ite .blockGiven e (outOfModelE s!"Set#{f} without a block (an Enumerator)")
+
+def setM (f : String) (ps : List String) (ds : List Expr) (body : Expr) : MethodDef := enumMethod "Set" f ps ds body
+
+/-- `self` が `%a` の部分集合か（要素がどれも `%a` に入っているか）。 -/
+def setSubsetE : Expr :=
+  .sendBlock setKeysE "all?" [] [enumX] [enumX, enumY, cmpVar] (.send (.var cmpA) "include?" [.var enumX])
+
+/-- `delete_if`・`keep_if` の本体: 要素ごとにブロックを呼び、真（偽）なら消す。self を返す。 -/
+def setDelIfE (f : String) (del : Bool) : Expr :=
+  setNeedBlockE f (.seq (setEachE (.ite (.yield [.var enumX]) (if del then .send setH "delete" [.var enumX] else .nil)
+    (if del then .nil else .send setH "delete" [.var enumX]))) .self)
+
+/-- `select!`・`reject!`: 前の数を `%i` に覚え、`keep_if`・`delete_if` の後で数が変わらなければ nil。 -/
+def setBangE (f : String) (del : Bool) : Expr :=
+  setNeedBlockE f (.seq (.assign enumI (.send setH "size" [])) (.seq (setDelIfE f del)
+    (.ite (.binop .eq (.send setH "size" []) (.var enumI)) .nil .self)))
+
+/-- Set のメソッド（CRuby 4.0.4 の Set。メソッドの選び方・並べ方は上の見出し）。`merge` などの複数の引数は1つだけ。 -/
+def setMethods : Methods :=
+  [{ name := ctorName "Set", params := [ctorKey, cmpA], defaults := [.nil],
+     body := .seq (.assign ctorKey (.send (.var ctorKey) "%alloc" []))
+       (.seq (.ivarSet "@h" (.hash [.nil]))
+         (.seq (.ite (.isA (.var cmpA) "NilClass") .nil
+             (.sendBlock (.var cmpA) "each" [] [enumX] [enumX] (.send setH "[]=" [.var enumX, .bool true])))
+           (.var ctorKey))) },
+   setM "size" [] [] (.send setH "size" []), setM "length" [] [] (.send setH "size" []),
+   setM "empty?" [] [] (.send setH "empty?" []),
+   setM "include?" [cmpA] [] (.send setH "key?" [.var cmpA]), setM "member?" [cmpA] [] (.send setH "key?" [.var cmpA]),
+   setM "===" [cmpA] [] (.send setH "key?" [.var cmpA]),
+   setM "to_a" [] [] setKeysE, setM "to_set" [] [] .self,
+   setM "compare_by_identity?" [] [] (.bool false), setM "reset" [] [] .self,
+   setM "to_s" [] [] (.interp [.self]), setM "inspect" [] [] (.interp [.self]),
+   setM "each" [] [] (setNeedBlockE "each" (.seq (setEachE (.yield [.var enumX])) .self)),
+   setM "add" [cmpA] [] (.seq (.send setH "[]=" [.var cmpA, .bool true]) .self),
+   setM "<<" [cmpA] [] (.seq (.send setH "[]=" [.var cmpA, .bool true]) .self),
+   setM "add?" [cmpA] [] (.ite (.send setH "key?" [.var cmpA]) .nil (.seq (.send setH "[]=" [.var cmpA, .bool true]) .self)),
+   setM "delete" [cmpA] [] (.seq (.send setH "delete" [.var cmpA]) .self),
+   setM "delete?" [cmpA] [] (.ite (.send setH "key?" [.var cmpA]) (.seq (.send setH "delete" [.var cmpA]) .self) .nil),
+   setM "clear" [] [] (.seq (.send setH "clear" []) .self),
+   setM "==" [cmpA] []
+     (.andOp (.isA (.var cmpA) "Set") (.andOp (.binop .eq (.send setH "size" []) (.send (.var cmpA) "size" [])) setSubsetE)),
+   setM "eql?" [cmpA] [] (.opCall .eq .self (.var cmpA)),
+   setM "!=" [cmpA] [] (.notOp (.opCall .eq .self (.var cmpA))),
+   -- 集合の演算（結果は新しい Set）
+   setM "|" [cmpA] [] (setEnumArgE (setNewE (.binop .add setKeysE setArgToA))),
+   setM "+" [cmpA] [] (setEnumArgE (setNewE (.binop .add setKeysE setArgToA))),
+   setM "union" [cmpA] [] (setEnumArgE (setNewE (.binop .add setKeysE setArgToA))),
+   setM "-" [cmpA] [] (setEnumArgE (.seq (.assign enumR (setNewE (.var cmpA)))
+     (setNewE (.sendBlock setKeysE "reject" [] [enumX] [enumX, enumY, cmpVar] (.send (.var enumR) "include?" [.var enumX]))))),
+   setM "difference" [cmpA] [] (setEnumArgE (.seq (.assign enumR (setNewE (.var cmpA)))
+     (setNewE (.sendBlock setKeysE "reject" [] [enumX] [enumX, enumY, cmpVar] (.send (.var enumR) "include?" [.var enumX]))))),
+   setM "&" [cmpA] [] (setEnumArgE (.ite (.andOp (.isA (.var cmpA) "Set") (.binop .gt (.send (.var cmpA) "size" []) (.send setH "size" [])))
+     (setNewE (.sendBlock setKeysE "select" [] [enumX] [enumX, enumY, cmpVar] (.send (.var cmpA) "include?" [.var enumX])))
+     (setNewE (.sendBlock setArgToA "select" [] [enumX] [enumX, enumY, cmpVar] (.send .self "include?" [.var enumX]))))),
+   setM "intersection" [cmpA] [] (setEnumArgE (.ite (.andOp (.isA (.var cmpA) "Set") (.binop .gt (.send (.var cmpA) "size" []) (.send setH "size" [])))
+     (setNewE (.sendBlock setKeysE "select" [] [enumX] [enumX, enumY, cmpVar] (.send (.var cmpA) "include?" [.var enumX])))
+     (setNewE (.sendBlock setArgToA "select" [] [enumX] [enumX, enumY, cmpVar] (.send .self "include?" [.var enumX]))))),
+   setM "^" [cmpA] [] (setEnumArgE (.seq (.assign enumR (setNewE .self))
+     (.seq (setArrEachE setArgToA (.ite (.send (.var enumR) "include?" [.var enumX]) (.send (.var enumR) "delete" [.var enumX])
+       (.send (.var enumR) "add" [.var enumX]))) (.var enumR)))),
+   -- 部分集合の比べ方
+   setM "subset?" [cmpA] [] (setSetArgE (.andOp (.binop .le (.send setH "size" []) (.send (.var cmpA) "size" [])) setSubsetE)),
+   setM "<=" [cmpA] [] (setSetArgE (.andOp (.binop .le (.send setH "size" []) (.send (.var cmpA) "size" [])) setSubsetE)),
+   setM "superset?" [cmpA] [] (setSetArgE (.send (.var cmpA) "subset?" [.self])),
+   setM ">=" [cmpA] [] (setSetArgE (.send (.var cmpA) "subset?" [.self])),
+   setM "proper_subset?" [cmpA] [] (setSetArgE (.andOp (.binop .lt (.send setH "size" []) (.send (.var cmpA) "size" [])) setSubsetE)),
+   setM "<" [cmpA] [] (setSetArgE (.andOp (.binop .lt (.send setH "size" []) (.send (.var cmpA) "size" [])) setSubsetE)),
+   setM "proper_superset?" [cmpA] [] (setSetArgE (.send (.var cmpA) "proper_subset?" [.self])),
+   setM ">" [cmpA] [] (setSetArgE (.send (.var cmpA) "proper_subset?" [.self])),
+   setM "<=>" [cmpA] []
+     (.ite (.isA (.var cmpA) "Set")
+       (.ite (.binop .lt (.send setH "size" []) (.send (.var cmpA) "size" []))
+         (.ite (.send .self "proper_subset?" [.var cmpA]) (.int (-1)) .nil)
+         (.ite (.binop .gt (.send setH "size" []) (.send (.var cmpA) "size" []))
+           (.ite (.send .self "proper_superset?" [.var cmpA]) (.int 1) .nil)
+           (.ite (.opCall .eq .self (.var cmpA)) (.int 0) .nil)))
+       .nil),
+   setM "intersect?" [cmpA] []
+     (setEnumArgE (.sendBlock setArgToA "any?" [] [enumX] [enumX, enumY, cmpVar] (.send .self "include?" [.var enumX]))),
+   setM "disjoint?" [cmpA] []
+     (setEnumArgE (.notOp (.sendBlock setArgToA "any?" [] [enumX] [enumX, enumY, cmpVar] (.send .self "include?" [.var enumX])))),
+   -- 自分を書き換えるメソッド
+   setM "merge" [cmpA] [] (setEnumArgE (.seq (setArrEachE setArgToA (.send setH "[]=" [.var enumX, .bool true])) .self)),
+   setM "subtract" [cmpA] [] (setEnumArgE (.seq (setArrEachE setArgToA (.send setH "delete" [.var enumX])) .self)),
+   setM "replace" [cmpA] [] (setEnumArgE (.seq (.assign enumR setArgToA) (.seq (.send setH "clear" [])
+     (.seq (setArrEachE (.var enumR) (.send setH "[]=" [.var enumX, .bool true])) .self)))),
+   setM "map!" [] [] (setNeedBlockE "map!" (.seq (.assign enumR (.arr [])) (.seq (setEachE (enumPushE enumR (.yield [.var enumX])))
+     (.seq (.send setH "clear" []) (.seq (setArrEachE (.var enumR) (.send setH "[]=" [.var enumX, .bool true])) .self))))),
+   setM "collect!" [] [] (setNeedBlockE "collect!" (.seq (.assign enumR (.arr [])) (.seq (setEachE (enumPushE enumR (.yield [.var enumX])))
+     (.seq (.send setH "clear" []) (.seq (setArrEachE (.var enumR) (.send setH "[]=" [.var enumX, .bool true])) .self))))),
+   setM "delete_if" [] [] (setDelIfE "delete_if" true), setM "reject!" [] [] (setBangE "reject!" true),
+   setM "keep_if" [] [] (setDelIfE "keep_if" false), setM "select!" [] [] (setBangE "select!" false),
+   setM "filter!" [] [] (setBangE "filter!" false),
+   setM "classify" [] [] (setNeedBlockE "classify" (.seq (.assign enumR (.hash [.nil])) (.seq (setEachE
+     (.seq (.assign enumS (.yield [.var enumX]))
+       (.ite (.send (.var enumR) "key?" [.var enumS]) (.send (.send (.var enumR) "[]" [.var enumS]) "add" [.var enumX])
+         (.send (.var enumR) "[]=" [.var enumS, setNewE (.arr [.var enumX])])))) (.var enumR)))),
+   setM "join" [cmpA] [enumOptU] (.ite (.var enumU) (.send setKeysE "join" []) (.send setKeysE "join" [.var cmpA]))]
+
+/-- Array・Range・Hash の `to_set`（`Set.new(self)`）。 -/
+def toSetMethods : Methods :=
+  ["Array", "Range", "Hash"].map (fun c => enumMethod c "to_set" [] [] (setNewE .self))
+
+/-- 組み込みのクラス Set の本体の表: Set が自分で持つメソッドが先で、残りは Enumerable の本体（`each` を使う）。 -/
+def setTable : Methods :=
+  setMethods ++ enumerableMethods "Set" ++ enumMoreMethods "Set" true ++ enumZipMinmaxMethods "Set" ++
+    enumSliceWhenMethods "Set" ++ enumExtraMethods "Set" ++ toSetMethods
+
 /-- 組み込みのクラスの Enumerable の本体の表。 -/
 def builtinEnumTable : Methods :=
   builtinEnumMethods "Array" ++ builtinEnumMethods "Range" ++ builtinEnumMethods "Hash" ++
@@ -7706,7 +7865,9 @@ def builtinEnumTable : Methods :=
     -- Enumerator の Enumerable のメソッドの続き
     enumrMoreMethods ++
     -- Regexp・MatchData
-    regexpMethods ++ matchDataMethods
+    regexpMethods ++ matchDataMethods ++
+    -- Set（docs/decisions/2026-12-14-set.md）
+    setTable
 
 /-- 名前 `f` の呼び出し先を組み込みのクラスの Enumerable の本体から探す。`blockName g` の形ならブロックつき（`true`）。 -/
 def builtinEnumTarget? (f : String) : Option (MethodDef × Bool) :=

@@ -1190,6 +1190,7 @@ theorem binopD_cases (mode : IntMode) (op : BinOp) (v w : Value) (st : St) :
     (∀ inv inv', binopD mode inv op v w st = binopD mode inv' op v w st) := by
   unfold binopD
   split
+  · exact .inl ⟨_, _, fun _ => rfl⟩
   · split
     · split
       · split

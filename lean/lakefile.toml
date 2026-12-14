@@ -3,6 +3,8 @@ defaultTargets = ["SpinelSem", "SpinelSemRuby", "SpinelSemSpecs", "spinel-sem"]
 
 [[lean_lib]]
 name = "SpinelSem"
+# 組み込みのメソッドの表（builtinEnumTable）が長いので、表から探す定理の `rfl` が深く潜れるようにする
+leanOptions = { maxRecDepth = 16000 }
 
 # 意味論を CLI として動かす（harness から呼ぶ。証明の外）
 [[lean_exe]]
@@ -14,8 +16,10 @@ root = "SpinelRun"
 [[lean_lib]]
 name = "SpinelSemRuby"
 roots = ["SpinelSem.RubyExamples"]
+leanOptions = { maxRecDepth = 16000 }
 
 # bin/spinelean add が作る、Ruby のファイルごとの定理（SpinelSem/Specs/<Module>.lean）
 [[lean_lib]]
 name = "SpinelSemSpecs"
 globs = ["SpinelSem.Specs.+"]
+leanOptions = { maxRecDepth = 16000 }

@@ -7,7 +7,7 @@
 | | 割合 | | 🟢 | 🟡 | 🔴 | ⚪ |
 | --- | ---: | --- | ---: | ---: | ---: | ---: |
 | 文法要素 | 76.7% | `████████░░` | 64 | 0 | 20 | 2 |
-| クラスとメソッド | 66.2% | `███████░░░` | 747 | 27 | 410 | 214 |
+| クラスとメソッド | 72.4% | `███████░░░` | 821 | 31 | 332 | 214 |
 
 ## 文法要素
 
@@ -203,14 +203,14 @@
 | Integer | 93.9% | `█████████░` | 84 | 0 | 5 | 3 |
 | Float | 91.4% | `█████████░` | 60 | 0 | 5 | 2 |
 | String | 91.7% | `█████████░` | 115 | 6 | 8 | 10 |
-| Symbol | 97.1% | `██████████` | 32 | 0 | 1 | 2 |
+| Symbol | 94.3% | `█████████░` | 31 | 0 | 2 | 2 |
 | Array | 98.9% | `██████████` | 119 | 2 | 0 | 17 |
 | Hash | 92.9% | `█████████░` | 97 | 6 | 4 | 14 |
-| Range | 96.5% | `██████████` | 61 | 1 | 1 | 12 |
-| NilClass | 75.0% | `████████░░` | 12 | 0 | 3 | 1 |
+| Range | 97.6% | `██████████` | 61 | 2 | 0 | 12 |
+| NilClass | 56.2% | `██████░░░░` | 9 | 0 | 6 | 1 |
 | TrueClass | 100.0% | `██████████` | 6 | 0 | 0 | 1 |
 | Proc | 95.5% | `██████████` | 13 | 0 | 1 | 3 |
-| Kernel | 68.8% | `███████░░░` | 6 | 1 | 2 | 0 |
+| Kernel | 43.8% | `████░░░░░░` | 2 | 1 | 6 | 0 |
 | Enumerator | 88.6% | `█████████░` | 48 | 3 | 5 | 14 |
 | Struct | 86.9% | `█████████░` | 53 | 7 | 3 | 10 |
 | Exception | 77.8% | `████████░░` | 6 | 0 | 2 | 3 |
@@ -218,7 +218,7 @@
 | MatchData | 92.0% | `█████████░` | 22 | 0 | 2 | 1 |
 | Complex | 0.0% | `░░░░░░░░░░` | 0 | 0 | 35 | 8 |
 | Rational | 0.0% | `░░░░░░░░░░` | 0 | 0 | 59 | 3 |
-| Set | 0.0% | `░░░░░░░░░░` | 0 | 0 | 98 | 11 |
+| Set | 84.5% | `████████░░` | 82 | 3 | 13 | 11 |
 | Time | 0.0% | `░░░░░░░░░░` | 0 | 0 | 61 | 8 |
 | StringIO | 0.0% | `░░░░░░░░░░` | 0 | 0 | 71 | 37 |
 | Math | 0.0% | `░░░░░░░░░░` | 0 | 0 | 23 | 3 |
@@ -548,7 +548,7 @@
 
 </details>
 
-<details><summary><b>Symbol</b> 97.1% <code>██████████</code></summary>
+<details><summary><b>Symbol</b> 94.3% <code>█████████░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -566,7 +566,7 @@
 | `end_with?` | 🟢 済 | 2 / 2 |  |
 | `id2name` | 🟢 済 | 1 / 1 |  |
 | `inspect` | 🟢 済 | 1 / 1 |  |
-| `intern` | 🟢 済 | 1 / 1 |  |
+| `intern` | 🔴 未 | 0 / 1 | `p(x.intern)` 意味論の対象外 |
 | `length` | 🟢 済 | 1 / 1 |  |
 | `match` | 🟢 済 | 1 / 1 |  |
 | `match?` | 🟢 済 | 1 / 1 |  |
@@ -863,7 +863,7 @@
 
 </details>
 
-<details><summary><b>Range</b> 96.5% <code>██████████</code></summary>
+<details><summary><b>Range</b> 97.6% <code>██████████</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -893,7 +893,7 @@
 | `step` | 🟢 済 | 1 / 1 |  |
 | `to_a` | 🟢 済 | 1 / 1 |  |
 | `to_s` | 🟢 済 | 1 / 1 |  |
-| `to_set` | 🔴 未 | 0 / 2 | `p(x.to_set)` 組み込みメソッド `to_set` は spinelean の Ruby にありません |
+| `to_set` | 🟡 一部 | 1 / 2 | `p(x.to_set { \|v\| v })` 意味論の対象外 |
 | `all?` | 🟢 済 | 3 / 3 |  |
 | `any?` | 🟢 済 | 3 / 3 |  |
 | `chunk` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
@@ -945,7 +945,7 @@
 
 </details>
 
-<details><summary><b>NilClass</b> 75.0% <code>████████░░</code></summary>
+<details><summary><b>NilClass</b> 56.2% <code>██████░░░░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -954,12 +954,12 @@
 | `=~` | 🟢 済 | 1 / 1 |  |
 | `^` | 🟢 済 | 1 / 1 |  |
 | `inspect` | 🟢 済 | 1 / 1 |  |
-| `nil?` | 🟢 済 | 1 / 1 |  |
+| `nil?` | 🔴 未 | 0 / 1 | `p(x.nil?)` 組み込みメソッド `nil?` は spinelean の Ruby にありません |
 | `rationalize` | 🔴 未 | 0 / 2 | `p(x.rationalize)` 組み込みメソッド `rationalize` は spinelean の Ruby にありません |
-| `to_a` | 🟢 済 | 1 / 1 |  |
+| `to_a` | 🔴 未 | 0 / 1 | `p(x.to_a)` 意味論の対象外 |
 | `to_c` | 🔴 未 | 0 / 1 | `p(x.to_c)` 組み込みメソッド `to_c` は spinelean の Ruby にありません |
 | `to_f` | 🟢 済 | 1 / 1 |  |
-| `to_h` | 🟢 済 | 1 / 1 |  |
+| `to_h` | 🔴 未 | 0 / 1 | `p(x.to_h)` 意味論の対象外 |
 | `to_i` | 🟢 済 | 1 / 1 |  |
 | `to_json` | ⚪ 数えられず | 0 / 0 | `p(x.to_json)` CRuby 単体では例外になった |
 | `to_r` | 🔴 未 | 0 / 1 | `p(x.to_r)` 組み込みメソッド `to_r` は spinelean の Ruby にありません |
@@ -1006,14 +1006,14 @@
 
 </details>
 
-<details><summary><b>Kernel</b> 68.8% <code>███████░░░</code></summary>
+<details><summary><b>Kernel</b> 43.8% <code>████░░░░░░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
-| `String` | 🟢 済 | 1 / 1 |  |
-| `Integer` | 🟢 済 | 1 / 1 |  |
-| `Float` | 🟢 済 | 1 / 1 |  |
-| `Array` | 🟢 済 | 1 / 1 |  |
+| `String` | 🔴 未 | 0 / 1 | `p(String(1))` Kernel のメソッド `String` は spinelean の Ruby にありません |
+| `Integer` | 🔴 未 | 0 / 1 | `p(Integer(1))` Kernel のメソッド `Integer` は spinelean の Ruby にありません |
+| `Float` | 🔴 未 | 0 / 1 | `p(Float(1))` Kernel のメソッド `Float` は spinelean の Ruby にありません |
+| `Array` | 🔴 未 | 0 / 1 | `p(Array(1))` Kernel のメソッド `Array` は spinelean の Ruby にありません |
 | `Rational` | 🔴 未 | 0 / 2 | `p(Rational(1))` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
 | `Complex` | 🔴 未 | 0 / 2 | `p(Complex(1))` Kernel のメソッド `Complex` は spinelean の Ruby にありません |
 | `puts` | 🟢 済 | 2 / 2 |  |
@@ -1372,119 +1372,119 @@
 
 </details>
 
-<details><summary><b>Set</b> 0.0% <code>░░░░░░░░░░</code></summary>
+<details><summary><b>Set</b> 84.5% <code>████████░░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
-| `&` | 🔴 未 | 0 / 1 | `p(x & Set[2, 4])` constant method Set.[] |
-| `+` | 🔴 未 | 0 / 1 | `p(x + Set[2, 4])` constant method Set.[] |
-| `-` | 🔴 未 | 0 / 1 | `p(x - Set[2, 4])` constant method Set.[] |
-| `<` | 🔴 未 | 0 / 1 | `p(x < Set[2, 4])` constant method Set.[] |
-| `<<` | 🔴 未 | 0 / 1 | `p(x << Set[2, 4])` constant method Set.[] |
-| `<=` | 🔴 未 | 0 / 1 | `p(x <= Set[2, 4])` constant method Set.[] |
-| `<=>` | 🔴 未 | 0 / 1 | `p(x <=> Set[2, 4])` constant method Set.[] |
-| `==` | 🔴 未 | 0 / 1 | `p(x == Set[2, 4])` constant method Set.[] |
-| `===` | 🔴 未 | 0 / 1 | `p(x === Set[2, 4])` constant method Set.[] |
-| `>` | 🔴 未 | 0 / 1 | `p(x > Set[2, 4])` constant method Set.[] |
-| `>=` | 🔴 未 | 0 / 1 | `p(x >= Set[2, 4])` constant method Set.[] |
-| `^` | 🔴 未 | 0 / 1 | `p(x ^ Set[2, 4])` constant method Set.[] |
-| `add` | 🔴 未 | 0 / 1 | `p(x.add(Set[2, 4]))` constant method Set.[] |
-| `add?` | 🔴 未 | 0 / 1 | `p(x.add?(Set[2, 4]))` constant method Set.[] |
-| `all?` | 🔴 未 | 0 / 3 | `p(x.all?)` constant method Set.[] |
-| `any?` | 🔴 未 | 0 / 2 | `p(x.any?)` constant method Set.[] |
+| `&` | 🟢 済 | 1 / 1 |  |
+| `+` | 🟢 済 | 1 / 1 |  |
+| `-` | 🟢 済 | 1 / 1 |  |
+| `<` | 🟢 済 | 1 / 1 |  |
+| `<<` | 🔴 未 | 0 / 1 | `p(x << Set[2, 4])` 意味論の対象外 |
+| `<=` | 🟢 済 | 1 / 1 |  |
+| `<=>` | 🟢 済 | 1 / 1 |  |
+| `==` | 🟢 済 | 1 / 1 |  |
+| `===` | 🔴 未 | 0 / 1 | `p(x === Set[2, 4])` 意味論の対象外 |
+| `>` | 🟢 済 | 1 / 1 |  |
+| `>=` | 🟢 済 | 1 / 1 |  |
+| `^` | 🟢 済 | 1 / 1 |  |
+| `add` | 🔴 未 | 0 / 1 | `p(x.add(Set[2, 4]))` 意味論の対象外 |
+| `add?` | 🔴 未 | 0 / 1 | `p(x.add?(Set[2, 4]))` 意味論の対象外 |
+| `all?` | 🟢 済 | 3 / 3 |  |
+| `any?` | 🟢 済 | 2 / 2 |  |
 | `chunk` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `chunk_while` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `classify` | 🔴 未 | 0 / 1 | `p(x.classify { \|v\| v })` constant method Set.[] |
-| `clear` | 🔴 未 | 0 / 1 | `p(x.clear)` constant method Set.[] |
-| `collect` | 🔴 未 | 0 / 1 | `p(x.collect { \|v\| v })` constant method Set.[] |
-| `collect!` | 🔴 未 | 0 / 1 | `p(x.collect! { \|v\| v })` constant method Set.[] |
-| `collect_concat` | 🔴 未 | 0 / 1 | `p(x.collect_concat { \|v\| v })` constant method Set.[] |
-| `compact` | 🔴 未 | 0 / 1 | `p(x.compact)` constant method Set.[] |
-| `compare_by_identity` | ⚪ Spinel で動かず | 0 / 0 | `p(x.compare_by_identity)` Spinel: コンパイルできない: spinel: /home/user/spinelean/build/feature-probe/p1127_0.rb:1: a value  |
-| `compare_by_identity?` | 🔴 未 | 0 / 1 | `p(x.compare_by_identity?)` constant method Set.[] |
-| `count` | 🔴 未 | 0 / 3 | `p(x.count)` constant method Set.[] |
+| `classify` | 🟢 済 | 1 / 1 |  |
+| `clear` | 🟢 済 | 1 / 1 |  |
+| `collect` | 🟢 済 | 1 / 1 |  |
+| `collect!` | 🟢 済 | 1 / 1 |  |
+| `collect_concat` | 🟢 済 | 1 / 1 |  |
+| `compact` | 🟢 済 | 1 / 1 |  |
+| `compare_by_identity` | ⚪ Spinel で動かず | 0 / 0 | `p(x.compare_by_identity)` Spinel: コンパイルできない: spinel: /home/user/spinelean/build/feature-probe/p24_0.rb:1: a value wh |
+| `compare_by_identity?` | 🟢 済 | 1 / 1 |  |
+| `count` | 🟢 済 | 3 / 3 |  |
 | `cycle` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `delete` | 🔴 未 | 0 / 1 | `p(x.delete(Set[2, 4]))` constant method Set.[] |
-| `delete?` | 🔴 未 | 0 / 1 | `p(x.delete?(Set[2, 4]))` constant method Set.[] |
-| `delete_if` | 🔴 未 | 0 / 1 | `p(x.delete_if { \|v\| v })` constant method Set.[] |
-| `detect` | 🔴 未 | 0 / 1 | `p(x.detect { \|v\| v })` constant method Set.[] |
-| `difference` | 🔴 未 | 0 / 1 | `p(x.difference(Set[2, 4]))` constant method Set.[] |
-| `disjoint?` | 🔴 未 | 0 / 1 | `p(x.disjoint?(Set[2, 4]))` constant method Set.[] |
-| `divide` | 🔴 未 | 0 / 1 | `p(x.divide { \|v\| v })` constant method Set.[] |
-| `drop` | 🔴 未 | 0 / 1 | `p(x.drop(2))` constant method Set.[] |
-| `drop_while` | 🔴 未 | 0 / 1 | `p(x.drop_while { \|v\| v })` constant method Set.[] |
-| `each` | 🔴 未 | 0 / 1 | `p(x.each { \|v\| v })` constant method Set.[] |
+| `delete` | 🔴 未 | 0 / 1 | `p(x.delete(Set[2, 4]))` 意味論の対象外 |
+| `delete?` | 🔴 未 | 0 / 1 | `p(x.delete?(Set[2, 4]))` 意味論の対象外 |
+| `delete_if` | 🟢 済 | 1 / 1 |  |
+| `detect` | 🟢 済 | 1 / 1 |  |
+| `difference` | 🟢 済 | 1 / 1 |  |
+| `disjoint?` | 🟢 済 | 1 / 1 |  |
+| `divide` | 🔴 未 | 0 / 1 | `p(x.divide { \|v\| v })` ブロックつきの `divide` は spinelean の Ruby にありません |
+| `drop` | 🟢 済 | 1 / 1 |  |
+| `drop_while` | 🟢 済 | 1 / 1 |  |
+| `each` | 🟢 済 | 1 / 1 |  |
 | `each_cons` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `each_entry` | 🔴 未 | 0 / 1 | `p(x.each_entry { \|v\| v })` constant method Set.[] |
+| `each_entry` | 🟢 済 | 1 / 1 |  |
 | `each_slice` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `each_with_index` | 🔴 未 | 0 / 1 | `p(x.each_with_index { \|v\| v })` constant method Set.[] |
-| `each_with_object` | 🔴 未 | 0 / 1 | `p(x.each_with_object(Set[2, 4]) { \|v\| v })` constant method Set.[] |
-| `empty?` | 🔴 未 | 0 / 1 | `p(x.empty?)` constant method Set.[] |
-| `entries` | 🔴 未 | 0 / 1 | `p(x.entries)` constant method Set.[] |
-| `eql?` | 🔴 未 | 0 / 1 | `p(x.eql?(Set[2, 4]))` constant method Set.[] |
-| `filter` | 🔴 未 | 0 / 1 | `p(x.filter { \|v\| v })` constant method Set.[] |
-| `filter!` | 🔴 未 | 0 / 1 | `p(x.filter! { \|v\| v })` constant method Set.[] |
-| `filter_map` | 🔴 未 | 0 / 1 | `p(x.filter_map { \|v\| v })` constant method Set.[] |
-| `find` | 🔴 未 | 0 / 1 | `p(x.find { \|v\| v })` constant method Set.[] |
-| `find_all` | 🔴 未 | 0 / 1 | `p(x.find_all { \|v\| v })` constant method Set.[] |
-| `find_index` | 🔴 未 | 0 / 1 | `p(x.find_index { \|v\| v })` constant method Set.[] |
-| `first` | 🔴 未 | 0 / 2 | `p(x.first)` constant method Set.[] |
-| `flat_map` | 🔴 未 | 0 / 1 | `p(x.flat_map { \|v\| v })` constant method Set.[] |
-| `flatten` | 🔴 未 | 0 / 1 | `p(x.flatten)` constant method Set.[] |
-| `flatten!` | 🔴 未 | 0 / 1 | `p(x.flatten!)` constant method Set.[] |
-| `grep` | 🔴 未 | 0 / 2 | `p(x.grep(Set[2, 4]))` constant method Set.[] |
-| `grep_v` | 🔴 未 | 0 / 2 | `p(x.grep_v(Set[2, 4]))` constant method Set.[] |
-| `group_by` | 🔴 未 | 0 / 1 | `p(x.group_by { \|v\| v })` constant method Set.[] |
-| `include?` | 🔴 未 | 0 / 1 | `p(x.include?(Set[2, 4]))` constant method Set.[] |
-| `inject` | 🔴 未 | 0 / 1 | `p(x.inject { \|v\| v })` constant method Set.[] |
-| `inspect` | 🔴 未 | 0 / 1 | `p(x.inspect)` constant method Set.[] |
-| `intersect?` | 🔴 未 | 0 / 1 | `p(x.intersect?(Set[2, 4]))` constant method Set.[] |
-| `intersection` | 🔴 未 | 0 / 1 | `p(x.intersection(Set[2, 4]))` constant method Set.[] |
-| `join` | 🔴 未 | 0 / 1 | `p(x.join)` constant method Set.[] |
-| `keep_if` | 🔴 未 | 0 / 1 | `p(x.keep_if { \|v\| v })` constant method Set.[] |
+| `each_with_index` | 🟢 済 | 1 / 1 |  |
+| `each_with_object` | 🟢 済 | 1 / 1 |  |
+| `empty?` | 🟢 済 | 1 / 1 |  |
+| `entries` | 🟢 済 | 1 / 1 |  |
+| `eql?` | 🟢 済 | 1 / 1 |  |
+| `filter` | 🟢 済 | 1 / 1 |  |
+| `filter!` | 🟢 済 | 1 / 1 |  |
+| `filter_map` | 🟢 済 | 1 / 1 |  |
+| `find` | 🟢 済 | 1 / 1 |  |
+| `find_all` | 🟢 済 | 1 / 1 |  |
+| `find_index` | 🟢 済 | 1 / 1 |  |
+| `first` | 🟢 済 | 2 / 2 |  |
+| `flat_map` | 🟢 済 | 1 / 1 |  |
+| `flatten` | 🔴 未 | 0 / 1 | `p(x.flatten)` 意味論の対象外 |
+| `flatten!` | 🔴 未 | 0 / 1 | `p(x.flatten!)` 意味論の対象外 |
+| `grep` | 🔴 未 | 0 / 2 | `p(x.grep(Set[2, 4]))` 意味論の対象外 |
+| `grep_v` | 🔴 未 | 0 / 2 | `p(x.grep_v(Set[2, 4]))` 意味論の対象外 |
+| `group_by` | 🟢 済 | 1 / 1 |  |
+| `include?` | 🔴 未 | 0 / 1 | `p(x.include?(Set[2, 4]))` 意味論の対象外 |
+| `inject` | 🟢 済 | 1 / 1 |  |
+| `inspect` | 🟢 済 | 1 / 1 |  |
+| `intersect?` | 🟢 済 | 1 / 1 |  |
+| `intersection` | 🟢 済 | 1 / 1 |  |
+| `join` | 🟢 済 | 1 / 1 |  |
+| `keep_if` | 🟢 済 | 1 / 1 |  |
 | `lazy` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `length` | 🔴 未 | 0 / 1 | `p(x.length)` constant method Set.[] |
-| `map` | 🔴 未 | 0 / 1 | `p(x.map { \|v\| v })` constant method Set.[] |
-| `map!` | 🔴 未 | 0 / 1 | `p(x.map! { \|v\| v })` constant method Set.[] |
-| `max` | 🔴 未 | 0 / 3 | `p(x.max)` constant method Set.[] |
-| `max_by` | 🔴 未 | 0 / 1 | `p(x.max_by { \|v\| v })` constant method Set.[] |
-| `member?` | 🔴 未 | 0 / 1 | `p(x.member?(Set[2, 4]))` constant method Set.[] |
-| `min` | 🔴 未 | 0 / 3 | `p(x.min)` constant method Set.[] |
-| `min_by` | 🔴 未 | 0 / 1 | `p(x.min_by { \|v\| v })` constant method Set.[] |
-| `minmax` | 🔴 未 | 0 / 1 | `p(x.minmax)` constant method Set.[] |
-| `minmax_by` | 🔴 未 | 0 / 1 | `p(x.minmax_by { \|v\| v })` constant method Set.[] |
-| `none?` | 🔴 未 | 0 / 2 | `p(x.none?)` constant method Set.[] |
-| `one?` | 🔴 未 | 0 / 2 | `p(x.one?)` constant method Set.[] |
-| `partition` | 🔴 未 | 0 / 1 | `p(x.partition { \|v\| v })` constant method Set.[] |
-| `proper_subset?` | 🔴 未 | 0 / 1 | `p(x.proper_subset?(Set[2, 4]))` constant method Set.[] |
-| `proper_superset?` | 🔴 未 | 0 / 1 | `p(x.proper_superset?(Set[2, 4]))` constant method Set.[] |
-| `reduce` | 🔴 未 | 0 / 1 | `p(x.reduce { \|v\| v })` constant method Set.[] |
-| `reject` | 🔴 未 | 0 / 1 | `p(x.reject { \|v\| v })` constant method Set.[] |
-| `reject!` | 🔴 未 | 0 / 1 | `p(x.reject! { \|v\| v })` constant method Set.[] |
-| `replace` | 🔴 未 | 0 / 1 | `p(x.replace(Set[2, 4]))` constant method Set.[] |
-| `reset` | 🔴 未 | 0 / 1 | `p(x.reset)` constant method Set.[] |
-| `reverse_each` | 🔴 未 | 0 / 1 | `p(x.reverse_each { \|v\| v })` constant method Set.[] |
-| `select` | 🔴 未 | 0 / 1 | `p(x.select { \|v\| v })` constant method Set.[] |
-| `select!` | 🔴 未 | 0 / 1 | `p(x.select! { \|v\| v })` constant method Set.[] |
-| `size` | 🔴 未 | 0 / 1 | `p(x.size)` constant method Set.[] |
+| `length` | 🟢 済 | 1 / 1 |  |
+| `map` | 🟢 済 | 1 / 1 |  |
+| `map!` | 🟢 済 | 1 / 1 |  |
+| `max` | 🟡 一部 | 2 / 3 | `p(x.max { \|v\| v })` 意味論の対象外 |
+| `max_by` | 🟢 済 | 1 / 1 |  |
+| `member?` | 🔴 未 | 0 / 1 | `p(x.member?(Set[2, 4]))` 意味論の対象外 |
+| `min` | 🟡 一部 | 2 / 3 | `p(x.min { \|v\| v })` 意味論の対象外 |
+| `min_by` | 🟢 済 | 1 / 1 |  |
+| `minmax` | 🟢 済 | 1 / 1 |  |
+| `minmax_by` | 🟢 済 | 1 / 1 |  |
+| `none?` | 🟢 済 | 2 / 2 |  |
+| `one?` | 🟢 済 | 2 / 2 |  |
+| `partition` | 🟢 済 | 1 / 1 |  |
+| `proper_subset?` | 🟢 済 | 1 / 1 |  |
+| `proper_superset?` | 🟢 済 | 1 / 1 |  |
+| `reduce` | 🟢 済 | 1 / 1 |  |
+| `reject` | 🟢 済 | 1 / 1 |  |
+| `reject!` | 🟢 済 | 1 / 1 |  |
+| `replace` | 🟢 済 | 1 / 1 |  |
+| `reset` | 🟢 済 | 1 / 1 |  |
+| `reverse_each` | 🟢 済 | 1 / 1 |  |
+| `select` | 🟢 済 | 1 / 1 |  |
+| `select!` | 🟢 済 | 1 / 1 |  |
+| `size` | 🟢 済 | 1 / 1 |  |
 | `slice_after` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `slice_before` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `slice_when` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `sort` | 🔴 未 | 0 / 2 | `p(x.sort)` constant method Set.[] |
-| `sort_by` | 🔴 未 | 0 / 1 | `p(x.sort_by { \|v\| v })` constant method Set.[] |
-| `subset?` | 🔴 未 | 0 / 1 | `p(x.subset?(Set[2, 4]))` constant method Set.[] |
-| `subtract` | 🔴 未 | 0 / 1 | `p(x.subtract(Set[2, 4]))` constant method Set.[] |
-| `sum` | 🔴 未 | 0 / 3 | `p(x.sum)` constant method Set.[] |
-| `superset?` | 🔴 未 | 0 / 1 | `p(x.superset?(Set[2, 4]))` constant method Set.[] |
-| `take` | 🔴 未 | 0 / 1 | `p(x.take(2))` constant method Set.[] |
-| `take_while` | 🔴 未 | 0 / 1 | `p(x.take_while { \|v\| v })` constant method Set.[] |
-| `tally` | 🔴 未 | 0 / 1 | `p(x.tally)` constant method Set.[] |
-| `to_a` | 🔴 未 | 0 / 1 | `p(x.to_a)` constant method Set.[] |
+| `sort` | 🟡 一部 | 1 / 2 | `p(x.sort { \|v\| v })` 意味論の対象外 |
+| `sort_by` | 🟢 済 | 1 / 1 |  |
+| `subset?` | 🟢 済 | 1 / 1 |  |
+| `subtract` | 🟢 済 | 1 / 1 |  |
+| `sum` | 🟢 済 | 3 / 3 |  |
+| `superset?` | 🟢 済 | 1 / 1 |  |
+| `take` | 🟢 済 | 1 / 1 |  |
+| `take_while` | 🟢 済 | 1 / 1 |  |
+| `tally` | 🟢 済 | 1 / 1 |  |
+| `to_a` | 🟢 済 | 1 / 1 |  |
 | `to_h` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `to_s` | 🔴 未 | 0 / 1 | `p(x.to_s)` constant method Set.[] |
-| `union` | 🔴 未 | 0 / 1 | `p(x.union(Set[2, 4]))` constant method Set.[] |
-| `uniq` | 🔴 未 | 0 / 2 | `p(x.uniq)` constant method Set.[] |
-| `\|` | 🔴 未 | 0 / 1 | `p(x \| Set[2, 4])` constant method Set.[] |
+| `to_s` | 🟢 済 | 1 / 1 |  |
+| `union` | 🟢 済 | 1 / 1 |  |
+| `uniq` | 🟢 済 | 2 / 2 |  |
+| `\|` | 🟢 済 | 1 / 1 |  |
 
 </details>
 

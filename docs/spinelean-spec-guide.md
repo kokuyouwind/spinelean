@@ -86,6 +86,7 @@ simp [rubym, Fib.Code.«fib», Fib.«fib», binop_int, lit_run h1, evalBinOp_sub
 | 例外で止まる | `table_call_error` | `Specs/Fib.lean` の `fib_call_overflow` |
 | 他のメソッドを呼ぶ | 呼ばれるメソッドの仕様を先に証明し、`simp [..., g_call]` に渡す | `Specs/Calendar.lean` の `common_year_call` |
 | `puts`・`p` で出力する | `table_call`（本体実行後の状態 `st2` を書いて示し、出力が増えた状態を結論にする）。`p` の1回分は `pM_int_run` など（`lean/SpinelSem/PLemmas.lean`） | `Specs/PTrace.lean` の `tri_call` |
+| 引数の配列をその場で書き換える（ヒープを書き換える） | `table_call`（呼んだあとの状態を `∃ st'` で書き、ヒープの変化は `st'.heap = st.heap.set a (.arr (ints ys))` の形で結論にする。配列は `arrGet st.heap a = some (ints xs)` を前提にする。while の不変条件にも「`i` 回まわったあとのヒープ」を同じ形で書く） | spinelean-examples の [lib/array_mutate.rb](https://github.com/kokuyouwind/spinelean-examples/blob/main/lib/array_mutate.rb)・[Proofs/Specs/ArrayMutate.lean](https://github.com/kokuyouwind/spinelean-examples/blob/main/Proofs/Specs/ArrayMutate.lean) の `double_all_call` |
 
 ### 再帰
 

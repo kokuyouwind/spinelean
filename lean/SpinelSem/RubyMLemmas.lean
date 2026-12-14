@@ -288,24 +288,49 @@ theorem binopM_range (call : Callee) (op : BinOp) (x y : Int) (e : Bool) (b : Va
 theorem binopM_sym (call : Callee) (op : BinOp) (x : String) (b : Value) : binopM call op (.sym x) b c st = binop op (.sym x) b c st := rfl
 theorem binopM_exc (call : Callee) (op : BinOp) (x m : String) (r b : Value) :
     binopM call op (.exc x m r) b c st = binop op (.exc x m r) b c st := rfl
+/-- 左辺が Set でないヒープのオブジェクトの `binopD`（Set は `Set#+` などを呼ぶ。docs/decisions/2026-12-14-set.md）。 -/
+theorem binopD_ref_ne (mode : IntMode) (inv : String → List Value → St → Outcome Value) (op : BinOp) (cls : String)
+    (a : Nat) (w : Value) (st : St) (hs : cls ≠ "Set") :
+    binopD mode inv op (.ref cls a) w st =
+    (match op.cmpName? with
+    | some f =>
+      if cmpClassH st.heap cls then
+        match op, w with
+        | .eq, .ref _ b => if a = b then (.ok (.bool true), st) else inv (methodKey cls f) [.ref cls a, w] st
+        | _, _ => inv (methodKey cls f) [.ref cls a, w] st
+      else binopO mode op (.ref cls a) w st
+    | none => binopO mode op (.ref cls a) w st) := by
+  unfold binopD
+  split
+  · rename_i heq; cases heq; exact absurd rfl hs
+  · rename_i c' a' hne heq
+    cases heq
+    rfl
+  · rename_i heq; cases heq
+  · rename_i heq; cases heq
+  · simp_all
+
 /-- 左辺が Comparable を include していないクラスのオブジェクトなら `binop`。 -/
-theorem binopM_ref (call : Callee) (op : BinOp) (cls : String) (a : Nat) (b : Value) (h : cmpClassH st.heap cls = false) :
+theorem binopM_ref (call : Callee) (op : BinOp) (cls : String) (a : Nat) (b : Value) (h : cmpClassH st.heap cls = false)
+    (hs : cls ≠ "Set") :
     binopM call op (.ref cls a) b c st = binop op (.ref cls a) b c st := by
-  simp only [binopM, binopD, h, Bool.false_eq_true, ite_false]
+  simp only [binopM, binopD_ref_ne _ _ _ _ _ _ _ hs, h, Bool.false_eq_true, ite_false]
   split <;> rfl
 /-- 左辺がヒープのオブジェクトで、演算子が比較でなければ `binop`。 -/
-theorem binopM_ref_arith (call : Callee) (op : BinOp) (cls : String) (a : Nat) (b : Value) (h : op.cmpName? = none) :
+theorem binopM_ref_arith (call : Callee) (op : BinOp) (cls : String) (a : Nat) (b : Value) (h : op.cmpName? = none)
+    (hs : cls ≠ "Set") :
     binopM call op (.ref cls a) b c st = binop op (.ref cls a) b c st := by
-  simp only [binopM, binopD, h]; rfl
+  simp only [binopM, binopD_ref_ne _ _ _ _ _ _ _ hs, h]; rfl
 /-- 右辺の形ごと（左辺が数でも、右辺がオブジェクトでなければ `binop`）。 -/
 theorem binopM_r_int (call : Callee) (op : BinOp) (a : Value) (n : Int) (ha : ∀ cls x, a ≠ .ref cls x) :
     binopM call op a (.int n) c st = binop op a (.int n) c st := by
   cases a <;> first | (cases op <;> rfl) | exact absurd rfl (ha _ _)
 /-- Comparable を include したクラスのオブジェクトの比較は、クラスのメソッドを呼ぶ。 -/
 theorem binopM_cmp (call : Callee) (op : BinOp) (cls : String) (a : Nat) (b : Value) (f : String)
-    (hf : op.cmpName? = some f) (h : cmpClassH st.heap cls = true) (hne : op = .eq → ∀ d, b ≠ .ref d a) :
+    (hf : op.cmpName? = some f) (h : cmpClassH st.heap cls = true) (hne : op = .eq → ∀ d, b ≠ .ref d a)
+    (hs : cls ≠ "Set") :
     binopM call op (.ref cls a) b c st = call (methodKey cls f) [.ref cls a, b] c st := by
-  unfold binopM binopD; simp only [hf, h, ite_true]
+  simp only [binopM, binopD_ref_ne _ _ _ _ _ _ _ hs, hf, h, ite_true]
   cases op <;> try rfl
   cases b <;> try rfl
   rename_i d y

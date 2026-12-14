@@ -84,6 +84,8 @@ module SpinelAst
   ENUMERATOR_SENDS = (ENUMERATOR_SENDS0 + %w[next peek rewind result]).freeze
   # docs/decisions/2026-12-02-module-comparable.md: Comparable が定義する比較の演算子と、レシーバつきで呼ぶメソッド
   CMP_OPS = %w[< <= > >= == !=].freeze
+  # Set を使うプログラムで op_call に読む演算子（Set が `+`・`-` と比較を持つ）
+  SET_OPS = %w[+ - < <= > >= == !=].freeze
   COMPARABLE_METHODS = %w[between? clamp].freeze
   # docs/decisions/2026-12-02-enumerable.md: Enumerable を include したクラスに意味論が写すメソッド（enumerableMethods）。
   # min_by 以降は（docs/decisions/2026-12-02-enum-more.md。enumMoreMethods）
@@ -107,8 +109,10 @@ module SpinelAst
   # docs/decisions/2026-12-13-array-rest.md: Array のブロックをとるメソッドの続き（意味論の aryRestMethods と、blockSendO の sort!。
   # one? grep grep_v each_entry は RANGE_ENUM_METHODS にある）
   ARRAY_REST_METHODS = %w[rfind fill sort!].freeze
+  # docs/decisions/2026-12-14-set.md: Set が自分で持つメソッドのうち、ほかの一覧にないもの（意味論の setMethods・toSetMethods）
+  SET_SENDS = %w[add add? delete? subset? superset? proper_subset? proper_superset? disjoint? subtract classify reset to_set].freeze
   BUILTIN_ENUM_SENDS = (ENUMERABLE_METHODS + %w[index delete] + ARRAY_BLOCK_METHODS + RANGE_ENUM_METHODS + HASH_BLOCK_METHODS +
-                        ARRAY_REST_METHODS).freeze
+                        ARRAY_REST_METHODS + SET_SENDS).freeze
   # ブロックつきで読む組み込みメソッド（docs/decisions/2026-11-30-heap-array-block.md ほか）
   # docs/decisions/2026-12-12-string-blocks.md: String の each_byte から gsub まで（意味論の strValBlockO・strBlockO）
   # each_grapheme_cluster・grapheme_clusters は docs/decisions/2026-12-13-string-misc.md
@@ -144,7 +148,7 @@ module SpinelAst
   EXC_CLASSES = %w[Exception StandardError RuntimeError FrozenError ArgumentError TypeError ZeroDivisionError NameError
                    NoMethodError IndexError KeyError StopIteration RangeError FloatDomainError LocalJumpError Math::DomainError].freeze
   IS_A_CLASSES = %w[Integer Float String Symbol Array Hash Range Proc NilClass TrueClass FalseClass
-                    Numeric Comparable Enumerable Object Kernel BasicObject Struct Data Enumerator].freeze
+                    Numeric Comparable Enumerable Object Kernel BasicObject Struct Data Enumerator Set].freeze
   # Struct のメンバーの名前（Ruby の識別子。? ! = で終わる名前と、Struct や Object がすでに持つ名前は入れない）
   STRUCT_MEMBER = /\A[a-z_][A-Za-z0-9_]*\z/
   STRUCT_RESERVED = %w[initialize to_a to_s inspect to_h members values size length each select filter dig hash eql?
@@ -338,6 +342,8 @@ module SpinelAst
 
     root = result.value.accept(AliasExpander.new(@problems))
     stmts = root.statements.body
+    # docs/decisions/2026-12-14-set.md: Set を使うプログラムでは、比較の演算子と `+`・`-` を左辺のメソッドの呼び出し（op_call）に読む
+    @uses_set = source.b.match?(/\bSet\b|\bto_set\b/n)
     # docs/decisions/2026-12-02-data-module.md: トップレベルの `module M ... end`。名前から、本体のノード
     @module_defs = {}
     stmts.grep(Prism::ModuleNode).each do |m|
@@ -2557,6 +2563,16 @@ module SpinelAst
       if node.receiver.name == :Data && name == "define"
         raise Unsupported, "Data.define outside a top-level constant or a class definition (#{loc(node)})"
       end
+      # docs/decisions/2026-12-14-set.md: `Set.new`・`Set.new(e)`・`Set[a, b]` は意味論の組み込みのクラス Set の new
+      if node.receiver.name == :Set && !@class_names.include?("Set")
+        raise Unsupported, "Set.new with a block (#{loc(node)})" if node.block
+        if name == "[]"
+          return { t: "new", class: "Set", args: [{ t: "array", elems: args }] }
+        elsif name == "new"
+          raise Unsupported, "Set.new with #{args.size} arguments (#{loc(node)})" if args.size > 1
+          return { t: "new", class: "Set", args: args }
+        end
+      end
       raise Unsupported, "constant method #{node.receiver.name}.#{name} (#{loc(node)})" unless name == "new"
       # 意味論の Enumerator は組み込みのメソッドがブロックなしで作るものだけ（`Enumerator.new { |y| ... }` は読まない）
       raise Unsupported, "Enumerator.new (#{loc(node)})" if node.receiver.name == :Enumerator
@@ -2627,7 +2643,7 @@ module SpinelAst
     end
     if BINOPS.include?(name) && args.size == 1
       # Comparable を include するクラスがあるプログラムでは、比較の演算子を左辺のメソッドの呼び出しとして読む
-      { t: @comparable && CMP_OPS.include?(name) ? "op_call" : "binop", op: name, lhs: recv, rhs: args[0] }
+      { t: (@comparable && CMP_OPS.include?(name)) || (@uses_set && SET_OPS.include?(name)) ? "op_call" : "binop", op: name, lhs: recv, rhs: args[0] }
     elsif name == "-@" && args.empty?
       { t: "neg", arg: recv }
     elsif name == "+@" && args.empty? &&
