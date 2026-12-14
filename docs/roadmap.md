@@ -46,17 +46,15 @@ Spinel 自身が `builtins/*.rb` をこの構文で書いているので、網�
 | 暦の計算 | Spinel `packages/date`（ruby/date の pure Ruby 版） | 通日と、有効な年月日（グレゴリオ暦）の往復。`tests/programs/date_jd.rb`・`Specs/DateJd.lean` |
 | `Integer#gcd`・`Integer#lcm` | Spinel `builtins/integer.rb` | 組み込みクラスを開く構文のままで、任意の Integer で `Int.gcd`・`Int.lcm` と同じ。Integer でない引数では TypeError。`tests/programs/int_gcd_open.rb`・`Specs/IntGcdOpen.lean` |
 | Comparable | Spinel `builtins/comparable.rb` | `<=>` が整数を返すクラスで、`clamp` と `between?` の一般の仕様。`Specs/MoneyClamp.lean` |
+| `Integer#ceildiv`・`bit_length`・`digits` | Spinel `builtins/integer.rb` | 組み込みクラスを開く構文のままで、`ceildiv`・`bit_length` は意味論の組み込みと同じ結果（名前は `ceildiv_r`・`bit_length_r` に変えた）。b > 0 なら `b·(q−1) < a ≤ b·q`、n > 0 なら `2^(r−1) ≤ n < 2^r`、`digits` の各桁は base 未満で `Σ dᵢ·baseⁱ = n`、0 は `[0]`、負の数は Math::DomainError。`tests/programs/int_digits_open.rb`・`Specs/IntDigitsOpen.lean` |
 | Enumerable と Enumerator | Spinel `builtins/enumerable.rb` ほか | `each` の仕様から `sum`・`count`・`find`・`any?`・`all?`・`none?`・`uniq`・`tally`・`group_by`・`chunk`・`chunk_while`・`slice_when` などの仕様を導く一般の補題と、Enumerator をつないだときの仕様。`Specs/ScoreCard.lean`・`Specs/ChunkMap.lean` ほか |
 
 ### 候補
 
 | 題材 | 出どころ | 証明したい性質 | 必要なライン |
 | --- | --- | --- | --- |
-| ceildiv | Spinel `builtins/integer.rb` | b > 0 なら `b·(q−1) < a ≤ b·q` | L1 |
-| digits | 同上 | 各桁は base 未満で `Σ dᵢ·baseⁱ = n`。0 は `[0]` | L1 |
 | Enumerator の helper | Spinel `builtins/enumerator.rb` | `__enumw_map(a)` は `a.map` と同じ、など | L1 |
 | Set | Spinel `packages/set/set.rb` | 要素が重複しない不変条件。`include?` が所属の判定であること。和・積・差の所属の法則 | L1（`require` が要る） |
-| bit_length | Spinel `builtins/integer.rb` | n > 0 なら `2^(r−1) ≤ n < 2^r` | L2 |
 | IPAddr の核 | Spinel `packages/ipaddr` | `include?(x)` は `x & mask == net` と同値、など | L2 |
 
 shellwords・uri・time などは本体が正規表現を使う（L3）ので、実証の対象にしない。
