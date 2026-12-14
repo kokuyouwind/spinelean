@@ -5,7 +5,7 @@
 #
 # 1. ランダムな文字列と基数で `Integer(s)`・`Integer(s, base)` を呼ぶプログラムを作り、CRuby・Spinel・意味論
 #    （CRuby モード / Spinel モード）で実行して stdout と終了ステータスを比べる。ArgumentError はメッセージを出さず
-#    「invalid radix」かどうかだけを出す（Spinel はメッセージの中の文字列を inspect しない。Artifact の下書き T54）
+#    「invalid radix」かどうかだけを出す（Spinel はメッセージの中の文字列を inspect しない。Artifact の下書き T55）
 # 2. 決めた値で Integer・Float・String・Array と nil.to_a・nil.to_h・nil? を呼ぶプログラムを同じ4つで比べる
 #
 #   harness/kernel_conv_check.rb [--seed N] [--count N]

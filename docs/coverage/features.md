@@ -7,7 +7,7 @@
 | | 割合 | | 🟢 | 🟡 | 🔴 | ⚪ |
 | --- | ---: | --- | ---: | ---: | ---: | ---: |
 | 文法要素 | 76.7% | `████████░░` | 64 | 0 | 20 | 2 |
-| クラスとメソッド | 65.7% | `███████░░░` | 739 | 27 | 418 | 214 |
+| クラスとメソッド | 66.2% | `███████░░░` | 747 | 27 | 410 | 214 |
 
 ## 文法要素
 
@@ -203,14 +203,14 @@
 | Integer | 93.9% | `█████████░` | 84 | 0 | 5 | 3 |
 | Float | 91.4% | `█████████░` | 60 | 0 | 5 | 2 |
 | String | 91.7% | `█████████░` | 115 | 6 | 8 | 10 |
-| Symbol | 94.3% | `█████████░` | 31 | 0 | 2 | 2 |
+| Symbol | 97.1% | `██████████` | 32 | 0 | 1 | 2 |
 | Array | 98.9% | `██████████` | 119 | 2 | 0 | 17 |
 | Hash | 92.9% | `█████████░` | 97 | 6 | 4 | 14 |
 | Range | 96.5% | `██████████` | 61 | 1 | 1 | 12 |
-| NilClass | 56.2% | `██████░░░░` | 9 | 0 | 6 | 1 |
+| NilClass | 75.0% | `████████░░` | 12 | 0 | 3 | 1 |
 | TrueClass | 100.0% | `██████████` | 6 | 0 | 0 | 1 |
 | Proc | 95.5% | `██████████` | 13 | 0 | 1 | 3 |
-| Kernel | 43.8% | `████░░░░░░` | 2 | 1 | 6 | 0 |
+| Kernel | 68.8% | `███████░░░` | 6 | 1 | 2 | 0 |
 | Enumerator | 88.6% | `█████████░` | 48 | 3 | 5 | 14 |
 | Struct | 86.9% | `█████████░` | 53 | 7 | 3 | 10 |
 | Exception | 77.8% | `████████░░` | 6 | 0 | 2 | 3 |
@@ -548,7 +548,7 @@
 
 </details>
 
-<details><summary><b>Symbol</b> 94.3% <code>█████████░</code></summary>
+<details><summary><b>Symbol</b> 97.1% <code>██████████</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -566,7 +566,7 @@
 | `end_with?` | 🟢 済 | 2 / 2 |  |
 | `id2name` | 🟢 済 | 1 / 1 |  |
 | `inspect` | 🟢 済 | 1 / 1 |  |
-| `intern` | 🔴 未 | 0 / 1 | `p(x.intern)` 意味論の対象外 |
+| `intern` | 🟢 済 | 1 / 1 |  |
 | `length` | 🟢 済 | 1 / 1 |  |
 | `match` | 🟢 済 | 1 / 1 |  |
 | `match?` | 🟢 済 | 1 / 1 |  |
@@ -945,7 +945,7 @@
 
 </details>
 
-<details><summary><b>NilClass</b> 56.2% <code>██████░░░░</code></summary>
+<details><summary><b>NilClass</b> 75.0% <code>████████░░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -954,12 +954,12 @@
 | `=~` | 🟢 済 | 1 / 1 |  |
 | `^` | 🟢 済 | 1 / 1 |  |
 | `inspect` | 🟢 済 | 1 / 1 |  |
-| `nil?` | 🔴 未 | 0 / 1 | `p(x.nil?)` 組み込みメソッド `nil?` は spinelean の Ruby にありません |
+| `nil?` | 🟢 済 | 1 / 1 |  |
 | `rationalize` | 🔴 未 | 0 / 2 | `p(x.rationalize)` 組み込みメソッド `rationalize` は spinelean の Ruby にありません |
-| `to_a` | 🔴 未 | 0 / 1 | `p(x.to_a)` 意味論の対象外 |
+| `to_a` | 🟢 済 | 1 / 1 |  |
 | `to_c` | 🔴 未 | 0 / 1 | `p(x.to_c)` 組み込みメソッド `to_c` は spinelean の Ruby にありません |
 | `to_f` | 🟢 済 | 1 / 1 |  |
-| `to_h` | 🔴 未 | 0 / 1 | `p(x.to_h)` 意味論の対象外 |
+| `to_h` | 🟢 済 | 1 / 1 |  |
 | `to_i` | 🟢 済 | 1 / 1 |  |
 | `to_json` | ⚪ 数えられず | 0 / 0 | `p(x.to_json)` CRuby 単体では例外になった |
 | `to_r` | 🔴 未 | 0 / 1 | `p(x.to_r)` 組み込みメソッド `to_r` は spinelean の Ruby にありません |
@@ -1006,14 +1006,14 @@
 
 </details>
 
-<details><summary><b>Kernel</b> 43.8% <code>████░░░░░░</code></summary>
+<details><summary><b>Kernel</b> 68.8% <code>███████░░░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
-| `String` | 🔴 未 | 0 / 1 | `p(String(1))` Kernel のメソッド `String` は spinelean の Ruby にありません |
-| `Integer` | 🔴 未 | 0 / 1 | `p(Integer(1))` Kernel のメソッド `Integer` は spinelean の Ruby にありません |
-| `Float` | 🔴 未 | 0 / 1 | `p(Float(1))` Kernel のメソッド `Float` は spinelean の Ruby にありません |
-| `Array` | 🔴 未 | 0 / 1 | `p(Array(1))` Kernel のメソッド `Array` は spinelean の Ruby にありません |
+| `String` | 🟢 済 | 1 / 1 |  |
+| `Integer` | 🟢 済 | 1 / 1 |  |
+| `Float` | 🟢 済 | 1 / 1 |  |
+| `Array` | 🟢 済 | 1 / 1 |  |
 | `Rational` | 🔴 未 | 0 / 2 | `p(Rational(1))` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
 | `Complex` | 🔴 未 | 0 / 2 | `p(Complex(1))` Kernel のメソッド `Complex` は spinelean の Ruby にありません |
 | `puts` | 🟢 済 | 2 / 2 |  |
