@@ -27,9 +27,10 @@ theorem dispatch_array (call : Callee) (a : Nat) (f : String) (vs : List Value)
 
 /-- 配列の `min`・`max`・`sort` は、要素がどれもユーザーのクラスのオブジェクトの配列でなければ（`objCmpRoute`）組み込みのメソッド。 -/
 theorem dispatch_array_cmp (call : Callee) (a : Nat) {f : String} (hf : f = "min" ∨ f = "max" ∨ f = "sort") (vs : List Value)
-    (hr : objCmpRoute vs (arrGet st.heap a) = false) :
+    (hr : objCmpRoute vs (arrGet st.heap a) = false) (hv : vs = [] := by rfl) :
     dispatch call (.ref "Array" a) f vs c st = arraySendO c.mode a f vs st := by
-  rcases hf with rfl | rfl | rfl <;> simp [dispatch, dispatchO, enumFallback, builtinEnumPlainNames, aryObjSendO, hr]
+  subst hv
+  rcases hf with rfl | rfl | rfl <;> simp [dispatch, dispatchO, enumFallback, builtinEnumPlainNames, aryObjSendO, objRouteName, hr]
 
 /-- 整数の配列はユーザーのクラスのオブジェクトの配列でない。 -/
 theorem objCmpRoute_ints {h : Heap} {a : Nat} {ns : List Int} (vs : List Value) (ha : arrGet h a = some (ns.map .int)) :

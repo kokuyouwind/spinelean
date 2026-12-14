@@ -2235,6 +2235,15 @@ def numClampE (mode : IntMode) (x lo hi : Value) : Except Error Value := do
     if 0 < c then return hi
   return x
 
+/-- `x.clamp(range)`（`cmp_clamp` の引数が1つのとき。docs/decisions/2026-12-14-comparable-rest.md）: Range の両端（端がなければ nil）。
+終わりのある `...` の Range は ArgumentError「cannot clamp with an exclusive range」（`1...` は終わりがないので使える）。
+Range でない引数（CRuby は `rb_range_values` が `begin`・`end` を探してから TypeError）は意味論の対象外。 -/
+def clampRangeE (cls : String) : Value → Except Error (Value × Value)
+  | .range a b x => if x then .error (.exc "ArgumentError" "cannot clamp with an exclusive range") else .ok (.int a, .int b)
+  | .frange a b x =>
+    if x && !b.isNil then .error (.exc "ArgumentError" "cannot clamp with an exclusive range") else .ok (a.toValue, b.toValue)
+  | _ => .error (.outOfModel s!"{cls}#clamp with one argument that is not a Range")
+
 /-- `n ** e`・`n.pow(e)`（`rb_int_pow`。e は 0 以上の Integer）。負の e は Rational になるので意味論の対象外。
 Spinel モードは結果が int64 に収まらなければ RangeError（2 以上の |n| を 64 乗以上すれば必ずあふれるので、大きな数を作らずに決める）。
 CRuby モードで結果が 2^20 ビットを超えそうなものは意味論の対象外（大きすぎる数を計算しない）。 -/
@@ -2399,6 +2408,7 @@ def intSendMore (mode : IntMode) (n : Int) : String → List Value → Except Er
   | "===", [w] => evalBinOp mode .eq (.int n) w
   | "between?", [lo, hi] => numBetweenE mode (.int n) lo hi
   | "clamp", [lo, hi] => numClampE mode (.int n) lo hi
+  | "clamp", [r] => do let (lo, hi) ← clampRangeE "Integer" r; numClampE mode (.int n) lo hi
   | "**", [.int e] | "pow", [.int e] => intPowE mode n e
   | "pow", [e, m] => intPowModE n e m
   | "fdiv", [w] => intFdivE n w
@@ -2505,6 +2515,7 @@ def floatSendMore (mode : IntMode) (x : Float.Model) : String → List Value →
   | "===", [w] => evalBinOp mode .eq (.float x) w
   | "between?", [lo, hi] => numBetweenE mode (.float x) lo hi
   | "clamp", [lo, hi] => numClampE mode (.float x) lo hi
+  | "clamp", [r] => do let (lo, hi) ← clampRangeE "Float" r; numClampE mode (.float x) lo hi
   | "real", [] | "conj", [] | "conjugate", [] => .ok (.float x)
   | "imag", [] | "imaginary", [] => .ok (.int 0)
   | "real?", [] => .ok (.bool true)
@@ -2530,6 +2541,23 @@ def floatSendMore (mode : IntMode) (x : Float.Model) : String → List Value →
 CRuby 4.0.4 の string.c を写した（部品は `StrQueryOps.lean`）。意味論の文字列は ASCII だけを扱うので、レシーバか String の引数が
 ASCII でなければ意味論の対象外。String でない引数は、CRuby が TypeError にするものも含めて意味論の対象外にする
 （書き換えできる String（`.ref`）の引数は `evalSend` まで読まれずに届くことがあるので、TypeError と決めつけない）。 -/
+
+/-- String の `clamp` の端: 端がない（nil）なら `some none`、ASCII の String なら `some (some 文字)`、ほかは none。 -/
+def strClampEnd : Value → Option (Option (List Char))
+  | .nil => some none
+  | .str t => if isAscii t then some (some t.toList) else none
+  | _ => none
+
+/-- 文字の並び `cs`（値は `s`）の `clamp`（`cmp_clamp`）。端 `a`・`b` は none なら比べない。 -/
+def strClampE (cs : List Char) (s : String) (a b : Option (List Char)) : Except Error Value :=
+  let mk (r : List Char) : Except Error Value := .ok (.str (String.ofList r))
+  match a, b with
+  | some a, some b =>
+    if 0 < charsCmp a b then .error (.exc "ArgumentError" "min argument must be less than or equal to max argument")
+    else if charsCmp cs a < 0 then mk a else if 0 < charsCmp cs b then mk b else .ok (.str s)
+  | some a, none => if charsCmp cs a < 0 then mk a else .ok (.str s)
+  | none, some b => if 0 < charsCmp cs b then mk b else .ok (.str s)
+  | none, none => .ok (.str s)
 
 /-- `strSendMore` が扱うメソッドの名前（ほかの名前は `strSendMore` を通さずに `evalUnary` へ）。 -/
 def strQueryNames : List String :=
@@ -2660,6 +2688,14 @@ def strSendMore (s : String) (f : String) (vs : List Value) : Except Error Value
   | "index", [.str t, .int p] | "rindex", [.str t, .int p] =>
     if !isAscii t then .error (.outOfModel s!"String#{f} with a non-ASCII string")
     else if f = "index" then .ok (optIdx (charsIndex cs t.toList p)) else .ok (optIdx (charsRindex cs t.toList p))
+  -- `clamp(range)`: String の Range（端が ASCII の String か nil）だけ（`clampRangeE`）
+  | "clamp", [r] =>
+    match clampRangeE "String" r with
+    | .error e => .error e
+    | .ok (lo, hi) =>
+      match strClampEnd lo, strClampEnd hi with
+      | some a, some b => strClampE cs s a b
+      | _, _ => .error (.outOfModel "String#clamp with a Range whose ends are not ASCII Strings")
   | f, ws =>
     match strArgChars? ws with
     | none => evalUnary (.str s) f ws
@@ -3834,7 +3870,10 @@ def inspectV? (h : Heap) : Nat → List Nat → Value → Option String
       match hashGet h a with
       | some (es, _, _) =>
         (es.mapM (fun (p : Value × Value) => do
-          let k ← hashKeyShow? p.1
+          -- Set のキーは `Set[1, 2] => v`（docs/decisions/2026-12-14-set-rest.md）
+          let k ← match p.1 with
+            | .ref "Set" b => (inspectV? h fuel (a :: stk) (.ref "Set" b)).map (· ++ " => ")
+            | k => hashKeyShow? k
           let w ← inspectV? h fuel (a :: stk) p.2
           pure (k ++ w))).map hashBraces
       | none => none
@@ -4966,6 +5005,83 @@ def hashMissO (a : Nat) (f : String) (k : Value) (r : List Value) (st : St) : Ou
       | _, _ => (.error (.outOfModel "a Hash key other than Integer, String or Symbol"), st)
     else (.error (.outOfModel "a Hash key other than Integer, String or Symbol"), st)
 
+/-! ### Set をキーにする Hash（docs/decisions/2026-12-14-set-rest.md）
+
+CRuby の Set は `hash` と `eql?` が要素で決まるので、Set を Hash のキー（と Set の要素）にできる。意味論は、要素がどれも
+`hashKeyOk` の Set だけをキーにし、表のキーがどれも `hashKeyLike` か、そういう Set のときだけ、要素の集まりで比べて探す。
+キーにした Set には `%keyed` の印をつけ、その後に書き換えると意味論の対象外にする（CRuby はキーの `hash` を入れたときに覚えるので、
+書き換えた後の探し方は `rehash` するまで中身と食い違う）。 -/
+
+/-- 番地 `b` の Set の要素の表の番地（`@h`）。 -/
+def setHashAddr (h : Heap) (b : Nat) : Option Nat :=
+  match fieldsGet h b with
+  | some fs => match Env.lookup fs "@h" with
+    | .ref "Hash" c => some c
+    | _ => none
+  | none => none
+
+/-- 番地 `b` の Set の要素。どれも `hashKeyOk` のときだけ（要素を `eql?` で比べるのが値の等しさと同じになる）。 -/
+def setKeyElems (h : Heap) (b : Nat) : Option (List Value) :=
+  match setHashAddr h b with
+  | some c => match hashGet h c with
+    | some (es, _, _) => if es.all (fun p => hashKeyOk p.1) then some (es.map (·.1)) else none
+    | none => none
+  | none => none
+
+/-- 要素の集まりとして同じか（`Set#eql?`。要素はどれも `hashKeyOk` で、どちらにも重なりはない）。 -/
+def setSameElems (ks ks' : List Value) : Bool :=
+  ks.length == ks'.length && ks.all (fun k => (hashLookup (ks'.map (·, Value.nil)) k).isSome)
+
+/-- 要素 `ks` の Set と `eql?` で等しいキーの組を表から探す。表のキーが `hashKeyLike` か `setKeyElems` で読める Set でなければ none
+（等しいかを意味論で決めない）。 -/
+def setKeyFind (h : Heap) (ks : List Value) : List (Value × Value) → Option (Option (Value × Value))
+  | [] => some none
+  | (k, v) :: r =>
+    if hashKeyLike k then setKeyFind h ks r
+    else match k with
+      | .ref "Set" c => match setKeyElems h c with
+        | some ks' => if setSameElems ks ks' then some (some (k, v)) else setKeyFind h ks r
+        | none => none
+      | _ => none
+
+/-- 番地 `b` の Set に、Hash のキーにした印 `%keyed` をつける。 -/
+def setMarkKeyed (st : St) (b : Nat) : St :=
+  match fieldsGet st.heap b with
+  | some fs => st.setHeap b (.fields (Env.set fs "%keyed" (.bool true)))
+  | none => st
+
+/-- キーに Set（番地 `b`）を渡した Hash（番地 `a`）のメソッド。Set の要素の表が `a` そのもの（`s << s`）なら意味論の対象外。 -/
+def hashSetKeyO (a b : Nat) (f : String) (r : List Value) (st : St) : Outcome Value :=
+  let oom : Outcome Value := (.error (.outOfModel "a Hash key that is a Set whose elements are not Integer, String, Symbol, nil, true, false or Float"), st)
+  match hashGet st.heap a with
+  | none => (.error danglingError, st)
+  | some (es, d, n) =>
+    match setKeyElems st.heap b with
+    | none => oom
+    | some ks =>
+      if setHashAddr st.heap b = some a then oom else
+      match setKeyFind st.heap ks es with
+      | none => oom
+      | some m =>
+        match f, r with
+        | "[]", [] => (.ok ((m.map (·.2)).getD d), st)
+        | "key?", [] | "has_key?", [] | "include?", [] | "member?", [] => (.ok (.bool m.isSome), st)
+        | "fetch", [dv] => (.ok ((m.map (·.2)).getD dv), st)
+        | "fetch", [] => match m with
+          | some (_, v) => (.ok v, st)
+          | none => (.error (hashKeyError st.heap (.ref "Set" b)), st)
+        | "delete", [] => match m with
+          | some (mk, v) =>
+            if n ≠ 0 then (.error (.outOfModel "Hash#delete during each"), st)
+            else (.ok v, st.setHeap a (.hash (es.filter (fun p => !(p.1 = mk))) d n))
+          | none => (.ok .nil, st)
+        | "[]=", [v] => match m with
+          | some (mk, _) => (.ok v, st.setHeap a (.hash (es.map (fun p => if p.1 = mk then (p.1, v) else p)) d n))
+          | none =>
+            if n ≠ 0 then (.error hashIterAddError, st)
+            else (.ok v, (setMarkKeyed st b).setHeap a (.hash (es ++ [(.ref "Set" b, v)]) d n))
+        | _, _ => (.error (.outOfModel s!"Hash#{f} with a Set key is not in the semantics"), st)
+
 /-- `Hash#to_proc` の Proc: 引数 `%k` の lambda で、本体は `%h[%k]`（`%h` は Hash）。`%` を含む名前は Ruby の変数と重ならない -/
 def hashProcObj (a : Nat) : HeapObj :=
   .proc true ["%k"] (.send (.var "%h") "[]" [.var "%k"]) [("%h", .ref "Hash" a)]
@@ -5034,6 +5150,8 @@ def hashRefKeyO (a : Nat) (f : String) (vs : List Value) (st : St) : Outcome Val
   -- Array・Hash のキー（`hashMissO`）
   | .ref "Array" b :: r => hashMissO a f (.ref "Array" b) r st
   | .ref "Hash" b :: r => hashMissO a f (.ref "Hash" b) r st
+  -- Set のキー（`hashSetKeyO`）
+  | .ref "Set" b :: r => hashSetKeyO a b f r st
   | _ => bad
 
 /-- Hash のメソッド（`hashSendCore`）。受けつけないキーは `hashRefKeyO`。 -/
@@ -7533,6 +7651,14 @@ def enumrMoreMethods : Methods :=
     (.ite (.ite (.var enumU) enumCondE hashEqqE)
       (.ite (.var enumR) (.seq (.assign enumR (.bool false)) (.brk .nil)) (.assign enumR (.bool true))) .nil)).eachTo "%each_pack"))]
 
+/-- ユーザーのクラスのオブジェクトの配列の `min(n)`・`max(n)`（`rb_nmin_run`）: n が負なら ArgumentError「negative size (n)」、
+0 なら `<=>` を呼ばずに空の配列。ほかは並べた配列 `sorted`（`max` は逆順）の先頭の n 個。CRuby の `nmin_filter` が `<=>` を呼ぶ組と順は
+`sort` と同じく意味論が写さないので、`sort` と同じ条件（`<=>` が副作用のない厳密な全順序）のときだけ値を返す。 -/
+def objMinMaxNM (f : String) (sorted : Expr) : MethodDef :=
+  enumMethod "Array" ("%obj_" ++ f ++ "_n") [cmpA] []
+    (.ite (.binop .lt (.var cmpA) (.int 0)) (.raiseC "ArgumentError" (.interp [.str "negative size (", .var cmpA, .str ")"]))
+      (.ite (.binop .eq (.var cmpA) (.int 0)) (.arr []) (.send sorted "first" [.var cmpA])))
+
 /-- ユーザーのクラスのオブジェクトの配列の `min`・`max`・`sort`（`objCmpRoute`。docs/decisions/2026-12-08-user-cmp-sort.md）。
 `min`・`max` は CRuby の `ary_min_generic`・`ary_max_generic` と同じく、先頭から順に `x <=> いまの最小` を呼ぶ
 （Enumerable#min の本体と同じ）。`sort` はすべての組（自分どうしも。結果は使わない）を `%obj_cmp` で比べた表を作り、`%sort_ranked` で並べる。 -/
@@ -7542,6 +7668,15 @@ def aryObjMethods : Methods :=
    enumMethod "Array" "%obj_sort" [] [] (.seq (.assign enumS (.arr []))
      (.seq (enumEachE (enumPushE enumS (.sendBlock .self "map" [] [enumY] [enumY]
         (.send .self "%obj_cmp" [.var enumX, .var enumY]))))
+       (.send .self "%sort_ranked" [.var enumS]))),
+   -- docs/decisions/2026-12-14-comparable-rest.md
+   enumMethod "Array" "%obj_sort!" [] [] (.send .self "replace" [.send .self "sort" []]),
+   objMinMaxNM "min" (.send .self "sort" []),
+   objMinMaxNM "max" (.send (.send .self "sort" []) "reverse" []),
+   enumMethod "Array" "%obj_sort_by" [cmpA] [] (.seq (.assign enumS (.arr []))
+     (.seq (.sendBlock (.var cmpA) "each" [] [enumX] [enumX, enumY, cmpVar]
+        (enumPushE enumS (.sendBlock (.var cmpA) "map" [] [enumY] [enumY]
+          (.send (.var cmpA) "%obj_cmp" [.var enumX, .var enumY]))))
        (.send .self "%sort_ranked" [.var enumS])))]
 
 /-- 組み込みのクラス `c` に使う Enumerable の本体。Hash は `each` を `%each_assoc` に置き換える。 -/
@@ -7730,8 +7865,25 @@ def setH : Expr := .ivar "@h"
 def setKeysE : Expr := .send setH "keys" []
 /-- `Set.new(e)`。 -/
 def setNewE (e : Expr) : Expr := .new "Set" [e]
-/-- 要素の配列 `setKeysE` を `{ |%x| body }` で回す（回している間に変えても影響しない）。 -/
-def setEachE (body : Expr) : Expr := .sendBlock setKeysE "each" [] [enumX] [enumX, enumY, cmpVar] body
+/-- 回している `each` の数（`%iter`）を `d` だけ増やす。 -/
+def setIterAddE (d : Int) : Expr := .ivarSet "%iter" (.binop .add (.ivar "%iter") (.int d))
+/-- `each` の途中か（`%iter` が 0 より大きい）。 -/
+def setIterE : Expr := .binop .gt (.ivar "%iter") (.int 0)
+/-- 要素を `{ |%x| body }` で回す。回す前の要素を順に、まだ入っているものだけ渡す（CRuby は回している間に消した要素を飛ばし、
+新しい要素を足すのは RuntimeError なので、これで同じ順になる）。回している間は `%iter` を増やし、どう抜けても戻す。 -/
+def setEachE (body : Expr) : Expr :=
+  .seq (setIterAddE 1)
+    (.ensure (.sendBlock setKeysE "each" [] [enumX] [enumX, enumY, cmpVar] (.ite (.send setH "key?" [.var enumX]) body .nil))
+      (setIterAddE (-1)))
+/-- Hash のキーか Set の要素にした Set（`%keyed`）を書き換えるなら意味論の対象外（`hashSetKeyO`）。 -/
+def setKeyedE (e : Expr) : Expr :=
+  .ite (.ivar "%keyed") (outOfModelE "changing a Set that is a Hash key or an element of a Set") e
+/-- `each` の途中なら RuntimeError（メッセージ `m`）。 -/
+def setIterErrE (m : String) (e : Expr) : Expr := .ite setIterE (.raiseC "RuntimeError" (.str m)) e
+/-- `add`・`<<`・`add?` の本体: もうあれば `dup`、なければ（`each` の途中なら RuntimeError）足して `ret`。 -/
+def setAddE (ret dup : Expr) : Expr :=
+  .ite (.send setH "key?" [.var cmpA]) dup
+    (setIterErrE "can't add a new item into set during iteration" (setKeyedE (.seq (.send setH "[]=" [.var cmpA, .bool true]) ret)))
 /-- 配列 `arr` を `{ |%x| body }` で回す。 -/
 def setArrEachE (arr : Expr) (body : Expr) : Expr := .sendBlock arr "each" [] [enumX] [enumX, enumY, cmpVar] body
 /-- 引数 `%a` が Array・Range・Set のどれかなら `body`、Hash なら意味論の対象外、ほかは ArgumentError（`do_with_enum`）。 -/
@@ -7744,11 +7896,36 @@ def setSetArgE (body : Expr) : Expr :=
   .ite (.isA (.var cmpA) "Set") body (.raiseC "ArgumentError" (.str "value must be a set"))
 /-- 引数 `%a` の要素の配列。 -/
 def setArgToA : Expr := .send (.var cmpA) "to_a" []
+/-- `merge` の引数1つ分: `%a` に `e` を入れて、要素を足す。 -/
+def setMergeOneE (e : Expr) : Expr :=
+  .seq (.assign cmpA e) (setEnumArgE (setArrEachE setArgToA (.send setH "[]=" [.var enumX, .bool true])))
 /-- ブロックなしなら Enumerator を返すので意味論の対象外。 -/
 def setNeedBlockE (f : String) (e : Expr) : Expr :=
   .ite .blockGiven e (outOfModelE s!"Set#{f} without a block (an Enumerator)")
 
 def setM (f : String) (ps : List String) (ds : List Expr) (body : Expr) : MethodDef := enumMethod "Set" f ps ds body
+
+/-- `merge` の4つ目の引数を省略したら true を入れる変数と、その既定値の式。 -/
+def enumOptNVar : String := "%o4"
+def enumOptN : Expr := .seq (.assign enumOptNVar (.bool true)) .nil
+
+/-- ブロックつきの `min`・`max`（`op` は `.lt`・`.gt`）。数なしは Enumerable の `min_ii`・`max_ii` と同じ順に
+`yield(要素, いまの値)` を呼ぶ（`each` の途中なのでブロックの中で新しい要素を足すと RuntimeError）。
+数 n つきは CRuby の `rb_nmin_run` がブロックを呼ぶ組と順を `ruby_qsort` で決めるので、ブロックつきの `sort`
+（`sortBlockO`。ブロックが副作用を持たず、全前順序で、等しい組が同じ値のときだけ）で並べた列の先頭（`max` は末尾から）n 個にする。 -/
+def setMinMaxBlkE (f : String) (op : BinOp) : Expr :=
+  .ite (.var enumU)
+    (.seq (.assign enumF (.bool true)) (enumFoldE .nil
+      (.ite (.var enumF) (.seq (.assign enumF (.bool false)) (.assign enumR (.var enumX)))
+        (.seq (.assign cmpVar (.yield [.var enumX, .var enumR]))
+          (.ite (.isA (.var cmpVar) "NilClass")
+            (.raiseC "ArgumentError" (.interp [.str "comparison of ", cmpClassE "Set" (.var enumX), .str " with ",
+              cmpReprE "Set" (.var enumR), .str " failed"]))
+            (.ite (.binop op (cmpIntE (.var cmpVar)) (.int 0)) (.assign enumR (.var enumX)) .nil))))))
+    (.ite (.notOp (.isA (.var cmpA) "Integer")) (outOfModelE s!"Set#{f} with a non-Integer count and a block")
+      (.ite (.binop .lt (.var cmpA) (.int 0)) (.raiseC "ArgumentError" (.interp [.str "negative size (", .send (.var cmpA) "inspect" [], .str ")"]))
+        (.seq (.assign enumR (.sendBlock setKeysE "sort" [] [enumX, enumY] [enumX, enumY, cmpVar] (.yield [.var enumX, .var enumY])))
+          (.send (if f == "max" then .send (.var enumR) "reverse" [] else .var enumR) "take" [.var cmpA]))))
 
 /-- `self` が `%a` の部分集合か（要素がどれも `%a` に入っているか）。 -/
 def setSubsetE : Expr :=
@@ -7756,7 +7933,7 @@ def setSubsetE : Expr :=
 
 /-- `delete_if`・`keep_if` の本体: 要素ごとにブロックを呼び、真（偽）なら消す。self を返す。 -/
 def setDelIfE (f : String) (del : Bool) : Expr :=
-  setNeedBlockE f (.seq (setEachE (.ite (.yield [.var enumX]) (if del then .send setH "delete" [.var enumX] else .nil)
+  setNeedBlockE f (setKeyedE <| .seq (setEachE (.ite (.yield [.var enumX]) (if del then .send setH "delete" [.var enumX] else .nil)
     (if del then .nil else .send setH "delete" [.var enumX]))) .self)
 
 /-- `select!`・`reject!`: 前の数を `%i` に覚え、`keep_if`・`delete_if` の後で数が変わらなければ nil。 -/
@@ -7768,24 +7945,26 @@ def setBangE (f : String) (del : Bool) : Expr :=
 def setMethods : Methods :=
   [{ name := ctorName "Set", params := [ctorKey, cmpA], defaults := [.nil],
      body := .seq (.assign ctorKey (.send (.var ctorKey) "%alloc" []))
-       (.seq (.ivarSet "@h" (.hash [.nil]))
+       (.seq (.ivarSet "@h" (.hash [.nil])) (.seq (.ivarSet "%iter" (.int 0))
          (.seq (.ite (.isA (.var cmpA) "NilClass") .nil
-             (.sendBlock (.var cmpA) "each" [] [enumX] [enumX] (.send setH "[]=" [.var enumX, .bool true])))
-           (.var ctorKey))) },
+             (.sendBlock (.var cmpA) "each" [] [enumX] [enumX]
+               (.send setH "[]=" [.var enumX, .bool true])))
+           (.var ctorKey)))) },
    setM "size" [] [] (.send setH "size" []), setM "length" [] [] (.send setH "size" []),
    setM "empty?" [] [] (.send setH "empty?" []),
    setM "include?" [cmpA] [] (.send setH "key?" [.var cmpA]), setM "member?" [cmpA] [] (.send setH "key?" [.var cmpA]),
    setM "===" [cmpA] [] (.send setH "key?" [.var cmpA]),
    setM "to_a" [] [] setKeysE, setM "to_set" [] [] .self,
-   setM "compare_by_identity?" [] [] (.bool false), setM "reset" [] [] .self,
+   setM "compare_by_identity?" [] [] (.bool false),
+   setM "reset" [] [] (setIterErrE "reset during iteration" .self),
    setM "to_s" [] [] (.interp [.self]), setM "inspect" [] [] (.interp [.self]),
    setM "each" [] [] (setNeedBlockE "each" (.seq (setEachE (.yield [.var enumX])) .self)),
-   setM "add" [cmpA] [] (.seq (.send setH "[]=" [.var cmpA, .bool true]) .self),
-   setM "<<" [cmpA] [] (.seq (.send setH "[]=" [.var cmpA, .bool true]) .self),
-   setM "add?" [cmpA] [] (.ite (.send setH "key?" [.var cmpA]) .nil (.seq (.send setH "[]=" [.var cmpA, .bool true]) .self)),
-   setM "delete" [cmpA] [] (.seq (.send setH "delete" [.var cmpA]) .self),
-   setM "delete?" [cmpA] [] (.ite (.send setH "key?" [.var cmpA]) (.seq (.send setH "delete" [.var cmpA]) .self) .nil),
-   setM "clear" [] [] (.seq (.send setH "clear" []) .self),
+   setM "add" [cmpA] [] (setAddE .self .self),
+   setM "<<" [cmpA] [] (setAddE .self .self),
+   setM "add?" [cmpA] [] (setAddE .self .nil),
+   setM "delete" [cmpA] [] (.ite (.send setH "key?" [.var cmpA]) (setKeyedE (.seq (.send setH "delete" [.var cmpA]) .self)) .self),
+   setM "delete?" [cmpA] [] (.ite (.send setH "key?" [.var cmpA]) (setKeyedE (.seq (.send setH "delete" [.var cmpA]) .self)) .nil),
+   setM "clear" [] [] (setKeyedE (.seq (.send setH "clear" []) .self)),
    setM "==" [cmpA] []
      (.andOp (.isA (.var cmpA) "Set") (.andOp (.binop .eq (.send setH "size" []) (.send (.var cmpA) "size" [])) setSubsetE)),
    setM "eql?" [cmpA] [] (.opCall .eq .self (.var cmpA)),
@@ -7829,14 +8008,23 @@ def setMethods : Methods :=
    setM "disjoint?" [cmpA] []
      (setEnumArgE (.notOp (.sendBlock setArgToA "any?" [] [enumX] [enumX, enumY, cmpVar] (.send .self "include?" [.var enumX])))),
    -- 自分を書き換えるメソッド
-   setM "merge" [cmpA] [] (setEnumArgE (.seq (setArrEachE setArgToA (.send setH "[]=" [.var enumX, .bool true])) .self)),
-   setM "subtract" [cmpA] [] (setEnumArgE (.seq (setArrEachE setArgToA (.send setH "delete" [.var enumX])) .self)),
-   setM "replace" [cmpA] [] (setEnumArgE (.seq (.assign enumR setArgToA) (.seq (.send setH "clear" [])
-     (.seq (setArrEachE (.var enumR) (.send setH "[]=" [.var enumX, .bool true])) .self)))),
+   -- `merge(*enums)`: 引数は4つまで（`harness/ast.rb` がそれより多い `merge` を断る）。`each` の途中なら引数を見る前に RuntimeError
+   setM "merge" [cmpA, cmpB, enumH, enumN] [enumOptU, enumOptV, enumOptU3, enumOptN]
+     (setIterErrE "cannot add to set during iteration" (setKeyedE
+       (.ite (.var enumU) .self (.seq (setMergeOneE (.var cmpA))
+         (.ite (.var enumV) .self (.seq (setMergeOneE (.var cmpB))
+           (.ite (.var enumU3) .self (.seq (setMergeOneE (.var enumH))
+             (.ite (.var enumOptNVar) .self (.seq (setMergeOneE (.var enumN)) .self)))))))))),
+   setM "subtract" [cmpA] [] (setEnumArgE (setKeyedE (.seq (setArrEachE setArgToA (.send setH "delete" [.var enumX])) .self))),
+   setM "replace" [cmpA] [] (setIterErrE "cannot replace set during iteration" (setEnumArgE (setKeyedE
+     (.seq (.assign enumR setArgToA) (.seq (.send setH "clear" [])
+       (.seq (setArrEachE (.var enumR) (.send setH "[]=" [.var enumX, .bool true])) .self)))))),
    setM "map!" [] [] (setNeedBlockE "map!" (.seq (.assign enumR (.arr [])) (.seq (setEachE (enumPushE enumR (.yield [.var enumX])))
-     (.seq (.send setH "clear" []) (.seq (setArrEachE (.var enumR) (.send setH "[]=" [.var enumX, .bool true])) .self))))),
+     (setIterErrE "cannot replace set during iteration" (setKeyedE
+       (.seq (.send setH "clear" []) (.seq (setArrEachE (.var enumR) (.send setH "[]=" [.var enumX, .bool true])) .self))))))),
    setM "collect!" [] [] (setNeedBlockE "collect!" (.seq (.assign enumR (.arr [])) (.seq (setEachE (enumPushE enumR (.yield [.var enumX])))
-     (.seq (.send setH "clear" []) (.seq (setArrEachE (.var enumR) (.send setH "[]=" [.var enumX, .bool true])) .self))))),
+     (setIterErrE "cannot replace set during iteration" (setKeyedE
+       (.seq (.send setH "clear" []) (.seq (setArrEachE (.var enumR) (.send setH "[]=" [.var enumX, .bool true])) .self))))))),
    setM "delete_if" [] [] (setDelIfE "delete_if" true), setM "reject!" [] [] (setBangE "reject!" true),
    setM "keep_if" [] [] (setDelIfE "keep_if" false), setM "select!" [] [] (setBangE "select!" false),
    setM "filter!" [] [] (setBangE "filter!" false),
@@ -7844,7 +8032,23 @@ def setMethods : Methods :=
      (.seq (.assign enumS (.yield [.var enumX]))
        (.ite (.send (.var enumR) "key?" [.var enumS]) (.send (.send (.var enumR) "[]" [.var enumS]) "add" [.var enumX])
          (.send (.var enumR) "[]=" [.var enumS, setNewE (.arr [.var enumX])])))) (.var enumR)))),
-   setM "join" [cmpA] [enumOptU] (.ite (.var enumU) (.send setKeysE "join" []) (.send setKeysE "join" [.var cmpA]))]
+   setM "join" [cmpA] [enumOptU] (.ite (.var enumU) (.send setKeysE "join" []) (.send setKeysE "join" [.var cmpA])),
+   -- docs/decisions/2026-12-14-set-rest.md
+   enumGrepM "Set" "grep" true (.send (.var cmpA) "===" [.var enumX]),
+   enumGrepM "Set" "grep_v" false (.send (.var cmpA) "===" [.var enumX]),
+   -- `flatten`: 要素の Set を（その要素の Set も）開いた新しい Set
+   setM "flatten" [] [] (.seq (.assign enumR (setNewE .nil)) (.seq (setEachE
+     (.ite (.isA (.var enumX) "Set") (.send (.var enumR) "merge" [.send (.var enumX) "flatten" []]) (.send (.var enumR) "add" [.var enumX])))
+     (.var enumR))),
+   -- `flatten!`: 要素に Set があれば `replace(flatten)` で自分、なければ nil
+   setM "flatten!" [] [] (.ite (.sendBlock setKeysE "any?" [] [enumX] [enumX, enumY, cmpVar] (.isA (.var enumX) "Set"))
+     (.send .self "replace" [.send .self "flatten" []]) .nil),
+   -- `divide`: 引数1つのブロック（`harness/ast.rb` が引数2つのブロックを断る）は `Set.new(classify { ... }.values)`
+   setM "divide" [] [] (setNeedBlockE "divide"
+     (setNewE (.send (.sendBlock .self "classify" [] [enumX] [enumX, enumY, cmpVar] (.yield [.var enumX])) "values" []))),
+   -- ブロックつきの `min`・`max`（ブロックなしは Enumerable の本体）
+   setM "min" [cmpA] [enumOptU] (.ite .blockGiven (setMinMaxBlkE "min" .lt) (enumMinM "Set").body),
+   setM "max" [cmpA] [enumOptU] (.ite .blockGiven (setMinMaxBlkE "max" .gt) (enumMaxM "Set").body)]
 
 /-- Array・Range・Hash の `to_set`（`Set.new(self)`）。 -/
 def toSetMethods : Methods :=
@@ -8746,13 +8950,30 @@ def objCmpO (inv : String → List Value → St → Outcome Value) (vs : List Va
   | [x, y] => pureCmpO (inv (methodKey x.className "<=>") [x, y] st) st
   | _ => (.error (.outOfModel "Array#%obj_cmp with a wrong number of arguments"), st)
 
-/-- 配列への `min`・`max`・`sort`・`%obj_cmp`。要素がどれもユーザーのクラスのオブジェクトなら（`objCmpRoute`）、
+/-- ユーザーのクラスのオブジェクトの配列への呼び出しを渡す `Array#%obj_*` の名前（`aryObjMethods`）。
+- 引数なしの `min`・`max`・`sort`・`sort!`（`objCmpRoute`）
+- Integer の引数1つの `min(n)`・`max(n)`（n が CRuby の「too big size」の上限 `LONG_MAX / 4` 以下のもの）
+- `sort_by` が呼ぶ内部の `%sort_by`（キーの配列を渡す）: キーが2つ以上で、どれもユーザーのクラスのオブジェクト（受け手の要素は問わない）
+（docs/decisions/2026-12-14-comparable-rest.md） -/
+def objRouteName (h : Heap) (f : String) (vs : List Value) (xs : Option (List Value)) : Option String :=
+  if objCmpRoute vs xs then some ("%obj_" ++ f)
+  else match f, vs with
+    | "min", [.int n] | "max", [.int n] =>
+      if n ≤ 2305843009213693951 ∧ objCmpRoute [] xs = true then some ("%obj_" ++ f ++ "_n") else none
+    | "%sort_by", [.ref "Array" k] =>
+      match arrGet h k with
+      | some ks => if 2 ≤ ks.length ∧ objCmpRoute [] (some ks) = true then some "%obj_sort_by" else none
+      | none => none
+    | _, _ => none
+
+/-- 配列への `min`・`max`・`sort`・`sort!`・`%sort_by`・`%obj_cmp`。要素がどれもユーザーのクラスのオブジェクトなら（`objRouteName`）、
 Enumerable の本体と同じ形の `Array#%obj_min` などに渡す（`aryObjMethods`）。ほかは `arraySendO`。 -/
 def aryObjSendO (mode : IntMode) (inv : String → List Value → St → Outcome Value) (a : Nat) (f : String)
     (vs : List Value) (st : St) : Outcome Value :=
   if f = "%obj_cmp" then objCmpO inv vs st
-  else if objCmpRoute vs (arrGet st.heap a) then inv (methodKey "Array" ("%obj_" ++ f)) (.ref "Array" a :: vs) st
-  else arraySendO mode a f vs st
+  else match objRouteName st.heap f vs (arrGet st.heap a) with
+    | some g => inv (methodKey "Array" g) (.ref "Array" a :: vs) st
+    | none => arraySendO mode a f vs st
 
 /-- Proc を呼ぶメソッドの名前: `call` と、その別名の `[]`・`===`・`yield`（CRuby の proc.c の `proc_call`）。 -/
 def procCallAlias (f : String) : Bool := f == "call" || f == "[]" || f == "===" || f == "yield"
@@ -8821,7 +9042,7 @@ def dispatchO (mode : IntMode) (inv : String → List Value → St → Outcome V
     if c = "Array" then
       (if enumFallback "Array" f false then inv (methodKey "Array" f) (v :: vs) st
        -- ユーザーのクラスのオブジェクトの配列の `min`・`max`・`sort`（`aryObjSendO`）
-       else if f = "min" ∨ f = "max" ∨ f = "sort" ∨ f = "%obj_cmp" then aryObjSendO mode inv a f vs st
+       else if f = "min" ∨ f = "max" ∨ f = "sort" ∨ f = "sort!" ∨ f = "%sort_by" ∨ f = "%obj_cmp" then aryObjSendO mode inv a f vs st
        else arraySendO mode a f vs st)
     else if c = "Hash" then (if enumFallback "Hash" f false then inv (methodKey "Hash" f) (v :: vs) st else hashSendO a f vs st)
     else if c = "Proc" then procSendO inv a f vs st

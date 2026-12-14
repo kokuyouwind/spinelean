@@ -445,8 +445,8 @@ Array・Range・Hash の Enumerable のメソッド（`enumFallback`）は Enume
 /-- クラス `c` のメソッド `f`（`b` はブロックつきか）の呼び出しが、Enumerable の本体でなく組み込みのメソッドになる。 -/
 class EnumBuiltin (c f : String) (b : Bool) : Prop where
   ok : enumFallback c f b = false
-  /-- 配列のブロックなしの呼び出しなら、要素の種類で道を選ぶ `min`・`max`・`sort`（`aryObjSendO`）でもない -/
-  plain : c = "Array" → b = false → ¬(f = "min" ∨ f = "max" ∨ f = "sort" ∨ f = "%obj_cmp")
+  /-- 配列のブロックなしの呼び出しなら、要素の種類で道を選ぶ `min`・`max`・`sort` など（`aryObjSendO`）でもない -/
+  plain : c = "Array" → b = false → ¬(f = "min" ∨ f = "max" ∨ f = "sort" ∨ f = "sort!" ∨ f = "%sort_by" ∨ f = "%obj_cmp")
 
 /-- Hash へのブロックつきの呼び出しで、ブロック `b` と名前 `f` から、呼ぶ名前が替わらない（`pairBlockName`）。
 引数が1つでないブロックと、組の配列を渡すかどうかで違いが出ない名前（docs/decisions/2026-12-12-hash-one-param-block.md）。 -/
@@ -461,7 +461,6 @@ instance : PairKeep (blockM [p] ls body) "%each_assoc" := ⟨fun v => by unfold 
 instance : PairKeep (blockM [p] ls body) enumAssocEach :=
   ⟨fun v => by unfold pairBlockName pairRename; split <;> simp_all [blockM, enumAssocEach]⟩
 
-instance : EnumBuiltin "Array" "%sort_by" false := ⟨by decide, by decide⟩
 instance : EnumBuiltin "Array" "<<" false := ⟨by decide, by decide⟩
 instance : EnumBuiltin "Array" "[]" false := ⟨by decide, by decide⟩
 instance : EnumBuiltin "Array" "[]=" false := ⟨by decide, by decide⟩

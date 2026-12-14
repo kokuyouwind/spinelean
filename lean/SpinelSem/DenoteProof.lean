@@ -1268,10 +1268,9 @@ theorem aryObjSendO_congr {mode : IntMode} {inv inv' : String → List Value →
   · simp only [hc, ite_true] at h ⊢
     exact objCmpO_congr hi h
   · simp only [hc, ite_false] at h ⊢
-    by_cases hr : objCmpRoute vs (arrGet st.heap a) = true
-    · simp only [hr, ite_true] at h ⊢
-      exact hi _ _ _ h
-    · simp only [hr, Bool.false_eq_true, ite_false]
+    cases hr : objRouteName st.heap f vs (arrGet st.heap a) with
+    | some g => simp only [hr] at h ⊢; exact hi _ _ _ h
+    | none => rfl
 
 theorem aryObjSendO_eventually {mode : IntMode} {inv : String → List Value → St → Outcome Value}
     {I : Nat → String → List Value → St → Outcome Value} {a : Nat} {f : String} {vs : List Value} {st : St}
@@ -1283,10 +1282,9 @@ theorem aryObjSendO_eventually {mode : IntMode} {inv : String → List Value →
   · simp only [hc, ite_true] at h ⊢
     exact objCmpO_eventually hi h
   · simp only [hc, ite_false] at h ⊢
-    by_cases hr : objCmpRoute vs (arrGet st.heap a) = true
-    · simp only [hr, ite_true] at h ⊢
-      exact hi _ _ _ h
-    · exact Eventually.of fun _ => by simp only [hr, Bool.false_eq_true, ite_false]
+    cases hr : objRouteName st.heap f vs (arrGet st.heap a) with
+    | some g => simp only [hr] at h ⊢; exact hi _ _ _ h
+    | none => exact Eventually.of fun _ => rfl
 
 /-! ### Kernel の変換関数がユーザーのオブジェクトのメソッドを呼ぶところ（`convChain`。docs/decisions/2026-12-14-kernel-conversions-more.md） -/
 
@@ -1457,7 +1455,7 @@ theorem dispatchO_congr {mode : IntMode} {inv inv' : String → List Value → S
       · simp only [hf, ite_true] at h ⊢
         exact hi _ _ _ h
       · simp only [hf, Bool.false_eq_true, ite_false] at h ⊢
-        by_cases hm : f = "min" ∨ f = "max" ∨ f = "sort" ∨ f = "%obj_cmp"
+        by_cases hm : f = "min" ∨ f = "max" ∨ f = "sort" ∨ f = "sort!" ∨ f = "%sort_by" ∨ f = "%obj_cmp"
         · simp only [hm, ite_true] at h ⊢
           exact aryObjSendO_congr hi h
         · simp only [hm, ite_false]
@@ -1558,7 +1556,7 @@ theorem dispatchO_eventually {mode : IntMode} {inv : String → List Value → S
       · simp only [hf, ite_true] at h ⊢
         exact hi _ _ _ h
       · simp only [hf, Bool.false_eq_true, ite_false] at h ⊢
-        by_cases hm : f = "min" ∨ f = "max" ∨ f = "sort" ∨ f = "%obj_cmp"
+        by_cases hm : f = "min" ∨ f = "max" ∨ f = "sort" ∨ f = "sort!" ∨ f = "%sort_by" ∨ f = "%obj_cmp"
         · simp only [hm, ite_true] at h ⊢
           exact aryObjSendO_eventually hi h
         · exact Eventually.of fun _ => by simp only [hm, ite_false]

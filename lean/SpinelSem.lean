@@ -42,6 +42,7 @@ import SpinelSem.Codegen
 import SpinelSem.CodegenLemmas
 import SpinelSem.CodegenProof
 import SpinelSem.ComparableLemmas
+import SpinelSem.ComparableRestLemmas
 import SpinelSem.Correct
 import SpinelSem.DSL
 import SpinelSem.DataLemmas
