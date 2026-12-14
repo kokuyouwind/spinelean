@@ -2,6 +2,7 @@ import SpinelSem.ArrConsEnumrLemmas
 import SpinelSem.ArrEachGrowLemmas
 import SpinelSem.ArrEwiConsCarryLemmas
 import SpinelSem.ArrEwiConsEwoCarryLemmas
+import SpinelSem.ArrEwiConsEwoWiCarryLemmas
 import SpinelSem.ArrEwiConsMutateLemmas
 import SpinelSem.ArrEwiConsWiCarryLemmas
 import SpinelSem.ArrEwiConsWiEwoCarryLemmas
