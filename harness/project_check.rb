@@ -7,6 +7,7 @@
 # 2. verify --no-run が通ること（生成物の一致・Specs・lake build・公理の検査）
 # 3. Ruby のファイルを書き換えると gen --check が落ち、gen で作り直すと通ること
 # 4. Specs に sorry を入れると specs が落ちること
+# 5. verify --since REF が、REF から変わった対象だけのビルドと差分テストを流すこと
 
 Encoding.default_external = Encoding::UTF_8
 require "open3"
@@ -42,6 +43,18 @@ check(File.file?(File.join(DIR, "Proofs", "Gen", "Clamp.lean")) && File.file?(Fi
 
 out, st = run("verify", "--no-run")
 check(st.success?, "verify --no-run が通りません", out.lines.last(30).join)
+
+# 5. --since: コミットしたあとに足した対象（Twice）だけがビルドと差分テストの対象になること（Clamp は変わっていないので省く）
+def git(*args) = Open3.capture2e("git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args, chdir: DIR)
+git("init", "-q")
+git("add", "-A")
+git("commit", "-q", "-m", "base")
+File.write(File.join(DIR, "lib", "twice.rb"), "def twice(x)\n  x * 2\nend\n\nputs twice(4)\n")
+out, st = run("add", "lib/twice.rb", "Twice")
+check(st.success?, "add lib/twice.rb が通りません", out)
+out, st = run("verify", "--since", "HEAD")
+check(st.success? && out.include?("変更: Twice") && out.include?("差分テスト lib/twice.rb") && !out.include?("差分テスト lib/clamp.rb"),
+      "verify --since HEAD が変わった対象だけを流しません", out.lines.grep(/spinelean:|==/).join)
 
 File.write(File.join(DIR, "lib", "clamp.rb"), File.read(File.join(DIR, "lib", "clamp.rb")).sub("hi\n  else", "hi + 1\n  else"))
 out, st = run("gen", "--check")

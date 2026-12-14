@@ -33,7 +33,8 @@
 #   bin/spinelean init [--git URL] [--rev COMMIT | --path DIR]   lakefile.toml・spinelean.txt などを作る（Lake の依存で spinelean を固定）
 #   bin/spinelean gen [--check]           Proofs/Gen/ の生成物を作り直す（--check は Ruby と一致するかだけ）
 #   bin/spinelean audit                   Proofs/Specs/ の定理の公理（propext・Classical.choice・Quot.sound だけ許す）と禁止の書き方を検査する
-#   bin/spinelean verify [--no-run]       gen --check → specs → lake build → audit → run（CRuby・Spinel・意味論）を順に流す
+#   bin/spinelean verify [--no-run] [--since REF]   gen --check → specs → lake build → audit → run（CRuby・Spinel・意味論）を順に流す。
+#                                         --since なら lake build と run を、REF から変わった対象だけにする（PR で差分のあるところだけ流す）
 # check・run・lean・add・spec・specs はそのままプロジェクトの中でも使える（置き場所だけ Proofs/Gen・Proofs/Specs になる）。
 # 環境変数 CRUBY・SPINEL が要る（harness/runners.rb と同じ）。run・add の前に `cd lean && lake build` しておく。
 # このコマンド自体は証明の外の道具。定理の正しさは Lean が確かめる（add の最後の手順）。
@@ -1070,10 +1071,11 @@ module Spinelean
   FORBIDDEN = [/\bsorry\b/, /\bnative_decide\b/, /^\s*axiom\b/, /\bimplemented_by\b/, /\bunsafe\b/, /@\[extern/].freeze
 
   # Specs/*.lean の定理が使う公理を調べる（`#print axioms`）。propext・Classical.choice・Quot.sound だけが許される
-  def audit
+  def audit(only = [])
     need_project!("audit")
     bad = []
     mods = read_targets.map { _2 }
+    mods &= only unless only.empty?
     names = []
     mods.each do |mod|
       text = File.read(File.join(SPECS_DIR, "#{mod}.lean"))
@@ -1096,10 +1098,35 @@ module Spinelean
     exit 1 unless bad.empty?
   end
 
+  # REF から変わった対象のモジュール名。対象の Ruby・生成物・Specs のどれかが変わったものだけ。lakefile・lake-manifest・lean-toolchain が変わったら、
+  # 依存が変わったので全部（nil）。spinelean.txt は変わった行の対象だけ。REF と作業ツリーの差を見る（まだコミットしていない変更も入る）
+  def changed_modules(ref)
+    out, st = Open3.capture2("git", "diff", "--name-only", "--relative", ref, "--", chdir: PROJECT)
+    die "git diff #{ref} ができません（REF が存在するか確かめてください）" unless st.success?
+    untracked, = Open3.capture2("git", "ls-files", "--others", "--exclude-standard", chdir: PROJECT)
+    changed = (out.lines + untracked.lines).map(&:strip)
+    return nil if changed.intersect?(%w[lakefile.toml lake-manifest.json lean-toolchain])
+
+    # spinelean.txt は、REF になかった行（足した対象・オプションを変えた対象）だけを変わったものとする
+    before, bst = Open3.capture2("git", "show", "#{ref}:#{PROJECT_FILE}", err: File::NULL, chdir: PROJECT)
+    return nil if changed.include?(PROJECT_FILE) && !bst.success?
+
+    listed = changed.include?(PROJECT_FILE) ? read_targets.reject { |p, m, o| before.lines.map(&:split).include?([p, m, *o]) }.map { _2 } : []
+    read_targets.select { |path, mod, _| listed.include?(mod) || changed.include?(path) || changed.include?(rel(gen_file(mod))) || changed.include?(rel(File.join(SPECS_DIR, "#{mod}.lean"))) }.map { _2 }
+  end
+
   # verify: CI で呼ぶ1本。生成物が Ruby と一致する・Specs が生成部分とそろい sorry がない・lake build が通る・公理が許されたものだけ・
   # CRuby・Spinel・意味論の差分テストが一致する、を順に確かめる。1つでも失敗したら止まる
-  def verify(run_diff: true)
+  # since を渡すと（REF）、生成物の一致・specs・audit の検査はそのままで（速い）、lake build と差分テスト（CRuby・Spinel の実行で遅い）を
+  # REF から変わった対象だけにする。lake build は変わったモジュールだけ作る（Lake が依存先は必要な分を作る）。
+  # lakefile・lake-manifest・lean-toolchain が変わっていたら全部流す
+  def verify(run_diff: true, since: nil)
     need_project!("verify")
+    chosen = since && changed_modules(since)
+    if since
+      puts chosen ? "spinelean: #{since} からの変更: #{chosen.empty? ? '対象なし' : chosen.join(', ')}" : "spinelean: #{since} から lakefile などが変わったので全部流します"
+    end
+    targets = chosen ? read_targets.select { chosen.include?(_2) } : read_targets
     me = [CRUBY || RbConfig.ruby, File.expand_path(__FILE__)]
     # Lake が固定した spinelean（意味論）と、この bin/spinelean（Ruby の読み込み）の版がそろっているか。違っても止めない（知らせるだけ）
     manifest = File.join(PROJECT, "lake-manifest.json")
@@ -1110,16 +1137,17 @@ module Spinelean
     end
     steps = [["生成物が Ruby のファイルと一致する", me + ["gen", "--check"]],
              ["Specs/ が生成部分とそろい、sorry がない", me + ["specs"]],
-             ["lake build", ["lake", "build"]],
+             ["lake build", chosen ? ["lake", "build", *chosen.map { "Proofs.Specs.#{_1}" }] : ["lake", "build"]],
              ["公理の検査", me + ["audit"]]]
-    read_targets.each { |path, _, _| steps << ["差分テスト #{path}", me + ["run", path]] } if run_diff
+    steps.delete_at(2) if chosen&.empty?
+    targets.each { |path, _, _| steps << ["差分テスト #{path}", me + ["run", path]] } if run_diff
     steps.each_with_index do |(label, cmd), i|
       puts "== [#{i + 1}/#{steps.size}] #{label}"
       next if system(*cmd, chdir: PROJECT)
 
       die "verify: 「#{label}」が通りませんでした"
     end
-    puts "spinelean: verify ok（#{read_targets.size} 件の対象）"
+    puts "spinelean: verify ok（#{targets.size} 件の対象#{since && chosen ? "。ほかの #{read_targets.size - targets.size} 件は #{since} から変わっていないので、ビルドと差分テストを省きました" : ''}）"
   end
 
   USAGE = <<~TXT
@@ -1132,8 +1160,8 @@ module Spinelean
          外のリポジトリで使うとき（spinelean.txt があるディレクトリで）:
            bin/spinelean init [--git URL] [--rev COMMIT | --path DIR]
            bin/spinelean gen [--check]
-           bin/spinelean audit
-           bin/spinelean verify [--no-run]
+           bin/spinelean audit [Module...]
+           bin/spinelean verify [--no-run] [--since REF]
   TXT
 
   def main(argv)
@@ -1148,9 +1176,11 @@ module Spinelean
     case [cmd, argv.size]
     in ["gen", 1] then gen
     in ["gen", 2] if file == "--check" then gen(check: true)
-    in ["audit", 1] then audit
+    in ["audit", _] then audit(argv.drop(1))
     in ["verify", 1] then verify
     in ["verify", 2] if file == "--no-run" then verify(run_diff: false)
+    in ["verify", 3] if file == "--since" then verify(since: mod)
+    in ["verify", 4] if file == "--no-run" && mod == "--since" then verify(run_diff: false, since: argv[3])
     in ["check", 2] if !by_spec then check(file)
     in ["run", 2] if !by_spec then run_all(file)
     in ["lean", 2 | 3] if !by_spec then print lean_src(file, module_name!(mod || "Program"))
