@@ -110,7 +110,10 @@ module SpinelAst
   # one? grep grep_v each_entry は RANGE_ENUM_METHODS にある）
   ARRAY_REST_METHODS = %w[rfind fill sort!].freeze
   # docs/decisions/2026-12-14-set.md: Set が自分で持つメソッドのうち、ほかの一覧にないもの（意味論の setMethods・toSetMethods）
-  SET_SENDS = %w[add add? delete? subset? superset? proper_subset? proper_superset? disjoint? subtract classify reset to_set].freeze
+  SET_SENDS = %w[add add? delete? subset? superset? proper_subset? proper_superset? disjoint? subtract classify reset to_set
+                 divide].freeze
+  # docs/decisions/2026-12-14-set-rest.md: Set#merge は引数を4つまで持つ（意味論の setMethods。可変長引数はない）
+  SET_MERGE_MAX_ARGS = 4
   BUILTIN_ENUM_SENDS = (ENUMERABLE_METHODS + %w[index delete] + ARRAY_BLOCK_METHODS + RANGE_ENUM_METHODS + HASH_BLOCK_METHODS +
                         ARRAY_REST_METHODS + SET_SENDS).freeze
   # ブロックつきで読む組み込みメソッド（docs/decisions/2026-11-30-heap-array-block.md ほか）
@@ -2270,6 +2273,7 @@ module SpinelAst
     if class_receiver?(node.receiver) && node.receiver.name == :Array && name == "new" && !@class_names.include?("Array")
       raise Unsupported, "Array.new with a block (#{loc(node)})"
     end
+    divide_block_check(node) if name == "divide" && !@class_methods.include?(name)
     return proc_call(node) if node.block.is_a?(Prism::BlockArgumentNode) || @blk_methods.include?(name)
     if class_receiver?(node.receiver) && node.receiver.name == :Enumerator && name == "new"
       raise Unsupported, "Enumerator.new (#{loc(node)})"
@@ -2437,8 +2441,21 @@ module SpinelAst
   # Hash を最後の引数にとる組み込みのメソッド（括弧のない `"k" => v` を Hash リテラルに読む）
   HASH_LAST_ARG = %i[sub gsub sub! gsub!].freeze
 
+  # docs/decisions/2026-12-14-set-rest.md: Set#divide はブロックの引数の数で手順が変わる（2つなら互いに関係する要素の組に分ける）。
+  # 意味論は `classify` で分ける形だけなので、`|v|` か引数なしのブロックリテラルだけを読む（`&p` は数がわからない）
+  def divide_block_check(node)
+    ps = node.block.is_a?(Prism::BlockNode) ? node.block.parameters : :arg
+    ok = ps.nil? || (ps.is_a?(Prism::BlockParametersNode) && ps.locals.empty? && (pn = ps.parameters) &&
+                     pn.requireds.size == 1 && pn.requireds[0].is_a?(Prism::RequiredParameterNode) && pn.optionals.empty? &&
+                     pn.rest.nil? && pn.posts.empty? && pn.keywords.empty? && pn.keyword_rest.nil? && pn.block.nil?)
+    raise Unsupported, "divide with a block that does not take exactly one parameter (#{loc(node)})" unless ok
+  end
+
   def call_args(node)
     args = node.arguments&.arguments || []
+    if node.name == :merge && node.receiver && args.size > SET_MERGE_MAX_ARGS && !@class_methods.include?("merge")
+      raise Unsupported, "merge with more than #{SET_MERGE_MAX_ARGS} arguments (#{loc(node)})"
+    end
     args.each_with_index.map do |a, i|
       if a.is_a?(Prism::KeywordHashNode) && node.receiver && HASH_LAST_ARG.include?(node.name) && i == args.size - 1
         next hash_lit(a)
