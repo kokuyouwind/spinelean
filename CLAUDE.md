@@ -54,13 +54,14 @@ CRuby・Spinel・意味論の差分テストで支えます。
 │   │                            #   見出し「メソッドの仕様」より上は bin/spinelean が作る生成部分（全体の出力の定理）、下は手で書き足す仕様
 │   ├── SpinelSem/NoWhile.lean   # DSL から生成したプログラムは while を含まない
 │   └── SpinelRun.lean       # 意味論を CLI として動かす（spinel-sem。harness から呼ぶ。証明の外）
-├── bin/spinelean                # spinelean のコマンド（check・run・lean・add・spec・specs。docs/decisions/2026-12-01-balas-cli.md）
+├── bin/spinelean                # spinelean のコマンド（check・run・lean・add・spec・specs。docs/decisions/2026-12-01-balas-cli.md）。spinelean.txt があるディレクトリでは外のリポジトリ用（init・gen・audit・verify。docs/decisions/2026-12-14-external-project.md）
 ├── harness/                 # Ruby: Prism → JSON、CRuby/Spinel/Lean の実行と比較、ランダム差分テスト（縮小を含む）
 │   ├── int_base_check.rb    # 実証「to_s と to_i の往復」の差分テスト（CRuby・Spinel・意味論と、組み込みの to_s(base)・to_i(base)）
 │   ├── int_times_check.rb   # 実証「Integer#times の裏づけ」の差分テスト（int_times と組み込みの times）
 │   ├── date_jd_check.rb     # 実証「暦の往復」の差分テスト（CRuby・Spinel・意味論と、CRuby の date ライブラリ）
 │   ├── float_step_check.rb  # 段階47: Float の step のランダムな差分テスト（CRuby・Spinel・意味論）
 │   ├── arith_seq_check.rb   # 段階81: ブロックなしの step（ArithmeticSequence）のランダムな差分テスト（CRuby・Spinel・意味論）
+│   ├── project_check.rb     # 外のリポジトリで使うときの bin/spinelean（init・add・gen・verify）を、build/project-check/ の使い捨てのプロジェクトで確かめる（make check の project-check）
 │   ├── upstream_check.rb    # Spinel の upstream（master）をビルドし、reports/ の下書きと tests/programs が直ったか・壊れたかを固定版と比べる（make upstream-check。make check には入れない。固定版は変えない）
 │   ├── format_check.rb      # 段階49: format・String#%・print のランダムな差分テスト（CRuby・Spinel・意味論）
 │   ├── feature_coverage.rb  # 文法要素・組み込みクラスのメソッドごとに、意味論が CRuby と同じ結果を出すかを数える（make coverage-features。make check には入れない。結果は docs/coverage/features.md）
