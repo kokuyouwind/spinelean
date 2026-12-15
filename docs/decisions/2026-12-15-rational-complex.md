@@ -65,3 +65,9 @@ Rational は Spinel も CRuby と同じ値を返した（tests/programs/rational
   Complex の部分が 2^26 以上（double で正確に掛けて足せない）の値を意味論の対象外にする（Integer の内部のメソッド
   `%spinel_small`・`%spinel_pow_small`。CRuby モードでは何もしない）
 - `Rational(1, 3) < "a"` を Spinel はコンパイルで断る（spinelean の Ruby の外）
+
+## 表が長くなったことの影響
+
+表を引く証明（`rfl`・`decide +kernel`）が重くなった。`Specs/EnumStopIter.lean` の `pair_diffs` に `maxHeartbeats 1600000`、
+`lean/lakefile.toml` の SpinelSemSpecs に `maxHeartbeats = 400000` を足した。表がさらに伸びるなら、名前の前のクラスで表を分けて引く
+（`methodKey` のクラスごとの表）ほうがよい。

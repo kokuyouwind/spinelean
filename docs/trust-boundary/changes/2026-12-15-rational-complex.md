@@ -14,6 +14,8 @@ docs/decisions/2026-12-15-rational-complex.md
 
 - `Specs/EnumStopIter.lean` の `pair_diffs` の仕様: 組み込みのメソッドの表が長くなって表引きの simp が時間切れになったので、
   `maxHeartbeats` を 1600000 に上げた（証明は変えていない）
+- `lean/lakefile.toml` の SpinelSemSpecs: 生成部分の `decide +kernel` も表を引くので `maxHeartbeats` を 400000 に（main の取り込み後に
+  `Specs/ArithSeq.lean` が既定の 200000 を超えた）
 
 どれも Rational・Complex でない値についての補題で、凍結した主張ではない。対象から Rational・Complex を除いた形になっただけ。
 
