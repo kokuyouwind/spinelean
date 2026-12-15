@@ -12,6 +12,9 @@ docs/decisions/2026-12-15-rational-complex.md
 - `binopM_obj`: 左辺のクラスが Rational・Complex でない（`hc`。既定の証明 `simp`）
 - `binopD_ref_ne`・`binopD_cases`（DenoteProof.lean）: 証明だけ直した（場合が1つ増えた）
 
+- `Specs/EnumStopIter.lean` の `pair_diffs` の仕様: 組み込みのメソッドの表が長くなって表引きの simp が時間切れになったので、
+  `maxHeartbeats` を 1600000 に上げた（証明は変えていない）
+
 どれも Rational・Complex でない値についての補題で、凍結した主張ではない。対象から Rational・Complex を除いた形になっただけ。
 
 ## 主張の変更
