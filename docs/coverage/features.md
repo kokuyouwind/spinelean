@@ -6,8 +6,8 @@
 
 | | 割合 | | 🟢 | 🟡 | 🔴 | ⚪ |
 | --- | ---: | --- | ---: | ---: | ---: | ---: |
-| 文法要素 | 79.1% | `████████░░` | 66 | 0 | 18 | 2 |
-| クラスとメソッド | 78.4% | `████████░░` | 949 | 52 | 240 | 157 |
+| 文法要素 | 76.7% | `████████░░` | 64 | 0 | 20 | 2 |
+| クラスとメソッド | 73.1% | `███████░░░` | 871 | 44 | 326 | 157 |
 
 ## 文法要素
 
@@ -18,7 +18,7 @@
 | ブロック | 85.7% | `█████████░` | 6 | 0 | 1 | 0 |
 | ブロックのメソッド | 100.0% | `██████████` | 13 | 0 | 0 | 0 |
 | 例外 | 100.0% | `██████████` | 4 | 0 | 0 | 0 |
-| 型 | 58.3% | `██████░░░░` | 14 | 0 | 10 | 1 |
+| 型 | 50.0% | `█████░░░░░` | 12 | 0 | 12 | 1 |
 | 表示 | 50.0% | `█████░░░░░` | 1 | 0 | 1 | 0 |
 | グローバル変数 | 100.0% | `██████████` | 1 | 0 | 0 | 0 |
 | 文字列 | 100.0% | `██████████` | 4 | 0 | 0 | 0 |
@@ -106,7 +106,7 @@
 
 </details>
 
-<details><summary><b>型</b> 58.3% <code>██████░░░░</code></summary>
+<details><summary><b>型</b> 50.0% <code>█████░░░░░</code></summary>
 
 | 項目 | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -126,8 +126,8 @@
 | File | 🔴 未 | 0 / 1 | constant method File.write |
 | Regexp | 🟢 済 | 1 / 1 |  |
 | MatchData | 🟢 済 | 1 / 1 |  |
-| Complex | 🟢 済 | 1 / 1 |  |
-| Rational | 🟢 済 | 1 / 1 |  |
+| Complex | 🔴 未 | 0 / 1 | Kernel のメソッド `Complex` は spinelean の Ruby にありません |
+| Rational | 🔴 未 | 0 / 1 | Kernel のメソッド `Rational` は spinelean の Ruby にありません |
 | Set | 🔴 未 | 0 / 1 | Kernel のメソッド `require` は spinelean の Ruby にありません |
 | Fiber | 🔴 未 | 0 / 1 | block on a constant |
 | Thread | 🔴 未 | 0 / 1 | block on a constant |
@@ -200,24 +200,24 @@
 
 | | 割合 | | 🟢 | 🟡 | 🔴 | ⚪ |
 | --- | ---: | --- | ---: | ---: | ---: | ---: |
-| Integer | 98.0% | `██████████` | 89 | 0 | 1 | 2 |
+| Integer | 94.0% | `█████████░` | 85 | 0 | 5 | 2 |
 | Float | 92.9% | `█████████░` | 61 | 0 | 4 | 2 |
 | String | 91.4% | `█████████░` | 115 | 9 | 5 | 10 |
 | Symbol | 100.0% | `██████████` | 33 | 0 | 0 | 2 |
-| Array | 93.3% | `█████████░` | 121 | 6 | 5 | 6 |
-| Hash | 88.8% | `█████████░` | 96 | 11 | 6 | 8 |
-| Range | 95.0% | `██████████` | 66 | 4 | 1 | 4 |
+| Array | 94.7% | `█████████░` | 124 | 4 | 4 | 6 |
+| Hash | 90.8% | `█████████░` | 99 | 9 | 5 | 8 |
+| Range | 98.0% | `██████████` | 69 | 2 | 0 | 4 |
 | NilClass | 75.0% | `████████░░` | 12 | 0 | 3 | 1 |
 | TrueClass | 100.0% | `██████████` | 6 | 0 | 0 | 1 |
 | Proc | 94.4% | `█████████░` | 13 | 0 | 1 | 3 |
-| Kernel | 93.8% | `█████████░` | 8 | 1 | 0 | 0 |
-| Enumerator | 86.0% | `█████████░` | 54 | 5 | 6 | 5 |
+| Kernel | 68.8% | `███████░░░` | 6 | 1 | 2 | 0 |
+| Enumerator | 89.5% | `█████████░` | 57 | 3 | 5 | 5 |
 | Struct | 80.0% | `████████░░` | 52 | 11 | 7 | 3 |
 | Exception | 77.8% | `████████░░` | 6 | 0 | 2 | 3 |
 | Regexp | 77.8% | `████████░░` | 13 | 1 | 3 | 0 |
 | MatchData | 92.0% | `█████████░` | 22 | 0 | 2 | 1 |
-| Complex | 77.1% | `████████░░` | 27 | 0 | 8 | 8 |
-| Rational | 95.3% | `██████████` | 57 | 0 | 2 | 3 |
+| Complex | 0.0% | `░░░░░░░░░░` | 0 | 0 | 35 | 8 |
+| Rational | 0.0% | `░░░░░░░░░░` | 0 | 0 | 59 | 3 |
 | Set | 91.5% | `█████████░` | 98 | 4 | 4 | 3 |
 | Time | 0.0% | `░░░░░░░░░░` | 0 | 0 | 61 | 8 |
 | StringIO | 0.0% | `░░░░░░░░░░` | 0 | 0 | 78 | 30 |
@@ -229,7 +229,7 @@
 | Fiber | 0.0% | `░░░░░░░░░░` | 0 | 0 | 2 | 8 |
 | Thread | 0.0% | `░░░░░░░░░░` | 0 | 0 | 8 | 24 |
 
-<details><summary><b>Integer</b> 98.0% <code>██████████</code></summary>
+<details><summary><b>Integer</b> 94.0% <code>█████████░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -291,7 +291,7 @@
 | `to_f` | 🟢 済 | 1 / 1 |  |
 | `to_i` | 🟢 済 | 1 / 1 |  |
 | `to_int` | 🟢 済 | 1 / 1 |  |
-| `to_r` | 🟢 済 | 1 / 1 |  |
+| `to_r` | 🔴 未 | 0 / 1 | `p(x.to_r)` 組み込みメソッド `to_r` は spinelean の Ruby にありません |
 | `to_s` | 🟢 済 | 2 / 2 |  |
 | `truncate` | 🟢 済 | 2 / 2 |  |
 | `upto` | 🟢 済 | 1 / 1 |  |
@@ -308,7 +308,7 @@
 | `conjugate` | 🟢 済 | 1 / 1 |  |
 | `eql?` | 🟢 済 | 1 / 1 |  |
 | `finite?` | 🟢 済 | 1 / 1 |  |
-| `i` | 🟢 済 | 1 / 1 |  |
+| `i` | 🔴 未 | 0 / 1 | `p(x.i)` 組み込みメソッド `i` は spinelean の Ruby にありません |
 | `imag` | 🟢 済 | 1 / 1 |  |
 | `imaginary` | 🟢 済 | 1 / 1 |  |
 | `infinite?` | 🟢 済 | 1 / 1 |  |
@@ -317,13 +317,13 @@
 | `phase` | 🟢 済 | 1 / 1 |  |
 | `polar` | 🟢 済 | 1 / 1 |  |
 | `positive?` | 🟢 済 | 1 / 1 |  |
-| `quo` | 🟢 済 | 1 / 1 |  |
+| `quo` | 🔴 未 | 0 / 1 | `p(x.quo(5))` 意味論の対象外 |
 | `real` | 🟢 済 | 1 / 1 |  |
 | `real?` | 🟢 済 | 1 / 1 |  |
 | `rect` | 🟢 済 | 1 / 1 |  |
 | `rectangular` | 🟢 済 | 1 / 1 |  |
 | `step` | ⚪ Spinel で動かず | 0 / 0 | `p(x.step)` Spinel: 出力が CRuby と違う |
-| `to_c` | 🟢 済 | 1 / 1 |  |
+| `to_c` | 🔴 未 | 0 / 1 | `p(x.to_c)` 組み込みメソッド `to_c` は spinelean の Ruby にありません |
 | `to_json` | ⚪ 数えられず | 0 / 0 | `p(x.to_json)` CRuby 単体では例外になった |
 
 </details>
@@ -374,7 +374,7 @@
 | `to_f` | 🟢 済 | 1 / 1 |  |
 | `to_i` | 🟢 済 | 1 / 1 |  |
 | `to_int` | 🟢 済 | 1 / 1 |  |
-| `to_r` | 🔴 未 | 0 / 1 | `p(x.to_r)` 意味論の対象外 |
+| `to_r` | 🔴 未 | 0 / 1 | `p(x.to_r)` 組み込みメソッド `to_r` は spinelean の Ruby にありません |
 | `to_s` | 🟢 済 | 1 / 1 |  |
 | `truncate` | 🟢 済 | 2 / 2 |  |
 | `zero?` | 🟢 済 | 1 / 1 |  |
@@ -385,7 +385,7 @@
 | `conj` | 🟢 済 | 1 / 1 |  |
 | `conjugate` | 🟢 済 | 1 / 1 |  |
 | `div` | 🟢 済 | 1 / 1 |  |
-| `i` | 🔴 未 | 0 / 1 | `p(x.i)` 意味論の対象外 |
+| `i` | 🔴 未 | 0 / 1 | `p(x.i)` 組み込みメソッド `i` は spinelean の Ruby にありません |
 | `imag` | 🟢 済 | 1 / 1 |  |
 | `imaginary` | 🟢 済 | 1 / 1 |  |
 | `integer?` | 🟢 済 | 1 / 1 |  |
@@ -397,7 +397,7 @@
 | `rectangular` | 🟢 済 | 1 / 1 |  |
 | `remainder` | 🟢 済 | 1 / 1 |  |
 | `step` | ⚪ Spinel で動かず | 0 / 0 | `p(x.step)` Spinel: 出力が CRuby と違う |
-| `to_c` | 🔴 未 | 0 / 1 | `p(x.to_c)` 意味論の対象外 |
+| `to_c` | 🔴 未 | 0 / 1 | `p(x.to_c)` 組み込みメソッド `to_c` は spinelean の Ruby にありません |
 | `to_json` | ⚪ 数えられず | 0 / 0 | `p(x.to_json)` CRuby 単体では例外になった |
 
 </details>
@@ -516,10 +516,10 @@
 | `sum` | 🟢 済 | 2 / 2 |  |
 | `swapcase` | 🟢 済 | 1 / 1 |  |
 | `swapcase!` | 🟢 済 | 1 / 1 |  |
-| `to_c` | 🔴 未 | 0 / 1 | `p(x.to_c)` 意味論の対象外 |
+| `to_c` | 🔴 未 | 0 / 1 | `p(x.to_c)` 組み込みメソッド `to_c` は spinelean の Ruby にありません |
 | `to_f` | 🟢 済 | 1 / 1 |  |
 | `to_i` | 🟢 済 | 2 / 2 |  |
-| `to_r` | 🔴 未 | 0 / 1 | `p(x.to_r)` 意味論の対象外 |
+| `to_r` | 🔴 未 | 0 / 1 | `p(x.to_r)` 組み込みメソッド `to_r` は spinelean の Ruby にありません |
 | `to_s` | 🟢 済 | 1 / 1 |  |
 | `to_str` | 🟢 済 | 1 / 1 |  |
 | `to_sym` | 🟢 済 | 1 / 1 |  |
@@ -590,7 +590,7 @@
 
 </details>
 
-<details><summary><b>Array</b> 93.3% <code>█████████░</code></summary>
+<details><summary><b>Array</b> 94.7% <code>█████████░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -718,10 +718,10 @@
 | `grep_v` | 🟢 済 | 2 / 2 |  |
 | `group_by` | 🟢 済 | 1 / 1 |  |
 | `inject` | 🟢 済 | 1 / 1 |  |
-| `lazy` | 🔴 未 | 0 / 1 | `p((x.lazy).to_a)` 組み込みメソッド `lazy` は spinelean の Ruby にありません |
-| `max_by` | 🟡 一部 | 1 / 2 | `p((x.max_by(2)).to_a)` 意味論の対象外 |
+| `lazy` | 🟢 済 | 1 / 1 |  |
+| `max_by` | 🟢 済 | 2 / 2 |  |
 | `member?` | 🟢 済 | 1 / 1 |  |
-| `min_by` | 🟡 一部 | 1 / 2 | `p((x.min_by(2)).to_a)` 意味論の対象外 |
+| `min_by` | 🟢 済 | 2 / 2 |  |
 | `minmax_by` | 🟢 済 | 1 / 1 |  |
 | `partition` | 🟢 済 | 1 / 1 |  |
 | `reduce` | 🟢 済 | 1 / 1 |  |
@@ -735,7 +735,7 @@
 
 </details>
 
-<details><summary><b>Hash</b> 88.8% <code>█████████░</code></summary>
+<details><summary><b>Hash</b> 90.8% <code>█████████░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -836,12 +836,12 @@
 | `grep_v` | 🟢 済 | 2 / 2 |  |
 | `group_by` | 🔴 未 | 0 / 1 | `p(x.group_by { \|v\| v })` 意味論の対象外 |
 | `inject` | 🟢 済 | 1 / 1 |  |
-| `lazy` | 🔴 未 | 0 / 1 | `p((x.lazy).to_a)` 組み込みメソッド `lazy` は spinelean の Ruby にありません |
+| `lazy` | 🟢 済 | 1 / 1 |  |
 | `map` | 🟢 済 | 1 / 1 |  |
 | `max` | 🟢 済 | 2 / 2 |  |
-| `max_by` | 🟡 一部 | 1 / 2 | `p((x.max_by(1)).to_a)` 意味論の対象外 |
+| `max_by` | 🟢 済 | 2 / 2 |  |
 | `min` | 🟢 済 | 2 / 2 |  |
-| `min_by` | 🟡 一部 | 1 / 2 | `p((x.min_by(1)).to_a)` 意味論の対象外 |
+| `min_by` | 🟢 済 | 2 / 2 |  |
 | `minmax` | 🟢 済 | 1 / 1 |  |
 | `minmax_by` | 🟢 済 | 1 / 1 |  |
 | `none?` | 🟡 一部 | 2 / 3 | `p(x.none?({ c: 3 }))` 意味論の対象外 |
@@ -863,7 +863,7 @@
 
 </details>
 
-<details><summary><b>Range</b> 95.0% <code>██████████</code></summary>
+<details><summary><b>Range</b> 98.0% <code>██████████</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -920,10 +920,10 @@
 | `grep_v` | 🟢 済 | 2 / 2 |  |
 | `group_by` | 🟢 済 | 1 / 1 |  |
 | `inject` | 🟢 済 | 1 / 1 |  |
-| `lazy` | 🔴 未 | 0 / 1 | `p((x.lazy).to_a)` 組み込みメソッド `lazy` は spinelean の Ruby にありません |
+| `lazy` | 🟢 済 | 1 / 1 |  |
 | `map` | 🟢 済 | 1 / 1 |  |
-| `max_by` | 🟡 一部 | 1 / 2 | `p((x.max_by(2)).to_a)` 意味論の対象外 |
-| `min_by` | 🟡 一部 | 1 / 2 | `p((x.min_by(2)).to_a)` 意味論の対象外 |
+| `max_by` | 🟢 済 | 2 / 2 |  |
+| `min_by` | 🟢 済 | 2 / 2 |  |
 | `minmax_by` | 🟢 済 | 1 / 1 |  |
 | `none?` | 🟢 済 | 3 / 3 |  |
 | `one?` | 🟢 済 | 3 / 3 |  |
@@ -957,12 +957,12 @@
 | `nil?` | 🟢 済 | 1 / 1 |  |
 | `rationalize` | 🔴 未 | 0 / 2 | `p(x.rationalize)` 組み込みメソッド `rationalize` は spinelean の Ruby にありません |
 | `to_a` | 🟢 済 | 1 / 1 |  |
-| `to_c` | 🔴 未 | 0 / 1 | `p(x.to_c)` 意味論の対象外 |
+| `to_c` | 🔴 未 | 0 / 1 | `p(x.to_c)` 組み込みメソッド `to_c` は spinelean の Ruby にありません |
 | `to_f` | 🟢 済 | 1 / 1 |  |
 | `to_h` | 🟢 済 | 1 / 1 |  |
 | `to_i` | 🟢 済 | 1 / 1 |  |
 | `to_json` | ⚪ 数えられず | 0 / 0 | `p(x.to_json)` CRuby 単体では例外になった |
-| `to_r` | 🔴 未 | 0 / 1 | `p(x.to_r)` 意味論の対象外 |
+| `to_r` | 🔴 未 | 0 / 1 | `p(x.to_r)` 組み込みメソッド `to_r` は spinelean の Ruby にありません |
 | `to_s` | 🟢 済 | 1 / 1 |  |
 | `\|` | 🟢 済 | 1 / 1 |  |
 
@@ -1006,7 +1006,7 @@
 
 </details>
 
-<details><summary><b>Kernel</b> 93.8% <code>█████████░</code></summary>
+<details><summary><b>Kernel</b> 68.8% <code>███████░░░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -1014,15 +1014,15 @@
 | `Integer` | 🟢 済 | 1 / 1 |  |
 | `Float` | 🟢 済 | 1 / 1 |  |
 | `Array` | 🟢 済 | 1 / 1 |  |
-| `Rational` | 🟢 済 | 2 / 2 |  |
-| `Complex` | 🟢 済 | 2 / 2 |  |
+| `Rational` | 🔴 未 | 0 / 2 | `p(Rational(1))` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
+| `Complex` | 🔴 未 | 0 / 2 | `p(Complex(1))` Kernel のメソッド `Complex` は spinelean の Ruby にありません |
 | `puts` | 🟢 済 | 2 / 2 |  |
 | `print` | 🟡 一部 | 2 / 3 | `p(print())` 引数のない `print` は spinelean の Ruby にありません（`print` は `$_` を出し、`format` は ArgumentError） |
 | `p` | 🟢 済 | 3 / 3 |  |
 
 </details>
 
-<details><summary><b>Enumerator</b> 86.0% <code>█████████░</code></summary>
+<details><summary><b>Enumerator</b> 89.5% <code>█████████░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -1057,13 +1057,13 @@
 | `include?` | 🟢 済 | 1 / 1 |  |
 | `inject` | 🟢 済 | 1 / 1 |  |
 | `inspect` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `lazy` | 🔴 未 | 0 / 1 | `p((x.lazy).to_a)` 組み込みメソッド `lazy` は spinelean の Ruby にありません |
+| `lazy` | 🟢 済 | 1 / 1 |  |
 | `map` | 🟢 済 | 1 / 1 |  |
 | `max` | 🟡 一部 | 2 / 3 | `p(x.max { \|v\| v })` 意味論の対象外 |
-| `max_by` | 🟡 一部 | 1 / 2 | `p((x.max_by(1)).to_a)` 意味論の対象外 |
+| `max_by` | 🟢 済 | 2 / 2 |  |
 | `member?` | 🟢 済 | 1 / 1 |  |
 | `min` | 🟡 一部 | 2 / 3 | `p(x.min { \|v\| v })` 意味論の対象外 |
-| `min_by` | 🟡 一部 | 1 / 2 | `p((x.min_by(1)).to_a)` 意味論の対象外 |
+| `min_by` | 🟢 済 | 2 / 2 |  |
 | `minmax` | 🟢 済 | 1 / 1 |  |
 | `minmax_by` | 🟢 済 | 1 / 1 |  |
 | `next` | 🟢 済 | 1 / 1 |  |
@@ -1143,7 +1143,7 @@
 | `include?` | 🟢 済 | 1 / 1 |  |
 | `inject` | 🟢 済 | 1 / 1 |  |
 | `inspect` | 🟢 済 | 1 / 1 |  |
-| `lazy` | 🔴 未 | 0 / 1 | `p((x.lazy).to_a)` 組み込みメソッド `lazy` は spinelean の Ruby にありません |
+| `lazy` | 🔴 未 | 0 / 1 | `p((x.lazy).to_a)` 意味論の対象外 |
 | `length` | 🟢 済 | 1 / 1 |  |
 | `map` | 🟢 済 | 1 / 1 |  |
 | `max` | 🟡 一部 | 2 / 3 | `p(x.max { \|v\| v })` 意味論の対象外 |
@@ -1253,122 +1253,122 @@
 
 </details>
 
-<details><summary><b>Complex</b> 77.1% <code>████████░░</code></summary>
+<details><summary><b>Complex</b> 0.0% <code>░░░░░░░░░░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
-| `*` | 🟢 済 | 1 / 1 |  |
+| `*` | 🔴 未 | 0 / 1 | `p(x * Complex(3, 4))` Kernel のメソッド `Complex` は spinelean の Ruby にありません |
 | `**` | ⚪ Spinel で動かず | 0 / 0 | `p(x ** Complex(3, 4))` Spinel: 出力が CRuby と違う |
-| `+` | 🟢 済 | 1 / 1 |  |
-| `+@` | 🟢 済 | 1 / 1 |  |
-| `-` | 🟢 済 | 1 / 1 |  |
-| `-@` | 🟢 済 | 1 / 1 |  |
+| `+` | 🔴 未 | 0 / 1 | `p(x + Complex(3, 4))` Kernel のメソッド `Complex` は spinelean の Ruby にありません |
+| `+@` | 🔴 未 | 0 / 1 | `p(+x)` Kernel のメソッド `Complex` は spinelean の Ruby にありません |
+| `-` | 🔴 未 | 0 / 1 | `p(x - Complex(3, 4))` Kernel のメソッド `Complex` は spinelean の Ruby にありません |
+| `-@` | 🔴 未 | 0 / 1 | `p(-x)` Kernel のメソッド `Complex` は spinelean の Ruby にありません |
 | `/` | ⚪ Spinel で動かず | 0 / 0 | `p(x / Complex(3, 4))` Spinel: 出力が CRuby と違う |
-| `<=>` | 🟢 済 | 1 / 1 |  |
-| `==` | 🟢 済 | 1 / 1 |  |
-| `abs` | 🔴 未 | 0 / 1 | `p(x.abs)` 意味論の対象外 |
-| `abs2` | 🟢 済 | 1 / 1 |  |
-| `angle` | 🔴 未 | 0 / 1 | `p(x.angle)` 意味論の対象外 |
-| `arg` | 🔴 未 | 0 / 1 | `p(x.arg)` 意味論の対象外 |
-| `coerce` | 🔴 未 | 0 / 1 | `p(x.coerce(Complex(3, 4)))` 意味論の対象外 |
-| `conj` | 🟢 済 | 1 / 1 |  |
-| `conjugate` | 🟢 済 | 1 / 1 |  |
-| `denominator` | 🟢 済 | 1 / 1 |  |
-| `eql?` | 🟢 済 | 1 / 1 |  |
-| `fdiv` | 🔴 未 | 0 / 1 | `p(x.fdiv(Complex(3, 4)))` 意味論の対象外 |
-| `finite?` | 🟢 済 | 1 / 1 |  |
-| `imag` | 🟢 済 | 1 / 1 |  |
-| `imaginary` | 🟢 済 | 1 / 1 |  |
-| `infinite?` | 🟢 済 | 1 / 1 |  |
-| `inspect` | 🟢 済 | 1 / 1 |  |
-| `integer?` | 🟢 済 | 1 / 1 |  |
-| `magnitude` | 🔴 未 | 0 / 1 | `p(x.magnitude)` 意味論の対象外 |
-| `nonzero?` | 🟢 済 | 1 / 1 |  |
-| `numerator` | 🟢 済 | 1 / 1 |  |
-| `phase` | 🔴 未 | 0 / 1 | `p(x.phase)` 意味論の対象外 |
-| `polar` | 🔴 未 | 0 / 1 | `p(x.polar)` 意味論の対象外 |
+| `<=>` | 🔴 未 | 0 / 1 | `p(x <=> Complex(3, 4))` Kernel のメソッド `Complex` は spinelean の Ruby にありません |
+| `==` | 🔴 未 | 0 / 1 | `p(x == Complex(3, 4))` Kernel のメソッド `Complex` は spinelean の Ruby にありません |
+| `abs` | 🔴 未 | 0 / 1 | `p(x.abs)` Kernel のメソッド `Complex` は spinelean の Ruby にありません |
+| `abs2` | 🔴 未 | 0 / 1 | `p(x.abs2)` Kernel のメソッド `Complex` は spinelean の Ruby にありません |
+| `angle` | 🔴 未 | 0 / 1 | `p(x.angle)` Kernel のメソッド `Complex` は spinelean の Ruby にありません |
+| `arg` | 🔴 未 | 0 / 1 | `p(x.arg)` Kernel のメソッド `Complex` は spinelean の Ruby にありません |
+| `coerce` | 🔴 未 | 0 / 1 | `p(x.coerce(Complex(3, 4)))` Kernel のメソッド `Complex` は spinelean の Ruby にありません |
+| `conj` | 🔴 未 | 0 / 1 | `p(x.conj)` Kernel のメソッド `Complex` は spinelean の Ruby にありません |
+| `conjugate` | 🔴 未 | 0 / 1 | `p(x.conjugate)` Kernel のメソッド `Complex` は spinelean の Ruby にありません |
+| `denominator` | 🔴 未 | 0 / 1 | `p(x.denominator)` Kernel のメソッド `Complex` は spinelean の Ruby にありません |
+| `eql?` | 🔴 未 | 0 / 1 | `p(x.eql?(Complex(3, 4)))` Kernel のメソッド `Complex` は spinelean の Ruby にありません |
+| `fdiv` | 🔴 未 | 0 / 1 | `p(x.fdiv(Complex(3, 4)))` Kernel のメソッド `Complex` は spinelean の Ruby にありません |
+| `finite?` | 🔴 未 | 0 / 1 | `p(x.finite?)` Kernel のメソッド `Complex` は spinelean の Ruby にありません |
+| `imag` | 🔴 未 | 0 / 1 | `p(x.imag)` Kernel のメソッド `Complex` は spinelean の Ruby にありません |
+| `imaginary` | 🔴 未 | 0 / 1 | `p(x.imaginary)` Kernel のメソッド `Complex` は spinelean の Ruby にありません |
+| `infinite?` | 🔴 未 | 0 / 1 | `p(x.infinite?)` Kernel のメソッド `Complex` は spinelean の Ruby にありません |
+| `inspect` | 🔴 未 | 0 / 1 | `p(x.inspect)` Kernel のメソッド `Complex` は spinelean の Ruby にありません |
+| `integer?` | 🔴 未 | 0 / 1 | `p(x.integer?)` Kernel のメソッド `Complex` は spinelean の Ruby にありません |
+| `magnitude` | 🔴 未 | 0 / 1 | `p(x.magnitude)` Kernel のメソッド `Complex` は spinelean の Ruby にありません |
+| `nonzero?` | 🔴 未 | 0 / 1 | `p(x.nonzero?)` Kernel のメソッド `Complex` は spinelean の Ruby にありません |
+| `numerator` | 🔴 未 | 0 / 1 | `p(x.numerator)` Kernel のメソッド `Complex` は spinelean の Ruby にありません |
+| `phase` | 🔴 未 | 0 / 1 | `p(x.phase)` Kernel のメソッド `Complex` は spinelean の Ruby にありません |
+| `polar` | 🔴 未 | 0 / 1 | `p(x.polar)` Kernel のメソッド `Complex` は spinelean の Ruby にありません |
 | `quo` | ⚪ Spinel で動かず | 0 / 0 | `p(x.quo(Complex(3, 4)))` Spinel: 出力が CRuby と違う |
 | `rationalize` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `real` | 🟢 済 | 1 / 1 |  |
-| `real?` | 🟢 済 | 1 / 1 |  |
-| `rect` | 🟢 済 | 1 / 1 |  |
-| `rectangular` | 🟢 済 | 1 / 1 |  |
-| `to_c` | 🟢 済 | 1 / 1 |  |
+| `real` | 🔴 未 | 0 / 1 | `p(x.real)` Kernel のメソッド `Complex` は spinelean の Ruby にありません |
+| `real?` | 🔴 未 | 0 / 1 | `p(x.real?)` Kernel のメソッド `Complex` は spinelean の Ruby にありません |
+| `rect` | 🔴 未 | 0 / 1 | `p(x.rect)` Kernel のメソッド `Complex` は spinelean の Ruby にありません |
+| `rectangular` | 🔴 未 | 0 / 1 | `p(x.rectangular)` Kernel のメソッド `Complex` は spinelean の Ruby にありません |
+| `to_c` | 🔴 未 | 0 / 1 | `p(x.to_c)` Kernel のメソッド `Complex` は spinelean の Ruby にありません |
 | `to_f` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `to_i` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `to_int` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `to_r` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `to_s` | 🟢 済 | 1 / 1 |  |
-| `zero?` | 🟢 済 | 1 / 1 |  |
+| `to_s` | 🔴 未 | 0 / 1 | `p(x.to_s)` Kernel のメソッド `Complex` は spinelean の Ruby にありません |
+| `zero?` | 🔴 未 | 0 / 1 | `p(x.zero?)` Kernel のメソッド `Complex` は spinelean の Ruby にありません |
 
 </details>
 
-<details><summary><b>Rational</b> 95.3% <code>██████████</code></summary>
+<details><summary><b>Rational</b> 0.0% <code>░░░░░░░░░░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
-| `%` | 🟢 済 | 1 / 1 |  |
-| `*` | 🟢 済 | 1 / 1 |  |
-| `**` | 🔴 未 | 0 / 1 | `p(x ** Rational(1, 2))` 意味論の対象外 |
-| `+` | 🟢 済 | 1 / 1 |  |
-| `+@` | 🟢 済 | 1 / 1 |  |
-| `-` | 🟢 済 | 1 / 1 |  |
-| `-@` | 🟢 済 | 1 / 1 |  |
-| `/` | 🟢 済 | 1 / 1 |  |
-| `<` | 🟢 済 | 1 / 1 |  |
-| `<=` | 🟢 済 | 1 / 1 |  |
-| `<=>` | 🟢 済 | 1 / 1 |  |
-| `==` | 🟢 済 | 1 / 1 |  |
-| `>` | 🟢 済 | 1 / 1 |  |
-| `>=` | 🟢 済 | 1 / 1 |  |
-| `abs` | 🟢 済 | 1 / 1 |  |
-| `abs2` | 🟢 済 | 1 / 1 |  |
-| `angle` | 🟢 済 | 1 / 1 |  |
-| `arg` | 🟢 済 | 1 / 1 |  |
-| `between?` | 🟢 済 | 1 / 1 |  |
-| `ceil` | 🟢 済 | 2 / 2 |  |
-| `clamp` | 🟢 済 | 1 / 1 |  |
-| `coerce` | 🟢 済 | 1 / 1 |  |
-| `conj` | 🟢 済 | 1 / 1 |  |
-| `conjugate` | 🟢 済 | 1 / 1 |  |
-| `denominator` | 🟢 済 | 1 / 1 |  |
-| `div` | 🟢 済 | 1 / 1 |  |
-| `divmod` | 🟢 済 | 1 / 1 |  |
-| `eql?` | 🟢 済 | 1 / 1 |  |
-| `fdiv` | 🟢 済 | 1 / 1 |  |
-| `finite?` | 🟢 済 | 1 / 1 |  |
-| `floor` | 🟢 済 | 2 / 2 |  |
+| `%` | 🔴 未 | 0 / 1 | `p(x % Rational(1, 2))` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
+| `*` | 🔴 未 | 0 / 1 | `p(x * Rational(1, 2))` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
+| `**` | 🔴 未 | 0 / 1 | `p(x ** Rational(1, 2))` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
+| `+` | 🔴 未 | 0 / 1 | `p(x + Rational(1, 2))` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
+| `+@` | 🔴 未 | 0 / 1 | `p(+x)` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
+| `-` | 🔴 未 | 0 / 1 | `p(x - Rational(1, 2))` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
+| `-@` | 🔴 未 | 0 / 1 | `p(-x)` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
+| `/` | 🔴 未 | 0 / 1 | `p(x / Rational(1, 2))` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
+| `<` | 🔴 未 | 0 / 1 | `p(x < Rational(1, 2))` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
+| `<=` | 🔴 未 | 0 / 1 | `p(x <= Rational(1, 2))` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
+| `<=>` | 🔴 未 | 0 / 1 | `p(x <=> Rational(1, 2))` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
+| `==` | 🔴 未 | 0 / 1 | `p(x == Rational(1, 2))` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
+| `>` | 🔴 未 | 0 / 1 | `p(x > Rational(1, 2))` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
+| `>=` | 🔴 未 | 0 / 1 | `p(x >= Rational(1, 2))` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
+| `abs` | 🔴 未 | 0 / 1 | `p(x.abs)` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
+| `abs2` | 🔴 未 | 0 / 1 | `p(x.abs2)` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
+| `angle` | 🔴 未 | 0 / 1 | `p(x.angle)` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
+| `arg` | 🔴 未 | 0 / 1 | `p(x.arg)` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
+| `between?` | 🔴 未 | 0 / 1 | `p(x.between?(Rational(1, 2), 2))` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
+| `ceil` | 🔴 未 | 0 / 2 | `p(x.ceil)` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
+| `clamp` | 🔴 未 | 0 / 1 | `p(x.clamp(Rational(1, 2), 2))` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
+| `coerce` | 🔴 未 | 0 / 1 | `p(x.coerce(Rational(1, 2)))` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
+| `conj` | 🔴 未 | 0 / 1 | `p(x.conj)` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
+| `conjugate` | 🔴 未 | 0 / 1 | `p(x.conjugate)` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
+| `denominator` | 🔴 未 | 0 / 1 | `p(x.denominator)` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
+| `div` | 🔴 未 | 0 / 1 | `p(x.div(Rational(1, 2)))` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
+| `divmod` | 🔴 未 | 0 / 1 | `p(x.divmod(Rational(1, 2)))` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
+| `eql?` | 🔴 未 | 0 / 1 | `p(x.eql?(Rational(1, 2)))` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
+| `fdiv` | 🔴 未 | 0 / 1 | `p(x.fdiv(Rational(1, 2)))` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
+| `finite?` | 🔴 未 | 0 / 1 | `p(x.finite?)` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
+| `floor` | 🔴 未 | 0 / 2 | `p(x.floor)` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
 | `i` | ⚪ Spinel で動かず | 0 / 0 | `p(x.i)` Spinel: 出力が CRuby と違う |
-| `imag` | 🟢 済 | 1 / 1 |  |
-| `imaginary` | 🟢 済 | 1 / 1 |  |
-| `infinite?` | 🟢 済 | 1 / 1 |  |
-| `inspect` | 🟢 済 | 1 / 1 |  |
-| `integer?` | 🟢 済 | 1 / 1 |  |
-| `magnitude` | 🟢 済 | 1 / 1 |  |
-| `modulo` | 🟢 済 | 1 / 1 |  |
-| `negative?` | 🟢 済 | 1 / 1 |  |
-| `nonzero?` | 🟢 済 | 1 / 1 |  |
-| `numerator` | 🟢 済 | 1 / 1 |  |
-| `phase` | 🟢 済 | 1 / 1 |  |
-| `polar` | 🟢 済 | 1 / 1 |  |
-| `positive?` | 🟢 済 | 1 / 1 |  |
-| `quo` | 🟢 済 | 1 / 1 |  |
-| `rationalize` | 🔴 未 | 0 / 2 | `p(x.rationalize)` 組み込みメソッド `rationalize` は spinelean の Ruby にありません |
-| `real` | 🟢 済 | 1 / 1 |  |
-| `real?` | 🟢 済 | 1 / 1 |  |
-| `rect` | 🟢 済 | 1 / 1 |  |
-| `rectangular` | 🟢 済 | 1 / 1 |  |
-| `remainder` | 🟢 済 | 1 / 1 |  |
-| `round` | 🟢 済 | 2 / 2 |  |
+| `imag` | 🔴 未 | 0 / 1 | `p(x.imag)` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
+| `imaginary` | 🔴 未 | 0 / 1 | `p(x.imaginary)` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
+| `infinite?` | 🔴 未 | 0 / 1 | `p(x.infinite?)` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
+| `inspect` | 🔴 未 | 0 / 1 | `p(x.inspect)` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
+| `integer?` | 🔴 未 | 0 / 1 | `p(x.integer?)` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
+| `magnitude` | 🔴 未 | 0 / 1 | `p(x.magnitude)` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
+| `modulo` | 🔴 未 | 0 / 1 | `p(x.modulo(Rational(1, 2)))` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
+| `negative?` | 🔴 未 | 0 / 1 | `p(x.negative?)` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
+| `nonzero?` | 🔴 未 | 0 / 1 | `p(x.nonzero?)` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
+| `numerator` | 🔴 未 | 0 / 1 | `p(x.numerator)` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
+| `phase` | 🔴 未 | 0 / 1 | `p(x.phase)` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
+| `polar` | 🔴 未 | 0 / 1 | `p(x.polar)` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
+| `positive?` | 🔴 未 | 0 / 1 | `p(x.positive?)` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
+| `quo` | 🔴 未 | 0 / 1 | `p(x.quo(Rational(1, 2)))` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
+| `rationalize` | 🔴 未 | 0 / 2 | `p(x.rationalize)` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
+| `real` | 🔴 未 | 0 / 1 | `p(x.real)` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
+| `real?` | 🔴 未 | 0 / 1 | `p(x.real?)` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
+| `rect` | 🔴 未 | 0 / 1 | `p(x.rect)` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
+| `rectangular` | 🔴 未 | 0 / 1 | `p(x.rectangular)` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
+| `remainder` | 🔴 未 | 0 / 1 | `p(x.remainder(Rational(1, 2)))` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
+| `round` | 🔴 未 | 0 / 2 | `p(x.round)` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
 | `step` | ⚪ Spinel で動かず | 0 / 0 | `p(x.step)` Spinel: NoMethodError |
 | `to_c` | ⚪ Spinel で動かず | 0 / 0 | `p(x.to_c)` Spinel: 出力が CRuby と違う |
-| `to_f` | 🟢 済 | 1 / 1 |  |
-| `to_i` | 🟢 済 | 1 / 1 |  |
-| `to_int` | 🟢 済 | 1 / 1 |  |
-| `to_r` | 🟢 済 | 1 / 1 |  |
-| `to_s` | 🟢 済 | 1 / 1 |  |
-| `truncate` | 🟢 済 | 2 / 2 |  |
-| `zero?` | 🟢 済 | 1 / 1 |  |
+| `to_f` | 🔴 未 | 0 / 1 | `p(x.to_f)` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
+| `to_i` | 🔴 未 | 0 / 1 | `p(x.to_i)` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
+| `to_int` | 🔴 未 | 0 / 1 | `p(x.to_int)` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
+| `to_r` | 🔴 未 | 0 / 1 | `p(x.to_r)` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
+| `to_s` | 🔴 未 | 0 / 1 | `p(x.to_s)` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
+| `truncate` | 🔴 未 | 0 / 2 | `p(x.truncate)` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
+| `zero?` | 🔴 未 | 0 / 1 | `p(x.zero?)` Kernel のメソッド `Rational` は spinelean の Ruby にありません |
 
 </details>
 
@@ -1442,7 +1442,7 @@
 | `intersection` | 🟢 済 | 1 / 1 |  |
 | `join` | 🟢 済 | 1 / 1 |  |
 | `keep_if` | 🟢 済 | 1 / 1 |  |
-| `lazy` | 🔴 未 | 0 / 1 | `p((x.lazy).to_a)` 組み込みメソッド `lazy` は spinelean の Ruby にありません |
+| `lazy` | 🔴 未 | 0 / 1 | `p((x.lazy).to_a)` 意味論の対象外 |
 | `length` | 🟢 済 | 1 / 1 |  |
 | `map` | 🟢 済 | 1 / 1 |  |
 | `map!` | 🟢 済 | 1 / 1 |  |
