@@ -16,7 +16,7 @@ theorem builtinEnumTarget_arrLazyE :
   with_unfolding_all rfl
 
 theorem builtinEnumTarget_arrLazyY :
-    builtinEnumTarget? (blockName "Array#%lazy_y") = some (enumMethod "Array" lazyYName [] [] lazyYE, true) := by
+    builtinEnumTarget? (blockName "Array#%lazy_y") = some (enumMethod "Array" lazyYName [] [] (lazyYE false), true) := by
   with_unfolding_all rfl
 
 theorem builtinEnumTarget_arrByNToA :
@@ -35,17 +35,16 @@ theorem arr_lazy_enumr {ms : Methods} {k a b : Nat} {c : Ctx} {st : St} (hms : E
   simp [dispatch, dispatchO]
   rw [table_succ]
   simp [invokeO, methodKey, h1, h2, h3, procCallName, builtinEnumTarget_arrLazyE, invokeBuiltinO, invokeDefO,
-    enumMethod, lazyEE]
+    enumMethod]
   have hpr : (lazyEE).hasProcRet = false := by decide
-  simp only [lazyEE] at hpr
   simp only [hpr, withHomeO_false]
   have hn : "NilClass" ∈ classAncestors Value.nil.className := by decide
   have he : "Enumerator" ∉ classAncestors (Value.ref "Array" a).className := by
     simp only [Value.className]; decide
   have ha : "Array" ∈ classAncestors (Value.ref "Array" a).className := by
     simp only [Value.className]; decide
-  simp [denote, rubym, selfVal, evalSelf, liftE, List.lookup, selfKey, denoteArgs_cons, denoteArgs_nil, dispatch, dispatchO, hb,
-    cmpA, arraySendO, arrIndex, normIndex, Env.set, List.filter, enumS, caseO, caseSelect, lazyYName, patsMatch, pickM, denoteList, CasePat.eval, caseEq, isAM, assign, var, symLit, evalBinOp, isAVH, reservedClassNames, isAV, hn, he, ha, newObj, ctorName, methodKey, bindO]
+  simp [lazyEE, denote, rubym, selfVal, evalSelf, liftE, List.lookup, selfKey, denoteArgs_cons, denoteArgs_nil, dispatch, dispatchO, hb,
+    cmpA, arraySendO, arrIndex, normIndex, Env.set, List.filter, enumS, caseO, caseSelect, lazyYName, lazyY2Name, lazyMkE, patsMatch, pickM, denoteList, CasePat.eval, caseEq, isAM, assign, var, symLit, evalBinOp, isAVH, reservedClassNames, isAV, hn, he, ha, newObj, ctorName, methodKey, bindO]
   simp only [table_succ]
   simp [invokeO, h4, h5, h6, procCallName, builtinEnumTarget_enumrInit, invokeBuiltinO, invokeDefO, enumrInitM]
   have hpr2 : ((Expr.assign ctorKey ((Expr.var ctorKey).send "%alloc" [])).seq

@@ -12,7 +12,8 @@ namespace SpinelSem
 /-- `enumrPlainSizeE` の `case` のパターン（覚えたメソッドの名前）。 -/
 def enumrSizePats : List (List CasePat) :=
   [[.sym "%chunk_y", .sym "%chunk_while_y", .sym "%slice_when_y", .sym "step"], [.sym "times"], [.sym "upto"],
-   [.sym "downto"], [.sym "each_char"], [.sym "each_slice"], [.sym "each_cons"], [.sym "reverse_each"]]
+   [.sym "downto"], [.sym "each_char"], [.sym "each_slice"], [.sym "each_cons"], [.sym "reverse_each"],
+   [.sym "%lazy_y", .sym "%lazy_y2", .sym "%lazy_eager"]]
 
 /-- `enumrPlainSizeE` の `case` の枝（最後はどれにも当たらないとき）。 -/
 def enumrSizeBodies : List Expr :=
@@ -22,14 +23,14 @@ def enumrSizeBodies : List Expr :=
 
 theorem enumrPlainSizeE_eq : enumrPlainSizeE = .caseWhen (.ivar enumrMeth) enumrSizePats enumrSizeBodies := rfl
 
-theorem enumrSizeBodies_length : enumrSizeBodies.length = 9 := rfl
+theorem enumrSizeBodies_length : enumrSizeBodies.length = 10 := rfl
 
-theorem pickM_enumrSizeBodies (call : Callee) (j : Nat) (hj : j < 9) :
+theorem pickM_enumrSizeBodies (call : Callee) (j : Nat) (hj : j < 10) :
     pickM (denoteList call enumrSizeBodies) j = denote call (enumrSizeBodies[j]'(by rw [enumrSizeBodies_length]; exact hj)) := by
   have := pickM_denoteList_append call enumrSizeBodies [] j (by rw [enumrSizeBodies_length]; exact hj)
   simpa using this
 
-theorem enumrSizeBodies_8 : enumrSizeBodies[8]'(by rw [enumrSizeBodies_length]; decide) = enumrRecvSizeE := rfl
+theorem enumrSizeBodies_9 : enumrSizeBodies[9]'(by rw [enumrSizeBodies_length]; decide) = enumrRecvSizeE := rfl
 
 /-- `size` を呼んだときに本体を評価する状態（self だけの環境）。 -/
 def enumrSizeSt (a : Nat) (st : St) : St :=
@@ -55,11 +56,11 @@ theorem enumr_size_arr_body {ms : Methods} {k a w : Nat} {fs : List (String × V
     {c : Ctx} {st : St}
     (hf : fieldsGet st.heap a = some fs) (hrecv : Env.lookup fs enumrRecv = .ref "Array" w)
     (hmeth : Env.lookup fs enumrMeth = .sym f)
-    (hsel : caseSelect c.mode (.sym f) enumrSizePats = .ok 8) (hw : arrGet st.heap w = some xs) :
+    (hsel : caseSelect c.mode (.sym f) enumrSizePats = .ok 9) (hw : arrGet st.heap w = some xs) :
     denote (table ms (k + 1)) enumrPlainSizeE c (enumrSizeSt a st) = (.ok (.int xs.length), enumrSizeSt a st) := by
   rw [enumrPlainSizeE_eq]
   simp [denote, rubym, ivar, ivarO, curRef, enumrSizeSt, selfKey, ctorKey, List.lookup, hf, hmeth]
-  simp only [hsel, caseO, pickM_enumrSizeBodies _ 8 (by decide), enumrSizeBodies_8]
+  simp only [hsel, caseO, pickM_enumrSizeBodies _ 9 (by decide), enumrSizeBodies_9]
   simp [enumrRecvSizeE, denote, rubym, ivar, ivarO, curRef, selfKey, ctorKey, List.lookup, hf, hrecv, isAVH, isAV,
     Value.className, classAncestors, objectTail, reservedClassNames, denoteArgs_nil, dispatch_array, arraySendO, hw]
 
@@ -68,7 +69,7 @@ theorem enumr_size_arr {ms : Methods} {k a w : Nat} {fs : List (String × Value)
     {c : Ctx} {st : St} (hms : NoDef ms "Enumerator#size")
     (hf : fieldsGet st.heap a = some fs) (hrecv : Env.lookup fs enumrRecv = .ref "Array" w)
     (hmeth : Env.lookup fs enumrMeth = .sym f) (hfa : f ≠ aseqName)
-    (hsel : caseSelect c.mode (.sym f) enumrSizePats = .ok 8) (hw : arrGet st.heap w = some xs) :
+    (hsel : caseSelect c.mode (.sym f) enumrSizePats = .ok 9) (hw : arrGet st.heap w = some xs) :
     table ms (k + 2) "Enumerator#size" [.ref "Enumerator" a] c st = (.ok (.int xs.length), st) := by
   rw [enumr_size_plain hms hf hmeth hfa (enumr_size_arr_body hf hrecv hmeth hsel hw)]
   simp [enumrSizeSt]

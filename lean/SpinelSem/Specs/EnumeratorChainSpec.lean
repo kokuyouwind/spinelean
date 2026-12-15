@@ -119,7 +119,7 @@ theorem window_count_call (k pa : Nat) (xs : List Value) (w : Int) (c : Ctx) (st
                      frames := st.frames }
     have hg1' : fieldsGet (enumrSizeSt (st.heap ++ [HeapObj.fields fs1]).length S3).heap st.heap.length = some g1 :=
       fieldsGet_append_list hg1 [HeapObj.fields fs2]
-    have hsel : caseSelect c.mode (.sym "each") enumrSizePats = .ok 8 := by cases c.mode <;> rfl
+    have hsel : caseSelect c.mode (.sym "each") enumrSizePats = .ok 9 := by cases c.mode <;> rfl
     have hxs : arrGet (enumrSizeSt (st.heap ++ [HeapObj.fields fs1]).length S3).heap pa = some xs :=
       arrGet_append_list (arrGet_append_list ha _) _
     erw [enumr_cons_size_enumr (k := k + 2) (m := xs.length) (st := S3) (ecMs_nodef _ (by simp)) hg2 hr2 hm2 ha2
