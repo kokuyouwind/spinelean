@@ -7,7 +7,7 @@
 | | 割合 | | 🟢 | 🟡 | 🔴 | ⚪ |
 | --- | ---: | --- | ---: | ---: | ---: | ---: |
 | 文法要素 | 76.7% | `████████░░` | 64 | 0 | 20 | 2 |
-| クラスとメソッド | 72.1% | `███████░░░` | 856 | 51 | 334 | 157 |
+| クラスとメソッド | 72.3% | `███████░░░` | 859 | 52 | 330 | 157 |
 
 ## 文法要素
 
@@ -201,9 +201,9 @@
 | | 割合 | | 🟢 | 🟡 | 🔴 | ⚪ |
 | --- | ---: | --- | ---: | ---: | ---: | ---: |
 | Integer | 94.0% | `█████████░` | 85 | 0 | 5 | 2 |
-| Float | 91.4% | `█████████░` | 60 | 0 | 5 | 2 |
-| String | 90.3% | `█████████░` | 114 | 8 | 7 | 10 |
-| Symbol | 97.1% | `██████████` | 32 | 0 | 1 | 2 |
+| Float | 92.9% | `█████████░` | 61 | 0 | 4 | 2 |
+| String | 91.4% | `█████████░` | 115 | 9 | 5 | 10 |
+| Symbol | 100.0% | `██████████` | 33 | 0 | 0 | 2 |
 | Array | 93.3% | `█████████░` | 121 | 6 | 5 | 6 |
 | Hash | 88.8% | `█████████░` | 96 | 11 | 6 | 8 |
 | Range | 95.0% | `██████████` | 66 | 4 | 1 | 4 |
@@ -328,13 +328,13 @@
 
 </details>
 
-<details><summary><b>Float</b> 91.4% <code>█████████░</code></summary>
+<details><summary><b>Float</b> 92.9% <code>█████████░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
 | `%` | 🟢 済 | 1 / 1 |  |
 | `*` | 🟢 済 | 1 / 1 |  |
-| `**` | 🔴 未 | 0 / 1 | `p(x ** 1.5)` 意味論の対象外 |
+| `**` | 🟢 済 | 1 / 1 |  |
 | `+` | 🟢 済 | 1 / 1 |  |
 | `-` | 🟢 済 | 1 / 1 |  |
 | `-@` | 🟢 済 | 1 / 1 |  |
@@ -402,7 +402,7 @@
 
 </details>
 
-<details><summary><b>String</b> 90.3% <code>█████████░</code></summary>
+<details><summary><b>String</b> 91.4% <code>█████████░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -461,7 +461,7 @@
 | `empty?` | 🟢 済 | 1 / 1 |  |
 | `encode` | 🟢 済 | 1 / 1 |  |
 | `encode!` | 🟢 済 | 1 / 1 |  |
-| `encoding` | 🔴 未 | 0 / 1 | `p(x.encoding)` 組み込みメソッド `encoding` は spinelean の Ruby にありません |
+| `encoding` | 🔴 未 | 0 / 1 | `p(x.encoding)` 意味論の対象外 |
 | `end_with?` | 🟢 済 | 3 / 3 |  |
 | `eql?` | 🟢 済 | 1 / 1 |  |
 | `force_encoding` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
@@ -531,8 +531,8 @@
 | `unicode_normalize` | ⚪ Spinel で動かず | 0 / 0 | `p(x.unicode_normalize)` Spinel: コンパイルできない: spinel: 1 refusal, nothing written |
 | `unicode_normalize!` | ⚪ Spinel で動かず | 0 / 0 | `p(x.unicode_normalize!)` Spinel: コンパイルできない: spinel: 1 refusal, nothing written |
 | `unicode_normalized?` | ⚪ Spinel で動かず | 0 / 0 | `p(x.unicode_normalized?)` Spinel: コンパイルできない: spinel: 1 refusal, nothing written |
-| `unpack` | 🔴 未 | 0 / 2 | `p(x.unpack("l"))` 組み込みメソッド `unpack` は spinelean の Ruby にありません |
-| `unpack1` | 🔴 未 | 0 / 1 | `p(x.unpack1("l"))` 組み込みメソッド `unpack1` は spinelean の Ruby にありません |
+| `unpack` | 🟡 一部 | 1 / 2 | `p(x.unpack("l") { \|v\| v })` 意味論の対象外 |
+| `unpack1` | 🟢 済 | 1 / 1 |  |
 | `upcase` | 🟢 済 | 1 / 1 |  |
 | `upcase!` | 🟢 済 | 1 / 1 |  |
 | `upto` | 🟡 一部 | 1 / 2 | `p((x.upto("l")).to_a)` 意味論の対象外 |
@@ -548,7 +548,7 @@
 
 </details>
 
-<details><summary><b>Symbol</b> 97.1% <code>██████████</code></summary>
+<details><summary><b>Symbol</b> 100.0% <code>██████████</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -562,7 +562,7 @@
 | `casecmp?` | 🟢 済 | 1 / 1 |  |
 | `downcase` | 🟢 済 | 1 / 1 |  |
 | `empty?` | 🟢 済 | 1 / 1 |  |
-| `encoding` | 🔴 未 | 0 / 1 | `p(x.encoding)` 組み込みメソッド `encoding` は spinelean の Ruby にありません |
+| `encoding` | 🟢 済 | 1 / 1 |  |
 | `end_with?` | 🟢 済 | 2 / 2 |  |
 | `id2name` | 🟢 済 | 1 / 1 |  |
 | `inspect` | 🟢 済 | 1 / 1 |  |
@@ -1205,7 +1205,7 @@
 | `===` | 🟢 済 | 1 / 1 |  |
 | `=~` | 🟢 済 | 1 / 1 |  |
 | `casefold?` | 🟢 済 | 1 / 1 |  |
-| `encoding` | 🔴 未 | 0 / 1 | `p(x.encoding)` 組み込みメソッド `encoding` は spinelean の Ruby にありません |
+| `encoding` | 🔴 未 | 0 / 1 | `p(x.encoding)` 意味論の対象外 |
 | `eql?` | 🟢 済 | 1 / 1 |  |
 | `fixed_encoding?` | 🟢 済 | 1 / 1 |  |
 | `inspect` | 🟢 済 | 1 / 1 |  |
