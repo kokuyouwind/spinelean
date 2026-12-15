@@ -5,6 +5,8 @@ import SpinelSem.PredIndexLemmas
 import SpinelSem.DropWhileLemmas
 import SpinelSem.EnumMoreLemmas
 import SpinelSem.NumMixLemmas
+import SpinelSem.ComparableLemmas
+import SpinelSem.EnumerableLemmas
 
 /-!
 # tests/programs/enumerable_defs.rb の定理
@@ -648,5 +650,360 @@ theorem drop_while_eq_builtin (ms : Methods) (hn : ms.find? (blockName "__enum_d
       table ms (k' + 2) (blockName (methodKey "Array" "drop_while")) [.ref "Array" b] c st := by
   rw [drop_while_call ms hn ht hf hc ha hfuel hq, arr_drop_while_call hms hc ha hfuel hmode (fun x hx s hs _ => hq x hx s hs)]
 
+
+/-- `min_by`・`max_by` の1歩: まだなければ要素 `x` とそのキー、あればキーが `better` なら入れ替える。 -/
+def byPick (better : Int → Int → Bool) (kf : Value → Int) : Option (Value × Int) → Value → Option (Value × Int)
+  | none, x => some (x, kf x)
+  | some (b, bk), x => if better (kf x) bk then some (x, kf x) else some (b, bk)
+
+/-- `min_by`・`max_by` の値: キーが `better` な最初の要素（同じキーなら先のもの）。空なら nil。 -/
+def byVal (better : Int → Int → Bool) (kf : Value → Int) (xs : List Value) : Value :=
+  ((xs.foldl (byPick better kf) none).map Prod.fst).getD .nil
+
+theorem min_by_call (ms : Methods) (hn : ms.find? (blockName "__enum_min_by") = none)
+    (ht : blockTarget? ms (blockName "__enum_min_by") = some "__enum_min_by")
+    (hf : ms.find? "__enum_min_by" = some EnumerableDefs.«__enum_min_by») {k b : Nat} {xs : List Value} {c : Ctx}
+    {st : St} {ub : Blk} {kf : Value → Int} (hc : c.blk = some ub) (ha : arrGet st.heap b = some xs)
+    (hfuel : xs.length < c.fuel)
+    (hq : ∀ x ∈ xs, ∀ s, s.frames = st.frames → s.heap = st.heap → ub [x] s = (.ok (.int (kf x)), s)) :
+    table ms (k + 1) (blockName "__enum_min_by") [.ref "Array" b] c st =
+      (.ok (byVal (fun a b => decide (a < b)) kf xs), st) := by
+  let P : Nat → Option (Value × Int) := fun i => (xs.take i).foldl (byPick (fun a b => decide (a < b)) kf) none
+  have key : ∃ S, denote (table ms k) EnumerableDefs.«__enum_min_by».body c
+      { st with env := (blockMarker, .bool true) :: EnumerableDefs.«__enum_min_by».params.zip [.ref "Array" b] } =
+      (.ok (byVal (fun a b => decide (a < b)) kf xs), S) ∧ S.out = st.out ∧ S.heap = st.heap ∧ S.frames = st.frames := by
+    rw [EnumerableDefs.Code.«__enum_min_by_eq»]
+    simp [EnumerableDefs.Code.«__enum_min_by», EnumerableDefs.«__enum_min_by», rubym, blockGivenM_run, var, Env.set,
+      List.lookup, Env.lookup, blockMarker]
+    rw [sendBlock_array]
+    generalize hBK : blockM ["x"] ["x", "key", "c"] _ = BK
+    let I : Nat → St → Prop := fun i s => s.heap = st.heap ∧ s.out = st.out ∧ s.frames = st.frames ∧
+      List.lookup "best" s.env = some (((P i).map Prod.fst).getD .nil) ∧
+      List.lookup "best_key" s.env = some (((P i).map (fun e => Value.int e.2)).getD .nil) ∧
+      List.lookup "found" s.env = some (.bool (P i).isSome) ∧
+      List.lookup blockMarker s.env = some (.bool true) ∧ List.lookup "x" s.env = none ∧
+      List.lookup "key" s.env = none ∧ List.lookup "c" s.env = none
+    have hstep : ∀ i (hi : i < xs.length) s, I i s → ∃ v s', BK.run [xs[i]] c s = (.ok v, s') ∧ I (i + 1) s' := by
+      intro i hi s ⟨hsh, hso, hsf, hb, hk, hfd, hm, hx, hkey, hcv⟩
+      subst hBK
+      obtain ⟨se, so, sh, sf⟩ := s
+      dsimp only at hsh hso hsf hb hk hfd hm hx hkey hcv
+      subst hsh hso hsf
+      have hxi : xs[i] ∈ xs := List.getElem_mem hi
+      have hq' : ∀ e, ub [xs[i]] ⟨e, st.out, st.heap, st.frames⟩ = (.ok (.int (kf xs[i])), ⟨e, st.out, st.heap, st.frames⟩) :=
+        fun e => hq _ hxi _ rfl rfl
+      have hP1 : P (i + 1) = byPick (fun a b => decide (a < b)) kf (P i) xs[i] := by
+        simp only [P]; rw [List.take_add_one, List.getElem?_eq_getElem hi, Option.toList_some, List.foldl_append]; rfl
+      have hni : ∀ (h : Heap) (n : Int), isAVH h (.int n) "NilClass" = false := fun _ _ => rfl
+      simp only [blockMarker] at hm
+      cases hp : P i with
+      | none =>
+        rw [hp] at hb hk hfd
+        simp [Block.run, blockM, blockO, bindParams, rubym, yieldM, yieldO, hc, hq', var, env_lookup_eq, lookup_set_ite,
+          hfd, hm, handleO, excO, blockMarker]
+        refine ⟨_, _, ⟨rfl, rfl⟩, rfl, rfl, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
+          simp only [restoreVars, hx, hkey, hcv, lookup_filter_ite, lookup_set_ite, hP1, hp, byPick] <;> simp [hm, blockMarker]
+      | some e =>
+        obtain ⟨bb, bk⟩ := e
+        rw [hp] at hb hk hfd
+        simp at hb hk
+        simp [Block.run, blockM, blockO, bindParams, rubym, yieldM, yieldO, hc, hq', var, env_lookup_eq, lookup_set_ite,
+          hfd, hm, handleO, excO, hk, dispatch_cmp _ (.int (kf xs[i])) (.int bk) rfl, spaceship_int, isAM_run, hni, binop, binopO, evalBinOp_lt, lit_run, blockMarker]
+        by_cases hlt : cmpI (kf xs[i]) bk < 0
+        · have hlt' : kf xs[i] < bk := cmpI_neg.mp hlt
+          simp only [hlt, ite_true]
+          refine ⟨_, _, rfl, rfl, rfl, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
+            simp only [restoreVars, hx, hkey, hcv, lookup_filter_ite, lookup_set_ite, hP1, hp, byPick] <;>
+            simp [hm, hlt', hfd, blockMarker]
+        · have hlt' : ¬ kf xs[i] < bk := fun h => hlt (cmpI_neg.mpr h)
+          simp only [hlt, ite_false]
+          refine ⟨_, _, rfl, rfl, rfl, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
+            simp only [restoreVars, hx, hkey, hcv, lookup_filter_ite, lookup_set_ite, hP1, hp, byPick] <;>
+            simp [hm, hlt', hb, hk, hfd, blockMarker]
+    let E0 : Env := [("found", Value.bool false), ("best_key", Value.nil), ("best", Value.nil), ("%block", Value.bool true),
+      ("recv", Value.ref "Array" b)]
+    have h0 : I 0 { env := E0, out := st.out, heap := st.heap, frames := st.frames } :=
+      ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    obtain ⟨s', h, hsh, hso, hsf, hb, -⟩ :=
+      each_arr_inv_of_stops (mode := c.mode) I (fun i s hI => by rw [hI.1]; exact ha) hstep hfuel h0
+    simp only [Block.run] at h ⊢
+    simp only [E0] at h
+    rw [h]
+    simp [bindO, hb, hsh, hso, hsf, List.take_of_length_le, P, byVal]
+  obtain ⟨S, h1, h2, h3, h4⟩ := key
+  rw [table_block_call hn ht hf rfl h1]
+  cases st; simp_all
+
+theorem max_by_call (ms : Methods) (hn : ms.find? (blockName "__enum_max_by") = none)
+    (ht : blockTarget? ms (blockName "__enum_max_by") = some "__enum_max_by")
+    (hf : ms.find? "__enum_max_by" = some EnumerableDefs.«__enum_max_by») {k b : Nat} {xs : List Value} {c : Ctx}
+    {st : St} {ub : Blk} {kf : Value → Int} (hc : c.blk = some ub) (ha : arrGet st.heap b = some xs)
+    (hfuel : xs.length < c.fuel)
+    (hq : ∀ x ∈ xs, ∀ s, s.frames = st.frames → s.heap = st.heap → ub [x] s = (.ok (.int (kf x)), s)) :
+    table ms (k + 1) (blockName "__enum_max_by") [.ref "Array" b] c st =
+      (.ok (byVal (fun a b => decide (b < a)) kf xs), st) := by
+  let P : Nat → Option (Value × Int) := fun i => (xs.take i).foldl (byPick (fun a b => decide (b < a)) kf) none
+  have key : ∃ S, denote (table ms k) EnumerableDefs.«__enum_max_by».body c
+      { st with env := (blockMarker, .bool true) :: EnumerableDefs.«__enum_max_by».params.zip [.ref "Array" b] } =
+      (.ok (byVal (fun a b => decide (b < a)) kf xs), S) ∧ S.out = st.out ∧ S.heap = st.heap ∧ S.frames = st.frames := by
+    rw [EnumerableDefs.Code.«__enum_max_by_eq»]
+    simp [EnumerableDefs.Code.«__enum_max_by», EnumerableDefs.«__enum_max_by», rubym, blockGivenM_run, var, Env.set,
+      List.lookup, Env.lookup, blockMarker]
+    rw [sendBlock_array]
+    generalize hBK : blockM ["x"] ["x", "key", "c"] _ = BK
+    let I : Nat → St → Prop := fun i s => s.heap = st.heap ∧ s.out = st.out ∧ s.frames = st.frames ∧
+      List.lookup "best" s.env = some (((P i).map Prod.fst).getD .nil) ∧
+      List.lookup "best_key" s.env = some (((P i).map (fun e => Value.int e.2)).getD .nil) ∧
+      List.lookup "found" s.env = some (.bool (P i).isSome) ∧
+      List.lookup blockMarker s.env = some (.bool true) ∧ List.lookup "x" s.env = none ∧
+      List.lookup "key" s.env = none ∧ List.lookup "c" s.env = none
+    have hstep : ∀ i (hi : i < xs.length) s, I i s → ∃ v s', BK.run [xs[i]] c s = (.ok v, s') ∧ I (i + 1) s' := by
+      intro i hi s ⟨hsh, hso, hsf, hb, hk, hfd, hm, hx, hkey, hcv⟩
+      subst hBK
+      obtain ⟨se, so, sh, sf⟩ := s
+      dsimp only at hsh hso hsf hb hk hfd hm hx hkey hcv
+      subst hsh hso hsf
+      have hxi : xs[i] ∈ xs := List.getElem_mem hi
+      have hq' : ∀ e, ub [xs[i]] ⟨e, st.out, st.heap, st.frames⟩ = (.ok (.int (kf xs[i])), ⟨e, st.out, st.heap, st.frames⟩) :=
+        fun e => hq _ hxi _ rfl rfl
+      have hP1 : P (i + 1) = byPick (fun a b => decide (b < a)) kf (P i) xs[i] := by
+        simp only [P]; rw [List.take_add_one, List.getElem?_eq_getElem hi, Option.toList_some, List.foldl_append]; rfl
+      have hni : ∀ (h : Heap) (n : Int), isAVH h (.int n) "NilClass" = false := fun _ _ => rfl
+      simp only [blockMarker] at hm
+      cases hp : P i with
+      | none =>
+        rw [hp] at hb hk hfd
+        simp [Block.run, blockM, blockO, bindParams, rubym, yieldM, yieldO, hc, hq', var, env_lookup_eq, lookup_set_ite,
+          hfd, hm, handleO, excO, blockMarker]
+        refine ⟨_, _, ⟨rfl, rfl⟩, rfl, rfl, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
+          simp only [restoreVars, hx, hkey, hcv, lookup_filter_ite, lookup_set_ite, hP1, hp, byPick] <;> simp [hm, blockMarker]
+      | some e =>
+        obtain ⟨bb, bk⟩ := e
+        rw [hp] at hb hk hfd
+        simp at hb hk
+        simp [Block.run, blockM, blockO, bindParams, rubym, yieldM, yieldO, hc, hq', var, env_lookup_eq, lookup_set_ite,
+          hfd, hm, handleO, excO, hk, dispatch_cmp _ (.int (kf xs[i])) (.int bk) rfl, spaceship_int, isAM_run, hni, binop, binopO, evalBinOp_gt, lit_run, blockMarker]
+        by_cases hlt : 0 < cmpI (kf xs[i]) bk
+        · have hlt' : bk < kf xs[i] := cmpI_pos.mp hlt
+          simp only [hlt, ite_true]
+          refine ⟨_, _, rfl, rfl, rfl, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
+            simp only [restoreVars, hx, hkey, hcv, lookup_filter_ite, lookup_set_ite, hP1, hp, byPick] <;>
+            simp [hm, hlt', hfd, blockMarker]
+        · have hlt' : ¬ bk < kf xs[i] := fun h => hlt (cmpI_pos.mpr h)
+          simp only [hlt, ite_false]
+          refine ⟨_, _, rfl, rfl, rfl, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
+            simp only [restoreVars, hx, hkey, hcv, lookup_filter_ite, lookup_set_ite, hP1, hp, byPick] <;>
+            simp [hm, hlt', hb, hk, hfd, blockMarker]
+    let E0 : Env := [("found", Value.bool false), ("best_key", Value.nil), ("best", Value.nil), ("%block", Value.bool true),
+      ("recv", Value.ref "Array" b)]
+    have h0 : I 0 { env := E0, out := st.out, heap := st.heap, frames := st.frames } :=
+      ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    obtain ⟨s', h, hsh, hso, hsf, hb, -⟩ :=
+      each_arr_inv_of_stops (mode := c.mode) I (fun i s hI => by rw [hI.1]; exact ha) hstep hfuel h0
+    simp only [Block.run] at h ⊢
+    simp only [E0] at h
+    rw [h]
+    simp [bindO, hb, hsh, hso, hsf, List.take_of_length_le, P, byVal]
+  obtain ⟨S, h1, h2, h3, h4⟩ := key
+  rw [table_block_call hn ht hf rfl h1]
+  cases st; simp_all
+
+
+theorem builtinEnumTarget_arrMinBy :
+    builtinEnumTarget? "Array#min_by&" = some (enumrWrapM "Array" (enumByM "Array" "min_by" .lt), true) := by
+  with_unfolding_all rfl
+
+theorem arr_min_by_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx} {st : St} {ub : Blk} {kf : Value → Int}
+    (hms : NoDef ms "Array#min_by&") (hc : c.blk = some ub) (ha : arrGet st.heap b = some xs) (hfuel : xs.length < c.fuel)
+    (hq : ∀ x ∈ xs, ∀ s, s.frames = st.frames → s.heap = st.heap → ub [x] s = (.ok (.int (kf x)), s)) :
+    table ms (k + 2) (blockName (methodKey "Array" "min_by")) [.ref "Array" b] c st =
+      (.ok (byVal (fun a b => decide (a < b)) kf xs), st) := by
+  obtain ⟨h1, h2, h3⟩ := hms
+  rw [table_succ]
+  simp only [blockName, methodKey, Methods.find?] at h1 h2 h3 ⊢
+  simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_arrMinBy, invokeBuiltinO, invokeBlockO, Methods.find?]
+  simp [enumrWrapM, enumrWrapNames, Expr.withEnumr, methodKey, List.find?, enumByM, enumByE, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
+    defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU, enumNeedBlockE, cmpChkE, cmpIntE]
+  have hpr : ((cmpClassE "Array" (Expr.var enumY)).hasProcRet || (cmpReprE "Array" (Expr.var enumK)).hasProcRet ||
+      (enumByNE "min_by" (BinOp.lt == BinOp.gt)).hasProcRet || (enumrNewE "min_by" (Expr.var cmpA)).hasProcRet) = false := by
+    decide
+  simp only [hpr]
+  generalize hB : Expr.seq _ _ = B
+  let P : Nat → Option (Value × Int) := fun i => (xs.take i).foldl (byPick (fun a b => decide (a < b)) kf) none
+  have key : ∃ S, denote (table ms (k+1)) B c { env := [(blockMarker, Value.bool true), (selfKey, Value.ref "Array" b)], out := st.out, heap := st.heap, frames := st.frames } = (.ok (byVal (fun a b => decide (a < b)) kf xs), S) ∧
+      S.out = st.out ∧ S.heap = st.heap ∧ S.frames = st.frames := by
+    subst hB
+    simp [rubym, denote, selfVal, evalSelf, liftE, Env.set, List.lookup, Env.lookup, selfKey, cmpA, enumR, enumU, enumF,
+      denoteArgs_nil, blockGivenM_run, blockMarker, orM_run]
+    rw [sendBlock_array]
+    generalize hBK : blockM [enumX] [enumX, enumY, cmpVar] _ = BK
+    let I : Nat → St → Prop := fun i s => s.heap = st.heap ∧ s.out = st.out ∧ s.frames = st.frames ∧
+      List.lookup "%r" s.env = some (((P i).map Prod.fst).getD .nil) ∧
+      List.lookup "%k" s.env = (P i).map (fun e => Value.int e.2) ∧
+      List.lookup "%f" s.env = some (.bool (P i).isNone) ∧
+      List.lookup "%block" s.env = some (.bool true) ∧ List.lookup "%x" s.env = none ∧
+      List.lookup "%y" s.env = none ∧ List.lookup "%c" s.env = none
+    have hstep : ∀ i (hi : i < xs.length) s, I i s → ∃ v s', BK.run [xs[i]] c s = (.ok v, s') ∧ I (i + 1) s' := by
+      intro i hi s ⟨hsh, hso, hsf, hb, hk, hfd, hm, hx, hkey, hcv⟩
+      subst hBK
+      obtain ⟨se, so, sh, sf⟩ := s
+      dsimp only at hsh hso hsf hb hk hfd hm hx hkey hcv
+      subst hsh hso hsf
+      have hxi : xs[i] ∈ xs := List.getElem_mem hi
+      have hq' : ∀ e, ub [xs[i]] ⟨e, st.out, st.heap, st.frames⟩ = (.ok (.int (kf xs[i])), ⟨e, st.out, st.heap, st.frames⟩) :=
+        fun e => hq _ hxi _ rfl rfl
+      have hP1 : P (i + 1) = byPick (fun a b => decide (a < b)) kf (P i) xs[i] := by
+        simp only [P]; rw [List.take_add_one, List.getElem?_eq_getElem hi, Option.toList_some, List.foldl_append]; rfl
+      have hni : ∀ (h : Heap) (n : Int), isAVH h (.int n) "NilClass" = false := fun _ _ => rfl
+      have hii : ∀ (h : Heap) (n : Int), isAVH h (.int n) "Integer" = true := fun _ _ => rfl
+      cases hp : P i with
+      | none =>
+        rw [hp] at hb hk hfd
+        simp [Block.run, blockM, blockO, bindParams, rubym, yieldM, yieldO, hc, hq', var, env_lookup_eq, lookup_set_ite,
+          hfd, hm, handleO, excO, blockMarker, enumX, enumY, cmpVar, enumF, enumK, enumR, denote, denoteArgs_cons, denoteArgs_nil]
+        refine ⟨_, _, ⟨rfl, rfl⟩, rfl, rfl, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
+          simp only [restoreVars, hx, hkey, hcv, lookup_filter_ite, lookup_set_ite, hP1, hp, byPick] <;> simp [hm, hk]
+      | some e =>
+        obtain ⟨bb, bk⟩ := e
+        rw [hp] at hb hk hfd
+        simp at hb hk
+        simp [Block.run, blockM, blockO, bindParams, rubym, yieldM, yieldO, hc, hq', var, env_lookup_eq, lookup_set_ite,
+          hfd, hm, handleO, excO, hk, dispatch_cmp _ (.int (kf xs[i])) (.int bk) rfl, spaceship_int, isAM_run, hni, hii,
+          binop, binopO, evalBinOp_lt, lit_run, blockMarker, enumX, enumY, cmpVar, enumF, enumK, enumR, denote,
+          denoteArgs_cons, denoteArgs_nil]
+        by_cases hlt : cmpI (kf xs[i]) bk < 0
+        · have hlt' : kf xs[i] < bk := cmpI_neg.mp hlt
+          simp only [hlt, ite_true]
+          refine ⟨_, _, rfl, rfl, rfl, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
+            simp only [restoreVars, hx, hkey, hcv, lookup_filter_ite, lookup_set_ite, hP1, hp, byPick] <;>
+            simp [hm, hlt', hfd]
+        · have hlt' : ¬ kf xs[i] < bk := fun h => hlt (cmpI_neg.mpr h)
+          simp only [hlt, ite_false]
+          refine ⟨_, _, rfl, rfl, rfl, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
+            simp only [restoreVars, hx, hkey, hcv, lookup_filter_ite, lookup_set_ite, hP1, hp, byPick] <;>
+            simp [hm, hlt', hb, hk, hfd]
+    let E0 : Env := [("%r", Value.nil), ("%f", Value.bool true), ("%a", Value.nil), ("%u", Value.bool true),
+      ("%block", Value.bool true), ("self", Value.ref "Array" b)]
+    have h0 : I 0 { env := E0, out := st.out, heap := st.heap, frames := st.frames } :=
+      ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    obtain ⟨s', h, hsh, hso, hsf, hb, -⟩ :=
+      each_arr_inv_of_stops (mode := c.mode) I (fun i s hI => by rw [hI.1]; exact ha) hstep hfuel h0
+    refine ⟨s', ?_, hso, hsh, hsf⟩
+    simp only [Block.run] at h ⊢
+    simp only [E0] at h
+    rw [h]
+    simp [bindO, hb, List.take_of_length_le, P, byVal]
+  obtain ⟨S, h1, h2, h3, h4⟩ := key
+  rw [h1]; cases st; simp_all
+
+theorem builtinEnumTarget_arrMaxBy :
+    builtinEnumTarget? "Array#max_by&" = some (enumrWrapM "Array" (enumByM "Array" "max_by" .gt), true) := by
+  with_unfolding_all rfl
+
+theorem arr_max_by_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx} {st : St} {ub : Blk} {kf : Value → Int}
+    (hms : NoDef ms "Array#max_by&") (hc : c.blk = some ub) (ha : arrGet st.heap b = some xs) (hfuel : xs.length < c.fuel)
+    (hq : ∀ x ∈ xs, ∀ s, s.frames = st.frames → s.heap = st.heap → ub [x] s = (.ok (.int (kf x)), s)) :
+    table ms (k + 2) (blockName (methodKey "Array" "max_by")) [.ref "Array" b] c st =
+      (.ok (byVal (fun a b => decide (b < a)) kf xs), st) := by
+  obtain ⟨h1, h2, h3⟩ := hms
+  rw [table_succ]
+  simp only [blockName, methodKey, Methods.find?] at h1 h2 h3 ⊢
+  simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_arrMaxBy, invokeBuiltinO, invokeBlockO, Methods.find?]
+  simp [enumrWrapM, enumrWrapNames, Expr.withEnumr, methodKey, List.find?, enumByM, enumByE, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
+    defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU, enumNeedBlockE, cmpChkE, cmpIntE]
+  have hpr : ((cmpClassE "Array" (Expr.var enumY)).hasProcRet || (cmpReprE "Array" (Expr.var enumK)).hasProcRet ||
+      (enumByNE "max_by" true).hasProcRet || (enumrNewE "max_by" (Expr.var cmpA)).hasProcRet) = false := by
+    decide
+  simp only [hpr]
+  generalize hB : Expr.seq _ _ = B
+  let P : Nat → Option (Value × Int) := fun i => (xs.take i).foldl (byPick (fun a b => decide (b < a)) kf) none
+  have key : ∃ S, denote (table ms (k+1)) B c { env := [(blockMarker, Value.bool true), (selfKey, Value.ref "Array" b)], out := st.out, heap := st.heap, frames := st.frames } = (.ok (byVal (fun a b => decide (b < a)) kf xs), S) ∧
+      S.out = st.out ∧ S.heap = st.heap ∧ S.frames = st.frames := by
+    subst hB
+    simp [rubym, denote, selfVal, evalSelf, liftE, Env.set, List.lookup, Env.lookup, selfKey, cmpA, enumR, enumU, enumF,
+      denoteArgs_nil, blockGivenM_run, blockMarker, orM_run]
+    rw [sendBlock_array]
+    generalize hBK : blockM [enumX] [enumX, enumY, cmpVar] _ = BK
+    let I : Nat → St → Prop := fun i s => s.heap = st.heap ∧ s.out = st.out ∧ s.frames = st.frames ∧
+      List.lookup "%r" s.env = some (((P i).map Prod.fst).getD .nil) ∧
+      List.lookup "%k" s.env = (P i).map (fun e => Value.int e.2) ∧
+      List.lookup "%f" s.env = some (.bool (P i).isNone) ∧
+      List.lookup "%block" s.env = some (.bool true) ∧ List.lookup "%x" s.env = none ∧
+      List.lookup "%y" s.env = none ∧ List.lookup "%c" s.env = none
+    have hstep : ∀ i (hi : i < xs.length) s, I i s → ∃ v s', BK.run [xs[i]] c s = (.ok v, s') ∧ I (i + 1) s' := by
+      intro i hi s ⟨hsh, hso, hsf, hb, hk, hfd, hm, hx, hkey, hcv⟩
+      subst hBK
+      obtain ⟨se, so, sh, sf⟩ := s
+      dsimp only at hsh hso hsf hb hk hfd hm hx hkey hcv
+      subst hsh hso hsf
+      have hxi : xs[i] ∈ xs := List.getElem_mem hi
+      have hq' : ∀ e, ub [xs[i]] ⟨e, st.out, st.heap, st.frames⟩ = (.ok (.int (kf xs[i])), ⟨e, st.out, st.heap, st.frames⟩) :=
+        fun e => hq _ hxi _ rfl rfl
+      have hP1 : P (i + 1) = byPick (fun a b => decide (b < a)) kf (P i) xs[i] := by
+        simp only [P]; rw [List.take_add_one, List.getElem?_eq_getElem hi, Option.toList_some, List.foldl_append]; rfl
+      have hni : ∀ (h : Heap) (n : Int), isAVH h (.int n) "NilClass" = false := fun _ _ => rfl
+      have hii : ∀ (h : Heap) (n : Int), isAVH h (.int n) "Integer" = true := fun _ _ => rfl
+      cases hp : P i with
+      | none =>
+        rw [hp] at hb hk hfd
+        simp [Block.run, blockM, blockO, bindParams, rubym, yieldM, yieldO, hc, hq', var, env_lookup_eq, lookup_set_ite,
+          hfd, hm, handleO, excO, blockMarker, enumX, enumY, cmpVar, enumF, enumK, enumR, denote, denoteArgs_cons, denoteArgs_nil]
+        refine ⟨_, _, ⟨rfl, rfl⟩, rfl, rfl, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
+          simp only [restoreVars, hx, hkey, hcv, lookup_filter_ite, lookup_set_ite, hP1, hp, byPick] <;> simp [hm, hk]
+      | some e =>
+        obtain ⟨bb, bk⟩ := e
+        rw [hp] at hb hk hfd
+        simp at hb hk
+        simp [Block.run, blockM, blockO, bindParams, rubym, yieldM, yieldO, hc, hq', var, env_lookup_eq, lookup_set_ite,
+          hfd, hm, handleO, excO, hk, dispatch_cmp _ (.int (kf xs[i])) (.int bk) rfl, spaceship_int, isAM_run, hni, hii,
+          binop, binopO, evalBinOp_gt, lit_run, blockMarker, enumX, enumY, cmpVar, enumF, enumK, enumR, denote,
+          denoteArgs_cons, denoteArgs_nil]
+        by_cases hlt : 0 < cmpI (kf xs[i]) bk
+        · have hlt' : bk < kf xs[i] := cmpI_pos.mp hlt
+          simp only [hlt, ite_true]
+          refine ⟨_, _, rfl, rfl, rfl, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
+            simp only [restoreVars, hx, hkey, hcv, lookup_filter_ite, lookup_set_ite, hP1, hp, byPick] <;>
+            simp [hm, hlt', hfd]
+        · have hlt' : ¬ bk < kf xs[i] := fun h => hlt (cmpI_pos.mpr h)
+          simp only [hlt, ite_false]
+          refine ⟨_, _, rfl, rfl, rfl, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
+            simp only [restoreVars, hx, hkey, hcv, lookup_filter_ite, lookup_set_ite, hP1, hp, byPick] <;>
+            simp [hm, hlt', hb, hk, hfd]
+    let E0 : Env := [("%r", Value.nil), ("%f", Value.bool true), ("%a", Value.nil), ("%u", Value.bool true),
+      ("%block", Value.bool true), ("self", Value.ref "Array" b)]
+    have h0 : I 0 { env := E0, out := st.out, heap := st.heap, frames := st.frames } :=
+      ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    obtain ⟨s', h, hsh, hso, hsf, hb, -⟩ :=
+      each_arr_inv_of_stops (mode := c.mode) I (fun i s hI => by rw [hI.1]; exact ha) hstep hfuel h0
+    refine ⟨s', ?_, hso, hsh, hsf⟩
+    simp only [Block.run] at h ⊢
+    simp only [E0] at h
+    rw [h]
+    simp [bindO, hb, List.take_of_length_le, P, byVal]
+  obtain ⟨S, h1, h2, h3, h4⟩ := key
+  rw [h1]; cases st; simp_all
+
+/-- **`__enum_min_by` と組み込みの `Array#min_by`**: 整数のキー `kf x` を返し状態を変えないブロックなら、結果がちょうど一致する
+（どちらもキーが最小の最初の要素。空なら nil）。 -/
+theorem min_by_eq_builtin (ms : Methods) (hn : ms.find? (blockName "__enum_min_by") = none)
+    (ht : blockTarget? ms (blockName "__enum_min_by") = some "__enum_min_by")
+    (hf : ms.find? "__enum_min_by" = some EnumerableDefs.«__enum_min_by») (hms : NoDef ms "Array#min_by&") {k k' b : Nat}
+    {xs : List Value} {c : Ctx} {st : St} {ub : Blk} {kf : Value → Int} (hc : c.blk = some ub)
+    (ha : arrGet st.heap b = some xs) (hfuel : xs.length < c.fuel)
+    (hq : ∀ x ∈ xs, ∀ s, s.frames = st.frames → s.heap = st.heap → ub [x] s = (.ok (.int (kf x)), s)) :
+    table ms (k + 1) (blockName "__enum_min_by") [.ref "Array" b] c st =
+      table ms (k' + 2) (blockName (methodKey "Array" "min_by")) [.ref "Array" b] c st := by
+  rw [min_by_call ms hn ht hf hc ha hfuel hq, arr_min_by_call hms hc ha hfuel hq]
+
+/-- **`__enum_max_by` と組み込みの `Array#max_by`**（`min_by_eq_builtin` と同じ形。キーが最大の最初の要素）。 -/
+theorem max_by_eq_builtin (ms : Methods) (hn : ms.find? (blockName "__enum_max_by") = none)
+    (ht : blockTarget? ms (blockName "__enum_max_by") = some "__enum_max_by")
+    (hf : ms.find? "__enum_max_by" = some EnumerableDefs.«__enum_max_by») (hms : NoDef ms "Array#max_by&") {k k' b : Nat}
+    {xs : List Value} {c : Ctx} {st : St} {ub : Blk} {kf : Value → Int} (hc : c.blk = some ub)
+    (ha : arrGet st.heap b = some xs) (hfuel : xs.length < c.fuel)
+    (hq : ∀ x ∈ xs, ∀ s, s.frames = st.frames → s.heap = st.heap → ub [x] s = (.ok (.int (kf x)), s)) :
+    table ms (k + 1) (blockName "__enum_max_by") [.ref "Array" b] c st =
+      table ms (k' + 2) (blockName (methodKey "Array" "max_by")) [.ref "Array" b] c st := by
+  rw [max_by_call ms hn ht hf hc ha hfuel hq, arr_max_by_call hms hc ha hfuel hq]
 
 end SpinelSem.Specs.EnumerableDefs
