@@ -2652,7 +2652,9 @@ def symQueryNames : List String :=
   ["upcase", "downcase", "succ", "next", "capitalize", "swapcase", "empty?", "name", "id2name", "===", "casecmp",
    "casecmp?", "between?", "clamp", "start_with?", "end_with?", "[]", "slice", "intern",
    -- docs/decisions/2026-12-15-string-unpack.md
-   "encoding"]
+   "encoding",
+   -- docs/decisions/2026-12-15-ary-set-keys.md: Symbol・nil・true・false の `eql?` は同一性（`rb_obj_equal`）。どれも即値なので値の等しさ
+   "eql?"]
 
 /-- 引数がどれも ASCII の String なら、その文字の並び。 -/
 def strArgChars? : List Value → Option (List (List Char))
@@ -2889,7 +2891,7 @@ def symSendMore (s : String) (f : String) (vs : List Value) : Except Error Value
   | "intern", [] => .ok (.sym s)
   -- docs/decisions/2026-12-15-string-unpack.md: ASCII だけの名前の Symbol は US-ASCII、ほかは UTF-8（CRuby の `sym_encoding`）
   | "encoding", [] => .ok (encodingVal (if isAscii s then "US-ASCII" else "UTF-8"))
-  | "===", [w] => .ok (.bool (w == .sym s))
+  | "===", [w] | "eql?", [w] => .ok (.bool (w == .sym s))
   | "casecmp", [.sym t] | "casecmp?", [.sym t] => strSendMore s f [.str t]
   | "casecmp", [_] | "casecmp?", [_] => .ok .nil
   | "between?", [.sym a, .sym b] => strSendMore s f [.str a, .str b]
@@ -2942,26 +2944,26 @@ def strNumSend (mode : IntMode) (s : String) (f : String) (vs : List Value) : Ex
   | f, vs => evalUnary (.str s) f vs
 
 /-- nil・true・false のメソッドの続き（docs/decisions/2026-12-12-hash-methods.md）: `&`・`|`・`^`・`===` と nil の `to_i`・`to_f`。 -/
-def nilBoolQueryNames : List String := ["&", "|", "^", "===", "to_i", "to_f"]
+def nilBoolQueryNames : List String := ["&", "|", "^", "===", "eql?", "to_i", "to_f"]
 
-/-- nil の `&`・`|`・`^`・`===`・`to_i`・`to_f`（`NilClass` の nil_and・nil_or・nil_xor と、`Kernel#===` は `rb_equal`）。 -/
+/-- nil の `&`・`|`・`^`・`===`・`eql?`・`to_i`・`to_f`（`NilClass` の nil_and・nil_or・nil_xor と、`Kernel#===` は `rb_equal`）。 -/
 def nilSendMore (f : String) (vs : List Value) : Except Error Value :=
   match f, vs with
   | "&", [_] => .ok (.bool false)
   | "|", [x] => .ok (.bool x.truthy)
   | "^", [x] => .ok (.bool x.truthy)
-  | "===", [x] => .ok (.bool (decide (x = .nil)))
+  | "===", [x] | "eql?", [x] => .ok (.bool (decide (x = .nil)))
   | "to_i", [] => .ok (.int 0)
   | "to_f", [] => .ok (.float posZero)
   | f, vs => evalUnary .nil f vs
 
-/-- true・false の `&`・`|`・`^`・`===`（`TrueClass`・`FalseClass` の true_and ほか。`===` は同じ真偽値か）。 -/
+/-- true・false の `&`・`|`・`^`・`===`・`eql?`（`TrueClass`・`FalseClass` の true_and ほか。`===` は同じ真偽値か）。 -/
 def boolSendMore (b : Bool) (f : String) (vs : List Value) : Except Error Value :=
   match f, vs with
   | "&", [x] => .ok (.bool (b && x.truthy))
   | "|", [x] => .ok (.bool (b || x.truthy))
   | "^", [x] => .ok (.bool (b != x.truthy))
-  | "===", [x] => .ok (.bool (decide (x = .bool b)))
+  | "===", [x] | "eql?", [x] => .ok (.bool (decide (x = .bool b)))
   | f, vs => evalUnary (.bool b) f vs
 
 /-! ### Integer の Range の問い合わせの続き（docs/decisions/2026-12-12-range-methods.md） -/
@@ -6099,10 +6101,29 @@ def enumByE (c : String) (op : BinOp) : Expr :=
         (cmpChkE c (.var enumY) (.var enumK) (cmpClassE c (.var enumY))
           (.ite (.binop op (cmpIntE (.var cmpVar)) (.int 0)) (.seq (.assign enumK (.var enumY)) (.assign enumR (.var enumX))) .nil)))))
 
-/-- `min_by`・`max_by`。数の引数（nil でないもの）は意味論の対象外（`rb_nmin_run`）。 -/
+/-- `min_by(n)`・`max_by(n)` の n の検査（CRuby 4.0.4 の `rb_nmin_run` が要素を回す前に調べる順）: Integer でないか大きい
+（`NUM2LONG` の丸め・`too big size`、n の4倍の組を入れる場所を先に取るので、大きな n は NoMemoryError になりうる）なら意味論の対象外、負なら ArgumentError `negative size (n)`、0 なら空の配列。そうでなければ `k`。 -/
+def enumNminArgE (f : String) (k : Expr) : Expr :=
+  .ite (.orOp (.notOp (.isA (.var cmpA) "Integer")) (.binop .ge (.var cmpA) (.int (2 ^ 16))))
+    (outOfModelE s!"Enumerable#{f} with a count that is not a small Integer")
+    (.ite (.binop .lt (.var cmpA) (.int 0))
+      (.raiseC "ArgumentError" (.interp [.str "negative size (", .var cmpA, .str ")"]))
+      (.ite (.binop .eq (.var cmpA) (.int 0)) (.arr []) k))
+
+/-- `min_by(n)`・`max_by(n)`（docs/decisions/2026-12-15-enumerator-lazy.md）: 要素を前から回してキー（ブロックの値）を集め、
+キーの小さい順（`max_by` は大きい順）に並べた最初の n 個。CRuby の `rb_nmin_run` は途中で `nmin_filter` を挟み、最後に
+`ruby_qsort` で並べるので、キーが等しい要素の順は決まらない。キーがどれも違う Integer か、どれも違う String のとき
+（`sort_by` と同じ `sortByKeys`）だけ扱い、ほかは意味論の対象外。 -/
+def enumByNE (f : String) (max : Bool) : Expr :=
+  enumNminArgE f (.seq (.assign enumS (.arr [])) (.seq (.assign enumR (.arr []))
+    (.seq (enumEachE (.seq (enumPushE enumS (.yield [.var enumX])) (enumPushE enumR (.var enumX))))
+      (.send (if max then .send (.send (.var enumR) sortByName [.var enumS]) "reverse" []
+        else .send (.var enumR) sortByName [.var enumS]) "first" [.var cmpA]))))
+
+/-- `min_by`・`max_by`。数の引数（nil でないもの）は `enumByNE`。 -/
 def enumByM (c f : String) (op : BinOp) : MethodDef :=
   enumMethod c f [cmpA] [enumOptU] (enumNeedBlockE f
-    (.ite (.orOp (.var enumU) (.isA (.var cmpA) "NilClass")) (enumByE c op) (outOfModelE s!"Enumerable#{f} with a count")))
+    (.ite (.orOp (.var enumU) (.isA (.var cmpA) "NilClass")) (enumByE c op) (enumByNE f (op == .gt))))
 
 /-- `dst` に、配列 `src` の `start` 番目から後ろの要素を並べた新しい配列を入れる（`%j` で数える）。 -/
 def enumCopyE (dst src : String) (start : Int) : Expr :=
@@ -6475,6 +6496,101 @@ def enumChunkFwdMethods : Methods :=
    enumMethod "Array" chunkWhileYName [] [] (enumChunkFwdE chunkWhilePName),
    enumMethod "Array" sliceWhenYName [] [] (enumChunkFwdE sliceWhenPName)]
 
+/-! #### Enumerator::Lazy と `min_by(n).to_a`（docs/decisions/2026-12-15-enumerator-lazy.md）
+
+CRuby の `x.lazy` は `Enumerator::Lazy` を返し、`map { }`・`select { }`・`take(n)` などは新しい段を足した Lazy を返す。`first(n)`・
+`to_a`・`force` などで回すと、要素を1つずつ全部の段に通す（ブロックは Proc にして覚える）。`harness/ast.rb` は、`lazy` から
+始まる段の並びを、すぐにその場で回す形（`first`・`to_a` など）のときだけ読み、段ごとに内部の配列 `[前の段, :段の名前, 引数]` の
+`%lazy_e` にする（`lazy` そのものは `[x, nil, nil].%lazy_e`、ブロックは Proc にして引数に）。
+
+- `%lazy_e` は引数を調べて（`take`・`drop` の負の数は ArgumentError）、`%lazy_y` を覚えた Enumerator を作る
+- 内部の配列の `%lazy_y { |v| ... }` は前の段を `each` で回し、段の名前どおりに覚えた Proc を呼んで次へ渡す（`lazyYE`）
+- 元が値を2つ渡す Enumerator（`each_with_index` など。`%two`）なら意味論の対象外（CRuby の Lazy は2つの値を配列にまとめて段の
+  あいだを渡し、Proc には分けて渡す。`to_a` はまとめた配列を集める） -/
+
+def lazyEName : String := "%lazy_e"
+def lazyYName : String := "%lazy_y"
+
+/-- 前の段を回すブロック（`%s` が前の段、`%a` が覚えた引数）。 -/
+def lazyEachE (body : Expr) : Expr := .sendBlock (.var enumS) "each" [] [enumX] [enumX, enumY, enumW] body
+
+/-- 覚えた Proc に今の値を渡す。 -/
+def lazyCallE : Expr := .send (.var cmpA) "call" [.var enumX]
+
+/-- 段の名前と、`%lazy_y` の本体の、その段の枝（`lazy_map_proc` などと同じ順に Proc を呼び、次の段へ渡す）。段の値は nil。 -/
+def lazyOps : List (String × Expr) :=
+  [("map", .seq (lazyEachE (.yield [lazyCallE])) .nil),
+   ("select", .seq (lazyEachE (.ite lazyCallE (.yield [.var enumX]) .nil)) .nil),
+   ("reject", .seq (lazyEachE (.ite lazyCallE .nil (.yield [.var enumX]))) .nil),
+   ("filter_map", .seq (lazyEachE (.seq (.assign enumY lazyCallE) (.ite (.var enumY) (.yield [.var enumY]) .nil))) .nil),
+   -- `lazy_take_while_proc`: 偽になったら回すのをやめる
+   ("take_while", .seq (lazyEachE (.ite lazyCallE (.yield [.var enumX]) (.brk .nil))) .nil),
+   -- `lazy_drop_while_proc`: 偽になってからは Proc を呼ばない
+   ("drop_while", .seq (.assign enumF (.bool true))
+     (.seq (lazyEachE (.ite (.andOp (.var enumF) lazyCallE) .nil (.seq (.assign enumF (.bool false)) (.yield [.var enumX])))) .nil)),
+   -- `lazy_take`: 0 なら前の段を回さない。n 個目を渡したところで止める
+   ("take", .ite (.binop .eq (.var cmpA) (.int 0)) .nil
+     (.seq (.assign enumJ (.int 0)) (.seq (lazyEachE (.seq (.yield [.var enumX])
+       (.seq (.assign enumJ (.binop .add (.var enumJ) (.int 1))) (.ite (.binop .ge (.var enumJ) (.var cmpA)) (.brk .nil) .nil)))) .nil))),
+   ("drop", .seq (.assign enumJ (.int 0)) (.seq (lazyEachE (.ite (.binop .lt (.var enumJ) (.var cmpA))
+     (.assign enumJ (.binop .add (.var enumJ) (.int 1))) (.yield [.var enumX]))) .nil)),
+   ("compact", .seq (lazyEachE (.ite (.isA (.var enumX) "NilClass") .nil (.yield [.var enumX]))) .nil),
+   -- `lazy_flat_map_proc`: 配列なら要素を1つずつ渡す。`force` と `each` を持つもの（Lazy）は意味論の対象外にする
+   -- （意味論の Enumerator と見分けない）。ほかはその値を渡す（spinelean の Ruby のクラスは `to_ary` を定義できない）
+   ("flat_map", .seq (lazyEachE (.seq (.assign enumY lazyCallE)
+     (.ite (.isA (.var enumY) "Array") (.sendBlock (.var enumY) "each" [] [enumW] [enumW] (.yield [.var enumW]))
+       (.ite (.isA (.var enumY) "Enumerator") (outOfModelE "Enumerator::Lazy#flat_map with a block that returns an Enumerator")
+         (.yield [.var enumY]))))) .nil)]
+
+/-- `%lazy_y`（受け手は `[前の段, :段の名前, 引数]`）: 段の名前で分ける。名前が nil なら `lazy` の元（`each` の値を返す）。 -/
+def lazyYE : Expr :=
+  enumSeqs [.assign enumS (.send .self "[]" [.int 0]), .assign cmpA (.send .self "[]" [.int 2]),
+    .caseWhen (.send .self "[]" [.int 1]) (lazyOps.map (fun o => [CasePat.sym o.1]))
+      (lazyOps.map (·.2) ++ [lazyEachE (.yield [.var enumX])])]
+
+/-- `take(n)`・`drop(n)` の n の検査（`lazy_take`・`lazy_drop` は段を作るときに調べる）。 -/
+def lazyCountArgE (f : String) (k : Expr) : Expr :=
+  .ite (.orOp (.notOp (.isA (.var cmpA) "Integer")) (.binop .ge (.var cmpA) (.int (2 ^ 62))))
+    (outOfModelE s!"Enumerator::Lazy#{f} with a size that is not a small Integer")
+    (.ite (.binop .lt (.var cmpA) (.int 0)) (.raiseC "ArgumentError" (.str s!"attempt to {f} negative size")) k)
+
+/-- `%lazy_e`: 段を調べて `%lazy_y` を覚えた Enumerator を作る。`lazy` の元は Array・Range・Hash・Enumerator だけ。 -/
+def lazyEE : Expr :=
+  let mk : Expr := .new "Enumerator" [.self, .sym lazyYName, .nil]
+  .seq (.assign cmpA (.send .self "[]" [.int 2]))
+    (.caseWhen (.send .self "[]" [.int 1]) [[CasePat.sym "take"], [CasePat.sym "drop"]]
+      [lazyCountArgE "take" mk, lazyCountArgE "drop" mk,
+       .ite (.isA (.send .self "[]" [.int 1]) "NilClass")
+         (.seq (.assign enumS (.send .self "[]" [.int 0]))
+           (.ite (.isA (.var enumS) "Enumerator")
+             (.ite (.send (.var enumS) "%two" [])
+               (outOfModelE "lazy on an Enumerator that yields two values (CRuby packs them between stages)") mk)
+             (.ite (.orOp (.isA (.var enumS) "Array") (.orOp (.isA (.var enumS) "Range") (.isA (.var enumS) "Hash"))) mk
+               (outOfModelE "lazy on a receiver other than an Array, a Range, a Hash or an Enumerator"))))
+         mk])
+
+/-- `x.min_by(n).to_a`（`max_by` も）を `harness/ast.rb` が読む内部の配列 `[x, n, nil].%by_n_to_a`（`max_by` は `[x, n, :max_by]`）。
+CRuby の `to_a` は `min_by(n)` の Enumerator を回し、ブロックの値（nil）を比べる結果は捨てて、`x` の要素を集める。n の検査は
+`min_by(n)` と同じ（0 なら回さない）。`x` が Enumerator なら値をまとめて（`%each_pack`）集める。先にブロックなしの `x.min_by(n)` を
+呼んで、`min_by` を持たない受け手を CRuby と同じ NoMethodError に、Enumerator にしない受け手（ユーザーのクラス）を意味論の対象外にする。 -/
+def byNToAE : Expr :=
+  enumSeqs [.assign enumS (.send .self "[]" [.int 0]), .assign cmpA (.send .self "[]" [.int 1]),
+    .ite (.isA (.send .self "[]" [.int 2]) "NilClass") (.send (.var enumS) "min_by" [.var cmpA])
+      (.send (.var enumS) "max_by" [.var cmpA]),
+    enumNminArgE "min_by" (.seq (.assign enumR (.arr []))
+      (.seq (.ite (.isA (.var enumS) "Enumerator")
+          (.sendBlock (.var enumS) "%each_pack" [] [enumX] [enumX] (enumPushE enumR (.var enumX)))
+          (.sendBlock (.var enumS) "each" [] [enumX] [enumX] (enumPushE enumR (.var enumX))))
+        (.var enumR)))]
+
+def byNToAName : String := "%by_n_to_a"
+
+/-- 内部の配列のメソッド `%lazy_e`・`%lazy_y`・`%by_n_to_a`（Array だけ）。 -/
+def lazyMethods : Methods :=
+  [enumMethod "Array" lazyEName [] [] lazyEE,
+   enumMethod "Array" lazyYName [] [] lazyYE,
+   enumMethod "Array" byNToAName [] [] byNToAE]
+
 /-! #### slice_before・slice_after（docs/decisions/2026-12-15-range-cycle-slice.md）
 
 `chunk_while`・`slice_when` と同じく、CRuby は Enumerator を返して `to_a` などで回したときに区切りを決める。`harness/ast.rb` が
@@ -6560,6 +6676,9 @@ def enumrKinds : List (String × Bool × Bool) :=
    ("step", true, false),
    -- Range のブロックなしの `cycle`・`cycle(n)`（`enumCycleE`。引数を省いたら nil を覚え、`cycle(nil)` と同じく終わらない）
    ("cycle", true, false),
+   -- ブロックなしの `min_by`・`max_by`（n を覚える。省けば nil）と、`Enumerator::Lazy` の段（受け手は内部の配列
+   -- `[元, 段の名前, 引数]`。`lazyYE`）。docs/decisions/2026-12-15-enumerator-lazy.md
+   ("min_by", true, false), ("max_by", true, false), ("%lazy_y", false, false),
    -- Array のブロックなしの `combination(n)`・`permutation(n)`・`repeated_combination(n)`・`repeated_permutation(n)`
    -- （docs/decisions/2026-12-15-array-cycle-combination.md。`permutation` の引数を省いたら nil を覚える）
    ("combination", true, false), ("permutation", true, false), ("repeated_combination", true, false),
@@ -7081,7 +7200,9 @@ def enumrWrapNames : List String :=
   ["map", "collect", "select", "filter", "find_all", "reject", "filter_map", "flat_map", "each_with_index", "each_slice",
    "each_cons", "each_with_object",
    -- Range・Hash の `reverse_each`（Array は自分の `aryReverseEachM`）
-   "reverse_each"]
+   "reverse_each",
+   -- `min_by`・`max_by`（n つきも。docs/decisions/2026-12-15-enumerator-lazy.md）
+   "min_by", "max_by"]
 
 /-- Enumerable の本体 `m`（組み込みのクラス `c` のもの）を、ブロックなしなら Enumerator を返すようにする。引数は `%a` の1つまで。 -/
 def enumrWrapM (c : String) (m : MethodDef) : MethodDef :=
@@ -7176,7 +7297,9 @@ def builtinEnumBlockNames : String → List String
       -- ブロックを覚える chunk などの本体と、組の配列のメソッド
       "%chunk_p", "%chunk_while_p", "%slice_when_p", "%chunk_y", "%chunk_while_y", "%slice_when_y",
       -- ArithmeticSequence の内部の配列
-      aseqName]
+      aseqName,
+      -- docs/decisions/2026-12-15-enumerator-lazy.md（Lazy の段の内部の配列）
+      "%lazy_y"]
   | "Range" => ["collect", "find_all", "filter_map", "partition", "take_while", "drop_while", "find", "detect", "find_index", "any?", "all?",
       "none?", "min_by", "max_by", "sort_by", "group_by", "uniq", "to_h", "each_slice", "each_cons", "flat_map", "collect_concat",
       "reverse_each", "zip", "minmax", "minmax_by", chunkWhileName, sliceWhenName, chunkName,
@@ -7222,6 +7345,8 @@ def builtinEnumPlainNames : String → List String
       "to_set",
       -- docs/decisions/2026-12-15-range-cycle-slice.md（パターンの `slice_before`・`slice_after`）
       "%slice_before", "%slice_after",
+      -- docs/decisions/2026-12-15-enumerator-lazy.md（内部の配列のメソッド）
+      "%lazy_e", "%by_n_to_a",
       -- docs/decisions/2026-12-15-array-cycle-combination.md（ブロックなしは Enumerator か `to_h`）
       "cycle", "combination", "permutation", "repeated_combination", "repeated_permutation", "to_h"]
   | "Range" => ["first", "last", "to_a", "entries", "tally", "uniq", "to_h", "take", "sort", "any?", "all?", "none?", "find_index",
@@ -8020,7 +8145,7 @@ def builtinEnumMethods (c : String) : Methods :=
     (if c = "Array" then aryWhileMethods ++ aryBlockMethods ++ aryObjMethods ++ aryRestMethods ++ aryMoreMethods else []) ++
     (enumerableMethods c ++ enumMoreMethods c false ++ own ++ enumSliceWhenMethods c).map (enumrWrapM c) ++
     -- 組の配列 `[x, pr]` のメソッド（Array だけ）
-    (if c = "Array" then enumChunkFwdMethods else [])
+    (if c = "Array" then enumChunkFwdMethods ++ lazyMethods else [])
   if c = "Hash" then ms.map (fun m => { m with body := m.body.assocEach }) else ms
 
 /-- `Kernel#loop`（`harness/ast.rb` がブロックつきの `loop` を内部の名前 `%loop`・`%loop_v` のトップレベルの

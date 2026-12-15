@@ -7,7 +7,7 @@
 | | 割合 | | 🟢 | 🟡 | 🔴 | ⚪ |
 | --- | ---: | --- | ---: | ---: | ---: | ---: |
 | 文法要素 | 76.7% | `████████░░` | 64 | 0 | 20 | 2 |
-| クラスとメソッド | 72.9% | `███████░░░` | 865 | 50 | 326 | 157 |
+| クラスとメソッド | 73.1% | `███████░░░` | 871 | 44 | 326 | 157 |
 
 ## 文法要素
 
@@ -204,14 +204,14 @@
 | Float | 92.9% | `█████████░` | 61 | 0 | 4 | 2 |
 | String | 91.4% | `█████████░` | 115 | 9 | 5 | 10 |
 | Symbol | 100.0% | `██████████` | 33 | 0 | 0 | 2 |
-| Array | 97.6% | `██████████` | 127 | 4 | 1 | 6 |
-| Hash | 88.8% | `█████████░` | 96 | 11 | 6 | 8 |
-| Range | 95.0% | `██████████` | 66 | 4 | 1 | 4 |
+| Array | 94.7% | `█████████░` | 124 | 4 | 4 | 6 |
+| Hash | 90.8% | `█████████░` | 99 | 9 | 5 | 8 |
+| Range | 98.0% | `██████████` | 69 | 2 | 0 | 4 |
 | NilClass | 75.0% | `████████░░` | 12 | 0 | 3 | 1 |
 | TrueClass | 100.0% | `██████████` | 6 | 0 | 0 | 1 |
 | Proc | 94.4% | `█████████░` | 13 | 0 | 1 | 3 |
 | Kernel | 68.8% | `███████░░░` | 6 | 1 | 2 | 0 |
-| Enumerator | 86.0% | `█████████░` | 54 | 5 | 6 | 5 |
+| Enumerator | 89.5% | `█████████░` | 57 | 3 | 5 | 5 |
 | Struct | 80.0% | `████████░░` | 52 | 11 | 7 | 3 |
 | Exception | 77.8% | `████████░░` | 6 | 0 | 2 | 3 |
 | Regexp | 77.8% | `████████░░` | 13 | 1 | 3 | 0 |
@@ -590,7 +590,7 @@
 
 </details>
 
-<details><summary><b>Array</b> 97.6% <code>██████████</code></summary>
+<details><summary><b>Array</b> 94.7% <code>█████████░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -613,12 +613,12 @@
 | `clear` | 🟢 済 | 1 / 1 |  |
 | `collect` | 🟢 済 | 1 / 1 |  |
 | `collect!` | 🟢 済 | 1 / 1 |  |
-| `combination` | 🟢 済 | 2 / 2 |  |
+| `combination` | 🟡 一部 | 1 / 2 | `p((x.combination(2)).to_a)` 意味論の対象外 |
 | `compact` | 🟢 済 | 1 / 1 |  |
 | `compact!` | 🟢 済 | 1 / 1 |  |
 | `concat` | 🟢 済 | 3 / 3 |  |
 | `count` | 🟢 済 | 3 / 3 |  |
-| `cycle` | 🟢 済 | 2 / 2 |  |
+| `cycle` | 🔴 未 | 0 / 2 | `p((x.cycle(2)).to_a)` 意味論の対象外 |
 | `deconstruct` | 🟢 済 | 1 / 1 |  |
 | `delete` | 🟢 済 | 2 / 2 |  |
 | `delete_at` | 🟢 済 | 1 / 1 |  |
@@ -660,7 +660,7 @@
 | `none?` | 🟢 済 | 3 / 3 |  |
 | `one?` | 🟢 済 | 3 / 3 |  |
 | `pack` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `permutation` | 🟢 済 | 2 / 2 |  |
+| `permutation` | 🟡 一部 | 1 / 2 | `p((x.permutation(2)).to_a)` 意味論の対象外 |
 | `pop` | 🟢 済 | 2 / 2 |  |
 | `prepend` | 🟢 済 | 3 / 3 |  |
 | `product` | 🟢 済 | 3 / 3 |  |
@@ -668,8 +668,8 @@
 | `rassoc` | 🟢 済 | 1 / 1 |  |
 | `reject` | 🟢 済 | 1 / 1 |  |
 | `reject!` | 🟢 済 | 1 / 1 |  |
-| `repeated_combination` | 🟢 済 | 2 / 2 |  |
-| `repeated_permutation` | 🟢 済 | 2 / 2 |  |
+| `repeated_combination` | 🔴 未 | 0 / 2 | `p((x.repeated_combination(2)).to_a)` 組み込みメソッド `repeated_combination` は spinelean の Ruby にありません |
+| `repeated_permutation` | 🔴 未 | 0 / 2 | `p((x.repeated_permutation(2)).to_a)` 組み込みメソッド `repeated_permutation` は spinelean の Ruby にありません |
 | `replace` | 🟢 済 | 1 / 1 |  |
 | `reverse` | 🟢 済 | 1 / 1 |  |
 | `reverse!` | 🟢 済 | 1 / 1 |  |
@@ -692,7 +692,7 @@
 | `take_while` | 🟢 済 | 1 / 1 |  |
 | `to_a` | 🟢 済 | 1 / 1 |  |
 | `to_ary` | 🟢 済 | 1 / 1 |  |
-| `to_h` | 🟢 済 | 1 / 1 |  |
+| `to_h` | 🔴 未 | 0 / 1 | `p(x.to_h { \|v\| [v, v] })` 意味論の対象外 |
 | `to_s` | 🟢 済 | 1 / 1 |  |
 | `transpose` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `union` | 🟢 済 | 3 / 3 |  |
@@ -718,10 +718,10 @@
 | `grep_v` | 🟢 済 | 2 / 2 |  |
 | `group_by` | 🟢 済 | 1 / 1 |  |
 | `inject` | 🟢 済 | 1 / 1 |  |
-| `lazy` | 🔴 未 | 0 / 1 | `p((x.lazy).to_a)` 組み込みメソッド `lazy` は spinelean の Ruby にありません |
-| `max_by` | 🟡 一部 | 1 / 2 | `p((x.max_by(2)).to_a)` 意味論の対象外 |
+| `lazy` | 🟢 済 | 1 / 1 |  |
+| `max_by` | 🟢 済 | 2 / 2 |  |
 | `member?` | 🟢 済 | 1 / 1 |  |
-| `min_by` | 🟡 一部 | 1 / 2 | `p((x.min_by(2)).to_a)` 意味論の対象外 |
+| `min_by` | 🟢 済 | 2 / 2 |  |
 | `minmax_by` | 🟢 済 | 1 / 1 |  |
 | `partition` | 🟢 済 | 1 / 1 |  |
 | `reduce` | 🟢 済 | 1 / 1 |  |
@@ -735,7 +735,7 @@
 
 </details>
 
-<details><summary><b>Hash</b> 88.8% <code>█████████░</code></summary>
+<details><summary><b>Hash</b> 90.8% <code>█████████░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -836,12 +836,12 @@
 | `grep_v` | 🟢 済 | 2 / 2 |  |
 | `group_by` | 🔴 未 | 0 / 1 | `p(x.group_by { \|v\| v })` 意味論の対象外 |
 | `inject` | 🟢 済 | 1 / 1 |  |
-| `lazy` | 🔴 未 | 0 / 1 | `p((x.lazy).to_a)` 組み込みメソッド `lazy` は spinelean の Ruby にありません |
+| `lazy` | 🟢 済 | 1 / 1 |  |
 | `map` | 🟢 済 | 1 / 1 |  |
 | `max` | 🟢 済 | 2 / 2 |  |
-| `max_by` | 🟡 一部 | 1 / 2 | `p((x.max_by(1)).to_a)` 意味論の対象外 |
+| `max_by` | 🟢 済 | 2 / 2 |  |
 | `min` | 🟢 済 | 2 / 2 |  |
-| `min_by` | 🟡 一部 | 1 / 2 | `p((x.min_by(1)).to_a)` 意味論の対象外 |
+| `min_by` | 🟢 済 | 2 / 2 |  |
 | `minmax` | 🟢 済 | 1 / 1 |  |
 | `minmax_by` | 🟢 済 | 1 / 1 |  |
 | `none?` | 🟡 一部 | 2 / 3 | `p(x.none?({ c: 3 }))` 意味論の対象外 |
@@ -863,7 +863,7 @@
 
 </details>
 
-<details><summary><b>Range</b> 95.0% <code>██████████</code></summary>
+<details><summary><b>Range</b> 98.0% <code>██████████</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -920,10 +920,10 @@
 | `grep_v` | 🟢 済 | 2 / 2 |  |
 | `group_by` | 🟢 済 | 1 / 1 |  |
 | `inject` | 🟢 済 | 1 / 1 |  |
-| `lazy` | 🔴 未 | 0 / 1 | `p((x.lazy).to_a)` 組み込みメソッド `lazy` は spinelean の Ruby にありません |
+| `lazy` | 🟢 済 | 1 / 1 |  |
 | `map` | 🟢 済 | 1 / 1 |  |
-| `max_by` | 🟡 一部 | 1 / 2 | `p((x.max_by(2)).to_a)` 意味論の対象外 |
-| `min_by` | 🟡 一部 | 1 / 2 | `p((x.min_by(2)).to_a)` 意味論の対象外 |
+| `max_by` | 🟢 済 | 2 / 2 |  |
+| `min_by` | 🟢 済 | 2 / 2 |  |
 | `minmax_by` | 🟢 済 | 1 / 1 |  |
 | `none?` | 🟢 済 | 3 / 3 |  |
 | `one?` | 🟢 済 | 3 / 3 |  |
@@ -1022,7 +1022,7 @@
 
 </details>
 
-<details><summary><b>Enumerator</b> 86.0% <code>█████████░</code></summary>
+<details><summary><b>Enumerator</b> 89.5% <code>█████████░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -1057,13 +1057,13 @@
 | `include?` | 🟢 済 | 1 / 1 |  |
 | `inject` | 🟢 済 | 1 / 1 |  |
 | `inspect` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `lazy` | 🔴 未 | 0 / 1 | `p((x.lazy).to_a)` 組み込みメソッド `lazy` は spinelean の Ruby にありません |
+| `lazy` | 🟢 済 | 1 / 1 |  |
 | `map` | 🟢 済 | 1 / 1 |  |
 | `max` | 🟡 一部 | 2 / 3 | `p(x.max { \|v\| v })` 意味論の対象外 |
-| `max_by` | 🟡 一部 | 1 / 2 | `p((x.max_by(1)).to_a)` 意味論の対象外 |
+| `max_by` | 🟢 済 | 2 / 2 |  |
 | `member?` | 🟢 済 | 1 / 1 |  |
 | `min` | 🟡 一部 | 2 / 3 | `p(x.min { \|v\| v })` 意味論の対象外 |
-| `min_by` | 🟡 一部 | 1 / 2 | `p((x.min_by(1)).to_a)` 意味論の対象外 |
+| `min_by` | 🟢 済 | 2 / 2 |  |
 | `minmax` | 🟢 済 | 1 / 1 |  |
 | `minmax_by` | 🟢 済 | 1 / 1 |  |
 | `next` | 🟢 済 | 1 / 1 |  |
@@ -1143,7 +1143,7 @@
 | `include?` | 🟢 済 | 1 / 1 |  |
 | `inject` | 🟢 済 | 1 / 1 |  |
 | `inspect` | 🟢 済 | 1 / 1 |  |
-| `lazy` | 🔴 未 | 0 / 1 | `p((x.lazy).to_a)` 組み込みメソッド `lazy` は spinelean の Ruby にありません |
+| `lazy` | 🔴 未 | 0 / 1 | `p((x.lazy).to_a)` 意味論の対象外 |
 | `length` | 🟢 済 | 1 / 1 |  |
 | `map` | 🟢 済 | 1 / 1 |  |
 | `max` | 🟡 一部 | 2 / 3 | `p(x.max { \|v\| v })` 意味論の対象外 |
@@ -1442,7 +1442,7 @@
 | `intersection` | 🟢 済 | 1 / 1 |  |
 | `join` | 🟢 済 | 1 / 1 |  |
 | `keep_if` | 🟢 済 | 1 / 1 |  |
-| `lazy` | 🔴 未 | 0 / 1 | `p((x.lazy).to_a)` 組み込みメソッド `lazy` は spinelean の Ruby にありません |
+| `lazy` | 🔴 未 | 0 / 1 | `p((x.lazy).to_a)` 意味論の対象外 |
 | `length` | 🟢 済 | 1 / 1 |  |
 | `map` | 🟢 済 | 1 / 1 |  |
 | `map!` | 🟢 済 | 1 / 1 |  |

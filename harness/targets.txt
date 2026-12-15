@@ -240,6 +240,7 @@ tests/programs/int_more.rb IntMore
 tests/programs/int_queries.rb IntQueries
 tests/programs/int_range_size_spec.rb IntRangeSizeSpec
 tests/programs/int_times.rb IntTimes
+tests/programs/ip4_addr.rb Ip4Addr
 tests/programs/light_fib.rb LightFib
 tests/programs/linked_list.rb LinkedList
 tests/programs/loop_hit.rb LoopHit
