@@ -1626,8 +1626,20 @@ module SpinelAst
     b
   end
 
+  # `raise`・`rescue` に書ける `A::B` の形の組み込みの例外クラス（いまは `Math::DomainError` だけ）の名前。ほかは nil
+  def exc_const_path(node)
+    return nil unless node.is_a?(Prism::ConstantPathNode) && node.parent.is_a?(Prism::ConstantReadNode)
+    outer = node.parent.name.to_s
+    return nil if @module_defs.key?(outer) || @class_names.include?(outer) || @const_names.include?(outer)
+    name = "#{outer}::#{node.name}"
+    EXC_CLASSES.include?(name) ? name : nil
+  end
+
   def rescue_arm(rc)
     classes = rc.exceptions.map do |c|
+      if (path = exc_const_path(c))
+        next path
+      end
       unless c.is_a?(Prism::ConstantReadNode) && exc_class_name?(c.name.to_s)
         raise Unsupported, "rescue class #{c.is_a?(Prism::ConstantReadNode) ? c.name : c.class} (only builtin exception classes) (#{loc(c)})"
       end
@@ -1659,9 +1671,10 @@ module SpinelAst
       raise Unsupported, "raise #{c.name} (only exception classes) (#{loc(c)})" unless exc_class_name?(c.name.to_s)
       c.name.to_s
     end
-    if first.is_a?(Prism::ConstantReadNode) && class_receiver?(first)
+    path = exc_const_path(first)
+    if path || (first.is_a?(Prism::ConstantReadNode) && class_receiver?(first))
       raise Unsupported, "raise with #{raw.size} arguments (#{loc(node)})" if raw.size > 2
-      c = exc_class.call(first)
+      c = path || exc_class.call(first)
       msg = raw.size == 2 ? expr(raw[1]) : { t: "str", v: c }
       return { t: "raise_c", class: c, msg: }
     end

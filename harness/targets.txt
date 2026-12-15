@@ -109,10 +109,12 @@ tests/programs/enumr_all_none_break.rb EnumrAllNoneBreak
 tests/programs/enumr_partition.rb EnumrPartition
 tests/programs/enumr_two_apply.rb EnumrTwoApply
 tests/programs/enumr_two_uniq.rb EnumrTwoUniq
+tests/programs/enumw_helpers.rb EnumwHelpers
 tests/programs/even_odd.rb EvenOdd
 tests/programs/ewi_cons_carry.rb EwiConsCarry
 tests/programs/ewi_cons_carry_memo.rb EwiConsCarryMemo
 tests/programs/ewi_cons_ewo_carry.rb EwiConsEwoCarry
+tests/programs/ewi_cons_ewo_wi_carry.rb EwiConsEwoWiCarry
 tests/programs/ewi_cons_head_mutate.rb EwiConsHeadMutate
 tests/programs/ewi_cons_wi_carry.rb EwiConsWiCarry
 tests/programs/ewi_cons_wi_ewo_carry.rb EwiConsWiEwoCarry
@@ -230,6 +232,7 @@ tests/programs/insertion_sort.rb InsertionSort
 tests/programs/int_arrays.rb IntArrays
 tests/programs/int_base.rb IntBase
 tests/programs/int_bits.rb IntBits
+tests/programs/int_digits_open.rb IntDigitsOpen
 tests/programs/int_gcd.rb IntGcd
 tests/programs/int_gcd_open.rb IntGcdOpen
 tests/programs/int_more.rb IntMore
