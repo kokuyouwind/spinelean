@@ -12,6 +12,7 @@ import SpinelSem.ArrEwiWiConsCarryLemmas
 import SpinelSem.ArrFilterGrepLemmas
 import SpinelSem.ArrFindLemmas
 import SpinelSem.ArrIterGrowLemmas
+import SpinelSem.ArrMinmaxFlatLemmas
 import SpinelSem.ArrSliceEnumrLemmas
 import SpinelSem.ArrSliceGrowLemmas
 import SpinelSem.ArrayBlockLemmas
@@ -174,7 +175,9 @@ import SpinelSem.MapExcLemmas
 import SpinelSem.MapMutLemmas
 import SpinelSem.MapWithIndexLemmas
 import SpinelSem.MathLemmas
+import SpinelSem.MathMoreLemmas
 import SpinelSem.MathOps
+import SpinelSem.MathTrigOps
 import SpinelSem.MutStrArrayLemmas
 import SpinelSem.NoWhile
 import SpinelSem.NumMixLemmas

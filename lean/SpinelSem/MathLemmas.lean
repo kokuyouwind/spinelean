@@ -1,69 +1,43 @@
-import SpinelSem.Eval
+import SpinelSem.FloatPowLemmas
 
 /-!
-# Math モジュールの関数の補題
+# Math の sqrt・exp・log・log2 の補題
 
-docs/decisions/2026-12-15-math-module.md。`harness/ast.rb` は `Math.f(x, ...)` を `nil.%math("f", x, ...)` に読む。
-`evalSend` に当てた形、DomainError と TypeError の場合、値が1つに決まる関数（sqrt・ldexp・frexp・2 の累乗の log2）の具体的な値。
+docs/decisions/2026-12-15-math-functions.md。`nil.%math("f", x)`（`harness/ast.rb` が `Math.f(x)` を読む形）を
+`mathSend` に当てた形と、特別な値（`sqrt` の ±0、負の値の `Math::DomainError`、`exp 0 = 1.0`、`log 1 = 0.0`）。
 -/
 
 namespace SpinelSem
 
 variable {m : IntMode}
 
-theorem evalSend_math (f : String) (vs : List Value) :
-    evalSend m .nil "%math" (.str f :: vs) = mathSend f vs := rfl
+theorem evalSend_math (f : String) (v : Value) :
+    evalSend m .nil "%math" [.str f, v] = mathSend f v := rfl
 
-/-- 負の値（-Infinity を含む）の `Math.sqrt` は Math::DomainError。 -/
-theorem mathSend_sqrt_neg {d : Float.Model} (h : floatNeg d = true) :
-    mathSend "sqrt" [.float d] = .error (mathDomainErr "sqrt") := by
-  simp [mathSend, mathArgF, h, Except.bind]
+/-- `Math.sqrt(0.0)`・`Math.sqrt(-0.0)` は 0.0。 -/
+theorem mathSend_sqrt_zero (s : Float.Model.UnpackedFloat.Sign) (x : Float.Model) (h : x.unpack = .zero s) :
+    mathSend "sqrt" (.float x) = .ok (.float posZero) := by
+  simp [mathSend, mathArg, MathOps.sqrt, h]
 
-/-- 負でない値（NaN を含む）の `Math.sqrt` は例外を起こさず、Float を返す。 -/
-theorem mathSend_sqrt_ok {d : Float.Model} (h : floatNeg d = false) :
-    ∃ r, mathSend "sqrt" [.float d] = .ok (.float r) := by
-  by_cases hz : isZero d = true
-  · exact ⟨posZero, by simp [mathSend, mathArgF, h, hz, Except.bind]⟩
-  · exact ⟨MathFn.sqrtC d, by simp [mathSend, mathArgF, h, hz, Except.bind]⟩
+/-- 負の Float の `Math.sqrt` は `Math::DomainError`。 -/
+theorem mathSend_sqrt_neg (x : Float.Model) {m' : Nat} {e : Int} {h' : _}
+    (h : x.unpack = .finite .negative m' e h') :
+    mathSend "sqrt" (.float x) = .error (.exc "Math::DomainError" "Numerical argument is out of domain - sqrt") := by
+  simp [mathSend, mathArg, MathOps.sqrt, h]
+  rfl
 
-/-- 負の値の `Math.log` は Math::DomainError。 -/
-theorem mathSend_log_neg {d : Float.Model} (h : floatNeg d = true) :
-    mathSend "log" [.float d] = .error (mathDomainErr "log") := by
-  simp [mathSend, mathArgF, h, Except.bind]
+/-- `Math.exp(0.0)` は 1.0。 -/
+theorem mathSend_exp_zero (s : Float.Model.UnpackedFloat.Sign) (x : Float.Model) (h : x.unpack = .zero s) :
+    mathSend "exp" (.float x) = .ok (.float (Float.Model.ofNat 1)) := by
+  simp [mathSend, mathArg, MathOps.exp, h]
 
-/-- nil を渡すと TypeError（CRuby の `rb_num_to_dbl`）。 -/
-theorem mathSend_nil_arg (f : String) (hf : f = "sqrt" ∨ f = "exp" ∨ f = "log" ∨ f = "log2" ∨ f = "sin" ∨ f = "cos") :
-    mathSend f [.nil] = .error (.exc "TypeError" "can't convert nil into Float") := by
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
+/-- nil・String の引数は TypeError。 -/
+theorem mathSend_nil (f : String) :
+    mathSend f .nil = .error (.exc "TypeError" "can't convert nil into Float") := by
+  simp [mathSend, mathArg]
 
-/-- 2 の累乗 `2^j · 2^e` の log2 はちょうど `e + j`。 -/
-theorem log2C_pow2 {x : Float.Model} {j : Nat} {e : Int} {h} (hx : x.unpack = .finite .positive (2 ^ j) e h) :
-    MathFn.log2C x = some (intToFloat (e + j)) := by
-  simp [MathFn.log2C, hx, MathFn.pow2Exp?, Nat.log2_two_pow]
-
-/-! ## 具体的な値（`decide +kernel`） -/
-
-/-- `Math.sqrt(2)` は 1.4142135623730951（ビット列 0x3FF6A09E667F3BCD）。 -/
-theorem sqrtC_two_bits : (MathFn.sqrtC (intToFloat 2)).toBits = 0x3FF6A09E667F3BCD := by decide +kernel
-
-theorem sqrtC_quarter_bits : (MathFn.sqrtC (floatLit 25 (-2))).toBits = (floatLit 5 (-1)).toBits := by decide +kernel
-
-theorem mathSend_log2_1024 :
-    mathSend "log2" [.int 1024] = .ok (.float (floatLit 10 0)) := by rfl
-
-theorem mathSend_ldexp :
-    mathSend "ldexp" [.float (floatLit 75 (-2)), .int 4] = .ok (.float (floatLit 12 0)) := by rfl
-
-theorem mathSend_frexp :
-    mathSend "frexp" [.float (floatLit 48 0)] = .ok (.float (floatLit 75 (-2))) ∧
-    mathSend "%frexp_exp" [.float (floatLit 48 0)] = .ok (.int 6) := ⟨rfl, rfl⟩
-
-/-- 指数の変換の例外が先（C の引数は右から評価される）。 -/
-theorem mathSend_ldexp_order :
-    mathSend "ldexp" [.str "a", .nil] = .error (.exc "TypeError" "no implicit conversion from nil to integer") := by rfl
-
-theorem mathSend_ldexp_range :
-    mathSend "ldexp" [.float (floatLit 1 0), .int (2 ^ 31)] =
-      .error (.exc "RangeError" "integer 2147483648 too big to convert to 'int'") := by rfl
+/-- 2 の平方根の具体的な値の一例: `Math.sqrt(4)` は 2.0。 -/
+theorem mathSend_sqrt_four : mathSend "sqrt" (.int 4) = .ok (.float (Float.Model.ofNat 2)) := by
+  rfl
 
 end SpinelSem

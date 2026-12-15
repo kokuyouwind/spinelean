@@ -135,10 +135,18 @@ module SpinelAst
   # docs/decisions/2026-12-14-set.md: Set が自分で持つメソッドのうち、ほかの一覧にないもの（意味論の setMethods・toSetMethods）
   SET_SENDS = %w[add add? delete? subset? superset? proper_subset? proper_superset? disjoint? subtract classify reset to_set
                  divide].freeze
+  # docs/decisions/2026-12-15-rational-complex.md: Rational・Complex を作る Integer・Rational のメソッドのうち、ほかの一覧にないもの
+  # （意味論の intRatMethods・ratMethods）
+  # rationalize は読まない（Float#rationalize(String) が引数の abs を問い合わせるので、読むと abs をトップレベルに定義できなくなる。
+  # tables-check）
+  RAT_SENDS = %w[to_r to_c i].freeze
+  # Rational・Complex を使うプログラムで op_call に読む演算子（左辺が Rational・Complex なら自分のメソッドを、右辺がそうなら
+  # 右辺の `%rop+` などを呼ぶ）
+  NUM_OPS = %w[+ - * / % < <= > >= == !=].freeze
   # docs/decisions/2026-12-14-set-rest.md: Set#merge は引数を4つまで持つ（意味論の setMethods。可変長引数はない）
   SET_MERGE_MAX_ARGS = 4
   BUILTIN_ENUM_SENDS = (ENUMERABLE_METHODS + %w[index delete] + ARRAY_BLOCK_METHODS + RANGE_ENUM_METHODS + HASH_BLOCK_METHODS +
-                        ARRAY_REST_METHODS + ARRAY_MORE_METHODS + SET_SENDS).freeze
+                        ARRAY_REST_METHODS + ARRAY_MORE_METHODS + SET_SENDS + RAT_SENDS).freeze
   # ブロックつきで読む組み込みメソッド（docs/decisions/2026-11-30-heap-array-block.md ほか）
   # docs/decisions/2026-12-12-string-blocks.md: String の each_byte から gsub まで（意味論の strValBlockO・strBlockO）
   # each_grapheme_cluster・grapheme_clusters は docs/decisions/2026-12-13-string-misc.md
@@ -168,18 +176,21 @@ module SpinelAst
   PROC_KERNEL = %w[proc lambda].freeze
   ATTRS = %i[attr_reader attr_writer attr_accessor].freeze
   # `Array.new(n, v)` の v に書けるノード（リテラル・定数・ローカル変数。評価しても何も起きないもの）
-  # docs/decisions/2026-12-15-math-module.md: 意味論が持つ Math の関数（`nil.%math("f", ...)`）と定数
-  MATH_FUNCS = %w[sqrt exp log log2 sin cos ldexp frexp].freeze
+  # docs/decisions/2026-12-15-math-module.md: Math の定数（Float のリテラルに読む）
   MATH_CONSTS = { "PI" => "3.141592653589793", "E" => "2.718281828459045" }.freeze
   ARRAY_NEW_FILL = [Prism::IntegerNode, Prism::FloatNode, Prism::StringNode, Prism::SymbolNode, Prism::NilNode,
                     Prism::TrueNode, Prism::FalseNode, Prism::ConstantReadNode, Prism::ConstantPathNode,
                     Prism::LocalVariableReadNode].freeze
   # docs/decisions/2026-12-02-raise-rescue-defaults.md: `raise C` と `rescue C` に書ける組み込みの例外クラス
   # （意味論の excParent と同じ並び）と、`is_a?` に書ける組み込みのクラスとモジュール（意味論の builtinClassNames）
+  # 意味論が値を返す Math の関数と引数の数（docs/decisions/2026-12-15-math-functions.md・2026-12-15-math-module.md）
+  MATH_FUNCTIONS = { "sqrt" => [1], "exp" => [1], "log" => [1, 2], "log2" => [1], "sin" => [1], "cos" => [1],
+                     "ldexp" => [2], "frexp" => [1] }.freeze
+
   EXC_CLASSES = %w[Exception StandardError RuntimeError FrozenError ArgumentError TypeError ZeroDivisionError NameError
                    NoMethodError IndexError KeyError StopIteration RangeError FloatDomainError LocalJumpError Math::DomainError].freeze
   IS_A_CLASSES = %w[Integer Float String Symbol Array Hash Range Proc NilClass TrueClass FalseClass
-                    Numeric Comparable Enumerable Object Kernel BasicObject Struct Data Enumerator Set].freeze
+                    Numeric Comparable Enumerable Object Kernel BasicObject Struct Data Enumerator Set Rational Complex].freeze
   # Struct のメンバーの名前（Ruby の識別子。? ! = で終わる名前と、Struct や Object がすでに持つ名前は入れない）
   STRUCT_MEMBER = /\A[a-z_][A-Za-z0-9_]*\z/
   STRUCT_RESERVED = %w[initialize to_a to_s inspect to_h members values size length each select filter dig hash eql?
@@ -367,6 +378,17 @@ module SpinelAst
     end
   end
 
+  NUM_MAKERS = %i[Rational Complex to_r to_c quo i].freeze
+
+  def num_node?(node)
+    return false if node.nil?
+    return true if node.is_a?(Prism::RationalNode) || node.is_a?(Prism::ImaginaryNode)
+    return true if node.is_a?(Prism::CallNode) && NUM_MAKERS.include?(node.name)
+    return true if node.is_a?(Prism::ConstantReadNode) && %i[Rational Complex].include?(node.name)
+
+    node.compact_child_nodes.any? { num_node?(_1) }
+  end
+
   def read_program(source, path)
     result = Prism.parse(source, filepath: path)
     raise Unsupported, "parse error: #{result.errors.map(&:message).join('; ')}" unless result.success?
@@ -375,6 +397,9 @@ module SpinelAst
     stmts = root.statements.body
     # docs/decisions/2026-12-14-set.md: Set を使うプログラムでは、比較の演算子と `+`・`-` を左辺のメソッドの呼び出し（op_call）に読む
     @uses_set = source.b.match?(/\bSet\b|\bto_set\b/n)
+    # docs/decisions/2026-12-15-rational-complex.md: Rational・Complex を作るかもしれないプログラム（コメントは見ない）では、
+    # 算術と比較の演算子を op_call に、`-x` を `x.-@` に読む（Integer・Float どうしでは同じ値になる）
+    @uses_num = num_node?(root)
     # docs/decisions/2026-12-02-data-module.md: トップレベルの `module M ... end`。名前から、本体のノード
     @module_defs = {}
     stmts.grep(Prism::ModuleNode).each do |m|
@@ -1863,11 +1888,24 @@ module SpinelAst
     { t: "seq", first: m, second: { t: "array", elems: m[:targets].map(&:dup) } }
   end
 
+  def num_lit(node)
+    case node
+    when Prism::IntegerNode then { t: "int", v: node.value.to_s }
+    when Prism::RationalNode
+      raise Unsupported, "rational literal #{node.slice} with a decimal point (#{loc(node)})" unless node.numeric.is_a?(Prism::IntegerNode)
+      { t: "new", class: "Rational", args: [{ t: "int", v: node.value.numerator.to_s }, { t: "int", v: node.value.denominator.to_s }] }
+    when Prism::ImaginaryNode then { t: "new", class: "Complex", args: [{ t: "int", v: "0" }, num_lit(node.numeric)] }
+    else raise Unsupported, "imaginary literal #{node.slice} with a Float part (#{loc(node)})"
+    end
+  end
+
   def expr(node)
     return @safe_recv[node] if @safe_recv.key?(node)
     case node
     when Prism::IntegerNode then { t: "int", v: node.value.to_s }
     when Prism::FloatNode then float_lit(node)
+    # docs/decisions/2026-12-15-rational-complex.md: `3r`・`2i`・`3ri` は Rational・Complex の new（Float の `1.5r` は読まない）
+    when Prism::RationalNode, Prism::ImaginaryNode then num_lit(node)
     when Prism::TrueNode then { t: "true" }
     when Prism::FalseNode then { t: "false" }
     when Prism::NilNode then { t: "nil" }
@@ -2798,6 +2836,11 @@ module SpinelAst
         raise Unsupported, "#{name} without arguments (#{loc(node)})" if args.empty?
         # format(fmt, a, ...) は fmt.%format(a, ...)。評価の順（fmt、a、...）は同じ
         return { t: "send", recv: args[0], name: "%format", args: args[1..] }
+      when "Rational", "Complex"
+        # docs/decisions/2026-12-15-rational-complex.md: `Rational(a)`・`Rational(a, b)`・`Complex(a)`・`Complex(a, b)` は
+        # 意味論の組み込みのクラスの new（初期化が CRuby と同じ値を作る）
+        raise Unsupported, "#{name}() with #{args.size} arguments (#{loc(node)})" unless [1, 2].include?(args.size)
+        return { t: "new", class: name, args: args }
       when "Integer", "Float", "String", "Array"
         # docs/decisions/2026-12-14-kernel-conversions.md: 変換関数 `Integer(x)`・`Integer(s, base)`・`Float(x)`・`String(x)`・
         # `Array(x)` は内部のメソッド `nil.%conv("Integer", x, ...)`（大文字で始まる名前はメソッドとして定義できない）。
@@ -2837,11 +2880,15 @@ module SpinelAst
       end
       return { t: "call", name: "#{node.receiver.name}.#{name}", args: args }
     end
-    # docs/decisions/2026-12-15-math-module.md: `Math.f(x, ...)` は内部のメソッド `nil.%math("f", x, ...)`（このファイルで Math を
-    # 定義していないときだけ）。`Math.frexp(x)` は `[nil.%math("frexp", x), nil.%math("%frexp_exp", x)]` で、x は2回評価しても
-    # 同じになるもの（リテラル・定数・ローカル変数）だけ
-    if math_module?(node.receiver) && MATH_FUNCS.include?(name)
+    # docs/decisions/2026-12-15-math-functions.md・2026-12-15-math-module.md: `Math.f(x, ...)` は内部のメソッド
+    # `nil.%math("f", x, ...)`（このファイルで Math を定義していないときだけ。レシーバの nil と "f" は何もしないので、評価の順は
+    # 引数だけ）。`Math.frexp(x)` は `[nil.%math("frexp", x), nil.%math("%frexp_exp", x)]` で、x は2回評価しても同じになるもの
+    # （リテラル・定数・ローカル変数）だけ
+    if math_module?(node.receiver) && MATH_FUNCTIONS.key?(name)
       raise Unsupported, "Math.#{name} with a block (#{loc(node)})" if node.block
+      unless MATH_FUNCTIONS[name].include?(args.size)
+        raise Unsupported, "Math.#{name} with #{args.size} arguments (#{loc(node)})"
+      end
       if name == "frexp"
         x = node.arguments&.arguments || []
         unless x.size == 1 && ARRAY_NEW_FILL.any? { |k| x[0].is_a?(k) }
@@ -2935,9 +2982,10 @@ module SpinelAst
     end
     if BINOPS.include?(name) && args.size == 1
       # Comparable を include するクラスがあるプログラムでは、比較の演算子を左辺のメソッドの呼び出しとして読む
-      { t: (@comparable && CMP_OPS.include?(name)) || (@uses_set && SET_OPS.include?(name)) ? "op_call" : "binop", op: name, lhs: recv, rhs: args[0] }
+      { t: (@comparable && CMP_OPS.include?(name)) || (@uses_set && SET_OPS.include?(name)) ||
+           (@uses_num && NUM_OPS.include?(name)) ? "op_call" : "binop", op: name, lhs: recv, rhs: args[0] }
     elsif name == "-@" && args.empty?
-      { t: "neg", arg: recv }
+      @uses_num ? { t: "send", recv: recv, name: "-@", args: [] } : { t: "neg", arg: recv }
     elsif name == "+@" && args.empty? &&
           (node.receiver.is_a?(Prism::StringNode) || node.receiver.is_a?(Prism::InterpolatedStringNode))
       # 文字列のリテラルに直接書いた `+"..."` は、書き換えできる新しい String（リテラルは凍結しているので CRuby も Spinel も

@@ -22,4 +22,6 @@ leanOptions = { maxRecDepth = 16000 }
 [[lean_lib]]
 name = "SpinelSemSpecs"
 globs = ["SpinelSem.Specs.+"]
-leanOptions = { maxRecDepth = 16000 }
+# 生成部分の `decide +kernel`（全体の出力の定理）も表を引くので、表が長くなった分だけ時間の上限を上げる
+# （docs/decisions/2026-12-15-rational-complex.md。Specs/ArithSeq.lean が既定の 200000 を超えた）
+leanOptions = { maxRecDepth = 16000, maxHeartbeats = 400000 }

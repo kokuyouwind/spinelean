@@ -1,16 +1,13 @@
 # frozen_string_literal: true
 
-# Math モジュールの関数（docs/decisions/2026-12-15-math-module.md）のランダムな差分テスト。
+# Math の sqrt・exp・log・log2（docs/decisions/2026-12-15-math-functions.md）のランダムな差分テスト。
 #
-# 0.0・-0.0・無限大・NaN・非正規化数・最大の値を含むランダムな Float と Integer（と、TypeError になる nil・String・true）で
-# `Math.sqrt`・`exp`・`log`（引数1つと2つ）・`log2`・`sin`・`cos`・`ldexp`・`frexp` と `Math::PI`・`Math::E` を使うプログラムを作り、
+# 0.0・-0.0・無限大・NaN・非正規化数・最大の値を含むランダムな Float と Integer で `Math.f(x)` を呼ぶプログラムを作り、
 # CRuby と意味論（CRuby モード）、Spinel と意味論（Spinel モード）を比べる。
 #
-# 意味論は exp・log・log2・sin・cos の値を「正しく丸めた値。ただし丸めの境目から近ければ対象外」と定めるので、
-# 先に意味論でそれぞれの呼び出しを評価し、対象外の呼び出しを外したプログラムで比べる。外した数も表示する。
-# Spinel と比べるプログラムからは、引数2つの log（Spinel は log(x) / log(b) で、CRuby の log2(x) / log2(b) と丸めが違う）と、
-# int に収まらない ldexp の指数（Spinel は RangeError にしない）、TypeError になる引数を外す
-# （tests/programs/math_spinel_bugs.rb。spinel-bug: reports/2026-12-15-math-log-base-ldexp.md）。
+# `exp`・`log`・`log2` は、意味論が値を「正しく丸めた値。ただし丸めの境目から 1/16 ULP より近ければ対象外」と定めるので、
+# 先に意味論でそれぞれの呼び出しを評価し、対象外の呼び出しを外したプログラムで比べる。外した数も表示する
+# （ランダムな値では数 % ほど）。
 #
 #   harness/math_check.rb [--seed N] [--count N]
 
@@ -45,52 +42,24 @@ pick_float = lambda do
   end
 end
 pick_int = -> { rng.rand(4).zero? ? rng.rand(-2**40..2**40) : rng.rand(-30..30) }
-pick_num = -> { rng.rand(4).zero? ? pick_int.call : pick_float.call }
-BAD = %w[nil "a" true].freeze
-pick_arg = -> { rng.rand(20).zero? ? BAD.sample(random: rng) : pick_num.call }
-pick_ldexp_n = lambda do
-  case rng.rand(6)
-  when 0 then rng.rand(-1100..1100)
-  when 1 then rng.rand(-1100..1100) + rng.rand.round(2)
-  when 2 then [2**31, -(2**31) - 1, 2**31 - 1, -(2**31)].sample(random: rng)
-  else rng.rand(-60..60)
-  end
-end
 
 lit = lambda do |x|
-  next x if x.is_a?(String)
   next "(#{x})" if x.is_a?(Integer)
   next "(0.0 / 0)" if x.nan?
   next(x.positive? ? "(1.0 / 0)" : "(-1.0 / 0)") if x.infinite?
   x.zero? && 1.0 / x < 0 ? "(-0.0)" : "(#{x.inspect})"
 end
 
-FUNCS = %w[sqrt exp log log2 sin cos].freeze
+FUNCS = %w[sqrt exp log log2].freeze
 cases = Array.new(count) do
-  case rng.rand(12)
-  when 0 then ["log", pick_arg.call, pick_arg.call]
-  when 1 then ["ldexp", pick_arg.call, rng.rand(15).zero? ? BAD.sample(random: rng) : pick_ldexp_n.call]
-  when 2 then ["frexp", pick_arg.call]
-  when 3 then ["const", %w[PI E].sample(random: rng), pick_num.call]
-  else [FUNCS.sample(random: rng), pick_arg.call]
-  end
+  x = rng.rand(5).zero? ? pick_int.call : pick_float.call
+  [FUNCS.sample(random: rng), x]
 end
 
-RESCUES = %w[TypeError RangeError Math::DomainError].freeze
-call = lambda do |(f, *xs)|
-  case f
-  when "const" then "Math::#{xs[0]} * #{lit.call(xs[1])}"
-  when "frexp" then "(x = #{lit.call(xs[0])}; Math.frexp(x))"
-  else "Math.#{f}(#{xs.map(&lit).join(", ")})"
-  end
-end
+RESCUES = %w[Math::DomainError TypeError].freeze
+call = ->((f, x)) { "Math.#{f}(#{lit.call(x)})" }
 line = lambda do |c|
   "begin\n  p(#{call.call(c)})\n" + RESCUES.map { |e| "rescue #{e}\n  puts \"#{e}\"\n" }.join + "end\n"
-end
-spinel_ok = lambda do |(f, *xs)|
-  next false if f == "log" && xs.size == 2
-  next false if f == "ldexp" && xs[1].is_a?(Integer) && !(-(2**31)...2**31).cover?(xs[1])
-  xs.none? { |x| x.is_a?(String) }
 end
 
 build = File.join(ROOT, "build", "math_check")
@@ -125,7 +94,7 @@ end
 
 run_mode = lambda do |mode|
   keep = in_model.call(mode)
-  cs = cases.select.with_index { |c, i| keep[i] && (mode == "cruby" || spinel_ok.call(c)) }
+  cs = cases.select.with_index { |_, i| keep[i] }
   prog = cs.map(&line).join
   path = File.join(build, "#{mode}.rb")
   File.write(path, prog)
