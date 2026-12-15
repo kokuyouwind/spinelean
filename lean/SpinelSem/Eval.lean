@@ -4400,17 +4400,21 @@ def rowsSign? (rows : List (List Value)) : Option (List (List Int)) :=
         | .ok (.int n) => some (if n < 0 then -1 else if n = 0 then 0 else 1)
         | _ => none).mapM id).mapM id
 
-/-- 要素がどれも配列の列 `xs` を小さい順に並べたもの（厳密な全順序のときだけ）。 -/
-def rowsOrder? (h : Heap) (xs : List Value) : Option (List Value) :=
-  match rowsOf? h xs with
+/-- キー `ks` がどれも配列のとき、キーの小さい順に値 `xs` を並べたもの（キーが厳密な全順序のときだけ）。`sort_by` のキーが配列のときにも使う
+（docs/decisions/2026-12-15-hash-rest.md）。 -/
+def rowsSortBy? (h : Heap) (ks xs : List Value) : Option (List Value) :=
+  match rowsOf? h ks with
   | none => none
   | some rows =>
     match rowsSign? rows with
     | none => none
     | some t =>
-      if t.length = xs.length ∧ cmpOrderOk t = true ∧ cmpChainOk t (idxSort t xs.length) = true then
-        some ((idxSort t xs.length).map (xs.getD · .nil))
+      if t.length = ks.length ∧ cmpOrderOk t = true ∧ cmpChainOk t (idxSort t ks.length) = true then
+        some ((idxSort t ks.length).map (xs.getD · .nil))
       else none
+
+/-- 要素がどれも配列の列 `xs` を小さい順に並べたもの（厳密な全順序のときだけ）。 -/
+def rowsOrder? (h : Heap) (xs : List Value) : Option (List Value) := rowsSortBy? h xs xs
 
 /-- `min`（`lt = true`）・`max` の選び方: 先頭から順に、いまの値より小さい（`max` は大きい）ものに入れ替える。 -/
 def rowsPickGo (lt : Bool) : List (Value × List Value) → Value × List Value → Option Value
@@ -4957,7 +4961,11 @@ def arraySendO (mode : IntMode) (a : Nat) (f : String) (vs : List Value) (st : S
       match arrGet st.heap k with
       | some ks => match sortByKeys ks xs with
         | .ok ys => allocO "Array" (.arr ys) st
-        | .error e => (.error e, st)
+        | .error e =>
+          -- キーがどれも配列なら `Array#<=>` で比べる（`rowsSortBy?`）
+          match rowsSortBy? st.heap ks xs with
+          | some ys => allocO "Array" (.arr ys) st
+          | none => (.error e, st)
       | none => (.error danglingError, st)
     -- `first(n)`・`last(n)` は `arraySendMore`（ここの場合分けを増やすと、配列のメソッドを開く証明が重くなる）
     | f, vs => arraySendMore mode a xs f vs st
@@ -5040,6 +5048,25 @@ def hashFindValue (h : Heap) (x : Value) : List (Value × Value) → Except Erro
     | .ok true => .ok (some p)
     | .ok false => hashFindValue h x r
     | .error e => .error e
+
+/-- 組 `p` を配列 `[k, v]` として `x` と `==` で比べる（`rb_ary_equal`）: `x` が配列でなければ false（`to_ary` は意味論のプログラムに
+定義できない）、長さが 2 でなければ false、そうでなければキー、値の順に `==`。 -/
+def hashPairEq (h : Heap) (p : Value × Value) (x : Value) : Except Error Bool :=
+  match x with
+  | .ref "Array" b => match arrGet h b with
+    | some [k, v] => do
+      if (← hashValEq h p.1 k) then hashValEq h p.2 v else pure false
+    | some _ => .ok false
+    | none => .error danglingError
+  | _ => .ok false
+
+/-- 組の配列が `x` と `==` の組の数（前から比べ、最初の例外で止まる）。 -/
+def hashPairCount (h : Heap) (x : Value) : List (Value × Value) → Except Error Int
+  | [] => .ok 0
+  | p :: r => do
+    let t ← hashPairEq h p x
+    let n ← hashPairCount h x r
+    pure (if t then n + 1 else n)
 
 /-- Hash の値の `eql?`: どちらも `hashKeyOk`（Integer・String・Symbol・nil・true・false と、NaN でも -0.0 でもない Float）なら
 値が等しいこと（1 と 1.0 は違う）。ほかは意味論の対象外。 -/
@@ -5206,6 +5233,10 @@ def hashSendMore (a : Nat) (es : List (Value × Value)) (d : Value) (n : Nat) (f
         | .error e => (.error e, st)
       | none => (.error danglingError, st)
   | "eql?", [_] => (.ok (.bool false), st)
+  -- `===`（Hash は定義せず Kernel#===、`rb_equal`）: 同じものか `==`（docs/decisions/2026-12-15-hash-rest.md）
+  | "===", [x] => liftE st ((hashValEq h (.ref "Hash" a) x).map .bool)
+  -- `count(obj)`（Enumerable#count の `count_i`）: 組の配列 `[k, v]` が `obj` と `==` の組の数
+  | "count", [x] => liftE st ((hashPairCount h x es).map .int)
   | f, vs => oom s!"Hash#{f} with {vs.length} argument(s) is not in the semantics"
 
 /-- キーに Array・Hash を渡した Hash のメソッド（`hashMissKey` なら見つからない）。 -/
@@ -7533,7 +7564,9 @@ def builtinEnumBlockNames : String → List String
       -- docs/decisions/2026-12-14-builtin-enum-rest.md（ブロックつきの `sort`）
       "sort",
       -- docs/decisions/2026-12-15-range-cycle-slice.md
-      "%slice_before", "%slice_after"]
+      "%slice_before", "%slice_after",
+      -- docs/decisions/2026-12-15-hash-rest.md
+      "to_h", "cycle"]
   | _ => []
 
 /-- 組み込みのクラス `c` で、ブロックなしの呼び出しを Enumerable の本体に渡すメソッドの名前。ブロックが要るものは、
@@ -7582,7 +7615,9 @@ def builtinEnumPlainNames : String → List String
       -- docs/decisions/2026-12-14-minmax-n-hash-sort.md（ブロックなしの `sort` は `to_a.sort`）
       "sort", "to_set",
       -- docs/decisions/2026-12-15-range-cycle-slice.md
-      "%slice_before", "%slice_after"]
+      "%slice_before", "%slice_after",
+      -- docs/decisions/2026-12-15-hash-rest.md（ブロックなしの `cycle` は Enumerator、`transform_keys!(map)`）
+      "cycle", "transform_keys!"]
   | _ => []
 
 /-- 組み込みのクラス `c` のメソッド `f` の呼び出し（`blk` はブロックつきか）を Enumerable の本体に渡すか。 -/
@@ -8244,15 +8279,28 @@ def assocValE : Expr := .send (.var enumX) "[]" [.int 1]
 def hashEachPartM (f : String) (e : Expr) : MethodDef :=
   enumMethod "Hash" f [] [] (enumNeedBlockE f (.seq (enumEachE (.yield [e])) .self))
 
+/-- `transform_keys`・`transform_keys!` の新しいキー（CRuby 4.0.4 の `transform_keys_hash_i`・`rb_hash_transform_keys_bang`。
+docs/decisions/2026-12-15-hash-rest.md）: 引数の Hash `%a` があれば、`%a` にいまのキーがあればその値（`rb_hash_lookup2` は既定値を
+使わない）、なければブロックがあればブロックの値、なければいまのキー。引数がなければブロックの値。 -/
+def hashNewKeyE : Expr :=
+  .ite (.var enumU) (.yield [assocKeyE])
+    (.ite (.send (.var cmpA) "key?" [assocKeyE]) (.send (.var cmpA) "[]" [assocKeyE])
+      (.ite .blockGiven (.yield [assocKeyE]) assocKeyE))
+
+/-- `transform_keys`・`transform_keys!` の引数の扱い: 引数がなければブロックが要る（なければ Enumerator で、意味論の対象外）。
+引数が Hash でなければ意味論の対象外（CRuby は `to_hash` で変換するか TypeError）。 -/
+def hashTransArgE (f : String) (e : Expr) : Expr :=
+  .ite (.var enumU) (enumNeedBlockE f e)
+    (.ite (.isA (.var cmpA) "Hash") e (outOfModelE s!"Hash#{f} with an argument other than a Hash"))
+
 /-- ブロックつきの `transform_values`（`rb_hash_transform_values`）: キーはそのまま、値をブロックの値に替えた新しい Hash。
 `transform_keys`（`rb_hash_transform_keys`）: 新しい Hash に、ブロックの値をキーにして値を入れていく（同じキーになれば後のもの）。
 引数の Hash は意味論の対象外。 -/
 def hashTransformM (f : String) (keys : Bool) : MethodDef :=
   enumMethod "Hash" f [cmpA] [enumOptU]
-    (.ite (.notOp (.var enumU)) (outOfModelE s!"Hash#{f} with an argument")
-      (enumNeedBlockE f (enumFoldE (.hash [.nil])
-        (if keys then .send (.var enumR) "[]=" [.yield [assocKeyE], assocValE]
-         else .send (.var enumR) "[]=" [assocKeyE, .yield [assocValE]]))))
+    (if keys then hashTransArgE f (enumFoldE (.hash [.nil]) (.send (.var enumR) "[]=" [hashNewKeyE, assocValE]))
+     else .ite (.notOp (.var enumU)) (outOfModelE s!"Hash#{f} with an argument")
+      (enumNeedBlockE f (enumFoldE (.hash [.nil]) (.send (.var enumR) "[]=" [assocKeyE, .yield [assocValE]]))))
 
 /-- ブロックつきの `transform_values!`（`rb_hash_transform_values_bang`）: 値を1つずつブロックに渡し、その値に置き換える。自分を返す。 -/
 def hashTransformValuesBangM : MethodDef :=
@@ -8261,17 +8309,28 @@ def hashTransformValuesBangM : MethodDef :=
 
 /-- ブロックつきの `transform_keys!`（`rb_hash_transform_keys_bang`）: 呼んだときの組の配列 `%s`（`rb_hash_flatten`）を順に、
 キーをブロックに渡して新しいキー `%y` を作る。新しいキーの Hash `%r` にいまのキーがなければいまのキーを消し、`self[%y] = 値`、
-`%r[%y] = nil`。自分を返す。引数の Hash は意味論の対象外。 -/
+`%r[%y] = nil`。自分を返す。新しいキーは `hashNewKeyE`（引数の Hash があればそれで引く）。 -/
 def hashTransformKeysBangM : MethodDef :=
   enumMethod "Hash" "transform_keys!" [cmpA] [enumOptU]
-    (.ite (.notOp (.var enumU)) (outOfModelE "Hash#transform_keys! with an argument")
-      (enumNeedBlockE "transform_keys!"
+    (hashTransArgE "transform_keys!"
         (.seq (.assign enumS (.send .self "to_a" [])) (.seq (.assign enumR (.hash [.nil]))
           (.seq (.sendBlock (.var enumS) "each" [] [enumX] [enumX, enumY, cmpVar]
-              (.seq (.assign enumY (.yield [assocKeyE]))
+              (.seq (.assign enumY hashNewKeyE)
                 (.seq (.ite (.send (.var enumR) "key?" [assocKeyE]) .nil (.send .self "delete" [assocKeyE]))
                   (.seq (.send .self "[]=" [.var enumY, assocValE]) (.send (.var enumR) "[]=" [.var enumY, .nil])))))
-            .self)))))
+            .self))))
+
+/-- ブロックつきの `to_h`（`rb_hash_to_h_block`・`rb_hash_set_pair`）: 組ごとにキーと値の2つをブロックに渡し、その値が配列でなければ
+TypeError、長さが 2 でなければ ArgumentError。キーと値を新しい Hash に入れる（同じキーなら後の値）。 -/
+def hashToHBlkM : MethodDef :=
+  enumMethod "Hash" "to_h" [] [] (enumNeedBlockE "to_h" (enumFoldE (.hash [.nil])
+    (.seq (.assign enumY (.yield [assocKeyE, assocValE]))
+      (.ite (.notOp (.isA (.var enumY) "Array"))
+        (.raiseC "TypeError" (.interp [.str "wrong element type ", builtinClassNameE "Hash" (.var enumY), .str " (expected array)"]))
+        (.ite (.binop .ne (.send (.var enumY) "length" []) (.int 2))
+          (.raiseC "ArgumentError" (.interp [.str "element has wrong array length (expected 2, was ",
+            .send (.var enumY) "length" [], .str ")"]))
+          (.send (.var enumR) "[]=" [.send (.var enumY) "[]" [.int 0], .send (.var enumY) "[]" [.int 1]]))))))
 
 /-- Hash の Enumerable のメソッドの続きと、Hash が自分で定義するブロックつきのメソッド。`min`・`max` は Enumerable の本体
 （`enumerableMethods`）のまま。表の最後に置く（`builtinEnumTable`）。 -/
@@ -8280,7 +8339,9 @@ def hashMoreMethods : Methods :=
    enumGrepM "Hash" "grep_v" false hashEqqE, enumEachEntryM "Hash",
    hashEachPartM "each_key" assocKeyE, hashEachPartM "each_value" assocValE,
    hashTransformM "transform_values" false, hashTransformM "transform_keys" true,
-   hashTransformValuesBangM, hashTransformKeysBangM].map (fun m => { m with body := m.body.assocEach })
+   hashTransformValuesBangM, hashTransformKeysBangM,
+   -- docs/decisions/2026-12-15-hash-rest.md
+   enumMethod "Hash" "cycle" [cmpA] [enumOptU] enumCycleE].map (fun m => { m with body := m.body.assocEach })
 
 /-- Enumerator の Enumerable のメソッドの続き（docs/decisions/2026-12-14-builtin-enum-rest.md）: `compact`・`drop`・`grep`・`grep_v`・
 ブロックつきの `each_entry`・`one?`。本体は Range・Hash と同じものを、`each` を `%each_pack`（値が2つなら配列1つにまとめる）にして使う。
@@ -8330,7 +8391,9 @@ def builtinEnumMethods (c : String) : Methods :=
     else if c = "Range" then [enumZipM c false, enumMinmaxM c true, enumMinmaxByM c] else enumZipMinmaxMethods c
   -- Enumerator を作るメソッドを先に置き、ブロックの要る本体はブロックなしなら Enumerator を返す
   -- Range は自分の `first`（`rangeFirstM`。表を前から探すので Enumerable の `first` より先に置く）
-  let ms := (if c = "Range" then [rangeFirstM, rangeLastM] ++ rangeMoreMethods else []) ++ (enumrMakers c).map (enumrMakerM c) ++
+  -- Hash は自分の `to_h { }`（`hashToHBlkM`。キーと値の2つをブロックに渡すので Enumerable の `to_h` より先に置く）
+  let ms := (if c = "Range" then [rangeFirstM, rangeLastM] ++ rangeMoreMethods else if c = "Hash" then [hashToHBlkM] else []) ++
+    (enumrMakers c).map (enumrMakerM c) ++
     -- Array の自分の take_while・drop_while
     (if c = "Array" then aryWhileMethods ++ aryBlockMethods ++ aryObjMethods ++ aryRestMethods ++ aryMoreMethods else []) ++
     (enumerableMethods c ++ enumMoreMethods c false ++ own ++ enumSliceWhenMethods c).map (enumrWrapM c) ++

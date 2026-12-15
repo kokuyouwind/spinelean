@@ -9,6 +9,7 @@ import SpinelSem.ArrEwiConsWiEwoCarryLemmas
 import SpinelSem.ArrEwiEwoConsCarryLemmas
 import SpinelSem.ArrEwiSliceConsLemmas
 import SpinelSem.ArrEwiWiConsCarryLemmas
+import SpinelSem.ArrFilterGrepLemmas
 import SpinelSem.ArrFindLemmas
 import SpinelSem.ArrIterGrowLemmas
 import SpinelSem.ArrSliceEnumrLemmas
