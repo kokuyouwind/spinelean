@@ -50,6 +50,7 @@ check-diff: sym-block-check
 check-diff: range-more-check
 check-diff: array-rest-check
 check-diff: array-comb-check
+check-diff: complex-more-check
 .PHONY: check-add
 check-add: spinelean-add-check
 .PHONY: check-static
@@ -152,6 +153,11 @@ float-more-check: $(LEAN_DEP)
 .PHONY: math-check
 math-check: $(LEAN_DEP)
 	$(CRUBY) harness/math_check.rb --seed 1 --count 300
+
+# Complex の abs・arg、Float を部分にする Complex、Float の to_r・rationalize のランダムな差分テスト（固定シードの軽い版。docs/decisions/2026-12-16-complex-polar-float-rat.md）
+.PHONY: complex-more-check
+complex-more-check: $(LEAN_DEP)
+	$(CRUBY) harness/complex_more_check.rb --seed 1 --count 200 --spinel-count 15
 
 # Float の累乗のランダムな差分テスト（固定シードの軽い版。docs/decisions/2026-12-15-float-pow.md）
 .PHONY: float-pow-check
