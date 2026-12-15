@@ -6,6 +6,7 @@ import SpinelSem.FloatQueryOps
 import SpinelSem.FormatOps
 import SpinelSem.IntBitOps
 import SpinelSem.KernelConvOps
+import SpinelSem.MathOps
 import SpinelSem.UnpackOps
 import SpinelSem.StrBlockOps
 import SpinelSem.StrQueryOps
@@ -3000,6 +3001,38 @@ def rangeOverlap (a b : Int) (x : Bool) : Value → Except Error Value
   | v => if v.isObj then .error (.outOfModel "Range#overlap? with an object")
     else .error (.exc "TypeError" s!"wrong argument type {v.className} (expected Range)")
 
+/-! ## Math の sqrt・exp・log・log2（docs/decisions/2026-12-15-math-functions.md）
+
+`harness/ast.rb` は `Math.sqrt(x)` などを `nil.%math("sqrt", x)` に読む。値は `MathOps`（C の関数を正しく丸めた値。
+`exp`・`log`・`log2` は丸めの境目に近ければ意味論の対象外）。 -/
+
+/-- Math の関数の引数。Float はそのまま、Integer は Float にする（2^53 を超える Integer は CRuby が別の経路を通るので対象外）。
+nil・true・false・String は TypeError（`can't convert C into Float`）。 -/
+def mathArg : Value → Except Error Float.Model
+  | .float x => .ok x
+  | .int n =>
+    if -(2 ^ 53 : Int) ≤ n ∧ n ≤ 2 ^ 53 then .ok (intToFloat n)
+    else .error (.outOfModel "Math function of an Integer beyond 2**53")
+  | .nil => .error (.exc "TypeError" "can't convert nil into Float")
+  | .bool true => .error (.exc "TypeError" "can't convert true into Float")
+  | .bool false => .error (.exc "TypeError" "can't convert false into Float")
+  | .str _ => .error (.exc "TypeError" "can't convert String into Float")
+  | v => .error (.outOfModel s!"Math function of {v.className}")
+
+/-- `Math.f(x)`。 -/
+def mathSend (f : String) (v : Value) : Except Error Value :=
+  match mathArg v with
+  | .error e => .error e
+  | .ok x =>
+    let r : Option MathOps.Res :=
+      if f = "sqrt" then some (MathOps.sqrt x) else if f = "exp" then some (MathOps.exp x)
+      else if f = "log" then some (MathOps.log x) else if f = "log2" then some (MathOps.log2 x) else none
+    match r with
+    | some (.val y) => .ok (.float y)
+    | some .domain => .error (.exc "Math::DomainError" s!"Numerical argument is out of domain - {f}")
+    | some .unknown => .error (.outOfModel s!"Math.{f} whose exact value is too close to a rounding boundary (libm may round it either way)")
+    | none => .error (.outOfModel s!"Math.{f}")
+
 /-- `evalSend` の残り。StopIteration の `result` と、`next` が使う内部のメソッド。ほかは意味論の対象外。
 `evalSend` の `match` に場合を足すと、その展開が重くなるので分けた。 -/
 def evalSendMore (mode : IntMode) : Value → String → List Value → Except Error Value
@@ -3015,6 +3048,7 @@ def evalSendMore (mode : IntMode) : Value → String → List Value → Except E
     match excMsg? c w with
     | some m => .ok (.exc c m .nil)
     | none => .error (.outOfModel s!"{c}.new with a message other than nil, a String, an Integer or a Symbol")
+  | .nil, "%math", [.str f, v] => mathSend f v
   -- `"iteration reached an end".%stop_iteration(r)` は、`result` が r の StopIteration を起こす（Enumerator#next の内部）
   | .str m, "%stop_iteration", [r] => .error (.exc "StopIteration" m r)
   -- docs/decisions/2026-12-04-arith-seq.md: Range の端と、端を含まないか

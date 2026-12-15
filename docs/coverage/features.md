@@ -7,7 +7,7 @@
 | | 割合 | | 🟢 | 🟡 | 🔴 | ⚪ |
 | --- | ---: | --- | ---: | ---: | ---: | ---: |
 | 文法要素 | 76.7% | `████████░░` | 64 | 0 | 20 | 2 |
-| クラスとメソッド | 74.8% | `███████░░░` | 895 | 30 | 316 | 157 |
+| クラスとメソッド | 75.1% | `████████░░` | 898 | 31 | 312 | 157 |
 
 ## 文法要素
 
@@ -221,7 +221,7 @@
 | Set | 91.5% | `█████████░` | 98 | 4 | 4 | 3 |
 | Time | 0.0% | `░░░░░░░░░░` | 0 | 0 | 61 | 8 |
 | StringIO | 0.0% | `░░░░░░░░░░` | 0 | 0 | 78 | 30 |
-| Math | 0.0% | `░░░░░░░░░░` | 0 | 0 | 23 | 3 |
+| Math | 16.7% | `██░░░░░░░░` | 3 | 1 | 19 | 3 |
 | Marshal | 0.0% | `░░░░░░░░░░` | 0 | 0 | 2 | 0 |
 | Mutex | 0.0% | `░░░░░░░░░░` | 0 | 0 | 4 | 3 |
 | Queue | 0.0% | `░░░░░░░░░░` | 0 | 0 | 2 | 12 |
@@ -1679,11 +1679,11 @@
 
 </details>
 
-<details><summary><b>Math</b> 0.0% <code>░░░░░░░░░░</code></summary>
+<details><summary><b>Math</b> 16.7% <code>██░░░░░░░░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
-| `sqrt` | 🔴 未 | 0 / 1 | `p(Math.sqrt(2.0))` constant method Math.sqrt |
+| `sqrt` | 🟢 済 | 1 / 1 |  |
 | `cbrt` | 🔴 未 | 0 / 1 | `p(Math.cbrt(2.0))` constant method Math.cbrt |
 | `sin` | 🔴 未 | 0 / 1 | `p(Math.sin(2.0))` constant method Math.sin |
 | `cos` | 🔴 未 | 0 / 1 | `p(Math.cos(2.0))` constant method Math.cos |
@@ -1698,10 +1698,10 @@
 | `asinh` | 🔴 未 | 0 / 1 | `p(Math.asinh(2.0))` constant method Math.asinh |
 | `acosh` | ⚪ Spinel で動かず | 0 / 0 | `p(Math.acosh(2.0))` Spinel: 出力が CRuby と違う |
 | `atanh` | 🔴 未 | 0 / 1 | `p(Math.atanh(1))` constant method Math.atanh |
-| `log` | 🔴 未 | 0 / 2 | `p(Math.log(2.0))` constant method Math.log |
-| `log2` | 🔴 未 | 0 / 1 | `p(Math.log2(2.0))` constant method Math.log2 |
+| `log` | 🟡 一部 | 1 / 2 | `p(Math.log(2.0, 4))` Math.log with 2 arguments (only one argument) |
+| `log2` | 🟢 済 | 1 / 1 |  |
 | `log10` | 🔴 未 | 0 / 1 | `p(Math.log10(2.0))` constant method Math.log10 |
-| `exp` | 🔴 未 | 0 / 1 | `p(Math.exp(2.0))` constant method Math.exp |
+| `exp` | 🟢 済 | 1 / 1 |  |
 | `hypot` | 🔴 未 | 0 / 1 | `p(Math.hypot(2.0, 4))` constant method Math.hypot |
 | `ldexp` | 🔴 未 | 0 / 1 | `p(Math.ldexp(2.0, 4))` constant method Math.ldexp |
 | `frexp` | 🔴 未 | 0 / 1 | `p(Math.frexp(2.0))` constant method Math.frexp |

@@ -173,6 +173,8 @@ import SpinelSem.LoopFuelLemmas
 import SpinelSem.MapExcLemmas
 import SpinelSem.MapMutLemmas
 import SpinelSem.MapWithIndexLemmas
+import SpinelSem.MathLemmas
+import SpinelSem.MathOps
 import SpinelSem.MutStrArrayLemmas
 import SpinelSem.NoWhile
 import SpinelSem.NumMixLemmas

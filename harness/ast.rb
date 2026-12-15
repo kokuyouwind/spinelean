@@ -173,6 +173,9 @@ module SpinelAst
                     Prism::LocalVariableReadNode].freeze
   # docs/decisions/2026-12-02-raise-rescue-defaults.md: `raise C` と `rescue C` に書ける組み込みの例外クラス
   # （意味論の excParent と同じ並び）と、`is_a?` に書ける組み込みのクラスとモジュール（意味論の builtinClassNames）
+  # 意味論が値を返す Math の関数（docs/decisions/2026-12-15-math-functions.md）
+  MATH_FUNCTIONS = %w[sqrt exp log log2].freeze
+
   EXC_CLASSES = %w[Exception StandardError RuntimeError FrozenError ArgumentError TypeError ZeroDivisionError NameError
                    NoMethodError IndexError KeyError StopIteration RangeError FloatDomainError LocalJumpError Math::DomainError].freeze
   IS_A_CLASSES = %w[Integer Float String Symbol Array Hash Range Proc NilClass TrueClass FalseClass
@@ -2843,6 +2846,12 @@ module SpinelAst
           raise Unsupported, "Set.new with #{args.size} arguments (#{loc(node)})" if args.size > 1
           return { t: "new", class: "Set", args: args }
         end
+      end
+      # docs/decisions/2026-12-15-math-functions.md: `Math.sqrt(x)`・`Math.exp(x)`・`Math.log(x)`・`Math.log2(x)` は内部のメソッド
+      # `nil.%math("f", x)`（レシーバの nil と "f" は何もしないので、評価の順は x だけ）
+      if node.receiver.name == :Math && !@class_names.include?("Math") && MATH_FUNCTIONS.include?(name)
+        raise Unsupported, "Math.#{name} with #{args.size} arguments (only one argument) (#{loc(node)})" unless args.size == 1 && node.block.nil?
+        return { t: "send", recv: { t: "nil" }, name: "%math", args: [{ t: "str", v: name }, args[0]] }
       end
       raise Unsupported, "constant method #{node.receiver.name}.#{name} (#{loc(node)})" unless name == "new"
       # 意味論の Enumerator は組み込みのメソッドがブロックなしで作るものだけ（`Enumerator.new { |y| ... }` は読まない）
