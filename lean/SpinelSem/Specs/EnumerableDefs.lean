@@ -7,6 +7,8 @@ import SpinelSem.EnumMoreLemmas
 import SpinelSem.NumMixLemmas
 import SpinelSem.ComparableLemmas
 import SpinelSem.EnumerableLemmas
+import SpinelSem.ArrFilterGrepLemmas
+import SpinelSem.TallyGroupLemmas
 
 /-!
 # tests/programs/enumerable_defs.rb の定理
@@ -41,6 +43,8 @@ theorem program_output (m : IntMode) :
 - `any?`・`all?`・`none?`・`find`・`find_index`・`take_while`・`drop_while`・`count`: 結果がちょうど一致する（`*_eq_builtin`）
 - `min_by`・`max_by`: ブロックの値が Integer のとき一致する
 - `partition`: 返す組の中身は同じ。新しい配列を作る順だけが違う（`partition_vs_builtin`）
+- `filter_map`・`one?`・`group_by`・`grep`・`grep_v`（ブロックつきとなし）・`tally`（Hash を渡さない）: 結果がちょうど一致する
+  （`group_by`・`tally` は値が Hash のキーにできる種類の値のとき、`grep`・`grep_v` は `pat === x` が状態を変えないとき）
 
 `<名前>_call` が Spinel の定義の結果、`arr_<名前>_call` が組み込みの結果を具体的に書いた定理。 -/
 
@@ -1026,11 +1030,6 @@ theorem set_two_fst (h : Heap) (o1 o2 o : HeapObj) : (h ++ [o1, o2]).set h.lengt
 theorem set_two_snd (h : Heap) (o1 o2 o : HeapObj) : (h ++ [o1, o2]).set (h.length + 1) o = h ++ [o1, o] := by
   simp [List.set_append_right]
 
-theorem filter_take_succ' (p : Value → Bool) (ys : List Value) {i : Nat} (hi : i < ys.length) :
-    (ys.take (i + 1)).filter p = (ys.take i).filter p ++ (if p ys[i] then [ys[i]] else []) := by
-  rw [List.take_add_one, List.getElem?_eq_getElem hi, Option.toList_some, List.filter_append]
-  by_cases h : p ys[i] <;> simp [h]
-
 /-- **Spinel の `__enum_partition`**: 状態を変えずに `q x` を返すブロックなら、真の要素の配列・偽の要素の配列・その2つの組の
 配列をこの順にヒープの末尾に置き、組の配列を返す。 -/
 theorem partition_call (ms : Methods) (hn : ms.find? (blockName "__enum_partition") = none)
@@ -1202,11 +1201,6 @@ theorem arr_partition_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx
   rw [h1]; cases st; simp_all [p, np, H]
 
 
-theorem countP_take_succ (p : Value → Bool) (ys : List Value) {i : Nat} (hi : i < ys.length) :
-    (ys.take (i + 1)).countP p = (ys.take i).countP p + (if p ys[i] then 1 else 0) := by
-  rw [List.take_add_one, List.getElem?_eq_getElem hi, Option.toList_some, List.countP_append]
-  by_cases h : p ys[i] <;> simp [h]
-
 /-- **Spinel の `__enum_count`**: 状態を変えずに `q x` を返すブロックなら、`q x` が真の要素の数を返し、状態を変えない
 （Spinel モードでは数えた値が int64 に収まる長さを前提にする）。 -/
 theorem count_call (ms : Methods) (hn : ms.find? (blockName "__enum_count") = none)
@@ -1298,5 +1292,718 @@ theorem partition_vs_builtin (ms : Methods) (hn : ms.find? (blockName "__enum_pa
     table ms (k' + 2) (blockName (methodKey "Array" "partition")) [.ref "Array" b] c st =
       (.ok (.ref "Array" (H + 2)), { st with heap := st.heap ++ [.arr N, .arr P, .arr [.ref "Array" (H + 1), .ref "Array" H]] }) :=
   ⟨partition_call ms hn ht hf hc ha hfuel hq, arr_partition_call hms hc ha hfuel hq⟩
+
+/-! ## filter_map・one?・tally・group_by・grep・grep_v
+
+docs/decisions/2026-12-15-enumerable-defs-more.md。どれも組み込みのメソッドと結果（値と状態）がちょうど一致する（`*_eq_builtin`）。
+組み込みの側の具体的な結果は `ArrFilterGrepLemmas.lean`（`filter_map`・`one?`・`grep`・`grep_v`）と `TallyGroupLemmas.lean`
+（`tally`・`group_by`）にある。 -/
+
+/-- **Spinel の `__enum_filter_map`**: 状態を変えずに `q x` を返すブロックなら、`q x` のうち真のものを集めた新しい配列を
+ヒープの末尾に置いて返す。 -/
+theorem filter_map_call (ms : Methods) (hn : ms.find? (blockName "__enum_filter_map") = none)
+    (ht : blockTarget? ms (blockName "__enum_filter_map") = some "__enum_filter_map")
+    (hf : ms.find? "__enum_filter_map" = some EnumerableDefs.«__enum_filter_map») {k b : Nat} {xs : List Value} {c : Ctx}
+    {st : St} {ub : Blk} {q : Value → Value} (hc : c.blk = some ub) (ha : arrGet st.heap b = some xs)
+    (hfuel : xs.length < c.fuel)
+    (hq : ∀ x ∈ xs, ∀ s, s.frames = st.frames → ub [x] s = (.ok (q x), s)) :
+    table ms (k + 1) (blockName "__enum_filter_map") [.ref "Array" b] c st =
+      (.ok (.ref "Array" st.heap.length),
+        { st with heap := st.heap ++ [.arr ((xs.map q).filter Value.truthy)] }) := by
+  let H := st.heap.length
+  have hbl := arrGet_lt ha
+  have key : ∃ S, denote (table ms k) EnumerableDefs.«__enum_filter_map».body c
+      { st with env := (blockMarker, .bool true) :: EnumerableDefs.«__enum_filter_map».params.zip [.ref "Array" b] } =
+      (.ok (.ref "Array" H), S) ∧ S.out = st.out ∧
+      S.heap = st.heap ++ [.arr ((xs.map q).filter Value.truthy)] ∧ S.frames = st.frames := by
+    rw [EnumerableDefs.Code.«__enum_filter_map_eq»]
+    simp [EnumerableDefs.Code.«__enum_filter_map», EnumerableDefs.«__enum_filter_map», rubym, blockGivenM_run, var, Env.set,
+      List.lookup, Env.lookup, blockMarker, arrLit, allocO]
+    rw [sendBlock_array]
+    generalize hBK : blockM ["x"] ["x", "v"] _ = BK
+    let E0 : Env := [("out", Value.ref "Array" H), ("%block", Value.bool true), ("recv", Value.ref "Array" b)]
+    let I : Nat → St → Prop := fun i s =>
+      s.heap = st.heap ++ [.arr (((xs.map q).take i).filter Value.truthy)] ∧ s.out = st.out ∧
+      s.frames = st.frames ∧ List.lookup "out" s.env = some (.ref "Array" H) ∧
+      List.lookup blockMarker s.env = some (.bool true) ∧ List.lookup "x" s.env = none ∧ List.lookup "v" s.env = none
+    have hstep : ∀ i (hi : i < xs.length) s, I i s → ∃ v s', BK.run [xs[i]] c s = (.ok v, s') ∧ I (i + 1) s' := by
+      intro i hi s ⟨hsh, hso, hsf, hy, hm, hx, hv⟩
+      subst hBK
+      obtain ⟨se, so, sh, sf⟩ := s
+      dsimp only at hsh hso hsf hy hm hx hv
+      subst hsh hso hsf
+      have hm1 : List.lookup blockMarker (se.set "x" xs[i]) = some (.bool true) := by
+        rw [lookup_set_ne _ _ (by decide)]; exact hm
+      have hy1 : List.lookup "out" ((se.set "x" xs[i]).set "v" (q xs[i])) = some (.ref "Array" H) := by
+        rw [lookup_set_ne _ _ (by decide), lookup_set_ne _ _ (by decide)]; exact hy
+      have hxi : xs[i] ∈ xs := List.getElem_mem hi
+      have hq' : ∀ e, ub [xs[i]] ⟨e, st.out, st.heap ++ [.arr (((xs.map q).take i).filter Value.truthy)], st.frames⟩ =
+          (.ok (q xs[i]), ⟨e, st.out, st.heap ++ [.arr (((xs.map q).take i).filter Value.truthy)], st.frames⟩) :=
+        fun e => hq _ hxi _ rfl
+      have hpY : ∀ E, dispatch (table ms k) (.ref "Array" H) "<<" [q xs[i]] c
+          ⟨E, st.out, st.heap ++ [.arr (((xs.map q).take i).filter Value.truthy)], st.frames⟩ =
+          (.ok (.ref "Array" H), ⟨E, st.out, st.heap ++ [.arr (((xs.map q).take i).filter Value.truthy ++ [q xs[i]])], st.frames⟩) := by
+        intro E; rw [dispatch_array, arr_shovel_run rfl (arrGet_last _ _)]; simp only [St.setHeap, H, set_last]
+      have hfp : ((xs.map q).take (i + 1)).filter Value.truthy =
+          ((xs.map q).take i).filter Value.truthy ++ (if (q xs[i]).truthy then [q xs[i]] else []) := by
+        rw [take_succ_snoc (by simpa using hi), List.filter_append]
+        by_cases h : (q xs[i]).truthy <;> simp [h]
+      cases hp : (q xs[i]).truthy <;>
+        simp [Block.run, blockM, blockO, bindParams, rubym, yieldM, yieldO, hm1, hc, hq', var, env_lookup_eq, lookup_set_self,
+          hy1, hp, hpY, handleO, excO] <;>
+        refine ⟨_, _, ⟨rfl, rfl⟩, ?_, rfl, rfl, ?_, ?_, ?_, ?_⟩ <;>
+        first
+        | (dsimp only; rw [hfp]; simp [hp]; done)
+        | (dsimp only; simp only [restoreVars, hx, hv, lookup_filter_ite, lookup_set_ite]; simp [hy]; done)
+        | (dsimp only; simp only [restoreVars, hx, hv, lookup_filter_ite, lookup_set_ite]; simp; done)
+        | (dsimp only; simp only [restoreVars, hx, hv, lookup_filter_ite, lookup_set_ite]; simp [blockMarker] at hm ⊢; exact hm)
+        | trace_state
+    have h0 : I 0 { env := E0, out := st.out, heap := st.heap ++ [.arr []], frames := st.frames } :=
+      ⟨by simp, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    obtain ⟨s', h, hsh, hso, hsf, hy, -⟩ :=
+      each_arr_inv_of_stops (mode := c.mode) I (fun i s hI => by show arrGet _ b = _; rw [hI.1]; simpa [arrGet, List.getElem?_append_left hbl] using ha) hstep hfuel h0
+    simp only [Block.run] at h ⊢
+    simp only [E0] at h
+    rw [h]
+    simp [bindO, hy, hsh, hso, hsf, List.take_of_length_le, H]
+  obtain ⟨S, h1, h2, h3, h4⟩ := key
+  rw [table_block_call hn ht hf rfl h1]
+  cases st; simp_all [H]
+
+theorem dec_cast_eq_one (n : Nat) : decide ((n : Int) = 1) = (n == 1) := by
+  cases h : n == 1 <;> simp_all <;> omega
+
+/-- **Spinel の `__enum_one?`（ブロックつき）**: 状態を変えずに `q x` を返すブロックなら、`q x` が真の要素がちょうど1つかを返し、
+状態を変えない（数えた値が 2 になったところで `break` する）。 -/
+theorem one_call (ms : Methods) (hn : ms.find? (blockName "__enum_one?") = none)
+    (ht : blockTarget? ms (blockName "__enum_one?") = some "__enum_one?")
+    (hf : ms.find? "__enum_one?" = some EnumerableDefs.«__enum_one?») {k b : Nat} {xs : List Value} {c : Ctx} {st : St}
+    {ub : Blk} {q : Value → Value} (hc : c.blk = some ub) (ha : arrGet st.heap b = some xs) (hfuel : xs.length < c.fuel)
+    (hq : ∀ x ∈ xs, ∀ s, s.frames = st.frames → s.heap = st.heap → ub [x] s = (.ok (q x), s)) :
+    table ms (k + 1) (blockName "__enum_one?") [.ref "Array" b] c st =
+      (.ok (.bool (xs.countP (fun x => (q x).truthy) == 1)), st) := by
+  let p : Value → Bool := fun x => (q x).truthy
+  have hf0 : Fits c.mode 0 := fits_of_or (.inr ⟨by decide, by decide⟩)
+  have hf1 : Fits c.mode 1 := fits_of_or (.inr ⟨by decide, by decide⟩)
+  have hf2 : Fits c.mode (1 + 1) := fits_of_or (.inr ⟨by decide, by decide⟩)
+  have key : ∃ S, denote (table ms k) EnumerableDefs.«__enum_one?».body c
+      { st with env := (blockMarker, .bool true) :: EnumerableDefs.«__enum_one?».params.zip [.ref "Array" b] } =
+      (.ok (.bool (xs.countP p == 1)), S) ∧ S.out = st.out ∧ S.heap = st.heap ∧ S.frames = st.frames := by
+    rw [EnumerableDefs.Code.«__enum_one?_eq»]
+    simp [EnumerableDefs.Code.«__enum_one?», EnumerableDefs.«__enum_one?», rubym, blockGivenM_run, var, Env.set, List.lookup,
+      Env.lookup, blockMarker, lit_run hf0]
+    rw [sendBlock_array]
+    generalize hBK : blockM ["x"] ["x"] _ = BK
+    let E0 : Env := [("n", Value.int 0), ("%block", Value.bool true), ("recv", Value.ref "Array" b)]
+    let I : Nat → St → Prop := fun i s => s.heap = st.heap ∧ s.out = st.out ∧ s.frames = st.frames ∧
+      List.lookup "n" s.env = some (.int ((xs.take i).countP p)) ∧ (xs.take i).countP p ≤ 1 ∧
+      List.lookup blockMarker s.env = some (.bool true) ∧ List.lookup "x" s.env = none
+    let Q : Error → St → Prop := fun e s => e = .brk .nil ∧ s.heap = st.heap ∧ s.out = st.out ∧ s.frames = st.frames ∧
+      List.lookup "n" s.env = some (.int 2) ∧ (xs.countP p == 1) = false
+    have hstep : ∀ i (hi : i < xs.length) s, I i s →
+        (∃ v s', BK.run [xs[i]] c s = (.ok v, s') ∧ I (i + 1) s') ∨
+        (∃ e s', BK.run [xs[i]] c s = (.error e, s') ∧ Q e s') := by
+      intro i hi s ⟨hsh, hso, hsf, hN, hle, hm, hx⟩
+      subst hBK
+      have hm1 : List.lookup blockMarker (s.env.set "x" xs[i]) = some (.bool true) := by
+        rw [lookup_set_ne _ _ (by decide)]; exact hm
+      have hN1 : List.lookup "n" (s.env.set "x" xs[i]) = some (.int ((xs.take i).countP p)) := by
+        rw [lookup_set_ne _ _ (by decide)]; exact hN
+      have hxi : xs[i] ∈ xs := List.getElem_mem hi
+      have hq' : ∀ e, ub [xs[i]] { s with env := e } = (.ok (q xs[i]), { s with env := e }) := fun e => hq _ hxi _ hsf hsh
+      have hc1 := countP_take_succ p xs hi
+      have hfi : Fits c.mode (((xs.take i).countP p : Nat) + 1 : Int) := fits_of_or (.inr ⟨by omega, by omega⟩)
+      cases hp : (q xs[i]).truthy <;> have hpi : p xs[i] = (q xs[i]).truthy := rfl <;> rw [hp] at hpi
+      · left
+        simp [Block.run, blockM, blockO, bindParams, rubym, yieldM, yieldO, hm1, hc, hq', var, env_lookup_eq, lookup_set_self,
+          hN1, binop, binopO, lit_run hf1, hp, handleO, excO]
+        have hgt : ¬ (1 : Int) < ((xs.take i).countP p : Int) := by omega
+        simp [hgt]
+        refine ⟨_, _, ⟨rfl, rfl⟩, hsh, hso, hsf, ?_, ?_, ?_, ?_⟩
+        · simp only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp [hN, hc1, p, hp]
+        · rw [hc1, hpi]; simp only [Bool.false_eq_true, ↓reduceIte, Nat.add_zero]; omega
+        · simp only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp [blockMarker] at hm ⊢; exact hm
+        · simp only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp
+      · simp [Block.run, blockM, blockO, bindParams, rubym, yieldM, yieldO, hm1, hc, hq', var, env_lookup_eq, lookup_set_self,
+          hN1, binop, binopO, lit_run hf1, evalBinOp_add hfi, hp, handleO, excO]
+        rcases Nat.lt_or_ge ((xs.take i).countP p) 1 with h0 | h1
+        · left
+          have hgt : ¬ (1 : Int) < ((xs.take i).countP p : Int) + 1 := by omega
+          simp [hgt]
+          refine ⟨_, _, ⟨rfl, rfl⟩, hsh, hso, hsf, ?_, ?_, ?_, ?_⟩
+          · simp only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; rw [hc1]; simp [hpi]
+          · rw [hc1, hpi]; simp only [Bool.false_eq_true, ↓reduceIte, Nat.add_zero]; omega
+          · simp only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp [blockMarker] at hm ⊢; exact hm
+          · simp only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp
+        · right
+          have hgt : (1 : Int) < ((xs.take i).countP p : Int) + 1 := by omega
+          simp [hgt, breakM, RubyM.throw]
+          refine ⟨_, _, ⟨rfl, rfl⟩, rfl, hsh, hso, hsf, ?_, countP_take_le_one (i := i + 1) (by rw [hc1, hpi]; simp only [Bool.false_eq_true, ↓reduceIte, Nat.add_zero]; omega)⟩
+          simp only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp; omega
+    have h0 : I 0 { env := E0, out := st.out, heap := st.heap, frames := st.frames } :=
+      ⟨rfl, rfl, rfl, by simp [E0], by simp, rfl, rfl⟩
+    rcases each_arr_stops (mode := c.mode) I Q (fun i s hI => by rw [hI.1]; exact ha) hstep hfuel h0 with
+      ⟨s', h, hsh, hso, hsf, hN, hle, -⟩ | ⟨e, s', h, rfl, hsh, hso, hsf, hN, hne⟩
+    · simp only [Block.run] at h ⊢
+      simp only [E0] at h
+      rw [h]
+      simp [bindO, hN, hsh, hso, hsf, List.take_of_length_le, binop, binopO, lit_run hf1, evalBinOp_eq, liftE, dec_cast_eq_one]
+    · simp only [Block.run] at h ⊢
+      simp only [E0] at h
+      rw [h]
+      simp [bindO, brkResult, hN, hsh, hso, hsf, binop, binopO, lit_run hf1, evalBinOp_eq, liftE, hne]
+  obtain ⟨S, h1, h2, h3, h4⟩ := key
+  rw [table_block_call hn ht hf rfl h1]
+  cases st; simp_all [p]
+
+/-- **`__enum_one?` と組み込みの `Array#one?`**: 状態を変えないブロックなら結果がちょうど一致する。 -/
+theorem one_eq_builtin (ms : Methods) (hn : ms.find? (blockName "__enum_one?") = none)
+    (ht : blockTarget? ms (blockName "__enum_one?") = some "__enum_one?")
+    (hf : ms.find? "__enum_one?" = some EnumerableDefs.«__enum_one?») (hms : NoDef ms "Array#one?&") {k k' b : Nat}
+    {xs : List Value} {c : Ctx} {st : St} {ub : Blk} {q : Value → Value} (hc : c.blk = some ub)
+    (ha : arrGet st.heap b = some xs) (hfuel : xs.length < c.fuel)
+    (hq : ∀ x ∈ xs, ∀ s, s.frames = st.frames → s.heap = st.heap → ub [x] s = (.ok (q x), s)) :
+    table ms (k + 1) (blockName "__enum_one?") [.ref "Array" b] c st =
+      table ms (k' + 2) (blockName (methodKey "Array" "one?")) [.ref "Array" b] c st := by
+  rw [one_call ms hn ht hf hc ha hfuel hq, arr_one_call hms hc ha hfuel hq]
+
+/-- **`__enum_filter_map` と組み込みの `Array#filter_map`**: 状態を変えないブロックなら、どちらも新しい配列を1つ作り、
+結果がちょうど一致する。 -/
+theorem filter_map_eq_builtin (ms : Methods) (hn : ms.find? (blockName "__enum_filter_map") = none)
+    (ht : blockTarget? ms (blockName "__enum_filter_map") = some "__enum_filter_map")
+    (hf : ms.find? "__enum_filter_map" = some EnumerableDefs.«__enum_filter_map») (hms : NoDef ms "Array#filter_map&")
+    {k k' b : Nat} {xs : List Value} {c : Ctx} {st : St} {ub : Blk} {q : Value → Value} (hc : c.blk = some ub)
+    (ha : arrGet st.heap b = some xs) (hfuel : xs.length < c.fuel)
+    (hq : ∀ x ∈ xs, ∀ s, s.frames = st.frames → ub [x] s = (.ok (q x), s)) :
+    table ms (k + 1) (blockName "__enum_filter_map") [.ref "Array" b] c st =
+      table ms (k' + 2) (blockName (methodKey "Array" "filter_map")) [.ref "Array" b] c st := by
+  rw [filter_map_call ms hn ht hf hc ha hfuel hq, arr_filter_map_call hms hc ha hfuel hq]
+
+/-- `__enum___no_false(recv, nil, "Hash")` は何もせずに nil を返す（`tally` の省略した引数）。 -/
+theorem no_false_nil (ms : Methods) (hf : ms.find? "__enum___no_false" = some EnumerableDefs.«__enum___no_false»)
+    {k : Nat} {r : Value} {c : Ctx} {st : St} :
+    table ms (k + 1) "__enum___no_false" [r, .nil, .str "Hash"] c st = (.ok .nil, st) := by
+  have hnil : "NilClass" ∈ classAncestors Value.nil.className := by decide
+  rw [table_succ]
+  simp [invokeO, invokeDefO, hf, EnumerableDefs.«__enum___no_false», denote, rubym, var, Env.lookup, List.lookup, withHomeO,
+    catchRetO, Expr.hasProcRet, Expr.hasProcRetList, isAVH, isAV, reservedClassNames, hnil]
+
+/-- **Spinel の `__enum_tally`（Hash を渡さない）**: 要素がどれも Hash のキーにできる種類の値で NaN が多くても1つなら、
+組 `tallyEql xs`・既定値 nil の新しい Hash をヒープの末尾に置いて返す（組み込みの `arr_tally_eql_call` と同じ形）。 -/
+theorem tally_call (ms : Methods) (hf : ms.find? "__enum_tally" = some EnumerableDefs.«__enum_tally»)
+    (hnf : ms.find? "__enum___no_false" = some EnumerableDefs.«__enum___no_false») {k b : Nat} {xs : List Value} {c : Ctx}
+    {st : St} (ha : arrGet st.heap b = some xs) (hfuel : xs.length < c.fuel)
+    (hkey : ∀ x ∈ xs, hashKeyLike x = true) (hnan : xs.countP isNaNKey ≤ 1)
+    (hfit : ∀ i, i ≤ xs.length → Fits c.mode (i : Int)) :
+    table ms (k + 2) "__enum_tally" [.ref "Array" b] c st =
+      (.ok (.ref "Hash" st.heap.length), { st with heap := st.heap ++ [.hash (tallyEql xs) .nil 0] }) := by
+  have hf0 : Fits c.mode 0 := fits_of_or (.inr ⟨by decide, by decide⟩)
+  have hf1 : Fits c.mode 1 := fits_of_or (.inr ⟨by decide, by decide⟩)
+  let H := st.heap.length
+  have hbl := arrGet_lt ha
+  have key : ∃ S, denote (table ms (k + 1)) (.seq (.assign "hash" .nil) EnumerableDefs.«__enum_tally».body) c
+      { st with env := [("recv", .ref "Array" b)] } =
+      (.ok (.ref "Hash" H), S) ∧ S.out = st.out ∧ S.heap = st.heap ++ [.hash (tallyEql xs) .nil 0] ∧ S.frames = st.frames := by
+    have hseq : ∀ (call : Callee) (a e : Expr), denote call (.seq a e) = (do let _ ← denote call a; denote call e) :=
+      fun _ _ _ => rfl
+    rw [hseq, EnumerableDefs.Code.«__enum_tally_eq»]
+    simp [EnumerableDefs.Code.«__enum_tally», rubym, denote, var, Env.set, List.lookup, Env.lookup, strLit, evalStr, liftE, no_false_nil ms hnf,
+      hashLit, hashLitO, hashLitKeysOk, hashPairs, allocO]
+    rw [sendBlock_array]
+    generalize hBK : blockM ["x"] ["x"] _ = BK
+    let E0 : Env := [("counts", Value.ref "Hash" H), ("hash", Value.nil), ("recv", Value.ref "Array" b)]
+    let I : Nat → St → Prop := fun i s => s.heap = st.heap ++ [.hash (tallyEql (xs.take i)) .nil 0] ∧ s.out = st.out ∧
+      s.frames = st.frames ∧ List.lookup "counts" s.env = some (.ref "Hash" H) ∧ List.lookup "x" s.env = none
+    have hstep : ∀ i (hi : i < xs.length) s, I i s → ∃ v s', BK.run [xs[i]] c s = (.ok v, s') ∧ I (i + 1) s' := by
+      intro i hi s ⟨hsh, hso, hsf, hr, hx⟩
+      subst hBK
+      have hcnt : keyCnt (xs.take i) (keyNorm xs[i]) ≤ i := by
+        have := keyCnt_le (xs.take i) (keyNorm xs[i]); simp at this; omega
+      have hfit' : Fits c.mode ((keyCnt (xs.take i) (keyNorm xs[i]) : Int) + 1) := by exact_mod_cast hfit _ (by omega)
+      have hin := tally_hin hkey hnan hi
+      have hr1 : List.lookup "counts" (s.env.set "x" xs[i]) = some (.ref "Hash" H) := by
+        rw [lookup_set_ne _ _ (by decide)]; exact hr
+      have hhg : hashGet (st.heap ++ [.hash (tallyEql (xs.take i)) .nil 0]) H = some (tallyEql (xs.take i), .nil, 0) := by
+        simp [hashGet, H]
+      obtain ⟨e0, o0, h0, f0⟩ := s
+      simp only at hsh hso hsf hr hx hr1
+      subst hsh hso hsf
+      simp [Block.run, blockM, blockO, bindParams, rubym, var, env_lookup_eq, lookup_set_self, dispatch, dispatchO, enumFallback,
+        builtinEnumPlainNames, hashSendO, hhg, hin, hr1, tallyEql_fetch, evalBinOp_add hfit', lit_run hf0, lit_run hf1, binop,
+        binopO, handleO, excO]
+      simp only [St.setHeap, H, heap_set_last, ← tallyEql_snoc, ← take_succ_snoc hi]
+      refine ⟨_, _, ⟨rfl, rfl⟩, rfl, rfl, rfl, ?_, ?_⟩
+      all_goals simp only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]
+      all_goals simp [hr]
+    have h0 : I 0 { env := E0, out := st.out, heap := st.heap ++ [.hash [] .nil 0], frames := st.frames } :=
+      ⟨by simp [tallyEql, uniqByL, uniqByAcc], rfl, rfl, rfl, rfl⟩
+    obtain ⟨s', h, hsh, hso, hsf, hr, -⟩ :=
+      each_arr_inv_of_stops (mode := c.mode) I (fun i s hI => by rw [hI.1]; exact arrGet_append_left ha) hstep hfuel h0
+    simp only [Block.run] at h ⊢
+    simp only [E0] at h
+    rw [h]
+    simp [bindO, hr, hsh, hso, hsf, List.take_of_length_le, H]
+  obtain ⟨S, h1, h2, h3, h4⟩ := key
+  rw [table_succ]
+  simp only [invokeO, invokeDefO, hf]
+  simp [EnumerableDefs.«__enum_tally», MethodDef.optOk, MethodDef.withDefaults, defaultsPrefix, withHomeO, catchRetO,
+    Expr.hasProcRet, Expr.hasProcRetList]
+  simp only [EnumerableDefs.«__enum_tally»] at h1
+  rw [h1]; cases st; simp_all [H]
+
+/-- **`__enum_tally` と組み込みの `Array#tally`**: 結果がちょうど一致する。 -/
+theorem tally_eq_builtin (ms : Methods) (hf : ms.find? "__enum_tally" = some EnumerableDefs.«__enum_tally»)
+    (hnf : ms.find? "__enum___no_false" = some EnumerableDefs.«__enum___no_false») (hms : NoDef ms "Array#tally")
+    {k k' b : Nat} {xs : List Value} {c : Ctx} {st : St} (ha : arrGet st.heap b = some xs) (hfuel : xs.length < c.fuel)
+    (hkey : ∀ x ∈ xs, hashKeyLike x = true) (hnan : xs.countP isNaNKey ≤ 1)
+    (hfit : ∀ i, i ≤ xs.length → Fits c.mode (i : Int)) :
+    table ms (k + 2) "__enum_tally" [.ref "Array" b] c st =
+      table ms (k' + 1) (methodKey "Array" "tally") [.ref "Array" b] c st := by
+  rw [tally_call ms hf hnf ha hfuel hkey hnan hfit, arr_tally_eql_call hms ha hfuel hkey hnan hfit]
+
+theorem set_set_last {h : Heap} {o o' : HeapObj} {j : Nat} (hj : j < h.length) (o2 : HeapObj) :
+    ((h ++ [o]).set j o2).set h.length o' = (h ++ [o']).set j o2 := by
+  rw [List.set_comm _ _ (by omega), heap_set_last]
+
+set_option maxHeartbeats 800000 in
+/-- **Spinel の `__enum_group_by`**: 状態を変えずに Hash のキーにできる値 `q x` を返すブロックなら、新しい Hash を返し、その後ろに
+キーがはじめて出た順の値の配列を置く（`groupHeap`）。`(groups[k] ||= []) << x` は、キーがはじめて出たときに空の配列を作ってから
+`x` を足すので、組み込みの `[x]` を作る形と同じヒープになる。 -/
+theorem group_by_call (ms : Methods) (hn : ms.find? (blockName "__enum_group_by") = none)
+    (ht : blockTarget? ms (blockName "__enum_group_by") = some "__enum_group_by")
+    (hf : ms.find? "__enum_group_by" = some EnumerableDefs.«__enum_group_by») {k b : Nat} {xs : List Value} {c : Ctx}
+    {st : St} {ub : Blk} {q : Value → Value} (hc : c.blk = some ub) (ha : arrGet st.heap b = some xs)
+    (hfuel : xs.length < c.fuel)
+    (hq : ∀ x ∈ xs, ∀ s, s.frames = st.frames → ub [x] s = (.ok (q x), s))
+    (hkey : ∀ x ∈ xs, hashKeyLike (q x) = true) (hnan : (xs.map q).countP isNaNKey ≤ 1) :
+    table ms (k + 1) (blockName "__enum_group_by") [.ref "Array" b] c st =
+      (.ok (.ref "Hash" st.heap.length), { st with heap := st.heap ++ groupHeap st.heap.length xs (xs.map q) }) := by
+  let L := st.heap.length
+  have key : ∃ S, denote (table ms k) EnumerableDefs.«__enum_group_by».body c
+      { st with env := (blockMarker, .bool true) :: EnumerableDefs.«__enum_group_by».params.zip [.ref "Array" b] } =
+      (.ok (.ref "Hash" L), S) ∧ S.out = st.out ∧
+      S.heap = st.heap ++ groupHeap L xs (xs.map q) ∧ S.frames = st.frames := by
+    rw [EnumerableDefs.Code.«__enum_group_by_eq»]
+    simp [EnumerableDefs.Code.«__enum_group_by», EnumerableDefs.«__enum_group_by», rubym, blockGivenM_run, var, Env.set,
+      List.lookup, Env.lookup, blockMarker, hashLit, hashLitO, hashLitKeysOk, hashPairs, allocO]
+    rw [sendBlock_array]
+    generalize hBK : blockM ["x"] ["x"] _ = BK
+    let I : Nat → St → Prop := fun i s =>
+      s.heap = st.heap ++ groupHeap L (xs.take i) ((xs.take i).map q) ∧ s.out = st.out ∧
+      s.frames = st.frames ∧ List.lookup "groups" s.env = some (.ref "Hash" L) ∧
+      List.lookup blockMarker s.env = some (.bool true) ∧ List.lookup "x" s.env = none
+    have hstep : ∀ i (hi : i < xs.length) s, I i s → ∃ v s', BK.run [xs[i]] c s = (.ok v, s') ∧ I (i + 1) s' := by
+      intro i hi s ⟨hsh, hso, hsf, hr, hm, hx⟩
+      subst hBK
+      let l := xs.take i
+      let kl := (xs.take i).map q
+      let K := uniqByL keyNorm kl
+      have hxi : xs[i] ∈ xs := List.getElem_mem hi
+      have hll : l.length = kl.length := by simp [l, kl]
+      have hin : hashKeyIn (groupEntries L K) (q xs[i]) = true := by
+        have := hashKeyIn_of_prefix (ks := xs.map q) (fun v hv => by
+          obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hv; exact hkey x hx) hnan (i := i) (by simpa using hi) (Z := groupEntries L K)
+          (fun p hp => by
+            have h1 : p.1 ∈ (groupEntries L K).map Prod.fst := List.mem_map_of_mem hp
+            rw [groupEntries, mapIdx_fst] at h1
+            have h2 := (uniqByL_sublist _ _).subset h1
+            simpa [kl, List.map_take] using h2)
+        simpa using this
+      have hm1 : List.lookup blockMarker (s.env.set "x" xs[i]) = some (.bool true) := by
+        rw [lookup_set_ne _ _ (by decide)]; exact hm
+      have hq' : ∀ e, ub [xs[i]] { s with env := e } = (.ok (q xs[i]), { s with env := e }) := fun e => hq _ hxi _ hsf
+      have hr2 : List.lookup "groups" ((s.env.set "x" xs[i]).set "%ik0" (q xs[i])) = some (.ref "Hash" L) := by
+        rw [lookup_set_ne _ _ (by decide), lookup_set_ne _ _ (by decide)]; exact hr
+      have hhg : hashGet s.heap L = some (groupEntries L K, .nil, 0) := by
+        rw [hsh]; simp [hashGet, L, groupHeap, K, kl]
+      have hm' : List.lookup "%block" s.env = some (.bool true) := hm
+      have hsnoc : xs.take (i + 1) = l ++ [xs[i]] := take_succ_snoc hi
+      rcases hashLookup_mapIdx K (fun j => .ref "Array" (L + 1 + j)) (q xs[i]) with ⟨j, hj, hk, hv⟩ | ⟨hn, hv⟩
+      · have hv' : hashLookup (groupEntries L K) (q xs[i]) = some (.ref "Array" (L + 1 + j)) := hv
+        have harr : arrGet s.heap (L + 1 + j) = some (groupOf l kl (keyNorm K[j])) := by
+          rw [hsh]
+          simp only [groupHeap, arrGet, L]
+          rw [List.getElem?_append_right (by omega), show st.heap.length + 1 + j - st.heap.length = j + 1 by omega,
+            List.getElem?_cons_succ, List.getElem?_map, List.getElem?_eq_getElem hj]
+          rfl
+        simp [Block.run, blockM, blockO, bindParams, rubym, denote, yieldM, yieldO, hm1, hc, hq', var, env_lookup_eq,
+          lookup_set_self, dispatch, dispatchO, orM_run, enumFallback, builtinEnumPlainNames, hashSendO, hhg, hin, hv',
+          arraySendO, harr, St.setHeap, handleO, excO, lookup_set_ite, hr, Value.truthy]
+        refine ⟨_, _, ⟨rfl, rfl⟩, ?_, hso, hsf, ?_, ?_, ?_⟩
+        · rw [hsh, hsnoc, List.map_append]
+          exact groupHeap_found hll hj hk
+        all_goals simp only [restoreVars, hx]
+        all_goals simp only [lookup_filter_ite, lookup_set_ite]
+        all_goals simp [hr, hm', blockMarker]
+      · have hv' : hashLookup (groupEntries L K) (q xs[i]) = none := hv
+        have hkm : keyNorm (q xs[i]) ∉ K.map keyNorm := hn
+        have hlen : s.heap.length = L + 1 + K.length := by
+          rw [hsh]; simp [groupHeap, L, K, kl]; omega
+        have hhg2 : hashGet (s.heap ++ [.arr []]) L = some (groupEntries L K, .nil, 0) := by
+          rw [hsh]; simp [hashGet, L, groupHeap, K, kl]
+        have hins : hashInsert (groupEntries L K) (q xs[i]) (.ref "Array" s.heap.length) =
+            groupEntries L K ++ [(q xs[i], .ref "Array" (L + 1 + K.length))] := by
+          rw [hlen]; simp [hashInsert, hv']
+        simp [Block.run, blockM, blockO, bindParams, rubym, denote, yieldM, yieldO, hm1, hc, hq', var, env_lookup_eq,
+          lookup_set_self, dispatch, dispatchO, orM_run, enumFallback, builtinEnumPlainNames, hashSendO, hhg, hin, hr2, hv',
+          arrLit, allocO, hhg2, hins, arraySendO, St.setHeap, handleO, excO, lookup_set_ite, hr]
+        have hL : L < s.heap.length := by omega
+        have hget : ∀ X, arrGet ((s.heap ++ [HeapObj.arr []]).set L X) s.heap.length = some [] := by
+          intro X; unfold arrGet; rw [List.getElem?_set_ne (by omega)]; simp
+        simp only [hget, set_set_last hL, List.nil_append]
+        refine ⟨_, _, rfl, ?_, hso, hsf, ?_, ?_, ?_⟩
+        · show List.set (s.heap ++ _) L _ = _
+          rw [hsh, hsnoc, List.map_append]
+          exact groupHeap_new hll hkm
+        all_goals simp only [restoreVars, hx]
+        all_goals simp only [lookup_filter_ite, lookup_set_ite]
+        all_goals simp [hr, hm', blockMarker]
+    let E0 : Env := [("groups", Value.ref "Hash" L), ("%block", Value.bool true), ("recv", Value.ref "Array" b)]
+    have h0 : I 0 { env := E0, out := st.out, heap := st.heap ++ [.hash [] .nil 0], frames := st.frames } :=
+      ⟨by simp [groupHeap, groupEntries, uniqByL, uniqByAcc], rfl, rfl, rfl, rfl, rfl⟩
+    obtain ⟨s', h, hsh, hso, hsf, hr, -⟩ :=
+      each_arr_inv_of_stops (mode := c.mode) I (fun i s hI => by rw [hI.1]; exact arrGet_append_left ha) hstep hfuel h0
+    simp only [Block.run] at h ⊢
+    simp only [E0, L] at h
+    rw [h]
+    simp [bindO, hr, hsh, hso, hsf, List.take_of_length_le, L]
+  obtain ⟨S, h1, h2, h3, h4⟩ := key
+  rw [table_block_call hn ht hf rfl h1]
+  cases st; simp_all [L]
+
+/-- **`__enum_group_by` と組み込みの `Array#group_by`**: 結果がちょうど一致する。 -/
+theorem group_by_eq_builtin (ms : Methods) (hn : ms.find? (blockName "__enum_group_by") = none)
+    (ht : blockTarget? ms (blockName "__enum_group_by") = some "__enum_group_by")
+    (hf : ms.find? "__enum_group_by" = some EnumerableDefs.«__enum_group_by») (hms : NoDef ms "Array#group_by&")
+    {k k' b : Nat} {xs : List Value} {c : Ctx} {st : St} {ub : Blk} {q : Value → Value} (hc : c.blk = some ub)
+    (ha : arrGet st.heap b = some xs) (hfuel : xs.length < c.fuel)
+    (hq : ∀ x ∈ xs, ∀ s, s.frames = st.frames → ub [x] s = (.ok (q x), s))
+    (hkey : ∀ x ∈ xs, hashKeyLike (q x) = true) (hnan : (xs.map q).countP isNaNKey ≤ 1) :
+    table ms (k + 1) (blockName "__enum_group_by") [.ref "Array" b] c st =
+      table ms (k' + 1) (blockName (methodKey "Array" "group_by")) [.ref "Array" b] c st := by
+  rw [group_by_call ms hn ht hf hc ha hfuel hq hkey hnan, arr_group_by_eql_call hms hc ha hfuel hq hkey hnan]
+
+/-- **Spinel の `__enum_grep(recv, pat)`（ブロックなし）**: `pat === x` が状態を変えずにどの呼び出し先でも `g x` を返すなら、
+`g x` が真の要素を集めた新しい配列をヒープの末尾に置いて返す。 -/
+theorem grep_call (ms : Methods) (hf : ms.find? "__enum_grep" = some EnumerableDefs.«__enum_grep») {k b : Nat}
+    {xs : List Value} {pat : Value} {g : Value → Value} {c : Ctx} {st : St} (ha : arrGet st.heap b = some xs)
+    (hfuel : xs.length < c.fuel)
+    (hpat : ∀ x ∈ xs, ∀ (call : Callee) s, dispatch call pat "===" [x] c s = (.ok (g x), s)) :
+    table ms (k + 1) "__enum_grep" [.ref "Array" b, pat] c st =
+      (.ok (.ref "Array" st.heap.length), { st with heap := st.heap ++ [.arr (xs.filter (fun x => (g x).truthy))] }) := by
+  let H := st.heap.length
+  let p : Value → Bool := fun x => (g x).truthy
+  have hbl := arrGet_lt ha
+  have key : ∃ S, denote (table ms k) EnumerableDefs.«__enum_grep».body c
+      { st with env := EnumerableDefs.«__enum_grep».params.zip [.ref "Array" b, pat] } =
+      (.ok (.ref "Array" H), S) ∧ S.out = st.out ∧ S.heap = st.heap ++ [.arr (xs.filter p)] ∧ S.frames = st.frames := by
+    rw [EnumerableDefs.Code.«__enum_grep_eq»]
+    simp [EnumerableDefs.Code.«__enum_grep», EnumerableDefs.«__enum_grep», rubym, blockGivenM_run, var, Env.set,
+      List.lookup, Env.lookup, blockMarker, arrLit, allocO]
+    rw [sendBlock_array]
+    generalize hBK : blockM ["x"] ["x"] _ = BK
+    let E0 : Env := [("out", Value.ref "Array" H), ("recv", Value.ref "Array" b), ("pattern", pat)]
+    let I : Nat → St → Prop := fun i s =>
+      s.heap = st.heap ++ [.arr ((xs.take i).filter p)] ∧ s.out = st.out ∧
+      s.frames = st.frames ∧ List.lookup "out" s.env = some (.ref "Array" H) ∧
+      List.lookup "pattern" s.env = some pat ∧ List.lookup "x" s.env = none
+    have hstep : ∀ i (hi : i < xs.length) s, I i s → ∃ v s', BK.run [xs[i]] c s = (.ok v, s') ∧ I (i + 1) s' := by
+      intro i hi s ⟨hsh, hso, hsf, hy, hpt, hx⟩
+      subst hBK
+      obtain ⟨se, so, sh, sf⟩ := s
+      dsimp only at hsh hso hsf hy hpt hx
+      subst hsh hso hsf
+      have hy1 : List.lookup "out" (se.set "x" xs[i]) = some (.ref "Array" H) := by
+        rw [lookup_set_ne _ _ (by decide)]; exact hy
+      have hpt1 : List.lookup "pattern" (se.set "x" xs[i]) = some pat := by
+        rw [lookup_set_ne _ _ (by decide)]; exact hpt
+      have hxi : xs[i] ∈ xs := List.getElem_mem hi
+      have hg : ∀ E, dispatch (table ms k) pat "===" [xs[i]] c
+          ⟨E, st.out, st.heap ++ [.arr ((xs.take i).filter p)], st.frames⟩ =
+          (.ok (g xs[i]), ⟨E, st.out, st.heap ++ [.arr ((xs.take i).filter p)], st.frames⟩) := fun E => hpat _ hxi _ _
+      have hpY : ∀ E, dispatch (table ms k) (.ref "Array" H) "<<" [xs[i]] c
+          ⟨E, st.out, st.heap ++ [.arr ((xs.take i).filter p)], st.frames⟩ =
+          (.ok (.ref "Array" H), ⟨E, st.out, st.heap ++ [.arr ((xs.take i).filter p ++ [xs[i]])], st.frames⟩) := by
+        intro E; rw [dispatch_array, arr_shovel_run rfl (arrGet_last _ _)]; simp only [St.setHeap, H, set_last]
+      have hfp := filter_take_succ' p xs hi
+      cases hp : (g xs[i]).truthy <;>
+        simp [Block.run, blockM, blockO, bindParams, rubym, var, env_lookup_eq, lookup_set_self, hy1, hpt1, hg, hp, hpY,
+          handleO, excO] <;>
+        refine ⟨_, _, ⟨rfl, rfl⟩, ?_, rfl, rfl, ?_, ?_, ?_⟩ <;>
+        first
+        | (dsimp only; rw [hfp]; simp [p, hp]; done)
+        | (dsimp only; simp only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp [hy]; done)
+        | (dsimp only; simp only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp [hpt]; done)
+        | (dsimp only; simp only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp; done)
+        | trace_state
+    have h0 : I 0 { env := E0, out := st.out, heap := st.heap ++ [.arr []], frames := st.frames } :=
+      ⟨by simp, rfl, rfl, rfl, rfl, rfl⟩
+    obtain ⟨s', h, hsh, hso, hsf, hy, -⟩ :=
+      each_arr_inv_of_stops (mode := c.mode) I (fun i s hI => by show arrGet _ b = _; rw [hI.1]; simpa [arrGet, List.getElem?_append_left hbl] using ha) hstep hfuel h0
+    simp only [Block.run] at h ⊢
+    simp only [E0] at h
+    rw [h]
+    simp [bindO, hy, hsh, hso, hsf, List.take_of_length_le, H]
+  obtain ⟨S, h1, h2, h3, h4⟩ := key
+  rw [table_call hf rfl h1]
+  cases st; simp_all [H, p]
+
+/-- **Spinel の `__enum_grep(recv, pat) { }`**: さらにブロックが状態を変えずに `q x` を返すなら、`g x` が真の要素の `q x` を集める。 -/
+theorem grep_blk_call (ms : Methods) (hn : ms.find? (blockName "__enum_grep") = none)
+    (ht : blockTarget? ms (blockName "__enum_grep") = some "__enum_grep")
+    (hf : ms.find? "__enum_grep" = some EnumerableDefs.«__enum_grep») {k b : Nat} {ub : Blk} {q : Value → Value}
+    {xs : List Value} {pat : Value} {g : Value → Value} {c : Ctx} {st : St} (ha : arrGet st.heap b = some xs)
+    (hfuel : xs.length < c.fuel)
+    (hpat : ∀ x ∈ xs, ∀ (call : Callee) s, dispatch call pat "===" [x] c s = (.ok (g x), s))
+    (hc : c.blk = some ub) (hq : ∀ x ∈ xs, ∀ s, s.frames = st.frames → ub [x] s = (.ok (q x), s)) :
+    table ms (k + 1) (blockName "__enum_grep") [.ref "Array" b, pat] c st =
+      (.ok (.ref "Array" st.heap.length),
+        { st with heap := st.heap ++ [.arr ((xs.filter (fun x => (g x).truthy)).map q)] }) := by
+  let H := st.heap.length
+  let p : Value → Bool := fun x => (g x).truthy
+  have hbl := arrGet_lt ha
+  have key : ∃ S, denote (table ms k) EnumerableDefs.«__enum_grep».body c
+      { st with env := (blockMarker, .bool true) :: EnumerableDefs.«__enum_grep».params.zip [.ref "Array" b, pat] } =
+      (.ok (.ref "Array" H), S) ∧ S.out = st.out ∧ S.heap = st.heap ++ [.arr ((xs.filter p).map q)] ∧ S.frames = st.frames := by
+    rw [EnumerableDefs.Code.«__enum_grep_eq»]
+    simp [EnumerableDefs.Code.«__enum_grep», EnumerableDefs.«__enum_grep», rubym, blockGivenM_run, var, Env.set,
+      List.lookup, Env.lookup, blockMarker, arrLit, allocO]
+    rw [sendBlock_array]
+    generalize hBK : blockM ["x"] ["x"] _ = BK
+    let E0 : Env := [("out", Value.ref "Array" H), ("%block", Value.bool true), ("recv", Value.ref "Array" b), ("pattern", pat)]
+    let I : Nat → St → Prop := fun i s =>
+      s.heap = st.heap ++ [.arr (((xs.take i).filter p).map q)] ∧ s.out = st.out ∧
+      s.frames = st.frames ∧ List.lookup "out" s.env = some (.ref "Array" H) ∧
+      List.lookup "pattern" s.env = some pat ∧ List.lookup blockMarker s.env = some (.bool true) ∧ List.lookup "x" s.env = none
+    have hstep : ∀ i (hi : i < xs.length) s, I i s → ∃ v s', BK.run [xs[i]] c s = (.ok v, s') ∧ I (i + 1) s' := by
+      intro i hi s ⟨hsh, hso, hsf, hy, hpt, hm, hx⟩
+      subst hBK
+      obtain ⟨se, so, sh, sf⟩ := s
+      dsimp only at hsh hso hsf hy hpt hm hx
+      subst hsh hso hsf
+      have hy1 : List.lookup "out" (se.set "x" xs[i]) = some (.ref "Array" H) := by
+        rw [lookup_set_ne _ _ (by decide)]; exact hy
+      have hpt1 : List.lookup "pattern" (se.set "x" xs[i]) = some pat := by
+        rw [lookup_set_ne _ _ (by decide)]; exact hpt
+      have hm1 : List.lookup blockMarker (se.set "x" xs[i]) = some (.bool true) := by
+        rw [lookup_set_ne _ _ (by decide)]; exact hm
+      have hxi : xs[i] ∈ xs := List.getElem_mem hi
+      have hq' : ∀ e, ub [xs[i]] ⟨e, st.out, st.heap ++ [.arr ((((xs.take i).filter p).map q))], st.frames⟩ =
+          (.ok (q xs[i]), ⟨e, st.out, st.heap ++ [.arr ((((xs.take i).filter p).map q))], st.frames⟩) :=
+        fun e => hq _ hxi _ rfl
+      have hg : ∀ E, dispatch (table ms k) pat "===" [xs[i]] c
+          ⟨E, st.out, st.heap ++ [.arr (((xs.take i).filter p).map q)], st.frames⟩ =
+          (.ok (g xs[i]), ⟨E, st.out, st.heap ++ [.arr (((xs.take i).filter p).map q)], st.frames⟩) := fun E => hpat _ hxi _ _
+      have hpY : ∀ E, dispatch (table ms k) (.ref "Array" H) "<<" [q xs[i]] c
+          ⟨E, st.out, st.heap ++ [.arr (((xs.take i).filter p).map q)], st.frames⟩ =
+          (.ok (.ref "Array" H), ⟨E, st.out, st.heap ++ [.arr (((xs.take i).filter p).map q ++ [q xs[i]])], st.frames⟩) := by
+        intro E; rw [dispatch_array, arr_shovel_run rfl (arrGet_last _ _)]; simp only [St.setHeap, H, set_last]
+      have hfp : (((xs.take (i + 1)).filter p).map q) = (((xs.take i).filter p).map q) ++
+          (if p xs[i] then [q xs[i]] else []) := by
+        rw [filter_take_succ' p xs hi, List.map_append]; by_cases h : p xs[i] <;> simp [h]
+      cases hp : (g xs[i]).truthy <;>
+        simp [Block.run, blockM, blockO, bindParams, rubym, var, env_lookup_eq, lookup_set_self, hy1, hpt1, hg, hp, hpY,
+          handleO, excO, yieldM, yieldO, hm1, hc, hq'] <;>
+        refine ⟨_, _, ⟨rfl, rfl⟩, ?_, rfl, rfl, ?_, ?_, ?_, ?_⟩ <;>
+        first
+        | (dsimp only; rw [hfp]; simp [p, hp]; done)
+        | (dsimp only; simp only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp [hy]; done)
+        | (dsimp only; simp only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp [hpt]; done)
+        | (dsimp only; simp only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp; done)
+        | (dsimp only; simp only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp [blockMarker] at hm ⊢; exact hm)
+        | trace_state
+    have h0 : I 0 { env := E0, out := st.out, heap := st.heap ++ [.arr []], frames := st.frames } :=
+      ⟨by simp, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    obtain ⟨s', h, hsh, hso, hsf, hy, -⟩ :=
+      each_arr_inv_of_stops (mode := c.mode) I (fun i s hI => by show arrGet _ b = _; rw [hI.1]; simpa [arrGet, List.getElem?_append_left hbl] using ha) hstep hfuel h0
+    simp only [Block.run] at h ⊢
+    simp only [E0] at h
+    rw [h]
+    simp [bindO, hy, hsh, hso, hsf, List.take_of_length_le, H]
+  obtain ⟨S, h1, h2, h3, h4⟩ := key
+  rw [table_block_call hn ht hf rfl h1]
+  cases st; simp_all [H, p]
+
+/-- **Spinel の `__enum_grep_v(recv, pat)`（ブロックなし）**: `g x` が偽の要素を集める。 -/
+theorem grep_v_call (ms : Methods) (hf : ms.find? "__enum_grep_v" = some EnumerableDefs.«__enum_grep_v») {k b : Nat}
+    {xs : List Value} {pat : Value} {g : Value → Value} {c : Ctx} {st : St} (ha : arrGet st.heap b = some xs)
+    (hfuel : xs.length < c.fuel)
+    (hpat : ∀ x ∈ xs, ∀ (call : Callee) s, dispatch call pat "===" [x] c s = (.ok (g x), s)) :
+    table ms (k + 1) "__enum_grep_v" [.ref "Array" b, pat] c st =
+      (.ok (.ref "Array" st.heap.length), { st with heap := st.heap ++ [.arr (xs.filter (fun x => !(g x).truthy))] }) := by
+  let H := st.heap.length
+  let p : Value → Bool := fun x => !(g x).truthy
+  have hbl := arrGet_lt ha
+  have key : ∃ S, denote (table ms k) EnumerableDefs.«__enum_grep_v».body c
+      { st with env := EnumerableDefs.«__enum_grep_v».params.zip [.ref "Array" b, pat] } =
+      (.ok (.ref "Array" H), S) ∧ S.out = st.out ∧ S.heap = st.heap ++ [.arr (xs.filter p)] ∧ S.frames = st.frames := by
+    rw [EnumerableDefs.Code.«__enum_grep_v_eq»]
+    simp [EnumerableDefs.Code.«__enum_grep_v», EnumerableDefs.«__enum_grep_v», rubym, blockGivenM_run, var, Env.set,
+      List.lookup, Env.lookup, blockMarker, arrLit, allocO]
+    rw [sendBlock_array]
+    generalize hBK : blockM ["x"] ["x"] _ = BK
+    let E0 : Env := [("out", Value.ref "Array" H), ("recv", Value.ref "Array" b), ("pattern", pat)]
+    let I : Nat → St → Prop := fun i s =>
+      s.heap = st.heap ++ [.arr ((xs.take i).filter p)] ∧ s.out = st.out ∧
+      s.frames = st.frames ∧ List.lookup "out" s.env = some (.ref "Array" H) ∧
+      List.lookup "pattern" s.env = some pat ∧ List.lookup "x" s.env = none
+    have hstep : ∀ i (hi : i < xs.length) s, I i s → ∃ v s', BK.run [xs[i]] c s = (.ok v, s') ∧ I (i + 1) s' := by
+      intro i hi s ⟨hsh, hso, hsf, hy, hpt, hx⟩
+      subst hBK
+      obtain ⟨se, so, sh, sf⟩ := s
+      dsimp only at hsh hso hsf hy hpt hx
+      subst hsh hso hsf
+      have hy1 : List.lookup "out" (se.set "x" xs[i]) = some (.ref "Array" H) := by
+        rw [lookup_set_ne _ _ (by decide)]; exact hy
+      have hpt1 : List.lookup "pattern" (se.set "x" xs[i]) = some pat := by
+        rw [lookup_set_ne _ _ (by decide)]; exact hpt
+      have hxi : xs[i] ∈ xs := List.getElem_mem hi
+      have hg : ∀ E, dispatch (table ms k) pat "===" [xs[i]] c
+          ⟨E, st.out, st.heap ++ [.arr ((xs.take i).filter p)], st.frames⟩ =
+          (.ok (g xs[i]), ⟨E, st.out, st.heap ++ [.arr ((xs.take i).filter p)], st.frames⟩) := fun E => hpat _ hxi _ _
+      have hpY : ∀ E, dispatch (table ms k) (.ref "Array" H) "<<" [xs[i]] c
+          ⟨E, st.out, st.heap ++ [.arr ((xs.take i).filter p)], st.frames⟩ =
+          (.ok (.ref "Array" H), ⟨E, st.out, st.heap ++ [.arr ((xs.take i).filter p ++ [xs[i]])], st.frames⟩) := by
+        intro E; rw [dispatch_array, arr_shovel_run rfl (arrGet_last _ _)]; simp only [St.setHeap, H, set_last]
+      have hfp := filter_take_succ' p xs hi
+      cases hp : (g xs[i]).truthy <;>
+        simp [Block.run, blockM, blockO, bindParams, rubym, var, env_lookup_eq, lookup_set_self, hy1, hpt1, hg, hp, hpY,
+          handleO, excO] <;>
+        refine ⟨_, _, ⟨rfl, rfl⟩, ?_, rfl, rfl, ?_, ?_, ?_⟩ <;>
+        first
+        | (dsimp only; rw [hfp]; simp [p, hp]; done)
+        | (dsimp only; simp only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp [hy]; done)
+        | (dsimp only; simp only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp [hpt]; done)
+        | (dsimp only; simp only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp; done)
+        | trace_state
+    have h0 : I 0 { env := E0, out := st.out, heap := st.heap ++ [.arr []], frames := st.frames } :=
+      ⟨by simp, rfl, rfl, rfl, rfl, rfl⟩
+    obtain ⟨s', h, hsh, hso, hsf, hy, -⟩ :=
+      each_arr_inv_of_stops (mode := c.mode) I (fun i s hI => by show arrGet _ b = _; rw [hI.1]; simpa [arrGet, List.getElem?_append_left hbl] using ha) hstep hfuel h0
+    simp only [Block.run] at h ⊢
+    simp only [E0] at h
+    rw [h]
+    simp [bindO, hy, hsh, hso, hsf, List.take_of_length_le, H]
+  obtain ⟨S, h1, h2, h3, h4⟩ := key
+  rw [table_call hf rfl h1]
+  cases st; simp_all [H, p]
+
+/-- **Spinel の `__enum_grep_v(recv, pat) { }`**: `g x` が偽の要素の `q x` を集める。 -/
+theorem grep_v_blk_call (ms : Methods) (hn : ms.find? (blockName "__enum_grep_v") = none)
+    (ht : blockTarget? ms (blockName "__enum_grep_v") = some "__enum_grep_v")
+    (hf : ms.find? "__enum_grep_v" = some EnumerableDefs.«__enum_grep_v») {k b : Nat} {ub : Blk} {q : Value → Value}
+    {xs : List Value} {pat : Value} {g : Value → Value} {c : Ctx} {st : St} (ha : arrGet st.heap b = some xs)
+    (hfuel : xs.length < c.fuel)
+    (hpat : ∀ x ∈ xs, ∀ (call : Callee) s, dispatch call pat "===" [x] c s = (.ok (g x), s))
+    (hc : c.blk = some ub) (hq : ∀ x ∈ xs, ∀ s, s.frames = st.frames → ub [x] s = (.ok (q x), s)) :
+    table ms (k + 1) (blockName "__enum_grep_v") [.ref "Array" b, pat] c st =
+      (.ok (.ref "Array" st.heap.length),
+        { st with heap := st.heap ++ [.arr ((xs.filter (fun x => !(g x).truthy)).map q)] }) := by
+  let H := st.heap.length
+  let p : Value → Bool := fun x => !(g x).truthy
+  have hbl := arrGet_lt ha
+  have key : ∃ S, denote (table ms k) EnumerableDefs.«__enum_grep_v».body c
+      { st with env := (blockMarker, .bool true) :: EnumerableDefs.«__enum_grep_v».params.zip [.ref "Array" b, pat] } =
+      (.ok (.ref "Array" H), S) ∧ S.out = st.out ∧ S.heap = st.heap ++ [.arr ((xs.filter p).map q)] ∧ S.frames = st.frames := by
+    rw [EnumerableDefs.Code.«__enum_grep_v_eq»]
+    simp [EnumerableDefs.Code.«__enum_grep_v», EnumerableDefs.«__enum_grep_v», rubym, blockGivenM_run, var, Env.set,
+      List.lookup, Env.lookup, blockMarker, arrLit, allocO]
+    rw [sendBlock_array]
+    generalize hBK : blockM ["x"] ["x"] _ = BK
+    let E0 : Env := [("out", Value.ref "Array" H), ("%block", Value.bool true), ("recv", Value.ref "Array" b), ("pattern", pat)]
+    let I : Nat → St → Prop := fun i s =>
+      s.heap = st.heap ++ [.arr (((xs.take i).filter p).map q)] ∧ s.out = st.out ∧
+      s.frames = st.frames ∧ List.lookup "out" s.env = some (.ref "Array" H) ∧
+      List.lookup "pattern" s.env = some pat ∧ List.lookup blockMarker s.env = some (.bool true) ∧ List.lookup "x" s.env = none
+    have hstep : ∀ i (hi : i < xs.length) s, I i s → ∃ v s', BK.run [xs[i]] c s = (.ok v, s') ∧ I (i + 1) s' := by
+      intro i hi s ⟨hsh, hso, hsf, hy, hpt, hm, hx⟩
+      subst hBK
+      obtain ⟨se, so, sh, sf⟩ := s
+      dsimp only at hsh hso hsf hy hpt hm hx
+      subst hsh hso hsf
+      have hy1 : List.lookup "out" (se.set "x" xs[i]) = some (.ref "Array" H) := by
+        rw [lookup_set_ne _ _ (by decide)]; exact hy
+      have hpt1 : List.lookup "pattern" (se.set "x" xs[i]) = some pat := by
+        rw [lookup_set_ne _ _ (by decide)]; exact hpt
+      have hm1 : List.lookup blockMarker (se.set "x" xs[i]) = some (.bool true) := by
+        rw [lookup_set_ne _ _ (by decide)]; exact hm
+      have hxi : xs[i] ∈ xs := List.getElem_mem hi
+      have hq' : ∀ e, ub [xs[i]] ⟨e, st.out, st.heap ++ [.arr ((((xs.take i).filter p).map q))], st.frames⟩ =
+          (.ok (q xs[i]), ⟨e, st.out, st.heap ++ [.arr ((((xs.take i).filter p).map q))], st.frames⟩) :=
+        fun e => hq _ hxi _ rfl
+      have hg : ∀ E, dispatch (table ms k) pat "===" [xs[i]] c
+          ⟨E, st.out, st.heap ++ [.arr (((xs.take i).filter p).map q)], st.frames⟩ =
+          (.ok (g xs[i]), ⟨E, st.out, st.heap ++ [.arr (((xs.take i).filter p).map q)], st.frames⟩) := fun E => hpat _ hxi _ _
+      have hpY : ∀ E, dispatch (table ms k) (.ref "Array" H) "<<" [q xs[i]] c
+          ⟨E, st.out, st.heap ++ [.arr (((xs.take i).filter p).map q)], st.frames⟩ =
+          (.ok (.ref "Array" H), ⟨E, st.out, st.heap ++ [.arr (((xs.take i).filter p).map q ++ [q xs[i]])], st.frames⟩) := by
+        intro E; rw [dispatch_array, arr_shovel_run rfl (arrGet_last _ _)]; simp only [St.setHeap, H, set_last]
+      have hfp : (((xs.take (i + 1)).filter p).map q) = (((xs.take i).filter p).map q) ++
+          (if p xs[i] then [q xs[i]] else []) := by
+        rw [filter_take_succ' p xs hi, List.map_append]; by_cases h : p xs[i] <;> simp [h]
+      cases hp : (g xs[i]).truthy <;>
+        simp [Block.run, blockM, blockO, bindParams, rubym, var, env_lookup_eq, lookup_set_self, hy1, hpt1, hg, hp, hpY,
+          handleO, excO, yieldM, yieldO, hm1, hc, hq'] <;>
+        refine ⟨_, _, ⟨rfl, rfl⟩, ?_, rfl, rfl, ?_, ?_, ?_, ?_⟩ <;>
+        first
+        | (dsimp only; rw [hfp]; simp [p, hp]; done)
+        | (dsimp only; simp only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp [hy]; done)
+        | (dsimp only; simp only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp [hpt]; done)
+        | (dsimp only; simp only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp; done)
+        | (dsimp only; simp only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp [blockMarker] at hm ⊢; exact hm)
+        | trace_state
+    have h0 : I 0 { env := E0, out := st.out, heap := st.heap ++ [.arr []], frames := st.frames } :=
+      ⟨by simp, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    obtain ⟨s', h, hsh, hso, hsf, hy, -⟩ :=
+      each_arr_inv_of_stops (mode := c.mode) I (fun i s hI => by show arrGet _ b = _; rw [hI.1]; simpa [arrGet, List.getElem?_append_left hbl] using ha) hstep hfuel h0
+    simp only [Block.run] at h ⊢
+    simp only [E0] at h
+    rw [h]
+    simp [bindO, hy, hsh, hso, hsf, List.take_of_length_le, H]
+  obtain ⟨S, h1, h2, h3, h4⟩ := key
+  rw [table_block_call hn ht hf rfl h1]
+  cases st; simp_all [H, p]
+
+/-- **`__enum_grep` と組み込みの `Array#grep`（ブロックなし）**: 結果がちょうど一致する。 -/
+theorem grep_eq_builtin (ms : Methods) (hf : ms.find? "__enum_grep" = some EnumerableDefs.«__enum_grep»)
+    (hms : NoDef ms "Array#grep") {k k' b : Nat} {xs : List Value} {pat : Value} {g : Value → Value} {c : Ctx} {st : St}
+    (ha : arrGet st.heap b = some xs) (hfuel : xs.length < c.fuel)
+    (hpat : ∀ x ∈ xs, ∀ (call : Callee) s, dispatch call pat "===" [x] c s = (.ok (g x), s)) :
+    table ms (k + 1) "__enum_grep" [.ref "Array" b, pat] c st =
+      table ms (k' + 1) (methodKey "Array" "grep") [.ref "Array" b, pat] c st := by
+  rw [grep_call ms hf ha hfuel hpat, arr_grep_call hms ha hfuel hpat]
+
+/-- **`__enum_grep_v` と組み込みの `Array#grep_v`（ブロックなし）**: 結果がちょうど一致する。 -/
+theorem grep_v_eq_builtin (ms : Methods) (hf : ms.find? "__enum_grep_v" = some EnumerableDefs.«__enum_grep_v»)
+    (hms : NoDef ms "Array#grep_v") {k k' b : Nat} {xs : List Value} {pat : Value} {g : Value → Value} {c : Ctx} {st : St}
+    (ha : arrGet st.heap b = some xs) (hfuel : xs.length < c.fuel)
+    (hpat : ∀ x ∈ xs, ∀ (call : Callee) s, dispatch call pat "===" [x] c s = (.ok (g x), s)) :
+    table ms (k + 1) "__enum_grep_v" [.ref "Array" b, pat] c st =
+      table ms (k' + 1) (methodKey "Array" "grep_v") [.ref "Array" b, pat] c st := by
+  rw [grep_v_call ms hf ha hfuel hpat, arr_grep_v_call hms ha hfuel hpat]
+
+/-- **`__enum_grep` と組み込みの `Array#grep`（ブロックつき）**: 結果がちょうど一致する。 -/
+theorem grep_blk_eq_builtin (ms : Methods) (hn : ms.find? (blockName "__enum_grep") = none)
+    (ht : blockTarget? ms (blockName "__enum_grep") = some "__enum_grep")
+    (hf : ms.find? "__enum_grep" = some EnumerableDefs.«__enum_grep») (hms : NoDef ms "Array#grep&") {k k' b : Nat}
+    {ub : Blk} {q : Value → Value} {xs : List Value} {pat : Value} {g : Value → Value} {c : Ctx} {st : St}
+    (ha : arrGet st.heap b = some xs) (hfuel : xs.length < c.fuel)
+    (hpat : ∀ x ∈ xs, ∀ (call : Callee) s, dispatch call pat "===" [x] c s = (.ok (g x), s))
+    (hc : c.blk = some ub) (hq : ∀ x ∈ xs, ∀ s, s.frames = st.frames → ub [x] s = (.ok (q x), s)) :
+    table ms (k + 1) (blockName "__enum_grep") [.ref "Array" b, pat] c st =
+      table ms (k' + 2) (blockName (methodKey "Array" "grep")) [.ref "Array" b, pat] c st := by
+  rw [grep_blk_call ms hn ht hf ha hfuel hpat hc hq, arr_grep_blk_call hms ha hfuel hpat hc hq]
+
+/-- **`__enum_grep_v` と組み込みの `Array#grep_v`（ブロックつき）**: 結果がちょうど一致する。 -/
+theorem grep_v_blk_eq_builtin (ms : Methods) (hn : ms.find? (blockName "__enum_grep_v") = none)
+    (ht : blockTarget? ms (blockName "__enum_grep_v") = some "__enum_grep_v")
+    (hf : ms.find? "__enum_grep_v" = some EnumerableDefs.«__enum_grep_v») (hms : NoDef ms "Array#grep_v&") {k k' b : Nat}
+    {ub : Blk} {q : Value → Value} {xs : List Value} {pat : Value} {g : Value → Value} {c : Ctx} {st : St}
+    (ha : arrGet st.heap b = some xs) (hfuel : xs.length < c.fuel)
+    (hpat : ∀ x ∈ xs, ∀ (call : Callee) s, dispatch call pat "===" [x] c s = (.ok (g x), s))
+    (hc : c.blk = some ub) (hq : ∀ x ∈ xs, ∀ s, s.frames = st.frames → ub [x] s = (.ok (q x), s)) :
+    table ms (k + 1) (blockName "__enum_grep_v") [.ref "Array" b, pat] c st =
+      table ms (k' + 2) (blockName (methodKey "Array" "grep_v")) [.ref "Array" b, pat] c st := by
+  rw [grep_v_blk_call ms hn ht hf ha hfuel hpat hc hq, arr_grep_v_blk_call hms ha hfuel hpat hc hq]
 
 end SpinelSem.Specs.EnumerableDefs
