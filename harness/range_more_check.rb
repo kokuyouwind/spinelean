@@ -6,6 +6,7 @@
 # overlap?・bsearch（ブロックの値が true・false・nil・Integer・Float のもの）・grep・grep_v（ブロックあり・なし）を呼ぶプログラムを
 # 作って、CRuby と意味論（CRuby モード）、Spinel と意味論（Spinel モード）を比べる。
 # min(n)・max(n)・ブロックつきの min・max・each_entry も混ぜる（docs/decisions/2026-12-13-range-minmax-n.md）。
+# cycle（ブロックつきと to_a・first）、slice_before・slice_after（パターンとブロック、to_a）も混ぜる（docs/decisions/2026-12-15-range-cycle-slice.md）。
 # --cruby-only では、CRuby と意味論だけを比べ、Spinel が CRuby と違う形（幅を省いたブロックつきの step と、始まりと終わりの符号が違う
 # Range の bsearch、Spinel がコンパイルできない min・max のブロックの形）も混ぜる。
 #
@@ -43,7 +44,7 @@ cond = -> { k = num.(); pick.(["v > #{k}", "v.even?", "v == #{k}", "v < #{k}"]) 
 
 range_case = lambda do
   r = range.()
-  case rng.rand(15)
+  case rng.rand(18)
   when 0 then "p(#{r}.drop(#{rng.rand(-1..7)}))"
   when 1 then pick.(["p(#{r}.one?)", "p(#{r}.one? { |v| #{cond.()} })", "p(#{r}.one?(#{pat.()}))"])
   when 2 then "p(#{r}.#{pick.(%w[all? any? none?])}(#{pat.()}))"
@@ -71,6 +72,17 @@ range_case = lambda do
     # Spinel と比べるときは変数に入れてから出す
     call = "#{r}.each_entry { |v| print v; #{pick.(["v", "break v * 10 if v > #{num.()}"])} }"
     cruby_only ? "p(#{call})" : "x = #{call}\np(x)"
+  when 15
+    case rng.rand(4)
+    when 0 then "p(#{r}.cycle(#{rng.rand(-1..3)}) { |v| print v })"
+    when 1 then "p(#{r}.cycle(#{rng.rand(-1..3)}).to_a)"
+    when 2 then "p(#{r}.cycle.first(#{rng.rand(0..9)}))"
+    # 終わらない cycle は break で止める（空の Range ならブロックを呼ばずに nil）
+    else "n = 0\np(#{r}.cycle#{pick.(["", cruby_only ? "(nil)" : ""])} { |v| print v; n += 1; break n * 10 if n > #{rng.rand(0..8)} })"
+    end
+  when 16, 17
+    f = pick.(%w[slice_before slice_after])
+    rng.rand(2).zero? ? "p(#{r}.#{f}(#{pat.()}).to_a)" : "p(#{r}.#{f} { |v| print v; #{cond.()} }.to_a)"
   else
     cruby_only ? "p(#{r}.step { |v| print v })" : "p(#{r}.eql?(#{r}))"
   end
