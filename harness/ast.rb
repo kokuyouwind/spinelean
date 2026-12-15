@@ -75,6 +75,8 @@ module SpinelAst
              arity lambda? parameters curry to_proc yield].freeze
   # `to_a` をつけた形だけを読む Enumerator のメソッド
   SLICE_WHEN = %w[chunk_while slice_when chunk].freeze
+  # docs/decisions/2026-12-15-range-cycle-slice.md: `to_a` をつけた形だけを読む、パターンかブロックの一方をとる Enumerator のメソッド
+  SLICE_PAT = %w[slice_before slice_after].freeze
   # docs/decisions/2026-12-03-enumerator-chunk.md: ブロックなしで呼ぶと Enumerator を返す組み込みのメソッドのうち、
   # ほかの一覧にないもの。`with_index` は Enumerator のメソッド
   # ブロックなしの step（Integer・Float・Range。ArithmeticSequence を返す）
@@ -102,7 +104,8 @@ module SpinelAst
                            bsearch bsearch_index combination permutation].freeze
   # docs/decisions/2026-12-12-range-methods.md: Integer の Range が自分で定義する（か Enumerable から使う）ブロックをとれるメソッド
   # （意味論の rangeMoreMethods。bsearch は ARRAY_BLOCK_METHODS にある。each_entry は docs/decisions/2026-12-13-range-minmax-n.md）
-  RANGE_ENUM_METHODS = %w[one? grep grep_v each_entry].freeze
+  # cycle は docs/decisions/2026-12-15-range-cycle-slice.md
+  RANGE_ENUM_METHODS = %w[one? grep grep_v each_entry cycle].freeze
   # docs/decisions/2026-12-13-hash-enum-methods.md: Hash が自分で定義するブロックをとるメソッド（意味論の hashMoreMethods）。
   # drop・one?・grep・grep_v・each_entry は RANGE_ENUM_METHODS と SENDS にある
   HASH_BLOCK_METHODS = %w[each_key each_value transform_values transform_keys transform_values! transform_keys!].freeze
@@ -129,8 +132,9 @@ module SpinelAst
   # 引数をとるブロックつきの組み込みメソッド（`sum(init) { ... }`・`inject(init) { ... }`・
   # `upto(m)`・`downto(m)`・`each_slice(k)`）
   # `each_with_object(memo)`・`step(s)`・`step(m, s)` は（docs/decisions/2026-12-02-enum-more.md）
+  # `cycle(n)` は docs/decisions/2026-12-15-range-cycle-slice.md
   BLOCK_SENDS_WITH_ARGS = (%w[sum inject reduce upto downto each_slice each_with_object step with_index
-                             each_line lines split scan sub gsub] + PROC_CALL_SENDS).freeze
+                             each_line lines split scan sub gsub cycle] + PROC_CALL_SENDS).freeze
   # ブロックの値を使わない組み込みメソッド。（docs/decisions/2026-12-06-enumerator-block-value.md）で
   # each と each_with_index を外した: `[1, 2].map.each { ... }`・`map.with_index(1).each { ... }`・`map.each_with_index { ... }` は
   # Enumerator が覚えた map にブロックの値を返すので、ブロックの最後の文を値を使う位置として読む
@@ -2313,11 +2317,19 @@ module SpinelAst
     { t: "send_block", recv:, name:, args:, params: b[:params], locals: b[:locals], body: b[:body] }
   end
 
-  # `chunk_while`・`slice_when` に `to_a` をつけた形か
+  # `chunk_while`・`slice_when` に `to_a` をつけた形か。`slice_before`・`slice_after` はブロックの形と、引数1つでブロックのない形
   def slice_when_to_a?(node)
     r = node.receiver
-    node.name == :to_a && node.arguments.nil? && node.block.nil? && r.is_a?(Prism::CallNode) &&
-      SLICE_WHEN.include?(r.name.to_s) && r.receiver && r.arguments.nil? && r.block.is_a?(Prism::BlockNode) && !r.safe_navigation?
+    return false unless node.name == :to_a && node.arguments.nil? && node.block.nil? && r.is_a?(Prism::CallNode) &&
+                        r.receiver && !r.safe_navigation?
+
+    blk = r.arguments.nil? && r.block.is_a?(Prism::BlockNode)
+    return blk if SLICE_WHEN.include?(r.name.to_s)
+    return false unless SLICE_PAT.include?(r.name.to_s)
+
+    pat = r.block.nil? && r.arguments && r.arguments.arguments.size == 1 &&
+          !r.arguments.arguments[0].is_a?(Prism::SplatNode) && !keyword_args?(r)
+    blk || pat
   end
 
   # `x.chunk_while { |a, b| ... }.to_a` を `x.%chunk_while { |a, b| ... }` に読む。ブロックは CRuby では Proc になって
@@ -2326,6 +2338,9 @@ module SpinelAst
     r = node.receiver
     raise Unsupported, "#{r.name} on a constant (#{loc(r)})" if class_receiver?(r.receiver)
     recv = expr(r.receiver)
+    # パターンの `x.slice_before(pat).to_a` は `x.%slice_before(pat)`
+    return { t: "send", recv:, name: "%#{r.name}", args: call_args(r) } if r.block.nil?
+
     b = with_pred { block(r.block) }
     { t: "send_block", recv:, name: "%#{r.name}", args: [], params: b[:params], locals: b[:locals], body: b[:body] }
   end
