@@ -8,7 +8,7 @@
 # - 和・積・差は、もとが演算子の別名（alias union |、alias intersection &、alias difference -）で書いているので、
 #   別名のほうの名前で定義した（意味論はユーザーのクラスの演算子のメソッドを扱わない）
 # 仕様: lean/SpinelSem/Specs/ArySet.lean（要素が重複しないこと、include? が所属の判定であること、
-# 和・積・差の所属の法則）
+# 和・積・差の所属の法則。要素は Integer・String・Symbol・nil・true・false を混ぜてよい）
 class ArySet
   def initialize
     @data = []
@@ -81,3 +81,11 @@ a.add(9).add(3)
 p a.to_a
 a.delete(1)
 p a.to_a
+s = ArySet.new.merge(["b", "a", "b", :a, nil, true, false, nil])
+t = ArySet.new.merge([:a, "c", false, 1])
+p s.to_a
+p s.include?("a")
+p s.include?(:b)
+p s.union(t).to_a
+p s.intersection(t).to_a
+p s.difference(t).to_a
