@@ -2652,7 +2652,9 @@ def symQueryNames : List String :=
   ["upcase", "downcase", "succ", "next", "capitalize", "swapcase", "empty?", "name", "id2name", "===", "casecmp",
    "casecmp?", "between?", "clamp", "start_with?", "end_with?", "[]", "slice", "intern",
    -- docs/decisions/2026-12-15-string-unpack.md
-   "encoding"]
+   "encoding",
+   -- docs/decisions/2026-12-15-ary-set-keys.md: Symbol・nil・true・false の `eql?` は同一性（`rb_obj_equal`）。どれも即値なので値の等しさ
+   "eql?"]
 
 /-- 引数がどれも ASCII の String なら、その文字の並び。 -/
 def strArgChars? : List Value → Option (List (List Char))
@@ -2889,7 +2891,7 @@ def symSendMore (s : String) (f : String) (vs : List Value) : Except Error Value
   | "intern", [] => .ok (.sym s)
   -- docs/decisions/2026-12-15-string-unpack.md: ASCII だけの名前の Symbol は US-ASCII、ほかは UTF-8（CRuby の `sym_encoding`）
   | "encoding", [] => .ok (encodingVal (if isAscii s then "US-ASCII" else "UTF-8"))
-  | "===", [w] => .ok (.bool (w == .sym s))
+  | "===", [w] | "eql?", [w] => .ok (.bool (w == .sym s))
   | "casecmp", [.sym t] | "casecmp?", [.sym t] => strSendMore s f [.str t]
   | "casecmp", [_] | "casecmp?", [_] => .ok .nil
   | "between?", [.sym a, .sym b] => strSendMore s f [.str a, .str b]
@@ -2942,26 +2944,26 @@ def strNumSend (mode : IntMode) (s : String) (f : String) (vs : List Value) : Ex
   | f, vs => evalUnary (.str s) f vs
 
 /-- nil・true・false のメソッドの続き（docs/decisions/2026-12-12-hash-methods.md）: `&`・`|`・`^`・`===` と nil の `to_i`・`to_f`。 -/
-def nilBoolQueryNames : List String := ["&", "|", "^", "===", "to_i", "to_f"]
+def nilBoolQueryNames : List String := ["&", "|", "^", "===", "eql?", "to_i", "to_f"]
 
-/-- nil の `&`・`|`・`^`・`===`・`to_i`・`to_f`（`NilClass` の nil_and・nil_or・nil_xor と、`Kernel#===` は `rb_equal`）。 -/
+/-- nil の `&`・`|`・`^`・`===`・`eql?`・`to_i`・`to_f`（`NilClass` の nil_and・nil_or・nil_xor と、`Kernel#===` は `rb_equal`）。 -/
 def nilSendMore (f : String) (vs : List Value) : Except Error Value :=
   match f, vs with
   | "&", [_] => .ok (.bool false)
   | "|", [x] => .ok (.bool x.truthy)
   | "^", [x] => .ok (.bool x.truthy)
-  | "===", [x] => .ok (.bool (decide (x = .nil)))
+  | "===", [x] | "eql?", [x] => .ok (.bool (decide (x = .nil)))
   | "to_i", [] => .ok (.int 0)
   | "to_f", [] => .ok (.float posZero)
   | f, vs => evalUnary .nil f vs
 
-/-- true・false の `&`・`|`・`^`・`===`（`TrueClass`・`FalseClass` の true_and ほか。`===` は同じ真偽値か）。 -/
+/-- true・false の `&`・`|`・`^`・`===`・`eql?`（`TrueClass`・`FalseClass` の true_and ほか。`===` は同じ真偽値か）。 -/
 def boolSendMore (b : Bool) (f : String) (vs : List Value) : Except Error Value :=
   match f, vs with
   | "&", [x] => .ok (.bool (b && x.truthy))
   | "|", [x] => .ok (.bool (b || x.truthy))
   | "^", [x] => .ok (.bool (b != x.truthy))
-  | "===", [x] => .ok (.bool (decide (x = .bool b)))
+  | "===", [x] | "eql?", [x] => .ok (.bool (decide (x = .bool b)))
   | f, vs => evalUnary (.bool b) f vs
 
 /-! ### Integer の Range の問い合わせの続き（docs/decisions/2026-12-12-range-methods.md） -/

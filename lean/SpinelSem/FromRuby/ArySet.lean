@@ -98,7 +98,15 @@ def program : Program := [
   .expr (.send (.send (.var "a") "add" [(.int 9)]) "add" [(.int 3)]),
   .expr (.pOut [(.send (.var "a") "to_a" [])]),
   .expr (.send (.var "a") "delete" [(.int 1)]),
-  .expr (.pOut [(.send (.var "a") "to_a" [])])]
+  .expr (.pOut [(.send (.var "a") "to_a" [])]),
+  .expr (.assign "s" (.send (.new "ArySet" []) "merge" [(.arr [(.str "b"), (.str "a"), (.str "b"), (.sym "a"), .nil, (.bool true), (.bool false), .nil])])),
+  .expr (.assign "t" (.send (.new "ArySet" []) "merge" [(.arr [(.sym "a"), (.str "c"), (.bool false), (.int 1)])])),
+  .expr (.pOut [(.send (.var "s") "to_a" [])]),
+  .expr (.pOut [(.send (.var "s") "include?" [(.str "a")])]),
+  .expr (.pOut [(.send (.var "s") "include?" [(.sym "b")])]),
+  .expr (.pOut [(.send (.send (.var "s") "union" [(.var "t")]) "to_a" [])]),
+  .expr (.pOut [(.send (.send (.var "s") "intersection" [(.var "t")]) "to_a" [])]),
+  .expr (.pOut [(.send (.send (.var "s") "difference" [(.var "t")]) "to_a" [])])]
 
 end SpinelSem.FromRuby.ArySet
 
