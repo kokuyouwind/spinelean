@@ -12,6 +12,7 @@ import SpinelSem.ArrEwiWiConsCarryLemmas
 import SpinelSem.ArrFilterGrepLemmas
 import SpinelSem.ArrFindLemmas
 import SpinelSem.ArrIterGrowLemmas
+import SpinelSem.ArrMinmaxFlatLemmas
 import SpinelSem.ArrSliceEnumrLemmas
 import SpinelSem.ArrSliceGrowLemmas
 import SpinelSem.ArrayBlockLemmas
