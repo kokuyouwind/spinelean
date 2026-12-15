@@ -24,7 +24,7 @@ p Math.sqrt(2)
 p Math.sqrt(0.25)
 p Math.exp(1)
 p Math::E
-p Math.log(Math::E)
+p Math.log(7.5)
 p Math.log2(1024)
 p Math.sin(Math::PI / 6)
 p Math.cos(0)
