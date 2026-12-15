@@ -14,6 +14,7 @@ import SpinelSem.ArrIterGrowLemmas
 import SpinelSem.ArrSliceEnumrLemmas
 import SpinelSem.ArrSliceGrowLemmas
 import SpinelSem.ArrayBlockLemmas
+import SpinelSem.ArrayDeleteIfLemmas
 import SpinelSem.ArrayEqLemmas
 import SpinelSem.ArrayFirstLastLemmas
 import SpinelSem.ArrayIndexLemmas
@@ -112,6 +113,8 @@ import SpinelSem.FloatLemmas
 import SpinelSem.FloatMoreLemmas
 import SpinelSem.FloatOps
 import SpinelSem.FloatParseOps
+import SpinelSem.FloatPowLemmas
+import SpinelSem.FloatPowOps
 import SpinelSem.FloatQueryLemmas
 import SpinelSem.FloatQueryOps
 import SpinelSem.FloatRangeLastLemmas
@@ -233,6 +236,8 @@ import SpinelSem.TmpWriteProtocol
 import SpinelSem.TmpWriteReadProtocol
 import SpinelSem.TmpWriteShapeProtocol
 import SpinelSem.UniqEnumLemmas
+import SpinelSem.UnpackLemmas
+import SpinelSem.UnpackOps
 import SpinelSem.UnshiftInsertLemmas
 import SpinelSem.UserCmpSortLemmas
 import SpinelSem.WhileNextLemmas

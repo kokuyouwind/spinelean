@@ -1,10 +1,12 @@
 import SpinelSem.Syntax
 import SpinelSem.FloatOps
 import SpinelSem.FloatParseOps
+import SpinelSem.FloatPowOps
 import SpinelSem.FloatQueryOps
 import SpinelSem.FormatOps
 import SpinelSem.IntBitOps
 import SpinelSem.KernelConvOps
+import SpinelSem.UnpackOps
 import SpinelSem.StrBlockOps
 import SpinelSem.StrQueryOps
 import SpinelSem.StrEditOps
@@ -780,6 +782,8 @@ def objEq : Value → Value → Except Error Bool
     if c = d ∧ m = n then .error (.outOfModel "Exception#== between exceptions of the same class and message compares backtraces")
     else .ok false
   | .exc _ _ _, _ => .ok false
+  -- Encoding は名前ごとに1つのオブジェクト（docs/decisions/2026-12-15-string-unpack.md）
+  | .obj "Encoding" fs, .obj "Encoding" gs => .ok (decide (fs = gs))
   | _, _ => .error (.outOfModel "== between objects compares identity, which the semantics does not model")
 
 /-! ## Float が絡む二項演算（docs/decisions/2026-11-30-float.md） -/
@@ -1432,11 +1436,32 @@ def mdInspect? (names : List String) (s : String) (caps : ReCaps) : Option Strin
     let gs ← (List.range (caps.length - 1)).mapM (fun g => (grp (g + 1)).map (fun t => " " ++ label g ++ ":" ++ t))
     pure ("#<MatchData " ++ w ++ String.join gs ++ ">")
 
-/-- Regexp・MatchData の `inspect`（ほかの値オブジェクトは none）。 -/
+/-- Encoding のオブジェクト（docs/decisions/2026-12-15-string-unpack.md）: `.obj "Encoding" [("@name", 名前)]`。
+いまは `Symbol#encoding` だけが作る（US-ASCII と UTF-8）。CRuby の Encoding は名前ごとに1つなので、等しさは値の等しさ。 -/
+def encodingVal (n : String) : Value := .obj "Encoding" [("@name", .str n)]
+
+def encodingOf? : Value → Option String
+  | .obj "Encoding" [("@name", .str n)] => some n
+  | _ => none
+
+/-- Encoding のメソッド（`Encoding` の本体が `"".%rx("名前", self, …)` で呼ぶ）。 -/
+def encSend (g : String) (e : Value) (args : List Value) : Except Error Value :=
+  match encodingOf? e, g, args with
+  | some n, "name", [] | some n, "to_s", [] => .ok (.str n)
+  | some n, "inspect", [] => .ok (.str ("#<Encoding:" ++ n ++ ">"))
+  | some _, "==", [x] | some _, "eql?", [x] => .ok (.bool (decide (e = x)))
+  | some _, "ascii_compatible?", [] => .ok (.bool true)
+  | some _, "dummy?", [] => .ok (.bool false)
+  | _, _, _ => .error (.outOfModel s!"Encoding#{g} with {args.length} argument(s) is not in the semantics")
+
+/-- Regexp・MatchData・Encoding の `inspect`（ほかの値オブジェクトは none）。 -/
 def reObjInspect? (v : Value) : Option String :=
   match regexpOf? v with
   | some (src, o) => some (regexpInspect src o)
-  | none => (mdOf? v).bind (fun (re, s, caps) => mdInspect? (reNamesOf re) s caps)
+  | none =>
+    match encodingOf? v with
+    | some n => some ("#<Encoding:" ++ n ++ ">")
+    | none => (mdOf? v).bind (fun (re, s, caps) => mdInspect? (reNamesOf re) s caps)
 
 /-- `Regexp.escape`（CRuby の `rb_reg_quote`）: 記号の前に `\`、空白は `\ `、`\t \n \r \f \v` は `\t` などに。 -/
 def reQuote : List Char → List Char
@@ -1512,6 +1537,7 @@ def rxSend (g : String) (re : Value) (args : List Value) : Except Error Value :=
   | some _, "==", [x] | some _, "eql?", [x] => .ok (.bool (decide (re = x)))
   -- 引数を省いた印（`reNoArgE`）
   | _, "%none", [] => .ok reNoArg
+  | none, _, _ => encSend g re args
   | _, _, _ => .error (.outOfModel s!"Regexp#{g} with {args.length} argument(s) is not in the semantics")
 
 /-- MatchData のメソッドのうち、配列を返さないもの（`MatchData` の本体が `"".%md("名前", self, …)` で呼ぶ）。 -/
@@ -2361,6 +2387,56 @@ def floatDivmodRE (mode : IntMode) (x : Float.Model) (w : Value) : Except Error 
   | .float y => r y
   | w => evalBinOp mode .mod (.float x) w
 
+/-! ## Float の累乗（docs/decisions/2026-12-15-float-pow.md）
+
+CRuby 4.0.4 の numeric.c の `rb_float_pow`・`fix_pow` と、Spinel の `sp_float_pow` を写した。どちらも C の `pow` を呼ぶので、
+値は `floatPowC`（`FloatPowOps.lean`。正しく丸めた値。境目に近い値は意味論の対象外）。 -/
+
+/-- `pow(x, y)` の値。丸めの境目に近くて `pow` の値が決まらなければ意味論の対象外。 -/
+def floatPowVal (x y : Float.Model) : Except Error Value :=
+  match floatPowC x y with
+  | some r => .ok (.float r)
+  | none => .error (.outOfModel "Float ** whose exact value is too close to a rounding boundary (C pow may round it either way)")
+
+/-- 負の底で Complex になる指数（NaN と、整数でない有限の値。無限大は整数として扱う: `round(inf) == inf`）。 -/
+def floatPowFrac (y : Float.Model) : Bool := y.isNaN || (y.isFinite && !floatIsInt y)
+
+/-- `x ** y`（y は Float。`x` は Float か、Integer を変換した値）。CRuby は負の x と整数でない y を Complex にする
+（意味論の対象外）。Spinel は負の x で、静的な型によって `Math::DomainError`（`sp_float_pow`）か NaN（C の `pow`）になり、
+y が整数かどうかを C の `(long long)y` と比べて決めるので int64 に入らない y（無限大・NaN を含む）は未定義の動作になる。
+意味論の Spinel モードは、負の x で y が整数でないか int64 に入らないときを対象外にする。 -/
+def floatPowFloatE (mode : IntMode) (x y : Float.Model) : Except Error Value :=
+  if Float.Model.lt x posZero then
+    match mode with
+    | .cruby => if floatPowFrac y then .error (.outOfModel "Float ** that returns a Complex") else floatPowVal x y
+    | .spinel =>
+      if floatPowFrac y || !y.isFinite || !(cmpIntFloat (-(2 ^ 63)) y != some .gt && cmpIntFloat (2 ^ 63) y == some .gt) then
+        .error (.outOfModel "Float ** with a negative base and an exponent that is not an int64 integer (Spinel)")
+      else floatPowVal x y
+  else floatPowVal x y
+
+/-- `x ** w`（`rb_float_pow`）。Integer の w は double に変換する（`2` だけ CRuby は `x * x`）。2^53 以上の Integer は対象外。 -/
+def floatPowE (mode : IntMode) (x : Float.Model) (w : Value) : Except Error Value :=
+  match w with
+  | .int n =>
+    if mode = .cruby ∧ n = 2 then .ok (.float (x * x))
+    else if n.natAbs < 2 ^ 53 then floatPowVal x (intToFloat n)
+    else .error (.outOfModel "Float ** with an Integer exponent of 2**53 or more")
+  | .float y => floatPowFloatE mode x y
+  | w => evalBinOp mode .div (.float x) w
+
+/-- `n ** y`・`n.pow(y)`（y は Float。CRuby の `fix_pow`）。CRuby は y が 0 なら 1.0、n が 0 なら y < 0 で無限大・ほかは 0.0
+（y が NaN でも）、n が 1 なら 1.0。Spinel は `pow((double)n, y)`。CRuby の Bignum の n は意味論の対象外。 -/
+def intPowFloatE (mode : IntMode) (n : Int) (y : Float.Model) : Except Error Value :=
+  match mode with
+  | .cruby =>
+    if !isFixnum n then .error (.outOfModel "Bignum ** Float")
+    else if isZero y then .ok (.float one)
+    else if n = 0 then .ok (.float (if Float.Model.lt y posZero then Float.Model.inf else posZero))
+    else if n = 1 then .ok (.float one)
+    else floatPowFloatE mode (intToFloat n) y
+  | .spinel => floatPowFloatE mode (intToFloat n) y
+
 /-- Integer の値の、`evalSend` の場合の並びにないメソッド。ほかは `evalUnary`。 -/
 def intSendMore (mode : IntMode) (n : Int) : String → List Value → Except Error Value
   | "positive?", [] => .ok (.bool (decide (0 < n)))
@@ -2410,6 +2486,8 @@ def intSendMore (mode : IntMode) (n : Int) : String → List Value → Except Er
   | "clamp", [lo, hi] => numClampE mode (.int n) lo hi
   | "clamp", [r] => do let (lo, hi) ← clampRangeE "Integer" r; numClampE mode (.int n) lo hi
   | "**", [.int e] | "pow", [.int e] => intPowE mode n e
+  -- docs/decisions/2026-12-15-float-pow.md
+  | "**", [.float y] | "pow", [.float y] => intPowFloatE mode n y
   | "pow", [e, m] => intPowModE n e m
   | "fdiv", [w] => intFdivE n w
   | "to_s", [.int b] => intToSBase n b
@@ -2507,6 +2585,8 @@ def floatSendMore (mode : IntMode) (x : Float.Model) : String → List Value →
   | "modulo", [w] => evalBinOp mode .mod (.float x) w
   | "div", [w] => floatDivE mode x w
   | "remainder", [w] => floatRemainderE mode x w
+  -- docs/decisions/2026-12-15-float-pow.md
+  | "**", [w] => floatPowE mode x w
   -- docs/decisions/2026-12-13-float-arrays.md（`divmod` の商）
   | "%divmod_q", [w] => floatDivmodQE mode x w
   | "%divmod_r", [w] => floatDivmodRE mode x w
@@ -2570,7 +2650,9 @@ def strQueryNames : List String :=
 /-- `symSendMore` が扱うメソッドの名前。 -/
 def symQueryNames : List String :=
   ["upcase", "downcase", "succ", "next", "capitalize", "swapcase", "empty?", "name", "id2name", "===", "casecmp",
-   "casecmp?", "between?", "clamp", "start_with?", "end_with?", "[]", "slice", "intern"]
+   "casecmp?", "between?", "clamp", "start_with?", "end_with?", "[]", "slice", "intern",
+   -- docs/decisions/2026-12-15-string-unpack.md
+   "encoding"]
 
 /-- 引数がどれも ASCII の String なら、その文字の並び。 -/
 def strArgChars? : List Value → Option (List (List Char))
@@ -2616,7 +2698,56 @@ def strFindE (rev : Bool) (cs : List Char) (t : String) (p : Int) : Except Error
   else .ok (optIdx (if rev then charsRindex cs t.toList p else charsIndex cs t.toList p))
 
 /-- `strMiscSend` が扱うメソッドの名前（docs/decisions/2026-12-13-string-misc.md）。 -/
-def strMiscNames : List String := ["dump", "dedup", "encode", "scrub", "valid_encoding?"]
+def strMiscNames : List String := ["dump", "dedup", "encode", "scrub", "valid_encoding?", "unpack1"]
+
+/-- 意味論の文字列の UTF-8 のバイト（`unpack` が読む）。 -/
+def strBytes (s : String) : List Nat := s.toUTF8.toList.map (·.toNat)
+
+/-- `unpack` の例外。 -/
+def unpackErrE : UnpackErr → Error
+  | .arg m => .exc "ArgumentError" m
+  | .range m => .exc "RangeError" m
+  | .oom m => .outOfModel m
+
+/-- `unpack` が取り出した String に置ける文字: 印字できる ASCII と、名前のある制御文字 `\a \b \t \n \v \f \r \e`。
+ASCII-8BIT の String の `inspect` は、名前のない制御文字を `"\x00"` と書き、UTF-8 の String は `"\u0000"` と書くので、
+そのほかの文字を含むものは `.str` にできない（`chrShown` と同じ文字）。 -/
+def unpackShown (b : Nat) : Bool := chrShown b
+
+/-- `unpack` が取り出した値（docs/decisions/2026-12-15-string-unpack.md）。取り出した String は ASCII-8BIT か US-ASCII だが、
+印字できる ASCII と名前のある制御文字だけの中身なら `encoding` のほかは UTF-8 の String と同じに振る舞う（2026-12-15 に
+CRuby 4.0.4 で確かめた）ので `.str` にする。ほかのバイトを含む String と、2^63 以上の整数（Spinel モードの int64 に
+収まらない）は意味論の対象外。 -/
+def unpackVal : UnpackItem → Except Error Value
+  | .int n => if n < 2 ^ 63 then .ok (.int n) else .error (.outOfModel "String#unpack of an integer of 2**63 or more")
+  | .bin xs =>
+    if xs.all unpackShown then .ok (.str (String.ofList (xs.map Char.ofNat)))
+    else .error (.outOfModel "String#unpack of a binary string with a non-ASCII byte or a control character without a name")
+  | .pad => .ok .nil
+
+/-- `s.unpack(t)` の配列の要素。例外が起きたら例外（それより前の値は捨てる）。 -/
+def strUnpackE (s t : String) : Except Error (List Value) :=
+  match unpackRun (strBytes s) (strBytes t) with
+  | (_, some e) => .error (unpackErrE e)
+  | (xs, none) => xs.mapM unpackVal
+
+/-- `s.unpack1(t)`: 最初に取り出した値（数の足りない整数の書式の nil は数えない）。値を取り出す前に例外が起きたら例外、
+何も取り出さなければ nil（CRuby の `UNPACK_1` は最初の値で返るので、その後ろの書式は読まない）。 -/
+def strUnpack1E (s t : String) : Except Error Value :=
+  let (xs, e) := unpackRun (strBytes s) (strBytes t)
+  match xs.find? (· != .pad), e with
+  | some x, _ => unpackVal x
+  | none, some e => .error (unpackErrE e)
+  | none, none => .ok .nil
+
+/-- ブロックつきの `s.unpack(t) { |v| ... }` がブロックに渡す値（数の足りない整数の書式の nil は渡さない）。
+例外が起きる書式は、それより前の値を渡してから例外になるので意味論の対象外（`none`）。 -/
+def strUnpackItems (s t : String) : Option (List Value) :=
+  match unpackRun (strBytes s) (strBytes t) with
+  | (xs, none) => match (xs.filter (· != .pad)).mapM unpackVal with
+    | .ok vs => some vs
+    | .error _ => none
+  | (_, some _) => none
 
 /-- 文字の符号化にかかわる String のメソッド（docs/decisions/2026-12-13-string-misc.md）。意味論の文字列はいつも正しい UTF-8
 （Lean の `String`）なので、`valid_encoding?` は真、`scrub` は直すところがなく複製、`encode`（引数なしか `"UTF-8"`。
@@ -2629,6 +2760,7 @@ def strMiscSend (s : String) (f : String) (vs : List Value) : Except Error Value
   | "encode", [] | "encode", [.str "UTF-8"] => .ok (.str s)
   | "scrub", [] | "scrub", [.str _] => .ok (.str s)
   | "valid_encoding?", [] => .ok (.bool true)
+  | "unpack1", [.str t] => strUnpack1E s t
   | f, vs => .error (.outOfModel s!"String#{f} with {vs.length} argument(s) of these classes is not in the semantics")
 
 /-- String の値の、`evalSend` の場合の並びにないメソッド。ほかは `evalUnary`。 -/
@@ -2755,6 +2887,8 @@ def symSendMore (s : String) (f : String) (vs : List Value) : Except Error Value
   | "name", [] | "id2name", [] => .ok (.str s)
   -- `Symbol#intern` は自分（`to_sym` と同じ）
   | "intern", [] => .ok (.sym s)
+  -- docs/decisions/2026-12-15-string-unpack.md: ASCII だけの名前の Symbol は US-ASCII、ほかは UTF-8（CRuby の `sym_encoding`）
+  | "encoding", [] => .ok (encodingVal (if isAscii s then "US-ASCII" else "UTF-8"))
   | "===", [w] => .ok (.bool (w == .sym s))
   | "casecmp", [.sym t] | "casecmp?", [.sym t] => strSendMore s f [.str t]
   | "casecmp", [_] | "casecmp?", [_] => .ok .nil
@@ -3077,7 +3211,9 @@ def builtinMethodNames : String → List String
       "eql?", "===", "between?", "clamp", "real", "conj", "conjugate", "imag", "imaginary", "real?", "angle", "arg", "phase",
       "numerator", "denominator",
       -- docs/decisions/2026-12-13-float-arrays.md（`divmod` の商と余り。`%` を含む名前は Ruby では定義できない）
-      "%divmod_q", "%divmod_r"]
+      "%divmod_q", "%divmod_r",
+      -- docs/decisions/2026-12-15-float-pow.md
+      "**"]
   | "String" => ["initialize", "length", "[]", "to_i", "inspect", "to_s", "ord", "empty?", "include?", "reverse", "upcase",
       "downcase", "to_sym", "split", "chars",
       -- `succ`・`next`（ブロックつきの `upto` は `stepMoreO`、ブロックなしの `upto` は `primEnumrNames`）
@@ -3109,7 +3245,9 @@ def builtinMethodNames : String → List String
       "each_byte", "each_codepoint", "each_line",
       -- docs/decisions/2026-12-13-string-misc.md（`strMiscSend`・`strOwnO`・`strNewElems`・`strBlockItems`）
       "dump", "dedup", "encode", "scrub", "valid_encoding?", "[]=", "append_as_bytes", "encode!", "scrub!",
-      "grapheme_clusters", "each_grapheme_cluster"]
+      "grapheme_clusters", "each_grapheme_cluster",
+      -- docs/decisions/2026-12-15-string-unpack.md（`strAllocO`・`strMiscSend`・`strValBlockO`）
+      "unpack", "unpack1"]
   | _ => []
 
 /-- 組み込みのクラス `c` の値への呼び出し `v.f` が、組み込みのメソッドか（`false` なら開いたクラスに足したメソッドを探す）。 -/
@@ -8018,6 +8156,11 @@ def reNoArgE : Expr := .send (.str "") "%rx" [.str "%none", .nil]
 /-- 照合する対象: Symbol は名前の文字列にする（CRuby の `reg_operand`）。 -/
 def reSubjE : Expr := .ite (.isA (.var "%s") "Symbol") (.send (.var "%s") "to_s" []) (.var "%s")
 
+/-- Encoding の本体（docs/decisions/2026-12-15-string-unpack.md。`encSend`）。 -/
+def encodingMethods : Methods :=
+  let en (f : String) (ps : List String) : MethodDef := enumMethod "Encoding" f ps [] (reGateE "%rx" f ps)
+  [en "name" [], en "to_s" [], en "inspect" [], en "==" ["%x"], en "eql?" ["%x"], en "ascii_compatible?" [], en "dummy?" []]
+
 /-- Regexp の本体。`match`・`match?`・`=~`（`%tilde`）は対象の文字列の内部のメソッド `%re_match`・`%re_match_p` を呼ぶ
 （nil なら nil・false）。 -/
 def regexpMethods : Methods :=
@@ -8277,7 +8420,7 @@ def builtinEnumTable : Methods :=
     -- Enumerator の Enumerable のメソッドの続き
     enumrMoreMethods ++
     -- Regexp・MatchData
-    regexpMethods ++ matchDataMethods ++
+    regexpMethods ++ matchDataMethods ++ encodingMethods ++
     -- Set（docs/decisions/2026-12-14-set.md）
     setTable
 
@@ -8341,7 +8484,9 @@ def strArrNames : List String := ["bytes", "codepoints", "lines", "partition", "
   -- docs/decisions/2026-12-13-regexp.md: 配列を返す MatchData のメソッド
   "%md_arr",
   -- docs/decisions/2026-12-13-regexp-more.md: ヒープに置くものを作る Regexp・MatchData のメソッド
-  "%re_alloc"]
+  "%re_alloc",
+  -- docs/decisions/2026-12-15-string-unpack.md
+  "unpack"]
 
 /-- 行の並び（`each_line`・`lines { }`・`lines(sep)`）。引数なしなら `\n` の後ろ、nil なら全体（空の文字列でも1行）、
 空でない String ならその後ろで分ける（`StrBlockOps.lean` の `charsLinesSep`）。空の String（段落ごとに分ける）とほかの引数は
@@ -8482,6 +8627,10 @@ def strAllocO (s : String) (f : String) (vs : List Value) (st : St) : Outcome Va
   -- docs/decisions/2026-12-13-regexp-more.md: Hash で置き換える `sub`・`gsub`（Hash を読むのでここに置く）
   | "sub", [pat, .ref "Hash" h] | "gsub", [pat, .ref "Hash" h] =>
     liftE st ((reHashSub st.heap h (f = "gsub") s pat).map (fun r => .str (r.getD s)))
+  | "unpack", [.str t] =>
+    match strUnpackE s t with
+    | .ok xs => allocO "Array" (.arr xs) st
+    | .error e => (.error e, st)
   -- `s.dup`・`String.new(s)`・`+"..."` は同じ中身の新しい書き換えできる String（docs/decisions/2026-12-07-mutable-string.md）
   | "dup", [] | "%str_new", [] => allocO "String" (.strBuf s) st
   -- docs/decisions/2026-12-12-string-edits.md: `bytes`・`codepoints` は文字の番号（ASCII だけ）
@@ -9935,6 +10084,8 @@ def strValBlockO (blk : List Value → St → Outcome Value) (bound : Nat) (v : 
   | .str s, "sub", [.str t] => strGsubBlkO blk bound false s t st
   | .str s, "gsub", [.obj "Regexp" fs] => reGsubBlkO blk bound true s (.obj "Regexp" fs) st
   | .str s, "sub", [.obj "Regexp" fs] => reGsubBlkO blk bound false s (.obj "Regexp" fs) st
+  -- docs/decisions/2026-12-15-string-unpack.md: ブロックつきの `unpack` は値を順に渡して nil
+  | .str s, "unpack", [.str t] => strItemsO blk bound .nil "unpack" (strUnpackItems s t) st
   | .str s, f, vs => strItemsO blk bound v f (strBlockItems s f vs) st
   | v, f, vs => (.error (.outOfModel s!"{v.className}#{f} with a block and {vs.length} argument(s) is not in the semantics"), st)
 

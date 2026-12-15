@@ -216,7 +216,7 @@ theorem dispatchO_of_userTarget {mode : IntMode} {inv : String → List Value �
         have h5 : strArrNames.contains f = false := by
           rw [Bool.eq_false_iff]; intro h5
           simp only [strArrNames, List.contains_iff_mem, List.mem_cons, List.mem_nil_iff, or_false] at h5
-          rcases h5 with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> simp [isBuiltinMethod, builtinMethodNames] at hb
+          rcases h5 with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> simp [isBuiltinMethod, builtinMethodNames] at hb
         -- Hash で置き換える `sub`・`gsub` も組み込みのメソッド
         have h6 : reHashArgs f vs = false := by
           rw [Bool.eq_false_iff]; intro h6
