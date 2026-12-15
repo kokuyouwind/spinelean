@@ -48,13 +48,13 @@ Spinel 自身が `builtins/*.rb` をこの構文で書いているので、網�
 | Comparable | Spinel `builtins/comparable.rb` | `<=>` が整数を返すクラスで、`clamp` と `between?` の一般の仕様。`Specs/MoneyClamp.lean` |
 | `Integer#ceildiv`・`bit_length`・`digits` | Spinel `builtins/integer.rb` | 組み込みクラスを開く構文のままで、`ceildiv`・`bit_length` は意味論の組み込みと同じ結果（名前は `ceildiv_r`・`bit_length_r` に変えた）。b > 0 なら `b·(q−1) < a ≤ b·q`、n > 0 なら `2^(r−1) ≤ n < 2^r`、`digits` の各桁は base 未満で `Σ dᵢ·baseⁱ = n`、0 は `[0]`、負の数は Math::DomainError。`tests/programs/int_digits_open.rb`・`Specs/IntDigitsOpen.lean` |
 | Enumerator の helper | Spinel `builtins/enumerator.rb` | Spinel が `break` するブロックの Enumerator の呼び出しを書き換える先の `__enumw_*`。受け手が配列なら、`__enumw_each_entry(xs)` はどんなブロックでも `xs.each` と同じ結果（`break`・例外・出力・ヒープを含む）。`__enumw_map`・`select`・`reject` は状態を変えないブロックで組み込みの `map`・`select`・`reject` と同じ。`tests/programs/enumw_helpers.rb`・`Specs/EnumwHelpers.lean` |
+| Set | Spinel `packages/set/set.rb` | 配列で持つ核を `ArySet` の名前で写した。整数の要素で、`include?` は所属の判定、`delete` は `filter`、和・積・差は重複のない配列で所属の法則（`∨`・`∧`・`∧ ¬`）を満たす。組み込みの `Array#delete_if` の一般の仕様も足した。`tests/programs/ary_set.rb`・`Specs/ArySet.lean` |
 | Enumerable と Enumerator | Spinel `builtins/enumerable.rb` ほか | `each` の仕様から `sum`・`count`・`find`・`any?`・`all?`・`none?`・`uniq`・`tally`・`group_by`・`chunk`・`chunk_while`・`slice_when` などの仕様を導く一般の補題と、Enumerator をつないだときの仕様。`Specs/ScoreCard.lean`・`Specs/ChunkMap.lean` ほか |
 
 ### 候補
 
 | 題材 | 出どころ | 証明したい性質 | 必要なライン |
 | --- | --- | --- | --- |
-| Set | Spinel `packages/set/set.rb` | 要素が重複しない不変条件。`include?` が所属の判定であること。和・積・差の所属の法則 | L1（`require` が要る） |
 | IPAddr の核 | Spinel `packages/ipaddr` | `include?(x)` は `x & mask == net` と同値、など | L2 |
 
 shellwords・uri・time などは本体が正規表現を使う（L3）ので、実証の対象にしない。

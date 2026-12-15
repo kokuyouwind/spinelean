@@ -46,6 +46,7 @@ tests/programs/array_shift_uniq.rb ArrayShiftUniq
 tests/programs/array_slice_grow.rb ArraySliceGrow
 tests/programs/array_slice_pad_last.rb ArraySlicePadLast
 tests/programs/array_unshift_float.rb ArrayUnshiftFloat
+tests/programs/ary_set.rb ArySet
 tests/programs/aseq_map_exc.rb AseqMapExc
 tests/programs/aseq_self.rb AseqSelf
 tests/programs/aseq_slice_cons_wi_rev.rb AseqSliceConsWiRev
