@@ -6838,7 +6838,11 @@ def enumrKinds : List (String × Bool × Bool) :=
    -- `[元, 段の名前, 引数]`。`lazyYE`）。docs/decisions/2026-12-15-enumerator-lazy.md
    ("min_by", true, false), ("max_by", true, false), ("%lazy_y", false, false),
    -- 値を2つ渡す Lazy の段と、`Enumerator::Lazy#eager`（docs/decisions/2026-12-15-enumerator-lazy-two.md）
-   ("%lazy_y2", false, true), ("%lazy_eager", false, false)]
+   ("%lazy_y2", false, true), ("%lazy_eager", false, false),
+   -- Array のブロックなしの `combination(n)`・`permutation(n)`・`repeated_combination(n)`・`repeated_permutation(n)`
+   -- （docs/decisions/2026-12-15-array-cycle-combination.md。`permutation` の引数を省いたら nil を覚える）
+   ("combination", true, false), ("permutation", true, false), ("repeated_combination", true, false),
+   ("repeated_permutation", true, false)]
 
 /-- `Enumerator.new(recv, meth, arg)` の式（意味論の中だけで使う。`harness/ast.rb` は Ruby の `Enumerator.new` を読まない）。 -/
 def enumrNewE (f : String) (arg : Expr) : Expr := .new "Enumerator" [.self, .sym f, arg]
@@ -7496,6 +7500,8 @@ def builtinEnumBlockNames : String → List String
       -- Array が自分で定義するブロックをとるメソッド（`aryBlockMethods`）
       "map!", "collect!", "select!", "filter!", "keep_if", "reject!", "delete_if", "each_index", "sort_by!", "rindex", "uniq!",
       "min", "max", "bsearch", "bsearch_index", "combination", "permutation",
+      -- docs/decisions/2026-12-15-array-cycle-combination.md（`aryMoreMethods`）
+      "cycle", "repeated_combination", "repeated_permutation", "to_h",
       -- docs/decisions/2026-12-13-array-rest.md（`aryRestMethods`）
       "one?", "grep", "grep_v", "each_entry", "rfind", "fill",
       chunkWhileName, sliceWhenName, chunkName, "%slice_before", "%slice_after",
@@ -7551,7 +7557,9 @@ def builtinEnumPlainNames : String → List String
       -- docs/decisions/2026-12-15-range-cycle-slice.md（パターンの `slice_before`・`slice_after`）
       "%slice_before", "%slice_after",
       -- docs/decisions/2026-12-15-enumerator-lazy.md（内部の配列のメソッド）
-      "%lazy_e", "%by_n_to_a"]
+      "%lazy_e", "%by_n_to_a",
+      -- docs/decisions/2026-12-15-array-cycle-combination.md（ブロックなしは Enumerator か `to_h`）
+      "cycle", "combination", "permutation", "repeated_combination", "repeated_permutation", "to_h"]
   | "Range" => ["first", "last", "to_a", "entries", "tally", "uniq", "to_h", "take", "sort", "any?", "all?", "none?", "find_index",
       -- docs/decisions/2026-12-12-range-methods.md（`rangeMoreMethods`）
       "drop", "one?", "grep", "grep_v", "bsearch",
@@ -7795,7 +7803,8 @@ def aryPickSmallE (k : Expr) : Expr :=
       k)
 
 /-- Array#combination(n)（`rb_ary_combination` と `combinate0`）: 写し `%h` の添字の組を辞書順に作って渡す。`%s` は
-`stack`（`%s[0] = -1`）、`%k` は `lev`。n が負か長さより大きければ渡さない。self を返す。 -/
+`stack`（`%s[0] = -1`）、`%k` は `lev`。n が負か長さより大きければ渡さない。self を返す。ブロックがなければ、n を覚えた
+Enumerator（n が Integer でないときは先に意味論の対象外）。 -/
 def aryCombinationE : Expr :=
   -- do { if (lev == 0) return; stack[lev--]++; } while (stack[lev+1]+n == len+lev+1);
   let stepDown : Expr := .ite (.binop .eq (.var enumK) (.int 0)) (.seq (.assign enumF (.bool false)) (.assign enumE3 (.bool true)))
@@ -7817,13 +7826,16 @@ def aryCombinationE : Expr :=
     .assign enumS (.arr [.int (-1)]), .assign enumJ (.int 0),
     .whileLoop (.binop .lt (.var enumJ) (.var enumL)) (.seq (enumPushE enumS (.int 0)) (aryIncE enumJ)),
     .assign enumK (.int 0), loop]
-  enumNeedBlockE "combination" (.ite (.notOp (.isA (.var cmpA) "Integer")) (outOfModelE "Array#combination with a non-Integer size")
+  -- `NUM2LONG` は Enumerator を返す前
+  .ite (.notOp (.isA (.var cmpA) "Integer")) (outOfModelE "Array#combination with a non-Integer size")
+  <| .ite (.notOp .blockGiven) (enumrNewE "combination" (.var cmpA)) (.ite (.notOp (.isA (.var cmpA) "Integer")) (outOfModelE "Array#combination with a non-Integer size")
     (enumSeqs [.assign enumL (.var cmpA), .assign enumN (.send .self "length" []),
       .ite (.orOp (.binop .lt (.var enumL) (.int 0)) (.binop .lt (.var enumN) (.var enumL))) .nil (aryPickSmallE general),
       .self]))
 
 /-- Array#permutation・permutation(n)（`rb_ary_permutation` と `permute0`）: 写し `%h` の添字の並びを辞書順に作って渡す。
-`%s` は `p`、`%w` は `used`、`%k` は `index`、`%i` は `i`。n が負か長さより大きければ渡さない。self を返す。 -/
+`%s` は `p`、`%w` は `used`、`%k` は `index`、`%i` は `i`。n が負か長さより大きければ渡さない。self を返す。ブロックが
+なければ、n を調べる前に n（省いたら nil）を覚えた Enumerator。 -/
 def aryPermutationE : Expr :=
   -- i = p[--index]; used[i] = 0; i++
   let pop : Expr := enumSeqs [.assign enumK (.binop .sub (.var enumK) (.int 1)), .assign enumI (.send (.var enumS) "[]" [.var enumK]),
@@ -7846,7 +7858,7 @@ def aryPermutationE : Expr :=
     .assign enumS (.arr []), .assign enumW (.arr []), .assign enumJ (.int 0),
     .whileLoop (.binop .lt (.var enumJ) (.var enumN)) (.seq (enumPushE enumW (.bool false)) (aryIncE enumJ)),
     .assign enumI (.int 0), .assign enumK (.int 0), loop]
-  enumNeedBlockE "permutation" (.seq (.assign enumN (.send .self "length" []))
+  .ite (.notOp .blockGiven) (enumrNewE "permutation" (.var cmpA)) (.seq (.assign enumN (.send .self "length" []))
     (.ite (.notOp (.orOp (.var enumU) (.orOp (.isA (.var cmpA) "NilClass") (.isA (.var cmpA) "Integer"))))
       (outOfModelE "Array#permutation with a non-Integer size")
       (enumSeqs [.assign enumL (.ite (.orOp (.var enumU) (.isA (.var cmpA) "NilClass")) (.var enumN) (.var cmpA)),
@@ -8106,6 +8118,110 @@ def aryRestMethods : Methods :=
    enumMethod "Array" "rfind" [cmpA] [enumOptU] (enumNeedBlockE "rfind" aryRfindE),
    enumMethod "Array" "fill" [cmpA, cmpB] [enumOptU, enumOptV] (enumNeedBlockE "fill" aryFillE)]
 
+/-! ### Array の cycle・repeated_combination・repeated_permutation・to_h（docs/decisions/2026-12-15-array-cycle-combination.md） -/
+
+/-- `NUM2LONG` が RangeError にする大きさの Integer `%a`（意味論の対象外にする）。 -/
+def aryArgLongOutE : Expr :=
+  .orOp (.binop .lt (.var cmpA) (.int (-9223372036854775808))) (.binop .gt (.var cmpA) (.int 9223372036854775807))
+
+/-- Array#cycle・cycle(n)（CRuby 4.0.4 の `rb_ary_cycle`）: ブロックがなければ、`cycle` と n を覚えた Enumerator
+（`RETURN_SIZED_ENUMERATOR` は引数を調べる前）。n を省くか nil なら終わらない（`%k = -1`）。n が 0 以下なら nil。
+`while (RARRAY_LEN(ary) > 0 && (n < 0 || 0 < n--))` のたびに、いまの長さまで前から要素を `yield` する（ブロックが伸ばした要素も
+渡す）。値は nil。Integer でも nil でもない n と、long に収まらない n は意味論の対象外。 -/
+def aryCycleE : Expr :=
+  .ite (.notOp .blockGiven) (enumrNewE "cycle" (.var cmpA))
+    (.ite (.andOp (.notOp (.isA (.var cmpA) "NilClass")) (.notOp (.isA (.var cmpA) "Integer")))
+      (outOfModelE "Array#cycle with a non-Integer count")
+      (.ite (.andOp (.isA (.var cmpA) "Integer") aryArgLongOutE) (outOfModelE "Array#cycle with a count out of long")
+        (.ite (.andOp (.isA (.var cmpA) "Integer") (.binop .le (.var cmpA) (.int 0))) .nil
+          (enumSeqs [.assign enumK (.ite (.isA (.var cmpA) "NilClass") (.int (-1)) (.var cmpA)),
+            .whileLoop (.andOp (.binop .gt (.send .self "length" []) (.int 0))
+                (.orOp (.binop .lt (.var enumK) (.int 0))
+                  (.seq (.assign enumK (.binop .sub (.var enumK) (.int 1))) (.binop .lt (.int 0) (.binop .add (.var enumK) (.int 1))))))
+              (.seq (.assign enumI (.int 0))
+                (.whileLoop (.binop .lt (.var enumI) (.send .self "length" []))
+                  (.seq (.yield [arySelfAtE (.var enumI)]) (aryIncE enumI)))),
+            .nil]))))
+
+/-- `repeated_combination(n)`・`repeated_permutation(n)` の大きさ `%l` が 0 か 1 のとき（`aryPickSmallE` と同じ。1 ならいまの長さまで
+`[e]` を渡す）と負のとき（何も渡さない）。どれでもなければ `k`。 -/
+def aryRepeatSmallE (k : Expr) : Expr :=
+  .ite (.binop .lt (.var enumL) (.int 0)) .nil (aryPickSmallE k)
+
+/-- `rcombinate0`・`rpermute0`（CRuby 4.0.4）: 写し `%h` の長さ `%n` から `%l` 個（2 以上）の添字の列 `%s`（`p`）を辞書順に作って渡す。
+`%k` は `index`、`%i` は `i`。`perm` なら下の位を 0 から（`rpermute0`）、そうでなければ上の位と同じ値から（`rcombinate0`）。 -/
+def aryRepeatLoopE (perm : Bool) : Expr :=
+  -- do { if (index <= 0) return; } while ((i = ++p[--index]) >= n);
+  let stepDown : Expr := .ite (.binop .le (.var enumK) (.int 0)) (.seq (.assign enumF (.bool false)) (.assign enumE3 (.bool true)))
+    (enumSeqs [.assign enumK (.binop .sub (.var enumK) (.int 1)),
+      .send (.var enumS) "[]=" [.var enumK, .binop .add (.send (.var enumS) "[]" [.var enumK]) (.int 1)],
+      .assign enumI (.send (.var enumS) "[]" [.var enumK]),
+      .assign enumF (.binop .ge (.var enumI) (.var enumN))])
+  let deeper : Expr := if perm then .seq (.assign enumI (.int 0)) (.send (.var enumS) "[]=" [.var enumK, .int 0])
+    else .send (.var enumS) "[]=" [.var enumK, .var enumI]
+  let last : Expr := enumSeqs [
+    (if perm then .assign enumI (.int 0) else .nil),
+    .whileLoop (.binop .lt (.var enumI) (.var enumN))
+      (enumSeqs [.send (.var enumS) "[]=" [.var enumK, .var enumI], aryYieldPickedE 0, aryIncE enumI]),
+    .assign enumF (.bool true), .assign enumE3 (.bool false),
+    .whileLoop (.var enumF) stepDown,
+    .ite (.var enumE3) (.brk .nil) .nil]
+  enumSeqs [
+    .assign enumH (.send .self "%drop" [.int 0]),
+    .assign enumS (.arr []), .assign enumJ (.int 0),
+    .whileLoop (.binop .lt (.var enumJ) (.var enumL)) (.seq (enumPushE enumS (.int 0)) (aryIncE enumJ)),
+    .assign enumI (.int 0), .assign enumK (.int 0),
+    .whileLoop (.bool true) (.seq (aryIncE enumK)
+      (.ite (.binop .lt (.var enumK) (.binop .sub (.var enumL) (.int 1))) deeper last))]
+
+/-- 写しの添字の列 `%s` を作る大きさの上限（CRuby は `ALLOCV_N(long, t0, n)` で確保できれば進む）。 -/
+def aryRepeatMax : Int := 16777216
+
+/-- Array#repeated_combination(n)（`rb_ary_repeated_combination`）: n は Enumerator を返す前に `NUM2LONG` で変換する。
+負なら渡さない、0 なら `[]`、1 ならいまの長さまで `[e]`、長さが 0 なら渡さない、そうでなければ写しから `rcombinate0`。self を返す。 -/
+def aryRepeatedCombinationE : Expr :=
+  .ite (.notOp (.isA (.var cmpA) "Integer")) (outOfModelE "Array#repeated_combination with a non-Integer size")
+    (.ite aryArgLongOutE (outOfModelE "Array#repeated_combination with a size out of long")
+      (.ite (.notOp .blockGiven) (enumrNewE "repeated_combination" (.var cmpA))
+        (enumSeqs [.assign enumL (.var cmpA), .assign enumN (.send .self "length" []),
+          aryRepeatSmallE (.ite (.binop .eq (.var enumN) (.int 0)) .nil
+            (.ite (.binop .gt (.var enumL) (.int aryRepeatMax)) (outOfModelE "Array#repeated_combination with a huge size")
+              (aryRepeatLoopE false))),
+          .self])))
+
+/-- Array#repeated_permutation(n)（`rb_ary_repeated_permutation`）: ブロックがなければ（n を調べる前に）Enumerator。
+負なら渡さない、0 なら `[]`、1 ならいまの長さまで `[e]`、そうでなければ写しから `rpermute0`（長さが 0 なら何も渡さない）。self を返す。 -/
+def aryRepeatedPermutationE : Expr :=
+  .ite (.notOp .blockGiven) (enumrNewE "repeated_permutation" (.var cmpA))
+    (.ite (.notOp (.isA (.var cmpA) "Integer")) (outOfModelE "Array#repeated_permutation with a non-Integer size")
+      (.ite aryArgLongOutE (outOfModelE "Array#repeated_permutation with a size out of long")
+        (enumSeqs [.assign enumN (.send .self "length" []), .assign enumL (.var cmpA),
+          aryRepeatSmallE (.ite (.binop .gt (.var enumL) (.int aryRepeatMax))
+            (outOfModelE "Array#repeated_permutation with a huge size") (aryRepeatLoopE true)),
+          .self])))
+
+/-- Array#to_h・to_h { }（`rb_ary_to_h`）: 添字ごとに、いまの要素（ブロックがあればその値）が配列でなければ TypeError、長さが 2 で
+なければ ArgumentError（どちらも添字を書く）。キーと値を新しい Hash に入れる。 -/
+def aryToHE : Expr :=
+  enumSeqs [.assign enumR (.hash [.nil]), .assign enumI (.int 0),
+    .whileLoop (.binop .lt (.var enumI) (.send .self "length" []))
+      (enumSeqs [.assign enumY (.ite .blockGiven (.yield [arySelfAtE (.var enumI)]) (arySelfAtE (.var enumI))),
+        .ite (.notOp (.isA (.var enumY) "Array"))
+          (.raiseC "TypeError" (.interp [.str "wrong element type ", cmpClassE "Array" (.var enumY), .str " at ", .var enumI,
+            .str " (expected array)"]))
+          (.ite (.binop .ne (.send (.var enumY) "length" []) (.int 2))
+            (.raiseC "ArgumentError" (.interp [.str "wrong array length at ", .var enumI, .str " (expected 2, was ",
+              .send (.var enumY) "length" [], .str ")"]))
+            (.send (.var enumR) "[]=" [.send (.var enumY) "[]" [.int 0], .send (.var enumY) "[]" [.int 1]])),
+        aryIncE enumI]),
+    .var enumR]
+
+def aryMoreMethods : Methods :=
+  [enumMethod "Array" "cycle" [cmpA] [enumOptU] aryCycleE,
+   enumMethod "Array" "repeated_combination" [cmpA] [] aryRepeatedCombinationE,
+   enumMethod "Array" "repeated_permutation" [cmpA] [] aryRepeatedPermutationE,
+   enumMethod "Array" "to_h" [] [] aryToHE]
+
 /-! ### Hash の Enumerable のメソッドの続きと、Hash が自分で定義するブロックつきのメソッド（docs/decisions/2026-12-13-hash-enum-methods.md）
 
 Enumerable の本体は、組の配列 `[k, v]` を1つずつ受け取る（`Expr.assocEach`）。Hash が自分で定義するメソッドも、CRuby 4.0.4 の hash.c と
@@ -8216,7 +8332,7 @@ def builtinEnumMethods (c : String) : Methods :=
   -- Range は自分の `first`（`rangeFirstM`。表を前から探すので Enumerable の `first` より先に置く）
   let ms := (if c = "Range" then [rangeFirstM, rangeLastM] ++ rangeMoreMethods else []) ++ (enumrMakers c).map (enumrMakerM c) ++
     -- Array の自分の take_while・drop_while
-    (if c = "Array" then aryWhileMethods ++ aryBlockMethods ++ aryObjMethods ++ aryRestMethods else []) ++
+    (if c = "Array" then aryWhileMethods ++ aryBlockMethods ++ aryObjMethods ++ aryRestMethods ++ aryMoreMethods else []) ++
     (enumerableMethods c ++ enumMoreMethods c false ++ own ++ enumSliceWhenMethods c).map (enumrWrapM c) ++
     -- 組の配列 `[x, pr]` のメソッド（Array だけ）
     (if c = "Array" then enumChunkFwdMethods ++ lazyMethods else [])

@@ -129,6 +129,9 @@ module SpinelAst
   # docs/decisions/2026-12-13-array-rest.md: Array のブロックをとるメソッドの続き（意味論の aryRestMethods と、blockSendO の sort!。
   # one? grep grep_v each_entry は RANGE_ENUM_METHODS にある）
   ARRAY_REST_METHODS = %w[rfind fill sort!].freeze
+  # docs/decisions/2026-12-15-array-cycle-combination.md: Array の repeated_combination・repeated_permutation（意味論の aryMoreMethods。
+  # cycle は RANGE_ENUM_METHODS、to_h は ENUMERABLE_METHODS にある）
+  ARRAY_MORE_METHODS = %w[repeated_combination repeated_permutation].freeze
   # docs/decisions/2026-12-14-set.md: Set が自分で持つメソッドのうち、ほかの一覧にないもの（意味論の setMethods・toSetMethods）
   SET_SENDS = %w[add add? delete? subset? superset? proper_subset? proper_superset? disjoint? subtract classify reset to_set
                  divide].freeze
@@ -143,7 +146,7 @@ module SpinelAst
   # docs/decisions/2026-12-14-set-rest.md: Set#merge は引数を4つまで持つ（意味論の setMethods。可変長引数はない）
   SET_MERGE_MAX_ARGS = 4
   BUILTIN_ENUM_SENDS = (ENUMERABLE_METHODS + %w[index delete] + ARRAY_BLOCK_METHODS + RANGE_ENUM_METHODS + HASH_BLOCK_METHODS +
-                        ARRAY_REST_METHODS + SET_SENDS + RAT_SENDS).freeze
+                        ARRAY_REST_METHODS + ARRAY_MORE_METHODS + SET_SENDS + RAT_SENDS).freeze
   # ブロックつきで読む組み込みメソッド（docs/decisions/2026-11-30-heap-array-block.md ほか）
   # docs/decisions/2026-12-12-string-blocks.md: String の each_byte から gsub まで（意味論の strValBlockO・strBlockO）
   # each_grapheme_cluster・grapheme_clusters は docs/decisions/2026-12-13-string-misc.md
@@ -1966,6 +1969,7 @@ module SpinelAst
          Prism::InstanceVariableOperatorWriteNode, Prism::InstanceVariableOrWriteNode, Prism::InstanceVariableAndWriteNode
       var_op_write(node)
     when Prism::IndexOperatorWriteNode, Prism::CallOperatorWriteNode then call_op_write(node)
+    when Prism::IndexOrWriteNode, Prism::IndexAndWriteNode then index_logic_write(node)
     when Prism::CaseNode then case_node(node)
     when Prism::ParenthesesNode then node.body.nil? ? { t: "nil" } : body(node.body)
     # rescue / else / ensure のない `begin ... end` は文の並びをまとめるだけ（括弧と同じ）
@@ -2127,6 +2131,31 @@ module SpinelAst
     end
   end
 
+  # `r[k] ||= v`・`r[k] &&= v`（docs/decisions/2026-12-15-enumerable-defs.md）: CRuby と同じく r と k を1回だけ評価し、
+  # `r[k]` が偽（`&&=` は真）なら v を評価して `r[k] = v`。値は `r[k]` か v（`[]=` の値）。副作用のありうる r・k は
+  # 隠れた変数 `%ir<i>`・`%ik<i>` に入れる
+  def index_logic_write(node)
+    raise Unsupported, "safe navigation (#{loc(node)})" if node.safe_navigation?
+    args = node.arguments&.arguments || []
+    raise Unsupported, "index logical assignment with #{args.size} indices (#{loc(node)})" unless args.size == 1
+    raise Unsupported, "index logical assignment with a block (#{loc(node)})" if node.block
+    i = @safe_count
+    @safe_count += 1
+    steps = []
+    hold = lambda do |n, name|
+      e = expr(n)
+      next e if pure_operand?(n)
+      steps << { t: "assign", name:, value: e }
+      { t: "var", name: }
+    end
+    r = hold.(node.receiver, "%ir#{i}")
+    k = hold.(args[0], "%ik#{i}")
+    cur = { t: "send", recv: r, name: "[]", args: [k] }
+    set = { t: "send", recv: r, name: "[]=", args: [k, expr(node.value)] }
+    main = { t: node.is_a?(Prism::IndexOrWriteNode) ? "or" : "and", lhs: cur, rhs: set }
+    (steps + [main]).reverse.reduce { |acc, e| { t: "seq", first: e, second: acc } }
+  end
+
   # 何度評価しても同じで、副作用も例外もない式（ローカル変数の読み出しと self、Integer のリテラル、
   # 式展開のない String のリテラル。`h["a"] += 1` のため。String は不変で同一性を見る操作もないので、2回作っても違いは見えない）
   def pure_operand?(node)
@@ -2240,9 +2269,49 @@ module SpinelAst
     case part
     when Prism::StringNode then { t: "str", v: string_value(part) }
     when Prism::InterpolatedStringNode then expr(part) # 隣り合うリテラルの連結 "a" "#{b}"
-    when Prism::EmbeddedStatementsNode then part.statements.nil? ? { t: "nil" } : body(part.statements)
+    when Prism::EmbeddedStatementsNode
+      if part.statements.nil? then { t: "nil" }
+      elsif part.statements.body.size == 1 then guard { interp_value(part.statements.body[0]) }
+      else body(part.statements)
+      end
     else raise Unsupported, "interpolation part #{part.class} (#{loc(part)})"
     end
+  end
+
+  # 式展開の値になる位置（`"#{x.class}"`・`"#{c ? a : x.class}"`）の `x.class` は、クラスの名前の String に読む
+  # （docs/decisions/2026-12-15-enumerable-defs.md。意味論にクラスの値はないが、式展開は値の to_s しか見ないので、
+  # Class#to_s と同じ名前の String で同じ出力になる）。条件式の枝と括弧の中もたどる。ほかの位置の `x.class` は読まない
+  def interp_value(node)
+    case node
+    when Prism::CallNode
+      return class_name_expr(node) if node.name == :class && node.receiver && !node.arguments && !node.block && !node.safe_navigation?
+    when Prism::IfNode
+      if node.statements&.body&.size == 1 && node.subsequent.is_a?(Prism::ElseNode) && node.subsequent.statements&.body&.size == 1
+        return { t: "if", cond: expr(node.predicate), then: interp_value(node.statements.body[0]),
+                 else: interp_value(node.subsequent.statements.body[0]) }
+      end
+    when Prism::ParenthesesNode
+      return interp_value(node.body.body[0]) if node.body.is_a?(Prism::StatementsNode) && node.body.body.size == 1
+    end
+    expr(node)
+  end
+
+  # `x.class` の名前: 値の種類ごとに `is_a?` で調べる（組み込みの値のクラスは互いに親子でない。このファイルで定義した
+  # クラスは、子が親より後に定義されるので、後に定義したものから調べる）。どれでもなければ意味論の対象外
+  # （例外のオブジェクト・Set・Enumerator など。`Object#%oom:` の名前の呼び出しは missingMethod が対象外にする）
+  CLASS_NAME_BUILTINS = %w[Integer Float String Symbol NilClass TrueClass FalseClass Array Hash Range Proc].freeze
+
+  def class_name_expr(node)
+    i = @safe_count
+    @safe_count += 1
+    r = expr(node.receiver)
+    var = pure_operand?(node.receiver) ? r : { t: "var", name: "%cl#{i}" }
+    names = CLASS_NAME_BUILTINS + @class_names.reverse
+    oom = { t: "call", name: "Object#%oom:the class of a value of another class", args: [] }
+    chain = names.reverse.reduce(oom) do |acc, c|
+      { t: "if", cond: { t: "is_a", recv: var, class: c }, then: { t: "str", v: c }, else: acc }
+    end
+    pure_operand?(node.receiver) ? chain : { t: "seq", first: { t: "assign", name: var[:name], value: r }, second: chain }
   end
 
   def if_node(node, discard: false)
