@@ -7,7 +7,7 @@
 | | 割合 | | 🟢 | 🟡 | 🔴 | ⚪ |
 | --- | ---: | --- | ---: | ---: | ---: | ---: |
 | 文法要素 | 76.7% | `████████░░` | 64 | 0 | 20 | 2 |
-| クラスとメソッド | 74.2% | `███████░░░` | 887 | 40 | 314 | 157 |
+| クラスとメソッド | 74.2% | `███████░░░` | 885 | 38 | 318 | 157 |
 
 ## 文法要素
 
@@ -204,7 +204,7 @@
 | Float | 92.9% | `█████████░` | 61 | 0 | 4 | 2 |
 | String | 91.4% | `█████████░` | 115 | 9 | 5 | 10 |
 | Symbol | 100.0% | `██████████` | 33 | 0 | 0 | 2 |
-| Array | 94.7% | `█████████░` | 124 | 4 | 4 | 6 |
+| Array | 99.0% | `██████████` | 130 | 2 | 0 | 6 |
 | Hash | 90.8% | `█████████░` | 99 | 9 | 5 | 8 |
 | Range | 98.0% | `██████████` | 69 | 2 | 0 | 4 |
 | NilClass | 75.0% | `████████░░` | 12 | 0 | 3 | 1 |
@@ -221,7 +221,7 @@
 | Set | 91.5% | `█████████░` | 98 | 4 | 4 | 3 |
 | Time | 0.0% | `░░░░░░░░░░` | 0 | 0 | 61 | 8 |
 | StringIO | 0.0% | `░░░░░░░░░░` | 0 | 0 | 78 | 30 |
-| Math | 37.5% | `████░░░░░░` | 8 | 0 | 15 | 3 |
+| Math | 0.0% | `░░░░░░░░░░` | 0 | 0 | 23 | 3 |
 | Marshal | 0.0% | `░░░░░░░░░░` | 0 | 0 | 2 | 0 |
 | Mutex | 0.0% | `░░░░░░░░░░` | 0 | 0 | 4 | 3 |
 | Queue | 0.0% | `░░░░░░░░░░` | 0 | 0 | 2 | 12 |
@@ -590,7 +590,7 @@
 
 </details>
 
-<details><summary><b>Array</b> 94.7% <code>█████████░</code></summary>
+<details><summary><b>Array</b> 99.0% <code>██████████</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -613,12 +613,12 @@
 | `clear` | 🟢 済 | 1 / 1 |  |
 | `collect` | 🟢 済 | 1 / 1 |  |
 | `collect!` | 🟢 済 | 1 / 1 |  |
-| `combination` | 🟡 一部 | 1 / 2 | `p((x.combination(2)).to_a)` 意味論の対象外 |
+| `combination` | 🟢 済 | 2 / 2 |  |
 | `compact` | 🟢 済 | 1 / 1 |  |
 | `compact!` | 🟢 済 | 1 / 1 |  |
 | `concat` | 🟢 済 | 3 / 3 |  |
 | `count` | 🟢 済 | 3 / 3 |  |
-| `cycle` | 🔴 未 | 0 / 2 | `p((x.cycle(2)).to_a)` 意味論の対象外 |
+| `cycle` | 🟢 済 | 2 / 2 |  |
 | `deconstruct` | 🟢 済 | 1 / 1 |  |
 | `delete` | 🟢 済 | 2 / 2 |  |
 | `delete_at` | 🟢 済 | 1 / 1 |  |
@@ -660,7 +660,7 @@
 | `none?` | 🟢 済 | 3 / 3 |  |
 | `one?` | 🟢 済 | 3 / 3 |  |
 | `pack` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `permutation` | 🟡 一部 | 1 / 2 | `p((x.permutation(2)).to_a)` 意味論の対象外 |
+| `permutation` | 🟢 済 | 2 / 2 |  |
 | `pop` | 🟢 済 | 2 / 2 |  |
 | `prepend` | 🟢 済 | 3 / 3 |  |
 | `product` | 🟢 済 | 3 / 3 |  |
@@ -668,8 +668,8 @@
 | `rassoc` | 🟢 済 | 1 / 1 |  |
 | `reject` | 🟢 済 | 1 / 1 |  |
 | `reject!` | 🟢 済 | 1 / 1 |  |
-| `repeated_combination` | 🔴 未 | 0 / 2 | `p((x.repeated_combination(2)).to_a)` 組み込みメソッド `repeated_combination` は spinelean の Ruby にありません |
-| `repeated_permutation` | 🔴 未 | 0 / 2 | `p((x.repeated_permutation(2)).to_a)` 組み込みメソッド `repeated_permutation` は spinelean の Ruby にありません |
+| `repeated_combination` | 🟢 済 | 2 / 2 |  |
+| `repeated_permutation` | 🟢 済 | 2 / 2 |  |
 | `replace` | 🟢 済 | 1 / 1 |  |
 | `reverse` | 🟢 済 | 1 / 1 |  |
 | `reverse!` | 🟢 済 | 1 / 1 |  |
@@ -692,7 +692,7 @@
 | `take_while` | 🟢 済 | 1 / 1 |  |
 | `to_a` | 🟢 済 | 1 / 1 |  |
 | `to_ary` | 🟢 済 | 1 / 1 |  |
-| `to_h` | 🔴 未 | 0 / 1 | `p(x.to_h { \|v\| [v, v] })` 意味論の対象外 |
+| `to_h` | 🟢 済 | 1 / 1 |  |
 | `to_s` | 🟢 済 | 1 / 1 |  |
 | `transpose` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `union` | 🟢 済 | 3 / 3 |  |
@@ -1679,14 +1679,14 @@
 
 </details>
 
-<details><summary><b>Math</b> 37.5% <code>████░░░░░░</code></summary>
+<details><summary><b>Math</b> 0.0% <code>░░░░░░░░░░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
-| `sqrt` | 🟢 済 | 1 / 1 |  |
+| `sqrt` | 🔴 未 | 0 / 1 | `p(Math.sqrt(2.0))` constant method Math.sqrt |
 | `cbrt` | 🔴 未 | 0 / 1 | `p(Math.cbrt(2.0))` constant method Math.cbrt |
-| `sin` | 🟢 済 | 1 / 1 |  |
-| `cos` | 🟢 済 | 1 / 1 |  |
+| `sin` | 🔴 未 | 0 / 1 | `p(Math.sin(2.0))` constant method Math.sin |
+| `cos` | 🔴 未 | 0 / 1 | `p(Math.cos(2.0))` constant method Math.cos |
 | `tan` | 🔴 未 | 0 / 1 | `p(Math.tan(2.0))` constant method Math.tan |
 | `asin` | 🔴 未 | 0 / 1 | `p(Math.asin(1))` constant method Math.asin |
 | `acos` | 🔴 未 | 0 / 1 | `p(Math.acos(1))` constant method Math.acos |
@@ -1698,13 +1698,13 @@
 | `asinh` | 🔴 未 | 0 / 1 | `p(Math.asinh(2.0))` constant method Math.asinh |
 | `acosh` | ⚪ Spinel で動かず | 0 / 0 | `p(Math.acosh(2.0))` Spinel: 出力が CRuby と違う |
 | `atanh` | 🔴 未 | 0 / 1 | `p(Math.atanh(1))` constant method Math.atanh |
-| `log` | 🟢 済 | 2 / 2 |  |
-| `log2` | 🟢 済 | 1 / 1 |  |
+| `log` | 🔴 未 | 0 / 2 | `p(Math.log(2.0))` constant method Math.log |
+| `log2` | 🔴 未 | 0 / 1 | `p(Math.log2(2.0))` constant method Math.log2 |
 | `log10` | 🔴 未 | 0 / 1 | `p(Math.log10(2.0))` constant method Math.log10 |
-| `exp` | 🟢 済 | 1 / 1 |  |
+| `exp` | 🔴 未 | 0 / 1 | `p(Math.exp(2.0))` constant method Math.exp |
 | `hypot` | 🔴 未 | 0 / 1 | `p(Math.hypot(2.0, 4))` constant method Math.hypot |
-| `ldexp` | 🟢 済 | 1 / 1 |  |
-| `frexp` | 🟢 済 | 1 / 1 |  |
+| `ldexp` | 🔴 未 | 0 / 1 | `p(Math.ldexp(2.0, 4))` constant method Math.ldexp |
+| `frexp` | 🔴 未 | 0 / 1 | `p(Math.frexp(2.0))` constant method Math.frexp |
 | `erf` | 🔴 未 | 0 / 1 | `p(Math.erf(2.0))` constant method Math.erf |
 | `erfc` | ⚪ Spinel で動かず | 0 / 0 | `p(Math.erfc(2.0))` Spinel: 出力が CRuby と違う |
 | `gamma` | 🔴 未 | 0 / 1 | `p(Math.gamma(2.0))` constant method Math.gamma |

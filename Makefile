@@ -49,6 +49,7 @@ check-diff: date-jd-check
 check-diff: sym-block-check
 check-diff: range-more-check
 check-diff: array-rest-check
+check-diff: array-comb-check
 .PHONY: check-add
 check-add: spinelean-add-check
 .PHONY: check-static
@@ -207,6 +208,11 @@ hash-bang-check: $(LEAN_DEP)
 array-rest-check: $(LEAN_DEP)
 	$(CRUBY) harness/array_rest_check.rb --seed 1 --count 300
 	$(CRUBY) harness/array_rest_check.rb --seed 1 --count 200 --cruby-only
+
+# Array の cycle・repeated_combination などのランダムな差分テスト（固定シードの軽い版。docs/decisions/2026-12-15-array-cycle-combination.md）
+.PHONY: array-comb-check
+array-comb-check: $(LEAN_DEP)
+	$(CRUBY) harness/array_comb_check.rb --seed 1 --count 300
 
 # Integer の Range のメソッドの続きのランダムな差分テスト（固定シードの軽い版。Spinel と違う形は --cruby-only で CRuby とだけ比べる。
 # docs/decisions/2026-12-12-range-methods.md）
