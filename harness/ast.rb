@@ -85,18 +85,22 @@ module SpinelAst
                      "drop_while" => "drop_while", "flat_map" => "flat_map", "collect_concat" => "flat_map" }.freeze
   LAZY_ARG_OPS = %w[take drop].freeze
   LAZY_PLAIN_OPS = %w[compact].freeze
+  # docs/decisions/2026-12-15-enumerator-lazy-two.md: ブロックを省ける段（引数の数の上限。`each_with_index` は `with_index` と同じ）。
+  # 段は `[前の段, :名前, [引数, Proc か nil]]`（`uniq` は `[前の段, :uniq, Proc か nil]`）
+  LAZY_OPT_BLOCK_OPS = { "with_index" => 1, "each_with_index" => 0, "uniq" => 0, "grep" => 1, "grep_v" => 1 }.freeze
   # 段の並びをその場で回すメソッド（Enumerator::Lazy が Lazy を返すように定義し直していない Enumerable のメソッドと、
   # `to_a`・`force`）。LAZY_FORCE_BLOCK はブロックがないと Enumerator を返すので、ブロックが要る
   LAZY_FORCE = %w[to_a force first include? member? count sum min max sort sort_by inject reduce find detect find_index
-                  any? all? none? tally group_by partition min_by max_by].freeze
+                  any? all? none? tally group_by partition min_by max_by eager].freeze
   LAZY_FORCE_BLOCK = %w[sort_by find detect group_by partition min_by max_by].freeze
   # docs/decisions/2026-12-03-enumerator-chunk.md: ブロックなしで呼ぶと Enumerator を返す組み込みのメソッドのうち、
   # ほかの一覧にないもの。`with_index` は Enumerator のメソッド
   # ブロックなしの step（Integer・Float・Range。ArithmeticSequence を返す）
-  ENUMERATOR_SENDS0 = %w[each times upto downto each_char with_index step].freeze
+  ENUMERATOR_SENDS0 = %w[each times upto downto each_char with_index step with_object].freeze
   # docs/decisions/2026-12-03-enumerator-next.md: 外部イテレータの next・peek・rewind（Integer#next などは意味論の対象外）
   # StopIteration#result（rescue で受け取った例外のオブジェクトのメソッド）
-  ENUMERATOR_SENDS = (ENUMERATOR_SENDS0 + %w[next peek rewind result]).freeze
+  # next_values・peek_values は docs/decisions/2026-12-15-enumerator-lazy-two.md
+  ENUMERATOR_SENDS = (ENUMERATOR_SENDS0 + %w[next peek rewind result next_values peek_values]).freeze
   # docs/decisions/2026-12-02-module-comparable.md: Comparable が定義する比較の演算子と、レシーバつきで呼ぶメソッド
   CMP_OPS = %w[< <= > >= == !=].freeze
   # Set を使うプログラムで op_call に読む演算子（Set が `+`・`-` と比較を持つ）
@@ -144,13 +148,13 @@ module SpinelAst
   # Proc の call と別名。渡したブロックは使われない（docs/decisions/2026-12-14-proc-block-hash-to-proc.md）
   PROC_CALL_SENDS = %w[call [] === yield].freeze
   BLOCK_SENDS = (%w[each map times each_pair select filter reject sum count inject reduce each_with_index
-                    upto downto each_char each_slice each_with_object step with_index] + STRING_BLOCK_SENDS +
+                    upto downto each_char each_slice each_with_object step with_index with_object] + STRING_BLOCK_SENDS +
                  PROC_CALL_SENDS).freeze
   # 引数をとるブロックつきの組み込みメソッド（`sum(init) { ... }`・`inject(init) { ... }`・
   # `upto(m)`・`downto(m)`・`each_slice(k)`）
   # `each_with_object(memo)`・`step(s)`・`step(m, s)` は（docs/decisions/2026-12-02-enum-more.md）
   # `cycle(n)` は docs/decisions/2026-12-15-range-cycle-slice.md
-  BLOCK_SENDS_WITH_ARGS = (%w[sum inject reduce upto downto each_slice each_with_object step with_index
+  BLOCK_SENDS_WITH_ARGS = (%w[sum inject reduce upto downto each_slice each_with_object step with_index with_object
                              each_line lines split scan sub gsub unpack cycle] + PROC_CALL_SENDS).freeze
   # ブロックの値を使わない組み込みメソッド。（docs/decisions/2026-12-06-enumerator-block-value.md）で
   # each と each_with_index を外した: `[1, 2].map.each { ... }`・`map.with_index(1).each { ... }`・`map.each_with_index { ... }` は
@@ -685,6 +689,11 @@ module SpinelAst
     elsif LAZY_ARG_OPS.include?(name)
       node.block.nil? && node.arguments && node.arguments.arguments.size == 1 &&
         !node.arguments.arguments[0].is_a?(Prism::SplatNode) && !keyword_args?(node)
+    elsif (max = LAZY_OPT_BLOCK_OPS[name])
+      n = node.arguments&.arguments&.size || 0
+      (node.block.nil? || node.block.is_a?(Prism::BlockNode)) && !keyword_args?(node) &&
+        (n == max || (name == "with_index" && n.zero?)) &&
+        !(node.arguments&.arguments || []).any? { |a| a.is_a?(Prism::SplatNode) }
     else
       LAZY_PLAIN_OPS.include?(name) && node.arguments.nil? && node.block.nil?
     end
@@ -706,8 +715,19 @@ module SpinelAst
         @lazy_forced[unparen(node.receiver)] = true
         recv = expr(node.receiver)
         if (op = LAZY_BLOCK_OPS[name])
-          blk = node.block.is_a?(Prism::BlockArgumentNode) ? sym_block(node) : node.block
-          [recv, { t: "sym", v: op }, proc_lit(blk, false, pred: true)]
+          # `&:sym` は lambda にする（値を2つ受ける段では CRuby が引数の多すぎる呼び出しにするので、意味論が対象外にする）
+          sym = node.block.is_a?(Prism::BlockArgumentNode)
+          blk = sym ? sym_block(node) : node.block
+          [recv, { t: "sym", v: op }, proc_lit(blk, sym, pred: true)]
+        elsif LAZY_OPT_BLOCK_OPS.key?(name)
+          pr = node.block ? proc_lit(node.block, false, pred: true) : { t: "nil" }
+          if name == "uniq"
+            [recv, { t: "sym", v: name }, pr]
+          else
+            arg = name == "each_with_index" ? { t: "int", v: "0" } : (call_args(node)[0] || { t: "nil" })
+            op = name == "each_with_index" ? "with_index" : name
+            [recv, { t: "sym", v: op }, { t: "array", elems: [arg, pr] }]
+          end
         elsif LAZY_ARG_OPS.include?(name)
           [recv, { t: "sym", v: name }, call_args(node)[0]]
         else
@@ -721,6 +741,7 @@ module SpinelAst
   def lazy_force_check(node)
     name = node.name.to_s
     raise Unsupported, "#{name} on an Enumerator::Lazy (#{loc(node)})" unless LAZY_FORCE.include?(name)
+    raise Unsupported, "eager with arguments or a block (#{loc(node)})" if name == "eager" && (node.arguments || node.block)
     raise Unsupported, "#{name} on an Enumerator::Lazy without a block (#{loc(node)})" if LAZY_FORCE_BLOCK.include?(name) && node.block.nil?
     raise Unsupported, "find_index on an Enumerator::Lazy without a block or a value (#{loc(node)})" if
       name == "find_index" && node.block.nil? && node.arguments.nil?
@@ -2628,6 +2649,8 @@ module SpinelAst
       lazy_force_check(node)
       @lazy_forced[unparen(node.receiver)] = true
       node = node.copy(name: :to_a) if node.name == :force
+      # docs/decisions/2026-12-15-enumerator-lazy-two.md: `eager` は段の Enumerator を回すふつうの Enumerator
+      return { t: "send", recv: expr(node.receiver), name: "%lazy_eager", args: [] } if node.name == :eager
     end
     return by_n_to_a_call(node) if by_n_to_a?(node)
     return safe_nav_call(node) if node.safe_navigation? && !@safe_recv.key?(node.receiver)
