@@ -17,16 +17,17 @@ namespace SpinelSem
 
 /-- 値を2つ渡すか、受けた値をそのまま渡すメソッドの名前（`enumrValsE` が名前で分けるもの）。 -/
 def enumrValsKinds : List String :=
-  ["each_with_index", "with_index", "each_with_object", "map", "collect", "flat_map", "filter_map"]
+  ["each_with_index", "with_index", "each_with_object", "%lazy_y2", "map", "collect", "flat_map", "filter_map"]
 
 theorem caseSelect_enumrVals_other (mode : IntMode) {m : String} (hm : m ∉ enumrValsKinds) :
     caseSelect mode (.sym m)
-      [[CasePat.sym "each_with_index", CasePat.sym "with_index", CasePat.sym "each_with_object"],
+      [[CasePat.sym "each_with_index", CasePat.sym "with_index", CasePat.sym "each_with_object",
+        CasePat.sym "%lazy_y2"],
        enumrFwdNames.map CasePat.sym] = .ok 2 := by
   simp only [enumrValsKinds, List.mem_cons, List.not_mem_nil, or_false, not_or] at hm
-  obtain ⟨h1, h2, h3, h4, h5, h6, h7⟩ := hm
+  obtain ⟨h1, h2, h3, h8, h4, h5, h6, h7⟩ := hm
   simp [caseSelect, patsMatch, enumrFwdNames, CasePat.eval, caseEq, evalBinOp_eq_sym, Value.truthy, Ne.symm h1, Ne.symm h2, Ne.symm h3,
-    Ne.symm h4, Ne.symm h5, Ne.symm h6, Ne.symm h7, Except.map]
+    Ne.symm h4, Ne.symm h5, Ne.symm h6, Ne.symm h7, Ne.symm h8, Except.map]
 
 /-- **`enumrValsE` の今までの枝**: self の Enumerator が覚えたメソッドの名前 `m` が `enumrValsKinds` になければ、本体 `body` と同じ。 -/
 theorem enumrValsE_other (call : Callee) (body : Expr) (c : Ctx) (st : St) {a : Nat} {fs : List (String × Value)} {m : String}
@@ -62,7 +63,8 @@ def ValsTwo (h : Heap) (a : Nat) : Prop :=
 
 theorem caseSelect_enumrVals_two (mode : IntMode) {m : String} (hm : m ∈ ["each_with_index", "with_index", "each_with_object"]) :
     caseSelect mode (.sym m)
-      [[CasePat.sym "each_with_index", CasePat.sym "with_index", CasePat.sym "each_with_object"],
+      [[CasePat.sym "each_with_index", CasePat.sym "with_index", CasePat.sym "each_with_object",
+        CasePat.sym "%lazy_y2"],
        enumrFwdNames.map CasePat.sym] = .ok 0 := by
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
   rcases hm with rfl | rfl | rfl <;>

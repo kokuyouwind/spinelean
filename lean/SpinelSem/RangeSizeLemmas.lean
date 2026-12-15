@@ -53,13 +53,13 @@ theorem enumr_size_range {ms : Methods} {k a : Nat} {fs : List (String × Value)
     {c : Ctx} {st : St} (hms : NoDef ms "Enumerator#size")
     (hf : fieldsGet st.heap a = some fs) (hrecv : Env.lookup fs enumrRecv = .range lo up x)
     (hmeth : Env.lookup fs enumrMeth = .sym f) (hfa : f ≠ aseqName)
-    (hsel : caseSelect c.mode (.sym f) enumrSizePats = .ok 8) (hfit : Fits c.mode (rangeSize lo up x)) :
+    (hsel : caseSelect c.mode (.sym f) enumrSizePats = .ok 9) (hfit : Fits c.mode (rangeSize lo up x)) :
     table ms (k + 2) "Enumerator#size" [.ref "Enumerator" a] c st = (.ok (.int (rangeSize lo up x)), st) := by
   have hb : denote (table ms (k + 1)) enumrPlainSizeE c (enumrSizeSt a st) =
       (.ok (.int (rangeSize lo up x)), enumrSizeSt a st) := by
     rw [enumrPlainSizeE_eq]
     simp [denote, rubym, ivar, ivarO, curRef, enumrSizeSt, selfKey, ctorKey, List.lookup, hf, hmeth]
-    simp only [hsel, caseO, pickM_enumrSizeBodies _ 8 (by decide), enumrSizeBodies_8]
+    simp only [hsel, caseO, pickM_enumrSizeBodies _ 9 (by decide), enumrSizeBodies_9]
     have hr' := enumrRecvSizeE_range (ms := ms) (k := k) hf hrecv hfit
     simp only [enumrSizeSt] at hr'
     exact hr'
