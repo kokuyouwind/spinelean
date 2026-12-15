@@ -18,8 +18,8 @@ bin/spinelean add   my.rb MyProg --by-spec         # 計算が重いとき。主
 ```
 $ bin/spinelean check tests/spinelean/many_problems.rb
 spinelean: tests/spinelean/many_problems.rb は spinelean の Ruby の外です（6 か所）
-  4 行目: `A::B` の形の定数（`Float::INFINITY` など）はまだありません
-       4 | LIMIT = Float::INFINITY
+  4 行目: `A::B` の形の定数（`File::SEPARATOR` など。Float の定数と `Math::PI`・`Math::E` は書けます）はまだありません
+       4 | LIMIT = File::SEPARATOR
          → トップレベルに `LIMIT = 10` のように代入した定数を使ってください
   ...
   27 行目: ブロックつきの `each_with_object` は spinelean の Ruby にありません
@@ -62,7 +62,7 @@ spinelean: tests/spinelean/many_problems.rb は spinelean の Ruby の外です�
 |---|---|
 | `s << t`（String） | `s = s + t` |
 | `x.nil?` | `x == nil` |
-| `Float::INFINITY` などの `A::B` | トップレベルに代入した定数（`LIMIT = 10`） |
+| `File::SEPARATOR` などの `A::B`（`Float::INFINITY`・`Math::PI` などは書ける） | トップレベルに代入した定数（`LIMIT = 10`） |
 | `first, *rest = xs` | `xs[0]` のような添字で1つずつ取り出す |
 | `xs[i], xs[j] = xs[j], xs[i]` | `t = xs[i]`、`xs[i] = xs[j]`、`xs[j] = t` |
 | `:"key#{k}"` | `"key#{k}".to_sym` |
@@ -77,7 +77,7 @@ spinelean: tests/spinelean/many_problems.rb は spinelean の Ruby の外です�
 
 次のものはまだ書けない。`check` が「spinelean の Ruby の外」と知らせるものと、読めるが実行すると「意味論の対象外」で止まるものがある。
 
-- 定数と代入: `Float::INFINITY` などの `A::B`（モジュールの本体で代入した `M::K` は書ける）、定数の再代入、`*` を使う多重代入（`a, *rest = xs`）、
+- 定数と代入: `File::SEPARATOR` などの `A::B`（Float の定数と `Math::PI`・`Math::E`、モジュールの本体で代入した `M::K` は書ける）、定数の再代入、`*` を使う多重代入（`a, *rest = xs`）、
   左辺が変数でない多重代入（`xs[i], xs[j] = ...`）、識別子の形でない Symbol（`:"a b"`・`:+`）、Symbol の大小比較
 - 引数: rest 引数（`*args`）、キーワード引数、呼び出しの splat（`f(*xs)`）
 - クラス: 自分で定義したクラスの再オープン、Struct の `keyword_init:` と継承、メンバーの順と違う `P.new(y: 2, x: 1)`（Data）

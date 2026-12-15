@@ -178,6 +178,12 @@ module SpinelAst
   # `Array.new(n, v)` の v に書けるノード（リテラル・定数・ローカル変数。評価しても何も起きないもの）
   # docs/decisions/2026-12-15-math-module.md: Math の定数（Float のリテラルに読む）
   MATH_CONSTS = { "PI" => "3.141592653589793", "E" => "2.718281828459045" }.freeze
+  # `Float::EPSILON` などの CRuby 4.0.4 の値（Float のリテラル）。INFINITY（`1e400` は倍精度で +Infinity）・NAN（`0.0 / 0.0`）は
+  # 式で、Integer の定数（DIG・MANT_DIG など）は整数のリテラルにする
+  FLOAT_CONSTS = { "EPSILON" => "2.220446049250313e-16", "MAX" => "1.7976931348623157e+308",
+                   "MIN" => "2.2250738585072014e-308", "INFINITY" => "1e400" }.freeze
+  FLOAT_INT_CONSTS = { "DIG" => 15, "MANT_DIG" => 53, "MAX_EXP" => 1024, "MIN_EXP" => -1021, "MAX_10_EXP" => 308,
+                       "MIN_10_EXP" => -307, "RADIX" => 2 }.freeze
   ARRAY_NEW_FILL = [Prism::IntegerNode, Prism::FloatNode, Prism::StringNode, Prism::SymbolNode, Prism::NilNode,
                     Prism::TrueNode, Prism::FalseNode, Prism::ConstantReadNode, Prism::ConstantPathNode,
                     Prism::LocalVariableReadNode].freeze
@@ -1935,6 +1941,12 @@ module SpinelAst
       if math_module?(par) && MATH_CONSTS.key?(node.name.to_s)
         return float_lit_json(MATH_CONSTS[node.name.to_s])
       end
+      if float_class?(par)
+        name = node.name.to_s
+        return float_lit_json(FLOAT_CONSTS[name]) if FLOAT_CONSTS.key?(name)
+        return { t: "binop", op: "/", lhs: float_lit_json("0.0"), rhs: float_lit_json("0.0") } if name == "NAN"
+        return { t: "int", v: FLOAT_INT_CONSTS[name].to_s } if FLOAT_INT_CONSTS.key?(name)
+      end
       unless par.is_a?(Prism::ConstantReadNode) && (@module_defs.key?(par.name.to_s) || @class_nodes.key?(par.name.to_s)) &&
              scope_const_names(par.name.to_s).include?(node.name.to_s)
         raise Unsupported, "constant path #{node.slice} (only M::K for a constant K assigned in the body of module or class M) (#{loc(node)})"
@@ -3069,6 +3081,11 @@ module SpinelAst
   def math_module?(recv)
     recv.is_a?(Prism::ConstantReadNode) && recv.name == :Math && !@module_defs.key?("Math") && !@class_names.include?("Math") &&
       !@const_names.include?("Math")
+  end
+
+  def float_class?(recv)
+    recv.is_a?(Prism::ConstantReadNode) && recv.name == :Float && !@module_defs.key?("Float") && !@class_names.include?("Float") &&
+      !@const_names.include?("Float")
   end
 
   def class_receiver?(recv)
