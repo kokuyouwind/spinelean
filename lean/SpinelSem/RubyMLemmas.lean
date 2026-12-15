@@ -264,25 +264,31 @@ theorem binopM_eq_binop (call : Callee) (op : BinOp) (a b : Value)
     binopM call op a b c st = binop op a b c st := h
 /-- 左辺が数でもヒープのオブジェクトでもなければ `binop`。 -/
 theorem binopM_run (call : Callee) (op : BinOp) (a b : Value) (ha : ∀ cls x, a ≠ .ref cls x)
-    (hi : ∀ n, a ≠ .int n) (hf : ∀ x, a ≠ .float x) :
+    (hi : ∀ n, a ≠ .int n) (hf : ∀ x, a ≠ .float x) (ho : ∀ cls fs, a ≠ .obj cls fs := by intro _ _ h; cases h) :
     binopM call op a b c st = binop op a b c st := by
-  cases a <;> first | rfl | exact absurd rfl (ha _ _) | exact absurd rfl (hi _) | exact absurd rfl (hf _)
-/-- 左辺が数で、右辺がヒープのオブジェクトでなければ `binop`。 -/
-theorem binopM_int (call : Callee) (op : BinOp) (n : Int) (b : Value) (hb : ∀ d y, b ≠ .ref d y) :
+  cases a <;> first | rfl | exact absurd rfl (ha _ _) | exact absurd rfl (hi _) | exact absurd rfl (hf _) | exact absurd rfl (ho _ _)
+/-- 左辺が数で、右辺がヒープのオブジェクトでも値オブジェクト（Rational・Complex は右辺のメソッドを呼ぶ）でもなければ `binop`。 -/
+theorem binopM_int (call : Callee) (op : BinOp) (n : Int) (b : Value) (hb : ∀ d y, b ≠ .ref d y)
+    (ho : ∀ d fs, b ≠ .obj d fs := by intro _ _ h; cases h) :
     binopM call op (.int n) b c st = binop op (.int n) b c st := by
-  cases b <;> first | (cases op <;> rfl) | exact absurd rfl (hb _ _)
-theorem binopM_float (call : Callee) (op : BinOp) (x : Float.Model) (b : Value) (hb : ∀ d y, b ≠ .ref d y) :
+  cases b <;> first | (cases op <;> rfl) | exact absurd rfl (hb _ _) | exact absurd rfl (ho _ _)
+theorem binopM_float (call : Callee) (op : BinOp) (x : Float.Model) (b : Value) (hb : ∀ d y, b ≠ .ref d y)
+    (ho : ∀ d fs, b ≠ .obj d fs := by intro _ _ h; cases h) :
     binopM call op (.float x) b c st = binop op (.float x) b c st := by
-  cases b <;> first | (cases op <;> rfl) | exact absurd rfl (hb _ _)
-/-- 左辺が数で、演算子が `==`・`!=` でなければ `binop`。 -/
-theorem binopM_int_noeq (call : Callee) (op : BinOp) (n : Int) (b : Value) (h1 : (op = .eq) = False) (h2 : (op = .ne) = False) :
+  cases b <;> first | (cases op <;> rfl) | exact absurd rfl (hb _ _) | exact absurd rfl (ho _ _)
+/-- 左辺が数で、演算子が `==`・`!=` でなく、右辺が値オブジェクトでなければ `binop`。 -/
+theorem binopM_int_noeq (call : Callee) (op : BinOp) (n : Int) (b : Value) (h1 : (op = .eq) = False) (h2 : (op = .ne) = False)
+    (ho : ∀ d fs, b ≠ .obj d fs := by intro _ _ h; cases h) :
     binopM call op (.int n) b c st = binop op (.int n) b c st := by
-  cases op <;> simp at h1 h2 <;> rfl
+  cases b <;> first | exact absurd rfl (ho _ _) | (cases op <;> simp at h1 h2 <;> rfl)
 theorem binopM_bool (call : Callee) (op : BinOp) (x : Bool) (b : Value) : binopM call op (.bool x) b c st = binop op (.bool x) b c st := rfl
 theorem binopM_nil (call : Callee) (op : BinOp) (b : Value) : binopM call op .nil b c st = binop op .nil b c st := rfl
 theorem binopM_str (call : Callee) (op : BinOp) (x : String) (b : Value) : binopM call op (.str x) b c st = binop op (.str x) b c st := rfl
-theorem binopM_obj (call : Callee) (op : BinOp) (cls : String) (fs : List (String × Value)) (b : Value) :
-    binopM call op (.obj cls fs) b c st = binop op (.obj cls fs) b c st := rfl
+/-- 左辺が Rational・Complex でない値オブジェクトなら `binop`（docs/decisions/2026-12-15-rational-complex.md）。 -/
+theorem binopM_obj (call : Callee) (op : BinOp) (cls : String) (fs : List (String × Value)) (b : Value)
+    (hc : (cls = "Rational" ∨ cls = "Complex") = False := by simp) :
+    binopM call op (.obj cls fs) b c st = binop op (.obj cls fs) b c st := by
+  simp only [binopM, binopD, hc, ite_false]; rfl
 theorem binopM_range (call : Callee) (op : BinOp) (x y : Int) (e : Bool) (b : Value) :
     binopM call op (.range x y e) b c st = binop op (.range x y e) b c st := rfl
 theorem binopM_sym (call : Callee) (op : BinOp) (x : String) (b : Value) : binopM call op (.sym x) b c st = binop op (.sym x) b c st := rfl
@@ -303,6 +309,7 @@ theorem binopD_ref_ne (mode : IntMode) (inv : String → List Value → St → O
   unfold binopD
   split
   · rename_i heq; cases heq; exact absurd rfl hs
+  · rename_i heq; cases heq
   · rename_i c' a' hne heq
     cases heq
     rfl
@@ -322,9 +329,10 @@ theorem binopM_ref_arith (call : Callee) (op : BinOp) (cls : String) (a : Nat) (
     binopM call op (.ref cls a) b c st = binop op (.ref cls a) b c st := by
   simp only [binopM, binopD_ref_ne _ _ _ _ _ _ _ hs, h]; rfl
 /-- 右辺の形ごと（左辺が数でも、右辺がオブジェクトでなければ `binop`）。 -/
-theorem binopM_r_int (call : Callee) (op : BinOp) (a : Value) (n : Int) (ha : ∀ cls x, a ≠ .ref cls x) :
+theorem binopM_r_int (call : Callee) (op : BinOp) (a : Value) (n : Int) (ha : ∀ cls x, a ≠ .ref cls x)
+    (ho : ∀ cls fs, a ≠ .obj cls fs := by intro _ _ h; cases h) :
     binopM call op a (.int n) c st = binop op a (.int n) c st := by
-  cases a <;> first | (cases op <;> rfl) | exact absurd rfl (ha _ _)
+  cases a <;> first | (cases op <;> rfl) | exact absurd rfl (ha _ _) | exact absurd rfl (ho _ _)
 /-- Comparable を include したクラスのオブジェクトの比較は、クラスのメソッドを呼ぶ。 -/
 theorem binopM_cmp (call : Callee) (op : BinOp) (cls : String) (a : Nat) (b : Value) (f : String)
     (hf : op.cmpName? = some f) (h : cmpClassH st.heap cls = true) (hne : op = .eq → ∀ d, b ≠ .ref d a)

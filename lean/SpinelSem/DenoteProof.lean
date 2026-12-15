@@ -1189,34 +1189,8 @@ theorem binopD_cases (mode : IntMode) (op : BinOp) (v w : Value) (st : St) :
     (∃ g ws, ∀ inv, binopD mode inv op v w st = inv g ws st) ∨
     (∀ inv inv', binopD mode inv op v w st = binopD mode inv' op v w st) := by
   unfold binopD
-  split
-  · exact .inl ⟨_, _, fun _ => rfl⟩
-  · split
-    · split
-      · split
-        · split
-          · exact .inr fun _ _ => rfl
-          · exact .inl ⟨_, _, fun _ => rfl⟩
-        · exact .inl ⟨_, _, fun _ => rfl⟩
-      · exact .inr fun _ _ => rfl
-    · exact .inr fun _ _ => rfl
-  · split
-    · split
-      · exact .inl ⟨_, _, fun _ => rfl⟩
-      · exact .inr fun _ _ => rfl
-    · split
-      · exact .inl ⟨_, _, fun _ => rfl⟩
-      · exact .inr fun _ _ => rfl
-    · exact .inr fun _ _ => rfl
-  · split
-    · split
-      · exact .inl ⟨_, _, fun _ => rfl⟩
-      · exact .inr fun _ _ => rfl
-    · split
-      · exact .inl ⟨_, _, fun _ => rfl⟩
-      · exact .inr fun _ _ => rfl
-    · exact .inr fun _ _ => rfl
-  · exact .inr fun _ _ => rfl
+  repeat' split
+  all_goals first | exact .inl ⟨_, _, fun _ => rfl⟩ | exact .inr fun _ _ => rfl
 
 theorem binopD_congr {mode : IntMode} {inv inv' : String → List Value → St → Outcome Value} {op : BinOp} {v w : Value}
     {st : St} (hi : ∀ g ws s, Conv (inv g ws s) → inv' g ws s = inv g ws s) (h : Conv (binopD mode inv op v w st)) :
