@@ -65,7 +65,8 @@ SKIP = %w[object_id __id__ hash instance_variable_set binding caller srand rand 
           respond_to? equal? tap then yield_self taint untaint trust untrust to_enum enum_for
           singleton_method_added sample shuffle shuffle!].freeze
 KERNEL_OK = %w[puts print p format Integer Float String Array Hash Rational Complex].freeze
-BLOCKS = ["{ |v| v }", "{ |v, w| v }"].freeze
+# 3つ目は組を返すブロック（to_h など）。先の2つが動かないときだけ使う
+BLOCKS = ["{ |v| v }", "{ |v, w| v }", "{ |v| [v, v] }"].freeze
 OPERATORS = /\A(\+|-|\*|\/|%|\*\*|==|!=|<|>|<=|>=|<=>|===|=~|&|\||\^|<<|>>)\z/
 
 Probe = Struct.new(:src, :cruby, :spinel_ok, :sem, :sem_ok, keyword_init: true)
@@ -94,7 +95,8 @@ module Gen
     if m == "[]="
       args = args.select { _1.size == 2 }.each_with_index.sort_by { |a, i| [a.all? { other.include?(_1) } ? 0 : 1, i] }.map(&:first)
     end
-    forms = args.map { [_1, nil] } + args.first(3).flat_map { |a| BLOCKS.map { |b| [a, b] } }
+    # ブロックは引数なし・同じ種類の引数・ほかの引数の最初のもの（`each_slice(2) { }`・`cycle(2) { }`）で試す
+    forms = args.map { [_1, nil] } + (args.first(3) + [[other[0]]]).uniq.flat_map { |a| BLOCKS.map { |b| [a, b] } }
     forms.filter_map do |a, b|
       call = if recv.nil?
                "#{m}(#{a.join(", ")})"
@@ -148,15 +150,25 @@ module Gen
       break if kept.size >= 3
       next if kinds[kind]
 
-      if kind == "block"
-        $blk_called = false
-        next if try(src.sub(/\{ \|([^|]*)\| /) { "{ |#{$1}| $blk_called = true; " }).nil? || !$blk_called
-      end
       o1 = try(src)
       # 値が Proc なら、出力がアドレスになるので、1 を渡して呼んだ値を出す（`<<`・`curry` など）
       if o1&.start_with?("#<Proc") && src.end_with?(")\n")
         src = src.sub(/^p\((.*)\)\n\z/) { "p((#{$1}).call(1))\n" }
         o1 = try(src)
+      end
+      # 値が Enumerator なら、出力に中身が出ないので、to_a した値を出す（`each_slice(2)`・`chunk_while { }`・`lazy` など）。
+      # 引数もブロックもない `x.find` などの Enumerator は x.to_a と同じなので数えない（Enumerator::Lazy は数える）
+      if o1&.start_with?("#<Enumerator") && src.end_with?(")\n") && (kind != "a0" || o1.start_with?("#<Enumerator::Lazy"))
+        src = src.sub(/^p\((.*)\)\n\z/) { "p((#{$1}).to_a)\n" }
+        o1 = try(src)
+      end
+      # ブロックの形は、ブロックが実際に呼ばれるものだけを使う（Enumerator を返すものは to_a したあとで確かめる）。
+      # 印をつけるのは最後の `{ |...| `（呼び出しにつけたブロック。引数の `proc { }` より後ろにある）
+      if kind == "block"
+        $blk_called = false
+        i = src.rindex("{ |") or next
+        j = src.index("| ", i + 3) or next
+        next if try(src[0...j + 2] + "$blk_called = true; " + src[j + 2..]).nil? || !$blk_called
       end
       next if o1.nil? || o1.empty? || o1.size > 400 || o1.match?(/0x\h|#<Enumerator|#<Proc|#<Method|#<Thread/)
       next unless try(src) == o1
