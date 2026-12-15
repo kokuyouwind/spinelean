@@ -162,6 +162,7 @@ import SpinelSem.IntToFloatNonzeroLemmas
 import SpinelSem.KernelConvLemmas
 import SpinelSem.KernelConvMoreLemmas
 import SpinelSem.KernelConvOps
+import SpinelSem.LazyLemmas
 import SpinelSem.Lemmas
 import SpinelSem.LiftProof
 import SpinelSem.LoopFuelLemmas

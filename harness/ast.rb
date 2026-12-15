@@ -77,6 +77,18 @@ module SpinelAst
   SLICE_WHEN = %w[chunk_while slice_when chunk].freeze
   # docs/decisions/2026-12-15-range-cycle-slice.md: `to_a` をつけた形だけを読む、パターンかブロックの一方をとる Enumerator のメソッド
   SLICE_PAT = %w[slice_before slice_after].freeze
+  # docs/decisions/2026-12-15-enumerator-lazy.md: `x.lazy` から始まる段の並び。ブロックをとる段（名前は意味論の段の名前に
+  # そろえる）、引数を1つとる段、引数もブロックもない段
+  LAZY_BLOCK_OPS = { "map" => "map", "collect" => "map", "select" => "select", "filter" => "select", "find_all" => "select",
+                     "reject" => "reject", "filter_map" => "filter_map", "take_while" => "take_while",
+                     "drop_while" => "drop_while", "flat_map" => "flat_map", "collect_concat" => "flat_map" }.freeze
+  LAZY_ARG_OPS = %w[take drop].freeze
+  LAZY_PLAIN_OPS = %w[compact].freeze
+  # 段の並びをその場で回すメソッド（Enumerator::Lazy が Lazy を返すように定義し直していない Enumerable のメソッドと、
+  # `to_a`・`force`）。LAZY_FORCE_BLOCK はブロックがないと Enumerator を返すので、ブロックが要る
+  LAZY_FORCE = %w[to_a force first include? member? count sum min max sort sort_by inject reduce find detect find_index
+                  any? all? none? tally group_by partition min_by max_by].freeze
+  LAZY_FORCE_BLOCK = %w[sort_by find detect group_by partition min_by max_by].freeze
   # docs/decisions/2026-12-03-enumerator-chunk.md: ブロックなしで呼ぶと Enumerator を返す組み込みのメソッドのうち、
   # ほかの一覧にないもの。`with_index` は Enumerator のメソッド
   # ブロックなしの step（Integer・Float・Range。ArithmeticSequence を返す）
@@ -421,6 +433,8 @@ module SpinelAst
     @cells = {}.compare_by_identity
     @captures = {}.compare_by_identity
     @slice_to_a = {}.compare_by_identity
+    # その場で回す呼び出しのレシーバになった Lazy の段（lazy_stage_call で読んでよいもの）
+    @lazy_forced = {}.compare_by_identity
     # `&.` のレシーバのノードと、その値を入れた変数（safe_nav_call）。`&.` ごとに別の名前 `%sn<i>` を使う
     @safe_recv = {}.compare_by_identity
     @safe_count = 0
@@ -646,7 +660,82 @@ module SpinelAst
     name = node.name.to_s
     (node.receiver.nil? && PROC_KERNEL.include?(name)) ||
       (node.receiver.is_a?(Prism::ConstantReadNode) && node.receiver.name == :Proc && name == "new") ||
-      @blk_methods.include?(name) || chunk_enum?(node)
+      @blk_methods.include?(name) || chunk_enum?(node) || lazy_block_op?(node)
+  end
+
+  # docs/decisions/2026-12-15-enumerator-lazy.md: Enumerator::Lazy を返す呼び出しか（`x.lazy` と、その段に段を足すもの）。
+  # 意味論の Lazy は内部の配列の Enumerator なので、段の並びは、その場で回す呼び出し（LAZY_FORCE）のレシーバのときだけ読む
+  def lazy_stage?(node)
+    return false unless node.is_a?(Prism::CallNode) && node.receiver && !node.safe_navigation?
+
+    name = node.name.to_s
+    if name == "lazy"
+      return node.arguments.nil? && node.block.nil? && !class_receiver?(node.receiver) && !@class_methods.include?("lazy")
+    end
+    return false unless lazy_stage?(unparen(node.receiver))
+
+    if LAZY_BLOCK_OPS.key?(name)
+      node.arguments.nil? && (node.block.is_a?(Prism::BlockNode) ||
+        (node.block.is_a?(Prism::BlockArgumentNode) && node.block.expression.is_a?(Prism::SymbolNode)))
+    elsif LAZY_ARG_OPS.include?(name)
+      node.block.nil? && node.arguments && node.arguments.arguments.size == 1 &&
+        !node.arguments.arguments[0].is_a?(Prism::SplatNode) && !keyword_args?(node)
+    else
+      LAZY_PLAIN_OPS.include?(name) && node.arguments.nil? && node.block.nil?
+    end
+  end
+
+  # ブロックを Proc にして覚える Lazy の段か
+  def lazy_block_op?(node)
+    lazy_stage?(node) && node.block.is_a?(Prism::BlockNode)
+  end
+
+  # Lazy の段を `[前の段, :段の名前, 引数].%lazy_e` に読む（`lazy` そのものは `[x, nil, nil].%lazy_e`）。ブロックは Proc にする。
+  # Proc の本体の break と return は読まない（CRuby では LocalJumpError、Spinel はコンパイルを拒む）
+  def lazy_stage_call(node)
+    name = node.name.to_s
+    elems =
+      if name == "lazy"
+        [expr(node.receiver), { t: "nil" }, { t: "nil" }]
+      else
+        @lazy_forced[unparen(node.receiver)] = true
+        recv = expr(node.receiver)
+        if (op = LAZY_BLOCK_OPS[name])
+          blk = node.block.is_a?(Prism::BlockArgumentNode) ? sym_block(node) : node.block
+          [recv, { t: "sym", v: op }, proc_lit(blk, false, pred: true)]
+        elsif LAZY_ARG_OPS.include?(name)
+          [recv, { t: "sym", v: name }, call_args(node)[0]]
+        else
+          [recv, { t: "sym", v: name }, { t: "nil" }]
+        end
+      end
+    { t: "send", recv: { t: "array", elems: }, name: "%lazy_e", args: [] }
+  end
+
+  # Lazy の段をレシーバにした呼び出しを調べる（その場で回すものだけ。`force` は `to_a` と同じ）
+  def lazy_force_check(node)
+    name = node.name.to_s
+    raise Unsupported, "#{name} on an Enumerator::Lazy (#{loc(node)})" unless LAZY_FORCE.include?(name)
+    raise Unsupported, "#{name} on an Enumerator::Lazy without a block (#{loc(node)})" if LAZY_FORCE_BLOCK.include?(name) && node.block.nil?
+    raise Unsupported, "find_index on an Enumerator::Lazy without a block or a value (#{loc(node)})" if
+      name == "find_index" && node.block.nil? && node.arguments.nil?
+  end
+
+  # `x.min_by(n).to_a`・`x.max_by(n).to_a`（docs/decisions/2026-12-15-enumerator-lazy.md）
+  def by_n_to_a?(node)
+    r = unparen(node.receiver)
+    node.name == :to_a && node.arguments.nil? && node.block.nil? && !node.safe_navigation? &&
+      r.is_a?(Prism::CallNode) && r.receiver && !r.safe_navigation? && %i[min_by max_by].include?(r.name) &&
+      r.block.nil? && r.arguments && r.arguments.arguments.size == 1 && !r.arguments.arguments[0].is_a?(Prism::SplatNode) &&
+      !keyword_args?(r) && !class_receiver?(r.receiver) && !@class_methods.include?(r.name.to_s)
+  end
+
+  # `x.min_by(n).to_a` を `[x, n, nil].%by_n_to_a`（max_by は `[x, n, :max_by]`）に読む。CRuby の `to_a` は Enumerator を回してブロックの値（nil）を比べた結果を捨てる
+  # ので、値は `x` の要素を集めたもの（n の検査は min_by(n) と同じ）。キーの等しい要素の順が決まらない比べ方を意味論でたどらない
+  def by_n_to_a_call(node)
+    r = unparen(node.receiver)
+    tag = r.name == :max_by ? { t: "sym", v: "max_by" } : { t: "nil" }
+    { t: "send", recv: { t: "array", elems: [expr(r.receiver), call_args(r)[0], tag] }, name: "%by_n_to_a", args: [] }
   end
 
   # docs/decisions/2026-12-03-chunk-each.md: `.to_a` をすぐにつけない `x.chunk { |e| ... }`・`chunk_while`・`slice_when`。
@@ -2526,6 +2615,16 @@ module SpinelAst
   end
 
   def call(node)
+    if lazy_stage?(node)
+      raise Unsupported, "an Enumerator::Lazy that is not forced where it is built (#{loc(node)})" unless @lazy_forced.key?(node)
+      return lazy_stage_call(node)
+    end
+    if node.receiver && !node.safe_navigation? && lazy_stage?(unparen(node.receiver))
+      lazy_force_check(node)
+      @lazy_forced[unparen(node.receiver)] = true
+      node = node.copy(name: :to_a) if node.name == :force
+    end
+    return by_n_to_a_call(node) if by_n_to_a?(node)
     return safe_nav_call(node) if node.safe_navigation? && !@safe_recv.key?(node.receiver)
     return block_call(node) if node.block
     raise Unsupported, "#{node.name} (#{loc(node)})" if NO_BLOCK_KERNEL.include?(node.name.to_s) && node.receiver.nil?
