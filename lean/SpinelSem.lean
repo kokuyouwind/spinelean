@@ -234,6 +234,8 @@ import SpinelSem.TmpWriteProtocol
 import SpinelSem.TmpWriteReadProtocol
 import SpinelSem.TmpWriteShapeProtocol
 import SpinelSem.UniqEnumLemmas
+import SpinelSem.UnpackLemmas
+import SpinelSem.UnpackOps
 import SpinelSem.UnshiftInsertLemmas
 import SpinelSem.UserCmpSortLemmas
 import SpinelSem.WhileNextLemmas
