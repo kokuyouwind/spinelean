@@ -141,7 +141,7 @@
 - Lean 4.36.0 のカーネルと標準ライブラリ（`lean/lean-toolchain` で固定）。段階6から、コアの IEEE 754 論理モデル `Float.Model`（`Init/Data/Float/Model`）も意味論の定義に組み込んでいる。`Float.Model` が IEEE 754 の round-to-nearest-even を正しく定義していることは Lean 側でも未証明であり、CRuby / Spinel との差分テスト（`float-check`）で確かめている
 - CRuby 4.0.4 / Spinel 2026.10.25（2814693f6）を差分テストの基準としている。意味論の正しさの根拠はこの2つとの一致にある
   （Float の `**` は CRuby・Spinel とも C の `pow` を呼ぶ。意味論は正しく丸めた値を返し、丸めの境目から 3/64 ULP より近い値は対象外にするので、一致の根拠には glibc の `pow` の誤差の上限 0.54 ULP（sysdeps/ieee754/dbl-64/e_pow.c の注記）も入る。docs/decisions/2026-12-15-float-pow.md）
-  （`Math.exp`・`Math.log`・`Math.log2` も C の関数で、意味論は正しく丸めた値を返し、丸めの境目から 1/16 ULP より近い値は対象外にするので、一致の根拠には glibc の誤差の上限（exp 0.511・log 0.519・log2 0.547 ULP）も入る。docs/decisions/2026-12-15-math-functions.md。`Math.sin`・`cos` も同じ定め方で、根拠に glibc の注記の誤差の上限（約 0.55 ULP）が入る。docs/decisions/2026-12-15-math-module.md）
+  （`Math.exp`・`log`・`log2`・`sin`・`cos` も C の関数で、意味論は正しく丸めた値を返し、丸めの境目から 1/16 ULP より近い値は対象外にするので、一致の根拠には glibc 2.39 の注記の誤差の上限（exp 0.511・log 0.519・log2 0.547・sin/cos 0.548 ULP）も入る。docs/decisions/2026-12-15-math-functions.md・2026-12-15-math-module.md）
 - Ruby ソース → 意味論の AST の変換（2026-11-30 から本命定理の信頼する基盤。`docs/decisions/2026-11-30-ruby-lift.md`）: Prism 1.8.1（CRuby 4.0.4 同梱）、`harness/ast.rb`（Prism → JSON。段階ごとに足した読み替えと、CRuby と食い違うのを避けるために読まない判定を含む）、`SpinelRun.decodeProgram`（JSON → AST）。`harness/ast.rb` の読み替えと判定の段階ごとの記録は、段階115までが [trust-boundary/ast-history.md](trust-boundary/ast-history.md)、以後が [trust-boundary/changes/](trust-boundary/changes/) の「信頼する基盤」の節。
   `spinel-sem lean-src`（AST → `lean/SpinelSem/FromRuby/*.lean` のソース）。
   `fib_rb_*` / `gcd_rb_*` / `Spinelean.*_rb` の定理は「生成した Lean の AST」に対する定理なので、ここが誤ると別のプログラムについて証明していることになる。
