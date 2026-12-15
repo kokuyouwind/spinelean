@@ -35,6 +35,15 @@ theorem program_output (m : IntMode) :
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
+/-! Spinel の builtins/enumerable.rb の定義（`__enum_<名前>(recv)`）を、Array の受け手で組み込みのメソッドと比べる。
+ブロックは状態を変えずに `q x` を返すものとする（`hq`）。
+
+- `any?`・`all?`・`none?`・`find`・`find_index`・`take_while`・`drop_while`・`count`: 結果がちょうど一致する（`*_eq_builtin`）
+- `min_by`・`max_by`: ブロックの値が Integer のとき一致する
+- `partition`: 返す組の中身は同じ。新しい配列を作る順だけが違う（`partition_vs_builtin`）
+
+`<名前>_call` が Spinel の定義の結果、`arr_<名前>_call` が組み込みの結果を具体的に書いた定理。 -/
+
 theorem any_call (ms : Methods) (hn : ms.find? (blockName "__enum_any?") = none)
     (ht : blockTarget? ms (blockName "__enum_any?") = some "__enum_any?")
     (hf : ms.find? "__enum_any?" = some EnumerableDefs.«__enum_any?») {k b : Nat} {xs : List Value} {c : Ctx} {st : St}
@@ -1005,5 +1014,289 @@ theorem max_by_eq_builtin (ms : Methods) (hn : ms.find? (blockName "__enum_max_b
     table ms (k + 1) (blockName "__enum_max_by") [.ref "Array" b] c st =
       table ms (k' + 2) (blockName (methodKey "Array" "max_by")) [.ref "Array" b] c st := by
   rw [max_by_call ms hn ht hf hc ha hfuel hq, arr_max_by_call hms hc ha hfuel hq]
+
+/-! ## partition と count -/
+
+theorem arrGet_two_fst (h : Heap) (A B : List Value) : arrGet (h ++ [.arr A, .arr B]) h.length = some A := by
+  simp [arrGet]
+theorem arrGet_two_snd (h : Heap) (A B : List Value) : arrGet (h ++ [.arr A, .arr B]) (h.length + 1) = some B := by
+  simp [arrGet]
+theorem set_two_fst (h : Heap) (o1 o2 o : HeapObj) : (h ++ [o1, o2]).set h.length o = h ++ [o, o2] := by
+  simp [List.set_append_right]
+theorem set_two_snd (h : Heap) (o1 o2 o : HeapObj) : (h ++ [o1, o2]).set (h.length + 1) o = h ++ [o1, o] := by
+  simp [List.set_append_right]
+
+theorem filter_take_succ' (p : Value → Bool) (ys : List Value) {i : Nat} (hi : i < ys.length) :
+    (ys.take (i + 1)).filter p = (ys.take i).filter p ++ (if p ys[i] then [ys[i]] else []) := by
+  rw [List.take_add_one, List.getElem?_eq_getElem hi, Option.toList_some, List.filter_append]
+  by_cases h : p ys[i] <;> simp [h]
+
+/-- **Spinel の `__enum_partition`**: 状態を変えずに `q x` を返すブロックなら、真の要素の配列・偽の要素の配列・その2つの組の
+配列をこの順にヒープの末尾に置き、組の配列を返す。 -/
+theorem partition_call (ms : Methods) (hn : ms.find? (blockName "__enum_partition") = none)
+    (ht : blockTarget? ms (blockName "__enum_partition") = some "__enum_partition")
+    (hf : ms.find? "__enum_partition" = some EnumerableDefs.«__enum_partition») {k b : Nat} {xs : List Value} {c : Ctx}
+    {st : St} {ub : Blk} {q : Value → Value} (hc : c.blk = some ub) (ha : arrGet st.heap b = some xs)
+    (hfuel : xs.length < c.fuel)
+    (hq : ∀ x ∈ xs, ∀ s, s.frames = st.frames → ub [x] s = (.ok (q x), s)) :
+    table ms (k + 1) (blockName "__enum_partition") [.ref "Array" b] c st =
+      (.ok (.ref "Array" (st.heap.length + 2)),
+        { st with heap := st.heap ++ [.arr (xs.filter (fun x => (q x).truthy)), .arr (xs.filter (fun x => !(q x).truthy)),
+          .arr [.ref "Array" st.heap.length, .ref "Array" (st.heap.length + 1)]] }) := by
+  let p : Value → Bool := fun x => (q x).truthy
+  let np : Value → Bool := fun x => !(q x).truthy
+  let H := st.heap.length
+  have hbl := arrGet_lt ha
+  have key : ∃ S, denote (table ms k) EnumerableDefs.«__enum_partition».body c
+      { st with env := (blockMarker, .bool true) :: EnumerableDefs.«__enum_partition».params.zip [.ref "Array" b] } =
+      (.ok (.ref "Array" (H + 2)), S) ∧ S.out = st.out ∧
+      S.heap = st.heap ++ [.arr (xs.filter p), .arr (xs.filter np), .arr [.ref "Array" H, .ref "Array" (H + 1)]] ∧
+      S.frames = st.frames := by
+    rw [EnumerableDefs.Code.«__enum_partition_eq»]
+    simp [EnumerableDefs.Code.«__enum_partition», EnumerableDefs.«__enum_partition», rubym, blockGivenM_run, var, Env.set,
+      List.lookup, Env.lookup, blockMarker, arrLit, allocO]
+    rw [sendBlock_array]
+    generalize hBK : blockM ["x"] ["x"] _ = BK
+    let E0 : Env := [("no", Value.ref "Array" (H + 1)), ("yes", Value.ref "Array" H), ("%block", Value.bool true),
+      ("recv", Value.ref "Array" b)]
+    let I : Nat → St → Prop := fun i s =>
+      s.heap = st.heap ++ [.arr ((xs.take i).filter p), .arr ((xs.take i).filter np)] ∧ s.out = st.out ∧
+      s.frames = st.frames ∧ List.lookup "yes" s.env = some (.ref "Array" H) ∧
+      List.lookup "no" s.env = some (.ref "Array" (H + 1)) ∧
+      List.lookup blockMarker s.env = some (.bool true) ∧ List.lookup "x" s.env = none
+    have hstep : ∀ i (hi : i < xs.length) s, I i s → ∃ v s', BK.run [xs[i]] c s = (.ok v, s') ∧ I (i + 1) s' := by
+      intro i hi s ⟨hsh, hso, hsf, hy, hno, hm, hx⟩
+      subst hBK
+      obtain ⟨se, so, sh, sf⟩ := s
+      dsimp only at hsh hso hsf hy hno hm hx
+      subst hsh hso hsf
+      have hm1 : List.lookup blockMarker (se.set "x" xs[i]) = some (.bool true) := by
+        rw [lookup_set_ne _ _ (by decide)]; exact hm
+      have hy1 : List.lookup "yes" (se.set "x" xs[i]) = some (.ref "Array" H) := by
+        rw [lookup_set_ne _ _ (by decide)]; exact hy
+      have hno1 : List.lookup "no" (se.set "x" xs[i]) = some (.ref "Array" (H + 1)) := by
+        rw [lookup_set_ne _ _ (by decide)]; exact hno
+      have hxi : xs[i] ∈ xs := List.getElem_mem hi
+      have hq' : ∀ e, ub [xs[i]] ⟨e, st.out, st.heap ++ [.arr ((xs.take i).filter p), .arr ((xs.take i).filter np)], st.frames⟩ =
+          (.ok (q xs[i]), ⟨e, st.out, st.heap ++ [.arr ((xs.take i).filter p), .arr ((xs.take i).filter np)], st.frames⟩) :=
+        fun e => hq _ hxi _ rfl
+      have hpY : ∀ E, dispatch (table ms k) (.ref "Array" H) "<<" [xs[i]] c
+          ⟨E, st.out, st.heap ++ [.arr ((xs.take i).filter p), .arr ((xs.take i).filter np)], st.frames⟩ =
+          (.ok (.ref "Array" H), ⟨E, st.out, st.heap ++ [.arr ((xs.take i).filter p ++ [xs[i]]), .arr ((xs.take i).filter np)], st.frames⟩) := by
+        intro E; rw [dispatch_array, arr_shovel_run rfl (arrGet_two_fst _ _ _)]; simp only [St.setHeap, H, set_two_fst]
+      have hpN : ∀ E, dispatch (table ms k) (.ref "Array" (H + 1)) "<<" [xs[i]] c
+          ⟨E, st.out, st.heap ++ [.arr ((xs.take i).filter p), .arr ((xs.take i).filter np)], st.frames⟩ =
+          (.ok (.ref "Array" (H + 1)), ⟨E, st.out, st.heap ++ [.arr ((xs.take i).filter p), .arr ((xs.take i).filter np ++ [xs[i]])], st.frames⟩) := by
+        intro E; rw [dispatch_array, arr_shovel_run rfl (arrGet_two_snd _ _ _)]; simp only [St.setHeap, H, set_two_snd]
+      have hfp := filter_take_succ' p xs hi
+      have hfn := filter_take_succ' np xs hi
+      cases hp : (q xs[i]).truthy <;>
+        simp [Block.run, blockM, blockO, bindParams, rubym, yieldM, yieldO, hm1, hc, hq', var, env_lookup_eq, lookup_set_self,
+          hy1, hno1, hp, hpY, hpN, handleO, excO] <;>
+        refine ⟨_, _, ⟨rfl, rfl⟩, ?_, rfl, rfl, ?_, ?_, ?_, ?_⟩ <;>
+        first
+        | (dsimp only; rw [hfp, hfn]; simp [p, np, hp]; done)
+        | (dsimp only; simp only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp [hy]; done)
+        | (dsimp only; simp only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp [hno]; done)
+        | (dsimp only; simp only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp [blockMarker] at hm ⊢; exact hm)
+    have h0 : I 0 { env := E0, out := st.out, heap := st.heap ++ [.arr [], .arr []], frames := st.frames } :=
+      ⟨by simp, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    obtain ⟨s', h, hsh, hso, hsf, hy, hno, -⟩ :=
+      each_arr_inv_of_stops (mode := c.mode) I (fun i s hI => by show arrGet _ b = _; rw [hI.1]; simpa [arrGet, List.getElem?_append_left hbl] using ha) hstep hfuel h0
+    simp only [Block.run] at h ⊢
+    simp only [E0] at h
+    rw [h]
+    simp [bindO, hy, hno, hsh, hso, hsf, List.take_of_length_le, H]
+  obtain ⟨S, h1, h2, h3, h4⟩ := key
+  rw [table_block_call hn ht hf rfl h1]
+  cases st; simp_all [p, np, H]
+
+
+theorem builtinEnumTarget_arrPartition :
+    builtinEnumTarget? "Array#partition&" = some (enumMethod "Array" "partition" [] [] (enumNeedBlockE "partition"
+     (.seq (.assign enumS (.arr [])) (.seq (enumFoldE (.arr [])
+       (.ite (.yield [.var enumX]) (enumPushE enumR (.var enumX)) (enumPushE enumS (.var enumX))))
+       (.arr [.var enumR, .var enumS])))), true) := by
+  with_unfolding_all rfl
+
+/-- **組み込みの Array の `partition`**: 偽の要素の配列（`%s`）を先に、真の要素の配列（`%r`）を後に作り、組の配列を返す。 -/
+theorem arr_partition_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx} {st : St} {ub : Blk} {q : Value → Value}
+    (hms : NoDef ms "Array#partition&") (hc : c.blk = some ub) (ha : arrGet st.heap b = some xs) (hfuel : xs.length < c.fuel)
+    (hq : ∀ x ∈ xs, ∀ s, s.frames = st.frames → ub [x] s = (.ok (q x), s)) :
+    table ms (k + 2) (blockName (methodKey "Array" "partition")) [.ref "Array" b] c st =
+      (.ok (.ref "Array" (st.heap.length + 2)),
+        { st with heap := st.heap ++ [.arr (xs.filter (fun x => !(q x).truthy)), .arr (xs.filter (fun x => (q x).truthy)),
+          .arr [.ref "Array" (st.heap.length + 1), .ref "Array" st.heap.length]] }) := by
+  obtain ⟨h1, h2, h3⟩ := hms
+  rw [table_succ]
+  simp only [blockName, methodKey, Methods.find?] at h1 h2 h3 ⊢
+  simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_arrPartition, invokeBuiltinO, invokeBlockO, Methods.find?]
+  simp [enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE, enumNeedBlockE,
+    defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumPushE]
+  let p : Value → Bool := fun x => (q x).truthy
+  let np : Value → Bool := fun x => !(q x).truthy
+  let H := st.heap.length
+  have hbl := arrGet_lt ha
+  generalize hB : Expr.seq _ _ = B
+  have key : ∃ S, denote (table ms (k+1)) B c { env := [(blockMarker, Value.bool true), (selfKey, Value.ref "Array" b)], out := st.out, heap := st.heap, frames := st.frames } = (.ok (.ref "Array" (H + 2)), S) ∧ S.out = st.out ∧ S.heap = st.heap ++ [.arr (xs.filter np), .arr (xs.filter p), .arr [.ref "Array" (H + 1), .ref "Array" H]] ∧ S.frames = st.frames := by
+    subst hB
+    simp [rubym, denote, selfVal, evalSelf, liftE, Env.set, List.lookup, Env.lookup, selfKey, cmpA, enumR, enumS, denoteArgs_nil,
+      blockMarker, blockGivenM_run, arrLit, allocO]
+    rw [sendBlock_array]
+    generalize hBK : blockM [enumX] [enumX, enumY, cmpVar] _ = BK
+    let E0 : Env := [("%r", Value.ref "Array" (H + 1)), ("%s", Value.ref "Array" H), ("%block", Value.bool true),
+      ("self", Value.ref "Array" b)]
+    let I : Nat → St → Prop := fun i s =>
+      s.heap = st.heap ++ [.arr ((xs.take i).filter np), .arr ((xs.take i).filter p)] ∧ s.out = st.out ∧
+      s.frames = st.frames ∧ List.lookup "%r" s.env = some (.ref "Array" (H + 1)) ∧
+      List.lookup "%s" s.env = some (.ref "Array" H) ∧
+      List.lookup blockMarker s.env = some (.bool true) ∧ List.lookup "%x" s.env = none ∧
+      List.lookup "%y" s.env = none ∧ List.lookup "%c" s.env = none
+    have hstep : ∀ i (hi : i < xs.length) s, I i s → ∃ v s', BK.run [xs[i]] c s = (.ok v, s') ∧ I (i + 1) s' := by
+      intro i hi s ⟨hsh, hso, hsf, hr, hs, hm, hx, hy, hcv⟩
+      subst hBK
+      obtain ⟨se, so, sh, sf⟩ := s
+      dsimp only at hsh hso hsf hr hs hm hx hy hcv
+      subst hsh hso hsf
+      have hm1 : List.lookup blockMarker (se.set "%x" xs[i]) = some (.bool true) := by
+        rw [lookup_set_ne _ _ (by decide)]; exact hm
+      have hr1 : List.lookup "%r" (se.set "%x" xs[i]) = some (.ref "Array" (H + 1)) := by
+        rw [lookup_set_ne _ _ (by decide)]; exact hr
+      have hs1 : List.lookup "%s" (se.set "%x" xs[i]) = some (.ref "Array" H) := by
+        rw [lookup_set_ne _ _ (by decide)]; exact hs
+      have hxi : xs[i] ∈ xs := List.getElem_mem hi
+      have hq' : ∀ e, ub [xs[i]] ⟨e, st.out, st.heap ++ [.arr ((xs.take i).filter np), .arr ((xs.take i).filter p)], st.frames⟩ =
+          (.ok (q xs[i]), ⟨e, st.out, st.heap ++ [.arr ((xs.take i).filter np), .arr ((xs.take i).filter p)], st.frames⟩) :=
+        fun e => hq _ hxi _ rfl
+      have hpS : ∀ E, dispatch (table ms (k + 1)) (.ref "Array" H) "<<" [xs[i]] c
+          ⟨E, st.out, st.heap ++ [.arr ((xs.take i).filter np), .arr ((xs.take i).filter p)], st.frames⟩ =
+          (.ok (.ref "Array" H), ⟨E, st.out, st.heap ++ [.arr ((xs.take i).filter np ++ [xs[i]]), .arr ((xs.take i).filter p)], st.frames⟩) := by
+        intro E; rw [dispatch_array, arr_shovel_run rfl (arrGet_two_fst _ _ _)]; simp only [St.setHeap, H, set_two_fst]
+      have hpR : ∀ E, dispatch (table ms (k + 1)) (.ref "Array" (H + 1)) "<<" [xs[i]] c
+          ⟨E, st.out, st.heap ++ [.arr ((xs.take i).filter np), .arr ((xs.take i).filter p)], st.frames⟩ =
+          (.ok (.ref "Array" (H + 1)), ⟨E, st.out, st.heap ++ [.arr ((xs.take i).filter np), .arr ((xs.take i).filter p ++ [xs[i]])], st.frames⟩) := by
+        intro E; rw [dispatch_array, arr_shovel_run rfl (arrGet_two_snd _ _ _)]; simp only [St.setHeap, H, set_two_snd]
+      have hfp := filter_take_succ' p xs hi
+      have hfn := filter_take_succ' np xs hi
+      cases hp : (q xs[i]).truthy <;>
+        simp [Block.run, blockM, blockO, bindParams, rubym, yieldM, yieldO, hm1, hc, hq', var, env_lookup_eq, lookup_set_self,
+          hr1, hs1, hp, hpS, hpR, handleO, excO, enumX, enumY, cmpVar, denote, denoteArgs_cons, denoteArgs_nil] <;>
+        refine ⟨_, _, ⟨rfl, rfl⟩, ?_, rfl, rfl, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
+        first
+        | (dsimp only; rw [hfp, hfn]; simp [p, np, hp]; done)
+        | (dsimp only; simp only [restoreVars, hx, hy, hcv, lookup_filter_ite, lookup_set_ite]; simp [hr]; done)
+        | (dsimp only; simp only [restoreVars, hx, hy, hcv, lookup_filter_ite, lookup_set_ite]; simp [hs]; done)
+        | (dsimp only; simp only [restoreVars, hx, hy, hcv, lookup_filter_ite, lookup_set_ite]; simp; done)
+        | (dsimp only; simp only [restoreVars, hx, hy, hcv, lookup_filter_ite, lookup_set_ite]; simp [blockMarker] at hm ⊢; exact hm)
+        | trace_state
+    have h0 : I 0 { env := E0, out := st.out, heap := st.heap ++ [.arr [], .arr []], frames := st.frames } :=
+      ⟨by simp, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    obtain ⟨s', h, hsh, hso, hsf, hr, hs, -⟩ :=
+      each_arr_inv_of_stops (mode := c.mode) I (fun i s hI => by show arrGet _ b = _; rw [hI.1]; simpa [arrGet, List.getElem?_append_left hbl] using ha) hstep hfuel h0
+    simp only [Block.run] at h ⊢
+    simp only [E0] at h
+    rw [h]
+    simp [bindO, hr, hs, hsh, hso, hsf, List.take_of_length_le, H, denoteArgs_cons, denoteArgs_nil, denote, rubym, var, env_lookup_eq]
+  obtain ⟨S, h1, h2, h3, h4⟩ := key
+  simp [denote, rubym, blockGivenM_run, Env.lookup, List.lookup, blockMarker, selfKey] at h1 ⊢
+  rw [h1]; cases st; simp_all [p, np, H]
+
+
+theorem countP_take_succ (p : Value → Bool) (ys : List Value) {i : Nat} (hi : i < ys.length) :
+    (ys.take (i + 1)).countP p = (ys.take i).countP p + (if p ys[i] then 1 else 0) := by
+  rw [List.take_add_one, List.getElem?_eq_getElem hi, Option.toList_some, List.countP_append]
+  by_cases h : p ys[i] <;> simp [h]
+
+/-- **Spinel の `__enum_count`**: 状態を変えずに `q x` を返すブロックなら、`q x` が真の要素の数を返し、状態を変えない
+（Spinel モードでは数えた値が int64 に収まる長さを前提にする）。 -/
+theorem count_call (ms : Methods) (hn : ms.find? (blockName "__enum_count") = none)
+    (ht : blockTarget? ms (blockName "__enum_count") = some "__enum_count")
+    (hf : ms.find? "__enum_count" = some EnumerableDefs.«__enum_count») {k b : Nat} {xs : List Value} {c : Ctx}
+    {st : St} {ub : Blk} {q : Value → Value} (hc : c.blk = some ub) (ha : arrGet st.heap b = some xs)
+    (hfuel : xs.length < c.fuel) (hmode : c.mode = .cruby ∨ xs.length < 9223372036854775807)
+    (hq : ∀ x ∈ xs, ∀ s, s.frames = st.frames → s.heap = st.heap → ub [x] s = (.ok (q x), s)) :
+    table ms (k + 1) (blockName "__enum_count") [.ref "Array" b] c st =
+      (.ok (.int (xs.countP (fun x => (q x).truthy))), st) := by
+  have hfits := fits_of_n hmode
+  have hf0 : Fits c.mode 0 := by have := hfits 0 (by omega); simpa using this
+  have hf1 : Fits c.mode 1 := fits_of_or (.inr ⟨by decide, by decide⟩)
+  let p : Value → Bool := fun x => (q x).truthy
+  have key : ∃ S, denote (table ms k) EnumerableDefs.«__enum_count».body c
+      { st with env := (blockMarker, .bool true) :: EnumerableDefs.«__enum_count».params.zip [.ref "Array" b] } =
+      (.ok (.int (xs.countP p)), S) ∧ S.out = st.out ∧ S.heap = st.heap ∧ S.frames = st.frames := by
+    rw [EnumerableDefs.Code.«__enum_count_eq»]
+    simp [EnumerableDefs.Code.«__enum_count», EnumerableDefs.«__enum_count», rubym, blockGivenM_run, var, Env.set,
+      List.lookup, Env.lookup, blockMarker, lit_run hf0]
+    rw [sendBlock_array]
+    generalize hBK : blockM ["x"] ["x"] _ = BK
+    let E0 : Env := [("n", Value.int 0), ("%block", Value.bool true), ("recv", Value.ref "Array" b)]
+    let I : Nat → St → Prop := fun i s => s.heap = st.heap ∧ s.out = st.out ∧ s.frames = st.frames ∧
+      List.lookup "n" s.env = some (.int ((xs.take i).countP p)) ∧
+      List.lookup blockMarker s.env = some (.bool true) ∧ List.lookup "x" s.env = none
+    have hstep : ∀ i (hi : i < xs.length) s, I i s → ∃ v s', BK.run [xs[i]] c s = (.ok v, s') ∧ I (i + 1) s' := by
+      intro i hi s ⟨hsh, hso, hsf, hN, hm, hx⟩
+      subst hBK
+      have hm1 : List.lookup blockMarker (s.env.set "x" xs[i]) = some (.bool true) := by
+        rw [lookup_set_ne _ _ (by decide)]; exact hm
+      have hN1 : List.lookup "n" (s.env.set "x" xs[i]) = some (.int ((xs.take i).countP p)) := by
+        rw [lookup_set_ne _ _ (by decide)]; exact hN
+      have hxi : xs[i] ∈ xs := List.getElem_mem hi
+      have hle : (xs.take i).countP p ≤ i := by
+        have := List.countP_le_length (p := p) (l := xs.take i); simp at this; omega
+      have hfi : Fits c.mode (((xs.take i).countP p : Nat) + 1 : Int) := by
+        have := hfits ((xs.take i).countP p + 1) (by omega); simpa using this
+      have hq' : ∀ e, ub [xs[i]] { s with env := e } = (.ok (q xs[i]), { s with env := e }) := fun e => hq _ hxi _ hsf hsh
+      have hc1 := countP_take_succ p xs hi
+      cases hp : (q xs[i]).truthy <;>
+        simp [Block.run, blockM, blockO, bindParams, rubym, yieldM, yieldO, hm1, hc, hq', var, env_lookup_eq, lookup_set_self,
+          hN1, binop, binopO, lit_run hf1, evalBinOp_add hfi, hp, handleO, excO] <;>
+        refine ⟨_, _, ⟨rfl, rfl⟩, hsh, hso, hsf, ?_, ?_, ?_⟩ <;>
+        simp only [restoreVars, hx, lookup_filter_ite, lookup_set_ite] <;>
+        first
+        | (simp [hN, hc1, p, hp]; done)
+        | (simp [blockMarker] at hm ⊢; exact hm)
+    have h0 : I 0 { env := E0, out := st.out, heap := st.heap, frames := st.frames } :=
+      ⟨rfl, rfl, rfl, by simp [E0], rfl, rfl⟩
+    obtain ⟨s', h, hsh, hso, hsf, hN, -⟩ :=
+      each_arr_inv_of_stops (mode := c.mode) I (fun i s hI => by rw [hI.1]; exact ha) hstep hfuel h0
+    simp only [Block.run] at h ⊢
+    simp only [E0] at h
+    rw [h]
+    simp [bindO, hN, hsh, hso, hsf, List.take_of_length_le]
+  obtain ⟨S, h1, h2, h3, h4⟩ := key
+  rw [table_block_call hn ht hf rfl h1]
+  cases st; simp_all [p]
+
+
+/-- **`__enum_count` と組み込みの `Array#count`**（`map_eq_builtin` と同じ形）: 状態を変えないブロックなら、どちらもブロックの値が
+真の要素の数を返し、状態を変えない。 -/
+theorem count_eq_builtin (ms : Methods) (hn : ms.find? (blockName "__enum_count") = none)
+    (ht : blockTarget? ms (blockName "__enum_count") = some "__enum_count")
+    (hf : ms.find? "__enum_count" = some EnumerableDefs.«__enum_count») {k n b : Nat} {xs : List Value} {c : Ctx}
+    {st : St} {ub blk : Blk} {q : Value → Value} (hc : c.blk = some ub) (ha : arrGet st.heap b = some xs)
+    (hfuel : xs.length < c.fuel) (hn' : xs.length < n) (hmode : c.mode = .cruby ∨ xs.length < 9223372036854775807)
+    (hq : ∀ x ∈ xs, ∀ s, s.frames = st.frames → s.heap = st.heap → ub [x] s = (.ok (q x), s))
+    (hb : ∀ x ∈ xs, blk [x] st = (.ok (q x), st)) :
+    table ms (k + 1) (blockName "__enum_count") [.ref "Array" b] c st =
+      blockSendO c.mode blk n (.ref "Array" b) "count" [] st := by
+  rw [count_call ms hn ht hf hc ha hfuel hmode hq, count_arr_pure ha hb hn']
+
+/-- **`__enum_partition` と組み込みの `Array#partition`**: 同じ関数 `q` のようにふるまうブロックなら、どちらも新しい配列を3つ
+ヒープの末尾に置き、3つ目の `[真の要素の配列, 偽の要素の配列]` を返す。違うのは先に作る配列だけ（Spinel の定義は真の要素の配列を、
+組み込みは偽の要素の配列を先に作る）なので、返した配列から読む中身は同じ。 -/
+theorem partition_vs_builtin (ms : Methods) (hn : ms.find? (blockName "__enum_partition") = none)
+    (ht : blockTarget? ms (blockName "__enum_partition") = some "__enum_partition")
+    (hf : ms.find? "__enum_partition" = some EnumerableDefs.«__enum_partition») (hms : NoDef ms "Array#partition&")
+    {k k' b : Nat} {xs : List Value} {c : Ctx} {st : St} {ub : Blk} {q : Value → Value} (hc : c.blk = some ub)
+    (ha : arrGet st.heap b = some xs) (hfuel : xs.length < c.fuel)
+    (hq : ∀ x ∈ xs, ∀ s, s.frames = st.frames → ub [x] s = (.ok (q x), s)) :
+    let H := st.heap.length
+    let P := xs.filter (fun x => (q x).truthy)
+    let N := xs.filter (fun x => !(q x).truthy)
+    table ms (k + 1) (blockName "__enum_partition") [.ref "Array" b] c st =
+      (.ok (.ref "Array" (H + 2)), { st with heap := st.heap ++ [.arr P, .arr N, .arr [.ref "Array" H, .ref "Array" (H + 1)]] }) ∧
+    table ms (k' + 2) (blockName (methodKey "Array" "partition")) [.ref "Array" b] c st =
+      (.ok (.ref "Array" (H + 2)), { st with heap := st.heap ++ [.arr N, .arr P, .arr [.ref "Array" (H + 1), .ref "Array" H]] }) :=
+  ⟨partition_call ms hn ht hf hc ha hfuel hq, arr_partition_call hms hc ha hfuel hq⟩
 
 end SpinelSem.Specs.EnumerableDefs

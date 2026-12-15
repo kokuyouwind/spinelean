@@ -2233,7 +2233,7 @@ module SpinelAst
     when Prism::InterpolatedStringNode then expr(part) # 隣り合うリテラルの連結 "a" "#{b}"
     when Prism::EmbeddedStatementsNode
       if part.statements.nil? then { t: "nil" }
-      elsif part.statements.body.size == 1 then interp_value(part.statements.body[0])
+      elsif part.statements.body.size == 1 then guard { interp_value(part.statements.body[0]) }
       else body(part.statements)
       end
     else raise Unsupported, "interpolation part #{part.class} (#{loc(part)})"
