@@ -43,6 +43,7 @@ spinelean: tests/spinelean/many_problems.rb は spinelean の Ruby の外です�
 - ブロック: `each`・`map`・`times`・`each_pair`・`select`・`filter`・`reject`・`sum`・`count`・`inject`・`reduce`・`each_with_index`、Integer の `upto`・`downto`、String の `each_char`、Array の `each_slice`、`next` / `break`、`proc` / `lambda` / `Proc.new` と `call`、`&` で Proc を渡す呼び出し
 - Struct・Data・module: `P = Struct.new(:x, :y)`、`P = Data.define(:x, :y)`、`module M` の `def`・`def self.f`・定数と `M::K`、`include M`・`include Comparable`・`include Enumerable`
 - Enumerable と Enumerator: 組み込みの Array・Range・Hash と `include Enumerable` したクラスで `map`・`select`・`sort_by`・`group_by`・`tally`・`chunk_while`・`each_slice`・`zip` など。ブロックなしで呼ぶと Enumerator が返り、`with_index`・`next`・`peek`・`size` などにつなげられる。`step`（Integer・Float・終わりのない形も）と `loop do ... end`
+- Math: `Math.sqrt`・`exp`・`log`（`Math.log(x, b)` も）・`log2`・`sin`・`cos`・`ldexp`・`frexp` と `Math::PI`・`Math::E`。exp・log・log2・sin・cos は、結果が丸めの境目のすぐ近くにあると「意味論の対象外」になる（libm の誤差で CRuby の値が決まらないため。docs/decisions/2026-12-15-math-module.md）
 - 組み込みメソッド（レシーバ付き）: クラスによって使えるメソッドが異なる。未対応の組み合わせは `check` が「意味論の対象外」と通知し、書き換え案があれば表示する
   - Array: `length`・`size`・`[]`・`[]=`・`push`・`<<`・`pop`・`first`・`last`・`empty?`・`include?`・`reverse`・`join`・`sum`・`count`・`min`・`max`・`sort`・`to_s`・`inspect`、`shift`・`unshift`・`prepend`・`insert`
   - Hash: `[]`・`[]=`・`fetch`・`key?`・`has_key?`・`include?`・`member?`・`delete`・`keys`・`values`・`empty?`・`length`・`size`・`count`・`to_s`・`inspect`

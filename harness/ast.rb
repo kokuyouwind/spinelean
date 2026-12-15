@@ -165,6 +165,9 @@ module SpinelAst
   PROC_KERNEL = %w[proc lambda].freeze
   ATTRS = %i[attr_reader attr_writer attr_accessor].freeze
   # `Array.new(n, v)` の v に書けるノード（リテラル・定数・ローカル変数。評価しても何も起きないもの）
+  # docs/decisions/2026-12-15-math-module.md: 意味論が持つ Math の関数（`nil.%math("f", ...)`）と定数
+  MATH_FUNCS = %w[sqrt exp log log2 sin cos ldexp frexp].freeze
+  MATH_CONSTS = { "PI" => "3.141592653589793", "E" => "2.718281828459045" }.freeze
   ARRAY_NEW_FILL = [Prism::IntegerNode, Prism::FloatNode, Prism::StringNode, Prism::SymbolNode, Prism::NilNode,
                     Prism::TrueNode, Prism::FalseNode, Prism::ConstantReadNode, Prism::ConstantPathNode,
                     Prism::LocalVariableReadNode].freeze
@@ -1887,6 +1890,10 @@ module SpinelAst
     # モジュールの定数 `M::K`
     when Prism::ConstantPathNode
       par = node.parent
+      # `Math::PI`・`Math::E` は CRuby の値（M_PI・M_E を double にしたもの）の Float のリテラル
+      if math_module?(par) && MATH_CONSTS.key?(node.name.to_s)
+        return float_lit_json(MATH_CONSTS[node.name.to_s])
+      end
       unless par.is_a?(Prism::ConstantReadNode) && (@module_defs.key?(par.name.to_s) || @class_nodes.key?(par.name.to_s)) &&
              scope_const_names(par.name.to_s).include?(node.name.to_s)
         raise Unsupported, "constant path #{node.slice} (only M::K for a constant K assigned in the body of module or class M) (#{loc(node)})"
@@ -2761,6 +2768,20 @@ module SpinelAst
       end
       return { t: "call", name: "#{node.receiver.name}.#{name}", args: args }
     end
+    # docs/decisions/2026-12-15-math-module.md: `Math.f(x, ...)` は内部のメソッド `nil.%math("f", x, ...)`（このファイルで Math を
+    # 定義していないときだけ）。`Math.frexp(x)` は `[nil.%math("frexp", x), nil.%math("%frexp_exp", x)]` で、x は2回評価しても
+    # 同じになるもの（リテラル・定数・ローカル変数）だけ
+    if math_module?(node.receiver) && MATH_FUNCS.include?(name)
+      raise Unsupported, "Math.#{name} with a block (#{loc(node)})" if node.block
+      if name == "frexp"
+        x = node.arguments&.arguments || []
+        unless x.size == 1 && ARRAY_NEW_FILL.any? { |k| x[0].is_a?(k) }
+          raise Unsupported, "Math.frexp(x) with x other than a literal, a constant or a local variable (#{loc(node)})"
+        end
+        return { t: "array", elems: %w[frexp %frexp_exp].map { |f| { t: "send", recv: { t: "nil" }, name: "%math", args: [{ t: "str", v: f }, args[0]] } } }
+      end
+      return { t: "send", recv: { t: "nil" }, name: "%math", args: [{ t: "str", v: name }] + args }
+    end
     if class_receiver?(node.receiver)
       if node.receiver.name == :Data && name == "define"
         raise Unsupported, "Data.define outside a top-level constant or a class definition (#{loc(node)})"
@@ -2927,6 +2948,12 @@ module SpinelAst
   end
 
   # レシーバがクラス（の名前の定数）か。ファイルの中で代入した定数は値なので、ふつうのレシーバとして読む
+  # このファイルで定義していない組み込みの Math モジュールか
+  def math_module?(recv)
+    recv.is_a?(Prism::ConstantReadNode) && recv.name == :Math && !@module_defs.key?("Math") && !@class_names.include?("Math") &&
+      !@const_names.include?("Math")
+  end
+
   def class_receiver?(recv)
     recv.is_a?(Prism::ConstantReadNode) && !(@const_names.include?(recv.name.to_s) && !@class_names.include?(recv.name.to_s))
   end

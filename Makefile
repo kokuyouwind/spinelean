@@ -33,6 +33,7 @@ check-diff: int-more-check
 check-diff: int-query-check
 check-diff: int-times-check
 check-diff: kernel-conv-check
+check-diff: math-check
 check-diff: unpack-check
 check-diff: str-query-check
 check-diff: str-edit-check
@@ -130,6 +131,11 @@ int-base-check: $(LEAN_DEP)
 .PHONY: kernel-conv-check
 kernel-conv-check: $(LEAN_DEP)
 	$(CRUBY) harness/kernel_conv_check.rb --seed 1 --count 400
+
+# Math モジュールの関数のランダムな差分テスト（固定シードの軽い版。docs/decisions/2026-12-15-math-module.md）
+.PHONY: math-check
+math-check: $(LEAN_DEP)
+	$(CRUBY) harness/math_check.rb --seed 1 --count 300
 
 # String#unpack・unpack1 のランダムな差分テスト（固定シードの軽い版。docs/decisions/2026-12-15-string-unpack.md）
 .PHONY: unpack-check

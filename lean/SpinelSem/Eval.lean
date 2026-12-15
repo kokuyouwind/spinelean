@@ -6,6 +6,7 @@ import SpinelSem.FloatQueryOps
 import SpinelSem.FormatOps
 import SpinelSem.IntBitOps
 import SpinelSem.KernelConvOps
+import SpinelSem.MathOps
 import SpinelSem.UnpackOps
 import SpinelSem.StrBlockOps
 import SpinelSem.StrQueryOps
@@ -3000,6 +3001,76 @@ def rangeOverlap (a b : Int) (x : Bool) : Value → Except Error Value
   | v => if v.isObj then .error (.outOfModel "Range#overlap? with an object")
     else .error (.exc "TypeError" s!"wrong argument type {v.className} (expected Range)")
 
+/-! ### Math モジュールの関数（docs/decisions/2026-12-15-math-module.md。数値の計算は MathOps.lean） -/
+
+/-- `Math.f` の引数を double にする（CRuby の `rb_num_to_dbl`）。Fixnum の範囲の Integer は正しく丸めた値（C の `(double)long`）。
+Bignum と Rational などのオブジェクトは意味論の対象外。ほかは TypeError。 -/
+def mathArgF (f : String) : Value → Except Error Float.Model
+  | .float x => .ok x
+  | .int n => if isFixnum n then .ok (intToFloat n) else .error (.outOfModel s!"Math.{f} with an Integer outside the Fixnum range")
+  | .nil => .error (.exc "TypeError" "can't convert nil into Float")
+  | .bool b => .error (.exc "TypeError" s!"can't convert {b} into Float")
+  | v => if v.isObj then .error (.outOfModel s!"Math.{f} with an object")
+    else .error (.exc "TypeError" s!"can't convert {v.className} into Float")
+
+/-- `Math.ldexp` の指数（CRuby の `NUM2INT`。Float は 0 の方向に切り捨て）。 -/
+def mathArgInt : Value → Except Error Int
+  | .int n =>
+    if n < -(2 ^ 31) ∧ isFixnum n then .error (.exc "RangeError" s!"integer {n} too small to convert to 'int'")
+    else if 2 ^ 31 ≤ n ∧ isFixnum n then .error (.exc "RangeError" s!"integer {n} too big to convert to 'int'")
+    else if isFixnum n then .ok n
+    else .error (.outOfModel "Math.ldexp with an exponent outside the Fixnum range")
+  | .float x =>
+    match floatToIntWith .trunc x with
+    | some n => if -(2 ^ 31) ≤ n ∧ n < 2 ^ 31 then .ok n else .error (.outOfModel "Math.ldexp with a Float exponent outside int")
+    | none => .error (.outOfModel "Math.ldexp with an infinite or NaN exponent")
+  | .nil => .error (.exc "TypeError" "no implicit conversion from nil to integer")
+  | .bool b => .error (.exc "TypeError" s!"no implicit conversion of {b} into Integer")
+  | v => if v.isObj then .error (.outOfModel "Math.ldexp with an object exponent")
+    else .error (.exc "TypeError" s!"no implicit conversion of {v.className} into Integer")
+
+def mathDomainErr (f : String) : Error := .exc "Math::DomainError" s!"Numerical argument is out of domain - {f}"
+
+/-- 丸めが決まらなかった結果は意味論の対象外。 -/
+def mathRes (f : String) : Option Float.Model → Except Error Value
+  | some r => .ok (.float r)
+  | none => .error (.outOfModel s!"Math.{f} whose result is too close to a rounding boundary")
+
+/-- `d < 0`（NaN は false。CRuby の `domain_check_min(d, 0.0, ..)`）。 -/
+def floatNeg (d : Float.Model) : Bool := ordLt (cmpFloat d posZero)
+
+/-- `Math.log(x, b)`（CRuby の `rb_math_log`。Fixnum と Float では `numbits` は 0）:
+`log2(x) / log2(b) + 0.0 / log2(b)`。x が 0 なら b が 0 でなければ -Infinity（b が 0 なら NaN）、b が 0 なら -0.0。 -/
+def mathLogBase (d b : Float.Model) : Except Error Value :=
+  if isZero d then .ok (.float (if isZero b then Float.Model.nan else Float.Model.inf.neg))
+  else if isZero b then .ok (.float posZero.neg)
+  else match MathFn.log2C d, MathFn.log2C b with
+    | some ld, some lb => .ok (.float (ld / lb + posZero / lb))
+    | _, _ => .error (.outOfModel "Math.log whose result is too close to a rounding boundary")
+
+/-- `nil.%math("f", x, ...)`: `harness/ast.rb` が `Math.f(x, ...)` をこの形に読む。`frexp` は `[nil.%math("frexp", x),
+nil.%math("%frexp_exp", x)]`（x はローカル変数かリテラルだけ）。 -/
+def mathSend (f : String) (vs : List Value) : Except Error Value :=
+  match f, vs with
+  | "sqrt", [x] => (mathArgF f x).bind fun d =>
+    if floatNeg d then .error (mathDomainErr f)
+    else if isZero d then .ok (.float posZero) else .ok (.float (MathFn.sqrtC d))
+  | "exp", [x] => (mathArgF f x).bind fun d => mathRes f (MathFn.expC d)
+  | "log", [x] => (mathArgF f x).bind fun d =>
+    if floatNeg d then .error (mathDomainErr f) else mathRes f (MathFn.logC d)
+  | "log", [x, b] => (mathArgF f x).bind fun d =>
+    if floatNeg d then .error (mathDomainErr f) else (mathArgF f b).bind fun e =>
+    if floatNeg e then .error (mathDomainErr f) else mathLogBase d e
+  | "log2", [x] => (mathArgF f x).bind fun d =>
+    if floatNeg d then .error (mathDomainErr f) else mathRes f (MathFn.log2C d)
+  | "sin", [x] => (mathArgF f x).bind fun d => mathRes f (MathFn.sinC d)
+  | "cos", [x] => (mathArgF f x).bind fun d => mathRes f (MathFn.cosC d)
+  -- C の引数は右から評価される（`ldexp(Get_Double(x), NUM2INT(n))`。CRuby 4.0.4 で実測）
+  | "ldexp", [x, n] => (mathArgInt n).bind fun k => (mathArgF f x).bind fun d => .ok (.float (ldexpF d k))
+  | "frexp", [x] => (mathArgF f x).bind fun d => .ok (.float (MathFn.frexpMant d))
+  | "%frexp_exp", [x] => (mathArgF "frexp" x).bind fun d => .ok (.int (MathFn.frexpExpC d))
+  | f, vs => .error (.outOfModel s!"Math.{f} with {vs.length} argument(s) is not in the semantics")
+
 /-- `evalSend` の残り。StopIteration の `result` と、`next` が使う内部のメソッド。ほかは意味論の対象外。
 `evalSend` の `match` に場合を足すと、その展開が重くなるので分けた。 -/
 def evalSendMore (mode : IntMode) : Value → String → List Value → Except Error Value
@@ -3015,6 +3086,8 @@ def evalSendMore (mode : IntMode) : Value → String → List Value → Except E
     match excMsg? c w with
     | some m => .ok (.exc c m .nil)
     | none => .error (.outOfModel s!"{c}.new with a message other than nil, a String, an Integer or a Symbol")
+  -- `Math.f(x, ...)`（`harness/ast.rb` が `nil.%math("f", x, ...)` に読む）
+  | .nil, "%math", .str f :: vs => mathSend f vs
   -- `"iteration reached an end".%stop_iteration(r)` は、`result` が r の StopIteration を起こす（Enumerator#next の内部）
   | .str m, "%stop_iteration", [r] => .error (.exc "StopIteration" m r)
   -- docs/decisions/2026-12-04-arith-seq.md: Range の端と、端を含まないか
