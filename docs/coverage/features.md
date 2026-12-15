@@ -7,7 +7,7 @@
 | | 割合 | | 🟢 | 🟡 | 🔴 | ⚪ |
 | --- | ---: | --- | ---: | ---: | ---: | ---: |
 | 文法要素 | 76.7% | `████████░░` | 64 | 0 | 20 | 2 |
-| クラスとメソッド | 72.3% | `███████░░░` | 859 | 52 | 330 | 157 |
+| クラスとメソッド | 72.9% | `███████░░░` | 865 | 50 | 326 | 157 |
 
 ## 文法要素
 
@@ -204,7 +204,7 @@
 | Float | 92.9% | `█████████░` | 61 | 0 | 4 | 2 |
 | String | 91.4% | `█████████░` | 115 | 9 | 5 | 10 |
 | Symbol | 100.0% | `██████████` | 33 | 0 | 0 | 2 |
-| Array | 93.3% | `█████████░` | 121 | 6 | 5 | 6 |
+| Array | 97.6% | `██████████` | 127 | 4 | 1 | 6 |
 | Hash | 88.8% | `█████████░` | 96 | 11 | 6 | 8 |
 | Range | 95.0% | `██████████` | 66 | 4 | 1 | 4 |
 | NilClass | 75.0% | `████████░░` | 12 | 0 | 3 | 1 |
@@ -590,7 +590,7 @@
 
 </details>
 
-<details><summary><b>Array</b> 93.3% <code>█████████░</code></summary>
+<details><summary><b>Array</b> 97.6% <code>██████████</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -613,12 +613,12 @@
 | `clear` | 🟢 済 | 1 / 1 |  |
 | `collect` | 🟢 済 | 1 / 1 |  |
 | `collect!` | 🟢 済 | 1 / 1 |  |
-| `combination` | 🟡 一部 | 1 / 2 | `p((x.combination(2)).to_a)` 意味論の対象外 |
+| `combination` | 🟢 済 | 2 / 2 |  |
 | `compact` | 🟢 済 | 1 / 1 |  |
 | `compact!` | 🟢 済 | 1 / 1 |  |
 | `concat` | 🟢 済 | 3 / 3 |  |
 | `count` | 🟢 済 | 3 / 3 |  |
-| `cycle` | 🔴 未 | 0 / 2 | `p((x.cycle(2)).to_a)` 意味論の対象外 |
+| `cycle` | 🟢 済 | 2 / 2 |  |
 | `deconstruct` | 🟢 済 | 1 / 1 |  |
 | `delete` | 🟢 済 | 2 / 2 |  |
 | `delete_at` | 🟢 済 | 1 / 1 |  |
@@ -660,7 +660,7 @@
 | `none?` | 🟢 済 | 3 / 3 |  |
 | `one?` | 🟢 済 | 3 / 3 |  |
 | `pack` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `permutation` | 🟡 一部 | 1 / 2 | `p((x.permutation(2)).to_a)` 意味論の対象外 |
+| `permutation` | 🟢 済 | 2 / 2 |  |
 | `pop` | 🟢 済 | 2 / 2 |  |
 | `prepend` | 🟢 済 | 3 / 3 |  |
 | `product` | 🟢 済 | 3 / 3 |  |
@@ -668,8 +668,8 @@
 | `rassoc` | 🟢 済 | 1 / 1 |  |
 | `reject` | 🟢 済 | 1 / 1 |  |
 | `reject!` | 🟢 済 | 1 / 1 |  |
-| `repeated_combination` | 🔴 未 | 0 / 2 | `p((x.repeated_combination(2)).to_a)` 組み込みメソッド `repeated_combination` は spinelean の Ruby にありません |
-| `repeated_permutation` | 🔴 未 | 0 / 2 | `p((x.repeated_permutation(2)).to_a)` 組み込みメソッド `repeated_permutation` は spinelean の Ruby にありません |
+| `repeated_combination` | 🟢 済 | 2 / 2 |  |
+| `repeated_permutation` | 🟢 済 | 2 / 2 |  |
 | `replace` | 🟢 済 | 1 / 1 |  |
 | `reverse` | 🟢 済 | 1 / 1 |  |
 | `reverse!` | 🟢 済 | 1 / 1 |  |
@@ -692,7 +692,7 @@
 | `take_while` | 🟢 済 | 1 / 1 |  |
 | `to_a` | 🟢 済 | 1 / 1 |  |
 | `to_ary` | 🟢 済 | 1 / 1 |  |
-| `to_h` | 🔴 未 | 0 / 1 | `p(x.to_h { \|v\| [v, v] })` 意味論の対象外 |
+| `to_h` | 🟢 済 | 1 / 1 |  |
 | `to_s` | 🟢 済 | 1 / 1 |  |
 | `transpose` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `union` | 🟢 済 | 3 / 3 |  |

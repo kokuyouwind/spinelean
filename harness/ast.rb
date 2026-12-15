@@ -113,13 +113,16 @@ module SpinelAst
   # docs/decisions/2026-12-13-array-rest.md: Array のブロックをとるメソッドの続き（意味論の aryRestMethods と、blockSendO の sort!。
   # one? grep grep_v each_entry は RANGE_ENUM_METHODS にある）
   ARRAY_REST_METHODS = %w[rfind fill sort!].freeze
+  # docs/decisions/2026-12-15-array-cycle-combination.md: Array の repeated_combination・repeated_permutation（意味論の aryMoreMethods。
+  # cycle は RANGE_ENUM_METHODS、to_h は ENUMERABLE_METHODS にある）
+  ARRAY_MORE_METHODS = %w[repeated_combination repeated_permutation].freeze
   # docs/decisions/2026-12-14-set.md: Set が自分で持つメソッドのうち、ほかの一覧にないもの（意味論の setMethods・toSetMethods）
   SET_SENDS = %w[add add? delete? subset? superset? proper_subset? proper_superset? disjoint? subtract classify reset to_set
                  divide].freeze
   # docs/decisions/2026-12-14-set-rest.md: Set#merge は引数を4つまで持つ（意味論の setMethods。可変長引数はない）
   SET_MERGE_MAX_ARGS = 4
   BUILTIN_ENUM_SENDS = (ENUMERABLE_METHODS + %w[index delete] + ARRAY_BLOCK_METHODS + RANGE_ENUM_METHODS + HASH_BLOCK_METHODS +
-                        ARRAY_REST_METHODS + SET_SENDS).freeze
+                        ARRAY_REST_METHODS + ARRAY_MORE_METHODS + SET_SENDS).freeze
   # ブロックつきで読む組み込みメソッド（docs/decisions/2026-11-30-heap-array-block.md ほか）
   # docs/decisions/2026-12-12-string-blocks.md: String の each_byte から gsub まで（意味論の strValBlockO・strBlockO）
   # each_grapheme_cluster・grapheme_clusters は docs/decisions/2026-12-13-string-misc.md
