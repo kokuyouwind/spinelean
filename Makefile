@@ -24,6 +24,7 @@ check-diff: spinelean-smoke-ro
 check-diff: project-check
 check-diff: float-arrays-check
 check-diff: float-more-check
+check-diff: float-pow-check
 check-diff: float-query-check
 check-diff: int-arrays-check
 check-diff: int-base-check
@@ -144,6 +145,11 @@ float-arrays-check: $(LEAN_DEP)
 .PHONY: float-more-check
 float-more-check: $(LEAN_DEP)
 	$(CRUBY) harness/float_more_check.rb --seed 1 --count 300
+
+# Float の累乗のランダムな差分テスト（固定シードの軽い版。docs/decisions/2026-12-15-float-pow.md）
+.PHONY: float-pow-check
+float-pow-check: $(LEAN_DEP)
+	$(CRUBY) harness/float_pow_check.rb --seed 1 --count 300
 
 # Float の問い合わせと割り算の仲間のランダムな差分テスト（固定シードの軽い版。docs/decisions/2026-12-11-float-queries.md）
 .PHONY: float-query-check

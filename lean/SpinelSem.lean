@@ -2,6 +2,7 @@ import SpinelSem.ArrConsEnumrLemmas
 import SpinelSem.ArrEachGrowLemmas
 import SpinelSem.ArrEwiConsCarryLemmas
 import SpinelSem.ArrEwiConsEwoCarryLemmas
+import SpinelSem.ArrEwiConsEwoWiCarryLemmas
 import SpinelSem.ArrEwiConsMutateLemmas
 import SpinelSem.ArrEwiConsWiCarryLemmas
 import SpinelSem.ArrEwiConsWiEwoCarryLemmas
@@ -111,6 +112,8 @@ import SpinelSem.FloatLemmas
 import SpinelSem.FloatMoreLemmas
 import SpinelSem.FloatOps
 import SpinelSem.FloatParseOps
+import SpinelSem.FloatPowLemmas
+import SpinelSem.FloatPowOps
 import SpinelSem.FloatQueryLemmas
 import SpinelSem.FloatQueryOps
 import SpinelSem.FloatRangeLastLemmas

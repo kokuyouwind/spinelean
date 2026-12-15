@@ -1,6 +1,7 @@
 import SpinelSem.Syntax
 import SpinelSem.FloatOps
 import SpinelSem.FloatParseOps
+import SpinelSem.FloatPowOps
 import SpinelSem.FloatQueryOps
 import SpinelSem.FormatOps
 import SpinelSem.IntBitOps
@@ -2386,6 +2387,56 @@ def floatDivmodRE (mode : IntMode) (x : Float.Model) (w : Value) : Except Error 
   | .float y => r y
   | w => evalBinOp mode .mod (.float x) w
 
+/-! ## Float の累乗（docs/decisions/2026-12-15-float-pow.md）
+
+CRuby 4.0.4 の numeric.c の `rb_float_pow`・`fix_pow` と、Spinel の `sp_float_pow` を写した。どちらも C の `pow` を呼ぶので、
+値は `floatPowC`（`FloatPowOps.lean`。正しく丸めた値。境目に近い値は意味論の対象外）。 -/
+
+/-- `pow(x, y)` の値。丸めの境目に近くて `pow` の値が決まらなければ意味論の対象外。 -/
+def floatPowVal (x y : Float.Model) : Except Error Value :=
+  match floatPowC x y with
+  | some r => .ok (.float r)
+  | none => .error (.outOfModel "Float ** whose exact value is too close to a rounding boundary (C pow may round it either way)")
+
+/-- 負の底で Complex になる指数（NaN と、整数でない有限の値。無限大は整数として扱う: `round(inf) == inf`）。 -/
+def floatPowFrac (y : Float.Model) : Bool := y.isNaN || (y.isFinite && !floatIsInt y)
+
+/-- `x ** y`（y は Float。`x` は Float か、Integer を変換した値）。CRuby は負の x と整数でない y を Complex にする
+（意味論の対象外）。Spinel は負の x で、静的な型によって `Math::DomainError`（`sp_float_pow`）か NaN（C の `pow`）になり、
+y が整数かどうかを C の `(long long)y` と比べて決めるので int64 に入らない y（無限大・NaN を含む）は未定義の動作になる。
+意味論の Spinel モードは、負の x で y が整数でないか int64 に入らないときを対象外にする。 -/
+def floatPowFloatE (mode : IntMode) (x y : Float.Model) : Except Error Value :=
+  if Float.Model.lt x posZero then
+    match mode with
+    | .cruby => if floatPowFrac y then .error (.outOfModel "Float ** that returns a Complex") else floatPowVal x y
+    | .spinel =>
+      if floatPowFrac y || !y.isFinite || !(cmpIntFloat (-(2 ^ 63)) y != some .gt && cmpIntFloat (2 ^ 63) y == some .gt) then
+        .error (.outOfModel "Float ** with a negative base and an exponent that is not an int64 integer (Spinel)")
+      else floatPowVal x y
+  else floatPowVal x y
+
+/-- `x ** w`（`rb_float_pow`）。Integer の w は double に変換する（`2` だけ CRuby は `x * x`）。2^53 以上の Integer は対象外。 -/
+def floatPowE (mode : IntMode) (x : Float.Model) (w : Value) : Except Error Value :=
+  match w with
+  | .int n =>
+    if mode = .cruby ∧ n = 2 then .ok (.float (x * x))
+    else if n.natAbs < 2 ^ 53 then floatPowVal x (intToFloat n)
+    else .error (.outOfModel "Float ** with an Integer exponent of 2**53 or more")
+  | .float y => floatPowFloatE mode x y
+  | w => evalBinOp mode .div (.float x) w
+
+/-- `n ** y`・`n.pow(y)`（y は Float。CRuby の `fix_pow`）。CRuby は y が 0 なら 1.0、n が 0 なら y < 0 で無限大・ほかは 0.0
+（y が NaN でも）、n が 1 なら 1.0。Spinel は `pow((double)n, y)`。CRuby の Bignum の n は意味論の対象外。 -/
+def intPowFloatE (mode : IntMode) (n : Int) (y : Float.Model) : Except Error Value :=
+  match mode with
+  | .cruby =>
+    if !isFixnum n then .error (.outOfModel "Bignum ** Float")
+    else if isZero y then .ok (.float one)
+    else if n = 0 then .ok (.float (if Float.Model.lt y posZero then Float.Model.inf else posZero))
+    else if n = 1 then .ok (.float one)
+    else floatPowFloatE mode (intToFloat n) y
+  | .spinel => floatPowFloatE mode (intToFloat n) y
+
 /-- Integer の値の、`evalSend` の場合の並びにないメソッド。ほかは `evalUnary`。 -/
 def intSendMore (mode : IntMode) (n : Int) : String → List Value → Except Error Value
   | "positive?", [] => .ok (.bool (decide (0 < n)))
@@ -2435,6 +2486,8 @@ def intSendMore (mode : IntMode) (n : Int) : String → List Value → Except Er
   | "clamp", [lo, hi] => numClampE mode (.int n) lo hi
   | "clamp", [r] => do let (lo, hi) ← clampRangeE "Integer" r; numClampE mode (.int n) lo hi
   | "**", [.int e] | "pow", [.int e] => intPowE mode n e
+  -- docs/decisions/2026-12-15-float-pow.md
+  | "**", [.float y] | "pow", [.float y] => intPowFloatE mode n y
   | "pow", [e, m] => intPowModE n e m
   | "fdiv", [w] => intFdivE n w
   | "to_s", [.int b] => intToSBase n b
@@ -2532,6 +2585,8 @@ def floatSendMore (mode : IntMode) (x : Float.Model) : String → List Value →
   | "modulo", [w] => evalBinOp mode .mod (.float x) w
   | "div", [w] => floatDivE mode x w
   | "remainder", [w] => floatRemainderE mode x w
+  -- docs/decisions/2026-12-15-float-pow.md
+  | "**", [w] => floatPowE mode x w
   -- docs/decisions/2026-12-13-float-arrays.md（`divmod` の商）
   | "%divmod_q", [w] => floatDivmodQE mode x w
   | "%divmod_r", [w] => floatDivmodRE mode x w
@@ -3156,7 +3211,9 @@ def builtinMethodNames : String → List String
       "eql?", "===", "between?", "clamp", "real", "conj", "conjugate", "imag", "imaginary", "real?", "angle", "arg", "phase",
       "numerator", "denominator",
       -- docs/decisions/2026-12-13-float-arrays.md（`divmod` の商と余り。`%` を含む名前は Ruby では定義できない）
-      "%divmod_q", "%divmod_r"]
+      "%divmod_q", "%divmod_r",
+      -- docs/decisions/2026-12-15-float-pow.md
+      "**"]
   | "String" => ["initialize", "length", "[]", "to_i", "inspect", "to_s", "ord", "empty?", "include?", "reverse", "upcase",
       "downcase", "to_sym", "split", "chars",
       -- `succ`・`next`（ブロックつきの `upto` は `stepMoreO`、ブロックなしの `upto` は `primEnumrNames`）
@@ -6418,12 +6475,52 @@ def enumChunkFwdMethods : Methods :=
    enumMethod "Array" chunkWhileYName [] [] (enumChunkFwdE chunkWhilePName),
    enumMethod "Array" sliceWhenYName [] [] (enumChunkFwdE sliceWhenPName)]
 
+/-! #### slice_before・slice_after（docs/decisions/2026-12-15-range-cycle-slice.md）
+
+`chunk_while`・`slice_when` と同じく、CRuby は Enumerator を返して `to_a` などで回したときに区切りを決める。`harness/ast.rb` が
+`x.slice_before(pat).to_a`・`x.slice_before { |e| ... }.to_a`（`slice_after` も）の形だけを内部のメソッド `x.%slice_before(pat)`・
+`x.%slice_before { |e| ... }` に読む。区切りの条件は、パターンがあれば `pat === x`（`rb_funcall(sep_pat, id_eqq, 1, i)`）、
+なければブロック。 -/
+
+/-- `slice_before` の内部のメソッドの名前。 -/
+def sliceBeforeName : String := "%slice_before"
+/-- `slice_after` の内部のメソッドの名前。 -/
+def sliceAfterName : String := "%slice_after"
+
+/-- 区切りの条件: パターンを省いた（ブロックの形）なら `yield(%x)`、あれば `%a === %x`。 -/
+def enumSliceCondE : Expr := .ite (.var enumU) (.yield [.var enumX]) (.send (.var cmpA) "===" [.var enumX])
+
+/-- ためている区切り `%s` があれば結果 `%r` に足す。 -/
+def enumSliceFlushE : Expr := .ite (.isA (.var enumS) "NilClass") .nil (enumPushE enumR (.var enumS))
+
+/-- `slicebefore_ii`（CRuby 4.0.4 の enum.c）: 条件が真なら、ためている区切りを結果に足して `%s = [x]`。偽なら `%s` に x を足す
+（なければ `[x]`）。最後にためている区切りを足す。パターンに nil を渡すと CRuby はブロックの代わりに nil の `call` を呼んで
+NoMethodError なので、意味論の対象外。 -/
+def enumSliceBeforeE : Expr :=
+  .ite (.andOp (.notOp (.var enumU)) (.isA (.var cmpA) "NilClass"))
+    (outOfModelE "Enumerable#slice_before with nil (CRuby calls nil.call)")
+    (enumSeqs [.assign enumS .nil, .assign enumR (.arr []),
+      enumEachE (.ite enumSliceCondE
+        (.seq enumSliceFlushE (.assign enumS (.arr [.var enumX])))
+        (.ite (.isA (.var enumS) "NilClass") (.assign enumS (.arr [.var enumX])) (enumPushE enumS (.var enumX)))),
+      enumSliceFlushE, .var enumR])
+
+/-- `sliceafter_ii`: x を `%s` に足して（なければ `[x]`）から条件を調べ、真なら `%s` を結果に足して捨てる。最後にためている
+区切りを足す。 -/
+def enumSliceAfterE : Expr :=
+  enumSeqs [.assign enumS .nil, .assign enumR (.arr []),
+    enumEachE (.seq (.ite (.isA (.var enumS) "NilClass") (.assign enumS (.arr [.var enumX])) (enumPushE enumS (.var enumX)))
+      (.ite enumSliceCondE (.seq (enumPushE enumR (.var enumS)) (.assign enumS .nil)) .nil)),
+    enumSliceFlushE, .var enumR]
+
 /-- 足した Enumerable のメソッド: `chunk_while`・`slice_when`（`to_a` まで。内部の名前）。`chunk` を足した。
 ブロックを覚える Enumerator の本体（`enumChunkProcMethods`）を足した。 -/
 def enumSliceWhenMethods (c : String) : Methods :=
   [enumMethod c chunkWhileName [] [] (enumNeedBlockE "chunk_while" (enumSliceWhenE true)),
    enumMethod c sliceWhenName [] [] (enumNeedBlockE "slice_when" (enumSliceWhenE false)),
-   enumMethod c chunkName [] [] (enumNeedBlockE "chunk" enumChunkE)] ++ enumChunkProcMethods c
+   enumMethod c chunkName [] [] (enumNeedBlockE "chunk" enumChunkE),
+   enumMethod c sliceBeforeName [cmpA] [enumOptU] enumSliceBeforeE,
+   enumMethod c sliceAfterName [cmpA] [enumOptU] enumSliceAfterE] ++ enumChunkProcMethods c
 
 /-! ### Enumerator（docs/decisions/2026-12-03-enumerator-chunk.md）
 
@@ -6460,7 +6557,9 @@ def enumrKinds : List (String × Bool × Bool) :=
    -- ブロックなしの `reverse_each`（Array・Range・Hash）
    ("reverse_each", false, false),
    -- String の Range のブロックなしの `step(s)`・`% s`（`strStepEnumrM`）
-   ("step", true, false)]
+   ("step", true, false),
+   -- Range のブロックなしの `cycle`・`cycle(n)`（`enumCycleE`。引数を省いたら nil を覚え、`cycle(nil)` と同じく終わらない）
+   ("cycle", true, false)]
 
 /-- `Enumerator.new(recv, meth, arg)` の式（意味論の中だけで使う。`harness/ast.rb` は Ruby の `Enumerator.new` を読まない）。 -/
 def enumrNewE (f : String) (arg : Expr) : Expr := .new "Enumerator" [.self, .sym f, arg]
@@ -7067,7 +7166,7 @@ def builtinEnumBlockNames : String → List String
       "min", "max", "bsearch", "bsearch_index", "combination", "permutation",
       -- docs/decisions/2026-12-13-array-rest.md（`aryRestMethods`）
       "one?", "grep", "grep_v", "each_entry", "rfind", "fill",
-      chunkWhileName, sliceWhenName, chunkName,
+      chunkWhileName, sliceWhenName, chunkName, "%slice_before", "%slice_after",
       -- ブロックを覚える chunk などの本体と、組の配列のメソッド
       "%chunk_p", "%chunk_while_p", "%slice_when_p", "%chunk_y", "%chunk_while_y", "%slice_when_y",
       -- ArithmeticSequence の内部の配列
@@ -7081,7 +7180,9 @@ def builtinEnumBlockNames : String → List String
       -- docs/decisions/2026-12-13-range-minmax-n.md（`rangeMinM`・`rangeMaxM`・`enumEachEntryM`）
       "min", "max", "each_entry",
       -- docs/decisions/2026-12-14-builtin-enum-rest.md（ブロックつきの `sort`）
-      "sort"]
+      "sort",
+      -- docs/decisions/2026-12-15-range-cycle-slice.md
+      "cycle", "%slice_before", "%slice_after"]
   | "Hash" => ["collect", "find_all", "filter_map", "partition", "take_while", "drop_while", "find", "detect", "find_index", "any?", "all?",
       "none?", "min_by", "max_by", "sort_by", "group_by", "uniq", "each_slice", "each_cons", "flat_map", "collect_concat",
       "reverse_each", "each_with_index", "each_with_object", "inject", "reduce", "zip", "minmax", "minmax_by",
@@ -7090,7 +7191,9 @@ def builtinEnumBlockNames : String → List String
       "one?", "grep", "grep_v", "each_entry", "each_key", "each_value", "transform_values", "transform_keys",
       "transform_values!", "transform_keys!",
       -- docs/decisions/2026-12-14-builtin-enum-rest.md（ブロックつきの `sort`）
-      "sort"]
+      "sort",
+      -- docs/decisions/2026-12-15-range-cycle-slice.md
+      "%slice_before", "%slice_after"]
   | _ => []
 
 /-- 組み込みのクラス `c` で、ブロックなしの呼び出しを Enumerable の本体に渡すメソッドの名前。ブロックが要るものは、
@@ -7110,7 +7213,9 @@ def builtinEnumPlainNames : String → List String
       -- docs/decisions/2026-12-13-array-rest.md（`aryRestMethods`）
       "one?", "grep", "grep_v",
       -- docs/decisions/2026-12-14-set.md
-      "to_set"]
+      "to_set",
+      -- docs/decisions/2026-12-15-range-cycle-slice.md（パターンの `slice_before`・`slice_after`）
+      "%slice_before", "%slice_after"]
   | "Range" => ["first", "last", "to_a", "entries", "tally", "uniq", "to_h", "take", "sort", "any?", "all?", "none?", "find_index",
       -- docs/decisions/2026-12-12-range-methods.md（`rangeMoreMethods`）
       "drop", "one?", "grep", "grep_v", "bsearch",
@@ -7120,7 +7225,9 @@ def builtinEnumPlainNames : String → List String
       "each", "map", "select", "filter", "reject", "each_with_index", "each_with_object",
       "%chunk_e", "%chunk_while_e", "%slice_when_e",
       -- ブロックなしの `step` は ArithmeticSequence
-      "step", "to_set"]
+      "step", "to_set",
+      -- docs/decisions/2026-12-15-range-cycle-slice.md
+      "cycle", "%slice_before", "%slice_after"]
   | "Hash" => ["to_a", "entries", "first", "take", "any?", "all?", "none?", "find_index",
       "collect", "find_all", "filter_map", "partition", "take_while", "drop_while", "find", "detect", "min_by", "max_by", "sort_by", "group_by",
       "uniq", "each_slice", "each_cons", "flat_map", "collect_concat", "reverse_each", "each_with_index", "each_with_object", "zip", "minmax", "minmax_by",
@@ -7129,7 +7236,9 @@ def builtinEnumPlainNames : String → List String
       -- docs/decisions/2026-12-13-hash-enum-methods.md（`hashMoreMethods` と Enumerable の本体の `min`・`max`）
       "drop", "one?", "grep", "grep_v", "min", "max",
       -- docs/decisions/2026-12-14-minmax-n-hash-sort.md（ブロックなしの `sort` は `to_a.sort`）
-      "sort", "to_set"]
+      "sort", "to_set",
+      -- docs/decisions/2026-12-15-range-cycle-slice.md
+      "%slice_before", "%slice_after"]
   | _ => []
 
 /-- 組み込みのクラス `c` のメソッド `f` の呼び出し（`blk` はブロックつきか）を Enumerable の本体に渡すか。 -/
@@ -7614,6 +7723,27 @@ def rangeMaxM : MethodDef :=
 def enumEachEntryM (c : String) : MethodDef :=
   enumMethod c "each_entry" [] [] (enumNeedBlockE "each_entry" (.seq (enumEachE (.yield [.var enumX])) .self))
 
+/-- `cycle(n)`（CRuby 4.0.4 の `enum_cycle`。docs/decisions/2026-12-15-range-cycle-slice.md）: ブロックがなければ、`cycle` と n を覚えた
+Enumerator（`RETURN_SIZED_ENUMERATOR` は引数を調べる前）。n を省くか nil なら終わらない（`%k = -1`）。n が 0 以下なら nil。
+1周目は `each` の要素を `%s` にためながら `yield` し、ためた数が 0 なら nil。残りは `while (n < 0 || 0 < --n)` で `%s` を
+前から `yield` する。値は nil。Integer でも nil でもない n（`NUM2LONG` の変換）は意味論の対象外。 -/
+def enumCycleE : Expr :=
+  .ite (.notOp .blockGiven) (enumrNewE "cycle" (.var cmpA))
+    (.ite (.andOp (.notOp (.isA (.var cmpA) "NilClass")) (.notOp (.isA (.var cmpA) "Integer")))
+      (outOfModelE "Enumerable#cycle with a non-Integer count")
+      (.ite (.andOp (.isA (.var cmpA) "Integer") (.binop .le (.var cmpA) (.int 0))) .nil
+        (enumSeqs [.assign enumK (.ite (.isA (.var cmpA) "NilClass") (.int (-1)) (.var cmpA)),
+          .assign enumS (.arr []),
+          enumEachE (.seq (enumPushE enumS (.var enumX)) (.yield [.var enumX])),
+          .assign enumN (.send (.var enumS) "length" []),
+          .ite (.binop .eq (.var enumN) (.int 0)) .nil
+            (.seq (.whileLoop (.orOp (.binop .lt (.var enumK) (.int 0))
+                  (.seq (.assign enumK (.binop .sub (.var enumK) (.int 1))) (.binop .lt (.int 0) (.var enumK))))
+                (.seq (.assign enumI (.int 0))
+                  (.whileLoop (.binop .lt (.var enumI) (.var enumN))
+                    (.seq (.yield [.send (.var enumS) "[]" [.var enumI]]) (.assign enumI (.binop .add (.var enumI) (.int 1)))))))
+              .nil)])))
+
 /-- Integer の Range が自分で定義する（か、Enumerable から使う）メソッドの続き。 -/
 def rangeMoreMethods : Methods :=
   [enumDropM "Range", enumOneM "Range" (enumPatCallE "one?"),
@@ -7621,7 +7751,9 @@ def rangeMoreMethods : Methods :=
    enumGrepM "Range" "grep_v" false (.send (.var cmpA) "===" [.var enumX]),
    enumMethod "Range" "bsearch" [] [] (enumNeedBlockE "bsearch" rangeBsearchE),
    -- docs/decisions/2026-12-13-range-minmax-n.md
-   rangeMinM, rangeMaxM, enumEachEntryM "Range"]
+   rangeMinM, rangeMaxM, enumEachEntryM "Range",
+   -- docs/decisions/2026-12-15-range-cycle-slice.md
+   enumMethod "Range" "cycle" [cmpA] [enumOptU] enumCycleE]
 
 /-! ### Array のブロックをとるメソッドの続き（docs/decisions/2026-12-13-array-rest.md） -/
 
