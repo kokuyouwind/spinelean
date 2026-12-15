@@ -112,6 +112,8 @@ import SpinelSem.FloatLemmas
 import SpinelSem.FloatMoreLemmas
 import SpinelSem.FloatOps
 import SpinelSem.FloatParseOps
+import SpinelSem.FloatPowLemmas
+import SpinelSem.FloatPowOps
 import SpinelSem.FloatQueryLemmas
 import SpinelSem.FloatQueryOps
 import SpinelSem.FloatRangeLastLemmas

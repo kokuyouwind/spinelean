@@ -1,6 +1,7 @@
 import SpinelSem.Syntax
 import SpinelSem.FloatOps
 import SpinelSem.FloatParseOps
+import SpinelSem.FloatPowOps
 import SpinelSem.FloatQueryOps
 import SpinelSem.FormatOps
 import SpinelSem.IntBitOps
@@ -2361,6 +2362,56 @@ def floatDivmodRE (mode : IntMode) (x : Float.Model) (w : Value) : Except Error 
   | .float y => r y
   | w => evalBinOp mode .mod (.float x) w
 
+/-! ## Float の累乗（docs/decisions/2026-12-15-float-pow.md）
+
+CRuby 4.0.4 の numeric.c の `rb_float_pow`・`fix_pow` と、Spinel の `sp_float_pow` を写した。どちらも C の `pow` を呼ぶので、
+値は `floatPowC`（`FloatPowOps.lean`。正しく丸めた値。境目に近い値は意味論の対象外）。 -/
+
+/-- `pow(x, y)` の値。丸めの境目に近くて `pow` の値が決まらなければ意味論の対象外。 -/
+def floatPowVal (x y : Float.Model) : Except Error Value :=
+  match floatPowC x y with
+  | some r => .ok (.float r)
+  | none => .error (.outOfModel "Float ** whose exact value is too close to a rounding boundary (C pow may round it either way)")
+
+/-- 負の底で Complex になる指数（NaN と、整数でない有限の値。無限大は整数として扱う: `round(inf) == inf`）。 -/
+def floatPowFrac (y : Float.Model) : Bool := y.isNaN || (y.isFinite && !floatIsInt y)
+
+/-- `x ** y`（y は Float。`x` は Float か、Integer を変換した値）。CRuby は負の x と整数でない y を Complex にする
+（意味論の対象外）。Spinel は負の x で、静的な型によって `Math::DomainError`（`sp_float_pow`）か NaN（C の `pow`）になり、
+y が整数かどうかを C の `(long long)y` と比べて決めるので int64 に入らない y（無限大・NaN を含む）は未定義の動作になる。
+意味論の Spinel モードは、負の x で y が整数でないか int64 に入らないときを対象外にする。 -/
+def floatPowFloatE (mode : IntMode) (x y : Float.Model) : Except Error Value :=
+  if Float.Model.lt x posZero then
+    match mode with
+    | .cruby => if floatPowFrac y then .error (.outOfModel "Float ** that returns a Complex") else floatPowVal x y
+    | .spinel =>
+      if floatPowFrac y || !y.isFinite || !(cmpIntFloat (-(2 ^ 63)) y != some .gt && cmpIntFloat (2 ^ 63) y == some .gt) then
+        .error (.outOfModel "Float ** with a negative base and an exponent that is not an int64 integer (Spinel)")
+      else floatPowVal x y
+  else floatPowVal x y
+
+/-- `x ** w`（`rb_float_pow`）。Integer の w は double に変換する（`2` だけ CRuby は `x * x`）。2^53 以上の Integer は対象外。 -/
+def floatPowE (mode : IntMode) (x : Float.Model) (w : Value) : Except Error Value :=
+  match w with
+  | .int n =>
+    if mode = .cruby ∧ n = 2 then .ok (.float (x * x))
+    else if n.natAbs < 2 ^ 53 then floatPowVal x (intToFloat n)
+    else .error (.outOfModel "Float ** with an Integer exponent of 2**53 or more")
+  | .float y => floatPowFloatE mode x y
+  | w => evalBinOp mode .div (.float x) w
+
+/-- `n ** y`・`n.pow(y)`（y は Float。CRuby の `fix_pow`）。CRuby は y が 0 なら 1.0、n が 0 なら y < 0 で無限大・ほかは 0.0
+（y が NaN でも）、n が 1 なら 1.0。Spinel は `pow((double)n, y)`。CRuby の Bignum の n は意味論の対象外。 -/
+def intPowFloatE (mode : IntMode) (n : Int) (y : Float.Model) : Except Error Value :=
+  match mode with
+  | .cruby =>
+    if !isFixnum n then .error (.outOfModel "Bignum ** Float")
+    else if isZero y then .ok (.float one)
+    else if n = 0 then .ok (.float (if Float.Model.lt y posZero then Float.Model.inf else posZero))
+    else if n = 1 then .ok (.float one)
+    else floatPowFloatE mode (intToFloat n) y
+  | .spinel => floatPowFloatE mode (intToFloat n) y
+
 /-- Integer の値の、`evalSend` の場合の並びにないメソッド。ほかは `evalUnary`。 -/
 def intSendMore (mode : IntMode) (n : Int) : String → List Value → Except Error Value
   | "positive?", [] => .ok (.bool (decide (0 < n)))
@@ -2410,6 +2461,8 @@ def intSendMore (mode : IntMode) (n : Int) : String → List Value → Except Er
   | "clamp", [lo, hi] => numClampE mode (.int n) lo hi
   | "clamp", [r] => do let (lo, hi) ← clampRangeE "Integer" r; numClampE mode (.int n) lo hi
   | "**", [.int e] | "pow", [.int e] => intPowE mode n e
+  -- docs/decisions/2026-12-15-float-pow.md
+  | "**", [.float y] | "pow", [.float y] => intPowFloatE mode n y
   | "pow", [e, m] => intPowModE n e m
   | "fdiv", [w] => intFdivE n w
   | "to_s", [.int b] => intToSBase n b
@@ -2507,6 +2560,8 @@ def floatSendMore (mode : IntMode) (x : Float.Model) : String → List Value →
   | "modulo", [w] => evalBinOp mode .mod (.float x) w
   | "div", [w] => floatDivE mode x w
   | "remainder", [w] => floatRemainderE mode x w
+  -- docs/decisions/2026-12-15-float-pow.md
+  | "**", [w] => floatPowE mode x w
   -- docs/decisions/2026-12-13-float-arrays.md（`divmod` の商）
   | "%divmod_q", [w] => floatDivmodQE mode x w
   | "%divmod_r", [w] => floatDivmodRE mode x w
@@ -3077,7 +3132,9 @@ def builtinMethodNames : String → List String
       "eql?", "===", "between?", "clamp", "real", "conj", "conjugate", "imag", "imaginary", "real?", "angle", "arg", "phase",
       "numerator", "denominator",
       -- docs/decisions/2026-12-13-float-arrays.md（`divmod` の商と余り。`%` を含む名前は Ruby では定義できない）
-      "%divmod_q", "%divmod_r"]
+      "%divmod_q", "%divmod_r",
+      -- docs/decisions/2026-12-15-float-pow.md
+      "**"]
   | "String" => ["initialize", "length", "[]", "to_i", "inspect", "to_s", "ord", "empty?", "include?", "reverse", "upcase",
       "downcase", "to_sym", "split", "chars",
       -- `succ`・`next`（ブロックつきの `upto` は `stepMoreO`、ブロックなしの `upto` は `primEnumrNames`）
