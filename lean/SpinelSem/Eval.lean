@@ -284,7 +284,8 @@ def excChain : Nat → String → List String
 /-- 組み込みのクラス（再オープンになるのでクラス名にさせない）。 -/
 def reservedClassNames : List String :=
   ["Integer", "String", "NilClass", "TrueClass", "FalseClass", "Object", "BasicObject", "Kernel", "Comparable",
-   "Numeric", "Float", "Symbol", "Array", "Hash", "Class", "Module", "Struct", "Proc", "Range", "Data", "Enumerator", "Set"]
+   "Numeric", "Float", "Symbol", "Array", "Hash", "Class", "Module", "Struct", "Proc", "Range", "Data", "Enumerator", "Set",
+   "Rational", "Complex"]
 
 /-- `Object` から上（`Kernel` は `Object` に include されたモジュール）。 -/
 def objectTail : List String := ["Object", "Kernel", "BasicObject"]
@@ -299,6 +300,8 @@ def classAncestors (c : String) : List String :=
   | "Array" => ["Array", "Enumerable"] ++ objectTail
   | "Hash" => ["Hash", "Enumerable"] ++ objectTail
   | "Set" => ["Set", "Enumerable"] ++ objectTail
+  | "Rational" => ["Rational", "Numeric", "Comparable"] ++ objectTail
+  | "Complex" => ["Complex", "Numeric", "Comparable"] ++ objectTail
   | "Range" => ["Range", "Enumerable"] ++ objectTail
   | "Enumerator" => ["Enumerator", "Enumerable"] ++ objectTail
   | "Struct" => ["Struct", "Enumerable"] ++ objectTail
@@ -312,7 +315,8 @@ def isAV (v : Value) (c : String) : Bool := (classAncestors v.className).contain
 /-- `is_a?` に書ける組み込みのクラスとモジュールの名前（`harness/ast.rb` がこれとプログラムで定義したクラスだけを読む）。 -/
 def builtinClassNames : List String :=
   ["Integer", "Float", "String", "Symbol", "Array", "Hash", "Range", "Proc", "NilClass", "TrueClass", "FalseClass",
-   "Numeric", "Comparable", "Enumerable", "Object", "Kernel", "BasicObject", "Struct", "Data", "Enumerator", "Set"]
+   "Numeric", "Comparable", "Enumerable", "Object", "Kernel", "BasicObject", "Struct", "Data", "Enumerator", "Set",
+   "Rational", "Complex"]
 
 /-- 評価の失敗。
 - `exc`: Ruby の例外（クラス名とメッセージと、StopIteration の `result` の値。3つ目を足した。書かなければ nil）
@@ -1811,6 +1815,56 @@ def excSend1 (c : String) (r : Value) (f : String) (w : Value) : Except Error Va
       | none => .error (.outOfModel "Exception#exception with a message other than nil, a String, an Integer or a Symbol")
   else .error (.outOfModel s!"{c}#{f} with 1 argument(s) is not in the semantics")
 
+/-! ### Rational・Complex の表示（docs/decisions/2026-12-15-rational-complex.md）
+
+Rational は値オブジェクト `.obj "Rational" [("@d", .int 分母), ("@n", .int 分子)]`（既約で分母は正）、Complex は
+`.obj "Complex" [("@im", 虚部), ("@re", 実部)]`（部分は Integer か Rational）。表示は CRuby の `nurat_inspect`・`f_format` と同じ。 -/
+
+/-- Rational の分子と分母。 -/
+def ratParts? : Value → Option (Int × Int)
+  | .obj "Rational" fs =>
+    match fs.lookup "@n", fs.lookup "@d" with
+    | some (.int n), some (.int d) => some (n, d)
+    | _, _ => none
+  | _ => none
+
+/-- Rational の `to_s`（`1/3`）。 -/
+def ratToS (n d : Int) : String := toString n ++ "/" ++ toString d
+
+/-- Complex の部分の符号と、絶対値の表示（`insp` なら `inspect`、そうでなければ `to_s`）。 -/
+def cpxPartAbsS? (insp : Bool) : Value → Option (Bool × String)
+  | .int n => some (n < 0, toString n.natAbs)
+  | v => (ratParts? v).map (fun (n, d) =>
+      let t := ratToS (Int.ofNat n.natAbs) d
+      (n < 0, if insp then "(" ++ t ++ ")" else t))
+
+/-- Complex の部分の表示。 -/
+def cpxPartS? (insp : Bool) (v : Value) : Option String :=
+  (cpxPartAbsS? insp v).map (fun (neg, t) => if neg then "-" ++ t else t)
+
+/-- CRuby の `f_format`: 実部、虚部の符号、虚部の絶対値、（最後が数字でなければ）`*`、`i`。 -/
+def cpxFormat? (insp : Bool) : Value → Option String
+  | .obj "Complex" fs => do
+    let re ← fs.lookup "@re"
+    let im ← fs.lookup "@im"
+    let rs ← cpxPartS? insp re
+    let (neg, t) ← cpxPartAbsS? insp im
+    let star := if (t.toList.getLast?.map Char.isDigit).getD false then "" else "*"
+    pure (rs ++ (if neg then "-" else "+") ++ t ++ star ++ "i")
+  | _ => none
+
+/-- Rational・Complex の `inspect`（`(1/3)`・`(1+2i)`）。ほかの値は none。 -/
+def numObjInspect? (v : Value) : Option String :=
+  match ratParts? v with
+  | some (n, d) => some ("(" ++ ratToS n d ++ ")")
+  | none => (cpxFormat? true v).map (fun t => "(" ++ t ++ ")")
+
+/-- Rational・Complex の `to_s`（`1/3`・`1+2i`）。ほかの値は none。 -/
+def numObjToS? (v : Value) : Option String :=
+  match ratParts? v with
+  | some (n, d) => some (ratToS n d)
+  | none => cpxFormat? false v
+
 /-- Hash の中に置いた値の `inspect`。Integer・true・false・nil・String（ASCII）・Float・Range だけ。
 オブジェクト（配列・Hash・値オブジェクトなど）を値に持つ Hash は意味論の対象外（none）。 -/
 def valInspect? : Value → Option String
@@ -1824,7 +1878,7 @@ def valInspect? : Value → Option String
   | .frange a b x => do pure ((← a.inspect?) ++ (if x then "..." else "..") ++ (← b.inspect?))
   | .sym s => symInspect? s
   -- docs/decisions/2026-12-13-regexp.md: Regexp・MatchData
-  | .obj c fs => reObjInspect? (.obj c fs)
+  | .obj c fs => if c = "Rational" ∨ c = "Complex" then numObjInspect? (.obj c fs) else reObjInspect? (.obj c fs)
   -- docs/decisions/2026-12-13-exception-methods.md
   | .exc c m _ => excInspect? c m
   | _ => none
@@ -2439,6 +2493,19 @@ def intPowFloatE (mode : IntMode) (n : Int) (y : Float.Model) : Except Error Val
 
 /-- Integer の値の、`evalSend` の場合の並びにないメソッド。ほかは `evalUnary`。 -/
 def intSendMore (mode : IntMode) (n : Int) : String → List Value → Except Error Value
+  -- Spinel は Rational を int64 の組、Complex の部分を double で持つ（docs/decisions/2026-12-15-rational-complex.md）。
+  -- Spinel モードでは、計算の途中で int64 をあふれるか double で正確でなくなるかもしれない値を意味論の対象外にする:
+  -- `n.%spinel_small(b)` は |n| < 2^b、`n.%spinel_pow_small(k, b)` は |n|^k < 2^b でなければ対象外（CRuby モードでは nil）
+  | "%spinel_small", [.int b] =>
+    match mode with
+    | .cruby => .ok .nil
+    | .spinel => if n.natAbs < 2 ^ b.toNat then .ok .nil else .error (.outOfModel "a Rational or Complex part this large in Spinel mode")
+  | "%spinel_pow_small", [.int k, .int b] =>
+    match mode with
+    | .cruby => .ok .nil
+    | .spinel =>
+      if k ≤ 64 ∧ n.natAbs ^ k.toNat < 2 ^ b.toNat then .ok .nil
+      else .error (.outOfModel "a Rational power this large in Spinel mode")
   | "positive?", [] => .ok (.bool (decide (0 < n)))
   | "negative?", [] => .ok (.bool (decide (n < 0)))
   | "nonzero?", [] => .ok (if n = 0 then .nil else .int n)
@@ -3204,7 +3271,9 @@ def builtinMethodNames : String → List String
       "magnitude", "next", "ord", "to_i", "to_int", "numerator", "real", "conj", "conjugate", "denominator", "imag",
       "imaginary", "real?", "angle", "arg", "phase", "abs2", "size", "eql?", "===", "between?", "clamp", "**", "pow", "fdiv",
       -- docs/decisions/2026-12-13-int-arrays.md（`divmod` の商。`%` を含む名前は Ruby では定義できない）
-      "%divmod_q"]
+      "%divmod_q",
+      -- docs/decisions/2026-12-15-rational-complex.md（Spinel モードの Rational・Complex の範囲の検査）
+      "%spinel_small", "%spinel_pow_small"]
   | "Float" => ["initialize", "to_f", "to_s", "to_i", "floor", "ceil", "round", "truncate", "inspect", "+@",
       -- docs/decisions/2026-12-11-float-queries.md（`floatSendMore`）
       "abs", "magnitude", "zero?", "positive?", "negative?", "nonzero?", "integer?", "finite?", "infinite?", "nan?", "abs2",
@@ -3930,6 +3999,8 @@ def binopD (mode : IntMode) (inv : String → List Value → St → Outcome Valu
     Outcome Value :=
   match v with
   | .ref "Set" _ => inv (methodKey "Set" op.name) [v, w] st
+  -- Rational・Complex は自分のメソッド（docs/decisions/2026-12-15-rational-complex.md）
+  | .obj c _ => if c = "Rational" ∨ c = "Complex" then inv (methodKey c op.name) [v, w] st else binopO mode op v w st
   | .ref c a =>
     match op.cmpName? with
     | some f =>
@@ -3943,6 +4014,9 @@ def binopD (mode : IntMode) (inv : String → List Value → St → Outcome Valu
     match op, w with
     | .eq, .ref d _ => if cmpClassH st.heap d then inv (methodKey d "==") [w, v] st else binopO mode op v w st
     | .ne, .ref d _ => if cmpClassH st.heap d then inv (methodKey d "!=") [w, v] st else binopO mode op v w st
+    -- 右辺が Rational・Complex なら、右辺の `%rop+` などが左辺を Rational・Complex（Float なら右辺を Float）に直して計算する
+    -- （CRuby の `coerce`）
+    | _, .obj d _ => if d = "Rational" ∨ d = "Complex" then inv (methodKey d ("%rop" ++ op.name)) [w, v] st else binopO mode op v w st
     | _, _ => binopO mode op v w st
   | _ => binopO mode op v w st
 
@@ -4058,6 +4132,8 @@ def putsLinesV? (h : Heap) : Nat → List Nat → Value → Option (List String)
     | .ref "String" a => (strGet h a).map (fun t => [(Value.str t).putsLine])
     -- Struct は `to_s`（= `inspect`）を1行
     | .ref c a => if (structMembersH h c).isSome then (inspectTop? h (.ref c a)).map (fun t => [t]) else none
+    -- Rational・Complex は `to_s` を1行
+    | .obj c fs => if c = "Rational" ∨ c = "Complex" then (numObjToS? (.obj c fs)).map (fun t => [t]) else none
     | v => if v.isObj then none else some [v.putsLine]
 
 /-- `puts v` の行。 -/
@@ -4076,6 +4152,8 @@ def objToS? (h : Heap) : Value → Option String
   | .ref "String" a => strGet h a
   -- Struct の `to_s` は `inspect` と同じ
   | .ref c a => if (structMembersH h c).isSome then inspectTop? h (.ref c a) else none
+  -- Rational・Complex（`1/3`・`1+2i`）
+  | .obj c fs => numObjToS? (.obj c fs)
   | _ => none
 
 /-- `ary.count(x)`: 要素 `e` ごとに `e == x` を左から評価し、真の数を数える（CRuby の `rb_ary_count` は `rb_equal(e, x)`）。
@@ -8681,6 +8759,324 @@ def setTable : Methods :=
   setMethods ++ enumerableMethods "Set" ++ enumMoreMethods "Set" true ++ enumZipMinmaxMethods "Set" ++
     enumSliceWhenMethods "Set" ++ enumExtraMethods "Set" ++ toSetMethods
 
+/-! ### Rational・Complex（docs/decisions/2026-12-15-rational-complex.md）
+
+どちらも値オブジェクト（`.obj`）で、メソッドは意味論の式で書いてこの表に置く（Regexp・Set と同じやり方）。
+`Rational(a, b)`・`Complex(a, b)` は `harness/ast.rb` が `new "Rational"`・`new "Complex"` に読み、初期化が CRuby の
+`nurat_s_convert`・`nucomp_s_convert` と同じ値を作る。引数は Integer と Rational だけ（Float・String などは意味論の対象外）。
+Complex の部分も Integer と Rational だけにする（Float の部分は表示の規則が多いので入れない）。
+左辺が Integer・Float で右辺が Rational・Complex の二項演算は、`binopD` が右辺の `%rop+` などを呼ぶ（CRuby の `coerce`）。 -/
+
+/-- 引数の名前と、本体の中の変数の名前（Ruby のローカル変数の名前にならない）。 -/
+def ratA : Expr := .var cmpA
+def ratN : Expr := .ivar "@n"
+def ratD : Expr := .ivar "@d"
+/-- `Rational(n, d)`。 -/
+def ratNewE (n d : Expr) : Expr := .new "Rational" [n, d]
+/-- `Complex(a, b)`。 -/
+def cpxNewE (a b : Expr) : Expr := .new "Complex" [a, b]
+/-- Integer か Rational か。 -/
+def ratLikeE (e : Expr) : Expr := .orOp (.isA e "Integer") (.isA e "Rational")
+def numE (e : Expr) : Expr := .send e "numerator" []
+def denE (e : Expr) : Expr := .send e "denominator" []
+def ratToFE : Expr := .send .self "to_f" []
+/-- 数でない相手（CRuby は `coerce` を呼んで TypeError）は意味論の対象外。 -/
+def ratOtherE (c : String) : Expr := outOfModelE s!"{c} arithmetic with a value that is not a number"
+def ratM (f : String) (ps : List String) (ds : List Expr) (body : Expr) : MethodDef := enumMethod "Rational" f ps ds body
+def cpxM (f : String) (ps : List String) (ds : List Expr) (body : Expr) : MethodDef := enumMethod "Complex" f ps ds body
+
+/-- Spinel モードで Rational の分子・分母に許す大きさ（2^31 未満なら、2つの積の和が int64 に入る）と、Complex の部分に許す大きさ
+（2^26 未満なら、2つの積の和が double で正確）。CRuby モードでは検査しない（`%spinel_small`）。 -/
+def ratBits : Int := 31
+def cpxBits : Int := 26
+/-- Integer の `e` が Spinel モードで `2 ^ b` 未満でなければ意味論の対象外。 -/
+def spinelSmallE (e : Expr) (b : Int) : Expr := .send e "%spinel_small" [.int b]
+/-- Spinel モードでは意味論の対象外（`1.%spinel_small(0)` は必ず対象外）。 -/
+def spinelOomE : Expr := spinelSmallE (.int 1) 0
+/-- 相手が Integer なら、Spinel モードで Rational の分子に許す大きさか確かめる。 -/
+def ratGuardA : Expr := .ite (.isA ratA "Integer") (spinelSmallE ratA ratBits) .nil
+
+/-- Rational の初期化（`nurat_s_convert` の Integer・Rational の場合）: `a / b` を既約にして、分母を正にする。
+分母が 0 なら ZeroDivisionError。 -/
+def ratCtorE : Expr :=
+  .ite (.andOp (ratLikeE ratA) (ratLikeE (.var cmpB)))
+    (.seq (.assign "%n" (.binop .mul (numE ratA) (denE (.var cmpB))))
+      (.seq (.assign "%d" (.binop .mul (denE ratA) (numE (.var cmpB))))
+        (.ite (.binop .eq (.var "%d") (.int 0)) (.raiseC "ZeroDivisionError" (.str "divided by 0"))
+          (.seq (.ite (.binop .lt (.var "%d") (.int 0))
+                  (.seq (.assign "%n" (.neg (.var "%n"))) (.assign "%d" (.neg (.var "%d")))) .nil)
+            (.seq (.assign "%g" (.send (.var "%n") "%gcd" [.var "%d"]))
+              (.seq (.ivarSet "@n" (.binop .div (.var "%n") (.var "%g")))
+                (.seq (.ivarSet "@d" (.binop .div (.var "%d") (.var "%g")))
+                  (.seq (spinelSmallE ratN ratBits) (.seq (spinelSmallE ratD ratBits) (.var ctorKey))))))))))
+    (outOfModelE "Rational() with an argument that is not an Integer or a Rational")
+
+/-- Rational の `+`・`-`（`op`）: Integer・Rational なら分数の計算、Float なら `to_f` で、Complex なら `Complex(self, 0)` で。 -/
+def ratAddE (op : BinOp) : Expr :=
+  .ite (ratLikeE ratA)
+    (.seq ratGuardA
+      (ratNewE (.binop op (.binop .mul ratN (denE ratA)) (.binop .mul (numE ratA) ratD)) (.binop .mul ratD (denE ratA))))
+    (.ite (.isA ratA "Float") (.opCall op ratToFE ratA)
+      (.ite (.isA ratA "Complex") (.opCall op (cpxNewE .self (.int 0)) ratA) (ratOtherE "Rational")))
+
+/-- Rational の `*`。 -/
+def ratMulE : Expr :=
+  .ite (ratLikeE ratA) (.seq ratGuardA (ratNewE (.binop .mul ratN (numE ratA)) (.binop .mul ratD (denE ratA))))
+    (.ite (.isA ratA "Float") (.opCall .mul ratToFE ratA)
+      (.ite (.isA ratA "Complex") (.opCall .mul (cpxNewE .self (.int 0)) ratA) (ratOtherE "Rational")))
+
+/-- Rational の `/`・`quo`（0 で割ると `Rational()` が ZeroDivisionError）。 -/
+def ratDivE : Expr :=
+  .ite (ratLikeE ratA) (.seq ratGuardA (ratNewE (.binop .mul ratN (denE ratA)) (.binop .mul ratD (numE ratA))))
+    (.ite (.isA ratA "Float") (.opCall .div ratToFE ratA)
+      (.ite (.isA ratA "Complex") (.opCall .div (cpxNewE .self (.int 0)) ratA) (ratOtherE "Rational")))
+
+/-- Spinel モードで、分子・分母の `k` 乗が Rational に許す大きさか確かめる。 -/
+def ratPowGuardE (k : Expr) : Expr :=
+  .seq (.send ratN "%spinel_pow_small" [k, .int ratBits]) (.send ratD "%spinel_pow_small" [k, .int ratBits])
+
+/-- Rational の `**`: Integer（と分母が 1 の Rational）の指数だけ。負の指数は逆数の累乗（0 の負の累乗は ZeroDivisionError）。 -/
+def ratPowE : Expr :=
+  .ite (.andOp (.isA ratA "Rational") (.binop .eq (denE ratA) (.int 1))) (.send .self "**" [numE ratA])
+    (.ite (.isA ratA "Integer")
+      (.ite (.binop .ge ratA (.int 0))
+        (.seq (ratPowGuardE ratA) (ratNewE (.send ratN "**" [ratA]) (.send ratD "**" [ratA])))
+        (.ite (.binop .eq ratN (.int 0)) (.raiseC "ZeroDivisionError" (.str "divided by 0"))
+          (.seq (ratPowGuardE (.neg ratA)) (ratNewE (.send ratD "**" [.neg ratA]) (.send ratN "**" [.neg ratA])))))
+      (outOfModelE "Rational#** with an exponent that is not an Integer"))
+
+/-- Rational の `<=>`。 -/
+def ratCmpE : Expr :=
+  .ite (ratLikeE ratA) (.seq ratGuardA (.send (.binop .mul ratN (denE ratA)) "<=>" [.binop .mul (numE ratA) ratD]))
+    (.ite (.isA ratA "Float") (.send ratToFE "<=>" [ratA])
+      (.ite (.isA ratA "Complex") (.send (cpxNewE .self (.int 0)) "<=>" [ratA]) .nil))
+
+/-- Rational の `==`（数でなければ false）。 -/
+def ratEqE : Expr :=
+  .ite (ratLikeE ratA) (.andOp (.binop .eq ratN (numE ratA)) (.binop .eq ratD (denE ratA)))
+    (.ite (.isA ratA "Float") (.opCall .eq ratToFE ratA)
+      (.ite (.isA ratA "Complex") (.opCall .eq ratA .self) (.bool false)))
+
+/-- `floor`・`ceil`・`truncate`・`round`（引数なし）の値。`round` は 0.5 を 0 から遠いほうへ（`nurat_round_half_up`）。 -/
+def ratFloorE : Expr := .binop .div ratN ratD
+def ratCeilE : Expr := .neg (.binop .div (.neg ratN) ratD)
+def ratRoundE : Expr :=
+  .ite (.binop .lt ratN (.int 0))
+    (.neg (.binop .div (.binop .add (.binop .mul (.neg ratN) (.int 2)) ratD) (.binop .mul ratD (.int 2))))
+    (.binop .div (.binop .add (.binop .mul ratN (.int 2)) ratD) (.binop .mul ratD (.int 2)))
+def ratTruncE : Expr := .ite (.binop .lt ratN (.int 0)) ratCeilE ratFloorE
+
+/-- 桁数つきの丸め（`f_round_common`）: `b = 10 ** n`（Rational）、`Rational(f(self * b), 1) / b`、n < 1 なら Integer にする。 -/
+def ratRoundNE (f : String) : Expr :=
+  .ite (.isA ratA "NilClass") (.send .self ("%" ++ f) [])
+    (.ite (.isA ratA "Integer")
+      (.seq (.send (.int 10) "%spinel_pow_small" [.ite (.binop .ge ratA (.int 0)) ratA (.neg ratA), .int ratBits])
+      (.seq (.assign "%b" (.ite (.binop .ge ratA (.int 0)) (ratNewE (.send (.int 10) "**" [ratA]) (.int 1))
+                              (ratNewE (.int 1) (.send (.int 10) "**" [.neg ratA]))))
+        (.seq (.assign "%s" (.opCall .div (ratNewE (.send (.opCall .mul .self (.var "%b")) ("%" ++ f) []) (.int 1)) (.var "%b")))
+          (.ite (.binop .lt ratA (.int 1)) (.send (.var "%s") "%truncate" []) (.var "%s")))))
+      (.raiseC "TypeError" (.str "not an integer")))
+
+/-- Rational の `div`（`(self / o).floor`）。 -/
+def ratIntDivE : Expr :=
+  .ite (ratLikeE ratA) (.send (.opCall .div .self ratA) "floor" []) (outOfModelE "Rational#div with a Float or another value")
+
+/-- Rational の `fdiv`（`nurat_fdiv`）: 0 なら `to_f / 0.0`、Integer・Rational なら `(self / o).to_f`、Float なら `to_f / o`。 -/
+def ratFdivE : Expr :=
+  .ite (ratLikeE ratA)
+    (.ite (.binop .eq (numE ratA) (.int 0)) (.opCall .div ratToFE (.float 0 0)) (.send (.opCall .div .self ratA) "to_f" []))
+    (.ite (.isA ratA "Float") (.opCall .div ratToFE ratA) (ratOtherE "Rational"))
+
+/-- 左辺が Integer・Float で右辺が Rational（self）の二項演算 `op`。Float なら `to_f`、Integer なら `Rational(左辺, 1)` にして計算する。 -/
+def ratRopM (op : BinOp) : MethodDef :=
+  ratM ("%rop" ++ op.name) [cmpA] []
+    (.ite (.isA ratA "Float") (.opCall op ratA ratToFE) (.opCall op (ratNewE ratA (.int 1)) .self))
+
+/-- Rational のメソッド（CRuby 4.0.4 の rational.c と Numeric・Comparable）。 -/
+def ratMethods : Methods :=
+  [{ name := ctorName "Rational", params := [ctorKey, cmpA, cmpB], defaults := [.int 1], body := ratCtorE },
+   ratM "numerator" [] [] ratN, ratM "denominator" [] [] ratD,
+   ratM "+" [cmpA] [] (ratAddE .add), ratM "-" [cmpA] [] (ratAddE .sub), ratM "*" [cmpA] [] ratMulE,
+   ratM "/" [cmpA] [] ratDivE, ratM "quo" [cmpA] [] ratDivE, ratM "**" [cmpA] [] ratPowE, ratM "pow" [cmpA] [] ratPowE,
+   ratM "%" [cmpA] [] (.opCall .sub .self (.opCall .mul ratA (.send .self "div" [ratA]))),
+   ratM "modulo" [cmpA] [] (.opCall .sub .self (.opCall .mul ratA (.send .self "div" [ratA]))),
+   ratM "div" [cmpA] [] ratIntDivE,
+   ratM "divmod" [cmpA] [] (.arr [.send .self "div" [ratA], .opCall .mod .self ratA]),
+   ratM "remainder" [cmpA] []
+     (.seq (.assign "%z" (.opCall .mod .self ratA))
+       (.ite (.andOp (.notOp (.opCall .eq (.var "%z") (.int 0)))
+               (.orOp (.andOp (.opCall .lt .self (.int 0)) (.opCall .gt ratA (.int 0)))
+                 (.andOp (.opCall .gt .self (.int 0)) (.opCall .lt ratA (.int 0)))))
+         (.opCall .sub (.var "%z") ratA) (.var "%z"))),
+   ratM "fdiv" [cmpA] [] ratFdivE,
+   ratM "-@" [] [] (ratNewE (.neg ratN) ratD), ratM "+@" [] [] .self,
+   ratM "==" [cmpA] [] ratEqE, ratM "<=>" [cmpA] [] ratCmpE,
+   ratM "eql?" [cmpA] [] (.andOp (.isA ratA "Rational") (.opCall .eq .self ratA)),
+   ratM "abs" [] [] (.ite (.binop .lt ratN (.int 0)) (ratNewE (.neg ratN) ratD) .self),
+   ratM "magnitude" [] [] (.ite (.binop .lt ratN (.int 0)) (ratNewE (.neg ratN) ratD) .self),
+   ratM "abs2" [] [] (ratNewE (.binop .mul ratN ratN) (.binop .mul ratD ratD)),
+   ratM "zero?" [] [] (.binop .eq ratN (.int 0)),
+   ratM "nonzero?" [] [] (.ite (.binop .eq ratN (.int 0)) .nil .self),
+   ratM "positive?" [] [] (.binop .gt ratN (.int 0)), ratM "negative?" [] [] (.binop .lt ratN (.int 0)),
+   ratM "finite?" [] [] (.bool true), ratM "infinite?" [] [] .nil, ratM "integer?" [] [] (.bool false),
+   ratM "real?" [] [] (.bool true), ratM "real" [] [] .self, ratM "imag" [] [] (.int 0), ratM "imaginary" [] [] (.int 0),
+   ratM "conj" [] [] .self, ratM "conjugate" [] [] .self,
+   ratM "rect" [] [] (.arr [.self, .int 0]), ratM "rectangular" [] [] (.arr [.self, .int 0]),
+   ratM "arg" [] [] (.ite (.binop .lt ratN (.int 0)) (.send (.int (-1)) "arg" []) (.int 0)),
+   ratM "angle" [] [] (.ite (.binop .lt ratN (.int 0)) (.send (.int (-1)) "arg" []) (.int 0)),
+   ratM "phase" [] [] (.ite (.binop .lt ratN (.int 0)) (.send (.int (-1)) "arg" []) (.int 0)),
+   ratM "polar" [] [] (.arr [.send .self "abs" [], .send .self "arg" []]),
+   ratM "%floor" [] [] ratFloorE, ratM "%ceil" [] [] ratCeilE, ratM "%round" [] [] ratRoundE, ratM "%truncate" [] [] ratTruncE,
+   ratM "floor" [cmpA] [.nil] (ratRoundNE "floor"), ratM "ceil" [cmpA] [.nil] (ratRoundNE "ceil"),
+   ratM "round" [cmpA] [.nil] (ratRoundNE "round"), ratM "truncate" [cmpA] [.nil] (ratRoundNE "truncate"),
+   ratM "to_i" [] [] ratTruncE, ratM "to_int" [] [] ratTruncE,
+   ratM "to_f" [] [] (.send ratN "fdiv" [ratD]),
+   ratM "to_r" [] [] .self, ratM "rationalize" [cmpA] [.nil]
+     (.ite (.isA ratA "NilClass") .self (outOfModelE "Rational#rationalize with an argument")), ratM "to_c" [] [] (cpxNewE .self (.int 0)),
+   ratM "i" [] [] (cpxNewE (.int 0) .self),
+   ratM "coerce" [cmpA] []
+     (.ite (ratLikeE ratA) (.arr [ratNewE ratA (.int 1), .self])
+       (.ite (.isA ratA "Float") (.arr [ratA, ratToFE]) (ratOtherE "Rational"))),
+   ratM "to_s" [] [] (.interp [ratN, .str "/", ratD]),
+   ratM "inspect" [] [] (.interp [.str "(", ratN, .str "/", ratD, .str ")"])] ++
+  [BinOp.add, .sub, .mul, .div, .mod, .lt, .le, .gt, .ge, .eq, .ne].map ratRopM
+
+/-- Complex の部分。 -/
+def cpxRe : Expr := .ivar "@re"
+def cpxIm : Expr := .ivar "@im"
+def cpxReA : Expr := .send ratA "real" []
+def cpxImA : Expr := .send ratA "imaginary" []
+
+/-- Spinel モードの Complex の部分: Rational は意味論の対象外（Spinel は Float にする）、Integer は 2^26 未満。 -/
+def cpxPartGuardE (e : Expr) : Expr := .ite (.isA e "Rational") spinelOomE (spinelSmallE e cpxBits)
+/-- 相手が Integer なら、Spinel モードで Complex の部分に許す大きさか確かめる。 -/
+def cpxGuardA : Expr := .ite (.isA ratA "Integer") (spinelSmallE ratA cpxBits) .nil
+
+/-- Complex の初期化（`nucomp_s_convert` の Integer・Rational の場合。Complex の引数は意味論の対象外）。 -/
+def cpxCtorE : Expr :=
+  .ite (.andOp (ratLikeE ratA) (ratLikeE (.var cmpB)))
+    (.seq (cpxPartGuardE ratA) (.seq (cpxPartGuardE (.var cmpB))
+      (.seq (.ivarSet "@re" ratA) (.seq (.ivarSet "@im" (.var cmpB)) (.var ctorKey)))))
+    (outOfModelE "Complex() with an argument that is not an Integer or a Rational")
+
+/-- Rational の分母が 1 なら Integer にする（`rb_rational_canonicalize`）。 -/
+def ratCanonE (e : Expr) : Expr :=
+  .seq (.assign "%q" e) (.ite (.andOp (.isA (.var "%q") "Rational") (.binop .eq (denE (.var "%q")) (.int 1)))
+    (numE (.var "%q")) (.var "%q"))
+
+/-- Complex の `+`・`-`: Complex なら部分ごと、Integer・Rational なら実部だけ。 -/
+def cpxAddE (op : BinOp) : Expr :=
+  .ite (.isA ratA "Complex") (cpxNewE (.opCall op cpxRe cpxReA) (.opCall op cpxIm cpxImA))
+    (.ite (ratLikeE ratA) (.seq cpxGuardA (cpxNewE (.opCall op cpxRe ratA) cpxIm)) (outOfModelE "Complex arithmetic with a Float or another value"))
+
+/-- Complex の `*`。 -/
+def cpxMulE : Expr :=
+  .ite (.isA ratA "Complex")
+    (cpxNewE (.opCall .sub (.opCall .mul cpxRe cpxReA) (.opCall .mul cpxIm cpxImA))
+      (.opCall .add (.opCall .mul cpxRe cpxImA) (.opCall .mul cpxIm cpxReA)))
+    (.ite (ratLikeE ratA) (.seq cpxGuardA (cpxNewE (.opCall .mul cpxRe ratA) (.opCall .mul cpxIm ratA)))
+      (outOfModelE "Complex arithmetic with a Float or another value"))
+
+/-- 割り算の部分 `x.quo(y)`（Integer・Rational。0 で割ると ZeroDivisionError）。 -/
+def cpxQuoE (x y : Expr) : Expr := ratCanonE (.opCall .div (ratNewE x (.int 1)) y)
+
+/-- Complex の `/`・`quo`（`f_divide` の Float を含まない場合。結果の部分は分母が 1 なら Integer）。
+`(a+bi)/(c+di) = ((ac+bd) + (bc-ad)i) / (c²+d²)` を正確に計算する（CRuby の手順と同じ値になる）。 -/
+def cpxDivE : Expr :=
+  .ite (.isA ratA "Complex")
+    (.seq (.assign "%m" (.opCall .add (.opCall .mul cpxReA cpxReA) (.opCall .mul cpxImA cpxImA)))
+      (cpxNewE (cpxQuoE (.opCall .add (.opCall .mul cpxRe cpxReA) (.opCall .mul cpxIm cpxImA)) (.var "%m"))
+        (cpxQuoE (.opCall .sub (.opCall .mul cpxIm cpxReA) (.opCall .mul cpxRe cpxImA)) (.var "%m"))))
+    (.ite (ratLikeE ratA) (.seq cpxGuardA (cpxNewE (cpxQuoE cpxRe ratA) (cpxQuoE cpxIm ratA)))
+      (outOfModelE "Complex arithmetic with a Float or another value"))
+
+/-- 実部か虚部が正確な 0 か（Integer か Rational の 0）。 -/
+def cpxZeroE (e : Expr) : Expr := .opCall .eq e (.int 0)
+
+/-- Complex の `==`。 -/
+def cpxEqE : Expr :=
+  .ite (.isA ratA "Complex") (.andOp (.opCall .eq cpxRe cpxReA) (.opCall .eq cpxIm cpxImA))
+    (.ite (.orOp (ratLikeE ratA) (.isA ratA "Float")) (.andOp (.opCall .eq cpxRe ratA) (cpxZeroE cpxIm)) (.bool false))
+
+/-- Complex の `<=>`（`nucomp_cmp`）: 虚部がどちらも 0 なら実部を比べ、そうでなければ nil。 -/
+def cpxCmpE : Expr :=
+  .ite (cpxZeroE cpxIm)
+    (.ite (.isA ratA "Complex") (.ite (cpxZeroE cpxImA) (.send cpxRe "<=>" [cpxReA]) .nil)
+      (.ite (.orOp (ratLikeE ratA) (.isA ratA "Float")) (.send cpxRe "<=>" [ratA]) .nil))
+    .nil
+
+/-- Complex の `**`: 0 以上の Integer の指数だけ（掛け算をくり返す）。0 乗は `Complex(1, 0)`。 -/
+def cpxPowE : Expr :=
+  .ite (.andOp (.isA ratA "Integer") (.binop .ge ratA (.int 0)))
+    (.seq (.assign "%p" (cpxNewE (.int 1) (.int 0)))
+      (.seq (.assign "%k" ratA)
+        (.seq (.whileLoop (.binop .gt (.var "%k") (.int 0))
+                (.seq (.assign "%p" (.opCall .mul (.var "%p") .self)) (.assign "%k" (.binop .sub (.var "%k") (.int 1)))))
+          (.var "%p"))))
+    (outOfModelE "Complex#** with an exponent that is not a non-negative Integer")
+
+/-- 虚部が正確な 0 のときだけ実部を `f` で変換し、そうでなければ RangeError（`nucomp_to_i` など）。 -/
+def cpxToRealE (f cls : String) : Expr :=
+  .ite (.andOp (.isA cpxIm "Integer") (.binop .eq cpxIm (.int 0))) (.send cpxRe f [])
+    (.raiseC "RangeError" (.interp [.str "can't convert ", .send .self "to_s" [], .str (" into " ++ cls)]))
+
+/-- 虚部の符号（`f_format`）。 -/
+def cpxSignE : Expr := .ite (.opCall .lt cpxIm (.int 0)) (.str "-") (.str "+")
+
+/-- 左辺が Integer・Float で右辺が Complex（self）の二項演算 `op`: `Complex(左辺, 0)` にして計算する（Float は意味論の対象外）。 -/
+def cpxRopM (op : BinOp) : MethodDef :=
+  cpxM ("%rop" ++ op.name) [cmpA] []
+    (.ite (.isA ratA "Integer") (.opCall op (cpxNewE ratA (.int 0)) .self)
+      (outOfModelE "Complex arithmetic with a Float"))
+
+/-- Complex のメソッド（CRuby 4.0.4 の complex.c と Numeric）。 -/
+def cpxMethods : Methods :=
+  [{ name := ctorName "Complex", params := [ctorKey, cmpA, cmpB], defaults := [.int 0], body := cpxCtorE },
+   cpxM "real" [] [] cpxRe, cpxM "imaginary" [] [] cpxIm, cpxM "imag" [] [] cpxIm,
+   cpxM "rectangular" [] [] (.arr [cpxRe, cpxIm]), cpxM "rect" [] [] (.arr [cpxRe, cpxIm]),
+   cpxM "+" [cmpA] [] (cpxAddE .add), cpxM "-" [cmpA] [] (cpxAddE .sub), cpxM "*" [cmpA] [] cpxMulE,
+   cpxM "/" [cmpA] [] cpxDivE, cpxM "quo" [cmpA] [] cpxDivE, cpxM "**" [cmpA] [] cpxPowE,
+   cpxM "-@" [] [] (cpxNewE (.send cpxRe "-@" []) (.send cpxIm "-@" [])), cpxM "+@" [] [] .self,
+   cpxM "conjugate" [] [] (cpxNewE cpxRe (.send cpxIm "-@" [])), cpxM "conj" [] [] (cpxNewE cpxRe (.send cpxIm "-@" [])),
+   cpxM "abs2" [] [] (.opCall .add (.opCall .mul cpxRe cpxRe) (.opCall .mul cpxIm cpxIm)),
+   cpxM "==" [cmpA] [] cpxEqE, cpxM "!=" [cmpA] [] (.notOp cpxEqE), cpxM "<=>" [cmpA] [] cpxCmpE,
+   cpxM "eql?" [cmpA] []
+     (.andOp (.isA ratA "Complex") (.andOp (.send cpxRe "eql?" [cpxReA]) (.send cpxIm "eql?" [cpxImA]))),
+   cpxM "real?" [] [] (.bool false), cpxM "integer?" [] [] (.bool false),
+   cpxM "finite?" [] [] (.bool true), cpxM "infinite?" [] [] .nil,
+   cpxM "zero?" [] [] (.andOp (cpxZeroE cpxRe) (cpxZeroE cpxIm)),
+   cpxM "nonzero?" [] [] (.ite (.andOp (cpxZeroE cpxRe) (cpxZeroE cpxIm)) .nil .self),
+   cpxM "denominator" [] [] (.send (denE cpxRe) "lcm" [denE cpxIm]),
+   cpxM "numerator" [] []
+     (.seq (.assign "%d" (.send (denE cpxRe) "lcm" [denE cpxIm]))
+       (cpxNewE (.binop .mul (numE cpxRe) (.binop .div (.var "%d") (denE cpxRe)))
+         (.binop .mul (numE cpxIm) (.binop .div (.var "%d") (denE cpxIm))))),
+   cpxM "to_i" [] [] (cpxToRealE "to_i" "Integer"), cpxM "to_int" [] [] (cpxToRealE "to_i" "Integer"),
+   cpxM "to_f" [] [] (cpxToRealE "to_f" "Float"), cpxM "to_r" [] [] (cpxToRealE "to_r" "Rational"),
+   cpxM "to_c" [] [] .self,
+   cpxM "to_s" [] [] (.interp [.send cpxRe "to_s" [], cpxSignE, .send (.send cpxIm "abs" []) "to_s" [], .str "i"]),
+   cpxM "inspect" [] []
+     (.interp [.str "(", .send cpxRe "inspect" [], cpxSignE, .send (.send cpxIm "abs" []) "inspect" [],
+       .ite (.isA cpxIm "Rational") (.str "*") (.str ""), .str "i)"])] ++
+  [BinOp.add, .sub, .mul, .div, .eq, .ne].map cpxRopM
+
+/-- Integer の Rational・Complex を作るメソッド（`to_r`・`rationalize`・`quo`・`i`・`to_c`）と、Integer・Float の `-@`。 -/
+def intRatMethods : Methods :=
+  [enumMethod "Integer" "to_r" [] [] (ratNewE .self (.int 1)),
+   enumMethod "Integer" "rationalize" [cmpA] [.nil] (ratNewE .self (.int 1)),
+   enumMethod "Integer" "quo" [cmpA] []
+     (.ite (ratLikeE ratA) (ratNewE .self ratA)
+       (.ite (.isA ratA "Float") (.send .self "fdiv" [ratA])
+         (.ite (.isA ratA "Complex") (.opCall .div (cpxNewE .self (.int 0)) ratA) (ratOtherE "Integer")))),
+   enumMethod "Integer" "i" [] [] (cpxNewE (.int 0) .self),
+   enumMethod "Integer" "to_c" [] [] (cpxNewE .self (.int 0)),
+   -- `harness/ast.rb` は Rational・Complex を使うプログラムの `-x` を `x.-@` に読む
+   enumMethod "Integer" "-@" [] [] (.neg .self), enumMethod "Float" "-@" [] [] (.neg .self)]
+
+/-- Rational・Complex の表（自分のメソッドが先で、Rational の `<` などは Comparable の本体）。 -/
+def ratCpxTable : Methods :=
+  ratMethods ++ comparableMethods "Rational" ++ cpxMethods ++ intRatMethods
+
 /-- 組み込みのクラスの Enumerable の本体の表。 -/
 def builtinEnumTable : Methods :=
   builtinEnumMethods "Array" ++ builtinEnumMethods "Range" ++ builtinEnumMethods "Hash" ++
@@ -8703,7 +9099,9 @@ def builtinEnumTable : Methods :=
     -- Regexp・MatchData
     regexpMethods ++ matchDataMethods ++ encodingMethods ++
     -- Set（docs/decisions/2026-12-14-set.md）
-    setTable
+    setTable ++
+    -- Rational・Complex（docs/decisions/2026-12-15-rational-complex.md）
+    ratCpxTable
 
 /-- 名前 `f` の呼び出し先を組み込みのクラスの Enumerable の本体から探す。`blockName g` の形ならブロックつき（`true`）。 -/
 def builtinEnumTarget? (f : String) : Option (MethodDef × Bool) :=

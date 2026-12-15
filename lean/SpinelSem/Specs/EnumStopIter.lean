@@ -160,7 +160,7 @@ theorem diffsL_succ (xs : List Int) (i : Nat) (hi : i + 1 < xs.length) :
     List.getElem?_eq_getElem (Nat.lt_of_succ_lt hi)]
 
 set_option maxRecDepth 4000 in
-set_option maxHeartbeats 800000 in
+set_option maxHeartbeats 1600000 in
 /-- **`pair_diffs` の仕様**: 整数の配列 `xs`（番地 `pa`）について、`pair_diffs(xs)` はとなりどうしの差 `xs[j + 1] - xs[j]` を並べた
 新しい配列を返す（ブロックの最後の回の `e.next` が StopIteration を起こし、`rescue` が捕まえる）。出力は変えない。前提は、差が
 整数のモードに収まること、要素の数が繰り返しの上限より小さいこと（Spinel モードでは位置が Integer に収まること）。 -/

@@ -72,8 +72,7 @@ theorem plainKey_nil {v : Value} (hv : PlainKey v) (H : Heap) : isAVH H v "NilCl
 theorem plainKey_eq {v w : Value} (hv : PlainKey v) (hw : PlainKey w) (call : Callee) (c : Ctx) (st : St) :
     binopM call .eq w v c st = (.ok (.bool (decide (w = v))), st) := by
   rcases hw with ⟨n, rfl⟩ | ⟨b, rfl⟩ | ⟨s, rfl⟩
-  · rw [binopM_int _ _ _ _ (plainKey_notRef hv)]
-    rcases hv with ⟨m, rfl⟩ | ⟨b', rfl⟩ | ⟨s', rfl⟩ <;>
+  · rcases hv with ⟨m, rfl⟩ | ⟨b', rfl⟩ | ⟨s', rfl⟩ <;> rw [binopM_int _ _ _ _ (plainKey_notRef (by simp [PlainKey]))] <;>
       simp [binop, binopO, evalBinOp, intBinOp, liftE, Value.isObj]
   · rw [binopM_bool]
     rcases hv with ⟨m, rfl⟩ | ⟨b', rfl⟩ | ⟨s', rfl⟩ <;>
