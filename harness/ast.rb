@@ -666,7 +666,7 @@ module SpinelAst
       node.compact_child_nodes.each { |c| analyze(c, scopes + [[node, true]]) }
     when Prism::CallNode
       # `x.chunk { ... }.to_a` の chunk は Proc にしない（読み替え）
-      @slice_to_a[node.receiver] = true if slice_when_to_a?(node)
+      @slice_to_a[unparen(node.receiver)] = true if slice_when_to_a?(node)
       ([node.receiver, node.arguments]).each { |c| analyze(c, scopes) }
       if node.block.is_a?(Prism::BlockNode)
         node.block.compact_child_nodes.each { |c| analyze(c, scopes + [[node.block, proc_call?(node)]]) }
@@ -2317,9 +2317,16 @@ module SpinelAst
     { t: "send_block", recv:, name:, args:, params: b[:params], locals: b[:locals], body: b[:body] }
   end
 
+  # `(e)`（括弧の中が式1つ）なら e、ほかはそのまま（`(x.slice_before(2)).to_a` を `x.slice_before(2).to_a` と同じに読む）
+  def unparen(node)
+    return node unless node.is_a?(Prism::ParenthesesNode) && node.body.is_a?(Prism::StatementsNode) && node.body.body.size == 1
+
+    unparen(node.body.body[0])
+  end
+
   # `chunk_while`・`slice_when` に `to_a` をつけた形か。`slice_before`・`slice_after` はブロックの形と、引数1つでブロックのない形
   def slice_when_to_a?(node)
-    r = node.receiver
+    r = unparen(node.receiver)
     return false unless node.name == :to_a && node.arguments.nil? && node.block.nil? && r.is_a?(Prism::CallNode) &&
                         r.receiver && !r.safe_navigation?
 
@@ -2335,7 +2342,7 @@ module SpinelAst
   # `x.chunk_while { |a, b| ... }.to_a` を `x.%chunk_while { |a, b| ... }` に読む。ブロックは CRuby では Proc になって
   # Enumerator から呼ばれるので、本体の `break` は LocalJumpError（Spinel はコンパイルを拒む）。`break` と `return` は読まない
   def slice_when_call(node)
-    r = node.receiver
+    r = unparen(node.receiver)
     raise Unsupported, "#{r.name} on a constant (#{loc(r)})" if class_receiver?(r.receiver)
     recv = expr(r.receiver)
     # パターンの `x.slice_before(pat).to_a` は `x.%slice_before(pat)`

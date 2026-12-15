@@ -162,10 +162,13 @@ module Gen
         src = src.sub(/^p\((.*)\)\n\z/) { "p((#{$1}).to_a)\n" }
         o1 = try(src)
       end
-      # ブロックの形は、ブロックが実際に呼ばれるものだけを使う（Enumerator を返すものは to_a したあとで確かめる）
+      # ブロックの形は、ブロックが実際に呼ばれるものだけを使う（Enumerator を返すものは to_a したあとで確かめる）。
+      # 印をつけるのは最後の `{ |...| `（呼び出しにつけたブロック。引数の `proc { }` より後ろにある）
       if kind == "block"
         $blk_called = false
-        next if try(src.sub(/\{ \|([^|]*)\| /) { "{ |#{$1}| $blk_called = true; " }).nil? || !$blk_called
+        i = src.rindex("{ |") or next
+        j = src.index("| ", i + 3) or next
+        next if try(src[0...j + 2] + "$blk_called = true; " + src[j + 2..]).nil? || !$blk_called
       end
       next if o1.nil? || o1.empty? || o1.size > 400 || o1.match?(/0x\h|#<Enumerator|#<Proc|#<Method|#<Thread/)
       next unless try(src) == o1
