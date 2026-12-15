@@ -8,6 +8,7 @@
 基本	Struct.new	core_struct.rb
 基本	alias	core_alias.rb
 基本	モジュールの定数（M::K）	core_modconst.rb
+基本	Float・Math の定数（Float::INFINITY・Math::PI など）	core_floatconst.rb
 基本	組み込みクラスを開く	core_openclass.rb
 制御	if / elsif / else	cf_if.rb
 制御	unless	cf_unless.rb
