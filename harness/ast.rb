@@ -353,6 +353,17 @@ module SpinelAst
     end
   end
 
+  NUM_MAKERS = %i[Rational Complex to_r to_c quo i].freeze
+
+  def num_node?(node)
+    return false if node.nil?
+    return true if node.is_a?(Prism::RationalNode) || node.is_a?(Prism::ImaginaryNode)
+    return true if node.is_a?(Prism::CallNode) && NUM_MAKERS.include?(node.name)
+    return true if node.is_a?(Prism::ConstantReadNode) && %i[Rational Complex].include?(node.name)
+
+    node.compact_child_nodes.any? { num_node?(_1) }
+  end
+
   def read_program(source, path)
     result = Prism.parse(source, filepath: path)
     raise Unsupported, "parse error: #{result.errors.map(&:message).join('; ')}" unless result.success?
@@ -361,9 +372,9 @@ module SpinelAst
     stmts = root.statements.body
     # docs/decisions/2026-12-14-set.md: Set を使うプログラムでは、比較の演算子と `+`・`-` を左辺のメソッドの呼び出し（op_call）に読む
     @uses_set = source.b.match?(/\bSet\b|\bto_set\b/n)
-    # docs/decisions/2026-12-15-rational-complex.md: Rational・Complex を使うかもしれないプログラムでは、算術と比較の演算子を
-    # op_call に、`-x` を `x.-@` に読む（Integer・Float どうしでは同じ値になる）
-    @uses_num = source.b.match?(/\b(Rational|Complex|to_r|to_c|quo|rationalize)\b|\.i\b|\d[ri]\b/n)
+    # docs/decisions/2026-12-15-rational-complex.md: Rational・Complex を作るかもしれないプログラム（コメントは見ない）では、
+    # 算術と比較の演算子を op_call に、`-x` を `x.-@` に読む（Integer・Float どうしでは同じ値になる）
+    @uses_num = num_node?(root)
     # docs/decisions/2026-12-02-data-module.md: トップレベルの `module M ... end`。名前から、本体のノード
     @module_defs = {}
     stmts.grep(Prism::ModuleNode).each do |m|

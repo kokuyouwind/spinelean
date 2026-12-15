@@ -24,7 +24,7 @@ Value・HeapObj・Expr に構成子は足していない。評価の規則（`ev
 - 左辺が Rational・Complex なら、`binopD` が左辺のメソッド（`Rational#+` など）を呼ぶ
 - 左辺が Integer・Float で右辺が Rational・Complex なら、`binopD` が右辺の `%rop+` などを呼び、左辺を `Rational(左辺, 1)`
   （Float なら右辺を `to_f`）・`Complex(左辺, 0)` にして計算する（CRuby の `coerce` と同じ値）
-- `harness/ast.rb` は、`Rational`・`Complex`・`to_r`・`to_c`・`quo`・`rationalize`・`.i`・`3r`・`2i` を含むプログラムで
+- `harness/ast.rb` は、`Rational`・`Complex`・`to_r`・`to_c`・`quo`・`i` の呼び出しか `3r`・`2i` を含むプログラム（コメントは見ない）で
   `+ - * / % < <= > >= == !=` を `op_call` に、`-x` を `x.-@` に読む（Integer・Float どうしでは `binop`・`neg` と同じ値）
 
 ## 入れたもの
