@@ -14,5 +14,5 @@ spinelean: tests/spinelean/struct_retry.rb は spinelean の Ruby の外です�
       18 |   Struct.new(:z)
   26 行目: `retry` は `rescue` の節の本体（ブロック・proc・メソッドの定義の中を除く）にだけ書けます
       26 |       retry
-  spinelean の Ruby で書けるものと書き換え方は docs/spinelean-getting-started.md（入門）と「Ruby の文法と Lean での意味」の対応表を見てください
+  spinelean の Ruby で書けるものと書き換え方は docs/spinelean-getting-started.md（入門）と、対応状況の一覧 docs/coverage/features.md を見てください
 exit=1

@@ -16,5 +16,5 @@ spinelean: tests/spinelean/module_comparable.rb は spinelean の Ruby の外で
   38 行目: `A::B` の形の定数（`File::SEPARATOR` など。Float の定数と `Math::PI`・`Math::E` は書けます）は、モジュール・クラス `M` の本体で代入した定数の `M::K` だけ書けます
       38 |   Shapes::MISSING
          → トップレベルに `LIMIT = 10` のように代入した定数か、モジュール・クラスの本体で代入した定数を使ってください
-  spinelean の Ruby で書けるものと書き換え方は docs/spinelean-getting-started.md（入門）と「Ruby の文法と Lean での意味」の対応表を見てください
+  spinelean の Ruby で書けるものと書き換え方は docs/spinelean-getting-started.md（入門）と、対応状況の一覧 docs/coverage/features.md を見てください
 exit=1

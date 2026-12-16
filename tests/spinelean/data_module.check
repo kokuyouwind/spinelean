@@ -17,5 +17,5 @@ spinelean: tests/spinelean/data_module.rb は spinelean の Ruby の外です（
   30 行目: インスタンス変数に代入するモジュール `Util` は、Data のクラスに include できません
       30 | Size = Data.define(:n) do
          → ふつうのクラスにしてください
-  spinelean の Ruby で書けるものと書き換え方は docs/spinelean-getting-started.md（入門）と「Ruby の文法と Lean での意味」の対応表を見てください
+  spinelean の Ruby で書けるものと書き換え方は docs/spinelean-getting-started.md（入門）と、対応状況の一覧 docs/coverage/features.md を見てください
 exit=1

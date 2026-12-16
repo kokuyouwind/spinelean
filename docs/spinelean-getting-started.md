@@ -1,5 +1,7 @@
 # はじめての spinelean の Ruby
 
+[English](spinelean-getting-started.en.md) | 日本語
+
 spinelean の Ruby は、CRuby と Spinel の両方で動く Ruby のサブセット。このサブセットで書いた Ruby ファイルについて、「このファイルを実行すると、こう出力する」という定理と、メソッドごとの仕様を示す定理を Lean で証明できる。
 この文書は、通常の Ruby コードを spinelean の Ruby に通すまでの手引き。仕様証明の書き方は [spinelean-spec-guide.md](spinelean-spec-guide.md)、何が証明済みで何を信頼しているかは [trust-boundary.md](trust-boundary.md)。
 
@@ -31,7 +33,7 @@ spinelean: tests/spinelean/many_problems.rb は spinelean の Ruby の外です�
 
 ## 2. 書けるもの（おおまかに）
 
-細かい対応は「Ruby の文法と Lean での意味」の対応表（Artifact）と `docs/decisions/` を参照する。
+細かい対応は対応状況の一覧 [`docs/coverage/features.md`](coverage/features.md) と `docs/decisions/` を参照する。
 
 - 値: Integer（CRuby は多倍長、Spinel は int64）、Float、String（ASCII）、Symbol（`:name` 形式）、`true` / `false` / `nil`、Array、Hash（キーは Integer・String・Symbol・nil・true・false・Float。Float は NaN と -0.0 を除く）、Range（`a..b`・`a...b`）
 - 式と文: ローカル変数、トップレベル定数（`LIMIT = 10` のように1回だけ代入し、メソッド内からも読める）、多重代入（`a, b = b, a + b`・`a, b = xs`。左辺はローカル変数・インスタンス変数・クラス変数で、式の結果を使わない位置に限る）、複合代入（`+=` など、`||=`）、`if` / `unless` / `elsif` / 三項演算子 / 後置の `if`・`unless`、`case/when`（値と範囲）、`while` / `until` / `begin ... end while`、`for x in c`（`for a, b in c` も）、`&&` / `||` / `!`、単項の `-x`・`+x`（Integer・Float・String。`s = +""` の形も）・`~n`（Integer）、安全参照 `x&.m(...)`、式展開 `"#{x}"`、グローバル変数 `$count`（代入の前は nil。`$stdout`・`$0` など Ruby があらかじめ定めるものは除く）

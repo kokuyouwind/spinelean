@@ -147,8 +147,13 @@ module SpinelAst
   NUM_OPS = %w[+ - * / % < <= > >= == !=].freeze
   # docs/decisions/2026-12-14-set-rest.md: Set#merge は引数を4つまで持つ（意味論の setMethods。可変長引数はない）
   SET_MERGE_MAX_ARGS = 4
+  # docs/decisions/2026-12-16-time-utc.md: Time（UTC）が持つメソッド（意味論の timeMethods）。`Time.at(n)`・`Time.utc(...)` は
+  # `nil.%time_at(...)`・`nil.%time_utc(...)` に読む。utc・gmtime は受け手を書き換える（受け手が呼び出しの値なら `%getutc`）
+  TIME_SENDS = %w[year mon month day mday hour min sec wday yday sunday? monday? tuesday? wednesday? thursday? friday? saturday?
+                  usec nsec subsec tv_sec tv_usec tv_nsec zone utc gmtime getutc getgm gmt? utc? utc_offset gmt_offset gmtoff
+                  dst? isdst ctime asctime iso8601 xmlschema].freeze
   BUILTIN_ENUM_SENDS = (ENUMERABLE_METHODS + %w[index delete] + ARRAY_BLOCK_METHODS + RANGE_ENUM_METHODS + HASH_BLOCK_METHODS +
-                        ARRAY_REST_METHODS + ARRAY_MORE_METHODS + SET_SENDS + RAT_SENDS).freeze
+                        ARRAY_REST_METHODS + ARRAY_MORE_METHODS + SET_SENDS + RAT_SENDS + TIME_SENDS).freeze
   # ブロックつきで読む組み込みメソッド（docs/decisions/2026-11-30-heap-array-block.md ほか）
   # docs/decisions/2026-12-12-string-blocks.md: String の each_byte から gsub まで（意味論の strValBlockO・strBlockO）
   # each_grapheme_cluster・grapheme_clusters は docs/decisions/2026-12-13-string-misc.md
@@ -407,6 +412,8 @@ module SpinelAst
     stmts = root.statements.body
     # docs/decisions/2026-12-14-set.md: Set を使うプログラムでは、比較の演算子と `+`・`-` を左辺のメソッドの呼び出し（op_call）に読む
     @uses_set = source.b.match?(/\bSet\b|\bto_set\b/n)
+    # docs/decisions/2026-12-16-time-utc.md: Time を使うプログラムも同じ（Time の `+`・`-`・比較は左辺のメソッド）
+    @uses_time = source.b.match?(/\bTime\b/n)
     # docs/decisions/2026-12-15-rational-complex.md: Rational・Complex を作るかもしれないプログラム（コメントは見ない）では、
     # 算術と比較の演算子を op_call に、`-x` を `x.-@` に読む（Integer・Float どうしでは同じ値になる）
     @uses_num = num_node?(root)
@@ -3020,6 +3027,11 @@ module SpinelAst
           return { t: "new", class: "Set", args: args }
         end
       end
+      # docs/decisions/2026-12-16-time-utc.md: `Time.at(...)`・`Time.utc(...)`・`Time.gm(...)` は内部のメソッド `nil.%time_at(...)`・
+      # `nil.%time_utc(...)`（レシーバの nil は何もしないので、評価の順は引数だけ）
+      if node.receiver.name == :Time && !@class_names.include?("Time") && %w[at utc gm].include?(name) && node.block.nil? && !args.empty?
+        return { t: "send", recv: { t: "nil" }, name: (name == "at" ? "%time_at" : "%time_utc"), args: args }
+      end
       raise Unsupported, "constant method #{node.receiver.name}.#{name} (#{loc(node)})" unless name == "new"
       # 意味論の Enumerator は組み込みのメソッドがブロックなしで作るものだけ（`Enumerator.new { |y| ... }` は読まない）
       raise Unsupported, "Enumerator.new (#{loc(node)})" if node.receiver.name == :Enumerator
@@ -3090,7 +3102,7 @@ module SpinelAst
     end
     if BINOPS.include?(name) && args.size == 1
       # Comparable を include するクラスがあるプログラムでは、比較の演算子を左辺のメソッドの呼び出しとして読む
-      { t: (@comparable && CMP_OPS.include?(name)) || (@uses_set && SET_OPS.include?(name)) ||
+      { t: (@comparable && CMP_OPS.include?(name)) || ((@uses_set || @uses_time) && SET_OPS.include?(name)) ||
            (@uses_num && NUM_OPS.include?(name)) ? "op_call" : "binop", op: name, lhs: recv, rhs: args[0] }
     elsif name == "-@" && args.empty?
       @uses_num ? { t: "send", recv: recv, name: "-@", args: [] } : { t: "neg", arg: recv }
@@ -3099,6 +3111,10 @@ module SpinelAst
       # 文字列のリテラルに直接書いた `+"..."` は、書き換えできる新しい String（リテラルは凍結しているので CRuby も Spinel も
       # 複製を返し、式展開の結果はほかから指されていないので複製と区別できない）。docs/decisions/2026-12-07-mutable-string.md
       { t: "send", recv: recv, name: "%str_new", args: [] }
+    elsif %w[utc gmtime].include?(name) && args.empty? && node.receiver.is_a?(Prism::CallNode) && @uses_time &&
+          !@class_methods.include?(name)
+      # `Time.at(0).utc` のように受け手が呼び出しの値なら、書き換える先は誰も持っていないので UTC の新しい値と同じ
+      { t: "send", recv: recv, name: "%getutc", args: [] }
     elsif INTROSPECT_SENDS.include?(name)
       # ユーザーのクラスのオブジェクトの `respond_to?(m)`・`__send__(m, ...)`・`send(m, ...)`（意味論の objIntrospectO。
       # docs/decisions/2026-12-16-object-introspect.md）。`private` のあるプログラムでは respond_to? を読まない（private は false）
