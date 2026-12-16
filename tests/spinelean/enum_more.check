@@ -1,9 +1,9 @@
 spinelean: tests/spinelean/enum_more.rb は spinelean で読めます
   メソッド: (なし)
   クラス: Sized
-  意味論（CRuby モード）: 意味論の対象外: Enumerable#each_slice in a class that defines size（23 行目の文を実行している途中）
-      23 | s.each_slice(2) { |a| p a }
-  意味論（Spinel モード）: 意味論の対象外: Enumerable#each_slice in a class that defines size（23 行目の文を実行している途中）
-      23 | s.each_slice(2) { |a| p a }
+  意味論（CRuby モード）: 意味論の対象外: Enumerable#each_slice without a block (an Enumerator)（23 行目の文を実行している途中）
+      23 | p s.each_slice(2).to_a
+  意味論（Spinel モード）: 意味論の対象外: Enumerable#each_slice without a block (an Enumerator)（23 行目の文を実行している途中）
+      23 | p s.each_slice(2).to_a
 spinelean: CRuby モードで挙動が定まらないので、bin/spinelean add で全体の出力の定理を作れません
 exit=1
