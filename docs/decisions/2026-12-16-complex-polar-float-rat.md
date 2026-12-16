@@ -52,7 +52,7 @@ CRuby は `(3.0+4i)`）。
 
 - `x.rationalize` は引数がないときだけ読む（`Float#rationalize(String)` が引数の `abs` を問い合わせるので、引数つきも読むと `abs` をトップレベルに
   定義できなくなる。tables-check）
-- Float の `to_r`・`rationalize` を開ける組み込みのクラスの名前の表（`OPEN_CLASSES["Float"]`）に足した
+- Float の `to_r` を開ける（`rationalize` は表の方法で足したので入れていない）組み込みのクラスの名前の表（`OPEN_CLASSES["Float"]`）に足した
 
 ## テスト
 
