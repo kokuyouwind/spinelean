@@ -7,7 +7,7 @@
 | | 割合 | | 🟢 | 🟡 | 🔴 | ⚪ |
 | --- | ---: | --- | ---: | ---: | ---: | ---: |
 | 文法要素 | 79.3% | `████████░░` | 67 | 0 | 18 | 2 |
-| クラスとメソッド | 81.5% | `████████░░` | 993 | 30 | 218 | 157 |
+| クラスとメソッド | 82.1% | `████████░░` | 1000 | 27 | 214 | 157 |
 
 ## 文法要素
 
@@ -219,7 +219,7 @@
 | MatchData | 92.0% | `█████████░` | 22 | 0 | 2 | 1 |
 | Complex | 77.1% | `████████░░` | 27 | 0 | 8 | 8 |
 | Rational | 95.3% | `██████████` | 57 | 0 | 2 | 3 |
-| Set | 91.5% | `█████████░` | 98 | 4 | 4 | 3 |
+| Set | 99.2% | `██████████` | 105 | 1 | 0 | 3 |
 | Time | 0.0% | `░░░░░░░░░░` | 0 | 0 | 61 | 8 |
 | StringIO | 0.0% | `░░░░░░░░░░` | 0 | 0 | 78 | 30 |
 | Math | 37.5% | `████░░░░░░` | 8 | 0 | 15 | 3 |
@@ -1373,7 +1373,7 @@
 
 </details>
 
-<details><summary><b>Set</b> 91.5% <code>█████████░</code></summary>
+<details><summary><b>Set</b> 99.2% <code>██████████</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -1401,10 +1401,10 @@
 | `collect!` | 🟢 済 | 1 / 1 |  |
 | `collect_concat` | 🟢 済 | 1 / 1 |  |
 | `compact` | 🟢 済 | 1 / 1 |  |
-| `compare_by_identity` | ⚪ Spinel で動かず | 0 / 0 | `p(x.compare_by_identity)` Spinel: コンパイルできない: spinel: /home/user/spinelean/build/feature-probe/p1128_0.rb:1: a value  |
+| `compare_by_identity` | ⚪ Spinel で動かず | 0 / 0 | `p(x.compare_by_identity)` Spinel: コンパイルできない: spinel: /home/user/spinelean/build/feature-probe/p24_0.rb:1: a value wh |
 | `compare_by_identity?` | 🟢 済 | 1 / 1 |  |
 | `count` | 🟢 済 | 3 / 3 |  |
-| `cycle` | 🔴 未 | 0 / 2 | `p((x.cycle(2)).to_a)` 意味論の対象外 |
+| `cycle` | 🟢 済 | 2 / 2 |  |
 | `delete` | 🟢 済 | 1 / 1 |  |
 | `delete?` | 🟢 済 | 1 / 1 |  |
 | `delete_if` | 🟢 済 | 1 / 1 |  |
@@ -1415,11 +1415,11 @@
 | `drop` | 🟢 済 | 1 / 1 |  |
 | `drop_while` | 🟢 済 | 1 / 1 |  |
 | `each` | 🟢 済 | 1 / 1 |  |
-| `each_cons` | 🔴 未 | 0 / 2 | `p((x.each_cons(2)).to_a)` 意味論の対象外 |
+| `each_cons` | 🟢 済 | 2 / 2 |  |
 | `each_entry` | 🟢 済 | 1 / 1 |  |
-| `each_slice` | 🔴 未 | 0 / 2 | `p((x.each_slice(2)).to_a)` 意味論の対象外 |
+| `each_slice` | 🟢 済 | 2 / 2 |  |
 | `each_with_index` | 🟢 済 | 1 / 1 |  |
-| `each_with_object` | 🟡 一部 | 1 / 2 | `p((x.each_with_object(Set[2, 4])).to_a)` 意味論の対象外 |
+| `each_with_object` | 🟢 済 | 2 / 2 |  |
 | `empty?` | 🟢 済 | 1 / 1 |  |
 | `entries` | 🟢 済 | 1 / 1 |  |
 | `eql?` | 🟢 済 | 1 / 1 |  |
@@ -1443,15 +1443,15 @@
 | `intersection` | 🟢 済 | 1 / 1 |  |
 | `join` | 🟢 済 | 1 / 1 |  |
 | `keep_if` | 🟢 済 | 1 / 1 |  |
-| `lazy` | 🔴 未 | 0 / 1 | `p((x.lazy).to_a)` 意味論の対象外 |
+| `lazy` | 🟢 済 | 1 / 1 |  |
 | `length` | 🟢 済 | 1 / 1 |  |
 | `map` | 🟢 済 | 1 / 1 |  |
 | `map!` | 🟢 済 | 1 / 1 |  |
 | `max` | 🟢 済 | 3 / 3 |  |
-| `max_by` | 🟡 一部 | 1 / 2 | `p((x.max_by(2)).to_a)` 意味論の対象外 |
+| `max_by` | 🟢 済 | 2 / 2 |  |
 | `member?` | 🟢 済 | 1 / 1 |  |
 | `min` | 🟢 済 | 3 / 3 |  |
-| `min_by` | 🟡 一部 | 1 / 2 | `p((x.min_by(2)).to_a)` 意味論の対象外 |
+| `min_by` | 🟢 済 | 2 / 2 |  |
 | `minmax` | 🟢 済 | 1 / 1 |  |
 | `minmax_by` | 🟢 済 | 1 / 1 |  |
 | `none?` | 🟢 済 | 2 / 2 |  |
