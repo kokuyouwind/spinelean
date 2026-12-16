@@ -223,6 +223,8 @@ module SpinelAst
 
   # spinelean の Ruby のメソッド名（意味論の isMethodName と同じ形。予約した名前は意味論の ClassDef.ok が外す）
   METHOD_NAME = /\A[a-z_][A-Za-z0-9_]*[?!]?\z/
+  # 代入のメソッドの名前（意味論の isSetterName）
+  SETTER_NAME = /\A[a-z_][A-Za-z0-9_]*=\z/
   # --- レシーバなしの呼び出しの行き先（docs/decisions/2026-12-04-receiverless-calls.md） ---
   # レシーバなしで書くと、同じ名前のメソッドがあっても組み込み（構文）として読む名前。クラス・モジュールの本体に定義させない
   # （def・attr_reader・attr_accessor・Struct と Data のメンバー。`puts`・`p` も同じだが、こちらは意味論の reservedMethodNames が
@@ -425,6 +427,11 @@ module SpinelAst
     @defined_modules = []
     # レシーバつきの呼び出し `x.m` として読むメソッド名（どれかのクラスのメンバー）
     @class_methods = stmts.grep(Prism::ClassNode).flat_map { |c| class_member_names(c) }.uniq
+    # docs/decisions/2026-12-16-rest-setter.md: クラスの本体に def で書いた代入のメソッド `x=` の名前と、`o.x = e` の値を
+    # 入れておく隠れた変数の番号
+    @def_setters = stmts.grep(Prism::ClassNode).flat_map { |c| class_body(c).grep(Prism::DefNode) }.map { |d| d.name.to_s }
+                        .select { |n| SETTER_NAME.match?(n) }.uniq
+    @asgn_tmp = 0
     @private_names = private_method_names(stmts)
     # ブロックつきの呼び出し `f(...) { }` をトップレベルのメソッドとして読む名前
     @top_methods = stmts.grep(Prism::DefNode).map { |d| d.name.to_s }.uniq
@@ -875,7 +882,7 @@ module SpinelAst
 
   # def の JSON（`&blk` の引数 `block` を足した）
   def def_json(node)
-    ps, blk = def_params(node.parameters)
+    ps, blk, rest = def_params(node.parameters)
     ret_ok = !@ctx&.dig(:init)
     defaults = with_scope(node, reset: true) { default_exprs(node.parameters) }
     b = with_re_scope(re_reads?(node.body)) do
@@ -890,6 +897,7 @@ module SpinelAst
     h = { t: "def", name: node.name.to_s, params: ps, body: b }
     h[:block] = blk if blk
     h[:defaults] = defaults unless defaults.empty?
+    h[:rest] = rest if rest
     h
   end
 
@@ -913,11 +921,16 @@ module SpinelAst
   end
 
   # メソッドの引数: 必須の引数と、`&blk`（名前つきだけ）
+  # def の引数: 必須と既定引数の名前・`&blk`・可変長引数 `*r`（docs/decisions/2026-12-16-rest-setter.md。名前のない `*` と、
+  # `*r` の後ろの必須の引数は読まない）
   def def_params(node)
-    return [[], nil] if node.nil?
+    return [[], nil, nil] if node.nil?
     blk = node.block
     raise Unsupported, "anonymous block parameter (#{loc(node)})" if blk && blk.name.nil?
-    [params(node, allow_block: true, allow_optional: true), blk&.name&.to_s]
+    rest = node.rest
+    raise Unsupported, "anonymous rest parameter (#{loc(node)})" if rest.is_a?(Prism::RestParameterNode) && rest.name.nil?
+    raise Unsupported, "rest parameter #{rest.class} (#{loc(node)})" if rest && !rest.is_a?(Prism::RestParameterNode)
+    [params(node, allow_block: true, allow_optional: true, allow_rest: true), blk&.name&.to_s, rest&.name&.to_s]
   end
 
   def top(node)
@@ -966,9 +979,9 @@ module SpinelAst
   # クラス・モジュール・Struct の本体と、開いた組み込みのクラスの本体の def の名前。レシーバなしで書くと組み込みとして読む名前
   # （`block_given?`・`proc { }`・`lambda { }`）は、定義しても本体の中の呼び出しがそちらにならないので、定義させない
   # （attr_reader・attr_accessor の名前は class_member、Struct・Data のメンバーは struct_member_list が同じく断る）
-  def member_def_name(node, also: nil)
+  def member_def_name(node, also: nil, setter: false)
     name = node.name.to_s
-    raise Unsupported, "method name #{name} (#{loc(node)})" unless METHOD_NAME.match?(name) || name == also
+    raise Unsupported, "method name #{name} (#{loc(node)})" unless METHOD_NAME.match?(name) || name == also || (setter && SETTER_NAME.match?(name))
     raise Unsupported, "method name #{name} (read as the builtin without a receiver) (#{loc(node)})" if SYNTAX_METHOD_NAMES.include?(name)
     name
   end
@@ -1622,7 +1635,8 @@ module SpinelAst
     when Prism::DefNode
       raise Unsupported, "def with receiver (#{loc(n)})" if n.receiver
       # `def <=>(other)`（Comparable が呼ぶ）
-      mname = member_def_name(n, also: "<=>")
+      # 代入のメソッド `def x=(v)`（docs/decisions/2026-12-16-rest-setter.md）。呼び出しの `o.x = e` の値は e（attribute_write）
+      mname = member_def_name(n, also: "<=>", setter: true)
       @ctx = { members: names, init: mname == "initialize", parent:, mname:, node: n }
       begin
         def_json(n)
@@ -1634,9 +1648,10 @@ module SpinelAst
   end
 
   # 必須の引数（メソッドの引数では、その後ろに既定引数 `b = e` も）
-  def params(node, allow_block: false, allow_optional: false, destructure: nil)
+  def params(node, allow_block: false, allow_optional: false, allow_rest: false, destructure: nil)
     return [] if node.nil?
     others = %i[optionals rest posts keywords keyword_rest block].reject do |k|
+      next true if k == :rest && allow_rest
       next true if k == :block && allow_block
       next true if k == :optionals && allow_optional
       v = node.public_send(k)
@@ -1714,7 +1729,9 @@ module SpinelAst
     end
     args =
       if node.is_a?(Prism::ForwardingSuperNode)
-        def_params(@ctx[:node].parameters)[0].map { |x| { t: "var", name: x } }
+        ps, _, rest = def_params(@ctx[:node].parameters)
+        raise Unsupported, "super without arguments in a method with a rest parameter (#{loc(node)})" if rest
+        ps.map { |x| { t: "var", name: x } }
       else
         call_args(node)
       end
@@ -2225,6 +2242,8 @@ module SpinelAst
       reader = node.read_name.to_s
       writer = node.write_name.to_s
       raise Unsupported, "compound assignment to #{reader} (#{loc(node)})" unless @class_methods.include?(reader) && @class_methods.include?(writer)
+      # def で書いた代入のメソッドは値が e と違いうる（docs/decisions/2026-12-16-rest-setter.md）
+      raise Unsupported, "compound assignment through the method #{writer} defined with def (#{loc(node)})" if @def_setters.include?(writer)
       unless node.receiver.is_a?(Prism::SelfNode)
         priv = [reader, writer].find { |m| @private_names.include?(m) }
         raise Unsupported, "call of the private method #{priv} with a receiver (#{loc(node)})" if priv
@@ -2771,6 +2790,68 @@ module SpinelAst
     raise Unsupported, "divide with a block that does not take exactly one parameter (#{loc(node)})" unless ok
   end
 
+  # docs/decisions/2026-12-16-rest-setter.md: 呼び出しの `*xs` は、最後の引数1つだけ。ユーザーのクラスのメソッドの呼び出し
+  # `o.f(a, *xs)`（クラスの中でレシーバなしに書いた `f(*xs)` は `self.f(*xs)`）を内部のメソッド `o.%splat(:f, a, xs)` に、
+  # `o.__send__(m, *xs)`・`o.send(m, *xs)` を `o.%splat(m, xs)` に読む。意味論はユーザーのクラスのオブジェクトの `%splat` だけを
+  # 決める（objIntrospect）。組み込みのメソッド・トップレベルのメソッドの `*xs` は読まない
+  def splat_call(node)
+    raise Unsupported, "*x with a block (#{loc(node)})" if node.block
+    as = node.arguments.arguments
+    unless as.count { |a| a.is_a?(Prism::SplatNode) } == 1 && as.last.is_a?(Prism::SplatNode) && as.last.expression
+      raise Unsupported, "*x other than one splat as the last argument (#{loc(node)})"
+    end
+    name = node.name.to_s
+    recv =
+      if node.receiver.nil?
+        raise Unsupported, "*x in a call of #{name} without a receiver outside its class (#{loc(node)})" unless @ctx && @ctx[:members]&.include?(name) && !@ctx[:init]
+        { t: "self" }
+      else
+        raise Unsupported, "*x in a call with a constant receiver (#{loc(node)})" if node.receiver.is_a?(Prism::ConstantReadNode) || node.receiver.is_a?(Prism::ConstantPathNode)
+        if @private_names.include?(name) && !node.receiver.is_a?(Prism::SelfNode)
+          raise Unsupported, "call of the private method #{name} with a receiver (#{loc(node)})"
+        end
+        expr(node.receiver)
+      end
+    pre = as[0..-2].map do |a|
+      raise Unsupported, "argument #{a.class} (#{loc(a)})" if a.is_a?(Prism::KeywordHashNode) || a.is_a?(Prism::BlockArgumentNode)
+      expr(a)
+    end
+    if %w[__send__ send].include?(name) && node.receiver
+      raise Unsupported, "#{name}(*x) without a method name (#{loc(node)})" if pre.empty?
+      return { t: "send", recv:, name: "%splat", args: pre + [expr(as.last.expression)] }
+    end
+    unless @class_methods.include?(name) && !RECEIVER_SENDS.include?(name) && !CoreMethods::OBJECT.include?(name)
+      raise Unsupported, "*x in a call of #{name}, which is not a method of a class in the file (#{loc(node)})"
+    end
+    { t: "send", recv:, name: "%splat", args: [{ t: "sym", v: name }] + pre + [expr(as.last.expression)] }
+  end
+
+  # docs/decisions/2026-12-16-rest-setter.md: `o.x = e`（attribute_write）の値は、代入のメソッド `x=` の値でなく e。
+  # def で書いた代入のメソッドの名前なら `%t1 = o; %t2 = e; %t1.x=(%t2); %t2` と読む（o と e の評価は1回ずつ、この順）。
+  # o が self かローカル変数で、e が値の決まったリテラル（Integer・Float・Symbol・nil・true・false）なら隠れた変数を使わない
+  def setter_call(node)
+    as = node.arguments&.arguments || []
+    raise Unsupported, "attribute assignment with #{as.size} arguments (#{loc(node)})" unless as.size == 1
+    name = node.name.to_s
+    if @private_names.include?(name) && !node.receiver.is_a?(Prism::SelfNode)
+      raise Unsupported, "call of the private method #{name} with a receiver (#{loc(node)})"
+    end
+    recv = expr(node.receiver)
+    args = call_args(node)
+    simple_recv = node.receiver.is_a?(Prism::SelfNode) || node.receiver.is_a?(Prism::LocalVariableReadNode)
+    simple_val = [Prism::IntegerNode, Prism::FloatNode, Prism::SymbolNode, Prism::NilNode, Prism::TrueNode, Prism::FalseNode].any? { |k| as[0].is_a?(k) }
+    if simple_recv && simple_val
+      return { t: "seq", first: { t: "send", recv:, name:, args: }, second: args[0] }
+    end
+    @asgn_tmp += 1
+    r = "%asgn#{@asgn_tmp}r"
+    v = "%asgn#{@asgn_tmp}v"
+    { t: "seq", first: { t: "assign", name: r, value: recv },
+      second: { t: "seq", first: { t: "assign", name: v, value: args[0] },
+                second: { t: "seq", first: { t: "send", recv: { t: "var", name: r }, name:, args: [{ t: "var", name: v }] },
+                          second: { t: "var", name: v } } } }
+  end
+
   def call_args(node)
     args = node.arguments&.arguments || []
     if node.respond_to?(:name) && node.name == :merge && node.receiver && args.size > SET_MERGE_MAX_ARGS && !@class_methods.include?("merge")
@@ -2829,6 +2910,8 @@ module SpinelAst
     re_setter_check(node)
     return tilde_call(node, call_args(node)) if node.receiver && %i[=~ !~].include?(node.name)
     return conv_exception_call(node) if conv_exception_call?(node)
+    return splat_call(node) if (node.arguments&.arguments || []).any? { |a| a.is_a?(Prism::SplatNode) }
+    return setter_call(node) if node.attribute_write? && @def_setters.include?(node.name.to_s) && node.receiver && !node.block
     args = call_args(node)
     name = node.name.to_s
     # `$~` を読むスコープの `a.match(...)` は `$~` に入れる

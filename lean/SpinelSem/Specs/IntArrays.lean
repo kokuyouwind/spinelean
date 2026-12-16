@@ -53,7 +53,7 @@ theorem table_builtin_call_pure {ms : Methods} {k : Nat} {f : String} {m : Metho
     (hpc : f ≠ procCallName) (hl : m.params.length = vs.length)
     (hb : denote (table ms k) m.body c { st with env := m.params.zip vs } = (.ok v, st2))
     (hout : st2.out = st.out) (hheap : st2.heap = st.heap := by rfl)
-    (hp : m.body.hasProcRet = false := by no_proc_ret) :
+    (hp : m.body.hasProcRet = false := by no_proc_ret) (hrest : m.rest = none := by no_rest) :
     table ms (k + 1) f vs c st = (.ok v, st) := by
   obtain ⟨h1, h2, h3⟩ := hnd
   rw [table_succ]

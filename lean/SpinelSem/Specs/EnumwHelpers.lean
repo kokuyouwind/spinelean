@@ -231,7 +231,8 @@ theorem each_entry_call {F : List Env} {run : St → Outcome Value} {ps ls : Lis
     have hl : (hEnv b).lookup "recv" = .ref "Array" b := by simp [hEnv, Env.lookup, List.lookup, blockMarker]
     simp only [hl, pairBlockName_ref (ps := ["x"]) (c := "Array") b "each" (by simp)]
     rfl
-  simp only [callBlockO, invokeO, hf, ht, invokeBlockO, hd]
+  have hrs : EnumwHelpers.«__enumw_each_entry».rest = none := rfl
+  simp only [callBlockO, invokeO, hf, ht, invokeBlockO, hd, hrs]
   have hpar : EnumwHelpers.«__enumw_each_entry».params = ["recv"] := rfl
   have hpr : EnumwHelpers.«__enumw_each_entry».body.hasProcRet = false := rfl
   simp only [hpar, List.length_cons, List.length_nil, ite_true, List.zip_cons_cons, List.zip_nil_right, hpr,

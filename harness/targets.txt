@@ -256,6 +256,7 @@ tests/programs/mutable_str_array.rb MutStrArray
 tests/programs/mutable_string.rb MutableString
 tests/programs/newton_sqrt.rb NewtonSqrt
 tests/programs/object_introspect.rb ObjectIntrospect
+tests/programs/observable.rb Observable
 tests/programs/open_class.rb OpenClass
 tests/programs/p_trace.rb PTrace
 tests/programs/palindrome.rb Palindrome

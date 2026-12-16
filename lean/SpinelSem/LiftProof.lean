@@ -78,8 +78,8 @@ theorem liftMethod_sound {d : MethodDef} {f : GenFn} (h : liftMethod d = some f)
     cases d
     simp only [Bool.or_eq_true, Option.isSome_iff_ne_none, ne_eq, Bool.not_eq_true', List.isEmpty_eq_false_iff,
       not_or, Classical.not_not] at hbp
-    obtain ⟨⟨hbp, hdf⟩, har⟩ := hbp
-    simp [GenFn.codegen, liftExpr_sound _ _ hb, hbp, hdf, har]
+    obtain ⟨⟨⟨hbp, hdf⟩, har⟩, hrs⟩ := hbp
+    simp [GenFn.codegen, liftExpr_sound _ _ hb, hbp, hdf, har, hrs]
   · simp at h
 
 theorem liftInts_sound : (es : List Expr) → {xs : List Int} → liftInts es = some xs → xs.map Expr.int = es
@@ -155,7 +155,7 @@ theorem GenFn.call_evals (f : GenFn) (hwf : f.WF) (m : IntMode) (xs : List Int)
   obtain ⟨Nb, hNb⟩ := f.eval_body hwf m [f.codegen] hms k xs v hl hv st
   refine ⟨max Na Nb + 1, fun fuel hf => ?_⟩
   obtain ⟨j, rfl⟩ : ∃ j, fuel = j + 1 := ⟨fuel - 1, by omega⟩
-  simp only [eval, hNa j (by omega), invokeO, invokeDefO, hms, GenFn.codegen_noProcRet, SpinelSem.withHomeO_false]
+  simp only [eval, hNa j (by omega), invokeO, invokeDefO, hms, f.codegen_rest, GenFn.codegen_noProcRet, SpinelSem.withHomeO_false]
   have hlen' : f.codegen.params.length = (xs.map Value.int).length := by
     simp [GenFn.codegen, hl]
   simp only [hlen', ↓reduceIte]

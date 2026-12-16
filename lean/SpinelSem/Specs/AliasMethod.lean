@@ -45,7 +45,8 @@ CRuby モードで `factSpec n` を返し、状態を変えない。fact 自身�
 theorem fact_body_call (ms : Methods) (name : String) (md : MethodDef) (hf : ms.find? name = some md)
     (hb : md.body = AliasMethod.«fact».body) (hp : md.params = ["n"]) (n : Nat) (k : Nat)
     (c : Ctx) (hc : c.mode = .cruby) (st : St)
-    (ih : ∀ j < n, ∀ st' : St, table ms k "fact" [.int j] c st' = (.ok (.int (factSpec j)), st')) :
+    (ih : ∀ j < n, ∀ st' : St, table ms k "fact" [.int j] c st' = (.ok (.int (factSpec j)), st'))
+    (hrs : md.rest = none := by no_rest) :
     table ms (k + 1) name [.int n] c st = (.ok (.int (factSpec n)), st) := by
   have hf' : ∀ z : Int, Fits c.mode z := fun z => by rw [hc]; exact fits_cruby z
   refine table_call_pure { st with env := [("n", .int n)] } (m := md) hf (by rw [hp]; rfl) ?_ rfl
