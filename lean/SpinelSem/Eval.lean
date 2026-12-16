@@ -2728,7 +2728,7 @@ def floatSendMore (mode : IntMode) (x : Float.Model) : String → List Value →
   | "denominator", [] => floatRatPartE mode false x
   -- docs/decisions/2026-12-16-complex-polar-float-rat.md
   | "to_r", [] => floatToRatE mode x
-  | "rationalize", [] => floatRationalizeE mode x
+  | "%rationalize", [] => floatRationalizeE mode x
   | "%hypot", [.float y] =>
     match mode with
     | .cruby => floatHypotE x y
@@ -3383,7 +3383,7 @@ def builtinMethodNames : String → List String
       "eql?", "===", "between?", "clamp", "real", "conj", "conjugate", "imag", "imaginary", "real?", "angle", "arg", "phase",
       "numerator", "denominator",
       -- docs/decisions/2026-12-16-complex-polar-float-rat.md（`%hypot`・`%atan2` は Complex の `abs`・`arg` の部品）
-      "to_r", "rationalize", "%hypot", "%atan2",
+      "to_r", "%rationalize", "%hypot", "%atan2",
       -- docs/decisions/2026-12-13-float-arrays.md（`divmod` の商と余り。`%` を含む名前は Ruby では定義できない）
       "%divmod_q", "%divmod_r",
       -- docs/decisions/2026-12-15-float-pow.md
@@ -9281,6 +9281,8 @@ def intRatMethods : Methods :=
          (.ite (.isA ratA "Complex") (.opCall .div (cpxNewE .self (.int 0)) ratA) (ratOtherE "Integer")))),
    enumMethod "Integer" "i" [] [] (cpxNewE (.int 0) .self),
    enumMethod "Integer" "to_c" [] [] (cpxNewE .self (.int 0)),
+   -- `rationalize` は `Float#rationalize(String)` が引数の `abs` を問い合わせるので、組み込みの名前にせず表に置く（引数なしだけ）
+   enumMethod "Float" "rationalize" [] [] (.send .self "%rationalize" []),
    enumMethod "Float" "to_c" [] [] (cpxNewE .self (.int 0)),
    enumMethod "Float" "i" [] [] (cpxNewE (.int 0) .self),
    -- `harness/ast.rb` は Rational・Complex を使うプログラムの `-x` を `x.-@` に読む
