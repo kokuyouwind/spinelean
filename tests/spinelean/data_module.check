@@ -1,7 +1,4 @@
 spinelean: tests/spinelean/data_module.rb は spinelean の Ruby の外です（6 か所）
-  7 行目: モジュールのメソッドではインスタンス変数に代入できません（読むのはかまいません）
-       7 |   def bump
-         → 代入はクラスのメソッドに書いてください
   12 行目: Data のメンバーに `with` は使えません（識別子の名前で、Data がすでに持つメソッドの名前でないもの）
       12 | Point = Data.define(:x, :with)
          → 別の名前にしてください
@@ -17,5 +14,8 @@ spinelean: tests/spinelean/data_module.rb は spinelean の Ruby の外です（
   27 行目: `include Missing` は、`Comparable`・`Enumerable` と、このファイルでそれより前に定義したモジュールだけ書けます
       27 |   include Missing
          → モジュールの定義をクラスより前に書いてください
+  30 行目: インスタンス変数に代入するモジュール `Util` は、Data のクラスに include できません
+      30 | Size = Data.define(:n) do
+         → ふつうのクラスにしてください
   spinelean の Ruby で書けるものと書き換え方は docs/spinelean-getting-started.md（入門）と「Ruby の文法と Lean での意味」の対応表を見てください
 exit=1

@@ -6,14 +6,14 @@
 
 | | 割合 | | 🟢 | 🟡 | 🔴 | ⚪ |
 | --- | ---: | --- | ---: | ---: | ---: | ---: |
-| 文法要素 | 79.1% | `████████░░` | 66 | 0 | 18 | 2 |
-| クラスとメソッド | 81.7% | `████████░░` | 994 | 34 | 213 | 157 |
+| 文法要素 | 79.3% | `████████░░` | 67 | 0 | 18 | 2 |
+| クラスとメソッド | 82.1% | `████████░░` | 1000 | 27 | 214 | 157 |
 
 ## 文法要素
 
 | | 割合 | | 🟢 | 🟡 | 🔴 | ⚪ |
 | --- | ---: | --- | ---: | ---: | ---: | ---: |
-| 基本 | 100.0% | `██████████` | 9 | 0 | 0 | 0 |
+| 基本 | 100.0% | `██████████` | 10 | 0 | 0 | 0 |
 | 制御 | 83.3% | `████████░░` | 10 | 0 | 2 | 0 |
 | ブロック | 85.7% | `█████████░` | 6 | 0 | 1 | 0 |
 | ブロックのメソッド | 100.0% | `██████████` | 13 | 0 | 0 | 0 |
@@ -38,6 +38,7 @@
 | Struct.new | 🟢 済 | 1 / 1 |  |
 | alias | 🟢 済 | 1 / 1 |  |
 | モジュールの定数（M::K） | 🟢 済 | 1 / 1 |  |
+| Float・Math の定数（Float::INFINITY・Math::PI など） | 🟢 済 | 1 / 1 |  |
 | 組み込みクラスを開く | 🟢 済 | 1 / 1 |  |
 
 </details>
@@ -200,8 +201,8 @@
 
 | | 割合 | | 🟢 | 🟡 | 🔴 | ⚪ |
 | --- | ---: | --- | ---: | ---: | ---: | ---: |
-| Integer | 99.0% | `██████████` | 89 | 1 | 0 | 2 |
-| Float | 95.7% | `██████████` | 62 | 1 | 2 | 2 |
+| Integer | 98.0% | `██████████` | 89 | 0 | 1 | 2 |
+| Float | 92.9% | `█████████░` | 61 | 0 | 4 | 2 |
 | String | 91.4% | `█████████░` | 115 | 9 | 5 | 10 |
 | Symbol | 100.0% | `██████████` | 33 | 0 | 0 | 2 |
 | Array | 99.0% | `██████████` | 130 | 2 | 0 | 6 |
@@ -216,12 +217,12 @@
 | Exception | 77.8% | `████████░░` | 6 | 0 | 2 | 3 |
 | Regexp | 77.8% | `████████░░` | 13 | 1 | 3 | 0 |
 | MatchData | 92.0% | `█████████░` | 22 | 0 | 2 | 1 |
-| Complex | 88.6% | `█████████░` | 31 | 0 | 4 | 8 |
-| Rational | 98.4% | `██████████` | 58 | 1 | 0 | 3 |
-| Set | 91.5% | `█████████░` | 98 | 4 | 4 | 3 |
+| Complex | 77.1% | `████████░░` | 27 | 0 | 8 | 8 |
+| Rational | 95.3% | `██████████` | 57 | 0 | 2 | 3 |
+| Set | 99.2% | `██████████` | 105 | 1 | 0 | 3 |
 | Time | 0.0% | `░░░░░░░░░░` | 0 | 0 | 61 | 8 |
 | StringIO | 0.0% | `░░░░░░░░░░` | 0 | 0 | 78 | 30 |
-| Math | 16.7% | `██░░░░░░░░` | 3 | 1 | 19 | 3 |
+| Math | 37.5% | `████░░░░░░` | 8 | 0 | 15 | 3 |
 | Marshal | 0.0% | `░░░░░░░░░░` | 0 | 0 | 2 | 0 |
 | Mutex | 0.0% | `░░░░░░░░░░` | 0 | 0 | 4 | 3 |
 | Queue | 0.0% | `░░░░░░░░░░` | 0 | 0 | 2 | 12 |
@@ -229,7 +230,7 @@
 | Fiber | 0.0% | `░░░░░░░░░░` | 0 | 0 | 2 | 8 |
 | Thread | 0.0% | `░░░░░░░░░░` | 0 | 0 | 8 | 24 |
 
-<details><summary><b>Integer</b> 99.0% <code>██████████</code></summary>
+<details><summary><b>Integer</b> 98.0% <code>██████████</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -282,7 +283,7 @@
 | `ord` | 🟢 済 | 1 / 1 |  |
 | `pow` | 🟢 済 | 2 / 2 |  |
 | `pred` | 🟢 済 | 1 / 1 |  |
-| `rationalize` | 🟡 一部 | 1 / 2 | `p(x.rationalize(5))` 組み込みメソッド `rationalize` は spinelean の Ruby にありません |
+| `rationalize` | 🔴 未 | 0 / 2 | `p(x.rationalize)` 組み込みメソッド `rationalize` は spinelean の Ruby にありません |
 | `remainder` | 🟢 済 | 1 / 1 |  |
 | `round` | 🟢 済 | 2 / 2 |  |
 | `size` | 🟢 済 | 1 / 1 |  |
@@ -328,7 +329,7 @@
 
 </details>
 
-<details><summary><b>Float</b> 95.7% <code>██████████</code></summary>
+<details><summary><b>Float</b> 92.9% <code>█████████░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -369,12 +370,12 @@
 | `positive?` | 🟢 済 | 1 / 1 |  |
 | `prev_float` | 🟢 済 | 1 / 1 |  |
 | `quo` | 🟢 済 | 1 / 1 |  |
-| `rationalize` | 🟡 一部 | 1 / 2 | `p(x.rationalize(1.5))` 組み込みメソッド `rationalize` は spinelean の Ruby にありません |
+| `rationalize` | 🔴 未 | 0 / 2 | `p(x.rationalize)` 組み込みメソッド `rationalize` は spinelean の Ruby にありません |
 | `round` | 🟢 済 | 2 / 2 |  |
 | `to_f` | 🟢 済 | 1 / 1 |  |
 | `to_i` | 🟢 済 | 1 / 1 |  |
 | `to_int` | 🟢 済 | 1 / 1 |  |
-| `to_r` | 🟢 済 | 1 / 1 |  |
+| `to_r` | 🔴 未 | 0 / 1 | `p(x.to_r)` 意味論の対象外 |
 | `to_s` | 🟢 済 | 1 / 1 |  |
 | `truncate` | 🟢 済 | 2 / 2 |  |
 | `zero?` | 🟢 済 | 1 / 1 |  |
@@ -955,7 +956,7 @@
 | `^` | 🟢 済 | 1 / 1 |  |
 | `inspect` | 🟢 済 | 1 / 1 |  |
 | `nil?` | 🟢 済 | 1 / 1 |  |
-| `rationalize` | 🔴 未 | 0 / 2 | `p(x.rationalize)` 意味論の対象外 |
+| `rationalize` | 🔴 未 | 0 / 2 | `p(x.rationalize)` 組み込みメソッド `rationalize` は spinelean の Ruby にありません |
 | `to_a` | 🟢 済 | 1 / 1 |  |
 | `to_c` | 🔴 未 | 0 / 1 | `p(x.to_c)` 意味論の対象外 |
 | `to_f` | 🟢 済 | 1 / 1 |  |
@@ -1253,7 +1254,7 @@
 
 </details>
 
-<details><summary><b>Complex</b> 88.6% <code>█████████░</code></summary>
+<details><summary><b>Complex</b> 77.1% <code>████████░░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -1266,23 +1267,23 @@
 | `/` | ⚪ Spinel で動かず | 0 / 0 | `p(x / Complex(3, 4))` Spinel: 出力が CRuby と違う |
 | `<=>` | 🟢 済 | 1 / 1 |  |
 | `==` | 🟢 済 | 1 / 1 |  |
-| `abs` | 🟢 済 | 1 / 1 |  |
+| `abs` | 🔴 未 | 0 / 1 | `p(x.abs)` 意味論の対象外 |
 | `abs2` | 🟢 済 | 1 / 1 |  |
 | `angle` | 🔴 未 | 0 / 1 | `p(x.angle)` 意味論の対象外 |
 | `arg` | 🔴 未 | 0 / 1 | `p(x.arg)` 意味論の対象外 |
-| `coerce` | 🟢 済 | 1 / 1 |  |
+| `coerce` | 🔴 未 | 0 / 1 | `p(x.coerce(Complex(3, 4)))` 意味論の対象外 |
 | `conj` | 🟢 済 | 1 / 1 |  |
 | `conjugate` | 🟢 済 | 1 / 1 |  |
 | `denominator` | 🟢 済 | 1 / 1 |  |
 | `eql?` | 🟢 済 | 1 / 1 |  |
-| `fdiv` | 🟢 済 | 1 / 1 |  |
+| `fdiv` | 🔴 未 | 0 / 1 | `p(x.fdiv(Complex(3, 4)))` 意味論の対象外 |
 | `finite?` | 🟢 済 | 1 / 1 |  |
 | `imag` | 🟢 済 | 1 / 1 |  |
 | `imaginary` | 🟢 済 | 1 / 1 |  |
 | `infinite?` | 🟢 済 | 1 / 1 |  |
 | `inspect` | 🟢 済 | 1 / 1 |  |
 | `integer?` | 🟢 済 | 1 / 1 |  |
-| `magnitude` | 🟢 済 | 1 / 1 |  |
+| `magnitude` | 🔴 未 | 0 / 1 | `p(x.magnitude)` 意味論の対象外 |
 | `nonzero?` | 🟢 済 | 1 / 1 |  |
 | `numerator` | 🟢 済 | 1 / 1 |  |
 | `phase` | 🔴 未 | 0 / 1 | `p(x.phase)` 意味論の対象外 |
@@ -1303,13 +1304,13 @@
 
 </details>
 
-<details><summary><b>Rational</b> 98.4% <code>██████████</code></summary>
+<details><summary><b>Rational</b> 95.3% <code>██████████</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
 | `%` | 🟢 済 | 1 / 1 |  |
 | `*` | 🟢 済 | 1 / 1 |  |
-| `**` | 🟢 済 | 1 / 1 |  |
+| `**` | 🔴 未 | 0 / 1 | `p(x ** Rational(1, 2))` 意味論の対象外 |
 | `+` | 🟢 済 | 1 / 1 |  |
 | `+@` | 🟢 済 | 1 / 1 |  |
 | `-` | 🟢 済 | 1 / 1 |  |
@@ -1353,7 +1354,7 @@
 | `polar` | 🟢 済 | 1 / 1 |  |
 | `positive?` | 🟢 済 | 1 / 1 |  |
 | `quo` | 🟢 済 | 1 / 1 |  |
-| `rationalize` | 🟡 一部 | 1 / 2 | `p(x.rationalize(Rational(1, 2)))` 組み込みメソッド `rationalize` は spinelean の Ruby にありません |
+| `rationalize` | 🔴 未 | 0 / 2 | `p(x.rationalize)` 組み込みメソッド `rationalize` は spinelean の Ruby にありません |
 | `real` | 🟢 済 | 1 / 1 |  |
 | `real?` | 🟢 済 | 1 / 1 |  |
 | `rect` | 🟢 済 | 1 / 1 |  |
@@ -1372,7 +1373,7 @@
 
 </details>
 
-<details><summary><b>Set</b> 91.5% <code>█████████░</code></summary>
+<details><summary><b>Set</b> 99.2% <code>██████████</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -1400,10 +1401,10 @@
 | `collect!` | 🟢 済 | 1 / 1 |  |
 | `collect_concat` | 🟢 済 | 1 / 1 |  |
 | `compact` | 🟢 済 | 1 / 1 |  |
-| `compare_by_identity` | ⚪ Spinel で動かず | 0 / 0 | `p(x.compare_by_identity)` Spinel: コンパイルできない: spinel: /home/user/spinelean/build/feature-probe/p1127_0.rb:1: a value  |
+| `compare_by_identity` | ⚪ Spinel で動かず | 0 / 0 | `p(x.compare_by_identity)` Spinel: コンパイルできない: spinel: /home/user/spinelean/build/feature-probe/p24_0.rb:1: a value wh |
 | `compare_by_identity?` | 🟢 済 | 1 / 1 |  |
 | `count` | 🟢 済 | 3 / 3 |  |
-| `cycle` | 🔴 未 | 0 / 2 | `p((x.cycle(2)).to_a)` 意味論の対象外 |
+| `cycle` | 🟢 済 | 2 / 2 |  |
 | `delete` | 🟢 済 | 1 / 1 |  |
 | `delete?` | 🟢 済 | 1 / 1 |  |
 | `delete_if` | 🟢 済 | 1 / 1 |  |
@@ -1414,11 +1415,11 @@
 | `drop` | 🟢 済 | 1 / 1 |  |
 | `drop_while` | 🟢 済 | 1 / 1 |  |
 | `each` | 🟢 済 | 1 / 1 |  |
-| `each_cons` | 🔴 未 | 0 / 2 | `p((x.each_cons(2)).to_a)` 意味論の対象外 |
+| `each_cons` | 🟢 済 | 2 / 2 |  |
 | `each_entry` | 🟢 済 | 1 / 1 |  |
-| `each_slice` | 🔴 未 | 0 / 2 | `p((x.each_slice(2)).to_a)` 意味論の対象外 |
+| `each_slice` | 🟢 済 | 2 / 2 |  |
 | `each_with_index` | 🟢 済 | 1 / 1 |  |
-| `each_with_object` | 🟡 一部 | 1 / 2 | `p((x.each_with_object(Set[2, 4])).to_a)` 意味論の対象外 |
+| `each_with_object` | 🟢 済 | 2 / 2 |  |
 | `empty?` | 🟢 済 | 1 / 1 |  |
 | `entries` | 🟢 済 | 1 / 1 |  |
 | `eql?` | 🟢 済 | 1 / 1 |  |
@@ -1442,15 +1443,15 @@
 | `intersection` | 🟢 済 | 1 / 1 |  |
 | `join` | 🟢 済 | 1 / 1 |  |
 | `keep_if` | 🟢 済 | 1 / 1 |  |
-| `lazy` | 🔴 未 | 0 / 1 | `p((x.lazy).to_a)` 意味論の対象外 |
+| `lazy` | 🟢 済 | 1 / 1 |  |
 | `length` | 🟢 済 | 1 / 1 |  |
 | `map` | 🟢 済 | 1 / 1 |  |
 | `map!` | 🟢 済 | 1 / 1 |  |
 | `max` | 🟢 済 | 3 / 3 |  |
-| `max_by` | 🟡 一部 | 1 / 2 | `p((x.max_by(2)).to_a)` 意味論の対象外 |
+| `max_by` | 🟢 済 | 2 / 2 |  |
 | `member?` | 🟢 済 | 1 / 1 |  |
 | `min` | 🟢 済 | 3 / 3 |  |
-| `min_by` | 🟡 一部 | 1 / 2 | `p((x.min_by(2)).to_a)` 意味論の対象外 |
+| `min_by` | 🟢 済 | 2 / 2 |  |
 | `minmax` | 🟢 済 | 1 / 1 |  |
 | `minmax_by` | 🟢 済 | 1 / 1 |  |
 | `none?` | 🟢 済 | 2 / 2 |  |
@@ -1679,14 +1680,14 @@
 
 </details>
 
-<details><summary><b>Math</b> 16.7% <code>██░░░░░░░░</code></summary>
+<details><summary><b>Math</b> 37.5% <code>████░░░░░░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
 | `sqrt` | 🟢 済 | 1 / 1 |  |
 | `cbrt` | 🔴 未 | 0 / 1 | `p(Math.cbrt(2.0))` constant method Math.cbrt |
-| `sin` | 🔴 未 | 0 / 1 | `p(Math.sin(2.0))` constant method Math.sin |
-| `cos` | 🔴 未 | 0 / 1 | `p(Math.cos(2.0))` constant method Math.cos |
+| `sin` | 🟢 済 | 1 / 1 |  |
+| `cos` | 🟢 済 | 1 / 1 |  |
 | `tan` | 🔴 未 | 0 / 1 | `p(Math.tan(2.0))` constant method Math.tan |
 | `asin` | 🔴 未 | 0 / 1 | `p(Math.asin(1))` constant method Math.asin |
 | `acos` | 🔴 未 | 0 / 1 | `p(Math.acos(1))` constant method Math.acos |
@@ -1698,13 +1699,13 @@
 | `asinh` | 🔴 未 | 0 / 1 | `p(Math.asinh(2.0))` constant method Math.asinh |
 | `acosh` | ⚪ Spinel で動かず | 0 / 0 | `p(Math.acosh(2.0))` Spinel: 出力が CRuby と違う |
 | `atanh` | 🔴 未 | 0 / 1 | `p(Math.atanh(1))` constant method Math.atanh |
-| `log` | 🟡 一部 | 1 / 2 | `p(Math.log(2.0, 4))` Math.log with 2 arguments (only one argument) |
+| `log` | 🟢 済 | 2 / 2 |  |
 | `log2` | 🟢 済 | 1 / 1 |  |
 | `log10` | 🔴 未 | 0 / 1 | `p(Math.log10(2.0))` constant method Math.log10 |
 | `exp` | 🟢 済 | 1 / 1 |  |
 | `hypot` | 🔴 未 | 0 / 1 | `p(Math.hypot(2.0, 4))` constant method Math.hypot |
-| `ldexp` | 🔴 未 | 0 / 1 | `p(Math.ldexp(2.0, 4))` constant method Math.ldexp |
-| `frexp` | 🔴 未 | 0 / 1 | `p(Math.frexp(2.0))` constant method Math.frexp |
+| `ldexp` | 🟢 済 | 1 / 1 |  |
+| `frexp` | 🟢 済 | 1 / 1 |  |
 | `erf` | 🔴 未 | 0 / 1 | `p(Math.erf(2.0))` constant method Math.erf |
 | `erfc` | ⚪ Spinel で動かず | 0 / 0 | `p(Math.erfc(2.0))` Spinel: 出力が CRuby と違う |
 | `gamma` | 🔴 未 | 0 / 1 | `p(Math.gamma(2.0))` constant method Math.gamma |

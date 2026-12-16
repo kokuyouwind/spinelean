@@ -50,13 +50,14 @@ Spinel 自身が `builtins/*.rb` をこの構文で書いているので、網�
 | Enumerator の helper | Spinel `builtins/enumerator.rb` | Spinel が `break` するブロックの Enumerator の呼び出しを書き換える先の `__enumw_*`。受け手が配列なら、`__enumw_each_entry(xs)` はどんなブロックでも `xs.each` と同じ結果（`break`・例外・出力・ヒープを含む）。`__enumw_map`・`select`・`reject` は状態を変えないブロックで組み込みの `map`・`select`・`reject` と同じ。`tests/programs/enumw_helpers.rb`・`Specs/EnumwHelpers.lean` |
 | Set | Spinel `packages/set/set.rb` | 配列で持つ核を `ArySet` の名前で写した。要素は Integer・String・Symbol・nil・true・false（混ぜてよい）で、`include?` は所属の判定、`delete` は `filter`、和・積・差は重複のない配列で所属の法則（`∨`・`∧`・`∧ ¬`）を満たす。組み込みの `Array#delete_if` の一般の仕様も足した。`tests/programs/ary_set.rb`・`Specs/ArySet.lean` |
 | IPAddr の核 | Spinel `packages/ipaddr`（ruby/ipaddr 1.2.8） | IPv4 の枝を `Ip4Addr` の名前で写した。ネットワーク `ip4(a).mask(p)` がホスト `ip4(x)` を含むのは `x & mask == net`（上の p 桁が等しい）とき。`mask(p)` の結果は上の p 桁を残したアドレスと長さ p のマスクで、その `prefix` は p。範囲の外のアドレスは ArgumentError。`tests/programs/ip4_addr.rb`・`Specs/Ip4Addr.lean` |
+| IPAddr の IPv6 | Spinel `packages/ipaddr`（ruby/ipaddr 1.2.8） | IPv6 の枝を `Ip6Addr` の名前で写した。2^64 を超えるアドレス（CRuby モード）でも IPv4 と同じ `include?` の性質（`x >> (128 − p) == a >> (128 − p)`）、`mask(p)` の `prefix` は p。`ipv4_mapped?` は `::ffff:0:0/96` に含まれることと同じ。Spinel も CRuby と同じ結果（int64 を超える整数リテラルは Bignum）。`tests/programs/ip6_addr.rb`・`Specs/Ip6Addr.lean` |
 | Enumerable と Enumerator | Spinel `builtins/enumerable.rb` ほか | `each` の仕様から `sum`・`count`・`find`・`any?`・`all?`・`none?`・`uniq`・`tally`・`group_by`・`chunk`・`chunk_while`・`slice_when` などの仕様を導く一般の補題と、Enumerator をつないだときの仕様。`Specs/ScoreCard.lean`・`Specs/ChunkMap.lean` ほか |
 
 ### 候補
 
 | 題材 | 出どころ | 証明したい性質 | 必要なライン |
 | --- | --- | --- | --- |
-| IPAddr の IPv6 | Spinel `packages/ipaddr` | IPv6 のアドレス（2^64 を超える整数。CRuby モード）でも同じ `include?` の性質 | L2 |
+| Observable | Spinel `packages/observer` | `notify_observers` は `changed` のときだけ、`add_observer` した順に1回ずつ通知し、通知のあとは `changed?` が偽 | オブジェクトのキー（ヒープのオブジェクト）・`respond_to?`・`defined?(@x)`・`__send__`・モジュールのインスタンス変数は意味論に入れた（docs/decisions/2026-12-16-object-introspect.md）。残りは可変長引数 `*arg`（定義と呼び出し）と代入のメソッドの `def`（`def price=(v)`）。観測する側は値オブジェクトだとキーにできない |
 
 shellwords・uri・time などは本体が正規表現を使う（L3）ので、実証の対象にしない。
 

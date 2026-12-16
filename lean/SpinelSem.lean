@@ -176,10 +176,13 @@ import SpinelSem.MapExcLemmas
 import SpinelSem.MapMutLemmas
 import SpinelSem.MapWithIndexLemmas
 import SpinelSem.MathLemmas
+import SpinelSem.MathMoreLemmas
 import SpinelSem.MathOps
+import SpinelSem.MathTrigOps
 import SpinelSem.MutStrArrayLemmas
 import SpinelSem.NoWhile
 import SpinelSem.NumMixLemmas
+import SpinelSem.ObjectIntrospectLemmas
 import SpinelSem.PLemmas
 import SpinelSem.PairReadLemmas
 import SpinelSem.PartitionLemmas

@@ -108,7 +108,7 @@ module SpineleanHints
        "クラスやモジュールのメソッドを別の名前にしてください"]
     # docs/decisions/2026-12-02-symbol-const-masgn.md で Symbol・定数・多重代入が入った。残るのはその外の形
     when /\APrism::ConstantPathNode\z/
-      ["`A::B` の形の定数（`Float::INFINITY` など）はまだありません", "トップレベルに `LIMIT = 10` のように代入した定数を使ってください"]
+      ["`A::B` の形の定数（`File::SEPARATOR` など。Float の定数と `Math::PI`・`Math::E` は書けます）はまだありません", "トップレベルに `LIMIT = 10` のように代入した定数を使ってください"]
     when /\APrism::Constant(Operator|Or|And)WriteNode\z/
       ["定数への複合代入（`X += 1`・`X ||= 1`）はまだありません", "定数は1回だけ代入できます。変わる値はローカル変数にしてください"]
     when /\Aconstant (\S+) that is not assigned in this file\z/
@@ -235,7 +235,7 @@ module SpineleanHints
     when /\Aself\.(\S+) in a module function/
       ["モジュールの関数の中の `self.#{$1}` は、同じモジュールの関数だけ呼べます", nil]
     when /\Aconstant path /
-      ["`A::B` の形の定数（`Float::INFINITY` など）は、モジュール・クラス `M` の本体で代入した定数の `M::K` だけ書けます",
+      ["`A::B` の形の定数（`File::SEPARATOR` など。Float の定数と `Math::PI`・`Math::E` は書けます）は、モジュール・クラス `M` の本体で代入した定数の `M::K` だけ書けます",
        "トップレベルに `LIMIT = 10` のように代入した定数か、モジュール・クラスの本体で代入した定数を使ってください"]
     when /\Ainclude Comparable in a class with a superclass\z/, /\Asuperclass (\S+) includes Comparable\z/
       ["`include Comparable` するクラスの継承（する側もされる側も）はまだありません", nil]
@@ -243,8 +243,16 @@ module SpineleanHints
       ["`include Comparable` するクラスには `def <=>(other)` が要ります", "比べ方を `<=>` に書いてください（-1・0・1 か nil を返す）"]
     when /\Ainclude Comparable in (Struct|Data)/
       ["#{$1} のクラスに `include Comparable` する形はまだありません", "ふつうのクラスにしてください"]
-    when /\Ainstance variable assignment in a module\z/
-      ["モジュールのメソッドではインスタンス変数に代入できません（読むのはかまいません）", "代入はクラスのメソッドに書いてください"]
+    when /\Ainclude (\S+), which assigns instance variables, in (Struct|Data) (\S+)\z/
+      ["インスタンス変数に代入するモジュール `#{$1}` は、#{$2} のクラスに include できません", "ふつうのクラスにしてください"]
+    when /\Adefined\? of (\S+) \(only an instance variable\)\z/
+      ["`defined?` に書けるのはインスタンス変数（`defined?(@x)`）だけです", nil]
+    when /\Arespond_to\? in a program with private methods\z/
+      ["`private` を書いたプログラムでは `respond_to?` を使えません（private のメソッドに false を返すのを区別していません）", nil]
+    when /\A(respond_to\?|__send__|send) with a block\z/
+      ["ブロックつきの `#{$1}` は spinelean の Ruby にありません", nil]
+    when /\A(respond_to\?|__send__|send) with (\d+) arguments\z/
+      [$1 == "respond_to?" ? "`respond_to?` の引数はメソッドの名前1つだけです" : "`#{$1}` にはメソッドの名前を渡してください", nil]
     when /\Adefining (\S+) in a module\z/
       ["モジュールで `#{$1}` を定義する形はまだありません", "別の名前のメソッドにしてください"]
     when /\Aonly def and constant assignments in a module body\z/, /\A&block parameter in a module\z/, /\Ainclude inside a module\z/
