@@ -129,7 +129,7 @@ theorem cons_both_call (kk ha : Nat) (f : Nat → Int) (L : Nat) (d : Value) (m 
       ⟨rfl, rfl, by rw [stV_zero f K L]; simp [hashGet, hal]⟩
       (by
         intro i hi s ⟨_, _, hgs⟩
-        refine ⟨_, _, _, hgs, ?_⟩
+        refine ⟨_, _, _, hgs, by simp [F, keyed_length], ?_⟩
         simp only [F, keyed_length] at hi
         rw [keyed_getElem? _ _ _ hi, keyed_getElem]
         simp only [stV]

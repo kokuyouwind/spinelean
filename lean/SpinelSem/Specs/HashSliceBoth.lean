@@ -340,7 +340,7 @@ theorem slice_both_call_all (kk ha : Nat) (f : Nat → Int) (L : Nat) (d : Value
       ⟨rfl, rfl, by rw [stV_zero, ite_eq_left (Nat.zero_le _)]; simp [hashGet, hal]⟩
       (by
         intro i hi s ⟨_, _, hgs⟩
-        refine ⟨_, _, _, hgs, ?_⟩
+        refine ⟨_, _, _, hgs, by simp [F, keyed_length], ?_⟩
         simp only [F, keyed_length] at hi
         have hiK : i / n0 = i / K := by
           rcases hn0c with ⟨rfl, -⟩ | ⟨rfl, -, h2⟩

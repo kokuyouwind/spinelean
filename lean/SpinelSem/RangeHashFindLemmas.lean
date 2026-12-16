@@ -250,28 +250,32 @@ theorem arrGet_hashIterSet {st : St} {a b : Nat} {f : Nat → Nat} {xs : List Va
 /-- **組の値が書き換わりうる Hash の `%each_assoc` の繰り返し**: 回数ははじめの組の数 `es.length` で決まり、`i` 回目は
 そのときの Hash の `i` 番目の組を読む。不変条件 `I i` のもとで Hash の `i` 番目の組が `es[i]` なら（ブロックが前の回でまだ読んでいない
 組の値を書き換えたときは、書き換えた値を `es` に入れておく）、各回は `es[i]` の新しい配列を渡す。 -/
-theorem blockLoop_assoc_mut {blk : List Value → St → Outcome Value} {a : Nat} {es : List (Value × Value)}
-    (I : Nat → St → Prop) (Q : Error → St → Prop)
-    (hh : ∀ i (hi : i < es.length) s, I i s → ∃ es' d m, hashGet s.heap a = some (es', d, m) ∧ es'[i]? = some es[i])
+theorem blockLoop_assoc_mut {blk : List Value → St → Outcome Value} {a : Nat} {es es0 : List (Value × Value)} {b : Bool}
+    (I : Nat → St → Prop) (Q : Error → St → Prop) (hl0 : es0.length = es.length)
+    (hh : ∀ i (hi : i < es.length) s, I i s →
+      ∃ es' d m, hashGet s.heap a = some (es', d, m) ∧ es'.length = es.length ∧ es'[i]? = some es[i])
     (hstep : ∀ i (hi : i < es.length) s, I i s →
       (∃ v s', blk [.ref "Array" s.heap.length] { s with heap := s.heap ++ [.arr [es[i].1, es[i].2]] } = (.ok v, s') ∧
         I (i + 1) s') ∨
       (∃ e s', blk [.ref "Array" s.heap.length] { s with heap := s.heap ++ [.arr [es[i].1, es[i].2]] } = (.error e, s') ∧
         Q e s')) :
     ∀ n i s, es.length - i < n → i ≤ es.length → I i s →
-      (∃ ws s', blockLoop (hashAssocBlk blk a) (timesNext es.length) i n s = (.ok ws, s') ∧ I es.length s') ∨
-      (∃ e s', blockLoop (hashAssocBlk blk a) (timesNext es.length) i n s = (.error e, s') ∧ Q e s') := by
+      (∃ ws s', blockLoop (hashSkipW es0 a b (hashAssocBlk blk a)) (timesNext es.length) i n s = (.ok ws, s') ∧
+        I es.length s') ∨
+      (∃ e s', blockLoop (hashSkipW es0 a b (hashAssocBlk blk a)) (timesNext es.length) i n s = (.error e, s') ∧
+        Q e s') := by
   intro n
   induction n with
   | zero => intro i s h; omega
   | succ n ih =>
     intro i s hn hi hI
     by_cases hlt : i < es.length
-    · obtain ⟨es', d, m, hb, hei⟩ := hh i hlt s hI
+    · obtain ⟨es', d, m, hb, hel, hei⟩ := hh i hlt s hI
       have he : hashEntry? a [.int i] s = some es[i] := by
         simp [hashEntry?, hb, hei]
-      have hx : hashAssocBlk blk a [.int i] s =
+      have hx : hashSkipW es0 a b (hashAssocBlk blk a) [.int i] s =
           blk [.ref "Array" s.heap.length] { s with heap := s.heap ++ [.arr [es[i].1, es[i].2]] } := by
+        simp only [hashSkipW, hashSkipArg, hb, hel, hl0, if_true]
         simp only [hashAssocBlk, he, allocO, bindO]
       rcases hstep i hlt s hI with ⟨v, s1, h1, hI1⟩ | ⟨e, s1, h1, hQ⟩
       · rcases ih (i + 1) s1 (by omega) (by omega) hI1 with ⟨ws, s2, h2, hI2⟩ | ⟨e, s2, h2, hQ⟩
@@ -283,6 +287,7 @@ theorem blockLoop_assoc_mut {blk : List Value → St → Outcome Value} {a : Nat
       exact .inl ⟨[], s, by simp [blockLoop, timesNext], hI⟩
 
 theorem blockLoop_assoc_stops {blk : List Value → St → Outcome Value} {a : Nat} {es : List (Value × Value)} {d : Value} {m : Nat}
+    {b : Bool}
     (I : Nat → St → Prop) (Q : Error → St → Prop) (hh : ∀ i s, I i s → hashGet s.heap a = some (es, d, m))
     (hstep : ∀ i (hi : i < es.length) s, I i s →
       (∃ v s', blk [.ref "Array" s.heap.length] { s with heap := s.heap ++ [.arr [es[i].1, es[i].2]] } = (.ok v, s') ∧
@@ -290,16 +295,18 @@ theorem blockLoop_assoc_stops {blk : List Value → St → Outcome Value} {a : N
       (∃ e s', blk [.ref "Array" s.heap.length] { s with heap := s.heap ++ [.arr [es[i].1, es[i].2]] } = (.error e, s') ∧
         Q e s')) :
     ∀ n i s, es.length - i < n → i ≤ es.length → I i s →
-      (∃ ws s', blockLoop (hashAssocBlk blk a) (timesNext es.length) i n s = (.ok ws, s') ∧ I es.length s') ∨
-      (∃ e s', blockLoop (hashAssocBlk blk a) (timesNext es.length) i n s = (.error e, s') ∧ Q e s') :=
-  blockLoop_assoc_mut I Q (fun i hi s hI => ⟨es, d, m, hh i s hI, List.getElem?_eq_getElem hi⟩) hstep
+      (∃ ws s', blockLoop (hashSkipW es a b (hashAssocBlk blk a)) (timesNext es.length) i n s = (.ok ws, s') ∧
+        I es.length s') ∨
+      (∃ e s', blockLoop (hashSkipW es a b (hashAssocBlk blk a)) (timesNext es.length) i n s = (.error e, s') ∧ Q e s') :=
+  blockLoop_assoc_mut I Q rfl (fun i hi s hI => ⟨es, d, m, hh i s hI, rfl, List.getElem?_eq_getElem hi⟩) hstep
 
 /-- **組の値が書き換わりうる Hash の `%each_assoc`**: はじめの Hash の組 `es0` と同じ数の組の列 `es` について、
 `blockLoop_assoc_mut` の条件のもとで、`each_assoc_stops` と同じ形で終わる。 -/
 theorem each_assoc_mut {blk : List Value → St → Outcome Value} {a : Nat} {es0 es : List (Value × Value)} {d : Value} {m : Nat}
     {bound : Nat} {st : St} (I : Nat → St → Prop) (Q : Error → St → Prop) (h0 : hashGet st.heap a = some (es0, d, m))
     (hlen : es0.length = es.length)
-    (hh : ∀ i (hi : i < es.length) s, I i s → ∃ es' d m, hashGet s.heap a = some (es', d, m) ∧ es'[i]? = some es[i])
+    (hh : ∀ i (hi : i < es.length) s, I i s →
+      ∃ es' d m, hashGet s.heap a = some (es', d, m) ∧ es'.length = es.length ∧ es'[i]? = some es[i])
     (hstep : ∀ i (hi : i < es.length) s, I i s →
       (∃ v s', blk [.ref "Array" s.heap.length] { s with heap := s.heap ++ [.arr [es[i].1, es[i].2]] } = (.ok v, s') ∧
         I (i + 1) s') ∨
@@ -310,7 +317,7 @@ theorem each_assoc_mut {blk : List Value → St → Outcome Value} {a : Nat} {es
       I es.length s') ∨
     (∃ e s', blockSendO mode blk bound (.ref "Hash" a) enumAssocEach [] st = (brkResult e, hashIterSet (· - 1) a s') ∧
       Q e s') := by
-  rcases blockLoop_assoc_mut I Q hh hstep bound 0 _ (by omega) (by omega) hI0 with ⟨ws, s', h, hI⟩ | ⟨e, s', h, hQ⟩
+  rcases blockLoop_assoc_mut (es0 := es0) (b := false) I Q hlen hh hstep bound 0 _ (by omega) (by omega) hI0 with ⟨ws, s', h, hI⟩ | ⟨e, s', h, hQ⟩
   · exact .inl ⟨s', by simp [blockSendO, enumAssocEach, hashIterO, h0, hlen, h], hI⟩
   · refine .inr ⟨e, s', ?_, hQ⟩
     simp only [blockSendO, enumAssocEach, hashIterO, h0, hlen, h]
@@ -331,7 +338,7 @@ theorem each_assoc_stops {blk : List Value → St → Outcome Value} {a : Nat} {
       I es.length s') ∨
     (∃ e s', blockSendO mode blk bound (.ref "Hash" a) enumAssocEach [] st = (brkResult e, hashIterSet (· - 1) a s') ∧
       Q e s') :=
-  each_assoc_mut I Q h0 rfl (fun i hi s hI => ⟨es, d, m + 1, hh i s hI, List.getElem?_eq_getElem hi⟩) hstep hbound hI0
+  each_assoc_mut I Q h0 rfl (fun i hi s hI => ⟨es, d, m + 1, hh i s hI, rfl, List.getElem?_eq_getElem hi⟩) hstep hbound hI0
 
 /-- Hash の `find` の値: 見つけた組 `(k, v)` があれば、ヒープ `h` の配列 `[k, v]` を指す。なければ nil。 -/
 def HashFound : Option (Value × Value) → Value → Heap → Prop

@@ -14,10 +14,11 @@ docs/decisions/2026-12-16-rest-setter.md。Spinel の packages/observer（Observ
 - `notTaken`: メソッド表が内部の名前（`C#%splat`・`C#%ivar_defined`）を横取りしない（具体的な表なら `decide` で決まる）
 - `table_splat`・`table_splat'`: `o.%splat(:m, xs)`（`o.__send__(m, *xs)`）は、配列 `xs` の要素を並べて `o.m(...)` を呼ぶのと同じ
 - `table_ivar_defined`: `defined?(@x)` は、ヒープのオブジェクトのインスタンス変数の表に `@x` があれば `"instance-variable"`、なければ nil
-- `hashObjKeyOk_append`: クラスの印でないものをヒープの末尾に足しても、Hash のキーにできるクラスは変わらない
+- `hashObjKeyOk_append`・`hashObjKeyOk_set`: クラスの印でないものをヒープの末尾に足しても、置き換えても、Hash のキーにできるクラスは変わらない
 - `table_respond_to`: `o.respond_to?(:m)` は、`o` のクラスの表に `m` があれば true
 - `hashRefKeyO_obj`: Hash のメソッドにユーザーのクラスのオブジェクトのキーを渡すと、同一性で比べる `hashObjKeyO` になる
 - `objKey_ne`: Hash のキーにできるユーザーのクラスは、Array・Proc・Hash・String ではない
+- `table_call_opt`: 既定引数を省いた呼び出しは、省いた引数に既定値を代入してから本体を実行する（`MethodDef.withDefaults`）
 -/
 
 namespace SpinelSem
@@ -33,6 +34,16 @@ theorem table_call_rest {ms : Methods} {k : Nat} {f r : String} {m : MethodDef} 
   have hl' : (m.params ++ [r]).length = (vs.take m.params.length ++ [Value.ref "Array" st.heap.length]).length := by
     simp [Nat.min_eq_left hl]
   simp [invokeO, invokeDefO, invokeDefN, hf, hrs, hl, MethodDef.restDef, hl', hb, hp, withHomeO]
+
+/-- 既定引数を省いた呼び出しを本体の実行に書き換える: 省いた引数に既定値を代入する本体（`m.withDefaults`）が値 `v` を返すなら、
+呼び出しも `v` を返し、ローカル変数は元に戻る。 -/
+theorem table_call_opt {ms : Methods} {k : Nat} {f : String} {m : MethodDef} {vs : List Value} {c : Ctx}
+    {st st2 : St} {v : Value} (hf : ms.find? f = some m) (hl : m.params.length ≠ vs.length) (ho : m.optOk vs.length = true)
+    (hb : denote (table ms k) (m.withDefaults vs.length).body c { st with env := m.params.zip vs } = (.ok v, st2))
+    (hp : (m.withDefaults vs.length).body.hasProcRet = false) (hr : m.rest = none := by no_rest) :
+    table ms (k + 1) f vs c st = (.ok v, { st2 with env := st.env, frames := st.frames }) := by
+  rw [table_succ]
+  simp [invokeO, invokeDefO, hf, hl, ho, hb, hp, hr, withHomeO, catchRetO]
 
 theorem table_splat {ms : Methods} {k : Nat} {cx : Ctx} {st : St} {c h : String} {a A : Nat} {d : MethodDef}
     {xs : List Value} (hk : hashObjKeyOk st.heap c = true) (hp : '%' ∉ h.toList)
@@ -59,6 +70,10 @@ def notTaken (ms : Methods) (f : String) : Bool :=
 theorem hashObjKeyOk_append {h ys : Heap} (hys : ∀ o ∈ ys, o.noMark) (c : String) :
     hashObjKeyOk (h ++ ys) c = hashObjKeyOk h c := by
   simp [hashObjKeyOk, structMembersH_append_noMark hys]
+
+theorem hashObjKeyOk_set {h : Heap} {a : Nat} {o o' : HeapObj} (ha : h[a]? = some o) (ho : o.noMark) (ho' : o'.noMark)
+    (c : String) : hashObjKeyOk (h.set a o') c = hashObjKeyOk h c := by
+  simp [hashObjKeyOk, structMembersH_set_noMark ho ho' ha]
 
 theorem objKey_ne {h : Heap} {c : String} (hk : hashObjKeyOk h c = true) :
     (c = "Array") = False ∧ (c = "Proc") = False ∧ (c = "Hash") = False ∧ (c = "String") = False := by

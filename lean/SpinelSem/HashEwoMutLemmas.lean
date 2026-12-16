@@ -54,28 +54,30 @@ def hashEwoRM (a : Nat) (g : Value) (L0 : Nat) : Nat → Heap → Value → Prop
 
 /-- **組をその都度読む `%each_assoc` の繰り返し**: 回数は `L` で、`i` 回目はそのときの Hash の `i` 番目の組を読む。不変条件 `I i` の
 もとで Hash に `i` 番目の組があれば、各回はその組の新しい配列を渡す。 -/
-theorem blockLoop_assoc_dyn {blk : List Value → St → Outcome Value} {a L : Nat}
-    (I : Nat → St → Prop) (Q : Error → St → Prop)
-    (hh : ∀ i (_ : i < L) s, I i s → ∃ es d m, hashGet s.heap a = some (es, d, m) ∧ i < es.length)
+theorem blockLoop_assoc_dyn {blk : List Value → St → Outcome Value} {a L : Nat} {es0 : List (Value × Value)} {b : Bool}
+    (I : Nat → St → Prop) (Q : Error → St → Prop) (hL : es0.length = L)
+    (hh : ∀ i (_ : i < L) s, I i s → ∃ es d m, hashGet s.heap a = some (es, d, m) ∧ es.length = L)
     (hstep : ∀ i (_ : i < L) s es d m (_ : hashGet s.heap a = some (es, d, m)) (hil : i < es.length), I i s →
       (∃ v s', blk [.ref "Array" s.heap.length] { s with heap := s.heap ++ [.arr [es[i].1, es[i].2]] } = (.ok v, s') ∧
         I (i + 1) s') ∨
       (∃ e s', blk [.ref "Array" s.heap.length] { s with heap := s.heap ++ [.arr [es[i].1, es[i].2]] } = (.error e, s') ∧
         Q e s')) :
     ∀ n i s, L - i < n → i ≤ L → I i s →
-      (∃ ws s', blockLoop (hashAssocBlk blk a) (timesNext L) i n s = (.ok ws, s') ∧ I L s') ∨
-      (∃ e s', blockLoop (hashAssocBlk blk a) (timesNext L) i n s = (.error e, s') ∧ Q e s') := by
+      (∃ ws s', blockLoop (hashSkipW es0 a b (hashAssocBlk blk a)) (timesNext L) i n s = (.ok ws, s') ∧ I L s') ∨
+      (∃ e s', blockLoop (hashSkipW es0 a b (hashAssocBlk blk a)) (timesNext L) i n s = (.error e, s') ∧ Q e s') := by
   intro n
   induction n with
   | zero => intro i s h; omega
   | succ n ih =>
     intro i s hn hi hI
     by_cases hlt : i < L
-    · obtain ⟨es, d, m, hb, hil⟩ := hh i hlt s hI
+    · obtain ⟨es, d, m, hb, hel⟩ := hh i hlt s hI
+      have hil : i < es.length := by omega
       have he : hashEntry? a [.int i] s = some es[i] := by
         simp [hashEntry?, hb, List.getElem?_eq_getElem hil]
-      have hx : hashAssocBlk blk a [.int i] s =
+      have hx : hashSkipW es0 a b (hashAssocBlk blk a) [.int i] s =
           blk [.ref "Array" s.heap.length] { s with heap := s.heap ++ [.arr [es[i].1, es[i].2]] } := by
+        simp only [hashSkipW, hashSkipArg, hb, hel, hL, if_true]
         simp only [hashAssocBlk, he, allocO, bindO]
       rcases hstep i hlt s es d m hb hil hI with ⟨v, s1, h1, hI1⟩ | ⟨e, s1, h1, hQ⟩
       · rcases ih (i + 1) s1 (by omega) (by omega) hI1 with ⟨ws, s2, h2, hI2⟩ | ⟨e, s2, h2, hQ⟩
@@ -90,7 +92,7 @@ theorem blockLoop_assoc_dyn {blk : List Value → St → Outcome Value} {a L : N
 `each_assoc_stops` と同じ形で終わる。 -/
 theorem each_assoc_dyn {blk : List Value → St → Outcome Value} {a : Nat} {es0 : List (Value × Value)} {d : Value} {m : Nat}
     {bound : Nat} {st : St} (I : Nat → St → Prop) (Q : Error → St → Prop) (h0 : hashGet st.heap a = some (es0, d, m))
-    (hh : ∀ i (_ : i < es0.length) s, I i s → ∃ es d m, hashGet s.heap a = some (es, d, m) ∧ i < es.length)
+    (hh : ∀ i (_ : i < es0.length) s, I i s → ∃ es d m, hashGet s.heap a = some (es, d, m) ∧ es.length = es0.length)
     (hstep : ∀ i (_ : i < es0.length) s es d m (_ : hashGet s.heap a = some (es, d, m)) (hil : i < es.length), I i s →
       (∃ v s', blk [.ref "Array" s.heap.length] { s with heap := s.heap ++ [.arr [es[i].1, es[i].2]] } = (.ok v, s') ∧
         I (i + 1) s') ∨
@@ -101,7 +103,7 @@ theorem each_assoc_dyn {blk : List Value → St → Outcome Value} {a : Nat} {es
       I es0.length s') ∨
     (∃ e s', blockSendO mode blk bound (.ref "Hash" a) enumAssocEach [] st = (brkResult e, hashIterSet (· - 1) a s') ∧
       Q e s') := by
-  rcases blockLoop_assoc_dyn I Q hh hstep bound 0 _ (by omega) (by omega) hI0 with ⟨ws, s', h, hI⟩ | ⟨e, s', h, hQ⟩
+  rcases blockLoop_assoc_dyn (es0 := es0) (b := false) I Q rfl hh hstep bound 0 _ (by omega) (by omega) hI0 with ⟨ws, s', h, hI⟩ | ⟨e, s', h, hQ⟩
   · exact .inl ⟨s', by simp [blockSendO, enumAssocEach, hashIterO, h0, h], hI⟩
   · refine .inr ⟨e, s', ?_, hQ⟩
     simp only [blockSendO, enumAssocEach, hashIterO, h0, h]

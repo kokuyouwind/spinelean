@@ -136,7 +136,7 @@ theorem cycle_vals_call (kk ha : Nat) (f : Nat → Value) (L : Nat) (d : Value) 
         simp [hashGet, hal]⟩
       (by
         intro i hi s ⟨_, _, hg⟩
-        refine ⟨_, _, _, hg, ?_⟩
+        refine ⟨_, _, _, hg, by simp [F, keyed_length], ?_⟩
         simp only [F, keyed_length] at hi
         rw [keyed_getElem? _ _ _ hi]
         simp [F, keyed, stageV, show i < K + (i + 1 - K) by omega])

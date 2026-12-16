@@ -5682,9 +5682,7 @@ def hashSetKeyO (a b : Nat) (f : String) (r : List Value) (st : St) : Outcome Va
           | some (_, v) => (.ok v, st)
           | none => (.error (hashKeyError st.heap (.ref "Set" b)), st)
         | "delete", [] => match m with
-          | some (mk, v) =>
-            if n ≠ 0 then (.error (.outOfModel "Hash#delete during each"), st)
-            else (.ok v, st.setHeap a (.hash (es.filter (fun p => !(p.1 = mk))) d n))
+          | some (mk, v) => (.ok v, st.setHeap a (.hash (es.filter (fun p => !(p.1 = mk))) d n))
           | none => (.ok .nil, st)
         | "[]=", [v] => match m with
           | some (mk, _) => (.ok v, st.setHeap a (.hash (es.map (fun p => if p.1 = mk then (p.1, v) else p)) d n))
@@ -5718,9 +5716,7 @@ def hashObjKeyO (a : Nat) (k : Value) (f : String) (r : List Value) (st : St) : 
       | some v => (.ok v, st)
       | none => (.error (hashKeyError st.heap k), st)
     | "delete", [] => match m with
-      | some v =>
-        if n ≠ 0 then (.error (.outOfModel "Hash#delete during each"), st)
-        else (.ok v, st.setHeap a (.hash (hashErase es k) d n))
+      | some v => (.ok v, st.setHeap a (.hash (hashErase es k) d n))
       | none => (.ok .nil, st)
     | "[]=", [v] =>
       if n ≠ 0 ∧ m.isNone then (.error hashIterAddError, st)
@@ -5733,7 +5729,7 @@ def hashProcObj (a : Nat) : HeapObj :=
 
 /-- Hash のメソッドの本体（`[]`・`[]=`・`size`・`length`・`empty?`・`key?`・`has_key?`・`include?`・`member?`・`fetch`・
 `delete`・`keys`・`values`）。受けつけないキーは `badKey`、これ以外の組は意味論の対象外。
-`each` の間の `delete` も対象外（Ruby は消した組を飛ばしながら続けるが、意味論は位置で数えているため）。 -/
+`each` の間の `delete` は組を消すだけで、まだ渡していない組を飛ばすのは繰り返しの側（`hashSkipW`）。 -/
 def hashSendCore (a : Nat) (f : String) (vs : List Value) (st : St) (badKey : Outcome Value) : Outcome Value :=
   match hashGet st.heap a with
   | none => (.error danglingError, st)
@@ -5772,9 +5768,7 @@ def hashSendCore (a : Nat) (f : String) (vs : List Value) (st : St) (badKey : Ou
       else badKey
     | "fetch", [k, dv] => if hashKeyIn es k then (.ok ((hashLookup es k).getD dv), st) else badKey
     | "delete", [k] =>
-      if hashKeyIn es k then
-        if n ≠ 0 then (.error (.outOfModel "Hash#delete during each"), st)
-        else (.ok ((hashLookup es k).getD .nil), st.setHeap a (.hash (hashErase es k) d n))
+      if hashKeyIn es k then (.ok ((hashLookup es k).getD .nil), st.setHeap a (.hash (hashErase es k) d n))
       else badKey
     | "keys", [] => allocO "Array" (.arr (es.map (·.1))) st
     | "values", [] => allocO "Array" (.arr (es.map (·.2))) st
@@ -11060,20 +11054,43 @@ def hashIterSet (f : Nat → Nat) (a : Nat) (st : St) : St :=
   | some (.hash es d n) => st.setHeap a (.hash es d (f n))
   | _ => st
 
+/-- 繰り返しの間に `delete` で組が消えたときの `i` 回目（docs/decisions/2026-12-17-hash-delete-during-each.md）。
+`es₀` は繰り返しを始めたときの組。繰り返しの間は新しいキーを足せない（RuntimeError）ので、組の数が `es₀` と同じなら
+何も消えておらず、`i` 回目はいまの `i` 番目の組。減っていれば、`es₀` の `i` 番目のキーをいまの組から探し、あればその位置を
+`W` に渡し、なければ（消えた組は）飛ばす（none）。CRuby の st_table も消した組に印をつけて、繰り返しはそれを飛ばす。
+飛ばすのは `each` だけ（`hashSkipW` の `skipOk`）。`map`・`select` などは飛ばすと集めた値が変わるので、消えた組に来たら意味論の対象外。 -/
+def hashSkipArg (es₀ : List (Value × Value)) (a : Nat) (ws : List Value) (st : St) : Option (List Value) :=
+  match ws, hashGet st.heap a with
+  | [.int i], some (es, _, _) =>
+    if es.length = es₀.length then some ws
+    else match es₀[i.toNat]? with
+      | some (k, _) => (es.findIdx? (fun p => decide (p.1 = k))).map (fun j => [.int j])
+      | none => some ws
+  | _, _ => some ws
+
+/-- `hashSkipArg` が飛ばさなければ `W` を呼ぶ。飛ばすときは、`each`（`skipOk`）なら何もせず、ほかは意味論の対象外。 -/
+def hashSkipW (es₀ : List (Value × Value)) (a : Nat) (skipOk : Bool) (W : List Value → St → Outcome Value)
+    (ws : List Value) (st : St) : Outcome Value :=
+  match hashSkipArg es₀ a ws st with
+  | some ws' => W ws' st
+  | none =>
+    if skipOk then (.ok .nil, st)
+    else (.error (.outOfModel "Hash#delete of an entry not yet passed during an iteration other than each"), st)
+
 /-- Hash の組ごとの繰り返しの共通の形: `W` に `[.int i]`（`i` 回目）を渡して組の数だけ呼び、集めた値を `k` に渡す。
 始める前に `each` の数を1つ増やし、終わったら（`break`・例外・`return` で抜けても）1つ減らす（Ruby の `hash_foreach_ensure` と同じ）。
 `map`・`select`・`sum` も CRuby では `each` と同じ `rb_hash_foreach` で回るので、中で新しいキーを足すと RuntimeError になる。 -/
 def hashIterO (W : List Value → St → Outcome Value) (bound : Nat) (a : Nat) (k : List Value → St → Outcome Value)
-    (st : St) : Outcome Value :=
+    (st : St) (skipOk : Bool := false) : Outcome Value :=
   match hashGet st.heap a with
   | none => (.error danglingError, st)
   | some (es, _, _) =>
-    let x := catchBrkO (blockLoop W (timesNext es.length) 0 bound (hashIterSet (· + 1) a st)) k
+    let x := catchBrkO (blockLoop (hashSkipW es a skipOk W) (timesNext es.length) 0 bound (hashIterSet (· + 1) a st)) k
     (x.1, hashIterSet (· - 1) a x.2)
 
-/-- `h.each { |k, v| ... }`: 組ごとにキーと値をブロックに渡し、`h` を返す。 -/
+/-- `h.each { |k, v| ... }`: 組ごとにキーと値をブロックに渡し、`h` を返す。繰り返しの間に消えた組は飛ばす。 -/
 def hashEachO (blk : List Value → St → Outcome Value) (bound : Nat) (v : Value) (a : Nat) (st : St) : Outcome Value :=
-  hashIterO (hashEntryBlk blk a) bound a (fun _ st' => (.ok v, st')) st
+  hashIterO (hashEntryBlk blk a) bound a (fun _ st' => (.ok v, st')) st true
 
 /-! ## map・select・reject・sum（docs/decisions/2026-12-01-map-select-sum.md） -/
 
@@ -11147,43 +11164,34 @@ def hashSelO (blk : List Value → St → Outcome Value) (bound : Nat) (a : Nat)
 
 /-! ## Hash の select!・filter!・keep_if・reject!・delete_if（docs/decisions/2026-12-12-hash-bang-dig.md） -/
 
-/-- Hash の `select!` などの `i` 回目（`[.int i]`）に渡す組と、その位置。始めたときの組の数 `l0` から、いままでに消した数
-（`l0` といまの組の数の差）を `i` から引いた位置の組。繰り返しの間（`each` の数が 0 でない）はブロックが組を足せず
-（RuntimeError）、消せない（対象外）ので、組を消すのは `hashKeepPost` だけで、位置はずれない。 -/
-def hashKeepEntry? (a l0 : Nat) (ws : List Value) (st : St) : Option (Value × Value × Nat) :=
-  match ws, hashGet st.heap a with
-  | [.int i], some (es, _, _) =>
-    let p := i.toNat - (l0 - es.length)
-    es[p]?.map (fun e => (e.1, e.2, p))
-  | _, _ => none
-
-/-- ブロックの後: ブロックの値の真偽が `keep` と違えば、位置 `p` の組をすぐに消す（CRuby の `ST_DELETE`。後の回のブロックからは
-消えて見える）。 -/
-def hashKeepPost (a p : Nat) (keep : Bool) (r : Value) (s : St) : Outcome Value :=
+/-- ブロックの後: ブロックの値の真偽が `keep` と違えば、キー `k` の組をすぐに消す（CRuby の `ST_DELETE`。後の回のブロックからは
+消えて見える）。ブロックが自分で消していれば何もしない。 -/
+def hashKeepPost (a : Nat) (k : Value) (keep : Bool) (r : Value) (s : St) : Outcome Value :=
   if r.truthy = keep then (.ok .nil, s)
   else match hashGet s.heap a with
-    | some (es, d, n) => (.ok .nil, s.setHeap a (.hash (es.eraseIdx p) d n))
+    | some (es, d, n) => (.ok .nil, s.setHeap a (.hash (es.filter (fun e => !(e.1 = k))) d n))
     | none => (.error danglingError, s)
 
 /-- Hash の `select!` などの `i` 回目（CRuby 4.0.4 の `keep_if_i`・`delete_if_i`）: 組のキーと値の2つをブロックに渡し、
-`hashKeepPost` で組を残すか消すかを決める。 -/
-def hashKeepBlk (blk : List Value → St → Outcome Value) (a l0 : Nat) (keep : Bool) (ws : List Value) (st : St) :
+`hashKeepPost` で組を残すか消すかを決める。組を消した後の位置は `hashIterO` の `hashSkipW` がキーで探し直す。 -/
+def hashKeepBlk (blk : List Value → St → Outcome Value) (a : Nat) (keep : Bool) (ws : List Value) (st : St) :
     Outcome Value :=
-  match hashKeepEntry? a l0 ws st with
-  | some (k, v, p) => bindO (blk [k, v] st) (hashKeepPost a p keep)
+  match hashEntry? a ws st with
+  | some (k, v) => bindO (blk [k, v] st) (hashKeepPost a k keep)
   | none => (.error danglingError, st)
 
 /-- Hash の `select!`・`filter!`・`keep_if`（`keep` が true）と `reject!`・`delete_if`（false）。`bang` なら（`select!`・`filter!`・
-`reject!`）、組が1つも消えなければ nil、消えれば self。ほかはいつも self。ブロックが途中で `break`・例外で抜けても、それまでに
-消した組は消えたまま。ほかの `each` の途中で呼ぶもの（CRuby は組を消せる）は意味論の対象外。 -/
+`reject!`）、組の数が変わらなければ nil、変われば self（CRuby も組の数で決める）。ほかはいつも self。ブロックが途中で `break`・例外で
+抜けても、それまでに消した組は消えたまま。ブロックの中で `delete` した、まだ渡していない組は飛ばす（`each` と同じ）。
+ほかの `each` の途中で呼ぶもの（CRuby は組を消せる）は意味論の対象外。 -/
 def hashKeepBangO (blk : List Value → St → Outcome Value) (bound : Nat) (v : Value) (a : Nat) (keep bang : Bool)
     (st : St) : Outcome Value :=
   match hashGet st.heap a with
   | none => (.error danglingError, st)
   | some (es, _, n) =>
     if n ≠ 0 then (.error (.outOfModel "Hash#select! and the like during each"), st)
-    else hashIterO (hashKeepBlk blk a es.length keep) bound a
-      (fun _ st' => (.ok (if bang ∧ (hashGet st'.heap a).map (·.1.length) = some es.length then .nil else v), st')) st
+    else hashIterO (hashKeepBlk blk a keep) bound a
+      (fun _ st' => (.ok (if bang ∧ (hashGet st'.heap a).map (·.1.length) = some es.length then .nil else v), st')) st true
 
 /-- ブロックつきの `sum`: ブロックの値を初期値に足す。Spinel モードで途中であふれると、Spinel はそこで止まって後のブロックを呼ばないが、
 意味論はブロックを全部呼んでから足すので、あふれる場合は意味論の対象外にする（CRuby モードではあふれない）。 -/
