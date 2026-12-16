@@ -29,7 +29,7 @@ jobs:
       !github.event.repository.private ||
       github.event_name == 'workflow_dispatch' ||
       contains(github.event.pull_request.labels.*.name, 'ci')
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04  # setup-ruby has no CRuby 4.0.4 build for ubuntu-26.04
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
@@ -70,7 +70,7 @@ jobs:
 
   differential:
     needs: lean
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04  # setup-ruby has no CRuby 4.0.4 build for ubuntu-26.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
