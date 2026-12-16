@@ -140,6 +140,8 @@ module SpinelAst
   # rationalize は読まない（Float#rationalize(String) が引数の abs を問い合わせるので、読むと abs をトップレベルに定義できなくなる。
   # tables-check）
   RAT_SENDS = %w[to_r to_c i].freeze
+  # ユーザーのクラスのオブジェクトに呼べる Object のメソッド（意味論の objIntrospectO。docs/decisions/2026-12-16-object-introspect.md）
+  INTROSPECT_SENDS = %w[respond_to? __send__ send].freeze
   # Rational・Complex を使うプログラムで op_call に読む演算子（左辺が Rational・Complex なら自分のメソッドを、右辺がそうなら
   # 右辺の `%rop+` などを呼ぶ）
   NUM_OPS = %w[+ - * / % < <= > >= == !=].freeze
@@ -181,13 +183,22 @@ module SpinelAst
   PROC_KERNEL = %w[proc lambda].freeze
   ATTRS = %i[attr_reader attr_writer attr_accessor].freeze
   # `Array.new(n, v)` の v に書けるノード（リテラル・定数・ローカル変数。評価しても何も起きないもの）
+  # docs/decisions/2026-12-15-math-module.md: Math の定数（Float のリテラルに読む）
+  MATH_CONSTS = { "PI" => "3.141592653589793", "E" => "2.718281828459045" }.freeze
+  # `Float::EPSILON` などの CRuby 4.0.4 の値（Float のリテラル）。INFINITY（`1e400` は倍精度で +Infinity）・NAN（`0.0 / 0.0`）は
+  # 式で、Integer の定数（DIG・MANT_DIG など）は整数のリテラルにする
+  FLOAT_CONSTS = { "EPSILON" => "2.220446049250313e-16", "MAX" => "1.7976931348623157e+308",
+                   "MIN" => "2.2250738585072014e-308", "INFINITY" => "1e400" }.freeze
+  FLOAT_INT_CONSTS = { "DIG" => 15, "MANT_DIG" => 53, "MAX_EXP" => 1024, "MIN_EXP" => -1021, "MAX_10_EXP" => 308,
+                       "MIN_10_EXP" => -307, "RADIX" => 2 }.freeze
   ARRAY_NEW_FILL = [Prism::IntegerNode, Prism::FloatNode, Prism::StringNode, Prism::SymbolNode, Prism::NilNode,
                     Prism::TrueNode, Prism::FalseNode, Prism::ConstantReadNode, Prism::ConstantPathNode,
                     Prism::LocalVariableReadNode].freeze
   # docs/decisions/2026-12-02-raise-rescue-defaults.md: `raise C` と `rescue C` に書ける組み込みの例外クラス
   # （意味論の excParent と同じ並び）と、`is_a?` に書ける組み込みのクラスとモジュール（意味論の builtinClassNames）
-  # 意味論が値を返す Math の関数（docs/decisions/2026-12-15-math-functions.md）
-  MATH_FUNCTIONS = %w[sqrt exp log log2].freeze
+  # 意味論が値を返す Math の関数と引数の数（docs/decisions/2026-12-15-math-functions.md・2026-12-15-math-module.md）
+  MATH_FUNCTIONS = { "sqrt" => [1], "exp" => [1], "log" => [1, 2], "log2" => [1], "sin" => [1], "cos" => [1],
+                     "ldexp" => [2], "frexp" => [1] }.freeze
 
   EXC_CLASSES = %w[Exception StandardError RuntimeError FrozenError ArgumentError TypeError ZeroDivisionError NameError
                    NoMethodError IndexError KeyError StopIteration RangeError FloatDomainError LocalJumpError Math::DomainError].freeze
@@ -265,7 +276,7 @@ module SpinelAst
   # 開ける組み込みのクラスのメソッド（OPEN_CLASSES。SENDS にない succ・pred は、同じ名前のメンバーを持つクラスがファイルにあるときに
   # 読む）。ユーザーのクラスのメンバーと同じ名前はこのほかにも読むが、組み込みの値では意味論の対象外になる。
   # harness/tables_check.rb が、この名前の操作の中で Ruby が値に暗黙に問い合わせる名前を実測する（TOP_RESERVED）
-  RECEIVER_SENDS = (SENDS + BUILTIN_ENUM_SENDS + ENUMERATOR_SENDS + BLOCK_SENDS + SLICE_WHEN + COMPARABLE_METHODS + GEN_NAMES +
+  RECEIVER_SENDS = (SENDS + BUILTIN_ENUM_SENDS + ENUMERATOR_SENDS + BLOCK_SENDS + SLICE_WHEN + COMPARABLE_METHODS + GEN_NAMES + INTROSPECT_SENDS +
                     %w[is_a? kind_of? with new] + OPEN_CLASSES.values.flatten).uniq.freeze
   # Symbol のリテラルとして読む名前（意味論の symSimple と同じ形。`:"a b"`・`:+` などは読まない）
   SYMBOL_NAME = /\A[A-Za-z_][A-Za-z0-9_]*[?!=]?\z/
@@ -1402,7 +1413,6 @@ module SpinelAst
           raise Unsupported, "only def and constant assignments in a module body (#{loc(n)})" unless n.is_a?(Prism::DefNode)
           mname = member_def_name(n)
           raise Unsupported, "&block parameter in a module (#{loc(n)})" if n.parameters&.block
-          raise Unsupported, "instance variable assignment in a module (#{loc(n)})" if ivar_write_inside?(n)
           if n.receiver
             # モジュールの関数 `def self.f`。本体の中でレシーバなしに呼ぶ名前は、モジュールの関数を先に探す
             raise Unsupported, "def with receiver #{n.receiver.class} (#{loc(n)})" unless n.receiver.is_a?(Prism::SelfNode)
@@ -1514,6 +1524,10 @@ module SpinelAst
     incs.each do |m|
       clash = module_method_names(m) & (xs + xs.map { |x| "#{x}=" })
       raise Unsupported, "module #{m} defines #{clash.first}, a member of #{kind} #{name} (#{loc(node)})" unless clash.empty?
+      # インスタンス変数に代入するモジュール（意味論の ClassDef.includesOk。メンバーはインスタンス変数でなく、Data は凍結している）
+      if class_body(@module_defs[m]).any? { |d| d.is_a?(Prism::DefNode) && d.receiver.nil? && ivar_write_inside?(d) }
+        raise Unsupported, "include #{m}, which assigns instance variables, in #{kind} #{name} (#{loc(node)})"
+      end
     end
     defs = defs.reject { |n| include_call?(n) }
     all_names = xs + (kind == "Data" ? [] : xs.map { |x| "#{x}=" }) + GEN_NAMES + defs.grep(Prism::DefNode).map { |d| d.name.to_s } +
@@ -1935,6 +1949,16 @@ module SpinelAst
     # モジュールの定数 `M::K`
     when Prism::ConstantPathNode
       par = node.parent
+      # `Math::PI`・`Math::E` は CRuby の値（M_PI・M_E を double にしたもの）の Float のリテラル
+      if math_module?(par) && MATH_CONSTS.key?(node.name.to_s)
+        return float_lit_json(MATH_CONSTS[node.name.to_s])
+      end
+      if float_class?(par)
+        name = node.name.to_s
+        return float_lit_json(FLOAT_CONSTS[name]) if FLOAT_CONSTS.key?(name)
+        return { t: "binop", op: "/", lhs: float_lit_json("0.0"), rhs: float_lit_json("0.0") } if name == "NAN"
+        return { t: "int", v: FLOAT_INT_CONSTS[name].to_s } if FLOAT_INT_CONSTS.key?(name)
+      end
       unless par.is_a?(Prism::ConstantReadNode) && (@module_defs.key?(par.name.to_s) || @class_nodes.key?(par.name.to_s)) &&
              scope_const_names(par.name.to_s).include?(node.name.to_s)
         raise Unsupported, "constant path #{node.slice} (only M::K for a constant K assigned in the body of module or class M) (#{loc(node)})"
@@ -2029,6 +2053,14 @@ module SpinelAst
     when Prism::InstanceVariableReadNode
       raise Unsupported, "instance variable outside an instance method (#{loc(node)})" unless @ctx
       { t: "ivar", name: node.name.to_s }
+    when Prism::DefinedNode
+      # `defined?(@x)` だけ。いまのオブジェクトに @x を代入していれば "instance-variable"、なければ nil。
+      # 意味論の内部のメソッド `self.%ivar_defined("@x")`（objIntrospectO。docs/decisions/2026-12-16-object-introspect.md）
+      v = node.value
+      v = v.body.body[0] while v.is_a?(Prism::ParenthesesNode) && v.body.is_a?(Prism::StatementsNode) && v.body.body.size == 1
+      raise Unsupported, "defined? of #{v.class} (only an instance variable) (#{loc(node)})" unless v.is_a?(Prism::InstanceVariableReadNode)
+      raise Unsupported, "instance variable outside an instance method (#{loc(node)})" unless @ctx
+      { t: "send", recv: { t: "self" }, name: "%ivar_defined", args: [{ t: "str", v: v.name.to_s }] }
     when Prism::InstanceVariableWriteNode
       # インスタンスメソッドの中だけ。initialize の外で書くクラスはヒープに置く（意味論の ClassDef.mutable）
       raise Unsupported, "instance variable assignment outside an instance method (#{loc(node)})" unless @ctx
@@ -2880,6 +2912,24 @@ module SpinelAst
       end
       return { t: "call", name: "#{node.receiver.name}.#{name}", args: args }
     end
+    # docs/decisions/2026-12-15-math-functions.md・2026-12-15-math-module.md: `Math.f(x, ...)` は内部のメソッド
+    # `nil.%math("f", x, ...)`（このファイルで Math を定義していないときだけ。レシーバの nil と "f" は何もしないので、評価の順は
+    # 引数だけ）。`Math.frexp(x)` は `[nil.%math("frexp", x), nil.%math("%frexp_exp", x)]` で、x は2回評価しても同じになるもの
+    # （リテラル・定数・ローカル変数）だけ
+    if math_module?(node.receiver) && MATH_FUNCTIONS.key?(name)
+      raise Unsupported, "Math.#{name} with a block (#{loc(node)})" if node.block
+      unless MATH_FUNCTIONS[name].include?(args.size)
+        raise Unsupported, "Math.#{name} with #{args.size} arguments (#{loc(node)})"
+      end
+      if name == "frexp"
+        x = node.arguments&.arguments || []
+        unless x.size == 1 && ARRAY_NEW_FILL.any? { |k| x[0].is_a?(k) }
+          raise Unsupported, "Math.frexp(x) with x other than a literal, a constant or a local variable (#{loc(node)})"
+        end
+        return { t: "array", elems: %w[frexp %frexp_exp].map { |f| { t: "send", recv: { t: "nil" }, name: "%math", args: [{ t: "str", v: f }, args[0]] } } }
+      end
+      return { t: "send", recv: { t: "nil" }, name: "%math", args: [{ t: "str", v: name }] + args }
+    end
     if class_receiver?(node.receiver)
       if node.receiver.name == :Data && name == "define"
         raise Unsupported, "Data.define outside a top-level constant or a class definition (#{loc(node)})"
@@ -2893,12 +2943,6 @@ module SpinelAst
           raise Unsupported, "Set.new with #{args.size} arguments (#{loc(node)})" if args.size > 1
           return { t: "new", class: "Set", args: args }
         end
-      end
-      # docs/decisions/2026-12-15-math-functions.md: `Math.sqrt(x)`・`Math.exp(x)`・`Math.log(x)`・`Math.log2(x)` は内部のメソッド
-      # `nil.%math("f", x)`（レシーバの nil と "f" は何もしないので、評価の順は x だけ）
-      if node.receiver.name == :Math && !@class_names.include?("Math") && MATH_FUNCTIONS.include?(name)
-        raise Unsupported, "Math.#{name} with #{args.size} arguments (only one argument) (#{loc(node)})" unless args.size == 1 && node.block.nil?
-        return { t: "send", recv: { t: "nil" }, name: "%math", args: [{ t: "str", v: name }, args[0]] }
       end
       # docs/decisions/2026-12-16-time-utc.md: `Time.at(...)`・`Time.utc(...)`・`Time.gm(...)` は内部のメソッド `nil.%time_at(...)`・
       # `nil.%time_utc(...)`（レシーバの nil は何もしないので、評価の順は引数だけ）
@@ -2988,6 +3032,13 @@ module SpinelAst
           !@class_methods.include?(name)
       # `Time.at(0).utc` のように受け手が呼び出しの値なら、書き換える先は誰も持っていないので UTC の新しい値と同じ
       { t: "send", recv: recv, name: "%getutc", args: [] }
+    elsif INTROSPECT_SENDS.include?(name)
+      # ユーザーのクラスのオブジェクトの `respond_to?(m)`・`__send__(m, ...)`・`send(m, ...)`（意味論の objIntrospectO。
+      # docs/decisions/2026-12-16-object-introspect.md）。`private` のあるプログラムでは respond_to? を読まない（private は false）
+      raise Unsupported, "#{name} with a block (#{loc(node)})" if node.block
+      raise Unsupported, "#{name} with #{args.size} arguments (#{loc(node)})" if name == "respond_to?" ? args.size != 1 : args.empty?
+      raise Unsupported, "respond_to? in a program with private methods (#{loc(node)})" if name == "respond_to?" && !@private_names.empty?
+      { t: "send", recv: recv, name: name, args: args }
     elsif SENDS.include?(name) || @class_methods.include?(name) || BUILTIN_ENUM_SENDS.include?(name) ||
           ENUMERATOR_SENDS.include?(name)
       { t: "send", recv: recv, name: name, args: args }
@@ -3062,6 +3113,17 @@ module SpinelAst
   end
 
   # レシーバがクラス（の名前の定数）か。ファイルの中で代入した定数は値なので、ふつうのレシーバとして読む
+  # このファイルで定義していない組み込みの Math モジュールか
+  def math_module?(recv)
+    recv.is_a?(Prism::ConstantReadNode) && recv.name == :Math && !@module_defs.key?("Math") && !@class_names.include?("Math") &&
+      !@const_names.include?("Math")
+  end
+
+  def float_class?(recv)
+    recv.is_a?(Prism::ConstantReadNode) && recv.name == :Float && !@module_defs.key?("Float") && !@class_names.include?("Float") &&
+      !@const_names.include?("Float")
+  end
+
   def class_receiver?(recv)
     recv.is_a?(Prism::ConstantReadNode) && !(@const_names.include?(recv.name.to_s) && !@class_names.include?(recv.name.to_s))
   end
