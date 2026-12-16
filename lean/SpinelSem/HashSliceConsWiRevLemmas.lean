@@ -371,7 +371,7 @@ theorem hash_each_slice_mutL {W : Nat → Prop} {ms : Methods} {k n N a : Nat} {
     (hJh : ∀ i s (t : Heap), J i s → J i { s with heap := s.heap ++ t })
     (hJ0 : J 0 { st with heap := st.heap.set a (.hash es d (m + 1)) })
     (hread : ∀ i (hi : i < F.length) s, J (i / n) s →
-      ∃ es' d' m', hashGet s.heap a = some (es', d', m') ∧ es'[i]? = some F[i])
+      ∃ es' d' m', hashGet s.heap a = some (es', d', m') ∧ es'.length = F.length ∧ es'[i]? = some F[i])
     (hY : ∀ j (_ : j < F.length / n) s v, J j s → HeapUpd (fun j => W j ∨ j = a) h s.heap →
       assocSliceR F n h.length j s.heap v →
       (∃ v' s', Y [v] s = (.ok v', s') ∧ s'.env = s.env ∧ HeapUpd W s.heap s'.heap ∧ J (j + 1) s') ∨
@@ -506,10 +506,11 @@ theorem hash_each_slice_mutL {W : Nat → Prop} {ms : Methods} {k n N a : Nat} {
       rw [hyi] at e1
       exact ⟨_, s', e1, .inr ⟨cl, m, rv, rfl, hQ⟩⟩
   have hh0 : hashGet S0.heap a = some (es, d, m) := hashGet_of_eq hha0
-  have hreadI : ∀ i (hi : i < F.length) s, I i s → ∃ es' d' m', hashGet s.heap a = some (es', d', m') ∧ es'[i]? = some F[i] := by
+  have hreadI : ∀ i (hi : i < F.length) s, I i s →
+      ∃ es' d' m', hashGet s.heap a = some (es', d', m') ∧ es'.length = F.length ∧ es'[i]? = some F[i] := by
     rintro i hi s ⟨_, _, ⟨E, F', E2, H1, t, q, -, -, -, -, -, -, -, -, hH, -, -, -, -, hJ⟩, -⟩
-    obtain ⟨es', d', m', hg, hz⟩ := hread i hi _ hJ
-    exact ⟨es', d', m', by rw [show s.heap = H1 ++ t from hH]; exact hashGet_append_left hg, hz⟩
+    obtain ⟨es', d', m', hg, hl', hz⟩ := hread i hi _ hJ
+    exact ⟨es', d', m', by rw [show s.heap = H1 ++ t from hH]; exact hashGet_append_left hg, hl', hz⟩
   rcases each_assoc_mut (mode := c.mode) (bound := c.fuel) (st := S0)
       (blk := fun ws s => blockO [enumX] [enumX, enumY, cmpVar] (sliceBlkM (table ms (k + 2)) ctx) ws s) I Q' hh0
       hlen hreadI hstep hfuel h0 with ⟨s', e, hI⟩ | ⟨e, s', e2, hq⟩
@@ -612,7 +613,7 @@ theorem hash_each_slice_stopsETXI_lim {B X : Prop} {W : Nat → Prop} {ms : Meth
     ⟨by simpa using hJT 0 st _ hJ0 (HeapUpd.set (W := fun x => x = a) rfl _),
       fun _ => ⟨(hst.mono fun _ h => .inl h).trans (HeapUpd.set (W := Wa) (.inr rfl) _), by simp [hashGet, hsl]⟩,
       fun h => absurd h (Nat.not_lt_zero _)⟩
-    (fun i hi s hJ => ⟨es, d, m + 1, (hJ.2.1 (Nat.div_le_div_right (Nat.le_of_lt hi))).2, List.getElem?_eq_getElem hi⟩)
+    (fun i hi s hJ => ⟨es, d, m + 1, (hJ.2.1 (Nat.div_le_div_right (Nat.le_of_lt hi))).2, rfl, List.getElem?_eq_getElem hi⟩)
     (by
       intro j hj s v ⟨hJ, hJa, _⟩ hu2 hR
       obtain ⟨hu, hg⟩ := hJa (Nat.le_of_lt hj)
@@ -864,7 +865,7 @@ theorem hash_each_cons_mut {W : Nat → Prop} {ms : Methods} {k n a : Nat} {es F
     (hJh : ∀ i s (t : Heap), J i s → J i { s with heap := s.heap ++ t })
     (hJ0 : J 0 { st with heap := st.heap.set a (.hash es d (m + 1)) })
     (hread : ∀ i (hi : i < F.length) s, J (i + 1 - n) s →
-      ∃ es' d' m', hashGet s.heap a = some (es', d', m') ∧ es'[i]? = some F[i])
+      ∃ es' d' m', hashGet s.heap a = some (es', d', m') ∧ es'.length = F.length ∧ es'[i]? = some F[i])
     (hY : ∀ i (_ : i < F.length + 1 - n) s v, J i s → HeapUpd (fun j => W j ∨ j = a) h s.heap →
       assocConsR F n h.length i s.heap v →
       (∃ v' s', Y [v] s = (.ok v', s') ∧ s'.env = s.env ∧ HeapUpd W s.heap s'.heap ∧ J (i + 1) s') ∨
@@ -981,10 +982,11 @@ theorem hash_each_cons_mut {W : Nat → Prop} {ms : Methods} {k n a : Nat} {es F
       rw [hyi] at e1
       exact ⟨_, s', e1, .inr ⟨cl, m, rv, rfl, hQ⟩⟩
   have hh0 : hashGet S0.heap a = some (es, d, m) := hashGet_of_eq hha0
-  have hreadI : ∀ i (hi : i < F.length) s, I i s → ∃ es' d' m', hashGet s.heap a = some (es', d', m') ∧ es'[i]? = some F[i] := by
+  have hreadI : ∀ i (hi : i < F.length) s, I i s →
+      ∃ es' d' m', hashGet s.heap a = some (es', d', m') ∧ es'.length = F.length ∧ es'[i]? = some F[i] := by
     rintro i hi s ⟨_, _, ⟨E, F', E2, H1, t, q, -, -, -, -, -, -, -, -, hH, -, -, -, -, -, hJ⟩, -⟩
-    obtain ⟨es', d', m', hg, hz⟩ := hread i hi _ hJ
-    exact ⟨es', d', m', by rw [show s.heap = H1 ++ t from hH]; exact hashGet_append_left hg, hz⟩
+    obtain ⟨es', d', m', hg, hl', hz⟩ := hread i hi _ hJ
+    exact ⟨es', d', m', by rw [show s.heap = H1 ++ t from hH]; exact hashGet_append_left hg, hl', hz⟩
   rcases each_assoc_mut (mode := c.mode) (bound := c.fuel) (st := S0)
       (blk := fun ws s => (blockM [enumX] [enumX, enumY, cmpVar] (denote (table ms (k + 2)) consBlkE)).run ws ctx s) I Q' hh0
       hlen hreadI hstep hfuel h0 with ⟨s', e, hI⟩ | ⟨e, s', e2, hq⟩
@@ -1036,7 +1038,7 @@ theorem hash_each_cons_stopsETXI {B X : Prop} {W : Nat → Prop} {ms : Methods} 
     (fun i s t hJ => ⟨hJT i s _ hJ.1 (HeapUpd.append _ _ _), hJ.2.1.trans (HeapUpd.append _ _ _), hashGet_append_left hJ.2.2⟩)
     ⟨by simpa using hJT 0 st _ hJ0 (HeapUpd.set (W := fun x => x = a) rfl _),
       (hst.mono fun _ h => .inl h).trans (HeapUpd.set (W := Wa) (.inr rfl) _), by simp [hashGet, hsl]⟩
-    (fun i hi s hJ => ⟨es, d, m + 1, hJ.2.2, List.getElem?_eq_getElem hi⟩)
+    (fun i hi s hJ => ⟨es, d, m + 1, hJ.2.2, rfl, List.getElem?_eq_getElem hi⟩)
     (by
       intro i hi s v ⟨hJ, hu, hg⟩ hu2 hR
       rcases hY i hi s v hJ hu2 ⟨hR, m + 1, hg, fun _ => Nat.succ_ne_zero m⟩ with

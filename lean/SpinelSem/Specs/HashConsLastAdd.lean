@@ -142,7 +142,7 @@ theorem cons_last_add_call (kk ha : Nat) (f : Nat → Value) (L : Nat) (d : Valu
       (by
         intro i hi s ⟨_, _, _, hg⟩
         simp only [keyed_length] at hi
-        refine ⟨_, _, _, hg, ?_⟩
+        refine ⟨_, _, _, hg, by simp [keyed_length], ?_⟩
         rw [keyed_getElem? _ _ _ hi, keyed_getElem]
         simp only [shV]
         rw [ite_eq_right (by omega)])

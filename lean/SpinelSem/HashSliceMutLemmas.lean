@@ -39,7 +39,7 @@ theorem hash_each_slice_mut {W : Nat → Prop} {ms : Methods} {k n N a : Nat} {e
     (hJh : ∀ i s (t : Heap), J i s → J i { s with heap := s.heap ++ t })
     (hJ0 : J 0 { st with heap := st.heap.set a (.hash es d (m + 1)) })
     (hread : ∀ i (hi : i < F.length) s, J (i / n) s →
-      ∃ es' d' m', hashGet s.heap a = some (es', d', m') ∧ es'[i]? = some F[i])
+      ∃ es' d' m', hashGet s.heap a = some (es', d', m') ∧ es'.length = F.length ∧ es'[i]? = some F[i])
     (hY : ∀ j (_ : j < F.length / n) s v, J j s → HeapUpd (fun j => W j ∨ j = a) h s.heap →
       assocSliceR F n h.length j s.heap v →
       (∃ v' s', Y [v] s = (.ok v', s') ∧ s'.env = s.env ∧ HeapUpd W s.heap s'.heap ∧ J (j + 1) s') ∨

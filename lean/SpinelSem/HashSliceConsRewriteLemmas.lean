@@ -81,7 +81,12 @@ theorem hash_each_cons_stopsETXSG {B X : Prop} {W : Nat → Prop} {ms : Methods}
       let ⟨es2, hg2, hl2⟩ := hJ.2.2; ⟨es2, hashGet_append_left hg2, hl2⟩⟩)
     ⟨by simpa using hJT 0 st _ hJ0 (HeapUpd.set (W := fun x => x = a) rfl _) hcnt, hst.trans (HeapUpd.set haW _),
       ⟨es1, hset, hl1⟩⟩
-    (fun i hi s hJ => hG _ s hJ.1 i hi rfl)
+    (fun i hi s hJ => by
+      obtain ⟨es', d', m', hg, hi'⟩ := hG _ s hJ.1 i hi rfl
+      obtain ⟨es2, hg2, hl2⟩ := hJ.2.2
+      rw [hg2, Option.some.injEq, Prod.mk.injEq] at hg
+      obtain ⟨rfl, -, -⟩ := hg
+      exact ⟨es2, d, m + 1, hg2, hl2.trans hlen, hi'⟩)
     (by
       intro i hi s v ⟨hJ, hu, hS⟩ hu2 hR
       rcases hY i hi s v hJ hu2 hR with ⟨v', s', a1, a2, a3, a4, a5⟩ | ⟨d0, w0, s', a1, a2, hB, a3⟩ |
@@ -148,7 +153,12 @@ theorem hash_each_slice_stopsETXSG_lim {B X : Prop} {W : Nat → Prop} {ms : Met
         let ⟨es2, hg2, hl2⟩ := (hJ.2.2 hi).2; ⟨es2, hashGet_append_left hg2, hl2⟩⟩⟩)
     ⟨by simpa using hJT 0 st _ hJ0 (HeapUpd.set (W := fun x => x = a) rfl _) hcnt,
       fun _ => ⟨hst.trans (HeapUpd.set haW _), ⟨es1, hset, hl1⟩⟩, fun h => absurd h (Nat.not_lt_zero _)⟩
-    (fun i hi s hJ => hG _ s hJ.1 i hi rfl)
+    (fun i hi s hJ => by
+      obtain ⟨es', d', m', hg, hi'⟩ := hG _ s hJ.1 i hi rfl
+      obtain ⟨es2, hg2, hl2⟩ := (hJ.2.1 (Nat.div_le_div_right (Nat.le_of_lt hi))).2
+      rw [hg2, Option.some.injEq, Prod.mk.injEq] at hg
+      obtain ⟨rfl, -, -⟩ := hg
+      exact ⟨es2, d, m + 1, hg2, hl2.trans hlen, hi'⟩)
     (by
       intro j hj s v ⟨hJ, hJa, _⟩ hu2 hR
       obtain ⟨hu, hS⟩ := hJa (Nat.le_of_lt hj)

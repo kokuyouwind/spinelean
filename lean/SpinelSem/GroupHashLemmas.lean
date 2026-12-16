@@ -82,7 +82,8 @@ theorem hash_group_by_blk_end {ms : Methods} {k a : Nat} {es0 es : List (Value �
     (hQe : ∀ e s (E : Env) F, Q e s → Q e { s with env := E, frames := F })
     (hQc : ∀ e s es' m m', Q e s → s.heap[a]? = some (.hash es' d m) → Q e { s with heap := s.heap.set a (.hash es' d m') })
     (hJ0 : J 0 st)
-    (hcur : ∀ i (hi : i < es.length) s es' m, J i s → s.heap[a]? = some (.hash es' d m) → es'[i]? = some es[i])
+    (hcur : ∀ i (hi : i < es.length) s es' m, J i s → s.heap[a]? = some (.hash es' d m) →
+      es'.length = es.length ∧ es'[i]? = some es[i])
     (hblk : ∀ i (hi : i < es.length) s p es', J i s → HeapUpd (fun j => W j ∨ j = a) st.heap s.heap →
       s.heap[a]? = some (.hash es' d (n + 1)) → arrGet s.heap p = some [es[i].1, es[i].2] →
       (∃ s' es'', ub [.ref "Array" p] s = (.ok (ks[i]'(by omega)), s') ∧ s'.env = s.env ∧
@@ -254,7 +255,8 @@ theorem hash_group_by_blk_mut_inv {ms : Methods} {k a : Nat} {es0 es : List (Val
     (hJs : ∀ i s j o, J i s → st.heap.length ≤ j → J i { s with heap := s.heap.set j o })
     (hJc : ∀ i s es' m m', J i s → s.heap[a]? = some (.hash es' d m) → J i { s with heap := s.heap.set a (.hash es' d m') })
     (hJ0 : J 0 st)
-    (hcur : ∀ i (hi : i < es.length) s es' m, J i s → s.heap[a]? = some (.hash es' d m) → es'[i]? = some es[i])
+    (hcur : ∀ i (hi : i < es.length) s es' m, J i s → s.heap[a]? = some (.hash es' d m) →
+      es'.length = es.length ∧ es'[i]? = some es[i])
     (hblk : ∀ i (hi : i < es.length) s p es', J i s → HeapUpd (fun j => W j ∨ j = a) st.heap s.heap →
       s.heap[a]? = some (.hash es' d (n + 1)) → arrGet s.heap p = some [es[i].1, es[i].2] →
       ∃ s' es'', ub [.ref "Array" p] s = (.ok (ks[i]'(by omega)), s') ∧ s'.env = s.env ∧
@@ -313,7 +315,7 @@ theorem hash_group_by_blk_inv {ms : Methods} {k a : Nat} {es : List (Value × Va
     ⟨hJ0, n, hA⟩
     (fun i hi s es' m ⟨_, m0, h2⟩ h3 => by
       rw [h2] at h3; obtain rfl : es = es' := by injection h3 with h3; injection h3
-      exact List.getElem?_eq_getElem hi)
+      exact ⟨rfl, List.getElem?_eq_getElem hi⟩)
     (fun i hi s p es' ⟨hJ, m0, h2⟩ hu hsa hp => by
       obtain ⟨s', hrun, henv, hu', hJ'⟩ := hblk i hi s p hJ hu hp
       exact ⟨s', es', hrun, henv, hu'.mono (fun _ h => .inl h), hu'.getElem? hnW hsa, hJ', m0, hu'.getElem? hnW h2⟩)
