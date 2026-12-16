@@ -57,7 +57,7 @@ Spinel 自身が `builtins/*.rb` をこの構文で書いているので、網�
 
 | 題材 | 出どころ | 証明したい性質 | 必要なライン |
 | --- | --- | --- | --- |
-| Observable | Spinel `packages/observer` | `notify_observers` は `changed` のときだけ、`add_observer` した順に1回ずつ通知し、通知のあとは `changed?` が偽 | 要調査（オブジェクトを Hash のキーにする、`respond_to?`、`defined?(@x)`、`__send__`） |
+| Observable | Spinel `packages/observer` | `notify_observers` は `changed` のときだけ、`add_observer` した順に1回ずつ通知し、通知のあとは `changed?` が偽 | オブジェクトのキー（ヒープのオブジェクト）・`respond_to?`・`defined?(@x)`・`__send__`・モジュールのインスタンス変数は意味論に入れた（docs/decisions/2026-12-16-object-introspect.md）。残りは可変長引数 `*arg`（定義と呼び出し）と代入のメソッドの `def`（`def price=(v)`）。観測する側は値オブジェクトだとキーにできない |
 
 shellwords・uri・time などは本体が正規表現を使う（L3）ので、実証の対象にしない。
 

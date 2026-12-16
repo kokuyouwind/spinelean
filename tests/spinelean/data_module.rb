@@ -26,3 +26,7 @@ end
 class Thing
   include Missing
 end
+
+Size = Data.define(:n) do
+  include Util
+end
