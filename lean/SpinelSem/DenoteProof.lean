@@ -1132,7 +1132,13 @@ theorem strSendO_congr {mode : IntMode} {inv inv' : String → List Value → St
   · rfl
   · rename_i hc
     simp only [hc, ite_false] at h
-    exact primSendO_congr hi h
+    split
+    · rename_i hg
+      simp only [hg, and_self, ite_true] at h
+      exact hi _ _ _ h
+    · rename_i hg
+      simp only [hg, ite_false] at h
+      exact primSendO_congr hi h
 
 theorem strSendO_eventually {mode : IntMode} {inv : String → List Value → St → Outcome Value}
     {I : Nat → String → List Value → St → Outcome Value} {s : String} {f : String} {vs : List Value} {st : St}
@@ -1144,7 +1150,13 @@ theorem strSendO_eventually {mode : IntMode} {inv : String → List Value → St
   · exact Eventually.of fun _ => rfl
   · rename_i hc
     simp only [hc, ite_false] at h
-    exact primSendO_eventually hi h
+    split
+    · rename_i hg
+      simp only [hg, and_self, ite_true] at h
+      exact hi _ _ _ h
+    · rename_i hg
+      simp only [hg, ite_false] at h
+      exact primSendO_eventually hi h
 
 theorem strRefSendO_congr {mode : IntMode} {inv inv' : String → List Value → St → Outcome Value} {a : Nat}
     {f : String} {vs : List Value} {st : St}
@@ -1157,6 +1169,9 @@ theorem strRefSendO_congr {mode : IntMode} {inv inv' : String → List Value →
     by_cases h0 : (f = "%fresh" ∧ vs = [.str "to_s"])
     · simp only [h0, and_self, ite_true]
     simp only [h0, ite_false] at h ⊢
+    by_cases hg : (f = "gsub" ∧ vs.length = 1)
+    · simp only [hg, and_self, ite_true]
+    simp only [hg, ite_false] at h ⊢
     by_cases h3 : (f = "split" ∨ f = "chars" ∨ f = "<=>" ∨ isBuiltinMethod "String" f = true ∨ f = "%fresh")
     · simp only [h3, ite_true] at h ⊢
       cases hs : strGet st.heap a with
@@ -1185,6 +1200,9 @@ theorem strRefSendO_eventually {mode : IntMode} {inv : String → List Value →
     by_cases h0 : (f = "%fresh" ∧ vs = [.str "to_s"])
     · exact Eventually.of fun _ => by simp only [h0, and_self, ite_true]
     simp only [h0, ite_false] at h ⊢
+    by_cases hg : (f = "gsub" ∧ vs.length = 1)
+    · exact Eventually.of fun _ => by simp only [hg, and_self, ite_true]
+    simp only [hg, ite_false] at h ⊢
     by_cases h3 : (f = "split" ∨ f = "chars" ∨ f = "<=>" ∨ isBuiltinMethod "String" f = true ∨ f = "%fresh")
     · simp only [h3, ite_true] at h ⊢
       cases hs : strGet st.heap a with
@@ -1487,7 +1505,13 @@ theorem dispatchO_congr {mode : IntMode} {inv inv' : String → List Value → S
     · rfl
     · rename_i ha
       simp only [ha, ite_false] at h
-      exact primSendO_congr hi h
+      split
+      · rename_i hg
+        simp only [hg, and_self, ite_true] at h
+        exact hi _ _ _ h
+      · rename_i hg
+        simp only [hg, ite_false] at h
+        exact primSendO_congr hi h
   | range x y z =>
     simp only at h ⊢
     by_cases hf : (enumFallback "Range" f false || rangeNArg f vs) = true
@@ -1588,7 +1612,13 @@ theorem dispatchO_eventually {mode : IntMode} {inv : String → List Value → S
     · exact Eventually.of fun _ => rfl
     · rename_i ha
       simp only [ha, ite_false] at h
-      exact primSendO_eventually hi h
+      split
+      · rename_i hg
+        simp only [hg, and_self, ite_true] at h
+        exact hi _ _ _ h
+      · rename_i hg
+        simp only [hg, ite_false] at h
+        exact primSendO_eventually hi h
   | range x y z =>
     simp only at h ⊢
     by_cases hf : (enumFallback "Range" f false || rangeNArg f vs) = true
@@ -2573,6 +2603,7 @@ theorem strBlockO_congr {blk blk' : List Value → St → Outcome Value} {n n' a
   split <;> intro h <;> first
     | exact catchBrkO_congr (blockLoop_congr hb n n' 0 st hn) (fun _ _ _ => rfl) h
     | exact strMatchBlkO_congr hb hn h
+    | exact strValBlockO_congr hb hn h
     | (revert h; split <;> intro h <;> first | exact catchBrkO_congr (blockLoop_congr hb n n' 0 st hn) (fun _ _ _ => rfl) h | exact strUptoO_congr hb hn h | rfl)
     | rfl
 
@@ -2586,6 +2617,7 @@ theorem strBlockO_eventually {blk : List Value → St → Outcome Value} {BLK : 
   split <;> intro h <;> first
     | exact catchBrkO_eventually (fun hc => blockLoop_eventually' hb hc) h
     | exact strMatchBlkO_eventually hb h
+    | exact strValBlockO_eventually hb h
     | (revert h; split <;> intro h <;> first | exact catchBrkO_eventually (fun hc => blockLoop_eventually' hb hc) h | exact strUptoO_eventually hb h | exact Eventually.of fun _ => rfl)
     | exact Eventually.of fun _ => rfl
 

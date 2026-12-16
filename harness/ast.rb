@@ -271,7 +271,7 @@ module SpinelAst
                    rpartition scan strip! lstrip! rstrip! chomp! chop! capitalize! swapcase! squeeze! delete_prefix! delete_suffix!
                    delete! tr! tr_s! sub! gsub! reverse! succ! next! slice! each_byte each_codepoint each_line
                    dump dedup encode scrub valid_encoding? []= append_as_bytes encode! scrub! grapheme_clusters
-                   each_grapheme_cluster match unpack unpack1 to_r]
+                   each_grapheme_cluster match unpack unpack1 to_r to_c]
   }.freeze
   # 意味論が組み込みの値に持つメソッドの名前の全部: レシーバつきの呼び出しとして読む名前（下の call の最後の分かれ目と block_call）と、
   # 開ける組み込みのクラスのメソッド（OPEN_CLASSES。SENDS にない succ・pred は、同じ名前のメンバーを持つクラスがファイルにあるときに

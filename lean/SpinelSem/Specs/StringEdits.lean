@@ -98,7 +98,7 @@ theorem snake_call (ms : Methods) (hf : ms.find? "snake" = some StringEdits.«sn
   simp only [StringEdits.Code.«snake», StringEdits.«snake», List.zip, List.zipWith, RubyM.bind_run, var_run,
     Env.lookup, List.lookup, bindO_ok, beq_self_eq_true, strLit_run (show isAscii "-" = true by decide),
     strLit_run (show isAscii "_" = true by decide)]
-  rw [dispatch_str _ _ _ _ (by simp) (by simp) (by decide) (by simp) (by simp),
+  rw [dispatch_str_gsub _ _ _ (by decide),
     evalSend_str_gsub _ _ _ hs (by decide) (by decide) (by decide)]
   simp [liftE_ok]
 

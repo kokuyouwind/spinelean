@@ -16,6 +16,7 @@ import SpinelSem.StrQueryOps
 import SpinelSem.StrEditOps
 import SpinelSem.StrMiscOps
 import SpinelSem.StrToROps
+import SpinelSem.StrToCOps
 import SpinelSem.RegexOps
 
 namespace SpinelSem
@@ -3083,7 +3084,7 @@ def strToF (s : String) : Except Error Value :=
 
 /-- 数を返す String のメソッド（docs/decisions/2026-12-12-string-edits.md）。Spinel は int64 なので、収まらない値は Spinel モードで
 意味論の対象外。 -/
-def strNumNames : List String := ["hex", "oct", "to_i", "sum", "to_f", "to_r"]
+def strNumNames : List String := ["hex", "oct", "to_i", "sum", "to_f", "to_r", "to_c"]
 
 /-- `hex`・`oct`・`to_i(base)`・`sum`（bignum.c の `rb_int_parse_cstr`、string.c の `rb_str_sum`）。 -/
 def strNumSend (mode : IntMode) (s : String) (f : String) (vs : List Value) : Except Error Value :=
@@ -3115,6 +3116,25 @@ def strNumSend (mode : IntMode) (s : String) (f : String) (vs : List Value) : Ex
         else .error (.outOfModel "String#to_r of a Rational that does not fit Spinel's int64 pair")
     | .zeroDiv => .error (.exc "ZeroDivisionError" "divided by 0")
     | .oom => .error (.outOfModel "String#to_r with an exponent that is too large")
+  -- docs/decisions/2026-12-16-string-to-c-sub-block.md: `to_c`（`parse_comp`。`StrToCOps.lean`）。Spinel（固定版）の `to_c` は
+  -- `I`・`j`・`_`・小数・分数の読み方が CRuby と違うので、Spinel モードでは数字・符号・`i`・空白だけの文字列で、部分が int64 に
+  -- 入るものに限る
+  | "to_c", [] =>
+    let part : CompNum → Value
+      | .int n => .int n
+      | .flt x => .float x
+      | .rat n d => ratObj n d
+    match strToComp cs with
+    | .ok re im =>
+      let v : Value := .obj "Complex" [("@im", part im), ("@re", part re)]
+      match mode, re, im with
+      | .cruby, _, _ => .ok v
+      | .spinel, .int a, .int b =>
+        if cs.all (fun c => compDigit c || c = '+' || c = '-' || c = 'i' || ratSpace c) ∧ inInt64 a ∧ inInt64 b then .ok v
+        else .error (.outOfModel "String#to_c in Spinel mode of a string other than digits, signs, i and spaces")
+      | .spinel, _, _ => .error (.outOfModel "String#to_c in Spinel mode of a string other than digits, signs, i and spaces")
+    | .zeroDiv => .error (.exc "ZeroDivisionError" "divided by 0")
+    | .oom => .error (.outOfModel "String#to_c of a polar form")
   | f, vs => evalUnary (.str s) f vs
 
 /-- nil・true・false のメソッドの続き（docs/decisions/2026-12-12-hash-methods.md）: `&`・`|`・`^`・`===` と nil の `to_i`・`to_f`。 -/
@@ -3631,8 +3651,8 @@ def builtinMethodNames : String → List String
       "**"]
   | "String" => ["initialize", "length", "[]", "to_i", "inspect", "to_s", "ord", "empty?", "include?", "reverse", "upcase",
       "downcase", "to_sym", "split", "chars",
-      -- docs/decisions/2026-12-16-struct-string-more.md
-      "to_r",
+      -- docs/decisions/2026-12-16-struct-string-more.md、2026-12-16-string-to-c-sub-block.md
+      "to_r", "to_c",
       -- `succ`・`next`（ブロックつきの `upto` は `stepMoreO`、ブロックなしの `upto` は `primEnumrNames`）
       "succ", "next",
       -- `format(fmt, ...)` を読んだ形（`%` を含む名前は Ruby では定義できない）
@@ -7269,7 +7289,9 @@ def enumrKinds : List (String × Bool × Bool) :=
    ("combination", true, false), ("permutation", true, false), ("repeated_combination", true, false),
    ("repeated_permutation", true, false),
    -- String のブロックなしの `each_line(sep)`（`strEachLineEnumrM`。docs/decisions/2026-12-16-struct-regexp-string-rest.md）
-   ("each_line", true, false)]
+   ("each_line", true, false),
+   -- String のブロックなしの `gsub(pat)`（`strGsubEnumrM`。docs/decisions/2026-12-16-string-to-c-sub-block.md）
+   ("gsub", true, false)]
 
 /-- `Enumerator.new(recv, meth, arg)` の式（意味論の中だけで使う。`harness/ast.rb` は Ruby の `Enumerator.new` を読まない）。 -/
 def enumrNewE (f : String) (arg : Expr) : Expr := .new "Enumerator" [.self, .sym f, arg]
@@ -7709,7 +7731,7 @@ def enumrConsSizeE : Expr :=
 def nonNegE (e : Expr) : Expr := .seq (.assign enumR e) (.ite (.binop .lt (.var enumR) (.int 0)) (.int 0) (.var enumR))
 
 /-- ArithmeticSequence でない Enumerator の `size`（覚えたメソッドの名前で分ける）。
-- chunk・chunk_while・slice_when・String の Range の `step`、String の `upto`・`each_line`: nil（大きさの関数を渡さない）
+- chunk・chunk_while・slice_when・String の Range の `step`、String の `upto`・`each_line`・`gsub`: nil（大きさの関数を渡さない）
 - `times`（`int_dotimes_size`）: 負なら 0。`upto`・`downto`（`int_upto_size`・`int_downto_size`）: 端の差 + 1 を 0 で押さえたもの。
   端が Integer でない形は意味論の対象外
 - `each_char`: 文字の数。`each_slice(n)`・`each_cons(n)`: 受け手の数から求める
@@ -7718,7 +7740,8 @@ def nonNegE (e : Expr) : Expr := .seq (.assign enumR e) (.ite (.binop .lt (.var 
   `enumerator_enum_size`） -/
 def enumrPlainSizeE : Expr :=
   .caseWhen (.ivar enumrMeth)
-    [[.sym "%chunk_y", .sym "%chunk_while_y", .sym "%slice_when_y", .sym "step", .sym "each_line"], [.sym "times"], [.sym "upto"],
+    [[.sym "%chunk_y", .sym "%chunk_while_y", .sym "%slice_when_y", .sym "step", .sym "each_line", .sym "gsub"],
+     [.sym "times"], [.sym "upto"],
      [.sym "downto"], [.sym "each_char"], [.sym "each_slice"], [.sym "each_cons"], [.sym "reverse_each"],
      [.sym "%lazy_y", .sym "%lazy_y2", .sym "%lazy_eager"]]
     [.nil,
@@ -7892,10 +7915,20 @@ def strStepEnumrM : MethodDef :=
 def strEachLineEnumrM : MethodDef :=
   enumMethod "String" "each_line" [cmpA] [.str "\n"] (enumrNewE "each_line" (.var cmpA))
 
+/-- ブロックなしの `s.gsub(pat)` が作る Enumerator のメソッドの名前（`strSendO` が呼ぶ。`gsub` は組み込みのメソッドなので、
+表には `%` を含む別の名前で置く）。 -/
+def strGsubEnumrName : String := "%gsub_enumr"
+
+/-- ブロックなしの `s.gsub(pat)` は、`gsub` とパターンを覚えた Enumerator（CRuby 4.0.4 の `str_gsub` の `RETURN_ENUMERATOR`。
+大きさの関数はないので `size` は nil）。回すと、当たったところを順にブロックに渡し、ブロックの値で置き換えた文字列を返す。
+docs/decisions/2026-12-16-string-to-c-sub-block.md -/
+def strGsubEnumrM : MethodDef :=
+  enumMethod "String" strGsubEnumrName [cmpA] [] (enumrNewE "gsub" (.var cmpA))
+
 /-- Integer・String の Enumerator を作るメソッドの表（Array・Range・Hash は `builtinEnumMethods`）。 -/
 def enumrPrimMethods : Methods :=
   (enumrMakers "Integer").map (enumrMakerM "Integer") ++ (enumrMakers "String").map (enumrMakerM "String") ++ [strUptoEnumrM,
-    strEachLineEnumrM]
+    strEachLineEnumrM, strGsubEnumrM]
 
 /-! ### 組み込みのクラスの Enumerable（docs/decisions/2026-12-02-builtin-enum.md）
 
@@ -10313,6 +10346,8 @@ def strSendO (mode : IntMode) (inv : String → List Value → St → Outcome Va
     (vs : List Value) (st : St) : Outcome Value :=
   if f = "split" ∨ f = "chars" ∨ f = "dup" ∨ f = "%str_new" ∨ strArrNames.contains f ∨ reHashArgs f vs then
     strAllocO s f vs st
+  -- ブロックなしの `gsub(pat)` は Enumerator（`strGsubEnumrM`）
+  else if f = "gsub" ∧ vs.length = 1 then inv (methodKey "String" strGsubEnumrName) (.str s :: vs) st
   else primSendO mode inv (.str s) f vs st
 
 /-! ### nil の `to_a`・`to_h` と Kernel の変換関数（docs/decisions/2026-12-14-kernel-conversions.md）
@@ -10595,6 +10630,9 @@ def strRefSendO (mode : IntMode) (inv : String → List Value → St → Outcome
   if (f = "+@" ∨ f = "to_s") ∧ vs.isEmpty then (.ok (.ref "String" a), st)
   -- `s.%fresh("to_s")` も自分
   else if f = "%fresh" ∧ vs = [.str "to_s"] then (.ok (.ref "String" a), st)
+  -- ブロックなしの `gsub(pat)` の Enumerator は、回すときのいまの中身を読み、ブロックが中身を書き換えると RuntimeError になりうる
+  -- （`strBlockO`）ので意味論の対象外
+  else if f = "gsub" ∧ vs.length = 1 then (.error (.outOfModel "String#gsub without a block on a mutable String"), st)
   else if f = "split" ∨ f = "chars" ∨ f = "<=>" ∨ isBuiltinMethod "String" f ∨ f = "%fresh" then
     match strGet st.heap a with
     | none => (.error danglingError, st)
@@ -10765,6 +10803,8 @@ def dispatchO (mode : IntMode) (inv : String → List Value → St → Outcome V
     -- Hash で置き換える `sub`・`gsub` も Hash を読むので `strAllocO`（docs/decisions/2026-12-13-regexp-more.md）
     if f = "split" ∨ f = "chars" ∨ f = "dup" ∨ f = "%str_new" ∨ strArrNames.contains f ∨ reHashArgs f vs then
       strAllocO s f vs st
+    -- ブロックなしの `gsub(pat)` は Enumerator（`strGsubEnumrM`。`strSendO` と同じ）
+    else if f = "gsub" ∧ vs.length = 1 then inv (methodKey "String" strGsubEnumrName) (v :: vs) st
     else primSendO mode inv v f vs st
   -- Range の Enumerable のメソッド
   -- 数の引数をとる `min(n)`・`max(n)` は Range の本体（`rangeMinM`・`rangeMaxM`。docs/decisions/2026-12-13-range-minmax-n.md）
@@ -10828,10 +10868,10 @@ theorem dispatchO_int_open (mode : IntMode) (inv : String → List Value → St 
     (f : String) (vs : List Value) (st : St) (h1 : (f = "split") = False) (h2 : (f = "chars") = False)
     (hb : isBuiltinMethod "String" f = true) (h3 : (f = "dup") = False := by simp)
     (h4 : (f = "%str_new") = False := by simp) (h5 : strArrNames.contains f = false := by decide)
-    (h6 : reHashArgs f vs = false := by simp) :
+    (h6 : reHashArgs f vs = false := by simp) (h7 : (f = "gsub") = False := by simp) :
     dispatchO mode inv (.str s) f vs st = liftE st (evalSend mode (.str s) f vs) := by
-  simp only [dispatchO, primSendO, Value.className, h1, h2, h3, h4, h5, h6, hb, or_self, Bool.false_eq_true, ite_false,
-    ite_true]
+  simp only [dispatchO, primSendO, Value.className, h1, h2, h3, h4, h5, h6, h7, hb, or_self, false_and, Bool.false_eq_true,
+    ite_false, ite_true]
 /-- 配列を作る String のメソッド。 -/
 theorem dispatchO_str_alloc (mode : IntMode) (inv : String → List Value → St → Outcome Value) (s : String)
     (f : String) (vs : List Value) (st : St) (h : f = "split" ∨ f = "chars") :
@@ -11783,8 +11823,8 @@ def strSnapItems (s : String) (f : String) (vs : List Value) : Option (List Valu
 
 /-- 書き換えできる String（番地 `a`）への組み込みのブロックつきのメソッド。`each_char`・`chars`・`each_line`・`lines` は
 呼んだときの中身を回し、`each_byte`・`bytes`・`each_codepoint`・`codepoints` はいまの中身を読みながら回す。どれも自分を返す。
-`split`・`scan`・`sub`・`gsub` などは意味論の対象外（CRuby はブロックが中身を書き換えると RuntimeError にするが、
-それは中身の置き場所が変わったかで決まる）。 -/
+`sub` は呼んだときの中身の複製に置き換える。`split`・`scan`・`gsub` などは意味論の対象外（CRuby はブロックが中身を書き換えると
+RuntimeError にするが、それは中身の置き場所が変わったかで決まり、書き換えて元の中身に戻したかは値からはわからない）。 -/
 def strBlockO (blk : List Value → St → Outcome Value) (bound : Nat) (a : Nat) (f : String) (vs : List Value) (st : St) :
     Outcome Value :=
   match f, vs, strGet st.heap a with
@@ -11801,6 +11841,9 @@ def strBlockO (blk : List Value → St → Outcome Value) (bound : Nat) (a : Nat
     | .str e => strUptoO blk bound (.ref "String" a) s (some e) x.truthy st
     | _ => (.error (.outOfModel "String#upto with an argument that is not a String"), st)
   | "match", vs, some s => strMatchBlkO blk bound s (vs.map (strDeref st.heap)) st
+  -- docs/decisions/2026-12-16-string-to-c-sub-block.md: ブロックつきの `sub` は、呼んだときの中身の複製を書き換えて返す（CRuby 4.0.4 の
+  -- `rb_str_sub` は `str_duplicate` した複製に `rb_str_sub_bang` を呼ぶので、ブロックが受け手を書き換えても複製は変わらない）
+  | "sub", vs, some s => strValBlockO blk bound (.str s) "sub" (vs.map (strDeref st.heap)) st
   | f, vs, some s =>
     match strSnapItems s f vs with
     | some ys => catchBrkO (blockLoop blk (itemNext ys) 0 bound st) (fun _ st' => (.ok (.ref "String" a), st'))
