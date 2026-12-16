@@ -9,8 +9,8 @@ docs/decisions/2026-12-16-object-introspect.md。Spinel の packages/observer（
 - `respond_to_defined`・`respond_to_undefined`: `respond_to?(m)` はメソッド表に `C#m` があれば true、なく Object も持たない名前なら false
 - `send_target`・`invokeO_send`: `v.__send__(:m, ...)` は `v.m(...)` と同じメソッドを同じ引数で呼ぶ
 - `ivar_defined_heap`: `defined?(@x)` は、ヒープのオブジェクトのインスタンス変数の表に `@x` があれば `"instance-variable"`、なければ nil
-- `hashObjKey_set`・`hashObjKey_get_set`・`hashObjKey_get_other`・`hashObjKey_delete`: ヒープのオブジェクトのキーは同一性（番地）で
-  比べる。`[]=` で入れたキーを `[]` で引くと入れた値、別のオブジェクトのキーで引いても変わらない
+- `hashObjKey_set`・`hashObjKey_get`・`hashObjKey_key`・`hashLookup_insert_ref`: ヒープのオブジェクトのキーは同一性（クラスと番地）で
+  比べる。`[]=` で入れたオブジェクトで引くと入れた値、別のオブジェクトで引くと元のまま
 - `inclToMethods_heap`: インスタンス変数に代入するモジュールを include したクラスはヒープに置く
 -/
 
