@@ -35,12 +35,14 @@ variable (m : IntMode) (ms : Methods) (md : MethodDef) (fn : String)
   (hms : SpinelSem.Methods.find? ms fn = some md)
   -- 呼び出しの印を置かないメソッド（生成したメソッドはそう。`GenFn.codegen_noProcRet`）
   (hmd : md.body.hasProcRet = false)
+  -- 可変長引数のないメソッド（生成したメソッドはそう。`GenFn.codegen_rest`）
+  (hmr : md.rest = none)
   (call : List Int → Option Int)
   (hcall : ∀ (vs : List Int) (v : Int), vs.length = md.params.length → call vs = some v →
     ∀ st : St, EvalsTo m ms { st with env := md.params.zip (vs.map Value.int) } md.body (.int v))
   (st : St) (ρ : Env)
 
-include hms hmd hcall in
+include hms hmd hmr hcall in
 mutual
 theorem GExpr.eval_toExpr :
     (e : GExpr) → (v : Int) →
@@ -115,7 +117,7 @@ theorem GExpr.eval_toExpr :
     obtain ⟨Nb, hNb⟩ := hcall vs v hlen hv st
     refine ⟨max Na Nb + 1, fun fuel hf => ?_⟩
     obtain ⟨j, rfl⟩ : ∃ j, fuel = j + 1 := ⟨fuel - 1, by omega⟩
-    simp only [GExpr.toExpr, eval, hNa j (by omega), invokeO, invokeDefO, hms, hmd, SpinelSem.withHomeO_false]
+    simp only [GExpr.toExpr, eval, hNa j (by omega), invokeO, invokeDefO, hms, hmr, hmd, SpinelSem.withHomeO_false]
     have hlen' : md.params.length = (vs.map Value.int).length := by simp [hlen]
     simp only [hlen', ↓reduceIte]
     rw [hNb j (by omega)]
@@ -174,7 +176,7 @@ theorem GenFn.eval_body (f : GenFn) (hwf : f.WF) (m : IntMode) (ms : Methods)
     have hvars := hwf.2.2.2.2.2.1
     have har := hwf.2.2.2.2.2.2
     simp only [GenFn.denoteM] at hv
-    exact GExpr.eval_toExpr m ms f.codegen f.name hms f.codegen_noProcRet (f.denoteM m k)
+    exact GExpr.eval_toExpr m ms f.codegen f.name hms f.codegen_noProcRet f.codegen_rest (f.denoteM m k)
       (fun vs' v' hl' hv' st' => f.eval_body hwf m ms hms k vs' v' hl' hv' st')
       { st with env := f.params.zip (vs.map Value.int) } (f.params.zip vs) f.body v
       (fun x hx => by
@@ -195,7 +197,7 @@ theorem GenFn.runProgram_correct (f : GenFn) (hwf : f.WF) (m : IntMode) (xs : Li
   have hcall : EvalsTo m [f.codegen] st0 (.call f.name (xs.map Expr.int)) (.int v) := by
     refine ⟨max Na Nb + 1, fun fuel hf => ?_⟩
     obtain ⟨j, rfl⟩ : ∃ j, fuel = j + 1 := ⟨fuel - 1, by omega⟩
-    simp only [eval, hNa j (by omega), invokeO, invokeDefO, hms, GenFn.codegen_noProcRet, SpinelSem.withHomeO_false]
+    simp only [eval, hNa j (by omega), invokeO, invokeDefO, hms, f.codegen_rest, GenFn.codegen_noProcRet, SpinelSem.withHomeO_false]
     have hlen' : f.codegen.params.length = (xs.map Value.int).length := by
       simp [GenFn.codegen, hl]
     simp only [hlen', ↓reduceIte]

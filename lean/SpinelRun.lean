@@ -230,7 +230,10 @@ def decodeDef (j : Json) : Except String MethodDef := do
   let defaults ← match j.getObjVal? "defaults" with
     | .ok (.arr ds) => ds.toList.mapM decodeExpr
     | _ => pure []
-  pure { name := ← str j "name", params, body := ← decodeExpr (← field j "body"), blockParam, defaults }
+  let rest ← match j.getObjVal? "rest" with
+    | .ok (.str r) => pure (some r)
+    | _ => pure none
+  pure { name := ← str j "name", params, body := ← decodeExpr (← field j "body"), blockParam, defaults, rest }
 
 def decodeMember (j : Json) : Except String ClassMember := do
   match ← str j "t" with
@@ -353,7 +356,8 @@ partial def encodeExpr : Expr → Json
 def encodeDef (m : MethodDef) : Json :=
   Json.mkObj ([("t", Json.str "def"), ("name", Json.str m.name), ("params", Json.arr (m.params.map Json.str).toArray),
     ("body", encodeExpr m.body)] ++ (match m.blockParam with | some b => [("block", Json.str b)] | none => [])
-    ++ (if m.defaults.isEmpty then [] else [("defaults", Json.arr (m.defaults.map encodeExpr).toArray)]))
+    ++ (if m.defaults.isEmpty then [] else [("defaults", Json.arr (m.defaults.map encodeExpr).toArray)])
+    ++ (match m.rest with | some r => [("rest", Json.str r)] | none => []))
 
 def encodeTop : TopStmt → Json
   | .defn m => encodeDef m
@@ -626,20 +630,27 @@ partial def doWhileCode (lv : Nat) (b c : Expr) : Except String String := do
   pure s!"doWhileM (do\n{← blockCode (lv + 1) b}{indent lv}) (do {← exprCode lv c})"
 end
 
-/-- Lean の識別子として `«name»` で書けるメソッド名か（Ruby の識別子の形だけ許す。末尾の `?` / `!` は可）。 -/
+/-- Lean の識別子として `«name»` で書けるメソッド名か（Ruby の識別子の形だけ許す。末尾の `?` / `!` / `=` は可）。 -/
 def leanSafeName (s : String) : Bool :=
-  let core := if s.endsWith "?" || s.endsWith "!" then String.ofList s.toList.dropLast else s
+  let core := if s.endsWith "?" || s.endsWith "!" || s.endsWith "=" then String.ofList s.toList.dropLast else s
   -- `<=>`（Lean の名前は `«<=>»`）
   s == "<=>" || (!core.isEmpty && core.all (fun c => c.isAlphanum || c == '_') && s != "program")
 
 /-- コメントに書く引数の並び（`&blk` を含む）。 -/
 def rubyParams (m : MethodDef) : String :=
-  ", ".intercalate ((if m.params.isEmpty then [] else [m.paramsRuby]) ++ (match m.blockParam with | some b => ["&" ++ b] | none => []))
+  ", ".intercalate ((if m.params.isEmpty then [] else [m.paramsRuby]) ++ (match m.rest with | some r => ["*" ++ r] | none => []) ++
+    (match m.blockParam with | some b => ["&" ++ b] | none => []))
 
 /-- `&blk` の引数。なければ何も書かない。 -/
 def blockParamLean (m : MethodDef) : String :=
   match m.blockParam with
   | some b => s!"\n  blockParam := some {leanStr b}"
+  | none => ""
+
+/-- 可変長引数の名前。なければ何も書かない。 -/
+def restLean (m : MethodDef) : String :=
+  match m.rest with
+  | some r => s!"\n  rest := some {leanStr r}"
   | none => ""
 
 /-- 既定引数の式。なければ何も書かない。 -/
@@ -674,7 +685,7 @@ def programToLean (modName srcPath : String) (p : Program) : Except String Strin
 def {q} : MethodDef where
   name := {leanStr m.name}
   params := [{", ".intercalate (m.params.map leanStr)}]
-  body := {exprToLean m.body}{blockParamLean m}{defaultsLean m}
+  body := {exprToLean m.body}{blockParamLean m}{defaultsLean m}{restLean m}
 "
           let code ← blockCode 1 m.body
           codes := codes.push s!"{unusedCallNote code}/-- `{if cd.isModule then "module" else "class"} {cd.name}` の `def {m.name}({rubyParams m})` を翻訳した Lean のコード。 -/
@@ -696,7 +707,7 @@ theorem {cd.name}.«{m.name}_eq» (call : Callee) : denote call {modName}.{q}.bo
 def {q} : MethodDef where
   name := {leanStr m.name}
   params := [{", ".intercalate (m.params.map leanStr)}]
-  body := {exprToLean m.body}{blockParamLean m}{defaultsLean m}
+  body := {exprToLean m.body}{blockParamLean m}{defaultsLean m}{restLean m}
 "
         let code ← blockCode 1 m.body
         codes := codes.push s!"{unusedCallNote code}/-- `{if cd.isModule then "module" else "class"} {cd.name}` の `def self.{m.name}({rubyParams m})` を翻訳した Lean のコード。 -/
@@ -735,7 +746,7 @@ def «{cd.name}» : ClassDef where
 def «{m.name}» : MethodDef where
   name := {leanStr m.name}
   params := [{", ".intercalate (m.params.map leanStr)}]
-  body := {exprToLean m.body}{blockParamLean m}{defaultsLean m}
+  body := {exprToLean m.body}{blockParamLean m}{defaultsLean m}{restLean m}
 "
       let code ← blockCode 1 m.body
       codes := codes.push s!"{unusedCallNote code}/-- `def {m.name}({rubyParams m})` を翻訳した Lean のコード（引数はローカル変数 {", ".intercalate ((m.params ++ m.blockParam.toList).map fun x => s!"`{x}`")}）。 -/

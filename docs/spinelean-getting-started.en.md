@@ -82,7 +82,7 @@ The other 4 (`array_ops.rb`, `bank.rb`, `caesar.rb`, and `format.rb`) also pass 
 You cannot write the following yet. Some of them `check` reports as "outside spinelean's Ruby subset". Others can be read, but stop with "out of model" when you run them.
 
 - Constants and assignment: `A::B` such as `File::SEPARATOR` (Float constants, `Math::PI`, `Math::E`, and `M::K` assigned in a module body are allowed); reassigning a constant; multiple assignment with `*` (`a, *rest = xs`); multiple assignment whose left side is not a variable (`xs[i], xs[j] = ...`); Symbols that are not in identifier form (`:"a b"` and `:+`); comparing Symbols with `<` and similar operators
-- Parameters: rest parameters (`*args`), keyword arguments, and splat in a call (`f(*xs)`)
+- Parameters: keyword arguments, calls that pass a block to a method with a rest parameter (`*args`), and splat (`f(*xs)`) in calls to top-level and built-in methods (`o.f(a, *xs)` on a method of your own class works)
 - Classes: reopening a class you defined yourself; `keyword_init:` and inheritance for Struct; `P.new(y: 2, x: 1)` with the members in a different order (Data)
 - Built-in methods: `nil?`, `dup` (other than for String), `class`, `**`, and `divmod`; Array's `compact`, `sort!`, and `+`; String's `center`; `clamp(range)`; Enumerable's `min(n)`;
   Integer's `to_s(base)`; `sort_by` with duplicate keys; `min` on an array that mixes Integer and String; and so on

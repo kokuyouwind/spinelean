@@ -80,7 +80,7 @@ theorem table_procArg_call_error {ms : Methods} {k : Nat} {g b : String} {m : Me
     (hok : procArgOk pv = true) (hl : m.params.length = ws.length)
     (hb : denote (table ms k) m.body c { st with env := (b, pv) :: m.params.zip ws } = (.error e, st2))
     (he : ∀ v, e ≠ .ret v := by intro _ h; cases h)
-    (hp : m.body.hasProcRet = false := by no_proc_ret) :
+    (hp : m.body.hasProcRet = false := by no_proc_ret) (hrest : m.rest = none := by no_rest) :
     table ms (k + 1) (procArgName g) (pv :: ws) c st =
       (.error e, excFix (fun s => { s with env := st.env, frames := st.frames }) e st2) := by
   rw [table_succ]

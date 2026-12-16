@@ -32,7 +32,7 @@ theorem table_call_ret_pure {ms : Methods} {k : Nat} {f : String} {m : MethodDef
     (hb : ∃ st2, (denote (table ms k) m.body c { st with env := m.params.zip vs } = (.ok v, st2) ∨
         denote (table ms k) m.body c { st with env := m.params.zip vs } = (.error (.ret v), st2)) ∧
       st2.out = st.out ∧ st2.heap = st.heap)
-    (hp : m.body.hasProcRet = false := by no_proc_ret) :
+    (hp : m.body.hasProcRet = false := by no_proc_ret) (hrest : m.rest = none := by no_rest) :
     table ms (k + 1) f vs c st = (.ok v, st) := by
   obtain ⟨st2, h | h, ho, hh⟩ := hb
   · exact table_call_pure st2 hf hl h ho hh hp

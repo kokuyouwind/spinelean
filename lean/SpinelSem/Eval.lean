@@ -3771,6 +3771,9 @@ def dataArityMsg (xs : List String) (n : Nat) : String :=
 多すぎる引数は ArgumentError でなく意味論の対象外にする。 -/
 def variadicArityTag : String := "%variadic"
 
+/-- 可変長引数 `*r` のあるメソッドの引数が足りないときの印（docs/decisions/2026-12-16-rest-setter.md）。`expected 1+` の形 -/
+def restArityTag : String := "%rest"
+
 /-- 引数の数が合わないときの ArgumentError。インスタンスメソッドはレシーバの分を数えない。 -/
 def arityError (m : MethodDef) (vs : List Value) : Error :=
   let d := if m.name.contains '#' then 1 else 0
@@ -3781,6 +3784,10 @@ def arityError (m : MethodDef) (vs : List Value) : Error :=
     -- 2026-12-05: Ruby では引数の数に上限のないメソッド（`zip`）に、意味論が受け取れる数より多く渡したとき
     else if msg = variadicArityTag then
       .outOfModel s!"{m.name} with {vs.length - d} arguments (the semantics takes up to {m.params.length - d})"
+    -- 可変長引数のあるメソッド（`MethodDef.restDef`。`params` の最後が `*r`、既定引数の最後が `[]`）
+    else if msg = restArityTag then
+      .exc "ArgumentError"
+        s!"wrong number of arguments (given {vs.length - d}, expected {m.params.length - m.defaults.length - d}+)"
     else .exc "ArgumentError" msg else
   if m.defaults.isEmpty then
     .exc "ArgumentError" s!"wrong number of arguments (given {vs.length - d}, expected {m.params.length - d})"
@@ -3802,6 +3809,12 @@ def MethodDef.optOk (m : MethodDef) (n : Nat) : Bool :=
 def MethodDef.withDefaults (m : MethodDef) (n : Nat) : MethodDef :=
   { m with body := defaultsPrefix ((m.params.drop n).zip (m.defaults.drop (n - (m.params.length - m.defaults.length)))) m.body }
 
+
+/-- 可変長引数 `*r` のあるメソッドを、`r` を最後の引数にしたメソッドにしたもの（docs/decisions/2026-12-16-rest-setter.md）。
+`r` の既定値は空の配列（呼ぶたびに新しく作る）なので、`params` に入りきる数の引数なら既定引数の仕組みがそのまま `r = []` を入れる。
+引数が足りないときのメッセージは `restArityTag` の `expected 1+` の形。 -/
+def MethodDef.restDef (m : MethodDef) (r : String) : MethodDef :=
+  { m with params := m.params ++ [r], defaults := m.defaults ++ [.arr []], rest := none, arityMsg := some restArityTag }
 
 /-- ヒープに置くもの: インスタンス変数の表を持つオブジェクトか、配列。 -/
 inductive HeapObj where
@@ -6097,6 +6110,9 @@ CRuby では proc を作ったメソッド（か lambda）から戻るが、Spin
 def nestedProcRetSpinel : Error :=
   .outOfModel "return in a proc made inside a proc or lambda body (Spinel returns only from the inner proc)"
 
+/-- 可変長引数 `*r` のあるメソッドにブロックや `&p` を渡す呼び出し（まだ意味論の対象外。docs/decisions/2026-12-16-rest-setter.md）。 -/
+def restBlockOom : Error := .outOfModel "passing a block to a method with a rest parameter (*r)"
+
 /-- ブロックを渡してメソッド `g` を呼ぶ。本体のローカル変数に `blockMarker` を足し、呼び出しの後は
 ローカル変数だけを元に戻す（呼び出し元の変数を積んだ `frames` は、`callBlockO` が戻す）。 -/
 def invokeBlockO (mode : IntMode) (ms : Methods) (run : MethodDef → St → Outcome Value) (g : String) (vs : List Value)
@@ -6104,18 +6120,21 @@ def invokeBlockO (mode : IntMode) (ms : Methods) (run : MethodDef → St → Out
   match ms.find? g with
   | none => (.error (missingMethod mode g), st)
   | some m =>
-    if m.params.length = vs.length then
-      match withHomeO m.body.hasProcRet ((blockMarker, .bool true) :: m.params.zip vs) st (fun s => catchRetO (run m s)) with
-      | (.ok v, st2) => (.ok v, { st2 with env := st.env })
-      | (.error e, st2) => (.error e, st2)
-    else if m.optOk vs.length then
-      -- 既定引数
-      match withHomeO (m.withDefaults vs.length).body.hasProcRet ((blockMarker, .bool true) :: m.params.zip vs) st
-          (fun s => catchRetO (run (m.withDefaults vs.length) s)) with
-      | (.ok v, st2) => (.ok v, { st2 with env := st.env })
-      | (.error e, st2) => (.error e, st2)
-    else
-      (.error (arityError m vs), st)
+    match m.rest with
+    | some _ => (.error restBlockOom, st)
+    | none =>
+      if m.params.length = vs.length then
+        match withHomeO m.body.hasProcRet ((blockMarker, .bool true) :: m.params.zip vs) st (fun s => catchRetO (run m s)) with
+        | (.ok v, st2) => (.ok v, { st2 with env := st.env })
+        | (.error e, st2) => (.error e, st2)
+      else if m.optOk vs.length then
+        -- 既定引数
+        match withHomeO (m.withDefaults vs.length).body.hasProcRet ((blockMarker, .bool true) :: m.params.zip vs) st
+            (fun s => catchRetO (run (m.withDefaults vs.length) s)) with
+        | (.ok v, st2) => (.ok v, { st2 with env := st.env })
+        | (.error e, st2) => (.error e, st2)
+      else
+        (.error (arityError m vs), st)
 
 /-- Proc を呼ぶときに、呼び出し先として使う名前（`%` は Ruby のメソッド名に入らない）。
 `p.call(vs)` は、この名前で `p :: vs` を引数にして呼ぶ。 -/
@@ -6191,22 +6210,25 @@ def invokeProcArgO (mode : IntMode) (ms : Methods) (run : MethodDef → St → O
     (st : St) : Outcome Value :=
   match ms.find? g, vs with
   | some m, pv :: ws =>
-    match m.blockParam with
-    | some b =>
-      if procArgOk pv then
-        if m.params.length = ws.length then
-          match withHomeO m.body.hasProcRet ((b, pv) :: m.params.zip ws) st (fun s => catchRetO (run m s)) with
-          | (.ok v, st2) => (.ok v, { st2 with env := st.env, frames := st.frames })
-          | (.error e, st2) => (.error e, excFix (fun s => { s with env := st.env, frames := st.frames }) e st2)
-        else if m.optOk ws.length then
-          -- 既定引数
-          match withHomeO (m.withDefaults ws.length).body.hasProcRet ((b, pv) :: m.params.zip ws) st
-              (fun s => catchRetO (run (m.withDefaults ws.length) s)) with
-          | (.ok v, st2) => (.ok v, { st2 with env := st.env, frames := st.frames })
-          | (.error e, st2) => (.error e, excFix (fun s => { s with env := st.env, frames := st.frames }) e st2)
-        else (.error (arityError m ws), st)
-      else (.error (.outOfModel "passing a non-Proc value with &"), st)
-    | none => (.error (.outOfModel "passing a Proc with & to a method without a &block parameter"), st)
+    match m.rest with
+    | some _ => (.error restBlockOom, st)
+    | none =>
+      match m.blockParam with
+      | some b =>
+        if procArgOk pv then
+          if m.params.length = ws.length then
+            match withHomeO m.body.hasProcRet ((b, pv) :: m.params.zip ws) st (fun s => catchRetO (run m s)) with
+            | (.ok v, st2) => (.ok v, { st2 with env := st.env, frames := st.frames })
+            | (.error e, st2) => (.error e, excFix (fun s => { s with env := st.env, frames := st.frames }) e st2)
+          else if m.optOk ws.length then
+            -- 既定引数
+            match withHomeO (m.withDefaults ws.length).body.hasProcRet ((b, pv) :: m.params.zip ws) st
+                (fun s => catchRetO (run (m.withDefaults ws.length) s)) with
+            | (.ok v, st2) => (.ok v, { st2 with env := st.env, frames := st.frames })
+            | (.error e, st2) => (.error e, excFix (fun s => { s with env := st.env, frames := st.frames }) e st2)
+          else (.error (arityError m ws), st)
+        else (.error (.outOfModel "passing a non-Proc value with &"), st)
+      | none => (.error (.outOfModel "passing a Proc with & to a method without a &block parameter"), st)
   | none, _ => (.error (missingMethod mode g), st)
   | some _, [] => (.error danglingError, st)
 
@@ -9661,10 +9683,8 @@ def builtinEnumTarget? (f : String) : Option (MethodDef × Bool) :=
   | some m => some (m, true)
   | none => (builtinEnumTable.find? f).map (·, false)
 
-/-- メソッド `m` をブロックなしで呼ぶ（`invokeO` がメソッド表で見つけたときと、組み込みの Enumerable の本体）。
-本体は `run m` で実行し、呼び出しの後はローカル変数（と`frames`）を元に戻す。引数の数が合わなければ ArgumentError。
-既定引数のあるメソッドで省略した引数は、本体の前で既定値の式を評価して代入する（`MethodDef.withDefaults`）。 -/
-def invokeDefO (run : MethodDef → St → Outcome Value) (m : MethodDef) (vs : List Value) (st : St) : Outcome Value :=
+/-- `invokeDefO` の、可変長引数のないメソッドを呼ぶ部分（可変長引数のあるメソッドを `MethodDef.restDef` にしてから呼ぶ）。 -/
+def invokeDefN (run : MethodDef → St → Outcome Value) (m : MethodDef) (vs : List Value) (st : St) : Outcome Value :=
   if m.params.length = vs.length then
     match withHomeO m.body.hasProcRet (m.params.zip vs) st (fun s => catchRetO (run m s)) with
     | (.ok v, st2) => (.ok v, { st2 with env := st.env, frames := st.frames })
@@ -9676,6 +9696,31 @@ def invokeDefO (run : MethodDef → St → Outcome Value) (m : MethodDef) (vs : 
     | (.error e, st2) => (.error e, excFix (fun s => { s with env := st.env, frames := st.frames }) e st2)
   else
     (.error (arityError m vs), st)
+
+/-- メソッド `m` をブロックなしで呼ぶ（`invokeO` がメソッド表で見つけたときと、組み込みの Enumerable の本体）。
+本体は `run m` で実行し、呼び出しの後はローカル変数（と`frames`）を元に戻す。引数の数が合わなければ ArgumentError。
+既定引数のあるメソッドで省略した引数は、本体の前で既定値の式を評価して代入する（`MethodDef.withDefaults`）。
+可変長引数 `*r` のあるメソッド（docs/decisions/2026-12-16-rest-setter.md）は、`params` に入りきらない引数を新しい配列
+（ヒープの末尾）にまとめて `r` に入れる。入りきる数なら `r` は既定値の `[]`（`MethodDef.restDef`）。 -/
+def invokeDefO (run : MethodDef → St → Outcome Value) (m : MethodDef) (vs : List Value) (st : St) : Outcome Value :=
+  match m.rest with
+  | none =>
+    if m.params.length = vs.length then
+      match withHomeO m.body.hasProcRet (m.params.zip vs) st (fun s => catchRetO (run m s)) with
+      | (.ok v, st2) => (.ok v, { st2 with env := st.env, frames := st.frames })
+      | (.error e, st2) => (.error e, excFix (fun s => { s with env := st.env, frames := st.frames }) e st2)
+    else if m.optOk vs.length then
+      match withHomeO (m.withDefaults vs.length).body.hasProcRet (m.params.zip vs) st
+          (fun s => catchRetO (run (m.withDefaults vs.length) s)) with
+      | (.ok v, st2) => (.ok v, { st2 with env := st.env, frames := st.frames })
+      | (.error e, st2) => (.error e, excFix (fun s => { s with env := st.env, frames := st.frames }) e st2)
+    else
+      (.error (arityError m vs), st)
+  | some r =>
+    if m.params.length ≤ vs.length then
+      invokeDefN run (m.restDef r) (vs.take m.params.length ++ [.ref "Array" st.heap.length])
+        { st with heap := st.heap ++ [.arr (vs.drop m.params.length)] }
+    else invokeDefN run (m.restDef r) vs st
 
 /-- 組み込みのクラスの Enumerable の本体を呼ぶ。ブロックつきなら `invokeBlockO` と同じ。 -/
 def invokeBuiltinO (mode : IntMode) (run : MethodDef → St → Outcome Value) (m : MethodDef) (b : Bool) (vs : List Value)
@@ -9690,6 +9735,12 @@ def isMethodName (s : String) : Bool :=
   let cs := s.toList
   let core := if cs.getLast? = some '?' || cs.getLast? = some '!' then cs.dropLast else cs
   isIdentChars core && (match core.head? with | some c => c.isLower || c == '_' | none => false)
+
+/-- 代入のメソッドの名前 `x=`（`x` は `?`・`!` のつかない、小文字か `_` で始まる識別子。docs/decisions/2026-12-16-rest-setter.md）。 -/
+def isSetterName (s : String) : Bool :=
+  let cs := s.toList
+  cs.getLast? = some '=' && isIdentChars cs.dropLast &&
+    (match cs.head? with | some c => c.isLower || c == '_' | none => false)
 
 /-- トップレベルに定義させないメソッド名（docs/decisions/2026-12-04-top-def-names.md）。トップレベルの `def` は Object の
 private メソッドになるので、次の名前と重なると、意味論がトップレベルのメソッドをただの関数として扱うのと Ruby の挙動が食い違う。
@@ -9794,6 +9845,27 @@ def objIntrospect (ms : Methods) (f : String) (vs : List Value) (st : St) :
               | some d => some (.inr (d, v :: rest))
               | none => oom s!"__send__ of {h}, which the class does not define"
         | [] => none
+      else if f = methodKey c "%splat" then
+        -- 呼び出しの `*xs`（docs/decisions/2026-12-16-rest-setter.md）: `harness/ast.rb` が `o.f(a, *xs)` を `o.%splat(:f, a, xs)`、
+        -- `o.__send__(m, *xs)` を `o.%splat(m, xs)` に読む。最後の引数が配列ならその要素を、nil なら何も並べない
+        match args with
+        | m :: rest@(_ :: _) =>
+          let spread : Option (Option (List Value)) := match rest.getLast? with
+            | some (.ref "Array" a) => some (arrGet st.heap a)
+            | some .nil => some (some [])
+            | _ => none
+          match spread with
+          | none => oom "*x where x is not an Array or nil"
+          | some none => some (.inl (.error danglingError, st))
+          | some (some xs) =>
+            match symOf m with
+            | none => oom "__send__ with a name that is not a Symbol or String"
+            | some h =>
+              if h.toList.contains '%' || h = "initialize" then oom s!"__send__ of {h}"
+              else match ms.find? (methodKey c h) with
+                | some d => some (.inr (d, v :: rest.dropLast ++ xs))
+                | none => oom s!"__send__ of {h}, which the class does not define"
+        | _ => none
       else if f = methodKey c "%ivar_defined" then
         match args, fs with
         | [.str x], some fs => ret (if fs.any (fun p => p.1 == x) then .str "instance-variable" else .nil)
@@ -12377,8 +12449,8 @@ def ClassMember.ok : ClassMember → Bool
   | .reader x => isMethodName x && !(reservedMethodNames.contains x) && x != "initialize"
   | .writer x => isMethodName x && !(reservedMethodNames.contains x) && x != "initialize"
   | .defn m =>
-    -- `<=>` も定義できる（Comparable が呼ぶ）
-    (isMethodName m.name || m.name == "<=>") && !(reservedMethodNames.contains m.name) &&
+    -- `<=>` も定義できる（Comparable が呼ぶ）。代入のメソッド `x=` も（docs/decisions/2026-12-16-rest-setter.md）
+    (isMethodName m.name || m.name == "<=>" || isSetterName m.name) && !(reservedMethodNames.contains m.name) &&
       m.params.all (fun p => p != selfKey && p != ctorKey)
 
 /-- クラス `c` のメンバーを、メソッド表に入れるメソッドにする。
@@ -12391,10 +12463,10 @@ def ClassMember.toMethod (c : String) : ClassMember → MethodDef
   | .defn m =>
     if m.name = "initialize" then
       { name := ctorName c, params := ctorKey :: m.params, defaults := m.defaults, body := .seq m.body (.var ctorKey),
-        blockParam := m.blockParam }
+        blockParam := m.blockParam, rest := m.rest }
     else
       { name := methodKey c m.name, params := selfKey :: m.params, defaults := m.defaults, body := m.body,
-        blockParam := m.blockParam }
+        blockParam := m.blockParam, rest := m.rest }
 
 def ClassMember.isInit : ClassMember → Bool
   | .defn m => m.name == "initialize"

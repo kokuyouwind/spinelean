@@ -2,7 +2,7 @@
 class MyError
 end
 
-def parse(s, *rest)
+def parse(s, **opts)
   s.to_i
 end
 
