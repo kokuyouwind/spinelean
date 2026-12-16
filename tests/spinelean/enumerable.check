@@ -16,5 +16,5 @@ spinelean: tests/spinelean/enumerable.rb は spinelean の Ruby の外です（6
   38 行目: `include Kernel` は、`Comparable`・`Enumerable` と、このファイルでそれより前に定義したモジュールだけ書けます
       38 |   include Kernel
          → モジュールの定義をクラスより前に書いてください
-  spinelean の Ruby で書けるものと書き換え方は docs/spinelean-getting-started.md（入門）と「Ruby の文法と Lean での意味」の対応表を見てください
+  spinelean の Ruby で書けるものと書き換え方は docs/spinelean-getting-started.md（入門）と、対応状況の一覧 docs/coverage/features.md を見てください
 exit=1

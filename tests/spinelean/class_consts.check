@@ -49,5 +49,5 @@ spinelean: tests/spinelean/class_consts.rb は spinelean の Ruby の外です�
   42 行目: `Array.new(n) { |i| ... }`（ブロックつきの `Array.new`）はまだありません
       42 |   Array.new(3, &:itself)
          → `(0...n).map { |i| ... }` で書けます
-  spinelean の Ruby で書けるものと書き換え方は docs/spinelean-getting-started.md（入門）と「Ruby の文法と Lean での意味」の対応表を見てください
+  spinelean の Ruby で書けるものと書き換え方は docs/spinelean-getting-started.md（入門）と、対応状況の一覧 docs/coverage/features.md を見てください
 exit=1

@@ -1,0 +1,39 @@
+name: Semantics mismatch
+description: The Lean semantics gives a different result from CRuby or Spinel for a program in the supported subset.
+title: "Semantics mismatch: "
+labels: ["semantics"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for the report. A mismatch between the semantics and a real Ruby is the most important kind of bug in spinelean, because the proofs are only as good as the semantics.
+        English or Japanese is fine. / 英語でも日本語でもかまいません。
+  - type: textarea
+    id: program
+    attributes:
+      label: Program
+      description: The smallest Ruby program that shows the mismatch.
+      render: ruby
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Output of `bin/spinelean run`
+      description: Paste the full output, which shows CRuby, Spinel, and both modes of the semantics.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: Which result is right, and why? Link to Ruby documentation or CRuby source if you can.
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: spinelean commit, CRuby version, Spinel version.
+      placeholder: "spinelean abc1234, ruby 4.0.4, spinel 2026.10.25"
+    validations:
+      required: true

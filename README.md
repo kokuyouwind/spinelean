@@ -6,6 +6,8 @@ An unofficial formal verification tool for writing Lean 4 proofs about plain Rub
 
 > **Note:** spinelean is an independent, unofficial project and is not affiliated with the Spinel project. The name comes from **Spinel** + **Lean** (pronounced `/spɪnəˈliːn/`).
 
+> **Status: experimental.** spinelean is under active development. The supported Ruby subset, the Lean definitions, theorem names, and the CLI change often, and breaking changes happen without notice. Do not rely on it for anything safety-critical yet.
+
 - **Plain Ruby, no annotations:** Write ordinary Ruby that runs unchanged on both CRuby and Spinel—no special syntax or proof comments required.
 - **Readable Lean output:** `bin/spinelean add` translates a Ruby file into a Lean AST and readable monadic Lean code (`RubyM`), and automatically proves a theorem about the program's output.
 - **General specifications in Lean 4:** Prove properties that hold for all inputs (including differences between CRuby's arbitrary-precision integers and Spinel's 64-bit integers) directly against the generated `RubyM` code.
@@ -91,7 +93,7 @@ bin/spinelean run tests/programs/sieve.rb
 bin/spinelean lean tests/programs/sieve.rb Sieve
 ```
 
-> **Note:** CLI diagnostics and guides in `docs/` are currently written in Japanese.
+> **Note:** CLI diagnostics and many documents under `docs/` are written in Japanese. The main guides have English versions (`*.en.md`).
 
 ## What's Proven So Far
 
@@ -107,12 +109,12 @@ Beyond small examples like Fibonacci and Sieve, spinelean has been used to prove
 
 - **Proven:** Theorems hold for the Lean semantics (`lean/SpinelSem/`). `make check` audits every constant in `lean/SpinelSem/` to ensure proofs depend only on Lean's three standard axioms (`propext`, `Classical.choice`, `Quot.sound`) and forbid `sorry`, `axiom`, `native_decide`, `@[implemented_by]`, and `unsafe`.
 - **Tested:** Agreement between the Lean semantics, CRuby, and Spinel is checked via differential testing (hand-written programs plus seeded random differential fuzzing), not proven across all possible Ruby programs.
-- **Trusted Computing Base (TCB):** Ruby-to-AST translation (Prism + `harness/ast.rb`) and the Lean 4 kernel. See [`docs/trust-boundary.md`](docs/trust-boundary.md) (Japanese) for the full list.
+- **Trusted Computing Base (TCB):** Ruby-to-AST translation (Prism + `harness/ast.rb`) and the Lean 4 kernel. See [`docs/trust-boundary.en.md`](docs/trust-boundary.en.md) for an overview.
 - **Fail-closed on out-of-model behavior:** When evaluation encounters a construct whose semantics is not defined, spinelean stops and reports the reason and location rather than approximating it.
 
 ## Scope & Coverage
 
-The supported Ruby subset is growing toward covering the Ruby syntax that Spinel supports (see [`docs/roadmap.md`](docs/roadmap.md), Japanese). Features outside Spinel's scope—such as metaprogramming, regular expressions, and general I/O—are intentionally excluded.
+The supported Ruby subset is growing toward covering the Ruby syntax that Spinel supports (see [`docs/roadmap.en.md`](docs/roadmap.en.md)). Features outside Spinel's scope—such as metaprogramming, regular expressions, and general I/O—are intentionally excluded.
 
 Progress is tracked mechanically by `make coverage` against uncurated upstream test suites (Spinel's test suite and CRuby's `bootstraptest`), recording passing counts and top unsupported reasons in [`docs/coverage/`](docs/coverage/) (Japanese):
 
@@ -140,17 +142,16 @@ Resource limits for `add` can be configured with `SPINELEAN_LEAN_MEMORY` (MB, de
 
 ## Where to Go Next
 
-*(All documents under `docs/` and `CLAUDE.md` are currently written in Japanese.)*
-
 | Goal | Starting Point |
 | --- | --- |
-| Adapt ordinary Ruby to spinelean's supported subset | [`docs/spinelean-getting-started.md`](docs/spinelean-getting-started.md) (Japanese) |
-| Write and prove method specifications in Lean 4 | [`docs/spinelean-spec-guide.md`](docs/spinelean-spec-guide.md) (Japanese), [`Specs/Fib.lean`](lean/SpinelSem/Specs/Fib.lean), [`Specs/IntGcdOpen.lean`](lean/SpinelSem/Specs/IntGcdOpen.lean) |
+| Adapt ordinary Ruby to spinelean's supported subset | [`docs/spinelean-getting-started.en.md`](docs/spinelean-getting-started.en.md) |
+| Write and prove method specifications in Lean 4 | [`docs/spinelean-spec-guide.en.md`](docs/spinelean-spec-guide.en.md), [`Specs/Fib.lean`](lean/SpinelSem/Specs/Fib.lean), [`Specs/IntGcdOpen.lean`](lean/SpinelSem/Specs/IntGcdOpen.lean) |
 | Prove properties of Ruby code in your own repository (outside spinelean) | [`docs/decisions/2026-12-14-external-project.md`](docs/decisions/2026-12-14-external-project.md) (Japanese), example: [spinelean-examples](https://github.com/kokuyouwind/spinelean-examples) |
 | Read the Lean semantics definition and coverage details | [`lean/SpinelSem/Eval.lean`](lean/SpinelSem/Eval.lean), [`docs/trust-boundary/semantics.md`](docs/trust-boundary/semantics.md) (Japanese) |
-| Check what is proven vs. tested vs. trusted | [`docs/trust-boundary.md`](docs/trust-boundary.md) (Japanese) |
-| See roadmap and upstream test coverage | [`docs/roadmap.md`](docs/roadmap.md) (Japanese), [`docs/coverage/`](docs/coverage/) (Japanese) |
-| Review repository architecture and contributor rules | [`CLAUDE.md`](CLAUDE.md) (Japanese) |
+| Check what is proven vs. tested vs. trusted | [`docs/trust-boundary.en.md`](docs/trust-boundary.en.md) |
+| See roadmap and upstream test coverage | [`docs/roadmap.en.md`](docs/roadmap.en.md), [`docs/coverage/`](docs/coverage/) (Japanese) |
+| Contribute (setup, pull requests, proof rules) | [`CONTRIBUTING.md`](CONTRIBUTING.md) |
+| Review repository architecture and the rules for AI coding agents | [`CLAUDE.md`](CLAUDE.md) (Japanese) |
 
 ## Development & Verification
 
@@ -161,6 +162,15 @@ make check
 ```
 
 `make check` runs the Lean build, proof/axiom audit (`scripts/check-proofs.sh` and `scripts/AxiomAudit.lean`), parser/semantics table checks, generated-file freshness checks, differential tests against CRuby and Spinel, seeded random fuzzing, and `bin/spinelean` smoke tests.
+
+## Related Work
+
+- **[ruby-lean](https://github.com/sam-xif/ruby-lean)** is the closest project we know of. It mechanizes a Ruby semantics in Lean (Prism, desugaring, and an executable CESK machine), cross-checks it against CRuby's `bootstraptest`, and proves a type checker for Sorbet types sound. Work in progress on its branches explores Dafny-style verification: pre- and postcondition contracts written in the Ruby source, proved with a Hoare logic in Lean, so far without loops or blocks. spinelean differs in three ways:
+  - **Where the specification lives.** spinelean leaves the Ruby untouched. Specifications are Lean theorems about the readable Lean translation (`RubyM`) of each method, linked to the Ruby file only by name.
+  - **Target.** spinelean targets the Ruby subset that [Spinel](https://github.com/matz/spinel) compiles, and checks the semantics against both CRuby and Spinel, including the difference between arbitrary-precision and 64-bit integers.
+  - **Loops and blocks.** spinelean already proves specifications for `while` loops, blocks, `yield`, `Enumerable` methods, and `Enumerator` pipelines.
+- **[Rubernetes](https://github.com/Aqua-218/Rubernetes)** proves properties in Lean of a model rewritten from its Ruby implementation, and links the two by differential testing. It does not have a Ruby semantics.
+- **The Essence of Ruby** (APLAS 2014) gives a paper semantics for a core of Ruby.
 
 ## License
 

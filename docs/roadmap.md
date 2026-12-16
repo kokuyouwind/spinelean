@@ -1,5 +1,7 @@
 # 今後の計画（spinelean の Ruby）
 
+[English](roadmap.en.md) | 日本語
+
 2026-12-07 時点の計画。
 
 ## 目的
