@@ -7,7 +7,7 @@
 | | 割合 | | 🟢 | 🟡 | 🔴 | ⚪ |
 | --- | ---: | --- | ---: | ---: | ---: | ---: |
 | 文法要素 | 79.3% | `████████░░` | 67 | 0 | 18 | 2 |
-| クラスとメソッド | 86.6% | `█████████░` | 1064 | 30 | 147 | 157 |
+| クラスとメソッド | 87.8% | `█████████░` | 1082 | 21 | 138 | 157 |
 
 ## 文法要素
 
@@ -203,7 +203,7 @@
 | --- | ---: | --- | ---: | ---: | ---: | ---: |
 | Integer | 99.0% | `██████████` | 89 | 1 | 0 | 2 |
 | Float | 95.7% | `██████████` | 62 | 1 | 2 | 2 |
-| String | 91.4% | `█████████░` | 115 | 9 | 5 | 10 |
+| String | 91.9% | `█████████░` | 116 | 8 | 5 | 10 |
 | Symbol | 100.0% | `██████████` | 33 | 0 | 0 | 2 |
 | Array | 99.0% | `██████████` | 130 | 2 | 0 | 6 |
 | Hash | 97.4% | `██████████` | 109 | 1 | 3 | 8 |
@@ -213,9 +213,9 @@
 | Proc | 94.4% | `█████████░` | 13 | 0 | 1 | 3 |
 | Kernel | 93.8% | `█████████░` | 8 | 1 | 0 | 0 |
 | Enumerator | 97.7% | `██████████` | 63 | 1 | 1 | 5 |
-| Struct | 82.1% | `████████░░` | 54 | 9 | 7 | 3 |
+| Struct | 97.9% | `██████████` | 68 | 2 | 0 | 3 |
 | Exception | 77.8% | `████████░░` | 6 | 0 | 2 | 3 |
-| Regexp | 77.8% | `████████░░` | 13 | 1 | 3 | 0 |
+| Regexp | 94.4% | `█████████░` | 16 | 0 | 1 | 0 |
 | MatchData | 92.0% | `█████████░` | 22 | 0 | 2 | 1 |
 | Complex | 88.6% | `█████████░` | 31 | 0 | 4 | 8 |
 | Rational | 98.4% | `██████████` | 58 | 1 | 0 | 3 |
@@ -403,7 +403,7 @@
 
 </details>
 
-<details><summary><b>String</b> 91.4% <code>█████████░</code></summary>
+<details><summary><b>String</b> 91.9% <code>█████████░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -458,7 +458,7 @@
 | `each_char` | 🟢 済 | 1 / 1 |  |
 | `each_codepoint` | 🟢 済 | 1 / 1 |  |
 | `each_grapheme_cluster` | 🟢 済 | 1 / 1 |  |
-| `each_line` | 🟡 一部 | 1 / 2 | `p((x.each_line("l")).to_a)` 組み込みメソッド `each_line` は spinelean の Ruby にありません |
+| `each_line` | 🟢 済 | 2 / 2 |  |
 | `empty?` | 🟢 済 | 1 / 1 |  |
 | `encode` | 🟢 済 | 1 / 1 |  |
 | `encode!` | 🟢 済 | 1 / 1 |  |
@@ -1100,35 +1100,35 @@
 
 </details>
 
-<details><summary><b>Struct</b> 82.1% <code>████████░░</code></summary>
+<details><summary><b>Struct</b> 97.9% <code>██████████</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
 | `==` | 🟢 済 | 1 / 1 |  |
 | `[]` | 🟢 済 | 1 / 1 |  |
 | `[]=` | 🟢 済 | 1 / 1 |  |
-| `all?` | 🟡 一部 | 2 / 3 | `p(x.all?(S.new(1, 3)))` 意味論の対象外 |
-| `any?` | 🟡 一部 | 2 / 3 | `p(x.any?(S.new(1, 3)))` 意味論の対象外 |
+| `all?` | 🟢 済 | 3 / 3 |  |
+| `any?` | 🟢 済 | 3 / 3 |  |
 | `chunk` | 🟢 済 | 1 / 1 |  |
 | `chunk_while` | ⚪ Spinel で動かず | 0 / 0 | `p((x.chunk_while { \|v\| v }).to_a)` Spinel: NoMethodError |
 | `collect` | 🟢 済 | 1 / 1 |  |
 | `collect_concat` | 🟢 済 | 1 / 1 |  |
 | `compact` | 🟢 済 | 1 / 1 |  |
 | `count` | 🟢 済 | 3 / 3 |  |
-| `cycle` | 🔴 未 | 0 / 1 | `p((x.cycle(0)).to_a)` 意味論の対象外 |
+| `cycle` | 🟢 済 | 1 / 1 |  |
 | `deconstruct` | 🟢 済 | 1 / 1 |  |
 | `deconstruct_keys` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `detect` | 🟢 済 | 1 / 1 |  |
-| `dig` | 🔴 未 | 0 / 1 | `p(x.dig(:a))` 意味論の対象外 |
+| `dig` | 🟢 済 | 1 / 1 |  |
 | `drop` | 🟢 済 | 1 / 1 |  |
 | `drop_while` | 🟢 済 | 1 / 1 |  |
 | `each` | 🟢 済 | 1 / 1 |  |
-| `each_cons` | 🔴 未 | 0 / 1 | `p((x.each_cons(1)).to_a)` 意味論の対象外 |
+| `each_cons` | 🟢 済 | 1 / 1 |  |
 | `each_entry` | 🟢 済 | 1 / 1 |  |
 | `each_pair` | 🟢 済 | 1 / 1 |  |
-| `each_slice` | 🔴 未 | 0 / 1 | `p((x.each_slice(1)).to_a)` 意味論の対象外 |
+| `each_slice` | 🟢 済 | 1 / 1 |  |
 | `each_with_index` | 🟢 済 | 1 / 1 |  |
-| `each_with_object` | 🟡 一部 | 1 / 2 | `p((x.each_with_object(S.new(1, 3))).to_a)` 意味論の対象外 |
+| `each_with_object` | 🟢 済 | 2 / 2 |  |
 | `entries` | 🟢 済 | 1 / 1 |  |
 | `eql?` | 🟢 済 | 1 / 1 |  |
 | `filter` | 🟢 済 | 1 / 1 |  |
@@ -1138,13 +1138,13 @@
 | `find_index` | 🟢 済 | 2 / 2 |  |
 | `first` | 🟢 済 | 2 / 2 |  |
 | `flat_map` | 🟢 済 | 1 / 1 |  |
-| `grep` | 🔴 未 | 0 / 1 | `p(x.grep(S.new(1, 3)))` 意味論の対象外 |
-| `grep_v` | 🔴 未 | 0 / 2 | `p(x.grep_v(S.new(1, 3)))` 意味論の対象外 |
+| `grep` | 🟢 済 | 1 / 1 |  |
+| `grep_v` | 🟢 済 | 2 / 2 |  |
 | `group_by` | 🟢 済 | 1 / 1 |  |
 | `include?` | 🟢 済 | 1 / 1 |  |
 | `inject` | 🟢 済 | 1 / 1 |  |
 | `inspect` | 🟢 済 | 1 / 1 |  |
-| `lazy` | 🔴 未 | 0 / 1 | `p((x.lazy).to_a)` 意味論の対象外 |
+| `lazy` | 🟢 済 | 1 / 1 |  |
 | `length` | 🟢 済 | 1 / 1 |  |
 | `map` | 🟢 済 | 1 / 1 |  |
 | `max` | 🟢 済 | 3 / 3 |  |
@@ -1155,16 +1155,16 @@
 | `min_by` | 🟢 済 | 1 / 1 |  |
 | `minmax` | 🟢 済 | 1 / 1 |  |
 | `minmax_by` | 🟢 済 | 1 / 1 |  |
-| `none?` | 🟡 一部 | 2 / 3 | `p(x.none?(S.new(1, 3)))` 意味論の対象外 |
-| `one?` | 🟡 一部 | 2 / 3 | `p(x.one?(S.new(1, 3)))` 意味論の対象外 |
+| `none?` | 🟢 済 | 3 / 3 |  |
+| `one?` | 🟢 済 | 3 / 3 |  |
 | `partition` | 🟢 済 | 1 / 1 |  |
 | `reduce` | 🟢 済 | 1 / 1 |  |
 | `reject` | 🟢 済 | 1 / 1 |  |
 | `reverse_each` | 🟢 済 | 1 / 1 |  |
 | `select` | 🟢 済 | 1 / 1 |  |
 | `size` | 🟢 済 | 1 / 1 |  |
-| `slice_after` | 🟡 一部 | 1 / 2 | `p((x.slice_after(S.new(1, 3))).to_a)` 意味論の対象外 |
-| `slice_before` | 🟡 一部 | 1 / 2 | `p((x.slice_before(S.new(1, 3))).to_a)` 意味論の対象外 |
+| `slice_after` | 🟢 済 | 2 / 2 |  |
+| `slice_before` | 🟢 済 | 2 / 2 |  |
 | `slice_when` | ⚪ Spinel で動かず | 0 / 0 | `p((x.slice_when { \|v\| v }).to_a)` Spinel: NoMethodError |
 | `sort` | 🟡 一部 | 1 / 2 | `p(x.sort { \|v\| v })` 意味論の対象外 |
 | `sort_by` | 🟢 済 | 1 / 1 |  |
@@ -1198,7 +1198,7 @@
 
 </details>
 
-<details><summary><b>Regexp</b> 77.8% <code>████████░░</code></summary>
+<details><summary><b>Regexp</b> 94.4% <code>█████████░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -1210,15 +1210,15 @@
 | `eql?` | 🟢 済 | 1 / 1 |  |
 | `fixed_encoding?` | 🟢 済 | 1 / 1 |  |
 | `inspect` | 🟢 済 | 1 / 1 |  |
-| `match` | 🟡 一部 | 1 / 2 | `p(x.match("hello") { \|v\| v })` ブロックつきの `match` は spinelean の Ruby にありません |
+| `match` | 🟢 済 | 2 / 2 |  |
 | `match?` | 🟢 済 | 1 / 1 |  |
 | `named_captures` | 🟢 済 | 1 / 1 |  |
 | `names` | 🟢 済 | 1 / 1 |  |
 | `options` | 🟢 済 | 1 / 1 |  |
 | `source` | 🟢 済 | 1 / 1 |  |
-| `timeout` | 🔴 未 | 0 / 1 | `p(x.timeout)` 組み込みメソッド `timeout` は spinelean の Ruby にありません |
+| `timeout` | 🟢 済 | 1 / 1 |  |
 | `to_s` | 🟢 済 | 1 / 1 |  |
-| `~` | 🔴 未 | 0 / 1 | `p(~x)` 意味論の対象外 |
+| `~` | 🟢 済 | 1 / 1 |  |
 
 </details>
 

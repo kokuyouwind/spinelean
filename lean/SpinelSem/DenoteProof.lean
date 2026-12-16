@@ -1168,9 +1168,9 @@ theorem strRefSendO_congr {mode : IntMode} {inv inv' : String → List Value →
         · simp only [h2, Bool.false_eq_true, ite_false] at h ⊢
           exact strSendO_congr hi h
     · simp only [h3, ite_false] at h ⊢
-      by_cases h4 : isReservedOpen "String" f = true
-      · simp only [h4, ite_true]
-      · simp only [h4, Bool.false_eq_true, ite_false] at h ⊢
+      by_cases h4 : (isReservedOpen "String" f = true ∧ f ≠ "each_line")
+      · simp only [if_pos h4]
+      · simp only [if_neg h4] at h ⊢
         exact hi _ _ _ h
 
 theorem strRefSendO_eventually {mode : IntMode} {inv : String → List Value → St → Outcome Value}
@@ -1196,9 +1196,9 @@ theorem strRefSendO_eventually {mode : IntMode} {inv : String → List Value →
         · simp only [h2, Bool.false_eq_true, ite_false] at h ⊢
           exact strSendO_eventually hi h
     · simp only [h3, ite_false] at h ⊢
-      by_cases h4 : isReservedOpen "String" f = true
-      · exact Eventually.of fun _ => by simp only [h4, ite_true]
-      · simp only [h4, Bool.false_eq_true, ite_false] at h ⊢
+      by_cases h4 : (isReservedOpen "String" f = true ∧ f ≠ "each_line")
+      · exact Eventually.of fun _ => by simp only [if_pos h4]
+      · simp only [if_neg h4] at h ⊢
         exact hi _ _ _ h
 
 theorem binopD_cases (mode : IntMode) (op : BinOp) (v w : Value) (st : St) :
