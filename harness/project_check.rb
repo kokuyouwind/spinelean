@@ -15,8 +15,9 @@ require "fileutils"
 
 ROOT = File.expand_path("..", __dir__)
 CRUBY = ENV.fetch("CRUBY")
-SPINELEAN = File.join(ROOT, "bin", "spinelean")
-DIR = File.join(ROOT, "build", "project-check")
+# gem で入れた spinelean でも同じ確認を流す（harness/gem_check.rb が SPINELEAN_BIN と PROJECT_CHECK_DIR を渡す）
+SPINELEAN = ENV.fetch("SPINELEAN_BIN") { File.join(ROOT, "bin", "spinelean") }
+DIR = ENV.fetch("PROJECT_CHECK_DIR") { File.join(ROOT, "build", "project-check") }
 
 def run(*args)
   Open3.capture2e(CRUBY, SPINELEAN, *args, chdir: DIR)
