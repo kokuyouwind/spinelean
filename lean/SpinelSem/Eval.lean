@@ -3471,7 +3471,7 @@ def builtinMethodNames : String → List String
       "strip!", "lstrip!", "rstrip!", "chomp!", "chop!", "capitalize!", "swapcase!", "squeeze!", "delete_prefix!",
       "delete_suffix!", "delete!", "tr!", "tr_s!", "sub!", "gsub!", "reverse!", "succ!", "next!", "slice!",
       -- docs/decisions/2026-12-12-string-blocks.md（ブロックつきは `strValBlockO`・`strBlockO`。ブロックなしは意味論の対象外）
-      "each_byte", "each_codepoint", "each_line",
+      "each_byte", "each_codepoint",
       -- docs/decisions/2026-12-13-string-misc.md（`strMiscSend`・`strOwnO`・`strNewElems`・`strBlockItems`）
       "dump", "dedup", "encode", "scrub", "valid_encoding?", "[]=", "append_as_bytes", "encode!", "scrub!",
       "grapheme_clusters", "each_grapheme_cluster",
@@ -3488,7 +3488,8 @@ def primEnumrNames : String → List String
   | "Integer" => ["times", "upto", "downto", "step"]
   -- ブロックなしの `step` は ArithmeticSequence
   | "Float" => ["step"]
-  | "String" => ["each_char", "upto"]
+  -- ブロックつきの `each_line` は `strValBlockO`・`strBlockO`（docs/decisions/2026-12-16-struct-regexp-string-rest.md）
+  | "String" => ["each_char", "upto", "each_line"]
   | _ => []
 
 /-- 組み込みのクラス `c` を開いて定義させない名前か（組み込みのメソッドと、Enumerator を作るもの）。 -/
@@ -6479,8 +6480,17 @@ def hashSliceLimitE : Expr :=
     (.assign cmpA (.ite (.binop .lt (.var enumS) (.var cmpA))
       (.ite (.binop .lt (.int 0) (.var enumS)) (.var enumS) (.var cmpA)) (.var cmpA)))
 
+/-- `size` を定義するクラスの `each_slice(n)`・`each_cons(n)` が呼ぶ `size`（CRuby 4.0.4 の `limit_by_enum_size`・`enum_size_over_p`。
+docs/decisions/2026-12-16-struct-regexp-string-rest.md）: `self.size` を `%w` に入れ、それが Fixnum（0 以上 2^62 未満。負の Fixnum は
+`FIX2ULONG` で大きな数になる）で n（`%a`）より小さければ `over`、そうでなければ `rest`。 -/
+def enumSizeLimitE (over rest : Expr) : Expr :=
+  .seq (.assign enumW (.send .self "size" []))
+    (.ite (.andOp (.isA (.var enumW) "Integer") (.andOp (.binop .le (.int 0) (.var enumW))
+        (.andOp (.binop .lt (.var enumW) (.int (2 ^ 62))) (.binop .lt (.var enumW) (.var cmpA)))))
+      over rest)
+
 /-- 足した Enumerable のメソッド（docs/decisions/2026-12-02-enum-more.md）。`sized` はクラスが `size` を定義するか
-（CRuby の `each_slice`・`each_cons` は `size` を呼ぶので、そのときは意味論の対象外）:
+（CRuby の `each_slice` は `size` が n より小さければ区切りの数を `size` にし、`each_cons` は `size` が n より小さければ回さずに self を返す）:
 - `min_by`・`max_by`: キーが最小・最大の最初の要素（`<=>` で比べる。空なら nil）
 - `sort_by`: キーの小さい順（キーがどれも違う Integer か、どれも違う String のときだけ。`sortByKeys`）
 - `group_by`: キーごとに要素を集めた新しい Hash（キーの順は最初に出た順）。`tally`: 要素ごとの数の新しい Hash（引数の Hash は対象外）
@@ -6518,23 +6528,23 @@ def enumMoreMethods (c : String) (sized : Bool) : Methods :=
              (.interp [.str "element has wrong array length (expected 2, was ", .send (.var enumY) "length" [], .str ")"]))
            (.send (.var enumR) "[]=" [.send (.var enumY) "[]" [.int 0], .send (.var enumY) "[]" [.int 1]]))))),
    enumMethod c "each_slice" [cmpA] [] (enumSizeArgE "each_slice" "invalid slice size" (enumNeedBlockE "each_slice"
-     (if sized then outOfModelE "Enumerable#each_slice in a class that defines size" else
-     let core : Expr := .seq (.assign enumR (.arr []))
+     (let core : Expr := .seq (.assign enumR (.arr []))
        (.seq (enumEachE (.seq (enumPushE enumR (.var enumX))
            (.ite (.binop .eq (.send (.var enumR) "length" []) (.var cmpA))
              (.seq (.yield [.var enumR]) (.assign enumR (.arr []))) .nil)))
          (.seq (.ite (.binop .gt (.send (.var enumR) "length" []) (.int 0)) (.yield [.var enumR]) .nil) .self))
+     if sized then .seq (enumSizeLimitE (.assign cmpA (.var enumW)) .nil) core else
      if c = "Hash" then .seq hashSliceLimitE core else core))),
    enumMethod c "each_cons" [cmpA] [] (enumSizeArgE "each_cons" "invalid size" (enumNeedBlockE "each_cons"
-     (if sized then outOfModelE "Enumerable#each_cons in a class that defines size" else
-     (.seq (.assign enumR (.arr []))
+     (let core : Expr := (.seq (.assign enumR (.arr []))
        (.seq (enumEachE
            (.seq (.ite (.binop .eq (.send (.var enumR) "length" []) (.var cmpA))
                (.seq (enumCopyE enumW enumR 1) (.assign enumR (.var enumW))) .nil)
              (.seq (enumPushE enumR (.var enumX))
                (.ite (.binop .eq (.send (.var enumR) "length" []) (.var cmpA))
                  (.seq (enumCopyE enumW enumR 0) (.yield [.var enumW])) .nil))))
-         .self))))),
+         .self))
+     if sized then enumSizeLimitE .self core else core))),
    flatM "flat_map", flatM "collect_concat",
    enumMethod c "reverse_each" [] [] (enumNeedBlockE "reverse_each"
      (.seq enumToAE (.seq (.assign enumJ (.send (.var enumR) "length" []))
@@ -6925,7 +6935,7 @@ def lazyMkE (two : Expr) : Expr :=
   .ite two (.new "Enumerator" [.self, .sym lazyY2Name, .nil]) (.new "Enumerator" [.self, .sym lazyYName, .nil])
 
 /-- `%lazy_e`: 段を調べて `%lazy_y`（値を2つ渡す段なら `%lazy_y2`）を覚えた Enumerator を作る。`lazy` の元は Array・Range・Hash・
-Enumerator だけ。値を2つ渡すかは CRuby 4.0.4 で実測した（docs/decisions/2026-12-15-enumerator-lazy-two.md）:
+Set・Struct・Enumerator だけ。値を2つ渡すかは CRuby 4.0.4 で実測した（docs/decisions/2026-12-15-enumerator-lazy-two.md）:
 元が値を2つ渡す Enumerator なら2つ。`map`・`filter_map`・`flat_map` と Proc つきの `with_index`・`grep`・`grep_v` の段は1つ、
 Proc のない `with_index` は2つ（`[値, 番号]`）、ほかの段は前の段と同じ。 -/
 def lazyEE : Expr :=
@@ -6947,8 +6957,8 @@ def lazyEE : Expr :=
        .ite (.isA (.send .self "[]" [.int 1]) "NilClass")
          (.seq (.assign enumS (.send .self "[]" [.int 0]))
            (.ite (.isA (.var enumS) "Enumerator") (lazyMkE (.send (.var enumS) "%two" []))
-             (.ite (.orOp (.isA (.var enumS) "Array") (.orOp (.isA (.var enumS) "Range") (.orOp (.isA (.var enumS) "Hash") (.isA (.var enumS) "Set")))) mk
-               (outOfModelE "lazy on a receiver other than an Array, a Range, a Hash, a Set or an Enumerator"))))
+             (.ite (.orOp (.isA (.var enumS) "Array") (.orOp (.isA (.var enumS) "Range") (.orOp (.isA (.var enumS) "Hash") (.orOp (.isA (.var enumS) "Set") (.isA (.var enumS) "Struct"))))) mk
+               (outOfModelE "lazy on a receiver other than an Array, a Range, a Hash, a Set, a Struct or an Enumerator"))))
          (lazyMkE prevTwo)])
 
 /-- `x.min_by(n).to_a`（`max_by` も）を `harness/ast.rb` が読む内部の配列 `[x, n, nil].%by_n_to_a`（`max_by` は `[x, n, :max_by]`）。
@@ -7067,7 +7077,9 @@ def enumrKinds : List (String × Bool × Bool) :=
    -- Array のブロックなしの `combination(n)`・`permutation(n)`・`repeated_combination(n)`・`repeated_permutation(n)`
    -- （docs/decisions/2026-12-15-array-cycle-combination.md。`permutation` の引数を省いたら nil を覚える）
    ("combination", true, false), ("permutation", true, false), ("repeated_combination", true, false),
-   ("repeated_permutation", true, false)]
+   ("repeated_permutation", true, false),
+   -- String のブロックなしの `each_line(sep)`（`strEachLineEnumrM`。docs/decisions/2026-12-16-struct-regexp-string-rest.md）
+   ("each_line", true, false)]
 
 /-- `Enumerator.new(recv, meth, arg)` の式（意味論の中だけで使う。`harness/ast.rb` は Ruby の `Enumerator.new` を読まない）。 -/
 def enumrNewE (f : String) (arg : Expr) : Expr := .new "Enumerator" [.self, .sym f, arg]
@@ -7507,7 +7519,7 @@ def enumrConsSizeE : Expr :=
 def nonNegE (e : Expr) : Expr := .seq (.assign enumR e) (.ite (.binop .lt (.var enumR) (.int 0)) (.int 0) (.var enumR))
 
 /-- ArithmeticSequence でない Enumerator の `size`（覚えたメソッドの名前で分ける）。
-- chunk・chunk_while・slice_when・String の Range の `step`、String の `upto`: nil（大きさの関数を渡さない）
+- chunk・chunk_while・slice_when・String の Range の `step`、String の `upto`・`each_line`: nil（大きさの関数を渡さない）
 - `times`（`int_dotimes_size`）: 負なら 0。`upto`・`downto`（`int_upto_size`・`int_downto_size`）: 端の差 + 1 を 0 で押さえたもの。
   端が Integer でない形は意味論の対象外
 - `each_char`: 文字の数。`each_slice(n)`・`each_cons(n)`: 受け手の数から求める
@@ -7516,7 +7528,7 @@ def nonNegE (e : Expr) : Expr := .seq (.assign enumR e) (.ite (.binop .lt (.var 
   `enumerator_enum_size`） -/
 def enumrPlainSizeE : Expr :=
   .caseWhen (.ivar enumrMeth)
-    [[.sym "%chunk_y", .sym "%chunk_while_y", .sym "%slice_when_y", .sym "step"], [.sym "times"], [.sym "upto"],
+    [[.sym "%chunk_y", .sym "%chunk_while_y", .sym "%slice_when_y", .sym "step", .sym "each_line"], [.sym "times"], [.sym "upto"],
      [.sym "downto"], [.sym "each_char"], [.sym "each_slice"], [.sym "each_cons"], [.sym "reverse_each"],
      [.sym "%lazy_y", .sym "%lazy_y2", .sym "%lazy_eager"]]
     [.nil,
@@ -7684,9 +7696,16 @@ def strStepEnumrM : MethodDef :=
   enumMethod "Range" strStepName [cmpA] [enumOptU]
     (.ite (.var enumU) (outOfModelE "String Range#step with no argument and no block") (enumrNewE "step" (.var cmpA)))
 
+/-- ブロックなしの `s.each_line(sep)` は、`each_line` と区切りを覚えた Enumerator（CRuby 4.0.4 の `rb_str_each_line` の
+`RETURN_SIZED_ENUMERATOR`。大きさの関数はないので `size` は nil）。区切りを省いたら `$/`（`"\n"`。spinelean の Ruby は `$/` を
+書き換えない）を覚える（`each_line()` と `each_line("\n")` は同じ行に分ける）。docs/decisions/2026-12-16-struct-regexp-string-rest.md -/
+def strEachLineEnumrM : MethodDef :=
+  enumMethod "String" "each_line" [cmpA] [.str "\n"] (enumrNewE "each_line" (.var cmpA))
+
 /-- Integer・String の Enumerator を作るメソッドの表（Array・Range・Hash は `builtinEnumMethods`）。 -/
 def enumrPrimMethods : Methods :=
-  (enumrMakers "Integer").map (enumrMakerM "Integer") ++ (enumrMakers "String").map (enumrMakerM "String") ++ [strUptoEnumrM]
+  (enumrMakers "Integer").map (enumrMakerM "Integer") ++ (enumrMakers "String").map (enumrMakerM "String") ++ [strUptoEnumrM,
+    strEachLineEnumrM]
 
 /-! ### 組み込みのクラスの Enumerable（docs/decisions/2026-12-02-builtin-enum.md）
 
@@ -8734,7 +8753,9 @@ def regexpMethods : Methods :=
   let matchE : Expr := .ite isNil .nil (.send reSubjE "%re_match" [.self, .var "%p"])
   [rx "source" [], rx "to_s" [], rx "inspect" [], rx "options" [], rx "casefold?" [], rx "fixed_encoding?" [],
    rx "==" ["%x"], rx "eql?" ["%x"],
-   enumMethod "Regexp" "match" ["%s", "%p"] [.int 0] matchE,
+   -- ブロックつきの `match` は、当たれば MatchData をブロックに渡してその値、当たらなければ nil（CRuby 4.0.4 の `rb_reg_match_m`）
+   enumMethod "Regexp" "match" ["%s", "%p"] [.int 0]
+     (.seq (.assign "%m" matchE) (.ite (.andOp .blockGiven (.binop .ne (.var "%m") .nil)) (.yield [.var "%m"]) (.var "%m"))),
    enumMethod "Regexp" "%match_md" ["%s", "%p"] [.int 0] matchE,
    enumMethod "Regexp" "match?" ["%s", "%p"] [.int 0]
      (.ite isNil (.bool false) (.send reSubjE "%re_match_p" [.self, .var "%p"])),
@@ -8742,6 +8763,11 @@ def regexpMethods : Methods :=
    enumMethod "Regexp" "===" ["%s"] []
      (.ite (.orOp (.isA (.var "%s") "String") (.isA (.var "%s") "Symbol"))
        (.send reSubjE "%re_match_p" [.self, .int 0]) (.bool false)),
+   -- `~re`（`rb_reg_match2`）は `$_` と照合するが、spinelean の Ruby は `$_` を読み書きしない（`gets` もない）ので `$_` はいつも nil で、
+   -- 値は nil（`$~` を読むスコープの `~` は `harness/ast.rb` が読まない）。`timeout` はリテラルの正規表現には決めた時間がないので nil
+   -- （docs/decisions/2026-12-16-struct-regexp-string-rest.md）
+   enumMethod "Regexp" "~" [] [] .nil,
+   enumMethod "Regexp" "timeout" [] [] .nil,
    enumMethod "Regexp" "names" [] [] (reGateE "%re_alloc" "rx_names" []),
    enumMethod "Regexp" "named_captures" [] [] (reGateE "%re_alloc" "rx_named_captures" [])]
 
@@ -10345,7 +10371,10 @@ def strRefSendO (mode : IntMode) (inv : String → List Value → St → Outcome
       if strOwnNames.contains f then strOwnO a s f vs (vs.map (strDeref st.heap)) st
       else strSendO mode inv s f (vs.map (strDeref st.heap)) st
   -- ブロックなしの `each_char`・`upto`（Enumerator。Ruby はあとで回すときの中身を読む）は意味論の対象外
-  else if isReservedOpen "String" f then (.error (.outOfModel s!"String#{f} without a block on a mutable String"), st)
+  -- ブロックなしの `each_line` は Enumerator（受け手の参照を覚え、回すときに中身を写して読む。CRuby の `rb_str_enumerate_lines` も
+  -- 呼ばれたときの中身の複製を読む。docs/decisions/2026-12-16-struct-regexp-string-rest.md）
+  else if isReservedOpen "String" f = true ∧ f ≠ "each_line" then
+    (.error (.outOfModel s!"String#{f} without a block on a mutable String"), st)
   else inv (methodKey "String" f) (.ref "String" a :: vs) st
 
 /-- ユーザーのクラスのオブジェクトか（組み込みのクラスの値でも、組み込みのクラスの参照でもない）。 -/
@@ -12378,26 +12407,51 @@ def structK : String := "%k"
 def structI : String := "%i"
 def structV : String := "%v"
 
+/-- Struct の引数 `%k` からメンバーを選び、`hit x` を評価する。名前がメンバーにないときは `noName`、Integer が負すぎるときは
+`tooSmall`、大きすぎるときは `tooLarge`（`f` は意味論の対象外のメッセージに使う名前）。 -/
+def structPickWithE (xs : List String) (hit : String → Expr) (noName tooSmall tooLarge : Expr) (f : String) : Expr :=
+  let k := Expr.var structK
+  let i := Expr.var structI
+  let n : Int := xs.length
+  let byName := fun (lit : String → Expr) =>
+    xs.foldr (fun x r => .ite (.binop .eq k (lit x)) (hit x) r) noName
+  .ite (.isA k "Integer")
+    (.seq (.assign structI (.ite (.binop .lt k (.int 0)) (.binop .add k (.int n)) k))
+      (.ite (.binop .lt i (.int 0)) tooSmall
+        (((xs.zip (List.range xs.length)).foldr (fun (x, j) r => .ite (.binop .eq i (.int j)) (hit x) r)) tooLarge)))
+    (.ite (.isA k "Symbol") (byName .sym)
+      (.ite (.isA k "String") (byName .str) (outOfModelE s!"{f} with an index that is not an Integer, Symbol or String")))
+
 /-- Struct の `[]`・`[]=` の引数 `%k` からメンバーを選び、`hit x` を評価する（CRuby の `rb_struct_pos`・`invalid_struct_pos`）:
 - Integer: 負なら長さを足す。まだ負なら IndexError「offset k too small for struct(size:n)」、長さ以上なら
   IndexError「offset k too large for struct(size:n)」（k は渡した値）
 - Symbol・String: その名前のメンバー。なければ NameError「no member 'k' in struct」
 - ほか（Float は to_int で切り捨て、nil は TypeError。Spinel は nil に NameError を出す）は意味論の対象外 -/
 def structPickE (xs : List String) (hit : String → Expr) : Expr :=
-  let k := Expr.var structK
-  let i := Expr.var structI
-  let n : Int := xs.length
-  let byName := fun (lit : String → Expr) =>
-    xs.foldr (fun x r => .ite (.binop .eq k (lit x)) (hit x) r)
-      (.raiseC "NameError" (.interp [.str "no member '", k, .str "' in struct"]))
-  .ite (.isA k "Integer")
-    (.seq (.assign structI (.ite (.binop .lt k (.int 0)) (.binop .add k (.int n)) k))
-      (.ite (.binop .lt i (.int 0))
-        (.raiseC "IndexError" (.interp [.str "offset ", k, .str s!" too small for struct(size:{xs.length})"]))
-        (((xs.zip (List.range xs.length)).foldr (fun (x, j) r => .ite (.binop .eq i (.int j)) (hit x) r))
-          (.raiseC "IndexError" (.interp [.str "offset ", k, .str s!" too large for struct(size:{xs.length})"])))))
-    (.ite (.isA k "Symbol") (byName .sym)
-      (.ite (.isA k "String") (byName .str) (outOfModelE "Struct#[] with an index that is not an Integer, Symbol or String")))
+  structPickWithE xs hit
+    (.raiseC "NameError" (.interp [.str "no member '", .var structK, .str "' in struct"]))
+    (.raiseC "IndexError" (.interp [.str "offset ", .var structK, .str s!" too small for struct(size:{xs.length})"]))
+    (.raiseC "IndexError" (.interp [.str "offset ", .var structK, .str s!" too large for struct(size:{xs.length})"]))
+    "Struct#[]"
+
+/-- `dig` の残りの引数の名前と、省いたことの印の変数（`%o1` など。既定値が真にする）。 -/
+def structDigArgs : List (String × String) := [("%d1", "%o1"), ("%d2", "%o2"), ("%d3", "%o3")]
+
+/-- Struct の `dig(k, *rest)`（CRuby 4.0.4 の `rb_struct_dig` → `rb_obj_dig`。docs/decisions/2026-12-16-struct-regexp-string-rest.md）:
+`k` で選んだメンバー（`rb_struct_lookup`: メンバーにない名前と範囲の外の Integer は nil）を `%v` にし、残りの引数がなければ `%v`、
+`%v` が nil なら nil、ほかは `%v.dig(残り)`（Hash・Array・Struct の `dig` は同じ手順を続ける）。残りの引数は3つまで
+（多すぎる・足りない引数は `variadicArityTag` で意味論の対象外）。 -/
+def structDigM (c : String) (xs : List String) : MethodDef :=
+  let v := Expr.var structV
+  let rest : List Expr := structDigArgs.map (fun (d, _) => .var d)
+  let tail : Expr :=
+    .ite (.var "%o1") v (.ite (.binop .eq v .nil) .nil
+      (.ite (.var "%o2") (.send v "dig" (rest.take 1))
+        (.ite (.var "%o3") (.send v "dig" (rest.take 2)) (.send v "dig" rest))))
+  { name := methodKey c "dig", params := selfKey :: structK :: structDigArgs.map (·.1),
+    defaults := structDigArgs.map (fun (_, o) => .seq (.assign o (.bool true)) .nil),
+    body := .seq (.assign structV (structPickWithE xs (fun x => .ivar ("@" ++ x)) .nil .nil .nil "Struct#dig")) tail,
+    arityMsg := some variadicArityTag }
 
 /-- Struct が作る、メンバーを並べて読み書きするメソッド:
 - `size`・`length`: メンバーの数。`values`・`deconstruct`: `to_a` と同じ新しい配列
@@ -12419,7 +12473,10 @@ def structIndexMethods (c : String) (xs : List String) : Methods :=
    { name := methodKey c "eql?", params := [selfKey, structV],
      body := .ite (.isA (.var structV) c)
        (xs.foldr (fun x r => .andOp (.send (.ivar ("@" ++ x)) "eql?" [.send (.var structV) x []]) r) (.bool true))
-       (.bool false) }]
+       (.bool false) },
+   -- `===` は Object#===（`rb_equal`）で `==` を呼ぶ（docs/decisions/2026-12-16-struct-regexp-string-rest.md）
+   { name := methodKey c "===", params := [selfKey, structV], body := .opCall .eq .self (.var structV) },
+   structDigM c xs]
 
 /-- Struct のクラス `c`（メンバー `xs`）に、`Struct.new` が作るメソッド:
 - `C#initialize(%ctor, x₁ = nil, ...)`: オブジェクトをヒープに移してから、メンバーごとに `@x = x`。引数が多すぎれば
@@ -12442,7 +12499,11 @@ def structMethods (c : String) (xs : List String) : Methods :=
   xs.flatMap (fun x => [ClassMember.toMethod c (.reader x), ClassMember.toMethod c (.writer x)]) ++
   -- Struct が持つほかのメソッドと、Struct が include する Enumerable（Struct のメソッドが先に見つかる。`size` があるので sized）
   structIndexMethods c xs ++
-  enumerableMethods c ++ enumMoreMethods c true ++ enumZipMinmaxMethods c ++ enumSliceWhenMethods c ++ enumExtraMethods c
+  -- ブロックの要る本体は、ブロックなしなら Enumerator を返す（Set と同じ `enumrWrapM`。docs/decisions/2026-12-16-struct-regexp-string-rest.md）
+  (enumerableMethods c ++ enumMoreMethods c true ++ enumZipMinmaxMethods c ++ enumSliceWhenMethods c ++ enumExtraMethods c ++
+    [enumMethod c "cycle" [cmpA] [enumOptU] enumCycleE,
+     enumGrepM c "grep" true (.send (.var cmpA) "===" [.var enumX]),
+     enumGrepM c "grep_v" false (.send (.var cmpA) "===" [.var enumX])]).map (enumrWrapM c)
 
 /-- Data のクラス `c`（メンバー `xs`）に、`Data.define` が作るメソッド（docs/decisions/2026-12-02-data-module.md）:
 - `C#initialize(%ctor, x₁, ...)`: オブジェクトをヒープに移してから、メンバーごとに `@x = x`。引数の数の誤りは `dataArityMsg`
