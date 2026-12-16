@@ -7,7 +7,7 @@
 | | 割合 | | 🟢 | 🟡 | 🔴 | ⚪ |
 | --- | ---: | --- | ---: | ---: | ---: | ---: |
 | 文法要素 | 79.1% | `████████░░` | 66 | 0 | 18 | 2 |
-| クラスとメソッド | 81.1% | `████████░░` | 988 | 31 | 222 | 157 |
+| クラスとメソッド | 81.7% | `████████░░` | 994 | 34 | 213 | 157 |
 
 ## 文法要素
 
@@ -200,8 +200,8 @@
 
 | | 割合 | | 🟢 | 🟡 | 🔴 | ⚪ |
 | --- | ---: | --- | ---: | ---: | ---: | ---: |
-| Integer | 98.0% | `██████████` | 89 | 0 | 1 | 2 |
-| Float | 92.9% | `█████████░` | 61 | 0 | 4 | 2 |
+| Integer | 99.0% | `██████████` | 89 | 1 | 0 | 2 |
+| Float | 95.7% | `██████████` | 62 | 1 | 2 | 2 |
 | String | 91.4% | `█████████░` | 115 | 9 | 5 | 10 |
 | Symbol | 100.0% | `██████████` | 33 | 0 | 0 | 2 |
 | Array | 99.0% | `██████████` | 130 | 2 | 0 | 6 |
@@ -216,8 +216,8 @@
 | Exception | 77.8% | `████████░░` | 6 | 0 | 2 | 3 |
 | Regexp | 77.8% | `████████░░` | 13 | 1 | 3 | 0 |
 | MatchData | 92.0% | `█████████░` | 22 | 0 | 2 | 1 |
-| Complex | 77.1% | `████████░░` | 27 | 0 | 8 | 8 |
-| Rational | 95.3% | `██████████` | 57 | 0 | 2 | 3 |
+| Complex | 88.6% | `█████████░` | 31 | 0 | 4 | 8 |
+| Rational | 98.4% | `██████████` | 58 | 1 | 0 | 3 |
 | Set | 91.5% | `█████████░` | 98 | 4 | 4 | 3 |
 | Time | 0.0% | `░░░░░░░░░░` | 0 | 0 | 61 | 8 |
 | StringIO | 0.0% | `░░░░░░░░░░` | 0 | 0 | 78 | 30 |
@@ -229,7 +229,7 @@
 | Fiber | 0.0% | `░░░░░░░░░░` | 0 | 0 | 2 | 8 |
 | Thread | 0.0% | `░░░░░░░░░░` | 0 | 0 | 8 | 24 |
 
-<details><summary><b>Integer</b> 98.0% <code>██████████</code></summary>
+<details><summary><b>Integer</b> 99.0% <code>██████████</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -282,7 +282,7 @@
 | `ord` | 🟢 済 | 1 / 1 |  |
 | `pow` | 🟢 済 | 2 / 2 |  |
 | `pred` | 🟢 済 | 1 / 1 |  |
-| `rationalize` | 🔴 未 | 0 / 2 | `p(x.rationalize)` 組み込みメソッド `rationalize` は spinelean の Ruby にありません |
+| `rationalize` | 🟡 一部 | 1 / 2 | `p(x.rationalize(5))` 組み込みメソッド `rationalize` は spinelean の Ruby にありません |
 | `remainder` | 🟢 済 | 1 / 1 |  |
 | `round` | 🟢 済 | 2 / 2 |  |
 | `size` | 🟢 済 | 1 / 1 |  |
@@ -328,7 +328,7 @@
 
 </details>
 
-<details><summary><b>Float</b> 92.9% <code>█████████░</code></summary>
+<details><summary><b>Float</b> 95.7% <code>██████████</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -369,12 +369,12 @@
 | `positive?` | 🟢 済 | 1 / 1 |  |
 | `prev_float` | 🟢 済 | 1 / 1 |  |
 | `quo` | 🟢 済 | 1 / 1 |  |
-| `rationalize` | 🔴 未 | 0 / 2 | `p(x.rationalize)` 組み込みメソッド `rationalize` は spinelean の Ruby にありません |
+| `rationalize` | 🟡 一部 | 1 / 2 | `p(x.rationalize(1.5))` 組み込みメソッド `rationalize` は spinelean の Ruby にありません |
 | `round` | 🟢 済 | 2 / 2 |  |
 | `to_f` | 🟢 済 | 1 / 1 |  |
 | `to_i` | 🟢 済 | 1 / 1 |  |
 | `to_int` | 🟢 済 | 1 / 1 |  |
-| `to_r` | 🔴 未 | 0 / 1 | `p(x.to_r)` 意味論の対象外 |
+| `to_r` | 🟢 済 | 1 / 1 |  |
 | `to_s` | 🟢 済 | 1 / 1 |  |
 | `truncate` | 🟢 済 | 2 / 2 |  |
 | `zero?` | 🟢 済 | 1 / 1 |  |
@@ -955,7 +955,7 @@
 | `^` | 🟢 済 | 1 / 1 |  |
 | `inspect` | 🟢 済 | 1 / 1 |  |
 | `nil?` | 🟢 済 | 1 / 1 |  |
-| `rationalize` | 🔴 未 | 0 / 2 | `p(x.rationalize)` 組み込みメソッド `rationalize` は spinelean の Ruby にありません |
+| `rationalize` | 🔴 未 | 0 / 2 | `p(x.rationalize)` 意味論の対象外 |
 | `to_a` | 🟢 済 | 1 / 1 |  |
 | `to_c` | 🔴 未 | 0 / 1 | `p(x.to_c)` 意味論の対象外 |
 | `to_f` | 🟢 済 | 1 / 1 |  |
@@ -1253,7 +1253,7 @@
 
 </details>
 
-<details><summary><b>Complex</b> 77.1% <code>████████░░</code></summary>
+<details><summary><b>Complex</b> 88.6% <code>█████████░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -1266,23 +1266,23 @@
 | `/` | ⚪ Spinel で動かず | 0 / 0 | `p(x / Complex(3, 4))` Spinel: 出力が CRuby と違う |
 | `<=>` | 🟢 済 | 1 / 1 |  |
 | `==` | 🟢 済 | 1 / 1 |  |
-| `abs` | 🔴 未 | 0 / 1 | `p(x.abs)` 意味論の対象外 |
+| `abs` | 🟢 済 | 1 / 1 |  |
 | `abs2` | 🟢 済 | 1 / 1 |  |
 | `angle` | 🔴 未 | 0 / 1 | `p(x.angle)` 意味論の対象外 |
 | `arg` | 🔴 未 | 0 / 1 | `p(x.arg)` 意味論の対象外 |
-| `coerce` | 🔴 未 | 0 / 1 | `p(x.coerce(Complex(3, 4)))` 意味論の対象外 |
+| `coerce` | 🟢 済 | 1 / 1 |  |
 | `conj` | 🟢 済 | 1 / 1 |  |
 | `conjugate` | 🟢 済 | 1 / 1 |  |
 | `denominator` | 🟢 済 | 1 / 1 |  |
 | `eql?` | 🟢 済 | 1 / 1 |  |
-| `fdiv` | 🔴 未 | 0 / 1 | `p(x.fdiv(Complex(3, 4)))` 意味論の対象外 |
+| `fdiv` | 🟢 済 | 1 / 1 |  |
 | `finite?` | 🟢 済 | 1 / 1 |  |
 | `imag` | 🟢 済 | 1 / 1 |  |
 | `imaginary` | 🟢 済 | 1 / 1 |  |
 | `infinite?` | 🟢 済 | 1 / 1 |  |
 | `inspect` | 🟢 済 | 1 / 1 |  |
 | `integer?` | 🟢 済 | 1 / 1 |  |
-| `magnitude` | 🔴 未 | 0 / 1 | `p(x.magnitude)` 意味論の対象外 |
+| `magnitude` | 🟢 済 | 1 / 1 |  |
 | `nonzero?` | 🟢 済 | 1 / 1 |  |
 | `numerator` | 🟢 済 | 1 / 1 |  |
 | `phase` | 🔴 未 | 0 / 1 | `p(x.phase)` 意味論の対象外 |
@@ -1303,13 +1303,13 @@
 
 </details>
 
-<details><summary><b>Rational</b> 95.3% <code>██████████</code></summary>
+<details><summary><b>Rational</b> 98.4% <code>██████████</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
 | `%` | 🟢 済 | 1 / 1 |  |
 | `*` | 🟢 済 | 1 / 1 |  |
-| `**` | 🔴 未 | 0 / 1 | `p(x ** Rational(1, 2))` 意味論の対象外 |
+| `**` | 🟢 済 | 1 / 1 |  |
 | `+` | 🟢 済 | 1 / 1 |  |
 | `+@` | 🟢 済 | 1 / 1 |  |
 | `-` | 🟢 済 | 1 / 1 |  |
@@ -1353,7 +1353,7 @@
 | `polar` | 🟢 済 | 1 / 1 |  |
 | `positive?` | 🟢 済 | 1 / 1 |  |
 | `quo` | 🟢 済 | 1 / 1 |  |
-| `rationalize` | 🔴 未 | 0 / 2 | `p(x.rationalize)` 組み込みメソッド `rationalize` は spinelean の Ruby にありません |
+| `rationalize` | 🟡 一部 | 1 / 2 | `p(x.rationalize(Rational(1, 2)))` 組み込みメソッド `rationalize` は spinelean の Ruby にありません |
 | `real` | 🟢 済 | 1 / 1 |  |
 | `real?` | 🟢 済 | 1 / 1 |  |
 | `rect` | 🟢 済 | 1 / 1 |  |
