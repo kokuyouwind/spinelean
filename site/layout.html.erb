@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="ja">
+<html lang="<%= lang %>">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title><%= site.h(title) %></title>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="<%= root %>style.css">
 <%- if page == "semantics" -%>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
 <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
@@ -27,17 +27,22 @@ const MACROS = {
 <header class="site">
   <a class="brand" href="index.html">spinelean</a>
   <nav>
-    <a href="index.html"<%= ' aria-current="page"' if page == "index" %>>概要</a>
-    <a href="coverage.html"<%= ' aria-current="page"' if page == "coverage" %>>対応状況</a>
-    <a href="semantics.html"<%= ' aria-current="page"' if page == "semantics" %>>意味論</a>
+    <a href="index.html"<%= ' aria-current="page"' if page == "index" %>><%= t.("概要") %></a>
+    <a href="coverage.html"<%= ' aria-current="page"' if page == "coverage" %>><%= t.("対応状況") %></a>
+    <a href="semantics.html"<%= ' aria-current="page"' if page == "semantics" %>><%= t.("意味論") %></a>
     <a href="<%= Site::REPO %>">GitHub</a>
+    <a class="lang" href="<%= other_href %>" hreflang="<%= other %>" lang="<%= other %>"><%= other == "ja" ? "日本語" : "English" %></a>
   </nav>
 </header>
 <main>
 <%= body %>
 </main>
 <footer class="site">
+  <%- if lang == "ja" -%>
   <p>spinelean は <a href="https://github.com/matz/spinel">Spinel</a> の非公式ツールです。このページは <a href="<%= site.src_link("harness/site.rb") %>">harness/site.rb</a> がリポジトリの生成物と Lean の定義から作っています。MIT License.</p>
+  <%- else -%>
+  <p>spinelean is an unofficial tool for <a href="https://github.com/matz/spinel">Spinel</a> and is not affiliated with the Spinel project. <a href="<%= site.src_link("harness/site.rb") %>">harness/site.rb</a> builds these pages from generated files in the repository and from the Lean definitions. MIT License.</p>
+  <%- end -%>
 </footer>
 </body>
 </html>

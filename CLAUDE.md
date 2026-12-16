@@ -78,7 +78,8 @@ CRuby・Spinel・意味論の差分テストで支えます。
 │   ├── implicit_calls_define.rb  # 上の補いの実験（候補の名前を全部 Object に定義して呼ばれたものを記録する。make check では流さない）
 │   ├── implicit_calls_source.rb  # 上の名前の一覧の裏づけを CRuby のソースからも確かめる（ソースは環境にないので CRuby の版を上げたときに手で流す。docs/decisions/2026-12-04-top-def-names.md）
 │   └── targets.txt          # 定理の対象にする Ruby ファイルとモジュール名（bin/spinelean add が足す。3列目の output-by-spec は全体の出力を手で証明する印）
-├── site/                    # GitHub Pages のひな形（ERB）と CSS。意味論の規則は semantics.html.erb に手で書く（Lean の定義を変えたら合わせる）
+├── site/                    # GitHub Pages のひな形（ERB）と CSS。英語を根に、日本語を ja/ に出す。*.en / *.ja.html.erb は言語ごと、i18n.en.tsv は対応状況の見出し・項目名の英訳。
+│                            #   意味論の規則は semantics.{en,ja}.html.erb に手で書く（Lean の定義を変えたら両方合わせる）
 ├── tests/programs/          # 手書きのテストプログラム（Spinel のテスト由来のものは出典を明記）
 ├── tests/feature_probes/     # 文法要素の試し書き（Spinel の README の対応機能を項目に切った features.tsv。harness/feature_coverage.rb が読む）
 ├── tests/spinelean_survey/      # ふつうに書いた Ruby（harness/spinelean_survey.rb で spinelean の Ruby に通るかを調べる。rewritten/ は書き換えた版。段階33）

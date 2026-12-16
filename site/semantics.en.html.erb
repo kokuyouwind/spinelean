@@ -1,0 +1,275 @@
+<h1>The semantics of spinelean's Ruby</h1>
+<p class="lede">spinelean reads Ruby code through a semantics defined in Lean 4 and proves theorems about what the code means. The semantics is defined in two forms:
+the evaluator <code>eval</code> (a fuel-indexed big-step <b>operational semantics</b>) and the translation <code>denote</code> into a Lean monad (a <b>denotational semantics</b> by structural recursion).
+The theorem <code>denote_correct</code> proves that the two give the same results, and people write their specifications against the more readable second form.
+This page restates the core of those definitions in mathematical notation. The Lean source is the precise definition; each section links to it.</p>
+
+<nav class="toc" aria-label="Contents">
+  <ol>
+    <li><a href="#pipeline">Overview</a></li>
+    <li><a href="#syntax">Abstract syntax</a></li>
+    <li><a href="#domains">Semantic domains</a></li>
+    <li><a href="#operational">Operational semantics (<code>eval</code>)</a></li>
+    <li><a href="#denotational">Denotational semantics (<code>denote</code>)</a></li>
+    <li><a href="#adequacy">Agreement of the two semantics</a></li>
+    <li><a href="#program">Whole programs and integer modes</a></li>
+    <li><a href="#ctors">Translation of every constructor</a></li>
+  </ol>
+</nav>
+
+<section id="pipeline">
+<h2>1. Overview</h2>
+<div class="flow">
+  <span class="node">Ruby source</span>
+  <span class="arrow">Prism + <code>harness/ast.rb</code><br><small>trusted computing base</small></span>
+  <span class="node"><code>Expr</code> (abstract syntax)</span>
+  <span class="arrow"><code>eval</code> / <code>denote</code></span>
+  <span class="node"><code>Outcome</code> (a value or a failure, with the state)</span>
+</div>
+<p>Reading Ruby source into <code>Expr</code> happens outside the proofs and belongs to the trusted computing base (<a href="<%= site.src_link("docs/trust-boundary.en.md") %>">trust boundary</a>).
+That the semantics itself follows Ruby is checked by differential testing: the same program runs on CRuby, on Spinel and under the semantics, and stdout, the exit status and the exception class are compared.
+Every Ruby operator is a method call, but spinelean's Ruby cannot redefine the operators of built-in classes, so they are treated as built-in binary operations.</p>
+<p>For readability this page leaves out some details: the marker that decides which call a Proc's <code>return</code> returns from (<code>withHomeO</code>),
+how the state is repaired when an exception escapes (<code>excFix</code>), default arguments (<code>withDefaults</code>), how block parameters destructure an array (<code>yieldArgs</code>), and the definition of each built-in method. Where a rule omits something, the Lean name is given next to it.</p>
+</section>
+
+<section id="syntax">
+<h2>2. Abstract syntax</h2>
+<p>The expression type <code>Expr</code> has <%= ctors.size %> constructors (<a href="<%= site.src_link("lean/SpinelSem/Syntax.lean") %>">Syntax.lean</a>; the full list is in <a href="#ctors">the last section</a>). Its core, in BNF:</p>
+\[
+\begin{array}{rcl}
+e & ::= & n \mid f \mid \kw{true} \mid \kw{false} \mid \kw{nil} \mid \texttt{"}s\texttt{"} \mid \texttt{:}s \mid x \mid x = e \mid e \oplus e \mid e\,;\,e \\
+  & \mid & \kw{if}\ e\ \kw{then}\ e\ \kw{else}\ e \mid \kw{while}\ e\ \kw{do}\ e \mid e \mathbin{\&\&} e \mid e \mathbin{||} e \mid \texttt{!}e \\
+  & \mid & g(\bar e) \mid e.g(\bar e) \mid e.g(\bar e)\ \{ |\bar x|\ e \} \mid g(\bar e)\ \{ |\bar x|\ e \} \mid \kw{yield}(\bar e) \\
+  & \mid & \kw{next}\ e \mid \kw{break}\ e \mid \kw{return}\ e \mid \kw{raise}\ C, e \mid \kw{begin}\ e\ \kw{rescue}\ \overline{C \Rightarrow x : e}\ \kw{end} \mid \kw{begin}\ e\ \kw{ensure}\ e\ \kw{end} \\
+  & \mid & [\bar e] \mid \{\bar e\} \mid e..e \mid C.\kw{new}(\bar e) \mid \texttt{@}x \mid \texttt{@}x = e \mid \kw{self} \mid \kw{puts}(\bar e) \mid \cdots \\[4pt]
+\oplus & ::= & + \mid - \mid * \mid / \mid \% \mid \lt \mid \le \mid \gt \mid \ge \mid \texttt{==} \mid \texttt{!=} \\[4pt]
+P & ::= & \overline{s} \qquad s ::= \kw{def}\ g(\bar x)\ e \mid \kw{class}\ C \cdots \kw{end} \mid e
+\end{array}
+\]
+<p>\(n\) is an integer, \(f\) a Float literal (kept as a decimal mantissa and exponent and correctly rounded to a double when evaluated), \(x\) a variable, \(g\) a method name, \(C\) a class name, and \(\bar e\) a sequence of expressions.
+<code>harness/ast.rb</code> rewrites <code>until</code>, <code>x += e</code>, <code>unless</code> and similar forms into this core (for example, \(\kw{until}\ c\ \kw{do}\ b\) becomes \(\kw{while}\ \texttt{!}c\ \kw{do}\ b\)).</p>
+</section>
+
+<section id="domains">
+<h2>3. Semantic domains</h2>
+<p><code>Value</code>, <code>St</code>, <code>Error</code> and <code>Outcome</code> in <a href="<%= site.src_link("lean/SpinelSem/Eval.lean") %>">Eval.lean</a>.</p>
+\[
+\begin{array}{rcll}
+v \in \Val & ::= & n \mid \kw{true} \mid \kw{false} \mid \kw{nil} \mid \texttt{"}s\texttt{"} \mid \mathsf{float}(d) \mid \texttt{:}s \mid \mathsf{range}(a, b, x) & \text{immutable values} \\
+  & \mid & \mathsf{obj}(C, \overline{\texttt{@}x \mapsto v}) & \text{value objects} \\
+  & \mid & \mathsf{ref}(C, a) & \text{references into the heap} \\
+  & \mid & \mathsf{exc}(C, m, v) & \text{exceptions} \\[4pt]
+\rho \in \mathit{Env} & = & (\mathit{Var} \times \Val)^{*} & \text{unassigned variables are } \kw{nil} \\
+h \in \mathit{Heap} & = & \mathit{HeapObj}^{*} & \text{addresses are positions; nothing is freed} \\
+\sigma \in \mathit{St} & = & \langle \rho, o, h, F \rangle & F \in \mathit{Env}^{*} \\[4pt]
+\varepsilon \in \mathit{Error} & ::= & \mathsf{exc}(C, m, v) & \text{Ruby exceptions} \\
+  & \mid & \mathsf{next}\ v \mid \mathsf{brk}\ v \mid \mathsf{ret}\ v \mid \mathsf{retry} \mid \cdots & \text{non-local exits in flight} \\
+  & \mid & \mathsf{outOfFuel} & \text{out of fuel} \\
+  & \mid & \mathsf{outOfModel}(m) & \text{outside the semantics} \\[4pt]
+r \in \mathit{Outcome}\ \alpha & = & (\ok\ \alpha + \err\ \mathit{Error}) \times \mathit{St} & \text{the state survives a failure}
+\end{array}
+\]
+<p>A state \(\sigma\) consists of the local variable environment \(\rho\), the output strings \(o\) (in reverse order), the heap \(h\), and the stack \(F\) of caller environments saved while a block is passed to a method. A reference \(\mathsf{ref}(C, a)\) points to an object stored at heap address \(a\), such as an Array, a Hash, a Proc or a mutable String.</p>
+<p>Truthiness is Ruby's: \(\fn{truthy}(v) \iff v \notin \{\kw{false}, \kw{nil}\}\) (theorem <code>Value.truthy_eq_false_iff</code>).
+<b>Outside the semantics</b>, \(\mathsf{outOfModel}\), marks programs whose behavior the semantics deliberately does not guess; differential testing classifies them separately.
+Examples: an integer literal outside int64 in Spinel mode (Spinel makes it a Bignum, and this semantics has no Bignum), and <code>puts</code> of a value object (the output contains an address).</p>
+</section>
+
+<section id="operational">
+<h2>4. Operational semantics (<code>eval</code>)</h2>
+<p>The evaluator is a fuel-indexed big-step semantics defined as a total Lean function (<code>eval</code> in <a href="<%= site.src_link("lean/SpinelSem/Eval.lean") %>">Eval.lean</a>).
+Being a function, it has exactly one result and runs with <code>#eval</code>, which is what lets differential tests compare it with CRuby and Spinel. The judgment</p>
+\[ \mu, M \vdash \langle e, \sigma \rangle \ev_{n} r \quad\iff\quad \fn{eval}\ \mu\ M\ n\ e\ \sigma = r \]
+<p>reads “under integer mode \(\mu\) and method table \(M\), evaluating \(e\) from state \(\sigma\) with fuel \(n\) gives \(r\)”. The rules below are the defining equations of <code>eval</code> written as inference rules; \(\mu, M\) are left implicit.
+Each step into a subexpression uses one unit of fuel, and running out gives \(\mathsf{outOfFuel}\).</p>
+
+<h3>Propagation of failures</h3>
+<p>Most rules evaluate their premises from left to right. If one of them ends in \(\err\ \varepsilon\), nothing further is evaluated and that failure is the result. The rules below omit these propagation rules.</p>
+\[
+\frac{}{\langle e, \sigma \rangle \ev_{0} (\err\ \mathsf{outOfFuel}, \sigma)}\;\textsf{Fuel}
+\qquad
+\frac{\langle e_1, \sigma \rangle \ev_{n} (\err\ \varepsilon, \sigma')}{\langle e_1 ; e_2, \sigma \rangle \ev_{n+1} (\err\ \varepsilon, \sigma')}\;\textsf{Seq-Err}\ \text{ (likewise for other constructors)}
+\]
+
+<h3>Literals, variables, assignment</h3>
+\[
+\frac{}{\langle n, \sigma \rangle \ev_{n'+1} (\fn{lit}_{\mu}(n), \sigma)}\;\textsf{Int}
+\qquad
+\frac{}{\langle x, \sigma \rangle \ev_{n+1} (\ok\ \sigma.\rho(x), \sigma)}\;\textsf{Var}
+\qquad
+\frac{\langle e, \sigma \rangle \ev_{n} (\ok\ v, \sigma')}{\langle x = e, \sigma \rangle \ev_{n+1} (\ok\ v, \sigma'[\rho := \sigma'.\rho[x \mapsto v]])}\;\textsf{Assign}
+\]
+<p>\(\fn{lit}_{\mathrm{cruby}}(n) = \ok\ n\); \(\fn{lit}_{\mathrm{spinel}}(n)\) is \(\ok\ n\) if \(n\) fits in int64 and \(\err\ \mathsf{outOfModel}\) otherwise (<code>evalLit</code>).</p>
+
+<h3>Binary operations</h3>
+\[
+\frac{\langle a, \sigma \rangle \ev_{n} (\ok\ v_a, \sigma_1) \quad \langle b, \sigma_1 \rangle \ev_{n} (\ok\ v_b, \sigma_2)}{\langle a \oplus b, \sigma \rangle \ev_{n+1} \fn{binop}_{\mu}(\oplus, v_a, v_b, \sigma_2)}\;\textsf{BinOp}
+\]
+<p>The left operand is evaluated first. On integers (<code>intBinOp</code>):</p>
+\[
+\begin{array}{l}
+\fn{binop}_{\mu}(+, n_1, n_2) = \fn{check}_{\mu}(n_1 + n_2) \qquad (-,\ * \text{ likewise}) \\
+\fn{binop}_{\mu}(/, n_1, n_2) = \begin{cases} \mathsf{exc}(\texttt{ZeroDivisionError}, \texttt{"divided by 0"}) & n_2 = 0 \\ \fn{check}_{\mu}(\lfloor n_1 / n_2 \rfloor) & \text{otherwise (floor division; \% is the floor remainder)} \end{cases} \\[10pt]
+\fn{check}_{\mathrm{cruby}}(n) = \ok\ n \qquad
+\fn{check}_{\mathrm{spinel}}(n) = \begin{cases} \ok\ n & -2^{63} \le n \lt 2^{63} \\ \mathsf{exc}(\texttt{RangeError}, \texttt{"integer overflow in +"}) & \text{otherwise} \end{cases}
+\end{array}
+\]
+<p>CRuby mode has arbitrary-precision integers; Spinel mode raises on int64 overflow. Combinations involving Float, String, Array and others are defined per kind of value by <code>binopO</code> and <code>evalBinOp</code>.</p>
+
+<h3>Conditionals, sequencing, logical operators</h3>
+\[
+\frac{\langle c, \sigma \rangle \ev_{n} (\ok\ v, \sigma_1) \quad \fn{truthy}(v) \quad \langle t, \sigma_1 \rangle \ev_{n} r}{\langle \kw{if}\ c\ \kw{then}\ t\ \kw{else}\ u, \sigma \rangle \ev_{n+1} r}\;\textsf{If-T}
+\qquad
+\frac{\langle c, \sigma \rangle \ev_{n} (\ok\ v, \sigma_1) \quad \neg\fn{truthy}(v) \quad \langle u, \sigma_1 \rangle \ev_{n} r}{\langle \kw{if}\ c\ \kw{then}\ t\ \kw{else}\ u, \sigma \rangle \ev_{n+1} r}\;\textsf{If-F}
+\]
+\[
+\frac{\langle e_1, \sigma \rangle \ev_{n} (\ok\ \_, \sigma_1) \quad \langle e_2, \sigma_1 \rangle \ev_{n} r}{\langle e_1 ; e_2, \sigma \rangle \ev_{n+1} r}\;\textsf{Seq}
+\qquad
+\frac{\langle a, \sigma \rangle \ev_{n} (\ok\ v, \sigma_1) \quad \fn{truthy}(v) \quad \langle b, \sigma_1 \rangle \ev_{n} r}{\langle a \mathbin{\&\&} b, \sigma \rangle \ev_{n+1} r}\;\textsf{And-T}
+\]
+\[
+\frac{\langle a, \sigma \rangle \ev_{n} (\ok\ v, \sigma_1) \quad \neg\fn{truthy}(v)}{\langle a \mathbin{\&\&} b, \sigma \rangle \ev_{n+1} (\ok\ v, \sigma_1)}\;\textsf{And-F}
+\]
+<p><code>||</code> swaps the truthy and falsy cases of <code>&amp;&amp;</code>, and \(\texttt{!}e\) gives \(\ok\ \neg\fn{truthy}(v)\).</p>
+
+<h3>while</h3>
+\[
+\frac{\langle c, \sigma \rangle \ev_{n} (\ok\ v, \sigma_1) \quad \neg\fn{truthy}(v)}{\langle \kw{while}\ c\ \kw{do}\ b, \sigma \rangle \ev_{n+1} (\ok\ \kw{nil}, \sigma_1)}\;\textsf{While-F}
+\qquad
+\frac{\langle c, \sigma \rangle \ev_{n} (\ok\ v, \sigma_1) \quad \fn{truthy}(v) \quad \langle b, \sigma_1 \rangle \ev_{n} (\err\ \mathsf{brk}\ w, \sigma_2)}{\langle \kw{while}\ c\ \kw{do}\ b, \sigma \rangle \ev_{n+1} (\ok\ w, \sigma_2)}\;\textsf{While-Break}
+\]
+\[
+\frac{\langle c, \sigma \rangle \ev_{n} (\ok\ v, \sigma_1) \quad \fn{truthy}(v) \quad \langle b, \sigma_1 \rangle \ev_{n} (x, \sigma_2) \quad x \in \{\ok\ \_,\ \err\ \mathsf{next}\ \_\} \quad \langle \kw{while}\ c\ \kw{do}\ b, \sigma_2 \rangle \ev_{n} r}{\langle \kw{while}\ c\ \kw{do}\ b, \sigma \rangle \ev_{n+1} r}\;\textsf{While-T}
+\]
+<p>Each iteration uses one unit of fuel, so a <code>while</code> that never ends runs out of fuel. <code>next</code>, <code>break</code> and <code>return</code> propagate outward as failures carrying a value, \(\mathsf{next}\ v\), \(\mathsf{brk}\ v\) and \(\mathsf{ret}\ v\), until the construct that catches them (a <code>while</code>, a block, or a method call) turns them back into a normal value.</p>
+\[
+\frac{\langle e, \sigma \rangle \ev_{n} (\ok\ v, \sigma')}{\langle \kw{next}\ e, \sigma \rangle \ev_{n+1} (\err\ \mathsf{next}\ v, \sigma')}
+\qquad
+\frac{\langle e, \sigma \rangle \ev_{n} (\ok\ v, \sigma')}{\langle \kw{break}\ e, \sigma \rangle \ev_{n+1} (\err\ \mathsf{brk}\ v, \sigma')}
+\qquad
+\frac{\langle e, \sigma \rangle \ev_{n} (\ok\ v, \sigma')}{\langle \kw{return}\ e, \sigma \rangle \ev_{n+1} (\err\ \mathsf{ret}\ v, \sigma')}
+\]
+
+<h3>Method calls</h3>
+\[
+\frac{\langle \bar e, \sigma \rangle \ev_{n} (\ok\ \bar v, \sigma_1) \quad M(g) = \kw{def}\ g(\bar x)\ b \quad |\bar x| = |\bar v| \quad \langle b, \sigma_1[\rho := [\bar x \mapsto \bar v]] \rangle \ev_{n} (y, \sigma_2) \quad y \in \{\ok\ w,\ \err\ \mathsf{ret}\ w\}}{\langle g(\bar e), \sigma \rangle \ev_{n+1} (\ok\ w, \sigma_2[\rho := \sigma_1.\rho,\ F := \sigma_1.F])}\;\textsf{Call}
+\]
+<p>Arguments are evaluated from left to right, and the body is evaluated in a fresh environment that binds only the parameters. The heap and the output persist after the call; the local variables return to the caller's (<code>invokeO</code>, <code>invokeDefO</code>).
+A wrong number of arguments raises <code>ArgumentError</code>; a name not in the table raises <code>NoMethodError</code>.
+Executing a top-level <code>def</code> puts the method at the front of \(M\) (later definitions win). Instance methods of a class enter the table as \(C\#g\) and receive <code>self</code> as their first argument.
+A call with a receiver, \(e.g(\bar e)\), calls \(C\#g\) when the receiver is a value object and the built-in method's definition when it is a built-in value (<code>dispatchO</code>).</p>
+
+<h3>Blocks and yield</h3>
+<p>A block passed to a built-in method (<code>each</code>, <code>map</code>, <code>times</code>, …) runs its body in the caller's environment \(\rho\) with the parameters bound, and afterwards restores the block-local variables \(\bar\ell\) (<code>blockO</code>).</p>
+\[
+\fn{block}(\bar x, \bar\ell, b)(\bar v, \sigma) = \begin{cases}
+(\ok\ w, \sigma'[\rho := \fn{restore}_{\bar\ell}(\sigma.\rho, \sigma'.\rho)]) & \langle b, \sigma[\rho := \sigma.\rho[\bar x \mapsto \bar v]] \rangle \ev (y, \sigma'),\ y \in \{\ok\ w, \err\ \mathsf{next}\ w\} \\
+(\err\ \mathsf{brk}\ w, \ldots) & y = \err\ \mathsf{brk}\ w
+\end{cases}
+\]
+<p>\(\mathsf{brk}\ w\) is caught by the call the block was passed to and becomes its value. The number of iterations is bounded by fuel (<code>blockLoop</code>). <code>each</code> rereads the current length of the array on every step, so elements appended inside the block are visited too (as in CRuby and Spinel).</p>
+<p>When a block is passed to a user method, \(g(\bar e)\ \{|\bar x|\ b\}\), the caller's environment is pushed onto \(F\) before the call (<code>callBlockO</code>).
+Inside the method, \(\kw{yield}(\bar e)\) runs the block body with the top of the stack \(E\) as its environment and writes the updated \(E\) back onto the stack (<code>yieldBlkO</code>).</p>
+\[
+\frac{\langle \bar e, \sigma \rangle \ev_{n} (\ok\ \bar v, \sigma_1) \quad \sigma_1.F = E :: F' \quad \langle b, \sigma_1[\rho := E[\bar x \mapsto \bar v],\ F := F'] \rangle \ev_{n} (\ok\ w, \sigma_2)}{\langle \kw{yield}(\bar e), \sigma \rangle \ev_{n+1} (\ok\ w, \sigma_2[\rho := \sigma_1.\rho,\ F := \fn{restore}_{\bar\ell}(E, \sigma_2.\rho) :: \sigma_2.F])}\;\textsf{Yield}
+\]
+<p>When the method returns, the top of the stack (the caller's variables, possibly changed by the block) becomes the caller's environment again. A <code>break</code> in the block propagates as \(\mathsf{brkOut}(d, v)\) up to the call whose stack depth is \(d\).</p>
+
+<h3>Exceptions</h3>
+\[
+\frac{\langle e, \sigma \rangle \ev_{n} (\ok\ \texttt{"}m\texttt{"}, \sigma_1)}{\langle \kw{raise}\ C, e, \sigma \rangle \ev_{n+1} (\err\ \mathsf{exc}(C, m, \kw{nil}), \sigma_1)}\;\textsf{Raise}
+\]
+\[
+\frac{\begin{array}{c}\langle b, \sigma \rangle \ev_{n} (\err\ \mathsf{exc}(C, m, v), \sigma_1) \qquad \fn{select}(C, \overline{\mathit{arm}}) = (i, x) \\ \langle h_i, \sigma_1[\rho := \sigma_1.\rho[x \mapsto \mathsf{exc}(C, m, v)]] \rangle \ev_{n} r\end{array}}{\langle \kw{begin}\ b\ \kw{rescue}\ \overline{\mathit{arm} : h}\ \kw{end}, \sigma \rangle \ev_{n+1} r}\;\textsf{Rescue}
+\]
+<p>\(\fn{select}\) picks the first clause whose class is among the ancestors of the exception class \(C\) (ancestors of user-defined exception classes are found through markers on the heap) (<code>rescueSelect</code>). If no clause matches, the exception propagates unchanged.
+If the body ends normally, its value is the result. <code>ensure</code> evaluates its cleanup expression however the body ends (also on an exception, <code>break</code> or <code>return</code>) and, if the cleanup ends normally, restores the body's result. Running out of fuel and leaving the semantics skip the cleanup (<code>ensureO</code>).</p>
+</section>
+
+<section id="denotational">
+<h2>5. Denotational semantics (<code>denote</code>)</h2>
+<p>The same expressions are translated into values of the Lean monad <code>RubyM</code> (<a href="<%= site.src_link("lean/SpinelSem/RubyM.lean") %>">RubyM.lean</a>).</p>
+\[
+\begin{array}{l}
+\mathit{RubyM}\ \alpha = \mathit{Ctx} \to \mathit{St} \to \mathit{Outcome}\ \alpha \qquad \mathit{Ctx} = \langle \mu, k, \beta \rangle \quad \text{(mode, bound for while, the block passed)} \\[4pt]
+\fn{pure}\ a = \lambda c\,\sigma.\ (\ok\ a, \sigma) \\
+x \mathbin{>\!\!>\!\!=} f = \lambda c\,\sigma.\ \begin{cases} f\ a\ c\ \sigma' & x\ c\ \sigma = (\ok\ a, \sigma') \\ (\err\ \varepsilon, \sigma') & x\ c\ \sigma = (\err\ \varepsilon, \sigma') \end{cases}
+\end{array}
+\]
+<p>It combines reading a context, state and failure (its <code>LawfulMonad</code> instance is proved). The translation \(\den{\cdot}_{\kappa} : \mathit{Expr} \to \mathit{RubyM}\ \Val\) takes the method callee \(\kappa : \mathit{Name} \to \Val^{*} \to \mathit{RubyM}\ \Val\) as a parameter and is defined by <b>structural recursion</b> on <code>Expr</code>. It is therefore compositional: the meaning of an expression is determined by the meanings of its subexpressions.</p>
+\[
+\begin{array}{rcl}
+\den{n}_{\kappa} & = & \fn{lit}\ n \\
+\den{x}_{\kappa} & = & \fn{var}\ x \\
+\den{x = e}_{\kappa} & = & \kw{do}\ v \leftarrow \den{e}_{\kappa};\ \fn{assign}\ x\ v \\
+\den{a \oplus b}_{\kappa} & = & \kw{do}\ v_a \leftarrow \den{a}_{\kappa};\ v_b \leftarrow \den{b}_{\kappa};\ \fn{binop}\ \oplus\ v_a\ v_b \\
+\den{\kw{if}\ c\ \kw{then}\ t\ \kw{else}\ u}_{\kappa} & = & \kw{do}\ v \leftarrow \den{c}_{\kappa};\ \kw{if}\ \fn{truthy}(v)\ \kw{then}\ \den{t}_{\kappa}\ \kw{else}\ \den{u}_{\kappa} \\
+\den{e_1 ; e_2}_{\kappa} & = & \den{e_1}_{\kappa} \mathbin{>\!\!>\!\!=} \lambda\_.\ \den{e_2}_{\kappa} \\
+\den{a \mathbin{\&\&} b}_{\kappa} & = & \kw{do}\ v \leftarrow \den{a}_{\kappa};\ \kw{if}\ \fn{truthy}(v)\ \kw{then}\ \den{b}_{\kappa}\ \kw{else}\ \fn{pure}\ v \\
+\den{g(\bar e)}_{\kappa} & = & \kw{do}\ \bar v \leftarrow \den{\bar e}^{*}_{\kappa};\ \kappa\ g\ \bar v \\
+\den{\kw{while}\ c\ \kw{do}\ b}_{\kappa} & = & \lambda c'\sigma.\ W^{\,c'.k}(\den{c}_{\kappa}, \den{b}_{\kappa})\ c'\ \sigma \\
+\den{\kw{return}\ e}_{\kappa} & = & \kw{do}\ v \leftarrow \den{e}_{\kappa};\ \fn{throw}\ (\mathsf{ret}\ v)
+\end{array}
+\]
+<p>\(\den{\bar e}^{*}\) translates a sequence from left to right into a sequence of values (<code>denoteArgs</code>). Basic operations such as \(\fn{lit}\) and \(\fn{binop}\) wrap the same functions as the evaluator (<code>evalLit</code>, <code>binopO</code>).</p>
+
+<h3>Loops and recursion: finite approximations</h3>
+<p>Two constructs may fail to terminate: <code>while</code> and recursive method calls. Both are given by sequences of bounded approximations.</p>
+\[
+\begin{array}{l}
+W^{0}(C, B) = \fn{throw}\ \mathsf{outOfFuel} \\
+W^{i+1}(C, B) = \kw{do}\ v \leftarrow C;\ \kw{if}\ \fn{truthy}(v)\ \kw{then}\ (W^{i}(C, B) \text{ if } B \text{ gives } \ok \text{ or } \mathsf{next}\text{; } \fn{pure}\ w \text{ if it gives } \mathsf{brk}\ w)\ \kw{else}\ \fn{pure}\ \kw{nil} \\[10pt]
+\fn{table}_M\ 0 = \lambda g\,\bar v.\ \fn{throw}\ \mathsf{outOfFuel} \\
+\fn{table}_M\ (k+1) = \fn{invoke}_M\ (\lambda m.\ \den{m.\mathit{body}}_{\fn{table}_M\,k})
+\end{array}
+\]
+<p>\(\fn{table}_M\ k\) is the callee for “calls up to depth \(k\)”; it is the \(k\)-th element of the Kleene iteration \(\bot, F(\bot), F(F(\bot)), \ldots\) towards the fixed point, with \(\bot\) being \(\mathsf{outOfFuel}\).
+The meaning of a program is \(\den{e}_{\fn{table}_M\,k}\) run with a large enough \(k\).</p>
+<p>Unlike <code>eval</code>, which spends fuel on every level of nesting, this form only counts iterations of <code>while</code> and the depth of calls.
+That is why unfolding \(\den{e}\) gives do-notation Lean code with almost the same shape as the Ruby code, and specifications can be proved about that Lean code.
+<code>bin/spinelean lean FILE.rb</code> shows the Lean code a Ruby file translates to.</p>
+</section>
+
+<section id="adequacy">
+<h2>6. Agreement of the two semantics</h2>
+<p>For every result \(r\) that is not out of fuel (<code>denote_correct</code> in <a href="<%= site.src_link("lean/SpinelSem/DenoteProof.lean") %>">DenoteProof.lean</a>):</p>
+\[
+r.1 \ne \err\ \mathsf{outOfFuel} \implies
+\Big( \big(\exists N.\ \forall n \ge N.\ \fn{eval}\ \mu\ M\ n\ e\ \sigma = r\big)
+\iff
+\big(\exists N.\ \forall k \ge N.\ \den{e}_{\fn{table}_M\,k}\ \langle \mu, k \rangle\ \sigma = r\big) \Big)
+\]
+<p>“With enough fuel the evaluator always returns \(r\)” is equivalent to “with a large enough call depth and bound for while, the translated Lean code always returns \(r\)”.
+<code>runDenote_correct</code> states the same for whole programs; through it, the generated whole-program output theorems (<code>lean/SpinelSem/Specs/</code>) become theorems about the evaluator.</p>
+<p>Theorems may depend only on the axioms <code>propext</code>, <code>Classical.choice</code> and <code>Quot.sound</code>; <code>sorry</code>, <code>native_decide</code> and new <code>axiom</code>s are not used. <code>make check</code> audits every constant in the repository.</p>
+</section>
+
+<section id="program">
+<h2>7. Whole programs and integer modes</h2>
+<p>Top-level statements run from top to bottom (<code>runTop</code>). \(\kw{def}\) puts a method at the front of the method table; \(\kw{class}\) adds its instance methods as \(C\#g\) and leaves markers for inheritance and <code>include</code> on the heap; an expression is evaluated and its value discarded.</p>
+\[
+\fn{runProgram}\ \mu\ n\ P = \fn{adjust}_{\mu,P}\big(\fn{runTop}\ \mu\ n\ []\ P\ \langle [], [], [], [] \rangle\big)
+\]
+<p>The result is stdout (the output strings reversed and joined) and, if the program stopped, the failure. \(\fn{adjust}\) makes two adjustments. One turns a Proc's <code>break</code> or <code>return</code> that reached the top level into Ruby's <code>LocalJumpError</code> and the like. The other is the following.</p>
+<p>Spinel may promote a local variable that grows inside a <code>while</code> to a Bignum, decided by static analysis. This semantics does not define which variables are promoted, so in Spinel mode an integer overflow in a program with loops is outside the semantics (<code>spinelPromotion</code>). Computations that stay in range give the same result either way (theorem <code>IntMode.check_spinel_eq_cruby</code>: for values within int64, Spinel mode's check is the same as CRuby mode's).</p>
+</section>
+
+<section id="ctors">
+<h2>8. Translation of every constructor</h2>
+<p>Every constructor of <code>Expr</code> and the definition of its translation \(\den{\cdot}\), generated from the doc comments in <a href="<%= site.src_link("lean/SpinelSem/Syntax.lean") %>">Syntax.lean</a> (written in Japanese) and from <code>denote</code> in <a href="<%= site.src_link("lean/SpinelSem/RubyM.lean") %>">RubyM.lean</a>. <code>⟦e⟧</code> abbreviates <code>denote call e</code> and <code>⟦args⟧*</code> abbreviates <code>denoteArgs call args</code>.</p>
+<div class="tablewrap">
+<table class="ctors">
+  <thead><tr><th>Constructor</th><th>Meaning in Ruby (Syntax.lean, Japanese)</th><th>Translation ⟦·⟧ (RubyM.lean)</th></tr></thead>
+  <tbody>
+  <%- ctors.each do |c| -%>
+    <tr>
+      <td><a href="<%= site.src_link("lean/SpinelSem/Syntax.lean", c.line) %>"><code>.<%= c.name %></code></a><%- unless c.args.empty? -%><br><small><code><%= site.h(c.args.join(" → ")) %></code></small><%- end -%></td>
+      <td><%= c.doc ? site.inline(c.doc) : "" %></td>
+      <td><a class="src" href="<%= site.src_link("lean/SpinelSem/RubyM.lean", c.denote_line) %>"><code>⟦<%= site.h([".#{c.name}", *c.denote[0]].reject(&:empty?).join(" ")) %>⟧</code></a> =<br><code><%= site.pretty_denote(c.denote[1]) %></code></td>
+    </tr>
+  <%- end -%>
+  </tbody>
+</table>
+</div>
+</section>

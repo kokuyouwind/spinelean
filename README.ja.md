@@ -8,7 +8,7 @@
 
 > **実験段階:** spinelean は開発中のツールである。対応する Ruby の範囲、Lean の定義、定理の名前、CLI はよく変わり、互換性のない変更も予告なく入る。安全性が重要な用途にはまだ使わないこと。
 
-対応する文法・クラス・メソッドの一覧と、意味論を数式でまとめたページは [GitHub Pages](https://kokuyouwind.github.io/spinelean/) で見られる。
+対応する文法・クラス・メソッドの一覧と、意味論を数式でまとめたページは [GitHub Pages](https://kokuyouwind.github.io/spinelean/ja/) で見られる。
 
 - **注釈なしの通常の Ruby:** CRuby でも Spinel でもそのまま動く Ruby コードを書く（専用の構文や証明コメントは不要）
 - **読める Lean コードへの変換:** `bin/spinelean add` が Ruby ファイルを Lean 意味論の AST と読める形の Lean コード（`RubyM`）へ変換し、プログラム全体の出力に関する定理を自動で証明する

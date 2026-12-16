@@ -1,0 +1,62 @@
+# harness/site.rb が英語のページに使う訳（日本語<TAB>英語）。ASCII だけの名前（メソッド名・クラス名）は訳さずそのまま出す。
+# docs/coverage/features.md に新しい見出し・項目が増えて訳がないと、make site（make check の site）が止まる。そのときはここに1行足す
+# ナビゲーションと表の見出し
+概要	Overview
+対応状況	Coverage
+意味論	Semantics
+絞り込み	Filter
+項目・メソッド名・理由で絞り込む	Filter by item, method name or reason
+割合	Rate
+項目	Item
+メソッド	Method
+状態	Status
+一致 / 試した数	Matched / probes
+止まったところ	Where it stopped
+# 状態
+済	Done
+一部	Partial
+未	Not yet
+対象外	Not counted
+数えられず	Not counted
+Spinel で動かず	Not run by Spinel
+# 分類
+文法要素	Syntax
+クラスとメソッド	Classes and methods
+基本	Basics
+制御	Control flow
+ブロック	Blocks
+ブロックのメソッド	Block methods
+例外	Exceptions
+型	Types
+表示	Inspection
+グローバル変数	Global variables
+文字列	Strings
+正規表現	Regular expressions
+入出力	Input and output
+# 文法要素の項目（tests/feature_probes/features.tsv）
+クラスとインスタンス変数	Classes and instance variables
+継承	Inheritance
+include（mixin）	include (mixin)
+モジュールの定数（M::K）	Module constants (M::K)
+Float・Math の定数（Float::INFINITY・Math::PI など）	Float and Math constants (Float::INFINITY, Math::PI, …)
+組み込みクラスを開く	Reopening built-in classes
+case / in（パターンマッチ）	case / in (pattern matching)
+&.（safe navigation）	&. (safe navigation)
+独自の例外クラス	User-defined exception classes
+String（変更しない）	String (immutable)
+String（変更する <<）	String (mutable, <<)
+Bigint（自動の多倍長）	Bigint (automatic arbitrary precision)
+nil になりうるオブジェクト（連結リストなど）	Nullable objects (linked lists, …)
+p・inspect（数・文字列・配列・Hash など）	p and inspect (numbers, strings, arrays, Hash, …)
+ユーザーのクラスの inspect	inspect of user classes
+式展開	String interpolation
+=~・$1・gsub・sub・scan・split(/re/)	=~, $1, gsub, sub, scan, split(/re/)
+system・バッククォート	system and backticks
+ffi_func など	ffi_func and others
+# make coverage の分類
+Spinel のテスト	Spinel's test suite
+CRuby の bootstraptest	CRuby's bootstraptest
+一致	Matched
+意味論の対象外	Outside the semantics
+読めない	Not readable
+合計	Total
