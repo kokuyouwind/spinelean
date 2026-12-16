@@ -137,8 +137,8 @@ module SpinelAst
                  divide].freeze
   # docs/decisions/2026-12-15-rational-complex.md: Rational・Complex を作る Integer・Rational のメソッドのうち、ほかの一覧にないもの
   # （意味論の intRatMethods・ratMethods）
-  # rationalize は読まない（Float#rationalize(String) が引数の abs を問い合わせるので、読むと abs をトップレベルに定義できなくなる。
-  # tables-check）
+  # rationalize は引数なしのときだけ読む（Float#rationalize(String) が引数の abs を問い合わせるので、引数つきも読むと abs を
+  # トップレベルに定義できなくなる。tables-check。docs/decisions/2026-12-16-complex-polar-float-rat.md）
   RAT_SENDS = %w[to_r to_c i].freeze
   # ユーザーのクラスのオブジェクトに呼べる Object のメソッド（意味論の objIntrospectO。docs/decisions/2026-12-16-object-introspect.md）
   INTROSPECT_SENDS = %w[respond_to? __send__ send].freeze
@@ -260,7 +260,7 @@ module SpinelAst
     "Float" => %w[initialize to_f to_s to_i floor ceil round truncate inspect step +@
                  abs magnitude zero? positive? negative? nonzero? integer? finite? infinite? nan? abs2
                  to_int next_float prev_float fdiv quo modulo div remainder
-                 eql? === between? clamp real conj conjugate imag imaginary real? angle arg phase numerator denominator **],
+                 eql? === between? clamp real conj conjugate imag imaginary real? angle arg phase numerator denominator ** to_r],
     "String" => %w[initialize length [] to_i inspect to_s ord empty? include? reverse upcase downcase to_sym split chars succ next upto each_char +@
                    dup << concat prepend replace clear size insert upcase! downcase!
                    strip lstrip rstrip chomp chop capitalize swapcase squeeze chr to_str intern bytesize ascii_only? getbyte slice
@@ -3040,7 +3040,7 @@ module SpinelAst
       raise Unsupported, "respond_to? in a program with private methods (#{loc(node)})" if name == "respond_to?" && !@private_names.empty?
       { t: "send", recv: recv, name: name, args: args }
     elsif SENDS.include?(name) || @class_methods.include?(name) || BUILTIN_ENUM_SENDS.include?(name) ||
-          ENUMERATOR_SENDS.include?(name)
+          ENUMERATOR_SENDS.include?(name) || (name == "rationalize" && args.empty?)
       { t: "send", recv: recv, name: name, args: args }
     else
       raise Unsupported, "method call #{name} with receiver (#{loc(node)})"

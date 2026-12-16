@@ -122,6 +122,7 @@ import SpinelSem.FloatQueryOps
 import SpinelSem.FloatRangeLastLemmas
 import SpinelSem.FloatRangeLemmas
 import SpinelSem.FloatRangeMoreLemmas
+import SpinelSem.FloatRatOps
 import SpinelSem.FloatStepLemmas
 import SpinelSem.FloatStepLimitLemmas
 import SpinelSem.FloorCeilLemmas
