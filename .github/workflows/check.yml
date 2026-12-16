@@ -1,0 +1,118 @@
+# The Lean build and the fast checks of `make check`, plus the differential test of tests/programs.
+# The full `make check` (random differential tests, `bin/spinelean add` checks) stays local.
+#
+# While the repository is private, the jobs run only when started by hand or on a pull request
+# with the `ci` label, so they do not use up the Actions minutes of private repositories.
+name: check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+  workflow_dispatch:
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CRUBY_VERSION: "4.0.4"
+  SPINEL_REV: "2026.10.25"
+
+jobs:
+  lean:
+    if: >-
+      !github.event.repository.private ||
+      github.event_name == 'workflow_dispatch' ||
+      contains(github.event.pull_request.labels.*.name, 'ci')
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: ${{ env.CRUBY_VERSION }}
+
+      - name: Install elan
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
+            | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      # lake rebuilds only what changed since the restored build (it compares content hashes)
+      - name: Restore the Lean build
+        uses: actions/cache@v4
+        with:
+          path: lean/.lake
+          key: lean-${{ runner.os }}-${{ hashFiles('lean/lean-toolchain') }}-${{ github.sha }}
+          restore-keys: lean-${{ runner.os }}-${{ hashFiles('lean/lean-toolchain') }}-
+
+      - name: Build the Lean package
+        working-directory: lean
+        run: lake build
+
+      - name: Proof rules and axiom audit
+        run: make proofs LEAN_DEP= CRUBY=ruby
+
+      - name: Layout rules
+        run: make layout-check LEAN_DEP= CRUBY=ruby
+
+      - name: Generated Lean is up to date
+        run: make ruby-lean spinelean-specs LEAN_DEP= CRUBY=ruby
+
+      - name: Tables copied from the semantics and CRuby
+        run: make tables-check LEAN_DEP= CRUBY=ruby
+
+  differential:
+    needs: lean
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: ${{ env.CRUBY_VERSION }}
+
+      - name: Install elan
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
+            | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: Restore the Lean build
+        uses: actions/cache/restore@v4
+        with:
+          path: lean/.lake
+          key: lean-${{ runner.os }}-${{ hashFiles('lean/lean-toolchain') }}-${{ github.sha }}
+          restore-keys: lean-${{ runner.os }}-${{ hashFiles('lean/lean-toolchain') }}-
+
+      - name: Build spinel-sem
+        working-directory: lean
+        run: lake build spinel-sem
+
+      - name: Restore Spinel
+        id: spinel-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/spinel
+          key: spinel-${{ runner.os }}-${{ env.SPINEL_REV }}-ruby-${{ env.CRUBY_VERSION }}
+
+      - name: Build Spinel
+        if: steps.spinel-cache.outputs.cache-hit != 'true'
+        run: |
+          git clone https://github.com/matz/spinel.git "$RUNNER_TEMP/spinel"
+          cd "$RUNNER_TEMP/spinel"
+          git checkout "$SPINEL_REV"
+          make deps
+          make -j"$(nproc)"
+
+      - name: Differential test of tests/programs (CRuby, Spinel, and the semantics)
+        run: make harness LEAN_DEP= CRUBY=ruby
+        env:
+          SPINEL: ${{ runner.temp }}/spinel/bin/spinel

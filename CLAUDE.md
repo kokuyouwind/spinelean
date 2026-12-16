@@ -5,10 +5,10 @@
 証明そのものより「証明と実装のつながり」を最重要視します。Lean の意味論が Ruby のコードの挙動を正しく写していることは、
 CRuby・Spinel・意味論の差分テストで支えます。
 
-> クラウドのプロジェクトスレッドはリポジトリ直下の CLAUDE.md（と `.claude/rules/`）しか読みません。
+> このファイルは、このリポジトリで作業する AI エージェント（Claude Code など）向けの決まりです。人向けの要約は
+> [CONTRIBUTING.md](CONTRIBUTING.md)（英語）と [CONTRIBUTING.ja.md](CONTRIBUTING.ja.md) にあります。
 > サブディレクトリに CLAUDE.md を置かず、ルールはすべてここに書いてください。
-> `.claude/settings.json` の hooks や permissions もクラウドスレッドでは効かないので、
-> 機械的に守らせたいルールは `make check` と CI で強制します。
+> 機械的に守らせたいルールは、文章を足すより `make check` と CI（`.github/workflows/check.yml`）で強制します。
 
 ## 取り組み（優先順）
 
@@ -31,6 +31,8 @@ CRuby・Spinel・意味論の差分テストで支えます。
 ```
 .
 ├── CLAUDE.md
+├── CONTRIBUTING.md          # 人向けの貢献の手引き（英語。日本語は CONTRIBUTING.ja.md）
+├── .github/                 # CI（workflows/check.yml: Lean のビルドと速い検査、tests/programs の差分テスト）と issue・PR のテンプレート
 ├── Makefile                 # make check = すべての検査
 ├── lean/                    # Lake パッケージ（Mathlib には依存しない）
 │   ├── lean-toolchain       # 固定したバージョン。勝手に上げない
@@ -62,10 +64,10 @@ CRuby・Spinel・意味論の差分テストで支えます。
 │   ├── float_step_check.rb  # 段階47: Float の step のランダムな差分テスト（CRuby・Spinel・意味論）
 │   ├── arith_seq_check.rb   # 段階81: ブロックなしの step（ArithmeticSequence）のランダムな差分テスト（CRuby・Spinel・意味論）
 │   ├── project_check.rb     # 外のリポジトリで使うときの bin/spinelean（init・add・gen・verify）を、build/project-check/ の使い捨てのプロジェクトで確かめる（make check の project-check）
-│   ├── upstream_check.rb    # Spinel の upstream（master）をビルドし、reports/ の下書きと tests/programs が直ったか・壊れたかを固定版と比べる（make upstream-check。make check には入れない。固定版は変えない）
+│   ├── upstream_check.rb    # Spinel の upstream（master）をビルドし、報告候補の下書き（SPINEL_BUG_REPORTS）と tests/programs が直ったか・壊れたかを固定版と比べる（make upstream-check。make check には入れない。固定版は変えない）
 │   ├── format_check.rb      # 段階49: format・String#%・print のランダムな差分テスト（CRuby・Spinel・意味論）
 │   ├── feature_coverage.rb  # 文法要素・組み込みクラスのメソッドごとに、意味論が CRuby と同じ結果を出すかを数える（make coverage-features。make check には入れない。結果は docs/coverage/features.md）
-│   ├── coverage_artifact.rb # docs/coverage/ の Markdown から Artifact「spinelean の対応状況一覧」用の JSON を作る（make coverage-artifact。載せる手順はファイルの先頭）
+│   ├── coverage_artifact.rb # docs/coverage/ の Markdown から対応状況の JSON を build/coverage-artifact/ に作る（make coverage-artifact。メンテナー用）
 │   ├── coverage.rb          # Spinel のテストと CRuby の bootstraptest のうち、spinelean で拾える（読めて意味論の出力が期待どおり）件数を数える（make coverage。make check には入れない。結果は docs/coverage/）
 │   ├── spinelean_hints.rb       # bin/spinelean が spinelean の Ruby の外を知らせるときの説明と書き換えの案（段階33）
 │   ├── core_methods.rb      # CRuby の組み込みのクラスが持つメソッドの名前（harness/tables_check.rb --update の生成物。手で編集しない。ast.rb がレシーバなしの呼び出しの読み方を決めるのに使う）
@@ -77,13 +79,13 @@ CRuby・Spinel・意味論の差分テストで支えます。
 ├── tests/programs/          # 手書きのテストプログラム（Spinel のテスト由来のものは出典を明記）
 ├── tests/feature_probes/     # 文法要素の試し書き（Spinel の README の対応機能を項目に切った features.tsv。harness/feature_coverage.rb が読む）
 ├── tests/spinelean_survey/      # ふつうに書いた Ruby（harness/spinelean_survey.rb で spinelean の Ruby に通るかを調べる。rewritten/ は書き換えた版。段階33）
-├── docs/roadmap.md           # 今後の計画（目的は Spinel の文法要素の網羅。ライン L0〜L3 と、ラインを越えたら証明する実証の題材）
+├── docs/roadmap.md           # （英語版は roadmap.en.md）今後の計画（目的は Spinel の文法要素の網羅。ライン L0〜L3 と、ラインを越えたら証明する実証の題材）
 ├── docs/coverage/           # harness/coverage.rb --update の生成物（拾えるプログラムの数と、拾えない理由の多い順）と、harness/feature_coverage.rb --update の features.md（文法要素・メソッドごとの対応状況）
 ├── docs/decisions/          # 設計判断の記録（1判断1ファイル、日付入り）
-├── docs/trust-boundary.md   # 何が「証明済み / テスト済み / 信頼する基盤」かの一覧（主要定理・テストの方法・信頼する基盤）
+├── docs/trust-boundary.md   # （英語の要約は trust-boundary.en.md）何が「証明済み / テスト済み / 信頼する基盤」かの一覧（主要定理・テストの方法・信頼する基盤）
 ├── docs/trust-boundary/     # 上の長い一覧: changes/（段階116からの変更ごとの記録。1変更1ファイル）と、段階115で閉じた lemmas.md・statement-history.md・semantics.md・ast-history.md
-├── docs/spinelean-getting-started.md # はじめての spinelean の Ruby（ふつうの Ruby からの書き換え・まだ書けないもの。段階33）
-├── docs/spinelean-spec-guide.md # メソッドの仕様の書き方（bin/spinelean add --by-spec が作るひな形の埋め方。段階27）
+├── docs/spinelean-getting-started.md # （英語版は .en.md）はじめての spinelean の Ruby（ふつうの Ruby からの書き換え・まだ書けないもの。段階33）
+├── docs/spinelean-spec-guide.md # （英語版は .en.md）メソッドの仕様の書き方（bin/spinelean add --by-spec が作るひな形の埋め方。段階27）
 ├── scripts/check-proofs.sh  # sorry・axiom などの検査
 ├── scripts/AxiomAudit.lean  # lean/SpinelSem/ の全定数の公理・axiom・implemented_by・opaque の検査と、凍結した主張のそれぞれに定理があることの検査（check-proofs.sh が呼ぶ。docs/decisions/2026-12-04-axiom-audit.md）
 └── scripts/statement-diff.sh  # 定理の主張と定義が基準のコミット（既定は origin/main）から変わっていないかの照合。証明の書き直しやファイルの移動のあとに手で流す（StatementDump.lean が全定数の型と値のハッシュを書き出し、statement_diff.rb が比べる。2つのビルドが要るので make check には入れていない）
@@ -103,23 +105,18 @@ CRuby・Spinel・意味論の差分テストで支えます。
 - **信頼する基盤**（TCB）と、定理の **前提条件**（`InRange` など）を区別する
 - **整形式**（WF）、**分類キー**（分類名と例外クラスの組）、**保証レベル表**
 
-## ツールの場所（クラウド環境の環境変数）
+## ツール（環境変数）
 
-- `ELAN_HOME=/opt/elan` — `lean` / `lake` は `/usr/local/bin` から使える
-- `CRUBY` — 差分テストの基準にする CRuby（例: `/opt/rubies/4.0.4/bin/ruby`）。システムの `ruby` とは別物
-- `SPINEL` — 固定したリリースタグでビルドした Spinel（`/opt/spinel/bin/spinel`）。ランタイムとヘッダーも `/opt/spinel` 配下にある
+- `lean` / `lake` — elan で入れる。版は `lean/lean-toolchain` で固定
+- `CRUBY` — 差分テストの基準にする CRuby 4.0.4（Prism を同梱）。システムの `ruby` とは別物のことがある
+- `SPINEL` — 固定したリリースタグ（2026.10.25）でビルドした Spinel の実行ファイル
 
 ツールが見つからない・動かないときは、代わりのもので済ませずに、何が足りないかを報告して止まること。
-環境のセットアップスクリプトはスレッドからは変更できないので、修正案を提示して人間に依頼する。
 
 ## 完了の定義
 
-- `make check` が通ること。最終メッセージに結果の要約行を貼る
-- PR をマージしたら、main を取り込んで `make lean` が通った作業コピーで `make lean-snapshot-publish` を流す（共有の lean-snapshot を新しくして、次のスレッドの最初のビルドを短くする。docs/decisions/2026-12-10-lean-snapshot-publish.md）
-- 対応するクラス・メソッド・文法を変えたら、PR の前に `make coverage-features` で docs/coverage/features.md を作り直す。
-  マージしたあとは、上の main の作業コピーで `make coverage-artifact` を流し、Artifact「spinelean の対応状況一覧」を新しくする
-  （main の数を載せるため、マージの前には載せない。手順は harness/coverage_artifact.rb の先頭。Artifact は題名で探せる。
-  docs/decisions/2026-12-12-coverage-artifact.md）
+- `make check` が通ること。PR の説明に結果の要約行を貼る
+- 対応するクラス・メソッド・文法を変えたら、PR の前に `make coverage-features` で docs/coverage/features.md を作り直す
 - 定理を足しても一覧に並べる作業は要らない（`make check` の `proofs` が `lean/SpinelSem/` の全定数の公理を調べる。docs/decisions/2026-12-04-remove-checks-lean.md）
 - 段階や変更ごとの記録は `docs/trust-boundary/changes/<決定の記録と同じ名前>.md` に1ファイルで書く
   （節は「補題と定理」「主張の変更」「意味論の範囲」「信頼する基盤」。書き方は changes/README.md）。
@@ -130,11 +127,11 @@ CRuby・Spinel・意味論の差分テストで支えます。
 並行するスレッドや外からの PR が、関係のない変更どうしでぶつからないようにする。`make check` の `layout-check` が確かめる。
 
 - 段階ごとの記録・説明は、共有のファイルの末尾に足さず新しいファイルに書く（`docs/trust-boundary/changes/`、新しい Lean のファイルの
-  `/-! # 見出し -/`、Artifact の新しい下書き）。閉じた記録（`docs/trust-boundary/` の lemmas.md・statement-history.md・semantics.md・
+  `/-! # 見出し -/`、報告候補の新しい下書き）。閉じた記録（`docs/trust-boundary/` の lemmas.md・statement-history.md・semantics.md・
   ast-history.md）は書き換えない
 - 一覧のファイル（`lean/SpinelSem.lean` の import、`harness/targets.txt`）は末尾ではなく名前の順の位置に入れる
 - Makefile の `.PHONY` と、`check-diff`・`check-static` の前提は1行に1つ
-- 報告の下書きは、先頭に `> 束: Tn・優先度: X` を書く。Artifact の `reports/README.md` には新しい束のときだけ1行足す
+- 報告候補の下書きは、先頭に `> 束: Tn・優先度: X` を書く。下書きの `reports/README.md` には新しい束のときだけ1行足す
 
 ## 証明のルール（最重要・例外なし）
 
@@ -177,14 +174,14 @@ CRuby・Spinel・意味論の差分テストで支えます。
 - Spinel のソースは変更しない。固定したコミットを使う
 - **issue や PR を自動で立てない。** 報告候補は、CRuby では通り Spinel では失敗する最小の再現コードとして下書きする。
   提出は人間が判断する（重複をまとめ、少しずつ出す）
-- 下書きは提出まで公開しないので、spinelean ではなく非公開の Artifact「Spinel バグ報告の下書き」の `reports/` に1件1ファイルで置く
-  （docs/decisions/2026-12-07-bug-reports-artifact.md）。その写しの場所を環境変数 `SPINEL_BUG_REPORTS` に入れると、`make check` の
-  `reports-check` と `make upstream-check` が読む（未設定なら reports-check は飛ばす）。`# spinel-bug: reports/X.md` などはその Artifact の中のパス
+- 下書きはこのリポジトリに置かない（`layout-check` が `reports/` を拒む。docs/decisions/2026-12-07-bug-reports-artifact.md）。
+  下書きの置き場所（`reports/<名前>.md` を並べたディレクトリの親）を環境変数 `SPINEL_BUG_REPORTS` に入れると、`make check` の
+  `reports-check` と `make upstream-check` が読む（未設定なら reports-check は飛ばす）。`# spinel-bug: reports/X.md` などはその中のパス
 - Spinel 由来のテストを `tests/programs/` に取り込むときは出典（ファイルとコミット）を残す（MIT ライセンス）
 
 ## Git
 
-- main から分岐し、スレッドごとに draft PR を1つ作る
+- main から分岐し、1つの話題ごとに PR を1つ作る。PR はテンプレート（`.github/pull_request_template.md`）を埋める
 - CI 設定、`lean-toolchain`、Spinel の固定コミットを変えるときは承認を待つ
 - 識別子とコミットメッセージは英語、ドキュメントとコメントは日本語でもよい
-- PR の説明・ドキュメント・コメントでは個人名を書かず「ユーザー」と書く（2026-12-01 ユーザーの依頼。PR 冒頭の必須の attribution 行は除く）
+- PR の説明・ドキュメント・コメントに個人名を書かない（決定の記録では「ユーザー」と書く）
