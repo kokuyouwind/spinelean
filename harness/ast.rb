@@ -71,7 +71,7 @@ module SpinelAst
              rect rectangular polar
              dump dedup encode encode! scrub scrub! valid_encoding? grapheme_clusters append_as_bytes unpack unpack1 encoding
              ascii_compatible? dummy?
-             match source options casefold? fixed_encoding? names named_captures pre_match post_match captures
+             match source options casefold? fixed_encoding? names named_captures pre_match post_match captures timeout
              offset byteoffset match_length string regexp
              arity lambda? parameters curry to_proc yield].freeze
   # `to_a` をつけた形だけを読む Enumerator のメソッド
@@ -96,7 +96,8 @@ module SpinelAst
   # docs/decisions/2026-12-03-enumerator-chunk.md: ブロックなしで呼ぶと Enumerator を返す組み込みのメソッドのうち、
   # ほかの一覧にないもの。`with_index` は Enumerator のメソッド
   # ブロックなしの step（Integer・Float・Range。ArithmeticSequence を返す）
-  ENUMERATOR_SENDS0 = %w[each times upto downto each_char with_index step with_object].freeze
+  # each_line は docs/decisions/2026-12-16-struct-regexp-string-rest.md
+  ENUMERATOR_SENDS0 = %w[each times upto downto each_char with_index step with_object each_line].freeze
   # docs/decisions/2026-12-03-enumerator-next.md: 外部イテレータの next・peek・rewind（Integer#next などは意味論の対象外）
   # StopIteration#result（rescue で受け取った例外のオブジェクトのメソッド）
   # next_values・peek_values は docs/decisions/2026-12-15-enumerator-lazy-two.md
@@ -164,13 +165,13 @@ module SpinelAst
   PROC_CALL_SENDS = %w[call [] === yield].freeze
   BLOCK_SENDS = (%w[each map times each_pair select filter reject sum count inject reduce each_with_index
                     upto downto each_char each_slice each_with_object step with_index with_object] + STRING_BLOCK_SENDS +
-                 PROC_CALL_SENDS).freeze
+                 PROC_CALL_SENDS + %w[match]).freeze
   # 引数をとるブロックつきの組み込みメソッド（`sum(init) { ... }`・`inject(init) { ... }`・
   # `upto(m)`・`downto(m)`・`each_slice(k)`）
   # `each_with_object(memo)`・`step(s)`・`step(m, s)` は（docs/decisions/2026-12-02-enum-more.md）
   # `cycle(n)` は docs/decisions/2026-12-15-range-cycle-slice.md
   BLOCK_SENDS_WITH_ARGS = (%w[sum inject reduce upto downto each_slice each_with_object step with_index with_object
-                             each_line lines split scan sub gsub unpack cycle] + PROC_CALL_SENDS).freeze
+                             each_line lines split scan sub gsub unpack cycle match] + PROC_CALL_SENDS).freeze
   # ブロックの値を使わない組み込みメソッド。（docs/decisions/2026-12-06-enumerator-block-value.md）で
   # each と each_with_index を外した: `[1, 2].map.each { ... }`・`map.with_index(1).each { ... }`・`map.each_with_index { ... }` は
   # Enumerator が覚えた map にブロックの値を返すので、ブロックの最後の文を値を使う位置として読む
@@ -531,8 +532,9 @@ module SpinelAst
   # 呼び出しを読まない（ユーザーのクラスのメソッドも含めて、名前で断る）。ただしブロックのない sub・gsub・sub!・gsub!・scan は
   # `$~` に残すものを求める形に読む（re_last_call）。Proc の本体はとらえる変数の解析が `$~` を知らないので、
   # そのスコープの Proc の中の `=~`・`match`・`$~` も読まない。`$~` を読まないスコープの `a =~ b` も同じ形に読む（`$~` は使われない）。
+  # `~re`（`$_` と照合する）も `$~` を書く（spinelean の Ruby は `$_` を読み書きしないので nil を書く）
   RE_SETTERS = %w[sub gsub sub! gsub! scan split index rindex slice slice! partition rpartition start_with? ===
-                  byteindex byterindex grep grep_v slice_before slice_after].freeze
+                  byteindex byterindex grep grep_v slice_before slice_after ~].freeze
   # 引数を `===` で比べるもの（引数のないブロックの形は `$~` を書かない）
   RE_SETTERS_WITH_ARG = %w[any? all? none? one?].freeze
 

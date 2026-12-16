@@ -22,6 +22,7 @@ check-diff: format-check
 check-diff: fuzz-smoke
 check-diff: spinelean-smoke-ro
 check-diff: project-check
+check-diff: gem-check
 check-diff: float-arrays-check
 check-diff: float-more-check
 check-diff: float-pow-check
@@ -342,6 +343,17 @@ spinelean-smoke: spinelean-smoke-ro spinelean-specs spinelean-add-check
 .PHONY: project-check
 project-check: $(LEAN_DEP)
 	$(CRUBY) harness/project_check.rb
+
+# gem で入れた bin/spinelean の確認（docs/decisions/2026-12-16-gem.md）。build/gem/ の下だけに書く。
+# project-check と同じ lean/ を Lake の path 依存として使うので、並べて流さない
+.PHONY: gem-check
+gem-check: project-check
+	$(CRUBY) harness/gem_check.rb
+
+# リリース用の gem を build/gem/ に作る（作業コピーに変更がなく、HEAD にタグ v<版> があるとき）。push は人が行う
+.PHONY: gem
+gem:
+	$(CRUBY) harness/gem_build.rb
 
 .PHONY: spinelean-smoke-ro
 spinelean-smoke-ro: $(LEAN_DEP)

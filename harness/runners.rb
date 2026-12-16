@@ -11,7 +11,8 @@ require_relative "ast"
 ROOT = File.expand_path("..", __dir__)
 CRUBY = ENV.fetch("CRUBY") { abort "CRUBY が未設定" }
 SPINEL = ENV.fetch("SPINEL") { abort "SPINEL が未設定" }
-LEAN_SEM = File.join(ROOT, "lean", ".lake", "build", "bin", "spinel-sem")
+# 外のリポジトリでは bin/spinelean が SPINELEAN_SEM に Lake の依存の spinel-sem を入れる（docs/decisions/2026-12-16-gem.md）
+LEAN_SEM = ENV.fetch("SPINELEAN_SEM") { File.join(ROOT, "lean", ".lake", "build", "bin", "spinel-sem") }
 # Spinel がコンパイルしたプログラムを動かすときの仮想メモリの上限（バイト。既定は 4 GiB）
 SPINEL_RUN_MEM = Integer(ENV.fetch("SPINEL_RUN_MEM", (4 * 1024**3).to_s))
 

@@ -1,4 +1,4 @@
-# 残りの Enumerable のうち、意味論の対象外の形（size を定義したクラスの each_slice。CRuby は size を呼ぶ）。
+# 残りの Enumerable のうち、意味論の対象外の形（ユーザーのクラスのブロックなしの each_slice。CRuby は Enumerator を返す）。
 # bin/spinelean check が止まった行と理由を知らせることの確認
 class Sized
   include Enumerable
@@ -20,4 +20,4 @@ end
 s = Sized.new([3, 1, 2])
 p s.sort_by { |x| -x }
 p s.min_by { |x| x }
-s.each_slice(2) { |a| p a }
+p s.each_slice(2).to_a
