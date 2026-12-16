@@ -6878,8 +6878,8 @@ def lazyEE : Expr :=
        .ite (.isA (.send .self "[]" [.int 1]) "NilClass")
          (.seq (.assign enumS (.send .self "[]" [.int 0]))
            (.ite (.isA (.var enumS) "Enumerator") (lazyMkE (.send (.var enumS) "%two" []))
-             (.ite (.orOp (.isA (.var enumS) "Array") (.orOp (.isA (.var enumS) "Range") (.isA (.var enumS) "Hash"))) mk
-               (outOfModelE "lazy on a receiver other than an Array, a Range, a Hash or an Enumerator"))))
+             (.ite (.orOp (.isA (.var enumS) "Array") (.orOp (.isA (.var enumS) "Range") (.orOp (.isA (.var enumS) "Hash") (.isA (.var enumS) "Set")))) mk
+               (outOfModelE "lazy on a receiver other than an Array, a Range, a Hash, a Set or an Enumerator"))))
          (lazyMkE prevTwo)])
 
 /-- `x.min_by(n).to_a`（`max_by` も）を `harness/ast.rb` が読む内部の配列 `[x, n, nil].%by_n_to_a`（`max_by` は `[x, n, :max_by]`）。
@@ -8881,8 +8881,13 @@ def toSetMethods : Methods :=
 
 /-- 組み込みのクラス Set の本体の表: Set が自分で持つメソッドが先で、残りは Enumerable の本体（`each` を使う）。 -/
 def setTable : Methods :=
-  setMethods ++ enumerableMethods "Set" ++ enumMoreMethods "Set" true ++ enumZipMinmaxMethods "Set" ++
-    enumSliceWhenMethods "Set" ++ enumExtraMethods "Set" ++ toSetMethods
+  setMethods ++
+    -- ブロックの要る本体は、ブロックなしなら Enumerator を返す（Array・Range・Hash と同じ `enumrWrapM`。docs/decisions/2026-12-16-set-enumerators.md）。
+    -- `size` は Set 組み込みで書き換えられない（`class Set` を開く書き方を `harness/ast.rb` が断る）ので `sized` は false
+    -- Set の `cycle` は Enumerable の `cycle`（Array の `cycle` と違い Hash・Range と同じ本体）
+    (enumerableMethods "Set" ++ enumMoreMethods "Set" false ++ enumZipMinmaxMethods "Set" ++
+      enumSliceWhenMethods "Set" ++ enumExtraMethods "Set" ++ [enumMethod "Set" "cycle" [cmpA] [enumOptU] enumCycleE]).map (enumrWrapM "Set") ++
+    toSetMethods
 
 /-! ### Rational・Complex（docs/decisions/2026-12-15-rational-complex.md）
 
