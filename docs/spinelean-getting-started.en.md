@@ -1,0 +1,97 @@
+# Getting started with spinelean's Ruby subset
+
+English | [日本語](spinelean-getting-started.md)
+
+spinelean's Ruby subset is a subset of Ruby that runs on both CRuby and Spinel. For a Ruby file written in this subset, you can prove two kinds of theorems in Lean: a theorem that says "running this file prints this output", and theorems that state a specification for each method.
+This document shows how to get ordinary Ruby code to pass as spinelean's Ruby subset. For how to write specification proofs, see [spinelean-spec-guide.en.md](spinelean-spec-guide.en.md). For what is proved and what is trusted, see [trust-boundary.en.md](trust-boundary.en.md).
+
+Note: the messages printed by `bin/spinelean` are in Japanese, so the sample output below is in Japanese.
+
+## 1. Workflow
+
+```sh
+cd lean && lake build && cd ..                 # once, at the start
+bin/spinelean check my.rb                          # can spinelean read it, and does the semantics define its behavior?
+bin/spinelean run   my.rb                          # run on CRuby, Spinel, and the semantics, and compare
+bin/spinelean add   my.rb MyProg                   # make it a theorem target and prove the whole-output theorem
+bin/spinelean add   my.rb MyProg --by-spec         # for heavy computation: generate only the statement and a template, then write the specification proofs by hand
+```
+
+`check` finds **all** the places that fall outside spinelean's Ruby subset. It shows each one with a line number, an explanation, and a suggested rewrite.
+
+```
+$ bin/spinelean check tests/spinelean/many_problems.rb
+spinelean: tests/spinelean/many_problems.rb は spinelean の Ruby の外です（6 か所）
+  4 行目: `A::B` の形の定数（`File::SEPARATOR` など。Float の定数と `Math::PI`・`Math::E` は書けます）はまだありません
+       4 | LIMIT = File::SEPARATOR
+         → トップレベルに `LIMIT = 10` のように代入した定数を使ってください
+  ...
+  27 行目: ブロックつきの `each_with_object` は spinelean の Ruby にありません
+      27 | [1, 2].each_with_object([]) { |x, acc| print x }
+         → `each` と外のローカル変数で書けます
+```
+
+If one statement has two unreadable places, `check` shows only the first one it finds. Fix it, then run `check` again.
+
+## 2. What you can write (overview)
+
+For the detailed mapping, see docs/coverage/features.md (Japanese) and `docs/decisions/` (Japanese).
+
+- Values: Integer (multiple precision on CRuby, int64 on Spinel), Float, String (ASCII), Symbol (the `:name` form), `true` / `false` / `nil`, Array, Hash (keys can be Integer, String, Symbol, nil, true, false, or Float; Float keys exclude NaN and -0.0), Range (`a..b` and `a...b`)
+- Expressions and statements: local variables; top-level constants (assigned once, as in `LIMIT = 10`, and readable from inside methods); multiple assignment (`a, b = b, a + b` and `a, b = xs`; the left side is a local variable, instance variable, or class variable, and only where the result of the expression is unused); compound assignment (`+=` and others, `||=`); `if` / `unless` / `elsif` / the ternary operator / trailing `if` and `unless`; `case/when` (values and ranges); `while` / `until` / `begin ... end while`; `for x in c` (and `for a, b in c`); `&&` / `||` / `!`; unary `-x` and `+x` (Integer, Float, String; `s = +""` also works) and `~n` (Integer); safe navigation `x&.m(...)`; string interpolation `"#{x}"`; global variables such as `$count` (nil before assignment; variables that Ruby predefines, such as `$stdout` and `$0`, are excluded)
+- Methods: top-level `def` (required parameters, optional parameters with defaults placed after them as in `def f(a, b = a + 1)`, and `&blk`), recursion, `return`, `yield` / `block_given?`, `alias g f` and `alias_method :g, :f` (these copy a method defined earlier with `def f`, with the same body)
+  - A top-level `def` cannot use a name that every object already has (such as `puts`, `print`, `format`, `to_s`, `hash`, and `select`), or a name that Ruby calls implicitly on values (such as `to_ary`, `to_str`, `each`, `size`, and `call`). A top-level `def` becomes a method of Object, so it would override the built-in behavior of the same name. If you hit this, `check` suggests another name (such as `my_size`).
+  - Inside a class, module, or Struct body, you cannot call a top-level method or a built-in such as `format` or `loop` without a receiver when the class of self might have a method with the same name (for example, `sum` inside a Struct body, or `name` inside a module function). The file cannot be read in that case. `check` tells you which of the two names to change (docs/decisions/2026-12-04-receiverless-calls.md, Japanese).
+- Exceptions: `raise "m"`, `raise C`, `raise C, m`, `raise C.new(m)`, and `raise e` (C is a built-in exception class; `Math::DomainError` also works); `begin ... rescue C1, C2 => e ... rescue => e ... ensure ... end`; `rescue` and `ensure` in a method or block body; `x rescue y`; `e.message`. Class checks `x.is_a?(C)` and `x.kind_of?(C)` (built-in classes and modules, and classes defined in the file)
+- Classes: `class C`, `initialize`, instance variables, `attr_reader` / `attr_writer` / `attr_accessor`. Inheritance `class C < P` (P is a class or exception class defined earlier in the file), `super`, custom exception classes (`class MyError < StandardError; end`), and the syntax that reopens Integer, Float, or String to add methods (`class Integer; def gcd(other) ... end; end`; you cannot add a method with the same name as a built-in method in the semantics)
+- Blocks: `each`, `map`, `times`, `each_pair`, `select`, `filter`, `reject`, `sum`, `count`, `inject`, `reduce`, `each_with_index`; Integer's `upto` and `downto`; String's `each_char`; Array's `each_slice`; `next` / `break`; `proc` / `lambda` / `Proc.new` and `call`; calls that pass a Proc with `&`
+- Struct, Data, and module: `P = Struct.new(:x, :y)`, `P = Data.define(:x, :y)`, `def`, `def self.f`, constants, and `M::K` in `module M`, and `include M`, `include Comparable`, and `include Enumerable`
+- Enumerable and Enumerator: `map`, `select`, `sort_by`, `group_by`, `tally`, `chunk_while`, `each_slice`, `zip`, and more on built-in Array, Range, and Hash, and on classes that `include Enumerable`. Calling these without a block returns an Enumerator, which you can chain with `with_index`, `next`, `peek`, `size`, and so on. Also `step` (Integer and Float, including the endless form) and `loop do ... end`
+- Math: `Math.sqrt`, `exp`, `log` (including `Math.log(x, b)`), `log2`, `sin`, `cos`, `ldexp`, and `frexp`, and `Math::PI` and `Math::E`. For `exp`, `log`, `log2`, `sin`, and `cos`, a result very close to a rounding boundary is out of model, because libm error means CRuby's value is not determined (docs/decisions/2026-12-15-math-functions.md and 2026-12-15-math-module.md, Japanese).
+- Built-in methods (with a receiver): the available methods differ by class. For an unsupported combination, `check` reports it as out of model and shows a suggested rewrite if there is one.
+  - Array: `length`, `size`, `[]`, `[]=`, `push`, `<<`, `pop`, `first`, `last`, `empty?`, `include?`, `reverse`, `join`, `sum`, `count`, `min`, `max`, `sort`, `to_s`, `inspect`, `shift`, `unshift`, `prepend`, `insert`
+  - Hash: `[]`, `[]=`, `fetch`, `key?`, `has_key?`, `include?`, `member?`, `delete`, `keys`, `values`, `empty?`, `length`, `size`, `count`, `to_s`, `inspect`
+  - String: `length`, `size`, `[]`, `to_i`, `to_s`, `inspect`, `reverse`, `upcase`, `downcase`, `split` (no argument, or one String as the separator), `chars`, `empty?`, `include?`, `ord`, `+`, `*`, `==`, `!=`, `<=>` (comparison with `<` and similar operators is not supported yet)
+  - Mutable String: create one with `String.new`, `String.new(s)`, `s.dup`, or a literal written as `+"..."`, and change it with `<<` (a String or an Integer from 0 to 127), `concat`, `prepend`, `replace`, and `clear`. You cannot change a literal, or the result of `"a" + b` or `"#{x}"`, as it is (recreate it with `+"..."` or `dup`). When you compare, concatenate, or repeat, as in `s == "a"`, `"a" == s`, `"a" + s`, and `s * 3`, the mutable String can be on either side (`s % x` is not supported yet).
+  - Integer and Float: the four arithmetic operations and comparison; `to_s`, `to_f`, `to_i`, `floor`, `ceil`, `round`, and `truncate` (Float also accepts a number of digits); Integer's `even?`, `odd?`, `zero?`, `abs`, and `chr` (printable ASCII and named control characters such as `\n`)
+  - Symbol: `==`, `!=`, `to_s`, `to_sym`, `inspect`, `length`, and `size` (including String's `to_sym`), and `when :a` in `case/when`
+  - Range: `include?`, `member?`, `cover?`, `===`, `first`, `last`, `sum`, `count`, `min`, `max`
+- Output: `puts`, `p`, `print`, and `printf`. For format strings: `format`, `sprintf`, `"%05.2f" % x`, and `"%d-%d" % [a, b]` (`%d`, `%i`, `%u`, `%x`, `%X`, `%o`, `%b`, `%f`, `%s`, and `%%`, with the flags `-`, `0`, `+`, and space, plus width and precision)
+
+## 3. Rewriting ordinary Ruby
+
+These are the same rewrites that `check` suggests. Each one is in `tests/spinelean/rewrites.rb`, and `make check` confirms that CRuby, Spinel, and the semantics give the same result.
+
+| Ordinary Ruby | In spinelean's Ruby subset |
+|---|---|
+| `s << t` (String) | `s = s + t` |
+| `x.nil?` | `x == nil` |
+| `A::B` such as `File::SEPARATOR` (`Float::INFINITY`, `Math::PI`, and similar are allowed) | A constant assigned at the top level (`LIMIT = 10`) |
+| `first, *rest = xs` | Take the elements one at a time by index, such as `xs[0]` |
+| `xs[i], xs[j] = xs[j], xs[i]` | `t = xs[i]`, `xs[i] = xs[j]`, `xs[j] = t` |
+| `:"key#{k}"` | `"key#{k}".to_sym` |
+| `raise` (re-raise with no argument) | Catch with `rescue => e` and use `raise e` |
+| `def to_s` in a class | Another name (such as `describe`). You cannot define `to_s`, `inspect`, `hash`, and similar names, because Ruby calls them implicitly. |
+
+## 4. What you cannot write yet
+
+`tests/spinelean_survey/` has 17 ordinary Ruby programs. As of 2026-12-07, 13 of them pass as they are.
+The other 4 (`array_ops.rb`, `bank.rb`, `caesar.rb`, and `format.rb`) also pass in the versions in `tests/spinelean_survey/rewritten/`, which apply the rewrites in section 3.
+(You can check this with `$CRUBY harness/spinelean_survey.rb [DIR]`.)
+
+You cannot write the following yet. Some of them `check` reports as "outside spinelean's Ruby subset". Others can be read, but stop with "out of model" when you run them.
+
+- Constants and assignment: `A::B` such as `File::SEPARATOR` (Float constants, `Math::PI`, `Math::E`, and `M::K` assigned in a module body are allowed); reassigning a constant; multiple assignment with `*` (`a, *rest = xs`); multiple assignment whose left side is not a variable (`xs[i], xs[j] = ...`); Symbols that are not in identifier form (`:"a b"` and `:+`); comparing Symbols with `<` and similar operators
+- Parameters: rest parameters (`*args`), keyword arguments, and splat in a call (`f(*xs)`)
+- Classes: reopening a class you defined yourself; `keyword_init:` and inheritance for Struct; `P.new(y: 2, x: 1)` with the members in a different order (Data)
+- Built-in methods: `nil?`, `dup` (other than for String), `class`, `**`, and `divmod`; Array's `compact`, `sort!`, and `+`; String's `center`; `clamp(range)`; Enumerable's `min(n)`;
+  Integer's `to_s(base)`; `sort_by` with duplicate keys; `min` on an array that mixes Integer and String; and so on
+- Blocks: block parameters nested more deeply (`|(a, (b, c))|`); Hash's `sum { |pair| ... }` (a block with one parameter; you can pass one to `each`, `map`, `count`, `select`, and similar methods)
+- Enumerator: `Enumerator.new { |y| ... }`; printing an Enumerator with `p`; `next` on a Hash's Enumerator and on the Enumerator of an array's `each_slice`; `loop` without a block
+- Exceptions: `raise` with no argument; `e.class`; `p e`; rescuing an integer overflow (RangeError) in Spinel mode
+- Formatting: `%e`; `%<name>d`; `print` with no argument; `s % [a, b]` where the left side is not a string literal
+- Changing a String that comes from a literal or from string interpolation (a literal is frozen in Spinel, so this raises FrozenError); other destructive methods such as `insert` and `upcase!`; comparing Strings with `<` (`<=>` and `sort` work); regular expressions
+- Calling a method with no receiver when the file does not define it (`rand`, `gets`, `require`, or an undefined `foo`).
+  In CRuby, a Kernel method might run or might raise NameError, so the results differ. spinelean refuses to read such code.
+
+When you catch an exception in an instance variable, as in `rescue => @x`, the variable stays nil on Spinel because of a Spinel bug. Catch it in a local variable instead.

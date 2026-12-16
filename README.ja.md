@@ -6,6 +6,8 @@
 
 > **注意:** spinelean は個人による非公式ツールであり、Spinel プロジェクトとは関係がない。名前は **Spinel** と **Lean** に由来する（読み: スピネリーン、`/spɪnəˈliːn/`）。
 
+> **実験段階:** spinelean は開発中のツールである。対応する Ruby の範囲、Lean の定義、定理の名前、CLI はよく変わり、互換性のない変更も予告なく入る。安全性が重要な用途にはまだ使わないこと。
+
 - **注釈なしの通常の Ruby:** CRuby でも Spinel でもそのまま動く Ruby コードを書く（専用の構文や証明コメントは不要）
 - **読める Lean コードへの変換:** `bin/spinelean add` が Ruby ファイルを Lean 意味論の AST と読める形の Lean コード（`RubyM`）へ変換し、プログラム全体の出力に関する定理を自動で証明する
 - **Lean 4 での仕様証明:** 変換後の `RubyM` コードに対して、任意の入力で成り立つ性質（CRuby の多倍長整数と Spinel の 64 ビット整数の違いを含む）を書き足して証明できる
@@ -141,10 +143,12 @@ bin/spinelean lean tests/programs/sieve.rb Sieve
 | --- | --- |
 | 通常の Ruby を spinelean の Ruby に書き換える | [`docs/spinelean-getting-started.md`](docs/spinelean-getting-started.md) |
 | メソッドの仕様を Lean 4 で書いて証明する | [`docs/spinelean-spec-guide.md`](docs/spinelean-spec-guide.md)、[`Specs/Fib.lean`](lean/SpinelSem/Specs/Fib.lean)、[`Specs/IntGcdOpen.lean`](lean/SpinelSem/Specs/IntGcdOpen.lean) |
+| 自分のリポジトリの Ruby に証明をつける（spinelean の外で使う） | [`docs/decisions/2026-12-14-external-project.md`](docs/decisions/2026-12-14-external-project.md)、例: [spinelean-examples](https://github.com/kokuyouwind/spinelean-examples) |
 | 意味論の定義と対応範囲を読む | [`lean/SpinelSem/Eval.lean`](lean/SpinelSem/Eval.lean)、[`docs/trust-boundary/semantics.md`](docs/trust-boundary/semantics.md) |
 | 何が証明済みで何を信頼しているか確認する | [`docs/trust-boundary.md`](docs/trust-boundary.md) |
 | 今後の計画と外部テストのカバレッジを見る | [`docs/roadmap.md`](docs/roadmap.md)、[`docs/coverage/`](docs/coverage/) |
-| リポジトリ構成と開発ルールを確認する | [`CLAUDE.md`](CLAUDE.md) |
+| 貢献する（準備・プルリクエスト・証明の決まり） | [`CONTRIBUTING.ja.md`](CONTRIBUTING.ja.md) |
+| リポジトリ構成と AI エージェント向けの決まりを確認する | [`CLAUDE.md`](CLAUDE.md) |
 
 ## 開発と検査
 
@@ -155,6 +159,15 @@ make check
 ```
 
 `make check` は Lean のビルド、`sorry`・公理の監査（`scripts/check-proofs.sh` と `scripts/AxiomAudit.lean`）、パーサと意味論の対応表の照合、生成物の鮮度検査、CRuby・Spinel・意味論の差分テスト、固定シードのランダム差分テスト、`bin/spinelean` のスモークテストを一括で実行する。
+
+## 関連研究
+
+- **[ruby-lean](https://github.com/sam-xif/ruby-lean)** は、知る限りいちばん近いプロジェクトである。Lean で Ruby の意味論を機械化し（Prism・脱糖・実行できる CESK 機械）、CRuby の `bootstraptest` と突き合わせ、Sorbet の型の型検査器の健全性を証明している。開発中のブランチでは、Ruby のソースに事前条件・事後条件の契約を書き、Lean の Hoare 論理で証明する Dafny 風の検証も試している（ループとブロックはまだ扱わない）。spinelean との違いは次の3点。
+  - **仕様を置く場所。** spinelean は Ruby に手を加えない。仕様は、各メソッドを読める Lean のコード（`RubyM`）に訳したものについての Lean の定理として書き、Ruby のファイルとは名前だけで結ぶ。
+  - **対象。** spinelean は [Spinel](https://github.com/matz/spinel) がコンパイルできる Ruby を対象にし、意味論を CRuby と Spinel の両方と突き合わせる（多倍長と 64 ビットの整数の違いを含む）。
+  - **ループとブロック。** spinelean はすでに `while` ループ、ブロック、`yield`、`Enumerable` のメソッド、`Enumerator` をつないだ処理の仕様を証明している。
+- **[Rubernetes](https://github.com/Aqua-218/Rubernetes)** は、Ruby の実装を書き直したモデルについて Lean で性質を証明し、両者を差分テストで結ぶ。Ruby の意味論は持たない。
+- **The Essence of Ruby**（APLAS 2014）は Ruby の中核の意味論を紙の上で与えている。
 
 ## ライセンス
 

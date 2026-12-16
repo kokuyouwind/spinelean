@@ -1,0 +1,65 @@
+# Trust boundary
+
+English | [日本語](trust-boundary.md)
+
+This page summarizes what spinelean has **proven**, what it has only **tested**, and what it **trusts** without proof (the trusted computing base, TCB).
+A TCB item is different from a theorem's precondition (such as `InRange`): a precondition is part of the statement, a TCB item is something the statement silently relies on.
+
+This English page is an overview. The full, up-to-date list is the Japanese [trust-boundary.md](trust-boundary.md), and the detailed records are under [trust-boundary/](trust-boundary/) (Japanese):
+
+| File | Contents |
+| --- | --- |
+| [trust-boundary/changes/](trust-boundary/changes/) | One record per change: lemmas and theorems, statement changes, semantics scope, TCB |
+| [trust-boundary/lemmas.md](trust-boundary/lemmas.md) | Older lemmas and per-file specification theorems (closed record) |
+| [trust-boundary/statement-history.md](trust-boundary/statement-history.md) | How frozen statements and existing lemmas changed, or did not, as the semantics grew (closed record) |
+| [trust-boundary/semantics.md](trust-boundary/semantics.md) | Scope of the semantics, out-of-model items, and test programs (closed record) |
+| [trust-boundary/ast-history.md](trust-boundary/ast-history.md) | How `harness/ast.rb` reads Prism nodes (closed record) |
+
+## Proven
+
+Every constant in every file under `lean/SpinelSem/` is checked. `scripts/AxiomAudit.lean` (the `proofs` step of `make check`) verifies that:
+
+- each constant depends only on the axioms `propext`, `Classical.choice`, and `Quot.sound`;
+- there is no `axiom`, `@[implemented_by]`, `@[extern]`, or `unsafe`, and `opaque` (including `partial def`) is used only for display code outside the proofs;
+- each frozen statement in `lean/SpinelSem/Correct.lean` still has a theorem that proves it.
+
+The main theorem families:
+
+| Family | What it says |
+| --- | --- |
+| Code generation (`codegen_correct`, `gen_codegen_correct`, and their exact variants) | Ruby code generated from the internal DSL evaluates to the model's value in CRuby mode, and in Spinel mode when the values stay in 64-bit range |
+| Lifting (`Lift.lean`, `LiftProof.lean`) | Lifting a Ruby AST to the internal representation and generating it again gives back exactly the same AST |
+| Translation (`denote_correct`, `runDenote_correct`) | The evaluator's result for a Ruby AST equals the result of its readable Lean translation (`RubyM`) |
+| Per-program output (`Specs/<Module>.lean`, generated part) | The whole Ruby file prints the expected output, generated and proved by `bin/spinelean add` |
+| Method specifications (`Specs/<Module>.lean`, handwritten part) | General properties for all inputs, for example `fib_rb_cruby` and the `Integer#times`, `to_s(base)`/`to_i(base)`, and calendar round-trip specifications |
+
+## Tested
+
+The executable semantics is compared with real Ruby implementations. The compared values are stdout, the exit status, and the exception class.
+
+| Target | Method |
+| --- | --- |
+| Semantics (CRuby mode) vs. CRuby, semantics (Spinel mode) vs. Spinel, and CRuby vs. Spinel | `harness/compare.rb` runs every program in `tests/programs/` on all of them |
+| Printing an AST back to Ruby source | `harness/gen_check.rb` reparses the output with Prism and compares the AST |
+| Random programs in the subset | `harness/fuzz.rb` generates typed random programs, runs them on CRuby, Spinel, and both modes of the semantics, classifies mismatches, and shrinks them |
+| Float, `format`, `Integer`, `String`, `Hash`, `Array`, `Range`, and more | One randomized differential test per area (`harness/*_check.rb`, listed in the `Makefile`) |
+| Hand-copied tables in `harness/ast.rb` | `harness/tables_check.rb` compares them with the semantics and with CRuby |
+
+Known differences between CRuby and Spinel are annotated in the test programs (`# known-diff: ...`, `# lean-out-of-model: spinel`, `# spinel-refuses: ...`, `# spinel-bug: ...`).
+If an expected difference disappears, the test fails as `STALE`, so stale annotations are caught.
+
+## Trusted computing base
+
+- The Lean 4 kernel and standard library, pinned in [`lean/lean-toolchain`](../lean/lean-toolchain), including the IEEE 754 model `Float.Model` used for Float.
+- CRuby 4.0.4 and Spinel 2026.10.25 as the reference implementations. The semantics is correct only to the extent that it agrees with them. For `Float#**` and `Math` functions, the agreement also relies on the error bounds documented for glibc's `pow`, `exp`, `log`, `log2`, `sin`, and `cos`.
+- The translation from Ruby source to the semantics' AST: Prism (bundled with CRuby 4.0.4), `harness/ast.rb`, `SpinelRun.decodeProgram`, and `spinel-sem lean-src`.
+  Theorems about a Ruby file are theorems about the generated AST, so an error here means a proof about a different program. `make check` (`ruby-lean`) checks that the generated files match the current Ruby files.
+- `spinel-sem` (`lean/SpinelRun.lean`), compiled by the Lean compiler, which runs the semantics in differential tests. Proofs do not depend on the compiler.
+- `bin/spinelean`, which chooses the expected output and fuel for generated theorems. A wrong choice makes `lake build` fail, so it cannot make a false theorem pass.
+- The known-bug classification in random differential testing (`Fuzz::KNOWN_BUGS`).
+
+## Outside the proofs
+
+- Printing an AST back to Ruby source (checked by reparsing with Prism).
+- The readable Lean code that `spinel-sem lean-src` emits is not trusted: each generated file proves that it equals the translation, so a wrong translation fails the build.
+- The Spinel compiler and runtime.

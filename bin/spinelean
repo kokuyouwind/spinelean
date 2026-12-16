@@ -87,7 +87,7 @@ module Spinelean
   def gen_module(mod) = PROJECT ? "Proofs.Gen.#{mod}" : "SpinelSem.FromRuby.#{mod}"
   def gen_file(mod) = File.join(GEN_DIR, "#{mod}.lean")
 
-  GUIDE_HINT = "  spinelean の Ruby で書けるものと書き換え方は docs/spinelean-getting-started.md（入門）と「Ruby の文法と Lean での意味」の対応表を見てください"
+  GUIDE_HINT = "  spinelean の Ruby で書けるものと書き換え方は docs/spinelean-getting-started.md（入門）と、対応状況の一覧 docs/coverage/features.md を見てください"
 
   # 読めないところを全部、行と日本語の説明と書き換えの案つきで出して終わる（harness/spinelean_hints.rb）
   def read_program(file)
