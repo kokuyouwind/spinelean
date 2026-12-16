@@ -286,7 +286,7 @@ theorem binopM_nil (call : Callee) (op : BinOp) (b : Value) : binopM call op .ni
 theorem binopM_str (call : Callee) (op : BinOp) (x : String) (b : Value) : binopM call op (.str x) b c st = binop op (.str x) b c st := rfl
 /-- 左辺が Rational・Complex でない値オブジェクトなら `binop`（docs/decisions/2026-12-15-rational-complex.md）。 -/
 theorem binopM_obj (call : Callee) (op : BinOp) (cls : String) (fs : List (String × Value)) (b : Value)
-    (hc : (cls = "Rational" ∨ cls = "Complex") = False := by simp) :
+    (hc : (cls = "Rational" ∨ cls = "Complex" ∨ cls = "Time") = False := by simp) :
     binopM call op (.obj cls fs) b c st = binop op (.obj cls fs) b c st := by
   simp only [binopM, binopD, hc, ite_false]; rfl
 theorem binopM_range (call : Callee) (op : BinOp) (x y : Int) (e : Bool) (b : Value) :

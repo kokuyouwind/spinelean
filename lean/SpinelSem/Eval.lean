@@ -8,6 +8,7 @@ import SpinelSem.FormatOps
 import SpinelSem.IntBitOps
 import SpinelSem.KernelConvOps
 import SpinelSem.MathOps
+import SpinelSem.TimeOps
 import SpinelSem.MathTrigOps
 import SpinelSem.UnpackOps
 import SpinelSem.StrBlockOps
@@ -288,7 +289,7 @@ def excChain : Nat → String → List String
 def reservedClassNames : List String :=
   ["Integer", "String", "NilClass", "TrueClass", "FalseClass", "Object", "BasicObject", "Kernel", "Comparable",
    "Numeric", "Float", "Symbol", "Array", "Hash", "Class", "Module", "Struct", "Proc", "Range", "Data", "Enumerator", "Set",
-   "Rational", "Complex"]
+   "Rational", "Complex", "Time"]
 
 /-- `Object` から上（`Kernel` は `Object` に include されたモジュール）。 -/
 def objectTail : List String := ["Object", "Kernel", "BasicObject"]
@@ -1443,6 +1444,27 @@ def mdInspect? (names : List String) (s : String) (caps : ReCaps) : Option Strin
     let gs ← (List.range (caps.length - 1)).mapM (fun g => (grp (g + 1)).map (fun t => " " ++ label g ++ ":" ++ t))
     pure ("#<MatchData " ++ w ++ String.join gs ++ ">")
 
+/-! ### Time（docs/decisions/2026-12-16-time-utc.md）
+Time は値オブジェクト（`.obj`）: `.obj "Time" [("@ns", エポックからのナノ秒), ("@utc", UTC か)]`。`Time.at(n)` はローカル時間
+（`@utc` が偽）で、時刻帯が決まらないので、年月日などはその値では意味論の対象外。`.utc` で UTC にした値だけが全部のメソッドを持つ。 -/
+def timeVal (ns : Int) (utc : Bool) : Value := .obj "Time" [("@ns", .int ns), ("@utc", .bool utc)]
+
+def timeOf? : Value → Option (Int × Bool)
+  | .obj "Time" [("@ns", .int n), ("@utc", .bool u)] => some (n, u)
+  | _ => none
+
+/-- `Time#inspect`（UTC で、年が 0〜9999 のときだけ）。 -/
+def timeInspect? (v : Value) : Option String :=
+  match timeOf? v with
+  | some (ns, true) => if TimeOps.yearShown (TimeOps.parts ns) then some (TimeOps.inspectStr (TimeOps.parts ns)) else none
+  | _ => none
+
+/-- `Time#to_s`（UTC で、年が 0〜9999 のときだけ）。 -/
+def timeToS? (v : Value) : Option String :=
+  match timeOf? v with
+  | some (ns, true) => if TimeOps.yearShown (TimeOps.parts ns) then some (TimeOps.toS (TimeOps.parts ns)) else none
+  | _ => none
+
 /-- Encoding のオブジェクト（docs/decisions/2026-12-15-string-unpack.md）: `.obj "Encoding" [("@name", 名前)]`。
 いまは `Symbol#encoding` だけが作る（US-ASCII と UTF-8）。CRuby の Encoding は名前ごとに1つなので、等しさは値の等しさ。 -/
 def encodingVal (n : String) : Value := .obj "Encoding" [("@name", .str n)]
@@ -1468,7 +1490,10 @@ def reObjInspect? (v : Value) : Option String :=
   | none =>
     match encodingOf? v with
     | some n => some ("#<Encoding:" ++ n ++ ">")
-    | none => (mdOf? v).bind (fun (re, s, caps) => mdInspect? (reNamesOf re) s caps)
+    | none =>
+      match timeOf? v with
+      | some _ => timeInspect? v
+      | none => (mdOf? v).bind (fun (re, s, caps) => mdInspect? (reNamesOf re) s caps)
 
 /-- `Regexp.escape`（CRuby の `rb_reg_quote`）: 記号の前に `\`、空白は `\ `、`\t \n \r \f \v` は `\t` などに。 -/
 def reQuote : List Char → List Char
@@ -3221,6 +3246,146 @@ def mathSend (f : String) (v : Value) : Except Error Value :=
     | some .unknown => .error (.outOfModel s!"Math.{f} whose exact value is too close to a rounding boundary (libm may round it either way)")
     | none => mathSend1 f x
 
+/-! ### Time のメソッド（docs/decisions/2026-12-16-time-utc.md） -/
+
+/-- `Time.at` の第3引数の単位（1 あたりのナノ秒）。 -/
+def timeUnitNs? : String → Option Int
+  | "millisecond" => some 1000000
+  | "usec" => some 1000
+  | "microsecond" => some 1000
+  | "nsec" => some 1
+  | "nanosecond" => some 1
+  | _ => none
+
+/-- `Time.at(sec)`・`Time.at(sec, sub)`・`Time.at(sec, sub, unit)`（Integer の引数だけ。ローカル時間）。 -/
+def timeAtE : List Value → Except Error Value
+  | [.int s] => .ok (timeVal (s * TimeOps.nsPerSec) false)
+  | [.int s, .int sub] => .ok (timeVal (s * TimeOps.nsPerSec + sub * 1000) false)
+  | [.int s, .int sub, .sym u] =>
+    match timeUnitNs? u with
+    | some k => .ok (timeVal (s * TimeOps.nsPerSec + sub * k) false)
+    | none => .error (.outOfModel s!"Time.at with the unit {u}")
+  | [t] =>
+    match timeOf? t with
+    | some (ns, u) => .ok (timeVal ns u)
+    | none => .error (.outOfModel "Time.at with an argument that is not an Integer or a Time")
+  | _ => .error (.outOfModel "Time.at with these arguments")
+
+/-- `Time.utc(年, 月, 日, 時, 分, 秒)`・`Time.gm`（Integer の引数だけ。月・日・時・分・秒は範囲内だけ。後ろは省ける）。 -/
+def timeUtcE (args : List Value) : Except Error Value :=
+  let ints := args.filterMap (fun | .int n => some n | _ => none)
+  if ints.length ≠ args.length ∨ args.isEmpty ∨ 6 < args.length then
+    .error (.outOfModel "Time.utc with these arguments")
+  else
+    let y := ints.getD 0 0
+    let m := ints.getD 1 1
+    let d := ints.getD 2 1
+    let h := ints.getD 3 0
+    let mi := ints.getD 4 0
+    let s := ints.getD 5 0
+    if 1 ≤ m ∧ m ≤ 12 ∧ 1 ≤ d ∧ d ≤ 31 ∧ 0 ≤ h ∧ h ≤ 23 ∧ 0 ≤ mi ∧ mi ≤ 59 ∧ 0 ≤ s ∧ s ≤ 59 then
+      .ok (timeVal (TimeOps.fromCivil y m d h mi s) true)
+    else .error (.outOfModel "Time.utc with a field out of range")
+
+/-- `Time#floor`・`ceil`・`round` の丸め（`n` 桁。ナノ秒単位）。 -/
+def timeRoundNs (g : String) (ns : Int) (n : Nat) : Int :=
+  let unit : Int := 10 ^ (9 - n)
+  if g = "floor" then ns - ns % unit
+  else if g = "ceil" then (if ns % unit = 0 then ns else ns - ns % unit + unit)
+  else (ns + unit / 2) / unit * unit
+
+/-- Time のメソッド。UTC でない値（`Time.at(n)` のまま）は、時刻帯に依らないメソッドだけ。 -/
+def timeSend (mode : IntMode) (g : String) (t : Value) (args : List Value) : Except Error Value :=
+  match timeOf? t with
+  | none => .error (.outOfModel s!"Time#{g} of a value that is not a Time")
+  | some (ns, utc) =>
+    let p := TimeOps.parts ns
+    let localErr : Except Error Value := .error (.outOfModel s!"Time#{g} in the local time zone")
+    let needUtc (v : Value) : Except Error Value := if utc then .ok v else localErr
+    let shown (f : TimeOps.Parts → String) : Except Error Value :=
+      if !utc then localErr
+      else if TimeOps.yearShown p then .ok (.str (f p))
+      else .error (.outOfModel s!"Time#{g} of a year outside 0..9999")
+    let wd (i : Int) : Except Error Value := needUtc (.bool (decide (p.wday = i)))
+    -- Float にする（`to_f`・Time どうしの `-`）。`secs`・`nsec` は秒とナノ秒の部分（`-` は引いたそのまま。nsec は負にもなる）。
+    -- CRuby（`rb_time_unmagnify_to_float`）: ナノ秒の合計が fixnum（±2^62）に収まり秒で割り切れれば秒を Float に、
+    -- そうでなければナノ秒の合計を Float にしてから 1e9 で割る（大きいときは二重に丸まる）。
+    -- Spinel（`sp_time_ns_to_f`）: 秒が ±4611686018 に収まれば合計を Float にして 1e9 で割る（割り切れても同じ）、
+    -- 外なら秒の Float にナノ秒の部分を 1e9 で割ったものを足す
+    let toFloat (secs nsec : Int) : Except Error Value :=
+      let d := secs * TimeOps.nsPerSec + nsec
+      match mode with
+      | .cruby =>
+        if d % TimeOps.nsPerSec = 0 ∧ -4611686018427387904 ≤ d ∧ d < 4611686018427387904 then
+          .ok (.float (intToFloat (d / TimeOps.nsPerSec)))
+        else .ok (.float (intToFloat d / intToFloat TimeOps.nsPerSec))
+      | .spinel =>
+        if -4611686018 < secs ∧ secs < 4611686018 then .ok (.float (intToFloat d / intToFloat TimeOps.nsPerSec))
+        else .ok (.float (intToFloat secs + intToFloat nsec / intToFloat TimeOps.nsPerSec))
+    match g, args with
+    | "year", [] => needUtc (.int p.year)
+    | "mon", [] | "month", [] => needUtc (.int p.mon)
+    | "day", [] | "mday", [] => needUtc (.int p.day)
+    | "hour", [] => needUtc (.int p.hour)
+    | "min", [] => needUtc (.int p.min)
+    | "sec", [] => needUtc (.int p.sec)
+    | "wday", [] => needUtc (.int p.wday)
+    | "yday", [] => needUtc (.int p.yday)
+    | "sunday?", [] => wd 0
+    | "monday?", [] => wd 1
+    | "tuesday?", [] => wd 2
+    | "wednesday?", [] => wd 3
+    | "thursday?", [] => wd 4
+    | "friday?", [] => wd 5
+    | "saturday?", [] => wd 6
+    | "to_i", [] | "tv_sec", [] => .ok (.int (ns / TimeOps.nsPerSec))
+    | "usec", [] | "tv_usec", [] => .ok (.int (p.nsec / 1000))
+    | "nsec", [] | "tv_nsec", [] => .ok (.int p.nsec)
+    | "subsec", [] =>
+      if p.nsec = 0 then .ok (.int 0) else .error (.outOfModel "Time#subsec with a fractional second (a Rational)")
+    | "to_f", [] => toFloat (ns / TimeOps.nsPerSec) p.nsec
+    | "utc?", [] | "gmt?", [] => .ok (.bool utc)
+    | "zone", [] => needUtc (.str "UTC")
+    | "utc_offset", [] | "gmt_offset", [] | "gmtoff", [] => needUtc (.int 0)
+    | "dst?", [] | "isdst", [] => needUtc (.bool false)
+    -- `utc`・`gmtime` は受け手を書き換える。UTC の値ならそのまま、そうでなければ（`harness/ast.rb` が受け手が変数でないときは
+    -- `%getutc` に読むので）受け手を書き換える呼び出しは対象外
+    | "utc", [] | "gmtime", [] =>
+      if utc then .ok t else .error (.outOfModel s!"Time#{g} that changes the receiver to UTC")
+    | "getutc", [] | "getgm", [] | "%getutc", [] => .ok (timeVal ns true)
+    | "to_s", [] => shown TimeOps.toS
+    | "inspect", [] => shown TimeOps.inspectStr
+    | "ctime", [] | "asctime", [] => shown TimeOps.ctimeStr
+    | "iso8601", [] | "xmlschema", [] => shown (fun p => TimeOps.xmlschemaStr p 0)
+    | "iso8601", [.int n] | "xmlschema", [.int n] =>
+      if n < 0 ∨ 100 < n then .error (.outOfModel s!"Time#{g} with {n} digits") else shown (fun p => TimeOps.xmlschemaStr p n.toNat)
+    | "floor", [.int n] | "ceil", [.int n] | "round", [.int n] =>
+      if n < 0 then .error (.exc "ArgumentError" "negative ndigits given")
+      else if 9 < n then .ok t
+      else .ok (timeVal (timeRoundNs g ns n.toNat) utc)
+    | "+", [.int k] => .ok (timeVal (ns + k * TimeOps.nsPerSec) utc)
+    | "+", [w] =>
+      match timeOf? w with
+      | some _ => .error (.exc "TypeError" "time + time?")
+      | none => .error (.outOfModel "Time#+ with an argument that is not an Integer")
+    | "-", [w] =>
+      match timeOf? w with
+      | some (ns2, _) =>
+        toFloat (ns / TimeOps.nsPerSec - ns2 / TimeOps.nsPerSec) (p.nsec - ns2 % TimeOps.nsPerSec)
+      | none =>
+        match w with
+        | .int k => .ok (timeVal (ns - k * TimeOps.nsPerSec) utc)
+        | _ => .error (.outOfModel "Time#- with an argument that is not an Integer or a Time")
+    | "<=>", [w] =>
+      match timeOf? w with
+      | some (ns2, _) => .ok (.int (match compare ns ns2 with | .lt => -1 | .eq => 0 | .gt => 1))
+      | none => .ok .nil
+    | "eql?", [w] =>
+      match timeOf? w with
+      | some (ns2, _) => .ok (.bool (decide (ns = ns2)))
+      | none => .ok (.bool false)
+    | _, _ => .error (.outOfModel s!"Time#{g} with {args.length} argument(s) is not in the semantics")
+
 /-- `evalSend` の残り。StopIteration の `result` と、`next` が使う内部のメソッド。ほかは意味論の対象外。
 `evalSend` の `match` に場合を足すと、その展開が重くなるので分けた。 -/
 def evalSendMore (mode : IntMode) : Value → String → List Value → Except Error Value
@@ -3238,6 +3403,10 @@ def evalSendMore (mode : IntMode) : Value → String → List Value → Except E
     | none => .error (.outOfModel s!"{c}.new with a message other than nil, a String, an Integer or a Symbol")
   | .nil, "%math", [.str f, v] => mathSend f v
   | .nil, "%math", .str f :: vs => mathSend2 f vs
+  -- docs/decisions/2026-12-16-time-utc.md: Time の作り方と、Time のメソッド（`timeMethods` の本体が `nil.%time("名前", self, …)` で呼ぶ）
+  | .nil, "%time_at", vs => timeAtE vs
+  | .nil, "%time_utc", vs => timeUtcE vs
+  | .nil, "%time", .str g :: t :: args => timeSend mode g t args
   -- `"iteration reached an end".%stop_iteration(r)` は、`result` が r の StopIteration を起こす（Enumerator#next の内部）
   | .str m, "%stop_iteration", [r] => .error (.exc "StopIteration" m r)
   -- docs/decisions/2026-12-04-arith-seq.md: Range の端と、端を含まないか
@@ -4158,7 +4327,7 @@ def binopD (mode : IntMode) (inv : String → List Value → St → Outcome Valu
   match v with
   | .ref "Set" _ => inv (methodKey "Set" op.name) [v, w] st
   -- Rational・Complex は自分のメソッド（docs/decisions/2026-12-15-rational-complex.md）
-  | .obj c _ => if c = "Rational" ∨ c = "Complex" then inv (methodKey c op.name) [v, w] st else binopO mode op v w st
+  | .obj c _ => if c = "Rational" ∨ c = "Complex" ∨ c = "Time" then inv (methodKey c op.name) [v, w] st else binopO mode op v w st
   | .ref c a =>
     match op.cmpName? with
     | some f =>
@@ -4291,7 +4460,9 @@ def putsLinesV? (h : Heap) : Nat → List Nat → Value → Option (List String)
     -- Struct は `to_s`（= `inspect`）を1行
     | .ref c a => if (structMembersH h c).isSome then (inspectTop? h (.ref c a)).map (fun t => [t]) else none
     -- Rational・Complex は `to_s` を1行
-    | .obj c fs => if c = "Rational" ∨ c = "Complex" then (numObjToS? (.obj c fs)).map (fun t => [t]) else none
+    | .obj c fs =>
+      if c = "Rational" ∨ c = "Complex" then (numObjToS? (.obj c fs)).map (fun t => [t])
+      else (timeToS? (.obj c fs)).map (fun t => [Value.str t |>.putsLine])
     | v => if v.isObj then none else some [v.putsLine]
 
 /-- `puts v` の行。 -/
@@ -4311,7 +4482,7 @@ def objToS? (h : Heap) : Value → Option String
   -- Struct の `to_s` は `inspect` と同じ
   | .ref c a => if (structMembersH h c).isSome then inspectTop? h (.ref c a) else none
   -- Rational・Complex（`1/3`・`1+2i`）
-  | .obj c fs => numObjToS? (.obj c fs)
+  | .obj c fs => (numObjToS? (.obj c fs)).orElse (fun _ => timeToS? (.obj c fs))
   | _ => none
 
 /-- `ary.count(x)`: 要素 `e` ごとに `e == x` を左から評価し、真の数を数える（CRuby の `rb_ary_count` は `rb_equal(e, x)`）。
@@ -9384,6 +9555,25 @@ def intRatMethods : Methods :=
    -- `harness/ast.rb` は Rational・Complex を使うプログラムの `-x` を `x.-@` に読む
    enumMethod "Integer" "-@" [] [] (.neg .self), enumMethod "Float" "-@" [] [] (.neg .self)]
 
+/-! ### Time の本体（docs/decisions/2026-12-16-time-utc.md。`timeSend`）。比較は Comparable の本体（`<=>` から） -/
+def timeMethods : Methods :=
+  let tm (f : String) (ps : List String) : MethodDef :=
+    enumMethod "Time" f ps [] (.send .nil "%time" (.str f :: .self :: ps.map .var))
+  let tmd (f : String) : MethodDef :=
+    enumMethod "Time" f ["%x"] [.int 0] (.send .nil "%time" [.str f, .self, .var "%x"])
+  let s (f : String) : Expr := .send .self f []
+  [tm "year" [], tm "mon" [], tm "month" [], tm "day" [], tm "mday" [], tm "hour" [], tm "min" [], tm "sec" [],
+   tm "wday" [], tm "yday" [], tm "sunday?" [], tm "monday?" [], tm "tuesday?" [], tm "wednesday?" [], tm "thursday?" [],
+   tm "friday?" [], tm "saturday?" [], tm "to_i" [], tm "tv_sec" [], tm "usec" [], tm "tv_usec" [], tm "nsec" [],
+   tm "tv_nsec" [], tm "subsec" [], tm "to_f" [], tm "utc?" [], tm "gmt?" [], tm "zone" [], tm "utc_offset" [],
+   tm "gmt_offset" [], tm "gmtoff" [], tm "dst?" [], tm "isdst" [], tm "utc" [], tm "gmtime" [], tm "getutc" [],
+   tm "getgm" [], tm "%getutc" [], tm "to_s" [], tm "inspect" [], tm "ctime" [], tm "asctime" [],
+   tmd "iso8601", tmd "xmlschema", tmd "floor", tmd "ceil", tmd "round",
+   tm "+" ["%x"], tm "-" ["%x"], tm "<=>" ["%x"], tm "eql?" ["%x"],
+   enumMethod "Time" "to_a" [] []
+     (.arr [s "sec", s "min", s "hour", s "day", s "mon", s "year", s "wday", s "yday", s "isdst", s "zone"])] ++
+  comparableMethods "Time"
+
 /-- Rational・Complex の表（自分のメソッドが先で、Rational の `<` などは Comparable の本体）。 -/
 def ratCpxTable : Methods :=
   ratMethods ++ comparableMethods "Rational" ++ cpxMethods ++ intRatMethods
@@ -9412,7 +9602,9 @@ def builtinEnumTable : Methods :=
     -- Set（docs/decisions/2026-12-14-set.md）
     setTable ++
     -- Rational・Complex（docs/decisions/2026-12-15-rational-complex.md）
-    ratCpxTable
+    ratCpxTable ++
+    -- Time（docs/decisions/2026-12-16-time-utc.md）
+    timeMethods
 
 /-- 名前 `f` の呼び出し先を組み込みのクラスの Enumerable の本体から探す。`blockName g` の形ならブロックつき（`true`）。 -/
 def builtinEnumTarget? (f : String) : Option (MethodDef × Bool) :=
