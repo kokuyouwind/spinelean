@@ -72,7 +72,7 @@ module SpinelAst
              dump dedup encode encode! scrub scrub! valid_encoding? grapheme_clusters append_as_bytes unpack unpack1 encoding
              ascii_compatible? dummy?
              match source options casefold? fixed_encoding? names named_captures pre_match post_match captures timeout
-             offset byteoffset match_length string regexp
+             offset byteoffset bytebegin byteend match_length string regexp
              arity lambda? parameters curry to_proc yield].freeze
   # `to_a` をつけた形だけを読む Enumerator のメソッド
   SLICE_WHEN = %w[chunk_while slice_when chunk].freeze
@@ -271,7 +271,7 @@ module SpinelAst
                    rpartition scan strip! lstrip! rstrip! chomp! chop! capitalize! swapcase! squeeze! delete_prefix! delete_suffix!
                    delete! tr! tr_s! sub! gsub! reverse! succ! next! slice! each_byte each_codepoint each_line
                    dump dedup encode scrub valid_encoding? []= append_as_bytes encode! scrub! grapheme_clusters
-                   each_grapheme_cluster match unpack unpack1]
+                   each_grapheme_cluster match unpack unpack1 to_r]
   }.freeze
   # 意味論が組み込みの値に持つメソッドの名前の全部: レシーバつきの呼び出しとして読む名前（下の call の最後の分かれ目と block_call）と、
   # 開ける組み込みのクラスのメソッド（OPEN_CLASSES。SENDS にない succ・pred は、同じ名前のメンバーを持つクラスがファイルにあるときに

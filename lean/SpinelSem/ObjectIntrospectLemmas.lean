@@ -21,19 +21,22 @@ variable {ms : Methods} {st : St} {c h : String} {a : Nat}
 theorem respond_to_defined {d : MethodDef} (hk : hashObjKeyOk st.heap c = true) (hp : '%' ∉ h.toList)
     (hi : h ≠ "initialize") (hf : ms.find? (methodKey c h) = some d) :
     objIntrospect ms (methodKey c "respond_to?") [.ref c a, .sym h] st = some (.inl (.ok (.bool true), st)) := by
-  simp [objIntrospect, hk, hp, hi, hf]
+  have hd : methodKey c "respond_to?" ≠ methodKey c digOn := by simp [methodKey, digOn]
+  simp [objIntrospect, Value.className, hk, hp, hi, hf, hd]
 
 theorem respond_to_undefined (hk : hashObjKeyOk st.heap c = true) (hp : '%' ∉ h.toList)
     (hi : h ≠ "initialize") (hf : ms.find? (methodKey c h) = none) (hn : isMethodName h = true)
     (ht : h ∉ topReservedNames) (hc : "Comparable" ∉ includedH st.heap c) (he : "Enumerable" ∉ includedH st.heap c) :
     objIntrospect ms (methodKey c "respond_to?") [.ref c a, .sym h] st = some (.inl (.ok (.bool false), st)) := by
-  simp [objIntrospect, hk, hp, hi, hf, hn, ht, hc, he]
+  have hd : methodKey c "respond_to?" ≠ methodKey c digOn := by simp [methodKey, digOn]
+  simp [objIntrospect, Value.className, hk, hp, hi, hf, hn, ht, hc, he, hd]
 
 theorem send_target {d : MethodDef} {rest : List Value} (hk : hashObjKeyOk st.heap c = true) (hp : '%' ∉ h.toList)
     (hi : h ≠ "initialize") (hf : ms.find? (methodKey c h) = some d) :
     objIntrospect ms (methodKey c "__send__") (.ref c a :: .sym h :: rest) st = some (.inr (d, .ref c a :: rest)) := by
   have h1 : methodKey c "__send__" ≠ methodKey c "respond_to?" := by simp [methodKey]
-  simp [objIntrospect, hk, hp, hi, hf, h1]
+  have hd : methodKey c "__send__" ≠ methodKey c digOn := by simp [methodKey, digOn]
+  simp [objIntrospect, Value.className, hk, hp, hi, hf, h1, hd]
 
 /-- `v.__send__(:m, ...)` は `v.m(...)` と同じ: クラスが `__send__` を表に持たない（`reservedMethodNames` が定義させない）とき、
 `C#__send__` の呼び出しは `C#m` の呼び出しと同じ結果になる。 -/
@@ -53,7 +56,8 @@ theorem ivar_defined_heap {x : String} {fs : List (String × Value)} (hk : hashO
   have h1 : methodKey c "%ivar_defined" ≠ methodKey c "respond_to?" := by simp [methodKey]
   have h2 : methodKey c "%ivar_defined" ≠ methodKey c "__send__" := by simp [methodKey]
   have h3 : methodKey c "%ivar_defined" ≠ methodKey c "send" := by simp [methodKey]
-  simp [objIntrospect, hk, hfs, h1, h2, h3]
+  have hd : methodKey c "%ivar_defined" ≠ methodKey c digOn := by simp [methodKey, digOn]
+  simp [objIntrospect, Value.className, hk, hfs, h1, h2, h3, hd]
 
 /-! ## オブジェクトのキー -/
 

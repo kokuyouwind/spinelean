@@ -15,6 +15,7 @@ import SpinelSem.StrBlockOps
 import SpinelSem.StrQueryOps
 import SpinelSem.StrEditOps
 import SpinelSem.StrMiscOps
+import SpinelSem.StrToROps
 import SpinelSem.RegexOps
 
 namespace SpinelSem
@@ -1544,7 +1545,7 @@ def mdNth (s : String) (caps : ReCaps) (i : Int) : Value :=
 /-- 組を名前（String・Symbol）で指すメソッドの引数を番号にする（CRuby の `namev_to_backref_number`）。ない名前は IndexError。
 ほかの引数はそのまま。 -/
 def mdNameArgs (names : List String) (g : String) (args : List Value) : Except Error (List Value) :=
-  if !["[]", "begin", "end", "match", "match_length", "offset", "byteoffset"].contains g then .ok args else
+  if !["[]", "begin", "end", "match", "match_length", "offset", "byteoffset", "bytebegin", "byteend"].contains g then .ok args else
   let byName (nm : String) : Except Error (List Value) :=
     match reNameIdx names nm with
     | some g => .ok [.int g]
@@ -1566,6 +1567,9 @@ def rxSend (g : String) (re : Value) (args : List Value) : Except Error Value :=
   | some (_, o), "options", [] => .ok (.int o)
   | some (_, o), "casefold?", [] => .ok (.bool (reOptHas o 1))
   | some _, "fixed_encoding?", [] => .ok (.bool false)
+  -- 固定のエンコーディングを持たない（`fixed_encoding?` が偽の）正規表現の中身は ASCII なので US-ASCII（`rb_reg_initialize`）
+  | some (src, _), "encoding", [] =>
+    if isAscii src then .ok (encodingVal "US-ASCII") else .error (.outOfModel "Regexp#encoding of a non-ASCII source")
   | some _, "==", [x] | some _, "eql?", [x] => .ok (.bool (decide (re = x)))
   -- 引数を省いた印（`reNoArgE`）
   | _, "%none", [] => .ok reNoArg
@@ -1591,10 +1595,11 @@ def mdSend (g : String) (md : Value) (args : List Value) : Except Error Value :=
     | "string", [] => .ok (.str s)
     | "regexp", [] => .ok re
     | "size", [] | "length", [] => .ok (.int caps.length)
-    | "begin", [.int n] => (mdIdx caps n).map (fun g => match capAt caps g with
+    -- 対象の文字列は ASCII だけなので、バイトの位置は文字の位置と同じ（`byteoffset` と同じ）
+    | "begin", [.int n] | "bytebegin", [.int n] => (mdIdx caps n).map (fun g => match capAt caps g with
         | some (b, _) => .int b
         | none => .nil)
-    | "end", [.int n] => (mdIdx caps n).map (fun g => match capAt caps g with
+    | "end", [.int n] | "byteend", [.int n] => (mdIdx caps n).map (fun g => match capAt caps g with
         | some (_, e) => .int e
         | none => .nil)
     | "match", [.int n] => (mdIdx caps n).map (mdGroup s caps)
@@ -3078,7 +3083,7 @@ def strToF (s : String) : Except Error Value :=
 
 /-- 数を返す String のメソッド（docs/decisions/2026-12-12-string-edits.md）。Spinel は int64 なので、収まらない値は Spinel モードで
 意味論の対象外。 -/
-def strNumNames : List String := ["hex", "oct", "to_i", "sum", "to_f"]
+def strNumNames : List String := ["hex", "oct", "to_i", "sum", "to_f", "to_r"]
 
 /-- `hex`・`oct`・`to_i(base)`・`sum`（bignum.c の `rb_int_parse_cstr`、string.c の `rb_str_sum`）。 -/
 def strNumSend (mode : IntMode) (s : String) (f : String) (vs : List Value) : Except Error Value :=
@@ -3102,6 +3107,14 @@ def strNumSend (mode : IntMode) (s : String) (f : String) (vs : List Value) : Ex
   | "sum", [.int b] => fit (sumBits b)
   -- docs/decisions/2026-12-14-kernel-conversions-more.md
   | "to_f", [] => strToF s
+  -- docs/decisions/2026-12-16-struct-string-more.md: `to_r`（`parse_rat`。`StrToROps.lean`）。Spinel の Rational は int64 の組
+  | "to_r", [] => match strToRat cs with
+    | .ok n d => match mode with
+      | .cruby => .ok (ratObj n d)
+      | .spinel => if n.natAbs < 2 ^ 31 ∧ d < 2 ^ 31 then .ok (ratObj n d)
+        else .error (.outOfModel "String#to_r of a Rational that does not fit Spinel's int64 pair")
+    | .zeroDiv => .error (.exc "ZeroDivisionError" "divided by 0")
+    | .oom => .error (.outOfModel "String#to_r with an exponent that is too large")
   | f, vs => evalUnary (.str s) f vs
 
 /-- nil・true・false のメソッドの続き（docs/decisions/2026-12-12-hash-methods.md）: `&`・`|`・`^`・`===` と nil の `to_i`・`to_f`。 -/
@@ -3439,7 +3452,11 @@ def evalSendMore (mode : IntMode) : Value → String → List Value → Except E
   | .nil, f, vs =>
     -- `nil =~ x` は nil（`NilClass#=~`）
     if f = "%tilde" ∧ vs.length = 1 then .ok .nil
-    else if nilBoolQueryNames.contains f then nilSendMore f vs else evalUnary .nil f vs
+    else if nilBoolQueryNames.contains f then nilSendMore f vs
+    -- `to_r`・`rationalize`（引数は使わない）・`to_c`（CRuby 4.0.4 の `nilclass_to_r`・`nilclass_rationalize`・`nilclass_to_c`）
+    else if f = "to_r" ∧ vs = [] ∨ f = "rationalize" ∧ vs.length ≤ 1 then .ok (ratObj 0 1)
+    else if f = "to_c" ∧ vs = [] then .ok (.obj "Complex" [("@im", .int 0), ("@re", .int 0)])
+    else evalUnary .nil f vs
   | .bool b, f, vs => if nilBoolQueryNames.contains f && f != "to_i" && f != "to_f" then boolSendMore b f vs
     else evalUnary (.bool b) f vs
   | v, f, vs => evalUnary v f vs
@@ -3614,6 +3631,8 @@ def builtinMethodNames : String → List String
       "**"]
   | "String" => ["initialize", "length", "[]", "to_i", "inspect", "to_s", "ord", "empty?", "include?", "reverse", "upcase",
       "downcase", "to_sym", "split", "chars",
+      -- docs/decisions/2026-12-16-struct-string-more.md
+      "to_r",
       -- `succ`・`next`（ブロックつきの `upto` は `stepMoreO`、ブロックなしの `upto` は `primEnumrNames`）
       "succ", "next",
       -- `format(fmt, ...)` を読んだ形（`%` を含む名前は Ruby では定義できない）
@@ -8704,17 +8723,21 @@ def hashTransformKeysBangM : MethodDef :=
                   (.seq (.send .self "[]=" [.var enumY, assocValE]) (.send (.var enumR) "[]=" [.var enumY, .nil])))))
             .self))))
 
+/-- `rb_hash_set_pair`: `ws` をブロックに渡した値が配列でなければ TypeError、長さが 2 でなければ ArgumentError。キーと値を
+`%r` の Hash に入れる（同じキーなら後の値）。`own` は TypeError のメッセージに名前を出してよい自分のクラス。 -/
+def setPairE (own : String) (ws : List Expr) : Expr :=
+  .seq (.assign enumY (.yield ws))
+    (.ite (.notOp (.isA (.var enumY) "Array"))
+      (.raiseC "TypeError" (.interp [.str "wrong element type ", builtinClassNameE own (.var enumY), .str " (expected array)"]))
+      (.ite (.binop .ne (.send (.var enumY) "length" []) (.int 2))
+        (.raiseC "ArgumentError" (.interp [.str "element has wrong array length (expected 2, was ",
+          .send (.var enumY) "length" [], .str ")"]))
+        (.send (.var enumR) "[]=" [.send (.var enumY) "[]" [.int 0], .send (.var enumY) "[]" [.int 1]])))
+
 /-- ブロックつきの `to_h`（`rb_hash_to_h_block`・`rb_hash_set_pair`）: 組ごとにキーと値の2つをブロックに渡し、その値が配列でなければ
 TypeError、長さが 2 でなければ ArgumentError。キーと値を新しい Hash に入れる（同じキーなら後の値）。 -/
 def hashToHBlkM : MethodDef :=
-  enumMethod "Hash" "to_h" [] [] (enumNeedBlockE "to_h" (enumFoldE (.hash [.nil])
-    (.seq (.assign enumY (.yield [assocKeyE, assocValE]))
-      (.ite (.notOp (.isA (.var enumY) "Array"))
-        (.raiseC "TypeError" (.interp [.str "wrong element type ", builtinClassNameE "Hash" (.var enumY), .str " (expected array)"]))
-        (.ite (.binop .ne (.send (.var enumY) "length" []) (.int 2))
-          (.raiseC "ArgumentError" (.interp [.str "element has wrong array length (expected 2, was ",
-            .send (.var enumY) "length" [], .str ")"]))
-          (.send (.var enumR) "[]=" [.send (.var enumY) "[]" [.int 0], .send (.var enumY) "[]" [.int 1]]))))))
+  enumMethod "Hash" "to_h" [] [] (enumNeedBlockE "to_h" (enumFoldE (.hash [.nil]) (setPairE "Hash" [assocKeyE, assocValE])))
 
 /-- Hash の Enumerable のメソッドの続きと、Hash が自分で定義するブロックつきのメソッド。`min`・`max` は Enumerable の本体
 （`enumerableMethods`）のまま。表の最後に置く（`builtinEnumTable`）。 -/
@@ -8922,7 +8945,7 @@ def regexpMethods : Methods :=
   let rx (f : String) (ps : List String) : MethodDef := enumMethod "Regexp" f ps [] (reGateE "%rx" f ps)
   let isNil : Expr := .binop .eq (.var "%s") .nil
   let matchE : Expr := .ite isNil .nil (.send reSubjE "%re_match" [.self, .var "%p"])
-  [rx "source" [], rx "to_s" [], rx "inspect" [], rx "options" [], rx "casefold?" [], rx "fixed_encoding?" [],
+  [rx "source" [], rx "to_s" [], rx "inspect" [], rx "options" [], rx "casefold?" [], rx "fixed_encoding?" [], rx "encoding" [],
    rx "==" ["%x"], rx "eql?" ["%x"],
    -- ブロックつきの `match` は、当たれば MatchData をブロックに渡してその値、当たらなければ nil（CRuby 4.0.4 の `rb_reg_match_m`）
    enumMethod "Regexp" "match" ["%s", "%p"] [.int 0]
@@ -8947,7 +8970,7 @@ def matchDataMethods : Methods :=
   let md (f : String) (ps : List String) : MethodDef := enumMethod "MatchData" f ps [] (reGateE "%md" f ps)
   let mda (f : String) (ps : List String) : MethodDef := enumMethod "MatchData" f ps [] (reGateE "%md_arr" f ps)
   [enumMethod "MatchData" "[]" ["%i", "%l"] [reNoArgE] (reGateE "%re_alloc" "md_aref" ["%i", "%l"]), md "to_s" [], md "pre_match" [], md "post_match" [], md "string" [], md "regexp" [], md "size" [],
-   md "length" [], md "begin" ["%i"], md "end" ["%i"], md "match" ["%i"], md "match_length" ["%i"], md "inspect" [],
+   md "length" [], md "begin" ["%i"], md "end" ["%i"], md "bytebegin" ["%i"], md "byteend" ["%i"], md "match" ["%i"], md "match_length" ["%i"], md "inspect" [],
    md "==" ["%x"], md "eql?" ["%x"],
    mda "captures" [], mda "deconstruct" [], mda "to_a" [], mda "offset" ["%i"], mda "byteoffset" ["%i"], mda "names" [],
    enumMethod "MatchData" "values_at" ["%a", "%b", "%c"] [reNoArgE, reNoArgE, reNoArgE]
@@ -9699,6 +9722,9 @@ def topReservedNames : List String :=
    "to_regexp", "to_s", "to_str", "to_sym", "trace_var", "trap", "true", "undef", "unless", "until", "untrace_var",
    "using", "warn", "when", "while", "yield", "yield_self"]
 
+/-- Struct の `dig` が、選んだメンバーの値に続きの引数を渡すときの内部のメソッドの名前（`objIntrospect`）。 -/
+def digOn : String := "%dig"
+
 /-- ユーザーのクラスのオブジェクトに呼んだ、Object が持つメソッドのうち意味論が決めるもの（docs/decisions/2026-12-16-object-introspect.md）。
 メソッド表に `C#f` が見つからなかったとき（`invokeO`）に、受け手 `v`（1つ目の引数）が Struct・Data でないユーザーのクラス `C` の
 オブジェクトなら見る。`respond_to?`・`__send__`・`send` はクラスに定義できない名前（`reservedMethodNames`）なので、ユーザーの
@@ -9712,6 +9738,9 @@ def topReservedNames : List String :=
 - `%ivar_defined(x)`（`harness/ast.rb` が `defined?(@x)` を `self.%ivar_defined("@x")` に読む）: インスタンス変数 `x` に代入して
   いれば `"instance-variable"`、なければ nil
 
+- `%dig(...)`（`digOn`。受け手はどの値でもよい）: クラスに `dig` があればそれを呼び、なければ TypeError「C does not have #dig method」
+  （`method_missing`・`respond_to?` はクラスに定義できないので、CRuby の `rb_check_funcall` と同じ）
+
 すぐ決まる結果は `.inl`。 -/
 def objIntrospect (ms : Methods) (f : String) (vs : List Value) (st : St) :
     Option (Outcome Value ⊕ (MethodDef × List Value)) :=
@@ -9724,6 +9753,13 @@ def objIntrospect (ms : Methods) (f : String) (vs : List Value) (st : St) :
   match vs with
   | [] => none
   | v :: args =>
+    -- `v.%dig(...)`（Struct の `dig` が続きを渡す形。CRuby の `rb_obj_dig` の `rb_check_funcall_with_hook`）: クラスに `dig` が
+    -- あれば呼び、なければ TypeError
+    if f = methodKey v.className digOn then
+      match ms.find? (methodKey v.className "dig") with
+      | some d => some (.inr (d, v :: args))
+      | none => some (.inl (.error (.exc "TypeError" s!"{v.className} does not have #dig method"), st))
+    else
     -- 受け手のクラス c と、受け手のインスタンス変数の表（ヒープのオブジェクトは番地から引く）
     let obj : Option (String × Option (List (String × Value))) := match v with
       | .obj c fs => some (c, some fs)
@@ -10548,6 +10584,9 @@ def negO (mode : IntMode) (v : Value) (st : St) : Outcome Value :=
 @[simp] theorem negO_float (mode : IntMode) (x : Float.Model) (st : St) :
     negO mode (.float x) st = liftE st (evalNeg mode (.float x)) := rfl
 
+/-- 書き換えできる String への、ブロックなしで Enumerator を作る呼び出し（`strRefSendO`）。 -/
+def strRefEnumrNames : List String := ["each_line", "each_char", "upto"]
+
 /-- 書き換えできる String（番地 `a`）への呼び出し。`+s` は自分、`strOwnNames` は `strOwnO`。String を開いて足したメソッドは
 自分（参照）を `self` にして呼ぶ。ほかの組み込みのメソッドは、自分と引数をいまの中身にして `.str` と同じに呼ぶ。 -/
 def strRefSendO (mode : IntMode) (inv : String → List Value → St → Outcome Value) (a : Nat) (f : String)
@@ -10562,10 +10601,10 @@ def strRefSendO (mode : IntMode) (inv : String → List Value → St → Outcome
     | some s =>
       if strOwnNames.contains f then strOwnO a s f vs (vs.map (strDeref st.heap)) st
       else strSendO mode inv s f (vs.map (strDeref st.heap)) st
-  -- ブロックなしの `each_char`・`upto`（Enumerator。Ruby はあとで回すときの中身を読む）は意味論の対象外
-  -- ブロックなしの `each_line` は Enumerator（受け手の参照を覚え、回すときに中身を写して読む。CRuby の `rb_str_enumerate_lines` も
-  -- 呼ばれたときの中身の複製を読む。docs/decisions/2026-12-16-struct-regexp-string-rest.md）
-  else if isReservedOpen "String" f = true ∧ f ≠ "each_line" then
+  -- ブロックなしの `each_line`・`each_char`・`upto` は Enumerator（受け手の参照を覚え、回すときに中身を写して読む。CRuby の
+  -- `rb_str_enumerate_lines`・`rb_str_enumerate_chars` も回すときの中身の複製を読み、`rb_str_upto_each` は始まりを複製する。
+  -- docs/decisions/2026-12-16-struct-regexp-string-rest.md、2026-12-16-struct-string-more.md）
+  else if isReservedOpen "String" f = true ∧ strRefEnumrNames.contains f = false then
     (.error (.outOfModel s!"String#{f} without a block on a mutable String"), st)
   else inv (methodKey "String" f) (.ref "String" a :: vs) st
 
@@ -11397,6 +11436,15 @@ def reGsubBlkO (blk : List Value → St → Outcome Value) (bound : Nat) (all : 
       | none => oom
   | none => oom
 
+/-- ブロックつきの `s.match(pat, ...)`（CRuby 4.0.4 の `rb_str_match_m`）: 当たれば MatchData を1つブロックに渡してその値、当たらなければ
+ブロックを呼ばずに nil。MatchData は呼んだときの中身の複製を持つ。 -/
+def strMatchBlkO (blk : List Value → St → Outcome Value) (bound : Nat) (s : String) (vs : List Value) (st : St) :
+    Outcome Value :=
+  match reStrSend s "match" vs with
+  | .ok .nil => (.ok .nil, st)
+  | .ok m => catchBrkO (blockLoop blk (itemNext [m]) 0 bound st) (fun ws st' => (.ok (ws.headD .nil), st'))
+  | .error e => (.error e, st)
+
 /-- `blockSendO`・`stepMoreO`・`hashBangSendO` のほかの場合に当てはまらない呼び出しのうち、書き換えのない String のブロックつきの
 メソッド（`strBlockItems` と `gsub`・`sub`）。ほかは意味論の対象外。 -/
 def strValBlockO (blk : List Value → St → Outcome Value) (bound : Nat) (v : Value) (f : String) (vs : List Value)
@@ -11408,6 +11456,7 @@ def strValBlockO (blk : List Value → St → Outcome Value) (bound : Nat) (v : 
   | .str s, "sub", [.obj "Regexp" fs] => reGsubBlkO blk bound false s (.obj "Regexp" fs) st
   -- docs/decisions/2026-12-15-string-unpack.md: ブロックつきの `unpack` は値を順に渡して nil
   | .str s, "unpack", [.str t] => strItemsO blk bound .nil "unpack" (strUnpackItems s t) st
+  | .str s, "match", vs => strMatchBlkO blk bound s vs st
   | .str s, f, vs => strItemsO blk bound v f (strBlockItems s f vs) st
   | v, f, vs => (.error (.outOfModel s!"{v.className}#{f} with a block and {vs.length} argument(s) is not in the semantics"), st)
 
@@ -11751,6 +11800,7 @@ def strBlockO (blk : List Value → St → Outcome Value) (bound : Nat) (a : Nat
     match strDeref st.heap e with
     | .str e => strUptoO blk bound (.ref "String" a) s (some e) x.truthy st
     | _ => (.error (.outOfModel "String#upto with an argument that is not a String"), st)
+  | "match", vs, some s => strMatchBlkO blk bound s (vs.map (strDeref st.heap)) st
   | f, vs, some s =>
     match strSnapItems s f vs with
     | some ys => catchBrkO (blockLoop blk (itemNext ys) 0 bound st) (fun _ st' => (.ok (.ref "String" a), st'))
@@ -12584,10 +12634,13 @@ def ClassDef.toMethods (cd : ClassDef) : Methods :=
 /-- `Data#with` のキーワード引数を受け取る引数の名前。 -/
 def withKw : String := "%kw"
 
-/-- Struct・Data の `to_h`: メンバーの Symbol をキーにした新しい Hash。ブロックつきは意味論の対象外。 -/
+/-- Struct・Data の `to_h`: メンバーの Symbol をキーにした新しい Hash。ブロックつきは、メンバーごとに名前の Symbol と値の2つを
+ブロックに渡し、その値の組を入れる（CRuby 4.0.4 の `rb_struct_to_h` の `rb_hash_set_pair`。値はブロックを呼ぶときに読む）。 -/
 def structToH (c : String) (xs : List String) : MethodDef :=
   { name := methodKey c "to_h", params := [selfKey],
-    body := .ite .blockGiven (outOfModelE "to_h with a block")
+    body := .ite .blockGiven
+      (.seq (.assign enumR (.hash [.nil]))
+        (xs.foldr (fun x b => .seq (setPairE c [.sym x, .ivar ("@" ++ x)]) b) (.var enumR)))
       (.hash (.nil :: xs.flatMap (fun x => [.sym x, .ivar ("@" ++ x)]))) }
 
 /-- Struct・Data の `members`: メンバーの Symbol の配列。 -/
@@ -12631,15 +12684,22 @@ def structDigArgs : List (String × String) := [("%d1", "%o1"), ("%d2", "%o2"), 
 
 /-- Struct の `dig(k, *rest)`（CRuby 4.0.4 の `rb_struct_dig` → `rb_obj_dig`。docs/decisions/2026-12-16-struct-regexp-string-rest.md）:
 `k` で選んだメンバー（`rb_struct_lookup`: メンバーにない名前と範囲の外の Integer は nil）を `%v` にし、残りの引数がなければ `%v`、
-`%v` が nil なら nil、ほかは `%v.dig(残り)`（Hash・Array・Struct の `dig` は同じ手順を続ける）。残りの引数は3つまで
+`%v` が nil なら nil、ほかは `%v.dig(残り)`（Hash・Array・Struct の `dig` は同じ手順を続ける。`dig` を持たない値は TypeError）。残りの引数は3つまで
 （多すぎる・足りない引数は `variadicArityTag` で意味論の対象外）。 -/
 def structDigM (c : String) (xs : List String) : MethodDef :=
   let v := Expr.var structV
   let rest : List Expr := structDigArgs.map (fun (d, _) => .var d)
+  -- Array・Hash は組み込みの `dig`、`dig` を定義できない Symbol・true・false・Range・Proc は TypeError、ほかは `digOn`
+  -- （クラスの `dig` を呼ぶか TypeError。`objIntrospect`）
+  let next (ws : List Expr) : Expr :=
+    .ite (.orOp (.isA v "Array") (.isA v "Hash")) (.send v "dig" ws)
+      (["Symbol", "TrueClass", "FalseClass", "Range", "Proc"].foldr
+        (fun c r => .ite (.isA v c) (.raiseC "TypeError" (.str s!"{c} does not have #dig method")) r)
+        (.send v digOn ws))
   let tail : Expr :=
     .ite (.var "%o1") v (.ite (.binop .eq v .nil) .nil
-      (.ite (.var "%o2") (.send v "dig" (rest.take 1))
-        (.ite (.var "%o3") (.send v "dig" (rest.take 2)) (.send v "dig" rest))))
+      (.ite (.var "%o2") (next (rest.take 1))
+        (.ite (.var "%o3") (next (rest.take 2)) (next rest))))
   { name := methodKey c "dig", params := selfKey :: structK :: structDigArgs.map (·.1),
     defaults := structDigArgs.map (fun (_, o) => .seq (.assign o (.bool true)) .nil),
     body := .seq (.assign structV (structPickWithE xs (fun x => .ivar ("@" ++ x)) .nil .nil .nil "Struct#dig")) tail,
