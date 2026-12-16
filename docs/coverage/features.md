@@ -7,7 +7,7 @@
 | | 割合 | | 🟢 | 🟡 | 🔴 | ⚪ |
 | --- | ---: | --- | ---: | ---: | ---: | ---: |
 | 文法要素 | 79.3% | `████████░░` | 67 | 0 | 18 | 2 |
-| クラスとメソッド | 82.7% | `████████░░` | 1006 | 30 | 204 | 158 |
+| クラスとメソッド | 86.7% | `█████████░` | 1064 | 30 | 146 | 158 |
 
 ## 文法要素
 
@@ -210,7 +210,7 @@
 | Range | 98.0% | `██████████` | 69 | 2 | 0 | 4 |
 | NilClass | 75.0% | `████████░░` | 12 | 0 | 3 | 1 |
 | TrueClass | 100.0% | `██████████` | 6 | 0 | 0 | 1 |
-| Proc | 100.0% | `██████████` | 13 | 0 | 0 | 4 |
+| Proc | 94.4% | `█████████░` | 13 | 0 | 1 | 3 |
 | Kernel | 93.8% | `█████████░` | 8 | 1 | 0 | 0 |
 | Enumerator | 97.7% | `██████████` | 63 | 1 | 1 | 5 |
 | Struct | 82.1% | `████████░░` | 54 | 9 | 7 | 3 |
@@ -220,7 +220,7 @@
 | Complex | 88.6% | `█████████░` | 31 | 0 | 4 | 8 |
 | Rational | 98.4% | `██████████` | 58 | 1 | 0 | 3 |
 | Set | 99.2% | `██████████` | 105 | 1 | 0 | 3 |
-| Time | 0.0% | `░░░░░░░░░░` | 0 | 0 | 61 | 8 |
+| Time | 92.6% | `█████████░` | 58 | 0 | 3 | 8 |
 | StringIO | 0.0% | `░░░░░░░░░░` | 0 | 0 | 78 | 30 |
 | Math | 37.5% | `████░░░░░░` | 8 | 0 | 15 | 3 |
 | Marshal | 0.0% | `░░░░░░░░░░` | 0 | 0 | 2 | 0 |
@@ -228,7 +228,7 @@
 | Queue | 0.0% | `░░░░░░░░░░` | 0 | 0 | 2 | 12 |
 | ConditionVariable | — | `░░░░░░░░░░` | 0 | 0 | 0 | 4 |
 | Fiber | 0.0% | `░░░░░░░░░░` | 0 | 0 | 2 | 8 |
-| Thread | 0.0% | `░░░░░░░░░░` | 0 | 0 | 8 | 24 |
+| Thread | 0.0% | `░░░░░░░░░░` | 0 | 0 | 7 | 25 |
 
 <details><summary><b>Integer</b> 99.0% <code>██████████</code></summary>
 
@@ -983,7 +983,7 @@
 
 </details>
 
-<details><summary><b>Proc</b> 100.0% <code>██████████</code></summary>
+<details><summary><b>Proc</b> 94.4% <code>█████████░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -997,7 +997,7 @@
 | `lambda?` | 🟢 済 | 1 / 1 |  |
 | `parameters` | 🟢 済 | 1 / 1 |  |
 | `ruby2_keywords` | ⚪ Spinel で動かず | 0 / 0 | `p((x.ruby2_keywords).call(1))` Spinel: コンパイルできない: spinel: 1 refusal, nothing written |
-| `source_location` | ⚪ Spinel で動かず | 0 / 0 | `p(x.source_location)` Spinel: 出力が CRuby と違う |
+| `source_location` | 🔴 未 | 0 / 1 | `p(x.source_location)` 組み込みメソッド `source_location` は spinelean の Ruby にありません |
 | `to_proc` | 🟢 済 | 1 / 1 |  |
 | `to_s` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `call` | 🟢 済 | 2 / 2 |  |
@@ -1401,7 +1401,7 @@
 | `collect!` | 🟢 済 | 1 / 1 |  |
 | `collect_concat` | 🟢 済 | 1 / 1 |  |
 | `compact` | 🟢 済 | 1 / 1 |  |
-| `compare_by_identity` | ⚪ Spinel で動かず | 0 / 0 | `p(x.compare_by_identity)` Spinel: コンパイルできない: spinel: /home/user/spinelean/build/feature-probe/p1127_0.rb:1: a value  |
+| `compare_by_identity` | ⚪ Spinel で動かず | 0 / 0 | `p(x.compare_by_identity)` Spinel: コンパイルできない: spinel: /home/user/spinelean/build/feature-probe/p1128_0.rb:1: a value  |
 | `compare_by_identity?` | 🟢 済 | 1 / 1 |  |
 | `count` | 🟢 済 | 3 / 3 |  |
 | `cycle` | 🟢 済 | 2 / 2 |  |
@@ -1489,73 +1489,73 @@
 
 </details>
 
-<details><summary><b>Time</b> 0.0% <code>░░░░░░░░░░</code></summary>
+<details><summary><b>Time</b> 92.6% <code>█████████░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
-| `+` | 🔴 未 | 0 / 1 | `p(x + 2)` constant method Time.at |
-| `-` | 🔴 未 | 0 / 1 | `p(x - Time.at(100).utc)` constant method Time.at |
-| `<=>` | 🔴 未 | 0 / 1 | `p(x <=> Time.at(100).utc)` constant method Time.at |
-| `asctime` | 🔴 未 | 0 / 1 | `p(x.asctime)` constant method Time.at |
-| `ceil` | 🔴 未 | 0 / 2 | `p(x.ceil)` constant method Time.at |
-| `ctime` | 🔴 未 | 0 / 1 | `p(x.ctime)` constant method Time.at |
-| `day` | 🔴 未 | 0 / 1 | `p(x.day)` constant method Time.at |
+| `+` | 🟢 済 | 1 / 1 |  |
+| `-` | 🟢 済 | 1 / 1 |  |
+| `<=>` | 🟢 済 | 1 / 1 |  |
+| `asctime` | 🟢 済 | 1 / 1 |  |
+| `ceil` | 🟢 済 | 2 / 2 |  |
+| `ctime` | 🟢 済 | 1 / 1 |  |
+| `day` | 🟢 済 | 1 / 1 |  |
 | `deconstruct_keys` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `dst?` | 🔴 未 | 0 / 1 | `p(x.dst?)` constant method Time.at |
-| `eql?` | 🔴 未 | 0 / 1 | `p(x.eql?(Time.at(100).utc))` constant method Time.at |
-| `floor` | 🔴 未 | 0 / 2 | `p(x.floor)` constant method Time.at |
-| `friday?` | 🔴 未 | 0 / 1 | `p(x.friday?)` constant method Time.at |
-| `getgm` | 🔴 未 | 0 / 1 | `p(x.getgm)` constant method Time.at |
-| `getlocal` | 🔴 未 | 0 / 2 | `p(x.getlocal)` constant method Time.at |
-| `getutc` | 🔴 未 | 0 / 1 | `p(x.getutc)` constant method Time.at |
-| `gmt?` | 🔴 未 | 0 / 1 | `p(x.gmt?)` constant method Time.at |
-| `gmt_offset` | 🔴 未 | 0 / 1 | `p(x.gmt_offset)` constant method Time.at |
-| `gmtime` | 🔴 未 | 0 / 1 | `p(x.gmtime)` constant method Time.at |
-| `gmtoff` | 🔴 未 | 0 / 1 | `p(x.gmtoff)` constant method Time.at |
-| `hour` | 🔴 未 | 0 / 1 | `p(x.hour)` constant method Time.at |
-| `inspect` | 🔴 未 | 0 / 1 | `p(x.inspect)` constant method Time.at |
-| `isdst` | 🔴 未 | 0 / 1 | `p(x.isdst)` constant method Time.at |
-| `iso8601` | 🔴 未 | 0 / 2 | `p(x.iso8601)` constant method Time.at |
-| `localtime` | 🔴 未 | 0 / 2 | `p(x.localtime)` constant method Time.at |
-| `mday` | 🔴 未 | 0 / 1 | `p(x.mday)` constant method Time.at |
-| `min` | 🔴 未 | 0 / 1 | `p(x.min)` constant method Time.at |
-| `mon` | 🔴 未 | 0 / 1 | `p(x.mon)` constant method Time.at |
-| `monday?` | 🔴 未 | 0 / 1 | `p(x.monday?)` constant method Time.at |
-| `month` | 🔴 未 | 0 / 1 | `p(x.month)` constant method Time.at |
-| `nsec` | 🔴 未 | 0 / 1 | `p(x.nsec)` constant method Time.at |
-| `round` | 🔴 未 | 0 / 2 | `p(x.round)` constant method Time.at |
-| `saturday?` | 🔴 未 | 0 / 1 | `p(x.saturday?)` constant method Time.at |
-| `sec` | 🔴 未 | 0 / 1 | `p(x.sec)` constant method Time.at |
+| `dst?` | 🟢 済 | 1 / 1 |  |
+| `eql?` | 🟢 済 | 1 / 1 |  |
+| `floor` | 🟢 済 | 2 / 2 |  |
+| `friday?` | 🟢 済 | 1 / 1 |  |
+| `getgm` | 🟢 済 | 1 / 1 |  |
+| `getlocal` | 🔴 未 | 0 / 2 | `p(x.getlocal)` 組み込みメソッド `getlocal` は spinelean の Ruby にありません |
+| `getutc` | 🟢 済 | 1 / 1 |  |
+| `gmt?` | 🟢 済 | 1 / 1 |  |
+| `gmt_offset` | 🟢 済 | 1 / 1 |  |
+| `gmtime` | 🟢 済 | 1 / 1 |  |
+| `gmtoff` | 🟢 済 | 1 / 1 |  |
+| `hour` | 🟢 済 | 1 / 1 |  |
+| `inspect` | 🟢 済 | 1 / 1 |  |
+| `isdst` | 🟢 済 | 1 / 1 |  |
+| `iso8601` | 🟢 済 | 2 / 2 |  |
+| `localtime` | 🔴 未 | 0 / 2 | `p(x.localtime)` 組み込みメソッド `localtime` は spinelean の Ruby にありません |
+| `mday` | 🟢 済 | 1 / 1 |  |
+| `min` | 🟢 済 | 1 / 1 |  |
+| `mon` | 🟢 済 | 1 / 1 |  |
+| `monday?` | 🟢 済 | 1 / 1 |  |
+| `month` | 🟢 済 | 1 / 1 |  |
+| `nsec` | 🟢 済 | 1 / 1 |  |
+| `round` | 🟢 済 | 2 / 2 |  |
+| `saturday?` | 🟢 済 | 1 / 1 |  |
+| `sec` | 🟢 済 | 1 / 1 |  |
 | `strftime` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `subsec` | 🔴 未 | 0 / 1 | `p(x.subsec)` constant method Time.at |
-| `sunday?` | 🔴 未 | 0 / 1 | `p(x.sunday?)` constant method Time.at |
-| `thursday?` | 🔴 未 | 0 / 1 | `p(x.thursday?)` constant method Time.at |
-| `to_a` | 🔴 未 | 0 / 1 | `p(x.to_a)` constant method Time.at |
-| `to_f` | 🔴 未 | 0 / 1 | `p(x.to_f)` constant method Time.at |
-| `to_i` | 🔴 未 | 0 / 1 | `p(x.to_i)` constant method Time.at |
-| `to_r` | 🔴 未 | 0 / 1 | `p(x.to_r)` constant method Time.at |
-| `to_s` | 🔴 未 | 0 / 1 | `p(x.to_s)` constant method Time.at |
-| `tuesday?` | 🔴 未 | 0 / 1 | `p(x.tuesday?)` constant method Time.at |
-| `tv_nsec` | 🔴 未 | 0 / 1 | `p(x.tv_nsec)` constant method Time.at |
-| `tv_sec` | 🔴 未 | 0 / 1 | `p(x.tv_sec)` constant method Time.at |
-| `tv_usec` | 🔴 未 | 0 / 1 | `p(x.tv_usec)` constant method Time.at |
-| `usec` | 🔴 未 | 0 / 1 | `p(x.usec)` constant method Time.at |
-| `utc` | 🔴 未 | 0 / 1 | `p(x.utc)` constant method Time.at |
-| `utc?` | 🔴 未 | 0 / 1 | `p(x.utc?)` constant method Time.at |
-| `utc_offset` | 🔴 未 | 0 / 1 | `p(x.utc_offset)` constant method Time.at |
-| `wday` | 🔴 未 | 0 / 1 | `p(x.wday)` constant method Time.at |
-| `wednesday?` | 🔴 未 | 0 / 1 | `p(x.wednesday?)` constant method Time.at |
-| `xmlschema` | 🔴 未 | 0 / 2 | `p(x.xmlschema)` constant method Time.at |
-| `yday` | 🔴 未 | 0 / 1 | `p(x.yday)` constant method Time.at |
-| `year` | 🔴 未 | 0 / 1 | `p(x.year)` constant method Time.at |
-| `zone` | 🔴 未 | 0 / 1 | `p(x.zone)` constant method Time.at |
-| `<` | 🔴 未 | 0 / 1 | `p(x < Time.at(100).utc)` constant method Time.at |
-| `<=` | 🔴 未 | 0 / 1 | `p(x <= Time.at(100).utc)` constant method Time.at |
-| `==` | 🔴 未 | 0 / 1 | `p(x == Time.at(100).utc)` constant method Time.at |
-| `>` | 🔴 未 | 0 / 1 | `p(x > Time.at(100).utc)` constant method Time.at |
-| `>=` | 🔴 未 | 0 / 1 | `p(x >= Time.at(100).utc)` constant method Time.at |
-| `between?` | 🔴 未 | 0 / 1 | `p(x.between?(Time.at(100).utc, Time.at(100).utc))` constant method Time.at |
-| `clamp` | 🔴 未 | 0 / 1 | `p(x.clamp(Time.at(100).utc, Time.at(100).utc))` constant method Time.at |
+| `subsec` | 🟢 済 | 1 / 1 |  |
+| `sunday?` | 🟢 済 | 1 / 1 |  |
+| `thursday?` | 🟢 済 | 1 / 1 |  |
+| `to_a` | 🟢 済 | 1 / 1 |  |
+| `to_f` | 🟢 済 | 1 / 1 |  |
+| `to_i` | 🟢 済 | 1 / 1 |  |
+| `to_r` | 🔴 未 | 0 / 1 | `p(x.to_r)` 意味論の対象外 |
+| `to_s` | 🟢 済 | 1 / 1 |  |
+| `tuesday?` | 🟢 済 | 1 / 1 |  |
+| `tv_nsec` | 🟢 済 | 1 / 1 |  |
+| `tv_sec` | 🟢 済 | 1 / 1 |  |
+| `tv_usec` | 🟢 済 | 1 / 1 |  |
+| `usec` | 🟢 済 | 1 / 1 |  |
+| `utc` | 🟢 済 | 1 / 1 |  |
+| `utc?` | 🟢 済 | 1 / 1 |  |
+| `utc_offset` | 🟢 済 | 1 / 1 |  |
+| `wday` | 🟢 済 | 1 / 1 |  |
+| `wednesday?` | 🟢 済 | 1 / 1 |  |
+| `xmlschema` | 🟢 済 | 2 / 2 |  |
+| `yday` | 🟢 済 | 1 / 1 |  |
+| `year` | 🟢 済 | 1 / 1 |  |
+| `zone` | 🟢 済 | 1 / 1 |  |
+| `<` | 🟢 済 | 1 / 1 |  |
+| `<=` | 🟢 済 | 1 / 1 |  |
+| `==` | 🟢 済 | 1 / 1 |  |
+| `>` | 🟢 済 | 1 / 1 |  |
+| `>=` | 🟢 済 | 1 / 1 |  |
+| `between?` | 🟢 済 | 1 / 1 |  |
+| `clamp` | 🟢 済 | 1 / 1 |  |
 | `httpdate` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `rfc2822` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `rfc822` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
@@ -1812,7 +1812,7 @@
 | `run` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `set_trace_func` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `status` | 🔴 未 | 0 / 1 | `p(x.status)` block on a constant |
-| `stop?` | 🔴 未 | 0 / 1 | `p(x.stop?)` block on a constant |
+| `stop?` | ⚪ Spinel で動かず | 0 / 0 | `p(x.stop?)` Spinel: 出力が CRuby と違う |
 | `terminate` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `thread_variable?` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `thread_variable_get` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
