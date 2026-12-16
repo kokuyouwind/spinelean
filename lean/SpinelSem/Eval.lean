@@ -3174,7 +3174,7 @@ def timeRoundNs (g : String) (ns : Int) (n : Nat) : Int :=
   else (ns + unit / 2) / unit * unit
 
 /-- Time のメソッド。UTC でない値（`Time.at(n)` のまま）は、時刻帯に依らないメソッドだけ。 -/
-def timeSend (g : String) (t : Value) (args : List Value) : Except Error Value :=
+def timeSend (mode : IntMode) (g : String) (t : Value) (args : List Value) : Except Error Value :=
   match timeOf? t with
   | none => .error (.outOfModel s!"Time#{g} of a value that is not a Time")
   | some (ns, utc) =>
@@ -3186,11 +3186,21 @@ def timeSend (g : String) (t : Value) (args : List Value) : Except Error Value :
       else if TimeOps.yearShown p then .ok (.str (f p))
       else .error (.outOfModel s!"Time#{g} of a year outside 0..9999")
     let wd (i : Int) : Except Error Value := needUtc (.bool (decide (p.wday = i)))
-    let toFloat (d : Int) : Except Error Value :=
-      if d % TimeOps.nsPerSec = 0 then .ok (.float (intToFloat (d / TimeOps.nsPerSec)))
-      else if -9007199254740992 < d ∧ d < 9007199254740992 then
-        .ok (.float (intToFloat d / intToFloat TimeOps.nsPerSec))
-      else .error (.outOfModel s!"Time#{g} with a fractional second that a Float cannot hold exactly")
+    -- Float にする（`to_f`・Time どうしの `-`）。`secs`・`nsec` は秒とナノ秒の部分（`-` は引いたそのまま。nsec は負にもなる）。
+    -- CRuby（`rb_time_unmagnify_to_float`）: ナノ秒の合計が fixnum（±2^62）に収まり秒で割り切れれば秒を Float に、
+    -- そうでなければナノ秒の合計を Float にしてから 1e9 で割る（大きいときは二重に丸まる）。
+    -- Spinel（`sp_time_ns_to_f`）: 秒が ±4611686018 に収まれば合計を Float にして 1e9 で割る（割り切れても同じ）、
+    -- 外なら秒の Float にナノ秒の部分を 1e9 で割ったものを足す
+    let toFloat (secs nsec : Int) : Except Error Value :=
+      let d := secs * TimeOps.nsPerSec + nsec
+      match mode with
+      | .cruby =>
+        if d % TimeOps.nsPerSec = 0 ∧ -4611686018427387904 ≤ d ∧ d < 4611686018427387904 then
+          .ok (.float (intToFloat (d / TimeOps.nsPerSec)))
+        else .ok (.float (intToFloat d / intToFloat TimeOps.nsPerSec))
+      | .spinel =>
+        if -4611686018 < secs ∧ secs < 4611686018 then .ok (.float (intToFloat d / intToFloat TimeOps.nsPerSec))
+        else .ok (.float (intToFloat secs + intToFloat nsec / intToFloat TimeOps.nsPerSec))
     match g, args with
     | "year", [] => needUtc (.int p.year)
     | "mon", [] | "month", [] => needUtc (.int p.mon)
@@ -3212,7 +3222,7 @@ def timeSend (g : String) (t : Value) (args : List Value) : Except Error Value :
     | "nsec", [] | "tv_nsec", [] => .ok (.int p.nsec)
     | "subsec", [] =>
       if p.nsec = 0 then .ok (.int 0) else .error (.outOfModel "Time#subsec with a fractional second (a Rational)")
-    | "to_f", [] => toFloat ns
+    | "to_f", [] => toFloat (ns / TimeOps.nsPerSec) p.nsec
     | "utc?", [] | "gmt?", [] => .ok (.bool utc)
     | "zone", [] => needUtc (.str "UTC")
     | "utc_offset", [] | "gmt_offset", [] | "gmtoff", [] => needUtc (.int 0)
@@ -3239,7 +3249,8 @@ def timeSend (g : String) (t : Value) (args : List Value) : Except Error Value :
       | none => .error (.outOfModel "Time#+ with an argument that is not an Integer")
     | "-", [w] =>
       match timeOf? w with
-      | some (ns2, _) => toFloat (ns - ns2)
+      | some (ns2, _) =>
+        toFloat (ns / TimeOps.nsPerSec - ns2 / TimeOps.nsPerSec) (p.nsec - ns2 % TimeOps.nsPerSec)
       | none =>
         match w with
         | .int k => .ok (timeVal (ns - k * TimeOps.nsPerSec) utc)
@@ -3273,7 +3284,7 @@ def evalSendMore (mode : IntMode) : Value → String → List Value → Except E
   -- docs/decisions/2026-12-16-time-utc.md: Time の作り方と、Time のメソッド（`timeMethods` の本体が `nil.%time("名前", self, …)` で呼ぶ）
   | .nil, "%time_at", vs => timeAtE vs
   | .nil, "%time_utc", vs => timeUtcE vs
-  | .nil, "%time", .str g :: t :: args => timeSend g t args
+  | .nil, "%time", .str g :: t :: args => timeSend mode g t args
   -- `"iteration reached an end".%stop_iteration(r)` は、`result` が r の StopIteration を起こす（Enumerator#next の内部）
   | .str m, "%stop_iteration", [r] => .error (.exc "StopIteration" m r)
   -- docs/decisions/2026-12-04-arith-seq.md: Range の端と、端を含まないか

@@ -34,6 +34,7 @@ check-diff: int-query-check
 check-diff: int-times-check
 check-diff: kernel-conv-check
 check-diff: math-check
+check-diff: time-check
 check-diff: unpack-check
 check-diff: str-query-check
 check-diff: str-edit-check
@@ -152,6 +153,10 @@ float-more-check: $(LEAN_DEP)
 .PHONY: math-check
 math-check: $(LEAN_DEP)
 	$(CRUBY) harness/math_check.rb --seed 1 --count 300
+
+.PHONY: time-check
+time-check: $(LEAN_DEP)
+	$(CRUBY) harness/time_check.rb --seed 1 --count 150
 
 # Float の累乗のランダムな差分テスト（固定シードの軽い版。docs/decisions/2026-12-15-float-pow.md）
 .PHONY: float-pow-check

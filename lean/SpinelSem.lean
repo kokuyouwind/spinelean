@@ -234,6 +234,7 @@ import SpinelSem.SymConstLemmas
 import SpinelSem.Syntax
 import SpinelSem.TakeWhileErrLemmas
 import SpinelSem.TallyGroupLemmas
+import SpinelSem.TimeLemmas
 import SpinelSem.TimeOps
 import SpinelSem.TimesStopsLemmas
 import SpinelSem.TmpWriteFreshProtocol
