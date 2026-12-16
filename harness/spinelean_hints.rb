@@ -243,8 +243,16 @@ module SpineleanHints
       ["`include Comparable` するクラスには `def <=>(other)` が要ります", "比べ方を `<=>` に書いてください（-1・0・1 か nil を返す）"]
     when /\Ainclude Comparable in (Struct|Data)/
       ["#{$1} のクラスに `include Comparable` する形はまだありません", "ふつうのクラスにしてください"]
-    when /\Ainstance variable assignment in a module\z/
-      ["モジュールのメソッドではインスタンス変数に代入できません（読むのはかまいません）", "代入はクラスのメソッドに書いてください"]
+    when /\Ainclude (\S+), which assigns instance variables, in (Struct|Data) (\S+)\z/
+      ["インスタンス変数に代入するモジュール `#{$1}` は、#{$2} のクラスに include できません", "ふつうのクラスにしてください"]
+    when /\Adefined\? of (\S+) \(only an instance variable\)\z/
+      ["`defined?` に書けるのはインスタンス変数（`defined?(@x)`）だけです", nil]
+    when /\Arespond_to\? in a program with private methods\z/
+      ["`private` を書いたプログラムでは `respond_to?` を使えません（private のメソッドに false を返すのを区別していません）", nil]
+    when /\A(respond_to\?|__send__|send) with a block\z/
+      ["ブロックつきの `#{$1}` は spinelean の Ruby にありません", nil]
+    when /\A(respond_to\?|__send__|send) with (\d+) arguments\z/
+      [$1 == "respond_to?" ? "`respond_to?` の引数はメソッドの名前1つだけです" : "`#{$1}` にはメソッドの名前を渡してください", nil]
     when /\Adefining (\S+) in a module\z/
       ["モジュールで `#{$1}` を定義する形はまだありません", "別の名前のメソッドにしてください"]
     when /\Aonly def and constant assignments in a module body\z/, /\A&block parameter in a module\z/, /\Ainclude inside a module\z/

@@ -5420,6 +5420,40 @@ def hashSetKeyO (a b : Nat) (f : String) (r : List Value) (st : St) : Outcome Va
             else (.ok v, (setMarkKeyed st b).setHeap a (.hash (es ++ [(.ref "Set" b, v)]) d n))
         | _, _ => (.error (.outOfModel s!"Hash#{f} with a Set key is not in the semantics"), st)
 
+/-! ### ユーザーのクラスのオブジェクトをキーにする Hash（docs/decisions/2026-12-16-object-introspect.md）
+
+ユーザーのクラスでは `hash` と `eql?` を定義できない（`reservedMethodNames`）ので、オブジェクトのキーは Object#hash・Object#eql? の
+同一性で比べる。ヒープに置いたオブジェクト（`.ref C b`）は番地が同一性なので、組の列の中で値として等しいキーがちょうど同じ
+オブジェクト。値オブジェクト（`.obj`）は同一性を持たないので、キーにすると意味論の対象外のまま。Struct・Data のクラスは
+`hash`・`eql?` がメンバーで決まるので入れない。 -/
+
+/-- ヒープに置いたクラス `c` のオブジェクトを、同一性で比べるキーにしてよいか: 組み込みのクラスでなく、Struct・Data でない。 -/
+def hashObjKeyOk (h : Heap) (c : String) : Bool :=
+  !(builtinClassNames.contains c) && c != "Regexp" && c != "MatchData" && !c.startsWith "%" && (structMembersH h c).isNone
+
+/-- オブジェクトのキー `k` で探す・足す・消す（`[]`・`key?` の仲間・`fetch`・`delete`・`[]=`）。 -/
+def hashObjKeyO (a : Nat) (k : Value) (f : String) (r : List Value) (st : St) : Outcome Value :=
+  match hashGet st.heap a with
+  | none => (.error danglingError, st)
+  | some (es, d, n) =>
+    let m := hashLookup es k
+    match f, r with
+    | "[]", [] => (.ok (m.getD d), st)
+    | "key?", [] | "has_key?", [] | "include?", [] | "member?", [] => (.ok (.bool m.isSome), st)
+    | "fetch", [dv] => (.ok (m.getD dv), st)
+    | "fetch", [] => match m with
+      | some v => (.ok v, st)
+      | none => (.error (hashKeyError st.heap k), st)
+    | "delete", [] => match m with
+      | some v =>
+        if n ≠ 0 then (.error (.outOfModel "Hash#delete during each"), st)
+        else (.ok v, st.setHeap a (.hash (hashErase es k) d n))
+      | none => (.ok .nil, st)
+    | "[]=", [v] =>
+      if n ≠ 0 ∧ m.isNone then (.error hashIterAddError, st)
+      else (.ok v, st.setHeap a (.hash (hashInsert es k v) d n))
+    | _, _ => (.error (.outOfModel s!"Hash#{f} with an object key is not in the semantics"), st)
+
 /-- `Hash#to_proc` の Proc: 引数 `%k` の lambda で、本体は `%h[%k]`（`%h` は Hash）。`%` を含む名前は Ruby の変数と重ならない -/
 def hashProcObj (a : Nat) : HeapObj :=
   .proc true ["%k"] (.send (.var "%h") "[]" [.var "%k"]) [("%h", .ref "Hash" a)]
@@ -5490,6 +5524,8 @@ def hashRefKeyO (a : Nat) (f : String) (vs : List Value) (st : St) : Outcome Val
   | .ref "Hash" b :: r => hashMissO a f (.ref "Hash" b) r st
   -- Set のキー（`hashSetKeyO`）
   | .ref "Set" b :: r => hashSetKeyO a b f r st
+  -- ヒープに置いたユーザーのクラスのオブジェクトのキー（`hashObjKeyO`）
+  | .ref c b :: r => if hashObjKeyOk st.heap c then hashObjKeyO a (.ref c b) f r st else bad
   | _ => bad
 
 /-- Hash のメソッド（`hashSendCore`）。受けつけないキーは `hashRefKeyO`。 -/
@@ -9219,6 +9255,112 @@ def invokeBuiltinO (mode : IntMode) (run : MethodDef → St → Outcome Value) (
     (st : St) : Outcome Value :=
   if b then invokeBlockO mode [m] run m.name vs st else invokeDefO run m vs st
 
+/-- 識別子（英数字と `_`）。証明の中で `decide` が計算できるよう、文字のリストで書く。 -/
+def isIdentChars (cs : List Char) : Bool := !cs.isEmpty && cs.all (fun c => c.isAlphanum || c == '_')
+
+/-- spinelean の Ruby のメソッド名: 小文字か `_` で始まる識別子で、末尾に `?` か `!` を1つ付けてよい。 -/
+def isMethodName (s : String) : Bool :=
+  let cs := s.toList
+  let core := if cs.getLast? = some '?' || cs.getLast? = some '!' then cs.dropLast else cs
+  isIdentChars core && (match core.head? with | some c => c.isLower || c == '_' | none => false)
+
+/-- トップレベルに定義させないメソッド名（docs/decisions/2026-12-04-top-def-names.md）。トップレベルの `def` は Object の
+private メソッドになるので、次の名前と重なると、意味論がトップレベルのメソッドをただの関数として扱うのと Ruby の挙動が食い違う。
+- Object・Kernel・main がすでに持つ名前（`puts`・`format`・`loop`・`to_s`・`hash`・`is_a?` など。固定した CRuby で調べた
+  `harness/core_methods.rb` の `CoreMethods::OBJECT`）。定義の前の呼び出しが Kernel のメソッドになったり、main の `to_s` のように
+  別のメソッドが先に見つかったりする
+- Ruby が値に暗黙に問い合わせる名前（`reservedMethodNames` と、`to_a`・`to_i`・`each`・`size`・`succ` など）。定義すると組み込みの
+  クラスの値の挙動が変わる（`a, b = 5` の `to_ary` など）
+- キーワード（レシーバなしでは呼べない）
+`harness/ast.rb` の `TOP_RESERVED` と `CoreMethods::OBJECT` を合わせたものと同じ並び（make check の tables-check が照合する）。 -/
+def topReservedNames : List String :=
+  ["__ENCODING__", "__FILE__", "__LINE__", "__callee__", "__dir__", "__id__", "__method__", "__send__", "abort",
+   "alias", "allocate", "and", "at_exit", "autoload", "autoload?", "begin", "binding", "block_given?", "break",
+   "call", "caller", "caller_locations", "case", "catch", "class", "clone", "coerce", "def", "define_method",
+   "define_singleton_method", "defined?", "dig", "display", "do", "dup", "each", "else", "elsif", "end", "ensure",
+   "enum_for", "eql?", "equal?", "eval", "exception", "exec", "exit", "exit!", "extend", "fail", "false", "for",
+   "fork", "format", "freeze", "frozen?", "gem", "gem_original_require", "gets", "global_variables", "hash", "if",
+   "in", "include", "infinite?", "initialize", "initialize_clone", "initialize_copy", "initialize_dup", "inspect",
+   "instance_eval", "instance_exec", "instance_of?", "instance_variable_defined?", "instance_variable_get",
+   "instance_variable_set", "instance_variables", "instance_variables_to_inspect", "integer?", "is_a?", "iterator?",
+   "itself", "kind_of?", "lambda", "load", "local_variables", "loop", "method", "method_missing", "methods",
+   "module", "new", "next", "nil", "nil?", "not", "object_id", "open", "or", "p", "pp", "print", "printf", "private",
+   "private_methods", "proc", "protected_methods", "public", "public_method", "public_methods", "public_send",
+   "putc", "puts", "raise", "rand", "readline", "readlines", "redo", "remove_instance_variable", "require",
+   "require_relative", "rescue", "respond_to?", "respond_to_missing?", "retry", "return", "rewind", "ruby2_keywords",
+   "select", "self", "send", "set_trace_func", "singleton_class", "singleton_method", "singleton_method_added",
+   "singleton_method_removed", "singleton_method_undefined", "singleton_methods", "size", "sleep", "spawn",
+   "sprintf", "srand", "succ", "super", "syscall", "system", "tap", "test", "then", "throw", "to_a", "to_ary",
+   "to_c", "to_enum", "to_f", "to_h", "to_hash", "to_i", "to_int", "to_io", "to_open", "to_path", "to_proc", "to_r",
+   "to_regexp", "to_s", "to_str", "to_sym", "trace_var", "trap", "true", "undef", "unless", "until", "untrace_var",
+   "using", "warn", "when", "while", "yield", "yield_self"]
+
+/-- ユーザーのクラスのオブジェクトに呼んだ、Object が持つメソッドのうち意味論が決めるもの（docs/decisions/2026-12-16-object-introspect.md）。
+メソッド表に `C#f` が見つからなかったとき（`invokeO`）に、受け手 `v`（1つ目の引数）が Struct・Data でないユーザーのクラス `C` の
+オブジェクトなら見る。`respond_to?`・`__send__`・`send` はクラスに定義できない名前（`reservedMethodNames`）なので、ユーザーの
+メソッドと食い違わない。
+- `respond_to?(m)`（m は Symbol か String）: メソッド表に `C#m` があれば true（継承・include したメソッドも `C#m` の名前で表にある。
+  `private` を書いたプログラムでは `harness/ast.rb` が読まない）。initialize は private なので false。ない名前は、Object が持つ名前
+  （`topReservedNames`）・識別子でない名前・Comparable か Enumerable を include したクラスなら意味論の対象外、ほかは false
+  （トップレベルの `def` は Object の private メソッドなので false でよい）
+- `__send__(m, ...)`・`send(m, ...)`: メソッド表の `C#m` を、受け手と残りの引数で呼ぶ（`v.m(...)` と同じ。呼ぶメソッドと引数を
+  `.inr` で返し、`invokeO` が呼ぶ）。表になければ対象外
+- `%ivar_defined(x)`（`harness/ast.rb` が `defined?(@x)` を `self.%ivar_defined("@x")` に読む）: インスタンス変数 `x` に代入して
+  いれば `"instance-variable"`、なければ nil
+
+すぐ決まる結果は `.inl`。 -/
+def objIntrospect (ms : Methods) (f : String) (vs : List Value) (st : St) :
+    Option (Outcome Value ⊕ (MethodDef × List Value)) :=
+  let oom (m : String) : Option (Outcome Value ⊕ (MethodDef × List Value)) := some (.inl (.error (.outOfModel m), st))
+  let ret (v : Value) : Option (Outcome Value ⊕ (MethodDef × List Value)) := some (.inl (.ok v, st))
+  let symOf : Value → Option String := fun
+    | .sym g => some g
+    | .str g => some g
+    | _ => none
+  match vs with
+  | [] => none
+  | v :: args =>
+    -- 受け手のクラス c と、受け手のインスタンス変数の表（ヒープのオブジェクトは番地から引く）
+    let obj : Option (String × Option (List (String × Value))) := match v with
+      | .obj c fs => some (c, some fs)
+      | .ref c a => some (c, fieldsGet st.heap a)
+      | _ => none
+    match obj with
+    | none => none
+    | some (c, fs) =>
+      if !hashObjKeyOk st.heap c then none
+      else if f = methodKey c "respond_to?" then
+        match args with
+        | [m] =>
+          match symOf m with
+          | none => oom "respond_to? with an argument that is not a Symbol or String"
+          | some h =>
+            if h.toList.contains '%' then oom "respond_to? of an internal name"
+            else if h = "initialize" then ret (.bool false)
+            else if (ms.find? (methodKey c h)).isSome then ret (.bool true)
+            else if !(isMethodName h) || topReservedNames.contains h ||
+                (includedH st.heap c).contains "Comparable" || (includedH st.heap c).contains "Enumerable" then
+              oom s!"respond_to?({h}) where Object may have the method"
+            else ret (.bool false)
+        | _ => none
+      else if f = methodKey c "__send__" ∨ f = methodKey c "send" then
+        match args with
+        | m :: rest =>
+          match symOf m with
+          | none => oom "__send__ with a name that is not a Symbol or String"
+          | some h =>
+            if h.toList.contains '%' || h = "initialize" then oom s!"__send__ of {h}"
+            else match ms.find? (methodKey c h) with
+              | some d => some (.inr (d, v :: rest))
+              | none => oom s!"__send__ of {h}, which the class does not define"
+        | [] => none
+      else if f = methodKey c "%ivar_defined" then
+        match args, fs with
+        | [.str x], some fs => ret (if fs.any (fun p => p.1 == x) then .str "instance-variable" else .nil)
+        | [.str _], none => some (.inl (.error danglingError, st))
+        | _, _ => none
+      else none
+
 /-- メソッド表 `ms` の中のメソッドを呼ぶ。本体は `run m` で実行し、呼び出しの後はローカル変数（と`frames`）を元に戻す。
 引数の数が合わなければ ArgumentError、見つからなければ `missingMethod`。
 名前が `blockName g` の形なら、ブロックを渡して `g` を呼ぶ（`invokeBlockO`）。
@@ -9238,7 +9380,12 @@ def invokeO (mode : IntMode) (ms : Methods) (run : MethodDef → St → Outcome 
           -- 組み込みのクラスの Enumerable の本体
           match builtinEnumTarget? f with
           | some (m, b) => invokeBuiltinO mode run m b vs st
-          | none => (.error (missingMethod mode f), st)
+          | none =>
+            -- ユーザーのクラスのオブジェクトの `respond_to?`・`__send__`・`defined?(@x)`（`objIntrospect`）
+            match objIntrospect ms f vs st with
+            | some (.inl o) => o
+            | some (.inr (d, ws)) => invokeDefO run d ws st
+            | none => (.error (missingMethod mode f), st)
   | some m => invokeDefO run m vs st
 
 /-- 作りかけの値オブジェクトをヒープに移す内部のメソッド名。 -/
@@ -11752,15 +11899,6 @@ end
 
 /-! ## クラスの定義 -/
 
-/-- 識別子（英数字と `_`）。証明の中で `decide` が計算できるよう、文字のリストで書く。 -/
-def isIdentChars (cs : List Char) : Bool := !cs.isEmpty && cs.all (fun c => c.isAlphanum || c == '_')
-
-/-- spinelean の Ruby のメソッド名: 小文字か `_` で始まる識別子で、末尾に `?` か `!` を1つ付けてよい。 -/
-def isMethodName (s : String) : Bool :=
-  let cs := s.toList
-  let core := if cs.getLast? = some '?' || cs.getLast? = some '!' then cs.dropLast else cs
-  isIdentChars core && (match core.head? with | some c => c.isLower || c == '_' | none => false)
-
 /-- クラスに定義させないメソッド名。Ruby が暗黙に呼ぶもの（変換 `to_str` / `coerce` など、`method_missing`、
 `respond_to?`）と、レシーバなしで書くと組み込みと区別できないもの（`puts` など）。 -/
 def reservedMethodNames : List String :=
@@ -11769,37 +11907,6 @@ def reservedMethodNames : List String :=
    "puts", "p", "print", "raise", "new", "class", "send", "__send__", "public_send",
    "instance_variable_get", "instance_variable_set", "freeze", "dup", "clone", "equal?", "object_id", "__id__",
    "hash", "eql?", "inspect", "to_s"]
-
-/-- トップレベルに定義させないメソッド名（docs/decisions/2026-12-04-top-def-names.md）。トップレベルの `def` は Object の
-private メソッドになるので、次の名前と重なると、意味論がトップレベルのメソッドをただの関数として扱うのと Ruby の挙動が食い違う。
-- Object・Kernel・main がすでに持つ名前（`puts`・`format`・`loop`・`to_s`・`hash`・`is_a?` など。固定した CRuby で調べた
-  `harness/core_methods.rb` の `CoreMethods::OBJECT`）。定義の前の呼び出しが Kernel のメソッドになったり、main の `to_s` のように
-  別のメソッドが先に見つかったりする
-- Ruby が値に暗黙に問い合わせる名前（`reservedMethodNames` と、`to_a`・`to_i`・`each`・`size`・`succ` など）。定義すると組み込みの
-  クラスの値の挙動が変わる（`a, b = 5` の `to_ary` など）
-- キーワード（レシーバなしでは呼べない）
-`harness/ast.rb` の `TOP_RESERVED` と `CoreMethods::OBJECT` を合わせたものと同じ並び（make check の tables-check が照合する）。 -/
-def topReservedNames : List String :=
-  ["__ENCODING__", "__FILE__", "__LINE__", "__callee__", "__dir__", "__id__", "__method__", "__send__", "abort",
-   "alias", "allocate", "and", "at_exit", "autoload", "autoload?", "begin", "binding", "block_given?", "break",
-   "call", "caller", "caller_locations", "case", "catch", "class", "clone", "coerce", "def", "define_method",
-   "define_singleton_method", "defined?", "dig", "display", "do", "dup", "each", "else", "elsif", "end", "ensure",
-   "enum_for", "eql?", "equal?", "eval", "exception", "exec", "exit", "exit!", "extend", "fail", "false", "for",
-   "fork", "format", "freeze", "frozen?", "gem", "gem_original_require", "gets", "global_variables", "hash", "if",
-   "in", "include", "infinite?", "initialize", "initialize_clone", "initialize_copy", "initialize_dup", "inspect",
-   "instance_eval", "instance_exec", "instance_of?", "instance_variable_defined?", "instance_variable_get",
-   "instance_variable_set", "instance_variables", "instance_variables_to_inspect", "integer?", "is_a?", "iterator?",
-   "itself", "kind_of?", "lambda", "load", "local_variables", "loop", "method", "method_missing", "methods",
-   "module", "new", "next", "nil", "nil?", "not", "object_id", "open", "or", "p", "pp", "print", "printf", "private",
-   "private_methods", "proc", "protected_methods", "public", "public_method", "public_methods", "public_send",
-   "putc", "puts", "raise", "rand", "readline", "readlines", "redo", "remove_instance_variable", "require",
-   "require_relative", "rescue", "respond_to?", "respond_to_missing?", "retry", "return", "rewind", "ruby2_keywords",
-   "select", "self", "send", "set_trace_func", "singleton_class", "singleton_method", "singleton_method_added",
-   "singleton_method_removed", "singleton_method_undefined", "singleton_methods", "size", "sleep", "spawn",
-   "sprintf", "srand", "succ", "super", "syscall", "system", "tap", "test", "then", "throw", "to_a", "to_ary",
-   "to_c", "to_enum", "to_f", "to_h", "to_hash", "to_i", "to_int", "to_io", "to_open", "to_path", "to_proc", "to_r",
-   "to_regexp", "to_s", "to_str", "to_sym", "trace_var", "trap", "true", "undef", "unless", "until", "untrace_var",
-   "using", "warn", "when", "while", "yield", "yield_self"]
 
 /-- トップレベルの `def` の名前として使えるか: spinelean の Ruby のメソッド名で、`topReservedNames` にないこと。 -/
 def topNameOk (s : String) : Bool := isMethodName s && !(topReservedNames.contains s)
@@ -11935,11 +12042,11 @@ def structGenNames : List String := ["to_a", "to_h", "members", "each", "with", 
 /-- モジュールの印。`module M` を定義したときメソッド表に置く（`%` を含むので Ruby からは呼べない）。 -/
 def modMarker (m : String) : String := m ++ "%module"
 
-/-- モジュールの本体のメソッドとして書けるか: `def` だけで、`initialize`・`&blk`・インスタンス変数への代入・
-`structGenNames`・`==` を書かない。 -/
+/-- モジュールの本体のメソッドとして書けるか: `def` だけで、`initialize`・`&blk`・`structGenNames`・`==` を書かない。
+インスタンス変数への代入は書いてよい（include したクラスをヒープに置く。`ClassDef.inclMutates`）。 -/
 def ClassMember.moduleOk : ClassMember → Bool
   | .defn m =>
-    ClassMember.ok (.defn m) && m.name != "initialize" && m.blockParam.isNone && !m.body.hasIvarSet &&
+    ClassMember.ok (.defn m) && m.name != "initialize" && m.blockParam.isNone &&
       !(structGenNames.contains m.name) && m.name != "==" && m.name != "!="
   | _ => false
 
@@ -11993,7 +12100,9 @@ def ClassDef.includesOk (ms : Methods) (cd : ClassDef) : Bool :=
     (!(cd.includes.contains "Enumerable") || cd.enumerableOk ms) &&
     (match cd.struct with
      | some xs => cd.includes.all (fun m => xs.all (fun x =>
-         (ms.find? (methodKey m x)).isNone && (ms.find? (methodKey m (x ++ "="))).isNone))
+         (ms.find? (methodKey m x)).isNone && (ms.find? (methodKey m (x ++ "="))).isNone) &&
+         -- インスタンス変数に代入するモジュールは Struct・Data に include しない（メンバーはインスタンス変数でなく、Data は凍結している）
+         ms.all (fun d => !(d.name.startsWith (m ++ "#")) || !d.body.hasIvarSet))
      | none => true)
 
 /-- Struct のメンバーの名前と、本体に書いたメソッドの組が意味論の扱える形か: メンバーは1つ以上で重ならず、
@@ -12191,13 +12300,18 @@ def ClassDef.inclMethods (cd : ClassDef) (ms : Methods) : Methods :=
 /-- ヒープに置くクラスか（Comparable を include したクラスも、`==` が同一性を見るのでヒープに置く）。 -/
 def ClassDef.onHeap (cd : ClassDef) : Bool := cd.mutable || cd.includes.contains "Comparable"
 
+/-- include したモジュールのメソッドがインスタンス変数に代入するか（docs/decisions/2026-12-16-object-introspect.md）。
+代入するなら、クラスの本体が代入しなくてもヒープに置く（作った後にインスタンス変数が変わるので）。 -/
+def ClassDef.inclMutates (cd : ClassDef) (ms : Methods) : Bool :=
+  (cd.inclMethods ms).any (fun m => m.body.hasIvarSet)
+
 /-- 継承しない・Struct でないクラスに include したとき: `toMethods` の本体のメソッドの直後にモジュールのメソッドを入れる。
-モジュールのメソッドはインスタンス変数に代入しない（`ClassMember.moduleOk`）ので、ヒープに置くかどうかは本体だけで決まる。 -/
+ヒープに置くかどうかは、本体（`onHeap`）と、モジュールのメソッドがインスタンス変数に代入するか（`inclMutates`）で決まる。 -/
 def ClassDef.inclToMethods (cd : ClassDef) (ms : Methods) : Methods :=
   let own := cd.members.reverse.map (ClassMember.toMethod cd.name)
   let ctor := if cd.members.any ClassMember.isInit then [] else [{ name := ctorName cd.name, params := [ctorKey], body := .var ctorKey }]
   let all := own ++ cd.inclMethods ms ++ ctor
-  if cd.onHeap then all.map (MethodDef.allocFirst cd.name) else all
+  if cd.onHeap || cd.inclMutates ms then all.map (MethodDef.allocFirst cd.name) else all
 
 /-- クラスの定義を実行したときにメソッド表の先頭に足すメソッド。継承しないクラスは `toMethods`。
 `class C < P` は、C で定義したメソッドの後に、P のメソッド（P が継承したものを含む）を `C#m` の名前で写したものを並べる
@@ -12222,7 +12336,7 @@ def ClassDef.methodsIn (cd : ClassDef) (ms : Methods) : Methods :=
     else
       let all := cd.members.reverse.map (ClassMember.toMethod cd.name) ++ cd.inclMethods ms ++
         ms.filterMap (MethodDef.inheritTo p cd.name)
-      if cd.mutable then all.map (MethodDef.allocFirst cd.name) else all
+      if cd.mutable || cd.inclMutates ms then all.map (MethodDef.allocFirst cd.name) else all
 
 /-- クラスの定義を実行したときの状態: 継承したクラスなら、ヒープの末尾に印 `HeapObj.cls C P` を置く。 -/
 def ClassDef.register (cd : ClassDef) (st : St) : St :=

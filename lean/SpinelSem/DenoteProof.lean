@@ -1007,7 +1007,15 @@ theorem invokeO_congr {mode : IntMode} {ms : Methods} {run run' : MethodDef → 
           exact invokeProcO_congr hr h
         · simp only [hc, ite_false] at h ⊢
           cases ht : builtinEnumTarget? f with
-          | none => rfl
+          | none =>
+            simp only [ht] at h ⊢
+            cases hi : objIntrospect ms f vs st with
+            | none => rfl
+            | some r =>
+              rcases r with o | ⟨d, ws⟩
+              · rfl
+              · simp only [hi] at h ⊢
+                exact invokeDefO_congr hr h
           | some p =>
             obtain ⟨m, b⟩ := p
             simp only [ht] at h ⊢
@@ -1045,7 +1053,15 @@ theorem invokeO_eventually {mode : IntMode} {ms : Methods} {run : MethodDef → 
           exact invokeProcO_eventually hr h
         · simp only [hc, ite_false] at h ⊢
           cases ht : builtinEnumTarget? f with
-          | none => exact Eventually.of fun _ => rfl
+          | none =>
+            simp only [ht] at h ⊢
+            cases hi : objIntrospect ms f vs st with
+            | none => exact Eventually.of fun _ => rfl
+            | some r =>
+              rcases r with o | ⟨d, ws⟩
+              · exact Eventually.of fun _ => rfl
+              · simp only [hi] at h ⊢
+                exact invokeDefO_eventually hr h
           | some p =>
             obtain ⟨m, b⟩ := p
             simp only [ht] at h ⊢

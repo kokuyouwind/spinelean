@@ -140,6 +140,8 @@ module SpinelAst
   # rationalize は読まない（Float#rationalize(String) が引数の abs を問い合わせるので、読むと abs をトップレベルに定義できなくなる。
   # tables-check）
   RAT_SENDS = %w[to_r to_c i].freeze
+  # ユーザーのクラスのオブジェクトに呼べる Object のメソッド（意味論の objIntrospectO。docs/decisions/2026-12-16-object-introspect.md）
+  INTROSPECT_SENDS = %w[respond_to? __send__ send].freeze
   # Rational・Complex を使うプログラムで op_call に読む演算子（左辺が Rational・Complex なら自分のメソッドを、右辺がそうなら
   # 右辺の `%rop+` などを呼ぶ）
   NUM_OPS = %w[+ - * / % < <= > >= == !=].freeze
@@ -269,7 +271,7 @@ module SpinelAst
   # 開ける組み込みのクラスのメソッド（OPEN_CLASSES。SENDS にない succ・pred は、同じ名前のメンバーを持つクラスがファイルにあるときに
   # 読む）。ユーザーのクラスのメンバーと同じ名前はこのほかにも読むが、組み込みの値では意味論の対象外になる。
   # harness/tables_check.rb が、この名前の操作の中で Ruby が値に暗黙に問い合わせる名前を実測する（TOP_RESERVED）
-  RECEIVER_SENDS = (SENDS + BUILTIN_ENUM_SENDS + ENUMERATOR_SENDS + BLOCK_SENDS + SLICE_WHEN + COMPARABLE_METHODS + GEN_NAMES +
+  RECEIVER_SENDS = (SENDS + BUILTIN_ENUM_SENDS + ENUMERATOR_SENDS + BLOCK_SENDS + SLICE_WHEN + COMPARABLE_METHODS + GEN_NAMES + INTROSPECT_SENDS +
                     %w[is_a? kind_of? with new] + OPEN_CLASSES.values.flatten).uniq.freeze
   # Symbol のリテラルとして読む名前（意味論の symSimple と同じ形。`:"a b"`・`:+` などは読まない）
   SYMBOL_NAME = /\A[A-Za-z_][A-Za-z0-9_]*[?!=]?\z/
@@ -1404,7 +1406,6 @@ module SpinelAst
           raise Unsupported, "only def and constant assignments in a module body (#{loc(n)})" unless n.is_a?(Prism::DefNode)
           mname = member_def_name(n)
           raise Unsupported, "&block parameter in a module (#{loc(n)})" if n.parameters&.block
-          raise Unsupported, "instance variable assignment in a module (#{loc(n)})" if ivar_write_inside?(n)
           if n.receiver
             # モジュールの関数 `def self.f`。本体の中でレシーバなしに呼ぶ名前は、モジュールの関数を先に探す
             raise Unsupported, "def with receiver #{n.receiver.class} (#{loc(n)})" unless n.receiver.is_a?(Prism::SelfNode)
@@ -1516,6 +1517,10 @@ module SpinelAst
     incs.each do |m|
       clash = module_method_names(m) & (xs + xs.map { |x| "#{x}=" })
       raise Unsupported, "module #{m} defines #{clash.first}, a member of #{kind} #{name} (#{loc(node)})" unless clash.empty?
+      # インスタンス変数に代入するモジュール（意味論の ClassDef.includesOk。メンバーはインスタンス変数でなく、Data は凍結している）
+      if class_body(@module_defs[m]).any? { |d| d.is_a?(Prism::DefNode) && d.receiver.nil? && ivar_write_inside?(d) }
+        raise Unsupported, "include #{m}, which assigns instance variables, in #{kind} #{name} (#{loc(node)})"
+      end
     end
     defs = defs.reject { |n| include_call?(n) }
     all_names = xs + (kind == "Data" ? [] : xs.map { |x| "#{x}=" }) + GEN_NAMES + defs.grep(Prism::DefNode).map { |d| d.name.to_s } +
@@ -2041,6 +2046,14 @@ module SpinelAst
     when Prism::InstanceVariableReadNode
       raise Unsupported, "instance variable outside an instance method (#{loc(node)})" unless @ctx
       { t: "ivar", name: node.name.to_s }
+    when Prism::DefinedNode
+      # `defined?(@x)` だけ。いまのオブジェクトに @x を代入していれば "instance-variable"、なければ nil。
+      # 意味論の内部のメソッド `self.%ivar_defined("@x")`（objIntrospectO。docs/decisions/2026-12-16-object-introspect.md）
+      v = node.value
+      v = v.body.body[0] while v.is_a?(Prism::ParenthesesNode) && v.body.is_a?(Prism::StatementsNode) && v.body.body.size == 1
+      raise Unsupported, "defined? of #{v.class} (only an instance variable) (#{loc(node)})" unless v.is_a?(Prism::InstanceVariableReadNode)
+      raise Unsupported, "instance variable outside an instance method (#{loc(node)})" unless @ctx
+      { t: "send", recv: { t: "self" }, name: "%ivar_defined", args: [{ t: "str", v: v.name.to_s }] }
     when Prism::InstanceVariableWriteNode
       # インスタンスメソッドの中だけ。initialize の外で書くクラスはヒープに置く（意味論の ClassDef.mutable）
       raise Unsupported, "instance variable assignment outside an instance method (#{loc(node)})" unless @ctx
@@ -3003,6 +3016,13 @@ module SpinelAst
       # 文字列のリテラルに直接書いた `+"..."` は、書き換えできる新しい String（リテラルは凍結しているので CRuby も Spinel も
       # 複製を返し、式展開の結果はほかから指されていないので複製と区別できない）。docs/decisions/2026-12-07-mutable-string.md
       { t: "send", recv: recv, name: "%str_new", args: [] }
+    elsif INTROSPECT_SENDS.include?(name)
+      # ユーザーのクラスのオブジェクトの `respond_to?(m)`・`__send__(m, ...)`・`send(m, ...)`（意味論の objIntrospectO。
+      # docs/decisions/2026-12-16-object-introspect.md）。`private` のあるプログラムでは respond_to? を読まない（private は false）
+      raise Unsupported, "#{name} with a block (#{loc(node)})" if node.block
+      raise Unsupported, "#{name} with #{args.size} arguments (#{loc(node)})" if name == "respond_to?" ? args.size != 1 : args.empty?
+      raise Unsupported, "respond_to? in a program with private methods (#{loc(node)})" if name == "respond_to?" && !@private_names.empty?
+      { t: "send", recv: recv, name: name, args: args }
     elsif SENDS.include?(name) || @class_methods.include?(name) || BUILTIN_ENUM_SENDS.include?(name) ||
           ENUMERATOR_SENDS.include?(name)
       { t: "send", recv: recv, name: name, args: args }
