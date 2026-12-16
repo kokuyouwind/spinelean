@@ -1,0 +1,57 @@
+# Build the GitHub Pages site (the coverage table and the semantics page) with harness/site.rb and deploy it.
+# The site reads only docs/coverage/ and the Lean sources, so it builds in seconds without Lean or Spinel.
+# Repository settings: Pages > Build and deployment > Source must be "GitHub Actions".
+name: pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - docs/coverage/**
+      - site/**
+      - harness/site.rb
+      - harness/coverage_md.rb
+      - lean/SpinelSem/Syntax.lean
+      - lean/SpinelSem/RubyM.lean
+      - .github/workflows/pages.yml
+  workflow_dispatch:
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # the page shows the last commit that changed docs/coverage/
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.3"
+
+      - run: ruby harness/site.rb
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: build/site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

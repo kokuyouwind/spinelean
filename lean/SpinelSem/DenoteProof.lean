@@ -709,17 +709,21 @@ theorem invokeBlockO_congr {mode : IntMode} {ms : Methods} {run run' : MethodDef
   | none => rfl
   | some m =>
     rw [hf] at h
-    by_cases hl : m.params.length = vs.length
-    · simp only [hl, ite_true] at h ⊢
-      have hc : Conv (withHomeO m.body.hasProcRet ((blockMarker, .bool true) :: m.params.zip vs) st (fun s => catchRetO (run m s))) :=
-        conv_of_restoreMatch h
-      rw [withHomeO_congr (fun s hs => by rw [hr m s (conv_of_catchRetO hs)]) hc]
-    · simp only [hl, ite_false] at h ⊢
-      by_cases ho : m.optOk vs.length = true
-      · simp only [ho, ite_true] at h ⊢
-        have hc := conv_of_restoreMatch h
-        rw [withHomeO_congr (fun s hs => by rw [hr _ s (conv_of_catchRetO hs)]) hc]
-      · simp only [ho, Bool.false_eq_true, ite_false]
+    cases hrs : m.rest with
+    | some _ => simp only [hrs]
+    | none =>
+      simp only [hrs] at h ⊢
+      by_cases hl : m.params.length = vs.length
+      · simp only [hl, ite_true] at h ⊢
+        have hc : Conv (withHomeO m.body.hasProcRet ((blockMarker, .bool true) :: m.params.zip vs) st (fun s => catchRetO (run m s))) :=
+          conv_of_restoreMatch h
+        rw [withHomeO_congr (fun s hs => by rw [hr m s (conv_of_catchRetO hs)]) hc]
+      · simp only [hl, ite_false] at h ⊢
+        by_cases ho : m.optOk vs.length = true
+        · simp only [ho, ite_true] at h ⊢
+          have hc := conv_of_restoreMatch h
+          rw [withHomeO_congr (fun s hs => by rw [hr _ s (conv_of_catchRetO hs)]) hc]
+        · simp only [ho, Bool.false_eq_true, ite_false]
 
 theorem invokeBlockO_eventually {mode : IntMode} {ms : Methods} {run : MethodDef → St → Outcome Value}
     {R : Nat → MethodDef → St → Outcome Value} {g : String} {vs : List Value} {st : St}
@@ -731,23 +735,27 @@ theorem invokeBlockO_eventually {mode : IntMode} {ms : Methods} {run : MethodDef
   | none => exact Eventually.of fun _ => rfl
   | some m =>
     rw [hf] at h
-    by_cases hl : m.params.length = vs.length
-    · simp only [hl, ite_true] at h ⊢
-      have hc : Conv (withHomeO m.body.hasProcRet ((blockMarker, .bool true) :: m.params.zip vs) st (fun s => catchRetO (run m s))) :=
-        conv_of_restoreMatch h
-      exact (withHomeO_eventually (K := fun F s => catchRetO (R F m s))
-        (fun s hs => (hr m s (conv_of_catchRetO hs)).mono fun F hF => by simp only [hF]) hc).mono
-        fun F hF => by rw [hF]
-    · simp only [hl, ite_false] at h ⊢
-      by_cases ho : m.optOk vs.length = true
-      · simp only [ho, ite_true] at h ⊢
-        have hc := conv_of_restoreMatch h
-        exact (withHomeO_eventually (K := fun F s => catchRetO (R F (m.withDefaults vs.length) s))
-          (fun s hs => (hr _ s (conv_of_catchRetO hs)).mono fun F hF => by simp only [hF]) hc).mono
+    cases hrs : m.rest with
+    | some _ => exact Eventually.of fun _ => by simp only [hrs]
+    | none =>
+      simp only [hrs] at h ⊢
+      by_cases hl : m.params.length = vs.length
+      · simp only [hl, ite_true] at h ⊢
+        have hc : Conv (withHomeO m.body.hasProcRet ((blockMarker, .bool true) :: m.params.zip vs) st (fun s => catchRetO (run m s))) :=
+          conv_of_restoreMatch h
+        exact (withHomeO_eventually (K := fun F s => catchRetO (R F m s))
+          (fun s hs => (hr m s (conv_of_catchRetO hs)).mono fun F hF => by simp only [hF]) hc).mono
           fun F hF => by rw [hF]
-      · exact Eventually.of fun _ => by simp only [ho, Bool.false_eq_true, ite_false]
+      · simp only [hl, ite_false] at h ⊢
+        by_cases ho : m.optOk vs.length = true
+        · simp only [ho, ite_true] at h ⊢
+          have hc := conv_of_restoreMatch h
+          exact (withHomeO_eventually (K := fun F s => catchRetO (R F (m.withDefaults vs.length) s))
+            (fun s hs => (hr _ s (conv_of_catchRetO hs)).mono fun F hF => by simp only [hF]) hc).mono
+            fun F hF => by rw [hF]
+        · exact Eventually.of fun _ => by simp only [ho, Bool.false_eq_true, ite_false]
 
-/-! ### Proc の呼び出し -/
+  /-! ### Proc の呼び出し -/
 
 theorem procSendO_congr {inv inv' : String → List Value → St → Outcome Value} {a : Nat} {f : String} {vs : List Value}
     {st : St} (hi : ∀ g ws s, Conv (inv g ws s) → inv' g ws s = inv g ws s) (h : Conv (procSendO inv a f vs st)) :
@@ -872,24 +880,28 @@ theorem invokeProcArgO_congr {mode : IntMode} {ms : Methods} {run run' : MethodD
     rcases vs with _ | ⟨pv, ws⟩
     · rfl
     simp only at h ⊢
-    cases hb : m.blockParam with
-    | none => rfl
-    | some b =>
-      rw [hb] at h
-      simp only at h ⊢
-      by_cases hp : procArgOk pv = true
-      · by_cases hl : m.params.length = ws.length
-        · simp only [hp, hl, ite_true] at h ⊢
-          have hc : Conv (withHomeO m.body.hasProcRet ((b, pv) :: m.params.zip ws) st (fun s => catchRetO (run m s))) :=
-            conv_of_restoreMatch h
-          rw [withHomeO_congr (fun s hs => by rw [hr m s (conv_of_catchRetO hs)]) hc]
-        · simp only [hp, hl, ite_true, ite_false] at h ⊢
-          by_cases ho : m.optOk ws.length = true
-          · simp only [ho, ite_true] at h ⊢
-            have hc := conv_of_restoreMatch h
-            rw [withHomeO_congr (fun s hs => by rw [hr _ s (conv_of_catchRetO hs)]) hc]
-          · simp only [ho, Bool.false_eq_true, ite_false]
-      · simp only [hp, Bool.false_eq_true, ite_false]
+    cases hrs : m.rest with
+    | some _ => simp only [hrs]
+    | none =>
+      simp only [hrs] at h ⊢
+      cases hb : m.blockParam with
+      | none => rfl
+      | some b =>
+        rw [hb] at h
+        simp only at h ⊢
+        by_cases hp : procArgOk pv = true
+        · by_cases hl : m.params.length = ws.length
+          · simp only [hp, hl, ite_true] at h ⊢
+            have hc : Conv (withHomeO m.body.hasProcRet ((b, pv) :: m.params.zip ws) st (fun s => catchRetO (run m s))) :=
+              conv_of_restoreMatch h
+            rw [withHomeO_congr (fun s hs => by rw [hr m s (conv_of_catchRetO hs)]) hc]
+          · simp only [hp, hl, ite_true, ite_false] at h ⊢
+            by_cases ho : m.optOk ws.length = true
+            · simp only [ho, ite_true] at h ⊢
+              have hc := conv_of_restoreMatch h
+              rw [withHomeO_congr (fun s hs => by rw [hr _ s (conv_of_catchRetO hs)]) hc]
+            · simp only [ho, Bool.false_eq_true, ite_false]
+        · simp only [hp, Bool.false_eq_true, ite_false]
 
 theorem invokeProcArgO_eventually {mode : IntMode} {ms : Methods} {run : MethodDef → St → Outcome Value}
     {R : Nat → MethodDef → St → Outcome Value} {g : String} {vs : List Value} {st : St}
@@ -904,33 +916,37 @@ theorem invokeProcArgO_eventually {mode : IntMode} {ms : Methods} {run : MethodD
     rcases vs with _ | ⟨pv, ws⟩
     · exact Eventually.of fun _ => rfl
     simp only at h ⊢
-    cases hb : m.blockParam with
-    | none => exact Eventually.of fun _ => rfl
-    | some b =>
-      rw [hb] at h
-      simp only at h ⊢
-      by_cases hp : procArgOk pv = true
-      · by_cases hl : m.params.length = ws.length
-        · simp only [hp, hl, ite_true] at h ⊢
-          have hc : Conv (withHomeO m.body.hasProcRet ((b, pv) :: m.params.zip ws) st (fun s => catchRetO (run m s))) :=
-            conv_of_restoreMatch h
-          exact (withHomeO_eventually (K := fun F s => catchRetO (R F m s))
-            (fun s hs => (hr m s (conv_of_catchRetO hs)).mono fun F hF => by simp only [hF]) hc).mono
-            fun F hF => by rw [hF]
-        · simp only [hp, hl, ite_true, ite_false] at h ⊢
-          by_cases ho : m.optOk ws.length = true
-          · simp only [ho, ite_true] at h ⊢
-            have hc := conv_of_restoreMatch h
-            exact (withHomeO_eventually (K := fun F s => catchRetO (R F (m.withDefaults ws.length) s))
-              (fun s hs => (hr _ s (conv_of_catchRetO hs)).mono fun F hF => by simp only [hF]) hc).mono
+    cases hrs : m.rest with
+    | some _ => exact Eventually.of fun _ => by simp only [hrs]
+    | none =>
+      simp only [hrs] at h ⊢
+      cases hb : m.blockParam with
+      | none => exact Eventually.of fun _ => rfl
+      | some b =>
+        rw [hb] at h
+        simp only at h ⊢
+        by_cases hp : procArgOk pv = true
+        · by_cases hl : m.params.length = ws.length
+          · simp only [hp, hl, ite_true] at h ⊢
+            have hc : Conv (withHomeO m.body.hasProcRet ((b, pv) :: m.params.zip ws) st (fun s => catchRetO (run m s))) :=
+              conv_of_restoreMatch h
+            exact (withHomeO_eventually (K := fun F s => catchRetO (R F m s))
+              (fun s hs => (hr m s (conv_of_catchRetO hs)).mono fun F hF => by simp only [hF]) hc).mono
               fun F hF => by rw [hF]
-          · exact Eventually.of fun _ => by simp only [ho, Bool.false_eq_true, ite_false]
-      · exact Eventually.of fun _ => by simp only [hp, Bool.false_eq_true, ite_false]
+          · simp only [hp, hl, ite_true, ite_false] at h ⊢
+            by_cases ho : m.optOk ws.length = true
+            · simp only [ho, ite_true] at h ⊢
+              have hc := conv_of_restoreMatch h
+              exact (withHomeO_eventually (K := fun F s => catchRetO (R F (m.withDefaults ws.length) s))
+                (fun s hs => (hr _ s (conv_of_catchRetO hs)).mono fun F hF => by simp only [hF]) hc).mono
+                fun F hF => by rw [hF]
+            · exact Eventually.of fun _ => by simp only [ho, Bool.false_eq_true, ite_false]
+        · exact Eventually.of fun _ => by simp only [hp, Bool.false_eq_true, ite_false]
 
-theorem invokeDefO_congr {run run' : MethodDef → St → Outcome Value} {m : MethodDef} {vs : List Value} {st : St}
-    (hr : ∀ m s, Conv (run m s) → run' m s = run m s) (h : Conv (invokeDefO run m vs st)) :
-    invokeDefO run' m vs st = invokeDefO run m vs st := by
-  unfold invokeDefO at h ⊢
+theorem invokeDefN_congr {run run' : MethodDef → St → Outcome Value} {m : MethodDef} {vs : List Value} {st : St}
+    (hr : ∀ m s, Conv (run m s) → run' m s = run m s) (h : Conv (invokeDefN run m vs st)) :
+    invokeDefN run' m vs st = invokeDefN run m vs st := by
+  unfold invokeDefN at h ⊢
   by_cases hl : m.params.length = vs.length
   · simp only [hl, ite_true] at h ⊢
     have hc : Conv (withHomeO m.body.hasProcRet (m.params.zip vs) st (fun s => catchRetO (run m s))) :=
@@ -943,12 +959,12 @@ theorem invokeDefO_congr {run run' : MethodDef → St → Outcome Value} {m : Me
       rw [withHomeO_congr (fun s hs => by rw [hr _ s (conv_of_catchRetO hs)]) hc]
     · simp only [ho, Bool.false_eq_true, ite_false]
 
-theorem invokeDefO_eventually {run : MethodDef → St → Outcome Value}
+theorem invokeDefN_eventually {run : MethodDef → St → Outcome Value}
     {R : Nat → MethodDef → St → Outcome Value} {m : MethodDef} {vs : List Value} {st : St}
     (hr : ∀ m s, Conv (run m s) → Eventually (fun F => R F m s = run m s))
-    (h : Conv (invokeDefO run m vs st)) :
-    Eventually (fun F => invokeDefO (R F) m vs st = invokeDefO run m vs st) := by
-  unfold invokeDefO at h ⊢
+    (h : Conv (invokeDefN run m vs st)) :
+    Eventually (fun F => invokeDefN (R F) m vs st = invokeDefN run m vs st) := by
+  unfold invokeDefN at h ⊢
   by_cases hl : m.params.length = vs.length
   · simp only [hl, ite_true] at h ⊢
     have hc : Conv (withHomeO m.body.hasProcRet (m.params.zip vs) st (fun s => catchRetO (run m s))) :=
@@ -964,6 +980,48 @@ theorem invokeDefO_eventually {run : MethodDef → St → Outcome Value}
         (fun s hs => (hr _ s (conv_of_catchRetO hs)).mono fun F hF => by simp only [hF]) hc).mono
         fun F hF => by rw [hF]
     · exact Eventually.of fun _ => by simp only [ho, Bool.false_eq_true, ite_false]
+
+/-- `invokeDefO` を、可変長引数のないメソッドの呼び出し `invokeDefN` で書いた形。 -/
+theorem invokeDefO_eq (run : MethodDef → St → Outcome Value) (m : MethodDef) (vs : List Value) (st : St) :
+    invokeDefO run m vs st = match m.rest with
+      | none => invokeDefN run m vs st
+      | some r =>
+        if m.params.length ≤ vs.length then
+          invokeDefN run (m.restDef r) (vs.take m.params.length ++ [.ref "Array" st.heap.length])
+            { st with heap := st.heap ++ [.arr (vs.drop m.params.length)] }
+        else invokeDefN run (m.restDef r) vs st := by
+  unfold invokeDefO invokeDefN
+  cases m.rest <;> rfl
+
+theorem invokeDefO_congr {run run' : MethodDef → St → Outcome Value} {m : MethodDef} {vs : List Value} {st : St}
+    (hr : ∀ m s, Conv (run m s) → run' m s = run m s) (h : Conv (invokeDefO run m vs st)) :
+    invokeDefO run' m vs st = invokeDefO run m vs st := by
+  simp only [invokeDefO_eq] at h ⊢
+  cases hrs : m.rest with
+  | none => simp only [hrs] at h ⊢; exact invokeDefN_congr hr h
+  | some r =>
+    simp only [hrs] at h ⊢
+    by_cases hle : m.params.length ≤ vs.length
+    · simp only [hle, ↓reduceIte] at h ⊢
+      exact invokeDefN_congr hr h
+    · simp only [hle, ↓reduceIte] at h ⊢
+      exact invokeDefN_congr hr h
+
+theorem invokeDefO_eventually {run : MethodDef → St → Outcome Value}
+    {R : Nat → MethodDef → St → Outcome Value} {m : MethodDef} {vs : List Value} {st : St}
+    (hr : ∀ m s, Conv (run m s) → Eventually (fun F => R F m s = run m s))
+    (h : Conv (invokeDefO run m vs st)) :
+    Eventually (fun F => invokeDefO (R F) m vs st = invokeDefO run m vs st) := by
+  simp only [invokeDefO_eq] at h ⊢
+  cases hrs : m.rest with
+  | none => simp only [hrs] at h ⊢; exact invokeDefN_eventually hr h
+  | some r =>
+    simp only [hrs] at h ⊢
+    by_cases hle : m.params.length ≤ vs.length
+    · simp only [hle, ↓reduceIte] at h ⊢
+      exact invokeDefN_eventually hr h
+    · simp only [hle, ↓reduceIte] at h ⊢
+      exact invokeDefN_eventually hr h
 
 /-- 組み込みのクラスの Enumerable の本体の呼び出し。 -/
 theorem invokeBuiltinO_congr {mode : IntMode} {run run' : MethodDef → St → Outcome Value} {m : MethodDef} {b : Bool}
@@ -1811,43 +1869,66 @@ theorem hashEntryBlk_eventually {blk : List Value → St → Outcome Value} {BLK
     simp only [hk] at h ⊢
     exact hb _ _ h
 
+theorem hashSkipW_congr {W W' : List Value → St → Outcome Value} {es : List (Value × Value)} {a : Nat} {b : Bool}
+    (hb : ∀ ws s, Conv (W ws s) → W' ws s = W ws s) :
+    ∀ ws s, Conv (hashSkipW es a b W ws s) → hashSkipW es a b W' ws s = hashSkipW es a b W ws s := by
+  intro ws s h
+  unfold hashSkipW at h ⊢
+  cases hk : hashSkipArg es a ws s with
+  | none => rfl
+  | some ws' =>
+    simp only [hk] at h ⊢
+    exact hb _ _ h
+
+theorem hashSkipW_eventually {W : List Value → St → Outcome Value} {WF : Nat → List Value → St → Outcome Value}
+    {es : List (Value × Value)} {a : Nat} {b : Bool}
+    (hb : ∀ ws s, Conv (W ws s) → Eventually (fun F => WF F ws s = W ws s)) :
+    ∀ ws s, Conv (hashSkipW es a b W ws s) → Eventually (fun F => hashSkipW es a b (WF F) ws s = hashSkipW es a b W ws s) := by
+  intro ws s h
+  unfold hashSkipW at h ⊢
+  cases hk : hashSkipArg es a ws s with
+  | none => exact Eventually.of fun _ => rfl
+  | some ws' =>
+    simp only [hk] at h ⊢
+    exact hb _ _ h
+
 theorem hashIterO_congr {W W' : List Value → St → Outcome Value} {n n' : Nat} {a : Nat}
-    {k : List Value → St → Outcome Value} {st : St}
+    {k : List Value → St → Outcome Value} {st : St} {b : Bool}
     (hb : ∀ ws s, Conv (W ws s) → W' ws s = W ws s) (hn : n ≤ n')
-    (h : Conv (hashIterO W n a k st)) : hashIterO W' n' a k st = hashIterO W n a k st := by
+    (h : Conv (hashIterO W n a k st b)) : hashIterO W' n' a k st b = hashIterO W n a k st b := by
   unfold hashIterO at h ⊢
   split
   · rfl
   · rename_i heq
     rw [heq] at h
-    have hc : Conv (catchBrkO (blockLoop W (timesNext _) 0 n (hashIterSet (· + 1) a st)) k) := h
-    rw [catchBrkO_congr (blockLoop_congr hb n n' 0 _ hn) (fun _ _ _ => rfl) hc]
+    have hc : Conv (catchBrkO (blockLoop (hashSkipW _ a b W) (timesNext _) 0 n (hashIterSet (· + 1) a st)) k) := h
+    rw [catchBrkO_congr (blockLoop_congr (hashSkipW_congr hb) n n' 0 _ hn) (fun _ _ _ => rfl) hc]
 
 theorem hashIterO_eventually {W : List Value → St → Outcome Value} {WF : Nat → List Value → St → Outcome Value}
-    {n : Nat} {a : Nat} {k : List Value → St → Outcome Value} {st : St}
+    {n : Nat} {a : Nat} {k : List Value → St → Outcome Value} {st : St} {b : Bool}
     (hb : ∀ ws s, Conv (W ws s) → Eventually (fun F => WF F ws s = W ws s))
-    (h : Conv (hashIterO W n a k st)) :
-    Eventually (fun F => hashIterO (WF F) F a k st = hashIterO W n a k st) := by
+    (h : Conv (hashIterO W n a k st b)) :
+    Eventually (fun F => hashIterO (WF F) F a k st b = hashIterO W n a k st b) := by
   unfold hashIterO at h ⊢
   split
   · exact Eventually.of fun _ => rfl
   · rename_i heq
     rw [heq] at h
-    have hc : Conv (catchBrkO (blockLoop W (timesNext _) 0 n (hashIterSet (· + 1) a st)) k) := h
-    exact (catchBrkO_eventually (fun hc => blockLoop_eventually' hb hc) hc).mono
+    have hc : Conv (catchBrkO (blockLoop (hashSkipW _ a b W) (timesNext _) 0 n (hashIterSet (· + 1) a st)) k) := h
+    exact (catchBrkO_eventually (fun hc => blockLoop_eventually' (hashSkipW_eventually hb) hc) hc).mono
       fun F hF => by rw [hF]
 
 theorem hashEachO_congr {blk blk' : List Value → St → Outcome Value} {n n' : Nat} {v : Value} {a : Nat} {st : St}
     (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) (hn : n ≤ n')
     (h : Conv (hashEachO blk n v a st)) : hashEachO blk' n' v a st = hashEachO blk n v a st :=
-  hashIterO_congr (hashEntryBlk_congr hb) hn h
+  hashIterO_congr (b := true) (hashEntryBlk_congr hb) hn h
 
 theorem hashEachO_eventually {blk : List Value → St → Outcome Value} {BLK : Nat → List Value → St → Outcome Value}
     {n : Nat} {v : Value} {a : Nat} {st : St}
     (hb : ∀ ws s, Conv (blk ws s) → Eventually (fun F => BLK F ws s = blk ws s))
     (h : Conv (hashEachO blk n v a st)) :
     Eventually (fun F => hashEachO (BLK F) F v a st = hashEachO blk n v a st) :=
-  hashIterO_eventually (hashEntryBlk_eventually hb) h
+  hashIterO_eventually (b := true) (hashEntryBlk_eventually hb) h
 
 /-- Enumerable の本体から呼ぶ Hash の `each`（組の配列を1つ渡す）。 -/
 theorem hashAssocBlk_congr {blk blk' : List Value → St → Outcome Value} {a : Nat}
@@ -1926,28 +2007,28 @@ theorem hashSelO_eventually {blk : List Value → St → Outcome Value} {BLK : N
 
 /-! ## Hash の select!・keep_if・reject!・delete_if -/
 
-theorem hashKeepBlk_congr {blk blk' : List Value → St → Outcome Value} {a l0 : Nat} {keep : Bool}
+theorem hashKeepBlk_congr {blk blk' : List Value → St → Outcome Value} {a : Nat} {keep : Bool}
     (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) :
-    ∀ ws s, Conv (hashKeepBlk blk a l0 keep ws s) → hashKeepBlk blk' a l0 keep ws s = hashKeepBlk blk a l0 keep ws s := by
+    ∀ ws s, Conv (hashKeepBlk blk a keep ws s) → hashKeepBlk blk' a keep ws s = hashKeepBlk blk a keep ws s := by
   intro ws s h
   unfold hashKeepBlk at h ⊢
-  cases hk : hashKeepEntry? a l0 ws s with
+  cases hk : hashEntry? a ws s with
   | none => rfl
   | some e =>
-    obtain ⟨k, v, p⟩ := e
+    obtain ⟨k, v⟩ := e
     simp only [hk] at h ⊢
     exact bindO_congr (hb _ _) (fun _ _ _ _ => rfl) h
 
 theorem hashKeepBlk_eventually {blk : List Value → St → Outcome Value} {BLK : Nat → List Value → St → Outcome Value}
-    {a l0 : Nat} {keep : Bool} (hb : ∀ ws s, Conv (blk ws s) → Eventually (fun F => BLK F ws s = blk ws s)) :
-    ∀ ws s, Conv (hashKeepBlk blk a l0 keep ws s) →
-      Eventually (fun F => hashKeepBlk (BLK F) a l0 keep ws s = hashKeepBlk blk a l0 keep ws s) := by
+    {a : Nat} {keep : Bool} (hb : ∀ ws s, Conv (blk ws s) → Eventually (fun F => BLK F ws s = blk ws s)) :
+    ∀ ws s, Conv (hashKeepBlk blk a keep ws s) →
+      Eventually (fun F => hashKeepBlk (BLK F) a keep ws s = hashKeepBlk blk a keep ws s) := by
   intro ws s h
   unfold hashKeepBlk at h ⊢
-  cases hk : hashKeepEntry? a l0 ws s with
+  cases hk : hashEntry? a ws s with
   | none => exact Eventually.of fun _ => rfl
   | some e =>
-    obtain ⟨k, v, p⟩ := e
+    obtain ⟨k, v⟩ := e
     simp only [hk] at h ⊢
     obtain ⟨hc1, _⟩ := conv_bindO h
     exact (hb _ _ hc1).mono fun F hF => by rw [hF]

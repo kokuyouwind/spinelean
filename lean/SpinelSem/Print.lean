@@ -147,7 +147,7 @@ partial def Expr.toRubyStmt (lv : Nat) : Expr → String
 def MethodDef.paramsRuby (m : MethodDef) : String :=
   let req := m.params.length - m.defaults.length
   let ps := (m.params.take req) ++ ((m.params.drop req).zip m.defaults).map (fun (x, d) => s!"{x} = {d.toRuby}")
-  ", ".intercalate ps
+  ", ".intercalate (ps ++ m.rest.toList.map ("*" ++ ·))
 
 def TopStmt.toRuby : TopStmt → String
   | .defn m => s!"def {m.name}({m.paramsRuby})\n{m.body.toRubyStmt 1}end\n"

@@ -1,0 +1,733 @@
+import SpinelSem.SpecSupport
+import SpinelSem.FromRuby.Observable
+import SpinelSem.RestLemmas
+
+/-!
+# tests/programs/observable.rb の定理
+
+`bin/spinelean add` が作ったひな形。ファイル全体の出力の定理（`program_output`）は、
+意味論の評価器を決めた fuel で `decide +kernel` で計算して証明する。
+
+メソッドの仕様は「メソッドの仕様（ここから下は手で書き足す）」の見出しの下に書き足す。Ruby のメソッドを読める Lean のコードにしたもの（`Observable.Code.<メソッド名>`）と、
+それが評価器と一致すること（`Observable.Code.<メソッド名>_eq`）は `lean/SpinelSem/FromRuby/Observable.lean` にある。
+書き方は docs/spinelean-spec-guide.md、例は `lean/SpinelSem/Specs/Fib.lean`（fib）や `lean/SpinelSem/Specs/ShowTable.lean`。
+仕様の証明に使う補題のファイルは、2行目の import の下に足してよい。
+見出しより上は `bin/spinelean specs` が Ruby のファイルと一致するか確かめ、`bin/spinelean specs --update` が作り直す。
+-/
+
+namespace SpinelSem.Specs.Observable
+
+open SpinelSem SpinelSem.FromRuby
+
+/-- **tests/programs/observable.rb 全体の出力**（CRuby モードと Spinel モードで同じ） -/
+theorem program_output (m : IntMode) :
+    ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel Observable.program =
+      { stdout := "0\n:update\n1\n2\n[[\"w1\", [\"test\", 123]], [\"w1\", [42]], [\"w2\", [42]], [\"w1\", []], [\"w2\", []]]\n\":update\"\n[\"w2\", [:cats]]\n3\n3\n[[\"w2\", [7]], [\"w1\", :deliver, 7]]\n:deliver\n2\nfalse\ntrue\n[[\"w2\", :deliver, 2], [\"w1\", :deliver, 2]]\n0\n10\n\"observer does not respond to `missing'\"\nfalse\n[\"price 12\", \"price 9\"]\nfalse\ntrue\ntrue\nfalse\nfalse\nnil\n2\nfalse\nfalse\n\"price 1\"\n20\n\"price 20\"\n", error := none } := by
+  cases m
+  · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
+  · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
+
+/-! ## メソッドの仕様（ここから下は手で書き足す） -/
+
+/-!
+`Observable`（Spinel の packages/observer）の仕様。観測する側はヒープに置いたオブジェクト（`.ref C a`）で、
+Hash `@observer_peers` のキーとして同一性で比べる。
+
+- `notify_unchanged`: changed でなければ、`notify_observers` は誰にも通知せず nil を返す
+- `notify_changed`: changed なら、`@observer_peers` の組の順に、観測する側のメソッドを1回ずつ呼び（`Notified`）、
+  `@observer_state` を false に戻して false を返す
+- `add_observer_new`: 新しい観測する側を登録すると、組の末尾に足す（だから通知は登録した順）
+- `add_observer_default`・`add_observer_first`: 既定引数の `func = :update` で呼べ、`@observer_peers` がまだなければ新しい Hash を作って
+  1組だけ入れる
+- `delete_observer_some`・`delete_observer_none`: 登録した観測する側の組を消す（通知の途中で消してもよい。`each` の途中の
+  `Hash#delete` は意味論に入れた）／`@observer_peers` がなければ何もしない
+- `watcher_update`・`notified_watchers`・`notify_watchers`: 観測する側を具体的なクラス `Watcher` にした例。`Watcher` だけを
+  登録した Hash への通知は、それぞれの `@count` を1増やし、`@out` の配列に名前と引数の組を足した状態で終わる（`watchersRun`）
+- `prog_tables`: このファイルのクラス（`Ticker`・`Watcher`・`Stock`・`Log`）は、上の定理のメソッド表の前提を満たす
+-/
+
+/-- `include Observable` したクラス `T` の `notify_observers` のメソッド表の項目。 -/
+def notifyM (T : String) : MethodDef :=
+  { name := methodKey T "notify_observers", params := [selfKey], body := Observable.Observable.«notify_observers».body,
+    rest := some "arg" }
+
+theorem notifyM_eq (T : String) : ClassMember.toMethod T (.defn Observable.Observable.«notify_observers») = notifyM T := by
+  simp [ClassMember.toMethod, notifyM, Observable.Observable.«notify_observers»]
+
+/-- **changed でなければ通知しない**: `@observer_state` が偽（代入していない・nil・false）なら、`notify_observers(*xs)` は
+観測する側を1つも呼ばずに nil を返す。状態は、引数をまとめた配列（`*arg`）がヒープの末尾に増えるだけ。 -/
+theorem notify_unchanged (ms : Methods) (T : String) (o k : Nat) (xs : List Value) (c : Ctx) (st : St)
+    (fs : List (String × Value))
+    (hms : ms.find? (methodKey T "notify_observers") = some (notifyM T))
+    (hiv : notTaken ms (methodKey T "%ivar_defined") = true)
+    (hk : hashObjKeyOk st.heap T = true) (hfs : fieldsGet st.heap o = some fs)
+    (hst : (Env.lookup fs "@observer_state").truthy = false) :
+    table ms (k + 2) (methodKey T "notify_observers") (.ref T o :: xs) c st =
+      (.ok .nil, { st with heap := st.heap ++ [.arr xs] }) := by
+  let S0 : St :=
+    { env := [(selfKey, .ref T o), ("arg", .ref "Array" st.heap.length)], out := st.out,
+      heap := st.heap ++ [.arr xs], frames := st.frames }
+  have hk0 : hashObjKeyOk (st.heap ++ [.arr xs]) T = true := by
+    rw [hashObjKeyOk_append (by simp [HeapObj.noMark])]; exact hk
+  obtain ⟨h1, h2, h3, h4⟩ := objKey_ne hk
+  have hf0 : fieldsGet (st.heap ++ [.arr xs]) o = some fs := fieldsGet_append_list hfs _
+  have hid : ∀ (x : String) (s : St), s.heap = st.heap ++ [.arr xs] →
+      table ms (k + 1) (methodKey T "%ivar_defined") [.ref T o, .str x] c s =
+        (.ok (if fs.any (fun p => p.1 == x) then .str "instance-variable" else .nil), s) := by
+    intro x s hs; exact table_ivar_defined hiv (hs ▸ hk0) (hs ▸ hf0)
+  have hdp : ∀ (f : String) (vs : List Value) (s : St), (f = "initialize") = False → (f = allocName) = False →
+      dispatch (table ms (k + 1)) (.ref T o) f vs c s = table ms (k + 1) (methodKey T f) (.ref T o :: vs) c s :=
+    fun f vs s hf ha => dispatch_ref (st := s) _ o h1 h2 hf vs h3 ha h4
+  have hrd : ∀ (x : String), ivar x c S0 = (.ok (Env.lookup fs x), S0) := by
+    intro x
+    simp [ivar, ivarO, curRef, S0, selfKey, ctorKey, hf0, List.lookup]
+  have hsf : selfVal c S0 = (.ok (.ref T o), S0) := by
+    simp [selfVal, evalSelf, S0, selfKey, liftE, List.lookup]
+  have hid0 : ∀ x, dispatch (table ms (k + 1)) (.ref T o) "%ivar_defined" [.str x] c S0 =
+      (.ok (if fs.any (fun p => p.1 == x) then .str "instance-variable" else .nil), S0) := by
+    intro x; rw [hdp _ _ _ (by simp) (by simp [allocName])]; exact hid x S0 rfl
+  have hsl1 : strLit "@observer_state" c S0 = (.ok (.str "@observer_state"), S0) := strLit_run (by decide)
+  have hb : denote (table ms (k + 1)) (notifyM T).body c S0 = (.ok .nil, S0) := by
+    rw [show (notifyM T).body = Observable.Observable.«notify_observers».body from rfl,
+      Observable.Code.Observable.«notify_observers_eq»]
+    simp only [Observable.Code.Observable.«notify_observers», RubyM.bind_run, andM_run, hsf, hsl1, bindO_ok, hid0]
+    by_cases hd : (fs.any fun p => p.fst == "@observer_state") = true
+    · simp [hd, hrd, hst]
+    · simp [hd]
+  have h := table_call_rest (k := k + 1) (r := "arg") (vs := .ref T o :: xs) hms rfl (by simp [notifyM]) hb (by rfl)
+  rw [h]
+
+/-- 観測する側を登録した順に1回ずつ呼ぶ: Hash `@observer_peers`（番地 `p`）の組 `ps`（観測する側のオブジェクトと、呼ぶメソッドの
+名前の Symbol）の前から順に、組 `(o, :f)` ごとに `o.f(*xs)` を1回呼ぶと、ヒープと出力が `h` から `h'` になる。
+呼ばれる側は Hash と引数の配列（番地 `A`）を書き換えない。呼ぶメソッドは `o` のクラスの表にある（`%` を含まない、
+initialize でない名前）。 -/
+inductive Notified (ms : Methods) (k : Nat) (c : Ctx) (p A : Nat) (xs : List Value) :
+    List (Value × Value) → Heap × List String → Heap × List String → Prop
+  | nil (h : Heap × List String) : Notified ms k c p A xs [] h h
+  | cons {C f : String} {a : Nat} {d : MethodDef} {v : Value} {ps : List (Value × Value)} {h h1 h2 : Heap × List String} :
+      hashObjKeyOk h.1 C = true → notTaken ms (methodKey C "%splat") = true → '%' ∉ f.toList → f ≠ "initialize" →
+      ms.find? (methodKey C f) = some d →
+      (∀ s : St, s.heap = h.1 → s.out = h.2 →
+        table ms k (methodKey C f) (.ref C a :: xs) c s = (.ok v, { s with heap := h1.1, out := h1.2 })) →
+      hashGet h1.1 p = hashGet h.1 p → arrGet h1.1 A = arrGet h.1 A →
+      Notified ms k c p A xs ps h1 h2 → Notified ms k c p A xs ((.ref C a, .sym f) :: ps) h h2
+
+/-- インスタンス変数の表で真の値を持つ名前は、表にある（`defined?(@x)` が真）。 -/
+theorem lookup_truthy_any {fs : List (String × Value)} {x : String} (h : (Env.lookup fs x).truthy = true) :
+    (fs.any fun p => p.1 == x) = true := by
+  induction fs with
+  | nil => simp [Env.lookup, Value.truthy] at h
+  | cons q fs ih =>
+    by_cases hq : q.1 = x
+    · simp [hq]
+    · have hb : (x == q.1) = false := by simp [Ne.symm hq]
+      have : Env.lookup (q :: fs) x = Env.lookup fs x := by simp only [Env.lookup, List.lookup, hb]
+      rw [this] at h
+      simp [ih h]
+
+/-- **changed なら、登録した順に1回ずつ通知する**: `@observer_state` が真で、`@observer_peers` が Hash（組 `es`）なら、
+`notify_observers(*xs)` は `es` の前から順に、組 `(o, :f)` ごとに `o.f(*xs)` を1回ずつ呼び（`Notified`）、
+`@observer_state` を false にして false を返す。呼ばれる側が見るヒープは、引数の配列（番地 `st.heap.length`）を足し、
+繰り返しの間の印として Hash の `each` の数を1つ増やしたもの。終わると `each` の数は元に戻る。
+出力は呼ばれた側が出したものだけ。 -/
+theorem notify_changed (ms : Methods) (T : String) (o k : Nat) (xs : List Value) (c : Ctx) (st : St)
+    (fs fs' : List (String × Value)) (p : Nat) (es : List (Value × Value)) (dd : Value) (m : Nat)
+    (H' : Heap) (O' : List String)
+    (hms : ms.find? (methodKey T "notify_observers") = some (notifyM T))
+    (hiv : notTaken ms (methodKey T "%ivar_defined") = true)
+    (hk : hashObjKeyOk st.heap T = true) (hfs : fieldsGet st.heap o = some fs)
+    (hst : (Env.lookup fs "@observer_state").truthy = true)
+    (hpe : Env.lookup fs "@observer_peers" = .ref "Hash" p)
+    (hp : st.heap[p]? = some (.hash es dd m)) (hfuel : es.length < c.fuel)
+    (hN : Notified ms (k + 1) c p st.heap.length xs es
+      (((st.heap ++ [HeapObj.arr xs]).set p (.hash es dd (m + 1))), st.out) (H', O'))
+    (hfo : fieldsGet H' o = some fs') :
+    table ms (k + 2) (methodKey T "notify_observers") (.ref T o :: xs) c st =
+      (.ok (.bool false),
+        { st with heap := (H'.set p (.hash es dd m)).set o (.fields (Env.set fs' "@observer_state" (.bool false)))
+                  out := O' }) := by
+  let L := st.heap.length
+  let E0 : Env := [(selfKey, .ref T o), ("arg", .ref "Array" L)]
+  let S0 : St := { env := E0, out := st.out, heap := st.heap ++ [.arr xs], frames := st.frames }
+  have hk0 : hashObjKeyOk (st.heap ++ [.arr xs]) T = true := by
+    rw [hashObjKeyOk_append (by simp [HeapObj.noMark])]; exact hk
+  obtain ⟨h1, h2, h3, h4⟩ := objKey_ne hk
+  have hf0 : fieldsGet (st.heap ++ [.arr xs]) o = some fs := fieldsGet_append_list hfs _
+  have hdp : ∀ (f : String) (vs : List Value) (s : St), (f = "initialize") = False → (f = allocName) = False →
+      dispatch (table ms (k + 1)) (.ref T o) f vs c s = table ms (k + 1) (methodKey T f) (.ref T o :: vs) c s :=
+    fun f vs s hf ha => dispatch_ref (st := s) _ o h1 h2 hf vs h3 ha h4
+  have hrd : ∀ (x : String), ivar x c S0 = (.ok (Env.lookup fs x), S0) := by
+    intro x
+    simp [ivar, ivarO, curRef, S0, E0, selfKey, ctorKey, hf0, List.lookup]
+  have hsf : selfVal c S0 = (.ok (.ref T o), S0) := by
+    simp [selfVal, evalSelf, S0, E0, selfKey, liftE, List.lookup]
+  have hid0 : ∀ x, dispatch (table ms (k + 1)) (.ref T o) "%ivar_defined" [.str x] c S0 =
+      (.ok (if fs.any (fun p => p.1 == x) then .str "instance-variable" else .nil), S0) := by
+    intro x; rw [hdp _ _ _ (by simp) (by simp [allocName])]; exact table_ivar_defined hiv hk0 hf0
+  have hsl1 : strLit "@observer_state" c S0 = (.ok (.str "@observer_state"), S0) := strLit_run (by decide)
+  have hsl2 : strLit "@observer_peers" c S0 = (.ok (.str "@observer_peers"), S0) := strLit_run (by decide)
+  have htr1 : (Value.str "instance-variable").truthy = true := rfl
+  have hd1 := lookup_truthy_any hst
+  have hd2 : (fs.any fun p => p.1 == "@observer_peers") = true := lookup_truthy_any (by simp [hpe, Value.truthy])
+  -- Hash の繰り返し
+  have hpl : p < st.heap.length := (List.getElem?_eq_some_iff.1 hp).1
+  have hp0 : S0.heap[p]? = some (.hash es dd m) := by
+    simp [S0, List.getElem?_append_left hpl, hp]
+  let blk : Block := blockM ["k", "v"] ["k", "v"] (do
+    dispatch (table ms (k + 1)) (← var "k") "%splat" [← var "v", ← var "arg"])
+  let I : Nat → St → Prop := fun i s => s.env = E0 ∧ s.frames = st.frames ∧
+    Notified ms (k + 1) c p L xs (es.drop i) (s.heap, s.out) (H', O') ∧
+    hashGet s.heap p = some (es, dd, m + 1) ∧ arrGet s.heap L = some xs
+  have hstep : ∀ i (hi : i < es.length) s, I i s → ∃ v s', blk.run [es[i].1, es[i].2] c s = (.ok v, s') ∧ I (i + 1) s' := by
+    intro i hi s hI
+    obtain ⟨hse, hsfr, hsN, hsg, hsa⟩ := hI
+    rw [List.drop_eq_getElem_cons hi] at hsN
+    generalize hei : es[i] = e at hsN ⊢
+    generalize hhs : (s.heap, s.out) = hs at hsN
+    cases hsN with
+    | @cons C f a d v ps h h1 h2 hko hnt hpc hin hfd hcall hgp hga hrest =>
+    subst hhs
+    obtain ⟨c1, c2, c3, c4⟩ := objKey_ne hko
+    let s1 : St := { s with env := ("v", .sym f) :: ("k", .ref C a) :: E0 }
+    have hsp : table ms (k + 1) (methodKey C "%splat") [.ref C a, .sym f, .ref "Array" L] c s1 =
+        (.ok v, { s1 with heap := h1.1, out := h1.2 }) := by
+      rw [table_splat' (st := s1) hnt hko hpc hin hfd hsa]
+      exact hcall s1 rfl rfl
+    have hdsp : dispatch (table ms (k + 1)) (.ref C a) "%splat" [.sym f, .ref "Array" L] c s1 =
+        (.ok v, { s1 with heap := h1.1, out := h1.2 }) := by
+      rw [dispatch_ref _ a c1 c2 (by simp) _ c3 (by simp [allocName]) c4]; exact hsp
+    refine ⟨v, { s with heap := h1.1, out := h1.2 }, ?_, ?_⟩
+    · simp only [blk, Block.run, blockM, blockO]
+      simp [bindParams, Env.set, hse, E0, selfKey, RubyM.bind_run, var_run, List.lookup, Env.lookup]
+      simp only [s1, E0, selfKey] at hdsp
+      rw [hdsp]
+      simp [handleO, excO, restoreVars, List.lookup]
+    · refine ⟨hse, hsfr, hrest, ?_, ?_⟩
+      · simpa [hgp] using hsg
+      · simpa [hga] using hsa
+  have hE := each_hash_inv (mode := c.mode) (blk := fun ws s => blk.run ws c s) (bound := c.fuel) (st := S0) I
+    (hashGet_of_eq hp0) (fun i s hs => hs.2.2.2.1) hstep hfuel (by
+      have hpl' : p < (st.heap ++ [HeapObj.arr xs]).length := by simp; omega
+      have hset : (hashIterSet (· + 1) p S0).heap = (st.heap ++ [HeapObj.arr xs]).set p (.hash es dd (m + 1)) := by
+        simp [hashIterSet, hp0, St.setHeap, S0]
+      refine ⟨by simp [hashIterSet, hp0, St.setHeap, S0], by simp [hashIterSet, hp0, St.setHeap, S0], ?_, ?_, ?_⟩
+      · rw [hset]; simpa [hashIterSet, hp0, St.setHeap, S0] using hN
+      · rw [hset, hashGet, List.getElem?_set_self hpl']
+      · rw [hset]; simp [arrGet, L, show p ≠ st.heap.length by omega])
+  obtain ⟨s', hE1, hE2⟩ := hE
+  obtain ⟨he', hfr', hN', hg', -⟩ := hE2
+  rw [List.drop_length] at hN'
+  have hHO : (s'.heap, s'.out) = (H', O') := by cases hN'; rfl
+  simp only [Prod.mk.injEq] at hHO
+  obtain ⟨hH, hO⟩ := hHO
+  have hsend : sendBlock (table ms (k + 1)) (.ref "Hash" p) "each" [] blk c S0 =
+      (.ok (.ref "Hash" p), hashIterSet (· - 1) p s') := by
+    rw [sendBlock_hash]; exact hE1
+  simp only [blk] at hsend
+  -- 最後の `@observer_state = false`
+  have hpH : H'[p]? = some (.hash es dd (m + 1)) := by
+    rw [← hH]; simp only [hashGet] at hg'; split at hg' <;> simp_all
+  have hop : o ≠ p := by
+    intro hop; subst hop; simp [fieldsGet, hpH] at hfo
+  have hfin : ivarSet "@observer_state" (.bool false) c (hashIterSet (· - 1) p s') =
+      (.ok (.bool false), { s' with heap := (H'.set p (.hash es dd m)).set o (.fields (Env.set fs' "@observer_state" (.bool false))) }) := by
+    have hcr : curRef (hashIterSet (· - 1) p s').env = some o := by
+      simp [hashIterSet, hH, hpH, St.setHeap, he', E0, curRef, selfKey, ctorKey, List.lookup]
+    have hfg : fieldsGet (hashIterSet (· - 1) p s').heap o = some fs' := by
+      simp [hashIterSet, hH, hpH, St.setHeap, fieldsGet, Ne.symm hop]
+      simpa [fieldsGet] using hfo
+    simp only [ivarSet, ivarSetO, hcr, hfg]
+    simp [hashIterSet, hH, hpH, St.setHeap]
+  have hb : denote (table ms (k + 1)) (notifyM T).body c S0 = (.ok (.bool false),
+      { s' with heap := (H'.set p (.hash es dd m)).set o (.fields (Env.set fs' "@observer_state" (.bool false))) }) := by
+    rw [show (notifyM T).body = Observable.Observable.«notify_observers».body from rfl,
+      Observable.Code.Observable.«notify_observers_eq»]
+    simp only [Observable.Code.Observable.«notify_observers», RubyM.bind_run, andM_run, hsf, hsl1, bindO_ok, hid0,
+      hd1, ite_true, hrd, htr1]
+    simp only [hst, ite_true, RubyM.bind_run, hsf, hsl2, bindO_ok, hid0, hd2, htr1, hrd, hpe, hsend, hfin]
+    done
+  have h := table_call_rest (k := k + 1) (r := "arg") (vs := .ref T o :: xs) hms rfl (by simp [notifyM]) hb (by rfl)
+  rw [h]
+  cases st; simp [hO]
+
+
+/-- `include Observable` したクラス `T` の `add_observer` のメソッド表の項目。 -/
+def addM (T : String) : MethodDef :=
+  { name := methodKey T "add_observer", params := [selfKey, "observer", "func"],
+    body := Observable.Observable.«add_observer».body, defaults := [.sym "update"] }
+
+theorem addM_eq (T : String) : ClassMember.toMethod T (.defn Observable.Observable.«add_observer») = addM T := by
+  simp [ClassMember.toMethod, addM, Observable.Observable.«add_observer»]
+
+/-- **登録は末尾に足す**: `@observer_peers` が Hash（組 `es`、繰り返しの途中でない）で、`o` がまだ登録されておらず、
+`o` のクラスがメソッド `f` を持つなら、`add_observer(o, :f)` は組 `(o, :f)` を `es` の末尾に足して `:f` を返す。
+`notify_changed` と合わせると、通知は登録した順になる。 -/
+theorem add_observer_new (ms : Methods) (T : String) (o k : Nat) (C f : String) (a : Nat) (c : Ctx) (st : St)
+    (fs : List (String × Value)) (p : Nat) (es : List (Value × Value)) (dd : Value) (d : MethodDef)
+    (hma : ms.find? (methodKey T "add_observer") = some (addM T))
+    (hiv : notTaken ms (methodKey T "%ivar_defined") = true)
+    (hrt : notTaken ms (methodKey C "respond_to?") = true)
+    (hk : hashObjKeyOk st.heap T = true) (hfs : fieldsGet st.heap o = some fs)
+    (hpe : Env.lookup fs "@observer_peers" = .ref "Hash" p) (hp : st.heap[p]? = some (.hash es dd 0))
+    (hkc : hashObjKeyOk st.heap C = true) (hpc : '%' ∉ f.toList) (hin : f ≠ "initialize")
+    (hfd : ms.find? (methodKey C f) = some d) (hnew : hashLookup es (.ref C a) = none) :
+    table ms (k + 2) (methodKey T "add_observer") [.ref T o, .ref C a, .sym f] c st =
+      (.ok (.sym f), { st with heap := st.heap.set p (.hash (es ++ [(.ref C a, .sym f)]) dd 0) }) := by
+  let E0 : Env := [(selfKey, .ref T o), ("observer", .ref C a), ("func", .sym f)]
+  let S0 : St := { st with env := E0 }
+  obtain ⟨h1, h2, h3, h4⟩ := objKey_ne hk
+  obtain ⟨c1, c2, c3, c4⟩ := objKey_ne hkc
+  have hd2 : (fs.any fun p => p.1 == "@observer_peers") = true := lookup_truthy_any (by simp [hpe, Value.truthy])
+  have hsf : selfVal c S0 = (.ok (.ref T o), S0) := by
+    simp [selfVal, evalSelf, S0, E0, selfKey, liftE, List.lookup]
+  have hsl2 : strLit "@observer_peers" c S0 = (.ok (.str "@observer_peers"), S0) := strLit_run (by decide)
+  have hid0 : dispatch (table ms (k + 1)) (.ref T o) "%ivar_defined" [.str "@observer_peers"] c S0 =
+      (.ok (.str "instance-variable"), S0) := by
+    rw [dispatch_ref _ o h1 h2 (by simp) _ h3 (by simp [allocName]) h4, table_ivar_defined (st := S0) hiv hk hfs]
+    simp [hd2]
+  have hrs : dispatch (table ms (k + 1)) (.ref C a) "respond_to?" [.sym f] c S0 = (.ok (.bool true), S0) := by
+    rw [dispatch_ref _ a c1 c2 (by simp) _ c3 (by simp [allocName]) c4]
+    exact table_respond_to (st := S0) hrt hkc hpc hin hfd
+  have hrd : ivar "@observer_peers" c S0 = (.ok (.ref "Hash" p), S0) := by
+    simp [ivar, ivarO, curRef, S0, E0, selfKey, ctorKey, hfs, List.lookup, hpe]
+  have hb : denote (table ms (k + 1)) (addM T).body c { st with env := (addM T).params.zip [.ref T o, .ref C a, .sym f] } =
+      (.ok (.sym f), { S0 with heap := st.heap.set p (.hash (es ++ [(.ref C a, .sym f)]) dd 0) }) := by
+    rw [show (addM T).body = Observable.Observable.«add_observer».body from rfl,
+      Observable.Code.Observable.«add_observer_eq»]
+    show Observable.Code.Observable.«add_observer» (table ms (k + 1)) c S0 = _
+    simp only [Observable.Code.Observable.«add_observer», RubyM.bind_run, hsf, hsl2, bindO_ok, hid0]
+    have htr1 : (Value.str "instance-variable").truthy = true := rfl
+    have hvo : var "observer" c S0 = (.ok (.ref C a), S0) := by simp [var_run, S0, E0, selfKey, Env.lookup, List.lookup]
+    have hvf : var "func" c S0 = (.ok (.sym f), S0) := by simp [var_run, S0, E0, selfKey, Env.lookup, List.lookup]
+    have hst : dispatch (table ms (k + 1)) (.ref "Hash" p) "[]=" [.ref C a, .sym f] c S0 =
+        (.ok (.sym f), { S0 with heap := st.heap.set p (.hash (es ++ [(.ref C a, .sym f)]) dd 0) }) := by
+      simp [dispatch, dispatchO, hashSendO, hashRefKeyO_obj (st := S0) hkc, S0, hashObjKeyO, hashGet, hp, hashInsert, hnew, hashKeyIn, hashKeyLike, hashKeyOk, St.setHeap]
+    have htr2 : (Value.bool true).truthy = true := rfl
+    simp only [htr1, ite_true, RubyM.bind_run, RubyM.pure_run, bindO_ok, hvo, hvf, hrs, htr2, hrd, hst]
+  rw [table_call hma rfl hb (by rfl)]
+
+/-- `add_observer` の本体の後半（`@observer_peers` があるとき）: 変数 `observer`・`func` と self を読める状態 `S` で、
+`respond_to?` を確かめてから組 `(o', :f)` を Hash（番地 `p`、組 `es`、繰り返しの途中でない）の末尾に足す。 -/
+theorem add_body_peers (ms : Methods) (T : String) (o k : Nat) (C f : String) (a : Nat) (c : Ctx) (S : St)
+    (fs : List (String × Value)) (p : Nat) (es : List (Value × Value)) (dd : Value) (d : MethodDef)
+    (hiv : notTaken ms (methodKey T "%ivar_defined") = true)
+    (hrt : notTaken ms (methodKey C "respond_to?") = true)
+    (hself : List.lookup selfKey S.env = some (.ref T o)) (hctor : List.lookup ctorKey S.env = none)
+    (hobs : List.lookup "observer" S.env = some (.ref C a)) (hfun : List.lookup "func" S.env = some (.sym f))
+    (hk : hashObjKeyOk S.heap T = true) (hfs : fieldsGet S.heap o = some fs)
+    (hpe : Env.lookup fs "@observer_peers" = .ref "Hash" p) (hp : S.heap[p]? = some (.hash es dd 0))
+    (hkc : hashObjKeyOk S.heap C = true) (hpc : '%' ∉ f.toList) (hin : f ≠ "initialize")
+    (hfd : ms.find? (methodKey C f) = some d) (hnew : hashLookup es (.ref C a) = none) :
+    Observable.Code.Observable.«add_observer» (table ms (k + 1)) c S =
+      (.ok (.sym f), { S with heap := S.heap.set p (.hash (es ++ [(.ref C a, .sym f)]) dd 0) }) := by
+  obtain ⟨h1, h2, h3, h4⟩ := objKey_ne hk
+  obtain ⟨c1, c2, c3, c4⟩ := objKey_ne hkc
+  have hd2 : (fs.any fun p => p.1 == "@observer_peers") = true := lookup_truthy_any (by simp [hpe, Value.truthy])
+  have hsf : selfVal c S = (.ok (.ref T o), S) := by simp [selfVal, evalSelf, hself, liftE]
+  have hsl2 : strLit "@observer_peers" c S = (.ok (.str "@observer_peers"), S) := strLit_run (by decide)
+  have hid0 : dispatch (table ms (k + 1)) (.ref T o) "%ivar_defined" [.str "@observer_peers"] c S =
+      (.ok (.str "instance-variable"), S) := by
+    rw [dispatch_ref _ o h1 h2 (by simp) _ h3 (by simp [allocName]) h4, table_ivar_defined (st := S) hiv hk hfs]
+    simp [hd2]
+  have hrs : dispatch (table ms (k + 1)) (.ref C a) "respond_to?" [.sym f] c S = (.ok (.bool true), S) := by
+    rw [dispatch_ref _ a c1 c2 (by simp) _ c3 (by simp [allocName]) c4]
+    exact table_respond_to (st := S) hrt hkc hpc hin hfd
+  have hrd : ivar "@observer_peers" c S = (.ok (.ref "Hash" p), S) := by
+    simp [ivar, ivarO, curRef, hctor, hself, hfs, hpe]
+  have hvo : var "observer" c S = (.ok (.ref C a), S) := by simp [var_run, Env.lookup, hobs]
+  have hvf : var "func" c S = (.ok (.sym f), S) := by simp [var_run, Env.lookup, hfun]
+  have hst : dispatch (table ms (k + 1)) (.ref "Hash" p) "[]=" [.ref C a, .sym f] c S =
+      (.ok (.sym f), { S with heap := S.heap.set p (.hash (es ++ [(.ref C a, .sym f)]) dd 0) }) := by
+    simp [dispatch, dispatchO, hashSendO, hashRefKeyO_obj (st := S) hkc, hashObjKeyO, hashGet, hp, hashInsert, hnew,
+      hashKeyIn, hashKeyLike, hashKeyOk, St.setHeap]
+  have htr1 : (Value.str "instance-variable").truthy = true := rfl
+  have htr2 : (Value.bool true).truthy = true := rfl
+  simp only [Observable.Code.Observable.«add_observer», RubyM.bind_run, hsf, hsl2, bindO_ok, hid0]
+  simp only [htr1, ite_true, RubyM.bind_run, RubyM.pure_run, bindO_ok, hvo, hvf, hrs, htr2, hrd, hst]
+
+theorem addM_defaults (T : String) :
+    ((addM T).withDefaults 2).body = .seq (.assign "func" (.sym "update")) Observable.Observable.«add_observer».body := rfl
+
+/-- **既定引数**: `add_observer(o)`（`func` を省く）は `add_observer(o, :update)` と同じく、組 `(o, :update)` を末尾に足して
+`:update` を返す（既定値 `:update` を `func` に代入してから本体を実行する）。 -/
+theorem add_observer_default (ms : Methods) (T : String) (o k : Nat) (C : String) (a : Nat) (c : Ctx) (st : St)
+    (fs : List (String × Value)) (p : Nat) (es : List (Value × Value)) (dd : Value) (d : MethodDef)
+    (hma : ms.find? (methodKey T "add_observer") = some (addM T))
+    (hiv : notTaken ms (methodKey T "%ivar_defined") = true)
+    (hrt : notTaken ms (methodKey C "respond_to?") = true)
+    (hk : hashObjKeyOk st.heap T = true) (hfs : fieldsGet st.heap o = some fs)
+    (hpe : Env.lookup fs "@observer_peers" = .ref "Hash" p) (hp : st.heap[p]? = some (.hash es dd 0))
+    (hkc : hashObjKeyOk st.heap C = true)
+    (hfd : ms.find? (methodKey C "update") = some d) (hnew : hashLookup es (.ref C a) = none) :
+    table ms (k + 2) (methodKey T "add_observer") [.ref T o, .ref C a] c st =
+      (.ok (.sym "update"), { st with heap := st.heap.set p (.hash (es ++ [(.ref C a, .sym "update")]) dd 0) }) := by
+  let S : St := { st with env := [("func", .sym "update"), (selfKey, .ref T o), ("observer", .ref C a)] }
+  have hb := add_body_peers ms T o k C "update" a c S fs p es dd d hiv hrt (by simp [S, selfKey, List.lookup])
+    (by simp [S, selfKey, ctorKey, List.lookup]) (by simp [S, selfKey, List.lookup]) (by simp [S, List.lookup]) hk hfs hpe hp
+    hkc (by decide) (by decide) hfd hnew
+  have hb' : denote (table ms (k + 1)) ((addM T).withDefaults 2).body c
+      { st with env := (addM T).params.zip [.ref T o, .ref C a] } =
+      (.ok (.sym "update"), { S with heap := st.heap.set p (.hash (es ++ [(.ref C a, .sym "update")]) dd 0) }) := by
+    rw [addM_defaults, denote_seq, denote_assign, denote_sym]
+    simp only [bindO_ok, Observable.Code.Observable.«add_observer_eq»]
+    exact hb
+  rw [table_call_opt hma (by simp [addM]) (by simp [addM, MethodDef.optOk]) hb' (by show ((addM T).withDefaults 2).body.hasProcRet = false; rw [addM_defaults]; decide)]
+
+/-- **最初の登録**: `@observer_peers` がまだないなら、`add_observer(o, :f)` は新しい Hash（ヒープの末尾）を作って
+`@observer_peers` に入れ、組 `(o, :f)` だけを持たせて `:f` を返す。 -/
+theorem add_observer_first (ms : Methods) (T : String) (o k : Nat) (C f : String) (a : Nat) (c : Ctx) (st : St)
+    (fs : List (String × Value)) (d : MethodDef)
+    (hma : ms.find? (methodKey T "add_observer") = some (addM T))
+    (hiv : notTaken ms (methodKey T "%ivar_defined") = true)
+    (hrt : notTaken ms (methodKey C "respond_to?") = true)
+    (hk : hashObjKeyOk st.heap T = true) (hfs : fieldsGet st.heap o = some fs)
+    (hnone : (fs.any fun p => p.1 == "@observer_peers") = false)
+    (hkc : hashObjKeyOk st.heap C = true) (hpc : '%' ∉ f.toList) (hin : f ≠ "initialize")
+    (hfd : ms.find? (methodKey C f) = some d) :
+    table ms (k + 2) (methodKey T "add_observer") [.ref T o, .ref C a, .sym f] c st =
+      (.ok (.sym f), { st with heap := st.heap.set o (.fields (Env.set fs "@observer_peers" (.ref "Hash" st.heap.length))) ++
+        [.hash [(.ref C a, .sym f)] .nil 0] }) := by
+  let L := st.heap.length
+  let E0 : Env := [(selfKey, .ref T o), ("observer", .ref C a), ("func", .sym f)]
+  let S0 : St := { st with env := E0 }
+  let H1 : Heap := (st.heap ++ [HeapObj.hash [] .nil 0]).set o (.fields (Env.set fs "@observer_peers" (.ref "Hash" L)))
+  let S1 : St := { S0 with heap := H1 }
+  obtain ⟨h1, h2, h3, h4⟩ := objKey_ne hk
+  obtain ⟨c1, c2, c3, c4⟩ := objKey_ne hkc
+  have hol : o < L := fieldsGet_lt hfs
+  have hsf : selfVal c S0 = (.ok (.ref T o), S0) := by
+    simp [selfVal, evalSelf, S0, E0, selfKey, liftE, List.lookup]
+  have hsl2 : strLit "@observer_peers" c S0 = (.ok (.str "@observer_peers"), S0) := strLit_run (by decide)
+  have hid0 : dispatch (table ms (k + 1)) (.ref T o) "%ivar_defined" [.str "@observer_peers"] c S0 = (.ok .nil, S0) := by
+    rw [dispatch_ref _ o h1 h2 (by simp) _ h3 (by simp [allocName]) h4, table_ivar_defined (st := S0) hiv hk hfs]
+    simp [hnone]
+  have hhl : hashLit [.nil] c S0 = (.ok (.ref "Hash" L), { S0 with heap := st.heap ++ [HeapObj.hash [] .nil 0] }) := by
+    simp [hashLit, hashLitO, hashPairs, hashLitKeysOk, allocO, S0, L]
+  have hset : ivarSet "@observer_peers" (.ref "Hash" L) c { S0 with heap := st.heap ++ [HeapObj.hash [] .nil 0] } =
+      (.ok (.ref "Hash" L), S1) := by
+    have hf0 : fieldsGet (st.heap ++ [HeapObj.hash [] .nil 0]) o = some fs := fieldsGet_append_list hfs _
+    simp [ivarSet, ivarSetO, curRef, S0, E0, selfKey, ctorKey, List.lookup, hf0, St.setHeap, S1, H1]
+  have hgo : (st.heap ++ [HeapObj.hash [] .nil 0])[o]? = some (.fields fs) := by
+    rw [List.getElem?_append_left hol]; simp only [fieldsGet] at hfs; split at hfs <;> simp_all
+  have hkc1 : hashObjKeyOk H1 C = true := by
+    simp only [H1]
+    rw [hashObjKeyOk_set (o' := .fields (Env.set fs "@observer_peers" (.ref "Hash" L))) hgo (by simp [HeapObj.noMark]) (by simp [HeapObj.noMark]), hashObjKeyOk_append (by simp [HeapObj.noMark])]; exact hkc
+  have hrs : dispatch (table ms (k + 1)) (.ref C a) "respond_to?" [.sym f] c S1 = (.ok (.bool true), S1) := by
+    rw [dispatch_ref _ a c1 c2 (by simp) _ c3 (by simp [allocName]) c4]
+    exact table_respond_to (st := S1) hrt hkc1 hpc hin hfd
+  have hfs1 : fieldsGet H1 o = some (Env.set fs "@observer_peers" (.ref "Hash" L)) := by
+    simp only [H1, fieldsGet]; rw [List.getElem?_set_self (by simp; omega)]
+  have hrd : ivar "@observer_peers" c S1 = (.ok (.ref "Hash" L), S1) := by
+    simp [ivar, ivarO, curRef, S1, S0, E0, selfKey, ctorKey, List.lookup, hfs1, Env.lookup, Env.set]
+  have hvo : var "observer" c S1 = (.ok (.ref C a), S1) := by simp [var_run, S1, S0, E0, selfKey, Env.lookup, List.lookup]
+  have hvf : var "func" c S1 = (.ok (.sym f), S1) := by simp [var_run, S1, S0, E0, selfKey, Env.lookup, List.lookup]
+  have hpL : H1[L]? = some (.hash [] .nil 0) := by
+    simp [H1, show o ≠ L by omega, L]
+  have hst : dispatch (table ms (k + 1)) (.ref "Hash" L) "[]=" [.ref C a, .sym f] c S1 =
+      (.ok (.sym f), { S1 with heap := H1.set L (.hash [(.ref C a, .sym f)] .nil 0) }) := by
+    have hS1 : S1.heap = H1 := rfl
+    simp [dispatch, dispatchO, hashSendO, hashRefKeyO_obj (st := S1) hkc1, hashObjKeyO, hashGet, hS1, hpL, hashInsert, hashLookup,
+      hashKeyIn, hashKeyLike, hashKeyOk, St.setHeap]
+  have htr2 : (Value.bool true).truthy = true := rfl
+  have hb : denote (table ms (k + 1)) (addM T).body c { st with env := (addM T).params.zip [.ref T o, .ref C a, .sym f] } =
+      (.ok (.sym f), { S1 with heap := H1.set L (.hash [(.ref C a, .sym f)] .nil 0) }) := by
+    rw [show (addM T).body = Observable.Observable.«add_observer».body from rfl,
+      Observable.Code.Observable.«add_observer_eq»]
+    show Observable.Code.Observable.«add_observer» (table ms (k + 1)) c S0 = _
+    simp only [Observable.Code.Observable.«add_observer», RubyM.bind_run, hsf, hsl2, bindO_ok, hid0]
+    simp [Value.truthy, RubyM.bind_run, hhl, bindO_ok, hset, hvo, hvf, hrs, hrd, hst]
+  rw [table_call hma rfl hb (by rfl)]
+  have hH : H1.set L (.hash [(.ref C a, .sym f)] .nil 0) =
+      st.heap.set o (.fields (Env.set fs "@observer_peers" (.ref "Hash" L))) ++ [.hash [(.ref C a, .sym f)] .nil 0] := by
+    simp only [H1, L]
+    rw [List.set_append_left _ _ hol, List.set_append_right _ _ (by simp)]
+    simp
+  simp [S1, S0, hH, L]
+
+/-- `include Observable` したクラス `T` の `delete_observer` のメソッド表の項目。 -/
+def delM (T : String) : MethodDef :=
+  { name := methodKey T "delete_observer", params := [selfKey, "observer"], body := Observable.Observable.«delete_observer».body }
+
+theorem delM_eq (T : String) : ClassMember.toMethod T (.defn Observable.Observable.«delete_observer») = delM T := by
+  simp [ClassMember.toMethod, delM, Observable.Observable.«delete_observer»]
+
+/-- `delete_observer(o')` の本体を、Hash の `delete` の呼び出しにする（`@observer_peers` が Hash `p` のとき）。 -/
+theorem delete_body (ms : Methods) (T : String) (o k : Nat) (x : Value) (c : Ctx) (st : St)
+    (fs : List (String × Value)) (p : Nat)
+    (hiv : notTaken ms (methodKey T "%ivar_defined") = true)
+    (hk : hashObjKeyOk st.heap T = true) (hfs : fieldsGet st.heap o = some fs)
+    (hpe : Env.lookup fs "@observer_peers" = .ref "Hash" p) :
+    denote (table ms (k + 1)) (delM T).body c { st with env := (delM T).params.zip [.ref T o, x] } =
+      dispatch (table ms (k + 1)) (.ref "Hash" p) "delete" [x] c { st with env := [(selfKey, .ref T o), ("observer", x)] } := by
+  let S0 : St := { st with env := [(selfKey, .ref T o), ("observer", x)] }
+  obtain ⟨h1, h2, h3, h4⟩ := objKey_ne hk
+  have hd2 : (fs.any fun p => p.1 == "@observer_peers") = true := lookup_truthy_any (by simp [hpe, Value.truthy])
+  have hsf : selfVal c S0 = (.ok (.ref T o), S0) := by simp [selfVal, evalSelf, S0, selfKey, liftE, List.lookup]
+  have hsl2 : strLit "@observer_peers" c S0 = (.ok (.str "@observer_peers"), S0) := strLit_run (by decide)
+  have hid0 : dispatch (table ms (k + 1)) (.ref T o) "%ivar_defined" [.str "@observer_peers"] c S0 =
+      (.ok (.str "instance-variable"), S0) := by
+    rw [dispatch_ref _ o h1 h2 (by simp) _ h3 (by simp [allocName]) h4, table_ivar_defined (st := S0) hiv hk hfs]
+    simp [hd2]
+  have hrd : ivar "@observer_peers" c S0 = (.ok (.ref "Hash" p), S0) := by
+    simp [ivar, ivarO, curRef, S0, selfKey, ctorKey, hfs, List.lookup, hpe]
+  have hvo : var "observer" c S0 = (.ok x, S0) := by simp [var_run, S0, selfKey, Env.lookup, List.lookup]
+  rw [show (delM T).body = Observable.Observable.«delete_observer».body from rfl,
+    Observable.Code.Observable.«delete_observer_eq»]
+  show Observable.Code.Observable.«delete_observer» (table ms (k + 1)) c S0 = _
+  have htr1 : (Value.str "instance-variable").truthy = true := rfl
+  simp only [Observable.Code.Observable.«delete_observer», RubyM.bind_run, hsf, hsl2, bindO_ok, hid0, htr1, ite_true,
+    hrd, hvo]
+  rfl
+
+/-- **登録を消す**: `o'` が登録されていれば、`delete_observer(o')` は組を `@observer_peers` から消し、呼ぶメソッドの名前を返す。
+通知の途中（Hash の `each` の数 `n` が 0 でない）でもよい（消えた組は、まだ渡していなければ繰り返しが飛ばす）。 -/
+theorem delete_observer_some (ms : Methods) (T : String) (o k : Nat) (C : String) (a : Nat) (c : Ctx) (st : St)
+    (fs : List (String × Value)) (p : Nat) (es : List (Value × Value)) (dd v : Value) (n : Nat)
+    (hmd : ms.find? (methodKey T "delete_observer") = some (delM T))
+    (hiv : notTaken ms (methodKey T "%ivar_defined") = true)
+    (hk : hashObjKeyOk st.heap T = true) (hfs : fieldsGet st.heap o = some fs)
+    (hpe : Env.lookup fs "@observer_peers" = .ref "Hash" p) (hp : st.heap[p]? = some (.hash es dd n))
+    (hkc : hashObjKeyOk st.heap C = true) (hv : hashLookup es (.ref C a) = some v) :
+    table ms (k + 2) (methodKey T "delete_observer") [.ref T o, .ref C a] c st =
+      (.ok v, { st with heap := st.heap.set p (.hash (hashErase es (.ref C a)) dd n) }) := by
+  let S0 : St := { st with env := [(selfKey, .ref T o), ("observer", .ref C a)] }
+  have hb := delete_body ms T o k (.ref C a) c st fs p hiv hk hfs hpe
+  have hd : dispatch (table ms (k + 1)) (.ref "Hash" p) "delete" [.ref C a] c S0 =
+      (.ok v, { S0 with heap := st.heap.set p (.hash (hashErase es (.ref C a)) dd n) }) := by
+    simp [dispatch, dispatchO, hashSendO, hashRefKeyO_obj (st := S0) hkc, hashObjKeyO, hashGet, S0, hp, hv,
+      hashKeyIn, hashKeyLike, hashKeyOk, St.setHeap]
+  rw [show ({ st with env := [(selfKey, .ref T o), ("observer", .ref C a)] } : St) = S0 from rfl, hd] at hb
+  rw [table_call hmd rfl hb (by rfl)]
+
+/-- **登録されていなければ何もしない**: `o'` が登録されていなければ、`delete_observer(o')` は nil を返し、状態を変えない。 -/
+theorem delete_observer_none (ms : Methods) (T : String) (o k : Nat) (C : String) (a : Nat) (c : Ctx) (st : St)
+    (fs : List (String × Value)) (p : Nat) (es : List (Value × Value)) (dd : Value) (n : Nat)
+    (hmd : ms.find? (methodKey T "delete_observer") = some (delM T))
+    (hiv : notTaken ms (methodKey T "%ivar_defined") = true)
+    (hk : hashObjKeyOk st.heap T = true) (hfs : fieldsGet st.heap o = some fs)
+    (hpe : Env.lookup fs "@observer_peers" = .ref "Hash" p) (hp : st.heap[p]? = some (.hash es dd n))
+    (hkc : hashObjKeyOk st.heap C = true) (hv : hashLookup es (.ref C a) = none) :
+    table ms (k + 2) (methodKey T "delete_observer") [.ref T o, .ref C a] c st = (.ok .nil, st) := by
+  let S0 : St := { st with env := [(selfKey, .ref T o), ("observer", .ref C a)] }
+  have hb := delete_body ms T o k (.ref C a) c st fs p hiv hk hfs hpe
+  have hd : dispatch (table ms (k + 1)) (.ref "Hash" p) "delete" [.ref C a] c S0 = (.ok .nil, S0) := by
+    simp [dispatch, dispatchO, hashSendO, hashRefKeyO_obj (st := S0) hkc, hashObjKeyO, hashGet, S0, hp, hv,
+      hashKeyIn, hashKeyLike, hashKeyOk]
+  rw [show ({ st with env := [(selfKey, .ref T o), ("observer", .ref C a)] } : St) = S0 from rfl, hd] at hb
+  rw [table_call hmd rfl hb (by rfl)]
+
+/-! ### 観測する側を `Watcher` にした例 -/
+
+/-- `Watcher#update` のメソッド表の項目。 -/
+def updM : MethodDef :=
+  { name := methodKey "Watcher" "update", params := [selfKey], body := Observable.Watcher.«update».body, rest := some "args" }
+
+theorem updM_eq : ClassMember.toMethod "Watcher" (.defn Observable.Watcher.«update») = updM := by
+  simp [ClassMember.toMethod, updM, Observable.Watcher.«update»]
+
+/-- `Watcher#update(*args)` を呼んだ後のヒープ: 引数の配列（番地 `L`）と組 `[@name, args]`（番地 `L + 1`）を末尾に足し、
+`@count` を1つ増やし、`@out`（番地 `q`、中身 `ys`）の末尾に組を足す。 -/
+def updHeap (h : Heap) (w q : Nat) (fs : List (String × Value)) (n : Int) (ys xs : List Value) : Heap :=
+  (((h ++ [HeapObj.arr xs]).set w (.fields (Env.set fs "@count" (.int (n + 1))))) ++
+    [HeapObj.arr [Env.lookup fs "@name", .ref "Array" h.length]]).set q (.arr (ys ++ [.ref "Array" (h.length + 1)]))
+
+/-- **`Watcher#update(*args)`**: `@count`（整数 `n`）を1つ増やし、`@out` の配列の末尾に `[@name, args]` を足して、
+その配列を返す。出力はしない。 -/
+theorem watcher_update (ms : Methods) (k w q : Nat) (xs : List Value) (c : Ctx) (st : St) (fs : List (String × Value))
+    (n : Int) (ys : List Value)
+    (hmu : ms.find? (methodKey "Watcher" "update") = some updM)
+    (hw : fieldsGet st.heap w = some fs) (hcn : Env.lookup fs "@count" = .int n) (hfit : Fits c.mode (n + 1))
+    (hout : Env.lookup fs "@out" = .ref "Array" q) (hq : arrGet st.heap q = some ys) :
+    table ms (k + 2) (methodKey "Watcher" "update") (.ref "Watcher" w :: xs) c st =
+      (.ok (.ref "Array" q), { st with heap := updHeap st.heap w q fs n ys xs }) := by
+  let L := st.heap.length
+  let E0 : Env := [(selfKey, .ref "Watcher" w), ("args", .ref "Array" L)]
+  let H0 : Heap := st.heap ++ [.arr xs]
+  let S0 : St := { env := E0, out := st.out, heap := H0, frames := st.frames }
+  let fs1 := Env.set fs "@count" (.int (n + 1))
+  let H1 : Heap := H0.set w (.fields fs1)
+  let S1 : St := { S0 with heap := H1 }
+  let H2 : Heap := H1 ++ [.arr [Env.lookup fs "@name", .ref "Array" L]]
+  let S2 : St := { S0 with heap := H2 }
+  have hwl : w < L := fieldsGet_lt hw
+  have hql : q < L := by
+    simp only [arrGet] at hq; split at hq <;> simp_all; exact (List.getElem?_eq_some_iff.1 (by assumption)).1
+  have hqw : q ≠ w := by
+    rintro rfl; simp only [arrGet, fieldsGet] at hq hw; split at hq <;> simp_all
+  have hf0 : fieldsGet H0 w = some fs := fieldsGet_append_list hw _
+  have hcur : ∀ (h : Heap), curRef ({ S0 with heap := h } : St).env = some w := by
+    intro h; simp [curRef, S0, E0, selfKey, ctorKey, List.lookup]
+  have hrc : ivar "@count" c S0 = (.ok (.int n), S0) := by
+    simp [ivar, ivarO, curRef, S0, E0, selfKey, ctorKey, List.lookup, hf0, hcn]
+  have hl1 : lit 1 c S0 = (.ok (.int 1), S0) := lit_run (fits_of_nonneg (by decide) (by decide))
+  have had : binop .add (.int n) (.int 1) c S0 = (.ok (.int (n + 1)), S0) := by
+    rw [binop_int, evalBinOp_add hfit, liftE_ok]
+  have hs1 : ivarSet "@count" (.int (n + 1)) c S0 = (.ok (.int (n + 1)), S1) := by
+    simp [ivarSet, ivarSetO, curRef, S0, E0, selfKey, ctorKey, List.lookup, hf0, St.setHeap, S1, H1, fs1]
+  have hf1 : fieldsGet H1 w = some fs1 := by
+    simp only [H1, fieldsGet]; rw [List.getElem?_set_self (by simp [H0]; omega)]
+  have hrd : ∀ x, x ≠ "@count" → ivar x c S1 = (.ok (Env.lookup fs x), S1) := by
+    intro x hx
+    simp [ivar, ivarO, curRef, S1, S0, E0, selfKey, ctorKey, List.lookup, hf1, fs1, Env.lookup_set_of_ne _ _ hx]
+  have hva : var "args" c S1 = (.ok (.ref "Array" L), S1) := by
+    simp [var_run, S1, S0, E0, selfKey, Env.lookup, List.lookup]
+  have hal : arrLit [Env.lookup fs "@name", .ref "Array" L] c S1 = (.ok (.ref "Array" (L + 1)), S2) := by
+    simp [arrLit, allocO, S1, S2, H2, H1, H0, L]
+  have hq2 : arrGet H2 q = some ys := by
+    have : arrGet H1 q = some ys := by
+      simp only [H1, arrGet]; rw [List.getElem?_set_ne (Ne.symm hqw)]
+      simpa [arrGet, H0] using arrGet_append_list hq [HeapObj.arr xs]
+    exact arrGet_append_list this _
+  have hpush : dispatch (table ms (k + 1)) (.ref "Array" q) "<<" [.ref "Array" (L + 1)] c S2 =
+      (.ok (.ref "Array" q), S2.setHeap q (.arr (ys ++ [.ref "Array" (L + 1)]))) := by
+    rw [dispatch_array, arr_shovel_run rfl hq2]
+  have hb : denote (table ms (k + 1)) updM.body c S0 =
+      (.ok (.ref "Array" q), S2.setHeap q (.arr (ys ++ [.ref "Array" (L + 1)]))) := by
+    rw [show updM.body = Observable.Watcher.«update».body from rfl,
+      Observable.Code.Watcher.«update_eq»]
+    simp only [Observable.Code.Watcher.«update», RubyM.bind_run, hrc, hl1, bindO_ok, had, hs1,
+      hrd "@out" (by decide), hout, hrd "@name" (by decide), hva, hal, hpush]
+  have h := table_call_rest (k := k + 1) (r := "args") (vs := .ref "Watcher" w :: xs) hmu rfl (by simp [updM]) hb
+    (by rfl)
+  rw [h]
+  simp [St.setHeap, S2, S0, H2, H1, H0, updHeap, L, fs1]
+
+/-- `Watcher` の番地 `w` に `update(*xs)` を1回送った後のヒープ（`@count` が整数で1つ増やしても 64 bit に収まり、`@out` が
+配列で、引数の配列 `A` とは別のときだけ）。 -/
+def watcherStep (A : Nat) (xs : List Value) (h : Heap) (w : Nat) : Option Heap :=
+  match fieldsGet h w with
+  | some fs =>
+    match Env.lookup fs "@count", Env.lookup fs "@out" with
+    | .int n, .ref "Array" q =>
+      match arrGet h q with
+      | some ys => if 0 ≤ n ∧ n + 1 ≤ 9223372036854775807 ∧ q ≠ A then some (updHeap h w q fs n ys xs) else none
+      | none => none
+    | _, _ => none
+  | none => none
+
+/-- `Watcher` の並び `ws` に前から順に `update(*xs)` を送った後のヒープ。 -/
+def watchersRun (A : Nat) (xs : List Value) : Heap → List Nat → Option Heap
+  | h, [] => some h
+  | h, w :: ws => (watcherStep A xs h w).bind (fun h1 => watchersRun A xs h1 ws)
+
+theorem updHeap_get {h : Heap} {w q : Nat} {fs : List (String × Value)} {n : Int} {ys xs : List Value} {i : Nat}
+    (hi : i < h.length) (hw : i ≠ w) (hq : i ≠ q) : (updHeap h w q fs n ys xs)[i]? = h[i]? := by
+  simp only [updHeap]
+  rw [List.getElem?_set_ne (Ne.symm hq), List.getElem?_append_left (by simp; omega), List.getElem?_set_ne (Ne.symm hw),
+    List.getElem?_append_left hi]
+
+theorem updHeap_length {h : Heap} {w q : Nat} {fs : List (String × Value)} {n : Int} {ys xs : List Value} :
+    (updHeap h w q fs n ys xs).length = h.length + 2 := by
+  simp [updHeap]
+
+/-- **`Watcher` の並びに通知する**: Hash の組が、`Watcher` の並び `ws` のそれぞれと `:update` の組なら、`Notified` が成り立つ
+（`notify_changed` の前提）。通知の後のヒープは `watchersRun`（各 `Watcher` の `@count` が1つ増え、`@out` の配列の末尾に
+`[@name, args]` が足される）、出力は変わらない。 -/
+theorem notified_watchers (ms : Methods) (k : Nat) (c : Ctx) (p A : Nat) (xs : List Value)
+    (hmu : ms.find? (methodKey "Watcher" "update") = some updM)
+    (hsp : notTaken ms (methodKey "Watcher" "%splat") = true) :
+    ∀ (ws : List Nat) (h H' : Heap) (O : List String), hashObjKeyOk h "Watcher" = true →
+      (∃ e, hashGet h p = some e) → (∃ zs, arrGet h A = some zs) → watchersRun A xs h ws = some H' →
+      Notified ms (k + 2) c p A xs (ws.map fun w => (.ref "Watcher" w, .sym "update")) (h, O) (H', O) := by
+  intro ws
+  induction ws with
+  | nil => intro h H' O _ _ _ hr; simp only [watchersRun, Option.some.injEq] at hr; subst hr; exact .nil _
+  | cons w ws ih =>
+    intro h H' O hk ⟨e, he⟩ ⟨zs, hz⟩ hr
+    simp only [watchersRun] at hr
+    cases hs : watcherStep A xs h w with
+    | none => simp [hs] at hr
+    | some h1 =>
+    simp only [hs, Option.bind_some] at hr
+    unfold watcherStep at hs
+    split at hs
+    · rename_i fs hfs
+      split at hs
+      · rename_i n q hcn hout
+        split at hs
+        · rename_i ys hq
+          split at hs
+          · rename_i hc
+            simp only [Option.some.injEq] at hs
+            subst hs
+            have hwl : w < h.length := fieldsGet_lt hfs
+            have hpl : p < h.length := by
+              simp only [hashGet] at he; split at he <;> simp_all; exact (List.getElem?_eq_some_iff.1 (by assumption)).1
+            have hAl : A < h.length := by
+              simp only [arrGet] at hz; split at hz <;> simp_all; exact (List.getElem?_eq_some_iff.1 (by assumption)).1
+            have hpw : p ≠ w := by rintro rfl; simp only [hashGet, fieldsGet] at he hfs; split at he <;> simp_all
+            have hpq : p ≠ q := by rintro rfl; simp only [hashGet, arrGet] at he hq; split at he <;> simp_all
+            have hAw : A ≠ w := by rintro rfl; simp only [arrGet, fieldsGet] at hz hfs; split at hz <;> simp_all
+            have hAq : A ≠ q := fun h' => hc.2.2 h'.symm
+            have hgp : hashGet (updHeap h w q fs n ys xs) p = hashGet h p := by
+              simp only [hashGet, updHeap_get hpl hpw hpq]
+            have hga : arrGet (updHeap h w q fs n ys xs) A = arrGet h A := by
+              simp only [arrGet, updHeap_get hAl hAw hAq]
+            have hgw : h[w]? = some (.fields fs) := by simp only [fieldsGet] at hfs; split at hfs <;> simp_all
+            have hgq : h[q]? = some (.arr ys) := by simp only [arrGet] at hq; split at hq <;> simp_all
+            have hk1 : hashObjKeyOk (updHeap h w q fs n ys xs) "Watcher" = true := by
+              have hql : q < h.length := (List.getElem?_eq_some_iff.1 hgq).1
+              have hqw : w ≠ q := by rintro rfl; rw [hgw] at hgq; cases hgq
+              simp only [updHeap]
+              rw [hashObjKeyOk_set (o := .arr ys) (by
+                  rw [List.getElem?_append_left (by simp; omega), List.getElem?_set_ne hqw,
+                    List.getElem?_append_left hql, hgq]) (by simp [HeapObj.noMark]) (by simp [HeapObj.noMark]),
+                hashObjKeyOk_append (by simp [HeapObj.noMark]),
+                hashObjKeyOk_set (o := .fields fs) (by rw [List.getElem?_append_left hwl, hgw]) (by simp [HeapObj.noMark])
+                  (by simp [HeapObj.noMark]),
+                hashObjKeyOk_append (by simp [HeapObj.noMark])]
+              exact hk
+            refine Notified.cons (v := .ref "Array" q) hk hsp (by decide) (by decide) hmu (fun s hsh hso => ?_) (by rw [hgp]) (by rw [hga])
+              (ih _ _ O hk1 ⟨e, by rw [hgp, he]⟩ ⟨zs, by rw [hga, hz]⟩ hr)
+            have hfit : Fits c.mode (n + 1) := fits_of_nonneg (by omega) hc.2.1
+            rw [watcher_update ms k w q xs c s fs n ys hmu (hsh ▸ hfs) hcn hfit hout (hsh ▸ hq)]
+            subst hsh; cases s; simp_all
+          · simp at hs
+        · simp at hs
+      · simp at hs
+    · simp at hs
+
+/-- **`Watcher` だけを登録した `notify_observers`**: changed で、`@observer_peers` の組が `Watcher` の並び `ws` と `:update` なら、
+`notify_observers(*xs)` は `ws` の前から順に `update(*xs)` を1回ずつ送り（`watchersRun`）、何も出力せずに false を返す。 -/
+theorem notify_watchers (ms : Methods) (T : String) (o k : Nat) (xs : List Value) (c : Ctx) (st : St)
+    (fs fs' : List (String × Value)) (p : Nat) (ws : List Nat) (dd : Value) (m : Nat) (H' : Heap)
+    (hms : ms.find? (methodKey T "notify_observers") = some (notifyM T))
+    (hiv : notTaken ms (methodKey T "%ivar_defined") = true)
+    (hmu : ms.find? (methodKey "Watcher" "update") = some updM)
+    (hsp : notTaken ms (methodKey "Watcher" "%splat") = true)
+    (hk : hashObjKeyOk st.heap T = true) (hkw : hashObjKeyOk st.heap "Watcher" = true) (hfs : fieldsGet st.heap o = some fs)
+    (hst : (Env.lookup fs "@observer_state").truthy = true)
+    (hpe : Env.lookup fs "@observer_peers" = .ref "Hash" p)
+    (hp : st.heap[p]? = some (.hash (ws.map fun w => (.ref "Watcher" w, .sym "update")) dd m))
+    (hfuel : ws.length < c.fuel)
+    (hrun : watchersRun st.heap.length xs
+      ((st.heap ++ [HeapObj.arr xs]).set p (.hash (ws.map fun w => (.ref "Watcher" w, .sym "update")) dd (m + 1))) ws = some H')
+    (hfo : fieldsGet H' o = some fs') :
+    table ms (k + 3) (methodKey T "notify_observers") (.ref T o :: xs) c st =
+      (.ok (.bool false), { st with heap :=
+        (H'.set p (.hash (ws.map fun w => (.ref "Watcher" w, .sym "update")) dd m)).set o (.fields (Env.set fs' "@observer_state" (.bool false))) }) := by
+  have hpl : p < st.heap.length := (List.getElem?_eq_some_iff.1 hp).1
+  have hp1 : (st.heap ++ [HeapObj.arr xs])[p]? = some (.hash (ws.map fun w => (.ref "Watcher" w, .sym "update")) dd m) := by
+    rw [List.getElem?_append_left hpl, hp]
+  have hN := notified_watchers ms k c p st.heap.length xs hmu hsp ws _ H' st.out (by
+      rw [hashObjKeyOk_set hp1 (by simp [HeapObj.noMark]) (by simp [HeapObj.noMark]), hashObjKeyOk_append (by simp [HeapObj.noMark])]
+      exact hkw)
+    ⟨_, by simp only [hashGet]; rw [List.getElem?_set_self (by simp; omega)]⟩
+    ⟨xs, by simp only [arrGet]; rw [List.getElem?_set_ne (by omega)]; simp⟩ hrun
+  have h := notify_changed ms T o (k + 1) xs c st fs fs' p _ dd m H' st.out hms hiv hk hfs hst hpe hp (by simpa using hfuel) hN hfo
+  rw [show k + 3 = k + 1 + 2 by omega, h]
+
+/-- このファイルのプログラムが作るメソッド表（`runTop` がクラスの定義ごとに先頭に足すのと同じ順）。 -/
+def progMs : Methods :=
+  [Observable.«Observable», Observable.«Ticker», Observable.«Watcher», Observable.«Stock», Observable.«Log»].foldl
+    (fun ms cd => cd.methodsIn ms ++ ms) []
+
+/-- このファイルのクラスは、上の定理のメソッド表の前提（内部の名前を横取りしない）を満たす。 -/
+theorem prog_tables :
+    notTaken progMs (methodKey "Ticker" "%ivar_defined") = true ∧ notTaken progMs (methodKey "Stock" "%ivar_defined") = true ∧
+    notTaken progMs (methodKey "Watcher" "%splat") = true ∧ notTaken progMs (methodKey "Log" "%splat") = true ∧
+    notTaken progMs (methodKey "Watcher" "respond_to?") = true ∧ notTaken progMs (methodKey "Log" "respond_to?") = true := by
+  decide +kernel
+
+
+end SpinelSem.Specs.Observable

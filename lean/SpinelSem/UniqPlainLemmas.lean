@@ -360,7 +360,8 @@ theorem each_ivar_arr_yieldsMW {ms : Methods} {k : Nat} {C iv x : String} {m : M
     (ht : blockTarget? ms (blockName (methodKey C "each")) = some (methodKey C "each"))
     (hf : ms.find? (methodKey C "each") = some m) (hp : m.params = [selfKey])
     (hb : m.body = .sendBlock (.ivar iv) "each" [] [x] [x] (.yield [.var x])) (hx : x ≠ blockMarker)
-    (hiv : Env.lookup fs iv = .ref "Array" pa) (hfuel : xs.length < c.fuel) :
+    (hiv : Env.lookup fs iv = .ref "Array" pa) (hfuel : xs.length < c.fuel)
+    (hrest : m.rest = none := by no_rest) :
     EachYieldsMW ms k C (.obj C fs) xs
       (fun i h => ∃ zs, arrGet h pa = some zs ∧ zs[i]? = xs[i]?)
       (fun h => ∃ zs, arrGet h pa = some zs ∧ zs.length ≤ xs.length) c := by

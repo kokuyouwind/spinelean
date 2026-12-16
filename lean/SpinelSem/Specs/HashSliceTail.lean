@@ -158,7 +158,7 @@ theorem slice_tail_call (kk ha : Nat) (f : Nat → Value) (L : Nat) (d : Value) 
       (by
         intro i hi s ⟨_, _, hg, _⟩
         simp only [keyed_length] at hi
-        refine ⟨_, _, _, hg (Nat.div_le_div_right (by omega)), ?_⟩
+        refine ⟨_, _, _, hg (Nat.div_le_div_right (by omega)), by simp [keyed_length], ?_⟩
         rw [keyed_getElem? _ _ _ hi, keyed_getElem]
         unfold stg headV
         by_cases h : i % K = 0

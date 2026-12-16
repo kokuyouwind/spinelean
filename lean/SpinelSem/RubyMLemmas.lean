@@ -573,23 +573,29 @@ macro "no_proc_ret" : tactic =>
     | decide
     | simp [ClassMember.toMethod, Expr.hasProcRet, Expr.hasProcRetList, *])
 
+/-- メソッドに可変長引数 `*r` がないことを示す（docs/decisions/2026-12-16-rest-setter.md）。 -/
+macro "no_rest" : tactic =>
+  `(tactic| first
+    | rfl
+    | simp [ClassMember.toMethod, *])
+
 /-- 呼び出しを本体の実行に書き換える: 本体が値 `v` を返すなら、呼び出しも `v` を返し、ローカル変数は元に戻る。 -/
 theorem table_call {ms : Methods} {k : Nat} {f : String} {m : MethodDef} {vs : List Value} {c : Ctx}
     {st st2 : St} {v : Value} (hf : ms.find? f = some m) (hl : m.params.length = vs.length)
     (hb : denote (table ms k) m.body c { st with env := m.params.zip vs } = (.ok v, st2))
-    (hp : m.body.hasProcRet = false := by no_proc_ret) :
+    (hp : m.body.hasProcRet = false := by no_proc_ret) (hr : m.rest = none := by no_rest) :
     table ms (k + 1) f vs c st = (.ok v, { st2 with env := st.env, frames := st.frames }) := by
   rw [table_succ]
-  simp [invokeO, invokeDefO, hf, hl, hb, hp]
+  simp [invokeO, invokeDefO, hf, hl, hb, hp, hr]
 
 /-- 本体が出力をせずに値 `v` を返すなら、呼び出しは状態を変えずに `v` を返す。 -/
 theorem table_call_pure {ms : Methods} {k : Nat} {f : String} {m : MethodDef} {vs : List Value} {c : Ctx}
     {st : St} (st2 : St) {v : Value} (hf : ms.find? f = some m) (hl : m.params.length = vs.length)
     (hb : denote (table ms k) m.body c { st with env := m.params.zip vs } = (.ok v, st2))
     (hout : st2.out = st.out) (hheap : st2.heap = st.heap := by rfl)
-    (hp : m.body.hasProcRet = false := by no_proc_ret) :
+    (hp : m.body.hasProcRet = false := by no_proc_ret) (hr : m.rest = none := by no_rest) :
     table ms (k + 1) f vs c st = (.ok v, st) := by
-  rw [table_call hf hl hb hp]
+  rw [table_call hf hl hb hp hr]
   cases st; cases st2; simp_all
 
 /-- 本体が例外で止まるなら、呼び出しも同じ例外で止まる（Ruby の例外 `.exc` で止まったときはローカル変数を戻す）。`return` でないこと（`he`。具体的な例外なら自動で示す）を
@@ -598,7 +604,7 @@ theorem table_call_error {ms : Methods} {k : Nat} {f : String} {m : MethodDef} {
     {st st2 : St} {e : Error} (hf : ms.find? f = some m) (hl : m.params.length = vs.length)
     (hb : denote (table ms k) m.body c { st with env := m.params.zip vs } = (.error e, st2))
     (he : ∀ v, e ≠ .ret v := by intro _ h; cases h)
-    (hp : m.body.hasProcRet = false := by no_proc_ret) :
+    (hp : m.body.hasProcRet = false := by no_proc_ret) (hr : m.rest = none := by no_rest) :
     table ms (k + 1) f vs c st = (.error e, excFix (fun s => { s with env := st.env, frames := st.frames }) e st2) := by
   rw [table_succ]
   cases e <;> simp_all [invokeO, invokeDefO, catchRetO]
@@ -607,10 +613,10 @@ theorem table_call_error {ms : Methods} {k : Nat} {f : String} {m : MethodDef} {
 theorem table_call_ret {ms : Methods} {k : Nat} {f : String} {m : MethodDef} {vs : List Value} {c : Ctx}
     {st st2 : St} {v : Value} (hf : ms.find? f = some m) (hl : m.params.length = vs.length)
     (hb : denote (table ms k) m.body c { st with env := m.params.zip vs } = (.error (.ret v), st2))
-    (hp : m.body.hasProcRet = false := by no_proc_ret) :
+    (hp : m.body.hasProcRet = false := by no_proc_ret) (hr : m.rest = none := by no_rest) :
     table ms (k + 1) f vs c st = (.ok v, { st2 with env := st.env, frames := st.frames }) := by
   rw [table_succ]
-  simp [invokeO, invokeDefO, hf, hl, hb, hp]
+  simp [invokeO, invokeDefO, hf, hl, hb, hp, hr]
 
 /-! ## simp の集合 `rubym`（整理。`SimpAttr.lean`）
 

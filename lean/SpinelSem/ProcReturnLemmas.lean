@@ -17,14 +17,14 @@ namespace SpinelSem
 
 /-- 印を置くメソッドの呼び出しは、印をヒープの末尾に置き、`homeKey` に入れて本体を実行する。 -/
 theorem table_call_home {ms : Methods} {k : Nat} {f : String} {m : MethodDef} {vs : List Value} {c : Ctx} {st : St}
-    (hf : ms.find? f = some m) (hl : m.params.length = vs.length) (hp : m.body.hasProcRet = true) :
+    (hf : ms.find? f = some m) (hl : m.params.length = vs.length) (hp : m.body.hasProcRet = true) (hrest : m.rest = none := by no_rest) :
     table ms (k + 1) f vs c st =
       match catchHomeO st.heap.length (catchRetO (denote (table ms k) m.body c
           { st with env := (homeKey, .ref homeClass st.heap.length) :: m.params.zip vs, heap := st.heap ++ [.home] })) with
       | (.ok v, st2) => (.ok v, { st2 with env := st.env, frames := st.frames })
       | (.error e, st2) => (.error e, excFix (fun s => { s with env := st.env, frames := st.frames }) e st2) := by
   rw [table_succ]
-  simp only [invokeO, invokeDefO, hf, hl, hp, ite_true, withHomeO]
+  simp only [invokeO, invokeDefO, hf, hl, hp, hrest, ite_true, withHomeO]
   rfl
 
 /-- 印を置くメソッドの本体が値 `v` で終わるなら、呼び出しも `v` を返し、ローカル変数は元に戻る。 -/
@@ -33,7 +33,8 @@ theorem table_call_home_ok {ms : Methods} {k : Nat} {f : String} {m : MethodDef}
     (hp : m.body.hasProcRet = true)
     (hb : denote (table ms k) m.body c
       { st with env := (homeKey, .ref homeClass st.heap.length) :: m.params.zip vs, heap := st.heap ++ [.home] } =
-        (.ok v, st2)) :
+        (.ok v, st2))
+    (hrest : m.rest = none := by no_rest) :
     table ms (k + 1) f vs c st = (.ok v, { st2 with env := st.env, frames := st.frames }) := by
   rw [table_call_home hf hl hp, hb]
   rfl
@@ -44,7 +45,8 @@ theorem table_call_home_retHome {ms : Methods} {k : Nat} {f : String} {m : Metho
     (hp : m.body.hasProcRet = true)
     (hb : denote (table ms k) m.body c
       { st with env := (homeKey, .ref homeClass st.heap.length) :: m.params.zip vs, heap := st.heap ++ [.home] } =
-        (.error (.retHome st.heap.length v), st2)) :
+        (.error (.retHome st.heap.length v), st2))
+    (hrest : m.rest = none := by no_rest) :
     table ms (k + 1) f vs c st = (.ok v, { st2 with env := st.env, frames := st.frames }) := by
   rw [table_call_home hf hl hp, hb]
   simp [catchRetO, catchHomeO]

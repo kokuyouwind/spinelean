@@ -46,15 +46,25 @@ jobs:
 
       # lake rebuilds only what changed since the restored build (it compares content hashes)
       - name: Restore the Lean build
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: lean/.lake
           key: lean-${{ runner.os }}-${{ hashFiles('lean/lean-toolchain') }}-${{ github.sha }}
           restore-keys: lean-${{ runner.os }}-${{ hashFiles('lean/lean-toolchain') }}-
 
       - name: Build the Lean package
+        id: build
         working-directory: lean
         run: lake build
+
+      # Saved right after the build, so a failing check below does not throw the build away
+      # (actions/cache saves only when the whole job succeeds)
+      - name: Save the Lean build
+        if: always() && steps.build.outcome != 'skipped' && steps.build.outcome != 'cancelled'
+        uses: actions/cache/save@v4
+        with:
+          path: lean/.lake
+          key: lean-${{ runner.os }}-${{ hashFiles('lean/lean-toolchain') }}-${{ github.sha }}
 
       - name: Proof rules and axiom audit
         run: make proofs LEAN_DEP= CRUBY=ruby
@@ -63,7 +73,7 @@ jobs:
         run: make layout-check LEAN_DEP= CRUBY=ruby
 
       - name: Generated Lean is up to date
-        run: make ruby-lean spinelean-specs LEAN_DEP= CRUBY=ruby
+        run: make ruby-lean LEAN_DEP= CRUBY=ruby
 
       - name: Tables copied from the semantics and CRuby
         run: make tables-check LEAN_DEP= CRUBY=ruby
@@ -111,6 +121,12 @@ jobs:
           git checkout "$SPINEL_REV"
           make deps
           make -j"$(nproc)"
+
+      # bin/spinelean loads harness/runners.rb, which needs SPINEL
+      - name: Generated parts of Specs/ are up to date
+        run: make spinelean-specs LEAN_DEP= CRUBY=ruby
+        env:
+          SPINEL: ${{ runner.temp }}/spinel/bin/spinel
 
       - name: Differential test of tests/programs (CRuby, Spinel, and the semantics)
         run: make harness LEAN_DEP= CRUBY=ruby

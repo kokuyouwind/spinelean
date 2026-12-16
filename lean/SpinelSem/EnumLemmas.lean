@@ -183,17 +183,17 @@ theorem select_hash_pure {mode : IntMode} {blk : List Value → St → Outcome V
 
 /-- 状態を変えないブロックで Hash の組を回す（`each` の数を増やした状態 `s` で）。 -/
 theorem blockLoop_hash_pure {blk : List Value → St → Outcome Value} {a : Nat} {es : List (Value × Value)} {d : Value}
-    {m : Nat} {g : Value × Value → Value} {s : St} (ha : hashGet s.heap a = some (es, d, m))
+    {m : Nat} {g : Value × Value → Value} {s : St} {b : Bool} (ha : hashGet s.heap a = some (es, d, m))
     (hb : ∀ e ∈ es, blk [e.1, e.2] s = (.ok (g e), s)) :
     ∀ n i, es.length - i < n →
-      blockLoop (hashEntryBlk blk a) (timesNext es.length) i n s = (.ok ((es.drop i).map g), s)
+      blockLoop (hashSkipW es a b (hashEntryBlk blk a)) (timesNext es.length) i n s = (.ok ((es.drop i).map g), s)
   | 0, _, h => by omega
   | n + 1, i, h => by
     by_cases hi : i < es.length
     · have hx : timesNext es.length i s = some (.int i) := by simp [timesNext]; omega
-      have ih := blockLoop_hash_pure ha hb n (i + 1) (by omega)
-      have he : hashEntryBlk blk a [.int i] s = (.ok (g es[i]), s) := by
-        simp [hashEntryBlk, hashEntry?, ha, List.getElem?_eq_getElem hi, hb _ (List.getElem_mem hi)]
+      have ih := blockLoop_hash_pure (b := b) ha hb n (i + 1) (by omega)
+      have he : hashSkipW es a b (hashEntryBlk blk a) [.int i] s = (.ok (g es[i]), s) := by
+        simp [hashSkipW, hashSkipArg, hashEntryBlk, hashEntry?, ha, List.getElem?_eq_getElem hi, hb _ (List.getElem_mem hi)]
       simp only [blockLoop, hx, he, bindO_ok, ih]
       rw [List.drop_eq_getElem_cons hi]; rfl
     · have hx : timesNext es.length i s = none := by simp [timesNext]; omega
@@ -212,7 +212,7 @@ theorem sum_hash_pure {mode : IntMode} {blk : List Value → St → Outcome Valu
     (hb : ∀ e ∈ es, blk [e.1, e.2] (hashIterSet (· + 1) a st) = (.ok (g e), hashIterSet (· + 1) a st))
     (hn : es.length < n) (hs : sumInts mode (.int 0) (es.map g) = .ok v) :
     blockSendO mode blk n (.ref "Hash" a) "sum" [] st = (.ok v, st) := by
-  have h := blockLoop_hash_pure (hashGet_iterSet' (· + 1) ha) hb n 0 (by omega)
+  have h := blockLoop_hash_pure (b := false) (hashGet_iterSet' (· + 1) ha) hb n 0 (by omega)
   simp only [List.drop_zero] at h
   simp only [blockSendO, hashIterO, hashGet_of_eq ha, h, catchBrkO_ok, blockSumO, hs, hashIterSet_back ha]
 

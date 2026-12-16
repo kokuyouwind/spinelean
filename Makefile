@@ -63,6 +63,7 @@ check-static: ruby-lean
 check-static: spinelean-specs
 check-static: reports-check
 check-static: layout-check
+check-static: site
 check-static: spinel-cache-check
 
 .PHONY: lean
@@ -397,6 +398,12 @@ coverage-features: $(LEAN_DEP)
 .PHONY: coverage-artifact
 coverage-artifact:
 	$(CRUBY) harness/coverage_artifact.rb
+
+# GitHub Pages に置く HTML（対応状況の一覧と意味論の読み物）を build/site/ に作る（harness/site.rb。
+# 公開は .github/workflows/pages.yml が main への push で行う）。docs/coverage/ と Lean のソースを読むだけなので数秒で終わる
+.PHONY: site
+site:
+	$(CRUBY) harness/site.rb
 
 # Spinel の upstream（matz/spinel の master）をビルドして、reports/ の下書き（SPINEL_BUG_REPORTS）と tests/programs が直ったか・壊れたかを見る。
 # make check には入れない（ネットワークと Spinel のビルドが要る）。前回の結果と比べるときは PREVIOUS=path/to/result.json

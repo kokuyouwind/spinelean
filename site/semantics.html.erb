@@ -1,0 +1,275 @@
+<h1>spinelean の Ruby の意味論</h1>
+<p class="lede">spinelean は、Ruby のコードを Lean 4 の上の意味論で読み、その意味についての定理を証明します。意味論は2通りの形で定義しています。
+評価器 <code>eval</code>（fuel つきの big-step の<b>操作的意味論</b>）と、Lean のモナドへの翻訳 <code>denote</code>（構造的な再帰による<b>表示的意味論</b>）です。
+2つが同じ結果を出すことは定理 <code>denote_correct</code> で証明してあり、人が仕様を証明するのは読みやすい後者の側です。
+このページは、その定義のうち言語の芯になる部分を数式で読めるように書き直したものです。正確な定義は Lean のソースで、各節からリンクしています。</p>
+
+<nav class="toc" aria-label="目次">
+  <ol>
+    <li><a href="#pipeline">全体の流れ</a></li>
+    <li><a href="#syntax">抽象構文</a></li>
+    <li><a href="#domains">意味領域</a></li>
+    <li><a href="#operational">操作的意味論（<code>eval</code>）</a></li>
+    <li><a href="#denotational">表示的意味論（<code>denote</code>）</a></li>
+    <li><a href="#adequacy">2つの意味論の一致</a></li>
+    <li><a href="#program">プログラム全体と整数のモード</a></li>
+    <li><a href="#ctors">全構成子の翻訳の一覧</a></li>
+  </ol>
+</nav>
+
+<section id="pipeline">
+<h2>1. 全体の流れ</h2>
+<div class="flow">
+  <span class="node">Ruby のソース</span>
+  <span class="arrow">Prism ＋ <code>harness/ast.rb</code><br><small>信頼する基盤</small></span>
+  <span class="node"><code>Expr</code>（抽象構文）</span>
+  <span class="arrow"><code>eval</code> / <code>denote</code></span>
+  <span class="node"><code>Outcome</code>（値か失敗と、状態）</span>
+</div>
+<p>Ruby のソースから <code>Expr</code> への読み取りは証明の外にあり、信頼する基盤です（<a href="<%= site.src_link("docs/trust-boundary.md") %>">信頼の境界</a>）。
+意味論そのものが Ruby の挙動を写していることは、同じプログラムを CRuby・Spinel・意味論で動かして stdout・終了ステータス・例外クラスを比べる差分テストで確かめています。
+Ruby の演算子はすべてメソッド呼び出しですが、spinelean の Ruby では組み込みのクラスの演算子を再定義できないので、組み込みの二項演算として扱います。</p>
+<p>このページでは読みやすさのために、次の細部を省いています。Proc の <code>return</code> がどの呼び出しに戻るかの印（<code>withHomeO</code>）、
+例外で抜けたときの状態の直し方（<code>excFix</code>）、既定引数（<code>withDefaults</code>）、ブロックの引数が配列を分解する規則（<code>yieldArgs</code>）、組み込みメソッドの一つひとつの定義です。省いたところは、規則の横に Lean の名前を書いています。</p>
+</section>
+
+<section id="syntax">
+<h2>2. 抽象構文</h2>
+<p>式 <code>Expr</code> の構成子は <%= ctors.size %> 個あります（<a href="<%= site.src_link("lean/SpinelSem/Syntax.lean") %>">Syntax.lean</a>。全部の一覧は<a href="#ctors">最後の節</a>）。芯になるものを BNF で書くと次のとおりです。</p>
+\[
+\begin{array}{rcl}
+e & ::= & n \mid f \mid \kw{true} \mid \kw{false} \mid \kw{nil} \mid \texttt{"}s\texttt{"} \mid \texttt{:}s \mid x \mid x = e \mid e \oplus e \mid e\,;\,e \\
+  & \mid & \kw{if}\ e\ \kw{then}\ e\ \kw{else}\ e \mid \kw{while}\ e\ \kw{do}\ e \mid e \mathbin{\&\&} e \mid e \mathbin{||} e \mid \texttt{!}e \\
+  & \mid & g(\bar e) \mid e.g(\bar e) \mid e.g(\bar e)\ \{ |\bar x|\ e \} \mid g(\bar e)\ \{ |\bar x|\ e \} \mid \kw{yield}(\bar e) \\
+  & \mid & \kw{next}\ e \mid \kw{break}\ e \mid \kw{return}\ e \mid \kw{raise}\ C, e \mid \kw{begin}\ e\ \kw{rescue}\ \overline{C \Rightarrow x : e}\ \kw{end} \mid \kw{begin}\ e\ \kw{ensure}\ e\ \kw{end} \\
+  & \mid & [\bar e] \mid \{\bar e\} \mid e..e \mid C.\kw{new}(\bar e) \mid \texttt{@}x \mid \texttt{@}x = e \mid \kw{self} \mid \kw{puts}(\bar e) \mid \cdots \\[4pt]
+\oplus & ::= & + \mid - \mid * \mid / \mid \% \mid \lt \mid \le \mid \gt \mid \ge \mid \texttt{==} \mid \texttt{!=} \\[4pt]
+P & ::= & \overline{s} \qquad s ::= \kw{def}\ g(\bar x)\ e \mid \kw{class}\ C \cdots \kw{end} \mid e
+\end{array}
+\]
+<p>\(n\) は整数、\(f\) は Float のリテラル（10 進の仮数と指数のまま持ち、評価のときに倍精度へ正しく丸める）、\(x\) は変数、\(g\) はメソッド名、\(C\) はクラス名、\(\bar e\) は式の並びです。
+<code>until</code>・<code>x += e</code>・<code>unless</code> などは <code>harness/ast.rb</code> がこの形に書き直して読みます（例: \(\kw{until}\ c\ \kw{do}\ b\) は \(\kw{while}\ \texttt{!}c\ \kw{do}\ b\)）。</p>
+</section>
+
+<section id="domains">
+<h2>3. 意味領域</h2>
+<p><a href="<%= site.src_link("lean/SpinelSem/Eval.lean") %>">Eval.lean</a> の <code>Value</code>・<code>St</code>・<code>Error</code>・<code>Outcome</code> です。</p>
+\[
+\begin{array}{rcll}
+v \in \Val & ::= & n \mid \kw{true} \mid \kw{false} \mid \kw{nil} \mid \texttt{"}s\texttt{"} \mid \mathsf{float}(d) \mid \texttt{:}s \mid \mathsf{range}(a, b, x) & \text{不変な値} \\
+  & \mid & \mathsf{obj}(C, \overline{\texttt{@}x \mapsto v}) & \text{値オブジェクト} \\
+  & \mid & \mathsf{ref}(C, a) & \text{ヒープへの参照} \\
+  & \mid & \mathsf{exc}(C, m, v) & \text{例外} \\[4pt]
+\rho \in \mathit{Env} & = & (\mathit{Var} \times \Val)^{*} & \text{未代入の変数は } \kw{nil} \\
+h \in \mathit{Heap} & = & \mathit{HeapObj}^{*} & \text{番地は位置。消さない} \\
+\sigma \in \mathit{St} & = & \langle \rho, o, h, F \rangle & F \in \mathit{Env}^{*} \\[4pt]
+\varepsilon \in \mathit{Error} & ::= & \mathsf{exc}(C, m, v) & \text{Ruby の例外} \\
+  & \mid & \mathsf{next}\ v \mid \mathsf{brk}\ v \mid \mathsf{ret}\ v \mid \mathsf{retry} \mid \cdots & \text{大域脱出の途中} \\
+  & \mid & \mathsf{outOfFuel} & \text{fuel 切れ} \\
+  & \mid & \mathsf{outOfModel}(m) & \text{意味論の対象外} \\[4pt]
+r \in \mathit{Outcome}\ \alpha & = & (\ok\ \alpha + \err\ \mathit{Error}) \times \mathit{St} & \text{失敗しても状態は残る}
+\end{array}
+\]
+<p>状態 \(\sigma\) は、ローカル変数の環境 \(\rho\)、出力した文字列の列 \(o\)（逆順）、ヒープ \(h\)、ブロックを渡した呼び出し元の変数の積み \(F\) の組です。参照 \(\mathsf{ref}(C, a)\) は Array・Hash・Proc・書き換えできる String など、ヒープの番地 \(a\) に置いたものを指します。</p>
+<p>真偽の判定は Ruby と同じく \(\fn{truthy}(v) \iff v \notin \{\kw{false}, \kw{nil}\}\) です（定理 <code>Value.truthy_eq_false_iff</code>）。
+<b>意味論の対象外</b> \(\mathsf{outOfModel}\) は「この形のプログラムの挙動は推測で埋めない」という印で、差分テストでも別の分類にします。
+例: Spinel モードで int64 に収まらない整数リテラル（Spinel は Bignum にするが、この意味論は Bignum を持たない）、値オブジェクトの <code>puts</code>（出力にアドレスが入る）。</p>
+</section>
+
+<section id="operational">
+<h2>4. 操作的意味論（<code>eval</code>）</h2>
+<p>評価器は fuel つきの big-step の意味論で、Lean の全域関数として定義しています（<a href="<%= site.src_link("lean/SpinelSem/Eval.lean") %>">Eval.lean</a> の <code>eval</code>）。
+関数なので結果はひとつに決まり、<code>#eval</code> で実際に動かせます。だから差分テストで CRuby・Spinel と突き合わせられます。次の判断</p>
+\[ \mu, M \vdash \langle e, \sigma \rangle \ev_{n} r \quad\iff\quad \fn{eval}\ \mu\ M\ n\ e\ \sigma = r \]
+<p>は「整数のモード \(\mu\)、メソッド表 \(M\) のもとで、式 \(e\) を状態 \(\sigma\) から fuel \(n\) で評価すると \(r\) になる」と読みます。以下の規則は <code>eval</code> の定義の等式をそのまま規則の形に書いたもので、\(\mu, M\) は省きます。
+fuel は式の入れ子を1段下りるごとに1つ使い、尽きると \(\mathsf{outOfFuel}\) です。</p>
+
+<h3>失敗の伝わり方</h3>
+<p>ほとんどの規則は前提を左から順に評価し、どれかが \(\err\ \varepsilon\) で終われば、それ以上は評価せずにその失敗を結果にします。下の規則では、この伝わり方の規則を書くのを省きます。</p>
+\[
+\frac{}{\langle e, \sigma \rangle \ev_{0} (\err\ \mathsf{outOfFuel}, \sigma)}\;\textsf{Fuel}
+\qquad
+\frac{\langle e_1, \sigma \rangle \ev_{n} (\err\ \varepsilon, \sigma')}{\langle e_1 ; e_2, \sigma \rangle \ev_{n+1} (\err\ \varepsilon, \sigma')}\;\textsf{Seq-Err}\ \text{（ほかの構成子も同様）}
+\]
+
+<h3>リテラル・変数・代入</h3>
+\[
+\frac{}{\langle n, \sigma \rangle \ev_{n'+1} (\fn{lit}_{\mu}(n), \sigma)}\;\textsf{Int}
+\qquad
+\frac{}{\langle x, \sigma \rangle \ev_{n+1} (\ok\ \sigma.\rho(x), \sigma)}\;\textsf{Var}
+\qquad
+\frac{\langle e, \sigma \rangle \ev_{n} (\ok\ v, \sigma')}{\langle x = e, \sigma \rangle \ev_{n+1} (\ok\ v, \sigma'[\rho := \sigma'.\rho[x \mapsto v]])}\;\textsf{Assign}
+\]
+<p>\(\fn{lit}_{\mathrm{cruby}}(n) = \ok\ n\)、\(\fn{lit}_{\mathrm{spinel}}(n)\) は \(n\) が int64 に収まれば \(\ok\ n\)、収まらなければ \(\err\ \mathsf{outOfModel}\) です（<code>evalLit</code>）。</p>
+
+<h3>二項演算</h3>
+\[
+\frac{\langle a, \sigma \rangle \ev_{n} (\ok\ v_a, \sigma_1) \quad \langle b, \sigma_1 \rangle \ev_{n} (\ok\ v_b, \sigma_2)}{\langle a \oplus b, \sigma \rangle \ev_{n+1} \fn{binop}_{\mu}(\oplus, v_a, v_b, \sigma_2)}\;\textsf{BinOp}
+\]
+<p>左辺、右辺の順に評価します。整数どうしでは（<code>intBinOp</code>）</p>
+\[
+\begin{array}{l}
+\fn{binop}_{\mu}(+, n_1, n_2) = \fn{check}_{\mu}(n_1 + n_2) \qquad (-,\ * \text{ も同様}) \\
+\fn{binop}_{\mu}(/, n_1, n_2) = \begin{cases} \mathsf{exc}(\texttt{ZeroDivisionError}, \texttt{"divided by 0"}) & n_2 = 0 \\ \fn{check}_{\mu}(\lfloor n_1 / n_2 \rfloor) & \text{それ以外（床除算。\% も床の剰余）} \end{cases} \\[10pt]
+\fn{check}_{\mathrm{cruby}}(n) = \ok\ n \qquad
+\fn{check}_{\mathrm{spinel}}(n) = \begin{cases} \ok\ n & -2^{63} \le n \lt 2^{63} \\ \mathsf{exc}(\texttt{RangeError}, \texttt{"integer overflow in +"}) & \text{それ以外} \end{cases}
+\end{array}
+\]
+<p>CRuby モードは多倍長、Spinel モードは int64 であふれたら例外です。Float・String・Array などの組み合わせは <code>binopO</code>・<code>evalBinOp</code> が値の種類ごとに定めます。</p>
+
+<h3>条件分岐・並び・論理演算</h3>
+\[
+\frac{\langle c, \sigma \rangle \ev_{n} (\ok\ v, \sigma_1) \quad \fn{truthy}(v) \quad \langle t, \sigma_1 \rangle \ev_{n} r}{\langle \kw{if}\ c\ \kw{then}\ t\ \kw{else}\ u, \sigma \rangle \ev_{n+1} r}\;\textsf{If-T}
+\qquad
+\frac{\langle c, \sigma \rangle \ev_{n} (\ok\ v, \sigma_1) \quad \neg\fn{truthy}(v) \quad \langle u, \sigma_1 \rangle \ev_{n} r}{\langle \kw{if}\ c\ \kw{then}\ t\ \kw{else}\ u, \sigma \rangle \ev_{n+1} r}\;\textsf{If-F}
+\]
+\[
+\frac{\langle e_1, \sigma \rangle \ev_{n} (\ok\ \_, \sigma_1) \quad \langle e_2, \sigma_1 \rangle \ev_{n} r}{\langle e_1 ; e_2, \sigma \rangle \ev_{n+1} r}\;\textsf{Seq}
+\qquad
+\frac{\langle a, \sigma \rangle \ev_{n} (\ok\ v, \sigma_1) \quad \fn{truthy}(v) \quad \langle b, \sigma_1 \rangle \ev_{n} r}{\langle a \mathbin{\&\&} b, \sigma \rangle \ev_{n+1} r}\;\textsf{And-T}
+\]
+\[
+\frac{\langle a, \sigma \rangle \ev_{n} (\ok\ v, \sigma_1) \quad \neg\fn{truthy}(v)}{\langle a \mathbin{\&\&} b, \sigma \rangle \ev_{n+1} (\ok\ v, \sigma_1)}\;\textsf{And-F}
+\]
+<p><code>||</code> は <code>&amp;&amp;</code> の truthy と falsy を入れ替えたもの、\(\texttt{!}e\) は \(\ok\ \neg\fn{truthy}(v)\) です。</p>
+
+<h3>while</h3>
+\[
+\frac{\langle c, \sigma \rangle \ev_{n} (\ok\ v, \sigma_1) \quad \neg\fn{truthy}(v)}{\langle \kw{while}\ c\ \kw{do}\ b, \sigma \rangle \ev_{n+1} (\ok\ \kw{nil}, \sigma_1)}\;\textsf{While-F}
+\qquad
+\frac{\langle c, \sigma \rangle \ev_{n} (\ok\ v, \sigma_1) \quad \fn{truthy}(v) \quad \langle b, \sigma_1 \rangle \ev_{n} (\err\ \mathsf{brk}\ w, \sigma_2)}{\langle \kw{while}\ c\ \kw{do}\ b, \sigma \rangle \ev_{n+1} (\ok\ w, \sigma_2)}\;\textsf{While-Break}
+\]
+\[
+\frac{\langle c, \sigma \rangle \ev_{n} (\ok\ v, \sigma_1) \quad \fn{truthy}(v) \quad \langle b, \sigma_1 \rangle \ev_{n} (x, \sigma_2) \quad x \in \{\ok\ \_,\ \err\ \mathsf{next}\ \_\} \quad \langle \kw{while}\ c\ \kw{do}\ b, \sigma_2 \rangle \ev_{n} r}{\langle \kw{while}\ c\ \kw{do}\ b, \sigma \rangle \ev_{n+1} r}\;\textsf{While-T}
+\]
+<p>繰り返すたびに fuel が1つ減るので、止まらない <code>while</code> は fuel 切れになります。<code>next</code>・<code>break</code>・<code>return</code> は値を持つ失敗 \(\mathsf{next}\ v\)・\(\mathsf{brk}\ v\)・\(\mathsf{ret}\ v\) として外へ伝わり、それを受け止める構文（<code>while</code>・ブロック・メソッドの呼び出し）が正常な値に戻します。</p>
+\[
+\frac{\langle e, \sigma \rangle \ev_{n} (\ok\ v, \sigma')}{\langle \kw{next}\ e, \sigma \rangle \ev_{n+1} (\err\ \mathsf{next}\ v, \sigma')}
+\qquad
+\frac{\langle e, \sigma \rangle \ev_{n} (\ok\ v, \sigma')}{\langle \kw{break}\ e, \sigma \rangle \ev_{n+1} (\err\ \mathsf{brk}\ v, \sigma')}
+\qquad
+\frac{\langle e, \sigma \rangle \ev_{n} (\ok\ v, \sigma')}{\langle \kw{return}\ e, \sigma \rangle \ev_{n+1} (\err\ \mathsf{ret}\ v, \sigma')}
+\]
+
+<h3>メソッドの呼び出し</h3>
+\[
+\frac{\langle \bar e, \sigma \rangle \ev_{n} (\ok\ \bar v, \sigma_1) \quad M(g) = \kw{def}\ g(\bar x)\ b \quad |\bar x| = |\bar v| \quad \langle b, \sigma_1[\rho := [\bar x \mapsto \bar v]] \rangle \ev_{n} (y, \sigma_2) \quad y \in \{\ok\ w,\ \err\ \mathsf{ret}\ w\}}{\langle g(\bar e), \sigma \rangle \ev_{n+1} (\ok\ w, \sigma_2[\rho := \sigma_1.\rho,\ F := \sigma_1.F])}\;\textsf{Call}
+\]
+<p>引数を左から評価し、本体は引数だけを束縛した新しい環境で評価します。ヒープと出力は呼び出しの後も残り、ローカル変数は呼び出し元のものに戻ります（<code>invokeO</code>・<code>invokeDefO</code>）。
+引数の数が合わなければ <code>ArgumentError</code>、メソッド表になければ <code>NoMethodError</code> です。
+\(M\) はトップレベルの <code>def</code> を実行した時点で先頭に足され（後の定義が優先）、クラスのインスタンスメソッドは \(C\#g\) という名前で入り、<code>self</code> を1つ目の引数として受け取ります。
+レシーバつきの呼び出し \(e.g(\bar e)\) は、レシーバが値オブジェクトなら \(C\#g\) を、組み込みの値なら組み込みのメソッドの定義を呼びます（<code>dispatchO</code>）。</p>
+
+<h3>ブロックと yield</h3>
+<p>組み込みのメソッド（<code>each</code>・<code>map</code>・<code>times</code> など）に渡したブロックは、呼び出し元の環境 \(\rho\) に引数を束縛して本体を評価し、終わったらブロックの中だけの変数 \(\bar\ell\) を元に戻します（<code>blockO</code>）。</p>
+\[
+\fn{block}(\bar x, \bar\ell, b)(\bar v, \sigma) = \begin{cases}
+(\ok\ w, \sigma'[\rho := \fn{restore}_{\bar\ell}(\sigma.\rho, \sigma'.\rho)]) & \langle b, \sigma[\rho := \sigma.\rho[\bar x \mapsto \bar v]] \rangle \ev (y, \sigma'),\ y \in \{\ok\ w, \err\ \mathsf{next}\ w\} \\
+(\err\ \mathsf{brk}\ w, \ldots) & y = \err\ \mathsf{brk}\ w
+\end{cases}
+\]
+<p>\(\mathsf{brk}\ w\) は、ブロックを渡した呼び出しが受け止めてその値になります。繰り返しの回数は fuel で上から押さえます（<code>blockLoop</code>）。<code>each</code> は毎回いまの配列の長さを読み直すので、ブロックの中で配列に足した要素も回ります（CRuby・Spinel と同じ）。</p>
+<p>ユーザーのメソッドにブロックを渡す \(g(\bar e)\ \{|\bar x|\ b\}\) では、呼び出し元の環境を \(F\) に積んでからメソッドを呼びます（<code>callBlockO</code>）。
+メソッドの中の \(\kw{yield}(\bar e)\) は、積みの先頭 \(E\) を環境にしてブロックの本体を評価し、変わった \(E\) を積みに書き戻します（<code>yieldBlkO</code>）。</p>
+\[
+\frac{\langle \bar e, \sigma \rangle \ev_{n} (\ok\ \bar v, \sigma_1) \quad \sigma_1.F = E :: F' \quad \langle b, \sigma_1[\rho := E[\bar x \mapsto \bar v],\ F := F'] \rangle \ev_{n} (\ok\ w, \sigma_2)}{\langle \kw{yield}(\bar e), \sigma \rangle \ev_{n+1} (\ok\ w, \sigma_2[\rho := \sigma_1.\rho,\ F := \fn{restore}_{\bar\ell}(E, \sigma_2.\rho) :: \sigma_2.F])}\;\textsf{Yield}
+\]
+<p>メソッドが戻ると、積みの先頭（ブロックが書き換えたかもしれない呼び出し元の変数）が呼び出し元の環境になります。ブロックの <code>break</code> は \(\mathsf{brkOut}(d, v)\) として、積みの深さ \(d\) が一致する呼び出しまで伝わります。</p>
+
+<h3>例外</h3>
+\[
+\frac{\langle e, \sigma \rangle \ev_{n} (\ok\ \texttt{"}m\texttt{"}, \sigma_1)}{\langle \kw{raise}\ C, e, \sigma \rangle \ev_{n+1} (\err\ \mathsf{exc}(C, m, \kw{nil}), \sigma_1)}\;\textsf{Raise}
+\]
+\[
+\frac{\begin{array}{c}\langle b, \sigma \rangle \ev_{n} (\err\ \mathsf{exc}(C, m, v), \sigma_1) \qquad \fn{select}(C, \overline{\mathit{arm}}) = (i, x) \\ \langle h_i, \sigma_1[\rho := \sigma_1.\rho[x \mapsto \mathsf{exc}(C, m, v)]] \rangle \ev_{n} r\end{array}}{\langle \kw{begin}\ b\ \kw{rescue}\ \overline{\mathit{arm} : h}\ \kw{end}, \sigma \rangle \ev_{n+1} r}\;\textsf{Rescue}
+\]
+<p>\(\fn{select}\) は、例外のクラス \(C\) の祖先（ユーザーが継承した例外クラスはヒープの印でたどる）に節のクラスを含む最初の節を選びます（<code>rescueSelect</code>）。合う節がなければ例外はそのまま伝わります。
+本体が正常に終わればその値です。<code>ensure</code> は本体がどう終わっても（例外・<code>break</code>・<code>return</code> でも）後始末の式を評価し、それが正常に終われば本体の結果に戻します。ただし fuel 切れと意味論の対象外では後始末も実行しません（<code>ensureO</code>）。</p>
+</section>
+
+<section id="denotational">
+<h2>5. 表示的意味論（<code>denote</code>）</h2>
+<p>同じ式を、Lean のモナド <code>RubyM</code> の値に翻訳します（<a href="<%= site.src_link("lean/SpinelSem/RubyM.lean") %>">RubyM.lean</a>）。</p>
+\[
+\begin{array}{l}
+\mathit{RubyM}\ \alpha = \mathit{Ctx} \to \mathit{St} \to \mathit{Outcome}\ \alpha \qquad \mathit{Ctx} = \langle \mu, k, \beta \rangle \quad \text{（モード、while の上限、渡されたブロック）} \\[4pt]
+\fn{pure}\ a = \lambda c\,\sigma.\ (\ok\ a, \sigma) \\
+x \mathbin{>\!\!>\!\!=} f = \lambda c\,\sigma.\ \begin{cases} f\ a\ c\ \sigma' & x\ c\ \sigma = (\ok\ a, \sigma') \\ (\err\ \varepsilon, \sigma') & x\ c\ \sigma = (\err\ \varepsilon, \sigma') \end{cases}
+\end{array}
+\]
+<p>読み取り・状態・失敗を合わせたモナドです（<code>LawfulMonad</code> のインスタンスを証明済み）。翻訳 \(\den{\cdot}_{\kappa} : \mathit{Expr} \to \mathit{RubyM}\ \Val\) は、メソッドの呼び出し先 \(\kappa : \mathit{Name} \to \Val^{*} \to \mathit{RubyM}\ \Val\) を引数に取り、<code>Expr</code> についての<b>構造的な再帰</b>で定義します。つまり合成的で、部分式の意味だけから全体の意味が決まります。</p>
+\[
+\begin{array}{rcl}
+\den{n}_{\kappa} & = & \fn{lit}\ n \\
+\den{x}_{\kappa} & = & \fn{var}\ x \\
+\den{x = e}_{\kappa} & = & \kw{do}\ v \leftarrow \den{e}_{\kappa};\ \fn{assign}\ x\ v \\
+\den{a \oplus b}_{\kappa} & = & \kw{do}\ v_a \leftarrow \den{a}_{\kappa};\ v_b \leftarrow \den{b}_{\kappa};\ \fn{binop}\ \oplus\ v_a\ v_b \\
+\den{\kw{if}\ c\ \kw{then}\ t\ \kw{else}\ u}_{\kappa} & = & \kw{do}\ v \leftarrow \den{c}_{\kappa};\ \kw{if}\ \fn{truthy}(v)\ \kw{then}\ \den{t}_{\kappa}\ \kw{else}\ \den{u}_{\kappa} \\
+\den{e_1 ; e_2}_{\kappa} & = & \den{e_1}_{\kappa} \mathbin{>\!\!>\!\!=} \lambda\_.\ \den{e_2}_{\kappa} \\
+\den{a \mathbin{\&\&} b}_{\kappa} & = & \kw{do}\ v \leftarrow \den{a}_{\kappa};\ \kw{if}\ \fn{truthy}(v)\ \kw{then}\ \den{b}_{\kappa}\ \kw{else}\ \fn{pure}\ v \\
+\den{g(\bar e)}_{\kappa} & = & \kw{do}\ \bar v \leftarrow \den{\bar e}^{*}_{\kappa};\ \kappa\ g\ \bar v \\
+\den{\kw{while}\ c\ \kw{do}\ b}_{\kappa} & = & \lambda c'\sigma.\ W^{\,c'.k}(\den{c}_{\kappa}, \den{b}_{\kappa})\ c'\ \sigma \\
+\den{\kw{return}\ e}_{\kappa} & = & \kw{do}\ v \leftarrow \den{e}_{\kappa};\ \fn{throw}\ (\mathsf{ret}\ v)
+\end{array}
+\]
+<p>\(\den{\bar e}^{*}\) は並びを左から順に翻訳して値の並びにするもの（<code>denoteArgs</code>）です。\(\fn{lit}\)・\(\fn{binop}\) などの基本の操作は、評価器と同じ関数（<code>evalLit</code>・<code>binopO</code>）を包んだものです。</p>
+
+<h3>繰り返しと再帰: 有限の近似</h3>
+<p>止まらないかもしれない構文は2つあります。<code>while</code> とメソッドの再帰呼び出しです。どちらも上限つきの近似の列で表します。</p>
+\[
+\begin{array}{l}
+W^{0}(C, B) = \fn{throw}\ \mathsf{outOfFuel} \\
+W^{i+1}(C, B) = \kw{do}\ v \leftarrow C;\ \kw{if}\ \fn{truthy}(v)\ \kw{then}\ (B \text{ が } \ok \text{ か } \mathsf{next} \text{ なら } W^{i}(C, B)\text{、} \mathsf{brk}\ w \text{ なら } \fn{pure}\ w)\ \kw{else}\ \fn{pure}\ \kw{nil} \\[10pt]
+\fn{table}_M\ 0 = \lambda g\,\bar v.\ \fn{throw}\ \mathsf{outOfFuel} \\
+\fn{table}_M\ (k+1) = \fn{invoke}_M\ (\lambda m.\ \den{m.\mathit{body}}_{\fn{table}_M\,k})
+\end{array}
+\]
+<p>\(\fn{table}_M\ k\) は「深さ \(k\) までの呼び出し」を表す呼び出し先で、Kleene の不動点の反復 \(\bot, F(\bot), F(F(\bot)), \ldots\) の \(k\) 番目にあたります（\(\bot\) は \(\mathsf{outOfFuel}\)）。
+プログラムの意味は \(\den{e}_{\fn{table}_M\,k}\) を十分大きな \(k\) で実行したものです。</p>
+<p>評価器 <code>eval</code> が式の入れ子ごとに fuel を数えるのと違い、こちらは <code>while</code> の繰り返しと呼び出しの深さだけを数えます。
+そのため \(\den{e}\) を展開すると、Ruby のコードとほぼ同じ形の do 記法の Lean のコードになり、仕様の証明はこの Lean のコードについて書けます。
+<code>bin/spinelean lean FILE.rb</code> を使うと、手元の Ruby のファイルがどんな Lean のコードに翻訳されるかを見られます。</p>
+</section>
+
+<section id="adequacy">
+<h2>6. 2つの意味論の一致</h2>
+<p>fuel 切れでない結果 \(r\) について、次が成り立ちます（<a href="<%= site.src_link("lean/SpinelSem/DenoteProof.lean") %>">DenoteProof.lean</a> の <code>denote_correct</code>）。</p>
+\[
+r.1 \ne \err\ \mathsf{outOfFuel} \implies
+\Big( \big(\exists N.\ \forall n \ge N.\ \fn{eval}\ \mu\ M\ n\ e\ \sigma = r\big)
+\iff
+\big(\exists N.\ \forall k \ge N.\ \den{e}_{\fn{table}_M\,k}\ \langle \mu, k \rangle\ \sigma = r\big) \Big)
+\]
+<p>「fuel を十分大きくすると評価器がいつも \(r\) を返す」ことと、「呼び出しの深さと while の上限を十分大きくすると翻訳した Lean のコードがいつも \(r\) を返す」ことが同値です。
+プログラム全体についても同じ形の <code>runDenote_correct</code> があり、生成した全体の出力の定理（<code>lean/SpinelSem/Specs/</code>）はこの定理を通して評価器の結果の定理になります。</p>
+<p>定理が依存してよい公理は <code>propext</code>・<code>Classical.choice</code>・<code>Quot.sound</code> だけで、<code>sorry</code>・<code>native_decide</code>・新しい <code>axiom</code> は使いません。<code>make check</code> がリポジトリの全定数を調べます。</p>
+</section>
+
+<section id="program">
+<h2>7. プログラム全体と整数のモード</h2>
+<p>トップレベルの文を上から実行します（<code>runTop</code>）。\(\kw{def}\) はメソッド表の先頭に入り、\(\kw{class}\) はインスタンスメソッドを \(C\#g\) の名前で足して、継承や <code>include</code> の印をヒープに置き、式は評価して値を捨てます。</p>
+\[
+\fn{runProgram}\ \mu\ n\ P = \fn{adjust}_{\mu,P}\big(\fn{runTop}\ \mu\ n\ []\ P\ \langle [], [], [], [] \rangle\big)
+\]
+<p>結果は stdout（出力の列を逆にしてつないだもの）と、止まったならその失敗です。\(\fn{adjust}\) は2つの読み替えをします。1つはトップレベルまで伝わった Proc の <code>break</code>・<code>return</code> を Ruby の <code>LocalJumpError</code> などにするもの、もう1つは次のものです。</p>
+<p>Spinel は <code>while</code> の中で増えていくローカル変数を静的解析で Bignum に昇格させることがあります。この意味論はどの変数が昇格するかを定めないので、Spinel モードで繰り返しを含むプログラムが整数のあふれを起こしたら意味論の対象外にします（<code>spinelPromotion</code>）。範囲に収まる計算は昇格してもしなくても同じ結果です（定理 <code>IntMode.check_spinel_eq_cruby</code>: int64 に収まる値なら Spinel モードの検査は CRuby モードと同じ）。</p>
+</section>
+
+<section id="ctors">
+<h2>8. 全構成子の翻訳の一覧</h2>
+<p><code>Expr</code> の全構成子と、その翻訳 \(\den{\cdot}\) の定義です。<a href="<%= site.src_link("lean/SpinelSem/Syntax.lean") %>">Syntax.lean</a> の説明と <a href="<%= site.src_link("lean/SpinelSem/RubyM.lean") %>">RubyM.lean</a> の <code>denote</code> から自動で作っています（<code>⟦e⟧</code> は <code>denote call e</code>、<code>⟦args⟧*</code> は <code>denoteArgs call args</code> の略記）。</p>
+<div class="tablewrap">
+<table class="ctors">
+  <thead><tr><th>構成子</th><th>Ruby での意味（Syntax.lean）</th><th>翻訳 ⟦·⟧（RubyM.lean）</th></tr></thead>
+  <tbody>
+  <%- ctors.each do |c| -%>
+    <tr>
+      <td><a href="<%= site.src_link("lean/SpinelSem/Syntax.lean", c.line) %>"><code>.<%= c.name %></code></a><%- unless c.args.empty? -%><br><small><code><%= site.h(c.args.join(" → ")) %></code></small><%- end -%></td>
+      <td><%= c.doc ? site.inline(c.doc) : "" %></td>
+      <td><a class="src" href="<%= site.src_link("lean/SpinelSem/RubyM.lean", c.denote_line) %>"><code>⟦<%= site.h([".#{c.name}", *c.denote[0]].reject(&:empty?).join(" ")) %>⟧</code></a> =<br><code><%= site.pretty_denote(c.denote[1]) %></code></td>
+    </tr>
+  <%- end -%>
+  </tbody>
+</table>
+</div>
+</section>

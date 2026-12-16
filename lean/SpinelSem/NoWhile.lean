@@ -135,4 +135,9 @@ end
 theorem GenFn.codegen_noProcRet (f : GenFn) : f.codegen.body.hasProcRet = false :=
   f.body.toExpr_noProcRet f.name
 
+/-- 生成したメソッドには可変長引数がない（`invokeDefO` を開くときに使う）。 -/
+theorem GenFn.codegen_rest (f : GenFn) : f.codegen.rest = none := rfl
+
+theorem RecFn.codegen_rest (f : RecFn) : f.codegen.rest = none := rfl
+
 end SpinelSem.DSL

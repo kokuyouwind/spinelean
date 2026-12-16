@@ -248,6 +248,9 @@ structure MethodDef where
   /-- 引数の数が合わないときの ArgumentError のメッセージ（Struct の new の `struct size differs`）。
   なければ `wrong number of arguments (...)` -/
   arityMsg : Option String := none
+  /-- 可変長引数 `*r` の名前（docs/decisions/2026-12-16-rest-setter.md）。`params` の後ろに置き、`params` に入りきらない引数を
+  新しい配列にまとめて入れる -/
+  rest : Option String := none
   deriving Repr, Inhabited
 
 /-- クラスの本体に書けるもの。 -/

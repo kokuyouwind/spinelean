@@ -233,7 +233,7 @@ theorem slice_set_break_add_min_call (kk ha : Nat) (f : Nat → Value) (L : Nat)
       (by
         intro i hi s ⟨_, _, _, hg⟩
         simp only [keyed_length] at hi
-        refine ⟨_, _, _, hg, ?_⟩
+        refine ⟨_, _, _, hg, by simp [keyed_length], ?_⟩
         rw [keyed_getElem? _ _ _ hi, keyed_getElem, cntV_self])
       (by
         intro j hj s v hJ _ hR

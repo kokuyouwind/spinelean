@@ -122,7 +122,7 @@ theorem hash_uniq_raise_call (k a : Nat) (es : List (Value × Value)) (d : Value
       ⟨rfl, rfl, rfl, n, hA⟩
       (fun i hi s es' m ⟨h1, _, _, m0, h4⟩ h5 => by
         rw [h4] at h5; obtain rfl : es = es' := by injection h5 with h5; injection h5
-        exact List.getElem?_eq_getElem hi)
+        exact ⟨rfl, List.getElem?_eq_getElem hi⟩)
       (by
         intro i hi s p es' ⟨hi0, ho, hF, m0, h4⟩ _ hsa hp
         subst hi0

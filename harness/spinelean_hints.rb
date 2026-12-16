@@ -298,7 +298,7 @@ module SpineleanHints
     when /\A(is_a\?|kind_of\?) without a single class argument\z/
       ["`#{$1}` の引数はクラスの名前1つにしてください", nil]
     when /\Aparameters other than required: (.*)\z/
-      ["必須の引数と既定値つきの引数のほかの引数（#{$1}）はまだありません", nil]
+      ["必須の引数・既定値つきの引数・rest 引数（`*args`）・`&blk` のほかの引数（#{$1}）はまだありません", nil]
     when /\Asafe navigation\z/
       ["この形の `&.`（定数のレシーバ・複合代入 `x&.a += 1` など）はまだありません", "`x.nil?` を `if` で調べてください"]
     when /\Afor variable (\S+)\z/
