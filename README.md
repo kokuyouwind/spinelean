@@ -8,6 +8,8 @@ An unofficial formal verification tool for writing Lean 4 proofs about plain Rub
 
 > **Status: experimental.** spinelean is under active development. The supported Ruby subset, the Lean definitions, theorem names, and the CLI change often, and breaking changes happen without notice. Do not rely on it for anything safety-critical yet.
 
+The supported syntax, classes and methods, and the semantics written out in mathematical notation, are on [GitHub Pages](https://kokuyouwind.github.io/spinelean/) (Japanese).
+
 - **Plain Ruby, no annotations:** Write ordinary Ruby that runs unchanged on both CRuby and Spinel—no special syntax or proof comments required.
 - **Readable Lean output:** `bin/spinelean add` translates a Ruby file into a Lean AST and readable monadic Lean code (`RubyM`), and automatically proves a theorem about the program's output.
 - **General specifications in Lean 4:** Prove properties that hold for all inputs (including differences between CRuby's arbitrary-precision integers and Spinel's 64-bit integers) directly against the generated `RubyM` code.
