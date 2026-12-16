@@ -36,7 +36,8 @@
 #   bin/spinelean verify [--no-run] [--since REF]   gen --check → specs → lake build → audit → run（CRuby・Spinel・意味論）を順に流す。
 #                                         --since なら lake build と run を、REF から変わった対象だけにする（PR で差分のあるところだけ流す）
 # check・run・lean・add・spec・specs はそのままプロジェクトの中でも使える（置き場所だけ Proofs/Gen・Proofs/Specs になる）。
-# 環境変数 CRUBY・SPINEL が要る（harness/runners.rb と同じ）。run・add の前に `cd lean && lake build` しておく。
+# 環境変数 CRUBY・SPINEL が要る（harness/runners.rb と同じ）。run・add の前に `cd lean && lake build` しておく
+# （プロジェクトの中では、意味論の spinel-sem は Lake の依存のものを使い、なければ作る。gem でも入れられる。docs/decisions/2026-12-16-gem.md）。
 # このコマンド自体は証明の外の道具。定理の正しさは Lean が確かめる（add の最後の手順）。
 
 # harness と同じく CRUBY（Prism の版を固定した CRuby）で動かす。別の ruby で起動されたら CRUBY で起動し直す
@@ -45,16 +46,14 @@ if (cruby = ENV["CRUBY"]) && File.exist?(cruby) && File.realpath(RbConfig.ruby) 
 end
 
 Encoding.default_external = Encoding::UTF_8
-require_relative "../harness/runners"
-require_relative "../harness/locate"
-require_relative "../harness/spinelean_hints"
 
 module Spinelean
-  module_function
+  ROOT = File.expand_path("..", __dir__)
+  PROJECT_FILE = "spinelean.txt"
 
   # 外のリポジトリで使うとき（docs/decisions/2026-12-14-external-project.md）は、いまのディレクトリかその親に spinelean.txt が
   # あれば、その場所をプロジェクトの根にする。生成物・証明・ビルドはプロジェクトの中に置き、ROOT（この spinelean）は道具として使うだけ
-  def find_project(dir)
+  def self.find_project(dir)
     dir = File.expand_path(dir)
     loop do
       return dir if File.file?(File.join(dir, PROJECT_FILE))
@@ -64,8 +63,45 @@ module Spinelean
     end
   end
 
-  PROJECT_FILE = "spinelean.txt"
   PROJECT = find_project(Dir.pwd)
+  # gem で入れたときは lean/ の Lake パッケージを持たない（docs/decisions/2026-12-16-gem.md）。意味論はプロジェクトの Lake の依存のものを使う
+  GEM = !File.file?(File.join(ROOT, "lean", "lakefile.toml"))
+  # この bin/spinelean（Ruby の読み込み）のコミット。gem には作ったときのコミットが REVISION に入る（harness/gem_build.rb）
+  REVISION = File.file?(File.join(ROOT, "REVISION")) ? File.read(File.join(ROOT, "REVISION")).strip : `git -C #{ROOT} rev-parse HEAD 2>/dev/null`.strip
+
+  # プロジェクトの lake-manifest.json が固定した spinelean の依存（{ "type" => "git" | "path", "rev", "dir" }）。まだ lake を流していなければ nil
+  def self.lean_dependency(project)
+    manifest = File.join(project, "lake-manifest.json")
+    return nil unless File.file?(manifest)
+
+    pkg = JSON.parse(File.read(manifest))["packages"].to_a.find { _1["name"] == "spinelean" } or return nil
+    dir = if pkg["type"] == "path"
+            File.expand_path(pkg["dir"], project)
+          else
+            File.join(project, JSON.parse(File.read(manifest)).fetch("packagesDir", ".lake/packages"), "spinelean", pkg["subDir"].to_s)
+          end
+    { "type" => pkg["type"], "rev" => pkg["rev"], "dir" => dir }
+  end
+
+  # プロジェクトの中では、意味論（spinel-sem）は Lake が固定した依存のものを使う（Ruby の読み込みと版をそろえるのは verify が確かめる）。
+  # Spinel のコンパイル結果のキャッシュもプロジェクトの中に置く（gem の置き場所は書けないことがある）
+  if PROJECT
+    require "json"
+    dep = lean_dependency(PROJECT)
+    dir = dep ? dep["dir"] : File.join(PROJECT, ".lake", "packages", "spinelean", "lean")
+    ENV["SPINELEAN_SEM"] ||= File.join(dir, ".lake", "build", "bin", "spinel-sem")
+    ENV["SPINEL_CACHE_DIR"] ||= File.join(PROJECT, ".spinelean", "spinel-cache")
+  end
+end
+
+require_relative "../harness/runners"
+require_relative "../lib/spinelean/version"
+require_relative "../harness/locate"
+require_relative "../harness/spinelean_hints"
+
+module Spinelean
+  module_function
+
   BASE = PROJECT || ROOT
   BUILD = File.join(BASE, PROJECT ? ".spinelean" : "build/spinelean")
   TARGETS_FILE = PROJECT ? File.join(PROJECT, PROJECT_FILE) : File.join(ROOT, "harness", "targets.txt")
@@ -1004,7 +1040,7 @@ module Spinelean
   # 固定したコミットの Lean の意味論と、この bin/spinelean（Ruby の読み込み）の版がそろっている必要がある
   def init(git: SPINELEAN_GIT, rev: nil, path: nil)
     die "このディレクトリはもうプロジェクトです（#{PROJECT_FILE} があります）" if PROJECT
-    rev ||= `git -C #{ROOT} rev-parse HEAD`.strip unless path
+    rev ||= REVISION unless path
     die "spinelean のコミットを決められません（--rev で指定してください）" if !path && rev.to_s.empty?
     # path を渡すと git でなく手元の spinelean の lean/ を使う（spinelean の開発中と、harness/project_check.rb 用）
     source = path ? %(path = "#{File.expand_path(path)}") : %(git = "#{git}"\nrev = "#{rev}")
@@ -1128,13 +1164,6 @@ module Spinelean
     end
     targets = chosen ? read_targets.select { chosen.include?(_2) } : read_targets
     me = [CRUBY || RbConfig.ruby, File.expand_path(__FILE__)]
-    # Lake が固定した spinelean（意味論）と、この bin/spinelean（Ruby の読み込み）の版がそろっているか。違っても止めない（知らせるだけ）
-    manifest = File.join(PROJECT, "lake-manifest.json")
-    if File.file?(manifest)
-      pinned = JSON.parse(File.read(manifest))["packages"].to_a.find { _1["name"] == "spinelean" }&.dig("rev")
-      mine = `git -C #{ROOT} rev-parse HEAD 2>/dev/null`.strip
-      warn "spinelean: 注意: Lake の依存の spinelean は #{pinned[0, 12]}、この bin/spinelean は #{mine[0, 12]} です。版をそろえると結果が再現します" if pinned && !mine.empty? && pinned != mine
-    end
     steps = [["生成物が Ruby のファイルと一致する", me + ["gen", "--check"]],
              ["Specs/ が生成部分とそろい、sorry がない", me + ["specs"]],
              ["lake build", chosen ? ["lake", "build", *chosen.map { "Proofs.Specs.#{_1}" }] : ["lake", "build"]],
@@ -1162,9 +1191,48 @@ module Spinelean
            bin/spinelean gen [--check]
            bin/spinelean audit [Module...]
            bin/spinelean verify [--no-run] [--since REF]
+           bin/spinelean --version
   TXT
 
+  # Lake が固定した spinelean（意味論）と、この bin/spinelean（Ruby の読み込み）のコミットがそろっているか。
+  # harness/ast.rb が作る AST の形と意味論は一緒に変わるので、違えば止める（docs/decisions/2026-12-16-gem.md）。path の依存（開発中）は確かめない
+  def same_revision!
+    dep = Spinelean.lean_dependency(PROJECT)
+    return if !dep || dep["type"] != "git" || REVISION.empty? || dep["rev"] == REVISION
+
+    die <<~MSG.chomp
+      Lake の依存の spinelean（lake-manifest.json の rev #{dep['rev'][0, 12]}）と、この spinelean #{VERSION}（#{REVISION[0, 12]}）のコミットが違います。
+        Ruby の読み込みと意味論は同じコミットのものを使います。lakefile.toml の rev を #{REVISION} にして lake update spinelean するか、
+        rev に合う版の spinelean を使ってください
+    MSG
+  end
+
+  # プロジェクトの中で spinel-sem（意味論の CLI）がまだなければ、Lake の依存から作る（初めてなら意味論全体のビルドで時間がかかる）
+  def ensure_lean_sem!(argv)
+    return if File.executable?(LEAN_SEM)
+
+    puts "spinelean: 意味論（spinel-sem）を Lake の依存から作ります（lake build @spinelean/spinel-sem。初めてなら時間がかかります）"
+    system("lake", "build", "@spinelean/spinel-sem", chdir: PROJECT) or die "lake build @spinelean/spinel-sem が通りませんでした"
+    # lake-manifest.json は最初の lake build でできる。依存の場所が初めに見積もったところと違えば、正しい場所で起動し直す
+    dep = Spinelean.lean_dependency(PROJECT) or die "#{PROJECT}/lake-manifest.json に spinelean の依存がありません"
+    sem = File.join(dep["dir"], ".lake", "build", "bin", "spinel-sem")
+    die "#{sem} ができませんでした" unless File.executable?(sem)
+    return if sem == LEAN_SEM
+
+    ENV["SPINELEAN_SEM"] = sem
+    exec(RbConfig.ruby, File.expand_path(__FILE__), *argv)
+  end
+
   def main(argv)
+    if argv == ["--version"]
+      return puts "spinelean #{VERSION} (#{REVISION.empty? ? 'unknown' : REVISION[0, 12]})"
+    end
+
+    if PROJECT && argv.first != "init"
+      same_revision!
+      ensure_lean_sem!(argv.dup)
+    end
+    die "gem で入れた spinelean は、#{PROJECT_FILE} があるディレクトリ（spinelean init で作る）で使います" if GEM && !PROJECT && argv.first != "init"
     by_spec = !argv.delete("--by-spec").nil?
     if argv.first == "init"
       git = (i = argv.index("--git")) ? argv.slice!(i, 2).last : SPINELEAN_GIT
