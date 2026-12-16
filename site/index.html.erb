@@ -1,0 +1,42 @@
+<section class="hero">
+  <h1>spinelean</h1>
+  <p class="lede">Spinel で書ける Ruby のコードをできるかぎり拾い、そのコードについての証明を Lean 4 で書けるようにするツールです。
+  Ruby のコードは Prism で読んで Lean の意味論の AST にし、Lean のコードに翻訳します。意味論が Ruby の挙動を正しく写していることは、CRuby・Spinel・意味論の差分テストで確かめています。</p>
+</section>
+
+<section class="cards">
+  <a class="card" href="coverage.html">
+    <h2>対応状況</h2>
+    <p>Spinel の README の文法要素と、組み込みクラスのメソッドごとに、意味論の出力が CRuby と一致するか。</p>
+    <%- cov[:totals].each do |sec, t| -%>
+    <div class="meter-row"><span><%= site.h(sec) %></span><%= site.meter(t[:pct]) %></div>
+    <%- end -%>
+  </a>
+  <a class="card" href="semantics.html">
+    <h2>意味論</h2>
+    <p>fuel つきの big-step の操作的意味論（評価器 <code>eval</code>）と、モナドへの翻訳による表示的意味論（<code>denote</code>）、その2つが一致するという定理を、数式で読めるようにまとめたもの。</p>
+  </a>
+</section>
+
+<section>
+  <h2>よそのテストをどれだけ拾えるか</h2>
+  <p>Spinel のテストと CRuby の bootstraptest の各プログラムを、spinelean が読めて、意味論の出力が期待どおりになった数です（<code>make coverage</code>）。</p>
+  <table class="num">
+    <thead><tr><th></th><th>一致</th><th>意味論の対象外</th><th>読めない</th><th>合計</th></tr></thead>
+    <tbody>
+    <%- cov[:corpus].each do |g, c| -%>
+      <tr><th><%= site.h(g) %></th><td><%= c["一致"] %></td><td><%= c["意味論の対象外"] %></td><td><%= c["読めない"] %></td><td><%= c["合計"] %></td></tr>
+    <%- end -%>
+    </tbody>
+  </table>
+</section>
+
+<section>
+  <h2>はじめる</h2>
+  <ul>
+    <li><a href="<%= site.src_link("docs/spinelean-getting-started.md") %>">はじめての spinelean の Ruby</a>（<a href="<%= site.src_link("docs/spinelean-getting-started.en.md") %>">English</a>）</li>
+    <li><a href="<%= site.src_link("docs/spinelean-spec-guide.md") %>">メソッドの仕様の書き方</a>（<a href="<%= site.src_link("docs/spinelean-spec-guide.en.md") %>">English</a>）</li>
+    <li><a href="<%= site.src_link("docs/trust-boundary.md") %>">信頼の境界</a>（何が証明済みで、何がテスト済みで、何を信頼しているか）</li>
+    <li><a href="https://github.com/kokuyouwind/spinelean-examples">spinelean-examples</a>（外のリポジトリから spinelean で証明をつける例）</li>
+  </ul>
+</section>
