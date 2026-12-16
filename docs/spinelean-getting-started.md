@@ -79,7 +79,7 @@ spinelean: tests/spinelean/many_problems.rb は spinelean の Ruby の外です�
 
 - 定数と代入: `File::SEPARATOR` などの `A::B`（Float の定数と `Math::PI`・`Math::E`、モジュールの本体で代入した `M::K` は書ける）、定数の再代入、`*` を使う多重代入（`a, *rest = xs`）、
   左辺が変数でない多重代入（`xs[i], xs[j] = ...`）、識別子の形でない Symbol（`:"a b"`・`:+`）、Symbol の大小比較
-- 引数: rest 引数（`*args`）、キーワード引数、呼び出しの splat（`f(*xs)`）
+- 引数: キーワード引数、ブロックを渡す rest 引数（`*args`）のメソッドの呼び出し、トップレベルのメソッドと組み込みのメソッドの呼び出しの splat（`f(*xs)`。クラスのメソッドの `o.f(a, *xs)` は書ける）
 - クラス: 自分で定義したクラスの再オープン、Struct の `keyword_init:` と継承、メンバーの順と違う `P.new(y: 2, x: 1)`（Data）
 - 組み込みメソッド: `nil?`・`dup`（String のほか）・`class`・`**`・`divmod`、Array の `compact`・`sort!`・`+`、String の `center`、`clamp(range)`、Enumerable の `min(n)`、
   Integer の `to_s(base)`、キーに同じ値がある `sort_by`、Integer と String がまざった配列の `min` など

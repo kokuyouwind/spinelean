@@ -94,7 +94,7 @@ theorem ivar_chain_run (call : Callee) {a : Nat} {cls : String} (xs : List Strin
 出力・ローカル変数・ほかの番地は変えない。 -/
 theorem record_new_call {ms : Methods} {k : Nat} {cls : String} {m : MethodDef} {xs : List String} {vs : List Value}
     {st : St} (hf : ms.find? (ctorName cls) = some m) (hp : m.params = ctorKey :: xs) (hb : m.body = recordCtorBody xs)
-    (hl : xs.length = vs.length) (hk : ctorKey ∉ xs) :
+    (hl : xs.length = vs.length) (hk : ctorKey ∉ xs) (hrest : m.rest = none := by no_rest) :
     newObj (table ms (k + 1)) cls vs c st =
       (.ok (.ref cls st.heap.length), { st with heap := st.heap ++ [.fields (recordFields xs vs)] }) := by
   unfold newObj

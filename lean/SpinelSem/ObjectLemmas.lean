@@ -83,7 +83,7 @@ theorem newObj_of_body {ms : Methods} {k : Nat} {cls : String} {m : MethodDef} {
     (hl : m.params.length = vs.length)
     (hb : denote (table ms k) m.body c { st with env := (ctorKey, .obj cls []) :: m.params.zip vs } = (.ok v, st2))
     (hobj : st2.env.lookup ctorKey = .obj cls fs) (hout : st2.out = st.out) (hheap : st2.heap = st.heap)
-    (hp : m.body.hasProcRet = false := by no_proc_ret) :
+    (hp : m.body.hasProcRet = false := by no_proc_ret) (hrest : m.rest = none := by no_rest) :
     newObj (table ms (k + 1)) cls vs c st = (.ok (.obj cls fs), st) := by
   unfold newObj
   refine table_call_pure st2 hf (by simp [ClassMember.toMethod, hinit, hl]) ?_ hout hheap
@@ -99,7 +99,7 @@ theorem newObj_of_body' {ms : Methods} {k : Nat} {cls : String} {m : MethodDef} 
     (hl : m.params.length = vs.length)
     (hb : ∃ v st2, denote (table ms k) m.body c { st with env := (ctorKey, .obj cls []) :: m.params.zip vs } =
       (.ok v, st2) ∧ st2.env.lookup ctorKey = .obj cls fs ∧ st2.out = st.out ∧ st2.heap = st.heap)
-    (hp : m.body.hasProcRet = false := by no_proc_ret) :
+    (hp : m.body.hasProcRet = false := by no_proc_ret) (hrest : m.rest = none := by no_rest) :
     newObj (table ms (k + 1)) cls vs c st = (.ok (.obj cls fs), st) := by
   obtain ⟨v, st2, hb, hobj, hout, hheap⟩ := hb
   exact newObj_of_body st2 hf hinit hl hb hobj hout hheap hp

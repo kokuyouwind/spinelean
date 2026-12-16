@@ -251,7 +251,7 @@ theorem RecFn.eval_body (f : RecFn) (hwf : f.WF) (m : IntMode) (ms : Methods)
       have hrec : EvalsTo m ms st' f.recCall (.int r) := by
         refine ⟨max Na Nr + 1, fun fuel hf => ?_⟩
         obtain ⟨j, rfl⟩ : ∃ j, fuel = j + 1 := ⟨fuel - 1, by omega⟩
-        simp only [RecFn.recCall, eval, hNa j (by omega), invokeO, invokeDefO, hms, f.codegen_noProcRet, SpinelSem.withHomeO_false]
+        simp only [RecFn.recCall, eval, hNa j (by omega), invokeO, invokeDefO, hms, f.codegen_rest, f.codegen_noProcRet, SpinelSem.withHomeO_false]
         have hlen' : (f.codegen.params.length = (Value.int (k : Int) :: as.map Value.int).length) := by
           simp [RecFn.codegen, hasl]
         simp only [hlen', ↓reduceIte]
@@ -292,7 +292,7 @@ theorem RecFn.runProgram_correct (f : RecFn) (hwf : f.WF) (m : IntMode) (n : Nat
   have hcall : EvalsTo m [f.codegen] st0 (.call f.name (((n : Int) :: xs).map Expr.int)) (.int v) := by
     refine ⟨max Na Nb + 1, fun fuel hf => ?_⟩
     obtain ⟨j, rfl⟩ : ∃ j, fuel = j + 1 := ⟨fuel - 1, by omega⟩
-    simp only [eval, hNa j (by omega), invokeO, invokeDefO, hms, f.codegen_noProcRet, SpinelSem.withHomeO_false]
+    simp only [eval, hNa j (by omega), invokeO, invokeDefO, hms, f.codegen_rest, f.codegen_noProcRet, SpinelSem.withHomeO_false]
     have hlen' : f.codegen.params.length = (((n : Int) :: xs).map Value.int).length := by
       simp [RecFn.codegen, hl]
     simp only [hlen', ↓reduceIte]

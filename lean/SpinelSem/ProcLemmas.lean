@@ -95,9 +95,9 @@ theorem table_procArg_call {ms : Methods} {k : Nat} {g b : String} {m : MethodDe
     (hpt : procArgTarget? ms (procArgName g) = some g) (hg : ms.find? g = some m) (hbp : m.blockParam = some b)
     (hok : procArgOk pv = true) (hl : m.params.length = ws.length)
     (hb : denote (table ms k) m.body c { st with env := (b, pv) :: m.params.zip ws } = (.ok v, st2))
-    (hp : m.body.hasProcRet = false := by no_proc_ret) :
+    (hp : m.body.hasProcRet = false := by no_proc_ret) (hrest : m.rest = none := by no_rest) :
     table ms (k + 1) (procArgName g) (pv :: ws) c st = (.ok v, { st2 with env := st.env, frames := st.frames }) := by
   rw [table_succ]
-  simp [invokeO, hf, hbt, hpt, invokeProcArgO, hg, hbp, hok, hl, hb, hp]
+  simp [invokeO, hf, hbt, hpt, invokeProcArgO, hg, hbp, hok, hl, hb, hp, hrest]
 
 end SpinelSem

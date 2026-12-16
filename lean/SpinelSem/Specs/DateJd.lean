@@ -355,7 +355,7 @@ theorem table_call_ex {ms : Methods} {k : Nat} {f : String} {m : MethodDef} {vs 
     {st R : St} {v : Value} (hf : ms.find? f = some m) (hl : m.params.length = vs.length)
     (hb : ∃ st2, denote (table ms k) m.body c { st with env := m.params.zip vs } = (.ok v, st2) ∧
       { st2 with env := st.env, frames := st.frames } = R)
-    (hp : m.body.hasProcRet = false := by no_proc_ret) :
+    (hp : m.body.hasProcRet = false := by no_proc_ret) (hrest : m.rest = none := by no_rest) :
     table ms (k + 1) f vs c st = (.ok v, R) := by
   obtain ⟨st2, h, hR⟩ := hb
   rw [table_call hf hl h hp, hR]

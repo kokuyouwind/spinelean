@@ -67,7 +67,7 @@ theorem table_block_call_error {ms : Methods} {k : Nat} {g : String} {m : Method
     (hf : ms.find? g = some m) (hl : m.params.length = vs.length)
     (hb : denote (table ms k) m.body c { st with env := (blockMarker, .bool true) :: m.params.zip vs } = (.error e, st2))
     (he : ∀ v, e ≠ .ret v := by intro _ h; cases h)
-    (hp : m.body.hasProcRet = false := by no_proc_ret) :
+    (hp : m.body.hasProcRet = false := by no_proc_ret) (hrest : m.rest = none := by no_rest) :
     table ms (k + 1) (blockName g) vs c st = (.error e, st2) := by
   rw [table_succ]
   cases e <;> simp_all [invokeO, invokeBlockO, catchRetO]

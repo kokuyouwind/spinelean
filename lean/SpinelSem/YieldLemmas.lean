@@ -37,10 +37,10 @@ theorem table_block_call {ms : Methods} {k : Nat} {g : String} {m : MethodDef} {
     {st st2 : St} {v : Value} (hn : ms.find? (blockName g) = none) (ht : blockTarget? ms (blockName g) = some g)
     (hf : ms.find? g = some m) (hl : m.params.length = vs.length)
     (hb : denote (table ms k) m.body c { st with env := (blockMarker, .bool true) :: m.params.zip vs } = (.ok v, st2))
-    (hp : m.body.hasProcRet = false := by no_proc_ret) :
+    (hp : m.body.hasProcRet = false := by no_proc_ret) (hrest : m.rest = none := by no_rest) :
     table ms (k + 1) (blockName g) vs c st = (.ok v, { st2 with env := st.env }) := by
   rw [table_succ]
-  simp [invokeO, invokeBlockO, hn, ht, hf, hl, hb, hp]
+  simp [invokeO, invokeBlockO, hn, ht, hf, hl, hb, hp, hrest]
 
 /-- `yield(vs)`: ブロックを渡されたメソッドの中（`blockMarker` がある）なら、文脈のブロック `y` を呼ぶ。 -/
 theorem yieldM_run {c : Ctx} {y : Blk} (hc : c.blk = some y) {st : St} {u : Value}

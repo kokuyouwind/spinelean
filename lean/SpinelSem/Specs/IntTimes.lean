@@ -269,7 +269,8 @@ theorem int_times_call {F : List Env} {run : St → Outcome Value} {ps ls : List
     congr 2
     subst hs0
     rw [h0]; rfl
-  simp only [blockSendO, callBlockO, invokeO, hf, ht, invokeBlockO, hd]
+  have hrs : IntTimes.«int_times».rest = none := rfl
+  simp only [blockSendO, callBlockO, invokeO, hf, ht, invokeBlockO, hd, hrs]
   have hpar : IntTimes.«int_times».params = ["n"] := rfl
   have hpr : IntTimes.«int_times».body.hasProcRet = false := rfl
   simp only [hpar, List.length_cons, List.length_nil, ite_true, List.zip_cons_cons, List.zip_nil_right, hpr,
