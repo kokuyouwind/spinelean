@@ -98,6 +98,21 @@ class Stock
   end
 end
 
+# 通知を1回受けると、自分を観測する側から外す（通知の途中の delete_observer。docs/decisions/2026-12-17-observer-unsubscribe.md）
+class Quitter
+  def initialize(subject, out)
+    @subject = subject
+    @out = out
+    @calls = 0
+  end
+
+  def update(*args)
+    @calls += 1
+    @out << args
+    @subject.delete_observer(self)
+  end
+end
+
 class Log
   def initialize
     @lines = []
@@ -172,3 +187,13 @@ p s.notify_observers(s, 1)
 p s.changed?, log.lines.last
 p(s.price = 20)
 p log.lines.last
+
+out2 = []
+t2 = Ticker.new
+w3 = Watcher.new("w3", out2)
+t2.add_observer(w3)
+t2.add_observer(Quitter.new(t2, out2))
+t2.tick(1)
+p t2.count_observers
+t2.tick(2)
+p out2

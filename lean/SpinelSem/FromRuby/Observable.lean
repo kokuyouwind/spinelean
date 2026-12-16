@@ -118,6 +118,24 @@ def «Stock» : ClassDef where
   members := [.reader "price", .defn Stock.«initialize», .defn Stock.«price=»]
   includes := ["Observable"]
 
+/-- `class Quitter` の `def initialize(subject, out)` -/
+def Quitter.«initialize» : MethodDef where
+  name := "initialize"
+  params := ["subject", "out"]
+  body := (.seq (.ivarSet "@subject" (.var "subject")) (.seq (.ivarSet "@out" (.var "out")) (.ivarSet "@calls" (.int 0))))
+
+/-- `class Quitter` の `def update(*args)` -/
+def Quitter.«update» : MethodDef where
+  name := "update"
+  params := []
+  body := (.seq (.ivarSet "@calls" (.binop .add (.ivar "@calls") (.int 1))) (.seq (.send (.ivar "@out") "<<" [(.var "args")]) (.send (.ivar "@subject") "delete_observer" [.self])))
+  rest := some "args"
+
+/-- `class Quitter` -/
+def «Quitter» : ClassDef where
+  name := "Quitter"
+  members := [.defn Quitter.«initialize», .defn Quitter.«update»]
+
 /-- `class Log` の `def initialize()` -/
 def Log.«initialize» : MethodDef where
   name := "initialize"
@@ -147,6 +165,7 @@ def program : Program := [
   .classDef «Ticker»,
   .classDef «Watcher»,
   .classDef «Stock»,
+  .classDef «Quitter»,
   .classDef «Log»,
   .expr (.assign "out" (.arr [])),
   .expr (.assign "ticker" (.new "Ticker" [])),
@@ -200,7 +219,16 @@ def program : Program := [
   .expr (.pOut [(.send (.var "s") "notify_observers" [(.var "s"), (.int 1)])]),
   .expr (.pOut [(.send (.var "s") "changed?" []), (.send (.send (.var "log") "lines" []) "last" [])]),
   .expr (.pOut [(.seq (.send (.var "s") "price=" [(.int 20)]) (.int 20))]),
-  .expr (.pOut [(.send (.send (.var "log") "lines" []) "last" [])])]
+  .expr (.pOut [(.send (.send (.var "log") "lines" []) "last" [])]),
+  .expr (.assign "out2" (.arr [])),
+  .expr (.assign "t2" (.new "Ticker" [])),
+  .expr (.assign "w3" (.new "Watcher" [(.str "w3"), (.var "out2")])),
+  .expr (.send (.var "t2") "add_observer" [(.var "w3")]),
+  .expr (.send (.var "t2") "add_observer" [(.new "Quitter" [(.var "t2"), (.var "out2")])]),
+  .expr (.send (.var "t2") "tick" [(.int 1)]),
+  .expr (.pOut [(.send (.var "t2") "count_observers" [])]),
+  .expr (.send (.var "t2") "tick" [(.int 2)]),
+  .expr (.pOut [(.var "out2")])]
 
 end SpinelSem.FromRuby.Observable
 
@@ -367,6 +395,27 @@ def Stock.«price=» (call : Callee) : RubyM Value := do
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem Stock.«price=_eq» (call : Callee) : denote call Observable.Stock.«price=».body = Stock.«price=» call := by
   simp only [Observable.Stock.«price=», Stock.«price=», denote_unfold] <;> rfl
+
+set_option linter.unusedVariables false in
+/-- `class Quitter` の `def initialize(subject, out)` を翻訳した Lean のコード。 -/
+def Quitter.«initialize» (call : Callee) : RubyM Value := do
+  let _ ← ivarSet "@subject" (← var "subject")
+  let _ ← ivarSet "@out" (← var "out")
+  ivarSet "@calls" (← lit 0)
+
+/-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
+theorem Quitter.«initialize_eq» (call : Callee) : denote call Observable.Quitter.«initialize».body = Quitter.«initialize» call := by
+  simp only [Observable.Quitter.«initialize», Quitter.«initialize», denote_unfold] <;> rfl
+
+/-- `class Quitter` の `def update(*args)` を翻訳した Lean のコード。 -/
+def Quitter.«update» (call : Callee) : RubyM Value := do
+  let _ ← ivarSet "@calls" (← binop .add (← ivar "@calls") (← lit 1))
+  let _ ← dispatch call (← ivar "@out") "<<" [← var "args"]
+  dispatch call (← ivar "@subject") "delete_observer" [← selfVal]
+
+/-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
+theorem Quitter.«update_eq» (call : Callee) : denote call Observable.Quitter.«update».body = Quitter.«update» call := by
+  simp only [Observable.Quitter.«update», Quitter.«update», denote_unfold] <;> rfl
 
 set_option linter.unusedVariables false in
 /-- `class Log` の `def initialize()` を翻訳した Lean のコード。 -/
