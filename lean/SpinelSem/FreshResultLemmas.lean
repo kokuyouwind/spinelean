@@ -38,7 +38,7 @@ theorem freshO_str_fresh (mode : IntMode) (s g : String) (ws : List Value) (st :
     freshO mode (.str s) g ws st = allocO "String" (.strBuf t) st := by
   simp only [strFreshNames, List.mem_cons, List.mem_nil_iff, or_false] at hg
   rcases hg with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-    simp [freshO, strElems, strNewElems, isBuiltinMethod, builtinMethodNames, freshenO, strFreshNames, he]
+    simp [freshO, strElems, strNewElems, strNewElemsAscii, isBuiltinMethod, builtinMethodNames, freshenO, strFreshNames, he]
 
 theorem strRefSendO_fresh_to_s (mode : IntMode) (inv : String → List Value → St → Outcome Value) (a : Nat) (st : St) :
     strRefSendO mode inv a "%fresh" [.str "to_s"] st = (.ok (.ref "String" a), st) := by
