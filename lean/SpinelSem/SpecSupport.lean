@@ -168,7 +168,8 @@ theorem dispatchO_of_userTarget {mode : IntMode} {inv : String → List Value �
           rintro rfl; exact hb (.inr (.inr (.inr (.inl (by decide)))))
         simp only [not_or] at hb
         obtain ⟨hb1, hb2, hb3, hb4, hb5, hb6⟩ := hb
-        simp [dispatchO, strRefSendO, hp, ht, hb1, hb2, hb3, hb4, hb5, hb6]
+        have hg : ¬ f = "gsub" := by rintro rfl; exact hb4 (by decide)
+        simp [dispatchO, strRefSendO, hp, ht, hg, hb1, hb2, hb3, hb4, hb5, hb6]
     simp only [hS, ite_false] at h
     by_cases h1 : c = "Array" ∨ c = "Hash" ∨ c = "Proc" ∨ f = allocName ∨ f = "initialize"
     · rcases h1 with h1 | h1 | h1 | h1 | h1 <;> simp [h1] at h
@@ -222,7 +223,9 @@ theorem dispatchO_of_userTarget {mode : IntMode} {inv : String → List Value �
           rw [Bool.eq_false_iff]; intro h6
           simp only [reHashArgs, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at h6
           rcases h6.1 with rfl | rfl <;> simp [isBuiltinMethod, builtinMethodNames] at hb
-        simp only [dispatchO, primSendO, Value.className, h3, h4, h5, h6, hb, hf, hfr, Bool.false_eq_true, or_self, ite_false]
+        have h7 : f ≠ "gsub" := by rintro rfl; simp [isBuiltinMethod, builtinMethodNames] at hb
+        simp only [dispatchO, primSendO, Value.className, h3, h4, h5, h6, h7, hb, hf, hfr, Bool.false_eq_true, or_self,
+          false_and, ite_false]
         simp only [or_false]
         simp only [h1, ↓reduceIte]
       · simp [hb] at h
