@@ -12,12 +12,21 @@ def «pairs» : MethodDef where
   params := ["h"]
   body := (.sendBlock (.var "h") "map" [] ["k", "v"] ["k", "v"] (.seq (.send (.var "h") "delete" [(.var "v")]) (.arr [(.var "k"), (.var "v")])))
 
+/-- `def pair_keys(h)` -/
+def «pair_keys» : MethodDef where
+  name := "pair_keys"
+  params := ["h"]
+  body := (.sendBlock (.var "h") "map" [] ["e"] ["e"] (.seq (.send (.var "h") "delete" [(.send (.var "e") "[]" [(.int 1)])]) (.send (.var "e") "[]" [(.int 0)])))
+
 /-- `tests/programs/hash_map_delete.rb` のプログラム全体。 -/
 def program : Program := [
   .defn «pairs»,
+  .defn «pair_keys»,
   .expr (.pOut [(.call "pairs" [(.hash [.nil, (.int 1), (.int 2), (.int 2), (.int 1), (.int 3), (.int 4), (.int 4), (.int 3)])])]),
   .expr (.pOut [(.call "pairs" [(.hash [.nil, (.int 5), (.int 7), (.int 6), (.int 8), (.int 7), (.int 5), (.int 8), (.int 6)])])]),
   .expr (.pOut [(.call "pairs" [(.hash [.nil])])]),
+  .expr (.pOut [(.call "pair_keys" [(.hash [.nil, (.int 1), (.int 2), (.int 2), (.int 1), (.int 3), (.int 4), (.int 4), (.int 3)])])]),
+  .expr (.pOut [(.call "pair_keys" [(.hash [.nil, (.int 5), (.int 7), (.int 6), (.int 8), (.int 7), (.int 5), (.int 8), (.int 6), (.int 9), (.int 9)])])]),
   .expr (.assign "h" (.hash [.nil, (.int 1), (.int 10), (.int 2), (.int 20), (.int 3), (.int 30), (.int 4), (.int 40), (.int 5), (.int 50)])),
   .expr (.pOut [(.sendBlock (.var "h") "map" [] ["k", "v"] ["k", "v"] (.seq (.send (.var "h") "delete" [(.binop .add (.var "k") (.int 1))]) (.binop .add (.binop .mul (.var "k") (.int 100)) (.var "v")))), (.var "h")]),
   .expr (.assign "h" (.hash [.nil, (.int 1), (.int 10), (.int 2), (.int 20), (.int 3), (.int 30), (.int 4), (.int 40)])),
@@ -57,5 +66,16 @@ def «pairs» (call : Callee) : RubyM Value := do
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «pairs_eq» (call : Callee) : denote call HashMapDelete.«pairs».body = «pairs» call := by
   simp only [HashMapDelete.«pairs», «pairs», denote_unfold] <;> rfl
+
+/-- `def pair_keys(h)` を翻訳した Lean のコード（引数はローカル変数 `h`）。 -/
+def «pair_keys» (call : Callee) : RubyM Value := do
+  sendBlock call (← var "h") "map" [] (blockM ["e"] ["e"] (do
+    let _ ← dispatch call (← var "h") "delete" [← dispatch call (← var "e") "[]" [← lit 1]]
+    dispatch call (← var "e") "[]" [← lit 0]
+  ))
+
+/-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
+theorem «pair_keys_eq» (call : Callee) : denote call HashMapDelete.«pair_keys».body = «pair_keys» call := by
+  simp only [HashMapDelete.«pair_keys», «pair_keys», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.HashMapDelete.Code

@@ -8,9 +8,16 @@ def pairs(h)
   h.map { |k, v| h.delete(v); [k, v] }
 end
 
+# 組の配列を1つ受けるブロック（Enumerable の本体の each が組の新しい配列を渡す）で、pairs のキーだけを並べる
+def pair_keys(h)
+  h.map { |e| h.delete(e[1]); e[0] }
+end
+
 p pairs({1 => 2, 2 => 1, 3 => 4, 4 => 3})
 p pairs({5 => 7, 6 => 8, 7 => 5, 8 => 6})
 p pairs({})
+p pair_keys({1 => 2, 2 => 1, 3 => 4, 4 => 3})
+p pair_keys({5 => 7, 6 => 8, 7 => 5, 8 => 6, 9 => 9})
 
 h = {1 => 10, 2 => 20, 3 => 30, 4 => 40, 5 => 50}
 p h.map { |k, v| h.delete(k + 1); k * 100 + v }, h
