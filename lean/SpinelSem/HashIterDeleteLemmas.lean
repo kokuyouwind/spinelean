@@ -8,7 +8,7 @@ docs/decisions/2026-12-17-hash-delete-during-map.md の意味論で、ブロッ�
 
 - `blockLoop_hash_key_acc`: 繰り返しの本体。集めた値は、渡した組でのブロックの値を順に並べたもの（飛ばした組の印を除いたもの）
 - `hashIterO_key_acc`: `hashIterO` を開いたもの。続き `k` には、集めた値をそのまま渡す
-- `map_hash_key_acc`・`count_hash_key_acc`: `map` と `count` の形
+- `map_hash_key_acc`・`count_hash_key_acc`・`sum_hash_key_acc`: `map`・`count`・`sum` の形
 - `blockLoop_hash_key_accW`・`hashIterO_key_accW`: 組の渡し方 `W` を選べる形（上の2つはその系）
 - `map_assoc_hash_key_acc`・`count_assoc_hash_key_acc`: 引数が1つのブロックの `map`・`count`（組の新しい配列を1つ渡す `hashAssocBlk`）
 -/
@@ -183,6 +183,26 @@ theorem count_hash_key_acc {mode : IntMode} {blk : List Value → St → Outcome
         (.ok (.int (acc.countP Value.truthy)), hashIterSet (· - 1) a s') := by
   obtain ⟨acc, s', hI, h⟩ := hashIterO_key_acc (k := countTruthy) hnd I h0 hh hstep hskip hbound hI0
   exact ⟨acc, s', hI, by simpa [blockSendO, countTruthy] using h⟩
+
+/-- `h.sum { |k, v| ... }`（ブロックが組を消し、値を書き換えてよい版）: 渡した組でのブロックの値を 0 に順に足したもの（`blockSumO`）。 -/
+theorem sum_hash_key_acc {mode : IntMode} {blk : List Value → St → Outcome Value} {a : Nat}
+    {es₀ : List (Value × Value)} {d : Value} {m : Nat} {bound : Nat} {st : St} (hnd : (es₀.map Prod.fst).Nodup)
+    (I : Nat → List Value → St → Prop) (h0 : hashGet st.heap a = some (es₀, d, m))
+    (hh : ∀ i acc s, I i acc s →
+      ∃ es, hashGet s.heap a = some (es, d, m + 1) ∧ (es.map Prod.fst).Sublist (es₀.map Prod.fst))
+    (hstep : ∀ i (hi : i < es₀.length) acc s es e, I i acc s → hashGet s.heap a = some (es, d, m + 1) → e ∈ es →
+      e.1 = es₀[i].1 →
+      ∃ v s', blk [e.1, e.2] s = (.ok v, s') ∧ isSkipMark v = false ∧ I (i + 1) (acc ++ [v]) s' ∧
+        ∀ es', hashGet s'.heap a = some (es', d, m + 1) → es'.length ≤ es.length)
+    (hskip : ∀ i (hi : i < es₀.length) acc s es, I i acc s → hashGet s.heap a = some (es, d, m + 1) →
+      es₀[i].1 ∉ es.map Prod.fst → I (i + 1) acc s)
+    (hbound : es₀.length < bound) (hI0 : I 0 [] (hashIterSet (· + 1) a st)) :
+    ∃ acc s', I es₀.length acc s' ∧
+      blockSendO mode blk bound (.ref "Hash" a) "sum" [] st =
+        ((blockSumO mode (.int 0) acc s').1, hashIterSet (· - 1) a (blockSumO mode (.int 0) acc s').2) := by
+  obtain ⟨acc, s', hI, h⟩ := hashIterO_key_acc (k := fun rs st' => blockSumO mode (.int 0) rs st') hnd I h0 hh hstep
+    hskip hbound hI0
+  exact ⟨acc, s', hI, by simpa [blockSendO] using h⟩
 
 /-! ### 引数が1つのブロック（`%map_assoc`・`%count_assoc`。組の新しい配列 `[k, v]` を1つ渡す） -/
 

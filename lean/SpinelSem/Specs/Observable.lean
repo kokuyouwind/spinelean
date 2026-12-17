@@ -2,6 +2,7 @@ import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.Observable
 import SpinelSem.RestLemmas
 import SpinelSem.HashEachDeleteLemmas
+import SpinelSem.HashEachRaiseLemmas
 
 /-!
 # tests/programs/observable.rb の定理
@@ -24,7 +25,7 @@ set_option maxHeartbeats 400000 in
 /-- **tests/programs/observable.rb 全体の出力**（CRuby モードと Spinel モードで同じ） -/
 theorem program_output (m : IntMode) :
     ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel Observable.program =
-      { stdout := "0\n:update\n1\n2\n[[\"w1\", [\"test\", 123]], [\"w1\", [42]], [\"w2\", [42]], [\"w1\", []], [\"w2\", []]]\n\":update\"\n[\"w2\", [:cats]]\n3\n3\n[[\"w2\", [7]], [\"w1\", :deliver, 7]]\n:deliver\n2\nfalse\ntrue\n[[\"w2\", :deliver, 2], [\"w1\", :deliver, 2]]\n0\n10\n\"observer does not respond to `missing'\"\nfalse\n[\"price 12\", \"price 9\"]\nfalse\ntrue\ntrue\nfalse\nfalse\nnil\n2\nfalse\nfalse\n\"price 1\"\n20\n\"price 20\"\n1\n[[\"w3\", [1]], [1], [\"w3\", [2]]]\n[[:switch, [1]], [\"w4\", :deliver, 1]]\n", error := none } := by
+      { stdout := "0\n:update\n1\n2\n[[\"w1\", [\"test\", 123]], [\"w1\", [42]], [\"w2\", [42]], [\"w1\", []], [\"w2\", []]]\n\":update\"\n[\"w2\", [:cats]]\n3\n3\n[[\"w2\", [7]], [\"w1\", :deliver, 7]]\n:deliver\n2\nfalse\ntrue\n[[\"w2\", :deliver, 2], [\"w1\", :deliver, 2]]\n0\n10\n\"observer does not respond to `missing'\"\nfalse\n[\"price 12\", \"price 9\"]\nfalse\ntrue\ntrue\nfalse\nfalse\nnil\n2\nfalse\nfalse\n\"price 1\"\n20\n\"price 20\"\n1\n[[\"w3\", [1]], [1], [\"w3\", [2]]]\n[[:switch, [1]], [\"w4\", :deliver, 1]]\n\"can't add a new key into hash during iteration\"\n[[\"w5\", [1]]]\ntrue\n", error := none } := by
   cases m
   · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
   · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
@@ -56,7 +57,10 @@ Hash `@observer_peers` のキーとして同一性で比べる。
   通知の途中でも登録済みなら書き換えられる）。`add_observer_new` はその系
 - `watcher_deliver`・`switcher_update`・`notify_switcher_watcher`: 通知を受けると `add_observer(@target, :deliver)` で後ろの
   `Watcher` の呼ぶメソッドを変える `Switcher` の例。後ろの `Watcher` には書き換えた後の `deliver` が届く
-- `prog_tables`: このファイルのクラス（`Ticker`・`Watcher`・`Stock`・`Quitter`・`Switcher`・`Log`）は、上の定理のメソッド表の前提を満たす
+- `add_body_err`・`add_observer_default_err`・`recruiter_update`・`notify_recruit`: 通知の途中で、まだ登録されていない観測する側を
+  `add_observer` で足そうとすると RuntimeError で止まる（`Recruiter` の例）。前の観測する側には通知済み、後ろには通知せず、
+  `@observer_state` は真のまま、Hash の組と `each` の数は元に戻る
+- `prog_tables`: このファイルのクラス（`Ticker`・`Watcher`・`Stock`・`Quitter`・`Switcher`・`Recruiter`・`Log`）は、上の定理のメソッド表の前提を満たす
 -/
 
 /-- `include Observable` したクラス `T` の `notify_observers` のメソッド表の項目。 -/
@@ -1542,9 +1546,321 @@ theorem notify_switcher_watcher (ms : Methods) (T : String) (o k : Nat) (x : Val
     simp only [h2, dlvHeap]; rw [List.getElem?_set_ne (by simp; omega)]
     simp [hl1, L]
 
+/-! ### 通知の途中で新しい観測する側を足す `Recruiter`（docs/decisions/2026-12-18-observer-recruit.md） -/
+
+/-- **通知の途中の新しい登録は RuntimeError**: `add_observer` の本体は、`@observer_peers` が Hash（組 `es`）で繰り返しの途中
+（`each` の数 `n` が 0 でない）、`o'` がまだ登録されていなければ、`@observer_peers[o'] = :f` で RuntimeError（can't add a new key
+into hash during iteration）になり、状態を変えない。 -/
+theorem add_body_err (ms : Methods) (T : String) (o k : Nat) (C f : String) (a : Nat) (c : Ctx) (S : St)
+    (fs : List (String × Value)) (p : Nat) (es : List (Value × Value)) (dd : Value) (n : Nat) (d : MethodDef)
+    (hiv : notTaken ms (methodKey T "%ivar_defined") = true)
+    (hrt : notTaken ms (methodKey C "respond_to?") = true)
+    (hself : List.lookup selfKey S.env = some (.ref T o)) (hctor : List.lookup ctorKey S.env = none)
+    (hobs : List.lookup "observer" S.env = some (.ref C a)) (hfun : List.lookup "func" S.env = some (.sym f))
+    (hk : hashObjKeyOk S.heap T = true) (hfs : fieldsGet S.heap o = some fs)
+    (hpe : Env.lookup fs "@observer_peers" = .ref "Hash" p) (hp : S.heap[p]? = some (.hash es dd n))
+    (hkc : hashObjKeyOk S.heap C = true) (hpc : '%' ∉ f.toList) (hin : f ≠ "initialize")
+    (hfd : ms.find? (methodKey C f) = some d) (hn : n ≠ 0) (hnew : hashLookup es (.ref C a) = none) :
+    Observable.Code.Observable.«add_observer» (table ms (k + 1)) c S = (.error hashIterAddError, S) := by
+  obtain ⟨h1, h2, h3, h4⟩ := objKey_ne hk
+  obtain ⟨c1, c2, c3, c4⟩ := objKey_ne hkc
+  have hd2 : (fs.any fun p => p.1 == "@observer_peers") = true := lookup_truthy_any (by simp [hpe, Value.truthy])
+  have hsf : selfVal c S = (.ok (.ref T o), S) := by simp [selfVal, evalSelf, hself, liftE]
+  have hsl2 : strLit "@observer_peers" c S = (.ok (.str "@observer_peers"), S) := strLit_run (by decide)
+  have hid0 : dispatch (table ms (k + 1)) (.ref T o) "%ivar_defined" [.str "@observer_peers"] c S =
+      (.ok (.str "instance-variable"), S) := by
+    rw [dispatch_ref _ o h1 h2 (by simp) _ h3 (by simp [allocName]) h4, table_ivar_defined (st := S) hiv hk hfs]
+    simp [hd2]
+  have hrs : dispatch (table ms (k + 1)) (.ref C a) "respond_to?" [.sym f] c S = (.ok (.bool true), S) := by
+    rw [dispatch_ref _ a c1 c2 (by simp) _ c3 (by simp [allocName]) c4]
+    exact table_respond_to (st := S) hrt hkc hpc hin hfd
+  have hrd : ivar "@observer_peers" c S = (.ok (.ref "Hash" p), S) := by
+    simp [ivar, ivarO, curRef, hctor, hself, hfs, hpe]
+  have hvo : var "observer" c S = (.ok (.ref C a), S) := by simp [var_run, Env.lookup, hobs]
+  have hvf : var "func" c S = (.ok (.sym f), S) := by simp [var_run, Env.lookup, hfun]
+  have hst : dispatch (table ms (k + 1)) (.ref "Hash" p) "[]=" [.ref C a, .sym f] c S = (.error hashIterAddError, S) := by
+    simp [dispatch, dispatchO, hashSendO, hashRefKeyO_obj (st := S) hkc, hashObjKeyO, hashGet, hp, hashKeyIn,
+      hashKeyLike, hashKeyOk, hn, hnew]
+  have htr1 : (Value.str "instance-variable").truthy = true := rfl
+  have htr2 : (Value.bool true).truthy = true := rfl
+  simp only [Observable.Code.Observable.«add_observer», RubyM.bind_run, hsf, hsl2, bindO_ok, hid0]
+  simp only [htr1, ite_true, RubyM.bind_run, RubyM.pure_run, bindO_ok, hvo, hvf, hrs, htr2, hrd, hst]
+
+/-- **既定引数の `add_observer(o')` を通知の途中に呼ぶ**: `add_body_err` の、`func` を省いた（`:update`）呼び出しの形。
+RuntimeError で止まり、状態を変えない。 -/
+theorem add_observer_default_err (ms : Methods) (T : String) (o k : Nat) (C : String) (a : Nat) (c : Ctx) (st : St)
+    (fs : List (String × Value)) (p : Nat) (es : List (Value × Value)) (dd : Value) (n : Nat) (d : MethodDef)
+    (hma : ms.find? (methodKey T "add_observer") = some (addM T))
+    (hiv : notTaken ms (methodKey T "%ivar_defined") = true)
+    (hrt : notTaken ms (methodKey C "respond_to?") = true)
+    (hk : hashObjKeyOk st.heap T = true) (hfs : fieldsGet st.heap o = some fs)
+    (hpe : Env.lookup fs "@observer_peers" = .ref "Hash" p) (hp : st.heap[p]? = some (.hash es dd n))
+    (hkc : hashObjKeyOk st.heap C = true)
+    (hfd : ms.find? (methodKey C "update") = some d) (hn : n ≠ 0) (hnew : hashLookup es (.ref C a) = none) :
+    table ms (k + 2) (methodKey T "add_observer") [.ref T o, .ref C a] c st = (.error hashIterAddError, st) := by
+  let S : St := { st with env := [("func", .sym "update"), (selfKey, .ref T o), ("observer", .ref C a)] }
+  have hb := add_body_err ms T o k C "update" a c S fs p es dd n d hiv hrt (by simp [S, selfKey, List.lookup])
+    (by simp [S, selfKey, ctorKey, List.lookup]) (by simp [S, selfKey, List.lookup]) (by simp [S, List.lookup]) hk hfs hpe hp
+    hkc (by decide) (by decide) hfd hn hnew
+  have hb' : denote (table ms (k + 1)) ((addM T).withDefaults 2).body c
+      { st with env := (addM T).params.zip [.ref T o, .ref C a] } = (.error hashIterAddError, S) := by
+    rw [addM_defaults, denote_seq, denote_assign, denote_sym]
+    simp only [bindO_ok, Observable.Code.Observable.«add_observer_eq»]
+    exact hb
+  rw [table_call_opt_error hma (by simp [addM]) (by simp [addM, MethodDef.optOk]) hb'
+    (by show ((addM T).withDefaults 2).body.hasProcRet = false; rw [addM_defaults]; decide)]
+  simp [hashIterAddError, excFix, S]
+
+/-- `Recruiter#update` のメソッド表の項目。 -/
+def recM : MethodDef :=
+  { name := methodKey "Recruiter" "update", params := [selfKey], body := Observable.Recruiter.«update».body, rest := some "args" }
+
+theorem recM_eq : ClassMember.toMethod "Recruiter" (.defn Observable.Recruiter.«update») = recM := by
+  simp [ClassMember.toMethod, recM, Observable.Recruiter.«update»]
+
+/-- **`Recruiter#update(*args)`**: `@calls`（整数 `n`）を1つ増やしてから、`@subject`（`include Observable` したクラス `T` の
+オブジェクト `o`）の `add_observer(@recruit)` を呼ぶ。通知の途中（Hash の `each` の数 `nn` が 0 でない）で `@recruit`（クラス `C` の
+オブジェクト `b`、`update` を持つ）がまだ登録されていなければ、RuntimeError で止まる。止まった状態のヒープは、引数の配列を末尾に
+足し、`@calls` を増やしたもの。 -/
+theorem recruiter_update (ms : Methods) (T C : String) (o k w b : Nat) (xs : List Value) (c : Ctx) (st : St)
+    (fs fso : List (String × Value)) (n : Int) (p : Nat) (es : List (Value × Value)) (dd : Value) (nn : Nat) (d : MethodDef)
+    (hms : ms.find? (methodKey "Recruiter" "update") = some recM)
+    (hma : ms.find? (methodKey T "add_observer") = some (addM T))
+    (hiv : notTaken ms (methodKey T "%ivar_defined") = true)
+    (hrt : notTaken ms (methodKey C "respond_to?") = true)
+    (hfd : ms.find? (methodKey C "update") = some d)
+    (hw : fieldsGet st.heap w = some fs) (hcn : Env.lookup fs "@calls" = .int n) (hfit : Fits c.mode (n + 1))
+    (hsb : Env.lookup fs "@subject" = .ref T o) (hrc : Env.lookup fs "@recruit" = .ref C b) (how : o ≠ w)
+    (hk : hashObjKeyOk st.heap T = true) (hkc : hashObjKeyOk st.heap C = true)
+    (hfo : fieldsGet st.heap o = some fso) (hpe : Env.lookup fso "@observer_peers" = .ref "Hash" p)
+    (hp : st.heap[p]? = some (.hash es dd nn)) (hn : nn ≠ 0) (hnew : hashLookup es (.ref C b) = none) :
+    table ms (k + 3) (methodKey "Recruiter" "update") (.ref "Recruiter" w :: xs) c st =
+      (.error hashIterAddError,
+        { st with heap := (st.heap ++ [HeapObj.arr xs]).set w (.fields (Env.set fs "@calls" (.int (n + 1)))) }) := by
+  let L := st.heap.length
+  let E0 : Env := [(selfKey, .ref "Recruiter" w), ("args", .ref "Array" L)]
+  let H0 : Heap := st.heap ++ [.arr xs]
+  let S0 : St := { env := E0, out := st.out, heap := H0, frames := st.frames }
+  let fs1 := Env.set fs "@calls" (.int (n + 1))
+  let H1 : Heap := H0.set w (.fields fs1)
+  let S1 : St := { S0 with heap := H1 }
+  have hwl : w < L := fieldsGet_lt hw
+  have hgw : st.heap[w]? = some (.fields fs) := by simp only [fieldsGet] at hw; split at hw <;> simp_all
+  have hgo : st.heap[o]? = some (.fields fso) := by simp only [fieldsGet] at hfo; split at hfo <;> simp_all
+  have hol : o < L := (List.getElem?_eq_some_iff.1 hgo).1
+  have hpl : p < L := (List.getElem?_eq_some_iff.1 hp).1
+  have hpw : p ≠ w := by rintro rfl; rw [hgw] at hp; cases hp
+  have hf0 : fieldsGet H0 w = some fs := fieldsGet_append_list hw _
+  have hrc0 : ivar "@calls" c S0 = (.ok (.int n), S0) := by
+    simp [ivar, ivarO, curRef, S0, E0, selfKey, ctorKey, List.lookup, hf0, hcn]
+  have hl1 : lit 1 c S0 = (.ok (.int 1), S0) := lit_run (fits_of_nonneg (by decide) (by decide))
+  have had : binop .add (.int n) (.int 1) c S0 = (.ok (.int (n + 1)), S0) := by
+    rw [binop_int, evalBinOp_add hfit, liftE_ok]
+  have hs1 : ivarSet "@calls" (.int (n + 1)) c S0 = (.ok (.int (n + 1)), S1) := by
+    simp [ivarSet, ivarSetO, curRef, S0, E0, selfKey, ctorKey, List.lookup, hf0, St.setHeap, S1, H1, fs1]
+  have hf1 : fieldsGet H1 w = some fs1 := by
+    simp only [H1, fieldsGet]; rw [List.getElem?_set_self (by simp [H0]; omega)]
+  have hrd1 : ∀ y, y ≠ "@calls" → ivar y c S1 = (.ok (Env.lookup fs y), S1) := by
+    intro y hy
+    simp [ivar, ivarO, curRef, S1, S0, E0, selfKey, ctorKey, List.lookup, hf1, fs1, Env.lookup_set_of_ne _ _ hy]
+  have hg1 : ∀ i, i < L → i ≠ w → H1[i]? = st.heap[i]? := by
+    intro i hi h1
+    simp only [H1, H0]
+    rw [List.getElem?_set_ne (Ne.symm h1), List.getElem?_append_left hi]
+  have hk1 : ∀ C', hashObjKeyOk H1 C' = hashObjKeyOk st.heap C' := by
+    intro C'
+    simp only [H1, H0]
+    rw [hashObjKeyOk_set (o := .fields fs) (by rw [List.getElem?_append_left hwl, hgw]) (by simp [HeapObj.noMark])
+        (by simp [HeapObj.noMark]),
+      hashObjKeyOk_append (by simp [HeapObj.noMark])]
+  have hadd := add_observer_default_err ms T o k C b c S1 fso p es dd nn d hma hiv hrt (by rw [hk1]; exact hk)
+    (by simp only [fieldsGet, S1]; rw [hg1 o hol how, hgo]) hpe (by simp only [S1]; rw [hg1 p hpl hpw, hp])
+    (by rw [hk1]; exact hkc) hfd hn hnew
+  obtain ⟨h1, h2, h3, h4⟩ := objKey_ne hk
+  have hdsp : dispatch (table ms (k + 2)) (.ref T o) "add_observer" [.ref C b] c S1 = (.error hashIterAddError, S1) := by
+    rw [dispatch_ref _ o h1 h2 (by simp) _ h3 (by simp [allocName]) h4]; exact hadd
+  have hb : denote (table ms (k + 2)) recM.body c S0 = (.error hashIterAddError, S1) := by
+    rw [show recM.body = Observable.Recruiter.«update».body from rfl, Observable.Code.Recruiter.«update_eq»]
+    simp only [Observable.Code.Recruiter.«update», RubyM.bind_run, hrc0, hl1, bindO_ok, had, hs1,
+      hrd1 "@subject" (by decide), hsb, hrd1 "@recruit" (by decide), hrc, hdsp]
+  have h := table_call_rest_error (k := k + 2) (r := "args") (vs := .ref "Recruiter" w :: xs) hms rfl (by simp [recM]) hb
+    (by intro _ h; cases h) (by rfl)
+  rw [h]
+  simp [S1, S0, H1, H0, hashIterAddError, excFix, fs1]
+
+/-- **通知の途中で新しい観測する側を足すと RuntimeError で抜ける**: changed で、`@observer_peers` の組が `pre`、`Recruiter`（番地 `r`、
+`:update`）、`post` の順のとき、`notify_observers(*xs)` は `pre` の観測する側に順に1回ずつ通知し（`Notified`。ヒープと出力は `H1`・`O1`
+になる）、次の `Recruiter` が `add_observer(@recruit)` でまだ登録されていない観測する側を足そうとしたところで RuntimeError で止まる。
+`post` の観測する側には通知せず、`@observer_state` を false に戻さない（`changed?` は真のまま）。Hash の組と `each` の数は元に戻り、
+`Recruiter` の `@calls` は1つ増える。CRuby・Spinel とも RuntimeError で抜ける（tests/programs/observable.rb の最後。Spinel は
+抜けた後もキーを残す。reports/2026-12-02-hash-each-add-key-kept.md）。 -/
+theorem notify_recruit (ms : Methods) (T C : String) (o k : Nat) (xs : List Value) (c : Ctx) (st : St)
+    (fs fr fso : List (String × Value)) (p r b : Nat) (pre post : List (Value × Value)) (dd : Value) (m : Nat)
+    (H1 : Heap) (O1 : List String) (n : Int) (d : MethodDef)
+    (hms : ms.find? (methodKey T "notify_observers") = some (notifyM T))
+    (hiv : notTaken ms (methodKey T "%ivar_defined") = true)
+    (hma : ms.find? (methodKey T "add_observer") = some (addM T))
+    (hmr : ms.find? (methodKey "Recruiter" "update") = some recM)
+    (hsr : notTaken ms (methodKey "Recruiter" "%splat") = true)
+    (hrt : notTaken ms (methodKey C "respond_to?") = true) (hfd : ms.find? (methodKey C "update") = some d)
+    (hk : hashObjKeyOk st.heap T = true) (hfs : fieldsGet st.heap o = some fs)
+    (hst : (Env.lookup fs "@observer_state").truthy = true)
+    (hpe : Env.lookup fs "@observer_peers" = .ref "Hash" p)
+    (hp : st.heap[p]? = some (.hash (pre ++ (.ref "Recruiter" r, .sym "update") :: post) dd m))
+    (hfuel : (pre ++ (.ref "Recruiter" r, .sym "update") :: post).length < c.fuel)
+    (hN : Notified ms (k + 3) c p st.heap.length xs pre
+      (((st.heap ++ [HeapObj.arr xs]).set p (.hash (pre ++ (.ref "Recruiter" r, .sym "update") :: post) dd (m + 1))), st.out)
+      (H1, O1))
+    (hw : fieldsGet H1 r = some fr) (hcn : Env.lookup fr "@calls" = .int n) (hfit : Fits c.mode (n + 1))
+    (hsb : Env.lookup fr "@subject" = .ref T o) (hrc : Env.lookup fr "@recruit" = .ref C b) (hor : o ≠ r)
+    (hkT : hashObjKeyOk H1 T = true) (hkr : hashObjKeyOk H1 "Recruiter" = true) (hkc : hashObjKeyOk H1 C = true)
+    (hfo : fieldsGet H1 o = some fso) (hpe1 : Env.lookup fso "@observer_peers" = .ref "Hash" p)
+    (hnew : hashLookup (pre ++ (.ref "Recruiter" r, .sym "update") :: post) (.ref C b) = none) :
+    table ms (k + 4) (methodKey T "notify_observers") (.ref T o :: xs) c st =
+      (.error hashIterAddError,
+        { st with heap := ((H1 ++ [HeapObj.arr xs]).set r (.fields (Env.set fr "@calls" (.int (n + 1))))).set p
+                    (.hash (pre ++ (.ref "Recruiter" r, .sym "update") :: post) dd m)
+                  out := O1 }) := by
+  let es := pre ++ (Value.ref "Recruiter" r, Value.sym "update") :: post
+  let j := pre.length
+  let L := st.heap.length
+  let E0 : Env := [(selfKey, .ref T o), ("arg", .ref "Array" L)]
+  let S0 : St := { env := E0, out := st.out, heap := st.heap ++ [.arr xs], frames := st.frames }
+  let HR : Heap := (H1 ++ [HeapObj.arr xs]).set r (.fields (Env.set fr "@calls" (.int (n + 1))))
+  have hk0 : hashObjKeyOk (st.heap ++ [.arr xs]) T = true := by
+    rw [hashObjKeyOk_append (by simp [HeapObj.noMark])]; exact hk
+  obtain ⟨h1, h2, h3, h4⟩ := objKey_ne hk
+  have hf0 : fieldsGet (st.heap ++ [.arr xs]) o = some fs := fieldsGet_append_list hfs _
+  have hdp : ∀ (f : String) (vs : List Value) (s : St), (f = "initialize") = False → (f = allocName) = False →
+      dispatch (table ms (k + 3)) (.ref T o) f vs c s = table ms (k + 3) (methodKey T f) (.ref T o :: vs) c s :=
+    fun f vs s hf ha => dispatch_ref (st := s) _ o h1 h2 hf vs h3 ha h4
+  have hrd : ∀ (x : String), ivar x c S0 = (.ok (Env.lookup fs x), S0) := by
+    intro x
+    simp [ivar, ivarO, curRef, S0, E0, selfKey, ctorKey, hf0, List.lookup]
+  have hsf : selfVal c S0 = (.ok (.ref T o), S0) := by
+    simp [selfVal, evalSelf, S0, E0, selfKey, liftE, List.lookup]
+  have hid0 : ∀ x, dispatch (table ms (k + 3)) (.ref T o) "%ivar_defined" [.str x] c S0 =
+      (.ok (if fs.any (fun p => p.1 == x) then .str "instance-variable" else .nil), S0) := by
+    intro x; rw [hdp _ _ _ (by simp) (by simp [allocName])]; exact table_ivar_defined hiv hk0 hf0
+  have hsl1 : strLit "@observer_state" c S0 = (.ok (.str "@observer_state"), S0) := strLit_run (by decide)
+  have hsl2 : strLit "@observer_peers" c S0 = (.ok (.str "@observer_peers"), S0) := strLit_run (by decide)
+  have htr1 : (Value.str "instance-variable").truthy = true := rfl
+  have hd1 := lookup_truthy_any hst
+  have hd2 : (fs.any fun p => p.1 == "@observer_peers") = true := lookup_truthy_any (by simp [hpe, Value.truthy])
+  -- Hash の繰り返し
+  have hpl : p < st.heap.length := (List.getElem?_eq_some_iff.1 hp).1
+  have hp0 : S0.heap[p]? = some (.hash es dd m) := by
+    simp [S0, List.getElem?_append_left hpl, hp, es]
+  have hjl : j < es.length := by simp [es, j]
+  have hej : es[j] = (.ref "Recruiter" r, .sym "update") := by simp [es, j]
+  have hH1p : hashGet H1 p = some (es, dd, m + 1) := by
+    rw [show H1 = (H1, O1).1 from rfl, hN.hashGet_eq]
+    simp only [hashGet]
+    rw [List.getElem?_set_self (by simp; omega)]
+  let blk : Block := blockM ["k", "v"] ["k", "v"] (do
+    dispatch (table ms (k + 3)) (← var "k") "%splat" [← var "v", ← var "arg"])
+  let I : Nat → St → Prop := fun i s => s.env = E0 ∧ s.frames = st.frames ∧
+    Notified ms (k + 3) c p L xs (pre.drop i) (s.heap, s.out) (H1, O1) ∧
+    hashGet s.heap p = some (es, dd, m + 1) ∧ arrGet s.heap L = some xs
+  let P : St → Prop := fun s => s.env = E0 ∧ s.frames = st.frames ∧ s.heap = HR ∧ s.out = O1
+  have hstep : ∀ i (hi : i < j) s, I i s → ∃ v s', blk.run [(es[i]'(Nat.lt_trans hi hjl)).1,
+      (es[i]'(Nat.lt_trans hi hjl)).2] c s = (.ok v, s') ∧ I (i + 1) s' := by
+    intro i hi s hI
+    obtain ⟨hse, hsfr, hsN, hsg, hsa⟩ := hI
+    rw [List.drop_eq_getElem_cons hi] at hsN
+    have hei : es[i]'(Nat.lt_trans hi hjl) = pre[i] := by simp [es, List.getElem_append_left hi]
+    rw [hei]
+    generalize pre[i] = e at hsN ⊢
+    generalize hhs : (s.heap, s.out) = hs at hsN
+    cases hsN with
+    | @cons C' f a d' v ps h h1' h2' hko hnt hpc hin hfd' hcall hgp hga hrest =>
+    subst hhs
+    obtain ⟨c1, c2, c3, c4⟩ := objKey_ne hko
+    let s1 : St := { s with env := ("v", .sym f) :: ("k", .ref C' a) :: E0 }
+    have hsp : table ms (k + 3) (methodKey C' "%splat") [.ref C' a, .sym f, .ref "Array" L] c s1 =
+        (.ok v, { s1 with heap := h1'.1, out := h1'.2 }) := by
+      rw [table_splat' (st := s1) hnt hko hpc hin hfd' hsa]
+      exact hcall s1 rfl rfl
+    have hdsp : dispatch (table ms (k + 3)) (.ref C' a) "%splat" [.sym f, .ref "Array" L] c s1 =
+        (.ok v, { s1 with heap := h1'.1, out := h1'.2 }) := by
+      rw [dispatch_ref _ a c1 c2 (by simp) _ c3 (by simp [allocName]) c4]; exact hsp
+    refine ⟨v, { s with heap := h1'.1, out := h1'.2 }, ?_, ?_⟩
+    · simp only [blk, Block.run, blockM, blockO]
+      simp [bindParams, Env.set, hse, E0, selfKey, RubyM.bind_run, var_run, List.lookup, Env.lookup]
+      simp only [s1, E0, selfKey] at hdsp
+      rw [hdsp]
+      simp [handleO, excO, restoreVars, List.lookup]
+    · refine ⟨hse, hsfr, hrest, ?_, ?_⟩
+      · simpa [hgp] using hsg
+      · simpa [hga] using hsa
+  have herr : ∀ s, I j s → ∃ s', blk.run [es[j].1, es[j].2] c s = (.error hashIterAddError, s') ∧ P s' := by
+    intro s hI
+    obtain ⟨hse, hsfr, hsN, hsg, hsa⟩ := hI
+    rw [List.drop_length] at hsN
+    have hHO : (s.heap, s.out) = (H1, O1) := by cases hsN; rfl
+    simp only [Prod.mk.injEq] at hHO
+    obtain ⟨hsh, hso⟩ := hHO
+    rw [hej]
+    obtain ⟨c1, c2, c3, c4⟩ := objKey_ne hkr
+    let s1 : St := { s with env := ("v", .sym "update") :: ("k", .ref "Recruiter" r) :: E0 }
+    have hpH : H1[p]? = some (.hash es dd (m + 1)) := by
+      simp only [hashGet] at hH1p; split at hH1p <;> simp_all
+    have hru := recruiter_update ms T C o k r b xs c s1 fr fso n p es dd (m + 1) d hmr hma hiv hrt hfd
+      (by simp only [s1]; rw [hsh]; exact hw) hcn hfit hsb hrc hor (by simp only [s1]; rw [hsh]; exact hkT)
+      (by simp only [s1]; rw [hsh]; exact hkc) (by simp only [s1]; rw [hsh]; exact hfo) hpe1
+      (by simp only [s1]; rw [hsh]; exact hpH) (by omega) hnew
+    have hsp : table ms (k + 3) (methodKey "Recruiter" "%splat") [.ref "Recruiter" r, .sym "update", .ref "Array" L] c s1 =
+        (.error hashIterAddError, { s1 with heap := HR }) := by
+      rw [table_splat' (st := s1) hsr (by simp only [s1]; rw [hsh]; exact hkr) (by decide) (by decide) (by simpa [recM] using hmr) hsa]
+      rw [hru]; simp only [s1, hsh, HR]
+    have hdsp : dispatch (table ms (k + 3)) (.ref "Recruiter" r) "%splat" [.sym "update", .ref "Array" L] c s1 =
+        (.error hashIterAddError, { s1 with heap := HR }) := by
+      rw [dispatch_ref _ r c1 c2 (by simp) _ c3 (by simp [allocName]) c4]; exact hsp
+    refine ⟨{ s with heap := HR }, ?_, hse, hsfr, rfl, hso⟩
+    simp only [blk, Block.run, blockM, blockO]
+    simp [bindParams, Env.set, hse, E0, selfKey, RubyM.bind_run, var_run, List.lookup, Env.lookup]
+    simp only [s1, E0, selfKey] at hdsp
+    rw [hdsp]
+    simp [handleO, excO, excFix, hashIterAddError, restoreVars, List.lookup, hse, E0, selfKey]
+  have hE := each_hash_err (mode := c.mode) (blk := fun ws s => blk.run ws c s) (bound := c.fuel) (st := S0) (j := j) I
+    (hashGet_of_eq hp0) (fun i s _ hs => hs.2.2.2.1) hjl hstep herr (by intro v h; cases h) hfuel (by
+      have hpl' : p < (st.heap ++ [HeapObj.arr xs]).length := by simp; omega
+      have hset : (hashIterSet (· + 1) p S0).heap = (st.heap ++ [HeapObj.arr xs]).set p (.hash es dd (m + 1)) := by
+        simp [hashIterSet, hp0, St.setHeap, S0]
+      refine ⟨by simp [hashIterSet, hp0, St.setHeap, S0], by simp [hashIterSet, hp0, St.setHeap, S0], ?_, ?_, ?_⟩
+      · rw [hset]; simpa [hashIterSet, hp0, St.setHeap, S0] using hN
+      · rw [hset, hashGet, List.getElem?_set_self hpl']
+      · rw [hset]; simp [arrGet, L, show p ≠ st.heap.length by omega])
+  obtain ⟨s', hE1, hse', hfr', hsh', hso'⟩ := hE
+  have hsend : sendBlock (table ms (k + 3)) (.ref "Hash" p) "each" [] blk c S0 =
+      (.error hashIterAddError, hashIterSet (· - 1) p s') := by
+    rw [sendBlock_hash]; exact hE1
+  simp only [blk] at hsend
+  have hb : denote (table ms (k + 3)) (notifyM T).body c S0 = (.error hashIterAddError, hashIterSet (· - 1) p s') := by
+    rw [show (notifyM T).body = Observable.Observable.«notify_observers».body from rfl,
+      Observable.Code.Observable.«notify_observers_eq»]
+    simp only [Observable.Code.Observable.«notify_observers», RubyM.bind_run, andM_run, hsf, hsl1, bindO_ok, hid0,
+      hd1, ite_true, hrd, htr1]
+    simp only [hst, ite_true, RubyM.bind_run, hsf, hsl2, bindO_ok, hid0, hd2, htr1, hrd, hpe, hsend]
+    rfl
+  have h := table_call_rest_error (k := k + 3) (r := "arg") (vs := .ref T o :: xs) hms rfl (by simp [notifyM]) hb
+    (by intro _ h; cases h) (by rfl)
+  rw [h]
+  -- 最後の状態: Hash の `each` の数を戻す
+  have hrl : r < H1.length := fieldsGet_lt hw
+  have hpH1 : H1[p]? = some (.hash es dd (m + 1)) := by
+    simp only [hashGet] at hH1p; split at hH1p <;> simp_all
+  have hpr : p ≠ r := by
+    rintro rfl; simp [fieldsGet, hpH1] at hw
+  have hq : s'.heap[p]? = some (.hash es dd (m + 1)) := by
+    rw [hsh']; simp only [HR]
+    rw [List.getElem?_set_ne (Ne.symm hpr), List.getElem?_append_left (List.getElem?_eq_some_iff.1 hpH1).1, hpH1]
+  simp only [hashIterSet, hq, St.setHeap, hashIterAddError, excFix]
+  cases st; simp [hsh', hso', HR, es]
+
 /-- このファイルのプログラムが作るメソッド表（`runTop` がクラスの定義ごとに先頭に足すのと同じ順）。 -/
 def progMs : Methods :=
-  [Observable.«Observable», Observable.«Ticker», Observable.«Watcher», Observable.«Stock», Observable.«Quitter», Observable.«Switcher», Observable.«Log»].foldl
+  [Observable.«Observable», Observable.«Ticker», Observable.«Watcher», Observable.«Stock», Observable.«Quitter», Observable.«Switcher», Observable.«Recruiter», Observable.«Log»].foldl
     (fun ms cd => cd.methodsIn ms ++ ms) []
 
 /-- このファイルのクラスは、上の定理のメソッド表の前提（内部の名前を横取りしない）を満たす。 -/
@@ -1552,6 +1868,7 @@ theorem prog_tables :
     notTaken progMs (methodKey "Ticker" "%ivar_defined") = true ∧ notTaken progMs (methodKey "Stock" "%ivar_defined") = true ∧
     notTaken progMs (methodKey "Watcher" "%splat") = true ∧ notTaken progMs (methodKey "Log" "%splat") = true ∧
     notTaken progMs (methodKey "Quitter" "%splat") = true ∧ notTaken progMs (methodKey "Switcher" "%splat") = true ∧
+    notTaken progMs (methodKey "Recruiter" "%splat") = true ∧
     notTaken progMs (methodKey "Watcher" "respond_to?") = true ∧ notTaken progMs (methodKey "Log" "respond_to?") = true := by
   decide +kernel
 

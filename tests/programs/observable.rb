@@ -130,6 +130,22 @@ class Switcher
   end
 end
 
+# 通知を受けると、まだ登録していない観測する側 @recruit を足そうとする（通知の途中の add_observer で新しいキーを足すので、
+# Hash の繰り返しの間の挿入として RuntimeError で抜ける。docs/decisions/2026-12-18-observer-recruit.md）。
+# Spinel は例外にしてもキーを残す（reports/2026-12-02-hash-each-add-key-kept.md）ので、ここでは抜けた後の観測する側の数を出さない
+class Recruiter
+  def initialize(subject, recruit)
+    @subject = subject
+    @recruit = recruit
+    @calls = 0
+  end
+
+  def update(*args)
+    @calls += 1
+    @subject.add_observer(@recruit)
+  end
+end
+
 class Log
   def initialize
     @lines = []
@@ -222,3 +238,18 @@ t3.add_observer(Switcher.new(t3, w4, out3))
 t3.add_observer(w4)
 t3.tick(1)
 p out3
+
+out4 = []
+t4 = Ticker.new
+w5 = Watcher.new("w5", out4)
+w6 = Watcher.new("w6", out4)
+w7 = Watcher.new("w7", out4)
+t4.add_observer(w5)
+t4.add_observer(Recruiter.new(t4, w7))
+t4.add_observer(w6)
+begin
+  t4.tick(1)
+rescue RuntimeError => e
+  p e.message
+end
+p out4, t4.changed?
