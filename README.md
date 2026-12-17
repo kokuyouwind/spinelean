@@ -69,13 +69,67 @@ theorem fib_rb_spinel_overflow (n : Nat) (h1 : 93 ≤ n) (h2 : (n : Int) ≤ int
 
 ## Quick Start
 
-### Prerequisites
+### Use spinelean on your own Ruby code (gem)
+
+Install the `spinelean` gem and prove properties of Ruby code in your own repository. The Ruby files stay untouched, and the proofs live next to them. [spinelean-examples](https://github.com/kokuyouwind/spinelean-examples) is a complete project built this way.
+
+You need:
+
+- **CRuby 4.0.x** (the gem requires Ruby >= 4.0; it uses the Prism that ships with CRuby)
+- **[Spinel](https://github.com/matz/spinel)** binary
+- **Lean 4 via [`elan`](https://github.com/leanprover/elan)** (the toolchain version is written to `lean-toolchain` by `spinelean init`)
+
+```ruby
+# lib/clamp.rb
+def clamp(x, lo, hi)
+  if x < lo
+    lo
+  elsif x > hi
+    hi
+  else
+    x
+  end
+end
+
+puts clamp(5, 0, 10)
+puts clamp(-3, 0, 10)
+puts clamp(42, 0, 10)
+```
+
+```sh
+gem install spinelean                      # or add `gem "spinelean"` to your Gemfile and run `bundle install`
+export CRUBY=/path/to/ruby SPINEL=/path/to/spinel
+
+mkdir my-proofs && cd my-proofs && git init
+spinelean init                             # writes lakefile.toml, lean-toolchain, spinelean.txt, .gitignore
+mkdir lib && $EDITOR lib/clamp.rb          # write ordinary Ruby (for example the file above)
+
+spinelean check lib/clamp.rb               # is it in the supported subset?
+spinelean add lib/clamp.rb Clamp           # generate Proofs/Gen/Clamp.lean and Proofs/Specs/Clamp.lean, prove the program's output
+$EDITOR Proofs/Specs/Clamp.lean            # write your own theorems below the marker
+spinelean verify                           # regenerate-check, lake build, axiom audit, CRuby/Spinel/Lean differential run
+```
+
+With Bundler, prefix each command with `bundle exec`. Commands must run in the directory that has `spinelean.txt`.
+
+Things to know:
+
+- **The first Lean build is slow.** `spinelean add` (and `verify`) run `lake`, which fetches spinelean's Lean part and compiles the whole semantics. Expect tens of minutes the first time; later builds only rebuild what changed.
+- **The gem and the Lean part are one release.** `spinelean init` pins the Lean part in `lakefile.toml` to the commit of the gem's version tag (`v<version>`). The commands stop if the two differ, so upgrade both together (new version in `Gemfile`, new `rev`, then `lake update spinelean`).
+- **Heavy programs.** `add` proves the whole program's output by evaluating it in Lean's kernel. For programs with many calls or loop iterations (for example `fib(20)`) this can run out of memory; `add` rolls back and suggests `--by-spec`, or you can raise `SPINELEAN_LEAN_MEMORY` and `SPINELEAN_LEAN_TIMEOUT`.
+- **The gem contains only the CLI.** The Lean semantics comes from the Lake git dependency, not from the gem.
+
+### Work in a clone of this repository
+
+The commands below run from a checkout of this repository and operate on `tests/programs/` and `lean/SpinelSem/`.
+
+#### Prerequisites
 
 - **Lean 4** (pinned in [`lean/lean-toolchain`](lean/lean-toolchain), managed via `elan`; no Mathlib required)
 - **CRuby** with Prism bundled (tested with CRuby 4.0.4)
 - **[Spinel](https://github.com/matz/spinel)** binary
 
-### Setup & First Run
+#### Setup & First Run
 
 ```sh
 # 1. Point spinelean at your CRuby and Spinel binaries
