@@ -72,7 +72,7 @@ inductive Value where
   | int : Int → Value
   | bool : Bool → Value
   | nil : Value
-  /-- 不変な文字列。中身は ASCII に限る（`evalStr`） -/
+  /-- 不変な文字列。エンコーディングは UTF-8（ASCII だけの中身は US-ASCII と区別しない。docs/decisions/2026-12-17-utf8-strings.md） -/
   | str : String → Value
   /-- 値オブジェクト: クラス名と、インスタンス変数の表（名前は `@` を含む。後に代入したものが先頭）。
   インスタンス変数は initialize の中でしか書けず、同一性を見る操作はないので、ヒープを持たずに値として扱う
@@ -658,9 +658,9 @@ def intBinOp (mode : IntMode) (op : BinOp) (a b : Int) : Except Error Value :=
 （エンコーディングの差を避ける。docs/decisions/2026-11-30-string.md）。`harness/ast.rb` も ASCII でないリテラルを読まない。 -/
 def isAscii (s : String) : Bool := s.toList.all (·.toNat < 128)
 
-/-- 文字列リテラル。ASCII でなければ意味論の対象外。 -/
-def evalStr (s : String) : Except Error Value :=
-  if isAscii s then .ok (.str s) else .error (.outOfModel "non-ASCII string literal")
+/-- 文字列リテラル。Lean の `String` はいつも正しい UTF-8 なので、どのリテラルもそのまま値になる
+（正しくないバイト列のリテラルは `harness/ast.rb` が読まない。docs/decisions/2026-12-17-utf8-strings.md）。 -/
+def evalStr (s : String) : Except Error Value := .ok (.str s)
 
 /-! ## `format`・`String#%`（docs/decisions/2026-12-03-format-print.md） -/
 
@@ -2032,8 +2032,10 @@ def succAlnum : List Char → List Char → Option Char → Bool → Option (Cha
 
 /-- `String#succ`（`next` も同じ。CRuby の `str_succ`）: 右端の英数字を進め、桁あふれは左の英数字に運ぶ（一番左まであふれたら
 その左に文字を足す）。英数字がなければ一番右の文字を1つ進める（`"**".succ` は `"*+"`）。空の文字列は空の文字列。
-一番右が DEL（0x7f）で英数字のない文字列は、CRuby が UTF-8 の次の文字を作るので意味論の対象外（none）。 -/
+一番右が DEL（0x7f）で英数字のない文字列は、CRuby が UTF-8 の次の文字を作るので意味論の対象外（none）。
+ASCII でない文字を含む文字列も、CRuby が UTF-8 のバイト列で桁を運ぶので意味論の対象外（docs/decisions/2026-12-17-utf8-strings.md）。 -/
 def strSucc (s : String) : Option String :=
+  if !isAscii s then none else
   let cs := s.toList
   match succAlnum cs.reverse [] none false none with
   | some r => some (String.ofList r)
@@ -2066,7 +2068,7 @@ inductive StrWalk where
   deriving Repr, Inhabited
 
 /-- 文字列の `succ` が意味論の対象外のとき。 -/
-def strSuccErr : Error := .outOfModel "String#succ of a string without letters or digits that ends with DEL"
+def strSuccErr : Error := .outOfModel "String#succ of a non-ASCII string or a string without letters or digits that ends with DEL"
 
 /-- 次に渡す文字列と、そのあとの状態（終わっていれば none）。 -/
 def StrWalk.step : StrWalk → Except Error (Option (String × StrWalk))
@@ -2094,7 +2096,10 @@ def strWalkInit (b : String) (e : Option String) (x : Bool) : Except Error StrWa
   match e with
   | some e =>
     match b.toList, e.toList with
-    | [c], [d] => .ok (if d.toNat < c.toNat || (x && c == d) then .stop else .chr c.toNat d.toNat x)
+    | [c], [d] =>
+      -- CRuby が文字の番号で進むのは両端が1バイト（ASCII）のときだけ（docs/decisions/2026-12-17-utf8-strings.md）
+      if c.toNat < 128 ∧ d.toNat < 128 then .ok (if d.toNat < c.toNat || (x && c == d) then .stop else .chr c.toNat d.toNat x)
+      else .error strSuccErr
     | bs, es =>
       if allDigits bs && allDigits es then .ok (.num (digitsVal bs) (some (digitsVal es)) bs.length x)
       else
@@ -2931,9 +2936,17 @@ def strMiscSend (s : String) (f : String) (vs : List Value) : Except Error Value
   | "unpack1", [.str t] => strUnpack1E s t
   | f, vs => .error (.outOfModel s!"String#{f} with {vs.length} argument(s) of these classes is not in the semantics")
 
+/-- `strSendMore` のうち、ASCII でない文字を含むレシーバ（UTF-8）でも CRuby と同じ結果になるもの
+（文字を単位にするものと、バイトを UTF-8 で数えるもの。docs/decisions/2026-12-17-utf8-strings.md。harness/utf8_check.rb が確かめる）。
+ほかのメソッドは、レシーバが ASCII でなければ意味論の対象外。 -/
+def strUtf8Names : List String :=
+  ["strip", "lstrip", "rstrip", "chomp", "chop", "chr", "to_str", "intern", "bytesize", "ascii_only?", "getbyte",
+   "slice", "[]", "ljust", "rjust", "center", "eql?", "==="]
+
 /-- String の値の、`evalSend` の場合の並びにないメソッド。ほかは `evalUnary`。 -/
 def strSendMore (s : String) (f : String) (vs : List Value) : Except Error Value :=
-  if !isAscii s then .error (.outOfModel s!"String#{f} of a string with a non-ASCII character")
+  if !isAscii s && !strUtf8Names.contains f then
+    .error (.outOfModel s!"String#{f} of a string with a non-ASCII character")
   else
   let cs := s.toList
   let mk (r : List Char) : Except Error Value := .ok (.str (String.ofList r))
@@ -2949,11 +2962,12 @@ def strSendMore (s : String) (f : String) (vs : List Value) : Except Error Value
   | "chr", [] => mk (cs.take 1)
   | "to_str", [] => .ok (.str s)
   | "intern", [] => .ok (.sym s)
-  | "bytesize", [] => .ok (.int cs.length)
-  | "ascii_only?", [] => .ok (.bool true)
+  | "bytesize", [] => .ok (.int s.utf8ByteSize)
+  | "ascii_only?", [] => .ok (.bool (isAscii s))
   | "getbyte", [.int i] =>
-    let j : Int := if i < 0 then i + cs.length else i
-    .ok (if 0 ≤ j ∧ j < cs.length then .int (cs.getD j.toNat 'a').toNat else .nil)
+    let bs := strBytes s
+    let j : Int := if i < 0 then i + bs.length else i
+    .ok (if 0 ≤ j ∧ j < bs.length then .int (bs.getD j.toNat 0) else .nil)
   | "slice", [.int i] => .ok (strIndex s i)
   -- docs/decisions/2026-12-12-string-edits.md: `s[i, len]`・`slice(i, len)`・`byteslice` と `byteindex`・`byterindex`
   | "byteslice", [.int i] => .ok (strIndex s i)
