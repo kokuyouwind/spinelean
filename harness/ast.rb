@@ -153,8 +153,17 @@ module SpinelAst
   TIME_SENDS = %w[year mon month day mday hour min sec wday yday sunday? monday? tuesday? wednesday? thursday? friday? saturday?
                   usec nsec subsec tv_sec tv_usec tv_nsec zone utc gmtime getutc getgm gmt? utc? utc_offset gmt_offset gmtoff
                   dst? isdst ctime asctime iso8601 xmlschema].freeze
+  # docs/decisions/2026-12-17-stringio.md: StringIO が持つメソッドのうち、ほかの一覧にないもの（意味論の sioMethods）
+  STRINGIO_SENDS = %w[read gets readline readlines getc readchar readbyte eof eof? write print puts putc pos tell seek lineno
+                      close closed? sync fsync isatty tty? flush string= pos= lineno=].freeze
+  # docs/decisions/2026-12-17-mutex-queue.md: Mutex・Queue が持つメソッドのうち、ほかの一覧にないもの（意味論の mutexMethods・queueMethods）
+  MUTEX_QUEUE_SENDS = %w[lock unlock try_lock locked? owned? synchronize enq deq num_waiting].freeze
+  # `require` を読むライブラリ（トップレベルの最初の文の並びだけ。docs/decisions/2026-12-17-stringio.md）。
+  # Set は CRuby 4.0 では組み込みで、`require "set"` は何もしない
+  REQUIRE_LIBS = %w[stringio set].freeze
   BUILTIN_ENUM_SENDS = (ENUMERABLE_METHODS + %w[index delete] + ARRAY_BLOCK_METHODS + RANGE_ENUM_METHODS + HASH_BLOCK_METHODS +
-                        ARRAY_REST_METHODS + ARRAY_MORE_METHODS + SET_SENDS + RAT_SENDS + TIME_SENDS).freeze
+                        ARRAY_REST_METHODS + ARRAY_MORE_METHODS + SET_SENDS + RAT_SENDS + TIME_SENDS + STRINGIO_SENDS +
+                        MUTEX_QUEUE_SENDS).freeze
   # ブロックつきで読む組み込みメソッド（docs/decisions/2026-11-30-heap-array-block.md ほか）
   # docs/decisions/2026-12-12-string-blocks.md: String の each_byte から gsub まで（意味論の strValBlockO・strBlockO）
   # each_grapheme_cluster・grapheme_clusters は docs/decisions/2026-12-13-string-misc.md
@@ -202,9 +211,11 @@ module SpinelAst
                      "ldexp" => [2], "frexp" => [1] }.freeze
 
   EXC_CLASSES = %w[Exception StandardError RuntimeError FrozenError ArgumentError TypeError ZeroDivisionError NameError
-                   NoMethodError IndexError KeyError StopIteration RangeError FloatDomainError LocalJumpError Math::DomainError].freeze
+                   NoMethodError IndexError KeyError StopIteration RangeError FloatDomainError LocalJumpError Math::DomainError
+                   IOError EOFError ThreadError ClosedQueueError].freeze
   IS_A_CLASSES = %w[Integer Float String Symbol Array Hash Range Proc NilClass TrueClass FalseClass
-                    Numeric Comparable Enumerable Object Kernel BasicObject Struct Data Enumerator Set Rational Complex].freeze
+                    Numeric Comparable Enumerable Object Kernel BasicObject Struct Data Enumerator Set Rational Complex
+                    StringIO].freeze
   # Struct のメンバーの名前（Ruby の識別子。? ! = で終わる名前と、Struct や Object がすでに持つ名前は入れない）
   STRUCT_MEMBER = /\A[a-z_][A-Za-z0-9_]*\z/
   STRUCT_RESERVED = %w[initialize to_a to_s inspect to_h members values size length each select filter dig hash eql?
@@ -412,6 +423,12 @@ module SpinelAst
 
     root = result.value.accept(AliasExpander.new(@problems))
     stmts = root.statements.body
+    # トップレベルの最初に並べた `require "stringio"` などは読み飛ばす（値は使われない。ライブラリを使えるのはその後）
+    @required = []
+    while (lib = require_lib(stmts.first))
+      @required << lib
+      stmts = stmts.drop(1)
+    end
     # docs/decisions/2026-12-14-set.md: Set を使うプログラムでは、比較の演算子と `+`・`-` を左辺のメソッドの呼び出し（op_call）に読む
     @uses_set = source.b.match?(/\bSet\b|\bto_set\b/n)
     # docs/decisions/2026-12-16-time-utc.md: Time を使うプログラムも同じ（Time の `+`・`-`・比較は左辺のメソッド）
@@ -3031,6 +3048,23 @@ module SpinelAst
           return { t: "new", class: "Set", args: args }
         end
       end
+      # docs/decisions/2026-12-17-stringio.md: `StringIO.new`・`StringIO.new(s)` は意味論の組み込みのクラス StringIO の new
+      # （`require "stringio"` を最初に書いたプログラムだけ。モードの引数・ブロックは読まない）
+      if node.receiver.name == :StringIO && !@class_names.include?("StringIO")
+        raise Unsupported, "StringIO without require \"stringio\" at the top (#{loc(node)})" unless @required.include?("stringio")
+        raise Unsupported, "StringIO.#{name} (#{loc(node)})" unless name == "new"
+        raise Unsupported, "StringIO.new with a block (#{loc(node)})" if node.block
+        raise Unsupported, "StringIO.new with #{args.size} arguments (#{loc(node)})" if args.size > 1
+        return { t: "new", class: "StringIO", args: args }
+      end
+      # docs/decisions/2026-12-17-mutex-queue.md: `Mutex.new`・`Queue.new`・`Queue.new(a)` は意味論の組み込みのクラス
+      # Thread::Mutex・Thread::Queue の new
+      if %i[Mutex Queue].include?(node.receiver.name) && !@class_names.include?(node.receiver.name.to_s) && name == "new"
+        raise Unsupported, "#{node.receiver.name}.new with a block (#{loc(node)})" if node.block
+        max = node.receiver.name == :Mutex ? 0 : 1
+        raise Unsupported, "#{node.receiver.name}.new with #{args.size} arguments (#{loc(node)})" if args.size > max
+        return { t: "new", class: "Thread::#{node.receiver.name}", args: args }
+      end
       # docs/decisions/2026-12-16-time-utc.md: `Time.at(...)`・`Time.utc(...)`・`Time.gm(...)` は内部のメソッド `nil.%time_at(...)`・
       # `nil.%time_utc(...)`（レシーバの nil は何もしないので、評価の順は引数だけ）
       if node.receiver.name == :Time && !@class_names.include?("Time") && %w[at utc gm].include?(name) && node.block.nil? && !args.empty?
@@ -3132,6 +3166,14 @@ module SpinelAst
     else
       raise Unsupported, "method call #{name} with receiver (#{loc(node)})"
     end
+  end
+
+  # `require "lib"`（引数が文字列のリテラル1つで、lib が REQUIRE_LIBS のもの）なら lib
+  def require_lib(node)
+    return nil unless node.is_a?(Prism::CallNode) && node.receiver.nil? && node.name == :require && node.block.nil?
+    as = node.arguments&.arguments || []
+    return nil unless as.size == 1 && as[0].is_a?(Prism::StringNode) && REQUIRE_LIBS.include?(as[0].unescaped)
+    as[0].unescaped
   end
 
   # `(a..b)`（括弧の中が Range のリテラル1つ）か

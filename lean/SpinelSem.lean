@@ -148,6 +148,7 @@ import SpinelSem.HashEwoConsCarryLemmas
 import SpinelSem.HashEwoEwiWiLemmas
 import SpinelSem.HashEwoLemmas
 import SpinelSem.HashEwoMutLemmas
+import SpinelSem.HashIterDeleteLemmas
 import SpinelSem.HashMemoRewriteLemmas
 import SpinelSem.HashMoreLemmas
 import SpinelSem.HashSliceConsContentsLemmas
