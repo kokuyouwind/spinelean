@@ -78,6 +78,7 @@ theorem fib_rb_spinel_overflow (n : Nat) (h1 : 93 ≤ n) (h2 : (n : Int) ≤ int
 - **CRuby 4.0.x**（gem は Ruby 4.0 以上が必要。CRuby に同梱の Prism を使う）
 - **[Spinel](https://github.com/matz/spinel)** の実行ファイル
 - **[`elan`](https://github.com/leanprover/elan) で入れた Lean 4**（版は `spinelean init` が `lean-toolchain` に書く）
+- **`timeout` コマンド**（GNU coreutils 版。`check` と `add` が呼ぶ。Linux は通常入っている。macOS は `brew install coreutils` で入れ、その `gnubin` ディレクトリを PATH に加える）
 
 ```ruby
 # lib/clamp.rb

@@ -78,6 +78,7 @@ You need:
 - **CRuby 4.0.x** (the gem requires Ruby >= 4.0; it uses the Prism that ships with CRuby)
 - **[Spinel](https://github.com/matz/spinel)** binary
 - **Lean 4 via [`elan`](https://github.com/leanprover/elan)** (the toolchain version is written to `lean-toolchain` by `spinelean init`)
+- **`timeout` command** (GNU coreutils; `check` and `add` call it. Linux usually has it. On macOS run `brew install coreutils` and add its `gnubin` directory to `PATH`)
 
 ```ruby
 # lib/clamp.rb
