@@ -1,5 +1,6 @@
-# Build the GitHub Pages site (the coverage table and the semantics page) with harness/site.rb and deploy it.
-# The site reads only docs/coverage/ and the Lean sources, so it builds in seconds without Lean or Spinel.
+# Build the GitHub Pages site (coverage, syntax and semantics pages) with harness/site.rb and deploy it.
+# The site reads docs/coverage/, site/, the Lean sources and harness/ast.rb (which needs the Prism of CRuby 4.0),
+# so it builds in seconds without building Lean or Spinel.
 # Repository settings: Pages > Build and deployment > Source must be "GitHub Actions".
 name: pages
 
@@ -9,9 +10,9 @@ on:
     paths:
       - docs/coverage/**
       - site/**
-      - harness/site.rb
-      - harness/coverage_md.rb
+      - harness/**
       - lean/SpinelSem/Syntax.lean
+      - lean/SpinelSem/Eval.lean
       - lean/SpinelSem/RubyM.lean
       - .github/workflows/pages.yml
   workflow_dispatch:
@@ -34,7 +35,7 @@ jobs:
 
       - uses: ruby/setup-ruby@v1
         with:
-          ruby-version: "3.3"
+          ruby-version: "4.0.4"
 
       - run: ruby harness/site.rb
 

@@ -13,7 +13,7 @@
     <li><a href="#denotational">表示的意味論（<code>denote</code>）</a></li>
     <li><a href="#adequacy">2つの意味論の一致</a></li>
     <li><a href="#program">プログラム全体と整数のモード</a></li>
-    <li><a href="#ctors">全構成子の翻訳の一覧</a></li>
+    <li><a href="#ctors">構成子のリファレンス</a></li>
   </ol>
 </nav>
 
@@ -35,7 +35,7 @@ Ruby の演算子はすべてメソッド呼び出しですが、spinelean の R
 
 <section id="syntax">
 <h2>2. 抽象構文</h2>
-<p>式 <code>Expr</code> の構成子は <%= ctors.size %> 個あります（<a href="<%= site.src_link("lean/SpinelSem/Syntax.lean") %>">Syntax.lean</a>。全部の一覧は<a href="#ctors">最後の節</a>）。芯になるものを BNF で書くと次のとおりです。</p>
+<p>式 <code>Expr</code> の構成子は <%= ref.ctors.count { _2.type == "Expr" } %> 個あります（<a href="<%= site.src_link("lean/SpinelSem/Syntax.lean") %>">Syntax.lean</a>。それぞれの規則は<a href="#ctors">最後の節</a>、どの Ruby から読むかは<a href="syntax.html">文法</a>のページ）。芯になるものを BNF で書くと次のとおりです。</p>
 \[
 \begin{array}{rcl}
 e & ::= & n \mid f \mid \kw{true} \mid \kw{false} \mid \kw{nil} \mid \texttt{"}s\texttt{"} \mid \texttt{:}s \mid x \mid x = e \mid e \oplus e \mid e\,;\,e \\
@@ -255,21 +255,4 @@ r.1 \ne \err\ \mathsf{outOfFuel} \implies
 <p>Spinel は <code>while</code> の中で増えていくローカル変数を静的解析で Bignum に昇格させることがあります。この意味論はどの変数が昇格するかを定めないので、Spinel モードで繰り返しを含むプログラムが整数のあふれを起こしたら意味論の対象外にします（<code>spinelPromotion</code>）。範囲に収まる計算は昇格してもしなくても同じ結果です（定理 <code>IntMode.check_spinel_eq_cruby</code>: int64 に収まる値なら Spinel モードの検査は CRuby モードと同じ）。</p>
 </section>
 
-<section id="ctors">
-<h2>8. 全構成子の翻訳の一覧</h2>
-<p><code>Expr</code> の全構成子と、その翻訳 \(\den{\cdot}\) の定義です。<a href="<%= site.src_link("lean/SpinelSem/Syntax.lean") %>">Syntax.lean</a> の説明と <a href="<%= site.src_link("lean/SpinelSem/RubyM.lean") %>">RubyM.lean</a> の <code>denote</code> から自動で作っています（<code>⟦e⟧</code> は <code>denote call e</code>、<code>⟦args⟧*</code> は <code>denoteArgs call args</code> の略記）。</p>
-<div class="tablewrap">
-<table class="ctors">
-  <thead><tr><th>構成子</th><th>Ruby での意味（Syntax.lean）</th><th>翻訳 ⟦·⟧（RubyM.lean）</th></tr></thead>
-  <tbody>
-  <%- ctors.each do |c| -%>
-    <tr>
-      <td><a href="<%= site.src_link("lean/SpinelSem/Syntax.lean", c.line) %>"><code>.<%= c.name %></code></a><%- unless c.args.empty? -%><br><small><code><%= site.h(c.args.join(" → ")) %></code></small><%- end -%></td>
-      <td><%= c.doc ? site.inline(c.doc) : "" %></td>
-      <td><a class="src" href="<%= site.src_link("lean/SpinelSem/RubyM.lean", c.denote_line) %>"><code>⟦<%= site.h([".#{c.name}", *c.denote[0]].reject(&:empty?).join(" ")) %>⟧</code></a> =<br><code><%= site.pretty_denote(c.denote[1]) %></code></td>
-    </tr>
-  <%- end -%>
-  </tbody>
-</table>
-</div>
-</section>
+<%= site.partial("ctor_reference", lang, ref:) %>

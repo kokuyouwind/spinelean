@@ -1,0 +1,83 @@
+<%- ja = lang == "ja" -%>
+<h1><%= ja ? "spinelean の Ruby の文法" : "The syntax of spinelean's Ruby" %></h1>
+<%- if ja -%>
+<p class="lede">spinelean が読める Ruby の形を、字句・定義・式の順にまとめたリファレンスです。それぞれの形について、BNF と、
+<code>harness/ast.rb</code> がそれを読んだ先の意味論の AST（<code>Expr</code> の構成子。名前は<a href="semantics.html#ctors">意味論のページ</a>の評価規則へのリンク）を示します。
+「読んだ AST」の例は、このページを作るときに <code>harness/ast.rb</code> で実際に読んだ結果です。BNF は形の骨組みで、読む側が加えて確かめる制限（読んだ行で知らせるもの）は節ごとの「読まない形」と <a href="<%= site.src_link("harness/ast.rb") %>">harness/ast.rb</a> にあります。
+どの組み込みのメソッドが使えるかは<a href="coverage.html">対応状況</a>のページを見てください。</p>
+<%- else -%>
+<p class="lede">A reference to the shapes of Ruby that spinelean reads, organized as lexical conventions, definitions and expressions. For each shape it gives the BNF and the semantic AST that
+<code>harness/ast.rb</code> reads it into (a constructor of <code>Expr</code>; each name links to its evaluation rule on the <a href="semantics.html#ctors">semantics page</a>).
+The “Read as” examples are produced by running <code>harness/ast.rb</code> when this page is built. The BNF gives the skeleton; further restrictions, which the reader checks and reports with a line number, are listed under “Not read” and in <a href="<%= site.src_link("harness/ast.rb") %>">harness/ast.rb</a>.
+Which built-in methods are available is on the <a href="coverage.html">coverage</a> page.</p>
+<%- end -%>
+<p class="legend"><%= ja ? "記法" : "Notation" %>: <code class="t">'def'</code> <%= ja ? "書く文字" : "literal text" %>,
+<a class="nt" href="#nt-expr">expr</a> <%= ja ? "非終端記号（定義へのリンク）" : "nonterminal (links to its definition)" %>,
+<span class="meta">{ … }</span> <%= ja ? "0回以上" : "zero or more" %>, <span class="meta">[ … ]</span> <%= ja ? "省略可" : "optional" %>,
+<span class="meta">( … )</span> <%= ja ? "まとまり" : "grouping" %>, <span class="meta">|</span> <%= ja ? "どれか" : "alternatives" %>, <span class="meta">…</span> <%= ja ? "範囲" : "range" %>.</p>
+
+<nav class="toc" aria-label="<%= ja ? "目次" : "Contents" %>">
+  <ol>
+  <%- ref.chapters.each_with_index do |c, i| -%>
+    <li><a href="#c-<%= c["id"] %>"><%= site.h(c["title"].fetch(lang)) %></a>
+    <%- unless c["sections"].empty? -%>
+      <ol>
+      <%- c["sections"].each_with_index do |s, j| -%>
+        <li><a href="#s-<%= s["id"] %>"><%= i + 1 %>.<%= j + 1 %> <%= site.h(s["title"].fetch(lang)) %></a></li>
+      <%- end -%>
+      </ol>
+    <%- end -%>
+    </li>
+  <%- end -%>
+    <li><a href="#nt-index"><%= ja ? "非終端記号の索引" : "Index of nonterminals" %></a></li>
+  </ol>
+</nav>
+
+<%- ref.chapters.each_with_index do |c, i| -%>
+<section id="c-<%= c["id"] %>" class="chapter">
+<h2><%= i + 1 %>. <%= site.h(c["title"].fetch(lang)) %></h2>
+<p><%= ref.md(ref.pick(c["text"], lang), lang, "syntax") %></p>
+<%- c["sections"].each_with_index do |s, j| -%>
+<section id="s-<%= s["id"] %>" class="ref">
+<h3><%= i + 1 %>.<%= j + 1 %> <%= site.h(s["title"].fetch(lang)) %></h3>
+<%- if s["grammar"] -%>
+<div class="tablewrap"><%= ref.grammar_html(s["grammar"], lang) %></div>
+<%- end -%>
+<p><%= ref.md(ref.pick(s["text"], lang), lang, "syntax") %></p>
+<%- if (tb = s["table"]) -%>
+<table class="prec"><thead><tr><%- tb["head"].fetch(lang).each do |hd| -%><th><%= site.h(hd) %></th><%- end -%></tr></thead><tbody>
+<%- tb["rows"].each do |a, b| -%><tr><td><code><%= site.h(a) %></code></td><td><%= site.h(b) %></td></tr><%- end -%>
+</tbody></table>
+<%- end -%>
+<%- if (rs = s["reads"]) -%>
+<div class="tablewrap"><table class="reads"><thead><tr><th>Ruby</th><th><%= ja ? "読んだ AST" : "Read as (Expr)" %></th></tr></thead><tbody>
+<%- rs.each do |src| rb, ast = ref.reading(src) -%>
+<tr><td><code><%= site.h(rb) %></code></td><td><code><%= site.h(ast) %></code></td></tr>
+<%- end -%>
+</tbody></table></div>
+<%- end -%>
+<%- if (ns = s["notes"]) -%>
+<p class="notes-h"><%= ja ? "読まない形・制限" : "Not read / restrictions" %></p>
+<ul class="notes"><%- ns.each do |n| -%><li><%= ref.md(n.fetch(lang), lang, "syntax") %></li><%- end -%></ul>
+<%- end -%>
+<p class="xref">
+<%- unless (s["ast"] || []).empty? -%>
+<%= ja ? "AST" : "AST" %>: <%= s["ast"].map { |k| %(<a href="semantics.html##{ref.ctor_anchor(k)}"><code>#{site.h(ref.ctor_label(k))}</code></a>) }.join(" ") %>
+<%- end -%>
+<%- unless (s["prism"] || []).empty? -%>
+<span class="prism">Prism: <%= s["prism"].map { |n| "<code>#{n}</code>" }.join(" ") %></span>
+<%- end -%>
+</p>
+</section>
+<%- end -%>
+</section>
+<%- end -%>
+
+<section id="nt-index">
+<h2><%= ja ? "非終端記号の索引" : "Index of nonterminals" %></h2>
+<ul class="ntindex">
+<%- ref.nonterminals.sort.each do |nt, sid| sec, num = ref.section_index.fetch(sid) -%>
+  <li><a class="nt" href="#nt-<%= nt %>"><%= nt %></a> <small><a href="#s-<%= sid %>"><%= num %></a></small></li>
+<%- end -%>
+</ul>
+</section>

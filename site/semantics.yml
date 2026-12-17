@@ -1,0 +1,419 @@
+# 意味論のページの「構成子のリファレンス」（harness/site.rb が読む）。Expr と TopStmt の構成子ごとに、評価器 eval の定義の式を
+# 推論規則で書いたもの（rule、KaTeX）と説明（en・ja）。構成子の並びと見出しは site/syntax.yml の節、翻訳 denote・Lean の行への
+# リンクは site.rb が Lean のソースから作る。Syntax.lean の構成子とこの表がずれると make site が止まる。
+#
+# 記法: ⟨e, σ⟩ ⇓ₙ r は `eval μ M n e σ = r`、⟨ē, σ⟩ ⇓*ₙ r は `evalArgs`（左から順に評価）。前提が err で終わったときに
+# そのまま伝える規則は省く。\fn{xO} は Eval.lean の同じ名前の関数（ページで Lean のソースにリンクする）。
+int:
+  rule: |
+    \frac{}{\langle n, \sigma \rangle \ev_{k+1} (\fn{evalLit}_{\mu}(n), \sigma)}
+  en: >-
+    In CRuby mode the value is \(n\). In Spinel mode a literal outside \([-2^{63}, 2^{63})\) is outside the semantics,
+    because Spinel turns it into a Bignum.
+  ja: >-
+    CRuby モードでは値は \(n\) です。Spinel モードでは \([-2^{63}, 2^{63})\) の外のリテラルは意味論の対象外です（Spinel は Bignum にするため）。
+bool:
+  rule: |
+    \frac{}{\langle b, \sigma \rangle \ev_{k+1} (\ok\ b, \sigma)}
+  en: The literals `true` and `false`.
+  ja: リテラル `true`・`false` です。
+nil:
+  rule: |
+    \frac{}{\langle \kw{nil}, \sigma \rangle \ev_{k+1} (\ok\ \kw{nil}, \sigma)}
+  en: The literal `nil`, also the value of an empty body or a missing branch.
+  ja: リテラル `nil` で、空の本体や書かない枝の値でもあります。
+var:
+  rule: |
+    \frac{}{\langle x, \sigma \rangle \ev_{k+1} (\ok\ \sigma.\rho(x), \sigma)}
+  en: An unassigned variable reads as `nil` (\(\rho(x) = \kw{nil}\) when \(x \notin \rho\)).
+  ja: 代入されていない変数は `nil` です（\(x \notin \rho\) なら \(\rho(x) = \kw{nil}\)）。
+assign:
+  rule: |
+    \frac{\langle e, \sigma \rangle \ev_{n} (\ok\ v, \sigma')}{\langle x = e, \sigma \rangle \ev_{n+1} (\ok\ v, \sigma'[\rho := \sigma'.\rho[x \mapsto v]])}
+  en: The value of the assignment is the assigned value.
+  ja: 代入の値は代入した値です。
+neg:
+  rule: |
+    \frac{\langle e, \sigma \rangle \ev_{n} (\ok\ v, \sigma')}{\langle -e, \sigma \rangle \ev_{n+1} \fn{negO}_{\mu}(v, \sigma')}
+  en: >-
+    Negates an Integer (with the overflow check of Spinel mode) or a Float; for a mutable String it is `String#-@`.
+  ja: >-
+    Integer（Spinel モードではあふれの検査つき）か Float の符号を変えます。書き換えできる String には `String#-@` です。
+binop:
+  rule: |
+    \frac{\langle a, \sigma \rangle \ev_{n} (\ok\ v_a, \sigma_1) \quad \langle b, \sigma_1 \rangle \ev_{n} (\ok\ v_b, \sigma_2)}{\langle a \oplus b, \sigma \rangle \ev_{n+1} \fn{binopO}_{\mu}(\oplus, v_a, v_b, \sigma_2)}
+  en: >-
+    \(\oplus\) is one of `+ - * / % < <= > >= == !=`. On integers, `/` and `%` are floor division and remainder and
+    raise `ZeroDivisionError` on 0; arithmetic is checked against int64 in Spinel mode. The operation is defined for
+    each combination of Integer, Float, String, Array, Hash, Range and so on by `evalBinOp`; `==` on heap objects compares
+    their contents (`eqH`).
+  ja: >-
+    \(\oplus\) は `+ - * / % < <= > >= == !=` のどれかです。Integer どうしの `/`・`%` は床除算とその余りで、0 なら
+    `ZeroDivisionError` です。Spinel モードでは算術を int64 の範囲で検査します。Integer・Float・String・Array・Hash・Range などの
+    組み合わせごとの定義は `evalBinOp` にあります。ヒープのオブジェクトの `==` は中身を比べます（`eqH`）。
+opCall:
+  rule: |
+    \frac{\langle a, \sigma \rangle \ev_{n} (\ok\ v_a, \sigma_1) \quad \langle b, \sigma_1 \rangle \ev_{n} (\ok\ v_b, \sigma_2)}{\langle a \oplus b, \sigma \rangle \ev_{n+1} \fn{binopD}_{\mu}(\kappa_n, \oplus, v_a, v_b, \sigma_2)}
+  en: >-
+    The operator as a method of the left operand. If \(v_a\) is an object of a class that includes `Comparable`, the class's
+    method `C#<` and so on is called through the method callee \(\kappa_n\) (with `a == a` true without calling `<=>`, as in
+    `Comparable#==`); `Set`, `Time`, `Rational` and `Complex` values use their own definitions; anything else is `binopO`.
+  ja: >-
+    左辺のメソッドとしての演算子です。\(v_a\) が `Comparable` を include したクラスのオブジェクトなら、そのクラスのメソッド `C#<`
+    などを呼び出し \(\kappa_n\) で呼びます（`Comparable#==` と同じく、`a == a` は `<=>` を呼ばずに真）。`Set`・`Time`・`Rational`・
+    `Complex` の値はそれぞれの定義、ほかは `binopO` です。
+ite:
+  rule: |
+    \frac{\langle c, \sigma \rangle \ev_{n} (\ok\ v, \sigma_1) \quad \fn{truthy}(v) \quad \langle t, \sigma_1 \rangle \ev_{n} r}{\langle \kw{if}\ c\ \kw{then}\ t\ \kw{else}\ u, \sigma \rangle \ev_{n+1} r}
+    \qquad
+    \frac{\langle c, \sigma \rangle \ev_{n} (\ok\ v, \sigma_1) \quad \neg\fn{truthy}(v) \quad \langle u, \sigma_1 \rangle \ev_{n} r}{\langle \kw{if}\ c\ \kw{then}\ t\ \kw{else}\ u, \sigma \rangle \ev_{n+1} r}
+  en: \(\fn{truthy}(v) \iff v \notin \{\kw{false}, \kw{nil}\}\).
+  ja: \(\fn{truthy}(v) \iff v \notin \{\kw{false}, \kw{nil}\}\) です。
+seq:
+  rule: |
+    \frac{\langle e_1, \sigma \rangle \ev_{n} (\ok\ \_, \sigma_1) \quad \langle e_2, \sigma_1 \rangle \ev_{n} r}{\langle e_1 ; e_2, \sigma \rangle \ev_{n+1} r}
+  en: The value of the first expression is discarded.
+  ja: 1つ目の式の値は捨てます。
+call:
+  rule: |
+    \frac{\langle \bar e, \sigma \rangle \ev^{*}_{n} (\ok\ \bar v, \sigma_1)}{\langle g(\bar e), \sigma \rangle \ev_{n+1} \fn{invokeO}_{\mu}(M, \lambda m.\ \langle m.\mathit{body}, \cdot \rangle \ev_{n}, g, \bar v, \sigma_1)}
+  en: >-
+    `invokeO` looks up \(g\) in the method table \(M\), binds the parameters in a fresh environment (filling in default
+    arguments and the rest parameter), runs the body, turns a `return v` into the value \(v\), and restores the caller's local
+    variables. A wrong number of arguments raises `ArgumentError`; an unknown name raises `NoMethodError`. The heap and the
+    output persist. See the rule Call in section 4.
+  ja: >-
+    `invokeO` はメソッド表 \(M\) から \(g\) を探し、新しい環境に引数を束縛し（既定引数と可変長引数も）、本体を実行し、`return v` を値
+    \(v\) にして、呼び出し元のローカル変数を戻します。引数の数が合わなければ `ArgumentError`、名前がなければ `NoMethodError` です。
+    ヒープと出力は残ります。4節の規則 Call も見てください。
+puts:
+  rule: |
+    \frac{\langle \bar e, \sigma \rangle \ev^{*}_{n} (\ok\ \bar v, \sigma_1)}{\langle \kw{puts}(\bar e), \sigma \rangle \ev_{n+1} \fn{putsO}(\bar v, \sigma_1)}
+  en: >-
+    Appends each value's `to_s` as a line to the output; arrays are flattened into one line per element, and a Hash prints
+    its `inspect`. The value is `nil`. Printing a value object is outside the semantics (Ruby prints an address).
+  ja: >-
+    それぞれの値の `to_s` を1行ずつ出力に足します。配列は要素ごとの行に平らにし、Hash は `inspect` を出します。値は `nil` です。
+    値オブジェクトを出すのは意味論の対象外です（Ruby はアドレスを出す）。
+pOut:
+  rule: |
+    \frac{\langle \bar e, \sigma \rangle \ev^{*}_{n} (\ok\ \bar v, \sigma_1)}{\langle \kw{p}(\bar e), \sigma \rangle \ev_{n+1} \fn{pO}(\bar v, \sigma_1)}
+  en: >-
+    Prints each value's `inspect` on its own line. The value is `nil` with no arguments, the argument itself with one, and a
+    new array of the arguments with more.
+  ja: >-
+    それぞれの値の `inspect` を1行ずつ出します。値は、引数なしなら `nil`、1つならその引数、2つ以上なら引数を並べた新しい配列です。
+printOut:
+  rule: |
+    \frac{\langle \bar e, \sigma \rangle \ev^{*}_{n} (\ok\ \bar v, \sigma_1)}{\langle \kw{print}(\bar e), \sigma \rangle \ev_{n+1} \fn{printO}(\bar v, \sigma_1)}
+  en: Prints each value's `to_s` without adding newlines. The value is `nil`.
+  ja: それぞれの値の `to_s` を改行なしで続けて出します。値は `nil` です。
+whileLoop:
+  rule: |
+    \frac{\langle c, \sigma \rangle \ev_{n} (\ok\ v, \sigma_1) \quad \neg\fn{truthy}(v)}{\langle \kw{while}\ c\ \kw{do}\ b, \sigma \rangle \ev_{n+1} (\ok\ \kw{nil}, \sigma_1)}
+    \qquad
+    \frac{\langle c, \sigma \rangle \ev_{n} (\ok\ v, \sigma_1) \quad \fn{truthy}(v) \quad \langle b, \sigma_1 \rangle \ev_{n} (\err\ \mathsf{brk}\ w, \sigma_2)}{\langle \kw{while}\ c\ \kw{do}\ b, \sigma \rangle \ev_{n+1} (\ok\ w, \sigma_2)}
+    \\[8pt]
+    \frac{\langle c, \sigma \rangle \ev_{n} (\ok\ v, \sigma_1) \quad \fn{truthy}(v) \quad \langle b, \sigma_1 \rangle \ev_{n} (x, \sigma_2) \quad x \in \{\ok\ \_,\ \err\ \mathsf{next}\ \_\} \quad \langle \kw{while}\ c\ \kw{do}\ b, \sigma_2 \rangle \ev_{n} r}{\langle \kw{while}\ c\ \kw{do}\ b, \sigma \rangle \ev_{n+1} r}
+  en: Each iteration uses one unit of fuel; a loop that never ends runs out of fuel.
+  ja: 繰り返し1回ごとに fuel を1つ使います。終わらない繰り返しは fuel 切れになります。
+doWhile:
+  rule: |
+    \frac{\langle b, \sigma \rangle \ev_{n} (x, \sigma_1) \quad x \in \{\ok\ \_,\ \err\ \mathsf{next}\ \_\} \quad \langle \kw{while}\ c\ \kw{do}\ b, \sigma_1 \rangle \ev_{n} r}{\langle \kw{begin}\ b\ \kw{end}\ \kw{while}\ c, \sigma \rangle \ev_{n+1} r}
+    \qquad
+    \frac{\langle b, \sigma \rangle \ev_{n} (\err\ \mathsf{brk}\ w, \sigma_1)}{\langle \kw{begin}\ b\ \kw{end}\ \kw{while}\ c, \sigma \rangle \ev_{n+1} (\ok\ w, \sigma_1)}
+  en: The body runs once before the condition is tested; then it is the same as `while`.
+  ja: 条件を見る前に本体を1回実行し、その後は `while` と同じです。
+str:
+  rule: |
+    \frac{}{\langle \texttt{"}s\texttt{"}, \sigma \rangle \ev_{k+1} (\fn{evalStr}(s), \sigma)}
+  en: The value is the immutable string \(s\); a string that is not ASCII is outside the semantics.
+  ja: 値は不変な文字列 \(s\) です。ASCII でない文字列は意味論の対象外です。
+interp:
+  rule: |
+    \frac{\langle \bar e, \sigma \rangle \ev^{*}_{n} (\ok\ \bar v, \sigma_1)}{\langle \texttt{"}\#\{\bar e\}\texttt{"}, \sigma \rangle \ev_{n+1} \fn{interpO}(\bar v, \sigma_1)}
+  en: Joins the `to_s` of the parts. Embedding a value object is outside the semantics.
+  ja: 部分の `to_s` をつなぎます。値オブジェクトを埋め込むのは意味論の対象外です。
+send:
+  rule: |
+    \frac{\langle e, \sigma \rangle \ev_{n} (\ok\ v, \sigma_1) \quad \langle \bar e, \sigma_1 \rangle \ev^{*}_{n} (\ok\ \bar v, \sigma_2)}{\langle e.g(\bar e), \sigma \rangle \ev_{n+1} \fn{dispatchO}_{\mu}(\kappa_n, v, g, \bar v, \sigma_2)}
+  en: >-
+    If \(v\) is an object of a user class, `dispatchO` calls `C#g` with \(v\) as the first argument through \(\kappa_n\). Otherwise
+    it is the built-in method \(g\) of \(v\)'s class, defined in Lean (`evalSend` and the functions it dispatches to, per
+    class). An unknown method raises `NoMethodError`; names starting with `%` are internal methods that `harness/ast.rb` uses.
+  ja: >-
+    \(v\) がユーザーのクラスのオブジェクトなら、`dispatchO` は `C#g` を \(v\) を1つ目の引数にして \(\kappa_n\) で呼びます。ほかは \(v\) の
+    クラスの組み込みのメソッド \(g\) で、定義は Lean にあります（`evalSend` と、そこからクラスごとに分かれる関数）。ないメソッドは
+    `NoMethodError` です。`%` で始まる名前は `harness/ast.rb` が使う内部のメソッドです。
+self:
+  rule: |
+    \frac{}{\langle \kw{self}, \sigma \rangle \ev_{k+1} (\fn{evalSelf}(\sigma.\rho), \sigma)}
+  en: The receiver of the current instance method, kept in the environment.
+  ja: いまのインスタンスメソッドのレシーバで、環境に入っています。
+ivar:
+  rule: |
+    \frac{}{\langle \texttt{@}x, \sigma \rangle \ev_{k+1} \fn{ivarO}(\sigma, \texttt{@}x)}
+  en: Reads the field of the current object (from the heap if the object lives there); `nil` if unassigned.
+  ja: いまのオブジェクトの欄を読みます（オブジェクトがヒープにあればヒープから）。代入されていなければ `nil` です。
+ivarSet:
+  rule: |
+    \frac{\langle e, \sigma \rangle \ev_{n} (\ok\ v, \sigma')}{\langle \texttt{@}x = e, \sigma \rangle \ev_{n+1} \fn{ivarSetO}(\sigma', \texttt{@}x, v)}
+  en: >-
+    Writes the field. A value object (whose class writes fields only in `initialize`) is updated in the environment while it is
+    being constructed; an object on the heap is updated in place.
+  ja: >-
+    欄を書きます。値オブジェクト（欄を `initialize` の中でだけ書くクラス）は作っている間の環境の中で、ヒープのオブジェクトはその場で
+    書き換えます。
+new:
+  rule: |
+    \frac{\langle \bar e, \sigma \rangle \ev^{*}_{n} (\ok\ \bar v, \sigma_1)}{\langle C.\kw{new}(\bar e), \sigma \rangle \ev_{n+1} \fn{invokeO}_{\mu}(M, \ldots, C\#\kw{initialize}, \mathsf{obj}(C, []) :: \bar v, \sigma_1)}
+  en: >-
+    Calls the constructor `C#initialize` with an empty object as the receiver. The generated constructor returns the object
+    after `initialize`; for a heap class the object is moved to the heap.
+  ja: >-
+    空のオブジェクトをレシーバにしてコンストラクタ `C#initialize` を呼びます。作ったコンストラクタは `initialize` の後のオブジェクトを
+    返します。ヒープに置くクラスでは、オブジェクトをヒープに移します。
+arr:
+  rule: |
+    \frac{\langle \bar e, \sigma \rangle \ev^{*}_{n} (\ok\ \bar v, \sigma_1)}{\langle [\bar e], \sigma \rangle \ev_{n+1} \fn{allocO}(\texttt{Array}, \bar v, \sigma_1)}
+  en: Puts a new array at the end of the heap and returns a reference \(\mathsf{ref}(\texttt{Array}, a)\).
+  ja: 新しい配列をヒープの末尾に置き、参照 \(\mathsf{ref}(\texttt{Array}, a)\) を返します。
+hash:
+  rule: |
+    \frac{\langle d, k_1, v_1, \ldots \rangle \ev^{*}_{n} (\ok\ (w_d, \bar w), \sigma_1)}{\langle \kw{hash}(d, k_1, v_1, \ldots), \sigma \rangle \ev_{n+1} \fn{hashLitO}(w_d :: \bar w, \sigma_1)}
+  en: >-
+    Pairs up keys and values (a later duplicate key overwrites the value but keeps the first position, as in Ruby) and puts
+    a new Hash with default \(w_d\) on the heap. Keys other than Integer, String and Symbol are outside the semantics.
+  ja: >-
+    キーと値を組にし（Ruby と同じく、後の同じキーは値を上書きし、位置は最初のまま）、既定値 \(w_d\) の新しい Hash をヒープに置きます。Integer・String・Symbol 以外のキーは意味論の対象外です。
+sendBlock:
+  rule: |
+    \frac{\langle e, \sigma \rangle \ev_{n} (\ok\ v, \sigma_1) \quad \langle \bar e, \sigma_1 \rangle \ev^{*}_{n} (\ok\ \bar v, \sigma_2)}{\langle e.g(\bar e)\ \{ |\bar x|\ b \}, \sigma \rangle \ev_{n+1} \fn{blockDispatchO}_{\mu}(\kappa_n, \fn{blockO}(\bar x, \bar\ell, b), v, g, \bar v, \sigma_2)}
+  en: >-
+    For a built-in method the block is run by `blockO`: in the caller's environment, with the parameters bound and the
+    block-local variables \(\bar\ell\) restored afterwards; `next v` ends one run with \(v\), `break v` ends the whole call with
+    \(v\). For a user method the block is passed as the method's block (`yieldBlkO`), see [e:yield]. See section 4.
+  ja: >-
+    組み込みのメソッドでは、ブロックは `blockO` が動かします。呼び出し元の環境で引数を束縛して実行し、ブロックの中だけの変数
+    \(\bar\ell\) を後で戻します。`next v` は1回分を \(v\) で、`break v` は呼び出し全体を \(v\) で終えます。ユーザーのメソッドには、
+    メソッドのブロックとして渡します（`yieldBlkO`。[e:yield]）。4節も見てください。
+yield:
+  rule: |
+    \frac{\langle \bar e, \sigma \rangle \ev^{*}_{n} (\ok\ \bar v, \sigma_1)}{\langle \kw{yield}(\bar e), \sigma \rangle \ev_{n+1} \fn{yieldO}(\beta, \bar v, \sigma_1)}
+  en: >-
+    Runs the block \(\beta\) passed to the current method with the arguments; with no block it raises `LocalJumpError`. The
+    block body runs in the caller's environment, which is the top of the frame stack \(F\). See the rule Yield in section 4.
+  ja: >-
+    いまのメソッドに渡されたブロック \(\beta\) を引数で実行します。ブロックがなければ `LocalJumpError` です。ブロックの本体は、
+    フレームの積み \(F\) の先頭にある呼び出し元の環境で動きます。4節の規則 Yield も見てください。
+float:
+  rule: |
+    \frac{}{\langle m \times 10^{e}, \sigma \rangle \ev_{k+1} (\ok\ \mathsf{float}(\fn{floatLit}(m, e)), \sigma)}
+  en: >-
+    `floatLit` rounds \(m \times 10^{e}\) correctly to a double, computing exactly on integers, as CRuby and Spinel
+    do when they read the literal.
+  ja: >-
+    `floatLit` は \(m \times 10^{e}\) を整数で正確に計算して倍精度に正しく丸めます。CRuby と Spinel がリテラルを読むときと
+    同じ値です。
+blockGiven:
+  rule: |
+    \frac{}{\langle \kw{block\_given?}, \sigma \rangle \ev_{k+1} (\ok\ (\beta \ne \bot), \sigma)}
+  en: Whether the current method was called with a block (a marker in the environment).
+  ja: いまのメソッドがブロックつきで呼ばれたか（環境の印で見る）です。
+next:
+  rule: |
+    \frac{\langle e, \sigma \rangle \ev_{n} (\ok\ v, \sigma')}{\langle \kw{next}\ e, \sigma \rangle \ev_{n+1} (\err\ \mathsf{next}\ v, \sigma')}
+  en: Propagates outward until the innermost block run or `while` iteration catches it.
+  ja: いちばん内側のブロックの1回分か `while` の1回分が受け止めるまで、外へ伝わります。
+brk:
+  rule: |
+    \frac{\langle e, \sigma \rangle \ev_{n} (\ok\ v, \sigma')}{\langle \kw{break}\ e, \sigma \rangle \ev_{n+1} (\err\ \mathsf{brk}\ v, \sigma')}
+  en: >-
+    Caught by the `while` or by the call the block was passed to, which then has the value \(v\). A `break` in a block passed
+    to a user method travels as \(\mathsf{brkOut}(d, v)\) to the call at frame depth \(d\).
+  ja: >-
+    `while` か、ブロックを渡した呼び出しが受け止め、その値が \(v\) になります。ユーザーのメソッドに渡したブロックの `break` は、
+    \(\mathsf{brkOut}(d, v)\) として積みの深さ \(d\) の呼び出しまで伝わります。
+ret:
+  rule: |
+    \frac{\langle e, \sigma \rangle \ev_{n} (\ok\ v, \sigma')}{\langle \kw{return}\ e, \sigma \rangle \ev_{n+1} (\err\ \mathsf{ret}\ v, \sigma')}
+  en: >-
+    Caught by the method call (`invokeO`), whose value becomes \(v\). In a block run by `yield` it returns from the method that
+    wrote the block; in a `proc` it returns from the method that made the proc (`LocalJumpError` if that call has ended);
+    in a `lambda` it returns from the lambda.
+  ja: >-
+    メソッドの呼び出し（`invokeO`）が受け止め、その値が \(v\) になります。`yield` で動くブロックの中では、ブロックを書いたメソッドから
+    戻ります。`proc` の中では proc を作ったメソッドから戻り（その呼び出しが終わっていれば `LocalJumpError`）、`lambda` の中では lambda
+    から戻ります。
+callBlock:
+  rule: |
+    \frac{\langle \bar e, \sigma \rangle \ev^{*}_{n} (\ok\ \bar v, \sigma_1)}{\langle g(\bar e)\ \{ |\bar x|\ b \}, \sigma \rangle \ev_{n+1} \fn{callBlockO}(\fn{invokeO}_{\mu}(\ldots, g, \bar v), \sigma_1)}
+  en: >-
+    Pushes the caller's environment onto the frame stack \(F\), calls \(g\) with the block \(\fn{yieldBlkO}(\bar x, \bar\ell, b)\),
+    and afterwards takes the (possibly changed) top of the stack back as the caller's environment.
+  ja: >-
+    呼び出し元の環境をフレームの積み \(F\) に積み、ブロック \(\fn{yieldBlkO}(\bar x, \bar\ell, b)\) を渡して \(g\) を呼び、戻ったら
+    （書き換えられたかもしれない）積みの先頭を呼び出し元の環境に戻します。
+cvar:
+  rule: |
+    \frac{}{\langle x, \sigma \rangle \ev_{k+1} \fn{cvarO}(\sigma, x)}
+  en: A captured variable. If its value is a cell, reads the cell's contents on the heap.
+  ja: とらえられる変数です。値がセルなら、ヒープのセルの中身を読みます。
+cassign:
+  rule: |
+    \frac{\langle e, \sigma \rangle \ev_{n} (\ok\ v, \sigma')}{\langle x = e, \sigma \rangle \ev_{n+1} \fn{cassignO}(\sigma', x, v)}
+  en: If \(x\) holds a cell, writes the cell's contents (so the Proc sees the change); otherwise it is [e:assign].
+  ja: \(x\) がセルを持てばセルの中身を書き換え（Proc から変化が見える）、そうでなければ [e:assign] と同じです。
+procLit:
+  rule: |
+    \frac{}{\langle \kw{proc}\ \{|\bar x|\ b\}, \sigma \rangle \ev_{k+1} \fn{procLitO}(\lambda?, \bar x, \bar c, b, \sigma)}
+  en: >-
+    Turns the captured variables \(\bar c\) into cells, then puts a Proc holding the parameters, the body and the environment
+    of cells on the heap. A `lambda` checks its argument count; a `proc` fills missing arguments with `nil`.
+  ja: >-
+    とらえる変数 \(\bar c\) をセルにしてから、引数・本体・セルの環境を持つ Proc をヒープに置きます。`lambda` は引数の数を確かめ、
+    `proc` は足りない引数を `nil` にします。
+callProc:
+  rule: |
+    \frac{\langle \bar e, \sigma \rangle \ev^{*}_{n} (\ok\ \bar v, \sigma_1) \quad \langle p, \sigma_1 \rangle \ev_{n} (\ok\ w, \sigma_2)}{\langle g(\bar e, \&p), \sigma \rangle \ev_{n+1} \fn{homeO}(w, \sigma_2, \fn{invokeO}_{\mu}(\ldots, g, w :: \bar v, \sigma_2))}
+  en: >-
+    Calls a top-level method that takes `&blk` with the Proc \(w\). When the block was written at the call, its `break v` ends
+    the call with \(v\) and its `return v` returns from the method that wrote the call (`homeO`).
+  ja: >-
+    `&blk` をとるトップレベルのメソッドを Proc \(w\) を渡して呼びます。呼び出しにブロックを書いたときは、その `break v` は呼び出しを
+    \(v\) で終え、`return v` は呼び出しを書いたメソッドから戻ります（`homeO`）。
+sendProc:
+  rule: |
+    \frac{\langle e, \sigma \rangle \ev_{n} (\ok\ v, \sigma_1) \quad \langle \bar e, \sigma_1 \rangle \ev^{*}_{n} (\ok\ \bar v, \sigma_2) \quad \langle p, \sigma_2 \rangle \ev_{n} (\ok\ w, \sigma_3)}{\langle e.g(\bar e, \&p), \sigma \rangle \ev_{n+1} \fn{homeO}(w, \sigma_3, \fn{procDispatchO}(\kappa_n, v, g, \bar v, w, \sigma_3))}
+  en: The same with a receiver; built-in methods that take a block accept the Proc as their block.
+  ja: レシーバつきの同じ形です。ブロックをとる組み込みのメソッドは、Proc をブロックとして受け取ります。
+andOp:
+  rule: |
+    \frac{\langle a, \sigma \rangle \ev_{n} (\ok\ v, \sigma_1) \quad \fn{truthy}(v) \quad \langle b, \sigma_1 \rangle \ev_{n} r}{\langle a \mathbin{\&\&} b, \sigma \rangle \ev_{n+1} r}
+    \qquad
+    \frac{\langle a, \sigma \rangle \ev_{n} (\ok\ v, \sigma_1) \quad \neg\fn{truthy}(v)}{\langle a \mathbin{\&\&} b, \sigma \rangle \ev_{n+1} (\ok\ v, \sigma_1)}
+  en: Short-circuit; \(b\) is not evaluated when \(a\) is falsy.
+  ja: 短絡評価で、\(a\) が偽なら \(b\) は評価しません。
+orOp:
+  rule: |
+    \frac{\langle a, \sigma \rangle \ev_{n} (\ok\ v, \sigma_1) \quad \fn{truthy}(v)}{\langle a \mathbin{||} b, \sigma \rangle \ev_{n+1} (\ok\ v, \sigma_1)}
+    \qquad
+    \frac{\langle a, \sigma \rangle \ev_{n} (\ok\ v, \sigma_1) \quad \neg\fn{truthy}(v) \quad \langle b, \sigma_1 \rangle \ev_{n} r}{\langle a \mathbin{||} b, \sigma \rangle \ev_{n+1} r}
+  en: Short-circuit; \(b\) is not evaluated when \(a\) is truthy.
+  ja: 短絡評価で、\(a\) が真なら \(b\) は評価しません。
+notOp:
+  rule: |
+    \frac{\langle e, \sigma \rangle \ev_{n} (\ok\ v, \sigma_1)}{\langle \texttt{!}e, \sigma \rangle \ev_{n+1} (\ok\ \neg\fn{truthy}(v), \sigma_1)}
+  en: "`BasicObject#!`, which spinelean's Ruby cannot redefine."
+  ja: "`BasicObject#!` です（spinelean の Ruby では定義し直せない）。"
+caseWhen:
+  rule: |
+    \frac{\langle s, \sigma \rangle \ev_{n} (\ok\ v, \sigma_1) \quad \fn{caseSelect}_{\mu}(v, \overline{\mathit{arms}}) = i \quad \langle b_i, \sigma_1 \rangle \ev_{n} r}{\langle \kw{case}\ s\ \overline{\kw{when}\ \overline{p}\ \kw{then}\ b}\ \kw{else}\ b_{\mathit{else}}, \sigma \rangle \ev_{n+1} r}
+  en: >-
+    `caseSelect` gives the first `when` with a pattern \(p\) such that `p === v` (for Integer, String and Symbol literals the same
+    as `==`, for ranges `cover?`), or the `else` branch if none matches.
+  ja: >-
+    `caseSelect` は、`p === v`（Integer・String・Symbol のリテラルでは `==` と同じ、範囲では `cover?`）となるパターン \(p\) を持つ最初の
+    `when` を選び、どれも合わなければ `else` の枝です。
+range:
+  rule: |
+    \frac{\langle a, \sigma \rangle \ev_{n} (\ok\ v_a, \sigma_1) \quad \langle b, \sigma_1 \rangle \ev_{n} (\ok\ v_b, \sigma_2)}{\langle a..b, \sigma \rangle \ev_{n+1} (\fn{evalRange}(x, v_a, v_b), \sigma_2)}
+  en: >-
+    Integer ends give \(\mathsf{range}(a, b, x)\), Float ends a Float range, and a `nil` end an endless or beginless range;
+    other ends are outside the semantics.
+  ja: >-
+    Integer の端なら \(\mathsf{range}(a, b, x)\)、Float の端なら Float の範囲、`nil` の端なら端のない範囲です。ほかの端は意味論の対象外です。
+sym:
+  rule: |
+    \frac{}{\langle \texttt{:}s, \sigma \rangle \ev_{k+1} (\ok\ \texttt{:}s, \sigma)}
+  en: A Symbol value.
+  ja: Symbol の値です。
+const:
+  rule: |
+    \frac{}{\langle X, \sigma \rangle \ev_{k+1} \fn{constO}(\sigma, X)}
+  en: Reads the constant stored on the heap; `NameError` if it has not been assigned yet. Built-in constants (`Float::INFINITY` and so on) are read as literals.
+  ja: ヒープに置いた定数を読みます。まだ代入されていなければ `NameError` です。組み込みの定数（`Float::INFINITY` など）はリテラルとして読みます。
+constSet:
+  rule: |
+    \frac{\langle e, \sigma \rangle \ev_{n} (\ok\ v, \sigma')}{\langle X = e, \sigma \rangle \ev_{n+1} \fn{constSetO}(\sigma', X, v)}
+  en: Stores the constant at the end of the heap. Assigning a constant twice is outside the semantics (CRuby warns and overwrites).
+  ja: 定数をヒープの末尾に置きます。2回目の代入は意味論の対象外です（CRuby は警告して書き換える）。
+masgn:
+  rule: |
+    \frac{\langle \bar e, \sigma \rangle \ev^{*}_{n} (\ok\ \bar v, \sigma_1)}{\langle t_1, \ldots, t_k = \bar e, \sigma \rangle \ev_{n+1} \fn{masgnO}(\bar t, \bar v, \sigma_1)}
+  en: >-
+    All right-hand sides are evaluated first. A single array on the right is split into its elements. Targets are assigned from
+    left to right; missing values are `nil`, extra values are dropped. The value is `nil` (the reader only uses this form where
+    the value is discarded).
+  ja: >-
+    右辺をすべて先に評価します。右辺が配列1つなら要素に分けます。左辺に左から代入し、足りない値は `nil`、余った値は捨てます。値は
+    `nil` です（読む側は値を捨てる位置にだけこの形を作る）。
+isA:
+  rule: |
+    \frac{\langle e, \sigma \rangle \ev_{n} (\ok\ v, \sigma_1)}{\langle e.\kw{is\_a?}(C), \sigma \rangle \ev_{n+1} (\ok\ \fn{isAVH}(\sigma_1.h, v, C), \sigma_1)}
+  en: Whether \(C\) is the class of \(v\) or one of its ancestors (superclasses and included modules defined in the file are found through markers on the heap).
+  ja: \(C\) が \(v\) のクラスかその祖先か（ファイルで定義した上のクラスと include したモジュールは、ヒープの印でたどる）です。
+raiseC:
+  rule: |
+    \frac{\langle e, \sigma \rangle \ev_{n} (\ok\ \texttt{"}m\texttt{"}, \sigma_1)}{\langle \kw{raise}\ C, e, \sigma \rangle \ev_{n+1} (\err\ \mathsf{exc}(C, m, \kw{nil}), \sigma_1)}
+  en: A message that is not a String is outside the semantics.
+  ja: String でないメッセージは意味論の対象外です。
+raiseV:
+  rule: |
+    \frac{\langle e, \sigma \rangle \ev_{n} (\ok\ v, \sigma_1)}{\langle \kw{raise}\ e, \sigma \rangle \ev_{n+1} (\fn{raiseVE}(v), \sigma_1)}
+  en: A String raises `RuntimeError` with that message, an exception object raises itself, and anything else raises `TypeError`.
+  ja: String ならそのメッセージの `RuntimeError`、例外のオブジェクトならそれ自身、ほかは `TypeError` を起こします。
+rescue:
+  rule: |
+    \frac{\begin{array}{c}\langle b, \sigma \rangle \ev_{n} (\err\ \mathsf{exc}(C, m, v), \sigma_1) \qquad \fn{rescueSelect}(C, \overline{\mathit{arm}}) = (i, x) \\ \langle h_i, \sigma_1[x := \mathsf{exc}(C, m, v)] \rangle \ev_{n} r\end{array}}{\langle \kw{begin}\ b\ \kw{rescue}\ \overline{\mathit{arm} : h}\ \kw{end}, \sigma \rangle \ev_{n+1} r}
+  en: >-
+    The first clause whose class is an ancestor of \(C\) handles the exception (`rescueO`); if none does, the exception
+    propagates unchanged, and a normal result of \(b\) is the result. In Spinel mode an integer overflow is not rescued,
+    because Spinel's behavior differs.
+  ja: >-
+    クラスが \(C\) の祖先にある最初の節が例外を受けます（`rescueO`）。どれも受けなければ例外はそのまま伝わり、\(b\) が正常に終われば
+    その結果です。Spinel モードでは、Spinel の挙動が違うので整数のあふれは捕まえません。
+ensure:
+  rule: |
+    \frac{\langle b, \sigma \rangle \ev_{n} (x, \sigma_1) \quad \langle e, \sigma_1 \rangle \ev_{n} (\ok\ \_, \sigma_2)}{\langle \kw{begin}\ b\ \kw{ensure}\ e\ \kw{end}, \sigma \rangle \ev_{n+1} (x, \sigma_2)}
+  en: >-
+    \(e\) runs however \(b\) ends (also on an exception, `break` or `return`), and \(b\)'s result is kept if \(e\) ends normally;
+    if \(e\) fails, that failure wins. Running out of fuel and leaving the semantics skip \(e\) (`ensureO`).
+  ja: >-
+    \(b\) がどう終わっても（例外・`break`・`return` でも）\(e\) を実行し、\(e\) が正常に終われば \(b\) の結果を残します。\(e\) が止まれば
+    その失敗です。fuel 切れと意味論の対象外では \(e\) を実行しません（`ensureO`）。
+rescueEx:
+  rule: |
+    \frac{\langle b, \sigma \rangle \ev_{n} (\ok\ v, \sigma_1) \quad \langle e_{\mathit{else}}, \sigma_1 \rangle \ev_{n} r}{\langle \kw{begin}\ b\ \kw{rescue} \ldots \kw{else}\ e_{\mathit{else}}\ \kw{end}, \sigma \rangle \ev_{n+1} r}
+    \qquad
+    \frac{\cdots \quad \langle h_i, \ldots \rangle \ev_{n} (\err\ \mathsf{retry}, \sigma_2) \quad \langle \kw{begin} \ldots \kw{end}, \sigma_2 \rangle \ev_{n} r}{\langle \kw{begin}\ b\ \kw{rescue} \ldots \kw{end}, \sigma \rangle \ev_{n+1} r}
+  en: >-
+    Like [e:rescue], with an `else` clause run after a normal end of the body (its exceptions are not caught here), and a
+    clause that ends in `retry` starting the whole `begin` again (`rescueExO`).
+  ja: >-
+    [e:rescue] に、本体が正常に終わった後に実行する `else` の節（その例外はここでは捕まえない）と、`retry` で終わった節が `begin` 全体を
+    やり直すことを足したものです（`rescueExO`）。
+retry:
+  rule: |
+    \frac{}{\langle \kw{retry}, \sigma \rangle \ev_{k+1} (\err\ \mathsf{retry}, \sigma)}
+  en: Caught by the innermost [e:rescueEx], which runs its body again.
+  ja: いちばん内側の [e:rescueEx] が受け止め、本体をやり直します。
+TopStmt.defn:
+  rule: |
+    \frac{\fn{topDefOk}(m) \quad \fn{runTop}\ (m :: M)\ P\ \sigma = r}{\fn{runTop}\ M\ (\kw{def}\ m :: P)\ \sigma = r}
+  en: The method goes to the front of the method table, so a later definition of the same name wins. A reserved name is an error.
+  ja: メソッドはメソッド表の先頭に入るので、後の同じ名前の定義が勝ちます。予約した名前ならエラーです。
+TopStmt.classDef:
+  rule: |
+    \frac{\fn{ok}_M(\mathit{cd}) \quad \fn{runTop}\ (\fn{methodsIn}(\mathit{cd}) \mathbin{+\!\!+} M)\ P\ (\fn{register}(\mathit{cd}, \sigma)) = r}{\fn{runTop}\ M\ (\kw{class}\ \mathit{cd} :: P)\ \sigma = r}
+  en: >-
+    Checks the definition (`ClassDef.ok`), adds the instance methods as `C#m` (and the constructor, readers, writers and
+    generated Struct methods), and records the class's parent and included modules on the heap for `is_a?` and `rescue`.
+  ja: >-
+    定義を確かめ（`ClassDef.ok`）、インスタンスメソッドを `C#m` として（コンストラクタ・reader・writer・Struct が作るメソッドも）足し、
+    `is_a?` と `rescue` のために上のクラスと include したモジュールをヒープに記録します。
+TopStmt.expr:
+  rule: |
+    \frac{\langle e, \sigma \rangle \ev_{n} (\ok\ \_, \sigma_1) \quad \fn{runTop}\ M\ P\ \sigma_1 = r}{\fn{runTop}\ M\ (e :: P)\ \sigma = r}
+  en: The value is discarded; a failure stops the program.
+  ja: 値は捨てます。失敗したらプログラムが止まります。

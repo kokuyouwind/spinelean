@@ -1,0 +1,48 @@
+<section class="hero">
+  <h1>spinelean</h1>
+  <p class="lede">spinelean picks up as much Ruby as <a href="https://github.com/matz/spinel">Spinel</a> can compile and lets you write Lean 4 proofs about that code.
+  It reads a Ruby file with Prism into the AST of a Lean semantics and translates it into readable Lean code.
+  That the semantics follows Ruby's behavior is checked by differential testing against CRuby and Spinel.</p>
+</section>
+
+<section class="cards">
+  <a class="card" href="coverage.html">
+    <h2>Coverage</h2>
+    <p>For each syntax item in Spinel's README and each method of the built-in classes: does the output of the Lean semantics match CRuby?</p>
+    <%- cov[:totals].each do |sec, s| -%>
+    <div class="meter-row"><span><%= site.h(t.(sec)) %></span><%= site.meter(s[:pct]) %></div>
+    <%- end -%>
+  </a>
+  <a class="card" href="syntax.html">
+    <h2>Syntax</h2>
+    <p>A reference to the Ruby that spinelean reads: lexical conventions, definitions and expressions in BNF, with the AST each form is read into and examples read by the real reader.</p>
+  </a>
+  <a class="card" href="semantics.html">
+    <h2>Semantics</h2>
+    <p>The fuel-indexed big-step operational semantics (the evaluator <code>eval</code>), the denotational semantics by translation into a monad (<code>denote</code>), and the theorem that the two agree, written out in mathematical notation, with the rule for every constructor.</p>
+  </a>
+</section>
+
+<section>
+  <h2>How much of other test suites it picks up</h2>
+  <p>Programs from Spinel's test suite and CRuby's bootstraptest that spinelean can read and whose output under the semantics is as expected (<code>make coverage</code>).</p>
+  <table class="num">
+    <thead><tr><th></th><th><%= t.("一致") %></th><th><%= t.("意味論の対象外") %></th><th><%= t.("読めない") %></th><th><%= t.("合計") %></th></tr></thead>
+    <tbody>
+    <%- cov[:corpus].each do |g, c| -%>
+      <tr><th><%= site.h(t.(g)) %></th><td><%= c["一致"] %></td><td><%= c["意味論の対象外"] %></td><td><%= c["読めない"] %></td><td><%= c["合計"] %></td></tr>
+    <%- end -%>
+    </tbody>
+  </table>
+</section>
+
+<section>
+  <h2>Getting started</h2>
+  <ul>
+    <li><a href="<%= site.src_link("README.md") %>">README</a></li>
+    <li><a href="<%= site.src_link("docs/spinelean-getting-started.en.md") %>">Getting started with spinelean's Ruby</a></li>
+    <li><a href="<%= site.src_link("docs/spinelean-spec-guide.en.md") %>">Writing method specifications</a></li>
+    <li><a href="<%= site.src_link("docs/trust-boundary.en.md") %>">Trust boundary</a> (what is proved, what is tested, and what is trusted)</li>
+    <li><a href="https://github.com/kokuyouwind/spinelean-examples">spinelean-examples</a> (proving properties of Ruby code in another repository)</li>
+  </ul>
+</section>

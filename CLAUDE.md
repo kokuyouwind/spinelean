@@ -69,7 +69,8 @@ CRuby・Spinel・意味論の差分テストで支えます。
 │   ├── feature_coverage.rb  # 文法要素・組み込みクラスのメソッドごとに、意味論が CRuby と同じ結果を出すかを数える（make coverage-features。make check には入れない。結果は docs/coverage/features.md）
 │   ├── coverage_artifact.rb # docs/coverage/ の Markdown から対応状況の JSON を build/coverage-artifact/ に作る（make coverage-artifact。メンテナー用）
 │   ├── coverage_md.rb       # docs/coverage/ の Markdown を項目の並びに読み直す（coverage_artifact.rb と site.rb が使う）
-│   ├── site.rb              # GitHub Pages の HTML（対応状況・意味論）を build/site/ に作る（make site。公開は .github/workflows/pages.yml。docs/decisions/2026-12-16-github-pages.md）
+│   ├── site.rb              # GitHub Pages の HTML（対応状況・文法・意味論）を build/site/ に作る（make site。公開は .github/workflows/pages.yml。docs/decisions/2026-12-16-github-pages.md）
+│   ├── site_reference.rb    # 文法のページと構成子のリファレンスの中身（site/syntax.yml・semantics.yml と Lean のソース、ast.rb で読んだ例）。Prism のノード・構成子の抜けで止まる
 │   ├── coverage.rb          # Spinel のテストと CRuby の bootstraptest のうち、spinelean で拾える（読めて意味論の出力が期待どおり）件数を数える（make coverage。make check には入れない。結果は docs/coverage/）
 │   ├── spinelean_hints.rb       # bin/spinelean が spinelean の Ruby の外を知らせるときの説明と書き換えの案（段階33）
 │   ├── core_methods.rb      # CRuby の組み込みのクラスが持つメソッドの名前（harness/tables_check.rb --update の生成物。手で編集しない。ast.rb がレシーバなしの呼び出しの読み方を決めるのに使う）
@@ -78,7 +79,9 @@ CRuby・Spinel・意味論の差分テストで支えます。
 │   ├── implicit_calls_define.rb  # 上の補いの実験（候補の名前を全部 Object に定義して呼ばれたものを記録する。make check では流さない）
 │   ├── implicit_calls_source.rb  # 上の名前の一覧の裏づけを CRuby のソースからも確かめる（ソースは環境にないので CRuby の版を上げたときに手で流す。docs/decisions/2026-12-04-top-def-names.md）
 │   └── targets.txt          # 定理の対象にする Ruby ファイルとモジュール名（bin/spinelean add が足す。3列目の output-by-spec は全体の出力を手で証明する印）
-├── site/                    # GitHub Pages のひな形（ERB）と CSS。意味論の規則は semantics.html.erb に手で書く（Lean の定義を変えたら合わせる）
+├── site/                    # GitHub Pages のひな形（ERB）と CSS。英語を根に、日本語を ja/ に出す。*.en / *.ja.html.erb は言語ごと、i18n.en.tsv は対応状況の見出し・項目名の英訳。
+│                            #   意味論の読み物の規則は semantics.{en,ja}.html.erb、文法は syntax.yml（BNF・説明・例。ast.rb が読む Prism のノードと構成子を必ずどこかの節に書く）、
+│                            #   構成子ごとの評価規則は semantics.yml に手で書く（Lean の定義や ast.rb を変えたら合わせる。docs/decisions/2026-12-17-pages-reference.md）
 ├── tests/programs/          # 手書きのテストプログラム（Spinel のテスト由来のものは出典を明記）
 ├── tests/feature_probes/     # 文法要素の試し書き（Spinel の README の対応機能を項目に切った features.tsv。harness/feature_coverage.rb が読む）
 ├── tests/spinelean_survey/      # ふつうに書いた Ruby（harness/spinelean_survey.rb で spinelean の Ruby に通るかを調べる。rewritten/ は書き換えた版。段階33）
