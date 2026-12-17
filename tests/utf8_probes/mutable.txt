@@ -1,0 +1,93 @@
+# 配列を作る String のメソッド・1バイトずつの繰り返し・書き換えできる String を、ASCII でない文字列に当てた式
+# （docs/decisions/2026-12-17-utf8-mutable.md）。書き方は probes.txt と同じ（s = "héllo日本"、t = "日"、a = "abc"）
+puts s.partition("日").join("|")
+puts s.partition("é").join("|")
+puts s.rpartition("本").join("|")
+puts a.partition("é").join("|")
+puts a.rpartition("日").join("|")
+puts s.scan("l").join(",")
+p s.scan("日").length
+puts "日日本日".scan("日").join("|")
+p a.scan("é")
+puts "a日b\nc本\n".lines.join("|")
+p "a日b\nc本\n".lines.length
+puts "a日b日c".lines("日").join("|")
+puts "aébéc".lines("é").join("|")
+"a日b\nc".each_line { |l| print l, "|" }; puts
+"a日b日c".each_line("日") { |l| print l, "|" }; puts
+p s.bytes
+p t.bytes
+p "é".bytes.sum
+p s.codepoints
+p t.codepoints
+s.each_byte { |b| print b, " " }; puts
+s.each_char { |c| print c, "." }; puts
+t.each_codepoint { |c| print c, " " }; puts
+p "日本".scan("").length
+puts "日本".partition("").join("|")
+puts s.split("").join("/")
+puts s.split("日").join("/")
+puts s.split("é").join("/")
+puts "a、b、c".split("、").join("/")
+puts "日 本  語".split.join("/")
+puts "日 本".split(" ").join("/")
+puts "日、本、、".split("、").join("/")
+puts "日、本、語".split("、", 2).join("/")
+s.scan("l") { |m| print m, "." }; puts
+"日本日".scan("日") { |m| print m, "." }; puts
+"a日b日c".split("日") { |x| print x, "." }; puts
+puts s.grapheme_clusters.join("|")
+b = +"héllo"; b << "日"; puts b
+b = +"日本"; puts b.slice!("日"); puts b
+b = +"日本"; p b.slice!("x"); puts b
+b = +"héllo"; puts b.slice!(1); puts b
+b = +"日本"; puts b.slice!(-1); puts b
+b = +"héllo"; b.sub!("é", "e"); puts b
+b = +"héllo"; p b.sub!("x", "e"); puts b
+b = +"日本日"; b.gsub!("日", "月"); puts b
+b = +"日本"; p b.gsub!("x", "y")
+b = +"héllo"; b.tr!("é", "e"); puts b
+b = +"héllo"; p b.tr!("x", "y")
+b = +"日本"; b.tr!("日", "月"); puts b
+b = +"日本"; b.tr_s!("本", "x"); puts b
+b = +"héllo"; b.delete!("l"); puts b
+b = +"日本"; p b.delete!("x")
+b = +"héllo"; b.squeeze!; puts b
+b = +"日日本"; b.squeeze!; puts b
+b = +"日本  "; b.strip!; puts b
+b = +"  日本"; b.lstrip!; puts b
+b = +"日本\n"; b.chomp!; puts b
+b = +"日本"; b.chop!; puts b
+b = +"日本"; b.reverse!; puts b
+b = +"日本"; b.insert(1, "の"); puts b
+b = +"日本"; b.insert(-1, "語"); puts b
+b = +"日本"; b.prepend("é"); puts b
+b = +"日本"; b.replace("é"); puts b
+b = +"日本"; b[0] = "月"; puts b
+b = +"日本"; b[1, 1] = "ü"; puts b
+b = +"日本"; b["本"] = "語"; puts b
+b = +"héllo"; b.delete_prefix!("hé"); puts b
+b = +"héllo"; b.delete_suffix!("lo"); puts b
+b = +"héllo"; p b.delete_prefix!("x")
+b = +"日本"; b.concat("é", "語"); puts b
+b = String.new("日本"); b << "語"; puts b
+b = +"日本"; b.append_as_bytes("é"); puts b
+b = +"日本"; p b.length
+b = +"日本"; p b.bytesize
+b = +"日本"; p b.bytes
+b = +"日本"; puts b.chars.join("|")
+b = +"日本語"; puts b.split("本").join("|")
+b = +"日本語"; puts b.partition("本").join("|")
+b = +"日本"; b.each_char { |c| print c, "." }; puts
+b = +"日本"; b.each_byte { |x| print x, " " }; puts
+b = "日本".dup; b << "!"; puts b
+b = +"aé"; b.encode!; puts b
+b = +"héllo"; b.capitalize!; puts b
+b = +"héllo"; b.upcase!; puts b
+b = +"日本"; b.succ!; puts b
+b = +""; b << 233; puts b
+b = +"日本"; b.each_codepoint { |c| b << "x" if c == 26085; print c, " " }; puts
+b = +"ab"; b.each_codepoint { |c| b << "é" if c == 97; print c, " " }; puts
+b = +"ab"; b.each_byte { |c| b << "é" if c == 97; print c, " " }; puts
+b = +"aé"; b.each_byte { |c| b.replace("x") if c == 97; print c, " " }; puts
+b = +"日本"; b.codepoints { |c| print c, " " }; puts

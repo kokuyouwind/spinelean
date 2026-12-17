@@ -217,19 +217,18 @@ theorem hashSkipArg_same {es : List (Value × Value)} {a : Nat} {d : Value} {m :
   unfold hashSkipArg
   split <;> simp_all
 
-theorem hashSkipW_same {es : List (Value × Value)} {a : Nat} {d : Value} {m : Nat} {b : Bool}
+theorem hashSkipW_same {es : List (Value × Value)} {a : Nat} {d : Value} {m : Nat}
     {W : List Value → St → Outcome Value} {ws : List Value} {s : St}
-    (h : hashGet s.heap a = some (es, d, m)) : hashSkipW es a b W ws s = W ws s := by
+    (h : hashGet s.heap a = some (es, d, m)) : hashSkipW es a W ws s = W ws s := by
   simp [hashSkipW, hashSkipArg_same h]
 
 /-- `h.each { |k, v| ... }` の繰り返しの不変条件。各回のブロックが成功して `I (i + 1)` を保ち、ヒープの Hash の組が
 変わらない（値の書き換えもしない）なら、繰り返しは `I es.length` で終わる。 -/
 theorem blockLoop_hash_inv {blk : List Value → St → Outcome Value} {a : Nat} {es : List (Value × Value)} {d : Value} {m : Nat}
-    {b : Bool}
     (I : Nat → St → Prop) (hh : ∀ i s, I i s → hashGet s.heap a = some (es, d, m))
     (hstep : ∀ i (hi : i < es.length) s, I i s → ∃ v s', blk [es[i].1, es[i].2] s = (.ok v, s') ∧ I (i + 1) s') :
     ∀ n i s, es.length - i < n → i ≤ es.length → I i s →
-      ∃ ws s', blockLoop (hashSkipW es a b (hashEntryBlk blk a)) (timesNext es.length) i n s = (.ok ws, s') ∧
+      ∃ ws s', blockLoop (hashSkipW es a (hashEntryBlk blk a)) (timesNext es.length) i n s = (.ok ws, s') ∧
         I es.length s' := by
   intro n
   induction n with
@@ -243,7 +242,7 @@ theorem blockLoop_hash_inv {blk : List Value → St → Outcome Value} {a : Nat}
       refine ⟨v :: ws, s2, ?_, hI2⟩
       have he : hashEntry? a [.int i] s = some es[i] := by
         simp [hashEntry?, hb, List.getElem?_eq_getElem hlt]
-      have hx : hashSkipW es a b (hashEntryBlk blk a) [.int i] s = (.ok v, s1) := by
+      have hx : hashSkipW es a (hashEntryBlk blk a) [.int i] s = (.ok v, s1) := by
         rw [hashSkipW_same hb]; simp only [hashEntryBlk, he]; exact h1
       simp [blockLoop, timesNext, hlt, hx, h2]
     · have hi' : i = es.length := by omega
@@ -260,7 +259,7 @@ theorem each_hash_inv {blk : List Value → St → Outcome Value} {a : Nat} {es 
     (hbound : es.length < bound) (hI0 : I 0 (hashIterSet (· + 1) a st)) :
     ∃ s', blockSendO mode blk bound (.ref "Hash" a) "each" [] st = (.ok (.ref "Hash" a), hashIterSet (· - 1) a s') ∧
       I es.length s' := by
-  obtain ⟨ws, s', h, hI⟩ := blockLoop_hash_inv (b := true) I hh hstep bound 0 _ (by omega) (by omega) hI0
+  obtain ⟨ws, s', h, hI⟩ := blockLoop_hash_inv I hh hstep bound 0 _ (by omega) (by omega) hI0
   refine ⟨s', ?_, hI⟩
   simp [blockSendO, hashEachO, hashIterO, h0, h]
 

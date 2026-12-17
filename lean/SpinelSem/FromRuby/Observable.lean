@@ -154,6 +154,24 @@ def «Switcher» : ClassDef where
   name := "Switcher"
   members := [.defn Switcher.«initialize», .defn Switcher.«update»]
 
+/-- `class Recruiter` の `def initialize(subject, recruit)` -/
+def Recruiter.«initialize» : MethodDef where
+  name := "initialize"
+  params := ["subject", "recruit"]
+  body := (.seq (.ivarSet "@subject" (.var "subject")) (.seq (.ivarSet "@recruit" (.var "recruit")) (.ivarSet "@calls" (.int 0))))
+
+/-- `class Recruiter` の `def update(*args)` -/
+def Recruiter.«update» : MethodDef where
+  name := "update"
+  params := []
+  body := (.seq (.ivarSet "@calls" (.binop .add (.ivar "@calls") (.int 1))) (.send (.ivar "@subject") "add_observer" [(.ivar "@recruit")]))
+  rest := some "args"
+
+/-- `class Recruiter` -/
+def «Recruiter» : ClassDef where
+  name := "Recruiter"
+  members := [.defn Recruiter.«initialize», .defn Recruiter.«update»]
+
 /-- `class Log` の `def initialize()` -/
 def Log.«initialize» : MethodDef where
   name := "initialize"
@@ -185,6 +203,7 @@ def program : Program := [
   .classDef «Stock»,
   .classDef «Quitter»,
   .classDef «Switcher»,
+  .classDef «Recruiter»,
   .classDef «Log»,
   .expr (.assign "out" (.arr [])),
   .expr (.assign "ticker" (.new "Ticker" [])),
@@ -254,7 +273,17 @@ def program : Program := [
   .expr (.send (.var "t3") "add_observer" [(.new "Switcher" [(.var "t3"), (.var "w4"), (.var "out3")])]),
   .expr (.send (.var "t3") "add_observer" [(.var "w4")]),
   .expr (.send (.var "t3") "tick" [(.int 1)]),
-  .expr (.pOut [(.var "out3")])]
+  .expr (.pOut [(.var "out3")]),
+  .expr (.assign "out4" (.arr [])),
+  .expr (.assign "t4" (.new "Ticker" [])),
+  .expr (.assign "w5" (.new "Watcher" [(.str "w5"), (.var "out4")])),
+  .expr (.assign "w6" (.new "Watcher" [(.str "w6"), (.var "out4")])),
+  .expr (.assign "w7" (.new "Watcher" [(.str "w7"), (.var "out4")])),
+  .expr (.send (.var "t4") "add_observer" [(.var "w5")]),
+  .expr (.send (.var "t4") "add_observer" [(.new "Recruiter" [(.var "t4"), (.var "w7")])]),
+  .expr (.send (.var "t4") "add_observer" [(.var "w6")]),
+  .expr (.rescue (.send (.var "t4") "tick" [(.int 1)]) [{ classes := ["RuntimeError"], var := some (.var "e") }] [(.pOut [(.send (.var "e") "message" [])])]),
+  .expr (.pOut [(.var "out4"), (.send (.var "t4") "changed?" [])])]
 
 end SpinelSem.FromRuby.Observable
 
@@ -464,6 +493,26 @@ def Switcher.«update» (call : Callee) : RubyM Value := do
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem Switcher.«update_eq» (call : Callee) : denote call Observable.Switcher.«update».body = Switcher.«update» call := by
   simp only [Observable.Switcher.«update», Switcher.«update», denote_unfold] <;> rfl
+
+set_option linter.unusedVariables false in
+/-- `class Recruiter` の `def initialize(subject, recruit)` を翻訳した Lean のコード。 -/
+def Recruiter.«initialize» (call : Callee) : RubyM Value := do
+  let _ ← ivarSet "@subject" (← var "subject")
+  let _ ← ivarSet "@recruit" (← var "recruit")
+  ivarSet "@calls" (← lit 0)
+
+/-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
+theorem Recruiter.«initialize_eq» (call : Callee) : denote call Observable.Recruiter.«initialize».body = Recruiter.«initialize» call := by
+  simp only [Observable.Recruiter.«initialize», Recruiter.«initialize», denote_unfold] <;> rfl
+
+/-- `class Recruiter` の `def update(*args)` を翻訳した Lean のコード。 -/
+def Recruiter.«update» (call : Callee) : RubyM Value := do
+  let _ ← ivarSet "@calls" (← binop .add (← ivar "@calls") (← lit 1))
+  dispatch call (← ivar "@subject") "add_observer" [← ivar "@recruit"]
+
+/-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
+theorem Recruiter.«update_eq» (call : Callee) : denote call Observable.Recruiter.«update».body = Recruiter.«update» call := by
+  simp only [Observable.Recruiter.«update», Recruiter.«update», denote_unfold] <;> rfl
 
 set_option linter.unusedVariables false in
 /-- `class Log` の `def initialize()` を翻訳した Lean のコード。 -/
