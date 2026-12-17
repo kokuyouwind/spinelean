@@ -11116,7 +11116,8 @@ def hashIterSet (f : Nat → Nat) (a : Nat) (st : St) : St :=
 `es₀` は繰り返しを始めたときの組。繰り返しの間は新しいキーを足せない（RuntimeError）ので、組の数が `es₀` と同じなら
 何も消えておらず、`i` 回目はいまの `i` 番目の組。減っていれば、`es₀` の `i` 番目のキーをいまの組から探し、あればその位置を
 `W` に渡し、なければ（消えた組は）飛ばす（none）。CRuby の st_table も消した組に印をつけて、繰り返しはそれを飛ばす。
-飛ばすのは `each` だけ（`hashSkipW` の `skipOk`）。`map`・`select` などは飛ばすと集めた値が変わるので、消えた組に来たら意味論の対象外。 -/
+`map`・`sum`・`count` なども同じく飛ばし、集めた値からも除く（`hashSkipMark`・`hashDropSkips`。
+docs/decisions/2026-12-17-hash-delete-during-map.md）。 -/
 def hashSkipArg (es₀ : List (Value × Value)) (a : Nat) (ws : List Value) (st : St) : Option (List Value) :=
   match ws, hashGet st.heap a with
   | [.int i], some (es, _, _) =>
@@ -11126,29 +11127,41 @@ def hashSkipArg (es₀ : List (Value × Value)) (a : Nat) (ws : List Value) (st 
       | none => some ws
   | _, _ => some ws
 
-/-- `hashSkipArg` が飛ばさなければ `W` を呼ぶ。飛ばすときは、`each`（`skipOk`）なら何もせず、ほかは意味論の対象外。 -/
-def hashSkipW (es₀ : List (Value × Value)) (a : Nat) (skipOk : Bool) (W : List Value → St → Outcome Value)
+/-- 飛ばした回の印（繰り返しが集める値の中だけで使い、外には出ない。Ruby のクラス名は `%` で始まらないので、ブロックの値とは重ならない）。 -/
+def hashSkipMark : Value := .obj "%skip" []
+
+/-- 飛ばした回の印か。 -/
+def isSkipMark : Value → Bool
+  | .obj "%skip" [] => true
+  | _ => false
+
+/-- `hashSkipArg` が飛ばさなければ `W` を呼ぶ。飛ばすときは何もせず、飛ばした印 `hashSkipMark` を集める。 -/
+def hashSkipW (es₀ : List (Value × Value)) (a : Nat) (W : List Value → St → Outcome Value)
     (ws : List Value) (st : St) : Outcome Value :=
   match hashSkipArg es₀ a ws st with
   | some ws' => W ws' st
-  | none =>
-    if skipOk then (.ok .nil, st)
-    else (.error (.outOfModel "Hash#delete of an entry not yet passed during an iteration other than each"), st)
+  | none => (.ok hashSkipMark, st)
+
+/-- 繰り返しが集めた値から飛ばした回の印を除く。組の数が始めたときの組 `es₀` と同じなら（繰り返しの間は新しいキーを
+足せないので、何も消えておらず、何も飛ばしていない）そのまま。 -/
+def hashDropSkips (es₀ : List (Value × Value)) (a : Nat) (rs : List Value) (st : St) : List Value :=
+  if (hashGet st.heap a).map (·.1.length) = some es₀.length then rs else rs.filter (fun r => !isSkipMark r)
 
 /-- Hash の組ごとの繰り返しの共通の形: `W` に `[.int i]`（`i` 回目）を渡して組の数だけ呼び、集めた値を `k` に渡す。
 始める前に `each` の数を1つ増やし、終わったら（`break`・例外・`return` で抜けても）1つ減らす（Ruby の `hash_foreach_ensure` と同じ）。
 `map`・`select`・`sum` も CRuby では `each` と同じ `rb_hash_foreach` で回るので、中で新しいキーを足すと RuntimeError になる。 -/
 def hashIterO (W : List Value → St → Outcome Value) (bound : Nat) (a : Nat) (k : List Value → St → Outcome Value)
-    (st : St) (skipOk : Bool := false) : Outcome Value :=
+    (st : St) : Outcome Value :=
   match hashGet st.heap a with
   | none => (.error danglingError, st)
   | some (es, _, _) =>
-    let x := catchBrkO (blockLoop (hashSkipW es a skipOk W) (timesNext es.length) 0 bound (hashIterSet (· + 1) a st)) k
+    let x := catchBrkO (blockLoop (hashSkipW es a W) (timesNext es.length) 0 bound (hashIterSet (· + 1) a st))
+      (fun rs s => k (hashDropSkips es a rs s) s)
     (x.1, hashIterSet (· - 1) a x.2)
 
 /-- `h.each { |k, v| ... }`: 組ごとにキーと値をブロックに渡し、`h` を返す。繰り返しの間に消えた組は飛ばす。 -/
 def hashEachO (blk : List Value → St → Outcome Value) (bound : Nat) (v : Value) (a : Nat) (st : St) : Outcome Value :=
-  hashIterO (hashEntryBlk blk a) bound a (fun _ st' => (.ok v, st')) st true
+  hashIterO (hashEntryBlk blk a) bound a (fun _ st' => (.ok v, st')) st
 
 /-! ## map・select・reject・sum（docs/decisions/2026-12-01-map-select-sum.md） -/
 
@@ -11249,7 +11262,7 @@ def hashKeepBangO (blk : List Value → St → Outcome Value) (bound : Nat) (v :
   | some (es, _, n) =>
     if n ≠ 0 then (.error (.outOfModel "Hash#select! and the like during each"), st)
     else hashIterO (hashKeepBlk blk a keep) bound a
-      (fun _ st' => (.ok (if bang ∧ (hashGet st'.heap a).map (·.1.length) = some es.length then .nil else v), st')) st true
+      (fun _ st' => (.ok (if bang ∧ (hashGet st'.heap a).map (·.1.length) = some es.length then .nil else v), st')) st
 
 /-- ブロックつきの `sum`: ブロックの値を初期値に足す。Spinel モードで途中であふれると、Spinel はそこで止まって後のブロックを呼ばないが、
 意味論はブロックを全部呼んでから足すので、あふれる場合は意味論の対象外にする（CRuby モードではあふれない）。 -/

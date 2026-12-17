@@ -38,12 +38,12 @@ theorem keys_eq_of_length {es₀ es : List (Value × Value)} (hsub : (es.map Pro
 
 /-- キーがまだ残っていれば、`i` 回目は、始めたときの `i` 番目の組のキー `es₀[i].1` と、そのキーのいまの値をブロックに渡す
 （呼ばれる側が値を書き換えていれば、書き換えた後の値）。 -/
-theorem hashSkipW_key_mem {es₀ es : List (Value × Value)} {a : Nat} {d : Value} {n : Nat} {b : Bool}
+theorem hashSkipW_key_mem {es₀ es : List (Value × Value)} {a : Nat} {d : Value} {n : Nat}
     {blk : List Value → St → Outcome Value} {i : Nat} {s : St} {e : Value × Value}
     (hnd : (es₀.map Prod.fst).Nodup) (hi : i < es₀.length)
     (hg : hashGet s.heap a = some (es, d, n)) (hsub : (es.map Prod.fst).Sublist (es₀.map Prod.fst))
     (he : e ∈ es) (hk : e.1 = es₀[i].1) :
-    hashSkipW es₀ a b (hashEntryBlk blk a) [.int i] s = blk [e.1, e.2] s := by
+    hashSkipW es₀ a (hashEntryBlk blk a) [.int i] s = blk [e.1, e.2] s := by
   have hnde : (es.map Prod.fst).Nodup := hnd.sublist hsub
   by_cases hl : es.length = es₀.length
   · have hm := keys_eq_of_length hsub hl
@@ -71,7 +71,7 @@ theorem hashSkipW_key_not_mem {es₀ es : List (Value × Value)} {a : Nat} {d : 
     (hi : i < es₀.length)
     (hg : hashGet s.heap a = some (es, d, n)) (hsub : (es.map Prod.fst).Sublist (es₀.map Prod.fst))
     (hm : es₀[i].1 ∉ es.map Prod.fst) :
-    hashSkipW es₀ a true W [.int i] s = (.ok .nil, s) := by
+    hashSkipW es₀ a W [.int i] s = (.ok hashSkipMark, s) := by
   have hl : es.length ≠ es₀.length := by
     intro hl; exact hm (by rw [keys_eq_of_length hsub hl]; exact List.mem_map_of_mem (List.getElem_mem hi))
   have hf : es.findIdx? (fun p => decide (p.1 = es₀[i].1)) = none := by
@@ -92,7 +92,7 @@ theorem blockLoop_hash_key_inv {blk : List Value → St → Outcome Value} {a : 
     (hskip : ∀ i (hi : i < es₀.length) s es, I i s → hashGet s.heap a = some (es, d, m) → es₀[i].1 ∉ es.map Prod.fst →
       I (i + 1) s) :
     ∀ n i s, es₀.length - i < n → i ≤ es₀.length → I i s →
-      ∃ ws s', blockLoop (hashSkipW es₀ a true (hashEntryBlk blk a)) (timesNext es₀.length) i n s = (.ok ws, s') ∧
+      ∃ ws s', blockLoop (hashSkipW es₀ a (hashEntryBlk blk a)) (timesNext es₀.length) i n s = (.ok ws, s') ∧
         I es₀.length s' := by
   intro n
   induction n with
@@ -108,7 +108,7 @@ theorem blockLoop_hash_key_inv {blk : List Value → St → Outcome Value} {a : 
         refine ⟨v :: ws, s2, ?_, hI2⟩
         simp [blockLoop, timesNext, hlt, hashSkipW_key_mem hnd hlt hg hsub he hk, h1, h2]
       · obtain ⟨ws, s2, h2, hI2⟩ := ih (i + 1) s (by omega) (by omega) (hskip i hlt s es hI hg hm)
-        refine ⟨.nil :: ws, s2, ?_, hI2⟩
+        refine ⟨hashSkipMark :: ws, s2, ?_, hI2⟩
         simp [blockLoop, timesNext, hlt, hashSkipW_key_not_mem hlt hg hsub hm, h2]
     · have hi' : i = es₀.length := by omega
       subst hi'
