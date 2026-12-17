@@ -115,7 +115,7 @@ With Bundler, prefix each command with `bundle exec`. Commands must run in the d
 
 Things to know:
 
-- **The first Lean build is slow.** `spinelean add` (and `verify`) run `lake`, which fetches spinelean's Lean part and compiles the whole semantics. Expect tens of minutes the first time; later builds only rebuild what changed.
+- **The first Lean build downloads a prebuilt semantics.** `spinelean add` (and `verify`) run `lake`, which fetches spinelean's Lean part. For a released version on Linux x86_64 or macOS arm64, Lake downloads the prebuilt semantics (about 400 MB) from the tag's GitHub Release, so the first build takes a few minutes. On other platforms, or when the download fails, Lake compiles the whole semantics, which takes tens of minutes. To check the semantics with your own Lean kernel instead of trusting the prebuilt files, run `lake build --no-cache`.
 - **The gem and the Lean part are one release.** `spinelean init` pins the Lean part in `lakefile.toml` to the commit of the gem's version tag (`v<version>`). The commands stop if the two differ, so upgrade both together (new version in `Gemfile`, new `rev`, then `lake update spinelean`).
 - **Heavy programs.** `add` proves the whole program's output by evaluating it in Lean's kernel. For programs with many calls or loop iterations (for example `fib(20)`) this can run out of memory; `add` rolls back and suggests `--by-spec`, or you can raise `SPINELEAN_LEAN_MEMORY` and `SPINELEAN_LEAN_TIMEOUT`.
 - **The gem contains only the CLI.** The Lean semantics comes from the Lake git dependency, not from the gem.

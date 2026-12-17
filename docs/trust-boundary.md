@@ -141,6 +141,7 @@
 ## 信頼する基盤（TCB）
 
 - Lean 4.36.0 のカーネルと標準ライブラリ（`lean/lean-toolchain` で固定）。段階6から、コアの IEEE 754 論理モデル `Float.Model`（`Init/Data/Float/Model`）も意味論の定義に組み込んでいる。`Float.Model` が IEEE 754 の round-to-nearest-even を正しく定義していることは Lean 側でも未証明であり、CRuby / Spinel との差分テスト（`float-check`）で確かめている
+- 外のプロジェクトがリリースした版の spinelean に依存するとき（`spinelean init`）、Lake はタグの GitHub Release からビルド済みの意味論（`.olean` と spinel-sem）を落とし、意味論と補題をそのプロジェクトのカーネルでは確かめ直さない。信頼するのは、タグの push で GitHub Actions（`.github/workflows/release-build.yml`）が公開リポジトリのソースからビルドした成果物。プロジェクトの定理（`Proofs/`）はこれまでどおり手元のカーネルが確かめる。`lake build --no-cache` ならソースからビルドして全部確かめる（docs/decisions/2026-12-17-release-build.md）
 - CRuby 4.0.4 / Spinel 2026.10.25（2814693f6）を差分テストの基準としている。意味論の正しさの根拠はこの2つとの一致にある
   （Float の `**` は CRuby・Spinel とも C の `pow` を呼ぶ。意味論は正しく丸めた値を返し、丸めの境目から 3/64 ULP より近い値は対象外にするので、一致の根拠には glibc の `pow` の誤差の上限 0.54 ULP（sysdeps/ieee754/dbl-64/e_pow.c の注記）も入る。docs/decisions/2026-12-15-float-pow.md）
   （`Math.exp`・`log`・`log2`・`sin`・`cos` も C の関数で、意味論は正しく丸めた値を返し、丸めの境目から 1/16 ULP より近い値は対象外にするので、一致の根拠には glibc 2.39 の注記の誤差の上限（exp 0.511・log 0.519・log2 0.547・sin/cos 0.548 ULP）も入る。docs/decisions/2026-12-15-math-functions.md・2026-12-15-math-module.md）

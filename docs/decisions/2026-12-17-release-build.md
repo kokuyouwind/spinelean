@@ -1,4 +1,4 @@
-# gem の利用者の初回ビルドを、ビルド済みの成果物のダウンロードにする（2026-12-17、承認待ちの下書き）
+# gem の利用者の初回ビルドを、ビルド済みの成果物のダウンロードにする（2026-12-17）
 
 ユーザーの疑問（2026-12-17）: gem に全部入れられないか。`bundle install` やその後に、ビルドしていないものが git から落ちてくるのは微妙。
 
@@ -31,7 +31,9 @@ Lake の GitHub Release の仕組みを使う。Lake 本体（v4.36.0 の `Lake/
    （spinelean 自身を開発するとき（根のパッケージ）は効かない）
 2. `.github/workflows/release-build.yml`: タグ `v*` の push で、Linux（ubuntu-24.04、x86_64）と macOS（macos-15、arm64）で
    `lake build SpinelSem spinel-sem` を流し、`lake upload <タグ>` で Release に置く。キャッシュは使わない（タグのものだけを入れるため）
-3. README の「最初の Lean のビルドは遅い」を、成果物のある OS では数分になる、に直す（CI を入れてから）
+3. README の「最初の Lean のビルドは遅い」を、成果物のある OS では数分になる、に直す
+
+ユーザーが 2026-12-18 に承認した（成果物は SpinelSem と spinel-sem だけ）。
 
 ### 成果物に入れる範囲
 
@@ -62,7 +64,7 @@ GitHub を使わずに、同じ URL の形を手元の HTTP サーバーで出�
 成果物を落とすと、利用者の手元では spinelean の意味論と補題を Lean のカーネルでもう一度確かめない（`.olean` の中の定理をそのまま使う）。
 信頼するものに「タグの push で GitHub Actions が公開リポジトリのソースからビルドした成果物」が加わる。自分の定理（Proofs/）は
 これまでどおり手元でカーネルが確かめる。手元で全部確かめたいときは `lake build --no-cache`（または `.lake/packages/spinelean/lean/.lake` を
-消して `--no-cache`）でソースからビルドする。docs/trust-boundary.md の「信頼する基盤」に1行足す。
+消して `--no-cache`）でソースからビルドする。docs/trust-boundary.md の「信頼する基盤」に1行足した。
 
 ## 決めていないこと
 
