@@ -69,13 +69,68 @@ theorem fib_rb_spinel_overflow (n : Nat) (h1 : 93 ≤ n) (h2 : (n : Int) ≤ int
 
 ## クイックスタート
 
-### 前提環境
+### 自分の Ruby コードで使う（gem）
+
+`spinelean` の gem を入れると、自分のリポジトリにある Ruby コードについて証明を書ける。Ruby のファイルには手を入れず、証明はその横に置く。この形で作った完全なプロジェクトが [spinelean-examples](https://github.com/kokuyouwind/spinelean-examples) にある。
+
+必要なもの:
+
+- **CRuby 4.0.x**（gem は Ruby 4.0 以上が必要。CRuby に同梱の Prism を使う）
+- **[Spinel](https://github.com/matz/spinel)** の実行ファイル
+- **[`elan`](https://github.com/leanprover/elan) で入れた Lean 4**（版は `spinelean init` が `lean-toolchain` に書く）
+- **`timeout` コマンド**（GNU coreutils 版。`check` と `add` が呼ぶ。Linux は通常入っている。macOS は `brew install coreutils` で入れ、その `gnubin` ディレクトリを PATH に加える）
+
+```ruby
+# lib/clamp.rb
+def clamp(x, lo, hi)
+  if x < lo
+    lo
+  elsif x > hi
+    hi
+  else
+    x
+  end
+end
+
+puts clamp(5, 0, 10)
+puts clamp(-3, 0, 10)
+puts clamp(42, 0, 10)
+```
+
+```sh
+gem install spinelean                      # Gemfile に `gem "spinelean"` を書いて `bundle install` でもよい
+export CRUBY=/path/to/ruby SPINEL=/path/to/spinel
+
+mkdir my-proofs && cd my-proofs && git init
+spinelean init                             # lakefile.toml・lean-toolchain・spinelean.txt・.gitignore を作る
+mkdir lib && $EDITOR lib/clamp.rb            # ふつうの Ruby を書く（上の Clamp の例のようなもの）
+
+spinelean check lib/clamp.rb                 # 対応するサブセットに入っているか
+spinelean add lib/clamp.rb Clamp               # Proofs/Gen/Clamp.lean と Proofs/Specs/Clamp.lean を作り、プログラム全体の出力を証明する
+$EDITOR Proofs/Specs/Clamp.lean              # 見出しの下に自分の定理を書く
+spinelean verify                           # 生成物の一致・lake build・公理の検査・CRuby/Spinel/意味論の差分実行
+```
+
+Bundler を使うときは、各コマンドの前に `bundle exec` を付ける。コマンドは `spinelean.txt` があるディレクトリ で実行する。
+
+知っておくこと:
+
+- **最初の Lean のビルドは遅い。** `spinelean add`（と `verify`）は `lake` を呼び、spinelean の Lean の部分を取得して意味論全体をコンパイルする。最初は数十分かかり、2回目以降は変わった所だけをビルドし直す。
+- **gem と Lean の部分は同じリリースで使う。** `spinelean init` は、`lakefile.toml` の Lean の部分を gem の版のタグ（`v<版>`）のコミットに固定する。2つが違うとコマンドが止まるので、上げるときは両方いっしょに上げる（`Gemfile` の版と `rev` を変え、`lake update spinelean` を流す）。
+- **重いプログラム。** `add` はプログラム全体の出力を Lean のカーネルで評価して証明する。呼び出しやループの回数が多いプログラム（たとえば `fib(20)`）ではメモリが足りなくなることがあり、そのときは変更を元に戻して `--by-spec` を案内する。`SPINELEAN_LEAN_MEMORY` と `SPINELEAN_LEAN_TIMEOUT` を上げて試してもよい。
+- **gem に入っているのは CLI だけ。** Lean の意味論は gem ではなく Lake の git 依存から来る。
+
+### このリポジトリの clone で使う
+
+以下のコマンドは、このリポジトリの checkout で `tests/programs/` と `lean/SpinelSem/` を対象に動かす。
+
+#### 前提環境
 
 - **Lean 4**（[`lean/lean-toolchain`](lean/lean-toolchain) でバージョンを固定、`elan` で管理。Mathlib 不要）
 - **CRuby**（Prism 同梱版。CRuby 4.0.4 で検証済み）
 - **[Spinel](https://github.com/matz/spinel)** バイナリ
 
-### セットアップと最初の実行
+#### セットアップと最初の実行
 
 ```sh
 # 1. CRuby と Spinel のバイナリを環境変数で指定する
