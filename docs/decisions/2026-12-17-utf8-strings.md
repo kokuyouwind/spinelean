@@ -65,11 +65,32 @@ A の外（ASCII-8BIT・正しくないバイト列・`CompatibilityError`）は
 6. 強めた定理: `Specs/Palindrome.lean` の `reverse_rb_utf8`・`palindrome_rb_utf8`（ASCII の前提なし）。
    元の `reverse_rb`・`palindrome_rb` は主張を変えずに系として残した（証明は新しい定理を呼ぶ1行）
 
-差分テストの結果（`make utf8-check`）: 220 個の式のうち、読めない 14、意味論が CRuby と一致 114、意味論の対象外 92、意味論が違う 0。
+差分テストの結果（`make utf8-check`）: 220 個の式のうち、読めない 14、意味論が CRuby と一致 110、意味論の対象外 96、意味論が違う 0（Spinel が CRuby と違ったのは `"あz".succ` の1つで、意味論はそれを対象外にしている）。
 
 ### 既存の証明への影響（測った値）
 
-<!-- MEASURE -->
+`lake build` の全体（2213 のジョブ、`lean/SpinelSem/` の定理と補題 7357 個）を流し直して測った。
+
+- **書き直しが要ったのは 2 個（約 0.03%）**。どちらも1文字の String の Range（`("a".."e")`）で、両端が ASCII の前提を足した
+  - `StringRangeLemmas.strWalkInit_chr`（補題）: 前提 `ha`・`hb` を足し、証明の `simp` に渡した（1行）
+  - `Specs/StringRangeSpec.letters_call`（仕様の定理）: 前提 `hy : y.toNat < 128` を足した（`x ≤ y` なので `x` の前提は従う）。
+    **定理の主張を弱める変更なので、ユーザーの承認が要る**（下の「主張の変更」）
+- ほかの定理は1つも変えずに通った。理由は2つ
+  - 文字の操作（`length`・`[]`・`reverse`・`+`・`==`・`<=>`）は、Lean の文字の並びの操作のままで UTF-8 の CRuby と同じなので、定義を変えていない
+  - それまでの段階が、ASCII を前提にした操作のほとんどに `isAscii` の検査をすでに入れていた（`isAscii` は 52 個のファイルに 195 回）。
+    検査を残したまま、検査の外にあった `succ` と Range の2つを足しただけなので、ASCII の文字列についての計算は変わらない
+- `bytesize`・`getbyte`・`ascii_only?` の定義は変えたが、これらについての既存の補題はなかった。橋渡しの補題 `utf8ByteSize_of_ascii` を足した
+- 強めた定理（`reverse_rb_utf8`・`palindrome_rb_utf8`）は、元の証明の `denoteArgs_str hs` を `denoteArgs_str_utf8` に変えただけで通った
+
+ユーザーの案の「ASCII の文字列を前提に置く」形は、この結果では新しい仕組みとしては要らない。前提が要るのは、意味論が ASCII でない文字を
+対象外にした操作（`succ`・1文字の Range、今後の段階でも残すもの）についての定理だけで、それは既存の `isAscii` で書ける。
+
+### 主張の変更
+
+`letters_call` に前提 `hy : y.toNat < 128` を足した（弱める変更）。変更前の主張は、ASCII でない1文字どうしの Range も文字の番号で進むと
+述べていたが、それは CRuby と違う（CRuby は両端が1バイトのときだけ文字の番号で進み、ほかは `succ` で進む。`("\u07FF".."\u0801")` は
+`"\u07FF"` のあとに `"\x01"` のような文字が続く。ランダムな 2000 組のうち 117 組が文字の番号の並びと違った）。変更前は
+リテラルが ASCII だけだったので、ASCII でない文字の Range は Ruby のプログラムからは作れず、表に出なかった。
 
 ## 本実装の段階の切り方（案）
 

@@ -67,8 +67,10 @@ theorem strSendMore_bytesize (s : String) : strSendMore s "bytesize" [] = .ok (.
   simp [strSendMore, strUtf8Names]
 
 example : strSendMore "héllo日本" "bytesize" [] = .ok (.int 12) := by
-  rw [strSendMore_bytesize]; decide
+  rw [strSendMore_bytesize, show "héllo日本".utf8ByteSize = 12 by decide]; rfl
 
-example : evalSend .cruby (.str "héllo日本") "length" [] = .ok (.int 7) := by decide
+example : evalSend .cruby (.str "héllo日本") "length" [] = .ok (.int 7) := by
+  rw [show evalSend .cruby (.str "héllo日本") "length" [] = .ok (.int "héllo日本".length) from rfl,
+    show "héllo日本".length = 7 by decide]; rfl
 
 end SpinelSem
