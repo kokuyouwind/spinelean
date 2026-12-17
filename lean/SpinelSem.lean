@@ -138,6 +138,7 @@ import SpinelSem.GenRangeError
 import SpinelSem.GroupHashLemmas
 import SpinelSem.GroupTallyEnumLemmas
 import SpinelSem.HashEachDeleteLemmas
+import SpinelSem.HashEachRaiseLemmas
 import SpinelSem.HashEnumRevLemmas
 import SpinelSem.HashEqLemmas
 import SpinelSem.HashEwiConsCarryLemmas
