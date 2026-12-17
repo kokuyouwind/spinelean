@@ -13,7 +13,7 @@ docs/decisions/2026-12-17-utf8-strings.md
 ## 主張の変更
 
 `Specs/StringRangeSpec.letters_call` に前提 `hy : y.toNat < 128` を、補題 `strWalkInit_chr` に両端が ASCII の前提を足した（弱める変更。
-ユーザーの承認待ち）。凍結した主張（`Correct.lean`）は変えていない。
+2026-12-17 にユーザーが承認）。凍結した主張（`Correct.lean`）は変えていない。
 
 ## 意味論の範囲
 
