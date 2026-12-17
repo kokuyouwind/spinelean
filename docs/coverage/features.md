@@ -6,8 +6,8 @@
 
 | | 割合 | | 🟢 | 🟡 | 🔴 | ⚪ |
 | --- | ---: | --- | ---: | ---: | ---: | ---: |
-| 文法要素 | 79.3% | `████████░░` | 67 | 0 | 18 | 2 |
-| クラスとメソッド | 88.5% | `█████████░` | 1091 | 19 | 131 | 157 |
+| 文法要素 | 83.9% | `████████░░` | 71 | 0 | 14 | 2 |
+| クラスとメソッド | 95.1% | `██████████` | 1169 | 22 | 50 | 157 |
 
 ## 文法要素
 
@@ -18,7 +18,7 @@
 | ブロック | 85.7% | `█████████░` | 6 | 0 | 1 | 0 |
 | ブロックのメソッド | 100.0% | `██████████` | 13 | 0 | 0 | 0 |
 | 例外 | 100.0% | `██████████` | 4 | 0 | 0 | 0 |
-| 型 | 58.3% | `██████░░░░` | 14 | 0 | 10 | 1 |
+| 型 | 75.0% | `████████░░` | 18 | 0 | 6 | 1 |
 | 表示 | 50.0% | `█████░░░░░` | 1 | 0 | 1 | 0 |
 | グローバル変数 | 100.0% | `██████████` | 1 | 0 | 0 | 0 |
 | 文字列 | 100.0% | `██████████` | 4 | 0 | 0 | 0 |
@@ -107,7 +107,7 @@
 
 </details>
 
-<details><summary><b>型</b> 58.3% <code>██████░░░░</code></summary>
+<details><summary><b>型</b> 75.0% <code>████████░░</code></summary>
 
 | 項目 | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -123,17 +123,17 @@
 | Bigint（自動の多倍長） | 🔴 未 | 0 / 1 | RangeError |
 | nil になりうるオブジェクト（連結リストなど） | 🟢 済 | 1 / 1 |  |
 | Time | 🔴 未 | 0 / 1 | constant method Time.now |
-| StringIO | 🔴 未 | 0 / 1 | Kernel のメソッド `require` は spinelean の Ruby にありません |
+| StringIO | 🟢 済 | 1 / 1 |  |
 | File | 🔴 未 | 0 / 1 | constant method File.write |
 | Regexp | 🟢 済 | 1 / 1 |  |
 | MatchData | 🟢 済 | 1 / 1 |  |
 | Complex | 🟢 済 | 1 / 1 |  |
 | Rational | 🟢 済 | 1 / 1 |  |
-| Set | 🔴 未 | 0 / 1 | Kernel のメソッド `require` は spinelean の Ruby にありません |
+| Set | 🟢 済 | 1 / 1 |  |
 | Fiber | 🔴 未 | 0 / 1 | block on a constant |
 | Thread | 🔴 未 | 0 / 1 | block on a constant |
-| Mutex | 🔴 未 | 0 / 1 | Mutex.new on a built-in class |
-| Queue / SizedQueue | 🔴 未 | 0 / 1 | Queue.new on a built-in class |
+| Mutex | 🟢 済 | 1 / 1 |  |
+| Queue / SizedQueue | 🟢 済 | 1 / 1 |  |
 | ConditionVariable | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | Marshal | 🔴 未 | 0 / 1 | constant method Marshal.dump |
 
@@ -221,11 +221,11 @@
 | Rational | 98.4% | `██████████` | 58 | 1 | 0 | 3 |
 | Set | 99.2% | `██████████` | 105 | 1 | 0 | 3 |
 | Time | 92.6% | `█████████░` | 58 | 0 | 3 | 8 |
-| StringIO | 0.0% | `░░░░░░░░░░` | 0 | 0 | 78 | 30 |
+| StringIO | 93.5% | `█████████░` | 72 | 3 | 3 | 30 |
 | Math | 37.5% | `████░░░░░░` | 8 | 0 | 15 | 3 |
 | Marshal | 0.0% | `░░░░░░░░░░` | 0 | 0 | 2 | 0 |
-| Mutex | 0.0% | `░░░░░░░░░░` | 0 | 0 | 4 | 3 |
-| Queue | 0.0% | `░░░░░░░░░░` | 0 | 0 | 2 | 12 |
+| Mutex | 100.0% | `██████████` | 4 | 0 | 0 | 3 |
+| Queue | 100.0% | `██████████` | 2 | 0 | 0 | 12 |
 | ConditionVariable | — | `░░░░░░░░░░` | 0 | 0 | 0 | 4 |
 | Fiber | 0.0% | `░░░░░░░░░░` | 0 | 0 | 2 | 8 |
 | Thread | 0.0% | `░░░░░░░░░░` | 0 | 0 | 8 | 24 |
@@ -1565,118 +1565,118 @@
 
 </details>
 
-<details><summary><b>StringIO</b> 0.0% <code>░░░░░░░░░░</code></summary>
+<details><summary><b>StringIO</b> 93.5% <code>█████████░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
 | `<<` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `all?` | 🔴 未 | 0 / 3 | `p(x.all?)` Kernel のメソッド `require` は spinelean の Ruby にありません |
-| `any?` | 🔴 未 | 0 / 3 | `p(x.any?)` Kernel のメソッド `require` は spinelean の Ruby にありません |
+| `all?` | 🟢 済 | 3 / 3 |  |
+| `any?` | 🟢 済 | 3 / 3 |  |
 | `binmode` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `chunk` | 🔴 未 | 0 / 1 | `p((x.chunk { \|v\| v }).to_a)` Kernel のメソッド `require` は spinelean の Ruby にありません |
+| `chunk` | 🟢 済 | 1 / 1 |  |
 | `chunk_while` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `close` | 🔴 未 | 0 / 1 | `p(x.close)` Kernel のメソッド `require` は spinelean の Ruby にありません |
+| `close` | 🟢 済 | 1 / 1 |  |
 | `close_read` | ⚪ Spinel で動かず | 0 / 0 | `p(x.close_read)` Spinel: NoMethodError |
 | `close_write` | ⚪ Spinel で動かず | 0 / 0 | `p(x.close_write)` Spinel: NoMethodError |
-| `closed?` | 🔴 未 | 0 / 1 | `p(x.closed?)` Kernel のメソッド `require` は spinelean の Ruby にありません |
+| `closed?` | 🟢 済 | 1 / 1 |  |
 | `closed_read?` | ⚪ Spinel で動かず | 0 / 0 | `p(x.closed_read?)` Spinel: NoMethodError |
 | `closed_write?` | ⚪ Spinel で動かず | 0 / 0 | `p(x.closed_write?)` Spinel: NoMethodError |
-| `collect` | 🔴 未 | 0 / 1 | `p(x.collect { \|v\| v })` Kernel のメソッド `require` は spinelean の Ruby にありません |
-| `collect_concat` | 🔴 未 | 0 / 1 | `p(x.collect_concat { \|v\| v })` Kernel のメソッド `require` は spinelean の Ruby にありません |
-| `compact` | 🔴 未 | 0 / 1 | `p(x.compact)` Kernel のメソッド `require` は spinelean の Ruby にありません |
-| `count` | 🔴 未 | 0 / 3 | `p(x.count)` Kernel のメソッド `require` は spinelean の Ruby にありません |
-| `cycle` | 🔴 未 | 0 / 2 | `p((x.cycle(2)).to_a)` Kernel のメソッド `require` は spinelean の Ruby にありません |
-| `detect` | 🔴 未 | 0 / 1 | `p(x.detect { \|v\| v })` Kernel のメソッド `require` は spinelean の Ruby にありません |
-| `drop` | 🔴 未 | 0 / 1 | `p(x.drop(2))` Kernel のメソッド `require` は spinelean の Ruby にありません |
-| `drop_while` | 🔴 未 | 0 / 1 | `p(x.drop_while { \|v\| v })` Kernel のメソッド `require` は spinelean の Ruby にありません |
+| `collect` | 🟢 済 | 1 / 1 |  |
+| `collect_concat` | 🟢 済 | 1 / 1 |  |
+| `compact` | 🟢 済 | 1 / 1 |  |
+| `count` | 🟢 済 | 3 / 3 |  |
+| `cycle` | 🟢 済 | 2 / 2 |  |
+| `detect` | 🟢 済 | 1 / 1 |  |
+| `drop` | 🟢 済 | 1 / 1 |  |
+| `drop_while` | 🟢 済 | 1 / 1 |  |
 | `each` | ⚪ Spinel で動かず | 0 / 0 | `p((x.each("ab")).to_a)` Spinel: LocalJumpError |
 | `each_byte` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `each_char` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `each_codepoint` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `each_cons` | 🔴 未 | 0 / 1 | `p((x.each_cons(2)).to_a)` Kernel のメソッド `require` は spinelean の Ruby にありません |
+| `each_cons` | 🟢 済 | 1 / 1 |  |
 | `each_entry` | ⚪ Spinel で動かず | 0 / 0 | `p((x.each_entry("ab")).to_a)` Spinel: NoMethodError |
 | `each_line` | ⚪ Spinel で動かず | 0 / 0 | `p((x.each_line("ab")).to_a)` Spinel: LocalJumpError |
-| `each_slice` | 🔴 未 | 0 / 1 | `p((x.each_slice(2)).to_a)` Kernel のメソッド `require` は spinelean の Ruby にありません |
+| `each_slice` | 🟢 済 | 1 / 1 |  |
 | `each_with_index` | ⚪ Spinel で動かず | 0 / 0 | `p((x.each_with_index("ab")).to_a)` Spinel: NoMethodError |
-| `each_with_object` | 🔴 未 | 0 / 2 | `p((x.each_with_object("ab")).to_a)` Kernel のメソッド `require` は spinelean の Ruby にありません |
-| `entries` | 🔴 未 | 0 / 1 | `p(x.entries)` Kernel のメソッド `require` は spinelean の Ruby にありません |
-| `eof` | 🔴 未 | 0 / 1 | `p(x.eof)` Kernel のメソッド `require` は spinelean の Ruby にありません |
-| `eof?` | 🔴 未 | 0 / 1 | `p(x.eof?)` Kernel のメソッド `require` は spinelean の Ruby にありません |
+| `each_with_object` | 🟢 済 | 2 / 2 |  |
+| `entries` | 🟢 済 | 1 / 1 |  |
+| `eof` | 🟢 済 | 1 / 1 |  |
+| `eof?` | 🟢 済 | 1 / 1 |  |
 | `external_encoding` | ⚪ Spinel で動かず | 0 / 0 | `p(x.external_encoding)` Spinel: NoMethodError |
 | `fileno` | ⚪ Spinel で動かず | 0 / 0 | `p(x.fileno)` Spinel: 出力が CRuby と違う |
-| `filter` | 🔴 未 | 0 / 1 | `p(x.filter { \|v\| v })` Kernel のメソッド `require` は spinelean の Ruby にありません |
-| `filter_map` | 🔴 未 | 0 / 1 | `p(x.filter_map { \|v\| v })` Kernel のメソッド `require` は spinelean の Ruby にありません |
-| `find` | 🔴 未 | 0 / 1 | `p(x.find { \|v\| v })` Kernel のメソッド `require` は spinelean の Ruby にありません |
-| `find_all` | 🔴 未 | 0 / 1 | `p(x.find_all { \|v\| v })` Kernel のメソッド `require` は spinelean の Ruby にありません |
-| `find_index` | 🔴 未 | 0 / 1 | `p(x.find_index { \|v\| v })` Kernel のメソッド `require` は spinelean の Ruby にありません |
-| `first` | 🔴 未 | 0 / 2 | `p(x.first)` Kernel のメソッド `require` は spinelean の Ruby にありません |
-| `flat_map` | 🔴 未 | 0 / 1 | `p(x.flat_map { \|v\| v })` Kernel のメソッド `require` は spinelean の Ruby にありません |
+| `filter` | 🟢 済 | 1 / 1 |  |
+| `filter_map` | 🟢 済 | 1 / 1 |  |
+| `find` | 🟢 済 | 1 / 1 |  |
+| `find_all` | 🟢 済 | 1 / 1 |  |
+| `find_index` | 🟢 済 | 1 / 1 |  |
+| `first` | 🟢 済 | 2 / 2 |  |
+| `flat_map` | 🟢 済 | 1 / 1 |  |
 | `flush` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `fsync` | 🔴 未 | 0 / 1 | `p(x.fsync)` Kernel のメソッド `require` は spinelean の Ruby にありません |
-| `getbyte` | 🔴 未 | 0 / 1 | `p(x.getbyte)` Kernel のメソッド `require` は spinelean の Ruby にありません |
-| `getc` | 🔴 未 | 0 / 1 | `p(x.getc)` Kernel のメソッド `require` は spinelean の Ruby にありません |
-| `gets` | 🔴 未 | 0 / 2 | `p(x.gets)` Kernel のメソッド `require` は spinelean の Ruby にありません |
-| `grep` | 🔴 未 | 0 / 1 | `p(x.grep("ab"))` Kernel のメソッド `require` は spinelean の Ruby にありません |
-| `grep_v` | 🔴 未 | 0 / 2 | `p(x.grep_v("ab"))` Kernel のメソッド `require` は spinelean の Ruby にありません |
-| `group_by` | 🔴 未 | 0 / 1 | `p(x.group_by { \|v\| v })` Kernel のメソッド `require` は spinelean の Ruby にありません |
-| `include?` | 🔴 未 | 0 / 1 | `p(x.include?("ab"))` Kernel のメソッド `require` は spinelean の Ruby にありません |
-| `inject` | 🔴 未 | 0 / 2 | `p(x.inject("ab"))` Kernel のメソッド `require` は spinelean の Ruby にありません |
+| `fsync` | 🟢 済 | 1 / 1 |  |
+| `getbyte` | 🟢 済 | 1 / 1 |  |
+| `getc` | 🟢 済 | 1 / 1 |  |
+| `gets` | 🟢 済 | 2 / 2 |  |
+| `grep` | 🔴 未 | 0 / 1 | `p(x.grep("ab"))` 意味論の対象外 |
+| `grep_v` | 🔴 未 | 0 / 2 | `p(x.grep_v("ab"))` 意味論の対象外 |
+| `group_by` | 🟢 済 | 1 / 1 |  |
+| `include?` | 🟢 済 | 1 / 1 |  |
+| `inject` | 🟡 一部 | 1 / 2 | `p(x.inject("ab"))` 意味論の対象外 |
 | `internal_encoding` | ⚪ Spinel で動かず | 0 / 0 | `p(x.internal_encoding)` Spinel: NoMethodError |
-| `isatty` | 🔴 未 | 0 / 1 | `p(x.isatty)` Kernel のメソッド `require` は spinelean の Ruby にありません |
-| `lazy` | 🔴 未 | 0 / 1 | `p((x.lazy).to_a)` Kernel のメソッド `require` は spinelean の Ruby にありません |
-| `length` | 🔴 未 | 0 / 1 | `p(x.length)` Kernel のメソッド `require` は spinelean の Ruby にありません |
-| `lineno` | 🔴 未 | 0 / 1 | `p(x.lineno)` Kernel のメソッド `require` は spinelean の Ruby にありません |
+| `isatty` | 🟢 済 | 1 / 1 |  |
+| `lazy` | 🔴 未 | 0 / 1 | `p((x.lazy).to_a)` 意味論の対象外 |
+| `length` | 🟢 済 | 1 / 1 |  |
+| `lineno` | 🟢 済 | 1 / 1 |  |
 | `lineno=` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `map` | 🔴 未 | 0 / 1 | `p(x.map { \|v\| v })` Kernel のメソッド `require` は spinelean の Ruby にありません |
-| `max` | 🔴 未 | 0 / 2 | `p(x.max)` Kernel のメソッド `require` は spinelean の Ruby にありません |
-| `max_by` | 🔴 未 | 0 / 2 | `p((x.max_by(2)).to_a)` Kernel のメソッド `require` は spinelean の Ruby にありません |
-| `member?` | 🔴 未 | 0 / 1 | `p(x.member?("ab"))` Kernel のメソッド `require` は spinelean の Ruby にありません |
-| `min` | 🔴 未 | 0 / 2 | `p(x.min)` Kernel のメソッド `require` は spinelean の Ruby にありません |
-| `min_by` | 🔴 未 | 0 / 2 | `p((x.min_by(2)).to_a)` Kernel のメソッド `require` は spinelean の Ruby にありません |
+| `map` | 🟢 済 | 1 / 1 |  |
+| `max` | 🟢 済 | 2 / 2 |  |
+| `max_by` | 🟢 済 | 2 / 2 |  |
+| `member?` | 🟢 済 | 1 / 1 |  |
+| `min` | 🟢 済 | 2 / 2 |  |
+| `min_by` | 🟢 済 | 2 / 2 |  |
 | `minmax` | ⚪ Spinel で動かず | 0 / 0 | `p(x.minmax)` Spinel: NoMethodError |
-| `minmax_by` | 🔴 未 | 0 / 1 | `p(x.minmax_by { \|v\| v })` Kernel のメソッド `require` は spinelean の Ruby にありません |
-| `none?` | 🔴 未 | 0 / 3 | `p(x.none?)` Kernel のメソッド `require` は spinelean の Ruby にありません |
-| `one?` | 🔴 未 | 0 / 3 | `p(x.one?)` Kernel のメソッド `require` は spinelean の Ruby にありません |
-| `partition` | 🔴 未 | 0 / 1 | `p(x.partition { \|v\| v })` Kernel のメソッド `require` は spinelean の Ruby にありません |
+| `minmax_by` | 🟢 済 | 1 / 1 |  |
+| `none?` | 🟢 済 | 3 / 3 |  |
+| `one?` | 🟢 済 | 3 / 3 |  |
+| `partition` | 🟢 済 | 1 / 1 |  |
 | `pid` | ⚪ Spinel で動かず | 0 / 0 | `p(x.pid)` Spinel: 出力が CRuby と違う |
-| `pos` | 🔴 未 | 0 / 1 | `p(x.pos)` Kernel のメソッド `require` は spinelean の Ruby にありません |
+| `pos` | 🟢 済 | 1 / 1 |  |
 | `pos=` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `putc` | 🔴 未 | 0 / 1 | `p(x.putc("ab"))` Kernel のメソッド `require` は spinelean の Ruby にありません |
-| `read` | 🔴 未 | 0 / 2 | `p(x.read)` Kernel のメソッド `require` は spinelean の Ruby にありません |
-| `readbyte` | 🔴 未 | 0 / 1 | `p(x.readbyte)` Kernel のメソッド `require` は spinelean の Ruby にありません |
-| `readchar` | 🔴 未 | 0 / 1 | `p(x.readchar)` Kernel のメソッド `require` は spinelean の Ruby にありません |
-| `readline` | 🔴 未 | 0 / 2 | `p(x.readline)` Kernel のメソッド `require` は spinelean の Ruby にありません |
-| `readlines` | 🔴 未 | 0 / 2 | `p(x.readlines)` Kernel のメソッド `require` は spinelean の Ruby にありません |
-| `reduce` | 🔴 未 | 0 / 2 | `p(x.reduce("ab"))` Kernel のメソッド `require` は spinelean の Ruby にありません |
-| `reject` | 🔴 未 | 0 / 1 | `p(x.reject { \|v\| v })` Kernel のメソッド `require` は spinelean の Ruby にありません |
+| `putc` | 🟢 済 | 1 / 1 |  |
+| `read` | 🟢 済 | 2 / 2 |  |
+| `readbyte` | 🟢 済 | 1 / 1 |  |
+| `readchar` | 🟢 済 | 1 / 1 |  |
+| `readline` | 🟢 済 | 2 / 2 |  |
+| `readlines` | 🟢 済 | 2 / 2 |  |
+| `reduce` | 🟡 一部 | 1 / 2 | `p(x.reduce("ab"))` 意味論の対象外 |
+| `reject` | 🟢 済 | 1 / 1 |  |
 | `reopen` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `reverse_each` | ⚪ Spinel で動かず | 0 / 0 | `p((x.reverse_each("ab")).to_a)` Spinel: ArgumentError |
-| `rewind` | 🔴 未 | 0 / 1 | `p(x.rewind)` Kernel のメソッド `require` は spinelean の Ruby にありません |
-| `seek` | 🔴 未 | 0 / 2 | `p(x.seek(2))` Kernel のメソッド `require` は spinelean の Ruby にありません |
-| `select` | 🔴 未 | 0 / 1 | `p(x.select { \|v\| v })` Kernel のメソッド `require` は spinelean の Ruby にありません |
+| `rewind` | 🟢 済 | 1 / 1 |  |
+| `seek` | 🟡 一部 | 1 / 2 | `p(x.seek(2, 1))` ArgumentError |
+| `select` | 🟢 済 | 1 / 1 |  |
 | `set_encoding` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `size` | 🔴 未 | 0 / 1 | `p(x.size)` Kernel のメソッド `require` は spinelean の Ruby にありません |
-| `slice_after` | 🔴 未 | 0 / 2 | `p((x.slice_after("ab")).to_a)` Kernel のメソッド `require` は spinelean の Ruby にありません |
-| `slice_before` | 🔴 未 | 0 / 2 | `p((x.slice_before("ab")).to_a)` Kernel のメソッド `require` は spinelean の Ruby にありません |
+| `size` | 🟢 済 | 1 / 1 |  |
+| `slice_after` | 🟢 済 | 2 / 2 |  |
+| `slice_before` | 🟢 済 | 2 / 2 |  |
 | `slice_when` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `sort` | 🔴 未 | 0 / 1 | `p(x.sort)` Kernel のメソッド `require` は spinelean の Ruby にありません |
-| `sort_by` | 🔴 未 | 0 / 1 | `p(x.sort_by { \|v\| v })` Kernel のメソッド `require` は spinelean の Ruby にありません |
-| `string` | 🔴 未 | 0 / 1 | `p(x.string)` Kernel のメソッド `require` は spinelean の Ruby にありません |
+| `sort` | 🟢 済 | 1 / 1 |  |
+| `sort_by` | 🟢 済 | 1 / 1 |  |
+| `string` | 🟢 済 | 1 / 1 |  |
 | `string=` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `sum` | 🔴 未 | 0 / 2 | `p(x.sum("ab"))` Kernel のメソッド `require` は spinelean の Ruby にありません |
-| `sync` | 🔴 未 | 0 / 1 | `p(x.sync)` Kernel のメソッド `require` は spinelean の Ruby にありません |
+| `sum` | 🟢 済 | 2 / 2 |  |
+| `sync` | 🟢 済 | 1 / 1 |  |
 | `sync=` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `take` | 🔴 未 | 0 / 1 | `p(x.take(2))` Kernel のメソッド `require` は spinelean の Ruby にありません |
-| `take_while` | 🔴 未 | 0 / 1 | `p(x.take_while { \|v\| v })` Kernel のメソッド `require` は spinelean の Ruby にありません |
-| `tally` | 🔴 未 | 0 / 1 | `p(x.tally)` Kernel のメソッド `require` は spinelean の Ruby にありません |
-| `tell` | 🔴 未 | 0 / 1 | `p(x.tell)` Kernel のメソッド `require` は spinelean の Ruby にありません |
-| `to_a` | 🔴 未 | 0 / 1 | `p(x.to_a)` Kernel のメソッド `require` は spinelean の Ruby にありません |
-| `to_h` | 🔴 未 | 0 / 1 | `p(x.to_h { \|v\| [v, v] })` Kernel のメソッド `require` は spinelean の Ruby にありません |
-| `truncate` | 🔴 未 | 0 / 1 | `p(x.truncate(2))` Kernel のメソッド `require` は spinelean の Ruby にありません |
-| `tty?` | 🔴 未 | 0 / 1 | `p(x.tty?)` Kernel のメソッド `require` は spinelean の Ruby にありません |
+| `take` | 🟢 済 | 1 / 1 |  |
+| `take_while` | 🟢 済 | 1 / 1 |  |
+| `tally` | 🟢 済 | 1 / 1 |  |
+| `tell` | 🟢 済 | 1 / 1 |  |
+| `to_a` | 🟢 済 | 1 / 1 |  |
+| `to_h` | 🟢 済 | 1 / 1 |  |
+| `truncate` | 🟢 済 | 1 / 1 |  |
+| `tty?` | 🟢 済 | 1 / 1 |  |
 | `ungetbyte` | ⚪ Spinel で動かず | 0 / 0 | `p(x.ungetbyte("ab"))` Spinel: NoMethodError |
 | `ungetc` | ⚪ Spinel で動かず | 0 / 0 | `p(x.ungetc("ab"))` Spinel: NoMethodError |
-| `uniq` | 🔴 未 | 0 / 2 | `p(x.uniq)` Kernel のメソッド `require` は spinelean の Ruby にありません |
+| `uniq` | 🟢 済 | 2 / 2 |  |
 
 </details>
 
@@ -1722,34 +1722,34 @@
 
 </details>
 
-<details><summary><b>Mutex</b> 0.0% <code>░░░░░░░░░░</code></summary>
+<details><summary><b>Mutex</b> 100.0% <code>██████████</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
 | `lock` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `locked?` | 🔴 未 | 0 / 1 | `p(x.locked?)` Mutex.new on a built-in class |
-| `owned?` | 🔴 未 | 0 / 1 | `p(x.owned?)` Mutex.new on a built-in class |
+| `locked?` | 🟢 済 | 1 / 1 |  |
+| `owned?` | 🟢 済 | 1 / 1 |  |
 | `sleep` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `synchronize` | 🔴 未 | 0 / 1 | `p(x.synchronize { \|v\| v })` Mutex.new on a built-in class |
-| `try_lock` | 🔴 未 | 0 / 1 | `p(x.try_lock)` Mutex.new on a built-in class |
+| `synchronize` | 🟢 済 | 1 / 1 |  |
+| `try_lock` | 🟢 済 | 1 / 1 |  |
 | `unlock` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 
 </details>
 
-<details><summary><b>Queue</b> 0.0% <code>░░░░░░░░░░</code></summary>
+<details><summary><b>Queue</b> 100.0% <code>██████████</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
 | `<<` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `clear` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `close` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `closed?` | 🔴 未 | 0 / 1 | `p(x.closed?)` Queue.new on a built-in class |
+| `closed?` | 🟢 済 | 1 / 1 |  |
 | `deq` | ⚪ Spinel で動かず | 0 / 0 | `p(x.deq)` Spinel: ThreadError |
 | `empty?` | ⚪ Spinel で動かず | 0 / 0 | `p(x.empty?)` Spinel: 出力が CRuby と違う |
 | `enq` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `length` | ⚪ Spinel で動かず | 0 / 0 | `p(x.length)` Spinel: 出力が CRuby と違う |
 | `marshal_dump` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `num_waiting` | 🔴 未 | 0 / 1 | `p(x.num_waiting)` Queue.new on a built-in class |
+| `num_waiting` | 🟢 済 | 1 / 1 |  |
 | `pop` | ⚪ Spinel で動かず | 0 / 0 | `p(x.pop)` Spinel: ThreadError |
 | `push` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `shift` | ⚪ Spinel で動かず | 0 / 0 | `p(x.shift)` Spinel: ThreadError |

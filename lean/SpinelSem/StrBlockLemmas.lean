@@ -57,13 +57,62 @@ theorem blockSendO_str_gsub (s t : String) :
 
 end Send
 
+/-! ## UTF-8 のバイト（docs/decisions/2026-12-17-utf8-mutable.md） -/
+
+/-- 番号が 128 より小さい文字の UTF-8 は、その番号の1バイト。 -/
+theorem utf8EncodeChar_ascii {c : Char} (h : c.toNat < 128) :
+    (String.utf8EncodeChar c).map (·.toNat) = [c.toNat] := by
+  have h' : c.val.toNat ≤ 0x7f := by
+    have : c.toNat = c.val.toNat := rfl
+    omega
+  simp only [String.utf8EncodeChar, h', ite_true, List.map_cons, List.map_nil, List.cons.injEq, and_true]
+  show (UInt8.ofNat c.val.toNat).toNat = c.toNat
+  simp only [UInt8.toNat_ofNat']
+  show c.val.toNat % 2 ^ 8 = c.val.toNat
+  omega
+
+theorem utf8Encode_ascii : ∀ (l : List Char), l.all (·.toNat < 128) = true →
+    l.utf8Encode.data.toList.map (·.toNat) = l.map Char.toNat
+  | [], _ => by simp
+  | c :: l, h => by
+    simp only [List.all_cons, Bool.and_eq_true, decide_eq_true_eq] at h
+    rw [List.utf8Encode_cons, List.utf8Encode_singleton, ByteArray.toList_data_append, List.toList_data_toByteArray,
+      List.map_append, utf8Encode_ascii l h.2, utf8EncodeChar_ascii h.1]
+    rfl
+
+/-- ASCII の文字列の UTF-8 のバイトは、文字の番号の並び。 -/
+theorem strBytes_ascii {s : String} (h : isAscii s = true) : strBytes s = s.toList.map Char.toNat := by
+  rw [strBytes, String.toUTF8, ← String.utf8Encode_toList]
+  exact utf8Encode_ascii _ h
+
+theorem strByteVals_ascii {s : String} (h : isAscii s = true) :
+    strByteVals s = s.toList.map (fun c => .int c.toNat) := by
+  simp [strByteVals, strBytes_ascii h]
+
+theorem strBlockItems_each_byte_utf8 (s : String) : strBlockItems s "each_byte" [] = some (strByteVals s) := by
+  simp [strBlockItems]
+
+/-- `strBlockItems_each_byte_utf8` の ASCII の文字列の場合。 -/
 theorem strBlockItems_each_byte {s : String} (h : isAscii s = true) :
     strBlockItems s "each_byte" [] = some (s.toList.map (fun c => .int c.toNat)) := by
-  simp [strBlockItems, h]
+  rw [strBlockItems_each_byte_utf8, strByteVals_ascii h]
 
-theorem strBlockItems_each_line {s : String} (h : isAscii s = true) :
+theorem strBlockItems_each_codepoint (s : String) :
+    strBlockItems s "each_codepoint" [] = some (s.toList.map (fun c => .int c.toNat)) := by
+  simp [strBlockItems]
+
+theorem strBlockItems_each_line_utf8 (s : String) :
     strBlockItems s "each_line" [] = some ((charsLines s.toList).map (fun l => .str (String.ofList l))) := by
-  simp [strBlockItems, strLinesArg, h]
+  simp [strBlockItems, strLinesArg]
+
+/-- `strBlockItems_each_line_utf8` の ASCII の文字列の場合。 -/
+theorem strBlockItems_each_line {s : String} (_h : isAscii s = true) :
+    strBlockItems s "each_line" [] = some ((charsLines s.toList).map (fun l => .str (String.ofList l))) :=
+  strBlockItems_each_line_utf8 s
+
+theorem strBlockItems_scan_utf8 (s t : String) :
+    strBlockItems s "scan" [.str t] = some ((charsScan t.toList s.toList).map (.str ∘ String.ofList)) := by
+  simp [strBlockItems]
 
 /-! ## gsub のブロック -/
 
