@@ -32,7 +32,7 @@ jobs:
     runs-on: ubuntu-24.04  # setup-ruby has no CRuby 4.0.4 build for ubuntu-26.04
     timeout-minutes: 180
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: ruby/setup-ruby@v1
         with:
@@ -46,7 +46,7 @@ jobs:
 
       # lake rebuilds only what changed since the restored build (it compares content hashes)
       - name: Restore the Lean build
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: lean/.lake
           key: lean-${{ runner.os }}-${{ hashFiles('lean/lean-toolchain') }}-${{ github.sha }}
@@ -61,7 +61,7 @@ jobs:
       # (actions/cache saves only when the whole job succeeds)
       - name: Save the Lean build
         if: always() && steps.build.outcome != 'skipped' && steps.build.outcome != 'cancelled'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: lean/.lake
           key: lean-${{ runner.os }}-${{ hashFiles('lean/lean-toolchain') }}-${{ github.sha }}
@@ -83,7 +83,7 @@ jobs:
     runs-on: ubuntu-24.04  # setup-ruby has no CRuby 4.0.4 build for ubuntu-26.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: ruby/setup-ruby@v1
         with:
@@ -96,7 +96,7 @@ jobs:
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
 
       - name: Restore the Lean build
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: lean/.lake
           key: lean-${{ runner.os }}-${{ hashFiles('lean/lean-toolchain') }}-${{ github.sha }}
@@ -108,7 +108,7 @@ jobs:
 
       - name: Restore Spinel
         id: spinel-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/spinel
           key: spinel-${{ runner.os }}-${{ env.SPINEL_REV }}-ruby-${{ env.CRUBY_VERSION }}
