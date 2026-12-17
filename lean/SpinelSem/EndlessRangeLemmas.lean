@@ -87,7 +87,7 @@ theorem each_endless_stops {mode : IntMode} {blk : List Value → St → Outcome
   obtain ⟨e, s', h, hQ⟩ := blockLoop_endless_stops (nxt := frangeNext a .nil x) (f := fun i => .int (a + i))
     (frangeNext_endless a x) I Q N hstep bound 0 st (by omega) (by omega) h0
   refine ⟨e, s', ?_, hQ⟩
-  show stepMoreO blk bound (.frange (.int a) .nil x) "each" [] st = _
+  show stepMoreO mode blk bound (.frange (.int a) .nil x) "each" [] st = _
   simp only [stepMoreO, h]
   cases e <;> rfl
 

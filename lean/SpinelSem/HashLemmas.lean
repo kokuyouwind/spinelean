@@ -7,6 +7,7 @@ import SpinelSem.HeapLemmas
 docs/decisions/2026-12-01-hash.md。Hash はヒープに `HeapObj.hash 組 既定値 each の数` として置く。
 
 - `dispatch_hash`・`sendBlock_hash`: Hash へのメソッド呼び出しは組み込みのメソッド（`hashSendO`・`blockSendO`）
+- `hash_delete_int`: `h.delete(x)`（Integer のキー）
 - `hashLit_run`: `Hash.new(d)`（組のない Hash）はヒープの末尾に置く
 - `hash_get`・`hash_set`・`hash_key`: `h[k]`・`h[k] = v`・`h.key?(k)`
 - `each_hash_inv`: `h.each { |k, v| ... }` を、組ごとの不変条件で示す
@@ -32,6 +33,14 @@ theorem sendBlock_hash (call : Callee) (a : Nat) (f : String) (vs : List Value) 
     [hf : EnumBuiltin "Hash" f true] [hp : PairKeep blk f] :
     sendBlock call (.ref "Hash" a) f vs blk c st = blockSendO c.mode (fun ws s => blk.run ws c s) c.fuel (.ref "Hash" a) f vs st := by
   simp [sendBlock, blockDispatchO, hp.ok, hf.ok]
+
+/-- `h.delete(x)` で Integer のキー `x` の組を消す。消した組の値（なければ nil）を返す。 -/
+theorem hash_delete_int (call : Callee) (c : Ctx) {s : St} {a : Nat} {es : List (Value × Value)} {d : Value} {n : Nat}
+    (hg : hashGet s.heap a = some (es, d, n)) (x : Int) :
+    dispatch call (.ref "Hash" a) "delete" [.int x] c s =
+      (.ok ((hashLookup es (.int x)).getD .nil), s.setHeap a (.hash (hashErase es (.int x)) d n)) := by
+  rw [dispatch_hash]
+  simp [hashSendO, hg, hashKeyIn, hashKeyLike, hashKeyOk, isNaNKey]
 
 /-- 組のない Hash（`Hash.new(d)`）を作ると、ヒープの末尾に置く。 -/
 theorem hashLit_run (d : Value) :

@@ -25,7 +25,7 @@ open SpinelSem SpinelSem.FromRuby
 /-- **tests/programs/hash_map_delete.rb 全体の出力**（CRuby モードと Spinel モードで同じ） -/
 theorem program_output (m : IntMode) :
     ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel HashMapDelete.program =
-      { stdout := "[[1, 2], [3, 4]]\n[[5, 7], [6, 8]]\n[]\n[1, 3]\n[5, 6, 9]\n[[1, 2], [3, 4]]\n2\n3\n4\n20\n[110, 330, 550]\n{1 => 10, 3 => 30, 5 => 50}\n70\n{1 => 10, 2 => 20, 4 => 40}\n11\n{1 => 10, 2 => 20, 3 => 30}\n1\n{1 => 10, 2 => 20}\n[1, 3]\n{1 => 10, 3 => 30}\n2\n{1 => 10, 2 => 20}\n[3, 30]\n{1 => 10, 3 => 30, 4 => 40}\nfalse\n{1 => 10, 3 => 30}\n[10, 30]\n{1 => 10, 3 => 30}\n[3, 30]\n{1 => 10, 3 => 30}\n", error := none } := by
+      { stdout := "[[1, 2], [3, 4]]\n[[5, 7], [6, 8]]\n[]\n[1, 3]\n[5, 6, 9]\n[[1, 2], [3, 4]]\n2\n3\n4\n20\n2\n20\n[110, 330, 550]\n{1 => 10, 3 => 30, 5 => 50}\n70\n{1 => 10, 2 => 20, 4 => 40}\n11\n{1 => 10, 2 => 20, 3 => 30}\n1\n{1 => 10, 2 => 20}\n[1, 3]\n{1 => 10, 3 => 30}\n2\n{1 => 10, 2 => 20}\n[3, 30]\n{1 => 10, 3 => 30, 4 => 40}\nfalse\n{1 => 10, 3 => 30}\n[10, 30]\n{1 => 10, 3 => 30}\n[3, 30]\n{1 => 10, 3 => 30}\n3\n{1 => 10, 2 => 20}\n35\n{1 => 10, 2 => 20}\n", error := none } := by
   cases m
   · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
   · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
@@ -115,14 +115,6 @@ theorem hashErase_encP (cur : List (Int × Int)) (v : Int) :
     by_cases h : e.1 = v
     · simp [h, ih]
     · simp [h, ih]
-
-/-- `delete` で Integer のキーの組を消す。 -/
-theorem hash_delete_int (call : Callee) (c : Ctx) {s : St} {a : Nat} {es : List (Value × Value)} {d : Value} {n : Nat}
-    (hg : hashGet s.heap a = some (es, d, n)) (x : Int) :
-    dispatch call (.ref "Hash" a) "delete" [.int x] c s =
-      (.ok ((hashLookup es (.int x)).getD .nil), s.setHeap a (.hash (hashErase es (.int x)) d n)) := by
-  rw [dispatch_hash]
-  simp [hashSendO, hg, hashKeyIn, hashKeyLike, hashKeyOk, isNaNKey]
 
 theorem lookup_mem_of_nodup {cur : List (Int × Int)} (hnd : (cur.map Prod.fst).Nodup) {k w : Int}
     (h : (k, w) ∈ cur) : cur.lookup k = some w := by
@@ -737,5 +729,201 @@ theorem pairs_m_call (kk ha : Nat) (es : List (Int × Int)) (d : Value) (m : Nat
   simp only [hashIterSet, hq, St.setHeap]
   rw [hsh, hacc, pairsHeapM_set hal]
   simp [hso, HP, pairsHeapM_length, L]
+
+/-!
+### 組を分解するブロックで数える・足す `pair_count_m`・`pair_sum_m`
+
+`h.count { |(k, v)| h.delete(v); true }` と `h.sum { |(k, v)| h.delete(v); k }`。ブロックの引数は1つなので、`pairs_m` と同じく
+繰り返し（Enumerable の本体の `each`）が組の新しい配列 `[k, v]` を作って渡す（`%count_assoc`・`%sum_assoc`）。ブロックは新しい
+配列を作らないので、ヒープは `pair_keys` と同じ `pairsHeap`（組ごとに渡した配列が1つ）になる。
+-/
+
+/-- hash_map_delete.rb の `pair_count_m` だけのメソッド表。 -/
+def pcmMs : Methods := [HashMapDelete.«pair_count_m»]
+
+/-- hash_map_delete.rb の `pair_sum_m` だけのメソッド表。 -/
+def psmMs : Methods := [HashMapDelete.«pair_sum_m»]
+
+/-- `pair_count_m`・`pair_sum_m` の繰り返しの不変条件をまとめたもの（`pairs_count_loop` の、組の配列を1つ渡す版）: 環境・フレーム・
+出力は変えず、ヒープは `pairsHeap`、集めた値は出した組に `out` を当てたもの。`tail` は環境の `k`・`v` を読むだけで状態を変えない。 -/
+theorem pairs_m_loop (call : Callee) (c : Ctx) (st : St) {ha : Nat} {es : List (Int × Int)} {d : Value} {m : Nat}
+    (hh : st.heap[ha]? = some (.hash (encP es) d m)) (hnd : (es.map Prod.fst).Nodup) (hfuel : es.length < c.fuel)
+    (tail : RubyM Value) (out : Int → Int → Value) (hout : ∀ k w, isSkipMark (out k w) = false)
+    (htail : ∀ (k w : Int) (s : St), List.lookup "k" s.env = some (.int k) → List.lookup "v" s.env = some (.int w) →
+      tail c s = (.ok (out k w), s))
+    (k : List Value → St → Outcome Value) :
+    ∃ s', s'.env = [("h", Value.ref "Hash" ha)] ∧ s'.frames = st.frames ∧ s'.out = st.out ∧
+      s'.heap = pairsHeap st.heap ha es d (m + 1) es.length ∧
+      hashIterO (hashAssocBlk (fun ws s => (blockM ["%d0"] ["k", "v", "%d0"] (do
+          let _ ← masgnM [(.var "k"), (.var "v")] [← var "%d0"]
+          let _ ← dispatch call (← var "h") "delete" [← var "v"]
+          tail)).run ws c s) ha) c.fuel ha k { st with env := [("h", Value.ref "Hash" ha)] } =
+        ((k ((pairsRun es es.length).2.map (fun p => out p.1 p.2)) s').1,
+          hashIterSet (· - 1) ha (k ((pairsRun es es.length).2.map (fun p => out p.1 p.2)) s').2) := by
+  have hal : ha < st.heap.length := (List.getElem?_eq_some_iff.1 hh).1
+  let E0 : Env := [("h", Value.ref "Hash" ha)]
+  let S0 : St := { st with env := E0 }
+  let blk : Block := blockM ["%d0"] ["k", "v", "%d0"] (do
+    let _ ← masgnM [(.var "k"), (.var "v")] [← var "%d0"]
+    let _ ← dispatch call (← var "h") "delete" [← var "v"]
+    tail)
+  let HP := pairsHeap st.heap ha es d (m + 1)
+  let I : Nat → List Value → St → Prop := fun i acc s =>
+    s.env = E0 ∧ s.frames = st.frames ∧ s.out = st.out ∧ s.heap = HP i ∧
+      acc = (pairsRun es i).2.map (fun p => out p.1 p.2)
+  have hstep : ∀ i (hi : i < (encP es).length) acc s es' e, I i acc s → hashGet s.heap ha = some (es', d, m + 1) →
+      e ∈ es' → e.1 = (encP es)[i].1 →
+      ∃ v s', blk.run [.ref "Array" s.heap.length] c { s with heap := s.heap ++ [.arr [e.1, e.2]] } = (.ok v, s') ∧
+        isSkipMark v = false ∧ I (i + 1) (acc ++ [v]) s' ∧
+        ∀ es'', hashGet s'.heap ha = some (es'', d, m + 1) → es''.length ≤ es'.length := by
+    intro i hi acc s es' e hI hg he hk
+    obtain ⟨hse, hsf, hso, hsh, hacc⟩ := hI
+    rw [hsh, pairsHeap_hashGet hal] at hg
+    cases hg
+    obtain ⟨hi', w, rfl, hmem⟩ := pairs_entry hi he hk
+    have hrun := pairsRun_hit hnd hi' hmem
+    let P := s.heap.length
+    let s1 : St := { s with env := ("%d0", .ref "Array" P) :: E0, heap := s.heap ++ [.arr [.int es[i].1, .int w]] }
+    have ha1 : arrGet s1.heap P = some [.int es[i].1, .int w] := by simp [s1, arrGet, P]
+    have hm1 := masgnM_vars_arr ["k", "v"] (c := c) (cls := "Array") ha1
+    let s2 : St := { s1 with env := setVars s1.env ["k", "v"] [.int es[i].1, .int w] }
+    have hg2 : hashGet s2.heap ha = some (encP (pairsRun es i).1, d, m + 1) := by
+      have := pairsHeap_hashGet (es := es) (d := d) hal (m + 1) i
+      simp only [hashGet] at this ⊢
+      simp only [s2, s1]
+      rw [List.getElem?_append_left (by rw [hsh]; simp [HP, pairsHeap_length]; omega), hsh]
+      exact this
+    have hdel := hash_delete_int call c hg2 w
+    let s3 : St := s2.setHeap ha (.hash (hashErase (encP (pairsRun es i).1) (.int w)) d (m + 1))
+    have ht := htail es[i].1 w s3 (by simp [s3, s2, s1, St.setHeap, setVars, Env.set, List.lookup])
+      (by simp [s3, s2, s1, St.setHeap, setVars, Env.set, List.lookup])
+    refine ⟨out es[i].1 w, { s with heap := HP (i + 1) }, ?_, hout _ _, ?_, ?_⟩
+    · simp only [blk, Block.run, blockM, blockO]
+      simp [bindParams, Env.set, hse, E0, RubyM.bind_run, var_run, List.lookup, Env.lookup]
+      simp only [s1, E0, P] at hm1
+      simp only [List.map] at hm1
+      rw [hm1]
+      simp only [bindO]
+      simp only [s2, s1, E0, P, setVars, Env.set] at hdel
+      simp [List.lookup, Env.lookup, setVars, Env.set] at hdel ⊢
+      rw [hdel]
+      simp only [s3, s2, s1, E0, P, setVars, Env.set] at ht
+      simp [List.lookup, Env.lookup, setVars, Env.set] at ht ⊢
+      rw [ht]
+      have hset := pairsHeap_set (es := es) (d := d) hal (m + 1) (m + 1) i
+        ((pairsRun es i).1.filter (fun e => e.1 ≠ w)) [arrP (es[i].1, w)]
+      simp [handleO, excO, restoreVars, List.lookup, hsh, hashErase_encP, St.setHeap]
+      simpa [HP, pairsHeap, hrun, arrP] using hset
+    · refine ⟨hse, hsf, hso, rfl, ?_⟩
+      rw [hacc, hrun]
+      simp
+    · intro es'' hg''
+      simp only [HP, pairsHeap_hashGet hal, Option.some.injEq, Prod.mk.injEq] at hg''
+      rw [← hg''.1, hrun]
+      simpa [encP] using List.length_filter_le _ _
+  have hskip : ∀ i (hi : i < (encP es).length) acc s es', I i acc s → hashGet s.heap ha = some (es', d, m + 1) →
+      (encP es)[i].1 ∉ es'.map Prod.fst → I (i + 1) acc s := by
+    intro i hi acc s es' hI hg hnm
+    obtain ⟨hse, hsf, hso, hsh, hacc⟩ := hI
+    rw [hsh, pairsHeap_hashGet hal] at hg
+    cases hg
+    have hrun := pairsRun_miss hi hnm
+    exact ⟨hse, hsf, hso, by rw [hsh]; simp only [HP, pairsHeap, hrun], by rw [hacc, hrun]⟩
+  have hp0 : S0.heap[ha]? = some (.hash (encP es) d m) := hh
+  have hI0 : I 0 [] (hashIterSet (· + 1) ha S0) := by
+    refine ⟨by simp [hashIterSet, hp0, St.setHeap, S0], by simp [hashIterSet, hp0, St.setHeap, S0],
+      by simp [hashIterSet, hp0, St.setHeap, S0], ?_, by simp [pairsRun]⟩
+    simp [hashIterSet, hp0, St.setHeap, S0, HP, pairsHeap, pairsRun]
+  obtain ⟨acc, s', hI, hrun⟩ := hashIterO_key_accW (W := hashAssocBlk (fun ws s => blk.run ws c s) ha)
+    (F := fun e s => blk.run [.ref "Array" s.heap.length] c { s with heap := s.heap ++ [.arr [e.1, e.2]] })
+    (k := k) (bound := c.fuel) (fun ws s e he => by simp [hashAssocBlk, he, allocO, bindO])
+    (encP_nodup hnd) I (hashGet_of_eq hp0)
+    (fun i acc s hI => ⟨_, by rw [hI.2.2.2.1]; exact pairsHeap_hashGet hal _ i, encP_sublist (pairsRun_sublist es i)⟩)
+    hstep hskip (by simpa [encP] using hfuel) hI0
+  obtain ⟨hse, hsf, hso, hsh, hacc⟩ := hI
+  have hlen : (encP es).length = es.length := by simp [encP]
+  rw [hlen] at hsh hacc
+  exact ⟨s', hse, hsf, hso, hsh, by rw [hrun, hacc]⟩
+
+/-- `pair_count_m`・`pair_sum_m` のヒープの最後: 繰り返しを終えて `each` の数を戻すと、番地 `ha` の Hash は残る組と始めの数 `m` で、
+末尾に渡した組の配列が並ぶ。 -/
+theorem pairsHeap_done {H : Heap} {ha : Nat} {es : List (Int × Int)} {d : Value} {m : Nat} (hal : ha < H.length)
+    (s : St) (hsh : s.heap = pairsHeap H ha es d (m + 1) es.length) :
+    hashIterSet (· - 1) ha s =
+      { s with heap := H.set ha (.hash (encP (pairsRun es es.length).1) d m) ++ (pairsRun es es.length).2.map arrP } := by
+  have hq : s.heap[ha]? = some (.hash (encP (pairsRun es es.length).1) d (m + 1)) := by
+    have := pairsHeap_hashGet (es := es) (d := d) hal (m + 1) es.length
+    rw [hsh]; simp only [hashGet] at this; split at this <;> simp_all
+  simp only [hashIterSet, hq, St.setHeap]
+  rw [hsh]
+  have := pairsHeap_set (es := es) (d := d) hal (m + 1) m es.length (pairsRun es es.length).1 []
+  simpa using this
+
+/-- **`pair_count_m` の仕様**: 組を分解するブロックの版。`pairs` と同じ前提で、`pair_count_m(h)` は `pair_count(h)` と同じ数を返し、
+Hash の組を同じように消す。ヒープの末尾には、繰り返しが渡した組の配列が並ぶ。 -/
+theorem pair_count_m_call (kk ha : Nat) (es : List (Int × Int)) (d : Value) (m : Nat) (c : Ctx) (st : St)
+    (hh : st.heap[ha]? = some (.hash (encP es) d m)) (hnd : (es.map Prod.fst).Nodup) (hfuel : es.length < c.fuel) :
+    table pcmMs (kk + 1) "pair_count_m" [.ref "Hash" ha] c st =
+      (.ok (.int (pairsRun es es.length).2.length),
+        { st with heap := st.heap.set ha (.hash (encP (pairsRun es es.length).1) d m) ++
+            (pairsRun es es.length).2.map arrP }) := by
+  have hal : ha < st.heap.length := (List.getElem?_eq_some_iff.1 hh).1
+  obtain ⟨s', hse, hsf, hso, hsh, hrun⟩ := pairs_m_loop (table pcmMs kk) c st hh hnd hfuel (pure (.bool true))
+    (fun _ _ => .bool true) (fun _ _ => rfl) (fun _ _ _ _ _ => rfl) countTruthy
+  have hb : denote (table pcmMs kk) HashMapDelete.«pair_count_m».body c
+      { st with env := HashMapDelete.«pair_count_m».params.zip [.ref "Hash" ha] } =
+      (.ok (.int (pairsRun es es.length).2.length),
+        { s' with heap := st.heap.set ha (.hash (encP (pairsRun es es.length).1) d m) ++
+            (pairsRun es es.length).2.map arrP }) := by
+    have hsend : sendBlock (table pcmMs kk) (.ref "Hash" ha) "count" [] (blockM ["%d0"] ["k", "v", "%d0"] (do
+        let _ ← masgnM [(.var "k"), (.var "v")] [← var "%d0"]
+        let _ ← dispatch (table pcmMs kk) (← var "h") "delete" [← var "v"]
+        pure (.bool true))) c { st with env := [("h", Value.ref "Hash" ha)] } =
+        (.ok (.int (pairsRun es es.length).2.length),
+          { s' with heap := st.heap.set ha (.hash (encP (pairsRun es es.length).1) d m) ++
+              (pairsRun es es.length).2.map arrP }) := by
+      rw [sendBlock_hash_count_assoc, blockSendO_count_assoc, hrun]
+      simp [countTruthy, Function.comp_def, Value.truthy, pairsHeap_done hal s' hsh]
+    rw [HashMapDelete.Code.«pair_count_m_eq»]
+    simp only [HashMapDelete.Code.«pair_count_m», RubyM.bind_run, var_run]
+    exact hsend
+  rw [table_call (by rfl) rfl hb]
+  simp [hso, hsf]
+
+/-- **`pair_sum_m` の仕様**: 組を分解するブロックの版。`pair_sum` と同じ前提で、`pair_sum_m(h)` は `pair_sum(h)` と同じ和を返し、
+Hash の組を同じように消す。ヒープの末尾には、繰り返しが渡した組の配列が並ぶ。 -/
+theorem pair_sum_m_call (kk ha : Nat) (es : List (Int × Int)) (d : Value) (m : Nat) (c : Ctx) (st : St)
+    (hh : st.heap[ha]? = some (.hash (encP es) d m)) (hnd : (es.map Prod.fst).Nodup) (hfuel : es.length < c.fuel)
+    (hfit : ∀ i, Fits c.mode (0 + (((pairsRun es es.length).2.map Prod.fst).take i).sum)) :
+    table psmMs (kk + 1) "pair_sum_m" [.ref "Hash" ha] c st =
+      (.ok (.int ((pairsRun es es.length).2.map Prod.fst).sum),
+        { st with heap := st.heap.set ha (.hash (encP (pairsRun es es.length).1) d m) ++
+            (pairsRun es es.length).2.map arrP }) := by
+  have hal : ha < st.heap.length := (List.getElem?_eq_some_iff.1 hh).1
+  obtain ⟨s', hse, hsf, hso, hsh, hrun⟩ := pairs_m_loop (table psmMs kk) c st hh hnd hfuel (var "k")
+    (fun k _ => .int k) (fun _ _ => rfl)
+    (fun k w s hk _ => by simp [var_run, Env.lookup, hk])
+    (fun rs st' => blockSumO c.mode (.int 0) rs st')
+  have hsum := sumInts_ints (mode := c.mode) 0 ((pairsRun es es.length).2.map Prod.fst) hfit
+  have hb : denote (table psmMs kk) HashMapDelete.«pair_sum_m».body c
+      { st with env := HashMapDelete.«pair_sum_m».params.zip [.ref "Hash" ha] } =
+      (.ok (.int ((pairsRun es es.length).2.map Prod.fst).sum),
+        { s' with heap := st.heap.set ha (.hash (encP (pairsRun es es.length).1) d m) ++
+            (pairsRun es es.length).2.map arrP }) := by
+    have hsend : sendBlock (table psmMs kk) (.ref "Hash" ha) "sum" [] (blockM ["%d0"] ["k", "v", "%d0"] (do
+        let _ ← masgnM [(.var "k"), (.var "v")] [← var "%d0"]
+        let _ ← dispatch (table psmMs kk) (← var "h") "delete" [← var "v"]
+        var "k")) c { st with env := [("h", Value.ref "Hash" ha)] } =
+        (.ok (.int ((pairsRun es es.length).2.map Prod.fst).sum),
+          { s' with heap := st.heap.set ha (.hash (encP (pairsRun es es.length).1) d m) ++
+              (pairsRun es es.length).2.map arrP }) := by
+      rw [sendBlock_hash_sum_assoc, blockSendO_sum_assoc, hrun]
+      simp only [ints, List.map_map, Function.comp_def] at hsum
+      simp [blockSumO, hsum, pairsHeap_done hal s' hsh]
+    rw [HashMapDelete.Code.«pair_sum_m_eq»]
+    simp only [HashMapDelete.Code.«pair_sum_m», RubyM.bind_run, var_run]
+    exact hsend
+  rw [table_call (by rfl) rfl hb]
+  simp [hso]
 
 end SpinelSem.Specs.HashMapDelete
