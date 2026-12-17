@@ -25,7 +25,9 @@ docs/decisions/2026-12-17-utf8-mutable.md
 - 書き換えできる String: `each_byte`・`bytes` はいまの中身の UTF-8 のバイトを読みながら回す（中身が ASCII でなくなっても対象外にしない）。
   `each_codepoint`・`codepoints` は、呼んだときの中身が ASCII でなければ呼んだときの文字の番号を回す（CRuby 4.0.4 の `rb_str_enumerate_codepoints`）。
   `slice!(t)` と、t が見つからない `sub!`・`gsub!` の nil は ASCII でなくてもよい
-- 差分テスト: `tests/utf8_probes/mutable.txt`（91 式）を足した。`make utf8-check` の結果は下の通り
+- 差分テスト: `tests/utf8_probes/mutable.txt`（91 式）を足した。`make utf8-check` は 417 個の式のうち、読めない 19、意味論が CRuby と一致 331、
+  意味論の対象外 67、意味論が違う 0（U2 のときは 326 個で一致 235・対象外 72）。Spinel だけが CRuby と違う5つのうち、書き換えできる String の
+  `each_byte`・`each_codepoint` の中で中身を伸ばすもの2つは、既存の下書き（`each_byte` が呼んだときの中身を回す）と同じ
 - `harness/utf8_check.rb` に `--file NAME`（tests/utf8_probes/NAME.txt だけを読む）を足した
 
 ## 信頼する基盤
