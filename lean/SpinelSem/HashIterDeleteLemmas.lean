@@ -1,0 +1,144 @@
+import SpinelSem.HashEachDeleteLemmas
+
+/-!
+# Hash の値を集める繰り返し（`map`・`count`・`sum`）の途中で組が消える補題
+
+docs/decisions/2026-12-17-hash-delete-during-map.md の意味論で、ブロックが Hash の組を消し、値を書き換えてよい
+`h.map { |k, v| ... }` などを、組ごとの不変条件で示す。不変条件は、何回目か・それまでに集めた値・状態の3つを取る。
+
+- `blockLoop_hash_key_acc`: 繰り返しの本体。集めた値は、渡した組でのブロックの値を順に並べたもの（飛ばした組の印を除いたもの）
+- `hashIterO_key_acc`: `hashIterO` を開いたもの。続き `k` には、集めた値をそのまま渡す
+- `map_hash_key_acc`・`count_hash_key_acc`: `map` と `count` の形
+-/
+
+namespace SpinelSem
+
+/-- 値を集める `i` 回目からの繰り返し（ブロックが組を消し、値を書き換えてよい版）。いまの組 `es` のキーの並びは始めたときの組 `es₀` の
+キーの並びの部分列で、ブロックは組を増やさない（組の数が減るか同じ）とする。`es₀` の `i` 番目のキーが残っていれば、そのキーのいまの組
+`e` でブロックが成功し、値 `v`（飛ばした印ではない）を集めた値の後ろに足して `I (i + 1)` を保ち、消えていれば集めた値を変えずに
+`I (i + 1)` が成り立つなら、繰り返しは `I es₀.length` で終わる。集めた値は印を除いたもので、最後に組の数が始めたときと同じなら
+（何も消えていなければ）印はそもそも無い。 -/
+theorem blockLoop_hash_key_acc {blk : List Value → St → Outcome Value} {a : Nat} {es₀ : List (Value × Value)}
+    {d : Value} {m : Nat} (hnd : (es₀.map Prod.fst).Nodup)
+    (I : Nat → List Value → St → Prop)
+    (hh : ∀ i acc s, I i acc s →
+      ∃ es, hashGet s.heap a = some (es, d, m) ∧ (es.map Prod.fst).Sublist (es₀.map Prod.fst))
+    (hstep : ∀ i (hi : i < es₀.length) acc s es e, I i acc s → hashGet s.heap a = some (es, d, m) → e ∈ es →
+      e.1 = es₀[i].1 →
+      ∃ v s', blk [e.1, e.2] s = (.ok v, s') ∧ isSkipMark v = false ∧ I (i + 1) (acc ++ [v]) s' ∧
+        ∀ es', hashGet s'.heap a = some (es', d, m) → es'.length ≤ es.length)
+    (hskip : ∀ i (hi : i < es₀.length) acc s es, I i acc s → hashGet s.heap a = some (es, d, m) →
+      es₀[i].1 ∉ es.map Prod.fst → I (i + 1) acc s) :
+    ∀ n i acc s es, es₀.length - i < n → i ≤ es₀.length → I i acc s → hashGet s.heap a = some (es, d, m) →
+      ∃ ws s', blockLoop (hashSkipW es₀ a (hashEntryBlk blk a)) (timesNext es₀.length) i n s = (.ok ws, s') ∧
+        I es₀.length (acc ++ ws.filter (fun r => !isSkipMark r)) s' ∧
+        ∀ es', hashGet s'.heap a = some (es', d, m) →
+          es'.length ≤ es.length ∧ (es'.length = es₀.length → ws.filter (fun r => !isSkipMark r) = ws) := by
+  intro n
+  induction n with
+  | zero => intro i acc s es h; omega
+  | succ n ih =>
+    intro i acc s es hn hi hI hg
+    obtain ⟨es0, hg0, hsub⟩ := hh i acc s hI
+    rw [hg] at hg0; cases hg0
+    by_cases hlt : i < es₀.length
+    · by_cases hm : es₀[i].1 ∈ es.map Prod.fst
+      · obtain ⟨e, he, hk⟩ := List.mem_map.1 hm
+        obtain ⟨v, s1, h1, hv, hI1, hl1⟩ := hstep i hlt acc s es e hI hg he hk
+        obtain ⟨es1, hg1, -⟩ := hh (i + 1) _ s1 hI1
+        obtain ⟨ws, s2, h2, hI2, hl2⟩ := ih (i + 1) (acc ++ [v]) s1 es1 (by omega) (by omega) hI1 hg1
+        refine ⟨v :: ws, s2, ?_, ?_, ?_⟩
+        · simp [blockLoop, timesNext, hlt, hashSkipW_key_mem hnd hlt hg hsub he hk, h1, h2]
+        · simpa [List.filter_cons, hv] using hI2
+        · intro es' hg'
+          obtain ⟨hle, heq⟩ := hl2 es' hg'
+          refine ⟨Nat.le_trans hle (hl1 es1 hg1), fun h => ?_⟩
+          simp [hv, heq h]
+      · obtain ⟨ws, s2, h2, hI2, hl2⟩ := ih (i + 1) acc s es (by omega) (by omega) (hskip i hlt acc s es hI hg hm) hg
+        refine ⟨hashSkipMark :: ws, s2, ?_, ?_, ?_⟩
+        · simp [blockLoop, timesNext, hlt, hashSkipW_key_not_mem hlt hg hsub hm, h2]
+        · simpa [List.filter_cons, hashSkipMark, isSkipMark] using hI2
+        · intro es' hg'
+          obtain ⟨hle, -⟩ := hl2 es' hg'
+          refine ⟨hle, fun h => absurd ?_ hm⟩
+          have hsl := hsub.length_le
+          simp only [List.length_map] at hsl
+          rw [keys_eq_of_length hsub (by omega)]
+          exact List.mem_map_of_mem (List.getElem_mem hlt)
+    · have hi' : i = es₀.length := by omega
+      subst hi'
+      refine ⟨[], s, ?_, by simpa using hI, fun es' hg' => ?_⟩
+      · simp [blockLoop, timesNext]
+      · rw [hg] at hg'; cases hg'; simp
+
+/-- 値を集める Hash の繰り返し `hashIterO`（ブロックが組を消し、値を書き換えてよい版）: 始めたときの組 `es₀` のキーが重ならず、
+`each` の数を1つ増やした状態で `I 0 []` が成り立ち、各回が `blockLoop_hash_key_acc` の条件を満たすなら、続き `k` には、渡した組での
+ブロックの値を順に並べたもの `acc`（`I es₀.length acc s'` を満たす）を渡し、その後で `each` の数を1つ減らす。 -/
+theorem hashIterO_key_acc {blk : List Value → St → Outcome Value} {a : Nat} {es₀ : List (Value × Value)}
+    {d : Value} {m : Nat} {bound : Nat} {k : List Value → St → Outcome Value} {st : St}
+    (hnd : (es₀.map Prod.fst).Nodup)
+    (I : Nat → List Value → St → Prop) (h0 : hashGet st.heap a = some (es₀, d, m))
+    (hh : ∀ i acc s, I i acc s →
+      ∃ es, hashGet s.heap a = some (es, d, m + 1) ∧ (es.map Prod.fst).Sublist (es₀.map Prod.fst))
+    (hstep : ∀ i (hi : i < es₀.length) acc s es e, I i acc s → hashGet s.heap a = some (es, d, m + 1) → e ∈ es →
+      e.1 = es₀[i].1 →
+      ∃ v s', blk [e.1, e.2] s = (.ok v, s') ∧ isSkipMark v = false ∧ I (i + 1) (acc ++ [v]) s' ∧
+        ∀ es', hashGet s'.heap a = some (es', d, m + 1) → es'.length ≤ es.length)
+    (hskip : ∀ i (hi : i < es₀.length) acc s es, I i acc s → hashGet s.heap a = some (es, d, m + 1) →
+      es₀[i].1 ∉ es.map Prod.fst → I (i + 1) acc s)
+    (hbound : es₀.length < bound) (hI0 : I 0 [] (hashIterSet (· + 1) a st)) :
+    ∃ acc s', I es₀.length acc s' ∧
+      hashIterO (hashEntryBlk blk a) bound a k st = ((k acc s').1, hashIterSet (· - 1) a (k acc s').2) := by
+  obtain ⟨es1, hg1, -⟩ := hh 0 [] _ hI0
+  obtain ⟨ws, s', h, hI, hl⟩ :=
+    blockLoop_hash_key_acc hnd I hh hstep hskip bound 0 [] _ es1 (by omega) (by omega) hI0 hg1
+  obtain ⟨es', hg', -⟩ := hh _ _ s' hI
+  have hdrop : hashDropSkips es₀ a ws s' = ws.filter (fun r => !isSkipMark r) := by
+    unfold hashDropSkips
+    rw [hg']
+    by_cases hlen : es'.length = es₀.length
+    · simp [hlen, (hl es' hg').2 hlen]
+    · simp [hlen]
+  refine ⟨ws.filter (fun r => !isSkipMark r), s', by simpa using hI, ?_⟩
+  simp [hashIterO, h0, h, hdrop]
+
+/-- `h.map { |k, v| ... }`（ブロックが組を消し、値を書き換えてよい版）: 渡した組でのブロックの値を順に並べた新しい配列を返す。 -/
+theorem map_hash_key_acc {mode : IntMode} {blk : List Value → St → Outcome Value} {a : Nat} {es₀ : List (Value × Value)}
+    {d : Value} {m : Nat} {bound : Nat} {st : St} (hnd : (es₀.map Prod.fst).Nodup)
+    (I : Nat → List Value → St → Prop) (h0 : hashGet st.heap a = some (es₀, d, m))
+    (hh : ∀ i acc s, I i acc s →
+      ∃ es, hashGet s.heap a = some (es, d, m + 1) ∧ (es.map Prod.fst).Sublist (es₀.map Prod.fst))
+    (hstep : ∀ i (hi : i < es₀.length) acc s es e, I i acc s → hashGet s.heap a = some (es, d, m + 1) → e ∈ es →
+      e.1 = es₀[i].1 →
+      ∃ v s', blk [e.1, e.2] s = (.ok v, s') ∧ isSkipMark v = false ∧ I (i + 1) (acc ++ [v]) s' ∧
+        ∀ es', hashGet s'.heap a = some (es', d, m + 1) → es'.length ≤ es.length)
+    (hskip : ∀ i (hi : i < es₀.length) acc s es, I i acc s → hashGet s.heap a = some (es, d, m + 1) →
+      es₀[i].1 ∉ es.map Prod.fst → I (i + 1) acc s)
+    (hbound : es₀.length < bound) (hI0 : I 0 [] (hashIterSet (· + 1) a st)) :
+    ∃ acc s', I es₀.length acc s' ∧
+      blockSendO mode blk bound (.ref "Hash" a) "map" [] st =
+        (.ok (.ref "Array" s'.heap.length), hashIterSet (· - 1) a { s' with heap := s'.heap ++ [.arr acc] }) := by
+  obtain ⟨acc, s', hI, h⟩ := hashIterO_key_acc (k := fun rs st' => allocO "Array" (.arr rs) st') hnd I h0 hh hstep
+    hskip hbound hI0
+  exact ⟨acc, s', hI, by simpa [blockSendO, allocO] using h⟩
+
+/-- `h.count { |k, v| ... }`（ブロックが組を消し、値を書き換えてよい版）: 渡した組でのブロックの値のうち真のものの数。 -/
+theorem count_hash_key_acc {mode : IntMode} {blk : List Value → St → Outcome Value} {a : Nat}
+    {es₀ : List (Value × Value)} {d : Value} {m : Nat} {bound : Nat} {st : St} (hnd : (es₀.map Prod.fst).Nodup)
+    (I : Nat → List Value → St → Prop) (h0 : hashGet st.heap a = some (es₀, d, m))
+    (hh : ∀ i acc s, I i acc s →
+      ∃ es, hashGet s.heap a = some (es, d, m + 1) ∧ (es.map Prod.fst).Sublist (es₀.map Prod.fst))
+    (hstep : ∀ i (hi : i < es₀.length) acc s es e, I i acc s → hashGet s.heap a = some (es, d, m + 1) → e ∈ es →
+      e.1 = es₀[i].1 →
+      ∃ v s', blk [e.1, e.2] s = (.ok v, s') ∧ isSkipMark v = false ∧ I (i + 1) (acc ++ [v]) s' ∧
+        ∀ es', hashGet s'.heap a = some (es', d, m + 1) → es'.length ≤ es.length)
+    (hskip : ∀ i (hi : i < es₀.length) acc s es, I i acc s → hashGet s.heap a = some (es, d, m + 1) →
+      es₀[i].1 ∉ es.map Prod.fst → I (i + 1) acc s)
+    (hbound : es₀.length < bound) (hI0 : I 0 [] (hashIterSet (· + 1) a st)) :
+    ∃ acc s', I es₀.length acc s' ∧
+      blockSendO mode blk bound (.ref "Hash" a) "count" [] st =
+        (.ok (.int (acc.countP Value.truthy)), hashIterSet (· - 1) a s') := by
+  obtain ⟨acc, s', hI, h⟩ := hashIterO_key_acc (k := countTruthy) hnd I h0 hh hstep hskip hbound hI0
+  exact ⟨acc, s', hI, by simpa [blockSendO, countTruthy] using h⟩
+
+end SpinelSem

@@ -1869,9 +1869,9 @@ theorem hashEntryBlk_eventually {blk : List Value → St → Outcome Value} {BLK
     simp only [hk] at h ⊢
     exact hb _ _ h
 
-theorem hashSkipW_congr {W W' : List Value → St → Outcome Value} {es : List (Value × Value)} {a : Nat} {b : Bool}
+theorem hashSkipW_congr {W W' : List Value → St → Outcome Value} {es : List (Value × Value)} {a : Nat}
     (hb : ∀ ws s, Conv (W ws s) → W' ws s = W ws s) :
-    ∀ ws s, Conv (hashSkipW es a b W ws s) → hashSkipW es a b W' ws s = hashSkipW es a b W ws s := by
+    ∀ ws s, Conv (hashSkipW es a W ws s) → hashSkipW es a W' ws s = hashSkipW es a W ws s := by
   intro ws s h
   unfold hashSkipW at h ⊢
   cases hk : hashSkipArg es a ws s with
@@ -1881,9 +1881,9 @@ theorem hashSkipW_congr {W W' : List Value → St → Outcome Value} {es : List 
     exact hb _ _ h
 
 theorem hashSkipW_eventually {W : List Value → St → Outcome Value} {WF : Nat → List Value → St → Outcome Value}
-    {es : List (Value × Value)} {a : Nat} {b : Bool}
+    {es : List (Value × Value)} {a : Nat}
     (hb : ∀ ws s, Conv (W ws s) → Eventually (fun F => WF F ws s = W ws s)) :
-    ∀ ws s, Conv (hashSkipW es a b W ws s) → Eventually (fun F => hashSkipW es a b (WF F) ws s = hashSkipW es a b W ws s) := by
+    ∀ ws s, Conv (hashSkipW es a W ws s) → Eventually (fun F => hashSkipW es a (WF F) ws s = hashSkipW es a W ws s) := by
   intro ws s h
   unfold hashSkipW at h ⊢
   cases hk : hashSkipArg es a ws s with
@@ -1893,42 +1893,42 @@ theorem hashSkipW_eventually {W : List Value → St → Outcome Value} {WF : Nat
     exact hb _ _ h
 
 theorem hashIterO_congr {W W' : List Value → St → Outcome Value} {n n' : Nat} {a : Nat}
-    {k : List Value → St → Outcome Value} {st : St} {b : Bool}
+    {k : List Value → St → Outcome Value} {st : St}
     (hb : ∀ ws s, Conv (W ws s) → W' ws s = W ws s) (hn : n ≤ n')
-    (h : Conv (hashIterO W n a k st b)) : hashIterO W' n' a k st b = hashIterO W n a k st b := by
+    (h : Conv (hashIterO W n a k st)) : hashIterO W' n' a k st = hashIterO W n a k st := by
   unfold hashIterO at h ⊢
   split
   · rfl
   · rename_i heq
     rw [heq] at h
-    have hc : Conv (catchBrkO (blockLoop (hashSkipW _ a b W) (timesNext _) 0 n (hashIterSet (· + 1) a st)) k) := h
+    have hc : Conv (catchBrkO (blockLoop (hashSkipW _ a W) (timesNext _) 0 n (hashIterSet (· + 1) a st)) (fun rs s => k (hashDropSkips _ a rs s) s)) := h
     rw [catchBrkO_congr (blockLoop_congr (hashSkipW_congr hb) n n' 0 _ hn) (fun _ _ _ => rfl) hc]
 
 theorem hashIterO_eventually {W : List Value → St → Outcome Value} {WF : Nat → List Value → St → Outcome Value}
-    {n : Nat} {a : Nat} {k : List Value → St → Outcome Value} {st : St} {b : Bool}
+    {n : Nat} {a : Nat} {k : List Value → St → Outcome Value} {st : St}
     (hb : ∀ ws s, Conv (W ws s) → Eventually (fun F => WF F ws s = W ws s))
-    (h : Conv (hashIterO W n a k st b)) :
-    Eventually (fun F => hashIterO (WF F) F a k st b = hashIterO W n a k st b) := by
+    (h : Conv (hashIterO W n a k st)) :
+    Eventually (fun F => hashIterO (WF F) F a k st = hashIterO W n a k st) := by
   unfold hashIterO at h ⊢
   split
   · exact Eventually.of fun _ => rfl
   · rename_i heq
     rw [heq] at h
-    have hc : Conv (catchBrkO (blockLoop (hashSkipW _ a b W) (timesNext _) 0 n (hashIterSet (· + 1) a st)) k) := h
+    have hc : Conv (catchBrkO (blockLoop (hashSkipW _ a W) (timesNext _) 0 n (hashIterSet (· + 1) a st)) (fun rs s => k (hashDropSkips _ a rs s) s)) := h
     exact (catchBrkO_eventually (fun hc => blockLoop_eventually' (hashSkipW_eventually hb) hc) hc).mono
       fun F hF => by rw [hF]
 
 theorem hashEachO_congr {blk blk' : List Value → St → Outcome Value} {n n' : Nat} {v : Value} {a : Nat} {st : St}
     (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) (hn : n ≤ n')
     (h : Conv (hashEachO blk n v a st)) : hashEachO blk' n' v a st = hashEachO blk n v a st :=
-  hashIterO_congr (b := true) (hashEntryBlk_congr hb) hn h
+  hashIterO_congr (hashEntryBlk_congr hb) hn h
 
 theorem hashEachO_eventually {blk : List Value → St → Outcome Value} {BLK : Nat → List Value → St → Outcome Value}
     {n : Nat} {v : Value} {a : Nat} {st : St}
     (hb : ∀ ws s, Conv (blk ws s) → Eventually (fun F => BLK F ws s = blk ws s))
     (h : Conv (hashEachO blk n v a st)) :
     Eventually (fun F => hashEachO (BLK F) F v a st = hashEachO blk n v a st) :=
-  hashIterO_eventually (b := true) (hashEntryBlk_eventually hb) h
+  hashIterO_eventually (hashEntryBlk_eventually hb) h
 
 /-- Enumerable の本体から呼ぶ Hash の `each`（組の配列を1つ渡す）。 -/
 theorem hashAssocBlk_congr {blk blk' : List Value → St → Outcome Value} {a : Nat}
