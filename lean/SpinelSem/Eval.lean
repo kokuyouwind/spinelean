@@ -2707,6 +2707,69 @@ def floatRationalizeE (mode : IntMode) (x : Float.Model) : Except Error Value :=
     | none => .error (.outOfModel "Float#rationalize that does not finish")
   else .error (.exc "FloatDomainError" (floatDomainMsg x))
 
+/-! #### `rationalize(eps)`（docs/decisions/2026-12-17-rationalize-eps.md）
+
+CRuby 4.0.4 の `float_rationalize`・`rb_flt_rationalize_with_prec`・`nurat_rationalize`。eps は Integer・Float・Rational だけ
+（ほかの値は `f_abs` が `abs` を呼ぶので意味論の対象外）。Integer の `rationalize(eps)` は eps を使わない（`integer_rationalize`）。 -/
+
+/-- 分子・分母 `p / q`（`nurat_rationalize_internal` の結果）を約分し、`neg` なら符号を変えて Rational に。 -/
+def ratSimplestE (mode : IntMode) (neg : Bool) (ends : FloatRat.RatEnds) : Except Error Value :=
+  match FloatRat.simplestEnds ends with
+  | .ok p q =>
+    if 0 < q then
+      let r := FloatRat.Q.mk' p q.toNat
+      floatRatResult mode (if neg then -r.n else r.n) r.d
+    else .error (.outOfModel "rationalize(eps) whose continued fraction has a non-positive denominator")
+  | .domain a => .error (.exc "FloatDomainError" (floatDomainMsg a))
+  | .stuck => .error (.outOfModel "rationalize(eps) that does not finish (or meets a Bignum partial quotient)")
+
+/-- Float `x`（0 以上か NaN）の区間の端 `x - |eps|`・`x + |eps|`（Float の演算。`rb_float_minus`・`rb_float_plus`）。
+Integer の eps は Fixnum だけ（`(double)` で変換。0 なら端は x のまま）、Rational は `to_f`（`nurat_coerce`）。 -/
+def floatEpsEnds? (x : Float.Model) : Value → Option FloatRat.RatEnds
+  | .int e =>
+    if e = 0 then some (.float x x)
+    else if isFixnum e then
+      let ef := intToFloat (e.natAbs : Int)
+      some (.float (x - ef) (x + ef))
+    else none
+  | .float f => some (.float (x - f.abs) (x + f.abs))
+  | v => (ratParts? v).map (fun (n, d) =>
+      let ef := intFdivDouble (n.natAbs : Int) d.toNat
+      .float (x - ef) (x + ef))
+
+/-- `x.rationalize(eps)`（`float_rationalize`）: 負なら符号を外して求め、分子の符号を戻す。端が等しければ `to_r`。 -/
+def floatRationalizeEpsE (mode : IntMode) (x : Float.Model) (e : Value) : Except Error Value :=
+  let neg := Float.Model.lt x posZero
+  let x' := if neg then -x else x
+  match floatEpsEnds? x' e with
+  | none => .error (.outOfModel "Float#rationalize with an argument other than an Integer (Fixnum), a Float or a Rational")
+  | some ends =>
+    if ends.same then
+      match floatRat x' with
+      | none => .error (.exc "FloatDomainError" (floatDomainMsg x'))
+      | some (n, d) => floatRatResult mode (if neg then -n else n) d
+    else ratSimplestE mode neg ends
+
+/-- Rational `r`（0 以上）の区間の端 `r - |eps|`・`r + |eps|`（`rb_rational_minus`・`rb_rational_plus`）: Integer・Rational の
+eps なら正確な分数、Float なら `r.to_f`（`nurat_to_double`）との Float の演算。 -/
+def ratEpsEnds? (r : FloatRat.Q) : Value → Option FloatRat.RatEnds
+  | .int e =>
+    let q := FloatRat.Q.ofInt (e.natAbs : Int)
+    some (.exact (FloatRat.Q.sub r q) (FloatRat.Q.add r q))
+  | .float f =>
+    let x := intFdivDouble r.n r.d
+    some (.float (x - f.abs) (x + f.abs))
+  | v => (ratParts? v).map (fun (n, d) =>
+      let q := FloatRat.Q.mk' (n.natAbs : Int) d.toNat
+      .exact (FloatRat.Q.sub r q) (FloatRat.Q.add r q))
+
+/-- `Rational(n, d).rationalize(eps)`（`nurat_rationalize`）: 端が等しければ自分（eps が 0）、負なら符号を外して求め、分子の符号を戻す。 -/
+def ratRationalizeEpsE (mode : IntMode) (n d : Int) (e : Value) : Except Error Value :=
+  let neg := n < 0
+  match ratEpsEnds? (FloatRat.Q.mk' (n.natAbs : Int) d.toNat) e with
+  | none => .error (.outOfModel "Rational#rationalize with an argument other than an Integer, a Float or a Rational")
+  | some ends => if ends.same then .ok (ratObj n d) else ratSimplestE mode neg ends
+
 /-- `hypot(x, y)`（Complex の部分は有限の Float）。 -/
 def floatHypotE (x y : Float.Model) : Except Error Value :=
   match FloatRat.hypot x y with
@@ -2767,6 +2830,7 @@ def floatSendMore (mode : IntMode) (x : Float.Model) : String → List Value →
   -- docs/decisions/2026-12-16-complex-polar-float-rat.md
   | "to_r", [] => floatToRatE mode x
   | "%rationalize", [] => floatRationalizeE mode x
+  | "%rationalize", [e] => floatRationalizeEpsE mode x e
   | "%hypot", [.float y] =>
     match mode with
     | .cruby => floatHypotE x y
@@ -3456,6 +3520,8 @@ def evalSendMore (mode : IntMode) : Value → String → List Value → Except E
   | .nil, "%math", .str f :: vs => mathSend2 f vs
   -- docs/decisions/2026-12-16-time-utc.md: Time の作り方と、Time のメソッド（`timeMethods` の本体が `nil.%time("名前", self, …)` で呼ぶ）
   | .nil, "%time_at", vs => timeAtE vs
+  -- docs/decisions/2026-12-17-rationalize-eps.md: `Rational#rationalize(eps)` の本体が `nil.%rat_rationalize(分子, 分母, eps)` で呼ぶ
+  | .nil, "%rat_rationalize", [.int n, .int d, e] => ratRationalizeEpsE mode n d e
   | .nil, "%time_utc", vs => timeUtcE vs
   | .nil, "%time", .str g :: t :: args => timeSend mode g t args
   -- `"iteration reached an end".%stop_iteration(r)` は、`result` が r の StopIteration を起こす（Enumerator#next の内部）
@@ -4464,6 +4530,24 @@ def setKeysH (h : Heap) (a : Nat) : Option (List Value) :=
     | _ => none
   | _ => none
 
+/-- Enumerator（番地 `a`）の `inspect` に出す受け手・メソッドの名前・引数（`inspect_enumerator`。
+docs/decisions/2026-12-17-rationalize-eps.md）。インスタンス変数は `enumrRecv`・`enumrMeth`・`enumrArg`（`@%recv` など）。
+覚えたメソッドの名前がそのまま出るものだけ（Hash の `each` は `%each_assoc` を覚える）。引数を省けたもの（`cycle`・`min_by`・
+`permutation`・`with_index` など、省いたときに覚える値と区別できない）、Lazy・ArithmeticSequence・chunk などは none（意味論の対象外）。 -/
+def enumrShow? (h : Heap) (a : Nat) : Option (Value × String × Option Value) :=
+  match h[a]? with
+  | some (.fields fs) =>
+    match fs.lookup "@%recv", fs.lookup "@%meth", fs.lookup "@%arg" with
+    | some r, some (.sym f), some v =>
+      if f = "%each_assoc" then some (r, "each", none)
+      else if ["each", "map", "collect", "select", "filter", "find_all", "reject", "filter_map", "flat_map",
+          "each_with_index", "times", "each_char", "reverse_each"].contains f then some (r, f, none)
+      else if ["each_slice", "each_cons", "each_with_object", "upto", "downto", "combination", "repeated_combination",
+          "repeated_permutation"].contains f then some (r, f, some v)
+      else none
+    | _, _, _ => none
+  | _ => none
+
 /-- `inspect`。配列は `[e1, e2]`、Hash は `{k1 => v1}` で、要素を入れ子まで表示する。
 `stk` は表示している途中の配列・Hash の番地（CRuby の `rb_exec_recursive` が `inspect` ごとに持つ表）で、
 もう一度出てきたら `[...]`・`{...}` と書く（自分を含む配列）。値オブジェクト・Proc などは none（意味論の対象外）。
@@ -4495,6 +4579,17 @@ def inspectV? (h : Heap) : Nat → List Nat → Value → Option String
     | .ref "Set" a =>
       match setKeysH h a with
       | some ks => (ks.mapM (inspectV? h fuel (a :: stk))).map (fun ts => "Set[" ++ ", ".intercalate ts ++ "]")
+      | none => none
+    -- Enumerator は `#<Enumerator: 受け手:メソッド(引数)>`（`enumrShow?`。自分を含むものは意味論の対象外）
+    | .ref "Enumerator" a =>
+      if a ∈ stk then none else
+      match enumrShow? h a with
+      | some (r, f, arg) => do
+        let rs ← inspectV? h fuel (a :: stk) r
+        let as ← match arg with
+          | none => some ""
+          | some v => (inspectV? h fuel (a :: stk) v).map (fun t => "(" ++ t ++ ")")
+        pure ("#<Enumerator: " ++ rs ++ ":" ++ f ++ as ++ ">")
       | none => none
     -- Struct は `#<struct C a=1, b=nil>`（メンバーの値は inspect。自分を含むものは意味論の対象外）
     | .ref c a =>
@@ -5495,6 +5590,16 @@ def isFloatV : Value → Bool
 def hashFromPairs? (ps : List (Value × Value)) : Option (List (Value × Value)) :=
   if hashLitKeysOk ps then some (ps.foldl (fun es p => hashInsert es p.1 p.2) []) else none
 
+/-- Hash の `default=`（`rb_hash_set_default`）: 既定値を v にして v を返す（`each` の間でもよい）。`default_proc=` は nil なら
+既定値を nil にする（`rb_hash_set_default_proc`）。Proc などは既定のブロックになるので意味論の対象外。ほかの名前は `hashSendMore` の
+残りで、意味論の対象外（`hashSendMore` の場合分けを増やすと等式の補題を作れなくなるので分けた）。 -/
+def hashSetDefaultO (a : Nat) (es : List (Value × Value)) (n : Nat) (f : String) (vs : List Value) (st : St) : Outcome Value :=
+  match f, vs with
+  | "default=", [v] => (.ok v, st.setHeap a (.hash es v n))
+  | "default_proc=", [.nil] => (.ok .nil, st.setHeap a (.hash es .nil n))
+  | "default_proc=", [_] => (.error (.outOfModel "Hash#default_proc= with a value other than nil (a default block)"), st)
+  | f, vs => (.error (.outOfModel s!"Hash#{f} with {vs.length} argument(s) is not in the semantics"), st)
+
 /-- Hash のブロックなしのメソッドの続き（`hashSendCore` の残り）。CRuby 4.0.4 の hash.c と同じ値を返す。
 書き換えるもの（`store` を除く）は、`each` の間（`n ≠ 0`）なら意味論の対象外。 -/
 def hashSendMore (a : Nat) (es : List (Value × Value)) (d : Value) (n : Nat) (f : String) (vs : List Value) (st : St) :
@@ -5637,7 +5742,7 @@ def hashSendMore (a : Nat) (es : List (Value × Value)) (d : Value) (n : Nat) (f
   | "===", [x] => liftE st ((hashValEq h (.ref "Hash" a) x).map .bool)
   -- `count(obj)`（Enumerable#count の `count_i`）: 組の配列 `[k, v]` が `obj` と `==` の組の数
   | "count", [x] => liftE st ((hashPairCount h x es).map .int)
-  | f, vs => oom s!"Hash#{f} with {vs.length} argument(s) is not in the semantics"
+  | f, vs => hashSetDefaultO a es n f vs st
 
 /-- キーに Array・Hash を渡した Hash のメソッド（`hashMissKey` なら見つからない）。 -/
 def hashMissO (a : Nat) (f : String) (k : Value) (r : List Value) (st : St) : Outcome Value :=
@@ -7376,6 +7481,12 @@ def enumrCallE (pack : Bool) : String × Bool × Bool → Expr
     -- Enumerator の `each` と同じく、元のレシーバの `step` の値（元のレシーバ）を返す
     if !pack && f = aseqName then .seq call .self else call
 
+/-- `Enumerator#inspect`: `p` と同じ文字列（`inspectV?` の Enumerator の場合。`enumrShow?`）を、`[self].inspect` の
+両端の `[`・`]` を除いて作る（配列は新しいので、表示の途中の番地は同じ結果になる）。 -/
+def enumrInspectE : Expr :=
+  .seq (.assign enumS (.send (.arr [.self]) "inspect" []))
+    (.send (.var enumS) "[]" [.int 1, .binop .sub (.send (.var enumS) "length" []) (.int 2)])
+
 /-- `Enumerator#each`（`pack` なら `%each_pack`）: 覚えたメソッドの名前で分ける。ブロックがなければ self。 -/
 def enumrEachE (pack : Bool) : Expr :=
   .ite .blockGiven
@@ -7853,7 +7964,9 @@ def enumrOwnMethods : Methods :=
    enumMethod "Enumerator" "next_values" [] [] (enumrValuesE "next"),
    enumMethod "Enumerator" "peek_values" [] [] (enumrValuesE "peek"),
    enumMethod "Enumerator" "with_object" [cmpA] [] enumrWithObjectE,
-   enumMethod "Enumerator" lazyEagerName [] [] enumrLazyEagerE] ++
+   enumMethod "Enumerator" lazyEagerName [] [] enumrLazyEagerE,
+   -- docs/decisions/2026-12-17-rationalize-eps.md
+   enumMethod "Enumerator" "inspect" [] [] enumrInspectE] ++
   enumrAseqMethods
 
 /-- ブロックの要る本体の、ブロックがないときの枝を `mk`（Enumerator を作る式）にする。`enumNeedBlockE` の形と、
@@ -9423,8 +9536,8 @@ def ratMethods : Methods :=
    ratM "round" [cmpA] [.nil] (ratRoundNE "round"), ratM "truncate" [cmpA] [.nil] (ratRoundNE "truncate"),
    ratM "to_i" [] [] ratTruncE, ratM "to_int" [] [] ratTruncE,
    ratM "to_f" [] [] (.send ratN "fdiv" [ratD]),
-   ratM "to_r" [] [] .self, ratM "rationalize" [cmpA] [.nil]
-     (.ite (.isA ratA "NilClass") .self (outOfModelE "Rational#rationalize with an argument")), ratM "to_c" [] [] (cpxNewE .self (.int 0)),
+   ratM "to_r" [] [] .self, ratM "rationalize" [cmpA] [enumOptU]
+     (.ite (.var enumU) .self (.send .nil "%rat_rationalize" [ratN, ratD, ratA])), ratM "to_c" [] [] (cpxNewE .self (.int 0)),
    ratM "i" [] [] (cpxNewE (.int 0) .self),
    ratM "coerce" [cmpA] []
      (.ite (ratLikeE ratA) (.arr [ratNewE ratA (.int 1), .self])
@@ -9664,8 +9777,10 @@ def intRatMethods : Methods :=
          (.ite (.isA ratA "Complex") (.opCall .div (cpxNewE .self (.int 0)) ratA) (ratOtherE "Integer")))),
    enumMethod "Integer" "i" [] [] (cpxNewE (.int 0) .self),
    enumMethod "Integer" "to_c" [] [] (cpxNewE .self (.int 0)),
-   -- `rationalize` は `Float#rationalize(String)` が引数の `abs` を問い合わせるので、組み込みの名前にせず表に置く（引数なしだけ）
-   enumMethod "Float" "rationalize" [] [] (.send .self "%rationalize" []),
+   -- `rationalize` は `Float#rationalize(String)` が引数の `abs` を問い合わせるので、組み込みの名前にせず表に置く。
+   -- eps は Integer・Float・Rational だけ（`floatRationalizeEpsE`。ほかの値は意味論の対象外なので `abs` は呼ばれない）
+   enumMethod "Float" "rationalize" [cmpA] [enumOptU]
+     (.ite (.var enumU) (.send .self "%rationalize" []) (.send .self "%rationalize" [.var cmpA])),
    enumMethod "Float" "to_c" [] [] (cpxNewE .self (.int 0)),
    enumMethod "Float" "i" [] [] (cpxNewE (.int 0) .self),
    -- `harness/ast.rb` は Rational・Complex を使うプログラムの `-x` を `x.-@` に読む
