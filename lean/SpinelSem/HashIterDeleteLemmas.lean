@@ -186,7 +186,7 @@ theorem count_hash_key_acc {mode : IntMode} {blk : List Value → St → Outcome
 
 /-! ### 引数が1つのブロック（`%map_assoc`・`%count_assoc`。組の新しい配列 `[k, v]` を1つ渡す） -/
 
-instance : EnumBuiltin "Hash" "%map_assoc" true := ⟨by decide, by decide⟩
+instance instEnumBuiltinHashMapAssoc : EnumBuiltin "Hash" "%map_assoc" true := ⟨by decide, by decide⟩
 
 /-- 引数が1つのブロックを渡す Hash の `map` は、組の配列を1つ渡す `%map_assoc` になる（`pairRename`）。 -/
 theorem sendBlock_hash_map_assoc (call : Callee) (a : Nat) (p : String) (ls : List String) (body : RubyM Value) (c : Ctx)
