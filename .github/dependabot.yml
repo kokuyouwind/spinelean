@@ -1,0 +1,11 @@
+# GitHub Actions の版を週1回見て、更新の PR を出す。
+# Lean の依存（lean-toolchain・Lake の rev）と Spinel の固定コミットは Dependabot が見ない。今までどおり手で上げる。
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
