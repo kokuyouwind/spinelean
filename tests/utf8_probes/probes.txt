@@ -1,0 +1,222 @@
+# ASCII でない文字を含む文字列の差分テストの式（harness/utf8_check.rb が1行を1つのプログラムにする）。
+# s = "héllo日本"、t = "日"、a = "abc" を置いた後に行を実行する。`#` で始まる行と空行は読まない
+puts s
+puts s.length
+puts s.size
+puts s.bytesize
+puts s[1]
+puts s[5]
+puts s[-1]
+p s[9].nil?
+puts s[1, 3]
+puts s[1..3]
+puts s.slice(2)
+puts s.slice(2, 2)
+puts s.byteslice(0, 1)
+puts s.byteslice(1, 2)
+puts s + t
+puts a + t
+puts t + a
+puts s * 2
+puts "#{s}!"
+puts "x#{t}y#{a}"
+p s == "héllo日本"
+p s == a
+p s != t
+p s.eql?("héllo日本")
+p (s <=> t)
+p (t <=> s)
+p ("é" <=> "z")
+p ("é" < "日")
+p (s > a)
+p [s, t, a, "é"].sort.length
+puts [s, t, a, "é"].sort.join(",")
+puts [s, t, a].max
+puts [s, t, a].min
+puts s.reverse
+puts s.ljust(10, "*")
+puts s.rjust(10, "*")
+puts s.center(11, "*")
+puts a.ljust(6, t)
+puts a.center(8, "日本")
+puts s.upcase
+puts s.downcase
+puts "ÉCOLE".downcase
+puts s.capitalize
+puts s.swapcase
+p s.casecmp("HÉLLO日本")
+p s.casecmp?("HÉLLO日本")
+p s.empty?
+p s.include?(t)
+p s.include?("é")
+p a.include?(t)
+p s.start_with?("hé")
+p s.end_with?("本")
+p s.index(t)
+p s.index("l")
+p s.rindex("l")
+p s.byteindex("l")
+p s.index("é")
+p s.ord
+p t.ord
+p s.sum
+p s.count("l")
+p s.count("日")
+puts s.delete("l")
+puts s.delete("日")
+puts s.squeeze
+puts "ééé".squeeze
+puts s.tr("é", "e")
+puts s.tr("l", "L")
+puts s.tr_s("l", "L")
+puts s.strip
+puts " 日本 ".strip
+puts s.chomp("本")
+puts s.chop
+puts s.chr
+puts s.delete_prefix("hé")
+puts s.delete_suffix("本")
+puts s.sub("é", "e")
+puts s.sub("l", "L")
+puts s.gsub("l", "L")
+puts s.gsub("日", "月")
+p s.chars
+puts s.chars.join("|")
+p s.chars.length
+p s.bytes.length
+p s.bytes
+p s.codepoints
+p s.split("l")
+p s.split("").length
+puts s.split("l").join("/")
+p s.lines.length
+p s.partition("l").length
+puts s.partition("l").join("|")
+puts s.rpartition("l").join("|")
+p s.scan("l").length
+puts s.each_char.to_a.join(",")
+s.each_char { |c| print c, "." }
+puts
+s.each_byte { |b| print b, " " }
+puts
+s.each_codepoint { |c| print c, " " }
+puts
+puts s.succ
+puts "日".succ
+puts "あz".succ
+p s.to_sym == :"héllo日本"
+puts s.to_sym.to_s
+p s.to_sym.length
+p s.hash == "héllo日本".hash
+p s.to_i
+p "１２".to_i
+p s.to_f
+p s.hex
+p s.ascii_only?
+p a.ascii_only?
+p s.valid_encoding?
+puts s.encoding
+puts a.encoding
+puts (s + 1.to_s).encoding
+p s.getbyte(1)
+p s.getbyte(0)
+p s.between?("a", "z")
+puts s.clamp("a", "z")
+puts s.dup
+b = +"ab"; b << t; puts b
+b = +"ab"; b << t; p b.length
+b = +"ab"; b.concat("é", "x"); puts b
+b = +"ab"; b.prepend(t); puts b
+b = +"ab"; b.insert(1, t); puts b
+b = +"ab"; b.replace(s); puts b.length
+b = +s; b.upcase!; puts b
+b = +s; b.reverse!; puts b
+b = +s; b.slice!(1); puts b
+b = +s; p b.slice!(5)
+b = +s; b.sub!("é", "e"); puts b
+b = +s; b.gsub!("l", "L"); puts b
+b = +s; b.squeeze!; puts b
+b = +s; b.chop!; puts b
+b = +s; b.tr!("é", "e"); puts b
+b = +s; b.delete!("日"); puts b
+b = +s; b.capitalize!; puts b
+b = +s; b.succ!; puts b
+b = +s; b[1] = "E"; puts b
+b = +s; b[5] = "X"; puts b
+h = { s => 1, t => 2 }; p h[s]
+h = { s => 1, t => 2 }; puts h.keys.join(",")
+puts [s, t].join("-")
+p [s, t].length
+puts format("%s|", s)
+puts format("%10s|", s)
+puts format("%-10s|", s)
+puts format("%.2s|", s)
+puts "%s and %s" % [s, t]
+puts s.inspect.length
+p s
+p t
+puts s.dump
+puts [s].inspect
+puts s =~ /l/
+p s.match?(/日/)
+p s.match?("日")
+puts s.sub(/é/, "e")
+puts s.gsub(/l/) { |m| m.upcase }
+p s.scan(/./).length
+p (s =~ /本/)
+puts s.each_line.to_a.length
+puts s.unpack("C*").length
+p s.unpack1("U")
+p t.unpack("U*")
+puts [233, 26085].pack("U*")
+puts 233.chr
+puts 26085.chr(Encoding::UTF_8)
+puts s.frozen?
+puts s.upto("hélloz").to_a.length
+puts s.start_with?("h")
+puts s.to_r
+puts s.encode("UTF-8")
+puts s.scrub
+puts s.unicode_normalize
+p s.object_id == s.object_id
+puts s.then { |x| x.length }
+puts s.chars.map(&:ord).sum
+puts s.chars.reverse.join
+puts s.chars.sort.join
+puts s.chars.uniq.join
+puts s.chars.tally.length
+puts s.each_char.with_index.map { |c, i| "#{i}#{c}" }.join
+x = s.length; puts x * 2
+def f(x) = x.length + 1; puts f(s)
+class W; def initialize(v) = @v = v; def to_s = "W(#{@v})"; end; puts W.new(s)
+Struct.new(:a).new(s).then { |o| puts o.a }
+puts ("あ".."う").to_a.join(",")
+puts ("a".."é").to_a.length
+puts ("é".."a").to_a.length
+p ("a".."z").include?("é")
+p ("a".."z").cover?("é")
+puts ("あ"..).first(2).join
+p s.getbyte(-1)
+p s.getbyte(11)
+p s.getbyte(12)
+p s.getbyte(-13)
+p s[2, 100]
+p s[7, 1].nil?
+puts s[7, 1].length
+puts s.slice(-2, 2)
+puts t.ljust(3, "ab")
+puts s.chomp
+puts "日本\n".chomp
+puts "日本\r\n".chop
+p s[t]
+p s["x"].nil?
+p "é".bytesize
+p :é.length
+puts :日本.to_s.length
+p "é".unpack("C*")
+puts "日本".unpack1("a3").length
+puts "日本".unpack1("a3").bytesize
+p "日本".unpack("a1a2").length
+p s.unpack("U*")
+p s.unpack1("x1C")
+puts "é".unpack("A1").first.length

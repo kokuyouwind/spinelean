@@ -231,6 +231,7 @@ import SpinelSem.StrQueryOps
 import SpinelSem.StrSymCompareLemmas
 import SpinelSem.StrToCOps
 import SpinelSem.StrToROps
+import SpinelSem.StrUtf8Lemmas
 import SpinelSem.StringLemmas
 import SpinelSem.StringPlusEndlessLemmas
 import SpinelSem.StringPlusStepLemmas

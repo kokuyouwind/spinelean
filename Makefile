@@ -54,6 +54,7 @@ check-diff: range-more-check
 check-diff: array-rest-check
 check-diff: array-comb-check
 check-diff: complex-more-check
+check-diff: utf8-check
 .PHONY: check-add
 check-add: spinelean-add-check
 .PHONY: check-static
@@ -191,6 +192,11 @@ int-arrays-check: $(LEAN_DEP)
 .PHONY: int-bits-check
 int-bits-check: $(LEAN_DEP)
 	$(CRUBY) harness/int_bits_check.rb --seed 1 --count 200
+
+# ASCII でない文字（UTF-8）を含む文字列の差分テスト（docs/decisions/2026-12-17-utf8-strings.md）
+.PHONY: utf8-check
+utf8-check: $(LEAN_DEP)
+	$(CRUBY) harness/utf8_check.rb
 
 # Integer の残りのメソッドのランダムな差分テスト（固定シードの軽い版。docs/decisions/2026-12-13-int-more.md）
 .PHONY: int-more-check

@@ -74,13 +74,14 @@ theorem letters_walk_call (ms : Methods) (hf : ms.find? "letters" = some StringR
     rangeM_str, bindO_ok, sendBlock_frange (lo := .str a) (f := "each") (hb := rfl), hE, bindO_ok]
   simp [var_run, S, Env.lookup_cons]
 
-/-- **`letters(a, b)` の仕様**（1文字どうし）: 文字の番号が `c0` から `c0 + k` までの1文字の Range なら、それらの文字を順に
-つないだ文字列を返す。 -/
+/-- **`letters(a, b)` の仕様**（ASCII の1文字どうし）: 文字の番号が `c0` から `c0 + k` までの1文字の Range なら、それらの文字を順に
+つないだ文字列を返す（ASCII でない1文字どうしの Range は、CRuby が `succ` で進むので意味論の対象外。
+docs/decisions/2026-12-17-utf8-strings.md で `hy` を足した）。 -/
 theorem letters_call (ms : Methods) (hf : ms.find? "letters" = some StringRangeSpec.«letters») (x y : Char) (k : Nat)
-    (hk : y.toNat = x.toNat + k) (d : Nat) (c : Ctx) (st : St) (hfuel : k + 1 < c.fuel) :
+    (hk : y.toNat = x.toNat + k) (hy : y.toNat < 128) (d : Nat) (c : Ctx) (st : St) (hfuel : k + 1 < c.fuel) :
     table ms (d + 1) "letters" [.str (String.singleton x), .str (String.singleton y)] c st =
       (.ok (.str (joinTake (charSpan x.toNat k) (k + 1))), st) := by
-  have hw := strWalkInit_chr x y false
+  have hw := strWalkInit_chr x y false (by omega) hy
   have hlt : ¬ y.toNat < x.toNat := by omega
   simp only [hlt, decide_false, Bool.false_and, Bool.or_false, Bool.false_eq_true, ite_false] at hw
   have hv := chr_vals k x.toNat c.fuel hfuel

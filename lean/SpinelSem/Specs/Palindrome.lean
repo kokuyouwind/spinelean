@@ -1,6 +1,7 @@
 import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.Palindrome
 import SpinelSem.StringLemmas
+import SpinelSem.StrUtf8Lemmas
 
 /-!
 # tests/programs/palindrome.rb の定理
@@ -144,8 +145,9 @@ theorem palindrome_call (s : String) (k : Nat) (c : Ctx) (hm : c.mode = .cruby �
   · intro h; apply String.ext; simp [revStr, h]
 
 /-- **palindrome.rb の `palindrome?(s)` は、s を逆にしても同じなら `true`、違えば `false` を出力する**
-（s は ASCII の文字列。Spinel モードでは長さが int64 に収まる）。 -/
-theorem palindrome_rb (m : IntMode) (s : String) (hs : isAscii s = true)
+（s は UTF-8 の文字列で、ASCII でなくてよい。文字を単位に比べる。Spinel モードでは長さが int64 に収まる）。
+docs/decisions/2026-12-17-utf8-strings.md で `palindrome_rb` から ASCII の前提を外したもの。 -/
+theorem palindrome_rb_utf8 (m : IntMode) (s : String)
     (hm : m = .cruby ∨ s.length ≤ 9223372036854775807) :
     ∃ N, ∀ fuel, N ≤ fuel →
       runProgram m fuel (callsProgramE [Palindrome.«reverse», Palindrome.«palindrome?»] [("palindrome?", [.str s])]) =
@@ -154,14 +156,24 @@ theorem palindrome_rb (m : IntMode) (s : String) (hs : isAscii s = true)
     [.bool (decide (s.toList.reverse = s.toList))]
     ⟨s.length + 2, fun k hk => by
       obtain ⟨k', rfl⟩ : ∃ k', k = k' + 2 := ⟨k - 2, by omega⟩
-      exact .cons ⟨[.str s], fun call st => denoteArgs_str hs call _ st,
+      exact .cons ⟨[.str s], fun call st => denoteArgs_str_utf8 s call _ st,
         fun st => palindrome_call s k' { mode := m, fuel := k' + 2 } hm (by simp; omega) st⟩ .nil⟩
   refine h.imp fun N hN fuel hf => (hN fuel hf).trans ?_
   by_cases hp : s.toList.reverse = s.toList <;> simp [expectedLines, Value.toS, hp]
 
+/-- **palindrome.rb の `palindrome?(s)` は、s を逆にしても同じなら `true`、違えば `false` を出力する**
+（s は ASCII の文字列。Spinel モードでは長さが int64 に収まる）。`palindrome_rb_utf8` の系。 -/
+theorem palindrome_rb (m : IntMode) (s : String) (_hs : isAscii s = true)
+    (hm : m = .cruby ∨ s.length ≤ 9223372036854775807) :
+    ∃ N, ∀ fuel, N ≤ fuel →
+      runProgram m fuel (callsProgramE [Palindrome.«reverse», Palindrome.«palindrome?»] [("palindrome?", [.str s])]) =
+        { stdout := if s.toList.reverse = s.toList then "true\n" else "false\n", error := none } :=
+  palindrome_rb_utf8 m s hm
+
 /-- **palindrome.rb の `reverse(s)` は、s の文字を逆に並べた文字列を出力する**
-（s は ASCII で改行で始まらない文字列。改行で始まると、逆にした文字列が改行で終わり、`puts` が改行を足さない）。 -/
-theorem reverse_rb (m : IntMode) (s : String) (hs : isAscii s = true) (hn : s.toList.head? ≠ some '\n')
+（s は改行で始まらない UTF-8 の文字列で、ASCII でなくてよい。改行で始まると、逆にした文字列が改行で終わり、`puts` が改行を足さない）。
+docs/decisions/2026-12-17-utf8-strings.md で `reverse_rb` から ASCII の前提を外したもの。 -/
+theorem reverse_rb_utf8 (m : IntMode) (s : String) (hn : s.toList.head? ≠ some '\n')
     (hm : m = .cruby ∨ s.length ≤ 9223372036854775807) :
     ∃ N, ∀ fuel, N ≤ fuel →
       runProgram m fuel (callsProgramE [Palindrome.«reverse», Palindrome.«palindrome?»] [("reverse", [.str s])]) =
@@ -170,13 +182,31 @@ theorem reverse_rb (m : IntMode) (s : String) (hs : isAscii s = true) (hn : s.to
     [.str (revStr s)]
     ⟨s.length + 2, fun k hk => by
       obtain ⟨k', rfl⟩ : ∃ k', k = k' + 1 := ⟨k - 1, by omega⟩
-      exact .cons ⟨[.str s], fun call st => denoteArgs_str hs call _ st,
+      exact .cons ⟨[.str s], fun call st => denoteArgs_str_utf8 s call _ st,
         fun st => reverse_call s k' { mode := m, fuel := k' + 1 } hm (by simp; omega) st⟩ .nil⟩
   refine h.imp fun N hN fuel hf => (hN fuel hf).trans ?_
   have hl : (Value.str (revStr s)).putsLine = revStr s := by
     apply putsLine_str
     simpa [revStr, List.getLast?_reverse] using hn
   simp [expectedLines, hl]
+
+/-- **palindrome.rb の `reverse(s)` は、s の文字を逆に並べた文字列を出力する**
+（s は ASCII で改行で始まらない文字列。改行で始まると、逆にした文字列が改行で終わり、`puts` が改行を足さない）。
+`reverse_rb_utf8` の系。 -/
+theorem reverse_rb (m : IntMode) (s : String) (_hs : isAscii s = true) (hn : s.toList.head? ≠ some '\n')
+    (hm : m = .cruby ∨ s.length ≤ 9223372036854775807) :
+    ∃ N, ∀ fuel, N ≤ fuel →
+      runProgram m fuel (callsProgramE [Palindrome.«reverse», Palindrome.«palindrome?»] [("reverse", [.str s])]) =
+        { stdout := revStr s ++ "\n", error := none } :=
+  reverse_rb_utf8 m s hn hm
+
+/-- 例: `reverse("日本語")` は `語本日` を出力する（文字を単位に逆にする。CRuby・Spinel とも同じ。harness/utf8_check.rb）。 -/
+example (m : IntMode) : ∃ N, ∀ fuel, N ≤ fuel →
+    runProgram m fuel (callsProgramE [Palindrome.«reverse», Palindrome.«palindrome?»] [("reverse", [.str "日本語"])]) =
+      { stdout := "語本日\n", error := none } := by
+  have h := reverse_rb_utf8 m "日本語" (by decide) (.inr (by decide))
+  have hr : revStr "日本語" = "語本日" := by decide
+  rwa [hr] at h
 
 /-- palindrome.rb そのものは、4つの呼び出しを `puts` する形。 -/
 theorem palindrome_program_eq :

@@ -2321,11 +2321,12 @@ module SpinelAst
     m[1] == "-" ? { t: "neg", arg: lit } : lit
   end
 
-  # 意味論が扱う文字列は ASCII（0〜127）だけ。エスケープを展開した後のバイト列で確かめる
+  # 意味論が扱う文字列は正しい UTF-8 の文字列だけ（docs/decisions/2026-12-17-utf8-strings.md）。
+  # エスケープを展開した後のバイト列で確かめる（`"\xff"` のような正しくないバイト列は読まない）
   def string_value(node)
-    bytes = node.unescaped.b
-    raise Unsupported, "non-ASCII string (#{loc(node)})" unless bytes.each_byte.all? { |b| b < 128 }
-    bytes.force_encoding(Encoding::UTF_8)
+    str = node.unescaped.b.force_encoding(Encoding::UTF_8)
+    raise Unsupported, "string that is not valid UTF-8 (#{loc(node)})" unless str.valid_encoding?
+    str
   end
 
   def interp_part(part)

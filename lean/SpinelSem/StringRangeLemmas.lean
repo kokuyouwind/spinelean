@@ -95,11 +95,12 @@ theorem chr_vals : ∀ (k c n : Nat), k + 1 < n → (StrWalk.chr c (c + k) false
     rw [show c + 1 + k = c + (k + 1) by omega] at ih
     simp [StrWalk.vals, StrWalk.step, hne, ih, charSpan_succ]
 
-/-- `rb_str_upto_each` の最初の場合分け: 両端が1文字なら、文字の番号で進める（終わりが始まりより前なら空）。 -/
-theorem strWalkInit_chr (a b : Char) (x : Bool) :
+/-- `rb_str_upto_each` の最初の場合分け: 両端が ASCII の1文字なら、文字の番号で進める（終わりが始まりより前なら空）。
+両端が ASCII でない1文字の Range は、CRuby が `succ` で進むので意味論の対象外（docs/decisions/2026-12-17-utf8-strings.md）。 -/
+theorem strWalkInit_chr (a b : Char) (x : Bool) (ha : a.toNat < 128) (hb : b.toNat < 128) :
     strWalkInit (String.singleton a) (some (String.singleton b)) x =
       .ok (if b.toNat < a.toNat || (x && a == b) then .stop else .chr a.toNat b.toNat x) := by
-  simp [strWalkInit]
+  simp [strWalkInit, ha, hb]
 
 /-! ## 数字だけの端の Range -/
 
