@@ -93,7 +93,7 @@ table.items td:nth-child(2) { white-space: nowrap; }
 @media (max-width: 640px) {
   /* 狭い画面では表を行ごとのカードにする（横にはみ出さない） */
   table.items thead { display: none; }
-  table.items tr { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 2px 10px; align-items: center; padding: 6px 10px; border-bottom: 1px solid var(--line); }
+  table.items tr:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 2px 10px; align-items: center; padding: 6px 10px; border-bottom: 1px solid var(--line); }
   table.items td { border: 0; padding: 0; }
   table.items td:first-child { white-space: normal; overflow-wrap: anywhere; }
   table.items td:last-child { grid-column: 1 / -1; font-size: .85rem; color: var(--muted); }

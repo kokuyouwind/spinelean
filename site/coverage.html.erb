@@ -70,15 +70,19 @@ function apply() {
   }
 }
 q.addEventListener("input", apply);
+boxes.forEach(b => b.addEventListener("change", apply));
 // 固定した絞り込みの欄の高さ（表の見出しとアンカーの飛び先をその下にずらす）
 const bar = document.querySelector(".filters");
 new ResizeObserver(() => document.documentElement.style.setProperty("--fh", bar.offsetHeight + "px")).observe(bar);
-// 要約の表のリンクで飛んだ先の折りたたみを開く
-function openTarget() {
-  const d = location.hash && document.getElementById(decodeURIComponent(location.hash.slice(1)));
+// 要約の表のリンクで飛んだ先の折りたたみを開く（同じリンクをもう一度押したときは hashchange が来ないので click でも開く）
+function openGroup(hash) {
+  let id;
+  try { id = decodeURIComponent(hash.slice(1)); } catch { return; }
+  const d = id && document.getElementById(id);
   if (d && d.tagName === "DETAILS") { d.open = true; d.scrollIntoView(); }
 }
-window.addEventListener("hashchange", openTarget);
-openTarget();
-boxes.forEach(b => b.addEventListener("change", apply));
+window.addEventListener("hashchange", () => openGroup(location.hash));
+for (const a of document.querySelectorAll("table.summary a"))
+  a.addEventListener("click", () => setTimeout(() => openGroup(a.hash)));
+openGroup(location.hash);
 </script>
