@@ -6,7 +6,7 @@ import SpinelSem.HashLemmas
 docs/decisions/2026-12-17-hash-delete-during-each.md の意味論（`hashSkipW`）で、ブロックが Hash の組を消してよい
 `h.each { |k, v| ... }` を、組ごとの不変条件で示す。ブロックが既にあるキーの値を書き換える（`h[k] = v`）のも同じ形で扱う。
 
-- `hashSkipW_key_mem`・`hashSkipW_key_not_mem`: いまの組のキーの並びが始めたときのキーの並びの部分列（`List.Sublist`）で、
+- `hashSkipW_key_mem_entry`（`W` はどの形でもよい）・`hashSkipW_key_mem`・`hashSkipW_key_not_mem`: いまの組のキーの並びが始めたときのキーの並びの部分列（`List.Sublist`）で、
   始めたときのキーが重ならなければ、`i` 回目は、始めたときの `i` 番目のキーがまだ残っていればそのキーといまの値をブロックに渡し、
   消えていれば飛ばす（ブロックが組を消しても、値を書き換えてもよい）
 - `each_hash_key_inv`: 上を繰り返しにしたもの（`each_hash_inv` の、組が消え、値が変わってよい版）
@@ -36,14 +36,14 @@ theorem keys_eq_of_length {es₀ es : List (Value × Value)} (hsub : (es.map Pro
     (hl : es.length = es₀.length) : es.map Prod.fst = es₀.map Prod.fst :=
   hsub.eq_of_length (by simpa using hl)
 
-/-- キーがまだ残っていれば、`i` 回目は、始めたときの `i` 番目の組のキー `es₀[i].1` と、そのキーのいまの値をブロックに渡す
-（呼ばれる側が値を書き換えていれば、書き換えた後の値）。 -/
-theorem hashSkipW_key_mem {es₀ es : List (Value × Value)} {a : Nat} {d : Value} {n : Nat}
-    {blk : List Value → St → Outcome Value} {i : Nat} {s : St} {e : Value × Value}
+/-- キーがまだ残っていれば、`i` 回目は、いまの組でそのキーの位置 `j` を `W` に渡す（`hashEntry?` で読むと、始めたときの
+`i` 番目の組のキー `es₀[i].1` のいまの組 `e`）。`W` はどの形でもよい（`each` の `hashEntryBlk`、Enumerable の本体の `hashAssocBlk`）。 -/
+theorem hashSkipW_key_mem_entry {es₀ es : List (Value × Value)} {a : Nat} {d : Value} {n : Nat}
+    {W : List Value → St → Outcome Value} {i : Nat} {s : St} {e : Value × Value}
     (hnd : (es₀.map Prod.fst).Nodup) (hi : i < es₀.length)
     (hg : hashGet s.heap a = some (es, d, n)) (hsub : (es.map Prod.fst).Sublist (es₀.map Prod.fst))
     (he : e ∈ es) (hk : e.1 = es₀[i].1) :
-    hashSkipW es₀ a (hashEntryBlk blk a) [.int i] s = blk [e.1, e.2] s := by
+    ∃ j : Nat, hashSkipW es₀ a W [.int i] s = W [.int j] s ∧ hashEntry? a [.int j] s = some e := by
   have hnde : (es.map Prod.fst).Nodup := hnd.sublist hsub
   by_cases hl : es.length = es₀.length
   · have hm := keys_eq_of_length hsub hl
@@ -52,7 +52,7 @@ theorem hashSkipW_key_mem {es₀ es : List (Value × Value)} {a : Nat} {d : Valu
       have := congrArg (·[i]?) hm
       simpa [List.getElem?_eq_getElem hi, List.getElem?_eq_getElem hi'] using this
     have hei : es[i] = e := eq_of_mem_of_fst_eq hnde (List.getElem_mem hi') he (by rw [hki, hk])
-    simp [hashSkipW, hashSkipArg, hg, hl, hashEntryBlk, hashEntry?, List.getElem?_eq_getElem hi', hei]
+    exact ⟨i, by simp [hashSkipW, hashSkipArg, hg, hl], by simp [hashEntry?, hg, List.getElem?_eq_getElem hi', hei]⟩
   · have hex : ∃ x ∈ es, decide (x.1 = es₀[i].1) = true := ⟨e, he, by simp [hk]⟩
     have hf : es.findIdx? (fun p => decide (p.1 = es₀[i].1)) = some (es.findIdx (fun p => decide (p.1 = es₀[i].1))) := by
       rw [List.findIdx?_eq_some_iff_findIdx_eq]
@@ -62,8 +62,20 @@ theorem hashSkipW_key_mem {es₀ es : List (Value × Value)} {a : Nat} {d : Valu
     have heq : es[es.findIdx (fun p => decide (p.1 = es₀[i].1))] = e := by
       apply eq_of_mem_of_fst_eq hnde (List.getElem_mem hlt) he
       rw [hk]; simpa using hkey
-    simp [hashSkipW, hashSkipArg, hg, hl, List.getElem?_eq_getElem hi, hf, hashEntryBlk, hashEntry?,
-      List.getElem?_eq_getElem hlt, heq]
+    exact ⟨es.findIdx (fun p => decide (p.1 = es₀[i].1)),
+      by simp [hashSkipW, hashSkipArg, hg, hl, List.getElem?_eq_getElem hi, hf],
+      by simp [hashEntry?, hg, List.getElem?_eq_getElem hlt, heq]⟩
+
+/-- キーがまだ残っていれば、`i` 回目は、始めたときの `i` 番目の組のキー `es₀[i].1` と、そのキーのいまの値をブロックに渡す
+（呼ばれる側が値を書き換えていれば、書き換えた後の値）。 -/
+theorem hashSkipW_key_mem {es₀ es : List (Value × Value)} {a : Nat} {d : Value} {n : Nat}
+    {blk : List Value → St → Outcome Value} {i : Nat} {s : St} {e : Value × Value}
+    (hnd : (es₀.map Prod.fst).Nodup) (hi : i < es₀.length)
+    (hg : hashGet s.heap a = some (es, d, n)) (hsub : (es.map Prod.fst).Sublist (es₀.map Prod.fst))
+    (he : e ∈ es) (hk : e.1 = es₀[i].1) :
+    hashSkipW es₀ a (hashEntryBlk blk a) [.int i] s = blk [e.1, e.2] s := by
+  obtain ⟨j, h1, h2⟩ := hashSkipW_key_mem_entry (W := hashEntryBlk blk a) hnd hi hg hsub he hk
+  rw [h1]; simp [hashEntryBlk, h2]
 
 /-- キーが消えていれば、`i` 回目は飛ばす（`each` なら何もしない）。 -/
 theorem hashSkipW_key_not_mem {es₀ es : List (Value × Value)} {a : Nat} {d : Value} {n : Nat}
