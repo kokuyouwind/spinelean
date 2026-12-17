@@ -1,0 +1,31 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+# CodeRabbit（公開リポジトリは無料）の設定。Lean の証明は読めないので、Ruby・文書・CI の変更が主な対象。
+language: ja-JP
+reviews:
+  profile: chill
+  request_changes_workflow: false
+  high_level_summary: true
+  poem: false
+  review_status: false
+  auto_review:
+    enabled: true
+    drafts: false
+    base_branches:
+      - main
+  path_filters:
+    - "!lean/SpinelSem/FromRuby/**"
+    - "!lean/SpinelSem/Specs/**"
+    - "!lean/.lake/**"
+    - "!docs/trust-boundary/changes/**"
+    - "!docs/coverage/**"
+    - "!harness/core_methods.rb"
+    - "!tests/programs/**"
+  path_instructions:
+    - path: "harness/**"
+      instructions: "差分テストのハーネス。stdout・終了ステータス・例外クラスの比較の漏れや、Spinel のキャッシュの扱いを見る。"
+    - path: "bin/**"
+      instructions: "spinelean の CLI。外のリポジトリで動くこと（init・gen・audit・verify）を壊していないか見る。"
+    - path: ".github/**"
+      instructions: "CI。公開リポジトリなので Actions の枠は気にしなくてよいが、権限は最小に保つ。"
+chat:
+  auto_reply: true
