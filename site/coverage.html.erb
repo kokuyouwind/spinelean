@@ -8,7 +8,7 @@
 <p class="lede">Rate = probes whose output under the Lean semantics matches CRuby ÷ probes whose Spinel output matches CRuby.
 Syntax items are the entries of “Supported Ruby Features” in Spinel's README. Methods are the ones Spinel lists for each class in <code>src/builtin_arity.inc</code>; up to three ways of calling each method are generated automatically.
 ⚪ marks items that Spinel does not run, or for which no probe that runs on CRuby could be generated; they are not counted in the rate.</p>
-<p class="meta"><%= site.h(cov[:versions]) %>. Data: <a href="<%= site.src_link("docs/coverage/features.md") %>">docs/coverage/features.md</a> (last changed in <%= site.h(cov[:commit]) %>). The “where it stopped” column shows spinelean's own messages, which are in Japanese.</p>
+<p class="meta"><%= site.h(cov[:versions].sub("。", ". ")) %>. Data: <a href="<%= site.src_link("docs/coverage/features.md") %>">docs/coverage/features.md</a> (last changed in <%= site.h(cov[:commit]) %>). The “where it stopped” column shows spinelean's own messages, which are in Japanese.</p>
 <%- end -%>
 
 <div class="filters" role="group" aria-label="<%= t.("絞り込み") %>">
@@ -70,5 +70,15 @@ function apply() {
   }
 }
 q.addEventListener("input", apply);
+// 固定した絞り込みの欄の高さ（表の見出しとアンカーの飛び先をその下にずらす）
+const bar = document.querySelector(".filters");
+new ResizeObserver(() => document.documentElement.style.setProperty("--fh", bar.offsetHeight + "px")).observe(bar);
+// 要約の表のリンクで飛んだ先の折りたたみを開く
+function openTarget() {
+  const d = location.hash && document.getElementById(decodeURIComponent(location.hash.slice(1)));
+  if (d && d.tagName === "DETAILS") { d.open = true; d.scrollIntoView(); }
+}
+window.addEventListener("hashchange", openTarget);
+openTarget();
 boxes.forEach(b => b.addEventListener("change", apply));
 </script>
