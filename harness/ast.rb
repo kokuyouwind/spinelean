@@ -282,7 +282,8 @@ module SpinelAst
   RECEIVER_SENDS = (SENDS + BUILTIN_ENUM_SENDS + ENUMERATOR_SENDS + BLOCK_SENDS + SLICE_WHEN + COMPARABLE_METHODS + GEN_NAMES + INTROSPECT_SENDS +
                     %w[is_a? kind_of? with new] + OPEN_CLASSES.values.flatten).uniq.freeze
   # Symbol のリテラルとして読む名前（意味論の symSimple と同じ形。`:"a b"`・`:+` などは読まない）
-  SYMBOL_NAME = /\A[A-Za-z_][A-Za-z0-9_]*[?!=]?\z/
+  # ASCII でない文字は英字と同じに扱う（CRuby の is_identchar。docs/decisions/2026-12-18-utf8-case-inspect.md）
+  SYMBOL_NAME = /\A[A-Za-z_\u0080-\u{10FFFF}][A-Za-z0-9_\u0080-\u{10FFFF}]*[?!=]?\z/
 
   def program(source, path = "(source)")
     @problems = nil
@@ -3214,10 +3215,10 @@ module SpinelAst
     recv.is_a?(Prism::ConstantReadNode) && !(@const_names.include?(recv.name.to_s) && !@class_names.include?(recv.name.to_s))
   end
 
-  # Symbol のリテラルの名前。識別子の形（末尾に ? ! = を1つまで）の ASCII の名前だけ
+  # Symbol のリテラルの名前。識別子の形（末尾に ? ! = を1つまで）の名前だけ
   def symbol_name(node)
     name = node.unescaped
-    raise Unsupported, "symbol :#{name} (only identifier-like names) (#{loc(node)})" unless name.ascii_only? && SYMBOL_NAME.match?(name)
+    raise Unsupported, "symbol :#{name} (only identifier-like names) (#{loc(node)})" unless SYMBOL_NAME.match?(name)
     name
   end
 

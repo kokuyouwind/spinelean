@@ -60,6 +60,7 @@ check-add: spinelean-add-check
 .PHONY: check-static
 check-static: proofs
 check-static: tables-check
+check-static: unicode-tables
 check-static: ruby-lean
 check-static: spinelean-specs
 check-static: reports-check
@@ -96,6 +97,12 @@ proofs: $(LEAN_DEP)
 .PHONY: tables-check
 tables-check: $(LEAN_DEP)
 	$(CRUBY) harness/tables_check.rb
+
+# Unicode の大文字・小文字と inspect の表（lean/SpinelSem/UnicodeData.lean）が固定した CRuby から作り直したものと同じか
+# （docs/decisions/2026-12-18-utf8-case-inspect.md）
+.PHONY: unicode-tables
+unicode-tables:
+	$(CRUBY) harness/unicode_tables.rb
 
 # 定理の対象の Ruby ファイル（tests/programs/fib.rb など）から生成した Lean の AST が、いまの Ruby ファイルと一致するか
 .PHONY: ruby-lean
