@@ -170,7 +170,8 @@ theorem rot13Char_of_ge {c : Char} (h : 128 ≤ c.toNat) : rot13Char c = c := by
 theorem rot13Char_rot13Char_utf8 (c : Char) : rot13Char (rot13Char c) = c := by
   by_cases h : c.toNat < 128
   · exact rot13Char_rot13Char h
-  · rw [rot13Char_of_ge (by omega), rot13Char_of_ge (by omega)]
+  · have h' : 128 ≤ c.toNat := by omega
+    rw [rot13Char_of_ge h', rot13Char_of_ge h']
 
 /-- どの文字の並びも ROT13 で2回写すと元に戻る（`charsTr_rot13_rot13` の ASCII の前提を外したもの）。 -/
 theorem charsTr_rot13_rot13_utf8 (cs : List Char) :
