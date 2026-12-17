@@ -2,7 +2,7 @@
 
 # ASCII でない文字（UTF-8）を含む文字列の差分テスト（docs/decisions/2026-12-17-utf8-strings.md）。
 #
-# tests/utf8_probes/probes.txt の1行を1つのプログラムにし、CRuby・Spinel・意味論（CRuby モードと Spinel モード）で動かす。
+# tests/utf8_probes/*.txt の1行を1つのプログラムにし、CRuby・Spinel・意味論（CRuby モードと Spinel モード）で動かす。
 # 意味論が対象外（LeanOutOfModel）にしたものは数えるだけ。意味論が結果を出して CRuby と違うものがあれば失敗にする
 # （意味論が ASCII だけを前提にしたまま残っている所の見つけ方）。Spinel が CRuby と違うものは一覧に出すが、失敗にはしない。
 # CRuby の `inspect` はロケールで変わるので、C.UTF-8 で動かす。
@@ -16,7 +16,8 @@ verbose = ARGV.delete("--verbose")
 only = (i = ARGV.index("--only")) ? Integer(ARGV[i + 1]) : nil
 
 PRELUDE = "s = \"héllo日本\"\nt = \"日\"\na = \"abc\"\n"
-probes = File.readlines(File.join(ROOT, "tests", "utf8_probes", "probes.txt"), chomp: true, encoding: "UTF-8")
+probes = Dir[File.join(ROOT, "tests", "utf8_probes", "*.txt")].sort
+             .flat_map { |f| File.readlines(f, chomp: true, encoding: "UTF-8") }
              .reject { |l| l.empty? || l.start_with?("#") }
 build = File.join(ROOT, "build", "utf8_check")
 FileUtils.mkdir_p(build)

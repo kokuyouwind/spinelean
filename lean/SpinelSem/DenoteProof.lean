@@ -2581,9 +2581,8 @@ theorem strGsubBlkO_congr {blk blk' : List Value → St → Outcome Value} {n n'
     (h : Conv (strGsubBlkO blk n all s t st)) : strGsubBlkO blk' n' all s t st = strGsubBlkO blk n all s t st := by
   revert h
   unfold strGsubBlkO
-  split <;> intro h
-  · exact catchBrkO_congr (blockLoop_congr hb n n' 0 st hn) (fun _ _ _ => rfl) h
-  · rfl
+  intro h
+  exact catchBrkO_congr (blockLoop_congr hb n n' 0 st hn) (fun _ _ _ => rfl) h
 
 theorem strGsubBlkO_eventually {blk : List Value → St → Outcome Value} {BLK : Nat → List Value → St → Outcome Value}
     {n : Nat} {all : Bool} {s t : String} {st : St}
@@ -2592,9 +2591,8 @@ theorem strGsubBlkO_eventually {blk : List Value → St → Outcome Value} {BLK 
     Eventually (fun F => strGsubBlkO (BLK F) F all s t st = strGsubBlkO blk n all s t st) := by
   revert h
   unfold strGsubBlkO
-  split <;> intro h
-  · exact catchBrkO_eventually (fun hc => blockLoop_eventually' hb hc) h
-  · exact Eventually.of fun _ => rfl
+  intro h
+  exact catchBrkO_eventually (fun hc => blockLoop_eventually' hb hc) h
 
 theorem reGsubBlkO_congr {blk blk' : List Value → St → Outcome Value} {n n' : Nat} {all : Bool} {s : String}
     {re : Value} {st : St} (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) (hn : n ≤ n')

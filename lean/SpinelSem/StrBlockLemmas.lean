@@ -117,9 +117,9 @@ theorem interleave_gsubPieces (t r cs : List Char) :
     exact interleave_replicate r _
 
 /-- `s.gsub(t) { ... }` で、ブロックが状態を変えずにいつも `r` を返すなら、`gsub(t, r)` の結果（ブロックを呼ぶ回数が上限より
-小さいこと）。 -/
-theorem strGsubBlkO_const {blk : List Value → St → Outcome Value} {bound : Nat} {s t r : String} {st : St}
-    (hs : isAscii s = true) (ht : isAscii t = true) (hblk : blk [.str t] st = (.ok (.str r), st))
+小さいこと）。`s`・`t` は ASCII でない文字を含んでもよい（docs/decisions/2026-12-17-utf8-args.md）。 -/
+theorem strGsubBlkO_const_utf8 {blk : List Value → St → Outcome Value} {bound : Nat} {s t r : String} {st : St}
+    (hblk : blk [.str t] st = (.ok (.str r), st))
     (hb : (gsubPieces t.toList s.toList).length - 1 < bound) :
     strGsubBlkO blk bound true s t st = (.ok (.str (String.ofList (charsGsub t.toList r.toList s.toList))), st) := by
   have hloop := blockLoop_items (blk := blk) (ys := List.replicate ((gsubPieces t.toList s.toList).length - 1) (.str t))
@@ -129,7 +129,14 @@ theorem strGsubBlkO_const {blk : List Value → St → Outcome Value} {bound : N
       (List.replicate ((gsubPieces t.toList s.toList).length - 1) r).map .str := by
     simp [List.map_const']
   simp only [List.length_replicate, Nat.sub_zero, hmap] at hloop
-  simp only [strGsubBlkO, hs, ht, Bool.and_self, ite_true, Bool.true_or, hloop, catchBrkO_ok]
+  simp only [strGsubBlkO, Bool.true_or, ite_true, hloop, catchBrkO_ok]
   rw [blockStrsO_strs, bindO_ok, List.map_replicate, interleave_gsubPieces]
+
+/-- `strGsubBlkO_const_utf8` の ASCII の文字列の場合（`strGsubBlkO_const_utf8` の系）。 -/
+theorem strGsubBlkO_const {blk : List Value → St → Outcome Value} {bound : Nat} {s t r : String} {st : St}
+    (_hs : isAscii s = true) (_ht : isAscii t = true) (hblk : blk [.str t] st = (.ok (.str r), st))
+    (hb : (gsubPieces t.toList s.toList).length - 1 < bound) :
+    strGsubBlkO blk bound true s t st = (.ok (.str (String.ofList (charsGsub t.toList r.toList s.toList))), st) :=
+  strGsubBlkO_const_utf8 hblk hb
 
 end SpinelSem

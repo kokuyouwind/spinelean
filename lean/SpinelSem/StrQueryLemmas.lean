@@ -17,21 +17,42 @@ theorem evalSend_str_strip (s : String) (h : isAscii s = true) :
     evalSend m (.str s) "strip" [] = .ok (.str (String.ofList (charsRstrip (charsLstrip s.toList)))) := by
   simp [evalSend, evalSendMore, strSendMore, strQueryNames, h]
 
-theorem evalSend_str_start_with (s t : String) (h : isAscii s = true) (ht : isAscii t = true) :
+/-! レシーバと引数の文字列は ASCII でない文字を含んでもよい（`*_utf8`。docs/decisions/2026-12-17-utf8-args.md）。
+ASCII の前提つきの補題は、それらの系として残した。 -/
+
+theorem evalSend_str_start_with_utf8 (s t : String) :
     evalSend m (.str s) "start_with?" [.str t] = .ok (.bool (t.toList.isPrefixOf s.toList)) := by
-  simp [evalSend, evalSendMore, strSendMore, strQueryNames, h, strArgChars?, ht]
+  simp [evalSend, evalSendMore, strSendMore, strQueryNames, strUtf8Names, strArgChars?]
 
-theorem evalSend_str_end_with (s t : String) (h : isAscii s = true) (ht : isAscii t = true) :
+theorem evalSend_str_end_with_utf8 (s t : String) :
     evalSend m (.str s) "end_with?" [.str t] = .ok (.bool (t.toList.isSuffixOf s.toList)) := by
-  simp [evalSend, evalSendMore, strSendMore, strQueryNames, h, strArgChars?, ht]
+  simp [evalSend, evalSendMore, strSendMore, strQueryNames, strUtf8Names, strArgChars?]
 
-theorem evalSend_str_rjust (s p : String) (w : Int) (h : isAscii s = true) (hp : isAscii p = true) (hne : p.isEmpty = false) :
+theorem evalSend_str_rjust_utf8 (s p : String) (w : Int) (hne : p.isEmpty = false) :
     evalSend m (.str s) "rjust" [.int w, .str p] = .ok (.str (String.ofList (charsJust 1 s.toList w p.toList))) := by
-  simp [evalSend, evalSendMore, strSendMore, strQueryNames, h, strJustE, hp, hne]
+  simp [evalSend, evalSendMore, strSendMore, strQueryNames, strUtf8Names, strJustE, hne]
 
-theorem evalSend_str_ljust (s p : String) (w : Int) (h : isAscii s = true) (hp : isAscii p = true) (hne : p.isEmpty = false) :
+theorem evalSend_str_ljust_utf8 (s p : String) (w : Int) (hne : p.isEmpty = false) :
     evalSend m (.str s) "ljust" [.int w, .str p] = .ok (.str (String.ofList (charsJust 0 s.toList w p.toList))) := by
-  simp [evalSend, evalSendMore, strSendMore, strQueryNames, h, strJustE, hp, hne]
+  simp [evalSend, evalSendMore, strSendMore, strQueryNames, strUtf8Names, strJustE, hne]
+
+theorem evalSend_str_start_with (s t : String) (_h : isAscii s = true) (_ht : isAscii t = true) :
+    evalSend m (.str s) "start_with?" [.str t] = .ok (.bool (t.toList.isPrefixOf s.toList)) :=
+  evalSend_str_start_with_utf8 s t
+
+theorem evalSend_str_end_with (s t : String) (_h : isAscii s = true) (_ht : isAscii t = true) :
+    evalSend m (.str s) "end_with?" [.str t] = .ok (.bool (t.toList.isSuffixOf s.toList)) :=
+  evalSend_str_end_with_utf8 s t
+
+theorem evalSend_str_rjust (s p : String) (w : Int) (_h : isAscii s = true) (_hp : isAscii p = true)
+    (hne : p.isEmpty = false) :
+    evalSend m (.str s) "rjust" [.int w, .str p] = .ok (.str (String.ofList (charsJust 1 s.toList w p.toList))) :=
+  evalSend_str_rjust_utf8 s p w hne
+
+theorem evalSend_str_ljust (s p : String) (w : Int) (_h : isAscii s = true) (_hp : isAscii p = true)
+    (hne : p.isEmpty = false) :
+    evalSend m (.str s) "ljust" [.int w, .str p] = .ok (.str (String.ofList (charsJust 0 s.toList w p.toList))) :=
+  evalSend_str_ljust_utf8 s p w hne
 
 theorem evalSend_str_capitalize (s : String) (h : isAscii s = true) :
     evalSend m (.str s) "capitalize" [] = .ok (.str (String.ofList (charsCapitalize s.toList))) := by

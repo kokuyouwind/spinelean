@@ -15,10 +15,10 @@ chapters:
   text:
     en: >-
       spinelean reads Ruby source with Prism, the parser bundled with CRuby, so tokens are Ruby's own. This chapter lists the
-      tokens that spinelean's Ruby accepts. Strings and symbols are ASCII only.
+      tokens that spinelean's Ruby accepts. Strings are valid UTF-8; symbols and regular expressions are ASCII only.
     ja: >-
       spinelean は CRuby に同梱のパーサー Prism で Ruby のソースを読むので、字句は Ruby そのままです。この章は spinelean の Ruby が
-      受け付ける字句をまとめます。文字列と Symbol は ASCII だけです。
+      受け付ける字句をまとめます。文字列は正しい UTF-8、Symbol と正規表現は ASCII だけです。
   sections:
   - id: names
     title: {en: Names, ja: 名前}
@@ -91,18 +91,18 @@ chapters:
   - id: strings
     title: {en: String literals, ja: 文字列のリテラル}
     grammar: |
-      string-literal ::= "'" { «ASCII character or \' or \\|ASCII の文字か \' か \\» } "'"
-        | '"' { «ASCII character or escape|ASCII の文字かエスケープ» | interpolation } '"'
+      string-literal ::= "'" { «character or \' or \\|文字か \' か \\» } "'"
+        | '"' { «character or escape|文字かエスケープ» | interpolation } '"'
       interpolation ::= '#{' stmts '}'
     text:
       en: >-
         A string without interpolation is read as [e:str]; a string with interpolation is [e:interp], whose parts are evaluated
-        from left to right and joined with `to_s`. The characters after escapes are expanded must be ASCII (0 to 127).
+        from left to right and joined with `to_s`. The bytes after escapes are expanded must be valid UTF-8.
         Adjacent literals (`"a" "b"`) are joined. A string literal is immutable until a method such as `<<` makes a mutable
         copy on the heap.
       ja: >-
         式展開のない文字列は [e:str]、式展開のある文字列は [e:interp] に読みます。部分を左から評価し、`to_s` をつなぎます。
-        エスケープを展開した後の文字は ASCII（0〜127）でなければなりません。並べたリテラル（`"a" "b"`）はつながります。
+        エスケープを展開した後のバイト列は正しい UTF-8 でなければなりません。並べたリテラル（`"a" "b"`）はつながります。
         文字列のリテラルは不変で、`<<` などのメソッドが変更できる写しをヒープに作ります。
     reads:
     - |-
