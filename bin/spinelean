@@ -22,7 +22,8 @@
 #                                      それから全体の出力を示す定理を作る。メソッドを呼ばない文の仕様は自動で証明する
 #   bin/spinelean spec FILE.rb Module [--by-spec]
 #                                      add のうち、全体の出力の定理を stdout に出すだけ（何も書き込まない）
-#                                      （--by-spec か harness/targets.txt の3列目が output-by-spec なら、全体の出力の主張だけを作る）
+#                                      （--by-spec か harness/targets.txt の3列目が output-by-spec なら、全体の出力の主張だけを作る。
+#                                      3列目の heartbeats=N は、全体の出力の定理の前に set_option maxHeartbeats N in を置く）
 #   bin/spinelean specs [--update]         harness/targets.txt の対象ごとに、Specs/<Module>.lean の生成部分（「メソッドの仕様」の
 #                                      見出しより上）が今の Ruby のファイルから作ったものと一致するか、output-by-spec の対象に手で書く定理が
 #                                      あるかを確かめる。
@@ -705,7 +706,12 @@ module Spinelean
     [gen, "\n" + (stubs + hand + [final]).join("\n")]
   end
 
-  def spec_source(file, mod, by_spec: false, quiet: false)
+  # harness/targets.txt の3列目の heartbeats=N（全体の出力の定理の decide +kernel が Lean の既定の上限 200000 を超えるもの）
+  def heartbeats_opt(opts)
+    opts.find { _1.start_with?("heartbeats=") }&.then { Integer(_1.delete_prefix("heartbeats=")) }
+  end
+
+  def spec_source(file, mod, by_spec: false, quiet: false, heartbeats: nil)
     prog = read_program(file)
     json = JSON.generate(prog)
     fc, rc = lean_result(json, "cruby")
@@ -717,6 +723,7 @@ module Spinelean
     end
     path = rel(file)
     proof = ->(f) { "program_output_of_run (F := #{f}) (by decide +kernel) (by simp)" }
+    hb = heartbeats ? "set_option maxHeartbeats #{heartbeats} in\n" : ""
     same = fs && rc == rs
     # output-by-spec で作る主張（def の名前・手で証明する定理の名前）。両モードで同じなら1つ、違えば CRuby モードと Spinel モードに分ける
     claims =
@@ -748,7 +755,7 @@ module Spinelean
           end
         cr + sp
       elsif same
-        <<~LEAN
+        hb + <<~LEAN
           /-- **#{path} 全体の出力**（CRuby モードと Spinel モードで同じ） -/
           theorem program_output (m : IntMode) :
               ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel #{mod}.program =
@@ -758,7 +765,7 @@ module Spinelean
             · exact #{proof.(fs)}
         LEAN
       else
-        cr = <<~LEAN
+        cr = hb + <<~LEAN
           /-- **#{path} 全体の出力**（CRuby モード） -/
           theorem program_output_cruby :
               ∃ N, ∀ fuel, N ≤ fuel → runProgram .cruby fuel #{mod}.program =
@@ -767,8 +774,7 @@ module Spinelean
         LEAN
         sp =
           if fs
-            <<~LEAN
-
+            "\n" + hb + <<~LEAN
               /-- **#{path} 全体の出力**（Spinel モード。CRuby モードと違う） -/
               theorem program_output_spinel :
                   ∃ N, ∀ fuel, N ≤ fuel → runProgram .spinel fuel #{mod}.program =
@@ -847,7 +853,7 @@ module Spinelean
 
   def spec(file, mod, by_spec: false)
     opts = read_targets.find { |p, m, _| p == rel(file) && m == mod }&.last || []
-    print spec_source(file, module_name!(mod), by_spec: by_spec || opts.include?(BY_SPEC))[0]
+    print spec_source(file, module_name!(mod), by_spec: by_spec || opts.include?(BY_SPEC), heartbeats: heartbeats_opt(opts))[0]
   end
 
   # add が Lean で確かめるときの上限（環境変数で変えられる）。decide +kernel が重すぎるときに、
@@ -998,7 +1004,7 @@ module Spinelean
     read_targets.each do |path, mod, opts|
       spec_file = File.join(SPECS_DIR, "#{mod}.lean")
       by_spec = opts.include?(BY_SPEC)
-      gen, _names, claims = spec_source(File.join(BASE, path), mod, by_spec:, quiet: true)
+      gen, _names, claims = spec_source(File.join(BASE, path), mod, by_spec:, quiet: true, heartbeats: heartbeats_opt(opts))
       g_imports, g_body, = split_spec(gen, mod)
       unless File.exist?(spec_file)
         bad << "#{rel(spec_file)} がありません（bin/spinelean add #{path} #{mod} で作れます）"

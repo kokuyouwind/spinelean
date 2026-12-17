@@ -136,6 +136,24 @@ def «Quitter» : ClassDef where
   name := "Quitter"
   members := [.defn Quitter.«initialize», .defn Quitter.«update»]
 
+/-- `class Switcher` の `def initialize(subject, target, out)` -/
+def Switcher.«initialize» : MethodDef where
+  name := "initialize"
+  params := ["subject", "target", "out"]
+  body := (.seq (.ivarSet "@subject" (.var "subject")) (.seq (.ivarSet "@target" (.var "target")) (.seq (.ivarSet "@out" (.var "out")) (.ivarSet "@calls" (.int 0)))))
+
+/-- `class Switcher` の `def update(*args)` -/
+def Switcher.«update» : MethodDef where
+  name := "update"
+  params := []
+  body := (.seq (.ivarSet "@calls" (.binop .add (.ivar "@calls") (.int 1))) (.seq (.send (.ivar "@out") "<<" [(.arr [(.sym "switch"), (.var "args")])]) (.send (.ivar "@subject") "add_observer" [(.ivar "@target"), (.sym "deliver")])))
+  rest := some "args"
+
+/-- `class Switcher` -/
+def «Switcher» : ClassDef where
+  name := "Switcher"
+  members := [.defn Switcher.«initialize», .defn Switcher.«update»]
+
 /-- `class Log` の `def initialize()` -/
 def Log.«initialize» : MethodDef where
   name := "initialize"
@@ -166,6 +184,7 @@ def program : Program := [
   .classDef «Watcher»,
   .classDef «Stock»,
   .classDef «Quitter»,
+  .classDef «Switcher»,
   .classDef «Log»,
   .expr (.assign "out" (.arr [])),
   .expr (.assign "ticker" (.new "Ticker" [])),
@@ -228,7 +247,14 @@ def program : Program := [
   .expr (.send (.var "t2") "tick" [(.int 1)]),
   .expr (.pOut [(.send (.var "t2") "count_observers" [])]),
   .expr (.send (.var "t2") "tick" [(.int 2)]),
-  .expr (.pOut [(.var "out2")])]
+  .expr (.pOut [(.var "out2")]),
+  .expr (.assign "out3" (.arr [])),
+  .expr (.assign "t3" (.new "Ticker" [])),
+  .expr (.assign "w4" (.new "Watcher" [(.str "w4"), (.var "out3")])),
+  .expr (.send (.var "t3") "add_observer" [(.new "Switcher" [(.var "t3"), (.var "w4"), (.var "out3")])]),
+  .expr (.send (.var "t3") "add_observer" [(.var "w4")]),
+  .expr (.send (.var "t3") "tick" [(.int 1)]),
+  .expr (.pOut [(.var "out3")])]
 
 end SpinelSem.FromRuby.Observable
 
@@ -416,6 +442,28 @@ def Quitter.«update» (call : Callee) : RubyM Value := do
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem Quitter.«update_eq» (call : Callee) : denote call Observable.Quitter.«update».body = Quitter.«update» call := by
   simp only [Observable.Quitter.«update», Quitter.«update», denote_unfold] <;> rfl
+
+set_option linter.unusedVariables false in
+/-- `class Switcher` の `def initialize(subject, target, out)` を翻訳した Lean のコード。 -/
+def Switcher.«initialize» (call : Callee) : RubyM Value := do
+  let _ ← ivarSet "@subject" (← var "subject")
+  let _ ← ivarSet "@target" (← var "target")
+  let _ ← ivarSet "@out" (← var "out")
+  ivarSet "@calls" (← lit 0)
+
+/-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
+theorem Switcher.«initialize_eq» (call : Callee) : denote call Observable.Switcher.«initialize».body = Switcher.«initialize» call := by
+  simp only [Observable.Switcher.«initialize», Switcher.«initialize», denote_unfold] <;> rfl
+
+/-- `class Switcher` の `def update(*args)` を翻訳した Lean のコード。 -/
+def Switcher.«update» (call : Callee) : RubyM Value := do
+  let _ ← ivarSet "@calls" (← binop .add (← ivar "@calls") (← lit 1))
+  let _ ← dispatch call (← ivar "@out") "<<" [← arrLit [← symLit "switch", ← var "args"]]
+  dispatch call (← ivar "@subject") "add_observer" [← ivar "@target", ← symLit "deliver"]
+
+/-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
+theorem Switcher.«update_eq» (call : Callee) : denote call Observable.Switcher.«update».body = Switcher.«update» call := by
+  simp only [Observable.Switcher.«update», Switcher.«update», denote_unfold] <;> rfl
 
 set_option linter.unusedVariables false in
 /-- `class Log` の `def initialize()` を翻訳した Lean のコード。 -/
