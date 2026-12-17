@@ -718,7 +718,8 @@ def formatE (fmt : String) (vs : List Value) : Except Error Value :=
   | .ok ps => (fmtPieces ps vs).map .str
   | .error msg => .error (.outOfModel s!"format: {msg}")
 
-/-- 文字の並びを辞書順で比べる（String の比較と Range のためにここに置く。String#<=>。spinelean の Ruby の文字列は ASCII なのでバイトの順と同じ）。 -/
+/-- 文字の並びを辞書順で比べる（String の比較と Range のためにここに置く。String#<=>。UTF-8 のバイトの順は文字の番号の順と同じなので、
+CRuby のバイトの辞書順と同じ）。 -/
 def charsCmp : List Char → List Char → Int
   | [], [] => 0
   | [], _ :: _ => -1
@@ -2790,14 +2791,15 @@ def floatSendMore (mode : IntMode) (x : Float.Model) : String → List Value →
 
 /-! ## String と Symbol の問い合わせと新しい String を返すメソッド（docs/decisions/2026-12-11-string-queries.md）
 
-CRuby 4.0.4 の string.c を写した（部品は `StrQueryOps.lean`）。意味論の文字列は ASCII だけを扱うので、レシーバか String の引数が
-ASCII でなければ意味論の対象外。String でない引数は、CRuby が TypeError にするものも含めて意味論の対象外にする
+CRuby 4.0.4 の string.c を写した（部品は `StrQueryOps.lean`）。レシーバが ASCII でない文字を含むとき、文字の単位で CRuby と同じに
+なるメソッド（`strUtf8Names`）のほかは意味論の対象外。String の引数は ASCII でなくてもよい（`casecmp?` だけは ASCII に限る。
+docs/decisions/2026-12-17-utf8-strings.md・2026-12-17-utf8-args.md）。String でない引数は、CRuby が TypeError にするものも含めて意味論の対象外にする
 （書き換えできる String（`.ref`）の引数は `evalSend` まで読まれずに届くことがあるので、TypeError と決めつけない）。 -/
 
-/-- String の `clamp` の端: 端がない（nil）なら `some none`、ASCII の String なら `some (some 文字)`、ほかは none。 -/
+/-- String の `clamp` の端: 端がない（nil）なら `some none`、String なら `some (some 文字)`、ほかは none。 -/
 def strClampEnd : Value → Option (Option (List Char))
   | .nil => some none
-  | .str t => if isAscii t then some (some t.toList) else none
+  | .str t => some (some t.toList)
   | _ => none
 
 /-- 文字の並び `cs`（値は `s`）の `clamp`（`cmp_clamp`）。端 `a`・`b` は none なら比べない。 -/
@@ -2828,10 +2830,10 @@ def symQueryNames : List String :=
    -- docs/decisions/2026-12-15-ary-set-keys.md: Symbol・nil・true・false の `eql?` は同一性（`rb_obj_equal`）。どれも即値なので値の等しさ
    "eql?"]
 
-/-- 引数がどれも ASCII の String なら、その文字の並び。 -/
+/-- 引数がどれも String なら、その文字の並び（ASCII でない文字も含む。docs/decisions/2026-12-17-utf8-args.md）。 -/
 def strArgChars? : List Value → Option (List (List Char))
   | [] => some []
-  | .str t :: vs => if isAscii t then (strArgChars? vs).map (t.toList :: ·) else none
+  | .str t :: vs => (strArgChars? vs).map (t.toList :: ·)
   | _ :: _ => none
 
 /-- `ljust`・`rjust`・`center` の引数（幅と、省略すれば `" "` の詰め物）。 -/
@@ -2839,8 +2841,7 @@ def strJustE (which : Nat) (cs : List Char) : List Value → Except Error Value
   | [.int w] => .ok (.str (String.ofList (charsJust which cs w [' '])))
   | [.int w, .str p] =>
     if p.isEmpty then .error (.exc "ArgumentError" "zero width padding")
-    else if isAscii p then .ok (.str (String.ofList (charsJust which cs w p.toList)))
-    else .error (.outOfModel "String#ljust with a non-ASCII padding")
+    else .ok (.str (String.ofList (charsJust which cs w p.toList)))
   | vs => .error (.outOfModel s!"String#ljust/rjust/center with {vs.length} argument(s) of these classes is not in the semantics")
 
 /-- 位置を返すメソッドの値（見つからなければ nil）。 -/
@@ -2942,7 +2943,11 @@ def strMiscSend (s : String) (f : String) (vs : List Value) : Except Error Value
 ほかのメソッドは、レシーバが ASCII でなければ意味論の対象外。 -/
 def strUtf8Names : List String :=
   ["strip", "lstrip", "rstrip", "chomp", "chop", "chr", "to_str", "intern", "bytesize", "ascii_only?", "getbyte",
-   "slice", "[]", "ljust", "rjust", "center", "eql?", "==="]
+   "slice", "[]", "ljust", "rjust", "center", "eql?", "===",
+   -- docs/decisions/2026-12-17-utf8-args.md: 文字の並びで探す・比べる・置き換えるもの。`casecmp` は CRuby でも ASCII の英字だけを
+   -- 大文字・小文字の区別なしに比べる
+   "start_with?", "end_with?", "delete_prefix", "delete_suffix", "index", "rindex", "between?", "clamp", "casecmp",
+   "count", "delete", "squeeze", "tr", "tr_s", "sub", "gsub", "match?"]
 
 /-- String の値の、`evalSend` の場合の並びにないメソッド。ほかは `evalUnary`。 -/
 def strSendMore (s : String) (f : String) (vs : List Value) : Except Error Value :=
@@ -2990,19 +2995,18 @@ def strSendMore (s : String) (f : String) (vs : List Value) : Except Error Value
     | _ => .error (.outOfModel s!"String#{f} with a {w.className}")
   | "casecmp", [w] =>
     match w with
-    | .str t => if isAscii t then .ok (.int (charsCmp (cs.map Char.toLower) (t.toList.map Char.toLower)))
-      else .error (.outOfModel "String#casecmp with a non-ASCII string")
+    | .str t => .ok (.int (charsCmp (cs.map Char.toLower) (t.toList.map Char.toLower)))
     | .int _ | .float _ | .nil | .bool _ | .sym _ => .ok .nil
     | _ => .error (.outOfModel s!"String#casecmp with a {w.className}")
   | "casecmp?", [w] =>
     match w with
+    -- `casecmp?` は Unicode の大文字・小文字の畳み込みで比べるので、ASCII でない文字列は意味論の対象外
     | .str t => if isAscii t then .ok (.bool (cs.map Char.toLower == t.toList.map Char.toLower))
       else .error (.outOfModel "String#casecmp? with a non-ASCII string")
     | .int _ | .float _ | .nil | .bool _ | .sym _ => .ok .nil
     | _ => .error (.outOfModel s!"String#casecmp? with a {w.className}")
   | "index", [.str t, .int p] | "rindex", [.str t, .int p] =>
-    if !isAscii t then .error (.outOfModel s!"String#{f} with a non-ASCII string")
-    else if f = "index" then .ok (optIdx (charsIndex cs t.toList p)) else .ok (optIdx (charsRindex cs t.toList p))
+    if f = "index" then .ok (optIdx (charsIndex cs t.toList p)) else .ok (optIdx (charsRindex cs t.toList p))
   -- `clamp(range)`: String の Range（端が ASCII の String か nil）だけ（`clampRangeE`）
   | "clamp", [r] =>
     match clampRangeE "String" r with
@@ -3010,7 +3014,7 @@ def strSendMore (s : String) (f : String) (vs : List Value) : Except Error Value
     | .ok (lo, hi) =>
       match strClampEnd lo, strClampEnd hi with
       | some a, some b => strClampE cs s a b
-      | _, _ => .error (.outOfModel "String#clamp with a Range whose ends are not ASCII Strings")
+      | _, _ => .error (.outOfModel "String#clamp with a Range whose ends are not Strings")
   | f, ws =>
     match strArgChars? ws with
     | none => evalUnary (.str s) f ws
@@ -11541,16 +11545,15 @@ def blockStrsO : List Value → St → Outcome (List String)
       | _ => (.error danglingError, st1))
 
 /-- `s.gsub(t) { |m| ... }`・`s.sub(t) { |m| ... }`（t は文字列。正規表現にしない）: t が現れるたびに（`sub` は最初の1つだけ）
-t をブロックに渡し、ブロックの値の文字列に置き換えた新しい String。t が現れなければブロックを呼ばずに複製。ASCII の文字列だけ。 -/
+t をブロックに渡し、ブロックの値の文字列に置き換えた新しい String。t が現れなければブロックを呼ばずに複製。
+文字の並びで探すので、ASCII でない文字を含んでもよい（docs/decisions/2026-12-17-utf8-args.md）。 -/
 def strGsubBlkO (blk : List Value → St → Outcome Value) (bound : Nat) (all : Bool) (s t : String) (st : St) :
     Outcome Value :=
-  if isAscii s && isAscii t then
-    let ps := gsubPieces t.toList s.toList
-    -- `sub` は最初の t の前と後ろの2つに分ける
-    let ps := if all || ps.length ≤ 2 then ps else [ps.head!, t.toList.intercalate ps.tail]
-    catchBrkO (blockLoop blk (itemNext (List.replicate (ps.length - 1) (.str t))) 0 bound st)
-      (fun rs st1 => bindO (blockStrsO rs st1) (fun ts st2 => (.ok (.str (String.ofList (interleave ps (ts.map String.toList)))), st2)))
-  else (.error (.outOfModel s!"String#{if all then "gsub" else "sub"} with a block on a string with a non-ASCII character"), st)
+  let ps := gsubPieces t.toList s.toList
+  -- `sub` は最初の t の前と後ろの2つに分ける
+  let ps := if all || ps.length ≤ 2 then ps else [ps.head!, t.toList.intercalate ps.tail]
+  catchBrkO (blockLoop blk (itemNext (List.replicate (ps.length - 1) (.str t))) 0 bound st)
+    (fun rs st1 => bindO (blockStrsO rs st1) (fun ts st2 => (.ok (.str (String.ofList (interleave ps (ts.map String.toList)))), st2)))
 
 /-- `s.gsub(re) { |m| ... }`・`s.sub(re) { |m| ... }`: 当たったところ（`sub` は最初の1つだけ）を順にブロックに渡し、
 ブロックの値の文字列に置き換えた新しい String（CRuby の `str_gsub`・`rb_str_sub_bang` のブロックの場合）。当たらなければ

@@ -13,28 +13,52 @@ namespace SpinelSem
 section Send
 variable {m : IntMode}
 
-theorem evalSend_str_count (s t : String) (ss : List (Bool × List Char)) (hs : isAscii s = true) (ht : isAscii t = true)
+/-! レシーバと引数の文字列は ASCII でない文字を含んでもよい（`*_utf8`。docs/decisions/2026-12-17-utf8-args.md）。
+ASCII の前提つきの補題は、それらの系として残した。 -/
+
+theorem evalSend_str_count_utf8 (s t : String) (ss : List (Bool × List Char))
     (hb : '\\' ∉ t.toList) (hp : parseSels [t.toList] = .ok ss) :
     evalSend m (.str s) "count" [.str t] = .ok (.int (s.toList.filter (selsMem ss)).length) := by
-  simp [evalSend, evalSendMore, strSendMore, strQueryNames, hs, strArgChars?, ht, withSels, hb, hp]
+  simp [evalSend, evalSendMore, strSendMore, strQueryNames, strUtf8Names, strArgChars?, withSels, hb, hp]
 
-theorem evalSend_str_delete (s t : String) (ss : List (Bool × List Char)) (hs : isAscii s = true) (ht : isAscii t = true)
+theorem evalSend_str_delete_utf8 (s t : String) (ss : List (Bool × List Char))
     (hb : '\\' ∉ t.toList) (hp : parseSels [t.toList] = .ok ss) :
     evalSend m (.str s) "delete" [.str t] = .ok (.str (String.ofList (s.toList.filter (fun c => !selsMem ss c)))) := by
-  cases hc : s.toList <;> simp [evalSend, evalSendMore, strSendMore, strQueryNames, hs, strArgChars?, ht, withSels, hb, hp, hc]
+  cases hc : s.toList <;>
+    simp [evalSend, evalSendMore, strSendMore, strQueryNames, strUtf8Names, strArgChars?, withSels, hb, hp, hc]
 
-theorem evalSend_str_tr (s a b : String) (sx rx : List Char) (neg : Bool) (hs : isAscii s = true) (ha : isAscii a = true)
-    (hb : isAscii b = true) (hba : '\\' ∉ a.toList) (hbb : '\\' ∉ b.toList) (hne : b.toList ≠ [])
+theorem evalSend_str_tr_utf8 (s a b : String) (sx rx : List Char) (neg : Bool)
+    (hba : '\\' ∉ a.toList) (hbb : '\\' ∉ b.toList) (hne : b.toList ≠ [])
     (hsrc : parseSel a.toList = .ok (neg, sx)) (hrepl : trExpand b.toList = .ok rx) :
     evalSend m (.str s) "tr" [.str a, .str b] = .ok (.str (String.ofList (charsTr neg sx rx s.toList))) := by
   cases hc : s.toList <;>
-    simp [evalSend, evalSendMore, strSendMore, strQueryNames, hs, strArgChars?, ha, hb, strTrE, hba, hbb, hne, hsrc, hrepl, hc,
-      charsTr]
+    simp [evalSend, evalSendMore, strSendMore, strQueryNames, strUtf8Names, strArgChars?, strTrE, hba, hbb, hne, hsrc,
+      hrepl, hc, charsTr]
 
-theorem evalSend_str_gsub (s t r : String) (hs : isAscii s = true) (ht : isAscii t = true) (hr : isAscii r = true)
-    (hbs : '\\' ∉ r.toList) :
+theorem evalSend_str_gsub_utf8 (s t r : String) (hbs : '\\' ∉ r.toList) :
     evalSend m (.str s) "gsub" [.str t, .str r] = .ok (.str (String.ofList (charsGsub t.toList r.toList s.toList))) := by
-  simp [evalSend, evalSendMore, strSendMore, strQueryNames, hs, strArgChars?, ht, hr, hbs]
+  simp [evalSend, evalSendMore, strSendMore, strQueryNames, strUtf8Names, strArgChars?, hbs]
+
+theorem evalSend_str_count (s t : String) (ss : List (Bool × List Char)) (_hs : isAscii s = true)
+    (_ht : isAscii t = true) (hb : '\\' ∉ t.toList) (hp : parseSels [t.toList] = .ok ss) :
+    evalSend m (.str s) "count" [.str t] = .ok (.int (s.toList.filter (selsMem ss)).length) :=
+  evalSend_str_count_utf8 s t ss hb hp
+
+theorem evalSend_str_delete (s t : String) (ss : List (Bool × List Char)) (_hs : isAscii s = true)
+    (_ht : isAscii t = true) (hb : '\\' ∉ t.toList) (hp : parseSels [t.toList] = .ok ss) :
+    evalSend m (.str s) "delete" [.str t] = .ok (.str (String.ofList (s.toList.filter (fun c => !selsMem ss c)))) :=
+  evalSend_str_delete_utf8 s t ss hb hp
+
+theorem evalSend_str_tr (s a b : String) (sx rx : List Char) (neg : Bool) (_hs : isAscii s = true)
+    (_ha : isAscii a = true) (_hb : isAscii b = true) (hba : '\\' ∉ a.toList) (hbb : '\\' ∉ b.toList)
+    (hne : b.toList ≠ []) (hsrc : parseSel a.toList = .ok (neg, sx)) (hrepl : trExpand b.toList = .ok rx) :
+    evalSend m (.str s) "tr" [.str a, .str b] = .ok (.str (String.ofList (charsTr neg sx rx s.toList))) :=
+  evalSend_str_tr_utf8 s a b sx rx neg hba hbb hne hsrc hrepl
+
+theorem evalSend_str_gsub (s t r : String) (_hs : isAscii s = true) (_ht : isAscii t = true) (_hr : isAscii r = true)
+    (hbs : '\\' ∉ r.toList) :
+    evalSend m (.str s) "gsub" [.str t, .str r] = .ok (.str (String.ofList (charsGsub t.toList r.toList s.toList))) :=
+  evalSend_str_gsub_utf8 s t r hbs
 
 end Send
 
@@ -124,6 +148,37 @@ theorem charsTr_rot13_rot13 (cs : List Char) (h : ∀ c ∈ cs, c.toNat < 128) :
   simp only [charsTr, List.map_map]
   conv => rhs; rw [← List.map_id cs]
   exact List.map_congr_left (fun c hc => rot13Char_rot13Char (h c hc))
+
+/-- `"A-Za-z"` を広げた文字はどれも ASCII。 -/
+theorem rot13Src_lt : ∀ x ∈ rot13Src, x.toNat < 128 := by decide
+
+/-- ASCII でない文字は ROT13 で変わらない（`tr` の src にないので）。 -/
+theorem rot13Char_of_ge {c : Char} (h : 128 ≤ c.toNat) : rot13Char c = c := by
+  unfold rot13Char trMap
+  simp only [Bool.false_eq_true, ite_false]
+  split
+  · next i hi =>
+    have heq := List.find?_some hi
+    have hm := List.mem_of_find?_eq_some hi
+    simp only [List.mem_reverse, List.mem_range] at hm
+    simp only [beq_iff_eq, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hm, Option.getD_some] at heq
+    have hc : c ∈ rot13Src := heq ▸ List.getElem_mem hm
+    exact absurd (rot13Src_lt c hc) (by omega)
+  · rfl
+
+/-- どの文字も ROT13 で2回写すと元に戻る（ASCII でない文字は変わらない）。 -/
+theorem rot13Char_rot13Char_utf8 (c : Char) : rot13Char (rot13Char c) = c := by
+  by_cases h : c.toNat < 128
+  · exact rot13Char_rot13Char h
+  · have h' : 128 ≤ c.toNat := by omega
+    rw [rot13Char_of_ge h', rot13Char_of_ge h']
+
+/-- どの文字の並びも ROT13 で2回写すと元に戻る（`charsTr_rot13_rot13` の ASCII の前提を外したもの）。 -/
+theorem charsTr_rot13_rot13_utf8 (cs : List Char) :
+    charsTr false rot13Src rot13Repl (charsTr false rot13Src rot13Repl cs) = cs := by
+  simp only [charsTr, List.map_map]
+  conv => rhs; rw [← List.map_id cs]
+  exact List.map_congr_left (fun c _ => rot13Char_rot13Char_utf8 c)
 
 /-- ASCII の String の文字はみな 128 より小さい番号。 -/
 theorem isAscii_lt {s : String} (h : isAscii s = true) : ∀ c ∈ s.toList, c.toNat < 128 := by

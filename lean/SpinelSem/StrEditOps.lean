@@ -64,11 +64,17 @@ def trMap (neg : Bool) (src repl : List Char) (c : Char) : Option Char :=
 def charsTr (neg : Bool) (src repl : List Char) (cs : List Char) : List Char :=
   cs.map (fun c => (trMap neg src repl c).getD c)
 
+/-- `tr_s` で文字 `c` が何になるか。CRuby 4.0.4 の `tr_trans` の squeeze の場合は、番号が 256 以上の文字を src の表（`hash`）で引き、
+表がない（src に番号が 256 以上の文字がない）ときは補集合でも写さない（squeeze でない `tr` は補集合なら repl の最後の文字に写す）。
+`"日本".tr_s("^l", "*")` は `"日本"`、`"日本".tr("^l", "*")` は `"**"`（docs/decisions/2026-12-17-utf8-args.md）。 -/
+def trMapSqueeze (neg : Bool) (src repl : List Char) (c : Char) : Option Char :=
+  if neg && 256 ≤ c.toNat && !src.any (256 ≤ ·.toNat) then none else trMap neg src repl c
+
 /-- `tr_s` の本体。`prev` は直前に出した文字が写した文字ならその文字。写した文字が直前の写した文字と同じなら出さない。 -/
 def charsTrSqueeze (neg : Bool) (src repl : List Char) : Option Char → List Char → List Char
   | _, [] => []
   | prev, c :: cs =>
-    match trMap neg src repl c with
+    match trMapSqueeze neg src repl c with
     | some r => if prev = some r then charsTrSqueeze neg src repl prev cs else r :: charsTrSqueeze neg src repl (some r) cs
     | none => c :: charsTrSqueeze neg src repl none cs
 

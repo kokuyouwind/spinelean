@@ -127,8 +127,8 @@ doWhile:
 str:
   rule: |
     \frac{}{\langle \texttt{"}s\texttt{"}, \sigma \rangle \ev_{k+1} (\fn{evalStr}(s), \sigma)}
-  en: The value is the immutable string \(s\); a string that is not ASCII is outside the semantics.
-  ja: 値は不変な文字列 \(s\) です。ASCII でない文字列は意味論の対象外です。
+  en: The value is the immutable string \(s\), a sequence of Unicode characters (valid UTF-8). Methods that count or cut bytes, or map case outside ASCII, leave a string that is not ASCII outside the semantics.
+  ja: 値は不変な文字列 \(s\)（Unicode の文字の並び。正しい UTF-8）です。バイトで数えたり切ったりするメソッドと、ASCII の外の大文字・小文字の変換は、ASCII でない文字列を意味論の対象外にします。
 interp:
   rule: |
     \frac{\langle \bar e, \sigma \rangle \ev^{*}_{n} (\ok\ \bar v, \sigma_1)}{\langle \texttt{"}\#\{\bar e\}\texttt{"}, \sigma \rangle \ev_{n+1} \fn{interpO}(\bar v, \sigma_1)}
