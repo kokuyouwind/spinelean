@@ -2876,7 +2876,10 @@ def strFindE (rev : Bool) (cs : List Char) (t : String) (p : Int) : Except Error
 def strMiscNames : List String := ["dump", "dedup", "encode", "scrub", "valid_encoding?", "unpack1"]
 
 /-- 意味論の文字列の UTF-8 のバイト（`unpack` が読む）。 -/
-def strBytes (s : String) : List Nat := s.toUTF8.toList.map (·.toNat)
+def strBytes (s : String) : List Nat := s.toUTF8.data.toList.map (·.toNat)
+
+/-- `bytes`・`each_byte` が渡す値: UTF-8 のバイト（ASCII の文字列では文字の番号。`StrBlockLemmas.lean` の `strByteVals_ascii`）。 -/
+def strByteVals (s : String) : List Value := (strBytes s).map (fun (b : Nat) => Value.int b)
 
 /-- `unpack` の例外。 -/
 def unpackErrE : UnpackErr → Error
@@ -9962,53 +9965,58 @@ def strArrNames : List String := ["bytes", "codepoints", "lines", "partition", "
 
 /-- 行の並び（`each_line`・`lines { }`・`lines(sep)`）。引数なしなら `\n` の後ろ、nil なら全体（空の文字列でも1行）、
 空でない String ならその後ろで分ける（`StrBlockOps.lean` の `charsLinesSep`）。空の String（段落ごとに分ける）とほかの引数は
-意味論の対象外（`none`）。ASCII の文字列だけ。 -/
+意味論の対象外（`none`）。文字の並びで分けるので、ASCII でない文字を含んでもよい（UTF-8 では、バイトの並びで探しても
+文字の境目でしか当たらない。docs/decisions/2026-12-17-utf8-mutable.md）。 -/
 def strLinesArg (s : String) : List Value → Option (List String)
-  | [] => if isAscii s then some ((charsLines s.toList).map String.ofList) else none
+  | [] => some ((charsLines s.toList).map String.ofList)
   | [.nil] => some [s]
   | [.str t] =>
-    if isAscii s && isAscii t && !t.isEmpty then some ((charsLinesSep t.toList s.toList).map String.ofList) else none
+    if !t.isEmpty then some ((charsLinesSep t.toList s.toList).map String.ofList) else none
   | _ => none
 
-/-- 文字列を並べた配列を作る `lines`・`partition(t)`・`rpartition(t)`・`scan(t)`（t は文字列。ASCII だけ）の要素。 -/
+/-- `strNewElems` のうち、ASCII の文字列だけのもの（書記素と正規表現）。 -/
+def strNewElemsAscii (s : String) (f : String) (vs : List Value) : Option (List String) :=
+  let cs := s.toList
+  let strs (ls : List (List Char)) : List String := ls.map String.ofList
+  match f, vs with
+  -- docs/decisions/2026-12-13-string-misc.md: 書記素（ASCII では `\r\n` だけが2文字で1つ）
+  | "grapheme_clusters", [] => some (strs (asciiGraphemes cs))
+  -- docs/decisions/2026-12-13-regexp-more.md: 正規表現の `partition`・`rpartition`（`rpartition` は後ろから探す）と、
+  -- limit つきの `split`（String の区切りは `Regexp.escape` した正規表現と同じ。`" "` は空白で分けるので除く）
+  | "partition", [.obj "Regexp" fs] =>
+    (reProgOf? (.obj "Regexp" fs)).bind (fun p => (p.exec cs 0).map (fun r => match r with
+      | some caps => let (b, e) := capWhole caps; strs [cs.take b, (cs.drop b).take (e - b), cs.drop e]
+      | none => [s, "", ""]))
+  | "rpartition", [.obj "Regexp" fs] =>
+    (reProgOf? (.obj "Regexp" fs)).bind (fun p => (p.execBack cs cs.length).map (fun r => match r with
+      | some caps => let (b, e) := capWhole caps; strs [cs.take b, (cs.drop b).take (e - b), cs.drop e]
+      | none => ["", "", s]))
+  | "split", [.obj "Regexp" fs, .int l] =>
+    (reProgOf? (.obj "Regexp" fs)).bind (fun p => (reSplitN p cs l).map strs)
+  | "split", [.str t, .int l] =>
+    if t = " " then none
+    else ((rePatOf? (.str t)).bind reProgOf?).bind (fun p => (reSplitN p cs l).map strs)
+  | _, _ => none
+
+/-- 文字列を並べた配列を作る `lines`・`partition(t)`・`rpartition(t)`・`scan(t)`（t は文字列）の要素。文字の並びで探すので、
+ASCII でない文字を含んでもよい（docs/decisions/2026-12-17-utf8-mutable.md）。書記素と正規表現は ASCII の文字列だけ。 -/
 def strNewElems (s : String) (f : String) (vs : List Value) : Option (List String) :=
-  if !isAscii s then none
-  else
-    let cs := s.toList
-    let strs (ls : List (List Char)) : List String := ls.map String.ofList
-    match f, vs with
-    | "lines", [] => some (strs (charsLines cs))
-    -- docs/decisions/2026-12-12-string-blocks.md: `lines(sep)`・`lines(nil)`
-    | "lines", vs => strLinesArg s vs
-    | "partition", [.str t] =>
-      if !isAscii t then none
-      else some (match charsIndex cs t.toList 0 with
-        | some i => strs [cs.take i, t.toList, cs.drop (i + t.length)]
-        | none => [s, "", ""])
-    | "rpartition", [.str t] =>
-      if !isAscii t then none
-      else some (match charsRindex cs t.toList cs.length with
-        | some i => strs [cs.take i, t.toList, cs.drop (i + t.length)]
-        | none => ["", "", s])
-    | "scan", [.str t] => if !isAscii t then none else some (strs (charsScan t.toList cs))
-    -- docs/decisions/2026-12-13-string-misc.md: 書記素（ASCII では `\r\n` だけが2文字で1つ）
-    | "grapheme_clusters", [] => some (strs (asciiGraphemes cs))
-    -- docs/decisions/2026-12-13-regexp-more.md: 正規表現の `partition`・`rpartition`（`rpartition` は後ろから探す）と、
-    -- limit つきの `split`（String の区切りは `Regexp.escape` した正規表現と同じ。`" "` は空白で分けるので除く）
-    | "partition", [.obj "Regexp" fs] =>
-      (reProgOf? (.obj "Regexp" fs)).bind (fun p => (p.exec cs 0).map (fun r => match r with
-        | some caps => let (b, e) := capWhole caps; strs [cs.take b, (cs.drop b).take (e - b), cs.drop e]
-        | none => [s, "", ""]))
-    | "rpartition", [.obj "Regexp" fs] =>
-      (reProgOf? (.obj "Regexp" fs)).bind (fun p => (p.execBack cs cs.length).map (fun r => match r with
-        | some caps => let (b, e) := capWhole caps; strs [cs.take b, (cs.drop b).take (e - b), cs.drop e]
-        | none => ["", "", s]))
-    | "split", [.obj "Regexp" fs, .int l] =>
-      (reProgOf? (.obj "Regexp" fs)).bind (fun p => (reSplitN p cs l).map strs)
-    | "split", [.str t, .int l] =>
-      if t = " " then none
-      else ((rePatOf? (.str t)).bind reProgOf?).bind (fun p => (reSplitN p cs l).map strs)
-    | _, _ => none
+  let cs := s.toList
+  let strs (ls : List (List Char)) : List String := ls.map String.ofList
+  match f, vs with
+  | "lines", [] => some (strs (charsLines cs))
+  -- docs/decisions/2026-12-12-string-blocks.md: `lines(sep)`・`lines(nil)`
+  | "lines", vs => strLinesArg s vs
+  | "partition", [.str t] =>
+    some (match charsIndex cs t.toList 0 with
+      | some i => strs [cs.take i, t.toList, cs.drop (i + t.length)]
+      | none => [s, "", ""])
+  | "rpartition", [.str t] =>
+    some (match charsRindex cs t.toList cs.length with
+      | some i => strs [cs.take i, t.toList, cs.drop (i + t.length)]
+      | none => ["", "", s])
+  | "scan", [.str t] => some (strs (charsScan t.toList cs))
+  | f, vs => if !isAscii s then none else strNewElemsAscii s f vs
 
 /-- `s.scan(re)`: 組がなければ当たった文字列の配列、組があれば組の文字列（当たっていなければ nil）の配列の配列
 （CRuby の `rb_str_scan`・`scan_once`）。 -/
@@ -10105,10 +10113,10 @@ def strAllocO (s : String) (f : String) (vs : List Value) (st : St) : Outcome Va
     | .error e => (.error e, st)
   -- `s.dup`・`String.new(s)`・`+"..."` は同じ中身の新しい書き換えできる String（docs/decisions/2026-12-07-mutable-string.md）
   | "dup", [] | "%str_new", [] => allocO "String" (.strBuf s) st
-  -- docs/decisions/2026-12-12-string-edits.md: `bytes`・`codepoints` は文字の番号（ASCII だけ）
-  | "bytes", [] | "codepoints", [] =>
-    if isAscii s then allocO "Array" (.arr (s.toList.map (fun c => .int c.toNat))) st
-    else (.error (.outOfModel s!"String#{f} of a string with a non-ASCII character"), st)
+  -- docs/decisions/2026-12-12-string-edits.md: `bytes` は UTF-8 のバイト、`codepoints` は文字の番号
+  -- （docs/decisions/2026-12-17-utf8-mutable.md）
+  | "bytes", [] => allocO "Array" (.arr (strByteVals s)) st
+  | "codepoints", [] => allocO "Array" (.arr (s.toList.map (fun c => .int c.toNat))) st
   | f, vs =>
     match strNewElems s f vs with
     | some ts => allocO "Array" (.arr (ts.map .str)) st
@@ -10200,8 +10208,7 @@ def strSliceBangO (a : Nat) (s : String) (ws : List Value) (st : St) : Outcome V
   let cs := s.toList
   match ws with
   | [.str t] =>
-    if !isAscii s ∨ !isAscii t then (.error (.outOfModel "String#slice! with a non-ASCII string"), st)
-    else match charsIndex cs t.toList 0 with
+    match charsIndex cs t.toList 0 with
       | some i => (.ok (.str t), st.setHeap a (.strBuf (String.ofList (cs.take i ++ cs.drop (i + t.length)))))
       | none => (.ok .nil, st)
   | [.int i] =>
@@ -10307,7 +10314,7 @@ def strOwnO (a : Nat) (s : String) (f : String) (raw ws : List Value) (st : St) 
       | .error e => (.error e, st)
     | .error e => (.error e, st)
   | "sub!", [.str t, .str r] | "gsub!", [.str t, .str r] =>
-    if isAscii s ∧ isAscii t ∧ charsHas t.toList s.toList = false then (.ok .nil, st)
+    if charsHas t.toList s.toList = false then (.ok .nil, st)
     else match strSendMore s (if f = "sub!" then "sub" else "gsub") [.str t, .str r] with
       | .ok (.str u) => strSetO a u st
       | .ok v => (.ok v, st)
@@ -11505,17 +11512,17 @@ def memoBlk (blk : List Value → St → Outcome Value) (m : Value) (ws : List V
 /-! ## ブロックをとる String のメソッド（docs/decisions/2026-12-12-string-blocks.md） -/
 
 /-- 書き換えのない String `s` のブロックつきのメソッドが、順にブロックに渡す値（`each_byte`・`bytes`・`each_codepoint`・
-`codepoints` は文字の番号、`chars` は1文字の String、`each_line`・`lines` は行、`split`・`scan` は配列にしたときの要素）。
+`codepoints` は文字の番号（`each_byte`・`bytes` は UTF-8 のバイト）、`chars` は1文字の String、`each_line`・`lines` は行、`split`・`scan` は配列にしたときの要素）。
 `none` は意味論の対象外。 -/
 def strBlockItems (s : String) (f : String) (vs : List Value) : Option (List Value) :=
   match f, vs with
-  | "each_byte", [] | "bytes", [] | "each_codepoint", [] | "codepoints", [] =>
-    if isAscii s then some (s.toList.map (fun c => .int c.toNat)) else none
+  | "each_byte", [] | "bytes", [] => some (strByteVals s)
+  | "each_codepoint", [] | "codepoints", [] => some (s.toList.map (fun c => .int c.toNat))
   | "chars", [] => some ((strChars s).map .str)
   | "each_line", vs | "lines", vs => (strLinesArg s vs).map (·.map .str)
   | "split", [] => some ((strSplit s none).map .str)
   | "split", [.str t] => some ((strSplit s (some t)).map .str)
-  | "scan", [.str t] => if isAscii s && isAscii t then some ((charsScan t.toList s.toList).map (.str ∘ String.ofList)) else none
+  | "scan", [.str t] => some ((charsScan t.toList s.toList).map (.str ∘ String.ofList))
   -- docs/decisions/2026-12-13-regexp-more.md: 正規表現の `split`（limit も）と、組のない正規表現の `scan`
   | "split", [.obj "Regexp" fs] => (reElems s "split" (.obj "Regexp" fs)).map (·.map .str)
   | "split", [x, .int l] => (strNewElems s "split" [x, .int l]).map (·.map .str)
@@ -11896,19 +11903,18 @@ def callBlockO (inv : St → Outcome Value) (st : St) : Outcome Value :=
   -- 例外などで抜けたら、積んだ呼び出し元の変数を戻す（ブロックを渡したメソッドのローカル変数は `invokeBlockO` では戻さず、ここで戻す）
   | (.error e, s) => (.error e, excFix (popFrameSt st) e s)
 
-/-- 書き換えできる String（番地 `a`）の `each_byte` などの `i` 回目: いまの中身の `i` 番目の文字の番号（CRuby の
-`rb_str_enumerate_bytes` は毎回いまの長さと中身を読む。ASCII の文字列では `each_codepoint`・`codepoints` も同じ）。
-中身が ASCII でなければ止める（`refAsciiEndO` が意味論の対象外にする）。 -/
+/-- 書き換えできる String（番地 `a`）の `each_byte` などの `i` 回目: いまの中身の UTF-8 の `i` 番目のバイト（CRuby の
+`rb_str_enumerate_bytes` は毎回いまの長さと中身を読む。呼んだときの中身が ASCII なら `each_codepoint`・`codepoints` も同じ
+（`rb_str_enumerate_codepoints` は1バイトの文字だけの文字列なら `rb_str_enumerate_bytes` を呼ぶ）。docs/decisions/2026-12-17-utf8-mutable.md）。 -/
 def refByteNext (a : Nat) (i : Nat) (st : St) : Option Value :=
   match strGet st.heap a with
-  | some s => if isAscii s then s.toList[i]?.map (fun c => .int c.toNat) else none
+  | some s => (strByteVals s)[i]?
   | none => none
 
-/-- `refByteNext` の繰り返しが止まったあと: 中身が ASCII なら（長さまで読んだので）自分を返し、ASCII でなければ意味論の対象外。 -/
-def refAsciiEndO (a : Nat) (st : St) : Outcome Value :=
+/-- `refByteNext` の繰り返しが止まったあと（長さまで読んだ）: 自分を返す。 -/
+def refBytesEndO (a : Nat) (st : St) : Outcome Value :=
   match strGet st.heap a with
-  | some s => if isAscii s then (.ok (.ref "String" a), st)
-    else (.error (.outOfModel "String#each_byte of a string with a non-ASCII character"), st)
+  | some _ => (.ok (.ref "String" a), st)
   | none => (.error danglingError, st)
 
 /-- 書き換えできる String で、呼んだときの中身の複製を回すブロックつきのメソッド（`chars`・`each_line`・`lines`。CRuby の
@@ -11919,15 +11925,21 @@ def strSnapItems (s : String) (f : String) (vs : List Value) : Option (List Valu
   else none
 
 /-- 書き換えできる String（番地 `a`）への組み込みのブロックつきのメソッド。`each_char`・`chars`・`each_line`・`lines` は
-呼んだときの中身を回し、`each_byte`・`bytes`・`each_codepoint`・`codepoints` はいまの中身を読みながら回す。どれも自分を返す。
+呼んだときの中身を回し、`each_byte`・`bytes` はいまの中身を読みながら回す。`each_codepoint`・`codepoints` は、呼んだときの中身が
+ASCII ならいまの中身のバイトを読みながら、そうでなければ呼んだときの中身の文字の番号を回す（CRuby の `rb_str_enumerate_codepoints` は
+1バイトの文字だけでない文字列を `rb_str_new_frozen` で複製する）。どれも自分を返す。
 `sub` は呼んだときの中身の複製に置き換える。`split`・`scan`・`gsub` などは意味論の対象外（CRuby はブロックが中身を書き換えると
 RuntimeError にするが、それは中身の置き場所が変わったかで決まり、書き換えて元の中身に戻したかは値からはわからない）。 -/
 def strBlockO (blk : List Value → St → Outcome Value) (bound : Nat) (a : Nat) (f : String) (vs : List Value) (st : St) :
     Outcome Value :=
   match f, vs, strGet st.heap a with
   | "each_char", [], some s => catchBrkO (blockLoop blk (charNext s) 0 bound st) (fun _ st' => (.ok (.ref "String" a), st'))
-  | "each_byte", [], some _ | "bytes", [], some _ | "each_codepoint", [], some _ | "codepoints", [], some _ =>
-    catchBrkO (blockLoop blk (refByteNext a) 0 bound st) (fun _ st' => refAsciiEndO a st')
+  | "each_byte", [], some _ | "bytes", [], some _ =>
+    catchBrkO (blockLoop blk (refByteNext a) 0 bound st) (fun _ st' => refBytesEndO a st')
+  | "each_codepoint", [], some s | "codepoints", [], some s =>
+    if isAscii s then catchBrkO (blockLoop blk (refByteNext a) 0 bound st) (fun _ st' => refBytesEndO a st')
+    else catchBrkO (blockLoop blk (itemNext (s.toList.map (fun c => .int c.toNat))) 0 bound st)
+      (fun _ st' => (.ok (.ref "String" a), st'))
   -- docs/decisions/2026-12-13-string-misc.md: `upto` は呼んだときの中身から始める（CRuby の `rb_str_upto_each` は始まりを複製する）
   | "upto", [e], some s =>
     match strDeref st.heap e with

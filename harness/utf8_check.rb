@@ -7,16 +7,17 @@
 # （意味論が ASCII だけを前提にしたまま残っている所の見つけ方）。Spinel が CRuby と違うものは一覧に出すが、失敗にはしない。
 # CRuby の `inspect` はロケールで変わるので、C.UTF-8 で動かす。
 #
-#   harness/utf8_check.rb [--verbose] [--only N]
+#   harness/utf8_check.rb [--verbose] [--only N] [--file NAME]（NAME は tests/utf8_probes/NAME.txt だけを読む）
 
 ENV["LC_ALL"] = "C.UTF-8"
 require_relative "runners"
 
 verbose = ARGV.delete("--verbose")
 only = (i = ARGV.index("--only")) ? Integer(ARGV[i + 1]) : nil
+file = (i = ARGV.index("--file")) ? ARGV[i + 1] : "*"
 
 PRELUDE = "s = \"héllo日本\"\nt = \"日\"\na = \"abc\"\n"
-probes = Dir[File.join(ROOT, "tests", "utf8_probes", "*.txt")].sort
+probes = Dir[File.join(ROOT, "tests", "utf8_probes", "#{file}.txt")].sort
              .flat_map { |f| File.readlines(f, chomp: true, encoding: "UTF-8") }
              .reject { |l| l.empty? || l.start_with?("#") }
 build = File.join(ROOT, "build", "utf8_check")
