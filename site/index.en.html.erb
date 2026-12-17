@@ -26,6 +26,7 @@
 <section>
   <h2>How much of other test suites it picks up</h2>
   <p>Programs from Spinel's test suite and CRuby's bootstraptest that spinelean can read and whose output under the semantics is as expected (<code>make coverage</code>).</p>
+  <div class="tablewrap">
   <table class="num">
     <thead><tr><th></th><th><%= t.("一致") %></th><th><%= t.("意味論の対象外") %></th><th><%= t.("読めない") %></th><th><%= t.("合計") %></th></tr></thead>
     <tbody>
@@ -34,6 +35,7 @@
     <%- end -%>
     </tbody>
   </table>
+  </div>
 </section>
 
 <section>

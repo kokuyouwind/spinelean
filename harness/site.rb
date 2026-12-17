@@ -96,11 +96,10 @@ module Site
 
   def render(name, lang, title:, **locals)
     root = "../" * LANGS.fetch(lang).count("/")
-    other = LANGS.keys.find { _1 != lang }
     vars = { site: self, lang:, root:, t: ->(s) { tr(lang, s) } }
     body = template(name, lang).result_with_hash(locals.merge(vars))
-    template("layout", lang).result_with_hash(vars.merge(title:, body:, page: name, other:,
-                                                         other_href: "#{root}#{LANGS.fetch(other)}#{name}.html"))
+    lang_links = LANGS.to_h { |l, dir| [l, "#{root}#{dir}#{name}.html"] }
+    template("layout", lang).result_with_hash(vars.merge(title:, body:, page: name, lang_links:))
   end
 
   def build
