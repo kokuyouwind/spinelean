@@ -3,6 +3,7 @@
 # ナビゲーションと表の見出し
 概要	Overview
 対応状況	Coverage
+文法	Syntax
 意味論	Semantics
 絞り込み	Filter
 項目・メソッド名・理由で絞り込む	Filter by item, method name or reason

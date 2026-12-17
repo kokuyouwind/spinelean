@@ -13,9 +13,13 @@
     <div class="meter-row"><span><%= site.h(t.(sec)) %></span><%= site.meter(s[:pct]) %></div>
     <%- end -%>
   </a>
+  <a class="card" href="syntax.html">
+    <h2>Syntax</h2>
+    <p>A reference to the Ruby that spinelean reads: lexical conventions, definitions and expressions in BNF, with the AST each form is read into and examples read by the real reader.</p>
+  </a>
   <a class="card" href="semantics.html">
     <h2>Semantics</h2>
-    <p>The fuel-indexed big-step operational semantics (the evaluator <code>eval</code>), the denotational semantics by translation into a monad (<code>denote</code>), and the theorem that the two agree, written out in mathematical notation.</p>
+    <p>The fuel-indexed big-step operational semantics (the evaluator <code>eval</code>), the denotational semantics by translation into a monad (<code>denote</code>), and the theorem that the two agree, written out in mathematical notation, with the rule for every constructor.</p>
   </a>
 </section>
 

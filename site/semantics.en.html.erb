@@ -13,7 +13,7 @@ This page restates the core of those definitions in mathematical notation. The L
     <li><a href="#denotational">Denotational semantics (<code>denote</code>)</a></li>
     <li><a href="#adequacy">Agreement of the two semantics</a></li>
     <li><a href="#program">Whole programs and integer modes</a></li>
-    <li><a href="#ctors">Translation of every constructor</a></li>
+    <li><a href="#ctors">Constructor reference</a></li>
   </ol>
 </nav>
 
@@ -35,7 +35,7 @@ how the state is repaired when an exception escapes (<code>excFix</code>), defau
 
 <section id="syntax">
 <h2>2. Abstract syntax</h2>
-<p>The expression type <code>Expr</code> has <%= ctors.size %> constructors (<a href="<%= site.src_link("lean/SpinelSem/Syntax.lean") %>">Syntax.lean</a>; the full list is in <a href="#ctors">the last section</a>). Its core, in BNF:</p>
+<p>The expression type <code>Expr</code> has <%= ref.ctors.count { _2.type == "Expr" } %> constructors (<a href="<%= site.src_link("lean/SpinelSem/Syntax.lean") %>">Syntax.lean</a>; each has its rule in <a href="#ctors">the last section</a>, and the <a href="syntax.html">syntax page</a> gives the Ruby they are read from). Its core, in BNF:</p>
 \[
 \begin{array}{rcl}
 e & ::= & n \mid f \mid \kw{true} \mid \kw{false} \mid \kw{nil} \mid \texttt{"}s\texttt{"} \mid \texttt{:}s \mid x \mid x = e \mid e \oplus e \mid e\,;\,e \\
@@ -255,21 +255,4 @@ r.1 \ne \err\ \mathsf{outOfFuel} \implies
 <p>Spinel may promote a local variable that grows inside a <code>while</code> to a Bignum, decided by static analysis. This semantics does not define which variables are promoted, so in Spinel mode an integer overflow in a program with loops is outside the semantics (<code>spinelPromotion</code>). Computations that stay in range give the same result either way (theorem <code>IntMode.check_spinel_eq_cruby</code>: for values within int64, Spinel mode's check is the same as CRuby mode's).</p>
 </section>
 
-<section id="ctors">
-<h2>8. Translation of every constructor</h2>
-<p>Every constructor of <code>Expr</code> and the definition of its translation \(\den{\cdot}\), generated from the doc comments in <a href="<%= site.src_link("lean/SpinelSem/Syntax.lean") %>">Syntax.lean</a> (written in Japanese) and from <code>denote</code> in <a href="<%= site.src_link("lean/SpinelSem/RubyM.lean") %>">RubyM.lean</a>. <code>⟦e⟧</code> abbreviates <code>denote call e</code> and <code>⟦args⟧*</code> abbreviates <code>denoteArgs call args</code>.</p>
-<div class="tablewrap">
-<table class="ctors">
-  <thead><tr><th>Constructor</th><th>Meaning in Ruby (Syntax.lean, Japanese)</th><th>Translation ⟦·⟧ (RubyM.lean)</th></tr></thead>
-  <tbody>
-  <%- ctors.each do |c| -%>
-    <tr>
-      <td><a href="<%= site.src_link("lean/SpinelSem/Syntax.lean", c.line) %>"><code>.<%= c.name %></code></a><%- unless c.args.empty? -%><br><small><code><%= site.h(c.args.join(" → ")) %></code></small><%- end -%></td>
-      <td><%= c.doc ? site.inline(c.doc) : "" %></td>
-      <td><a class="src" href="<%= site.src_link("lean/SpinelSem/RubyM.lean", c.denote_line) %>"><code>⟦<%= site.h([".#{c.name}", *c.denote[0]].reject(&:empty?).join(" ")) %>⟧</code></a> =<br><code><%= site.pretty_denote(c.denote[1]) %></code></td>
-    </tr>
-  <%- end -%>
-  </tbody>
-</table>
-</div>
-</section>
+<%= site.partial("ctor_reference", lang, ref:) %>

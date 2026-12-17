@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title><%= site.h(title) %></title>
 <link rel="stylesheet" href="<%= root %>style.css">
-<%- if page == "semantics" -%>
+<%- if %w[syntax semantics].include?(page) -%>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
 <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"
@@ -29,6 +29,7 @@ const MACROS = {
   <nav>
     <a href="index.html"<%= ' aria-current="page"' if page == "index" %>><%= t.("概要") %></a>
     <a href="coverage.html"<%= ' aria-current="page"' if page == "coverage" %>><%= t.("対応状況") %></a>
+    <a href="syntax.html"<%= ' aria-current="page"' if page == "syntax" %>><%= t.("文法") %></a>
     <a href="semantics.html"<%= ' aria-current="page"' if page == "semantics" %>><%= t.("意味論") %></a>
     <a href="<%= Site::REPO %>">GitHub</a>
     <a class="lang" href="<%= other_href %>" hreflang="<%= other %>" lang="<%= other %>"><%= other == "ja" ? "日本語" : "English" %></a>

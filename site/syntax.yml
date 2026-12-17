@@ -1,0 +1,752 @@
+# GitHub Pages の「文法」のページ（syntax.html）と、意味論のページの構成子のリファレンスの並び（harness/site.rb が読む）。
+#
+# 章（chapters）と節（sections）。節ごとに:
+#   grammar: BNF。`名前 ::= 右辺`、続きの行の `|` は別の選択肢。右辺の 'x' と "x" は書く文字そのもの（終端記号）、
+#            小文字とハイフンの語は非終端記号（どこかの節の左辺にないと make site が止まる）、{ } は0回以上、[ ] は省略可、
+#            ( ) はまとまり、… は範囲、«英語|日本語» は言葉での説明
+#   text:    説明（en・ja）。`code`、[nt:名前]（非終端記号へ）、[e:構成子]（意味論のページの構成子へ）、[s:節]（節へ）
+#   reads:   [Ruby の形, 読んだ AST]。harness/ast.rb が書き換えて読む形は、ここに読んだ後の形を書く
+#   prism:   この節の形を表す Prism のノード（harness/ast.rb が読むノードは、どれかの節に必ず書く。make site が確かめる）
+#   ast:     この節の形を読んだ先の Expr・TopStmt の構成子（Syntax.lean の構成子は、どれかの節に必ず書く）
+#   notes:   読まない形・制限（en・ja の並び）
+chapters:
+- id: lexical
+  title: {en: Lexical conventions, ja: 字句}
+  text:
+    en: >-
+      spinelean reads Ruby source with Prism, the parser bundled with CRuby, so tokens are Ruby's own. This chapter lists the
+      tokens that spinelean's Ruby accepts. Strings and symbols are ASCII only.
+    ja: >-
+      spinelean は CRuby に同梱のパーサー Prism で Ruby のソースを読むので、字句は Ruby そのままです。この章は spinelean の Ruby が
+      受け付ける字句をまとめます。文字列と Symbol は ASCII だけです。
+  sections:
+  - id: names
+    title: {en: Names, ja: 名前}
+    grammar: |
+      lower ::= 'a'…'z' | '_'
+      upper ::= 'A'…'Z'
+      digit ::= '0'…'9'
+      ident-char ::= lower | upper | digit
+      local-name ::= lower { ident-char }
+      ivar-name ::= '@' local-name
+      gvar-name ::= '$' local-name
+      constant-name ::= upper { ident-char }
+      method-name ::= local-name [ '?' | '!' ]
+      setter-name ::= local-name '='
+    text:
+      en: >-
+        A local variable has the form [nt:local-name], an instance variable [nt:ivar-name], a global variable [nt:gvar-name],
+        and a class, module or constant [nt:constant-name]. Method names may end in `?` or `!`; a setter method's name ends in `=`.
+        Names that Ruby predefines or asks values for implicitly (`to_s`, `each`, `hash`, `puts` and so on) cannot be used for
+        top-level methods, because defining them would change the behavior of built-in values.
+      ja: >-
+        ローカル変数は [nt:local-name]、インスタンス変数は [nt:ivar-name]、グローバル変数は [nt:gvar-name]、クラス・モジュール・定数は
+        [nt:constant-name] の形です。メソッド名は `?`・`!` で終わってもよく、代入のメソッドの名前は `=` で終わります。
+        Ruby があらかじめ持つ名前や値に暗黙に問い合わせる名前（`to_s`・`each`・`hash`・`puts` など）は、組み込みの値の挙動を変えてしまうので
+        トップレベルのメソッドの名前にできません。
+    notes:
+    - en: Predefined global variables such as `$stdout` and `$0` are not read (`$~` and `$1`… are, see [s:regexp]).
+      ja: "`$stdout`・`$0` などの定義ずみのグローバル変数は読みません（`$~`・`$1` などは読みます。[s:regexp]）。"
+  - id: numbers
+    title: {en: Numeric literals, ja: 数のリテラル}
+    grammar: |
+      integer-literal ::= digits
+        | ( '0x' | '0X' ) hex-digit { hex-digit | '_' }
+        | ( '0b' | '0B' ) bin-digit { bin-digit | '_' }
+        | ( '0o' | '0' ) oct-digit { oct-digit | '_' }
+      digits ::= digit { digit | '_' }
+      hex-digit ::= digit | 'a'…'f' | 'A'…'F'
+      bin-digit ::= '0' | '1'
+      oct-digit ::= '0'…'7'
+      float-literal ::= digits '.' digits [ exponent ] | digits exponent
+      exponent ::= ( 'e' | 'E' ) [ '+' | '-' ] digits
+      rational-literal ::= ( digits | float-literal ) 'r'
+      imaginary-literal ::= ( digits | float-literal | rational-literal ) 'i'
+    text:
+      en: >-
+        An integer literal is read as [e:int] with its exact value. In Spinel mode a literal outside the 64-bit range is outside the
+        semantics, because Spinel turns it into a Bignum. A Float literal keeps its decimal digits, [e:float] `m e` meaning
+        \(m \times 10^{e}\); the evaluator rounds it correctly to a double. A minus sign in front of a literal is the unary minus
+        [e:neg]. Rational and imaginary literals become calls of `Rational` and `Complex`.
+      ja: >-
+        Integer のリテラルは値そのままの [e:int] に読みます。Spinel モードでは 64 ビットを超えるリテラルは意味論の対象外です（Spinel は
+        Bignum にするため）。Float のリテラルは10進の表記を保ち、[e:float] `m e` は \(m \times 10^{e}\) を表します。倍精度への丸めは
+        評価器が正しく行います。リテラルの前のマイナスは単項マイナス [e:neg] です。有理数と虚数のリテラルは `Rational`・`Complex` の
+        呼び出しになります。
+    reads:
+    - |-
+      1_000
+    - |-
+      0x1f
+    - |-
+      1.5e3
+    - |-
+      -2.5
+    - |-
+      3r
+    - |-
+      2i
+    prism: [IntegerNode, FloatNode, RationalNode, ImaginaryNode]
+    ast: [int, float]
+  - id: strings
+    title: {en: String literals, ja: 文字列のリテラル}
+    grammar: |
+      string-literal ::= "'" { «ASCII character or \' or \\|ASCII の文字か \' か \\» } "'"
+        | '"' { «ASCII character or escape|ASCII の文字かエスケープ» | interpolation } '"'
+      interpolation ::= '#{' stmts '}'
+    text:
+      en: >-
+        A string without interpolation is read as [e:str]; a string with interpolation is [e:interp], whose parts are evaluated
+        from left to right and joined with `to_s`. The characters after escapes are expanded must be ASCII (0 to 127).
+        Adjacent literals (`"a" "b"`) are joined. A string literal is immutable until a method such as `<<` makes a mutable
+        copy on the heap.
+      ja: >-
+        式展開のない文字列は [e:str]、式展開のある文字列は [e:interp] に読みます。部分を左から評価し、`to_s` をつなぎます。
+        エスケープを展開した後の文字は ASCII（0〜127）でなければなりません。並べたリテラル（`"a" "b"`）はつながります。
+        文字列のリテラルは不変で、`<<` などのメソッドが変更できる写しをヒープに作ります。
+    reads:
+    - |-
+      x = 1
+      "a#{x}b"
+    prism: [StringNode, InterpolatedStringNode, EmbeddedStatementsNode]
+    ast: [str, interp]
+  - id: symbols
+    title: {en: Symbols, ja: Symbol}
+    grammar: |
+      symbol-literal ::= ':' ( method-name | setter-name )
+    text:
+      en: >-
+        A symbol literal is read as [e:sym]. Only names of identifier shape are read (`:a`, `:a?`, `:a!`, `:a=`).
+      ja: >-
+        Symbol のリテラルは [e:sym] に読みます。識別子の形の名前（`:a`・`:a?`・`:a!`・`:a=`）だけを読みます。
+    prism: [SymbolNode]
+    ast: [sym]
+  - id: regexp-literals
+    title: {en: Regular expression literals, ja: 正規表現のリテラル}
+    grammar: |
+      regexp-literal ::= '/' { «printable ASCII character|表示できる ASCII の文字» } '/' { 'i' | 'm' | 'x' }
+    text:
+      en: >-
+        A regular expression literal is the source string with the internal method `%regexp` applied to its options. Encoding
+        options and `o` are not read.
+      ja: >-
+        正規表現のリテラルは、中身の文字列に内部のメソッド `%regexp`（オプションを引数に）を呼んだものです。エンコーディングの
+        オプションと `o` は読みません。
+    reads:
+    - |-
+      /ab+/i
+    prism: [RegularExpressionNode]
+
+- id: definitions
+  title: {en: Programs and definitions, ja: プログラムと定義}
+  text:
+    en: >-
+      A program is a sequence of top-level statements run from top to bottom. Method and class definitions take effect when
+      they are executed, as in Ruby.
+    ja: >-
+      プログラムはトップレベルの文の並びで、上から順に実行します。Ruby と同じく、メソッドとクラスの定義は実行した時点で有効になります。
+  sections:
+  - id: program
+    title: {en: Programs, ja: プログラム}
+    grammar: |
+      program ::= { toplevel-stmt sep }
+      sep ::= ';' | «newline|改行»
+      toplevel-stmt ::= method-def | class-def | module-def | record-def | open-class | alias-decl | stmt
+      stmts ::= [ stmt { sep stmt } ]
+    text:
+      en: >-
+        Each top-level statement becomes a [e:TopStmt.defn], a [e:TopStmt.classDef] or a [e:TopStmt.expr]. A sequence of
+        statements is folded to the right with [e:seq]; its value is the value of the last statement, and an empty sequence is
+        `nil`. The value of a statement that is not the last one is discarded, which is where a multiple assignment may appear.
+      ja: >-
+        トップレベルの文は [e:TopStmt.defn]・[e:TopStmt.classDef]・[e:TopStmt.expr] のどれかになります。文の並びは [e:seq] で右に
+        畳み、値は最後の文の値、空の並びは `nil` です。最後でない文の値は捨てられ、多重代入はそういう位置に書けます。
+    reads:
+    - |-
+      x = (a = 1; b = 2; a + b)
+    - |-
+      x = ()
+    prism: [StatementsNode, ParenthesesNode]
+    ast: [seq, TopStmt.expr]
+  - id: method-def
+    title: {en: Method definitions, ja: メソッドの定義}
+    grammar: |
+      method-def ::= 'def' method-name [ '(' params ')' ] body 'end'
+        | 'def' setter-name '(' local-name ')' body 'end'
+        | 'def' '<=>' '(' local-name ')' body 'end'
+      params ::= param { ',' param }
+      param ::= local-name | local-name '=' expr | '*' local-name | '&' local-name
+      body ::= stmts { rescue-clause } [ 'else' stmts ] [ 'ensure' stmts ]
+    text:
+      en: >-
+        A top-level `def` becomes [e:TopStmt.defn] and puts the method at the front of the method table when it runs; a later
+        definition of the same name wins. Parameters are required names, then optional parameters `b = e` (their default
+        expressions run in order before the body and may read earlier parameters), an optional rest parameter `*r` that
+        collects the remaining arguments into a new array, and an optional block parameter `&blk` (see [s:blocks]).
+        A body may carry `rescue`, `else` and `ensure` clauses like `begin` (see [s:exceptions]). Setter methods `x=` and `<=>`
+        can be defined in classes.
+      ja: >-
+        トップレベルの `def` は [e:TopStmt.defn] になり、実行したときにメソッド表の先頭に入ります（後の同じ名前の定義が勝つ）。
+        引数は、必須の名前、既定引数 `b = e`（既定値の式は本体の前に順に評価し、前の引数を読める）、残りの引数を新しい配列にまとめる
+        可変長引数 `*r`、ブロックの引数 `&blk`（[s:blocks]）の順です。本体には `begin` と同じく `rescue`・`else`・`ensure` の節を書けます
+        （[s:exceptions]）。代入のメソッド `x=` と `<=>` はクラスの中で定義できます。
+    notes:
+    - en: Keyword parameters, `**opts`, an anonymous `*` or `&`, parameters after `*r`, and `def obj.m` are not read.
+      ja: キーワード引数・`**opts`・名前のない `*` と `&`・`*r` の後ろの引数・`def obj.m` は読みません。
+    - en: A top-level method may not be named like a method of `Object`, `Kernel` or `main`, nor like a name Ruby asks values for implicitly.
+      ja: トップレベルのメソッドには、`Object`・`Kernel`・`main` のメソッドの名前と、Ruby が値に暗黙に問い合わせる名前をつけられません。
+    prism: [DefNode, RequiredParameterNode, RestParameterNode]
+    ast: [TopStmt.defn]
+  - id: class-def
+    title: {en: Classes, ja: クラス}
+    grammar: |
+      class-def ::= 'class' constant-name [ '<' superclass ] { class-member sep } 'end'
+      superclass ::= constant-name | record-call
+      class-member ::= method-def
+        | 'def' 'self' '.' method-name [ '(' params ')' ] body 'end'
+        | attr-decl
+        | 'include' constant-name
+        | 'private'
+        | constant-name '=' expr
+        | alias-decl
+      attr-decl ::= ( 'attr_reader' | 'attr_writer' | 'attr_accessor' ) symbol-literal { ',' symbol-literal }
+    text:
+      en: >-
+        A class definition becomes [e:TopStmt.classDef]. Its instance methods enter the method table as `C#m` and receive the
+        receiver as their first argument; `attr_reader :x` defines `x` returning `@x`, `attr_writer :x` defines `x=`, and
+        `attr_accessor` both. Class functions `def self.f` enter the table as `C.f`. A constant in the body, `K = e`, becomes
+        the constant `C::K` set after the class. `include M` mixes in a module defined earlier, including `Comparable` (the
+        class defines `<=>`) and `Enumerable` (the class defines `each`). The superclass is a class defined earlier in the file
+        or an exception class; an exception class body must be empty. A class whose instance variables are only written in
+        `initialize` is a value object; otherwise its objects live on the heap.
+      ja: >-
+        クラスの定義は [e:TopStmt.classDef] になります。インスタンスメソッドは `C#m` の名前でメソッド表に入り、レシーバを1つ目の引数に
+        受け取ります。`attr_reader :x` は `@x` を返す `x`、`attr_writer :x` は `x=`、`attr_accessor` はその両方を定義します。
+        クラスの関数 `def self.f` は `C.f` として表に入ります。本体の定数 `K = e` は、クラスの後で代入する定数 `C::K` になります。
+        `include M` は前に定義したモジュールを混ぜ込みます（`Comparable` は `<=>` を、`Enumerable` は `each` をクラスが定義する）。
+        上のクラスは、ファイルの中で前に定義したクラスか例外クラスで、例外クラスの本体は空にします。インスタンス変数を `initialize` の
+        中でだけ書くクラスは値オブジェクトで、そうでなければオブジェクトはヒープに置きます。
+    notes:
+    - en: Nested classes, reopening a user class, `private :m`, `protected`, `public` and class variables `@@x` are not read.
+      ja: 入れ子のクラス・ユーザーのクラスを開き直す形・`private :m`・`protected`・`public`・クラス変数 `@@x` は読みません。
+    prism: [ClassNode]
+    ast: [TopStmt.classDef]
+  - id: module-def
+    title: {en: Modules, ja: モジュール}
+    grammar: |
+      module-def ::= 'module' constant-name { module-member sep } 'end'
+      module-member ::= method-def
+        | 'def' 'self' '.' method-name [ '(' params ')' ] body 'end'
+        | constant-name '=' expr
+        | 'include' constant-name
+    text:
+      en: >-
+        A module holds instance methods to be included in classes, module functions `def self.f` (called as `M.f`, read as the
+        receiverless call [e:call] `"M.f"`), and constants `M::K`. Modules have no instances.
+      ja: >-
+        モジュールは、クラスに include するインスタンスメソッドと、モジュールの関数 `def self.f`（`M.f` で呼ぶ。名前 `"M.f"` の
+        レシーバなしの呼び出し [e:call] に読む）と、定数 `M::K` を持ちます。インスタンスは作りません。
+    prism: [ModuleNode]
+  - id: records
+    title: {en: Struct and Data, ja: Struct と Data}
+    grammar: |
+      record-def ::= constant-name '=' record-call [ 'do' { method-def sep } 'end' ]
+      record-call ::= 'Struct' '.' 'new' '(' symbol-literal { ',' symbol-literal } ')'
+        | 'Data' '.' 'define' '(' symbol-literal { ',' symbol-literal } ')'
+    text:
+      en: >-
+        `C = Struct.new(:a, :b)` and `class C < Struct.new(:a, :b)` define a class whose members are `a` and `b`; `Data.define`
+        does the same for immutable records. The block or class body may add methods with `def`.
+      ja: >-
+        `C = Struct.new(:a, :b)` と `class C < Struct.new(:a, :b)` は、メンバー `a`・`b` を持つクラスを定義します。`Data.define` は
+        変更できないレコードを同じく定義します。ブロックかクラスの本体に `def` でメソッドを足せます。
+    notes:
+    - en: "`keyword_init:` and member names that Struct or Object already define are not read."
+      ja: "`keyword_init:` と、Struct や Object がすでに持つ名前のメンバーは読みません。"
+    prism: [ConstantWriteNode]
+  - id: open-class
+    title: {en: Reopening built-in classes, ja: 組み込みのクラスを開く}
+    grammar: |
+      open-class ::= 'class' ( 'Integer' | 'Float' | 'String' ) { method-def sep } 'end'
+    text:
+      en: >-
+        `Integer`, `Float` and `String` can be reopened to add methods. Built-in methods cannot be redefined, and the added
+        methods may not use instance variables or `&blk`.
+      ja: >-
+        `Integer`・`Float`・`String` は開いてメソッドを足せます。組み込みのメソッドを定義し直すことはできず、足したメソッドではインスタンス
+        変数と `&blk` を使えません。
+  - id: alias
+    title: {en: Aliases, ja: 別名}
+    grammar: |
+      alias-decl ::= 'alias' ( method-name method-name | symbol-literal symbol-literal )
+        | 'alias_method' symbol-literal ',' symbol-literal
+    text:
+      en: >-
+        `alias new old` copies the preceding `def old` in the same body under the name `new`; later redefinitions of `old` do not
+        change `new`, as in Ruby.
+      ja: >-
+        `alias new old` は、同じ本体で前に書いた `def old` を `new` という名前で写します。Ruby と同じく、後で `old` を定義し直しても
+        `new` は変わりません。
+    prism: [AliasMethodNode]
+
+- id: expressions
+  title: {en: Expressions, ja: 式}
+  text:
+    en: >-
+      Every Ruby statement is an expression. Operator precedence and associativity are Ruby's, since Prism does the parsing.
+      Unless a section says otherwise, subexpressions are evaluated from left to right.
+    ja: >-
+      Ruby の文はすべて式です。演算子の優先順位と結合は Prism が読む Ruby のものそのままです。節で断らないかぎり、部分式は左から
+      評価します。
+  sections:
+  - id: expr
+    title: {en: Overview, ja: 全体}
+    grammar: |
+      stmt ::= expr | multiple-assignment | stmt modifier
+      modifier ::= 'if' expr | 'unless' expr | 'while' expr | 'until' expr | 'rescue' expr
+      expr ::= literal | variable | assignment | operator-expr | method-call | block-call | proc-expr
+        | conditional | loop | jump | exception-expr | output-call | '(' stmts ')'
+      literal ::= integer-literal | float-literal | rational-literal | imaginary-literal | string-literal | symbol-literal
+        | regexp-literal | 'true' | 'false' | 'nil' | array-literal | hash-literal | range-literal
+    text:
+      en: >-
+        The table lists operators from the highest precedence to the lowest. `true`, `false` and `nil` are read as [e:bool] and
+        [e:nil].
+      ja: >-
+        下の表は、演算子を優先順位の高い順に並べたものです。`true`・`false`・`nil` は [e:bool]・[e:nil] に読みます。
+    table:
+      head: {en: [Operators, Associativity], ja: [演算子, 結合]}
+      rows:
+      - ['! ~ unary+', '—']
+      - ['**', right]
+      - ['unary-', '—']
+      - ['* / %', left]
+      - ['+ -', left]
+      - ['<< >>', left]
+      - ['&', left]
+      - ['| ^', left]
+      - ['> >= < <=', left]
+      - ['<=> == != =~ !~', '—']
+      - ['&&', left]
+      - ['||', left]
+      - ['.. ...', '—']
+      - ['? :', right]
+      - ['rescue (modifier)', left]
+      - ['= += -= ||= &&= …', right]
+      - ['defined?', '—']
+      - ['not', right]
+      - ['and or', left]
+      - ['if unless while until (modifiers)', '—']
+    prism: [TrueNode, FalseNode, NilNode]
+    ast: [bool, nil]
+  - id: collections
+    title: {en: Arrays, hashes and ranges, ja: 配列・Hash・範囲}
+    grammar: |
+      array-literal ::= '[' [ expr { ',' expr } ] ']'
+      hash-literal ::= '{' [ hash-pair { ',' hash-pair } ] '}'
+      hash-pair ::= expr '=>' expr | local-name ':' expr
+      range-literal ::= [ expr ] ( '..' | '...' ) [ expr ]
+    text:
+      en: >-
+        An array literal [e:arr] evaluates its elements and puts a new array on the heap. A hash literal [e:hash] is a list whose
+        head is the default value (`nil` for a literal), followed by keys and values in order; `Hash.new(d)` is the same form
+        with default `d`. A range [e:range] evaluates its two ends; a missing end is `nil`. `Array.new(n, v)` is read as `[v] * n`.
+      ja: >-
+        配列のリテラル [e:arr] は要素を評価して新しい配列をヒープに置きます。Hash のリテラル [e:hash] は、先頭が既定値（リテラルなら
+        `nil`）で、その後にキーと値を順に並べたものです。`Hash.new(d)` は既定値 `d` の同じ形です。範囲 [e:range] は両端を評価し、
+        書かない端は `nil` です。`Array.new(n, v)` は `[v] * n` に読みます。
+    reads:
+    - |-
+      {"a" => 1, b: 2}
+    - |-
+      Hash.new(0)
+    - |-
+      Array.new(3, 0)
+    - |-
+      n = 5
+      1...n
+    notes:
+    - en: Splats `[*a]`, `**h`, and omitted values `{x:}` are not read.
+      ja: "`[*a]`・`**h`・値を省いた `{x:}` は読みません。"
+    prism: [ArrayNode, HashNode, AssocNode, KeywordHashNode, ImplicitNode, RangeNode]
+    ast: [arr, hash, range]
+  - id: variables
+    title: {en: Variables, constants and self, ja: 変数・定数・self}
+    grammar: |
+      variable ::= local-name | ivar-name | gvar-name | constant-ref | 'self' | 'defined?' '(' ivar-name ')'
+      constant-ref ::= constant-name | constant-name '::' constant-name
+    text:
+      en: >-
+        A local variable is read as [e:var]; an unassigned variable is `nil`. A local variable that some Proc captures is read
+        as [e:cvar] throughout its scope: its value lives in a cell on the heap shared with the Proc. `@x` is [e:ivar] (`nil`
+        if unassigned) and `self` is [e:self], both only inside instance methods. A constant is [e:const]; `M::K` is the
+        constant named `"M::K"`. A global variable `$g` is the element 0 of a hidden one-element array created before the first
+        statement. `defined?(@x)` asks the current object whether `@x` was assigned.
+      ja: >-
+        ローカル変数は [e:var] に読み、代入されていなければ `nil` です。どれかの Proc がとらえるローカル変数は、そのスコープ全体で
+        [e:cvar] に読みます（値は Proc と共有するヒープのセルにある）。`@x` は [e:ivar]（代入されていなければ `nil`）、`self` は
+        [e:self] で、どちらもインスタンスメソッドの中だけです。定数は [e:const] で、`M::K` は名前 `"M::K"` の定数です。グローバル変数
+        `$g` は、最初の文の前に作る隠れた要素1つの配列の 0 番目です。`defined?(@x)` は、いまのオブジェクトに `@x` が代入されたかを聞きます。
+    reads:
+    - |-
+      $g = 1
+      $g
+    - |-
+      Float::INFINITY
+    prism: [LocalVariableReadNode, InstanceVariableReadNode, GlobalVariableReadNode, ConstantReadNode, ConstantPathNode, SelfNode, DefinedNode]
+    ast: [var, cvar, ivar, self, const]
+  - id: assignment
+    title: {en: Assignment, ja: 代入}
+    grammar: |
+      assignment ::= lhs '=' expr | lhs op-assign expr
+      lhs ::= local-name | ivar-name | gvar-name | constant-name | expr '[' args ']' | expr '.' local-name
+      op-assign ::= '+=' | '-=' | '*=' | '/=' | '%=' | '**=' | '&=' | '|=' | '^=' | '<<=' | '>>=' | '||=' | '&&='
+      multiple-assignment ::= mlhs '=' expr { ',' expr }
+      mlhs ::= ( local-name | ivar-name ) ',' ( local-name | ivar-name ) { ',' ( local-name | ivar-name ) }
+    text:
+      en: >-
+        `x = e` is [e:assign] (or [e:cassign] for a captured variable), `@x = e` is [e:ivarSet], and a top-level `K = e` is
+        [e:constSet]; the value is the value of `e`. Index and attribute assignment are calls of `[]=` and `x=`; the value of
+        `o.x = e` is `e`, as in Ruby. Compound assignment is rewritten as Ruby defines it, reading the variable once. A multiple
+        assignment is [e:masgn] when its value is not used; where the value is used, only `a, b = x, y` with distinct names is
+        read, as `a, b = x, y; [a, b]`.
+      ja: >-
+        `x = e` は [e:assign]（とらえられる変数なら [e:cassign]）、`@x = e` は [e:ivarSet]、トップレベルの `K = e` は [e:constSet]
+        で、値は `e` の値です。添字と属性への代入は `[]=`・`x=` の呼び出しで、Ruby と同じく `o.x = e` の値は `e` です。複合代入は Ruby の
+        定義どおりに書き換え、変数は1回だけ読みます。多重代入は、値を使わない位置では [e:masgn] です。値を使う位置では、名前が
+        すべて違う `a, b = x, y` だけを `a, b = x, y; [a, b]` として読みます。
+    reads:
+    - |-
+      x = 1
+      x += 2
+    - |-
+      x = nil
+      x ||= 2
+    - |-
+      x = 6
+      x |= 3
+    - |-
+      a = [1]
+      a[0] = 2
+    - |-
+      a = [1]
+      a[0] += 1
+    - |-
+      $g = 1
+    notes:
+    - en: "`a[i] op= e` and `o.x op= e` are read only when the receiver and index are side-effect free (variables, `self`, Integer or plain String literals)."
+      ja: "`a[i] op= e`・`o.x op= e` は、レシーバと添字に副作用がないとき（変数・`self`・Integer と式展開のない String のリテラル）だけ読みます。"
+    - en: Splats and nested targets in multiple assignment (`a, *b = …`, `(a, b), c = …`) are not read.
+      ja: 多重代入の `*` と入れ子（`a, *b = …`・`(a, b), c = …`）は読みません。
+    prism: [LocalVariableWriteNode, InstanceVariableWriteNode, GlobalVariableWriteNode, LocalVariableOperatorWriteNode,
+            LocalVariableOrWriteNode, LocalVariableAndWriteNode, InstanceVariableOperatorWriteNode, InstanceVariableOrWriteNode,
+            InstanceVariableAndWriteNode, GlobalVariableOperatorWriteNode, GlobalVariableOrWriteNode, GlobalVariableAndWriteNode,
+            IndexOperatorWriteNode, IndexOrWriteNode, IndexAndWriteNode, CallOperatorWriteNode, MultiWriteNode, MultiTargetNode,
+            LocalVariableTargetNode, InstanceVariableTargetNode]
+    ast: [assign, cassign, ivarSet, constSet, masgn]
+  - id: operators
+    title: {en: Operators, ja: 演算子}
+    grammar: |
+      operator-expr ::= expr binary-op expr | '-' expr | '!' expr | 'not' expr
+        | expr '&&' expr | expr '||' expr | expr 'and' expr | expr 'or' expr
+      binary-op ::= '+' | '-' | '*' | '/' | '%' | '<' | '<=' | '>' | '>=' | '==' | '!='
+        | '**' | '<=>' | '&' | '|' | '^' | '<<' | '>>' | '===' | '=~' | '!~'
+    text:
+      en: >-
+        Every Ruby operator is a method call, but spinelean's Ruby cannot redefine the operators of built-in classes, so the
+        arithmetic and comparison operators are the built-in binary operation [e:binop]. In a program with a class that includes
+        `Comparable` (or one that uses `Set`, `Time`, `Rational` or `Complex`), these operators are read as [e:opCall], which
+        calls the left operand's method when it is such an object and is [e:binop] otherwise. The other operators are calls
+        [e:send] of the method of that name. `&&`/`and`, `||`/`or` and `!`/`not` are the short-circuit forms [e:andOp], [e:orOp]
+        and [e:notOp]. `-e` is [e:neg].
+      ja: >-
+        Ruby の演算子はすべてメソッドの呼び出しですが、spinelean の Ruby は組み込みのクラスの演算子を定義し直せないので、算術と比較の
+        演算子は組み込みの二項演算 [e:binop] にします。`Comparable` を include するクラスがある（か `Set`・`Time`・`Rational`・`Complex`
+        を使う）プログラムでは、これらを [e:opCall] に読みます。左辺がそういうオブジェクトならそのメソッドを呼び、ほかは [e:binop] と
+        同じです。ほかの演算子は、その名前のメソッドの呼び出し [e:send] です。`&&`/`and`・`||`/`or`・`!`/`not` は短絡評価の
+        [e:andOp]・[e:orOp]・[e:notOp]、`-e` は [e:neg] です。
+    reads:
+    - |-
+      a = 1
+      b = 2
+      a + b
+    - |-
+      a = 1
+      b = 2
+      a ** b
+    - |-
+      a = 1
+      b = 2
+      a != b
+    - |-
+      a = 1
+      b = 2
+      a and b
+    - |-
+      a = 1
+      a.nil?
+    prism: [AndNode, OrNode]
+    ast: [neg, binop, opCall, andOp, orOp, notOp]
+  - id: calls
+    title: {en: Method calls, ja: メソッドの呼び出し}
+    grammar: |
+      method-call ::= method-name [ '(' [ args ] ')' ]
+        | expr '.' method-name [ '(' [ args ] ')' ]
+        | expr '&.' method-name [ '(' [ args ] ')' ]
+        | expr '[' args ']'
+        | constant-name '.' 'new' [ '(' [ args ] ')' ]
+        | 'super' [ '(' [ args ] ')' ]
+      args ::= arg { ',' arg }
+      arg ::= expr | '*' expr | symbol-key expr
+      symbol-key ::= local-name ':'
+    text:
+      en: >-
+        A call without a receiver is [e:call] of a top-level method; inside a class it calls the class's own method with
+        `self` as the receiver. A call with a receiver is [e:send]: a user class's method `C#m` when the receiver is its object,
+        and otherwise the built-in method, whose definition is in Lean (the coverage page lists the methods). `C.new(args)` is
+        [e:new], which calls `C#initialize`. `x.is_a?(C)` and `x.kind_of?(C)` are [e:isA]. `r&.m(args)` evaluates `r` once and
+        is `nil` if it is `nil`. `super` calls the superclass's method `P#m` with `self` as the first argument (`super` alone passes
+        the method's parameters). The last argument may be a splat `*xs` when calling a user method; a call ending with
+        `key: v` pairs passes a hash to the built-in methods that take one. Kernel functions such as `format`, `Integer()`
+        and `Math.sqrt` are read as internal methods.
+      ja: >-
+        レシーバなしの呼び出しはトップレベルのメソッドの [e:call] で、クラスの中ではそのクラスのメソッドを `self` をレシーバにして呼び
+        ます。レシーバつきの呼び出しは [e:send] で、レシーバがユーザーのクラスのオブジェクトならそのメソッド `C#m`、ほかは組み込みの
+        メソッドです（定義は Lean にあり、メソッドの一覧は対応状況のページ）。`C.new(args)` は `C#initialize` を呼ぶ [e:new] です。
+        `x.is_a?(C)`・`x.kind_of?(C)` は [e:isA] です。`r&.m(args)` は `r` を1回評価し、`nil` なら `nil` です。`super` は上のクラスの
+        メソッド `P#m` を `self` を1つ目の引数にして呼びます（`super` だけならメソッドの引数をそのまま渡す）。ユーザーのメソッドの
+        呼び出しでは、最後の引数を `*xs` にできます。`key: v` の組で終わる呼び出しは、Hash をとる組み込みのメソッドに Hash を渡します。
+        `format`・`Integer()`・`Math.sqrt` などの Kernel の関数は内部のメソッドとして読みます。
+    reads:
+    - |-
+      def f(a, b)
+        a + b
+      end
+      f(1, 2)
+    - |-
+      a = [3, 1]
+      a.sort
+    - |-
+      a = [3, 1]
+      a[0]
+    - |-
+      class Point
+        def initialize(x, y)
+          @x = x
+          @y = y
+        end
+      end
+      Point.new(1, 2)
+    - |-
+      r = nil
+      r&.length
+    - |-
+      format("%d", 5)
+    - |-
+      Integer("12")
+    notes:
+    - en: Calls of Kernel methods that spinelean's Ruby does not define (`require`, `method`, `catch`, `gets`…) and of unknown methods are reported at the line where they appear.
+      ja: spinelean の Ruby にない Kernel のメソッド（`require`・`method`・`catch`・`gets` など）と知らないメソッドの呼び出しは、その行で知らせます。
+    - en: A `super` call that passes a block, or whose target uses its block, is not read.
+      ja: ブロックを渡す `super` と、呼ぶ先がブロックを使う `super` は読みません。
+    prism: [CallNode, SplatNode, SuperNode, ForwardingSuperNode]
+    ast: [call, send, new, isA]
+  - id: blocks
+    title: {en: Blocks, procs and yield, ja: ブロック・Proc・yield}
+    grammar: |
+      block-call ::= method-call block | method-call '(' [ args ',' ] block-arg ')'
+      block ::= '{' [ block-params ] stmts '}' | 'do' [ block-params ] body 'end'
+      block-params ::= '|' block-param { ',' block-param } '|'
+      block-param ::= local-name | '(' local-name ',' local-name { ',' local-name } ')'
+      block-arg ::= '&' expr | '&' symbol-literal
+      proc-expr ::= ( 'proc' | 'lambda' | 'Proc' '.' 'new' ) block
+        | '->' [ '(' [ params ] ')' ] '{' stmts '}'
+        | 'yield' [ '(' [ args ] ')' ]
+        | 'block_given?'
+    text:
+      en: >-
+        A block passed to a method with a receiver is [e:sendBlock]; to a top-level method, [e:callBlock]. The block is not a
+        value: it runs in the caller's variables, with its parameters and block-local variables restored afterwards.
+        A parameter `(k, v)` destructures an array. `loop { }` and `for x in c` are read as block calls. Inside a method,
+        `yield(args)` is [e:yield] and `block_given?` is [e:blockGiven]. A Proc is made by [e:procLit] from `proc`, `lambda`,
+        `Proc.new` or `->`; it captures the variables its body refers to as shared cells. Passing a Proc with `&p` is
+        [e:callProc] or [e:sendProc]. `&:sym` is read as the block `{ |x| x.sym }`. A Proc is called with `p.call(args)`, `p.(args)`
+        or `p[args]`.
+      ja: >-
+        レシーバつきのメソッドに渡すブロックは [e:sendBlock]、トップレベルのメソッドに渡すブロックは [e:callBlock] です。ブロックは値では
+        なく、呼んだ側の変数の中で動き、引数とブロックの中だけの変数は後で元に戻します。引数 `(k, v)` は配列を分解します。
+        `loop { }` と `for x in c` はブロックつきの呼び出しとして読みます。メソッドの中の `yield(args)` は [e:yield]、`block_given?` は
+        [e:blockGiven] です。Proc は `proc`・`lambda`・`Proc.new`・`->` から [e:procLit] が作り、本体が参照する変数を共有のセルとしてとらえ
+        ます。`&p` で Proc を渡すのは [e:callProc]・[e:sendProc] です。`&:sym` はブロック `{ |x| x.sym }` に読みます。Proc は
+        `p.call(args)`・`p.(args)`・`p[args]` で呼びます。
+    reads:
+    - |-
+      xs = [1, 2]
+      s = 0
+      xs.each { |x| s += x }
+    - |-
+      xs = [1, 2]
+      xs.map(&:to_s)
+    - |-
+      loop { break }
+    - |-
+      for x in [1, 2] do p x end
+    - |-
+      f = ->(x) { x + 1 }
+    notes:
+    - en: "`yield` and `block_given?` are not read inside a Proc or in a method that takes `&blk`; numbered parameters `_1` and `it` are not read."
+      ja: "Proc の中と `&blk` をとるメソッドの中の `yield`・`block_given?`、番号つきの引数 `_1`・`it` は読みません。"
+    prism: [BlockNode, BlockParametersNode, BlockArgumentNode, LambdaNode, YieldNode, ForNode]
+    ast: [sendBlock, callBlock, yield, blockGiven, procLit, callProc, sendProc]
+  - id: conditionals
+    title: {en: Conditionals, ja: 条件分岐}
+    grammar: |
+      conditional ::= 'if' expr [ 'then' ] stmts { 'elsif' expr [ 'then' ] stmts } [ 'else' stmts ] 'end'
+        | 'unless' expr [ 'then' ] stmts [ 'else' stmts ] 'end'
+        | expr '?' expr ':' expr
+        | 'case' expr { 'when' when-pattern { ',' when-pattern } [ 'then' ] stmts } [ 'else' stmts ] 'end'
+      when-pattern ::= integer-literal | string-literal | symbol-literal | pattern-end ( '..' | '...' ) pattern-end
+      pattern-end ::= [ [ '-' ] ( integer-literal | float-literal ) | string-literal ]
+    text:
+      en: >-
+        `if`, `elsif`, `unless`, the ternary operator and the modifiers `e if c`, `e unless c` are all [e:ite]; a missing
+        branch is `nil`. Truthiness is Ruby's: everything except `false` and `nil` is true. `case` with literal patterns is
+        [e:caseWhen]: the subject is evaluated once and the patterns are tried from the top with `===`.
+      ja: >-
+        `if`・`elsif`・`unless`・三項演算子・修飾子の `e if c`・`e unless c` は、どれも [e:ite] です。書かない枝は `nil` です。真偽は Ruby と
+        同じく、`false` と `nil` のほかはすべて真です。リテラルのパターンの `case` は [e:caseWhen] で、対象を1回評価し、パターンを上から
+        `===` で調べます。
+    reads:
+    - |-
+      c = true
+      unless c then 1 else 2 end
+    - |-
+      c = true
+      1 if c
+    - |-
+      c = true
+      c ? 1 : 2
+    - |-
+      x = 4
+      case x when 1, 2 then :a when 3..5 then :b else :c end
+    notes:
+    - en: "`case/in` (pattern matching), `case` without a subject and other `when` patterns (classes, regexps, variables) are not read."
+      ja: "`case/in`（パターンマッチ）・対象のない `case`・ほかの `when` のパターン（クラス・正規表現・変数）は読みません。"
+    prism: [IfNode, UnlessNode, ElseNode, CaseNode, WhenNode]
+    ast: [ite, caseWhen]
+  - id: loops
+    title: {en: Loops and jumps, ja: 繰り返しと移動}
+    grammar: |
+      loop ::= 'while' expr [ 'do' ] stmts 'end' | 'until' expr [ 'do' ] stmts 'end'
+        | 'begin' stmts 'end' ( 'while' | 'until' ) expr
+      jump ::= 'break' [ expr ] | 'next' [ expr ] | 'return' [ expr ] | 'retry'
+    text:
+      en: >-
+        `while` and the modifier `e while c` are [e:whileLoop]; `until c` is `while !c`. `begin … end while c` runs the body
+        first: [e:doWhile]. `break e`, `next e` and `return e` are [e:brk], [e:next] and [e:ret] (the value defaults to `nil`);
+        they leave the innermost loop, block or method. `retry` ([e:retry]) restarts the `begin` around the innermost `rescue`
+        clause.
+      ja: >-
+        `while` と修飾子の `e while c` は [e:whileLoop]、`until c` は `while !c` です。`begin … end while c` は本体を先に実行する
+        [e:doWhile] です。`break e`・`next e`・`return e` は [e:brk]・[e:next]・[e:ret]（値を書かなければ `nil`）で、いちばん内側の
+        繰り返し・ブロック・メソッドを抜けます。`retry`（[e:retry]）は、いちばん内側の `rescue` の節を囲む `begin` をやり直します。
+    reads:
+    - |-
+      i = 0
+      until i > 3 do i += 1 end
+    - |-
+      i = 0
+      begin i += 1 end while i < 3
+    - |-
+      while true do break end
+    notes:
+    - en: "`return` at the top level or in `initialize` is not read; `redo` is not read."
+      ja: "トップレベルと `initialize` の中の `return`、`redo` は読みません。"
+    prism: [WhileNode, UntilNode, BreakNode, NextNode, ReturnNode, RetryNode]
+    ast: [whileLoop, doWhile, brk, next, ret, retry]
+  - id: exceptions
+    title: {en: Exceptions, ja: 例外}
+    grammar: |
+      exception-expr ::= 'raise' expr
+        | 'raise' constant-ref [ ',' expr ]
+        | 'raise' constant-ref '.' 'new' [ '(' expr ')' ]
+        | 'begin' body 'end'
+      rescue-clause ::= 'rescue' [ constant-ref { ',' constant-ref } ] [ '=>' ( local-name | ivar-name ) ] [ 'then' ] stmts
+    text:
+      en: >-
+        `raise C, msg` and `raise C.new(msg)` are [e:raiseC] (the message defaults to the class name); `raise v` is [e:raiseV]
+        (a String raises a `RuntimeError`, an exception object raises itself). `begin … rescue … end` is [e:rescue]: the first
+        clause whose class is an ancestor of the exception's class handles it (no class means `StandardError`). With an `else`
+        clause or a `retry` in a clause it is [e:rescueEx]. `ensure` is [e:ensure]. The modifier `x rescue y` and the clauses of a
+        method or block body are the same forms.
+      ja: >-
+        `raise C, msg`・`raise C.new(msg)` は [e:raiseC]（メッセージを書かなければクラスの名前）、`raise v` は [e:raiseV]（String なら
+        `RuntimeError`、例外のオブジェクトならそれ自身を起こす）です。`begin … rescue … end` は [e:rescue] で、例外のクラスの祖先に
+        クラスがある最初の節が受けます（クラスを書かなければ `StandardError`）。`else` の節か節の中の `retry` があれば [e:rescueEx]
+        です。`ensure` は [e:ensure] です。修飾子の `x rescue y` と、メソッドやブロックの本体の節も同じ形です。
+    reads:
+    - |-
+      raise ArgumentError
+    - |-
+      x = (Integer("a") rescue 0)
+    - |-
+      begin; 1 / 0; rescue ZeroDivisionError => e; 0; end
+    notes:
+    - en: "`rescue` names built-in exception classes or exception classes defined in the file; `raise` without arguments is not read."
+      ja: "`rescue` に書けるのは組み込みの例外クラスと、ファイルで定義した例外クラスです。引数のない `raise` は読みません。"
+    prism: [BeginNode, RescueModifierNode]
+    ast: [raiseC, raiseV, rescue, rescueEx, ensure]
+  - id: output
+    title: {en: Output, ja: 出力}
+    grammar: |
+      output-call ::= ( 'puts' | 'print' | 'p' | 'printf' ) [ '(' ] [ args ] [ ')' ]
+    text:
+      en: >-
+        `puts` is [e:puts] (each argument's `to_s` on its own line, arrays flattened), `print` is [e:printOut] (without newlines),
+        and `p` is [e:pOut] (each argument's `inspect`; its value is the argument). `printf(fmt, …)` is
+        `print(format(fmt, …))`. Output is collected in the state; only standard output is modeled.
+      ja: >-
+        `puts` は [e:puts]（引数ごとの `to_s` を1行ずつ。配列は平らにする）、`print` は [e:printOut]（改行なし）、`p` は [e:pOut]
+        （引数ごとの `inspect`。値は引数）です。`printf(fmt, …)` は `print(format(fmt, …))` です。出力は状態にためます。標準出力だけを
+        扱います。
+    reads:
+    - |-
+      puts 1, [2, 3]
+    - |-
+      p :a
+    - |-
+      n = 1
+      printf("%d\n", n)
+    ast: [puts, printOut, pOut]
+  - id: regexp
+    title: {en: Regular expression matching, ja: 正規表現のマッチ}
+    grammar: |
+      match-expr ::= expr '=~' expr | expr '!~' expr | '$~' | '$' digit { digit } | '$&' | "$'" | '$`'
+    text:
+      en: >-
+        `s =~ re` stores the match in the local variable `$~` and gives the position of the match or `nil`. `$1`, `$&` and the
+        like read `$~`. A literal with named groups on the left, `/(?<x>…)/ =~ s`, also assigns the local variable `x`.
+      ja: >-
+        `s =~ re` はマッチの結果をローカル変数 `$~` に入れ、マッチした位置か `nil` を返します。`$1`・`$&` などは `$~` を読みます。
+        名前つきの組を持つリテラルを左に書いた `/(?<x>…)/ =~ s` は、ローカル変数 `x` にも代入します。
+    reads:
+    - |-
+      a = "abc"
+      a =~ /b/
+    - |-
+      /(?<x>b)/ =~ "abc"
+    prism: [MatchWriteNode, NumberedReferenceReadNode, BackReferenceReadNode]
+
+- id: unsupported
+  title: {en: Not read, ja: 読まないもの}
+  text:
+    en: >-
+      Ruby that falls outside these forms is reported with its line number by `bin/spinelean check` (with a suggested rewrite
+      when one is known). Notable gaps: `case/in` pattern matching, `catch`/`throw`, `method(:name)`, keyword parameters,
+      `require`, threads and fibers, files and other I/O besides standard output, and Bignum arithmetic in Spinel mode. The
+      coverage page tracks the gaps one by one.
+    ja: >-
+      これらの形の外の Ruby は、`bin/spinelean check` が行番号つきで知らせます（書き換えの案があれば添える）。主な未対応は、
+      `case/in` のパターンマッチ・`catch`/`throw`・`method(:name)`・キーワード引数・`require`・スレッドとファイバー・標準出力以外の入出力・
+      Spinel モードの多倍長整数です。対応状況のページで1つずつ追っています。
+  sections: []

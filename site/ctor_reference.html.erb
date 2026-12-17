@@ -1,0 +1,34 @@
+<%- ja = lang == "ja" -%>
+<section id="ctors">
+<h2><%= ja ? "8. 構成子のリファレンス" : "8. Constructor reference" %></h2>
+<%- if ja -%>
+<p>意味論の AST のすべての構成子（<code>Expr</code> と、トップレベルの文 <code>TopStmt</code>）について、評価器 <code>eval</code> の定義の式を推論規則に書いたものと、翻訳 \(\den{\cdot}\) の定義を、<a href="syntax.html">文法</a>のページと同じ並びで示します。
+\(\langle \bar e, \sigma \rangle \ev^{*}_{n} r\) は引数を左から順に評価すること（<code>evalArgs</code>）、\(\kappa_n\) は深さ \(n\) のメソッドの呼び出し、\(\beta\) はいまのメソッドに渡されたブロックです。前提が失敗で終わったときにそれを伝える規則は省きます（4節）。
+\(\fn{xO}\) などの名前は Eval.lean の同じ名前の関数で、各項目の「Lean」の行からソースに飛べます。翻訳の式は <a href="<%= site.src_link("lean/SpinelSem/RubyM.lean") %>">RubyM.lean</a> の <code>denote</code> から作り、<code>⟦e⟧</code> は <code>denote call e</code>、<code>⟦args⟧*</code> は <code>denoteArgs call args</code> の略です。</p>
+<%- else -%>
+<p>For every constructor of the semantic AST (<code>Expr</code> and the top-level statement <code>TopStmt</code>), the defining equation of the evaluator <code>eval</code> as an inference rule and the definition of the translation \(\den{\cdot}\), in the order of the <a href="syntax.html">syntax</a> page.
+\(\langle \bar e, \sigma \rangle \ev^{*}_{n} r\) evaluates a list from left to right (<code>evalArgs</code>), \(\kappa_n\) is the method callee at depth \(n\), and \(\beta\) is the block passed to the current method. Rules that propagate a failed premise are omitted (section 4).
+Names such as \(\fn{xO}\) are the Lean functions of the same name in Eval.lean; the “Lean” line of each entry links to them. The translations are taken from <code>denote</code> in <a href="<%= site.src_link("lean/SpinelSem/RubyM.lean") %>">RubyM.lean</a>; <code>⟦e⟧</code> abbreviates <code>denote call e</code> and <code>⟦args⟧*</code> abbreviates <code>denoteArgs call args</code>.</p>
+<%- end -%>
+<%- placed = {} -%>
+<%- ref.chapters.each_with_index do |c, i| -%>
+<%- c["sections"].each_with_index do |s, j| keys = (s["ast"] || []).reject { placed[_1] } -%>
+<%- next if keys.empty? -%>
+<h3 id="r-<%= s["id"] %>"><%= i + 1 %>.<%= j + 1 %> <%= site.h(s["title"].fetch(lang)) %> <small><a href="syntax.html#s-<%= s["id"] %>"><%= ja ? "文法" : "syntax" %></a></small></h3>
+<%- keys.each do |k| placed[k] = true; c0 = ref.ctors.fetch(k); sem = ref.semantics.fetch(k) -%>
+<article class="ctor" id="<%= ref.ctor_anchor(k) %>">
+<h4><a href="#<%= ref.ctor_anchor(k) %>"><code><%= site.h(ref.ctor_label(k)) %></code></a><%- unless c0.args.empty? -%> <small><code>: <%= site.h((c0.args + [c0.type]).join(" → ")) %></code></small><%- end -%></h4>
+<div class="rule">\[ <%= site.h(ref.rule_tex(sem)) %> \]</div>
+<p><%= ref.md(sem.fetch(lang), lang, "semantics") %></p>
+<%- if c0.denote -%>
+<p class="den"><a href="<%= site.src_link("lean/SpinelSem/RubyM.lean", c0.denote_line) %>"><code>⟦<%= site.h([".#{c0.name}", *c0.denote[0]].reject(&:empty?).join(" ")) %>⟧</code></a> = <code><%= ref.pretty_denote(c0.denote[1]) %></code></p>
+<%- end -%>
+<p class="xref">Lean: <a href="<%= site.src_link("lean/SpinelSem/Syntax.lean", c0.line) %>">Syntax.lean</a> ·
+<a href="<%= site.src_link("lean/SpinelSem/Eval.lean", c0.eval_line) %>"><%= c0.type == "Expr" ? "eval" : "runTop" %></a>
+<%- hs = ref.eval_helpers(c0) -%><%- unless hs.empty? -%> · <%= hs.map { |n| d = ref.lean_defs[n]; %(<a class="def" href="#{site.src_link(d[0], d[1])}"><code>#{n}</code></a>) }.join(" ") %><%- end -%>
+· <%= ja ? "文法" : "syntax" %>: <%= ref.ctor_sections[k].map { |sx| %(<a href="syntax.html#s-#{sx["id"]}">#{ref.section_index[sx["id"]][1]}</a>) }.join(" ") %></p>
+</article>
+<%- end -%>
+<%- end -%>
+<%- end -%>
+</section>

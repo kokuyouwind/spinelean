@@ -82,7 +82,29 @@ nav.toc { background: var(--surface); border: 1px solid var(--line); border-radi
 .flow .arrow { color: var(--muted); font-size: .88rem; text-align: center; }
 .flow .arrow::after { content: " →"; }
 .katex-display { overflow-x: auto; overflow-y: hidden; padding: 6px 0; }
-table.ctors td { font-size: .88rem; }
-table.ctors td:first-child { min-width: 9em; max-width: 16em; }
-table.ctors td:last-child { min-width: 22em; }
-table.ctors a.src { text-decoration: none; }
+/* 文法のページ（syntax.html）と構成子のリファレンス */
+.legend { color: var(--muted); font-size: .9rem; }
+section.ref { scroll-margin-top: 12px; }
+table.grammar { width: auto; margin: 8px 0 12px; font-size: .95rem; }
+table.grammar td { border-bottom: 0; padding: 2px 8px; }
+table.grammar td.lhs { white-space: nowrap; text-align: right; }
+table.grammar td.op { color: var(--muted); text-align: center; padding: 2px 4px; }
+table.grammar tr:target, table.grammar td.lhs:target { background: var(--part-bg); }
+a.nt { font-style: italic; text-decoration-thickness: 1px; }
+code.t { font-weight: 700; color: var(--fg); background: var(--code-bg); padding: 0 4px; border-radius: 3px; }
+table.grammar .meta, .legend .meta { color: var(--muted); font-weight: 400; }
+i.prose { color: var(--muted); }
+table.reads td { font-size: .88rem; }
+table.reads td:first-child { white-space: nowrap; }
+table.prec { width: auto; }
+.notes-h { font-weight: 700; margin-bottom: 4px; }
+ul.notes { margin-top: 0; }
+p.xref { font-size: .88rem; color: var(--muted); }
+p.xref .prism code { font-size: .8rem; }
+ul.ntindex { columns: 14em; list-style: none; padding: 0; }
+nav.toc ol ol { margin: 2px 0 6px; padding-left: 1.4em; list-style: none; font-size: .92rem; }
+article.ctor { border-top: 1px solid var(--line); padding-top: 4px; scroll-margin-top: 12px; }
+article.ctor:target { background: var(--surface); outline: 1px solid var(--accent); outline-offset: 4px; }
+article.ctor h4 { margin: 14px 0 4px; font-size: 1rem; }
+p.den { font-size: .88rem; overflow-x: auto; }
+a.def { text-decoration-style: dotted; }
