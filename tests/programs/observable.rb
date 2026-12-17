@@ -113,6 +113,23 @@ class Quitter
   end
 end
 
+# 通知を受けると、観測する側 @target の呼ぶメソッドを :deliver に変える（通知の途中の add_observer で、既にある組の値を書き換える。
+# docs/decisions/2026-12-17-observer-switch.md）
+class Switcher
+  def initialize(subject, target, out)
+    @subject = subject
+    @target = target
+    @out = out
+    @calls = 0
+  end
+
+  def update(*args)
+    @calls += 1
+    @out << [:switch, args]
+    @subject.add_observer(@target, :deliver)
+  end
+end
+
 class Log
   def initialize
     @lines = []
@@ -197,3 +214,11 @@ t2.tick(1)
 p t2.count_observers
 t2.tick(2)
 p out2
+
+out3 = []
+t3 = Ticker.new
+w4 = Watcher.new("w4", out3)
+t3.add_observer(Switcher.new(t3, w4, out3))
+t3.add_observer(w4)
+t3.tick(1)
+p out3
