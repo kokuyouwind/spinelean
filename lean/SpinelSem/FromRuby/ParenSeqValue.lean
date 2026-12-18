@@ -45,10 +45,7 @@ open SpinelSem
 set_option linter.unusedVariables false in
 /-- `def sq_next(n)` を翻訳した Lean のコード（引数はローカル変数 `n`）。 -/
 def «sq_next» (call : Callee) : RubyM Value := do
-  let _ ← assign "x" (← (do
-    let _ ← assign "y" (← binop .add (← var "n") (← lit 1))
-    binop .mul (← var "y") (← var "y")
-  ))
+  let _ ← assign "x" (← (do let _ ← assign "y" (← binop .add (← var "n") (← lit 1)); binop .mul (← var "y") (← var "y")))
   binop .sub (← binop .add (← var "x") (← var "y")) (← var "y")
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
@@ -76,13 +73,7 @@ theorem «tri2_eq» (call : Callee) : denote call ParenSeqValue.«tri2».body = 
 set_option linter.unusedVariables false in
 /-- `def pick(n)` を翻訳した Lean のコード（引数はローカル変数 `n`）。 -/
 def «pick» (call : Callee) : RubyM Value := do
-  let _ ← assign "q" (← (if (← binop .gt (← var "n") (← lit 2)).truthy then (do (do
-    let _ ← assign "u" (← var "n")
-    binop .mul (← var "u") (← lit 10)
-  )) else (do (do
-    let _ ← assign "u" (← neg (← var "n"))
-    var "u"
-  ))))
+  let _ ← assign "q" (← (if (← binop .gt (← var "n") (← lit 2)).truthy then (do (do let _ ← assign "u" (← var "n"); binop .mul (← var "u") (← lit 10))) else (do (do let _ ← assign "u" (← neg (← var "n")); var "u"))))
   binop .add (← var "q") (← var "u")
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/

@@ -282,6 +282,9 @@ def excParent : String → Option String
   | "ClosedQueueError" => some "StopIteration"
   -- 受け止める catch のない throw（docs/decisions/2026-12-18-catch-throw-method.md）
   | "UncaughtThrowError" => some "ArgumentError"
+  -- 合わなかったパターンマッチ（docs/decisions/2026-12-18-pattern-matching.md）
+  | "NoMatchingPatternError" => some "StandardError"
+  | "NoMatchingPatternKeyError" => some "NoMatchingPatternError"
   | _ => none
 
 /-- 組み込みの例外クラスの名前か（`raise C` と `rescue C` に書ける）。 -/
@@ -1109,6 +1112,9 @@ def rangeCover (lo hi : Int) (excl : Bool) : Value → Except Error Bool
   | .float f => .ok (ordLe (cmpIntFloat lo f) && (if excl then ordGt (cmpIntFloat hi f) else ordGe (cmpIntFloat hi f)))
   -- Float の Range を要素として比べると `<=>` が nil なので false（`include?`・`member?`・`===`。`cover?` に Range を
   -- 渡す形は `rangeCoverArg` が先に `coverRangeR` で扱う）
+  -- Array・Hash は `<=>`・`coerce`・`to_str` を書き換えられないので、比べると nil で false（パターンマッチの `1..5 === v`。
+  -- docs/decisions/2026-12-18-pattern-matching.md）
+  | .ref "Array" _ | .ref "Hash" _ => .ok false
   | v => if v.isObj then .error (.outOfModel "Range#cover? with an object") else .ok false
 
 /-- `(lo..hi).cover?(c..d)`（`excl`・`y` は `...` か）: `c..d` が空でなく、`c` が範囲に入り、終わりが範囲に収まる（CRuby の
@@ -1126,6 +1132,9 @@ def srangeCover (lo hi : RangeEnd) (x : Bool) : Value → Except Error Bool
     let le (a b : List Char) := charsCmp a b ≤ 0
     .ok ((match lo with | .str a => le a.toList t.toList | _ => true) &&
       (match hi with | .str b => if x then charsCmp t.toList b.toList < 0 else le t.toList b.toList | _ => true))
+  -- Array・Hash は `<=>`・`coerce`・`to_str` を書き換えられないので、比べると nil で false（パターンマッチの `1..5 === v`。
+  -- docs/decisions/2026-12-18-pattern-matching.md）
+  | .ref "Array" _ | .ref "Hash" _ => .ok false
   | .obj _ _ | .ref _ _ => .error (.outOfModel "String Range#cover? with an object")
   | .range _ _ _ | .frange _ _ _ => .error (.outOfModel "String Range#cover? with a Range")
   | _ => .ok false
@@ -1140,6 +1149,9 @@ where
   frangeCoverN (lo hi : RangeEnd) (excl : Bool) : Value → Except Error Bool
   -- Range を要素として比べると `<=>` が nil なので false（`cover?` に Range を渡す形は `frangeSend` の `coverRangeR`）
   | .range _ _ _ | .frange _ _ _ => .ok false
+  -- Array・Hash は `<=>`・`coerce`・`to_str` を書き換えられないので、比べると nil で false（パターンマッチの `1..5 === v`。
+  -- docs/decisions/2026-12-18-pattern-matching.md）
+  | .ref "Array" _ | .ref "Hash" _ => .ok false
   | v => if v.isObj then .error (.outOfModel "Range#cover? with an object")
     -- 端のない側は比べない（CRuby の `r_cover_p` は `NIL_P(beg) || r_less(beg, val) <= 0`。終わりも同じ）
     else .ok ((lo.isNil || ordLe (numOrd lo.toValue v)) &&
@@ -3085,6 +3097,8 @@ def strSendMore (s : String) (f : String) (vs : List Value) : Except Error Value
   | "eql?", [w] | "===", [w] =>
     match w with
     | .int _ | .float _ | .nil | .bool _ | .sym _ => .ok (.bool false)
+    -- Array・Hash・Range は `to_str` を持たないので false（docs/decisions/2026-12-18-pattern-matching.md）
+    | .ref "Array" _ | .ref "Hash" _ | .range _ _ _ | .frange _ _ _ => .ok (.bool false)
     | _ => .error (.outOfModel s!"String#{f} with a {w.className}")
   | "casecmp", [w] =>
     match w with

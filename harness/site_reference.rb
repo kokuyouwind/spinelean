@@ -162,7 +162,10 @@ module SiteRef
         alts.flatten.grep(/\A[a-z]/).each { |w| nts.key?(w) or raise "site/syntax.yml（#{s["id"]}）: 定義のない非終端記号 #{w}" }
       end
     end
-    read_nodes = File.read(File.join(ROOT, "harness/ast.rb"), encoding: "UTF-8").scan(/Prism::(\w+Node)\b/).flatten.uniq
+    # ast.rb と、ast.rb が読み込む読み替えのファイル（ast_pattern.rb など）
+    read_nodes = Dir[File.join(ROOT, "harness/ast*.rb")].sort.flat_map do |f|
+      File.read(f, encoding: "UTF-8").scan(/Prism::(\w+Node)\b/).flatten
+    end.uniq
     listed = sections.flat_map { _1["prism"] || [] }
     missing = read_nodes - listed
     raise "site/syntax.yml: harness/ast.rb が読む Prism のノードがどの節にもない: #{missing.join(", ")}" unless missing.empty?
