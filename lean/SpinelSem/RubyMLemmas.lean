@@ -728,8 +728,8 @@ theorem callsProgram_correct (mode : IntMode) (ds : List MethodDef) (calls : Lis
       Forall₂ (fun (fx : String × List Int) v =>
         ∀ st, table ds.reverse k fx.1 (fx.2.map Value.int) { mode := mode, fuel := k } st = (.ok v, st)) calls vs)
     (ho : ∀ v ∈ vs, v.isObj = false := by simp) (hd : ds.all topDefOk = true := by decide +kernel)
-    (hh : ds.any MethodDef.hasHandler = false ∨ (callsProgram ds calls).hasBigLit = false := by
-      first | exact .inl (by decide +kernel) | exact .inr (by decide +kernel)) :
+    (hh : mode = .cruby ∨ ds.any MethodDef.hasHandler = false ∨ (callsProgram ds calls).hasBigLit = false := by
+      first | exact .inr (.inl (by decide +kernel)) | exact .inr (.inr (by decide +kernel)) | exact .inl rfl) :
     ∃ N, ∀ fuel, N ≤ fuel → runProgram mode fuel (callsProgram ds calls) = expectedLines vs := by
   refine (runDenote_correct mode _ _ (by simp [expectedLines])).2 ?_
   obtain ⟨N, hN⟩ := hv
@@ -737,7 +737,7 @@ theorem callsProgram_correct (mode : IntMode) (ds : List MethodDef) (calls : Lis
   rw [← callsProgram_hasHandler ds calls, callsProgram] at hh
   rw [runDenote_eq, callsProgram, denoteTop_defs _ _ _ _ hd, List.append_nil,
     denoteTop_calls mode _ k calls vs _ hl ho (hN k hk)]
-  simp only [toRunResult, RunResult.adjust_of_safe hh, expectedLines, St.stdout, List.reverse_reverse, Option.bind_none, ite_self,
+  simp only [toRunResult, RunResult.adjust_of_ok hh, expectedLines, St.stdout, List.reverse_reverse, Option.bind_none, ite_self,
     List.append_nil, Option.map_none]
 
 end SpinelSem

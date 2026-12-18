@@ -211,8 +211,8 @@ theorem callProgram_correct (mode : IntMode) (ds : List MethodDef) (f : String) 
     (hl : ∀ x ∈ xs, Fits mode x) (out : List String)
     (hv : ∃ N, ∀ k, N ≤ k → ∃ v st', table ds.reverse k f (xs.map Value.int) { mode := mode, fuel := k } { env := [], out := [] } =
       (.ok v, st') ∧ st'.out = out) (hd : ds.all topDefOk = true := by decide +kernel)
-    (hh : ds.any MethodDef.hasHandler = false ∨ (callProgram ds f xs).hasBigLit = false := by
-      first | exact .inl (by decide +kernel) | exact .inr (by decide +kernel)) :
+    (hh : mode = .cruby ∨ ds.any MethodDef.hasHandler = false ∨ (callProgram ds f xs).hasBigLit = false := by
+      first | exact .inr (.inl (by decide +kernel)) | exact .inr (.inr (by decide +kernel)) | exact .inl rfl) :
     ∃ N, ∀ fuel, N ≤ fuel → runProgram mode fuel (callProgram ds f xs) = outputLines out := by
   refine (runDenote_correct mode _ _ (by simp [outputLines])).2 ?_
   obtain ⟨N, hN⟩ := hv
@@ -221,7 +221,7 @@ theorem callProgram_correct (mode : IntMode) (ds : List MethodDef) (f : String) 
   rw [← callProgram_hasHandler ds f xs, callProgram] at hh
   rw [runDenote_eq, callProgram, denoteTop_defs _ _ _ _ hd, List.append_nil]
   simp only [denoteTop_expr, denote_call, denoteArgs_ints (c := { mode := mode, fuel := k }) xs hl, bindO_ok, hcall, denoteTop_nil]
-  simp [toRunResult, RunResult.adjust_of_safe hh, outputLines, St.stdout, hout]
+  simp [toRunResult, RunResult.adjust_of_ok hh, outputLines, St.stdout, hout]
 
 /-! ## プログラム全体: メソッド定義の列と、呼び出しの `puts` の列（引数は状態を変えない式） -/
 
@@ -252,15 +252,15 @@ theorem callsProgramE_correct (mode : IntMode) (ds : List MethodDef) (calls : Li
     (vs : List Value)
     (hv : ∃ N, ∀ k, N ≤ k → Forall₂ (CallReturns mode ds.reverse k) calls vs)
     (ho : ∀ v ∈ vs, v.isObj = false := by simp) (hd : ds.all topDefOk = true := by decide +kernel)
-    (hh : (callsProgramE ds calls).hasHandler = false ∨ (callsProgramE ds calls).hasBigLit = false := by
-      first | no_handler | (left; simp [callsProgramE, Program.hasHandler, TopStmt.hasHandler, MethodDef.hasHandler, Expr.hasHandler, Expr.hasHandlerList]; decide +kernel)) :
+    (hh : mode = .cruby ∨ (callsProgramE ds calls).hasHandler = false ∨ (callsProgramE ds calls).hasBigLit = false := by
+      first | exact .inr (by no_handler) | exact .inr (.inl (by simp [callsProgramE, Program.hasHandler, TopStmt.hasHandler, MethodDef.hasHandler, Expr.hasHandler, Expr.hasHandlerList]; decide +kernel)) | exact .inl rfl) :
     ∃ N, ∀ fuel, N ≤ fuel → runProgram mode fuel (callsProgramE ds calls) = expectedLines vs := by
   refine (runDenote_correct mode _ _ (by simp [expectedLines])).2 ?_
   obtain ⟨N, hN⟩ := hv
   refine ⟨N, fun k hk => ?_⟩
   rw [callsProgramE] at hh
   rw [runDenote_eq, callsProgramE, denoteTop_defs _ _ _ _ hd, List.append_nil, denoteTop_callsE mode _ k calls vs _ ho (hN k hk)]
-  simp only [toRunResult, RunResult.adjust_of_safe hh, expectedLines, St.stdout, List.reverse_reverse, Option.bind_none, ite_self,
+  simp only [toRunResult, RunResult.adjust_of_ok hh, expectedLines, St.stdout, List.reverse_reverse, Option.bind_none, ite_self,
     List.append_nil, Option.map_none]
 
 /-- 文字列リテラル1つの引数は、状態を変えずにその文字列になる。 -/

@@ -13723,12 +13723,20 @@ def RunResult.fuelOut (r : RunResult) : Bool :=
 （`spinelPromotion` は最後まで伝わった RangeError しか見られない。docs/decisions/2026-12-18-bignum.md）。fuel 切れはそのまま。 -/
 def RunResult.adjust (mode : IntMode) (p : Program) (r : RunResult) : RunResult :=
   if mode = .spinel ∧ p.hasBigLit = true ∧ p.hasHandler = true ∧ r.fuelOut = false then
-    { r with error := some (.outOfModel "a program with a Bignum literal and rescue/ensure; Spinel may type a value as a Bignum") }
+    { stdout := "", error := some (.outOfModel "a program with a Bignum literal and rescue/ensure; Spinel may type a value as a Bignum") }
   else
     { r with error := (if p.hasWhile then r.error.bind topError else r.error).map (spinelPromotion mode p) }
 
 def runProgram (mode : IntMode) (fuel : Nat) (p : Program) : RunResult :=
   (runProgramRaw mode fuel p).adjust mode p
+
+/-- CRuby モードか、`rescue`・`ensure` か int64 の外の整数リテラルのどちらかを含まないプログラムでは、`adjust` は `while` の読み替えと `spinelPromotion` だけ。 -/
+theorem RunResult.adjust_of_ok {p : Program} {mode : IntMode} (h : mode = .cruby ∨ p.hasHandler = false ∨ p.hasBigLit = false)
+    (r : RunResult) :
+    r.adjust mode p = { r with error := (if p.hasWhile then r.error.bind topError else r.error).map (spinelPromotion mode p) } := by
+  unfold RunResult.adjust
+  rw [if_neg]
+  rcases h with h | h | h <;> simp [h]
 
 /-- `while` も `rescue`・`ensure` も含まないプログラムでは、`runProgram` は `runTop` の結果に、失敗のときだけ `spinelPromotion` を当てたもの。 -/
 theorem runProgram_of_noWhile {p : Program} (h : p.hasWhile = false) (hh : p.hasHandler = false) (mode : IntMode) (fuel : Nat) :

@@ -251,8 +251,8 @@ theorem denoteTop_llDefs (k : Nat) (rest : Program) : denoteTop k [] (llDefs ++ 
 値オブジェクトでない値 `v` を返すなら、意味論で実行すると `v` を1行出力して正常終了する。 -/
 theorem llProgram_correct (m : IntMode) (e : Expr) (v : Value) (hv : v.isObj = false)
     (h : ∃ N, ∀ k, N ≤ k → ∀ st, denote (table llMs k) e { mode := m, fuel := k } st = (.ok v, st))
-    (hh : (llDefs ++ [TopStmt.expr (.puts [e])] : Program).hasHandler = false ∨
-      (llDefs ++ [TopStmt.expr (.puts [e])] : Program).hasBigLit = false := by no_handler) :
+    (hh : m = .cruby ∨ (llDefs ++ [TopStmt.expr (.puts [e])] : Program).hasHandler = false ∨
+      (llDefs ++ [TopStmt.expr (.puts [e])] : Program).hasBigLit = false := by first | exact .inr (by no_handler) | exact .inl rfl) :
     ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel (llDefs ++ [.expr (.puts [e])]) = expectedLines [v] :=
   putsProgram_correct m llDefs llMs e v denoteTop_llDefs hv h hh
 
