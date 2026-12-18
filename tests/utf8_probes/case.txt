@@ -1,0 +1,67 @@
+# ASCII でない文字の大文字・小文字・casecmp?・inspect・dump と、名前に ASCII でない文字を含む Symbol
+# （docs/decisions/2026-12-18-utf8-case-inspect.md）。書き方は probes.txt と同じ（s = "héllo日本"、t = "日"、a = "abc"）。
+# 大文字・小文字のどれかを持つ文字を全部通す式は case_all.txt（harness/unicode_tables.rb の生成物）
+puts s.upcase
+puts s.downcase
+puts "ÀÉÎÕÜ".downcase
+puts "straße".upcase
+puts "ǆemal".capitalize
+puts "ßa".capitalize
+puts "ÉCOLE élève".capitalize
+puts "ǅ".swapcase
+puts "ΣΑΣ σας".swapcase
+puts "ΣΑΣ".downcase
+puts "İstanbul".downcase
+puts "ﬃx".upcase
+puts "ʼn".upcase
+p "ß".casecmp?("SS")
+p "Straße".casecmp?("STRASSE")
+p "ﬃ".casecmp?("ffi")
+p "İ".casecmp?("i")
+p "ı".casecmp?("I")
+p s.casecmp?("HÉLLO日本")
+p s.casecmp?("HELLO日本")
+p a.casecmp?("ABC")
+p "é".casecmp?(1)
+p :Éa.upcase
+p :élan.downcase
+p :École.capitalize
+p :ǅ.swapcase
+p :日.upcase
+p :Straße.casecmp?(:STRASSE)
+b = +"héllo"; p b.upcase!; puts b
+b = +"日本"; p b.upcase!; puts b
+b = +"ÉCOLE"; p b.downcase!; puts b
+b = +"école"; p b.capitalize!; puts b
+b = +"École"; p b.capitalize!; puts b
+b = +"ǅ"; p b.swapcase!; puts b
+b = +"日本"; p b.swapcase!; puts b
+p s
+p t
+p "é\u0085\u00a0\u200b"
+p "\u{1F600}\u{E0001}\u{10FFFF}\u{E000}"
+p "\u2028\u2029\u00ad"
+p "日#{1}本"
+p ["é", "日本"]
+p({ "é" => "日" })
+p({ é: 1, 日本: 2 })
+p({ "é=": 1 })
+puts s.inspect.length
+puts "\u0085".inspect.length
+puts s.dump
+puts "😀\u0085".dump
+puts "é\"\n".dump
+p :é
+p :日本
+p :é?
+p :É!
+p :Éa=
+p :"1日"
+p :"日 本"
+p :"é?="
+p :"\u0085"
+p :ü_x
+p [:é, :日]
+p "é".to_sym
+p "é".encoding
+p "é".to_sym.inspect.encoding
