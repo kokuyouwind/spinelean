@@ -39,9 +39,12 @@ theorem floatRationalizeEpsE_int_zero (x : Float.Model) (hneg : Float.Model.lt x
   · rfl
   · next h => exact absurd (by simpa using hs) h
 
-/-- `h.default = v` は既定値を v にして v を返す。 -/
-theorem hashSendMore_default_set (a : Nat) (es : List (Value × Value)) (d : Value) (n : Nat) (v : Value) (st : St) :
-    hashSendMore a es d n "default=" [v] st = (.ok v, st.setHeap a (.hash es v n)) := rfl
+/-- `h.default = v` は既定値を v にして v を返す（String は対象外）。 -/
+theorem hashSendMore_default_set (a : Nat) (es : List (Value × Value)) (d : Value) (n : Nat) (v : Value) (st : St)
+    (hv : ∀ s, v ≠ .str s) :
+    hashSendMore a es d n "default=" [v] st = (.ok v, st.setHeap a (.hash es v n)) := by
+  show hashSetDefaultO a es n "default=" [v] st = _
+  cases v <;> first | rfl | exact absurd rfl (hv _)
 
 /-- `h.default_proc = nil` は既定値を nil にして nil を返す。 -/
 theorem hashSendMore_default_proc_nil (a : Nat) (es : List (Value × Value)) (d : Value) (n : Nat) (st : St) :

@@ -21,3 +21,5 @@ p Rational(355, 113).rationalize(1)
 eps = 0.001
 xs = [0.25, 0.7, 1.41421, 2.71828]
 xs.each { |x| p x.rationalize(eps) }
+p(0.0.rationalize(0) == 0)
+p(1.5.rationalize(Rational(1, 4)) + 1)

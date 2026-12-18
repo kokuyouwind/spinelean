@@ -409,7 +409,7 @@ module SpinelAst
     end
   end
 
-  NUM_MAKERS = %i[Rational Complex to_r to_c quo i].freeze
+  NUM_MAKERS = %i[Rational Complex to_r to_c quo i rationalize].freeze
 
   def num_node?(node)
     return false if node.nil?

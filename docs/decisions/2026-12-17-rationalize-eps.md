@@ -15,7 +15,7 @@
   - Integer は eps によらず `Rational(n, 1)`（CRuby の `integer_rationalize` も引数を見ない）
   - eps が数でないとき（`abs` を呼び出す）は意味論の対象外。だから ast.rb の RECEIVER_SENDS には入れない
   - Spinel モードは、結果の分子・分母が int64 に入るときだけ値を出す（`floatRatResult`）。連分数が 4000 段で終わらないときは対象外
-- Hash の `default=`（既定値を書き換え、引数を返す）と `default_proc=`（nil だけ。既定のブロックを持たない意味論では既定値を nil にする。
+- Hash の `default=`（既定値を書き換え、引数を返す。String は対象外: 呼び出しの前に書き換えできる String が中身の `.str` にされるので、渡した参照を持てない）と `default_proc=`（nil だけ。既定のブロックを持たない意味論では既定値を nil にする。
   CRuby も `default_proc = nil` で既定値を消す）。nil でない値は意味論の対象外
 - Enumerator の `inspect`（`p` で出す形も）: `#<Enumerator: 受け手の inspect:メソッド名(引数の inspect)>`。ヒープの Enumerator が持つ
   `@%recv`・`@%meth`・`@%arg` から作る（`enumrShow?`）。CRuby と同じ文字列になることを確かめたメソッドだけを表に並べ

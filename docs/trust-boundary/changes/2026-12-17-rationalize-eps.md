@@ -24,7 +24,7 @@ docs/decisions/2026-12-17-rationalize-eps.md
 
 - Float・Rational・Integer の `rationalize(eps)`（`floatRationalizeEpsE`・`ratRationalizeEpsE`。`FloatRatOps.lean` の `simplestF`・
   `simplestEnds`）。eps が数でないもの、Spinel モードで int64 に入らない結果、4000 段で終わらない連分数は対象外
-- Hash の `default=`、`default_proc = nil`（nil でない値は対象外）
+- Hash の `default=`（String は対象外）、`default_proc = nil`（nil でない値は対象外）
 - Enumerator の `inspect` と `p`（`enumrShow?` の表にあるメソッドの Enumerator だけ。ほかは対象外）
 
 テストプログラム tests/programs/rationalize_eps.rb・rationalize_eps_spinel_bugs.rb・hash_default_set.rb・
@@ -32,4 +32,4 @@ hash_default_proc_nil_spinel_bugs.rb・enumerator_inspect.rb・enumerator_inspec
 
 ## 信頼する基盤
 
-`harness/ast.rb` が引数1つの `rationalize` と `default=`・`default_proc=` を読むようにした（読み方は他の呼び出しと同じ）。
+`harness/ast.rb` が引数1つの `rationalize`（結果を数として扱う NUM_MAKERS にも入れた）と `default=`・`default_proc=` を読むようにした（読み方は他の呼び出しと同じ）。

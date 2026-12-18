@@ -5659,6 +5659,8 @@ def hashFromPairs? (ps : List (Value × Value)) : Option (List (Value × Value))
 残りで、意味論の対象外（`hashSendMore` の場合分けを増やすと等式の補題を作れなくなるので分けた）。 -/
 def hashSetDefaultO (a : Nat) (es : List (Value × Value)) (n : Nat) (f : String) (vs : List Value) (st : St) : Outcome Value :=
   match f, vs with
+  -- 書き換えできる String は呼び出しの前に中身（`.str`）にされていて、渡した参照を既定値に持てないので、String はどれも対象外
+  | "default=", [.str _] => (.error (.outOfModel "Hash#default= with a String (the semantics would keep a copy instead of the object)"), st)
   | "default=", [v] => (.ok v, st.setHeap a (.hash es v n))
   | "default_proc=", [.nil] => (.ok .nil, st.setHeap a (.hash es .nil n))
   | "default_proc=", [_] => (.error (.outOfModel "Hash#default_proc= with a value other than nil (a default block)"), st)
