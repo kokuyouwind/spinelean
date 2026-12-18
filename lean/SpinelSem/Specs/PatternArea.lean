@@ -70,7 +70,7 @@ theorem area_circle (ms : Methods) (k : Nat) (hf : ms.find? "area" = some Patter
     simp [Env.set, Env.lookup_cons, ha, RubyM.bind_run, var_run, assign_run, bindO_ok, orM_run, isAM_run,
       isAVH_arr_array, dispatch_array, arr_deconstruct_run, arr_length_run, arr_index_run, Value.truthy,
       hl0, hl1, hl2, hl3, symLit_run, dispatch_sym_eqq, arrIndex, binop, binopO, evalBinOp_eq, evalBinOp_mul h3,
-      evalBinOp_mul h33, liftE, normIndex]
+      evalBinOp_mul h33, liftE, normIndex, andM_run, map_run]
     rfl
   all_goals rfl
 

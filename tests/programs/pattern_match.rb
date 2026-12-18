@@ -182,3 +182,14 @@ r = case 4
     in Integer => num then num * 2
     end
 p r
+# deconstruct_keys に渡すキー（キーがあって残りのないときだけ配列、`**r`・`**nil`・`{}` は nil）
+class Keys
+  def deconstruct_keys(k)
+    p k
+    {a: 1, b: 2}
+  end
+end
+p((Keys.new in {a: 1, **nil}))
+p((Keys.new in {}))
+p((Keys.new in {a: 1}))
+p((Keys.new in {a: 1, **r}))

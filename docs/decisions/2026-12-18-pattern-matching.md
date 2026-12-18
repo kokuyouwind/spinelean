@@ -32,13 +32,15 @@ Array・Hash はそれらを書き換えられない）。
 | `in p if g`・`in p unless g` | `p && g`・`p && !g` |
 | 配列 `[a, *r, b]`・`C[...]`・`C(...)` | `C === v`、`deconstruct` を持つか、`d = v.deconstruct`（Array でなければ TypeError）、長さ、要素ごと。`*r` は `d[前の数, 残りの長さ]` |
 | find `[*, x, *]` | 長さを比べ、先頭の位置を 0 から順に `while` で試す。合えば前後の `*` を束縛 |
-| Hash `{k: p, k2:, **r}`・`C(k:)` | `deconstruct_keys` を持つか、`d = v.deconstruct_keys([:k, :k2])`（`**r` があれば nil。Hash でなければ TypeError）、キーごとに `d.key?(k)` と `d[k]`。`{}` は `d.empty?`、`**r` は `d.except(キー)`、`**nil` はその残りが空 |
+| Hash `{k: p, k2:, **r}`・`C(k:)` | `deconstruct_keys` を持つか、`d = v.deconstruct_keys([:k, :k2])`（`**r`・`**nil` があるときとキーのない `{}` は nil。Hash でなければ TypeError）、キーごとに `d.key?(k)` と `d[k]`。`{}` は `d.empty?`、`**r` は `d.except(キー)`、`**nil` はその残りが空 |
 
 - 対象の式は1回だけ評価して隠れた変数 `%pm<i>` に入れる。ほかの隠れた変数も `%` で始まる名前（Ruby の変数と重ならない）
-- case/in のいちばん外側（`|`・`=>`・ガード・定数の中を含む）の配列・find のパターンは、deconstruct の結果を case ごとに
-  1回だけ求めて使い回す（CRuby の deconstruct のキャッシュ。ユーザーのクラスの `deconstruct` を呼ぶ回数が CRuby と同じになる）。
+- case/in・`in`・`=>` のいちばん外側（`|`・`=>`・ガード・定数の中を含む）の配列・find のパターンは、deconstruct の結果を
+  1回の照合で1回だけ求めて使い回す（パターンが1つでも `|` の左右で使い回す）（CRuby の deconstruct のキャッシュ。ユーザーのクラスの `deconstruct` を呼ぶ回数が CRuby と同じになる）。
   `deconstruct_keys` は使い回さない（CRuby も毎回呼ぶ）
 - 合わなかったパターンの途中までの束縛は残る（CRuby と同じ）
+- `$~`・`$1` を読むスコープでは、Regexp でありうる値のパターン（正規表現・定数・`^x`・`^(e)`）は読まない。`Regexp#===` は
+  `$~` を書くが、読み替えた `===` の呼び出しは書かないため（明示的な `===` の re_setter_check と同じ扱い）
 
 ## 合わないときの例外
 
@@ -66,6 +68,8 @@ Array・Hash はそれらを書き換えられない）。
 - `^(e)` が合わないときのメッセージに理由を入れない
 - case/in の枝ごとにユーザーのクラスの `deconstruct` を呼び直す
 - 入れ子の Hash のパターン（`{user: {name:, **others}}`）の `**rest` が nil になる
+- 1つのパターンの `|` の左右で `deconstruct` を呼び直し、2回目の値で右が合ってしまう
+- 名前のない `**` の Hash のパターンで `deconstruct_keys` に nil を渡す（CRuby はキーの配列）
 - `deconstruct` が Array 以外を返しうるクラスは、Spinel が型を決められず C のコンパイルエラーになる（CRuby は TypeError）。
   意味論は CRuby と同じ TypeError を出すが、差分テストには入れていない
 

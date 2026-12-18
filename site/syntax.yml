@@ -643,8 +643,12 @@ chapters:
         | [ constant-name ] '[' pattern-list ']' | [ constant-name ] '(' pattern-list ')'
         | [ constant-name ] '{' hash-pattern-list '}'
       value-pattern ::= literal | constant-name | '^' local-name | '^(' expr ')'
-      pattern-list ::= { pattern ',' } [ '*' [ local-name ] ] { ',' pattern }
-      hash-pattern-list ::= { symbol-key [ pattern ] ',' } [ '**' local-name | '**nil' ]
+      pattern-list ::= [ pattern-elems ] [ ',' ] | splat [ ',' pattern-elems ] | pattern-elems ',' splat [ ',' pattern-elems ]
+        | splat ',' pattern-elems ',' splat
+      pattern-elems ::= pattern { ',' pattern }
+      splat ::= '*' [ local-name ]
+      hash-pattern-list ::= [ hash-pattern-elems [ ',' ] ] | [ hash-pattern-elems ',' ] ( '**' [ local-name ] | '**nil' )
+      hash-pattern-elems ::= symbol-key [ pattern ] { ',' symbol-key [ pattern ] }
     text:
       en: >-
         `case/in`, `expr in pattern` and `expr => pattern` are rewritten into the forms above, following the steps CRuby compiles a
@@ -662,8 +666,10 @@ chapters:
         合う枝がなければ `NoMatchingPatternError` です。パターンが1つだけの形（`=>` と、else のない1つの `in`）は、CRuby と同じく
         合わなかった理由をメッセージに入れ、キーがないときは `NoMatchingPatternKeyError` にします。
     notes:
-    - en: "Hash pattern keys other than symbol literals and string or lambda value patterns are not read."
+    - en: "Hash pattern keys other than symbol literals, and interpolated string or lambda value patterns, are not read."
       ja: "Symbol のリテラルでない Hash のパターンのキー、式展開つきの文字列・lambda の値のパターンは読みません。"
+    - en: "In a scope that reads `$~` or `$1`, value patterns that can be a Regexp (regexps, constants, `^x`) are not read, because `Regexp#===` sets `$~`."
+      ja: "`$~`・`$1` を読むスコープでは、Regexp でありうる値のパターン（正規表現・定数・`^x`）は読みません（`Regexp#===` が `$~` を書くため）。"
     prism: [CaseMatchNode, MatchPredicateNode, MatchRequiredNode, ArrayPatternNode, FindPatternNode, HashPatternNode,
             AlternationPatternNode, CapturePatternNode, PinnedVariableNode, PinnedExpressionNode, AssocSplatNode,
             NoKeywordsParameterNode]

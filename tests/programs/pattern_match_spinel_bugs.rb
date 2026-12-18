@@ -43,3 +43,26 @@ end
 case {user: {name: "ann", role: :admin, id: 7}}
 in {user: {name:, **others}} then p [name, others]
 end
+
+# 1つのパターンの `|` の左右で deconstruct を呼び直す（CRuby は1回。2回目の値で右が合ってしまう）
+class Cnt
+  def initialize
+    @n = 0
+  end
+
+  def deconstruct
+    @n += 1
+    puts "dc #{@n}"
+    [@n]
+  end
+end
+p((Cnt.new in [0] | [2]))
+
+# 名前のない `**` の Hash のパターンで deconstruct_keys にキーの配列でなく nil を渡す
+class AnonKeys
+  def deconstruct_keys(k)
+    p k
+    {a: 1, b: 2}
+  end
+end
+p((AnonKeys.new in {a: 1, **}))

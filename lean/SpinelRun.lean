@@ -515,6 +515,16 @@ def pureVal? : Expr → Option String
   | .nil => some ".nil"
   | _ => none
 
+/-- 右に入れ子にした文の並び `.seq a (.seq b c)` を `[a, b, c]` に。 -/
+def seqParts : Expr → List Expr
+  | .seq a b => a :: seqParts b
+  | e => [e]
+
+/-- `blockCode`・`stmtCode` がいつも複数行で書く形。 -/
+def isLoopStmt : Expr → Bool
+  | .whileLoop .. | .doWhile .. => true
+  | _ => false
+
 mutual
 /-- `(← e)` の位置。 -/
 partial def liftCode (lv : Nat) (e : Expr) : Except String String :=
@@ -594,25 +604,27 @@ partial def exprCode (lv : Nat) : Expr → Except String String
   -- `x = begin a; b end` など: 文を順に実行して最後の値を使う。どの文も1行に書けるなら `(do let _ ← a; b)` と1行にする
   -- （後ろに引数が続く位置 `andM (do ...) (do ...)` で複数行の do を書くと、次の引数が字下げの規則で読めない。
   -- パターンマッチの読み替えが作る形。docs/decisions/2026-12-18-pattern-matching.md）
+  -- 文はどれも一度だけ書き出す（1行に収まらなかったときに書き出し直すと、入れ子の深さに対して指数的になる）
   | .seq a b => do
-    match ← seqInline lv (.seq a b) with
-    | some s => pure s!"(do {s})"
-    | none => pure s!"(do\n{← blockCode (lv + 1) (.seq a b)}{indent lv})"
+    let parts := seqParts (.seq a b)
+    let n := parts.length
+    -- (1行に書けるか, 1行の形, 複数行の do の1行)
+    let ss ← (parts.zipIdx).mapM fun (e, i) => do
+      let last := i + 1 == n
+      if isLoopStmt e then
+        let s ← if last then blockCode (lv + 1) e else stmtCode (lv + 1) e
+        pure (false, "", s)
+      else
+        let s ← exprCode (lv + 1) e
+        pure (!s.contains '\n', s, if last then s!"{indent (lv + 1)}{s}\n" else s!"{indent (lv + 1)}let _ ← {s}\n")
+    if ss.all (·.1) then
+      let xs := ss.map (·.2.1)
+      pure s!"(do {"; ".intercalate ((xs.dropLast.map (s!"let _ ← " ++ ·)) ++ xs.getLast?.toList)})"
+    else
+      pure s!"(do\n{String.join (ss.map (·.2.2))}{indent lv})"
   -- `x = while ... end` など: while の値（`break` の値か nil）を使う
   | .whileLoop c b => whileCode lv c b
   | .doWhile b c => doWhileCode lv b c
-
-/-- 文の並びを1行に書いたもの（`let _ ← a; let _ ← b; c`）。どれかの文が複数行になるなら none。 -/
-partial def seqInline (lv : Nat) : Expr → Except String (Option String)
-  | .seq a b => do
-    let sa ← exprCode lv a
-    if sa.contains '\n' then return none
-    match ← seqInline lv b with
-    | some sb => pure (some s!"let _ ← {sa}; {sb}")
-    | none => pure none
-  | e => do
-    let s ← exprCode lv e
-    pure (if s.contains '\n' then none else some s)
 
 partial def argsCode (lv : Nat) (args : List Expr) : Except String String := do
   let xs ← args.mapM fun a => do

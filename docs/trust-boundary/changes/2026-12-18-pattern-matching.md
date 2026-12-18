@@ -26,7 +26,8 @@ docs/decisions/2026-12-18-pattern-matching.md
 ## 信頼する基盤
 
 `spinel-sem lean-src`（lean/SpinelRun.lean）の `seq` の書き出しを、どの部分も1行に収まるときは `(do let _ ← a; b)` の1行にした。
-複数行の `(do …)` のあとに引数が続くと Lean の字下げの規則で読めなかったため。これで FromRuby の生成物の4つ（DoWhileValue・
+複数行の `(do …)` のあとに引数が続くと Lean の字下げの規則で読めなかったため。文はどれも一度だけ書き出す
+（1行に収まらなかったときに書き出し直すと入れ子の深さに対して指数的になる）。これで FromRuby の生成物の4つ（DoWhileValue・
 EnumerableDefs・ParenSeqValue・RegexpMoreSpecs）の書き方が変わる（意味は同じで、`ruby-lean` が生成し直した結果と照合する）。
 
 

@@ -60,10 +60,7 @@ module SpinelAst
     single = node.conditions.size == 1 && node.else_clause.nil?
     ctx, subj, init = pm_begin(node.predicate, single)
     tops = node.conditions.map { |c| pm_unguard(c.pattern) }
-    if !single && tops.any? { |p| pm_cached_deconstruct?(p) }
-      ctx.cache = [pm_fresh("%pdf"), pm_fresh("%pdc")]
-      init << pm_assign(ctx.cache[0], pm_false)
-    end
+    pm_cache(ctx, init, tops)
     last = node.else_clause.nil? ? pm_raise(ctx, subj) : else_branch(node.else_clause, discard:)
     chain = node.conditions.reverse.reduce(last) do |acc, c|
       { t: "if", cond: pm_in_clause(c.pattern, subj, ctx), then: c.statements.nil? ? { t: "nil" } : body(c.statements, discard:),
@@ -75,13 +72,15 @@ module SpinelAst
   # `e => pat`（値は nil）
   def match_required_node(node)
     ctx, subj, init = pm_begin(node.value, true)
-    pm_seq(*init, { t: "if", cond: pat(node.pattern, subj, ctx), then: { t: "nil" }, else: pm_raise(ctx, subj) })
+    pm_cache(ctx, init, [node.pattern])
+    pm_seq(*init, { t: "if", cond: pat(node.pattern, subj, ctx, top: true), then: { t: "nil" }, else: pm_raise(ctx, subj) })
   end
 
   # `e in pat`（値は true か false）
   def match_predicate_node(node)
     ctx, subj, init = pm_begin(node.value, false)
-    pm_seq(*init, { t: "if", cond: pat(node.pattern, subj, ctx), then: pm_true, else: pm_false })
+    pm_cache(ctx, init, [node.pattern])
+    pm_seq(*init, { t: "if", cond: pat(node.pattern, subj, ctx, top: true), then: pm_true, else: pm_false })
   end
 
   def pm_begin(value_node, single)
@@ -94,6 +93,14 @@ module SpinelAst
       init += [pm_assign(ctx.err, pm_str("")), pm_assign(ctx.key, pm_false)]
     end
     [ctx, pm_var(subj), init]
+  end
+
+  # いちばん外側の配列・find のパターンが使う deconstruct の結果の置き場（CRuby は1回の照合で1回だけ呼ぶ。| の左右でも）
+  def pm_cache(ctx, init, tops)
+    return unless tops.any? { |p| pm_cached_deconstruct?(p) }
+
+    ctx.cache = [pm_fresh("%pdf"), pm_fresh("%pdc")]
+    init << pm_assign(ctx.cache[0], pm_false)
   end
 
   def pm_raise(ctx, subj)
@@ -161,6 +168,12 @@ module SpinelAst
     cls = pm_class_name(node)
     return pm_check(ctx, { t: "is_a", recv: v, class: cls }, "#{cls} === ", pm_inspect(v), " does not return true") if cls
 
+    # `$~`・`$1` を読むスコープでは、Regexp でありうる値のパターン（Regexp#=== が `$~` を書く）を読まない
+    # （明示的な `===` の re_setter_check と同じ。リテラルの数・文字列・Symbol・nil・true・false・Range は Regexp でない）
+    if @re_scope && PM_NON_REGEXP_VALUES.none? { |c| node.is_a?(c) }
+      raise Unsupported, "value pattern #{node.class} in a method that reads $~ or $1 (Regexp#=== sets $~) (#{loc(node)})"
+    end
+
     pe = pm_value(node)
     # 式のパターン `^(e)` は1回だけ評価する（理由のメッセージで inspect するために変数に入れる）
     if ctx.single && node.is_a?(Prism::PinnedExpressionNode)
@@ -170,6 +183,9 @@ module SpinelAst
     end
     pm_check(ctx, pm_send(pe, "===", v), pm_inspect(pe), " === ", pm_inspect(v), " does not return true")
   end
+
+  PM_NON_REGEXP_VALUES = [Prism::IntegerNode, Prism::FloatNode, Prism::RationalNode, Prism::ImaginaryNode, Prism::StringNode,
+                          Prism::SymbolNode, Prism::NilNode, Prism::TrueNode, Prism::FalseNode, Prism::RangeNode].freeze
 
   def pm_class_name(node)
     return nil unless node.is_a?(Prism::ConstantReadNode)
@@ -218,11 +234,11 @@ module SpinelAst
               else: { t: "raise_c", class: "TypeError", msg: pm_str("deconstruct must return Array") } }
     if top && ctx.cache
       flag, val = ctx.cache
-      get = { t: "if", cond: pm_var(flag), then: pm_assign(d, pm_var(val)),
+      # 取れたら true（deconstruct が nil・false を返しても型の検査に進む）、持たなければ理由を覚えて false
+      get = { t: "if", cond: pm_var(flag), then: pm_seq(pm_assign(d, pm_var(val)), pm_true),
               else: { t: "if", cond: resp,
-                      then: pm_seq(pm_assign(val, pm_send(v, "deconstruct")), pm_assign(flag, pm_true), pm_assign(d, pm_var(val))),
-                      else: pm_false } }
-      # 使い回すときも、deconstruct を持たないときは理由を覚える（キャッシュがあるのは複数の in の case だけなので理由は使わない）
+                      then: pm_seq(pm_assign(val, pm_send(v, "deconstruct")), pm_assign(flag, pm_true), pm_assign(d, pm_var(val)), pm_true),
+                      else: nope } }
       return { t: "and", lhs: get, rhs: typed }
     end
     { t: "if", cond: resp, then: pm_seq(pm_assign(d, pm_send(v, "deconstruct")), typed), else: nope }
@@ -299,7 +315,10 @@ module SpinelAst
     named_rest = rest.is_a?(Prism::AssocSplatNode) && rest.value
     d = pm_fresh("%ph")
     dv = pm_var(d)
-    arg = named_rest ? { t: "nil" } : { t: "array", elems: keys.map { |k, _| pm_sym(k) } }
+    # CRuby は、キーがあって残り（`**r`・`**nil`。名前のない `**` は残りなしと同じ）がないときだけキーの
+    # 配列を渡し、ほかは nil を渡す
+    pass_keys = !named_rest && !rest.is_a?(Prism::NoKeywordsParameterNode) && !keys.empty?
+    arg = pass_keys ? { t: "array", elems: keys.map { |k, _| pm_sym(k) } } : { t: "nil" }
     typed = { t: "if", cond: { t: "is_a", recv: dv, class: "Hash" }, then: pm_true,
               else: { t: "raise_c", class: "TypeError", msg: pm_str("deconstruct_keys must return Hash") } }
     steps = pm_const_check(node, v, ctx)
