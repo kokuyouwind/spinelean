@@ -116,9 +116,9 @@ chapters:
       symbol-literal ::= ':' ( method-name | setter-name )
     text:
       en: >-
-        A symbol literal is read as [e:sym]. Only names of identifier shape are read (`:a`, `:a?`, `:a!`, `:a=`).
+        A symbol literal is read as [e:sym]. Only names of identifier shape are read (`:a`, `:a?`, `:a!`, `:a=`). Non-ASCII characters count as letters (`:日本`, `:é?`).
       ja: >-
-        Symbol のリテラルは [e:sym] に読みます。識別子の形の名前（`:a`・`:a?`・`:a!`・`:a=`）だけを読みます。
+        Symbol のリテラルは [e:sym] に読みます。識別子の形の名前（`:a`・`:a?`・`:a!`・`:a=`）だけを読みます。ASCII でない文字は英字と同じに扱います（`:日本`・`:é?`）。
     prism: [SymbolNode]
     ast: [sym]
   - id: regexp-literals

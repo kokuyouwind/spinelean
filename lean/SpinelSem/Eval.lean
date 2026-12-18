@@ -18,6 +18,7 @@ import SpinelSem.StrMiscOps
 import SpinelSem.StrToROps
 import SpinelSem.StrToCOps
 import SpinelSem.RegexOps
+import SpinelSem.UnicodeCaseOps
 
 namespace SpinelSem
 
@@ -1270,7 +1271,8 @@ def hexDigitU (n : Nat) : Char := if n < 10 then Char.ofNat (48 + n) else Char.o
 /-- `String#inspect` の1文字（ASCII だけ。CRuby の `rb_str_inspect`）。`"` と `\` は `\` を前に置き、`#` は次が `$`・`@`・`{` なら
 `\#` にする。名前のある制御文字は `\n` などに、ほかの制御文字（0x00〜0x1f と 0x7f）は `\u00XX` にする
 （UTF-8 の文字列の場合。US-ASCII の文字列は `\xXX` になるが、意味論の文字列で制御文字を含みうるのは UTF-8 のリテラル由来だけ）。
-ASCII でない文字は、CRuby では表示できるかどうかがロケールで変わるので none（意味論の対象外）。 -/
+ASCII でない文字は、CRuby ではロケールで変わる。意味論は UTF-8 のロケール（`Encoding.default_external` が UTF-8）を写し、
+表示できる文字（`ucPrintable`）はそのまま、ほかは `ucEscape` にする（docs/decisions/2026-12-18-utf8-case-inspect.md）。 -/
 def inspectChar? (c : Char) (nxt : Option Char) : Option String :=
   let n := c.toNat
   if c = '"' then some "\\\""
@@ -1287,7 +1289,9 @@ def inspectChar? (c : Char) (nxt : Option Char) : Option String :=
   else if n = 27 then some "\\e"
   else if n < 32 ∨ n = 127 then some ("\\u00" ++ String.singleton (hexDigitU (n / 16)) ++ String.singleton (hexDigitU (n % 16)))
   else if n < 127 then some (String.singleton c)
-  else none
+  -- docs/decisions/2026-12-18-utf8-case-inspect.md: ASCII でない文字は、UTF-8 のロケールで表示できる文字ならそのまま、
+  -- ほかは `\uXXXX`・`\u{XXXXX}`
+  else some (if ucPrintable c then String.singleton c else ucEscape c)
 
 /-- 文字の並びの `inspect`（引用符の内側）。 -/
 def inspectChars? : List Char → Option String
@@ -1297,12 +1301,13 @@ def inspectChars? : List Char → Option String
     let b ← inspectChars? cs
     pure (a ++ b)
 
-/-- `String#inspect`（ASCII だけの文字列）。 -/
+/-- `String#inspect`。 -/
 def strInspect? (s : String) : Option String := (inspectChars? s.toList).map (fun t => "\"" ++ t ++ "\"")
 
 /-- `String#dump` の1文字（CRuby 4.0.4 の `rb_str_dump`。docs/decisions/2026-12-13-string-misc.md）。ASCII の文字は、名前のない
-制御文字（0x00〜0x1f と 0x7f）が `\xXX` になるほかは `inspect` と同じ（意味論の文字列はどれも ASCII。`evalStr`）。 -/
+制御文字（0x00〜0x1f と 0x7f）が `\xXX` になるほかは `inspect` と同じ。ASCII でない文字はいつも `\u` にする（`ucEscape`）。 -/
 def dumpChar (c : Char) (nxt : Option Char) : String :=
+  if 128 ≤ c.toNat then ucEscape c else
   match inspectChar? c nxt with
   | some t => if t.startsWith "\\u00" then "\\x" ++ (t.drop 4).toString else t
   | none => String.singleton c
@@ -1321,9 +1326,10 @@ def RangeEnd.inspect? : RangeEnd → Option String
 
 /-! ## Symbol（docs/decisions/2026-12-02-symbol-const-masgn.md） -/
 
-/-- 識別子の文字の並び: 英字か `_` で始まり、英数字と `_` が続く（ASCII）。 -/
+/-- 識別子の文字の並び: 英字か `_` で始まり、英数字と `_` が続く。ASCII でない文字は、CRuby と同じく英字と同じに扱う
+（表示できるかどうかは見ない。`:"\u0085"` の `inspect` もそのまま書く。docs/decisions/2026-12-18-utf8-case-inspect.md）。 -/
 def symIdent : List Char → Bool
-  | c :: r => (c.isAlpha || c == '_') && r.all (fun c => c.isAlphanum || c == '_')
+  | c :: r => (c.isAlpha || c == '_' || 128 ≤ c.toNat) && r.all (fun c => c.isAlphanum || c == '_' || 128 ≤ c.toNat)
   | [] => false
 
 /-- `inspect` が `:name` と引用符なしになる Symbol の名前: 識別子と、その後に `?`・`!`・`=` を1つまで。
@@ -2799,8 +2805,8 @@ def floatSendMore (mode : IntMode) (x : Float.Model) : String → List Value →
 /-! ## String と Symbol の問い合わせと新しい String を返すメソッド（docs/decisions/2026-12-11-string-queries.md）
 
 CRuby 4.0.4 の string.c を写した（部品は `StrQueryOps.lean`）。レシーバが ASCII でない文字を含むとき、文字の単位で CRuby と同じに
-なるメソッド（`strUtf8Names`）のほかは意味論の対象外。String の引数は ASCII でなくてもよい（`casecmp?` だけは ASCII に限る。
-docs/decisions/2026-12-17-utf8-strings.md・2026-12-17-utf8-args.md）。String でない引数は、CRuby が TypeError にするものも含めて意味論の対象外にする
+なるメソッド（`strUtf8Names`）のほかは意味論の対象外。String の引数は ASCII でなくてもよい
+（docs/decisions/2026-12-17-utf8-strings.md・2026-12-17-utf8-args.md・2026-12-18-utf8-case-inspect.md）。String でない引数は、CRuby が TypeError にするものも含めて意味論の対象外にする
 （書き換えできる String（`.ref`）の引数は `evalSend` まで読まれずに届くことがあるので、TypeError と決めつけない）。 -/
 
 /-- String の `clamp` の端: 端がない（nil）なら `some none`、String なら `some (some 文字)`、ほかは none。 -/
@@ -2940,7 +2946,7 @@ def strUnpackItems (s t : String) : Option (List Value) :=
 `dump` は `strDump`。ほかの引数は意味論の対象外。 -/
 def strMiscSend (s : String) (f : String) (vs : List Value) : Except Error Value :=
   match f, vs with
-  | "dump", [] => if isAscii s then .ok (.str (strDump s)) else .error (.outOfModel "String#dump of a non-ASCII string")
+  | "dump", [] => .ok (.str (strDump s))
   | "dedup", [] => .ok (.str s)
   | "encode", [] | "encode", [.str "UTF-8"] => .ok (.str s)
   | "scrub", [] | "scrub", [.str _] => .ok (.str s)
@@ -2957,7 +2963,9 @@ def strUtf8Names : List String :=
    -- docs/decisions/2026-12-17-utf8-args.md: 文字の並びで探す・比べる・置き換えるもの。`casecmp` は CRuby でも ASCII の英字だけを
    -- 大文字・小文字の区別なしに比べる
    "start_with?", "end_with?", "delete_prefix", "delete_suffix", "index", "rindex", "between?", "clamp", "casecmp",
-   "count", "delete", "squeeze", "tr", "tr_s", "sub", "gsub", "match?"]
+   "count", "delete", "squeeze", "tr", "tr_s", "sub", "gsub", "match?",
+   -- docs/decisions/2026-12-18-utf8-case-inspect.md: Unicode の大文字・小文字（`UnicodeCaseOps.lean`）
+   "capitalize", "swapcase", "casecmp?"]
 
 /-- String の値の、`evalSend` の場合の並びにないメソッド。ほかは `evalUnary`。 -/
 def strSendMore (s : String) (f : String) (vs : List Value) : Except Error Value :=
@@ -2972,8 +2980,8 @@ def strSendMore (s : String) (f : String) (vs : List Value) : Except Error Value
   | "rstrip", [] => mk (charsRstrip cs)
   | "chomp", [] => mk (charsChomp cs)
   | "chop", [] => mk (charsChop cs)
-  | "capitalize", [] => mk (charsCapitalize cs)
-  | "swapcase", [] => mk (cs.map swapCaseChar)
+  | "capitalize", [] => if isAscii s then mk (charsCapitalize cs) else mk (ucCapitalize cs)
+  | "swapcase", [] => if isAscii s then mk (cs.map swapCaseChar) else mk (cs.flatMap ucSwap)
   | "squeeze", [] => mk (charsSqueeze cs)
   | "chr", [] => mk (cs.take 1)
   | "to_str", [] => .ok (.str s)
@@ -3010,9 +3018,9 @@ def strSendMore (s : String) (f : String) (vs : List Value) : Except Error Value
     | _ => .error (.outOfModel s!"String#casecmp with a {w.className}")
   | "casecmp?", [w] =>
     match w with
-    -- `casecmp?` は Unicode の大文字・小文字の畳み込みで比べるので、ASCII でない文字列は意味論の対象外
-    | .str t => if isAscii t then .ok (.bool (cs.map Char.toLower == t.toList.map Char.toLower))
-      else .error (.outOfModel "String#casecmp? with a non-ASCII string")
+    -- `casecmp?` は Unicode の大文字・小文字の畳み込み（`downcase(:fold)`）で比べる
+    | .str t => if isAscii s && isAscii t then .ok (.bool (cs.map Char.toLower == t.toList.map Char.toLower))
+      else .ok (.bool (ucCasecmpP cs t.toList))
     | .int _ | .float _ | .nil | .bool _ | .sym _ => .ok .nil
     | _ => .error (.outOfModel s!"String#casecmp? with a {w.className}")
   | "index", [.str t, .int p] | "rindex", [.str t, .int p] =>
@@ -3078,7 +3086,10 @@ def symSendMore (s : String) (f : String) (vs : List Value) : Except Error Value
     | r => r
   match f, vs with
   | "upcase", [] | "downcase", [] | "succ", [] | "next", [] =>
-    if isAscii s then symOf (evalSend' f) else .error (.outOfModel s!"Symbol#{f} of a non-ASCII name")
+    if isAscii s then symOf (evalSend' f)
+    else if f = "upcase" then .ok (.sym (String.ofList (s.toList.flatMap ucUpper)))
+    else if f = "downcase" then .ok (.sym (String.ofList (s.toList.flatMap ucLower)))
+    else .error (.outOfModel s!"Symbol#{f} of a non-ASCII name")
   | "capitalize", [] | "swapcase", [] => symOf (strSendMore s f [])
   | "empty?", [] => .ok (.bool s.isEmpty)
   | "name", [] | "id2name", [] => .ok (.str s)
@@ -3574,12 +3585,13 @@ def evalSend (mode : IntMode) : Value → String → List Value → Except Error
   | .str s, "empty?", [] => .ok (.bool s.toList.isEmpty)
   | .str s, "include?", [.str t] => .ok (.bool (charsHas t.toList s.toList))
   | .str s, "reverse", [] => .ok (.str (String.ofList s.toList.reverse))
+  -- docs/decisions/2026-12-18-utf8-case-inspect.md: ASCII でない文字は Unicode の大文字・小文字（`UnicodeCaseOps.lean`）
   | .str s, "upcase", [] =>
     if isAscii s then .ok (.str (String.ofList (s.toList.map Char.toUpper)))
-    else .error (.outOfModel "String#upcase of a string with a non-ASCII character")
+    else .ok (.str (String.ofList (s.toList.flatMap ucUpper)))
   | .str s, "downcase", [] =>
     if isAscii s then .ok (.str (String.ofList (s.toList.map Char.toLower)))
-    else .error (.outOfModel "String#downcase of a string with a non-ASCII character")
+    else .ok (.str (String.ofList (s.toList.flatMap ucLower)))
   -- docs/decisions/2026-12-02-symbol-const-masgn.md 
   | .sym s, "to_s", [] => .ok (.str s)
   | .sym s, "to_sym", [] => .ok (.sym s)
@@ -10388,13 +10400,11 @@ def strInsertPos (n : Nat) (i : Int) : Option Nat :=
   else if -(n + 1 : Int) ≤ i ∧ i < 0 then some (n + 1 + i).toNat
   else none
 
-/-- `upcase!`・`downcase!`: 中身の各文字を `g` で写す。変わらなければ書き換えずに nil、変われば自分を返す。
-ASCII でない文字を含むときは意味論の対象外（`upcase` と同じ）。 -/
-def strCaseO (a : Nat) (s : String) (g : Char → Char) (st : St) : Outcome Value :=
-  if isAscii s then
-    let t := String.ofList (s.toList.map g)
-    if t = s then (.ok .nil, st) else strSetO a t st
-  else (.error (.outOfModel "String#upcase! or downcase! of a string with a non-ASCII character"), st)
+/-- `upcase!`・`downcase!`: 中身の各文字を `g` で写す（ASCII でない文字を含むときは Unicode の写し `u`）。
+変わらなければ書き換えずに nil、変われば自分を返す。 -/
+def strCaseO (a : Nat) (s : String) (g : Char → Char) (u : Char → List Char) (st : St) : Outcome Value :=
+  let t := if isAscii s then String.ofList (s.toList.map g) else String.ofList (s.toList.flatMap u)
+  if t = s then (.ok .nil, st) else strSetO a t st
 
 /-- `g!`: 中身に `g`（`strSendMore`）を呼んだ結果に書き換える。結果が元と同じなら書き換えずに nil、違えば自分を返す
 （docs/decisions/2026-12-12-string-edits.md）。 -/
@@ -10496,9 +10506,9 @@ def strOwnO (a : Nat) (s : String) (f : String) (raw ws : List Value) (st : St) 
   | "insert", [.int i, .str t] => match strInsertPos s.length i with
     | some k => strSetO a (String.ofList (s.toList.take k ++ t.toList ++ s.toList.drop k)) st
     | none => (.error (.outOfModel "String#insert with an index out of the string (IndexError)"), st)
-  -- `upcase!`・`downcase!`: 変わらなければ nil を返す（ASCII だけ）
-  | "upcase!", [] => strCaseO a s Char.toUpper st
-  | "downcase!", [] => strCaseO a s Char.toLower st
+  -- `upcase!`・`downcase!`: 変わらなければ nil を返す
+  | "upcase!", [] => strCaseO a s Char.toUpper ucUpper st
+  | "downcase!", [] => strCaseO a s Char.toLower ucLower st
   -- docs/decisions/2026-12-12-string-edits.md: 変わらなければ nil を返すもの
   | "strip!", ws => strBangO a s "strip" ws st
   | "lstrip!", ws => strBangO a s "lstrip" ws st
