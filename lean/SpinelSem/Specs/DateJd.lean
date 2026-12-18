@@ -480,14 +480,17 @@ theorem callsProgram_correct_heap (mode : IntMode) (ds : List MethodDef) (calls 
       Forall₂ (fun (fx : String × List Int) v => ∀ st, ∃ h : Heap,
         table ds.reverse k fx.1 (fx.2.map Value.int) { mode := mode, fuel := k } st = (.ok v, { st with heap := h }))
         calls vs)
-    (ho : ∀ v ∈ vs, v.isObj = false := by simp) (hdefs : ds.all topDefOk = true := by decide +kernel) :
+    (ho : ∀ v ∈ vs, v.isObj = false := by simp) (hdefs : ds.all topDefOk = true := by decide +kernel)
+    (hh : ds.any MethodDef.hasHandler = false ∨ (callsProgram ds calls).hasBigLit = false := by
+      first | exact .inl (by decide +kernel) | exact .inr (by decide +kernel)) :
     ∃ N, ∀ fuel, N ≤ fuel → runProgram mode fuel (callsProgram ds calls) = expectedLines vs := by
   refine (runDenote_correct mode _ _ (by simp [expectedLines])).2 ?_
   obtain ⟨N, hN⟩ := hv
   refine ⟨N, fun k hk => ?_⟩
   obtain ⟨h, hd⟩ := denoteTop_calls_heap mode _ k calls vs _ hl ho (hN k hk)
+  rw [← callsProgram_hasHandler ds calls, callsProgram] at hh
   rw [runDenote_eq, callsProgram, denoteTop_defs _ _ _ _ hdefs, List.append_nil, hd]
-  simp only [toRunResult, RunResult.adjust, expectedLines, St.stdout, List.reverse_reverse, Option.bind_none, ite_self,
+  simp only [toRunResult, RunResult.adjust_of_safe hh, expectedLines, St.stdout, List.reverse_reverse, Option.bind_none, ite_self,
     List.append_nil, Option.map_none]
 
 /-- **date_jd.rb の `jd_roundtrip(jd)` は jd を出力する**（通日 → 年月日 → 通日。CRuby モードではどんな整数 jd でも、

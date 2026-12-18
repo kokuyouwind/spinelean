@@ -73,7 +73,7 @@ r \in \mathit{Outcome}\ \alpha & = & (\ok\ \alpha + \err\ \mathit{Error}) \times
 <p>A state \(\sigma\) consists of the local variable environment \(\rho\), the output strings \(o\) (in reverse order), the heap \(h\), and the stack \(F\) of caller environments saved while a block is passed to a method. A reference \(\mathsf{ref}(C, a)\) points to an object stored at heap address \(a\), such as an Array, a Hash, a Proc or a mutable String.</p>
 <p>Truthiness is Ruby's: \(\fn{truthy}(v) \iff v \notin \{\kw{false}, \kw{nil}\}\) (theorem <code>Value.truthy_eq_false_iff</code>).
 <b>Outside the semantics</b>, \(\mathsf{outOfModel}\), marks programs whose behavior the semantics deliberately does not guess; differential testing classifies them separately.
-Examples: <code>Float#round</code> with negative digits in Spinel mode (Spinel computes it in double arithmetic), and <code>puts</code> of a value object (the output contains an address).</p>
+Examples: <code>Float#round</code> of a nonzero value with negative digits in Spinel mode (Spinel computes it in double arithmetic), and <code>puts</code> of a value object (the output contains an address).</p>
 </section>
 
 <section id="operational">

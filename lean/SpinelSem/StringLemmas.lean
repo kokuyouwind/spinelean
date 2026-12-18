@@ -195,6 +195,11 @@ theorem strToI_toString_nat (n : Nat) (hn : m = .cruby ∨ n ≤ 922337203685477
 def callProgram (ds : List MethodDef) (f : String) (xs : List Int) : Program :=
   ds.map .defn ++ [.expr (.call f (xs.map Expr.int))]
 
+theorem callProgram_hasHandler (ds : List MethodDef) (f : String) (xs : List Int) :
+    (callProgram ds f xs).hasHandler = ds.any MethodDef.hasHandler := by
+  simp [callProgram, Program.hasHandler, List.any_map, Function.comp_def, TopStmt.hasHandler, Expr.hasHandler,
+    Expr.hasHandlerList, hasHandlerList_map_int]
+
 /-- 書き出した文字列（逆順。は `puts` の1行が改行つきの1つ）から、正常終了した実行結果を作る。 -/
 def outputLines (out : List String) : RunResult :=
   { stdout := String.join out.reverse, error := none }
@@ -205,15 +210,18 @@ def outputLines (out : List String) : RunResult :=
 theorem callProgram_correct (mode : IntMode) (ds : List MethodDef) (f : String) (xs : List Int)
     (hl : ∀ x ∈ xs, Fits mode x) (out : List String)
     (hv : ∃ N, ∀ k, N ≤ k → ∃ v st', table ds.reverse k f (xs.map Value.int) { mode := mode, fuel := k } { env := [], out := [] } =
-      (.ok v, st') ∧ st'.out = out) (hd : ds.all topDefOk = true := by decide +kernel) :
+      (.ok v, st') ∧ st'.out = out) (hd : ds.all topDefOk = true := by decide +kernel)
+    (hh : ds.any MethodDef.hasHandler = false ∨ (callProgram ds f xs).hasBigLit = false := by
+      first | exact .inl (by decide +kernel) | exact .inr (by decide +kernel)) :
     ∃ N, ∀ fuel, N ≤ fuel → runProgram mode fuel (callProgram ds f xs) = outputLines out := by
   refine (runDenote_correct mode _ _ (by simp [outputLines])).2 ?_
   obtain ⟨N, hN⟩ := hv
   refine ⟨N, fun k hk => ?_⟩
   obtain ⟨v, st', hcall, hout⟩ := hN k hk
+  rw [← callProgram_hasHandler ds f xs, callProgram] at hh
   rw [runDenote_eq, callProgram, denoteTop_defs _ _ _ _ hd, List.append_nil]
   simp only [denoteTop_expr, denote_call, denoteArgs_ints (c := { mode := mode, fuel := k }) xs hl, bindO_ok, hcall, denoteTop_nil]
-  simp [toRunResult, RunResult.adjust, outputLines, St.stdout, hout]
+  simp [toRunResult, RunResult.adjust_of_safe hh, outputLines, St.stdout, hout]
 
 /-! ## プログラム全体: メソッド定義の列と、呼び出しの `puts` の列（引数は状態を変えない式） -/
 
@@ -243,13 +251,16 @@ theorem denoteTop_callsE (mode : IntMode) (ms : Methods) (k : Nat) :
 theorem callsProgramE_correct (mode : IntMode) (ds : List MethodDef) (calls : List (String × List Expr))
     (vs : List Value)
     (hv : ∃ N, ∀ k, N ≤ k → Forall₂ (CallReturns mode ds.reverse k) calls vs)
-    (ho : ∀ v ∈ vs, v.isObj = false := by simp) (hd : ds.all topDefOk = true := by decide +kernel) :
+    (ho : ∀ v ∈ vs, v.isObj = false := by simp) (hd : ds.all topDefOk = true := by decide +kernel)
+    (hh : (callsProgramE ds calls).hasHandler = false ∨ (callsProgramE ds calls).hasBigLit = false := by
+      first | no_handler | (left; simp [callsProgramE, Program.hasHandler, TopStmt.hasHandler, MethodDef.hasHandler, Expr.hasHandler, Expr.hasHandlerList]; decide +kernel)) :
     ∃ N, ∀ fuel, N ≤ fuel → runProgram mode fuel (callsProgramE ds calls) = expectedLines vs := by
   refine (runDenote_correct mode _ _ (by simp [expectedLines])).2 ?_
   obtain ⟨N, hN⟩ := hv
   refine ⟨N, fun k hk => ?_⟩
+  rw [callsProgramE] at hh
   rw [runDenote_eq, callsProgramE, denoteTop_defs _ _ _ _ hd, List.append_nil, denoteTop_callsE mode _ k calls vs _ ho (hN k hk)]
-  simp only [toRunResult, RunResult.adjust, expectedLines, St.stdout, List.reverse_reverse, Option.bind_none, ite_self,
+  simp only [toRunResult, RunResult.adjust_of_safe hh, expectedLines, St.stdout, List.reverse_reverse, Option.bind_none, ite_self,
     List.append_nil, Option.map_none]
 
 /-- 文字列リテラル1つの引数は、状態を変えずにその文字列になる。 -/
@@ -265,12 +276,14 @@ theorem to_s_to_i_rb (m : IntMode) (n : Nat) (hm : m = .cruby ∨ n ≤ 92233720
     ∃ N, ∀ fuel, N ≤ fuel →
       runProgram m fuel [.expr (.puts [.send (.send (.int n) "to_s" []) "to_i" []])] =
         { stdout := toString (n : Int) ++ "\n", error := none } := by
+  have hh : Program.hasHandler [.expr (.puts [.send (.send (.int n) "to_s" []) "to_i" []])] = false := by
+    simp [Program.hasHandler, TopStmt.hasHandler, MethodDef.hasHandler, Expr.hasHandler, Expr.hasHandlerList]
   have hfit : Fits m (n : Int) := fits_of_or (by rcases hm with h | h; exact .inl h; exact .inr ⟨by omega, by omega⟩)
   refine (runDenote_correct m _ _ (by simp)).2 ⟨0, fun k _ => ?_⟩
   rw [runDenote_eq]
   simp only [denoteTop_expr, denote_puts, denoteArgs_cons, denote_send, denote_int, evalLit_of_fits hfit, liftE_ok,
     bindO_ok, denoteArgs_nil, dispatchO_int (f := "to_s") (hb := by decide), dispatchO_str (f := "to_i") (h1 := by simp) (h2 := by simp) (hb := by decide), evalSend_to_s, evalSend_to_i, strToI_toString_nat n hm,
     puts_run (show [Value.int n].any Value.isObj = false by simp), denoteTop_nil]
-  simp [toRunResult, RunResult.adjust, St.stdout]
+  simp [toRunResult, RunResult.adjust_of_safe (.inl hh), St.stdout]
 
 end SpinelSem

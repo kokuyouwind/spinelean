@@ -73,7 +73,7 @@ r \in \mathit{Outcome}\ \alpha & = & (\ok\ \alpha + \err\ \mathit{Error}) \times
 <p>状態 \(\sigma\) は、ローカル変数の環境 \(\rho\)、出力した文字列の列 \(o\)（逆順）、ヒープ \(h\)、ブロックを渡した呼び出し元の変数の積み \(F\) の組です。参照 \(\mathsf{ref}(C, a)\) は Array・Hash・Proc・書き換えできる String など、ヒープの番地 \(a\) に置いたものを指します。</p>
 <p>真偽の判定は Ruby と同じく \(\fn{truthy}(v) \iff v \notin \{\kw{false}, \kw{nil}\}\) です（定理 <code>Value.truthy_eq_false_iff</code>）。
 <b>意味論の対象外</b> \(\mathsf{outOfModel}\) は「この形のプログラムの挙動は推測で埋めない」という印で、差分テストでも別の分類にします。
-例: Float の <code>round</code> に負の桁数を渡したもの（Spinel は double で計算する）、値オブジェクトの <code>puts</code>（出力にアドレスが入る）。</p>
+例: Spinel モードで 0 でない Float の <code>round</code> に負の桁数を渡したもの（Spinel は double で計算する）、値オブジェクトの <code>puts</code>（出力にアドレスが入る）。</p>
 </section>
 
 <section id="operational">

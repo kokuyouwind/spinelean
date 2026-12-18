@@ -118,7 +118,8 @@ theorem denote_new_newObj (call : Callee) (cls : String) (args : List Expr) (c :
 式 `e` が（十分大きな深さで）状態を変えずに値オブジェクトでない値 `v` を返すなら、意味論で実行すると `v` を1行出力して正常終了する。 -/
 theorem putsProgram_correct (m : IntMode) (defs : Program) (ms : Methods) (e : Expr) (v : Value)
     (hdefs : ∀ k (rest : Program), denoteTop k [] (defs ++ rest) = denoteTop k ms rest) (hv : v.isObj = false)
-    (h : ∃ N, ∀ k, N ≤ k → ∀ st, denote (table ms k) e { mode := m, fuel := k } st = (.ok v, st)) :
+    (h : ∃ N, ∀ k, N ≤ k → ∀ st, denote (table ms k) e { mode := m, fuel := k } st = (.ok v, st))
+    (hh : (defs ++ [TopStmt.expr (.puts [e])] : Program).hasHandler = false ∨ (defs ++ [TopStmt.expr (.puts [e])] : Program).hasBigLit = false := by no_handler) :
     ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel (defs ++ [.expr (.puts [e])]) = expectedLines [v] := by
   refine (runDenote_correct m _ _ (by simp [expectedLines])).2 ?_
   obtain ⟨N, hN⟩ := h
@@ -126,6 +127,6 @@ theorem putsProgram_correct (m : IntMode) (defs : Program) (ms : Methods) (e : E
   rw [runDenote_eq, hdefs]
   simp only [denoteTop_expr, denote_puts, denoteArgs_cons, hN k hk, bindO_ok, denoteArgs_nil,
     puts_run (show [v].any Value.isObj = false by simp [hv]), denoteTop_nil]
-  simp [toRunResult, RunResult.adjust, expectedLines, St.stdout]
+  simp [toRunResult, RunResult.adjust_of_safe hh, expectedLines, St.stdout]
 
 end SpinelSem

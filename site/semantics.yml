@@ -9,9 +9,9 @@ int:
     \frac{}{\langle n, \sigma \rangle \ev_{k+1} (\fn{evalLit}_{\mu}(n), \sigma)}
   en: >-
     The value is \(n\) in both modes. In Spinel mode a literal outside \([-2^{63}, 2^{63})\) is a Bignum, as Spinel makes it;
-    arithmetic with such an operand is not checked against int64.
+    arithmetic with such an operand (\(+ - * / \%\), unary minus, \(**\), and \(<<\) whose receiver is such a value) is not checked against int64.
   ja: >-
-    どちらのモードでも値は \(n\) です。Spinel モードの \([-2^{63}, 2^{63})\) の外のリテラルは、Spinel と同じく Bignum で、それを含む演算は int64 の検査をしません。
+    どちらのモードでも値は \(n\) です。Spinel モードの \([-2^{63}, 2^{63})\) の外のリテラルは、Spinel と同じく Bignum で、それを被演算子に含む演算（\(+ - * / \%\)・単項マイナス・\(**\)、\(<<\) は受け手がそうであるとき）は int64 の検査をしません。
 bool:
   rule: |
     \frac{}{\langle b, \sigma \rangle \ev_{k+1} (\ok\ b, \sigma)}

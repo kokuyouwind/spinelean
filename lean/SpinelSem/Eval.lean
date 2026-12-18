@@ -13605,15 +13605,68 @@ def Expr.hasBigLitList : List Expr → Bool
   | e :: es => e.hasBigLit || Expr.hasBigLitList es
 end
 
+/-- メソッドの本体と既定引数の式（本体の前に評価する）のどちらかが int64 の外の整数リテラルを含むか。 -/
+def MethodDef.hasBigLit (m : MethodDef) : Bool := m.body.hasBigLit || Expr.hasBigLitList m.defaults
+
 def ClassMember.hasBigLit : ClassMember → Bool
-  | .defn m => m.body.hasBigLit
+  | .defn m => m.hasBigLit
   | .reader _ => false
   | .writer _ => false
 
 def TopStmt.hasBigLit : TopStmt → Bool
-  | .defn m => m.body.hasBigLit
+  | .defn m => m.hasBigLit
   | .expr e => e.hasBigLit
-  | .classDef cd => cd.members.any ClassMember.hasBigLit
+  | .classDef cd => cd.members.any ClassMember.hasBigLit || cd.smethods.any MethodDef.hasBigLit
+
+mutual
+/-- 式が例外を受け止める形（`rescue`・`ensure`）を含むか（docs/decisions/2026-12-18-bignum.md）。 -/
+def Expr.hasHandler : Expr → Bool
+  | .int _ => false
+  | .bool _ | .nil | .var _ | .str _ | .self | .ivar _ | .float _ _ => false
+  | .assign _ e | .neg e | .ivarSet _ e => e.hasHandler
+  | .binop _ a b | .opCall _ a b | .seq a b => a.hasHandler || b.hasHandler
+  | .ite c t e => c.hasHandler || t.hasHandler || e.hasHandler
+  | .call _ args | .puts args | .interp args | .new _ args | .arr args | .yield args | .hash args | .pOut args | .printOut args => Expr.hasHandlerList args
+  | .send r _ args => r.hasHandler || Expr.hasHandlerList args
+  | .whileLoop c body | .doWhile c body => c.hasHandler || body.hasHandler
+  | .sendBlock r _ args _ _ body => r.hasHandler || Expr.hasHandlerList args || body.hasHandler
+  | .callBlock _ args _ _ body => Expr.hasHandlerList args || body.hasHandler
+  | .blockGiven => false
+  | .next e | .brk e | .ret e => e.hasHandler
+  | .cvar _ => false
+  | .cassign _ e => e.hasHandler
+  | .procLit _ _ _ body => body.hasHandler
+  | .callProc _ args pe => Expr.hasHandlerList args || pe.hasHandler
+  | .sendProc r _ args pe => r.hasHandler || Expr.hasHandlerList args || pe.hasHandler
+  | .andOp a b | .orOp a b => a.hasHandler || b.hasHandler
+  | .notOp e => e.hasHandler
+  | .caseWhen sub pats bodies => sub.hasHandler || Expr.hasHandlerList bodies
+  | .range a b _ => a.hasHandler || b.hasHandler
+  | .sym _ | .const _ => false
+  | .constSet _ e => e.hasHandler
+  | .masgn _ args => Expr.hasHandlerList args
+  | .isA e _ | .raiseC _ e | .raiseV e => e.hasHandler
+  | .rescue _ _ _ | .ensure _ _ | .rescueEx _ _ _ _ _ => true
+  | .retry => false
+
+def Expr.hasHandlerList : List Expr → Bool
+  | [] => false
+  | e :: es => e.hasHandler || Expr.hasHandlerList es
+end
+
+def MethodDef.hasHandler (m : MethodDef) : Bool := m.body.hasHandler || Expr.hasHandlerList m.defaults
+
+def TopStmt.hasHandler : TopStmt → Bool
+  | .defn m => m.hasHandler
+  | .expr e => e.hasHandler
+  | .classDef cd => cd.members.any (fun | .defn m => m.hasHandler | _ => false) || cd.smethods.any MethodDef.hasHandler
+
+def Program.hasHandler (p : Program) : Bool := p.any TopStmt.hasHandler
+
+theorem hasHandlerList_map_int (xs : List Int) : Expr.hasHandlerList (xs.map Expr.int) = false := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih => simp [Expr.hasHandlerList, Expr.hasHandler, ih]
 
 def Program.hasBigLit (p : Program) : Bool := p.any TopStmt.hasBigLit
 
@@ -13659,20 +13712,49 @@ def topError : Error → Option Error
   | .retHome _ _ => some (.exc "LocalJumpError" "unexpected return")
   | e => some e
 
+/-- fuel 切れで止まった結果か（fuel 切れはそのまま伝える）。 -/
+def RunResult.fuelOut (r : RunResult) : Bool :=
+  match r.error with
+  | some .outOfFuel => true
+  | _ => false
+
+/-- int64 の外の整数リテラルと例外を受け止める形（`rescue`・`ensure`）の両方を含むプログラムは、Spinel モードでは結果ごと意味論の対象外。
+意味論の RangeError を Spinel が出さない（値を Bignum の型で持つ）ことがあり、受け止めた先の出力や例外は Spinel と違いうるため
+（`spinelPromotion` は最後まで伝わった RangeError しか見られない。docs/decisions/2026-12-18-bignum.md）。fuel 切れはそのまま。 -/
 def RunResult.adjust (mode : IntMode) (p : Program) (r : RunResult) : RunResult :=
-  { r with error := (if p.hasWhile then r.error.bind topError else r.error).map (spinelPromotion mode p) }
+  if mode = .spinel ∧ p.hasBigLit = true ∧ p.hasHandler = true ∧ r.fuelOut = false then
+    { r with error := some (.outOfModel "a program with a Bignum literal and rescue/ensure; Spinel may type a value as a Bignum") }
+  else
+    { r with error := (if p.hasWhile then r.error.bind topError else r.error).map (spinelPromotion mode p) }
 
 def runProgram (mode : IntMode) (fuel : Nat) (p : Program) : RunResult :=
   (runProgramRaw mode fuel p).adjust mode p
 
-/-- `while` を含まないプログラムでは、`runProgram` は `runTop` の結果に、失敗のときだけ `spinelPromotion` を当てたもの。 -/
-theorem runProgram_of_noWhile {p : Program} (h : p.hasWhile = false) (mode : IntMode) (fuel : Nat) :
+/-- `while` も `rescue`・`ensure` も含まないプログラムでは、`runProgram` は `runTop` の結果に、失敗のときだけ `spinelPromotion` を当てたもの。 -/
+theorem runProgram_of_noWhile {p : Program} (h : p.hasWhile = false) (hh : p.hasHandler = false) (mode : IntMode) (fuel : Nat) :
     runProgram mode fuel p =
       match runTop mode fuel [] p { env := [], out := [] } with
       | (.ok (), st) => { stdout := st.stdout, error := none }
       | (.error e, st) => { stdout := st.stdout, error := some (spinelPromotion mode p e) } := by
   unfold runProgram runProgramRaw RunResult.adjust
+  rw [if_neg (by simp [hh])]
   split <;> simp [h]
+
+/-- プログラムが `rescue`・`ensure` を含まないこと（`RunResult.adjust_of_safe` の前提）を示す。
+整数リテラルは関係しないので、引数に変数があっても式の形から示せる。 -/
+syntax "no_handler" : tactic
+macro_rules
+  | `(tactic| no_handler) => `(tactic| first
+      | decide +kernel
+      | (left; simp [Program.hasHandler, TopStmt.hasHandler, MethodDef.hasHandler, Expr.hasHandler, Expr.hasHandlerList, hasHandlerList_map_int]; done)
+      | (left; simp [Program.hasHandler, TopStmt.hasHandler, MethodDef.hasHandler, Expr.hasHandler, Expr.hasHandlerList, hasHandlerList_map_int]; decide +kernel))
+
+/-- `rescue`・`ensure` か int64 の外の整数リテラルのどちらかを含まないプログラムでは、`adjust` は `while` の読み替えと `spinelPromotion` だけ。 -/
+theorem RunResult.adjust_of_safe {p : Program} (h : p.hasHandler = false ∨ p.hasBigLit = false) (mode : IntMode) (r : RunResult) :
+    r.adjust mode p = { r with error := (if p.hasWhile then r.error.bind topError else r.error).map (spinelPromotion mode p) } := by
+  unfold RunResult.adjust
+  rw [if_neg]
+  rcases h with h | h <;> simp [h]
 
 /-- `while` も int64 の外の整数リテラルも含まないプログラムでは、`spinelPromotion` は何もしない。 -/
 theorem spinelPromotion_of_noBig {p : Program} (h : p.hasWhile = false) (hb : p.hasBigLit = false)
