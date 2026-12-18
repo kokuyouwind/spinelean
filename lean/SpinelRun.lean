@@ -591,11 +591,28 @@ partial def exprCode (lv : Nat) : Expr → Except String String
     let es ← if he then pure s!"(do\n{← blockCode (lv + 1) e}{indent lv})" else pure "(pure .nil)"
     pure s!"rescueExM (do\n{← blockCode (lv + 1) b}{indent lv}) {rescueArmsToLean arms} [\n{indent (lv + 1)}{(",\n" ++ indent (lv + 1)).intercalate bs}] {es} {he}"
   | .retry => pure "retryM"
-  -- `x = begin a; b end` など: 文を順に実行して最後の値を使う
-  | .seq a b => do pure s!"(do\n{← blockCode (lv + 1) (.seq a b)}{indent lv})"
+  -- `x = begin a; b end` など: 文を順に実行して最後の値を使う。どの文も1行に書けるなら `(do let _ ← a; b)` と1行にする
+  -- （後ろに引数が続く位置 `andM (do ...) (do ...)` で複数行の do を書くと、次の引数が字下げの規則で読めない。
+  -- パターンマッチの読み替えが作る形。docs/decisions/2026-12-18-pattern-matching.md）
+  | .seq a b => do
+    match ← seqInline lv (.seq a b) with
+    | some s => pure s!"(do {s})"
+    | none => pure s!"(do\n{← blockCode (lv + 1) (.seq a b)}{indent lv})"
   -- `x = while ... end` など: while の値（`break` の値か nil）を使う
   | .whileLoop c b => whileCode lv c b
   | .doWhile b c => doWhileCode lv b c
+
+/-- 文の並びを1行に書いたもの（`let _ ← a; let _ ← b; c`）。どれかの文が複数行になるなら none。 -/
+partial def seqInline (lv : Nat) : Expr → Except String (Option String)
+  | .seq a b => do
+    let sa ← exprCode lv a
+    if sa.contains '\n' then return none
+    match ← seqInline lv b with
+    | some sb => pure (some s!"let _ ← {sa}; {sb}")
+    | none => pure none
+  | e => do
+    let s ← exprCode lv e
+    pure (if s.contains '\n' then none else some s)
 
 partial def argsCode (lv : Nat) (args : List Expr) : Except String String := do
   let xs ← args.mapM fun a => do
