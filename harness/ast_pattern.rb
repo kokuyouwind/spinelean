@@ -133,6 +133,7 @@ module SpinelAst
     when Prism::ArrayPatternNode, Prism::FindPatternNode then true
     when Prism::AlternationPatternNode then pm_cached_deconstruct?(node.left) || pm_cached_deconstruct?(node.right)
     when Prism::CapturePatternNode then pm_cached_deconstruct?(node.value)
+    when Prism::ParenthesesNode then pm_cached_deconstruct?(pm_paren_body(node))
     else false
     end
   end
@@ -150,11 +151,13 @@ module SpinelAst
     when Prism::ArrayPatternNode then array_pat(node, v, ctx, top)
     when Prism::FindPatternNode then find_pat(node, v, ctx, top)
     when Prism::HashPatternNode then hash_pat(node, v, ctx)
-    when Prism::ParenthesesNode
-      inner = node.body.is_a?(Prism::StatementsNode) && node.body.body.size == 1 ? node.body.body[0] : node.body
-      pat(inner, v, ctx, top:)
+    when Prism::ParenthesesNode then pat(pm_paren_body(node), v, ctx, top:)
     else value_pat(node, v, ctx)
     end
+  end
+
+  def pm_paren_body(node)
+    node.body.is_a?(Prism::StatementsNode) && node.body.body.size == 1 ? node.body.body[0] : node.body
   end
 
   def pm_bind(target, v)

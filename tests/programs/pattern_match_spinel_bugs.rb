@@ -57,6 +57,7 @@ class Cnt
   end
 end
 p((Cnt.new in [0] | [2]))
+p((Cnt.new in ([0] | [2])))
 
 # 名前のない `**` の Hash のパターンで deconstruct_keys にキーの配列でなく nil を渡す
 class AnonKeys
