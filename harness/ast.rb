@@ -208,14 +208,14 @@ module SpinelAst
   # （意味論の excParent と同じ並び）と、`is_a?` に書ける組み込みのクラスとモジュール（意味論の builtinClassNames）
   # 意味論が値を返す Math の関数と引数の数（docs/decisions/2026-12-15-math-functions.md・2026-12-15-math-module.md）
   MATH_FUNCTIONS = { "sqrt" => [1], "exp" => [1], "log" => [1, 2], "log2" => [1], "sin" => [1], "cos" => [1],
-                     "ldexp" => [2], "frexp" => [1] }.freeze
+                     "ldexp" => [2], "frexp" => [1], "hypot" => [2], "atan2" => [2] }.freeze
 
   EXC_CLASSES = %w[Exception StandardError RuntimeError FrozenError ArgumentError TypeError ZeroDivisionError NameError
                    NoMethodError IndexError KeyError StopIteration RangeError FloatDomainError LocalJumpError Math::DomainError
-                   IOError EOFError ThreadError ClosedQueueError].freeze
+                   IOError EOFError ThreadError ClosedQueueError UncaughtThrowError].freeze
   IS_A_CLASSES = %w[Integer Float String Symbol Array Hash Range Proc NilClass TrueClass FalseClass
                     Numeric Comparable Enumerable Object Kernel BasicObject Struct Data Enumerator Set Rational Complex
-                    StringIO].freeze
+                    StringIO Method].freeze
   # Struct のメンバーの名前（Ruby の識別子。? ! = で終わる名前と、Struct や Object がすでに持つ名前は入れない）
   STRUCT_MEMBER = /\A[a-z_][A-Za-z0-9_]*\z/
   STRUCT_RESERVED = %w[initialize to_a to_s inspect to_h members values size length each select filter dig hash eql?
@@ -453,6 +453,10 @@ module SpinelAst
     @private_names = private_method_names(stmts)
     # ブロックつきの呼び出し `f(...) { }` をトップレベルのメソッドとして読む名前
     @top_methods = stmts.grep(Prism::DefNode).map { |d| d.name.to_s }.uniq
+    # docs/decisions/2026-12-18-catch-throw-method.md: `method(:f)` の引数を調べる def（レシーバなしのもの全部）と、
+    # catch・throw を読んだか（読んだら隠れた定数 `$%catch` を作る）
+    @all_defs = find_nodes(root) { _1.is_a?(Prism::DefNode) && _1.receiver.nil? }
+    @uses_catch = false
     # ファイルの中のクラスの名前と、代入している定数の名前（どちらでもない定数の参照は読まない）
     @class_names = stmts.grep(Prism::ClassNode).map { |c| c.constant_path.name.to_s rescue nil }.compact - OPEN_CLASSES.keys
     # docs/decisions/2026-12-02-struct-retry.md: Struct のクラス。トップレベルの `C = Struct.new(:a, ...)`（do ... end の
@@ -698,12 +702,14 @@ module SpinelAst
   def gvar_init(root, out)
     # `$~` は読み替えない（ローカル変数 `$~`。docs/decisions/2026-12-13-regexp.md）
     names = find_nodes(root) { _1.class.name.start_with?("Prism::GlobalVariable") && _1.name != :$~ }.map { _1.name.to_s }.uniq
-    return out if names.empty?
+    init = names.map { { t: "const_set", name: _1, value: { t: "array", elems: [{ t: "nil" }] } } }
+    # docs/decisions/2026-12-18-catch-throw-method.md: いま動いている catch のタグの配列
+    init << { t: "const_set", name: "$%catch", value: { t: "array", elems: [] } } if @uses_catch
+    return out if init.empty?
 
     i = out.index { _1[:t] == "expr" }
     return out unless i
 
-    init = names.map { { t: "const_set", name: _1, value: { t: "array", elems: [{ t: "nil" }] } } }
     out[i] = { t: "expr", e: (init + [out[i][:e]]).reverse.reduce { |acc, e| { t: "seq", first: e, second: acc } } }
     out
   end
@@ -1733,6 +1739,68 @@ module SpinelAst
     { t: "call_block", name: discard ? "%loop" : "%loop_v", args: [], params: b[:params], locals: b[:locals], body: b[:body] }
   end
 
+  # docs/decisions/2026-12-18-catch-throw-method.md: レシーバなしのブロックつきの `catch(tag)`。クラスのメンバーかモジュールの
+  # 関数に同じ名前のメソッドがあれば、Ruby と同じくそちらを呼ぶ（トップレベルには `catch` を定義できない。top_def_name）
+  def catch_call?(node)
+    node.name == :catch && node.receiver.nil? && node.block.is_a?(Prism::BlockNode) &&
+      !(@ctx && (@ctx[:members].include?("catch") || @ctx[:sfuncs]&.include?("catch")))
+  end
+
+  # `catch(tag) { |x| ... }` を意味論の内部のトップレベルのメソッド `%catch`（catchM）にブロックを渡す呼び出しに、
+  # `throw(tag[, v])` を `%throw`（throwM）の呼び出しに読む。どちらかを読んだら、いま動いている catch のタグを積む隠れた定数
+  # `$%catch` をプログラムの最初の文で作る（gvar_init）。タグを渡さない `catch { |tag| ... }`（新しい Object がタグ）は読まない
+  def catch_call(node)
+    kernel_call_check("catch", node)
+    n = node.arguments&.arguments&.size || 0
+    raise Unsupported, "catch without a tag (#{loc(node)})" if n.zero?
+    raise Unsupported, "catch with #{n} arguments (#{loc(node)})" if n > 1
+
+    @uses_catch = true
+    args = call_args(node)
+    b = block(node.block)
+    { t: "call_block", name: "%catch", args:, params: b[:params], locals: b[:locals], body: b[:body] }
+  end
+
+  def throw_call(node, args)
+    kernel_call_check("throw", node)
+    raise Unsupported, "throw with #{args.size} arguments (#{loc(node)})" unless [1, 2].include?(args.size)
+    raise Unsupported, "throw with a block (#{loc(node)})" if node.block
+
+    @uses_catch = true
+    { t: "call", name: "%throw", args: }
+  end
+
+  # `method(:f)`（f はこのファイルで def したメソッド）を、f と同じ引数の lambda（本体は f の呼び出し）と名前から
+  # 意味論の組み込みのクラス Method の値を作る形 `Method.new(->(x) { f(x) }, :f)` に読む（意味論の methodObjMethods）。
+  # f は、いまのクラスのメンバーなら `self.f(...)`、そうでなければトップレベルのメソッドの呼び出し。同じ名前の def が
+  # いくつかあるときは、引数がどれも同じで必須の引数だけのときに読む
+  def method_obj(node)
+    kernel_call_check("method", node)
+    a = node.arguments&.arguments || []
+    unless a.size == 1 && a[0].is_a?(Prism::SymbolNode) && node.block.nil?
+      raise Unsupported, "method with an argument other than a Symbol literal (#{loc(node)})"
+    end
+
+    f = symbol_name(a[0])
+    defs = @all_defs.select { _1.name.to_s == f }
+    raise Unsupported, "method(:#{f}) of a method not defined with def in this file (#{loc(node)})" if defs.empty?
+
+    ps = defs.map { |d| params(d.parameters) }.uniq
+    raise Unsupported, "method(:#{f}) of methods with different parameters (#{loc(node)})" unless ps.size == 1
+
+    vars = ps[0].map { { t: "var", name: _1 } }
+    call =
+      if @ctx && @ctx[:members].include?(f)
+        { t: "send", recv: { t: "self" }, name: f, args: vars }
+      elsif @top_methods.include?(f) && !(@ctx && @ctx[:sfuncs]&.include?(f))
+        top_call_check(f, node)
+        { t: "call", name: f, args: vars }
+      else
+        raise Unsupported, "method(:#{f}) where #{f} is not a top-level method or a member of this class (#{loc(node)})"
+      end
+    { t: "new", class: "Method", args: [{ t: "proc", lambda: true, params: ps[0], captures: [], body: call }, { t: "sym", v: f }] }
+  end
+
   # `super(args)`・`super`（引数をそのまま渡す）。すぐ上のクラスのメソッド `P#m` を、レシーバを1つ目の引数にした
   # 呼び出し（`P#m(self, args)`）として読む。initialize の中では、値を使わない文として `%ctor = P#initialize(%ctor, args)`
   # （作りかけのオブジェクトを渡して受け取り直す）。ブロックを渡す形と、ブロック・Proc の中の super は読まない。
@@ -2595,6 +2663,7 @@ module SpinelAst
     end
     raise Unsupported, "block on a constant (#{loc(node)})" if class_receiver?(node.receiver)
     return loop_call(node) if loop_call?(node)
+    return catch_call(node) if catch_call?(node)
     return chunk_enum_call(node) if chunk_enum?(node)
     recv =
       if node.receiver
@@ -2752,7 +2821,15 @@ module SpinelAst
     pe =
       if node.block.is_a?(Prism::BlockArgumentNode)
         raise Unsupported, "anonymous block argument (#{loc(node)})" if node.block.expression.nil?
-        e = expr(node.block.expression)
+        x = node.block.expression
+        # `f(&method(:g))` は Method#to_proc の lambda をそのまま渡す（docs/decisions/2026-12-18-catch-throw-method.md）。
+        # expr を通さずに読む（harness/locate.rb が expr の呼び出しを包むと Method の値と見分けられなくなる）
+        e = if x.is_a?(Prism::CallNode) && x.receiver.nil? && x.name == :method &&
+               !(@ctx && (@ctx[:members].include?("method") || @ctx[:sfuncs]&.include?("method")))
+              method_obj(x)[:args][0]
+            else
+              expr(x)
+            end
         # `f(&proc { ... })` は、意味論の AST では `f { ... }` と区別できない（break / return の行き先が違う）ので読まない。
         raise Unsupported, "& with a proc literal (#{loc(node)})" if e[:t] == "proc" && !e[:lambda]
         e
@@ -2989,6 +3066,8 @@ module SpinelAst
         # printf(fmt, a, ...) は print(format(fmt, a, ...))（printf の値も nil）
         return { t: "print", args: [{ t: "send", recv: args[0], name: "%format", args: args[1..] }] }
       end
+      return throw_call(node, args) if name == "throw"
+      return method_obj(node) if name == "method"
       # ファイルの中で定義していないメソッドをレシーバなしで呼ぶ形は読まない。意味論はこれを NoMethodError にするが、
       # CRuby では Kernel のメソッド（rand など）が動き、引数も括弧もない `foo` は NameError になり、
       # Spinel はコンパイルを断る。どれも意味論と食い違うので、spinelean の Ruby では呼ぶメソッドをファイルの中で定義する

@@ -280,6 +280,8 @@ def excParent : String → Option String
   -- Mutex・Queue（docs/decisions/2026-12-17-mutex-queue.md）
   | "ThreadError" => some "StandardError"
   | "ClosedQueueError" => some "StopIteration"
+  -- 受け止める catch のない throw（docs/decisions/2026-12-18-catch-throw-method.md）
+  | "UncaughtThrowError" => some "ArgumentError"
   | _ => none
 
 /-- 組み込みの例外クラスの名前か（`raise C` と `rescue C` に書ける）。 -/
@@ -298,7 +300,7 @@ def excChain : Nat → String → List String
 def reservedClassNames : List String :=
   ["Integer", "String", "NilClass", "TrueClass", "FalseClass", "Object", "BasicObject", "Kernel", "Comparable",
    "Numeric", "Float", "Symbol", "Array", "Hash", "Class", "Module", "Struct", "Proc", "Range", "Data", "Enumerator", "Set",
-   "Rational", "Complex", "Time", "StringIO", "Mutex", "Queue"]
+   "Rational", "Complex", "Time", "StringIO", "Mutex", "Queue", "Method"]
 
 /-- `Object` から上（`Kernel` は `Object` に include されたモジュール）。 -/
 def objectTail : List String := ["Object", "Kernel", "BasicObject"]
@@ -330,7 +332,7 @@ def isAV (v : Value) (c : String) : Bool := (classAncestors v.className).contain
 def builtinClassNames : List String :=
   ["Integer", "Float", "String", "Symbol", "Array", "Hash", "Range", "Proc", "NilClass", "TrueClass", "FalseClass",
    "Numeric", "Comparable", "Enumerable", "Object", "Kernel", "BasicObject", "Struct", "Data", "Enumerator", "Set",
-   "Rational", "Complex", "StringIO"]
+   "Rational", "Complex", "StringIO", "Method"]
 
 /-- 評価の失敗。
 - `exc`: Ruby の例外（クラス名とメッセージと、StopIteration の `result` の値。3つ目を足した。書かなければ nil）
@@ -3294,6 +3296,32 @@ def mathLogBase (d b : Float.Model) : Except Error Value :=
     | .val ld, .val lb => .ok (.float (ld / lb + posZero / lb))
     | _, _ => .error (.outOfModel "Math.log whose exact value is too close to a rounding boundary (libm may round it either way)")
 
+/-- `Math.hypot(x, y)`（C の `hypot`）。無限大があれば +Infinity、なければ NaN があれば NaN、有限なら `floatHypotE`
+（真の値を正しく丸めた値。丸めの境目から 1/8 ULP より近ければ意味論の対象外。docs/decisions/2026-12-16-complex-polar-float-rat.md）。 -/
+def mathHypotE (x y : Float.Model) : Except Error Value :=
+  if x.isInf || y.isInf then .ok (.float Float.Model.inf)
+  else if x.isNaN || y.isNaN then .ok (.float Float.Model.nan)
+  else mathRes "hypot" (FloatRat.hypot x y)
+
+/-- `π / 4` と `3π / 4`（CRuby の `math_atan2` が両方とも無限大のときに返す値。`3.0 * M_PI / 4.0` を double で計算したもの）。 -/
+def floatQuarterPi : Float.Model := Float.Model.ofBits 0x3FE921FB54442D18
+def floatThreeQuarterPi : Float.Model := Float.Model.ofBits 0x4002D97C7F3321D2
+
+/-- `Math.atan2(y, x)`（CRuby 4.0.4 の `math_atan2`）: 両方 0 なら x の符号で y・π・-π、両方無限大なら ±π/4・±3π/4、
+NaN があれば NaN、片方だけ無限大なら C の `atan2` の特別な値（x が無限大なら ±0 か ±π、y が無限大なら ±π/2）、
+ほかは `FloatRat.atan2Nz`（真の値を正しく丸めた値。境目から 1/8 ULP より近ければ意味論の対象外）。 -/
+def mathAtan2E (y x : Float.Model) : Except Error Value :=
+  let sgn (r : Float.Model) : Float.Model := if floatSignBit y then -r else r
+  if isZero x && isZero y then
+    .ok (.float (if !floatSignBit x then y else if !floatSignBit y then floatPi else -floatPi))
+  else if x.isNaN || y.isNaN then .ok (.float Float.Model.nan)
+  else if x.isInf && y.isInf then .ok (.float (sgn (if floatSignBit x then floatThreeQuarterPi else floatQuarterPi)))
+  else if x.isInf then .ok (.float (if floatSignBit x then sgn floatPi else sgn posZero))
+  else if y.isInf then .ok (.float (sgn floatHalfPi))
+  else if isZero y then .ok (.float (if floatSignBit x then sgn floatPi else y))
+  else if isZero x then .ok (.float (sgn floatHalfPi))
+  else mathRes "atan2" (FloatRat.atan2Nz y x)
+
 /-- 引数2つの `Math.log(x, b)` と `Math.ldexp(x, n)`。`ldexp` は C の引数の評価の順（右から。`ldexp(Get_Double(x), NUM2INT(n))`、
 CRuby 4.0.4 で実測）どおり、指数の変換の例外が先。 -/
 def mathSend2 (f : String) (vs : List Value) : Except Error Value :=
@@ -3302,6 +3330,9 @@ def mathSend2 (f : String) (vs : List Value) : Except Error Value :=
     if ordLt (cmpFloat d posZero) then .error (.exc "Math::DomainError" "Numerical argument is out of domain - log")
     else (mathArg b).bind fun e => mathLogBase d e
   | "ldexp", [x, n] => (mathArgInt n).bind fun k => (mathArg x).bind fun d => .ok (.float (ldexpF d k))
+  -- docs/decisions/2026-12-18-math-hypot-atan2.md: どちらも2つ目の引数を先に Float にする（CRuby 4.0.4 で実測）
+  | "hypot", [x, y] => (mathArg y).bind fun dy => (mathArg x).bind fun dx => mathHypotE dx dy
+  | "atan2", [y, x] => (mathArg x).bind fun dx => (mathArg y).bind fun dy => mathAtan2E dy dx
   | f, vs => .error (.outOfModel s!"Math.{f} with {vs.length} argument(s)")
 
 /-- `Math.f(x)`。 -/
@@ -3467,12 +3498,23 @@ def evalSendMore (mode : IntMode) : Value → String → List Value → Except E
     -- 値を使う位置の `loop` が使う内部の名前（StopIteration を継承したユーザーのクラスの例外の `result` は nil）
     else if f = "%result" then .ok r
     else excSend0 c m r f
+  -- docs/decisions/2026-12-18-catch-throw-method.md: catch の本体（`catchM`）が、捕まえた throw の印に自分のタグ w を渡す。
+  -- タグが同じなら throw の値、違えばそのまま投げ直す（外側の catch へ）
+  | .exc "%throw" t r, "%catch", [w] => if w = .sym t then .ok r else .error (.exc "%throw" t r)
   | .exc c _ r, f, [w] => excSend1 c r f w
   -- `C.new(m)`（`harness/ast.rb` が組み込みの例外クラスの new を `nil.%exc_new("C", m)` に読む。m を省けば nil）
   | .nil, "%exc_new", [.str c, w] =>
     match excMsg? c w with
     | some m => .ok (.exc c m .nil)
     | none => .error (.outOfModel s!"{c}.new with a message other than nil, a String, an Integer or a Symbol")
+  -- docs/decisions/2026-12-18-catch-throw-method.md: `throw` の本体（`throwM`）。1つ目はタグを受け止める catch がいま動いているか。
+  -- 動いていれば throw の印（Ruby の例外クラスではないので rescue では捕まらず、ensure は動く）、なければ UncaughtThrowError
+  | .nil, "%throw_raise", [.bool b, .sym t, v] =>
+    if b then .error (.exc "%throw" t v)
+    else match symInspect? t with
+      | some i => .error (.exc "UncaughtThrowError" s!"uncaught throw {i}")
+      | none => .error (.outOfModel "uncaught throw of a Symbol that inspect quotes")
+  | .nil, "%throw_raise", [_, _, _] => .error (.outOfModel "throw with a tag that is not a Symbol (catch compares tags by identity)")
   | .nil, "%math", [.str f, v] => mathSend f v
   | .nil, "%math", .str f :: vs => mathSend2 f vs
   -- docs/decisions/2026-12-16-time-utc.md: Time の作り方と、Time のメソッド（`timeMethods` の本体が `nil.%time("名前", self, …)` で呼ぶ）
@@ -9922,6 +9964,65 @@ def queueMethods : Methods :=
    queM "closed?" [] [] (.ivar "@closed"),
    queM "num_waiting" [] [] (.int 0)]
 
+/-! ### catch・throw（docs/decisions/2026-12-18-catch-throw-method.md）
+
+`harness/ast.rb` が、ブロックつきの `catch(tag)` を内部のトップレベルのメソッド `%catch` へのブロックつきの呼び出し、
+`throw(tag[, v])` を `%throw` の呼び出しに読み、プログラムの最初の文で、いま動いている catch のタグの配列 `$%catch`（Ruby の
+定数の名前にならない隠れた定数）を `[]` で作る。
+
+- `%catch(t) { |x| ... }`: `$%catch` に t を積んでブロックに t を渡す。ブロックの値が catch の値。ブロックから throw の印
+  （`.exc "%throw" タグ 値`）が来たら、タグが t なら印の値を catch の値にし、違えば投げ直す。どう抜けても積んだ t を下ろす（ensure）
+- `%throw(t, v = nil)`: `$%catch` に t があれば throw の印を投げる。印のクラス `%throw` は Ruby の例外クラスではないので、途中の
+  `rescue`（`rescue Exception` も）では捕まらず、`ensure` は動く（CRuby の throw が catch まで戻るのと同じ）。なければ
+  UncaughtThrowError（ArgumentError の下。`rescue` で捕まる）
+
+タグは Symbol だけ（CRuby は同一性で比べるので、String などは意味論の対象外）。 -/
+
+def catchStack : Expr := .const "$%catch"
+
+def catchM : MethodDef :=
+  { name := "%catch", params := ["%ct"],
+    body := .seq (.send catchStack "push" [.var "%ct"])
+      (.ensure (.rescue (.yield [.var "%ct"]) [{ classes := ["%throw"], var := some (.var "%ce") }]
+          [.send (.var "%ce") "%catch" [.var "%ct"]])
+        (.send catchStack "pop" [])) }
+
+def throwM : MethodDef :=
+  { name := "%throw", params := ["%tt", "%tv"], defaults := [.nil],
+    body := .send .nil "%throw_raise" [.send catchStack "include?" [.var "%tt"], .var "%tt", .var "%tv"] }
+
+/-! ### Method（`method(:name)`。docs/decisions/2026-12-18-catch-throw-method.md）
+
+`harness/ast.rb` が `method(:f)` を、f の引数と同じ引数の lambda（本体は f の呼び出し）とメソッドの名前からクラス Method の
+値オブジェクトを作る形 `Method.new(->(x) { f(x) }, :f)` に読む。呼び出し・`to_proc`・`arity`・`parameters` は lambda に任せる
+（Method#to_proc は lambda を返し、引数の数の誤りの ArgumentError はメソッドと同じ）。ほかのメソッド（`owner`・`receiver`・
+`unbind`・`inspect` など）は意味論の対象外。 -/
+
+def mthM (f : String) (ps : List String) (ds : List Expr) (body : Expr) : MethodDef := enumMethod "Method" f ps ds body
+
+/-- `%r` の要素 `n` 個を lambda に渡して呼ぶ。 -/
+def mthCallN (n : Nat) : Expr :=
+  .send (.ivar "@proc") "call" ((List.range n).map fun (i : Nat) => Expr.send (.var enumR) "[]" [Expr.int (Int.ofNat i)])
+
+/-- 引数の配列 `%r` の長さが `8 - k` 以下のどれかなら、その数の引数で lambda を呼ぶ（引数は 8 個まで。lambda が引数の数を確かめる）。 -/
+def mthCallGo : Nat → Expr
+  | 0 => .send .self "%oom:Method#call with more than 8 arguments" []
+  | k + 1 => .ite (.binop .eq (.send (.var enumR) "size" []) (.int (8 - k : Nat))) (mthCallN (8 - k)) (mthCallGo k)
+
+/-- 引数の配列 `%r` を lambda に渡して呼ぶ。 -/
+def mthCallE : Expr := .ite (.send (.var enumR) "empty?" []) (mthCallN 0) (mthCallGo 8)
+
+def methodObjMethods : Methods :=
+  [{ name := ctorName "Method", params := [ctorKey, "%mp", "%mn"],
+     body := .seq (.ivarSet "@proc" (.var "%mp")) (.seq (.ivarSet "@name" (.var "%mn")) (.var ctorKey)) },
+   { mthM "call" [] [] mthCallE with rest := some enumR },
+   { mthM "[]" [] [] mthCallE with rest := some enumR },
+   { mthM "===" [] [] mthCallE with rest := some enumR },
+   mthM "to_proc" [] [] (.ivar "@proc"),
+   mthM "arity" [] [] (.send (.ivar "@proc") "arity" []),
+   mthM "parameters" [] [] (.send (.ivar "@proc") "parameters" []),
+   mthM "name" [] [] (.ivar "@name")]
+
 /-- 組み込みのクラスの Enumerable の本体の表。 -/
 def builtinEnumTable : Methods :=
   builtinEnumMethods "Array" ++ builtinEnumMethods "Range" ++ builtinEnumMethods "Hash" ++
@@ -9952,7 +10053,9 @@ def builtinEnumTable : Methods :=
     -- StringIO（docs/decisions/2026-12-17-stringio.md）
     sioTable ++
     -- Mutex・Queue（docs/decisions/2026-12-17-mutex-queue.md）
-    mutexMethods ++ queueMethods
+    mutexMethods ++ queueMethods ++
+    -- catch・throw と Method（docs/decisions/2026-12-18-catch-throw-method.md）
+    [catchM, throwM] ++ methodObjMethods
 
 /-- 名前 `f` の呼び出し先を組み込みのクラスの Enumerable の本体から探す。`blockName g` の形ならブロックつき（`true`）。 -/
 def builtinEnumTarget? (f : String) : Option (MethodDef × Bool) :=
