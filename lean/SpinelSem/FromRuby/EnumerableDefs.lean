@@ -239,10 +239,7 @@ def «__enum_group_by» (call : Callee) : RubyM Value := do
   if (← blockGivenM).truthy then
     let _ ← assign "groups" (← hashLit [.nil])
     let _ ← sendBlock call (← var "recv") "each" [] (blockM ["x"] ["x"] (do
-      dispatch call (← (do
-        let _ ← assign "%ik0" (← yieldM [← var "x"])
-        orM (do dispatch call (← var "groups") "[]" [← var "%ik0"]) (do dispatch call (← var "groups") "[]=" [← var "%ik0", ← arrLit []])
-      )) "<<" [← var "x"]
+      dispatch call (← (do let _ ← assign "%ik0" (← yieldM [← var "x"]); orM (do dispatch call (← var "groups") "[]" [← var "%ik0"]) (do dispatch call (← var "groups") "[]=" [← var "%ik0", ← arrLit []]))) "<<" [← var "x"]
     ))
     var "groups"
   else

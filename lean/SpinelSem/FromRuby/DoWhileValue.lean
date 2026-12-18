@@ -56,10 +56,7 @@ def «last_square» (call : Callee) : RubyM Value := do
   let _ ← assign "i" (← lit 0)
   let _ ← assign "x" (← lit (-1))
   let _ ← whileM (do binop .lt (← var "i") (← var "n")) (do
-    assign "x" (← (do
-      let _ ← assign "i" (← binop .add (← var "i") (← lit 1))
-      binop .mul (← var "i") (← var "i")
-    ))
+    assign "x" (← (do let _ ← assign "i" (← binop .add (← var "i") (← lit 1)); binop .mul (← var "i") (← var "i")))
   )
   var "x"
 

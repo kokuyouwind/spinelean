@@ -9,6 +9,7 @@ require "prism"
 require "json"
 require_relative "core_methods"
 require_relative "fresh_strings"
+require_relative "ast_pattern"
 
 module SpinelAst
   class Unsupported < StandardError; end
@@ -215,7 +216,8 @@ module SpinelAst
 
   EXC_CLASSES = %w[Exception StandardError RuntimeError FrozenError ArgumentError TypeError ZeroDivisionError NameError
                    NoMethodError IndexError KeyError StopIteration RangeError FloatDomainError LocalJumpError Math::DomainError
-                   IOError EOFError ThreadError ClosedQueueError UncaughtThrowError].freeze
+                   IOError EOFError ThreadError ClosedQueueError UncaughtThrowError NoMatchingPatternError
+                   NoMatchingPatternKeyError].freeze
   IS_A_CLASSES = %w[Integer Float String Symbol Array Hash Range Proc NilClass TrueClass FalseClass
                     Numeric Comparable Enumerable Object Kernel BasicObject Struct Data Enumerator Set Rational Complex
                     StringIO Method].freeze
@@ -911,7 +913,8 @@ module SpinelAst
   def def_json(node)
     ps, blk, rest = def_params(node.parameters)
     ret_ok = !@ctx&.dig(:init)
-    defaults = with_scope(node, reset: true) { default_exprs(node.parameters) }
+    # 既定引数も本体と同じ `$~` のスコープで読む（`$~` を書く呼び出し・パターンを、本体が `$~` を読むなら断る）
+    defaults = with_re_scope(re_reads?(node.body)) { with_scope(node, reset: true) { default_exprs(node.parameters) } }
     b = with_re_scope(re_reads?(node.body)) do
       with_scope(node, reset: true) do
         with_init(!ret_ok) do
@@ -1719,6 +1722,7 @@ module SpinelAst
       { t: "if", cond: expr(node.predicate), then: else_branch(node.else_clause, discard: true),
         else: body(node.statements, discard: true) }
     when Prism::CaseNode then case_node(node, discard: true)
+    when Prism::CaseMatchNode then case_match_node(node, discard: true)
     when Prism::BeginNode then begin_node(node, discard: true)
     when Prism::SuperNode, Prism::ForwardingSuperNode then super_node(node, discard: true)
     when Prism::CallNode then loop_call?(node) ? loop_call(node, discard: true) : expr(node)
@@ -2113,6 +2117,9 @@ module SpinelAst
     when Prism::IndexOperatorWriteNode, Prism::CallOperatorWriteNode then call_op_write(node)
     when Prism::IndexOrWriteNode, Prism::IndexAndWriteNode then index_logic_write(node)
     when Prism::CaseNode then case_node(node)
+    when Prism::CaseMatchNode then case_match_node(node)
+    when Prism::MatchRequiredNode then match_required_node(node)
+    when Prism::MatchPredicateNode then match_predicate_node(node)
     when Prism::ParenthesesNode then node.body.nil? ? { t: "nil" } : body(node.body)
     # rescue / else / ensure のない `begin ... end` は文の並びをまとめるだけ（括弧と同じ）
     # rescue / ensure のついた begin

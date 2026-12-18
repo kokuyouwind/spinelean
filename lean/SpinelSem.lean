@@ -189,6 +189,7 @@ import SpinelSem.ObjectIntrospectLemmas
 import SpinelSem.PLemmas
 import SpinelSem.PairReadLemmas
 import SpinelSem.PartitionLemmas
+import SpinelSem.PatternMatchLemmas
 import SpinelSem.ProcReturnLemmas
 import SpinelSem.RangeHashWhileLemmas
 import SpinelSem.RangeLastLemmas

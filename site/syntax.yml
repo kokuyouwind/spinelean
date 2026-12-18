@@ -305,7 +305,7 @@ chapters:
       stmt ::= expr | multiple-assignment | stmt modifier
       modifier ::= 'if' expr | 'unless' expr | 'while' expr | 'until' expr | 'rescue' expr
       expr ::= literal | variable | assignment | operator-expr | method-call | block-call | proc-expr
-        | conditional | loop | jump | exception-expr | output-call | '(' stmts ')'
+        | conditional | pattern-match | loop | jump | exception-expr | output-call | '(' stmts ')'
       literal ::= integer-literal | float-literal | rational-literal | imaginary-literal | string-literal | symbol-literal
         | regexp-literal | 'true' | 'false' | 'nil' | array-literal | hash-literal | range-literal
     text:
@@ -630,10 +630,49 @@ chapters:
       x = 4
       case x when 1, 2 then :a when 3..5 then :b else :c end
     notes:
-    - en: "`case/in` (pattern matching), `case` without a subject and other `when` patterns (classes, regexps, variables) are not read."
-      ja: "`case/in`（パターンマッチ）・対象のない `case`・ほかの `when` のパターン（クラス・正規表現・変数）は読みません。"
+    - en: "`case` without a subject and other `when` patterns (classes, regexps, variables) are not read."
+      ja: "対象のない `case`・ほかの `when` のパターン（クラス・正規表現・変数）は読みません。"
     prism: [IfNode, UnlessNode, ElseNode, CaseNode, WhenNode]
     ast: [ite, caseWhen]
+  - id: pattern-matching
+    title: {en: Pattern matching, ja: パターンマッチ}
+    grammar: |
+      pattern-match ::= 'case' expr { 'in' pattern [ ( 'if' | 'unless' ) expr ] [ 'then' ] stmts } [ 'else' stmts ] 'end'
+        | expr 'in' pattern | expr '=>' pattern
+      pattern ::= value-pattern | local-name | pattern '|' pattern | pattern '=>' local-name
+        | [ constant-name ] '[' pattern-list ']' | [ constant-name ] '(' pattern-list ')'
+        | [ constant-name ] '{' hash-pattern-list '}'
+      value-pattern ::= literal | constant-name | '^' local-name | '^(' expr ')'
+      pattern-list ::= [ pattern-elems ] [ ',' ] | splat [ ',' pattern-elems ] | pattern-elems ',' splat [ ',' pattern-elems ]
+        | splat ',' pattern-elems ',' splat
+      pattern-elems ::= pattern { ',' pattern }
+      splat ::= '*' [ local-name ]
+      hash-pattern-list ::= [ hash-pattern-elems [ ',' ] ] | [ hash-pattern-elems ',' ] ( '**' [ local-name ] | '**nil' )
+      hash-pattern-elems ::= symbol-key [ pattern ] { ',' symbol-key [ pattern ] }
+    text:
+      en: >-
+        `case/in`, `expr in pattern` and `expr => pattern` are rewritten into the forms above, following the steps CRuby compiles a
+        pattern into: a value pattern is `pattern === v` (a class name is `v.is_a?(C)`), an array pattern calls `deconstruct` and
+        compares the length and the elements, a find pattern tries each start position with `while`, a hash pattern calls
+        `deconstruct_keys` and checks `key?` for each key, `|` is `||` and a guard is `&&`. Variables are bound by assignment, so a
+        failed pattern keeps the variables it bound before failing, as in CRuby. With no matching branch the result is
+        `NoMatchingPatternError`; a single pattern (`=>`, or one `in` without `else`) puts the reason in the message and raises
+        `NoMatchingPatternKeyError` for a missing key, like CRuby.
+      ja: >-
+        `case/in`・`式 in パターン`・`式 => パターン` は、CRuby がパターンをコンパイルする手順に沿って、ここまでの形に読み替えます。
+        値のパターンは `パターン === v`（クラスの名前は `v.is_a?(C)`）、配列のパターンは `deconstruct` を呼んで長さと要素を比べ、
+        find のパターンは先頭の位置を `while` で順に試し、Hash のパターンは `deconstruct_keys` を呼んでキーごとに `key?` を調べます。
+        `|` は `||`、ガードは `&&` です。変数は代入で束縛するので、CRuby と同じく、合わなかったパターンも途中までの束縛は残ります。
+        合う枝がなければ `NoMatchingPatternError` です。パターンが1つだけの形（`=>` と、else のない1つの `in`）は、CRuby と同じく
+        合わなかった理由をメッセージに入れ、キーがないときは `NoMatchingPatternKeyError` にします。
+    notes:
+    - en: "Hash pattern keys other than symbol literals, and interpolated string or lambda value patterns, are not read."
+      ja: "Symbol のリテラルでない Hash のパターンのキー、式展開つきの文字列・lambda の値のパターンは読みません。"
+    - en: "In a scope that reads `$~` or `$1`, value patterns that can be a Regexp (regexps, constants, `^x`) are not read, because `Regexp#===` sets `$~`."
+      ja: "`$~`・`$1` を読むスコープでは、Regexp でありうる値のパターン（正規表現・定数・`^x`）は読みません（`Regexp#===` が `$~` を書くため）。"
+    prism: [CaseMatchNode, MatchPredicateNode, MatchRequiredNode, ArrayPatternNode, FindPatternNode, HashPatternNode,
+            AlternationPatternNode, CapturePatternNode, PinnedVariableNode, PinnedExpressionNode, AssocSplatNode,
+            NoKeywordsParameterNode]
   - id: loops
     title: {en: Loops and jumps, ja: 繰り返しと移動}
     grammar: |
@@ -742,11 +781,11 @@ chapters:
   text:
     en: >-
       Ruby that falls outside these forms is reported with its line number by `bin/spinelean check` (with a suggested rewrite
-      when one is known). Notable gaps: `case/in` pattern matching, `catch`/`throw`, `method(:name)`, keyword parameters,
+      when one is known). Notable gaps: keyword parameters,
       `require`, threads and fibers, files and other I/O besides standard output, and Bignum arithmetic in Spinel mode. The
       coverage page tracks the gaps one by one.
     ja: >-
       これらの形の外の Ruby は、`bin/spinelean check` が行番号つきで知らせます（書き換えの案があれば添える）。主な未対応は、
-      `case/in` のパターンマッチ・`catch`/`throw`・`method(:name)`・キーワード引数・`require`・スレッドとファイバー・標準出力以外の入出力・
+      キーワード引数・`require`・スレッドとファイバー・標準出力以外の入出力・
       Spinel モードの多倍長整数です。対応状況のページで1つずつ追っています。
   sections: []

@@ -36,15 +36,7 @@ open SpinelSem
 
 /-- `def version_of(line)` を翻訳した Lean のコード（引数はローカル変数 `line`）。 -/
 def «version_of» (call : Callee) : RubyM Value := do
-  if (← (do
-    let _ ← assign "$~" (← dispatch call (← dispatch call (← strLit "(?<major>\\d+)\\.(?<minor>\\d+)") "%regexp" [← lit 0]) "%tilde" [← var "line"])
-    let _ ← assign "major" (← (if (← var "$~").truthy then (do dispatch call (← var "$~") "[]" [← symLit "major"]) else (do pure .nil)))
-    let _ ← assign "minor" (← (if (← var "$~").truthy then (do dispatch call (← var "$~") "[]" [← symLit "minor"]) else (do pure .nil)))
-    if (← var "$~").truthy then
-      dispatch call (← var "$~") "begin" [← lit 0]
-    else
-      pure .nil
-  )).truthy then
+  if (← (do let _ ← assign "$~" (← dispatch call (← dispatch call (← strLit "(?<major>\\d+)\\.(?<minor>\\d+)") "%regexp" [← lit 0]) "%tilde" [← var "line"]); let _ ← assign "major" (← (if (← var "$~").truthy then (do dispatch call (← var "$~") "[]" [← symLit "major"]) else (do pure .nil))); let _ ← assign "minor" (← (if (← var "$~").truthy then (do dispatch call (← var "$~") "[]" [← symLit "minor"]) else (do pure .nil))); (if (← var "$~").truthy then (do dispatch call (← var "$~") "begin" [← lit 0]) else (do pure .nil)))).truthy then
     binop .add (← binop .mul (← dispatch call (← var "major") "to_i" []) (← lit 100)) (← dispatch call (← var "minor") "to_i" [])
   else
     pure .nil
