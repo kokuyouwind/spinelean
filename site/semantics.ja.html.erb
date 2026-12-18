@@ -73,7 +73,7 @@ r \in \mathit{Outcome}\ \alpha & = & (\ok\ \alpha + \err\ \mathit{Error}) \times
 <p>状態 \(\sigma\) は、ローカル変数の環境 \(\rho\)、出力した文字列の列 \(o\)（逆順）、ヒープ \(h\)、ブロックを渡した呼び出し元の変数の積み \(F\) の組です。参照 \(\mathsf{ref}(C, a)\) は Array・Hash・Proc・書き換えできる String など、ヒープの番地 \(a\) に置いたものを指します。</p>
 <p>真偽の判定は Ruby と同じく \(\fn{truthy}(v) \iff v \notin \{\kw{false}, \kw{nil}\}\) です（定理 <code>Value.truthy_eq_false_iff</code>）。
 <b>意味論の対象外</b> \(\mathsf{outOfModel}\) は「この形のプログラムの挙動は推測で埋めない」という印で、差分テストでも別の分類にします。
-例: Spinel モードで int64 に収まらない整数リテラル（Spinel は Bignum にするが、この意味論は Bignum を持たない）、値オブジェクトの <code>puts</code>（出力にアドレスが入る）。</p>
+例: Float の <code>round</code> に負の桁数を渡したもの（Spinel は double で計算する）、値オブジェクトの <code>puts</code>（出力にアドレスが入る）。</p>
 </section>
 
 <section id="operational">
@@ -253,6 +253,7 @@ r.1 \ne \err\ \mathsf{outOfFuel} \implies
 \]
 <p>結果は stdout（出力の列を逆にしてつないだもの）と、止まったならその失敗です。\(\fn{adjust}\) は2つの読み替えをします。1つはトップレベルまで伝わった Proc の <code>break</code>・<code>return</code> を Ruby の <code>LocalJumpError</code> などにするもの、もう1つは次のものです。</p>
 <p>Spinel は <code>while</code> の中で増えていくローカル変数を静的解析で Bignum に昇格させることがあります。この意味論はどの変数が昇格するかを定めないので、Spinel モードで繰り返しを含むプログラムが整数のあふれを起こしたら意味論の対象外にします（<code>spinelPromotion</code>）。範囲に収まる計算は昇格してもしなくても同じ結果です（定理 <code>IntMode.check_spinel_eq_cruby</code>: int64 に収まる値なら Spinel モードの検査は CRuby モードと同じ）。</p>
+<p>int64 の外の整数リテラル（Spinel と同じく Bignum）は、Spinel モードでも値そのものです。被演算子に Bignum を含む演算は int64 の検査をしません（<code>IntMode.checkArgs</code>。Spinel も多倍長で計算する）。ただし Spinel は変数の型を静的に Bignum にするので、int64 に収まる値どうしの演算でも RangeError にしないことがあります。そこで、そうしたリテラルを含むプログラムで Spinel モードの RangeError が起きたら、これも意味論の対象外にします。</p>
 </section>
 
 <%= site.partial("ctor_reference", lang, ref:) %>

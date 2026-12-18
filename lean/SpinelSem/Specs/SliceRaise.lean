@@ -86,7 +86,7 @@ theorem turn_back_call (k b : Nat) (xs : List Value) (n : Int) (c : Ctx) (st : S
   have hfb' : enumFallback "Array" "rotate!" false = false := by decide
   let E0 : Env := [("xs", .ref "Array" b), ("k", .int n)]
   have hneg : evalNeg c.mode (.int n) = .ok (.int (-n)) := by
-    cases hm : c.mode <;> simp [evalNeg, IntMode.check, hn']
+    cases hm : c.mode <;> simp [evalNeg, IntMode.checkArgs, IntMode.check, hn, hn']
   have hb : denote (table srMs k) SliceRaise.«turn_back».body c
       { st with env := ["xs", "k"].zip [Value.ref "Array" b, .int n] } =
       (.ok (.ref "Array" st.heap.length),

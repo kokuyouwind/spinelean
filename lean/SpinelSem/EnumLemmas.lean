@@ -28,7 +28,7 @@ theorem sumInts_ints {mode : IntMode} : ∀ (a : Int) (ys : List Int), (∀ i, F
       simp only [List.take_succ_cons, List.sum_cons] at this
       rwa [Int.add_assoc])
     simp only [ints, List.map_cons] at ih ⊢
-    simp only [sumInts, check_of_fits h1, ih, List.sum_cons, Int.add_assoc]
+    simp only [sumInts, checkArgs_of_fits h1, ih, List.sum_cons, Int.add_assoc]
 
 /-! ## 残す値の印 -/
 

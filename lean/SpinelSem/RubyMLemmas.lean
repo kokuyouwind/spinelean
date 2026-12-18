@@ -51,12 +51,17 @@ theorem check_of_fits {m : IntMode} {n : Int} (h : Fits m n) (op : String) : m.c
     · rfl
     · simp [IntMode.check, inInt64, h0, h1]
 
-theorem evalLit_of_fits {m : IntMode} {n : Int} (h : Fits m n) : evalLit m n = .ok (.int n) := by
-  rcases h with h | ⟨h0, h1⟩
-  · subst h; rfl
-  · cases m
+theorem checkArgs_of_fits {m : IntMode} {n : Int} (h : Fits m n) (op : String) (args : List Int) :
+    m.checkArgs op args n = .ok (.int n) := by
+  cases m
+  · rfl
+  · show (if args.all inInt64 = true then _ else _) = _
+    split
+    · exact check_of_fits h op
     · rfl
-    · simp [evalLit, inInt64, h0, h1]
+
+theorem evalLit_eq (m : IntMode) (n : Int) : evalLit m n = .ok (.int n) := by cases m <;> rfl
+theorem evalLit_of_fits {m : IntMode} {n : Int} (_h : Fits m n) : evalLit m n = .ok (.int n) := evalLit_eq m n
 
 /-- Spinel モードで範囲外なら RangeError。 -/
 theorem check_spinel_overflow {n : Int} (h : int64Max < n) (op : String) :
@@ -358,17 +363,17 @@ theorem liftE_error (e : Error) : liftE st (.error e : Except Error α) = (.erro
 
 /-- 整数同士の二項演算を、結果が収まるときに計算する。 -/
 theorem evalBinOp_add {m : IntMode} {a b : Int} (h : Fits m (a + b)) :
-    evalBinOp m .add (.int a) (.int b) = .ok (.int (a + b)) := check_of_fits h _
+    evalBinOp m .add (.int a) (.int b) = .ok (.int (a + b)) := checkArgs_of_fits h _ _
 theorem evalBinOp_sub {m : IntMode} {a b : Int} (h : Fits m (a - b)) :
-    evalBinOp m .sub (.int a) (.int b) = .ok (.int (a - b)) := check_of_fits h _
+    evalBinOp m .sub (.int a) (.int b) = .ok (.int (a - b)) := checkArgs_of_fits h _ _
 theorem evalBinOp_mul {m : IntMode} {a b : Int} (h : Fits m (a * b)) :
-    evalBinOp m .mul (.int a) (.int b) = .ok (.int (a * b)) := check_of_fits h _
+    evalBinOp m .mul (.int a) (.int b) = .ok (.int (a * b)) := checkArgs_of_fits h _ _
 theorem evalBinOp_div {m : IntMode} {a b : Int} (hb : b ≠ 0) (h : Fits m (a.fdiv b)) :
     evalBinOp m .div (.int a) (.int b) = .ok (.int (a.fdiv b)) := by
-  simp [evalBinOp, intBinOp, hb, check_of_fits h]
+  simp [evalBinOp, intBinOp, hb, checkArgs_of_fits h]
 theorem evalBinOp_mod {m : IntMode} {a b : Int} (hb : b ≠ 0) (h : Fits m (a.fmod b)) :
     evalBinOp m .mod (.int a) (.int b) = .ok (.int (a.fmod b)) := by
-  simp [evalBinOp, intBinOp, hb, check_of_fits h]
+  simp [evalBinOp, intBinOp, hb, checkArgs_of_fits h]
 theorem evalBinOp_lt {m : IntMode} {a b : Int} : evalBinOp m .lt (.int a) (.int b) = .ok (.bool (decide (a < b))) := rfl
 theorem evalBinOp_le {m : IntMode} {a b : Int} : evalBinOp m .le (.int a) (.int b) = .ok (.bool (decide (a ≤ b))) := rfl
 theorem evalBinOp_eq {m : IntMode} {a b : Int} : evalBinOp m .eq (.int a) (.int b) = .ok (.bool (decide (a = b))) := rfl

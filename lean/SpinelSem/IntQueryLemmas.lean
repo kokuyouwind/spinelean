@@ -23,31 +23,31 @@ variable {m : IntMode}
 
 /-- `n.succ`（結果が範囲に収まるとき）。 -/
 theorem evalSend_int_succ {n : Int} (h : Fits m (n + 1)) : evalSend m (.int n) "succ" [] = .ok (.int (n + 1)) :=
-  check_of_fits h "+"
+  checkArgs_of_fits h "+" _
 /-- `n.pred`（結果が範囲に収まるとき）。 -/
 theorem evalSend_int_pred {n : Int} (h : Fits m (n - 1)) : evalSend m (.int n) "pred" [] = .ok (.int (n - 1)) :=
-  check_of_fits h "-"
+  checkArgs_of_fits h "-" _
 
 /-- `a.div(b)`（0 でない b、結果が範囲に収まるとき）: 床除算。 -/
 theorem evalSend_div {a b : Int} (hb : b ≠ 0) (h : Fits m (a.fdiv b)) :
     evalSend m (.int a) "div" [.int b] = .ok (.int (a.fdiv b)) := by
   show intBinOp m .div a b = _
-  simp only [intBinOp, hb, ite_false]; exact check_of_fits h "/"
+  simp only [intBinOp, hb, ite_false]; exact checkArgs_of_fits h "/" _
 /-- `a.modulo(b)`（0 でない b）: `a % b` と同じ。 -/
 theorem evalSend_modulo {a b : Int} (hb : b ≠ 0) (h : Fits m (a.fmod b)) :
     evalSend m (.int a) "modulo" [.int b] = .ok (.int (a.fmod b)) := by
   show intBinOp m .mod a b = _
-  simp only [intBinOp, hb, ite_false]; exact check_of_fits h "%"
+  simp only [intBinOp, hb, ite_false]; exact checkArgs_of_fits h "%" _
 /-- `a.remainder(b)`（0 でない b）: 0 の方へ切り捨てる割り算の余り。 -/
 theorem evalSend_remainder {a b : Int} (hb : b ≠ 0) (h : Fits m (a.tmod b)) :
     evalSend m (.int a) "remainder" [.int b] = .ok (.int (a.tmod b)) := by
-  show (if b = 0 then _ else m.check "%" (a.tmod b)) = _
-  simp only [hb, ite_false]; exact check_of_fits h "%"
+  show (if b = 0 then _ else m.checkArgs "%" [a, b] (a.tmod b)) = _
+  simp only [hb, ite_false]; exact checkArgs_of_fits h "%" _
 /-- `a.ceildiv(b)`（0 でない b、結果が範囲に収まるとき）: 天井除算。 -/
 theorem evalSend_ceildiv {a b : Int} (hb : b ≠ 0) (h : Fits m (-((-a).fdiv b))) :
     evalSend m (.int a) "ceildiv" [.int b] = .ok (.int (-((-a).fdiv b))) := by
-  show (if b = 0 then _ else m.check "/" (-((-a).fdiv b))) = _
-  simp only [hb, ite_false]; exact check_of_fits h "/"
+  show (if b = 0 then _ else m.checkArgs "/" [a, b] (-((-a).fdiv b))) = _
+  simp only [hb, ite_false]; exact checkArgs_of_fits h "/" _
 
 /-- 0 で割る `div`・`modulo`・`remainder`・`ceildiv` は ZeroDivisionError。 -/
 theorem evalSend_div_zero (a : Int) (f : String) (hf : f = "div" ∨ f = "modulo" ∨ f = "remainder" ∨ f = "ceildiv") :

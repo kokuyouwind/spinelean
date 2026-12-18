@@ -69,10 +69,10 @@ variable {m : IntMode}
 
 /-- `n.next`（結果が範囲に収まるとき）。 -/
 theorem evalSend_int_next {n : Int} (h : Fits m (n + 1)) : evalSend m (.int n) "next" [] = .ok (.int (n + 1)) :=
-  check_of_fits h "+"
+  checkArgs_of_fits h "+" _
 /-- `n.abs2`（結果が範囲に収まるとき）。 -/
 theorem evalSend_int_abs2 {n : Int} (h : Fits m (n * n)) : evalSend m (.int n) "abs2" [] = .ok (.int (n * n)) :=
-  check_of_fits h "*"
+  checkArgs_of_fits h "*" _
 
 theorem numCmpE_int (x y : Int) : numCmpE m (.int x) (.int y) = .ok (cmpI x y) := by
   simp [numCmpE, spaceship_int]

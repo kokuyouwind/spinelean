@@ -71,7 +71,7 @@ theorem mag_call (ms : Methods) (hf : ms.find? "mag" = some UnaryPlus.«mag») (
     beq_self_eq_true, bindO_ok, lit_run h0, binop_int, evalBinOp_lt, liftE_ok, truthy_bool]
   by_cases hx : x < 0
   · simp only [hx, decide_true, ite_true, RubyM.bind_run, var_run, Env.lookup, List.lookup, beq_self_eq_true, bindO_ok,
-      neg, negO_int, evalNeg, check_of_fits hfit, liftE_ok]
+      neg, negO_int, evalNeg, checkArgs_of_fits hfit, liftE_ok]
     congr 3; omega
   · simp only [hx, decide_false, Bool.false_eq_true, ite_false, RubyM.bind_run, var_run, Env.lookup, List.lookup,
       beq_self_eq_true, bindO_ok]

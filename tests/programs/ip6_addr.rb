@@ -1,5 +1,7 @@
 # lean-out-of-model: spinel
-# IN6MASK など int64 を超える整数リテラルを使う。Spinel は Bignum にして CRuby と同じ結果になるが、Lean の Spinel モードは Bignum を持たない。
+# IN6MASK など int64 を超える整数リテラルを使う。Spinel は IN6MASK から計算した値を（int64 に収まる値になっても）Bignum の型で持ち、
+# CRuby と同じ結果になる。意味論は値で決めるので、`(IN6MASK >> masklen) << masklen` で int64 に収まった値を左にずらすところを RangeError にし、Spinel モードでは対象外になる
+# （docs/decisions/2026-12-18-bignum.md）。
 # Spinel の packages/ipaddr/ipaddr.rb（2026.10.25、2814693f6。ruby/ipaddr 1.2.8 をそのまま取り込んだもの）の、IPv6 の
 # アドレスとマスクの計算の核を spinelean の Ruby に書き写したもの（Ruby のライセンスか 2 条項 BSD ライセンス、
 # Copyright Hajimu UMEMOTO and Akinori MUSHA）。長いコメントは省いた。IPv4 の枝は tests/programs/ip4_addr.rb。書き換えたところ:

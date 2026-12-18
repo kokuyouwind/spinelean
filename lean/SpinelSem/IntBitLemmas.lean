@@ -56,12 +56,12 @@ theorem evalSend_int_shl {a : Int} {k : Nat} (h : Fits m (a * 2 ^ k)) :
     subst this; simp
   · have hk' : (0 : Int) ≤ k := by omega
     simp only [hk, ite_false, hk', ite_true, Int.toNat_natCast, Int.shiftLeft_eq]
-    by_cases hs : m = .spinel ∧ a ≠ 0 ∧ 64 ≤ (k : Int)
+    by_cases hs : m = .spinel ∧ inInt64 a = true ∧ a ≠ 0 ∧ 64 ≤ (k : Int)
     · exfalso
       rcases h with h | h
       · rw [hs.1] at h; cases h
-      · exact not_fits64_mul_pow hs.2.1 (by omega) h
-    · simp only [hs, ite_false]; exact check_of_fits h "<<"
+      · exact not_fits64_mul_pow hs.2.2.1 (by omega) h
+    · simp only [hs, ite_false]; exact checkArgs_of_fits h "<<" _
 
 /-- `a >> k`（0 以上の k）: 2^k での床除算（あふれない）。 -/
 theorem evalSend_int_shr (a : Int) (k : Nat) :

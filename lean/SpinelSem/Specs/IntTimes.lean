@@ -170,16 +170,15 @@ theorem lift_set (n : Int) (s : St) (k : Nat) :
 
 theorem add_one_ok {n : Int} (hn : mode = .spinel → n ≤ int64Max) {k : Nat} (hk : (k : Int) < n) :
     evalBinOp mode .add (.int k) (.int 1) = .ok (.int ((k + 1 : Nat) : Int)) := by
-  cases mode with
-  | cruby => simp [evalBinOp, intBinOp, IntMode.check]
-  | spinel =>
-    have := hn rfl
-    simp only [int64Max] at this
-    simp only [evalBinOp, intBinOp, IntMode.check]
-    rw [ite_eq_left]
-    · simp
-    · simp only [inInt64, int64Min, int64Max, Bool.and_eq_true]
-      exact ⟨decide_eq_true (by omega), decide_eq_true (by omega)⟩
+  have hfit : Fits mode ((k : Int) + 1) := by
+    cases mode with
+    | cruby => exact fits_cruby _
+    | spinel =>
+      have := hn rfl
+      simp only [int64Max] at this
+      exact fits_of_le (by simp only [int64Min]; omega) (by simp only [int64Max]; omega)
+  rw [evalBinOp_add hfit]
+  simp
 
 theorem evalLit_one : evalLit mode 1 = .ok (.int 1) := by cases mode <;> rfl
 

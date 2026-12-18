@@ -16,7 +16,7 @@ theorem IntMode.check_spinel_eq_cruby {n : Int} (h : inInt64 n = true) (op : Str
 /-- 範囲内のリテラルなら、両モードで同じ値になる。 -/
 theorem evalLit_spinel_eq_cruby {n : Int} (h : inInt64 n = true) :
     evalLit .spinel n = evalLit .cruby n := by
-  simp [evalLit, h]
+  rfl
 
 /-- CRuby モードの検査は失敗しない。 -/
 theorem IntMode.check_cruby (op : String) (n : Int) :

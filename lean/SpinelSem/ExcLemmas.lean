@@ -77,7 +77,7 @@ theorem ensureM_exc {body e : RubyM Value} {cls msg : String} {rv : Value} {w : 
 /-! ## Integer の符号を変える `-x` -/
 
 theorem negM_run {a : Int} (h : Fits c.mode (-a)) : neg (.int a) c st = (.ok (.int (-a)), st) := by
-  simp [neg, evalNeg, check_of_fits h, liftE]
+  simp [neg, evalNeg, checkArgs_of_fits h, liftE]
 
 attribute [rubym] isAM_run raiseCM_str raiseVM_str raiseVM_exc
 

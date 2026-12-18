@@ -26,6 +26,7 @@ import SpinelSem.AseqSelfLemmas
 import SpinelSem.AseqSizeLemmas
 import SpinelSem.AseqSliceConsWiRevLemmas
 import SpinelSem.AseqSumLemmas
+import SpinelSem.BignumLemmas
 import SpinelSem.BlockBuiltinLemmas
 import SpinelSem.BlockReturnLemmas
 import SpinelSem.BlockSplatLemmas

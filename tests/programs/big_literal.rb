@@ -1,6 +1,5 @@
-# lean-out-of-model: spinel
 # Spinel は int64 を超える整数リテラルを Bignum にする（docs/int-overflow.md）ので CRuby と一致する。
-# Lean の Spinel モードは Bignum を持たないので、このプログラムを意味論の対象外として扱う。
+# Lean の Spinel モードも、int64 の外のリテラルを Bignum の値として扱う（docs/decisions/2026-12-18-bignum.md）。
 def id(n)
   n
 end
