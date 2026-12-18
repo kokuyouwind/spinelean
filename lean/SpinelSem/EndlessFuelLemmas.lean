@@ -27,7 +27,7 @@ theorem each_endless_outOfFuel {mode : IntMode} {blk : List Value → St → Out
   obtain ⟨s', h⟩ := blockLoop_outOfFuel (blk := blk) (next := frangeNext a .nil x) bound I
     (fun i hi s hI => ⟨_, frangeNext_endless a x i s, hstep i hi s hI⟩) bound 0 st (by omega) h0
   refine ⟨s', ?_⟩
-  show stepMoreO blk bound (.frange (.int a) .nil x) "each" [] st = _
+  show stepMoreO mode blk bound (.frange (.int a) .nil x) "each" [] st = _
   simp only [stepMoreO, h]
   rfl
 

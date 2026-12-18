@@ -11949,7 +11949,7 @@ def strValBlockO (blk : List Value → St → Outcome Value) (bound : Nat) (v : 
 
 /-- `blockSendO`・`stepMoreO` のほかの場合に当てはまらない呼び出しのうち、Hash の `select!`・`filter!`・`keep_if`・`reject!`・
 `delete_if`（`hashKeepBangO`）。ほかは `strValBlockO`。 -/
-def hashBangSendO (blk : List Value → St → Outcome Value) (bound : Nat) (v : Value) (f : String) (vs : List Value)
+def hashBangSendO (mode : IntMode) (blk : List Value → St → Outcome Value) (bound : Nat) (v : Value) (f : String) (vs : List Value)
     (st : St) : Outcome Value :=
   match v, f, vs with
   | .ref "Hash" a, "select!", [] => hashKeepBangO blk bound v a true true st
@@ -11957,15 +11957,16 @@ def hashBangSendO (blk : List Value → St → Outcome Value) (bound : Nat) (v :
   | .ref "Hash" a, "keep_if", [] => hashKeepBangO blk bound v a true false st
   | .ref "Hash" a, "reject!", [] => hashKeepBangO blk bound v a false true st
   | .ref "Hash" a, "delete_if", [] => hashKeepBangO blk bound v a false false st
-  -- 引数1つのブロックの Hash の `map`・`count`（`pairBlockName`）: 組の配列を1つ渡す。`sum` は対象外
+  -- 引数1つのブロックの Hash の `map`・`sum`・`count`（`pairBlockName`）: 組の配列を1つ渡す（`sum` は docs/decisions/2026-12-18-hash-sum-assoc.md）
   | .ref "Hash" a, "%map_assoc", [] => hashIterO (hashAssocBlk blk a) bound a (fun rs st' => allocO "Array" (.arr rs) st') st
-  | .ref "Hash" _, "%sum_assoc", _ => (.error (.outOfModel "Hash#sum with a block with one parameter"), st)
+  | .ref "Hash" a, "%sum_assoc", [] => hashIterO (hashAssocBlk blk a) bound a (fun rs st' => blockSumO mode (.int 0) rs st') st
+  | .ref "Hash" a, "%sum_assoc", [i] => hashIterO (hashAssocBlk blk a) bound a (fun rs st' => blockSumInitO mode true i rs st') st
   | .ref "Hash" a, "%count_assoc", [] => hashIterO (hashAssocBlk blk a) bound a countTruthy st
   | v, f, vs => strValBlockO blk bound v f vs st
 
 /-- `blockSendO` のほかの場合に当てはまらない呼び出しのうち、終わりが Float の `n.step(m)`・`n.step(m, s)`（`numStepO`）と、終わりのない `n.step { ... }`・`n.step(nil, s) { ... }` と
 キーワード引数の `n.step(by: s, to: m) { ... }`（`%step_kw`）。ほかは意味論の対象外。 -/
-def stepMoreO (blk : List Value → St → Outcome Value) (bound : Nat) (v : Value) (f : String) (vs : List Value) (st : St) :
+def stepMoreO (mode : IntMode) (blk : List Value → St → Outcome Value) (bound : Nat) (v : Value) (f : String) (vs : List Value) (st : St) :
     Outcome Value :=
   match v, f, vs with
   | .int _, "step", [.float m] => numStepO blk bound v (.float m) (.int 1) st
@@ -12013,7 +12014,7 @@ def stepMoreO (blk : List Value → St → Outcome Value) (bound : Nat) (v : Val
     if rangeIterBlockNames.contains f then (.error (frangeIterErr lo f), st)
     else (.error (.outOfModel s!"Range#{f} with a block and {vs.length} argument(s) on a Float Range is not in the semantics"), st)
   -- Hash の `select!` などは `hashBangSendO`（場合を増やすと `split` の負担が大きいので、残りの場合で分ける）
-  | v, f, vs => hashBangSendO blk bound v f vs st
+  | v, f, vs => hashBangSendO mode blk bound v f vs st
 
 /-! ### ブロックつきの Array#sort・sort!（docs/decisions/2026-12-13-array-rest.md）
 
@@ -12179,7 +12180,7 @@ def blockSendO (mode : IntMode) (blk : List Value → St → Outcome Value) (bou
   | .float f, "step", [.float m, .int s] => fstepO blk bound v (.float f) (.float m) (.int s) false st
   | .float f, "step", [.float m, .float s] => fstepO blk bound v (.float f) (.float m) (.float s) false st
   -- 終わりのない `step` とキーワード引数の `step`（`stepMoreO`。場合を増やすと `split` の負担が大きいので、残りの場合で分ける）
-  | v, f, vs => stepMoreO blk bound v f vs st
+  | v, f, vs => stepMoreO mode blk bound v f vs st
 
 /-! ## yield（docs/decisions/2026-11-30-yield.md）
 

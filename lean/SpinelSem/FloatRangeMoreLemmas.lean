@@ -191,7 +191,7 @@ theorem each_frange_inv {mode : IntMode} {blk : List Value → St → Outcome Va
     ∃ s', blockSendO mode blk bound (.frange (.int a) hi x) "each" [] st = (.ok (.frange (.int a) hi x), s') ∧ I N s' := by
   obtain ⟨ws, s', h, hI⟩ := blockLoop_frange_inv hlt hge I hstep bound 0 st (by omega) (by omega) h0
   refine ⟨s', ?_, hI⟩
-  show stepMoreO blk bound (.frange (.int a) hi x) "each" [] st = _
+  show stepMoreO mode blk bound (.frange (.int a) hi x) "each" [] st = _
   simp [stepMoreO, h, catchBrkO]
 
 /-- **`frangeIn` は前に向かって閉じている**: `a + j` を渡すなら、`i ≤ j` の `a + i` も渡す（Integer と Float の比べ方は

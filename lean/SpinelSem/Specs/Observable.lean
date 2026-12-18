@@ -1858,6 +1858,147 @@ theorem notify_recruit (ms : Methods) (T C : String) (o k : Nat) (xs : List Valu
   simp only [hashIterSet, hq, St.setHeap, hashIterAddError, excFix]
   cases st; simp [hsh', hso', HR, es]
 
+/-! ### `Recruiter` の前を `Watcher` にした例 -/
+
+/-- `watcherStep` が成功するなら、`Watcher` の番地 `w` はインスタンス変数の表、`@out` の番地 `q` は配列で、ヒープは `updHeap`。 -/
+theorem watcherStep_some {A : Nat} {xs : List Value} {h h1 : Heap} {w : Nat} (hs : watcherStep A xs h w = some h1) :
+    ∃ fs n q ys, h[w]? = some (.fields fs) ∧ h[q]? = some (.arr ys) ∧ h1 = updHeap h w q fs n ys xs := by
+  unfold watcherStep at hs
+  split at hs
+  · rename_i fs hfs
+    split at hs
+    · rename_i n q _ _
+      split at hs
+      · rename_i ys hq
+        split at hs
+        · simp only [Option.some.injEq] at hs
+          refine ⟨fs, n, q, ys, ?_, ?_, hs.symm⟩
+          · simp only [fieldsGet] at hfs; split at hfs <;> simp_all
+          · simp only [arrGet] at hq; split at hq <;> simp_all
+        · simp at hs
+      · simp at hs
+    · simp at hs
+  · simp at hs
+
+/-- `updHeap` は、どのクラスの名前でも Hash のキーにできるか（`hashObjKeyOk`）を変えない。 -/
+theorem updHeap_keyOk {h : Heap} {w q : Nat} {fs : List (String × Value)} {n : Int} {ys xs : List Value}
+    (hgw : h[w]? = some (.fields fs)) (hgq : h[q]? = some (.arr ys)) (C : String) :
+    hashObjKeyOk (updHeap h w q fs n ys xs) C = hashObjKeyOk h C := by
+  have hwl : w < h.length := (List.getElem?_eq_some_iff.1 hgw).1
+  have hql : q < h.length := (List.getElem?_eq_some_iff.1 hgq).1
+  have hqw : w ≠ q := by rintro rfl; rw [hgw] at hgq; cases hgq
+  simp only [updHeap]
+  rw [hashObjKeyOk_set (o := .arr ys) (by
+      rw [List.getElem?_append_left (by simp; omega), List.getElem?_set_ne hqw,
+        List.getElem?_append_left hql, hgq]) (by simp [HeapObj.noMark]) (by simp [HeapObj.noMark]),
+    hashObjKeyOk_append (by simp [HeapObj.noMark]),
+    hashObjKeyOk_set (o := .fields fs) (by rw [List.getElem?_append_left hwl, hgw]) (by simp [HeapObj.noMark])
+      (by simp [HeapObj.noMark]),
+    hashObjKeyOk_append (by simp [HeapObj.noMark])]
+
+/-- `Watcher` の並びに通知しても、どのクラスの名前でも Hash のキーにできるかは変わらない。 -/
+theorem watchersRun_keyOk {A : Nat} {xs : List Value} (C : String) :
+    ∀ (ws : List Nat) (h H' : Heap), watchersRun A xs h ws = some H' → hashObjKeyOk H' C = hashObjKeyOk h C := by
+  intro ws
+  induction ws with
+  | nil => intro h H' hr; simp only [watchersRun, Option.some.injEq] at hr; subst hr; rfl
+  | cons w ws ih =>
+    intro h H' hr
+    simp only [watchersRun] at hr
+    cases hs : watcherStep A xs h w with
+    | none => simp [hs] at hr
+    | some h1 =>
+      simp only [hs, Option.bind_some] at hr
+      obtain ⟨fs, n, q, ys, hgw, hgq, rfl⟩ := watcherStep_some hs
+      rw [ih _ _ hr, updHeap_keyOk hgw hgq]
+
+/-- `Watcher` の並び `ws` に通知しても、`ws` にない番地のインスタンス変数の表は変わらない。 -/
+theorem watchersRun_fields {A : Nat} {xs : List Value} :
+    ∀ (ws : List Nat) (h H' : Heap), watchersRun A xs h ws = some H' →
+      ∀ (r : Nat) (fr : List (String × Value)), r ∉ ws → fieldsGet h r = some fr → fieldsGet H' r = some fr := by
+  intro ws
+  induction ws with
+  | nil => intro h H' hr r fr _ hf; simp only [watchersRun, Option.some.injEq] at hr; subst hr; exact hf
+  | cons w ws ih =>
+    intro h H' hr r fr hr' hf
+    simp only [List.mem_cons, not_or] at hr'
+    simp only [watchersRun] at hr
+    cases hs : watcherStep A xs h w with
+    | none => simp [hs] at hr
+    | some h1 =>
+      simp only [hs, Option.bind_some] at hr
+      obtain ⟨fs, n, q, ys, hgw, hgq, rfl⟩ := watcherStep_some hs
+      refine ih _ _ hr r fr hr'.2 ?_
+      have hrl : r < h.length := fieldsGet_lt hf
+      have hrq : r ≠ q := by rintro rfl; simp only [fieldsGet, hgq] at hf; cases hf
+      simp only [fieldsGet] at hf ⊢
+      rw [updHeap_get hrl hr'.1 hrq]
+      exact hf
+
+/-- **`Watcher` の後ろの `Recruiter` で RuntimeError**: `notify_recruit` の `pre` を `Watcher` の並び `ws`（`:update`）にしたもの。
+`ws` の `Watcher` に前から順に `update(*xs)` を1回ずつ送り（`watchersRun`）、次の `Recruiter` で RuntimeError で止まる。前提はすべて
+通知の前のヒープについて書く（`Recruiter` と通知する側の番地は `ws` にない）。tests/programs/observable.rb の最後（`w5`・`Recruiter`・`w6`）の形。 -/
+theorem notify_recruit_watchers (ms : Methods) (T C : String) (o k : Nat) (xs : List Value) (c : Ctx) (st : St)
+    (fs fr : List (String × Value)) (p r b : Nat) (ws : List Nat) (post : List (Value × Value)) (dd : Value) (m : Nat)
+    (H1 : Heap) (n : Int) (d : MethodDef)
+    (hms : ms.find? (methodKey T "notify_observers") = some (notifyM T))
+    (hiv : notTaken ms (methodKey T "%ivar_defined") = true)
+    (hma : ms.find? (methodKey T "add_observer") = some (addM T))
+    (hmr : ms.find? (methodKey "Recruiter" "update") = some recM)
+    (hsr : notTaken ms (methodKey "Recruiter" "%splat") = true)
+    (hmu : ms.find? (methodKey "Watcher" "update") = some updM)
+    (hsw : notTaken ms (methodKey "Watcher" "%splat") = true)
+    (hrt : notTaken ms (methodKey C "respond_to?") = true) (hfd : ms.find? (methodKey C "update") = some d)
+    (hk : hashObjKeyOk st.heap T = true) (hkw : hashObjKeyOk st.heap "Watcher" = true)
+    (hkr : hashObjKeyOk st.heap "Recruiter" = true) (hkc : hashObjKeyOk st.heap C = true)
+    (hfs : fieldsGet st.heap o = some fs)
+    (hst : (Env.lookup fs "@observer_state").truthy = true)
+    (hpe : Env.lookup fs "@observer_peers" = .ref "Hash" p)
+    (hp : st.heap[p]? = some (.hash (ws.map (fun w => (.ref "Watcher" w, .sym "update")) ++
+      (.ref "Recruiter" r, .sym "update") :: post) dd m))
+    (hfuel : (ws.map (fun w => ((.ref "Watcher" w : Value), (.sym "update" : Value))) ++
+      (.ref "Recruiter" r, .sym "update") :: post).length < c.fuel)
+    (hrun : watchersRun st.heap.length xs ((st.heap ++ [HeapObj.arr xs]).set p
+      (.hash (ws.map (fun w => (.ref "Watcher" w, .sym "update")) ++ (.ref "Recruiter" r, .sym "update") :: post) dd (m + 1)))
+      ws = some H1)
+    (hw : fieldsGet st.heap r = some fr) (hrw : r ∉ ws) (how : o ∉ ws)
+    (hcn : Env.lookup fr "@calls" = .int n) (hfit : Fits c.mode (n + 1))
+    (hsb : Env.lookup fr "@subject" = .ref T o) (hrc : Env.lookup fr "@recruit" = .ref C b) (hor : o ≠ r)
+    (hnew : hashLookup (ws.map (fun w => (.ref "Watcher" w, .sym "update")) ++ (.ref "Recruiter" r, .sym "update") :: post)
+      (.ref C b) = none) :
+    table ms (k + 4) (methodKey T "notify_observers") (.ref T o :: xs) c st =
+      (.error hashIterAddError,
+        { st with heap := ((H1 ++ [HeapObj.arr xs]).set r (.fields (Env.set fr "@calls" (.int (n + 1))))).set p
+                    (.hash (ws.map (fun w => (.ref "Watcher" w, .sym "update")) ++ (.ref "Recruiter" r, .sym "update") :: post) dd m) }) := by
+  let es : List (Value × Value) := ws.map (fun w => (.ref "Watcher" w, .sym "update")) ++ (.ref "Recruiter" r, .sym "update") :: post
+  let H0 : Heap := (st.heap ++ [HeapObj.arr xs]).set p (.hash es dd (m + 1))
+  have hpl : p < st.heap.length := (List.getElem?_eq_some_iff.1 hp).1
+  have hp1 : (st.heap ++ [HeapObj.arr xs])[p]? = some (.hash es dd m) := by
+    rw [List.getElem?_append_left hpl, hp]
+  have hkey : ∀ C', hashObjKeyOk H1 C' = hashObjKeyOk st.heap C' := by
+    intro C'
+    rw [watchersRun_keyOk C' ws H0 H1 hrun]
+    simp only [H0]
+    rw [hashObjKeyOk_set hp1 (by simp [HeapObj.noMark]) (by simp [HeapObj.noMark]), hashObjKeyOk_append (by simp [HeapObj.noMark])]
+  have hfld : ∀ x fx, x ∉ ws → fieldsGet st.heap x = some fx → fieldsGet H1 x = some fx := by
+    intro x fx hx hf
+    refine watchersRun_fields ws H0 H1 hrun x fx hx ?_
+    have hpx : x ≠ p := by rintro rfl; simp [fieldsGet, hp] at hf
+    have hxl : x < st.heap.length := fieldsGet_lt hf
+    simp only [H0, fieldsGet] at hf ⊢
+    rw [List.getElem?_set_ne (Ne.symm hpx), List.getElem?_append_left hxl]
+    exact hf
+  have hN := notified_watchers ms (k + 1) c p st.heap.length xs hmu hsw ws H0 H1 st.out (by
+      simp only [H0]
+      rw [hashObjKeyOk_set hp1 (by simp [HeapObj.noMark]) (by simp [HeapObj.noMark]), hashObjKeyOk_append (by simp [HeapObj.noMark])]
+      exact hkw)
+    ⟨_, by simp only [H0, hashGet]; rw [List.getElem?_set_self (by simp; omega)]⟩
+    ⟨xs, by simp only [H0, arrGet]; rw [List.getElem?_set_ne (by omega)]; simp⟩ hrun
+  exact notify_recruit ms T C o k xs c st fs fr fs p r b (ws.map (fun w => (.ref "Watcher" w, .sym "update"))) post dd m
+    H1 st.out n d hms hiv hma hmr hsr hrt hfd hk hfs hst hpe hp hfuel (by rw [show k + 3 = k + 1 + 2 by omega]; exact hN)
+    (hfld r fr hrw hw) hcn hfit hsb hrc hor (by rw [hkey]; exact hk) (by rw [hkey]; exact hkr) (by rw [hkey]; exact hkc)
+    (hfld o fs how hfs) hpe hnew
+
 /-- このファイルのプログラムが作るメソッド表（`runTop` がクラスの定義ごとに先頭に足すのと同じ順）。 -/
 def progMs : Methods :=
   [Observable.«Observable», Observable.«Ticker», Observable.«Watcher», Observable.«Stock», Observable.«Quitter», Observable.«Switcher», Observable.«Recruiter», Observable.«Log»].foldl

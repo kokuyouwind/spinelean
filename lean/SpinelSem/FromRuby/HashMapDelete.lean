@@ -36,6 +36,18 @@ def «pair_sum» : MethodDef where
   params := ["h"]
   body := (.sendBlock (.var "h") "sum" [] ["k", "v"] ["k", "v"] (.seq (.send (.var "h") "delete" [(.var "v")]) (.var "k")))
 
+/-- `def pair_count_m(h)` -/
+def «pair_count_m» : MethodDef where
+  name := "pair_count_m"
+  params := ["h"]
+  body := (.sendBlock (.var "h") "count" [] ["%d0"] ["k", "v", "%d0"] (.seq (.masgn [(.var "k"), (.var "v")] [(.var "%d0")]) (.seq (.send (.var "h") "delete" [(.var "v")]) (.bool true))))
+
+/-- `def pair_sum_m(h)` -/
+def «pair_sum_m» : MethodDef where
+  name := "pair_sum_m"
+  params := ["h"]
+  body := (.sendBlock (.var "h") "sum" [] ["%d0"] ["k", "v", "%d0"] (.seq (.masgn [(.var "k"), (.var "v")] [(.var "%d0")]) (.seq (.send (.var "h") "delete" [(.var "v")]) (.var "k"))))
+
 /-- `tests/programs/hash_map_delete.rb` のプログラム全体。 -/
 def program : Program := [
   .defn «pairs»,
@@ -43,6 +55,8 @@ def program : Program := [
   .defn «pairs_m»,
   .defn «pair_count»,
   .defn «pair_sum»,
+  .defn «pair_count_m»,
+  .defn «pair_sum_m»,
   .expr (.pOut [(.call "pairs" [(.hash [.nil, (.int 1), (.int 2), (.int 2), (.int 1), (.int 3), (.int 4), (.int 4), (.int 3)])])]),
   .expr (.pOut [(.call "pairs" [(.hash [.nil, (.int 5), (.int 7), (.int 6), (.int 8), (.int 7), (.int 5), (.int 8), (.int 6)])])]),
   .expr (.pOut [(.call "pairs" [(.hash [.nil])])]),
@@ -53,6 +67,8 @@ def program : Program := [
   .expr (.pOut [(.call "pair_count" [(.hash [.nil, (.int 5), (.int 7), (.int 6), (.int 8), (.int 7), (.int 5), (.int 8), (.int 6), (.int 9), (.int 10)])])]),
   .expr (.pOut [(.call "pair_sum" [(.hash [.nil, (.int 1), (.int 2), (.int 2), (.int 1), (.int 3), (.int 4), (.int 4), (.int 3)])])]),
   .expr (.pOut [(.call "pair_sum" [(.hash [.nil, (.int 5), (.int 7), (.int 6), (.int 8), (.int 7), (.int 5), (.int 8), (.int 6), (.int 9), (.int 10)])])]),
+  .expr (.pOut [(.call "pair_count_m" [(.hash [.nil, (.int 1), (.int 2), (.int 2), (.int 1), (.int 3), (.int 4), (.int 4), (.int 3)])])]),
+  .expr (.pOut [(.call "pair_sum_m" [(.hash [.nil, (.int 5), (.int 7), (.int 6), (.int 8), (.int 7), (.int 5), (.int 8), (.int 6), (.int 9), (.int 10)])])]),
   .expr (.assign "h" (.hash [.nil, (.int 1), (.int 10), (.int 2), (.int 20), (.int 3), (.int 30), (.int 4), (.int 40), (.int 5), (.int 50)])),
   .expr (.pOut [(.sendBlock (.var "h") "map" [] ["k", "v"] ["k", "v"] (.seq (.send (.var "h") "delete" [(.binop .add (.var "k") (.int 1))]) (.binop .add (.binop .mul (.var "k") (.int 100)) (.var "v")))), (.var "h")]),
   .expr (.assign "h" (.hash [.nil, (.int 1), (.int 10), (.int 2), (.int 20), (.int 3), (.int 30), (.int 4), (.int 40)])),
@@ -72,7 +88,11 @@ def program : Program := [
   .expr (.assign "h" (.hash [.nil, (.int 1), (.int 10), (.int 2), (.int 20), (.int 3), (.int 30), (.int 4), (.int 40)])),
   .expr (.pOut [(.sendBlock (.var "h") "each_with_object" [(.arr [])] ["%d0", "acc"] ["k", "v", "acc", "%d0"] (.seq (.masgn [(.var "k"), (.var "v")] [(.var "%d0")]) (.seq (.send (.var "h") "delete" [(.binop .add (.var "k") (.int 1))]) (.send (.var "acc") "<<" [(.var "v")])))), (.var "h")]),
   .expr (.assign "h" (.hash [.nil, (.int 1), (.int 10), (.int 2), (.int 20), (.int 3), (.int 30)])),
-  .expr (.pOut [(.sendBlock (.var "h") "min_by" [] ["k", "v"] ["k", "v"] (.seq (.send (.var "h") "delete" [(.int 2)]) (.neg (.var "v")))), (.var "h")])]
+  .expr (.pOut [(.sendBlock (.var "h") "min_by" [] ["k", "v"] ["k", "v"] (.seq (.send (.var "h") "delete" [(.int 2)]) (.neg (.var "v")))), (.var "h")]),
+  .expr (.assign "h" (.hash [.nil, (.int 1), (.int 10), (.int 2), (.int 20), (.int 3), (.int 30)])),
+  .expr (.pOut [(.sendBlock (.var "h") "sum" [] ["%d0"] ["k", "v", "%d0"] (.seq (.masgn [(.var "k"), (.var "v")] [(.var "%d0")]) (.seq (.send (.var "h") "delete" [(.int 3)]) (.var "k")))), (.var "h")]),
+  .expr (.assign "h" (.hash [.nil, (.int 1), (.int 10), (.int 2), (.int 20), (.int 3), (.int 30)])),
+  .expr (.pOut [(.sendBlock (.var "h") "sum" [(.int 5)] ["e"] ["e"] (.seq (.send (.var "h") "delete" [(.int 3)]) (.send (.var "e") "[]" [(.int 1)]))), (.var "h")])]
 
 end SpinelSem.FromRuby.HashMapDelete
 
@@ -137,5 +157,29 @@ def «pair_sum» (call : Callee) : RubyM Value := do
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «pair_sum_eq» (call : Callee) : denote call HashMapDelete.«pair_sum».body = «pair_sum» call := by
   simp only [HashMapDelete.«pair_sum», «pair_sum», denote_unfold] <;> rfl
+
+/-- `def pair_count_m(h)` を翻訳した Lean のコード（引数はローカル変数 `h`）。 -/
+def «pair_count_m» (call : Callee) : RubyM Value := do
+  sendBlock call (← var "h") "count" [] (blockM ["%d0"] ["k", "v", "%d0"] (do
+    let _ ← masgnM [(.var "k"), (.var "v")] [← var "%d0"]
+    let _ ← dispatch call (← var "h") "delete" [← var "v"]
+    pure (.bool true)
+  ))
+
+/-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
+theorem «pair_count_m_eq» (call : Callee) : denote call HashMapDelete.«pair_count_m».body = «pair_count_m» call := by
+  simp only [HashMapDelete.«pair_count_m», «pair_count_m», denote_unfold] <;> rfl
+
+/-- `def pair_sum_m(h)` を翻訳した Lean のコード（引数はローカル変数 `h`）。 -/
+def «pair_sum_m» (call : Callee) : RubyM Value := do
+  sendBlock call (← var "h") "sum" [] (blockM ["%d0"] ["k", "v", "%d0"] (do
+    let _ ← masgnM [(.var "k"), (.var "v")] [← var "%d0"]
+    let _ ← dispatch call (← var "h") "delete" [← var "v"]
+    var "k"
+  ))
+
+/-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
+theorem «pair_sum_m_eq» (call : Callee) : denote call HashMapDelete.«pair_sum_m».body = «pair_sum_m» call := by
+  simp only [HashMapDelete.«pair_sum_m», «pair_sum_m», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.HashMapDelete.Code

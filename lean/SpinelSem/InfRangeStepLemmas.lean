@@ -129,7 +129,7 @@ theorem each_negInf_empty {mode : IntMode} {blk : List Value → St → Outcome 
     {bound : Nat} {st : St} (hf : f.unpack = .infinity .negative) (hb : 0 < bound) :
     blockSendO mode blk bound (.frange (.int a) (.float f) x) "each" [] st = (.ok (.frange (.int a) (.float f) x), st) := by
   obtain ⟨n, rfl⟩ : ∃ n, bound = n + 1 := ⟨bound - 1, by omega⟩
-  show stepMoreO blk (n + 1) (.frange (.int a) (.float f) x) "each" [] st = _
+  show stepMoreO mode blk (n + 1) (.frange (.int a) (.float f) x) "each" [] st = _
   cases x <;> simp [stepMoreO, blockLoop, frangeNext, RangeEnd.toValue, numOrd, cmpIntFloat, hf, ordLe, ordLt, catchBrkO]
 
 /-- 始まりが負の無限大の Range の `cover?`・`include?`: `(-INF..b).cover?(n)` は `n <= b`（`...b` なら `n < b`）。 -/
