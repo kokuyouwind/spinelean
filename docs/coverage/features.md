@@ -6,16 +6,16 @@
 
 | | 割合 | | 🟢 | 🟡 | 🔴 | ⚪ |
 | --- | ---: | --- | ---: | ---: | ---: | ---: |
-| 文法要素 | 83.9% | `████████░░` | 71 | 0 | 14 | 2 |
-| クラスとメソッド | 95.4% | `██████████` | 1173 | 18 | 50 | 157 |
+| 文法要素 | 86.2% | `█████████░` | 73 | 0 | 12 | 2 |
+| クラスとメソッド | 95.2% | `██████████` | 1170 | 22 | 49 | 157 |
 
 ## 文法要素
 
 | | 割合 | | 🟢 | 🟡 | 🔴 | ⚪ |
 | --- | ---: | --- | ---: | ---: | ---: | ---: |
 | 基本 | 100.0% | `██████████` | 10 | 0 | 0 | 0 |
-| 制御 | 83.3% | `████████░░` | 10 | 0 | 2 | 0 |
-| ブロック | 85.7% | `█████████░` | 6 | 0 | 1 | 0 |
+| 制御 | 91.7% | `█████████░` | 11 | 0 | 1 | 0 |
+| ブロック | 100.0% | `██████████` | 7 | 0 | 0 | 0 |
 | ブロックのメソッド | 100.0% | `██████████` | 13 | 0 | 0 | 0 |
 | 例外 | 100.0% | `██████████` | 4 | 0 | 0 | 0 |
 | 型 | 75.0% | `████████░░` | 18 | 0 | 6 | 1 |
@@ -43,7 +43,7 @@
 
 </details>
 
-<details><summary><b>制御</b> 83.3% <code>████████░░</code></summary>
+<details><summary><b>制御</b> 91.7% <code>█████████░</code></summary>
 
 | 項目 | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -57,12 +57,12 @@
 | for .. in | 🟢 済 | 1 / 1 |  |
 | break / next | 🟢 済 | 1 / 1 |  |
 | return | 🟢 済 | 1 / 1 |  |
-| catch / throw | 🔴 未 | 0 / 1 | `catch` はこのファイルで定義したメソッドではないので、ブロックを渡せません |
+| catch / throw | 🟢 済 | 1 / 1 |  |
 | &.（safe navigation） | 🟢 済 | 1 / 1 |  |
 
 </details>
 
-<details><summary><b>ブロック</b> 85.7% <code>█████████░</code></summary>
+<details><summary><b>ブロック</b> 100.0% <code>██████████</code></summary>
 
 | 項目 | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -72,7 +72,7 @@
 | proc {} | 🟢 済 | 1 / 1 |  |
 | Proc.new | 🟢 済 | 1 / 1 |  |
 | lambda -> | 🟢 済 | 1 / 1 |  |
-| method(:name) | 🔴 未 | 0 / 1 | Kernel のメソッド `method` は spinelean の Ruby にありません |
+| method(:name) | 🟢 済 | 1 / 1 |  |
 
 </details>
 
@@ -201,14 +201,14 @@
 
 | | 割合 | | 🟢 | 🟡 | 🔴 | ⚪ |
 | --- | ---: | --- | ---: | ---: | ---: | ---: |
-| Integer | 100.0% | `██████████` | 90 | 0 | 0 | 2 |
-| Float | 97.1% | `██████████` | 63 | 0 | 2 | 2 |
+| Integer | 99.0% | `██████████` | 89 | 1 | 0 | 2 |
+| Float | 95.7% | `██████████` | 62 | 1 | 2 | 2 |
 | String | 93.5% | `█████████░` | 119 | 6 | 4 | 10 |
 | Symbol | 100.0% | `██████████` | 33 | 0 | 0 | 2 |
 | Array | 99.0% | `██████████` | 130 | 2 | 0 | 6 |
 | Hash | 97.4% | `██████████` | 109 | 1 | 3 | 8 |
 | Range | 98.0% | `██████████` | 69 | 2 | 0 | 4 |
-| NilClass | 100.0% | `██████████` | 15 | 0 | 0 | 1 |
+| NilClass | 93.8% | `█████████░` | 14 | 1 | 0 | 1 |
 | TrueClass | 100.0% | `██████████` | 6 | 0 | 0 | 1 |
 | Proc | 94.4% | `█████████░` | 13 | 0 | 1 | 3 |
 | Kernel | 93.8% | `█████████░` | 8 | 1 | 0 | 0 |
@@ -218,11 +218,11 @@
 | Regexp | 100.0% | `██████████` | 17 | 0 | 0 | 0 |
 | MatchData | 100.0% | `██████████` | 24 | 0 | 0 | 1 |
 | Complex | 88.6% | `█████████░` | 31 | 0 | 4 | 8 |
-| Rational | 100.0% | `██████████` | 59 | 0 | 0 | 3 |
+| Rational | 98.4% | `██████████` | 58 | 1 | 0 | 3 |
 | Set | 99.2% | `██████████` | 105 | 1 | 0 | 3 |
 | Time | 92.6% | `█████████░` | 58 | 0 | 3 | 8 |
 | StringIO | 93.5% | `█████████░` | 72 | 3 | 3 | 30 |
-| Math | 37.5% | `████░░░░░░` | 8 | 0 | 15 | 3 |
+| Math | 41.7% | `████░░░░░░` | 9 | 0 | 14 | 3 |
 | Marshal | 0.0% | `░░░░░░░░░░` | 0 | 0 | 2 | 0 |
 | Mutex | 100.0% | `██████████` | 4 | 0 | 0 | 3 |
 | Queue | 100.0% | `██████████` | 2 | 0 | 0 | 12 |
@@ -230,7 +230,7 @@
 | Fiber | 0.0% | `░░░░░░░░░░` | 0 | 0 | 2 | 8 |
 | Thread | 0.0% | `░░░░░░░░░░` | 0 | 0 | 8 | 24 |
 
-<details><summary><b>Integer</b> 100.0% <code>██████████</code></summary>
+<details><summary><b>Integer</b> 99.0% <code>██████████</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -283,7 +283,7 @@
 | `ord` | 🟢 済 | 1 / 1 |  |
 | `pow` | 🟢 済 | 2 / 2 |  |
 | `pred` | 🟢 済 | 1 / 1 |  |
-| `rationalize` | 🟢 済 | 2 / 2 |  |
+| `rationalize` | 🟡 一部 | 1 / 2 | `p(x.rationalize(5))` 組み込みメソッド `rationalize` は spinelean の Ruby にありません |
 | `remainder` | 🟢 済 | 1 / 1 |  |
 | `round` | 🟢 済 | 2 / 2 |  |
 | `size` | 🟢 済 | 1 / 1 |  |
@@ -329,7 +329,7 @@
 
 </details>
 
-<details><summary><b>Float</b> 97.1% <code>██████████</code></summary>
+<details><summary><b>Float</b> 95.7% <code>██████████</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -370,7 +370,7 @@
 | `positive?` | 🟢 済 | 1 / 1 |  |
 | `prev_float` | 🟢 済 | 1 / 1 |  |
 | `quo` | 🟢 済 | 1 / 1 |  |
-| `rationalize` | 🟢 済 | 2 / 2 |  |
+| `rationalize` | 🟡 一部 | 1 / 2 | `p(x.rationalize(1.5))` 組み込みメソッド `rationalize` は spinelean の Ruby にありません |
 | `round` | 🟢 済 | 2 / 2 |  |
 | `to_f` | 🟢 済 | 1 / 1 |  |
 | `to_i` | 🟢 済 | 1 / 1 |  |
@@ -946,7 +946,7 @@
 
 </details>
 
-<details><summary><b>NilClass</b> 100.0% <code>██████████</code></summary>
+<details><summary><b>NilClass</b> 93.8% <code>█████████░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -956,7 +956,7 @@
 | `^` | 🟢 済 | 1 / 1 |  |
 | `inspect` | 🟢 済 | 1 / 1 |  |
 | `nil?` | 🟢 済 | 1 / 1 |  |
-| `rationalize` | 🟢 済 | 2 / 2 |  |
+| `rationalize` | 🟡 一部 | 1 / 2 | `p(x.rationalize(nil))` 組み込みメソッド `rationalize` は spinelean の Ruby にありません |
 | `to_a` | 🟢 済 | 1 / 1 |  |
 | `to_c` | 🟢 済 | 1 / 1 |  |
 | `to_f` | 🟢 済 | 1 / 1 |  |
@@ -1304,7 +1304,7 @@
 
 </details>
 
-<details><summary><b>Rational</b> 100.0% <code>██████████</code></summary>
+<details><summary><b>Rational</b> 98.4% <code>██████████</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -1354,7 +1354,7 @@
 | `polar` | 🟢 済 | 1 / 1 |  |
 | `positive?` | 🟢 済 | 1 / 1 |  |
 | `quo` | 🟢 済 | 1 / 1 |  |
-| `rationalize` | 🟢 済 | 2 / 2 |  |
+| `rationalize` | 🟡 一部 | 1 / 2 | `p(x.rationalize(Rational(1, 2)))` 組み込みメソッド `rationalize` は spinelean の Ruby にありません |
 | `real` | 🟢 済 | 1 / 1 |  |
 | `real?` | 🟢 済 | 1 / 1 |  |
 | `rect` | 🟢 済 | 1 / 1 |  |
@@ -1680,7 +1680,7 @@
 
 </details>
 
-<details><summary><b>Math</b> 37.5% <code>████░░░░░░</code></summary>
+<details><summary><b>Math</b> 41.7% <code>████░░░░░░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -1692,7 +1692,7 @@
 | `asin` | 🔴 未 | 0 / 1 | `p(Math.asin(1))` constant method Math.asin |
 | `acos` | 🔴 未 | 0 / 1 | `p(Math.acos(1))` constant method Math.acos |
 | `atan` | 🔴 未 | 0 / 1 | `p(Math.atan(2.0))` constant method Math.atan |
-| `atan2` | 🔴 未 | 0 / 1 | `p(Math.atan2(2.0, 4))` constant method Math.atan2 |
+| `atan2` | 🔴 未 | 0 / 1 | `p(Math.atan2(2.0, 4))` 意味論の対象外 |
 | `sinh` | ⚪ Spinel で動かず | 0 / 0 | `p(Math.sinh(2.0))` Spinel: 出力が CRuby と違う |
 | `cosh` | 🔴 未 | 0 / 1 | `p(Math.cosh(2.0))` constant method Math.cosh |
 | `tanh` | 🔴 未 | 0 / 1 | `p(Math.tanh(2.0))` constant method Math.tanh |
@@ -1703,7 +1703,7 @@
 | `log2` | 🟢 済 | 1 / 1 |  |
 | `log10` | 🔴 未 | 0 / 1 | `p(Math.log10(2.0))` constant method Math.log10 |
 | `exp` | 🟢 済 | 1 / 1 |  |
-| `hypot` | 🔴 未 | 0 / 1 | `p(Math.hypot(2.0, 4))` constant method Math.hypot |
+| `hypot` | 🟢 済 | 1 / 1 |  |
 | `ldexp` | 🟢 済 | 1 / 1 |  |
 | `frexp` | 🟢 済 | 1 / 1 |  |
 | `erf` | 🔴 未 | 0 / 1 | `p(Math.erf(2.0))` constant method Math.erf |
