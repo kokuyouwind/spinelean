@@ -1,4 +1,9 @@
 name = "spinelean"
+# 依存として使われるとき、タグ（v<版>）の GitHub Release からビルド済みの成果物（spinelean-<target>.tar.gz）を落とす。
+# 成果物は .github/workflows/release-build.yml がタグの push で作る。取れなければ（タグのないコミット・成果物のない OS）ソースからビルドする
+# （docs/decisions/2026-12-17-release-build.md）
+preferReleaseBuild = true
+releaseRepo = "https://github.com/kokuyouwind/spinelean"
 defaultTargets = ["SpinelSem", "SpinelSemRuby", "SpinelSemSpecs", "spinel-sem"]
 
 [[lean_lib]]

@@ -115,7 +115,7 @@ Bundler を使うときは、各コマンドの前に `bundle exec` を付ける
 
 知っておくこと:
 
-- **最初の Lean のビルドは遅い。** `spinelean add`（と `verify`）は `lake` を呼び、spinelean の Lean の部分を取得して意味論全体をコンパイルする。最初は数十分かかり、2回目以降は変わった所だけをビルドし直す。
+- **最初の Lean のビルドは、ビルド済みの意味論を落とす。** `spinelean add`（と `verify`）は `lake` を呼び、spinelean の Lean の部分を取得する。リリースした版を Linux x86_64 か macOS arm64 で使うときは、Lake がタグの GitHub Release からビルド済みの意味論（約 400 MB）を落とすので、最初のビルドは数分で済む。ほかの環境や、落とせなかったときは意味論全体をコンパイルするので数十分かかる。ビルド済みのものを信頼せず、手元の Lean のカーネルで意味論を確かめたいときは `lake build --no-cache` を使う。
 - **gem と Lean の部分は同じリリースで使う。** `spinelean init` は、`lakefile.toml` の Lean の部分を gem の版のタグ（`v<版>`）のコミットに固定する。2つが違うとコマンドが止まるので、上げるときは両方いっしょに上げる（`Gemfile` の版と `rev` を変え、`lake update spinelean` を流す）。
 - **重いプログラム。** `add` はプログラム全体の出力を Lean のカーネルで評価して証明する。呼び出しやループの回数が多いプログラム（たとえば `fib(20)`）ではメモリが足りなくなることがあり、そのときは変更を元に戻して `--by-spec` を案内する。`SPINELEAN_LEAN_MEMORY` と `SPINELEAN_LEAN_TIMEOUT` を上げて試してもよい。
 - **gem に入っているのは CLI だけ。** Lean の意味論は gem ではなく Lake の git 依存から来る。

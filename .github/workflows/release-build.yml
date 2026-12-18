@@ -1,0 +1,65 @@
+# Build the Lean part once per release and attach it to the tag's GitHub Release, so that projects
+# that depend on spinelean through Lake (`spinelean init`) download it instead of compiling the
+# semantics for tens of minutes. Lake picks the file by name (spinelean-<target>.tar.gz) because
+# lean/lakefile.toml sets preferReleaseBuild and releaseRepo (docs/decisions/2026-12-17-release-build.md).
+#
+# The archive holds the library SpinelSem and the executable spinel-sem. The example proofs
+# (SpinelSemRuby, SpinelSemSpecs) stay out: a project that imports one builds it from source.
+name: release-build
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to build and upload (for example v0.1.1)
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Create the release if it does not exist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
+            || gh release create "$TAG" -R "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" --notes ""
+
+  build:
+    needs: release
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+
+      - name: Install elan
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
+            | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      # A clean build (no cache) so that the archive holds only what this tag builds
+      - name: Build the semantics and spinel-sem
+        working-directory: lean
+        run: lake build SpinelSem spinel-sem
+
+      # lake upload packs lean/.lake/build and runs `gh release upload --clobber`, so a rerun replaces the file
+      - name: Upload the build archive
+        working-directory: lean
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: lake upload "$TAG"
