@@ -33,6 +33,8 @@ def Q.ofInt (n : Int) : Q := ⟨n, 1⟩
 
 def Q.sub (a b : Q) : Q := Q.mk' (a.n * b.d - b.n * a.d) (a.d * b.d)
 
+def Q.add (a b : Q) : Q := Q.mk' (a.n * b.d + b.n * a.d) (a.d * b.d)
+
 /-- `⌈a⌉`（床除算で書く）。 -/
 def Q.ceil' (a : Q) : Int := -(Int.fdiv (-a.n) a.d)
 
@@ -81,6 +83,54 @@ def rationalize (x : Float.Model) : Option (Int × Int) :=
     | some (p, q) => some (s.apply p.toNat, q)
     | none => none
   | _ => none
+
+/-! ### `rationalize(eps)`（docs/decisions/2026-12-17-rationalize-eps.md）
+
+CRuby 4.0.4 の `rb_flt_rationalize_with_prec`・`nurat_rationalize` は、区間の端 `a = x - |eps|`・`b = x + |eps|` を
+`nurat_rationalize_internal` に渡す。端が Rational なら `simplest` と同じ正確な計算、Float なら（x か eps が Float のとき）
+同じ手順を Float の演算で進める: `c = a.ceil`（Integer）、`c < b` は Integer と Float の正確な比較、`b - k` は Float と
+Integer の引き算（`(double)k`）、逆数は `1 / x`（`rb_flo_div_flo`）。 -/
+
+/-- Float の端での `nurat_rationalize_internal` の結果。 -/
+inductive FloatSimplest where
+  /-- 分子・分母 `p / q`（約分する前） -/
+  | ok (p q : Int)
+  /-- `ceil` に NaN か無限大が来た（FloatDomainError）。値はその端 -/
+  | domain (x : Float.Model)
+  /-- 回数の上限で止まった（CRuby は終わらない）か、k が Fixnum でない（`rb_big2dbl` の丸めは写していない） -/
+  | stuck
+
+/-- `nurat_rationalize_internal` を Float の端 `a`・`b` で。 -/
+def simplestF : Nat → Float.Model → Float.Model → Int → Int → Int → Int → FloatSimplest
+  | 0, _, _, _, _, _, _ => .stuck
+  | fuel + 1, a, b, p0, p1, q0, q1 =>
+    match floatToIntWith .ceil a with
+    | none => .domain a
+    | some c =>
+      if ordLt (cmpIntFloat c b) then .ok (c * p1 + p0) (c * q1 + q0)
+      else
+        let k := c - 1
+        if !isFixnum k then .stuck else
+        let kf := intToFloat k
+        simplestF fuel (one / (b - kf)) (one / (a - kf)) p1 (k * p1 + p0) q1 (k * q1 + q0)
+
+/-- `rationalize(eps)` の区間の端の種類: Rational のままか、Float になったか。 -/
+inductive RatEnds where
+  | exact (a b : Q)
+  | float (a b : Float.Model)
+
+/-- 区間の端から `nurat_rationalize_internal` の分子・分母を求める（端が等しい場合は呼ぶ側が先に扱う）。 -/
+def simplestEnds : RatEnds → FloatSimplest
+  | .exact a b =>
+    match simplest 4000 a b 0 1 1 0 with
+    | some (p, q) => .ok p q
+    | none => .stuck
+  | .float a b => simplestF 4000 a b 0 1 1 0
+
+/-- 区間の端が等しいか（`f_eqeq_p`。Float の NaN は等しくない）。 -/
+def RatEnds.same : RatEnds → Bool
+  | .exact a b => a.n = b.n && a.d = b.d
+  | .float a b => ordEq (cmpFloat a b)
 
 /-- 区間 `[s, s+1] · 2^E`（`s` は 64 ビット以上）が、1/8 ULP 広げても同じ値に丸まれば、その値。 -/
 def decideNear (s : Nat) (E : Int) : Option Float.Model :=

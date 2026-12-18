@@ -196,6 +196,7 @@ import SpinelSem.RangeMoreLemmas
 import SpinelSem.RangeSizeLemmas
 import SpinelSem.RangeSliceConsEnumrLemmas
 import SpinelSem.RangeWiChunkLemmas
+import SpinelSem.RationalizeEpsLemmas
 import SpinelSem.RecLazy
 import SpinelSem.RegexInlineOptionLemmas
 import SpinelSem.RegexLemmas

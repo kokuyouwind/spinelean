@@ -37,6 +37,7 @@ module SpinelAst
   # Float の magnitude nan? abs2 to_int next_float prev_float fdiv quo を足した（abs zero? positive? などは Integer と共通。docs/decisions/2026-12-11-float-queries.md）
   # String と Symbol の strip から rindex までと Symbol の name id2name を足した（between? clamp は COMPARABLE_METHODS。docs/decisions/2026-12-11-string-queries.md）
   # Hash の store から compare_by_identity? までを足した（docs/decisions/2026-12-12-hash-methods.md）
+  # Hash の default= default_proc= を足した（docs/decisions/2026-12-17-rationalize-eps.md）
   # Array の at から one? までを足した（docs/decisions/2026-12-12-array-methods.md）
   # Array・Hash の dig を足した（docs/decisions/2026-12-12-dig.md）
   # String の count から slice! までを足した（docs/decisions/2026-12-12-string-edits.md）
@@ -59,6 +60,7 @@ module SpinelAst
              name id2name between? clamp
              store assoc rassoc values_at fetch_values except invert compact compact! rehash flatten merge merge! update
              transform_keys has_value? value? key to_hash deconstruct_keys default default_proc compare_by_identity?
+             default= default_proc=
              at drop delete_at append difference union intersection intersect? fill reverse! sort! uniq! flatten! slice!
              to_ary deconstruct product transpose one? dig
              count delete tr tr_s sub gsub match? byteindex byterindex byteslice hex oct sum bytes codepoints lines partition rpartition scan
@@ -138,8 +140,9 @@ module SpinelAst
                  divide].freeze
   # docs/decisions/2026-12-15-rational-complex.md: Rational・Complex を作る Integer・Rational のメソッドのうち、ほかの一覧にないもの
   # （意味論の intRatMethods・ratMethods）
-  # rationalize は引数なしのときだけ読む（Float#rationalize(String) が引数の abs を問い合わせるので、引数つきも読むと abs を
-  # トップレベルに定義できなくなる。tables-check。docs/decisions/2026-12-16-complex-polar-float-rat.md）
+  # rationalize は引数が 0 個か 1 個のときに読む。RECEIVER_SENDS に入れない（Float#rationalize(String) が引数の abs を問い合わせるので、
+  # 入れると tables-check が abs をトップレベルに定義させなくなる。意味論は eps が Integer・Float・Rational でなければ対象外にするので、
+  # 意味論で決まる実行では abs は問い合わせられない。docs/decisions/2026-12-16-complex-polar-float-rat.md、2026-12-17-rationalize-eps.md）
   RAT_SENDS = %w[to_r to_c i].freeze
   # ユーザーのクラスのオブジェクトに呼べる Object のメソッド（意味論の objIntrospectO。docs/decisions/2026-12-16-object-introspect.md）
   INTROSPECT_SENDS = %w[respond_to? __send__ send].freeze
@@ -406,7 +409,7 @@ module SpinelAst
     end
   end
 
-  NUM_MAKERS = %i[Rational Complex to_r to_c quo i].freeze
+  NUM_MAKERS = %i[Rational Complex to_r to_c quo i rationalize].freeze
 
   def num_node?(node)
     return false if node.nil?
@@ -3240,7 +3243,7 @@ module SpinelAst
       raise Unsupported, "respond_to? in a program with private methods (#{loc(node)})" if name == "respond_to?" && !@private_names.empty?
       { t: "send", recv: recv, name: name, args: args }
     elsif SENDS.include?(name) || @class_methods.include?(name) || BUILTIN_ENUM_SENDS.include?(name) ||
-          ENUMERATOR_SENDS.include?(name) || (name == "rationalize" && args.empty?)
+          ENUMERATOR_SENDS.include?(name) || (name == "rationalize" && args.size <= 1)
       { t: "send", recv: recv, name: name, args: args }
     else
       raise Unsupported, "method call #{name} with receiver (#{loc(node)})"
