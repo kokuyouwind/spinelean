@@ -59,8 +59,8 @@ theorem copy_loop {call : Callee} {c : Ctx} {E : Env} {out : List String} {H : H
         H ++ [.arr ((L.take (j + 1)).drop st)] := by
       rw [List.take_add_one, List.getElem?_eq_getElem hjL, List.drop_append_of_le_length (by simp; omega)]
       simp
-    have hck : c.mode.check "+" ((j : Int) + 1) = .ok (.int ((j : Int) + 1)) :=
-      check_of_fits (fits_of_nonneg (by omega) (by omega)) _
+    have hck : c.mode.checkArgs "+" [(j : Int), 1] ((j : Int) + 1) = .ok (.int ((j : Int) + 1)) :=
+      checkArgs_of_fits (fits_of_nonneg (by omega) (by omega)) _ _
     have hbody : denote call (.seq (enumPushE dst (.send (.var src) "[]" [.var enumJ]))
           (.assign enumJ (.binop .add (.var enumJ) (.int 1)))) c
         (St.mk ((E.set dst (.ref "Array" H.length)).set enumJ (.int j)) out (H ++ [.arr ((L.take j).drop st)]) F) =

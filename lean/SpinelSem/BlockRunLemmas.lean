@@ -75,9 +75,17 @@ macro "noout_tac" : tactic => `(tactic| (intro e h; (repeat' split at h) <;> fir
 theorem check_noOut (mode : IntMode) (o : String) (n : Int) : NoOut (mode.check o n) := by
   unfold IntMode.check; noout_tac
 
+theorem checkArgs_noOut (mode : IntMode) (o : String) (args : List Int) (n : Int) : NoOut (mode.checkArgs o args n) := by
+  unfold IntMode.checkArgs
+  split
+  · intro e h; cases h
+  · split
+    · exact check_noOut _ _ _
+    · intro e h; cases h
+
 theorem intBinOp_noOut (mode : IntMode) (op : BinOp) (a b : Int) : NoOut (intBinOp mode op a b) := by
   unfold intBinOp
-  cases op <;> simp only <;> first | exact check_noOut _ _ _ | (intro e h; (repeat' split at h) <;> first | exact check_noOut _ _ _ e h | (cases h; rfl) | simp_all)
+  cases op <;> simp only <;> first | exact checkArgs_noOut _ _ _ _ | (intro e h; (repeat' split at h) <;> first | exact checkArgs_noOut _ _ _ _ e h | (cases h; rfl) | simp_all)
 
 theorem noOut_map {α β : Type} {x : Except Error α} (f : α → β) (h : NoOut x) : NoOut (x.map f) := by
   intro e he
@@ -163,7 +171,7 @@ theorem evalBinOp_noOut (mode : IntMode) (op : BinOp) (a b : Value) : NoOut (eva
       all_goals (repeat' split at h) <;> first | (cases h; rfl) | simp_all [isOut]
 
 theorem evalLit_noOut (mode : IntMode) (n : Int) : NoOut (evalLit mode n) := by
-  unfold evalLit; noout_tac
+  cases mode <;> intro e h <;> cases h
 
 theorem evalStr_noOut (s : String) : NoOut (evalStr s) := by
   unfold evalStr; noout_tac
@@ -171,7 +179,7 @@ theorem evalStr_noOut (s : String) : NoOut (evalStr s) := by
 theorem evalNeg_noOut (mode : IntMode) (v : Value) : NoOut (evalNeg mode v) := by
   unfold evalNeg
   split
-  · exact check_noOut _ _ _
+  · exact checkArgs_noOut _ _ _ _
   all_goals noout_tac
 
 /-! ## frames を変えず、呼び出しの印を出さない結果 -/

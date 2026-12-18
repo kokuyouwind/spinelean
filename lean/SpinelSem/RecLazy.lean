@@ -167,7 +167,7 @@ theorem IExpr.evalL_toExpr (m : IntMode) (ms : Methods) (st : St) (ρ : Env) (r 
     refine ⟨max Na Nb + 1, fun fuel hf => ?_⟩
     obtain ⟨k, rfl⟩ : ∃ k, fuel = k + 1 := ⟨fuel - 1, by omega⟩
     simp only [IExpr.toExpr, eval, hNa k (by omega), hNb k (by omega)]
-    simp [SpinelSem.binopO, liftE, evalBinOp, intBinOp, check_of_chkM hv]
+    simp [SpinelSem.binopO, liftE, evalBinOp, intBinOp, checkArgs_of_chkM hv]
   | .ite c t e, v, hρ, hv => by
     simp only [IExpr.denoteL, bind, Option.bind_eq_some_iff] at hv
     obtain ⟨bc, hc, hv⟩ := hv
@@ -350,6 +350,72 @@ theorem codegen_correct : CodegenCorrect := by
     obtain rfl := Option.some.inj hvc
     exact f.runProgram_correctL hwf .spinel n xs hl (inputs_chkM_spinel hn hxs) hv
 
+/-! ## 範囲外: Spinel モードの値は int64 に収まる（docs/decisions/2026-12-18-bignum.md） -/
+
+section
+variable {ρ : Env} (hρ : ∀ x, inInt64 (ρ.get x) = true) {r : Unit → Option Int}
+  (hr : ∀ w, r () = some w → inInt64 w = true)
+
+include hρ hr in
+theorem IExpr.denoteL_spinel_range : (e : IExpr) → {v : Int} → e.denoteL .spinel ρ r = some v → inInt64 v = true
+  | .lit _, _, h => chkM_spinel_range h
+  | .var x, _, h => by
+    simp only [IExpr.denoteL, Option.some.injEq] at h
+    subst h; exact hρ x
+  | .recur, _, h => hr _ h
+  | .add a b, _, h | .sub a b, _, h | .mul a b, _, h => by
+    simp only [IExpr.denoteL, bind, Option.bind_eq_some_iff] at h
+    obtain ⟨_, _, _, _, h⟩ := h
+    exact chkM_spinel_range h
+  | .ite c t e, _, h => by
+    simp only [IExpr.denoteL, bind, Option.bind_eq_some_iff] at h
+    obtain ⟨b, _, h⟩ := h
+    cases b
+    · exact IExpr.denoteL_spinel_range e (by simpa using h)
+    · exact IExpr.denoteL_spinel_range t (by simpa using h)
+end
+
+theorem noRec_range : ∀ w, noRec () = some w → inInt64 w = true := by simp [noRec]
+
+theorem mapM_denoteL_spinel_range {ρ : Env} (hρ : ∀ x, inInt64 (ρ.get x) = true) :
+    (l : List IExpr) → {as : List Int} → l.mapM (·.denoteL .spinel ρ noRec) = some as → ∀ x ∈ as, inInt64 x = true
+  | [], _, h => by simp at h; subst h; simp
+  | e :: l, _, h => by
+    simp only [List.mapM_cons, bind, pure, Option.bind_eq_some_iff, Option.some.injEq] at h
+    obtain ⟨v, hv, vs, hvs, rfl⟩ := h
+    intro x hx
+    simp only [List.mem_cons] at hx
+    rcases hx with rfl | hx
+    · exact IExpr.denoteL_spinel_range hρ noRec_range e hv
+    · exact mapM_denoteL_spinel_range hρ l hvs x hx
+
+theorem RecFn.env_range (f : RecFn) {n : Nat} {xs : List Int} (hn : inInt64 (n : Int) = true)
+    (hxs : ∀ x ∈ xs, inInt64 x = true) (y : String) : inInt64 ((f.env n xs).get y) = true := by
+  simp only [RecFn.env, Env.get, List.lookup]
+  split
+  · simpa using hn
+  · simpa [Env.get] using get_zip_range f.params xs hxs y
+
+/-- int64 に収まる入力で、Spinel モードの遅延版のモデルの値は int64 に収まる。 -/
+theorem RecFn.denoteL_spinel_range (f : RecFn) :
+    (n : Nat) → (xs : List Int) → inInt64 (n : Int) = true → (∀ x ∈ xs, inInt64 x = true) → {w : Int} →
+    f.denoteL .spinel n xs = some w → inInt64 w = true
+  | 0, xs, hn, hxs, _, h => by
+    simp only [RecFn.denoteL] at h
+    exact IExpr.denoteL_spinel_range (f.env_range hn hxs) noRec_range f.base h
+  | k + 1, xs, hn, hxs, _, h => by
+    simp only [RecFn.denoteL] at h
+    refine IExpr.denoteL_spinel_range (f.env_range hn hxs) ?_ f.step h
+    intro w hw
+    simp only [bind, Option.bind_eq_some_iff] at hw
+    obtain ⟨as, has, hw⟩ := hw
+    have hk : inInt64 (k : Int) = true := by
+      simp only [inInt64, SpinelSem.int64Min, SpinelSem.int64Max, Bool.and_eq_true] at hn ⊢
+      have h1 := of_decide_eq_true hn.1
+      have h2 := of_decide_eq_true hn.2
+      exact ⟨decide_eq_true (by omega), decide_eq_true (by omega)⟩
+    exact f.denoteL_spinel_range k as hk (mapM_denoteL_spinel_range (f.env_range hn hxs) _ has) hw
+
 /-! ## 範囲外: 式のレベル -/
 
 section
@@ -357,8 +423,9 @@ variable (ms : Methods) (st : St) (ρ : Env) (rE : Expr) (rC rS : Unit → Optio
   (hagree : ∀ w, rS () = some w → rC () = some w)
   (hS : ∀ w, rS () = some w → EvalsTo .spinel ms st rE (.int w))
   (hR : ∀ w, rC () = some w → rS () = none → RaisesRange ms st rE)
+  (hρr : ∀ x, inInt64 (ρ.get x) = true) (hrSr : ∀ w, rS () = some w → inInt64 w = true)
 
-include hagree hS hR in
+include hagree hS hR hρr hrSr in
 mutual
 /-- CRuby モードのモデル（遅延版）が値を持つのに Spinel モードが持たないなら、生成した式の評価は
 `RangeError` で止まる。 -/
@@ -394,7 +461,9 @@ theorem IExpr.raiseL_toExpr :
         have Eb := IExpr.evalL_toExpr .spinel ms st ρ rS rE hS b vb hxb hsb
         have hn := hs
         simp only [IExpr.denoteL, bind, Option.bind, hsa, hsb] at hn
-        exact raises_binop_op Ea Eb (by simp [evalBinOp, intBinOp, chkM_spinel_none hn])
+        have hra := IExpr.denoteL_spinel_range hρr hrSr a hsa
+        have hrb := IExpr.denoteL_spinel_range hρr hrSr b hsb
+        exact raises_binop_op Ea Eb (by simp [evalBinOp, intBinOp, IntMode.checkArgs, hra, hrb, chkM_spinel_none hn])
   | .ite c t e, v, hx, hl, hc, hs => by
     simp only [IExpr.denoteL, bind, Option.bind_eq_some_iff] at hc
     obtain ⟨bc, hcc, hv⟩ := hc
@@ -447,7 +516,7 @@ end
 
 /-- 再帰呼び出しに渡す引数の列（`recur` を含まない）のどれかが Spinel モードで止まるなら、引数の評価は
 `RangeError` で止まる。 -/
-theorem recArgs_raise (ms : Methods) (st : St) (ρ : Env) :
+theorem recArgs_raise (ms : Methods) (st : St) (ρ : Env) (hρ : ∀ x, inInt64 (ρ.get x) = true) :
     (l : List IExpr) → {cs : List Int} →
     (∀ e ∈ l, e.hasRec = false ∧ (∀ x ∈ e.vars, st.env.lookup x = .int (ρ.get x)) ∧
       ∀ n ∈ e.lits, inInt64 n = true) →
@@ -463,23 +532,24 @@ theorem recArgs_raise (ms : Methods) (st : St) (ρ : Env) :
     have hR : ∀ w, noRec () = some w → noRec () = none → RaisesRange ms st .nil := by simp [noRec]
     simp only [List.map_cons]
     cases hse : e.denoteL .spinel ρ noRec with
-    | none => exact raises_args_head (IExpr.raiseL_toExpr ms st ρ .nil noRec noRec hnone hS hR e c he.2.1 he.2.2 hce hse)
+    | none => exact raises_args_head (IExpr.raiseL_toExpr ms st ρ .nil noRec noRec hnone hS hR hρ noRec_range e c he.2.1 he.2.2 hce hse)
     | some w =>
       have Ee := IExpr.evalL_toExpr .spinel ms st ρ noRec .nil hS e w he.2.1 hse
       have hsl : l.mapM (·.denoteL .spinel ρ noRec) = none := by
         cases h : l.mapM (·.denoteL .spinel ρ noRec) with
         | none => rfl
         | some _ => simp [List.mapM_cons, hse, h] at hs
-      exact raises_args_tail Ee (recArgs_raise ms st ρ l (fun e' he' => H e' (by simp [he'])) hcs hsl)
+      exact raises_args_tail Ee (recArgs_raise ms st ρ hρ l (fun e' he' => H e' (by simp [he'])) hcs hsl)
 
 /-- Spinel モードの遅延版のモデルが値を持たないなら、生成した本体の評価は `RangeError` で止まる
 （CRuby モードのモデルは常に値を持つ）。n についての帰納法。 -/
 theorem RecFn.raise_body (f : RecFn) (hwf : f.WF) (hlits : f.LitsInRange) (ms : Methods)
     (hms : SpinelSem.Methods.find? ms f.name = some f.codegen) :
-    (n : Nat) → (xs : List Int) → xs.length = f.params.length →
+    (n : Nat) → (xs : List Int) → xs.length = f.params.length → (∀ x ∈ xs, inInt64 x = true) →
     chkM .spinel (n : Int) = some (n : Int) → f.denoteL .spinel n xs = none →
     ∀ st : St, RaisesRange ms { st with env := f.bodyEnv n xs } f.codegen.body
-  | n, xs, hl, hn, hs, st => by
+  | n, xs, hl, hxs, hn, hs, st => by
+    have hρ := f.env_range (chkM_spinel_range hn) hxs
     have hvars := hwf.2.2.2.2.2.2.2.2
     have hc := f.denoteL_cruby hwf n xs
     have hnone : ∀ w, noRec () = some w → noRec () = some w := fun _ h => h
@@ -491,7 +561,7 @@ theorem RecFn.raise_body (f : RecFn) (hwf : f.WF) (hlits : f.LitsInRange) (ms : 
       have hR : ∀ w, noRec () = some w → noRec () = none →
           RaisesRange ms { st with env := f.bodyEnv 0 xs } .nil := by simp [noRec]
       have hb := IExpr.raiseL_toExpr ms { st with env := f.bodyEnv 0 xs } (f.env 0 xs) .nil noRec noRec hnone
-        (by simp [noRec]) hR f.base _ (fun x hx => f.bodyEnv_lookup 0 xs hl x (hvars x (by simp [hx])))
+        (by simp [noRec]) hR hρ noRec_range f.base _ (fun x hx => f.bodyEnv_lookup 0 xs hl x (hvars x (by simp [hx])))
         (fun n h => hlits n (by simp [h])) hc hs
       simp only [RecFn.codegen]
       exact raises_ite_branch hcond (by simpa using hb)
@@ -528,18 +598,24 @@ theorem RecFn.raise_body (f : RecFn) (hwf : f.WF) (hlits : f.LitsInRange) (ms : 
             fun n hn' => hlits n (by simp; exact Or.inr (Or.inr ⟨e, he, hn'⟩))⟩
         cases hsa : f.recArgs.mapM (·.denoteL .spinel ρ noRec) with
         | none =>
-          exact raises_call_args (raises_args_tail hpred (recArgs_raise ms st' ρ f.recArgs H hcs hsa))
+          exact raises_call_args (raises_args_tail hpred (recArgs_raise ms st' ρ hρ f.recArgs H hcs hsa))
         | some as =>
           simp only [hsa, bind, Option.bind_some] at hsw
           have has : f.recArgs.mapM (·.denoteM .spinel ρ 0) = some as := by rw [← f.recArgs_denoteL hwf]; exact hsa
           have hasl : as.length = f.params.length := by rw [mapM_length _ has, hwf.2.2.2.2.2.1]
           have htail := recArgs_evals .spinel ms st' ρ f.recArgs has (fun e he => ⟨(H e he).1, (H e he).2.1⟩)
           have hargs := evalArgs_of_forall2 .spinel ms st' (.cons hpred htail)
-          have hbody := f.raise_body hwf hlits ms hms k as hasl (chkM_pred hn) hsw st'
+          have hbody := f.raise_body hwf hlits ms hms k as hasl (mapM_denoteL_spinel_range hρ _ hsa) (chkM_pred hn) hsw st'
           have hz : ({ st' with env := f.codegen.params.zip (Value.int (k : Int) :: as.map Value.int) } : St) =
               { st' with env := f.bodyEnv k as } := by simp [RecFn.codegen, RecFn.bodyEnv]
           exact raises_call_body hms f.codegen_noProcRet f.codegen_rest hargs (by simp [RecFn.codegen, hasl]) (by rw [hz]; exact hbody)
-      have hb := IExpr.raiseL_toExpr ms st' ρ f.recCall _ _ hagree hSr hRr f.step _
+      have hrSr : ∀ w, (do let as ← f.recArgs.mapM (·.denoteL .spinel ρ noRec); f.denoteL .spinel k as) = some w →
+          inInt64 w = true := by
+        intro w h
+        simp only [bind, Option.bind_eq_some_iff] at h
+        obtain ⟨as, has, h⟩ := h
+        exact f.denoteL_spinel_range k as (chkM_spinel_range (chkM_pred hn)) (mapM_denoteL_spinel_range hρ _ has) h
+      have hb := IExpr.raiseL_toExpr ms st' ρ f.recCall _ _ hagree hSr hRr hρ hrSr f.step _
         (fun x hx => f.bodyEnv_lookup (k + 1) xs hl x (hvars x (by simp [hx])))
         (fun n h => hlits n (by simp [h])) hc hs
       have hne : ¬ ((k : Int) + 1 = 0) := by omega
@@ -554,7 +630,8 @@ theorem RecFn.runProgram_raisesL (f : RecFn) (hwf : f.WF) (hlits : f.LitsInRange
   have hms : SpinelSem.Methods.find? [f.codegen] f.name = some f.codegen := by
     simp [SpinelSem.Methods.find?, RecFn.codegen]
   have hargs := evalArgs_of_forall2 .spinel [f.codegen] st0 (lits_evals .spinel [f.codegen] st0 _ hin)
-  have hbody := f.raise_body hwf hlits [f.codegen] hms n xs hl (hin n (by simp)) hs st0
+  have hxs : ∀ x ∈ xs, inInt64 x = true := fun x hx => chkM_spinel_range (hin x (by simp [hx]))
+  have hbody := f.raise_body hwf hlits [f.codegen] hms n xs hl hxs (hin n (by simp)) hs st0
   have hz : ({ st0 with env := f.codegen.params.zip (((n : Int) :: xs).map Value.int) } : St) =
       { st0 with env := f.bodyEnv n xs } := by simp [RecFn.codegen, RecFn.bodyEnv]
   have hcall : RaisesRange [f.codegen] st0 (.call f.name (((n : Int) :: xs).map Expr.int)) :=
@@ -563,6 +640,8 @@ theorem RecFn.runProgram_raisesL (f : RecFn) (hwf : f.WF) (hlits : f.LitsInRange
   refine ⟨N, fun fuel hf => ?_⟩
   obtain ⟨msg, st', h, hout⟩ := hN fuel hf
   rw [SpinelSem.runProgram_of_noWhile (f.program_noWhile n xs)]
+  simp only [SpinelSem.spinelPromotion_of_noBig (f.program_noWhile n xs)
+    (f.program_noBig hlits n xs (chkM_spinel_range (hin n (by simp))) hxs)]
   simp only [RecFn.program, SpinelSem.runTop, f.codegen_topDefOk hwf, ↓reduceIte]
   rw [h]
   exact ⟨by simp [SpinelSem.St.stdout, hout, st0], msg, rfl⟩

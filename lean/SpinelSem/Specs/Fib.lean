@@ -190,7 +190,11 @@ theorem fib_rb_spinel_overflow (n : Nat) (h1 : 93 ≤ n) (h2 : (n : Int) ≤ int
   simp only [denoteTop_expr, denote_puts, denoteArgs_cons, denote_call, denoteArgs_nil, denote_int,
     hlit, liftE_ok, bindO_ok, hst', bindO_error]
   simp [toRunResult, RunResult.adjust, spinelPromotion, St.stdout, hout, Program.hasWhile, TopStmt.hasWhile,
-    Fib.fib, Expr.hasWhile, Expr.hasWhileList]
+    Fib.fib, Expr.hasWhile, Expr.hasWhileList, Program.hasBigLit, TopStmt.hasBigLit, Expr.hasBigLit, Expr.hasBigLitList,
+    inInt64, int64Min, int64Max]
+  have h2' : ((93 + d : Nat) : Int) ≤ 9223372036854775807 := hmax ▸ h2
+  push_cast at h2'
+  exact ⟨decide_eq_true (by omega), decide_eq_true h2'⟩
 
 /-- **fib.rb をそのまま実行すると、どちらのモードでも `6765` を1行出力して正常終了する**（新しい土台から）。 -/
 theorem fib_rb_program (m : IntMode) :

@@ -10,7 +10,7 @@ namespace SpinelSem.DSL
 生成したプログラムは `while` を含まないので、後処理は何もしない（`runProgram_of_noWhile`）。
 -/
 
-open SpinelSem (Expr)
+open SpinelSem (Expr inInt64 int64Min int64Max)
 
 mutual
 theorem IExpr.toExpr_noWhile {r : Expr} (hr : r.hasWhile = false) :
@@ -139,5 +139,108 @@ theorem GenFn.codegen_noProcRet (f : GenFn) : f.codegen.body.hasProcRet = false 
 theorem GenFn.codegen_rest (f : GenFn) : f.codegen.rest = none := rfl
 
 theorem RecFn.codegen_rest (f : RecFn) : f.codegen.rest = none := rfl
+
+/-! ## int64 の外のリテラルを含まない
+
+Spinel モードの `spinelPromotion` は、int64 の外の整数リテラル（Bignum）を含むプログラムの RangeError も意味論の対象外にする
+（docs/decisions/2026-12-18-bignum.md）。本体のリテラルと入力が int64 に収まれば、生成したプログラムはそうしたリテラルを含まない。 -/
+
+mutual
+theorem IExpr.toExpr_noBig {r : Expr} (hr : r.hasBigLit = false) :
+    (e : IExpr) → (∀ n ∈ e.lits, inInt64 n = true) → (e.toExpr r).hasBigLit = false
+  | .lit n, h => by simp [IExpr.toExpr, Expr.hasBigLit, h n (by simp [IExpr.lits])]
+  | .var _, _ => rfl
+  | .add a b, h | .sub a b, h | .mul a b, h => by
+    simp only [IExpr.lits, List.mem_append] at h
+    simp [IExpr.toExpr, Expr.hasBigLit, a.toExpr_noBig hr (fun n hn => h n (.inl hn)),
+      b.toExpr_noBig hr (fun n hn => h n (.inr hn))]
+  | .ite c t e, h => by
+    simp only [IExpr.lits, List.mem_append] at h
+    simp [IExpr.toExpr, Expr.hasBigLit, c.toExpr_noBig hr (fun n hn => h n (.inl (.inl hn))),
+      t.toExpr_noBig hr (fun n hn => h n (.inl (.inr hn))), e.toExpr_noBig hr (fun n hn => h n (.inr hn))]
+  | .recur, _ => hr
+
+theorem BExpr.toExpr_noBig {r : Expr} (hr : r.hasBigLit = false) :
+    (c : BExpr) → (∀ n ∈ c.lits, inInt64 n = true) → (c.toExpr r).hasBigLit = false
+  | .lt a b, h | .le a b, h | .eq a b, h => by
+    simp only [BExpr.lits, List.mem_append] at h
+    simp [BExpr.toExpr, Expr.hasBigLit, a.toExpr_noBig hr (fun n hn => h n (.inl hn)),
+      b.toExpr_noBig hr (fun n hn => h n (.inr hn))]
+end
+
+theorem hasBigLitList_map_int (xs : List Int) (h : ∀ x ∈ xs, inInt64 x = true) :
+    Expr.hasBigLitList (xs.map Expr.int) = false := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    simp [Expr.hasBigLitList, Expr.hasBigLit, h x (by simp), ih (fun y hy => h y (by simp [hy]))]
+
+theorem hasBigLitList_map_nil (as : List IExpr) (h : ∀ n ∈ as.flatMap IExpr.lits, inInt64 n = true) :
+    Expr.hasBigLitList (as.map (·.toExpr .nil)) = false := by
+  induction as with
+  | nil => rfl
+  | cons a as ih =>
+    simp only [List.flatMap_cons, List.mem_append] at h
+    simp [Expr.hasBigLitList, ih (fun n hn => h n (.inr hn)), a.toExpr_noBig (r := .nil) rfl (fun n hn => h n (.inl hn))]
+
+theorem RecFn.program_noBig (f : RecFn) (hl : f.LitsInRange) (n : Nat) (xs : List Int)
+    (hn : inInt64 n = true) (hxs : ∀ x ∈ xs, inInt64 x = true) :
+    Program.hasBigLit (f.program n xs) = false := by
+  unfold RecFn.LitsInRange at hl
+  simp only [List.mem_append] at hl
+  have hr : f.recCall.hasBigLit = false := by
+    simp [RecFn.recCall, Expr.hasBigLit, Expr.hasBigLitList, inInt64, int64Min, int64Max,
+      hasBigLitList_map_nil f.recArgs (fun n hn => hl n (.inr hn))]
+  have hb := f.base.toExpr_noBig (r := .nil) rfl (fun n hn => hl n (.inl (.inl hn)))
+  have hs := f.step.toExpr_noBig hr (fun n hn => hl n (.inl (.inr hn)))
+  have hi : ∀ x ∈ ((n : Int) :: xs), inInt64 x = true := by
+    intro x hx
+    simp only [List.mem_cons] at hx
+    rcases hx with rfl | hx
+    · exact hn
+    · exact hxs x hx
+  have hn2 : (n : Int) ≤ 9223372036854775807 := by
+    simp only [inInt64, int64Min, int64Max, Bool.and_eq_true] at hn
+    exact of_decide_eq_true hn.2
+  simp [Program.hasBigLit, RecFn.program, RecFn.codegen, TopStmt.hasBigLit, Expr.hasBigLit,
+    Expr.hasBigLitList, hb, hs, inInt64, int64Min, int64Max, hasBigLitList_map_int xs hxs, hn2]
+
+mutual
+theorem GExpr.toExpr_noBig (fn : String) :
+    (e : GExpr) → (∀ n ∈ e.lits, inInt64 n = true) → (e.toExpr fn).hasBigLit = false
+  | .lit n, h => by simp [GExpr.toExpr, Expr.hasBigLit, h n (by simp [GExpr.lits])]
+  | .var _, _ => rfl
+  | .add a b, h | .sub a b, h | .mul a b, h | .div a b, h | .mod a b, h => by
+    simp only [GExpr.lits, List.mem_append] at h
+    simp [GExpr.toExpr, Expr.hasBigLit, a.toExpr_noBig fn (fun n hn => h n (.inl hn)),
+      b.toExpr_noBig fn (fun n hn => h n (.inr hn))]
+  | .ite c t e, h => by
+    simp only [GExpr.lits, List.mem_append] at h
+    simp [GExpr.toExpr, Expr.hasBigLit, c.toExpr_noBig fn (fun n hn => h n (.inl (.inl hn))),
+      t.toExpr_noBig fn (fun n hn => h n (.inl (.inr hn))), e.toExpr_noBig fn (fun n hn => h n (.inr hn))]
+  | .call as, h => by
+    simp only [GExpr.lits] at h
+    simp [GExpr.toExpr, Expr.hasBigLit, as.toExprs_noBig fn h]
+
+theorem GCond.toExpr_noBig (fn : String) :
+    (c : GCond) → (∀ n ∈ c.lits, inInt64 n = true) → (c.toExpr fn).hasBigLit = false
+  | .lt a b, h | .le a b, h | .eq a b, h => by
+    simp only [GCond.lits, List.mem_append] at h
+    simp [GCond.toExpr, Expr.hasBigLit, a.toExpr_noBig fn (fun n hn => h n (.inl hn)),
+      b.toExpr_noBig fn (fun n hn => h n (.inr hn))]
+
+theorem GArgs.toExprs_noBig (fn : String) :
+    (as : GArgs) → (∀ n ∈ as.lits, inInt64 n = true) → Expr.hasBigLitList (as.toExprs fn) = false
+  | .nil, _ => rfl
+  | .cons a as, h => by
+    simp only [GArgs.lits, List.mem_append] at h
+    simp [GArgs.toExprs, Expr.hasBigLitList, a.toExpr_noBig fn (fun n hn => h n (.inl hn)),
+      as.toExprs_noBig fn (fun n hn => h n (.inr hn))]
+end
+
+theorem GenFn.program_noBig (f : GenFn) (hl : f.LitsInRange) (xs : List Int) (hxs : ∀ x ∈ xs, inInt64 x = true) :
+    Program.hasBigLit (f.program xs) = false := by
+  simp [Program.hasBigLit, GenFn.program, GenFn.codegen, TopStmt.hasBigLit, Expr.hasBigLit,
+    Expr.hasBigLitList, f.body.toExpr_noBig _ hl, hasBigLitList_map_int _ hxs]
 
 end SpinelSem.DSL

@@ -8,10 +8,10 @@ int:
   rule: |
     \frac{}{\langle n, \sigma \rangle \ev_{k+1} (\fn{evalLit}_{\mu}(n), \sigma)}
   en: >-
-    In CRuby mode the value is \(n\). In Spinel mode a literal outside \([-2^{63}, 2^{63})\) is outside the semantics,
-    because Spinel turns it into a Bignum.
+    The value is \(n\) in both modes. In Spinel mode a literal outside \([-2^{63}, 2^{63})\) is a Bignum, as Spinel makes it;
+    arithmetic with such an operand is not checked against int64.
   ja: >-
-    CRuby モードでは値は \(n\) です。Spinel モードでは \([-2^{63}, 2^{63})\) の外のリテラルは意味論の対象外です（Spinel は Bignum にするため）。
+    どちらのモードでも値は \(n\) です。Spinel モードの \([-2^{63}, 2^{63})\) の外のリテラルは、Spinel と同じく Bignum で、それを含む演算は int64 の検査をしません。
 bool:
   rule: |
     \frac{}{\langle b, \sigma \rangle \ev_{k+1} (\ok\ b, \sigma)}

@@ -64,13 +64,13 @@ chapters:
       imaginary-literal ::= ( digits | float-literal | rational-literal ) 'i'
     text:
       en: >-
-        An integer literal is read as [e:int] with its exact value. In Spinel mode a literal outside the 64-bit range is outside the
-        semantics, because Spinel turns it into a Bignum. A Float literal keeps its decimal digits, [e:float] `m e` meaning
+        An integer literal is read as [e:int] with its exact value. In Spinel mode a literal outside the 64-bit range is a Bignum,
+        as in Spinel; so is `a ** b` or `a << b` of two literals whose result leaves the range, which is read as that literal. A Float literal keeps its decimal digits, [e:float] `m e` meaning
         \(m \times 10^{e}\); the evaluator rounds it correctly to a double. A minus sign in front of a literal is the unary minus
         [e:neg]. Rational and imaginary literals become calls of `Rational` and `Complex`.
       ja: >-
-        Integer のリテラルは値そのままの [e:int] に読みます。Spinel モードでは 64 ビットを超えるリテラルは意味論の対象外です（Spinel は
-        Bignum にするため）。Float のリテラルは10進の表記を保ち、[e:float] `m e` は \(m \times 10^{e}\) を表します。倍精度への丸めは
+        Integer のリテラルは値そのままの [e:int] に読みます。Spinel モードでも 64 ビットを超えるリテラルは Spinel と同じく Bignum です。
+        リテラルどうしの `a ** b`・`a << b` で結果が 64 ビットを超えるものも、Spinel と同じく Bignum で、その値のリテラルに読みます。Float のリテラルは10進の表記を保ち、[e:float] `m e` は \(m \times 10^{e}\) を表します。倍精度への丸めは
         評価器が正しく行います。リテラルの前のマイナスは単項マイナス [e:neg] です。有理数と虚数のリテラルは `Rational`・`Complex` の
         呼び出しになります。
     reads:
@@ -743,10 +743,10 @@ chapters:
     en: >-
       Ruby that falls outside these forms is reported with its line number by `bin/spinelean check` (with a suggested rewrite
       when one is known). Notable gaps: `case/in` pattern matching, `catch`/`throw`, `method(:name)`, keyword parameters,
-      `require`, threads and fibers, files and other I/O besides standard output, and Bignum arithmetic in Spinel mode. The
+      `require`, threads and fibers, and files and other I/O besides standard output. The
       coverage page tracks the gaps one by one.
     ja: >-
       これらの形の外の Ruby は、`bin/spinelean check` が行番号つきで知らせます（書き換えの案があれば添える）。主な未対応は、
-      `case/in` のパターンマッチ・`catch`/`throw`・`method(:name)`・キーワード引数・`require`・スレッドとファイバー・標準出力以外の入出力・
-      Spinel モードの多倍長整数です。対応状況のページで1つずつ追っています。
+      `case/in` のパターンマッチ・`catch`/`throw`・`method(:name)`・キーワード引数・`require`・スレッドとファイバー・標準出力以外の入出力
+      です。対応状況のページで1つずつ追っています。
   sections: []

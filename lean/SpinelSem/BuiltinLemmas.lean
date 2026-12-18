@@ -26,7 +26,7 @@ variable {m : IntMode}
 
 /-- `n.abs`（結果が範囲に収まるとき）。 -/
 theorem evalSend_abs {n : Int} (h : Fits m (n.natAbs : Int)) :
-    evalSend m (.int n) "abs" [] = .ok (.int (n.natAbs : Int)) := check_of_fits h "abs"
+    evalSend m (.int n) "abs" [] = .ok (.int (n.natAbs : Int)) := checkArgs_of_fits h "abs" _
 
 /-- `even?` と `odd?` はちょうど一方が真（負の数でも。Ruby の `%` と Lean の `%` はどちらも 0 か 1 を返す）。 -/
 theorem even_odd_exclusive (n : Int) : (n % 2 == 0) = !(n % 2 == 1) := by

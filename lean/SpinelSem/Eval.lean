@@ -390,6 +390,14 @@ def IntMode.check (mode : IntMode) (opName : String) (n : Int) : Except Error Va
     if inInt64 n then .ok (.int n)
     else .error (.exc "RangeError" s!"integer overflow in {opName}")
 
+/-- 被演算子 `args` を見てから検査する（docs/decisions/2026-12-18-bignum.md）。int64 の外の被演算子（Bignum）を含む演算は、
+Spinel も CRuby と同じく多倍長で計算するので検査しない。被演算子がすべて int64 に収まるときだけ `check` と同じ。
+モードで先に分ける（カーネルがモードの決まらない式で被演算子の範囲を計算しないように）。 -/
+def IntMode.checkArgs (mode : IntMode) (opName : String) (args : List Int) (n : Int) : Except Error Value :=
+  match mode with
+  | .cruby => .ok (.int n)
+  | .spinel => if args.all inInt64 then IntMode.spinel.check opName n else .ok (.int n)
+
 /-! ## sum（docs/decisions/2026-12-01-map-select-sum.md）
 
 `sum` は初期値（なければ 0）に要素を左から順に `+` で足す。Spinel も1つずつ足して、途中であふれたら RangeError（2026-12-01 に確認）。
@@ -441,7 +449,7 @@ Integer の途中の和に Float が来たら、そこから先は Kahan-Babuska
 def sumInts (mode : IntMode) : Value → List Value → Except Error Value
   | .int acc, [] => .ok (.int acc)
   | .int acc, .int x :: xs =>
-    match mode.check "+" (acc + x) with
+    match mode.checkArgs "+" [acc, x] (acc + x) with
     | .ok v => sumInts mode v xs
     | .error e => .error e
   | .int acc, .float x :: xs => kbSum (intToFloat acc) (.float x :: xs)
@@ -642,22 +650,23 @@ def rangeCountE (mode : IntMode) (a b : Int) (x : Bool) : Except Error Value :=
 def rangeMin (a b : Int) (x : Bool) : Value := if rangeSize a b x = 0 then .nil else .int a
 def rangeMax (a b : Int) (x : Bool) : Value := if rangeSize a b x = 0 then .nil else .int (if x then b - 1 else b)
 
-/-- 整数リテラル。Spinel モードで int64 の範囲外なら意味論の対象外。 -/
+/-- 整数リテラル。int64 の範囲外のリテラルは、Spinel モードでも Bignum（多倍長の値）になる
+（docs/decisions/2026-12-18-bignum.md。それまでは Spinel モードの意味論の対象外だった）。
+どちらのモードも同じ値だが、モードで場合分けしておく。モードが変数のときに Lean の型検査（kernel・whnf）がリテラルの先の
+プログラムまで評価を進めて重くなるのを、ここで止めるため（場合分けをやめると Specs のいくつかの証明が時間切れになった）。 -/
 def evalLit (mode : IntMode) (n : Int) : Except Error Value :=
   match mode with
   | .cruby => .ok (.int n)
-  | .spinel =>
-    if inInt64 n then .ok (.int n)
-    else .error (.outOfModel "integer literal outside int64 (Spinel makes it a Bignum)")
+  | .spinel => .ok (.int n)
 
 /-- Integer 同士の二項演算。`/` と `%` は Ruby と同じく床除算（Lean の `Int.fdiv` / `Int.fmod`）。 -/
 def intBinOp (mode : IntMode) (op : BinOp) (a b : Int) : Except Error Value :=
   match op with
-  | .add => mode.check "+" (a + b)
-  | .sub => mode.check "-" (a - b)
-  | .mul => mode.check "*" (a * b)
-  | .div => if b = 0 then .error (.exc "ZeroDivisionError" "divided by 0") else mode.check "/" (a.fdiv b)
-  | .mod => if b = 0 then .error (.exc "ZeroDivisionError" "divided by 0") else mode.check "%" (a.fmod b)
+  | .add => mode.checkArgs "+" [a, b] (a + b)
+  | .sub => mode.checkArgs "-" [a, b] (a - b)
+  | .mul => mode.checkArgs "*" [a, b] (a * b)
+  | .div => if b = 0 then .error (.exc "ZeroDivisionError" "divided by 0") else mode.checkArgs "/" [a, b] (a.fdiv b)
+  | .mod => if b = 0 then .error (.exc "ZeroDivisionError" "divided by 0") else mode.checkArgs "%" [a, b] (a.fmod b)
   | .lt => .ok (.bool (decide (a < b)))
   | .le => .ok (.bool (decide (a ≤ b)))
   | .gt => .ok (.bool (decide (a > b)))
@@ -900,7 +909,7 @@ def evalBinOp (mode : IntMode) (op : BinOp) : Value → Value → Except Error V
       | _ => .error (.exc "NoMethodError" s!"undefined method '{op.name}' for an instance of {v.className}")
 
 def evalNeg (mode : IntMode) : Value → Except Error Value
-  | .int a => mode.check "-@" (-a)
+  | .int a => mode.checkArgs "-@" [a] (-a)
   | .float a => .ok (.float (-a))
   -- String#-@（2026-12-05）: 凍結して重複をなくした同じ内容の文字列。意味論の文字列は書き換えのない値なので、そのまま返す
   | .str s => .ok (.str s)
@@ -2313,8 +2322,8 @@ RangeError（0 でない n を 64 桁以上ずらすと必ずあふれるので�
 （CRuby は幅が大きすぎると NoMemoryError になるが、意味論はメモリの上限を持たない）。 -/
 def intShiftE (mode : IntMode) (op : String) (n k : Int) : Except Error Value :=
   if k ≤ 0 then .ok (.int (intShift n k))
-  else if mode = .spinel ∧ n ≠ 0 ∧ 64 ≤ k then .error (.exc "RangeError" s!"integer overflow in {op}")
-  else mode.check op (intShift n k)
+  else if mode = .spinel ∧ inInt64 n ∧ n ≠ 0 ∧ 64 ≤ k then .error (.exc "RangeError" s!"integer overflow in {op}")
+  else mode.checkArgs op [n] (intShift n k)
 
 /-! Integer#[] の2引数と Range（docs/decisions/2026-12-12-hash-bang-dig.md）。CRuby 4.0.4 の numeric.c の `int_aref2`・`int_aref1`。 -/
 
@@ -2389,9 +2398,9 @@ def intPowE (mode : IntMode) (n e : Int) : Except Error Value :=
   if e < 0 then .error (.outOfModel "Integer#** with a negative exponent (Rational) is not in the semantics")
   else if n = 0 ∨ n = 1 then .ok (.int (n ^ e.toNat))
   else if n = -1 then .ok (.int (if e % 2 = 0 then 1 else -1))
-  else if mode = .spinel ∧ 64 ≤ e then .error (.exc "RangeError" "integer overflow in **")
+  else if mode = .spinel ∧ inInt64 n ∧ inInt64 e ∧ 64 ≤ e then .error (.exc "RangeError" "integer overflow in **")
   else if 2 ^ 20 < intBitLength n * e.toNat then .error (.outOfModel "Integer#** whose result is too large")
-  else mode.check "**" (n ^ e.toNat)
+  else mode.checkArgs "**" [n, e] (n ^ e.toNat)
 
 /-- `b ^ e mod m`（m は 1 以上）を2乗を重ねて計算する。`fuel` は e の桁を1つずつ落とす回数の上限。 -/
 def natPowModAux : Nat → Nat → Nat → Nat → Nat → Nat
@@ -2570,12 +2579,12 @@ def intSendMore (mode : IntMode) (n : Int) : String → List Value → Except Er
   | "integer?", [] => .ok (.bool true)
   | "finite?", [] => .ok (.bool true)
   | "infinite?", [] => .ok .nil
-  | "succ", [] => mode.check "+" (n + 1)
-  | "pred", [] => mode.check "-" (n - 1)
+  | "succ", [] => mode.checkArgs "+" [n] (n + 1)
+  | "pred", [] => mode.checkArgs "-" [n] (n - 1)
   | "div", [.int b] => intBinOp mode .div n b
   | "modulo", [w] => evalBinOp mode .mod (.int n) w
-  | "remainder", [.int b] => if b = 0 then .error (.exc "ZeroDivisionError" "divided by 0") else mode.check "%" (n.tmod b)
-  | "ceildiv", [.int b] => if b = 0 then .error (.exc "ZeroDivisionError" "divided by 0") else mode.check "/" (-((-n).fdiv b))
+  | "remainder", [.int b] => if b = 0 then .error (.exc "ZeroDivisionError" "divided by 0") else mode.checkArgs "%" [n, b] (n.tmod b)
+  | "ceildiv", [.int b] => if b = 0 then .error (.exc "ZeroDivisionError" "divided by 0") else mode.checkArgs "/" [n, b] (-((-n).fdiv b))
   -- ビット演算（docs/decisions/2026-12-11-int-bits.md、`IntBitOps.lean`）
   | "&", [.int b] => .ok (.int (intAnd n b))
   | "|", [.int b] => .ok (.int (intOr n b))
@@ -2595,14 +2604,14 @@ def intSendMore (mode : IntMode) (n : Int) : String → List Value → Except Er
   | "anybits?", [.int b] => .ok (.bool (intAnd n b != 0))
   | "nobits?", [.int b] => .ok (.bool (intAnd n b == 0))
   -- docs/decisions/2026-12-13-int-more.md
-  | "magnitude", [] => mode.check "abs" (n.natAbs : Int)
-  | "next", [] => mode.check "+" (n + 1)
+  | "magnitude", [] => mode.checkArgs "abs" [n] (n.natAbs : Int)
+  | "next", [] => mode.checkArgs "+" [n] (n + 1)
   | "ord", [] | "to_i", [] | "to_int", [] | "numerator", [] | "real", [] | "conj", [] | "conjugate", [] => .ok (.int n)
   | "denominator", [] => .ok (.int 1)
   | "imag", [] | "imaginary", [] => .ok (.int 0)
   | "real?", [] => .ok (.bool true)
   | "angle", [] | "arg", [] | "phase", [] => .ok (if n < 0 then .float floatPi else .int 0)
-  | "abs2", [] => mode.check "*" (n * n)
+  | "abs2", [] => mode.checkArgs "*" [n] (n * n)
   -- CRuby の Fixnum（-2^62 以上 2^62 未満）は 8、Bignum は |n| を表すのに要るバイトの数
   | "size", [] => .ok (.int (if -2 ^ 62 ≤ n ∧ n < 2 ^ 62 then 8 else ((intBitLength n.natAbs + 7) / 8 : Nat)))
   | "eql?", [w] => .ok (.bool (match w with | .int m => decide (n = m) | _ => false))
@@ -3685,7 +3694,7 @@ def evalSend (mode : IntMode) : Value → String → List Value → Except Error
   | .int n, "even?", [] => .ok (.bool (n % 2 == 0))
   | .int n, "odd?", [] => .ok (.bool (n % 2 == 1))
   | .int n, "zero?", [] => .ok (.bool (n == 0))
-  | .int n, "abs", [] => mode.check "abs" (n.natAbs : Int)
+  | .int n, "abs", [] => mode.checkArgs "abs" [n] (n.natAbs : Int)
   | .int n, "chr", [] => intChr n
   | .str s, "ord", [] => match s.toList with
     | c :: _ => .ok (.int c.toNat)
@@ -13537,15 +13546,77 @@ def TopStmt.hasWhile : TopStmt → Bool
 
 def Program.hasWhile (p : Program) : Bool := p.any TopStmt.hasWhile
 
+/-- `when` のパターンが int64 の外の整数リテラルを含むか。 -/
+def CasePat.isBig : CasePat → Bool
+  | .int n => !inInt64 n
+  | .range lo hi _ => !inInt64 lo || !inInt64 hi
+  | .frange lo hi _ => (match lo with | .int n => !inInt64 n | _ => false) || (match hi with | .int n => !inInt64 n | _ => false)
+  | .str _ | .sym _ => false
+
+mutual
+/-- 式が int64 の外の整数リテラル（Spinel では Bignum）を含むか（docs/decisions/2026-12-18-bignum.md）。 -/
+def Expr.hasBigLit : Expr → Bool
+  | .int n => !inInt64 n
+  | .bool _ | .nil | .var _ | .str _ | .self | .ivar _ | .float _ _ => false
+  | .assign _ e | .neg e | .ivarSet _ e => e.hasBigLit
+  | .binop _ a b | .opCall _ a b | .seq a b => a.hasBigLit || b.hasBigLit
+  | .ite c t e => c.hasBigLit || t.hasBigLit || e.hasBigLit
+  | .call _ args | .puts args | .interp args | .new _ args | .arr args | .yield args | .hash args | .pOut args | .printOut args => Expr.hasBigLitList args
+  | .send r _ args => r.hasBigLit || Expr.hasBigLitList args
+  | .whileLoop c body | .doWhile c body => c.hasBigLit || body.hasBigLit
+  | .sendBlock r _ args _ _ body => r.hasBigLit || Expr.hasBigLitList args || body.hasBigLit
+  | .callBlock _ args _ _ body => Expr.hasBigLitList args || body.hasBigLit
+  | .blockGiven => false
+  | .next e | .brk e | .ret e => e.hasBigLit
+  | .cvar _ => false
+  | .cassign _ e => e.hasBigLit
+  | .procLit _ _ _ body => body.hasBigLit
+  | .callProc _ args pe => Expr.hasBigLitList args || pe.hasBigLit
+  | .sendProc r _ args pe => r.hasBigLit || Expr.hasBigLitList args || pe.hasBigLit
+  | .andOp a b | .orOp a b => a.hasBigLit || b.hasBigLit
+  | .notOp e => e.hasBigLit
+  | .caseWhen sub pats bodies => sub.hasBigLit || pats.any (·.any CasePat.isBig) || Expr.hasBigLitList bodies
+  | .range a b _ => a.hasBigLit || b.hasBigLit
+  | .sym _ | .const _ => false
+  | .constSet _ e => e.hasBigLit
+  | .masgn _ args => Expr.hasBigLitList args
+  | .isA e _ | .raiseC _ e | .raiseV e => e.hasBigLit
+  | .rescue b _ hs => b.hasBigLit || Expr.hasBigLitList hs
+  | .ensure b e => b.hasBigLit || e.hasBigLit
+  | .rescueEx b _ hs e _ => b.hasBigLit || Expr.hasBigLitList hs || e.hasBigLit
+  | .retry => false
+
+def Expr.hasBigLitList : List Expr → Bool
+  | [] => false
+  | e :: es => e.hasBigLit || Expr.hasBigLitList es
+end
+
+def ClassMember.hasBigLit : ClassMember → Bool
+  | .defn m => m.body.hasBigLit
+  | .reader _ => false
+  | .writer _ => false
+
+def TopStmt.hasBigLit : TopStmt → Bool
+  | .defn m => m.body.hasBigLit
+  | .expr e => e.hasBigLit
+  | .classDef cd => cd.members.any ClassMember.hasBigLit
+
+def Program.hasBigLit (p : Program) : Bool := p.any TopStmt.hasBigLit
+
 /-- Spinel の既定のモードは、`while` の中で `x = x * y` のように増えていくローカル変数を
 自動で Bignum にする（README の Integer overflow の節。判定は静的解析で、その変数から代入された変数や
 メソッドの戻り値にも広がる）。この意味論は Bignum を持たず、どの変数が昇格するかも定めないので、
 **Spinel モードで `while` を含むプログラムが整数のオーバーフローを起こしたら意味論の対象外** にする
-（docs/decisions/2026-11-30-while.md）。範囲に収まる計算は昇格してもしなくても同じ結果になる。 -/
+（docs/decisions/2026-11-30-while.md）。範囲に収まる計算は昇格してもしなくても同じ結果になる。
+同じく、int64 の外の整数リテラル（Bignum）を含むプログラムでは、Spinel が値の型を静的に Bignum にして、範囲に収まる値どうしの
+演算でも RangeError にしないことがある（`x = 2**100; x = 3; x * 2**62` など）ので、Spinel モードの RangeError は意味論の対象外にする
+（docs/decisions/2026-12-18-bignum.md）。 -/
 def spinelPromotion (mode : IntMode) (p : Program) : Error → Error
   | .exc "RangeError" msg r =>
     if mode = .spinel ∧ p.hasWhile = true then
       .outOfModel s!"integer overflow in a program with while ({msg}); Spinel may promote the local to a Bignum"
+    else if mode = .spinel ∧ p.hasBigLit = true then
+      .outOfModel s!"RangeError in a program with a Bignum literal ({msg}); Spinel may type the value as a Bignum"
     else .exc "RangeError" msg r
   | e => e
 
@@ -13580,19 +13651,21 @@ def RunResult.adjust (mode : IntMode) (p : Program) (r : RunResult) : RunResult 
 def runProgram (mode : IntMode) (fuel : Nat) (p : Program) : RunResult :=
   (runProgramRaw mode fuel p).adjust mode p
 
-/-- `while` を含まないプログラムでは、`runProgram` は `runTop` の結果そのもの。 -/
+/-- `while` を含まないプログラムでは、`runProgram` は `runTop` の結果に、失敗のときだけ `spinelPromotion` を当てたもの。 -/
 theorem runProgram_of_noWhile {p : Program} (h : p.hasWhile = false) (mode : IntMode) (fuel : Nat) :
     runProgram mode fuel p =
       match runTop mode fuel [] p { env := [], out := [] } with
       | (.ok (), st) => { stdout := st.stdout, error := none }
-      | (.error e, st) => { stdout := st.stdout, error := some e } := by
-  have hs : ∀ e, spinelPromotion mode p e = e := by
-    intro e
-    unfold spinelPromotion
-    split
-    · simp [h]
-    · rfl
+      | (.error e, st) => { stdout := st.stdout, error := some (spinelPromotion mode p e) } := by
   unfold runProgram runProgramRaw RunResult.adjust
-  split <;> simp [hs, h]
+  split <;> simp [h]
+
+/-- `while` も int64 の外の整数リテラルも含まないプログラムでは、`spinelPromotion` は何もしない。 -/
+theorem spinelPromotion_of_noBig {p : Program} (h : p.hasWhile = false) (hb : p.hasBigLit = false)
+    (mode : IntMode) (e : Error) : spinelPromotion mode p e = e := by
+  unfold spinelPromotion
+  split
+  · simp [h, hb]
+  · rfl
 
 end SpinelSem

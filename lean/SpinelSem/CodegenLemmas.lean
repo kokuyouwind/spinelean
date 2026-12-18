@@ -37,11 +37,18 @@ theorem check_of_chkM {m : IntMode} {n v : Int} (h : chkM m n = some v) (op : St
   · exact h
   · obtain ⟨h1, rfl⟩ := h; simp [h1]
 
+theorem checkArgs_of_chkM {m : IntMode} {n v : Int} (h : chkM m n = some v) (op : String) (args : List Int) :
+    m.checkArgs op args n = .ok (.int v) := by
+  cases m
+  · exact check_of_chkM h op
+  · show (if args.all inInt64 = true then _ else _) = _
+    split
+    · exact check_of_chkM h op
+    · rw [chkM_some h]
+
 theorem evalLit_of_chkM {m : IntMode} {n v : Int} (h : chkM m n = some v) :
     evalLit m n = .ok (.int v) := by
-  cases m <;> simp [chkM, chk, evalLit] at h ⊢
-  · exact h
-  · obtain ⟨h1, rfl⟩ := h; simp [h1]
+  rw [chkM_some h]; cases m <;> rfl
 
 mutual
 theorem IExpr.denoteM_spinel (ρ : Env) (r : Int) :
@@ -107,7 +114,7 @@ theorem IExpr.eval_toExpr (m : IntMode) (ms : Methods) (st : St) (ρ : Env) (r :
     refine ⟨max Na Nb + 1, fun fuel hf => ?_⟩
     obtain ⟨k, rfl⟩ : ∃ k, fuel = k + 1 := ⟨fuel - 1, by omega⟩
     simp only [IExpr.toExpr, eval, hNa k (by omega), hNb k (by omega)]
-    simp [SpinelSem.binopO, liftE, evalBinOp, intBinOp, check_of_chkM hv]
+    simp [SpinelSem.binopO, liftE, evalBinOp, intBinOp, checkArgs_of_chkM hv]
   | .sub a b, v, hρ, hr, hv => by
     simp only [IExpr.denoteM, bind, Option.bind_eq_some_iff] at hv
     obtain ⟨va, ha, vb, hb, hv⟩ := hv
@@ -118,7 +125,7 @@ theorem IExpr.eval_toExpr (m : IntMode) (ms : Methods) (st : St) (ρ : Env) (r :
     refine ⟨max Na Nb + 1, fun fuel hf => ?_⟩
     obtain ⟨k, rfl⟩ : ∃ k, fuel = k + 1 := ⟨fuel - 1, by omega⟩
     simp only [IExpr.toExpr, eval, hNa k (by omega), hNb k (by omega)]
-    simp [SpinelSem.binopO, liftE, evalBinOp, intBinOp, check_of_chkM hv]
+    simp [SpinelSem.binopO, liftE, evalBinOp, intBinOp, checkArgs_of_chkM hv]
   | .mul a b, v, hρ, hr, hv => by
     simp only [IExpr.denoteM, bind, Option.bind_eq_some_iff] at hv
     obtain ⟨va, ha, vb, hb, hv⟩ := hv
@@ -129,7 +136,7 @@ theorem IExpr.eval_toExpr (m : IntMode) (ms : Methods) (st : St) (ρ : Env) (r :
     refine ⟨max Na Nb + 1, fun fuel hf => ?_⟩
     obtain ⟨k, rfl⟩ : ∃ k, fuel = k + 1 := ⟨fuel - 1, by omega⟩
     simp only [IExpr.toExpr, eval, hNa k (by omega), hNb k (by omega)]
-    simp [SpinelSem.binopO, liftE, evalBinOp, intBinOp, check_of_chkM hv]
+    simp [SpinelSem.binopO, liftE, evalBinOp, intBinOp, checkArgs_of_chkM hv]
   | .ite c t e, v, hρ, hr, hv => by
     simp only [IExpr.denoteM, bind, Option.bind_eq_some_iff] at hv
     obtain ⟨bc, hc, hv⟩ := hv

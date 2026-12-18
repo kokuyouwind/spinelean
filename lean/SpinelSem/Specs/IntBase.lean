@@ -236,7 +236,7 @@ theorem int_to_s_call (b : Nat) (hb : 2 ≤ b) (hb' : b ≤ 36) (n : Int) (k : N
   have h0 : Fits c.mode 0 := fits_small (by omega) (by omega)
   by_cases hn : n < 0
   · have hneg : evalNeg c.mode (.int n) = .ok (.int (n.natAbs : Int)) := by
-      simp only [evalNeg]; rw [show -n = (n.natAbs : Int) by omega]; exact check_of_fits hm _
+      simp only [evalNeg]; rw [show -n = (n.natAbs : Int) by omega]; exact checkArgs_of_fits hm _ _
     have hc := nat_to_s_call b hb hb' n.natAbs k (by omega) c hm { st with env := [("n", .int n), ("base", .int b)] }
     simp [rubym, IntBase.Code.«int_to_s», hp, hn, lit_run h0, neg, hneg, hc, intToS]
   · obtain ⟨n, rfl⟩ : ∃ n' : Nat, n = n' := ⟨n.toNat, by omega⟩
@@ -530,7 +530,7 @@ theorem str_to_i_call (b : Nat) (hb : 2 ≤ b) (hb' : b ≤ 36) (s : String) (k 
   have hneg : ∀ v : Nat, v ≤ readVal b sp.2 → evalNeg c.mode (.int (v : Int)) = .ok (.int (-(v : Int))) := by
     intro v hv
     simp only [evalNeg]
-    apply check_of_fits
+    apply checkArgs_of_fits
     rcases hm with h | ⟨h, _⟩
     · exact .inl h
     · have h' : readVal b sp.2 ≤ 9223372036854775807 := h

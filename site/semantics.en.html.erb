@@ -73,7 +73,7 @@ r \in \mathit{Outcome}\ \alpha & = & (\ok\ \alpha + \err\ \mathit{Error}) \times
 <p>A state \(\sigma\) consists of the local variable environment \(\rho\), the output strings \(o\) (in reverse order), the heap \(h\), and the stack \(F\) of caller environments saved while a block is passed to a method. A reference \(\mathsf{ref}(C, a)\) points to an object stored at heap address \(a\), such as an Array, a Hash, a Proc or a mutable String.</p>
 <p>Truthiness is Ruby's: \(\fn{truthy}(v) \iff v \notin \{\kw{false}, \kw{nil}\}\) (theorem <code>Value.truthy_eq_false_iff</code>).
 <b>Outside the semantics</b>, \(\mathsf{outOfModel}\), marks programs whose behavior the semantics deliberately does not guess; differential testing classifies them separately.
-Examples: an integer literal outside int64 in Spinel mode (Spinel makes it a Bignum, and this semantics has no Bignum), and <code>puts</code> of a value object (the output contains an address).</p>
+Examples: <code>Float#round</code> with negative digits in Spinel mode (Spinel computes it in double arithmetic), and <code>puts</code> of a value object (the output contains an address).</p>
 </section>
 
 <section id="operational">
@@ -253,6 +253,7 @@ r.1 \ne \err\ \mathsf{outOfFuel} \implies
 \]
 <p>The result is stdout (the output strings reversed and joined) and, if the program stopped, the failure. \(\fn{adjust}\) makes two adjustments. One turns a Proc's <code>break</code> or <code>return</code> that reached the top level into Ruby's <code>LocalJumpError</code> and the like. The other is the following.</p>
 <p>Spinel may promote a local variable that grows inside a <code>while</code> to a Bignum, decided by static analysis. This semantics does not define which variables are promoted, so in Spinel mode an integer overflow in a program with loops is outside the semantics (<code>spinelPromotion</code>). Computations that stay in range give the same result either way (theorem <code>IntMode.check_spinel_eq_cruby</code>: for values within int64, Spinel mode's check is the same as CRuby mode's).</p>
+<p>An integer literal outside int64 (a Bignum, as Spinel makes it) is its value in Spinel mode too. An operation with a Bignum operand is not checked against int64 (<code>IntMode.checkArgs</code>; Spinel computes it in multiple precision as well). Spinel types variables statically, though, so it may skip the RangeError even for an operation on values within int64. A RangeError in Spinel mode in a program with such a literal is therefore outside the semantics as well.</p>
 </section>
 
 <%= site.partial("ctor_reference", lang, ref:) %>
