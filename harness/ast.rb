@@ -913,7 +913,8 @@ module SpinelAst
   def def_json(node)
     ps, blk, rest = def_params(node.parameters)
     ret_ok = !@ctx&.dig(:init)
-    defaults = with_scope(node, reset: true) { default_exprs(node.parameters) }
+    # 既定引数も本体と同じ `$~` のスコープで読む（`$~` を書く呼び出し・パターンを、本体が `$~` を読むなら断る）
+    defaults = with_re_scope(re_reads?(node.body)) { with_scope(node, reset: true) { default_exprs(node.parameters) } }
     b = with_re_scope(re_reads?(node.body)) do
       with_scope(node, reset: true) do
         with_init(!ret_ok) do

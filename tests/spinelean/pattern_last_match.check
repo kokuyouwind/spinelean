@@ -1,0 +1,5 @@
+spinelean: tests/spinelean/pattern_last_match.rb は spinelean の Ruby の外です（1 か所）
+  2 行目: value pattern Prism::RegularExpressionNode in a method that reads $~ or $1 (Regexp#=== sets $~)
+       2 | def f(x = ("a" in /(a)/))
+  spinelean の Ruby で書けるものと書き換え方は docs/spinelean-getting-started.md（入門）と、対応状況の一覧 docs/coverage/features.md を見てください
+exit=1
