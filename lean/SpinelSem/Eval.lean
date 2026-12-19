@@ -11279,7 +11279,7 @@ def strRefEnumrNames : List String := ["each_line", "each_char", "upto"]
 /-- 壊れた UTF-8 の文字列で、`ArgumentError: invalid byte sequence in UTF-8` になるメソッド（正規表現で探すもの、文字の集合を読むもの。
 CRuby 4.0.4 で確かめた）。`%tilde` は `=~`、`%match_md` は `match` を ast.rb が読んだ形。 -/
 def byteBadSeqNames : List String :=
-  ["%tilde", "%match_md", "match?", "scan", "split", "count", "delete", "squeeze", "tr", "tr_s"]
+  ["%tilde", "%match_md", "match", "match?", "scan", "split", "count", "delete", "squeeze", "tr", "tr_s"]
 
 /-- 壊れた UTF-8 の文字列で `ArgumentError: input string invalid` になるメソッド（Unicode の大文字・小文字）。 -/
 def byteBadInputNames : List String := ["upcase", "downcase", "capitalize", "swapcase", "casecmp?"]
@@ -11338,6 +11338,11 @@ def byteStrSendO (h : Heap) (a : Nat) (e : StrEnc) (bs : List Nat) (f : String) 
       match bytesUtf8? (scrubBytes rep bs) with
       | some t => (.ok (.str t), st)
       | none => (.error (.outOfModel "String#scrub that leaves invalid bytes"), st)
+  -- `=~` の右が String なら、受け手を読む前に TypeError（CRuby の rb_str_match）
+  | "%tilde", [.str _] => (.error (.exc "TypeError" "type mismatch: String given"), st)
+  | "to_sym", [] | "intern", [] =>
+    if broken then (.error (.exc "EncodingError" s!"invalid symbol in encoding UTF-8 :{bytesInspect e bs}"), st)
+    else (.error (.outOfModel s!"String#{f} of a byte String"), st)
   | f, vs =>
     if broken && strOrRegexpArgs vs then
       if byteBadSeqNames.contains f then (.error (.exc "ArgumentError" "invalid byte sequence in UTF-8"), st)
@@ -11402,6 +11407,7 @@ def HeapObj.same : HeapObj → HeapObj → Bool
   | .procComp .., .procComp .. => true
   | .procCurry .., .procCurry .. => true
   | .home, .home => true
+  | .byteStr e a, .byteStr f b => e == f && a == b
   | _, _ => false
 
 /-- 2つのヒープが同じか（`HeapObj.same`）。 -/
@@ -12560,13 +12566,15 @@ def callBlockO (inv : St → Outcome Value) (st : St) : Outcome Value :=
 def refByteNext (a : Nat) (i : Nat) (st : St) : Option Value :=
   match strGet st.heap a with
   | some s => (strByteVals s)[i]?
-  | none => none
+  | none => match byteGet st.heap a with
+    | some (_, bs) => bs[i]?.map fun (b : Nat) => Value.int b
+    | none => none
 
 /-- `refByteNext` の繰り返しが止まったあと（長さまで読んだ）: 自分を返す。 -/
 def refBytesEndO (a : Nat) (st : St) : Outcome Value :=
   match strGet st.heap a with
   | some _ => (.ok (.ref "String" a), st)
-  | none => (.error danglingError, st)
+  | none => if isByteRef st.heap (.ref "String" a) then (.ok (.ref "String" a), st) else (.error danglingError, st)
 
 /-- 書き換えできる String で、呼んだときの中身の複製を回すブロックつきのメソッド（`chars`・`each_line`・`lines`。CRuby の
 `rb_str_enumerate_chars`・`rb_str_enumerate_lines` は `rb_str_new_frozen` の複製を読む）が渡す値。 -/

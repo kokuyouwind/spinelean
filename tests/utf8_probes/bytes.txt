@@ -115,3 +115,12 @@ y = s.byteslice(0, 2); y << "a"; p y
 p [s.byteslice(0, 2)].join
 p s.byteslice(0, 2).ord
 p s.byteslice(0, 2).freeze
+begin; s.byteslice(0, 2).to_sym; rescue EncodingError => e; p e.message; end
+begin; s.byteslice(0, 2) =~ "h"; rescue TypeError => e; p e.message; end
+x = s.byteslice(0, 2).match(/h/); p x
+y = s.byteslice(0, 2); z = y.scrub; p z
+y = "é".b; z = y.scrub; p z.bytes
+y = "é".b; z = y.byteslice(0, 1); p z.bytes
+w = "a".b; p [2, 1].sort { |c, d| c <=> d }
+y = +"ab"; y.each_byte { |c| y.force_encoding("BINARY"); p c }
+y = +"ab"; p y.force_encoding("BINARY").bytes
