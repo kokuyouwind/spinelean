@@ -40,10 +40,10 @@ def run(cmd, stdin_data: "", timeout: nil, mem: nil)
   cmd = ["timeout", "-k", "2", timeout.to_s, *cmd] if timeout
   opts = mem ? { rlimit_as: mem } : {}
   out, err, st = Open3.capture3(*cmd, stdin_data: stdin_data, **opts)
-  if timeout && [124, 137].include?(st.exitstatus)
-    return Result.new(stdout: out, status: st.exitstatus, exc: "Timeout")
-  end
-  Result.new(stdout: normalize_addresses(out), status: st.exitstatus, exc: exception_class(err))
+  out = normalize_addresses(out)
+  return Result.new(stdout: out, status: st.exitstatus, exc: "Timeout") if timeout && [124, 137].include?(st.exitstatus)
+
+  Result.new(stdout: out, status: st.exitstatus, exc: exception_class(err))
 end
 
 def run_cruby(src, timeout: nil) = run([CRUBY, src], timeout:)
