@@ -225,7 +225,7 @@ theorem GenFn.programMany_correct (f : GenFn) (hwf : f.WF) (m : IntMode)
     | cons hx _ ih => exact .cons (f.callOK_of_denotes m hx.1 hx.2.1 hx.2.2) ih
   obtain ⟨N, hN⟩ := f.runTop_calls hwf m hok { env := [], out := [] }
   refine ⟨N, fun fuel hf => ?_⟩
-  rw [SpinelSem.runProgram_of_noWhile (f.programMany_noWhile calls)]
+  rw [SpinelSem.runProgram_of_noWhile (f.programMany_noWhile calls) (f.programMany_noHandler calls)]
   simp only [GenFn.programMany, SpinelSem.runTop, f.codegen_topDefOk hwf, ↓reduceIte]
   rw [hN fuel hf]
   simp [expectedMany, SpinelSem.St.stdout]

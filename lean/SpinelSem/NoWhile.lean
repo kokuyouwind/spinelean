@@ -79,6 +79,70 @@ theorem GenFn.programMany_noWhile (f : GenFn) (calls : List (List Int)) :
   intro xs _
   simp [Function.comp, TopStmt.hasWhile, Expr.hasWhile, Expr.hasWhileList, hasWhileList_map_int]
 
+/-! ## DSL から生成したプログラムは `rescue`・`ensure` を含まない（`runProgram_of_noWhile` の前提） -/
+
+mutual
+theorem IExpr.toExpr_noHandler {r : Expr} (hr : r.hasHandler = false) :
+    (e : IExpr) → (e.toExpr r).hasHandler = false
+  | .lit _ | .var _ => rfl
+  | .add a b | .sub a b | .mul a b => by
+    simp [IExpr.toExpr, Expr.hasHandler, a.toExpr_noHandler hr, b.toExpr_noHandler hr]
+  | .ite c t e => by
+    simp [IExpr.toExpr, Expr.hasHandler, c.toExpr_noHandler hr, t.toExpr_noHandler hr, e.toExpr_noHandler hr]
+  | .recur => hr
+
+theorem BExpr.toExpr_noHandler {r : Expr} (hr : r.hasHandler = false) :
+    (c : BExpr) → (c.toExpr r).hasHandler = false
+  | .lt a b | .le a b | .eq a b => by
+    simp [BExpr.toExpr, Expr.hasHandler, a.toExpr_noHandler hr, b.toExpr_noHandler hr]
+end
+
+theorem hasHandlerList_map_nil (as : List IExpr) :
+    Expr.hasHandlerList (as.map (·.toExpr .nil)) = false := by
+  induction as with
+  | nil => rfl
+  | cons a as ih => simp [Expr.hasHandlerList, ih, a.toExpr_noHandler (r := .nil) rfl]
+
+theorem RecFn.program_noHandler (f : RecFn) (n : Nat) (xs : List Int) :
+    Program.hasHandler (f.program n xs) = false := by
+  have hr : f.recCall.hasHandler = false := by
+    simp [RecFn.recCall, Expr.hasHandler, Expr.hasHandlerList, hasHandlerList_map_nil]
+  have hb := f.base.toExpr_noHandler (r := .nil) rfl
+  have hs := f.step.toExpr_noHandler hr
+  simp [Program.hasHandler, RecFn.program, RecFn.codegen, TopStmt.hasHandler, MethodDef.hasHandler, Expr.hasHandler,
+    Expr.hasHandlerList, hb, hs, hasHandlerList_map_int]
+
+mutual
+theorem GExpr.toExpr_noHandler (fn : String) : (e : GExpr) → (e.toExpr fn).hasHandler = false
+  | .lit _ | .var _ => rfl
+  | .add a b | .sub a b | .mul a b | .div a b | .mod a b => by
+    simp [GExpr.toExpr, Expr.hasHandler, a.toExpr_noHandler fn, b.toExpr_noHandler fn]
+  | .ite c t e => by
+    simp [GExpr.toExpr, Expr.hasHandler, c.toExpr_noHandler fn, t.toExpr_noHandler fn, e.toExpr_noHandler fn]
+  | .call as => by simp [GExpr.toExpr, Expr.hasHandler, as.toExprs_noHandler fn]
+
+theorem GCond.toExpr_noHandler (fn : String) : (c : GCond) → (c.toExpr fn).hasHandler = false
+  | .lt a b | .le a b | .eq a b => by
+    simp [GCond.toExpr, Expr.hasHandler, a.toExpr_noHandler fn, b.toExpr_noHandler fn]
+
+theorem GArgs.toExprs_noHandler (fn : String) : (as : GArgs) → Expr.hasHandlerList (as.toExprs fn) = false
+  | .nil => rfl
+  | .cons a as => by
+    simp [GArgs.toExprs, Expr.hasHandlerList, a.toExpr_noHandler fn, as.toExprs_noHandler fn]
+end
+
+theorem GenFn.program_noHandler (f : GenFn) (xs : List Int) :
+    Program.hasHandler (f.program xs) = false := by
+  simp [Program.hasHandler, GenFn.program, GenFn.codegen, TopStmt.hasHandler, MethodDef.hasHandler, Expr.hasHandler,
+    Expr.hasHandlerList, f.body.toExpr_noHandler, hasHandlerList_map_int]
+
+theorem GenFn.programMany_noHandler (f : GenFn) (calls : List (List Int)) :
+    Program.hasHandler (f.programMany calls) = false := by
+  simp only [Program.hasHandler, GenFn.programMany, List.any_cons, List.any_map,
+    TopStmt.hasHandler, MethodDef.hasHandler, Expr.hasHandlerList, GenFn.codegen, f.body.toExpr_noHandler, Bool.false_or, List.any_eq_false]
+  intro xs _
+  simp [Function.comp, TopStmt.hasHandler, MethodDef.hasHandler, Expr.hasHandler, Expr.hasHandlerList, hasHandlerList_map_int]
+
 /-! ## DSL から生成したメソッドは、`return` を含む proc を書かない
 
 本体に `return` を含む proc を書いたメソッドだけが、呼び出しの印を置く（`withHomeO`）。生成したメソッドは置かないので、
@@ -202,7 +266,7 @@ theorem RecFn.program_noBig (f : RecFn) (hl : f.LitsInRange) (n : Nat) (xs : Lis
   have hn2 : (n : Int) ≤ 9223372036854775807 := by
     simp only [inInt64, int64Min, int64Max, Bool.and_eq_true] at hn
     exact of_decide_eq_true hn.2
-  simp [Program.hasBigLit, RecFn.program, RecFn.codegen, TopStmt.hasBigLit, Expr.hasBigLit,
+  simp [Program.hasBigLit, RecFn.program, RecFn.codegen, TopStmt.hasBigLit, MethodDef.hasBigLit, Expr.hasBigLit,
     Expr.hasBigLitList, hb, hs, inInt64, int64Min, int64Max, hasBigLitList_map_int xs hxs, hn2]
 
 mutual
@@ -240,7 +304,7 @@ end
 
 theorem GenFn.program_noBig (f : GenFn) (hl : f.LitsInRange) (xs : List Int) (hxs : ∀ x ∈ xs, inInt64 x = true) :
     Program.hasBigLit (f.program xs) = false := by
-  simp [Program.hasBigLit, GenFn.program, GenFn.codegen, TopStmt.hasBigLit, Expr.hasBigLit,
+  simp [Program.hasBigLit, GenFn.program, GenFn.codegen, TopStmt.hasBigLit, MethodDef.hasBigLit, Expr.hasBigLit,
     Expr.hasBigLitList, f.body.toExpr_noBig _ hl, hasBigLitList_map_int _ hxs]
 
 end SpinelSem.DSL

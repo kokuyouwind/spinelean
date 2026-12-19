@@ -670,6 +670,12 @@ attribute [rubym] RubyM.bind_run RubyM.pure_run RubyM.ite_run bindO_ok bindO_err
 def callsProgram (ds : List MethodDef) (calls : List (String × List Int)) : Program :=
   ds.map .defn ++ calls.map fun fx => .expr (.puts [.call fx.1 (fx.2.map Expr.int)])
 
+/-- 引数は整数リテラルなので、`rescue`・`ensure` を持つかは `def` だけで決まる。 -/
+theorem callsProgram_hasHandler (ds : List MethodDef) (calls : List (String × List Int)) :
+    (callsProgram ds calls).hasHandler = ds.any MethodDef.hasHandler := by
+  simp [callsProgram, Program.hasHandler, List.any_map, Function.comp_def, TopStmt.hasHandler, Expr.hasHandler,
+    Expr.hasHandlerList, hasHandlerList_map_int]
+
 /-- 値を順に1行ずつ出力して正常終了。 -/
 def expectedLines (vs : List Value) : RunResult :=
   { stdout := String.join (vs.map fun v => v.putsLine ++ "\n"), error := none }
@@ -721,14 +727,17 @@ theorem callsProgram_correct (mode : IntMode) (ds : List MethodDef) (calls : Lis
     (hv : ∃ N, ∀ k, N ≤ k →
       Forall₂ (fun (fx : String × List Int) v =>
         ∀ st, table ds.reverse k fx.1 (fx.2.map Value.int) { mode := mode, fuel := k } st = (.ok v, st)) calls vs)
-    (ho : ∀ v ∈ vs, v.isObj = false := by simp) (hd : ds.all topDefOk = true := by decide +kernel) :
+    (ho : ∀ v ∈ vs, v.isObj = false := by simp) (hd : ds.all topDefOk = true := by decide +kernel)
+    (hh : mode = .cruby ∨ ds.any MethodDef.hasHandler = false ∨ (callsProgram ds calls).hasBigLit = false := by
+      first | exact .inr (.inl (by decide +kernel)) | exact .inr (.inr (by decide +kernel)) | exact .inl rfl) :
     ∃ N, ∀ fuel, N ≤ fuel → runProgram mode fuel (callsProgram ds calls) = expectedLines vs := by
   refine (runDenote_correct mode _ _ (by simp [expectedLines])).2 ?_
   obtain ⟨N, hN⟩ := hv
   refine ⟨N, fun k hk => ?_⟩
+  rw [← callsProgram_hasHandler ds calls, callsProgram] at hh
   rw [runDenote_eq, callsProgram, denoteTop_defs _ _ _ _ hd, List.append_nil,
     denoteTop_calls mode _ k calls vs _ hl ho (hN k hk)]
-  simp only [toRunResult, RunResult.adjust, expectedLines, St.stdout, List.reverse_reverse, Option.bind_none, ite_self,
+  simp only [toRunResult, RunResult.adjust_of_ok hh, expectedLines, St.stdout, List.reverse_reverse, Option.bind_none, ite_self,
     List.append_nil, Option.map_none]
 
 end SpinelSem

@@ -464,7 +464,7 @@ theorem GenFn.runProgram_raises (f : GenFn) (hwf : f.WF) (hlits : f.LitsInRange)
   refine ⟨N, fun fuel hf => ?_⟩
   obtain ⟨msg, st', h, hout⟩ := hN fuel hf
   refine ⟨msg, ?_⟩
-  rw [SpinelSem.runProgram_of_noWhile (f.program_noWhile xs)]
+  rw [SpinelSem.runProgram_of_noWhile (f.program_noWhile xs) (f.program_noHandler xs)]
   simp only [SpinelSem.spinelPromotion_of_noBig (f.program_noWhile xs) (f.program_noBig hlits xs hxs)]
   simp only [GenFn.program, SpinelSem.runTop, f.codegen_topDefOk hwf, ↓reduceIte]
   rw [h]
