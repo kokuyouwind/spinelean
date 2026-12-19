@@ -1305,25 +1305,36 @@ theorem binopD_eventually {mode : IntMode} {inv : String → List Value → St �
 
 ユーザーの `inspect` を呼ぶ `inv` が十分大きい fuel で同じ結果になれば、表示も同じ結果になる。 -/
 
-theorem mapShowO_eventually {g : Value → St → Outcome String} {G : Nat → Value → St → Outcome String}
+theorem mapShowO_eventually {keep : Heap → Bool} {g : Value → St → Outcome String} {G : Nat → Value → St → Outcome String}
     (hg : ∀ x s, Conv (g x s) → Eventually (fun F => G F x s = g x s)) :
-    ∀ xs st, Conv (mapShowO g xs st) → Eventually (fun F => mapShowO (G F) xs st = mapShowO g xs st)
+    ∀ xs st, Conv (mapShowO keep g xs st) → Eventually (fun F => mapShowO keep (G F) xs st = mapShowO keep g xs st)
   | [], _, _ => Eventually.of fun _ => rfl
   | x :: xs, st, h => by
     simp only [mapShowO] at h ⊢
-    exact bindO_eventually (hg x st) (fun _ s1 _ hc => bindO_eventually (mapShowO_eventually hg xs s1)
-      (fun _ _ _ _ => Eventually.of fun _ => rfl) hc) h
+    refine bindO_eventually (hg x st) (fun _ s1 _ hc => ?_) h
+    by_cases hk : keep s1.heap
+    · simp only [hk, ite_true] at hc ⊢
+      exact bindO_eventually (mapShowO_eventually hg xs s1) (fun _ _ _ _ => Eventually.of fun _ => rfl) hc
+    · simp only [hk, Bool.false_eq_true, ite_false]; exact Eventually.of fun _ => by first | rfl | trivial
 
-theorem mapPairsShowO_eventually {gk gv : Value → St → Outcome String} {GK GV : Nat → Value → St → Outcome String}
+theorem mapPairsShowO_eventually {keep : Heap → Bool} {gk gv : Value → St → Outcome String}
+    {GK GV : Nat → Value → St → Outcome String}
     (hk : ∀ x s, Conv (gk x s) → Eventually (fun F => GK F x s = gk x s))
     (hv : ∀ x s, Conv (gv x s) → Eventually (fun F => GV F x s = gv x s)) :
-    ∀ es st, Conv (mapPairsShowO gk gv es st) → Eventually (fun F => mapPairsShowO (GK F) (GV F) es st = mapPairsShowO gk gv es st)
+    ∀ es st, Conv (mapPairsShowO keep gk gv es st) →
+      Eventually (fun F => mapPairsShowO keep (GK F) (GV F) es st = mapPairsShowO keep gk gv es st)
   | [], _, _ => Eventually.of fun _ => rfl
   | (k, v) :: es, st, h => by
     simp only [mapPairsShowO] at h ⊢
-    exact bindO_eventually (hk k st) (fun _ s1 _ hc => bindO_eventually (hv v s1)
-      (fun _ s2 _ hc2 => bindO_eventually (mapPairsShowO_eventually hk hv es s2)
-        (fun _ _ _ _ => Eventually.of fun _ => rfl) hc2) hc) h
+    refine bindO_eventually (hk k st) (fun _ s1 _ hc => ?_) h
+    by_cases h1 : keep s1.heap
+    · simp only [h1, ite_true] at hc ⊢
+      refine bindO_eventually (hv v s1) (fun _ s2 _ hc2 => ?_) hc
+      by_cases h2 : keep s2.heap
+      · simp only [h2, ite_true] at hc2 ⊢
+        exact bindO_eventually (mapPairsShowO_eventually hk hv es s2) (fun _ _ _ _ => Eventually.of fun _ => rfl) hc2
+      · simp only [h2, Bool.false_eq_true, ite_false]; exact Eventually.of fun _ => by first | rfl | trivial
+    · simp only [h1, Bool.false_eq_true, ite_false]; exact Eventually.of fun _ => by first | rfl | trivial
 
 theorem showO_eventually {inv : String → List Value → St → Outcome Value}
     {I : Nat → String → List Value → St → Outcome Value}
@@ -1332,23 +1343,23 @@ theorem showO_eventually {inv : String → List Value → St → Outcome Value}
   | 0, _, _, _, _ => Eventually.of fun _ => rfl
   | n + 1, stk, v, st, h => by
     have ih := showO_eventually hi n
-    have hm : ∀ stk' xs s, Conv (mapShowO (showO inv n stk') xs s) →
-        Eventually (fun F => mapShowO (showO (I F) n stk') xs s = mapShowO (showO inv n stk') xs s) :=
-      fun stk' => mapShowO_eventually (fun x s => ih stk' x s)
+    have hm : ∀ keep stk' xs s, Conv (mapShowO keep (showO inv n stk') xs s) →
+        Eventually (fun F => mapShowO keep (showO (I F) n stk') xs s = mapShowO keep (showO inv n stk') xs s) :=
+      fun _ stk' => mapShowO_eventually (fun x s => ih stk' x s)
     -- ユーザーのクラスのオブジェクト
     have huser : ∀ (c : String) (a? : Option Nat) (fs0 : List (String × Value)) (stk' : List Nat),
         Conv (bindO (inv (methodKey c "%inspect") [v] st) (fun r st1 =>
           if r = inspectDefaultMark then
             match a? with
-            | none => bindO (mapShowO (showO inv n stk') ((ivarsShown fs0).map (·.2)) st1)
+            | none => bindO (mapShowO (fun _ => true) (showO inv n stk') ((ivarsShown fs0).map (·.2)) st1)
                 (fun ts st2 => (.ok (objInspectShown c (ivarsShown fs0) ts), st2))
             | some a =>
               if a ∈ stk' then showOom st1 else
               match fieldsGet st1.heap a with
               | none => (.error danglingError, st1)
               | some fs =>
-                bindO (mapShowO (showO inv n (a :: stk')) ((ivarsShown fs).map (·.2)) st1) (fun ts st2 =>
-                  if fieldsGet st2.heap a = some fs then (.ok (objInspectShown c (ivarsShown fs) ts), st2) else showOom st2)
+                bindO (mapShowO (fun h => decide (fieldsGet h a = some fs)) (showO inv n (a :: stk')) ((ivarsShown fs).map (·.2)) st1)
+                  (fun ts st2 => (.ok (objInspectShown c (ivarsShown fs) ts), st2))
           else
             match inspectResult? st1.heap r with
             | some t => (.ok t, st1)
@@ -1356,15 +1367,15 @@ theorem showO_eventually {inv : String → List Value → St → Outcome Value}
         Eventually (fun F => bindO (I F (methodKey c "%inspect") [v] st) (fun r st1 =>
           if r = inspectDefaultMark then
             match a? with
-            | none => bindO (mapShowO (showO (I F) n stk') ((ivarsShown fs0).map (·.2)) st1)
+            | none => bindO (mapShowO (fun _ => true) (showO (I F) n stk') ((ivarsShown fs0).map (·.2)) st1)
                 (fun ts st2 => (.ok (objInspectShown c (ivarsShown fs0) ts), st2))
             | some a =>
               if a ∈ stk' then showOom st1 else
               match fieldsGet st1.heap a with
               | none => (.error danglingError, st1)
               | some fs =>
-                bindO (mapShowO (showO (I F) n (a :: stk')) ((ivarsShown fs).map (·.2)) st1) (fun ts st2 =>
-                  if fieldsGet st2.heap a = some fs then (.ok (objInspectShown c (ivarsShown fs) ts), st2) else showOom st2)
+                bindO (mapShowO (fun h => decide (fieldsGet h a = some fs)) (showO (I F) n (a :: stk')) ((ivarsShown fs).map (·.2)) st1)
+                  (fun ts st2 => (.ok (objInspectShown c (ivarsShown fs) ts), st2))
           else
             match inspectResult? st1.heap r with
             | some t => (.ok t, st1)
@@ -1372,15 +1383,15 @@ theorem showO_eventually {inv : String → List Value → St → Outcome Value}
           bindO (inv (methodKey c "%inspect") [v] st) (fun r st1 =>
           if r = inspectDefaultMark then
             match a? with
-            | none => bindO (mapShowO (showO inv n stk') ((ivarsShown fs0).map (·.2)) st1)
+            | none => bindO (mapShowO (fun _ => true) (showO inv n stk') ((ivarsShown fs0).map (·.2)) st1)
                 (fun ts st2 => (.ok (objInspectShown c (ivarsShown fs0) ts), st2))
             | some a =>
               if a ∈ stk' then showOom st1 else
               match fieldsGet st1.heap a with
               | none => (.error danglingError, st1)
               | some fs =>
-                bindO (mapShowO (showO inv n (a :: stk')) ((ivarsShown fs).map (·.2)) st1) (fun ts st2 =>
-                  if fieldsGet st2.heap a = some fs then (.ok (objInspectShown c (ivarsShown fs) ts), st2) else showOom st2)
+                bindO (mapShowO (fun h => decide (fieldsGet h a = some fs)) (showO inv n (a :: stk')) ((ivarsShown fs).map (·.2)) st1)
+                  (fun ts st2 => (.ok (objInspectShown c (ivarsShown fs) ts), st2))
           else
             match inspectResult? st1.heap r with
             | some t => (.ok t, st1)
@@ -1390,7 +1401,7 @@ theorem showO_eventually {inv : String → List Value → St → Outcome Value}
       by_cases hr : r = inspectDefaultMark
       · simp only [hr, ite_true] at hc1 ⊢
         cases a? with
-        | none => exact bindO_eventually (hm _ _ _) (fun _ _ _ _ => Eventually.of fun _ => rfl) hc1
+        | none => exact bindO_eventually (hm _ _ _ _) (fun _ _ _ _ => Eventually.of fun _ => rfl) hc1
         | some a =>
           simp only at hc1 ⊢
           by_cases hs : a ∈ stk'
@@ -1400,7 +1411,7 @@ theorem showO_eventually {inv : String → List Value → St → Outcome Value}
             | none => exact Eventually.of fun _ => by first | rfl | trivial
             | some fs =>
               simp only [hf] at hc1 ⊢
-              exact bindO_eventually (hm _ _ _) (fun _ _ _ _ => Eventually.of fun _ => rfl) hc1
+              exact bindO_eventually (hm _ _ _ _) (fun _ _ _ _ => Eventually.of fun _ => rfl) hc1
       · simp only [hr, ite_false]; exact Eventually.of fun _ => by first | rfl | trivial
     unfold showO at h ⊢
     split
@@ -1413,7 +1424,7 @@ theorem showO_eventually {inv : String → List Value → St → Outcome Value}
         | none => exact Eventually.of fun _ => by first | rfl | trivial
         | some xs =>
           simp only [hx] at h ⊢
-          exact bindO_eventually (hm _ _ _) (fun _ _ _ _ => Eventually.of fun _ => rfl) h
+          exact bindO_eventually (hm _ _ _ _) (fun _ _ _ _ => Eventually.of fun _ => rfl) h
     · -- Hash
       rename_i a
       by_cases hs : a ∈ stk
@@ -1442,7 +1453,7 @@ theorem showO_eventually {inv : String → List Value → St → Outcome Value}
           | none => exact Eventually.of fun _ => by first | rfl | trivial
           | some fs =>
             simp only [hf] at h ⊢
-            exact bindO_eventually (hm _ _ _) (fun _ _ _ _ => Eventually.of fun _ => rfl) h
+            exact bindO_eventually (hm _ _ _ _) (fun _ _ _ _ => Eventually.of fun _ => rfl) h
       | none =>
         simp only [hsm] at h ⊢
         by_cases hu : userObjClass st.heap c

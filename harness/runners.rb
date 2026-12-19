@@ -28,7 +28,7 @@ end
 # オブジェクトのアドレス（`Object#inspect`・`Object#to_s` の `#<C:0x00007f…>`）は実行ごとに変わるので、16桁を意味論が出す
 # 決まった文字列（Eval.lean の objAddrShown）に置き換えてから比べる（docs/decisions/2026-12-19-user-inspect.md）。
 # 信頼する基盤: 置き換えるのは `#<` とクラス名の後ろの `:0x` と16桁だけ（docs/trust-boundary.md）
-OBJ_ADDR = /(?<head>#<[A-Z][A-Za-z0-9_]*(?:::[A-Z][A-Za-z0-9_]*)*:)0x\h{16}/n
+OBJ_ADDR = /(?<head>#<[A-Z][A-Za-z0-9_]*(?:::[A-Z][A-Za-z0-9_]*)*:)0x\h{16}(?!\h)/n
 def normalize_addresses(out)
   out.b.gsub(OBJ_ADDR, '\k<head>0x0000000000000000').force_encoding(out.encoding)
 end
@@ -40,10 +40,10 @@ def run(cmd, stdin_data: "", timeout: nil, mem: nil)
   cmd = ["timeout", "-k", "2", timeout.to_s, *cmd] if timeout
   opts = mem ? { rlimit_as: mem } : {}
   out, err, st = Open3.capture3(*cmd, stdin_data: stdin_data, **opts)
-  if timeout && [124, 137].include?(st.exitstatus)
-    return Result.new(stdout: out, status: st.exitstatus, exc: "Timeout")
-  end
-  Result.new(stdout: normalize_addresses(out), status: st.exitstatus, exc: exception_class(err))
+  out = normalize_addresses(out)
+  return Result.new(stdout: out, status: st.exitstatus, exc: "Timeout") if timeout && [124, 137].include?(st.exitstatus)
+
+  Result.new(stdout: out, status: st.exitstatus, exc: exception_class(err))
 end
 
 def run_cruby(src, timeout: nil) = run([CRUBY, src], timeout:)

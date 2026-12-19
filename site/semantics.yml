@@ -91,10 +91,13 @@ puts:
     \frac{\langle \bar e, \sigma \rangle \ev^{*}_{n} (\ok\ \bar v, \sigma_1)}{\langle \kw{puts}(\bar e), \sigma \rangle \ev_{n+1} \fn{putsO}(\bar v, \sigma_1)}
   en: >-
     Appends each value's `to_s` as a line to the output; arrays are flattened into one line per element, and a Hash prints
-    its `inspect`. The value is `nil`. Printing a value object is outside the semantics (Ruby prints an address).
+    its `inspect` (a Hash that contains an object of a user class is outside the semantics). The value is `nil`. An object
+    of a user class prints `#<C:0x0000000000000000>` (the default `to_s`; defining `to_s` is outside the semantics). The
+    semantics writes a fixed address where Ruby prints the object's address.
   ja: >-
     それぞれの値の `to_s` を1行ずつ出力に足します。配列は要素ごとの行に平らにし、Hash は `inspect` を出します。値は `nil` です。
-    値オブジェクトを出すのは意味論の対象外です（Ruby はアドレスを出す）。
+    ユーザーのクラスのオブジェクトを要素に持つ Hash は対象外です。ユーザーのクラスのオブジェクトは既定の `to_s` の `#<C:0x0000000000000000>`
+    を出します（`to_s` の定義は対象外。Ruby はオブジェクトのアドレスを出し、意味論では決まった文字列）。
 pOut:
   rule: |
     \frac{\langle \bar e, \sigma \rangle \ev^{*}_{n} (\ok\ \bar v, \sigma_1)}{\langle \kw{p}(\bar e), \sigma \rangle \ev_{n+1} \fn{pD}(\bar v, \sigma_1)}
