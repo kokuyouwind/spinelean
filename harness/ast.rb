@@ -72,7 +72,7 @@ module SpinelAst
              ** pow numerator denominator real? real imag imaginary conj conjugate angle arg phase
              digits divmod coerce gcd lcm gcdlcm
              rect rectangular polar
-             dump dedup encode encode! scrub scrub! valid_encoding? grapheme_clusters append_as_bytes unpack unpack1 encoding
+             dump dedup encode encode! scrub scrub! valid_encoding? grapheme_clusters append_as_bytes unpack unpack1 encoding b force_encoding
              ascii_compatible? dummy?
              match source options casefold? fixed_encoding? names named_captures pre_match post_match captures timeout
              offset byteoffset bytebegin byteend match_length string regexp

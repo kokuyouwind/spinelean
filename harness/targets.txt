@@ -57,6 +57,7 @@ tests/programs/bignum_limbs.rb BignumLimbs
 tests/programs/binary_search.rb BinarySearch
 tests/programs/block_return_search.rb BlockReturnSearch
 tests/programs/block_tools.rb BlockTools
+tests/programs/byte_truncate.rb ByteTruncate
 tests/programs/calendar.rb Calendar
 tests/programs/chunk_each.rb ChunkEach
 tests/programs/chunk_err_more.rb ChunkErrMore

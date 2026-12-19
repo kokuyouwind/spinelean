@@ -10656,18 +10656,16 @@ def strAllocO (s : String) (f : String) (vs : List Value) (st : St) : Outcome Va
   -- （docs/decisions/2026-12-17-utf8-mutable.md）
   | "bytes", [] => allocO "Array" (.arr (strByteVals s)) st
   | "codepoints", [] => allocO "Array" (.arr (s.toList.map (fun c => .int c.toNat))) st
-  -- docs/decisions/2026-12-19-byte-strings.md: `byteslice` はバイトで切る。ASCII だけの文字列は前と同じ（`strSendMore`）、
-  -- ほかは切ったバイトが正しい UTF-8 なら `.str`、文字の途中で切れば壊れた UTF-8 のバイト列の String（`mkBytesO`）
+  -- docs/decisions/2026-12-19-byte-strings.md: `byteslice` はバイトで切る。切ったバイトが正しい UTF-8 なら `.str`、文字の途中で
+  -- 切れば壊れた UTF-8 のバイト列の String（`mkBytesO`）
   | "byteslice", [.int i] =>
-    if isAscii s then liftE st (strSendMore s f vs)
-    else match bytesSlice1 (strBytes s) i with
-      | some r => mkBytesO .utf8 r st
-      | none => (.ok .nil, st)
+    match bytesSlice1 (strBytes s) i with
+    | some r => mkBytesO .utf8 r st
+    | none => (.ok .nil, st)
   | "byteslice", [.int i, .int l] =>
-    if isAscii s then liftE st (strSendMore s f vs)
-    else match bytesSlice2 (strBytes s) i l with
-      | some r => mkBytesO .utf8 r st
-      | none => (.ok .nil, st)
+    match bytesSlice2 (strBytes s) i l with
+    | some r => mkBytesO .utf8 r st
+    | none => (.ok .nil, st)
   -- `b` は同じバイトの ASCII-8BIT の新しい String
   | "b", [] => allocO "String" (.byteStr .binary (strBytes s)) st
   | f, vs =>

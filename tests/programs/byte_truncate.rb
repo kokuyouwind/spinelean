@@ -12,16 +12,16 @@ def truncate_bytes(s, n)
 end
 
 s = "héllo日本"
-p truncate_bytes(s, 20)
-p truncate_bytes(s, 12)
-p truncate_bytes(s, 11)
-p truncate_bytes(s, 9)
-p truncate_bytes(s, 8)
-p truncate_bytes(s, 2)
-p truncate_bytes(s, 1)
-p truncate_bytes(s, 0)
-p truncate_bytes("abc", 2)
+puts truncate_bytes(s, 20)
+puts truncate_bytes(s, 12)
+puts truncate_bytes(s, 11)
+puts truncate_bytes(s, 9)
+puts truncate_bytes(s, 8)
+puts truncate_bytes(s, 2)
+puts truncate_bytes(s, 1)
+puts truncate_bytes(s, 0)
+puts truncate_bytes("abc", 2)
 p truncate_bytes("日本語", 4).valid_encoding?
 p s.byteslice(0, 8).valid_encoding?
-p s.byteslice(0, 8)
-p s.byteslice(0, 8).scrub("?")
+p s.byteslice(0, 8).bytes
+puts s.byteslice(0, 8).scrub("?")
