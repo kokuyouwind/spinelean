@@ -34,6 +34,7 @@ check-diff: int-more-check
 check-diff: int-query-check
 check-diff: int-times-check
 check-diff: kernel-conv-check
+check-diff: marshal-check
 check-diff: math-check
 check-diff: time-check
 check-diff: stringio-check
@@ -166,6 +167,11 @@ float-arrays-check: $(LEAN_DEP)
 .PHONY: float-more-check
 float-more-check: $(LEAN_DEP)
 	$(CRUBY) harness/float_more_check.rb --seed 1 --count 300
+
+# Marshal.dump・Marshal.load のランダムな差分テスト（docs/decisions/2026-12-19-marshal.md）
+.PHONY: marshal-check
+marshal-check: $(LEAN_DEP)
+	$(CRUBY) harness/marshal_check.rb --seed 1 --count 60
 
 # Math の sqrt・exp・log・log2 のランダムな差分テスト（固定シードの軽い版。docs/decisions/2026-12-15-math-functions.md）
 .PHONY: math-check
