@@ -35,26 +35,27 @@ spinelean: tests/spinelean/many_problems.rb は spinelean の Ruby の外です�
 
 細かい対応は対応状況の一覧 [`docs/coverage/features.md`](coverage/features.md) と `docs/decisions/` を参照する。
 
-- 値: Integer（CRuby は多倍長、Spinel は int64）、Float、String（ASCII）、Symbol（`:name` 形式）、`true` / `false` / `nil`、Array、Hash（キーは Integer・String・Symbol・nil・true・false・Float。Float は NaN と -0.0 を除く）、Range（`a..b`・`a...b`）
-- 式と文: ローカル変数、トップレベル定数（`LIMIT = 10` のように1回だけ代入し、メソッド内からも読める）、多重代入（`a, b = b, a + b`・`a, b = xs`。左辺はローカル変数・インスタンス変数・クラス変数で、式の結果を使わない位置に限る）、複合代入（`+=` など、`||=`）、`if` / `unless` / `elsif` / 三項演算子 / 後置の `if`・`unless`、`case/when`（値と範囲）、`while` / `until` / `begin ... end while`、`for x in c`（`for a, b in c` も）、`&&` / `||` / `!`、単項の `-x`・`+x`（Integer・Float・String。`s = +""` の形も）・`~n`（Integer）、安全参照 `x&.m(...)`、式展開 `"#{x}"`、グローバル変数 `$count`（代入の前は nil。`$stdout`・`$0` など Ruby があらかじめ定めるものは除く）
-- メソッド: トップレベルの `def`（必須引数、後ろにデフォルト値付き引数 `def f(a, b = a + 1)`と `&blk`）、再帰、`return`、`yield` / `block_given?`、`alias g f`・`alias_method :g, :f`（同じ本体で前に `def f` と書いたメソッドを写す）
+- 値: Integer（CRuby は多倍長。Spinel は int64 で、int64 の外のリテラルや結果は Spinel と同じ決まりで Bignum になる）、Float、String（UTF-8。`b`・`byteslice` などで作る壊れた UTF-8 と ASCII-8BIT のバイト列も値にあり、`valid_encoding?` で調べられる）、Symbol（`:name` 形式）、`true` / `false` / `nil`、Array、Hash（キーは Integer・String・Symbol・nil・true・false・Float。Float は NaN と -0.0 を除く）、Range（`a..b`・`a...b`）
+- 式と文: ローカル変数、トップレベル定数（`LIMIT = 10` のように1回だけ代入し、メソッド内からも読める）、多重代入（`a, b = b, a + b`・`a, b = xs`。左辺はローカル変数・インスタンス変数・クラス変数で、式の結果を使わない位置に限る）、複合代入（`+=` など、`||=`）、`if` / `unless` / `elsif` / 三項演算子 / 後置の `if`・`unless`、`case/when`（値と範囲）、パターンマッチ `case/in`・`expr in pat`・`expr => pat`（値・配列・Hash・find パターン、`=> x` での束縛、ガード、`^x`、`deconstruct`・`deconstruct_keys`）、`while` / `until` / `begin ... end while`、`for x in c`（`for a, b in c` も）、`&&` / `||` / `!`、単項の `-x`・`+x`（Integer・Float・String。`s = +""` の形も）・`~n`（Integer）、安全参照 `x&.m(...)`、式展開 `"#{x}"`、グローバル変数 `$count`（代入の前は nil。`$stdout`・`$0` など Ruby があらかじめ定めるものは除く）
+- メソッド: トップレベルの `def`（必須引数、後ろにデフォルト値付き引数 `def f(a, b = a + 1)`、可変長引数 `*r`、`&blk`）、代入のメソッド `def x=(v)`、クラスのメソッドの呼び出しの splat `o.f(a, *xs)`、再帰、`return`、`yield` / `block_given?`、`alias g f`・`alias_method :g, :f`（同じ本体で前に `def f` と書いたメソッドを写す）、`method(:f)` と `call`、`catch` / `throw`
   - トップレベルの `def` には、全オブジェクトがすでに持つメソッド名（`puts`・`print`・`format`・`to_s`・`hash`・`select` など）と、Ruby が値に対して暗黙に問い合わせる名前（`to_ary`・`to_str`・`each`・`size`・`call` など）を使えない（トップレベルの `def` は Object のメソッドになり、同名の組み込み挙動を上書きしてしまうため）。該当すると `check` が別の名前（`my_size` など）を案内する
   - クラス・モジュール・Struct の本体からトップレベルメソッドや組み込みの `format`・`loop` などをレシーバなしで呼ぶ場合、self のクラスが同名のメソッドを持ちうるとき（Struct 本体内の `sum`、モジュール関数内の `name` など）は読み込めない。`check` がどちらの名前を変えるべきかを案内する（docs/decisions/2026-12-04-receiverless-calls.md）
-- 例外: `raise "m"`・`raise C`・`raise C, m`・`raise C.new(m)`・`raise e`（C は組み込み例外クラス。`Math::DomainError` も書ける）、`begin ... rescue C1, C2 => e ... rescue => e ... ensure ... end`、メソッドやブロックの本体に書く `rescue`・`ensure`、`x rescue y`、`e.message`。クラス判定 `x.is_a?(C)`・`x.kind_of?(C)`（組み込みのクラス・モジュールと、ファイル内で定義したクラス）
+- 例外: `raise "m"`・`raise C`・`raise C, m`・`raise C.new(m)`・`raise e`（C は組み込み例外クラス。`Math::DomainError` も書ける）、`begin ... rescue C1, C2 => e ... rescue => e ... ensure ... end`、メソッドやブロックの本体に書く `rescue`・`ensure`、`x rescue y`、`e.message`、`p e`。クラス判定 `x.is_a?(C)`・`x.kind_of?(C)`（組み込みのクラス・モジュールと、ファイル内で定義したクラス）
 - クラス: `class C`、`initialize`、インスタンス変数、`attr_reader` / `attr_writer` / `attr_accessor`。継承 `class C < P`（P はファイル内で前に定義したクラスまたは例外クラス）・`super`・独自例外クラス（`class MyError < StandardError; end`）と、Integer・Float・String を開いてメソッドを追加する構文（`class Integer; def gcd(other) ... end; end`。意味論の組み込みメソッドと同じ名前は追加できない）も書ける
 - ブロック: `each`・`map`・`times`・`each_pair`・`select`・`filter`・`reject`・`sum`・`count`・`inject`・`reduce`・`each_with_index`、Integer の `upto`・`downto`、String の `each_char`、Array の `each_slice`、`next` / `break`、`proc` / `lambda` / `Proc.new` と `call`、`&` で Proc を渡す呼び出し
 - Struct・Data・module: `P = Struct.new(:x, :y)`、`P = Data.define(:x, :y)`、`module M` の `def`・`def self.f`・定数と `M::K`、`include M`・`include Comparable`・`include Enumerable`
 - Enumerable と Enumerator: 組み込みの Array・Range・Hash と `include Enumerable` したクラスで `map`・`select`・`sort_by`・`group_by`・`tally`・`chunk_while`・`each_slice`・`zip` など。ブロックなしで呼ぶと Enumerator が返り、`with_index`・`next`・`peek`・`size` などにつなげられる。`step`（Integer・Float・終わりのない形も）と `loop do ... end`
-- Math: `Math.sqrt`・`exp`・`log`（`Math.log(x, b)` も）・`log2`・`sin`・`cos`・`ldexp`・`frexp` と `Math::PI`・`Math::E`。exp・log・log2・sin・cos は、結果が丸めの境目のすぐ近くにあると「意味論の対象外」になる（libm の誤差で CRuby の値が決まらないため。docs/decisions/2026-12-15-math-functions.md・2026-12-15-math-module.md）
-- 組み込みメソッド（レシーバ付き）: クラスによって使えるメソッドが異なる。未対応の組み合わせは `check` が「意味論の対象外」と通知し、書き換え案があれば表示する
+- Math: `Math.sqrt`・`exp`・`log`（`Math.log(x, b)` も）・`log2`・`sin`・`cos`・`ldexp`・`frexp`・`hypot`・`atan2` と `Math::PI`・`Math::E`。exp・log・log2・sin・cos は、結果が丸めの境目のすぐ近くにあると「意味論の対象外」になる（libm の誤差で CRuby の値が決まらないため。docs/decisions/2026-12-15-math-functions.md・2026-12-15-math-module.md）
+- そのほかのクラスとライブラリ: `Marshal.dump`・`Marshal.load`（結果はバイト列の String）、`StringIO`（`require "stringio"`）、`Set`、`Thread::Mutex`・`Thread::Queue`、Rational・Complex、正規表現と MatchData
+- 組み込みメソッド（レシーバ付き）: クラスによって使えるメソッドが異なる。下は主なものだけで、ほかにも多くのメソッドに対応している（`nil?`・`dup`・`**`・`divmod`、Array の `compact`・`sort!`・`+`、String の `center`・`insert`・`upcase!`・`<` など）。全体は [`docs/coverage/features.md`](coverage/features.md) を見る。未対応の組み合わせは `check` が「意味論の対象外」と通知し、書き換え案があれば表示する
   - Array: `length`・`size`・`[]`・`[]=`・`push`・`<<`・`pop`・`first`・`last`・`empty?`・`include?`・`reverse`・`join`・`sum`・`count`・`min`・`max`・`sort`・`to_s`・`inspect`、`shift`・`unshift`・`prepend`・`insert`
   - Hash: `[]`・`[]=`・`fetch`・`key?`・`has_key?`・`include?`・`member?`・`delete`・`keys`・`values`・`empty?`・`length`・`size`・`count`・`to_s`・`inspect`
-  - String: `length`・`size`・`[]`・`to_i`・`to_s`・`inspect`・`reverse`・`upcase`・`downcase`・`split`（引数なしか区切り文字の String 1つ）・`chars`・`empty?`・`include?`・`ord`、`+`・`*`・`==`・`!=`・`<=>`（`<` などの大小比較はまだ）
+  - String: `length`・`size`・`[]`・`to_i`・`to_s`・`inspect`・`reverse`・`upcase`・`downcase`・`split`（引数なしか区切り文字の String 1つ）・`chars`・`empty?`・`include?`・`ord`、`+`・`*`・`==`・`!=`・`<=>`・`<` などの大小比較
   - 書き換えできる String: `String.new`・`String.new(s)`・`s.dup`・リテラルに書いた `+"..."` で作り、`<<`（String と 0〜127 の Integer）・`concat`・`prepend`・`replace`・`clear` で書き換える。リテラルや `"a" + b`・`"#{x}"` の結果はそのままでは書き換えられない（`+"..."` か `dup` で作り直す）。`s == "a"`・`"a" == s`・`"a" + s`・`s * 3` のように、比べる・つなぐ・繰り返すときは書き換えできる String を左右どちらに書いてもよい（`s % x` はまだ）
   - Integer・Float: 四則演算と比較、`to_s`・`to_f`・`to_i`・`floor`・`ceil`・`round`・`truncate`（Float は桁数指定も可能）、Integer の `even?`・`odd?`・`zero?`・`abs`・`chr`（印字可能な ASCII と `\n` など名前付きの制御文字）
   - Symbol: `==`・`!=`・`to_s`・`to_sym`・`inspect`・`length`・`size`（String の `to_sym` も含む）、`case/when` の `when :a`
   - Range: `include?`・`member?`・`cover?`・`===`・`first`・`last`・`sum`・`count`・`min`・`max`
-- 出力: `puts`・`p`・`print`・`printf`。書式指定は `format`・`sprintf`・`"%05.2f" % x`・`"%d-%d" % [a, b]`（`%d`・`%i`・`%u`・`%x`・`%X`・`%o`・`%b`・`%f`・`%s`・`%%` と、フラグ `-`・`0`・`+`・空白、幅、精度）
+- 出力: `puts`・`p`・`print`・`printf`（`p`・`puts` は自分で定義したクラスのオブジェクトも CRuby と同じ形で出す）。書式指定は `format`・`sprintf`・`"%05.2f" % x`・`"%d-%d" % [a, b]`（`%d`・`%i`・`%u`・`%x`・`%X`・`%o`・`%b`・`%f`・`%s`・`%%` と、フラグ `-`・`0`・`+`・空白、幅、精度）
 
 ## 3. ふつうの Ruby からの書き換え
 
@@ -63,7 +64,6 @@ spinelean: tests/spinelean/many_problems.rb は spinelean の Ruby の外です�
 | 通常の Ruby | spinelean の Ruby での書き方 |
 |---|---|
 | `s << t`（String） | `s = s + t` |
-| `x.nil?` | `x == nil` |
 | `File::SEPARATOR` などの `A::B`（`Float::INFINITY`・`Math::PI` などは書ける） | トップレベルに代入した定数（`LIMIT = 10`） |
 | `first, *rest = xs` | `xs[0]` のような添字で1つずつ取り出す |
 | `xs[i], xs[j] = xs[j], xs[i]` | `t = xs[i]`、`xs[i] = xs[j]`、`xs[j] = t` |
@@ -73,24 +73,24 @@ spinelean: tests/spinelean/many_problems.rb は spinelean の Ruby の外です�
 
 ## 4. まだ書けないもの
 
-`tests/spinelean_survey/` に、ふつうに書いた Ruby プログラムが 17 本ある。2026-12-07 時点で、そのまま通るのは 13 本。
-残りの 4 本（`array_ops.rb`・`bank.rb`・`caesar.rb`・`format.rb`）も、3 節の書き換えをした `tests/spinelean_survey/rewritten/` の版は通る
+`tests/spinelean_survey/` に、ふつうに書いた Ruby プログラムが 17 本ある。2026-12-19 時点で、そのまま通るのは 15 本。
+残りの 2 本（`bank.rb`・`caesar.rb`）も、3 節の書き換えをした `tests/spinelean_survey/rewritten/` の版は通る
 （`$CRUBY harness/spinelean_survey.rb [DIR]` で確かめられる）。
 
-次のものはまだ書けない。`check` が「spinelean の Ruby の外」と知らせるものと、読めるが実行すると「意味論の対象外」で止まるものがある。
+次のものはまだ書けない（2026-12-19 に `bin/spinelean check` で確かめた）。`check` が「spinelean の Ruby の外」と知らせるものと、読めるが実行すると「意味論の対象外」で止まるものがある。
 
 - 定数と代入: `File::SEPARATOR` などの `A::B`（Float の定数と `Math::PI`・`Math::E`、モジュールの本体で代入した `M::K` は書ける）、定数の再代入、`*` を使う多重代入（`a, *rest = xs`）、
-  左辺が変数でない多重代入（`xs[i], xs[j] = ...`）、識別子の形でない Symbol（`:"a b"`・`:+`）、Symbol の大小比較
-- 引数: キーワード引数、ブロックを渡す rest 引数（`*args`）のメソッドの呼び出し、トップレベルのメソッドと組み込みのメソッドの呼び出しの splat（`f(*xs)`。クラスのメソッドの `o.f(a, *xs)` は書ける）
-- クラス: 自分で定義したクラスの再オープン、Struct の `keyword_init:` と継承、メンバーの順と違う `P.new(y: 2, x: 1)`（Data）
-- 組み込みメソッド: `nil?`・`dup`（String のほか）・`class`・`**`・`divmod`、Array の `compact`・`sort!`・`+`、String の `center`、`clamp(range)`、Enumerable の `min(n)`、
-  Integer の `to_s(base)`、キーに同じ値がある `sort_by`、Integer と String がまざった配列の `min` など
-- ブロック: さらに深い入れ子のブロック引数（`|(a, (b, c))|`）、Hash の `sum { |pair| ... }`（引数1つのブロック。`each`・`map`・`count`・`select` などには渡せる）
-- Enumerator: `Enumerator.new { |y| ... }`、`p` で Enumerator を出力すること、Hash の Enumerator と配列の `each_slice` の Enumerator に対する `next`、ブロックなしの `loop`
-- 例外: 引数なしの `raise`、`e.class`、`p e`、Spinel モードで整数のオーバーフロー（RangeError）を `rescue` すること
-- 書式: `%e`、`%<name>d`、引数のない `print`、左辺が文字列リテラルでない `s % [a, b]`
-- リテラルや式展開の結果の String を書き換えること（Spinel ではリテラルが凍結していて FrozenError）、`insert`・`upcase!` などのほかの破壊的メソッド、String の大小比較の `<`（`<=>` と `sort` は使える）・正規表現
-- ファイル内で定義していないメソッドをレシーバなしで呼ぶこと（`rand`・`gets`・`require`・未定義の `foo`）。
+  左辺が変数でない多重代入（`xs[i], xs[j] = ...`）、識別子の形でない Symbol（`:"a b"`・`:+`）と式展開を含む Symbol（`:"key#{k}"`）
+- 引数: キーワード引数（`format("%<n>d", n: 3)` も）、可変長引数（`*args`）のメソッドにブロックを渡す呼び出し、トップレベルのメソッドと組み込みのメソッドの呼び出しの splat（`f(*xs)`。クラスのメソッドの `o.f(a, *xs)` は書ける）
+- クラス: 自分で定義したクラスの再オープン、Struct の `keyword_init:`、メンバーの順と違う `P.new(y: 2, x: 1)`（Data）、`to_s`・`hash` などを自分のクラスで定義すること
+- 組み込みメソッド: `class`（`e.class` も）、`instance_variables`、Hash リテラルのキーや Set の要素にオブジェクトを使うこと、`initialize` の外でインスタンス変数を代入しないクラスのオブジェクト（値オブジェクト）を Hash のキーにすること、キーに同じ値がある `sort_by`、Integer と String がまざった配列の `min` など
+- ブロック: さらに深い入れ子のブロック引数（`|(a, (b, c))|`）
+- Enumerator: `Enumerator.new { |y| ... }`、Hash の Enumerator と配列の `each_slice` の Enumerator に対する `next`、ブロックなしの `loop`
+- 例外: 引数なしの `raise`、Spinel モードで整数のオーバーフロー（RangeError）を `rescue` すること
+- 書式: `%e`、引数のない `print`、右辺がオブジェクトの `s % x`
+- リテラルや式展開の結果の String をそのまま書き換えること（`s << t` など。Spinel ではリテラルが凍結していて FrozenError になる。`+"..."` か `dup` で作り直す）
+- `$!`・`$_` など Ruby があらかじめ定めるグローバル変数
+- ファイル内で定義していないメソッドをレシーバなしで呼ぶこと（`rand`・`gets`・意味論にないライブラリの `require`・未定義の `foo`）。
   CRuby では Kernel のメソッドが動いたり NameError になったりして食い違うので、読み込まない
 
 `rescue => @x` のように例外をインスタンス変数で受ける書き方は、Spinel のバグで Spinel 側では nil のままになる。ローカル変数で受けるのがよい。

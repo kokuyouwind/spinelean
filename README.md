@@ -160,6 +160,8 @@ Beyond small examples like Fibonacci and Sieve, spinelean has been used to prove
 - **`Integer#to_s(base)` & `String#to_i(base)`** ([`int_base.rb`](tests/programs/int_base.rb) / [`Specs/IntBase.lean`](lean/SpinelSem/Specs/IntBase.lean)) — Pure-Ruby base conversion proven to round-trip (`str_to_i(int_to_s(n, base), base) == n`) for `2 <= base <= 36` with canonical digits and no leading zeros.
 - **Gregorian Calendar ↔ Julian Day Number** ([`date_jd.rb`](tests/programs/date_jd.rb) / [`Specs/DateJd.lean`](lean/SpinelSem/Specs/DateJd.lean)) — Adapted from pure-Ruby `ruby/date` (via Spinel's `packages/date`), proven to round-trip in both directions between valid Gregorian dates and Julian Day Numbers.
 - **`Integer#gcd` & `Integer#lcm`** ([`int_gcd_open.rb`](tests/programs/int_gcd_open.rb) / [`Specs/IntGcdOpen.lean`](lean/SpinelSem/Specs/IntGcdOpen.lean)) — Taken from Spinel's `builtins/integer.rb` using open-class syntax (`class Integer`), proven equal to Lean's `Int.gcd` / `Int.lcm` and proven to raise `TypeError` on non-integer arguments.
+- **`Observable`** ([`observable.rb`](tests/programs/observable.rb) / [`Specs/Observable.lean`](lean/SpinelSem/Specs/Observable.lean)) — Copied from Spinel's `packages/observer`. `notify_observers` notifies nobody unless `changed`, and otherwise calls each observer exactly once in registration order, including when an observer is removed or its method is rewritten during notification. Adding a new observer during notification raises `RuntimeError`, as in CRuby.
+- **No encoding errors from byte truncation** ([`byte_truncate.rb`](tests/programs/byte_truncate.rb) / [`Specs/ByteTruncate.lean`](lean/SpinelSem/Specs/ByteTruncate.lean)) — `truncate_bytes(s, n)` built on `byteslice` and `valid_encoding?` always returns valid UTF-8 made of at most the first `n` bytes of `s`.
 - **`Comparable` & `Enumerable` libraries** ([`Specs/MoneyClamp.lean`](lean/SpinelSem/Specs/MoneyClamp.lean), [`Specs/ScoreCard.lean`](lean/SpinelSem/Specs/ScoreCard.lean), [`Specs/ChunkMap.lean`](lean/SpinelSem/Specs/ChunkMap.lean), etc.) — General higher-order specifications for `clamp`, `between?`, `find`, `any?`, `all?`, `none?`, `uniq`, `tally`, `group_by`, `chunk`, `chunk_while`, `slice_when`, and Enumerator pipelines.
 
 ## What the Results Mean
@@ -171,16 +173,16 @@ Beyond small examples like Fibonacci and Sieve, spinelean has been used to prove
 
 ## Scope & Coverage
 
-The supported Ruby subset is growing toward covering the Ruby syntax that Spinel supports (see [`docs/roadmap.en.md`](docs/roadmap.en.md)). Features outside Spinel's scope—such as metaprogramming, regular expressions, and general I/O—are intentionally excluded.
+The supported Ruby subset is growing toward covering the Ruby syntax that Spinel supports (see [`docs/roadmap.en.md`](docs/roadmap.en.md)). Regular expressions, StringIO, `Mutex` / `Queue`, and `Marshal` are in the semantics. Outside input (`gets`, `ARGV`, `ENV`, `File`, and `system`) and threads are not in yet, and metaprogramming beyond `respond_to?`, `__send__`, and `method(:name)` is out of scope.
 
 Progress is tracked mechanically by `make coverage` against uncurated upstream test suites (Spinel's test suite and CRuby's `bootstraptest`), recording passing counts and top unsupported reasons in [`docs/coverage/`](docs/coverage/) (Japanese):
 
 | Suite | Passing (Matching Semantics) | Mismatches | Total | Report |
 | --- | ---: | ---: | ---: | --- |
-| Spinel test suite (`2026.10.25`) | 604 (7.0%) | 0 | 8,588 | [`docs/coverage/spinel.md`](docs/coverage/spinel.md) (Japanese) |
-| CRuby `bootstraptest` `assert_equal` (`v4.0.4`) | 357 (21.1%) | 0 | 1,694 | [`docs/coverage/bootstrap.md`](docs/coverage/bootstrap.md) (Japanese) |
+| Spinel test suite (`2026.10.25`) | 1,688 (19.7%) | 18 | 8,588 | [`docs/coverage/spinel.md`](docs/coverage/spinel.md) (Japanese) |
+| CRuby `bootstraptest` `assert_equal` (`v4.0.4`) | 534 (31.5%) | 0 | 1,694 | [`docs/coverage/bootstrap.md`](docs/coverage/bootstrap.md) (Japanese) |
 
-*(Spinel suite as of 2026-12-07; `bootstraptest` as of 2026-12-05.)*
+*(As of 2026-12-19. The 18 mismatches are semantics bugs found in this run, mostly in Rational and Complex arithmetic and `Range#bsearch`; see the known issues in [`CHANGELOG.md`](CHANGELOG.md).)*
 
 ## CLI Overview (`bin/spinelean`)
 
@@ -201,6 +203,7 @@ Resource limits for `add` can be configured with `SPINELEAN_LEAN_MEMORY` (MB, de
 
 | Goal | Starting Point |
 | --- | --- |
+| See what changed in each release | [`CHANGELOG.md`](CHANGELOG.md) |
 | Adapt ordinary Ruby to spinelean's supported subset | [`docs/spinelean-getting-started.en.md`](docs/spinelean-getting-started.en.md) |
 | Write and prove method specifications in Lean 4 | [`docs/spinelean-spec-guide.en.md`](docs/spinelean-spec-guide.en.md), [`Specs/Fib.lean`](lean/SpinelSem/Specs/Fib.lean), [`Specs/IntGcdOpen.lean`](lean/SpinelSem/Specs/IntGcdOpen.lean) |
 | Prove properties of Ruby code in your own repository (outside spinelean) | [`docs/decisions/2026-12-14-external-project.md`](docs/decisions/2026-12-14-external-project.md) (Japanese), example: [spinelean-examples](https://github.com/kokuyouwind/spinelean-examples) |

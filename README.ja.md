@@ -158,6 +158,8 @@ bin/spinelean lean tests/programs/sieve.rb Sieve
 - **`Integer#to_s(base)` と `String#to_i(base)`**（[`int_base.rb`](tests/programs/int_base.rb) / [`Specs/IntBase.lean`](lean/SpinelSem/Specs/IntBase.lean)） — Pure Ruby の基数変換実装について、2〜36 進の数字だけで先頭 0 が付かない文字列になり、`str_to_i(int_to_s(n, base), base) == n` の往復が成り立つことを証明。
 - **グレゴリオ暦とユリウス通日の変換**（[`date_jd.rb`](tests/programs/date_jd.rb) / [`Specs/DateJd.lean`](lean/SpinelSem/Specs/DateJd.lean)） — Pure Ruby 版 `ruby/date`（Spinel の `packages/date` 経由）由来。有効な年月日と通日の双方向の往復を証明。
 - **`Integer#gcd`・`Integer#lcm`**（[`int_gcd_open.rb`](tests/programs/int_gcd_open.rb) / [`Specs/IntGcdOpen.lean`](lean/SpinelSem/Specs/IntGcdOpen.lean)） — Spinel の `builtins/integer.rb` を組み込みクラスを開く構文（`class Integer`）のまま写し、Lean の `Int.gcd`・`Int.lcm` との一致と、非整数引数での `TypeError` を証明。
+- **`Observable`**（[`observable.rb`](tests/programs/observable.rb) / [`Specs/Observable.lean`](lean/SpinelSem/Specs/Observable.lean)） — Spinel の `packages/observer` を写したもの。`notify_observers` は `changed` でなければ誰にも通知せず、`changed` なら登録した順に1回ずつ通知することを、通知の途中で観測する側を外す・呼ぶメソッドを書き換える場合も含めて証明。通知の途中で新しく登録すると CRuby と同じく `RuntimeError` になる。
+- **バイト単位の切り詰めでエンコーディングのエラーが起きない**（[`byte_truncate.rb`](tests/programs/byte_truncate.rb) / [`Specs/ByteTruncate.lean`](lean/SpinelSem/Specs/ByteTruncate.lean)） — `byteslice` と `valid_encoding?` で書いた `truncate_bytes(s, n)` は、いつも `s` の先頭 `n` バイト以内からなる正しい UTF-8 を返すことを証明。
 - **`Comparable`・`Enumerable` まわり**（[`Specs/MoneyClamp.lean`](lean/SpinelSem/Specs/MoneyClamp.lean)、[`Specs/ScoreCard.lean`](lean/SpinelSem/Specs/ScoreCard.lean)、[`Specs/ChunkMap.lean`](lean/SpinelSem/Specs/ChunkMap.lean) など） — `clamp`・`between?`・`find`・`any?`・`all?`・`none?`・`uniq`・`tally`・`group_by`・`chunk`・`chunk_while`・`slice_when` や Enumerator 連鎖の一般仕様を証明。
 
 ## 結果の意味
@@ -169,16 +171,16 @@ bin/spinelean lean tests/programs/sieve.rb Sieve
 
 ## 対応範囲とカバレッジ
 
-扱える Ruby の範囲（spinelean の Ruby）は、Spinel が対応する Ruby の文法要素を網羅するところまで広げていく（計画は [`docs/roadmap.md`](docs/roadmap.md)）。メタプログラミング・正規表現・一般的な入出力など、Spinel も扱わない機能は対象外とする。
+扱える Ruby の範囲（spinelean の Ruby）は、Spinel が対応する Ruby の文法要素を網羅するところまで広げていく（計画は [`docs/roadmap.md`](docs/roadmap.md)）。正規表現・StringIO・`Mutex` / `Queue`・`Marshal` は意味論に入っている。外からの入力（`gets`・`ARGV`・`ENV`・`File`・`system`）とスレッドはまだで、`respond_to?`・`__send__`・`method(:name)` のほかのメタプログラミングは対象外とする。
 
 進み具合は `make coverage` を使い、人手で選別していないテスト群（Spinel のテストと CRuby の `bootstraptest`）を流して通過件数と未対応の理由を [`docs/coverage/`](docs/coverage/) に記録して測っている。
 
 | テスト群 | 通過（意味論と一致） | 不一致 | 合計 | レポート |
 | --- | ---: | ---: | ---: | --- |
-| Spinel テスト（`2026.10.25`） | 604 (7.0%) | 0 | 8,588 | [`docs/coverage/spinel.md`](docs/coverage/spinel.md) |
-| CRuby `bootstraptest` `assert_equal`（`v4.0.4`） | 357 (21.1%) | 0 | 1,694 | [`docs/coverage/bootstrap.md`](docs/coverage/bootstrap.md) |
+| Spinel テスト（`2026.10.25`） | 1,688 (19.7%) | 18 | 8,588 | [`docs/coverage/spinel.md`](docs/coverage/spinel.md) |
+| CRuby `bootstraptest` `assert_equal`（`v4.0.4`） | 534 (31.5%) | 0 | 1,694 | [`docs/coverage/bootstrap.md`](docs/coverage/bootstrap.md) |
 
-（Spinel のテストは 2026-12-07、bootstraptest は 2026-12-05 時点）
+（2026-12-19 時点。不一致の 18 件はこの計測で見つかった意味論の誤りで、多くは Rational・Complex の計算と `Range#bsearch`。[`CHANGELOG.md`](CHANGELOG.md) の既知の問題を参照）
 
 ## コマンド一覧（`bin/spinelean`）
 
@@ -191,6 +193,7 @@ bin/spinelean lean tests/programs/sieve.rb Sieve
 | `bin/spinelean add FILE.rb Module --by-spec` | カーネルでの直接計算が重すぎるときに使い、全体の出力の主張とひな形だけを生成する（証明はメソッドの仕様から手で書く）。 |
 | `bin/spinelean spec FILE.rb Module [--by-spec]` | `add` が生成する `Specs/<Module>.lean` の内容を標準出力にプレビューする（ファイルは書き換えない）。 |
 | `bin/spinelean specs [--update]` | すべての `Specs/*.lean` の生成部分が Ruby ファイルと一致するか確認する（`--update` で見出しより上の生成部分だけを作り直し、手で書いた仕様は残す）。 |
+| `spinelean init`・`gen [--check]`・`audit`・`verify [--no-run]` | spinelean の外のプロジェクト（`spinelean.txt` のあるディレクトリ）で使う。spinelean を Lake の依存にしたひな形を作り、生成した Lean を作り直す・確かめる、公理を監査する、CI で要るものを1つのコマンドで流す。 |
 
 `add` の Lean 検証時のメモリと時間の上限は `SPINELEAN_LEAN_MEMORY`（MB、デフォルト `4096`）と `SPINELEAN_LEAN_TIMEOUT`（秒、デフォルト `300`）で調整できる。上限を超えたり証明に失敗したりした場合は変更を元に戻し、`--by-spec` の利用を案内する。
 
@@ -198,6 +201,7 @@ bin/spinelean lean tests/programs/sieve.rb Sieve
 
 | やりたいこと | 始める場所 |
 | --- | --- |
+| リリースごとの変更を見る | [`CHANGELOG.md`](CHANGELOG.md)（英語） |
 | 通常の Ruby を spinelean の Ruby に書き換える | [`docs/spinelean-getting-started.md`](docs/spinelean-getting-started.md) |
 | メソッドの仕様を Lean 4 で書いて証明する | [`docs/spinelean-spec-guide.md`](docs/spinelean-spec-guide.md)、[`Specs/Fib.lean`](lean/SpinelSem/Specs/Fib.lean)、[`Specs/IntGcdOpen.lean`](lean/SpinelSem/Specs/IntGcdOpen.lean) |
 | 自分のリポジトリの Ruby に証明をつける（spinelean の外で使う） | [`docs/decisions/2026-12-14-external-project.md`](docs/decisions/2026-12-14-external-project.md)、例: [spinelean-examples](https://github.com/kokuyouwind/spinelean-examples) |

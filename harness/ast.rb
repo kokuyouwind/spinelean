@@ -2964,7 +2964,7 @@ module SpinelAst
       raise Unsupported, "merge with more than #{SET_MERGE_MAX_ARGS} arguments (#{loc(node)})"
     end
     args.each_with_index.map do |a, i|
-      if a.is_a?(Prism::KeywordHashNode) && node.receiver && HASH_LAST_ARG.include?(node.name) && i == args.size - 1
+      if a.is_a?(Prism::KeywordHashNode) && node.is_a?(Prism::CallNode) && node.receiver && HASH_LAST_ARG.include?(node.name) && i == args.size - 1
         next hash_lit(a)
       end
       raise Unsupported, "argument #{a.class} (#{loc(a)})" if a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) || a.is_a?(Prism::BlockArgumentNode)
