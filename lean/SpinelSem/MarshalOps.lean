@@ -125,29 +125,6 @@ def mFloatParse (s : String) : Option Float.Model :=
 /-- 16進の1桁（大文字。`String#inspect` の `\u00XX`・`\xXX` も使う）。 -/
 def hexDigitU (n : Nat) : Char := if n < 10 then Char.ofNat (48 + n) else Char.ofNat (55 + n)
 
-/-- ASCII-8BIT の文字列の `inspect` の1バイト（`rb_str_inspect`）。`nxt` は次のバイト（`#` の後が `{`・`$`・`@` なら `\#`）。 -/
-def binInspectByte (b : Nat) (nxt : Option Nat) : String :=
-  if b = 34 then "\\\""
-  else if b = 92 then "\\\\"
-  else if b = 35 then (if nxt = some 123 ∨ nxt = some 36 ∨ nxt = some 64 then "\\#" else "#")
-  else if b = 10 then "\\n"
-  else if b = 13 then "\\r"
-  else if b = 9 then "\\t"
-  else if b = 12 then "\\f"
-  else if b = 11 then "\\v"
-  else if b = 8 then "\\b"
-  else if b = 7 then "\\a"
-  else if b = 27 then "\\e"
-  else if 32 ≤ b ∧ b < 127 then String.singleton (Char.ofNat b)
-  else String.ofList ['\\', 'x', hexDigitU (b / 16 % 16), hexDigitU (b % 16)]
-
-/-- ASCII-8BIT の文字列の `inspect`。 -/
-def binInspect (bs : List Nat) : String :=
-  let rec go : List Nat → String
-    | [] => ""
-    | b :: r => binInspectByte b r.head? ++ go r
-  "\"" ++ go bs ++ "\""
-
 /-- UTF-8 の続きのバイト（10xxxxxx）。 -/
 def utf8Cont (b : Nat) : Bool := decide (128 ≤ b ∧ b < 192)
 

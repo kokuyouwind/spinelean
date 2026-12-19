@@ -142,7 +142,9 @@ theorem objEq_noOut (v w : Value) : NoOut (objEq v w) := by
   unfold objEq; noout_tac
 
 theorem binEq_noOut (hp : Heap) (v w : Value) : NoOut (binEq hp v w) := by
-  unfold binEq binEq.binEq'; noout_tac
+  intro e h
+  unfold binEq binEq.binEq' at h
+  (repeat' split at h) <;> (try dsimp only at h) <;> (try split at h) <;> first | (cases h; rfl) | simp_all
 
 theorem frangeBinOp_noOut (op : BinOp) (v w : Value) : NoOut (frangeBinOp op v w) := by
   unfold frangeBinOp; noout_tac

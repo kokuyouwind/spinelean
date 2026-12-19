@@ -132,3 +132,23 @@ begin; "hé".byteslice(0, 2).scan("h", "x"); rescue ArgumentError => e; p e.mess
 begin; "hé".byteslice(0, 2).tr("h"); rescue ArgumentError => e; p e.message; end
 begin; "hé".byteslice(0, 2) =~ "h".b; rescue TypeError => e; p e.message; end
 begin; "hé".byteslice(0, 2).count("h", "x"); rescue ArgumentError => e; p e.message; end
+d = Marshal.dump([1, 2]); p d.bytes
+d = Marshal.dump([1, 2]); p d
+d = Marshal.dump([1, 2]); p d.encoding
+d = Marshal.dump([1, 2]); p d.valid_encoding?
+d = Marshal.dump([1, 2]); p d.bytesize
+d = Marshal.dump([1, 2]); p d.byteslice(0, 2).bytes
+d = Marshal.dump([1, 2]); p d == d.b
+d = Marshal.dump([1, 2]); p Marshal.dump([1, 2]) == d
+d = Marshal.dump([1, 2]); p Marshal.dump(d).bytes
+d = Marshal.dump([1, 2]); p Marshal.load(Marshal.dump(d)) == d
+p Marshal.dump("é".b).bytes
+p Marshal.dump("é".byteslice(0, 1)).bytes
+x = Marshal.load(Marshal.dump("é".b)); p x.bytes
+x = Marshal.load(Marshal.dump("é".b)); p x.encoding
+x = Marshal.load(Marshal.dump("é".byteslice(0, 1))); p x.valid_encoding?
+x = Marshal.load(Marshal.dump("é".byteslice(0, 1))); p x.bytes
+p Marshal.dump("a")
+p Marshal.dump("a") == Marshal.dump("a")
+p Marshal.dump(nil) == "\x04\b0".b
+p Marshal.dump(["é", 1.5]).bytes
