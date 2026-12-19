@@ -11287,11 +11287,24 @@ def byteBadInputNames : List String := ["upcase", "downcase", "capitalize", "swa
 /-- 壊れた UTF-8 の文字列で `Encoding::CompatibilityError: invalid byte sequence in UTF-8` になるメソッド（後ろの空白を探すもの）。 -/
 def byteBadCompatNames : List String := ["strip", "rstrip"]
 
-/-- 引数が文字列か正規表現だけか（例外の前に引数の型を調べるメソッドで、型の違う引数を意味論の対象外にするため）。 -/
-def strOrRegexpArgs (vs : List Value) : Bool :=
-  vs.all fun v => match v with
-    | .str _ => true
-    | v => (regexpOf? v).isSome
+/-- 壊れた UTF-8 の受け手で、CRuby がエンコーディングの例外より先に引数を調べて別の例外（引数の数・型の誤り、
+`RegexpError`）にすることのない呼び出しの形か（CRuby 4.0.4 で確かめた）。`match` などが正規表現として読む String は、
+正規表現の記号を含まないものだけ（含むと先にパターンを読んで `RegexpError` になることがある）。ほかの形は意味論の対象外。 -/
+def byteBadArgsOk (f : String) (vs : List Value) : Bool :=
+  let isStr : Value → Bool := fun | .str _ => true | _ => false
+  let isRe : Value → Bool := fun v => (regexpOf? v).isSome
+  let plain : Value → Bool := fun
+    | .str s => s.all fun c => c.isAlphanum || c == ' ' || c.toNat ≥ 128
+    | v => isRe v
+  match f, vs with
+  | "%tilde", [v] | "%match_md", [v] | "match", [v] | "match?", [v] => plain v
+  | "scan", [v] | "split", [v] => isStr v || isRe v
+  | "split", [] | "squeeze", [] | "upcase", [] | "downcase", [] | "capitalize", [] | "swapcase", []
+  | "strip", [] | "rstrip", [] => true
+  | "casecmp?", [v] => isStr v
+  | "count", _ :: _ | "delete", _ :: _ | "squeeze", _ :: _ => vs.all isStr
+  | "tr", [v, w] | "tr_s", [v, w] => isStr v && isStr w
+  | _, _ => false
 
 /-- バイト列の String `a`（エンコーディング `e`、バイト `bs`）への組み込みのメソッドの呼び出し。引数の書き換えできる String は
 中身にしてある（`strDeref`）。 -/
@@ -11339,15 +11352,15 @@ def byteStrSendO (h : Heap) (a : Nat) (e : StrEnc) (bs : List Nat) (f : String) 
       | some t => (.ok (.str t), st)
       | none => (.error (.outOfModel "String#scrub that leaves invalid bytes"), st)
   -- `=~` の右が String なら、受け手を読む前に TypeError（CRuby の rb_str_match）
-  | "%tilde", [.str _] => (.error (.exc "TypeError" "type mismatch: String given"), st)
+  | "%tilde", [.str _] | "%tilde", [.ref "String" _] => (.error (.exc "TypeError" "type mismatch: String given"), st)
   | "to_sym", [] | "intern", [] =>
     if broken then (.error (.exc "EncodingError" s!"invalid symbol in encoding UTF-8 :{bytesInspect e bs}"), st)
     else (.error (.outOfModel s!"String#{f} of a byte String"), st)
   | f, vs =>
-    if broken && strOrRegexpArgs vs then
+    if broken && byteBadArgsOk f vs then
       if byteBadSeqNames.contains f then (.error (.exc "ArgumentError" "invalid byte sequence in UTF-8"), st)
       else if byteBadInputNames.contains f then (.error (.exc "ArgumentError" "input string invalid"), st)
-      else if byteBadCompatNames.contains f && vs.isEmpty then
+      else if byteBadCompatNames.contains f then
         (.error (.exc "Encoding::CompatibilityError" "invalid byte sequence in UTF-8"), st)
       else (.error (.outOfModel s!"String#{f} of a byte String"), st)
     else (.error (.outOfModel s!"String#{f} of a byte String"), st)

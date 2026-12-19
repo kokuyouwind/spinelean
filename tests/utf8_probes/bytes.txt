@@ -124,3 +124,11 @@ y = "é".b; z = y.byteslice(0, 1); p z.bytes
 w = "a".b; p [2, 1].sort { |c, d| c <=> d }
 y = +"ab"; y.each_byte { |c| y.force_encoding("BINARY"); p c }
 y = +"ab"; p y.force_encoding("BINARY").bytes
+p "hé".byteslice(0, 2).match("[")
+p "hé".byteslice(0, 2).match?("[")
+begin; "hé".byteslice(0, 2).match("h", "x"); rescue TypeError => e; p e.message; end
+begin; "hé".byteslice(0, 2).split("h", "x"); rescue TypeError => e; p e.message; end
+begin; "hé".byteslice(0, 2).scan("h", "x"); rescue ArgumentError => e; p e.message; end
+begin; "hé".byteslice(0, 2).tr("h"); rescue ArgumentError => e; p e.message; end
+begin; "hé".byteslice(0, 2) =~ "h".b; rescue TypeError => e; p e.message; end
+begin; "hé".byteslice(0, 2).count("h", "x"); rescue ArgumentError => e; p e.message; end
