@@ -14,7 +14,11 @@ Gem::Specification.new do |spec|
   spec.description = "spinelean reads a subset of Ruby with Prism, translates it to a Lean 4 semantics, " \
                      "and checks proofs about it. The semantics is cross-checked against CRuby and Spinel by differential tests."
   spec.homepage = "https://github.com/kokuyouwind/spinelean"
-  spec.metadata = { "source_code_uri" => spec.homepage, "rubygems_mfa_required" => "true" }
+  spec.metadata = {
+    "source_code_uri" => spec.homepage,
+    "changelog_uri" => "#{spec.homepage}/blob/main/CHANGELOG.md",
+    "rubygems_mfa_required" => "true"
+  }
   spec.required_ruby_version = ">= 4.0"
 
   # bin/spinelean が require_relative でたどるファイルと、読むデータ（lean-toolchain は init、Eval.lean は予約された名前の一覧）。

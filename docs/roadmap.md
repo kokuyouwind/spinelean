@@ -2,7 +2,7 @@
 
 [English](roadmap.en.md) | 日本語
 
-2026-12-07 時点の計画。
+2026-12-19 時点の計画。
 
 ## 目的
 
@@ -19,21 +19,25 @@
 | ライン | 中身 | 状態 |
 | --- | --- | --- |
 | L0 | Integer・Float・ASCII の String・Array・Hash・Range・ブロック・Proc・継承なしのクラス・return・よく使う組み込み | 到達 |
-| L1 | Symbol・定数・多重代入・`raise` / `rescue`（`else`・`ensure`・`retry`）・`is_a?`・既定値つきの引数・継承・組み込みクラスを開く構文・Struct・Data・module の include・`def self.f`・`M::K`・Comparable・Enumerable・Enumerator・`step`・`format` | 当初の項目は到達。引数の形などの残りを足している（下の「次に足すもの」） |
-| L2 | ビット演算・バイナリ String・`bytes` / `pack`・変更可能な String | まだ |
-| L3 | 入出力・正規表現・スレッド・メタプログラミング | 意味論に入れない |
+| L1 | Symbol・定数・多重代入・`raise` / `rescue`（`else`・`ensure`・`retry`）・`is_a?`・既定値つきの引数・継承・組み込みクラスを開く構文・Struct・Data・module の include・`def self.f`・`M::K`・Comparable・Enumerable・Enumerator・`step`・`format`、可変長引数 `*r`・代入のメソッド `def x=(v)`・パターンマッチ `case/in`・`catch` / `throw` | 到達。キーワード引数と `*` を使う多重代入が残る（下の「次に足すもの」） |
+| L2 | ビット演算・バイナリ String・`bytes` / `pack`・変更可能な String | 到達。String は UTF-8 と、壊れた UTF-8・ASCII-8BIT のバイト列を持ち、Spinel モードの Bignum と `Marshal.dump` / `load` も入れた（`pack` は意味論にない） |
+| L3 | 入出力・正規表現・スレッド・メタプログラミング | 一部を入れた: 正規表現と MatchData、StringIO、`Thread::Mutex`・`Thread::Queue`、`respond_to?`・`__send__`・`method(:name)`。外の入力（`gets`・`ARGV`・`ENV`・`File`・`system`・`Time.now`）は引数にする設計の判断が要るので、まだ入れていない。Thread・Fiber は後回し |
 
 組み込みクラスを開く構文（`class Integer; def gcd(other) ... end; end`）は L1 に入れた。
 Spinel 自身が `builtins/*.rb` をこの構文で書いているので、網羅の対象になる。
 
 ### 次に足すもの
 
-`make coverage` で「読めない」の理由として多いものから選ぶ。2026-12-07 時点で多いのは次のとおり。
+`make coverage` で「読めない」の理由として多いものから選ぶ。2026-12-19 時点で多いのは次のとおり。
 
-- 引数の形: rest（`*args`）・キーワード引数・`*` を使う多重代入・呼び出しの splat
-- よく使う組み込み: `nil?`・`dup`・`class`・`**`
-- module の本体の `include`、`Float::INFINITY` などの組み込みの定数
-- 単項の `+`（`+"..."`。変更可能な String とあわせて L2 で扱う）
+- `class`（`x.class`・`e.class`）と `equal?`・`freeze`
+- モジュールの本体の `include` とそのほかの文
+- 引数の形: キーワード引数（`**opts` も）、rest のあとの必須引数、`*` を使う多重代入
+- `$!` など Ruby があらかじめ定めるグローバル変数、識別子の形でない Symbol（`:+` など）
+- 外の入力（`ARGV`・`require` するライブラリ）。引数にする設計の判断が要る
+
+また、この計測で Spinel のテストに意味論の誤りが 18 件見つかった（CRuby と Spinel は一致し、意味論だけが違う。多くは Rational・Complex の
+計算と `Range#bsearch`）。新しい項目より先に直す。
 
 ## 実証
 
@@ -53,15 +57,18 @@ Spinel 自身が `builtins/*.rb` をこの構文で書いているので、網�
 | Set | Spinel `packages/set/set.rb` | 配列で持つ核を `ArySet` の名前で写した。要素は Integer・String・Symbol・nil・true・false（混ぜてよい）で、`include?` は所属の判定、`delete` は `filter`、和・積・差は重複のない配列で所属の法則（`∨`・`∧`・`∧ ¬`）を満たす。組み込みの `Array#delete_if` の一般の仕様も足した。`tests/programs/ary_set.rb`・`Specs/ArySet.lean` |
 | IPAddr の核 | Spinel `packages/ipaddr`（ruby/ipaddr 1.2.8） | IPv4 の枝を `Ip4Addr` の名前で写した。ネットワーク `ip4(a).mask(p)` がホスト `ip4(x)` を含むのは `x & mask == net`（上の p 桁が等しい）とき。`mask(p)` の結果は上の p 桁を残したアドレスと長さ p のマスクで、その `prefix` は p。範囲の外のアドレスは ArgumentError。`tests/programs/ip4_addr.rb`・`Specs/Ip4Addr.lean` |
 | IPAddr の IPv6 | Spinel `packages/ipaddr`（ruby/ipaddr 1.2.8） | IPv6 の枝を `Ip6Addr` の名前で写した。2^64 を超えるアドレス（CRuby モード）でも IPv4 と同じ `include?` の性質（`x >> (128 − p) == a >> (128 − p)`）、`mask(p)` の `prefix` は p。`ipv4_mapped?` は `::ffff:0:0/96` に含まれることと同じ。Spinel も CRuby と同じ結果（int64 を超える整数リテラルは Bignum）。`tests/programs/ip6_addr.rb`・`Specs/Ip6Addr.lean` |
+| Observable | Spinel `packages/observer` | `notify_observers` は `changed` でなければ誰にも通知せず、`changed` なら `add_observer` した順に1回ずつ通知する。通知の途中では、順番の前に外された観測する側は飛ばし、書き換えた呼ぶメソッドを呼び、新しく登録すると CRuby と同じく RuntimeError で通知が止まる、という仕様も示した。`tests/programs/observable.rb`・`Specs/Observable.lean` |
+| バイト単位の切り詰め | 書き下ろし（`byteslice` と `valid_encoding?`） | 正しい UTF-8 の `s` と 0 以上の整数 `n`（Spinel モードでは int64 の範囲）について、`truncate_bytes(s, n)` は `s` の先頭 `n` バイト以内でいちばん長い正しい UTF-8 を返す（エンコーディングのエラーが起きない）。`tests/programs/byte_truncate.rb`・`Specs/ByteTruncate.lean` |
+| Marshal による深いコピー | 書き下ろし（`Marshal.load(Marshal.dump(xs))`） | 範囲に収まる Integer の配列なら、`deep_copy(xs)` は中身の等しい別の配列を返し、元の配列を変えない。`tests/programs/marshal_deep_copy.rb`・`Specs/MarshalDeepCopy.lean` |
+| Bignum の分解 | 書き下ろし | どの整数 `x` でも、どちらのモードでも `hi(x)`・`lo(x)` は `2 ** 64` で床除算した商と余りで、`join(hi(x), lo(x))` は `x` に戻る（Spinel モードで int64 を超えても CRuby と同じ）。`tests/programs/bignum_limbs.rb`・`Specs/BignumLimbs.lean` |
+| パターンマッチ | 書き下ろし（`case/in`） | `area` は `[:circle, r]`・`[:rect, w, h]` のパターンごとの面積を返し、図形でない値では 0。`tests/programs/pattern_area.rb`・`Specs/PatternArea.lean` |
 | Enumerable と Enumerator | Spinel `builtins/enumerable.rb` ほか | `each` の仕様から `sum`・`count`・`find`・`any?`・`all?`・`none?`・`uniq`・`tally`・`group_by`・`chunk`・`chunk_while`・`slice_when` などの仕様を導く一般の補題と、Enumerator をつないだときの仕様。`Specs/ScoreCard.lean`・`Specs/ChunkMap.lean` ほか |
 
 ### 候補
 
 | 題材 | 出どころ | 証明したい性質 | 必要なライン |
 | --- | --- | --- | --- |
-| Observable | Spinel `packages/observer` | `notify_observers` は `changed` のときだけ、`add_observer` した順に1回ずつ通知し、通知のあとは `changed?` が偽 | オブジェクトのキー（ヒープのオブジェクト）・`respond_to?`・`defined?(@x)`・`__send__`・モジュールのインスタンス変数は意味論に入れた（docs/decisions/2026-12-16-object-introspect.md）。残りは可変長引数 `*arg`（定義と呼び出し）と代入のメソッドの `def`（`def price=(v)`）。観測する側は値オブジェクトだとキーにできない |
-
-shellwords・uri・time などは本体が正規表現を使う（L3）ので、実証の対象にしない。
+| shellwords | CRuby の `lib/shellwords.rb` | `shellsplit(shelljoin(xs)) == xs` | 正規表現は意味論に入れた。`shellsplit` が使う `\G`・アトミックグループ `(?>...)`・ブロックつきの `scan`・`gsub!` が意味論に収まるかを確かめる |
 
 ## 実証の進め方
 

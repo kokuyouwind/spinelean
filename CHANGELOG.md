@@ -1,0 +1,51 @@
+# Changelog
+
+All notable changes to the `spinelean` gem and the Lean semantics are recorded here. Each release is the git tag `v<version>`. The gem and the Lean part of a release come from the same tag, and the CLI stops if they differ (see "The gem and the Lean part are one release" in the [README](README.md)).
+
+The design records behind each change are in [`docs/decisions/`](docs/decisions/) (Japanese).
+
+## 0.2.0 (2026-12-20)
+
+### Distribution
+
+- Projects that depend on spinelean through `spinelean init` now download a prebuilt semantics (`.olean` files and `spinel-sem`) from the tag's GitHub Release, on Linux x86_64 and macOS arm64. The first build takes a few minutes instead of tens of minutes. On other platforms, or when the download fails, Lake builds from source as before. To check everything with your own Lean kernel, delete `.lake/packages/spinelean/lean/.lake` and run `lake build --no-cache`. `--no-cache` alone keeps the files that were already downloaded. This adds the prebuilt files to the trusted computing base for dependent projects ([`docs/trust-boundary.en.md`](docs/trust-boundary.en.md)).
+- GitHub Pages: coverage tables, a syntax reference, and the semantics in mathematical notation, in English and Japanese (<https://kokuyouwind.github.io/spinelean/>).
+
+### Language and semantics
+
+- Pattern matching: `case/in`, `expr in pat`, and `expr => pat`, with value, array, Hash, and find patterns, `=> x` bindings, guards, pinning (`^x`), and `deconstruct` / `deconstruct_keys`.
+- Bignum in Spinel mode: integer literals outside int64, and `**` and `<<` on integer literals that Spinel types as Bignum at compile time, are Bignums, following Spinel's own typing rules. Run-time overflow still raises RangeError.
+- Strings are UTF-8 throughout (arguments, mutable Strings, `partition`, `scan`, `lines`, `bytes`, Unicode case mapping, `casecmp?`, `inspect`, and `dump`). Broken UTF-8 and ASCII-8BIT byte strings are values, so `byteslice`, `b`, and `valid_encoding?` work, and methods that raise on broken strings raise in the semantics too.
+- `Marshal.dump` and `Marshal.load` (the dump is a byte String).
+- `p`, `puts`, and `print` show objects of user-defined classes as CRuby does.
+- Rest parameters (`def f(a, *r)`), splat in calls to methods of your own classes (`o.f(a, *xs)` and `__send__(m, *xs)`), and assignment methods (`def x=(v)`).
+- `catch` / `throw` and `method(:name)`.
+- `StringIO`, `Thread::Mutex`, and `Thread::Queue`.
+- `Hash#delete` during `each`, `map`, `sum`, `count`, and Enumerable methods; `Hash#sum` with a one-parameter block; `Hash#default=` and `default_proc = nil`.
+- `Math.hypot`, `Math.atan2`, `rationalize(eps)`, `String#to_c`, `sub` with a block on mutable Strings, the blockless `gsub` Enumerator, and `Enumerator#inspect`.
+
+### Proofs
+
+New specifications in `lean/SpinelSem/Specs/`: `Observable` (Spinel's `packages/observer`; observers removed during notification are skipped, and adding one raises RuntimeError), `ByteTruncate` (byte truncation of a valid UTF-8 String gives valid UTF-8), `MarshalDeepCopy`, `BignumLimbs`, `PatternArea`, `HashMapDelete`, and `InspectPoint`. No frozen statement in `Correct.lean` changed.
+
+### Fixes
+
+- `spinelean check` (and `make coverage`) no longer crashes on `super(k: v)`. It now reports the keyword argument as outside the subset.
+
+### Documentation
+
+- The getting-started guide and the roadmap list what is newly writable and what is still missing, as of this release. The README shows refreshed `make coverage` counts.
+
+### Known issues
+
+`make coverage` on 2026-12-19 found 18 programs in Spinel's test suite where CRuby and Spinel agree but the semantics gives a different result. A theorem about code that uses these features describes the semantics, not CRuby. `spinelean verify` (and `bin/spinelean run`) runs your program on CRuby, Spinel, and the semantics and reports such a mismatch. The cases are:
+
+- Rational and Complex arithmetic and coercion with Integer and Float (for example `Integer === Rational`, Rational operator assignment, and `Complex` results), where the semantics raises `NoMethodError` or `TypeError`, or returns the wrong value.
+- `Range#bsearch` on Float ranges and on beginless or endless ranges.
+- `Time` with operator assignment (`t += n`).
+- The message of `NoMethodError` on `nil` (`for an instance of NilClass` instead of CRuby 4.0's `for nil`) and of `KeyError` for a `nil` key.
+- Three programs that match CRuby in CRuby mode but not Spinel in Spinel mode (`issue_3298`, `issue_3306`, and `issue_3326` in Spinel's tests; arrays of mutable Strings).
+
+## 0.1.0 (2026-12-16)
+
+First release on RubyGems. The gem holds the CLI (`bin/spinelean`) and the Ruby harness it reads. `spinelean init` pins the Lean semantics as a Lake git dependency on the commit of the same tag.
