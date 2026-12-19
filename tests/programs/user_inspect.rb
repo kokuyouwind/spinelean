@@ -59,6 +59,12 @@ class Noisy
   end
 end
 
+class Bytes
+  def inspect
+    "bytes".b
+  end
+end
+
 Vec = Struct.new(:x, :y)
 
 p Pair.new(1, "s")
@@ -84,3 +90,4 @@ puts Empty.new
 print Pair.new(0, 0), "\n"
 puts [Empty.new, 1]
 puts Point.new(2, 3).inspect.length
+p [Bytes.new, 1]

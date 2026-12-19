@@ -25,10 +25,11 @@ CRuby 4.0.4 と Spinel 2026.10.25 で、次を比べた（tests/programs/user_in
   （信頼する基盤）。アドレスを値として扱う形（`obj.inspect` の既定の結果を文字列として使う、式展開、`obj.to_s`、`[obj].inspect`）は対象外のまま。
   値にすると、意味論で証明したことが実行ごとに違う文字列について成り立つことになり、比べられないため
 - `inspect` を予約した名前から外し、ユーザーのクラスで定義できるようにした（`to_s` は予約のまま）。`p` は内部のメソッド `%inspect`
-  （`objIntrospect`）でユーザーの `inspect` を探し、あれば呼ぶ。返した値が ASCII の String（リテラルでも書き換えた String でも）でなければ対象外
+  （`objIntrospect`）でユーザーの `inspect` を探し、あれば呼ぶ。返した値が ASCII の String（リテラルでも書き換えた String でも、`"ok".b` のようなバイト列の String でも）でなければ対象外
 - 既定の inspect の順序を CRuby に合わせるため、インスタンス変数の代入（`setIvar`・`ivarSetO`）は、すでにある名前ならその位置のまま値を
   書き換える（`Env.put`）。組み込みの内部の欄（名前に `%` を含む、例: Enumerator の `@%pos`）は前と同じ `Env.set`（先頭に動かす）で、
   既存の証明を変えずに済ませた（`Env.ivarUpd`）
-- `p` は値ごとに文字列を作ってすぐ書く（`pLinesO`）。配列・Hash は呼び出しの途中で中身が変わったら対象外（`showOom`）。
+- `p` は値ごとに文字列を作ってすぐ書く（`pLinesO`）。配列・Hash・Struct・オブジェクトは、要素を1つ表示するたびに中身が変わっていないかを
+  確かめ、変わっていたら対象外（`mapShowO` の `keep`）。最後だけ比べると、途中で書き換えて後で戻す `inspect` を見逃すため。
   自分を含む配列・Hash は CRuby と同じ `[...]`・`{...}`
 - 全部の値が組み込みの値で inspect がすぐ決まるとき（`inspectTop?` が全部 some）は前と同じ `pO` で、既存の `p` の補題（`pM_*`）はそのまま使える

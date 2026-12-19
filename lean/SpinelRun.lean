@@ -1223,7 +1223,10 @@ partial def nestStep (ms : Methods) (c : Ctx) (st : St) (e : Expr) :
     return (s!"(topStep_of_puts {pa} rfl)", putsO vs st1)
   | .pOut args =>
     let (pa, (vs, st1)) ← nestArgs ms c st args
-    return (s!"(topStep_of_p {pa} rfl)", pO vs st1)
+    -- ユーザーのクラスのオブジェクトの `p` は、その `inspect` を呼ぶので `topStep_of_pD` で手で書く
+    if (vs.mapM (inspectTop? st1.heap)).isNone then
+      throw "ユーザーのクラスのオブジェクトの p は、文ごとの仕様（--by-spec）でまだ扱わない"
+    return (s!"(topStep_of_p {pa} rfl rfl)", pO vs st1)
   | .printOut args =>
     let (pa, (vs, st1)) ← nestArgs ms c st args
     return (s!"(topStep_of_print {pa} rfl)", printO vs st1)
