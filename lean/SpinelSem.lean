@@ -181,6 +181,8 @@ import SpinelSem.LoopFuelLemmas
 import SpinelSem.MapExcLemmas
 import SpinelSem.MapMutLemmas
 import SpinelSem.MapWithIndexLemmas
+import SpinelSem.MarshalLemmas
+import SpinelSem.MarshalOps
 import SpinelSem.MathLemmas
 import SpinelSem.MathMoreLemmas
 import SpinelSem.MathOps
