@@ -20,6 +20,7 @@ import SpinelSem.StrToROps
 import SpinelSem.StrToCOps
 import SpinelSem.RegexOps
 import SpinelSem.UnicodeCaseOps
+import SpinelSem.ByteStrOps
 
 namespace SpinelSem
 
@@ -286,6 +287,9 @@ def excParent : String → Option String
   -- 合わなかったパターンマッチ（docs/decisions/2026-12-18-pattern-matching.md）
   | "NoMatchingPatternError" => some "StandardError"
   | "NoMatchingPatternKeyError" => some "NoMatchingPatternError"
+  -- エンコーディングの合わない文字列（docs/decisions/2026-12-19-byte-strings.md）
+  | "EncodingError" => some "StandardError"
+  | "Encoding::CompatibilityError" => some "EncodingError"
   | _ => none
 
 /-- 組み込みの例外クラスの名前か（`raise C` と `rescue C` に書ける）。 -/
@@ -1506,6 +1510,10 @@ def timeToS? (v : Value) : Option String :=
 いまは `Symbol#encoding` だけが作る（US-ASCII と UTF-8）。CRuby の Encoding は名前ごとに1つなので、等しさは値の等しさ。 -/
 def encodingVal (n : String) : Value := .obj "Encoding" [("@name", .str n)]
 
+/-- `Encoding#inspect`（ASCII-8BIT は CRuby 4.0 では `BINARY (ASCII-8BIT)` と出す）。 -/
+def encodingInspect (n : String) : String :=
+  if n = "ASCII-8BIT" then "#<Encoding:BINARY (ASCII-8BIT)>" else "#<Encoding:" ++ n ++ ">"
+
 def encodingOf? : Value → Option String
   | .obj "Encoding" [("@name", .str n)] => some n
   | _ => none
@@ -1514,7 +1522,7 @@ def encodingOf? : Value → Option String
 def encSend (g : String) (e : Value) (args : List Value) : Except Error Value :=
   match encodingOf? e, g, args with
   | some n, "name", [] | some n, "to_s", [] => .ok (.str n)
-  | some n, "inspect", [] => .ok (.str ("#<Encoding:" ++ n ++ ">"))
+  | some n, "inspect", [] => .ok (.str (encodingInspect n))
   | some _, "==", [x] | some _, "eql?", [x] => .ok (.bool (decide (e = x)))
   | some _, "ascii_compatible?", [] => .ok (.bool true)
   | some _, "dummy?", [] => .ok (.bool false)
@@ -1526,7 +1534,7 @@ def reObjInspect? (v : Value) : Option String :=
   | some (src, o) => some (regexpInspect src o)
   | none =>
     match encodingOf? v with
-    | some n => some ("#<Encoding:" ++ n ++ ">")
+    | some n => some (encodingInspect n)
     | none =>
       match timeOf? v with
       | some _ => timeInspect? v
@@ -2971,7 +2979,7 @@ def strFindE (rev : Bool) (cs : List Char) (t : String) (p : Int) : Except Error
   else .ok (optIdx (if rev then charsRindex cs t.toList p else charsIndex cs t.toList p))
 
 /-- `strMiscSend` が扱うメソッドの名前（docs/decisions/2026-12-13-string-misc.md）。 -/
-def strMiscNames : List String := ["dump", "dedup", "encode", "scrub", "valid_encoding?", "unpack1"]
+def strMiscNames : List String := ["dump", "dedup", "encode", "scrub", "valid_encoding?", "unpack1", "encoding"]
 
 /-- 意味論の文字列の UTF-8 のバイト（`unpack` が読む）。 -/
 def strBytes (s : String) : List Nat := s.toUTF8.data.toList.map (·.toNat)
@@ -3037,6 +3045,11 @@ def strMiscSend (s : String) (f : String) (vs : List Value) : Except Error Value
   | "scrub", [] | "scrub", [.str _] => .ok (.str s)
   | "valid_encoding?", [] => .ok (.bool true)
   | "unpack1", [.str t] => strUnpack1E s t
+  -- docs/decisions/2026-12-19-byte-strings.md: ASCII でない文字を含む文字列は UTF-8。ASCII だけの文字列は、CRuby ではリテラルなら
+  -- UTF-8、`Integer#to_s` などが作れば US-ASCII で、意味論は区別しないので対象外
+  | "encoding", [] =>
+    if isAscii s then .error (.outOfModel "String#encoding of an ASCII-only string (UTF-8 or US-ASCII)")
+    else .ok (encodingVal "UTF-8")
   | f, vs => .error (.outOfModel s!"String#{f} with {vs.length} argument(s) of these classes is not in the semantics")
 
 /-- `strSendMore` のうち、ASCII でない文字を含むレシーバ（UTF-8）でも CRuby と同じ結果になるもの
@@ -3820,6 +3833,8 @@ def builtinMethodNames : String → List String
       "**"]
   | "String" => ["initialize", "length", "[]", "to_i", "inspect", "to_s", "ord", "empty?", "include?", "reverse", "upcase",
       "downcase", "to_sym", "split", "chars",
+      -- docs/decisions/2026-12-19-byte-strings.md（`strAllocO`・`strOwnO`・`byteStrSendO`）
+      "b", "force_encoding",
       -- docs/decisions/2026-12-16-struct-string-more.md、2026-12-16-string-to-c-sub-block.md
       "to_r", "to_c",
       -- `succ`・`next`（ブロックつきの `upto` は `stepMoreO`、ブロックなしの `upto` は `primEnumrNames`）
@@ -3850,7 +3865,7 @@ def builtinMethodNames : String → List String
       -- docs/decisions/2026-12-12-string-blocks.md（ブロックつきは `strValBlockO`・`strBlockO`。ブロックなしは意味論の対象外）
       "each_byte", "each_codepoint",
       -- docs/decisions/2026-12-13-string-misc.md（`strMiscSend`・`strOwnO`・`strNewElems`・`strBlockItems`）
-      "dump", "dedup", "encode", "scrub", "valid_encoding?", "[]=", "append_as_bytes", "encode!", "scrub!",
+      "dump", "dedup", "encode", "scrub", "valid_encoding?", "encoding", "[]=", "append_as_bytes", "encode!", "scrub!",
       "grapheme_clusters", "each_grapheme_cluster",
       -- docs/decisions/2026-12-15-string-unpack.md（`strAllocO`・`strMiscSend`・`strValBlockO`）
       "unpack", "unpack1"]
@@ -4043,6 +4058,10 @@ inductive HeapObj where
   /-- `curry` で作った Proc: lambda か（もとの Proc と同じ）、引数の数、もとの Proc、それまでに集めた引数。
   呼ぶと引数を集め、数に届けばもとの Proc を集めた引数で呼び、届かなければ集めた引数の多い `curry` の Proc を作る -/
   | procCurry : Bool → Int → Value → List Value → HeapObj
+  /-- バイト列の String（docs/decisions/2026-12-19-byte-strings.md）: エンコーディングとバイト（0〜255）。UTF-8 として壊れた文字列
+  （`byteslice` が文字の途中で切ったものなど）と ASCII-8BIT の文字列（`b`・`force_encoding`）を表す。正しい UTF-8 の文字列は
+  `.str`・`.strBuf` で持つので、エンコーディングが UTF-8 のこれは、いつも壊れている（`mkBytesO`）。`.ref "String" a` で指す -/
+  | byteStr : StrEnc → List Nat → HeapObj
   /-- ASCII-8BIT の String（`Marshal.dump` の結果。docs/decisions/2026-12-19-marshal.md）: バイトの並びと、そのバイトが CRuby の
   ものと同じと決まっているか。意味論は ASCII だけの文字列のエンコーディング（UTF-8・US-ASCII・ASCII-8BIT）を区別しないので、
   そういう文字列を含む値を書いたバイトは決まらない（偽）。そのときも `Marshal.load` で読み戻した値は同じになるので、読み戻しは
@@ -4189,6 +4208,46 @@ def strGet (h : Heap) (a : Nat) : Option String :=
   match h[a]? with
   | some (.strBuf t) => some t
   | _ => none
+
+/-- 番地 `a` のバイト列の String のエンコーディングとバイト（docs/decisions/2026-12-19-byte-strings.md）。 -/
+def byteGet (h : Heap) (a : Nat) : Option (StrEnc × List Nat) :=
+  match h[a]? with
+  | some (.byteStr e bs) => some (e, bs)
+  | _ => none
+
+/-- バイト列の String を指す参照か。 -/
+def isByteRef (h : Heap) : Value → Bool
+  | .ref "String" a => (byteGet h a).isSome
+  | _ => false
+
+/-- 文字列の値のエンコーディングとバイト（`.str` と書き換えできる String は UTF-8）。String でない値は `none`。 -/
+def strView? (h : Heap) : Value → Option (StrEnc × List Nat)
+  | .str s => some (.utf8, strBytes s)
+  | .ref "String" a =>
+    match strGet h a with
+    | some t => some (.utf8, strBytes t)
+    | none => byteGet h a
+  | _ => none
+
+/-- バイト列の String がかかわる `String#==`（CRuby の `rb_str_equal`・`rb_str_comparable`）: バイトが同じで、エンコーディングが
+同じか、どちらも ASCII だけなら等しい。相手が数・nil・true・false・Symbol なら等しくない。ほかの値（`to_str` を持ちうるオブジェクト）は
+意味論の対象外。 -/
+def byteEqE (h : Heap) (v w : Value) : Except Error Bool :=
+  match strView? h v, strView? h w with
+  | some (e, bs), some (f, cs) => .ok (bs == cs && (e == f || bs.all (· < 128)))
+  | _, _ =>
+    let scalar (x : Value) : Bool :=
+      match x with
+      | .int _ | .float _ | .nil | .bool _ | .sym _ => true
+      | _ => false
+    if scalar v || scalar w then .ok false
+    else .error (.outOfModel "== between a byte String and an object")
+
+/-- バイトとエンコーディングから、新しい文字列の値を作る: UTF-8 として正しければ `.str`、ほかはヒープのバイト列の String。 -/
+def mkBytesO (e : StrEnc) (bs : List Nat) (st : St) : Outcome Value :=
+  match e, bytesUtf8? bs with
+  | .utf8, some t => (.ok (.str t), st)
+  | _, _ => allocO "String" (.byteStr e bs) st
 
 /-- 番地 `a` の ASCII-8BIT の String（`Marshal.dump` の結果）のバイトと、それが決まっているか。 -/
 def binGet (h : Heap) (a : Nat) : Option (List Nat × Bool) :=
@@ -4403,9 +4462,10 @@ Hash どうしも組ごとに比べる（CRuby の `rb_hash_equal`）。同じ�
 def eqH (mode : IntMode) (h : Heap) : Nat → Value → Value → Except Error Bool
   | 0, _, _ => .error (.outOfModel "== between structs nested too deep (or containing themselves)")
   | n + 1, v, w =>
-    -- 書き換えできる String は中身の文字列で比べる（`String#==`）。ASCII-8BIT の String は `binEq`
+    -- 書き換えできる String は中身の文字列で比べる（`String#==`）。ASCII-8BIT の String（`Marshal.dump` の結果）は `binEq`
     if v.isStrRef || w.isStrRef then
-      if (binOf h v).isSome || (binOf h w).isSome then binEq h v w
+      if isByteRef h v || isByteRef h w then byteEqE h v w
+      else if (binOf h v).isSome || (binOf h w).isSome then binEq h v w
       else (evalBinOp mode .eq (strDeref h v) (strDeref h w)).map Value.truthy
     else if eqUnknownH h v w then .error (.outOfModel "== that calls Comparable#== or compares NaN objects by identity")
     else
@@ -4703,10 +4763,16 @@ def inspectV? (h : Heap) : Nat → List Nat → Value → Option String
       | none => none
     -- 書き換えできる String は中身の inspect
     | .ref "String" a =>
-      match binGet h a with
-      -- ASCII-8BIT の String（バイトが決まっているときだけ）
-      | some (bs, ex) => if ex then some (binInspect bs) else none
-      | none => (strGet h a).bind strInspect?
+      match strGet h a with
+      | some t => strInspect? t
+      | none =>
+        match byteGet h a with
+        -- バイト列の String（docs/decisions/2026-12-19-byte-strings.md）
+        | some (e, bs) => some (bytesInspect e bs)
+        -- ASCII-8BIT の String（`Marshal.dump` の結果。バイトが決まっているときだけ）
+        | none => match binGet h a with
+          | some (bs, ex) => if ex then some (binInspect bs) else none
+          | none => none
     -- Set は `Set[1, 2]`
     | .ref "Set" a =>
       match setKeysH h a with
@@ -10478,7 +10544,9 @@ def strArrNames : List String := ["bytes", "codepoints", "lines", "partition", "
   -- docs/decisions/2026-12-13-regexp-more.md: ヒープに置くものを作る Regexp・MatchData のメソッド
   "%re_alloc",
   -- docs/decisions/2026-12-15-string-unpack.md
-  "unpack"]
+  "unpack",
+  -- docs/decisions/2026-12-19-byte-strings.md: 壊れた UTF-8・ASCII-8BIT の文字列（ヒープのバイト列）を作るもの
+  "byteslice", "b"]
 
 /-- 行の並び（`each_line`・`lines { }`・`lines(sep)`）。引数なしなら `\n` の後ろ、nil なら全体（空の文字列でも1行）、
 空でない String ならその後ろで分ける（`StrBlockOps.lean` の `charsLinesSep`）。空の String（段落ごとに分ける）とほかの引数は
@@ -10634,6 +10702,18 @@ def strAllocO (s : String) (f : String) (vs : List Value) (st : St) : Outcome Va
   -- （docs/decisions/2026-12-17-utf8-mutable.md）
   | "bytes", [] => allocO "Array" (.arr (strByteVals s)) st
   | "codepoints", [] => allocO "Array" (.arr (s.toList.map (fun c => .int c.toNat))) st
+  -- docs/decisions/2026-12-19-byte-strings.md: `byteslice` はバイトで切る。切ったバイトが正しい UTF-8 なら `.str`、文字の途中で
+  -- 切れば壊れた UTF-8 のバイト列の String（`mkBytesO`）
+  | "byteslice", [.int i] =>
+    match bytesSlice1 (strBytes s) i with
+    | some r => mkBytesO .utf8 r st
+    | none => (.ok .nil, st)
+  | "byteslice", [.int i, .int l] =>
+    match bytesSlice2 (strBytes s) i l with
+    | some r => mkBytesO .utf8 r st
+    | none => (.ok .nil, st)
+  -- `b` は同じバイトの ASCII-8BIT の新しい String
+  | "b", [] => allocO "String" (.byteStr .binary (strBytes s)) st
   | f, vs =>
     match strNewElems s f vs with
     | some ts => allocO "Array" (.arr (ts.map .str)) st
@@ -10652,7 +10732,9 @@ def strOwnNames : List String := ["<<", "concat", "prepend", "replace", "clear",
   "strip!", "lstrip!", "rstrip!", "chomp!", "chop!", "capitalize!", "swapcase!", "squeeze!", "delete_prefix!",
   "delete_suffix!", "delete!", "tr!", "tr_s!", "sub!", "gsub!", "reverse!", "succ!", "next!", "slice!",
   -- docs/decisions/2026-12-13-string-misc.md
-  "[]=", "append_as_bytes", "encode!", "scrub!"]
+  "[]=", "append_as_bytes", "encode!", "scrub!",
+  -- docs/decisions/2026-12-19-byte-strings.md
+  "force_encoding"]
 
 /-- `s << x`・`s.concat(x, ...)` の引数1つが足す文字列: String はそのまま、0〜127 の Integer はその番号の1文字（CRuby の `rb_str_concat`）。
 128 以上の Integer は ASCII でない文字か RangeError なので、ほかの値は TypeError なので、意味論の対象外。 -/
@@ -10850,6 +10932,13 @@ def strOwnO (a : Nat) (s : String) (f : String) (raw ws : List Value) (st : St) 
     | .error e => (.error e, st)
   -- 意味論の文字列はいつも正しい UTF-8 なので、`encode!`（引数なしか `"UTF-8"`）・`scrub!` は書き換えずに自分を返す
   | "encode!", [] | "encode!", [.str "UTF-8"] | "scrub!", [] | "scrub!", [.str _] => (.ok (.ref "String" a), st)
+  -- docs/decisions/2026-12-19-byte-strings.md: `force_encoding` は自分のエンコーディングを書き換える。ASCII-8BIT にすると
+  -- バイト列の String になる
+  | "force_encoding", [.str n] =>
+    match StrEnc.ofName? n with
+    | some .utf8 => (.ok (.ref "String" a), st)
+    | some .binary => (.ok (.ref "String" a), st.setHeap a (.byteStr .binary (strBytes s)))
+    | none => (.error (.outOfModel s!"String#force_encoding({n})"), st)
   | f, ws => (.error (.outOfModel s!"String#{f} with {ws.length} argument(s) is not in the semantics"), st)
 
 /-! ## 新しい String を返す組み込みのメソッド（docs/decisions/2026-12-08-fresh-results.md）
@@ -11562,6 +11651,82 @@ def binSendO (b : List Nat × Bool) (f : String) (vs : List Value) (st : St) : O
   | (bs, true), "inspect", [] => (.ok (.str (binInspect bs)), st)
   | _, f, _ => (.error (.outOfModel s!"String#{f} of an ASCII-8BIT String (the result of Marshal.dump)"), st)
 
+/-! ## バイト列の String（docs/decisions/2026-12-19-byte-strings.md）
+
+`.ref "String" a` の a 番地が `.byteStr e bs` のもの。UTF-8 として壊れた文字列（`byteslice` などが作る）と ASCII-8BIT の文字列
+（`b`・`force_encoding`）。バイトとエンコーディングだけで決まるメソッドと、壊れた UTF-8 で例外になるメソッドを扱い、ほかは意味論の対象外。 -/
+
+/-- 壊れた UTF-8 の文字列で、`ArgumentError: invalid byte sequence in UTF-8` になるメソッド（正規表現で探すもの、文字の集合を読むもの。
+CRuby 4.0.4 で確かめた）。`%tilde` は `=~`、`%match_md` は `match` を ast.rb が読んだ形。 -/
+def byteBadSeqNames : List String :=
+  ["%tilde", "%match_md", "match?", "scan", "split", "count", "delete", "squeeze", "tr", "tr_s"]
+
+/-- 壊れた UTF-8 の文字列で `ArgumentError: input string invalid` になるメソッド（Unicode の大文字・小文字）。 -/
+def byteBadInputNames : List String := ["upcase", "downcase", "capitalize", "swapcase", "casecmp?"]
+
+/-- 壊れた UTF-8 の文字列で `Encoding::CompatibilityError: invalid byte sequence in UTF-8` になるメソッド（後ろの空白を探すもの）。 -/
+def byteBadCompatNames : List String := ["strip", "rstrip"]
+
+/-- 引数が文字列か正規表現だけか（例外の前に引数の型を調べるメソッドで、型の違う引数を意味論の対象外にするため）。 -/
+def strOrRegexpArgs (vs : List Value) : Bool :=
+  vs.all fun v => match v with
+    | .str _ => true
+    | v => (regexpOf? v).isSome
+
+/-- バイト列の String `a`（エンコーディング `e`、バイト `bs`）への組み込みのメソッドの呼び出し。引数の書き換えできる String は
+中身にしてある（`strDeref`）。 -/
+def byteStrSendO (h : Heap) (a : Nat) (e : StrEnc) (bs : List Nat) (f : String) (vs : List Value) (st : St) :
+    Outcome Value :=
+  let broken := e == .utf8 && (bytesUtf8? bs).isNone
+  match f, vs with
+  | "valid_encoding?", [] => (.ok (.bool !broken), st)
+  | "bytesize", [] => (.ok (.int bs.length), st)
+  | "length", [] | "size", [] => (.ok (.int (if e == .utf8 then (u8Pieces bs).length else bs.length)), st)
+  | "ascii_only?", [] => (.ok (.bool (bs.all (· < 128))), st)
+  | "bytes", [] => allocO "Array" (.arr (bs.map (fun (b : Nat) => Value.int b))) st
+  | "getbyte", [.int i] =>
+    let j : Int := if i < 0 then i + bs.length else i
+    (.ok (if 0 ≤ j ∧ j < bs.length then .int (bs.getD j.toNat 0) else .nil), st)
+  | "byteslice", [.int i] =>
+    match bytesSlice1 bs i with
+    | some r => mkBytesO e r st
+    | none => (.ok .nil, st)
+  | "byteslice", [.int i, .int l] =>
+    match bytesSlice2 bs i l with
+    | some r => mkBytesO e r st
+    | none => (.ok .nil, st)
+  | "b", [] | "dup", [] => allocO "String" (.byteStr (if f = "b" then .binary else e) bs) st
+  | "encoding", [] => (.ok (encodingVal e.name), st)
+  | "inspect", [] => (.ok (.str (bytesInspect e bs)), st)
+  | "eql?", [w] => liftE st ((byteEqE h (.ref "String" a) w).map .bool)
+  | "force_encoding", [.str n] =>
+    match StrEnc.ofName? n with
+    | some e' =>
+      let o := match e', bytesUtf8? bs with
+        | .utf8, some t => HeapObj.strBuf t
+        | _, _ => .byteStr e' bs
+      (.ok (.ref "String" a), st.setHeap a o)
+    | none => (.error (.outOfModel s!"String#force_encoding({n})"), st)
+  -- `scrub`: ASCII-8BIT はいつも正しいので同じ中身の新しい String。UTF-8 は正しくない部分を置き換える（既定は U+FFFD）
+  | "scrub", [] | "scrub", [.str _] =>
+    match e with
+    | .binary => allocO "String" (.byteStr .binary bs) st
+    | .utf8 =>
+      let rep := match vs with
+        | [.str r] => strBytes r
+        | _ => [0xEF, 0xBF, 0xBD]
+      match bytesUtf8? (scrubBytes rep bs) with
+      | some t => (.ok (.str t), st)
+      | none => (.error (.outOfModel "String#scrub that leaves invalid bytes"), st)
+  | f, vs =>
+    if broken && strOrRegexpArgs vs then
+      if byteBadSeqNames.contains f then (.error (.exc "ArgumentError" "invalid byte sequence in UTF-8"), st)
+      else if byteBadInputNames.contains f then (.error (.exc "ArgumentError" "input string invalid"), st)
+      else if byteBadCompatNames.contains f && vs.isEmpty then
+        (.error (.exc "Encoding::CompatibilityError" "invalid byte sequence in UTF-8"), st)
+      else (.error (.outOfModel s!"String#{f} of a byte String"), st)
+    else (.error (.outOfModel s!"String#{f} of a byte String"), st)
+
 /-- 書き換えできる String（番地 `a`）への呼び出し。`+s` は自分、`strOwnNames` は `strOwnO`。String を開いて足したメソッドは
 自分（参照）を `self` にして呼ぶ。ほかの組み込みのメソッドは、自分と引数をいまの中身にして `.str` と同じに呼ぶ。 -/
 def strRefSendO (mode : IntMode) (inv : String → List Value → St → Outcome Value) (a : Nat) (f : String)
@@ -11575,8 +11740,12 @@ def strRefSendO (mode : IntMode) (inv : String → List Value → St → Outcome
   else if f = "gsub" ∧ vs.length = 1 then (.error (.outOfModel "String#gsub without a block on a mutable String"), st)
   else if f = "split" ∨ f = "chars" ∨ f = "<=>" ∨ isBuiltinMethod "String" f ∨ f = "%fresh" then
     match strGet st.heap a with
-    -- ASCII-8BIT の String（`Marshal.dump` の結果）は `binSendO`
-    | none => match binGet st.heap a with
+    | none =>
+      match byteGet st.heap a with
+      | some (e, bs) => byteStrSendO st.heap a e bs f (vs.map (strDeref st.heap)) st
+      | none =>
+      -- ASCII-8BIT の String（`Marshal.dump` の結果）は `binSendO`
+      match binGet st.heap a with
       | some b => binSendO b f vs st
       | none => (.error danglingError, st)
     | some s =>

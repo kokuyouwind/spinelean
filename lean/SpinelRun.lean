@@ -981,6 +981,7 @@ def heapObjTerm : HeapObj → String
   | .strBuf s => s!"(.strBuf {s.quote})"
   | .procComp lam p q => s!"(.procComp {lam} {valueTermFull p} {valueTermFull q})"
   | .procCurry lam n p got => s!"(.procCurry {lam} ({n}) {valueTermFull p} {leanList (got.map valueTermFull)})"
+  | .byteStr e bs => s!"(.byteStr {match e with | .utf8 => ".utf8" | .binary => ".binary"} {leanList (bs.map toString)})"
   | .bin bs ex => s!"(.bin {leanList (bs.map toString)} {ex})"
 
 def stTerm (st : St) : String :=
