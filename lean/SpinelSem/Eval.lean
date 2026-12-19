@@ -4062,11 +4062,11 @@ inductive HeapObj where
   （`byteslice` が文字の途中で切ったものなど）と ASCII-8BIT の文字列（`b`・`force_encoding`）を表す。正しい UTF-8 の文字列は
   `.str`・`.strBuf` で持つので、エンコーディングが UTF-8 のこれは、いつも壊れている（`mkBytesO`）。`.ref "String" a` で指す -/
   | byteStr : StrEnc → List Nat → HeapObj
-  /-- ASCII-8BIT の String（`Marshal.dump` の結果。docs/decisions/2026-12-19-marshal.md）: バイトの並びと、そのバイトが CRuby の
-  ものと同じと決まっているか。意味論は ASCII だけの文字列のエンコーディング（UTF-8・US-ASCII・ASCII-8BIT）を区別しないので、
-  そういう文字列を含む値を書いたバイトは決まらない（偽）。そのときも `Marshal.load` で読み戻した値は同じになるので、読み戻しは
-  意味論の中、バイトを見る操作（`inspect`・`==`）は意味論の対象外。Ruby の値としては `.ref "String" a` で指す -/
-  | bin : List Nat → Bool → HeapObj
+  /-- バイトが決まらない ASCII-8BIT の String（`Marshal.dump` の結果。docs/decisions/2026-12-19-marshal.md）。意味論は ASCII だけの
+  文字列のエンコーディング（UTF-8・US-ASCII・ASCII-8BIT）を区別しないので、そういう文字列を含む値を書いたバイトは CRuby のものと
+  同じとは限らない。そのときも `Marshal.load` で読み戻した値は同じになるので、読み戻しは意味論の中、バイトを見る操作（`inspect`・`==`
+  など）は意味論の対象外。バイトが決まる結果は `.byteStr .binary`。Ruby の値としては `.ref "String" a` で指す -/
+  | bin : List Nat → HeapObj
   deriving Repr, Inhabited
 
 /-- ヒープ。番地はリストの位置で、置いたものは消さない（GC は観測できない）。 -/
@@ -4249,10 +4249,10 @@ def mkBytesO (e : StrEnc) (bs : List Nat) (st : St) : Outcome Value :=
   | .utf8, some t => (.ok (.str t), st)
   | _, _ => allocO "String" (.byteStr e bs) st
 
-/-- 番地 `a` の ASCII-8BIT の String（`Marshal.dump` の結果）のバイトと、それが決まっているか。 -/
-def binGet (h : Heap) (a : Nat) : Option (List Nat × Bool) :=
+/-- 番地 `a` のバイトが決まらない ASCII-8BIT の String（`Marshal.dump` の結果）の、意味論が書いたバイト。 -/
+def binGet (h : Heap) (a : Nat) : Option (List Nat) :=
   match h[a]? with
-  | some (.bin bs ex) => some (bs, ex)
+  | some (.bin bs) => some bs
   | _ => none
 
 /-- 書き換えできる String を、いまの中身の値（`.str`）に読む。ほかの値はそのまま。
@@ -4419,35 +4419,22 @@ def aseqParts (h : Heap) (a : Nat) : Option (List Value) :=
     else none
   | none => none
 
-/-- ASCII-8BIT の String（`Marshal.dump` の結果）ならそのバイトと、それが決まっているか。 -/
-def binOf (h : Heap) : Value → Option (List Nat × Bool)
+/-- バイトが決まらない ASCII-8BIT の String（`Marshal.dump` の結果）ならそのバイト。 -/
+def binOf (h : Heap) : Value → Option (List Nat)
   | .ref "String" a => binGet h a
   | _ => none
 
-/-- String として比べるときのバイト（`.str` と書き換えできる String は UTF-8 のバイト）と、それが決まっているか。String でなければ none。 -/
-def strBytesOf (h : Heap) (v : Value) : Option (List Nat × Bool) :=
-  match binOf h v with
-  | some p => some p
-  | none => match strDeref h v with
-    | .str t => some (strBytes t, true)
-    | _ => none
-
-/-- 一方が ASCII-8BIT の String の `==`（`rb_str_equal`）: 同じオブジェクトなら true、String でなければ false、バイトが同じで
-どちらかが ASCII だけ（エンコーディングが比べられる）なら true（同じバイトなので両方とも ASCII だけ）、ほかは false。
-ASCII でない UTF-8 の文字列とは、エンコーディングが比べられないので false。バイトが決まらないものとの比較は意味論の対象外。 -/
+/-- 一方がバイトの決まらない ASCII-8BIT の String（`Marshal.dump` の結果）の `==`（`rb_str_equal`）: 同じオブジェクトなら true、
+String でなければ false、String どうしは意味論の対象外。 -/
 def binEq (h : Heap) (v w : Value) : Except Error Bool :=
   match v, w with
   | .ref _ a, .ref _ b => if a = b then .ok true else binEq' h v w
   | _, _ => binEq' h v w
 where
   binEq' (h : Heap) (v w : Value) : Except Error Bool :=
-    match strBytesOf h v, strBytesOf h w with
-    | some (bs, ex), some (cs, ex') =>
-      if ex && ex' then
-        -- ASCII-8BIT どうしはバイト、ほかは ASCII だけのときだけ等しい
-        .ok (bs == cs && ((binOf h v).isSome && (binOf h w).isSome || bs.all (· < 128)))
-      else .error (.outOfModel "== with the result of Marshal.dump whose bytes are not determined")
-    | _, _ => .ok false
+    let isStr (x : Value) : Bool := (binOf h x).isSome || (strView? h x).isSome
+    if isStr v && isStr w then .error (.outOfModel "== with the result of Marshal.dump whose bytes are not determined")
+    else .ok false
 
 /-- `v == w`（Struct のオブジェクトはメンバーごとに `==` で比べる。CRuby の `rb_struct_equal`）。
 Struct でない値は、これまでの `==`（`evalBinOp`）と同じ。同じクラスの別の Struct なら、メンバーを前から順に比べ、
@@ -4770,9 +4757,7 @@ def inspectV? (h : Heap) : Nat → List Nat → Value → Option String
         -- バイト列の String（docs/decisions/2026-12-19-byte-strings.md）
         | some (e, bs) => some (bytesInspect e bs)
         -- ASCII-8BIT の String（`Marshal.dump` の結果。バイトが決まっているときだけ）
-        | none => match binGet h a with
-          | some (bs, ex) => if ex then some (binInspect bs) else none
-          | none => none
+        | none => none
     -- Set は `Set[1, 2]`
     | .ref "Set" a =>
       match setKeysH h a with
@@ -11224,8 +11209,10 @@ def marshalEnc (h : Heap) : Nat → Value → MEnc → Except Error MEnc
           if d matches .nil then pure e else marshalEnc h n d e
         -- 書き換えできる String のエンコーディングも区別しない（`String.new` は ASCII-8BIT）のでバイトは決まらない
         | "String", some (.strBuf t) => .ok { e.utf8Str t false with exact := false }
-        -- ASCII-8BIT の String は `I` をつけない
-        | "String", some (.bin bs ex) => .ok { e.emit (34 :: wBytes bs) with exact := e.exact && ex }
+        -- ASCII-8BIT の String は `I` をつけない。壊れた UTF-8 は `I"`、バイト、`E` が true（ASCII でないのでバイトが決まる）
+        | "String", some (.byteStr .binary bs) => .ok (e.emit (34 :: wBytes bs))
+        | "String", some (.byteStr .utf8 bs) => .ok (((e.emit (73 :: 34 :: wBytes bs ++ wLong 1)).sym "E").emit [84])
+        | "String", some (.bin bs) => .ok { e.emit (34 :: wBytes bs) with exact := false }
         | _, _ => .error (.outOfModel s!"Marshal.dump of an instance of {c}")
     | v => .error (.outOfModel s!"Marshal.dump of an instance of {v.className}")
 
@@ -11350,8 +11337,11 @@ def marshalDec : Nat → MDec → Except Error (Value × MDec)
       | none => .error (mUnknown "a Float whose digits are not in the semantics")
     else if t = 34 then do
       let (bs, a, d) ← strBody d
-      let s ← mStrOf bs none
-      pure (.ref "String" a, { d with heap := d.heap.set a (.strBuf s) })
+      -- ASCII でない ASCII-8BIT の String はバイト列の String
+      let o := match mStrOf bs none with
+        | .ok s => HeapObj.strBuf s
+        | .error _ => .byteStr .binary bs
+      pure (.ref "String" a, { d with heap := d.heap.set a o })
     else if t = 73 then do
       let (t2, d) ← d.byte
       if t2 = 58 then
@@ -11366,8 +11356,11 @@ def marshalDec : Nat → MDec → Except Error (Value × MDec)
       if k = 1 ∧ e = "E" then
         match v with
         | .bool b =>
-          let s ← mStrOf bs (some b)
-          pure (.ref "String" a, { d with heap := d.heap.set a (.strBuf s) })
+          match mStrOf bs (some b), b with
+          | .ok s, _ => pure (.ref "String" a, { d with heap := d.heap.set a (.strBuf s) })
+          -- 壊れた UTF-8 はバイト列の String
+          | .error _, true => pure (.ref "String" a, { d with heap := d.heap.set a (.byteStr .utf8 bs) })
+          | .error err, false => .error err
         | _ => .error (mUnknown "a String with an encoding other than UTF-8 or US-ASCII")
       else .error (mUnknown "a String with an encoding other than UTF-8 or US-ASCII")
     else if t = 58 ∨ t = 59 then do
@@ -11424,18 +11417,20 @@ def marshalDec : Nat → MDec → Except Error (Value × MDec)
       | _, _, _ => .error (mUnknown "a Range with other instance variables")
     else .error (mUnknown s!"type {t}")
 
-/-- `Marshal.dump(v)`: 書いたバイトの ASCII-8BIT の String（版 4.8 の2バイトから）。 -/
+/-- `Marshal.dump(v)`: 書いたバイトの ASCII-8BIT の String（版 4.8 の2バイトから）。バイトが決まれば `.byteStr .binary`、
+決まらなければ `.bin`。 -/
 def marshalDumpO (v : Value) (st : St) : Outcome Value :=
   match marshalEnc st.heap (st.heap.length + 2) v {} with
-  | .ok e => allocO "String" (.bin ([4, 8] ++ e.out) e.exact) st
+  | .ok e => allocO "String" (if e.exact then .byteStr .binary ([4, 8] ++ e.out) else .bin ([4, 8] ++ e.out)) st
   | .error err => (.error err, st)
 
-/-- `Marshal.load(s)` が読むバイト: String はその UTF-8 のバイト、ASCII-8BIT の String はそのバイト。 -/
+/-- `Marshal.load(s)` が読むバイト: String はその UTF-8 のバイト、バイト列の String と `Marshal.dump` の結果はそのバイト。 -/
 def marshalSrc (h : Heap) : Value → Option (List Nat)
   | .str t => some (strBytes t)
   | .ref "String" a => match h[a]? with
     | some (.strBuf t) => some (strBytes t)
-    | some (.bin bs _) => some bs
+    | some (.byteStr _ bs) => some bs
+    | some (.bin bs) => some bs
     | _ => none
   | _ => none
 
@@ -11643,14 +11638,6 @@ def negO (mode : IntMode) (v : Value) (st : St) : Outcome Value :=
 /-- 書き換えできる String への、ブロックなしで Enumerator を作る呼び出し（`strRefSendO`）。 -/
 def strRefEnumrNames : List String := ["each_line", "each_char", "upto"]
 
-/-- ASCII-8BIT の String（`Marshal.dump` の結果）のメソッド: バイトが決まっているときの、バイトの数（`bytesize`・`size`・`length`）と
-`inspect`。ほかは意味論の対象外。 -/
-def binSendO (b : List Nat × Bool) (f : String) (vs : List Value) (st : St) : Outcome Value :=
-  match b, f, vs with
-  | (bs, true), "bytesize", [] | (bs, true), "size", [] | (bs, true), "length", [] => (.ok (.int bs.length), st)
-  | (bs, true), "inspect", [] => (.ok (.str (binInspect bs)), st)
-  | _, f, _ => (.error (.outOfModel s!"String#{f} of an ASCII-8BIT String (the result of Marshal.dump)"), st)
-
 /-! ## バイト列の String（docs/decisions/2026-12-19-byte-strings.md）
 
 `.ref "String" a` の a 番地が `.byteStr e bs` のもの。UTF-8 として壊れた文字列（`byteslice` などが作る）と ASCII-8BIT の文字列
@@ -11762,9 +11749,9 @@ def strRefSendO (mode : IntMode) (inv : String → List Value → St → Outcome
       match byteGet st.heap a with
       | some (e, bs) => byteStrSendO st.heap a e bs f (vs.map (strDeref st.heap)) st
       | none =>
-      -- ASCII-8BIT の String（`Marshal.dump` の結果）は `binSendO`
+      -- バイトの決まらない ASCII-8BIT の String（`Marshal.dump` の結果）は意味論の対象外
       match binGet st.heap a with
-      | some b => binSendO b f vs st
+      | some _ => (.error (.outOfModel s!"String#{f} of the result of Marshal.dump whose bytes are not determined"), st)
       | none => (.error danglingError, st)
     | some s =>
       if strOwnNames.contains f then strOwnO a s f vs (vs.map (strDeref st.heap)) st
@@ -11805,6 +11792,7 @@ def HeapObj.same : HeapObj → HeapObj → Bool
   | .procCurry .., .procCurry .. => true
   | .home, .home => true
   | .byteStr e a, .byteStr f b => e == f && a == b
+  | .bin a, .bin b => a == b
   | _, _ => false
 
 /-- 2つのヒープが同じか（`HeapObj.same`）。 -/

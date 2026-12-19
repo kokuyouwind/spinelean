@@ -141,11 +141,11 @@ theorem arrGet_some {h : Heap} {a : Nat} {xs : List Value} (ha : arrGet h a = so
   split at ha <;> simp_all
 
 /-- **`Marshal.dump` の Integer の配列**: Fixnum の形で書ける Integer だけの配列を書いたバイトは `mIntArrBytes`（決まっている）。
-結果の String は新しく置いた ASCII-8BIT の String。 -/
+結果の String は新しく置いた ASCII-8BIT のバイト列の String。 -/
 theorem marshalDumpO_ints (st : St) (pa : Nat) (xs : List Int) (ha : arrGet st.heap pa = some (xs.map Value.int))
     (hx : ∀ x ∈ xs, MFix x) :
     marshalDumpO (.ref "Array" pa) st =
-      (.ok (.ref "String" st.heap.length), { st with heap := st.heap ++ [.bin (mIntArrBytes xs) true] }) := by
+      (.ok (.ref "String" st.heap.length), { st with heap := st.heap ++ [.byteStr .binary (mIntArrBytes xs)] }) := by
   have hg := arrGet_some ha
   unfold marshalDumpO
   rw [show st.heap.length + 2 = (st.heap.length + 1) + 1 from rfl]
@@ -184,13 +184,13 @@ theorem mIntsBody_length (xs : List Int) : xs.length ≤ (mIntsBody xs).length :
   | nil => simp [mIntsBody]
   | cons x xs ih => simp [mIntsBody]; omega
 
-/-- **`Marshal.load` の Integer の配列**: `mIntArrBytes xs` のバイトの ASCII-8BIT の String を読むと、同じ要素の新しい配列
-（番地はいまのヒープの長さ）。 -/
-theorem marshalLoadO_ints (st : St) (a : Nat) (xs : List Int) (ex : Bool)
-    (hb : st.heap[a]? = some (.bin (mIntArrBytes xs) ex)) (hx : ∀ x ∈ xs, MFix x) (hl : xs.length < 2 ^ 30) :
+/-- **`Marshal.load` の Integer の配列**: `mIntArrBytes xs` のバイトの String（バイト列の String か、バイトの決まらない
+`Marshal.dump` の結果）を読むと、同じ要素の新しい配列（番地はいまのヒープの長さ）。 -/
+theorem marshalLoadO_ints (st : St) (a : Nat) (xs : List Int)
+    (hb : marshalSrc st.heap (.ref "String" a) = some (mIntArrBytes xs)) (hx : ∀ x ∈ xs, MFix x) (hl : xs.length < 2 ^ 30) :
     marshalLoadO (.ref "String" a) st =
       (.ok (.ref "Array" st.heap.length), { st with heap := st.heap ++ [.arr (xs.map Value.int)] }) := by
-  unfold marshalLoadO marshalSrc
+  unfold marshalLoadO
   simp only [hb, mIntArrBytes, List.cons_append, List.nil_append]
   simp only [List.length_cons]
   rw [marshalDec]

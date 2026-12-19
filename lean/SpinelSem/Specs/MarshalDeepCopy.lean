@@ -59,9 +59,9 @@ theorem deep_copy_call (ms : Methods) (hf : ms.find? "deep_copy" = some MarshalD
     (hx : ∀ x ∈ xs, MFix x) (hl : xs.length < 2 ^ 30) :
     table ms (k + 2) "deep_copy" [.ref "Array" pa] c st =
       (.ok (.ref "Array" (st.heap.length + 1)),
-        { st with heap := st.heap ++ [.bin (mIntArrBytes xs) true, .arr (xs.map Value.int)] }) := by
+        { st with heap := st.heap ++ [.byteStr .binary (mIntArrBytes xs), .arr (xs.map Value.int)] }) := by
   have h := table_call (k := k + 1) (c := c) (st := st) (m := MarshalDeepCopy.«deep_copy») (vs := [.ref "Array" pa])
-    (st2 := { st with env := [("xs", .ref "Array" pa)], heap := st.heap ++ [.bin (mIntArrBytes xs) true, .arr (xs.map Value.int)] })
+    (st2 := { st with env := [("xs", .ref "Array" pa)], heap := st.heap ++ [.byteStr .binary (mIntArrBytes xs), .arr (xs.map Value.int)] })
     (v := .ref "Array" (st.heap.length + 1)) hf rfl (by
       rw [MarshalDeepCopy.Code.«deep_copy_eq»]
       have hp : MarshalDeepCopy.«deep_copy».params = ["xs"] := rfl
@@ -71,7 +71,7 @@ theorem deep_copy_call (ms : Methods) (hf : ms.find? "deep_copy" = some MarshalD
       rw [hlx, dispatch_marshal_dump,
         marshalDumpO_ints ⟨[("xs", Value.ref "Array" pa)], st.out, st.heap, st.frames⟩ pa xs ha hx, bindO_ok]
       simp only [dispatch_marshal_load]
-      rw [marshalLoadO_ints _ st.heap.length xs true (by simp) hx hl]
+      rw [marshalLoadO_ints _ st.heap.length xs (by simp [marshalSrc]) hx hl]
       simp [List.append_assoc])
   rw [h]
 

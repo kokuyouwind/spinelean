@@ -53,6 +53,7 @@ def HeapObj.beqNP : HeapObj → HeapObj → Bool
   | .home, .home => true
   | .hash a d n, .hash b d' n' => decide (a = b) && decide (d = d') && decide (n = n')
   | .byteStr e a, .byteStr f b => decide (e = f) && decide (a = b)
+  | .bin a, .bin b => decide (a = b)
   | _, _ => false
 
 theorem HeapObj.eq_of_beqNP : ∀ {a b : HeapObj}, a.beqNP b = true → a = b
@@ -60,6 +61,7 @@ theorem HeapObj.eq_of_beqNP : ∀ {a b : HeapObj}, a.beqNP b = true → a = b
   | .home, .home, _ => rfl
   | .hash _ _ _, .hash _ _ _, h => by simp_all [HeapObj.beqNP]
   | .byteStr _ _, .byteStr _ _, h => by simp_all [HeapObj.beqNP]
+  | .bin _, .bin _, h => by simp_all [HeapObj.beqNP]
   | .fields _, .arr _, h | .fields _, .cell _, h | .fields _, .proc _ _ _ _, h | .fields _, .home, h
   | .fields _, .hash _ _ _, h | .arr _, .fields _, h | .arr _, .cell _, h | .arr _, .proc _ _ _ _, h
   | .arr _, .home, h | .arr _, .hash _ _ _, h | .cell _, .fields _, h | .cell _, .arr _, h
