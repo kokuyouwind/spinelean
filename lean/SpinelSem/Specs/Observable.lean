@@ -161,7 +161,7 @@ theorem notify_changed (ms : Methods) (T : String) (o k : Nat) (xs : List Value)
     (hfo : fieldsGet H' o = some fs') :
     table ms (k + 2) (methodKey T "notify_observers") (.ref T o :: xs) c st =
       (.ok (.bool false),
-        { st with heap := (H'.set p (.hash es dd m)).set o (.fields (Env.set fs' "@observer_state" (.bool false)))
+        { st with heap := (H'.set p (.hash es dd m)).set o (.fields (Env.put fs' "@observer_state" (.bool false)))
                   out := O' }) := by
   let L := st.heap.length
   let E0 : Env := [(selfKey, .ref T o), ("arg", .ref "Array" L)]
@@ -215,7 +215,7 @@ theorem notify_changed (ms : Methods) (T : String) (o k : Nat) (xs : List Value)
       rw [dispatch_ref _ a c1 c2 (by simp) _ c3 (by simp [allocName]) c4]; exact hsp
     refine ⟨v, { s with heap := h1.1, out := h1.2 }, ?_, ?_⟩
     · simp only [blk, Block.run, blockM, blockO]
-      simp [bindParams, Env.set, hse, E0, selfKey, RubyM.bind_run, var_run, List.lookup, Env.lookup]
+      simp [bindParams, Env.set, Env.put, hse, E0, selfKey, RubyM.bind_run, var_run, List.lookup, Env.lookup]
       simp only [s1, E0, selfKey] at hdsp
       rw [hdsp]
       simp [handleO, excO, restoreVars, List.lookup]
@@ -247,7 +247,7 @@ theorem notify_changed (ms : Methods) (T : String) (o k : Nat) (xs : List Value)
   have hop : o ≠ p := by
     intro hop; subst hop; simp [fieldsGet, hpH] at hfo
   have hfin : ivarSet "@observer_state" (.bool false) c (hashIterSet (· - 1) p s') =
-      (.ok (.bool false), { s' with heap := (H'.set p (.hash es dd m)).set o (.fields (Env.set fs' "@observer_state" (.bool false))) }) := by
+      (.ok (.bool false), { s' with heap := (H'.set p (.hash es dd m)).set o (.fields (Env.put fs' "@observer_state" (.bool false))) }) := by
     have hcr : curRef (hashIterSet (· - 1) p s').env = some o := by
       simp [hashIterSet, hH, hpH, St.setHeap, he', E0, curRef, selfKey, ctorKey, List.lookup]
     have hfg : fieldsGet (hashIterSet (· - 1) p s').heap o = some fs' := by
@@ -256,7 +256,7 @@ theorem notify_changed (ms : Methods) (T : String) (o k : Nat) (xs : List Value)
     simp only [ivarSet, ivarSetO, hcr, hfg]
     simp [hashIterSet, hH, hpH, St.setHeap]
   have hb : denote (table ms (k + 1)) (notifyM T).body c S0 = (.ok (.bool false),
-      { s' with heap := (H'.set p (.hash es dd m)).set o (.fields (Env.set fs' "@observer_state" (.bool false))) }) := by
+      { s' with heap := (H'.set p (.hash es dd m)).set o (.fields (Env.put fs' "@observer_state" (.bool false))) }) := by
     rw [show (notifyM T).body = Observable.Observable.«notify_observers».body from rfl,
       Observable.Code.Observable.«notify_observers_eq»]
     simp only [Observable.Code.Observable.«notify_observers», RubyM.bind_run, andM_run, hsf, hsl1, bindO_ok, hid0,
@@ -414,12 +414,12 @@ theorem add_observer_first (ms : Methods) (T : String) (o k : Nat) (C f : String
     (hkc : hashObjKeyOk st.heap C = true) (hpc : '%' ∉ f.toList) (hin : f ≠ "initialize")
     (hfd : ms.find? (methodKey C f) = some d) :
     table ms (k + 2) (methodKey T "add_observer") [.ref T o, .ref C a, .sym f] c st =
-      (.ok (.sym f), { st with heap := st.heap.set o (.fields (Env.set fs "@observer_peers" (.ref "Hash" st.heap.length))) ++
+      (.ok (.sym f), { st with heap := st.heap.set o (.fields (Env.put fs "@observer_peers" (.ref "Hash" st.heap.length))) ++
         [.hash [(.ref C a, .sym f)] .nil 0] }) := by
   let L := st.heap.length
   let E0 : Env := [(selfKey, .ref T o), ("observer", .ref C a), ("func", .sym f)]
   let S0 : St := { st with env := E0 }
-  let H1 : Heap := (st.heap ++ [HeapObj.hash [] .nil 0]).set o (.fields (Env.set fs "@observer_peers" (.ref "Hash" L)))
+  let H1 : Heap := (st.heap ++ [HeapObj.hash [] .nil 0]).set o (.fields (Env.put fs "@observer_peers" (.ref "Hash" L)))
   let S1 : St := { S0 with heap := H1 }
   obtain ⟨h1, h2, h3, h4⟩ := objKey_ne hk
   obtain ⟨c1, c2, c3, c4⟩ := objKey_ne hkc
@@ -440,14 +440,14 @@ theorem add_observer_first (ms : Methods) (T : String) (o k : Nat) (C f : String
     rw [List.getElem?_append_left hol]; simp only [fieldsGet] at hfs; split at hfs <;> simp_all
   have hkc1 : hashObjKeyOk H1 C = true := by
     simp only [H1]
-    rw [hashObjKeyOk_set (o' := .fields (Env.set fs "@observer_peers" (.ref "Hash" L))) hgo (by simp [HeapObj.noMark]) (by simp [HeapObj.noMark]), hashObjKeyOk_append (by simp [HeapObj.noMark])]; exact hkc
+    rw [hashObjKeyOk_set (o' := .fields (Env.put fs "@observer_peers" (.ref "Hash" L))) hgo (by simp [HeapObj.noMark]) (by simp [HeapObj.noMark]), hashObjKeyOk_append (by simp [HeapObj.noMark])]; exact hkc
   have hrs : dispatch (table ms (k + 1)) (.ref C a) "respond_to?" [.sym f] c S1 = (.ok (.bool true), S1) := by
     rw [dispatch_ref _ a c1 c2 (by simp) _ c3 (by simp [allocName]) c4]
     exact table_respond_to (st := S1) hrt hkc1 hpc hin hfd
-  have hfs1 : fieldsGet H1 o = some (Env.set fs "@observer_peers" (.ref "Hash" L)) := by
+  have hfs1 : fieldsGet H1 o = some (Env.put fs "@observer_peers" (.ref "Hash" L)) := by
     simp only [H1, fieldsGet]; rw [List.getElem?_set_self (by simp; omega)]
   have hrd : ivar "@observer_peers" c S1 = (.ok (.ref "Hash" L), S1) := by
-    simp [ivar, ivarO, curRef, S1, S0, E0, selfKey, ctorKey, List.lookup, hfs1, Env.lookup, Env.set]
+    simp [ivar, ivarO, curRef, S1, S0, E0, selfKey, ctorKey, List.lookup, hfs1, hnone, Env.lookup, Env.set, Env.put]
   have hvo : var "observer" c S1 = (.ok (.ref C a), S1) := by simp [var_run, S1, S0, E0, selfKey, Env.lookup, List.lookup]
   have hvf : var "func" c S1 = (.ok (.sym f), S1) := by simp [var_run, S1, S0, E0, selfKey, Env.lookup, List.lookup]
   have hpL : H1[L]? = some (.hash [] .nil 0) := by
@@ -467,7 +467,7 @@ theorem add_observer_first (ms : Methods) (T : String) (o k : Nat) (C f : String
     simp [Value.truthy, RubyM.bind_run, hhl, bindO_ok, hset, hvo, hvf, hrs, hrd, hst]
   rw [table_call hma rfl hb (by rfl)]
   have hH : H1.set L (.hash [(.ref C a, .sym f)] .nil 0) =
-      st.heap.set o (.fields (Env.set fs "@observer_peers" (.ref "Hash" L))) ++ [.hash [(.ref C a, .sym f)] .nil 0] := by
+      st.heap.set o (.fields (Env.put fs "@observer_peers" (.ref "Hash" L))) ++ [.hash [(.ref C a, .sym f)] .nil 0] := by
     simp only [H1, L]
     rw [List.set_append_left _ _ hol, List.set_append_right _ _ (by simp)]
     simp
@@ -641,7 +641,7 @@ theorem notify_changed_mut (ms : Methods) (T : String) (o k : Nat) (xs : List Va
     (hfo : fieldsGet H' o = some fs') :
     table ms (k + 2) (methodKey T "notify_observers") (.ref T o :: xs) c st =
       (.ok (.bool false),
-        { st with heap := (H'.set p (.hash es' dd m)).set o (.fields (Env.set fs' "@observer_state" (.bool false)))
+        { st with heap := (H'.set p (.hash es' dd m)).set o (.fields (Env.put fs' "@observer_state" (.bool false)))
                   out := O' }) := by
   let L := st.heap.length
   let E0 : Env := [(selfKey, .ref T o), ("arg", .ref "Array" L)]
@@ -705,7 +705,7 @@ theorem notify_changed_mut (ms : Methods) (T : String) (o k : Nat) (xs : List Va
       rw [dispatch_ref _ a c1 c2 (by simp) _ c3 (by simp [allocName]) c4]; exact hsp
     refine ⟨v, { s with heap := h1.1, out := h1.2 }, ?_, ?_⟩
     · simp only [blk, Block.run, blockM, blockO]
-      simp [bindParams, Env.set, hse, E0, selfKey, RubyM.bind_run, var_run, List.lookup, Env.lookup]
+      simp [bindParams, Env.set, Env.put, hse, E0, selfKey, RubyM.bind_run, var_run, List.lookup, Env.lookup]
       simp only [s1, E0, selfKey] at hdsp
       rw [hdsp]
       simp [handleO, excO, restoreVars, List.lookup]
@@ -746,7 +746,7 @@ theorem notify_changed_mut (ms : Methods) (T : String) (o k : Nat) (xs : List Va
   have hop : o ≠ p := by
     intro hop; subst hop; simp [fieldsGet, hpH] at hfo
   have hfin : ivarSet "@observer_state" (.bool false) c (hashIterSet (· - 1) p s') =
-      (.ok (.bool false), { s' with heap := (H'.set p (.hash es' dd m)).set o (.fields (Env.set fs' "@observer_state" (.bool false))) }) := by
+      (.ok (.bool false), { s' with heap := (H'.set p (.hash es' dd m)).set o (.fields (Env.put fs' "@observer_state" (.bool false))) }) := by
     have hcr : curRef (hashIterSet (· - 1) p s').env = some o := by
       simp [hashIterSet, hpH', St.setHeap, he', E0, curRef, selfKey, ctorKey, List.lookup]
     have hfg : fieldsGet (hashIterSet (· - 1) p s').heap o = some fs' := by
@@ -755,7 +755,7 @@ theorem notify_changed_mut (ms : Methods) (T : String) (o k : Nat) (xs : List Va
     simp only [ivarSet, ivarSetO, hcr, hfg]
     simp [hashIterSet, hH, hpH, St.setHeap]
   have hb : denote (table ms (k + 1)) (notifyM T).body c S0 = (.ok (.bool false),
-      { s' with heap := (H'.set p (.hash es' dd m)).set o (.fields (Env.set fs' "@observer_state" (.bool false))) }) := by
+      { s' with heap := (H'.set p (.hash es' dd m)).set o (.fields (Env.put fs' "@observer_state" (.bool false))) }) := by
     rw [show (notifyM T).body = Observable.Observable.«notify_observers».body from rfl,
       Observable.Code.Observable.«notify_observers_eq»]
     simp only [Observable.Code.Observable.«notify_observers», RubyM.bind_run, andM_run, hsf, hsl1, bindO_ok, hid0,
@@ -786,7 +786,7 @@ theorem notify_changed_del (ms : Methods) (T : String) (o k : Nat) (xs : List Va
     (hfo : fieldsGet H' o = some fs') :
     table ms (k + 2) (methodKey T "notify_observers") (.ref T o :: xs) c st =
       (.ok (.bool false),
-        { st with heap := (H'.set p (.hash es' dd m)).set o (.fields (Env.set fs' "@observer_state" (.bool false)))
+        { st with heap := (H'.set p (.hash es' dd m)).set o (.fields (Env.put fs' "@observer_state" (.bool false)))
                   out := O' }) := by
   have hpl : p < (st.heap ++ [HeapObj.arr xs]).length := by
     have := (List.getElem?_eq_some_iff.1 hp).1; simp; omega
@@ -806,7 +806,7 @@ theorem updM_eq : ClassMember.toMethod "Watcher" (.defn Observable.Watcher.«upd
 /-- `Watcher#update(*args)` を呼んだ後のヒープ: 引数の配列（番地 `L`）と組 `[@name, args]`（番地 `L + 1`）を末尾に足し、
 `@count` を1つ増やし、`@out`（番地 `q`、中身 `ys`）の末尾に組を足す。 -/
 def updHeap (h : Heap) (w q : Nat) (fs : List (String × Value)) (n : Int) (ys xs : List Value) : Heap :=
-  (((h ++ [HeapObj.arr xs]).set w (.fields (Env.set fs "@count" (.int (n + 1))))) ++
+  (((h ++ [HeapObj.arr xs]).set w (.fields (Env.put fs "@count" (.int (n + 1))))) ++
     [HeapObj.arr [Env.lookup fs "@name", .ref "Array" h.length]]).set q (.arr (ys ++ [.ref "Array" (h.length + 1)]))
 
 /-- **`Watcher#update(*args)`**: `@count`（整数 `n`）を1つ増やし、`@out` の配列の末尾に `[@name, args]` を足して、
@@ -822,7 +822,7 @@ theorem watcher_update (ms : Methods) (k w q : Nat) (xs : List Value) (c : Ctx) 
   let E0 : Env := [(selfKey, .ref "Watcher" w), ("args", .ref "Array" L)]
   let H0 : Heap := st.heap ++ [.arr xs]
   let S0 : St := { env := E0, out := st.out, heap := H0, frames := st.frames }
-  let fs1 := Env.set fs "@count" (.int (n + 1))
+  let fs1 := Env.put fs "@count" (.int (n + 1))
   let H1 : Heap := H0.set w (.fields fs1)
   let S1 : St := { S0 with heap := H1 }
   let H2 : Heap := H1 ++ [.arr [Env.lookup fs "@name", .ref "Array" L]]
@@ -846,7 +846,7 @@ theorem watcher_update (ms : Methods) (k w q : Nat) (xs : List Value) (c : Ctx) 
     simp only [H1, fieldsGet]; rw [List.getElem?_set_self (by simp [H0]; omega)]
   have hrd : ∀ x, x ≠ "@count" → ivar x c S1 = (.ok (Env.lookup fs x), S1) := by
     intro x hx
-    simp [ivar, ivarO, curRef, S1, S0, E0, selfKey, ctorKey, List.lookup, hf1, fs1, Env.lookup_set_of_ne _ _ hx]
+    simp [ivar, ivarO, curRef, S1, S0, E0, selfKey, ctorKey, List.lookup, hf1, fs1, Env.lookup_put_of_ne _ _ hx]
   have hva : var "args" c S1 = (.ok (.ref "Array" L), S1) := by
     simp [var_run, S1, S0, E0, selfKey, Env.lookup, List.lookup]
   have hal : arrLit [Env.lookup fs "@name", .ref "Array" L] c S1 = (.ok (.ref "Array" (L + 1)), S2) := by
@@ -983,7 +983,7 @@ theorem notify_watchers (ms : Methods) (T : String) (o k : Nat) (xs : List Value
     (hfo : fieldsGet H' o = some fs') :
     table ms (k + 3) (methodKey T "notify_observers") (.ref T o :: xs) c st =
       (.ok (.bool false), { st with heap :=
-        (H'.set p (.hash (ws.map fun w => (.ref "Watcher" w, .sym "update")) dd m)).set o (.fields (Env.set fs' "@observer_state" (.bool false))) }) := by
+        (H'.set p (.hash (ws.map fun w => (.ref "Watcher" w, .sym "update")) dd m)).set o (.fields (Env.put fs' "@observer_state" (.bool false))) }) := by
   have hpl : p < st.heap.length := (List.getElem?_eq_some_iff.1 hp).1
   have hp1 : (st.heap ++ [HeapObj.arr xs])[p]? = some (.hash (ws.map fun w => (.ref "Watcher" w, .sym "update")) dd m) := by
     rw [List.getElem?_append_left hpl, hp]
@@ -1007,7 +1007,7 @@ theorem quitM_eq : ClassMember.toMethod "Quitter" (.defn Observable.Quitter.«up
 /-- `Quitter#update(*args)` の前半を実行した後のヒープ: 引数の配列（番地 `h.length`）を末尾に足し、`@calls` を1つ増やし、
 `@out`（番地 `q`、中身 `ys`）の末尾にその配列を足す。 -/
 def quitHeap (h : Heap) (w q : Nat) (fs : List (String × Value)) (n : Int) (ys xs : List Value) : Heap :=
-  ((h ++ [HeapObj.arr xs]).set w (.fields (Env.set fs "@calls" (.int (n + 1))))).set q (.arr (ys ++ [.ref "Array" h.length]))
+  ((h ++ [HeapObj.arr xs]).set w (.fields (Env.put fs "@calls" (.int (n + 1))))).set q (.arr (ys ++ [.ref "Array" h.length]))
 
 theorem quitHeap_get {h : Heap} {w q : Nat} {fs : List (String × Value)} {n : Int} {ys xs : List Value} {i : Nat}
     (hi : i < h.length) (hw : i ≠ w) (hq : i ≠ q) : (quitHeap h w q fs n ys xs)[i]? = h[i]? := by
@@ -1036,7 +1036,7 @@ theorem quitter_update (ms : Methods) (T : String) (o k w q : Nat) (xs : List Va
   let E0 : Env := [(selfKey, .ref "Quitter" w), ("args", .ref "Array" L)]
   let H0 : Heap := st.heap ++ [.arr xs]
   let S0 : St := { env := E0, out := st.out, heap := H0, frames := st.frames }
-  let fs1 := Env.set fs "@calls" (.int (n + 1))
+  let fs1 := Env.put fs "@calls" (.int (n + 1))
   let H1 : Heap := H0.set w (.fields fs1)
   let S1 : St := { S0 with heap := H1 }
   let H2 : Heap := H1.set q (.arr (ys ++ [.ref "Array" L]))
@@ -1066,7 +1066,7 @@ theorem quitter_update (ms : Methods) (T : String) (o k w q : Nat) (xs : List Va
   have hf2 : fieldsGet H2 w = some fs1 := by
     simp only [H2, fieldsGet]; rw [List.getElem?_set_ne hqw]; simpa [fieldsGet] using hf1
   have hrd1 : ivar "@out" c S1 = (.ok (.ref "Array" q), S1) := by
-    simp [ivar, ivarO, curRef, S1, S0, E0, selfKey, ctorKey, List.lookup, hf1, fs1, Env.lookup_set_of_ne _ _ (by decide : "@out" ≠ "@calls"), hout]
+    simp [ivar, ivarO, curRef, S1, S0, E0, selfKey, ctorKey, List.lookup, hf1, fs1, Env.lookup_put_of_ne _ _ (by decide : "@out" ≠ "@calls"), hout]
   have hva : var "args" c S1 = (.ok (.ref "Array" L), S1) := by
     simp [var_run, S1, S0, E0, selfKey, Env.lookup, List.lookup]
   have hq1 : arrGet H1 q = some ys := by
@@ -1076,7 +1076,7 @@ theorem quitter_update (ms : Methods) (T : String) (o k w q : Nat) (xs : List Va
       (.ok (.ref "Array" q), S2) := by
     rw [dispatch_array, arr_shovel_run rfl hq1]; rfl
   have hrd2 : ivar "@subject" c S2 = (.ok (.ref T o), S2) := by
-    simp [ivar, ivarO, curRef, S2, S0, E0, selfKey, ctorKey, List.lookup, hf2, fs1, Env.lookup_set_of_ne _ _ (by decide : "@subject" ≠ "@calls"), hsb]
+    simp [ivar, ivarO, curRef, S2, S0, E0, selfKey, ctorKey, List.lookup, hf2, fs1, Env.lookup_put_of_ne _ _ (by decide : "@subject" ≠ "@calls"), hsb]
   have hsf : selfVal c S2 = (.ok (.ref "Quitter" w), S2) := by
     simp [selfVal, evalSelf, S2, S0, E0, selfKey, liftE, List.lookup]
   -- `delete_observer(self)` を呼ぶときのヒープ
@@ -1158,7 +1158,7 @@ theorem notify_quitter_watchers (ms : Methods) (T : String) (o k : Nat) (xs : Li
     (hfo : fieldsGet H' o = some fs') :
     table ms (k + 4) (methodKey T "notify_observers") (.ref T o :: xs) c st =
       (.ok (.bool false),
-        { st with heap := (H'.set p (.hash (ws.map fun x => (.ref "Watcher" x, .sym "update")) dd m)).set o (.fields (Env.set fs' "@observer_state" (.bool false))) }) := by
+        { st with heap := (H'.set p (.hash (ws.map fun x => (.ref "Watcher" x, .sym "update")) dd m)).set o (.fields (Env.put fs' "@observer_state" (.bool false))) }) := by
   let L := st.heap.length
   let rs : List (Value × Value) := ws.map fun x => (.ref "Watcher" x, .sym "update")
   let es : List (Value × Value) := (.ref "Quitter" w, .sym "update") :: rs
@@ -1281,7 +1281,7 @@ theorem swM_eq : ClassMember.toMethod "Switcher" (.defn Observable.Switcher.«up
 /-- `Switcher#update(*args)` の前半を実行した後のヒープ: 引数の配列（番地 `h.length`）と組 `[:switch, args]`（番地 `h.length + 1`）を
 末尾に足し、`@calls` を1つ増やし、`@out`（番地 `q`、中身 `ys`）の末尾に組を足す。 -/
 def swHeap (h : Heap) (w q : Nat) (fs : List (String × Value)) (n : Int) (ys xs : List Value) : Heap :=
-  (((h ++ [HeapObj.arr xs]).set w (.fields (Env.set fs "@calls" (.int (n + 1))))) ++
+  (((h ++ [HeapObj.arr xs]).set w (.fields (Env.put fs "@calls" (.int (n + 1))))) ++
     [HeapObj.arr [.sym "switch", .ref "Array" h.length]]).set q (.arr (ys ++ [.ref "Array" (h.length + 1)]))
 
 theorem swHeap_get {h : Heap} {w q : Nat} {fs : List (String × Value)} {n : Int} {ys xs : List Value} {i : Nat}
@@ -1315,7 +1315,7 @@ theorem switcher_update (ms : Methods) (T C : String) (o k w q t : Nat) (xs : Li
   let E0 : Env := [(selfKey, .ref "Switcher" w), ("args", .ref "Array" L)]
   let H0 : Heap := st.heap ++ [.arr xs]
   let S0 : St := { env := E0, out := st.out, heap := H0, frames := st.frames }
-  let fs1 := Env.set fs "@calls" (.int (n + 1))
+  let fs1 := Env.put fs "@calls" (.int (n + 1))
   let H1 : Heap := H0.set w (.fields fs1)
   let S1 : St := { S0 with heap := H1 }
   let H2 : Heap := H1 ++ [.arr [.sym "switch", .ref "Array" L]]
@@ -1347,7 +1347,7 @@ theorem switcher_update (ms : Methods) (T C : String) (o k w q t : Nat) (xs : Li
     simp only [H3, fieldsGet]; rw [List.getElem?_set_ne hqw, List.getElem?_append_left (by simp [H1, H0]; omega)]
     simpa [fieldsGet] using hf1
   have hrd1 : ivar "@out" c S1 = (.ok (.ref "Array" q), S1) := by
-    simp [ivar, ivarO, curRef, S1, S0, E0, selfKey, ctorKey, List.lookup, hf1, fs1, Env.lookup_set_of_ne _ _ (by decide : "@out" ≠ "@calls"), hout]
+    simp [ivar, ivarO, curRef, S1, S0, E0, selfKey, ctorKey, List.lookup, hf1, fs1, Env.lookup_put_of_ne _ _ (by decide : "@out" ≠ "@calls"), hout]
   have hva : var "args" c S1 = (.ok (.ref "Array" L), S1) := by
     simp [var_run, S1, S0, E0, selfKey, Env.lookup, List.lookup]
   have hal : arrLit [.sym "switch", .ref "Array" L] c S1 = (.ok (.ref "Array" (L + 1)), S2) := by
@@ -1362,7 +1362,7 @@ theorem switcher_update (ms : Methods) (T C : String) (o k w q t : Nat) (xs : Li
     rw [dispatch_array, arr_shovel_run rfl hq2]; rfl
   have hrd3 : ∀ y, y ≠ "@calls" → ivar y c S3 = (.ok (Env.lookup fs y), S3) := by
     intro y hy
-    simp [ivar, ivarO, curRef, S3, S0, E0, selfKey, ctorKey, List.lookup, hf3, fs1, Env.lookup_set_of_ne _ _ hy]
+    simp [ivar, ivarO, curRef, S3, S0, E0, selfKey, ctorKey, List.lookup, hf3, fs1, Env.lookup_put_of_ne _ _ hy]
   -- `add_observer(@target, :deliver)` を呼ぶときのヒープ
   have hg3 : ∀ i, i < L → i ≠ w → i ≠ q → H3[i]? = st.heap[i]? := by
     intro i hi h1 h2
@@ -1526,7 +1526,7 @@ theorem notify_switcher_watcher (ms : Methods) (T : String) (o k : Nat) (x : Val
   have hnd : (es.map Prod.fst).Nodup := by simp [es]
   have h := notify_changed_mut ms T o (k + 2) [x] c st fs fs p es es1 dd m h2 st.out hms hiv hk hfs hst hpe hp hnd
     (by simpa [es] using hfuel) hN hp2 hfo
-  refine ⟨(h2.set p (.hash es1 dd m)).set o (.fields (Env.set fs "@observer_state" (.bool false))), ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨(h2.set p (.hash es1 dd m)).set o (.fields (Env.put fs "@observer_state" (.bool false))), ?_, ?_, ?_, ?_, ?_, ?_⟩
   · rw [show k + 4 = k + 2 + 2 by omega, h]
   · simp only [hashGet]; rw [List.getElem?_set_ne hpo.symm, List.getElem?_set_self (by simp [h2, dlvHeap, hl1]; omega)]
   · simp only [arrGet]; rw [List.getElem?_set_ne hqo.symm, List.getElem?_set_ne hpq]
@@ -1636,12 +1636,12 @@ theorem recruiter_update (ms : Methods) (T C : String) (o k w b : Nat) (xs : Lis
     (hp : st.heap[p]? = some (.hash es dd nn)) (hn : nn ≠ 0) (hnew : hashLookup es (.ref C b) = none) :
     table ms (k + 3) (methodKey "Recruiter" "update") (.ref "Recruiter" w :: xs) c st =
       (.error hashIterAddError,
-        { st with heap := (st.heap ++ [HeapObj.arr xs]).set w (.fields (Env.set fs "@calls" (.int (n + 1)))) }) := by
+        { st with heap := (st.heap ++ [HeapObj.arr xs]).set w (.fields (Env.put fs "@calls" (.int (n + 1)))) }) := by
   let L := st.heap.length
   let E0 : Env := [(selfKey, .ref "Recruiter" w), ("args", .ref "Array" L)]
   let H0 : Heap := st.heap ++ [.arr xs]
   let S0 : St := { env := E0, out := st.out, heap := H0, frames := st.frames }
-  let fs1 := Env.set fs "@calls" (.int (n + 1))
+  let fs1 := Env.put fs "@calls" (.int (n + 1))
   let H1 : Heap := H0.set w (.fields fs1)
   let S1 : St := { S0 with heap := H1 }
   have hwl : w < L := fieldsGet_lt hw
@@ -1662,7 +1662,7 @@ theorem recruiter_update (ms : Methods) (T C : String) (o k w b : Nat) (xs : Lis
     simp only [H1, fieldsGet]; rw [List.getElem?_set_self (by simp [H0]; omega)]
   have hrd1 : ∀ y, y ≠ "@calls" → ivar y c S1 = (.ok (Env.lookup fs y), S1) := by
     intro y hy
-    simp [ivar, ivarO, curRef, S1, S0, E0, selfKey, ctorKey, List.lookup, hf1, fs1, Env.lookup_set_of_ne _ _ hy]
+    simp [ivar, ivarO, curRef, S1, S0, E0, selfKey, ctorKey, List.lookup, hf1, fs1, Env.lookup_put_of_ne _ _ hy]
   have hg1 : ∀ i, i < L → i ≠ w → H1[i]? = st.heap[i]? := by
     intro i hi h1
     simp only [H1, H0]
@@ -1718,7 +1718,7 @@ theorem notify_recruit (ms : Methods) (T C : String) (o k : Nat) (xs : List Valu
     (hnew : hashLookup (pre ++ (.ref "Recruiter" r, .sym "update") :: post) (.ref C b) = none) :
     table ms (k + 4) (methodKey T "notify_observers") (.ref T o :: xs) c st =
       (.error hashIterAddError,
-        { st with heap := ((H1 ++ [HeapObj.arr xs]).set r (.fields (Env.set fr "@calls" (.int (n + 1))))).set p
+        { st with heap := ((H1 ++ [HeapObj.arr xs]).set r (.fields (Env.put fr "@calls" (.int (n + 1))))).set p
                     (.hash (pre ++ (.ref "Recruiter" r, .sym "update") :: post) dd m)
                   out := O1 }) := by
   let es := pre ++ (Value.ref "Recruiter" r, Value.sym "update") :: post
@@ -1726,7 +1726,7 @@ theorem notify_recruit (ms : Methods) (T C : String) (o k : Nat) (xs : List Valu
   let L := st.heap.length
   let E0 : Env := [(selfKey, .ref T o), ("arg", .ref "Array" L)]
   let S0 : St := { env := E0, out := st.out, heap := st.heap ++ [.arr xs], frames := st.frames }
-  let HR : Heap := (H1 ++ [HeapObj.arr xs]).set r (.fields (Env.set fr "@calls" (.int (n + 1))))
+  let HR : Heap := (H1 ++ [HeapObj.arr xs]).set r (.fields (Env.put fr "@calls" (.int (n + 1))))
   have hk0 : hashObjKeyOk (st.heap ++ [.arr xs]) T = true := by
     rw [hashObjKeyOk_append (by simp [HeapObj.noMark])]; exact hk
   obtain ⟨h1, h2, h3, h4⟩ := objKey_ne hk
@@ -1786,7 +1786,7 @@ theorem notify_recruit (ms : Methods) (T C : String) (o k : Nat) (xs : List Valu
       rw [dispatch_ref _ a c1 c2 (by simp) _ c3 (by simp [allocName]) c4]; exact hsp
     refine ⟨v, { s with heap := h1'.1, out := h1'.2 }, ?_, ?_⟩
     · simp only [blk, Block.run, blockM, blockO]
-      simp [bindParams, Env.set, hse, E0, selfKey, RubyM.bind_run, var_run, List.lookup, Env.lookup]
+      simp [bindParams, Env.set, Env.put, hse, E0, selfKey, RubyM.bind_run, var_run, List.lookup, Env.lookup]
       simp only [s1, E0, selfKey] at hdsp
       rw [hdsp]
       simp [handleO, excO, restoreVars, List.lookup]
@@ -1818,7 +1818,7 @@ theorem notify_recruit (ms : Methods) (T C : String) (o k : Nat) (xs : List Valu
       rw [dispatch_ref _ r c1 c2 (by simp) _ c3 (by simp [allocName]) c4]; exact hsp
     refine ⟨{ s with heap := HR }, ?_, hse, hsfr, rfl, hso⟩
     simp only [blk, Block.run, blockM, blockO]
-    simp [bindParams, Env.set, hse, E0, selfKey, RubyM.bind_run, var_run, List.lookup, Env.lookup]
+    simp [bindParams, Env.set, Env.put, hse, E0, selfKey, RubyM.bind_run, var_run, List.lookup, Env.lookup]
     simp only [s1, E0, selfKey] at hdsp
     rw [hdsp]
     simp [handleO, excO, excFix, hashIterAddError, restoreVars, List.lookup, hse, E0, selfKey]
@@ -1968,7 +1968,7 @@ theorem notify_recruit_watchers (ms : Methods) (T C : String) (o k : Nat) (xs : 
       (.ref C b) = none) :
     table ms (k + 4) (methodKey T "notify_observers") (.ref T o :: xs) c st =
       (.error hashIterAddError,
-        { st with heap := ((H1 ++ [HeapObj.arr xs]).set r (.fields (Env.set fr "@calls" (.int (n + 1))))).set p
+        { st with heap := ((H1 ++ [HeapObj.arr xs]).set r (.fields (Env.put fr "@calls" (.int (n + 1))))).set p
                     (.hash (ws.map (fun w => (.ref "Watcher" w, .sym "update")) ++ (.ref "Recruiter" r, .sym "update") :: post) dd m) }) := by
   let es : List (Value × Value) := ws.map (fun w => (.ref "Watcher" w, .sym "update")) ++ (.ref "Recruiter" r, .sym "update") :: post
   let H0 : Heap := (st.heap ++ [HeapObj.arr xs]).set p (.hash es dd (m + 1))

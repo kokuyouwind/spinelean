@@ -33,11 +33,11 @@ theorem struct_writer_call {ms : Methods} {k : Nat} {cls x : String} {a : Nat} {
     (hf : ms.find? (methodKey cls (x ++ "=")) = some (ClassMember.toMethod cls (.writer x)))
     (hg : fieldsGet st.heap a = some fs) :
     table ms (k + 1) (methodKey cls (x ++ "=")) [.ref cls a, v] c st =
-      (.ok v, st.setHeap a (.fields (Env.set fs ("@" ++ x) v))) := by
+      (.ok v, st.setHeap a (.fields (Env.ivarUpd fs ("@" ++ x) v))) := by
   have hr : curRef ({ st with env := [(selfKey, Value.ref cls a), (writerArg, v)] } : St).env = some a := by
     simp [curRef, List.lookup, ctorKey, selfKey, writerArg]
   rw [table_call (st2 := { st with env := [(selfKey, Value.ref cls a), (writerArg, v)] }.setHeap a
-      (.fields (Env.set fs ("@" ++ x) v))) hf rfl ?_ rfl]
+      (.fields (Env.ivarUpd fs ("@" ++ x) v))) hf rfl ?_ rfl]
   · rfl
   · simp only [ClassMember.toMethod, denote, ivarSet, RubyM.bind_run, var_run]
     simp only [List.zip, List.zipWith, Env.lookup, List.lookup]

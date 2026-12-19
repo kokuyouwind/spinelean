@@ -27,7 +27,7 @@ def recordCtorBody (xs : List String) : Expr :=
 
 /-- メンバー `xs` に値 `vs` を渡して作ったオブジェクトのフィールド（前から順に `@x` に書く）。 -/
 def recordFields (xs : List String) (vs : List Value) : List (String × Value) :=
-  xs.foldl (fun fs x => Env.set fs ("@" ++ x) (Env.lookup (xs.zip vs) x)) []
+  xs.foldl (fun fs x => Env.ivarUpd fs ("@" ++ x) (Env.lookup (xs.zip vs) x)) []
 
 theorem ivar_chain_hasProcRet (xs : List String) : (ivarChain xs).hasProcRet = false := by
   induction xs with
@@ -62,7 +62,7 @@ theorem ivar_chain_run (call : Callee) {a : Nat} {cls : String} (xs : List Strin
     ∀ (S : St) (fs : List (String × Value)), S.env.lookup ctorKey = .ref cls a → fieldsGet S.heap a = some fs →
       denote call (ivarChain xs) c S =
         (.ok (.ref cls a), { S with heap := S.heap.set a (.fields (xs.foldl (fun fs x =>
-          Env.set fs ("@" ++ x) (S.env.lookup x)) fs)) }) := by
+          Env.ivarUpd fs ("@" ++ x) (S.env.lookup x)) fs)) }) := by
   induction xs with
   | nil =>
     intro S fs hk hg
@@ -76,14 +76,14 @@ theorem ivar_chain_run (call : Callee) {a : Nat} {cls : String} (xs : List Strin
       unfold Env.lookup at hk
       split at hk <;> simp_all
     have h1 : denote call (.ivarSet ("@" ++ x) (.var x)) c S =
-        (.ok (S.env.lookup x), S.setHeap a (.fields (Env.set fs ("@" ++ x) (S.env.lookup x)))) := by
+        (.ok (S.env.lookup x), S.setHeap a (.fields (Env.ivarUpd fs ("@" ++ x) (S.env.lookup x)))) := by
       show ivarSetO S ("@" ++ x) (S.env.lookup x) = _
       exact ivarSetO_ref hr hg _ _
     have hlt : a < S.heap.length := fieldsGet_lt hg
-    have hg' : fieldsGet (S.setHeap a (.fields (Env.set fs ("@" ++ x) (S.env.lookup x)))).heap a =
-        some (Env.set fs ("@" ++ x) (S.env.lookup x)) := by
+    have hg' : fieldsGet (S.setHeap a (.fields (Env.ivarUpd fs ("@" ++ x) (S.env.lookup x)))).heap a =
+        some (Env.ivarUpd fs ("@" ++ x) (S.env.lookup x)) := by
       simp only [St.setHeap]; exact fieldsGet_set_self hlt _
-    have h2 := ih (S.setHeap a (.fields (Env.set fs ("@" ++ x) (S.env.lookup x)))) _ hk hg'
+    have h2 := ih (S.setHeap a (.fields (Env.ivarUpd fs ("@" ++ x) (S.env.lookup x)))) _ hk hg'
     show bindO (denote call (.ivarSet ("@" ++ x) (.var x)) c S) (fun _ st' => denote call (ivarChain r) c st') = _
     rw [h1]
     simp only [bindO]
@@ -113,8 +113,8 @@ theorem record_new_call {ms : Methods} {k : Nat} {cls : String} {m : MethodDef} 
     have : (x == ctorKey) = false := by simp [hne]
     rw [this]
   have hfold : ∀ (ys : List String), (∀ y ∈ ys, y ∈ xs) → ∀ fs : List (String × Value),
-      ys.foldl (fun fs x => Env.set fs ("@" ++ x) (S.env.lookup x)) fs =
-        ys.foldl (fun fs x => Env.set fs ("@" ++ x) (Env.lookup (xs.zip vs) x)) fs := by
+      ys.foldl (fun fs x => Env.ivarUpd fs ("@" ++ x) (S.env.lookup x)) fs =
+        ys.foldl (fun fs x => Env.ivarUpd fs ("@" ++ x) (Env.lookup (xs.zip vs) x)) fs := by
     intro ys
     induction ys with
     | nil => intros; rfl

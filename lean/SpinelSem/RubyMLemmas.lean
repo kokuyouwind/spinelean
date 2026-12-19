@@ -407,6 +407,56 @@ theorem Env.lookup_set_of_ne (env : Env) {x y : String} (v : Value) (h : y ≠ x
       simp only [List.filter, hz', List.lookup]
       split <;> simp_all
 
+theorem lookup_map_put (env : Env) (x y : String) (v : Value) :
+    List.lookup y (env.map (fun p => if (p.1 == x) = true then (x, v) else p)) =
+      if y = x then (if env.any (·.1 == x) then some v else none) else List.lookup y env := by
+  induction env with
+  | nil => simp [List.lookup]
+  | cons p env ih =>
+    obtain ⟨z, w⟩ := p
+    by_cases hz : z = x
+    · subst hz
+      by_cases hy : y = z
+      · simp [List.lookup, hy]
+      · have hy' : (y == z) = false := by simp [hy]
+        simp only [List.map_cons, beq_self_eq_true, if_true, List.lookup, hy', ih, hy, if_false]
+    · have hz' : (z == x) = false := by simp [hz]
+      simp only [List.map_cons, hz', Bool.false_eq_true, if_false, List.lookup, List.any_cons, Bool.false_or, ih]
+      by_cases hy : y = z
+      · subst hy; simp [hz]
+      · have hy' : (y == z) = false := by simp [hy]
+        simp [hy']
+
+/-- インスタンス変数の表の更新（`Env.put`。docs/decisions/2026-12-19-user-inspect.md）: 名前ごとの値は `Env.set` と同じ。 -/
+theorem Env.lookup_put (env : Env) (x y : String) (v : Value) :
+    (env.put x v).lookup y = if y = x then v else env.lookup y := by
+  by_cases hx : env.any (·.1 == x) = true
+  · simp only [Env.put, Env.lookup, hx, if_true, lookup_map_put]
+    by_cases hy : y = x <;> simp [hy]
+  · simp only [Env.put, Env.lookup, hx, Bool.false_eq_true, if_false]
+    by_cases hy : y = x
+    · simp [List.lookup, hy]
+    · have hy' : (y == x) = false := by simp [hy]
+      simp [List.lookup, hy, hy']
+
+theorem Env.lookup_put_self (env : Env) (x : String) (v : Value) : (env.put x v).lookup x = v := by
+  simp [Env.lookup_put]
+
+theorem Env.lookup_put_of_ne (env : Env) {x y : String} (v : Value) (h : y ≠ x) :
+    (env.put x v).lookup y = env.lookup y := by
+  simp [Env.lookup_put, h]
+
+/-- 表にない名前を足すときは `Env.set` と同じ（先頭に足す）。 -/
+theorem Env.put_of_not_mem (env : Env) {x : String} (v : Value) (h : env.any (·.1 == x) = false) :
+    env.put x v = env.set x v := by
+  simp only [Env.put, h, Bool.false_eq_true, if_false, Env.set]
+  congr 1
+  symm
+  rw [List.filter_eq_self]
+  intro p hp
+  have := List.any_eq_false.1 h p hp
+  simpa using this
+
 /-! ## while -/
 
 /-- **while の不変条件**: 不変条件 `P` のもとで、条件の計算が成功し、真なら本体が成功して `P` を保ち、

@@ -544,7 +544,7 @@ partial def exprCode (lv : Nat) : Expr → Except String String
   | .opCall op a b => do pure s!"binopM call .{binOpCodeName op} {← liftCode lv a} {← liftCode lv b}"
   | .call f args => do pure s!"call {leanStr f} {← argsCode lv args}"
   | .puts args => do pure s!"puts {← argsCode lv args}"
-  | .pOut args => do pure s!"pM {← argsCode lv args}"
+  | .pOut args => do pure s!"pM call {← argsCode lv args}"
   | .printOut args => do pure s!"printM {← argsCode lv args}"
   | .str s => pure s!"strLit {leanStr s}"
   | .interp parts => do pure s!"interp {← argsCode lv parts}"

@@ -456,12 +456,27 @@ theorem topStep_of_puts {m : IntMode} {ms : Methods} {args : List Expr} {st st1 
   obtain ⟨N, hN⟩ := ha
   exact ⟨N, fun k hk => by rw [denote_puts, hN k hk, bindO_ok]; exact h⟩
 
-/-- `p args`（引数に呼び出しがあってもよい）。 -/
+/-- `p args`（引数に呼び出しがあってもよい）。どの値の `inspect` も `inspectTop?` で決まるとき（ユーザーのクラスの
+オブジェクトを含まないなど。docs/decisions/2026-12-19-user-inspect.md）。 -/
 theorem topStep_of_p {m : IntMode} {ms : Methods} {args : List Expr} {st st1 : St} {vs : List Value}
-    {r : Outcome Value} (ha : TopArgs m ms args st (.ok vs, st1)) (h : pO vs st1 = r) :
+    {r : Outcome Value} (ha : TopArgs m ms args st (.ok vs, st1)) (hi : (vs.mapM (inspectTop? st1.heap)).isSome)
+    (h : pO vs st1 = r) :
     TopStep m ms (.pOut args) st r := by
   obtain ⟨N, hN⟩ := ha
-  exact ⟨N, fun k hk => by rw [denote_pOut, hN k hk, bindO_ok]; exact h⟩
+  refine ⟨N, fun k hk => ?_⟩
+  rw [denote_pOut, hN k hk, bindO_ok]
+  obtain ⟨ls, hl⟩ := Option.isSome_iff_exists.1 hi
+  simp [pM, pD, hl, h]
+
+/-- `p args` の一般の形: 十分深い呼び出しで、ユーザーの `inspect` を呼ぶ表示（`pD`）の結果が `r`。 -/
+theorem topStep_of_pD {m : IntMode} {ms : Methods} {args : List Expr} {st st1 : St} {vs : List Value}
+    {r : Outcome Value} (ha : TopArgs m ms args st (.ok vs, st1))
+    (h : ∃ N, ∀ k, N ≤ k → pD (fun g ws s => table ms k g ws { mode := m, fuel := k } s) vs st1 = r) :
+    TopStep m ms (.pOut args) st r := by
+  obtain ⟨N, hN⟩ := ha
+  obtain ⟨M, hM⟩ := h
+  exact ⟨max N M, fun k hk => by
+    rw [denote_pOut, hN k (by omega), bindO_ok]; exact hM k (by omega)⟩
 
 /-- `print args`（引数に呼び出しがあってもよい）。 -/
 theorem topStep_of_print {m : IntMode} {ms : Methods} {args : List Expr} {st st1 : St} {vs : List Value}
