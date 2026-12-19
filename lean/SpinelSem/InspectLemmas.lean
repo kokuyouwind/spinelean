@@ -56,14 +56,14 @@ theorem showO_plain {inv : String → List Value → St → Outcome Value} {n : 
 
 /-- オブジェクト・配列などでない値の並びの `showO` は、それぞれの `inspectV?`。状態は変えない。 -/
 theorem mapShowO_plain {inv : String → List Value → St → Outcome Value} {n : Nat} {stk : List Nat} {st : St}
-    (f : Value → String) :
+    {keep : Heap → Bool} (hk : keep st.heap = true) (f : Value → String) :
     ∀ (xs : List Value), (∀ x ∈ xs, x.plainShow = true ∧ inspectV? st.heap (st.heap.length + 1) stk x = some (f x)) →
-      mapShowO (showO inv (n + 1) stk) xs st = (.ok (xs.map f), st)
+      mapShowO keep (showO inv (n + 1) stk) xs st = (.ok (xs.map f), st)
   | [], _ => rfl
   | x :: xs, h => by
     have hx := h x (by simp)
-    have ih := mapShowO_plain (inv := inv) (n := n) (stk := stk) (st := st) f xs (fun y hy => h y (by simp [hy]))
-    simp [mapShowO, showO_plain hx.1 hx.2, bindO, ih]
+    have ih := mapShowO_plain (inv := inv) (n := n) (stk := stk) (st := st) hk f xs (fun y hy => h y (by simp [hy]))
+    simp [mapShowO, showO_plain hx.1 hx.2, bindO, hk, ih]
 
 /-- **`p obj`（クラスの `inspect` が ASCII の String を返す）**: その String を1行書き、`obj` を返す。 -/
 theorem pD_obj_inspect {inv : String → List Value → St → Outcome Value} {c : String} {fs : List (String × Value)}
@@ -90,7 +90,7 @@ theorem pD_obj_default {inv : String → List Value → St → Outcome Value} {c
         out := (objInspectShown c (ivarsShown fs) ((ivarsShown fs).map (fun p => f p.2)) ++ "\n") :: st1.out }) := by
   obtain ⟨N, hN⟩ : ∃ N, st.heap.length + showDepth = N + 1 + 1 :=
     ⟨st.heap.length + showDepth - 2, by simp [showDepth]⟩
-  have hm := mapShowO_plain (inv := inv) (n := N) (stk := []) (st := st1) f
+  have hm := mapShowO_plain (inv := inv) (n := N) (stk := []) (st := st1) (keep := fun _ => true) rfl f
     ((ivarsShown fs).map (·.2)) (by
       intro x hx
       obtain ⟨p, hp, rfl⟩ := List.mem_map.1 hx

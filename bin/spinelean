@@ -193,6 +193,7 @@ module Spinelean
 
   def sem_run(prog, mode, timeout: 60)
     out, err, st = Open3.capture3("timeout", "-k", "2", timeout.to_s, LEAN_SEM, mode, stdin_data: JSON.generate(prog))
+    out = normalize_addresses(out) # CRuby・Spinel の出力（run）と同じ規則で比べる
     return Sem.new(mode:, status: st.exitstatus, exc: "Timeout", stdout: out, reason: "") if [124, 137].include?(st.exitstatus)
 
     reason = err.lines.first.to_s.strip.delete_prefix("spinel-sem: ").sub(/\s*\((?:LeanOutOfModel|LeanOutOfFuel)\)\z/, "")

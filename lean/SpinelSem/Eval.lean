@@ -12107,17 +12107,25 @@ def pO (vs : List Value) (st : St) : Outcome Value :=
 （`#<C:0x… @a=1, @b=2>`。インスタンス変数の値も `inspect`）で書く。メソッドを呼ぶので、状態を渡しながら表示する（`showO`）。
 ユーザーのクラスのオブジェクトを含まない値は、今までどおり `pO`（`inspectTop?`）。 -/
 
-/-- 値を順に表示する（状態を次へ渡す）。途中で失敗したらそこで止まる。 -/
-def mapShowO (g : Value → St → Outcome String) : List Value → St → Outcome (List String)
-  | [], st => (.ok [], st)
-  | x :: xs, st => bindO (g x st) (fun s st1 => bindO (mapShowO g xs st1) (fun ss st2 => (.ok (s :: ss), st2)))
+/-- 表示しているあいだに、表示している配列などをユーザーの `inspect` が書き換えた（意味論の対象外。CRuby は書き換えた後の要素を読む）。 -/
+def showMutatedOom (st : St) : Outcome (List String) :=
+  (.error (.outOfModel "p of a container changed by inspect while it is printed"), st)
 
-/-- Hash の組を順に表示する（キーは `gk`、値は `gv`。組の文字列はキーの部分と値をつないだもの）。 -/
-def mapPairsShowO (gk gv : Value → St → Outcome String) : List (Value × Value) → St → Outcome (List String)
+/-- 値を順に表示する（状態を次へ渡す）。途中で失敗したらそこで止まる。値を1つ表示するたびに `keep` を確かめ、偽なら
+（表示している配列などが書き換えられた）対象外。 -/
+def mapShowO (keep : Heap → Bool) (g : Value → St → Outcome String) : List Value → St → Outcome (List String)
+  | [], st => (.ok [], st)
+  | x :: xs, st => bindO (g x st) (fun s st1 =>
+      if keep st1.heap then bindO (mapShowO keep g xs st1) (fun ss st2 => (.ok (s :: ss), st2)) else showMutatedOom st1)
+
+/-- Hash の組を順に表示する（キーは `gk`、値は `gv`。組の文字列はキーの部分と値をつないだもの）。キーと値を表示するたびに
+`keep` を確かめる。 -/
+def mapPairsShowO (keep : Heap → Bool) (gk gv : Value → St → Outcome String) : List (Value × Value) → St → Outcome (List String)
   | [], st => (.ok [], st)
   | (k, v) :: es, st =>
-    bindO (gk k st) (fun sk st1 => bindO (gv v st1) (fun sv st2 =>
-      bindO (mapPairsShowO gk gv es st2) (fun ss st3 => (.ok ((sk ++ sv) :: ss), st3))))
+    bindO (gk k st) (fun sk st1 => if keep st1.heap then bindO (gv v st1) (fun sv st2 =>
+      if keep st2.heap then bindO (mapPairsShowO keep gk gv es st2) (fun ss st3 => (.ok ((sk ++ sv) :: ss), st3))
+      else showMutatedOom st2) else showMutatedOom st1)
 
 /-- ユーザーの `inspect` の値を `p` が書く文字列にする（CRuby の `rb_inspect`）。ASCII の String だけ（ASCII でない文字は、
 ロケールによって `rb_inspect` がエスケープする）。String でない値は `to_s` を呼ぶので意味論の対象外。 -/
@@ -12126,7 +12134,11 @@ def inspectResult? (h : Heap) : Value → Option String
   | .ref "String" a =>
     match strGet h a with
     | some s => if isAscii s then some s else none
-    | none => none
+    | none =>
+      -- バイト列の String（`"ok".b` など）も、ASCII のバイトだけなら同じ
+      match byteGet h a with
+      | some (_, bs) => if bs.all (· < 128) then some (String.ofList (bs.map Char.ofNat)) else none
+      | none => none
   | _ => none
 
 /-- `p` の表示が意味論で定まらない。 -/
@@ -12161,15 +12173,15 @@ def showO (inv : String → List Value → St → Outcome Value) : Nat → List 
           match a? with
           | none =>
             let ivs := ivarsShown fs0
-            bindO (mapShowO (showO inv fuel stk) (ivs.map (·.2)) st1) (fun ts st2 => (.ok (objInspectShown c ivs ts), st2))
+            bindO (mapShowO (fun _ => true) (showO inv fuel stk) (ivs.map (·.2)) st1) (fun ts st2 => (.ok (objInspectShown c ivs ts), st2))
           | some a =>
             if a ∈ stk then showOom st1 else
             match fieldsGet st1.heap a with
             | none => (.error danglingError, st1)
             | some fs =>
               let ivs := ivarsShown fs
-              bindO (mapShowO (showO inv fuel (a :: stk)) (ivs.map (·.2)) st1) (fun ts st2 =>
-                if fieldsGet st2.heap a = some fs then (.ok (objInspectShown c ivs ts), st2) else showOom st2)
+              bindO (mapShowO (fun h => decide (fieldsGet h a = some fs)) (showO inv fuel (a :: stk)) (ivs.map (·.2)) st1)
+                (fun ts st2 => (.ok (objInspectShown c ivs ts), st2))
         else
           match inspectResult? st1.heap r with
           | some t => (.ok t, st1)
@@ -12180,8 +12192,8 @@ def showO (inv : String → List Value → St → Outcome Value) : Nat → List 
       match arrGet st.heap a with
       | none => (.error danglingError, st)
       | some xs =>
-        bindO (mapShowO (showO inv fuel (a :: stk)) xs st) (fun ts st1 =>
-          if arrGet st1.heap a = some xs then (.ok (arrBrackets ts), st1) else showOom st1)
+        bindO (mapShowO (fun h => decide (arrGet h a = some xs)) (showO inv fuel (a :: stk)) xs st)
+          (fun ts st1 => (.ok (arrBrackets ts), st1))
     | .ref "Hash" a =>
       if a ∈ stk then (.ok "{...}", st) else
       match hashGet st.heap a with
@@ -12196,8 +12208,8 @@ def showO (inv : String → List Value → St → Outcome Value) : Nat → List 
               | k => hashKeyShow? k) with
             | some t => (.ok t, s)
             | none => showOom s
-        bindO (mapPairsShowO gk (showO inv fuel (a :: stk)) es st) (fun ts st1 =>
-          if (hashGet st1.heap a).map (·.1) = some es then (.ok (hashBraces ts), st1) else showOom st1)
+        bindO (mapPairsShowO (fun h => decide ((hashGet h a).map (·.1) = some es)) gk (showO inv fuel (a :: stk)) es st)
+          (fun ts st1 => (.ok (hashBraces ts), st1))
     | .ref c a =>
       match structMembersH st.heap c with
       | some xs =>
@@ -12206,10 +12218,8 @@ def showO (inv : String → List Value → St → Outcome Value) : Nat → List 
         match fieldsGet st.heap a with
         | none => (.error danglingError, st)
         | some fs =>
-          bindO (mapShowO (showO inv fuel (a :: stk)) (xs.map (structField st.heap a)) st) (fun ts st1 =>
-            if fieldsGet st1.heap a = some fs then
-              (.ok (structHead st1.heap c ++ c ++ " " ++ ", ".intercalate ((xs.zip ts).map (fun (x, t) => x ++ "=" ++ t)) ++ ">"), st1)
-            else showOom st1)
+          bindO (mapShowO (fun h => decide (fieldsGet h a = some fs)) (showO inv fuel (a :: stk)) (xs.map (structField st.heap a)) st)
+            (fun ts st1 => (.ok (structHead st1.heap c ++ c ++ " " ++ ", ".intercalate ((xs.zip ts).map (fun (x, t) => x ++ "=" ++ t)) ++ ">"), st1))
       | none => if userObjClass st.heap c then user c (some a) [] else pure? st
     | .obj c fs => if userObjClass st.heap c then user c none fs else pure? st
     | _ => pure? st
