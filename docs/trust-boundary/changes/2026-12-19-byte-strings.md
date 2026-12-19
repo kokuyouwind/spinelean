@@ -31,9 +31,14 @@ docs/decisions/2026-12-19-byte-strings.md
   `squeeze`・`tr`・`tr_s` は ArgumentError（invalid byte sequence in UTF-8）、`upcase`・`downcase`・`capitalize`・`swapcase`・`casecmp?` は
   ArgumentError（input string invalid）、引数なしの `strip`・`rstrip` は Encoding::CompatibilityError。例外のクラスに `EncodingError`・
   `Encoding::CompatibilityError` を足した
-- 対象外のまま: バイト列の String と `.str` の `+`・`<=>`・連結・式展開・`puts`、`chars`・`to_sym`・Hash のキー・`join` など
-- 差分テスト: `tests/utf8_probes/bytes.txt`（115 式）を足した。`harness/utf8_check.rb --file bytes` は、読めない 6、意味論が CRuby と一致 85、
-  意味論の対象外 24、意味論が違う 0。Spinel だけが CRuby と違う 10 は下書き `reports/2026-12-19-broken-utf8-no-error.md`（束 T69）。
+- 壊れた UTF-8 の `to_sym`・`intern` は EncodingError、バイト列の String への `=~ "s"`（右がバイト列の String でも）は TypeError（type mismatch: String given）
+- 上の例外は、CRuby が先に引数を調べて別の例外にする形を除く（`byteBadArgsOk`）。引数の数の誤り、`match("h", "x")` の位置の型、
+  正規表現の記号を含む String のパターン（`match("[")` は RegexpError が先）は意味論の対象外
+- ヒープにバイト列の String があっても、`sort` のブロックなどの「ヒープが変わっていないか」の比較（`HeapObj.same`）と、生成する証明の
+  状態の比較（`HeapObj.beqNP`）が同じバイト列を同じとみなす。書き換えできる String の `each_byte` の途中で `force_encoding("BINARY")` しても回り続ける
+- 対象外のまま: バイト列の String と `.str` の `+`・`<=>`・連結・式展開・`puts`、`chars`・Hash のキー・`join` など
+- 差分テスト: `tests/utf8_probes/bytes.txt`（132 式）を足した。`harness/utf8_check.rb --file bytes` は、読めない 6、意味論が CRuby と一致 98、
+  意味論の対象外 28、意味論が違う 0。Spinel だけが CRuby と違う 13 は下書き `reports/2026-12-19-broken-utf8-no-error.md`（束 T69）。
   回帰テスト tests/programs/spinel_bug_broken_utf8_no_error.rb
 
 ## 信頼する基盤
