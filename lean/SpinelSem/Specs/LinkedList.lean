@@ -69,7 +69,7 @@ theorem node_new (k : Nat) (h t : Value) (c : Ctx) (st : St) :
     { env := [(ctorKey, nodeVal h t), ("head", h), ("tail", t)], out := st.out, heap := st.heap, frames := st.frames } ll_find_init rfl rfl
     ?_ ?_ rfl rfl
   · rw [LinkedList.Code.Node.«initialize_eq»]
-    simp [LinkedList.Code.Node.«initialize», rubym, ivarSet, ivarSetO, curRef, setIvar, List.lookup, ctorKey, Env.set, nodeVal,
+    simp [LinkedList.Code.Node.«initialize», rubym, ivarSet, ivarSetO, curRef, setIvar, List.lookup, ctorKey, Env.set, Env.put, nodeVal,
       LinkedList.Node.«initialize»]
   · simp [Env.lookup, List.lookup, nodeVal]
 
@@ -350,7 +350,7 @@ theorem linked_list_rb_program (m : IntMode) :
     evalLit_of_fits (show Fits m 20 from hf 20 (by omega)), liftE_ok, bindO_ok, e1, e2, e3, Env.lookup_set_self,
     Env.lookup_set_of_ne _ _ (show "a" ≠ "b" by decide),  
     e6, e10]
-  simp [e4, e5, e7, e8, e9, puts_run, Env.set, Env.lookup, List.lookup, toRunResult,
+  simp [e4, e5, e7, e8, e9, puts_run, Env.set, Env.put, Env.lookup, List.lookup, toRunResult,
     St.stdout, denoteTop_nil]
   decide
 

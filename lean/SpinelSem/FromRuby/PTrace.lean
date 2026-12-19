@@ -32,7 +32,7 @@ def «tri» (call : Callee) : RubyM Value := do
   if (← binop .eq (← var "n") (← lit 0)).truthy then
     lit 0
   else
-    pM [← binop .add (← var "n") (← call "tri" [← binop .sub (← var "n") (← lit 1)])]
+    pM call [← binop .add (← var "n") (← call "tri" [← binop .sub (← var "n") (← lit 1)])]
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «tri_eq» (call : Callee) : denote call PTrace.«tri».body = «tri» call := by

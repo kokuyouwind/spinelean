@@ -97,12 +97,15 @@ puts:
     値オブジェクトを出すのは意味論の対象外です（Ruby はアドレスを出す）。
 pOut:
   rule: |
-    \frac{\langle \bar e, \sigma \rangle \ev^{*}_{n} (\ok\ \bar v, \sigma_1)}{\langle \kw{p}(\bar e), \sigma \rangle \ev_{n+1} \fn{pO}(\bar v, \sigma_1)}
+    \frac{\langle \bar e, \sigma \rangle \ev^{*}_{n} (\ok\ \bar v, \sigma_1)}{\langle \kw{p}(\bar e), \sigma \rangle \ev_{n+1} \fn{pD}(\bar v, \sigma_1)}
   en: >-
     Prints each value's `inspect` on its own line. The value is `nil` with no arguments, the argument itself with one, and a
-    new array of the arguments with more.
+    new array of the arguments with more. For an object of a user class, `p` calls the class's `inspect` (it must return
+    an ASCII String) or writes the default `#<C:0x0000000000000000 @a=1>`; the semantics writes a fixed address.
   ja: >-
     それぞれの値の `inspect` を1行ずつ出します。値は、引数なしなら `nil`、1つならその引数、2つ以上なら引数を並べた新しい配列です。
+    ユーザーのクラスのオブジェクトは、クラスの `inspect`（ASCII の String を返すもの）を呼ぶか、既定の `#<C:0x0000000000000000 @a=1>`
+    を書きます。アドレスは意味論では決まった文字列です。
 printOut:
   rule: |
     \frac{\langle \bar e, \sigma \rangle \ev^{*}_{n} (\ok\ \bar v, \sigma_1)}{\langle \kw{print}(\bar e), \sigma \rangle \ev_{n+1} \fn{printO}(\bar v, \sigma_1)}

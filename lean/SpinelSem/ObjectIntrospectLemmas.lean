@@ -58,7 +58,8 @@ theorem ivar_defined_heap {x : String} {fs : List (String × Value)} (hk : hashO
   have h3 : methodKey c "%ivar_defined" ≠ methodKey c "send" := by simp [methodKey]
   have h4 : methodKey c "%ivar_defined" ≠ methodKey c "%splat" := by simp [methodKey]
   have hd : methodKey c "%ivar_defined" ≠ methodKey c digOn := by simp [methodKey, digOn]
-  simp [objIntrospect, Value.className, hk, hfs, h1, h2, h3, h4, hd]
+  have h5 : methodKey c "%ivar_defined" ≠ methodKey c "%inspect" := by simp [methodKey]
+  simp [objIntrospect, Value.className, hk, hfs, h1, h2, h3, h4, h5, hd]
 
 /-! ## オブジェクトのキー -/
 

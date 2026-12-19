@@ -25,6 +25,14 @@ def exception_class(stderr)
   line[/\(([A-Z]\w*(?:::\w+)*)\)\s*\z/, 1]
 end
 
+# オブジェクトのアドレス（`Object#inspect`・`Object#to_s` の `#<C:0x00007f…>`）は実行ごとに変わるので、16桁を意味論が出す
+# 決まった文字列（Eval.lean の objAddrShown）に置き換えてから比べる（docs/decisions/2026-12-19-user-inspect.md）。
+# 信頼する基盤: 置き換えるのは `#<` とクラス名の後ろの `:0x` と16桁だけ（docs/trust-boundary.md）
+OBJ_ADDR = /(?<head>#<[A-Z][A-Za-z0-9_]*(?:::[A-Z][A-Za-z0-9_]*)*:)0x\h{16}/n
+def normalize_addresses(out)
+  out.b.gsub(OBJ_ADDR, '\k<head>0x0000000000000000').force_encoding(out.encoding)
+end
+
 # timeout（秒）を渡すと coreutils の timeout で包む。時間切れは exc = "Timeout"
 # mem（バイト）を渡すと、仮想メモリの大きさをそこまでに制限する（終わりのない列を配列にしようとする Spinel のプログラムが
 # 環境のメモリを使い切らないように。reports/2026-12-04-arith-seq-array.md）
@@ -35,7 +43,7 @@ def run(cmd, stdin_data: "", timeout: nil, mem: nil)
   if timeout && [124, 137].include?(st.exitstatus)
     return Result.new(stdout: out, status: st.exitstatus, exc: "Timeout")
   end
-  Result.new(stdout: out, status: st.exitstatus, exc: exception_class(err))
+  Result.new(stdout: normalize_addresses(out), status: st.exitstatus, exc: exception_class(err))
 end
 
 def run_cruby(src, timeout: nil) = run([CRUBY, src], timeout:)

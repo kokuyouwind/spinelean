@@ -191,12 +191,12 @@ theorem fraction_new (n d : Int) (hd : d ≠ 0) (c : Ctx) (hn : AbsFits c.mode n
     simp only [Int.natAbs_neg] at hgcd hdivfit hG0 ⊢
     simp [Frac.Code.Fraction.«initialize», Frac.Fraction.«initialize», rubym, h, neg_run hn.neg.fits,
       neg_run hdf.neg.fits, hD, habs, hgcd, ctorKey, evalBinOp_div hG0 (hdivfit _ hn.neg),
-      evalBinOp_div hG0 (hdivfit _ hfD), ivarSet, ivarSetO, curRef, setIvar, Env.set, List.lookup]
+      evalBinOp_div hG0 (hdivfit _ hfD), ivarSet, ivarSetO, curRef, setIvar, Env.set, Env.put, List.lookup]
     exact ⟨_, _, ⟨rfl, rfl⟩, by simp [Env.lookup, List.lookup], rfl, rfl⟩
   · simp only [h, ite_false] at hn' hD
     subst hn' hD
     simp [Frac.Code.Fraction.«initialize», Frac.Fraction.«initialize», rubym, h, habs, hgcd, ctorKey,
-      evalBinOp_div hG0 (hdivfit _ hn), evalBinOp_div hG0 (hdivfit _ hfD), ivarSet, ivarSetO, curRef, setIvar, Env.set,
+      evalBinOp_div hG0 (hdivfit _ hn), evalBinOp_div hG0 (hdivfit _ hfD), ivarSet, ivarSetO, curRef, setIvar, Env.set, Env.put,
       List.lookup]
     exact ⟨_, _, ⟨rfl, rfl⟩, by simp [Env.lookup, List.lookup], rfl, rfl⟩
 

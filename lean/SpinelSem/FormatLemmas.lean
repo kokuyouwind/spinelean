@@ -36,13 +36,21 @@ theorem mapM_toS_of_noObj (h : Heap) :
     simp only [List.any_cons, Bool.or_eq_false_iff] at hv
     simp [hv.1, mapM_toS_of_noObj h vs hv.2]
 
+theorem mapM_printToS_of_noObj (h : Heap) :
+    ∀ vs : List Value, vs.any Value.isObj = false →
+      vs.mapM (fun v => if v.isObj then printToS? h v else some v.toS) = some (vs.map Value.toS)
+  | [], _ => rfl
+  | v :: vs, hv => by
+    simp only [List.any_cons, Bool.or_eq_false_iff] at hv
+    simp [hv.1, mapM_printToS_of_noObj h vs hv.2]
+
 section Run
 variable {st : St} {c : Ctx}
 
 /-- オブジェクトでない値の `print` は、それぞれの `to_s` を改行なしで書き、nil を返す。 -/
 theorem printM_run {vs : List Value} (h : vs.any Value.isObj = false) :
     printM vs c st = (.ok .nil, { st with out := (vs.map Value.toS).reverse ++ st.out }) := by
-  simp [printM, printO, mapM_toS_of_noObj st.heap vs h]
+  simp [printM, printO, mapM_printToS_of_noObj st.heap vs h]
 
 /-- `print` の後の stdout は、前の stdout に `to_s` をつなげたもの（改行は足さない）。 -/
 theorem printM_stdout {vs : List Value} (h : vs.any Value.isObj = false) :

@@ -24,7 +24,7 @@ theorem ivar_run_of (x : String) {fs : List (String × Value)} (h : curFields st
 
 theorem ivarSet_run_of (x : String) (v : Value) {cls : String} {fs : List (String × Value)}
     (h : List.lookup ctorKey st.env = some (.obj cls fs)) :
-    ivarSet x v c st = (.ok v, { st with env := st.env.set ctorKey (.obj cls (Env.set fs x v)) }) := by
+    ivarSet x v c st = (.ok v, { st with env := st.env.set ctorKey (.obj cls (Env.ivarUpd fs x v)) }) := by
   exact ivarSetO_of_ctor h x v
 
 end Run

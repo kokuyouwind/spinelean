@@ -489,7 +489,8 @@ theorem eval_puts (args : List Expr) :
 
 theorem eval_pOut (args : List Expr) :
     eval mode ms (F + 1) (.pOut args) st bk =
-      bindO (evalArgs mode ms F args st bk) (fun vs st1 => pM vs { mode, fuel := 0 } st1) := by
+      bindO (evalArgs mode ms F args st bk) (fun vs st1 =>
+        pD (fun g ws s => invokeO mode ms (fun m s' => eval mode ms F m.body s' bk) g ws s) vs st1) := by
   simp only [eval]; rcases evalArgs mode ms F args st bk with ⟨_ | _, _⟩ <;> rfl
 
 theorem eval_printOut (args : List Expr) :
@@ -1299,6 +1300,186 @@ theorem binopD_eventually {mode : IntMode} {inv : String → List Value → St �
   rcases binopD_cases mode op v w st with ⟨g, ws, hg⟩ | hr
   · rw [hg] at h; simp only [hg]; exact hi _ _ _ h
   · exact Eventually.of fun _ => hr _ _
+
+/-! ### `p` の表示（`pD`・`showO`。docs/decisions/2026-12-19-user-inspect.md）
+
+ユーザーの `inspect` を呼ぶ `inv` が十分大きい fuel で同じ結果になれば、表示も同じ結果になる。 -/
+
+theorem mapShowO_eventually {g : Value → St → Outcome String} {G : Nat → Value → St → Outcome String}
+    (hg : ∀ x s, Conv (g x s) → Eventually (fun F => G F x s = g x s)) :
+    ∀ xs st, Conv (mapShowO g xs st) → Eventually (fun F => mapShowO (G F) xs st = mapShowO g xs st)
+  | [], _, _ => Eventually.of fun _ => rfl
+  | x :: xs, st, h => by
+    simp only [mapShowO] at h ⊢
+    exact bindO_eventually (hg x st) (fun _ s1 _ hc => bindO_eventually (mapShowO_eventually hg xs s1)
+      (fun _ _ _ _ => Eventually.of fun _ => rfl) hc) h
+
+theorem mapPairsShowO_eventually {gk gv : Value → St → Outcome String} {GK GV : Nat → Value → St → Outcome String}
+    (hk : ∀ x s, Conv (gk x s) → Eventually (fun F => GK F x s = gk x s))
+    (hv : ∀ x s, Conv (gv x s) → Eventually (fun F => GV F x s = gv x s)) :
+    ∀ es st, Conv (mapPairsShowO gk gv es st) → Eventually (fun F => mapPairsShowO (GK F) (GV F) es st = mapPairsShowO gk gv es st)
+  | [], _, _ => Eventually.of fun _ => rfl
+  | (k, v) :: es, st, h => by
+    simp only [mapPairsShowO] at h ⊢
+    exact bindO_eventually (hk k st) (fun _ s1 _ hc => bindO_eventually (hv v s1)
+      (fun _ s2 _ hc2 => bindO_eventually (mapPairsShowO_eventually hk hv es s2)
+        (fun _ _ _ _ => Eventually.of fun _ => rfl) hc2) hc) h
+
+theorem showO_eventually {inv : String → List Value → St → Outcome Value}
+    {I : Nat → String → List Value → St → Outcome Value}
+    (hi : ∀ g ws s, Conv (inv g ws s) → Eventually (fun F => I F g ws s = inv g ws s)) :
+    ∀ n stk v st, Conv (showO inv n stk v st) → Eventually (fun F => showO (I F) n stk v st = showO inv n stk v st)
+  | 0, _, _, _, _ => Eventually.of fun _ => rfl
+  | n + 1, stk, v, st, h => by
+    have ih := showO_eventually hi n
+    have hm : ∀ stk' xs s, Conv (mapShowO (showO inv n stk') xs s) →
+        Eventually (fun F => mapShowO (showO (I F) n stk') xs s = mapShowO (showO inv n stk') xs s) :=
+      fun stk' => mapShowO_eventually (fun x s => ih stk' x s)
+    -- ユーザーのクラスのオブジェクト
+    have huser : ∀ (c : String) (a? : Option Nat) (fs0 : List (String × Value)) (stk' : List Nat),
+        Conv (bindO (inv (methodKey c "%inspect") [v] st) (fun r st1 =>
+          if r = inspectDefaultMark then
+            match a? with
+            | none => bindO (mapShowO (showO inv n stk') ((ivarsShown fs0).map (·.2)) st1)
+                (fun ts st2 => (.ok (objInspectShown c (ivarsShown fs0) ts), st2))
+            | some a =>
+              if a ∈ stk' then showOom st1 else
+              match fieldsGet st1.heap a with
+              | none => (.error danglingError, st1)
+              | some fs =>
+                bindO (mapShowO (showO inv n (a :: stk')) ((ivarsShown fs).map (·.2)) st1) (fun ts st2 =>
+                  if fieldsGet st2.heap a = some fs then (.ok (objInspectShown c (ivarsShown fs) ts), st2) else showOom st2)
+          else
+            match inspectResult? st1.heap r with
+            | some t => (.ok t, st1)
+            | none => showOom st1)) →
+        Eventually (fun F => bindO (I F (methodKey c "%inspect") [v] st) (fun r st1 =>
+          if r = inspectDefaultMark then
+            match a? with
+            | none => bindO (mapShowO (showO (I F) n stk') ((ivarsShown fs0).map (·.2)) st1)
+                (fun ts st2 => (.ok (objInspectShown c (ivarsShown fs0) ts), st2))
+            | some a =>
+              if a ∈ stk' then showOom st1 else
+              match fieldsGet st1.heap a with
+              | none => (.error danglingError, st1)
+              | some fs =>
+                bindO (mapShowO (showO (I F) n (a :: stk')) ((ivarsShown fs).map (·.2)) st1) (fun ts st2 =>
+                  if fieldsGet st2.heap a = some fs then (.ok (objInspectShown c (ivarsShown fs) ts), st2) else showOom st2)
+          else
+            match inspectResult? st1.heap r with
+            | some t => (.ok t, st1)
+            | none => showOom st1) =
+          bindO (inv (methodKey c "%inspect") [v] st) (fun r st1 =>
+          if r = inspectDefaultMark then
+            match a? with
+            | none => bindO (mapShowO (showO inv n stk') ((ivarsShown fs0).map (·.2)) st1)
+                (fun ts st2 => (.ok (objInspectShown c (ivarsShown fs0) ts), st2))
+            | some a =>
+              if a ∈ stk' then showOom st1 else
+              match fieldsGet st1.heap a with
+              | none => (.error danglingError, st1)
+              | some fs =>
+                bindO (mapShowO (showO inv n (a :: stk')) ((ivarsShown fs).map (·.2)) st1) (fun ts st2 =>
+                  if fieldsGet st2.heap a = some fs then (.ok (objInspectShown c (ivarsShown fs) ts), st2) else showOom st2)
+          else
+            match inspectResult? st1.heap r with
+            | some t => (.ok t, st1)
+            | none => showOom st1)) := by
+      intro c a? fs0 stk' hc
+      refine bindO_eventually (hi _ _ _) (fun r s1 _ hc1 => ?_) hc
+      by_cases hr : r = inspectDefaultMark
+      · simp only [hr, ite_true] at hc1 ⊢
+        cases a? with
+        | none => exact bindO_eventually (hm _ _ _) (fun _ _ _ _ => Eventually.of fun _ => rfl) hc1
+        | some a =>
+          simp only at hc1 ⊢
+          by_cases hs : a ∈ stk'
+          · simp only [hs, ite_true]; exact Eventually.of fun _ => by first | rfl | trivial
+          · simp only [hs, ite_false] at hc1 ⊢
+            cases hf : fieldsGet s1.heap a with
+            | none => exact Eventually.of fun _ => by first | rfl | trivial
+            | some fs =>
+              simp only [hf] at hc1 ⊢
+              exact bindO_eventually (hm _ _ _) (fun _ _ _ _ => Eventually.of fun _ => rfl) hc1
+      · simp only [hr, ite_false]; exact Eventually.of fun _ => by first | rfl | trivial
+    unfold showO at h ⊢
+    split
+    · -- 配列
+      rename_i a
+      by_cases hs : a ∈ stk
+      · simp only [hs, ite_true]; exact Eventually.of fun _ => by first | rfl | trivial
+      · simp only [hs, ite_false] at h ⊢
+        cases hx : arrGet st.heap a with
+        | none => exact Eventually.of fun _ => by first | rfl | trivial
+        | some xs =>
+          simp only [hx] at h ⊢
+          exact bindO_eventually (hm _ _ _) (fun _ _ _ _ => Eventually.of fun _ => rfl) h
+    · -- Hash
+      rename_i a
+      by_cases hs : a ∈ stk
+      · simp only [hs, ite_true]; exact Eventually.of fun _ => by first | rfl | trivial
+      · simp only [hs, ite_false] at h ⊢
+        cases hx : hashGet st.heap a with
+        | none => exact Eventually.of fun _ => by first | rfl | trivial
+        | some e =>
+          obtain ⟨es, d, k⟩ := e
+          simp only [hx] at h ⊢
+          refine bindO_eventually (mapPairsShowO_eventually (fun k s hk => ?_) (fun x s => ih _ x s) _ _) 
+            (fun _ _ _ _ => Eventually.of fun _ => rfl) h
+          by_cases hu : k.userObj s.heap
+          · simp only [hu, ite_true] at hk ⊢
+            exact bindO_eventually (ih _ _ _) (fun _ _ _ _ => Eventually.of fun _ => rfl) hk
+          · simp only [hu, Bool.false_eq_true, ite_false]; exact Eventually.of fun _ => by first | rfl | trivial
+    · -- Struct・ユーザーのクラスのオブジェクト（ヒープ）
+      rename_i c a _ _
+      cases hsm : structMembersH st.heap c with
+      | some xs =>
+        simp only [hsm] at h ⊢
+        by_cases hs : a ∈ stk
+        · simp only [hs, ite_true]; exact Eventually.of fun _ => by first | rfl | trivial
+        · simp only [hs, ite_false] at h ⊢
+          cases hf : fieldsGet st.heap a with
+          | none => exact Eventually.of fun _ => by first | rfl | trivial
+          | some fs =>
+            simp only [hf] at h ⊢
+            exact bindO_eventually (hm _ _ _) (fun _ _ _ _ => Eventually.of fun _ => rfl) h
+      | none =>
+        simp only [hsm] at h ⊢
+        by_cases hu : userObjClass st.heap c
+        · simp only [hu, ite_true] at h ⊢; exact huser c (some a) [] stk h
+        · simp only [hu, Bool.false_eq_true, ite_false]; exact Eventually.of fun _ => by first | rfl | trivial
+    · -- 値オブジェクト
+      rename_i c fs
+      by_cases hu : userObjClass st.heap c
+      · simp only [hu, ite_true] at h ⊢; exact huser c none fs stk h
+      · simp only [hu, Bool.false_eq_true, ite_false]; exact Eventually.of fun _ => by first | rfl | trivial
+    · exact Eventually.of fun _ => by first | rfl | trivial
+
+theorem pLinesO_eventually {inv : String → List Value → St → Outcome Value}
+    {I : Nat → String → List Value → St → Outcome Value}
+    (hi : ∀ g ws s, Conv (inv g ws s) → Eventually (fun F => I F g ws s = inv g ws s)) :
+    ∀ vs st, Conv (pLinesO inv vs st) → Eventually (fun F => pLinesO (I F) vs st = pLinesO inv vs st)
+  | [], _, _ => Eventually.of fun _ => rfl
+  | v :: vs, st, h => by
+    simp only [pLinesO] at h ⊢
+    exact bindO_eventually (showO_eventually hi _ _ _ _) (fun _ s1 _ hc => pLinesO_eventually hi vs _ hc) h
+
+theorem pD_eventually {inv : String → List Value → St → Outcome Value}
+    {I : Nat → String → List Value → St → Outcome Value} {vs : List Value} {st : St}
+    (hi : ∀ g ws s, Conv (inv g ws s) → Eventually (fun F => I F g ws s = inv g ws s))
+    (h : Conv (pD inv vs st)) : Eventually (fun F => pD (I F) vs st = pD inv vs st) := by
+  unfold pD at h ⊢
+  split
+  · exact Eventually.of fun _ => rfl
+  · rename_i hn
+    simp only [hn] at h
+    exact bindO_eventually (pLinesO_eventually hi vs st) (fun _ _ _ _ => Eventually.of fun _ => rfl) h
+
+theorem pD_congr {inv inv' : String → List Value → St → Outcome Value} {vs : List Value} {st : St}
+    (hi : ∀ g ws s, Conv (inv g ws s) → inv' g ws s = inv g ws s) (h : Conv (pD inv vs st)) :
+    pD inv' vs st = pD inv vs st := by
+  obtain ⟨N, hN⟩ := pD_eventually (I := fun _ => inv') (fun g ws s hc => Eventually.of fun _ => hi g ws s hc) h
+  exact hN N (Nat.le_refl N)
 
 /-- `%obj_cmp` の結果の検査（`pureCmpO`）は fuel 切れを残す。 -/
 theorem pureCmpO_conv {r : Outcome Value} {st : St} (h : Conv (pureCmpO r st)) : Conv r := by
@@ -3209,7 +3390,8 @@ theorem eval_succ : ∀ F,
         exact bindO_congr (iha args st b b' hb) (fun _ _ _ _ => rfl) h
       | pOut args =>
         rw [eval_pOut] at h ⊢; rw [eval_pOut]
-        exact bindO_congr (iha args st b b' hb) (fun _ _ _ _ => rfl) h
+        exact bindO_congr (iha args st b b' hb) (fun _ _ _ hd => pD_congr (fun _ _ _ hc =>
+          invokeO_congr (fun m s hm => ih m.body s b b' hb hm) hc) hd) h
       | masgn ts args =>
         rw [eval_masgn] at h ⊢; rw [eval_masgn]
         exact bindO_congr (iha args st b b' hb) (fun _ _ _ _ => rfl) h
@@ -3316,7 +3498,7 @@ theorem denote_call (f : String) (args : List Expr) :
 theorem denote_puts (args : List Expr) :
     denote call (.puts args) c st = bindO (denoteArgs call args c st) (fun vs st1 => puts vs c st1) := rfl
 theorem denote_pOut (args : List Expr) :
-    denote call (.pOut args) c st = bindO (denoteArgs call args c st) (fun vs st1 => pM vs c st1) := rfl
+    denote call (.pOut args) c st = bindO (denoteArgs call args c st) (fun vs st1 => pM call vs c st1) := rfl
 
 theorem denote_printOut (args : List Expr) :
     denote call (.printOut args) c st = bindO (denoteArgs call args c st) (fun vs st1 => printM vs c st1) := rfl
@@ -3661,7 +3843,11 @@ theorem denote_of_eval_aux : ∀ F,
         exact bindO_congr (iha args st b bd k j (by omega) (by omega) hb) (fun _ _ _ _ => rfl) h
       | pOut args =>
         rw [eval_pOut] at h ⊢; rw [denote_pOut]
-        exact bindO_congr (iha args st b bd k j (by omega) (by omega) hb) (fun _ _ _ _ => rfl) h
+        obtain ⟨k, rfl⟩ : ∃ k', k = k' + 1 := ⟨k - 1, by omega⟩
+        exact bindO_congr (iha args st b bd (k + 1) j (by omega) (by omega) hb)
+          (fun _ _ _ hd => pD_congr (fun g ws s hi => by
+            rw [table_succ]
+            exact invokeO_congr (fun m s hm => ih m.body s b bd k j (by omega) (by omega) hb hm) hi) hd) h
       | masgn ts args =>
         rw [eval_masgn] at h ⊢; rw [denote_masgn]
         exact bindO_congr (iha args st b bd k j (by omega) (by omega) hb) (fun _ _ _ _ => rfl) h
@@ -3983,7 +4169,8 @@ theorem eval_of_denote_open
     rw [denote_pOut] at h ⊢
     refine Eventually.shift ?_
     simp only [eval_pOut]
-    exact bindO_eventually (eval_of_denote_openArgs hcall args bd _ hB.shift st) (fun _ _ _ _ => Eventually.of fun _ => rfl) h
+    exact bindO_eventually (eval_of_denote_openArgs hcall args bd _ hB.shift st)
+      (fun _ _ _ hd => pD_eventually (fun g ws s hi => hcall bd _ hB.shift g ws s hi) hd) h
   | .masgn ts args, bd, B, hB, st, h => by
     rw [denote_masgn] at h ⊢
     refine Eventually.shift ?_

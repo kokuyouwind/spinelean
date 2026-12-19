@@ -262,7 +262,7 @@ theorem maskK_bounds {k : Nat} (hk : k ≤ 32) : 0 ≤ maskK k ∧ maskK k ≤ 2
 
 /-- マスクの長さ p のフィールド（もとの `mask!` が `@mask_addr`、`@addr` の順に書く）。 -/
 def maskedFields (fs : List (String × Value)) (a : Int) (k : Nat) : List (String × Value) :=
-  Env.set (Env.set fs "@mask_addr" (.int (maskK k))) "@addr" (.int (netOf a k))
+  Env.put (Env.put fs "@mask_addr" (.int (maskK k))) "@addr" (.int (netOf a k))
 
 /-- **`x.mask!(p)` の仕様**（0 ≤ p ≤ 32）: k = 32 - p として、`@mask_addr` を上の p 桁が 1 のマスク（`maskK k`）に、
 `@addr` を上の p 桁だけを残したアドレス（`netOf a k`）に書き換え、自分を返す。 -/
@@ -277,11 +277,11 @@ theorem mask_bang_call (k' o : Nat) (fs : List (String × Value)) (a : Int) (p :
   obtain ⟨hm0, hm1⟩ := maskK_bounds (k := 32 - p) (by omega)
   obtain ⟨hn0, hn1⟩ := netOf_bounds ha0 (32 - p)
   have hr : ∀ v, curRef (Env.set [(selfKey, obj o), ("prefixlen", .int p)] "masklen" v) = some o := by
-    intro v; simp [Env.set, curRef, List.lookup, ctorKey, selfKey, obj]
-  have hf2 : fieldsGet (st.heap.set o (.fields (Env.set fs "@mask_addr" (.int (maskK (32 - p)))))) o = some (Env.set fs "@mask_addr" (.int (maskK (32 - p)))) :=
+    intro v; simp [Env.set, Env.put, curRef, List.lookup, ctorKey, selfKey, obj]
+  have hf2 : fieldsGet (st.heap.set o (.fields (Env.put fs "@mask_addr" (.int (maskK (32 - p)))))) o = some (Env.put fs "@mask_addr" (.int (maskK (32 - p)))) :=
     fieldsGet_set_self hlt _
-  have ha2 : Env.lookup (Env.set fs "@mask_addr" (.int (maskK (32 - p)))) "@addr" = .int a := by
-    rw [Env.lookup_set_of_ne _ _ (by decide)]; exact ha
+  have ha2 : Env.lookup (Env.put fs "@mask_addr" (.int (maskK (32 - p)))) "@addr" = .int a := by
+    rw [Env.lookup_put_of_ne _ _ (by decide)]; exact ha
   rw [table_call (m := { name := methodKey "Ip4Addr" "mask!", params := [selfKey, "prefixlen"], body := Ip4Addr.Ip4Addr.«mask!».body })
     (st2 := { st with env := Env.set [(selfKey, obj o), ("prefixlen", .int p)] "masklen" (.int ((32 - p : Nat) : Int)), heap := st.heap.set o (.fields (maskedFields fs a (32 - p))) })
     (by with_unfolding_all rfl) rfl ?_]
@@ -292,15 +292,15 @@ theorem mask_bang_call (k' o : Nat) (fs : List (String × Value)) (a : Int) (p :
     Value.truthy, show ¬ (p : Int) < 0 by omega, show ¬ (p : Int) > 32 by omega, show ("prefixlen" = selfKey) = False by simp [selfKey],
     evalBinOp_sub (fits_small (show (0 : Int) ≤ 32 - p by omega) (by omega)), hpk, liftE, bindO_ok,
     constM_run (st := { st with env := Env.set [(selfKey, obj o), ("prefixlen", .int p)] "masklen" (.int ((32 - p : Nat) : Int)) }) hK,
-    dispatch_int, evalSend_int_shr, Env.lookup_set_self,
+    dispatch_int, evalSend_int_shr, Env.lookup_put_self, Env.lookup_set_self,
     evalSend_int_shl (m := c.mode) (a := in4 / 2 ^ (32 - p)) (k := 32 - p) (by rw [hmk]; exact fits_small hm0 hm1), hmk, ivar, ivarSet,
     ivarSetO_ref (st := { st with env := Env.set [(selfKey, obj o), ("prefixlen", .int p)] "masklen" (.int ((32 - p : Nat) : Int)) }) (hr _) hf,
     St.setHeap,
-    ivarO_ref (st := { st with env := Env.set [(selfKey, obj o), ("prefixlen", .int p)] "masklen" (.int ((32 - p : Nat) : Int)), heap := st.heap.set o (.fields (Env.set fs "@mask_addr" (.int (maskK (32 - p))))) }) (hr _) hf2, ha2,
+    ivarO_ref (st := { st with env := Env.set [(selfKey, obj o), ("prefixlen", .int p)] "masklen" (.int ((32 - p : Nat) : Int)), heap := st.heap.set o (.fields (Env.put fs "@mask_addr" (.int (maskK (32 - p))))) }) (hr _) hf2, ha2,
     evalSend_int_shl (m := c.mode) (a := a / 2 ^ (32 - p)) (k := 32 - p) (fits_small hn0 (by simp only [netOf] at hn1 ⊢; omega)),
-    ivarSetO_ref (st := { st with env := Env.set [(selfKey, obj o), ("prefixlen", .int p)] "masklen" (.int ((32 - p : Nat) : Int)), heap := st.heap.set o (.fields (Env.set fs "@mask_addr" (.int (maskK (32 - p))))) }) (hr _) hf2,
+    ivarSetO_ref (st := { st with env := Env.set [(selfKey, obj o), ("prefixlen", .int p)] "masklen" (.int ((32 - p : Nat) : Int)), heap := st.heap.set o (.fields (Env.put fs "@mask_addr" (.int (maskK (32 - p))))) }) (hr _) hf2,
     List.set_set, maskedFields, netOf]
-  simp [selfVal, evalSelf, Env.set, List.lookup, selfKey, liftE]
+  simp [selfVal, evalSelf, Env.set, Env.put, List.lookup, selfKey, liftE]
 
 
 /-- **`Ip4Addr.new(a, m)` の仕様**: ヒープの末尾に `@addr = a`・`@mask_addr = m` のオブジェクトを置き、その参照を返す。 -/
@@ -312,11 +312,11 @@ theorem new_call (va vm : Value) (k : Nat) (c : Ctx) (st : St) :
     (st2 := { st with env := [(ctorKey, obj st.heap.length), ("addr", va), ("mask_addr", vm)], heap := st.heap ++ [.fields [("@mask_addr", vm), ("@addr", va)]] })
     (by with_unfolding_all rfl) rfl ?_ (by decide)]
   simp [MethodDef.allocFirst, ClassMember.toMethod, Ip4Addr.Ip4Addr.«initialize», ctorName, denote, rubym, dispatch, dispatchO, allocName, allocO,
-    ivarSet, ivarSetO, curRef, List.lookup, ctorKey, Env.set, List.filter, fieldsGet, St.setHeap, denoteArgs_nil, Env.lookup, var, obj]
+    ivarSet, ivarSetO, curRef, List.lookup, ctorKey, Env.set, Env.put, List.filter, fieldsGet, St.setHeap, denoteArgs_nil, Env.lookup, var, obj]
 
 
 /-- マスクの長さ p（k = 32 - p）のネットワークのフィールド。 -/
-def netFields (a : Int) (k : Nat) : List (String × Value) := [("@addr", .int (netOf a k)), ("@mask_addr", .int (maskK k))]
+def netFields (a : Int) (k : Nat) : List (String × Value) := [("@mask_addr", .int (maskK k)), ("@addr", .int (netOf a k))]
 
 theorem hasMask_append {h : Heap} (hK : HasMask h) (h' : Heap) : HasMask (h ++ h') := constGet_append_of_some hK h'
 
@@ -341,17 +341,17 @@ theorem mask_call (k' o : Nat) (fs : List (String × Value)) (a : Int) (mv : Val
   simp [ivar, ivarO_ref (st := { st with env := [(selfKey, obj o), ("prefixlen", .int p)] }) hr hf, ha, hm, bindO_ok,
     new_call, var_run, show Env.lookup [(selfKey, obj o), ("prefixlen", .int p)] "prefixlen" = .int p by simp [Env.lookup, List.lookup, selfKey], dispatch_obj_ip _ _ "mask!" _ (by simp)] at hl ⊢
   rw [hl]
-  simp [maskedFields, netFields, Env.set]
+  simp [maskedFields, netFields, Env.set, Env.put]
 
 
 /-- **`x.set(n)` の仕様**（0 ≤ n ≤ IN4MASK）: `@addr` を n に書き換えて自分を返す。 -/
 theorem set_call (k' o : Nat) (fs : List (String × Value)) (x : Int) (c : Ctx) (st : St) (hK : HasMask st.heap)
     (hx0 : 0 ≤ x) (hx1 : x ≤ in4) (hf : fieldsGet st.heap o = some fs) :
     table ipMs (k' + 1) (methodKey "Ip4Addr" "set") [obj o, .int x] c st =
-      (.ok (obj o), { st with heap := st.heap.set o (.fields (Env.set fs "@addr" (.int x))) }) := by
+      (.ok (obj o), { st with heap := st.heap.set o (.fields (Env.put fs "@addr" (.int x))) }) := by
   have hr : curRef [(selfKey, obj o), ("addr", .int x)] = some o := self_env o _ rfl
   rw [table_call (m := { name := methodKey "Ip4Addr" "set", params := [selfKey, "addr"], body := Ip4Addr.Ip4Addr.«set».body })
-    (st2 := { st with env := [(selfKey, obj o), ("addr", .int x)], heap := st.heap.set o (.fields (Env.set fs "@addr" (.int x))) })
+    (st2 := { st with env := [(selfKey, obj o), ("addr", .int x)], heap := st.heap.set o (.fields (Env.put fs "@addr" (.int x))) })
     (by with_unfolding_all rfl) rfl ?_]
   show denote _ Ip4Addr.Ip4Addr.«set».body _ _ = _
   rw [Ip4Addr.Code.Ip4Addr.«set_eq»]
@@ -382,7 +382,7 @@ theorem set_invalid (k' o : Nat) (x : Int) (c : Ctx) (st : St) (hK : HasMask st.
 
 
 /-- ホストのアドレスのフィールド（マスクは IN4MASK）。 -/
-def hostFields (x : Int) : List (String × Value) := [("@addr", .int x), ("@mask_addr", .int in4)]
+def hostFields (x : Int) : List (String × Value) := [("@mask_addr", .int in4), ("@addr", .int x)]
 
 /-- **`ip4(n)` の仕様**（0 ≤ n ≤ IN4MASK。もとの `IPAddr.new(n, Socket::AF_INET)`）: `@addr = n`・`@mask_addr = IN4MASK` の
 オブジェクトをヒープの末尾に置いて返す。 -/
@@ -400,7 +400,7 @@ theorem ip4_call (k' : Nat) (x : Int) (c : Ctx) (st : St) (hK : HasMask st.heap)
     new_call, var_run, show Env.lookup [("addr", .int x)] "addr" = .int x by simp [Env.lookup, List.lookup],
     dispatch_obj_ip _ _ "set" _ (by simp)] at hl ⊢
   rw [hl]
-  simp [hostFields, Env.set]
+  simp [hostFields, Env.set, Env.put]
 
 /-- 範囲の外の n の `ip4(n)` は ArgumentError「invalid address: n」。 -/
 theorem ip4_invalid (k' : Nat) (x : Int) (c : Ctx) (st : St) (hK : HasMask st.heap) (hx : x < 0 ∨ in4 < x) :
@@ -521,15 +521,15 @@ theorem ip4_mask_include (k' : Nat) (a x : Int) (p : Nat) (c : Ctx) (st : St) (h
   have h1 := ip4_call (k' + 1) a c st hK ha0 (by simp only [in4]; omega)
   have hK1 := hasMask_append hK [.fields (hostFields a)]
   have h2 := mask_call (k' + 1) st.heap.length (hostFields a) a (.int in4) p c { st with heap := st.heap ++ [.fields (hostFields a)] } hK1
-    ha0 ha1 hp (by simp) (by simp [hostFields, Env.lookup]) (by simp [hostFields, Env.lookup, List.lookup])
+    ha0 ha1 hp (by simp) (by simp [hostFields, Env.lookup, List.lookup]) (by simp [hostFields, Env.lookup, List.lookup])
   have hK2 := hasMask_append hK1 [.fields (netFields a (32 - p))]
   have h3 := ip4_call (k' + 1) x c { st with heap := st.heap ++ [.fields (hostFields a)] ++ [.fields (netFields a (32 - p))] } hK2 hx0 (by simp only [in4]; omega)
   obtain ⟨g1, g2, g3⟩ := fieldsGet_app3 st.heap (hostFields a) (netFields a (32 - p)) (hostFields x)
   have hK3 := hasMask_append hK [.fields (hostFields a), .fields (netFields a (32 - p)), .fields (hostFields x)]
   have h4 := include_host_shift (k' + 1) (st.heap.length + 1) (st.heap.length + 2) (netFields a (32 - p)) (hostFields x) a x (32 - p) c
     { st with heap := st.heap ++ [.fields (hostFields a), .fields (netFields a (32 - p)), .fields (hostFields x)] } hK3 ha0 ha1 hx0 hx1 (by omega)
-    g2 (by simp [netFields, Env.lookup]) (by simp [netFields, Env.lookup, List.lookup])
-    g3 (by simp [hostFields, Env.lookup]) (by simp [hostFields, Env.lookup, List.lookup])
+    g2 (by simp [netFields, Env.lookup, List.lookup]) (by simp [netFields, Env.lookup, List.lookup])
+    g3 (by simp [hostFields, Env.lookup, List.lookup]) (by simp [hostFields, Env.lookup, List.lookup])
   simp only [denote_send, denote_call, denoteArgs_cons, denoteArgs_nil, denote_int, hla, hlx, hlp, liftE, bindO_ok, h1]
   have hd : ∀ (o : Nat) (f : String) (vs : List Value) (s : St), (f = "initialize") = False → (f = allocName) = False →
       dispatchO c.mode (fun g ws s => table ipMs (k' + 3) g ws c s) (obj o) f vs s = table ipMs (k' + 3) (methodKey "Ip4Addr" f) (obj o :: vs) c s :=

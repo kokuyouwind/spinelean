@@ -85,24 +85,24 @@ theorem dot_call (a b : Nat) (fs gs : List (String × Value)) (x1 y1 x2 y2 : Int
 theorem writer_x {k : Nat} {c : Ctx} {st : St} {a : Nat} {fs : List (String × Value)} {v : Value}
     (hg : fieldsGet st.heap a = some fs) :
     table methods (k + 1) (methodKey "Vec" "x=") [.ref "Vec" a, v] c st =
-      (.ok v, st.setHeap a (.fields (Env.set fs "@x" v))) :=
-  struct_writer_call (x := "x") rfl hg
+      (.ok v, st.setHeap a (.fields (Env.put fs "@x" v))) :=
+  by simpa using struct_writer_call (x := "x") rfl hg
 
 theorem writer_y {k : Nat} {c : Ctx} {st : St} {a : Nat} {fs : List (String × Value)} {v : Value}
     (hg : fieldsGet st.heap a = some fs) :
     table methods (k + 1) (methodKey "Vec" "y=") [.ref "Vec" a, v] c st =
-      (.ok v, st.setHeap a (.fields (Env.set fs "@y" v))) :=
-  struct_writer_call (x := "y") rfl hg
+      (.ok v, st.setHeap a (.fields (Env.put fs "@y" v))) :=
+  by simpa using struct_writer_call (x := "y") rfl hg
 
 /-- **`v.scale!(m)` の仕様**: v 自身を返し、v のメンバーを (x * m, y * m) に書き換える（ほかの番地・出力・ローカル変数は変えない）。 -/
 theorem scale_call (a : Nat) (fs : List (String × Value)) (x y m : Int) (k : Nat) (c : Ctx) (st : St)
     (ha : fieldsGet st.heap a = some fs) (hx : Env.lookup fs "@x" = .int x) (hy : Env.lookup fs "@y" = .int y)
     (h1 : Fits c.mode (x * m)) (h2 : Fits c.mode (y * m)) :
     table methods (k + 2) (methodKey "Vec" "scale!") [.ref "Vec" a, .int m] c st =
-      (.ok (.ref "Vec" a), st.setHeap a (.fields (Env.set (Env.set fs "@x" (.int (x * m))) "@y" (.int (y * m))))) := by
+      (.ok (.ref "Vec" a), st.setHeap a (.fields (Env.put (Env.put fs "@x" (.int (x * m))) "@y" (.int (y * m))))) := by
   have hlt : a < st.heap.length := fieldsGet_lt ha
-  obtain ⟨fs1, hfs1⟩ : ∃ f, f = Env.set fs "@x" (.int (x * m)) := ⟨_, rfl⟩
-  obtain ⟨fs2, hfs2⟩ : ∃ f, f = Env.set fs1 "@y" (.int (y * m)) := ⟨_, rfl⟩
+  obtain ⟨fs1, hfs1⟩ : ∃ f, f = Env.put fs "@x" (.int (x * m)) := ⟨_, rfl⟩
+  obtain ⟨fs2, hfs2⟩ : ∃ f, f = Env.put fs1 "@y" (.int (y * m)) := ⟨_, rfl⟩
   obtain ⟨S, hS⟩ : ∃ S : St, S = { st with env := [(selfKey, .ref "Vec" a), ("k", .int m)] } := ⟨_, rfl⟩
   have hSe : S.env = [(selfKey, .ref "Vec" a), ("k", .int m)] := by rw [hS]
   have hSh : S.heap = st.heap := by rw [hS]
@@ -111,7 +111,7 @@ theorem scale_call (a : Nat) (fs : List (String × Value)) (x y m : Int) (k : Na
   have hg1 : fieldsGet (S.setHeap a (.fields fs1)).heap a = some fs1 := by
     rw [hS1h]; exact fieldsGet_set_self hlt _
   have hy1 : Env.lookup fs1 "@y" = .int y := by
-    rw [hfs1, Env.lookup_set_of_ne _ _ (by decide)]; exact hy
+    rw [hfs1, Env.lookup_put_of_ne _ _ (by decide)]; exact hy
   have hself : ∀ T : St, T.env = S.env → selfVal c T = (.ok (.ref "Vec" a), T) := by
     intro T hT; simp [selfVal, evalSelf, hT, hSe, liftE, selfKey]
   have hk : ∀ T : St, T.env = S.env → var "k" c T = (.ok (.int m), T) := by

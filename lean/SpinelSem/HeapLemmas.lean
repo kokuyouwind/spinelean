@@ -144,7 +144,7 @@ theorem ivarO_ref {st : St} {r : Nat} {fs : List (String × Value)} (hr : curRef
 
 theorem ivarSetO_ref {st : St} {r : Nat} {fs : List (String × Value)} (hr : curRef st.env = some r)
     (hf : fieldsGet st.heap r = some fs) (x : String) (v : Value) :
-    ivarSetO st x v = (.ok v, st.setHeap r (.fields (Env.set fs x v))) := by
+    ivarSetO st x v = (.ok v, st.setHeap r (.fields (Env.ivarUpd fs x v))) := by
   simp [ivarSetO, hr, hf]
 
 /-- `let _ ← x; pure v` で終わる本体（インスタンス変数を書き換えてから `true` を返すなど）は、`simp` が

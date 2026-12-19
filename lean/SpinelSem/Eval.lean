@@ -3765,6 +3765,19 @@ def Env.lookup (env : Env) (x : String) : Value :=
 
 def Env.set (env : Env) (x : String) (v : Value) : Env := (x, v) :: env.filter (·.1 != x)
 
+/-- インスタンス変数の表の更新（docs/decisions/2026-12-19-user-inspect.md）: もうある名前はその場所で値を替え、ない名前は
+先頭に足す。表の並びは、いつも最初に代入した順の逆になる（CRuby の `inspect` は、インスタンス変数を最初に代入した順に出す）。 -/
+def Env.put (env : Env) (x : String) (v : Value) : Env :=
+  if env.any (·.1 == x) then env.map (fun p => if p.1 == x then (x, v) else p) else (x, v) :: env
+
+@[simp] theorem Env.put_nil (x : String) (v : Value) : Env.put [] x v = [(x, v)] := rfl
+
+/-- インスタンス変数への代入の表の更新。ユーザーが書ける名前（`%` を含まない）は `Env.put`（最初に代入した順を保つ）、
+組み込みのクラスが内部に持つ `@%pos` などの名前は `Env.set`（並びは見えない）。`simp` はこの定義を展開する（名前が
+決まっていれば、どちらになるかも `simp` が決める）。 -/
+@[simp] def Env.ivarUpd (env : Env) (x : String) (v : Value) : Env :=
+  if x.toList.contains '%' then Env.set env x v else Env.put env x v
+
 abbrev Methods := List MethodDef
 
 def Methods.find? (ms : Methods) (f : String) : Option MethodDef :=
@@ -3939,7 +3952,7 @@ theorem curRef_of_curFields {env : Env} {fs : List (String × Value)} (h : curFi
 /-- インスタンス変数 `@x` に代入する。initialize の中だけ（それ以外ではオブジェクトの変更になるので意味論の対象外）。 -/
 def setIvar (env : Env) (x : String) (v : Value) : Except Error Env :=
   match List.lookup ctorKey env with
-  | some (.obj c fs) => .ok (env.set ctorKey (.obj c (Env.set fs x v)))
+  | some (.obj c fs) => .ok (env.set ctorKey (.obj c (Env.ivarUpd fs x v)))
   | _ => .error (.outOfModel "instance variable assignment outside initialize")
 
 /-- メソッド表にないメソッドを呼んだときの失敗。
@@ -4336,6 +4349,35 @@ def isDataH : Heap → String → Bool
 
 /-- Struct・Data の `inspect` の頭。 -/
 def structHead (h : Heap) (c : String) : String := if isDataH h c then "#<data " else "#<struct "
+
+/-! ### ユーザーのクラスのオブジェクトの表示（docs/decisions/2026-12-19-user-inspect.md）
+
+CRuby の `Object#inspect`・`Object#to_s` はオブジェクトのアドレスを `#<C:0x00007f...>` の形で出す。アドレスは実行ごとに
+変わるので、意味論は決まった文字列 `objAddrShown` を出し、差分テストは CRuby・Spinel の出力のアドレスを同じ文字列に
+置き換えてから比べる。アドレスを含む文字列は出力にだけ書き、値（`obj.inspect`・式展開・`[obj].inspect` など）にはしない
+（値にすると、比べたり長さを数えたりして結果がアドレスに左右されうるので、意味論の対象外のまま）。 -/
+
+/-- 出力に書くアドレスの代わり（`0x` と16桁。差分テストは CRuby・Spinel の `#<C:0x…` の16桁をこれに置き換える）。 -/
+def objAddrShown : String := "0x0000000000000000"
+
+/-- クラス `c` がユーザーのクラス（組み込みのクラス・内部の名前・Struct・Data でない）か。 -/
+def userObjClass (h : Heap) (c : String) : Bool :=
+  !(builtinClassNames.contains c) && !(reservedClassNames.contains c) &&
+    !(["Regexp", "MatchData", "Encoding", "Thread::Mutex", "Thread::Queue"].contains c) &&
+    !c.startsWith "%" && (structMembersH h c).isNone
+
+/-- ユーザーのクラスのオブジェクトか。 -/
+def Value.userObj (v : Value) (h : Heap) : Bool :=
+  match v with
+  | .ref c _ | .obj c _ => userObjClass h c
+  | _ => false
+
+/-- ユーザーのクラスのオブジェクトの `Object#to_s`（`#<C:0x…>`。出力にだけ書く）。 -/
+def objToSShown (c : String) : String := "#<" ++ c ++ ":" ++ objAddrShown ++ ">"
+
+/-- クラスに `inspect` がないとき、内部のメソッド `%inspect`（`objIntrospect`）が返す印（既定の `Object#inspect` で表示する）。
+`%` で始まるクラス名はユーザーのクラスにならないので、ユーザーの `inspect` の値と取り違えない。 -/
+def inspectDefaultMark : Value := .obj "%inspect" []
 
 /-- Struct のオブジェクト（番地 `a`）のメンバー `x` の値（インスタンス変数 `@x` に置く。未代入なら nil）。 -/
 def structField (h : Heap) (a : Nat) (x : String) : Value :=
@@ -4807,11 +4849,17 @@ def putsLinesV? (h : Heap) : Nat → List Nat → Value → Option (List String)
     -- 書き換えできる String は中身（`puts` は文字列と同じに出す）
     | .ref "String" a => (strGet h a).map (fun t => [(Value.str t).putsLine])
     -- Struct は `to_s`（= `inspect`）を1行
-    | .ref c a => if (structMembersH h c).isSome then (inspectTop? h (.ref c a)).map (fun t => [t]) else none
+    | .ref c a =>
+      if (structMembersH h c).isSome then (inspectTop? h (.ref c a)).map (fun t => [t])
+      -- ユーザーのクラスのオブジェクトは `Object#to_s`（`#<C:0x…>`。docs/decisions/2026-12-19-user-inspect.md）
+      else if userObjClass h c then some [objToSShown c] else none
     -- Rational・Complex は `to_s` を1行
     | .obj c fs =>
       if c = "Rational" ∨ c = "Complex" then (numObjToS? (.obj c fs)).map (fun t => [t])
-      else (timeToS? (.obj c fs)).map (fun t => [Value.str t |>.putsLine])
+      else
+        match timeToS? (.obj c fs) with
+        | some t => some [Value.str t |>.putsLine]
+        | none => if userObjClass h c then some [objToSShown c] else none
     | v => if v.isObj then none else some [v.putsLine]
 
 /-- `puts v` の行。 -/
@@ -6133,7 +6181,7 @@ def ivarSetO (st : St) (x : String) (v : Value) : Outcome Value :=
   match curRef st.env with
   | some a =>
     match fieldsGet st.heap a with
-    | some fs => (.ok v, st.setHeap a (.fields (Env.set fs x v)))
+    | some fs => (.ok v, st.setHeap a (.fields (Env.ivarUpd fs x v)))
     | none => (.error danglingError, st)
   | none =>
     match setIvar st.env x v with
@@ -6155,7 +6203,7 @@ theorem ivarO_of_curFields {st : St} {fs : List (String × Value)} (h : curField
 
 theorem ivarSetO_of_ctor {st : St} {cls : String} {fs : List (String × Value)}
     (h : List.lookup ctorKey st.env = some (.obj cls fs)) (x : String) (v : Value) :
-    ivarSetO st x v = (.ok v, { st with env := st.env.set ctorKey (.obj cls (Env.set fs x v)) }) := by
+    ivarSetO st x v = (.ok v, { st with env := st.env.set ctorKey (.obj cls (Env.ivarUpd fs x v)) }) := by
   have hr : curRef st.env = none := by simp [curRef, h]
   simp [ivarSetO, hr, setIvar, h]
 
@@ -10408,6 +10456,9 @@ def digOn : String := "%dig"
 - `%dig(...)`（`digOn`。受け手はどの値でもよい）: クラスに `dig` があればそれを呼び、なければ TypeError「C does not have #dig method」
   （`method_missing`・`respond_to?` はクラスに定義できないので、CRuby の `rb_check_funcall` と同じ）
 
+- `%inspect()`（`p` の表示 `showO` が呼ぶ。docs/decisions/2026-12-19-user-inspect.md）: クラスに `inspect` があればそれを呼び、
+  なければ既定の表示の印 `inspectDefaultMark`
+
 すぐ決まる結果は `.inl`。 -/
 def objIntrospect (ms : Methods) (f : String) (vs : List Value) (st : St) :
     Option (Outcome Value ⊕ (MethodDef × List Value)) :=
@@ -10481,6 +10532,16 @@ def objIntrospect (ms : Methods) (f : String) (vs : List Value) (st : St) :
               else match ms.find? (methodKey c h) with
                 | some d => some (.inr (d, v :: rest.dropLast ++ xs))
                 | none => oom s!"__send__ of {h}, which the class does not define"
+        | _ => none
+      -- `p` の表示（`showO`）が呼ぶ: クラスに `inspect` があればそれを呼び、なければ既定の表示の印 `inspectDefaultMark`
+      -- （docs/decisions/2026-12-19-user-inspect.md）
+      else if f = methodKey c "%inspect" then
+        match args with
+        | [] =>
+          if !userObjClass st.heap c then none
+          else match ms.find? (methodKey c "inspect") with
+            | some d => some (.inr (d, [v]))
+            | none => ret inspectDefaultMark
         | _ => none
       else if f = methodKey c "%ivar_defined" then
         match args, fs with
@@ -12038,10 +12099,152 @@ def pO (vs : List Value) (st : St) : Outcome Value :=
   | some ls => pResultO vs { st with out := (ls.map (· ++ "\n")).reverse ++ st.out }
   | none => (.error (.outOfModel "p of a value whose inspect is not in the semantics"), st)
 
+
+/-! ### `p` が書くユーザーのクラスのオブジェクト（docs/decisions/2026-12-19-user-inspect.md）
+
+`p` は値ごとに `inspect` を呼んで書く（CRuby の `rb_f_p`・`rb_inspect`）。配列・Hash・Struct の `inspect` は要素の `inspect` を呼び、
+ユーザーのクラスのオブジェクトは、クラスに `inspect` があればそれを呼び、なければ既定の `Object#inspect`
+（`#<C:0x… @a=1, @b=2>`。インスタンス変数の値も `inspect`）で書く。メソッドを呼ぶので、状態を渡しながら表示する（`showO`）。
+ユーザーのクラスのオブジェクトを含まない値は、今までどおり `pO`（`inspectTop?`）。 -/
+
+/-- 値を順に表示する（状態を次へ渡す）。途中で失敗したらそこで止まる。 -/
+def mapShowO (g : Value → St → Outcome String) : List Value → St → Outcome (List String)
+  | [], st => (.ok [], st)
+  | x :: xs, st => bindO (g x st) (fun s st1 => bindO (mapShowO g xs st1) (fun ss st2 => (.ok (s :: ss), st2)))
+
+/-- Hash の組を順に表示する（キーは `gk`、値は `gv`。組の文字列はキーの部分と値をつないだもの）。 -/
+def mapPairsShowO (gk gv : Value → St → Outcome String) : List (Value × Value) → St → Outcome (List String)
+  | [], st => (.ok [], st)
+  | (k, v) :: es, st =>
+    bindO (gk k st) (fun sk st1 => bindO (gv v st1) (fun sv st2 =>
+      bindO (mapPairsShowO gk gv es st2) (fun ss st3 => (.ok ((sk ++ sv) :: ss), st3))))
+
+/-- ユーザーの `inspect` の値を `p` が書く文字列にする（CRuby の `rb_inspect`）。ASCII の String だけ（ASCII でない文字は、
+ロケールによって `rb_inspect` がエスケープする）。String でない値は `to_s` を呼ぶので意味論の対象外。 -/
+def inspectResult? (h : Heap) : Value → Option String
+  | .str s => if isAscii s then some s else none
+  | .ref "String" a =>
+    match strGet h a with
+    | some s => if isAscii s then some s else none
+    | none => none
+  | _ => none
+
+/-- `p` の表示が意味論で定まらない。 -/
+def showOom (st : St) : Outcome String := (.error (.outOfModel "p of a value whose inspect is not in the semantics"), st)
+
+/-- 既定の `Object#inspect` に出すインスタンス変数: `@` で始まる名前（内部の `%keyed` などは除く）を、最初に代入した順に
+（表は最初に代入した順の逆。`Env.put`）。 -/
+def ivarsShown (fs : List (String × Value)) : List (String × Value) :=
+  (fs.filter (fun p => p.1.startsWith "@" && !p.1.toList.contains '%')).reverse
+
+/-- 既定の `Object#inspect`: インスタンス変数がなければ `Object#to_s` と同じ `#<C:0x…>`、あれば `#<C:0x… @a=1, @b=2>`
+（`ivs` は名前と値、`ts` は値の `inspect`）。 -/
+def objInspectShown (c : String) (ivs : List (String × Value)) (ts : List String) : String :=
+  if ivs.isEmpty then objToSShown c
+  else "#<" ++ c ++ ":" ++ objAddrShown ++ " " ++ ", ".intercalate ((ivs.zip ts).map (fun (p, t) => p.1 ++ "=" ++ t)) ++ ">"
+
+/-- `p` が書く `inspect`。`inv` はメソッドの呼び出し（ユーザーの `inspect` と、内部の `%inspect`）。`stk` は表示している途中の
+配列・Hash・オブジェクトの番地（`inspectV?` と同じ）。配列・Hash・オブジェクトの要素を表示しているあいだに、ユーザーの `inspect`
+がその配列などを書き換えたら意味論の対象外（CRuby は書き換えた後の要素を読む）。自分を含むオブジェクトも対象外。
+ユーザーのクラスのオブジェクト・配列・Hash・Struct でない値は `inspectV?`。fuel は入れ子の深さの上限で、尽きたら対象外。 -/
+def showO (inv : String → List Value → St → Outcome Value) : Nat → List Nat → Value → St → Outcome String
+  | 0, _, _, st => showOom st
+  | fuel + 1, stk, v, st =>
+    let pure? (st : St) : Outcome String :=
+      match inspectV? st.heap (st.heap.length + 1) stk v with
+      | some t => (.ok t, st)
+      | none => showOom st
+    -- ユーザーのクラスのオブジェクト（`a?` はヒープの番地。値オブジェクトなら none でインスタンス変数は `fs0`）
+    let user (c : String) (a? : Option Nat) (fs0 : List (String × Value)) : Outcome String :=
+      bindO (inv (methodKey c "%inspect") [v] st) (fun r st1 =>
+        if r = inspectDefaultMark then
+          match a? with
+          | none =>
+            let ivs := ivarsShown fs0
+            bindO (mapShowO (showO inv fuel stk) (ivs.map (·.2)) st1) (fun ts st2 => (.ok (objInspectShown c ivs ts), st2))
+          | some a =>
+            if a ∈ stk then showOom st1 else
+            match fieldsGet st1.heap a with
+            | none => (.error danglingError, st1)
+            | some fs =>
+              let ivs := ivarsShown fs
+              bindO (mapShowO (showO inv fuel (a :: stk)) (ivs.map (·.2)) st1) (fun ts st2 =>
+                if fieldsGet st2.heap a = some fs then (.ok (objInspectShown c ivs ts), st2) else showOom st2)
+        else
+          match inspectResult? st1.heap r with
+          | some t => (.ok t, st1)
+          | none => showOom st1)
+    match v with
+    | .ref "Array" a =>
+      if a ∈ stk then (.ok "[...]", st) else
+      match arrGet st.heap a with
+      | none => (.error danglingError, st)
+      | some xs =>
+        bindO (mapShowO (showO inv fuel (a :: stk)) xs st) (fun ts st1 =>
+          if arrGet st1.heap a = some xs then (.ok (arrBrackets ts), st1) else showOom st1)
+    | .ref "Hash" a =>
+      if a ∈ stk then (.ok "{...}", st) else
+      match hashGet st.heap a with
+      | none => (.error danglingError, st)
+      | some (es, _, _) =>
+        -- キーがユーザーのクラスのオブジェクトなら `inspect` の後ろに ` => `、ほかは `inspectV?` と同じ
+        let gk (k : Value) (s : St) : Outcome String :=
+          if k.userObj s.heap then bindO (showO inv fuel (a :: stk) k s) (fun t s' => (.ok (t ++ " => "), s'))
+          else
+            match (match k with
+              | .ref "Set" b => (inspectV? s.heap (s.heap.length + 1) (a :: stk) (.ref "Set" b)).map (· ++ " => ")
+              | k => hashKeyShow? k) with
+            | some t => (.ok t, s)
+            | none => showOom s
+        bindO (mapPairsShowO gk (showO inv fuel (a :: stk)) es st) (fun ts st1 =>
+          if (hashGet st1.heap a).map (·.1) = some es then (.ok (hashBraces ts), st1) else showOom st1)
+    | .ref c a =>
+      match structMembersH st.heap c with
+      | some xs =>
+        -- Struct・Data: `#<struct C a=1, b=nil>`（メンバーの値は `inspect`）
+        if a ∈ stk then showOom st else
+        match fieldsGet st.heap a with
+        | none => (.error danglingError, st)
+        | some fs =>
+          bindO (mapShowO (showO inv fuel (a :: stk)) (xs.map (structField st.heap a)) st) (fun ts st1 =>
+            if fieldsGet st1.heap a = some fs then
+              (.ok (structHead st1.heap c ++ c ++ " " ++ ", ".intercalate ((xs.zip ts).map (fun (x, t) => x ++ "=" ++ t)) ++ ">"), st1)
+            else showOom st1)
+      | none => if userObjClass st.heap c then user c (some a) [] else pure? st
+    | .obj c fs => if userObjClass st.heap c then user c none fs else pure? st
+    | _ => pure? st
+
+/-- `p` の表示の入れ子の深さの上限（ヒープの大きさに足す。値オブジェクトはヒープの外で入れ子になる）。 -/
+def showDepth : Nat := 10000
+
+/-- `p(vs)` の行を、値ごとに表示してすぐ書く（CRuby の `rb_f_p` は値ごとに `inspect` して書く）。 -/
+def pLinesO (inv : String → List Value → St → Outcome Value) : List Value → St → Outcome Unit
+  | [], st => (.ok (), st)
+  | v :: vs, st =>
+    bindO (showO inv (st.heap.length + showDepth) [] v st) (fun t st1 =>
+      pLinesO inv vs { st1 with out := (t ++ "\n") :: st1.out })
+
+/-- `p(vs)` の呼び出し（docs/decisions/2026-12-19-user-inspect.md）。どの値の `inspect` も `inspectTop?` で決まれば `pO`、
+決まらなければ（ユーザーのクラスのオブジェクトを含むなど）値ごとに `showO` で表示して書く（`inv` はメソッドの呼び出し）。 -/
+def pD (inv : String → List Value → St → Outcome Value) (vs : List Value) (st : St) : Outcome Value :=
+  match vs.mapM (inspectTop? st.heap) with
+  | some _ => pO vs st
+  | none => bindO (pLinesO inv vs st) (fun _ st1 => pResultO vs st1)
+
+/-- `print` が書くオブジェクトの `to_s`: `objToS?` と、ユーザーのクラスのオブジェクトの `Object#to_s`（`#<C:0x…>`。
+出力にだけ書くので、アドレスの代わりの文字列でよい。docs/decisions/2026-12-19-user-inspect.md）。 -/
+def printToS? (h : Heap) (v : Value) : Option String :=
+  match objToS? h v with
+  | some s => some s
+  | none =>
+    match v with
+    | .ref c _ | .obj c _ => if userObjClass h c then some (objToSShown c) else none
+    | _ => none
+
 /-- `print(vs)`（docs/decisions/2026-12-03-format-print.md）。それぞれの `to_s`（式展開と同じ。配列と Hash は `inspect`、
 値オブジェクトなどは意味論の対象外で何も出さない）を、改行を足さずに続けて出す。値は nil。 -/
 def printO (vs : List Value) (st : St) : Outcome Value :=
-  match vs.mapM (fun v => if v.isObj then objToS? st.heap v else some v.toS) with
+  match vs.mapM (fun v => if v.isObj then printToS? st.heap v else some v.toS) with
   | some ss => (.ok .nil, { st with out := ss.reverse ++ st.out })
   | none => (.error (.outOfModel "print of an object (its to_s shows the address)"), st)
 
@@ -13366,7 +13569,7 @@ def eval (mode : IntMode) (ms : Methods) : Nat → Expr → St → (blk : Option
     | (.error e, st1) => (.error e, st1)
   | fuel + 1, .pOut args, st, blk =>
     match evalArgs mode ms fuel args st blk with
-    | (.ok vs, st1) => pO vs st1
+    | (.ok vs, st1) => pD (fun g ws s => invokeO mode ms (fun m s' => eval mode ms fuel m.body s' blk) g ws s) vs st1
     | (.error e, st1) => (.error e, st1)
   | fuel + 1, .printOut args, st, blk =>
     match evalArgs mode ms fuel args st blk with
@@ -13559,7 +13762,7 @@ def reservedMethodNames : List String :=
    "method_missing", "respond_to_missing?", "respond_to?", "initialize_copy", "initialize_clone", "initialize_dup",
    "puts", "p", "print", "raise", "new", "class", "send", "__send__", "public_send",
    "instance_variable_get", "instance_variable_set", "freeze", "dup", "clone", "equal?", "object_id", "__id__",
-   "hash", "eql?", "inspect", "to_s"]
+   "hash", "eql?", "to_s"]
 
 /-- トップレベルの `def` の名前として使えるか: spinelean の Ruby のメソッド名で、`topReservedNames` にないこと。 -/
 def topNameOk (s : String) : Bool := isMethodName s && !(topReservedNames.contains s)

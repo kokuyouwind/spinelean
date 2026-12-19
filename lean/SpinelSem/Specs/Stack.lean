@@ -61,7 +61,7 @@ theorem stack_push (r b k : Nat) (xs : List Int) (x : Int) (c : Ctx) (st : St) (
   have hadd : Fits c.mode ((xs.length : Int) + 1) :=
     fits_of_or (by rcases hm with h | h; exact .inl h; exact .inr ⟨by omega, by omega⟩)
   have hc1 : Fits c.mode 1 := fits_of_le (by decide) (by decide)
-  let H : Heap := (st.heap.set b (.arr (ints xs ++ [.int x]))).set r (.fields (Env.set fs "@size" (.int ((xs.length : Int) + 1))))
+  let H : Heap := (st.heap.set b (.arr (ints xs ++ [.int x]))).set r (.fields (Env.put fs "@size" (.int ((xs.length : Int) + 1))))
   refine ⟨{ st with heap := H },
     table_call (m := { name := methodKey "Stack" "push", params := [selfKey, "x"], body := Stack.Stack.«push».body })
       (st2 := { env := [(selfKey, .ref "Stack" r), ("x", .int x)], out := st.out, heap := H, frames := st.frames }) rfl rfl ?_, rfl, rfl, ?_, by simp [H], ?_⟩
@@ -72,8 +72,8 @@ theorem stack_push (r b k : Nat) (xs : List Int) (x : Int) (c : Ctx) (st : St) (
       dispatch_array, arr_push_run (h := ha), selfVal, evalSelf, liftE, St.setHeap, H, evalBinOp_add hadd, lit_run hc1]
   · have hbl := arrGet_lt ha
     have hrl := fieldsGet_lt hf
-    refine ⟨Env.set fs "@size" (.int ((xs.length : Int) + 1)), fieldsGet_set_self (by simpa using hrl) _,
-      by rw [Env.lookup_set_of_ne _ _ (by decide)]; exact hi, by simp [Env.lookup_set_self], ?_⟩
+    refine ⟨Env.put fs "@size" (.int ((xs.length : Int) + 1)), fieldsGet_set_self (by simpa using hrl) _,
+      by rw [Env.lookup_put_of_ne _ _ (by decide)]; exact hi, by simp [Env.lookup_put_self], ?_⟩
     show arrGet H b = _
     simp only [H]
     rw [arrGet_set_ne (Ne.symm hbr), arrGet_set_self hbl]
@@ -106,7 +106,7 @@ theorem stack_pop (r b k : Nat) (ys : List Int) (v : Int) (c : Ctx) (st : St) (h
   have hc0 : Fits c.mode 0 := fits_of_le (by decide) (by decide)
   have hc1 : Fits c.mode 1 := fits_of_le (by decide) (by decide)
   have hr : curRef [("self", .ref "Stack" r)] = some r := rfl
-  let fs' := Env.set fs "@size" (.int (ys.length : Int))
+  let fs' := Env.put fs "@size" (.int (ys.length : Int))
   let H : Heap := (st.heap.set r (.fields fs')).set b (.arr (ints ys))
   have ha2 : arrGet (st.heap.set r (.fields fs')) b = some (ints ys ++ [.int v]) := by
     rw [arrGet_set_ne hbr.symm, ha]; simp [ints]
@@ -118,11 +118,11 @@ theorem stack_pop (r b k : Nat) (ys : List Int) (v : Int) (c : Ctx) (st : St) (h
     simp only [Stack.Code.Stack.«pop», rubym, ivar, ivarSet, ivarO, ivarSetO, hr, selfKey, hf, hsz,
       lit_run hc0, lit_run hc1, evalBinOp_eq, hne, decide_false, truthy_bool, Bool.false_eq_true, ite_false,
       evalBinOp_sub hsub, St.setHeap]
-    simp [fieldsGet_set_self hrl, fs', Env.lookup_set_of_ne _ _ (show "@items" ≠ "@size" by decide), hi, dispatch_array,
+    simp [fieldsGet_set_self hrl, fs', Env.lookup_put_of_ne _ _ (show "@items" ≠ "@size" by decide), hi, dispatch_array,
       H]
     exact arr_pop_run_snoc rfl ha2
-  · refine ⟨fs', ?_, by simp [fs', Env.lookup_set_of_ne _ _ (show "@items" ≠ "@size" by decide), hi],
-      by simp [fs', Env.lookup_set_self], ?_⟩
+  · refine ⟨fs', ?_, by simp [fs', Env.lookup_put_of_ne _ _ (show "@items" ≠ "@size" by decide), hi],
+      by simp [fs', Env.lookup_put_self], ?_⟩
     · show fieldsGet H r = _
       simp only [H]; rw [fieldsGet_set_ne hbr, fieldsGet_set_self hrl]
     · show arrGet H b = _
@@ -209,7 +209,7 @@ theorem stack_sum (r b k : Nat) (xs : List Int) (c : Ctx) (st : St) (hS : StackA
       simp only [ints_length] at hi
       have hadd : Fits c.mode ((xs.take i).sum + xs[i]) := by have := hm (i + 1); rwa [sum_take_succ' xs hi] at this
       refine ⟨.int ((xs.take i).sum + xs[i]), S (i + 1), ?_, rfl⟩
-      simp [List.lookup, blk, S, ints, blockM, Block.run, blockO, bindParams, restoreVars, Env.set, rubym, Env.lookup_cons, evalBinOp_add hadd,
+      simp [List.lookup, blk, S, ints, blockM, Block.run, blockO, bindParams, restoreVars, Env.set, Env.put, rubym, Env.lookup_cons, evalBinOp_add hadd,
         sum_take_succ' xs hi]
     obtain ⟨s', h, hs'⟩ := each_arr_inv (blk := blk) (ys := ints xs) (bound := c.fuel) (st := S 0) (fun i s => s = S i)
       (fun i s hs => by subst hs; exact ha) hstep (by simpa using hfuel) rfl
@@ -219,10 +219,10 @@ theorem stack_sum (r b k : Nat) (xs : List Int) (c : Ctx) (st : St) (hS : StackA
     (S xs.length) rfl rfl ?_ rfl
   rw [Stack.Code.Stack.«sum_eq»]
   have h0 : ({ st with env := [(selfKey, .ref "Stack" r)] } : St).env.set "t" (.int 0) = (S 0).env := by
-    simp [S, Env.set, selfKey]
+    simp [S, Env.set, Env.put, selfKey]
   simp only [Stack.Code.Stack.«sum», RubyM.bind_run, bindO_ok, lit_run hc0, assign_run]
   have hs0 : ({ env := Env.set ([selfKey].zip [Value.ref "Stack" r]) "t" (.int 0), out := st.out, heap := st.heap, frames := st.frames } : St)
-      = S 0 := by simp [S, Env.set, selfKey]
+      = S 0 := by simp [S, Env.set, Env.put, selfKey]
   have hI : ivar "@items" c (S 0) = (.ok (.ref "Array" b), S 0) := by
     rw [← hi]; exact ivarO_ref (st := S 0) (r := r) rfl hf "@items"
   rw [hs0, hI, bindO_ok, hE, bindO_ok]
@@ -242,7 +242,7 @@ theorem stack_new (k : Nat) (c : Ctx) (st : St) :
     table_call (m := (ClassMember.defn Stack.Stack.«initialize»).toMethod "Stack" |>.allocFirst "Stack")
       (st2 := { env := [("%ctor", .ref "Stack" n)], out := st.out, heap := H, frames := st.frames }) rfl rfl ?_, rfl, rfl, ?_, by simp [H], ?_⟩
   · simp [MethodDef.allocFirst, ClassMember.toMethod, ctorName, methodKey, denote, denoteArgs, Stack.Stack.«initialize», rubym, ctorKey, dispatch, dispatchO, allocName, allocO, arrLit,
-      ivarSet, ivarSetO, hr, Env.set, Env.lookup_cons, fieldsGet, St.setHeap, H, fs, n]
+      ivarSet, ivarSetO, hr, Env.set, Env.put, Env.lookup_cons, fieldsGet, St.setHeap, H, fs, n]
   · refine ⟨fs, by simp [fieldsGet, H], by simp [fs, n, Env.lookup_cons], by simp [fs, Env.lookup_cons], ?_⟩
     simp [arrGet, H, ints]
   · intro q hq

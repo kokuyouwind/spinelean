@@ -123,8 +123,10 @@ def raiseVM (v : Value) : RubyM Value := fun _ st => liftE st (raiseVE v)
 /-- `puts(v1, ...)`。値は nil。 -/
 def puts (vs : List Value) : RubyM Value := fun _ st => putsO vs st
 
-/-- `p(v1, ...)`。それぞれの `inspect` を1行ずつ出し、引数なしなら nil、1つならその値、2つ以上なら配列を返す。 -/
-def pM (vs : List Value) : RubyM Value := fun _ st => pO vs st
+/-- `p(v1, ...)`。それぞれの `inspect` を1行ずつ出し、引数なしなら nil、1つならその値、2つ以上なら配列を返す。
+ユーザーのクラスのオブジェクトの `inspect` は、呼び出し先 `call` でクラスの `inspect`（なければ内部の `%inspect`）を呼ぶ（`pD`）。 -/
+def pM (call : String → List Value → RubyM Value) (vs : List Value) : RubyM Value := fun c st =>
+  pD (fun g ws s => call g ws c s) vs st
 
 /-- `print(v1, ...)`。それぞれの `to_s` を改行なしで続けて出し、nil を返す。 -/
 def printM (vs : List Value) : RubyM Value := fun _ st => printO vs st
@@ -324,7 +326,7 @@ def denote (call : Callee) : Expr → RubyM Value
   | .seq a b => do let _ ← denote call a; denote call b
   | .call f args => do call f (← denoteArgs call args)
   | .puts args => do puts (← denoteArgs call args)
-  | .pOut args => do pM (← denoteArgs call args)
+  | .pOut args => do pM call (← denoteArgs call args)
   | .printOut args => do printM (← denoteArgs call args)
   | .whileLoop c b => whileM (denote call c) (denote call b)
   | .doWhile b c => doWhileM (denote call b) (denote call c)
