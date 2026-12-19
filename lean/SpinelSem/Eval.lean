@@ -7,6 +7,7 @@ import SpinelSem.FloatRatOps
 import SpinelSem.FormatOps
 import SpinelSem.IntBitOps
 import SpinelSem.KernelConvOps
+import SpinelSem.MarshalOps
 import SpinelSem.MathOps
 import SpinelSem.TimeOps
 import SpinelSem.MathTrigOps
@@ -1287,9 +1288,6 @@ def frangeCountE (mode : IntMode) (lo hi : RangeEnd) (x : Bool) : Except Error V
     | _ => .error (frangeIterErr lo "count")
 
 /-! ## 値の inspect（Hash の表示のために入れ、`inspect` メソッドにも使う。docs/decisions/2026-12-01-each-with-index.md） -/
-
-/-- 16進の1桁（大文字）。 -/
-def hexDigitU (n : Nat) : Char := if n < 10 then Char.ofNat (48 + n) else Char.ofNat (55 + n)
 
 /-- `String#inspect` の1文字（ASCII だけ。CRuby の `rb_str_inspect`）。`"` と `\` は `\` を前に置き、`#` は次が `$`・`@`・`{` なら
 `\#` にする。名前のある制御文字は `\n` などに、ほかの制御文字（0x00〜0x1f と 0x7f）は `\u00XX` にする
@@ -4045,6 +4043,11 @@ inductive HeapObj where
   /-- `curry` で作った Proc: lambda か（もとの Proc と同じ）、引数の数、もとの Proc、それまでに集めた引数。
   呼ぶと引数を集め、数に届けばもとの Proc を集めた引数で呼び、届かなければ集めた引数の多い `curry` の Proc を作る -/
   | procCurry : Bool → Int → Value → List Value → HeapObj
+  /-- ASCII-8BIT の String（`Marshal.dump` の結果。docs/decisions/2026-12-19-marshal.md）: バイトの並びと、そのバイトが CRuby の
+  ものと同じと決まっているか。意味論は ASCII だけの文字列のエンコーディング（UTF-8・US-ASCII・ASCII-8BIT）を区別しないので、
+  そういう文字列を含む値を書いたバイトは決まらない（偽）。そのときも `Marshal.load` で読み戻した値は同じになるので、読み戻しは
+  意味論の中、バイトを見る操作（`inspect`・`==`）は意味論の対象外。Ruby の値としては `.ref "String" a` で指す -/
+  | bin : List Nat → Bool → HeapObj
   deriving Repr, Inhabited
 
 /-- ヒープ。番地はリストの位置で、置いたものは消さない（GC は観測できない）。 -/
@@ -4185,6 +4188,12 @@ def arrGet (h : Heap) (a : Nat) : Option (List Value) :=
 def strGet (h : Heap) (a : Nat) : Option String :=
   match h[a]? with
   | some (.strBuf t) => some t
+  | _ => none
+
+/-- 番地 `a` の ASCII-8BIT の String（`Marshal.dump` の結果）のバイトと、それが決まっているか。 -/
+def binGet (h : Heap) (a : Nat) : Option (List Nat × Bool) :=
+  match h[a]? with
+  | some (.bin bs ex) => some (bs, ex)
   | _ => none
 
 /-- 書き換えできる String を、いまの中身の値（`.str`）に読む。ほかの値はそのまま。
@@ -4351,6 +4360,36 @@ def aseqParts (h : Heap) (a : Nat) : Option (List Value) :=
     else none
   | none => none
 
+/-- ASCII-8BIT の String（`Marshal.dump` の結果）ならそのバイトと、それが決まっているか。 -/
+def binOf (h : Heap) : Value → Option (List Nat × Bool)
+  | .ref "String" a => binGet h a
+  | _ => none
+
+/-- String として比べるときのバイト（`.str` と書き換えできる String は UTF-8 のバイト）と、それが決まっているか。String でなければ none。 -/
+def strBytesOf (h : Heap) (v : Value) : Option (List Nat × Bool) :=
+  match binOf h v with
+  | some p => some p
+  | none => match strDeref h v with
+    | .str t => some (strBytes t, true)
+    | _ => none
+
+/-- 一方が ASCII-8BIT の String の `==`（`rb_str_equal`）: 同じオブジェクトなら true、String でなければ false、バイトが同じで
+どちらかが ASCII だけ（エンコーディングが比べられる）なら true（同じバイトなので両方とも ASCII だけ）、ほかは false。
+ASCII でない UTF-8 の文字列とは、エンコーディングが比べられないので false。バイトが決まらないものとの比較は意味論の対象外。 -/
+def binEq (h : Heap) (v w : Value) : Except Error Bool :=
+  match v, w with
+  | .ref _ a, .ref _ b => if a = b then .ok true else binEq' h v w
+  | _, _ => binEq' h v w
+where
+  binEq' (h : Heap) (v w : Value) : Except Error Bool :=
+    match strBytesOf h v, strBytesOf h w with
+    | some (bs, ex), some (cs, ex') =>
+      if ex && ex' then
+        -- ASCII-8BIT どうしはバイト、ほかは ASCII だけのときだけ等しい
+        .ok (bs == cs && ((binOf h v).isSome && (binOf h w).isSome || bs.all (· < 128)))
+      else .error (.outOfModel "== with the result of Marshal.dump whose bytes are not determined")
+    | _, _ => .ok false
+
 /-- `v == w`（Struct のオブジェクトはメンバーごとに `==` で比べる。CRuby の `rb_struct_equal`）。
 Struct でない値は、これまでの `==`（`evalBinOp`）と同じ。同じクラスの別の Struct なら、メンバーを前から順に比べ、
 違うものが見つかったら false。クラスが違えば false、同じオブジェクトなら true。
@@ -4364,8 +4403,10 @@ Hash どうしも組ごとに比べる（CRuby の `rb_hash_equal`）。同じ�
 def eqH (mode : IntMode) (h : Heap) : Nat → Value → Value → Except Error Bool
   | 0, _, _ => .error (.outOfModel "== between structs nested too deep (or containing themselves)")
   | n + 1, v, w =>
-    -- 書き換えできる String は中身の文字列で比べる（`String#==`）
-    if v.isStrRef || w.isStrRef then (evalBinOp mode .eq (strDeref h v) (strDeref h w)).map Value.truthy
+    -- 書き換えできる String は中身の文字列で比べる（`String#==`）。ASCII-8BIT の String は `binEq`
+    if v.isStrRef || w.isStrRef then
+      if (binOf h v).isSome || (binOf h w).isSome then binEq h v w
+      else (evalBinOp mode .eq (strDeref h v) (strDeref h w)).map Value.truthy
     else if eqUnknownH h v w then .error (.outOfModel "== that calls Comparable#== or compares NaN objects by identity")
     else
     match v, w with
@@ -4661,7 +4702,11 @@ def inspectV? (h : Heap) : Nat → List Nat → Value → Option String
           pure (k ++ w))).map hashBraces
       | none => none
     -- 書き換えできる String は中身の inspect
-    | .ref "String" a => (strGet h a).bind strInspect?
+    | .ref "String" a =>
+      match binGet h a with
+      -- ASCII-8BIT の String（バイトが決まっているときだけ）
+      | some (bs, ex) => if ex then some (binInspect bs) else none
+      | none => (strGet h a).bind strInspect?
     -- Set は `Set[1, 2]`
     | .ref "Set" a =>
       match setKeysH h a with
@@ -10995,6 +11040,329 @@ def floatConvE (exc : Bool) (v : Value) : Except Error Value :=
   | .str s => strFloatConv exc s
   | v => convOrNil exc (convTypeErr "Float" v)
 
+/-! ## Marshal（docs/decisions/2026-12-19-marshal.md）
+
+`Marshal.dump(v)` は CRuby 4.0.4 の marshal.c の `w_object` と同じバイトを書いた ASCII-8BIT の String（`.bin`）、`Marshal.load(s)` は
+`r_object` と同じに読む。扱う値は nil・true・false・Integer・Float・String・Symbol・Array・Hash（既定値つきも）・Range。
+ほかの値（ユーザーのクラスのオブジェクト・Struct・Proc など）は意味論の対象外。
+
+CRuby は書いたオブジェクトを表に覚え、同じオブジェクトが2回目に出てきたら `@`（番号）で指す。ヒープに置いた値（配列・Hash・
+書き換えできる String）は番地で同じかを決める。同一性を持たない値（`.str`・Float・Bignum・Range）は意味論では同じオブジェクトかが
+分からない: 中身が同じものが2回出てきたら、`.str` は読み戻した String が共有されるかが変わるので意味論の対象外、Float・Bignum・
+Range は読み戻した値は変わらないのでバイトが決まらない（`exact` を偽）にする。意味論は ASCII だけの String のエンコーディングを
+区別しない（UTF-8 なら `E` が true、US-ASCII なら false、ASCII-8BIT なら `I` がつかない）ので、それを書いたバイトも決まらない。 -/
+
+/-- `Marshal.dump` の途中: 書いたバイト、書いた Symbol（位置が `;` の番号）、書いたオブジェクト（位置が `@` の番号。ヒープの番地を
+持つものは some）、書いた同一性を持たない値、バイトが CRuby のものと同じと決まっているか。 -/
+structure MEnc where
+  out : List Nat := []
+  syms : List String := []
+  objs : List (Option Nat) := []
+  vals : List Value := []
+  exact : Bool := true
+
+/-- バイトを書き足す。 -/
+def MEnc.emit (e : MEnc) (bs : List Nat) : MEnc := { e with out := e.out ++ bs }
+
+/-- `w_symbol`: 書いた Symbol なら `;` と番号、そうでなければ `:` と名前のバイト（表に足す）。ASCII でない名前は `I` をつけ、
+後ろにエンコーディング（`E` が true）を書く。 -/
+def MEnc.sym (e : MEnc) (s : String) : MEnc :=
+  match e.syms.idxOf? s with
+  | some i => e.emit (59 :: wLong i)
+  | none =>
+    let bs := strBytes s
+    let e' := { e with syms := e.syms ++ [s] }
+    if bs.all (· < 128) then e'.emit (58 :: wBytes bs)
+    else
+      let e'' := e'.emit (73 :: 58 :: wBytes bs ++ wLong 1)
+      let e3 := match e''.syms.idxOf? "E" with
+        | some i => e''.emit (59 :: wLong i)
+        | none => { e'' with syms := e''.syms ++ ["E"] }.emit (58 :: wBytes [69])
+      e3.emit [84]
+
+/-- ヒープの番地 `a` のオブジェクトを表で探す（`@` の番号）。 -/
+def MEnc.link? (e : MEnc) (a : Nat) : Option Nat := e.objs.idxOf? (some a)
+
+/-- 同一性を持たない値 `v` を表に足す。同じ値を書いていれば、`strict` なら意味論の対象外、そうでなければバイトが決まらない。 -/
+def MEnc.val (e : MEnc) (v : Value) (strict : Bool) : Except Error MEnc :=
+  if e.vals.any (Value.beq v) then
+    if strict then .error (.outOfModel "Marshal.dump of the same String contents twice (whether they are one object is not in the semantics)")
+    else .ok { e with objs := e.objs ++ [none], exact := false }
+  else .ok { e with objs := e.objs ++ [none], vals := e.vals ++ [v] }
+
+/-- `I"`、文字列のバイト、エンコーディングの印（`E` が true）。ASCII だけの文字列はエンコーディングが決まらないのでバイトも決まらない。 -/
+def MEnc.utf8Str (e : MEnc) (t : String) (ascii : Bool) : MEnc :=
+  let bs := strBytes t
+  let e' := (e.emit (73 :: 34 :: wBytes bs ++ wLong 1)).sym "E"
+  { e'.emit [84] with exact := e'.exact && !(ascii && bs.all (· < 128)) }
+
+/-- CRuby の Fixnum（64 ビットの環境で −2^62 ≤ n < 2^62）か。`i` で書けないものは書くたびに新しい Bignum にして書く（重ならない）。 -/
+def cFixnum (n : Int) : Bool := decide (-(2 ^ 62) ≤ n ∧ n < 2 ^ 62)
+
+/-- `w_object`。`n` は入れ子の深さの上限（ヒープのオブジェクトは2回目からは `@` なので、ヒープの長さ + 2 で足りる）。 -/
+def marshalEnc (h : Heap) : Nat → Value → MEnc → Except Error MEnc
+  | 0, _, _ => .error (.outOfModel "Marshal.dump of a structure nested too deep")
+  | n + 1, v, e =>
+    let range (lo hi : Value) (x : Bool) : Except Error MEnc := do
+      let e ← e.val v false
+      let e := (((e.emit [111]).sym "Range").emit (wLong 3)).sym "excl"
+      let e := (e.emit [if x then 84 else 70]).sym "begin"
+      let e ← marshalEnc h n lo e
+      marshalEnc h n hi (e.sym "end")
+    match v with
+    | .nil => .ok (e.emit [48])
+    | .bool true => .ok (e.emit [84])
+    | .bool false => .ok (e.emit [70])
+    | .int i =>
+      if mFixnum i then .ok (e.emit (105 :: wLong i))
+      else if cFixnum i then .ok ({ e with objs := e.objs ++ [none] }.emit (108 :: wBigBody i))
+      else (e.val v false).map (·.emit (108 :: wBigBody i))
+    | .float f => (e.val v false).map (·.emit (102 :: wBytes (strBytes (mFloatStr f))))
+    | .str t => (e.val v true).map (·.utf8Str t true)
+    | .sym s => .ok (e.sym s)
+    | .range lo hi x => range (.int lo) (.int hi) x
+    | .frange lo hi x => range lo.toValue hi.toValue x
+    | .ref c a =>
+      match e.link? a with
+      | some i => .ok (e.emit (64 :: wLong i))
+      | none =>
+        let e := { e with objs := e.objs ++ [some a] }
+        match c, h[a]? with
+        | "Array", some (.arr xs) => xs.foldlM (fun e x => marshalEnc h n x e) (e.emit (91 :: wLong xs.length))
+        | "Hash", some (.hash es d _) => do
+          let e ← es.foldlM (fun e p => do let e ← marshalEnc h n p.1 e; marshalEnc h n p.2 e)
+            (e.emit ((if d matches .nil then 123 else 125) :: wLong es.length))
+          if d matches .nil then pure e else marshalEnc h n d e
+        -- 書き換えできる String のエンコーディングも区別しない（`String.new` は ASCII-8BIT）のでバイトは決まらない
+        | "String", some (.strBuf t) => .ok { e.utf8Str t false with exact := false }
+        -- ASCII-8BIT の String は `I` をつけない
+        | "String", some (.bin bs ex) => .ok { e.emit (34 :: wBytes bs) with exact := e.exact && ex }
+        | _, _ => .error (.outOfModel s!"Marshal.dump of an instance of {c}")
+    | v => .error (.outOfModel s!"Marshal.dump of an instance of {v.className}")
+
+/-- `Marshal.load` の途中: 残りのバイト、読んだ Symbol、読んだオブジェクト（位置が `@` の番号）、ヒープ。 -/
+structure MDec where
+  rest : List Nat
+  syms : List String := []
+  objs : List Value := []
+  heap : Heap
+
+/-- 読み切る前にバイトがなくなった（`r_byte`・`r_bytes`）。 -/
+def mTooShort : Error := .exc "ArgumentError" "marshal data too short"
+
+/-- 意味論が読まない形。 -/
+def mUnknown (what : String) : Error := .outOfModel s!"Marshal.load of {what}"
+
+/-- 1バイト読む。 -/
+def MDec.byte (d : MDec) : Except Error (Nat × MDec) :=
+  match d.rest with
+  | b :: r => .ok (b, { d with rest := r })
+  | [] => .error mTooShort
+
+/-- `r_long`。 -/
+def MDec.long (d : MDec) : Except Error (Int × MDec) :=
+  match rLong d.rest with
+  | some (n, r) => .ok (n, { d with rest := r })
+  | none => .error mTooShort
+
+/-- `r_bytes`。 -/
+def MDec.bytes (d : MDec) : Except Error (List Nat × MDec) :=
+  match rBytes d.rest with
+  | some (bs, r) => .ok (bs, { d with rest := r })
+  | none => .error mTooShort
+
+/-- オブジェクトを表に足す（`r_entry`）。番号を返す。 -/
+def MDec.entry (d : MDec) (v : Value) : Nat × MDec := (d.objs.length, { d with objs := d.objs ++ [v] })
+
+/-- 表の `i` 番のオブジェクトを `v` にする（Range は端を読んでから決まる）。 -/
+def MDec.setEntry (d : MDec) (i : Nat) (v : Value) : MDec := { d with objs := d.objs.set i v }
+
+/-- Symbol の名前のバイト（ASCII か、エンコーディングが UTF-8 の `I:`）を読んで表に足す。 -/
+def MDec.symName (d : MDec) (bs : List Nat) : Except Error (String × MDec) :=
+  match utf8Decode bs with
+  | some cs => let s := String.ofList cs; .ok (s, { d with syms := d.syms ++ [s] })
+  | none => .error (mUnknown "a Symbol that is not UTF-8")
+
+/-- `r_symbol`: `:`・`;`・（`I:`）。`I` は読んであり、`ivar` なら `I:`。 -/
+def MDec.symbolAfter (d : MDec) (t : Nat) : Except Error (String × MDec) :=
+  if t = 58 then do
+    let (bs, d) ← d.bytes
+    if bs.all (· < 128) then d.symName bs else .error (mUnknown "a non-ASCII Symbol without an encoding")
+  else if t = 59 then do
+    let (i, d) ← d.long
+    match d.syms[i.toNat]? with
+    | some s => if 0 ≤ i then .ok (s, d) else .error (mUnknown "a bad Symbol link")
+    | none => .error (mUnknown "a bad Symbol link")
+  else .error (mUnknown s!"a Symbol of type {t}")
+
+/-- `r_symbol`（`I` のつかないもの）。 -/
+def MDec.plainSymbol (d : MDec) : Except Error (String × MDec) := do
+  let (t, d) ← d.byte
+  d.symbolAfter t
+
+/-- `r_symbol`。 -/
+def MDec.symbol (d : MDec) : Except Error (String × MDec) := do
+  let (t, d) ← d.byte
+  if t = 73 then
+    -- `I:` と名前のバイト、インスタンス変数1つ（`E` が true）
+    let (t2, d) ← d.byte
+    if t2 ≠ 58 then .error (mUnknown "an object with instance variables in a Symbol's place") else
+    let (bs, d) ← d.bytes
+    let (s, d) ← d.symName bs
+    let (k, d) ← d.long
+    let (e, d) ← d.plainSymbol
+    let (b, d) ← d.byte
+    if k = 1 ∧ e = "E" ∧ b = 84 then .ok (s, d) else .error (mUnknown "a Symbol with an encoding other than UTF-8")
+  else d.symbolAfter t
+
+/-- 文字列のバイトを、エンコーディングの印 `enc`（none は ASCII-8BIT、some true は UTF-8、some false は US-ASCII）で
+意味論の文字列にする。ASCII でない ASCII-8BIT・US-ASCII と、正しくない UTF-8 は意味論の対象外。 -/
+def mStrOf (bs : List Nat) (enc : Option Bool) : Except Error String :=
+  if bs.all (· < 128) then .ok (String.ofList (bs.map Char.ofNat))
+  else if enc = some true then
+    match utf8Decode bs with
+    | some cs => .ok (String.ofList cs)
+    | none => .error (mUnknown "a String that is not valid UTF-8")
+  else .error (mUnknown "a non-ASCII String whose encoding is not UTF-8")
+
+/-- Hash のキーにする値: 読んだ書き換えできる String は中身（CRuby の Hash は String のキーを複製して凍結する）。 -/
+def mKey (h : Heap) (k : Value) : Value :=
+  match k with
+  | .ref "String" a => match strGet h a with
+    | some t => .str t
+    | none => k
+  | k => k
+
+/-- `r_object`。`n` は入れ子の深さの上限（残りのバイトの数で足りる。どの形も1バイト以上読む）。 -/
+def marshalDec : Nat → MDec → Except Error (Value × MDec)
+  | 0, _ => .error (mUnknown "a structure nested too deep")
+  | n + 1, d => do
+    let (t, d) ← d.byte
+    -- 文字列の本体: 書き換えできる String を置き、表に足す
+    let strBody (d : MDec) : Except Error (List Nat × Nat × MDec) := do
+      let (bs, d) ← d.bytes
+      let a := d.heap.length
+      let (_, d) := d.entry (.ref "String" a)
+      pure (bs, a, { d with heap := d.heap ++ [.strBuf ""] })
+    if t = 48 then pure (.nil, d)
+    else if t = 84 then pure (.bool true, d)
+    else if t = 70 then pure (.bool false, d)
+    else if t = 105 then do
+      let (i, d) ← d.long
+      pure (.int i, d)
+    else if t = 108 then
+      match rBigBody d.rest with
+      | some (i, r) => pure (.int i, ({ d with rest := r }.entry (.int i)).2)
+      | none => .error mTooShort
+    else if t = 102 then do
+      let (bs, d) ← d.bytes
+      match mFloatParse (String.ofList (bs.map Char.ofNat)) with
+      | some f => pure (.float f, (d.entry (.float f)).2)
+      | none => .error (mUnknown "a Float whose digits are not in the semantics")
+    else if t = 34 then do
+      let (bs, a, d) ← strBody d
+      let s ← mStrOf bs none
+      pure (.ref "String" a, { d with heap := d.heap.set a (.strBuf s) })
+    else if t = 73 then do
+      let (t2, d) ← d.byte
+      if t2 = 58 then
+        let (s, d) ← MDec.symbol { d with rest := 73 :: 58 :: d.rest }
+        pure (.sym s, d)
+      else if t2 ≠ 34 then .error (mUnknown "an object with instance variables other than a String or a Symbol")
+      else
+      let (bs, a, d) ← strBody d
+      let (k, d) ← d.long
+      let (e, d) ← d.symbol
+      let (v, d) ← marshalDec n d
+      if k = 1 ∧ e = "E" then
+        match v with
+        | .bool b =>
+          let s ← mStrOf bs (some b)
+          pure (.ref "String" a, { d with heap := d.heap.set a (.strBuf s) })
+        | _ => .error (mUnknown "a String with an encoding other than UTF-8 or US-ASCII")
+      else .error (mUnknown "a String with an encoding other than UTF-8 or US-ASCII")
+    else if t = 58 ∨ t = 59 then do
+      let (s, d) ← d.symbolAfter t
+      pure (.sym s, d)
+    else if t = 64 then do
+      let (i, d) ← d.long
+      match d.objs[i.toNat]? with
+      | some v => if 0 ≤ i then pure (v, d) else .error (mUnknown "a bad object link")
+      | none => .error (mUnknown "a bad object link")
+    else if t = 91 then do
+      let (len, d) ← d.long
+      if len < 0 then .error (mUnknown "an Array of negative length") else
+      if d.rest.length < len.toNat then .error mTooShort else
+      let a := d.heap.length
+      let (_, d) := d.entry (.ref "Array" a)
+      let d := { d with heap := d.heap ++ [.arr []] }
+      let (xs, d) ← (List.replicate len.toNat ()).foldlM (fun (p : List Value × MDec) _ => do
+          let (x, d) ← marshalDec n p.2
+          pure (p.1 ++ [x], d)) ([], d)
+      pure (.ref "Array" a, { d with heap := d.heap.set a (.arr xs) })
+    else if t = 123 ∨ t = 125 then do
+      let (len, d) ← d.long
+      if len < 0 then .error (mUnknown "a Hash of negative size") else
+      if d.rest.length < len.toNat then .error mTooShort else
+      let a := d.heap.length
+      let (_, d) := d.entry (.ref "Hash" a)
+      let d := { d with heap := d.heap ++ [.hash [] .nil 0] }
+      let (es, d) ← (List.replicate len.toNat ()).foldlM (fun (p : List (Value × Value) × MDec) _ => do
+          let (k, d) ← marshalDec n p.2
+          let (v, d) ← marshalDec n d
+          let k := mKey d.heap k
+          if hashKeyIn p.1 k then pure (hashInsert p.1 k v, d)
+          else .error (mUnknown "a Hash key that is not in the semantics")) ([], d)
+      let (dflt, d) ← if t = 125 then marshalDec n d else pure (.nil, d)
+      pure (.ref "Hash" a, { d with heap := d.heap.set a (.hash es dflt 0) })
+    else if t = 111 then do
+      let (c, d) ← d.symbol
+      if c ≠ "Range" then .error (mUnknown s!"an instance of {c}") else
+      let (i, d) := d.entry .nil
+      let (k, d) ← d.long
+      if k ≠ 3 then .error (mUnknown "a Range with other instance variables") else
+      let (ivs, d) ← (List.replicate 3 ()).foldlM (fun (p : List (String × Value) × MDec) _ => do
+          let (s, d) ← p.2.symbol
+          let (v, d) ← marshalDec n d
+          pure (p.1 ++ [(s, v)], d)) ([], d)
+      match ivs.lookup "excl", ivs.lookup "begin", ivs.lookup "end" with
+      | some (.bool x), some lo, some hi =>
+        if lo.isObj || hi.isObj || lo matches .str _ || hi matches .str _ then
+          .error (mUnknown "a Range whose ends are not numbers or nil")
+        else do
+          let r ← evalRange x lo hi
+          pure (r, d.setEntry i r)
+      | _, _, _ => .error (mUnknown "a Range with other instance variables")
+    else .error (mUnknown s!"type {t}")
+
+/-- `Marshal.dump(v)`: 書いたバイトの ASCII-8BIT の String（版 4.8 の2バイトから）。 -/
+def marshalDumpO (v : Value) (st : St) : Outcome Value :=
+  match marshalEnc st.heap (st.heap.length + 2) v {} with
+  | .ok e => allocO "String" (.bin ([4, 8] ++ e.out) e.exact) st
+  | .error err => (.error err, st)
+
+/-- `Marshal.load(s)` が読むバイト: String はその UTF-8 のバイト、ASCII-8BIT の String はそのバイト。 -/
+def marshalSrc (h : Heap) : Value → Option (List Nat)
+  | .str t => some (strBytes t)
+  | .ref "String" a => match h[a]? with
+    | some (.strBuf t) => some (strBytes t)
+    | some (.bin bs _) => some bs
+    | _ => none
+  | _ => none
+
+/-- `Marshal.load(s)`: 版（4.8。4 で 8 以下の版も読む。`ruby_verbose` でなければ警告もない）を確かめ、`r_object` で読む。
+残りのバイトは読まない。 -/
+def marshalLoadO (v : Value) (st : St) : Outcome Value :=
+  match marshalSrc st.heap v with
+  | none => (.error (.outOfModel s!"Marshal.load of an instance of {v.className}"), st)
+  | some (mj :: mn :: r) =>
+    if mj = 4 ∧ mn ≤ 8 then
+      match marshalDec (r.length + 1) { rest := r, heap := st.heap } with
+      | .ok (x, d) => (.ok x, { st with heap := d.heap })
+      | .error err => (.error err, st)
+    else (.error (.exc "TypeError" s!"incompatible marshal file format (can't be read)\n\tformat version 4.8 required; {mj}.{mn} given"), st)
+  | some _ => (.error mTooShort, st)
+
 /-- nil の `to_a`・`to_h` と `nil.%conv(...)` のうち、Range と Hash の `Array(v)` 以外（それは `dispatchO` が `to_a` を呼ぶ）。
 - `String(v)`: 書き換えできる String は自分。ほかは式展開と同じ `to_s`（`rb_String` は `to_str` の後に `to_s`）
 - `Array(v)`: nil は `[]`、配列は自分。`to_ary`・`to_a` を持たない組み込みの値は `[v]`。ほかのオブジェクトは意味論の対象外
@@ -11004,6 +11372,9 @@ def nilConvO (mode : IntMode) (f : String) (vs : List Value) (st : St) : Outcome
   | "to_a", [] => allocO "Array" (.arr []) st
   | "to_h", [] => allocO "Hash" (.hash [] .nil 0) st
   | "%conv", [.str "String", .ref "String" a] => (.ok (.ref "String" a), st)
+  -- `Marshal.dump(v)`・`Marshal.load(s)`（`harness/ast.rb` が `nil.%conv("%marshal_dump", v)` などに読む）
+  | "%conv", [.str "%marshal_dump", v] => marshalDumpO v st
+  | "%conv", [.str "%marshal_load", v] => marshalLoadO v st
   | "%conv", [.str "String", v] =>
     match (if v.isObj then objToS? st.heap v else some v.toS) with
     | some t => (.ok (.str t), st)
@@ -11183,6 +11554,14 @@ def negO (mode : IntMode) (v : Value) (st : St) : Outcome Value :=
 /-- 書き換えできる String への、ブロックなしで Enumerator を作る呼び出し（`strRefSendO`）。 -/
 def strRefEnumrNames : List String := ["each_line", "each_char", "upto"]
 
+/-- ASCII-8BIT の String（`Marshal.dump` の結果）のメソッド: バイトが決まっているときの、バイトの数（`bytesize`・`size`・`length`）と
+`inspect`。ほかは意味論の対象外。 -/
+def binSendO (b : List Nat × Bool) (f : String) (vs : List Value) (st : St) : Outcome Value :=
+  match b, f, vs with
+  | (bs, true), "bytesize", [] | (bs, true), "size", [] | (bs, true), "length", [] => (.ok (.int bs.length), st)
+  | (bs, true), "inspect", [] => (.ok (.str (binInspect bs)), st)
+  | _, f, _ => (.error (.outOfModel s!"String#{f} of an ASCII-8BIT String (the result of Marshal.dump)"), st)
+
 /-- 書き換えできる String（番地 `a`）への呼び出し。`+s` は自分、`strOwnNames` は `strOwnO`。String を開いて足したメソッドは
 自分（参照）を `self` にして呼ぶ。ほかの組み込みのメソッドは、自分と引数をいまの中身にして `.str` と同じに呼ぶ。 -/
 def strRefSendO (mode : IntMode) (inv : String → List Value → St → Outcome Value) (a : Nat) (f : String)
@@ -11196,7 +11575,10 @@ def strRefSendO (mode : IntMode) (inv : String → List Value → St → Outcome
   else if f = "gsub" ∧ vs.length = 1 then (.error (.outOfModel "String#gsub without a block on a mutable String"), st)
   else if f = "split" ∨ f = "chars" ∨ f = "<=>" ∨ isBuiltinMethod "String" f ∨ f = "%fresh" then
     match strGet st.heap a with
-    | none => (.error danglingError, st)
+    -- ASCII-8BIT の String（`Marshal.dump` の結果）は `binSendO`
+    | none => match binGet st.heap a with
+      | some b => binSendO b f vs st
+      | none => (.error danglingError, st)
     | some s =>
       if strOwnNames.contains f then strOwnO a s f vs (vs.map (strDeref st.heap)) st
       else strSendO mode inv s f (vs.map (strDeref st.heap)) st

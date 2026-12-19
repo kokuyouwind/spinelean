@@ -981,6 +981,7 @@ def heapObjTerm : HeapObj → String
   | .strBuf s => s!"(.strBuf {s.quote})"
   | .procComp lam p q => s!"(.procComp {lam} {valueTermFull p} {valueTermFull q})"
   | .procCurry lam n p got => s!"(.procCurry {lam} ({n}) {valueTermFull p} {leanList (got.map valueTermFull)})"
+  | .bin bs ex => s!"(.bin {leanList (bs.map toString)} {ex})"
 
 def stTerm (st : St) : String :=
   s!"\{ env := {envTerm st.env}, out := {leanList (st.out.map String.quote)}, heap := {leanList (st.heap.map heapObjTerm)}, frames := {leanList (st.frames.map envTerm)} }"

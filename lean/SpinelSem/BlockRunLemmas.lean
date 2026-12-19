@@ -141,6 +141,9 @@ theorem floatBinOp_noOut (mode : IntMode) (op : BinOp) (v w : Value) : NoOut (fl
 theorem objEq_noOut (v w : Value) : NoOut (objEq v w) := by
   unfold objEq; noout_tac
 
+theorem binEq_noOut (hp : Heap) (v w : Value) : NoOut (binEq hp v w) := by
+  unfold binEq binEq.binEq'; noout_tac
+
 theorem frangeBinOp_noOut (op : BinOp) (v w : Value) : NoOut (frangeBinOp op v w) := by
   unfold frangeBinOp; noout_tac
 
@@ -251,9 +254,11 @@ theorem eqH_noOut (mode : IntMode) (hp : Heap) : ∀ n v w, NoOut (eqH mode hp n
     intro e h
     simp only [eqH] at h
     split at h
-    · cases hq : evalBinOp mode .eq _ _ with
-      | error e' => rw [hq] at h; injection h with h; rw [← h]; exact evalBinOp_noOut _ _ _ _ e' hq
-      | ok _ => rw [hq] at h; cases h
+    · split at h
+      · exact binEq_noOut hp v w e h
+      · cases hq : evalBinOp mode .eq _ _ with
+        | error e' => rw [hq] at h; injection h with h; rw [← h]; exact evalBinOp_noOut _ _ _ _ e' hq
+        | ok _ => rw [hq] at h; cases h
     split at h
     · cases h; rfl
     split at h

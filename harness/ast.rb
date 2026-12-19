@@ -3152,6 +3152,15 @@ module SpinelAst
       end
       return { t: "send", recv: { t: "nil" }, name: "%math", args: [{ t: "str", v: name }] + args }
     end
+    # docs/decisions/2026-12-19-marshal.md: `Marshal.dump(v)`・`Marshal.load(s)`（`restore` も）は内部の変換
+    # `nil.%conv("%marshal_dump", v)`・`nil.%conv("%marshal_load", s)`（このファイルで Marshal を定義していないときだけ）。
+    # IO と深さの上限の引数、`load` の proc・`freeze:` は読まない
+    if builtin_module?(node.receiver, :Marshal) && %w[dump load restore].include?(name)
+      raise Unsupported, "Marshal.#{name} with a block (#{loc(node)})" if node.block
+      raise Unsupported, "Marshal.#{name} with #{args.size} arguments (#{loc(node)})" unless args.size == 1
+      kind = name == "dump" ? "%marshal_dump" : "%marshal_load"
+      return { t: "send", recv: { t: "nil" }, name: "%conv", args: [{ t: "str", v: kind }, args[0]] }
+    end
     if class_receiver?(node.receiver)
       if node.receiver.name == :Data && name == "define"
         raise Unsupported, "Data.define outside a top-level constant or a class definition (#{loc(node)})"
@@ -3361,9 +3370,12 @@ module SpinelAst
 
   # レシーバがクラス（の名前の定数）か。ファイルの中で代入した定数は値なので、ふつうのレシーバとして読む
   # このファイルで定義していない組み込みの Math モジュールか
-  def math_module?(recv)
-    recv.is_a?(Prism::ConstantReadNode) && recv.name == :Math && !@module_defs.key?("Math") && !@class_names.include?("Math") &&
-      !@const_names.include?("Math")
+  def math_module?(recv) = builtin_module?(recv, :Math)
+
+  # このファイルで定義していない組み込みのモジュール name（Math・Marshal）か
+  def builtin_module?(recv, name)
+    recv.is_a?(Prism::ConstantReadNode) && recv.name == name && !@module_defs.key?(name.to_s) &&
+      !@class_names.include?(name.to_s) && !@const_names.include?(name.to_s)
   end
 
   def float_class?(recv)
