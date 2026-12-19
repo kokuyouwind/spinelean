@@ -1,0 +1,117 @@
+# バイト列の String（壊れた UTF-8 と ASCII-8BIT）の式（docs/decisions/2026-12-19-byte-strings.md）。
+# 書き方は probes.txt と同じ（s = "héllo日本"、t = "日"、a = "abc"）
+p s.byteslice(0, 2)
+p s.byteslice(0, 3)
+p s.byteslice(1, 2)
+p s.byteslice(6, 2)
+p s.byteslice(6, 3)
+p s.byteslice(-3, 3)
+p s.byteslice(-2, 2)
+p s.byteslice(2)
+p s.byteslice(1)
+p s.byteslice(20, 1)
+p s.byteslice(12, 1)
+p s.byteslice(12, 2)
+p s.byteslice(0, -1)
+p t.byteslice(0, 1)
+p t.byteslice(1, 2)
+p s.byteslice(0, 2).valid_encoding?
+p s.byteslice(0, 3).valid_encoding?
+p s.byteslice(0, 2).bytesize
+p s.byteslice(0, 2).bytes
+p s.byteslice(6, 2).bytes
+p s.byteslice(0, 2).length
+p s.byteslice(6, 2).length
+p s.byteslice(6, 2).size
+p s.byteslice(0, 2).ascii_only?
+p s.byteslice(0, 2).getbyte(1)
+p s.byteslice(0, 2).getbyte(-1)
+p s.byteslice(0, 2).getbyte(5)
+p s.byteslice(0, 2).byteslice(0, 1)
+p s.byteslice(6, 2).byteslice(1, 1)
+p s.byteslice(0, 8).byteslice(5, 3)
+p s.byteslice(0, 8).byteslice(5)
+p s.byteslice(0, 2).scrub
+p s.byteslice(0, 2).scrub("?")
+p s.byteslice(6, 2).scrub("*")
+p s.byteslice(2, 6).scrub("")
+p s.byteslice(0, 2).scrub.valid_encoding?
+p s.byteslice(0, 2).encoding
+p s.byteslice(0, 2).inspect
+p s.byteslice(0, 2) == s.byteslice(0, 2)
+p s.byteslice(0, 2) == s.byteslice(0, 3)
+p s.byteslice(0, 2) != "h"
+p s.byteslice(0, 2) == 1
+p s.byteslice(0, 2) == nil
+p s.byteslice(0, 2).eql?(s.byteslice(0, 2))
+p [s.byteslice(0, 2)] == [s.byteslice(0, 2)]
+p s.byteslice(0, 2).dup
+p s.byteslice(0, 2).dup.valid_encoding?
+p s.byteslice(0, 2).b
+p s.byteslice(0, 2).b.valid_encoding?
+p s.byteslice(0, 2).b.encoding
+p s.b
+p s.b.encoding
+p s.b.valid_encoding?
+p s.b.length
+p s.b.bytesize
+p a.b
+p a.b == a
+p s.b == s
+p t.b.scrub
+p s.b.byteslice(1, 2)
+p s.b.byteslice(1, 2).encoding
+p a.b.encoding
+p t.encoding
+p s.encoding
+x = +"日本"; x.force_encoding("BINARY"); p x; p x.encoding
+x = +"日本"; x.force_encoding("ASCII-8BIT"); p x.length
+x = +"日本"; y = x.force_encoding("binary"); p y.bytesize
+x = +"日本"; x.force_encoding("UTF-8"); p x
+x = s.b; x.force_encoding("UTF-8"); p x; p x.encoding; p x.length
+x = s.byteslice(0, 2); x.force_encoding("BINARY"); p x.valid_encoding?
+begin; s.byteslice(0, 2) =~ /h/; rescue ArgumentError => e; p e.message; end
+begin; s.byteslice(0, 2).match?(/h/); rescue ArgumentError => e; p e.message; end
+begin; s.byteslice(0, 2).match?("h"); rescue ArgumentError => e; p e.message; end
+begin; s.byteslice(0, 2).match(/h/); rescue ArgumentError => e; p e.message; end
+begin; s.byteslice(0, 2).scan(/h/); rescue ArgumentError => e; p e.message; end
+begin; s.byteslice(0, 2).split(","); rescue ArgumentError => e; p e.message; end
+begin; s.byteslice(0, 2).count("h"); rescue ArgumentError => e; p e.message; end
+begin; s.byteslice(0, 2).tr("h", "x"); rescue ArgumentError => e; p e.message; end
+begin; s.byteslice(0, 2).delete("h"); rescue ArgumentError => e; p e.message; end
+begin; s.byteslice(0, 2).squeeze; rescue ArgumentError => e; p e.message; end
+begin; s.byteslice(0, 2).upcase; rescue ArgumentError => e; p e.message; end
+begin; s.byteslice(0, 2).downcase; rescue ArgumentError => e; p e.message; end
+begin; s.byteslice(0, 2).swapcase; rescue ArgumentError => e; p e.message; end
+begin; s.byteslice(0, 2).capitalize; rescue ArgumentError => e; p e.message; end
+begin; s.byteslice(0, 2).strip; rescue EncodingError => e; p e.class; end
+begin; s.byteslice(0, 2).rstrip; rescue Encoding::CompatibilityError => e; p e.message; end
+s.byteslice(0, 2).upcase
+p s.byteslice(0, 2).reverse
+p s.byteslice(0, 2).include?("h")
+p s.byteslice(0, 2) + "x"
+p "x" + s.byteslice(0, 2)
+puts "#{s.byteslice(0, 2)}"
+puts s.byteslice(0, 2)
+p s.byteslice(0, 2).to_s
+p (+s.byteslice(0, 2)).valid_encoding?
+p s.byteslice(0, 2).chars
+p s.byteslice(0, 2).to_sym
+h = {s.byteslice(0, 2) => 1}; p h
+p [s.byteslice(0, 2), 1]
+p s.byteslice(0, 2).frozen?
+p s.byteslice(0, 2).is_a?(String)
+p s.byteslice(0, 2).class
+p s.byteslice(0, 2).hash == s.byteslice(0, 2).hash
+p s.byteslice(0, 2) <=> "a"
+p s.byteslice(0, 2).sum
+p s.byteslice(0, 2).to_i
+p s.byteslice(0, 2).empty?
+p s.byteslice(0, 2).start_with?("h")
+p s.byteslice(0, 2) * 2
+p s.byteslice(0, 2).unpack("C*")
+p s.byteslice(0, 2).each_byte.to_a
+y = s.byteslice(0, 2); y << "a"; p y
+p [s.byteslice(0, 2)].join
+p s.byteslice(0, 2).ord
+p s.byteslice(0, 2).freeze
