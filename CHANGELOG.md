@@ -8,13 +8,13 @@ The design records behind each change are in [`docs/decisions/`](docs/decisions/
 
 ### Distribution
 
-- Projects that depend on spinelean through `spinelean init` now download a prebuilt semantics (`.olean` files and `spinel-sem`) from the tag's GitHub Release, on Linux x86_64 and macOS arm64. The first build takes a few minutes instead of tens of minutes. On other platforms, or when the download fails, Lake builds from source as before. `lake build --no-cache` still checks everything with your own Lean kernel. This adds the prebuilt files to the trusted computing base for dependent projects ([`docs/trust-boundary.en.md`](docs/trust-boundary.en.md)).
+- Projects that depend on spinelean through `spinelean init` now download a prebuilt semantics (`.olean` files and `spinel-sem`) from the tag's GitHub Release, on Linux x86_64 and macOS arm64. The first build takes a few minutes instead of tens of minutes. On other platforms, or when the download fails, Lake builds from source as before. To check everything with your own Lean kernel, delete `.lake/packages/spinelean/lean/.lake` and run `lake build --no-cache`. `--no-cache` alone keeps the files that were already downloaded. This adds the prebuilt files to the trusted computing base for dependent projects ([`docs/trust-boundary.en.md`](docs/trust-boundary.en.md)).
 - GitHub Pages: coverage tables, a syntax reference, and the semantics in mathematical notation, in English and Japanese (<https://kokuyouwind.github.io/spinelean/>).
 
 ### Language and semantics
 
 - Pattern matching: `case/in`, `expr in pat`, and `expr => pat`, with value, array, Hash, and find patterns, `=> x` bindings, guards, pinning (`^x`), and `deconstruct` / `deconstruct_keys`.
-- Bignum in Spinel mode: integer literals and results outside int64 follow Spinel's own typing rules, so programs that Spinel runs with Bignums are no longer out of model.
+- Bignum in Spinel mode: integer literals outside int64, and `**` and `<<` on integer literals that Spinel types as Bignum at compile time, are Bignums, following Spinel's own typing rules. Run-time overflow still raises RangeError.
 - Strings are UTF-8 throughout (arguments, mutable Strings, `partition`, `scan`, `lines`, `bytes`, Unicode case mapping, `casecmp?`, `inspect`, and `dump`). Broken UTF-8 and ASCII-8BIT byte strings are values, so `byteslice`, `b`, and `valid_encoding?` work, and methods that raise on broken strings raise in the semantics too.
 - `Marshal.dump` and `Marshal.load` (the dump is a byte String).
 - `p`, `puts`, and `print` show objects of user-defined classes as CRuby does.
@@ -26,7 +26,7 @@ The design records behind each change are in [`docs/decisions/`](docs/decisions/
 
 ### Proofs
 
-New specifications in `lean/SpinelSem/Specs/`: `Observable` (Spinel's `packages/observer`, including removing, rewriting, and adding observers during notification), `ByteTruncate` (byte truncation always gives valid UTF-8), `MarshalDeepCopy`, `BignumLimbs`, `PatternArea`, `HashMapDelete`, and `InspectPoint`. No frozen statement in `Correct.lean` changed.
+New specifications in `lean/SpinelSem/Specs/`: `Observable` (Spinel's `packages/observer`; observers removed during notification are skipped, and adding one raises RuntimeError), `ByteTruncate` (byte truncation of a valid UTF-8 String gives valid UTF-8), `MarshalDeepCopy`, `BignumLimbs`, `PatternArea`, `HashMapDelete`, and `InspectPoint`. No frozen statement in `Correct.lean` changed.
 
 ### Fixes
 
