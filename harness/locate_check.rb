@@ -36,7 +36,7 @@ workers = Array.new(4) do
         lock.synchronize do
           if b.exc == "LeanOutOfFuel" && a.exc != "LeanOutOfFuel"
             fuel += 1
-          elsif [clean, b.status, b.exc] == [a.stdout, a.status, a.exc]
+          elsif [clean, b.status, b.exc] == [a.stdout.b, a.status, a.exc]
             ok += 1
           else
             bad << "#{rel} (#{mode}): #{a.show} / 印あり exit=#{b.status} exc=#{b.exc.inspect} stdout=#{clean.inspect}"

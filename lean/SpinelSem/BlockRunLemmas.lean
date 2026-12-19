@@ -244,6 +244,20 @@ theorem allM_noOut' {α : Type} {f : α → Except Error Bool} (hf : ∀ x, NoOu
       · cases h
       · exact allM_noOut' hf xs e h
 
+/-- バイト列の String がかかわる `==` は、呼び出しの印をつけた失敗を出さない（docs/decisions/2026-12-19-byte-strings.md）。 -/
+theorem byteEqE_noOut (hp : Heap) (v w : Value) : NoOut (byteEqE hp v w) := by
+  intro e h
+  unfold byteEqE at h
+  split at h
+  · cases h
+  · have key : ∀ (b : Prop) [Decidable b] (m : String),
+        (if b then (Except.ok false : Except Error Bool) else .error (.outOfModel m)) = .error e → isOut e = false := by
+      intro b _ m hh
+      by_cases hb : b
+      · rw [if_pos hb] at hh; cases hh
+      · rw [if_neg hb] at hh; cases hh; rfl
+    exact key _ _ h
+
 /-- Struct をメンバーで比べる `==` も、呼び出しの印をつけた失敗を出さない（配列を要素で比べる場合も。Hash を組で比べる場合も）。 -/
 theorem eqH_noOut (mode : IntMode) (hp : Heap) : ∀ n v w, NoOut (eqH mode hp n v w)
   | 0, _, _ => by intro e h; simp only [eqH] at h; cases h; rfl
@@ -251,7 +265,9 @@ theorem eqH_noOut (mode : IntMode) (hp : Heap) : ∀ n v w, NoOut (eqH mode hp n
     intro e h
     simp only [eqH] at h
     split at h
-    · cases hq : evalBinOp mode .eq _ _ with
+    · split at h
+      · exact byteEqE_noOut _ _ _ e h
+      cases hq : evalBinOp mode .eq _ _ with
       | error e' => rw [hq] at h; injection h with h; rw [← h]; exact evalBinOp_noOut _ _ _ _ e' hq
       | ok _ => rw [hq] at h; cases h
     split at h

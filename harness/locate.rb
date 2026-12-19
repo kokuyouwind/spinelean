@@ -21,7 +21,7 @@ require_relative "ast"
 
 module SpinelLocate
   MARK = "\u0001spinelean:"
-  MARK_RE = /\u0001spinelean:([^\u0001]*)\u0001\n/
+  MARK_RE = /\x01spinelean:([^\x01]*)\x01\n/n
 
   # 呼び出しの並びの1段。kind は :top・:def・:block、owner はメソッドの名前（トップレベルなら nil）、
   # line はその段でいま実行している文の行
@@ -50,7 +50,7 @@ module SpinelLocate
   # 印の並びを読んで、[印を除いた stdout, 止まったときの呼び出しの並び（内側から）] を返す
   def frames(stdout)
     events = []
-    clean = stdout.gsub(MARK_RE) { events << ::Regexp.last_match(1); "" }
+    clean = stdout.b.gsub(MARK_RE) { events << ::Regexp.last_match(1); "" }
     stack = [Frame.new(kind: :top)]
     events.each do |ev|
       kind, *rest = ev.split(" ")

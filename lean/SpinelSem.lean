@@ -32,6 +32,8 @@ import SpinelSem.BlockReturnLemmas
 import SpinelSem.BlockSplatLemmas
 import SpinelSem.BuiltinEnumLemmas
 import SpinelSem.BuiltinLemmas
+import SpinelSem.ByteStrLemmas
+import SpinelSem.ByteStrOps
 import SpinelSem.ChunkEachLemmas
 import SpinelSem.ChunkErrMoreLemmas
 import SpinelSem.ChunkKeyIndexLemmas
