@@ -65,12 +65,14 @@ chapters:
     text:
       en: >-
         An integer literal is read as [e:int] with its exact value. In Spinel mode a literal outside the 64-bit range is a Bignum,
-        as in Spinel; so is `a ** b` or `a << b` of two literals whose result leaves the range, which is read as that literal. A Float literal keeps its decimal digits, [e:float] `m e` meaning
+        as in Spinel; so is `a ** b` or `a << b` of two literals whose result leaves the range, which is read as that literal.
+        The exception is `1 << 63`: Spinel keeps it as an int64 and raises RangeError at run time, so it stays a call. A Float literal keeps its decimal digits, [e:float] `m e` meaning
         \(m \times 10^{e}\); the evaluator rounds it correctly to a double. A minus sign in front of a literal is the unary minus
         [e:neg]. Rational and imaginary literals become calls of `Rational` and `Complex`.
       ja: >-
         Integer のリテラルは値そのままの [e:int] に読みます。Spinel モードでも 64 ビットを超えるリテラルは Spinel と同じく Bignum です。
-        リテラルどうしの `a ** b`・`a << b` で結果が 64 ビットを超えるものも、Spinel と同じく Bignum で、その値のリテラルに読みます。Float のリテラルは10進の表記を保ち、[e:float] `m e` は \(m \times 10^{e}\) を表します。倍精度への丸めは
+        リテラルどうしの `a ** b`・`a << b` で結果が 64 ビットを超えるものも、Spinel と同じく Bignum で、その値のリテラルに読みます。
+        ただし `1 << 63` は Spinel が int64 のまま実行時に RangeError にするので、呼び出しのまま読みます。Float のリテラルは10進の表記を保ち、[e:float] `m e` は \(m \times 10^{e}\) を表します。倍精度への丸めは
         評価器が正しく行います。リテラルの前のマイナスは単項マイナス [e:neg] です。有理数と虚数のリテラルは `Rational`・`Complex` の
         呼び出しになります。
     reads:

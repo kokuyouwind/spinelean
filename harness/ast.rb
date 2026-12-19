@@ -2979,7 +2979,7 @@ module SpinelAst
   # そうした式は値の決まった Bignum なので、そのリテラルとして読む（ほかの演算は int64 の値として実行し、あふれれば RangeError）。
   # `1 << 63` のように結果がちょうど 2**63 になる正の `<<` は Bignum にならない（Spinel は実行時に RangeError）
   def big_const_fold(node)
-    return nil unless %i[** <<].include?(node.name) && !node.block && !@class_methods.include?(node.name.to_s)
+    return nil unless %i[** <<].include?(node.name) && !node.block && !node.safe_navigation? && !@class_methods.include?(node.name.to_s)
     args = node.arguments&.arguments
     return nil unless node.receiver.is_a?(Prism::IntegerNode) && args&.size == 1 && args[0].is_a?(Prism::IntegerNode)
     base = node.receiver.value
@@ -2993,7 +2993,7 @@ module SpinelAst
       INT64.cover?(v) ? nil : v
     else
       return nil if base.zero?
-      too_big.(n)
+      too_big.(base.abs.bit_length + n)
       v = base << n
       INT64.cover?(v) || v == 2**63 ? nil : v
     end

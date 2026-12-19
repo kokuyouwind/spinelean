@@ -189,8 +189,11 @@ theorem fib_rb_spinel_overflow (n : Nat) (h1 : 93 ≤ n) (h2 : (n : Int) ≤ int
   rw [runDenote_eq, denoteTop_defn _ _ _ _ (by decide +kernel)]
   simp only [denoteTop_expr, denote_puts, denoteArgs_cons, denote_call, denoteArgs_nil, denote_int,
     hlit, liftE_ok, bindO_ok, hst', bindO_error]
-  simp [toRunResult, RunResult.adjust, spinelPromotion, St.stdout, hout, Program.hasWhile, TopStmt.hasWhile,
-    Fib.fib, Expr.hasWhile, Expr.hasWhileList, Program.hasBigLit, TopStmt.hasBigLit, Expr.hasBigLit, Expr.hasBigLitList,
+  have hh : Program.hasHandler [.defn Fib.fib, .expr (.puts [.call "fib" [.int ((93 + d : Nat) : Int)]])] = false := by
+    simp [Program.hasHandler, TopStmt.hasHandler, MethodDef.hasHandler, Expr.hasHandler, Expr.hasHandlerList, Fib.fib]
+  rw [RunResult.adjust_of_safe (.inl hh)]
+  simp [toRunResult, spinelPromotion, St.stdout, hout, Program.hasWhile, TopStmt.hasWhile,
+    Fib.fib, Expr.hasWhile, Expr.hasWhileList, Program.hasBigLit, TopStmt.hasBigLit, MethodDef.hasBigLit, Expr.hasBigLit, Expr.hasBigLitList,
     inInt64, int64Min, int64Max]
   have h2' : ((93 + d : Nat) : Int) ≤ 9223372036854775807 := hmax ▸ h2
   push_cast at h2'

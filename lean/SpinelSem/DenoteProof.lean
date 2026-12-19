@@ -4157,7 +4157,7 @@ theorem conv_of_adjust {p : Program} {x : Outcome Unit}
   rcases x with ⟨e | ⟨⟩, st⟩
   · intro he
     cases he
-    by_cases hw : p.hasWhile <;> simp [toRunResult, RunResult.adjust, spinelPromotion, topError, hw] at h
+    by_cases hw : p.hasWhile <;> simp [toRunResult, RunResult.adjust, RunResult.fuelOut, spinelPromotion, topError, hw] at h
   · exact conv_ok _ _
 
 /-- **一般の定理（プログラム全体）**: fuel 切れで止まったのでない実行結果 `r` について、

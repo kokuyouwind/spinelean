@@ -304,7 +304,7 @@ theorem RecFn.runProgram_correct (f : RecFn) (hwf : f.WF) (m : IntMode) (n : Nat
   simp only [List.map_cons] at hNp
   refine ⟨Np + 1, fun fuel hf => ?_⟩
   obtain ⟨j, rfl⟩ : ∃ j, fuel = j + 1 := ⟨fuel - 1, by omega⟩
-  rw [SpinelSem.runProgram_of_noWhile (f.program_noWhile n xs)]
+  rw [SpinelSem.runProgram_of_noWhile (f.program_noWhile n xs) (f.program_noHandler n xs)]
   simp only [RecFn.program, SpinelSem.runTop, f.codegen_topDefOk hwf, ↓reduceIte, eval, List.map_cons]
   rw [hNp j (by omega)]
   simp [expected, SpinelSem.St.stdout, st0]

@@ -250,9 +250,11 @@ theorem denoteTop_llDefs (k : Nat) (rest : Program) : denoteTop k [] (llDefs ++ 
 /-- **linked_list.rb の定義の後に `puts e` を1つ置いたプログラム**: 式 `e` が（十分大きな深さで）状態を変えずに
 値オブジェクトでない値 `v` を返すなら、意味論で実行すると `v` を1行出力して正常終了する。 -/
 theorem llProgram_correct (m : IntMode) (e : Expr) (v : Value) (hv : v.isObj = false)
-    (h : ∃ N, ∀ k, N ≤ k → ∀ st, denote (table llMs k) e { mode := m, fuel := k } st = (.ok v, st)) :
+    (h : ∃ N, ∀ k, N ≤ k → ∀ st, denote (table llMs k) e { mode := m, fuel := k } st = (.ok v, st))
+    (hh : m = .cruby ∨ (llDefs ++ [TopStmt.expr (.puts [e])] : Program).hasHandler = false ∨
+      (llDefs ++ [TopStmt.expr (.puts [e])] : Program).hasBigLit = false := by first | exact .inr (by no_handler) | exact .inl rfl) :
     ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel (llDefs ++ [.expr (.puts [e])]) = expectedLines [v] :=
-  putsProgram_correct m llDefs llMs e v denoteTop_llDefs hv h
+  putsProgram_correct m llDefs llMs e v denoteTop_llDefs hv h hh
 
 /-- **`puts list_length(append(range_list(n), range_list(p)))` は n + p を出力する**
 （CRuby モードではどんな n, p でも、Spinel モードでは n + p ≤ int64Max）。 -/
@@ -311,8 +313,10 @@ theorem show_reverse_rb (m : IntMode) (n : Nat) (hm : m = .cruby ∨ n ≤ 92233
 theorem linked_list_rb_program (m : IntMode) :
     ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel LinkedList.program =
       { stdout := "3 2 1 \n3 2 1 10 20 \n20 10 1 2 3 \n5\n0\n", error := none } := by
+  have hh : LinkedList.program.hasHandler = false := by decide +kernel
   refine (runDenote_correct m _ _ (by simp)).2 ⟨10, fun k hk => ?_⟩
-  rw [runDenote_eq, llDefs_prefix, denoteTop_llDefs]
+  rw [llDefs_prefix] at hh
+  rw [runDenote_eq, llDefs_prefix, denoteTop_llDefs, RunResult.adjust_of_safe (.inl hh)]
   have hf : ∀ q : Nat, q ≤ 20 → Fits m (q : Int) := fun q hq => fits_of_nonneg (by omega) (by omega)
   have h3 : ((3 : Nat) : Int) = 3 := rfl
   have e1 := range_list_call 3 k (by omega) { mode := m, fuel := k } (.inr (by omega))
@@ -346,7 +350,7 @@ theorem linked_list_rb_program (m : IntMode) :
     evalLit_of_fits (show Fits m 20 from hf 20 (by omega)), liftE_ok, bindO_ok, e1, e2, e3, Env.lookup_set_self,
     Env.lookup_set_of_ne _ _ (show "a" ≠ "b" by decide),  
     e6, e10]
-  simp [e4, e5, e7, e8, e9, puts_run, Env.set, Env.lookup, List.lookup, toRunResult, RunResult.adjust,
+  simp [e4, e5, e7, e8, e9, puts_run, Env.set, Env.lookup, List.lookup, toRunResult,
     St.stdout, denoteTop_nil]
   decide
 
