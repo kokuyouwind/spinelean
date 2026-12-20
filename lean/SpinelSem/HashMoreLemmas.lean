@@ -138,11 +138,14 @@ instance instEnumBuiltinHashKey : EnumBuiltin "Hash" "key" false := ⟨by decide
 section Send
 variable {st : St} {a b : Nat} {es fs : List (Value × Value)} {d d2 : Value} {n n2 : Nat}
 
-/-- `h.merge(g)` は、`h` の組に `g` の組を足した新しい Hash をヒープの末尾に置く（既定値は `h` のもの）。 -/
+/-- `h.merge(g)` は、`h` の組に `g` の組を足した新しい Hash をヒープの末尾に置く（既定値は `h` のもの）。どちらのキーにも
+Array・Set・Hash がないこと（`hke`・`hkf`。中身で比べるキーは `hashMergeR` が探す。docs/decisions/2026-12-20-array-keys.md）。 -/
 theorem hashSendO_merge (ha : hashGet st.heap a = some (es, d, n)) (hb : hashGet st.heap b = some (fs, d2, n2))
-    (he : hasNaNKey es = false) (hf : hasNaNKey fs = false) :
+    (he : hasNaNKey es = false) (hf : hasNaNKey fs = false)
+    (hke : es.any (fun p => refKey p.1) = false) (hkf : fs.any (fun p => refKey p.1) = false) :
     hashSendO a "merge" [.ref "Hash" b] st = allocO "Hash" (.hash (hashMergeAll es [fs]) d 0) st := by
-  simp [hashSendO, hashSendMore, hashArgs, strDeref, ha, hb, he, hf]
+  have hr : hashMergeR st.heap es [fs] = some (hashMergeAll es [fs], []) := by simp [hashMergeR, hke, hkf]
+  simp [hashSendO, hashSendMore, hashArgs, strDeref, ha, hb, he, hf, hr, allocO]
 
 /-- 書き換えできる String でない値は `strDeref` で変わらない。 -/
 theorem strDeref_of_not_strRef (h : Heap) {k : Value} (hk : k.isStrRef = false) : strDeref h k = k := by

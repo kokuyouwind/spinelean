@@ -263,6 +263,10 @@ theorem byteEqE_noOut (hp : Heap) (v w : Value) : NoOut (byteEqE hp v w) := by
       · rw [if_neg hb] at hh; cases hh; rfl
     exact key _ _ h
 
+/-- 中身で比べるキーを探す `hashLookupR` は、呼び出しの印をつけた失敗を出さない。 -/
+theorem hashLookupR_noOut (hp : Heap) (fs : List (Value × Value)) (k : Value) : NoOut (hashLookupR hp fs k) := by
+  unfold hashLookupR; noout_tac
+
 /-- Struct をメンバーで比べる `==` も、呼び出しの印をつけた失敗を出さない（配列を要素で比べる場合も。Hash を組で比べる場合も）。 -/
 theorem eqH_noOut (mode : IntMode) (hp : Heap) : ∀ n v w, NoOut (eqH mode hp n v w)
   | 0, _, _ => by intro e h; simp only [eqH] at h; cases h; rfl
@@ -305,6 +309,7 @@ theorem eqH_noOut (mode : IntMode) (hp : Heap) : ∀ n v w, NoOut (eqH mode hp n
                   · split
                     · exact eqH_noOut mode hp n _ _
                     · intro e' h'; cases h'
+                    · rename_i hq; intro e' h'; cases h'; exact hashLookupR_noOut _ _ _ _ hq
                 · cases h
               · cases h; rfl
           · split at h
@@ -326,7 +331,9 @@ theorem Good.arrDiffO {F : List Env} {a b : Nat} {st : St} (h : st.frames = F) :
       · split
         · exact Good.err h (fun d v => ⟨by simp, by simp⟩)
         · exact Good.ok (st := { st with heap := _ }) h _
-      · exact Good.err h (fun d v => ⟨by simp, by simp⟩)
+      · split
+        · exact Good.ok (st := { st with heap := _ }) h _
+        · exact Good.err h (fun d v => ⟨by simp, by simp⟩)
   · exact Good.err h (fun d v => ⟨by simp, by simp⟩)
 
 /-- 配列どうしの `+`（`arrPlusO`）。 -/
@@ -368,6 +375,7 @@ theorem hashLe_noOut (hp : Heap) (es fs : List (Value × Value)) : NoOut (hashLe
     · split at h
       · exact eqH_noOut _ _ _ _ _ e h
       · cases h
+      · rename_i e0 h0; injection h with h; subst h; exact hashLookupR_noOut _ _ _ _ h0
 
 /-- Hash どうしの `<=`・`<`・`>=`・`>`（`hashCmpO`）。 -/
 theorem Good.hashCmpO {F : List Env} {op : BinOp} {a b : Nat} {st : St} (h : st.frames = F) :
