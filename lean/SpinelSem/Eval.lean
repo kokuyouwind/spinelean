@@ -252,6 +252,14 @@ def Value.className : Value → String
   | .sym _ => "Symbol"
   | .exc c _ _ => c
 
+/-- NoMethodError のメッセージの受け手（CRuby 4.0 の `undefined method 'f' for ...`）。nil・true・false はその値の名前、
+ほかは `an instance of クラス名`。 -/
+def Value.noMethodRecv : Value → String
+  | .nil => "nil"
+  | .bool true => "true"
+  | .bool false => "false"
+  | v => s!"an instance of {v.className}"
+
 /-! ## クラスの継承関係（docs/decisions/2026-12-02-raise-rescue-defaults.md）
 
 `is_a?` と `rescue` が使う。組み込みのクラスは、CRuby 4.0 の `ancestors` のうち意味論が扱うクラスとモジュールだけを並べる
@@ -914,7 +922,7 @@ def evalBinOp (mode : IntMode) (op : BinOp) : Value → Value → Except Error V
         match op with
         | .mod => .error (.outOfModel "Range#% on a value that is not a Range literal (write step)")
         | _ => .error (.exc "NoMethodError" s!"undefined method '{op.name}' for an instance of Range")
-      | _ => .error (.exc "NoMethodError" s!"undefined method '{op.name}' for an instance of {v.className}")
+      | _ => .error (.exc "NoMethodError" s!"undefined method '{op.name}' for {v.noMethodRecv}")
 
 def evalNeg (mode : IntMode) : Value → Except Error Value
   | .int a => mode.checkArgs "-@" [a] (-a)
@@ -922,7 +930,7 @@ def evalNeg (mode : IntMode) : Value → Except Error Value
   -- String#-@（2026-12-05）: 凍結して重複をなくした同じ内容の文字列。意味論の文字列は書き換えのない値なので、そのまま返す
   | .str s => .ok (.str s)
   | .ref "String" _ => .error (strRefPure "-@")
-  | v => .error (.exc "NoMethodError" s!"undefined method '-@' for an instance of {v.className}")
+  | v => .error (.exc "NoMethodError" s!"undefined method '-@' for {v.noMethodRecv}")
 
 /-- 式展開の結果: 部分の `to_s` を左からつなぐ。 -/
 def interpStr (vs : List Value) : String := String.join (vs.map Value.toS)
@@ -2562,6 +2570,14 @@ def floatPowE (mode : IntMode) (x : Float.Model) (w : Value) : Except Error Valu
     else if n.natAbs < 2 ^ 53 then floatPowVal x (intToFloat n)
     else .error (.outOfModel "Float ** with an Integer exponent of 2**53 or more")
   | .float y => floatPowFloatE mode x y
+  -- Rational の指数は `x ** r.to_f`（`rb_num_coerce_bin`。docs/decisions/2026-12-20-semantics-fixes-0-2-0.md）
+  | .obj "Rational" fs =>
+    match fs.lookup "@n", fs.lookup "@d" with
+    | some (.int n), some (.int d) =>
+      if 2 ^ 53 < n.natAbs ∨ 2 ^ 53 < d.natAbs then .error (.outOfModel "Rational#to_f of a numerator or denominator larger than 2**53")
+      else floatPowFloatE mode x (intToFloat n / intToFloat d)
+    | _, _ => .error (.outOfModel "Float ** with a malformed Rational")
+  | .obj "Complex" _ => .error (.outOfModel "** with a Complex exponent")
   | w => evalBinOp mode .div (.float x) w
 
 /-- `n ** y`・`n.pow(y)`（y は Float。CRuby の `fix_pow`）。CRuby は y が 0 なら 1.0、n が 0 なら y < 0 で無限大・ほかは 0.0
@@ -2575,6 +2591,83 @@ def intPowFloatE (mode : IntMode) (n : Int) (y : Float.Model) : Except Error Val
     else if n = 1 then .ok (.float one)
     else floatPowFloatE mode (intToFloat n) y
   | .spinel => floatPowFloatE mode (intToFloat n) y
+
+/-! ### Integer・Float のメソッドに Rational・Complex を渡したとき（docs/decisions/2026-12-20-semantics-fixes-0-2-0.md）
+
+CRuby は Integer・Float の `===`・`**`・`fdiv`・`div` に Rational・Complex を渡すと、相手の `coerce` で揃えてから計算する
+（`rb_num_coerce_bin`。`===` は `num_equal` で `相手 == 自分`）。二項演算子と違って `binopD` を通らないので、
+値オブジェクトの中身を読んで同じ値をここで計算する。Rational を返す場合（`2 ** 2r` など）と Complex の指数は意味論の対象外。 -/
+
+/-- Rational の `to_f`（`n.fdiv(d)`）。 -/
+def ratToFloatE (n d : Int) : Except Error Float.Model :=
+  if 2 ^ 53 < n.natAbs ∨ 2 ^ 53 < d.natAbs then .error (.outOfModel "Rational#to_f of a numerator or denominator larger than 2**53")
+  else .ok (intToFloat n / intToFloat d)
+
+/-- `x == Rational(n, d)`（x は Integer か Float。ほかの値は false）。 -/
+def numEqRatE (mode : IntMode) (x : Value) (n d : Int) : Except Error Value :=
+  match x with
+  | .int k => .ok (.bool (decide (d = 1 ∧ n = k)))
+  | .float f => (ratToFloatE n d).bind fun r => evalBinOp mode .eq (.float f) (.float r)
+  -- String・Symbol のパターン（`when "a"`）の `===` は、数でない相手なら false
+  | _ => .ok (.bool false)
+
+/-- `x === w`（x は Integer か Float、w は Rational か Complex の値オブジェクト）。CRuby は `w == x`。
+Rational・Complex でなければ `none`。 -/
+def numObjEq? (mode : IntMode) (x w : Value) : Option (Except Error Value) :=
+  match w with
+  | .obj "Rational" _ =>
+    match ratParts? w with
+    | some (n, d) => some (numEqRatE mode x n d)
+    | none => some (.error (.outOfModel "Rational#== with a malformed Rational"))
+  | .obj "Complex" fs =>
+    match fs.lookup "@im", fs.lookup "@re" with
+    | some (.int 0), some re =>
+      match ratParts? re with
+      | some (n, d) => some (numEqRatE mode x n d)
+      | none => some (evalBinOp mode .eq x re)
+    | some (.int _), some _ => some (.ok (.bool false))
+    | _, _ => some (.error (.outOfModel "Complex#== with a part that is not an Integer"))
+  | _ => none
+
+/-- `n.fdiv(r)`（Rational の r。`Rational(n, 1).fdiv(r)`）: r が 0 なら `n.to_f / 0.0`、ほかは `(n / r).to_f`。 -/
+def intFdivRatE (n : Int) (rn rd : Int) : Except Error Value :=
+  if rn = 0 then
+    if 2 ^ 53 < n.natAbs then .error (.outOfModel "Integer#fdiv of an Integer larger than 2**53")
+    else .ok (.float (intToFloat n / intToFloat 0))
+  else
+    let p := n * rd
+    let g := (Int.gcd p rn : Int)
+    let s : Int := if rn < 0 then -1 else 1
+    (ratToFloatE (s * p / g) (s * rn / g)).map .float
+
+/-- `n.div(r)`（Rational の r）: `(n / r).floor`。0 で割ると ZeroDivisionError。 -/
+def intDivRatE (mode : IntMode) (n : Int) (rn rd : Int) : Except Error Value :=
+  if rn = 0 then .error (.exc "ZeroDivisionError" "divided by 0")
+  else mode.checkArgs "div" [n, rd, rn] ((n * rd).fdiv rn)
+
+/-- `x ** r`（x は 0・1 でない Integer か Float、r は Rational。CRuby は分母が 1 でない r なら `x.to_f ** r.to_f`）。
+分母が 1 の r と、Integer の 0・1 の累乗は Rational を返すので意味論の対象外。 -/
+def numPowRatE (mode : IntMode) (x : Value) (rn rd : Int) : Except Error Value :=
+  match x with
+  | .float f => (ratToFloatE rn rd).bind (floatPowFloatE mode f)
+  | .int n =>
+    if rd = 1 ∨ n = 0 ∨ n = 1 then .error (.outOfModel "Integer ** Rational that returns a Rational")
+    else if 2 ^ 53 < n.natAbs then .error (.outOfModel "Integer ** Rational of an Integer larger than 2**53")
+    else (ratToFloatE rn rd).bind (floatPowFloatE mode (intToFloat n))
+  | _ => .error (.outOfModel "** with a Rational exponent")
+
+/-- Integer・Float の `===`・`**`・`pow`・`fdiv`・`div` の、Rational・Complex の引数（それ以外は `none`）。 -/
+def numObjArgE? (mode : IntMode) (x : Value) (f : String) (w : Value) : Option (Except Error Value) :=
+  match w with
+  | .obj "Rational" _ | .obj "Complex" _ =>
+    if f = "===" then numObjEq? mode x w
+    else match ratParts? w, f, x with
+      | some (rn, rd), "**", _ | some (rn, rd), "pow", _ => some (numPowRatE mode x rn rd)
+      | some (rn, rd), "fdiv", .int n => some (intFdivRatE n rn rd)
+      | some (rn, rd), "div", .int n => some (intDivRatE mode n rn rd)
+      | none, "**", _ | none, "pow", _ => some (.error (.outOfModel "** with a Complex exponent"))
+      | _, _, _ => none
+  | _ => none
 
 /-- Integer の値の、`evalSend` の場合の並びにないメソッド。ほかは `evalUnary`。 -/
 def intSendMore (mode : IntMode) (n : Int) : String → List Value → Except Error Value
@@ -2633,7 +2726,7 @@ def intSendMore (mode : IntMode) (n : Int) : String → List Value → Except Er
   -- CRuby の Fixnum（-2^62 以上 2^62 未満）は 8、Bignum は |n| を表すのに要るバイトの数
   | "size", [] => .ok (.int (if -2 ^ 62 ≤ n ∧ n < 2 ^ 62 then 8 else ((intBitLength n.natAbs + 7) / 8 : Nat)))
   | "eql?", [w] => .ok (.bool (match w with | .int m => decide (n = m) | _ => false))
-  | "===", [w] => evalBinOp mode .eq (.int n) w
+  | "===", [w] => (numObjEq? mode (.int n) w).getD (evalBinOp mode .eq (.int n) w)
   | "between?", [lo, hi] => numBetweenE mode (.int n) lo hi
   | "clamp", [lo, hi] => numClampE mode (.int n) lo hi
   | "clamp", [r] => do let (lo, hi) ← clampRangeE "Integer" r; numClampE mode (.int n) lo hi
@@ -2641,13 +2734,16 @@ def intSendMore (mode : IntMode) (n : Int) : String → List Value → Except Er
   -- docs/decisions/2026-12-15-float-pow.md
   | "**", [.float y] | "pow", [.float y] => intPowFloatE mode n y
   | "pow", [e, m] => intPowModE n e m
-  | "fdiv", [w] => intFdivE n w
+  | "fdiv", [w] => (numObjArgE? mode (.int n) "fdiv" w).getD (intFdivE n w)
   | "to_s", [.int b] => intToSBase n b
   | "%divmod_q", [w] => intDivmodQE mode n w
   | f, [w] =>
-    if f = "div" ∨ f = "remainder" ∨ f = "ceildiv" ∨ f = "**" ∨ f = "pow" then intDivArgErr mode f n w
-    else if f = "&" ∨ f = "|" ∨ f = "^" then .error (.exc "TypeError" s!"{w.className} can't be coerced into Integer")
-    else evalUnary (.int n) f [w]
+    match numObjArgE? mode (.int n) f w with
+    | some r => r
+    | none =>
+      if f = "div" ∨ f = "remainder" ∨ f = "ceildiv" ∨ f = "**" ∨ f = "pow" then intDivArgErr mode f n w
+      else if f = "&" ∨ f = "|" ∨ f = "^" then .error (.exc "TypeError" s!"{w.className} can't be coerced into Integer")
+      else evalUnary (.int n) f [w]
   | f, vs => evalUnary (.int n) f vs
 
 /-! ## Float の問い合わせと割り算の仲間（docs/decisions/2026-12-11-float-queries.md）
@@ -2858,7 +2954,7 @@ def floatSendMore (mode : IntMode) (x : Float.Model) : String → List Value →
   | "%divmod_r", [w] => floatDivmodRE mode x w
   -- docs/decisions/2026-12-13-float-more.md
   | "eql?", [w] => .ok (.bool (match w with | .float y => ordEq (cmpFloat x y) | _ => false))
-  | "===", [w] => evalBinOp mode .eq (.float x) w
+  | "===", [w] => (numObjEq? mode (.float x) w).getD (evalBinOp mode .eq (.float x) w)
   | "between?", [lo, hi] => numBetweenE mode (.float x) lo hi
   | "clamp", [lo, hi] => numClampE mode (.float x) lo hi
   | "clamp", [r] => do let (lo, hi) ← clampRangeE "Float" r; numClampE mode (.float x) lo hi
@@ -3495,6 +3591,14 @@ def timeRoundNs (g : String) (ns : Int) (n : Nat) : Int :=
   else if g = "ceil" then (if ns % unit = 0 then ns else ns - ns % unit + unit)
   else (ns + unit / 2) / unit * unit
 
+/-- `Time#+`・`Time#-` に渡す Float の秒をナノ秒にしたもの。CRuby は Float の正確な値（Rational）を足し、Spinel は
+ナノ秒に切り捨てて足す（lib/sp_time.c の `sp_time_shift_ns`）ので、正確な値がナノ秒の整数倍のときだけ両者が一致する。
+そうでない値と NaN・無限大は `none`。 -/
+def timeFloatNs? (f : Float.Model) : Option Int :=
+  match floatRat f with
+  | some (n, d) => if (n * TimeOps.nsPerSec) % (d : Int) = 0 then some (n * TimeOps.nsPerSec / (d : Int)) else none
+  | none => none
+
 /-- Time のメソッド。UTC でない値（`Time.at(n)` のまま）は、時刻帯に依らないメソッドだけ。 -/
 def timeSend (mode : IntMode) (g : String) (t : Value) (args : List Value) : Except Error Value :=
   match timeOf? t with
@@ -3565,6 +3669,10 @@ def timeSend (mode : IntMode) (g : String) (t : Value) (args : List Value) : Exc
       else if 9 < n then .ok t
       else .ok (timeVal (timeRoundNs g ns n.toNat) utc)
     | "+", [.int k] => .ok (timeVal (ns + k * TimeOps.nsPerSec) utc)
+    | "+", [.float f] =>
+      match timeFloatNs? f with
+      | some k => .ok (timeVal (ns + k) utc)
+      | none => .error (.outOfModel "Time#+ with a Float that is not a whole number of nanoseconds")
     | "+", [w] =>
       match timeOf? w with
       | some _ => .error (.exc "TypeError" "time + time?")
@@ -3576,6 +3684,10 @@ def timeSend (mode : IntMode) (g : String) (t : Value) (args : List Value) : Exc
       | none =>
         match w with
         | .int k => .ok (timeVal (ns - k * TimeOps.nsPerSec) utc)
+        | .float f =>
+          match timeFloatNs? f with
+          | some k => .ok (timeVal (ns - k) utc)
+          | none => .error (.outOfModel "Time#- with a Float that is not a whole number of nanoseconds")
         | _ => .error (.outOfModel "Time#- with an argument that is not an Integer or a Time")
     | "<=>", [w] =>
       match timeOf? w with
@@ -3586,6 +3698,26 @@ def timeSend (mode : IntMode) (g : String) (t : Value) (args : List Value) : Exc
       | some (ns2, _) => .ok (.bool (decide (ns = ns2)))
       | none => .ok (.bool false)
     | _, _ => .error (.outOfModel s!"Time#{g} with {args.length} argument(s) is not in the semantics")
+
+/-- `double_as_int64`（CRuby 4.0.4 の range.c）: |d| のビット列を整数にし、d が負なら符号を変える（-0.0 は 0）。
+Float の Range の `bsearch` が、Float の順と同じ順の整数で二分探索するのに使う。 -/
+def floatAsInt64 (d : Float.Model) : Int :=
+  let i : Int := (d.toBits &&& 0x7FFFFFFFFFFFFFFF).toNat
+  if Float.Model.lt d posZero then -i else i
+
+/-- `int64_as_double_to_num`（range.c）: `floatAsInt64` の逆。 -/
+def int64AsFloat (i : Int) : Float.Model :=
+  if i < 0 then -(Float.Model.ofBits (UInt64.ofNat (-i).toNat)) else Float.Model.ofBits (UInt64.ofNat i.toNat)
+
+/-- Float の Range の `bsearch` の端（`rb_Float` してから `double_as_int64`。書かれていない端は、始まりなら -∞、終わりなら +∞）。 -/
+def floatAsInt64E (v : Value) (low : Bool) : Except Error Value :=
+  match v with
+  | .float d => if d.isNaN then .error (.outOfModel "Range#bsearch with a NaN end") else .ok (.int (floatAsInt64 d))
+  | .int n => .ok (.int (floatAsInt64 (intToFloat n)))
+  | .nil =>
+    let inf := Float.Model.ofBits posInfBits
+    .ok (.int (floatAsInt64 (if low then -inf else inf)))
+  | _ => .error (.outOfModel "Range#bsearch of a Float Range with an end that is not a number")
 
 /-- `evalSend` の残り。StopIteration の `result` と、`next` が使う内部のメソッド。ほかは意味論の対象外。
 `evalSend` の `match` に場合を足すと、その展開が重くなるので分けた。 -/
@@ -3621,6 +3753,9 @@ def evalSendMore (mode : IntMode) : Value → String → List Value → Except E
   | .nil, "%rat_rationalize", [.int n, .int d, e] => ratRationalizeEpsE mode n d e
   | .nil, "%time_utc", vs => timeUtcE vs
   | .nil, "%time", .str g :: t :: args => timeSend mode g t args
+  -- docs/decisions/2026-12-20-semantics-fixes-0-2-0.md: Float の Range の `bsearch`（`rangeBsearchE`）が使う
+  | .nil, "%f_to_i64", [v, .bool low] => floatAsInt64E v low
+  | .nil, "%i64_to_f", [.int i] => .ok (.float (int64AsFloat i))
   -- `"iteration reached an end".%stop_iteration(r)` は、`result` が r の StopIteration を起こす（Enumerator#next の内部）
   | .str m, "%stop_iteration", [r] => .error (.exc "StopIteration" m r)
   -- docs/decisions/2026-12-04-arith-seq.md: Range の端と、端を含まないか
@@ -5735,6 +5870,7 @@ def hashLitO (vs : List Value) (st : St) : Outcome Value :=
 def hashKeyInspect : Value → String
   | .str s => "\"" ++ s ++ "\""
   | .sym s => ":" ++ s
+  | .nil => "nil"
   | v => v.toS
 
 /-- `each` の間に新しいキーを足したとき（CRuby も Spinel も同じ。2026-12-01 に確認）。 -/
@@ -8836,44 +8972,93 @@ def truncHalfE : Expr :=
     (.neg (.binop .div (.neg (.binop .add (.var enumL) (.var enumN))) (.int 2)))
     (.binop .div (.binop .add (.var enumL) (.var enumN)) (.int 2))
 
-/-- Integer の Range の `bsearch`（CRuby 4.0.4 の `range_bsearch`）: `%l` を始まり - 1、`%n` を終わり（含むなら + 1）にして、
-`%l + 1 < %n` のあいだ真ん中 `%k` をブロックに渡す。真ん中は、両端が fixnum（`|x| < 2^62`）なら `BSEARCH_FIXNUM`（`%l` と `%n` の符号が
-同じなら `%l + (%n - %l) / 2`、違えば `(%l + %n) / 2` を 0 の向きに丸めたもの）、そうでなければ `bsearch_integer_range`（`(%n + %l).div(2)`）。
-ブロックの値（`BSEARCH_CHECK`）が 0（Integer、または `<=> 0` が 0 の Float）なら真ん中を返す。true なら真ん中を覚えて左へ、false・nil なら
-右へ、Integer・Float は符号で決める（負なら左）。Float の `<=> 0` が nil なら ArgumentError、ほかの値は TypeError。最後に覚えた真ん中
-（なければ nil）を返す。 -/
-def rangeBsearchE : Expr :=
-  let fix (e : Expr) : Expr := .andOp (.binop .ge e (.int (-(2 ^ 62)))) (.binop .lt e (.int (2 ^ 62)))
+/-- `BSEARCH_CHECK(val)`（CRuby 4.0.4 の range.c）: ブロックに `val` を渡す。値が 0（Integer、または `<=> 0` が 0 の Float）なら
+`val` を `%r` に入れてループを抜ける。true なら `val` を `%r` に覚えて左へ（`%s` を真）、false・nil なら右へ、Integer・Float は
+符号で決める（負なら左）。Float の `<=> 0` が nil なら ArgumentError、ほかの値は TypeError。 -/
+def bsearchCheckE (val : Expr) : Expr :=
   let goLeft : Expr := .assign enumS (.bool true)
   let goRight : Expr := .assign enumS (.bool false)
-  let found : Expr := .seq (.assign enumR (.var enumK)) (.brk .nil)
-  .seq (.assign enumL (.send .self "begin" [])) (.seq (.assign enumN (.send .self "end" []))
-    (.seq (.assign enumW (.andOp (fix (.var enumL)) (fix (.var enumN))))
-    (.seq (.ite (.send .self "exclude_end?" []) .nil (.assign enumN (.binop .add (.var enumN) (.int 1))))
-    (.seq (.assign enumL (.binop .sub (.var enumL) (.int 1)))
-    (.seq (.assign enumR .nil)
-      (.seq (.whileLoop
-          (.seq (.assign enumK
-              (.ite (.var enumW)
-                (.ite (.binop .eq (.binop .lt (.var enumN) (.int 0)) (.binop .lt (.var enumL) (.int 0)))
-                  (.binop .add (.var enumL) (.binop .div (.binop .sub (.var enumN) (.var enumL)) (.int 2)))
-                  truncHalfE)
-                (.binop .div (.binop .add (.var enumN) (.var enumL)) (.int 2))))
-            (.ite (.var enumW) (.binop .lt (.binop .add (.var enumL) (.int 1)) (.var enumN)) (.binop .lt (.var enumL) (.var enumK))))
-          (.seq (.assign enumY (.yield [.var enumK]))
-            (.seq
-              (.ite (.isA (.var enumY) "Integer")
-                (.ite (.binop .eq (.var enumY) (.int 0)) found (.assign enumS (.binop .lt (.var enumY) (.int 0))))
-                (.ite (.isA (.var enumY) "TrueClass") (.seq (.assign enumR (.var enumK)) goLeft)
-                  (.ite (.notOp (.var enumY)) goRight
-                    (.ite (.isA (.var enumY) "Float")
-                      (cmpChkE "Range" (.var enumY) (.int 0) (.str "Float")
-                        (.ite (.binop .eq (.var cmpVar) (.int 0)) found
-                          (.ite (.binop .gt (.var cmpVar) (.int 0)) goRight goLeft)))
-                      (.raiseC "TypeError" (.interp [.str "wrong argument type ", cmpClassE "Range" (.var enumY),
-                        .str " (must be numeric, true, false or nil)"]))))))
-              (.ite (.var enumS) (.assign enumN (.var enumK)) (.assign enumL (.var enumK))))))
-        (.var enumR)))))))
+  let found : Expr := .seq (.assign enumR val) (.brk .nil)
+  .seq (.assign enumY (.yield [val]))
+    (.ite (.isA (.var enumY) "Integer")
+      (.ite (.binop .eq (.var enumY) (.int 0)) found (.assign enumS (.binop .lt (.var enumY) (.int 0))))
+      (.ite (.isA (.var enumY) "TrueClass") (.seq (.assign enumR val) goLeft)
+        (.ite (.notOp (.var enumY)) goRight
+          (.ite (.isA (.var enumY) "Float")
+            (cmpChkE "Range" (.var enumY) (.int 0) (.str "Float")
+              (.ite (.binop .eq (.var cmpVar) (.int 0)) found
+                (.ite (.binop .gt (.var cmpVar) (.int 0)) goRight goLeft)))
+            (.raiseC "TypeError" (.interp [.str "wrong argument type ", cmpClassE "Range" (.var enumY),
+              .str " (must be numeric, true, false or nil)"]))))))
+
+/-- `BSEARCH`（range.c。C の long の計算）: `%l` は始まりの1つ手前、`%n` は終わりの1つ先。`%l + 1 < %n` のあいだ、真ん中 `%k`
+（`%l` と `%n` の符号が同じなら `%l + (%n - %l) / 2`、違えば `(%l + %n) / 2` を 0 の向きに丸めたもの）を `conv` で値 `%x` にして
+`bsearchCheckE` に渡し、左なら `%n`、右なら `%l` を `%k` にする。 -/
+def bsearchLongE (conv : Expr → Expr) : Expr :=
+  .whileLoop (.binop .lt (.binop .add (.var enumL) (.int 1)) (.var enumN))
+    (.seq (.assign enumK
+        (.ite (.binop .eq (.binop .lt (.var enumN) (.int 0)) (.binop .lt (.var enumL) (.int 0)))
+          (.binop .add (.var enumL) (.binop .div (.binop .sub (.var enumN) (.var enumL)) (.int 2)))
+          truncHalfE))
+      (.seq (.assign enumX (conv (.var enumK)))
+        (.seq (bsearchCheckE (.var enumX))
+          (.ite (.var enumS) (.assign enumN (.var enumK)) (.assign enumL (.var enumK))))))
+
+/-- `bsearch_integer_range`（range.c）: 真ん中は `(%n + %l).div(2)`、`%l < %k` のあいだ。覚えた値 `%r` は nil から。 -/
+def bsearchBigE : Expr :=
+  .seq (.assign enumR .nil)
+    (.whileLoop
+      (.seq (.assign enumK (.binop .div (.binop .add (.var enumN) (.var enumL)) (.int 2))) (.binop .lt (.var enumL) (.var enumK)))
+      (.seq (bsearchCheckE (.var enumK)) (.ite (.var enumS) (.assign enumN (.var enumK)) (.assign enumL (.var enumK)))))
+
+/-- 両端が Integer の `%l`・`%n` の探索: 両端が fixnum（`|x| < 2^62`）なら `BSEARCH_FIXNUM`、そうでなければ `bsearch_integer_range`。
+どちらも、終わりを含むなら `%n` に 1 を足し、`%l` から 1 を引いてから探す。 -/
+def bsearchIntE (excl : Expr) : Expr :=
+  let fix (e : Expr) : Expr := .andOp (.binop .ge e (.int (-(2 ^ 62)))) (.binop .lt e (.int (2 ^ 62)))
+  .seq (.assign enumW (.andOp (fix (.var enumL)) (fix (.var enumN))))
+    (.seq (.ite excl .nil (.assign enumN (.binop .add (.var enumN) (.int 1))))
+      (.seq (.assign enumL (.binop .sub (.var enumL) (.int 1)))
+        (.ite (.var enumW) (bsearchLongE id) bsearchBigE)))
+
+/-- 終わりのない Integer の Range（`%l` が始まり）: `%l + %j`（`%j` は 1, 2, 4, …）を調べ、左へ進むことになったら
+`%l`〜そこ（含む）を `bsearchIntE` で探す。そうでなければ `%l` をそこに進める。 -/
+def bsearchEndlessE : Expr :=
+  .seq (.assign enumJ (.int 1))
+    (.whileLoop (.bool true)
+      (.seq (.assign enumK (.binop .add (.var enumL) (.var enumJ)))
+        (.seq (bsearchCheckE (.var enumK))
+          (.seq (.ite (.var enumS) (.seq (.assign enumN (.var enumK)) (.seq (bsearchIntE (.bool false)) (.brk .nil))) .nil)
+            (.seq (.assign enumJ (.binop .mul (.var enumJ) (.int 2))) (.assign enumL (.var enumK)))))))
+
+/-- 始まりのない Integer の Range（`%n` が終わり）: `%n + %j`（`%j` は -1, -2, -4, …）を調べ、右へ進むことになったら
+そこ〜`%n`（含む）を `bsearchIntE` で探す。そうでなければ `%n` をそこに戻す。 -/
+def bsearchBeginlessE : Expr :=
+  .seq (.assign enumJ (.int (-1)))
+    (.whileLoop (.bool true)
+      (.seq (.assign enumK (.binop .add (.var enumN) (.var enumJ)))
+        (.seq (bsearchCheckE (.var enumK))
+          (.seq (.ite (.var enumS) .nil (.seq (.assign enumL (.var enumK)) (.seq (bsearchIntE (.bool false)) (.brk .nil))))
+            (.seq (.assign enumJ (.binop .mul (.var enumJ) (.int 2))) (.assign enumN (.var enumK)))))))
+
+/-- Range の `bsearch`（CRuby 4.0.4 の `range_bsearch`）。両端が Integer なら `bsearchIntE`。端の一方が Float なら、端を
+`double_as_int64`（書かれていない端は ∓無限大）で int64 にして `BSEARCH` し、真ん中を `int64_as_double_to_num` で Float に戻して
+ブロックに渡す（`%f_to_i64`・`%i64_to_f`）。始まりが Integer で終わりがなければ `bsearchEndlessE`、その逆は `bsearchBeginlessE`。
+ほかは TypeError。最後に覚えた値（なければ nil）を返す。 -/
+def rangeBsearchE : Expr :=
+  let excl : Expr := .send .self "exclude_end?" []
+  .seq (.assign enumR .nil) (.seq (.assign enumL (.send .self "begin" [])) (.seq (.assign enumN (.send .self "end" []))
+    (.seq
+      (.ite (.andOp (.isA (.var enumL) "Integer") (.isA (.var enumN) "Integer")) (bsearchIntE excl)
+        (.ite (.orOp (.isA (.var enumL) "Float") (.isA (.var enumN) "Float"))
+          (.seq (.assign enumL (.send .nil "%f_to_i64" [.var enumL, .bool true]))
+            (.seq (.assign enumN (.send .nil "%f_to_i64" [.var enumN, .bool false]))
+              (.seq (.ite excl .nil (.assign enumN (.binop .add (.var enumN) (.int 1))))
+                (.seq (.assign enumL (.binop .sub (.var enumL) (.int 1)))
+                  (bsearchLongE (fun k => .send .nil "%i64_to_f" [k]))))))
+          (.ite (.andOp (.isA (.var enumL) "Integer") (.isA (.var enumN) "NilClass")) bsearchEndlessE
+            (.ite (.andOp (.isA (.var enumL) "NilClass") (.isA (.var enumN) "Integer")) bsearchBeginlessE
+              (.raiseC "TypeError" (.interp [.str "can't do binary search for ", cmpClassE "Range" (.var enumL)]))))))
+      (.var enumR))))
 
 /-- ブロックつきの `min`・`max`（Enumerable の `min_ii`・`max_ii`）: 最初の要素を `%r` に入れ、次からは `yield(%x, %r)` を
 `rb_cmpint` で符号にして `op` と 0 を比べ、成り立てば入れ替える。ブロックの値が nil なら ArgumentError（`rb_cmperr(%x, %r)`）。
@@ -13364,12 +13549,16 @@ where
     | .nil => .ok .nil
     | .str s => evalStr s
 
-/-- `pat === v`。Integer と String のリテラルは `==` の別名、Range は `Range#===`（`cover?`）。 -/
+/-- `pat === v`。Integer と String のリテラルは `==` の別名、Range は `Range#===`（`cover?`）。Integer のリテラルと
+Rational・Complex の値は `numObjEq?`（CRuby は `v == pat`）。 -/
 def caseEq (mode : IntMode) (pv v : Value) : Except Error Value :=
   match pv with
   | .range a b x => (rangeCover a b x v).map .bool
   | .frange a b x => (frangeCover a b x v).map .bool
-  | _ => evalBinOp mode .eq pv v
+  | _ =>
+    match v with
+    | .obj _ _ => (numObjEq? mode pv v).getD (evalBinOp mode .eq pv v)
+    | _ => evalBinOp mode .eq pv v
 
 /-- パターンを左から順に評価し、`pat === v`（`caseEq`）を調べる。どれかが合えば true。 -/
 def patsMatch (mode : IntMode) (v : Value) : List CasePat → Except Error Bool

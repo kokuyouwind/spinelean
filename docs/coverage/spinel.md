@@ -4,11 +4,11 @@
 
 | 分類 | 件数 | 割合 |
 | --- | ---: | ---: |
-| 一致 | 1688 | 19.7% |
-| 不一致 | 18 | 0.2% |
+| 一致 | 1703 | 19.8% |
+| 不一致 | 0 | 0.0% |
 | 仕様差 | 3 | 0.0% |
 | fuel 切れ | 14 | 0.2% |
-| 意味論の対象外 | 679 | 7.9% |
+| 意味論の対象外 | 682 | 7.9% |
 | 読めない | 6186 | 72.0% |
 | 合計 | 8588 | 100.0% |
 
@@ -57,24 +57,3 @@
 - masgn_boxed_ivar_slot_mismatch.rb: Spinel が型をつけたインスタンス変数に別の種類の値を入れると TypeError（CRuby は入れる）
 - rbs_array_seed_box_violation.rb: Spinel 固有と印のあるテスト: the annotations are false; Spinel checks an Array
 - typed_hash_store_refuses_foreign_kind.rb: Spinel が型をつけた Hash に別の種類のキー・値を入れると TypeError（CRuby は入れる）
-
-## 不一致（意味論の誤りの候補。18 件のうち先頭 30 件）
-
-- celled_op_assign_types.rb
-- float_rational_arith.rb
-- hoisted_read_after_nil_store.rb
-- int_case_eq_rational.rb
-- int_hash_nil_key_lookup.rb
-- int_hash_opw_foreign_key.rb
-- integer_rational_complex_ops.rb
-- issue_2918.rb
-- issue_3067.rb
-- issue_3298.rb
-- issue_3306_shared_strarray_insert_delete_at.rb
-- issue_3326_seeded_strarray_clear.rb
-- range_boxed_step_bsearch.rb
-- range_bsearch_beginless_endless.rb
-- range_bsearch_beginless_endless_int32.rb
-- range_bsearch_float.rb
-- rational_opassign_and_destructured_range.rb
-- time_operator_assignment.rb

@@ -31,20 +31,17 @@ New specifications in `lean/SpinelSem/Specs/`: `Observable` (Spinel's `packages/
 ### Fixes
 
 - `spinelean check` (and `make coverage`) no longer crashes on `super(k: v)`. It now reports the keyword argument as outside the subset.
+- The 18 mismatches that `make coverage` found on 2026-12-19, where CRuby and Spinel agreed but the semantics did not. After these fixes, `make coverage` finds no program in Spinel's test suite or in CRuby's `bootstraptest` whose result in the semantics differs from the expected output. Three of the programs left are outside the semantics instead (passing a Proc with `&` to a built-in method, a Complex exponent, and `nil.step`).
+  - Integer and Float methods given a Rational or Complex: `===` (also in `case`/`when`), `**`, `fdiv`, and `div`.
+  - Operator assignment (`t += x`) on Rational, Complex, Set, and Time values.
+  - `Range#bsearch` on Float ranges (it now searches the doubles in order, as CRuby does) and on beginless and endless Integer ranges.
+  - `Time#+` and `Time#-` with a Float that is a whole number of nanoseconds.
+  - The message of `NoMethodError` on `nil`, `true`, and `false` (`undefined method '+' for nil`), and of `KeyError` for a `nil` key.
+  - `make coverage` now ignores a carriage return at the end of a line, as Spinel's own test runner does.
 
 ### Documentation
 
 - The getting-started guide and the roadmap list what is newly writable and what is still missing, as of this release. The README shows refreshed `make coverage` counts.
-
-### Known issues
-
-`make coverage` on 2026-12-19 found 18 programs in Spinel's test suite where CRuby and Spinel agree but the semantics gives a different result. A theorem about code that uses these features describes the semantics, not CRuby. `spinelean verify` (and `bin/spinelean run`) runs your program on CRuby, Spinel, and the semantics and reports such a mismatch. The cases are:
-
-- Rational and Complex arithmetic and coercion with Integer and Float (for example `Integer === Rational`, Rational operator assignment, and `Complex` results), where the semantics raises `NoMethodError` or `TypeError`, or returns the wrong value.
-- `Range#bsearch` on Float ranges and on beginless or endless ranges.
-- `Time` with operator assignment (`t += n`).
-- The message of `NoMethodError` on `nil` (`for an instance of NilClass` instead of CRuby 4.0's `for nil`) and of `KeyError` for a `nil` key.
-- Three programs that match CRuby in CRuby mode but not Spinel in Spinel mode (`issue_3298`, `issue_3306`, and `issue_3326` in Spinel's tests; arrays of mutable Strings).
 
 ## 0.1.0 (2026-12-16)
 
