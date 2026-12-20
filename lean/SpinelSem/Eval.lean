@@ -3321,6 +3321,17 @@ def strToF (s : String) : Except Error Value :=
 意味論の対象外。 -/
 def strNumNames : List String := ["hex", "oct", "to_i", "sum", "to_f", "to_r", "to_c"]
 
+
+/-- Spinel モードの `String#to_c` で CRuby と同じ値になる文字列か（docs/decisions/2026-12-20-stringio-utf8.md）: 数字・符号・`i`・空白の
+並びの後ろが、終わりか、CRuby・Spinel のどちらの読み方でも数を続けない文字（`_ . / e E I j J @` でない）。CRuby の `parse_comp` も
+Spinel の `sp_str_to_c` も前から読んでその文字の手前で止まるので、並びだけの文字列と同じ値になる（並びだけの文字列は CRuby と
+Spinel で同じに読む）。 -/
+def strToCSpinelOk (cs : List Char) : Bool :=
+  let pre := cs.takeWhile (fun c => compDigit c || c = '+' || c = '-' || c = 'i' || ratSpace c)
+  match cs.drop pre.length with
+  | [] => true
+  | c :: _ => !(['_', '.', '/', 'e', 'E', 'I', 'j', 'J', '@'].contains c)
+
 /-- `hex`・`oct`・`to_i(base)`・`sum`（bignum.c の `rb_int_parse_cstr`、string.c の `rb_str_sum`）。 -/
 def strNumSend (mode : IntMode) (s : String) (f : String) (vs : List Value) : Except Error Value :=
   if !isAscii s then .error (.outOfModel s!"String#{f} of a string with a non-ASCII character")
@@ -3365,9 +3376,9 @@ def strNumSend (mode : IntMode) (s : String) (f : String) (vs : List Value) : Ex
       match mode, re, im with
       | .cruby, _, _ => .ok v
       | .spinel, .int a, .int b =>
-        if cs.all (fun c => compDigit c || c = '+' || c = '-' || c = 'i' || ratSpace c) ∧ inInt64 a ∧ inInt64 b then .ok v
-        else .error (.outOfModel "String#to_c in Spinel mode of a string other than digits, signs, i and spaces")
-      | .spinel, _, _ => .error (.outOfModel "String#to_c in Spinel mode of a string other than digits, signs, i and spaces")
+        if strToCSpinelOk cs ∧ inInt64 a ∧ inInt64 b then .ok v
+        else .error (.outOfModel "String#to_c in Spinel mode of a string whose leading digits, signs, i and spaces go on with one of _ . / e E I j J @")
+      | .spinel, _, _ => .error (.outOfModel "String#to_c in Spinel mode of a string whose leading digits, signs, i and spaces go on with one of _ . / e E I j J @")
     | .zeroDiv => .error (.exc "ZeroDivisionError" "divided by 0")
     | .oom => .error (.outOfModel "String#to_c of a polar form")
   | f, vs => evalUnary (.str s) f vs
@@ -7675,8 +7686,8 @@ def lazyEE : Expr :=
        .ite (.isA (.send .self "[]" [.int 1]) "NilClass")
          (.seq (.assign enumS (.send .self "[]" [.int 0]))
            (.ite (.isA (.var enumS) "Enumerator") (lazyMkE (.send (.var enumS) "%two" []))
-             (.ite (.orOp (.isA (.var enumS) "Array") (.orOp (.isA (.var enumS) "Range") (.orOp (.isA (.var enumS) "Hash") (.orOp (.isA (.var enumS) "Set") (.isA (.var enumS) "Struct"))))) mk
-               (outOfModelE "lazy on a receiver other than an Array, a Range, a Hash, a Set, a Struct or an Enumerator"))))
+             (.ite (.orOp (.isA (.var enumS) "Array") (.orOp (.isA (.var enumS) "Range") (.orOp (.isA (.var enumS) "Hash") (.orOp (.isA (.var enumS) "Set") (.orOp (.isA (.var enumS) "Struct") (.isA (.var enumS) "StringIO")))))) mk
+               (outOfModelE "lazy on a receiver other than an Array, a Range, a Hash, a Set, a Struct, a StringIO or an Enumerator"))))
          (lazyMkE prevTwo)])
 
 /-- `x.min_by(n).to_a`（`max_by` も）を `harness/ast.rb` が読む内部の配列 `[x, n, nil].%by_n_to_a`（`max_by` は `[x, n, :max_by]`）。
@@ -10233,57 +10244,92 @@ def ratCpxTable : Methods :=
 インスタンス変数は中身の String `@s`（`StringIO.new(s)` の s そのもの。書くと s も変わる）、読み書きする位置 `@pos`（バイト）、
 `gets` で数える行番号 `@lineno`、閉じたか `@closed`。
 
-- 読み書きは中身が ASCII だけのとき（バイトの位置と文字の位置が同じ）。ほかは意味論の対象外
+- 位置はバイトで数え、読むのは `@s.byteslice`（docs/decisions/2026-12-20-stringio-utf8.md）。中身は ASCII だけか正しい UTF-8 の
+  String のとき（壊れた UTF-8・ASCII-8BIT の中身は意味論の対象外）
 - 書くのは `@s.replace(...)` で中身を置き換える。`@s` が書き換えのない値 `.str`（リテラル）なら `replace` が意味論の対象外にする
   （CRuby 4.0 のリテラルは chilled で書けるが、Spinel は凍結していて IOError）
 - 閉じた StringIO の読み書きは意味論の対象外（CRuby は IOError、Spinel は読める）
-- `read(n)` の値は CRuby では ASCII-8BIT だが、意味論の文字列はエンコーディングを持たない（中身は同じで、`==` も同じ） -/
+- `read(n)` の値は CRuby では ASCII-8BIT。ASCII だけなら意味論は `.str` のまま（`==`・表示は同じで、ASCII だけの String の `encoding` は
+  意味論の対象外）、ほかは `b` で ASCII-8BIT のバイト列の String にする -/
 
 def sioS : Expr := .ivar "@s"
 def sioPos : Expr := .ivar "@pos"
-def sioLen : Expr := .send sioS "size" []
+def sioLen : Expr := .send sioS "bytesize" []
 def sioM (f : String) (ps : List String) (ds : List Expr) (body : Expr) : MethodDef := enumMethod "StringIO" f ps ds body
 /-- 可変長引数 `*%r` のメソッド。 -/
 def sioRestM (f : String) (body : Expr) : MethodDef := { sioM f [] [] body with rest := some enumR }
 /-- 閉じていなければ `e`。 -/
 def sioOpenE (f : String) (e : Expr) : Expr :=
   .ite (.ivar "@closed") (outOfModelE s!"StringIO#{f} on a closed StringIO (IOError)") e
-/-- 閉じていなくて、中身が ASCII だけなら `e`。 -/
+/-- `x` が ASCII だけか、正しい UTF-8 の String か（ASCII だけの String の `encoding` は意味論の対象外なので先に見る）。 -/
+def sioUtf8E (x : Expr) : Expr :=
+  .orOp (.send x "ascii_only?" [])
+    (.andOp (.send x "valid_encoding?" []) (.binop .eq (.send (.send x "encoding" []) "name" []) (.str "UTF-8")))
+/-- 閉じていなくて、中身が ASCII だけか正しい UTF-8 なら `e`。 -/
 def sioOkE (f : String) (e : Expr) : Expr :=
-  sioOpenE f (.ite (.send sioS "ascii_only?" []) e (outOfModelE s!"StringIO#{f} with non-ASCII contents"))
+  sioOpenE f (.ite (sioUtf8E sioS) e (outOfModelE s!"StringIO#{f} with contents other than valid UTF-8"))
 /-- 位置が終わりか、終わりより後か。 -/
 def sioEofE : Expr := .binop .ge sioPos sioLen
-/-- 位置から `n` 文字を読んで位置を進め、読んだ String を返す（`%r` を使う）。 -/
+/-- 位置から `n` バイトを読んで位置を進め、読んだ String を返す（`%r` を使う）。文字の途中で切れば壊れた UTF-8 の String。 -/
 def sioTakeE (n : Expr) : Expr :=
-  .seq (.assign enumR (.send sioS "[]" [sioPos, n]))
-    (.seq (.ivarSet "@pos" (.binop .add sioPos (.send (.var enumR) "size" []))) (.var enumR))
+  .seq (.assign enumR (.send sioS "byteslice" [sioPos, n]))
+    (.seq (.ivarSet "@pos" (.binop .add sioPos (.send (.var enumR) "bytesize" []))) (.var enumR))
+/-- 位置から `n` バイトを読む（`sioTakeE`）。読んだものが壊れた UTF-8（位置が文字の途中）なら意味論の対象外: CRuby 4.0.4 の StringIO は
+中身の String が覚えている「正しい UTF-8」の印を切り出したものにも写すので、`valid_encoding?` が true になり `size` なども
+文字の数え方が変わる（Spinel はまた別の数を返す）。 -/
+def sioTakeOkE (n : Expr) : Expr :=
+  .seq (sioTakeE n) (.ite (.send (.var enumR) "valid_encoding?" []) (.var enumR)
+    (outOfModelE "StringIO reading from the middle of a character (CRuby marks the result as valid UTF-8)"))
+/-- `read(n)`: `sioTakeE` の値を、ASCII だけでなければ ASCII-8BIT にする（ASCII-8BIT はどのバイトも正しい）。 -/
+def sioTakeBinE (n : Expr) : Expr :=
+  .seq (.assign enumR (sioTakeE n)) (.ite (.send (.var enumR) "ascii_only?" []) (.var enumR) (.send (.var enumR) "b" []))
+/-- 位置の1文字（`getc`。CRuby の `rb_enc_mbclen`）: 位置から始まる正しい UTF-8 の1文字、なければ1バイト（`%r`・`%p` を使う）。 -/
+def sioCharE : Expr :=
+  let one (k : Nat) : Expr := .send sioS "byteslice" [sioPos, .int k]
+  let isChar (k : Nat) : Expr :=
+    .andOp (.send (one k) "valid_encoding?" []) (.binop .eq (.send (one k) "size" []) (.int 1))
+  .seq (.assign enumP (.ite (isChar 1) (.int 1) (.ite (isChar 2) (.int 2) (.ite (isChar 3) (.int 3)
+      (.ite (isChar 4) (.int 4) (.int 1))))))
+    (sioTakeOkE (.var enumP))
 /-- 位置から終わりまで。 -/
-def sioRestE : Expr := sioTakeE (.binop .sub sioLen sioPos)
+def sioRestE : Expr := sioTakeOkE (.binop .sub sioLen sioPos)
 /-- 区切り `sep`（空でない String か nil）の検査。空の String（段落の区切り）・Integer（長さの上限）などは意味論の対象外。 -/
 def sioSepE (f : String) (sep : Expr) (e : Expr) : Expr :=
   .ite (.orOp (.isA sep "NilClass") (.andOp (.isA sep "String") (.notOp (.send sep "empty?" [])))) e
     (outOfModelE s!"StringIO#{f} with a separator other than a non-empty String or nil")
-/-- `gets(sep)` の本体: 終わりなら nil。そうでなければ行番号を1つ増やし、区切りまで（なければ終わりまで）を読む（`%i` を使う）。 -/
+/-- `gets(sep)` の本体: 終わりなら nil。そうでなければ行番号を1つ増やし、区切りまで（なければ終わりまで）を読む（`%i`・`%q` を使う）。
+区切りは位置から後ろの String `%q` の中を文字で探す（正しい UTF-8 なら、バイトで探しても文字の境目でしか当たらない）。位置が
+文字の途中なら意味論の対象外（`sioTakeOkE`）。 -/
 def sioGetsE (sep : Expr) : Expr :=
   .ite sioEofE .nil
     (.seq (.ivarSet "@lineno" (.binop .add (.ivar "@lineno") (.int 1)))
       (.ite (.isA sep "NilClass") sioRestE
-        (.seq (.assign enumI (.send sioS "index" [sep, sioPos]))
-          (.ite (.isA (.var enumI) "NilClass") sioRestE
-            (sioTakeE (.binop .sub (.binop .add (.var enumI) (.send sep "size" [])) sioPos))))))
+        (.seq (.assign enumQ (.send sioS "byteslice" [sioPos, .binop .sub sioLen sioPos]))
+          (.ite (.notOp (sioUtf8E (.var enumQ)))
+            (outOfModelE "StringIO reading from the middle of a character (CRuby marks the result as valid UTF-8)")
+            (.seq (.assign enumI (.send (.var enumQ) "index" [sep]))
+              (.ite (.isA (.var enumI) "NilClass") sioRestE
+                (sioTakeE (.send (.send (.var enumQ) "[]" [.int 0, .binop .add (.var enumI) (.send sep "size" [])])
+                  "bytesize" []))))))))
 /-- 終わりなら EOFError、そうでなければ `e`（`readline`・`readchar`・`readbyte`）。 -/
 def sioEofErrE (e : Expr) : Expr := .ite sioEofE (.raiseC "EOFError" (.str "end of file reached")) e
 /-- `getbyte` の本体（`%r` を使う）。 -/
 def sioByteE : Expr :=
   .seq (.assign enumR (.send sioS "getbyte" [sioPos])) (.seq (.ivarSet "@pos" (.binop .add sioPos (.int 1))) (.var enumR))
 /-- 位置に String `%s` を書いて、書いたバイト数を返す。位置が終わりより後なら、間を `"\0"` で埋める。
-空の String は何もしない（CRuby の `strio_write` は長さ 0 なら埋めずに 0 を返す）。 -/
+空の String は何もしない（CRuby の `strio_write` は長さ 0 なら埋めずに 0 を返す）。前 `%p` と後ろ `%q` はバイトで切る。書くものが
+ASCII だけか正しい UTF-8 で、前と後ろが文字の境目で切れるときだけ（ほかは中身が壊れた UTF-8 になるので意味論の対象外）。 -/
 def sioWriteSE : Expr :=
-  .ite (.send (.var enumS) "empty?" []) (.int 0) <| .seq (.ite (.binop .gt sioPos sioLen) (.send sioS "<<" [.binop .mul (.str "\x00") (.binop .sub sioPos sioLen)]) .nil)
+  .ite (.send (.var enumS) "empty?" []) (.int 0) <|
+  .ite (.notOp (sioUtf8E (.var enumS))) (outOfModelE "StringIO#write of a String other than valid UTF-8") <|
+  .seq (.ite (.binop .gt sioPos sioLen) (.send sioS "<<" [.binop .mul (.str "\x00") (.binop .sub sioPos sioLen)]) .nil)
     (.seq (.assign enumK (.binop .add sioPos (.send (.var enumS) "bytesize" [])))
-      (.seq (.send sioS "replace" [.binop .add (.binop .add (.send sioS "[]" [.int 0, sioPos]) (.var enumS))
-          (.ite (.binop .lt (.var enumK) sioLen) (.send sioS "[]" [.var enumK, .binop .sub sioLen (.var enumK)]) (.str ""))])
-        (.seq (.ivarSet "@pos" (.var enumK)) (.send (.var enumS) "bytesize" []))))
+      (.seq (.assign enumP (.send sioS "byteslice" [.int 0, sioPos]))
+        (.seq (.assign enumQ (.ite (.binop .lt (.var enumK) sioLen) (.send sioS "byteslice" [.var enumK, .binop .sub sioLen (.var enumK)]) (.str "")))
+          (.ite (.notOp (.andOp (.send (.var enumP) "valid_encoding?" []) (.send (.var enumQ) "valid_encoding?" [])))
+            (outOfModelE "StringIO#write in the middle of a character")
+            (.seq (.send sioS "replace" [.binop .add (.binop .add (.var enumP) (.var enumS)) (.var enumQ)])
+              (.seq (.ivarSet "@pos" (.var enumK)) (.send (.var enumS) "bytesize" [])))))))
 /-- 値 `e` を `to_s` にして書く（`write`・`print`・`<<`）。 -/
 def sioWriteE (f : String) (e : Expr) : Expr := sioOkE f (.seq (.assign enumS (.interp [e])) sioWriteSE)
 /-- `puts(*%r)` の書く文字列: 引数がなければ改行。配列は平らにして、要素ごとに `to_s` に改行で終わらなければ改行を足す
@@ -10298,6 +10344,17 @@ def sioSeekE (f : String) (n : Expr) (ret : Expr) : Expr :=
   .ite (.notOp (.isA n "Integer")) (outOfModelE s!"StringIO#{f} with a non-Integer")
     (.ite (.binop .lt n (.int 0)) (outOfModelE s!"StringIO#{f} with a negative position (Errno::EINVAL)")
       (.seq (.ivarSet "@pos" n) ret))
+/-- `seek(off, whence)`（CRuby 4.0.4 の `strio_seek`）: whence が 0（か nil）なら先頭から、1 なら今の位置から、2 なら終わりから `off`。
+`off` を先に調べ（Integer でなければ意味論の対象外）、閉じていれば IOError（意味論の対象外）、whence は Symbol なら TypeError、
+0・1・2 でない Integer は Errno::EINVAL（意味論の対象外）。 -/
+def sioSeekWhenceE : Expr :=
+  .ite (.notOp (.isA (.var cmpA) "Integer")) (outOfModelE "StringIO#seek with a non-Integer") <|
+  sioOpenE "seek" <|
+  .ite (.isA (.var cmpB) "Symbol") (.raiseC "TypeError" (.str "no implicit conversion of Symbol into Integer")) <|
+  .ite (.orOp (.isA (.var cmpB) "NilClass") (.binop .eq (.var cmpB) (.int 0))) (sioSeekE "seek" (.var cmpA) (.int 0)) <|
+  .ite (.binop .eq (.var cmpB) (.int 1)) (sioSeekE "seek" (.binop .add sioPos (.var cmpA)) (.int 0)) <|
+  .ite (.binop .eq (.var cmpB) (.int 2)) (sioSeekE "seek" (.binop .add sioLen (.var cmpA)) (.int 0))
+    (outOfModelE "StringIO#seek with a whence other than 0, 1, 2 or nil")
 /-- 区切りまでを順にブロックに渡す（`each_line`・`each`）。 -/
 def sioEachLineE (f : String) : Expr :=
   enumNeedBlockE f (sioSepE f (.var cmpA)
@@ -10320,19 +10377,19 @@ def sioMethods : Methods :=
        (.ite (.notOp (.isA (.var cmpA) "Integer")) (outOfModelE "StringIO#read with a non-Integer length")
          (.ite (.binop .lt (.var cmpA) (.int 0))
            (.raiseC "ArgumentError" (.interp [.str "negative length ", .var cmpA, .str " given"]))
-           (.ite (.binop .eq (.var cmpA) (.int 0)) (.str "") (.ite sioEofE .nil (sioTakeE (.var cmpA)))))))),
+           (.ite (.binop .eq (.var cmpA) (.int 0)) (.str "") (.ite sioEofE .nil (sioTakeBinE (.var cmpA)))))))),
    sioM "gets" [cmpA] [.str "\n"] (sioOkE "gets" (sioSepE "gets" (.var cmpA) (sioGetsE (.var cmpA)))),
    sioM "readline" [cmpA] [.str "\n"] (sioOkE "readline" (sioSepE "readline" (.var cmpA) (sioEofErrE (sioGetsE (.var cmpA))))),
    sioM "readlines" [cmpA] [.str "\n"] (sioOkE "readlines" (sioSepE "readlines" (.var cmpA)
      (.seq (.assign enumH (.arr [])) (.seq (.whileLoop (.notOp sioEofE) (enumPushE enumH (sioGetsE (.var cmpA)))) (.var enumH))))),
    sioM "each_line" [cmpA] [.str "\n"] (sioEachLineE "each_line"),
    sioM "each" [cmpA] [.str "\n"] (sioEachLineE "each"),
-   sioM "getc" [] [] (sioOkE "getc" (.ite sioEofE .nil (sioTakeE (.int 1)))),
-   sioM "readchar" [] [] (sioOkE "readchar" (sioEofErrE (sioTakeE (.int 1)))),
+   sioM "getc" [] [] (sioOkE "getc" (.ite sioEofE .nil sioCharE)),
+   sioM "readchar" [] [] (sioOkE "readchar" (sioEofErrE sioCharE)),
    sioM "getbyte" [] [] (sioOkE "getbyte" (.ite sioEofE .nil sioByteE)),
    sioM "readbyte" [] [] (sioOkE "readbyte" (sioEofErrE sioByteE)),
    sioM "each_char" [] [] (enumNeedBlockE "each_char"
-     (.seq (.whileLoop (.notOp sioEofE) (sioOkE "each_char" (.yield [sioTakeE (.int 1)]))) .self)),
+     (.seq (.whileLoop (.notOp sioEofE) (sioOkE "each_char" (.yield [sioCharE]))) .self)),
    sioM "each_byte" [] [] (enumNeedBlockE "each_byte"
      (.seq (.whileLoop (.notOp sioEofE) (sioOkE "each_byte" (.yield [sioByteE]))) .self)),
    sioM "eof?" [] [] (sioOpenE "eof?" sioEofE), sioM "eof" [] [] (sioOpenE "eof" sioEofE),
@@ -10356,13 +10413,16 @@ def sioMethods : Methods :=
    sioM "truncate" [cmpA] [] (sioOkE "truncate"
      (.ite (.notOp (.isA (.var cmpA) "Integer")) (outOfModelE "StringIO#truncate with a non-Integer")
        (.ite (.binop .lt (.var cmpA) (.int 0)) (outOfModelE "StringIO#truncate with a negative length (Errno::EINVAL)")
-         (.seq (.ite (.binop .lt (.var cmpA) sioLen) (.send sioS "replace" [.send sioS "[]" [.int 0, .var cmpA]])
+         (.seq (.ite (.binop .lt (.var cmpA) sioLen)
+             (.seq (.assign enumP (.send sioS "byteslice" [.int 0, .var cmpA]))
+               (.ite (.send (.var enumP) "valid_encoding?" []) (.send sioS "replace" [.var enumP])
+                 (outOfModelE "StringIO#truncate in the middle of a character")))
              (.send sioS "<<" [.binop .mul (.str "\x00") (.binop .sub (.var cmpA) sioLen)]))
            (.int 0))))),
    -- 位置と行番号
    sioM "pos" [] [] sioPos, sioM "tell" [] [] sioPos,
    sioM "pos=" [cmpA] [] (sioSeekE "pos=" (.var cmpA) (.var cmpA)),
-   sioM "seek" [cmpA] [] (sioSeekE "seek" (.var cmpA) (.int 0)),
+   sioM "seek" [cmpA, cmpB] [.int 0] sioSeekWhenceE,
    sioM "rewind" [] [] (.seq (.ivarSet "@pos" (.int 0)) (.seq (.ivarSet "@lineno" (.int 0)) (.int 0))),
    sioM "lineno" [] [] (.ivar "@lineno"),
    sioM "lineno=" [cmpA] [] (.ite (.notOp (.isA (.var cmpA) "Integer")) (outOfModelE "StringIO#lineno= with a non-Integer")
@@ -10381,7 +10441,10 @@ def sioTable : Methods :=
   sioMethods ++
     (enumerableMethods "StringIO" ++ enumMoreMethods "StringIO" false ++ enumZipMinmaxMethods "StringIO" ++
       enumSliceWhenMethods "StringIO" ++ enumExtraMethods "StringIO" ++
-      [enumMethod "StringIO" "cycle" [cmpA] [enumOptU] enumCycleE]).map (enumrWrapM "StringIO")
+      [enumMethod "StringIO" "cycle" [cmpA] [enumOptU] enumCycleE,
+       -- docs/decisions/2026-12-20-stringio-utf8.md
+       enumGrepM "StringIO" "grep" true (.send (.var cmpA) "===" [.var enumX]),
+       enumGrepM "StringIO" "grep_v" false (.send (.var cmpA) "===" [.var enumX])]).map (enumrWrapM "StringIO")
 
 /-! ### Mutex・Queue（docs/decisions/2026-12-17-mutex-queue.md）
 

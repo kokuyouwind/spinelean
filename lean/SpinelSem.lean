@@ -239,6 +239,7 @@ import SpinelSem.StrMiscOps
 import SpinelSem.StrQueryLemmas
 import SpinelSem.StrQueryOps
 import SpinelSem.StrSymCompareLemmas
+import SpinelSem.StrToCLemmas
 import SpinelSem.StrToCOps
 import SpinelSem.StrToROps
 import SpinelSem.StrUtf8Lemmas

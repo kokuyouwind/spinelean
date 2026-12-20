@@ -182,10 +182,11 @@ math-check: $(LEAN_DEP)
 time-check: $(LEAN_DEP)
 	$(CRUBY) harness/time_check.rb --seed 1 --count 150
 
-# StringIO のランダムな差分テスト（固定シードの軽い版。docs/decisions/2026-12-17-stringio.md）
+# StringIO のランダムな差分テスト（固定シードの軽い版。docs/decisions/2026-12-17-stringio.md。--utf8 は 2026-12-20-stringio-utf8.md）
 .PHONY: stringio-check
 stringio-check: $(LEAN_DEP)
 	$(CRUBY) harness/stringio_check.rb --seed 1 --count 200
+	$(CRUBY) harness/stringio_check.rb --seed 1 --count 200 --utf8
 
 # Complex の abs・arg、Float を部分にする Complex、Float の to_r・rationalize のランダムな差分テスト（固定シードの軽い版。docs/decisions/2026-12-16-complex-polar-float-rat.md）
 .PHONY: complex-more-check
