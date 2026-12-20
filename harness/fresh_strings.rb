@@ -108,7 +108,7 @@ module FreshStrings
 
     case n[:t]
     when "interp" then true
-    when "binop" then %w[+ *].include?(n[:op]) && (stringish?(n[:lhs]) || stringish?(n[:rhs]))
+    when "binop", "op_call" then %w[+ *].include?(n[:op]) && (stringish?(n[:lhs]) || stringish?(n[:rhs]))
     when "send" then n[:name] == "%format"
     else false
     end

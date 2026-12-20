@@ -2263,8 +2263,17 @@ module SpinelAst
   end
 
   # 複合代入の右辺の `lhs op rhs`
+  # 複合代入 `x op= e` の `x op e` も、二項演算の `x op e` と同じ形に読む（Rational・Time などを使うプログラムでは op_call）
   def op_apply(op, lhs, rhs)
-    SEND_OP_ASSIGN.include?(op) ? { t: "send", recv: lhs, name: op, args: [rhs] } : { t: "binop", op:, lhs:, rhs: }
+    SEND_OP_ASSIGN.include?(op) ? { t: "send", recv: lhs, name: op, args: [rhs] } : binop_node(op, lhs, rhs)
+  end
+
+  # 二項演算子の呼び出し。Comparable を include するクラスがあるプログラムでは比較の演算子を、Set・Time・Rational・Complex を
+  # 使うプログラムではそれぞれの演算子を、左辺のメソッドの呼び出し（op_call）に読む
+  def binop_node(op, lhs, rhs)
+    call = (@comparable && CMP_OPS.include?(op)) || ((@uses_set || @uses_time) && SET_OPS.include?(op)) ||
+           (@uses_num && NUM_OPS.include?(op))
+    { t: call ? "op_call" : "binop", op:, lhs:, rhs: }
   end
 
   def var_op_write(node)
@@ -3266,9 +3275,7 @@ module SpinelAst
       return { t: "send", recv: recv, name: "step", args: args }
     end
     if BINOPS.include?(name) && args.size == 1
-      # Comparable を include するクラスがあるプログラムでは、比較の演算子を左辺のメソッドの呼び出しとして読む
-      { t: (@comparable && CMP_OPS.include?(name)) || ((@uses_set || @uses_time) && SET_OPS.include?(name)) ||
-           (@uses_num && NUM_OPS.include?(name)) ? "op_call" : "binop", op: name, lhs: recv, rhs: args[0] }
+      binop_node(name, recv, args[0])
     elsif name == "-@" && args.empty?
       @uses_num ? { t: "send", recv: recv, name: "-@", args: [] } : { t: "neg", arg: recv }
     elsif name == "+@" && args.empty? &&

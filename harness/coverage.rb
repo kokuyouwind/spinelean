@@ -28,7 +28,8 @@ Encoding.default_external = Encoding::UTF_8
 require_relative "runners"
 require_relative "spinelean_hints"
 
-Case = Struct.new(:name, :source, :expected, :spec_diff, keyword_init: true)
+# strip_cr: 比べる前に、出力と期待する出力の行末の \r を落とす（Spinel の Makefile のテストと同じ比べ方。`sed 's/\r$//'`）
+Case = Struct.new(:name, :source, :expected, :spec_diff, :strip_cr, keyword_init: true)
 Outcome = Struct.new(:name, :kind, :reason, keyword_init: true)
 
 KINDS = {
@@ -58,7 +59,7 @@ module Corpus
       src = File.read(f)
       name = File.basename(f)
       not_cruby = src.b[/^# spinel: not-cruby\b.*$/n]&.force_encoding("UTF-8")&.sub(/\A# spinel: not-cruby( -- )?/, "Spinel 固有と印のあるテスト: ")
-      Case.new(name:, source: src, expected: File.read("#{f}.expected"), spec_diff: SPEC_DIFF[name] || not_cruby)
+      Case.new(name:, source: src, expected: File.read("#{f}.expected"), spec_diff: SPEC_DIFF[name] || not_cruby, strip_cr: true)
     end
     [cases, "Spinel のテスト（#{dir}）", "spinel", source_version(dir)]
   end
@@ -138,7 +139,8 @@ def classify(c, mode, fuel_timeout)
   when "LeanOutOfModel" then Outcome.new(name: c.name, kind: :out_of_model, reason: normalize(reason))
   when "LeanOutOfFuel" then Outcome.new(name: c.name, kind: :fuel, reason: "fuel 切れ")
   else
-    kind = out == c.expected ? :match : (c.spec_diff ? :spec_diff : :mismatch)
+    same = c.strip_cr ? out.b.gsub(/\r$/, "") == c.expected.b.gsub(/\r$/, "") : out == c.expected
+    kind = same ? :match : (c.spec_diff ? :spec_diff : :mismatch)
     Outcome.new(name: c.name, kind:, reason: kind == :spec_diff ? c.spec_diff : nil)
   end
 end

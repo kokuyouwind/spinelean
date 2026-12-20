@@ -179,10 +179,10 @@ Progress is tracked mechanically by `make coverage` against uncurated upstream t
 
 | Suite | Passing (Matching Semantics) | Mismatches | Total | Report |
 | --- | ---: | ---: | ---: | --- |
-| Spinel test suite (`2026.10.25`) | 1,688 (19.7%) | 18 | 8,588 | [`docs/coverage/spinel.md`](docs/coverage/spinel.md) (Japanese) |
+| Spinel test suite (`2026.10.25`) | 1,703 (19.8%) | 0 | 8,588 | [`docs/coverage/spinel.md`](docs/coverage/spinel.md) (Japanese) |
 | CRuby `bootstraptest` `assert_equal` (`v4.0.4`) | 534 (31.5%) | 0 | 1,694 | [`docs/coverage/bootstrap.md`](docs/coverage/bootstrap.md) (Japanese) |
 
-*(As of 2026-12-19. The 18 mismatches are semantics bugs found in this run, mostly in Rational and Complex arithmetic and `Range#bsearch`; see the known issues in [`CHANGELOG.md`](CHANGELOG.md).)*
+*(As of 2026-12-20.)*
 
 ## CLI Overview (`bin/spinelean`)
 

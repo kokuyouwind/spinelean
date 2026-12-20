@@ -2,7 +2,7 @@
 
 English | [日本語](roadmap.md)
 
-This is the plan as of 2026-12-19.
+This is the plan as of 2026-12-20.
 
 ## Goal
 
@@ -28,16 +28,13 @@ Spinel itself writes `builtins/*.rb` with this syntax, so it is in scope for cov
 
 ### Next additions
 
-We pick from the most common reasons a program cannot be read in `make coverage`. As of 2026-12-19, the most common are:
+We pick from the most common reasons a program cannot be read in `make coverage`. As of 2026-12-20, the most common are:
 
 - `class` (`x.class` and `e.class`), `equal?`, and `freeze`
 - `include` and other statements in a module body
 - Parameter forms: keyword arguments (including `**opts`), required parameters after a rest parameter, and multiple assignment with `*`
 - Global variables that Ruby predefines, such as `$!`, and Symbols that are not in identifier form (such as `:+`)
 - Outside input (`ARGV` and libraries loaded with `require`), which needs a design decision about passing it in as an argument
-
-This run also found 18 semantics bugs in Spinel's tests (CRuby and Spinel agree, and only the semantics differs; most are in Rational and Complex
-arithmetic and `Range#bsearch`). We fix those before adding new items.
 
 ## Demonstrations
 
