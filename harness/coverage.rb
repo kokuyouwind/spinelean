@@ -139,7 +139,7 @@ def classify(c, mode, fuel_timeout)
   when "LeanOutOfModel" then Outcome.new(name: c.name, kind: :out_of_model, reason: normalize(reason))
   when "LeanOutOfFuel" then Outcome.new(name: c.name, kind: :fuel, reason: "fuel 切れ")
   else
-    same = c.strip_cr ? out.gsub(/\r$/, "") == c.expected.gsub(/\r$/, "") : out == c.expected
+    same = c.strip_cr ? out.b.gsub(/\r$/, "") == c.expected.b.gsub(/\r$/, "") : out == c.expected
     kind = same ? :match : (c.spec_diff ? :spec_diff : :mismatch)
     Outcome.new(name: c.name, kind:, reason: kind == :spec_diff ? c.spec_diff : nil)
   end
