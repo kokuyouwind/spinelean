@@ -3646,8 +3646,15 @@ def timeSend (mode : IntMode) (g : String) (t : Value) (args : List Value) : Exc
     | "to_i", [] | "tv_sec", [] => .ok (.int (ns / TimeOps.nsPerSec))
     | "usec", [] | "tv_usec", [] => .ok (.int (p.nsec / 1000))
     | "nsec", [] | "tv_nsec", [] => .ok (.int p.nsec)
+    -- 秒の端数は Rational（docs/decisions/2026-12-20-array-keys.md。約分した分子・分母。`rb_time_subsec`・`time_to_r`）
     | "subsec", [] =>
-      if p.nsec = 0 then .ok (.int 0) else .error (.outOfModel "Time#subsec with a fractional second (a Rational)")
+      if p.nsec = 0 then .ok (.int 0)
+      else let g : Int := Int.gcd p.nsec TimeOps.nsPerSec; .ok (ratObj (p.nsec / g) (TimeOps.nsPerSec / g))
+    -- Spinel モードでは、Rational の分子・分母が 2^31 以上なら意味論の対象外（Rational を作るときの `%spinel_small` と同じ）
+    | "to_r", [] =>
+      let g : Int := Int.gcd ns TimeOps.nsPerSec
+      if mode = .spinel ∧ 2 ^ 31 ≤ (ns / g).natAbs then .error (.outOfModel "a Rational or Complex part this large in Spinel mode")
+      else .ok (ratObj (ns / g) (TimeOps.nsPerSec / g))
     | "to_f", [] => toFloat (ns / TimeOps.nsPerSec) p.nsec
     | "utc?", [] | "gmt?", [] => .ok (.bool utc)
     | "zone", [] => needUtc (.str "UTC")
@@ -4613,6 +4620,164 @@ where
     if isStr v && isStr w then .error (.outOfModel "== with the result of Marshal.dump whose bytes are not determined")
     else .ok false
 
+/-- Hash のキーや `eql?` で値の等しさで比べてよい Float: NaN でも -0.0 でもないもの。`Float.Model` はビットの並びなので、
+この範囲ではビットが等しいことと `eql?`（`rb_float_eql` は C の `==`）が一致し、`rb_dbl_hash` も値で決まる。-0.0 は 0.0 と `eql?`
+なのにビットが違い、NaN は同一性で比べる（`rb_eql` の先頭の `obj1 == obj2`）ので対象外にする。 -/
+def floatKeyOk (f : Float.Model) : Bool :=
+  match f.unpack with
+  | .notANumber => false
+  | .zero .negative => false
+  | _ => true
+
+/-- `keyNorm` で変わらず、ほかのキーと値の等しさで比べてよい Hash のキー: Integer と String（Symbol、nil・true・false、
+NaN でも -0.0 でもない Float も）。Hash が受けつけるキーは `hashKeyIn`（-0.0 と NaN も）。 -/
+def hashKeyOk : Value → Bool
+  | .int _ => true
+  | .str _ => true
+  | .sym _ => true
+  -- nil・true・false（`eql?` と `hash` が値で決まる。CRuby では特別な定数で、同一性で比べても値で比べても同じ）
+  | .nil => true
+  | .bool _ => true
+  -- NaN でも -0.0 でもない Float（`floatKeyOk`）
+  | .float f => floatKeyOk f
+  | _ => false
+
+/-- Hash のキーにできる値の種類: `hashKeyOk` と、どの Float も（-0.0 と NaN は `hashKeyIn` が表を見て決める）。 -/
+def hashKeyLike : Value → Bool
+  | .float _ => true
+  | v => hashKeyOk v
+
+-- Set をキーにする Hash の部品（docs/decisions/2026-12-14-set-rest.md。`hashSetKeyO`）。Hash の `==` などがキーを探すのにも使うので
+-- `eqH` より前に置く
+/-- 番地 `b` の Set の要素の表の番地（`@h`）。 -/
+def setHashAddr (h : Heap) (b : Nat) : Option Nat :=
+  match fieldsGet h b with
+  | some fs => match Env.lookup fs "@h" with
+    | .ref "Hash" c => some c
+    | _ => none
+  | none => none
+
+/-- 番地 `b` の Set の要素。どれも `hashKeyOk` のときだけ（要素を `eql?` で比べるのが値の等しさと同じになる）。 -/
+def setKeyElems (h : Heap) (b : Nat) : Option (List Value) :=
+  match setHashAddr h b with
+  | some c => match hashGet h c with
+    | some (es, _, _) => if es.all (fun p => hashKeyOk p.1) then some (es.map (·.1)) else none
+    | none => none
+  | none => none
+
+/-- 要素の集まりとして同じか（`Set#eql?`。要素はどれも `hashKeyOk` で、どちらにも重なりはない）。 -/
+def setSameElems (ks ks' : List Value) : Bool :=
+  ks.length == ks'.length && ks.all (fun k => (hashLookup (ks'.map (·, Value.nil)) k).isSome)
+
+/-- 要素 `ks` の Set と `eql?` で等しいキーの組を表から探す。表のキーが `hashKeyLike` か `setKeyElems` で読める Set でなければ none
+（等しいかを意味論で決めない）。 -/
+def setKeyFind (h : Heap) (ks : List Value) : List (Value × Value) → Option (Option (Value × Value))
+  | [] => some none
+  | (k, v) :: r =>
+    if hashKeyLike k then setKeyFind h ks r
+    else match k with
+      | .ref "Set" c => match setKeyElems h c with
+        | some ks' => if setSameElems ks ks' then some (some (k, v)) else setKeyFind h ks r
+        | none => none
+      | _ => none
+
+/-! ### Array を Hash のキーにする（docs/decisions/2026-12-20-array-keys.md）
+
+CRuby の Array は `hash` と `eql?` が要素で決まるので、Hash のキー（と `uniq`・`tally`・`group_by` の値）にできる。意味論は、要素が
+`hashKeyOk` の値か、そういう Array（入れ子も）の Array だけを値で比べる（`keyForm`）。CRuby はキーを入れたときの `hash` を覚えて
+おき、探すときはまず `hash` で、次に `eql?`（いまの中身）で比べるので、キーにした後で書き換えた Array は探しても見つからなく
+なる（`rehash` するまで）。意味論はキーにしたときの形を、どこからも指されないヒープの配列 `[%akey 番地, 形…]` に残し
+（`akeySnaps`）、いまの形が探すキーと同じなのに残した形と違うキーに当たったら意味論の対象外にする。 -/
+
+/-- 中身で比べる組み込みの入れ物のキー（Array・Set・Hash）。これらを Hash のキーとして同一性で比べてはいけない。 -/
+def refKey : Value → Bool
+  | .ref "Array" _ | .ref "Set" _ | .ref "Hash" _ => true
+  | _ => false
+
+/-- `keyForm` が Array の始まりに置く印（要素の数つき。印は Ruby の値にならない）。 -/
+def arrKeyTag (n : Nat) : Value := .ref "%akey[" n
+
+/-- Hash のキーとして `eql?` で比べる形: `hashKeyOk` の値（書き換えできる String はいまの中身）はその値1つ、Array は印と要素の形を
+並べたもの。ほかの値と、入れ子が `fuel` より深い Array（自分を含む Array も）は none。形が等しいことと `eql?` が同じ。 -/
+def keyForm (h : Heap) : Nat → Value → Option (List Value)
+  | 0, _ => none
+  | fuel + 1, .ref "Array" b =>
+    match arrGet h b with
+    | some xs => (xs.mapM (fun x => keyForm h fuel x)).map (fun fs => arrKeyTag xs.length :: fs.flatten)
+    | none => none
+  | _ + 1, v => let v := strDeref h v; if hashKeyOk v then some [v] else none
+
+/-- 番地 `b` の Array を Hash のキーにしたときに残した形（`hashArrKeyO`）。 -/
+def akeySnaps (h : Heap) (b : Nat) : List (List Value) :=
+  h.filterMap (fun o => match o with
+    | .arr (.ref "%akey" c :: fm) => if c = b then some fm else none
+    | _ => none)
+
+/-- 番地 `b` の Array をキーにしたときの形 `fm` を残す、ヒープの末尾の配列。 -/
+def akeySnapObj (b : Nat) (fm : List Value) : HeapObj := .arr (.ref "%akey" b :: fm)
+
+/-- 表のキー `ek` が、形 `fk` の Array と `eql?` で等しいか。決められなければ none。CRuby は覚えた `hash` が `fk` の `hash` で、
+いまの中身が `fk` のキーに当たる。Array のキーは、いまの形が `fk` でなければ等しくない。`fk` なら、残した形（覚えた `hash` は
+そのどれか。キーを足す操作はどれも形を残す）がどれも `fk` なら等しく、どれも `fk` でなければ等しくない（`hash` はぶつからないと
+する。ほかのキーの比べ方と同じ）。両方あれば、この Hash がどちらを覚えたかわからないので none。
+Set・Hash の `eql?` は Array に false、`hashKeyLike` の値も Array と等しくない。 -/
+def arrKeyMatch (h : Heap) (fk : List Value) (ek : Value) : Option Bool :=
+  match ek with
+  | .ref "Array" c =>
+    match keyForm h (h.length + 1) ek with
+    | some fc =>
+      if fc = fk then
+        let ss := akeySnaps h c
+        if ss.isEmpty then none
+        else if ss.all (fun s => s = fk) then some true
+        else if ss.all (fun s => s ≠ fk) then some false
+        else none
+      else some false
+    | none => none
+  | .ref "Set" _ | .ref "Hash" _ => some false
+  | v => if hashKeyLike v then some false else none
+
+/-- 形 `fk` の Array のキーの組を表から探す（見つからなければ `some none`、決められなければ none）。 -/
+def arrKeyFind (h : Heap) (fk : List Value) : List (Value × Value) → Option (Option (Value × Value))
+  | [] => some none
+  | p :: r =>
+    match arrKeyMatch h fk p.1 with
+    | some true => some (some p)
+    | some false => arrKeyFind h fk r
+    | none => none
+
+/-- キー `k` が、Array なら、キーにしてから書き換えていない（いまの形があり、残した形がどれもそれ）。Array でなければ true。 -/
+def arrKeyStable (h : Heap) (k : Value) : Bool :=
+  match k with
+  | .ref "Array" c =>
+    match keyForm h (h.length + 1) k with
+    | some fc => let ss := akeySnaps h c; !ss.isEmpty && ss.all (fun s => s = fc)
+    | none => false
+  | _ => true
+
+/-- 中身で比べるキー `k`（`refKey`）の組を表から探す。Array は `arrKeyFind`、Set は `setKeyFind`（キーにした Set は書き換えると
+意味論の対象外になるので、いまの要素で比べてよい）、Hash は意味論で決めない（none）。 -/
+def refKeyFind (h : Heap) (es : List (Value × Value)) (k : Value) : Option (Option (Value × Value)) :=
+  match k with
+  | .ref "Array" _ =>
+    match keyForm h (h.length + 1) k with
+    | some fk => arrKeyFind h fk es
+    | none => none
+  | .ref "Set" b =>
+    match setKeyElems h b with
+    | some ks => setKeyFind h ks es
+    | none => none
+  | _ => none
+
+/-- 別の Hash の組の列 `fs` でキー `k` を `eql?` で探す（`==`・`eql?`・`<=` が使う）: 中身で比べるキーは `refKeyFind`、ほかは
+`hashLookup`。 -/
+def hashLookupR (h : Heap) (fs : List (Value × Value)) (k : Value) : Except Error (Option Value) :=
+  if refKey k then
+    match refKeyFind h fs k with
+    | some r => .ok (r.map (·.2))
+    | none => .error (.outOfModel "a Hash key that is a Set, a Hash or an Array whose elements are not Hash keys in the semantics")
+  else .ok (hashLookup fs k)
+
 /-- `v == w`（Struct のオブジェクトはメンバーごとに `==` で比べる。CRuby の `rb_struct_equal`）。
 Struct でない値は、これまでの `==`（`evalBinOp`）と同じ。同じクラスの別の Struct なら、メンバーを前から順に比べ、
 違うものが見つかったら false。クラスが違えば false、同じオブジェクトなら true。
@@ -4657,9 +4822,10 @@ def eqH (mode : IntMode) (h : Heap) : Nat → Value → Value → Except Error B
                 -- キーは `eql?` で探す（`hashLookup`）。NaN のキーを、NaN のキーがある Hash で探すのは対象外
                 es.allM (fun p =>
                   if isNaNKey p.1 && hasNaNKey fs then .error (.outOfModel "Hash#== with NaN keys on both sides (compared by identity)")
-                  else match hashLookup fs p.1 with
-                  | some w2 => eqH mode h n p.2 w2
-                  | none => .ok false)
+                  else match hashLookupR h fs p.1 with
+                  | .ok (some w2) => eqH mode h n p.2 w2
+                  | .ok none => .ok false
+                  | .error e => .error e)
               else .ok false
             | _, _ => .error (.outOfModel "dangling reference (cannot happen for programs run from the start)")
         -- ArithmeticSequence どうしは始まり・終わり・幅・端を含まないかを `==` で比べる（`arith_seq_eq`）
@@ -4669,15 +4835,6 @@ def eqH (mode : IntMode) (h : Heap) : Nat → Value → Value → Except Error B
           | _, _ => objEq v w
         else objEq v w
     | _, _ => (evalBinOp mode .eq v w).map Value.truthy
-
-/-- Hash のキーや `eql?` で値の等しさで比べてよい Float: NaN でも -0.0 でもないもの。`Float.Model` はビットの並びなので、
-この範囲ではビットが等しいことと `eql?`（`rb_float_eql` は C の `==`）が一致し、`rb_dbl_hash` も値で決まる。-0.0 は 0.0 と `eql?`
-なのにビットが違い、NaN は同一性で比べる（`rb_eql` の先頭の `obj1 == obj2`）ので対象外にする。 -/
-def floatKeyOk (f : Float.Model) : Bool :=
-  match f.unpack with
-  | .notANumber => false
-  | .zero .negative => false
-  | _ => true
 
 /-- `Array#-` が値で比べてよい要素（`eql?` と `hash` が値で決まり、同一性を見ても値で比べても同じになるもの）:
 Integer・String・Symbol・nil・true・false。Float（NaN の同一性）・配列・Struct などは意味論の対象外にする。 -/
@@ -4692,6 +4849,18 @@ def eqlLike : Value → Bool
   | .float _ => true
   | v => eqlPlain v
 
+/-- 要素と、`eql?` で比べる形（`keyForm`）の組。どの要素も形が決まるときだけ（Array の要素も値で比べる。
+docs/decisions/2026-12-20-array-keys.md）。 -/
+def formPairs (h : Heap) (xs : List Value) : Option (List (Value × List Value)) :=
+  xs.mapM (fun x => (keyForm h (h.length + 1) x).map (fun fx => (x, fx)))
+
+/-- 形が `p` と同じ組が `qs` にあるか（`eql?` で等しい要素があるか）。 -/
+def formMem (qs : List (Value × List Value)) (p : Value × List Value) : Bool := qs.any (fun q => q.2 = p.2)
+
+/-- 最初に出た形の組だけを残す。 -/
+def formUniq (ps : List (Value × List Value)) : List (Value × List Value) :=
+  ps.foldl (fun acc p => if formMem acc p then acc else acc ++ [p]) []
+
 /-- `ary1 - ary2`（CRuby 4.0.4 の `rb_ary_diff`）: `ary2` が空なら `ary1` の写しを、そうでなければ `ary2` に `eql?` で
 等しい要素がない `ary1` の要素を順に並べた新しい配列を返す。要素がどれも `eqlPlain` なら `eql?` は値の等しさ。 -/
 def arrDiffO (a b : Nat) (st : St) : Outcome Value :=
@@ -4702,7 +4871,10 @@ def arrDiffO (a b : Nat) (st : St) : Outcome Value :=
     else if xs.all eqlLike && ys.all eqlLike then
       if xs.any isNaNKey && ys.any isNaNKey then (.error (.outOfModel "Array#- with NaN on both sides (compared by identity)"), st)
       else allocO "Array" (.arr (xs.filter (fun x => !(ys.map keyNorm).contains (keyNorm x)))) st
-    else (.error (.outOfModel "Array#- with an element other than Integer, String, Symbol, nil, true, false or a Float"), st)
+    -- Array の要素は形（`keyForm`）で比べる
+    else match formPairs st.heap xs, formPairs st.heap ys with
+      | some ps, some qs => allocO "Array" (.arr ((ps.filter (fun p => !formMem qs p)).map (·.1))) st
+      | _, _ => (.error (.outOfModel "Array#- with an element other than Integer, String, Symbol, nil, true, false, a Float or such Arrays"), st)
   | _, _ => (.error (.outOfModel "dangling reference (cannot happen for programs run from the start)"), st)
 
 /-! ### 配列の `+`・`*`（docs/decisions/2026-12-12-array-methods.md） -/
@@ -4740,9 +4912,10 @@ def hashLe (h : Heap) (es fs : List (Value × Value)) : Except Error Bool :=
   if es.length > fs.length then .ok false
   else es.allM (fun p =>
     if isNaNKey p.1 && hasNaNKey fs then .error (.outOfModel "Hash#<= with NaN keys on both sides (compared by identity)")
-    else match hashLookup fs p.1 with
-    | some w => hashValEq h p.2 w
-    | none => .ok false)
+    else match hashLookupR h fs p.1 with
+    | .ok (some w) => hashValEq h p.2 w
+    | .ok none => .ok false
+    | .error e => .error e)
 
 /-- Hash どうしの `<=`・`<`・`>=`・`>`（部分集合。docs/decisions/2026-12-12-hash-methods.md）。`h < g` も `g.send(:<, h)` と同じく
 `hashSendMore` から呼ぶ。 -/
@@ -4921,6 +5094,8 @@ def inspectV? (h : Heap) : Nat → List Nat → Value → Option String
           -- Set のキーは `Set[1, 2] => v`（docs/decisions/2026-12-14-set-rest.md）
           let k ← match p.1 with
             | .ref "Set" b => (inspectV? h fuel (a :: stk) (.ref "Set" b)).map (· ++ " => ")
+            -- Array のキーは `[1, 2] => v`（docs/decisions/2026-12-20-array-keys.md）
+            | .ref "Array" b => (inspectV? h fuel (a :: stk) (.ref "Array" b)).map (· ++ " => ")
             | k => hashKeyShow? k
           let w ← inspectV? h fuel (a :: stk) p.2
           pure (k ++ w))).map hashBraces
@@ -5357,7 +5532,18 @@ def arySetOpO (xs : List Value) (f : String) (vs : List Value) (st : St) : Outco
   match arrArgs st.heap vs with
   | some yss =>
     if !eqlSetOk (xs :: yss) then
-      (.error (.outOfModel s!"Array#{f} with an element other than Integer, String, Symbol, nil, true, false or a non-NaN Float"), st)
+      -- Array の要素は形（`keyForm`）で比べる
+      match formPairs st.heap xs, yss.mapM (formPairs st.heap) with
+      | some ps, some qss =>
+        match f with
+        | "&" | "intersection" =>
+          allocO "Array" (.arr ((qss.foldl (fun acc qs => formUniq (acc.filter (formMem qs))) ps).map (·.1))) st
+        | "|" | "union" => allocO "Array" (.arr ((formUniq (ps ++ qss.flatten)).map (·.1))) st
+        | "difference" =>
+          allocO "Array" (.arr ((qss.foldl (fun acc qs => acc.filter (fun p => !formMem qs p)) ps).map (·.1))) st
+        | _ => (.ok (.bool (ps.any (formMem qss.flatten))), st)
+      | _, _ =>
+        (.error (.outOfModel s!"Array#{f} with an element other than Integer, String, Symbol, nil, true, false, a non-NaN Float or such Arrays"), st)
     else match f with
       | "&" => allocO "Array" (.arr (yss.foldl eqlAnd xs)) st
       | "intersection" => allocO "Array" (.arr (yss.foldl eqlAnd xs)) st
@@ -5370,24 +5556,6 @@ def arySetOpO (xs : List Value) (f : String) (vs : List Value) (st : St) : Outco
 /-! ### dig（docs/decisions/2026-12-12-dig.md）
 
 Hash のキーの扱い（`hashKeyOk`・`hashKeyIn`・`hashFind`）は、Array#dig・Hash#dig（`digO`）が使うので配列のメソッドより前に置く。 -/
-
-/-- `keyNorm` で変わらず、ほかのキーと値の等しさで比べてよい Hash のキー: Integer と String（Symbol、nil・true・false、
-NaN でも -0.0 でもない Float も）。Hash が受けつけるキーは `hashKeyIn`（-0.0 と NaN も）。 -/
-def hashKeyOk : Value → Bool
-  | .int _ => true
-  | .str _ => true
-  | .sym _ => true
-  -- nil・true・false（`eql?` と `hash` が値で決まる。CRuby では特別な定数で、同一性で比べても値で比べても同じ）
-  | .nil => true
-  | .bool _ => true
-  -- NaN でも -0.0 でもない Float（`floatKeyOk`）
-  | .float f => floatKeyOk f
-  | _ => false
-
-/-- Hash のキーにできる値の種類: `hashKeyOk` と、どの Float も（-0.0 と NaN は `hashKeyIn` が表を見て決める）。 -/
-def hashKeyLike : Value → Bool
-  | .float _ => true
-  | v => hashKeyOk v
 
 /-- 組の列 `es` の Hash で、キー `k` を探したり足したりしてよいか: `hashKeyLike` で、NaN なら表に NaN のキーがないこと
 （あれば同じオブジェクトかどうかで結果が変わる）。 -/
@@ -5854,6 +6022,24 @@ def hashPairs : List Value → Option (List (Value × Value))
   | k :: v :: r => (hashPairs r).map ((k, v) :: ·)
   | [_] => none
 
+/-- Array のキーがある Hash リテラルの組（docs/decisions/2026-12-20-array-keys.md）: キーを順に足し（Array は `arrKeyFind`、
+ほかは `hashKeyIn` のキーを `hashInsert`）、新しく足した Array のキーの形を残すヒープの配列（`akeySnapObj`）を集める。
+決められないキーがあれば none。 -/
+def hashLitArr (h : Heap) : List (Value × Value) → List (Value × Value) → List HeapObj →
+    Option (List (Value × Value) × List HeapObj)
+  | [], es, ss => some (es, ss)
+  | (k, v) :: r, es, ss =>
+    match k with
+    | .ref "Array" b =>
+      match keyForm h (h.length + 1) k with
+      | some fk =>
+        match arrKeyFind (h ++ ss) fk es with
+        | some (some q) => hashLitArr h r (es.map (fun p => if p.1 = q.1 then (p.1, v) else p)) ss
+        | some none => hashLitArr h r (es ++ [(k, v)]) (ss ++ [akeySnapObj b fk])
+        | none => none
+      | none => none
+    | _ => if hashKeyIn es k then hashLitArr h r (hashInsert es k v) ss else none
+
 /-- Hash を作る（`Expr.hash` の値。並びは既定値、キー、値、キー、値…）。同じキーが2回あれば後の値（Ruby と同じ）。 -/
 def hashLitO (vs : List Value) (st : St) : Outcome Value :=
   match vs with
@@ -5862,7 +6048,10 @@ def hashLitO (vs : List Value) (st : St) : Outcome Value :=
     | some ps =>
       if hashLitKeysOk ps then
         allocO "Hash" (.hash (ps.foldl (fun es p => hashInsert es p.1 p.2) []) d 0) st
-      else (.error (.outOfModel "a Hash key other than Integer, String or Symbol"), st)
+      else match hashLitArr st.heap ps [] [] with
+        | some (es, ss) =>
+          (.ok (.ref "Hash" st.heap.length), { st with heap := st.heap ++ [.hash es d 0] ++ ss })
+        | none => (.error (.outOfModel "a Hash key other than Integer, String or Symbol"), st)
     | none => (.error danglingError, st)
   | [] => (.error danglingError, st)
 
@@ -5901,6 +6090,74 @@ def hashArgs (h : Heap) : List Value → Option (List (List (Value × Value)))
 /-- `merge`・`update`: 引数の Hash の組を順に `hashInsert` で足す（あるキーは値だけを置き換え、位置とキーは変えない）。 -/
 def hashMergeAll (es : List (Value × Value)) (fss : List (List (Value × Value))) : List (Value × Value) :=
   fss.foldl (fun acc fs => fs.foldl (fun acc p => hashInsert acc p.1 p.2) acc) es
+
+/-- 組の列にキー `k` と値 `v` を足す（あるキーは値だけを置き換え、位置とキーは変えない）。Array のキーは `arrKeyFind` で探し、
+新しく足すならいまの形を残す（`akeySnapObj`。CRuby は足すときのいまの中身で `hash` を覚える）。Set のキーは `setKeyFind`。
+Hash のキーと、決められないキーは none。ほかのキーは `hashInsert`。 -/
+def hashInsertR (h : Heap) (acc : List (Value × Value) × List HeapObj) (k v : Value) :
+    Option (List (Value × Value) × List HeapObj) :=
+  let (es, ss) := acc
+  if refKey k then
+    match k, keyForm h (h.length + 1) k with
+    | .ref "Array" b, some fk =>
+      match arrKeyFind (h ++ ss) fk es with
+      | some (some q) => some (es.map (fun p => if p.1 = q.1 then (p.1, v) else p), ss)
+      | some none => some (es ++ [(k, v)], ss ++ [akeySnapObj b fk])
+      | none => none
+    -- Set のキーは、もとの Hash のキーにしたときに印 `%keyed` がついている（`hashSetKeyO`）
+    | .ref "Set" _, _ =>
+      match refKeyFind h es k with
+      | some (some q) => some (es.map (fun p => if p.1 = q.1 then (p.1, v) else p), ss)
+      | some none => some (es ++ [(k, v)], ss)
+      | none => none
+    | _, _ => none
+  else some (hashInsert es k v, ss)
+
+/-- `merge`・`update` の組（`hashMergeAll`）。どちらかに中身で比べるキー（Array・Set・Hash）があれば、キーを `hashInsertR` で
+足す（キーを同一性で比べてはいけない）。新しく足した Array のキーの形を残すヒープの配列も返す。決められなければ none。 -/
+def hashMergeR (h : Heap) (es : List (Value × Value)) (fss : List (List (Value × Value))) :
+    Option (List (Value × Value) × List HeapObj) :=
+  if (es ++ fss.flatten).any (fun p => refKey p.1) then
+    fss.foldlM (fun acc fs => fs.foldlM (fun acc p => hashInsertR h acc p.1 p.2) acc) (es, [])
+  else some (hashMergeAll es fss, [])
+
+/-- キーに Array（番地 `b`）を渡した Hash（番地 `a`）のメソッド（`[]`・`key?` の仲間・`fetch`・`delete`・`[]=`）。キーの形
+（`keyForm`）が決まらないか、表のキーと等しいかを決められなければ意味論の対象外。新しいキーを足すときは、キーにしたときの形を
+ヒープの末尾に残す（`akeySnapObj`。CRuby が覚える `hash` の代わり）。キーにした Array は複製しない（CRuby の `rb_hash_aset` は
+String のキーだけを複製する）。 -/
+def hashArrKeyO (a : Nat) (k : Value) (f : String) (r : List Value) (st : St) : Outcome Value :=
+  let oom : Outcome Value :=
+    (.error (.outOfModel "a Hash key that is an Array whose elements are not Integer, String, Symbol, nil, true, false, Float or such Arrays"), st)
+  match k with
+  | .ref "Array" b =>
+    match hashGet st.heap a with
+    | none => (.error danglingError, st)
+    | some (es, d, n) =>
+      match keyForm st.heap (st.heap.length + 1) k with
+      | none => oom
+      | some fk =>
+        match arrKeyFind st.heap fk es with
+        | none => oom
+        | some m =>
+          match f, r with
+          | "[]", [] => (.ok ((m.map (·.2)).getD d), st)
+          | "key?", [] | "has_key?", [] | "include?", [] | "member?", [] => (.ok (.bool m.isSome), st)
+          | "fetch", [dv] => (.ok ((m.map (·.2)).getD dv), st)
+          | "fetch", [] => match m with
+            | some (_, v) => (.ok v, st)
+            | none => (.error (hashKeyError st.heap k), st)
+          | "delete", [] => match m with
+            | some (mk, v) => (.ok v, st.setHeap a (.hash (es.filter (fun p => !(p.1 = mk))) d n))
+            | none => (.ok .nil, st)
+          | "[]=", [v] => match m with
+            | some (mk, _) => (.ok v, st.setHeap a (.hash (es.map (fun p => if p.1 = mk then (p.1, v) else p)) d n))
+            | none =>
+              if n ≠ 0 then (.error hashIterAddError, st)
+              else
+                let st' := st.setHeap a (.hash (es ++ [(k, v)]) d n)
+                (.ok v, { st' with heap := st'.heap ++ [akeySnapObj b fk] })
+          | _, _ => oom
+  | _ => oom
 
 /-- 組の列の値を `x` と `==` で比べ（`value == x`。CRuby の `rb_equal(value, x)`）、最初に等しい組。 -/
 def hashFindValue (h : Heap) (x : Value) : List (Value × Value) → Except Error (Option (Value × Value))
@@ -5944,9 +6201,10 @@ def hashEql (h : Heap) (es fs : List (Value × Value)) : Except Error Bool :=
   if es.length ≠ fs.length then .ok false
   else es.allM (fun p =>
     if isNaNKey p.1 && hasNaNKey fs then .error (.outOfModel "Hash#eql? with NaN keys on both sides (compared by identity)")
-    else match hashLookup fs p.1 with
-    | some w => hashValEql h p.2 w
-    | none => .ok false)
+    else match hashLookupR h fs p.1 with
+    | .ok (some w) => hashValEql h p.2 w
+    | .ok none => .ok false
+    | .error e => .error e)
 
 /-- Float の値か（`assoc` は `==` でキーを比べるので、1 と 1.0 が等しくなる）。 -/
 def isFloatV : Value → Bool
@@ -5991,7 +6249,9 @@ def hashSendMore (a : Nat) (es : List (Value × Value)) (d : Value) (n : Nat) (f
     if hashKeyIn es k then
       if n ≠ 0 ∧ (hashLookup es k).isNone then (.error hashIterAddError, st)
       else (.ok v, st.setHeap a (.hash (hashInsert es k v) d n))
-    else oom "a Hash key other than Integer, String or Symbol"
+    else match k with
+      | .ref "Array" _ => hashArrKeyO a k "[]=" [v] st
+      | _ => oom "a Hash key other than Integer, String or Symbol"
   -- `dig(k, ...)` は `self[k]`（既定値を使う）から続ける（`digO`）
   | "dig", k :: ks => digO st (.ref "Hash" a) (k :: ks)
   -- `assoc(k)` はキーを `==` で比べる。Float のキーか引数は意味論の対象外（1 と 1.0 が等しく、返すキーが表の大きさで変わる）
@@ -6042,7 +6302,11 @@ def hashSendMore (a : Nat) (es : List (Value × Value)) (d : Value) (n : Nat) (f
   | "clear", [] =>
     if n ≠ 0 then oom "Hash#clear during each" else (.ok (.ref "Hash" a), st.setHeap a (.hash [] d n))
   -- キーは Integer・String などの値なので、ハッシュ値を計算し直しても変わらない
-  | "rehash", [] => if n ≠ 0 then oom "Hash#rehash during each" else (.ok (.ref "Hash" a), st)
+  -- Array のキーは、キーにしてから書き換えていなければ同じ（`arrKeyStable`）。書き換えたものは意味論の対象外
+  | "rehash", [] =>
+    if n ≠ 0 then oom "Hash#rehash during each"
+    else if es.all (fun p => arrKeyStable h p.1) then (.ok (.ref "Hash" a), st)
+    else oom "Hash#rehash with an Array key changed after it became a key"
   -- `shift`: 最初の組を取り除いて `[k, v]`。空なら nil（既定値によらない）
   | "shift", [] =>
     if n ≠ 0 then oom "Hash#shift during each"
@@ -6056,13 +6320,19 @@ def hashSendMore (a : Nat) (es : List (Value × Value)) (d : Value) (n : Nat) (f
   | "merge", hs =>
     match hashArgs h hs with
     | some fss => if hasNaNKey es && !fss.isEmpty then oom "Hash#merge with NaN keys"
-      else allocO "Hash" (.hash (hashMergeAll es fss) d 0) st
+      else match hashMergeR h es fss with
+        | some (ms, ss) => (.ok (.ref "Hash" st.heap.length), { st with heap := st.heap ++ [.hash ms d 0] ++ ss })
+        | none => oom "Hash#merge with keys that are not compared in the semantics"
     | none => oom "Hash#merge with an argument other than a Hash"
   | "merge!", hs | "update", hs =>
     if n ≠ 0 then oom s!"Hash#{f} during each"
     else match hashArgs h hs with
       | some fss => if hasNaNKey es && !fss.isEmpty then oom s!"Hash#{f} with NaN keys"
-        else (.ok (.ref "Hash" a), st.setHeap a (.hash (hashMergeAll es fss) d n))
+        else match hashMergeR h es fss with
+          | some (ms, ss) =>
+            let st' := st.setHeap a (.hash ms d n)
+            (.ok (.ref "Hash" a), { st' with heap := st'.heap ++ ss })
+          | none => oom s!"Hash#{f} with keys that are not compared in the semantics"
       | none => oom s!"Hash#{f} with an argument other than a Hash"
   -- `replace(other)`: 組と既定値を写す
   | "replace", [.ref "Hash" b] =>
@@ -6125,8 +6395,8 @@ def hashMissO (a : Nat) (f : String) (k : Value) (r : List Value) (st : St) : Ou
       | "fetch", [dv] => (.ok dv, st)
       | "fetch", [] => (.error (hashKeyError st.heap k), st)
       | "delete", [] => (.ok .nil, st)
-      | _, _ => (.error (.outOfModel "a Hash key other than Integer, String or Symbol"), st)
-    else (.error (.outOfModel "a Hash key other than Integer, String or Symbol"), st)
+      | _, _ => hashArrKeyO a k f r st
+    else hashArrKeyO a k f r st
 
 /-! ### Set をキーにする Hash（docs/decisions/2026-12-14-set-rest.md）
 
@@ -6134,38 +6404,6 @@ CRuby の Set は `hash` と `eql?` が要素で決まるので、Set を Hash �
 `hashKeyOk` の Set だけをキーにし、表のキーがどれも `hashKeyLike` か、そういう Set のときだけ、要素の集まりで比べて探す。
 キーにした Set には `%keyed` の印をつけ、その後に書き換えると意味論の対象外にする（CRuby はキーの `hash` を入れたときに覚えるので、
 書き換えた後の探し方は `rehash` するまで中身と食い違う）。 -/
-
-/-- 番地 `b` の Set の要素の表の番地（`@h`）。 -/
-def setHashAddr (h : Heap) (b : Nat) : Option Nat :=
-  match fieldsGet h b with
-  | some fs => match Env.lookup fs "@h" with
-    | .ref "Hash" c => some c
-    | _ => none
-  | none => none
-
-/-- 番地 `b` の Set の要素。どれも `hashKeyOk` のときだけ（要素を `eql?` で比べるのが値の等しさと同じになる）。 -/
-def setKeyElems (h : Heap) (b : Nat) : Option (List Value) :=
-  match setHashAddr h b with
-  | some c => match hashGet h c with
-    | some (es, _, _) => if es.all (fun p => hashKeyOk p.1) then some (es.map (·.1)) else none
-    | none => none
-  | none => none
-
-/-- 要素の集まりとして同じか（`Set#eql?`。要素はどれも `hashKeyOk` で、どちらにも重なりはない）。 -/
-def setSameElems (ks ks' : List Value) : Bool :=
-  ks.length == ks'.length && ks.all (fun k => (hashLookup (ks'.map (·, Value.nil)) k).isSome)
-
-/-- 要素 `ks` の Set と `eql?` で等しいキーの組を表から探す。表のキーが `hashKeyLike` か `setKeyElems` で読める Set でなければ none
-（等しいかを意味論で決めない）。 -/
-def setKeyFind (h : Heap) (ks : List Value) : List (Value × Value) → Option (Option (Value × Value))
-  | [] => some none
-  | (k, v) :: r =>
-    if hashKeyLike k then setKeyFind h ks r
-    else match k with
-      | .ref "Set" c => match setKeyElems h c with
-        | some ks' => if setSameElems ks ks' then some (some (k, v)) else setKeyFind h ks r
-        | none => none
-      | _ => none
 
 /-- 番地 `b` の Set に、Hash のキーにした印 `%keyed` をつける。 -/
 def setMarkKeyed (st : St) (b : Nat) : St :=
@@ -8569,7 +8807,9 @@ def builtinEnumPlainNames : String → List String
       -- docs/decisions/2026-12-15-range-cycle-slice.md
       "%slice_before", "%slice_after",
       -- docs/decisions/2026-12-15-hash-rest.md（ブロックなしの `cycle` は Enumerator、`transform_keys!(map)`）
-      "cycle", "transform_keys!"]
+      "cycle", "transform_keys!",
+      -- docs/decisions/2026-12-20-array-keys.md（組の配列 `[k, v]` を数える）
+      "tally"]
   | _ => []
 
 /-- 組み込みのクラス `c` のメソッド `f` の呼び出し（`blk` はブロックつきか）を Enumerable の本体に渡すか。 -/
@@ -10214,7 +10454,7 @@ def timeMethods : Methods :=
   [tm "year" [], tm "mon" [], tm "month" [], tm "day" [], tm "mday" [], tm "hour" [], tm "min" [], tm "sec" [],
    tm "wday" [], tm "yday" [], tm "sunday?" [], tm "monday?" [], tm "tuesday?" [], tm "wednesday?" [], tm "thursday?" [],
    tm "friday?" [], tm "saturday?" [], tm "to_i" [], tm "tv_sec" [], tm "usec" [], tm "tv_usec" [], tm "nsec" [],
-   tm "tv_nsec" [], tm "subsec" [], tm "to_f" [], tm "utc?" [], tm "gmt?" [], tm "zone" [], tm "utc_offset" [],
+   tm "tv_nsec" [], tm "subsec" [], tm "to_f" [], tm "to_r" [], tm "utc?" [], tm "gmt?" [], tm "zone" [], tm "utc_offset" [],
    tm "gmt_offset" [], tm "gmtoff" [], tm "dst?" [], tm "isdst" [], tm "utc" [], tm "gmtime" [], tm "getutc" [],
    tm "getgm" [], tm "%getutc" [], tm "to_s" [], tm "inspect" [], tm "ctime" [], tm "asctime" [],
    tmd "iso8601", tmd "xmlschema", tmd "floor", tmd "ceil", tmd "round",
@@ -12390,6 +12630,7 @@ def showO (inv : String → List Value → St → Outcome Value) : Nat → List 
           else
             match (match k with
               | .ref "Set" b => (inspectV? s.heap (s.heap.length + 1) (a :: stk) (.ref "Set" b)).map (· ++ " => ")
+              | .ref "Array" b => (inspectV? s.heap (s.heap.length + 1) (a :: stk) (.ref "Array" b)).map (· ++ " => ")
               | k => hashKeyShow? k) with
             | some t => (.ok t, s)
             | none => showOom s
