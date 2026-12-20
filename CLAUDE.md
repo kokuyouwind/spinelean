@@ -32,7 +32,7 @@ CRuby・Spinel・意味論の差分テストで支えます。
 .
 ├── CLAUDE.md
 ├── CONTRIBUTING.md          # 人向けの貢献の手引き（英語。日本語は CONTRIBUTING.ja.md）
-├── .github/                 # CI（workflows/check.yml: Lean のビルドと速い検査、tests/programs の差分テスト。workflows/pages.yml: GitHub Pages。workflows/release-build.yml: タグの push で Release にビルド済みの意味論を置く）と issue・PR のテンプレート
+├── .github/                 # CI（workflows/check.yml: Lean のビルドと速い検査、tests/programs の差分テスト。workflows/pages.yml: GitHub Pages。workflows/release-build.yml: タグの push で Release にビルド済みの意味論を置き、そろったら gem を RubyGems に公開する）と issue・PR のテンプレート
 ├── Makefile                 # make check = すべての検査
 ├── lean/                    # Lake パッケージ（Mathlib には依存しない）
 │   ├── lean-toolchain       # 固定したバージョン。勝手に上げない

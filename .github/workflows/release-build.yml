@@ -3,6 +3,10 @@
 # semantics for tens of minutes. Lake picks the file by name (spinelean-<target>.tar.gz) because
 # lean/lakefile.toml sets preferReleaseBuild and releaseRepo (docs/decisions/2026-12-17-release-build.md).
 #
+# When both archives are uploaded, the `publish` job builds the gem from the tag and pushes it to RubyGems with
+# Trusted Publishing (OIDC, no API key). Rubygems.org must list this repository and workflow file as a trusted
+# publisher of the gem (docs/decisions/2026-12-20-gem-publish-actions.md).
+#
 # The archive holds the library SpinelSem and the executable spinel-sem. The example proofs
 # (SpinelSemRuby, SpinelSemSpecs) stay out: a project that imports one builds it from source.
 name: release-build
@@ -63,3 +67,36 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: lake upload "$TAG"
+
+  # A tag push only. workflow_dispatch rebuilds the archives of an existing tag and never touches RubyGems.
+  # The job needs every matrix leg, so the gem goes out only after both archives are on the Release.
+  publish:
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    environment: rubygems
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+          fetch-depth: 0
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "4.0.4"
+
+      - name: Check that the tag matches the gem version
+        run: |
+          version=$(ruby -r ./lib/spinelean/version -e 'puts Spinelean::VERSION')
+          test "$TAG" = "v$version" || { echo "tag $TAG does not match gem version $version"; exit 1; }
+
+      - name: Build the gem from the tag
+        run: ruby harness/gem_build.rb
+
+      - uses: rubygems/configure-rubygems-credentials@v1
+
+      - name: Push to RubyGems
+        run: gem push build/gem/spinelean-${TAG#v}.gem
