@@ -41,3 +41,8 @@ p(z.pos)
 p("1x".to_c)
 p(" 2+3i  zz".to_c)
 p("hello".to_c)
+# 区切りが書き換えられる String の gets
+sep = +"い"
+y = StringIO.new(+"あいう")
+puts y.gets(sep)
+puts y.gets(sep)

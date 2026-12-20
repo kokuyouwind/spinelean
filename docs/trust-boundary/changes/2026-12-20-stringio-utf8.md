@@ -18,5 +18,5 @@ docs/decisions/2026-12-20-stringio-utf8.md
 StringIO の中身に正しい UTF-8 を許した（位置はバイト、`getc` は UTF-8 の1文字、`read(n)` は ASCII だけでなければ ASCII-8BIT、書き込みと `truncate` は
 文字の境目だけ）。文字の途中から文字で読む操作は対象外（CRuby が切り出したものに「正しい UTF-8」の印を写すため）。`seek(off, whence)`、
 `grep`・`grep_v`、`lazy` を足し、閉じた StringIO の `seek` を対象外にした（前は位置を変えていた。CRuby は IOError）。Spinel モードの `String#to_c` を
-数を続けない文字が後ろにある文字列に広げた。テストプログラム tests/programs/stringio_utf8.rb・stringio_read_n_spinel_bugs.rb、
+数を続けない文字が後ろにある文字列に広げた。StringIO の上の Lazy の段のブロックなしの `eager` は対象外（その Enumerator の `next` は回し直すたびに StringIO の位置から読むため）。テストプログラム tests/programs/stringio_utf8.rb・stringio_read_n_spinel_bugs.rb、
 ランダム差分テスト `harness/stringio_check.rb --utf8`。

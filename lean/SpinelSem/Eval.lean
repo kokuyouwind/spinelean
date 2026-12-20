@@ -8035,6 +8035,16 @@ def enumrNextOkE : Expr :=
            .nil])
         .nil))
 
+/-- Lazy の段（`eager` も）をたどって、もとが StringIO なら true（`enumrLazyEagerE` が使う）。Lazy の段の受け手は `[もと, ...]` の配列か
+前の段の Enumerator。 -/
+def enumrLazySioE : Expr :=
+  .caseWhen (.ivar enumrMeth) [[CasePat.sym lazyYName, CasePat.sym "%lazy_y2", CasePat.sym lazyEagerName]]
+    [.seq (.assign enumS (.ivar enumrRecv))
+      (.seq (.ite (.isA (.var enumS) "Array") (.assign enumS (.send (.var enumS) "[]" [.int 0])) .nil)
+        (.ite (.isA (.var enumS) "StringIO") (.bool true)
+          (.ite (.isA (.var enumS) "Enumerator") (.send (.var enumS) "%lazy_sio" []) (.bool false)))),
+     .bool false]
+
 /-- 次の値（`@%pos` 番目）。`peek` で覚えた値があればそれ。なければ回し直して探し、`@%peek` に覚える。
 最後まで回ったら `@%done` を立てて StopIteration。回し直すブロックは、止めないときは nil を返し（CRuby の Fiber の
 `yield` は nil を返す）、最後まで回った `%each_pack` の値を `@%result` に覚えて StopIteration の `result` にする。
@@ -8321,7 +8331,12 @@ def enumrWithObjectE : Expr :=
 /-- `Enumerator::Lazy#eager`（`harness/ast.rb` が Lazy の段の `eager` を `%lazy_eager` に読む）: ブロックなしは `%lazy_eager` を覚えた
 Enumerator、ブロックつき（その Enumerator の `each`）は段の値を1つずつ（2つならまとめた配列で）渡す。 -/
 def enumrLazyEagerE : Expr :=
-  .ite .blockGiven (.sendBlock .self "%each_pack" [] [enumX] [enumX] (.yield [.var enumX])) (enumrNewE lazyEagerName .nil)
+  .ite .blockGiven (.sendBlock .self "%each_pack" [] [enumX] [enumX] (.yield [.var enumX]))
+    -- StringIO の上の Lazy の段の Enumerator は、`next` で回し直すたびに StringIO のいまの位置から読み、覚えた番号の値とずれる
+    -- （Lazy の段は作った所で使い切るので、外部イテレータになるのはこの Enumerator だけ）
+    (.ite (.send .self "%lazy_sio" [])
+      (outOfModelE "Enumerator::Lazy#eager over a StringIO (next would restart reading from the current position)")
+      (enumrNewE lazyEagerName .nil))
 
 /-- Enumerator のメソッド（Enumerable の本体の前に置き、同じ名前なら先に見つかる）。 -/
 def enumrOwnMethods : Methods :=
@@ -8346,7 +8361,9 @@ def enumrOwnMethods : Methods :=
    enumMethod "Enumerator" "with_object" [cmpA] [] enumrWithObjectE,
    enumMethod "Enumerator" lazyEagerName [] [] enumrLazyEagerE,
    -- docs/decisions/2026-12-17-rationalize-eps.md
-   enumMethod "Enumerator" "inspect" [] [] enumrInspectE] ++
+   enumMethod "Enumerator" "inspect" [] [] enumrInspectE,
+   -- docs/decisions/2026-12-20-stringio-utf8.md
+   enumMethod "Enumerator" "%lazy_sio" [] [] enumrLazySioE] ++
   enumrAseqMethods
 
 /-- ブロックの要る本体の、ブロックがないときの枝を `mk`（Enumerator を作る式）にする。`enumNeedBlockE` の形と、
@@ -10307,7 +10324,8 @@ def sioGetsE (sep : Expr) : Expr :=
         (.seq (.assign enumQ (.send sioS "byteslice" [sioPos, .binop .sub sioLen sioPos]))
           (.ite (.notOp (sioUtf8E (.var enumQ)))
             (outOfModelE "StringIO reading from the middle of a character (CRuby marks the result as valid UTF-8)")
-            (.seq (.assign enumI (.send (.var enumQ) "index" [sep]))
+            -- 区切りが書き換えられる String でもよいように、`"" + sep` で値の String にしてから探す
+            (.seq (.assign enumI (.send (.var enumQ) "index" [.binop .add (.str "") sep]))
               (.ite (.isA (.var enumI) "NilClass") sioRestE
                 (sioTakeE (.send (.send (.var enumQ) "[]" [.int 0, .binop .add (.var enumI) (.send sep "size" [])])
                   "bytesize" []))))))))

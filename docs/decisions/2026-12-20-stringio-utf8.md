@@ -33,7 +33,7 @@ Enumerable のメソッド）は意味論の対象外にした。CRuby 4.0.4 の
   TypeError（IO と違い StringIO は `:CUR` などを受けない）、ほかの Integer は Errno::EINVAL（意味論の対象外）。引数1つの `seek` も閉じた StringIO では
   意味論の対象外にした（前は位置を変えていた。CRuby は IOError）
 - `grep`・`grep_v`（ブロックつきも）: Struct・Set と同じ `enumGrepM`
-- `lazy`: Lazy を作る受け手に StringIO を足した（`each` で1行ずつ読むので、`first(n)` は読んだ行の分だけ位置を進める。CRuby と同じ）
+- `lazy`: Lazy を作る受け手に StringIO を足した（`each` で1行ずつ読むので、`first(n)` は読んだ行の分だけ位置を進める。CRuby と同じ）。外部イテレータ（`eager` の `next`・`peek`）は、回し直すたびにいまの位置から読むので覚えた番号の値とずれる。Lazy の段は作った所で使い切るので外部イテレータになるのはブロックなしの `eager` だけ。StringIO の上の Lazy の段をたどる内部メソッド `%lazy_sio` で見つけて、その `eager` を意味論の対象外にした
 
 ## String#to_c の Spinel モード
 
