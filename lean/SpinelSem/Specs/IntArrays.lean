@@ -67,8 +67,8 @@ theorem int_gcd_send (ms : Methods) (hnd : NoDef ms (methodKey "Integer" "gcd"))
     (hfuel : y.natAbs < c.fuel) :
     dispatch (table ms (k + 1)) (.int x) "gcd" [.int y] c st = (.ok (.int (Int.gcd x y : Int)), st) := by
   rw [dispatch_int_open (f := "gcd") (hb := by decide)]
-  exact table_builtin_call_pure _ hnd builtinEnumTarget_intGcd (by decide) rfl
-    (Specs.IntGcdOpen.gcd_body ms k x y c st hx hy hfuel) rfl
+  obtain ⟨_, hb⟩ := Specs.IntGcdOpen.gcd_body ms k x y c st hx hy hfuel
+  exact table_builtin_call_pure _ hnd builtinEnumTarget_intGcd (by decide) rfl hb rfl
 
 /-! ### `divmod` の商 -/
 

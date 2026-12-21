@@ -53,82 +53,120 @@ abbrev gcdM : MethodDef := ClassMember.toMethod "Integer" (.defn IntGcdOpen.Inte
 /-- `class Integer` で足した `lcm` のメソッド表での形。 -/
 abbrev lcmM : MethodDef := ClassMember.toMethod "Integer" (.defn IntGcdOpen.Integer.«lcm»)
 
-/-- `gcd` の while を回しているときのローカル変数（a, b は非負）。 -/
-def gcdSt (st : St) (x y : Int) (a b : Nat) : St :=
+/-- `gcd` の while を回しているときのローカル変数（a, b は符号つき）。 -/
+def gcdSt (st : St) (x y a b : Int) : St :=
   { st with env := [("b", .int b), ("a", .int a), (selfKey, .int x), ("other", .int y)] }
 
-/-- `gcd` の while（`a, b = b, a % b` を b が 0 になるまで）は、a, b を `Nat.gcd a b`, 0 にして終わる。 -/
-theorem gcd_loop (x y : Int) (c : Ctx) (st : St) (a b : Nat) (hb : Fits c.mode (b : Int)) (hfuel : b < c.fuel) :
-    whileM (do binop .ne (← var "b") (← lit 0)) (do
+/-- Ruby の `%`（`Int.fmod`）は、割る数と同じ向きに -b の側から寄せる: `a.fmod b = -((-a).fmod (-b))`。 -/
+theorem fmod_eq_neg_fmod_neg (a b : Int) : a.fmod b = -((-a).fmod (-b)) := by
+  rw [Int.fmod_def, Int.fmod_def, Int.neg_fdiv_neg]
+  simp [Int.neg_mul]; omega
+
+/-- 0 でない b で割った余り `a % b` の絶対値は |b| より小さい（b が負でも）。 -/
+theorem natAbs_fmod_lt (a b : Int) (hb : b ≠ 0) : (a.fmod b).natAbs < b.natAbs := by
+  rcases Int.lt_or_gt_of_ne hb with h | h
+  · have h1 := Int.fmod_nonneg_of_pos (-a) (show 0 < -b by omega)
+    have h2 := Int.fmod_lt_of_pos (-a) (show 0 < -b by omega)
+    rw [fmod_eq_neg_fmod_neg]; omega
+  · have h1 := Int.fmod_nonneg_of_pos a h
+    have h2 := Int.fmod_lt_of_pos a h
+    omega
+
+/-- `a, b = b, a % b` は最大公約数を変えない。 -/
+theorem gcd_fmod (a b : Int) : Int.gcd b (a.fmod b) = Int.gcd a b := by
+  rw [Int.fmod_def, Int.gcd_sub_mul_left_right, Int.gcd_comm]
+
+/-- `gcd` の while（`a, b = b, a % b` を b が 0 になるまで、符号つきのまま）は、b を 0 にし、a を絶対値が `Int.gcd a b` の
+整数にして終わる（a, b がモードの範囲に収まり、|b| が while の上限より小さい）。 -/
+theorem gcd_loop (x y : Int) (c : Ctx) (st : St) (a b : Int) (ha : Fits c.mode a) (hb : Fits c.mode b)
+    (hfuel : b.natAbs < c.fuel) :
+    ∃ g : Int, g.natAbs = Int.gcd a b ∧ Fits c.mode g ∧
+      whileM (do binop .ne (← var "b") (← lit 0)) (do
         masgnM [(.var "a"), (.var "b")] [← var "b", ← binop .mod (← var "a") (← var "b")]) c (gcdSt st x y a b)
-      = (.ok .nil, gcdSt st x y (Nat.gcd a b) 0) := by
+        = (.ok .nil, gcdSt st x y g 0) := by
   have h0 : Fits c.mode 0 := fits_of_nonneg (by omega) (by omega)
   generalize hW : whileM _ _ c (gcdSt st x y a b) = W
   let μ : St → Nat := fun s' => match s'.env.lookup "b" with
-    | .int i => i.toNat
+    | .int i => i.natAbs
     | _ => 0
-  have hres := whileM_inv_eq hW (fun s' => ∃ a' b', b' ≤ b ∧ Nat.gcd a' b' = Nat.gcd a b ∧ s' = gcdSt st x y a' b')
-    (fun s' => s' = gcdSt st x y (Nat.gcd a b) 0) μ ?step ⟨a, b, by omega, rfl, rfl⟩
+  have hres := whileM_inv_eq hW
+    (fun s' => ∃ a' b', b'.natAbs ≤ b.natAbs ∧ Fits c.mode a' ∧ Fits c.mode b' ∧ Int.gcd a' b' = Int.gcd a b ∧
+      s' = gcdSt st x y a' b')
+    (fun s' => ∃ g : Int, g.natAbs = Int.gcd a b ∧ Fits c.mode g ∧ s' = gcdSt st x y g 0) μ ?step
+    ⟨a, b, by omega, ha, hb, rfl, rfl⟩
     (by simp [μ, gcdSt, Env.lookup_cons]; omega)
   case step =>
     clear hW
-    rintro s' ⟨a', b', hb', hg, rfl⟩
-    refine ⟨.bool (decide (((b' : Nat) : Int) ≠ 0)), gcdSt st x y a' b', ?_, ?_, ?_⟩
+    rintro s' ⟨a', b', hb', ha', hfb, hg, rfl⟩
+    refine ⟨.bool (decide (b' ≠ 0)), gcdSt st x y a' b', ?_, ?_, ?_⟩
     · simp [gcdSt, rubym, lit_run h0]
     · intro ht
       simp only [truthy_bool, decide_eq_true_eq] at ht
-      have hb0 : 0 < b' := by omega
-      have hmod : Int.fmod ((a' : Nat) : Int) ((b' : Nat) : Int) = ((a' % b' : Nat) : Int) :=
-        (Int.ofNat_fmod a' b').symm
-      have hlt : a' % b' < b' := Nat.mod_lt _ hb0
-      have hfit : Fits c.mode ((a' % b' : Nat) : Int) := by
-        rcases hb with h | ⟨_, h2⟩
+      have hlt := natAbs_fmod_lt a' b' ht
+      have hfit : Fits c.mode (a'.fmod b') := by
+        rcases hfb with h | ⟨h1, h2⟩
         · exact .inl h
-        · exact .inr ⟨by simp only [int64Min]; omega, by omega⟩
-      refine ⟨.nil, gcdSt st x y b' (a' % b'), ?_, ⟨b', a' % b', by omega, ?_, rfl⟩, ?_⟩
-      · simp [gcdSt, rubym, Env.set, selfKey, evalBinOp_mod (show ((b' : Nat) : Int) ≠ 0 by omega) (hmod ▸ hfit), hmod]
-      · rw [← hg, Nat.gcd_comm b' (a' % b'), ← Nat.gcd_rec, Nat.gcd_comm]
+        · have hmax : int64Max = 9223372036854775807 := rfl
+          simp only [int64Min, hmax] at h1 h2
+          exact .inr ⟨by simp only [int64Min]; omega, by simp only [hmax]; omega⟩
+      refine ⟨.nil, gcdSt st x y b' (a'.fmod b'), ?_, ⟨b', a'.fmod b', by omega, hfb, hfit, ?_, rfl⟩, ?_⟩
+      · simp [gcdSt, rubym, Env.set, selfKey, evalBinOp_mod ht hfit]
+      · rw [gcd_fmod, hg]
       · simp [μ, gcdSt, Env.lookup_cons]; omega
     · intro hf
       simp only [truthy_bool, decide_eq_false_iff_not, Decidable.not_not] at hf
-      have : b' = 0 := by omega
-      subst this
-      simp at hg
-      rw [hg]
-  obtain ⟨s', rfl, rfl⟩ := hres
-  rfl
+      subst hf
+      refine ⟨a', ?_, ha', rfl⟩
+      rw [← hg, Int.gcd_zero_right]
+  obtain ⟨s', rfl, g, hga, hgf, rfl⟩ := hres
+  exact ⟨g, hga, hgf, rfl⟩
+
+/-- |x|, |y| がモードの範囲に収まれば `Int.gcd x y` も収まる。 -/
+theorem fits_gcd {m : IntMode} {x y : Int} (hx : Fits m (x.natAbs : Int)) (hy : Fits m (y.natAbs : Int)) :
+    Fits m (Int.gcd x y : Int) := by
+  rcases hx with h | ⟨_, hx2⟩
+  · exact .inl h
+  · rcases hy with h | ⟨_, hy2⟩
+    · exact .inl h
+    · refine .inr ⟨by simp only [int64Min]; omega, ?_⟩
+      by_cases hx0 : x = 0
+      · subst hx0; simp only [Int.gcd_zero_left]; exact hy2
+      · have := Nat.gcd_le_left y.natAbs (show 0 < x.natAbs by omega)
+        simp only [Int.gcd]; omega
 
 /-- `gcd` の本体は `Int.gcd x y` を返し、出力とヒープを変えない（メソッド表によらない。組み込みの `Integer#gcd` も同じ本体。
-`Specs/IntArrays.lean`）。 -/
+`Specs/IntArrays.lean`）。終わったときのローカル変数 a は、絶対値が `Int.gcd x y` の整数 g。 -/
 theorem gcd_body (ms : Methods) (k : Nat) (x y : Int)
     (c : Ctx) (st : St) (hx : Fits c.mode (x.natAbs : Int)) (hy : Fits c.mode (y.natAbs : Int))
     (hfuel : y.natAbs < c.fuel) :
-    denote (table ms k) gcdM.body c { st with env := gcdM.params.zip [.int x, .int y] } =
-      (.ok (.int (Int.gcd x y : Int)), gcdSt st x y (Int.gcd x y) 0) := by
-  show denote _ IntGcdOpen.Integer.«gcd».body _ _ = _
+    ∃ g : Int, denote (table ms k) gcdM.body c { st with env := gcdM.params.zip [.int x, .int y] } =
+      (.ok (.int (Int.gcd x y : Int)), gcdSt st x y g 0) := by
+  show ∃ g, denote _ IntGcdOpen.Integer.«gcd».body _ _ = _
   rw [IntGcdOpen.Code.Integer.«gcd_eq»]
   have hp : gcdM.params = [selfKey, "other"] := rfl
   have h0 : Fits c.mode 0 := fits_of_nonneg (by omega) (by omega)
-  have hnx := (Specs.IntGcd.fits_of_natAbs hx).2
-  have hny := (Specs.IntGcd.fits_of_natAbs hy).2
-  have hloop := gcd_loop x y c st x.natAbs y.natAbs hy hfuel
-  simp only [gcdSt] at hloop
-  by_cases hx0 : x < 0 <;> by_cases hy0 : y < 0 <;>
+  have hfx := (Specs.IntGcd.fits_of_natAbs hx).1
+  have hfy := (Specs.IntGcd.fits_of_natAbs hy).1
+  obtain ⟨g, hga, hgf, hloop⟩ := gcd_loop x y c st x y hfx hfy hfuel
+  have hgn : Fits c.mode (-g) := by
+    have := fits_gcd hx hy
+    rw [← hga] at this
+    exact (Specs.IntGcd.fits_of_natAbs this).2
+  refine ⟨g, ?_⟩
+  simp only [gcdSt, selfKey] at hloop
+  by_cases hg0 : g < 0 <;>
   simp [IntGcdOpen.Code.Integer.«gcd», hp, rubym, List.lookup, lit_run h0, selfVal, evalSelf, selfKey,
-    hx0, hy0, negM_run hnx, negM_run hny, Env.set, gcdSt]
-  all_goals
-    rw [show ((x.natAbs : Nat) : Int) = (if x < 0 then -x else x) by split <;> omega,
-      show ((y.natAbs : Nat) : Int) = (if y < 0 then -y else y) by split <;> omega] at hloop
-    simp only [hx0, hy0, ite_true, ite_false, selfKey] at hloop
-    rw [hloop]
-    simp [Env.lookup, List.lookup, Int.gcd]
+    Env.set, gcdSt, hloop, hg0, negM_run hgn] <;>
+  omega
+
 
 /-- メソッド表の `Integer#gcd` を呼ぶと `Int.gcd x y` を返し、状態を変えない。 -/
 theorem gcd_table (ms : Methods) (hms : ms.find? (methodKey "Integer" "gcd") = some gcdM) (k : Nat) (x y : Int)
     (c : Ctx) (st : St) (hx : Fits c.mode (x.natAbs : Int)) (hy : Fits c.mode (y.natAbs : Int))
     (hfuel : y.natAbs < c.fuel) :
     table ms (k + 1) (methodKey "Integer" "gcd") [.int x, .int y] c st = (.ok (.int (Int.gcd x y : Int)), st) :=
-  table_call_pure (m := gcdM) _ hms rfl (gcd_body ms k x y c st hx hy hfuel) rfl
+  have ⟨_, hb⟩ := gcd_body ms k x y c st hx hy hfuel
+  table_call_pure (m := gcdM) _ hms rfl hb rfl
 
 /-- **`x.gcd(y)` の仕様**: 整数 x, y について、`class Integer` で足した `gcd` は `Int.gcd x y` を返し、状態を変えない
 （|x|, |y| がモードの範囲に収まり、|y| が while の上限 `c.fuel` より小さい）。 -/
