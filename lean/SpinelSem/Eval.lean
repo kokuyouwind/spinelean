@@ -10537,9 +10537,9 @@ def sioTakeE (n : Expr) : Expr :=
 def sioTakeOkE (n : Expr) : Expr :=
   .seq (sioTakeE n) (.ite (.send (.var enumR) "valid_encoding?" []) (.var enumR)
     (outOfModelE "StringIO reading from the middle of a character (CRuby marks the result as valid UTF-8)"))
-/-- `read(n)`: `sioTakeE` の値を、ASCII だけでなければ ASCII-8BIT にする（ASCII-8BIT はどのバイトも正しい）。 -/
+/-- `read(n)`: `sioTakeE` の値を ASCII-8BIT にする（CRuby の `strio_read` は長さつきなら中身によらず ASCII-8BIT。どのバイトも正しい）。 -/
 def sioTakeBinE (n : Expr) : Expr :=
-  .seq (.assign enumR (sioTakeE n)) (.ite (.send (.var enumR) "ascii_only?" []) (.var enumR) (.send (.var enumR) "b" []))
+  .send (sioTakeE n) "b" []
 /-- 位置の1文字（`getc`。CRuby の `rb_enc_mbclen`）: 位置から始まる正しい UTF-8 の1文字、なければ1バイト（`%r`・`%p` を使う）。 -/
 def sioCharE : Expr :=
   let one (k : Nat) : Expr := .send sioS "byteslice" [sioPos, .int k]
@@ -10635,7 +10635,7 @@ def sioMethods : Methods :=
        (.ite (.notOp (.isA (.var cmpA) "Integer")) (outOfModelE "StringIO#read with a non-Integer length")
          (.ite (.binop .lt (.var cmpA) (.int 0))
            (.raiseC "ArgumentError" (.interp [.str "negative length ", .var cmpA, .str " given"]))
-           (.ite (.binop .eq (.var cmpA) (.int 0)) (.str "") (.ite sioEofE .nil (sioTakeBinE (.var cmpA)))))))),
+           (.ite (.binop .eq (.var cmpA) (.int 0)) (.send (.str "") "b" []) (.ite sioEofE .nil (sioTakeBinE (.var cmpA)))))))),
    sioM "gets" [cmpA] [.str "\n"] (sioOkE "gets" (sioSepE "gets" (.var cmpA) (sioGetsE (.var cmpA)))),
    sioM "readline" [cmpA] [.str "\n"] (sioOkE "readline" (sioSepE "readline" (.var cmpA) (sioEofErrE (sioGetsE (.var cmpA))))),
    sioM "readlines" [cmpA] [.str "\n"] (sioOkE "readlines" (sioSepE "readlines" (.var cmpA)

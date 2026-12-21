@@ -5,3 +5,7 @@ x = StringIO.new(+"あい")
 r = x.read(3)
 p(r.bytes)
 p(r.size)
+# 読んだものが ASCII だけでも ASCII-8BIT（inspect は \x00）
+y = StringIO.new(+"é\0a")
+y.seek(2)
+p(y.read(1))
