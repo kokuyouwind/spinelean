@@ -213,6 +213,7 @@ module SpinelAst
   # （意味論の excParent と同じ並び）と、`is_a?` に書ける組み込みのクラスとモジュール（意味論の builtinClassNames）
   # 意味論が値を返す Math の関数と引数の数（docs/decisions/2026-12-15-math-functions.md・2026-12-15-math-module.md）
   MATH_FUNCTIONS = { "sqrt" => [1], "exp" => [1], "log" => [1, 2], "log2" => [1], "sin" => [1], "cos" => [1],
+                     "tan" => [1], "atan" => [1], "asin" => [1], "acos" => [1],
                      "ldexp" => [2], "frexp" => [1], "hypot" => [2], "atan2" => [2] }.freeze
 
   EXC_CLASSES = %w[Exception StandardError RuntimeError FrozenError ArgumentError TypeError ZeroDivisionError NameError

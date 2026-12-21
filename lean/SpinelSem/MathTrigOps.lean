@@ -16,7 +16,8 @@ namespace SpinelSem
 
 真の値は固定小数点の区間で囲む。π は Machin の公式、sin・cos は `x = k · π/2 + r` に分けた Taylor 級数。区間を広げた両端の丸めが
 同じならその値、区間が境目をまたいだまま十分に狭ければ `none`、どちらでもなければ精度を上げる（Ziv の方法）。
-`tan`・`atan`・`hypot`・`cbrt`・`log10` などは glibc の誤差の上限が 0.6 ULP を超えるか、上限の根拠が乱択の試しだけなので入れない。
+`cbrt`・`log10` などは glibc の誤差の上限が 0.6 ULP を超えるので入れない（`hypot`・`atan2` は `FloatRatOps.lean`、`tan`・`atan`・
+`asin`・`acos` は `MathInvTrigOps.lean` で、1/8 ULP の余白をとって入れた）。
 -/
 open Float.Model (UnpackedFloat)
 open Float.Model.UnpackedFloat (Sign)
