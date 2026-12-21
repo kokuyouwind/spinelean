@@ -48,7 +48,7 @@ def smMs : Methods :=
 theorem smMs_free : EnumrFree smMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem smMs_nodef (f : String) (hf : f ∈ ["Enumerator#map&", "Enumerator#select&", "Enumerator#reject&", "Enumerator#to_a",
     "Enumerator#filter_map&", "Enumerator#%each_pack&", "Array#%chunk_while_y&", "Array#%slice_when_y&",

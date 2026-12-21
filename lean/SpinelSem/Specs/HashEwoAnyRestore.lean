@@ -37,7 +37,7 @@ def harMs : Methods := [HashEwoAnyRestore.«any_then_add»]
 theorem harMs_free : EnumrFree harMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem harMs_nodef (f : String)
     (hf : f ∈ ["Enumerator#any?&", "Hash#each_with_object", "Hash#each_with_object&", "Enumerator#%each_pack&"]) :

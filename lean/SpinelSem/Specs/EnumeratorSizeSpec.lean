@@ -36,7 +36,7 @@ def esMs : Methods := [EnumeratorSizeSpec.«grown_size», EnumeratorSizeSpec.«s
 theorem esMs_free : EnumrFree esMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem esMs_nodef (f : String) (hf : f ∈ ["Array#map", "Enumerator#size", "Array#each_slice", "Array#each_cons"]) :
     NoDef esMs f := by

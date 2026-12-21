@@ -48,7 +48,7 @@ def crMs : Methods := [ChunkRaise.«runs», ChunkRaise.«even_runs», ChunkRaise
 theorem crMs_free : EnumrFree crMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem crMs_nodef (f : String) (hf : f ∈ ["Enumerator#to_a", "Enumerator#select&", "Enumerator#partition&",
     "Enumerator#%each_pack&", "Array#%chunk_y&", "Array#%chunk_p&", "Array#%chunk_e", procCallName]) : NoDef crMs f := by

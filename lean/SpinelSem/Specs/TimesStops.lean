@@ -37,7 +37,7 @@ def tsMs : Methods := [TimesStops.«twsum», TimesStops.«rev_wsum»]
 theorem tsMs_free : EnumrFree tsMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem tsMs_nodef (f : String)
     (hf : f ∈ ["Enumerator#with_index&", "Enumerator#%each_pack&", "Enumerator#reverse_each&", "Enumerator#with_index",

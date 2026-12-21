@@ -180,7 +180,7 @@ def esMs : Methods :=
 theorem esMs_free : EnumrFree esMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem esMs_nodef (f : String) (hf : f ∈ ["Integer#step", "Integer#%step_kw", "Enumerator#to_a", "Enumerator#%each_pack&",
     "Array#%aseq_y&", "Enumerator#first"]) :

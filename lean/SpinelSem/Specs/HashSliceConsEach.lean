@@ -36,14 +36,14 @@ def heMs : Methods := [HashSliceConsEach.«hash_slice_all_vals», HashSliceConsE
 theorem heMs_free : EnumrFree heMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem heMs_nodef (f : String)
     (hf : f ∈ ["Hash#each_slice", "Hash#each_slice&", "Hash#each_cons", "Hash#each_cons&", "Enumerator#with_index",
       "Enumerator#with_index&", "Enumerator#reverse_each&"]) :
     NoDef heMs f := by
   simp only [List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 /-!
 ### Hash の区切りの組の値を全部、後ろの区切りから足し、位置が下限を下回ったら例外で抜ける

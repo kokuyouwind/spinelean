@@ -41,7 +41,7 @@ def aeMs : Methods := [ArrRangeEwiSliceCons.«arr_ewi_slice_any», ArrRangeEwiSl
 theorem aeMs_free : EnumrFree aeMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem aeMs_nodef (f : String)
     (hf : f ∈ ["Array#each_with_index", "Range#each_with_index", "Enumerator#each_slice", "Enumerator#each_slice&",

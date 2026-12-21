@@ -121,9 +121,21 @@ theorem int_step_kw_by_to {ms : Methods} {k : Nat} {a b s : Int} {c : Ctx} {st :
   obtain ⟨fs, hd, hes⟩ := int_step_aseq (k := k) (a := a) (b := b) (s := s) (c := c)
     (st := { st with env := [("%by", Value.int s), ("%lim", Value.int b), ("self", Value.int a), ("%a", Value.sym "by"),
       ("%b", Value.int s), ("%kc", Value.sym "to"), ("%kd", Value.int b)] }) hms hr hs
-  refine ⟨fs, ?_, hes⟩
-  rw [hd]
-  rfl
+  -- 位置の引数の `step` が残した印 `step:es` を、キーワード引数を書いた順の印 `step:by,to` に書き換える（`dispatch_aseq_form`）
+  have hfs : fieldsGet (st.heap ++ [.arr [.int a, .int a, .int b, .int s, .bool false], .fields fs]) (st.heap.length + 1) =
+      some fs := by simp [fieldsGet]
+  have hm : Env.lookup fs enumrMeth = .sym aseqName := by
+    obtain ⟨fs0, hf0, -, hm0, -⟩ := hes
+    rw [hfs] at hf0
+    cases hf0
+    exact hm0
+  refine ⟨Env.set fs aseqFormIvar (.sym "step:by,to"), ?_, ?_⟩
+  · rw [hd]
+    simp [bindO, binop, binopO, evalBinOp, List.lookup, liftE, symLit]
+    rw [dispatch_aseq_form (k := k + 1) hms hfs hm]
+    simp [St.setHeap, catchRetO]
+  · have h := enumSt_aseq_form (t := "step:by,to") hfs hes
+    simpa [List.set_append] using h
 /-! ## ブロックつきの、終わりのある Integer の `step` -/
 
 /-- **`a.step(b, s) { ... }`**（Integer、`s ≠ 0`）: 各回のブロックが `stepVals a b false s` の `i` 番目（`a + i * s`）を受け取って

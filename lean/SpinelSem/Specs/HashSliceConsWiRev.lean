@@ -37,14 +37,14 @@ def hsMs : Methods := [HashSliceConsWiRev.«hash_slice_wi_rev», HashSliceConsWi
 theorem hsMs_free : EnumrFree hsMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem hsMs_nodef (f : String)
     (hf : f ∈ ["Hash#each_slice", "Hash#each_slice&", "Hash#each_cons", "Hash#each_cons&", "Enumerator#with_index",
       "Enumerator#with_index&", "Enumerator#reverse_each&"]) :
     NoDef hsMs f := by
   simp only [List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 /-!
 ### Hash の区切りの `with_index(1)` の Enumerator を `reverse_each` で回し、位置が下限を下回ったら例外で抜ける

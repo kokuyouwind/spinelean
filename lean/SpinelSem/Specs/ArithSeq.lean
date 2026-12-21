@@ -46,14 +46,14 @@ def asMs : Methods :=
 theorem asMs_free : EnumrFree asMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem asMs_nodef (f : String) (hf : f ∈ ["Integer#step", "Enumerator#to_a", "Enumerator#%each_pack&", "Array#%aseq_y&",
     "Enumerator#size", "Array#%aseq_size", "Enumerator#last", "Array#%aseq_last", "Range#step", "Enumerator#map&",
-    "Enumerator#sum"]) :
+    "Enumerator#sum", "Range#%range_mod"]) :
     NoDef asMs f := by
   simp only [List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 /-- **`odds_upto` の呼び出しの仕様**: `odds_upto(n)` は新しい配列を返し、その中身は `1, 3, 5, ...` を `n` を越えないところまで
 並べたもの（`stepVals 1 n false 2`）。どちらのモードでも同じ（値は `n` を越えないので、Spinel モードでもあふれない）。 -/
@@ -289,9 +289,9 @@ theorem tenfold_call (k : Nat) (a b s : Int) (c : Ctx) (st : St) (hs : s ≠ 0)
     simp only [Env.lookup, List.zip, List.zipWith, List.lookup, show ("a" == "a") = true from rfl, show ("b" == "a") = false from rfl, show ("b" == "b") = true from rfl]
     rw [rangeM_run, bindO_ok]
     simp only [List.lookup, show ("s" == "a") = false from rfl, show ("s" == "b") = false from rfl, show ("s" == "s") = true from rfl]
-    obtain ⟨fs, hd, hes⟩ := range_step_aseq (k := k + 3) (a := a) (b := b) (s := s) (x := false) (c := c)
+    obtain ⟨fs, hd, hes⟩ := range_mod_aseq (k := k + 2) (a := a) (b := b) (s := s) (x := false) (c := c)
       (st := { st with env := [("a", Value.int a), ("b", Value.int b), ("s", Value.int s)] }) asMs_free
-      (asMs_nodef _ (by simp)) hs
+      (asMs_nodef _ (by simp)) (asMs_nodef _ (by simp)) hs
     rw [hd, bindO_ok, sendBlock_ref _ _ (by decide) (by decide) (by decide)]
     obtain ⟨fs', hf, hrecv, hmeth, -⟩ := hes
     simp only [blockM, methodKey, show ("Enumerator" ++ "#" ++ "map") = "Enumerator#map" from rfl]

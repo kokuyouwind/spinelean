@@ -35,7 +35,7 @@ def ereMs : Methods := [EwiRevEach.«ewi_last_over»]
 theorem ereMs_free : EnumrFree ereMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem ereMs_nodef (f : String)
     (hf : f ∈ ["Array#each_with_index", "Enumerator#reverse_each&"]) : NoDef ereMs f := by

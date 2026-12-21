@@ -37,7 +37,7 @@ def efmMs : Methods := [EwiFilterMapRaise.«ewi_big_prod», EwiFilterMapRaise.«
 theorem efmMs_free : EnumrFree efmMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem efmMs_nodef (f : String)
     (hf : f ∈ ["Enumerator#filter_map&", "Array#each_with_index", "Range#each_with_index"]) : NoDef efmMs f := by

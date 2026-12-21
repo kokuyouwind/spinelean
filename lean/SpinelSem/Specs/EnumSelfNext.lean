@@ -35,7 +35,7 @@ def esnMs : Methods := [EnumSelfNext.«diffs», EnumSelfNext.«twice_each», Enu
 theorem esnMs_free : EnumrFree esnMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem esnMs_nodef (f : String) (hf : f ∈ ["Enumerator#first", "Enumerator#each&"]) : NoDef esnMs f := by
   simp only [List.mem_cons, List.mem_nil_iff, or_false] at hf

@@ -35,7 +35,7 @@ def mwsMs : Methods := [MapWithIndexState.«running», MapWithIndexState.«pairs
 theorem mwsMs_free : EnumrFree mwsMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem mwsMs_nodef (f : String) (hf : f ∈ ["Array#map", "Enumerator#with_index&"]) : NoDef mwsMs f := by
   simp only [List.mem_cons, List.mem_nil_iff, or_false] at hf

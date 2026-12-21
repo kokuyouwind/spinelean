@@ -47,14 +47,14 @@ def cfrMs : Methods := [HashSliceConsFindRewrite.«cycle_find», HashSliceConsFi
 theorem cfrMs_free : EnumrFree cfrMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem cfrMs_nodef (f : String)
     (hf : f ∈ ["Enumerator#find&", "Enumerator#find_index&", "Hash#each_cons", "Hash#each_cons&", "Hash#each_slice",
       "Hash#each_slice&", "Enumerator#%each_pack&"]) :
     NoDef cfrMs f := by
   simp only [List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 /-- `i` 番目の窓の最後の組の値（はじめの `K` 個を繰り返したもの）が `t` より大きいか。 -/
 def cycGt (g : Nat → Int) (K : Nat) (t : Int) (i : Nat) : Bool := decide (g ((i + (K - 1)) % K) > t)

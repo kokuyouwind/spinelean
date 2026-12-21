@@ -38,7 +38,7 @@ def esrMs : Methods := [EwiSelectRaise.«ewi_big_pairs», EwiSelectRaise.«range
 theorem esrMs_free : EnumrFree esrMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem esrMs_nodef (f : String)
     (hf : f ∈ ["Enumerator#select&", "Array#each_with_index", "Range#each_with_index"]) : NoDef esrMs f := by

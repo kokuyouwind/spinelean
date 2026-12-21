@@ -43,7 +43,7 @@ def hpuMs : Methods := [HashEachPredUniqRaise.«any_raise_add», HashEachPredUni
 theorem hpuMs_free : EnumrFree hpuMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem hpuMs_nodef (f : String)
     (hf : f ∈ ["Enumerator#any?&", "Enumerator#uniq&", "Hash#each", "Enumerator#%each_pack&"]) :

@@ -48,7 +48,7 @@ def tpMs : Methods := [TruthyProc.«count_same_runs», TruthyProc.«count_desc_c
 theorem tpMs_free : EnumrFree tpMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem tpMs_nodef (inv : Bool) : NoDef tpMs "Enumerator#each&" ∧ NoDef tpMs (blockName (methodKey "Array" (sliceYName inv))) ∧
     NoDef tpMs (blockName (methodKey "Array" (slicePName inv))) ∧ NoDef tpMs (methodKey "Array" (sliceEName inv)) ∧

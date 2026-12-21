@@ -36,7 +36,7 @@ def swMs : Methods := [SliceWiRevEach.«slice_wi_rev», SliceWiRevEach.«cons_wi
 theorem swMs_free : EnumrFree swMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem swMs_nodef (f : String)
     (hf : f ∈ ["Integer#times", "Enumerator#each_slice", "Enumerator#each_cons", "Enumerator#with_index",

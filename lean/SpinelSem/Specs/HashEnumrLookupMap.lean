@@ -37,14 +37,14 @@ def helMs : Methods :=
 theorem helMs_free : EnumrFree helMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem helMs_nodef (f : String)
     (hf : f ∈ ["Enumerator#map&", "Hash#each", "Hash#each_slice", "Hash#each_slice&", "Hash#each_with_object",
       "Hash#each_with_object&", "Enumerator#%each_pack&"]) :
     NoDef helMs f := by
   simp only [List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem map_take_succ {α β : Type} (f : α → β) (l : List α) (i : Nat) (hi : i < l.length) :
     (l.take i).map f ++ [f l[i]] = (l.take (i + 1)).map f := by

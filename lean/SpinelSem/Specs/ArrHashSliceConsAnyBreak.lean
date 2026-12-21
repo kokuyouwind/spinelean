@@ -41,7 +41,7 @@ def ahaMs : Methods := [ArrHashSliceConsAnyBreak.«arr_cons_any_eq», ArrHashSli
 theorem ahaMs_free : EnumrFree ahaMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem ahaMs_nodef (f : String)
     (hf : f ∈ ["Enumerator#any?&", "Enumerator#find&", "Array#each_slice", "Array#each_cons", "Array#each_slice&",

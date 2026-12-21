@@ -49,7 +49,7 @@ def pmMs : Methods :=
 theorem pmMs_free : EnumrFree pmMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem pmMs_nodef (f : String) (hf : f ∈ ["Enumerator#partition&", "Enumerator#take_while&", "Enumerator#%each_pack&",
     "Array#%slice_when_y&", "Array#%slice_when_p&", "Array#%slice_when_e", procCallName, "Range#each"]) :

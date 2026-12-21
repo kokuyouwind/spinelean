@@ -47,7 +47,7 @@ def etMs : Methods :=
 theorem etMs_free : EnumrFree etMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem etMs_nodef (f : String) (hf : f ∈ ["Integer#step", "Enumerator#take", "Enumerator#%each_pack&", "Array#%aseq_y&",
     "Enumerator#find&", "Enumerator#take_while&", "Enumerator#map&", "Array#%chunk_y&", "Array#%chunk_p&", "Array#%chunk_e",

@@ -39,14 +39,14 @@ def ranMs : Methods := [RangeAllNoneBreak.«range_ewi_all_ne», RangeAllNoneBrea
 theorem ranMs_free : EnumrFree ranMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem ranMs_nodef (f : String)
     (hf : f ∈ ["Enumerator#all?&", "Enumerator#none?&", "Range#each_with_index", "Range#each", "Enumerator#with_index",
       "Enumerator#with_index&", "Enumerator#%each_pack&"]) :
     NoDef ranMs f := by
   simp only [List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 /-!
 ### Range の `each_with_index` の Enumerator の `all?` を利用者の `break` で抜ける
