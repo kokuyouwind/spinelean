@@ -278,7 +278,7 @@ theorem revChainS_restartable {ms : Methods} {s : RevSrc} {ys : List Value} {h :
 theorem revSrc_nextOkNil {ms : Methods} {s : RevSrc} {ys : List Value} {h : Heap} {d : Nat} (hms : EnumrFree ms)
     (hs : s.Holds h d ys) : NextOkNil ms h d := by
   cases s with
-  | times N => obtain ⟨fs, hf, hr, -⟩ := hs; exact plain_nextOkNil hms hf hr rfl rfl rfl
+  | times N => obtain ⟨fs, hf, hr, -⟩ := hs; exact plain_nextOkNil hms hf hr rfl rfl rfl rfl
   | range lo up x => obtain ⟨fs, hf, hr, -⟩ := hs; exact range_nextOkNil hms hf hr
   | arr b => obtain ⟨fs, -, hf, hr, hm, -⟩ := hs; exact arr_nextOkNil hms hf hr hm
 

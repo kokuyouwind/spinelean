@@ -469,9 +469,11 @@ theorem EnumDone.obj {h : Heap} {a : Nat} {r m g : Value} (hD : EnumDone h a r m
   obtain ⟨fs, hf, h1, h2, h3, -⟩ := hD; exact ⟨fs, hf, h1, h2, h3⟩
 
 /-- **`rewind` の一般の仕様**: `rewind` は self を返し、Enumerator を位置 0・覚えた値なし・終わった印なしに戻す
-（終わった Enumerator も、`peek` で覚えた Enumerator も）。ヒープは Enumerator の番地 `a` だけを書き換える。 -/
+（終わった Enumerator も、`peek` で覚えた Enumerator も）。ヒープは Enumerator の番地 `a` だけを書き換える。
+受け手 `r` は `rewind` を持たないもの（StringIO・Enumerator の受け手は意味論の対象外。CRuby は受け手の `rewind` も呼ぶ。
+docs/decisions/2026-12-21-stringio-unget-enumerator.md） -/
 theorem enum_rewind {ms : Methods} {k a : Nat} {r m g : Value} {c : Ctx} {st : St} (hms : NoDef ms "Enumerator#rewind")
-    (hO : EnumObj st.heap a r m g) :
+    (hO : EnumObj st.heap a r m g) (hr : isAV r "StringIO" = false ∧ isAV r "Enumerator" = false) :
     ∃ st', table ms (k + 1) "Enumerator#rewind" [.ref "Enumerator" a] c st = (.ok (.ref "Enumerator" a), st') ∧
       st'.env = st.env ∧ st'.out = st.out ∧ st'.frames = st.frames ∧ EnumSt st'.heap a r m g 0 none ∧
       st'.heap.length = st.heap.length ∧ ∀ q, q ≠ a → st'.heap[q]? = st.heap[q]? := by
@@ -482,8 +484,11 @@ theorem enum_rewind {ms : Methods} {k a : Nat} {r m g : Value} {c : Ctx} {st : S
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_rewind, invokeBuiltinO, invokeDefO, enumMethod]
   have hpr : enumrRewindE.hasProcRet = false := by decide
   simp only [hpr, withHomeO_false]
-  simp [enumrRewindE, denote, rubym, ivarSet, ivarSetO, curRef, ctorKey, selfKey, hf, List.lookup, St.setHeap,
-    fieldsGet_set_self hal, lit_run (fits_zero' _), selfVal, evalSelf, liftE]
+  have r1 : ("StringIO" ∈ reservedClassNames) = True := by simp; decide
+  have r2 : ("Enumerator" ∈ reservedClassNames) = True := by simp; decide
+  have hrecv' : Env.lookup fs enumrRecv = r := hrecv
+  simp [enumrRewindE, denote, rubym, ivar, ivarO, ivarSet, ivarSetO, curRef, ctorKey, selfKey, hf, hrecv', List.lookup,
+    St.setHeap, isAM, isAVH, r1, r2, hr.1, hr.2, fieldsGet_set_self hal, lit_run (fits_zero' _), selfVal, evalSelf, liftE]
   refine ⟨⟨_, fieldsGet_set_self hal _, ?_, ?_, ?_, ?_, ?_, ?_⟩, fun q hq => by simp [Ne.symm hq]⟩
   all_goals simp only [enumrRecv, enumrMeth, enumrArg, enumrPos, enumrDone, enumrHasPeek, enumrPeek] at hrecv hmeth harg ⊢
   all_goals simp [env_lookup_set_ite, hrecv, hmeth, harg, Value.truthy]
@@ -653,7 +658,9 @@ theorem range_enum_nextOk {ms : Methods} {k a : Nat} {lo up : Int} {x : Bool} {f
   have i1 : isAV (Value.range lo up x) "Enumerator" = false := by rfl
   have i2 : isAV (Value.range lo up x) "Hash" = false := by rfl
   have i3 : isAV (Value.range lo up x) "Array" = false := by rfl
-  simp [r1, r2, r3, i1, i2, i3]
+  have r4 : ("StringIO" ∈ reservedClassNames) = True := by simp; decide
+  have i4 : isAV (Value.range lo up x) "StringIO" = false := by rfl
+  simp [r1, r2, r3, r4, i1, i2, i3, i4]
 
 theorem range_nextOkNil {ms : Methods} {a : Nat} {lo up : Int} {x : Bool} {fs : List (String × Value)} {h : Heap}
     (hms : EnumrFree ms) (hf : fieldsGet h a = some fs) (hrecv : Env.lookup fs enumrRecv = .range lo up x) :

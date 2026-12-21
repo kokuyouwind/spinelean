@@ -46,7 +46,7 @@ theorem times_rev_cons_src {ms : Methods} {a b d m : Nat} {N : Int} {fsa fsb : L
       (by simpa [timesVals] using hfuel)
   · have hb2 : NextOkNilD ms h b 2 :=
       chain_nextOkNil (.inr (.inr rfl)) hms hfb hrb hmb
-        (nextOkNilD_mono (nextOkNilD_of (plain_nextOkNil hms hfa hra rfl rfl rfl)) 1)
+        (nextOkNilD_mono (nextOkNilD_of (plain_nextOkNil hms hfa hra rfl rfl rfl rfl)) 1)
         (fun k c st hst => restartable_int (k := k + 1) hms2 (hst ▸ hfa) hra)
     exact chain_nextOkNil (.inr (.inl rfl)) hms hf hrecv hmeth (nextOkNilD_mono hb2 1)
       (fun k c st hst => restartable_enumr (k := k + 3) hms2 (hst ▸ hfb) hrb

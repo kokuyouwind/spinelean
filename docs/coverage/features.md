@@ -7,7 +7,7 @@
 | | 割合 | | 🟢 | 🟡 | 🔴 | ⚪ |
 | --- | ---: | --- | ---: | ---: | ---: | ---: |
 | 文法要素 | 90.8% | `█████████░` | 77 | 0 | 8 | 2 |
-| クラスとメソッド | 94.7% | `█████████░` | 1205 | 20 | 64 | 111 |
+| クラスとメソッド | 94.3% | `█████████░` | 1204 | 22 | 64 | 110 |
 
 ## 文法要素
 
@@ -201,16 +201,16 @@
 
 | | 割合 | | 🟢 | 🟡 | 🔴 | ⚪ |
 | --- | ---: | --- | ---: | ---: | ---: | ---: |
-| Integer | 100.0% | `██████████` | 91 | 0 | 0 | 1 |
-| Float | 97.3% | `██████████` | 64 | 0 | 2 | 1 |
+| Integer | 97.1% | `██████████` | 90 | 0 | 1 | 1 |
+| Float | 93.2% | `█████████░` | 63 | 0 | 3 | 1 |
 | String | 92.7% | `█████████░` | 121 | 7 | 5 | 6 |
 | Symbol | 100.0% | `██████████` | 33 | 0 | 0 | 2 |
 | Array | 99.0% | `██████████` | 132 | 2 | 0 | 4 |
 | Hash | 98.1% | `██████████` | 112 | 2 | 1 | 6 |
-| Range | 97.3% | `██████████` | 73 | 1 | 1 | 0 |
+| Range | 93.6% | `█████████░` | 70 | 3 | 2 | 0 |
 | NilClass | 100.0% | `██████████` | 15 | 0 | 0 | 1 |
 | TrueClass | 100.0% | `██████████` | 6 | 0 | 0 | 1 |
-| Proc | 100.0% | `██████████` | 13 | 0 | 0 | 4 |
+| Proc | 94.4% | `█████████░` | 13 | 0 | 1 | 3 |
 | Kernel | 94.1% | `█████████░` | 8 | 1 | 0 | 0 |
 | Enumerator | 97.9% | `██████████` | 65 | 1 | 1 | 3 |
 | Struct | 99.0% | `██████████` | 71 | 1 | 0 | 1 |
@@ -221,7 +221,7 @@
 | Rational | 100.0% | `██████████` | 59 | 0 | 0 | 3 |
 | Set | 98.6% | `██████████` | 107 | 1 | 1 | 0 |
 | Time | 94.1% | `█████████░` | 59 | 0 | 2 | 8 |
-| StringIO | 84.9% | `████████░░` | 75 | 4 | 15 | 14 |
+| StringIO | 88.1% | `█████████░` | 79 | 4 | 11 | 14 |
 | Math | 40.0% | `████░░░░░░` | 9 | 0 | 15 | 4 |
 | Marshal | 100.0% | `██████████` | 2 | 0 | 0 | 0 |
 | Mutex | 100.0% | `██████████` | 4 | 0 | 0 | 3 |
@@ -230,7 +230,7 @@
 | Fiber | 0.0% | `░░░░░░░░░░` | 0 | 0 | 2 | 8 |
 | Thread | 0.0% | `░░░░░░░░░░` | 0 | 0 | 10 | 22 |
 
-<details><summary><b>Integer</b> 100.0% <code>██████████</code></summary>
+<details><summary><b>Integer</b> 97.1% <code>██████████</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -323,13 +323,13 @@
 | `real?` | 🟢 済 | 1 / 1 |  |
 | `rect` | 🟢 済 | 1 / 1 |  |
 | `rectangular` | 🟢 済 | 1 / 1 |  |
-| `step` | 🟢 済 | 3 / 3 |  |
+| `step` | 🔴 未 | 0 / 3 | `p(x.step)` 意味論の対象外 |
 | `to_c` | 🟢 済 | 1 / 1 |  |
 | `to_json` | ⚪ 数えられず | 0 / 0 | `p(x.to_json)` CRuby 単体では例外になった |
 
 </details>
 
-<details><summary><b>Float</b> 97.3% <code>██████████</code></summary>
+<details><summary><b>Float</b> 93.2% <code>█████████░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -397,7 +397,7 @@
 | `rect` | 🟢 済 | 1 / 1 |  |
 | `rectangular` | 🟢 済 | 1 / 1 |  |
 | `remainder` | 🟢 済 | 1 / 1 |  |
-| `step` | 🟢 済 | 3 / 3 |  |
+| `step` | 🔴 未 | 0 / 3 | `p(x.step)` 意味論の対象外 |
 | `to_c` | 🔴 未 | 0 / 1 | `p(x.to_c)` 意味論の対象外 |
 | `to_json` | ⚪ 数えられず | 0 / 0 | `p(x.to_json)` CRuby 単体では例外になった |
 
@@ -864,7 +864,7 @@
 
 </details>
 
-<details><summary><b>Range</b> 97.3% <code>██████████</code></summary>
+<details><summary><b>Range</b> 93.6% <code>█████████░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -891,17 +891,17 @@
 | `overlap?` | 🟢 済 | 1 / 1 |  |
 | `reverse_each` | 🟢 済 | 1 / 1 |  |
 | `size` | 🟢 済 | 1 / 1 |  |
-| `step` | 🟢 済 | 3 / 3 |  |
+| `step` | 🟡 一部 | 1 / 3 | `p(x.step)` ArgumentError |
 | `to_a` | 🟢 済 | 1 / 1 |  |
 | `to_s` | 🟢 済 | 1 / 1 |  |
-| `to_set` | 🟢 済 | 2 / 2 |  |
+| `to_set` | 🟡 一部 | 1 / 2 | `p(x.to_set { \|v\| v })` 意味論の対象外 |
 | `all?` | 🟢 済 | 3 / 3 |  |
 | `any?` | 🟢 済 | 3 / 3 |  |
 | `chunk` | 🟢 済 | 1 / 1 |  |
 | `chunk_while` | 🟢 済 | 1 / 1 |  |
 | `collect` | 🟢 済 | 1 / 1 |  |
 | `collect_concat` | 🟢 済 | 1 / 1 |  |
-| `compact` | 🟢 済 | 1 / 1 |  |
+| `compact` | 🔴 未 | 0 / 1 | `p(x.compact)` 意味論の対象外 |
 | `cycle` | 🟢 済 | 2 / 2 |  |
 | `detect` | 🟢 済 | 1 / 1 |  |
 | `drop` | 🟢 済 | 1 / 1 |  |
@@ -983,7 +983,7 @@
 
 </details>
 
-<details><summary><b>Proc</b> 100.0% <code>██████████</code></summary>
+<details><summary><b>Proc</b> 94.4% <code>█████████░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -997,7 +997,7 @@
 | `lambda?` | 🟢 済 | 1 / 1 |  |
 | `parameters` | 🟢 済 | 1 / 1 |  |
 | `ruby2_keywords` | ⚪ Spinel で動かず | 0 / 0 | `p((x.ruby2_keywords).call(1))` Spinel: コンパイルできない: spinel: 1 refusal, nothing written |
-| `source_location` | ⚪ Spinel で動かず | 0 / 0 | `p(x.source_location)` Spinel: 出力が CRuby と違う |
+| `source_location` | 🔴 未 | 0 / 1 | `p(x.source_location)` 組み込みメソッド `source_location` は spinelean の Ruby にありません |
 | `to_proc` | 🟢 済 | 1 / 1 |  |
 | `to_s` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `call` | 🟢 済 | 2 / 2 |  |
@@ -1565,7 +1565,7 @@
 
 </details>
 
-<details><summary><b>StringIO</b> 84.9% <code>████████░░</code></summary>
+<details><summary><b>StringIO</b> 88.1% <code>█████████░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -1589,13 +1589,13 @@
 | `detect` | 🟢 済 | 1 / 1 |  |
 | `drop` | 🟢 済 | 1 / 1 |  |
 | `drop_while` | 🟢 済 | 1 / 1 |  |
-| `each` | 🔴 未 | 0 / 1 | `p((x.each("ab")).to_a)` 意味論の対象外 |
+| `each` | 🟢 済 | 1 / 1 |  |
 | `each_byte` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `each_char` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `each_codepoint` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `each_cons` | 🟢 済 | 1 / 1 |  |
 | `each_entry` | 🔴 未 | 0 / 1 | `p((x.each_entry("ab")).to_a)` ArgumentError |
-| `each_line` | 🔴 未 | 0 / 1 | `p((x.each_line("ab")).to_a)` 意味論の対象外 |
+| `each_line` | 🟢 済 | 1 / 1 |  |
 | `each_slice` | 🟢 済 | 1 / 1 |  |
 | `each_with_index` | 🔴 未 | 0 / 1 | `p((x.each_with_index("ab")).to_a)` ArgumentError |
 | `each_with_object` | 🟢 済 | 2 / 2 |  |
@@ -1674,8 +1674,8 @@
 | `to_h` | 🟢 済 | 1 / 1 |  |
 | `truncate` | 🟢 済 | 1 / 1 |  |
 | `tty?` | 🟢 済 | 1 / 1 |  |
-| `ungetbyte` | 🔴 未 | 0 / 1 | `p(x.ungetbyte("ab"))` 組み込みメソッド `ungetbyte` は spinelean の Ruby にありません |
-| `ungetc` | 🔴 未 | 0 / 1 | `p(x.ungetc("ab"))` 組み込みメソッド `ungetc` は spinelean の Ruby にありません |
+| `ungetbyte` | 🟢 済 | 1 / 1 |  |
+| `ungetc` | 🟢 済 | 1 / 1 |  |
 | `uniq` | 🟢 済 | 2 / 2 |  |
 
 </details>
