@@ -6,50 +6,77 @@
 # CRuby と意味論（CRuby モード）、Spinel と意味論（Spinel モード）を比べる。Spinel と CRuby で違うと分かっている操作
 # （閉じた後の読み書き・`truncate` で長くする・256 以上の `putc`・空の文字列の書き込み・引数なしの `StringIO.new`）は作らない。
 #
-#   harness/stringio_check.rb [--seed N] [--count N]
+# `--utf8` は中身と書くものに ASCII でない文字（UTF-8）を混ぜ、文字の途中の位置も作る（docs/decisions/2026-12-20-stringio-utf8.md）。
+# 書き込みは、前と後ろが文字の境目で切れるときだけ（ほかは中身が壊れた UTF-8 になり意味論の対象外なので、`ok_at` で飛ばす）。
+#
+#   harness/stringio_check.rb [--seed N] [--count N] [--utf8]
 
 require_relative "runners"
 
 seed = 1
 count = 60
+utf8 = false
 args = ARGV.dup
 until args.empty?
   case args.shift
   when "--seed" then seed = Integer(args.shift)
   when "--count" then count = Integer(args.shift)
-  else abort "usage: harness/stringio_check.rb [--seed N] [--count N]"
+  when "--utf8" then utf8 = true
+  else abort "usage: harness/stringio_check.rb [--seed N] [--count N] [--utf8]"
   end
 end
 
+# ASCII でない文字の inspect は CRuby ではロケールで変わる。意味論は UTF-8 のロケールを写す（harness/utf8_check.rb と同じ）
+if utf8
+  ENV["LC_ALL"] = "C.UTF-8"
+  Encoding.default_external = Encoding::UTF_8
+end
+
 rng = Random.new(seed)
-word = ->(max, min = 0) { Array.new(rng.rand(min..max)) { ["a", "b", "c", "\n"].sample(random: rng) }.join }
+letters = utf8 ? ["a", "b", "\n", "\u3042", "\u00e9", "\u{1F600}"] : ["a", "b", "c", "\n"]
+word = ->(max, min = 0) { Array.new(rng.rand(min..max)) { letters.sample(random: rng) }.join }
 lit = ->(s) { s.inspect }
-sep = -> { ["\"\\n\"", "\"b\"", "\"ab\"", "nil"].sample(random: rng) }
+sep = -> { ["\"\\n\"", "\"b\"", "\"ab\"", "nil", *(utf8 ? [lit.call("\u3042")] : [])].sample(random: rng) }
+# 書き込み（`ws` は順に書く String の式の並び）を、--utf8 では文字の境目で切れるときだけにする
+guard = ->(ws, call) { utf8 ? "(ok_at(x, #{ws.map { "(#{_1}).to_s.bytesize" }.join(", ")}) ? #{call} : :skip)" : call }
+# 文字で読む操作（--utf8 では、位置が文字の途中なら意味論の対象外なので `at_char` で飛ばす）
+READS = [0, 1, 2, 4, 6, 17, 18, 19, 20, 22, 24, 25, 26].freeze
 op = lambda do
-  case rng.rand(22)
-  when 0 then "x.gets"
-  when 1 then "x.gets(#{sep.call})"
-  when 2 then "x.read"
-  when 3 then "x.read(#{rng.rand(0..4)})"
-  when 4 then "x.getc"
-  when 5 then "x.getbyte"
-  when 6 then "x.readlines(#{sep.call})"
-  when 7 then %w[x.pos x.tell x.lineno x.eof? x.size x.string].sample(random: rng)
-  when 8 then "x.rewind"
-  when 9 then "x.seek(#{rng.rand(0..9)})"
-  when 10 then "(x.pos = #{rng.rand(0..9)})"
-  when 11 then "x.write(#{lit.call(word.call(4, 1))})"
-  when 12 then "x.write(#{lit.call(word.call(2, 1))}, #{rng.rand(0..99)})"
-  when 13 then "x.print(#{lit.call(word.call(3, 1))}, :s)"
-  when 14 then "x.puts(#{[lit.call(word.call(3)), '[1, [2, nil]]', ''].sample(random: rng)})"
-  when 15 then "(x << #{lit.call(word.call(3, 1))}).pos"
-  when 16 then "x.putc(#{[lit.call(word.call(2)), rng.rand(65..90).to_s].sample(random: rng)})"
-  when 17 then "x.map { |l| l.size }"
-  when 18 then "x.each_line(#{sep.call}) { |l| p l }.lineno"
-  when 19 then "begin; x.readline; rescue EOFError => e; e.message; end"
-  when 20 then "begin; x.readchar; rescue EOFError => e; e.is_a?(IOError); end"
-  else "(x.lineno = #{rng.rand(0..3)})"
+  k = rng.rand(utf8 ? 27 : 22)
+  r = case k
+    when 0 then "x.gets"
+    when 1 then "x.gets(#{sep.call})"
+    when 2 then "x.read"
+    # Spinel の `read(n)` は ASCII-8BIT でなく UTF-8 の String を返すので、--utf8 ではバイトを出す
+    when 3 then "x.read(#{rng.rand(0..4)})#{utf8 ? "&.bytes" : ""}"
+    when 4 then "x.getc"
+    when 5 then "x.getbyte"
+    when 6 then "x.readlines(#{sep.call})"
+    when 7 then %w[x.pos x.tell x.lineno x.eof? x.size x.string].sample(random: rng)
+    when 8 then "x.rewind"
+    when 9 then "x.seek(#{rng.rand(0..9)})"
+    when 10 then "(x.pos = #{rng.rand(0..9)})"
+    when 11 then (w = lit.call(word.call(4, 1)); guard.call([w], "x.write(#{w})"))
+    when 12 then (w = lit.call(word.call(2, 1)); n = rng.rand(0..99); guard.call([w, n.to_s.inspect], "x.write(#{w}, #{n})"))
+    when 13 then (w = lit.call(word.call(3, 1)); guard.call([w, "\"s\""], "x.print(#{w}, :s)"))
+    when 14 then (w = [lit.call(word.call(3)), '[1, [2, nil]]', ''].sample(random: rng)
+                guard.call([w == "" ? "\"\\n\"" : w == "[1, [2, nil]]" ? "\"1\\n2\\n\\n\"" : "#{w}.end_with?(\"\\n\") ? #{w} : #{w} + \"\\n\""], "x.puts(#{w})"))
+    when 15 then (w = lit.call(word.call(3, 1)); guard.call([w], "(x << #{w}).pos"))
+    when 16 then (w = [lit.call(word.call(2)), rng.rand(65..90).to_s].sample(random: rng)
+                guard.call([w.start_with?("\"") ? "#{w}[0, 1]" : "#{w}.chr"], "x.putc(#{w})"))
+    when 17 then "x.map { |l| l.size }"
+    when 18 then "x.each_line(#{sep.call}) { |l| p l }.lineno"
+    when 19 then "begin; x.readline; rescue EOFError => e; e.message; end"
+    when 20 then "begin; x.readchar; rescue EOFError => e; e.is_a?(IOError); end"
+    when 21 then "(x.lineno = #{rng.rand(0..3)})"
+    when 22 then "x.each_char { |c| p c }.pos"
+    when 23 then (wh = rng.rand(0..2); "x.seek(#{wh.zero? ? rng.rand(0..9) : rng.rand(0..3)}, #{wh})")
+  # 意味論の正規表現は ASCII でない文字を含む String に当てられないので、--utf8 では String（`==`）で選ぶ
+    when 24 then "x.grep(#{[*(utf8 ? [] : ['/a/']), '"b\n"', lit.call("\u3042\n")].sample(random: rng)})"
+    when 25 then "x.lazy.map { |l| l.bytesize }.first(#{rng.rand(0..2)})"
+    else "x.grep_v(#{utf8 ? '"b\n"' : '/b/'}) { |l| l.size }"
   end
+  utf8 && READS.include?(k) ? "(at_char(x) ? #{r} : :mid)" : r
 end
 
 cases = Array.new(count) do
@@ -57,7 +84,23 @@ cases = Array.new(count) do
   ops.reject! { |o| o.include?("lineno =") } # Spinel に `lineno=` がない（NoMethodError）
   "s = +#{lit.call(word.call(8))}\nx = StringIO.new(s)\n" + ops.map { |o| "p(#{o})\n" }.join + "p(s)\n"
 end
-prog = "require \"stringio\"\n" + cases.each_with_index.map { |c, i| "puts \"@#{i}\"\n#{c}" }.join
+# 書く位置と、順に書いたそれぞれの後ろが、中身の終わりの後か文字の境目か（--utf8 の書き込みの前に呼ぶ）
+OK_AT = <<~RUBY
+  def ok_at(x, *ns)
+    s = x.string
+    q = x.pos
+    ok = q >= s.bytesize || s.byteslice(0, q).valid_encoding?
+    ns.each do |n|
+      q += n
+      ok = false unless q >= s.bytesize || s.byteslice(0, q).valid_encoding?
+    end
+    ok
+  end
+  def at_char(x)
+    x.pos >= x.string.bytesize || x.string.byteslice(0, x.pos).valid_encoding?
+  end
+RUBY
+prog = "require \"stringio\"\n" + (utf8 ? OK_AT : "") + cases.each_with_index.map { |c, i| "puts \"@#{i}\"\n#{c}" }.join
 
 build = File.join(ROOT, "build", "stringio_check")
 FileUtils.mkdir_p(build)
