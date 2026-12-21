@@ -1,4 +1,3 @@
-# spinel-bug: reports/2026-12-03-chunk-special-keys.md
 # キーが Symbol・nil の chunk の Enumerator の partition・take_while・drop_while
 # 0 を捨て（キーが nil）、符号を Symbol のキーにした区切りのうち、先頭から続く正の数の区切り
 def head_pos_runs(xs)

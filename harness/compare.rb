@@ -11,7 +11,7 @@
 #   - CRuby  vs Spinel       … `# known-diff: <理由>` 注釈つきは差分を期待する
 #   - `# spinel-bug: <reports/ の下書き>` 注釈つきは、Spinel が Lean(spinel) とも CRuby とも違うことを期待する
 #     （見つけた Spinel のバグの回帰用。直ったら STALE になる）
-#   - `# spinel-refuses: <理由>` 注釈つきは、Spinel がコンパイルを断ることを期待する（spinelean の Ruby の外。
+#   - `# spinel-refuses: <理由>` 注釈つきは、Spinel がコンパイルを断る（または実行時に NoMethodError・NotImplementedError で落ちる）ことを期待する（spinelean の Ruby の外。
 #     CRuby と Lean(cruby) の一致だけを見る。例: ブロックを使う再帰のメソッド。docs/decisions/2026-11-30-yield.md）
 #
 # 注釈どおりにならなかったもの（期待した差分が消えた）は STALE で失敗にする。
@@ -46,7 +46,9 @@ def check_one(src, json)
   out_of_model = annotation(src, "lean-out-of-model") == "spinel"
   bug = annotation(src, "spinel-bug")
   refuses = annotation(src, "spinel-refuses")
-  refused = s.exc.to_s.start_with?("SpinelCompileError")
+  # 断る = コンパイルの失敗、または実行時に NoMethodError（Enumerator に生えていない reverse_each・uniq など）か
+  # NotImplementedError（未実装のメソッド）で落ちること。新しい Spinel は後者になるものがある。どちらも「Spinel がそのプログラムを動かせない」
+  refused = s.exc.to_s.start_with?("SpinelCompileError") || %w[NoMethodError NotImplementedError].include?(s.exc)
 
   checks = []
   checks << ["cruby=lean", lc.to_h == c.to_h ? "OK" : "MISMATCH"]

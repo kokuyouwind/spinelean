@@ -1,4 +1,3 @@
-# spinel-refuses: 固定した版の Spinel は Hash の each_with_index の Enumerator に each_cons を重ねた呼び出しを受けつけない
 # Hash の each_with_index の Enumerator に each_cons を重ねた Enumerator で、ブロックが窓の2番目の値の組の配列を書き換えて次の窓に持ち越しながら、
 # ブロックの外の配列 m も書き換える（docs/decisions/2026-12-14-hash-ewi-cons-carry-memo.md）。m は呼び出しより前に作った配列
 

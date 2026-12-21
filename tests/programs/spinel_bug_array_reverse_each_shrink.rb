@@ -1,4 +1,3 @@
-# spinel-bug: reports/2026-12-06-array-reverse-each-shrink.md
 # Array#reverse_each は yield のたびに長さを読み直し、配列が縮んだら新しい終わりから続ける（CRuby の rb_ary_reverse_each）。
 # Spinel は最初の添字のまま範囲の外を読む
 b = [1, 2, 3, 4]

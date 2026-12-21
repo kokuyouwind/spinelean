@@ -1,4 +1,3 @@
-# spinel-bug: reports/2026-12-14-index-last-match.md
 # `$~` を読むスコープの rindex(re)・rindex(re, pos) と index(re, pos)。CRuby は当たったところ（当たらなければ nil）を `$~` に
 # 入れる。Spinel は rindex では `$~` を書かず、pos つきの index が当たらないとき（pos が範囲の外のときも）`$~` を前のままにする
 # （docs/decisions/2026-12-14-regexp-inline-options.md）

@@ -1,4 +1,3 @@
-# spinel-refuses: 固定した版の Spinel は Hash の each_with_index の Enumerator に each_slice・each_cons を重ねた呼び出しを受けつけない
 # Hash の each_with_index の Enumerator に each_slice・each_cons を重ねた Enumerator で、区切り・窓の中の組と番号を読み、break で抜ける
 # （docs/decisions/2026-12-12-hash-ewi-slice-cons.md）。窓の後ろの組（s[1]）も読む
 

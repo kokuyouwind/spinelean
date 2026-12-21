@@ -1,6 +1,5 @@
 # Struct の dig が dig を持たない値に進んだときの TypeError と、利用者が定義した dig の呼び出し
 # （意味論は CRuby の rb_obj_dig に合わせる。docs/decisions/2026-12-16-struct-string-more.md）
-# spinel-bug: reports/2026-12-16-struct-dig-no-dig.md
 S = Struct.new(:a, :b)
 [1, 2.5, "str", :sym, true, false, 1..2].each do |v|
   begin

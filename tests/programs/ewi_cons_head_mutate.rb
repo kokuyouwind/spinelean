@@ -1,4 +1,3 @@
-# spinel-refuses: 固定した版の Spinel は配列・Range・Hash の each_with_index の Enumerator に each_cons を重ねた呼び出しを受けつけない
 # 配列・Range・Hash の each_with_index の Enumerator に each_cons を重ねた Enumerator で、ブロックが窓の先頭の [値, 番号] の配列
 # （Hash では [組の配列, 番号]）を書き換えてから読む（docs/decisions/2026-12-13-enumr-cons-head-mutate.md）。窓の先頭の値は次の窓に
 # 入らないので、書き換えは次の窓にも元の配列・Hash にも届かない

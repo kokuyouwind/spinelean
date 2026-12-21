@@ -19,11 +19,11 @@ spinelean は実験段階のツールです。対応する Ruby の範囲、Lean
 
 - [elan](https://github.com/leanprover/elan) で入れる Lean 4。版は [`lean/lean-toolchain`](lean/lean-toolchain) で固定しています。Mathlib には依存しません。
 - CRuby 4.0.4（spinelean が Ruby を読むのに使う Prism が同梱されている）。
-- [Spinel](https://github.com/matz/spinel) のリリース `2026.10.25` をビルドしたもの。
+- [Spinel](https://github.com/matz/spinel) のコミット `3e1072e301`（`spinel --version` は `2026.11.29+11034`）をビルドしたもの。
 
 ```sh
 export CRUBY=/path/to/ruby      # CRuby 4.0.4
-export SPINEL=/path/to/spinel   # Spinel 2026.10.25
+export SPINEL=/path/to/spinel   # Spinel 3e1072e301
 cd lean && lake build && cd ..  # 最初のビルドは時間がかかる
 make check                      # 最後に "make check: all ok" が出ること
 ```

@@ -19,11 +19,11 @@ You need:
 
 - Lean 4 through [elan](https://github.com/leanprover/elan). The version is pinned in [`lean/lean-toolchain`](lean/lean-toolchain). There is no Mathlib dependency.
 - CRuby 4.0.4 (it bundles Prism, which spinelean uses to read Ruby).
-- A [Spinel](https://github.com/matz/spinel) build of release `2026.10.25`.
+- A [Spinel](https://github.com/matz/spinel) build of commit `3e1072e301` (`spinel --version` prints `2026.11.29+11034`).
 
 ```sh
 export CRUBY=/path/to/ruby      # CRuby 4.0.4
-export SPINEL=/path/to/spinel   # Spinel 2026.10.25
+export SPINEL=/path/to/spinel   # Spinel 3e1072e301
 cd lean && lake build && cd ..  # the first build takes a long time
 make check                      # must end with "make check: all ok"
 ```

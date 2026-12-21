@@ -1,5 +1,4 @@
 # StringIO#truncate で長くする形と、256 以上の Integer の putc（docs/decisions/2026-12-17-stringio.md）
-# spinel-bug: reports/2026-12-17-stringio-truncate-putc.md
 require "stringio"
 io = StringIO.new(+"ab")
 p(io.truncate(4))

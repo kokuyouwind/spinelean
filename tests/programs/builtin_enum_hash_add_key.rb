@@ -1,5 +1,4 @@
 # Hash の each（と Enumerable のメソッド）で新しいキーを足す（意味論は CRuby に合わせる）
-# spinel-bug: reports/2026-12-02-hash-each-add-key-kept.md
 # CRuby は RuntimeError を出してキーを足さない。Spinel も RuntimeError を出すが、キーが足されたまま残る
 h = { 1 => 2 }
 begin

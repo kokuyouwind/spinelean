@@ -34,6 +34,6 @@ body:
     attributes:
       label: Versions
       description: spinelean commit, CRuby version, Spinel version.
-      placeholder: "spinelean abc1234, ruby 4.0.4, spinel 2026.10.25"
+      placeholder: "spinelean abc1234, ruby 4.0.4, spinel 2026.11.29+11034"
     validations:
       required: true

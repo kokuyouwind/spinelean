@@ -1,5 +1,3 @@
-# spinel-bug: reports/2026-12-05-with-index-enumerator-each-value.md
-# spinel-bug: reports/2026-12-03-enumerator-map-each-with-index.md
 # 覚えたメソッドがブロックの値を使う Enumerator の each・each_with_index・with_index
 # docs/decisions/2026-12-06-enumerator-block-value.md 
 
