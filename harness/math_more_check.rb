@@ -1,13 +1,14 @@
 # frozen_string_literal: true
 
-# Math の sin・cos・ldexp・frexp・引数2つの log と定数（docs/decisions/2026-12-15-math-module.md）のランダムな差分テスト。
+# Math の sin・cos・ldexp・frexp・引数2つの log と定数（docs/decisions/2026-12-15-math-module.md）と
+# tan・atan・asin・acos（docs/decisions/2026-12-21-math-tan-atan-asin-acos.md）のランダムな差分テスト。
 # sqrt・exp・log・log2 は harness/math_check.rb。
 #
 # 0.0・-0.0・無限大・NaN・非正規化数・最大の値を含むランダムな Float と Integer（と、TypeError になる nil・String・true）で
-# `Math.sin`・`cos`・`log(x, b)`・`ldexp`・`frexp` と `Math::PI`・`Math::E` を使うプログラムを作り、
+# `Math.sin`・`cos`・`tan`・`atan`・`asin`・`acos`・`log(x, b)`・`ldexp`・`frexp` と `Math::PI`・`Math::E` を使うプログラムを作り、
 # CRuby と意味論（CRuby モード）、Spinel と意味論（Spinel モード）を比べる。
 #
-# 意味論は sin・cos・log の値を「正しく丸めた値。ただし丸めの境目から近ければ対象外」と定めるので、
+# 意味論は sin・cos・tan・atan・asin・acos・log の値を「正しく丸めた値。ただし丸めの境目から近ければ対象外」と定めるので、
 # 先に意味論でそれぞれの呼び出しを評価し、対象外の呼び出しを外したプログラムで比べる。外した数も表示する。
 # Spinel と比べるプログラムからは、引数2つの log（Spinel は log(x) / log(b) で、CRuby の log2(x) / log2(b) と丸めが違う）と、
 # int に収まらない ldexp の指数（Spinel は RangeError にしない）、TypeError になる引数を外す
@@ -66,14 +67,18 @@ lit = lambda do |x|
   x.zero? && 1.0 / x < 0 ? "(-0.0)" : "(#{x.inspect})"
 end
 
-FUNCS = %w[sin cos].freeze
+FUNCS = %w[sin cos tan atan asin acos].freeze
+# asin・acos は定義域の [-1, 1] の中を多めに試す
+UNIT = %w[asin acos].freeze
 cases = Array.new(count) do
   case rng.rand(12)
   when 0 then ["log", pick_arg.call, pick_arg.call]
   when 1 then ["ldexp", pick_arg.call, rng.rand(15).zero? ? BAD.sample(random: rng) : pick_ldexp_n.call]
   when 2 then ["frexp", pick_arg.call]
   when 3 then ["const", %w[PI E].sample(random: rng), pick_num.call]
-  else [FUNCS.sample(random: rng), pick_arg.call]
+  else
+    f = FUNCS.sample(random: rng)
+    [f, UNIT.include?(f) && rng.rand(3).positive? ? rng.rand(-1.0..1.0) * 10.0**-rng.rand(0..12) : pick_arg.call]
   end
 end
 
