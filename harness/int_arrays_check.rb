@@ -77,12 +77,13 @@ c = run_cruby(path, timeout: 60)
 abort "int-arrays-check: CRuby の実行が失敗した: #{c.show[0, 300]}" unless c.status.zero?
 compare.call("意味論(cruby) と CRuby", c, run_lean(json, "cruby", timeout: 300))
 
-# 途中か結果が int64 に収まらない呼び出し（gcd・lcm は絶対値を作るので MIN も外す）。
+# 途中か結果が int64 に収まらない呼び出し（lcm・gcdlcm は絶対値を作るので MIN も外す。gcd は符号のついたまま割って最後に絶対値を
+# とるので、結果が 2**63 になるとき（MIN と 0・MIN どうし）だけあふれる）。
 # NaN・無限大を Integer にする divmod は、Spinel が FloatDomainError でなく RangeError を出すので外す
 # （Artifact「Spinel バグ報告の下書き」の reports/2026-12-13-int-divmod-nan-range-error.md）
 arg = ->(a) { a.is_a?(String) ? eval(a) : a } # rubocop:disable Security/Eval
 overflow = lambda do |(_, x, f, as)|
-  next true if %w[gcd lcm gcdlcm].include?(f) && (x == MIN || as[0] == MIN)
+  next true if %w[lcm gcdlcm].include?(f) && (x == MIN || as[0] == MIN)
   # 負の受け手と 2 未満の base の digits は、Spinel が Math::DomainError でなく ArgumentError を出す（reports/2026-12-13-int-digits-check-order.md）
   next true if f == "digits" && x.negative? && as[0].is_a?(Integer) && as[0] < 2
   r = x.public_send(f, *as.map(&arg))
@@ -100,9 +101,7 @@ sp_json = JSON.generate(SpinelAst.program(sp_prog, sp_path))
 compare.call("意味論(spinel) と Spinel", run_spinel(sp_path, build, timeout: 300), run_lean(sp_json, "spinel", timeout: 300))
 
 # あふれ: rescue のない1行のプログラムで、Spinel と意味論(spinel) がどちらも RangeError で止まる
-# （`MIN.gcd(6)` は新しい Spinel がもう RangeError にしない（CRuby と同じ 2）が、意味論の Spinel モードはまだ RangeError。
-# docs/decisions/2026-12-21-spinel-pin-bump.md の宿題）
-OVERFLOWS = ["p(#{MAX}.lcm(#{MAX - 1}))", "p(#{MAX}.divmod(0.5))",
+OVERFLOWS = ["p(#{MAX}.lcm(#{MAX - 1}))", "p((#{MIN + 1} - 1).gcd(0))", "p(#{MAX}.divmod(0.5))",
              "p((#{MIN + 1} - 1).divmod(-1))"].freeze
 OVERFLOWS.each_with_index do |src, i|
   src += "\n"

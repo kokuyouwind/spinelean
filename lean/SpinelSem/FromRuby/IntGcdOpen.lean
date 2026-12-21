@@ -10,7 +10,7 @@ open SpinelSem
 def Integer.«gcd» : MethodDef where
   name := "gcd"
   params := ["other"]
-  body := (.ite (.isA (.var "other") "Integer") (.seq (.assign "a" (.ite (.binop .lt .self (.int 0)) (.neg .self) .self)) (.seq (.assign "b" (.ite (.binop .lt (.var "other") (.int 0)) (.neg (.var "other")) (.var "other"))) (.seq (.whileLoop (.binop .ne (.var "b") (.int 0)) (.masgn [(.var "a"), (.var "b")] [(.var "b"), (.binop .mod (.var "a") (.var "b"))])) (.var "a")))) (.raiseC "TypeError" (.str "not an integer")))
+  body := (.ite (.isA (.var "other") "Integer") (.seq (.assign "a" .self) (.seq (.assign "b" (.var "other")) (.seq (.whileLoop (.binop .ne (.var "b") (.int 0)) (.masgn [(.var "a"), (.var "b")] [(.var "b"), (.binop .mod (.var "a") (.var "b"))])) (.ite (.binop .lt (.var "a") (.int 0)) (.neg (.var "a")) (.var "a"))))) (.raiseC "TypeError" (.str "not an integer")))
 
 /-- `class Integer` の `def lcm(other)` -/
 def Integer.«lcm» : MethodDef where
@@ -53,12 +53,15 @@ set_option linter.unusedVariables false in
 /-- `class Integer` の `def gcd(other)` を翻訳した Lean のコード。 -/
 def Integer.«gcd» (call : Callee) : RubyM Value := do
   if (← isAM "Integer" (← var "other")).truthy then
-    let _ ← assign "a" (← (if (← binop .lt (← selfVal) (← lit 0)).truthy then (do neg (← selfVal)) else (do selfVal)))
-    let _ ← assign "b" (← (if (← binop .lt (← var "other") (← lit 0)).truthy then (do neg (← var "other")) else (do var "other")))
+    let _ ← assign "a" (← selfVal)
+    let _ ← assign "b" (← var "other")
     let _ ← whileM (do binop .ne (← var "b") (← lit 0)) (do
       masgnM [(.var "a"), (.var "b")] [← var "b", ← binop .mod (← var "a") (← var "b")]
     )
-    var "a"
+    if (← binop .lt (← var "a") (← lit 0)).truthy then
+      neg (← var "a")
+    else
+      var "a"
   else
     raiseCM "TypeError" (← strLit "not an integer")
 

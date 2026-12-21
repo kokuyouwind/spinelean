@@ -67,17 +67,12 @@ cases = Array.new(count) do
   [f, pick_float.call, as]
 end
 
-neg_zero = ->(r) { r.is_a?(Float) && r.zero? && 1.0 / r < 0 }
 # Spinel モードの意味論が対象外にする呼び出し
 spinel_out = lambda do |(f, x, as)|
   case f
-  when "numerator" then x.finite? && !x.zero? && x.to_r.denominator >= 2**63
-  when "denominator" then x.finite? && !x.zero? && (x.to_r.denominator >= 2**63 || x.to_r.numerator.abs >= 2**63)
-  # 分子が int64 の外の Float の denominator は、新しい Spinel が 1 を返す。意味論の Spinel モードはまだ RangeError にしている
-  # （docs/decisions/2026-12-21-spinel-pin-bump.md）。直すまで Spinel と比べるプログラムから外す。
   when *DIGITS
     nd = as[0].truncate
-    nd.negative? || (f == "round" && nd >= 15) || (f == "round" && !x.zero? && neg_zero.call(x.round(nd)))
+    nd.negative? || (f == "round" && nd >= 15)
   else false
   end
 rescue FloatDomainError
