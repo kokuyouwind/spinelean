@@ -2,6 +2,15 @@
 
 docs/decisions/2026-12-21-math-tan-atan-asin-acos.md
 
+## 補題と定理
+
+| 定理 | 内容 |
+| --- | --- |
+| **`mathSend_tan_zero`**・**`mathSend_tan_inf`** | `Math.tan(±0.0)` は ±0.0、無限大の tan は NaN（MathInvTrigLemmas.lean） |
+| **`mathSend_inv_trig_zero`** | ±0.0 の atan・asin は ±0.0、acos は π/2 |
+| **`mathSend_asin_acos_domain`** | 絶対値が 1 より大きい有限の値の asin・acos は `Math::DomainError` |
+| **`mathSend_inv_trig_inf`**・**`mathSend_inv_trig_one`** | atan(±∞) は ±π/2、asin・acos の ±∞ は `Math::DomainError`、asin(±1)・acos(±1) の値 |
+
 ## 主張の変更
 
 変えていない。
