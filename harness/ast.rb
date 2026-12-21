@@ -100,7 +100,8 @@ module SpinelAst
   # ほかの一覧にないもの。`with_index` は Enumerator のメソッド
   # ブロックなしの step（Integer・Float・Range。ArithmeticSequence を返す）
   # each_line は docs/decisions/2026-12-16-struct-regexp-string-rest.md
-  ENUMERATOR_SENDS0 = %w[each times upto downto each_char with_index step with_object each_line].freeze
+  # each_byte・each_codepoint は docs/decisions/2026-12-21-stringio-unget-enumerator.md（StringIO のブロックなし）
+  ENUMERATOR_SENDS0 = %w[each times upto downto each_char with_index step with_object each_line each_byte each_codepoint].freeze
   # docs/decisions/2026-12-03-enumerator-next.md: 外部イテレータの next・peek・rewind（Integer#next などは意味論の対象外）
   # StopIteration#result（rescue で受け取った例外のオブジェクトのメソッド）
   # next_values・peek_values は docs/decisions/2026-12-15-enumerator-lazy-two.md
@@ -159,7 +160,7 @@ module SpinelAst
                   dst? isdst ctime asctime iso8601 xmlschema].freeze
   # docs/decisions/2026-12-17-stringio.md: StringIO が持つメソッドのうち、ほかの一覧にないもの（意味論の sioMethods）
   STRINGIO_SENDS = %w[read gets readline readlines getc readchar readbyte eof eof? write print puts putc pos tell seek lineno
-                      close closed? sync fsync isatty tty? flush string= pos= lineno=].freeze
+                      close closed? sync fsync isatty tty? flush string= pos= lineno= ungetc ungetbyte binmode].freeze
   # docs/decisions/2026-12-17-mutex-queue.md: Mutex・Queue が持つメソッドのうち、ほかの一覧にないもの（意味論の mutexMethods・queueMethods）
   MUTEX_QUEUE_SENDS = %w[lock unlock try_lock locked? owned? synchronize enq deq num_waiting].freeze
   # `require` を読むライブラリ（トップレベルの最初の文の並びだけ。docs/decisions/2026-12-17-stringio.md）。

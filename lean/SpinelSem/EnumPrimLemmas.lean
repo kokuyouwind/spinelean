@@ -14,7 +14,7 @@ docs/decisions/2026-12-03-enumerator-int-str.md。一般の仕様（`enum_next`�
   `%each_pack` もその列を渡す（覚えたメソッドごとの違いは、`case` の何番目か（`hcs`）と、本体が `blockLoop` になること（`hrun`）だけ）
 - 値の列: `times` は `0, 1, ..., n-1`（`timesVals`）、`upto` は `n, n+1, ..., m`（`rangeVals`）、`downto` は `n, n-1, ..., m`（`downVals`）、
   `each_char` は1文字の String の列（`charVals`）
-- `plain_nextOkNil`: レシーバが Enumerator・Hash・配列でなければ `%next_ok` は nil
+- `plain_nextOkNil`: レシーバが Enumerator・Hash・配列・StringIO でなければ `%next_ok` は nil
 - `times_enumr`・`upto_enumr`・`downto_enumr`・`each_char_enumr`: ブロックなしの呼び出しが位置 0 の Enumerator を作る
 - `times_enum_src` など: Enumerator の状態 `EnumObj` から一般の仕様の前提が出る
 -/
@@ -219,10 +219,12 @@ theorem char_packSeq {ms : Methods} {a : Nat} {str : String} {fs : List (String 
     List.lookup]
   rfl
 
-/-- レシーバが Enumerator・Hash・配列でない Enumerator の `%next_ok` は nil を返し、状態を変えない（Range・Integer・String）。 -/
+/-- レシーバが Enumerator・Hash・配列・StringIO でない Enumerator の `%next_ok` は nil を返し、状態を変えない（Range・Integer・String）。
+StringIO の条件は docs/decisions/2026-12-21-stringio-unget-enumerator.md で足した。 -/
 theorem plain_nextOkNil {ms : Methods} {a : Nat} {v : Value} {fs : List (String × Value)} {h : Heap}
     (hms : EnumrFree ms) (hf : fieldsGet h a = some fs) (hrecv : Env.lookup fs enumrRecv = v)
-    (i1 : isAV v "Enumerator" = false) (i2 : isAV v "Hash" = false) (i3 : isAV v "Array" = false) :
+    (i1 : isAV v "Enumerator" = false) (i2 : isAV v "Hash" = false) (i3 : isAV v "Array" = false)
+    (i4 : isAV v "StringIO" = false) :
     NextOkNil ms h a := by
   intro k c st hh
   subst hh
@@ -236,7 +238,8 @@ theorem plain_nextOkNil {ms : Methods} {a : Nat} {v : Value} {fs : List (String 
   have r1 : ("Enumerator" ∈ reservedClassNames) = True := by simp; decide
   have r2 : ("Hash" ∈ reservedClassNames) = True := by simp; decide
   have r3 : ("Array" ∈ reservedClassNames) = True := by simp; decide
-  simp [r1, r2, r3, i1, i2, i3]
+  have r4 : ("StringIO" ∈ reservedClassNames) = True := by simp; decide
+  simp [r1, r2, r3, r4, i1, i2, i3, i4]
 
 theorem builtinEnumTarget_intTimes :
     builtinEnumTarget? "Integer#times" = some (enumrMakerM "Integer" ("times", "times", false), false) := by
@@ -376,24 +379,24 @@ theorem times_enum_src {ms : Methods} {a : Nat} {n : Int} {g : Value} {c : Ctx} 
     (hms : EnumrFree ms) (hO : EnumObj h a (.int n) (.sym "times") g) (hfuel : n.toNat < c.fuel) :
     PackSeq ms c h a (timesVals n) ∧ NextOkNil ms h a := by
   obtain ⟨fs, hf, hrecv, hmeth, -⟩ := hO
-  exact ⟨times_packSeq hms hf hrecv hmeth (by simpa using hfuel), plain_nextOkNil hms hf hrecv rfl rfl rfl⟩
+  exact ⟨times_packSeq hms hf hrecv hmeth (by simpa using hfuel), plain_nextOkNil hms hf hrecv rfl rfl rfl rfl⟩
 
 theorem upto_enum_src {ms : Methods} {a : Nat} {n m : Int} {c : Ctx} {h : Heap}
     (hms : EnumrFree ms) (hO : EnumObj h a (.int n) (.sym "upto") (.int m)) (hfuel : rangeLen n m false < c.fuel) :
     PackSeq ms c h a (rangeVals n m false) ∧ NextOkNil ms h a := by
   obtain ⟨fs, hf, hrecv, hmeth, harg⟩ := hO
-  exact ⟨upto_packSeq hms hf hrecv hmeth harg hfuel, plain_nextOkNil hms hf hrecv rfl rfl rfl⟩
+  exact ⟨upto_packSeq hms hf hrecv hmeth harg hfuel, plain_nextOkNil hms hf hrecv rfl rfl rfl rfl⟩
 
 theorem downto_enum_src {ms : Methods} {a : Nat} {n m : Int} {c : Ctx} {h : Heap}
     (hms : EnumrFree ms) (hO : EnumObj h a (.int n) (.sym "downto") (.int m)) (hfuel : downLen n m < c.fuel) :
     PackSeq ms c h a (downVals n m) ∧ NextOkNil ms h a := by
   obtain ⟨fs, hf, hrecv, hmeth, harg⟩ := hO
-  exact ⟨downto_packSeq hms hf hrecv hmeth harg hfuel, plain_nextOkNil hms hf hrecv rfl rfl rfl⟩
+  exact ⟨downto_packSeq hms hf hrecv hmeth harg hfuel, plain_nextOkNil hms hf hrecv rfl rfl rfl rfl⟩
 
 theorem each_char_enum_src {ms : Methods} {a : Nat} {str : String} {g : Value} {c : Ctx} {h : Heap}
     (hms : EnumrFree ms) (hO : EnumObj h a (.str str) (.sym "each_char") g) (hfuel : (strChars str).length < c.fuel) :
     PackSeq ms c h a (charVals str) ∧ NextOkNil ms h a := by
   obtain ⟨fs, hf, hrecv, hmeth, -⟩ := hO
-  exact ⟨char_packSeq hms hf hrecv hmeth hfuel, plain_nextOkNil hms hf hrecv rfl rfl rfl⟩
+  exact ⟨char_packSeq hms hf hrecv hmeth hfuel, plain_nextOkNil hms hf hrecv rfl rfl rfl rfl⟩
 
 end SpinelSem

@@ -7,7 +7,7 @@
 | | 割合 | | 🟢 | 🟡 | 🔴 | ⚪ |
 | --- | ---: | --- | ---: | ---: | ---: | ---: |
 | 文法要素 | 90.8% | `█████████░` | 77 | 0 | 8 | 2 |
-| クラスとメソッド | 94.1% | `█████████░` | 1200 | 22 | 67 | 111 |
+| クラスとメソッド | 94.3% | `█████████░` | 1204 | 22 | 64 | 110 |
 
 ## 文法要素
 
@@ -221,14 +221,14 @@
 | Rational | 100.0% | `██████████` | 59 | 0 | 0 | 3 |
 | Set | 98.6% | `██████████` | 107 | 1 | 1 | 0 |
 | Time | 94.1% | `█████████░` | 59 | 0 | 2 | 8 |
-| StringIO | 84.9% | `████████░░` | 75 | 4 | 15 | 14 |
+| StringIO | 88.1% | `█████████░` | 79 | 4 | 11 | 14 |
 | Math | 40.0% | `████░░░░░░` | 9 | 0 | 15 | 4 |
 | Marshal | 100.0% | `██████████` | 2 | 0 | 0 | 0 |
 | Mutex | 100.0% | `██████████` | 4 | 0 | 0 | 3 |
 | Queue | 100.0% | `██████████` | 8 | 0 | 0 | 6 |
 | ConditionVariable | — | `░░░░░░░░░░` | 0 | 0 | 0 | 4 |
 | Fiber | 0.0% | `░░░░░░░░░░` | 0 | 0 | 2 | 8 |
-| Thread | 0.0% | `░░░░░░░░░░` | 0 | 0 | 9 | 23 |
+| Thread | 0.0% | `░░░░░░░░░░` | 0 | 0 | 10 | 22 |
 
 <details><summary><b>Integer</b> 97.1% <code>██████████</code></summary>
 
@@ -1565,7 +1565,7 @@
 
 </details>
 
-<details><summary><b>StringIO</b> 84.9% <code>████████░░</code></summary>
+<details><summary><b>StringIO</b> 88.1% <code>█████████░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -1589,13 +1589,13 @@
 | `detect` | 🟢 済 | 1 / 1 |  |
 | `drop` | 🟢 済 | 1 / 1 |  |
 | `drop_while` | 🟢 済 | 1 / 1 |  |
-| `each` | 🔴 未 | 0 / 1 | `p((x.each("ab")).to_a)` 意味論の対象外 |
+| `each` | 🟢 済 | 1 / 1 |  |
 | `each_byte` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `each_char` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `each_codepoint` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `each_cons` | 🟢 済 | 1 / 1 |  |
 | `each_entry` | 🔴 未 | 0 / 1 | `p((x.each_entry("ab")).to_a)` ArgumentError |
-| `each_line` | 🔴 未 | 0 / 1 | `p((x.each_line("ab")).to_a)` 意味論の対象外 |
+| `each_line` | 🟢 済 | 1 / 1 |  |
 | `each_slice` | 🟢 済 | 1 / 1 |  |
 | `each_with_index` | 🔴 未 | 0 / 1 | `p((x.each_with_index("ab")).to_a)` ArgumentError |
 | `each_with_object` | 🟢 済 | 2 / 2 |  |
@@ -1674,8 +1674,8 @@
 | `to_h` | 🟢 済 | 1 / 1 |  |
 | `truncate` | 🟢 済 | 1 / 1 |  |
 | `tty?` | 🟢 済 | 1 / 1 |  |
-| `ungetbyte` | 🔴 未 | 0 / 1 | `p(x.ungetbyte("ab"))` 組み込みメソッド `ungetbyte` は spinelean の Ruby にありません |
-| `ungetc` | 🔴 未 | 0 / 1 | `p(x.ungetc("ab"))` 組み込みメソッド `ungetc` は spinelean の Ruby にありません |
+| `ungetbyte` | 🟢 済 | 1 / 1 |  |
+| `ungetc` | 🟢 済 | 1 / 1 |  |
 | `uniq` | 🟢 済 | 2 / 2 |  |
 
 </details>
@@ -1813,7 +1813,7 @@
 | `report_on_exception=` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `run` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `set_trace_func` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `status` | ⚪ Spinel で動かず | 0 / 0 | `p(x.status)` Spinel: 出力が CRuby と違う |
+| `status` | 🔴 未 | 0 / 1 | `p(x.status)` block on a constant |
 | `stop?` | 🔴 未 | 0 / 1 | `p(x.stop?)` block on a constant |
 | `terminate` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `thread_variable?` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |

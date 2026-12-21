@@ -169,7 +169,7 @@ theorem arr_enum_nextOk {ms : Methods} {k a b : Nat} {fs : List (String × Value
   have i3 : isAV (Value.ref "Array" b) "Array" = true := by rfl
   have pm : patsMatch c.mode (Value.sym "each") [CasePat.sym "each_slice", CasePat.sym "each_cons"] = .ok false := by
     cases c.mode <;> rfl
-  simp [r1, r2, i1, i2]
+  simp [r1, r2, r3, i1, i2, i3]
   done
 
 theorem lookup_set_ite (env : Env) (x y : String) (v : Value) :

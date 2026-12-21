@@ -148,7 +148,7 @@ theorem twice_sum_call (k : Nat) (lo hi : Int) (c : Ctx) (st : St)
   obtain ⟨sF1, hloop1, hQo1, hQe1, hQt1, hD1⟩ := loop_stops (ms := erMs) (k := k + 3) (ls := []) (body := BODY1) (c := c)
     (st := S2) erMs_loop I1 Q1 (fun n s hI => by have := hI.1; omega) hI0 hstep1
   -- rewind
-  obtain ⟨s3, hrew, he3, ho3, hf3, hE3, -, -⟩ := enum_rewind (k := k + 3) (c := c) (st := sF1) erMs_rewind hD1.obj
+  obtain ⟨s3, hrew, he3, ho3, hf3, hE3, -, -⟩ := enum_rewind (k := k + 3) (c := c) (st := sF1) erMs_rewind hD1.obj ⟨rfl, rfl⟩
   have hrew' : dispatch T (.ref "Enumerator" n0) "rewind" [] c sF1 = (.ok (.ref "Enumerator" n0), s3) := by
     rw [hdispE _ _ (by decide) (by simp [allocName])]; exact hrew
   -- 2周目: t += e.next

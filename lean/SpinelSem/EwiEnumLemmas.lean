@@ -243,7 +243,7 @@ theorem arr_ewi_nextOk {ms : Methods} {k a b : Nat} {fs : List (String × Value)
   have i3 : isAV (Value.ref "Array" b) "Array" = true := by rfl
   have pm : patsMatch c.mode (Value.sym "each_with_index") [CasePat.sym "each_slice", CasePat.sym "each_cons"] = .ok false := by
     cases c.mode <;> rfl
-  simp [r1, r2, i1, i2]
+  simp [r1, r2, r3, i1, i2, i3]
 
 theorem arr_ewi_nextOkNil {ms : Methods} {a b : Nat} {fs : List (String × Value)} {h : Heap}
     (hms : EnumrFree ms) (hf : fieldsGet h a = some fs) (hrecv : Env.lookup fs enumrRecv = .ref "Array" b)

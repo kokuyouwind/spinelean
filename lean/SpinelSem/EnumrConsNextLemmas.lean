@@ -840,7 +840,7 @@ theorem times_cons_src {ms : Methods} {a b m : Nat} {N : Int} {fsa : List (Strin
   · exact enumr_cons_enumr_packStopsW (k := k) (hms _ (by decide)) hms1 (fun h => h) (fun _ _ h => h) hf hrecv hmeth harg hm
       hm' hfuel (times_packStopsW hms (fun h => h.elim id (by omega)) hfa hra hma hfuel)
   · exact chain_nextOkNil (.inr (.inl rfl)) hms hf hrecv hmeth
-      (nextOkNilD_mono (nextOkNilD_of (plain_nextOkNil hms hfa hra rfl rfl rfl)) 1)
+      (nextOkNilD_mono (nextOkNilD_of (plain_nextOkNil hms hfa hra rfl rfl rfl rfl)) 1)
       (fun k c st hst => restartable_int (k := k + 1) hms2 (hst ▸ hfa) hra)
 
 /-- **`n.times.each_cons(m)` の `next`**: 番地 `b` の Enumerator が `n.times` の Enumerator（番地 `a`）の `each_cons(m)` を覚え、
