@@ -40,9 +40,12 @@ sep = -> { ["\"\\n\"", "\"b\"", "\"ab\"", "nil", *(utf8 ? [lit.call("\u3042")] :
 # 書き込み（`ws` は順に書く String の式の並び）を、--utf8 では文字の境目で切れるときだけにする
 guard = ->(ws, call) { utf8 ? "(ok_at(x, #{ws.map { "(#{_1}).to_s.bytesize" }.join(", ")}) ? #{call} : :skip)" : call }
 # 文字で読む操作（--utf8 では、位置が文字の途中なら意味論の対象外なので `at_char` で飛ばす）
-READS = [0, 1, 2, 4, 6, 17, 18, 19, 20, 22, 24, 25, 26].freeze
+READS = [0, 1, 2, 4, 6, 17, 18, 19, 20, 22, 24, 25, 26, 30, 31, 32].freeze
+# 押し戻し（`n` は押し戻すバイト数の式）を、--utf8 では押し戻した前と後ろが文字の境目のときだけにする
+unget = ->(n, call) { utf8 ? "(ok_unget(x, #{n}) ? #{call} : :skip)" : call }
 op = lambda do
-  k = rng.rand(utf8 ? 27 : 22)
+  # 27 から後ろは ungetc・ungetbyte とブロックなしの each_*（docs/decisions/2026-12-21-stringio-unget-enumerator.md）
+  k = rng.rand(4).zero? ? rng.rand(27..32) : rng.rand(utf8 ? 27 : 22)
   r = case k
     when 0 then "x.gets"
     when 1 then "x.gets(#{sep.call})"
@@ -74,7 +77,14 @@ op = lambda do
   # 意味論の正規表現は ASCII でない文字を含む String に当てられないので、--utf8 では String（`==`）で選ぶ
     when 24 then "x.grep(#{[*(utf8 ? [] : ['/a/']), '"b\n"', lit.call("\u3042\n")].sample(random: rng)})"
     when 25 then "x.lazy.map { |l| l.bytesize }.first(#{rng.rand(0..2)})"
-    else "x.grep_v(#{utf8 ? '"b\n"' : '/b/'}) { |l| l.size }"
+    when 26 then "x.grep_v(#{utf8 ? '"b\n"' : '/b/'}) { |l| l.size }"
+    when 27 then (w = lit.call(word.call(3, 1)); unget.call("#{w}.bytesize", "x.ungetc(#{w})"))
+    when 28 then (n = [rng.rand(65..90), rng.rand(0..127)].sample(random: rng); unget.call("1", "x.ungetc(#{n})"))
+    when 29 then (w = [lit.call(word.call(2, 1)), rng.rand(0..127).to_s].sample(random: rng)
+                unget.call(w.start_with?("\"") ? "#{w}.bytesize" : "1", "x.ungetbyte(#{w})"))
+    when 30 then ["x.each_char.map { |c| c.bytesize }", "x.each_char.with_index.to_a"].sample(random: rng)
+    when 31 then "x.each_line(#{sep.call}).to_a"
+    else ["x.each_codepoint.to_a", "x.each_byte.to_a"].sample(random: rng)
   end
   utf8 && READS.include?(k) ? "(at_char(x) ? #{r} : :mid)" : r
 end
@@ -82,6 +92,8 @@ end
 cases = Array.new(count) do
   ops = Array.new(rng.rand(2..7)) { op.call }
   ops.reject! { |o| o.include?("lineno =") } # Spinel に `lineno=` がない（NoMethodError）
+  # binmode のあとは書き込みが意味論の対象外なので、最後の操作にだけ置く（ASCII でない中身を読むのも対象外なので --utf8 では置かない）
+  ops << "x.binmode.read" if !utf8 && rng.rand(5).zero?
   "s = +#{lit.call(word.call(8))}\nx = StringIO.new(s)\n" + ops.map { |o| "p(#{o})\n" }.join + "p(s)\n"
 end
 # 書く位置と、順に書いたそれぞれの後ろが、中身の終わりの後か文字の境目か（--utf8 の書き込みの前に呼ぶ）
@@ -98,6 +110,12 @@ OK_AT = <<~RUBY
   end
   def at_char(x)
     x.pos >= x.string.bytesize || x.string.byteslice(0, x.pos).valid_encoding?
+  end
+  def at_byte(s, i)
+    i >= s.bytesize || s.byteslice(0, i).valid_encoding?
+  end
+  def ok_unget(x, n)
+    at_byte(x.string, x.pos) && (n > x.pos || at_byte(x.string, x.pos - n))
   end
 RUBY
 prog = "require \"stringio\"\n" + (utf8 ? OK_AT : "") + cases.each_with_index.map { |c, i| "puts \"@#{i}\"\n#{c}" }.join

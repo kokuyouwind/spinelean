@@ -1,13 +1,13 @@
 # spinelean の対応状況: 文法要素とクラス・メソッド
 
-`harness/feature_coverage.rb --update` の生成物（手で編集しない）。Spinel: spinel 2026.10.25 (2814693f6e) [gcc 13.3.0 (cc)]。CRuby: 4.0.4。
+`harness/feature_coverage.rb --update` の生成物（手で編集しない）。Spinel: spinel 2026.11.29+11034 (3e1072e301) [gcc 13.3.0 (cc)]。CRuby: 4.0.4。
 
 割合 = 意味論の出力が CRuby と一致した試し書き ÷ Spinel の出力が CRuby と一致した試し書き。文法要素は Spinel の README「Supported Ruby Features」の項目（tests/feature_probes/）、メソッドは Spinel の src/builtin_arity.inc の各クラスの分で、1 メソッドにつき書き方を最大 3 通り自動で作った。🟢 済・🟡 一部・🔴 未・⚪ Spinel で動かない、または CRuby で動く書き方を作れなかった（割合に入れない）。File・Dir は試し書きがファイルを書き換えるので入れていない。プログラム単位の数は [spinel.md](spinel.md)・[bootstrap.md](bootstrap.md)。
 
 | | 割合 | | 🟢 | 🟡 | 🔴 | ⚪ |
 | --- | ---: | --- | ---: | ---: | ---: | ---: |
 | 文法要素 | 90.8% | `█████████░` | 77 | 0 | 8 | 2 |
-| クラスとメソッド | 96.3% | `██████████` | 1186 | 16 | 39 | 157 |
+| クラスとメソッド | 94.3% | `█████████░` | 1204 | 22 | 64 | 110 |
 
 ## 文法要素
 
@@ -201,36 +201,36 @@
 
 | | 割合 | | 🟢 | 🟡 | 🔴 | ⚪ |
 | --- | ---: | --- | ---: | ---: | ---: | ---: |
-| Integer | 100.0% | `██████████` | 90 | 0 | 0 | 2 |
-| Float | 97.1% | `██████████` | 63 | 0 | 2 | 2 |
-| String | 94.6% | `█████████░` | 121 | 6 | 2 | 10 |
+| Integer | 97.1% | `██████████` | 90 | 0 | 1 | 1 |
+| Float | 93.2% | `█████████░` | 63 | 0 | 3 | 1 |
+| String | 92.7% | `█████████░` | 121 | 7 | 5 | 6 |
 | Symbol | 100.0% | `██████████` | 33 | 0 | 0 | 2 |
-| Array | 99.0% | `██████████` | 130 | 2 | 0 | 6 |
-| Hash | 99.3% | `██████████` | 112 | 0 | 1 | 8 |
-| Range | 98.0% | `██████████` | 69 | 2 | 0 | 4 |
+| Array | 99.0% | `██████████` | 132 | 2 | 0 | 4 |
+| Hash | 98.1% | `██████████` | 112 | 2 | 1 | 6 |
+| Range | 93.6% | `█████████░` | 70 | 3 | 2 | 0 |
 | NilClass | 100.0% | `██████████` | 15 | 0 | 0 | 1 |
 | TrueClass | 100.0% | `██████████` | 6 | 0 | 0 | 1 |
 | Proc | 94.4% | `█████████░` | 13 | 0 | 1 | 3 |
-| Kernel | 93.8% | `█████████░` | 8 | 1 | 0 | 0 |
-| Enumerator | 97.7% | `██████████` | 63 | 1 | 1 | 5 |
-| Struct | 98.9% | `██████████` | 69 | 1 | 0 | 3 |
-| Exception | 77.8% | `████████░░` | 6 | 0 | 2 | 3 |
+| Kernel | 94.1% | `█████████░` | 8 | 1 | 0 | 0 |
+| Enumerator | 97.9% | `██████████` | 65 | 1 | 1 | 3 |
+| Struct | 99.0% | `██████████` | 71 | 1 | 0 | 1 |
+| Exception | 63.6% | `██████░░░░` | 6 | 0 | 4 | 1 |
 | Regexp | 100.0% | `██████████` | 17 | 0 | 0 | 0 |
 | MatchData | 100.0% | `██████████` | 24 | 0 | 0 | 1 |
-| Complex | 88.6% | `█████████░` | 31 | 0 | 4 | 8 |
+| Complex | 86.1% | `█████████░` | 31 | 0 | 5 | 7 |
 | Rational | 100.0% | `██████████` | 59 | 0 | 0 | 3 |
-| Set | 99.2% | `██████████` | 105 | 1 | 0 | 3 |
+| Set | 98.6% | `██████████` | 107 | 1 | 1 | 0 |
 | Time | 94.1% | `█████████░` | 59 | 0 | 2 | 8 |
-| StringIO | 98.1% | `██████████` | 76 | 2 | 0 | 30 |
-| Math | 41.7% | `████░░░░░░` | 9 | 0 | 14 | 3 |
+| StringIO | 88.1% | `█████████░` | 79 | 4 | 11 | 14 |
+| Math | 40.0% | `████░░░░░░` | 9 | 0 | 15 | 4 |
 | Marshal | 100.0% | `██████████` | 2 | 0 | 0 | 0 |
 | Mutex | 100.0% | `██████████` | 4 | 0 | 0 | 3 |
-| Queue | 100.0% | `██████████` | 2 | 0 | 0 | 12 |
+| Queue | 100.0% | `██████████` | 8 | 0 | 0 | 6 |
 | ConditionVariable | — | `░░░░░░░░░░` | 0 | 0 | 0 | 4 |
 | Fiber | 0.0% | `░░░░░░░░░░` | 0 | 0 | 2 | 8 |
-| Thread | 0.0% | `░░░░░░░░░░` | 0 | 0 | 8 | 24 |
+| Thread | 0.0% | `░░░░░░░░░░` | 0 | 0 | 10 | 22 |
 
-<details><summary><b>Integer</b> 100.0% <code>██████████</code></summary>
+<details><summary><b>Integer</b> 97.1% <code>██████████</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -323,13 +323,13 @@
 | `real?` | 🟢 済 | 1 / 1 |  |
 | `rect` | 🟢 済 | 1 / 1 |  |
 | `rectangular` | 🟢 済 | 1 / 1 |  |
-| `step` | ⚪ Spinel で動かず | 0 / 0 | `p(x.step)` Spinel: 出力が CRuby と違う |
+| `step` | 🔴 未 | 0 / 3 | `p(x.step)` 意味論の対象外 |
 | `to_c` | 🟢 済 | 1 / 1 |  |
 | `to_json` | ⚪ 数えられず | 0 / 0 | `p(x.to_json)` CRuby 単体では例外になった |
 
 </details>
 
-<details><summary><b>Float</b> 97.1% <code>██████████</code></summary>
+<details><summary><b>Float</b> 93.2% <code>█████████░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -397,13 +397,13 @@
 | `rect` | 🟢 済 | 1 / 1 |  |
 | `rectangular` | 🟢 済 | 1 / 1 |  |
 | `remainder` | 🟢 済 | 1 / 1 |  |
-| `step` | ⚪ Spinel で動かず | 0 / 0 | `p(x.step)` Spinel: 出力が CRuby と違う |
+| `step` | 🔴 未 | 0 / 3 | `p(x.step)` 意味論の対象外 |
 | `to_c` | 🔴 未 | 0 / 1 | `p(x.to_c)` 意味論の対象外 |
 | `to_json` | ⚪ 数えられず | 0 / 0 | `p(x.to_json)` CRuby 単体では例外になった |
 
 </details>
 
-<details><summary><b>String</b> 94.6% <code>█████████░</code></summary>
+<details><summary><b>String</b> 92.7% <code>█████████░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -481,7 +481,7 @@
 | `ljust` | 🟢 済 | 2 / 2 |  |
 | `lstrip` | 🟢 済 | 3 / 3 |  |
 | `lstrip!` | 🟢 済 | 3 / 3 |  |
-| `match` | 🟢 済 | 1 / 1 |  |
+| `match` | 🟢 済 | 2 / 2 |  |
 | `match?` | 🟢 済 | 1 / 1 |  |
 | `next` | 🟢 済 | 1 / 1 |  |
 | `next!` | 🟢 済 | 1 / 1 |  |
@@ -525,18 +525,18 @@
 | `to_str` | 🟢 済 | 1 / 1 |  |
 | `to_sym` | 🟢 済 | 1 / 1 |  |
 | `tr` | 🟢 済 | 1 / 1 |  |
-| `tr!` | ⚪ Spinel で動かず | 0 / 0 | `p(x.tr!("l", "lo"))` Spinel: 出力が CRuby と違う |
+| `tr!` | 🟢 済 | 1 / 1 |  |
 | `tr_s` | 🟢 済 | 1 / 1 |  |
 | `tr_s!` | 🟢 済 | 1 / 1 |  |
 | `undump` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `unicode_normalize` | ⚪ Spinel で動かず | 0 / 0 | `p(x.unicode_normalize)` Spinel: コンパイルできない: spinel: 1 refusal, nothing written |
-| `unicode_normalize!` | ⚪ Spinel で動かず | 0 / 0 | `p(x.unicode_normalize!)` Spinel: コンパイルできない: spinel: 1 refusal, nothing written |
-| `unicode_normalized?` | ⚪ Spinel で動かず | 0 / 0 | `p(x.unicode_normalized?)` Spinel: コンパイルできない: spinel: 1 refusal, nothing written |
+| `unicode_normalize` | 🔴 未 | 0 / 1 | `p(x.unicode_normalize)` 組み込みメソッド `unicode_normalize` は spinelean の Ruby にありません |
+| `unicode_normalize!` | 🔴 未 | 0 / 1 | `p(x.unicode_normalize!)` 組み込みメソッド `unicode_normalize!` は spinelean の Ruby にありません |
+| `unicode_normalized?` | 🔴 未 | 0 / 1 | `p(x.unicode_normalized?)` 組み込みメソッド `unicode_normalized?` は spinelean の Ruby にありません |
 | `unpack` | 🟡 一部 | 1 / 2 | `p(x.unpack("l") { \|v\| v })` 意味論の対象外 |
 | `unpack1` | 🟢 済 | 1 / 1 |  |
 | `upcase` | 🟢 済 | 1 / 1 |  |
 | `upcase!` | 🟢 済 | 1 / 1 |  |
-| `upto` | 🟢 済 | 2 / 2 |  |
+| `upto` | 🟡 一部 | 2 / 3 | `p((x.upto("l", "lo")).to_a)` 意味論の対象外 |
 | `valid_encoding?` | 🟢 済 | 1 / 1 |  |
 | `<` | 🟢 済 | 1 / 1 |  |
 | `<=` | 🟢 済 | 1 / 1 |  |
@@ -704,7 +704,7 @@
 | `zip` | 🟢 済 | 3 / 3 |  |
 | `\|` | 🟢 済 | 1 / 1 |  |
 | `chunk` | 🟢 済 | 1 / 1 |  |
-| `chunk_while` | ⚪ Spinel で動かず | 0 / 0 | `p((x.chunk_while { \|v\| v }).to_a)` Spinel: NoMethodError |
+| `chunk_while` | 🟢 済 | 1 / 1 |  |
 | `collect_concat` | 🟢 済 | 1 / 1 |  |
 | `each_cons` | 🟢 済 | 2 / 2 |  |
 | `each_entry` | 🟢 済 | 1 / 1 |  |
@@ -728,7 +728,7 @@
 | `reduce` | 🟢 済 | 1 / 1 |  |
 | `slice_after` | 🟢 済 | 2 / 2 |  |
 | `slice_before` | 🟢 済 | 2 / 2 |  |
-| `slice_when` | ⚪ Spinel で動かず | 0 / 0 | `p((x.slice_when { \|v\| v }).to_a)` Spinel: NoMethodError |
+| `slice_when` | 🟢 済 | 1 / 1 |  |
 | `sort_by` | 🟢 済 | 1 / 1 |  |
 | `tally` | 🟢 済 | 1 / 1 |  |
 | `to_csv` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
@@ -736,7 +736,7 @@
 
 </details>
 
-<details><summary><b>Hash</b> 99.3% <code>██████████</code></summary>
+<details><summary><b>Hash</b> 98.1% <code>██████████</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -761,7 +761,7 @@
 | `default_proc=` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `delete` | 🟢 済 | 1 / 1 |  |
 | `delete_if` | 🟢 済 | 1 / 1 |  |
-| `dig` | 🟢 済 | 1 / 1 |  |
+| `dig` | 🟢 済 | 2 / 2 |  |
 | `each` | 🟢 済 | 1 / 1 |  |
 | `each_key` | 🟢 済 | 1 / 1 |  |
 | `each_pair` | 🟢 済 | 1 / 1 |  |
@@ -770,7 +770,7 @@
 | `eql?` | 🟢 済 | 1 / 1 |  |
 | `except` | 🟢 済 | 3 / 3 |  |
 | `fetch` | 🟢 済 | 2 / 2 |  |
-| `fetch_values` | 🟢 済 | 2 / 2 |  |
+| `fetch_values` | 🟡 一部 | 2 / 3 | `p(x.fetch_values({ c: 3 }) { \|v\| v })` ブロックつきの `fetch_values` は spinelean の Ruby にありません |
 | `filter` | 🟢 済 | 1 / 1 |  |
 | `filter!` | 🟢 済 | 1 / 1 |  |
 | `flatten` | 🟢 済 | 2 / 2 |  |
@@ -813,7 +813,7 @@
 | `values_at` | 🟢 済 | 3 / 3 |  |
 | `all?` | 🟢 済 | 3 / 3 |  |
 | `chunk` | ⚪ Spinel で動かず | 0 / 0 | `p((x.chunk { \|v\| v }).to_a)` Spinel: NoMethodError |
-| `chunk_while` | ⚪ Spinel で動かず | 0 / 0 | `p((x.chunk_while { \|v\| v }).to_a)` Spinel: NoMethodError |
+| `chunk_while` | 🟢 済 | 1 / 1 |  |
 | `collect` | 🟢 済 | 1 / 1 |  |
 | `collect_concat` | 🟢 済 | 1 / 1 |  |
 | `count` | 🟢 済 | 3 / 3 |  |
@@ -830,7 +830,7 @@
 | `filter_map` | 🟢 済 | 1 / 1 |  |
 | `find` | 🟢 済 | 1 / 1 |  |
 | `find_all` | 🟢 済 | 1 / 1 |  |
-| `find_index` | 🟢 済 | 1 / 1 |  |
+| `find_index` | 🟢 済 | 2 / 2 |  |
 | `first` | 🟢 済 | 2 / 2 |  |
 | `flat_map` | 🟢 済 | 1 / 1 |  |
 | `grep` | 🟢 済 | 1 / 1 |  |
@@ -852,23 +852,23 @@
 | `reverse_each` | 🟢 済 | 1 / 1 |  |
 | `slice_after` | 🟢 済 | 2 / 2 |  |
 | `slice_before` | 🟢 済 | 2 / 2 |  |
-| `slice_when` | ⚪ Spinel で動かず | 0 / 0 | `p((x.slice_when { \|v\| v }).to_a)` Spinel: NoMethodError |
+| `slice_when` | 🟢 済 | 1 / 1 |  |
 | `sort` | 🟢 済 | 1 / 1 |  |
 | `sort_by` | 🟢 済 | 1 / 1 |  |
 | `sum` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `take` | 🟢 済 | 1 / 1 |  |
 | `take_while` | 🟢 済 | 1 / 1 |  |
-| `tally` | 🟢 済 | 1 / 1 |  |
+| `tally` | 🟡 一部 | 1 / 2 | `p(x.tally({ c: 3 }))` 意味論の対象外 |
 | `to_json` | ⚪ 数えられず | 0 / 0 | `p(x.to_json)` CRuby 単体では例外になった |
 | `uniq` | 🟢 済 | 2 / 2 |  |
 
 </details>
 
-<details><summary><b>Range</b> 98.0% <code>██████████</code></summary>
+<details><summary><b>Range</b> 93.6% <code>█████████░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
-| `%` | ⚪ Spinel で動かず | 0 / 0 | `p(x % 2)` Spinel: 出力が CRuby と違う |
+| `%` | 🔴 未 | 0 / 2 | `p(x % 2)` 意味論の対象外 |
 | `==` | 🟢 済 | 1 / 1 |  |
 | `===` | 🟢 済 | 1 / 1 |  |
 | `begin` | 🟢 済 | 1 / 1 |  |
@@ -884,24 +884,24 @@
 | `include?` | 🟢 済 | 1 / 1 |  |
 | `inspect` | 🟢 済 | 1 / 1 |  |
 | `last` | 🟢 済 | 2 / 2 |  |
-| `max` | 🟢 済 | 2 / 2 |  |
+| `max` | 🟢 済 | 3 / 3 |  |
 | `member?` | 🟢 済 | 1 / 1 |  |
-| `min` | 🟢 済 | 2 / 2 |  |
+| `min` | 🟢 済 | 3 / 3 |  |
 | `minmax` | 🟢 済 | 1 / 1 |  |
 | `overlap?` | 🟢 済 | 1 / 1 |  |
 | `reverse_each` | 🟢 済 | 1 / 1 |  |
 | `size` | 🟢 済 | 1 / 1 |  |
-| `step` | 🟢 済 | 1 / 1 |  |
+| `step` | 🟡 一部 | 1 / 3 | `p(x.step)` ArgumentError |
 | `to_a` | 🟢 済 | 1 / 1 |  |
 | `to_s` | 🟢 済 | 1 / 1 |  |
 | `to_set` | 🟡 一部 | 1 / 2 | `p(x.to_set { \|v\| v })` 意味論の対象外 |
 | `all?` | 🟢 済 | 3 / 3 |  |
 | `any?` | 🟢 済 | 3 / 3 |  |
 | `chunk` | 🟢 済 | 1 / 1 |  |
-| `chunk_while` | ⚪ Spinel で動かず | 0 / 0 | `p((x.chunk_while { \|v\| v }).to_a)` Spinel: NoMethodError |
+| `chunk_while` | 🟢 済 | 1 / 1 |  |
 | `collect` | 🟢 済 | 1 / 1 |  |
 | `collect_concat` | 🟢 済 | 1 / 1 |  |
-| `compact` | ⚪ Spinel で動かず | 0 / 0 | `p(x.compact)` Spinel: NoMethodError |
+| `compact` | 🔴 未 | 0 / 1 | `p(x.compact)` 意味論の対象外 |
 | `cycle` | 🟢 済 | 2 / 2 |  |
 | `detect` | 🟢 済 | 1 / 1 |  |
 | `drop` | 🟢 済 | 1 / 1 |  |
@@ -934,7 +934,7 @@
 | `select` | 🟢 済 | 1 / 1 |  |
 | `slice_after` | 🟢 済 | 2 / 2 |  |
 | `slice_before` | 🟢 済 | 2 / 2 |  |
-| `slice_when` | ⚪ Spinel で動かず | 0 / 0 | `p((x.slice_when { \|v\| v }).to_a)` Spinel: NoMethodError |
+| `slice_when` | 🟢 済 | 1 / 1 |  |
 | `sort` | 🟡 一部 | 1 / 2 | `p(x.sort { \|v\| v })` 意味論の対象外 |
 | `sort_by` | 🟢 済 | 1 / 1 |  |
 | `sum` | 🟢 済 | 3 / 3 |  |
@@ -1007,7 +1007,7 @@
 
 </details>
 
-<details><summary><b>Kernel</b> 93.8% <code>█████████░</code></summary>
+<details><summary><b>Kernel</b> 94.1% <code>█████████░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -1017,21 +1017,21 @@
 | `Array` | 🟢 済 | 1 / 1 |  |
 | `Rational` | 🟢 済 | 2 / 2 |  |
 | `Complex` | 🟢 済 | 2 / 2 |  |
-| `puts` | 🟢 済 | 2 / 2 |  |
+| `puts` | 🟢 済 | 3 / 3 |  |
 | `print` | 🟡 一部 | 2 / 3 | `p(print())` 引数のない `print` は spinelean の Ruby にありません（`print` は `$_` を出し、`format` は ArgumentError） |
 | `p` | 🟢 済 | 3 / 3 |  |
 
 </details>
 
-<details><summary><b>Enumerator</b> 97.7% <code>██████████</code></summary>
+<details><summary><b>Enumerator</b> 97.9% <code>██████████</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
 | `+` | ⚪ Spinel で動かず | 0 / 0 | `p((x + [4]).to_a)` Spinel: コンパイルできない: spinel: 1 refusal, nothing written |
-| `all?` | 🟢 済 | 1 / 1 |  |
-| `any?` | 🟢 済 | 1 / 1 |  |
+| `all?` | 🟢 済 | 3 / 3 |  |
+| `any?` | 🟢 済 | 3 / 3 |  |
 | `chunk` | 🟢 済 | 1 / 1 |  |
-| `chunk_while` | ⚪ Spinel で動かず | 0 / 0 | `p((x.chunk_while { \|v\| v }).to_a)` Spinel: NoMethodError |
+| `chunk_while` | 🟢 済 | 1 / 1 |  |
 | `collect` | 🟢 済 | 1 / 1 |  |
 | `collect_concat` | 🟢 済 | 1 / 1 |  |
 | `compact` | 🟢 済 | 1 / 1 |  |
@@ -1069,8 +1069,8 @@
 | `minmax_by` | 🟢 済 | 1 / 1 |  |
 | `next` | 🟢 済 | 1 / 1 |  |
 | `next_values` | 🟢 済 | 1 / 1 |  |
-| `none?` | 🟢 済 | 1 / 1 |  |
-| `one?` | 🟢 済 | 1 / 1 |  |
+| `none?` | 🟢 済 | 3 / 3 |  |
+| `one?` | 🟢 済 | 3 / 3 |  |
 | `partition` | 🟢 済 | 1 / 1 |  |
 | `peek` | 🟢 済 | 1 / 1 |  |
 | `peek_values` | 🟢 済 | 1 / 1 |  |
@@ -1081,7 +1081,7 @@
 | `size` | 🟢 済 | 1 / 1 |  |
 | `slice_after` | 🟢 済 | 1 / 1 |  |
 | `slice_before` | 🟢 済 | 1 / 1 |  |
-| `slice_when` | ⚪ Spinel で動かず | 0 / 0 | `p((x.slice_when { \|v\| v }).to_a)` Spinel: NoMethodError |
+| `slice_when` | 🟢 済 | 1 / 1 |  |
 | `sort` | 🟡 一部 | 1 / 2 | `p(x.sort { \|v\| v })` 意味論の対象外 |
 | `sort_by` | 🟢 済 | 1 / 1 |  |
 | `sum` | 🟢 済 | 3 / 3 |  |
@@ -1090,7 +1090,7 @@
 | `tally` | 🟢 済 | 1 / 1 |  |
 | `uniq` | 🟢 済 | 2 / 2 |  |
 | `with_index` | 🟢 済 | 2 / 2 |  |
-| `with_object` | 🟢 済 | 1 / 1 |  |
+| `with_object` | 🟢 済 | 2 / 2 |  |
 | `each` | 🟢 済 | 1 / 1 |  |
 | `to_a` | 🟢 済 | 1 / 1 |  |
 | `entries` | 🟢 済 | 1 / 1 |  |
@@ -1100,7 +1100,7 @@
 
 </details>
 
-<details><summary><b>Struct</b> 98.9% <code>██████████</code></summary>
+<details><summary><b>Struct</b> 99.0% <code>██████████</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -1110,7 +1110,7 @@
 | `all?` | 🟢 済 | 3 / 3 |  |
 | `any?` | 🟢 済 | 3 / 3 |  |
 | `chunk` | 🟢 済 | 1 / 1 |  |
-| `chunk_while` | ⚪ Spinel で動かず | 0 / 0 | `p((x.chunk_while { \|v\| v }).to_a)` Spinel: NoMethodError |
+| `chunk_while` | 🟢 済 | 1 / 1 |  |
 | `collect` | 🟢 済 | 1 / 1 |  |
 | `collect_concat` | 🟢 済 | 1 / 1 |  |
 | `compact` | 🟢 済 | 1 / 1 |  |
@@ -1165,7 +1165,7 @@
 | `size` | 🟢 済 | 1 / 1 |  |
 | `slice_after` | 🟢 済 | 2 / 2 |  |
 | `slice_before` | 🟢 済 | 2 / 2 |  |
-| `slice_when` | ⚪ Spinel で動かず | 0 / 0 | `p((x.slice_when { \|v\| v }).to_a)` Spinel: NoMethodError |
+| `slice_when` | 🟢 済 | 1 / 1 |  |
 | `sort` | 🟡 一部 | 1 / 2 | `p(x.sort { \|v\| v })` 意味論の対象外 |
 | `sort_by` | 🟢 済 | 1 / 1 |  |
 | `sum` | 🟢 済 | 3 / 3 |  |
@@ -1180,17 +1180,17 @@
 
 </details>
 
-<details><summary><b>Exception</b> 77.8% <code>████████░░</code></summary>
+<details><summary><b>Exception</b> 63.6% <code>██████░░░░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
 | `==` | 🟢 済 | 1 / 1 |  |
 | `backtrace` | 🔴 未 | 0 / 1 | `p(x.backtrace)` 組み込みメソッド `backtrace` は spinelean の Ruby にありません |
-| `backtrace_locations` | ⚪ Spinel で動かず | 0 / 0 | `p(x.backtrace_locations)` Spinel: コンパイルできない: spinel: 1 refusal, nothing written |
+| `backtrace_locations` | 🔴 未 | 0 / 1 | `p(x.backtrace_locations)` 組み込みメソッド `backtrace_locations` は spinelean の Ruby にありません |
 | `cause` | 🔴 未 | 0 / 1 | `p(x.cause)` 組み込みメソッド `cause` は spinelean の Ruby にありません |
 | `detailed_message` | 🟢 済 | 1 / 1 |  |
 | `exception` | 🟢 済 | 2 / 2 |  |
-| `full_message` | ⚪ Spinel で動かず | 0 / 0 | `p(x.full_message)` Spinel: 出力が CRuby と違う |
+| `full_message` | 🔴 未 | 0 / 1 | `p(x.full_message)` 組み込みメソッド `full_message` は spinelean の Ruby にありません |
 | `inspect` | 🟢 済 | 1 / 1 |  |
 | `message` | 🟢 済 | 1 / 1 |  |
 | `set_backtrace` | ⚪ Spinel で動かず | 0 / 0 | `p(x.set_backtrace("x"))` Spinel: 出力が CRuby と違う |
@@ -1254,12 +1254,12 @@
 
 </details>
 
-<details><summary><b>Complex</b> 88.6% <code>█████████░</code></summary>
+<details><summary><b>Complex</b> 86.1% <code>█████████░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
 | `*` | 🟢 済 | 1 / 1 |  |
-| `**` | ⚪ Spinel で動かず | 0 / 0 | `p(x ** Complex(3, 4))` Spinel: 出力が CRuby と違う |
+| `**` | 🔴 未 | 0 / 1 | `p(x ** Complex(3, 4))` 意味論の対象外 |
 | `+` | 🟢 済 | 1 / 1 |  |
 | `+@` | 🟢 済 | 1 / 1 |  |
 | `-` | 🟢 済 | 1 / 1 |  |
@@ -1373,7 +1373,7 @@
 
 </details>
 
-<details><summary><b>Set</b> 99.2% <code>██████████</code></summary>
+<details><summary><b>Set</b> 98.6% <code>██████████</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -1392,16 +1392,16 @@
 | `add` | 🟢 済 | 1 / 1 |  |
 | `add?` | 🟢 済 | 1 / 1 |  |
 | `all?` | 🟢 済 | 3 / 3 |  |
-| `any?` | 🟢 済 | 2 / 2 |  |
+| `any?` | 🟢 済 | 3 / 3 |  |
 | `chunk` | 🟢 済 | 1 / 1 |  |
-| `chunk_while` | ⚪ Spinel で動かず | 0 / 0 | `p((x.chunk_while { \|v\| v }).to_a)` Spinel: NoMethodError |
+| `chunk_while` | 🟢 済 | 1 / 1 |  |
 | `classify` | 🟢 済 | 1 / 1 |  |
 | `clear` | 🟢 済 | 1 / 1 |  |
 | `collect` | 🟢 済 | 1 / 1 |  |
 | `collect!` | 🟢 済 | 1 / 1 |  |
 | `collect_concat` | 🟢 済 | 1 / 1 |  |
 | `compact` | 🟢 済 | 1 / 1 |  |
-| `compare_by_identity` | ⚪ Spinel で動かず | 0 / 0 | `p(x.compare_by_identity)` Spinel: コンパイルできない: spinel: /home/user/spinelean/build/feature-probe/p1128_0.rb:1: a value  |
+| `compare_by_identity` | 🔴 未 | 0 / 1 | `p(x.compare_by_identity)` 組み込みメソッド `compare_by_identity` は spinelean の Ruby にありません |
 | `compare_by_identity?` | 🟢 済 | 1 / 1 |  |
 | `count` | 🟢 済 | 3 / 3 |  |
 | `cycle` | 🟢 済 | 2 / 2 |  |
@@ -1428,7 +1428,7 @@
 | `filter_map` | 🟢 済 | 1 / 1 |  |
 | `find` | 🟢 済 | 1 / 1 |  |
 | `find_all` | 🟢 済 | 1 / 1 |  |
-| `find_index` | 🟢 済 | 1 / 1 |  |
+| `find_index` | 🟢 済 | 2 / 2 |  |
 | `first` | 🟢 済 | 2 / 2 |  |
 | `flat_map` | 🟢 済 | 1 / 1 |  |
 | `flatten` | 🟢 済 | 1 / 1 |  |
@@ -1454,8 +1454,8 @@
 | `min_by` | 🟢 済 | 2 / 2 |  |
 | `minmax` | 🟢 済 | 1 / 1 |  |
 | `minmax_by` | 🟢 済 | 1 / 1 |  |
-| `none?` | 🟢 済 | 2 / 2 |  |
-| `one?` | 🟢 済 | 2 / 2 |  |
+| `none?` | 🟢 済 | 3 / 3 |  |
+| `one?` | 🟢 済 | 3 / 3 |  |
 | `partition` | 🟢 済 | 1 / 1 |  |
 | `proper_subset?` | 🟢 済 | 1 / 1 |  |
 | `proper_superset?` | 🟢 済 | 1 / 1 |  |
@@ -1468,9 +1468,9 @@
 | `select` | 🟢 済 | 1 / 1 |  |
 | `select!` | 🟢 済 | 1 / 1 |  |
 | `size` | 🟢 済 | 1 / 1 |  |
-| `slice_after` | 🟢 済 | 1 / 1 |  |
-| `slice_before` | 🟢 済 | 1 / 1 |  |
-| `slice_when` | ⚪ Spinel で動かず | 0 / 0 | `p((x.slice_when { \|v\| v }).to_a)` Spinel: NoMethodError |
+| `slice_after` | 🟢 済 | 2 / 2 |  |
+| `slice_before` | 🟢 済 | 2 / 2 |  |
+| `slice_when` | 🟢 済 | 1 / 1 |  |
 | `sort` | 🟡 一部 | 1 / 2 | `p(x.sort { \|v\| v })` 意味論の対象外 |
 | `sort_by` | 🟢 済 | 1 / 1 |  |
 | `subset?` | 🟢 済 | 1 / 1 |  |
@@ -1565,7 +1565,7 @@
 
 </details>
 
-<details><summary><b>StringIO</b> 98.1% <code>██████████</code></summary>
+<details><summary><b>StringIO</b> 88.1% <code>█████████░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -1576,11 +1576,11 @@
 | `chunk` | 🟢 済 | 1 / 1 |  |
 | `chunk_while` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `close` | 🟢 済 | 1 / 1 |  |
-| `close_read` | ⚪ Spinel で動かず | 0 / 0 | `p(x.close_read)` Spinel: NoMethodError |
-| `close_write` | ⚪ Spinel で動かず | 0 / 0 | `p(x.close_write)` Spinel: NoMethodError |
+| `close_read` | 🔴 未 | 0 / 1 | `p(x.close_read)` 組み込みメソッド `close_read` は spinelean の Ruby にありません |
+| `close_write` | 🔴 未 | 0 / 1 | `p(x.close_write)` 組み込みメソッド `close_write` は spinelean の Ruby にありません |
 | `closed?` | 🟢 済 | 1 / 1 |  |
-| `closed_read?` | ⚪ Spinel で動かず | 0 / 0 | `p(x.closed_read?)` Spinel: NoMethodError |
-| `closed_write?` | ⚪ Spinel で動かず | 0 / 0 | `p(x.closed_write?)` Spinel: NoMethodError |
+| `closed_read?` | 🔴 未 | 0 / 1 | `p(x.closed_read?)` 組み込みメソッド `closed_read?` は spinelean の Ruby にありません |
+| `closed_write?` | 🔴 未 | 0 / 1 | `p(x.closed_write?)` 組み込みメソッド `closed_write?` は spinelean の Ruby にありません |
 | `collect` | 🟢 済 | 1 / 1 |  |
 | `collect_concat` | 🟢 済 | 1 / 1 |  |
 | `compact` | 🟢 済 | 1 / 1 |  |
@@ -1589,26 +1589,26 @@
 | `detect` | 🟢 済 | 1 / 1 |  |
 | `drop` | 🟢 済 | 1 / 1 |  |
 | `drop_while` | 🟢 済 | 1 / 1 |  |
-| `each` | ⚪ Spinel で動かず | 0 / 0 | `p((x.each("ab")).to_a)` Spinel: LocalJumpError |
+| `each` | 🟢 済 | 1 / 1 |  |
 | `each_byte` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `each_char` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `each_codepoint` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `each_cons` | 🟢 済 | 1 / 1 |  |
-| `each_entry` | ⚪ Spinel で動かず | 0 / 0 | `p((x.each_entry("ab")).to_a)` Spinel: NoMethodError |
-| `each_line` | ⚪ Spinel で動かず | 0 / 0 | `p((x.each_line("ab")).to_a)` Spinel: LocalJumpError |
+| `each_entry` | 🔴 未 | 0 / 1 | `p((x.each_entry("ab")).to_a)` ArgumentError |
+| `each_line` | 🟢 済 | 1 / 1 |  |
 | `each_slice` | 🟢 済 | 1 / 1 |  |
-| `each_with_index` | ⚪ Spinel で動かず | 0 / 0 | `p((x.each_with_index("ab")).to_a)` Spinel: NoMethodError |
+| `each_with_index` | 🔴 未 | 0 / 1 | `p((x.each_with_index("ab")).to_a)` ArgumentError |
 | `each_with_object` | 🟢 済 | 2 / 2 |  |
-| `entries` | 🟢 済 | 1 / 1 |  |
+| `entries` | 🟡 一部 | 1 / 2 | `p(x.entries("ab"))` ArgumentError |
 | `eof` | 🟢 済 | 1 / 1 |  |
 | `eof?` | 🟢 済 | 1 / 1 |  |
-| `external_encoding` | ⚪ Spinel で動かず | 0 / 0 | `p(x.external_encoding)` Spinel: NoMethodError |
-| `fileno` | ⚪ Spinel で動かず | 0 / 0 | `p(x.fileno)` Spinel: 出力が CRuby と違う |
+| `external_encoding` | 🔴 未 | 0 / 1 | `p(x.external_encoding)` 組み込みメソッド `external_encoding` は spinelean の Ruby にありません |
+| `fileno` | 🔴 未 | 0 / 1 | `p(x.fileno)` 組み込みメソッド `fileno` は spinelean の Ruby にありません |
 | `filter` | 🟢 済 | 1 / 1 |  |
 | `filter_map` | 🟢 済 | 1 / 1 |  |
 | `find` | 🟢 済 | 1 / 1 |  |
 | `find_all` | 🟢 済 | 1 / 1 |  |
-| `find_index` | 🟢 済 | 1 / 1 |  |
+| `find_index` | 🟢 済 | 2 / 2 |  |
 | `first` | 🟢 済 | 2 / 2 |  |
 | `flat_map` | 🟢 済 | 1 / 1 |  |
 | `flush` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
@@ -1621,7 +1621,7 @@
 | `group_by` | 🟢 済 | 1 / 1 |  |
 | `include?` | 🟢 済 | 1 / 1 |  |
 | `inject` | 🟡 一部 | 1 / 2 | `p(x.inject("ab"))` 意味論の対象外 |
-| `internal_encoding` | ⚪ Spinel で動かず | 0 / 0 | `p(x.internal_encoding)` Spinel: NoMethodError |
+| `internal_encoding` | 🔴 未 | 0 / 1 | `p(x.internal_encoding)` 組み込みメソッド `internal_encoding` は spinelean の Ruby にありません |
 | `isatty` | 🟢 済 | 1 / 1 |  |
 | `lazy` | 🟢 済 | 1 / 1 |  |
 | `length` | 🟢 済 | 1 / 1 |  |
@@ -1633,12 +1633,12 @@
 | `member?` | 🟢 済 | 1 / 1 |  |
 | `min` | 🟢 済 | 2 / 2 |  |
 | `min_by` | 🟢 済 | 2 / 2 |  |
-| `minmax` | ⚪ Spinel で動かず | 0 / 0 | `p(x.minmax)` Spinel: NoMethodError |
+| `minmax` | 🟢 済 | 1 / 1 |  |
 | `minmax_by` | 🟢 済 | 1 / 1 |  |
 | `none?` | 🟢 済 | 3 / 3 |  |
 | `one?` | 🟢 済 | 3 / 3 |  |
 | `partition` | 🟢 済 | 1 / 1 |  |
-| `pid` | ⚪ Spinel で動かず | 0 / 0 | `p(x.pid)` Spinel: 出力が CRuby と違う |
+| `pid` | 🔴 未 | 0 / 1 | `p(x.pid)` 組み込みメソッド `pid` は spinelean の Ruby にありません |
 | `pos` | 🟢 済 | 1 / 1 |  |
 | `pos=` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `putc` | 🟢 済 | 1 / 1 |  |
@@ -1650,7 +1650,7 @@
 | `reduce` | 🟡 一部 | 1 / 2 | `p(x.reduce("ab"))` 意味論の対象外 |
 | `reject` | 🟢 済 | 1 / 1 |  |
 | `reopen` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `reverse_each` | ⚪ Spinel で動かず | 0 / 0 | `p((x.reverse_each("ab")).to_a)` Spinel: ArgumentError |
+| `reverse_each` | 🔴 未 | 0 / 1 | `p((x.reverse_each("ab")).to_a)` ArgumentError |
 | `rewind` | 🟢 済 | 1 / 1 |  |
 | `seek` | 🟢 済 | 2 / 2 |  |
 | `select` | 🟢 済 | 1 / 1 |  |
@@ -1670,17 +1670,17 @@
 | `take_while` | 🟢 済 | 1 / 1 |  |
 | `tally` | 🟢 済 | 1 / 1 |  |
 | `tell` | 🟢 済 | 1 / 1 |  |
-| `to_a` | 🟢 済 | 1 / 1 |  |
+| `to_a` | 🟡 一部 | 1 / 2 | `p(x.to_a("ab"))` ArgumentError |
 | `to_h` | 🟢 済 | 1 / 1 |  |
 | `truncate` | 🟢 済 | 1 / 1 |  |
 | `tty?` | 🟢 済 | 1 / 1 |  |
-| `ungetbyte` | ⚪ Spinel で動かず | 0 / 0 | `p(x.ungetbyte("ab"))` Spinel: NoMethodError |
-| `ungetc` | ⚪ Spinel で動かず | 0 / 0 | `p(x.ungetc("ab"))` Spinel: NoMethodError |
+| `ungetbyte` | 🟢 済 | 1 / 1 |  |
+| `ungetc` | 🟢 済 | 1 / 1 |  |
 | `uniq` | 🟢 済 | 2 / 2 |  |
 
 </details>
 
-<details><summary><b>Math</b> 41.7% <code>████░░░░░░</code></summary>
+<details><summary><b>Math</b> 40.0% <code>████░░░░░░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -1710,6 +1710,8 @@
 | `erfc` | ⚪ Spinel で動かず | 0 / 0 | `p(Math.erfc(2.0))` Spinel: 出力が CRuby と違う |
 | `gamma` | 🔴 未 | 0 / 1 | `p(Math.gamma(2.0))` constant method Math.gamma |
 | `lgamma` | 🔴 未 | 0 / 1 | `p(Math.lgamma(2.0))` constant method Math.lgamma |
+| `expm1` | 🔴 未 | 0 / 1 | `p(Math.expm1(2.0))` constant method Math.expm1 |
+| `log1p` | ⚪ Spinel で動かず | 0 / 0 | `p(Math.log1p(2.0))` Spinel: 出力が CRuby と違う |
 
 </details>
 
@@ -1744,16 +1746,16 @@
 | `clear` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `close` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `closed?` | 🟢 済 | 1 / 1 |  |
-| `deq` | ⚪ Spinel で動かず | 0 / 0 | `p(x.deq)` Spinel: ThreadError |
-| `empty?` | ⚪ Spinel で動かず | 0 / 0 | `p(x.empty?)` Spinel: 出力が CRuby と違う |
+| `deq` | 🟢 済 | 2 / 2 |  |
+| `empty?` | 🟢 済 | 1 / 1 |  |
 | `enq` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `length` | ⚪ Spinel で動かず | 0 / 0 | `p(x.length)` Spinel: 出力が CRuby と違う |
+| `length` | 🟢 済 | 1 / 1 |  |
 | `marshal_dump` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `num_waiting` | 🟢 済 | 1 / 1 |  |
-| `pop` | ⚪ Spinel で動かず | 0 / 0 | `p(x.pop)` Spinel: ThreadError |
+| `pop` | 🟢 済 | 2 / 2 |  |
 | `push` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `shift` | ⚪ Spinel で動かず | 0 / 0 | `p(x.shift)` Spinel: ThreadError |
-| `size` | ⚪ Spinel で動かず | 0 / 0 | `p(x.size)` Spinel: 出力が CRuby と違う |
+| `shift` | 🟢 済 | 2 / 2 |  |
+| `size` | 🟢 済 | 1 / 1 |  |
 
 </details>
 
@@ -1791,7 +1793,7 @@
 | --- | --- | :---: | --- |
 | `[]` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `[]=` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `abort_on_exception` | ⚪ Spinel で動かず | 0 / 0 | `p(x.abort_on_exception)` Spinel: コンパイルできない: spinel: 1 refusal, nothing written |
+| `abort_on_exception` | 🔴 未 | 0 / 1 | `p(x.abort_on_exception)` block on a constant |
 | `abort_on_exception=` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `add_trace_func` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `alive?` | 🔴 未 | 0 / 1 | `p(x.alive?)` block on a constant |
@@ -1817,7 +1819,7 @@
 | `thread_variable?` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `thread_variable_get` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `thread_variable_set` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `thread_variables` | ⚪ Spinel で動かず | 0 / 0 | `p(x.thread_variables)` Spinel: コンパイルできない: spinel: 1 refusal, nothing written |
+| `thread_variables` | 🔴 未 | 0 / 1 | `p(x.thread_variables)` block on a constant |
 | `to_s` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `value` | 🔴 未 | 0 / 1 | `p(x.value)` block on a constant |
 | `wakeup` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |

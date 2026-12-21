@@ -440,7 +440,7 @@ theorem times_rev_src {ms : Methods} {a b : Nat} {N : Int} {fsa : List (String �
   · exact enumr_rev_enumr_packStopsW (k := k) (hms _ (by decide)) hms1 (fun h => h) (fun _ _ h => h) hf hrecv hmeth
       hfuel hmode (times_packStopsW hms (fun h => h.elim id (by omega)) hfa hra hma hfuel)
   · exact chain_nextOkNil (.inr (.inr rfl)) hms hf hrecv hmeth
-      (nextOkNilD_mono (nextOkNilD_of (plain_nextOkNil hms hfa hra rfl rfl rfl)) 1)
+      (nextOkNilD_mono (nextOkNilD_of (plain_nextOkNil hms hfa hra rfl rfl rfl rfl)) 1)
       (fun k c st hst => restartable_int (k := k + 1) hms2 (hst ▸ hfa) hra)
 
 

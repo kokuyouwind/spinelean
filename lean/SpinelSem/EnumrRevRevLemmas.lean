@@ -84,7 +84,7 @@ theorem times_rev_rev_src {ms : Methods} {a b d : Nat} {N : Int} {fsa fsb : List
     rwa [List.reverse_reverse] at this
   · have hb2 : NextOkNilD ms h b 2 :=
       chain_nextOkNil (.inr (.inr rfl)) hms hfb hrb hmb
-        (nextOkNilD_mono (nextOkNilD_of (plain_nextOkNil hms hfa hra rfl rfl rfl)) 1)
+        (nextOkNilD_mono (nextOkNilD_of (plain_nextOkNil hms hfa hra rfl rfl rfl rfl)) 1)
         (fun k c st hst => restartable_int (k := k + 1) hms2 (hst ▸ hfa) hra)
     exact chain_nextOkNil (.inr (.inr rfl)) hms hf hrecv hmeth (nextOkNilD_mono hb2 1)
       (fun k c st hst => restartable_enumr (k := k + 3) hms2 (hst ▸ hfb) hrb

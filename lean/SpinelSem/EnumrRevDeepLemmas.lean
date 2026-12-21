@@ -158,7 +158,7 @@ theorem revChain_nextOkNil {ms : Methods} {N : Int} {h : Heap} (hms : EnumrFree 
   induction m with
   | zero =>
     intro d ⟨fs, hf, hr, _⟩
-    exact nextOkNilD_of (plain_nextOkNil hms hf hr rfl rfl rfl)
+    exact nextOkNilD_of (plain_nextOkNil hms hf hr rfl rfl rfl rfl)
   | succ m ih =>
     intro d ⟨fs, b, _, hf, hr, hm, hb⟩
     rw [show 2 * (m + 1) = (2 * m + 1) + 1 by omega]

@@ -8062,7 +8062,9 @@ def enumrKinds : List (String × Bool × Bool) :=
    -- String のブロックなしの `each_line(sep)`（`strEachLineEnumrM`。docs/decisions/2026-12-16-struct-regexp-string-rest.md）
    ("each_line", true, false),
    -- String のブロックなしの `gsub(pat)`（`strGsubEnumrM`。docs/decisions/2026-12-16-string-to-c-sub-block.md）
-   ("gsub", true, false)]
+   ("gsub", true, false),
+   -- StringIO のブロックなしの `each_byte`・`each_codepoint`（docs/decisions/2026-12-21-stringio-unget-enumerator.md。`each_char`・`each_line` は上）
+   ("each_byte", false, false), ("each_codepoint", false, false)]
 
 /-- `Enumerator.new(recv, meth, arg)` の式（意味論の中だけで使う。`harness/ast.rb` は Ruby の `Enumerator.new` を読まない）。 -/
 def enumrNewE (f : String) (arg : Expr) : Expr := .new "Enumerator" [.self, .sym f, arg]
@@ -8285,17 +8287,22 @@ def enumrNextOkE : Expr :=
             [enumrRevSyncE,
              outOfModelE "Enumerator#next on each_slice/each_cons of an Array, or on chunk/chunk_while/slice_when with a stored block"],
            .nil])
-        .nil))
+        -- StringIO は回し直すたびにいまの位置から読むので、覚えた番号の値とずれる（CRuby の Fiber は読みかけの位置から続ける。
+        -- docs/decisions/2026-12-21-stringio-unget-enumerator.md）
+        (.ite (.isA (.ivar enumrRecv) "StringIO")
+          (outOfModelE "Enumerator#next on an Enumerator over a StringIO (next would restart reading from the current position)")
+          .nil)))
 
-/-- Lazy の段（`eager` も）をたどって、もとが StringIO なら true（`enumrLazyEagerE` が使う）。Lazy の段の受け手は `[もと, ...]` の配列か
-前の段の Enumerator。 -/
-def enumrLazySioE : Expr :=
-  .caseWhen (.ivar enumrMeth) [[CasePat.sym lazyYName, CasePat.sym "%lazy_y2", CasePat.sym lazyEagerName]]
-    [.seq (.assign enumS (.ivar enumrRecv))
-      (.seq (.ite (.isA (.var enumS) "Array") (.assign enumS (.send (.var enumS) "[]" [.int 0])) .nil)
-        (.ite (.isA (.var enumS) "StringIO") (.bool true)
-          (.ite (.isA (.var enumS) "Enumerator") (.send (.var enumS) "%lazy_sio" []) (.bool false)))),
-     .bool false]
+/-- 受け手をたどって、もとが StringIO なら true（`enumrLazyEagerE` が使う）。受け手は StringIO・前の段の Enumerator か、
+Lazy の段と chunk・chunk_while・slice_when では `[もと, ...]` の配列（docs/decisions/2026-12-21-stringio-unget-enumerator.md で
+Lazy の段から広げた）。 -/
+def enumrSioSrcE : Expr :=
+  .seq (.assign enumS (.ivar enumrRecv))
+    (.seq (.caseWhen (.ivar enumrMeth) [[CasePat.sym lazyYName, CasePat.sym "%lazy_y2", CasePat.sym lazyEagerName,
+          CasePat.sym "%chunk_y", CasePat.sym "%chunk_while_y", CasePat.sym "%slice_when_y"]]
+        [.ite (.isA (.var enumS) "Array") (.assign enumS (.send (.var enumS) "[]" [.int 0])) .nil, .nil])
+      (.ite (.isA (.var enumS) "StringIO") (.bool true)
+        (.ite (.isA (.var enumS) "Enumerator") (.send (.var enumS) "%sio_src" []) (.bool false))))
 
 /-- 次の値（`@%pos` 番目）。`peek` で覚えた値があればそれ。なければ回し直して探し、`@%peek` に覚える。
 最後まで回ったら `@%done` を立てて StopIteration。回し直すブロックは、止めないときは nil を返し（CRuby の Fiber の
@@ -8324,8 +8331,13 @@ def enumrNextE : Expr :=
     (.seq (.ivarSet enumrHasPeek (.bool false))
       (.seq (.ivarSet enumrPos (.binop .add (.orOp (.ivar enumrPos) (.int 0)) (.int 1))) (.var enumV)))
 
-/-- `rewind`: 位置・覚えた値・終わった印を消して self を返す。 -/
+/-- `rewind`: 位置・覚えた値・終わった印を消して self を返す。CRuby の `enumerator_rewind` は受け手が `rewind` を持てばそれも呼ぶ
+（docs/decisions/2026-12-21-stringio-unget-enumerator.md）: 受け手が Enumerator なら先にその `rewind` を呼ぶ（Spinel は呼ばない。下書き
+reports/2026-12-21-enumerator-rewind-receiver.md）。StringIO なら位置が 0 に戻るが、Spinel は戻さないので意味論の対象外。 -/
 def enumrRewindE : Expr :=
+  .ite (.isA (.ivar enumrRecv) "StringIO")
+    (outOfModelE "Enumerator#rewind over a StringIO (CRuby also rewinds the StringIO, Spinel does not)") <|
+  .seq (.ite (.isA (.ivar enumrRecv) "Enumerator") (.send (.ivar enumrRecv) "rewind" []) .nil) <|
   .seq (.ivarSet enumrPos (.int 0))
     (.seq (.ivarSet enumrHasPeek (.bool false)) (.seq (.ivarSet enumrPeek .nil) (.seq (.ivarSet enumrDone (.bool false)) .self)))
 
@@ -8586,7 +8598,7 @@ def enumrLazyEagerE : Expr :=
   .ite .blockGiven (.sendBlock .self "%each_pack" [] [enumX] [enumX] (.yield [.var enumX]))
     -- StringIO の上の Lazy の段の Enumerator は、`next` で回し直すたびに StringIO のいまの位置から読み、覚えた番号の値とずれる
     -- （Lazy の段は作った所で使い切るので、外部イテレータになるのはこの Enumerator だけ）
-    (.ite (.send .self "%lazy_sio" [])
+    (.ite (.send .self "%sio_src" [])
       (outOfModelE "Enumerator::Lazy#eager over a StringIO (next would restart reading from the current position)")
       (enumrNewE lazyEagerName .nil))
 
@@ -8615,7 +8627,7 @@ def enumrOwnMethods : Methods :=
    -- docs/decisions/2026-12-17-rationalize-eps.md
    enumMethod "Enumerator" "inspect" [] [] enumrInspectE,
    -- docs/decisions/2026-12-20-stringio-utf8.md
-   enumMethod "Enumerator" "%lazy_sio" [] [] enumrLazySioE] ++
+   enumMethod "Enumerator" "%sio_src" [] [] enumrSioSrcE] ++
   enumrAseqMethods
 
 /-- ブロックの要る本体の、ブロックがないときの枝を `mk`（Enumerator を作る式）にする。`enumNeedBlockE` の形と、
@@ -10606,8 +10618,41 @@ def sioWriteSE : Expr :=
 書く。CRuby の `strio_write` は ASCII-8BIT から UTF-8 に変換できないときバイトのまま足す）。ほかの値は `to_s`。 -/
 def sioToStrE (e : Expr) : Expr :=
   .ite (.isA e "String") (.send (.send e "dup" []) "force_encoding" [.str "UTF-8"]) (.interp [e])
+/-- `binmode` を呼んだか（CRuby の `ptr->enc` が ASCII-8BIT）。`binmode` が `@bin` を立てる（`StringIO.new` は立てないので nil）。
+`binmode` のあとの書き込み・押し戻し・`string=` は意味論の対象外（書き込みは中身を ASCII-8BIT のまま足すが、意味論の
+バイト列の String は `+` で繋げない。`string=` は `ptr->enc` を戻さないので、新しい中身を ASCII-8BIT として読む）。 -/
+def sioBinE : Expr := .ivar "@bin"
+/-- 位置の前に String `e` のバイトを押し戻す（CRuby 4.0.4 の `strio_unget_bytes`。`ungetc`・`ungetbyte`）。値は nil。
+押し戻すものが位置より短ければ、位置の前のバイトを上書きして位置を下げる（位置が終わりより後なら、間を `"\0"` で埋める。
+`sioWriteSE` に書かせる）。長ければ、位置から後ろの前に置いて位置を 0 にする（位置より前は消える）。中身は複製して UTF-8 として
+読む（`sioToStrE`。CRuby も変換できないものはバイトのまま押し戻す）。押し戻すものが ASCII だけか正しい UTF-8 で、
+押し戻した前と後ろが文字の境目のときだけ（ほかは中身が壊れた UTF-8 になるので意味論の対象外）。中身の String そのものを
+押し戻しても、先に複製するので CRuby と同じ（CRuby は動かす前のバイトを写す）。 -/
+def sioUngetE (f : String) (e : Expr) : Expr :=
+  .seq (.assign enumS (sioToStrE e)) <|
+  .ite (.notOp (sioUtf8E (.var enumS))) (outOfModelE s!"StringIO#{f} of a String other than valid UTF-8") <|
+  .ite (.binop .le (.send (.var enumS) "bytesize" []) sioPos)
+    (.seq (.ivarSet "@pos" (.binop .sub sioPos (.send (.var enumS) "bytesize" [])))
+      (.seq sioWriteSE (.seq (.ivarSet "@pos" (.binop .sub sioPos (.send (.var enumS) "bytesize" []))) .nil)))
+    (.seq (.assign enumQ (.ite (.binop .lt sioPos sioLen) (.send sioS "byteslice" [sioPos, .binop .sub sioLen sioPos]) (.str "")))
+      (.ite (.notOp (.send (.var enumQ) "valid_encoding?" [])) (outOfModelE s!"StringIO#{f} in the middle of a character")
+        (.seq (.send sioS "replace" [.binop .add (.binop .add (.str "") (.var enumS)) (.var enumQ)])
+          (.seq (.ivarSet "@pos" (.int 0)) .nil))))
+/-- ASCII の文字 `n`（0〜127 の Integer）の UTF-8 の String。`Integer#chr` は US-ASCII の String（名前のない制御文字の
+`inspect` が UTF-8 と違う）なので、ASCII の文字を並べた String から切り出す。 -/
+def sioAsciiE (n : Expr) : Expr := .send (.str (String.mk ((List.range 128).map Char.ofNat))) "[]" [n]
+/-- `ungetc`・`ungetbyte` の初めの検査（CRuby の `readable`・`check_modifiable`）: 閉じていれば IOError、中身が書き換えのない値
+（`StringIO.new("lit")`。CRuby 4.0 のリテラルは chilled で書けるが、Spinel は凍結していて IOError）なら意味論の対象外。
+`replace` に自分を渡して確かめる（書き換えできる String なら何も変わらない）。nil は何もしない。 -/
+def sioUngetCheckE (f : String) (e : Expr) : Expr :=
+  sioOkE f <|
+  .ite sioBinE (outOfModelE s!"StringIO#{f} after binmode") <|
+  .seq (.send sioS "replace" [sioS]) <|
+  .ite (.isA (.var cmpA) "NilClass") .nil e
 /-- 値 `e` を `to_s` にして書く（`write`・`print`・`<<`）。 -/
-def sioWriteE (f : String) (e : Expr) : Expr := sioOkE f (.seq (.assign enumS e) (.seq (.assign enumS (sioToStrE (.var enumS))) sioWriteSE))
+def sioWriteE (f : String) (e : Expr) : Expr :=
+  sioOkE f (.ite sioBinE (outOfModelE s!"StringIO#{f} after binmode")
+    (.seq (.assign enumS e) (.seq (.assign enumS (sioToStrE (.var enumS))) sioWriteSE)))
 /-- `puts(*%r)` の書く文字列: 引数がなければ改行。配列は平らにして、要素ごとに `to_s` に改行で終わらなければ改行を足す
 （CRuby 4.0.4 の `rb_io_puts`。空の配列は何も書かない）。 -/
 def sioPutsStrE : Expr :=
@@ -10633,8 +10678,10 @@ def sioSeekWhenceE : Expr :=
     (outOfModelE "StringIO#seek with a whence other than 0, 1, 2 or nil")
 /-- 区切りまでを順にブロックに渡す（`each_line`・`each`）。 -/
 def sioEachLineE (f : String) : Expr :=
-  enumNeedBlockE f (sioSepE f (.var cmpA)
+  .ite .blockGiven (sioSepE f (.var cmpA)
     (.seq (.whileLoop (.notOp sioEofE) (sioOkE f (.yield [sioGetsE (.var cmpA)]))) .self))
+    -- ブロックなしは区切りを覚えた Enumerator（`each` も `each_line` を覚える。違いは `inspect` だけで、StringIO の `inspect` は番地が出る）
+    (enumrNewE "each_line" (.var cmpA))
 
 /-- StringIO が自分で持つメソッド（CRuby 4.0.4 の ext/stringio）。 -/
 def sioMethods : Methods :=
@@ -10644,7 +10691,8 @@ def sioMethods : Methods :=
          (.seq (.ivarSet "@s" (.var cmpA)) (.seq (.ivarSet "@pos" (.int 0)) (.seq (.ivarSet "@lineno" (.int 0))
            (.seq (.ivarSet "@closed" (.bool false)) (.var ctorKey)))))) },
    sioM "string" [] [] sioS,
-   sioM "string=" [cmpA] [] (.ite (.notOp (.isA (.var cmpA) "String")) (outOfModelE "StringIO#string= with a non-String")
+   sioM "string=" [cmpA] [] (.ite sioBinE (outOfModelE "StringIO#string= after binmode (the data mode stays binary)") <|
+     .ite (.notOp (.isA (.var cmpA) "String")) (outOfModelE "StringIO#string= with a non-String")
      (.seq (.ivarSet "@s" (.var cmpA)) (.seq (.ivarSet "@pos" (.int 0)) (.seq (.ivarSet "@lineno" (.int 0))
        (.seq (.ivarSet "@closed" (.bool false)) (.var cmpA)))))),
    -- 読む
@@ -10664,10 +10712,34 @@ def sioMethods : Methods :=
    sioM "readchar" [] [] (sioOkE "readchar" (sioEofErrE sioCharE)),
    sioM "getbyte" [] [] (sioOkE "getbyte" (.ite sioEofE .nil sioByteE)),
    sioM "readbyte" [] [] (sioOkE "readbyte" (sioEofErrE sioByteE)),
-   sioM "each_char" [] [] (enumNeedBlockE "each_char"
-     (.seq (.whileLoop (.notOp sioEofE) (sioOkE "each_char" (.yield [sioCharE]))) .self)),
-   sioM "each_byte" [] [] (enumNeedBlockE "each_byte"
-     (.seq (.whileLoop (.notOp sioEofE) (sioOkE "each_byte" (.yield [sioByteE]))) .self)),
+   -- ブロックなしは Enumerator（`RETURN_ENUMERATOR`。読むのは回すとき。docs/decisions/2026-12-21-stringio-unget-enumerator.md）
+   sioM "each_char" [] [] (.ite .blockGiven
+     (.seq (.whileLoop (.notOp sioEofE) (sioOkE "each_char" (.yield [sioCharE]))) .self) (enumrNewE "each_char" .nil)),
+   sioM "each_byte" [] [] (.ite .blockGiven
+     (.seq (.whileLoop (.notOp sioEofE) (sioOkE "each_byte" (.yield [sioByteE]))) .self) (enumrNewE "each_byte" .nil)),
+   -- 位置の1文字の符号位置（`rb_enc_codepoint_len`）。位置が文字の途中なら `sioCharE` が意味論の対象外にする
+   sioM "each_codepoint" [] [] (.ite .blockGiven
+     (.seq (.whileLoop (.notOp sioEofE) (sioOkE "each_codepoint" (.yield [.send sioCharE "ord" []]))) .self)
+     (enumrNewE "each_codepoint" .nil)),
+   -- `ungetc(c)`: Integer は ASCII の文字だけ（ほかの文字は UTF-8 のバイトにする式が意味論にない。0x110000 から int の範囲の
+   -- 終わりまでは CRuby も Spinel も RangeError。サロゲート・負の数・int の外は CRuby と Spinel で違う）。空の String は何もしない
+   sioM "ungetc" [cmpA] [] (sioUngetCheckE "ungetc"
+     (.ite (.isA (.var cmpA) "Integer")
+       (.ite (.andOp (.binop .ge (.var cmpA) (.int 0)) (.binop .lt (.var cmpA) (.int 128)))
+         (sioUngetE "ungetc" (sioAsciiE (.var cmpA)))
+         (.ite (.andOp (.binop .ge (.var cmpA) (.int 0x110000)) (.binop .lt (.var cmpA) (.int 2147483648)))
+           (.raiseC "RangeError" (.interp [.var cmpA, .str " out of char range"]))
+           (outOfModelE "StringIO#ungetc with an Integer that is not an ASCII character")))
+       (.ite (.isA (.var cmpA) "String") (.ite (.send (.var cmpA) "empty?" []) .nil (sioUngetE "ungetc" (.var cmpA)))
+         (outOfModelE "StringIO#ungetc with a non-String, non-Integer")))),
+   -- `ungetbyte(c)`: Integer は下位 8 ビット（ASCII の範囲だけ）。String はバイトのまま
+   sioM "ungetbyte" [cmpA] [] (sioUngetCheckE "ungetbyte"
+     (.ite (.isA (.var cmpA) "Integer")
+       (.seq (.assign enumK (.binop .mod (.var cmpA) (.int 256)))
+         (.ite (.binop .lt (.var enumK) (.int 128)) (sioUngetE "ungetbyte" (sioAsciiE (.var enumK)))
+           (outOfModelE "StringIO#ungetbyte with a non-ASCII byte")))
+       (.ite (.isA (.var cmpA) "String") (.ite (.send (.var cmpA) "empty?" []) .nil (sioUngetE "ungetbyte" (.var cmpA)))
+         (outOfModelE "StringIO#ungetbyte with a non-String, non-Integer")))),
    sioM "eof?" [] [] (sioOpenE "eof?" sioEofE), sioM "eof" [] [] (sioOpenE "eof" sioEofE),
    -- 書く
    sioRestM "write" (.seq (.assign enumN (.int 0))
@@ -10709,7 +10781,10 @@ def sioMethods : Methods :=
    sioM "closed?" [] [] (.ivar "@closed"),
    sioM "sync" [] [] (.bool true), sioM "fsync" [] [] (.int 0),
    sioM "isatty" [] [] (.bool false), sioM "tty?" [] [] (.bool false),
-   sioM "flush" [] [] .self]
+   sioM "flush" [] [] .self,
+   -- `binmode`（`strio_binmode`）: 中身を ASCII-8BIT にして自分を返す。読む値も ASCII-8BIT（ASCII でない中身を読むのは意味論の対象外）
+   sioM "binmode" [] [] (sioOpenE "binmode"
+     (.seq (.send sioS "force_encoding" [.str "ASCII-8BIT"]) (.seq (.ivarSet "@bin" (.bool true)) .self)))]
 
 /-- 組み込みのクラス StringIO の本体の表: StringIO が自分で持つメソッドが先で、残りは Enumerable の本体（`each` を使う。
 `each` は位置から行を読み進めるので、Enumerable のメソッドも読んだ分だけ位置を進める）。 -/
