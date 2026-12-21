@@ -1,4 +1,3 @@
-# spinel-refuses: 固定した版の Spinel は配列・Range の each_with_index の Enumerator に each_slice・each_cons を重ねた呼び出しを受けつけない
 # 配列・Range の each_with_index の Enumerator に each_slice・each_cons を重ねた Enumerator で、区切り・窓の中の値と番号を読み、break で抜ける
 # （docs/decisions/2026-12-13-arr-ewi-slice-cons.md）。窓の後ろの値（s[1]）も読む
 

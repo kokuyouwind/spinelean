@@ -1,5 +1,3 @@
-# spinel-bug: reports/2026-12-11-inf-range-float-step.md
-# spinel-bug: reports/2026-12-11-neg-inf-range-step.md
 # 端が Float の無限大の Range（docs/decisions/2026-12-11-inf-range-step.md）。
 # (a..inf).step(d) と (a..-inf).step(-d) は、終わりのない a.step(nil, d) と同じく i * d + a（Float）を渡し続ける。
 # 始まりが負の無限大の Range は、cover? と include? では終わりだけで決まり、終わりが負の無限大の Range の each は何も渡さない。

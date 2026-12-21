@@ -1,4 +1,5 @@
-# spinel-refuses: Enumerator の each_with_index・each_slice に続くブロックなしの map、Enumerator の reject・map・select を Spinel が断る
+# spinel-bug: reports/2026-12-07-enumerator-size-snapshot.md
+# （新しい Spinel はコンパイルできるようになったが、配列に push したあとの `xs.each.map` の size を作った時点の 5 で返す。CRuby は 6）
 # Enumerator を受け手にした、ブロックなしの Enumerable の呼び出しのうち、Spinel がコンパイルを断る形を含むもの
 # docs/decisions/2026-12-07-enumerator-chain.md 
 xs = [1, 2, 3, 4, 5]

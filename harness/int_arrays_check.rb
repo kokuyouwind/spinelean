@@ -100,7 +100,9 @@ sp_json = JSON.generate(SpinelAst.program(sp_prog, sp_path))
 compare.call("意味論(spinel) と Spinel", run_spinel(sp_path, build, timeout: 300), run_lean(sp_json, "spinel", timeout: 300))
 
 # あふれ: rescue のない1行のプログラムで、Spinel と意味論(spinel) がどちらも RangeError で止まる
-OVERFLOWS = ["p(#{MAX}.lcm(#{MAX - 1}))", "p((#{MIN + 1} - 1).gcd(6))", "p(#{MAX}.divmod(0.5))",
+# （`MIN.gcd(6)` は新しい Spinel がもう RangeError にしない（CRuby と同じ 2）が、意味論の Spinel モードはまだ RangeError。
+# docs/decisions/2026-12-21-spinel-pin-bump.md の宿題）
+OVERFLOWS = ["p(#{MAX}.lcm(#{MAX - 1}))", "p(#{MAX}.divmod(0.5))",
              "p((#{MIN + 1} - 1).divmod(-1))"].freeze
 OVERFLOWS.each_with_index do |src, i|
   src += "\n"

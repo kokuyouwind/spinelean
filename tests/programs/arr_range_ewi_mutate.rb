@@ -1,4 +1,3 @@
-# spinel-refuses: 固定した版の Spinel は配列・Range の each_with_index の Enumerator に each_slice・each_cons を重ねた呼び出しを受けつけない
 # 配列・Range の each_with_index の Enumerator に each_cons・each_slice を重ねた Enumerator で、ブロックが渡された窓・区切りの配列や、
 # 区切りの中の [値, 番号] の配列を書き換えてから読む（docs/decisions/2026-12-13-arr-ewi-mutate.md）。窓・区切りの配列は回すたびに作る
 # 写しで、区切りの中の [値, 番号] も回すたびに作る新しい配列なので、書き換えは次の窓・区切りにも元の配列にも届かない

@@ -1,4 +1,3 @@
-# spinel-refuses: 固定した版の Spinel は配列・Range の each_with_index の Enumerator に with_index と each_cons を重ねた呼び出しを受けつけない
 # 配列・Range の each_with_index の Enumerator に with_index(o) と each_cons を重ねた Enumerator で、ブロックが窓の2番目の値の
 # [値, 番号] の配列を書き換えて次の窓に持ち越す（docs/decisions/2026-12-14-ewi-wi-cons-carry.md）。値は [[値, 番号], o + 番号] で、
 # with_index の番号は回すたびに作る新しい配列に入る

@@ -1,4 +1,3 @@
-# spinel-bug: reports/2026-12-06-string-range-step.md
 # 終わりのない String の Range の String の幅の step を break で抜ける仕様の例
 # （lean/SpinelSem/Specs/StringPlusEndlessSpec.lean。docs/decisions/2026-12-07-string-plus-endless.md）。
 # CRuby 4.0.4 は始まりに幅を `+` でつないで止まらずに進む。Spinel は String の幅を Integer に変えようとして TypeError になる（T30）

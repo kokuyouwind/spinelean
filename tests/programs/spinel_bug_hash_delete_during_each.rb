@@ -1,4 +1,3 @@
-# spinel-bug: reports/2026-12-17-hash-delete-during-each.md
 # 繰り返しの間の Hash#delete（docs/decisions/2026-12-17-hash-delete-during-each.md）。CRuby 4.0.4 は消した組に印をつけて、
 # 繰り返しはそれを飛ばして続ける（まだ渡していない組を消せば飛ばし、いまの組を消しても次の組に進む）。
 # Spinel は組を詰めるので、いまの組を消すと次の組を飛ばし（[1, 2, 4]・[1, 3]）、Observable の通知の途中で自分を外すと、

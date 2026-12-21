@@ -1,4 +1,3 @@
-# spinel-bug: reports/2026-12-07-rev-with-index-break.md
 # n.times の Enumerator をブロックつきの with_index(1) で回す（docs/decisions/2026-12-07-times-stops.md）。
 # Spinel は rev_wsum が break せずに回り終わると NotImplementedError で止まる。
 
