@@ -47,3 +47,9 @@ p (1...1).compact
 p((1..5).to_set { |v| v * 2 })
 p([1, 2, 3].to_set { |v| v % 2 })
 p({ a: 1, b: 2 }.to_set { |k, v| v })
+# ブロックの値は呼ぶたびに Set に入れる（あとで書き換えた String は前の値に映らない）
+s = "a" + ""
+p([1, 2].to_set { |i|
+  s.replace("b") if i == 2
+  s
+}.to_a)

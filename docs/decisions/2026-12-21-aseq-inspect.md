@@ -34,7 +34,7 @@ CRuby 3.4 から、数の Range の `step` は幅を省くと 1 になる（`(1.
 ### Range#compact・ブロックつきの to_set
 
 - `Range#compact` は Enumerable#compact（`enumCompactM`。Integer の Range に nil はないので `to_a` と同じ）
-- Array・Range・Hash の `to_set { ... }` は `Set.new(map { |x| yield x })`。Hash は組 `[k, v]` をブロックに渡す（CRuby と同じ）
+- Array・Range・Hash の `to_set { ... }` は空の Set に、ブロックを呼ぶたびその値を `add` する（`Set.new` と同じ。先に `map` すると、あとで書き換えた String が前の値にも映る）。Hash は組 `[k, v]` をブロックに渡す（CRuby と同じ）
 
 ## 意味論の対象外のまま
 

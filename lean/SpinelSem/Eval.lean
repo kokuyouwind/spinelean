@@ -10130,11 +10130,15 @@ def setMethods : Methods :=
    setM "min" [cmpA] [enumOptU] (.ite .blockGiven (setMinMaxBlkE "min" .lt) (enumMinM "Set").body),
    setM "max" [cmpA] [enumOptU] (.ite .blockGiven (setMinMaxBlkE "max" .gt) (enumMaxM "Set").body)]
 
-/-- Array・Range・Hash の `to_set`（`Set.new(self)`）。ブロックつきは `Set.new(map { |x| yield x })`（`Set.new` のブロックは
-要素ごとに呼んだ値を入れる。docs/decisions/2026-12-21-aseq-inspect.md）。 -/
+/-- Array・Range・Hash の `to_set`（`Set.new(self)`）。ブロックつきは CRuby の `Set.new` と同じく、要素ごとにブロックを呼んだ
+直後にその値を `add` する（先に `map` で集めると、あとの反復で書き換えた String が前の値にも映る。
+docs/decisions/2026-12-21-aseq-inspect.md）。 -/
 def toSetMethods : Methods :=
   ["Array", "Range", "Hash"].map (fun c => enumMethod c "to_set" [] []
-    (.ite .blockGiven (setNewE (.sendBlock .self "map" [] [enumX] [enumX, enumY, cmpVar] (.yield [.var enumX]))) (setNewE .self)))
+    (.ite .blockGiven
+      (.seq (.assign enumR (setNewE .nil))
+        (.seq (enumEachE (.send (.var enumR) "add" [.yield [.var enumX]])) (.var enumR)))
+      (setNewE .self)))
 
 /-- 組み込みのクラス Set の本体の表: Set が自分で持つメソッドが先で、残りは Enumerable の本体（`each` を使う）。 -/
 def setTable : Methods :=
