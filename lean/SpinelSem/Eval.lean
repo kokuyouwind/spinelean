@@ -4373,6 +4373,20 @@ def byteGet (h : Heap) (a : Nat) : Option (StrEnc × List Nat) :=
   | some (.byteStr e bs) => some (e, bs)
   | _ => none
 
+/-- 番地 `a` のバイト列の String を出力・`to_s` に使うときの文字列: バイトが正しい UTF-8 ならその文字列（CRuby はバイトをそのまま書くので
+同じ出力）、ほかは `none`（`StringIO#read(n)` の ASCII-8BIT の結果を `puts` するときなど。docs/decisions/2026-12-20-stringio-utf8.md）。 -/
+def byteText? (h : Heap) (a : Nat) : Option String :=
+  match byteGet h a with
+  | some (_, bs) => bytesUtf8? bs
+  | none => none
+
+/-- `byteText?` のうち ASCII だけのもの（式展開などの `to_s`: ASCII だけの ASCII-8BIT はどの String とも合わせられ、式展開の結果は UTF-8。
+ASCII でないものを UTF-8 の String に埋め込むと CRuby は Encoding::CompatibilityError なので `none`）。 -/
+def byteAsciiText? (h : Heap) (a : Nat) : Option String :=
+  match byteGet h a with
+  | some (_, bs) => if bs.all (· < 128) then bytesUtf8? bs else none
+  | none => none
+
 /-- バイト列の String を指す参照か。 -/
 def isByteRef (h : Heap) : Value → Bool
   | .ref "String" a => (byteGet h a).isSome
@@ -5160,7 +5174,7 @@ def putsLinesV? (h : Heap) : Nat → List Nat → Value → Option (List String)
     -- 例外のオブジェクトは `to_s`（メッセージ）を1行
     | .exc _ m _ => some [(Value.str m).putsLine]
     -- 書き換えできる String は中身（`puts` は文字列と同じに出す）
-    | .ref "String" a => (strGet h a).map (fun t => [(Value.str t).putsLine])
+    | .ref "String" a => ((strGet h a).orElse (fun _ => byteText? h a)).map (fun t => [(Value.str t).putsLine])
     -- Struct は `to_s`（= `inspect`）を1行
     | .ref c a =>
       if (structMembersH h c).isSome then (inspectTop? h (.ref c a)).map (fun t => [t])
@@ -5188,7 +5202,7 @@ def objToS? (h : Heap) : Value → Option String
   -- 例外のオブジェクトの `to_s` はメッセージ
   | .exc _ m _ => some m
   -- 書き換えできる String の `to_s` は中身
-  | .ref "String" a => strGet h a
+  | .ref "String" a => (strGet h a).orElse (fun _ => byteAsciiText? h a)
   -- Struct の `to_s` は `inspect` と同じ
   | .ref c a => if (structMembersH h c).isSome then inspectTop? h (.ref c a) else none
   -- Rational・Complex（`1/3`・`1+2i`）
@@ -10581,14 +10595,18 @@ def sioWriteSE : Expr :=
             (outOfModelE "StringIO#write in the middle of a character")
             (.seq (.send sioS "replace" [.binop .add (.binop .add (.var enumP) (.var enumS)) (.var enumQ)])
               (.seq (.ivarSet "@pos" (.var enumK)) (.send (.var enumS) "bytesize" [])))))))
+/-- 書く文字列: String は複製して UTF-8 として読む（`read(n)` が返す ASCII-8BIT の String も、中身が正しい UTF-8 ならそのバイトを
+書く。CRuby の `strio_write` は ASCII-8BIT から UTF-8 に変換できないときバイトのまま足す）。ほかの値は `to_s`。 -/
+def sioToStrE (e : Expr) : Expr :=
+  .ite (.isA e "String") (.send (.send e "dup" []) "force_encoding" [.str "UTF-8"]) (.interp [e])
 /-- 値 `e` を `to_s` にして書く（`write`・`print`・`<<`）。 -/
-def sioWriteE (f : String) (e : Expr) : Expr := sioOkE f (.seq (.assign enumS (.interp [e])) sioWriteSE)
+def sioWriteE (f : String) (e : Expr) : Expr := sioOkE f (.seq (.assign enumS e) (.seq (.assign enumS (sioToStrE (.var enumS))) sioWriteSE))
 /-- `puts(*%r)` の書く文字列: 引数がなければ改行。配列は平らにして、要素ごとに `to_s` に改行で終わらなければ改行を足す
 （CRuby 4.0.4 の `rb_io_puts`。空の配列は何も書かない）。 -/
 def sioPutsStrE : Expr :=
   .ite (.send (.var enumR) "empty?" []) (.str "\n")
     (.send (.sendBlock (.send (.var enumR) "flatten" []) "map" [] [enumX] [enumX, enumY, cmpVar]
-      (.seq (.assign enumY (.interp [.var enumX]))
+      (.seq (.assign enumY (sioToStrE (.var enumX)))
         (.ite (.send (.var enumY) "end_with?" [.str "\n"]) (.var enumY) (.binop .add (.var enumY) (.str "\n"))))) "join" [])
 /-- 位置を `n`（0 以上の Integer）にする。負なら Errno::EINVAL（意味論の対象外）。 -/
 def sioSeekE (f : String) (n : Expr) (ret : Expr) : Expr :=
@@ -12742,12 +12760,14 @@ def pD (inv : String → List Value → St → Outcome Value) (vs : List Value) 
   | none => bindO (pLinesO inv vs st) (fun _ st1 => pResultO vs st1)
 
 /-- `print` が書くオブジェクトの `to_s`: `objToS?` と、ユーザーのクラスのオブジェクトの `Object#to_s`（`#<C:0x…>`。
-出力にだけ書くので、アドレスの代わりの文字列でよい。docs/decisions/2026-12-19-user-inspect.md）。 -/
+出力にだけ書くので、アドレスの代わりの文字列でよい。docs/decisions/2026-12-19-user-inspect.md）。ASCII-8BIT の String は
+`puts` と同じく中身が正しい UTF-8 ならそのバイトを書く（`objToS?` は式展開と共有するので ASCII だけ）。 -/
 def printToS? (h : Heap) (v : Value) : Option String :=
   match objToS? h v with
   | some s => some s
   | none =>
     match v with
+    | .ref "String" a => byteText? h a
     | .ref c _ | .obj c _ => if userObjClass h c then some (objToSShown c) else none
     | _ => none
 
