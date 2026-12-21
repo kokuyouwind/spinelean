@@ -46,3 +46,10 @@ sep = +"い"
 y = StringIO.new(+"あいう")
 puts y.gets(sep)
 puts y.gets(sep)
+z = StringIO.new(+"abあい")
+puts z.read(2)
+print z.read(3), "\n"
+w = StringIO.new(+"")
+w.write(z.read(3))
+puts w.string
+puts w.string.size

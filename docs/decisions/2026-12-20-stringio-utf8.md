@@ -16,7 +16,10 @@ Lazy を作る受け手の検査、String#to_c の Spinel モードの条件。
 - `gets(sep)` は位置から後ろを文字で探す。正しい UTF-8 では、バイトで探しても文字の境目でしか当たらない（区切りも正しい UTF-8）
 - `read(n)`（`read(0)` も）は中身によらず `b` で ASCII-8BIT にする（CRuby の `strio_read` と同じ）。はじめは ASCII だけの結果を `.str` のままにして
   いたが、`"\0"` のような制御文字の `inspect` が `\u0000` になり CRuby の `\x00` と違う（レビューの指摘）ので、いつも ASCII-8BIT にした。ASCII-8BIT の
-  String と `.str` の `+`・`==` は意味論の対象外なので、そう使うプログラムは対象外になる。前の決定の「ここだけ CRuby と違いうる」はこれでなくなった
+  String と `.str` の `+`・`==` は意味論の対象外なので、そう使うプログラムは対象外になる。前の決定の「ここだけ CRuby と違いうる」はこれでなくなった。
+  その結果を出せるように、`puts`・`print` と StringIO の `write`・`print`・`puts`・`<<` は ASCII-8BIT の String を、中身が正しい UTF-8 ならそのバイトのまま出す
+  （StringIO は複製を UTF-8 として読んで書く。CRuby の `strio_write` も変換できないときはバイトのまま足す）。`to_s` と式展開は
+  ASCII だけのときに限る（ASCII 以外の ASCII-8BIT を UTF-8 の文字列に埋めると CRuby は Encoding::CompatibilityError）
 - 書くのは、書くものが ASCII だけか正しい UTF-8 で、書く位置と書いた後ろが文字の境目のときだけ。ほかは中身が壊れた UTF-8 になるので意味論の対象外。
   `truncate` も文字の境目のときだけ
 
