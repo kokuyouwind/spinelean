@@ -38,7 +38,7 @@ Lean のコードと定理は変えていない。意味論の Spinel モード�
 
 この3つは `harness/float_more_check.rb`・`harness/int_arrays_check.rb` が Spinel と比べないようにした。
 
-## 環境・CI への依頼
+## 環境・CI
 
-- クラウド環境のセットアップスクリプト（`SPINEL_REV`）と `.github/workflows/check.yml` の `SPINEL_REV` は、承認が要るのでこの変更では触っていない。
-  セットアップスクリプトの `SPINEL_REV` をコミット `3e1072e301b87ae93cac708475462d685ee1f0e3` に、check.yml の `SPINEL_REV` を同じ値に変える
+- `.github/workflows/check.yml` の `SPINEL_REV` は、ユーザーの承認（2026-12-21）を得て、この変更でコミット `3e1072e301b87ae93cac708475462d685ee1f0e3` に変えた
+- クラウド環境のセットアップスクリプトの `SPINEL_REV` は、この変更では触っていない（スレッドから変えられない）。同じコミットに変える
