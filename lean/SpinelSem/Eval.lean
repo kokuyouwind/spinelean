@@ -1003,8 +1003,8 @@ def floatToInt (mode : IntMode) (r : FloatRound) (f : Float.Model) : Except Erro
 - `nd = 0`: 引数なしの `round`
 - `nd < 0`: `to_i` してから Integer として丸める。Spinel は倍精度の割り算と掛け算で計算する（2^53 を超えると CRuby と違う値になる）
   ので、Spinel モードでは対象外
-- `nd > 0`: Spinel は `nd` がリテラルのとき `-0.0` の結果を `0.0` にする（`-0.001.round(2)`。変数なら `-0.0`）ので、
-  Spinel モードでは 0 でない値から `-0.0` になる場合を対象外にする（reports/ に下書き）。
+- `nd > 0`: 0 でない値から `-0.0` になる場合（`-0.001.round(2)`）は CRuby・Spinel（3e1072e301）とも `-0.0`
+  （2026.10.25 の Spinel は `nd` がリテラルのとき `0.0` にしていた）。
   `nd ≥ 15` で CRuby が有理数で計算する場合（`usesRationalRound`）、Spinel は10進の文字列に直して丸める別の計算
   （`sp_prec_decimal_round`）で、CRuby と違う値になることがある（reports/ に下書き）ので、Spinel モードでは対象外 -/
 def floatRoundN (mode : IntMode) (f : Float.Model) (nd : Int) : Except Error Value :=
@@ -1024,7 +1024,6 @@ def floatRoundN (mode : IntMode) (f : Float.Model) (nd : Int) : Except Error Val
     | .spinel =>
       if usesRationalRound f nd then
         .error (.outOfModel "Float#round with 15 or more digits (Spinel rounds by decimal conversion, not by Rational)")
-      else if isNegZero r then .error (.outOfModel "Float#round giving -0.0 (Spinel answers 0.0 for literal digits)")
       else .ok (.float r)
     | .cruby => .ok (.float r)
 
@@ -1268,14 +1267,11 @@ def frangeSumE (mode : IntMode) (lo hi : RangeEnd) (x : Bool) (s : Int) : Except
 
 /-- 始まりが Integer で終わりが Float の Range の `size`（CRuby 4.0.4 の `range_size` → `ruby_num_interval_step_size` →
 `ruby_float_step_size(a.to_f, f, 1.0, excl)`。倍精度で数えるので、とても大きい端では `each` が渡す数と違いうる）。
-無限大なら Float の Infinity。Spinel は無限大を int64 の端の Integer にする（`reports/2026-12-05-range-size-infinity.md`）ので、
-Spinel モードは int64 に収まる有限の値だけ。 -/
+無限大なら Float の Infinity（3e1072e301 の Spinel も同じ。2026.10.25 は int64 の端の Integer にしていた。
+`reports/2026-12-05-range-size-infinity.md`）。有限の値は、Spinel モードでは int64 に収まるものだけ。 -/
 def frangeSizeF (mode : IntMode) (a : Int) (f : Float.Model) (x : Bool) : Except Error Value :=
   let n := floatStepSize (intToFloat a) f floatOne x
-  if n.isInf then
-    match mode with
-    | .cruby => .ok (.float n)
-    | .spinel => .error (.outOfModel "Range#size or #count that is Infinity on a Range to Float::INFINITY (Spinel returns an Integer)")
+  if n.isInf then .ok (.float n)
   else match floatToIntWith .trunc n with
     | some k => match mode with
       | .cruby => .ok (.int k)
@@ -2549,17 +2545,13 @@ def floatPowVal (x y : Float.Model) : Except Error Value :=
 def floatPowFrac (y : Float.Model) : Bool := y.isNaN || (y.isFinite && !floatIsInt y)
 
 /-- `x ** y`（y は Float。`x` は Float か、Integer を変換した値）。CRuby は負の x と整数でない y を Complex にする
-（意味論の対象外）。Spinel は負の x で、静的な型によって `Math::DomainError`（`sp_float_pow`）か NaN（C の `pow`）になり、
-y が整数かどうかを C の `(long long)y` と比べて決めるので int64 に入らない y（無限大・NaN を含む）は未定義の動作になる。
-意味論の Spinel モードは、負の x で y が整数でないか int64 に入らないときを対象外にする。 -/
-def floatPowFloatE (mode : IntMode) (x y : Float.Model) : Except Error Value :=
-  if Float.Model.lt x posZero then
-    match mode with
-    | .cruby => if floatPowFrac y then .error (.outOfModel "Float ** that returns a Complex") else floatPowVal x y
-    | .spinel =>
-      if floatPowFrac y || !y.isFinite || !(cmpIntFloat (-(2 ^ 63)) y != some .gt && cmpIntFloat (2 ^ 63) y == some .gt) then
-        .error (.outOfModel "Float ** with a negative base and an exponent that is not an int64 integer (Spinel)")
-      else floatPowVal x y
+（意味論の対象外）。Spinel（3e1072e301 の `sp_float_pow`）は負の x で y が整数でない（`y != round(y)`。NaN を含み、無限大は含まない）と
+`Math::DomainError` にするが、静的な型によっては C の `pow` の NaN になるので、これも意味論の対象外。
+ほかは CRuby・Spinel とも C の `pow` の値（2026.10.25 の Spinel は int64 に入らない y を整数でないとみなしていた）。
+`mode` は使わないが、呼び出し側の形をそろえるために残す。 -/
+def floatPowFloatE (_mode : IntMode) (x y : Float.Model) : Except Error Value :=
+  if Float.Model.lt x posZero ∧ floatPowFrac y then
+    .error (.outOfModel "Float ** with a negative base and an exponent that is not an integer (a Complex in CRuby)")
   else floatPowVal x y
 
 /-- `x ** w`（`rb_float_pow`）。Integer の w は double に変換する（`2` だけ CRuby は `x * x`）。2^53 以上の Integer は対象外。 -/
@@ -2581,7 +2573,8 @@ def floatPowE (mode : IntMode) (x : Float.Model) (w : Value) : Except Error Valu
   | w => evalBinOp mode .div (.float x) w
 
 /-- `n ** y`・`n.pow(y)`（y は Float。CRuby の `fix_pow`）。CRuby は y が 0 なら 1.0、n が 0 なら y < 0 で無限大・ほかは 0.0
-（y が NaN でも）、n が 1 なら 1.0。Spinel は `pow((double)n, y)`。CRuby の Bignum の n は意味論の対象外。 -/
+（y が NaN でも）、n が 1 なら 1.0。Spinel（`sp_int_pow_float`）は n が 0 で y が NaN なら 0.0、ほかは `pow((double)n, y)`。
+CRuby の Bignum の n は意味論の対象外。 -/
 def intPowFloatE (mode : IntMode) (n : Int) (y : Float.Model) : Except Error Value :=
   match mode with
   | .cruby =>
@@ -2590,7 +2583,7 @@ def intPowFloatE (mode : IntMode) (n : Int) (y : Float.Model) : Except Error Val
     else if n = 0 then .ok (.float (if Float.Model.lt y posZero then Float.Model.inf else posZero))
     else if n = 1 then .ok (.float one)
     else floatPowFloatE mode (intToFloat n) y
-  | .spinel => floatPowFloatE mode (intToFloat n) y
+  | .spinel => if n = 0 ∧ y.isNaN then .ok (.float posZero) else floatPowFloatE mode (intToFloat n) y
 
 /-! ### Integer・Float のメソッドに Rational・Complex を渡したとき（docs/decisions/2026-12-20-semantics-fixes-0-2-0.md）
 
@@ -2788,9 +2781,9 @@ CRuby 4.0.4 の numeric.c（`flo_eql`・`flo_truncate`・`flo_ndigits`）・comp
 `floatArrMethods`（docs/decisions/2026-12-13-float-arrays.md）。Rational・Complex を返すもの、`**` はまだ足していない。 -/
 
 /-- `x.numerator`（`num = true`）・`x.denominator`。NaN と無限大は自分と 1。
-Spinel（`sp_float_to_rational`）は分数を int64 で作るので、分子が `2^63 - 1` を超える（`-2^63` も）と、`denominator` でも
-`RangeError` になる（CRuby は多倍長の整数、分母は 1）。約分した分母が `2^63` 以上（`|x| < 2^-62` くらいの小さな値）だと、
-Spinel は近い分数を探して違う値を返す（`5.0e-324.denominator` が 1）ので、Spinel モードでは意味論の対象外。 -/
+Spinel（3e1072e301 の `sp_float_numerator`・`sp_float_denominator`）は、分子を int64 で返すので、分子が int64 の外
+（`2^63` 以上か `-2^63` 未満）の `numerator` は `RangeError`（CRuby は多倍長の整数）。`denominator` は整数の Float なら分子によらず 1、
+約分した分母が `2^63` 以上（`|x| < 2^-62` くらいの小さな値）なら `RangeError`（CRuby は多倍長の整数）。 -/
 def floatRatPartE (mode : IntMode) (num : Bool) (x : Float.Model) : Except Error Value :=
   match floatRat x with
   | none => .ok (if num then .float x else .int 1)
@@ -2799,8 +2792,7 @@ def floatRatPartE (mode : IntMode) (num : Bool) (x : Float.Model) : Except Error
     match mode with
     | .cruby => .ok r
     | .spinel =>
-      if 2 ^ 63 ≤ d then .error (.outOfModel "Float#numerator/denominator below 2^-62 (Spinel approximates the fraction)")
-      else if 2 ^ 63 ≤ n.natAbs then .error (.exc "RangeError" "Rational out of sp_int range")
+      if (if num then n < -(2 ^ 63) ∨ 2 ^ 63 ≤ n else 2 ^ 63 ≤ d) then .error (.exc "RangeError" "Rational out of sp_int range")
       else .ok r
 
 /-- 桁数 `nd` の `round`・`floor`・`ceil`・`truncate`。`truncate` は符号のビットが立っていれば `ceil`、そうでなければ `floor`
@@ -9713,13 +9705,14 @@ CRuby で組み込みのメソッドを定義し直したときと同じにな�
 def intArgO : String := "other"
 
 /-- `gcd` の本体。Spinel の builtins/integer.rb の `Integer#gcd` と同じ式（tests/programs/int_gcd_open.rb を読んだ形と一致する）。
-Integer でない引数は TypeError「not an integer」（CRuby も同じ）。 -/
+符号のついたまま `a, b = b, a % b` を回し、最後に絶対値をとる（3e1072e301 の形。2026.10.25 は先に絶対値をとっていたので、
+int64 の最小値の `gcd` が Spinel モードで RangeError だった）。Integer でない引数は TypeError「not an integer」（CRuby も同じ）。 -/
 def intGcdE : Expr :=
   .ite (.isA (.var intArgO) "Integer")
-    (.seq (.assign "a" (.ite (.binop .lt .self (.int 0)) (.neg .self) .self))
-      (.seq (.assign "b" (.ite (.binop .lt (.var intArgO) (.int 0)) (.neg (.var intArgO)) (.var intArgO)))
+    (.seq (.assign "a" .self)
+      (.seq (.assign "b" (.var intArgO))
         (.seq (.whileLoop (.binop .ne (.var "b") (.int 0)) (.masgn [.var "a", .var "b"] [.var "b", .binop .mod (.var "a") (.var "b")]))
-          (.var "a"))))
+          (.ite (.binop .lt (.var "a") (.int 0)) (.neg (.var "a")) (.var "a")))))
     (.raiseC "TypeError" (.str "not an integer"))
 
 /-- `lcm` の本体。Spinel の `Integer#lcm` と同じ式だが、最大公約数は定義し直せない `%gcd` で求める（どちらかが 0 なら 0、
