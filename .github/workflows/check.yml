@@ -21,7 +21,7 @@ permissions:
 
 env:
   CRUBY_VERSION: "4.0.4"
-  SPINEL_REV: "2026.10.25"
+  SPINEL_REV: "3e1072e301b87ae93cac708475462d685ee1f0e3"
 
 jobs:
   lean:
