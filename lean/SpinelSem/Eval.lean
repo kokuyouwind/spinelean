@@ -11,6 +11,7 @@ import SpinelSem.MarshalOps
 import SpinelSem.MathOps
 import SpinelSem.TimeOps
 import SpinelSem.MathTrigOps
+import SpinelSem.MathInvTrigOps
 import SpinelSem.UnpackOps
 import SpinelSem.StrBlockOps
 import SpinelSem.StrQueryOps
@@ -3457,6 +3458,23 @@ def mathRes (f : String) : Option Float.Model → Except Error Value
   | some r => .ok (.float r)
   | none => .error (.outOfModel s!"Math.{f} whose exact value is too close to a rounding boundary (libm may round it either way)")
 
+/-- `Math.atan`・`asin`・`acos`（docs/decisions/2026-12-21-math-tan-atan-asin-acos.md）。NaN は NaN、±0 は atan・asin で ±0・acos で π/2、
+atan の ±∞ は ±π/2。asin・acos は `|x| > 1`（±∞ を含む）が定義域の外、`|x| = 1` は ±π/2・0.0・π。ほかは `MathInvTrigOps.lean` と
+`FloatRat.atan2Nz`（`atan(x) = atan2(x, 1)`）の、1/8 ULP の余白つきで正しく丸めた値。 -/
+def mathInvTrig (f : String) (x : Float.Model) : Except Error Value :=
+  let dom : Error := .exc "Math::DomainError" s!"Numerical argument is out of domain - {f}"
+  let sgn (r : Float.Model) : Float.Model := if floatSignBit x then -r else r
+  match x.unpack with
+  | .notANumber => .ok (.float Float.Model.nan)
+  | .infinity _ => if f = "atan" then .ok (.float (sgn floatHalfPi)) else .error dom
+  | .zero _ => .ok (.float (if f = "acos" then floatHalfPi else x))
+  | .finite _ m e _ =>
+    if f = "atan" then mathRes f (FloatRat.atan2Nz x (Float.Model.ofNat 1))
+    else match absCmpOne m e with
+      | .gt => .error dom
+      | .eq => .ok (.float (if f = "asin" then sgn floatHalfPi else if floatSignBit x then floatPi else posZero))
+      | .lt => mathRes f (if f = "asin" then MathInv.asinLt x else MathInv.acosLt x)
+
 /-- 引数1つの `Math.f(x)` のうち `MathOps` にないもの（x は Float にした値）。`frexp` は
 `[nil.%math("frexp", x), nil.%math("%frexp_exp", x)]`（`harness/ast.rb` が読む形。x はローカル変数かリテラルなど）。 -/
 def mathSend1 (f : String) (x : Float.Model) : Except Error Value :=
@@ -3464,6 +3482,8 @@ def mathSend1 (f : String) (x : Float.Model) : Except Error Value :=
   else if f = "cos" then mathRes f (MathFn.cosC x)
   else if f = "frexp" then .ok (.float (MathFn.frexpMant x))
   else if f = "%frexp_exp" then .ok (.int (MathFn.frexpExpC x))
+  else if f = "tan" then mathRes f (MathInv.tanC x)
+  else if f = "atan" || f = "asin" || f = "acos" then mathInvTrig f x
   else .error (.outOfModel s!"Math.{f}")
 
 /-- `Math.ldexp` の指数（CRuby の `NUM2INT`。Float は 0 の方向に切り捨て）。 -/

@@ -184,6 +184,8 @@ import SpinelSem.MapMutLemmas
 import SpinelSem.MapWithIndexLemmas
 import SpinelSem.MarshalLemmas
 import SpinelSem.MarshalOps
+import SpinelSem.MathInvTrigLemmas
+import SpinelSem.MathInvTrigOps
 import SpinelSem.MathLemmas
 import SpinelSem.MathMoreLemmas
 import SpinelSem.MathOps
