@@ -157,10 +157,10 @@ int-base-check: $(LEAN_DEP)
 kernel-conv-check: $(LEAN_DEP)
 	$(CRUBY) harness/kernel_conv_check.rb --seed 1 --count 400
 
-# Math の sin・cos・ldexp・frexp・引数2つの log のランダムな差分テスト（固定シードの軽い版。docs/decisions/2026-12-15-math-module.md）
+# Math の三角関数・双曲線関数・gamma などのランダムな差分テスト（固定シードの軽い版。docs/decisions/2026-12-15-math-module.md・2026-12-22-math-libm-rest.md）
 .PHONY: math-more-check
 math-more-check: $(LEAN_DEP)
-	$(CRUBY) harness/math_more_check.rb --seed 1 --count 300
+	$(CRUBY) harness/math_more_check.rb --seed 1 --count 500
 
 # String#unpack・unpack1 のランダムな差分テスト（固定シードの軽い版。docs/decisions/2026-12-15-string-unpack.md）
 .PHONY: unpack-check
