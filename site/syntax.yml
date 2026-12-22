@@ -45,8 +45,8 @@ chapters:
         Ruby があらかじめ持つ名前や値に暗黙に問い合わせる名前（`to_s`・`each`・`hash`・`puts` など）は、組み込みの値の挙動を変えてしまうので
         トップレベルのメソッドの名前にできません。
     notes:
-    - en: Predefined global variables such as `$stdout` and `$0` are not read (`$~` and `$1`… are, see [s:regexp]).
-      ja: "`$stdout`・`$0` などの定義ずみのグローバル変数は読みません（`$~`・`$1` などは読みます。[s:regexp]）。"
+    - en: Predefined global variables such as `$stdout` and `$0` are not read (`$~`, `$1`… and `$!` are, see [s:regexp] and [s:exceptions]).
+      ja: "`$stdout`・`$0` などの定義ずみのグローバル変数は読みません（`$~`・`$1` などと `$!` は読みます。[s:regexp]・[s:exceptions]）。"
   - id: numbers
     title: {en: Numeric literals, ja: 数のリテラル}
     grammar: |
@@ -708,10 +708,12 @@ chapters:
   - id: exceptions
     title: {en: Exceptions, ja: 例外}
     grammar: |
-      exception-expr ::= 'raise' expr
-        | 'raise' constant-ref [ ',' expr ]
-        | 'raise' constant-ref '.' 'new' [ '(' expr ')' ]
+      exception-expr ::= 'raise' [ expr [ cause ] ]
+        | 'raise' constant-ref [ ',' expr ] [ cause ]
+        | 'raise' constant-ref '.' 'new' [ '(' expr ')' ] [ cause ]
+        | '$!'
         | 'begin' body 'end'
+      cause ::= ',' 'cause:' expr
       rescue-clause ::= 'rescue' [ constant-ref { ',' constant-ref } ] [ '=>' ( local-name | ivar-name ) ] [ 'then' ] stmts
     text:
       en: >-
@@ -720,22 +722,31 @@ chapters:
         clause whose class is an ancestor of the exception's class handles it (no class means `StandardError`). With an `else`
         clause or a `retry` in a clause it is [e:rescueEx]. `ensure` is [e:ensure]. The modifier `x rescue y` and the clauses of a
         method or block body are the same forms.
+        `$!` and `raise` without arguments refer to the exception being handled. When the program calls `cause` or `backtrace`, or
+        uses `$!` or a bare `raise` inside a method, a block or an `ensure` clause, the reader keeps `$!` in a hidden constant that `rescue` and
+        `ensure` update.
       ja: >-
         `raise C, msg`・`raise C.new(msg)` は [e:raiseC]（メッセージを書かなければクラスの名前）、`raise v` は [e:raiseV]（String なら
         `RuntimeError`、例外のオブジェクトならそれ自身を起こす）です。`begin … rescue … end` は [e:rescue] で、例外のクラスの祖先に
         クラスがある最初の節が受けます（クラスを書かなければ `StandardError`）。`else` の節か節の中の `retry` があれば [e:rescueEx]
         です。`ensure` は [e:ensure] です。修飾子の `x rescue y` と、メソッドやブロックの本体の節も同じ形です。
+        `$!` と引数のない `raise` は、いま扱っている例外を指します。プログラムが `cause`・`backtrace` を呼ぶか、メソッド・ブロック・`ensure` の
+        中で `$!` などを使うときは、`$!` を隠れた定数に持ち、`rescue` と `ensure` のところで更新する式に読みます。
     reads:
     - |-
       raise ArgumentError
+    - |-
+      begin; 1 / 0; rescue; p $!; raise; end
+    - |-
+      raise TypeError, "m", cause: nil
     - |-
       x = (Integer("a") rescue 0)
     - |-
       begin; 1 / 0; rescue ZeroDivisionError => e; 0; end
     notes:
-    - en: "`rescue` names built-in exception classes or exception classes defined in the file; `raise` without arguments is not read."
-      ja: "`rescue` に書けるのは組み込みの例外クラスと、ファイルで定義した例外クラスです。引数のない `raise` は読みません。"
-    prism: [BeginNode, RescueModifierNode]
+    - en: "`rescue` names built-in exception classes or exception classes defined in the file. `raise e, cause: x` with an exception object `e` is outside the semantics."
+      ja: "`rescue` に書けるのは組み込みの例外クラスと、ファイルで定義した例外クラスです。例外のオブジェクト `e` に `cause:` をつけた `raise e, cause: x` は意味論の対象外です。"
+    prism: [BeginNode, RescueNode, EnsureNode, RescueModifierNode]
     ast: [raiseC, raiseV, rescue, rescueEx, ensure]
   - id: output
     title: {en: Output, ja: 出力}
