@@ -187,8 +187,11 @@ import SpinelSem.MarshalOps
 import SpinelSem.MathInvTrigLemmas
 import SpinelSem.MathInvTrigOps
 import SpinelSem.MathLemmas
+import SpinelSem.MathLibmLemmas
+import SpinelSem.MathLibmOps
 import SpinelSem.MathMoreLemmas
 import SpinelSem.MathOps
+import SpinelSem.MathRealOps
 import SpinelSem.MathTrigOps
 import SpinelSem.MutStrArrayLemmas
 import SpinelSem.NoWhile
