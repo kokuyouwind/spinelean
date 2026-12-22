@@ -20,10 +20,11 @@ Spinel のテスト 16921 本のうち 13720 本が「読めない」になる�
 - `x.class` と、値として書いたクラスの定数（`Integer`・このファイルのクラス）は、内部のメソッド `nil.%conv("%class", x)`・
   `nil.%conv("%class_const", 名前)` に読む。式展開の中の `x.class` も同じ読み方に変えた
 - 呼べるメソッドは `name`・`to_s`・`inspect`・`===`・`==`・`!=`・`equal?`・`class`。`x.class.new`・`<`・`ancestors`・`raise klass` は意味論の対象外
-- `x.instance_of?(C)` は `x.class == C` に読む
+- `x.instance_of?(C)` は `x.class == C` に読む。`instance_of?` を定義したクラスのあるプログラムでは、ふつうの呼び出しに読む
+- クラスの名前は、本体の定数があればそちらを先に探す（`class D; C = String` の中の `C` は String）
 - `grep(Integer)`・`all?(String)` など、`===` を使う組み込みにクラスを渡せる
 - モジュール（`Comparable` など）は値にしない（`Comparable.class` は Module で、クラスの値と違う）
-- このファイルのクラスの定数は、定義が必ず済んでいるところでだけ読む（前に動けば CRuby は NameError）。クラスの関数で `self.name`・`self.===`
+- このファイルのクラスの定数は、定義が必ず済んでいるところでだけ読む（前に動けば CRuby は NameError。`K = C` は `C` の定義の後だけ）。クラスの関数で `self.name`・`self.===`
   などを定義し直したプログラムでは、クラスの値を読まない
 - Lazy や chunk の Enumerator のように、意味論の表し方がそのまま Ruby のクラスにならないものの `class` は意味論の対象外（`valueClass?`）
 
@@ -74,4 +75,4 @@ enumerable_chain_enumerator.rb）の不一致で見つけた。
 - Spinel は `1.class == 1` のようなクラスとほかの値の `==` や、`"a" + 1.class` をコンパイルのときに断る（reports/2026-12-22-class-value-operand.md）。
   テストプログラムでは使わない
 
-テストプログラム tests/programs/class_values.rb・object_identity.rb・array_new_block.rb・numeric_error_messages.rb・class_chain.rb（仕様つき）。
+テストプログラム tests/programs/class_values.rb・object_identity.rb・array_new_block.rb・numeric_error_messages.rb・class_value_scope.rb・class_chain.rb（仕様つき）。

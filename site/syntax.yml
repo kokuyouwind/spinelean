@@ -353,12 +353,12 @@ chapters:
         An array literal [e:arr] evaluates its elements and puts a new array on the heap. A hash literal [e:hash] is a list whose
         head is the default value (`nil` for a literal), followed by keys and values in order; `Hash.new(d)` is the same form
         with default `d`. A range [e:range] evaluates its two ends; a missing end is `nil`. `Array.new(n, v)` is read as `[v] * n`,
-        and `Array.new(n) { |i| ... }` as `(0...n).map { |i| ... }`.
+        and `Array.new(n) { |i| ... }` as `(0...n).map { |i| ... }` with a check of `n` (a negative `n` raises ArgumentError).
       ja: >-
         配列のリテラル [e:arr] は要素を評価して新しい配列をヒープに置きます。Hash のリテラル [e:hash] は、先頭が既定値（リテラルなら
         `nil`）で、その後にキーと値を順に並べたものです。`Hash.new(d)` は既定値 `d` の同じ形です。範囲 [e:range] は両端を評価し、
         書かない端は `nil` です。`Array.new(n, v)` は `[v] * n` に、
-        `Array.new(n) { |i| ... }` は `(0...n).map { |i| ... }` に読みます。
+        `Array.new(n) { |i| ... }` は `n` の検査（負なら ArgumentError）をつけた `(0...n).map { |i| ... }` に読みます。
     reads:
     - |-
       {"a" => 1, b: 2}

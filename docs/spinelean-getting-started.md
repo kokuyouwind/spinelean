@@ -87,7 +87,7 @@ spinelean: tests/spinelean/many_problems.rb は spinelean の Ruby の外です�
 - ブロック: さらに深い入れ子のブロック引数（`|(a, (b, c))|`）
 - Enumerator: `Enumerator.new { |y| ... }`、Hash の Enumerator と配列の `each_slice` の Enumerator に対する `next`、ブロックなしの `loop`
 - 例外: 引数なしの `raise`、Spinel モードで整数のオーバーフロー（RangeError）を `rescue` すること
-- 書式: `%e`、引数のない `print`、右辺がオブジェクトの `s % x`
+- 書式: `%e`、`stringio` を require するプログラムの引数のない `print`、右辺がオブジェクトの `s % x`
 - リテラルや式展開の結果の String をそのまま書き換えること（`s << t` など。Spinel ではリテラルが凍結していて FrozenError になる。`+"..."` か `dup` で作り直す）
 - `$!`・`$_` など Ruby があらかじめ定めるグローバル変数
 - ファイル内で定義していないメソッドをレシーバなしで呼ぶこと（`rand`・`gets`・意味論にないライブラリの `require`・未定義の `foo`）。

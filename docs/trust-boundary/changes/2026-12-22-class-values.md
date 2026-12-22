@@ -29,7 +29,8 @@ main（72ae9b7）との照合は `scripts/statement_diff.rb` で行った。型�
 誤りの修正: Time・Encoding・Mutex・Queue の `respond_to?` は、`false` ではなく意味論の対象外にした。書き換えできる String の `to_str` は自分を返す。
 数と nil などの計算・比較のエラーのメッセージを CRuby に合わせた。Enumerator の `+` は NoMethodError ではなく意味論の対象外にした。
 
-テストプログラム tests/programs/class_values.rb・object_identity.rb・array_new_block.rb・numeric_error_messages.rb・class_chain.rb。
+テストプログラム tests/programs/class_values.rb・object_identity.rb・array_new_block.rb・numeric_error_messages.rb・
+class_value_scope.rb・class_chain.rb。
 
 ## 信頼する基盤
 

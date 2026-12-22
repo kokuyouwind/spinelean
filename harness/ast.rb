@@ -2548,17 +2548,17 @@ module SpinelAst
     raise Unsupported, "a class value in a program that defines self.#{own} (#{loc(node)})" if own
   end
 
-  # node を実行するときに、このファイルのクラス name の定義が必ず済んでいるか。トップレベルの文の並びで、
-  # クラスの定義が最初の「ほかのコードを動かしうる文」より前にあるか、node のある文より前にあるとき。node がメソッドの本体
-  # （def・class・module の文の中）なら、いつ呼ばれるかわからないので前者だけ（そのクラス自身の本体の中は、動くのは定義の後）
+  # node を実行するときに、このファイルのクラス name の定義が必ず済んでいるか。def の外の node は書いた順に動くので、
+  # クラスの定義が node のある文より前にあるとき（そのクラス自身の本体の中も）。def の中の node は、いつ呼ばれるかわからないので、
+  # クラスの定義が最初の「ほかのコードを動かしうる文」より前にあるとき（そのクラス自身のメソッドの中は、動くのは定義の後）
   def class_defined_at?(name, node)
     at = @top_stmts.index { |s| defines_class?(s, name) } or return false
-    return true if at < (@top_stmts.index { |s| runs_code?(s) } || @top_stmts.size)
     pos = node.location.start_offset
-    here = @top_stmts.index { |s| s.location.start_offset <= pos && pos < s.location.end_offset } or return false
-    stmt = @top_stmts[here]
-    return here == at if stmt.is_a?(Prism::DefNode) || stmt.is_a?(Prism::ClassNode) || stmt.is_a?(Prism::ModuleNode)
-    at < here
+    inside = ->(n) { n.location.start_offset <= pos && pos < n.location.end_offset }
+    here = @top_stmts.index(&inside) or return false
+    return true if here == at && @top_stmts[here].is_a?(Prism::ClassNode)
+    return at < here if find_nodes(@top_stmts[here]) { |n| n.is_a?(Prism::DefNode) && inside.(n) }.empty?
+    at < (@top_stmts.index { |s| runs_code?(s) } || @top_stmts.size)
   end
 
   def defines_class?(stmt, name)
@@ -3147,17 +3147,20 @@ module SpinelAst
     if node.receiver && node.name == :nil? && !node.arguments && !node.block && !@class_methods.include?("nil?")
       return { t: "is_a", recv: expr(node.receiver), class: "NilClass" }
     end
-    # docs/decisions/2026-12-22-class-values.md: `x.class`・`x.instance_of?(C)`（`x.class == C`）・`x.equal?(y)`。どれも
-    # 定義し直させない名前なので、受け手のクラスによらない
+    # docs/decisions/2026-12-22-class-values.md: `x.class`・`x.instance_of?(C)`（`x.class == C`）・`x.equal?(y)`。`class`・`equal?`
+    # は定義し直させない名前なので、受け手のクラスによらない。`instance_of?` を定義したクラスがあれば、ふつうの呼び出しに読む
     if node.receiver && node.name == :class && !node.arguments
       return class_of(node, expr(node.receiver))
     end
-    if node.receiver && node.name == :instance_of?
+    if node.receiver && node.name == :instance_of? && !@class_methods.include?("instance_of?") &&
+       @class_nodes.keys.none? { |c| class_function_names(c).include?("instance_of?") }
       c = node.arguments&.arguments || []
       unless c.size == 1 && c[0].is_a?(Prism::ConstantReadNode) && class_value_name?(c[0].name.to_s)
         raise Unsupported, "instance_of? without a single class argument (#{loc(node)})"
       end
-      return { t: "binop", op: "==", lhs: class_of(node, expr(node.receiver)), rhs: class_const_value(c[0]) }
+      klass = expr(c[0])
+      raise Unsupported, "instance_of? without a single class argument (#{loc(node)})" unless klass[:t] == "send"
+      return { t: "binop", op: "==", lhs: class_of(node, expr(node.receiver)), rhs: klass }
     end
     if node.receiver && node.name == :equal?
       raise Unsupported, "equal? with other than one argument (#{loc(node)})" unless (node.arguments&.arguments || []).size == 1
@@ -3299,7 +3302,7 @@ module SpinelAst
     end
     # 値として書いたクラスの `C === x`・`C.name`・`C == D` など（docs/decisions/2026-12-22-class-values.md）
     if class_receiver?(node.receiver) && CLASS_VALUE_SENDS.include?(name) && class_value_name?(node.receiver.name.to_s)
-      recv = class_const_value(node.receiver)
+      recv = expr(node.receiver)
       raise Unsupported, "#{name} with #{args.size} arguments (#{loc(node)})" unless args.size == (%w[=== == !=].include?(name) ? 1 : 0)
       return %w[== !=].include?(name) ? binop_node(name, recv, args[0]) : { t: "send", recv:, name:, args: }
     end

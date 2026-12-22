@@ -88,7 +88,7 @@ You cannot write the following yet (checked with `bin/spinelean check` on 2026-1
 - Blocks: block parameters nested more deeply (`|(a, (b, c))|`)
 - Enumerator: `Enumerator.new { |y| ... }`; `next` on a Hash's Enumerator and on the Enumerator of an array's `each_slice`; `loop` without a block
 - Exceptions: `raise` with no argument; rescuing an integer overflow (RangeError) in Spinel mode
-- Formatting: `%e`; `print` with no argument; `s % x` where the right side is an object
+- Formatting: `%e`; `print` with no argument in a program that requires `stringio`; `s % x` where the right side is an object
 - Changing a String that comes straight from a literal or from string interpolation (such as `s << t`; a literal is frozen in Spinel, so this raises FrozenError; recreate it with `+"..."` or `dup`)
 - Global variables that Ruby predefines, such as `$!` and `$_`
 - Calling a method with no receiver when the file does not define it (`rand`, `gets`, `require` of a library the semantics does not have, or an undefined `foo`).
