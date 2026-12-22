@@ -2794,6 +2794,8 @@ def intSendMore (mode : IntMode) (n : Int) : String → List Value → Except Er
     | .spinel =>
       if k ≤ 64 ∧ n.natAbs ^ k.toNat < 2 ^ b.toNat then .ok .nil
       else .error (.outOfModel "a Rational power this large in Spinel mode")
+  -- Spinel モードか（`Complex#**` の手順を分ける。docs/decisions/2026-12-22-complex-pow-arg.md）
+  | "%spinel", [] => .ok (.bool (decide (mode = .spinel)))
   | "positive?", [] => .ok (.bool (decide (0 < n)))
   | "negative?", [] => .ok (.bool (decide (n < 0)))
   | "nonzero?", [] => .ok (if n = 0 then .nil else .int n)
@@ -2926,7 +2928,7 @@ def floatDigitsNames : List String := ["round", "floor", "ceil", "truncate"]
 /-! ### Float の `to_r`・`rationalize` と、Complex の `abs`・`arg` の部品（docs/decisions/2026-12-16-complex-polar-float-rat.md）
 
 `Float#to_r` は正確な分数、`rationalize`（引数なし）は `rb_flt_rationalize`、`%hypot`・`%atan2` は C の `hypot`・`atan2`
-（`FloatRatOps.lean`。真の値が丸めの境目から 1/8 ULP より近いときは意味論の対象外）。
+（`FloatRatOps.lean`。真の値が丸めの境目から 1/8 ULP（`atan2` は 1/16 ULP）より近いときは意味論の対象外）。
 Spinel モードでは Rational が int64 の組なので、分子・分母が 2^63 以上になるものは意味論の対象外。 -/
 
 /-- Rational の値オブジェクト（`Rational#initialize` が作る形と同じ。分子・分母は約分してある）。 -/
@@ -3078,14 +3080,7 @@ def floatSendMore (mode : IntMode) (x : Float.Model) : String → List Value →
   | "to_r", [] => floatToRatE mode x
   | "%rationalize", [] => floatRationalizeE mode x
   | "%rationalize", [e] => floatRationalizeEpsE mode x e
-  | "%hypot", [.float y] =>
-    match mode with
-    | .cruby => floatHypotE x y
-    -- Spinel は `sqrt(re * re + im * im)` で計算する
-    | .spinel =>
-      match MathOps.sqrt (x * x + y * y) with
-      | .val r => .ok (.float r)
-      | _ => .error (.outOfModel "Complex#abs in Spinel mode")
+  | "%hypot", [.float y] => floatHypotE x y
   | "%atan2", [.float w] => floatAtan2E x w
   | "truncate", [.int nd] => floatDigitsE mode "truncate" x nd
   -- 桁数の Float は `NUM2INT` で 0 の方向に切り捨てる（NaN・無限大は対象外）。ただし `round` が有理数の経路
@@ -3596,7 +3591,7 @@ def mathRes (f : String) : Option Float.Model → Except Error Value
 
 /-- `Math.atan`・`asin`・`acos`（docs/decisions/2026-12-21-math-tan-atan-asin-acos.md）。NaN は NaN、±0 は atan・asin で ±0・acos で π/2、
 atan の ±∞ は ±π/2。asin・acos は `|x| > 1`（±∞ を含む）が定義域の外、`|x| = 1` は ±π/2・0.0・π。ほかは `MathInvTrigOps.lean` と
-`FloatRat.atan2Nz`（`atan(x) = atan2(x, 1)`）の、1/8 ULP の余白つきで正しく丸めた値。 -/
+`FloatRat.atan2Nz`（`atan(x) = atan2(x, 1)`）の、余白（atan は 1/16 ULP、asin・acos は 1/8 ULP）つきで正しく丸めた値。 -/
 def mathInvTrig (f : String) (x : Float.Model) : Except Error Value :=
   let dom : Error := .exc "Math::DomainError" s!"Numerical argument is out of domain - {f}"
   let sgn (r : Float.Model) : Float.Model := if floatSignBit x then -r else r
@@ -3678,7 +3673,7 @@ def floatThreeQuarterPi : Float.Model := Float.Model.ofBits 0x4002D97C7F3321D2
 
 /-- `Math.atan2(y, x)`（CRuby 4.0.4 の `math_atan2`）: 両方 0 なら x の符号で y・π・-π、両方無限大なら ±π/4・±3π/4、
 NaN があれば NaN、片方だけ無限大なら C の `atan2` の特別な値（x が無限大なら ±0 か ±π、y が無限大なら ±π/2）、
-ほかは `FloatRat.atan2Nz`（真の値を正しく丸めた値。境目から 1/8 ULP より近ければ意味論の対象外）。 -/
+ほかは `FloatRat.atan2Nz`（真の値を正しく丸めた値。境目から 1/16 ULP より近ければ意味論の対象外）。 -/
 def mathAtan2E (y x : Float.Model) : Except Error Value :=
   let sgn (r : Float.Model) : Float.Model := if floatSignBit y then -r else r
   if isZero x && isZero y then
@@ -4148,7 +4143,7 @@ def builtinMethodNames : String → List String
       -- docs/decisions/2026-12-13-int-arrays.md（`divmod` の商。`%` を含む名前は Ruby では定義できない）
       "%divmod_q",
       -- docs/decisions/2026-12-15-rational-complex.md（Spinel モードの Rational・Complex の範囲の検査）
-      "%spinel_small", "%spinel_pow_small"]
+      "%spinel_small", "%spinel_pow_small", "%spinel"]
   | "Float" => ["initialize", "to_f", "to_s", "to_i", "floor", "ceil", "round", "truncate", "inspect", "+@",
       -- docs/decisions/2026-12-11-float-queries.md（`floatSendMore`）
       "abs", "magnitude", "zero?", "positive?", "negative?", "nonzero?", "integer?", "finite?", "infinite?", "nan?", "abs2",
@@ -10627,18 +10622,21 @@ def intZeroE (e : Expr) : Expr := .andOp (.isA e "Integer") (.binop .eq e (.int 
 def fAddE (x y : Expr) : Expr := .ite (intZeroE x) y (.ite (intZeroE y) x (.opCall .add x y))
 def fSubE (x y : Expr) : Expr := .ite (intZeroE y) x (.opCall .sub x y)
 
+/-- Float の -0.0 か。 -/
+def negZeroE (e : Expr) : Expr :=
+  .andOp (.isA e "Float") (.andOp (.opCall .eq e (.int 0)) (.opCall .lt (.opCall .div (.float 1 0) e) (.int 0)))
+/-- Complex の `+`・`*` の中の `fAddE`。Spinel は部分を double で足すので、Integer の 0 と -0.0 の和が 0.0 になる（CRuby は -0.0）。
+Spinel モードではその組を意味論の対象外にする。 -/
+def cpxFAddE (x y : Expr) : Expr :=
+  .ite (intZeroE x) (.seq (.ite (negZeroE y) spinelOomE .nil) y)
+    (.ite (intZeroE y) (.seq (.ite (negZeroE x) spinelOomE .nil) x) (.opCall .add x y))
+
 /-- Spinel モードの Complex の部分: Rational は意味論の対象外（Spinel は Float にする）、Integer は 2^26 未満、Float は大きさの制限なし。 -/
 def cpxPartGuardE (e : Expr) : Expr :=
-  .ite (.isA e "Rational") spinelOomE
-    -- Spinel は -0.0 の虚部を `+-0.0*i` と表示する
-    (.ite (.isA e "Float") (.ite (.andOp (.opCall .eq e (.int 0)) (.opCall .lt (.opCall .div (.float 1 0) e) (.int 0))) spinelOomE .nil)
-      (spinelSmallE e cpxBits))
+  .ite (.isA e "Rational") spinelOomE (.ite (.isA e "Float") .nil (spinelSmallE e cpxBits))
 /-- 部分の Float は有限だけ（NaN・無限大は表示の規則（`NaN*i`）と `safe_mul` の規則が増えるので意味論の対象外）。 -/
 def cpxFloatGuardE (e : Expr) : Expr :=
   .ite (.isA e "Float") (.ite (.send e "finite?" []) .nil (outOfModelE "Complex with a NaN or infinite Float part")) .nil
-/-- Spinel モードでは、実部と虚部のどちらかだけが Float の Complex は意味論の対象外（Spinel は型の印の扱いが CRuby と違う）。 -/
-def cpxMixGuardE (a b : Expr) : Expr :=
-  .ite (.isA a "Float") (.ite (.isA b "Float") .nil spinelOomE) (.ite (.isA b "Float") spinelOomE .nil)
 /-- 相手が Integer なら、Spinel モードで Complex の部分に許す大きさか確かめる。 -/
 def cpxGuardA : Expr := .ite (.isA ratA "Integer") (spinelSmallE ratA cpxBits) .nil
 
@@ -10646,8 +10644,8 @@ def cpxGuardA : Expr := .ite (.isA ratA "Integer") (spinelSmallE ratA cpxBits) .
 def cpxCtorE : Expr :=
   .ite (.andOp (realE ratA) (realE (.var cmpB)))
     (.seq (cpxPartGuardE ratA) (.seq (cpxPartGuardE (.var cmpB))
-      (.seq (cpxFloatGuardE ratA) (.seq (cpxFloatGuardE (.var cmpB)) (.seq (cpxMixGuardE ratA (.var cmpB))
-        (.seq (.ivarSet "@re" ratA) (.seq (.ivarSet "@im" (.var cmpB)) (.var ctorKey))))))))
+      (.seq (cpxFloatGuardE ratA) (.seq (cpxFloatGuardE (.var cmpB))
+        (.seq (.ivarSet "@re" ratA) (.seq (.ivarSet "@im" (.var cmpB)) (.var ctorKey)))))))
     (outOfModelE "Complex() with an argument that is not an Integer, a Rational or a Float")
 
 /-- Rational の分母が 1 なら Integer にする（`rb_rational_canonicalize`）。 -/
@@ -10657,15 +10655,15 @@ def ratCanonE (e : Expr) : Expr :=
 
 /-- Complex の `+`・`-`: Complex なら部分ごと、Integer・Rational なら実部だけ。 -/
 def cpxAddE (op : BinOp) : Expr :=
-  let f : Expr → Expr → Expr := match op with | .add => fAddE | _ => fSubE
+  let f : Expr → Expr → Expr := match op with | .add => cpxFAddE | _ => fSubE
   .ite (.isA ratA "Complex") (cpxNewE (f cpxRe cpxReA) (f cpxIm cpxImA))
-    (.ite (realE ratA) (.seq cpxGuardA (cpxNewE (f cpxRe ratA) cpxIm)) (outOfModelE "Complex arithmetic with a value that is not a number"))
+    (.ite (realE ratA) (.seq cpxGuardA (cpxNewE (f cpxRe ratA) (match op with | .add => cpxFAddE (.int 0) cpxIm | _ => cpxIm))) (outOfModelE "Complex arithmetic with a value that is not a number"))
 
 /-- Complex の `*`。 -/
 def cpxMulE : Expr :=
   .ite (.isA ratA "Complex")
     (cpxNewE (fSubE (.opCall .mul cpxRe cpxReA) (.opCall .mul cpxIm cpxImA))
-      (fAddE (.opCall .mul cpxRe cpxImA) (.opCall .mul cpxIm cpxReA)))
+      (cpxFAddE (.opCall .mul cpxRe cpxImA) (.opCall .mul cpxIm cpxReA)))
     (.ite (realE ratA) (.seq cpxGuardA (cpxNewE (.opCall .mul cpxRe ratA) (.opCall .mul cpxIm ratA)))
       (outOfModelE "Complex arithmetic with a value that is not a number"))
 
@@ -10700,8 +10698,7 @@ def cpxDivGenE (fn : String) : Expr :=
   .ite (.isA ratA "Complex")
     (seqE [.assign "%ar" cpxRe, .assign "%ai" cpxIm, .assign "%br" cpxReA, .assign "%bi" cpxImA, .assign "%f" anyFloat,
       .ite (.opCall .gt (.send (v "%br") "abs" []) (.send (v "%bi") "abs" [])) big small,
-      -- Spinel の Complex の割り算は Float の部分があるとき CRuby と丸めの順が違う（最後の桁がずれる）
-      .ite (v "%f") (.seq spinelOomE (cpxNewE (v "%x") (v "%y"))) (cpxNewE (ratCanonE (v "%x")) (ratCanonE (v "%y")))])
+      .ite (v "%f") (cpxNewE (v "%x") (v "%y")) (cpxNewE (ratCanonE (v "%x")) (ratCanonE (v "%y")))])
     (.ite (realE ratA) (.seq cpxGuardA (cpxNewE (ratCanonE (q cpxRe ratA)) (ratCanonE (q cpxIm ratA))))
       (outOfModelE "Complex arithmetic with a value that is not a number"))
 
@@ -10726,39 +10723,113 @@ def cpxCompMulE : Expr :=
     (.seq (.assign "%ti" (fAddE (.opCall .mul (.var "%zr") (.var "%xi")) (.opCall .mul (.var "%zi") (.var "%xr"))))
       (.seq (.assign "%zr" (.var "%tr")) (.assign "%zi" (.var "%ti"))))
 
-/-- Complex の `**`（`rb_complex_pow` の Integer の指数の手順）: 部分が Integer・Rational だけで、指数が Integer のとき。
-0 乗は `Complex(1, 0)`、負の指数は逆数（`1 / self`）の累乗。虚部が 0 なら実部の累乗、実部が 0 なら虚部の累乗（`n & 2` で符号、
-偶数なら入れ替え）、そうでなければ 2 乗をくり返す方法（`while (--n)`）。 -/
-def cpxPowE : Expr :=
+/-! #### Complex の `**`（docs/decisions/2026-12-22-complex-pow-arg.md。CRuby 4.0.4 の `rb_complex_pow`）
+
+変数: `%w` 指数（分母が 1 の Rational と虚部が正確な 0 の Complex は実数にしたもの）、`%n` 回数、`%zr`・`%zi` 結果の部分。 -/
+
+/-- `Complex.polar(x, y)`（`f_complex_polar_real`。`%px`・`%py` に入れて使う）: どちらかが 0 なら `(x, 0.0)`、角が π・π/2・3π/2 の
+double なら `cos`・`sin` を通さない。`Math.cos`・`sin` は丸めの境目に近ければ意味論の対象外。 -/
+def cpxPolarE (x y : Expr) : Expr :=
+  let px := Expr.var "%px"
+  let py := Expr.var "%py"
+  let zero : Expr := .float 0 0
+  let angle (e : Expr) : Expr := .andOp (.isA py "Float") (.opCall .eq py e)
+  let pi : Expr := .float 3141592653589793 (-15)
+  let pi2 : Expr := .float 15707963267948966 (-16)
+  let fn (f : String) : Expr := .opCall .mul px (.send .nil "%math" [.str f, py])
+  seqE [.assign "%px" x, .assign "%py" y,
+    .ite (.orOp (.opCall .eq px (.int 0)) (.opCall .eq py (.int 0))) (cpxNewE px zero)
+      (.ite (angle pi) (cpxNewE (.send px "-@" []) zero)
+        (.ite (angle pi2) (cpxNewE zero px)
+          (.ite (angle (.opCall .add pi2 pi)) (cpxNewE zero (.send px "-@" []))
+            (cpxNewE (fn "cos") (fn "sin")))))]
+
+/-- `complex_pow_for_special_angle`: 角が π/4 の倍数（`self = x · (1 + i)^k` など。`%x` が長さ、`%dir` が π/4 の何倍か）なら、
+`%zx = |x|` の累乗を1回だけ計算し、方向は `%dir * n` を 8 で割った余りで決める。それ以外の角は `other`。 -/
+def cpxPowSpecialE (other : Expr) : Expr :=
   let v := Expr.var
-  let isOdd : Expr := .binop .ne (.binop .mod (v "%n") (.int 2)) (.int 0)
-  let bit1 : Expr := .binop .ne (.binop .mod (.binop .div (v "%n") (.int 2)) (.int 2)) (.int 0)
-  -- 実部が 0
-  let realZero : Expr :=
-    seqE [.assign "%zi" (.send (v "%zi") "**" [v "%n"]),
-      .ite bit1 (.assign "%zi" (.send (v "%zi") "-@" [])) .nil,
-      .ite isOdd .nil (seqE [.assign "%t" (v "%zr"), .assign "%zr" (v "%zi"), .assign "%zi" (v "%t")])]
-  -- 2 乗をくり返す
+  let pick (x : Expr) (d : Int) : Expr := .seq (.assign "%x" x) (.assign "%dir" (.int d))
+  let is (d : Expr) (k : Int) : Expr := .binop .eq d (.int k)
+  -- Integer の負の累乗は Rational（1 は 1 のまま。0 は ZeroDivisionError）
+  let pow (n : Expr) : Expr :=
+    .ite (.andOp (.isA (v "%x") "Integer") (.binop .lt n (.int 0)))
+      (.ite (is (v "%x") 1) (.int 1) (.send (ratNewE (v "%x") (.int 1)) "**" [n])) (.send (v "%x") "**" [n])
+  -- 方向 `d`（0 から 7）の実部。虚部は `d + 6` の実部
+  let part (d : Expr) : Expr :=
+    .ite (.orOp (.binop .lt d (.int 2)) (is d 7)) (v "%zx")
+      (.ite (.orOp (is d 2) (is d 6))
+        (.ite (.isA (v "%zx") "Float") (.float 0 0) (.ite (.isA (v "%zx") "Rational") (ratNewE (.int 0) (.int 1)) (.int 0)))
+        (.send (v "%zx") "-@" []))
+  seqE [.assign "%dir" .nil,
+    .ite (cpxZeroE cpxIm) (pick cpxRe 0) (.ite (cpxZeroE cpxRe) (pick cpxIm 2)
+      (.ite (.opCall .eq cpxRe cpxIm) (pick cpxRe 1) (.ite (.opCall .eq cpxRe (.send cpxIm "-@" [])) (pick cpxIm 3) .nil))),
+    .ite (v "%dir")
+      (seqE [
+        .ite (.opCall .lt (v "%x") (.int 0))
+          (.seq (.assign "%x" (.send (v "%x") "-@" [])) (.assign "%dir" (.binop .add (v "%dir") (.int 4)))) .nil,
+        .ite (is (.binop .mod (v "%dir") (.int 2)) 0) (.assign "%zx" (pow (v "%w")))
+          (seqE [.assign "%y" (v "%x"), .assign "%x" (.opCall .mul (.opCall .mul (.int 2) (v "%x")) (v "%x")),
+            .assign "%zx" (pow (.binop .div (v "%w") (.int 2))),
+            .ite (is (.binop .mod (v "%w") (.int 2)) 1) (.assign "%zx" (.opCall .mul (v "%zx") (v "%y"))) .nil]),
+        .assign "%dir" (.binop .mod (.binop .mul (v "%dir") (v "%w")) (.int 8)),
+        cpxNewE (part (v "%dir")) (part (.binop .mod (.binop .add (v "%dir") (.int 6)) (.int 8)))])
+      other]
+
+/-- Integer の指数で、角が π/4 の倍数でないとき: 2 乗をくり返す方法（`while (--n)`）。負の指数は逆数（`1 / self`）の累乗。 -/
+def cpxPowLoopE : Expr :=
+  let v := Expr.var
   let square : Expr :=
     seqE [.assign "%t" (fSubE (.opCall .mul (v "%xr") (v "%xr")) (.opCall .mul (v "%xi") (v "%xi"))),
       .assign "%xi" (.opCall .mul (.opCall .mul (.int 2) (v "%xr")) (v "%xi")),
       .assign "%xr" (v "%t"), .assign "%n" (.binop .div (v "%n") (.int 2))]
-  let loop : Expr :=
+  seqE [.assign "%s" (.ite (.binop .lt (v "%w") (.int 0)) (.opCall .div (cpxNewE (.int 1) (.int 0)) .self) .self),
+    .assign "%n" (.send (v "%w") "abs" []),
+    .assign "%xr" (.send (v "%s") "real" []), .assign "%xi" (.send (v "%s") "imaginary" []),
+    -- 逆数がアンダーフローして部分が 0 になると、CRuby は別の手順になる
+    .ite (.orOp (cpxZeroE (v "%xr")) (cpxZeroE (v "%xi"))) (outOfModelE "Complex#** whose reciprocal underflows") .nil,
+    .assign "%zr" (v "%xr"), .assign "%zi" (v "%xi"),
     .whileLoop (.binop .ne (.assign "%n" (.binop .sub (v "%n") (.int 1))) (.int 0))
-      (.seq (.whileLoop (.binop .eq (.binop .mod (v "%n") (.int 2)) (.int 0)) square) cpxCompMulE)
-  .ite (.andOp (.isA ratA "Integer") (.notOp (.orOp (.isA cpxRe "Float") (.isA cpxIm "Float"))))
-    (.ite (.binop .eq ratA (.int 0)) (cpxNewE (.int 1) (.int 0))
-      (seqE [.assign "%s" (.ite (.binop .lt ratA (.int 0)) (.opCall .div (cpxNewE (.int 1) (.int 0)) .self) .self),
-        .assign "%n" (.ite (.binop .lt ratA (.int 0)) (.neg ratA) ratA),
-        .assign "%xr" (.send (v "%s") "real" []), .assign "%xi" (.send (v "%s") "imaginary" []),
-        .assign "%zr" (v "%xr"), .assign "%zi" (v "%xi"),
-        .ite (cpxZeroE (v "%xi")) (.assign "%zr" (.send (v "%zr") "**" [v "%n"]))
-          (.ite (cpxZeroE (v "%xr")) realZero loop),
-        -- 片方が Rational でもう片方が Integer の 0 なら、CRuby は 0 も Rational（`(0/1)`）にして返す
-        .ite (.andOp (.isA (v "%zr") "Rational") (.andOp (.isA (v "%zi") "Integer") (.binop .eq (v "%zi") (.int 0)))) (.assign "%zi" (ratNewE (v "%zi") (.int 1))) .nil,
-        .ite (.andOp (.isA (v "%zi") "Rational") (.andOp (.isA (v "%zr") "Integer") (.binop .eq (v "%zr") (.int 0)))) (.assign "%zr" (ratNewE (v "%zr") (.int 1))) .nil,
-        cpxNewE (v "%zr") (v "%zi")]))
-    (outOfModelE "Complex#** with an exponent that is not an Integer, or a Float part")
+      (.seq (.whileLoop (.binop .eq (.binop .mod (v "%n") (.int 2)) (.int 0)) square) cpxCompMulE),
+    cpxNewE (v "%zr") (v "%zi")]
+
+/-- Spinel の `sp_complex_pow`（Float の部分があるとき）: 指数の下の桁から `Complex#*` で掛け、負の指数は最後に逆数にする。 -/
+def cpxPowSpinelE : Expr :=
+  let v := Expr.var
+  .ite (.andOp (.binop .lt (v "%w") (.int 0)) (.andOp (cpxZeroE cpxRe) (cpxZeroE cpxIm)))
+    (.raiseC "ZeroDivisionError" (.str "divided by 0"))
+    (seqE [.assign "%n" (.send (v "%w") "abs" []), .assign "%s" .self, .assign "%t" .nil,
+      .whileLoop (.binop .gt (v "%n") (.int 0))
+        (seqE [
+          .ite (.binop .eq (.binop .mod (v "%n") (.int 2)) (.int 1))
+            (.assign "%t" (.ite (v "%t") (.opCall .mul (v "%t") (v "%s")) (v "%s"))) .nil,
+          .assign "%n" (.binop .div (v "%n") (.int 2)),
+          .ite (.binop .gt (v "%n") (.int 0)) (.assign "%s" (.opCall .mul (v "%s") (v "%s"))) .nil]),
+      .ite (.binop .lt (v "%w") (.int 0)) (.opCall .div (cpxNewE (.int 1) (.int 0)) (v "%t")) (v "%t")])
+
+/-- Complex の `**`。正確な 0 乗は `Complex(1, 0)`、1 乗は自分、Integer の指数は上の3つの手順、Integer でない実数の指数は
+`polar(abs ** w, arg * w)`、Complex の指数は `polar(exp(w.re * log r - w.im * θ), θ * w.re + w.im * log r)`。 -/
+def cpxPowE : Expr :=
+  let v := Expr.var
+  let anyFloat : Expr := .orOp (.isA cpxRe "Float") (.isA cpxIm "Float")
+  let exact0 (e : Expr) : Expr := .andOp (.notOp (.isA e "Float")) (.opCall .eq e (.int 0))
+  let wr : Expr := .send (v "%w") "real" []
+  let wi : Expr := .send (v "%w") "imaginary" []
+  let log : Expr := .send .nil "%math" [.str "log", v "%r"]
+  .ite (.notOp (.orOp (realE ratA) (.isA ratA "Complex"))) (outOfModelE "Complex#** with a value that is not a number")
+    (.ite (exact0 ratA) (cpxNewE (.int 1) (.int 0))
+      (seqE [.assign "%w" ratA,
+        .ite (.isA (v "%w") "Rational") (.assign "%w" (ratCanonE (v "%w")))
+          (.ite (.isA (v "%w") "Complex") (.ite (exact0 wi) (.assign "%w" wr) .nil) .nil),
+        .ite (.isA (v "%w") "Integer")
+          (.ite (.binop .eq (v "%w") (.int 1)) (cpxNewE cpxRe cpxIm)
+            (.ite (.andOp anyFloat (.send (.int 1) "%spinel" [])) cpxPowSpinelE (cpxPowSpecialE cpxPowLoopE)))
+          (seqE [.assign "%r" (.send .self "abs" []), .assign "%th" (.send .self "arg" []),
+            .ite (.isA (v "%w") "Complex")
+              (seqE [.assign "%lr" log,
+                cpxPolarE
+                  (.send .nil "%math" [.str "exp", fSubE (.opCall .mul wr (v "%lr")) (.opCall .mul wi (v "%th"))])
+                  (fAddE (.opCall .mul (v "%th") wr) (.opCall .mul wi (v "%lr")))])
+              (cpxPolarE (.send (v "%r") "**" [v "%w"]) (.opCall .mul (v "%th") (v "%w")))])]))
 
 /-- 虚部が正確な 0 のときだけ実部を `f` で変換し、そうでなければ RangeError（`nucomp_to_i` など）。 -/
 def cpxToRealE (f cls : String) : Expr :=
