@@ -50,3 +50,9 @@ US-ASCII なら引数を調べずに受け手そのものを返し、UTF-8 な�
 テストプログラム tests/programs/unicode_normalize.rb・unicode_normalize_bang.rb・unicode_normalize_broken.rb・unicode_normalize_twice.rb・
 grapheme_clusters_unicode.rb・text_key.rb（仕様つき）、表の文字を全部通す tests/utf8_probes/norm_all.txt、ランダム差分テスト
 harness/unicode_norm_check.rb。
+
+## 読み込みの仕組みが尋ねる名前
+
+CRuby は正規化のライブラリを最初の呼び出しで読み込み、読み込みの仕組みが `load_iseq` と `translate` に応答するかを尋ねる。
+トップレベルにこの名前のメソッドを定義しても呼ばれないことを `tests/programs/unicode_normalize_loader_names.rb` で確かめたので、
+`TOP_RESERVED`（トップレベルに定義させない名前）には足さず、`harness/implicit_calls_probe.rb` が記録を始める前に読み込んでおく。

@@ -14,6 +14,11 @@
 #     引数の名前（harness/ast.rb がレシーバつきで読むメソッド）だけを呼ぶ。引数がなければ、値の public なメソッドを全部呼ぶ
 #   出力: 1行に「名前<TAB>最初に問い合わせた操作」
 
+# CRuby は正規化のライブラリを最初の `unicode_normalize` で読み込み、読み込みの仕組みが `load_iseq`・`translate` に応答するかを尋ねる。
+# 値への問い合わせではなく、同じ名前をトップレベルに定義しても呼ばれない（tests/programs/unicode_normalize_loader_names.rb）ので、
+# 記録を始める前に読み込んでおく
+"\u00e9".unicode_normalize
+
 $probed = {}
 $op = nil
 
