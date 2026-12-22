@@ -4187,13 +4187,10 @@ def builtinMethodNames : String → List String
       "unpack", "unpack1",
       -- docs/decisions/2026-12-22-string-block-more.md（`strValBlockO`・`strMutBlkO` と、Enumerator の `%next_ok` が聞く `%mut`）
       "%gsub_blk", "%sub_blk", "%gsub_blk!", "%sub_blk!", "%scan_blk", "%scan_blks", "%mut",
-<<<<<<< HEAD
       -- docs/decisions/2026-12-22-sort-enumerator-rest.md（`strMutRunO`）
-      "%gsub_pack!"]
-=======
+      "%gsub_pack!",
       -- docs/decisions/2026-12-22-unicode-normalize.md（`strMiscSend`・`strOwnO`）
       "unicode_normalize", "unicode_normalize!", "unicode_normalized?"]
->>>>>>> origin/main
   | _ => []
 
 /-- 組み込みのクラス `c` の値への呼び出し `v.f` が、組み込みのメソッドか（`false` なら開いたクラスに足したメソッドを探す）。 -/
