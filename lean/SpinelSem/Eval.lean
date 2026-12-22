@@ -21,6 +21,7 @@ import SpinelSem.StrToROps
 import SpinelSem.StrToCOps
 import SpinelSem.RegexOps
 import SpinelSem.UnicodeCaseOps
+import SpinelSem.UnicodeNormOps
 import SpinelSem.ByteStrOps
 
 namespace SpinelSem
@@ -3178,7 +3179,9 @@ def strFindE (rev : Bool) (cs : List Char) (t : String) (p : Int) : Except Error
   else .ok (optIdx (if rev then charsRindex cs t.toList p else charsIndex cs t.toList p))
 
 /-- `strMiscSend` が扱うメソッドの名前（docs/decisions/2026-12-13-string-misc.md）。 -/
-def strMiscNames : List String := ["dump", "dedup", "encode", "scrub", "valid_encoding?", "unpack1", "encoding", "%mut"]
+def strMiscNames : List String := ["dump", "dedup", "encode", "scrub", "valid_encoding?", "unpack1", "encoding", "%mut",
+  -- docs/decisions/2026-12-22-unicode-normalize.md
+  "unicode_normalize", "unicode_normalized?"]
 
 /-- 意味論の文字列の UTF-8 のバイト（`unpack` が読む）。 -/
 def strBytes (s : String) : List Nat := s.toUTF8.data.toList.map (·.toNat)
@@ -3232,6 +3235,21 @@ def strUnpackItems (s t : String) : Option (List Value) :=
     | .error _ => none
   | (_, some _) => none
 
+/-- `unicode_normalize`・`unicode_normalize!`・`unicode_normalized?` の引数（docs/decisions/2026-12-22-unicode-normalize.md）。
+省けば NFC。`:nfc`・`:nfd`・`:nfkc`・`:nfkd` のほかの Symbol と String（`"nfc"` も）は ArgumentError。ただし ASCII だけの文字列は、
+US-ASCII（`Integer#to_s` などの結果）なら CRuby は引数を調べずに自分を返し、意味論は US-ASCII と UTF-8 を区別しないので対象外。 -/
+def normFormE (s : String) (vs : List Value) : Except Error NormForm :=
+  let bad (n : String) : Except Error NormForm :=
+    if isAscii s then .error (.outOfModel "String#unicode_normalize of an ASCII-only string with an invalid form (UTF-8 or US-ASCII)")
+    else .error (.exc "ArgumentError" s!"Invalid normalization form {n}.")
+  match vs with
+  | [] => .ok .nfc
+  | [.sym n] => match NormForm.ofName? n with
+    | some f => .ok f
+    | none => bad n
+  | [.str n] => bad n
+  | _ => .error (.outOfModel "String#unicode_normalize with an argument that is not a Symbol or a String")
+
 /-- 文字の符号化にかかわる String のメソッド（docs/decisions/2026-12-13-string-misc.md）。意味論の文字列はいつも正しい UTF-8
 （Lean の `String`）なので、`valid_encoding?` は真、`scrub` は直すところがなく複製、`encode`（引数なしか `"UTF-8"`。
 `Encoding.default_internal` は nil）は複製。`dedup` は凍結した同じ中身（意味論の `.str` は書き換えられない）。
@@ -3250,6 +3268,8 @@ def strMiscSend (s : String) (f : String) (vs : List Value) : Except Error Value
   | "encoding", [] =>
     if isAscii s then .error (.outOfModel "String#encoding of an ASCII-only string (UTF-8 or US-ASCII)")
     else .ok (encodingVal "UTF-8")
+  | "unicode_normalize", vs => (normFormE s vs).map fun n => .str (if isAscii s then s else strNormalize n s)
+  | "unicode_normalized?", vs => (normFormE s vs).map fun n => .bool (isAscii s || strNormalize n s == s)
   | f, vs => .error (.outOfModel s!"String#{f} with {vs.length} argument(s) of these classes is not in the semantics")
 
 /-- `strSendMore` のうち、ASCII でない文字を含むレシーバ（UTF-8）でも CRuby と同じ結果になるもの
@@ -4161,7 +4181,9 @@ def builtinMethodNames : String → List String
       -- docs/decisions/2026-12-15-string-unpack.md（`strAllocO`・`strMiscSend`・`strValBlockO`）
       "unpack", "unpack1",
       -- docs/decisions/2026-12-22-string-block-more.md（`strValBlockO`・`strMutBlkO` と、Enumerator の `%next_ok` が聞く `%mut`）
-      "%gsub_blk", "%sub_blk", "%gsub_blk!", "%sub_blk!", "%scan_blk", "%scan_blks", "%mut"]
+      "%gsub_blk", "%sub_blk", "%gsub_blk!", "%sub_blk!", "%scan_blk", "%scan_blks", "%mut",
+      -- docs/decisions/2026-12-22-unicode-normalize.md（`strMiscSend`・`strOwnO`）
+      "unicode_normalize", "unicode_normalize!", "unicode_normalized?"]
   | _ => []
 
 /-- 組み込みのクラス `c` の値への呼び出し `v.f` が、組み込みのメソッドか（`false` なら開いたクラスに足したメソッドを探す）。 -/
@@ -11693,13 +11715,15 @@ def strLinesArg (s : String) : List Value → Option (List String)
     if !t.isEmpty then some ((charsLinesSep t.toList s.toList).map String.ofList) else none
   | _ => none
 
-/-- `strNewElems` のうち、ASCII の文字列だけのもの（書記素と正規表現）。 -/
+/-- 書記素の並び（ASCII では `\r\n` だけが2文字で1つ。ASCII でない文字を含めば `UnicodeNormOps.lean` の `ucGraphemes`）。 -/
+def strGraphemes (s : String) : List String :=
+  (if isAscii s then asciiGraphemes s.toList else ucGraphemes s.toList).map String.ofList
+
+/-- `strNewElems` のうち、ASCII の文字列だけのもの（正規表現）。 -/
 def strNewElemsAscii (s : String) (f : String) (vs : List Value) : Option (List String) :=
   let cs := s.toList
   let strs (ls : List (List Char)) : List String := ls.map String.ofList
   match f, vs with
-  -- docs/decisions/2026-12-13-string-misc.md: 書記素（ASCII では `\r\n` だけが2文字で1つ）
-  | "grapheme_clusters", [] => some (strs (asciiGraphemes cs))
   -- docs/decisions/2026-12-13-regexp-more.md: 正規表現の `partition`・`rpartition`（`rpartition` は後ろから探す）と、
   -- limit つきの `split`（String の区切りは `Regexp.escape` した正規表現と同じ。`" "` は空白で分けるので除く）
   | "partition", [.obj "Regexp" fs] =>
@@ -11718,7 +11742,7 @@ def strNewElemsAscii (s : String) (f : String) (vs : List Value) : Option (List 
   | _, _ => none
 
 /-- 文字列を並べた配列を作る `lines`・`partition(t)`・`rpartition(t)`・`scan(t)`（t は文字列）の要素。文字の並びで探すので、
-ASCII でない文字を含んでもよい（docs/decisions/2026-12-17-utf8-mutable.md）。書記素と正規表現は ASCII の文字列だけ。 -/
+ASCII でない文字を含んでもよい（docs/decisions/2026-12-17-utf8-mutable.md）。正規表現は ASCII の文字列だけ。 -/
 def strNewElems (s : String) (f : String) (vs : List Value) : Option (List String) :=
   let cs := s.toList
   let strs (ls : List (List Char)) : List String := ls.map String.ofList
@@ -11735,6 +11759,8 @@ def strNewElems (s : String) (f : String) (vs : List Value) : Option (List Strin
       | some i => strs [cs.take i, t.toList, cs.drop (i + t.length)]
       | none => ["", "", s])
   | "scan", [.str t] => some (strs (charsScan t.toList cs))
+  -- docs/decisions/2026-12-13-string-misc.md: 書記素
+  | "grapheme_clusters", [] => some (strGraphemes s)
   | f, vs => if !isAscii s then none else strNewElemsAscii s f vs
 
 /-- `s.scan(re)`: 組がなければ当たった文字列の配列、組があれば組の文字列（当たっていなければ nil）の配列の配列
@@ -11869,6 +11895,8 @@ def strOwnNames : List String := ["<<", "concat", "prepend", "replace", "clear",
   "[]=", "append_as_bytes", "encode!", "scrub!",
   -- docs/decisions/2026-12-19-byte-strings.md
   "force_encoding",
+  -- docs/decisions/2026-12-22-unicode-normalize.md
+  "unicode_normalize!",
   -- docs/decisions/2026-12-22-string-block-more.md（書き換えないが、書き換えできる String かを答える）
   "%mut"]
 
@@ -12092,6 +12120,10 @@ def strOwnO (a : Nat) (s : String) (f : String) (raw ws : List Value) (st : St) 
     | some .binary => (.ok (.ref "String" a), st.setHeap a (.byteStr .binary (strBytes s)))
     | none => (.error (.outOfModel s!"String#force_encoding({n})"), st)
   | "%mut", [] => (.ok (.bool true), st)
+  -- docs/decisions/2026-12-22-unicode-normalize.md: 正規化した中身に置き換えて、いつも自分を返す（`replace(normalize(self, form))`）
+  | "unicode_normalize!", ws => match normFormE s ws with
+    | .ok n => strSetO a (if isAscii s then s else strNormalize n s) st
+    | .error e => (.error e, st)
   | f, ws => (.error (.outOfModel s!"String#{f} with {ws.length} argument(s) is not in the semantics"), st)
 
 /-! ## 新しい String を返す組み込みのメソッド（docs/decisions/2026-12-08-fresh-results.md）
@@ -12162,6 +12194,11 @@ def freshO (mode : IntMode) (v : Value) (g : String) (ws : List Value) (st : St)
     | none =>
       -- 組のある正規表現の `scan` は、組の文字列（書き換えのない String）の配列の配列（docs/decisions/2026-12-13-regexp.md）
       if g = "scan" ∧ reGroupScan ws = true then reScanO s (ws.headD .nil) st
+      -- docs/decisions/2026-12-22-unicode-normalize.md: ASCII だけの文字列の `unicode_normalize` は、US-ASCII なら CRuby は自分を
+      -- 返し、UTF-8 なら新しい String を返す。意味論は区別しないので、しまう位置では対象外
+      else if g = "unicode_normalize" then
+        if isAscii s then (.error (.outOfModel "storing String#unicode_normalize of an ASCII-only string (UTF-8 or US-ASCII)"), st)
+        else freshenO true (evalSend mode v g ws) st
       else if isBuiltinMethod "String" g then freshenO (strFreshNames.contains g) (evalSend mode v g ws) st
       else (.error (.outOfModel s!"String#{g} in a position that stores a new String"), st)
   | .int _ | .float _ =>
@@ -12814,7 +12851,9 @@ def strRefEnumrNames : List String := ["each_line", "each_char", "upto"]
 /-- 壊れた UTF-8 の文字列で、`ArgumentError: invalid byte sequence in UTF-8` になるメソッド（正規表現で探すもの、文字の集合を読むもの。
 CRuby 4.0.4 で確かめた）。`%tilde` は `=~`、`%match_md` は `match` を ast.rb が読んだ形。 -/
 def byteBadSeqNames : List String :=
-  ["%tilde", "%match_md", "match", "match?", "scan", "split", "count", "delete", "squeeze", "tr", "tr_s"]
+  ["%tilde", "%match_md", "match", "match?", "scan", "split", "count", "delete", "squeeze", "tr", "tr_s",
+   -- docs/decisions/2026-12-22-unicode-normalize.md
+   "unicode_normalize", "unicode_normalize!", "unicode_normalized?"]
 
 /-- 壊れた UTF-8 の文字列で `ArgumentError: input string invalid` になるメソッド（Unicode の大文字・小文字）。 -/
 def byteBadInputNames : List String := ["upcase", "downcase", "capitalize", "swapcase", "casecmp?"]
@@ -12837,6 +12876,11 @@ def byteBadArgsOk (f : String) (vs : List Value) : Bool :=
   | "split", [] | "squeeze", [] | "upcase", [] | "downcase", [] | "capitalize", [] | "swapcase", []
   | "strip", [] | "rstrip", [] => true
   | "casecmp?", [v] => isStr v
+  | "unicode_normalize", ws | "unicode_normalize!", ws | "unicode_normalized?", ws =>
+    match ws with
+    | [] => true
+    | [.sym n] => (NormForm.ofName? n).isSome
+    | _ => false
   | "count", _ :: _ | "delete", _ :: _ | "squeeze", _ :: _ => vs.all isStr
   | "tr", [v, w] | "tr_s", [v, w] => isStr v && isStr w
   | _, _ => false
@@ -12898,6 +12942,9 @@ def byteStrSendO (h : Heap) (a : Nat) (e : StrEnc) (bs : List Nat) (f : String) 
       else if byteBadCompatNames.contains f then
         (.error (.exc "Encoding::CompatibilityError" "invalid byte sequence in UTF-8"), st)
       else (.error (.outOfModel s!"String#{f} of a byte String"), st)
+    -- docs/decisions/2026-12-22-unicode-normalize.md: ASCII-8BIT の文字列は、中身と引数の値によらずエンコーディングの例外
+    else if e == .binary && ["unicode_normalize", "unicode_normalize!", "unicode_normalized?"].contains f && vs.length ≤ 1 then
+      (.error (.exc "Encoding::CompatibilityError" "Unicode Normalization not appropriate for ASCII-8BIT"), st)
     else (.error (.outOfModel s!"String#{f} of a byte String"), st)
 
 /-- 書き換えできる String（番地 `a`）への呼び出し。`+s` は自分、`strOwnNames` は `strOwnO`。String を開いて足したメソッドは
@@ -13894,7 +13941,7 @@ def strBlockItems (s : String) (f : String) (vs : List Value) : Option (List Val
   | "split", [x, .int l] => (strNewElems s "split" [x, .int l]).map (·.map .str)
   -- docs/decisions/2026-12-13-string-misc.md
   | "each_grapheme_cluster", [] | "grapheme_clusters", [] =>
-    if isAscii s then some ((asciiGraphemes s.toList).map (.str ∘ String.ofList)) else none
+    some ((strGraphemes s).map .str)
   | _, _ => none
 
 /-- 値の並び `ys` の `i` 番目（決まった並びを渡す繰り返し）。 -/

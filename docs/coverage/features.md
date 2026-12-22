@@ -7,7 +7,7 @@
 | | 割合 | | 🟢 | 🟡 | 🔴 | ⚪ |
 | --- | ---: | --- | ---: | ---: | ---: | ---: |
 | 文法要素 | 90.8% | `█████████░` | 77 | 0 | 8 | 2 |
-| クラスとメソッド | 97.0% | `██████████` | 1243 | 10 | 37 | 110 |
+| クラスとメソッド | 97.2% | `██████████` | 1246 | 10 | 34 | 110 |
 
 ## 文法要素
 
@@ -203,7 +203,7 @@
 | --- | ---: | --- | ---: | ---: | ---: | ---: |
 | Integer | 100.0% | `██████████` | 91 | 0 | 0 | 1 |
 | Float | 100.0% | `██████████` | 66 | 0 | 0 | 1 |
-| String | 96.3% | `██████████` | 126 | 2 | 5 | 6 |
+| String | 97.9% | `██████████` | 129 | 2 | 2 | 6 |
 | Symbol | 100.0% | `██████████` | 33 | 0 | 0 | 2 |
 | Array | 99.0% | `██████████` | 132 | 2 | 0 | 4 |
 | Hash | 98.7% | `██████████` | 113 | 1 | 1 | 6 |
@@ -403,7 +403,7 @@
 
 </details>
 
-<details><summary><b>String</b> 96.3% <code>██████████</code></summary>
+<details><summary><b>String</b> 97.9% <code>██████████</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -529,9 +529,9 @@
 | `tr_s` | 🟢 済 | 1 / 1 |  |
 | `tr_s!` | 🟢 済 | 1 / 1 |  |
 | `undump` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `unicode_normalize` | 🔴 未 | 0 / 1 | `p(x.unicode_normalize)` 組み込みメソッド `unicode_normalize` は spinelean の Ruby にありません |
-| `unicode_normalize!` | 🔴 未 | 0 / 1 | `p(x.unicode_normalize!)` 組み込みメソッド `unicode_normalize!` は spinelean の Ruby にありません |
-| `unicode_normalized?` | 🔴 未 | 0 / 1 | `p(x.unicode_normalized?)` 組み込みメソッド `unicode_normalized?` は spinelean の Ruby にありません |
+| `unicode_normalize` | 🟢 済 | 1 / 1 |  |
+| `unicode_normalize!` | 🟢 済 | 1 / 1 |  |
+| `unicode_normalized?` | 🟢 済 | 1 / 1 |  |
 | `unpack` | 🟢 済 | 2 / 2 |  |
 | `unpack1` | 🟢 済 | 1 / 1 |  |
 | `upcase` | 🟢 済 | 1 / 1 |  |
