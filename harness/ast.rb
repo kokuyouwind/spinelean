@@ -68,7 +68,7 @@ module SpinelAst
              strip! lstrip! rstrip! chomp! chop! capitalize! swapcase! squeeze! delete_prefix! delete_suffix! delete! tr! tr_s! sub! gsub!
              reverse! succ! next! slice!
              overlap?
-             detailed_message exception
+             detailed_message exception cause backtrace backtrace_locations
              ** pow numerator denominator real? real imag imaginary conj conjugate angle arg phase
              digits divmod coerce gcd lcm gcdlcm
              rect rectangular polar
@@ -535,6 +535,14 @@ module SpinelAst
     # `&.` のレシーバのノードと、その値を入れた変数（safe_nav_call）。`&.` ごとに別の名前 `%sn<i>` を使う
     @safe_recv = {}.compare_by_identity
     @safe_count = 0
+    # `$!`・引数のない raise・cause の読み方（docs/decisions/2026-12-22-exception-cause.md）
+    @exc_full = exc_dynamic?(root, :top)
+    @exc_bt = @exc_full && !find_nodes(root) { exc_name?(_1, EXC_BT_NAMES) }.empty?
+    @exc_id = 0
+    @exc_stack = []
+    @exc_same = {}.compare_by_identity
+    # ブロックや lambda の中から、外側のローカル変数に代入している変数の名前
+    @exc_closure_writes = find_nodes(root) { exc_local_write?(_1) && _1.depth.positive? }.map { _1.name.to_s }.uniq
     analyze(root, [[root, false]])
     @scopes = [root]
     @in_proc = false
@@ -765,7 +773,8 @@ module SpinelAst
   # Ruby があらかじめ定める名前（`$stdout`・`$0`・`$~` など。読むこの Ruby の global_variables）は読まない
   def gvar_init(root, out)
     # `$~` は読み替えない（ローカル変数 `$~`。docs/decisions/2026-12-13-regexp.md）
-    names = find_nodes(root) { _1.class.name.start_with?("Prism::GlobalVariable") && _1.name != :$~ }.map { _1.name.to_s }.uniq
+    names = find_nodes(root) { _1.class.name.start_with?("Prism::GlobalVariable") && !%i[$~ $!].include?(_1.name) }.map { _1.name.to_s }.uniq
+    names |= ["$!"] if @exc_full
     init = names.map { { t: "const_set", name: _1, value: { t: "array", elems: [{ t: "nil" }] } } }
     # docs/decisions/2026-12-18-catch-throw-method.md: いま動いている catch のタグの配列
     init << { t: "const_set", name: "$%catch", value: { t: "array", elems: [] } } if @uses_catch
@@ -1812,7 +1821,7 @@ module SpinelAst
   def loop_call(node, discard: false)
     kernel_call_check("loop", node)
     b = block(node.block, discard: true)
-    { t: "call_block", name: discard ? "%loop" : "%loop_v", args: [], params: b[:params], locals: b[:locals], body: b[:body] }
+    exc_loop({ t: "call_block", name: discard ? "%loop" : "%loop_v", args: [], params: b[:params], locals: b[:locals], body: b[:body] })
   end
 
   # docs/decisions/2026-12-18-catch-throw-method.md: レシーバなしのブロックつきの `catch(tag)`。クラスのメンバーかモジュールの
@@ -1942,6 +1951,7 @@ module SpinelAst
   # （どちらもなければ前と同じ rescue の形）
   def begin_node(node, discard: false)
     raise Unsupported, "begin with else but without rescue (#{loc(node)})" if node.else_clause && !node.rescue_clause
+    saved = exc_saved_name if node.rescue_clause
     b = body(node.statements, discard: discard || !node.else_clause.nil?)
     if node.rescue_clause
       arms = []
@@ -1949,8 +1959,12 @@ module SpinelAst
       retried = false
       rc = node.rescue_clause
       while rc
-        arms << rescue_arm(rc)
-        h, r = rescue_handler(rc.statements, discard:)
+        r = nil
+        arm, h = exc_handler(rescue_arm(rc), rc.statements, saved) do
+          h, r = rescue_handler(rc.statements, discard:)
+          h
+        end
+        arms << arm
         handlers << h
         retried ||= r
         rc = rc.subsequent
@@ -1961,11 +1975,200 @@ module SpinelAst
       else
         b = { t: "rescue", body: b, arms:, handlers: }
       end
+      b = exc_save(saved, b)
     end
     if node.ensure_clause
-      b = { t: "ensure", body: b, ensure: body(node.ensure_clause.statements, discard: true) }
+      before = exc_saved_name
+      b = { t: "ensure", body: exc_track(b), ensure: exc_ensure(body(node.ensure_clause.statements, discard: true), before) }
+      b = exc_save(before, b)
     end
     b
+  end
+
+  # --- `$!` と cause（docs/decisions/2026-12-22-exception-cause.md） ---
+  #
+  # `$!`（いま扱っている例外）と引数のない `raise` は、`rescue` の節（`x rescue y` の y を含む）の中に直接書いてあれば、その節が捕まえた
+  # 例外なので、節の変数に読む。トップレベルの、どの節・ブロック・ensure の中でもないところでは nil。
+  # それ以外（メソッド・ブロック・ensure の中）は呼ばれ方で決まる。そのときと `cause` などを使うプログラム（@exc_full）では、
+  # プログラム全体で `$!` を隠れたグローバル変数に持つ:
+  #   begin B rescue C => e; H end   →  %es = $!
+  #                                     begin B
+  #                                     rescue C => %ex
+  #                                       $! = nil.%exc("catch", %ex, $!); e = $!; %ej = true
+  #                                       begin
+  #                                         begin H rescue Exception => %ey; %ej = false; raise %ey end
+  #                                       ensure
+  #                                         $! = %es if %ej
+  #                                       end
+  #                                     end
+  # 節が正常に、または break・next・return・throw・retry で終われば `$!` を戻し、例外で終われば戻さない。戻さないので、外側で捕まえたときの
+  # `$!` は `raise` したときの `$!` のままで、それを `cause` にできる（組み込みのメソッドが起こす例外も同じ）。
+  #   begin B ensure E end           →  %es = $!
+  #                                     begin
+  #                                       begin B rescue Exception => %ey; $! = nil.%exc("catch", %ey, $!); raise $! end
+  #                                     ensure
+  #                                       E    （break・return・throw などで終わったら、B の例外は捨てられるので `$!` を戻す）
+  #                                     end
+  EXC_CAUSE_NAMES = %w[cause backtrace backtrace_locations].freeze
+  EXC_BT_NAMES = %w[backtrace backtrace_locations].freeze
+
+  # 名前 names のメソッドの呼び出しか、その名前の Symbol（`map(&:cause)`）か
+  def exc_name?(node, names)
+    (node.is_a?(Prism::CallNode) && names.include?(node.name.to_s)) || (node.is_a?(Prism::SymbolNode) && names.include?(node.unescaped))
+  end
+
+  def bare_raise?(node)
+    node.is_a?(Prism::CallNode) && node.name == :raise && node.receiver.nil? && node.arguments.nil? && node.block.nil?
+  end
+
+  # raise の `cause:` の値のノード。`cause:` だけのキーワード引数でなければ nil
+  def raise_cause(node)
+    last = node.arguments&.arguments&.last
+    return nil unless last.is_a?(Prism::KeywordHashNode) && last.elements.size == 1
+
+    e = last.elements.first
+    e.value if e.is_a?(Prism::AssocNode) && e.key.is_a?(Prism::SymbolNode) && e.key.unescaped == "cause" && !e.value.is_a?(Prism::ImplicitNode)
+  end
+
+  # `$!` をグローバル変数に持つ必要があるか。where は :top（トップレベル）・:handler（rescue の節の中）・:any（どちらとも決まらない）
+  def exc_dynamic?(node, where)
+    return false if node.nil?
+    return true if exc_name?(node, EXC_CAUSE_NAMES)
+    return true if where == :any && (bare_raise?(node) || (node.is_a?(Prism::GlobalVariableReadNode) && node.name == :$!))
+
+    case node
+    when Prism::DefNode, Prism::ClassNode, Prism::ModuleNode, Prism::BlockNode, Prism::LambdaNode, Prism::EnsureNode
+      node.compact_child_nodes.any? { exc_dynamic?(_1, :any) }
+    when Prism::RescueNode
+      exc_dynamic?(node.statements, :handler) || exc_dynamic?(node.subsequent, where)
+    when Prism::RescueModifierNode
+      exc_dynamic?(node.expression, where) || exc_dynamic?(node.rescue_expression, :handler)
+    else node.compact_child_nodes.any? { exc_dynamic?(_1, where) }
+    end
+  end
+
+  def exc_op(name, *args) = { t: "send", recv: { t: "nil" }, name: "%exc", args: [{ t: "str", v: name }, *args] }
+
+  def exc_seq(*steps) = steps.reverse.reduce { |acc, e| { t: "seq", first: e, second: acc } }
+
+  def err_gvar = { t: "send", recv: { t: "const", name: "$!" }, name: "[]", args: [{ t: "int", v: "0" }] }
+
+  def err_set(value) = err_gvar.merge(name: "[]=", args: [{ t: "int", v: "0" }, value])
+
+  # `$!` の値
+  def err_read
+    return err_gvar if @exc_full
+    return { t: "nil" } if @exc_stack.empty?
+
+    @exc_stack.last[:used] = true
+    { t: "var", name: @exc_stack.last[:name] }
+  end
+
+  def exc_tmp(prefix)
+    @exc_id += 1
+    "#{prefix}#{@exc_id}"
+  end
+
+  # rescue のついた begin の前の `$!` を入れておく変数（@exc_full のときだけ）
+  def exc_saved_name = @exc_full ? exc_tmp("%es") : nil
+
+  def exc_save(saved, b) = saved ? exc_seq({ t: "assign", name: saved, value: err_gvar }, b) : b
+
+  EXC_ANY = ["Exception"].freeze
+
+  # 例外だけを受け、proc の break・return は通す節（意味論の passJumpClass）
+  EXC_ANY_PASS = ["Exception", "%pass_jump"].freeze
+
+  # この節の本体で `raise e`（e は節の変数）と書いた raise のうち、e がいまの `$!` と同じオブジェクトのもの。
+  # ブロック・ensure・内側の rescue の節の中では `$!` が違うことがあるので数えない
+  def exc_mark_same(arm, stmts)
+    user = arm[:var]
+    return unless user && %w[var cvar].include?(user[:t])
+
+    exc_same_raises(stmts, user[:name]) unless exc_assigned?(stmts, user[:name]) || @exc_closure_writes.include?(user[:name])
+  end
+
+  def exc_same_raises(node, name)
+    case node
+    when nil, Prism::DefNode, Prism::ClassNode, Prism::ModuleNode, Prism::BlockNode, Prism::LambdaNode,
+         Prism::EnsureNode, Prism::RescueNode
+      return
+    when Prism::RescueModifierNode then return exc_same_raises(node.expression, name)
+    when Prism::CallNode
+      args = node.arguments&.arguments
+      @exc_same[node] = true if node.name == :raise && node.receiver.nil? && args&.size == 1 &&
+                                args[0].is_a?(Prism::LocalVariableReadNode) && args[0].name.to_s == name
+    end
+    node.compact_child_nodes.each { exc_same_raises(_1, name) }
+  end
+
+  # node の中で、ローカル変数 name に代入するか
+  def exc_assigned?(node, name)
+    !find_nodes(node) { exc_local_write?(_1) && _1.name.to_s == name }.empty?
+  end
+
+  def exc_local_write?(node) = node.class.name.match?(/::LocalVariable\w*(Write|Target)Node\z/)
+
+  # rescue の節（変数 arm[:var]、本体のノード stmts、本体を読むブロック）を読み、節と本体を返す
+  def exc_handler(arm, stmts, saved)
+    if @exc_full
+      exc_mark_same(arm, stmts)
+      return exc_handler_full(arm, yield, saved)
+    end
+
+    # 節の変数がふつうのローカル変数で、節の中で代入しなければ、それが `$!`
+    user = arm[:var]
+    own = user && user[:t] == "var" && !exc_assigned?(stmts, user[:name])
+    @exc_stack.push({ name: own ? user[:name] : exc_tmp("%ex"), used: false })
+    h = yield
+    top = @exc_stack.last
+    return [arm, h] if own || !top[:used]
+
+    x = { t: "var", name: top[:name] }
+    [arm.merge(var: x), user ? exc_seq(exc_assign(user, x), h) : h]
+  ensure
+    @exc_stack.pop unless @exc_full
+  end
+
+  def exc_assign(target, value)
+    { t: { "var" => "assign", "cvar" => "cassign", "ivar" => "ivar_set" }.fetch(target[:t]), name: target[:name], value: }
+  end
+
+  def exc_handler_full(arm, h, saved)
+    x = exc_tmp("%ex")
+    steps = [err_set(exc_op("catch", { t: "var", name: x }, err_gvar))]
+    steps << exc_assign(arm[:var], err_gvar) if arm[:var]
+    [arm.merge(var: { t: "var", name: x }), exc_seq(*steps, exc_restore(h, saved))]
+  end
+
+  # h を評価し、例外で抜けたのでなければ `$!` を saved に戻す。jump_only なら、正常に終わったときも戻さない
+  def exc_restore(h, saved, jump_only: false)
+    y, j = exc_tmp("%ey"), exc_tmp("%ej")
+    off = { t: "assign", name: j, value: { t: "false" } }
+    guarded = { t: "rescue", body: jump_only ? exc_seq(h, off) : h, arms: [{ classes: EXC_ANY_PASS, var: { t: "var", name: y } }],
+                handlers: [exc_seq(off, { t: "raise_v", value: { t: "var", name: y } })] }
+    restore = { t: "if", cond: { t: "var", name: j }, then: err_set({ t: "var", name: saved }), else: { t: "nil" } }
+    exc_seq({ t: "assign", name: j, value: { t: "true" } }, { t: "ensure", body: guarded, ensure: restore })
+  end
+
+  def exc_ensure(e, saved) = saved ? exc_restore(e, saved, jump_only: true) : e
+
+  # ensure の節の前の本体: 例外で抜けるとき、ensure の節の中の `$!` をその例外にする
+  def exc_track(b)
+    return b unless @exc_full
+
+    y = exc_tmp("%ey")
+    { t: "rescue", body: b, arms: [{ classes: EXC_ANY, var: { t: "var", name: y } }],
+      handlers: [exc_seq(err_set(exc_op("catch", { t: "var", name: y }, err_gvar)), { t: "raise_v", value: err_gvar })] }
+  end
+
+  # `loop` は StopIteration を捕まえて正常に終わるので、`$!` を戻す。StopIteration の result から印も外す
+  def exc_loop(call)
+    return call unless @exc_full
+
+    s, v = exc_tmp("%es"), exc_tmp("%ev")
+    exc_seq({ t: "assign", name: s, value: err_gvar }, { t: "assign", name: v, value: exc_op("result", call) },
+            err_set({ t: "var", name: s }), { t: "var", name: v })
   end
 
   # `raise`・`rescue` に書ける `A::B` の形の組み込みの例外クラス（いまは `Math::DomainError` だけ）の名前。ほかは nil
@@ -2004,7 +2207,13 @@ module SpinelAst
   def raise_node(node)
     kernel_call_check("raise", node)
     raw = node.arguments&.arguments || []
-    raise Unsupported, "raise without arguments (#{loc(node)})" if raw.empty?
+    if raw.empty?
+      return exc_op("again", err_gvar) if @exc_full
+      return { t: "raise_c", class: "RuntimeError", msg: { t: "str", v: "" } } if @exc_stack.empty?
+      return { t: "raise_v", value: err_read }
+    end
+    cause = raise_cause(node) if raw.size > 1
+    raw = raw[0..-2] if cause
     raw.each do |a|
       raise Unsupported, "raise argument #{a.class} (#{loc(a)})" if a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) || a.is_a?(Prism::BlockArgumentNode)
     end
@@ -2018,6 +2227,7 @@ module SpinelAst
       raise Unsupported, "raise with #{raw.size} arguments (#{loc(node)})" if raw.size > 2
       c = path || exc_class.call(first)
       msg = raw.size == 2 ? expr(raw[1]) : { t: "str", v: c }
+      return exc_op("raise_cause", { t: "str", v: c }, msg, expr(cause)) if cause
       return { t: "raise_c", class: c, msg: }
     end
     if first.is_a?(Prism::CallNode) && first.name == :new && first.receiver.is_a?(Prism::ConstantReadNode) &&
@@ -2026,9 +2236,14 @@ module SpinelAst
       c = exc_class.call(first.receiver)
       args = call_args(first)
       raise Unsupported, "#{c}.new with #{args.size} arguments (#{loc(first)})" if args.size > 1
+      return exc_op("raise_cause", { t: "str", v: c }, args[0] || { t: "nil" }, expr(cause)) if cause
       return { t: "raise_c", class: c, msg: args[0] || { t: "str", v: c } }
     end
     raise Unsupported, "raise with #{raw.size} arguments (#{loc(node)})" if raw.size > 1
+    return exc_op("raise_cause", { t: "nil" }, expr(first), expr(cause)) if cause
+    same = @exc_same.key?(node) || (first.is_a?(Prism::GlobalVariableReadNode) && first.name == :$!)
+    return { t: "raise_v", value: err_gvar } if @exc_full && same
+    return { t: "raise_v", value: exc_op("raise", expr(first), err_gvar, { t: @exc_bt ? "true" : "false" }) } if @exc_full && !first.is_a?(Prism::StringNode)
     { t: "raise_v", value: expr(first) }
   end
 
@@ -2154,7 +2369,11 @@ module SpinelAst
       { t: "const_set", name:, value: expr(node.value) }
     when Prism::MultiWriteNode then multi_write_value(node)
     when Prism::GlobalVariableReadNode
-      node.name == :$~ ? last_match_read(node) : gvar_read(node)
+      case node.name
+      when :$~ then last_match_read(node)
+      when :$! then err_read
+      else gvar_read(node)
+      end
     # docs/decisions/2026-12-13-regexp.md: 正規表現のリテラルと、`$1`・`$&`・`` $` ``・`$'`
     when Prism::RegularExpressionNode then regexp_lit(node)
     when Prism::NumberedReferenceReadNode
@@ -2200,7 +2419,10 @@ module SpinelAst
       end
     # `x rescue y`: StandardError を捕まえる
     when Prism::RescueModifierNode
-      { t: "rescue", body: expr(node.expression), arms: [{ classes: [], var: nil }], handlers: [expr(node.rescue_expression)] }
+      saved = exc_saved_name
+      b = expr(node.expression)
+      arm, h = exc_handler({ classes: [], var: nil }, node.rescue_expression, saved) { expr(node.rescue_expression) }
+      exc_save(saved, { t: "rescue", body: b, arms: [arm], handlers: [h] })
     when Prism::StatementsNode then stmts(node.body)
     when Prism::IfNode then if_node(node)
     when Prism::UnlessNode
@@ -3374,6 +3596,7 @@ module SpinelAst
       if EXC_CLASSES.include?(node.receiver.name.to_s) && !@class_names.include?(node.receiver.name.to_s)
         raise Unsupported, "#{node.receiver.name}.new with a block (#{loc(node)})" if node.block
         raise Unsupported, "#{node.receiver.name}.new with #{args.size} arguments (#{loc(node)})" if args.size > 1
+        return exc_op("new", { t: "str", v: node.receiver.name.to_s }, args[0] || { t: "nil" }) if @exc_full
         return { t: "send", recv: { t: "nil" }, name: "%exc_new", args: [{ t: "str", v: node.receiver.name.to_s }, args[0] || { t: "nil" }] }
       end
       # 組み込みのクラス（Ractor・String・例外クラスなど）の new は意味論にない。意味論はこのファイルで定義していないクラスの

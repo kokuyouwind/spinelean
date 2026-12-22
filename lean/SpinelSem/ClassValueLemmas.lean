@@ -7,7 +7,6 @@ docs/decisions/2026-12-22-class-values.md。`harness/ast.rb` は `x.class` を `
 `nil.%conv("%same", x, y)` に読む。
 
 - `dispatchO_class_int`・`dispatchO_class_str`・`dispatchO_class_nil`・`dispatchO_class_ary`・`dispatchO_class_user`: `x.class` の値
-- `dispatchO_class_name`: クラスの `name` は名前
 - `sameObj_eq`: `equal?` が真なら、意味論の値も等しい
 - `sameObj_ref`: ヒープのオブジェクトは自分自身と `equal?`
 - `dispatchO_same_ref`・`dispatchO_same_ne`: `equal?` の値（同じ番地なら真、書き換えできるオブジェクトの番地が違えば偽）
@@ -44,10 +43,6 @@ theorem dispatchO_class_user {c : String} (a : Nat) (h : userObjClass st.heap c 
   have hc : c ≠ "Enumerator" := by rintro rfl; simp [userObjClass, builtinClassNames] at h
   simp [valueClass?, valueClass?.plain, hc, h]
 
-theorem dispatchO_class_name (c : String) :
-    dispatchO mode inv .nil "%conv" [.str "%class_name", classVal c] st = (.ok (.str c), st) := by
-  simp [dispatchO, convO, convKind, convUserObj, convToARecv, nilConvO, classVal, classOf?]
-
 /-- **`equal?` が真なら、2つの値は意味論でも同じ値。** -/
 theorem sameObj_eq {v w : Value} (h : sameObj? v w = some true) : v = w := by
   unfold sameObj? at h
@@ -55,6 +50,7 @@ theorem sameObj_eq {v w : Value} (h : sameObj? v w = some true) : v = w := by
   · split at h
     · assumption
     · split at h <;> simp at h
+  · split at h <;> simp at h
   · split at h <;> simp at h
   · split at h <;> simp at h
   · split at h

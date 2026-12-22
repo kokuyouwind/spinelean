@@ -100,7 +100,7 @@ theorem cell_class {h : Heap} (hs : NoStruct h) :
 theorem inspectTop_obj (h : Heap) {cls : String} (fs : List (String × Value)) (hc : cls = "Point" ∨ cls = "Cell") :
     inspectTop? h (.obj cls fs) = none := by
   rcases hc with rfl | rfl <;>
-    simp [inspectTop?, inspectV?, valInspect?, reObjInspect?, regexpOf?, encodingOf?, timeOf?, mdOf?, classOf?]
+    simp [inspectTop?, inspectV?, valInspect?, reObjInspect?, regexpOf?, encodingOf?, timeOf?, classValOf?, mdOf?]
 
 /-- **`show(x, y)` の仕様**: `Point#inspect` の `(x, y)` を1行書き、作った Point を返す（ほかの状態は変えない）。 -/
 theorem show_call (k : Nat) (x y : Int) (c : Ctx) (st : St) (hs : NoStruct st.heap) :

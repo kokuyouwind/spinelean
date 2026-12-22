@@ -284,15 +284,13 @@ module SpineleanHints
       ["モジュール `#{$1}` を開き直す形や、クラスと同じ名前のモジュールはまだありません", nil]
     when /\Abegin\/end while with rescue\/else\/ensure\z/
       ["`begin ... end while` に `rescue`・`ensure` をつける形はまだありません", "`while` の本体の中に `begin ... rescue ... end` を書いてください"]
-    when /\Araise without arguments\z/
-      ["引数なしの `raise`（いま捕まえている例外の投げ直し）はまだありません", "`rescue => e` で受けて `raise e` と書けます"]
     when /\Araise (\S+) \(only exception classes\)\z/, /\Arescue class (\S+) \(only builtin exception classes\)\z/
       ["`#{$1}` は例外クラスではありません",
        "組み込みの例外クラス（`ArgumentError`・`TypeError` など）か、それを継承したクラス（`class MyError < StandardError; end`）を書いてください"]
     when /\Araise with \d+ arguments\z/, /\A\S+\.new with \d+ arguments\z/
-      ["この形の `raise` はまだありません（書けるのは `raise \"m\"`・`raise C`・`raise C, m`・`raise C.new(m)`・`raise e`）", nil]
+      ["この形の `raise` はまだありません（書けるのは `raise \"m\"`・`raise C`・`raise C, m`・`raise C.new(m)`・`raise e` と、`raise e` のほかに `cause: x` をつけた形）", nil]
     when /\Araise argument /
-      ["`raise` の引数に `*`・キーワード引数・ブロックは書けません", nil]
+      ["`raise` の引数に `*`・`cause:` のほかのキーワード引数・ブロックは書けません", nil]
     when /\Arescue reference Prism::(\w+)\z/
       ["`rescue => ` の後ろに書けるのはローカル変数かインスタンス変数です", nil]
     when /\Adefault argument with (\S+)\z/

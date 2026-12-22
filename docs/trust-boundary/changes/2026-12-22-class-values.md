@@ -15,8 +15,11 @@ docs/decisions/2026-12-22-class-values.md
   `outOfModelE "Enumerable#tally with a Hash"` から `tallyIntoE`（`h` に数を足して返す）に変わった。前の主張は新しい意味論では成り立たないので、
   系としては残らない。引数なしの `tally` の定理（`arr_tally_eql_call`・`range_tally_call`・`enum_tally_mw_call`）の主張は変えていない
 - `Specs/EnumerableDefs.lean` の10本（`max_by`・`min_by`・`minmax_by`・`minmax` の `_call` と `_eq_builtin`、`minmax_strs_call`・`minmax_strs_eq_builtin`）:
-  主張の文面は同じ。主張が名前で指す生成物 `EnumerableDefs.«__enum_max_by»` などの、エラーのメッセージに入る `x.class` の読み方が、`is_a?` の並びから
+  主張の文面は同じ。主張が名前で指す生成物 `EnumerableDefs.«__enum_max_by»` などの、エラーのメッセージに入る `x.class` の読み方が、`nil.%class(x)` から
   `nil.%conv("%class", x)` に変わった。もとの Ruby のファイルと結論は同じ
+
+- `ExceptionCauseLemmas.lean` の `evalSend_class` を消した。`x.class` の読み方 `nil.%class(x)` は、Enumerator も扱う `nil.%conv("%class", x)` に
+  まとめてなくなった。代わりは `ClassValueLemmas.lean` の `dispatchO_class`（`valueClass?` がクラスを決める値の `x.class`）
 
 main（72ae9b7）との照合は `scripts/statement_diff.rb` で行った。型が変わった定理はこの11本だけで、消えた名前はない。
 
