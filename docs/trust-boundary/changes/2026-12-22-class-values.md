@@ -17,11 +17,10 @@ docs/decisions/2026-12-22-class-values.md
 - `Specs/EnumerableDefs.lean` の10本（`max_by`・`min_by`・`minmax_by`・`minmax` の `_call` と `_eq_builtin`、`minmax_strs_call`・`minmax_strs_eq_builtin`）:
   主張の文面は同じ。主張が名前で指す生成物 `EnumerableDefs.«__enum_max_by»` などの、エラーのメッセージに入る `x.class` の読み方が、`nil.%class(x)` から
   `nil.%conv("%class", x)` に変わった。もとの Ruby のファイルと結論は同じ
-
 - `ExceptionCauseLemmas.lean` の `evalSend_class` を消した。`x.class` の読み方 `nil.%class(x)` は、Enumerator も扱う `nil.%conv("%class", x)` に
   まとめてなくなった。代わりは `ClassValueLemmas.lean` の `dispatchO_class`（`valueClass?` がクラスを決める値の `x.class`）
 
-main（72ae9b7）との照合は `scripts/statement_diff.rb` で行った。型が変わった定理はこの11本だけで、消えた名前はない。
+main（cc338ad9）との照合は `scripts/statement_diff.rb` で行った。型が変わった定理は上の11本、消えた定理は `evalSend_class` の1本だけ。
 
 ## 意味論の範囲
 
@@ -39,4 +38,4 @@ class_value_scope.rb・class_chain.rb。
 
 `harness/ast.rb` の読み替えを足した: `x.class`・`equal?`・`instance_of?`・クラスの定数を内部のメソッド `nil.%conv(...)` の呼び出しに、
 `Array.new(n) { }` を `(0...n).map { }` に読む。クラスの定義が済んでいるかと、変数に Range のリテラルしか代入されないかも、ここで判定する。
-減らしたもの: 式展開の中の `x.class` を `is_a?` の並びに読む読み替え。
+減らしたもの: `x.class` を `nil.%class(x)` に読む読み替え。
