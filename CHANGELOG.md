@@ -11,6 +11,7 @@ The design records behind each change are in [`docs/decisions/`](docs/decisions/
 - `StringIO` with UTF-8 contents: positions count bytes, `getc` and `each_char` read one UTF-8 character, `read(n)` returns an ASCII-8BIT String, and writes must start and end on character boundaries. Reading characters from the middle of a character is outside the semantics, because CRuby marks such a result as valid UTF-8.
 - `StringIO#seek(offset, whence)`, `grep`, `grep_v`, and `lazy`.
 - `String#to_c` in Spinel mode for strings like `"1x"` and `"hello"`, where the leading digits, signs, `i`, and spaces are followed by a character that does not continue a number.
+- `String#encoding` and `StringIO#external_encoding` for ASCII-only Strings, and the constants `Encoding::UTF_8`, `US_ASCII`, `ASCII_8BIT`, and `BINARY`. The reader traces how each String is built. It answers UTF-8 or US-ASCII only when the source proves it; other ASCII-only Strings stay outside the semantics. Spinel has no US-ASCII and reports UTF-8, and Spinel mode does the same.
 
 ## 0.2.0 (2026-12-20)
 

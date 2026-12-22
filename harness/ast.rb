@@ -8,6 +8,7 @@
 require "prism"
 require "json"
 require_relative "core_methods"
+require_relative "string_encoding"
 require_relative "fresh_strings"
 require_relative "ast_pattern"
 
@@ -464,6 +465,10 @@ module SpinelAst
     @def_setters = stmts.grep(Prism::ClassNode).flat_map { |c| class_body(c).grep(Prism::DefNode) }.map { |d| d.name.to_s }
                         .select { |n| SETTER_NAME.match?(n) }.uniq
     @asgn_tmp = 0
+    # docs/decisions/2026-12-23-string-encoding.md: `x.encoding` の x の作り方（最初の `encoding` を読むときに調べる）
+    @enc_root = result.encoding == Encoding::UTF_8 ? root : nil
+    @enc_info = nil
+    @enc_tmp = 0
     @private_names = private_method_names(stmts)
     # ブロックつきの呼び出し `f(...) { }` をトップレベルのメソッドとして読む名前
     @top_methods = stmts.grep(Prism::DefNode).map { |d| d.name.to_s }.uniq
@@ -2334,6 +2339,7 @@ module SpinelAst
     # モジュールの定数 `M::K`
     when Prism::ConstantPathNode
       par = node.parent
+      return conv_call("%encoding", { t: "str", v: ENCODINGS[node.name.to_s] }) if encoding_const?(node)
       # `Math::PI`・`Math::E` は CRuby の値（M_PI・M_E を double にしたもの）の Float のリテラル
       if math_module?(par) && MATH_CONSTS.key?(node.name.to_s)
         return float_lit_json(MATH_CONSTS[node.name.to_s])
@@ -2507,6 +2513,54 @@ module SpinelAst
       { t: "seq", first: { t: tag, name: t.name.to_s, value: { t: "var", name: p } }, second: acc }
     end
     { t: "send_block", recv:, name: "each", args: [], params: ps, locals: ps, body: b }
+  end
+
+  # docs/decisions/2026-12-23-string-encoding.md: `Encoding::UTF_8` などの定数と、その Encoding の名前
+  ENCODINGS = { "UTF_8" => "UTF-8", "US_ASCII" => "US-ASCII", "ASCII" => "US-ASCII", "ASCII_8BIT" => "ASCII-8BIT",
+                "BINARY" => "ASCII-8BIT" }.freeze
+
+  def encoding_const?(node)
+    node.parent.is_a?(Prism::ConstantReadNode) && node.parent.name == :Encoding && ENCODINGS.key?(node.name.to_s) &&
+      !@module_defs.key?("Encoding") && !@class_nodes.key?("Encoding")
+  end
+
+  def conv_call(kind, *args) = { t: "send", recv: { t: "nil" }, name: "%conv", args: [{ t: "str", v: kind }, *args] }
+
+  # `x.force_encoding(Encoding::UTF_8)`・`x.encode(Encoding::UTF_8)` の引数を、その Encoding の名前の String に置き換える
+  def encoding_name_args(node)
+    as = node.arguments&.arguments || []
+    return unless %i[force_encoding encode].include?(node.name) && node.receiver && as.size == 1 && as[0].is_a?(Prism::ConstantPathNode) &&
+                  encoding_const?(as[0]) && !@class_methods.include?(node.name.to_s)
+    { t: "send", recv: expr(node.receiver), name: node.name.to_s, args: [{ t: "str", v: ENCODINGS[as[0].name.to_s] }] }
+  end
+
+  # `x.encoding`・`x.external_encoding`。x の String の種類が文面から言い切れるときだけ、種類を添えた `%string_encoding` に読む
+  # （ASCII だけの中身のときに答える名前。実行時の中身が ASCII だけでなければ、中身から決まる）。言い切れなければ nil で、
+  # ふつうの呼び出しに読む（ASCII だけの中身なら意味論の対象外）。x が String でない値のときは、いつもふつうの呼び出し
+  def encoding_call(node)
+    return if @enc_root.nil? || node.safe_navigation? || @safe_recv.key?(node.receiver)
+    @enc_info ||= StringEncoding.new(@enc_root)
+    kind = @enc_info.of(node.receiver) or return
+    if node.name == :external_encoding
+      return unless kind == :u && @required.include?("stringio")
+      return encoding_guard(node, "StringIO") { |_| conv_call("%string_encoding", { t: "str", v: "UTF-8" }, { t: "str", v: "" }) }
+    end
+    # `r.to_s.encoding`: r が String か、`to_s` が US-ASCII になる組み込みの値のとき
+    return conv_call("%to_s_encoding", expr(node.receiver.receiver)) if kind == :to_s
+    name = { t: "str", v: { u: "UTF-8", a: "US-ASCII", b: "ASCII-8BIT" }.fetch(kind) }
+    return conv_call("%string_encoding", name, expr(node.receiver)) if @enc_info.string?(node.receiver)
+    encoding_guard(node, "String") { |x| conv_call("%string_encoding", name, x) }
+  end
+
+  # `x.is_a?(cls) ? (ブロックの値) : x.encoding`。x は1回だけ評価する
+  def encoding_guard(node, cls)
+    recv = expr(node.receiver)
+    x = first = recv
+    unless recv[:t] == "var"
+      x = { t: "var", name: "%enc#{@enc_tmp += 1}" }
+      first = { t: "assign", name: x[:name], value: recv }
+    end
+    { t: "if", cond: { t: "is_a", recv: first, class: cls }, then: yield(x), else: { t: "send", recv: x, name: node.name.to_s, args: [] } }
   end
 
   # docs/decisions/2026-12-07-safe-nav-for.md: `r&.m(args)` は `(%sn = r).is_a?(NilClass) ? nil : %sn.m(args)` に読む
@@ -3281,6 +3335,12 @@ module SpinelAst
     # docs/decisions/2026-12-22-exception-cause.md: `x.class` はクラスの値（意味論の classVal）
     if node.receiver && node.name == :class && !node.arguments && !node.block && !@class_methods.include?("class") && !class_receiver?(node.receiver)
       return { t: "send", recv: { t: "nil" }, name: "%class", args: [expr(node.receiver)] }
+    end
+    if node.receiver && %i[encoding external_encoding].include?(node.name) && !node.arguments && (r = encoding_call(node))
+      return r
+    end
+    if (r = encoding_name_args(node))
+      return r
     end
     # docs/decisions/2026-12-14-kernel-conversions.md: `x.nil?` は `x.is_a?(NilClass)`。`nil?` を定義したクラスがなければ、
     # nil? が真になるのは nil だけで、NilClass を祖先に持つのも nil だけ（is_a? は定義し直させない）

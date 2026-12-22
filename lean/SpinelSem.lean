@@ -249,6 +249,7 @@ import SpinelSem.StrToCLemmas
 import SpinelSem.StrToCOps
 import SpinelSem.StrToROps
 import SpinelSem.StrUtf8Lemmas
+import SpinelSem.StringEncodingLemmas
 import SpinelSem.StringLemmas
 import SpinelSem.StringPlusEndlessLemmas
 import SpinelSem.StringPlusStepLemmas

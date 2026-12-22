@@ -5427,7 +5427,9 @@ def putsLinesV? (h : Heap) : Nat → List Nat → Value → Option (List String)
         | some t => some [Value.str t |>.putsLine]
         | none =>
           if let some n := classValOf? (.obj c fs) then some [(Value.str n).putsLine]
-          else if userObjClass h c then some [objToSShown c] else none
+          else if userObjClass h c then some [objToSShown c]
+          -- Encoding の `to_s` は名前（docs/decisions/2026-12-23-string-encoding.md）
+          else (encodingOf? (.obj c fs)).map (fun n => [(Value.str n).putsLine])
     | v => if v.isObj then none else some [v.putsLine]
 
 /-- `puts v` の行。 -/
@@ -5447,7 +5449,8 @@ def objToS? (h : Heap) : Value → Option String
   -- Struct の `to_s` は `inspect` と同じ
   | .ref c a => if (structMembersH h c).isSome then inspectTop? h (.ref c a) else none
   -- Rational・Complex（`1/3`・`1+2i`）
-  | .obj c fs => (numObjToS? (.obj c fs)).orElse (fun _ => (timeToS? (.obj c fs)).orElse (fun _ => classValOf? (.obj c fs)))
+  | .obj c fs => (numObjToS? (.obj c fs)).orElse (fun _ => (timeToS? (.obj c fs)).orElse (fun _ =>
+    (classValOf? (.obj c fs)).orElse (fun _ => encodingOf? (.obj c fs))))
   | _ => none
 
 /-- `ary.count(x)`: 要素 `e` ごとに `e == x` を左から評価し、真の数を数える（CRuby の `rb_ary_count` は `rb_equal(e, x)`）。
@@ -12581,6 +12584,35 @@ def marshalLoadO (v : Value) (st : St) : Outcome Value :=
     else (.error (.exc "TypeError" s!"incompatible marshal file format (can't be read)\n\tformat version 4.8 required; {mj}.{mn} given"), st)
   | some _ => (.error mTooShort, st)
 
+/-- ASCII だけの中身の String の encoding。`n` は CRuby での名前（作り方から `harness/ast.rb` が決める。
+docs/decisions/2026-12-23-string-encoding.md）。Spinel は US-ASCII を持たず UTF-8 と答える（Spinel の docs/limitations.md の仕様差）。 -/
+def asciiEncName (mode : IntMode) (n : String) : String :=
+  match mode with
+  | .cruby => n
+  | .spinel => if n = "US-ASCII" then "UTF-8" else n
+
+/-- `s.encoding`（`harness/ast.rb` が `nil.%conv("%string_encoding", n, s)` に読む）: 中身が ASCII だけなら作り方から決まる名前 `n`、
+ASCII でない文字を含めば UTF-8、バイト列の String は持っている encoding。 -/
+def strEncodingE (mode : IntMode) (h : Heap) (n : String) (v : Value) : Except Error Value :=
+  let ofStr (s : String) : Value := encodingVal (if isAscii s then asciiEncName mode n else "UTF-8")
+  match v with
+  | .str s => .ok (ofStr s)
+  | .ref "String" a =>
+    match strGet h a, byteGet h a with
+    | some s, _ => .ok (ofStr s)
+    | none, some (e, _) => .ok (encodingVal e.name)
+    | none, none => .error (.outOfModel "String#encoding of a String that is being read")
+  | v => .error (.outOfModel s!"String#encoding of an instance of {v.className}")
+
+/-- `v.to_s.encoding`（`nil.%conv("%to_s_encoding", v)`）: 数・nil・真偽値の `to_s` は US-ASCII、Symbol は名前が ASCII だけなら
+US-ASCII（ほかは UTF-8）、String は自分（`harness/ast.rb` が、UTF-8 だと言えるときだけこの形に読む）。 -/
+def toSEncodingE (mode : IntMode) (h : Heap) (v : Value) : Except Error Value :=
+  match v with
+  | .int _ | .float _ | .nil | .bool _ => .ok (encodingVal (asciiEncName mode "US-ASCII"))
+  | .sym s => .ok (encodingVal (if isAscii s then asciiEncName mode "US-ASCII" else "UTF-8"))
+  | .str _ | .ref "String" _ => strEncodingE mode h "UTF-8" v
+  | v => .error (.outOfModel s!"the encoding of to_s of an instance of {v.className}")
+
 /-- nil の `to_a`・`to_h` と `nil.%conv(...)` のうち、Range と Hash の `Array(v)` 以外（それは `dispatchO` が `to_a` を呼ぶ）。
 - `String(v)`: 書き換えできる String は自分。ほかは式展開と同じ `to_s`（`rb_String` は `to_str` の後に `to_s`）
 - `Array(v)`: nil は `[]`、配列は自分。`to_ary`・`to_a` を持たない組み込みの値は `[v]`。ほかのオブジェクトは意味論の対象外
@@ -12593,6 +12625,10 @@ def nilConvO (mode : IntMode) (f : String) (vs : List Value) (st : St) : Outcome
   -- `Marshal.dump(v)`・`Marshal.load(s)`（`harness/ast.rb` が `nil.%conv("%marshal_dump", v)` などに読む）
   | "%conv", [.str "%marshal_dump", v] => marshalDumpO v st
   | "%conv", [.str "%marshal_load", v] => marshalLoadO v st
+  -- docs/decisions/2026-12-23-string-encoding.md: 定数 `Encoding::UTF_8` などと、作り方の分かった String の `encoding`
+  | "%conv", [.str "%encoding", .str n] => (.ok (encodingVal n), st)
+  | "%conv", [.str "%string_encoding", .str n, v] => liftE st (strEncodingE mode st.heap n v)
+  | "%conv", [.str "%to_s_encoding", v] => liftE st (toSEncodingE mode st.heap v)
   | "%conv", [.str "String", v] =>
     match (if v.isObj then objToS? st.heap v else some v.toS) with
     | some t => (.ok (.str t), st)
