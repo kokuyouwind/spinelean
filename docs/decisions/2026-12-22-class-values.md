@@ -55,6 +55,13 @@ Spinel のテスト 16921 本のうち 13720 本が「読めない」になる�
 - 書き換えできる String の `s.to_str` が中身の同じ別の String を返していた（CRuby は自分）。`to_s` と同じく自分を返す。
   自分を返すはずのメソッド 150 個ほどに `y.equal?(x)` を呼んで CRuby と比べて見つけた
 
+- `1 + nil`・`1 < nil` などのメッセージが `NilClass can't be coerced into Integer` になっていた（CRuby は `nil can't be ...`）。CRuby の
+  `rb_cmperr`・`coerce_failed` と同じく、nil・true・false・Symbol・Float は `inspect`、ほかはクラスの名前にした
+- Enumerator どうしの `+` は、NoMethodError ではなく意味論の対象外にした（CRuby は Enumerator::Chain を返す）
+
+最後の2つは、クラスの値を足して読めるようになった Spinel のテスト（float_elem_binary_nil.rb・iow_float_nil_rhs.rb・
+enumerable_chain_enumerator.rb）の不一致で見つけた。
+
 ## 試してやめたこと
 
 - `r % s` を意味論の二項演算（`binopD`）の側で Range の `step` に送る案。`binopM_range` など既存の補題の主張が変わるので、
@@ -67,4 +74,4 @@ Spinel のテスト 16921 本のうち 13720 本が「読めない」になる�
 - Spinel は `1.class == 1` のようなクラスとほかの値の `==` や、`"a" + 1.class` をコンパイルのときに断る（reports/2026-12-22-class-value-operand.md）。
   テストプログラムでは使わない
 
-テストプログラム tests/programs/class_values.rb・object_identity.rb・array_new_block.rb・class_chain.rb（仕様つき）。
+テストプログラム tests/programs/class_values.rb・object_identity.rb・array_new_block.rb・numeric_error_messages.rb・class_chain.rb（仕様つき）。

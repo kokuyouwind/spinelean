@@ -20,8 +20,9 @@ docs/decisions/2026-12-22-class-values.md
 区別しない値の `equal?` は意味論の対象外。
 
 誤りの修正: Time・Encoding・Mutex・Queue の `respond_to?` は、`false` ではなく意味論の対象外にした。書き換えできる String の `to_str` は自分を返す。
+数と nil などの計算・比較のエラーのメッセージを CRuby に合わせた。Enumerator の `+` は NoMethodError ではなく意味論の対象外にした。
 
-テストプログラム tests/programs/class_values.rb・object_identity.rb・array_new_block.rb・class_chain.rb。
+テストプログラム tests/programs/class_values.rb・object_identity.rb・array_new_block.rb・numeric_error_messages.rb・class_chain.rb。
 
 ## 信頼する基盤
 

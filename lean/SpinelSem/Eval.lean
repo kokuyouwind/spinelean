@@ -866,19 +866,19 @@ def floatBinOp (mode : IntMode) (op : BinOp) (v w : Value) : Except Error Value 
     match cmpNum v w with
     | some o =>
       .ok (.bool (match op with | .lt => ordLt o | .le => ordLe o | .gt => ordGt o | _ => ordGe o))
-    | none => .error (.exc "ArgumentError" s!"comparison of {v.className} with {w.className} failed")
+    | none => .error (.exc "ArgumentError" s!"comparison of {v.className} with {cmpRepr w} failed")
   | .add | .sub | .mul | .div =>
     match v.toFloat?, w.toFloat? with
     | some a, some b =>
       .ok (.float (match op with | .add => a + b | .sub => a - b | .mul => a * b | _ => a / b))
-    | _, _ => .error (.exc "TypeError" s!"{w.className} can't be coerced into {v.className}")
+    | _, _ => .error (.exc "TypeError" s!"{cmpRepr w} can't be coerced into {v.className}")
   | .mod =>
     match v.toFloat?, w.toFloat? with
     | some a, some b =>
       match floatMod (decide (mode = .cruby)) a b with
       | some r => .ok (.float r)
       | none => .error (.exc "ZeroDivisionError" "divided by 0")
-    | _, _ => .error (.exc "TypeError" s!"{w.className} can't be coerced into {v.className}")
+    | _, _ => .error (.exc "TypeError" s!"{cmpRepr w} can't be coerced into {v.className}")
 
 
 /-- 二項演算。`==` / `!=` はどの値の組でも定義される（両辺が値オブジェクトなら意味論の対象外）。
@@ -918,8 +918,8 @@ def evalBinOp (mode : IntMode) (op : BinOp) : Value → Value → Except Error V
       | .int _ =>
         match op with
         | .lt | .le | .gt | .ge =>
-          .error (.exc "ArgumentError" s!"comparison of Integer with {w.className} failed")
-        | _ => .error (.exc "TypeError" s!"{w.className} can't be coerced into Integer")
+          .error (.exc "ArgumentError" s!"comparison of Integer with {cmpRepr w} failed")
+        | _ => .error (.exc "TypeError" s!"{cmpRepr w} can't be coerced into Integer")
       -- Range#% は `step` と同じ ArithmeticSequence を返す（`harness/ast.rb` は左辺が Range のリテラルなら `%range_mod` に読む）。
       -- 二項演算はヒープを持たずに評価するので、左辺が変数などの `r % s` は意味論の対象外にする
       | .range _ _ _ =>
@@ -928,6 +928,8 @@ def evalBinOp (mode : IntMode) (op : BinOp) : Value → Value → Except Error V
         | _ => .error (.exc "NoMethodError" s!"undefined method '{op.name}' for an instance of Range")
       -- クラスの `<`・`<=` など（継承の比較）は意味論に入れていない
       | .obj "Class" _ => .error (.outOfModel s!"Class#{op.name} is not in the semantics")
+      -- Enumerator の `+`（Enumerator::Chain）は意味論に入れていない
+      | .ref "Enumerator" _ => .error (.outOfModel s!"Enumerator#{op.name} is not in the semantics")
       | _ => .error (.exc "NoMethodError" s!"undefined method '{op.name}' for {v.noMethodRecv}")
 
 def evalNeg (mode : IntMode) : Value → Except Error Value
@@ -2750,7 +2752,7 @@ def intSendMore (mode : IntMode) (n : Int) : String → List Value → Except Er
     | some r => r
     | none =>
       if f = "div" ∨ f = "remainder" ∨ f = "ceildiv" ∨ f = "**" ∨ f = "pow" then intDivArgErr mode f n w
-      else if f = "&" ∨ f = "|" ∨ f = "^" then .error (.exc "TypeError" s!"{w.className} can't be coerced into Integer")
+      else if f = "&" ∨ f = "|" ∨ f = "^" then .error (.exc "TypeError" s!"{cmpRepr w} can't be coerced into Integer")
       else evalUnary (.int n) f [w]
   | f, vs => evalUnary (.int n) f vs
 
@@ -2766,7 +2768,7 @@ CRuby 4.0.4 の numeric.c（`flo_abs`・`flo_zero_p`・`flo_positive_p`・`flo_n
 def floatDivE (mode : IntMode) (x : Float.Model) (w : Value) : Except Error Value :=
   match w.toFloat? with
   | some b => if isZero b then .error (.exc "ZeroDivisionError" "divided by 0") else floatToInt mode .floor (x / b)
-  | none => .error (.exc "TypeError" s!"{w.className} can't be coerced into Float")
+  | none => .error (.exc "TypeError" s!"{cmpRepr w} can't be coerced into Float")
 
 /-- `x.remainder(w)`。CRuby は `num_remainder`: `z = x % w` が 0 でなく、x と w の符号が逆なら `z - w`（w が無限大の Float なら x）。
 符号は `x < 0`・`w > 0` などの比較で決める（`-0.0` と NaN はどちらでもない）。`z - w` は丸めるので、w が x よりずっと大きいと
