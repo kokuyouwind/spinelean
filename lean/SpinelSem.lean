@@ -100,6 +100,7 @@ import SpinelSem.EnumrTwoFindIndexBreakLemmas
 import SpinelSem.EnumrTwoPredLemmas
 import SpinelSem.EnumrTwoUniqLemmas
 import SpinelSem.EnumrValsLemmas
+import SpinelSem.ErrinfoLemmas
 import SpinelSem.Eval
 import SpinelSem.EwiEachStopsLemmas
 import SpinelSem.EwiEnumLemmas
@@ -110,6 +111,7 @@ import SpinelSem.EwoEnumrLemmas
 import SpinelSem.EwoPackStopsLemmas
 import SpinelSem.Examples
 import SpinelSem.ExcLemmas
+import SpinelSem.ExceptionCauseLemmas
 import SpinelSem.ExceptionLemmas
 import SpinelSem.FindIndexValLemmas
 import SpinelSem.FloatEndlessStepLemmas

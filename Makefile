@@ -58,6 +58,7 @@ check-diff: array-comb-check
 check-diff: complex-more-check
 check-diff: utf8-check
 check-diff: unicode-norm-check
+check-diff: exc-cause-check
 .PHONY: check-add
 check-add: spinelean-add-check
 .PHONY: check-static
@@ -323,6 +324,11 @@ int-times-check: $(LEAN_DEP)
 .PHONY: date-jd-check
 date-jd-check: $(LEAN_DEP)
 	$(CRUBY) harness/date_jd_check.rb --seed 1 --count 200
+
+# `$!`・引数のない raise・cause の読み替えのランダムな差分テスト（docs/decisions/2026-12-22-exception-cause.md）
+.PHONY: exc-cause-check
+exc-cause-check: $(LEAN_DEP)
+	$(CRUBY) harness/exc_cause_check.rb
 
 # Float の step の CRuby・Spinel・意味論の一致（docs/decisions/2026-12-02-float-step.md）
 .PHONY: float-step-check

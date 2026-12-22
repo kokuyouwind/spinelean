@@ -214,7 +214,7 @@
 | Kernel | 94.1% | `█████████░` | 8 | 1 | 0 | 0 |
 | Enumerator | 97.9% | `██████████` | 65 | 1 | 1 | 3 |
 | Struct | 99.0% | `██████████` | 71 | 1 | 0 | 1 |
-| Exception | 63.6% | `██████░░░░` | 6 | 0 | 4 | 1 |
+| Exception | 90.9% | `█████████░` | 9 | 0 | 1 | 1 |
 | Regexp | 100.0% | `██████████` | 17 | 0 | 0 | 0 |
 | MatchData | 100.0% | `██████████` | 24 | 0 | 0 | 1 |
 | Complex | 86.1% | `█████████░` | 31 | 0 | 5 | 7 |
@@ -1180,14 +1180,14 @@
 
 </details>
 
-<details><summary><b>Exception</b> 63.6% <code>██████░░░░</code></summary>
+<details><summary><b>Exception</b> 90.9% <code>█████████░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
 | `==` | 🟢 済 | 1 / 1 |  |
-| `backtrace` | 🔴 未 | 0 / 1 | `p(x.backtrace)` 組み込みメソッド `backtrace` は spinelean の Ruby にありません |
-| `backtrace_locations` | 🔴 未 | 0 / 1 | `p(x.backtrace_locations)` 組み込みメソッド `backtrace_locations` は spinelean の Ruby にありません |
-| `cause` | 🔴 未 | 0 / 1 | `p(x.cause)` 組み込みメソッド `cause` は spinelean の Ruby にありません |
+| `backtrace` | 🟢 済 | 1 / 1 |  |
+| `backtrace_locations` | 🟢 済 | 1 / 1 |  |
+| `cause` | 🟢 済 | 1 / 1 |  |
 | `detailed_message` | 🟢 済 | 1 / 1 |  |
 | `exception` | 🟢 済 | 2 / 2 |  |
 | `full_message` | 🔴 未 | 0 / 1 | `p(x.full_message)` 組み込みメソッド `full_message` は spinelean の Ruby にありません |

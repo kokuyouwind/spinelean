@@ -828,10 +828,14 @@ def objEq : Value → Value → Except Error Bool
   -- backtrace は意味論にないので、メッセージが違うときだけ決まる（docs/decisions/2026-12-13-exception-methods.md）
   | .exc c m _, .exc d n _ =>
     if c = d ∧ m = n then .error (.outOfModel "Exception#== between exceptions of the same class and message compares backtraces")
+    -- UncaughtThrowError はタグを入れる前の書式（どれも `uncaught throw %p`）をメッセージとして比べる
+    else if c = d ∧ c = "UncaughtThrowError" then .error (.outOfModel "UncaughtThrowError#== compares the message format, not the message")
     else .ok false
   | .exc _ _ _, _ => .ok false
   -- Encoding は名前ごとに1つのオブジェクト（docs/decisions/2026-12-15-string-unpack.md）
   | .obj "Encoding" fs, .obj "Encoding" gs => .ok (decide (fs = gs))
+  -- クラスも名前ごとに1つ
+  | .obj "Class" fs, .obj "Class" gs => .ok (decide (fs = gs))
   | _, _ => .error (.outOfModel "== between objects compares identity, which the semantics does not model")
 
 /-! ## Float が絡む二項演算（docs/decisions/2026-11-30-float.md） -/
@@ -864,19 +868,19 @@ def floatBinOp (mode : IntMode) (op : BinOp) (v w : Value) : Except Error Value 
     match cmpNum v w with
     | some o =>
       .ok (.bool (match op with | .lt => ordLt o | .le => ordLe o | .gt => ordGt o | _ => ordGe o))
-    | none => .error (.exc "ArgumentError" s!"comparison of {v.className} with {w.className} failed")
+    | none => .error (.exc "ArgumentError" s!"comparison of {v.className} with {cmpRepr w} failed")
   | .add | .sub | .mul | .div =>
     match v.toFloat?, w.toFloat? with
     | some a, some b =>
       .ok (.float (match op with | .add => a + b | .sub => a - b | .mul => a * b | _ => a / b))
-    | _, _ => .error (.exc "TypeError" s!"{w.className} can't be coerced into {v.className}")
+    | _, _ => .error (.exc "TypeError" s!"{cmpRepr w} can't be coerced into {v.className}")
   | .mod =>
     match v.toFloat?, w.toFloat? with
     | some a, some b =>
       match floatMod (decide (mode = .cruby)) a b with
       | some r => .ok (.float r)
       | none => .error (.exc "ZeroDivisionError" "divided by 0")
-    | _, _ => .error (.exc "TypeError" s!"{w.className} can't be coerced into {v.className}")
+    | _, _ => .error (.exc "TypeError" s!"{cmpRepr w} can't be coerced into {v.className}")
 
 
 /-- 二項演算。`==` / `!=` はどの値の組でも定義される（両辺が値オブジェクトなら意味論の対象外）。
@@ -916,8 +920,8 @@ def evalBinOp (mode : IntMode) (op : BinOp) : Value → Value → Except Error V
       | .int _ =>
         match op with
         | .lt | .le | .gt | .ge =>
-          .error (.exc "ArgumentError" s!"comparison of Integer with {w.className} failed")
-        | _ => .error (.exc "TypeError" s!"{w.className} can't be coerced into Integer")
+          .error (.exc "ArgumentError" s!"comparison of Integer with {cmpRepr w} failed")
+        | _ => .error (.exc "TypeError" s!"{cmpRepr w} can't be coerced into Integer")
       -- Range#% は `step` と同じ ArithmeticSequence を返す（`harness/ast.rb` は左辺が Range のリテラルなら `%range_mod` に読む）。
       -- 二項演算はヒープを持たずに評価するので、左辺が変数などの `r % s` は意味論の対象外にする
       | .range _ _ _ =>
@@ -1524,8 +1528,34 @@ def encodingOf? : Value → Option String
   | .obj "Encoding" [("@name", .str n)] => some n
   | _ => none
 
+/-! ### クラスの値（docs/decisions/2026-12-22-exception-cause.md）
+
+`x.class` の値 `.obj "Class" [("@name", クラス名)]`。クラスは名前ごとに1つなので、等しさは値の等しさ。`harness/ast.rb` は `x.class` を
+`nil.%class(x)` に読む。クラスの名前を書いた定数（`TypeError`）は、これまでどおり値として読まない。 -/
+
+def classVal (n : String) : Value := .obj "Class" [("@name", .str n)]
+
+def classValOf? : Value → Option String
+  | .obj "Class" [("@name", .str n)] => some n
+  | _ => none
+
+/-- 値 v のクラス。Enumerator は CRuby では `Enumerator::Lazy`・`Enumerator::ArithmeticSequence` のこともあり、意味論はどれも
+`Enumerator` で持つので対象外。内部の値（名前が `%` で始まるもの）も対象外。 -/
+def classOfE (v : Value) : Except Error Value :=
+  if v.className = "Enumerator" ∨ v.className.startsWith "%" then .error (.outOfModel s!"the class of a value of class {v.className}")
+  else .ok (classVal v.className)
+
+/-- Class のメソッド（本体が `"".%rx("名前", self, …)` で呼ぶ）。 -/
+def classSend (n : String) : String → List Value → Except Error Value
+  | "name", [] | "to_s", [] | "inspect", [] => .ok (.str n)
+  | "==", [x] | "eql?", [x] => .ok (.bool (decide (classVal n = x)))
+  | g, args => .error (.outOfModel s!"Class#{g} with {args.length} argument(s) is not in the semantics")
+
 /-- Encoding のメソッド（`Encoding` の本体が `"".%rx("名前", self, …)` で呼ぶ）。 -/
 def encSend (g : String) (e : Value) (args : List Value) : Except Error Value :=
+  match classValOf? e with
+  | some n => classSend n g args
+  | none =>
   match encodingOf? e, g, args with
   | some n, "name", [] | some n, "to_s", [] => .ok (.str n)
   | some n, "inspect", [] => .ok (.str (encodingInspect n))
@@ -1544,7 +1574,10 @@ def reObjInspect? (v : Value) : Option String :=
     | none =>
       match timeOf? v with
       | some _ => timeInspect? v
-      | none => (mdOf? v).bind (fun (re, s, caps) => mdInspect? (reNamesOf re) s caps)
+      | none =>
+        match classValOf? v with
+        | some n => some n
+        | none => (mdOf? v).bind (fun (re, s, caps) => mdInspect? (reNamesOf re) s caps)
 
 /-- `Regexp.escape`（CRuby の `rb_reg_quote`）: 記号の前に `\`、空白は `\ `、`\t \n \r \f \v` は `\t` などに。 -/
 def reQuote : List Char → List Char
@@ -1871,9 +1904,90 @@ KeyError とその下）。足すかは `raise` したかと、した場所で�
 def excDecorated (c : String) : Bool :=
   (excChain 5 c).any (fun d => d == "NameError" || d == "TypeError" || d == "ArgumentError" || d == "KeyError")
 
+/-! ### `cause` と `$!`（docs/decisions/2026-12-22-exception-cause.md）
+
+`cause` は `raise` したときの `$!`（いま扱っている例外）で決まる。`harness/ast.rb` は、`cause` などを使うプログラムでだけ `$!` を隠れた
+グローバル変数に持ち、例外を捕まえたところで、例外の値の3つ目（`StopIteration` の `result` を置くところ）に印 `excMark` をつける。
+印のない例外の `cause`・`backtrace` は意味論の対象外なので、印をつけ忘れても誤った値にはならない。 -/
+
+/-- 例外の値の3つ目に置く印: `cause`、`raise` したか、もとの3つ目の値（`result`）。Ruby のプログラムからは作れない。 -/
+def excMark (cause : Value) (raised : Bool) (r : Value) : Value :=
+  .obj "%exc" [("@cause", cause), ("@raised", .bool raised), ("@result", r)]
+
+/-- 印の中身。印でなければ none。 -/
+def excMark? : Value → Option (Value × Bool × Value)
+  | .obj c [(_, cause), (_, .bool raised), (_, r)] => if c = "%exc" then some (cause, raised, r) else none
+  | _ => none
+
+/-- 印を外した、もとの3つ目の値。 -/
+def excResult (r : Value) : Value :=
+  match excMark? r with
+  | some (_, _, q) => q
+  | none => r
+
+/-- `cause:` に渡した値。例外か nil でなければ TypeError。 -/
+def excCauseOk : Value → Bool
+  | .exc _ _ _ | .nil => true
+  | _ => false
+
+/-- `harness/ast.rb` が `nil.%exc("名前", ...)` に読む内部のメソッド。`g` はいまの `$!`。
+
+- `new(C, m)`: `C.new(m)`。まだ `raise` していない印をつける
+- `catch(e, g)`: 捕まえた例外 e に、まだなければ `cause` を g にした印をつける
+- `raise(e, g, bt)`: `raise e` の前の検査。まだ `raise` していない e を、`$!` があるとき（bt なら `backtrace` を読むプログラムなのでいつも）に
+  `raise` すると、CRuby では同じオブジェクトを指すほかの変数からも `cause` が変わって見えるが、意味論は例外のオブジェクトの同一性を
+  持たないので対象外。`raise` した e も、`cause` が nil で `$!` があれば同じ（`$!` そのものの `raise` は、ast.rb がこの検査を通さない）
+- `raise_cause(C, m, x)`・`raise_cause(nil, v, x)`: `raise C, m, cause: x`・`raise v, cause: x`（v は String だけ。例外なら上と同じ理由で対象外）
+- `again(g)`: 引数のない `raise`
+- `result(v)`: `loop` の値（StopIteration の `result`）から印を外す -/
+def excOp : String → List Value → Except Error Value
+  | "new", [.str c, w] =>
+    match excMsg? c w with
+    | some m => .ok (.exc c m (excMark .nil false .nil))
+    | none => .error (.outOfModel s!"{c}.new with a message other than nil, a String, an Integer or a Symbol")
+  | "catch", [.exc c m r, g] =>
+    match excMark? r with
+    | some (_, true, _) => .ok (.exc c m r)
+    | _ => .ok (.exc c m (excMark g true (excResult r)))
+  | "raise", [.exc c m r, g, .bool bt] =>
+    match excMark? r with
+    | some (cause, true, _) =>
+      if decide (cause = .nil) && decide (g ≠ .nil) then
+        .error (.outOfModel "raise of a caught exception without a cause while $! is set (its cause changes for every reference to it)")
+      else .ok (.exc c m r)
+    | _ =>
+      if bt || decide (g ≠ .nil) then
+        .error (.outOfModel "raise of an exception object made earlier (its cause and backtrace change for every reference to it)")
+      else .ok (.exc c m r)
+  | "raise", [v, _, _] => .ok v
+  | "raise_cause", [.str c, w, x] =>
+    match excMsg? c w with
+    | some m =>
+      if excCauseOk x then .error (.exc c m (excMark x true .nil)) else .error (.exc "TypeError" "exception object expected")
+    | none => .error (.outOfModel "raise with a message other than nil, a String, an Integer or a Symbol")
+  | "raise_cause", [.nil, .str m, x] =>
+    if excCauseOk x then .error (.exc "RuntimeError" m (excMark x true .nil)) else .error (.exc "TypeError" "exception object expected")
+  | "raise_cause", [.nil, .exc _ _ _, _] =>
+    .error (.outOfModel "raise of an exception object with cause: (the cause changes for every reference to it)")
+  | "raise_cause", [.nil, .ref "String" _, _] => .error (.outOfModel "raise of a mutable String with cause:")
+  | "raise_cause", [.nil, _, _] => .error (.exc "TypeError" "exception class/object expected")
+  | "again", [.exc c m r] => .error (.exc c m r)
+  | "again", [.nil] => .error (.exc "RuntimeError" "")
+  | "result", [v] => .ok (excResult v)
+  | f, _ => .error (.outOfModel s!"internal exception operation {f}")
+
+/-- 例外のオブジェクトの `cause`・`backtrace`・`backtrace_locations`。`raise` した例外の backtrace はファイル名・行番号・呼び出しの
+並びで決まるので対象外。 -/
+def excInfo (c f : String) (r : Value) : Except Error Value :=
+  match excMark? r with
+  | none => .error (.outOfModel s!"{c}#{f} of an exception whose raise was not tracked")
+  | some (cause, raised, _) =>
+    if f = "cause" then .ok cause
+    else if raised then .error (.outOfModel s!"{c}#{f} of a raised exception (file names and line numbers)")
+    else .ok .nil
+
 /-- 例外のオブジェクトへの、引数のない呼び出しの残り（`message`・`to_s` は `evalSend`、`result` は `evalSendMore`）:
-`inspect`・`detailed_message`・`exception`（自分を返す）。`backtrace`・`cause` は `raise` したかと、そのときの `$!` で決まるので
-意味論の対象外。 -/
+`inspect`・`detailed_message`・`exception`（自分を返す）と `excInfo`。 -/
 def excSend0 (c m : String) (r : Value) (f : String) : Except Error Value :=
   if f = "inspect" then
     match excInspect? c m with
@@ -1883,6 +1997,7 @@ def excSend0 (c m : String) (r : Value) (f : String) : Except Error Value :=
     if excDecorated c then .error (.outOfModel s!"{c}#detailed_message (error_highlight and did_you_mean add lines to raised ones)")
     else .ok (.str (excDetailed c m))
   else if f = "exception" then .ok (.exc c m r)
+  else if f = "cause" ∨ f = "backtrace" ∨ f = "backtrace_locations" then excInfo c f r
   else .error (.outOfModel s!"{c}#{f} with 0 argument(s) is not in the semantics")
 
 /-- 例外のオブジェクトへの、引数が1つの呼び出し: `exception(m)` は、メッセージを m にした写し（CRuby の `exc_exception` は
@@ -2737,7 +2852,7 @@ def intSendMore (mode : IntMode) (n : Int) : String → List Value → Except Er
     | some r => r
     | none =>
       if f = "div" ∨ f = "remainder" ∨ f = "ceildiv" ∨ f = "**" ∨ f = "pow" then intDivArgErr mode f n w
-      else if f = "&" ∨ f = "|" ∨ f = "^" then .error (.exc "TypeError" s!"{w.className} can't be coerced into Integer")
+      else if f = "&" ∨ f = "|" ∨ f = "^" then .error (.exc "TypeError" s!"{cmpRepr w} can't be coerced into Integer")
       else evalUnary (.int n) f [w]
   | f, vs => evalUnary (.int n) f vs
 
@@ -2753,7 +2868,7 @@ CRuby 4.0.4 の numeric.c（`flo_abs`・`flo_zero_p`・`flo_positive_p`・`flo_n
 def floatDivE (mode : IntMode) (x : Float.Model) (w : Value) : Except Error Value :=
   match w.toFloat? with
   | some b => if isZero b then .error (.exc "ZeroDivisionError" "divided by 0") else floatToInt mode .floor (x / b)
-  | none => .error (.exc "TypeError" s!"{w.className} can't be coerced into Float")
+  | none => .error (.exc "TypeError" s!"{cmpRepr w} can't be coerced into Float")
 
 /-- `x.remainder(w)`。CRuby は `num_remainder`: `z = x % w` が 0 でなく、x と w の符号が逆なら `z - w`（w が無限大の Float なら x）。
 符号は `x < 0`・`w > 0` などの比較で決める（`-0.0` と NaN はどちらでもない）。`z - w` は丸めるので、w が x よりずっと大きいと
@@ -3775,7 +3890,7 @@ def floatAsInt64E (v : Value) (low : Bool) : Except Error Value :=
 def evalSendMore (mode : IntMode) : Value → String → List Value → Except Error Value
   -- StopIteration#result（`next`・`peek` が最後まで回ったときの `each` の値。`raise StopIteration` なら nil）
   | .exc c m r, f, [] =>
-    if f = "result" ∧ c = "StopIteration" then .ok r
+    if f = "result" ∧ c = "StopIteration" then .ok (excResult r)
     -- 値を使う位置の `loop` が使う内部の名前（StopIteration を継承したユーザーのクラスの例外の `result` は nil）
     else if f = "%result" then .ok r
     else excSend0 c m r f
@@ -3788,6 +3903,8 @@ def evalSendMore (mode : IntMode) : Value → String → List Value → Except E
     match excMsg? c w with
     | some m => .ok (.exc c m .nil)
     | none => .error (.outOfModel s!"{c}.new with a message other than nil, a String, an Integer or a Symbol")
+  | .nil, "%exc", .str op :: vs => excOp op vs
+  | .nil, "%class", [v] => classOfE v
   -- docs/decisions/2026-12-18-catch-throw-method.md: `throw` の本体（`throwM`）。1つ目はタグを受け止める catch がいま動いているか。
   -- 動いていれば throw の印（Ruby の例外クラスではないので rescue では捕まらず、ensure は動く）、なければ UncaughtThrowError
   | .nil, "%throw_raise", [.bool b, .sym t, v] =>
@@ -4572,7 +4689,7 @@ def objAddrShown : String := "0x0000000000000000"
 /-- クラス `c` がユーザーのクラス（組み込みのクラス・内部の名前・Struct・Data でない）か。 -/
 def userObjClass (h : Heap) (c : String) : Bool :=
   !(builtinClassNames.contains c) && !(reservedClassNames.contains c) &&
-    !(["Regexp", "MatchData", "Encoding", "Thread::Mutex", "Thread::Queue"].contains c) &&
+    !(["Regexp", "MatchData", "Encoding", "Class", "Thread::Mutex", "Thread::Queue"].contains c) &&
     !c.startsWith "%" && (structMembersH h c).isNone
 
 /-- ユーザーのクラスのオブジェクトか。 -/
@@ -5308,7 +5425,9 @@ def putsLinesV? (h : Heap) : Nat → List Nat → Value → Option (List String)
       else
         match timeToS? (.obj c fs) with
         | some t => some [Value.str t |>.putsLine]
-        | none => if userObjClass h c then some [objToSShown c] else none
+        | none =>
+          if let some n := classValOf? (.obj c fs) then some [(Value.str n).putsLine]
+          else if userObjClass h c then some [objToSShown c] else none
     | v => if v.isObj then none else some [v.putsLine]
 
 /-- `puts v` の行。 -/
@@ -5328,7 +5447,7 @@ def objToS? (h : Heap) : Value → Option String
   -- Struct の `to_s` は `inspect` と同じ
   | .ref c a => if (structMembersH h c).isSome then inspectTop? h (.ref c a) else none
   -- Rational・Complex（`1/3`・`1+2i`）
-  | .obj c fs => (numObjToS? (.obj c fs)).orElse (fun _ => timeToS? (.obj c fs))
+  | .obj c fs => (numObjToS? (.obj c fs)).orElse (fun _ => (timeToS? (.obj c fs)).orElse (fun _ => classValOf? (.obj c fs)))
   | _ => none
 
 /-- `ary.count(x)`: 要素 `e` ごとに `e == x` を左から評価し、真の数を数える（CRuby の `rb_ary_count` は `rb_equal(e, x)`）。
@@ -10029,6 +10148,11 @@ def encodingMethods : Methods :=
   let en (f : String) (ps : List String) : MethodDef := enumMethod "Encoding" f ps [] (reGateE "%rx" f ps)
   [en "name" [], en "to_s" [], en "inspect" [], en "==" ["%x"], en "eql?" ["%x"], en "ascii_compatible?" [], en "dummy?" []]
 
+/-- Class の本体（`classSend`）。 -/
+def classMethods : Methods :=
+  let cl (f : String) (ps : List String) : MethodDef := enumMethod "Class" f ps [] (reGateE "%rx" f ps)
+  [cl "name" [], cl "to_s" [], cl "inspect" [], cl "==" ["%x"], cl "eql?" ["%x"]]
+
 /-- Regexp の本体。`match`・`match?`・`=~`（`%tilde`）は対象の文字列の内部のメソッド `%re_match`・`%re_match_p` を呼ぶ
 （nil なら nil・false）。 -/
 def regexpMethods : Methods :=
@@ -11242,7 +11366,7 @@ def builtinEnumTable : Methods :=
     -- Enumerator の Enumerable のメソッドの続き
     enumrMoreMethods ++
     -- Regexp・MatchData
-    regexpMethods ++ matchDataMethods ++ encodingMethods ++
+    regexpMethods ++ matchDataMethods ++ encodingMethods ++ classMethods ++
     -- Set（docs/decisions/2026-12-14-set.md）
     setTable ++
     -- Rational・Complex（docs/decisions/2026-12-15-rational-complex.md）
@@ -14614,6 +14738,13 @@ def Error.procJump : Error → Bool
   | .brkProc _ _ | .retHome _ _ => true
   | _ => false
 
+/-- `harness/ast.rb` が `$!` を戻すために足す節のクラスの並びに入れる印。この節は例外だけを受け、proc の `break`・`return` を通す。
+受け止める呼び出しがないときの LocalJumpError は、ほかの節で受ければ `ljeRescue`、受けなければ `topError` が決める。 -/
+def passJumpClass : String := "%pass_jump"
+
+/-- proc の `break`・`return` を通す節か。 -/
+def RescueArm.passJump (a : RescueArm) : Bool := a.classes.contains passJumpClass
+
 /-- `begin body rescue ... end` の結果。本体の結果 `x` が例外で、合う節があれば、その節の変数に例外のオブジェクトを入れてから
 節の本体 `k i` を実行する。 -/
 def rescueO (mode : IntMode) (arms : List RescueArm) (x : Outcome Value) (k : Nat → St → Outcome Value) : Outcome Value :=
@@ -14627,7 +14758,9 @@ def rescueO (mode : IntMode) (arms : List RescueArm) (x : Outcome Value) (k : Na
         match t with
         | none => k i s
         | some t => bindO (mtargetO t (.exc c m r) s) (fun _ s' => k i s')
-  | (.error e, s) => if e.procJump && (rescueSelect s.heap "LocalJumpError" arms).isSome then (.error ljeRescue, s) else (.error e, s)
+  | (.error e, s) =>
+    if e.procJump && (rescueSelect s.heap "LocalJumpError" arms).isSome && !arms.any RescueArm.passJump then (.error ljeRescue, s)
+    else (.error e, s)
   | (.ok v, s) => (.ok v, s)
 
 /-- `rescue` の節の本体の結果 `y` が `retry` なら、`k`（本体からやり直す）を続ける。 -/
