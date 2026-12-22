@@ -232,6 +232,7 @@ import SpinelSem.SliceMapLemmas
 import SpinelSem.SliceModel
 import SpinelSem.SliceRunLemmas
 import SpinelSem.SliceWiRevEachLemmas
+import SpinelSem.SortBlockLemmas
 import SpinelSem.StrBangBlockLemmas
 import SpinelSem.StrBlockLemmas
 import SpinelSem.StrBlockOps

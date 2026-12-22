@@ -45,7 +45,7 @@ The executable semantics is compared with real Ruby implementations. The compare
 | Float, `format`, `Integer`, `String`, `Hash`, `Array`, `Range`, and more | One randomized differential test per area (`harness/*_check.rb`, listed in the `Makefile`) |
 | Hand-copied tables in `harness/ast.rb` | `harness/tables_check.rb` compares them with the semantics and with CRuby |
 
-Known differences between CRuby and Spinel are annotated in the test programs (`# known-diff: ...`, `# lean-out-of-model: spinel`, `# spinel-refuses: ...`, `# spinel-bug: ...`).
+Known differences between CRuby and Spinel are annotated in the test programs (`# known-diff: ...`, `# lean-out-of-model: spinel`, `# lean-out-of-model: cruby`, `# spinel-refuses: ...`, `# spinel-bug: ...`).
 If an expected difference disappears, the test fails as `STALE`, so stale annotations are caught.
 
 ## Trusted computing base
