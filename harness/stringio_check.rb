@@ -113,7 +113,7 @@ cases = Array.new(count) do
   # 書く側だけ閉じた後の binmode も意味論の対象外なので、`close_write` があれば置かない
   ops << "x.binmode.read" if !utf8 && rng.rand(5).zero? && !ops.include?("x.close_write")
   "s = +#{lit.call(word.call(8))}\nx = StringIO.new(s)\n" + 
-    ops.map { |o| "begin\n  p(#{o})\nrescue IOError => e\n  puts e.message\nend\n" }.join + "p(s)\n"
+    ops.map { |o| "begin\n  p(#{o})\nrescue EOFError => e\n  puts \"EOFError: \" + e.message\nrescue IOError => e\n  puts \"IOError: \" + e.message\nend\n" }.join + "p(s)\n"
 end
 # 書く位置と、順に書いたそれぞれの後ろが、中身の終わりの後か文字の境目か（--utf8 の書き込みの前に呼ぶ）
 OK_AT = <<~RUBY

@@ -38,6 +38,8 @@ StringIO に試し、値・メッセージ・その後の位置が下の「Spine
 - Enumerable の `each_entry`・`each_with_index`・`reverse_each`・`to_a`・`entries`・`to_h` は引数を `each` に渡すので、`each_line(sep, limit)` の
   Enumerator を作ってそのメソッドを呼ぶ。前は引数を渡すと ArgumentError にしていた（CRuby は受け取るので誤り）
 - ブロックなしの `each_line(sep, limit)` は、組 `[sep, limit]` を内部のメソッド `%sio_lines` に渡す Enumerator
+- ブロックなしの `each`・`each_line` は、Enumerator を作る前に読む側を確かめる（`strio_each`）。閉じていれば上限が 0 でも IOError。`each_char`・
+  `each_entry`・`map` などは作るだけで、閉じているかは回すときに分かる
 - 段落の区切り `""` と `chomp:` は意味論の対象外のまま
 
 ### ほか
@@ -51,7 +53,7 @@ StringIO に試し、値・メッセージ・その後の位置が下の「Spine
 
 ## Spinel との差
 
-どれも意味論の対象外にした。
+次の4つは意味論の対象外にした。
 
 - `each_line` は、CRuby では読む側が閉じているかを初めに1度だけ確かめ、Spinel は行ごとに確かめる。ブロックの中で閉じると CRuby は最後まで読み、
   Spinel は IOError
@@ -59,7 +61,11 @@ StringIO に試し、値・メッセージ・その後の位置が下の「Spine
 - 読む側を閉じた StringIO への `each_line(0)` は、CRuby が IOError、Spinel は ArgumentError
 - 凍結した String の上の StringIO は、CRuby では初めから書く側が閉じていて、Spinel では開いている
 
-下書きは reports/2026-12-22-stringio-closed-side-checks.md（上の3つ）と reports/2026-12-22-stringio-frozen-write-side.md（最後の1つ）。どちらも束 T64・優先度 B。
+Enumerator を作るところは、意味論を CRuby に合わせた（Spinel のバグとして扱う）。Spinel は、閉じた StringIO でも `each`・`each_line` の
+Enumerator を作れる。`map`・`each_entry`・`reverse_each` などは、作るときに終わりまで読んでしまい、位置が進む（閉じていれば作るときに IOError）。
+テストは tests/programs/stringio_enumerator_new_spinel_bugs.rb、下書きは reports/2026-12-22-stringio-enumerator-eager.md（束 T64・優先度 S）。
+
+対象外にした4つの下書きは reports/2026-12-22-stringio-closed-side-checks.md（上の3つ）と reports/2026-12-22-stringio-frozen-write-side.md（最後の1つ）。どちらも束 T64・優先度 B。
 
 テストプログラム tests/programs/stringio_close_sides.rb、ランダム差分テスト harness/stringio_check.rb に、片側を閉じる操作・上限・引数つきの
 Enumerable・ASCII でない `ungetc` を足した。

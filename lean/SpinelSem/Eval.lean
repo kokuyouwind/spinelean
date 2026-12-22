@@ -10834,16 +10834,17 @@ def sioSeekWhenceE : Expr :=
     (outOfModelE "StringIO#seek with a whence other than 0, 1, 2 or nil")
 /-- ブロックなしの `each_line(sep, limit)` が覚える内部のメソッド（引数は組 `[sep, limit]`）。 -/
 def sioLinesName : String := "%sio_lines"
+/-- 正規化した `(sep, limit)`（`%a`・`%b`）の `each_line` の Enumerator。区切り（上限があれば組）を覚える。違いは `inspect` だけで、
+StringIO の上の Enumerator の `inspect` は意味論の対象外。 -/
+def sioLinesEnumrE : Expr :=
+  .ite (.isA (.var cmpB) "NilClass") (enumrNewE "each_line" (.var cmpA)) (enumrNewE sioLinesName (.arr [.var cmpA, .var cmpB]))
 /-- 区切りまでを順にブロックに渡す（`each_line`・`each`）。例外のメッセージはどちらも `each_line`。
 - CRuby は読む側が閉じているかを回す前に1度だけ確かめ、Spinel は行ごとに確かめるので、ブロックの中で閉じたら意味論の対象外
 - 上限が 0 で読む側が閉じているときは、CRuby が IOError、Spinel が ArgumentError なので意味論の対象外
-- ブロックなしは区切り（上限があれば組）を覚えた Enumerator。違いは `inspect` だけで、StringIO の上の Enumerator の `inspect` は
-  意味論の対象外 -/
+- ブロックなしは Enumerator。CRuby の `strio_each` は Enumerator を作る前に読む側を確かめる（上限が 0 かは回すときに確かめる） -/
 def sioEachLineE (f : String) : Expr :=
   sioArgE f <|
-  .ite (.notOp .blockGiven)
-    (.ite (.isA (.var cmpB) "NilClass") (enumrNewE "each_line" (.var cmpA))
-      (enumrNewE sioLinesName (.arr [.var cmpA, .var cmpB]))) <|
+  .ite (.notOp .blockGiven) (sioReadableE sioLinesEnumrE) <|
   .ite sioLimZeroE (.ite (.ivar "@cr") (outOfModelE s!"StringIO#{f}(0) on a StringIO closed for reading") (sioLimZeroErrE "each_line")) <|
   sioReadableE <|
   .seq (.whileLoop (.notOp (.ite (.ivar "@cr") (outOfModelE s!"StringIO#{f} closed for reading by its block") sioEofE))
@@ -10853,9 +10854,10 @@ def sioEachLineE (f : String) : Expr :=
 def sioEachUnitE (f : String) (e : Expr) : Expr :=
   .ite .blockGiven (.seq (.whileLoop (.notOp (sioReadableE sioEofE)) (sioTextE f (.yield [e]))) .self) (enumrNewE f .nil)
 /-- 引数 `(sep, limit)` を `each_line` に渡す Enumerable のメソッド（`each_entry(sep)`・`to_a(sep)` など。CRuby は引数を `each` に渡す）。
-`k` には `each_line(sep, limit)` の Enumerator の式を渡す。 -/
+`k` には `each_line(sep, limit)` の Enumerator の式を渡す（読む側が閉じているかは回すときに確かめる。CRuby はメソッドの名前と引数を
+覚えた Enumerator を作るだけなので）。 -/
 def sioLinesM (f : String) (k : Expr → Expr) : MethodDef :=
-  sioM f [cmpA, cmpB] [.str "\n", enumOptU] (sioArgE f (k (.send .self "each_line" [.var cmpA, .var cmpB])))
+  sioM f [cmpA, cmpB] [.str "\n", enumOptU] (sioArgE f (k sioLinesEnumrE))
 /-- `inject(op)`・`reduce(op)`（op は String か Symbol。ブロックなし）: 行が1つ以下なら op を呼ばない。2つ以上なら `+` だけ。
 ほかの形は Enumerable の本体。 -/
 def sioInjectE : Expr :=

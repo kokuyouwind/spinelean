@@ -30,7 +30,7 @@ UTF-8 になる 128 以上のバイトも扱う。
 意味論の誤りを3つ直した: `string=` が閉じた StringIO を開き直していた。位置が終わりの閉じた StringIO の `each_*` が例外にならなかった。
 Enumerable のメソッドに `each` の引数を渡すと ArgumentError にしていた。
 
-テストプログラム tests/programs/stringio_close_sides.rb、ランダム差分テスト harness/stringio_check.rb。
+テストプログラム tests/programs/stringio_close_sides.rb・stringio_enumerator_new_spinel_bugs.rb、ランダム差分テスト harness/stringio_check.rb。
 
 ## 信頼する基盤
 
