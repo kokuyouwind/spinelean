@@ -15,7 +15,7 @@ def again(x)
   begin
     x / 0
   rescue ZeroDivisionError
-    raise
+    raise ZeroDivisionError, "again", highlight: false
   end
 end
 
