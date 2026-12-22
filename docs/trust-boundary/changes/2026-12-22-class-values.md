@@ -1,0 +1,30 @@
+# クラスの値・equal?・ブロックつきの Array.new
+
+docs/decisions/2026-12-22-class-values.md
+
+## 補題と定理
+
+- `ClassValueLemmas.lean`: `sameObj_eq`（`equal?` が真なら意味論でも同じ値）、`sameObj_ref`・`sameObj_ne`（同じ番地なら真、書き換えできる
+  オブジェクトの番地が違えば偽）、`classCaseEq_class`（`x.class === x` は真）と、`x.class`・`name`・`equal?` の呼び出しの値 `dispatchO_class_*`・
+  `dispatchO_same_*`
+- `Specs/ClassChain.lean`: `add_call`（`c.add(k)` は `@n` を `k` 増やして `c` 自身を返す）、`chained_call`（`c.add(k).equal?(c)` は、`@n` を `k` 増やして必ず真）、全体の出力 `program_output`
+
+## 主張の変更
+
+変えていない。
+
+## 意味論の範囲
+
+クラスの値（`x.class`、値として書いたクラスの定数、`name`・`to_s`・`inspect`・`===`・`==`）、`instance_of?`、`equal?`、ブロックつきの `Array.new`、
+引数の Hash に足す `tally`、Range のリテラルしか代入されない変数の `r % s`、引数なしの `print`。同じ中身の別のオブジェクトかどうかを意味論が
+区別しない値の `equal?` は意味論の対象外。
+
+誤りの修正: Time・Encoding・Mutex・Queue の `respond_to?` は、`false` ではなく意味論の対象外にした。書き換えできる String の `to_str` は自分を返す。
+
+テストプログラム tests/programs/class_values.rb・object_identity.rb・array_new_block.rb・class_chain.rb。
+
+## 信頼する基盤
+
+`harness/ast.rb` の読み替えを足した: `x.class`・`equal?`・`instance_of?`・クラスの定数を内部のメソッド `nil.%conv(...)` の呼び出しに、
+`Array.new(n) { }` を `(0...n).map { }` に読む。クラスの定義が済んでいるかと、変数に Range のリテラルしか代入されないかも、ここで判定する。
+減らしたもの: 式展開の中の `x.class` を `is_a?` の並びに読む読み替え。

@@ -114,8 +114,10 @@ module SpineleanHints
     when /\Aconstant (\S+) that is not assigned in this file\z/
       ["定数 `#{$1}` はこのファイルで代入していません（組み込みの定数はまだありません）",
        "spinelean の Ruby では、使う定数をトップレベルで `#{$1} = ...` と代入します"]
-    when /\Aclass (\S+) used as a value\z/
-      ["クラス `#{$1}` を値として使うのはまだありません（`#{$1}.new` で作るのは書けます）", nil]
+    when /\Aclass (\S+) used as a value before its definition\z/
+      ["クラス `#{$1}` を、定義より前に動くかもしれないところで値として使っています", "クラスの定義を、ほかの文より前に書いてください"]
+    when /\Aa class value in a program that defines self\.(\S+)\z/
+      ["クラスの関数 `self.#{$1}` を定義したプログラムでは、`x.class` やクラスの値をまだ読めません", "クラスの関数を別の名前にしてください"]
     when /\Aconstant (\S+) that names a class or a builtin constant\z/
       ["`#{$1}` はクラスか組み込みの定数の名前なので、定数の名前にできません", "別の名前にしてください"]
     when /\Amultiple assignment whose value is used\z/
