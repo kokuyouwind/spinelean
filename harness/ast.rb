@@ -254,6 +254,11 @@ module SpinelAst
   # 断る。トップレベルでは CoreMethods::OBJECT に入っている）。定義した場所で知らせるための検査で、呼び出しの側でも
   # kernel_call_check が断る
   SYNTAX_METHOD_NAMES = %w[block_given? proc lambda].freeze
+  # include・継承・定数の代入・メソッドの定義のときに Ruby が暗黙に呼ぶ、モジュール・クラスの関数の名前。意味論は呼ばないので、
+  # `def self.included(base)` などを読むと本体が黙って無視される。だから定義させない（docs/decisions/2026-12-23-cruby-mismatches.md）
+  HOOK_METHOD_NAMES = %w[included extended prepended inherited append_features extend_object prepend_features
+                         method_added method_removed method_undefined singleton_method_added singleton_method_removed
+                         singleton_method_undefined const_added const_missing].freeze
   # トップレベルに定義させない名前。トップレベルの def は Object の private メソッドになり、どのオブジェクトもその名前に応答する
   # ようになるので、Ruby が値に暗黙に問い合わせる名前（変換・フック）と重なると、組み込みのクラスの値の挙動が変わる。
   # 1つ目の並びは意味論の reservedMethodNames と同じ（クラスのメンバーに定義させない名前。harness/tables_check.rb が照合する）。
@@ -1303,7 +1308,7 @@ module SpinelAst
   def class_function(n, name, funcs, defined_funcs)
     mname = member_def_name(n)
     raise Unsupported, "def with receiver #{n.receiver.class} (#{loc(n)})" unless n.receiver.is_a?(Prism::SelfNode)
-    raise Unsupported, "defining self.#{mname} in a class (#{loc(n)})" if %w[initialize new allocate].include?(mname)
+    raise Unsupported, "defining self.#{mname} in a class (#{loc(n)})" if %w[initialize new allocate].include?(mname) || HOOK_METHOD_NAMES.include?(mname)
     raise Unsupported, "class function #{name}.#{mname} defined twice (#{loc(n)})" if defined_funcs.include?(mname)
     raise Unsupported, "&block parameter in a class function (#{loc(n)})" if n.parameters&.block
     raise Unsupported, "instance variable in a class function (#{loc(n)})" if ivar_inside?(n.body)
@@ -1526,7 +1531,7 @@ module SpinelAst
           if n.receiver
             # モジュールの関数 `def self.f`。本体の中でレシーバなしに呼ぶ名前は、モジュールの関数を先に探す
             raise Unsupported, "def with receiver #{n.receiver.class} (#{loc(n)})" unless n.receiver.is_a?(Prism::SelfNode)
-            raise Unsupported, "defining self.#{mname} in a module (#{loc(n)})" if %w[initialize new].include?(mname)
+            raise Unsupported, "defining self.#{mname} in a module (#{loc(n)})" if %w[initialize new].include?(mname) || HOOK_METHOD_NAMES.include?(mname)
             raise Unsupported, "module function #{name}.#{mname} defined twice (#{loc(n)})" if defined_funcs.include?(mname)
             raise Unsupported, "instance variable in a module function (#{loc(n)})" if ivar_inside?(n.body)
             defined_funcs << mname

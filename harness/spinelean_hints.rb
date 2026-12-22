@@ -202,6 +202,8 @@ module SpineleanHints
     when /\Adef with receiver/
       ["`def` のレシーバに書けるのは、モジュール・クラスの本体の中の `self`（`def self.f`）だけです", nil]
     # docs/decisions/2026-12-13-class-consts-functions.md でクラスの定数・クラスの関数・private が入った
+    when /\Adefining self\.(#{SpinelAst::HOOK_METHOD_NAMES.join("|")}) in a (?:class|module)\z/
+      ["Ruby が暗黙に呼ぶフック（`def self.#{$1}`）はまだ読めません", "フックの本体を、include や継承をした後に自分で呼ぶ関数にしてください"]
     when /\Adefining self\.(\S+) in a class\z/
       ["クラスの関数に `#{$1}` という名前は使えません", "別の名前にしてください"]
     when /\Aclass function (\S+) defined twice\z/, /\Aconstant (\S+) assigned twice in class (\S+)\z/
