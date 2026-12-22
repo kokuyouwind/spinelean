@@ -36,7 +36,7 @@ def ssMs : Methods := [SliceWiRevSrc.«arr_slice_wi_rev», SliceWiRevSrc.«range
 theorem ssMs_free : EnumrFree ssMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem ssMs_nodef (f : String)
     (hf : f ∈ ["Range#each", "Enumerator#each_slice", "Enumerator#each_cons", "Enumerator#with_index",

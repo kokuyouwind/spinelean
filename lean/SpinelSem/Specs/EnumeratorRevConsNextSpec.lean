@@ -43,7 +43,7 @@ def erkMs : Methods := [EnumeratorRevConsNextSpec.«rev_cons_count», Enumerator
 theorem erkMs_free : EnumrFree erkMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem erkMs_nodef (f : String)
     (hf : f ∈ ["Integer#times", "Enumerator#reverse_each", "Enumerator#reverse_each&", "Enumerator#each_cons",

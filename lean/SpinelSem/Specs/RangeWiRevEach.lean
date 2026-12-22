@@ -35,7 +35,7 @@ def rwrMs : Methods := [RangeWiRevEach.«range_wi_rev», RangeWiRevEach.«times_
 theorem rwrMs_free : EnumrFree rwrMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem rwrMs_nodef (f : String)
     (hf : f ∈ ["Range#each", "Integer#times", "Enumerator#with_index", "Enumerator#with_index&",

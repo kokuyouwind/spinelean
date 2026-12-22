@@ -45,7 +45,7 @@ def lrMs : Methods := [LoopResult.«drain»]
 theorem lrMs_free : EnumrFree lrMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem lrMs_loop : lrMs.find? "%loop_v&" = none ∧ blockTarget? lrMs "%loop_v&" = none ∧ procArgTarget? lrMs "%loop_v&" = none :=
   ⟨by with_unfolding_all rfl, by with_unfolding_all rfl, by with_unfolding_all rfl⟩

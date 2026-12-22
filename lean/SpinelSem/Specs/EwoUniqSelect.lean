@@ -42,7 +42,7 @@ def eusMs : Methods := [EwoUniqSelect.«ewo_uniq_gt», EwoUniqSelect.«range_ewo
 theorem eusMs_free : EnumrFree eusMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem eusMs_nodef (f : String)
     (hf : f ∈ ["Enumerator#uniq&", "Enumerator#select&", "Array#each_with_object", "Range#each_with_object",

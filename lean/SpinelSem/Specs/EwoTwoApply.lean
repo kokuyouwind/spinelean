@@ -38,7 +38,7 @@ def ewoMs : Methods := [EwoTwoApply.«ewo_count_over», EwoTwoApply.«ewo_any_eq
 theorem ewoMs_free : EnumrFree ewoMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem ewoMs_nodef (f : String)
     (hf : f ∈ ["Enumerator#count&", "Enumerator#any?&", "Enumerator#map&", "Array#each_with_object",

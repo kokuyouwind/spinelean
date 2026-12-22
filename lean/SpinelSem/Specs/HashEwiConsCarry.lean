@@ -42,7 +42,7 @@ def hcMs : Methods := [HashEwiConsCarry.«hash_ewi_cons_carry_count», HashEwiCo
 theorem hcMs_free : EnumrFree hcMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem hcMs_nodef (f : String)
     (hf : f ∈ ["Hash#each_with_index", "Hash#each_with_index&", "Enumerator#each_cons", "Enumerator#each_cons&",

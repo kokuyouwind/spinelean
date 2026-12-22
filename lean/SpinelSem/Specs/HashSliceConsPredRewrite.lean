@@ -43,14 +43,14 @@ def pcrMs : Methods := [HashSliceConsPredRewrite.«cycle_count», HashSliceConsP
 theorem pcrMs_free : EnumrFree pcrMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem pcrMs_nodef (f : String)
     (hf : f ∈ ["Enumerator#count&", "Enumerator#all?&", "Hash#each_cons", "Hash#each_cons&", "Hash#each_slice",
       "Hash#each_slice&", "Enumerator#%each_pack&"]) :
     NoDef pcrMs f := by
   simp only [List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 /-- 回し始める前の値: `stageV` の `0` 個目はもとの値。 -/
 theorem stageV_zero (f : Nat → Value) {K L : Nat} : keyed (stageV f K 0) 0 L = keyed f 0 L := keyed_congr (fun j _ _ => by

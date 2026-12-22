@@ -41,7 +41,7 @@ def wfMs : Methods := [ArrRangeSliceConsWi0Find.«arr_cons_wi_find», ArrRangeSl
 theorem wfMs_free : EnumrFree wfMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem wfMs_nodef (f : String)
     (hf : f ∈ ["Array#each_cons", "Array#each_slice", "Range#each_cons", "Range#each_slice", "Array#each_cons&",

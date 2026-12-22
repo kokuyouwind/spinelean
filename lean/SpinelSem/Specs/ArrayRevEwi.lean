@@ -44,7 +44,7 @@ def areMs : Methods := [ArrayRevEwi.«rev_ewi_upto», ArrayRevEwi.«rev2_ewi_upt
 theorem areMs_free : EnumrFree areMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem areMs_nodef (f : String)
     (hf : f ∈ ["Enumerator#each_with_index&", "Enumerator#reverse_each&", "Enumerator#reverse_each"]) : NoDef areMs f := by

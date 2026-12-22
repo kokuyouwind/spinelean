@@ -38,7 +38,7 @@ def irMs : Methods := [IntRangeSizeSpec.«span», IntRangeSizeSpec.«gap», IntR
 theorem irMs_free : EnumrFree irMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem irMs_nodef (f : String) (hf : f ∈ ["Range#each_slice", "Enumerator#size"]) : NoDef irMs f := by
   simp only [List.mem_cons, List.mem_nil_iff, or_false] at hf

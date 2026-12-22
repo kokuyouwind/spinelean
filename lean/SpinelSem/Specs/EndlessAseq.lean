@@ -42,7 +42,7 @@ def eaMs : Methods := [EndlessAseq.«next_next_peek», EndlessAseq.«first_sum»
 theorem eaMs_free : EnumrFree eaMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem eaMs_nodef (f : String) (hf : f ∈ ["Integer#step", "Array#%aseq_y&"]) : NoDef eaMs f := by
   simp only [List.mem_cons, List.mem_nil_iff, or_false] at hf

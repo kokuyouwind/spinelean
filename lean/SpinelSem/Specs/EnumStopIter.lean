@@ -38,7 +38,7 @@ def esiMs : Methods := [EnumStopIter.«pair_diffs», EnumStopIter.«twice_map»]
 theorem esiMs_free : EnumrFree esiMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem esiMs_nodef (f : String) (hf : f ∈ ["Enumerator#map&", "Enumerator#each&"]) : NoDef esiMs f := by
   simp only [List.mem_cons, List.mem_nil_iff, or_false] at hf

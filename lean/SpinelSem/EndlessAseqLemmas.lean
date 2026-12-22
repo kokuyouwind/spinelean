@@ -289,7 +289,13 @@ theorem int_step_inf_aseq {ms : Methods} {k : Nat} {a s : Int} {c : Ctx} {st : S
   simp only [hpr2, withHomeO_false]
   simp [denote, rubym, dispatch, dispatchO, allocName, allocO, ivarSet, ivarSetO, curRef, List.lookup, ctorKey, cmpA, cmpB,
     enumE3, Env.set, List.filter, fieldsGet, St.setHeap, denoteArgs_nil, enumrArg, enumrMeth, enumrRecv, Env.lookup]
-  refine ⟨[("@%arg", Value.nil), ("@%meth", Value.sym aseqName), ("@%recv", Value.ref "Array" st.heap.length)],
+  obtain ⟨h7, h8, h9⟩ := hms "Enumerator#%aseq_form" (by decide)
+  have hpr3 : aseqFormE.hasProcRet = false := by decide
+  simp [aseqNumFormE, denote, rubym, var, Env.lookup, List.lookup, enumU, enumV, Value.truthy, aseqFormName, table_succ, invokeO,
+    methodKey, h7, h8, h9, procCallName, builtinEnumTarget_aseqForm, invokeBuiltinO, invokeDefO, enumMethod, hpr3, withHomeO_false]
+  simp [aseqFormE, aseqP, denote, rubym, ivar, ivarO, ivarSet, ivarSetO, curRef, selfVal, evalSelf, liftE, List.lookup, selfKey,
+    fieldsGet, Env.lookup, Env.set, St.setHeap, enumrMeth, aseqFormIvar, cmpA, var, catchRetO, ctorKey, bindO]
+  refine ⟨[("@%form", Value.sym "step:es"), ("@%arg", Value.nil), ("@%meth", Value.sym aseqName), ("@%recv", Value.ref "Array" st.heap.length)],
     by simp [fieldsGet], ?_, ?_, ?_, .inr ⟨rfl, ?_⟩, ?_, ?_⟩ <;>
     simp [Env.lookup, List.lookup, enumrRecv, enumrMeth, enumrArg, enumrPos, enumrDone, enumrHasPeek, Value.truthy]
 

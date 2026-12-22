@@ -44,7 +44,7 @@ def eiMs : Methods :=
 theorem eiMs_free : EnumrFree eiMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem eiMs_nodef (f : String) (hf : f ∈ ["Integer#step", "Enumerator#%each_pack&", "Array#%aseq_y&",
     "Enumerator#each_with_index&"]) : NoDef eiMs f := by

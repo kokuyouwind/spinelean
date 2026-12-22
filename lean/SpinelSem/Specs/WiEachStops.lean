@@ -36,7 +36,7 @@ def wesMs : Methods := [WiEachStops.«wsum_upto», WiEachStops.«arr_wsum_upto»
 theorem wesMs_free : EnumrFree wesMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem wesMs_nodef (f : String)
     (hf : f ∈ ["Enumerator#each&", "Enumerator#%with_index_each&", "Enumerator#%each_pack&", "Enumerator#with_index",

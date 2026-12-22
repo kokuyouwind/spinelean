@@ -45,7 +45,7 @@ def scMs : Methods := [ArrRangeSliceConsEwoMemo.«slice_collect_until», ArrRang
 theorem scMs_free : EnumrFree scMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem scMs_nodef (f : String)
     (hf : f ∈ ["Array#each_slice", "Array#each_cons", "Range#each_slice", "Range#each_cons", "Array#each_cons&",

@@ -45,7 +45,7 @@ def hwrMs : Methods := [HashWiRewrite.«cycle_wi_count», HashWiRewrite.«cycle_
 theorem hwrMs_free : EnumrFree hwrMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem hwrMs_nodef (f : String)
     (hf : f ∈ ["Enumerator#count&", "Enumerator#find_index&", "Enumerator#any?&", "Enumerator#with_index",

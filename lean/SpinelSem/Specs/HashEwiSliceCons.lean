@@ -42,7 +42,7 @@ def heMs : Methods := [HashEwiSliceCons.«hash_ewi_slice_any», HashEwiSliceCons
 theorem heMs_free : EnumrFree heMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem heMs_nodef (f : String)
     (hf : f ∈ ["Hash#each_with_index", "Hash#each_with_index&", "Enumerator#each_slice", "Enumerator#each_slice&",

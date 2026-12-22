@@ -206,8 +206,7 @@ theorem dispatch_range_exclude_end (call : Callee) (a b : Int) (x : Bool) (c : C
   rfl
 
 theorem builtinEnumTarget_rangeStep :
-    builtinEnumTarget? "Range#step" = some (enumMethod "Range" "step" [cmpA] []
-      (aseqMakeE (.send .self "begin" []) (.send .self "end" []) (.var cmpA) (.send .self "exclude_end?" [])), false) := by
+    builtinEnumTarget? "Range#step" = some (enumMethod "Range" "step" [cmpA] [enumOptU] aseqRangeMakeE, false) := by
   with_unfolding_all rfl
 
 theorem range_step_aseq {ms : Methods} {k : Nat} {a b s : Int} {x : Bool} {c : Ctx} {st : St} (hms : EnumrFree ms)
@@ -222,10 +221,9 @@ theorem range_step_aseq {ms : Methods} {k : Nat} {a b s : Int} {x : Bool} {c : C
   simp [dispatch, dispatchO, show enumFallback "Range" "step" false = true from by decide]
   rw [table_succ]
   simp [invokeO, methodKey, h1, h2, h3, procCallName, builtinEnumTarget_rangeStep, invokeBuiltinO, invokeDefO, enumMethod]
-  have hpr : (aseqMakeE (.send .self "begin" []) (.send .self "end" []) (.var cmpA) (.send .self "exclude_end?" [])).hasProcRet
-    = false := by decide
+  have hpr : aseqRangeMakeE.hasProcRet = false := by decide
   simp only [hpr, withHomeO_false]
-  simp [aseqMakeE, denote, rubym, selfVal, evalSelf, liftE, List.lookup, selfKey, denoteArgs_cons, denoteArgs_nil,
+  simp [aseqRangeMakeE, aseqMakeE, enumU, Env.lookup, Value.truthy, denote, rubym, selfVal, evalSelf, liftE, List.lookup, selfKey, denoteArgs_cons, denoteArgs_nil,
     newObj, ctorName, methodKey, var, cmpA, table_succ, dispatch_range_begin, dispatch_range_end, dispatch_range_exclude_end]
   simp [hs, arrLit, bindO, invokeO, h4, h5, h6, procCallName, builtinEnumTarget_enumrInit, invokeBuiltinO, invokeDefO, enumrInitM]
   have hpr2 : ((Expr.assign ctorKey ((Expr.var ctorKey).send "%alloc" [])).seq
@@ -235,9 +233,54 @@ theorem range_step_aseq {ms : Methods} {k : Nat} {a b s : Int} {x : Bool} {c : C
   simp only [hpr2, withHomeO_false]
   simp [denote, rubym, dispatch, dispatchO, allocName, allocO, ivarSet, ivarSetO, curRef, List.lookup, ctorKey, cmpA, cmpB,
     enumE3, Env.set, List.filter, fieldsGet, St.setHeap, denoteArgs_nil, enumrArg, enumrMeth, enumrRecv, Env.lookup]
-  refine ⟨[("@%arg", Value.nil), ("@%meth", Value.sym aseqName), ("@%recv", Value.ref "Array" st.heap.length)],
+  obtain ⟨h7, h8, h9⟩ := hms "Enumerator#%aseq_form" (by decide)
+  have hpr3 : aseqFormE.hasProcRet = false := by decide
+  simp [denote, rubym, var, Env.lookup, List.lookup, enumU, Value.truthy, aseqFormName, table_succ, invokeO,
+    methodKey, h7, h8, h9, procCallName, builtinEnumTarget_aseqForm, invokeBuiltinO, invokeDefO, enumMethod, hpr3, withHomeO_false]
+  simp [aseqFormE, aseqP, denote, rubym, ivar, ivarO, ivarSet, ivarSetO, curRef, selfVal, evalSelf, liftE, List.lookup, selfKey,
+    fieldsGet, Env.lookup, Env.set, St.setHeap, enumrMeth, aseqFormIvar, cmpA, var, catchRetO, ctorKey, bindO]
+  refine ⟨[("@%form", Value.sym "step:s"), ("@%arg", Value.nil), ("@%meth", Value.sym aseqName),
+      ("@%recv", Value.ref "Array" st.heap.length)],
     by simp [fieldsGet], ?_, ?_, ?_, .inr ⟨rfl, ?_⟩, ?_, ?_⟩ <;>
     simp [Env.lookup, List.lookup, enumrRecv, enumrMeth, enumrArg, enumrPos, enumrDone, enumrHasPeek, Value.truthy]
+
+theorem builtinEnumTarget_rangeMod :
+    builtinEnumTarget? "Range#%range_mod" = some (enumMethod "Range" rangeModName [cmpA] []
+      (.send (.send .self "step" [.var cmpA]) aseqFormName [.sym "%:s"]), false) := by
+  with_unfolding_all rfl
+
+/-- **`(a..b) % s`**（`harness/ast.rb` が `%range_mod` に読む。`s ≠ 0`）: `range_step_aseq` と同じ内部の配列と ArithmeticSequence を作る
+（書き方の印だけが `%:s`。docs/decisions/2026-12-21-aseq-inspect.md）。 -/
+theorem range_mod_aseq {ms : Methods} {k : Nat} {a b s : Int} {x : Bool} {c : Ctx} {st : St} (hms : EnumrFree ms)
+    (hr : NoDef ms "Range#step") (hr2 : NoDef ms "Range#%range_mod") (hs : s ≠ 0) :
+    ∃ fs, dispatch (table ms (k + 3)) (.range a b x) "%range_mod" [.int s] c st =
+      (.ok (.ref "Enumerator" (st.heap.length + 1)),
+        { st with heap := st.heap ++ [.arr [.range a b x, .int a, .int b, .int s, .bool x], .fields fs] }) ∧
+      EnumSt (st.heap ++ [.arr [.range a b x, .int a, .int b, .int s, .bool x], .fields fs]) (st.heap.length + 1)
+        (.ref "Array" st.heap.length) (.sym aseqName) .nil 0 none := by
+  obtain ⟨h1, h2, h3⟩ := hr2
+  simp [dispatch, dispatchO, show enumFallback "Range" "%range_mod" false = true from by decide]
+  rw [table_succ]
+  simp [invokeO, methodKey, h1, h2, h3, procCallName, builtinEnumTarget_rangeMod, invokeBuiltinO, invokeDefO, enumMethod]
+  have hpr : (Expr.send (.send .self "step" [.var cmpA]) aseqFormName [.sym "%:s"]).hasProcRet = false := by decide
+  simp only [hpr, withHomeO_false]
+  simp [denote, rubym, selfVal, evalSelf, liftE, List.lookup, selfKey, denoteArgs_cons, denoteArgs_nil, var, cmpA, Env.lookup]
+  obtain ⟨fs, hd, hes⟩ := range_step_aseq (k := k) (a := a) (b := b) (s := s) (x := x) (c := c)
+    (st := { st with env := [("self", Value.range a b x), ("%a", Value.int s)] }) hms hr hs
+  have hfs : fieldsGet (st.heap ++ [.arr [.range a b x, .int a, .int b, .int s, .bool x], .fields fs]) (st.heap.length + 1) =
+      some fs := by simp [fieldsGet]
+  have hm : Env.lookup fs enumrMeth = .sym aseqName := by
+    obtain ⟨fs0, hf0, -, hm0, -⟩ := hes
+    rw [hfs] at hf0
+    cases hf0
+    exact hm0
+  refine ⟨Env.set fs aseqFormIvar (.sym "%:s"), ?_, ?_⟩
+  · rw [hd]
+    simp [bindO, symLit, liftE]
+    rw [dispatch_aseq_form (k := k + 1) hms hfs hm]
+    simp [St.setHeap, catchRetO]
+  · have h := enumSt_aseq_form (t := "%:s") hfs hes
+    simpa [List.set_append] using h
 
 end SpinelSem
 

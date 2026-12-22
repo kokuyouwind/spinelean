@@ -44,7 +44,7 @@ def epMs : Methods := [HashEwiPred.«ewi_count», HashEwiPred.«ewi_find_index»
 theorem epMs_free : EnumrFree epMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem epMs_nodef (f : String)
     (hf : f ∈ ["Enumerator#count&", "Enumerator#find_index&", "Enumerator#any?&", "Enumerator#%each_pack&",

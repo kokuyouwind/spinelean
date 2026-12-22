@@ -49,7 +49,7 @@ def ckiMs : Methods := [ChunkKeyIndex.«show_even_runs», ChunkKeyIndex.«long_e
 theorem ckiMs_free : EnumrFree ckiMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem ckiMs_nodef (f : String) (hf : f ∈ ["Enumerator#to_a", "Enumerator#%each_pack&", "Array#%chunk_y&", "Array#%chunk_p&",
     "Array#%chunk_e", procCallName]) : NoDef ckiMs f := by

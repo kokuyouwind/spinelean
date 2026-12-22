@@ -40,14 +40,14 @@ def hcpMs : Methods := [HashSliceConsPredUniq.«slice_any_raise_add», HashSlice
 theorem hcpMs_free : EnumrFree hcpMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem hcpMs_nodef (f : String)
     (hf : f ∈ ["Enumerator#any?&", "Enumerator#uniq&", "Hash#each_slice", "Hash#each_slice&", "Hash#each_cons",
       "Hash#each_cons&", "Enumerator#%each_pack&"]) :
     NoDef hcpMs f := by
   simp only [List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 /-- `j` 番目の区切りの最初の組の位置を `f j` としたとき、`j` 番目の区切りで `any?` が止まるか（最初の組の値が負か `t` より大きい）。 -/
 def headStop (vf : Nat → Int) (f : Nat → Nat) (t : Int) (j : Nat) : Bool := decide (vf (f j) < 0) || decide (vf (f j) > t)

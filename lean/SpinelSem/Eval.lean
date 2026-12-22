@@ -917,7 +917,7 @@ def evalBinOp (mode : IntMode) (op : BinOp) : Value → Value → Except Error V
         | .lt | .le | .gt | .ge =>
           .error (.exc "ArgumentError" s!"comparison of Integer with {w.className} failed")
         | _ => .error (.exc "TypeError" s!"{w.className} can't be coerced into Integer")
-      -- Range#% は `step` と同じ ArithmeticSequence を返す（`harness/ast.rb` は左辺が Range のリテラルなら `step` に読む）。
+      -- Range#% は `step` と同じ ArithmeticSequence を返す（`harness/ast.rb` は左辺が Range のリテラルなら `%range_mod` に読む）。
       -- 二項演算はヒープを持たずに評価するので、左辺が変数などの `r % s` は意味論の対象外にする
       | .range _ _ _ =>
         match op with
@@ -4629,6 +4629,21 @@ def eqUnknownH (h : Heap) : Value → Value → Bool
 /-- ArithmeticSequence の Enumerator が覚えるメソッドの名前（内部の配列の `%aseq_y`）。 -/
 def aseqName : String := "%aseq_y"
 
+/-- 書き方の印: `step`（引数なし）・`step:e`（終わり）・`step:es`（終わりと幅）・`step:s`（Range の幅）・`%:s`（Range#%）・
+`step:to`・`step:by`・`step:to,by`・`step:by,to`（キーワード引数を書いた順）。これら以外（`by: nil` の `?`）は `inspect` が意味論の対象外。
+返すのはメソッドの名前と、引数（キーワードならその名前）と内部の配列の何番目か。 -/
+def aseqFormArgs : String → Option (String × List (Option String × Nat))
+  | "step" => some ("step", [])
+  | "step:e" => some ("step", [(none, 2)])
+  | "step:es" => some ("step", [(none, 2), (none, 3)])
+  | "step:s" => some ("step", [(none, 3)])
+  | "%:s" => some ("%", [(none, 3)])
+  | "step:to" => some ("step", [(some "to", 2)])
+  | "step:by" => some ("step", [(some "by", 3)])
+  | "step:to,by" => some ("step", [(some "to", 2), (some "by", 3)])
+  | "step:by,to" => some ("step", [(some "by", 3), (some "to", 2)])
+  | _ => none
+
 /-- 番地 `a` のオブジェクトが ArithmeticSequence なら、始まり・終わり・幅・端を含まないかの4つ。 -/
 def aseqParts (h : Heap) (a : Nat) : Option (List Value) :=
   match fieldsGet h a with
@@ -5110,6 +5125,20 @@ def enumrShow? (h : Heap) (a : Nat) : Option (Value × String × Option Value) :
     | _, _, _ => none
   | _ => none
 
+/-- ArithmeticSequence（番地 `a`）の `inspect` に出す元のレシーバ・メソッドの名前・引数（`arith_seq_inspect`。
+docs/decisions/2026-12-21-aseq-inspect.md）。書き方の印 `@%form` を読み、引数は内部の配列 `[元のレシーバ, 始まり, 終わり, 幅, 端]`
+から取る（キーワード引数はその名前つき）。印のないもの・読めない印は none（意味論の対象外）。 -/
+def aseqShow? (h : Heap) (a : Nat) : Option (Value × String × List (Option String × Value)) :=
+  match fieldsGet h a with
+  | some fs =>
+    match fs.lookup "@%form", fs.lookup "@%recv" with
+    | some (.sym t), some (.ref "Array" w) =>
+      match aseqFormArgs t, arrGet h w with
+      | some (f, ps), some (r :: rest) => (ps.mapM (fun (p : Option String × Nat) => (rest[p.2 - 1]?).map (p.1, ·))).map (r, f, ·)
+      | _, _ => none
+    | _, _ => none
+  | none => none
+
 /-- `inspect`。配列は `[e1, e2]`、Hash は `{k1 => v1}` で、要素を入れ子まで表示する。
 `stk` は表示している途中の配列・Hash の番地（CRuby の `rb_exec_recursive` が `inspect` ごとに持つ表）で、
 もう一度出てきたら `[...]`・`{...}` と書く（自分を含む配列）。値オブジェクト・Proc などは none（意味論の対象外）。
@@ -5155,6 +5184,15 @@ def inspectV? (h : Heap) : Nat → List Nat → Value → Option String
     -- Enumerator は `#<Enumerator: 受け手:メソッド(引数)>`（`enumrShow?`。自分を含むものは意味論の対象外）
     | .ref "Enumerator" a =>
       if a ∈ stk then none else
+      -- ArithmeticSequence は `(元のレシーバ.メソッド(引数))`。レシーバが Range なら括弧でくくる（`aseqShow?`）
+      match aseqShow? h a with
+      | some (r, f, args) => do
+        let rs ← inspectV? h fuel (a :: stk) r
+        let ts ← args.mapM (fun (p : Option String × Value) =>
+          (inspectV? h fuel (a :: stk) p.2).map (fun t => match p.1 with | some k => k ++ ": " ++ t | none => t))
+        pure ("(" ++ (if r.className = "Range" then "(" ++ rs ++ ")" else rs) ++ "." ++ f ++
+          (if ts.isEmpty then "" else "(" ++ ", ".intercalate ts ++ ")") ++ ")")
+      | none =>
       match enumrShow? h a with
       | some (r, f, arg) => do
         let rs ← inspectV? h fuel (a :: stk) r
@@ -8435,21 +8473,49 @@ def aseqLastE : Expr :=
                                 (.seq (enumPushE enumR (.var aseqCurV)) (.assign cmpA (.binop .sub (.var cmpA) (.int 1))))))
                             (.var enumR)))))))))))))
 
+/-! ArithmeticSequence の `inspect`（docs/decisions/2026-12-21-aseq-inspect.md）
+
+CRuby の `arith_seq_inspect` は、作ったときのメソッドの名前と、書いた引数をそのまま出す（`(1.step(10))`・`((1..5).%(2))`・
+`(1.step(by: 2))`）。内部の配列は省いた引数を埋めた値なので、作るときに書き方の印（`@%form` の Symbol）を Enumerator に残す。 -/
+
+/-- 書き方の印を Enumerator に残す内部のメソッドの名前と、印を入れるインスタンス変数。 -/
+def aseqFormName : String := "%aseq_form"
+def aseqFormIvar : String := "@%form"
+
 /-- ArithmeticSequence を作る式（`num_step`・`range_step` のブロックなし）: 幅が数でなければ（NaN も）意味論の対象外、0（`0.0`・
-`-0.0` を含む）なら ArgumentError「step can't be 0」、ほかは内部の配列を受け手にした Enumerator。 -/
-def aseqMakeE (b e s x : Expr) : Expr :=
+`-0.0` を含む）なら ArgumentError「step can't be 0」、ほかは内部の配列を受け手にした Enumerator に書き方の印 `form` を残したもの。 -/
+def aseqMakeE (b e s x form : Expr) : Expr :=
   .ite (.notOp (.orOp (.isA s "Integer") (.isA s "Float"))) (outOfModelE "step with a step that is not a number")
     (.ite (.binop .ne s s) (outOfModelE "step with a NaN step")
       (.ite (.binop .eq s (.int 0)) (.raiseC "ArgumentError" (.str "step can't be 0"))
-        (.new "Enumerator" [.arr [.self, b, e, s, x], .sym aseqName, .nil])))
+        (.send (.new "Enumerator" [.arr [.self, b, e, s, x], .sym aseqName, .nil]) aseqFormName [form])))
+
+/-- Integer・Float の `step` の2つ目の引数の既定値: 省いたら `%v` に true を入れて 1。 -/
+def aseqOptStep : Expr := .seq (.assign enumV (.bool true)) (.int 1)
+
+/-- Integer・Float の `step` の書き方の印（終わりを省いたか、幅を省いたか）。 -/
+def aseqNumFormE : Expr := .ite (.var enumU) (.sym "step") (.ite (.var enumV) (.sym "step:e") (.sym "step:es"))
 
 /-- Integer・Float のブロックなしの `step(limit, step = 1)`。終わりがない（`1.step`・`1.step(nil)`・`1.step(nil, s)`）なら
 終わりが nil の ArithmeticSequence。終わりが数でない形は意味論の対象外。キーワード引数の形（`%step_kw`）は `primSendO` が
 位置の引数にしてここに来る。 -/
 def aseqNumMakeE : Expr :=
-  .ite (.orOp (.var enumU) (.isA (.var cmpA) "NilClass")) (aseqMakeE .self .nil (.var cmpB) (.bool false))
+  .ite (.orOp (.var enumU) (.isA (.var cmpA) "NilClass")) (aseqMakeE .self .nil (.var cmpB) (.bool false) aseqNumFormE)
     (.ite (.notOp (.orOp (.isA (.var cmpA) "Integer") (.isA (.var cmpA) "Float"))) (outOfModelE "step with a limit that is not a number")
-      (aseqMakeE .self (.var cmpA) (.var cmpB) (.bool false)))
+      (aseqMakeE .self (.var cmpA) (.var cmpB) (.bool false) aseqNumFormE))
+
+/-- Range のブロックなしの `step(s = 1)`（CRuby 3.4 から、数の Range は幅を省くと 1）。 -/
+def aseqRangeMakeE : Expr :=
+  .seq (.ite (.var enumU) (.assign cmpA (.int 1)) .nil)
+    (aseqMakeE (.send .self "begin" []) (.send .self "end" []) (.var cmpA) (.send .self "exclude_end?" [])
+      (.ite (.var enumU) (.sym "step") (.sym "step:s")))
+
+/-- `Range#%`（`harness/ast.rb` が `r % s` を内部の名前 `%range_mod` に読む。二項演算はヒープを持たないので、左辺が Range の
+リテラルのときだけ）: `step(s)` の印を `%:s` にしたもの。 -/
+def rangeModName : String := "%range_mod"
+
+/-- `%aseq_form(t)`: ArithmeticSequence なら印 `t` を残す（String の Range の `step` などの Enumerator は何もしない）。自分を返す。 -/
+def aseqFormE : Expr := .seq (.ite aseqP (.ivarSet aseqFormIvar (.var cmpA)) .nil) .self
 
 /-! キーワード引数の step（docs/decisions/2026-12-04-endless-step.md） -/
 
@@ -8479,16 +8545,21 @@ def stepKwE : Expr :=
     (outOfModelE "step with keywords other than to: and by:")
     (.seq (.assign "%lim" (.ite (isKey (.var cmpA) "to") (.var cmpB) (.ite (isKey (.var "%kc") "to") (.var "%kd") .nil)))
       (.seq (.assign "%by" (.ite (isKey (.var cmpA) "by") (.var cmpB) (.ite (isKey (.var "%kc") "by") (.var "%kd") .nil)))
-        (.send .self "step" [.var "%lim", .ite (.binop .eq (.var "%by") .nil) (.int 1) (.var "%by")])))
+        (.send (.send .self "step" [.var "%lim", .ite (.binop .eq (.var "%by") .nil) (.int 1) (.var "%by")]) aseqFormName
+          -- 書き方の印（`by: nil` は CRuby が `by: ` と出し Spinel が省くので `?`）
+          [.ite (.andOp (.orOp (isKey (.var cmpA) "by") (isKey (.var "%kc") "by")) (.binop .eq (.var "%by") .nil)) (.sym "?")
+            (.ite (.binop .eq (.var "%kc") .nil) (.ite (isKey (.var cmpA) "to") (.sym "step:to") (.sym "step:by"))
+              (.ite (isKey (.var cmpA) "to") (.sym "step:to,by") (.sym "step:by,to")))])))
 
 /-- ArithmeticSequence を作るメソッドと、内部の配列のメソッドの表。 -/
 def aseqMethods : Methods :=
-  [enumMethod "Integer" "step" [cmpA, cmpB] [enumOptU, .int 1] aseqNumMakeE,
-   enumMethod "Float" "step" [cmpA, cmpB] [enumOptU, .int 1] aseqNumMakeE,
+  [enumMethod "Integer" "step" [cmpA, cmpB] [enumOptU, aseqOptStep] aseqNumMakeE,
+   enumMethod "Float" "step" [cmpA, cmpB] [enumOptU, aseqOptStep] aseqNumMakeE,
    enumMethod "Integer" stepKwName [cmpA, cmpB, "%kc", "%kd"] [.nil, .nil] stepKwE,
    enumMethod "Float" stepKwName [cmpA, cmpB, "%kc", "%kd"] [.nil, .nil] stepKwE,
-   enumMethod "Range" "step" [cmpA] []
-     (aseqMakeE (.send .self "begin" []) (.send .self "end" []) (.var cmpA) (.send .self "exclude_end?" [])),
+   enumMethod "Range" "step" [cmpA] [enumOptU] aseqRangeMakeE,
+   enumMethod "Range" rangeModName [cmpA] [] (.send (.send .self "step" [.var cmpA]) aseqFormName [.sym "%:s"]),
+   enumMethod "Enumerator" aseqFormName [cmpA] [] aseqFormE,
    enumMethod "Array" aseqName [] [] aseqEachE,
    enumMethod "Array" "%aseq_size" [] [] aseqSizeE,
    enumMethod "Array" "%aseq_first" [] [] aseqFirstE,
@@ -8796,6 +8867,8 @@ def builtinEnumBlockNames : String → List String
       "%chunk_p", "%chunk_while_p", "%slice_when_p", "%chunk_y", "%chunk_while_y", "%slice_when_y",
       -- ArithmeticSequence の内部の配列
       aseqName,
+      -- docs/decisions/2026-12-21-aseq-inspect.md（ブロックつきの `to_set`）
+      "to_set",
       -- docs/decisions/2026-12-15-enumerator-lazy.md（Lazy の段の内部の配列）
       "%lazy_y", "%lazy_y2"]
   | "Range" => ["collect", "find_all", "filter_map", "partition", "take_while", "drop_while", "find", "detect", "find_index", "any?", "all?",
@@ -8809,7 +8882,9 @@ def builtinEnumBlockNames : String → List String
       -- docs/decisions/2026-12-14-builtin-enum-rest.md（ブロックつきの `sort`）
       "sort",
       -- docs/decisions/2026-12-15-range-cycle-slice.md
-      "cycle", "%slice_before", "%slice_after"]
+      "cycle", "%slice_before", "%slice_after",
+      -- docs/decisions/2026-12-21-aseq-inspect.md（ブロックつきの `to_set`）
+      "to_set"]
   | "Hash" => ["collect", "find_all", "filter_map", "partition", "take_while", "drop_while", "find", "detect", "find_index", "any?", "all?",
       "none?", "min_by", "max_by", "sort_by", "group_by", "uniq", "each_slice", "each_cons", "flat_map", "collect_concat",
       "reverse_each", "each_with_index", "each_with_object", "inject", "reduce", "zip", "minmax", "minmax_by",
@@ -8822,7 +8897,9 @@ def builtinEnumBlockNames : String → List String
       -- docs/decisions/2026-12-15-range-cycle-slice.md
       "%slice_before", "%slice_after",
       -- docs/decisions/2026-12-15-hash-rest.md
-      "to_h", "cycle"]
+      "to_h", "cycle",
+      -- docs/decisions/2026-12-21-aseq-inspect.md（ブロックつきの `to_set`）
+      "to_set"]
   | _ => []
 
 /-- 組み込みのクラス `c` で、ブロックなしの呼び出しを Enumerable の本体に渡すメソッドの名前。ブロックが要るものは、
@@ -8860,7 +8937,9 @@ def builtinEnumPlainNames : String → List String
       -- ブロックなしの `step` は ArithmeticSequence
       "step", "to_set",
       -- docs/decisions/2026-12-15-range-cycle-slice.md
-      "cycle", "%slice_before", "%slice_after"]
+      "cycle", "%slice_before", "%slice_after",
+      -- docs/decisions/2026-12-21-aseq-inspect.md
+      "%range_mod", "compact"]
   | "Hash" => ["to_a", "entries", "first", "take", "any?", "all?", "none?", "find_index",
       "collect", "find_all", "filter_map", "partition", "take_while", "drop_while", "find", "detect", "min_by", "max_by", "sort_by", "group_by",
       "uniq", "each_slice", "each_cons", "flat_map", "collect_concat", "reverse_each", "each_with_index", "each_with_object", "zip", "minmax", "minmax_by",
@@ -9422,7 +9501,9 @@ def rangeMoreMethods : Methods :=
    -- docs/decisions/2026-12-13-range-minmax-n.md
    rangeMinM, rangeMaxM, enumEachEntryM "Range",
    -- docs/decisions/2026-12-15-range-cycle-slice.md
-   enumMethod "Range" "cycle" [cmpA] [enumOptU] enumCycleE]
+   enumMethod "Range" "cycle" [cmpA] [enumOptU] enumCycleE,
+   -- docs/decisions/2026-12-21-aseq-inspect.md（Enumerable#compact）
+   enumCompactM "Range"]
 
 /-! ### Array のブロックをとるメソッドの続き（docs/decisions/2026-12-13-array-rest.md） -/
 
@@ -10069,9 +10150,15 @@ def setMethods : Methods :=
    setM "min" [cmpA] [enumOptU] (.ite .blockGiven (setMinMaxBlkE "min" .lt) (enumMinM "Set").body),
    setM "max" [cmpA] [enumOptU] (.ite .blockGiven (setMinMaxBlkE "max" .gt) (enumMaxM "Set").body)]
 
-/-- Array・Range・Hash の `to_set`（`Set.new(self)`）。 -/
+/-- Array・Range・Hash の `to_set`（`Set.new(self)`）。ブロックつきは CRuby の `Set.new` と同じく、要素ごとにブロックを呼んだ
+直後にその値を `add` する（先に `map` で集めると、あとの反復で書き換えた String が前の値にも映る。
+docs/decisions/2026-12-21-aseq-inspect.md）。 -/
 def toSetMethods : Methods :=
-  ["Array", "Range", "Hash"].map (fun c => enumMethod c "to_set" [] [] (setNewE .self))
+  ["Array", "Range", "Hash"].map (fun c => enumMethod c "to_set" [] []
+    (.ite .blockGiven
+      (.seq (.assign enumR (setNewE .nil))
+        (.seq (enumEachE (.send (.var enumR) "add" [.yield [.var enumX]])) (.var enumR)))
+      (setNewE .self)))
 
 /-- 組み込みのクラス Set の本体の表: Set が自分で持つメソッドが先で、残りは Enumerable の本体（`each` を使う）。 -/
 def setTable : Methods :=

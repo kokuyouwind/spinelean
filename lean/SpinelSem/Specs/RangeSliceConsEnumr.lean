@@ -36,14 +36,14 @@ def rcMs : Methods := [RangeSliceConsEnumr.«range_slice_wi_rev», RangeSliceCon
 theorem rcMs_free : EnumrFree rcMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem rcMs_nodef (f : String)
     (hf : f ∈ ["Range#each_slice", "Range#each_slice&", "Range#each_cons", "Range#each_cons&", "Enumerator#with_index",
       "Enumerator#with_index&", "Enumerator#reverse_each&"]) :
     NoDef rcMs f := by
   simp only [List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 /-!
 ### Range の区切りの `with_index(1)` の Enumerator を `reverse_each` で回し、位置が下限を下回ったら例外で抜ける

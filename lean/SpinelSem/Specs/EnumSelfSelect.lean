@@ -38,7 +38,7 @@ def essMs : Methods := [EnumSelfSelect.«pos_by_next», EnumSelfSelect.«nonpos_
 theorem essMs_free : EnumrFree essMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem essMs_nodef (f : String) (hf : f ∈ ["Enumerator#select&", "Enumerator#reject&", "Enumerator#filter_map&"]) :
     NoDef essMs f := by

@@ -44,13 +44,13 @@ def rwMs : Methods := [RevWiRaise.«rev_wraise», RevWiRaise.«range_rev_wraise�
 theorem rwMs_free : EnumrFree rwMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem rwMs_nodef (f : String)
     (hf : f ∈ ["Enumerator#with_index&", "Enumerator#%each_pack&", "Enumerator#reverse_each&", "Enumerator#with_index",
       "Enumerator#reverse_each", "Integer#times", "Range#each"]) : NoDef rwMs f := by
   simp only [List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 /-- **`rev_wraise` の仕様**: `rev_wraise(n, m)` は、`n.toNat - 1, n.toNat - 2, …` のうち最初の `min n.toNat m.toNat` 個に
 添字（1 から）を掛けた和を返す。出力は変えない。前提は、回数が繰り返しの上限より小さいこと（Spinel モードでは `Integer` の

@@ -35,7 +35,7 @@ def acMs : Methods := [ArrConsEnumr.«arr_cons_wi_rev»]
 theorem acMs_free : EnumrFree acMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem acMs_nodef (f : String)
     (hf : f ∈ ["Array#each_cons", "Array#each_cons&", "Enumerator#with_index", "Enumerator#with_index&",

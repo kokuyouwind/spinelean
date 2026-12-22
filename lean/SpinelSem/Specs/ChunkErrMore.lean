@@ -51,12 +51,12 @@ def cemMs : Methods := [ChunkErrMore.«odd_runs», ChunkErrMore.«show_runs», C
 theorem cemMs_free : EnumrFree cemMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem cemMs_nodef (f : String) (hf : f ∈ ["Enumerator#reject&", "Enumerator#%each_pack&", "Array#%chunk_y&", "Array#%chunk_p&",
     "Array#%chunk_e", procCallName, "Enumerator#take_while&"]) : NoDef cemMs f := by
   simp only [List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem neg_proc_call {k' L : Nat} {P0 : Env} {c' : Ctx} {s : St} (n : Int)
     (hh : s.heap[L]? = some (.proc false ["x"] negBody P0)) :
