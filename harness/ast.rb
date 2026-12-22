@@ -160,7 +160,8 @@ module SpinelAst
                   dst? isdst ctime asctime iso8601 xmlschema].freeze
   # docs/decisions/2026-12-17-stringio.md: StringIO が持つメソッドのうち、ほかの一覧にないもの（意味論の sioMethods）
   STRINGIO_SENDS = %w[read gets readline readlines getc readchar readbyte eof eof? write print puts putc pos tell seek lineno
-                      close closed? sync fsync isatty tty? flush string= pos= lineno= ungetc ungetbyte binmode].freeze
+                      close closed? sync fsync isatty tty? flush string= pos= lineno= ungetc ungetbyte binmode
+                      close_read close_write closed_read? closed_write? fileno pid external_encoding internal_encoding].freeze
   # docs/decisions/2026-12-17-mutex-queue.md: Mutex・Queue が持つメソッドのうち、ほかの一覧にないもの（意味論の mutexMethods・queueMethods）
   MUTEX_QUEUE_SENDS = %w[lock unlock try_lock locked? owned? synchronize enq deq num_waiting].freeze
   # `require` を読むライブラリ（トップレベルの最初の文の並びだけ。docs/decisions/2026-12-17-stringio.md）。
@@ -183,9 +184,10 @@ module SpinelAst
   # 引数をとるブロックつきの組み込みメソッド（`sum(init) { ... }`・`inject(init) { ... }`・
   # `upto(m)`・`downto(m)`・`each_slice(k)`）
   # `each_with_object(memo)`・`step(s)`・`step(m, s)` は（docs/decisions/2026-12-02-enum-more.md）
-  # `cycle(n)` は docs/decisions/2026-12-15-range-cycle-slice.md
+  # `cycle(n)` は docs/decisions/2026-12-15-range-cycle-slice.md。`each(sep)`・`each_with_index(sep)` は StringIO
+  # （docs/decisions/2026-12-22-stringio-close-sides.md）
   BLOCK_SENDS_WITH_ARGS = (%w[sum inject reduce upto downto each_slice each_with_object step with_index with_object
-                             each_line lines split scan sub gsub unpack cycle match] + PROC_CALL_SENDS).freeze
+                             each_line lines split scan sub gsub unpack cycle match each each_with_index] + PROC_CALL_SENDS).freeze
   # ブロックの値を使わない組み込みメソッド。（docs/decisions/2026-12-06-enumerator-block-value.md）で
   # each と each_with_index を外した: `[1, 2].map.each { ... }`・`map.with_index(1).each { ... }`・`map.each_with_index { ... }` は
   # Enumerator が覚えた map にブロックの値を返すので、ブロックの最後の文を値を使う位置として読む
