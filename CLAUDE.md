@@ -77,6 +77,7 @@ CRuby・Spinel・意味論の差分テストで支えます。
 │   ├── core_methods.rb      # CRuby の組み込みのクラスが持つメソッドの名前（harness/tables_check.rb --update の生成物。手で編集しない。ast.rb がレシーバなしの呼び出しの読み方を決めるのに使う）
 │   ├── tables_check.rb      # ast.rb が写している表と core_methods.rb が、意味論・CRuby と一致するかの検査（make check の tables-check。docs/decisions/2026-12-04-receiverless-calls.md）
 │   ├── unicode_tables.rb    # Unicode の大文字・小文字と inspect の表 lean/SpinelSem/UnicodeData.lean を固定した CRuby から作る（--update）・照合する（make check の unicode-tables。docs/decisions/2026-12-18-utf8-case-inspect.md）
+│   ├── unicode_norm_tables.rb # 正規化と書記素の表 lean/SpinelSem/UnicodeNormData.lean を固定した CRuby から作る（--update）・照合する（make check の unicode-norm-tables。docs/decisions/2026-12-22-unicode-normalize.md）
 │   ├── implicit_calls_probe.rb   # Ruby が値に暗黙に問い合わせる名前（to_ary・each・size など）を CRuby で総当たりして実測する（tables-check が呼ぶ）
 │   ├── implicit_calls_define.rb  # 上の補いの実験（候補の名前を全部 Object に定義して呼ばれたものを記録する。make check では流さない）
 │   ├── implicit_calls_source.rb  # 上の名前の一覧の裏づけを CRuby のソースからも確かめる（ソースは環境にないので CRuby の版を上げたときに手で流す。docs/decisions/2026-12-04-top-def-names.md）

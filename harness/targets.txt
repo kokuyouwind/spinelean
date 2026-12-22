@@ -334,6 +334,7 @@ tests/programs/string_step_endless_spec.rb StringStepEndlessSpec
 tests/programs/struct_vec.rb StructVec
 tests/programs/symbol_block.rb SymbolBlock
 tests/programs/tally.rb Tally
+tests/programs/text_key.rb TextKey
 tests/programs/times_stops.rb TimesStops
 tests/programs/truthy_proc.rb TruthyProc
 tests/programs/unary_plus.rb UnaryPlus
