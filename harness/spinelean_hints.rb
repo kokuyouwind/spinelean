@@ -223,9 +223,9 @@ module SpineleanHints
       ["`private` の後に定義したメソッド `#{$1}` を、self 以外のレシーバで呼ぶ形は読みません（Ruby では NoMethodError）",
        "レシーバなしで呼ぶか、`private` の前に定義してください"]
     when /\AArray\.new with (\d+) arguments\z/
-      ["`Array.new` は `Array.new(n)` と `Array.new(n, v)` だけ書けます（ブロックつきもまだありません）", "`Array.new(n) { |i| ... }` は `(0...n).map { |i| ... }` で書けます"]
+      ["`Array.new` は `Array.new(n)`・`Array.new(n, v)`・`Array.new(n) { |i| ... }` だけ書けます", nil]
     when /\AArray\.new with a block\z/
-      ["`Array.new(n) { |i| ... }`（ブロックつきの `Array.new`）はまだありません", "`(0...n).map { |i| ... }` で書けます"]
+      ["`Array.new` に渡せるのは引数1つとブロック `{ |i| ... }` だけです（`&f` で渡す形はまだありません）", "`Array.new(n) { |i| ... }` で書けます"]
     when /\AArray\.new\(n, v\) with v other than/
       ["`Array.new(n, v)` の v に書けるのはリテラル・定数・ローカル変数だけです", "`v = ...` と変数に入れてから `Array.new(n, v)` と書いてください"]
     when /\Adefining self\.(\S+) in a module\z/
