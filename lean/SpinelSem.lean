@@ -236,6 +236,7 @@ import SpinelSem.SliceWiRevEachLemmas
 import SpinelSem.StrBangBlockLemmas
 import SpinelSem.StrBlockLemmas
 import SpinelSem.StrBlockOps
+import SpinelSem.StrBytesJoinLemmas
 import SpinelSem.StrEditLemmas
 import SpinelSem.StrEditOps
 import SpinelSem.StrMiscLemmas
