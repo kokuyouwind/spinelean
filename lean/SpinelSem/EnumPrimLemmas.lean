@@ -220,11 +220,13 @@ theorem char_packSeq {ms : Methods} {a : Nat} {str : String} {fs : List (String 
   rfl
 
 /-- レシーバが Enumerator・Hash・配列・StringIO でない Enumerator の `%next_ok` は nil を返し、状態を変えない（Range・Integer・String）。
-StringIO の条件は docs/decisions/2026-12-21-stringio-unget-enumerator.md で足した。 -/
+StringIO の条件は docs/decisions/2026-12-21-stringio-unget-enumerator.md で、書き換えできる String（`.ref "String"`）でない条件 `i5` は
+docs/decisions/2026-12-22-string-block-more.md で足した（書き換えのある String は、途中で書き換えたら意味論の対象外）。 -/
 theorem plain_nextOkNil {ms : Methods} {a : Nat} {v : Value} {fs : List (String × Value)} {h : Heap}
     (hms : EnumrFree ms) (hf : fieldsGet h a = some fs) (hrecv : Env.lookup fs enumrRecv = v)
     (i1 : isAV v "Enumerator" = false) (i2 : isAV v "Hash" = false) (i3 : isAV v "Array" = false)
-    (i4 : isAV v "StringIO" = false) :
+    (i4 : isAV v "StringIO" = false)
+    (i5 : isAV v "String" = false ∨ ∃ s, v = .str s := by first | exact .inl rfl | exact .inr ⟨_, rfl⟩) :
     NextOkNil ms h a := by
   intro k c st hh
   subst hh
@@ -239,7 +241,16 @@ theorem plain_nextOkNil {ms : Methods} {a : Nat} {v : Value} {fs : List (String 
   have r2 : ("Hash" ∈ reservedClassNames) = True := by simp; decide
   have r3 : ("Array" ∈ reservedClassNames) = True := by simp; decide
   have r4 : ("StringIO" ∈ reservedClassNames) = True := by simp; decide
-  simp [r1, r2, r3, r4, i1, i2, i3, i4]
+  have r5 : ("String" ∈ reservedClassNames) = True := by simp; decide
+  rcases i5 with i5 | ⟨s, rfl⟩
+  · simp [r1, r2, r3, r4, r5, i1, i2, i3, i4, i5]
+  · have i5 : isAV (.str s) "String" = true := by rfl
+    have hmut : ∀ inv st1, primSendO c.mode inv (.str s) "%mut" [] st1 = (.ok (.bool false), st1) := by
+      intro inv st1
+      have hb : isBuiltinMethod "String" "%mut" = true := by decide
+      simp [primSendO, Value.className, hb, evalSend, evalSendMore, strQueryNames, strMiscNames, strMiscSend, liftE]
+    simp [r1, r2, r3, r4, r5, i1, i2, i3, i4, i5, enumrStrNextOkE, hmut, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf,
+      hrecv, List.lookup, denoteArgs_nil, dispatch, dispatchO, strMiscSend]
 
 theorem builtinEnumTarget_intTimes :
     builtinEnumTarget? "Integer#times" = some (enumrMakerM "Integer" ("times", "times", false), false) := by
