@@ -11,7 +11,9 @@ docs/decisions/2026-12-22-class-values.md
 
 ## 主張の変更
 
-変えていない。
+- `TallyGroupLemmas.lean` の `tallyBodyE_eq`（`tally` の本体の書き下し）: `tally(h)` を意味論に足したので、引数があるときの枝が
+  `outOfModelE "Enumerable#tally with a Hash"` から `tallyIntoE`（`h` に数を足して返す）に変わった。前の主張は新しい意味論では成り立たないので、
+  系としては残らない。引数なしの `tally` の定理（`arr_tally_eql_call`・`range_tally_call`・`enum_tally_mw_call`）の主張は変えていない
 
 ## 意味論の範囲
 
