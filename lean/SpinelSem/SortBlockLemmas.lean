@@ -326,7 +326,7 @@ theorem dispatch_int_cmp (call : Callee) (n m : Int) (c : Ctx) (st : St) :
   have hb : isBuiltinMethod (Value.int n).className "<=>" = false := by simp only [Value.className]; decide
   simp [dispatch, dispatchO, primSendO, hb, spaceshipL, spaceship, h, liftE]
 
-instance : EnumBuiltin "Array" "sort" true := ⟨by decide, by decide⟩
+instance instEnumBuiltinArraySortBlock : EnumBuiltin "Array" "sort" true := ⟨by decide, by decide⟩
 
 /-- **Spinel モードの `xs.sort { |x, y| ... }` の呼び出し**: 並べた列を持つ新しい配列をヒープの末尾に作り、`xs` は変えない。 -/
 theorem sendBlock_arr_sort_spinel {call : Callee} {blk : Block} {ctx : Ctx} {st : St} {a : Nat} {xs : List Value}
