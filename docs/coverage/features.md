@@ -7,7 +7,7 @@
 | | 割合 | | 🟢 | 🟡 | 🔴 | ⚪ |
 | --- | ---: | --- | ---: | ---: | ---: | ---: |
 | 文法要素 | 90.8% | `█████████░` | 77 | 0 | 8 | 2 |
-| クラスとメソッド | 95.5% | `██████████` | 1218 | 14 | 58 | 110 |
+| クラスとメソッド | 95.8% | `██████████` | 1221 | 14 | 54 | 111 |
 
 ## 文法要素
 
@@ -214,7 +214,7 @@
 | Kernel | 94.1% | `█████████░` | 8 | 1 | 0 | 0 |
 | Enumerator | 97.9% | `██████████` | 65 | 1 | 1 | 3 |
 | Struct | 99.0% | `██████████` | 71 | 1 | 0 | 1 |
-| Exception | 63.6% | `██████░░░░` | 6 | 0 | 4 | 1 |
+| Exception | 90.9% | `█████████░` | 9 | 0 | 1 | 1 |
 | Regexp | 100.0% | `██████████` | 17 | 0 | 0 | 0 |
 | MatchData | 100.0% | `██████████` | 24 | 0 | 0 | 1 |
 | Complex | 86.1% | `█████████░` | 31 | 0 | 5 | 7 |
@@ -228,7 +228,7 @@
 | Queue | 100.0% | `██████████` | 8 | 0 | 0 | 6 |
 | ConditionVariable | — | `░░░░░░░░░░` | 0 | 0 | 0 | 4 |
 | Fiber | 0.0% | `░░░░░░░░░░` | 0 | 0 | 2 | 8 |
-| Thread | 0.0% | `░░░░░░░░░░` | 0 | 0 | 10 | 22 |
+| Thread | 0.0% | `░░░░░░░░░░` | 0 | 0 | 9 | 23 |
 
 <details><summary><b>Integer</b> 100.0% <code>██████████</code></summary>
 
@@ -1180,14 +1180,14 @@
 
 </details>
 
-<details><summary><b>Exception</b> 63.6% <code>██████░░░░</code></summary>
+<details><summary><b>Exception</b> 90.9% <code>█████████░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
 | `==` | 🟢 済 | 1 / 1 |  |
-| `backtrace` | 🔴 未 | 0 / 1 | `p(x.backtrace)` 組み込みメソッド `backtrace` は spinelean の Ruby にありません |
-| `backtrace_locations` | 🔴 未 | 0 / 1 | `p(x.backtrace_locations)` 組み込みメソッド `backtrace_locations` は spinelean の Ruby にありません |
-| `cause` | 🔴 未 | 0 / 1 | `p(x.cause)` 組み込みメソッド `cause` は spinelean の Ruby にありません |
+| `backtrace` | 🟢 済 | 1 / 1 |  |
+| `backtrace_locations` | 🟢 済 | 1 / 1 |  |
+| `cause` | 🟢 済 | 1 / 1 |  |
 | `detailed_message` | 🟢 済 | 1 / 1 |  |
 | `exception` | 🟢 済 | 2 / 2 |  |
 | `full_message` | 🔴 未 | 0 / 1 | `p(x.full_message)` 組み込みメソッド `full_message` は spinelean の Ruby にありません |
@@ -1813,7 +1813,7 @@
 | `report_on_exception=` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `run` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `set_trace_func` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `status` | 🔴 未 | 0 / 1 | `p(x.status)` block on a constant |
+| `status` | ⚪ Spinel で動かず | 0 / 0 | `p(x.status)` Spinel: 出力が CRuby と違う |
 | `stop?` | 🔴 未 | 0 / 1 | `p(x.stop?)` block on a constant |
 | `terminate` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `thread_variable?` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
