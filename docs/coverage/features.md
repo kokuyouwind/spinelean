@@ -7,7 +7,7 @@
 | | 割合 | | 🟢 | 🟡 | 🔴 | ⚪ |
 | --- | ---: | --- | ---: | ---: | ---: | ---: |
 | 文法要素 | 90.8% | `█████████░` | 77 | 0 | 8 | 2 |
-| クラスとメソッド | 95.1% | `██████████` | 1212 | 20 | 56 | 112 |
+| クラスとメソッド | 95.2% | `██████████` | 1215 | 20 | 55 | 110 |
 
 ## 文法要素
 
@@ -210,11 +210,11 @@
 | Range | 97.3% | `██████████` | 73 | 1 | 1 | 0 |
 | NilClass | 100.0% | `██████████` | 15 | 0 | 0 | 1 |
 | TrueClass | 100.0% | `██████████` | 6 | 0 | 0 | 1 |
-| Proc | 100.0% | `██████████` | 13 | 0 | 0 | 4 |
+| Proc | 94.4% | `█████████░` | 13 | 0 | 1 | 3 |
 | Kernel | 94.1% | `█████████░` | 8 | 1 | 0 | 0 |
 | Enumerator | 97.9% | `██████████` | 65 | 1 | 1 | 3 |
 | Struct | 99.0% | `██████████` | 71 | 1 | 0 | 1 |
-| Exception | 63.6% | `██████░░░░` | 6 | 0 | 4 | 1 |
+| Exception | 90.9% | `█████████░` | 9 | 0 | 1 | 1 |
 | Regexp | 100.0% | `██████████` | 17 | 0 | 0 | 0 |
 | MatchData | 100.0% | `██████████` | 24 | 0 | 0 | 1 |
 | Complex | 86.1% | `█████████░` | 31 | 0 | 5 | 7 |
@@ -228,7 +228,7 @@
 | Queue | 100.0% | `██████████` | 8 | 0 | 0 | 6 |
 | ConditionVariable | — | `░░░░░░░░░░` | 0 | 0 | 0 | 4 |
 | Fiber | 0.0% | `░░░░░░░░░░` | 0 | 0 | 2 | 8 |
-| Thread | 0.0% | `░░░░░░░░░░` | 0 | 0 | 9 | 23 |
+| Thread | 0.0% | `░░░░░░░░░░` | 0 | 0 | 10 | 22 |
 
 <details><summary><b>Integer</b> 100.0% <code>██████████</code></summary>
 
@@ -983,7 +983,7 @@
 
 </details>
 
-<details><summary><b>Proc</b> 100.0% <code>██████████</code></summary>
+<details><summary><b>Proc</b> 94.4% <code>█████████░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -997,7 +997,7 @@
 | `lambda?` | 🟢 済 | 1 / 1 |  |
 | `parameters` | 🟢 済 | 1 / 1 |  |
 | `ruby2_keywords` | ⚪ Spinel で動かず | 0 / 0 | `p((x.ruby2_keywords).call(1))` Spinel: コンパイルできない: spinel: 1 refusal, nothing written |
-| `source_location` | ⚪ Spinel で動かず | 0 / 0 | `p(x.source_location)` Spinel: 出力が CRuby と違う |
+| `source_location` | 🔴 未 | 0 / 1 | `p(x.source_location)` 組み込みメソッド `source_location` は spinelean の Ruby にありません |
 | `to_proc` | 🟢 済 | 1 / 1 |  |
 | `to_s` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `call` | 🟢 済 | 2 / 2 |  |
@@ -1180,14 +1180,14 @@
 
 </details>
 
-<details><summary><b>Exception</b> 63.6% <code>██████░░░░</code></summary>
+<details><summary><b>Exception</b> 90.9% <code>█████████░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
 | `==` | 🟢 済 | 1 / 1 |  |
-| `backtrace` | 🔴 未 | 0 / 1 | `p(x.backtrace)` 組み込みメソッド `backtrace` は spinelean の Ruby にありません |
-| `backtrace_locations` | 🔴 未 | 0 / 1 | `p(x.backtrace_locations)` 組み込みメソッド `backtrace_locations` は spinelean の Ruby にありません |
-| `cause` | 🔴 未 | 0 / 1 | `p(x.cause)` 組み込みメソッド `cause` は spinelean の Ruby にありません |
+| `backtrace` | 🟢 済 | 1 / 1 |  |
+| `backtrace_locations` | 🟢 済 | 1 / 1 |  |
+| `cause` | 🟢 済 | 1 / 1 |  |
 | `detailed_message` | 🟢 済 | 1 / 1 |  |
 | `exception` | 🟢 済 | 2 / 2 |  |
 | `full_message` | 🔴 未 | 0 / 1 | `p(x.full_message)` 組み込みメソッド `full_message` は spinelean の Ruby にありません |
@@ -1796,7 +1796,7 @@
 | `abort_on_exception` | 🔴 未 | 0 / 1 | `p(x.abort_on_exception)` block on a constant |
 | `abort_on_exception=` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `add_trace_func` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `alive?` | ⚪ Spinel で動かず | 0 / 0 | `p(x.alive?)` Spinel: 出力が CRuby と違う |
+| `alive?` | 🔴 未 | 0 / 1 | `p(x.alive?)` block on a constant |
 | `fetch` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `group` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `inspect` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
