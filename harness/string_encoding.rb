@@ -308,7 +308,7 @@ class StringEncoding
     when Prism::ConstantPathNode
       # `Math::PI` などの数・`Encoding::X`・このファイルのモジュールの定数
       parent = node.parent.is_a?(Prism::ConstantReadNode) ? node.parent.name : nil
-      %i[Math Float Integer Encoding].include?(parent) ? U : (@consts.include?(parent) ? named([:const, node.name]) : X)
+      %i[Math Float Integer Encoding].include?(parent) ? U : (own_const?(parent, node.name) ? named([:const, node.name]) : X)
     when Prism::IfNode, Prism::UnlessNode
       visit(node.predicate)
       other = node.is_a?(Prism::IfNode) ? node.subsequent : node.else_clause
@@ -501,6 +501,11 @@ class StringEncoding
     Label.new(known ? :u : :m, :str)
   end
 
+  # `Q::NAME` がこのファイルで代入した定数か（`class File` を開いたファイルの `File::SEPARATOR` は組み込みの値）
+  def own_const?(parent, name)
+    @consts.include?(parent) && @consts.include?(name) && !CoreMethods::CLASSES.include?(parent.to_s)
+  end
+
   def class_name?(node) = node.is_a?(Prism::ConstantReadNode) && !@value_consts.include?(node.name)
 
   # `Class.new { }`・`Module.new { }`
@@ -584,7 +589,8 @@ class StringEncoding
     c = node.receiver.name
     if @consts.include?(c)
       flow(joins(args)) if @records.include?(c) && !args.empty?
-      return own_call(node, args)
+      # `Foo.name` のような、クラスが初めから持つメソッドは US-ASCII の String を返しうる
+      return own_call(node, args) if record_name?(name) || %w[new []].include?(name) || !core_name?(name)
     end
 
     case [c, name]

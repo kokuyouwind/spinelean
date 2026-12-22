@@ -361,3 +361,16 @@ end
 q = Pusher2.new
 q.push(1)
 puts q.first_enc
+# ---
+class Label3; end
+nm = Label3.name
+puts nm.encoding, Label3.to_s.encoding
+# ---
+module Q4
+  SEPARATOR = +"::"
+end
+class File
+  def self.twice(x) = [x, x]
+end
+sp = File::SEPARATOR
+puts sp.encoding, Q4::SEPARATOR.encoding
