@@ -35,7 +35,7 @@ def rnMs : Methods := [ReverseEachNextSpec.«read_after_pop»]
 theorem rnMs_free : EnumrFree rnMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem rnMs_nodef (f : String) (hf : f ∈ ["Array#reverse_each&", "Array#reverse_each"]) : NoDef rnMs f := by
   simp only [List.mem_cons, List.mem_nil_iff, or_false] at hf

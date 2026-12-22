@@ -47,7 +47,7 @@ def scrMs : Methods := [SliceConsRaise.«slice_wi_raise», SliceConsRaise.«rev_
 theorem scrMs_free : EnumrFree scrMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem scrMs_nodef (f : String)
     (hf : f ∈ ["Enumerator#each_slice&", "Enumerator#each_cons&", "Enumerator#reverse_each&", "Enumerator#with_index&",

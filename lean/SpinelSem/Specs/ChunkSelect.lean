@@ -43,7 +43,7 @@ def csMs : Methods := [ChunkSelect.«long_runs», ChunkSelect.«odd_runs», Chun
 theorem csMs_free : EnumrFree csMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem csMs_nodef (f : String) (hf : f ∈ ["Enumerator#select&", "Enumerator#reject&", "Enumerator#to_a",
     "Enumerator#%each_pack&", "Array#%chunk_y&", "Array#%chunk_p&", "Array#%chunk_e", procCallName]) : NoDef csMs f := by

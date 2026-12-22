@@ -37,7 +37,7 @@ def hbrMs : Methods := [HashEwoBreakRestore.«map_then_add», HashEwoBreakRestor
 theorem hbrMs_free : EnumrFree hbrMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem hbrMs_nodef (f : String)
     (hf : f ∈ ["Enumerator#count&", "Enumerator#map&", "Hash#each_with_object", "Hash#each_with_object&",

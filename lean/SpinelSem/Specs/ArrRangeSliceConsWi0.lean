@@ -47,7 +47,7 @@ def wi0Ms : Methods := [ArrRangeSliceConsWi0.«arr_cons_wi_any», ArrRangeSliceC
 theorem wi0Ms_free : EnumrFree wi0Ms := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem wi0Ms_nodef (f : String)
     (hf : f ∈ ["Array#each_cons", "Array#each_slice", "Range#each_cons", "Range#each_slice", "Array#each_cons&",

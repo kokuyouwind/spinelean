@@ -112,7 +112,7 @@ theorem turn_back_call (k b : Nat) (xs : List Value) (n : Int) (c : Ctx) (st : S
 theorem srMs_free : EnumrFree srMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem srMs_nodef (f : String) (hf : f ∈ ["Enumerator#map&", "Enumerator#%each_pack&", "Array#%chunk_while_y&",
     "Array#%chunk_while_p&", "Array#%chunk_while_e", procCallName]) : NoDef srMs f := by

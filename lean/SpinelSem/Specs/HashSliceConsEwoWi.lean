@@ -45,7 +45,7 @@ def hwMs : Methods := [HashSliceConsEwoWi.«hash_slice_wi_collect», HashSliceCo
 theorem hwMs_free : EnumrFree hwMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem hwMs_nodef (f : String)
     (hf : f ∈ ["Hash#each_slice", "Hash#each_cons", "Hash#each_slice&", "Hash#each_cons&",

@@ -46,7 +46,7 @@ def rerMs : Methods := [RevEwiRaise.«rev_ewi_raise», RevEwiRaise.«times_ewi_r
 theorem rerMs_free : EnumrFree rerMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem rerMs_nodef (f : String)
     (hf : f ∈ ["Enumerator#each_with_index&", "Enumerator#reverse_each&", "Enumerator#reverse_each", "Range#each",

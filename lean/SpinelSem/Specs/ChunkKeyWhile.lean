@@ -49,7 +49,7 @@ def ckwMs : Methods := [ChunkKeyWhile.«head_pos_runs», ChunkKeyWhile.«after_p
 theorem ckwMs_free : EnumrFree ckwMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem ckwMs_nodef (f : String) (hf : f ∈ ["Enumerator#take_while&", "Enumerator#drop_while&", "Enumerator#partition&",
     "Enumerator#%each_pack&", "Array#%chunk_y&", "Array#%chunk_p&", "Array#%chunk_e", procCallName]) : NoDef ckwMs f := by

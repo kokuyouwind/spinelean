@@ -44,14 +44,14 @@ def rdMs : Methods := [RevDeepSlice.«rev2_slice_raise», RevDeepSlice.«rev2_co
 theorem rdMs_free : EnumrFree rdMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem rdMs_nodef (f : String)
     (hf : f ∈ ["Enumerator#each_slice&", "Enumerator#each_cons&", "Enumerator#reverse_each&", "Enumerator#%each_pack&",
       "Enumerator#reverse_each", "Range#each", "Integer#times"]) :
     NoDef rdMs f := by
   simp only [List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 /-- **`rev2_slice_raise` の仕様**: Range `lo..hi` の要素の数を `L` とすると、`rev2_slice_raise(lo, hi, k, m)` は `min L (m.toNat * k)` を
 返す（要素を前から `k` 個ずつに区切り、最初の `m` 個の区切りの長さを足す）。出力は変えない。前提は、`0 < k < 2^62`、要素の数が

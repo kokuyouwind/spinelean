@@ -3323,10 +3323,10 @@ module SpinelAst
        (node.receiver.is_a?(Prism::StringNode) || node.receiver.is_a?(Prism::InterpolatedStringNode))
       return { t: "send", recv: recv, name: "%format", args: args[0][:elems] }
     end
-    # Range のリテラル % 幅（`(1..10) % 3`）は `(1..10).step(3)` と同じ形に読む（Range#% は step の別名。
-    # 二項演算はヒープを持たないので、左辺が Range だとわかっているときだけ。ほかの `r % s` は二項演算のまま）
+    # Range のリテラル % 幅（`(1..10) % 3`）は内部の名前 `%range_mod` に読む（Range#% は step の別名で、inspect だけが
+    # `((1..10).%(3))` と違う。二項演算はヒープを持たないので、左辺が Range だとわかっているときだけ。ほかの `r % s` は二項演算のまま）
     if name == "%" && args.size == 1 && range_literal?(node.receiver)
-      return { t: "send", recv: recv, name: "step", args: args }
+      return { t: "send", recv: recv, name: "%range_mod", args: args }
     end
     if BINOPS.include?(name) && args.size == 1
       binop_node(name, recv, args[0])

@@ -260,7 +260,11 @@ theorem enumr_aseq_pack_stops {W : Nat → Prop} {ms : Methods} {k a w : Nat}
 /-! ## ArithmeticSequence を作る -/
 
 theorem builtinEnumTarget_intStep :
-    builtinEnumTarget? "Integer#step" = some (enumMethod "Integer" "step" [cmpA, cmpB] [enumOptU, .int 1] aseqNumMakeE, false) := by
+    builtinEnumTarget? "Integer#step" = some (enumMethod "Integer" "step" [cmpA, cmpB] [enumOptU, aseqOptStep] aseqNumMakeE, false) := by
+  with_unfolding_all rfl
+
+theorem builtinEnumTarget_aseqForm :
+    builtinEnumTarget? "Enumerator#%aseq_form" = some (enumMethod "Enumerator" aseqFormName [cmpA] [] aseqFormE, false) := by
   with_unfolding_all rfl
 
 /-- `a.step(b, s)`（ブロックなし。Integer の `a`・`b`・`s`、`s ≠ 0`）は、ヒープの末尾に内部の配列 `[a, a, b, s, false]` と、
@@ -292,9 +296,58 @@ theorem int_step_aseq {ms : Methods} {k : Nat} {a b s : Int} {c : Ctx} {st : St}
     enumE3, Env.set, List.filter, fieldsGet, St.setHeap, denoteArgs_nil, enumrArg, enumrMeth, enumrRecv, Env.lookup]
   -- 終わりが nil かどうか（`aseqNumMakeE`）
   simp [show isAVH st.heap (Value.int b) "NilClass" = false from rfl]
-  refine ⟨[("@%arg", Value.nil), ("@%meth", Value.sym aseqName), ("@%recv", Value.ref "Array" st.heap.length)],
+  obtain ⟨h7, h8, h9⟩ := hms "Enumerator#%aseq_form" (by decide)
+  have hpr3 : aseqFormE.hasProcRet = false := by decide
+  simp [aseqNumFormE, denote, rubym, var, Env.lookup, List.lookup, enumU, enumV, Value.truthy, aseqFormName, table_succ, invokeO,
+    methodKey, h7, h8, h9, procCallName, builtinEnumTarget_aseqForm, invokeBuiltinO, invokeDefO, enumMethod, hpr3, withHomeO_false]
+  simp [aseqFormE, aseqP, denote, rubym, ivar, ivarO, ivarSet, ivarSetO, curRef, selfVal, evalSelf, liftE, List.lookup, selfKey,
+    fieldsGet, Env.lookup, Env.set, St.setHeap, enumrMeth, aseqFormIvar, cmpA, var, catchRetO, ctorKey, bindO]
+  refine ⟨[("@%form", Value.sym "step:es"), ("@%arg", Value.nil), ("@%meth", Value.sym aseqName), ("@%recv", Value.ref "Array" st.heap.length)],
     by simp [fieldsGet], ?_, ?_, ?_, .inr ⟨rfl, ?_⟩, ?_, ?_⟩ <;>
     simp [Env.lookup, List.lookup, enumrRecv, enumrMeth, enumrArg, enumrPos, enumrDone, enumrHasPeek, Value.truthy]
+
+/-! ## ArithmeticSequence の書き方の印（`%aseq_form`。docs/decisions/2026-12-21-aseq-inspect.md） -/
+
+/-- **書き方の印を残す**: ArithmeticSequence（番地 `a`）の `%aseq_form(t)` は自分を返し、フィールドの `@%form` を `t` にする。 -/
+theorem dispatch_aseq_form {ms : Methods} {k a : Nat} {fs : List (String × Value)} {t : String} {c : Ctx} {st : St}
+    (hms : EnumrFree ms) (hf : fieldsGet st.heap a = some fs) (hm : Env.lookup fs enumrMeth = .sym aseqName) :
+    dispatch (table ms (k + 1)) (.ref "Enumerator" a) aseqFormName [.sym t] c st =
+      (.ok (.ref "Enumerator" a), st.setHeap a (.fields (Env.set fs aseqFormIvar (.sym t)))) := by
+  obtain ⟨h7, h8, h9⟩ := hms "Enumerator#%aseq_form" (by decide)
+  have hpr3 : aseqFormE.hasProcRet = false := by decide
+  have hm' : List.lookup "@%meth" fs = some (.sym aseqName) := by
+    simp only [Env.lookup, enumrMeth] at hm
+    split at hm <;> simp_all
+  simp [dispatch, dispatchO, aseqFormName, table_succ, invokeO, methodKey, h7, h8, h9, procCallName, builtinEnumTarget_aseqForm,
+    invokeBuiltinO, invokeDefO, enumMethod, hpr3, withHomeO_false]
+  simp [aseqFormE, aseqP, denote, rubym, ivar, ivarO, ivarSet, ivarSetO, curRef, selfVal, evalSelf, liftE, List.lookup, selfKey,
+    Env.lookup, Env.set, St.setHeap, enumrMeth, aseqFormIvar, cmpA, var, catchRetO, bindO, allocName, ctorKey, binop]
+  simp [hf, hm', evalBinOp, Value.truthy, binopO, eqH, Value.isStrRef, liftE, List.lookup, St.setHeap, Env.set, Env.lookup]
+
+
+/-- 印を残しても、Enumerator の状態（`EnumSt`）は変わらない。 -/
+theorem enumSt_aseq_form {h : Heap} {a : Nat} {r m g : Value} {i : Nat} {pk : Option Value} {fs : List (String × Value)}
+    {t : String} (hf : fieldsGet h a = some fs) (hE : EnumSt h a r m g i pk) :
+    EnumSt (h.set a (.fields (Env.set fs aseqFormIvar (.sym t)))) a r m g i pk := by
+  obtain ⟨fs', hf', h1, h2, h3, h4, h5, h6⟩ := hE
+  rw [hf] at hf'
+  cases hf'
+  have ha : a < h.length := by
+    unfold fieldsGet at hf
+    cases hh : h[a]? with
+    | none => simp [hh] at hf
+    | some o => exact (List.getElem?_eq_some_iff.1 hh).1
+  have hl : ∀ y, y ≠ aseqFormIvar → Env.lookup (Env.set fs aseqFormIvar (.sym t)) y = Env.lookup fs y :=
+    fun y hy => Env.lookup_set_of_ne fs _ hy
+  refine ⟨Env.set fs aseqFormIvar (.sym t), by simp [fieldsGet, ha], ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · rw [hl _ (by decide)]; exact h1
+  · rw [hl _ (by decide)]; exact h2
+  · rw [hl _ (by decide)]; exact h3
+  · rw [hl _ (by decide)]; exact h4
+  · rw [hl _ (by decide)]; exact h5
+  · cases pk with
+    | none => rw [hl _ (by decide)]; exact h6
+    | some v => rw [hl _ (by decide), hl _ (by decide)]; exact h6
 
 /-! ## ArithmeticSequence の `to_a`・`map` -/
 

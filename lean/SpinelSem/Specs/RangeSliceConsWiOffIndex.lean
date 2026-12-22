@@ -40,7 +40,7 @@ def wfiMs : Methods := [RangeSliceConsWiOffIndex.«range_cons_wio_index», Range
 theorem wfiMs_free : EnumrFree wfiMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem wfiMs_nodef (f : String)
     (hf : f ∈ ["Range#each_cons", "Range#each_slice", "Range#each_cons&", "Range#each_slice&", "Enumerator#with_index",

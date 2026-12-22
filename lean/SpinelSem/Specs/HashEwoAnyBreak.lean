@@ -38,7 +38,7 @@ def hebMs : Methods := [HashEwoAnyBreak.«any_break_add»]
 theorem hebMs_free : EnumrFree hebMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem hebMs_nodef (f : String)
     (hf : f ∈ ["Enumerator#any?&", "Hash#each_with_object", "Hash#each_with_object&", "Enumerator#%each_pack&"]) :

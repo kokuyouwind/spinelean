@@ -36,7 +36,7 @@ def rwsMs : Methods := [RevWiRevSrc.«rev_wi_rev_down», RevWiRevSrc.«range_rev
 theorem rwsMs_free : EnumrFree rwsMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem rwsMs_nodef (f : String)
     (hf : f ∈ ["Range#each", "Enumerator#reverse_each", "Enumerator#with_index", "Enumerator#with_index&",

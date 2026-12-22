@@ -46,7 +46,7 @@ def seMs : Methods := [SliceEach.«count_equal_runs», SliceEach.«total_slice_s
 theorem seMs_free : EnumrFree seMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem seMs_nodef (inv : Bool) : NoDef seMs "Enumerator#each&" ∧ NoDef seMs (blockName (methodKey "Array" (sliceYName inv))) ∧
     NoDef seMs (blockName (methodKey "Array" (slicePName inv))) ∧ NoDef seMs (methodKey "Array" (sliceEName inv)) ∧

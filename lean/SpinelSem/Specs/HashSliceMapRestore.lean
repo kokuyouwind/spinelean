@@ -36,7 +36,7 @@ def hsmMs : Methods := [HashSliceMapRestore.«slice_map_raise_add», HashSliceMa
 theorem hsmMs_free : EnumrFree hsmMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem hsmMs_nodef (f : String)
     (hf : f ∈ ["Enumerator#map&", "Hash#each_slice", "Hash#each_slice&", "Hash#each_cons", "Hash#each_cons&",

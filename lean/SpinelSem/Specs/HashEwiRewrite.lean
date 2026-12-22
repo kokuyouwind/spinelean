@@ -51,7 +51,7 @@ def hewrMs : Methods := [HashEwiRewrite.«cycle_ewi_count», HashEwiRewrite.«cy
 theorem hewrMs_free : EnumrFree hewrMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem hewrMs_nodef (f : String)
     (hf : f ∈ ["Enumerator#count&", "Enumerator#find_index&", "Enumerator#find&", "Enumerator#any?&", "Enumerator#with_index", "Enumerator#each_with_index",

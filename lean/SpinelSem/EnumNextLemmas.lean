@@ -42,7 +42,7 @@ theorem dispatchO_exc_result (mode : IntMode) (inv : String → List Value → S
 /-- Enumerator の外部イテレータが内部で呼ぶ名前（メソッド表にあると、組み込みの本体より先に見つかる）。 -/
 def enumrNextNames : List String :=
   ["Enumerator#next", "Enumerator#peek", "Enumerator#%next_ok", "Enumerator#%each_pack&", "Enumerator#%each_pack",
-   "Array#each", "Enumerator#initialize"]
+   "Array#each", "Enumerator#initialize", "Enumerator#%aseq_form"]
 
 /-- メソッド表 `ms` が、`enumrNextNames` の名前を定義していない（ファイルで `class Enumerator` を開いていない）。具体的な表なら `rfl` で示せる。 -/
 def EnumrFree (ms : Methods) : Prop :=

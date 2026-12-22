@@ -39,7 +39,7 @@ def hetMs : Methods := [HashEwoTwo.«hash_ewo_count», HashEwoTwo.«hash_ewo_uni
 theorem hetMs_free : EnumrFree hetMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem hetMs_nodef (f : String)
     (hf : f ∈ ["Enumerator#count&", "Enumerator#uniq&", "Enumerator#select&", "Hash#each_with_object",

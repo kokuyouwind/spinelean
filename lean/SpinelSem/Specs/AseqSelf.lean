@@ -40,14 +40,14 @@ def asMs : Methods := [AseqSelf.«aseq_sq», AseqSelf.«aseq_pos_by_next», Aseq
 theorem asMs_free : EnumrFree asMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem asMs_nodef (f : String)
     (hf : f ∈ ["Enumerator#map&", "Enumerator#select&", "Enumerator#reject&", "Enumerator#filter_map&", "Integer#step",
       "Array#%aseq_y&", "Range#step"]) :
     NoDef asMs f := by
   simp only [List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 /-- `a.step(b, s)` が渡す整数の列（`stepVals a b false s` の中身）。 -/
 def sv (a b s : Int) : List Int := (List.range (aseqIntSize a b s false).toNat).map (fun i : Nat => a + i * s)

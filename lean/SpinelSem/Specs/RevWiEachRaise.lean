@@ -42,7 +42,7 @@ def rweMs : Methods := [RevWiEachRaise.«rev_weach», RevWiEachRaise.«range_rev
 theorem rweMs_free : EnumrFree rweMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem rweMs_nodef (f : String)
     (hf : f ∈ ["Enumerator#each&", "Enumerator#%with_index_each&", "Enumerator#%each_pack&", "Enumerator#reverse_each&",

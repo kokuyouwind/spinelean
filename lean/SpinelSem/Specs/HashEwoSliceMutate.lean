@@ -41,7 +41,7 @@ def hmMs : Methods := [HashEwoSliceMutate.«hash_ewo_slice_last_any», HashEwoSl
 theorem hmMs_free : EnumrFree hmMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem hmMs_nodef (f : String)
     (hf : f ∈ ["Hash#each_with_object", "Hash#each_with_object&", "Enumerator#each_slice", "Enumerator#each_slice&",

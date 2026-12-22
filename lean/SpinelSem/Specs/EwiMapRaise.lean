@@ -39,7 +39,7 @@ def emrMs : Methods := [EwiMapRaise.«ewi_prefix», EwiMapRaise.«range_ewi_pref
 theorem emrMs_free : EnumrFree emrMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem emrMs_nodef (f : String)
     (hf : f ∈ ["Enumerator#map&", "Array#each_with_index", "Range#each_with_index"]) : NoDef emrMs f := by

@@ -239,7 +239,7 @@ theorem countdown_call (k : Nat) (K : Nat) (c : Ctx) (st : St) (hK : Fits c.mode
 theorem mmMs_free : EnumrFree mmMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem mmMs_nodef (f : String) (hf : f ∈ ["Array#map", "Enumerator#with_index&"]) : NoDef mmMs f := by
   simp only [List.mem_cons, List.mem_nil_iff, or_false] at hf

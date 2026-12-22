@@ -41,7 +41,7 @@ def hhMs : Methods := [HashEwoHashMemo.«hash_copy_until», HashEwoHashMemo.«ha
 theorem hhMs_free : EnumrFree hhMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem hhMs_nodef (f : String)
     (hf : f ∈ ["Hash#each_with_object", "Hash#each_with_object&", "Enumerator#any?&", "Enumerator#count&",

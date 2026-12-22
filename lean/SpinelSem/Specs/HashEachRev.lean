@@ -35,7 +35,7 @@ def herMs : Methods := [HashEachRev.«hash_last_over»]
 theorem herMs_free : EnumrFree herMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem herMs_nodef (f : String)
     (hf : f ∈ ["Hash#each", "Enumerator#reverse_each&", "Enumerator#%each_pack&"]) : NoDef herMs f := by

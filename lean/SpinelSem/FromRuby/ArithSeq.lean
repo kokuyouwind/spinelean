@@ -34,7 +34,7 @@ def «range_step_sum» : MethodDef where
 def «tenfold» : MethodDef where
   name := "tenfold"
   params := ["a", "b", "s"]
-  body := (.sendBlock (.send (.range (.var "a") (.var "b") false) "step" [(.var "s")]) "map" [] ["x"] ["x"] (.binop .mul (.var "x") (.int 10)))
+  body := (.sendBlock (.send (.range (.var "a") (.var "b") false) "%range_mod" [(.var "s")]) "map" [] ["x"] ["x"] (.binop .mul (.var "x") (.int 10)))
 
 /-- `def tail_of(a, b, s, k)` -/
 def «tail_of» : MethodDef where
@@ -122,7 +122,7 @@ theorem «range_step_sum_eq» (call : Callee) : denote call ArithSeq.«range_ste
 
 /-- `def tenfold(a, b, s)` を翻訳した Lean のコード（引数はローカル変数 `a`, `b`, `s`）。 -/
 def «tenfold» (call : Callee) : RubyM Value := do
-  sendBlock call (← dispatch call (← rangeM false (← var "a") (← var "b")) "step" [← var "s"]) "map" [] (blockM ["x"] ["x"] (do
+  sendBlock call (← dispatch call (← rangeM false (← var "a") (← var "b")) "%range_mod" [← var "s"]) "map" [] (blockM ["x"] ["x"] (do
     binop .mul (← var "x") (← lit 10)
   ))
 

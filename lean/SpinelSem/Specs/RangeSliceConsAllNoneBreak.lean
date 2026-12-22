@@ -40,14 +40,14 @@ def rscMs : Methods := [RangeSliceConsAllNoneBreak.«range_slice_all_ne», Range
 theorem rscMs_free : EnumrFree rscMs := by
   intro f hf
   simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem rscMs_nodef (f : String)
     (hf : f ∈ ["Enumerator#all?&", "Enumerator#none?&", "Range#each_slice", "Range#each_cons", "Range#each_slice&",
       "Range#each_cons&", "Enumerator#%each_pack&"]) :
     NoDef rscMs f := by
   simp only [List.mem_cons, List.mem_nil_iff, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 /-- Range `lo..hi` を `K` 個ずつに区切った `j` 番目の区切りの先頭。 -/
 def sliceHead (lo : Int) (K j : Nat) : Int := lo + (j * K : Nat)
