@@ -4,7 +4,8 @@
 #
 # ASCII の短い中身の StringIO に、読む・書く・位置を動かす操作をランダムに並べ、値と最後の中身を出すプログラムを作り、
 # CRuby と意味論（CRuby モード）、Spinel と意味論（Spinel モード）を比べる。Spinel と CRuby で違うと分かっている操作
-# （閉じた後の読み書き・`truncate` で長くする・256 以上の `putc`・空の文字列の書き込み・引数なしの `StringIO.new`）は作らない。
+# （`truncate` で長くする・256 以上の `putc`・空の文字列の書き込み・引数なしの `StringIO.new`）は作らない。片側だけ閉じた StringIO への
+# 操作と、`gets` などの上限（docs/decisions/2026-12-22-stringio-close-sides.md）も混ぜ、IOError はメッセージを出して続ける。
 #
 # `--utf8` は中身と書くものに ASCII でない文字（UTF-8）を混ぜ、文字の途中の位置も作る（docs/decisions/2026-12-20-stringio-utf8.md）。
 # 書き込みは、前と後ろが文字の境目で切れるときだけ（ほかは中身が壊れた UTF-8 になり意味論の対象外なので、`ok_at` で飛ばす）。
@@ -40,12 +41,19 @@ sep = -> { ["\"\\n\"", "\"b\"", "\"ab\"", "nil", *(utf8 ? [lit.call("\u3042")] :
 # 書き込み（`ws` は順に書く String の式の並び）を、--utf8 では文字の境目で切れるときだけにする
 guard = ->(ws, call) { utf8 ? "(ok_at(x, #{ws.map { "(#{_1}).to_s.bytesize" }.join(", ")}) ? #{call} : :skip)" : call }
 # 文字で読む操作（--utf8 では、位置が文字の途中なら意味論の対象外なので `at_char` で飛ばす）
-READS = [0, 1, 2, 4, 6, 17, 18, 19, 20, 22, 24, 25, 26, 30, 31, 32].freeze
+READS = [0, 1, 2, 4, 6, 17, 18, 19, 20, 22, 24, 25, 26, 30, 31, 32, 34, 35, 36].freeze
+# 引数 `(limit)`・`(sep, limit)`
+lim = -> { [rng.rand(1..5).to_s, "#{sep.call}, #{[*1..5, -1, "nil"].sample(random: rng)}"].sample(random: rng) }
 # 押し戻し（`n` は押し戻すバイト数の式）を、--utf8 では押し戻した前と後ろが文字の境目のときだけにする
 unget = ->(n, call) { utf8 ? "(ok_unget(x, #{n}) ? #{call} : :skip)" : call }
 op = lambda do
   # 27 から後ろは ungetc・ungetbyte とブロックなしの each_*（docs/decisions/2026-12-21-stringio-unget-enumerator.md）
-  k = rng.rand(4).zero? ? rng.rand(27..32) : rng.rand(utf8 ? 27 : 22)
+  # 33 から後ろは docs/decisions/2026-12-22-stringio-close-sides.md
+  k = case rng.rand(8)
+    when 0, 1 then rng.rand(27..32)
+    when 2, 3 then rng.rand(33..37)
+    else rng.rand(utf8 ? 27 : 22)
+  end
   r = case k
     when 0 then "x.gets"
     when 1 then "x.gets(#{sep.call})"
@@ -84,7 +92,16 @@ op = lambda do
                 unget.call(w.start_with?("\"") ? "#{w}.bytesize" : "1", "x.ungetbyte(#{w})"))
     when 30 then ["x.each_char.map { |c| c.bytesize }", "x.each_char.with_index.to_a"].sample(random: rng)
     when 31 then "x.each_line(#{sep.call}).to_a"
-    else ["x.each_codepoint.to_a", "x.each_byte.to_a"].sample(random: rng)
+    when 32 then ["x.each_codepoint.to_a", "x.each_byte.to_a"].sample(random: rng)
+    when 33 then %w[x.close_read x.close_write x.closed? x.closed_read? x.closed_write?].sample(random: rng)
+    when 34 then "x.#{%w[gets readlines].sample(random: rng)}(#{lim.call})"
+    when 35 then (a = [sep.call, lim.call].sample(random: rng)
+                ["x.to_a(#{a})", "x.each_entry(#{a}).to_a", "x.each_with_index(#{a}).to_a", "x.reverse_each(#{a}).to_a",
+                 "x.each_line(#{a}) { |l| p l }.pos", "x.each_with_index(#{a}) { |l, i| p l; p i }.pos",
+                 "x.reverse_each(#{a}) { |l| p l }.pos", "x.to_h(#{a}) { |l| [l, l.bytesize] }"].sample(random: rng))
+    when 36 then "x.each_char { |c| x.close_read if c == \"b\" }.pos"
+    else (n = utf8 ? [0xe9, 0x3042, 0x1F600, 0x80, 0x7ff, 0x800, 0xffff, 0x10000].sample(random: rng) : rng.rand(97..99)
+          unget.call(n.chr(Encoding::UTF_8).bytesize.to_s, "x.ungetc(#{n})"))
   end
   utf8 && READS.include?(k) ? "(at_char(x) ? #{r} : :mid)" : r
 end
@@ -93,8 +110,10 @@ cases = Array.new(count) do
   ops = Array.new(rng.rand(2..7)) { op.call }
   ops.reject! { |o| o.include?("lineno =") } # Spinel に `lineno=` がない（NoMethodError）
   # binmode のあとは書き込みが意味論の対象外なので、最後の操作にだけ置く（ASCII でない中身を読むのも対象外なので --utf8 では置かない）
-  ops << "x.binmode.read" if !utf8 && rng.rand(5).zero?
-  "s = +#{lit.call(word.call(8))}\nx = StringIO.new(s)\n" + ops.map { |o| "p(#{o})\n" }.join + "p(s)\n"
+  # 書く側だけ閉じた後の binmode も意味論の対象外なので、`close_write` があれば置かない
+  ops << "x.binmode.read" if !utf8 && rng.rand(5).zero? && !ops.include?("x.close_write")
+  "s = +#{lit.call(word.call(8))}\nx = StringIO.new(s)\n" + 
+    ops.map { |o| "begin\n  p(#{o})\nrescue EOFError => e\n  puts \"EOFError: \" + e.message\nrescue IOError => e\n  puts \"IOError: \" + e.message\nend\n" }.join + "p(s)\n"
 end
 # 書く位置と、順に書いたそれぞれの後ろが、中身の終わりの後か文字の境目か（--utf8 の書き込みの前に呼ぶ）
 OK_AT = <<~RUBY
