@@ -115,6 +115,8 @@ class StringEncoding
                    .filter_map { |n| n.constant_path.name if n.constant_path.is_a?(Prism::ConstantReadNode) }.to_set
     @records = (nodes.grep(Prism::ConstantWriteNode).select { record?(_1.value) }.map(&:name) +
                 nodes.grep(Prism::ClassNode).select { record?(_1.superclass) }.filter_map { _1.constant_path.name if _1.constant_path.respond_to?(:name) }).to_set
+    # クラスやモジュールではなく、配列などの値かもしれない定数（`ROWS.map { }` は組み込みのメソッド）
+    @value_consts = nodes.grep(Prism::ConstantWriteNode).reject { |w| record?(w.value) || class_new?(w.value) }.map(&:name).to_set
     @opens_builtin = @consts.any? { CoreMethods::CLASSES.include?(_1.to_s) }
     # Symbol の `[]`・`slice` は US-ASCII の String を返すので、Symbol の値がありうるプログラムの `x[i]` は何も言わない
     keys = calls.select { |c| %i[[] attr_reader attr_writer attr_accessor private public inject reduce].include?(c.name) || record?(c) }
@@ -150,9 +152,13 @@ class StringEncoding
 
   private
 
-  def descendants(node, acc = [])
-    acc << node
-    node.compact_child_nodes.each { descendants(_1, acc) }
+  def descendants(node)
+    acc = []
+    stack = [node]
+    while (n = stack.pop)
+      acc << n
+      stack.concat(n.compact_child_nodes.reverse)
+    end
     acc
   end
 
@@ -349,7 +355,9 @@ class StringEncoding
       named([:block, @method])
     when Prism::SuperNode
       l = joins((node.arguments&.arguments || []).map { visit(_1) })
-      @method ? put([:arg, @method], l) : flow(l)
+      # 親は組み込みのクラスかもしれない（Array の `push`、Struct の `initialize` など）
+      flow(l)
+      put(arg_key(@method), l) if @method
       visit_block(node.block, base) { flow(_1) } if node.block.is_a?(Prism::BlockNode)
       X
     when Prism::ForwardingSuperNode, Prism::NumberedReferenceReadNode, Prism::BackReferenceReadNode, Prism::GlobalVariableReadNode,
@@ -405,7 +413,7 @@ class StringEncoding
     @method = node.name.to_s
     scoped(node) do
       # `$stdout = obj` のあとの puts は、自分の `write` に US-ASCII の改行を渡す
-      parameters(node.parameters, @method == "write" ? X : named([:arg, @method]))
+      parameters(node.parameters, @method == "write" ? X : named(arg_key(@method)))
       returns(visit(node.body))
     end
     visit(node.receiver) if node.receiver
@@ -493,6 +501,13 @@ class StringEncoding
     Label.new(known ? :u : :m, :str)
   end
 
+  def class_name?(node) = node.is_a?(Prism::ConstantReadNode) && !@value_consts.include?(node.name)
+
+  # `Class.new { }`・`Module.new { }`
+  def class_new?(node)
+    node.is_a?(Prism::CallNode) && node.name == :new && node.receiver.is_a?(Prism::ConstantReadNode) && %i[Class Module].include?(node.receiver.name)
+  end
+
   def record_name?(name) = @defs.include?(name)
 
   # `x op= e` の値
@@ -506,8 +521,8 @@ class StringEncoding
     args = node.arguments&.arguments || []
     ls = args.map { visit(_1) }
     return builtin(name, recv, ls, args, node.block, node) if recv && !(node.receiver.is_a?(Prism::SelfNode) && record_name?(name)) &&
-                                                             !node.receiver.is_a?(Prism::ConstantReadNode)
-    return class_call(node, name, ls) if node.receiver.is_a?(Prism::ConstantReadNode)
+                                                             !class_name?(node.receiver)
+    return class_call(node, name, ls) if class_name?(node.receiver)
     return own_call(node, ls) if record_name?(name)
 
     case name
@@ -535,12 +550,16 @@ class StringEncoding
 
   def unknown_block(node) = node.block && unknown(node.block)
 
+  # 引数の種類を持つ名前。`new` に渡した値は、自分で定義した `self.new` にも initialize にも入りうる
+  def arg_key(name) = [:arg, name == "new" ? "initialize" : name]
+
   # このファイルで定義したメソッド name に渡す値。`new` は initialize、代入のメソッドはインスタンス変数にも入る
   def pass(name, label)
     return if label.enc == :u && @clean
 
-    flow(label) if @members.include?(name.delete_suffix("="))
-    put([:arg, name == "new" ? "initialize" : name], label)
+    # Struct の `new` に渡した値はメンバーに入る（クラスは Struct を何段か継承したものかもしれない）
+    flow(label) if @members.include?(name.delete_suffix("=")) || (name == "new" && !@members.empty?)
+    put(arg_key(name), label)
     put([:ivar, :"@#{name.delete_suffix('=')}"], label) if name.end_with?("=")
   end
 
@@ -682,6 +701,8 @@ class StringEncoding
   end
 
   def value(name, recv, args, nodes, arg, node)
+    # 引数のある `bytes`・`hex` は Random のメソッドで、ASCII-8BIT や US-ASCII の String を返す
+    return X if %w[bytes hex].include?(name) && !args.empty?
     return NUM if NUM_RESULTS.include?(name) && !record_name?(name)
     return NUM if recv.type == :num && NUM_OPS.include?(name) && args.all? { _1.type == :num }
     return U if PLAIN.include?(name)
@@ -765,7 +786,8 @@ class StringEncoding
     out = nil
     visit_block(blk, param) do |body|
       if %w[inject reduce].include?(name) && !own
-        parameters(blk.parameters&.parameters, Label.new(body.enc, nil))
+        # `_1`・`it` のブロックは visit_block が中を追わない
+        parameters(blk.parameters.parameters, Label.new(body.enc, nil)) if blk.parameters.is_a?(Prism::BlockParametersNode)
         result = join(result, body)
       end
       out = block_result(name, body, result, own)

@@ -318,3 +318,46 @@ $stdout = k
 puts "x"
 $stdout = o
 puts k.l.encoding
+# ---
+MIXED2 = [[1, 2], "s"].freeze
+puts MIXED2.map { |m| m.class.to_s }[0].encoding
+puts MIXED2.map { |m| m }[1].encoding
+# ---
+rnd = Random.new(1)
+puts rnd.bytes(3).encoding
+# ---
+puts ["a", "b"].inject { _1 + _2 }.encoding
+puts [1, 2].inject("") { _1 + _2.to_s }.encoding
+# ---
+class NewF
+  attr_reader :v
+  def initialize(x) = @v = x
+  def self.new(n) = super(n.to_s)
+end
+puts NewF.new(1.5).v.encoding
+# ---
+class NewG
+  def self.new(n) = puts(n.encoding)
+end
+NewG.new(1.to_s)
+# ---
+RecA = Struct.new(:a)
+class RecB < RecA; end
+class RecC < RecB; end
+puts RecC.new(1.to_s).a.encoding
+# ---
+class Pusher < Array
+  def add(x) = push(x.to_s)
+  def first_enc = self[0].encoding
+end
+q = Pusher.new
+q.add(1)
+puts q.first_enc
+# ---
+class Pusher2 < Array
+  def push(x) = super(x.to_s)
+  def first_enc = self[0].encoding
+end
+q = Pusher2.new
+q.push(1)
+puts q.first_enc
