@@ -82,10 +82,10 @@ def PackMapsD (W : Nat → Prop) (run : Blk → St → Outcome Value) (h : Heap)
       vs.length ≤ N ∧ nx vs.length s'.heap = none ∧ s'.env = st.env ∧ HeapUpd W h s'.heap ∧ J vs s'
 
 /-- 番地 `b` の配列のいまの `i` 番目（`arrNext` をヒープだけで書いたもの。配列でなければ `none`）。 -/
-def arrAt (b i : Nat) (hp : Heap) : Option Value := (arrGet hp b).bind (·[i]?)
+def arrAt (b i : Nat) (hp : Heap) : Option Value := (arrGetF hp b).bind (·[i]?)
 
 theorem arrNext_eq_arrAt (b i : Nat) (st : St) : arrNext b i st = arrAt b i st.heap := by
-  unfold arrNext arrAt; cases arrGet st.heap b <;> rfl
+  unfold arrNext arrAt; cases arrGetF st.heap b <;> rfl
 
 theorem arrAt_of_arrGet {hp : Heap} {b i : Nat} {ys : List Value} (h : arrGet hp b = some ys) : arrAt b i hp = ys[i]? := by
   simp [arrAt, h]

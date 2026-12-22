@@ -549,6 +549,14 @@ chapters:
     notes:
     - en: Calls of Kernel methods that spinelean's Ruby does not define (`require`, `method`, `catch`, `gets`…) and of unknown methods are reported at the line where they appear.
       ja: spinelean の Ruby にない Kernel のメソッド（`require`・`method`・`catch`・`gets` など）と知らないメソッドの呼び出しは、その行で知らせます。
+    - en: >-
+        `x.freeze` and `x.frozen?` work for arrays, hashes, mutable strings, and objects of Struct and user classes. Writing to a
+        frozen object raises FrozenError. In a program that uses `freeze`, the receiver of `map!`, `select!`, and similar methods
+        is checked before the block is called, as in CRuby.
+      ja: >-
+        `x.freeze`・`x.frozen?` は、Array・Hash・書き換えできる String と、Struct・ユーザーのクラスのオブジェクトで使えます。凍結した
+        ものを書き換えると FrozenError です。`freeze` を使うプログラムでは、`map!`・`select!` などの受け手を、CRuby と同じくブロックを
+        呼ぶ前に調べます。
     - en: A `super` call that passes a block, or whose target uses its block, is not read.
       ja: ブロックを渡す `super` と、呼ぶ先がブロックを使う `super` は読みません。
     prism: [CallNode, SplatNode, SuperNode, ForwardingSuperNode]

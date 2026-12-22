@@ -53,7 +53,7 @@ theorem arr_length_run {a : Nat} {ys : List Value} {hp : Heap} {st : St} {mode :
 theorem sliceCap_of_le {a k : Nat} {xs : List Value} {st : St} (ha : arrGet st.heap a = some xs) (hk : k ≤ xs.length) :
     sliceCap a k st = k := by
   unfold sliceCap
-  simp only [ha]
+  simp only [arrGetF, ha]
   split
   · omega
   · rfl
@@ -194,7 +194,7 @@ theorem pad_last_call (kk aa : Nat) (xs : List Value) (K : Nat) (c : Ctx) (st : 
 theorem sliceCap_of_lt {a k : Nat} {xs : List Value} {st : St} (ha : arrGet st.heap a = some xs) (h0 : 0 < xs.length)
     (hk : xs.length < k) : sliceCap a k st = xs.length := by
   unfold sliceCap
-  simp only [ha]
+  simp only [arrGetF, ha]
   split
   · rfl
   · omega

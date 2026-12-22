@@ -120,7 +120,7 @@ theorem hashIterO_key_accW {W : List Value → St → Outcome Value} {F : Value 
   obtain ⟨es', hg', -⟩ := hh _ _ s' hI
   have hdrop : hashDropSkips es₀ a ws s' = ws.filter (fun r => !isSkipMark r) := by
     unfold hashDropSkips
-    rw [hg']
+    simp only [hashGetF, hg']
     by_cases hlen : es'.length = es₀.length
     · simp [hlen, (hl es' hg').2 hlen]
     · simp [hlen]

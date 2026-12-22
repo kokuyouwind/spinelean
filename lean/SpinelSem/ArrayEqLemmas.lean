@@ -67,7 +67,7 @@ theorem eqH_arr_plain (mode : IntMode) {h : Heap} (n : Nat) {a b : Nat} {xs ys :
   obtain ⟨hs, hc⟩ := hok
   have hu : eqUnknownH h (.ref "Array" a) (.ref "Array" b) = false := by simp [eqUnknownH, hc]
   rw [eqH.eq_def]
-  simp only [hu, Bool.false_eq_true, ite_false, hs, true_and, hab, ha, hb]
+  simp only [hu, Bool.false_eq_true, ite_false, hs, true_and, hab, arrGetF, ha, hb]
   by_cases hl : xs.length = ys.length
   · simp only [hl, ite_true]
     have hf : ∀ p ∈ xs.zip ys, eqH mode h (n + 1) p.1 p.2 = .ok (decide (p.1 = p.2)) := by

@@ -4408,6 +4408,11 @@ inductive HeapObj where
   同じとは限らない。そのときも `Marshal.load` で読み戻した値は同じになるので、読み戻しは意味論の中、バイトを見る操作（`inspect`・`==`
   など）は意味論の対象外。バイトが決まる結果は `.byteStr .binary`。Ruby の値としては `.ref "String" a` で指す -/
   | bin : List Nat → HeapObj
+  /-- 凍結したもの（`obj.freeze`。docs/decisions/2026-12-22-freeze.md）: もとの中身（`fields`・`arr`・`hash`・`strBuf` のどれか）と、
+  FrozenError のメッセージにユーザーのクラスのオブジェクトの表示が要るとき、その文字列をプログラムが値として読みうるか。
+  `arrGet`・`hashGet`・`fieldsGet` は凍結したものに none を返すので、凍結を扱わない操作は意味論の対象外になる（黙って書き換えない）。
+  読む操作は `arrGetF`・`hashGetF`・`fieldsGetF` で中身を見る -/
+  | frozen : HeapObj → Bool → HeapObj
   deriving Repr, Inhabited
 
 /-- ヒープ。番地はリストの位置で、置いたものは消さない（GC は観測できない）。 -/
@@ -4544,11 +4549,26 @@ def arrGet (h : Heap) (a : Nat) : Option (List Value) :=
   | some (.arr xs) => some xs
   | _ => none
 
-/-- 番地 `a` の書き換えできる String の中身。 -/
+/-- 番地 `a` の配列の中身（凍結したものも。読むだけの操作が使う）。 -/
+@[simp] def arrGetF (h : Heap) (a : Nat) : Option (List Value) :=
+  match arrGet h a with
+  | some xs => some xs
+  | none => match h[a]? with
+    | some (.frozen (.arr xs) _) => some xs
+    | _ => none
+
+/-- 番地 `a` のものが凍結しているか。 -/
+def isFrozenAt (h : Heap) (a : Nat) : Bool :=
+  match h[a]? with
+  | some (.frozen _ _) => true
+  | _ => false
+
+/-- 番地 `a` の書き換えできる String の中身（凍結したものも。書き換えるメソッドは `strRefSendO` が先に凍結を調べる）。 -/
 def strGet (h : Heap) (a : Nat) : Option String :=
   match h[a]? with
   | some (.strBuf t) => some t
   | some (.strLock t) => some t
+  | some (.frozen (.strBuf t) _) => some t
   | _ => none
 
 /-- 番地 `a` のバイト列の String のエンコーディングとバイト（docs/decisions/2026-12-19-byte-strings.md）。 -/
@@ -4674,6 +4694,14 @@ def fieldsGet (h : Heap) (a : Nat) : Option (List (String × Value)) :=
   | some (.fields fs) => some fs
   | _ => none
 
+/-- 番地 `a` のオブジェクトのインスタンス変数の表（凍結したものも）。 -/
+@[simp] def fieldsGetF (h : Heap) (a : Nat) : Option (List (String × Value)) :=
+  match fieldsGet h a with
+  | some fs => some fs
+  | none => match h[a]? with
+    | some (.frozen (.fields fs) _) => some fs
+    | _ => none
+
 /-! ## Struct（docs/decisions/2026-12-02-struct-retry.md） -/
 
 /-- クラス `c` が Struct のクラスなら、そのメンバーの名前（ヒープの印 `HeapObj.strct` から）。 -/
@@ -4724,7 +4752,7 @@ def inspectDefaultMark : Value := .obj "%inspect" []
 
 /-- Struct のオブジェクト（番地 `a`）のメンバー `x` の値（インスタンス変数 `@x` に置く。未代入なら nil）。 -/
 def structField (h : Heap) (a : Nat) (x : String) : Value :=
-  match fieldsGet h a with
+  match fieldsGetF h a with
   | some fs => (fs.lookup ("@" ++ x)).getD .nil
   | none => .nil
 
@@ -4736,6 +4764,29 @@ def hashGet (h : Heap) (a : Nat) : Option (List (Value × Value) × Value × Nat
   match h[a]? with
   | some (.hash es d n) => some (es, d, n)
   | _ => none
+
+/-- 番地 `a` の Hash の中身（凍結したものも）。 -/
+@[simp] def hashGetF (h : Heap) (a : Nat) : Option (List (Value × Value) × Value × Nat) :=
+  match hashGet h a with
+  | some r => some r
+  | none => match h[a]? with
+    | some (.frozen (.hash es d n) _) => some (es, d, n)
+    | _ => none
+
+/-- 凍結をといた中身。 -/
+def HeapObj.thaw : HeapObj → HeapObj
+  | .frozen o _ => o
+  | o => o
+
+/-- どれも凍結していないことにしたヒープ（凍結したものを読むメソッドを、凍結していないときと同じ定義で動かすため）。 -/
+def heapThaw (h : Heap) : Heap := h.map HeapObj.thaw
+
+/-- `heapThaw h₀` で動かした後のヒープ `h` で、`h₀` で凍結していたものを元に戻す。 -/
+def heapRefreeze : Heap → Heap → Heap
+  | .frozen o b :: h₀, _ :: h => .frozen o b :: heapRefreeze h₀ h
+  | _ :: h₀, o :: h => o :: heapRefreeze h₀ h
+  | [], h => h
+  | _, [] => []
 
 /-! ### Hash のキーの比べ方（docs/decisions/2026-12-05-float-hash-keys.md）
 
@@ -4918,7 +4969,7 @@ def arrKeyTag (n : Nat) : Value := .ref "%akey[" n
 def keyForm (h : Heap) : Nat → Value → Option (List Value)
   | 0, _ => none
   | fuel + 1, .ref "Array" b =>
-    match arrGet h b with
+    match arrGetF h b with
     | some xs => (xs.mapM (fun x => keyForm h fuel x)).map (fun fs => arrKeyTag xs.length :: fs.flatten)
     | none => none
   | _ + 1, v => let v := strDeref h v; if hashKeyOk v then some [v] else none
@@ -5024,7 +5075,7 @@ def eqH (mode : IntMode) (h : Heap) : Nat → Value → Value → Except Error B
         if c = "Array" ∧ d = "Array" then
           if a = b then .ok true
           else
-            match arrGet h a, arrGet h b with
+            match arrGetF h a, arrGetF h b with
             | some xs, some ys =>
               if xs.length = ys.length then (xs.zip ys).allM (fun p => eqH mode h n p.1 p.2) else .ok false
             | _, _ => .error (.outOfModel "dangling reference (cannot happen for programs run from the start)")
@@ -5032,7 +5083,7 @@ def eqH (mode : IntMode) (h : Heap) : Nat → Value → Value → Except Error B
         else if c = "Hash" ∧ d = "Hash" then
           if a = b then .ok true
           else
-            match hashGet h a, hashGet h b with
+            match hashGetF h a, hashGetF h b with
             | some (es, _, _), some (fs, _, _) =>
               if es.length = fs.length then
                 -- キーは `eql?` で探す（`hashLookup`）。NaN のキーを、NaN のキーがある Hash で探すのは対象外
@@ -5080,7 +5131,7 @@ def formUniq (ps : List (Value × List Value)) : List (Value × List Value) :=
 /-- `ary1 - ary2`（CRuby 4.0.4 の `rb_ary_diff`）: `ary2` が空なら `ary1` の写しを、そうでなければ `ary2` に `eql?` で
 等しい要素がない `ary1` の要素を順に並べた新しい配列を返す。要素がどれも `eqlPlain` なら `eql?` は値の等しさ。 -/
 def arrDiffO (a b : Nat) (st : St) : Outcome Value :=
-  match arrGet st.heap a, arrGet st.heap b with
+  match arrGetF st.heap a, arrGetF st.heap b with
   | some xs, some ys =>
     if ys = [] then allocO "Array" (.arr xs) st
     -- Float はどれでもよく、`eql?` で比べる（-0.0 と 0.0 は等しい）。両辺に NaN があれば同一性で決まるので対象外
@@ -5097,13 +5148,13 @@ def arrDiffO (a b : Nat) (st : St) : Outcome Value :=
 
 /-- `ary1 + ary2`（`rb_ary_plus`）: つないだ新しい配列。 -/
 def arrPlusO (a b : Nat) (st : St) : Outcome Value :=
-  match arrGet st.heap a, arrGet st.heap b with
+  match arrGetF st.heap a, arrGetF st.heap b with
   | some xs, some ys => allocO "Array" (.arr (xs ++ ys)) st
   | _, _ => (.error (.outOfModel "dangling reference (cannot happen for programs run from the start)"), st)
 
 /-- `ary * n`（`rb_ary_times`）: `n` 回くり返した新しい配列。負なら ArgumentError。長さが 2^30 を越えるものは意味論の対象外。 -/
 def arrTimesO (a : Nat) (n : Int) (st : St) : Outcome Value :=
-  match arrGet st.heap a with
+  match arrGetF st.heap a with
   | some xs =>
     if n < 0 then (.error (.exc "ArgumentError" "negative argument"), st)
     else if xs.length * n.toNat > 2 ^ 30 then (.error (.outOfModel "Array#* with a result longer than 2^30"), st)
@@ -5112,7 +5163,7 @@ def arrTimesO (a : Nat) (n : Int) (st : St) : Outcome Value :=
 
 /-- `ary * str`（`rb_ary_times` は String の引数なら `join`）。 -/
 def arrTimesStrO (a : Nat) (sep : String) (st : St) : Outcome Value :=
-  match arrGet st.heap a with
+  match arrGetF st.heap a with
   | some xs => liftE st (arrJoin (xs.map (strDeref st.heap)) sep)
   | none => (.error (.outOfModel "dangling reference (cannot happen for programs run from the start)"), st)
 
@@ -5136,7 +5187,7 @@ def hashLe (h : Heap) (es fs : List (Value × Value)) : Except Error Bool :=
 /-- Hash どうしの `<=`・`<`・`>=`・`>`（部分集合。docs/decisions/2026-12-12-hash-methods.md）。`h < g` も `g.send(:<, h)` と同じく
 `hashSendMore` から呼ぶ。 -/
 def hashCmpO (op : BinOp) (a b : Nat) (st : St) : Outcome Value :=
-  match hashGet st.heap a, hashGet st.heap b with
+  match hashGetF st.heap a, hashGetF st.heap b with
   | some (es, _, _), some (fs, _, _) =>
     liftE st ((match op with
       | .le => hashLe st.heap es fs
@@ -5347,12 +5398,12 @@ def inspectV? (h : Heap) : Nat → List Nat → Value → Option String
     match v with
     | .ref "Array" a =>
       if a ∈ stk then some "[...]" else
-      match arrGet h a with
+      match arrGetF h a with
       | some xs => (xs.mapM (inspectV? h fuel (a :: stk))).map arrBrackets
       | none => none
     | .ref "Hash" a =>
       if a ∈ stk then some "{...}" else
-      match hashGet h a with
+      match hashGetF h a with
       | some (es, _, _) =>
         (es.mapM (fun (p : Value × Value) => do
           -- Set のキーは `Set[1, 2] => v`（docs/decisions/2026-12-14-set-rest.md）
@@ -5412,6 +5463,75 @@ def inspectV? (h : Heap) : Nat → List Nat → Value → Option String
 /-- いちばん外側の `inspect`。 -/
 def inspectTop? (h : Heap) (v : Value) : Option String := inspectV? h (h.length + 1) [] v
 
+/-- 既定の `Object#inspect` に出すインスタンス変数: `@` で始まる名前（内部の `%keyed` などは除く）を、最初に代入した順に
+（表は最初に代入した順の逆。`Env.put`）。 -/
+def ivarsShown (fs : List (String × Value)) : List (String × Value) :=
+  (fs.filter (fun p => p.1.startsWith "@" && !p.1.toList.contains '%')).reverse
+
+/-- 既定の `Object#inspect`: インスタンス変数がなければ `Object#to_s` と同じ `#<C:0x…>`、あれば `#<C:0x… @a=1, @b=2>`
+（`ivs` は名前と値、`ts` は値の `inspect`）。 -/
+def objInspectShown (c : String) (ivs : List (String × Value)) (ts : List String) : String :=
+  if ivs.isEmpty then objToSShown c
+  else "#<" ++ c ++ ":" ++ objAddrShown ++ " " ++ ", ".intercalate ((ivs.zip ts).map (fun (p, t) => p.1 ++ "=" ++ t)) ++ ">"
+
+/-! ### 凍結したものへの書き込み（docs/decisions/2026-12-22-freeze.md）
+
+CRuby の `rb_error_frozen_object` のメッセージは `can't modify frozen C: ` と受け手の `inspect`。 -/
+
+/-- FrozenError のメッセージに入れる `v` の `inspect`。`inspectTop?` で決まらないユーザーのクラスのオブジェクトは、プログラムがメッセージを
+値として読まず、クラスが `inspect` を定義していないとき（`harness/ast.rb` が調べ、凍結の印の `Bool` が false）だけ、アドレスを
+決まった文字列にした既定の表示にする。 -/
+def frozenInspect? (h : Heap) (v : Value) : Option String :=
+  let h' := heapThaw h
+  match inspectTop? h' v with
+  | some t => some t
+  | none =>
+    match v with
+    | .ref c a =>
+      match h[a]? with
+      | some (.frozen (.fields fs) false) =>
+        if userObjClass h c then
+          ((ivarsShown fs).mapM (fun p => inspectTop? h' p.2)).map (objInspectShown c (ivarsShown fs))
+        else none
+      | _ => none
+    | _ => none
+
+/-- 凍結した `v` を書き換えようとしたときの例外。 -/
+def frozenErr (h : Heap) (v : Value) : Error :=
+  match frozenInspect? h v with
+  | some t => .exc "FrozenError" s!"can't modify frozen {v.className}: {t}"
+  | none => .outOfModel "FrozenError for an object that is not shown in the semantics"
+
+/-- 凍結した配列を書き換えるメソッド。どの引数でも、書き換えるものがなくても FrozenError（CRuby の `rb_ary_modify_check`）。 -/
+def arrMutNames : List String := ["<<", "[]=", "append", "clear", "compact!", "concat", "fill", "flatten!", "insert", "pop",
+  "prepend", "push", "replace", "reverse!", "rotate!", "shift", "shuffle!", "slice!", "sort!", "uniq!", "unshift"]
+
+/-- 凍結した配列を、消すものがあるときだけ FrozenError にするメソッド。 -/
+def arrMutIfNames : List String := ["delete", "delete_at"]
+
+/-- 凍結した Hash を書き換えるメソッド（CRuby の `rb_hash_modify_check`）。 -/
+def hashMutNames : List String := ["[]=", "clear", "compact!", "compare_by_identity", "default=", "default_proc=", "delete", "merge!",
+  "rehash", "replace", "shift", "store", "transform_keys!", "update"]
+
+/-- 凍結したもの（番地 `a`、値 `v`）へのブロックなしの組み込みのメソッド。`run` は、どれも凍結していないことにしたヒープで動かす
+同じメソッドの定義。`muts` の名前は、引数が正しい（`run` が正常に終わる）とき FrozenError。`ifs` の名前は `run` が書き換えたときだけ
+FrozenError。ほかの名前は `run` の結果で、書き換えていたら意味論の対象外（表の漏れを黙って通さない）。 -/
+def frozenSendO (muts ifs : List String) (v : Value) (a : Nat) (f : String) (same : Heap → Heap → Bool)
+    (run : St → Outcome Value) (st : St) : Outcome Value :=
+  if isFrozenAt st.heap a then
+    let h' := heapThaw st.heap
+    match run { st with heap := h' } with
+    | (.ok w, s) =>
+      if muts.contains f then (.error (frozenErr st.heap v), st)
+      else if same h' s.heap then (.ok w, { s with heap := heapRefreeze st.heap s.heap })
+      else if ifs.contains f then (.error (frozenErr st.heap v), st)
+      else (.error (.outOfModel s!"{v.className}#{f} that modifies a frozen object"), st)
+    | (.error e, _) =>
+      if muts.contains f || ifs.contains f then
+        (.error (.outOfModel s!"{v.className}#{f} on a frozen object with arguments that do not modify it"), st)
+      else (.error e, st)
+  else (.error danglingError, st)
+
 /-- `puts` が配列を出すときの行。CRuby の `io_puts_ary` は要素ごとに `puts` を呼ぶので、入れ子の配列は平らにして
 1要素1行で出す（空の配列は何も出さない）。表示している途中の配列がまた出てきたら、CRuby は `[...]` の1行を出す
 （Spinel は1段深く出してから `[...]` を出す。Spinel のバグとして reports/2026-12-01-puts-recursive-array.md に下書きした）。
@@ -5422,7 +5542,7 @@ def putsLinesV? (h : Heap) : Nat → List Nat → Value → Option (List String)
     match v with
     | .ref "Array" a =>
       if a ∈ stk then some ["[...]"] else
-      match arrGet h a with
+      match arrGetF h a with
       | some xs => (xs.mapM (putsLinesV? h fuel (a :: stk))).map List.flatten
       | none => none
     | .ref "Hash" _ => (inspectTop? h v).map (fun t => [t])
@@ -5616,7 +5736,7 @@ def sortRankedO (xs : List Value) (m : Nat) (st : St) : Outcome Value :=
 def arrArgs (h : Heap) : List Value → Option (List (List Value))
   | [] => some []
   | .ref "Array" b :: r =>
-    match arrGet h b with
+    match arrGetF h b with
     | some ys => (arrArgs h r).map (ys :: ·)
     | none => none
   | _ :: _ => none
@@ -5644,7 +5764,7 @@ def arrFlat (h : Heap) : Nat → Int → List Value → Option (List Value)
   | 0, _, _ => none
   | fuel + 1, lv, xs =>
     (xs.mapM (fun (x : Value) => match x with
-      | .ref "Array" b => if lv = 0 then some [x] else (arrGet h b).bind (arrFlat h fuel (lv - 1))
+      | .ref "Array" b => if lv = 0 then some [x] else (arrGetF h b).bind (arrFlat h fuel (lv - 1))
       | x => some [x])).map List.flatten
 
 /-- 要素のうち配列の、位置 `pos` の値が `k` と `==` の最初のもの（`assoc` は 0、`rassoc` は 1。CRuby の `rb_equal(e[pos], k)`）。 -/
@@ -5653,7 +5773,7 @@ def arrAssocE (mode : IntMode) (h : Heap) (k : Value) (pos : Nat) : List Value �
   | x :: r =>
     match x with
     | .ref "Array" b =>
-      match arrGet h b with
+      match arrGetF h b with
       | some ys =>
         if pos < ys.length then
           match delEqE mode h k (ys.getD pos .nil) with
@@ -5697,7 +5817,7 @@ def arrCmpE (mode : IntMode) : List Value → List Value → Except Error Value
 def rowsOf? (h : Heap) : List Value → Option (List (List Value))
   | [] => some []
   | .ref "Array" b :: r =>
-    match arrGet h b with
+    match arrGetF h b with
     | some ys => (rowsOf? h r).map (ys :: ·)
     | none => none
   | _ :: _ => none
@@ -5857,14 +5977,14 @@ def digO (st : St) (v : Value) : List Value → Outcome Value
     match v with
     | .nil => (.ok .nil, st)
     | .ref "Hash" a =>
-      match hashGet st.heap a with
+      match hashGetF st.heap a with
       | some (es, d, _) =>
         match hashFind es (strDeref st.heap k) with
         | some r => digO st (r.getD d) ks
         | none => (.error (.outOfModel "a Hash key other than Integer, String or Symbol"), st)
       | none => (.error danglingError, st)
     | .ref "Array" a =>
-      match arrGet st.heap a, k with
+      match arrGetF st.heap a, k with
       | some xs, .int i =>
         if inInt64 i then digO st (arrIndex xs i) ks
         else (.error (.outOfModel "Array#dig with an Integer that is not a long"), st)
@@ -6029,7 +6149,7 @@ def arraySendRest (mode : IntMode) (a : Nat) (xs : List Value) (f : String) (vs 
   | "clear", [] => (.ok self, put [])
   -- 書き換える（`replace`・`concat`・`push`・`append`・`fill`・`reverse!`・`sort!`・`uniq!`）
   | "replace", [.ref "Array" b] =>
-    match arrGet h b with
+    match arrGetF h b with
     | some ys => (.ok self, put ys)
     | none => (.error danglingError, st)
   | "concat", ws =>
@@ -6133,7 +6253,7 @@ def arraySendRest (mode : IntMode) (a : Nat) (xs : List Value) (f : String) (vs 
   -- 比べる（`eql?`・`<=>`）
   | "eql?", [.ref "Array" b] =>
     if a = b then (.ok (.bool true), st)
-    else match arrGet h b with
+    else match arrGetF h b with
       | some ys =>
         if xs.length ≠ ys.length then (.ok (.bool false), st)
         else if xs.all eqlPlain && ys.all eqlPlain then (.ok (.bool (decide (xs = ys))), st)
@@ -6142,7 +6262,7 @@ def arraySendRest (mode : IntMode) (a : Nat) (xs : List Value) (f : String) (vs 
   | "eql?", [_] => (.ok (.bool false), st)
   | "<=>", [.ref "Array" b] =>
     if a = b then (.ok (.int 0), st)
-    else match arrGet h b with
+    else match arrGetF h b with
       | some ys => liftE st (arrCmpE mode xs ys)
       | none => (.error danglingError, st)
   | "<=>", [_] => (.ok .nil, st)
@@ -6164,12 +6284,10 @@ def arraySendMore (mode : IntMode) (a : Nat) (xs : List Value) (f : String) (vs 
   | "%sort_ranked", [.ref "Array" m] => sortRankedO xs m st
   | f, vs => arraySendRest mode a xs f vs st
 
-/-- 配列のメソッド（`size`・`length`・`[]`・`[]=`・`push`・`pop`）。添字が Integer でないものなど、
-これ以外の組は Ruby では定義されていても意味論の対象外にする。 -/
-def arraySendO (mode : IntMode) (a : Nat) (f : String) (vs : List Value) (st : St) : Outcome Value :=
-  match arrGet st.heap a with
-  | none => (.error danglingError, st)
-  | some xs =>
+set_option hygiene false in
+/-- `arraySendO` の本体（`xs` はいまの中身）。凍結した配列（`arrFrozenO`）も同じ本体で読むので、式のマクロにして2か所に置く
+（関数に分けると、`arraySendO` を開く証明がどれも1段増える）。 -/
+local macro "arraySendBody%" : term => `(
     match f, vs with
     -- `sum`・`sum(s)`（Integer だけ）
     | "sum", [] => liftE st (sumInts mode (.int 0) xs)
@@ -6272,7 +6390,22 @@ def arraySendO (mode : IntMode) (a : Nat) (f : String) (vs : List Value) (st : S
           | none => (.error e, st)
       | none => (.error danglingError, st)
     -- `first(n)`・`last(n)` は `arraySendMore`（ここの場合分けを増やすと、配列のメソッドを開く証明が重くなる）
-    | f, vs => arraySendMore mode a xs f vs st
+    | f, vs => arraySendMore mode a xs f vs st)
+
+/-- 凍結した配列へのブロックなしのメソッド（`frozenSendO`）。 -/
+def arrFrozenO (mode : IntMode) (a : Nat) (f : String) (vs : List Value) (st : St) : Outcome Value :=
+  frozenSendO arrMutNames arrMutIfNames (.ref "Array" a) a f (fun h h' => arrGet h a = arrGet h' a)
+    (fun st => match arrGet st.heap a with
+      | none => (.error danglingError, st)
+      | some xs => arraySendBody%) st
+
+/-- 配列のメソッド（`size`・`length`・`[]`・`[]=`・`push`・`pop`）。添字が Integer でないものなど、
+これ以外の組は Ruby では定義されていても意味論の対象外にする。 -/
+def arraySendO (mode : IntMode) (a : Nat) (f : String) (vs : List Value) (st : St) : Outcome Value :=
+  match arrGet st.heap a with
+  | none => arrFrozenO mode a f vs st
+  | some xs =>
+    arraySendBody%
 
 /-! ## Hash（docs/decisions/2026-12-01-hash.md）
 
@@ -6357,7 +6490,7 @@ NaN のキーを持つ Hash（同じオブジェクトかどうかで結果が�
 def hashArgs (h : Heap) : List Value → Option (List (List (Value × Value)))
   | [] => some []
   | .ref "Hash" b :: r =>
-    match hashGet h b with
+    match hashGetF h b with
     | some (fs, _, _) => if hasNaNKey fs then none else (hashArgs h r).map (fs :: ·)
     | none => none
   | _ :: _ => none
@@ -6447,7 +6580,7 @@ def hashFindValue (h : Heap) (x : Value) : List (Value × Value) → Except Erro
 定義できない）、長さが 2 でなければ false、そうでなければキー、値の順に `==`。 -/
 def hashPairEq (h : Heap) (p : Value × Value) (x : Value) : Except Error Bool :=
   match x with
-  | .ref "Array" b => match arrGet h b with
+  | .ref "Array" b => match arrGetF h b with
     | some [k, v] => do
       if (← hashValEq h p.1 k) then hashValEq h p.2 v else pure false
     | some _ => .ok false
@@ -6612,12 +6745,12 @@ def hashSendMore (a : Nat) (es : List (Value × Value)) (d : Value) (n : Nat) (f
   -- `replace(other)`: 組と既定値を写す
   | "replace", [.ref "Hash" b] =>
     if n ≠ 0 then oom "Hash#replace during each"
-    else match hashGet h b with
+    else match hashGetF h b with
       | some (fs, d2, _) => (.ok (.ref "Hash" a), st.setHeap a (.hash fs d2 n))
       | none => (.error danglingError, st)
   -- `transform_keys(map)`: 新しいキーは `map[k]`、なければ k（同じキーになれば後の値）。既定値は nil
   | "transform_keys", [.ref "Hash" b] =>
-    match hashGet h b with
+    match hashGetF h b with
     | some (ms, _, _) =>
       if hasNaNKey es && hasNaNKey ms then oom "Hash#transform_keys with NaN keys"
       else match hashFromPairs? (es.map (fun p => (strDeref h ((hashLookup ms p.1).getD p.1), p.2))) with
@@ -6646,7 +6779,7 @@ def hashSendMore (a : Nat) (es : List (Value × Value)) (d : Value) (n : Nat) (f
   -- `eql?`: Hash でなければ false（`to_hash` はユーザーのクラスに定義できない）
   | "eql?", [.ref "Hash" b] =>
     if a = b then (.ok (.bool true), st)
-    else match hashGet h b with
+    else match hashGetF h b with
       | some (fs, _, _) => match hashEql h es fs with
         | .ok t => (.ok (.bool t), st)
         | .error e => (.error e, st)
@@ -6822,7 +6955,17 @@ def hashRefKeyO (a : Nat) (f : String) (vs : List Value) (st : St) : Outcome Val
 
 /-- Hash のメソッド（`hashSendCore`）。受けつけないキーは `hashRefKeyO`。 -/
 def hashSendO (a : Nat) (f : String) (vs : List Value) (st : St) : Outcome Value :=
-  hashSendCore a f vs st (hashRefKeyO a f vs st)
+  match hashGet st.heap a with
+  | some _ => hashSendCore a f vs st (hashRefKeyO a f vs st)
+  -- 凍結した Hash（docs/decisions/2026-12-22-freeze.md）
+  | none => frozenSendO hashMutNames [] (.ref "Hash" a) a f (fun h h' => hashGet h a = hashGet h' a)
+      (fun st => hashSendCore a f vs st (hashRefKeyO a f vs st)) st
+
+/-- いまのオブジェクトの値（`curRef` と同じく、作りかけのオブジェクトを先に見る）。 -/
+def curSelf (env : Env) : Value :=
+  match List.lookup ctorKey env with
+  | some v => v
+  | none => (List.lookup selfKey env).getD .nil
 
 /-- `@x = v` の結果。いまのオブジェクトがヒープにあればヒープを書き換える（どのメソッドの中でもよい）。
 値オブジェクトなら initialize の中だけ。 -/
@@ -6831,7 +6974,10 @@ def ivarSetO (st : St) (x : String) (v : Value) : Outcome Value :=
   | some a =>
     match fieldsGet st.heap a with
     | some fs => (.ok v, st.setHeap a (.fields (Env.ivarUpd fs x v)))
-    | none => (.error danglingError, st)
+    -- 凍結したオブジェクト
+    | none => match fieldsGetF st.heap a with
+      | some _ => (.error (frozenErr st.heap (curSelf st.env)), st)
+      | none => (.error danglingError, st)
   | none =>
     match setIvar st.env x v with
     | .ok env' => (.ok v, { st with env := env' })
@@ -6841,7 +6987,7 @@ def ivarSetO (st : St) (x : String) (v : Value) : Outcome Value :=
 def ivarO (st : St) (x : String) : Outcome Value :=
   match curRef st.env with
   | some a =>
-    match fieldsGet st.heap a with
+    match fieldsGetF st.heap a with
     | some fs => (.ok (Env.lookup fs x), st)
     | none => (.error danglingError, st)
   | none => liftE st (evalIvar st.env x)
@@ -6960,7 +7106,7 @@ def handleO (x : Outcome Value) (k kb : Value → St → Outcome Value) : Outcom
 配列の要素に分解する（Ruby の Proc と同じ。CRuby も Spinel も同じことを 2026-11-30 に確認）。 -/
 def yieldArgs (ps : List String) (ws : List Value) (h : Heap) : List Value :=
   match ws with
-  | [.ref "Array" a] => if 2 ≤ ps.length then (arrGet h a).getD ws else ws
+  | [.ref "Array" a] => if 2 ≤ ps.length then (arrGetF h a).getD ws else ws
   | _ => ws
 
 /-- ブロックを渡されたメソッドの中で、ブロックがあることを示すローカル変数の名前（Ruby のローカル変数の名前にならない）。 -/
@@ -11574,7 +11720,7 @@ def objIntrospect (ms : Methods) (f : String) (vs : List Value) (st : St) :
         match args with
         | m :: rest@(_ :: _) =>
           let spread : Option (Option (List Value)) := match rest.getLast? with
-            | some (.ref "Array" a) => some (arrGet st.heap a)
+            | some (.ref "Array" a) => some (arrGetF st.heap a)
             | some .nil => some (some [])
             | _ => none
           match spread with
@@ -11726,7 +11872,7 @@ Hash の値（なければ既定値）の `to_s` に置き換える（CRuby の 
 docs/decisions/2026-12-13-regexp-more.md -/
 def reHashSub (h : Heap) (a : Nat) (all : Bool) (s : String) (pat : Value) : Except Error (Option String) :=
   let oom : Error := .outOfModel s!"String#{if all then "gsub" else "sub"} with a Hash and these arguments"
-  match hashGet h a, (rePatOf? pat).bind reProgOf? with
+  match hashGetF h a, (rePatOf? pat).bind reProgOf? with
   | some (es, d, _), some p =>
     if !isAscii s then .error oom
     else match reHits p all s.toList with
@@ -12598,6 +12744,60 @@ def marshalLoadO (v : Value) (st : St) : Outcome Value :=
     else (.error (.exc "TypeError" s!"incompatible marshal file format (can't be read)\n\tformat version 4.8 required; {mj}.{mn} given"), st)
   | some _ => (.error mTooShort, st)
 
+/-- `v.freeze`（docs/decisions/2026-12-22-freeze.md）: 配列・Hash・書き換えできる String・ユーザーのクラスと Struct のオブジェクトは、
+ヒープの中身を凍結の印 `HeapObj.frozen` で包む（浅い凍結。要素は凍結しない）。凍結しているものと、もともと書き換えられない値はそのまま。
+`msgs` は FrozenError のメッセージをプログラムが読みうるか。Set・Proc・StringIO などと、ブロックが読んでいる途中の String は意味論の対象外。 -/
+def freezeO (msgs : Bool) (v : Value) (st : St) : Outcome Value :=
+  match v with
+  | .ref c a =>
+    match st.heap[a]? with
+    | some (.frozen _ _) => (.ok v, st)
+    | some o =>
+      if (match o with
+          | .arr _ => c == "Array"
+          | .hash _ _ _ => c == "Hash"
+          | .strBuf _ => c == "String"
+          | .fields _ => userObjClass st.heap c || (structMembersH st.heap c).isSome
+          | _ => false) then (.ok v, st.setHeap a (.frozen o msgs))
+      else (.error (.outOfModel s!"freeze of an instance of {c}"), st)
+    | none => (.error danglingError, st)
+  | .obj c _ =>
+    if userObjClass st.heap c || c == "Rational" || c == "Complex" || isDataH st.heap c then (.ok v, st)
+    else (.error (.outOfModel s!"freeze of an instance of {c}"), st)
+  | .exc _ _ _ => (.error (.outOfModel "freeze of an exception"), st)
+  | v => (.ok v, st)
+
+/-- `v.frozen?`: 凍結の印があるか。Integer・Float・Symbol・nil・true・false・Range・Rational・Complex・Data はいつも凍結している。
+`.str` は書き換えできる String との同一性を持たない値（リテラルは CRuby と Spinel で違う）、ほかの値オブジェクトも印を持てないので
+意味論の対象外。 -/
+def frozenQO (v : Value) (st : St) : Outcome Value :=
+  match v with
+  | .int _ | .float _ | .sym _ | .nil | .bool _ | .range _ _ _ | .frange _ _ _ => (.ok (.bool true), st)
+  | .ref c a =>
+    match st.heap[a]? with
+    | some (.frozen _ _) => (.ok (.bool true), st)
+    | some o =>
+      if isDataH st.heap c then (.ok (.bool true), st)
+      else if (match o with
+          | .arr _ => c == "Array"
+          | .hash _ _ _ => c == "Hash"
+          | .strBuf _ => c == "String"
+          | .fields _ => userObjClass st.heap c || (structMembersH st.heap c).isSome
+          | _ => false) then (.ok (.bool false), st)
+      else (.error (.outOfModel s!"frozen? of an instance of {c}"), st)
+    | none => (.error danglingError, st)
+  | .obj c _ =>
+    if c == "Rational" || c == "Complex" || isDataH st.heap c then (.ok (.bool true), st)
+    else (.error (.outOfModel s!"frozen? of an instance of {c}"), st)
+  | v => (.error (.outOfModel s!"frozen? of a {v.className} without identity"), st)
+
+/-- 書き換えるメソッドの受け手 `v`（`harness/ast.rb` が、組み込みの本体が Ruby の式のブロックつきのメソッド `map!` などの受け手を
+`nil.%conv("%thawed", v)` に読む。CRuby はブロックを呼ぶ前に凍結を調べる）: 凍結していれば FrozenError、そうでなければ `v`。 -/
+def thawedO (v : Value) (st : St) : Outcome Value :=
+  match v with
+  | .ref "Array" a | .ref "Hash" a => if isFrozenAt st.heap a then (.error (frozenErr st.heap v), st) else (.ok v, st)
+  | v => (.ok v, st)
+
 /-- nil の `to_a`・`to_h` と `nil.%conv(...)` のうち、Range と Hash の `Array(v)` 以外（それは `dispatchO` が `to_a` を呼ぶ）。
 - `String(v)`: 書き換えできる String は自分。ほかは式展開と同じ `to_s`（`rb_String` は `to_str` の後に `to_s`）
 - `Array(v)`: nil は `[]`、配列は自分。`to_ary`・`to_a` を持たない組み込みの値は `[v]`。ほかのオブジェクトは意味論の対象外
@@ -12610,6 +12810,11 @@ def nilConvO (mode : IntMode) (f : String) (vs : List Value) (st : St) : Outcome
   -- `Marshal.dump(v)`・`Marshal.load(s)`（`harness/ast.rb` が `nil.%conv("%marshal_dump", v)` などに読む）
   | "%conv", [.str "%marshal_dump", v] => marshalDumpO v st
   | "%conv", [.str "%marshal_load", v] => marshalLoadO v st
+  -- `x.freeze`・`x.frozen?`（docs/decisions/2026-12-22-freeze.md）
+  | "%conv", [.str "%freeze", v] => freezeO true v st
+  | "%conv", [.str "%freeze_q", v] => freezeO false v st
+  | "%conv", [.str "%frozen?", v] => frozenQO v st
+  | "%conv", [.str "%thawed", v] => thawedO v st
   | "%conv", [.str "String", v] =>
     match (if v.isObj then objToS? st.heap v else some v.toS) with
     | some t => (.ok (.str t), st)
@@ -12893,16 +13098,30 @@ def byteStrSendO (h : Heap) (a : Nat) (e : StrEnc) (bs : List Nat) (f : String) 
       (.error (.exc "Encoding::CompatibilityError" "Unicode Normalization not appropriate for ASCII-8BIT"), st)
     else (.error (.outOfModel s!"String#{f} of a byte String"), st)
 
+/-- 凍結した String を書き換えるメソッド `f`（`strOwnNames` のうち `%mut` は書き換えない）。引数が正しければ、書き換えるものがなくても
+FrozenError（CRuby の `str_modify_keep_cr`）。`delete!`・`tr!`・`tr_s!` は空の文字列なら先に nil を返す。 -/
+def strFrozenO (a : Nat) (s f : String) (run : St → Outcome Value) (st : St) : Outcome Value :=
+  if f = "%mut" then run st
+  else match run { st with heap := heapThaw st.heap } with
+    | (.ok w, _) =>
+      if s = "" ∧ (f = "delete!" ∨ f = "tr!" ∨ f = "tr_s!") then (.ok w, st) else (.error (frozenErr st.heap (.ref "String" a)), st)
+    | _ => (.error (.outOfModel s!"String#{f} on a frozen String with arguments that do not modify it"), st)
+
 /-- 書き換えできる String（番地 `a`）への呼び出し。`+s` は自分、`strOwnNames` は `strOwnO`。String を開いて足したメソッドは
 自分（参照）を `self` にして呼ぶ。ほかの組み込みのメソッドは、自分と引数をいまの中身にして `.str` と同じに呼ぶ。 -/
 def strRefSendO (mode : IntMode) (inv : String → List Value → St → Outcome Value) (a : Nat) (f : String)
     (vs : List Value) (st : St) : Outcome Value :=
   -- `+s`・`s.to_s` は自分（`to_s` は新しい String を作らない。docs/decisions/2026-12-07-fresh-strings.md）
-  if (f = "+@" ∨ f = "to_s") ∧ vs.isEmpty then (.ok (.ref "String" a), st)
+  if (f = "+@" ∨ f = "to_s") ∧ vs.isEmpty then
+    -- 凍結した String の `+s` は凍結していない複製
+    match f, isFrozenAt st.heap a, strGet st.heap a with
+    | "+@", true, some s => allocO "String" (.strBuf s) st
+    | _, _, _ => (.ok (.ref "String" a), st)
   -- `s.%fresh("to_s")` も自分
   else if f = "%fresh" ∧ vs = [.str "to_s"] then (.ok (.ref "String" a), st)
   -- ブロックなしの `gsub(pat)`・`gsub!(pat)` は Enumerator（受け手の参照を覚え、回すときのいまの中身を読む。`strMutBlkO`）
   else if (f = "gsub" ∨ f = "gsub!") ∧ vs.length = 1 then
+    if f = "gsub!" ∧ isFrozenAt st.heap a = true then (.error (frozenErr st.heap (.ref "String" a)), st) else
     inv (methodKey "String" (if f = "gsub" then strGsubEnumrName else strGsubBangEnumrName)) (.ref "String" a :: vs) st
   else if f = "split" ∨ f = "chars" ∨ f = "<=>" ∨ isBuiltinMethod "String" f ∨ f = "%fresh" then
     match strGet st.heap a with
@@ -12916,7 +13135,10 @@ def strRefSendO (mode : IntMode) (inv : String → List Value → St → Outcome
       | none => (.error danglingError, st)
     | some s =>
       -- `strUnlock`: 読んでいる途中の String なら、書き換えなかった（`upcase!` などが nil を返した）ときも、書き換えようとした印を残す
-      if strOwnNames.contains f then strOwnO a s f vs (vs.map (strDeref st.heap)) (strUnlock st a)
+      if strOwnNames.contains f then
+        if isFrozenAt st.heap a then
+          strFrozenO a s f (fun st => strOwnO a s f vs (vs.map (strDeref st.heap)) st) st
+        else strOwnO a s f vs (vs.map (strDeref st.heap)) (strUnlock st a)
       else strSendO mode inv s f (vs.map (strDeref st.heap)) st
   -- ブロックなしの `each_line`・`each_char`・`upto` は Enumerator（受け手の参照を覚え、回すときに中身を写して読む。CRuby の
   -- `rb_str_enumerate_lines`・`rb_str_enumerate_chars` も回すときの中身の複製を読み、`rb_str_upto_each` は始まりを複製する。
@@ -12956,6 +13178,7 @@ def HeapObj.same : HeapObj → HeapObj → Bool
   | .home, .home => true
   | .byteStr e a, .byteStr f b => e == f && a == b
   | .bin a, .bin b => a == b
+  | .frozen a x, .frozen b y => a.same b && x == y
   | _, _ => false
 
 /-- 2つのヒープが同じか（`HeapObj.same`）。 -/
@@ -13246,17 +13469,6 @@ def inspectResult? (h : Heap) : Value → Option String
 /-- `p` の表示が意味論で定まらない。 -/
 def showOom (st : St) : Outcome String := (.error (.outOfModel "p of a value whose inspect is not in the semantics"), st)
 
-/-- 既定の `Object#inspect` に出すインスタンス変数: `@` で始まる名前（内部の `%keyed` などは除く）を、最初に代入した順に
-（表は最初に代入した順の逆。`Env.put`）。 -/
-def ivarsShown (fs : List (String × Value)) : List (String × Value) :=
-  (fs.filter (fun p => p.1.startsWith "@" && !p.1.toList.contains '%')).reverse
-
-/-- 既定の `Object#inspect`: インスタンス変数がなければ `Object#to_s` と同じ `#<C:0x…>`、あれば `#<C:0x… @a=1, @b=2>`
-（`ivs` は名前と値、`ts` は値の `inspect`）。 -/
-def objInspectShown (c : String) (ivs : List (String × Value)) (ts : List String) : String :=
-  if ivs.isEmpty then objToSShown c
-  else "#<" ++ c ++ ":" ++ objAddrShown ++ " " ++ ", ".intercalate ((ivs.zip ts).map (fun (p, t) => p.1 ++ "=" ++ t)) ++ ">"
-
 /-- `p` が書く `inspect`。`inv` はメソッドの呼び出し（ユーザーの `inspect` と、内部の `%inspect`）。`stk` は表示している途中の
 配列・Hash・オブジェクトの番地（`inspectV?` と同じ）。配列・Hash・オブジェクトの要素を表示しているあいだに、ユーザーの `inspect`
 がその配列などを書き換えたら意味論の対象外（CRuby は書き換えた後の要素を読む）。自分を含むオブジェクトも対象外。
@@ -13278,11 +13490,11 @@ def showO (inv : String → List Value → St → Outcome Value) : Nat → List 
             bindO (mapShowO (fun _ => true) (showO inv fuel stk) (ivs.map (·.2)) st1) (fun ts st2 => (.ok (objInspectShown c ivs ts), st2))
           | some a =>
             if a ∈ stk then showOom st1 else
-            match fieldsGet st1.heap a with
+            match fieldsGetF st1.heap a with
             | none => (.error danglingError, st1)
             | some fs =>
               let ivs := ivarsShown fs
-              bindO (mapShowO (fun h => decide (fieldsGet h a = some fs)) (showO inv fuel (a :: stk)) (ivs.map (·.2)) st1)
+              bindO (mapShowO (fun h => decide (fieldsGetF h a = some fs)) (showO inv fuel (a :: stk)) (ivs.map (·.2)) st1)
                 (fun ts st2 => (.ok (objInspectShown c ivs ts), st2))
         else
           match inspectResult? st1.heap r with
@@ -13291,14 +13503,14 @@ def showO (inv : String → List Value → St → Outcome Value) : Nat → List 
     match v with
     | .ref "Array" a =>
       if a ∈ stk then (.ok "[...]", st) else
-      match arrGet st.heap a with
+      match arrGetF st.heap a with
       | none => (.error danglingError, st)
       | some xs =>
-        bindO (mapShowO (fun h => decide (arrGet h a = some xs)) (showO inv fuel (a :: stk)) xs st)
+        bindO (mapShowO (fun h => decide (arrGetF h a = some xs)) (showO inv fuel (a :: stk)) xs st)
           (fun ts st1 => (.ok (arrBrackets ts), st1))
     | .ref "Hash" a =>
       if a ∈ stk then (.ok "{...}", st) else
-      match hashGet st.heap a with
+      match hashGetF st.heap a with
       | none => (.error danglingError, st)
       | some (es, _, _) =>
         -- キーがユーザーのクラスのオブジェクトなら `inspect` の後ろに ` => `、ほかは `inspectV?` と同じ
@@ -13311,17 +13523,17 @@ def showO (inv : String → List Value → St → Outcome Value) : Nat → List 
               | k => hashKeyShow? k) with
             | some t => (.ok t, s)
             | none => showOom s
-        bindO (mapPairsShowO (fun h => decide ((hashGet h a).map (·.1) = some es)) gk (showO inv fuel (a :: stk)) es st)
+        bindO (mapPairsShowO (fun h => decide ((hashGetF h a).map (·.1) = some es)) gk (showO inv fuel (a :: stk)) es st)
           (fun ts st1 => (.ok (hashBraces ts), st1))
     | .ref c a =>
       match structMembersH st.heap c with
       | some xs =>
         -- Struct・Data: `#<struct C a=1, b=nil>`（メンバーの値は `inspect`）
         if a ∈ stk then showOom st else
-        match fieldsGet st.heap a with
+        match fieldsGetF st.heap a with
         | none => (.error danglingError, st)
         | some fs =>
-          bindO (mapShowO (fun h => decide (fieldsGet h a = some fs)) (showO inv fuel (a :: stk)) (xs.map (structField st.heap a)) st)
+          bindO (mapShowO (fun h => decide (fieldsGetF h a = some fs)) (showO inv fuel (a :: stk)) (xs.map (structField st.heap a)) st)
             (fun ts st1 => (.ok (structHead st1.heap c ++ c ++ " " ++ ", ".intercalate ((xs.zip ts).map (fun (x, t) => x ++ "=" ++ t)) ++ ">"), st1))
       | none => if userObjClass st.heap c then user c (some a) [] else pure? st
     | .obj c fs => if userObjClass st.heap c then user c none fs else pure? st
@@ -13412,7 +13624,7 @@ def blockLoop (blk : List Value → St → Outcome Value) (next : Nat → St →
 
 /-- 配列の `i` 番目（`each` と `map` は、毎回いまの長さを読み直す。CRuby も Spinel も同じ）。 -/
 def arrNext (a : Nat) (i : Nat) (st : St) : Option Value :=
-  match arrGet st.heap a with
+  match arrGetF st.heap a with
   | some xs => xs[i]?
   | none => none
 
@@ -13443,7 +13655,7 @@ def catchBrkO (x : Outcome α) (k : α → St → Outcome Value) : Outcome Value
 /-- Hash の `each` の `i` 回目: いまの `i` 番目の組のキーと値をブロックに渡す（値の書き換えは後の回に見える）。
 `each` の間はキーを足せず（RuntimeError）、消せない（対象外）ので、組の数は変わらない。 -/
 def hashEntry? (a : Nat) (ws : List Value) (st : St) : Option (Value × Value) :=
-  match ws, hashGet st.heap a with
+  match ws, hashGetF st.heap a with
   | [.int i], some (es, _, _) => es[i.toNat]?
   | _, _ => none
 
@@ -13472,7 +13684,7 @@ def hashIterSet (f : Nat → Nat) (a : Nat) (st : St) : St :=
 `map`・`sum`・`count` なども同じく飛ばし、集めた値からも除く（`hashSkipMark`・`hashDropSkips`。
 docs/decisions/2026-12-17-hash-delete-during-map.md）。 -/
 def hashSkipArg (es₀ : List (Value × Value)) (a : Nat) (ws : List Value) (st : St) : Option (List Value) :=
-  match ws, hashGet st.heap a with
+  match ws, hashGetF st.heap a with
   | [.int i], some (es, _, _) =>
     if es.length = es₀.length then some ws
     else match es₀[i.toNat]? with
@@ -13498,14 +13710,14 @@ def hashSkipW (es₀ : List (Value × Value)) (a : Nat) (W : List Value → St �
 /-- 繰り返しが集めた値から飛ばした回の印を除く。組の数が始めたときの組 `es₀` と同じなら（繰り返しの間は新しいキーを
 足せないので、何も消えておらず、何も飛ばしていない）そのまま。 -/
 def hashDropSkips (es₀ : List (Value × Value)) (a : Nat) (rs : List Value) (st : St) : List Value :=
-  if (hashGet st.heap a).map (·.1.length) = some es₀.length then rs else rs.filter (fun r => !isSkipMark r)
+  if (hashGetF st.heap a).map (·.1.length) = some es₀.length then rs else rs.filter (fun r => !isSkipMark r)
 
 /-- Hash の組ごとの繰り返しの共通の形: `W` に `[.int i]`（`i` 回目）を渡して組の数だけ呼び、集めた値を `k` に渡す。
 始める前に `each` の数を1つ増やし、終わったら（`break`・例外・`return` で抜けても）1つ減らす（Ruby の `hash_foreach_ensure` と同じ）。
 `map`・`select`・`sum` も CRuby では `each` と同じ `rb_hash_foreach` で回るので、中で新しいキーを足すと RuntimeError になる。 -/
 def hashIterO (W : List Value → St → Outcome Value) (bound : Nat) (a : Nat) (k : List Value → St → Outcome Value)
     (st : St) : Outcome Value :=
-  match hashGet st.heap a with
+  match hashGetF st.heap a with
   | none => (.error danglingError, st)
   | some (es, _, _) =>
     let x := catchBrkO (blockLoop (hashSkipW es a W) (timesNext es.length) 0 bound (hashIterSet (· + 1) a st))
@@ -13580,7 +13792,7 @@ def snapPre (es : List (Value × Value)) (ws : List Value) (_ : St) : Option (Li
 ブロックの中で元の Hash を書き換えても、渡される組と結果は始めたときのまま（2026-12-01 に CRuby 4.0.4 で確認）。
 結果は新しい Hash で、既定値は nil。 -/
 def hashSelO (blk : List Value → St → Outcome Value) (bound : Nat) (a : Nat) (keep : Bool) (st : St) : Outcome Value :=
-  match hashGet st.heap a with
+  match hashGetF st.heap a with
   | none => (.error danglingError, st)
   | some (es, _, _) =>
     catchBrkO (blockLoop (postBlk blk (snapPre es) (keepPost keep)) (timesNext es.length) 0 bound st)
@@ -13611,7 +13823,7 @@ def hashKeepBlk (blk : List Value → St → Outcome Value) (a : Nat) (keep : Bo
 def hashKeepBangO (blk : List Value → St → Outcome Value) (bound : Nat) (v : Value) (a : Nat) (keep bang : Bool)
     (st : St) : Outcome Value :=
   match hashGet st.heap a with
-  | none => (.error danglingError, st)
+  | none => (.error (if isFrozenAt st.heap a then frozenErr st.heap (.ref "Hash" a) else danglingError), st)
   | some (es, _, n) =>
     if n ≠ 0 then (.error (.outOfModel "Hash#select! and the like during each"), st)
     else hashIterO (hashKeepBlk blk a keep) bound a
@@ -13688,7 +13900,7 @@ def charNext (s : String) (i : Nat) (_ : St) : Option Value := (strChars s)[i]?.
 CRuby の `each_slice` は `each` で要素を集め、k 個たまるたびにブロックを呼ぶ（最後に残りがあれば残りで呼ぶ）。
 要素はブロックを呼ぶ前に読むので、`i` 回目のブロックに渡すのは「`i` 回目の直前のいまの配列」の `i * k` 番目から k 個と同じになる。 -/
 def sliceNext (a k : Nat) (i : Nat) (st : St) : Option Value :=
-  match arrGet st.heap a with
+  match arrGetF st.heap a with
   | some xs => if i * k < xs.length then some (.int i) else none
   | none => none
 
@@ -13697,7 +13909,7 @@ def sliceNext (a k : Nat) (i : Nat) (st : St) : Option Value :=
 もう回らない。そこでブロックが成功したら `break` と同じ形で繰り返しを終え、`recv` を返す（`each_slice` は受け手を返す）。 -/
 def sliceBlk (blk : List Value → St → Outcome Value) (recv : Value) (a k : Nat) (ws : List Value) (st : St) :
     Outcome Value :=
-  match ws, arrGet st.heap a with
+  match ws, arrGetF st.heap a with
   | [.int i], some xs =>
     let sl := (xs.drop (i.toNat * k)).take k
     bindO (allocO "Array" (.arr sl) st) (fun r st1 =>
@@ -13707,7 +13919,7 @@ def sliceBlk (blk : List Value → St → Outcome Value) (recv : Value) (a k : N
 /-- 区切りの大きさ（CRuby の `limit_by_enum_size`）: 呼んだ時点の配列の長さが k より小さく 0 より大きければ、その長さ。
 区切りが1つになるとき、CRuby はそれを `each` の途中で満ちた区切りとして渡すので、ブロックが受け手に要素を足すと続きを回る。 -/
 def sliceCap (a k : Nat) (st : St) : Nat :=
-  match arrGet st.heap a with
+  match arrGetF st.heap a with
   | some xs => if xs.length < k ∧ 0 < xs.length then xs.length else k
   | none => k
 
@@ -14025,7 +14237,7 @@ def strValBlockO (blk : List Value → St → Outcome Value) (bound : Nat) (v : 
 /-- ブロックつきの `fetch_values`（docs/decisions/2026-12-22-string-block-more.md）のキー `k`（書き換えできる String なら中身）を、いまの Hash
 （番地 `a`）で探す。見つからなければ `none`（CRuby の `rb_hash_fetch_values` は1つずつ `rb_hash_fetch` を呼ぶ）。 -/
 def hashFetchKey (a : Nat) (k : Value) (st : St) : Except Error (Option Value) :=
-  match hashGet st.heap a with
+  match hashGetF st.heap a with
   | some (es, _, _) =>
     match hashFind es (strDeref st.heap k) with
     | some r => .ok r
@@ -14034,7 +14246,7 @@ def hashFetchKey (a : Nat) (k : Value) (st : St) : Except Error (Option Value) :
 
 /-- 添字 `i` をいまの配列（番地 `a`）で探す。範囲の外なら `none`（array.rb の `indexes.map! { |i| fetch(i, &block) }`）。 -/
 def aryFetchIdx (a : Nat) (i : Value) (st : St) : Except Error (Option Value) :=
-  match arrGet st.heap a, i with
+  match arrGetF st.heap a, i with
   | some xs, .int i =>
     if !inInt64 i then .error (.outOfModel "Array#fetch_values with an Integer that is not a long")
     else
@@ -14185,7 +14397,11 @@ def arySortBlockO (blk : List Value → St → Outcome Value) (a : Nat) (bang : 
   | some xs => bindO (sortBlockO blk xs st) (fun ys st' =>
       if bang then (.ok (.ref "Array" a), if xs.length ≤ 1 then st' else st'.setHeap a (.arr ys))
       else allocO "Array" (.arr ys) st')
-  | none => (.error danglingError, st)
+  | none => match arrGetF st.heap a with
+    | some xs =>
+      if bang then (.error (frozenErr st.heap (.ref "Array" a)), st)
+      else bindO (sortBlockO blk xs st) (fun ys st' => allocO "Array" (.arr ys) st')
+    | none => (.error danglingError, st)
 
 /-- ブロックつきの組み込みメソッド。`bound` は繰り返しの上限（尽きたら fuel 切れ）。
 - `ary.each { |x| ... }`: 要素ごとにブロックを呼び、`ary` を返す
@@ -14442,6 +14658,12 @@ def strRefAddrs (vs : List Value) : List Nat :=
 /-- 書き換えできる String（番地 `a`、中身 `s`）の、中身を読みながらブロックを呼ぶメソッド。 -/
 def strMutBlkO (blk : List Value → St → Outcome Value) (bound : Nat) (a : Nat) (s : String) (f : String) (vs : List Value)
     (st : St) : Outcome Value :=
+  -- 凍結した String: 書き換えるメソッドはブロックを呼ぶ前に FrozenError、読むメソッドは書き換わらないので印をつけずに回す
+  if isFrozenAt st.heap a then
+    if ["gsub!", "sub!", "%gsub_blk!", "%sub_blk!"].contains f then (.error (frozenErr st.heap (.ref "String" a)), st)
+    else if (strRefAddrs vs).isEmpty then strMutRunO blk bound a s f vs st
+    else (.error (.outOfModel s!"String#{f} with a block on a frozen String and a mutable pattern"), st)
+  else
   strLockO (a :: strRefAddrs vs)
     (strMutRunO (strLockBlk f a s (strRefAddrs vs) blk) bound a s f (vs.map (strDeref st.heap))) st
 
@@ -14696,7 +14918,7 @@ def constSetO (st : St) (x : String) (v : Value) : Outcome Value :=
 /-- 多重代入の右辺の値を、左辺に配る値の並びにする。右辺が1つなら、配列はその要素、ほかの値はその値1つ
 （`to_ary` を持つのは配列だけ。spinelean の Ruby のクラスは `to_ary` を定義できない）。 -/
 def masgnVals (h : Heap) : List Value → List Value
-  | [.ref c a] => match arrGet h a with
+  | [.ref c a] => match arrGetF h a with
     | some xs => xs
     | none => [.ref c a]
   | vs => vs
@@ -15051,6 +15273,10 @@ def reservedMethodNames : List String :=
    "instance_variable_get", "instance_variable_set", "freeze", "dup", "clone", "equal?", "object_id", "__id__",
    "hash", "eql?", "to_s"]
 
+/-- `frozen?` か、クラスの中の `freeze` のあるプログラムで、`harness/ast.rb` がクラスに足す見えない attr_writer の名前。クラスをヒープに置く
+（`ClassDef.mutable`）ためだけに使う（値オブジェクトは凍結の印を持てない。docs/decisions/2026-12-22-freeze.md）。 -/
+def heapWriterName : String := "%frozen"
+
 /-- トップレベルの `def` の名前として使えるか: spinelean の Ruby のメソッド名で、`topReservedNames` にないこと。 -/
 def topNameOk (s : String) : Bool := isMethodName s && !(topReservedNames.contains s)
 
@@ -15061,7 +15287,7 @@ def topDefError (m : MethodDef) : Error :=
 
 def ClassMember.ok : ClassMember → Bool
   | .reader x => isMethodName x && !(reservedMethodNames.contains x) && x != "initialize"
-  | .writer x => isMethodName x && !(reservedMethodNames.contains x) && x != "initialize"
+  | .writer x => x == heapWriterName || isMethodName x && !(reservedMethodNames.contains x) && x != "initialize"
   | .defn m =>
     -- `<=>` も定義できる（Comparable が呼ぶ）。代入のメソッド `x=` も（docs/decisions/2026-12-16-rest-setter.md）
     (isMethodName m.name || m.name == "<=>" || isSetterName m.name) && !(reservedMethodNames.contains m.name) &&

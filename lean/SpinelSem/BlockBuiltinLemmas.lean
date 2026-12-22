@@ -178,19 +178,19 @@ theorem sliceLoop_stops {blk : List Value → St → Outcome Value} {recv : Valu
         have hpart : ((xs.drop (i * k)).take k).length < k := by rw [hsl]; omega
         rcases hstep i hlt s hI with ⟨v, s1, h1, hI1⟩ | ⟨e, s1, h1, hQ⟩
         · have hb : sliceBlk blk recv a k [.int (i : Int)] s = (.error (.brk recv), s1) := by
-            simp only [sliceBlk, ha, Int.toNat_natCast, allocO, bindO_ok, hpart, ite_true]
+            simp only [sliceBlk, arrGetF, ha, Int.toNat_natCast, allocO, bindO_ok, hpart, ite_true]
             simp only [sliceAt] at h1
             simp [h1]
           exact .inl ⟨s1, by simp [blockLoop, hnx, hb], hlast ▸ hI1⟩
         · have hb : sliceBlk blk recv a k [.int (i : Int)] s = (.error e, s1) := by
-            simp only [sliceBlk, ha, Int.toNat_natCast, allocO, bindO_ok, hpart, ite_true]
+            simp only [sliceBlk, arrGetF, ha, Int.toNat_natCast, allocO, bindO_ok, hpart, ite_true]
             simp only [sliceAt] at h1
             simp [h1]
           exact .inr ⟨e, s1, by simp [blockLoop, hnx, hb], hQ⟩
       · have hpart : ¬ ((xs.drop (i * k)).take k).length < k := by rw [hsl]; omega
         rcases hstep i hlt s hI with ⟨v, s1, h1, hI1⟩ | ⟨e, s1, h1, hQ⟩
         · have hb : sliceBlk blk recv a k [.int (i : Int)] s = (.ok v, s1) := by
-            simp only [sliceBlk, ha, Int.toNat_natCast, allocO, bindO_ok, hpart, ite_false]
+            simp only [sliceBlk, arrGetF, ha, Int.toNat_natCast, allocO, bindO_ok, hpart, ite_false]
             exact h1
           rcases ih (i + 1) s1 (by omega) (by omega) hI1 with ⟨s2, h2, hI2⟩ | ⟨e, s2, h2, hQ⟩
           · refine .inl ⟨s2, ?_, hI2⟩
@@ -204,7 +204,7 @@ theorem sliceLoop_stops {blk : List Value → St → Outcome Value} {recv : Valu
             cases blockLoop (sliceBlk blk recv a k) (sliceNext a k) (i + 1) n s1 with
             | mk r s3 => cases r <;> rfl
         · have hb : sliceBlk blk recv a k [.int (i : Int)] s = (.error e, s1) := by
-            simp only [sliceBlk, ha, Int.toNat_natCast, allocO, bindO_ok, hpart, ite_false]
+            simp only [sliceBlk, arrGetF, ha, Int.toNat_natCast, allocO, bindO_ok, hpart, ite_false]
             exact h1
           exact .inr ⟨e, s1, by simp [blockLoop, hnx, hb], hQ⟩
     · have hi' : i = sliceLen xs.length k := by omega
@@ -222,7 +222,7 @@ theorem sliceCap_spec {a k : Nat} {xs : List Value} {st : St} (hk : 0 < k) (ha :
     0 < sliceCap a k st ∧ sliceLen xs.length (sliceCap a k st) = sliceLen xs.length k ∧
       ∀ i, i < sliceLen xs.length k → sliceAt xs (sliceCap a k st) i = sliceAt xs k i := by
   unfold sliceCap
-  simp only [ha]
+  simp only [arrGetF, ha]
   split
   · rename_i h
     obtain ⟨h1, h2⟩ := h

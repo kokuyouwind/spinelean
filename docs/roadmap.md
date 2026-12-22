@@ -30,7 +30,7 @@ Spinel 自身が `builtins/*.rb` をこの構文で書いているので、網�
 
 `make coverage` で「読めない」の理由として多いものから選ぶ。2026-12-20 時点で多いのは次のとおり。
 
-- `class`（`x.class`・`e.class`）と `equal?`・`freeze`
+- `class`（`x.class`・`e.class`）と `equal?`
 - モジュールの本体の `include` とそのほかの文
 - 引数の形: キーワード引数（`**opts` も）、rest のあとの必須引数、`*` を使う多重代入
 - `$!` など Ruby があらかじめ定めるグローバル変数、識別子の形でない Symbol（`:+` など）

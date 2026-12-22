@@ -49,6 +49,7 @@ check-diff: regexp-check
 check-diff: hash-more-check
 check-diff: array-more-check
 check-diff: array-block-check
+check-diff: freeze-check
 check-diff: hash-bang-check
 check-diff: date-jd-check
 check-diff: sym-block-check
@@ -253,6 +254,13 @@ array-more-check: $(LEAN_DEP)
 array-block-check: $(LEAN_DEP)
 	$(CRUBY) harness/array_block_check.rb --seed 1 --count 300
 	$(CRUBY) harness/array_block_check.rb --seed 1 --count 200 --cruby-only
+
+# freeze と frozen? のランダムな差分テスト（固定シードの軽い版。Spinel と違う形は --cruby-only で CRuby とだけ比べる。
+# docs/decisions/2026-12-22-freeze.md）
+.PHONY: freeze-check
+freeze-check: $(LEAN_DEP)
+	$(CRUBY) harness/freeze_check.rb --seed 1 --count 200
+	$(CRUBY) harness/freeze_check.rb --seed 1 --count 200 --cruby-only
 
 # Hash の select! などと Integer#[] の2引数・Range のランダムな差分テスト（固定シードの軽い版。Spinel と違う形は --cruby-only で
 # CRuby とだけ比べる。docs/decisions/2026-12-12-hash-bang-dig.md）

@@ -135,6 +135,7 @@ import SpinelSem.FormatLemmas
 import SpinelSem.FormatOps
 import SpinelSem.FreshResultLemmas
 import SpinelSem.FreshStringLemmas
+import SpinelSem.FrozenLemmas
 import SpinelSem.GenCodegen
 import SpinelSem.GenDSL
 import SpinelSem.GenExamples

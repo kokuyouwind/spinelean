@@ -48,7 +48,7 @@ theorem sliceLoop_growL {blk : List Value → St → Outcome Value} {recv : Valu
         simp [sliceNext, ha, this]
       have hpart : ¬ ((zs.drop (i * k)).take k).length < k := by simp; omega
       have hb : sliceBlk blk recv a k [.int (i : Int)] s = (.ok v, s1) := by
-        simp only [sliceBlk, ha, Int.toNat_natCast, allocO, bindO_ok, hpart, ite_false]
+        simp only [sliceBlk, arrGetF, ha, Int.toNat_natCast, allocO, bindO_ok, hpart, ite_false]
         exact h1
       obtain ⟨s2, h2, hI2⟩ := ih (i + 1) s1 (by omega) (by omega) hI1
       refine ⟨s2, ?_, hI2⟩
@@ -67,7 +67,7 @@ theorem sliceLoop_growL {blk : List Value → St → Outcome Value} {recv : Valu
           simp [sliceNext, ha, hlo]
         have hpart : ((zs.drop (i * k)).take k).length < k := by simp; omega
         have hb : sliceBlk blk recv a k [.int (i : Int)] s = (.error (.brk recv), s1) := by
-          simp only [sliceBlk, ha, Int.toNat_natCast, allocO, bindO_ok, hpart, ite_true]
+          simp only [sliceBlk, arrGetF, ha, Int.toNat_natCast, allocO, bindO_ok, hpart, ite_true]
           rw [h1]; rfl
         exact ⟨s1, by simp [blockLoop, hnx, hb], hP⟩
 
@@ -124,7 +124,7 @@ theorem eachSliceO_grow {blk : List Value → St → Outcome Value} {recv : Valu
 theorem sliceCap_single {a k : Nat} {x : Value} {st : St} (hk : 0 < k) (ha : arrGet st.heap a = some [x]) :
     sliceCap a k st = 1 := by
   unfold sliceCap
-  simp only [ha, List.length_singleton]
+  simp only [arrGetF, ha, List.length_singleton]
   split
   · rfl
   · rename_i h
@@ -153,7 +153,7 @@ theorem sliceLoop_outOfFuel {blk : List Value → St → Outcome Value} {recv : 
       simp [sliceNext, ha, this]
     have hpart : ¬ ((zs.drop (i * k)).take k).length < k := by simp; omega
     have hb : sliceBlk blk recv a k [.int (i : Int)] s = (.ok v, s1) := by
-      simp only [sliceBlk, ha, Int.toNat_natCast, allocO, bindO_ok, hpart, ite_false]
+      simp only [sliceBlk, arrGetF, ha, Int.toNat_natCast, allocO, bindO_ok, hpart, ite_false]
       exact h1
     obtain ⟨s2, h2⟩ := ih (i + 1) s1 (by omega) hI1
     refine ⟨s2, ?_⟩

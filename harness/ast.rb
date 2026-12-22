@@ -232,6 +232,14 @@ module SpinelAst
   IS_A_CLASSES = %w[Integer Float String Symbol Array Hash Range Proc NilClass TrueClass FalseClass
                     Numeric Comparable Enumerable Object Kernel BasicObject Struct Data Enumerator Set Rational Complex
                     StringIO Method].freeze
+  # docs/decisions/2026-12-22-freeze.md: 組み込みの本体が Ruby の式で、ブロックを呼んだ後で書き換えるメソッド。CRuby はブロックを呼ぶ前に
+  # 凍結を調べるので、freeze のあるプログラムでは受け手を `nil.%conv("%thawed", recv)` に包む
+  FREEZE_GUARD = %w[map! collect! select! filter! keep_if reject! delete_if sort_by! uniq! fill sort! transform_values!
+                    transform_keys! merge! update].freeze
+  # そのうち、ブロックがなければ Enumerator を返すもの（凍結を調べるのは Enumerator を回すときなので読まない）
+  FREEZE_GUARD_ENUM = %w[map! collect! select! filter! keep_if reject! delete_if sort_by! transform_values!].freeze
+  # 例外の変数をこのメソッドの受け手にしか使わなければ、FrozenError のメッセージを読まない
+  EXC_NO_MESSAGE = %i[class is_a? kind_of? instance_of?].freeze
   # Struct のメンバーの名前（Ruby の識別子。? ! = で終わる名前と、Struct や Object がすでに持つ名前は入れない）
   STRUCT_MEMBER = /\A[a-z_][A-Za-z0-9_]*\z/
   STRUCT_RESERVED = %w[initialize to_a to_s inspect to_h members values size length each select filter dig hash eql?
@@ -545,6 +553,7 @@ module SpinelAst
     @exc_same = {}.compare_by_identity
     # ブロックや lambda の中から、外側のローカル変数に代入している変数の名前
     @exc_closure_writes = find_nodes(root) { exc_local_write?(_1) && _1.depth.positive? }.map { _1.name.to_s }.uniq
+    freeze_init(root)
     analyze(root, [[root, false]])
     @scopes = [root]
     @in_proc = false
@@ -566,8 +575,72 @@ module SpinelAst
     # モジュールの定義は、クラスの文と、本体の定数の代入の文の並びになる
     out = stmts.flat_map { |n| r = guard { top(n) }; r.is_a?(Array) ? r : [r] }
     out = top_last_match_init(out) if @re_scope
+    freeze_guard(out) if @freezes
     # 計算した文字列をしまう位置では書き換えできる String にする（docs/decisions/2026-12-07-fresh-strings.md）
     FreshStrings.mark(gvar_init(root, out), @class_methods | @top_methods)
+  end
+
+  # --- freeze と frozen?（docs/decisions/2026-12-22-freeze.md） ---
+
+  def freeze_init(root)
+    calls = find_nodes(root) { _1.is_a?(Prism::CallNode) && %i[freeze frozen?].include?(_1.name) }
+    # 文字列リテラルの `.freeze` は、プログラムが凍結を調べる（`frozen?` か FrozenError を書く）ときだけ、凍結した String をヒープに置く
+    @freeze_literals = calls.any? { _1.name == :frozen? } ||
+                       !find_nodes(root) { _1.is_a?(Prism::ConstantReadNode) && _1.name == :FrozenError }.empty?
+    @freezes = calls.any? { _1.name == :freeze && (@freeze_literals || !_1.receiver.is_a?(Prism::StringNode)) }
+    # 値オブジェクトは凍結の印を持てないので、`frozen?` か、クラスの中の `freeze` のあるプログラムではクラスをヒープに置く
+    @freeze_heap = calls.any? { _1.name == :frozen? || _1.receiver.nil? || _1.receiver.is_a?(Prism::SelfNode) }
+    @freeze_quiet = @freezes && !exc_message_read?(root)
+    raise Unsupported, "freeze in a program with StringIO" if @freezes && @required.include?("stringio")
+  end
+
+  # FrozenError のメッセージをプログラムが値として読みうるか（読まなければ、ユーザーのクラスのオブジェクトの表示を決めなくてよい）
+  def exc_message_read?(root)
+    return true unless find_nodes(root) { _1.is_a?(Prism::DefNode) && _1.name == :inspect }.empty?
+    return true unless find_nodes(root) { _1.is_a?(Prism::GlobalVariableReadNode) && _1.name == :$! }.empty?
+    refs = find_nodes(root) { _1.is_a?(Prism::RescueNode) }.filter_map(&:reference)
+    return false if refs.empty?
+    return true unless refs.all?(Prism::LocalVariableTargetNode)
+    names = refs.map(&:name)
+    ok = find_nodes(root) { _1.is_a?(Prism::CallNode) && EXC_NO_MESSAGE.include?(_1.name) }.map(&:receiver)
+    find_nodes(root) { _1.is_a?(Prism::LocalVariableReadNode) && names.include?(_1.name) }.any? { |r| ok.none? { _1.equal?(r) } }
+  end
+
+  # `x.freeze`・`x.frozen?`（クラスの中ではレシーバなしも）
+  def freeze_call(node)
+    name = node.name.to_s
+    raise Unsupported, "#{name} with arguments or a block (#{loc(node)})" if node.arguments || node.block
+    raise Unsupported, "#{name} in a program that defines it (#{loc(node)})" if @all_defs.any? { _1.name.to_s == name }
+    if node.receiver.is_a?(Prism::StringNode) && name == "freeze"
+      return expr(node.receiver) unless @freeze_literals
+      recv = { t: "send", recv: expr(node.receiver), name: "%str_new", args: [] }
+    elsif node.receiver
+      recv = expr(node.receiver)
+    else
+      raise Unsupported, "#{name} without a receiver outside a class (#{loc(node)})" unless @ctx && @ctx[:members] && !@ctx[:sfuncs]
+      recv = { t: "self" }
+    end
+    conv = name == "frozen?" ? "%frozen?" : (@freeze_quiet ? "%freeze_q" : "%freeze")
+    { t: "send", recv: { t: "nil" }, name: "%conv", args: [{ t: "str", v: conv }, recv] }
+  end
+
+  # FREEZE_GUARD のブロックつきの呼び出しの受け手を包む（入れ子の深い式でもスタックを使わないように、手で積んで調べる）
+  def freeze_guard(out)
+    stack = [out]
+    until stack.empty?
+      j = stack.pop
+      next stack.concat(j) if j.is_a?(Array)
+      next unless j.is_a?(Hash)
+      if FREEZE_GUARD.include?(j[:name]) && %w[send_block send_proc].include?(j[:t])
+        unless json_tags(j[:args]).all? { %w[int str sym nil true false bool var const range float].include?(_1) }
+          raise Unsupported, "#{j[:name]} with a block and computed arguments in a program with freeze"
+        end
+        j[:recv] = { t: "send", recv: { t: "nil" }, name: "%conv", args: [{ t: "str", v: "%thawed" }, j[:recv]] }
+      elsif FREEZE_GUARD_ENUM.include?(j[:name]) && j[:t] == "send"
+        raise Unsupported, "#{j[:name]} without a block in a program with freeze"
+      end
+      stack.concat(j.values)
+    end
   end
 
   # --- 正規表現の `$~`（docs/decisions/2026-12-13-regexp.md） ---
@@ -1268,6 +1341,7 @@ module SpinelAst
     if parent && @class_nodes[parent] && body_includes(class_body(@class_nodes[parent])).include?("Enumerable")
       raise Unsupported, "superclass #{parent} includes Enumerable (#{loc(node)})"
     end
+    members << { t: "writer", name: "%frozen" } if @freeze_heap
     h = { t: "class", name:, members: }
     h[:parent] = parent if parent
     h[:includes] = incs unless incs.empty?
@@ -3270,6 +3344,8 @@ module SpinelAst
     end
     return by_n_to_a_call(node) if by_n_to_a?(node)
     return safe_nav_call(node) if node.safe_navigation? && !@safe_recv.key?(node.receiver)
+    # docs/decisions/2026-12-22-freeze.md
+    return freeze_call(node) if %i[freeze frozen?].include?(node.name)
     return block_call(node) if node.block
     big = big_const_fold(node)
     return { t: "int", v: big.to_s } if big
@@ -3503,10 +3579,6 @@ module SpinelAst
       return { t: "new", class: node.receiver.name.to_s, args: args }
     end
 
-    # 文字列リテラルの `'s'.freeze` は、そのリテラル（意味論ではリテラルの文字列を書き換えない。書き換えは意味論の対象外）
-    if name == "freeze" && node.receiver.is_a?(Prism::StringNode) && args.empty? && node.block.nil?
-      return expr(node.receiver)
-    end
     # 引数のない `private` の後に定義したメソッドの名前は、self 以外のレシーバでは呼ばない（Ruby では NoMethodError）
     if @private_names.include?(name) && !node.receiver.is_a?(Prism::SelfNode)
       raise Unsupported, "call of the private method #{name} with a receiver (#{loc(node)})"
