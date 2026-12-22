@@ -42,7 +42,7 @@ For the detailed mapping, see docs/coverage/features.md (Japanese) and `docs/dec
 - Methods: top-level `def` (required parameters, optional parameters with defaults placed after them as in `def f(a, b = a + 1)`, a rest parameter `*r`, and `&blk`), assignment methods `def x=(v)`, splat in calls to methods of your own class (`o.f(a, *xs)`), recursion, `return`, `yield` / `block_given?`, `alias g f` and `alias_method :g, :f` (these copy a method defined earlier with `def f`, with the same body), `method(:f)` and `call`, and `catch` / `throw`
   - A top-level `def` cannot use a name that every object already has (such as `puts`, `print`, `format`, `to_s`, `hash`, and `select`), or a name that Ruby calls implicitly on values (such as `to_ary`, `to_str`, `each`, `size`, and `call`). A top-level `def` becomes a method of Object, so it would override the built-in behavior of the same name. If you hit this, `check` suggests another name (such as `my_size`).
   - Inside a class, module, or Struct body, you cannot call a top-level method or a built-in such as `format` or `loop` without a receiver when the class of self might have a method with the same name (for example, `sum` inside a Struct body, or `name` inside a module function). The file cannot be read in that case. `check` tells you which of the two names to change (docs/decisions/2026-12-04-receiverless-calls.md, Japanese).
-- Exceptions: `raise "m"`, `raise C`, `raise C, m`, `raise C.new(m)`, and `raise e` (C is a built-in exception class; `Math::DomainError` also works); `begin ... rescue C1, C2 => e ... rescue => e ... ensure ... end`; `rescue` and `ensure` in a method or block body; `x rescue y`; `e.message`; `p e`. Class checks `x.is_a?(C)` and `x.kind_of?(C)` (built-in classes and modules, and classes defined in the file)
+- Exceptions: `raise "m"`, `raise C`, `raise C, m`, `raise C.new(m)`, and `raise e` (C is a built-in exception class; `Math::DomainError` also works); `begin ... rescue C1, C2 => e ... rescue => e ... ensure ... end`; `rescue` and `ensure` in a method or block body; `x rescue y`; `raise` with no argument; `raise` with `cause: x` (except `raise e`); `$!`; `e.message`; `e.cause`; `p e`. `x.class` (`p`, `puts`, `name`, `==`; use `is_a?` to compare with a class name such as `TypeError`). Class checks `x.is_a?(C)` and `x.kind_of?(C)` (built-in classes and modules, and classes defined in the file)
 - Classes: `class C`, `initialize`, instance variables, `attr_reader` / `attr_writer` / `attr_accessor`. Inheritance `class C < P` (P is a class or exception class defined earlier in the file), `super`, custom exception classes (`class MyError < StandardError; end`), and the syntax that reopens Integer, Float, or String to add methods (`class Integer; def gcd(other) ... end; end`; you cannot add a method with the same name as a built-in method in the semantics)
 - Blocks: `each`, `map`, `times`, `each_pair`, `select`, `filter`, `reject`, `sum`, `count`, `inject`, `reduce`, `each_with_index`; Integer's `upto` and `downto`; String's `each_char`; Array's `each_slice`; `next` / `break`; `proc` / `lambda` / `Proc.new` and `call`; calls that pass a Proc with `&`
 - Struct, Data, and module: `P = Struct.new(:x, :y)`, `P = Data.define(:x, :y)`, `def`, `def self.f`, constants, and `M::K` in `module M`, and `include M`, `include Comparable`, and `include Enumerable`
@@ -70,7 +70,6 @@ These are the same rewrites that `check` suggests. Each one is in `tests/spinele
 | `first, *rest = xs` | Take the elements one at a time by index, such as `xs[0]` |
 | `xs[i], xs[j] = xs[j], xs[i]` | `t = xs[i]`, `xs[i] = xs[j]`, `xs[j] = t` |
 | `:"key#{k}"` | `"key#{k}".to_sym` |
-| `raise` (re-raise with no argument) | Catch with `rescue => e` and use `raise e` |
 | `def to_s` in a class | Another name (such as `describe`). You cannot define `to_s`, `inspect`, `hash`, and similar names, because Ruby calls them implicitly. |
 
 ## 4. What you cannot write yet
@@ -84,13 +83,13 @@ You cannot write the following yet (checked with `bin/spinelean check` on 2026-1
 - Constants and assignment: `A::B` such as `File::SEPARATOR` (Float constants, `Math::PI`, `Math::E`, and `M::K` assigned in a module body are allowed); reassigning a constant; multiple assignment with `*` (`a, *rest = xs`); multiple assignment whose left side is not a variable (`xs[i], xs[j] = ...`); Symbols that are not in identifier form (`:"a b"` and `:+`) and Symbols with interpolation (`:"key#{k}"`)
 - Parameters: keyword arguments (including `format("%<n>d", n: 3)`), calls that pass a block to a method with a rest parameter (`*args`), and splat (`f(*xs)`) in calls to top-level and built-in methods (`o.f(a, *xs)` on a method of your own class works)
 - Classes: reopening a class you defined yourself; `keyword_init:` for Struct; `P.new(y: 2, x: 1)` with the members in a different order (Data); defining `to_s`, `hash`, and similar names in your own class
-- Built-in methods: `class` (including `e.class`); `instance_variables`; objects as keys of a Hash literal or as elements of a Set; using as a Hash key an object of a class that assigns no instance variable outside `initialize` (a value object); `sort_by` with duplicate keys; `min` on an array that mixes Integer and String; and so on
+- Built-in methods: `instance_variables`; objects as keys of a Hash literal or as elements of a Set; using as a Hash key an object of a class that assigns no instance variable outside `initialize` (a value object); `sort_by` with duplicate keys; `min` on an array that mixes Integer and String; and so on
 - Blocks: block parameters nested more deeply (`|(a, (b, c))|`)
 - Enumerator: `Enumerator.new { |y| ... }`; `next` on a Hash's Enumerator and on the Enumerator of an array's `each_slice`; `loop` without a block
-- Exceptions: `raise` with no argument; rescuing an integer overflow (RangeError) in Spinel mode
+- Exceptions: `backtrace` and `full_message` of a raised exception; rescuing an integer overflow (RangeError) in Spinel mode
 - Formatting: `%e`; `print` with no argument; `s % x` where the right side is an object
 - Changing a String that comes straight from a literal or from string interpolation (such as `s << t`; a literal is frozen in Spinel, so this raises FrozenError; recreate it with `+"..."` or `dup`)
-- Global variables that Ruby predefines, such as `$!` and `$_`
+- Global variables that Ruby predefines, such as `$_` and `$0`
 - Calling a method with no receiver when the file does not define it (`rand`, `gets`, `require` of a library the semantics does not have, or an undefined `foo`).
   In CRuby, a Kernel method might run or might raise NameError, so the results differ. spinelean refuses to read such code.
 

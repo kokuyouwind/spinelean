@@ -40,7 +40,7 @@ spinelean: tests/spinelean/many_problems.rb は spinelean の Ruby の外です�
 - メソッド: トップレベルの `def`（必須引数、後ろにデフォルト値付き引数 `def f(a, b = a + 1)`、可変長引数 `*r`、`&blk`）、代入のメソッド `def x=(v)`、クラスのメソッドの呼び出しの splat `o.f(a, *xs)`、再帰、`return`、`yield` / `block_given?`、`alias g f`・`alias_method :g, :f`（同じ本体で前に `def f` と書いたメソッドを写す）、`method(:f)` と `call`、`catch` / `throw`
   - トップレベルの `def` には、全オブジェクトがすでに持つメソッド名（`puts`・`print`・`format`・`to_s`・`hash`・`select` など）と、Ruby が値に対して暗黙に問い合わせる名前（`to_ary`・`to_str`・`each`・`size`・`call` など）を使えない（トップレベルの `def` は Object のメソッドになり、同名の組み込み挙動を上書きしてしまうため）。該当すると `check` が別の名前（`my_size` など）を案内する
   - クラス・モジュール・Struct の本体からトップレベルメソッドや組み込みの `format`・`loop` などをレシーバなしで呼ぶ場合、self のクラスが同名のメソッドを持ちうるとき（Struct 本体内の `sum`、モジュール関数内の `name` など）は読み込めない。`check` がどちらの名前を変えるべきかを案内する（docs/decisions/2026-12-04-receiverless-calls.md）
-- 例外: `raise "m"`・`raise C`・`raise C, m`・`raise C.new(m)`・`raise e`（C は組み込み例外クラス。`Math::DomainError` も書ける）、`begin ... rescue C1, C2 => e ... rescue => e ... ensure ... end`、メソッドやブロックの本体に書く `rescue`・`ensure`、`x rescue y`、`e.message`、`p e`。クラス判定 `x.is_a?(C)`・`x.kind_of?(C)`（組み込みのクラス・モジュールと、ファイル内で定義したクラス）
+- 例外: `raise "m"`・`raise C`・`raise C, m`・`raise C.new(m)`・`raise e`（C は組み込み例外クラス。`Math::DomainError` も書ける）、`begin ... rescue C1, C2 => e ... rescue => e ... ensure ... end`、メソッドやブロックの本体に書く `rescue`・`ensure`、`x rescue y`、引数なしの `raise`、`cause: x` をつけた `raise`（`raise e` を除く）、`$!`、`e.message`、`e.cause`、`p e`。`x.class`（`p`・`puts`・`name`・`==`。`TypeError` のようなクラスの名前との比較は `is_a?` で書く）。クラス判定 `x.is_a?(C)`・`x.kind_of?(C)`（組み込みのクラス・モジュールと、ファイル内で定義したクラス）
 - クラス: `class C`、`initialize`、インスタンス変数、`attr_reader` / `attr_writer` / `attr_accessor`。継承 `class C < P`（P はファイル内で前に定義したクラスまたは例外クラス）・`super`・独自例外クラス（`class MyError < StandardError; end`）と、Integer・Float・String を開いてメソッドを追加する構文（`class Integer; def gcd(other) ... end; end`。意味論の組み込みメソッドと同じ名前は追加できない）も書ける
 - ブロック: `each`・`map`・`times`・`each_pair`・`select`・`filter`・`reject`・`sum`・`count`・`inject`・`reduce`・`each_with_index`、Integer の `upto`・`downto`、String の `each_char`、Array の `each_slice`、`next` / `break`、`proc` / `lambda` / `Proc.new` と `call`、`&` で Proc を渡す呼び出し
 - Struct・Data・module: `P = Struct.new(:x, :y)`、`P = Data.define(:x, :y)`、`module M` の `def`・`def self.f`・定数と `M::K`、`include M`・`include Comparable`・`include Enumerable`
@@ -68,7 +68,6 @@ spinelean: tests/spinelean/many_problems.rb は spinelean の Ruby の外です�
 | `first, *rest = xs` | `xs[0]` のような添字で1つずつ取り出す |
 | `xs[i], xs[j] = xs[j], xs[i]` | `t = xs[i]`、`xs[i] = xs[j]`、`xs[j] = t` |
 | `:"key#{k}"` | `"key#{k}".to_sym` |
-| `raise`（引数なしの再送出） | `rescue => e` で受けて `raise e` |
 | クラスの `def to_s` | 別の名前（`describe` など）。`to_s`・`inspect`・`hash` などは Ruby が暗黙に呼ぶため定義できない |
 
 ## 4. まだ書けないもの
@@ -83,13 +82,13 @@ spinelean: tests/spinelean/many_problems.rb は spinelean の Ruby の外です�
   左辺が変数でない多重代入（`xs[i], xs[j] = ...`）、識別子の形でない Symbol（`:"a b"`・`:+`）と式展開を含む Symbol（`:"key#{k}"`）
 - 引数: キーワード引数（`format("%<n>d", n: 3)` も）、可変長引数（`*args`）のメソッドにブロックを渡す呼び出し、トップレベルのメソッドと組み込みのメソッドの呼び出しの splat（`f(*xs)`。クラスのメソッドの `o.f(a, *xs)` は書ける）
 - クラス: 自分で定義したクラスの再オープン、Struct の `keyword_init:`、メンバーの順と違う `P.new(y: 2, x: 1)`（Data）、`to_s`・`hash` などを自分のクラスで定義すること
-- 組み込みメソッド: `class`（`e.class` も）、`instance_variables`、Hash リテラルのキーや Set の要素にオブジェクトを使うこと、`initialize` の外でインスタンス変数を代入しないクラスのオブジェクト（値オブジェクト）を Hash のキーにすること、キーに同じ値がある `sort_by`、Integer と String がまざった配列の `min` など
+- 組み込みメソッド: `instance_variables`、Hash リテラルのキーや Set の要素にオブジェクトを使うこと、`initialize` の外でインスタンス変数を代入しないクラスのオブジェクト（値オブジェクト）を Hash のキーにすること、キーに同じ値がある `sort_by`、Integer と String がまざった配列の `min` など
 - ブロック: さらに深い入れ子のブロック引数（`|(a, (b, c))|`）
 - Enumerator: `Enumerator.new { |y| ... }`、Hash の Enumerator と配列の `each_slice` の Enumerator に対する `next`、ブロックなしの `loop`
-- 例外: 引数なしの `raise`、Spinel モードで整数のオーバーフロー（RangeError）を `rescue` すること
+- 例外: `raise` した例外の `backtrace`・`full_message`、Spinel モードで整数のオーバーフロー（RangeError）を `rescue` すること
 - 書式: `%e`、引数のない `print`、右辺がオブジェクトの `s % x`
 - リテラルや式展開の結果の String をそのまま書き換えること（`s << t` など。Spinel ではリテラルが凍結していて FrozenError になる。`+"..."` か `dup` で作り直す）
-- `$!`・`$_` など Ruby があらかじめ定めるグローバル変数
+- `$_`・`$0` など Ruby があらかじめ定めるグローバル変数
 - ファイル内で定義していないメソッドをレシーバなしで呼ぶこと（`rand`・`gets`・意味論にないライブラリの `require`・未定義の `foo`）。
   CRuby では Kernel のメソッドが動いたり NameError になったりして食い違うので、読み込まない
 

@@ -37,8 +37,8 @@ theorem objEq_exc_class (c d m n : String) (r q : Value) (h : c ≠ d) :
     objEq (.exc c m r) (.exc d n q) = .ok false := by
   simp [objEq, h]
 
-theorem objEq_exc_msg (c m n : String) (r q : Value) (h : m ≠ n) :
+theorem objEq_exc_msg (c m n : String) (r q : Value) (h : m ≠ n) (hc : c ≠ "UncaughtThrowError") :
     objEq (.exc c m r) (.exc c n q) = .ok false := by
-  simp [objEq, h]
+  simp [objEq, h, hc]
 
 end SpinelSem
