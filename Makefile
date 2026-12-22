@@ -57,6 +57,7 @@ check-diff: array-rest-check
 check-diff: array-comb-check
 check-diff: complex-more-check
 check-diff: utf8-check
+check-diff: unicode-norm-check
 check-diff: exc-cause-check
 .PHONY: check-add
 check-add: spinelean-add-check
@@ -64,6 +65,7 @@ check-add: spinelean-add-check
 check-static: proofs
 check-static: tables-check
 check-static: unicode-tables
+check-static: unicode-norm-tables
 check-static: ruby-lean
 check-static: spinelean-specs
 check-static: reports-check
@@ -106,6 +108,12 @@ tables-check: $(LEAN_DEP)
 .PHONY: unicode-tables
 unicode-tables:
 	$(CRUBY) harness/unicode_tables.rb
+
+# 正規化と書記素の表（lean/SpinelSem/UnicodeNormData.lean）が固定した CRuby から作り直したものと同じか
+# （docs/decisions/2026-12-22-unicode-normalize.md）
+.PHONY: unicode-norm-tables
+unicode-norm-tables:
+	$(CRUBY) harness/unicode_norm_tables.rb
 
 # 定理の対象の Ruby ファイル（tests/programs/fib.rb など）から生成した Lean の AST が、いまの Ruby ファイルと一致するか
 .PHONY: ruby-lean
@@ -218,6 +226,11 @@ int-bits-check: $(LEAN_DEP)
 .PHONY: utf8-check
 utf8-check: $(LEAN_DEP)
 	$(CRUBY) harness/utf8_check.rb
+
+# 正規化と書記素のランダムな差分テスト（固定シードの軽い版。docs/decisions/2026-12-22-unicode-normalize.md）
+.PHONY: unicode-norm-check
+unicode-norm-check: $(LEAN_DEP)
+	$(CRUBY) harness/unicode_norm_check.rb --seed 1 --count 250
 
 # Integer の残りのメソッドのランダムな差分テスト（固定シードの軽い版。docs/decisions/2026-12-13-int-more.md）
 .PHONY: int-more-check

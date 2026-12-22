@@ -270,6 +270,9 @@ import SpinelSem.TmpWriteShapeProtocol
 import SpinelSem.UnicodeCaseLemmas
 import SpinelSem.UnicodeCaseOps
 import SpinelSem.UnicodeData
+import SpinelSem.UnicodeNormData
+import SpinelSem.UnicodeNormLemmas
+import SpinelSem.UnicodeNormOps
 import SpinelSem.UniqEnumLemmas
 import SpinelSem.UnpackLemmas
 import SpinelSem.UnpackOps
