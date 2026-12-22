@@ -7,7 +7,7 @@
 | | 割合 | | 🟢 | 🟡 | 🔴 | ⚪ |
 | --- | ---: | --- | ---: | ---: | ---: | ---: |
 | 文法要素 | 90.8% | `█████████░` | 77 | 0 | 8 | 2 |
-| クラスとメソッド | 95.1% | `██████████` | 1212 | 20 | 56 | 112 |
+| クラスとメソッド | 95.5% | `██████████` | 1218 | 14 | 58 | 110 |
 
 ## 文法要素
 
@@ -203,14 +203,14 @@
 | --- | ---: | --- | ---: | ---: | ---: | ---: |
 | Integer | 100.0% | `██████████` | 91 | 0 | 0 | 1 |
 | Float | 97.3% | `██████████` | 64 | 0 | 2 | 1 |
-| String | 92.7% | `█████████░` | 121 | 7 | 5 | 6 |
+| String | 96.3% | `██████████` | 126 | 2 | 5 | 6 |
 | Symbol | 100.0% | `██████████` | 33 | 0 | 0 | 2 |
 | Array | 99.0% | `██████████` | 132 | 2 | 0 | 4 |
-| Hash | 98.1% | `██████████` | 112 | 2 | 1 | 6 |
+| Hash | 98.7% | `██████████` | 113 | 1 | 1 | 6 |
 | Range | 97.3% | `██████████` | 73 | 1 | 1 | 0 |
 | NilClass | 100.0% | `██████████` | 15 | 0 | 0 | 1 |
 | TrueClass | 100.0% | `██████████` | 6 | 0 | 0 | 1 |
-| Proc | 100.0% | `██████████` | 13 | 0 | 0 | 4 |
+| Proc | 94.4% | `█████████░` | 13 | 0 | 1 | 3 |
 | Kernel | 94.1% | `█████████░` | 8 | 1 | 0 | 0 |
 | Enumerator | 97.9% | `██████████` | 65 | 1 | 1 | 3 |
 | Struct | 99.0% | `██████████` | 71 | 1 | 0 | 1 |
@@ -228,7 +228,7 @@
 | Queue | 100.0% | `██████████` | 8 | 0 | 0 | 6 |
 | ConditionVariable | — | `░░░░░░░░░░` | 0 | 0 | 0 | 4 |
 | Fiber | 0.0% | `░░░░░░░░░░` | 0 | 0 | 2 | 8 |
-| Thread | 0.0% | `░░░░░░░░░░` | 0 | 0 | 9 | 23 |
+| Thread | 0.0% | `░░░░░░░░░░` | 0 | 0 | 10 | 22 |
 
 <details><summary><b>Integer</b> 100.0% <code>██████████</code></summary>
 
@@ -403,7 +403,7 @@
 
 </details>
 
-<details><summary><b>String</b> 92.7% <code>█████████░</code></summary>
+<details><summary><b>String</b> 96.3% <code>██████████</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -468,8 +468,8 @@
 | `force_encoding` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `getbyte` | 🟢 済 | 1 / 1 |  |
 | `grapheme_clusters` | 🟢 済 | 2 / 2 |  |
-| `gsub` | 🟡 一部 | 1 / 3 | `p((x.gsub("l")).to_a)` 意味論の対象外 |
-| `gsub!` | 🟡 一部 | 1 / 3 | `p((x.gsub!("l")).to_a)` 意味論の対象外 |
+| `gsub` | 🟢 済 | 3 / 3 |  |
+| `gsub!` | 🟡 一部 | 2 / 3 | `p((x.gsub!("l")).to_a)` 意味論の対象外 |
 | `hex` | 🟢 済 | 1 / 1 |  |
 | `include?` | 🟢 済 | 1 / 1 |  |
 | `index` | 🟢 済 | 1 / 1 |  |
@@ -497,21 +497,21 @@
 | `rpartition` | 🟢 済 | 1 / 1 |  |
 | `rstrip` | 🟢 済 | 3 / 3 |  |
 | `rstrip!` | 🟢 済 | 3 / 3 |  |
-| `scan` | 🟡 一部 | 1 / 2 | `p(x.scan("l") { \|v\| v })` 意味論の対象外 |
+| `scan` | 🟢 済 | 2 / 2 |  |
 | `scrub` | 🟢 済 | 2 / 2 |  |
 | `scrub!` | 🟢 済 | 2 / 2 |  |
 | `setbyte` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `size` | 🟢 済 | 1 / 1 |  |
 | `slice` | 🟢 済 | 1 / 1 |  |
 | `slice!` | 🟢 済 | 1 / 1 |  |
-| `split` | 🟡 一部 | 2 / 3 | `p(x.split { \|v\| v })` 意味論の対象外 |
+| `split` | 🟢 済 | 3 / 3 |  |
 | `squeeze` | 🟢 済 | 3 / 3 |  |
 | `squeeze!` | 🟢 済 | 3 / 3 |  |
 | `start_with?` | 🟢 済 | 3 / 3 |  |
 | `strip` | 🟢 済 | 3 / 3 |  |
 | `strip!` | 🟢 済 | 3 / 3 |  |
 | `sub` | 🟢 済 | 2 / 2 |  |
-| `sub!` | 🟡 一部 | 1 / 2 | `p(x.sub!("l") { \|v\| v })` ブロックつきの `sub!` は spinelean の Ruby にありません |
+| `sub!` | 🟢 済 | 2 / 2 |  |
 | `succ` | 🟢 済 | 1 / 1 |  |
 | `succ!` | 🟢 済 | 1 / 1 |  |
 | `sum` | 🟢 済 | 2 / 2 |  |
@@ -532,7 +532,7 @@
 | `unicode_normalize` | 🔴 未 | 0 / 1 | `p(x.unicode_normalize)` 組み込みメソッド `unicode_normalize` は spinelean の Ruby にありません |
 | `unicode_normalize!` | 🔴 未 | 0 / 1 | `p(x.unicode_normalize!)` 組み込みメソッド `unicode_normalize!` は spinelean の Ruby にありません |
 | `unicode_normalized?` | 🔴 未 | 0 / 1 | `p(x.unicode_normalized?)` 組み込みメソッド `unicode_normalized?` は spinelean の Ruby にありません |
-| `unpack` | 🟡 一部 | 1 / 2 | `p(x.unpack("l") { \|v\| v })` 意味論の対象外 |
+| `unpack` | 🟢 済 | 2 / 2 |  |
 | `unpack1` | 🟢 済 | 1 / 1 |  |
 | `upcase` | 🟢 済 | 1 / 1 |  |
 | `upcase!` | 🟢 済 | 1 / 1 |  |
@@ -736,7 +736,7 @@
 
 </details>
 
-<details><summary><b>Hash</b> 98.1% <code>██████████</code></summary>
+<details><summary><b>Hash</b> 98.7% <code>██████████</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -770,7 +770,7 @@
 | `eql?` | 🟢 済 | 1 / 1 |  |
 | `except` | 🟢 済 | 3 / 3 |  |
 | `fetch` | 🟢 済 | 2 / 2 |  |
-| `fetch_values` | 🟡 一部 | 2 / 3 | `p(x.fetch_values({ c: 3 }) { \|v\| v })` ブロックつきの `fetch_values` は spinelean の Ruby にありません |
+| `fetch_values` | 🟢 済 | 3 / 3 |  |
 | `filter` | 🟢 済 | 1 / 1 |  |
 | `filter!` | 🟢 済 | 1 / 1 |  |
 | `flatten` | 🟢 済 | 2 / 2 |  |
@@ -983,7 +983,7 @@
 
 </details>
 
-<details><summary><b>Proc</b> 100.0% <code>██████████</code></summary>
+<details><summary><b>Proc</b> 94.4% <code>█████████░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -997,7 +997,7 @@
 | `lambda?` | 🟢 済 | 1 / 1 |  |
 | `parameters` | 🟢 済 | 1 / 1 |  |
 | `ruby2_keywords` | ⚪ Spinel で動かず | 0 / 0 | `p((x.ruby2_keywords).call(1))` Spinel: コンパイルできない: spinel: 1 refusal, nothing written |
-| `source_location` | ⚪ Spinel で動かず | 0 / 0 | `p(x.source_location)` Spinel: 出力が CRuby と違う |
+| `source_location` | 🔴 未 | 0 / 1 | `p(x.source_location)` 組み込みメソッド `source_location` は spinelean の Ruby にありません |
 | `to_proc` | 🟢 済 | 1 / 1 |  |
 | `to_s` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `call` | 🟢 済 | 2 / 2 |  |
@@ -1796,7 +1796,7 @@
 | `abort_on_exception` | 🔴 未 | 0 / 1 | `p(x.abort_on_exception)` block on a constant |
 | `abort_on_exception=` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `add_trace_func` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `alive?` | ⚪ Spinel で動かず | 0 / 0 | `p(x.alive?)` Spinel: 出力が CRuby と違う |
+| `alive?` | 🔴 未 | 0 / 1 | `p(x.alive?)` block on a constant |
 | `fetch` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `group` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `inspect` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |

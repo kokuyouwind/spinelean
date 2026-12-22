@@ -171,15 +171,17 @@ theorem strGsubBlkO_const_utf8 {blk : List Value → St → Outcome Value} {boun
     (hblk : blk [.str t] st = (.ok (.str r), st))
     (hb : (gsubPieces t.toList s.toList).length - 1 < bound) :
     strGsubBlkO blk bound true s t st = (.ok (.str (String.ofList (charsGsub t.toList r.toList s.toList))), st) := by
-  have hloop := blockLoop_items (blk := blk) (ys := List.replicate ((gsubPieces t.toList s.toList).length - 1) (.str t))
-    (fun _ => st) (fun _ => .str r) (fun i h => by simp only [List.getElem_replicate]; exact hblk) bound 0
+  have hblk' : strOfBlk blk [.str t] st = (.ok (.str r), st) := by
+    simp [strOfBlk, hblk, bindO, interpStr, Value.toS]
+  have hloop := blockLoop_items (blk := strOfBlk blk) (ys := List.replicate ((gsubPieces t.toList s.toList).length - 1) (.str t))
+    (fun _ => st) (fun _ => .str r) (fun i h => by simp only [List.getElem_replicate]; exact hblk') bound 0
     (by simpa using hb) (by omega)
   have hmap : (List.range' 0 ((gsubPieces t.toList s.toList).length - 1)).map (fun _ => Value.str r) =
       (List.replicate ((gsubPieces t.toList s.toList).length - 1) r).map .str := by
     simp [List.map_const']
   simp only [List.length_replicate, Nat.sub_zero, hmap] at hloop
-  simp only [strGsubBlkO, Bool.true_or, ite_true, hloop, catchBrkO_ok]
-  rw [blockStrsO_strs, bindO_ok, List.map_replicate, interleave_gsubPieces]
+  simp only [strGsubBlkO, gsubRunO, strGsubPlan, Bool.true_or, ite_true, hloop, catchBrkO_ok]
+  rw [blockStrsO_strs, bindO_ok, List.map_replicate, interleave_gsubPieces, strRetO]
 
 /-- `strGsubBlkO_const_utf8` の ASCII の文字列の場合（`strGsubBlkO_const_utf8` の系）。 -/
 theorem strGsubBlkO_const {blk : List Value → St → Outcome Value} {bound : Nat} {s t r : String} {st : St}

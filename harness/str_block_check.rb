@@ -3,7 +3,8 @@
 # ブロックをとる String のメソッド（docs/decisions/2026-12-12-string-blocks.md）のランダムな差分テスト。
 #
 # 短い ASCII の文字列で each_byte・each_codepoint・each_line・ブロックつきの bytes・chars・codepoints・lines・split・scan・
-# sub・gsub と lines(sep) を呼ぶプログラムを作って、CRuby と意味論（CRuby モード）、Spinel と意味論（Spinel モード）を比べる。
+# sub・gsub と lines(sep)、書き換えできる String のブロックつきの split・scan・sub・gsub・sub!・gsub!、`$1` を読むブロック、
+# ブロックつきの fetch_values を呼ぶプログラムを作って、CRuby と意味論（CRuby モード）、Spinel と意味論（Spinel モード）を比べる。
 # ブロックは渡された値を出し、ときどき break で抜ける。--cruby-only では CRuby と意味論だけを比べ、Spinel が CRuby と違う形
 # （ブロックの中で受け手を書き換える each_byte・bytes・each_codepoint・codepoints、空の String の each_line(nil)、
 # 受け手を書き換えた呼び出しをそのまま引数にする形。reports/2026-12-12-str-each-byte-snapshot.md）も足す。
@@ -86,7 +87,43 @@ mut_case = lambda do
   "x = +#{s}\nk = 0\nr = x.#{f}#{argp} { |v| #{brk.("v")}p v; #{body} }\np r\np x"
 end
 
-cases = Array.new(count) { rng.rand(4).zero? ? mut_case.call : plain_case.call }
+# docs/decisions/2026-12-22-string-block-more.md: 書き換えできる String のブロックつきの split・scan・sub・gsub・sub!・gsub!、組のある
+# 正規表現の scan（引数1つと2つ）、`$1`・`$~` を読むブロック、ブロックつきの fetch_values。
+RES = ["/l/", "/(l)(.)/", "/(o)|(a)/", "/x*/", "/([a-c])/", "/,|\\n/"].freeze
+more_case = lambda do
+  s = pick_str.call.inspect
+  recv = rng.rand(3).zero? ? s : "x"
+  sub = pick.(recv == "x" ? %w[sub gsub sub! gsub! gsub!] : %w[sub gsub])
+  # 長さの変わる書き換えは sub!・gsub!・scan で RuntimeError（string modified）。ほかの書き換えは意味論の対象外
+  touch = ->(f) { recv == "x" && %w[sub! gsub! scan].include?(f) && rng.rand(4).zero? ? "x << \"ab\"; " : "" }
+  call =
+    case rng.rand(7)
+    when 0, 1
+      "#{recv}.#{sub}(#{[pick_pat.call.inspect, pick.(RES)].sample(random: rng)}) { |m| #{brk.("m")}p m; #{touch.(sub)}#{pick_repl.call} }"
+    when 2
+      # `$1` を読むブロック（パターンは正規表現だけ）
+      "#{recv}.#{sub}(#{pick.(RES)}) { |m| p $1, $~[0]; #{pick.(["m", "$1", "$1.to_s.upcase + \".\"", "$~.begin(0)"])} }"
+    when 3
+      "#{recv}.scan(#{[pick_pat.call.inspect, pick.(RES)].sample(random: rng)}) { |v| #{brk.("v")}p v; #{touch.("scan")}}"
+    when 4 then "#{recv}.scan(#{pick.(["/(l)(.)/", "/(.)(.)/", "/(o)|(a)/"])}) { |a, b| p a, b#{pick.(["", ", $~[0]"])} }"
+    when 5
+      argp = pick.(["", "(#{pick_pat.call.inspect})", "(\" \")", "(\",\")"])
+      "#{recv}.split#{argp} { |v| #{brk.("v")}p v }"
+    else
+      xs, ks = pick.([["[1, 2, 3]", %w[0 2 -1 3 -4 7]], ["{ a: 1, \"b\" => 2 }", %w[:a "b" :c "d" 1]]])
+      "#{xs}.fetch_values(#{Array.new(rng.rand(0..3)) { pick.(ks) }.join(", ")}) { |v| #{brk.("v")}p v; [v] }"
+    end
+  # 書き換えたあとの例外（string modified）も比べる
+  "x = +#{s}\nk = 0\nbegin\n  r = #{call}\n  p r\nrescue RuntimeError => e\n  p e.message\nend\np x"
+end
+
+cases = Array.new(count) do
+  case rng.rand(8)
+  when 0, 1 then mut_case.call
+  when 2, 3, 4 then more_case.call
+  else plain_case.call
+  end
+end
 
 build = File.join(ROOT, "build", "str_block_check")
 FileUtils.mkdir_p(build)
@@ -97,7 +134,10 @@ compare = lambda do |label, expected, actual|
   puts "str-block-check: #{label} が違う:\n  期待: #{expected.show[0, 400]}\n  実際: #{actual.show[0, 400]}"
 end
 
-prog = cases.map { "begin\n#{_1}\nend\n" }.join
+# `$1`・`$~` を読む文はメソッドに分ける（同じスコープのほかの split などが読めなくなるので）
+prog = cases.each_with_index.map do |c, i|
+  c.include?("$") ? "def re_case#{i}\n#{c}\nend\nre_case#{i}\n" : "begin\n#{c}\nend\n"
+end.join
 path = File.join(build, cruby_only ? "cruby_only.rb" : "all.rb")
 File.write(path, prog)
 json = JSON.generate(SpinelAst.program(prog, path))
