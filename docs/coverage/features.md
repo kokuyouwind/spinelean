@@ -7,7 +7,7 @@
 | | 割合 | | 🟢 | 🟡 | 🔴 | ⚪ |
 | --- | ---: | --- | ---: | ---: | ---: | ---: |
 | 文法要素 | 90.8% | `█████████░` | 77 | 0 | 8 | 2 |
-| クラスとメソッド | 96.7% | `██████████` | 1237 | 9 | 44 | 110 |
+| クラスとメソッド | 97.3% | `██████████` | 1248 | 10 | 32 | 110 |
 
 ## 文法要素
 
@@ -203,15 +203,15 @@
 | --- | ---: | --- | ---: | ---: | ---: | ---: |
 | Integer | 100.0% | `██████████` | 91 | 0 | 0 | 1 |
 | Float | 97.3% | `██████████` | 64 | 0 | 2 | 1 |
-| String | 96.3% | `██████████` | 126 | 2 | 5 | 6 |
+| String | 97.9% | `██████████` | 129 | 2 | 2 | 6 |
 | Symbol | 100.0% | `██████████` | 33 | 0 | 0 | 2 |
 | Array | 99.0% | `██████████` | 132 | 2 | 0 | 4 |
-| Hash | 99.4% | `██████████` | 114 | 0 | 1 | 6 |
-| Range | 98.2% | `██████████` | 73 | 2 | 0 | 0 |
+| Hash | 98.7% | `██████████` | 113 | 1 | 1 | 6 |
+| Range | 97.3% | `██████████` | 73 | 1 | 1 | 0 |
 | NilClass | 100.0% | `██████████` | 15 | 0 | 0 | 1 |
 | TrueClass | 100.0% | `██████████` | 6 | 0 | 0 | 1 |
 | Proc | 94.4% | `█████████░` | 13 | 0 | 1 | 3 |
-| Kernel | 100.0% | `██████████` | 9 | 0 | 0 | 0 |
+| Kernel | 94.1% | `█████████░` | 8 | 1 | 0 | 0 |
 | Enumerator | 97.9% | `██████████` | 65 | 1 | 1 | 3 |
 | Struct | 99.0% | `██████████` | 71 | 1 | 0 | 1 |
 | Exception | 90.9% | `█████████░` | 9 | 0 | 1 | 1 |
@@ -222,7 +222,7 @@
 | Set | 98.6% | `██████████` | 107 | 1 | 1 | 0 |
 | Time | 94.1% | `█████████░` | 59 | 0 | 2 | 8 |
 | StringIO | 99.2% | `██████████` | 93 | 0 | 1 | 14 |
-| Math | 52.0% | `█████░░░░░` | 12 | 0 | 12 | 4 |
+| Math | 92.0% | `█████████░` | 22 | 0 | 2 | 4 |
 | Marshal | 100.0% | `██████████` | 2 | 0 | 0 | 0 |
 | Mutex | 100.0% | `██████████` | 4 | 0 | 0 | 3 |
 | Queue | 100.0% | `██████████` | 8 | 0 | 0 | 6 |
@@ -403,7 +403,7 @@
 
 </details>
 
-<details><summary><b>String</b> 96.3% <code>██████████</code></summary>
+<details><summary><b>String</b> 97.9% <code>██████████</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -529,9 +529,9 @@
 | `tr_s` | 🟢 済 | 1 / 1 |  |
 | `tr_s!` | 🟢 済 | 1 / 1 |  |
 | `undump` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `unicode_normalize` | 🔴 未 | 0 / 1 | `p(x.unicode_normalize)` 組み込みメソッド `unicode_normalize` は spinelean の Ruby にありません |
-| `unicode_normalize!` | 🔴 未 | 0 / 1 | `p(x.unicode_normalize!)` 組み込みメソッド `unicode_normalize!` は spinelean の Ruby にありません |
-| `unicode_normalized?` | 🔴 未 | 0 / 1 | `p(x.unicode_normalized?)` 組み込みメソッド `unicode_normalized?` は spinelean の Ruby にありません |
+| `unicode_normalize` | 🟢 済 | 1 / 1 |  |
+| `unicode_normalize!` | 🟢 済 | 1 / 1 |  |
+| `unicode_normalized?` | 🟢 済 | 1 / 1 |  |
 | `unpack` | 🟢 済 | 2 / 2 |  |
 | `unpack1` | 🟢 済 | 1 / 1 |  |
 | `upcase` | 🟢 済 | 1 / 1 |  |
@@ -736,7 +736,7 @@
 
 </details>
 
-<details><summary><b>Hash</b> 99.4% <code>██████████</code></summary>
+<details><summary><b>Hash</b> 98.7% <code>██████████</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -858,17 +858,17 @@
 | `sum` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `take` | 🟢 済 | 1 / 1 |  |
 | `take_while` | 🟢 済 | 1 / 1 |  |
-| `tally` | 🟢 済 | 2 / 2 |  |
+| `tally` | 🟡 一部 | 1 / 2 | `p(x.tally({ c: 3 }))` 意味論の対象外 |
 | `to_json` | ⚪ 数えられず | 0 / 0 | `p(x.to_json)` CRuby 単体では例外になった |
 | `uniq` | 🟢 済 | 2 / 2 |  |
 
 </details>
 
-<details><summary><b>Range</b> 98.2% <code>██████████</code></summary>
+<details><summary><b>Range</b> 97.3% <code>██████████</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
-| `%` | 🟡 一部 | 1 / 2 | `p(x.%(2) { \|v\| v })` ブロックつきの `%` は spinelean の Ruby にありません |
+| `%` | 🔴 未 | 0 / 2 | `p(x % 2)` 意味論の対象外 |
 | `==` | 🟢 済 | 1 / 1 |  |
 | `===` | 🟢 済 | 1 / 1 |  |
 | `begin` | 🟢 済 | 1 / 1 |  |
@@ -1007,7 +1007,7 @@
 
 </details>
 
-<details><summary><b>Kernel</b> 100.0% <code>██████████</code></summary>
+<details><summary><b>Kernel</b> 94.1% <code>█████████░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -1018,7 +1018,7 @@
 | `Rational` | 🟢 済 | 2 / 2 |  |
 | `Complex` | 🟢 済 | 2 / 2 |  |
 | `puts` | 🟢 済 | 3 / 3 |  |
-| `print` | 🟢 済 | 3 / 3 |  |
+| `print` | 🟡 一部 | 2 / 3 | `p(print())` 引数のない `print` は spinelean の Ruby にありません（`print` は `$_` を出し、`format` は ArgumentError） |
 | `p` | 🟢 済 | 3 / 3 |  |
 
 </details>
@@ -1680,12 +1680,12 @@
 
 </details>
 
-<details><summary><b>Math</b> 52.0% <code>█████░░░░░</code></summary>
+<details><summary><b>Math</b> 92.0% <code>█████████░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
 | `sqrt` | 🟢 済 | 1 / 1 |  |
-| `cbrt` | 🔴 未 | 0 / 1 | `p(Math.cbrt(2.0))` constant method Math.cbrt |
+| `cbrt` | 🟢 済 | 1 / 1 |  |
 | `sin` | 🟢 済 | 1 / 1 |  |
 | `cos` | 🟢 済 | 1 / 1 |  |
 | `tan` | 🟢 済 | 1 / 1 |  |
@@ -1694,23 +1694,23 @@
 | `atan` | 🔴 未 | 0 / 1 | `p(Math.atan(2.0))` 意味論の対象外 |
 | `atan2` | 🔴 未 | 0 / 1 | `p(Math.atan2(2.0, 4))` 意味論の対象外 |
 | `sinh` | ⚪ Spinel で動かず | 0 / 0 | `p(Math.sinh(2.0))` Spinel: 出力が CRuby と違う |
-| `cosh` | 🔴 未 | 0 / 1 | `p(Math.cosh(2.0))` constant method Math.cosh |
-| `tanh` | 🔴 未 | 0 / 1 | `p(Math.tanh(2.0))` constant method Math.tanh |
-| `asinh` | 🔴 未 | 0 / 1 | `p(Math.asinh(2.0))` constant method Math.asinh |
+| `cosh` | 🟢 済 | 1 / 1 |  |
+| `tanh` | 🟢 済 | 1 / 1 |  |
+| `asinh` | 🟢 済 | 1 / 1 |  |
 | `acosh` | ⚪ Spinel で動かず | 0 / 0 | `p(Math.acosh(2.0))` Spinel: 出力が CRuby と違う |
-| `atanh` | 🔴 未 | 0 / 1 | `p(Math.atanh(1))` constant method Math.atanh |
+| `atanh` | 🟢 済 | 1 / 1 |  |
 | `log` | 🟢 済 | 2 / 2 |  |
 | `log2` | 🟢 済 | 1 / 1 |  |
-| `log10` | 🔴 未 | 0 / 1 | `p(Math.log10(2.0))` constant method Math.log10 |
+| `log10` | 🟢 済 | 1 / 1 |  |
 | `exp` | 🟢 済 | 1 / 1 |  |
 | `hypot` | 🟢 済 | 1 / 1 |  |
 | `ldexp` | 🟢 済 | 1 / 1 |  |
 | `frexp` | 🟢 済 | 1 / 1 |  |
-| `erf` | 🔴 未 | 0 / 1 | `p(Math.erf(2.0))` constant method Math.erf |
+| `erf` | 🟢 済 | 1 / 1 |  |
 | `erfc` | ⚪ Spinel で動かず | 0 / 0 | `p(Math.erfc(2.0))` Spinel: 出力が CRuby と違う |
-| `gamma` | 🔴 未 | 0 / 1 | `p(Math.gamma(2.0))` constant method Math.gamma |
-| `lgamma` | 🔴 未 | 0 / 1 | `p(Math.lgamma(2.0))` constant method Math.lgamma |
-| `expm1` | 🔴 未 | 0 / 1 | `p(Math.expm1(2.0))` constant method Math.expm1 |
+| `gamma` | 🟢 済 | 1 / 1 |  |
+| `lgamma` | 🟢 済 | 1 / 1 |  |
+| `expm1` | 🟢 済 | 1 / 1 |  |
 | `log1p` | ⚪ Spinel で動かず | 0 / 0 | `p(Math.log1p(2.0))` Spinel: 出力が CRuby と違う |
 
 </details>

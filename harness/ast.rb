@@ -220,6 +220,9 @@ module SpinelAst
   # 意味論が値を返す Math の関数と引数の数（docs/decisions/2026-12-15-math-functions.md・2026-12-15-math-module.md）
   MATH_FUNCTIONS = { "sqrt" => [1], "exp" => [1], "log" => [1, 2], "log2" => [1], "sin" => [1], "cos" => [1],
                      "tan" => [1], "atan" => [1], "asin" => [1], "acos" => [1],
+                     "sinh" => [1], "cosh" => [1], "tanh" => [1], "asinh" => [1], "acosh" => [1], "atanh" => [1],
+                     "cbrt" => [1], "log10" => [1], "log1p" => [1], "expm1" => [1], "erf" => [1], "erfc" => [1],
+                     "gamma" => [1], "lgamma" => [1],
                      "ldexp" => [2], "frexp" => [1], "hypot" => [2], "atan2" => [2] }.freeze
 
   EXC_CLASSES = %w[Exception StandardError RuntimeError FrozenError ArgumentError TypeError ZeroDivisionError NameError
@@ -3500,18 +3503,18 @@ module SpinelAst
     # docs/decisions/2026-12-15-math-functions.md・2026-12-15-math-module.md: `Math.f(x, ...)` は内部のメソッド
     # `nil.%math("f", x, ...)`（このファイルで Math を定義していないときだけ。レシーバの nil と "f" は何もしないので、評価の順は
     # 引数だけ）。`Math.frexp(x)` は `[nil.%math("frexp", x), nil.%math("%frexp_exp", x)]` で、x は2回評価しても同じになるもの
-    # （リテラル・定数・ローカル変数）だけ
+    # （リテラル・定数・ローカル変数）だけ。`Math.lgamma(x)` も同じ形（docs/decisions/2026-12-22-math-libm-rest.md）
     if math_module?(node.receiver) && MATH_FUNCTIONS.key?(name)
       raise Unsupported, "Math.#{name} with a block (#{loc(node)})" if node.block
       unless MATH_FUNCTIONS[name].include?(args.size)
         raise Unsupported, "Math.#{name} with #{args.size} arguments (#{loc(node)})"
       end
-      if name == "frexp"
+      if (second = { "frexp" => "%frexp_exp", "lgamma" => "%lgamma_sign" }[name])
         x = node.arguments&.arguments || []
         unless x.size == 1 && ARRAY_NEW_FILL.any? { |k| x[0].is_a?(k) }
-          raise Unsupported, "Math.frexp(x) with x other than a literal, a constant or a local variable (#{loc(node)})"
+          raise Unsupported, "Math.#{name}(x) with x other than a literal, a constant or a local variable (#{loc(node)})"
         end
-        return { t: "array", elems: %w[frexp %frexp_exp].map { |f| { t: "send", recv: { t: "nil" }, name: "%math", args: [{ t: "str", v: f }, args[0]] } } }
+        return { t: "array", elems: [name, second].map { |f| { t: "send", recv: { t: "nil" }, name: "%math", args: [{ t: "str", v: f }, args[0]] } } }
       end
       return { t: "send", recv: { t: "nil" }, name: "%math", args: [{ t: "str", v: name }] + args }
     end

@@ -13,7 +13,7 @@ CRuby の `Math.sqrt`・`Math.exp`・`Math.log`・`Math.log2` と Spinel は、�
   正しく丸めた値とし、真の値が丸めの境目から 1/16 ULP より近いときは意味論の対象外（`none`）にする。境目から 0.047 ULP
   より遠い値は、誤差が 0.547 ULP 以下の実装ならかならず正しく丸める。
 
-`log10` は glibc が正しく丸めない古い実装（誤差が 2 ULP ほど）なので入れない。`sin`・`cos` などの三角関数も入れない。
+`log10` は誤差がこれより大きいので `MathLibmOps.lean`、`sin`・`cos` などの三角関数は `MathTrigOps.lean`。
 -/
 
 open Float.Model (UnpackedFloat)
