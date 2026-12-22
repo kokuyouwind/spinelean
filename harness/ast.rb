@@ -2077,7 +2077,7 @@ module SpinelAst
 
   def exc_same_raises(node, name)
     case node
-    when nil, Prism::DefNode, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode, Prism::BlockNode, Prism::LambdaNode,
+    when nil, Prism::DefNode, Prism::ClassNode, Prism::ModuleNode, Prism::BlockNode, Prism::LambdaNode,
          Prism::EnsureNode, Prism::RescueNode
       return
     when Prism::RescueModifierNode then return exc_same_raises(node.expression, name)
