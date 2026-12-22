@@ -73,10 +73,10 @@ class StringEncoding
   ].to_set.freeze
 
   # いつも String を返すが、UTF-8 とは限らないもの（仮定のもとでは UTF-8 か US-ASCII）
-  TO_STRING = %w[to_s inspect name id2name join chr].to_set.freeze
+  TO_STRING = %w[to_s inspect name id2name join].to_set.freeze
   # ほかの encoding になりうる String を返すが、受け手や引数の String には触らないもの
   MAKES_OTHER = %w[b encode read pread unpack unpack1 pack message full_message backtrace match named_captures names rationalize
-                   strftime source crypt].to_set.freeze
+                   strftime source crypt chr].to_set.freeze
 
   # ブロックの値を捨てるか、真偽・順序だけを見る組み込みのメソッド
   BLOCK_IGNORED = %w[each each_with_index each_char each_byte each_line each_pair each_key each_value each_slice each_cons each_entry
@@ -86,6 +86,11 @@ class StringEncoding
   # ブロックの値を集めて新しい値にする組み込みのメソッド
   BLOCK_COLLECTED = %w[map collect flat_map filter_map group_by to_h sum inject reduce then yield_self gsub sub transform_values
                        transform_keys catch].to_set.freeze
+
+  # ブロックなしで呼ぶと Enumerator を作るもの（`count`・`sum`・`sort` のように、ブロックなしでも値を返すものを除く）
+  MAKES_ENUMERATOR = (BLOCK_IGNORED + BLOCK_COLLECTED + %w[map! collect! transform_keys! transform_values! chunk_while slice_when to_enum
+                                                           each_entry with_index with_object] -
+                      %w[count sum inject reduce to_h sort any? all? none? one? index find_index catch loop gsub sub]).freeze
 
   # String の encoding を変えうる呼び出し。仮定を捨てたときは、これがあればローカル変数の String について何も言わない
   MUTATES = %w[<< concat prepend insert []= replace append push unshift store sub! gsub! tr! tr_s!].to_set.freeze
@@ -120,6 +125,7 @@ class StringEncoding
     @labels = {}.compare_by_identity
     # 引数を黙って渡す先: lambda・proc の `f[x]`・`f === x` と、組み込みのメソッドが呼ぶこのファイルの `==` など
     @procs = nodes.any? { _1.is_a?(Prism::LambdaNode) || _1.is_a?(Prism::BlockParameterNode) } || calls.any? { %i[proc lambda method to_proc].include?(_1.name) }
+    @enumerators = calls.any? { |c| c.receiver && c.block.nil? && MAKES_ENUMERATOR.include?(c.name.to_s) }
     @compares = @defs.intersect?(%w[== === <=> eql? coerce].to_set)
     begin
       raise Escape if @defs.intersect?(%w[method_missing respond_to_missing?].to_set)
@@ -218,8 +224,12 @@ class StringEncoding
 
   # どの名前に入るか追えない所に入る値
   def flow(label)
-    raise Escape if @clean && label && label.enc != :u
+    if label && label.enc != :u
+      raise Escape if @clean
 
+      # 中身を書き換えるメソッドまで届いて、変数が指す配列などに入るかもしれない
+      @mutates = true
+    end
     label
   end
 
@@ -262,7 +272,7 @@ class StringEncoding
     when Prism::AssocNode then Label.new(join(visit(node.key), visit(node.value)).enc, nil)
     when Prism::SplatNode, Prism::AssocSplatNode, Prism::ImplicitNode
       visit(node.is_a?(Prism::SplatNode) ? node.expression : node.value)
-    when Prism::RangeNode then Label.new(join(visit(node.left), visit(node.right)).enc, nil)
+    when Prism::RangeNode then range(visit(node.left), visit(node.right), node.left, node.right)
     when Prism::LocalVariableReadNode then read_var(node.name)
     when Prism::LocalVariableWriteNode
       # `x = y = []` の x も同じものを指すので、y に後から入るものも含めた印を渡す
@@ -326,14 +336,14 @@ class StringEncoding
       l
     when Prism::ReturnNode
       l = joins((node.arguments&.arguments || []).map { visit(_1) })
-      @method ? put([:ret, @method], l) : flow(l)
+      returns(l)
       U
     when Prism::NextNode, Prism::BreakNode
       flow(joins((node.arguments&.arguments || []).map { visit(_1) }))
       U
     when Prism::YieldNode
       l = joins((node.arguments&.arguments || []).map { visit(_1) })
-      return flow(l) && base unless @method
+      return flow(l) && base if @method.nil? || IMPLICIT.include?(@method)
 
       put([:yield, @method], l)
       named([:block, @method])
@@ -394,14 +404,22 @@ class StringEncoding
     saved = @method
     @method = node.name.to_s
     scoped(node) do
-      parameters(node.parameters, named([:arg, @method]))
-      put([:ret, @method], visit(node.body))
+      # `$stdout = obj` のあとの puts は、自分の `write` に US-ASCII の改行を渡す
+      parameters(node.parameters, @method == "write" ? X : named([:arg, @method]))
+      returns(visit(node.body))
     end
     visit(node.receiver) if node.receiver
     U
   ensure
     @method = saved
   end
+
+  # 組み込みのメソッドが、名前を書かなくても呼ぶこのファイルのメソッド（`each` は Enumerable のメソッド、`to_ary` は多重代入など）。
+  # 値やブロックに渡す値がどこへ行くか追えない
+  IMPLICIT = %w[each to_a to_ary to_h to_hash to_str to_proc call begin end succ].to_set.freeze
+
+  # いま読んでいるメソッドの値
+  def returns(label) = @method.nil? || IMPLICIT.include?(@method) ? flow(label) : put([:ret, @method], label)
 
   # Proc の本体。値は `call` した所の値で、`return` の行き先も追わない
   def proc_body(node)
@@ -446,6 +464,15 @@ class StringEncoding
 
   # 値つきの `break v`・`next v` を中に含むか（仮定のもとでは v も UTF-8 なので、仮定を捨てたときだけ値を言い切れなくする）
   def jumps?(node, kind) = descendants(node).any? { _1.is_a?(kind) && _1.arguments }
+
+  # `a..b`・`a.upto(b)` が渡す値。両端が数字だけの String なら、間の String は US-ASCII（`"08".upto("11")`）
+  def range(from, to, from_node, to_node)
+    l = Label.new(join(from, to).enc, nil)
+    plain = [[from, from_node], [to, to_node]].any? do |x, n|
+      x.type == :num || (n.is_a?(Prism::StringNode) && !n.unescaped.match?(/\A\d+\z/))
+    end
+    plain || l.enc != :u ? l : Label.new(:m, nil)
+  end
 
   # Struct.new・Data.define（ブロックはクラスの本体）
   def visit_record(node)
@@ -554,7 +581,7 @@ class StringEncoding
       return unknown(node.block) unless node.block.is_a?(Prism::BlockNode)
 
       visit_block(node.block, base) { flow(_1) }
-      Label.new(l.enc, nil)
+      join(Label.new(l.enc, nil), base)
     in [:Math, _] | [:Integer, "sqrt"] then NUM
     else
       flow(joins(args)) unless args.empty?
@@ -585,6 +612,7 @@ class StringEncoding
       return base if name == "call" && blk.nil?
     end
     mutation(name, recv, args, nodes, node)
+    recv = range(recv, arg, node&.receiver, nodes[0]) if name == "upto"
     result = value(name, recv, args, nodes, arg, node)
     # 組み込みのメソッドにない名前なら、呼ばれるのはこのファイルのメソッドだけ
     result = recv.enc == :u && !core_name?(name) ? returned(name) : join(result, returned(name)) if own
@@ -666,6 +694,8 @@ class StringEncoding
     if %w[force_encoding encode].include?(name) && nodes.size == 1 && utf8_name?(nodes[0]) && !@consts.include?(:Encoding)
       return Label.new(:u, :str)
     end
+    # Integer#chr は 128 以上なら ASCII-8BIT
+    return recv if name == "chr" && args.empty? && %i[str ascii].include?(recv.type)
     return Label.new(:x, nil) if MAKES_OTHER.include?(name) || !KEEPS.include?(name)
     return ascii_result(name, recv, args, nodes) if recv.enc == :a
     return Label.new(join(recv, arg).enc == :u ? :u : :x, nil) if recv.enc != :u && recv.enc != :m
@@ -729,6 +759,8 @@ class StringEncoding
     end
     fold = %w[inject reduce each_with_object].include?(name)
     param = Label.new(fold ? join(recv, arg).enc : recv.enc, nil)
+    # `unpack` などは、値と同じ種類の String をブロックに渡す
+    param = join(param, result) unless KEEPS.include?(name) || (own && !core_name?(name))
     param = join(param, named([:yield, name])) if own
     out = nil
     visit_block(blk, param) do |body|
@@ -744,6 +776,11 @@ class StringEncoding
   # ブロックの値の印 body から、呼び出しの値の印を決める
   def block_result(name, body, result, own)
     own_block(name, body) if own
+    # `a.map!` のようなブロックなしの呼び出しが作った Enumerator に `each { }` を呼ぶと、ブロックの値は元のメソッドに渡る
+    if body.enc != :u && @enumerators && name.match?(/\A(each|with|reverse_each)/)
+      flow(body)
+      return join(result, body)
+    end
     if !(BLOCK_IGNORED.include?(name) || BLOCK_COLLECTED.include?(name))
       flow(body) unless own && !KEEPS.include?(name)
       @mutates = true if body.enc != :u

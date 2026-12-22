@@ -253,3 +253,68 @@ def early(a)
   "x"
 end
 puts early(3).encoding
+# ---
+class V
+  include Enumerable
+  def initialize(v) = @v = v
+  def each
+    yield @v
+  end
+end
+V.new(1.to_s).map { |x| puts x.encoding }
+puts V.new(1.to_s).first.encoding, V.new("a").to_a[0].encoding
+# ---
+class L
+  def initialize(v) = @v = v
+  def to_a = [@v]
+  def to_ary = [@v, "z"]
+  def to_str = @v
+end
+a, b = L.new(1.to_s)
+puts a.encoding, b.encoding
+puts ("a" + L.new(1.to_s)).encoding, (1.to_s + L.new("a")).encoding
+# ---
+"08".upto("11") { |s| puts s.encoding }
+puts ("08".."11").to_a[0].encoding
+x = "1"
+y = "3"
+(x..y).each { |s| puts s.encoding }
+# ---
+"ab".unpack("a1 a1") { |s| puts s.encoding }
+puts ("" + 0x81.chr).encoding, "ab".chr.encoding
+# ---
+foo = ->(x) { x }
+foo.call(1.to_s)
+v = Array.new(2) { |i| i.to_s }
+puts v[0].encoding
+# ---
+h3 = { "x" => 1 }
+e3 = h3.transform_keys!
+e3.each { |k| k.length.to_s }
+puts h3.keys[0].encoding
+puts ["a"].map.each { |x| 1.to_s }[0].encoding
+# ---
+def kb(t, &b) = t.transform_keys!(&b)
+h = { "a" => 1 }
+kb(h) { |x| 1.to_s }
+puts h.keys[0].encoding
+# ---
+class Packet2
+  def unpack = 1
+end
+"ab".unpack("a1 a1") { |s| puts s.encoding }
+# ---
+class Sink
+  def write(*a)
+    a.each { |s| $stderr.puts "" if s.nil?; @l = s }
+    1
+  end
+
+  def l = @l
+end
+k = Sink.new
+o = $stdout
+$stdout = k
+puts "x"
+$stdout = o
+puts k.l.encoding

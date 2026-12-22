@@ -40,6 +40,9 @@ UTF-8・US-ASCII・ASCII-8BIT のどれかを調べる。言い切れたもの�
 種類が増えなくなるまで全体を読み直す。どの名前に入るか追えない所（Struct のメンバー・Proc の引数・`next v` など）には UTF-8 の String しか入らないと
 仮定し、そうでない値が入りうる所が1つでもあれば仮定を捨てて、リテラルとローカル変数だけから言えるものを答える。
 
+名前を書かなくても組み込みのメソッドが呼ぶもの（自分で定義した `each`・`to_ary`・`to_str`・`call` など）が渡す値も、追えない所に含める。
+数字だけの String の範囲（`"08".upto("11")`）が作る String は US-ASCII、`Integer#chr` は 128 以上なら ASCII-8BIT なので、どちらも UTF-8 とは言わない。
+
 組み込みのメソッドは、UTF-8 の受け手と引数から UTF-8 の String だけを作るものを表（`KEEPS`）に持つ。表にない名前の呼び出しは、
 何が起きるか分からないものとして扱う。
 
@@ -65,3 +68,6 @@ UTF-8・US-ASCII・ASCII-8BIT のどれかを調べる。言い切れたもの�
 - `--table`: 解析が持つメソッドの表を、CRuby で受け手と引数を総当たりして確かめる
 - `--analysis`: ランダムなプログラム 2000 本と、抜け道を手で書いた例（tests/string_encoding/cases.rb）で、解析の答えが CRuby の実行結果と同じかを確かめる
 - 引数なし: ランダムなプログラムで、CRuby・Spinel と意味論を比べる
+
+このほかに、書いたときの確かめとして、Spinel のテスト（test/*.rb）と tests/programs・tests/spinelean_survey の変数の読み出しすべてに
+検査を差し込んで CRuby で動かし、解析の答えと実際の encoding を比べた。見つかった抜け道は tests/string_encoding/cases.rb に足した。
