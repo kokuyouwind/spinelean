@@ -11,7 +11,7 @@ namespace SpinelSem
 
 /-- `enumrPlainSizeE` の `case` のパターン（覚えたメソッドの名前）。 -/
 def enumrSizePats : List (List CasePat) :=
-  [[.sym "%chunk_y", .sym "%chunk_while_y", .sym "%slice_when_y", .sym "step", .sym "each_line", .sym "gsub"],
+  [[.sym "%chunk_y", .sym "%chunk_while_y", .sym "%slice_when_y", .sym "step", .sym "each_line", .sym "gsub", .sym "gsub!"],
      [.sym "times"], [.sym "upto"],
    [.sym "downto"], [.sym "each_char"], [.sym "each_slice"], [.sym "each_cons"], [.sym "reverse_each"],
    [.sym "%lazy_y", .sym "%lazy_y2", .sym "%lazy_eager"]]

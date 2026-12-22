@@ -3068,7 +3068,7 @@ def strFindE (rev : Bool) (cs : List Char) (t : String) (p : Int) : Except Error
   else .ok (optIdx (if rev then charsRindex cs t.toList p else charsIndex cs t.toList p))
 
 /-- `strMiscSend` が扱うメソッドの名前（docs/decisions/2026-12-13-string-misc.md）。 -/
-def strMiscNames : List String := ["dump", "dedup", "encode", "scrub", "valid_encoding?", "unpack1", "encoding"]
+def strMiscNames : List String := ["dump", "dedup", "encode", "scrub", "valid_encoding?", "unpack1", "encoding", "%mut"]
 
 /-- 意味論の文字列の UTF-8 のバイト（`unpack` が読む）。 -/
 def strBytes (s : String) : List Nat := s.toUTF8.data.toList.map (·.toNat)
@@ -3133,6 +3133,7 @@ def strMiscSend (s : String) (f : String) (vs : List Value) : Except Error Value
   | "encode", [] | "encode", [.str "UTF-8"] => .ok (.str s)
   | "scrub", [] | "scrub", [.str _] => .ok (.str s)
   | "valid_encoding?", [] => .ok (.bool true)
+  | "%mut", [] => .ok (.bool false)
   | "unpack1", [.str t] => strUnpack1E s t
   -- docs/decisions/2026-12-19-byte-strings.md: ASCII でない文字を含む文字列は UTF-8。ASCII だけの文字列は、CRuby ではリテラルなら
   -- UTF-8、`Integer#to_s` などが作れば US-ASCII で、意味論は区別しないので対象外
@@ -4046,7 +4047,9 @@ def builtinMethodNames : String → List String
       "dump", "dedup", "encode", "scrub", "valid_encoding?", "encoding", "[]=", "append_as_bytes", "encode!", "scrub!",
       "grapheme_clusters", "each_grapheme_cluster",
       -- docs/decisions/2026-12-15-string-unpack.md（`strAllocO`・`strMiscSend`・`strValBlockO`）
-      "unpack", "unpack1"]
+      "unpack", "unpack1",
+      -- docs/decisions/2026-12-22-string-block-more.md（`strValBlockO`・`strMutBlkO` と、Enumerator の `%next_ok` が聞く `%mut`）
+      "%gsub_blk", "%sub_blk", "%gsub_blk!", "%sub_blk!", "%scan_blk", "%scan_blks", "%mut"]
   | _ => []
 
 /-- 組み込みのクラス `c` の値への呼び出し `v.f` が、組み込みのメソッドか（`false` なら開いたクラスに足したメソッドを探す）。 -/
@@ -4240,6 +4243,10 @@ inductive HeapObj where
   （`byteslice` が文字の途中で切ったものなど）と ASCII-8BIT の文字列（`b`・`force_encoding`）を表す。正しい UTF-8 の文字列は
   `.str`・`.strBuf` で持つので、エンコーディングが UTF-8 のこれは、いつも壊れている（`mkBytesO`）。`.ref "String" a` で指す -/
   | byteStr : StrEnc → List Nat → HeapObj
+  /-- 書き換えできる String のうち、ブロックつきの `gsub`・`scan` などがいま読んでいるもの（docs/decisions/2026-12-22-string-block-more.md）。
+  読む側には `strBuf` と同じに見える（`strGet`）。書き換えると `strBuf` に戻るので、ブロックが書き換えたか（同じ中身に戻したときも）が
+  わかる。`strLockO` が置いて、抜けるときに戻す -/
+  | strLock : String → HeapObj
   /-- バイトが決まらない ASCII-8BIT の String（`Marshal.dump` の結果。docs/decisions/2026-12-19-marshal.md）。意味論は ASCII だけの
   文字列のエンコーディング（UTF-8・US-ASCII・ASCII-8BIT）を区別しないので、そういう文字列を含む値を書いたバイトは CRuby のものと
   同じとは限らない。そのときも `Marshal.load` で読み戻した値は同じになるので、読み戻しは意味論の中、バイトを見る操作（`inspect`・`==`
@@ -4385,6 +4392,7 @@ def arrGet (h : Heap) (a : Nat) : Option (List Value) :=
 def strGet (h : Heap) (a : Nat) : Option String :=
   match h[a]? with
   | some (.strBuf t) => some t
+  | some (.strLock t) => some t
   | _ => none
 
 /-- 番地 `a` のバイト列の String のエンコーディングとバイト（docs/decisions/2026-12-19-byte-strings.md）。 -/
@@ -5064,6 +5072,40 @@ def binopD (mode : IntMode) (inv : String → List Value → St → Outcome Valu
 /-- 番地 `a` の中身を置き換える。 -/
 def St.setHeap (st : St) (a : Nat) (o : HeapObj) : St := { st with heap := st.heap.set a o }
 
+/-- 番地 `a` が、ブロックつきのメソッドがいま読んでいる String（`HeapObj.strLock`）か。 -/
+def strIsLocked (h : Heap) (a : Nat) : Bool :=
+  match h[a]? with
+  | some (.strLock _) => true
+  | _ => false
+
+/-- 番地 `a` の書き換えできる String に、読んでいる途中の印をつける。 -/
+def strLock (st : St) (a : Nat) : St :=
+  match st.heap[a]? with
+  | some (.strBuf t) => st.setHeap a (.strLock t)
+  | _ => st
+
+/-- 番地 `a` の String の、読んでいる途中の印を外す。 -/
+def strUnlock (st : St) (a : Nat) : St :=
+  match st.heap[a]? with
+  | some (.strLock t) => st.setHeap a (.strBuf t)
+  | _ => st
+
+@[simp] theorem strUnlock_strBuf {st : St} {a : Nat} {t : String} (h : st.heap[a]? = some (.strBuf t)) :
+    strUnlock st a = st := by simp [strUnlock, h]
+
+@[simp] theorem strUnlock_env (st : St) (a : Nat) : (strUnlock st a).env = st.env := by
+  unfold strUnlock; split <;> rfl
+
+@[simp] theorem strUnlock_out (st : St) (a : Nat) : (strUnlock st a).out = st.out := by
+  unfold strUnlock; split <;> rfl
+
+@[simp] theorem strUnlock_frames (st : St) (a : Nat) : (strUnlock st a).frames = st.frames := by
+  unfold strUnlock; split <;> rfl
+
+@[simp] theorem strUnlock_heap_set (st : St) (a : Nat) (o : HeapObj) :
+    (strUnlock st a).heap.set a o = st.heap.set a o := by
+  unfold strUnlock; split <;> simp [St.setHeap]
+
 def danglingError : Error := .outOfModel "dangling reference (cannot happen for programs run from the start)"
 
 /-- 添字の正規化: 負の添字は後ろから数える。 -/
@@ -5120,7 +5162,7 @@ def enumrShow? (h : Heap) (a : Nat) : Option (Value × String × Option Value) :
       else if ["each", "map", "collect", "select", "filter", "find_all", "reject", "filter_map", "flat_map",
           "each_with_index", "times", "each_char", "reverse_each"].contains f then some (r, f, none)
       else if ["each_slice", "each_cons", "each_with_object", "upto", "downto", "combination", "repeated_combination",
-          "repeated_permutation"].contains f then some (r, f, some v)
+          "repeated_permutation", "gsub", "gsub!"].contains f then some (r, f, some v)
       else none
     | _, _, _ => none
   | _ => none
@@ -8113,6 +8155,8 @@ def enumrKinds : List (String × Bool × Bool) :=
    ("each_line", true, false),
    -- String のブロックなしの `gsub(pat)`（`strGsubEnumrM`。docs/decisions/2026-12-16-string-to-c-sub-block.md）
    ("gsub", true, false),
+   -- 書き換えできる String のブロックなしの `gsub!(pat)`（`strGsubBangEnumrM`。docs/decisions/2026-12-22-string-block-more.md）
+   ("gsub!", true, false),
    -- StringIO のブロックなしの `each_byte`・`each_codepoint`（docs/decisions/2026-12-21-stringio-unget-enumerator.md。`each_char`・`each_line` は上）
    ("each_byte", false, false), ("each_codepoint", false, false)]
 
@@ -8163,7 +8207,10 @@ def enumrCallE (pack : Bool) : String × Bool × Bool → Expr
       else callOne
     -- ArithmeticSequence の `each` は自分を返す（`arith_seq_each`）。`%each_pack`（`each_with_index` などが使う）は
     -- Enumerator の `each` と同じく、元のレシーバの `step` の値（元のレシーバ）を返す
-    if !pack && f = aseqName then .seq call .self else call
+    if !pack && f = aseqName then .seq call .self else
+    -- `gsub!` はブロックの値を受け手に書き戻す。`%each_pack` のブロックの値は、`with_index` では利用者のブロックの値だが、
+    -- `map`・`to_a` などでは CRuby と違う（CRuby は nil を返し、一致したところを消す）ので、どちらも意味論の対象外にする
+    if pack && f = "gsub!" then outOfModelE "an Enumerable method on the Enumerator of String#gsub!" else call
 
 /-- `Enumerator#inspect`: `p` と同じ文字列（`inspectV?` の Enumerator の場合。`enumrShow?`）を、`[self].inspect` の
 両端の `[`・`]` を除いて作る（配列は新しいので、表示の途中の番地は同じ結果になる）。 -/
@@ -8312,6 +8359,22 @@ def enumrSymOkE : Expr :=
     [outOfModelE "&:sym to an Enumerator whose block gets two values",
      .ite (.isA (.ivar enumrRecv) "Enumerator") (.seq (.send (.ivar enumrRecv) "%sym_ok" []) .self) .self]
 
+/-- 書き換えできる String の Enumerator の `next`・`peek` を意味論で扱えるか（docs/decisions/2026-12-22-string-block-more.md）。
+CRuby の Fiber は、`each_char`・`each_line`・`upto` なら始めたときの中身の複製を読み続けるが、意味論は回し直すたびにいまの中身を読む。
+最初に聞かれたときの中身を `@%snap` に覚え（`rewind` が消す）、その後に中身が変わっていれば意味論の対象外にする。
+`gsub`・`gsub!` は途中で書き換えたかを値から決められないので、いつも意味論の対象外。書き換えのない String は nil。 -/
+def enumrSnap : String := "@%snap"
+
+def enumrStrNextOkE : Expr :=
+  .ite (.send (.ivar enumrRecv) "%mut" [])
+    (.caseWhen (.ivar enumrMeth) [[CasePat.sym "gsub", CasePat.sym "gsub!"]]
+      [outOfModelE "Enumerator#next on gsub or gsub! of a mutable String",
+       .ite (.ivar enumrSnap)
+         (.ite (.binop .eq (.ivar enumrSnap) (.ivar enumrRecv)) .nil
+           (outOfModelE "Enumerator#next on a String modified after the first next (the Fiber keeps reading the old contents)"))
+         (.seq (.ivarSet enumrSnap (.binop .add (.str "") (.ivar enumrRecv))) .nil)])
+    .nil
+
 /-- `next`・`peek` を意味論で扱えるか（扱えなければ意味論の対象外）。レシーバが Enumerator（`with_index` など）ならその Enumerator に聞く
 （自分が `each_slice`・`each_cons`・`reverse_each` なら意味論の対象外。ただし元をたどった受け手が書き換えられない値
 なら（`enumrRestartableE`）扱う）。
@@ -8341,7 +8404,7 @@ def enumrNextOkE : Expr :=
         -- docs/decisions/2026-12-21-stringio-unget-enumerator.md）
         (.ite (.isA (.ivar enumrRecv) "StringIO")
           (outOfModelE "Enumerator#next on an Enumerator over a StringIO (next would restart reading from the current position)")
-          .nil)))
+          (.ite (.isA (.ivar enumrRecv) "String") enumrStrNextOkE .nil))))
 
 /-- 受け手をたどって、もとが StringIO なら true（`enumrLazyEagerE` が使う）。受け手は StringIO・前の段の Enumerator か、
 Lazy の段と chunk・chunk_while・slice_when では `[もと, ...]` の配列（docs/decisions/2026-12-21-stringio-unget-enumerator.md で
@@ -8387,7 +8450,9 @@ reports/2026-12-21-enumerator-rewind-receiver.md）。StringIO なら位置が 0
 def enumrRewindE : Expr :=
   .ite (.isA (.ivar enumrRecv) "StringIO")
     (outOfModelE "Enumerator#rewind over a StringIO (CRuby also rewinds the StringIO, Spinel does not)") <|
-  .seq (.ite (.isA (.ivar enumrRecv) "Enumerator") (.send (.ivar enumrRecv) "rewind" []) .nil) <|
+  .seq (.ite (.isA (.ivar enumrRecv) "Enumerator") (.send (.ivar enumrRecv) "rewind" [])
+    -- `enumrStrNextOkE` が覚えた中身を消す
+    (.ite (.isA (.ivar enumrRecv) "String") (.ivarSet enumrSnap .nil) .nil)) <|
   .seq (.ivarSet enumrPos (.int 0))
     (.seq (.ivarSet enumrHasPeek (.bool false)) (.seq (.ivarSet enumrPeek .nil) (.seq (.ivarSet enumrDone (.bool false)) .self)))
 
@@ -8622,7 +8687,7 @@ def nonNegE (e : Expr) : Expr := .seq (.assign enumR e) (.ite (.binop .lt (.var 
   `enumerator_enum_size`） -/
 def enumrPlainSizeE : Expr :=
   .caseWhen (.ivar enumrMeth)
-    [[.sym "%chunk_y", .sym "%chunk_while_y", .sym "%slice_when_y", .sym "step", .sym "each_line", .sym "gsub"],
+    [[.sym "%chunk_y", .sym "%chunk_while_y", .sym "%slice_when_y", .sym "step", .sym "each_line", .sym "gsub", .sym "gsub!"],
      [.sym "times"], [.sym "upto"],
      [.sym "downto"], [.sym "each_char"], [.sym "each_slice"], [.sym "each_cons"], [.sym "reverse_each"],
      [.sym "%lazy_y", .sym "%lazy_y2", .sym "%lazy_eager"]]
@@ -8816,10 +8881,17 @@ docs/decisions/2026-12-16-string-to-c-sub-block.md -/
 def strGsubEnumrM : MethodDef :=
   enumMethod "String" strGsubEnumrName [cmpA] [] (enumrNewE "gsub" (.var cmpA))
 
+/-- ブロックなしの `s.gsub!(pat)`（書き換えできる String だけ。`strRefSendO` が呼ぶ）も同じ（CRuby 4.0.4 の `rb_str_gsub_bang`）。
+docs/decisions/2026-12-22-string-block-more.md -/
+def strGsubBangEnumrName : String := "%gsub_bang_enumr"
+
+def strGsubBangEnumrM : MethodDef :=
+  enumMethod "String" strGsubBangEnumrName [cmpA] [] (enumrNewE "gsub!" (.var cmpA))
+
 /-- Integer・String の Enumerator を作るメソッドの表（Array・Range・Hash は `builtinEnumMethods`）。 -/
 def enumrPrimMethods : Methods :=
   (enumrMakers "Integer").map (enumrMakerM "Integer") ++ (enumrMakers "String").map (enumrMakerM "String") ++ [strUptoEnumrM,
-    strEachLineEnumrM, strGsubEnumrM]
+    strEachLineEnumrM, strGsubEnumrM, strGsubBangEnumrM]
 
 /-! ### 組み込みのクラスの Enumerable（docs/decisions/2026-12-02-builtin-enum.md）
 
@@ -11479,7 +11551,9 @@ def strOwnNames : List String := ["<<", "concat", "prepend", "replace", "clear",
   -- docs/decisions/2026-12-13-string-misc.md
   "[]=", "append_as_bytes", "encode!", "scrub!",
   -- docs/decisions/2026-12-19-byte-strings.md
-  "force_encoding"]
+  "force_encoding",
+  -- docs/decisions/2026-12-22-string-block-more.md（書き換えないが、書き換えできる String かを答える）
+  "%mut"]
 
 /-- `s << x`・`s.concat(x, ...)` の引数1つが足す文字列: String はそのまま、0〜127 の Integer はその番号の1文字（CRuby の `rb_str_concat`）。
 128 以上の Integer は ASCII でない文字か RangeError なので、ほかの値は TypeError なので、意味論の対象外。 -/
@@ -11684,6 +11758,7 @@ def strOwnO (a : Nat) (s : String) (f : String) (raw ws : List Value) (st : St) 
     | some .utf8 => (.ok (.ref "String" a), st)
     | some .binary => (.ok (.ref "String" a), st.setHeap a (.byteStr .binary (strBytes s)))
     | none => (.error (.outOfModel s!"String#force_encoding({n})"), st)
+  | "%mut", [] => (.ok (.bool true), st)
   | f, ws => (.error (.outOfModel s!"String#{f} with {ws.length} argument(s) is not in the semantics"), st)
 
 /-! ## 新しい String を返す組み込みのメソッド（docs/decisions/2026-12-08-fresh-results.md）
@@ -11968,7 +12043,7 @@ def marshalEnc (h : Heap) : Nat → Value → MEnc → Except Error MEnc
             (e.emit ((if d matches .nil then 123 else 125) :: wLong es.length))
           if d matches .nil then pure e else marshalEnc h n d e
         -- 書き換えできる String のエンコーディングも区別しない（`String.new` は ASCII-8BIT）のでバイトは決まらない
-        | "String", some (.strBuf t) => .ok { e.utf8Str t false with exact := false }
+        | "String", some (.strBuf t) | "String", some (.strLock t) => .ok { e.utf8Str t false with exact := false }
         -- ASCII-8BIT の String は `I` をつけない。壊れた UTF-8 は `I"`、バイト、`E` が true（ASCII でないのでバイトが決まる）
         | "String", some (.byteStr .binary bs) => .ok (e.emit (34 :: wBytes bs))
         | "String", some (.byteStr .utf8 bs) => .ok (((e.emit (73 :: 34 :: wBytes bs ++ wLong 1)).sym "E").emit [84])
@@ -12188,7 +12263,7 @@ def marshalDumpO (v : Value) (st : St) : Outcome Value :=
 def marshalSrc (h : Heap) : Value → Option (List Nat)
   | .str t => some (strBytes t)
   | .ref "String" a => match h[a]? with
-    | some (.strBuf t) => some (strBytes t)
+    | some (.strBuf t) | some (.strLock t) => some (strBytes t)
     | some (.byteStr _ bs) => some bs
     | some (.bin bs) => some bs
     | _ => none
@@ -12500,9 +12575,9 @@ def strRefSendO (mode : IntMode) (inv : String → List Value → St → Outcome
   if (f = "+@" ∨ f = "to_s") ∧ vs.isEmpty then (.ok (.ref "String" a), st)
   -- `s.%fresh("to_s")` も自分
   else if f = "%fresh" ∧ vs = [.str "to_s"] then (.ok (.ref "String" a), st)
-  -- ブロックなしの `gsub(pat)` の Enumerator は、回すときのいまの中身を読み、ブロックが中身を書き換えると RuntimeError になりうる
-  -- （`strBlockO`）ので意味論の対象外
-  else if f = "gsub" ∧ vs.length = 1 then (.error (.outOfModel "String#gsub without a block on a mutable String"), st)
+  -- ブロックなしの `gsub(pat)`・`gsub!(pat)` は Enumerator（受け手の参照を覚え、回すときのいまの中身を読む。`strMutBlkO`）
+  else if (f = "gsub" ∨ f = "gsub!") ∧ vs.length = 1 then
+    inv (methodKey "String" (if f = "gsub" then strGsubEnumrName else strGsubBangEnumrName)) (.ref "String" a :: vs) st
   else if f = "split" ∨ f = "chars" ∨ f = "<=>" ∨ isBuiltinMethod "String" f ∨ f = "%fresh" then
     match strGet st.heap a with
     | none =>
@@ -12514,7 +12589,8 @@ def strRefSendO (mode : IntMode) (inv : String → List Value → St → Outcome
       | some _ => (.error (.outOfModel s!"String#{f} of the result of Marshal.dump whose bytes are not determined"), st)
       | none => (.error danglingError, st)
     | some s =>
-      if strOwnNames.contains f then strOwnO a s f vs (vs.map (strDeref st.heap)) st
+      -- `strUnlock`: 読んでいる途中の String なら、書き換えなかった（`upcase!` などが nil を返した）ときも、書き換えようとした印を残す
+      if strOwnNames.contains f then strOwnO a s f vs (vs.map (strDeref st.heap)) (strUnlock st a)
       else strSendO mode inv s f (vs.map (strDeref st.heap)) st
   -- ブロックなしの `each_line`・`each_char`・`upto` は Enumerator（受け手の参照を覚え、回すときに中身を写して読む。CRuby の
   -- `rb_str_enumerate_lines`・`rb_str_enumerate_chars` も回すときの中身の複製を読み、`rb_str_upto_each` は始まりを複製する。
@@ -12542,6 +12618,7 @@ def HeapObj.same : HeapObj → HeapObj → Bool
   | .cell a, .cell b => decide (a = b)
   | .hash a d n, .hash b e k => decide (a = b) && decide (d = e) && n == k
   | .strBuf a, .strBuf b => a == b
+  | .strLock a, .strLock b => a == b
   | .const a v, .const b w => a == b && decide (v = w)
   | .cls a p, .cls b q => a == b && p == q
   | .strct a ms, .strct b ns => a == b && ms == ns
@@ -13479,10 +13556,9 @@ def strBlockItems (s : String) (f : String) (vs : List Value) : Option (List Val
   | "split", [] => some ((strSplit s none).map .str)
   | "split", [.str t] => some ((strSplit s (some t)).map .str)
   | "scan", [.str t] => some ((charsScan t.toList s.toList).map (.str ∘ String.ofList))
-  -- docs/decisions/2026-12-13-regexp-more.md: 正規表現の `split`（limit も）と、組のない正規表現の `scan`
+  -- docs/decisions/2026-12-13-regexp-more.md: 正規表現の `split`（limit も）
   | "split", [.obj "Regexp" fs] => (reElems s "split" (.obj "Regexp" fs)).map (·.map .str)
   | "split", [x, .int l] => (strNewElems s "split" [x, .int l]).map (·.map .str)
-  | "scan", [.obj "Regexp" fs] => (reElems s "scan" (.obj "Regexp" fs)).map (·.map .str)
   -- docs/decisions/2026-12-13-string-misc.md
   | "each_grapheme_cluster", [] | "grapheme_clusters", [] =>
     if isAscii s then some ((asciiGraphemes s.toList).map (.str ∘ String.ofList)) else none
@@ -13507,34 +13583,88 @@ def blockStrsO : List Value → St → Outcome (List String)
       | .str t => bindO (blockStrsO vs st1) (fun ts st2 => (.ok (t :: ts), st2))
       | _ => (.error danglingError, st1))
 
-/-- `s.gsub(t) { |m| ... }`・`s.sub(t) { |m| ... }`（t は文字列。正規表現にしない）: t が現れるたびに（`sub` は最初の1つだけ）
-t をブロックに渡し、ブロックの値の文字列に置き換えた新しい String。t が現れなければブロックを呼ばずに複製。
-文字の並びで探すので、ASCII でない文字を含んでもよい（docs/decisions/2026-12-17-utf8-args.md）。 -/
-def strGsubBlkO (blk : List Value → St → Outcome Value) (bound : Nat) (all : Bool) (s t : String) (st : St) :
-    Outcome Value :=
+/-- ブロックの値を、呼ぶたびにすぐ文字列にする（CRuby の `rb_obj_as_string(rb_yield(...))`）。同じ書き換えできる String を返して
+後の回で書き換えるブロック（`buf << "x"`）でも、置き換えは返したときの中身になる（docs/decisions/2026-12-22-string-block-more.md）。 -/
+def strOfBlk (blk : List Value → St → Outcome Value) (ws : List Value) (st : St) : Outcome Value :=
+  bindO (blk ws st) (fun v st1 => interpO [v] st1)
+
+/-- `gsub`・`sub` のブロックの繰り返し: 当たったところの値 `hits` を順に渡し、置き換えの文字列から `build` で作った結果を `k` に渡す。
+`break` で抜けたらその値。 -/
+def gsubRunO (blk : List Value → St → Outcome Value) (bound : Nat) (hits : List Value) (build : List String → String)
+    (k : String → St → Outcome Value) (st : St) : Outcome Value :=
+  catchBrkO (blockLoop (strOfBlk blk) (itemNext hits) 0 bound st)
+    (fun rs st1 => bindO (blockStrsO rs st1) (fun ts st2 => k (build ts) st2))
+
+/-- 置き換えた結果を、書き換えのない新しい String にして返す（`gsubRunO` の `k`）。 -/
+def strRetO (t : String) (st : St) : Outcome Value := (.ok (.str t), st)
+
+/-- パターンが文字列 `t` の `gsub`（`all`）・`sub` の、当たったところの値と結果の組み立て: t が現れるたびに（`sub` は最初の1つだけ）
+t を渡し、置き換える。文字の並びで探すので、ASCII でない文字を含んでもよい（docs/decisions/2026-12-17-utf8-args.md）。 -/
+def strGsubPlan (all : Bool) (s t : String) : List Value × (List String → String) :=
   let ps := gsubPieces t.toList s.toList
   -- `sub` は最初の t の前と後ろの2つに分ける
   let ps := if all || ps.length ≤ 2 then ps else [ps.head!, t.toList.intercalate ps.tail]
-  catchBrkO (blockLoop blk (itemNext (List.replicate (ps.length - 1) (.str t))) 0 bound st)
-    (fun rs st1 => bindO (blockStrsO rs st1) (fun ts st2 => (.ok (.str (String.ofList (interleave ps (ts.map String.toList)))), st2)))
+  (List.replicate (ps.length - 1) (.str t), fun ts => String.ofList (interleave ps (ts.map String.toList)))
 
-/-- `s.gsub(re) { |m| ... }`・`s.sub(re) { |m| ... }`: 当たったところ（`sub` は最初の1つだけ）を順にブロックに渡し、
-ブロックの値の文字列に置き換えた新しい String（CRuby の `str_gsub`・`rb_str_sub_bang` のブロックの場合）。当たらなければ
-ブロックを呼ばずに複製。ASCII の文字列だけ。docs/decisions/2026-12-13-regexp-more.md -/
-def reGsubBlkO (blk : List Value → St → Outcome Value) (bound : Nat) (all : Bool) (s : String) (re : Value) (st : St) :
-    Outcome Value :=
-  let oom : Outcome Value :=
-    (.error (.outOfModel s!"String#{if all then "gsub" else "sub"} with a regular expression and a block"), st)
+/-- パターンが正規表現の `gsub`・`sub` の、当たったところ（`md` なら MatchData、ほかは当たった文字列）と結果の組み立て
+（CRuby の `str_gsub`・`rb_str_sub_bang` のブロックの場合）。ASCII の文字列だけ。docs/decisions/2026-12-13-regexp-more.md -/
+def reGsubPlan (md all : Bool) (s : String) (re : Value) : Option (List Value × (List String → String)) :=
   match reProgOf? re with
   | some p =>
-    if !isAscii s then oom
-    else match reHits p all s.toList with
-      | some ms =>
-        catchBrkO (blockLoop blk (itemNext (ms.map (fun caps => mdGroup s caps 0))) 0 bound st)
-          (fun rs st1 => bindO (blockStrsO rs st1) (fun ts st2 =>
-            (.ok (.str (String.ofList (reGsubPieces s.toList 0 (ms.zip (ts.map String.toList))))), st2)))
-      | none => oom
-  | none => oom
+    if !isAscii s then none
+    else (reHits p all s.toList).map (fun ms =>
+      (ms.map (fun caps => if md then mdVal re s caps else mdGroup s caps 0),
+       fun ts => String.ofList (reGsubPieces s.toList 0 (ms.zip (ts.map String.toList)))))
+  | none => none
+
+/-- `gsub`・`sub` の段取り（パターンが String か Regexp）。 -/
+def gsubPlan (md all : Bool) (s : String) : Value → Option (List Value × (List String → String))
+  | .str t => if md then none else some (strGsubPlan all s t)
+  | .obj "Regexp" fs => reGsubPlan md all s (.obj "Regexp" fs)
+  | _ => none
+
+/-- `s.gsub(t) { |m| ... }`・`s.sub(t) { |m| ... }`（t は文字列。正規表現にしない。`strGsubPlan`）: 置き換えた新しい String。
+t が現れなければブロックを呼ばずに複製。 -/
+def strGsubBlkO (blk : List Value → St → Outcome Value) (bound : Nat) (all : Bool) (s t : String) (st : St) :
+    Outcome Value :=
+  gsubRunO blk bound (strGsubPlan all s t).1 (strGsubPlan all s t).2 strRetO st
+
+/-- `s.gsub(re) { |m| ... }`・`s.sub(re) { |m| ... }`（`reGsubPlan`）: 置き換えた新しい String。当たらなければブロックを呼ばずに複製。 -/
+def reGsubBlkO (blk : List Value → St → Outcome Value) (bound : Nat) (md all : Bool) (s : String) (re : Value) (st : St) :
+    Outcome Value :=
+  match reGsubPlan md all s re with
+  | some pl => gsubRunO blk bound pl.1 pl.2 strRetO st
+  | none => (.error (.outOfModel s!"String#{if all then "gsub" else "sub"} with a regular expression and a block"), st)
+
+/-- MatchData `m` を渡された繰り返しで、利用者のブロックに `m` と当たった文字列の2つを渡す（`%gsub_blk` など。`harness/ast.rb` が、
+`$~` を読むスコープの `s.gsub(re) { |x| ... }` を、1つ目の引数を `$~` に入れるブロックに読む。
+docs/decisions/2026-12-22-string-block-more.md）。 -/
+def mdWholeBlk (blk : List Value → St → Outcome Value) (ws : List Value) (st : St) : Outcome Value :=
+  match ws with
+  | [m] => match mdOf? m with
+    | some (_, s, caps) => blk [m, mdGroup s caps 0] st
+    | none => (.error danglingError, st)
+  | _ => (.error danglingError, st)
+
+/-- MatchData を渡された繰り返しで、利用者のブロックに `scan` の要素を渡す: 組がなければ当たった文字列、あれば組の新しい配列
+（CRuby の `scan_once`）。`md` なら MatchData を1つ目の引数に足す。`spread` なら組を配列にせずに並べて渡す（引数が2つ以上のブロックは
+配列を分けて受け取るので同じ。`md` のときは分けてくれないので並べる）。 -/
+def mdScanBlk (md spread : Bool) (blk : List Value → St → Outcome Value) (ws : List Value) (st : St) : Outcome Value :=
+  match ws with
+  | [m] => match mdOf? m with
+    | some (_, s, caps) =>
+      let pre := if md then [m] else []
+      let gs := (List.range (caps.length - 1)).map (fun g => mdGroup s caps (g + 1))
+      if gs.isEmpty then blk (pre ++ [mdGroup s caps 0]) st
+      else if spread then blk (pre ++ gs) st
+      else bindO (allocO "Array" (.arr gs) st) (fun r st1 => blk (pre ++ [r]) st1)
+    | none => (.error danglingError, st)
+  | _ => (.error danglingError, st)
+
+/-- 正規表現の `scan` のブロックつきの呼び出し（CRuby 4.0.4 の `rb_str_scan`）: 当たったところを順に渡し（`mdScanBlk`）、受け手 `v` を返す。 -/
+def reScanBlkO (blk : List Value → St → Outcome Value) (bound : Nat) (md spread : Bool) (v : Value) (s : String) (re : Value)
+    (st : St) : Outcome Value :=
+  strItemsO (mdScanBlk md spread blk) bound v "scan" ((reGsubPlan true true s re).map (·.1)) st
 
 /-- ブロックつきの `s.match(pat, ...)`（CRuby 4.0.4 の `rb_str_match_m`）: 当たれば MatchData を1つブロックに渡してその値、当たらなければ
 ブロックを呼ばずに nil。MatchData は呼んだときの中身の複製を持つ。 -/
@@ -13552,13 +13682,53 @@ def strValBlockO (blk : List Value → St → Outcome Value) (bound : Nat) (v : 
   match v, f, vs with
   | .str s, "gsub", [.str t] => strGsubBlkO blk bound true s t st
   | .str s, "sub", [.str t] => strGsubBlkO blk bound false s t st
-  | .str s, "gsub", [.obj "Regexp" fs] => reGsubBlkO blk bound true s (.obj "Regexp" fs) st
-  | .str s, "sub", [.obj "Regexp" fs] => reGsubBlkO blk bound false s (.obj "Regexp" fs) st
+  | .str s, "gsub", [.obj "Regexp" fs] => reGsubBlkO blk bound false true s (.obj "Regexp" fs) st
+  | .str s, "sub", [.obj "Regexp" fs] => reGsubBlkO blk bound false false s (.obj "Regexp" fs) st
+  | .str s, "scan", [.obj "Regexp" fs] => reScanBlkO blk bound false false v s (.obj "Regexp" fs) st
+  -- docs/decisions/2026-12-22-string-block-more.md: ブロックが `$~` を読むもの
+  | .str s, "%gsub_blk", [re] => reGsubBlkO (mdWholeBlk blk) bound true true s re st
+  | .str s, "%sub_blk", [re] => reGsubBlkO (mdWholeBlk blk) bound true false s re st
+  | .str s, "%scan_blk", [re] => reScanBlkO blk bound true false v s re st
+  | .str s, "%scan_blks", [re] => reScanBlkO blk bound true true v s re st
   -- docs/decisions/2026-12-15-string-unpack.md: ブロックつきの `unpack` は値を順に渡して nil
   | .str s, "unpack", [.str t] => strItemsO blk bound .nil "unpack" (strUnpackItems s t) st
   | .str s, "match", vs => strMatchBlkO blk bound s vs st
   | .str s, f, vs => strItemsO blk bound v f (strBlockItems s f vs) st
   | v, f, vs => (.error (.outOfModel s!"{v.className}#{f} with a block and {vs.length} argument(s) is not in the semantics"), st)
+
+/-- ブロックつきの `fetch_values`（docs/decisions/2026-12-22-string-block-more.md）のキー `k`（書き換えできる String なら中身）を、いまの Hash
+（番地 `a`）で探す。見つからなければ `none`（CRuby の `rb_hash_fetch_values` は1つずつ `rb_hash_fetch` を呼ぶ）。 -/
+def hashFetchKey (a : Nat) (k : Value) (st : St) : Except Error (Option Value) :=
+  match hashGet st.heap a with
+  | some (es, _, _) =>
+    match hashFind es (strDeref st.heap k) with
+    | some r => .ok r
+    | none => .error (.outOfModel "a Hash key other than Integer, String or Symbol")
+  | none => .error danglingError
+
+/-- 添字 `i` をいまの配列（番地 `a`）で探す。範囲の外なら `none`（array.rb の `indexes.map! { |i| fetch(i, &block) }`）。 -/
+def aryFetchIdx (a : Nat) (i : Value) (st : St) : Except Error (Option Value) :=
+  match arrGet st.heap a, i with
+  | some xs, .int i =>
+    if !inInt64 i then .error (.outOfModel "Array#fetch_values with an Integer that is not a long")
+    else
+      let j := normIndex xs.length i
+      .ok (if 0 ≤ j ∧ j < xs.length then some (xs.getD j.toNat .nil) else none)
+  | some _, _ => .error (.outOfModel "Array#fetch_values with an index other than an Integer")
+  | none, _ => .error danglingError
+
+/-- 引数を1つ受け取り、`get` が見つけた値か、見つからなければブロックに引数を渡した値を返す。 -/
+def fetchBlk (get : Value → St → Except Error (Option Value)) (blk : List Value → St → Outcome Value) (ws : List Value) (st : St) :
+    Outcome Value :=
+  match get (ws.headD .nil) st with
+  | .ok (some v) => (.ok v, st)
+  | .ok none => blk ws st
+  | .error e => (.error e, st)
+
+/-- ブロックつきの `fetch_values`: 引数を順に `fetchBlk` に渡した値の配列。 -/
+def fetchValuesO (blk : List Value → St → Outcome Value) (bound : Nat) (get : Value → St → Except Error (Option Value))
+    (ks : List Value) (st : St) : Outcome Value :=
+  catchBrkO (blockLoop (fetchBlk get blk) (itemNext ks) 0 bound st) (fun rs st' => allocO "Array" (.arr rs) st')
 
 /-- `blockSendO`・`stepMoreO` のほかの場合に当てはまらない呼び出しのうち、Hash の `select!`・`filter!`・`keep_if`・`reject!`・
 `delete_if`（`hashKeepBangO`）。ほかは `strValBlockO`。 -/
@@ -13575,6 +13745,9 @@ def hashBangSendO (mode : IntMode) (blk : List Value → St → Outcome Value) (
   | .ref "Hash" a, "%sum_assoc", [] => hashIterO (hashAssocBlk blk a) bound a (fun rs st' => blockSumO mode (.int 0) rs st') st
   | .ref "Hash" a, "%sum_assoc", [i] => hashIterO (hashAssocBlk blk a) bound a (fun rs st' => blockSumInitO mode true i rs st') st
   | .ref "Hash" a, "%count_assoc", [] => hashIterO (hashAssocBlk blk a) bound a countTruthy st
+  -- docs/decisions/2026-12-22-string-block-more.md
+  | .ref "Hash" a, "fetch_values", ks => fetchValuesO blk bound (hashFetchKey a) ks st
+  | .ref "Array" a, "fetch_values", is => fetchValuesO blk bound (aryFetchIdx a) is st
   | v, f, vs => strValBlockO blk bound v f vs st
 
 /-- `blockSendO` のほかの場合に当てはまらない呼び出しのうち、終わりが Float の `n.step(m)`・`n.step(m, s)`（`numStepO`）と、終わりのない `n.step { ... }`・`n.step(nil, s) { ... }` と
@@ -13883,12 +14056,74 @@ def strSnapItems (s : String) (f : String) (vs : List Value) : Option (List Valu
     strBlockItems s f vs
   else none
 
+/-! ### 中身を読みながらブロックを呼ぶ String のメソッド（docs/decisions/2026-12-22-string-block-more.md）
+
+`gsub`・`gsub!`・`sub!`・`scan`・`split` は、CRuby ではブロックが受け手を書き換えると RuntimeError（`str_mod_check`: 長さか、中身の
+置き場所が変わったか）。置き場所は値からはわからないので、読んでいる間は受け手（と書き換えできる String のパターン）を `strLock` にして
+おき、ブロックが書き換えたら意味論の対象外にする。長さが変わった `gsub!`・`sub!`・`scan` だけは、CRuby も Spinel も RuntimeError。 -/
+
+/-- 番地 `as` の String を読んでいる途中にして `run` を動かし、終わったら（例外や `break` で抜けても）戻す。
+すでに読んでいる途中のもの（同じ String の入れ子の `gsub`）は、外側が戻す。 -/
+def strLockO (as : List Nat) (run : St → Outcome Value) (st : St) : Outcome Value :=
+  let new := as.filter (fun a => !strIsLocked st.heap a)
+  let r := run (new.foldl strLock st)
+  (r.1, new.foldl strUnlock r.2)
+
+/-- 中身を読みながら呼ぶブロック: 戻ったときに、受け手（番地 `a`、呼んだときの中身 `s`）やパターン（番地 `ps`）を書き換えていたら例外。 -/
+def strLockBlk (f : String) (a : Nat) (s : String) (ps : List Nat) (blk : List Value → St → Outcome Value) (ws : List Value)
+    (st : St) : Outcome Value :=
+  bindO (blk ws st) (fun v st1 =>
+    if (a :: ps).all (strIsLocked st1.heap) then (.ok v, st1)
+    else if ["gsub!", "sub!", "scan", "%gsub_blk!", "%sub_blk!", "%scan_blk", "%scan_blks"].contains f ∧
+        ps.all (strIsLocked st1.heap) ∧ ((strGet st1.heap a).any (fun t => t.utf8ByteSize ≠ s.utf8ByteSize)) = true then
+      (.error (.exc "RuntimeError" "string modified"), st1)
+    else (.error (.outOfModel s!"String#{f} with a block that modifies the String"), st1))
+
+/-- `gsub!`・`sub!` のブロックつきの呼び出し: 当たらなければ nil、当たれば置き換えた中身に書き換えて自分を返す
+（CRuby 4.0.4 の `str_gsub`・`rb_str_sub_bang`。書き換えるのはブロックをみな呼んだ後）。 -/
+def gsubBangO (blk : List Value → St → Outcome Value) (bound : Nat) (a : Nat) (f : String)
+    (pl : Option (List Value × (List String → String))) (st : St) : Outcome Value :=
+  match pl with
+  | some pl => if pl.1.isEmpty then (.ok .nil, st) else gsubRunO blk bound pl.1 pl.2 (strSetO a) st
+  | none => (.error (.outOfModel s!"String#{f} with a block and these arguments is not in the semantics"), st)
+
+/-- `strLockO` の中で動かす本体。`vs` は中身を読んである引数。 -/
+def strMutRunO (blk : List Value → St → Outcome Value) (bound : Nat) (a : Nat) (s : String) (f : String) (vs : List Value)
+    (st : St) : Outcome Value :=
+  match f, vs with
+  | "gsub!", [p] => gsubBangO blk bound a f (gsubPlan false true s p) st
+  | "sub!", [p] => gsubBangO blk bound a f (gsubPlan false false s p) st
+  | "%gsub_blk!", [p] => gsubBangO (mdWholeBlk blk) bound a f (gsubPlan true true s p) st
+  | "%sub_blk!", [p] => gsubBangO (mdWholeBlk blk) bound a f (gsubPlan true false s p) st
+  -- 受け手を返すもの
+  | "scan", [.obj "Regexp" fs] => reScanBlkO blk bound false false (.ref "String" a) s (.obj "Regexp" fs) st
+  | "%scan_blk", [re] => reScanBlkO blk bound true false (.ref "String" a) s re st
+  | "%scan_blks", [re] => reScanBlkO blk bound true true (.ref "String" a) s re st
+  | "scan", vs => strItemsO blk bound (.ref "String" a) "scan" (strBlockItems s "scan" vs) st
+  | "split", vs => strItemsO blk bound (.ref "String" a) "split" (strBlockItems s "split" vs) st
+  -- 新しい値を返すもの
+  | "gsub", vs => strValBlockO blk bound (.str s) "gsub" vs st
+  | "%gsub_blk", vs => strValBlockO blk bound (.str s) "%gsub_blk" vs st
+  | "unpack", vs => strValBlockO blk bound (.str s) "unpack" vs st
+  | f, _ => (.error (.outOfModel s!"String#{f} with a block on a mutable String"), st)
+
+/-- 書き換えできる String の番地（引数のパターン）。 -/
+def strRefAddrs (vs : List Value) : List Nat :=
+  vs.filterMap fun
+    | .ref "String" a => some a
+    | _ => none
+
+/-- 書き換えできる String（番地 `a`、中身 `s`）の、中身を読みながらブロックを呼ぶメソッド。 -/
+def strMutBlkO (blk : List Value → St → Outcome Value) (bound : Nat) (a : Nat) (s : String) (f : String) (vs : List Value)
+    (st : St) : Outcome Value :=
+  strLockO (a :: strRefAddrs vs)
+    (strMutRunO (strLockBlk f a s (strRefAddrs vs) blk) bound a s f (vs.map (strDeref st.heap))) st
+
 /-- 書き換えできる String（番地 `a`）への組み込みのブロックつきのメソッド。`each_char`・`chars`・`each_line`・`lines` は
 呼んだときの中身を回し、`each_byte`・`bytes` はいまの中身を読みながら回す。`each_codepoint`・`codepoints` は、呼んだときの中身が
 ASCII ならいまの中身のバイトを読みながら、そうでなければ呼んだときの中身の文字の番号を回す（CRuby の `rb_str_enumerate_codepoints` は
 1バイトの文字だけでない文字列を `rb_str_new_frozen` で複製する）。どれも自分を返す。
-`sub` は呼んだときの中身の複製に置き換える。`split`・`scan`・`gsub` などは意味論の対象外（CRuby はブロックが中身を書き換えると
-RuntimeError にするが、それは中身の置き場所が変わったかで決まり、書き換えて元の中身に戻したかは値からはわからない）。 -/
+`sub` は呼んだときの中身の複製に置き換える。`split`・`scan`・`gsub` などは `strMutBlkO`。 -/
 def strBlockO (blk : List Value → St → Outcome Value) (bound : Nat) (a : Nat) (f : String) (vs : List Value) (st : St) :
     Outcome Value :=
   match f, vs, strGet st.heap a with
@@ -13912,10 +14147,11 @@ def strBlockO (blk : List Value → St → Outcome Value) (bound : Nat) (a : Nat
   -- docs/decisions/2026-12-16-string-to-c-sub-block.md: ブロックつきの `sub` は、呼んだときの中身の複製を書き換えて返す（CRuby 4.0.4 の
   -- `rb_str_sub` は `str_duplicate` した複製に `rb_str_sub_bang` を呼ぶので、ブロックが受け手を書き換えても複製は変わらない）
   | "sub", vs, some s => strValBlockO blk bound (.str s) "sub" (vs.map (strDeref st.heap)) st
+  | "%sub_blk", vs, some s => strValBlockO blk bound (.str s) "%sub_blk" vs st
   | f, vs, some s =>
     match strSnapItems s f vs with
     | some ys => catchBrkO (blockLoop blk (itemNext ys) 0 bound st) (fun _ st' => (.ok (.ref "String" a), st'))
-    | none => (.error (.outOfModel s!"String#{f} with a block on a mutable String"), st)
+    | none => strMutBlkO blk bound a s f vs st
   | f, _, _ => (.error (.outOfModel s!"String#{f} with a block on a mutable String"), st)
 
 /-- 引数が1つのブロック（`ps` が名前1つ）を Hash の `each`・`each_pair`・`map`・`sum`・`count` に渡すときに呼ぶ名前

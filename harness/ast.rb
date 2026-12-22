@@ -175,17 +175,19 @@ module SpinelAst
   # unpack は docs/decisions/2026-12-15-string-unpack.md
   STRING_BLOCK_SENDS = %w[each_byte each_codepoint each_line bytes chars codepoints lines split scan sub gsub
                           each_grapheme_cluster grapheme_clusters unpack].freeze
+  # docs/decisions/2026-12-22-string-block-more.md: ブロックの値を使うもの（String の sub!・gsub!、Hash・Array の fetch_values）
+  BLOCK_VALUE_SENDS = %w[sub! gsub! fetch_values].freeze
   # Proc の call と別名。渡したブロックは使われない（docs/decisions/2026-12-14-proc-block-hash-to-proc.md）
   PROC_CALL_SENDS = %w[call [] === yield].freeze
   BLOCK_SENDS = (%w[each map times each_pair select filter reject sum count inject reduce each_with_index
                     upto downto each_char each_slice each_with_object step with_index with_object] + STRING_BLOCK_SENDS +
-                 PROC_CALL_SENDS + %w[match]).freeze
+                 PROC_CALL_SENDS + %w[match] + BLOCK_VALUE_SENDS).freeze
   # 引数をとるブロックつきの組み込みメソッド（`sum(init) { ... }`・`inject(init) { ... }`・
   # `upto(m)`・`downto(m)`・`each_slice(k)`）
   # `each_with_object(memo)`・`step(s)`・`step(m, s)` は（docs/decisions/2026-12-02-enum-more.md）
   # `cycle(n)` は docs/decisions/2026-12-15-range-cycle-slice.md
   BLOCK_SENDS_WITH_ARGS = (%w[sum inject reduce upto downto each_slice each_with_object step with_index with_object
-                             each_line lines split scan sub gsub unpack cycle match] + PROC_CALL_SENDS).freeze
+                             each_line lines split scan sub gsub unpack cycle match] + PROC_CALL_SENDS + BLOCK_VALUE_SENDS).freeze
   # ブロックの値を使わない組み込みメソッド。（docs/decisions/2026-12-06-enumerator-block-value.md）で
   # each と each_with_index を外した: `[1, 2].map.each { ... }`・`map.with_index(1).each { ... }`・`map.each_with_index { ... }` は
   # Enumerator が覚えた map にブロックの値を返すので、ブロックの最後の文を値を使う位置として読む
@@ -647,6 +649,55 @@ module SpinelAst
             [{ t: "assign", name: "$~", value: { t: "send", recv: recv_e, name: md_name, args: } },
              { t: "send", recv: recv_e, name:, args: }]
     steps.reverse.reduce { |acc, e| { t: "seq", first: e, second: acc } }
+  end
+
+  # `$~` を読むスコープの、ブロックつきの `s.gsub(re) { |x| ... }`・`sub`・`gsub!`・`sub!`・`scan`（docs/decisions/2026-12-22-string-block-more.md）。
+  # CRuby はブロックを呼ぶ前にその回の MatchData を `$~` に入れ、終わると最後に当たったところ（当たらなければ nil）を入れる。
+  # MatchData を1つ目の引数に渡す内部のメソッド（`%gsub_blk` など）を呼び、ブロックの最初で `$~` に入れる:
+  #   (%rs<i> = s; %rm<i> = %rs<i>.%gsub_md(re, ""); %rv<i> = %rs<i>.%gsub_blk(re) { |%bm, x| $~ = %bm; ... }; $~ = %rm<i>; %rv<i>)
+  # ブロックの中でほかに `$~` を書くものと、ブロックを抜ける `break` は読まない（終わったあとの `$~` が違う。Spinel は最後の値を入れ直さない）。
+  # パターンが Regexp でなければ、`%gsub_md` が意味論の対象外にする
+  RE_LAST_BLOCK = { "sub" => "%sub_blk", "gsub" => "%gsub_blk", "sub!" => "%sub_blk!", "gsub!" => "%gsub_blk!", "scan" => "%scan_blk" }.freeze
+
+  def re_last_block?(node)
+    @re_scope && node.receiver && node.block.is_a?(Prism::BlockNode) && !node.safe_navigation? && !class_receiver?(node.receiver) &&
+      RE_LAST_BLOCK.key?(node.name.to_s) && node.arguments&.arguments&.size == 1 && !@class_methods.include?(node.name.to_s)
+  end
+
+  def re_last_block(node)
+    name = node.name.to_s
+    raise Unsupported, "#{name} inside a proc in a method that reads $~ (#{loc(node)})" if @in_proc
+    bad = find_nodes(node.block) { |n| re_sets?(n) || n.is_a?(Prism::BreakNode) }.first
+    raise Unsupported, "#{bad.slice} in the block of #{name} in a method that reads $~ (#{loc(bad)})" if bad
+
+    i = @safe_count
+    @safe_count += 1
+    r = expr(node.receiver)
+    a = call_args(node).first
+    recv, pat = [[r, "%rs#{i}"], [a, "%ra#{i}_0"]].map { |e, v| re_pure_arg?(e) ? e : { t: "var", name: v } }
+    b = block(node.block, discard: name == "scan")
+    blk_name = RE_LAST_BLOCK[name]
+    # 引数が2つ以上の `scan` のブロックは、組を1つずつ受け取る
+    blk_name = "%scan_blks" if name == "scan" && b[:params].size > 1
+    set = { t: "assign", name: "$~", value: { t: "var", name: "%bm" } }
+    md_args = name == "scan" ? [pat] : [pat, { t: "str", v: "" }]
+    steps = [[r, recv], [a, pat]].filter_map { |e, v| { t: "assign", name: v[:name], value: e } unless e.equal?(v) } +
+            [{ t: "assign", name: "%rm#{i}", value: { t: "send", recv:, name: "%#{name.delete("!")}_md", args: md_args } },
+             { t: "assign", name: "%rv#{i}",
+               value: { t: "send_block", recv:, name: blk_name, args: [pat], params: ["%bm"] + b[:params], locals: ["%bm"] + b[:locals],
+                        body: { t: "seq", first: set, second: b[:body] } } },
+             { t: "assign", name: "$~", value: { t: "var", name: "%rm#{i}" } },
+             { t: "var", name: "%rv#{i}" }]
+    steps.reverse.reduce { |acc, e| { t: "seq", first: e, second: acc } }
+  end
+
+  # `$~` を書く式か（`=~`・`match`・正規表現の `when` と、RE_SETTERS のメソッド）
+  def re_sets?(n)
+    return true if n.is_a?(Prism::MatchWriteNode) || n.is_a?(Prism::CaseNode) || n.is_a?(Prism::CaseMatchNode) ||
+                   n.is_a?(Prism::MatchPredicateNode) || n.is_a?(Prism::MatchRequiredNode)
+
+    n.is_a?(Prism::CallNode) && (%i[=~ !~ match].include?(n.name) || RE_SETTERS.include?(n.name.to_s) ||
+      (RE_SETTERS_WITH_ARG.include?(n.name.to_s) && !n.arguments.nil?))
   end
 
   def re_pure_arg?(e)
@@ -2655,6 +2706,7 @@ module SpinelAst
   # ブロックつきの呼び出し。組み込みの each・map・times（引数なし）と、ユーザー定義のクラスのメソッド。
   # クラスの中でレシーバなしに書いたメンバーの呼び出しは self.m と同じ
   def block_call(node)
+    return re_last_block(node) if re_last_block?(node)
     re_setter_check(node)
     raise Unsupported, "match with a block in a method that reads $~ (#{loc(node)})" if @re_scope && node.name == :match
     name = node.name.to_s
