@@ -38,6 +38,10 @@ StringIO に試し、値・メッセージ・その後の位置が下の「Spine
 - Enumerable の `each_entry`・`each_with_index`・`reverse_each`・`to_a`・`entries`・`to_h` は引数を `each` に渡すので、`each_line(sep, limit)` の
   Enumerator を作ってそのメソッドを呼ぶ。前は引数を渡すと ArgumentError にしていた（CRuby は受け取るので誤り）
 - ブロックなしの `each_line(sep, limit)` は、組 `[sep, limit]` を内部のメソッド `%sio_lines` に渡す Enumerator
+- ブロックなしの `each_entry`・`reverse_each` は、StringIO を受け手に、組 `[sep, limit]` を内部のメソッド `%sio_entry`・`%sio_rev` に渡す
+  Enumerator。`each_with_index` は `%sio_entry` の Enumerator の `with_index`。受け手が StringIO なので、回した後の値は元の StringIO で、
+  `size` はバイト数（Enumerable のメソッドの大きさの関数が受け手の `size` を呼ぶ）。`each_line`・`each_char`・`each_byte`・`each_codepoint` は
+  `RETURN_ENUMERATOR` なので `size` は nil（前は `each_char` の `size` が文字の数だった。CRuby と違う誤り）
 - ブロックなしの `each`・`each_line` は、Enumerator を作る前に読む側を確かめる（`strio_each`）。閉じていれば上限が 0 でも IOError。`each_char`・
   `each_entry`・`map` などは作るだけで、閉じているかは回すときに分かる
 - 段落の区切り `""` と `chomp:` は意味論の対象外のまま
@@ -63,6 +67,7 @@ StringIO に試し、値・メッセージ・その後の位置が下の「Spine
 
 Enumerator を作るところは、意味論を CRuby に合わせた（Spinel のバグとして扱う）。Spinel は、閉じた StringIO でも `each`・`each_line` の
 Enumerator を作れる。`map`・`each_entry`・`reverse_each` などは、作るときに終わりまで読んでしまい、位置が進む（閉じていれば作るときに IOError）。
+その Enumerator は読んだ行の配列の上のものなので、`size` と回した後の値も違う。
 テストは tests/programs/stringio_enumerator_new_spinel_bugs.rb、下書きは reports/2026-12-22-stringio-enumerator-eager.md（束 T64・優先度 S）。
 
 対象外にした4つの下書きは reports/2026-12-22-stringio-closed-side-checks.md（上の3つ）と reports/2026-12-22-stringio-frozen-write-side.md（最後の1つ）。どちらも束 T64・優先度 B。

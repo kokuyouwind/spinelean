@@ -31,3 +31,16 @@ try { x.each_with_index("b", 1); puts "made" }
 try { x.each_entry("b").to_a }
 try { x.reverse_each.to_a }
 try { x.to_a("b") }
+# `size` は StringIO のバイト数、回した後の値は元の StringIO（Spinel は読んだ行の配列の上の Enumerator を作る）
+y = StringIO.new(+"ab\ncd\n")
+p [y.each_entry(1).size, y.each_with_index("b").size, y.reverse_each(1).size]
+p [y.each_entry.size, y.each_with_index.size, y.reverse_each.size, y.map.size]
+p [y.each_slice(4).size, y.each_cons(2).size]
+r = y.each_entry(1).each { |l| p l }
+p(r == y)
+y.rewind
+r = y.each_with_index("b").each { |l, i| p [i, l] }
+p(r == y)
+y.rewind
+r = y.reverse_each(1).each { |l| p l }
+p(r == y)

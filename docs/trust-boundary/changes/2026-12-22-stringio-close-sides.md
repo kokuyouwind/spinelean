@@ -27,8 +27,9 @@ StringIO の `close_read`・`close_write`・`closed_read?`・`closed_write?`、�
 ASCII でない Integer の `ungetc`、`fileno`・`pid`・`internal_encoding`・`external_encoding` を足した。String の `append_as_bytes` は、つないで正しい
 UTF-8 になる 128 以上のバイトも扱う。
 
-意味論の誤りを3つ直した: `string=` が閉じた StringIO を開き直していた。位置が終わりの閉じた StringIO の `each_*` が例外にならなかった。
+意味論の誤りを4つ直した: `string=` が閉じた StringIO を開き直していた。位置が終わりの閉じた StringIO の `each_*` が例外にならなかった。
 Enumerable のメソッドに `each` の引数を渡すと ArgumentError にしていた。
+`each_char` の Enumerator の `size` が文字の数だった（CRuby は nil）。受け手が StringIO の `map` などの Enumerator の `size` も対象に入れた。
 
 テストプログラム tests/programs/stringio_close_sides.rb・stringio_enumerator_new_spinel_bugs.rb、ランダム差分テスト harness/stringio_check.rb。
 

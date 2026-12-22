@@ -8160,7 +8160,9 @@ def enumrKinds : List (String × Bool × Bool) :=
    -- StringIO のブロックなしの `each_byte`・`each_codepoint`（docs/decisions/2026-12-21-stringio-unget-enumerator.md。`each_char`・`each_line` は上）
    ("each_byte", false, false), ("each_codepoint", false, false),
    -- StringIO のブロックなしの `each_line(sep, limit)`（組 `[sep, limit]` を覚える。docs/decisions/2026-12-22-stringio-close-sides.md）
-   ("%sio_lines", true, false)]
+   ("%sio_lines", true, false),
+   -- StringIO のブロックなしの `each_entry`・`reverse_each`（`(sep, limit)` があってもなくても組 `[sep, limit]` を覚える）
+   ("%sio_entry", true, false), ("%sio_rev", true, false)]
 
 /-- `Enumerator.new(recv, meth, arg)` の式（意味論の中だけで使う。`harness/ast.rb` は Ruby の `Enumerator.new` を読まない）。 -/
 def enumrNewE (f : String) (arg : Expr) : Expr := .new "Enumerator" [.self, .sym f, arg]
@@ -8646,7 +8648,12 @@ def enumrRecvSizeE : Expr :=
   .ite (.orOp (.isA (.ivar enumrRecv) "Array") (.orOp (.isA (.ivar enumrRecv) "Hash")
       (.orOp (.isA (.ivar enumrRecv) "Range") (.isA (.ivar enumrRecv) "Enumerator"))))
     (.send (.ivar enumrRecv) "size" [])
-    (outOfModelE "Enumerator#size of an Enumerator of this receiver")
+    -- StringIO: Enumerable のメソッド（`map`・`each_entry` など）は `size`（バイト数）、`RETURN_ENUMERATOR` の `each_byte`・
+    -- `each_codepoint` は nil（docs/decisions/2026-12-22-stringio-close-sides.md）
+    (.ite (.isA (.ivar enumrRecv) "StringIO")
+      (.ite (.orOp (.binop .eq (.ivar enumrMeth) (.sym "each_byte")) (.binop .eq (.ivar enumrMeth) (.sym "each_codepoint")))
+        .nil (.send (.ivar enumrRecv) "size" []))
+      (outOfModelE "Enumerator#size of an Enumerator of this receiver"))
 
 /-- `range_reverse_size`（Range の `reverse_each` の Enumerator）。終わりが nil なら TypeError、始まりが Integer で終わりが数なら
 `range_size` と同じ、始まりが nil で終わりが Integer なら Infinity、始まりが Float なら TypeError（終わりのクラスの名前）、
@@ -8683,7 +8690,7 @@ def nonNegE (e : Expr) : Expr := .seq (.assign enumR e) (.ite (.binop .lt (.var 
 - chunk・chunk_while・slice_when・String の Range の `step`、String の `upto`・`each_line`・`gsub`: nil（大きさの関数を渡さない）
 - `times`（`int_dotimes_size`）: 負なら 0。`upto`・`downto`（`int_upto_size`・`int_downto_size`）: 端の差 + 1 を 0 で押さえたもの。
   端が Integer でない形は意味論の対象外
-- `each_char`: 文字の数。`each_slice(n)`・`each_cons(n)`: 受け手の数から求める
+- `each_char`: 文字の数（StringIO なら nil）。`each_slice(n)`・`each_cons(n)`: 受け手の数から求める
 - `reverse_each`: Range なら `range_reverse_size`、ほかは受け手の数
 - ほか（`each`・`map`・`with_index` など）: 受け手の数（`enum_size`・`ary_enum_length`・`hash_enum_size`・`range_enum_size`・
   `enumerator_enum_size`） -/
@@ -8703,7 +8710,7 @@ def enumrPlainSizeE : Expr :=
      .ite (.isA (.ivar enumrArg) "Integer")
        (nonNegE (.binop .add (.binop .sub (.ivar enumrRecv) (.ivar enumrArg)) (.int 1)))
        (outOfModelE "Enumerator#size of downto with a limit that is not an Integer"),
-     .send (.ivar enumrRecv) "length" [],
+     .ite (.isA (.ivar enumrRecv) "StringIO") .nil (.send (.ivar enumrRecv) "length" []),
      .seq (.assign enumS enumrRecvSizeE) enumrSliceSizeE,
      .seq (.assign enumS enumrRecvSizeE) enumrConsSizeE,
      .ite (.isA (.ivar enumrRecv) "Range") rangeRevSizeE enumrRecvSizeE,
@@ -10926,10 +10933,16 @@ def sioEachLineE (f : String) : Expr :=
 def sioEachUnitE (f : String) (e : Expr) : Expr :=
   .ite .blockGiven (.seq (.whileLoop (.notOp (sioReadableE sioEofE)) (sioTextE f (.yield [e]))) .self) (enumrNewE f .nil)
 /-- 引数 `(sep, limit)` を `each_line` に渡す Enumerable のメソッド（`each_entry(sep)`・`to_a(sep)` など。CRuby は引数を `each` に渡す）。
-`k` には `each_line(sep, limit)` の Enumerator の式を渡す（読む側が閉じているかは回すときに確かめる。CRuby はメソッドの名前と引数を
-覚えた Enumerator を作るだけなので）。 -/
+`k` には `each_line(sep, limit)` の Enumerator の式を渡す（読む側が閉じているかは回すときに確かめる）。 -/
 def sioLinesM (f : String) (k : Expr → Expr) : MethodDef :=
   sioM f [cmpA, cmpB] [.str "\n", enumOptU] (sioArgE f (k sioLinesEnumrE))
+/-- ブロックなしの `each_entry(sep, limit)`・`reverse_each(sep, limit)` の Enumerator（`f` は内部のメソッドの名前）。受け手は StringIO で、
+`each { ... }` は StringIO を返し、`size` は StringIO の `size`。CRuby と同じく作るときは読む側を確かめない。 -/
+def sioEnumrE (f : String) : Expr := enumrNewE f (.arr [.var cmpA, .var cmpB])
+/-- `sioEnumrE` が覚える内部のメソッド `f`（引数は組 `[sep, limit]`）: ブロックつきの `g(sep, limit)`。 -/
+def sioPairM (f g : String) : MethodDef :=
+  sioM f [cmpA] [] (.sendBlock .self g [.send (.var cmpA) "[]" [.int 0], .send (.var cmpA) "[]" [.int 1]]
+    [enumX] [enumX] (.yield [.var enumX]))
 /-- `inject(op)`・`reduce(op)`（op は String か Symbol。ブロックなし）: 行が1つ以下なら op を呼ばない。2つ以上なら `+` だけ。
 ほかの形は Enumerable の本体。 -/
 def sioInjectE : Expr :=
@@ -10969,14 +10982,15 @@ def sioMethods : Methods :=
      (.seq (.assign enumH (.arr [])) (.seq (.whileLoop (.notOp sioEofE) (enumPushE enumH sioGetsE)) (.var enumH)))))),
    sioM "each_line" [cmpA, cmpB] [.str "\n", enumOptU] (sioEachLineE "each_line"),
    sioM "each" [cmpA, cmpB] [.str "\n", enumOptU] (sioEachLineE "each"),
-   sioM sioLinesName [cmpA] [] (.sendBlock .self "each_line" [.send (.var cmpA) "[]" [.int 0], .send (.var cmpA) "[]" [.int 1]]
-     [enumX] [enumX] (.yield [.var enumX])),
-   sioLinesM "each_entry" (fun e => .ite .blockGiven (.seq (.sendBlock e "each" [] [enumX] [enumX] (.yield [.var enumX])) .self) e),
+   sioPairM sioLinesName "each_line", sioPairM "%sio_entry" "each_entry", sioPairM "%sio_rev" "reverse_each",
+   sioLinesM "each_entry" (fun e => .ite .blockGiven (.seq (.sendBlock e "each" [] [enumX] [enumX] (.yield [.var enumX])) .self)
+     (sioEnumrE "%sio_entry")),
+   -- ブロックなしは `each_entry` の Enumerator の `with_index`（回すと、どちらも元の StringIO を返す）
    sioLinesM "each_with_index" (fun e => .ite .blockGiven
      (.seq (.sendBlock e "each_with_index" [] [enumX, enumY] [enumX, enumY] (.yield [.var enumX, .var enumY])) .self)
-     (.send e "each_with_index" [])),
+     (.send (sioEnumrE "%sio_entry") "with_index" [.int 0])),
    sioLinesM "reverse_each" (fun e => .ite .blockGiven
-     (.seq (.sendBlock e "reverse_each" [] [enumX] [enumX] (.yield [.var enumX])) .self) (.send e "reverse_each" [])),
+     (.seq (.sendBlock e "reverse_each" [] [enumX] [enumX] (.yield [.var enumX])) .self) (sioEnumrE "%sio_rev")),
    sioLinesM "to_a" (fun e => .send e "to_a" []), sioLinesM "entries" (fun e => .send e "to_a" []),
    sioLinesM "to_h" (fun e => .ite .blockGiven (.sendBlock e "to_h" [] [enumX] [enumX] (.yield [.var enumX])) (.send e "to_h" [])),
    sioM "inject" [cmpA, cmpB] [enumOptU, enumOptV] sioInjectE, sioM "reduce" [cmpA, cmpB] [enumOptU, enumOptV] sioInjectE,

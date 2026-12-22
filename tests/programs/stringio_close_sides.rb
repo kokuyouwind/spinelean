@@ -87,3 +87,6 @@ p(v.binmode.external_encoding.name)
 s = +"a"
 s.append_as_bytes(0xC3, 0xA9, "b")
 puts s
+# `RETURN_ENUMERATOR` で作る Enumerator の `size` は nil
+z = StringIO.new(+"aéb\ncd\n")
+p [z.each_line.size, z.each_line(1).size, z.each_char.size, z.each_byte.size, z.each_codepoint.size]
