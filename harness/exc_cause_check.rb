@@ -6,11 +6,13 @@
 # begin / rescue / else / ensure / retry・`x rescue y`・ブロック・メソッド・loop・catch・while と、break・next・return・throw・
 # 例外での抜け方をランダムに入れ子にし、あちこちで `$!` と cause を出力するプログラムを作って比べる。
 #   - CRuby と意味論（CRuby モード）
-#   - Spinel のバグに当たる形を除いたプログラムを、CRuby・Spinel・意味論（Spinel モード）。除くのは次の3つ
+#   - Spinel のバグに当たる形を除いたプログラムを、CRuby・Spinel・意味論（Spinel モード）。除くのは次の形
 #       - throw と `loop` の StopIteration で rescue の節を抜ける形、ensure の節を break・next・return で抜ける形
 #         （Spinel は `$!` を戻さないことがある。reports/2026-12-22-errinfo-after-throw.md）
+#       - loop の中の `raise ..., cause: nil`（Spinel は cause を入れることがある。reports/2026-12-22-loop-raise-cause-nil.md）
 #       - 例外のクラスに当たらない rescue の節を通り抜ける形（Spinel は cause を落とす。reports/2026-12-22-unmatched-rescue-drops-cause.md）
-# 意味論の対象外になる形は作らないので、対象外も失敗にする。CRuby が自分のコンパイルの誤りで動かせないプログラム（使われない
+# ensure のある begin が2重のところを break・next・return で抜ける形も除く（外側の ensure の節が例外を起こすと、CRuby 4.0.4 は ensure の節を
+# もう一度実行する）。意味論の対象外になる形は作らないので、対象外も失敗にする。CRuby が自分のコンパイルの誤りで動かせないプログラム（使われない
 # ensure の節の中の break など）は飛ばし、飛ばしすぎたら失敗にする。
 #
 #   harness/exc_cause_check.rb [件数] [種]
@@ -56,7 +58,8 @@ class Gen
   def kase(i)
     <<~RUBY
       def case#{i}
-      #{block(3, { ret: true, jump: false, err: nil, tag: false })}
+        quit = proc { return 0 }
+      #{block(3, { ret: true, jump: false, err: nil, same: nil, tag: false, quit: true })}
         :done
       end
       begin
@@ -75,11 +78,15 @@ class Gen
   def block(depth, c) = Array.new(1 + @rng.rand(3)) { stmt(depth, c) }.join("\n").gsub(/^/, "  ")
 
   # c: ret（return を書けるか）・jump（break・next を書けるか）・err（いまの節の変数）・tag（catch の中か）
+  #    same（`raise 変数` と書ける、いまの `$!` を受けた節の変数。違う例外を raise する形は、cause が nil なら意味論の対象外）
+  #    ens（ensure のある begin の中か）・loop（loop の中か）
+  #    quit（メソッドで作った proc の return で抜けられるか。rescue・ensure のある begin の本体と ensure の中からは意味論の対象外）
   def stmt(depth, c)
     kinds = %i[show show raise raise]
     kinds += %i[begin begin begin modifier while] if depth.positive?
     kinds += %i[each loop] if depth.positive?
     kinds << :catch if depth.positive? && !@spinel
+    kinds << :quit if c[:quit]
     kinds << :jump if c[:jump] || c[:ret] || c[:tag]
     send(:"s_#{pick(kinds)}", depth, c)
   end
@@ -90,8 +97,11 @@ class Gen
   def s_raise(_depth, c)
     m = "\"m#{id}\""
     forms = ["raise #{m}", "raise MyError, #{m}", "raise MyError", "raise TypeError.new(#{m})", "1 / 0", "Integer(#{m})", "[].fetch(#{id})", "again", "raise",
-             "raise IOError, #{m}, cause: nil", "raise #{m}, cause: KeyError.new(#{m})"]
-    forms += ["raise #{c[:err]}", "raise IndexError, #{m}, cause: #{c[:err]}"] if c[:err]
+             "raise #{m}, cause: KeyError.new(#{m})"]
+    forms << "raise IOError, #{m}, cause: nil" unless @spinel && c[:loop]
+    forms << "begin; raise #{m}, cause: KeyError.new(#{m}); rescue => s#{@n}; end; raise s#{@n}"
+    forms << "raise #{c[:same]}" if c[:same]
+    forms += ["raise IndexError, #{m}, cause: #{c[:err]}"] if c[:err]
     f = pick(forms)
     @rng.rand(3).zero? ? "#{f} if #{id} < 0" : f
   end
@@ -99,17 +109,20 @@ class Gen
   def s_begin(depth, c)
     e = "e#{id}"
     t = "t#{id}"
-    s = +"#{t} = 0\nbegin\n#{block(depth - 1, c)}\n"
     kind = @rng.rand(4)
+    ens = kind.zero? || @rng.rand(3).zero?
+    c = c.merge(c[:ens] ? { ret: false, jump: false } : { ens: true }) if ens
+    s = +"#{t} = 0\nbegin\n#{block(depth - 1, c.merge(quit: false))}\n"
     unless kind.zero?
       ref = pick([" => #{e}", " => #{e}", ""])
       cls = pick(@spinel ? ["", " StandardError"] : ["", " MyError, ZeroDivisionError", " StandardError"])
-      inner = c.merge(err: ref.empty? ? c[:err] : e)
+      inner = c.merge(err: ref.empty? ? c[:err] : e, same: ref.empty? ? nil : e, quit: c[:quit] && !ens)
       retry_ = @rng.rand(5).zero? ? "  #{t} += 1\n  retry if #{t} < 2\n" : ""
       s << "rescue#{cls}#{ref}\n#{retry_}#{block(depth - 1, inner)}\n"
-      s << "else\n#{block(depth - 1, c)}\n" if @rng.rand(4).zero?
+      s << "else\n#{block(depth - 1, c.merge(quit: false))}\n" if @rng.rand(4).zero?
     end
-    s << "ensure\n#{block(depth - 1, @spinel ? c.merge(ret: false, jump: false) : c)}\n" if kind.zero? || @rng.rand(3).zero?
+    inner = c.merge(same: nil, quit: false)
+    s << "ensure\n#{block(depth - 1, @spinel ? inner.merge(ret: false, jump: false) : inner)}\n" if ens
     s << "end"
   end
 
@@ -119,18 +132,20 @@ class Gen
 
   def s_while(depth, c)
     i = "i#{id}"
-    "#{i} = 0\nwhile #{i} < 2\n  #{i} += 1\n#{block(depth - 1, c.merge(jump: true))}\nend"
+    "#{i} = 0\nwhile #{i} < 2\n  #{i} += 1\n#{block(depth - 1, c.merge(jump: !c[:ens]))}\nend"
   end
 
-  def s_each(depth, c) = "#{pick(%w[each_two [1,2].each])} do |v#{id}|\n#{block(depth - 1, c.merge(jump: true))}\nend"
+  def s_each(depth, c) = "#{pick(%w[each_two [1,2].each])} do |v#{id}|\n#{block(depth - 1, c.merge(jump: !c[:ens], same: nil))}\nend"
 
   def s_loop(depth, c)
     last = @spinel ? "break" : pick(["break", "raise StopIteration"])
     i = "i#{id}"
-    "#{i} = 0\nloop do\n  #{i} += 1\n  break if #{i} > 2\n#{block(depth - 1, c.merge(jump: true))}\n  #{last}\nend"
+    "#{i} = 0\nloop do\n  #{i} += 1\n  break if #{i} > 2\n#{block(depth - 1, c.merge(jump: !c[:ens], same: nil, loop: true))}\n  #{last}\nend"
   end
 
-  def s_catch(depth, c) = "catch(:t) do\n#{block(depth - 1, c.merge(jump: false, ret: false, tag: true))}\nend"
+  def s_catch(depth, c) = "catch(:t) do\n#{block(depth - 1, c.merge(jump: false, ret: false, tag: true, same: nil))}\nend"
+
+  def s_quit(_depth, _c) = "quit.call if #{@rng.rand(2)} == 0"
 
   def s_jump(_depth, c)
     forms = []

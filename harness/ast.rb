@@ -537,6 +537,9 @@ module SpinelAst
     @exc_bt = @exc_full && !find_nodes(root) { exc_name?(_1, EXC_BT_NAMES) }.empty?
     @exc_id = 0
     @exc_stack = []
+    @exc_same = {}.compare_by_identity
+    # ブロックや lambda の中から、外側のローカル変数に代入している変数の名前
+    @exc_closure_writes = find_nodes(root) { exc_local_write?(_1) && _1.depth.positive? }.map { _1.name.to_s }.uniq
     analyze(root, [[root, false]])
     @scopes = [root]
     @in_proc = false
@@ -2060,14 +2063,49 @@ module SpinelAst
 
   EXC_ANY = ["Exception"].freeze
 
+  # 例外だけを受け、proc の break・return は通す節（意味論の passJumpClass）
+  EXC_ANY_PASS = ["Exception", "%pass_jump"].freeze
+
+  # この節の本体で `raise e`（e は節の変数）と書いた raise のうち、e がいまの `$!` と同じオブジェクトのもの。
+  # ブロック・ensure・内側の rescue の節の中では `$!` が違うことがあるので数えない
+  def exc_mark_same(arm, stmts)
+    user = arm[:var]
+    return unless user && %w[var cvar].include?(user[:t])
+
+    exc_same_raises(stmts, user[:name]) unless exc_assigned?(stmts, user[:name]) || @exc_closure_writes.include?(user[:name])
+  end
+
+  def exc_same_raises(node, name)
+    case node
+    when nil, Prism::DefNode, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode, Prism::BlockNode, Prism::LambdaNode,
+         Prism::EnsureNode, Prism::RescueNode
+      return
+    when Prism::RescueModifierNode then return exc_same_raises(node.expression, name)
+    when Prism::CallNode
+      args = node.arguments&.arguments
+      @exc_same[node] = true if node.name == :raise && node.receiver.nil? && args&.size == 1 &&
+                                args[0].is_a?(Prism::LocalVariableReadNode) && args[0].name.to_s == name
+    end
+    node.compact_child_nodes.each { exc_same_raises(_1, name) }
+  end
+
+  # node の中で、ローカル変数 name に代入するか
+  def exc_assigned?(node, name)
+    !find_nodes(node) { exc_local_write?(_1) && _1.name.to_s == name }.empty?
+  end
+
+  def exc_local_write?(node) = node.class.name.match?(/::LocalVariable\w*(Write|Target)Node\z/)
+
   # rescue の節（変数 arm[:var]、本体のノード stmts、本体を読むブロック）を読み、節と本体を返す
   def exc_handler(arm, stmts, saved)
-    return exc_handler_full(arm, yield, saved) if @exc_full
+    if @exc_full
+      exc_mark_same(arm, stmts)
+      return exc_handler_full(arm, yield, saved)
+    end
 
     # 節の変数がふつうのローカル変数で、節の中で代入しなければ、それが `$!`
     user = arm[:var]
-    own = user && user[:t] == "var" &&
-          find_nodes(stmts) { _1.class.name.match?(/::LocalVariable\w*(Write|Target)Node\z/) && _1.name.to_s == user[:name] }.empty?
+    own = user && user[:t] == "var" && !exc_assigned?(stmts, user[:name])
     @exc_stack.push({ name: own ? user[:name] : exc_tmp("%ex"), used: false })
     h = yield
     top = @exc_stack.last
@@ -2094,7 +2132,7 @@ module SpinelAst
   def exc_restore(h, saved, jump_only: false)
     y, j = exc_tmp("%ey"), exc_tmp("%ej")
     off = { t: "assign", name: j, value: { t: "false" } }
-    guarded = { t: "rescue", body: jump_only ? exc_seq(h, off) : h, arms: [{ classes: EXC_ANY, var: { t: "var", name: y } }],
+    guarded = { t: "rescue", body: jump_only ? exc_seq(h, off) : h, arms: [{ classes: EXC_ANY_PASS, var: { t: "var", name: y } }],
                 handlers: [exc_seq(off, { t: "raise_v", value: { t: "var", name: y } })] }
     restore = { t: "if", cond: { t: "var", name: j }, then: err_set({ t: "var", name: saved }), else: { t: "nil" } }
     exc_seq({ t: "assign", name: j, value: { t: "true" } }, { t: "ensure", body: guarded, ensure: restore })
@@ -2190,6 +2228,8 @@ module SpinelAst
     end
     raise Unsupported, "raise with #{raw.size} arguments (#{loc(node)})" if raw.size > 1
     return exc_op("raise_cause", { t: "nil" }, expr(first), expr(cause)) if cause
+    same = @exc_same.key?(node) || (first.is_a?(Prism::GlobalVariableReadNode) && first.name == :$!)
+    return { t: "raise_v", value: err_gvar } if @exc_full && same
     return { t: "raise_v", value: exc_op("raise", expr(first), err_gvar, { t: @exc_bt ? "true" : "false" }) } if @exc_full && !first.is_a?(Prism::StringNode)
     { t: "raise_v", value: expr(first) }
   end

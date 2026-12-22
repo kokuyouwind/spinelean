@@ -79,10 +79,10 @@ theorem rescueSelect_std (h : Heap) (cls : String) (t : Option MTarget)
   simp only [rescueSelect, RescueArm.catches, List.isEmpty_nil, ite_true, List.any_cons, this, Bool.true_or]
 
 /-- `rescue Exception` は、組み込みの例外をどれも捕まえる（`$!` を戻すための隠れた節が使う）。 -/
-theorem rescueSelect_exception (h : Heap) (cls : String) (t : Option MTarget)
+theorem rescueSelect_exception (h : Heap) (cls : String) (ds : List String) (t : Option MTarget)
     (hr : (reservedClassNames.contains cls || isExcClass cls) = true := by decide)
     (hc : (classAncestors cls).contains "Exception" = true := by decide) :
-    rescueSelect h cls [{ classes := ["Exception"], var := t }] = some (0, t) := by
+    rescueSelect h cls [{ classes := "Exception" :: ds, var := t }] = some (0, t) := by
   have := classAncestorsH_reserved h cls "Exception" hr hc
   simp only [rescueSelect, RescueArm.catches, List.isEmpty_cons, Bool.false_eq_true, ite_false, ite_true, List.any_cons, this, Bool.true_or]
 

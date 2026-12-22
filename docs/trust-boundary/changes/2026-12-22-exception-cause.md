@@ -29,6 +29,8 @@ docs/decisions/2026-12-22-exception-cause.md
 `cause`、`$!`、引数のない `raise`、`cause:` つきの `raise`、まだ `raise` していない例外の `backtrace`・`backtrace_locations`、`x.class` の値が
 意味論の中に入った。数でない値との演算・比較の TypeError・ArgumentError のメッセージが、`nil`・`true`・`false`・Float を CRuby と同じに
 書くようになった（以前は意味論の誤り）。`UncaughtThrowError` どうしの `==` は対象外になった。
+`rescueO` は、クラスの並びに印 `passJumpClass` のある節（`harness/ast.rb` が `$!` を戻すために足すもの）では proc の `break`・`return` を
+通す。印は利用者の書いた節にはつかない。
 
 ## 信頼する基盤
 

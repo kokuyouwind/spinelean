@@ -121,3 +121,49 @@ p $!
 # まだ raise していない例外
 x = RuntimeError.new("new")
 p x.cause, x.backtrace, x.backtrace_locations
+
+# 捕まえた例外をその節の中でもう一度 raise しても、cause は変わらない
+begin
+  begin
+    raise "z"
+  rescue => e
+    [1].each { puts e.message }
+    raise e
+  end
+rescue => e
+  p e.cause
+  begin
+    raise $!
+  rescue => g
+    p g.cause
+  end
+end
+
+# cause のある例外は、別の例外を扱っているところで raise しても、もとの cause のまま
+saved = nil
+begin
+  raise "a", cause: KeyError.new("k")
+rescue => e
+  saved = e
+end
+begin
+  begin
+    raise TypeError, "b"
+  rescue
+    raise saved
+  end
+rescue => e
+  p e, e.cause
+end
+
+# rescue の節の中で呼んだ proc の return で、メソッドから戻る
+def quit_in_rescue
+  q = proc { return 7 }
+  begin
+    raise "x"
+  rescue
+    [1].each { q.call }
+  end
+  8
+end
+p quit_in_rescue, $!

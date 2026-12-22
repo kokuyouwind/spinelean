@@ -53,7 +53,7 @@ theorem cause_message_body (call : Callee) (s : String) (p : Nat) (g : Value) (h
   have hl0 : ∀ s, lit 0 c s = (.ok (.int 0), s) := fun s => by cases h : c.mode <;> simp [lit, liftE, evalLit, h]
   have har := fun h t => rescueSelect_std h "ArgumentError" t
   have hte := fun h t => rescueSelect_std h "TypeError" t
-  have hex := fun h t => rescueSelect_exception h "TypeError" t
+  have hex := fun h t => rescueSelect_exception h "TypeError" ["%pass_jump"] t
   rw [← hs]
   unfold Code.«cause_message»
   simp only [rubym, constM, constO, hc, hget, hset, rescueM, rescueO, ensureM, ensureO, mtargetO, bindO, pickM, assign, hm, hl0,

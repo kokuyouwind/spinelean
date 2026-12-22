@@ -10,7 +10,7 @@ open SpinelSem
 def «cause_message» : MethodDef where
   name := "cause_message"
   params := ["m"]
-  body := (.seq (.assign "%es1" (.send (.const "$!") "[]" [(.int 0)])) (.rescue (.seq (.assign "%es2" (.send (.const "$!") "[]" [(.int 0)])) (.rescue (.raiseC "ArgumentError" (.var "m")) [{ classes := [], var := some (.var "%ex3") }] [(.seq (.send (.const "$!") "[]=" [(.int 0), (.send .nil "%exc" [(.str "catch"), (.var "%ex3"), (.send (.const "$!") "[]" [(.int 0)])])]) (.seq (.assign "%ej5" (.bool true)) (.ensure (.rescue (.raiseC "TypeError" (.str "wrapped")) [{ classes := ["Exception"], var := some (.var "%ey4") }] [(.seq (.assign "%ej5" (.bool false)) (.raiseV (.var "%ey4")))]) (.ite (.var "%ej5") (.send (.const "$!") "[]=" [(.int 0), (.var "%es2")]) .nil))))])) [{ classes := [], var := some (.var "%ex6") }] [(.seq (.send (.const "$!") "[]=" [(.int 0), (.send .nil "%exc" [(.str "catch"), (.var "%ex6"), (.send (.const "$!") "[]" [(.int 0)])])]) (.seq (.assign "e" (.send (.const "$!") "[]" [(.int 0)])) (.seq (.assign "%ej8" (.bool true)) (.ensure (.rescue (.send (.send (.var "e") "cause" []) "message" []) [{ classes := ["Exception"], var := some (.var "%ey7") }] [(.seq (.assign "%ej8" (.bool false)) (.raiseV (.var "%ey7")))]) (.ite (.var "%ej8") (.send (.const "$!") "[]=" [(.int 0), (.var "%es1")]) .nil)))))]))
+  body := (.seq (.assign "%es1" (.send (.const "$!") "[]" [(.int 0)])) (.rescue (.seq (.assign "%es2" (.send (.const "$!") "[]" [(.int 0)])) (.rescue (.raiseC "ArgumentError" (.var "m")) [{ classes := [], var := some (.var "%ex3") }] [(.seq (.send (.const "$!") "[]=" [(.int 0), (.send .nil "%exc" [(.str "catch"), (.var "%ex3"), (.send (.const "$!") "[]" [(.int 0)])])]) (.seq (.assign "%ej5" (.bool true)) (.ensure (.rescue (.raiseC "TypeError" (.str "wrapped")) [{ classes := ["Exception", "%pass_jump"], var := some (.var "%ey4") }] [(.seq (.assign "%ej5" (.bool false)) (.raiseV (.var "%ey4")))]) (.ite (.var "%ej5") (.send (.const "$!") "[]=" [(.int 0), (.var "%es2")]) .nil))))])) [{ classes := [], var := some (.var "%ex6") }] [(.seq (.send (.const "$!") "[]=" [(.int 0), (.send .nil "%exc" [(.str "catch"), (.var "%ex6"), (.send (.const "$!") "[]" [(.int 0)])])]) (.seq (.assign "e" (.send (.const "$!") "[]" [(.int 0)])) (.seq (.assign "%ej8" (.bool true)) (.ensure (.rescue (.send (.send (.var "e") "cause" []) "message" []) [{ classes := ["Exception", "%pass_jump"], var := some (.var "%ey7") }] [(.seq (.assign "%ej8" (.bool false)) (.raiseV (.var "%ey7")))]) (.ite (.var "%ej8") (.send (.const "$!") "[]=" [(.int 0), (.var "%es1")]) .nil)))))]))
 
 /-- `tests/programs/exception_cause_message.rb` のプログラム全体。 -/
 def program : Program := [
@@ -39,7 +39,7 @@ def «cause_message» (call : Callee) : RubyM Value := do
         ensureM (do
           rescueM (do
             raiseCM "TypeError" (← strLit "wrapped")
-          ) [{ classes := ["Exception"], var := some (.var "%ey4") }] [
+          ) [{ classes := ["Exception", "%pass_jump"], var := some (.var "%ey4") }] [
             (do
               let _ ← assign "%ej5" (.bool false)
               raiseVM (← var "%ey4")
@@ -59,7 +59,7 @@ def «cause_message» (call : Callee) : RubyM Value := do
       ensureM (do
         rescueM (do
           dispatch call (← dispatch call (← var "e") "cause" []) "message" []
-        ) [{ classes := ["Exception"], var := some (.var "%ey7") }] [
+        ) [{ classes := ["Exception", "%pass_jump"], var := some (.var "%ey7") }] [
           (do
             let _ ← assign "%ej8" (.bool false)
             raiseVM (← var "%ey7")

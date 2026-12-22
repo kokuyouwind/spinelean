@@ -1935,7 +1935,7 @@ def excCauseOk : Value → Bool
 - `catch(e, g)`: 捕まえた例外 e に、まだなければ `cause` を g にした印をつける
 - `raise(e, g, bt)`: `raise e` の前の検査。まだ `raise` していない e を、`$!` があるとき（bt なら `backtrace` を読むプログラムなのでいつも）に
   `raise` すると、CRuby では同じオブジェクトを指すほかの変数からも `cause` が変わって見えるが、意味論は例外のオブジェクトの同一性を
-  持たないので対象外
+  持たないので対象外。`raise` した e も、`cause` が nil で `$!` があれば同じ（`$!` そのものの `raise` は、ast.rb がこの検査を通さない）
 - `raise_cause(C, m, x)`・`raise_cause(nil, v, x)`: `raise C, m, cause: x`・`raise v, cause: x`（v は String だけ。例外なら上と同じ理由で対象外）
 - `again(g)`: 引数のない `raise`
 - `result(v)`: `loop` の値（StopIteration の `result`）から印を外す -/
@@ -1950,7 +1950,10 @@ def excOp : String → List Value → Except Error Value
     | _ => .ok (.exc c m (excMark g true (excResult r)))
   | "raise", [.exc c m r, g, .bool bt] =>
     match excMark? r with
-    | some (_, true, _) => .ok (.exc c m r)
+    | some (cause, true, _) =>
+      if decide (cause = .nil) && decide (g ≠ .nil) then
+        .error (.outOfModel "raise of a caught exception without a cause while $! is set (its cause changes for every reference to it)")
+      else .ok (.exc c m r)
     | _ =>
       if bt || decide (g ≠ .nil) then
         .error (.outOfModel "raise of an exception object made earlier (its cause and backtrace change for every reference to it)")
@@ -14688,6 +14691,13 @@ def Error.procJump : Error → Bool
   | .brkProc _ _ | .retHome _ _ => true
   | _ => false
 
+/-- `harness/ast.rb` が `$!` を戻すために足す節のクラスの並びに入れる印。この節は例外だけを受け、proc の `break`・`return` を通す。
+受け止める呼び出しがないときの LocalJumpError は、ほかの節で受ければ `ljeRescue`、受けなければ `topError` が決める。 -/
+def passJumpClass : String := "%pass_jump"
+
+/-- proc の `break`・`return` を通す節か。 -/
+def RescueArm.passJump (a : RescueArm) : Bool := a.classes.contains passJumpClass
+
 /-- `begin body rescue ... end` の結果。本体の結果 `x` が例外で、合う節があれば、その節の変数に例外のオブジェクトを入れてから
 節の本体 `k i` を実行する。 -/
 def rescueO (mode : IntMode) (arms : List RescueArm) (x : Outcome Value) (k : Nat → St → Outcome Value) : Outcome Value :=
@@ -14701,7 +14711,9 @@ def rescueO (mode : IntMode) (arms : List RescueArm) (x : Outcome Value) (k : Na
         match t with
         | none => k i s
         | some t => bindO (mtargetO t (.exc c m r) s) (fun _ s' => k i s')
-  | (.error e, s) => if e.procJump && (rescueSelect s.heap "LocalJumpError" arms).isSome then (.error ljeRescue, s) else (.error e, s)
+  | (.error e, s) =>
+    if e.procJump && (rescueSelect s.heap "LocalJumpError" arms).isSome && !arms.any RescueArm.passJump then (.error ljeRescue, s)
+    else (.error e, s)
   | (.ok v, s) => (.ok v, s)
 
 /-- `rescue` の節の本体の結果 `y` が `retry` なら、`k`（本体からやり直す）を続ける。 -/

@@ -41,7 +41,11 @@ docs/coverage/features.md の Exception の「未」（`cause`・`full_message`�
   出力が変わる。Spinel の `full_message` は CRuby と違う出力でもある
 - `set_backtrace`: 上と同じ理由
 - `raise e, cause: x`（e は例外のオブジェクト）、`$!` があるときに前に作った例外のオブジェクトを `raise` する形: CRuby では同じ
-  オブジェクトを指すほかの変数から見た `cause` も変わる。意味論は例外のオブジェクトの同一性を持たない
+  オブジェクトを指すほかの変数から見た `cause` も変わる。意味論は例外のオブジェクトの同一性を持たない。捕まえておいた例外も、
+  `cause` が nil なら同じ理由で対象外。例外はいま扱っている `$!` そのものの `raise`（`raise $!` と、`rescue => e` の節に直接
+  書いた `raise e`）で、これは `cause` が変わらない
+- `cause` などを使うプログラムで、proc の `break`・`return` が ensure のある begin の本体を通り抜ける形: ensure の節の中の `$!` が、
+  受け止める呼び出しが残っているかどうかで変わる。rescue の節の中からの `return` は読む
 - Enumerator の `class`: CRuby では `Enumerator::Lazy` などのこともあり、意味論は区別しない
 - クラスの名前を書いた定数（`e.class == TypeError`）: これまでどおり値として読まない
 - `UncaughtThrowError` どうしの `==`: CRuby は書式を入れる前のメッセージを比べる。以前は誤って false を返すことがあった
@@ -53,8 +57,10 @@ docs/coverage/features.md の Exception の「未」（`cause`・`full_message`�
 
 ## Spinel との差
 
-非公開の Artifact「Spinel バグ報告の下書き」に2件足した（束 T72）。
+非公開の Artifact「Spinel バグ報告の下書き」に3件足した（束 T72）。
 
 - rescue の節を `throw`・`loop` の中の `raise StopIteration`・ensure の `return` で抜けると `$!` が残り、次の例外の `cause` にもなる
   （tests/programs/exception_errinfo_spinel_bugs.rb）
 - クラスの合わない rescue の節を通り抜けた例外の `cause` が nil になる（tests/programs/exception_unmatched_cause_spinel_bugs.rb）
+- `loop` の中の ensure の節で `raise ..., cause: nil` をした例外の `cause` に、元の例外が入る
+  （tests/programs/exception_loop_cause_nil_spinel_bugs.rb）
