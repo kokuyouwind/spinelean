@@ -1,18 +1,20 @@
 # frozen_string_literal: true
 
 # Math の sin・cos・ldexp・frexp・引数2つの log と定数（docs/decisions/2026-12-15-math-module.md）と
-# tan・atan・asin・acos（docs/decisions/2026-12-21-math-tan-atan-asin-acos.md）のランダムな差分テスト。
+# tan・atan・asin・acos（docs/decisions/2026-12-21-math-tan-atan-asin-acos.md）と、双曲線関数・cbrt・log10・log1p・expm1・
+# erf・erfc・gamma・lgamma（docs/decisions/2026-12-22-math-libm-rest.md）のランダムな差分テスト。
 # sqrt・exp・log・log2 は harness/math_check.rb。
 #
 # 0.0・-0.0・無限大・NaN・非正規化数・最大の値を含むランダムな Float と Integer（と、TypeError になる nil・String・true）で
-# `Math.sin`・`cos`・`tan`・`atan`・`asin`・`acos`・`log(x, b)`・`ldexp`・`frexp` と `Math::PI`・`Math::E` を使うプログラムを作り、
+# 上の関数と `Math::PI`・`Math::E` を使うプログラムを作り、
 # CRuby と意味論（CRuby モード）、Spinel と意味論（Spinel モード）を比べる。
 #
-# 意味論は sin・cos・tan・atan・asin・acos・log の値を「正しく丸めた値。ただし丸めの境目から近ければ対象外」と定めるので、
+# 意味論は値を「正しく丸めた値。ただし libm がその値を返すと言えなければ対象外」と定めるので、
 # 先に意味論でそれぞれの呼び出しを評価し、対象外の呼び出しを外したプログラムで比べる。外した数も表示する。
 # Spinel と比べるプログラムからは、引数2つの log（Spinel は log(x) / log(b) で、CRuby の log2(x) / log2(b) と丸めが違う）と、
-# int に収まらない ldexp の指数（Spinel は RangeError にしない）、TypeError になる引数を外す
-# （tests/programs/math_spinel_bugs.rb。spinel-bug: reports/2026-12-15-math-log-base-ldexp.md）。
+# int に収まらない ldexp の指数（Spinel は RangeError にしない）、13 以上の整数の gamma（Spinel は階乗ちょうどにならない）、
+# TypeError になる引数を外す（tests/programs/math_spinel_bugs.rb・math_gamma_spinel_bugs.rb。
+# spinel-bug: reports/2026-12-15-math-log-base-ldexp.md・reports/2026-12-22-math-gamma-fact-table.md）。
 #
 #   harness/math_more_check.rb [--seed N] [--count N]
 
@@ -67,9 +69,9 @@ lit = lambda do |x|
   x.zero? && 1.0 / x < 0 ? "(-0.0)" : "(#{x.inspect})"
 end
 
-FUNCS = %w[sin cos tan atan asin acos].freeze
-# asin・acos は定義域の [-1, 1] の中を多めに試す
-UNIT = %w[asin acos].freeze
+FUNCS = %w[sin cos tan atan asin acos sinh cosh tanh asinh acosh atanh cbrt log10 log1p expm1 erf erfc gamma lgamma].freeze
+# asin・acos・atanh は定義域の [-1, 1] の中を多めに試す
+UNIT = %w[asin acos atanh].freeze
 cases = Array.new(count) do
   case rng.rand(12)
   when 0 then ["log", pick_arg.call, pick_arg.call]
@@ -78,7 +80,12 @@ cases = Array.new(count) do
   when 3 then ["const", %w[PI E].sample(random: rng), pick_num.call]
   else
     f = FUNCS.sample(random: rng)
-    [f, UNIT.include?(f) && rng.rand(3).positive? ? rng.rand(-1.0..1.0) * 10.0**-rng.rand(0..12) : pick_arg.call]
+    x =
+      if UNIT.include?(f) && rng.rand(3).positive? then rng.rand(-1.0..1.0) * 10.0**-rng.rand(0..12)
+      elsif f == "gamma" && rng.rand(3).positive? then rng.rand(-2..26)
+      else pick_arg.call
+      end
+    [f, x]
   end
 end
 
@@ -86,7 +93,7 @@ RESCUES = %w[TypeError RangeError Math::DomainError].freeze
 call = lambda do |(f, *xs)|
   case f
   when "const" then "Math::#{xs[0]} * #{lit.call(xs[1])}"
-  when "frexp" then "(x = #{lit.call(xs[0])}; Math.frexp(x))"
+  when "frexp", "lgamma" then "(x = #{lit.call(xs[0])}; Math.#{f}(x))"
   else "Math.#{f}(#{xs.map(&lit).join(", ")})"
   end
 end
@@ -96,6 +103,7 @@ end
 spinel_ok = lambda do |(f, *xs)|
   next false if f == "log" && xs.size == 2
   next false if f == "ldexp" && xs[1].is_a?(Integer) && !(-(2**31)...2**31).cover?(xs[1])
+  next false if f == "gamma" && xs[0].is_a?(Numeric) && xs[0] >= 13 && xs[0] <= 23
   xs.none? { |x| x.is_a?(String) }
 end
 
@@ -148,8 +156,7 @@ run_mode = lambda do |mode|
   cs.size
 end
 
-n_cruby = run_mode.call("cruby")
-n_spinel = run_mode.call("spinel")
+n_cruby, n_spinel = %w[cruby spinel].map { |mode| Thread.new { run_mode.call(mode) } }.map(&:value)
 abort "math-more-check: 失敗" unless ok
 puts "math-more-check: ok（#{count} 個の呼び出しのうち #{n_cruby} 個で CRuby と意味論(cruby)、" \
      "#{n_spinel} 個で Spinel と意味論(spinel) が一致。残りは意味論の対象外）"

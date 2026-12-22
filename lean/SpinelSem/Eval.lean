@@ -12,6 +12,7 @@ import SpinelSem.MathOps
 import SpinelSem.TimeOps
 import SpinelSem.MathTrigOps
 import SpinelSem.MathInvTrigOps
+import SpinelSem.MathLibmOps
 import SpinelSem.UnpackOps
 import SpinelSem.StrBlockOps
 import SpinelSem.StrQueryOps
@@ -3611,6 +3612,22 @@ def mathInvTrig (f : String) (x : Float.Model) : Except Error Value :=
       | .eq => .ok (.float (if f = "asin" then sgn floatHalfPi else if floatSignBit x then floatPi else posZero))
       | .lt => mathRes f (if f = "asin" then MathInv.asinLt x else MathInv.acosLt x)
 
+/-- 双曲線関数・`cbrt`・`log10`・`log1p`・`expm1`・`erf`・`erfc`・`gamma`・`lgamma`（docs/decisions/2026-12-22-math-libm-rest.md。計算は
+`MathLibmOps.lean`）。glibc の計算の結果が真の値を正しく丸めた値と同じになる引数だけ値を決める。`Math.lgamma(x)` は
+`[nil.%math("lgamma", x), nil.%math("%lgamma_sign", x)]`（`frexp` と同じ読み方）。 -/
+def mathLibmE (f : String) (x : Float.Model) : Except Error Value :=
+  let unknown : Error := .outOfModel s!"Math.{f} whose value depends on how libm rounds"
+  if f = "%lgamma_sign" then
+    match Libm.lgammaSign x with
+    | some s => .ok (.int s)
+    | none => .error unknown
+  else if Libm.names.contains f then
+    match Libm.call f x with
+    | .val r => .ok (.float r)
+    | .domain => .error (.exc "Math::DomainError" s!"Numerical argument is out of domain - {f}")
+    | .unknown => .error unknown
+  else .error (.outOfModel s!"Math.{f}")
+
 /-- 引数1つの `Math.f(x)` のうち `MathOps` にないもの（x は Float にした値）。`frexp` は
 `[nil.%math("frexp", x), nil.%math("%frexp_exp", x)]`（`harness/ast.rb` が読む形。x はローカル変数かリテラルなど）。 -/
 def mathSend1 (f : String) (x : Float.Model) : Except Error Value :=
@@ -3620,7 +3637,7 @@ def mathSend1 (f : String) (x : Float.Model) : Except Error Value :=
   else if f = "%frexp_exp" then .ok (.int (MathFn.frexpExpC x))
   else if f = "tan" then mathRes f (MathInv.tanC x)
   else if f = "atan" || f = "asin" || f = "acos" then mathInvTrig f x
-  else .error (.outOfModel s!"Math.{f}")
+  else mathLibmE f x
 
 /-- `Math.ldexp` の指数（CRuby の `NUM2INT`。Float は 0 の方向に切り捨て）。 -/
 def mathArgInt : Value → Except Error Int

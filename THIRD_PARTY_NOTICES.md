@@ -72,3 +72,21 @@ LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
 OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
 SUCH DAMAGE.
 ```
+
+## fdlibm
+
+Files:
+
+- `lean/SpinelSem/MathLibmOps.lean` (a Lean transcription of the algorithms and coefficients of `expm1`, `log1p`, `log10`, `sinh`,
+  `cosh`, `tanh`, `asinh`, `acosh`, `atanh`, `erf`, `erfc`, and `lgamma`, in the evaluation order that glibc 2.39 uses)
+
+Source: fdlibm by Sun Microsystems, Inc., as distributed in glibc 2.39 (`sysdeps/ieee754/dbl-64`).
+
+```text
+Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
+
+Developed at SunPro, a Sun Microsystems, Inc. business.
+Permission to use, copy, modify, and distribute this
+software is freely granted, provided that this notice
+is preserved.
+```
