@@ -487,11 +487,15 @@ theorem enum_rewind {ms : Methods} {k a : Nat} {r m g : Value} {c : Ctx} {st : S
   have r1 : ("StringIO" ∈ reservedClassNames) = True := by simp; decide
   have r2 : ("Enumerator" ∈ reservedClassNames) = True := by simp; decide
   have hrecv' : Env.lookup fs enumrRecv = r := hrecv
-  simp [enumrRewindE, denote, rubym, ivar, ivarO, ivarSet, ivarSetO, curRef, ctorKey, selfKey, hf, hrecv', List.lookup,
-    St.setHeap, isAM, isAVH, r1, r2, hr.1, hr.2, fieldsGet_set_self hal, lit_run (fits_zero' _), selfVal, evalSelf, liftE]
-  refine ⟨⟨_, fieldsGet_set_self hal _, ?_, ?_, ?_, ?_, ?_, ?_⟩, fun q hq => by simp [Ne.symm hq]⟩
-  all_goals simp only [enumrRecv, enumrMeth, enumrArg, enumrPos, enumrDone, enumrHasPeek, enumrPeek] at hrecv hmeth harg ⊢
-  all_goals simp [env_lookup_set_ite, hrecv, hmeth, harg, Value.truthy]
+  have r3 : ("String" ∈ reservedClassNames) = True := by simp; decide
+  -- 受け手が String なら、`next` の覚えた中身（`@%snap`）も消す
+  cases hs : isAV r "String" <;>
+  · simp [enumrRewindE, denote, rubym, ivar, ivarO, ivarSet, ivarSetO, curRef, ctorKey, selfKey, hf, hrecv', List.lookup,
+      St.setHeap, isAM, isAVH, r1, r2, r3, hr.1, hr.2, hs, fieldsGet_set_self hal, lit_run (fits_zero' _), selfVal, evalSelf,
+      liftE]
+    refine ⟨⟨_, fieldsGet_set_self hal _, ?_, ?_, ?_, ?_, ?_, ?_⟩, fun q hq => by simp [Ne.symm hq]⟩
+    all_goals simp only [enumrRecv, enumrMeth, enumrArg, enumrPos, enumrDone, enumrHasPeek, enumrPeek, enumrSnap] at hrecv hmeth harg ⊢
+    all_goals simp [env_lookup_set_ite, hrecv, hmeth, harg, Value.truthy]
 
 /-! ## 配列の Enumerator への当てはめ -/
 
@@ -660,7 +664,9 @@ theorem range_enum_nextOk {ms : Methods} {k a : Nat} {lo up : Int} {x : Bool} {f
   have i3 : isAV (Value.range lo up x) "Array" = false := by rfl
   have r4 : ("StringIO" ∈ reservedClassNames) = True := by simp; decide
   have i4 : isAV (Value.range lo up x) "StringIO" = false := by rfl
-  simp [r1, r2, r3, r4, i1, i2, i3, i4]
+  have r5 : ("String" ∈ reservedClassNames) = True := by simp; decide
+  have i5 : isAV (Value.range lo up x) "String" = false := by rfl
+  simp [r1, r2, r3, r4, r5, i1, i2, i3, i4, i5]
 
 theorem range_nextOkNil {ms : Methods} {a : Nat} {lo up : Int} {x : Bool} {fs : List (String × Value)} {h : Heap}
     (hms : EnumrFree ms) (hf : fieldsGet h a = some fs) (hrecv : Env.lookup fs enumrRecv = .range lo up x) :

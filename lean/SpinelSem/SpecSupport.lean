@@ -173,7 +173,8 @@ theorem dispatchO_of_userTarget {mode : IntMode} {inv : String → List Value �
         simp only [not_or] at hb
         obtain ⟨hb1, hb2, hb3, hb4, hb5, hb6⟩ := hb
         have hg : ¬ f = "gsub" := by rintro rfl; exact hb4 (by decide)
-        simp [dispatchO, strRefSendO, hp, ht, hg, hb1, hb2, hb3, hb4, hb5, hb6]
+        have hgb : ¬ f = "gsub!" := by rintro rfl; exact hb4 (by decide)
+        simp [dispatchO, strRefSendO, hp, ht, hg, hgb, hb1, hb2, hb3, hb4, hb5, hb6]
     simp only [hS, ite_false] at h
     by_cases h1 : c = "Array" ∨ c = "Hash" ∨ c = "Proc" ∨ f = allocName ∨ f = "initialize"
     · rcases h1 with h1 | h1 | h1 | h1 | h1 <;> simp [h1] at h

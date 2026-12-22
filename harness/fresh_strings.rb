@@ -126,6 +126,7 @@ module FreshStrings
   # ブロックのない、レシーバのある組み込みのメソッドの呼び出しで、このファイルで同じ名前のメソッドを定義していないもの
   def fresh_call?(n, names)
     n.is_a?(Hash) && n[:t] == "send" && n[:recv] && names.include?(n[:name]) && !@user.include?(n[:name]) &&
+      !(n[:name] == "gsub" && n[:args].size == 1) && # 置き換えのない `gsub(pat)` は Enumerator を返す
       (!SHARED_NAMES.include?(n[:name]) || scalar?(n[:recv]))
   end
 
