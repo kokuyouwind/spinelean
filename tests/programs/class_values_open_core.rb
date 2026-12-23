@@ -23,7 +23,6 @@ class A
   def initialize(n)
     @n = n.double
   end
-  def kind = "a"
 end
 
 class B < A
