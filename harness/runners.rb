@@ -14,6 +14,8 @@ CRUBY = ENV.fetch("CRUBY") { abort "CRUBY が未設定" }
 SPINEL = ENV.fetch("SPINEL") { abort "SPINEL が未設定" }
 # 外のリポジトリでは bin/spinelean が SPINELEAN_SEM に Lake の依存の spinel-sem を入れる（docs/decisions/2026-12-16-gem.md）
 LEAN_SEM = ENV.fetch("SPINELEAN_SEM") { File.join(ROOT, "lean", ".lake", "build", "bin", "spinel-sem") }
+# 実行だけをする速い実行ファイル（spinel-sem と一緒にビルドされる。docs/decisions/2026-12-23-cli-without-lean.md）。なければ spinel-sem で動かす
+LEAN_RUN = File.join(File.dirname(LEAN_SEM), "spinel-sem-run").then { File.executable?(_1) ? _1 : LEAN_SEM }
 # Spinel がコンパイルしたプログラムを動かすときの仮想メモリの上限（バイト。既定は 4 GiB）
 SPINEL_RUN_MEM = Integer(ENV.fetch("SPINEL_RUN_MEM", (4 * 1024**3).to_s))
 
@@ -78,6 +80,7 @@ def run_spinel(src, build_dir, timeout: nil, spinel: SPINEL)
     failed = spinel_cache_fill(dir, src, timeout, spinel) unless File.directory?(dir)
     return failed if failed
 
+    File.utime(nil, nil, dir) # 使った印（scripts/spinel-cache.sh の publish が、この make check で使ったものを選ぶ）
     fail_file = File.join(dir, "fail")
     return Result.new(stdout: "", status: -1, exc: File.read(fail_file, encoding: "UTF-8")) if File.exist?(fail_file)
 
@@ -125,6 +128,6 @@ end
 
 def run_lean(json, mode, timeout: nil)
   abort "#{LEAN_SEM} がありません（cd lean && lake build）" unless File.executable?(LEAN_SEM)
-  run([LEAN_SEM, mode], stdin_data: json, timeout:)
+  run([LEAN_RUN, mode], stdin_data: json, timeout:)
 end
 
