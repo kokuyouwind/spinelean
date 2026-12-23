@@ -199,6 +199,7 @@ theorem call3 (m : IntMode) : Call3 m := by
 - `input_ok_examples`: 入力なしと、Ruby のファイルの先頭の `# input: {"stdin": "a\n", "env": {"A": "1"}}` の行に書いた入力が、前提を満たすこと。
 
 `gets` は生成物では `STDIN`（まだ読んでいない行の配列）の `shift` になる。`while (line = gets)` の仕様は、残りの行の並びについての帰納法で示す（`Specs/StdinStripComments.lean`）。
+`while (c = $stdin.getc)` の仕様は、残りの文字の並びについての帰納法で示す（`Specs/StdinStripCr.lean`）。
 
 ## 5. ひな形が作れないとき
 

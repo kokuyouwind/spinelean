@@ -14,7 +14,7 @@ import SpinelSem.StrEditLemmas
 - `ProgramOutputInput`: 任意の入力での全体の出力の主張の形
 - `denote_strsSet_seq`: 文字列の配列（`ARGV`・`STDIN`）を置く式。`denote_envSet_seq`: `ENV` を置く式
 - `denote_const_arr`・`denote_const_hash`: `STDIN.shift` や `ENV.fetch(k, d)` など、配列・Hash を指す定数の組み込みのメソッドの呼び出し
-- `inputLines_flatten`・`inputLines_ends`: 行の列をつなぐと標準入力に戻り、最後の行のほかは改行で終わる
+- `inputLines_flatten`・`inputLines_ends`・`inputLines_ne`: 行の列をつなぐと標準入力に戻り、最後の行のほかは改行で終わり、どの行も空でない
 - `envGet`: 名前で探した環境変数の値。`env_get_run`・`env_key_run`・`env_fetch_run`: `ENV[k]`・`ENV.key?(k)`・`ENV.fetch(k, d)` はそれを読む
 -/
 
@@ -68,6 +68,29 @@ theorem inputLines_ends (s : String) : ∀ l ∈ (inputLines s).dropLast, l.toLi
   rw [inputLines, ← List.map_dropLast] at hl
   obtain ⟨cs, hcs, rfl⟩ := List.mem_map.1 hl
   simpa using charsLines_ends s.toList cs hcs
+
+/-- どの行も空でない。 -/
+theorem inputLines_ne (s : String) : ∀ l ∈ inputLines s, l.toList ≠ [] := by
+  have h : ∀ cs : List Char, ∀ l ∈ charsLines cs, l ≠ [] := by
+    intro cs
+    induction cs with
+    | nil => simp [charsLines]
+    | cons c cs ih =>
+      intro l hl
+      simp only [charsLines] at hl
+      split at hl
+      · rcases List.mem_cons.1 hl with rfl | hl
+        · simp
+        · exact ih l hl
+      · split at hl
+        · next p ps hp =>
+          rcases List.mem_cons.1 hl with rfl | hl
+          · simp
+          · exact ih l (by simp [hp, hl])
+        · simp at hl; simp [hl]
+  intro l hl
+  obtain ⟨cs, hcs, rfl⟩ := List.mem_map.1 hl
+  simpa using h s.toList cs hcs
 
 /-! ## 環境変数 -/
 
