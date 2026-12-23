@@ -76,7 +76,7 @@ Several changes are often developed at the same time. `make check` (`layout-chec
 
 - Write a new file for each change record instead of appending to a shared file. The closed records in `docs/trust-boundary/` (`lemmas.md`, `statement-history.md`, `semantics.md`, `ast-history.md`) never change.
 - Insert entries into list files (the imports in `lean/SpinelSem.lean`, `harness/targets.txt`) in name order, not at the end.
-- In the `Makefile`, write one `.PHONY` target per line, and one prerequisite per line for `check-diff` and `check-static`.
+- In the `Makefile`, write one `.PHONY` target per line, and one prerequisite per line for `check-diff`, `check-static`, and `check-multi`.
 - Give every `lean/SpinelSem/*.lean` file a `/-! # Title -/` header that says what it is for.
 - Do not link to pages that readers cannot open, such as private claude.ai pages.
 

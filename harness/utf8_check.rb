@@ -10,6 +10,7 @@
 #   harness/utf8_check.rb [--verbose] [--only N] [--file NAME]（NAME は tests/utf8_probes/NAME.txt だけを読む）
 
 ENV["LC_ALL"] = "C.UTF-8"
+require "etc"
 require_relative "runners"
 
 verbose = ARGV.delete("--verbose")
@@ -23,26 +24,45 @@ probes = Dir[File.join(ROOT, "tests", "utf8_probes", "#{file}.txt")].sort
 build = File.join(ROOT, "build", "utf8_check")
 FileUtils.mkdir_p(build)
 
-counts = Hash.new(0)
-wrong = []
-spinel_diffs = []
-probes.each_with_index do |line, i|
-  next if only && only != i
+# 1つの式を動かした結果。{ line:, cruby:, spinel:, lean: { "cruby" => Result, "spinel" => Result } } か、読めなければ { line:, unread: 理由 }
+ast_lock = Mutex.new # SpinelAst は読んでいる途中の状態をモジュールに持つ
+check_one = lambda do |line, i|
   src = PRELUDE + line + "\n"
   path = File.join(build, "p#{i}.rb")
   File.write(path, src)
-  c = run_cruby(path, timeout: 30)
-  begin
-    json = JSON.generate(SpinelAst.program(src, path))
-  rescue SpinelAst::Unsupported => e
+  json = ast_lock.synchronize { JSON.generate(SpinelAst.program(src, path)) }
+  { line:, cruby: run_cruby(path, timeout: 30), spinel: run_spinel(path, build, timeout: 60),
+    lean: %w[cruby spinel].to_h { |mode| [mode, run_lean(json, mode, timeout: 60)] } }
+rescue SpinelAst::Unsupported => e
+  { line:, unread: e.message }
+end
+
+# 式ごとに独立なので JOBS 本（既定は CPU の数）で並べて流し、結果は元の順に見る
+results = Array.new(probes.size)
+queue = Queue.new
+probes.each_index { |i| queue << i if only.nil? || only == i }
+queue.close
+Array.new([Integer(ENV.fetch("JOBS", Etc.nprocessors.to_s)), 1].max) do
+  Thread.new do
+    while (i = queue.pop)
+      results[i] = check_one.call(probes[i], i)
+    end
+  end
+end.each(&:join)
+
+counts = Hash.new(0)
+wrong = []
+spinel_diffs = []
+results.compact.each do |r|
+  line = r[:line]
+  if r[:unread]
     counts[:unread] += 1
-    puts "読めない  #{line}  (#{e.message})" if verbose
+    puts "読めない  #{line}  (#{r[:unread]})" if verbose
     next
   end
-  sp = run_spinel(path, build, timeout: 60)
+  c, sp = r.values_at(:cruby, :spinel)
   spinel_diffs << [line, c, sp] unless sp.to_h == c.to_h
-  %w[cruby spinel].each do |mode|
-    l = run_lean(json, mode, timeout: 60)
+  r[:lean].each do |mode, l|
     expected = mode == "cruby" ? c : sp
     if l.exc == "LeanOutOfModel"
       counts[:"oom_#{mode}"] += 1

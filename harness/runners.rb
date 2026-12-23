@@ -6,6 +6,8 @@
 require "open3"
 require "fileutils"
 require "json"
+require "shellwords"
+require "tmpdir"
 require_relative "ast"
 
 ROOT = File.expand_path("..", __dir__)
@@ -13,6 +15,8 @@ CRUBY = ENV.fetch("CRUBY") { abort "CRUBY が未設定" }
 SPINEL = ENV.fetch("SPINEL") { abort "SPINEL が未設定" }
 # 外のリポジトリでは bin/spinelean が SPINELEAN_SEM に Lake の依存の spinel-sem を入れる（docs/decisions/2026-12-16-gem.md）
 LEAN_SEM = ENV.fetch("SPINELEAN_SEM") { File.join(ROOT, "lean", ".lake", "build", "bin", "spinel-sem") }
+# 実行だけをする速い実行ファイル（spinel-sem と一緒にビルドされる。docs/decisions/2026-12-23-cli-without-lean.md）。なければ spinel-sem で動かす
+LEAN_RUN = File.join(File.dirname(LEAN_SEM), "spinel-sem-run").then { File.executable?(_1) ? _1 : LEAN_SEM }
 # Spinel がコンパイルしたプログラムを動かすときの仮想メモリの上限（バイト。既定は 4 GiB）
 SPINEL_RUN_MEM = Integer(ENV.fetch("SPINEL_RUN_MEM", (4 * 1024**3).to_s))
 
@@ -36,22 +40,33 @@ end
 # timeout（秒）を渡すと coreutils の timeout で包む。時間切れは exc = "Timeout"
 # mem（バイト）を渡すと、仮想メモリの大きさをそこまでに制限する（終わりのない列を配列にしようとする Spinel のプログラムが
 # 環境のメモリを使い切らないように。reports/2026-12-04-arith-seq-array.md）
-def run(cmd, stdin_data: "", timeout: nil, mem: nil)
+# env は足す環境変数
+def run(cmd, stdin_data: "", timeout: nil, mem: nil, env: {})
   cmd = ["timeout", "-k", "2", timeout.to_s, *cmd] if timeout
   opts = mem ? { rlimit_as: mem } : {}
-  out, err, st = Open3.capture3(*cmd, stdin_data: stdin_data, **opts)
+  out, err, st = Open3.capture3(env, *cmd, stdin_data: stdin_data, **opts)
   out = normalize_addresses(out)
   return Result.new(stdout: out, status: st.exitstatus, exc: "Timeout") if timeout && [124, 137].include?(st.exitstatus)
 
   Result.new(stdout: out, status: st.exitstatus, exc: exception_class(err))
 end
 
-def run_cruby(src, timeout: nil) = run([CRUBY, src], timeout:)
+# テストプログラムに渡す引数の列の並び（docs/decisions/2026-12-23-argv-args.md）。先頭の 10 行の `# argv: 3 -x 'a b'` の
+# 行ごとに1つで、書き方はシェルと同じ（`# argv:` だけなら引数なし）。行がなければ、引数なしの1つだけ
+def argv_lines(src)
+  lines = File.foreach(src, encoding: "UTF-8").first(10).filter_map { |l| l[/\A#\s*argv:(.*)/, 1] }
+  lines.empty? ? [[]] : lines.map { Shellwords.split(_1) }
+end
+
+# 引数の文字列の encoding は、CRuby ではロケールで決まる。意味論に合わせて UTF-8 にする（引数がなければ何も変えない）
+def argv_env(args) = args.empty? ? {} : { "LC_ALL" => "C.UTF-8" }
+
+def run_cruby(src, args: [], timeout: nil) = run([CRUBY, src, *args], timeout:, env: argv_env(args))
 
 # Spinel のコンパイル結果のキャッシュ。鍵は「ソースの中身 + Spinel の実行ファイルの中身とバージョン表示」の SHA256。
 # Spinel の版が変われば実行ファイルの中身が変わるので鍵も変わり、古いキャッシュは使われない。
 # SPINEL_CACHE=0 で無効にする。置き場は SPINEL_CACHE_DIR（既定は ROOT/.cache/spinel）。
-# 時間切れのコンパイルは入れない。
+# 時間切れのコンパイルと、コンパイラが途中で止められたものは入れない。
 SPINEL_CACHE_DIR = ENV.fetch("SPINEL_CACHE_DIR") { File.join(ROOT, ".cache", "spinel") }
 SPINEL_CACHE_ON = ENV["SPINEL_CACHE"] != "0"
 SPINEL_IDENTITY = {}
@@ -71,42 +86,61 @@ end
 
 # timeout を渡すと、コンパイルにも同じ時間切れをつける（コンパイルの時間切れは exc = "Timeout"）
 # spinel: で別の Spinel（harness/upstream_check.rb の upstream のビルド）を使える
-def run_spinel(src, build_dir, timeout: nil, spinel: SPINEL)
-  exe = File.join(build_dir, File.basename(src, ".rb"))
-  dir = File.join(SPINEL_CACHE_DIR, spinel_cache_key(src, spinel)) if SPINEL_CACHE_ON
-  if dir && File.exist?(File.join(dir, "fail"))
-    return Result.new(stdout: "", status: -1, exc: File.read(File.join(dir, "fail"), encoding: "UTF-8"))
+# args はコンパイルしたプログラムに渡す引数（コンパイルの結果は引数によらないので、キャッシュの鍵に入れない）
+def run_spinel(src, build_dir, args: [], timeout: nil, spinel: SPINEL)
+  if SPINEL_CACHE_ON
+    dir = File.join(SPINEL_CACHE_DIR, spinel_cache_key(src, spinel))
+    failed = spinel_cache_fill(dir, src, timeout, spinel) unless File.directory?(dir)
+    return failed if failed
+
+    File.utime(nil, nil, dir) # 使った印（scripts/spinel-cache.sh の publish が、この make check で使ったものを選ぶ）
+    fail_file = File.join(dir, "fail")
+    return Result.new(stdout: "", status: -1, exc: File.read(fail_file, encoding: "UTF-8")) if File.exist?(fail_file)
+
+    exe = File.join(dir, "exe")
+  else
+    exe = File.join(build_dir, File.basename(src, ".rb"))
+    failed = spinel_compile(src, exe, timeout, spinel)
+    return failed if failed
   end
-  if dir && File.exist?(File.join(dir, "exe"))
-    # 書き込み中のファイルを実行する競合（ETXTBSY、終了ステータス 126）を避けるため、コピーせずキャッシュのものを直接動かす
-    return run([File.join(dir, "exe")], timeout:, mem: SPINEL_RUN_MEM)
-  end
+  run([exe, *args], timeout:, mem: SPINEL_RUN_MEM, env: argv_env(args))
+end
+
+# コンパイルして exe に置く。失敗したら（時間切れを含む）その Result、できたら nil
+def spinel_compile(src, exe, timeout, spinel)
   cmd = [spinel, src, "-o", exe]
   cmd = ["timeout", "-k", "2", timeout.to_s, *cmd] if timeout
   _, err, st = Open3.capture3(*cmd)
   return Result.new(stdout: "", status: st.exitstatus, exc: "Timeout") if timeout && [124, 137].include?(st.exitstatus)
-  unless st.success?
-    msg = "SpinelCompileError: #{err.lines.last}"
-    spinel_cache_store(dir) { |tmp| File.write(File.join(tmp, "fail"), msg) } if dir
-    return Result.new(stdout: "", status: -1, exc: msg)
-  end
-  spinel_cache_store(dir) { |tmp| FileUtils.cp(exe, File.join(tmp, "exe")) } if dir
-  run([exe], timeout:, mem: SPINEL_RUN_MEM)
+
+  return if st.success?
+
+  # コンパイラが途中で止められた（メモリ不足など）なら、プログラムのせいではないので、キャッシュに入れない印をつける
+  killed = st.signaled? || err.include?("signal terminated program")
+  Result.new(stdout: "", status: killed ? -2 : -1, exc: "SpinelCompileError: #{err.lines.last}")
 end
 
-# 並列の実行どうしがぶつからないよう、一時ディレクトリに作ってから rename で置く
-def spinel_cache_store(dir)
+# キャッシュの dir を作る。やり直せば変わりうる失敗（時間切れなど）なら何も置かずにその Result を返す。
+# 同じプログラムを並べてコンパイルしてもぶつからないように、呼び出しごとに別の一時ディレクトリに作り、できあがったものを
+# rename で置く（先に置かれていたら捨てて、置かれているほうを使う）。実行ファイルは Spinel に直接書かせる: このプロセスが書き込みで
+# 開くと、ほかのスレッドが同時に起動した子プロセスがそれを引き継ぎ、実行が ETXTBSY で失敗することがある
+def spinel_cache_fill(dir, src, timeout, spinel)
   FileUtils.mkdir_p(File.dirname(dir))
-  tmp = "#{dir}.tmp#{Process.pid}"
-  FileUtils.mkdir_p(tmp)
-  yield tmp
+  tmp = Dir.mktmpdir("tmp-", File.dirname(dir))
+  failed = spinel_compile(src, File.join(tmp, "exe"), timeout, spinel)
+  return failed if failed && failed.status != -1 # 時間切れと、コンパイラが止められたもの
+
+  File.write(File.join(tmp, "fail"), failed.exc) if failed
   File.rename(tmp, dir)
-rescue SystemCallError
+  nil
+rescue Errno::ENOTEMPTY, Errno::EEXIST
+  nil
+ensure
   FileUtils.rm_rf(tmp) if tmp
 end
 
 def run_lean(json, mode, timeout: nil)
   abort "#{LEAN_SEM} がありません（cd lean && lake build）" unless File.executable?(LEAN_SEM)
-  run([LEAN_SEM, mode], stdin_data: json, timeout:)
+  run([LEAN_RUN, mode], stdin_data: json, timeout:)
 end
 

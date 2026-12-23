@@ -1,27 +1,33 @@
 # make check = すべての検査（ローカル実行が基本。GitHub Actions には依存しない）
 CRUBY ?= $(shell command -v ruby)
 
-# 全体の所要時間を ツールの時間制限（30分）に収めるため、重い検査を2組に分けて並べて流す（docs/decisions/2026-12-05-check-time.md）。
-#   check-diff … ビルド済みの spinel-sem と tests/ だけを読む差分テスト（リポジトリのソースを書き換えない）
-#   check-add  … bin/spinelean add の確認。lean/ と harness/targets.txt を書き換えて戻すので、ソースを読む検査（check-static）とは重ならない
-# 2組は並べて流し、終わってから check-static を流す。LEAN_DEP を空にするのは、子の make が lake build を二重に走らせないため
+# 検査を2組に分けて流す（docs/decisions/2026-12-23-check-groups.md）。
+#   check-diff・check-static … 1つの検査が CPU を1つしか使わないもの。CHECK_JOBS 本（既定は CPU の数）を同時に流す。
+#     check-diff はビルド済みの spinel-sem と tests/ を読む差分テスト、check-static はソースを読む検査。どれもリポジトリのファイルを書き換えない
+#   check-multi … 1つの検査が自分で CPU の数だけ並べて流すもの。1つずつ流す（重ねると、実行の時間切れが起きやすくなる）
+# 新しい検査は、自分で並べて流さないなら check-diff か check-static に足す。
+# LEAN_DEP を空にするのは、子の make が lake build を二重に走らせないため
 LEAN_DEP ?= lean
+CHECK_JOBS ?= $(shell getconf _NPROCESSORS_ONLN)
 .PHONY: check
 check: $(LEAN_DEP)
-	$(MAKE) --no-print-directory -O -j2 LEAN_DEP= check-diff check-add
-	$(MAKE) --no-print-directory LEAN_DEP= check-static
+	scripts/spinel-cache.sh unpack
+	$(MAKE) --no-print-directory -O -j$(CHECK_JOBS) LEAN_DEP= check-diff check-static
+	$(MAKE) --no-print-directory -j1 LEAN_DEP= check-multi
+	scripts/spinel-cache.sh publish
 	@echo "make check: all ok"
 
+# いまのコミットで make check を全部流し、通ったら記録のコミットを足す。PR の local-ci がその記録を確かめる（docs/decisions/2026-12-23-local-ci.md）
+.PHONY: local-ci
+local-ci:
+	@$(CRUBY) harness/local_ci.rb
+
 .PHONY: check-diff
-check-diff: harness
 check-diff: gen-check
 check-diff: float-check
 check-diff: float-step-check
 check-diff: arith-seq-check
 check-diff: format-check
-check-diff: fuzz-smoke
-check-diff: source-rewrite-check
-check-diff: spinelean-smoke-ro
 check-diff: project-check
 check-diff: gem-check
 check-diff: float-arrays-check
@@ -54,17 +60,13 @@ check-diff: array-block-check
 check-diff: freeze-check
 check-diff: hash-bang-check
 check-diff: date-jd-check
-check-diff: sym-block-check
 check-diff: range-more-check
 check-diff: array-rest-check
 check-diff: array-comb-check
+check-diff: argv-check
 check-diff: complex-more-check
 check-diff: string-encoding-check
-check-diff: utf8-check
 check-diff: unicode-norm-check
-check-diff: exc-cause-check
-.PHONY: check-add
-check-add: spinelean-add-check
 .PHONY: check-static
 check-static: proofs
 check-static: tables-check
@@ -76,6 +78,16 @@ check-static: reports-check
 check-static: layout-check
 check-static: site
 check-static: spinel-cache-check
+check-static: local-ci-check
+.PHONY: check-multi
+check-multi: harness
+check-multi: utf8-check
+check-multi: sym-block-check
+check-multi: fuzz-smoke
+check-multi: exc-cause-check
+check-multi: source-rewrite-check
+check-multi: spinelean-smoke-ro
+check-multi: spinelean-add-check
 
 .PHONY: lean
 lean:
@@ -292,6 +304,11 @@ array-rest-check: $(LEAN_DEP)
 array-comb-check: $(LEAN_DEP)
 	$(CRUBY) harness/array_comb_check.rb --seed 1 --count 300
 
+# ランダムな引数を渡して起動したときの ARGV の差分テスト（固定シードの軽い版。docs/decisions/2026-12-23-argv-args.md）
+.PHONY: argv-check
+argv-check: $(LEAN_DEP)
+	$(CRUBY) harness/argv_check.rb --seed 1 --count 60
+
 # Integer の Range のメソッドの続きのランダムな差分テスト（固定シードの軽い版。Spinel と違う形は --cruby-only で CRuby とだけ比べる。
 # docs/decisions/2026-12-12-range-methods.md）
 .PHONY: range-more-check
@@ -359,7 +376,7 @@ exc-cause-check: $(LEAN_DEP)
 # 10 本に1本を動かす。書き換えを変えたら `$CRUBY harness/source_rewrite_check.rb` で全部を動かす
 .PHONY: source-rewrite-check
 source-rewrite-check:
-	$(CRUBY) harness/source_rewrite_check.rb -j 2 --sample 10
+	$(CRUBY) harness/source_rewrite_check.rb --sample 10
 
 # Float の step の CRuby・Spinel・意味論の一致（docs/decisions/2026-12-02-float-step.md）
 .PHONY: float-step-check
@@ -393,6 +410,11 @@ layout-check:
 .PHONY: spinel-cache-check
 spinel-cache-check:
 	$(CRUBY) harness/spinel_cache_check.rb
+
+# make local-ci が、make check の通った中身にだけ記録をつけるか（にせの make を使う）
+.PHONY: local-ci-check
+local-ci-check:
+	$(CRUBY) harness/local_ci_check.rb
 
 .PHONY: reports-check
 reports-check:

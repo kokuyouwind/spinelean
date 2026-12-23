@@ -55,7 +55,8 @@ CRuby・Spinel・意味論の差分テストで支えます。
 │   ├── SpinelSem/Specs/         # Ruby のファイルごとの定理（harness/targets.txt の全対象。段階25 で既存の *Examples.lean を移した）
 │   │                            #   見出し「メソッドの仕様」より上は bin/spinelean が作る生成部分（全体の出力の定理）、下は手で書き足す仕様
 │   ├── SpinelSem/NoWhile.lean   # DSL から生成したプログラムは while を含まない
-│   └── SpinelRun.lean       # 意味論を CLI として動かす（spinel-sem。harness から呼ぶ。証明の外）
+│   ├── SpinelRun.lean       # 意味論を CLI として動かす（spinel-sem。bin/spinelean と harness から呼ぶ。証明の外）
+│   └── SpinelRunOnly.lean   # 実行だけの速い版（spinel-sem-run。差分テストが使う。SpinelDecode.lean・SpinelJson.lean を spinel-sem と共有する）
 ├── bin/spinelean                # spinelean のコマンド（check・run・lean・add・spec・specs。docs/decisions/2026-12-01-balas-cli.md）。spinelean.txt があるディレクトリでは外のリポジトリ用（init・gen・audit・verify。docs/decisions/2026-12-14-external-project.md）
 ├── harness/                 # Ruby: Prism → JSON、CRuby/Spinel/Lean の実行と比較、ランダム差分テスト（縮小を含む）
 │   ├── int_base_check.rb    # 実証「to_s と to_i の往復」の差分テスト（CRuby・Spinel・意味論と、組み込みの to_s(base)・to_i(base)）
@@ -63,6 +64,7 @@ CRuby・Spinel・意味論の差分テストで支えます。
 │   ├── date_jd_check.rb     # 実証「暦の往復」の差分テスト（CRuby・Spinel・意味論と、CRuby の date ライブラリ）
 │   ├── float_step_check.rb  # 段階47: Float の step のランダムな差分テスト（CRuby・Spinel・意味論）
 │   ├── arith_seq_check.rb   # 段階81: ブロックなしの step（ArithmeticSequence）のランダムな差分テスト（CRuby・Spinel・意味論）
+│   ├── argv_check.rb        # ランダムな引数を渡して起動したときの ARGV の差分テスト（CRuby・Spinel・意味論）
 │   ├── exc_cause_check.rb   # `$!`・cause・引数のない raise の読み替えのランダムな差分テスト（CRuby・Spinel・意味論）
 │   ├── freeze_check.rb      # freeze・frozen? のランダムな差分テスト（CRuby・Spinel・意味論。make check の freeze-check）
 │   ├── project_check.rb     # 外のリポジトリで使うときの bin/spinelean（init・add・gen・verify）を、build/project-check/ の使い捨てのプロジェクトで確かめる（make check の project-check）
@@ -142,7 +144,7 @@ CRuby・Spinel・意味論の差分テストで支えます。
   `/-! # 見出し -/`、報告候補の新しい下書き）。閉じた記録（`docs/trust-boundary/` の lemmas.md・statement-history.md・semantics.md・
   ast-history.md）は書き換えない
 - 一覧のファイル（`lean/SpinelSem.lean` の import、`harness/targets.txt`）は末尾ではなく名前の順の位置に入れる
-- Makefile の `.PHONY` と、`check-diff`・`check-static` の前提は1行に1つ
+- Makefile の `.PHONY` と、`check-diff`・`check-static`・`check-multi` の前提は1行に1つ
 - 報告候補の下書きは、先頭に `> 束: Tn・優先度: X` を書く。下書きの `reports/README.md` には新しい束のときだけ1行足す
 
 ## 証明のルール（最重要・例外なし）

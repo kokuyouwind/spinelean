@@ -6,6 +6,8 @@
 #   2. ソースが変われば別の鍵になる
 #   3. Spinel の実行ファイルの中身（版）が変われば鍵が変わり、古いキャッシュを使わない
 #   4. コンパイルの失敗もキャッシュされ、同じ結果を返す
+#   5. 同じプログラムと違うプログラムを並べて動かしても結果が正しく、書きかけが残らない
+#   6. コンパイラが途中で止められた失敗はキャッシュに入れない
 require "tmpdir"
 ENV["SPINEL_CACHE_DIR"] = Dir.mktmpdir("spinel-cache-check")
 ENV["SPINEL_CACHE"] = nil
@@ -44,6 +46,17 @@ Dir.mktmpdir do |d|
   f1 = run_spinel(src, b)
   f2 = run_spinel(src, b)
   check(f1.exc.to_s.start_with?("SpinelCompileError") && f1.to_h == f2.to_h, "コンパイルの失敗も同じ結果でキャッシュされる")
+  # 並べて動かす: 8 本のスレッドが、4つのプログラムを同じ順に（同じ鍵を同時に）コンパイルして動かす
+  srcs = (0...4).map { |i| File.join(d, "par#{i}.rb").tap { |f| File.write(f, "puts #{100 + i}\n") } }
+  outs = Array.new(8) { Thread.new { srcs.map { |f| run_spinel(f, b).stdout } } }.map(&:value)
+  check(outs.uniq == [%W[100\n 101\n 102\n 103\n]], "同じ鍵を並べてコンパイルしても結果が正しい")
+  check(Dir.glob(File.join(SPINEL_CACHE_DIR, "tmp-*")).empty?, "一時ディレクトリが残らない")
+  # コンパイラが止められた
+  killed = File.join(d, "killed-spinel")
+  File.write(killed, "#!/bin/sh\n[ \"$1\" = --version ] && exit 0\necho 'gcc: fatal error: Killed signal terminated program cc1' >&2\nexit 1\n")
+  File.chmod(0o755, killed)
+  check(run_spinel(src, b, spinel: killed).exc.to_s.start_with?("SpinelCompileError") &&
+        !File.exist?(File.join(SPINEL_CACHE_DIR, spinel_cache_key(src, killed))), "コンパイラが止められた失敗はキャッシュに入れない")
 end
 FileUtils.rm_rf(SPINEL_CACHE_DIR)
 puts "spinel-cache-check: ok"
