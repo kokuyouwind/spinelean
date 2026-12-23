@@ -45,6 +45,7 @@ import SpinelSem.ChunkPLemmas
 import SpinelSem.ChunkReservedLemmas
 import SpinelSem.ChunkRunLemmas
 import SpinelSem.ChunkTakeWhileLemmas
+import SpinelSem.ClassValueLemmas
 import SpinelSem.Codegen
 import SpinelSem.CodegenLemmas
 import SpinelSem.CodegenProof

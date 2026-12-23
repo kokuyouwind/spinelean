@@ -833,10 +833,11 @@ def objEq : Value → Value → Except Error Bool
     else if c = d ∧ c = "UncaughtThrowError" then .error (.outOfModel "UncaughtThrowError#== compares the message format, not the message")
     else .ok false
   | .exc _ _ _, _ => .ok false
+  -- クラスは名前ごとに1つのオブジェクトで、ほかの値とは等しくない（docs/decisions/2026-12-22-class-values.md）
+  | .obj "Class" fs, w => .ok (decide (.obj "Class" fs = w))
+  | _, .obj "Class" _ => .ok false
   -- Encoding は名前ごとに1つのオブジェクト（docs/decisions/2026-12-15-string-unpack.md）
   | .obj "Encoding" fs, .obj "Encoding" gs => .ok (decide (fs = gs))
-  -- クラスも名前ごとに1つ
-  | .obj "Class" fs, .obj "Class" gs => .ok (decide (fs = gs))
   | _, _ => .error (.outOfModel "== between objects compares identity, which the semantics does not model")
 
 /-! ## Float が絡む二項演算（docs/decisions/2026-11-30-float.md） -/
@@ -929,6 +930,10 @@ def evalBinOp (mode : IntMode) (op : BinOp) : Value → Value → Except Error V
         match op with
         | .mod => .error (.outOfModel "Range#% on a value that is not a Range literal (write step)")
         | _ => .error (.exc "NoMethodError" s!"undefined method '{op.name}' for an instance of Range")
+      -- クラスの `<`・`<=` など（継承の比較）は意味論に入れていない
+      | .obj "Class" _ => .error (.outOfModel s!"Class#{op.name} is not in the semantics")
+      -- Enumerator の `+`（Enumerator::Chain）は意味論に入れていない
+      | .ref "Enumerator" _ => .error (.outOfModel s!"Enumerator#{op.name} is not in the semantics")
       | _ => .error (.exc "NoMethodError" s!"undefined method '{op.name}' for {v.noMethodRecv}")
 
 def evalNeg (mode : IntMode) : Value → Except Error Value
@@ -1529,10 +1534,10 @@ def encodingOf? : Value → Option String
   | .obj "Encoding" [("@name", .str n)] => some n
   | _ => none
 
-/-! ### クラスの値（docs/decisions/2026-12-22-exception-cause.md）
+/-! ### クラスの値（docs/decisions/2026-12-22-exception-cause.md・2026-12-22-class-values.md）
 
-`x.class` の値 `.obj "Class" [("@name", クラス名)]`。クラスは名前ごとに1つなので、等しさは値の等しさ。`harness/ast.rb` は `x.class` を
-`nil.%class(x)` に読む。クラスの名前を書いた定数（`TypeError`）は、これまでどおり値として読まない。 -/
+`x.class` と、値として書いたクラスの定数（`Integer`・このファイルのクラス）の値 `.obj "Class" [("@name", クラス名)]`。クラスは名前ごとに
+1つなので、等しさも同一性も値の等しさ。`harness/ast.rb` は `x.class` を `nil.%conv("%class", x)` に読む（`valueClass?`）。 -/
 
 def classVal (n : String) : Value := .obj "Class" [("@name", .str n)]
 
@@ -1540,13 +1545,7 @@ def classValOf? : Value → Option String
   | .obj "Class" [("@name", .str n)] => some n
   | _ => none
 
-/-- 値 v のクラス。Enumerator は CRuby では `Enumerator::Lazy`・`Enumerator::ArithmeticSequence` のこともあり、意味論はどれも
-`Enumerator` で持つので対象外。内部の値（名前が `%` で始まるもの）も対象外。 -/
-def classOfE (v : Value) : Except Error Value :=
-  if v.className = "Enumerator" ∨ v.className.startsWith "%" then .error (.outOfModel s!"the class of a value of class {v.className}")
-  else .ok (classVal v.className)
-
-/-- Class のメソッド（本体が `"".%rx("名前", self, …)` で呼ぶ）。 -/
+/-- Class のメソッド（本体が `"".%rx("名前", self, …)` で呼ぶ）。`===` はヒープを見るので `nilConvO` の `%class_case`。 -/
 def classSend (n : String) : String → List Value → Except Error Value
   | "name", [] | "to_s", [] | "inspect", [] => .ok (.str n)
   | "==", [x] | "eql?", [x] => .ok (.bool (decide (classVal n = x)))
@@ -3916,7 +3915,6 @@ def evalSendMore (mode : IntMode) : Value → String → List Value → Except E
     | some m => .ok (.exc c m .nil)
     | none => .error (.outOfModel s!"{c}.new with a message other than nil, a String, an Integer or a Symbol")
   | .nil, "%exc", .str op :: vs => excOp op vs
-  | .nil, "%class", [v] => classOfE v
   -- docs/decisions/2026-12-18-catch-throw-method.md: `throw` の本体（`throwM`）。1つ目はタグを受け止める catch がいま動いているか。
   -- 動いていれば throw の印（Ruby の例外クラスではないので rescue では捕まらず、ensure は動く）、なければ UncaughtThrowError
   | .nil, "%throw_raise", [.bool b, .sym t, v] =>
@@ -7743,7 +7741,12 @@ def enumMoreMethods (c : String) (sized : Bool) : Methods :=
    enumMethod c "tally" [cmpA] [enumOptU] (.ite (.var enumU)
      (enumFoldE (.hash [.nil])
        (.send (.var enumR) "[]=" [.var enumX, .binop .add (.send (.var enumR) "fetch" [.var enumX, .int 0]) (.int 1)]))
-     (outOfModelE "Enumerable#tally with a Hash")),
+     -- `tally(h)` は h に足して h を返す（値は Integer だけ。CRuby の `tally_up`）
+     (.ite (.notOp (.isA (.var cmpA) "Hash")) (outOfModelE "Enumerable#tally with an argument that is not a Hash")
+       (.seq (enumEachE (.seq (.assign enumW (.send (.var cmpA) "fetch" [.var enumX, .int 0]))
+           (.ite (.isA (.var enumW) "Integer") (.send (.var cmpA) "[]=" [.var enumX, .binop .add (.var enumW) (.int 1)])
+             (outOfModelE "Enumerable#tally with a Hash whose value is not an Integer"))))
+         (.var cmpA)))),
    enumMethod c "uniq" [] [] (if c = "Hash" then hashUniqE else enumUniqE),
    enumMethod c "to_h" [] [] (enumFoldE (.hash [.nil])
      (.seq (.assign enumY (.ite .blockGiven (.yield [.var enumX]) (.var enumX)))
@@ -10160,10 +10163,17 @@ def encodingMethods : Methods :=
   let en (f : String) (ps : List String) : MethodDef := enumMethod "Encoding" f ps [] (reGateE "%rx" f ps)
   [en "name" [], en "to_s" [], en "inspect" [], en "==" ["%x"], en "eql?" ["%x"], en "ascii_compatible?" [], en "dummy?" []]
 
-/-- Class の本体（`classSend`）。 -/
+/-- Class の本体（`classSend` と、`nilConvO` の `%class_case`）。 -/
 def classMethods : Methods :=
   let cl (f : String) (ps : List String) : MethodDef := enumMethod "Class" f ps [] (reGateE "%rx" f ps)
-  [cl "name" [], cl "to_s" [], cl "inspect" [], cl "==" ["%x"], cl "eql?" ["%x"]]
+  [cl "name" [], cl "to_s" [], cl "inspect" [], cl "==" ["%x"], cl "eql?" ["%x"],
+   enumMethod "Class" "===" [cmpA] [] (.send .nil "%conv" [.str "%class_case", .self, .var cmpA])]
+
+/-- 組み込みのクラスのうち `objIntrospect` がユーザーのクラスと区別しないものの `respond_to?`。組み込みのメソッドの一覧を見ないので
+false と答えてしまう。意味論の対象外にする。 -/
+def respondToOomMethods : Methods :=
+  ["Time", "Class", "Encoding", "Thread::Mutex", "Thread::Queue"].map fun c =>
+    enumMethod c "respond_to?" [cmpA, enumX] [.nil] (outOfModelE s!"{c}#respond_to?")
 
 /-- Regexp の本体。`match`・`match?`・`=~`（`%tilde`）は対象の文字列の内部のメソッド `%re_match`・`%re_match_p` を呼ぶ
 （nil なら nil・false）。 -/
@@ -11454,7 +11464,7 @@ def builtinEnumTable : Methods :=
     -- Enumerator の Enumerable のメソッドの続き
     enumrMoreMethods ++
     -- Regexp・MatchData
-    regexpMethods ++ matchDataMethods ++ encodingMethods ++ classMethods ++
+    regexpMethods ++ matchDataMethods ++ encodingMethods ++ classMethods ++ respondToOomMethods ++
     -- Set（docs/decisions/2026-12-14-set.md）
     setTable ++
     -- Rational・Complex（docs/decisions/2026-12-15-rational-complex.md）
@@ -12669,6 +12679,60 @@ def marshalLoadO (v : Value) (st : St) : Outcome Value :=
     else (.error (.exc "TypeError" s!"incompatible marshal file format (can't be read)\n\tformat version 4.8 required; {mj}.{mn} given"), st)
   | some _ => (.error mTooShort, st)
 
+/-- `v.class` の名前（docs/decisions/2026-12-22-class-values.md）。意味論の内部の表し方がそのまま Ruby のクラスにならないもの
+（Lazy・chunk の Enumerator など）は none（意味論の対象外）。 -/
+def valueClass? (h : Heap) (v : Value) : Option String :=
+  match v with
+  | .int _ | .bool _ | .nil | .str _ | .float _ | .range _ _ _ | .frange _ _ _ | .sym _ | .exc _ _ _ => some v.className
+  | .ref c a =>
+    if c = "Enumerator" then
+      if (aseqShow? h a).isSome then some "Enumerator::ArithmeticSequence"
+      else if (enumrShow? h a).isSome then some "Enumerator" else none
+    else plain c
+  | .obj c _ => plain c
+where
+  plain (c : String) : Option String :=
+    if ["String", "Array", "Hash", "Proc", "Set", "Rational", "Complex", "Time", "StringIO", "Method", "Regexp", "MatchData",
+        "Encoding", "Thread::Mutex", "Thread::Queue", "Class"].contains c || userObjClass h c || (structMembersH h c).isSome
+    then some c else none
+
+/-- `c === v`（クラス `c`）: `v` のクラスが `c` か、`c` を祖先に持つ（`Module#===` は `is_a?` と同じ）。 -/
+def classCaseEq (h : Heap) (c : String) (v : Value) : Bool := valueClass? h v == some c || isAVH h v c
+
+/-- CRuby が値そのものを持つ（同じ値がいつも同じオブジェクトになる）Float か: 0.0 と、絶対値が 2^-200〜2^200 のもの
+（flonum。境目は 2^-255 と 2^256 の近くだが、内側だけにする）。 -/
+def flonumLike (x : Float.Model) : Bool :=
+  let a := intToFloat (2 ^ 200)
+  let b := intToFloat 1 / a
+  (x == intToFloat 0 && !floatSignBit x) || (b ≤ x && x ≤ a) || (b ≤ -x && -x ≤ a)
+
+/-- `v.equal?(w)`（docs/decisions/2026-12-22-class-values.md）。同じオブジェクトかが意味論の値から決まらないものは none:
+中身の等しい String・Range・例外・値オブジェクト（意味論は同じ中身の値を区別しない）と、Proc など、CRuby が同じものを
+使い回しうるオブジェクトの番地が違うとき。
+- 即値（nil・true・false・Symbol・62 ビットに収まる Integer・`flonumLike` の Float）とクラスは、値が同じなら同じオブジェクト
+- ヒープのオブジェクトは番地が同じなら同じオブジェクト。番地が違えば、中身を書き換えられるクラスのもの（`identRef`）は別のオブジェクト
+- 値が違えば別のオブジェクト -/
+def sameObj? (v w : Value) : Option Bool :=
+  match v, w with
+  | .ref c a, .ref d b =>
+    if v = w then some true
+    else if a ≠ b ∧ (c ≠ d ∨ identRef c) then some false else none
+  | .ref c _, .obj d _ | .obj c _, .ref d _ => if c = d then none else some false
+  -- 3つ目は raise や捕まえたときに変わる印（`excMark`）なので、同じ例外でも違うことがある
+  | .exc c m _, .exc d n _ => if c = d ∧ m = n then none else some false
+  | _, _ =>
+    if v ≠ w then some false
+    else match v with
+      | .nil | .bool _ | .sym _ | .obj "Class" _ => some true
+      | .int n => if -(2 ^ 62) ≤ n ∧ n < 2 ^ 62 then some true else none
+      | .float x => if flonumLike x then some true else none
+      | _ => none
+where
+  identRef (c : String) : Bool :=
+    ["Array", "Hash", "String", "Set", "StringIO"].contains c ||
+      !(builtinClassNames.contains c || reservedClassNames.contains c || c.startsWith "%" || c = "Regexp" || c = "MatchData" ||
+        c = "Encoding" || c = "Thread::Mutex" || c = "Thread::Queue")
+
 /-- nil の `to_a`・`to_h` と `nil.%conv(...)` のうち、Range と Hash の `Array(v)` 以外（それは `dispatchO` が `to_a` を呼ぶ）。
 - `String(v)`: 書き換えできる String は自分。ほかは式展開と同じ `to_s`（`rb_String` は `to_str` の後に `to_s`）
 - `Array(v)`: nil は `[]`、配列は自分。`to_ary`・`to_a` を持たない組み込みの値は `[v]`。ほかのオブジェクトは意味論の対象外
@@ -12681,6 +12745,26 @@ def nilConvO (mode : IntMode) (f : String) (vs : List Value) (st : St) : Outcome
   -- `Marshal.dump(v)`・`Marshal.load(s)`（`harness/ast.rb` が `nil.%conv("%marshal_dump", v)` などに読む）
   | "%conv", [.str "%marshal_dump", v] => marshalDumpO v st
   | "%conv", [.str "%marshal_load", v] => marshalLoadO v st
+  -- `x.class`・値として書いたクラスの定数・クラスの `===`・`equal?`・`Array.new(n) { }` の n
+  -- （docs/decisions/2026-12-22-class-values.md）
+  | "%conv", [.str "%class", v] =>
+    match valueClass? st.heap v with
+    | some c => (.ok (classVal c), st)
+    | none => (.error (.outOfModel s!"the class of an instance of {v.className}"), st)
+  | "%conv", [.str "%class_const", .str c] => (.ok (classVal c), st)
+  | "%conv", [.str "%class_case", k, v] =>
+    match classValOf? k with
+    | some c => (.ok (.bool (classCaseEq st.heap c v)), st)
+    | none => (.error danglingError, st)
+  | "%conv", [.str "%same", v, w] =>
+    match sameObj? v w with
+    | some b => (.ok (.bool b), st)
+    | none => (.error (.outOfModel "equal? of values whose identity is not in the semantics"), st)
+  | "%conv", [.str "%array_size", .int n] =>
+    if n < 0 then (.error (.exc "ArgumentError" "negative array size"), st)
+    else if n > 2 ^ 30 then (.error (.outOfModel "Array.new with a size larger than 2^30"), st)
+    else (.ok (.int n), st)
+  | "%conv", [.str "%array_size", _] => (.error (.outOfModel "Array.new with a size that is not an Integer"), st)
   | "%conv", [.str "String", v] =>
     match (if v.isObj then objToS? st.heap v else some v.toS) with
     | some t => (.ok (.str t), st)
@@ -12968,8 +13052,8 @@ def byteStrSendO (h : Heap) (a : Nat) (e : StrEnc) (bs : List Nat) (f : String) 
 自分（参照）を `self` にして呼ぶ。ほかの組み込みのメソッドは、自分と引数をいまの中身にして `.str` と同じに呼ぶ。 -/
 def strRefSendO (mode : IntMode) (inv : String → List Value → St → Outcome Value) (a : Nat) (f : String)
     (vs : List Value) (st : St) : Outcome Value :=
-  -- `+s`・`s.to_s` は自分（`to_s` は新しい String を作らない。docs/decisions/2026-12-07-fresh-strings.md）
-  if (f = "+@" ∨ f = "to_s") ∧ vs.isEmpty then (.ok (.ref "String" a), st)
+  -- `+s`・`s.to_s`・`s.to_str` は自分（`to_s` は新しい String を作らない。docs/decisions/2026-12-07-fresh-strings.md）
+  if (f = "+@" ∨ f = "to_s" ∨ f = "to_str") ∧ vs.isEmpty then (.ok (.ref "String" a), st)
   -- `s.%fresh("to_s")` も自分
   else if f = "%fresh" ∧ vs = [.str "to_s"] then (.ok (.ref "String" a), st)
   -- ブロックなしの `gsub(pat)`・`gsub!(pat)` は Enumerator（受け手の参照を覚え、回すときのいまの中身を読む。`strMutBlkO`）
@@ -14800,6 +14884,8 @@ def raiseVE : Value → Except Error Value
   | .str m => .error (.exc "RuntimeError" m)
   | .exc c m r => .error (.exc c m r)
   | .ref "String" _ => .error (strRefPure "raise")
+  -- 変数などに入れた例外クラス（`raise klass`）
+  | .obj "Class" _ => .error (.outOfModel "raise with a class that is not written as a constant")
   | _ => .error (.exc "TypeError" "exception class/object expected")
 
 /-- `rescue` の節が、クラス `c` の例外を捕まえるか（クラスを書かない節は `StandardError`）。 -/

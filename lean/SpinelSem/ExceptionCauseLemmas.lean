@@ -4,8 +4,7 @@ import SpinelSem.Eval
 # 例外の `cause` と `$!`、クラスの値
 
 docs/decisions/2026-12-22-exception-cause.md。`harness/ast.rb` は、`cause` を使うプログラムで例外を捕まえたところを
-`nil.%exc("catch", e, g)`（g はいまの `$!`）に、`raise C, m, cause: x` を `nil.%exc("raise_cause", C, m, x)` に、`x.class` を
-`nil.%class(x)` に読む。
+`nil.%exc("catch", e, g)`（g はいまの `$!`）に、`raise C, m, cause: x` を `nil.%exc("raise_cause", C, m, x)` に読む。
 
 - `evalSend_catch_cause`: 捕まえた例外の `cause` は、捕まえたときの `$!`
 - `evalSend_catch_catch`: 2度目に捕まえても `cause` は変わらない（投げ直した例外の `cause` は最初に決まったまま）
@@ -14,7 +13,7 @@ docs/decisions/2026-12-22-exception-cause.md。`harness/ast.rb` は、`cause` �
 - `evalSend_raise_cause`・`evalSend_raise_cause_err`: `raise C, m, cause: x` は x を `cause` に持つ例外で、例外と nil のほかは TypeError
 - `evalSend_new_cause`・`evalSend_new_backtrace`: `raise` していない例外の `cause`・`backtrace` は nil
 - `evalSend_again`・`evalSend_again_nil`: 引数のない `raise` は `$!` をそのまま投げ、`$!` が nil なら空のメッセージの RuntimeError
-- `evalSend_class`・`classVal_inj`: `x.class` は x のクラスの値で、値が等しいのはクラスの名前が同じときだけ
+- `classVal_inj`: クラスの値が等しいのは、クラスの名前が同じときだけ（`x.class` の値は `ClassValueLemmas.lean`）
 -/
 
 namespace SpinelSem
@@ -84,11 +83,6 @@ theorem evalSend_again (mode : IntMode) (c m : String) (r : Value) :
 theorem evalSend_again_nil (mode : IntMode) :
     evalSend mode .nil "%exc" [.str "again", .nil] = .error (.exc "RuntimeError" "") := by
   simp [evalSend, evalSendMore, excOp]
-
-theorem evalSend_class (mode : IntMode) (v : Value) (h : v.className ≠ "Enumerator")
-    (hp : v.className.startsWith "%" = false) :
-    evalSend mode .nil "%class" [v] = .ok (classVal v.className) := by
-  simp [evalSend, evalSendMore, classOfE, h, hp]
 
 theorem classVal_inj (c d : String) : classVal c = classVal d ↔ c = d := by simp [classVal]
 

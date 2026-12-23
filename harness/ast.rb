@@ -155,7 +155,7 @@ module SpinelAst
   # docs/decisions/2026-12-14-set-rest.md: Set#merge は引数を4つまで持つ（意味論の setMethods。可変長引数はない）
   SET_MERGE_MAX_ARGS = 4
   # docs/decisions/2026-12-16-time-utc.md: Time（UTC）が持つメソッド（意味論の timeMethods）。`Time.at(n)`・`Time.utc(...)` は
-  # `nil.%time_at(...)`・`nil.%time_utc(...)` に読む。utc・gmtime は受け手を書き換える（受け手が呼び出しの値なら `%getutc`）
+  # `nil.%time_at(...)`・`nil.%time_utc(...)` に読む。utc・gmtime は受け手を書き換える（受け手が `Time.at(...)` などなら `%getutc`）
   TIME_SENDS = %w[year mon month day mday hour min sec wday yday sunday? monday? tuesday? wednesday? thursday? friday? saturday?
                   usec nsec subsec tv_sec tv_usec tv_nsec zone utc gmtime getutc getgm gmt? utc? utc_offset gmt_offset gmtoff
                   dst? isdst ctime asctime iso8601 xmlschema].freeze
@@ -460,6 +460,9 @@ module SpinelAst
       @module_defs[m.constant_path.name.to_s] ||= m
     end
     @defined_modules = []
+    # docs/decisions/2026-12-22-class-values.md: トップレベルの文（クラスの定義の順を調べる）
+    @top_stmts = stmts
+    @range_vars = range_only_vars(root)
     # レシーバつきの呼び出し `x.m` として読むメソッド名（どれかのクラスのメンバー）
     @class_methods = stmts.grep(Prism::ClassNode).flat_map { |c| class_member_names(c) }.uniq
     # docs/decisions/2026-12-16-rest-setter.md: クラスの本体に def で書いた代入のメソッド `x=` の名前と、`o.x = e` の値を
@@ -1343,6 +1346,16 @@ module SpinelAst
     acc
   end
 
+  # プログラムのどこでも Range のリテラルしか代入されない変数の名前。引数・多重代入・`r += 1` などでも値が入る名前は除く。
+  # 代入の前に読めば nil なので、`r % s` のレシーバの種類が Range だと決まるのは、その代入が先に走るときだけ
+  # （nil なら `NilClass#%range_mod` がなく意味論の対象外になる）
+  def range_only_vars(root)
+    writes, others = find_nodes(root) { |n| n.respond_to?(:name) && n.class.name.match?(/LocalVariable|Parameter/) }
+                     .reject { |n| n.is_a?(Prism::LocalVariableReadNode) }
+                     .partition { |n| n.is_a?(Prism::LocalVariableWriteNode) && (n.value.is_a?(Prism::RangeNode) || range_literal?(n.value)) }
+    writes.map(&:name).uniq - others.map(&:name)
+  end
+
   # `include M` の文か（レシーバなし）
   def include_call?(n)
     n.is_a?(Prism::CallNode) && n.name == :include && n.receiver.nil?
@@ -1390,6 +1403,24 @@ module SpinelAst
 
   # モジュールかクラスの本体で代入する定数の名前
   def scope_const_names(name) = @module_defs.key?(name) ? module_const_names(name) : class_const_names(name)
+
+  # クラス `c` が include したモジュールのうち、定数 name を持つもの（なければ nil）
+  def included_const_module(c, name)
+    node = @class_nodes[c]
+    node && body_includes(class_body(node)).find { |m| module_const_names(m).include?(name) }
+  rescue Unsupported
+    nil
+  end
+
+  # いま読んでいる本体の定数の式の中で、同じ本体の定数 name を代入する前に読むか（Ruby は外側の定数を探す）。
+  # メソッドの中は、本体が動き終わってから呼ばれるものとして読む
+  def const_read_early?(name, node)
+    pos = node.location.start_offset
+    nodes = class_body(@module_defs[@mod] || @class_nodes[@mod])
+    here = nodes.find { |n| n.location.start_offset <= pos && pos < n.location.end_offset }
+    return false unless here.is_a?(Prism::ConstantWriteNode)
+    nodes.none? { |n| n.is_a?(Prism::ConstantWriteNode) && n.name.to_s == name && n.location.end_offset <= pos }
+  end
 
   # クラス `c` の関数 `def self.f` の名前
   def class_function_names(c)
@@ -2320,18 +2351,27 @@ module SpinelAst
     when Prism::ConstantReadNode
       name = node.name.to_s
       # モジュール・クラスの本体の中では、その本体の定数を先に探す（字句のスコープ）
-      return { t: "const", name: "#{@mod}::#{name}" } if @mod && scope_const_names(@mod).include?(name)
+      if @mod && scope_const_names(@mod).include?(name)
+        raise Unsupported, "constant #{name} before its assignment in the body (#{loc(node)})" if const_read_early?(name, node)
+        return { t: "const", name: "#{@mod}::#{name}" }
+      end
       # クラスの本体の中で、すぐ上のクラスたちの定数を指しうる名前は読まない（Ruby は継承した定数を探す）
       if @mod && @class_nodes.key?(@mod)
         up = @class_parents[@mod]
         seen = [@mod]
+        if (m = included_const_module(@mod, name))
+          raise Unsupported, "constant #{name} of the included module #{m} (#{loc(node)})"
+        end
         while up && !seen.include?(up)
           raise Unsupported, "constant #{name} of the superclass #{up} (#{loc(node)})" if class_const_names(up).include?(name)
+          if (m = included_const_module(up, name))
+            raise Unsupported, "constant #{name} of the included module #{m} (#{loc(node)})"
+          end
           seen << up
           up = @class_parents[up]
         end
       end
-      raise Unsupported, "class #{name} used as a value (#{loc(node)})" if @class_names.include?(name)
+      return class_const_value(node) if class_value_name?(name)
       raise Unsupported, "constant #{name} that is not assigned in this file (#{loc(node)})" unless @top_const_names.include?(name)
       { t: "const", name: }
     # モジュールの定数 `M::K`
@@ -2730,6 +2770,78 @@ module SpinelAst
     end
   end
 
+  # --- クラスの値（docs/decisions/2026-12-22-class-values.md） ---
+  # 値として書ける組み込みのクラス（モジュールは入れない。意味論のクラスの値は `Class` のオブジェクトだけ）
+  CLASS_VALUES = (IS_A_CLASSES - %w[Comparable Enumerable Kernel] + %w[Regexp MatchData Time Class Encoding] +
+                  EXC_CLASSES.reject { |c| c.include?("::") }).freeze
+  # クラスの値に呼べるメソッド（クラスの関数 `def self.name` などで定義し直したプログラムではクラスの値を読まない）
+  CLASS_VALUE_SENDS = %w[name to_s inspect === == != equal? class].freeze
+
+  # 定数 name がクラスを指すか（このファイルのクラスか、このファイルで同じ名前を定義していない組み込みのクラス）
+  def class_value_name?(name)
+    @class_names.include?(name) || (CLASS_VALUES.include?(name) && !@const_names.include?(name) && !@module_defs.key?(name))
+  end
+
+  # 値として書いたクラスの定数 `C`。このファイルのクラスは、定義した後に必ず動くところでだけ読む（前なら NameError）
+  def class_const_value(node)
+    name = node.name.to_s
+    raise Unsupported, "StringIO without require \"stringio\" at the top (#{loc(node)})" if name == "StringIO" && !@class_names.include?(name) && !@required.include?("stringio")
+    raise Unsupported, "class #{name} used as a value before its definition (#{loc(node)})" if @class_names.include?(name) && !class_defined_at?(name, node)
+    class_value_check(node)
+    { t: "send", recv: { t: "nil" }, name: "%conv", args: [{ t: "str", v: "%class_const" }, { t: "str", v: name }] }
+  end
+
+  # `x.class`
+  def class_of(node, x)
+    class_value_check(node)
+    { t: "send", recv: { t: "nil" }, name: "%conv", args: [{ t: "str", v: "%class" }, x] }
+  end
+
+  def class_value_check(node)
+    own = (@class_nodes.keys.flat_map { |c| class_function_names(c) } & CLASS_VALUE_SENDS).first
+    raise Unsupported, "a class value in a program that defines self.#{own} (#{loc(node)})" if own
+  end
+
+  # `Time.at(...)`・`Time.utc(...)` のように、新しい Time を作る呼び出しか
+  def time_new_call?(node)
+    node.is_a?(Prism::CallNode) && node.receiver.is_a?(Prism::ConstantReadNode) && node.receiver.name == :Time
+  end
+
+  # node を実行するときに、このファイルのクラス name の定義が必ず済んでいるか。def の外の node は書いた順に動くので、
+  # クラスの定義が node のある文より前にあるとき（そのクラス自身の本体の中も）。def の中の node は、いつ呼ばれるかわからないので、
+  # クラスの定義が最初の「ほかのコードを動かしうる文」より前にあるとき（そのクラス自身のメソッドの中は、動くのは定義の後）
+  def class_defined_at?(name, node)
+    at = @top_stmts.index { |s| defines_class?(s, name) } or return false
+    pos = node.location.start_offset
+    inside = ->(n) { n.location.start_offset <= pos && pos < n.location.end_offset }
+    here = @top_stmts.index(&inside) or return false
+    return true if here == at && @top_stmts[here].is_a?(Prism::ClassNode)
+    return at < here if find_nodes(@top_stmts[here]) { |n| n.is_a?(Prism::DefNode) && inside.(n) }.empty?
+    at < (@top_stmts.index { |s| runs_code?(s) } || @top_stmts.size)
+  end
+
+  def defines_class?(stmt, name)
+    case stmt
+    when Prism::ClassNode then stmt.constant_path.is_a?(Prism::ConstantReadNode) && stmt.constant_path.name.to_s == name
+    when Prism::ConstantWriteNode then stmt.name.to_s == name && record_call?(stmt.value)
+    else false
+    end
+  end
+
+  # メソッドやクラスの定義のほかに、呼び出しを動かしうるトップレベルの文か（クラスの本体は、呼び出しのある定数の式だけ）
+  def runs_code?(stmt)
+    case stmt
+    when Prism::DefNode then false
+    when Prism::ClassNode, Prism::ModuleNode
+      (stmt.body.is_a?(Prism::StatementsNode) ? stmt.body.body : []).any? do |k|
+        k.is_a?(Prism::ConstantWriteNode) && !find_nodes(k.value) { _1.is_a?(Prism::CallNode) }.empty?
+      end
+    when Prism::ConstantWriteNode then !record_call?(stmt.value) && !find_nodes(stmt.value) { _1.is_a?(Prism::CallNode) }.empty?
+    when Prism::CallNode then require_lib(stmt).nil?
+    else true
+    end
+  end
+
   def if_node(node, discard: false)
     { t: "if", cond: expr(node.predicate), then: body(node.statements, discard:), else: else_branch(node.subsequent, discard:) }
   end
@@ -2919,9 +3031,17 @@ module SpinelAst
     # 組み込みのメソッドに `&:sym` で渡す Symbol は、ブロック `{ |x| x.sym }` に読む（sym_block?）
     return sym_block_call(node) if sym_block?(node)
     # `&blk` を受け取るメソッドへのブロック、`&p` で渡す Proc
-    # `Array.new(n) { |i| ... }`・`Array.new(n, &f)` はまだ読まない（`[v] * n` の読み替えはブロックを使わない）
+    # docs/decisions/2026-12-22-class-values.md: `Array.new(n) { |i| ... }` は `(0...n).map { |i| ... }`（n が負なら ArgumentError。
+    # 作りかけの配列はブロックから見えず、`break v` の値は v）。`Array.new(n, &f)` はまだ読まない
     if class_receiver?(node.receiver) && node.receiver.name == :Array && name == "new" && !@class_names.include?("Array")
-      raise Unsupported, "Array.new with a block (#{loc(node)})"
+      as = node.arguments&.arguments || []
+      unless node.block.is_a?(Prism::BlockNode) && as.size == 1 && !as[0].is_a?(Prism::SplatNode) && !as[0].is_a?(Prism::KeywordHashNode)
+        raise Unsupported, "Array.new with a block (#{loc(node)})"
+      end
+      n = { t: "send", recv: { t: "nil" }, name: "%conv", args: [{ t: "str", v: "%array_size" }, expr(as[0])] }
+      b = block(node.block)
+      return { t: "send_block", recv: { t: "range", lo: { t: "int", v: "0" }, hi: n, excl: true }, name: "map", args: [],
+               params: b[:params], locals: b[:locals], body: b[:body] }
     end
     divide_block_check(node) if name == "divide" && !@class_methods.include?(name)
     return proc_call(node) if node.block.is_a?(Prism::BlockArgumentNode) || @blk_methods.include?(name)
@@ -3281,14 +3401,31 @@ module SpinelAst
     if node.receiver && %i[is_a? kind_of?].include?(node.name) && !@class_methods.include?(node.name.to_s)
       return is_a_node(node)
     end
-    # docs/decisions/2026-12-22-exception-cause.md: `x.class` はクラスの値（意味論の classVal）
-    if node.receiver && node.name == :class && !node.arguments && !node.block && !@class_methods.include?("class") && !class_receiver?(node.receiver)
-      return { t: "send", recv: { t: "nil" }, name: "%class", args: [expr(node.receiver)] }
-    end
     # docs/decisions/2026-12-14-kernel-conversions.md: `x.nil?` は `x.is_a?(NilClass)`。`nil?` を定義したクラスがなければ、
     # nil? が真になるのは nil だけで、NilClass を祖先に持つのも nil だけ（is_a? は定義し直させない）
     if node.receiver && node.name == :nil? && !node.arguments && !node.block && !@class_methods.include?("nil?")
       return { t: "is_a", recv: expr(node.receiver), class: "NilClass" }
+    end
+    # docs/decisions/2026-12-22-class-values.md: `x.class`・`x.instance_of?(C)`（`x.class == C`）・`x.equal?(y)`。`class`・`equal?`
+    # は定義し直させない名前なので、受け手のクラスによらない。`instance_of?` を定義したクラスがあれば、ふつうの呼び出しに読む
+    if node.receiver && node.name == :class && !node.arguments
+      return class_of(node, expr(node.receiver))
+    end
+    if node.receiver && node.name == :instance_of? && !@class_methods.include?("instance_of?") &&
+       @class_nodes.keys.none? { |c| class_function_names(c).include?("instance_of?") } &&
+       @module_defs.keys.none? { |m| module_function_names(m).include?("instance_of?") }
+      c = node.arguments&.arguments || []
+      unless c.size == 1 && c[0].is_a?(Prism::ConstantReadNode) && class_value_name?(c[0].name.to_s)
+        raise Unsupported, "instance_of? without a single class argument (#{loc(node)})"
+      end
+      klass = expr(c[0])
+      raise Unsupported, "instance_of? without a single class argument (#{loc(node)})" unless klass[:t] == "send"
+      return { t: "binop", op: "==", lhs: class_of(node, expr(node.receiver)), rhs: klass }
+    end
+    if node.receiver && node.name == :equal?
+      raise Unsupported, "equal? with other than one argument (#{loc(node)})" unless (node.arguments&.arguments || []).size == 1
+      recv = expr(node.receiver)
+      return { t: "send", recv: { t: "nil" }, name: "%conv", args: [{ t: "str", v: "%same" }, recv] + call_args(node) }
     end
     # docs/decisions/2026-12-03-block-splat.md: `x.chunk_while { |a, b| ... }.to_a`・`x.slice_when { ... }.to_a` は、
     # 内部のメソッド `x.%chunk_while { ... }`・`x.%slice_when { ... }` に読む（CRuby は Enumerator を作り、to_a で回す）
@@ -3342,8 +3479,9 @@ module SpinelAst
       kernel_call_check(name, node) if %w[print format sprintf printf].include?(name)
       case name
       when "print"
-        # 引数なしの print は $_ を出す。spinelean の Ruby では読まない
-        raise Unsupported, "print without arguments (#{loc(node)})" if args.empty?
+        # 引数なしの print は $_ を出す。`$_` を書き換えるのは gets・readline で、spinelean の Ruby では StringIO のものだけなので、
+        # StringIO のないプログラムなら `$_` はいつも nil で、何も出さない
+        raise Unsupported, "print without arguments (#{loc(node)})" if args.empty? && @required.include?("stringio")
         return { t: "print", args: args }
       when "format", "sprintf"
         raise Unsupported, "#{name} without arguments (#{loc(node)})" if args.empty?
@@ -3421,6 +3559,12 @@ module SpinelAst
       raise Unsupported, "Marshal.#{name} with #{args.size} arguments (#{loc(node)})" unless args.size == 1
       kind = name == "dump" ? "%marshal_dump" : "%marshal_load"
       return { t: "send", recv: { t: "nil" }, name: "%conv", args: [{ t: "str", v: kind }, args[0]] }
+    end
+    # 値として書いたクラスの `C === x`・`C.name`・`C == D` など（docs/decisions/2026-12-22-class-values.md）
+    if class_receiver?(node.receiver) && CLASS_VALUE_SENDS.include?(name) && class_value_name?(node.receiver.name.to_s)
+      recv = expr(node.receiver)
+      raise Unsupported, "#{name} with #{args.size} arguments (#{loc(node)})" unless args.size == (%w[=== == !=].include?(name) ? 1 : 0)
+      return %w[== !=].include?(name) ? binop_node(name, recv, args[0]) : { t: "send", recv:, name:, args: }
     end
     if class_receiver?(node.receiver)
       if node.receiver.name == :Data && name == "define"
@@ -3524,7 +3668,8 @@ module SpinelAst
     end
     # Range のリテラル % 幅（`(1..10) % 3`）は内部の名前 `%range_mod` に読む（Range#% は step の別名で、inspect だけが
     # `((1..10).%(3))` と違う。二項演算はヒープを持たないので、左辺が Range だとわかっているときだけ。ほかの `r % s` は二項演算のまま）
-    if name == "%" && args.size == 1 && range_literal?(node.receiver)
+    if name == "%" && args.size == 1 && (range_literal?(node.receiver) ||
+       (node.receiver.is_a?(Prism::LocalVariableReadNode) && @range_vars.include?(node.receiver.name)))
       return { t: "send", recv: recv, name: "%range_mod", args: args }
     end
     if BINOPS.include?(name) && args.size == 1
@@ -3536,9 +3681,10 @@ module SpinelAst
       # 文字列のリテラルに直接書いた `+"..."` は、書き換えできる新しい String（リテラルは凍結しているので CRuby も Spinel も
       # 複製を返し、式展開の結果はほかから指されていないので複製と区別できない）。docs/decisions/2026-12-07-mutable-string.md
       { t: "send", recv: recv, name: "%str_new", args: [] }
-    elsif %w[utc gmtime].include?(name) && args.empty? && node.receiver.is_a?(Prism::CallNode) && @uses_time &&
+    elsif %w[utc gmtime].include?(name) && args.empty? && time_new_call?(node.receiver) && @uses_time &&
           !@class_methods.include?(name)
-      # `Time.at(0).utc` のように受け手が呼び出しの値なら、書き換える先は誰も持っていないので UTC の新しい値と同じ
+      # `Time.at(0).utc` のように受け手が Time を作る呼び出しなら、書き換える先は誰も持っていないので UTC の新しい値と同じ。
+      # ほかの呼び出し（`f(t).utc`・`a[0].utc`）は、変数や配列に入っている Time を返しうる
       { t: "send", recv: recv, name: "%getutc", args: [] }
     elsif INTROSPECT_SENDS.include?(name)
       # ユーザーのクラスのオブジェクトの `respond_to?(m)`・`__send__(m, ...)`・`send(m, ...)`（意味論の objIntrospectO。

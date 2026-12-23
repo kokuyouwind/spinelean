@@ -28,9 +28,9 @@ Spinel itself writes `builtins/*.rb` with this syntax, so it is in scope for cov
 
 ### Next additions
 
-We pick from the most common reasons a program cannot be read in `make coverage`. As of 2026-12-20, the most common are:
+We pick from the most common reasons a program cannot be read in `make coverage`. As of 2026-12-22, the most common are:
 
-- `class` (`x.class` and `e.class`), `equal?`, and `freeze`
+- `freeze` and `frozen?` (`x.class` and `equal?` were added on 2026-12-22)
 - `include` and other statements in a module body
 - Parameter forms: keyword arguments (including `**opts`), required parameters after a rest parameter, and multiple assignment with `*`
 - Global variables that Ruby predefines, such as `$!`, and Symbols that are not in identifier form (such as `:+`)

@@ -24,6 +24,11 @@
 
 require "optparse"
 require "etc"
+require "rbconfig"
+# 入れ子の深いテストの AST は、スレッドの既定のスタックに収まらない。大きさは起動のときの環境変数でしか変えられない
+unless ENV["RUBY_THREAD_VM_STACK_SIZE"]
+  exec({ "RUBY_THREAD_VM_STACK_SIZE" => "33554432", "RUBY_THREAD_MACHINE_STACK_SIZE" => "67108864" }, RbConfig.ruby, __FILE__, *ARGV)
+end
 Encoding.default_external = Encoding::UTF_8
 require_relative "runners"
 require_relative "spinelean_hints"
@@ -130,7 +135,7 @@ def classify(c, mode, fuel_timeout)
   return Outcome.new(name: c.name, kind: :unreadable, reason: SpineleanHints.explain(problem)[0].to_s) if problem
   return Outcome.new(name: c.name, kind: :unreadable, reason: "クラスに使えないメソッド名") unless reserved.empty?
 
-  out, err, st = Open3.capture3("timeout", "-k", "2", fuel_timeout.to_s, LEAN_SEM, mode, stdin_data: JSON.generate(prog))
+  out, err, st = Open3.capture3("timeout", "-k", "2", fuel_timeout.to_s, LEAN_SEM, mode, stdin_data: JSON.generate(prog, max_nesting: 0))
   return Outcome.new(name: c.name, kind: :fuel, reason: "時間切れ") if [124, 137].include?(st.exitstatus)
 
   exc = exception_class(err)
