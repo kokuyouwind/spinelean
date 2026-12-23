@@ -39,12 +39,13 @@ module FreshStrings
   FRESH_ELEMS = %w[split chars lines partition rpartition scan grapheme_clusters].freeze
 
   # program: ast.rb の JSON（Hash と Array の木）。user_methods: このファイルで定義したメソッドの名前
-  def mark(program, user_methods)
+  # identity: 要素を同一性で比べる Set がある（書き換えるメソッドがなくても、String の同一性が見える）
+  def mark(program, user_methods, identity: false)
     # String を書き換えるメソッドの呼び出しがなければ、どの String の同一性も見えないので包まない
     # （包むとヒープが伸び、ループで計算した文字列を作るプログラムが遅くなる）
     @kinds = var_kinds(program)
     @counters = counter_params(program)
-    return program unless mutates?(program)
+    return program unless identity || mutates?(program)
 
     @user = user_methods
     begin

@@ -143,7 +143,8 @@ def encodeTop : TopStmt → Json
       (match cd.struct with | some xs => [("struct", Json.arr (xs.map Json.str).toArray)] | none => []) ++
       (if cd.data then [("data", Json.bool true)] else []) ++ (if cd.isModule then [("module", Json.bool true)] else []) ++
       (if cd.includes.isEmpty then [] else [("includes", Json.arr (cd.includes.map Json.str).toArray)]) ++
-      (if cd.smethods.isEmpty then [] else [("smethods", Json.arr (cd.smethods.map encodeDef).toArray)]))
+      (if cd.smethods.isEmpty then [] else [("smethods", Json.arr (cd.smethods.map encodeDef).toArray)]) ++
+      (if cd.again then [("again", Json.bool true)] else []))
 
 def encodeProgram (p : Program) : Json := Json.arr (p.map encodeTop).toArray
 
@@ -484,12 +485,17 @@ def programToLean (modName srcPath : String) (p : Program) : Except String Strin
   let mut codes : Array String := #[]
   let mut stmts : Array String := #[]
   let mut seen : List String := []
+  -- 本体を区切ったクラス（`ClassDef.again`）では、区切りごとの定義に同じメソッドが並ぶ。出したメソッドの名前と中身
+  let mut emitted : List (String × String) := []
+  let mut parts : List String := []
   for t in p do
     match t with
     | .classDef cd =>
       unless leanSafeName cd.name do throw s!"class name not supported by lean-src: {cd.name}"
-      if seen.contains cd.name then throw s!"defined twice: {cd.name}"
+      if seen.contains cd.name && !cd.again then throw s!"defined twice: {cd.name}"
       seen := cd.name :: seen
+      parts := cd.name :: parts
+      let defName := if cd.again then s!"{cd.name}%{(parts.filter (· == cd.name)).length}" else cd.name
       let mut mems : Array String := #[]
       let mut mseen : List String := []
       for mem in cd.members do
@@ -503,6 +509,12 @@ def programToLean (modName srcPath : String) (p : Program) : Except String Strin
           if mseen.contains m.name then throw s!"method defined twice: {cd.name}#{m.name}"
           mseen := m.name :: mseen
           let q := s!"{cd.name}.«{m.name}»"
+          mems := mems.push s!".defn {q}"
+          let src := (encodeDef m).compress
+          if let some (_, old) := emitted.find? (·.1 == q) then
+            unless old == src do throw s!"method defined twice: {cd.name}#{m.name}"
+            continue
+          emitted := (q, src) :: emitted
           defs := defs.push s!"/-- `{if cd.isModule then "module" else "class"} {cd.name}` の `def {m.name}({rubyParams m})` -/
 def {q} : MethodDef where
   name := {leanStr m.name}
@@ -517,7 +529,6 @@ def {q} (call : Callee) : RubyM Value := do
 theorem {cd.name}.«{m.name}_eq» (call : Callee) : denote call {modName}.{q}.body = {q} call := by
   simp only [{modName}.{q}, {q}, denote_unfold] <;> rfl
 "
-          mems := mems.push s!".defn {q}"
       -- モジュール・クラスの関数 `def self.f`
       let mut sms : Array String := #[]
       for m in cd.smethods do
@@ -525,6 +536,12 @@ theorem {cd.name}.«{m.name}_eq» (call : Callee) : denote call {modName}.{q}.bo
         if mseen.contains ("self." ++ m.name) then throw s!"method defined twice: {cd.name}.{m.name}"
         mseen := ("self." ++ m.name) :: mseen
         let q := s!"{cd.name}.«self.{m.name}»"
+        sms := sms.push q
+        let src := (encodeDef m).compress
+        if let some (_, old) := emitted.find? (·.1 == q) then
+          unless old == src do throw s!"method defined twice: {cd.name}.{m.name}"
+          continue
+        emitted := (q, src) :: emitted
         defs := defs.push s!"/-- `{if cd.isModule then "module" else "class"} {cd.name}` の `def self.{m.name}({rubyParams m})` -/
 def {q} : MethodDef where
   name := {leanStr m.name}
@@ -539,7 +556,6 @@ def {q} (call : Callee) : RubyM Value := do
 theorem {cd.name}.«self.{m.name}_eq» (call : Callee) : denote call {modName}.{q}.body = {q} call := by
   simp only [{modName}.{q}, {q}, denote_unfold] <;> rfl
 "
-        sms := sms.push q
       let parentLine := match cd.parent with
         | some p => s!"\n  parent := some {leanStr p}"
         | none => ""
@@ -553,13 +569,14 @@ theorem {cd.name}.«self.{m.name}_eq» (call : Callee) : denote call {modName}.{
       let structLine := structLine ++ (if cd.data then "\n  data := true" else "") ++
         (if cd.isModule then "\n  isModule := true" else "") ++
         (if cd.includes.isEmpty then "" else s!"\n  includes := [{", ".intercalate (cd.includes.map leanStr)}]") ++
-        (if sms.isEmpty then "" else s!"\n  smethods := [{", ".intercalate sms.toList}]")
-      defs := defs.push s!"/-- `{header}` -/
-def «{cd.name}» : ClassDef where
+        (if sms.isEmpty then "" else s!"\n  smethods := [{", ".intercalate sms.toList}]") ++
+        (if cd.again then "\n  again := true" else "")
+      defs := defs.push s!"/-- `{header}`{if cd.again then "（本体の続き）" else ""} -/
+def «{defName}» : ClassDef where
   name := {leanStr cd.name}
   members := [{", ".intercalate mems.toList}]{parentLine}{structLine}
 "
-      stmts := stmts.push s!".classDef «{cd.name}»"
+      stmts := stmts.push s!".classDef «{defName}»"
     | .defn m =>
       unless leanSafeName m.name do throw s!"method name not supported by lean-src: {m.name}"
       if seen.contains m.name then throw s!"method defined twice: {m.name}"
@@ -803,6 +820,7 @@ def heapObjTerm : HeapObj → String
   | .proc lam ps body env => s!"(.proc {lam} {leanList (ps.map String.quote)} ({exprToLean body}) {envTerm env})"
   | .home => ".home"
   | .hash kvs d n => s!"(.hash {leanList (kvs.map fun (k, v) => s!"({valueTermFull k}, {valueTermFull v})")} {valueTermFull d} {n})"
+  | .idHash vs => s!"(.idHash {leanList (vs.map valueTermFull)})"
   | .const x v => s!"(.const {x.quote} {valueTermFull v})"
   | .cls c p => s!"(.cls {c.quote} {p.quote})"
   | .strct c xs => s!"(.strct {c.quote} {leanList (xs.map String.quote)})"

@@ -1688,7 +1688,13 @@ theorem convO_congr {mode : IntMode} {inv inv' : String → List Value → St �
       · rename_i r hr
         simp only [hr] at h
         exact hi _ _ _ h
-      · rfl
+      · rename_i hr
+        simp only [hr] at h
+        split
+        · rename_i hn
+          simp only [hn] at h
+          exact hi _ _ _ h
+        · rfl
   · rfl
 
 theorem convO_eventually {mode : IntMode} {inv : String → List Value → St → Outcome Value}
@@ -1707,7 +1713,13 @@ theorem convO_eventually {mode : IntMode} {inv : String → List Value → St �
       · rename_i r hr
         simp only [hr] at h
         exact hi _ _ _ h
-      · exact Eventually.of fun _ => rfl
+      · rename_i hr
+        simp only [hr] at h
+        split
+        · rename_i hn
+          simp only [hn] at h
+          exact hi _ _ _ h
+        · exact Eventually.of fun _ => rfl
   · exact Eventually.of fun _ => rfl
 
 /-- レシーバつきの呼び出しは、呼び出し先が（fuel 切れでなければ）等しいなら等しい。 -/

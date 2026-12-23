@@ -14,9 +14,10 @@ docs/decisions/2026-12-07-fresh-strings.md。
 namespace SpinelSem
 
 /-- **キーが書き換えできる String の Hash のメソッド**: 番地 `b` の中身が `s` なら、`.str s` をキーにした呼び出しと同じ
-（Ruby の Hash は String のキーを複製して凍結し、中身で比べる）。 -/
+（Ruby の Hash は String のキーを複製して凍結し、中身で比べる）。`compare_by_identity` した Set の表（`HeapObj.idHash`）は要素を
+同一性で比べるので除く（`ha`）。 -/
 theorem hashSendO_ref_key {a b : Nat} {f : String} {r : List Value} {st : St} {s : String}
-    (hs : strGet st.heap b = some s) :
+    (hs : strGet st.heap b = some s) (ha : idHashGetF st.heap a = none) :
     hashSendO a f (.ref "String" b :: r) st = hashSendO a f (.str s :: r) st := by
   have hk : ∀ es, hashKeyIn es (.ref "String" b) = false := fun es => by simp [hashKeyIn, hashKeyLike, hashKeyOk]
   have hs' : ∀ es, hashKeyIn es (.str s) = true := fun es => by
@@ -34,7 +35,7 @@ theorem hashSendO_ref_key {a b : Nat} {f : String} {r : List Value} {st : St} {s
   unfold hashSendO
   split
   · exact core st hs
-  · simp only [frozenSendO, core { st with heap := heapThaw st.heap } (strGet_thaw hs)]
+  · simp only [ha, frozenSendO, core { st with heap := heapThaw st.heap } (strGet_thaw hs)]
 
 /-- 0 ≤ i ≤ 長さ なら i 文字目の前。 -/
 theorem strInsertPos_of_nonneg {n : Nat} {i : Int} (h0 : 0 ≤ i) (h1 : i ≤ n) : strInsertPos n i = some i.toNat := by

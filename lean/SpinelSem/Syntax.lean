@@ -284,6 +284,10 @@ structure ClassDef where
   /-- モジュールの関数 `def self.f`（docs/decisions/2026-12-02-module-comparable.md）。`isModule` のときだけ。
   メソッド表に `M.f` の名前で入り、`M.f(args)` はレシーバなしの呼び出し `call "M.f" args` と同じ -/
   smethods : List MethodDef := []
+  /-- 前に定義したクラスの本体の続きか（docs/decisions/2026-12-23-class-hooks.md）。クラスの本体の途中で動くフック（`inherited`・
+  `included`・`method_added` など）と文は、その時点までの定義だけを見る。`harness/ast.rb` は本体をそこで区切り、`members`・`includes`・
+  `smethods` にはじめから続きまでの全部を書いた定義を、区切りごとに並べる -/
+  again : Bool := false
   deriving Repr, Inhabited
 
 /-- トップレベルの文。Ruby と同じく、`def` は実行された時点でメソッド表に入る。 -/

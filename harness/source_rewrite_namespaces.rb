@@ -65,7 +65,7 @@ module SourceRewrite
   # クラスが値として渡るなら書き換えない。捕まえなかった例外の表示に出るクラスの名前だけは、出した先の名前のまま残る。
   class NamespacePass < Pass
     # 定数を名前で引く・一覧にする・定義の場所を見るもの
-    REFLECTION = /\b(?:const_get|const_set|const_defined\?|constants|const_missing|const_source_location|remove_const|deprecate_constant|private_constant|public_constant|nesting|autoload|class_eval|module_eval|class_exec|module_exec|instance_eval|instance_exec|eval|binding|ObjectSpace|Marshal|subclasses|ancestors|included_modules|instance_method|method|Ractor|refine|set_temporary_name|inherited|backtrace|caller|full_message|detailed_message|warn|YAML|require_relative)(?!\w)/n
+    REFLECTION = /\b(?:const_get|const_set|const_defined\?|constants|const_missing|const_source_location|remove_const|deprecate_constant|private_constant|public_constant|nesting|autoload|class_exec|module_exec|instance_eval|instance_exec|eval|binding|ObjectSpace|Marshal|subclasses|ancestors|included_modules|instance_method|method|Ractor|refine|set_temporary_name|backtrace|caller|full_message|detailed_message|warn|YAML|require_relative)(?!\w)/n
     SHOWN = %i[message inspect to_s name].freeze
     # クラスを引数にとり、名前を見せない組み込みのメソッド
     CLASS_ARGS = %i[is_a? kind_of? instance_of? include extend raise fail == != equal? === < <= > >=].freeze
@@ -81,7 +81,11 @@ module SourceRewrite
     def plan
       containers = @nodes.select { |n| space_node?(n) }
       return unless containers.any? { |n| nested?(n) || n.constant_path.is_a?(Prism::ConstantPathNode) } || @nodes.any? { |n| rooted?(n) || n.is_a?(Prism::ConstantPathWriteNode) }
-      return if code.match?(REFLECTION) || @nodes.grep(Prism::DefNode).any? { |d| HOOKS.include?(d.name) }
+      return if code.match?(REFLECTION)
+      # `class_eval do ... end` の中の定数は、書いた場所からたどる
+      return if @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[class_eval module_eval].include?(n.name) && (n.arguments || !n.block.is_a?(Prism::BlockNode)) }
+      # フックに渡るクラスの名前は、どこに出るかを追わない。出すのがモジュールだけなら、名前は変わらない
+      return if @nodes.grep(Prism::DefNode).any? { |d| HOOKS.include?(d.name) } && containers.any? { |n| n.is_a?(Prism::ClassNode) && (nested?(n) || n.constant_path.is_a?(Prism::ConstantPathNode)) }
 
       # BasicObject を継承したクラスの中では、`::X` と `X` が違う
       return if @src.include?("BasicObject") && @nodes.any? { rooted?(_1) }
@@ -95,8 +99,8 @@ module SourceRewrite
       link
       hoist
       references
-      # レシーバのない `name` などは、クラス自身の名前のことがある
-      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::CallNode) && (n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode)) && SHOWN.include?(n.name) && n.arguments.nil? && !own_name?(n) } && @table.any? { |_, e| e.hoisted && e.kind != :value }
+      # レシーバのない `name` などは、クラス自身の名前のことがある（モジュールだけを出したなら、名前の変わったクラスはない）
+      raise GiveUp if @table.any? { |_, e| e.hoisted && e.kind != :value && !e.node.is_a?(Prism::ModuleNode) } && @nodes.any? { |n| n.is_a?(Prism::CallNode) && (n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode)) && SHOWN.include?(n.name) && n.arguments.nil? && !own_name?(n) }
       containers.each { |n| @edits[n] = -> { container_text(n) } if split?(n) }
       names if @table.any? { |_, e| e.hoisted && e.kind != :value }
     rescue GiveUp
@@ -663,7 +667,7 @@ module SourceRewrite
 
       def plan
         @stmts = @root.statements.body
-        return if @nodes.grep(Prism::DefNode).any? { |d| HOOKS.include?(d.name) }
+        @hooks = @nodes.grep(Prism::DefNode).map(&:name) & HOOKS
 
         first = {}
         @stmts.each_with_index do |s, i|
@@ -691,9 +695,21 @@ module SourceRewrite
         v if v.is_a?(Prism::CallNode) && v.receiver.is_a?(Prism::ConstantReadNode) && { new: :Struct, define: :Data }[v.name] == v.receiver.name && !v.block.is_a?(Prism::BlockArgumentNode)
       end
 
+      # フックを動かさない定義か: 中で何も呼ばない定数の代入と、include・extend を書かず、method_added などを持つファイルでもない
+      # モジュールの定義
+      def hookless?(s)
+        return descendants(s.value).none?(Prism::CallNode) if s.is_a?(Prism::ConstantWriteNode)
+
+        s.is_a?(Prism::ModuleNode) && (@hooks & %i[method_added singleton_method_added const_missing]).empty? &&
+          (s.body.nil? || (s.body.is_a?(Prism::StatementsNode) && s.body.body.all? { |x| x.is_a?(Prism::DefNode) || (x.is_a?(Prism::ConstantWriteNode) && constant?(x.value)) }))
+      end
+
       # i 番目の文の本体を j 番目の文に移す。移せれば true
       def merge(j, i)
         to, from = @stmts[j], @stmts[i]
+        # フックは定義の順に動く。間がフックを動かさないモジュールの定義だけのときに限る
+        return false if @hooks.any? && !@stmts[j..i].all? { |s| hookless?(s) }
+
         target = space?(to) ? to : record(to.value)
         return false if space?(to) && to.class != from.class
         return false if from.is_a?(Prism::ClassNode) && from.superclass && !(to.is_a?(Prism::ClassNode) && to.superclass&.slice == from.superclass.slice)

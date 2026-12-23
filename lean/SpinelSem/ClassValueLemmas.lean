@@ -10,6 +10,7 @@ docs/decisions/2026-12-22-class-values.md。`harness/ast.rb` は `x.class` を `
 - `sameObj_eq`: `equal?` が真なら、意味論の値も等しい
 - `sameObj_ref`: ヒープのオブジェクトは自分自身と `equal?`
 - `dispatchO_same_ref`・`dispatchO_same_ne`: `equal?` の値（同じ番地なら真、書き換えできるオブジェクトの番地が違えば偽）
+- `dispatchO_class_new`: クラスの値の `new` は、そのクラスの initialize を呼ぶ
 - `classCaseEq_class`: `x.class === x` はいつも真
 -/
 
@@ -78,5 +79,25 @@ theorem dispatchO_same_ne {c : String} {a b : Nat} (hc : sameObj?.identRef c = t
 /-- **`x.class === x` は真**（`x.class` が意味論にある値なら）。 -/
 theorem classCaseEq_class {h : Heap} {v : Value} {c : String} (hc : valueClass? h v = some c) : classCaseEq h c v = true := by
   simp [classCaseEq, hc]
+
+/-! ## クラスの値の `new`（docs/decisions/2026-12-23-class-hooks.md） -/
+
+/-- このファイルで定義した、例外クラスでないクラスの名前か（値の `new` が、そのクラスの initialize を呼ぶもの）。 -/
+def newableClass (h : Heap) (c : String) : Bool :=
+  !(reservedClassNames.contains c || (classAncestorsH h c).contains "Exception" || c.toList.contains ':' ||
+    ["Regexp", "MatchData", "Encoding"].contains c)
+
+/-- クラスの値 `k` の `k.new(...)` は、`C.new(...)` と同じく C の initialize を呼ぶ。 -/
+theorem dispatchO_class_new {c : String} (h : newableClass st.heap c = true) (args : List Value) :
+    dispatchO mode inv .nil "%conv" (.str "%class_new" :: classVal c :: args) st = inv (ctorName c) (.obj c [] :: args) st := by
+  have hk : classValOf? (classVal c) = some c := rfl
+  have hu : classNewUser? st.heap (.str "%class_new" :: classVal c :: args) = some (c, args) := by
+    simp only [newableClass, Bool.not_eq_true'] at h
+    simp only [classNewUser?, hk, h, Bool.false_eq_true, ite_false]
+  have ht : convToARecv (.str "%class_new" :: classVal c :: args) = none := by
+    unfold convToARecv; split <;> simp_all
+  have hc : convKind "%class_new" = none := rfl
+  simp only [dispatchO, convO, hc, ht, hu]
+  simp
 
 end SpinelSem

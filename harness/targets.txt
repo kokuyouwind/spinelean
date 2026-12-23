@@ -208,6 +208,7 @@ tests/programs/hash_ewo_slice_memo.rb HashEwoSliceMemo
 tests/programs/hash_ewo_slice_mutate.rb HashEwoSliceMutate
 tests/programs/hash_ewo_two.rb HashEwoTwo
 tests/programs/hash_keep_bang.rb HashKeepBang
+tests/programs/hash_key_memo.rb HashKeyMemo
 tests/programs/hash_map_delete.rb HashMapDelete
 tests/programs/hash_one_param_block.rb HashOneParamBlock
 tests/programs/hash_settings.rb HashSettings
@@ -320,6 +321,7 @@ tests/programs/safe_nav.rb SafeNav
 tests/programs/score_card.rb ScoreCard
 tests/programs/score_pairs.rb ScorePairs
 tests/programs/search_break.rb SearchBreak
+tests/programs/shape_registry.rb ShapeRegistry
 tests/programs/show_table.rb ShowTable
 tests/programs/sieve.rb Sieve
 tests/programs/slice_cons_raise.rb SliceConsRaise
