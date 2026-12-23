@@ -1,0 +1,85 @@
+# frozen_string_literal: true
+
+# harness/source_rewrite.rb の書き換えの前後が、CRuby で同じに動くかを確かめる（docs/decisions/2026-12-23-source-rewrite.md）。
+#
+#   $CRUBY harness/source_rewrite_check.rb [-j N] [--sample N] [FILE.rb ...]
+#
+# ファイルを渡さなければ、tests/programs と、Spinel のテスト（$SPINEL の2つ上の test/）を読み、書き換えで文面が変わるものを全部、
+# 前と後の両方を CRuby で動かして、stdout・終了ステータス・例外のクラスとメッセージを比べる。前を2回動かして結果が変わるもの
+# （時刻や乱数を使うもの）と、時間切れになるものは数えない。--sample N は N 本に1本だけ動かす。
+
+require "optparse"
+require "etc"
+require "open3"
+require "tmpdir"
+Encoding.default_external = Encoding::UTF_8
+require_relative "source_rewrite"
+
+ROOT_DIR = File.expand_path("..", __dir__)
+RUBY = ENV["CRUBY"] || RbConfig.ruby
+
+opts = { jobs: Etc.nprocessors, sample: 1 }
+OptionParser.new do |o|
+  o.on("-j N", Integer) { opts[:jobs] = _1 }
+  o.on("--sample N", Integer) { opts[:sample] = _1 }
+end.parse!
+
+files = ARGV.dup
+if files.empty?
+  dirs = [File.join(ROOT_DIR, "tests/programs")]
+  dirs << File.join(File.dirname(File.dirname(ENV["SPINEL"])), "test") if ENV["SPINEL"]
+  files = dirs.flat_map { Dir[File.join(_1, "*.rb")].sort }
+end
+
+def run(dir, path, src)
+  # 例外のメッセージの中のパスが前後で変わらないように、同じ名前のファイルに置く
+  sub = Dir.mktmpdir(nil, dir)
+  file = File.join(sub, File.basename(path))
+  File.write(file, src)
+  out, err, st = Open3.capture3({ "RUBYOPT" => nil }, "timeout", "-k", "1", "10", RUBY, "-W0", File.basename(path), chdir: sub, stdin_data: "", binmode: true)
+  return nil if [124, 137].include?(st.exitstatus)
+
+  [out, st.exitstatus || st.termsig, err.lines.first.to_s.sub(/\A[^ ]*:\d+:in '[^']*': /, "")]
+end
+
+# 1本を調べて、[書き換えたか, 動かしたか, 比べられないか, 違いの説明] を返す
+def check(dir, f, skip)
+  src = File.read(f)
+  return [false, false, false, nil] unless src.valid_encoding?
+
+  new = SourceRewrite.apply(src)
+  return [false, false, false, nil] if new == src
+  return [true, false, false, nil] if skip
+
+  a = run(dir, f, src)
+  b = run(dir, f, new)
+  return [true, true, false, nil] if a && a == b
+  return [true, true, true, nil] if a.nil? || a != run(dir, f, src)
+
+  al, bl = [a, b].map { |x| x.nil? ? ["（時間切れ）"] : x[0].lines + ["exit #{x[1]}", x[2]] }
+  i = (0...[al.size, bl.size].max).find { al[_1] != bl[_1] }
+  [true, true, false, "違う: #{f}\n  例外: #{b && b[2]}  前: #{al[i].inspect}\n  後: #{bl[i].inspect}"]
+end
+
+results = Dir.mktmpdir("source-rewrite") do |dir|
+  pipes = Array.new(opts[:jobs]) do |i|
+    r, w = IO.pipe
+    fork do
+      r.close
+      out = files.each_with_index.filter_map { |f, j| check(dir, f, (j / opts[:jobs]) % opts[:sample] != 0) if j % opts[:jobs] == i }
+      w.write(Marshal.dump(out))
+      w.close
+      exit!(0)
+    end
+    w.close
+    r.binmode
+  end
+  pipes.map { |r| Thread.new { r.read } }.map { Marshal.load(_1.value) }.tap { Process.waitall }.flatten(1)
+end
+abort "source-rewrite-check: #{files.size} 本のうち #{results.size} 本しか調べられませんでした" unless results.size == files.size
+bad = results.filter_map { _1[3] }
+puts bad
+changed, total, skipped = (0..2).map { |k| results.count { _1[k] } }
+failed = !bad.empty?
+puts "source-rewrite-check: #{files.size} 本のうち書き換えたもの #{changed} 本、動かした #{total} 本、比べられない #{skipped} 本#{failed ? "、違うものあり" : "、全部同じ"}"
+exit 1 if failed

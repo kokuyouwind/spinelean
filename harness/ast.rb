@@ -10,6 +10,7 @@ require "json"
 require_relative "core_methods"
 require_relative "fresh_strings"
 require_relative "ast_pattern"
+require_relative "source_rewrite"
 
 module SpinelAst
   class Unsupported < StandardError; end
@@ -316,6 +317,13 @@ module SpinelAst
   def program(source, path = "(source)")
     @problems = nil
     read_program(source, path)
+  rescue Unsupported
+    # docs/decisions/2026-12-23-source-rewrite.md: そのまま読めないときだけ、意味論の AST に直接の形がない書き方を、
+    # 同じに動く Ruby に書き換えて読み直す
+    rewritten = SourceRewrite.apply(source)
+    raise if rewritten == source
+
+    read_program(rewritten, path)
   end
 
   # spinelean で読めないところを全部集める。トップレベルの文・クラスのメンバー・文の並びの文ごとに読み、
@@ -323,7 +331,7 @@ module SpinelAst
   def problems(source, path = "(source)")
     @problems = []
     begin
-      read_program(source, path)
+      read_program(SourceRewrite.apply(source), path)
     rescue Unsupported => e
       @problems << e.message
     end

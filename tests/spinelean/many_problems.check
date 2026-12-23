@@ -1,10 +1,7 @@
-spinelean: tests/spinelean/many_problems.rb は spinelean の Ruby の外です（4 か所）
+spinelean: tests/spinelean/many_problems.rb は spinelean の Ruby の外です（3 か所）
   6 行目: `A::B` の形の定数（`File::SEPARATOR` など。Float の定数と `Math::PI`・`Math::E` は書けます）は、モジュール・クラス `M` の本体で代入した定数の `M::K` だけ書けます
        6 | LIMIT = File::SEPARATOR
          → トップレベルに `LIMIT = 10` のように代入した定数か、モジュール・クラスの本体で代入した定数を使ってください
-  19 行目: `*` を使う多重代入（`a, *rest = xs`）はまだありません
-      19 |   first, *rest = [a, b]
-         → `xs[0]` のような添字で1つずつ取り出してください
   21 行目: 左辺に変数でないもの（`xs[i]`・`obj.x`・`(a, b)`）を書く多重代入はまだありません
       21 |   xs[0], xs[1] = xs[1], xs[0]
          → 一時変数を使って1つずつ代入してください（`t = xs[i]`、`xs[i] = xs[j]`、`xs[j] = t`）

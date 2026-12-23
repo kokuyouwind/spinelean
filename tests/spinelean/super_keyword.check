@@ -1,5 +1,6 @@
-spinelean: tests/spinelean/super_keyword.rb は spinelean の Ruby の外です（1 か所）
-  10 行目: argument Prism::KeywordHashNode
-      10 |     super(k: 2)
-  spinelean の Ruby で書けるものと書き換え方は docs/spinelean-getting-started.md（入門）と、対応状況の一覧 docs/coverage/features.md を見てください
-exit=1
+spinelean: tests/spinelean/super_keyword.rb は spinelean で読めます
+  メソッド: (なし)
+  クラス: Base, Child
+  意味論（CRuby モード）: 定まる（正常に終わる。出力 1 行）
+  意味論（Spinel モード）: 定まる（正常に終わる。出力 1 行）
+exit=0
