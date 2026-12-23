@@ -31,8 +31,10 @@ require_relative "fresh_strings"
 #   RestPass       ブロックを受け取る `def f(*r)` と、`*r` の後ろの必須の引数（source_rewrite_splat.rb）
 #   SplatPass      呼び出しの引数の `*xs`（source_rewrite_splat.rb）
 #   BlockPass      受け取った `&b` を組み込みのメソッドに渡す形（同上）
+#   ExplicitBlockPass クラスの関数の `&b` を、Proc を渡すふつうの引数に（source_rewrite_params.rb）
 #   OperatorPass   クラスが定義する演算子と to_s（source_rewrite_operators.rb）
 #   KeywordPass    メソッドのキーワード引数
+#   PostPass       呼ぶ側が決まらない def の、後ろの必須の引数と、分解する引数（source_rewrite_params.rb）
 #
 # どれも、書き換えて同じに動くと文面から言い切れるときだけ書き換える。言い切れなければそのまま残し、あとで harness/ast.rb が
 # 読めない書き方として断る。変換は証明の外（信頼する基盤）なので、前後を CRuby で動かして比べる（harness/source_rewrite_check.rb）。
@@ -299,6 +301,21 @@ module SourceRewrite
 
     # ファイルの中で継承されているクラスか（されていれば、self のクラスは決まらない）
     def inherited?(name) = @nodes.any? { |k| k.is_a?(Prism::ClassNode) && k.superclass.respond_to?(:name) && k.superclass.name == name }
+
+    # 引数の並びを list にし、本体の前に文 pre を置いた def
+    def rebuilt_def(d, list, pre)
+      p = d.parameters
+      head_end = (d.lparen_loc || p.location).start_offset
+      after = (d.rparen_loc || p.location).end_offset
+      gap = "\n" * @src.byteslice(head_end, after - head_end).count("\n")
+      head = @src.byteslice(d.location.start_offset, head_end - d.location.start_offset).rstrip + "(#{list.join(", ")}#{gap})".b
+      tail = render(after, d.location.end_offset, [d.body].compact)
+      return head + tail if pre.empty?
+      return head + "; #{pre.join("; ")}; ".b + tail unless d.equal_loc
+
+      body = render(d.body.location.start_offset, d.location.end_offset, [d.body])
+      head + " = (#{pre.join("; ")}; ".b + body + ")".b
+    end
 
     def heredocs_in?(n) = descendants(n).any? { heredoc?(_1) }
 
@@ -1199,17 +1216,7 @@ module SourceRewrite
       p = d.parameters
       list = p.requireds.map { text(_1) } + sig.kws.map { _1[0].to_s } + [sig.kwrest&.to_s].compact +
              p.optionals.map { text(_1) } + [p.rest, p.block].compact.map { text(_1) }
-      pre = sig.kws.filter_map { |name, _, dv| "#{name} = #{text(dv)} if #{UNSET} == #{name}" if dv && !constant?(dv) }
-      head_end = (d.lparen_loc || p.location).start_offset
-      after = (d.rparen_loc || p.location).end_offset
-      gap = "\n" * @src.byteslice(head_end, after - head_end).count("\n")
-      head = @src.byteslice(d.location.start_offset, head_end - d.location.start_offset).rstrip + "(#{list.join(", ")}#{gap})".b
-      tail = render(after, d.location.end_offset, [d.body].compact)
-      return head + tail if pre.empty?
-      return head + "; #{pre.join("; ")}; ".b + tail unless d.equal_loc
-
-      body = render(d.body.location.start_offset, d.location.end_offset, [d.body])
-      head + " = (#{pre.join("; ")}; ".b + body + ")".b
+      rebuilt_def(d, list, sig.kws.filter_map { |name, _, dv| "#{name} = #{text(dv)} if #{UNSET} == #{name}" if dv && !constant?(dv) })
     end
 
     # キーワード引数のない def への `f(k: v)`: 組が1つでもあれば Hash が1つ渡る
@@ -1248,9 +1255,10 @@ require_relative "source_rewrite_modules"
 require_relative "source_rewrite_core"
 require_relative "source_rewrite_splat"
 require_relative "source_rewrite_procs"
+require_relative "source_rewrite_params"
 
 module SourceRewrite
-  PASSES = [LibraryPass, InputPass, HookPass, NamespacePass, ReopenPass, AccessorPass, ParameterPass, YieldCallPass, BlockLocalPass, ProcPass, CorePass, StatementPass, YieldPass, ModulePass, SelfStatePass, CallPass, CasePass, OperandPass, RestPass, SplatPass, BlockPass, OperatorPass, KeywordPass, RestPass].freeze
+  PASSES = [LibraryPass, InputPass, HookPass, NamespacePass, ReopenPass, AccessorPass, ParameterPass, YieldCallPass, BlockLocalPass, ProcPass, CorePass, StatementPass, YieldPass, ModulePass, SelfStatePass, CallPass, CasePass, OperandPass, RestPass, SplatPass, BlockPass, ExplicitBlockPass, OperatorPass, KeywordPass, RestPass, PostPass].freeze
 end
 
 if $PROGRAM_NAME == __FILE__
