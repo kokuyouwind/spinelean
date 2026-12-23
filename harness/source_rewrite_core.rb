@@ -306,11 +306,25 @@ module SourceRewrite
     def nameable?
       return @nameable unless @nameable.nil?
 
-      @nameable = code.match?(/\b(?:to_sym|intern|gets|ARGV|ENV|read|readlines?|succ|next|sub|gsub|tr|chr|pack|name)(?!\w)/n) ||
+      @nameable = code.match?(/\.(?:to_sym|intern|succ|next|sub!?|gsub!?|tr|chr|pack|name|join|concat|slice|split|downcase|upcase|chomp|strip|read|instance_variables)(?!\w)|\b(?:gets|readlines?|ARGV|ENV|format|sprintf)\b/n) ||
                   @nodes.any? do |n|
-                    n.is_a?(Prism::InterpolatedSymbolNode) || n.is_a?(Prism::InterpolatedStringNode) ||
-                      ((n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode)) && @groups.keys.any? { |k| n.unescaped.b.include?(k.to_s) } && !visibility?(n) && !@parent[n].is_a?(Prism::BlockArgumentNode))
+                    case n
+                    when Prism::InterpolatedSymbolNode, Prism::InterpolatedStringNode then sent?(n)
+                    when Prism::SymbolNode, Prism::StringNode
+                      up = @parent[n]
+                      up = @parent[up] if up.is_a?(Prism::ArgumentsNode)
+                      next false if visibility?(n) || up.is_a?(Prism::BlockArgumentNode) || asks?(up)
+
+                      @groups.key?(n.unescaped.b.to_sym) || (up.is_a?(Prism::CallNode) && %i[+ << * %].include?(up.name))
+                    end
                   end
+    end
+
+    # 組み立てた文字列が、送る名前になりうるか。出力するだけのものはならない
+    def sent?(n)
+      up = @parent[n]
+      up = @parent[up] while up.is_a?(Prism::ArgumentsNode) || up.is_a?(Prism::ParenthesesNode) || up.is_a?(Prism::StatementsNode)
+      !(up.is_a?(Prism::CallNode) && up.receiver.nil? && %i[puts print p raise].include?(up.name))
     end
 
     # `x.respond_to?(:f)` か
