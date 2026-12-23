@@ -153,6 +153,9 @@ variable {a : Nat} {f : String} {vs : List Value} {st : St} {es : List (Value ×
 
 theorem hashGet_frozen {h : Heap} (hf : h[a]? = some (.frozen (.hash es d n) b)) : hashGet h a = none := by simp [hashGet, hf]
 
+theorem idHashGetF_frozen {h : Heap} (hf : h[a]? = some (.frozen (.hash es d n) b)) : idHashGetF h a = none := by
+  simp [idHashGetF, hf]
+
 theorem hashGet_thaw {h : Heap} (hf : h[a]? = some (.frozen (.hash es d n) b)) : hashGet (heapThaw h) a = some (es, d, n) := by
   simp [hashGet, heapThaw_getElem?, hf, HeapObj.thaw]
 
@@ -160,8 +163,7 @@ theorem hashGet_thaw {h : Heap} (hf : h[a]? = some (.frozen (.hash es d n) b)) :
 theorem hashSendO_frozen_keeps (hf : st.heap[a]? = some (.frozen (.hash es d n) b)) :
     (hashSendO a f vs st).2.heap[a]? = some (.frozen (.hash es d n) b) := by
   unfold hashSendO
-  rw [hashGet_frozen hf]
-  dsimp only
+  simp only [hashGet_frozen hf, idHashGetF_frozen hf]
   rw [frozenSendO_keeps hf, hf]
   intro h hs
   rw [hashGet_thaw hf] at hs
@@ -174,7 +176,7 @@ theorem hashSendO_frozen_keeps (hf : st.heap[a]? = some (.frozen (.hash es d n) 
 theorem hashSendO_frozen_mut (hf : st.heap[a]? = some (.frozen (.hash es d n) b)) (hm : hashMutNames.contains f = true) :
     ∃ e, hashSendO a f vs st = (.error e, st) := by
   unfold hashSendO
-  rw [hashGet_frozen hf]
+  simp only [hashGet_frozen hf, idHashGetF_frozen hf]
   exact frozenSendO_mut hm
 
 end Hash

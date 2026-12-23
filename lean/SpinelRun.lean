@@ -803,6 +803,7 @@ def heapObjTerm : HeapObj → String
   | .proc lam ps body env => s!"(.proc {lam} {leanList (ps.map String.quote)} ({exprToLean body}) {envTerm env})"
   | .home => ".home"
   | .hash kvs d n => s!"(.hash {leanList (kvs.map fun (k, v) => s!"({valueTermFull k}, {valueTermFull v})")} {valueTermFull d} {n})"
+  | .idHash vs => s!"(.idHash {leanList (vs.map valueTermFull)})"
   | .const x v => s!"(.const {x.quote} {valueTermFull v})"
   | .cls c p => s!"(.cls {c.quote} {p.quote})"
   | .strct c xs => s!"(.strct {c.quote} {leanList (xs.map String.quote)})"

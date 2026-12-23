@@ -13709,6 +13709,7 @@ def HeapObj.same : HeapObj → HeapObj → Bool
   | .arr a, .arr b => decide (a = b)
   | .cell a, .cell b => decide (a = b)
   | .hash a d n, .hash b e k => decide (a = b) && decide (d = e) && n == k
+  | .idHash a, .idHash b => decide (a = b)
   | .strBuf a, .strBuf b => a == b
   | .strLock a, .strLock b => a == b
   | .const a v, .const b w => a == b && decide (v = w)

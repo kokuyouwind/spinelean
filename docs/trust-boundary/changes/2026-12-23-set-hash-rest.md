@@ -2,6 +2,16 @@
 
 docs/decisions/2026-12-23-set-hash-rest.md
 
+## 補題と定理
+
+- `lean/SpinelSem/HashKeyLemmas.lean`: Hash をキーにした表を、キーから値への対応として読む `KeyMemo`。`h[k]` は対応の値
+  （`hashSendO_get_hash`）、`h.store(k, v)` は対応の更新 `memoSet`（`hashSendO_store_hash`）。`memoSet` は、入れたキーには入れた値を、
+  ほかのキーには前の値を返す（`lookup_memoSet`・`lookup_memoSet_ne`）
+- `lean/SpinelSem/Specs/HashKeyMemo.lean`: 座標の Hash `{x: x, y: y}` をキーにした覚え書き `remember` の仕様（`remember_call`）。
+  `{x: x, y: y}` で入れた値が、別に作った、組の順も違う `{y: y, x: x}` で引ける。全体の出力は `program_output`
+- `FrozenLemmas` の `hashSendO_frozen_keeps`・`hashSendO_frozen_mut` は、`hashSendO` が `idHashGetF` を先に見るようになったので証明だけ
+  直した（`idHashGetF_frozen`）。`HeapObj.same`（ソートのブロックが何も変えないかの検査）に `idHash` を足した
+
 ## 主張の変更
 
 凍結した主張も、既存の補題の主張も変えていない。
