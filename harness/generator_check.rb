@@ -49,6 +49,16 @@ class GeneratorProgram
   HEAD = <<~RUBY
     def shout(v) = v.to_s + "!"
   RUBY
+  DRAIN = <<~RUBY
+    def drain(e)
+      out = []
+      loop do
+        out << e.next
+        break if out.size > 4
+      end
+      out
+    end
+  RUBY
   VALUES = ["1", "2", ":s", "nil", "\"t\"", "[7, 8]", "n", "n + 1", "xs", "xs[0]", "shout(n)", "[n, 3]"].freeze
   ONE = ["to_a", "first", "first(2)", "take(2)", "count", "include?(2)", "map { |v| [v] }", "each { |v| p v }", "select { |v| v }", "reject { |v| v }",
          "each_with_index { |v, i| p [i, v] }", "with_index(1).to_a", "each_with_index.map { |v, i| [i, v] }", "each_slice(2).to_a", "each_cons(2).to_a",
@@ -64,7 +74,10 @@ class GeneratorProgram
   def initialize(rng) = @rng = rng
 
   # 1本に1つだけ作る。書き換えるかどうかは、ファイル全体の使い方で決まる
-  def source = HEAD + (chance(0.25) ? member : method)
+  def source
+    text = chance(0.25) ? member : method
+    HEAD + (text.include?("drain(") ? DRAIN : "") + text
+  end
 
   private
 
@@ -104,7 +117,10 @@ class GeneratorProgram
   end
 
   def uses(form, pure, endless)
-    return Array.new(@rng.rand(2..5)) { tried("e.#{pick(endless ? NEXT - ["zip(e).first(2)"] : NEXT)}") } if pure
+    if pure
+      calls = Array.new(@rng.rand(2..5)) { tried("e.#{pick(endless ? NEXT - ["zip(e).first(2)"] : NEXT)}") }
+      return chance(0.3) ? [*calls, tried("drain(e)")] : calls
+    end
 
     list = endless ? ENDLESS : { one: ONE, two: TWO, mixed: TWO }[form]
     Array.new(@rng.rand(1..3)) { tried("e.#{pick(list)}") }

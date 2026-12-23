@@ -308,7 +308,7 @@ module SourceRewrite
       end
     end
 
-    # その名前の変数の値が、ほかの変数やオブジェクトに入らないか（受け手にするか、表示するだけ）
+    # その名前の変数の値が、ほかの変数やオブジェクトに入らないか（受け手にするか、表示するか、メソッドの終わりに返すだけ）
     def private_value?(name, except: nil)
       @nodes.all? do |n|
         next true if n.equal?(except)
@@ -317,8 +317,16 @@ module SourceRewrite
         next false unless n.is_a?(Prism::LocalVariableReadNode)
 
         up = @parent[n]
-        (up.is_a?(Prism::CallNode) && up.receiver.equal?(n)) || (up.is_a?(Prism::ArgumentsNode) && %i[p puts print].include?(@parent[up].name)) || up.is_a?(Prism::EmbeddedStatementsNode)
+        (up.is_a?(Prism::CallNode) && up.receiver.equal?(n)) || (up.is_a?(Prism::ArgumentsNode) && %i[p puts print].include?(@parent[up].name)) || up.is_a?(Prism::EmbeddedStatementsNode) || returned_last?(n)
       end
+    end
+
+    # 読み n が、メソッドの最後の文か。返した後は、その変数からは変えられない（Proc が覚えていなければ）
+    def returned_last?(n)
+      up = @parent[n]
+      return false unless up.is_a?(Prism::StatementsNode) && up.body.last.equal?(n) && (d = @parent[up]).is_a?(Prism::DefNode)
+
+      descendants(d).none? { |x| (x.is_a?(Prism::LambdaNode) || (x.is_a?(Prism::CallNode) && PROCS.include?(x.name))) && descendants(x).any? { |r| r.is_a?(Prism::LocalVariableReadNode) && r.name == n.name } }
     end
 
     # --- y の使い方 ---

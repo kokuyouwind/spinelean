@@ -4150,7 +4150,7 @@ module SpinelAst
         return { t: "send", recv: { t: "nil" }, name: (name == "at" ? "%time_at" : "%time_utc"), args: args }
       end
       raise Unsupported, "constant method #{node.receiver.name}.#{name} (#{loc(node)})" unless name == "new"
-      # 意味論の Enumerator は組み込みのメソッドがブロックなしで作るものだけ（`Enumerator.new { |y| ... }` は読まない）
+      # `Enumerator.new { |y| ... }` は、harness/source_rewrite_generators.rb が書き換えた形だけを読む（書き換えられないものは、ここに来る）
       raise Unsupported, "Enumerator.new (#{loc(node)})" if node.receiver.name == :Enumerator
       raise Unsupported, "Struct.new outside a top-level constant or a class definition (#{loc(node)})" if node.receiver.name == :Struct
       raise Unsupported, "#{node.receiver.name}.new on a module (#{loc(node)})" if @module_defs.key?(node.receiver.name.to_s)
