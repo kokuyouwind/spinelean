@@ -73,8 +73,11 @@ module SourceRewrite
       return if calls.any? { argf?(_1) && _1.name == :each_line } && calls.any? { argf?(_1) && _1.name == :read }
 
       @fresh = frozen_seen? || strings_mutated?
-      calls.each { |c| @edits[c] = -> { read_text(c) } }
-      stdin_defs(calls)
+      pieces, lines = calls.partition { piece?(_1) }
+      @bytes = pieces.any? { %i[bytes byte].include?(unit(_1)) }
+      calls.each { |c| @edits[c] = pieces.include?(c) ? -> { piece_text(c) } : -> { read_text(c) } }
+      stdin_defs(lines)
+      piece_defs(pieces)
     end
 
     def input_objects
@@ -101,6 +104,7 @@ module SourceRewrite
 
     def readable?(c)
       return false if c.safe_navigation?
+      return piece_readable?(c) if piece?(c)
       return false unless (c.receiver.nil? ? LINE_CALLS : argf?(c) ? ARGF_CALLS : IO_CALLS).include?(c.name)
       return c.block.is_a?(Prism::BlockNode) && chomp_arg?(c, argf: !argf?(c)) && unused_value?(c) if c.name == :each_line
 
@@ -139,18 +143,39 @@ module SourceRewrite
 
     def stdin_defs(calls)
       names = calls.map(&:name)
-      fresh = '+"#{s}"' # 新しい String
-      line = "def __sr_gets#{@fresh ? "; s = __sr_stdin.shift; s.nil? ? nil : #{fresh}; end" : " = __sr_stdin.shift"}"
-      @defs << line if names.any? { %i[gets readline each_line].include?(_1) }
+      @defs.concat(gets_defs) if names.any? { %i[gets readline each_line].include?(_1) || (@bytes && _1 == :readlines) }
       @defs << 'def __sr_readline = __sr_gets || raise(EOFError, "end of file reached")' if names.include?(:readline)
-      @defs << "def __sr_readlines; a = __sr_stdin.#{@fresh ? "map { |s| #{fresh} }" : "dup"}; __sr_stdin.clear; a; end" if names.include?(:readlines)
-      @defs << "def __sr_read; s = __sr_stdin.join; __sr_stdin.clear; #{@fresh ? fresh : "s"}; end" if names.include?(:read)
-      @defs << 'def __sr_chomp(s) = !s.nil? && s.end_with?("\n") ? s.chomp : s' if calls.any? { chomp?(_1) }
+      @defs << readlines_def if names.include?(:readlines)
+      @defs.concat(read_defs) if names.include?(:read)
+      @defs << CHOMP if calls.any? { chomp?(_1) }
       calls.select { _1.name == :each_line }.each do |c|
         gets = argf?(c) ? "(ARGV.empty? ? __sr_gets : #{FILES})" : "__sr_gets"
         value = chomp?(c) ? "__sr_chomp(s)" : "s"
         @defs << "def __sr_#{"argf_" if argf?(c)}each_line#{"_chomp" if chomp?(c)}; while (s = #{gets}); yield #{value}; end; end"
       end
+    end
+
+    # 新しい String
+    FRESH = '+"#{s}"'
+    CHOMP = 'def __sr_chomp(s) = !s.nil? && s.end_with?("\n") ? s.chomp : s'
+
+    # 次の行（文字の途中まで読みうるファイルでは、読み始めた行の残り）を読む
+    def gets_defs
+      return [*take_defs, "def __sr_gets = #{fresh("__sr_take")}"] if @bytes
+
+      ["def __sr_gets#{@fresh ? "; s = __sr_stdin.shift; s.nil? ? nil : #{FRESH}; end" : " = __sr_stdin.shift"}"]
+    end
+
+    def readlines_def
+      return "def __sr_readlines; a = []; while (s = __sr_gets); a << s; end; a; end" if @bytes
+
+      "def __sr_readlines; a = __sr_stdin.#{@fresh ? "map { |s| #{FRESH} }" : "dup"}; __sr_stdin.clear; a; end"
+    end
+
+    def read_defs
+      return [*take_defs, "def __sr_read; i = $__sr_pos; $__sr_pos = 0; s = __sr_stdin.join; __sr_stdin.clear; #{fresh("i == 0 ? s : __sr_slice(s, i, s.bytesize - i)")}; end"] if @bytes
+
+      ["def __sr_read; s = __sr_stdin.join; __sr_stdin.clear; #{@fresh ? FRESH : "s"}; end"]
     end
 
     # 読んだ行を書き換えるか、同じオブジェクトかを調べるファイルでは、行ごとに新しい String を作る。

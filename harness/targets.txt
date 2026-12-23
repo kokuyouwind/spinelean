@@ -334,9 +334,11 @@ tests/programs/slice_raise_rotate.rb SliceRaise
 tests/programs/slice_wi_rev_each.rb SliceWiRevEach
 tests/programs/slice_wi_rev_src.rb SliceWiRevSrc
 tests/programs/sort_block_stable.rb SortBlockStable
+tests/programs/splat_clamp.rb SplatClamp
 tests/programs/stack.rb Stack
 tests/programs/stats.rb Stats
 tests/programs/stdin_strip_comments.rb StdinStripComments input
+tests/programs/stdin_strip_cr.rb StdinStripCr input
 tests/programs/str_sym_compare.rb StrSymCompare
 tests/programs/string_block_specs.rb StringBlockSpecs
 tests/programs/string_edits.rb StringEdits

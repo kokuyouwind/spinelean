@@ -247,13 +247,28 @@ module SourceRewrite
       @nodes.each do |n|
         case n
         when Prism::CallNode
-          next if library?(n)
+          next if library?(n) || (n.name == :=== && fixed_pattern?(n.receiver))
 
           raise GiveUp if EQUALITY.include?(n.name) || (EQUALITY_ARG.include?(n.name) && n.arguments)
         when Prism::WhenNode
-          raise GiveUp unless n.conditions.all? { |c| literal?(c) || c.is_a?(Prism::ConstantReadNode) || c.is_a?(Prism::RangeNode) || c.is_a?(Prism::RegularExpressionNode) }
+          # 数のパターンは CasePass が `==` に直している。残っていれば、`obj == 2` を呼ぶのに文面に出ない
+          raise GiveUp if n.conditions.any? { |c| number?(c) } && !@parent[n].predicate.nil?
+          raise GiveUp unless n.conditions.all? { |c| literal?(c) || c.is_a?(Prism::ConstantReadNode) || fixed_pattern?(c) }
         when Prism::CaseMatchNode, Prism::MatchPredicateNode, Prism::MatchRequiredNode then raise GiveUp
         end
+      end
+    end
+
+    def number?(n) = n.is_a?(Prism::IntegerNode) || n.is_a?(Prism::FloatNode)
+
+    # `===` が `==` を呼ばない受け手とパターン（CasePass が書く形では、範囲と正規表現に括弧がつく）。文字列の範囲は、比べる相手の
+    # `<=>` を呼び、Object#<=> が `==` を呼ぶ
+    def fixed_pattern?(r)
+      r = r.body.body[0] if r.is_a?(Prism::ParenthesesNode) && r.body.is_a?(Prism::StatementsNode) && r.body.body.size == 1
+      case r
+      when Prism::RangeNode then [r.left, r.right].compact.all? { number?(_1) }
+      when Prism::RegularExpressionNode then true
+      else module_constant?(r)
       end
     end
 

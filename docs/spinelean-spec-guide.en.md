@@ -197,7 +197,7 @@ Examples: `Specs/StdinStripComments.lean` (standard input) and `Specs/EnvGreetin
 - `program_output_input`: the output of the whole program for any input. Step over the statement that sets the lines with `denote_strsSet_seq`, and the one that sets the environment variables with `denote_envSet_seq`. For `ENV["A"]`, `ENV.key?("A")`, and `ENV.fetch("A", v)`, use `denote_const_hash` and then `env_get_run`, `env_key_run`, or `env_fetch_run` (`lean/SpinelSem/InputLemmas.lean`).
 - `input_ok_examples`: a run without input, and the inputs on the `# input: {"stdin": "a\n", "env": {"A": "1"}}` lines at the top of the Ruby file, satisfy the assumption.
 
-In the generated code, `gets` is `shift` on `STDIN`, the array of lines not read yet. Prove the specification of `while (line = gets)` by induction on the remaining lines (`Specs/StdinStripComments.lean`).
+In the generated code, `gets` is `shift` on `STDIN`, the array of lines not read yet. Prove the specification of `while (line = gets)` by induction on the remaining lines (`Specs/StdinStripComments.lean`). Prove the specification of `while (c = $stdin.getc)` by induction on the remaining characters (`Specs/StdinStripCr.lean`).
 
 ## 5. When the scaffold cannot be generated
 
