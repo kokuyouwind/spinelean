@@ -8,7 +8,7 @@
 
 - `advance_meter`: `advance(target, n)`（本体は `target.update(step: n)`）は、target が `Meter` なら `@total` を n だけ増やし、増やした後の値を返す。
   Spinel モードでは、足した値が int64 に収まること。
-- `advance_hash`: target が Hash なら、`:step` を n にして target を返す。each の途中でなく、キーに配列などのオブジェクトと NaN がないこと。
+- `advance_hash`: target が Hash なら、`:step` を n にして target を返す。each の途中でなく、キーが数（NaN を除く）・文字列・Symbol などであること。
 - `step_lookup`: その Hash を引くと、`:step` は n、ほかのキーは元のまま。
 - `update_run`: `Meter#update` の値と、書き換える場所。
 - `program_output`: ファイル全体の出力。

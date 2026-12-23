@@ -77,21 +77,34 @@ theorem advance_meter (k r : Nat) (fs : List (String × Value)) (t n : Int) (c :
   rfl
 
 /-- Hash への `update` は組み込みのメソッド。 -/
-theorem dispatch_hash_update (call : Callee) (a : Nat) (vs : List Value) (c : Ctx) (st : St) :
+theorem dispatch_hash_update (call : Callee) (a : Nat) (vs : List Value) [hk : PlainKeyArg vs] (c : Ctx) (st : St) :
     dispatch call (.ref "Hash" a) "update" vs c st = hashSendO a "update" vs st := by
-  simp [dispatch, dispatchO, enumFallback, builtinEnumPlainNames]
+  simp [dispatch, dispatchO, enumFallback, builtinEnumPlainNames, hk.ok, -ownKeyArg]
 
 /-- `advance` の後の Hash を引くと、`:step` は n、ほかのキーは元のまま。 -/
 theorem step_lookup (es : List (Value × Value)) (n : Int) (j : Value) :
     hashLookup (hashInsert es (.sym "step") (.int n)) j = if keyNorm j = .sym "step" then some (.int n) else hashLookup es j := by
   rw [hashLookup_hashInsert]; rfl
 
+/-- キーにできる値（数・文字列・Symbol など）は、中身や `hash` で比べるキーではない。 -/
+theorem formKey_of_ok (h : Heap) {v : Value} (hv : hashKeyOk v = true) : formKey h v = false := by
+  unfold hashKeyOk at hv
+  split at hv <;> first | rfl | simp_all
+
+theorem isNaNKey_of_ok {v : Value} (hv : hashKeyOk v = true) : isNaNKey v = false := by
+  cases v <;> try rfl
+  rename_i f
+  simp only [hashKeyOk, floatKeyOk] at hv
+  simp only [isNaNKey]
+  split at hv <;> simp_all
+
 /-- **`advance(target, n)`、target が Hash のとき**: `target` の `:step` を n にして（なければ末尾に足して）、`target` そのものを返す。
-ほかのオブジェクト、出力、ローカル変数は変わらない。each の途中でなく、キーに配列などのオブジェクトと NaN がない Hash について。 -/
+ほかのオブジェクト、出力、ローカル変数は変わらない。each の途中でなく、キーが数・文字列・Symbol など（NaN を除く）の Hash について。 -/
 theorem advance_hash (k a : Nat) (es : List (Value × Value)) (d : Value) (n : Int) (c : Ctx) (st : St)
-    (ha : hashGet st.heap a = some (es, d, 0)) (hr : ∀ p ∈ es, refKey p.1 = false) (hn : hasNaNKey es = false) :
+    (ha : hashGet st.heap a = some (es, d, 0)) (hr : ∀ p ∈ es, hashKeyOk p.1 = true) :
     table ms (k + 2) "advance" [.ref "Hash" a, .int n] c st =
       (.ok (.ref "Hash" a), { st with heap := (st.heap ++ [HeapObj.hash [(Value.sym "step", .int n)] .nil 0]).set a (.hash (hashInsert es (.sym "step") (.int n)) d 0) }) := by
+  have hn : hasNaNKey es = false := List.any_eq_false.2 fun p hp => by simp [isNaNKey_of_ok (hr p hp)]
   have hal : a < st.heap.length := by
     rcases Nat.lt_or_ge a st.heap.length with h | h
     · exact h
@@ -102,9 +115,10 @@ theorem advance_hash (k a : Nat) (es : List (Value × Value)) (d : Value) (n : I
   refine table_call (k := k + 1) (m := MeterUpdate.«advance»)
     (st2 := { env := [("target", .ref "Hash" a), ("n", .int n)], out := st.out, heap := (st.heap ++ [HeapObj.hash [(Value.sym "step", .int n)] .nil 0]).set a (.hash (hashInsert es (.sym "step") (.int n)) d 0), frames := st.frames }) rfl rfl ?_
   rw [MeterUpdate.Code.«advance_eq»]
-  have hs : ((es ++ [(Value.sym "step", Value.int n)]).any fun p => refKey p.1) = false := by
+  have hs : ∀ h : Heap, ((es ++ [(Value.sym "step", Value.int n)]).any fun p => formKey h p.1) = false := by
+    intro h
     simp only [List.any_append, Bool.or_eq_false_iff]
-    exact ⟨List.any_eq_false.2 (by simpa using hr), rfl⟩
+    exact ⟨List.any_eq_false.2 fun p hp => by simp [formKey_of_ok h (hr p hp)], rfl⟩
   have hl : hasNaNKey [(Value.sym "step", Value.int n)] = false := rfl
   simp only [MeterUpdate.Code.«advance», MeterUpdate.«advance», RubyM.bind_run, var_run, symLit_run, bindO_ok, List.zip_cons_cons, List.zip_nil_left,
     Env.lookup_cons, ite_true, String.reduceEq, ite_false, keyword_run]
