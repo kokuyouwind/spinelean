@@ -244,10 +244,12 @@ chapters:
     text:
       en: >-
         A module holds instance methods to be included in classes, module functions `def self.f` (called as `M.f`, read as the
-        receiverless call [e:call] `"M.f"`), and constants `M::K`. Modules have no instances.
+        receiverless call [e:call] `"M.f"`), and constants `M::K`. Modules have no instances. Hooks that Ruby calls implicitly
+        (`def self.included`, `def self.inherited`, and so on) are refused, here and in classes.
       ja: >-
         モジュールは、クラスに include するインスタンスメソッドと、モジュールの関数 `def self.f`（`M.f` で呼ぶ。名前 `"M.f"` の
         レシーバなしの呼び出し [e:call] に読む）と、定数 `M::K` を持ちます。インスタンスは作りません。
+        Ruby が暗黙に呼ぶフック（`def self.included`・`def self.inherited` など）は、クラスの中でも読みません。
     prism: [ModuleNode]
   - id: records
     title: {en: Struct and Data, ja: Struct と Data}
@@ -553,6 +555,14 @@ chapters:
     notes:
     - en: Calls of Kernel methods that spinelean's Ruby does not define (`require`, `method`, `catch`, `gets`…) and of unknown methods are reported at the line where they appear.
       ja: spinelean の Ruby にない Kernel のメソッド（`require`・`method`・`catch`・`gets` など）と知らないメソッドの呼び出しは、その行で知らせます。
+    - en: >-
+        `x.freeze` and `x.frozen?` work for arrays, hashes, mutable strings, and objects of Struct and user classes. Writing to a
+        frozen object raises FrozenError. In a program that uses `freeze`, the receiver of `map!`, `select!`, and similar methods
+        is checked before the block is called, as in CRuby.
+      ja: >-
+        `x.freeze`・`x.frozen?` は、Array・Hash・書き換えできる String と、Struct・ユーザーのクラスのオブジェクトで使えます。凍結した
+        ものを書き換えると FrozenError です。`freeze` を使うプログラムでは、`map!`・`select!` などの受け手を、CRuby と同じくブロックを
+        呼ぶ前に調べます。
     - en: A `super` call that passes a block, or whose target uses its block, is not read.
       ja: ブロックを渡す `super` と、呼ぶ先がブロックを使う `super` は読みません。
     prism: [CallNode, SplatNode, SuperNode, ForwardingSuperNode]

@@ -1230,12 +1230,23 @@ theorem strRefSendO_congr {mode : IntMode} {inv inv' : String → List Value →
     simp only [h0, ite_false] at h ⊢
     by_cases hg : ((f = "gsub" ∨ f = "gsub!") ∧ vs.length = 1)
     · simp only [if_pos hg] at h ⊢
-      exact hi _ _ _ h
+      by_cases hz : (f = "gsub!" ∧ isFrozenAt st.heap a = true)
+      · simp only [if_pos hz]
+      · simp only [if_neg hz] at h ⊢; exact hi _ _ _ h
     simp only [if_neg hg] at h ⊢
     by_cases h3 : (f = "split" ∨ f = "chars" ∨ f = "<=>" ∨ isBuiltinMethod "String" f = true ∨ f = "%fresh")
     · simp only [h3, ite_true] at h ⊢
       cases hs : strGet st.heap a with
-      | none => rfl
+      | none =>
+        simp only [hs] at h ⊢
+        cases hz : strGetF st.heap a with
+        | none => rfl
+        | some t =>
+          simp only [hz] at h ⊢
+          by_cases h2 : strOwnNames.contains f = true
+          · simp only [h2, ite_true]
+          · simp only [h2, Bool.false_eq_true, ite_false] at h ⊢
+            exact strSendO_congr hi h
       | some t =>
         simp only [hs] at h ⊢
         by_cases h2 : strOwnNames.contains f = true
@@ -1262,12 +1273,23 @@ theorem strRefSendO_eventually {mode : IntMode} {inv : String → List Value →
     simp only [h0, ite_false] at h ⊢
     by_cases hg : ((f = "gsub" ∨ f = "gsub!") ∧ vs.length = 1)
     · simp only [if_pos hg] at h ⊢
-      exact hi _ _ _ h
+      by_cases hz : (f = "gsub!" ∧ isFrozenAt st.heap a = true)
+      · simp only [if_pos hz]; exact Eventually.of fun _ => trivial
+      · simp only [if_neg hz] at h ⊢; exact hi _ _ _ h
     simp only [if_neg hg] at h ⊢
     by_cases h3 : (f = "split" ∨ f = "chars" ∨ f = "<=>" ∨ isBuiltinMethod "String" f = true ∨ f = "%fresh")
     · simp only [h3, ite_true] at h ⊢
       cases hs : strGet st.heap a with
-      | none => exact Eventually.of fun _ => rfl
+      | none =>
+        simp only [hs] at h ⊢
+        cases hz : strGetF st.heap a with
+        | none => exact Eventually.of fun _ => rfl
+        | some t =>
+          simp only [hz] at h ⊢
+          by_cases h2 : strOwnNames.contains f = true
+          · exact Eventually.of fun _ => by simp only [h2, ite_true]
+          · simp only [h2, Bool.false_eq_true, ite_false] at h ⊢
+            exact strSendO_eventually hi h
       | some t =>
         simp only [hs] at h ⊢
         by_cases h2 : strOwnNames.contains f = true
@@ -1357,10 +1379,10 @@ theorem showO_eventually {inv : String → List Value → St → Outcome Value}
                 (fun ts st2 => (.ok (objInspectShown c (ivarsShown fs0) ts), st2))
             | some a =>
               if a ∈ stk' then showOom st1 else
-              match fieldsGet st1.heap a with
+              match fieldsGetF st1.heap a with
               | none => (.error danglingError, st1)
               | some fs =>
-                bindO (mapShowO (fun h => decide (fieldsGet h a = some fs)) (showO inv n (a :: stk')) ((ivarsShown fs).map (·.2)) st1)
+                bindO (mapShowO (fun h => decide (fieldsGetF h a = some fs)) (showO inv n (a :: stk')) ((ivarsShown fs).map (·.2)) st1)
                   (fun ts st2 => (.ok (objInspectShown c (ivarsShown fs) ts), st2))
           else
             match inspectResult? st1.heap r with
@@ -1373,10 +1395,10 @@ theorem showO_eventually {inv : String → List Value → St → Outcome Value}
                 (fun ts st2 => (.ok (objInspectShown c (ivarsShown fs0) ts), st2))
             | some a =>
               if a ∈ stk' then showOom st1 else
-              match fieldsGet st1.heap a with
+              match fieldsGetF st1.heap a with
               | none => (.error danglingError, st1)
               | some fs =>
-                bindO (mapShowO (fun h => decide (fieldsGet h a = some fs)) (showO (I F) n (a :: stk')) ((ivarsShown fs).map (·.2)) st1)
+                bindO (mapShowO (fun h => decide (fieldsGetF h a = some fs)) (showO (I F) n (a :: stk')) ((ivarsShown fs).map (·.2)) st1)
                   (fun ts st2 => (.ok (objInspectShown c (ivarsShown fs) ts), st2))
           else
             match inspectResult? st1.heap r with
@@ -1389,10 +1411,10 @@ theorem showO_eventually {inv : String → List Value → St → Outcome Value}
                 (fun ts st2 => (.ok (objInspectShown c (ivarsShown fs0) ts), st2))
             | some a =>
               if a ∈ stk' then showOom st1 else
-              match fieldsGet st1.heap a with
+              match fieldsGetF st1.heap a with
               | none => (.error danglingError, st1)
               | some fs =>
-                bindO (mapShowO (fun h => decide (fieldsGet h a = some fs)) (showO inv n (a :: stk')) ((ivarsShown fs).map (·.2)) st1)
+                bindO (mapShowO (fun h => decide (fieldsGetF h a = some fs)) (showO inv n (a :: stk')) ((ivarsShown fs).map (·.2)) st1)
                   (fun ts st2 => (.ok (objInspectShown c (ivarsShown fs) ts), st2))
           else
             match inspectResult? st1.heap r with
@@ -1409,7 +1431,7 @@ theorem showO_eventually {inv : String → List Value → St → Outcome Value}
           by_cases hs : a ∈ stk'
           · simp only [hs, ite_true]; exact Eventually.of fun _ => by first | rfl | trivial
           · simp only [hs, ite_false] at hc1 ⊢
-            cases hf : fieldsGet s1.heap a with
+            cases hf : fieldsGetF s1.heap a with
             | none => exact Eventually.of fun _ => by first | rfl | trivial
             | some fs =>
               simp only [hf] at hc1 ⊢
@@ -1422,7 +1444,7 @@ theorem showO_eventually {inv : String → List Value → St → Outcome Value}
       by_cases hs : a ∈ stk
       · simp only [hs, ite_true]; exact Eventually.of fun _ => by first | rfl | trivial
       · simp only [hs, ite_false] at h ⊢
-        cases hx : arrGet st.heap a with
+        cases hx : arrGetF st.heap a with
         | none => exact Eventually.of fun _ => by first | rfl | trivial
         | some xs =>
           simp only [hx] at h ⊢
@@ -1432,7 +1454,7 @@ theorem showO_eventually {inv : String → List Value → St → Outcome Value}
       by_cases hs : a ∈ stk
       · simp only [hs, ite_true]; exact Eventually.of fun _ => by first | rfl | trivial
       · simp only [hs, ite_false] at h ⊢
-        cases hx : hashGet st.heap a with
+        cases hx : hashGetF st.heap a with
         | none => exact Eventually.of fun _ => by first | rfl | trivial
         | some e =>
           obtain ⟨es, d, k⟩ := e
@@ -1451,7 +1473,7 @@ theorem showO_eventually {inv : String → List Value → St → Outcome Value}
         by_cases hs : a ∈ stk
         · simp only [hs, ite_true]; exact Eventually.of fun _ => by first | rfl | trivial
         · simp only [hs, ite_false] at h ⊢
-          cases hf : fieldsGet st.heap a with
+          cases hf : fieldsGetF st.heap a with
           | none => exact Eventually.of fun _ => by first | rfl | trivial
           | some fs =>
             simp only [hf] at h ⊢
@@ -3041,15 +3063,35 @@ theorem strMutRunO_eventually {blk : List Value → St → Outcome Value} {BLK :
 
 theorem strMutBlkO_congr {blk blk' : List Value → St → Outcome Value} {n n' a : Nat} {s f : String}
     {vs : List Value} {st : St} (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) (hn : n ≤ n')
-    (h : Conv (strMutBlkO blk n a s f vs st)) : strMutBlkO blk' n' a s f vs st = strMutBlkO blk n a s f vs st :=
-  strLockO_congr (fun _ hc => strMutRunO_congr (strLockBlk_congr _ _ hb) hn hc) h
+    (h : Conv (strMutBlkO blk n a s f vs st)) : strMutBlkO blk' n' a s f vs st = strMutBlkO blk n a s f vs st := by
+  unfold strMutBlkO at h ⊢
+  by_cases h1 : isFrozenAt st.heap a = true
+  · simp only [h1, ite_true] at h ⊢
+    by_cases h2 : ["gsub!", "%gsub_pack!", "sub!", "%gsub_blk!", "%sub_blk!"].contains f = true
+    · simp only [h2, ite_true]
+    · by_cases h3 : (strRefAddrs vs).isEmpty = true
+      · simp only [h2, h3, ite_true, ite_false, Bool.false_eq_true] at h ⊢
+        exact strMutRunO_congr hb hn h
+      · simp only [h2, h3, ite_false, Bool.false_eq_true]
+  · simp only [h1, ite_false, Bool.false_eq_true] at h ⊢
+    exact strLockO_congr (fun _ hc => strMutRunO_congr (strLockBlk_congr _ _ hb) hn hc) h
 
 theorem strMutBlkO_eventually {blk : List Value → St → Outcome Value} {BLK : Nat → List Value → St → Outcome Value}
     {n a : Nat} {s f : String} {vs : List Value} {st : St}
     (hb : ∀ ws s, Conv (blk ws s) → Eventually (fun F => BLK F ws s = blk ws s))
     (h : Conv (strMutBlkO blk n a s f vs st)) :
-    Eventually (fun F => strMutBlkO (BLK F) F a s f vs st = strMutBlkO blk n a s f vs st) :=
-  strLockO_eventually (fun _ hc => strMutRunO_eventually (strLockBlk_eventually _ _ hb) hc) h
+    Eventually (fun F => strMutBlkO (BLK F) F a s f vs st = strMutBlkO blk n a s f vs st) := by
+  unfold strMutBlkO at h ⊢
+  by_cases h1 : isFrozenAt st.heap a = true
+  · simp only [h1, ite_true] at h ⊢
+    by_cases h2 : ["gsub!", "%gsub_pack!", "sub!", "%gsub_blk!", "%sub_blk!"].contains f = true
+    · simp only [h2, ite_true]; exact Eventually.of fun _ => trivial
+    · by_cases h3 : (strRefAddrs vs).isEmpty = true
+      · simp only [h2, h3, ite_true, ite_false, Bool.false_eq_true] at h ⊢
+        exact strMutRunO_eventually hb h
+      · simp only [h2, h3, ite_false, Bool.false_eq_true]; exact Eventually.of fun _ => trivial
+  · simp only [h1, ite_false, Bool.false_eq_true] at h ⊢
+    exact strLockO_eventually (fun _ hc => strMutRunO_eventually (strLockBlk_eventually _ _ hb) hc) h
 
 theorem strBlockO_congr {blk blk' : List Value → St → Outcome Value} {n n' a : Nat} {f : String}
     {vs : List Value} {st : St} (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) (hn : n ≤ n')
@@ -3301,7 +3343,15 @@ theorem arySortBlockO_congr {mode : IntMode} {blk blk' : List Value → St → O
   · rename_i hxs
     rw [hxs] at h
     exact bindO_congr (fun hc => sortBlockModeO_congr hb hc) (fun _ _ _ _ => rfl) h
-  · rfl
+  · rename_i hxs
+    simp only [hxs] at h
+    cases hz : arrGetF st.heap a with
+    | none => rfl
+    | some xs =>
+      simp only [hz] at h ⊢
+      cases bang with
+      | true => rfl
+      | false => exact bindO_congr (fun hc => sortBlockModeO_congr hb hc) (fun _ _ _ _ => rfl) h
 
 theorem arySortBlockO_eventually {mode : IntMode} {blk : List Value → St → Outcome Value}
     {BLK : Nat → List Value → St → Outcome Value}
@@ -3313,7 +3363,15 @@ theorem arySortBlockO_eventually {mode : IntMode} {blk : List Value → St → O
   · rename_i hxs
     rw [hxs] at h
     exact bindO_eventually (fun hc => sortBlockModeO_eventually hb hc) (fun _ _ _ _ => Eventually.of fun _ => rfl) h
-  · exact Eventually.of fun _ => rfl
+  · rename_i hxs
+    simp only [hxs] at h
+    cases hz : arrGetF st.heap a with
+    | none => exact Eventually.of fun _ => rfl
+    | some xs =>
+      simp only [hz] at h ⊢
+      cases bang with
+      | true => exact Eventually.of fun _ => rfl
+      | false => exact bindO_eventually (fun hc => sortBlockModeO_eventually hb hc) (fun _ _ _ _ => Eventually.of fun _ => rfl) h
 
 theorem blockSendO_congr {mode : IntMode} {blk blk' : List Value → St → Outcome Value} {n n' : Nat} {v : Value} {f : String}
     {vs : List Value} {st : St} (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) (hn : n ≤ n')

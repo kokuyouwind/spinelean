@@ -30,7 +30,6 @@ Spinel itself writes `builtins/*.rb` with this syntax, so it is in scope for cov
 
 We pick from the most common reasons a program cannot be read in `make coverage`. As of 2026-12-22, the most common are:
 
-- `freeze` and `frozen?` (`x.class` and `equal?` were added on 2026-12-22)
 - `include` and other statements in a module body
 - Parameter forms: keyword arguments whose call target cannot be determined, required parameters after a rest parameter, and `f(*xs)`
 - Definitions of operator methods (`def ==`, `def [](i)`), and inheriting from or reopening built-in classes

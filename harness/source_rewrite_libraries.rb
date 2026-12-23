@@ -38,16 +38,16 @@ module SourceRewrite
     }.freeze
     # ライブラリの定義にないメソッド（使っていれば書き換えない）。source_rewrite_check.rb が CRuby と照らす
     MISSING = {
-      "strscan" => %i[concat values_at named_captures get_byte scan_byte scan_integer fixed_anchor?],
+      "strscan" => %i[concat values_at named_captures get_byte scan_byte scan_integer fixed_anchor? freeze],
       "ostruct" => %i[freeze eql? hash table new_ostruct_member! marshal_dump marshal_load encode_with init_with],
-      "monitor" => %i[new_cond wait_for_cond],
+      "monitor" => %i[new_cond wait_for_cond freeze],
       "json" => nil
     }.freeze
     # 定義にないが、使っていても書き換えるメソッド（Array や String の `<<` と見分けられない）。意味論は、クラスにないメソッドの呼び出しを対象外にする
     UNDEFINED = { "strscan" => %i[<<] }.freeze
     CLASS_OF = { "strscan" => :StringScanner, "ostruct" => :OpenStruct, "monitor" => :Monitor, "json" => :JSON }.freeze
     ALWAYS = %i[initialize inspect __sr_library].freeze
-    REFLECTIVE = /\b(?:instance_methods|public_methods|method_defined\?|instance_method|define_method|method_missing|class_eval|instance_eval|instance_exec|instance_variable_get|instance_variable_set|instance_variables|Marshal|dup|clone|extend(?!\s+(?:Forwardable|SingleForwardable|self)\b))\b/n
+    REFLECTIVE = /\b(?:instance_methods|public_methods|method_defined\?|instance_method|define_method|method_missing|class_eval|instance_eval|instance_exec|instance_variable_get|instance_variable_set|instance_variables|Marshal|dup|clone|encoding|frozen\?|extend(?!\s+(?:Forwardable|SingleForwardable|self)\b))(?!\w)/n
 
     # ライブラリの定義: 名前 => [クラスかモジュールの見出し, メソッド名 => 1行にした def]
     def self.source(lib)

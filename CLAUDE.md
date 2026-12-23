@@ -66,6 +66,7 @@ CRuby・Spinel・意味論の差分テストで支えます。
 │   ├── arith_seq_check.rb   # 段階81: ブロックなしの step（ArithmeticSequence）のランダムな差分テスト（CRuby・Spinel・意味論）
 │   ├── argv_check.rb        # ランダムな引数を渡して起動したときの ARGV の差分テスト（CRuby・Spinel・意味論）
 │   ├── exc_cause_check.rb   # `$!`・cause・引数のない raise の読み替えのランダムな差分テスト（CRuby・Spinel・意味論）
+│   ├── freeze_check.rb      # freeze・frozen? のランダムな差分テスト（CRuby・Spinel・意味論。make check の freeze-check）
 │   ├── project_check.rb     # 外のリポジトリで使うときの bin/spinelean（init・add・gen・verify）を、build/project-check/ の使い捨てのプロジェクトで確かめる（make check の project-check）
 │   ├── upstream_check.rb    # Spinel の upstream（master）をビルドし、報告候補の下書き（SPINEL_BUG_REPORTS）と tests/programs が直ったか・壊れたかを固定版と比べる（make upstream-check。make check には入れない。固定版は変えない）
 │   ├── format_check.rb      # 段階49: format・String#%・print のランダムな差分テスト（CRuby・Spinel・意味論）

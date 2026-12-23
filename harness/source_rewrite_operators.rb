@@ -26,7 +26,7 @@ module SourceRewrite
     # `==` を書き換えられないとき、`!=` を自分で持つクラスは `==` の否定にならない
     LEFT = %i[!= =~ === !].freeze
     # 呼ぶメソッドの名前・あるメソッドの一覧・呼び出しの並びを見せるもの
-    REFLECTION = /\b(?:instance_methods|public_methods|singleton_methods|method_defined\?|method_added|define_method|method_missing|respond_to_missing\?|refine|TracePoint|set_trace_func|instance_method|undef_method|remove_method|undef|caller|caller_locations|backtrace|super_method|__method__|prepend|const_set|coerce|Module\.new|Class\.new)\b/n
+    REFLECTION = /\b(?:instance_methods|public_methods|singleton_methods|method_defined\?|method_added|define_method|method_missing|respond_to_missing\?|refine|TracePoint|set_trace_func|instance_method|undef_method|remove_method|undef|caller|caller_locations|backtrace|super_method|__method__|prepend|const_set|coerce|Module\.new|Class\.new)(?!\w)/n
     # 組み込みのメソッドのうち、中で演算子を呼ぶもの（算術は合計と範囲の歩幅、`<`・`>` は比べた結果の符号）
     INSIDE = { %i[+ - * / %] => %i[sum step % inject reduce], %i[< >] => %i[sort sort_by min max min_by max_by minmax minmax_by clamp bsearch sort! sort_by! between?] }.freeze
     # 引数か要素を `==` で比べる組み込みのメソッド

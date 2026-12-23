@@ -96,7 +96,7 @@ theorem masgnM_var2 (a b : String) (v w : Value) :
 /-- 右辺が配列1つ（`a, b = xs`）なら、配列の要素を左辺に配る。 -/
 theorem masgnM_vars_arr (xs : List String) {cls : String} {a : Nat} {ys : List Value} (ha : arrGet st.heap a = some ys) :
     masgnM (xs.map MTarget.var) [.ref cls a] c st = (.ok .nil, { st with env := setVars st.env xs ys }) := by
-  simp only [masgnM, masgnO, masgnVals, ha]
+  simp only [masgnM, masgnO, masgnVals, arrGetF, ha]
   exact masgnLoop_vars xs ys st
 
 attribute [rubym] symLit_run evalBinOp_eq_sym evalBinOp_ne_sym patsMatch_sym_sym masgnM_var2

@@ -485,7 +485,7 @@ module SourceRewrite
 
     def plan
       # `*x` の x.to_a が組み込みのものだと言えるか
-      own_to_a = @src.match?(/\b(?:to_a|to_ary|method_missing|respond_to_missing\?|respond_to\?)\b/n) && @nodes.any? { |n|
+      own_to_a = @src.match?(/\b(?:to_a|to_ary|method_missing|respond_to_missing\?|respond_to\?)(?!\w)/n) && @nodes.any? { |n|
         n.is_a?(Prism::DefNode) && %i[to_a to_ary method_missing respond_to_missing? respond_to?].include?(n.name)
       }
       @nodes.each do |n|

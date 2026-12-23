@@ -66,7 +66,7 @@ theorem eqH_hash_plain (mode : IntMode) {h : Heap} (n : Nat) {a b : Nat} {es fs 
   obtain ⟨hs, hc⟩ := hok
   have hu : eqUnknownH h (.ref "Hash" a) (.ref "Hash" b) = false := by simp [eqUnknownH, hc]
   rw [eqH.eq_def]
-  simp only [hu, Bool.false_eq_true, ite_false, hs, hab, ha, hb]
+  simp only [hu, Bool.false_eq_true, ite_false, hs, hab, hashGetF, ha, hb]
   simp only [show ¬ ("Hash" = "Array" ∧ "Hash" = "Array") by decide, ite_false, and_self, ite_true]
   by_cases hl : es.length = fs.length
   · simp only [hl, ite_true]

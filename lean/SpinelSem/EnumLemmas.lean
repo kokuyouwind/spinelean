@@ -214,7 +214,7 @@ theorem sum_hash_pure {mode : IntMode} {blk : List Value → St → Outcome Valu
     blockSendO mode blk n (.ref "Hash" a) "sum" [] st = (.ok v, st) := by
   have h := blockLoop_hash_pure (hashGet_iterSet' (· + 1) ha) hb n 0 (by omega)
   simp only [List.drop_zero] at h
-  simp only [blockSendO, hashIterO, hashGet_of_eq ha, h, catchBrkO_ok, hashDropSkips, hashGet_iterSet' (· + 1) ha,
+  simp only [blockSendO, hashIterO, hashGetF, hashGet_of_eq ha, h, catchBrkO_ok, hashDropSkips, hashGet_iterSet' (· + 1) ha,
     List.length_map, List.length_drop, Nat.sub_zero, Option.map_some, if_true, blockSumO, hs, hashIterSet_back ha]
 
 /-! ## Range -/

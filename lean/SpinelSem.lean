@@ -138,6 +138,7 @@ import SpinelSem.FormatLemmas
 import SpinelSem.FormatOps
 import SpinelSem.FreshResultLemmas
 import SpinelSem.FreshStringLemmas
+import SpinelSem.FrozenLemmas
 import SpinelSem.GenCodegen
 import SpinelSem.GenDSL
 import SpinelSem.GenExamples
@@ -256,6 +257,7 @@ import SpinelSem.StrToCLemmas
 import SpinelSem.StrToCOps
 import SpinelSem.StrToROps
 import SpinelSem.StrUtf8Lemmas
+import SpinelSem.StringEncodingLemmas
 import SpinelSem.StringLemmas
 import SpinelSem.StringPlusEndlessLemmas
 import SpinelSem.StringPlusStepLemmas
