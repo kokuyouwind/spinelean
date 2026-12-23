@@ -58,11 +58,12 @@ tmpdir と socket で全体の半分近くを占めるので、`require` を理�
 | 読めない | 12157 | 11968 |
 
 前に一致していたファイルで、一致しなくなったものはない。不一致の 10 本は前と同じファイル。
+表は `freeze`・`encoding` を読む前の意味論で測った。それらを取り込んだあとは、16,921 本のうち一致 3,297 本・不一致 3 本（docs/coverage/spinel.md）。
 
 ## 定義に置き換えるときの決まり
 
 - 定義にないメソッド（表 `MISSING`）を使うファイルでは `require` を残す。CRuby の実物のメソッドの一覧と表を `source_rewrite_check.rb` が照らすので、CRuby の版を上げて増えたメソッドも見つかる。
-- `instance_variables`・`dup`・`Marshal` のように、中身が見えてしまう書き方があれば置き換えない。
+- `instance_variables`・`dup`・`Marshal`・`encoding`・`frozen?` のように、中身や作り方の違いが見えてしまう書き方があれば置き換えない。
 - 定義の中で決められない値（JSON として読めない文字列、OpenStruct のもともとのメソッドを隠す項目など）は、`__sr_out_of_model("理由")` を呼ぶ。意味論はそこで対象外として止まり、違う値は出さない。
 - `Monitor` は、スレッドが1つのときの入った回数だけを数える。`Thread` や `Fiber` が出てくるファイルでは置き換えない。
 
