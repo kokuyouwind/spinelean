@@ -842,8 +842,11 @@ def genFnCase (file : String) (f : GenFn) (xs : List Int) : GenCase :=
   { file, wf := decide f.WF, program := f.program xs, model := f.denote genDepth xs, inRange,
     rangeError := decide f.LitsInRange && xs.all inInt64 && (f.denote genDepth xs).isSome && !inRange }
 
+-- 引数のない定義にすると（閉じた項を括り出させても）、実行ファイルが起動するたびに全部の例を計算してしまい、`gen` 以外の使い方も
+-- 1秒以上遅くなる。使うときだけ計算する（docs/decisions/2026-12-23-cli-startup.md）
 open SpinelSem.DSL SpinelSem.DSL.Examples in
-def genCases : List GenCase :=
+set_option compiler.extract_closed false in
+def genCases (_ : Unit) : List GenCase :=
   [ recCase "fact_10" fact 10 [], recCase "fact_20" fact 20 [], recCase "fact_25" fact 25 [],
     recCase "fib_acc_50" fibAcc 50 [0, 1], recCase "fib_acc_92" fibAcc 92 [0, 1],
     recCase "fib_acc_neg" fibAcc 30 [-3, 7],
@@ -862,8 +865,8 @@ def genCases : List GenCase :=
     genFnCase "digits_int64max" digits [9223372036854775807], genFnCase "digits_neg" digits [-7] ]
 
 /-- 各例について、生成した AST・Ruby ソース・モデルの値・int64 の範囲に収まるかを JSON で出す。 -/
-def genJson : Json :=
-  Json.arr <| genCases.toArray.map fun c =>
+def genJson (_ : Unit) : Json :=
+  Json.arr <| (genCases ()).toArray.map fun c =>
     Json.mkObj [
       ("file", c.file),
       ("wf", Json.bool c.wf),
@@ -1349,7 +1352,7 @@ def SpinelRun.tablesJson (cands : List String) : Json :=
 
 def main (args : List String) : IO UInt32 := do
   if args == ["gen"] then
-    IO.println SpinelRun.genJson.compress
+    IO.println (SpinelRun.genJson ()).compress
     return 0
   if args == ["tables"] then
     let input ← (← IO.getStdin).readToEnd
