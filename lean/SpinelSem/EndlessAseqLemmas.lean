@@ -374,7 +374,7 @@ theorem aseq_nextOkNil {ms : Methods} {a w : Nat} {fs : List (String × Value)} 
   have i2 : isAV (Value.ref "Array" w) "Hash" = false := by rfl
   have r3 : ("Array" ∈ reservedClassNames) = True := by simp; decide
   have i3 : isAV (Value.ref "Array" w) "Array" = true := by rfl
-  simp [r1, r2, r3, i1, i2, i3, aseqName, pickM]
+  simp [r1, r2, r3, i1, i2, i3, aseqName, Except.map, pickM]
 
 /-- 終わりのない ArithmeticSequence の Enumerator の `%each_pack` は、`i` 番目までに止まる形 `PackSeqU`（深さ 2、値 `infR`）を満たす。 -/
 theorem aseq_inf_packSeqU {ms : Methods} {a w N : Nat} {fs : List (String × Value)} {a' s : Int} {c : Ctx} {h : Heap}
