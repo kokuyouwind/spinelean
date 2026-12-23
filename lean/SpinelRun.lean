@@ -783,6 +783,7 @@ def heapObjTerm : HeapObj → String
   | .incl c ms => s!"(.incl {c.quote} {leanList (ms.map String.quote)})"
   | .strBuf s => s!"(.strBuf {s.quote})"
   | .strLock s => s!"(.strLock {s.quote})"
+  | .frozen o b => s!"(.frozen {heapObjTerm o} {b})"
   | .procComp lam p q => s!"(.procComp {lam} {valueTermFull p} {valueTermFull q})"
   | .procCurry lam n p got => s!"(.procCurry {lam} ({n}) {valueTermFull p} {leanList (got.map valueTermFull)})"
   | .byteStr e bs => s!"(.byteStr {match e with | .utf8 => ".utf8" | .binary => ".binary"} {leanList (bs.map toString)})"

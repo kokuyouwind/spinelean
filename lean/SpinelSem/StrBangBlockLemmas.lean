@@ -60,8 +60,9 @@ theorem gsub_bang_const (h : st.heap[a]? = some (.strBuf s))
       else (.ok (.ref "String" a),
         st.setHeap a (.strBuf (String.ofList (charsGsub t.toList r.toList s.toList)))) := by
   have hnl : strIsLocked st.heap a = false := by simp [strIsLocked, h]
+  have hnf : isFrozenAt st.heap a = false := by simp [isFrozenAt, h]
   have hsr : (Value.str t).isStrRef = false := rfl
-  simp only [strMutBlkO, strRefAddrs, List.filterMap_cons, List.filterMap_nil, strLockO, List.filter_cons, hnl,
+  simp only [strMutBlkO, hnf, strRefAddrs, List.filterMap_cons, List.filterMap_nil, strLockO, List.filter_cons, hnl,
     List.filter_nil, List.foldl_cons, List.foldl_nil, List.map_cons, List.map_nil, strMutRunO, gsubBangO, gsubPlan, strGsubPlan,
     strDeref, hsr, Bool.not_false, ite_true, Bool.false_eq_true, ite_false, Bool.true_or]
   by_cases hn : (gsubPieces t.toList s.toList).length ≤ 1

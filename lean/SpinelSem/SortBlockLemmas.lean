@@ -113,7 +113,8 @@ theorem cmpSgn_pos {n : Int} : 0 < cmpSgn n ↔ ¬ n ≤ 0 := by unfold cmpSgn; 
 theorem cmpSgn_le {n : Int} : cmpSgn n ≤ 0 ↔ n ≤ 0 := by unfold cmpSgn; split <;> (try split) <;> omega
 
 theorem heapSame_refl (h : Heap) : heapSame h h = true := by
-  have hs : ∀ o : HeapObj, o.same o = true := by intro o; cases o <;> simp [HeapObj.same]
+  have hs : ∀ o : HeapObj, o.same o = true := by
+    intro o; induction o <;> simp_all [HeapObj.same]
   simp only [heapSame, beq_self_eq_true, Bool.true_and]
   induction h with
   | nil => rfl

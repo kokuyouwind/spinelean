@@ -156,6 +156,7 @@ tests/programs/for_loop.rb ForLoop
 tests/programs/format_print.rb FormatPrint
 tests/programs/fraction.rb Frac
 tests/programs/frange_last.rb FrangeLast
+tests/programs/freeze_add_tag.rb FreezeAddTag
 tests/programs/fresh_results.rb FreshResults
 tests/programs/fresh_strings.rb FreshStrings
 tests/programs/gcd.rb Gcd
@@ -350,6 +351,7 @@ tests/programs/uniq_range_hash.rb UniqRangeHash
 tests/programs/uniq_receiver_mut.rb UniqReceiverMut
 tests/programs/uniq_stateful.rb UniqStateful
 tests/programs/user_cmp_sort.rb UserCmpSort
+tests/programs/utf8_label.rb Utf8Label
 tests/programs/vote_tally.rb VoteTally
 tests/programs/while_next.rb WhileNext
 tests/programs/while_value.rb WhileValue

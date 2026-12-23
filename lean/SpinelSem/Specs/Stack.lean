@@ -115,7 +115,7 @@ theorem stack_pop (r b k : Nat) (ys : List Int) (v : Int) (c : Ctx) (st : St) (h
       (st2 := { env := [(selfKey, .ref "Stack" r)], out := st.out, heap := H, frames := st.frames }) rfl rfl ?_, rfl, rfl, ?_, by simp [H], ?_⟩
   · rw [Stack.Code.Stack.«pop_eq»]
     have hne : ¬ (((ys ++ [v]).length : Int) = 0) := by simp <;> omega
-    simp only [Stack.Code.Stack.«pop», rubym, ivar, ivarSet, ivarO, ivarSetO, hr, selfKey, hf, hsz,
+    simp only [Stack.Code.Stack.«pop», rubym, ivar, ivarSet, ivarO, ivarSetO, fieldsGetF, hr, selfKey, hf, hsz,
       lit_run hc0, lit_run hc1, evalBinOp_eq, hne, decide_false, truthy_bool, Bool.false_eq_true, ite_false,
       evalBinOp_sub hsub, St.setHeap]
     simp [fieldsGet_set_self hrl, fs', Env.lookup_put_of_ne _ _ (show "@items" ≠ "@size" by decide), hi, dispatch_array,
@@ -158,7 +158,7 @@ theorem stack_peek (r b k : Nat) (ys : List Int) (v : Int) (c : Ctx) (st : St) (
   refine table_call_pure (m := { name := methodKey "Stack" "peek", params := [selfKey], body := Stack.Stack.«peek».body })
     { st with env := [(selfKey, .ref "Stack" r)] } rfl rfl ?_ rfl
   rw [Stack.Code.Stack.«peek_eq»]
-  simp only [Stack.Code.Stack.«peek», rubym, ivar, ivarO, hr, selfKey, hf, hsz,
+  simp only [Stack.Code.Stack.«peek», rubym, ivar, ivarO, fieldsGetF, hr, selfKey, hf, hsz,
     lit_run hc0, lit_run hc1, evalBinOp_eq, hne, decide_false, truthy_bool, Bool.false_eq_true, ite_false,
     evalBinOp_sub hsub]
   simp [hi, dispatch_array]

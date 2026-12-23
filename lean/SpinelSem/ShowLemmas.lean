@@ -31,7 +31,7 @@ def rowRefs (rs : List (Nat × List Int)) : List Value := rs.map (fun r => .ref 
 theorem inspectV_arr (h : Heap) (f : Nat) (stk : List Nat) (a : Nat) :
     inspectV? h (f + 1) stk (.ref "Array" a) =
       if a ∈ stk then some "[...]" else
-      match arrGet h a with
+      match arrGetF h a with
       | some xs => (xs.mapM (inspectV? h f (a :: stk))).map arrBrackets
       | none => none := rfl
 
@@ -51,7 +51,7 @@ theorem mapM_inspect_ints (h : Heap) (f : Nat) (stk : List Nat) :
 theorem inspectV_ints {h : Heap} {b : Nat} {xs : List Int} (ha : arrGet h b = some (ints xs)) (f : Nat)
     {stk : List Nat} (hb : b ∉ stk) : inspectV? h (f + 2) stk (.ref "Array" b) = some (intsShow xs) := by
   rw [inspectV_arr]
-  simp only [hb, ite_false, ha]
+  simp only [hb, ite_false, arrGetF, ha]
   rw [mapM_inspect_ints]
   rfl
 
@@ -75,7 +75,7 @@ theorem inspectV_rows {h : Heap} {b : Nat} {rs : List (Nat × List Int)} {stk : 
     obtain ⟨hg, hne, hs⟩ := hr r hr'
     exact ⟨hg, by simp [hne, hs]⟩)
   rw [inspectV_arr]
-  simp only [hb, ite_false, ha]
+  simp only [hb, ite_false, arrGetF, ha]
   rw [hm]
   rfl
 
@@ -98,7 +98,7 @@ theorem inspectTop_rows {h : Heap} {b : Nat} {rs : List (Nat × List Int)} (ha :
     rw [inspectTop?, hf]
     simp only [rowRefs, List.map_nil] at ha
     rw [inspectV_arr]
-    simp only [List.not_mem_nil, ite_false, ha]
+    simp only [List.not_mem_nil, ite_false, arrGetF, ha]
     rfl
   | cons r rs' =>
     obtain ⟨hg, hne⟩ := hr r (List.mem_cons_self ..)
@@ -112,7 +112,7 @@ theorem inspectTop_rows {h : Heap} {b : Nat} {rs : List (Nat × List Int)} (ha :
 theorem putsLinesV_arr (h : Heap) (f : Nat) (stk : List Nat) (a : Nat) :
     putsLinesV? h (f + 1) stk (.ref "Array" a) =
       if a ∈ stk then some ["[...]"] else
-      match arrGet h a with
+      match arrGetF h a with
       | some xs => (xs.mapM (putsLinesV? h f (a :: stk))).map List.flatten
       | none => none := rfl
 
@@ -137,7 +137,7 @@ theorem flatten_singletons (xs : List Int) : (xs.map (fun x => [toString x])).fl
 theorem putsLinesV_ints {h : Heap} {b : Nat} {xs : List Int} (ha : arrGet h b = some (ints xs)) (f : Nat)
     {stk : List Nat} (hb : b ∉ stk) : putsLinesV? h (f + 2) stk (.ref "Array" b) = some (xs.map toString) := by
   rw [putsLinesV_arr]
-  simp only [hb, ite_false, ha]
+  simp only [hb, ite_false, arrGetF, ha]
   rw [mapM_putsLines_ints]
   simp only [Option.map_some, flatten_singletons]
 
@@ -160,7 +160,7 @@ theorem putsLinesV_rows {h : Heap} {b : Nat} {rs : List (Nat × List Int)} {stk 
     obtain ⟨hg, hne, hs⟩ := hr r hr'
     exact ⟨hg, by simp [hne, hs]⟩)
   rw [putsLinesV_arr]
-  simp only [hb, ite_false, ha]
+  simp only [hb, ite_false, arrGetF, ha]
   rw [hm]
   rfl
 
@@ -181,7 +181,7 @@ theorem putsLinesTop_rows {h : Heap} {b : Nat} {rs : List (Nat × List Int)} (ha
     rw [putsLinesTop?, hf]
     simp only [rowRefs, List.map_nil] at ha
     rw [putsLinesV_arr]
-    simp only [List.not_mem_nil, ite_false, ha]
+    simp only [List.not_mem_nil, ite_false, arrGetF, ha]
     rfl
   | cons r rs' =>
     obtain ⟨hg, hne⟩ := hr r (List.mem_cons_self ..)

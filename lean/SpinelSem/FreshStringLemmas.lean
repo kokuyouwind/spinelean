@@ -1,3 +1,4 @@
+import SpinelSem.FrozenLemmas
 import SpinelSem.HashLemmas
 
 /-!
@@ -20,13 +21,20 @@ theorem hashSendO_ref_key {a b : Nat} {f : String} {r : List Value} {st : St} {s
   have hk : ∀ es, hashKeyIn es (.ref "String" b) = false := fun es => by simp [hashKeyIn, hashKeyLike, hashKeyOk]
   have hs' : ∀ es, hashKeyIn es (.str s) = true := fun es => by
     simp [hashKeyIn, hashKeyLike, hashKeyOk, isNaNKey]
+  have core : ∀ st, strGet st.heap b = some s →
+      hashSendCore a f (.ref "String" b :: r) st (hashRefKeyO a f (.ref "String" b :: r) st) =
+        hashSendCore a f (.str s :: r) st (hashRefKeyO a f (.str s :: r) st) := by
+    intro st hs
+    simp only [hashRefKeyO, hs]
+    simp only [hashSendCore]
+    split
+    · rfl
+    · rename_i es d n _
+      rcases r with _ | ⟨v, _ | ⟨w, _ | ⟨_, _⟩⟩⟩ <;> split <;> simp_all <;> (try split) <;> simp_all [strDeref]
   unfold hashSendO
-  simp only [hashRefKeyO, hs]
-  simp only [hashSendCore]
   split
-  · rfl
-  · rename_i es d n _
-    rcases r with _ | ⟨v, _ | ⟨w, _ | ⟨_, _⟩⟩⟩ <;> split <;> simp_all <;> (try split) <;> simp_all [strDeref]
+  · exact core st hs
+  · simp only [frozenSendO, core { st with heap := heapThaw st.heap } (strGet_thaw hs)]
 
 /-- 0 ≤ i ≤ 長さ なら i 文字目の前。 -/
 theorem strInsertPos_of_nonneg {n : Nat} {i : Int} (h0 : 0 ≤ i) (h1 : i ≤ n) : strInsertPos n i = some i.toNat := by

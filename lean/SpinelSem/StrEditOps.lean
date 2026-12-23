@@ -16,11 +16,12 @@ def charRange (c d : Char) : List Char :=
   (List.range (d.toNat - c.toNat + 1)).map (fun i => Char.ofNat (c.toNat + i))
 
 /-- 集合の指定の文字の並びを、範囲 `c-d` を広げて読む（`trnext`）。`-` は前後に文字があるときだけ範囲の印で、先頭と末尾の `-` は文字。
-`c > d` の範囲は ArgumentError のメッセージ。`\` はここでは扱わない（評価器が意味論の対象外にする）。 -/
+`c > d` の範囲は ArgumentError のメッセージ（両端が ASCII のときだけ範囲を書く）。`\` はここでは扱わない（評価器が意味論の対象外にする）。 -/
 def trExpand : List Char → Except String (List Char)
   | c :: '-' :: d :: r =>
     if c.toNat ≤ d.toNat then (trExpand r).map (charRange c d ++ ·)
-    else .error s!"invalid range \"{c}-{d}\" in string transliteration"
+    else .error (if c.toNat < 0x80 ∧ d.toNat < 0x80 then s!"invalid range \"{c}-{d}\" in string transliteration"
+      else "invalid range in string transliteration")
   | c :: r => (trExpand r).map (c :: ·)
   | [] => .ok []
 

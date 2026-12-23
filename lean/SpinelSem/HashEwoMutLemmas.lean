@@ -77,7 +77,7 @@ theorem blockLoop_assoc_dyn {blk : List Value → St → Outcome Value} {a L : N
         simp [hashEntry?, hb, List.getElem?_eq_getElem hil]
       have hx : hashSkipW es0 a (hashAssocBlk blk a) [.int i] s =
           blk [.ref "Array" s.heap.length] { s with heap := s.heap ++ [.arr [es[i].1, es[i].2]] } := by
-        simp only [hashSkipW, hashSkipArg, hb, hel, hL, if_true]
+        simp only [hashSkipW, hashSkipArg, hashGetF, hb, hel, hL, if_true]
         simp only [hashAssocBlk, he, allocO, bindO]
       rcases hstep i hlt s es d m hb hil hI with ⟨v, s1, h1, hI1⟩ | ⟨e, s1, h1, hQ⟩
       · rcases ih (i + 1) s1 (by omega) (by omega) hI1 with ⟨ws, s2, h2, hI2⟩ | ⟨e, s2, h2, hQ⟩
@@ -104,9 +104,9 @@ theorem each_assoc_dyn {blk : List Value → St → Outcome Value} {a : Nat} {es
     (∃ e s', blockSendO mode blk bound (.ref "Hash" a) enumAssocEach [] st = (brkResult e, hashIterSet (· - 1) a s') ∧
       Q e s') := by
   rcases blockLoop_assoc_dyn (es0 := es0) I Q rfl hh hstep bound 0 _ (by omega) (by omega) hI0 with ⟨ws, s', h, hI⟩ | ⟨e, s', h, hQ⟩
-  · exact .inl ⟨s', by simp [blockSendO, enumAssocEach, hashIterO, h0, h], hI⟩
+  · exact .inl ⟨s', by simp [blockSendO, enumAssocEach, hashIterO, hashGetF, h0, h], hI⟩
   · refine .inr ⟨e, s', ?_, hQ⟩
-    simp only [blockSendO, enumAssocEach, hashIterO, h0, h]
+    simp only [blockSendO, enumAssocEach, hashIterO, hashGetF, h0, h]
     cases e <;> rfl
 
 /-- 回しているあいだ数を1つ増やしていた Hash（組の数は呼び出しの前と同じ）の数を戻すと、呼び出しの前のヒープ `h` から `W` だけを
