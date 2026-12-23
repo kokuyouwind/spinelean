@@ -1,5 +1,6 @@
-import SpinelSem.HashSliceConsEwoWiLemmas
 import SpinelSem.HashEwiPackLemmas
+import SpinelSem.HashEwoLemmas
+import SpinelSem.HashSliceConsEwoWiLemmas
 
 /-!
 # Hash の `each_with_object(memo)`・`each_with_index`・`each` の Enumerator に `with_index(off)`・`each_with_object(memo)` を重ねた `%each_pack`

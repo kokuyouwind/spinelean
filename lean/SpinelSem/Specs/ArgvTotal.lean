@@ -1,8 +1,8 @@
 import SpinelSem.ArgvLemmas
-import SpinelSem.SpecSupport
-import SpinelSem.FromRuby.ArgvTotal
 import SpinelSem.EnumLemmas
-import SpinelSem.StringLemmas
+import SpinelSem.FromRuby.ArgvTotal
+import SpinelSem.RangeLemmas
+import SpinelSem.SpecSupport
 
 /-!
 # tests/programs/argv_total.rb の定理

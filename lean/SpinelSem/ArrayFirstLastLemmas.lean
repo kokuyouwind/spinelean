@@ -1,5 +1,4 @@
 import SpinelSem.HeapLemmas
-import SpinelSem.RubyMLemmas
 
 /-!
 # `Array#first(n)`・`last(n)` の一般の補題

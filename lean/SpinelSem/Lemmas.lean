@@ -1,4 +1,4 @@
-import SpinelSem.Eval
+import SpinelSem.EvalEqns
 
 namespace SpinelSem
 

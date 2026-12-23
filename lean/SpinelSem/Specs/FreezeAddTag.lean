@@ -1,8 +1,7 @@
-import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.FreezeAddTag
 import SpinelSem.FrozenLemmas
-import SpinelSem.HeapLemmas
 import SpinelSem.ShowLemmas
+import SpinelSem.SpecSupport
 
 /-!
 # tests/programs/freeze_add_tag.rb の定理

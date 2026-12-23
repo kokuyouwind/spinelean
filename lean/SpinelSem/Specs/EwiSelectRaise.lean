@@ -2,8 +2,8 @@ import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.EwiSelectRaise
 import SpinelSem.EwiPackStopsLemmas
 import SpinelSem.SelectExcLemmas
-import SpinelSem.UniqEnumLemmas
 import SpinelSem.Specs.WiEachStops
+import SpinelSem.UniqEnumLemmas
 
 /-!
 # tests/programs/ewi_select_raise.rb の定理

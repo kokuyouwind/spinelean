@@ -1,9 +1,8 @@
-import SpinelSem.SpecSupport
-import SpinelSem.FromRuby.HashSliceConsInnerSet
 import SpinelSem.ElemsEachSetLemmas
-import SpinelSem.HashSliceConsWiRevLemmas
+import SpinelSem.FromRuby.HashSliceConsInnerSet
 import SpinelSem.HashSliceConsContentsLemmas
-import SpinelSem.ExcLemmas
+import SpinelSem.HashSliceConsDirectLemmas
+import SpinelSem.SpecSupport
 
 /-!
 # tests/programs/hash_slice_cons_inner_set.rb の定理

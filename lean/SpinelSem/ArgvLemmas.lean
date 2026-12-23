@@ -1,6 +1,5 @@
 import SpinelSem.FrozenLemmas
 import SpinelSem.HeapLemmas
-import SpinelSem.SpecSupport
 
 /-!
 # 任意の引数で起動したプログラムの補題（docs/decisions/2026-12-23-argv-theorems.md）

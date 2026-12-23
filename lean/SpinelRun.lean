@@ -1,6 +1,8 @@
 import SpinelDecode
-import SpinelSem
+import SpinelSem.Examples
+import SpinelSem.GenExamples
 import SpinelSem.Print
+import SpinelSem.RecLazy
 import SpinelSem.RubyM
 
 /-!
@@ -22,6 +24,9 @@ import SpinelSem.RubyM
 - Ruby の例外で止まったら stderr に `spinel-sem: <メッセージ> (<例外クラス>)` を出し、終了ステータス 1
 - fuel 切れは `(LeanOutOfFuel)`、意味論の対象外は `(LeanOutOfModel)` を出し、終了ステータス 3
 - JSON が読めないときは終了ステータス 4
+
+`import SpinelSem`（全部）にしないこと: import したファイルは C にもコンパイルされるので、証明だけのファイル 270 本のコンパイルが
+全体ビルドに加わる（docs/decisions/2026-12-24-shared-match-eqns.md）。
 
 この CLI（JSON の読み込みと、コンパイルされた評価器の実行）は証明の外で、テストのための道具。
 -/

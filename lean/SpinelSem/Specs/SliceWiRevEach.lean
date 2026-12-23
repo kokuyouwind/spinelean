@@ -1,7 +1,7 @@
 import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.SliceWiRevEach
 import SpinelSem.SliceWiRevEachLemmas
-import SpinelSem.Specs.SliceEwiRaise
+import SpinelSem.Specs.SliceConsRaise
 
 /-!
 # tests/programs/slice_wi_rev_each.rb の定理

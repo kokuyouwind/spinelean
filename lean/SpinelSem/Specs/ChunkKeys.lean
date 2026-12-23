@@ -1,6 +1,7 @@
-import SpinelSem.SpecSupport
-import SpinelSem.FromRuby.ChunkKeys
 import SpinelSem.ChunkKeyLemmas
+import SpinelSem.ChunkRunLemmas
+import SpinelSem.FromRuby.ChunkKeys
+import SpinelSem.SpecSupport
 
 /-!
 # tests/programs/chunk_keys.rb の定理

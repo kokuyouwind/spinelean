@@ -1,4 +1,3 @@
-import SpinelSem.ChunkKeyLemmas
 import SpinelSem.ChunkTakeWhileLemmas
 
 /-!

@@ -1,7 +1,7 @@
 import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.InfRangeHit
-import SpinelSem.InfRangeFuelLemmas
 import SpinelSem.FloatEndlessStepLemmas
+import SpinelSem.InfRangeFuelLemmas
 import SpinelSem.Specs.EndlessRangeHit
 
 /-!

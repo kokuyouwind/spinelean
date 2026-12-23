@@ -1,7 +1,7 @@
 import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.HashConsLastAdd
-import SpinelSem.Specs.HashConsSetBreakAdd
 import SpinelSem.Specs.HashSliceConsLookupHash
+import SpinelSem.Specs.HashSliceSetBreakAdd
 
 /-!
 # tests/programs/hash_cons_last_add.rb の定理

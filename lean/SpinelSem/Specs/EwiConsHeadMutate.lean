@@ -1,6 +1,7 @@
 import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.EwiConsHeadMutate
 import SpinelSem.HashEwiConsMutateLemmas
+import SpinelSem.HashEwiSliceConsLemmas
 import SpinelSem.Specs.ArrRangeEwiMutate
 
 /-!

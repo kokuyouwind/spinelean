@@ -1,7 +1,8 @@
 import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.EwiConsCarry
 import SpinelSem.ArrEwiConsCarryLemmas
-import SpinelSem.Specs.EwiConsHeadMutate
+import SpinelSem.EnumrChainLemmas
+import SpinelSem.Specs.ArrHashSliceConsCountIndexBreak
 
 /-!
 # tests/programs/ewi_cons_carry.rb の定理

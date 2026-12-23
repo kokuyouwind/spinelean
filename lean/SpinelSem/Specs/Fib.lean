@@ -1,8 +1,6 @@
 import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.Fib
-import SpinelSem.StringLemmas
 import SpinelSem.RubyExamples
-import SpinelSem.GenExamples
 
 /-!
 # tests/programs/fib.rb の定理

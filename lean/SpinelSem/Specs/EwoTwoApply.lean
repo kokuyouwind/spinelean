@@ -1,8 +1,10 @@
-import SpinelSem.SpecSupport
-import SpinelSem.FromRuby.EwoTwoApply
-import SpinelSem.EwoPackStopsLemmas
+import SpinelSem.EnumrTwoCountLemmas
 import SpinelSem.EnumrTwoPredLemmas
 import SpinelSem.EnumrTwoUniqLemmas
+import SpinelSem.EwoPackStopsLemmas
+import SpinelSem.FromRuby.EwoTwoApply
+import SpinelSem.MapExcLemmas
+import SpinelSem.SpecSupport
 
 /-!
 # tests/programs/ewo_two_apply.rb の定理

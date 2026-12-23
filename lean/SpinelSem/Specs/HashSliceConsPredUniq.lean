@@ -1,9 +1,8 @@
 import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.HashSliceConsPredUniq
-import SpinelSem.Specs.HashEwoRaiseRestore
 import SpinelSem.HashSliceConsContentsLemmas
-import SpinelSem.EnumrOnePredUniqLemmas
 import SpinelSem.Specs.EwoUniqSelect
+import SpinelSem.Specs.WiEachStops
 
 /-!
 # tests/programs/hash_slice_cons_pred_uniq.rb の定理

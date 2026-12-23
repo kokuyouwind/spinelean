@@ -1,9 +1,8 @@
 import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.HashEwiPred
-import SpinelSem.HashEwiPackLemmas
 import SpinelSem.EnumrTwoCountLemmas
-import SpinelSem.EnumrTwoPredLemmas
 import SpinelSem.EnumrTwoFindIndexBreakLemmas
+import SpinelSem.EnumrTwoPredLemmas
 import SpinelSem.Specs.HashEwiEwoFindPairs
 import SpinelSem.Specs.HashSliceConsInnerAdd
 

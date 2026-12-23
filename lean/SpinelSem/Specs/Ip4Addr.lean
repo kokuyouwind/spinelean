@@ -1,11 +1,8 @@
-import SpinelSem.SpecSupport
-import SpinelSem.FromRuby.Ip4Addr
 import SpinelSem.ExcLemmas
-import SpinelSem.HeapLemmas
+import SpinelSem.FromRuby.Ip4Addr
 import SpinelSem.IntBitLemmas
 import SpinelSem.IntQueryLemmas
-import SpinelSem.LogicLemmas
-import SpinelSem.ObjectLemmas
+import SpinelSem.SpecSupport
 import SpinelSem.SymConstLemmas
 
 /-!

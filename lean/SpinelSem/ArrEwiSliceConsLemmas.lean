@@ -1,5 +1,5 @@
 import SpinelSem.EnumrConsFreshLemmas
-import SpinelSem.EwiPackStopsLemmas
+import SpinelSem.EwiRevEachLemmas
 
 /-!
 # 配列・Range の `each_with_index` の Enumerator に重ねた `each_slice`・`each_cons`

@@ -1,6 +1,7 @@
-import Lean
+import Lean.Elab.Tactic.Simproc
+import Lean.Meta.StringLitProof
 import SpinelSem.SimpAttr
-import SpinelSem.Eval
+import SpinelSem.EvalEqns
 
 /-!
 # 文字列リテラルどうしの等しさを決める simp の手続き

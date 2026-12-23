@@ -1,7 +1,7 @@
 import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.GroupRaise
-import SpinelSem.Specs.UniqReceiverMut
 import SpinelSem.GroupHashLemmas
+import SpinelSem.Specs.UniqReceiverMut
 
 /-!
 # tests/programs/group_raise.rb の定理

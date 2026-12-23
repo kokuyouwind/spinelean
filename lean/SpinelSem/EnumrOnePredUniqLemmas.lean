@@ -1,6 +1,6 @@
 import SpinelSem.EnumrOneUniqLemmas
 import SpinelSem.EnumrTwoPredLemmas
-import SpinelSem.TmpWriteReadProtocol
+import SpinelSem.EnumrTwoUniqLemmas
 
 /-!
 # 値を1つ渡す Enumerator の `any?`・`all?`・`none?`・`uniq`（例外のあとも番地が戻る形）

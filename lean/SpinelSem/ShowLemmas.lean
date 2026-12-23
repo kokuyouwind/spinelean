@@ -1,4 +1,5 @@
-import SpinelSem.IndexLemmas
+import SpinelSem.HeapLemmas
+import SpinelSem.LogicLemmas
 
 /-!
 # 配列と入れ子のコレクションの表示の仕様の証明に使う補題

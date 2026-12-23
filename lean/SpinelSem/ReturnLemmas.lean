@@ -1,5 +1,4 @@
 import SpinelSem.RangeLemmas
-import SpinelSem.BlockCtlLemmas
 
 namespace SpinelSem
 

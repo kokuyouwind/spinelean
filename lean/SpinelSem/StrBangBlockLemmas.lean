@@ -1,3 +1,4 @@
+import SpinelSem.HeapLemmas
 import SpinelSem.StrBlockLemmas
 
 /-!

@@ -1,4 +1,4 @@
-import SpinelSem.ChunkKeyWhileLemmas
+import SpinelSem.ChunkMapLemmas
 
 /-!
 # `chunk` のブロックが `_` で始まるほかの Symbol を返したときの RuntimeError

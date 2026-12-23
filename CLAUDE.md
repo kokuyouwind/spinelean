@@ -38,6 +38,7 @@ CRuby・Spinel・意味論の差分テストで支えます。
 │   ├── lean-toolchain       # 固定したバージョン。勝手に上げない
 │   ├── SpinelSem/Syntax.lean    # Spinel サブセットの AST
 │   ├── SpinelSem/Eval.lean      # fuel 付き big-step 評価器（#eval で実行可能に保つ）
+│   ├── SpinelSem/EvalEqns.lean  # 評価器の match の等式を1度だけ作って使い回す（MatchEqns.lean の仕組みを使う）。評価器を開く証明は Eval でなくこれを import する
 │   ├── SpinelSem/DSL.lean       # モデル記述用の小さな DSL
 │   ├── SpinelSem/Codegen.lean   # DSL → Ruby AST
 │   ├── SpinelSem/Correct.lean   # コード生成器と持ち上げの正しさの定理（主張は凍結。下記参照）
@@ -82,6 +83,7 @@ CRuby・Spinel・意味論の差分テストで支えます。
 │   ├── source_rewrite_operators.rb / source_rewrite_libraries.rb # 上の続き。クラスが定義する演算子・to_s と、`require` するライブラリの書き換え（docs/decisions/2026-12-23-library-rewrite.md）
 │   ├── source_rewrite_namespaces.rb / source_rewrite_modules.rb # 上の続き。入れ子のクラス・モジュール、開き直し、モジュールの include・extend・module_function などの書き換え（docs/decisions/2026-12-23-module-rewrite.md）
 │   ├── source_rewrite_input.rb # 上の続き。標準入力（gets など）と ENV を、行の配列と Hash の読み書きにする書き換え（docs/decisions/2026-12-23-stdin-env.md。source_rewrite_input_prelude.rb は検査用の定義）
+│   ├── source_rewrite_input_pieces.rb # 上の続き。標準入力を1文字・バイト数・区切りで読む形（getc・read(n)・gets(sep) など）の書き換え（docs/decisions/2026-12-24-stdin-pieces.md）
 │   ├── library_sources/     # strscan・ostruct・json・monitor を spinelean の Ruby で書いたもの（`require` の代わりに入れる。信頼する基盤。gemspec の files にも並べる）
 │   ├── source_rewrite_core.rb # 上の続き。組み込みのクラスを開いて足すメソッドと、Array・Hash・String の継承を、受け手を引数にとる関数と呼び分けにする書き換え（docs/decisions/2026-12-23-core-class-rewrite.md）
 │   ├── core_class_check.rb  # 上の書き換えで呼ばれるメソッドが変わらないかの、ランダムな差分テスト（書き換えの前後を CRuby で動かす。make check の core-class-check）
@@ -117,6 +119,7 @@ CRuby・Spinel・意味論の差分テストで支えます。
 ├── docs/spinelean-spec-guide.md # （英語版は .en.md）メソッドの仕様の書き方（bin/spinelean add --by-spec が作るひな形の埋め方。段階27）
 ├── scripts/check-proofs.sh  # sorry・axiom などの検査
 ├── scripts/AxiomAudit.lean  # lean/SpinelSem/ の全定数の公理・axiom・implemented_by・opaque の検査と、凍結した主張のそれぞれに定理があることの検査（check-proofs.sh が呼ぶ。docs/decisions/2026-12-04-axiom-audit.md）
+├── scripts/min_imports.rb   # lean/SpinelSem/ の import を、使っているものだけにする（ビルドの順番待ちが長くなったら手で流す。docs/decisions/2026-12-23-min-imports.md）
 └── scripts/statement-diff.sh  # 定理の主張と定義が基準のコミット（既定は origin/main）から変わっていないかの照合。証明の書き直しやファイルの移動のあとに手で流す（StatementDump.lean が全定数の型と値のハッシュを書き出し、statement_diff.rb が比べる。2つのビルドが要るので make check には入れていない）
 ```
 

@@ -1,9 +1,8 @@
-import SpinelSem.SpecSupport
+import SpinelSem.EnumLemmas
+import SpinelSem.EnumrValsLemmas
 import SpinelSem.FromRuby.HashMapDelete
 import SpinelSem.HashIterDeleteLemmas
-import SpinelSem.EnumrValsLemmas
-import SpinelSem.EnumLemmas
-import SpinelSem.SymConstLemmas
+import SpinelSem.SpecSupport
 
 /-!
 # tests/programs/hash_map_delete.rb の定理

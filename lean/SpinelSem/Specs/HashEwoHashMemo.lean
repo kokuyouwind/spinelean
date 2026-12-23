@@ -1,7 +1,6 @@
 import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.HashEwoHashMemo
 import SpinelSem.Specs.RangeArrEwoHashMemo
-import SpinelSem.Specs.HashEwoEwiWi
 
 /-!
 # tests/programs/hash_ewo_hash_memo.rb の定理

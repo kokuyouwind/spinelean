@@ -1,5 +1,5 @@
+import SpinelSem.ArrEwiSliceConsLemmas
 import SpinelSem.EnumrConsCarryLemmas
-import SpinelSem.ArrEwiConsMutateLemmas
 
 /-!
 # 配列・Range の `each_with_index.each_cons` で窓の2番目より後ろの値をブロックが書き換える形

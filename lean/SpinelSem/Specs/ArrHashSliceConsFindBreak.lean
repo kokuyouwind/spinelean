@@ -1,10 +1,10 @@
-import SpinelSem.SpecSupport
-import SpinelSem.FromRuby.ArrHashSliceConsFindBreak
-import SpinelSem.EnumrFindBreakLemmas
-import SpinelSem.ArrConsEnumrLemmas
 import SpinelSem.ArrSliceEnumrLemmas
+import SpinelSem.EnumrFindBreakLemmas
+import SpinelSem.EnumrSizeLemmas
+import SpinelSem.FromRuby.ArrHashSliceConsFindBreak
 import SpinelSem.HashSliceConsContentsLemmas
 import SpinelSem.PairReadLemmas
+import SpinelSem.SpecSupport
 
 /-!
 # tests/programs/arr_hash_slice_cons_find_break.rb の定理

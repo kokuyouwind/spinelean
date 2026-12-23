@@ -1,5 +1,7 @@
+import SpinelSem.EnumerableLemmas
+import SpinelSem.KernelRfl
 import SpinelSem.NumMixLemmas
-import SpinelSem.BuiltinEnumLemmas
+import SpinelSem.SymConstLemmas
 
 /-!
 # Enumerator#next と loop の一般の仕様

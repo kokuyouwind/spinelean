@@ -1,5 +1,4 @@
 import SpinelSem.EnumrTwoCountLemmas
-import SpinelSem.TmpWriteReadProtocol
 
 /-!
 # 値を1つ渡す Enumerator の `count`

@@ -1,5 +1,5 @@
-import SpinelSem.EwiEachStopsLemmas
-import SpinelSem.WiRevEachLemmas
+import SpinelSem.EnumrRevNextLemmas
+import SpinelSem.EwiEnumLemmas
 
 /-!
 # ブロックなしの `each_with_index` の Enumerator を `reverse_each` で包んで回す

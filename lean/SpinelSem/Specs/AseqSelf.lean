@@ -1,6 +1,7 @@
 import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.AseqSelf
 import SpinelSem.AseqSelfLemmas
+import SpinelSem.AseqSizeLemmas
 import SpinelSem.Specs.EnumRangeSelf
 
 /-!

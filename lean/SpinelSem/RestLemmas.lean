@@ -1,8 +1,5 @@
-import SpinelSem.ObjectIntrospectLemmas
-import SpinelSem.HeapLemmas
-import SpinelSem.RubyMLemmas
 import SpinelSem.ArrayEqLemmas
-import SpinelSem.WithIndexLemmas
+import SpinelSem.ObjectIntrospectLemmas
 
 /-!
 # 可変長引数のあるメソッドの呼び出しと `*xs` の呼び出し

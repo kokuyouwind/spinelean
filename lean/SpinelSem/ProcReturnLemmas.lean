@@ -1,4 +1,3 @@
-import SpinelSem.ProcLemmas
 import SpinelSem.ReturnLemmas
 
 /-!

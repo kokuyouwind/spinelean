@@ -1,6 +1,7 @@
-import SpinelSem.SpecSupport
-import SpinelSem.FromRuby.ShapeRegistry
 import SpinelSem.ClassValueLemmas
+import SpinelSem.FromRuby.ShapeRegistry
+import SpinelSem.ObjectLemmas
+import SpinelSem.SpecSupport
 
 /-!
 # tests/programs/shape_registry.rb の定理

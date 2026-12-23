@@ -1,4 +1,5 @@
-import SpinelSem.ElemsEachPushLemmas
+import SpinelSem.HashLemmas
+import SpinelSem.YieldProtocol
 
 /-!
 # 配列を `each` で回し、内のブロックが別の Hash に `Hash#[]=` で書き、`break` で抜ける形

@@ -1,6 +1,7 @@
-import SpinelSem.SpecSupport
-import SpinelSem.FromRuby.EnumStats
 import SpinelSem.EnumLemmas
+import SpinelSem.FromRuby.EnumStats
+import SpinelSem.RangeLemmas
+import SpinelSem.SpecSupport
 
 /-!
 # tests/programs/enum_stats.rb の定理

@@ -1,5 +1,5 @@
+import SpinelSem.ArrSliceEnumrLemmas
 import SpinelSem.RangeSliceConsEnumrLemmas
-import SpinelSem.WiSelfLemmas
 
 /-!
 # 配列と Range の `each_cons(n)`・`each_slice(n)` の Enumerator に重ねた `with_index(off)` の Enumerator の `%each_pack`

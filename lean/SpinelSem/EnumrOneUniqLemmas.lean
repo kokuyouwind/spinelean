@@ -1,4 +1,4 @@
-import SpinelSem.EnumrTwoUniqLemmas
+import SpinelSem.ShiftUniqLemmas
 
 /-!
 # 値を1つ渡す Enumerator の `uniq`

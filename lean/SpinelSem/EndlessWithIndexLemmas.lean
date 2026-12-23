@@ -1,5 +1,4 @@
 import SpinelSem.EndlessIndexLemmas
-import SpinelSem.WithIndexLemmas
 
 /-!
 # 終わりのない列の `with_index(offset)` と、`with_index` の Enumerator の `each`

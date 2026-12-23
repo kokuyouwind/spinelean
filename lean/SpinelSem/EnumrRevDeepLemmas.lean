@@ -1,4 +1,4 @@
-import SpinelSem.EnumrRevRevLemmas
+import SpinelSem.EnumrRevChainLemmas
 
 /-!
 # `reverse_each` を何段でも重ねた Enumerator の `next`

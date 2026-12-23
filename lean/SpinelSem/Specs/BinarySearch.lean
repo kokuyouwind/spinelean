@@ -1,6 +1,5 @@
-import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.BinarySearch
-import SpinelSem.HeapLemmas
+import SpinelSem.SpecSupport
 
 /-!
 # tests/programs/binary_search.rb の定理

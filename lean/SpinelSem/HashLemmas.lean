@@ -1,5 +1,5 @@
-import SpinelSem.RangeLemmas
 import SpinelSem.HeapLemmas
+import SpinelSem.LogicLemmas
 
 /-!
 # Hash を使う仕様の証明に使う補題

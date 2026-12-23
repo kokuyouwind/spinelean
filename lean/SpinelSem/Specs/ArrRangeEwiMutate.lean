@@ -1,9 +1,7 @@
 import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.ArrRangeEwiMutate
 import SpinelSem.ArrEwiConsMutateLemmas
-import SpinelSem.Specs.ArrRangeEwiSliceCons
 import SpinelSem.Specs.HashEwoSliceMutate
-import SpinelSem.Specs.HashEwoConsMutate
 
 /-!
 # tests/programs/arr_range_ewi_mutate.rb の定理

@@ -1,4 +1,4 @@
-import SpinelSem.AseqSumLemmas
+import SpinelSem.AseqLemmas
 
 /-!
 # 終わりのない `step` と、キーワード引数の `step`

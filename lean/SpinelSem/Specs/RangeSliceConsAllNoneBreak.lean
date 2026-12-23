@@ -1,7 +1,7 @@
 import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.RangeSliceConsAllNoneBreak
+import SpinelSem.RangeSizeLemmas
 import SpinelSem.RangeSliceConsEnumrLemmas
-import SpinelSem.EnumrOnePredUniqLemmas
 import SpinelSem.Specs.EnumrAllNoneBreak
 
 /-!

@@ -1,4 +1,4 @@
-import SpinelSem.HashSliceConsContentsLemmas
+import SpinelSem.HashSliceConsWiRevLemmas
 
 /-!
 # Hash の `each_slice`・`each_cons` の区切り・窓を、ブロックの中で `each` で回して組を全部読む

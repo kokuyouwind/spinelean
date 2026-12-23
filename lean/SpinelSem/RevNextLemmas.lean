@@ -1,5 +1,5 @@
+import SpinelSem.AseqSelfLemmas
 import SpinelSem.ReverseEachLemmas
-import SpinelSem.WithIndexLemmas
 
 /-!
 # 配列の `reverse_each` の Enumerator の `next`

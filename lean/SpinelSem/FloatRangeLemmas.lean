@@ -1,6 +1,6 @@
-import SpinelSem.UniqPlainLemmas
-import SpinelSem.EndlessStepLemmas
+import SpinelSem.FloatModLemmas
 import SpinelSem.FloatStepLemmas
+import SpinelSem.UniqPlainLemmas
 
 /-!
 # Float の Range

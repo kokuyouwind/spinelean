@@ -1,8 +1,8 @@
 import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.TimesStops
-import SpinelSem.TimesStopsLemmas
-import SpinelSem.Specs.WiEachStops
 import SpinelSem.EnumrRevDeepLemmas
+import SpinelSem.Specs.WiEachStops
+import SpinelSem.TimesStopsLemmas
 
 /-!
 # tests/programs/times_stops.rb の定理

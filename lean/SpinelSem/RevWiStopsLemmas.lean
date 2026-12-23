@@ -1,4 +1,5 @@
-import SpinelSem.EwiStopsLemmas
+import SpinelSem.EnumrRevSrcLemmas
+import SpinelSem.WiEachStopsLemmas
 
 /-!
 # `reverse_each` の重ねのブロックつき `with_index(o)`（例外で抜けてよい形）

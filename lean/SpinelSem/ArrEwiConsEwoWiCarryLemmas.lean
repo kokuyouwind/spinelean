@@ -1,4 +1,4 @@
-import SpinelSem.ArrEwiConsWiEwoCarryLemmas
+import SpinelSem.ArrEwiConsWiCarryLemmas
 
 /-!
 # 配列・Range の `each_with_index.each_cons(n).each_with_object(g)` に重ねた `with_index(off)` で窓の書き換えを持ち越す形

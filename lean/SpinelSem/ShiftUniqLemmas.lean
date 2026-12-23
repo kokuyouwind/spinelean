@@ -1,4 +1,5 @@
 import SpinelSem.ArrayIndexLemmas
+import SpinelSem.RangeHashWhileLemmas
 
 /-!
 # ブロックつきの Array#uniq・Array#delete の一般の仕様と Array#shift

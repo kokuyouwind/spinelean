@@ -1,5 +1,6 @@
-import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.ArrayUnshiftFloat
+import SpinelSem.ShiftUniqLemmas
+import SpinelSem.SpecSupport
 import SpinelSem.UnshiftInsertLemmas
 
 /-!

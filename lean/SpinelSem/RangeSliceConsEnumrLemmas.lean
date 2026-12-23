@@ -1,6 +1,4 @@
 import SpinelSem.ArrConsEnumrLemmas
-import SpinelSem.ArrSliceEnumrLemmas
-import SpinelSem.RangeSizeLemmas
 
 /-!
 # Range から直接作った `each_slice`・`each_cons` の Enumerator

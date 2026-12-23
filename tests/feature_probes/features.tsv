@@ -82,7 +82,7 @@
 入出力	puts	io_p.rb
 入出力	print	io_print.rb
 入出力	printf	io_printf.rb
-入出力	gets	io_gets.rb
+入出力	gets	io_gets.rb io_stdin_pieces.rb
 入出力	ARGV	io_argv.rb
 入出力	ENV[]	io_env.rb
 入出力	system・バッククォート	io_system.rb

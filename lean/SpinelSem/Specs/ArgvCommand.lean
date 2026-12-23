@@ -1,10 +1,7 @@
 import SpinelSem.ArgvLemmas
-import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.ArgvCommand
-import SpinelSem.HeapLemmas
-import SpinelSem.StringLemmas
-import SpinelSem.BuiltinLemmas
 import SpinelSem.ShiftUniqLemmas
+import SpinelSem.SpecSupport
 
 /-!
 # tests/programs/argv_command.rb の定理

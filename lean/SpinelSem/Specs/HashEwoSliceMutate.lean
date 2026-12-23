@@ -1,6 +1,8 @@
 import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.HashEwoSliceMutate
-import SpinelSem.Specs.HashEwoSliceMemo
+import SpinelSem.EnumrChainLemmas
+import SpinelSem.EnumrSliceFreshLemmas
+import SpinelSem.Specs.HashSliceConsEwoMemo
 
 /-!
 # tests/programs/hash_ewo_slice_mutate.rb の定理

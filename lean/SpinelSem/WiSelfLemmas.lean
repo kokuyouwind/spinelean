@@ -1,5 +1,4 @@
-import SpinelSem.MapExcLemmas
-import SpinelSem.WithIndexLemmas
+import SpinelSem.PartitionLemmas
 import SpinelSem.TmpWriteReadProtocol
 
 /-!

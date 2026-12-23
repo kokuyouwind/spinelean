@@ -1,4 +1,3 @@
-import SpinelSem.EnumrRevNextLemmas
 import SpinelSem.RangeHashFindLemmas
 import SpinelSem.WiRevEachLemmas
 

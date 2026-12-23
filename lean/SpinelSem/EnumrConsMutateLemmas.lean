@@ -1,5 +1,4 @@
 import SpinelSem.EnumrConsFreshLemmas
-import SpinelSem.TmpWriteReadProtocol
 
 /-!
 # 窓の配列をブロックが書き換える `each_cons`

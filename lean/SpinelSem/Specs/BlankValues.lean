@@ -1,8 +1,7 @@
-import SpinelSem.SpecSupport
-import SpinelSem.FromRuby.BlankValues
 import SpinelSem.BuiltinLemmas
-import SpinelSem.ExcLemmas
+import SpinelSem.FromRuby.BlankValues
 import SpinelSem.PatternMatchLemmas
+import SpinelSem.SpecSupport
 
 /-!
 # tests/programs/blank_values.rb の定理

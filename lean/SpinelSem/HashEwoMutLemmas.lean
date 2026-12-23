@@ -1,5 +1,4 @@
 import SpinelSem.HashEwoLemmas
-import SpinelSem.TmpWriteShapeProtocol
 
 /-!
 # ブロックが受け手の Hash の値を書き換えてよい、Hash の `each_with_object` の Enumerator

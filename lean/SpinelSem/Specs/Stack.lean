@@ -1,6 +1,5 @@
-import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.Stack
-import SpinelSem.HeapLemmas
+import SpinelSem.SpecSupport
 
 /-!
 # tests/programs/stack.rb の定理

@@ -1,4 +1,4 @@
-import SpinelSem.MathLemmas
+import SpinelSem.StringLemmas
 
 /-!
 # Math の tan・atan・asin・acos の補題

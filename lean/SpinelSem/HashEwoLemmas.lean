@@ -1,5 +1,4 @@
 import SpinelSem.HashSliceConsWiRevLemmas
-import SpinelSem.EwoPackStopsLemmas
 import SpinelSem.TmpWriteFreshProtocol
 
 /-!

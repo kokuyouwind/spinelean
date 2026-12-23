@@ -1,5 +1,5 @@
-import SpinelSem.EndlessTakeLemmas
 import SpinelSem.ChunkKeyIndexLemmas
+import SpinelSem.EndlessAseqLemmas
 
 /-!
 # 終わりのない列の `each_with_index`
