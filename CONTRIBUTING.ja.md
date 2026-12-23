@@ -28,12 +28,12 @@ cd lean && lake build && cd ..  # 最初のビルドは時間がかかる
 make check                      # 最後に "make check: all ok" が出ること
 ```
 
-GitHub Actions のワークフローは、Lean のビルドと、Spinel の要らない速い検査を流します。プルリクエストの前に、手元で `make check` 全体を流してください。
+GitHub Actions のワークフローは、フォークからのプルリクエストと `main` で、`make check` の一部だけを流します。プルリクエストの前に、手元で `make check` 全体を流してください。
 
 ## プルリクエストの出しかた
 
 1. `main` から分岐する。1つのプルリクエストには1つの話題。
-2. `make check` を流す。最後が `make check: all ok` になること。その行をプルリクエストの説明に貼る。
+2. `make check` を流す。最後が `make check: all ok` になること。その行をプルリクエストの説明に貼る。このリポジトリのブランチでは、最後のコミットのあとに代わりに `make local-ci` を流す。`make check` を流して結果を記録するコミットを足すもので、マージにはこの記録が要る。
 3. 変更の記録を `docs/trust-boundary/changes/` に1ファイルで書く。`docs/decisions/` に決定の記録があればそれと同じ名前、なければ日付と短い英語の名前にする。節は [`docs/trust-boundary/changes/README.md`](docs/trust-boundary/changes/README.md) を見る。
 4. 意味論が扱うクラス・メソッド・文法を変えたら、`make coverage-features` で `docs/coverage/features.md` を作り直す。
 5. プルリクエストのテンプレートを埋める。定理の主張を変えたかどうかを必ず書く。

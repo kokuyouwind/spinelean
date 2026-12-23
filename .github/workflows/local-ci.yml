@@ -1,0 +1,24 @@
+# Checks that the pull request's last commit carries a record of a passing `make check` for exactly these files
+# (`make local-ci`, docs/decisions/2026-12-23-local-ci.md). It runs no check itself, so it ends in seconds.
+# The ruleset of main requires this job. GitHub counts a skipped job as passed, so a pull request from a fork
+# is not blocked here: check.yml runs on it, and a maintainer decides.
+name: local-ci
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  local-ci:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}  # not the merge commit: the record is on the head commit
+          persist-credentials: false
+
+      - run: ruby harness/local_ci.rb verify
