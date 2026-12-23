@@ -82,11 +82,11 @@ spinelean: tests/spinelean/many_problems.rb は spinelean の Ruby の外です�
   左辺が変数でない多重代入（`xs[i], xs[j] = ...`）、識別子の形でない Symbol（`:"a b"`・`:+`）と式展開を含む Symbol（`:"key#{k}"`）
 - 引数: キーワード引数（`format("%<n>d", n: 3)` も）、可変長引数（`*args`）のメソッドにブロックを渡す呼び出し、トップレベルのメソッドと組み込みのメソッドの呼び出しの splat（`f(*xs)`。クラスのメソッドの `o.f(a, *xs)` は書ける）
 - クラス: 自分で定義したクラスの再オープン、Struct の `keyword_init:`、メンバーの順と違う `P.new(y: 2, x: 1)`（Data）、`to_s`・`hash` などを自分のクラスで定義すること
-- 組み込みメソッド: `instance_variables`、Hash リテラルのキーや Set の要素にオブジェクトを使うこと、`initialize` の外でインスタンス変数を代入しないクラスのオブジェクト（値オブジェクト）を Hash のキーにすること、キーに同じ値がある `sort_by`、Integer と String がまざった配列の `min` など
+- 組み込みメソッド: `C.new` をクラスの値から呼ぶこと（`x.class.new`）、`instance_variables`、Hash リテラルのキーや Set の要素にオブジェクトを使うこと、`initialize` の外でインスタンス変数を代入しないクラスのオブジェクト（値オブジェクト）を Hash のキーにすること、キーに同じ値がある `sort_by`、Integer と String がまざった配列の `min` など
 - ブロック: さらに深い入れ子のブロック引数（`|(a, (b, c))|`）
 - Enumerator: `Enumerator.new { |y| ... }`、Hash の Enumerator と配列の `each_slice` の Enumerator に対する `next`、ブロックなしの `loop`
 - 例外: `raise` した例外の `backtrace`・`full_message`、Spinel モードで整数のオーバーフロー（RangeError）を `rescue` すること
-- 書式: `%e`、引数のない `print`、右辺がオブジェクトの `s % x`
+- 書式: `%e`、`stringio` を require するプログラムの引数のない `print`、右辺がオブジェクトの `s % x`
 - リテラルや式展開の結果の String をそのまま書き換えること（`s << t` など。Spinel ではリテラルが凍結していて FrozenError になる。`+"..."` か `dup` で作り直す）
 - `$_`・`$0` など Ruby があらかじめ定めるグローバル変数
 - ファイル内で定義していないメソッドをレシーバなしで呼ぶこと（`rand`・`gets`・意味論にないライブラリの `require`・未定義の `foo`）。

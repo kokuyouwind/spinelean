@@ -83,11 +83,11 @@ You cannot write the following yet (checked with `bin/spinelean check` on 2026-1
 - Constants and assignment: `A::B` such as `File::SEPARATOR` (Float constants, `Math::PI`, `Math::E`, and `M::K` assigned in a module body are allowed); reassigning a constant; multiple assignment with `*` (`a, *rest = xs`); multiple assignment whose left side is not a variable (`xs[i], xs[j] = ...`); Symbols that are not in identifier form (`:"a b"` and `:+`) and Symbols with interpolation (`:"key#{k}"`)
 - Parameters: keyword arguments (including `format("%<n>d", n: 3)`), calls that pass a block to a method with a rest parameter (`*args`), and splat (`f(*xs)`) in calls to top-level and built-in methods (`o.f(a, *xs)` on a method of your own class works)
 - Classes: reopening a class you defined yourself; `keyword_init:` for Struct; `P.new(y: 2, x: 1)` with the members in a different order (Data); defining `to_s`, `hash`, and similar names in your own class
-- Built-in methods: `instance_variables`; objects as keys of a Hash literal or as elements of a Set; using as a Hash key an object of a class that assigns no instance variable outside `initialize` (a value object); `sort_by` with duplicate keys; `min` on an array that mixes Integer and String; and so on
+- Built-in methods: creating an object from a class value (`x.class.new`); `instance_variables`; objects as keys of a Hash literal or as elements of a Set; using as a Hash key an object of a class that assigns no instance variable outside `initialize` (a value object); `sort_by` with duplicate keys; `min` on an array that mixes Integer and String; and so on
 - Blocks: block parameters nested more deeply (`|(a, (b, c))|`)
 - Enumerator: `Enumerator.new { |y| ... }`; `next` on a Hash's Enumerator and on the Enumerator of an array's `each_slice`; `loop` without a block
 - Exceptions: `backtrace` and `full_message` of a raised exception; rescuing an integer overflow (RangeError) in Spinel mode
-- Formatting: `%e`; `print` with no argument; `s % x` where the right side is an object
+- Formatting: `%e`; `print` with no argument in a program that requires `stringio`; `s % x` where the right side is an object
 - Changing a String that comes straight from a literal or from string interpolation (such as `s << t`; a literal is frozen in Spinel, so this raises FrozenError; recreate it with `+"..."` or `dup`)
 - Global variables that Ruby predefines, such as `$_` and `$0`
 - Calling a method with no receiver when the file does not define it (`rand`, `gets`, `require` of a library the semantics does not have, or an undefined `foo`).

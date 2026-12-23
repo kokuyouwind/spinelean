@@ -1222,7 +1222,7 @@ theorem strRefSendO_congr {mode : IntMode} {inv inv' : String → List Value →
     (hi : ∀ g ws s, Conv (inv g ws s) → inv' g ws s = inv g ws s) (h : Conv (strRefSendO mode inv a f vs st)) :
     strRefSendO mode inv' a f vs st = strRefSendO mode inv a f vs st := by
   unfold strRefSendO at h ⊢
-  by_cases h1 : ((f = "+@" ∨ f = "to_s") ∧ vs.isEmpty = true)
+  by_cases h1 : ((f = "+@" ∨ f = "to_s" ∨ f = "to_str") ∧ vs.isEmpty = true)
   · simp only [h1, and_self, ite_true]
   · simp only [h1, ite_false] at h ⊢
     by_cases h0 : (f = "%fresh" ∧ vs = [.str "to_s"])
@@ -1265,7 +1265,7 @@ theorem strRefSendO_eventually {mode : IntMode} {inv : String → List Value →
     (h : Conv (strRefSendO mode inv a f vs st)) :
     Eventually (fun F => strRefSendO mode (I F) a f vs st = strRefSendO mode inv a f vs st) := by
   unfold strRefSendO at h ⊢
-  by_cases h1 : ((f = "+@" ∨ f = "to_s") ∧ vs.isEmpty = true)
+  by_cases h1 : ((f = "+@" ∨ f = "to_s" ∨ f = "to_str") ∧ vs.isEmpty = true)
   · exact Eventually.of fun _ => by simp only [h1, and_self, ite_true]
   · simp only [h1, ite_false] at h ⊢
     by_cases h0 : (f = "%fresh" ∧ vs = [.str "to_s"])
