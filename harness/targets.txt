@@ -62,6 +62,7 @@ tests/programs/bag.rb Bag
 tests/programs/bignum_limbs.rb BignumLimbs
 tests/programs/binary_search.rb BinarySearch
 tests/programs/blank_values.rb BlankValues output-by-spec
+tests/programs/block_default_total.rb BlockDefaultTotal
 tests/programs/block_return_search.rb BlockReturnSearch
 tests/programs/block_tools.rb BlockTools
 tests/programs/byte_rebuild.rb ByteRebuild
@@ -285,6 +286,7 @@ tests/programs/palindrome.rb Palindrome
 tests/programs/paren_seq_value.rb ParenSeqValue
 tests/programs/pattern_area.rb PatternArea
 tests/programs/prime.rb Prime
+tests/programs/proc_keyword_quote.rb ProcKeywordQuote
 tests/programs/proc_return_guard.rb ProcReturnGuard
 tests/programs/range_all_none_break.rb RangeAllNoneBreak
 tests/programs/range_arr_ewo_hash_memo.rb RangeArrEwoHashMemo
@@ -351,6 +353,7 @@ tests/programs/string_range_spec.rb StringRangeSpec
 tests/programs/string_range_step_spec.rb StringRangeStepSpec
 tests/programs/string_step_endless_spec.rb StringStepEndlessSpec
 tests/programs/struct_vec.rb StructVec
+tests/programs/swap_items.rb SwapItems
 tests/programs/symbol_block.rb SymbolBlock
 tests/programs/tally.rb Tally
 tests/programs/text_key.rb TextKey

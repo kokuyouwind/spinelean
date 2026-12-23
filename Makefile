@@ -69,6 +69,7 @@ check-diff: input-check
 check-diff: complex-more-check
 check-diff: string-encoding-check
 check-diff: byte-str-check
+check-diff: helper-check
 check-diff: unicode-norm-check
 .PHONY: check-static
 check-static: proofs
@@ -93,6 +94,7 @@ check-multi: source-rewrite-check
 check-multi: namespace-check
 check-multi: core-class-check
 check-multi: splat-check
+check-multi: proc-check
 check-multi: spinelean-smoke-ro
 check-multi: spinelean-add-check
 
@@ -418,6 +420,16 @@ core-class-check:
 .PHONY: splat-check
 splat-check:
 	$(CRUBY) harness/splat_check.rb
+
+# 組み込みのメソッドの呼び出し・多重代入・case などの書き換え（harness/source_rewrite_forms.rb・source_rewrite_dispatch.rb）の前後が同じに動くかの、ランダムな差分テスト
+.PHONY: helper-check
+helper-check:
+	$(CRUBY) harness/helper_check.rb
+
+# ブロックと proc の引数の書き換え（harness/source_rewrite_procs.rb）の前後が同じに動くかの、ランダムな差分テスト
+.PHONY: proc-check
+proc-check:
+	$(CRUBY) harness/proc_check.rb
 
 # Float の step の CRuby・Spinel・意味論の一致（docs/decisions/2026-12-02-float-step.md）
 .PHONY: float-step-check

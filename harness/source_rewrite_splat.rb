@@ -306,6 +306,8 @@ module SourceRewrite
       return unless kw.nil? || kw.elements.all? { |e| e.is_a?(Prism::AssocNode) ? constant?(e.key) && (e.value.is_a?(Prism::ImplicitNode) || read_only?(e.value)) : read_only?(e.value) }
 
       return unless plain_splats?(as)
+      # lambda の数の合わない呼び出しの「given」も、CRuby は違う数を書くことがある
+      return if (miscounted?(n) || kw) && n.is_a?(Prism::CallNode) && %i[call () []].include?(n.name) && called(n).empty? && code.match?(/->|\blambda\b/n)
 
       return if kw && uncopied?(n)
 
@@ -501,7 +503,8 @@ module SourceRewrite
       "#{"#{recv}." if recv}#{n.name}(#{list.join(", ")})#{body}"
     end
   end
-  # `when *xs` を持つ case と、`case` の後に何も書かない case を、if にする。
+
+  # `when *xs` を持つ case と、`case` の後に何も書かない case と、harness/ast.rb の case が読まないパターン（クラス・nil・変数など）を持つ case を、if にする。
   # `when A, *xs` は、書いた順に `A === v`、xs の中身の `x === v` を調べる。
   #
   # `when 2` の `2 === v` は、v が数でなければ `v == 2` を呼ぶ。意味論の `case` はメソッドを呼ばないので、ファイルが `==` を定義するか
@@ -518,11 +521,15 @@ module SourceRewrite
       # 組み込みの値の `x === v` は、このファイルが定義した `==` を呼ぶことがある
       own = own_to_a? || helpers_redefined? || @nodes.any? { |n| n.is_a?(Prism::DefNode) && %i[== ===].include?(n.name) } || code.match?(/\binclude Comparable\b/n)
       asked = own_equality?
+      return if @nodes.any? { |n| n.is_a?(Prism::DefNode) && n.name == :=== } && code.match?(/\bprivate\b/n)
+
       @nodes.grep(Prism::CaseNode).each do |c|
         cs = c.conditions.flat_map(&:conditions)
         splat = cs.any?(Prism::SplatNode)
         asks = asked && !c.predicate.nil? && cs.any? { number?(_1) } && cs.all? { |e| plain?(e) || fixed?(e) }
-        next unless c.predicate.nil? || splat || asks
+        # 数の `===` が自分の `==` を呼びうるのに `==` と書けないもの
+        next if asked && !asks && !splat && cs.any? { number?(_1) } && !c.predicate.nil?
+        next unless c.predicate.nil? || splat || asks || cs.any? { |e| !literal?(e) }
         next if heredocs_in?(c.predicate || c.conditions[0].conditions[0]) || cs.any? { heredocs_in?(_1) } || (own && splat)
 
         # 呼んだ `==` が、読み直す変数を書き換えることがある
@@ -555,11 +562,35 @@ module SourceRewrite
       end
     end
 
+    # harness/ast.rb の case が、そのまま読むパターン
+    def literal?(e)
+      case e
+      when Prism::SymbolNode, Prism::IntegerNode, Prism::StringNode then true
+      when Prism::RangeNode
+        ends = [e.left, e.right].compact
+        !ends.empty? && (ends.all? { number?(_1) } || ends.all?(Prism::StringNode))
+      else false
+      end
+    end
+
+    # `C === v` と書かずに `v.is_a?(C)` と書くクラス・モジュール（このファイルが `===` を定義していないとき）
+    KINDS = (%i[Integer Float String Symbol Array Hash Range Proc NilClass TrueClass FalseClass Numeric Comparable Enumerable Kernel Struct
+                Enumerator Set Rational Complex Method] + CORE_ERRORS).freeze
+
+    def kind?(e)
+      return false unless e.is_a?(Prism::ConstantReadNode)
+
+      @own_case_eq = @nodes.any? { |n| n.is_a?(Prism::DefNode) && %i[=== is_a?].include?(n.name) } || code.match?(/:===|\bBasicObject\b/n) if @own_case_eq.nil?
+      !@own_case_eq && @nodes.none? { |n| n.is_a?(Prism::ConstantWriteNode) && n.name == e.name } &&
+        (KINDS.include?(e.name) || @nodes.any? { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && n.constant_path.is_a?(Prism::ConstantReadNode) && n.name == e.name })
+    end
+
     def when_text(c, w, i, t, asks)
       v = t || (c.predicate && text(c.predicate))
       tests = w.conditions.map do |e|
         unless e.is_a?(Prism::SplatNode)
           next "(#{text(e)} == #{t})" if asks && plain?(e)
+          next "#{v}.is_a?(#{e.name})" if v && !c.predicate.is_a?(Prism::IntegerNode) && kind?(e)
 
           left = constant?(e) || e.is_a?(Prism::ConstantReadNode) || e.is_a?(Prism::ConstantPathNode) ? text(e) : "(#{text(e)})"
           next v ? "(#{left} === #{v})" : left
