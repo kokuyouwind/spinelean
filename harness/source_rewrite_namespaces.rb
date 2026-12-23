@@ -191,7 +191,7 @@ module SourceRewrite
         define(s, [path] + scopes)
         next unless s.is_a?(Prism::CallNode) && %i[include prepend].include?(s.name) && s.receiver.nil?
 
-        (s.arguments&.arguments || []).reverse_each { |a| e.includes.unshift([a, [path] + scopes]) }
+        (s.arguments&.arguments || []).each { |a| e.includes << [a, [path] + scopes] }
       end
     end
 
@@ -220,13 +220,26 @@ module SourceRewrite
       end
     end
 
-    # 祖先をたどれるように、superclass と include を定義の行き先に替える
+    # 祖先をたどれるように、superclass と include を定義の行き先に替える。Ruby と同じく書いた順に決めるので、前に決まった祖先の定数も見える
     def link
-      @table.each_value do |e|
-        next unless e.space?
+      jobs = @table.values.select(&:space?).flat_map do |e|
+        out = e.includes.map { |a, s| [a, s, e, :include] }
+        out << [*e.superclass, e, :superclass] if e.superclass
+        e.superclass = nil
+        e.includes = []
+        out
+      end
+      @linked = {}.compare_by_identity
+      @mixins = Hash.new { |h, k| h[k] = [] }.compare_by_identity
+      jobs.sort_by { |a, *| a.location.start_offset }.chunk_while { |a, b| @parent[a[0]].equal?(@parent[b[0]]) }.each do |group|
+        # `include A, B` は B から入る
+        found = group.map { |a, s, *| @linked[a] = target(a, s) }
+        group.zip(found).reverse_each do |(a, _, e, kind), t|
+          @mixins[e] << a if kind == :include
+          next if t.nil?
 
-        e.superclass = e.superclass && target(*e.superclass, inherit: false)
-        e.includes = e.includes.filter_map { |a, s| target(a, s, inherit: false) }
+          kind == :superclass ? e.superclass = t : e.includes.unshift(t)
+        end
       end
     end
 
@@ -332,6 +345,9 @@ module SourceRewrite
 
     def reference_text(n, scopes)
       e = resolve(n, scopes)
+      raise GiveUp if unsettled?(n, scopes, e)
+      # `::X` は `X` と書くので、中や祖先に残る同じ名前の定数があれば、そちらになる
+      raise GiveUp if rooted?(n) && scopes.any? && [@table[scopes.first + [n.name]], inherited_const(@table[scopes.first], n.name)].any? { |x| x && !x.hoisted }
       if e.nil?
         if n.is_a?(Prism::ConstantPathNode)
           return n.slice if static_path(n).nil?
@@ -362,9 +378,46 @@ module SourceRewrite
       true
     end
 
-    # メソッドの外で、定義より前に読んでいるか（Ruby は外側の同じ名前の定数を探すか、NameError になる）
+    # メソッドの外で、定義より前に読んでいるか（Ruby は外側の同じ名前の定数を探すか、NameError になる）。`class A < A` の親は A を定義する前に読む
     def early?(n, e)
-      n.location.start_offset < e.node.location.start_offset && enclosing(n, Prism::DefNode).nil?
+      return false unless enclosing(n, Prism::DefNode).nil?
+
+      e.node.location.start_offset > n.location.start_offset || (e.node.is_a?(Prism::ClassNode) && e.node.superclass && descendants(e.node.superclass).include?(n))
+    end
+
+    # 参照の行き先が、読むときと、ファイルを読み終わったあととで違いうるか
+    def unsettled?(n, scopes, e)
+      return true if @linked.key?(n) && !@linked[n].equal?(e)
+
+      borrowed = !resolve(n, scopes, inherit: false).equal?(e)
+      # 祖先の定数なら、あとの include で先に見つかるものが変わる
+      mixins = borrowed ? ancestry([scopes.first, static_path(n)&.slice(0..-2)].compact.filter_map { @table[_1] }).flat_map { @mixins[_1] } : []
+      if enclosing(n, Prism::DefNode).nil?
+        mixins.any? { |a| a.location.start_offset > n.location.start_offset }
+      else
+        same = e && (CORE_NAMES.include?(e.leaf) || @table.count { |path, _| path.last == e.leaf } > 1)
+        (same && !settled?(e.node, n)) || mixins.any? { !settled?(_1, n) }
+      end
+    end
+
+    def ancestry(from)
+      seen = {}.compare_by_identity
+      until from.empty?
+        e = from.pop
+        next if seen[e]
+
+        seen[e] = true
+        from.concat([*e.includes, e.superclass].compact)
+      end
+      seen.keys
+    end
+
+    # メソッドの中の reader が動くときには、もう n を通っているか。n が前にあるか、n を書いたトップレベルの文までにこのファイルのメソッドが動かない
+    def settled?(n, reader)
+      return true if n.location.start_offset < reader.location.start_offset
+
+      n = @parent[n] until @parent[@parent[n]].is_a?(Prism::ProgramNode)
+      (@settled ||= {}.compare_by_identity).fetch(n) { @settled[n] = defines_only?(n) }
     end
 
     # --- 文面 ---

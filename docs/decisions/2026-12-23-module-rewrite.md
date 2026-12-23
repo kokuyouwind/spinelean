@@ -101,6 +101,8 @@ Spinel のテストで、この形を理由に読めないものを数えた（�
 - `harness/source_rewrite_check.rb` を引数なしで流し、文面が変わる 3,069 本の前と後を CRuby で動かした。違うものが1本見つかり（`x.to_s.start_with?("#<M::C")`）、直したあと、この変更の段が文面を変える 478 本を動かし直して、全部同じだった。比べられないものが 19 本ある（動かすたびに結果が変わる、時間切れなど）。
 - `tests/programs/` の `nested_modules.rb`・`module_forms.rb`・`rect_namespace.rb` で、CRuby・Spinel・意味論の一致を確かめた。
 
+- `harness/namespace_check.rb`（`make check` の `namespace-check`）が、同じ名前の定数を入れ子・include・継承・トップレベルに重ねたランダムなプログラムで、書き換えの前後の値を比べる（[あとで見つけた食い違い](2026-12-23-constant-lookup.md)）。
+
 試したプログラムで同じに動くことまでで、書き換えの正しさの証明ではない。
 
 ## 残したもの
