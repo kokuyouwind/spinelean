@@ -1528,7 +1528,7 @@ theorem tally_call (ms : Methods) (hf : ms.find? "__enum_tally" = some Enumerabl
       simp only at hsh hso hsf hr hx hr1
       subst hsh hso hsf
       simp [Block.run, blockM, blockO, bindParams, rubym, var, env_lookup_eq, lookup_set_self, dispatch, dispatchO, enumFallback,
-        builtinEnumPlainNames, hashSendO, hhg, hin, hr1, tallyEql_fetch, evalBinOp_add hfit', lit_run hf0, lit_run hf1, binop,
+        builtinEnumPlainNames, -ownKeyArg, ownKeyArg_keyIn hin, hashSendO, hhg, hin, hr1, tallyEql_fetch, evalBinOp_add hfit', lit_run hf0, lit_run hf1, binop,
         binopO, handleO, excO]
       simp -implicitDefEqProofs only [St.setHeap, H, heap_set_last, ← tallyEql_snoc, ← take_succ_snoc hi]
       refine ⟨_, _, ⟨rfl, rfl⟩, rfl, rfl, rfl, ?_, ?_⟩
@@ -1626,7 +1626,7 @@ theorem group_by_call (ms : Methods) (hn : ms.find? (blockName "__enum_group_by"
             List.getElem?_cons_succ, List.getElem?_map, List.getElem?_eq_getElem hj]
           rfl
         simp [Block.run, blockM, blockO, bindParams, rubym, denote, yieldM, yieldO, hm1, hc, hq', var, env_lookup_eq,
-          lookup_set_self, dispatch, dispatchO, orM_run, enumFallback, builtinEnumPlainNames, hashSendO, hhg, hin, hv',
+          lookup_set_self, dispatch, dispatchO, orM_run, enumFallback, builtinEnumPlainNames, -ownKeyArg, ownKeyArg_keyIn hin, hashSendO, hhg, hin, hv',
           arraySendO, harr, St.setHeap, handleO, excO, lookup_set_ite, hr, Value.truthy]
         refine ⟨_, _, ⟨rfl, rfl⟩, ?_, hso, hsf, ?_, ?_, ?_⟩
         · rw [hsh, hsnoc, List.map_append]
@@ -1644,7 +1644,7 @@ theorem group_by_call (ms : Methods) (hn : ms.find? (blockName "__enum_group_by"
             groupEntries L K ++ [(q xs[i], .ref "Array" (L + 1 + K.length))] := by
           rw [hlen]; simp [hashInsert, hv']
         simp [Block.run, blockM, blockO, bindParams, rubym, denote, yieldM, yieldO, hm1, hc, hq', var, env_lookup_eq,
-          lookup_set_self, dispatch, dispatchO, orM_run, enumFallback, builtinEnumPlainNames, hashSendO, hhg, hin, hr2, hv',
+          lookup_set_self, dispatch, dispatchO, orM_run, enumFallback, builtinEnumPlainNames, -ownKeyArg, ownKeyArg_keyIn hin, hashSendO, hhg, hin, hr2, hv',
           arrLit, allocO, hhg2, hins, arraySendO, St.setHeap, handleO, excO, lookup_set_ite, hr]
         have hL : L < s.heap.length := by omega
         have hget : ∀ X, arrGet ((s.heap ++ [HeapObj.arr []]).set L X) s.heap.length = some [] := by

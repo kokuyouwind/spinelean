@@ -19,9 +19,10 @@ docs/decisions/2026-12-24-value-object-keys.md
 
 | 補題 | 足した前提 |
 |---|---|
-| `dispatch_hash`（HashLemmas） | 最初の引数が、`hash`・`eql?` を定義したクラスのオブジェクトでない（型クラス `PlainKeyArg`。数・文字列・Array などは自動で見つかる） |
+| `dispatch_hash`（HashLemmas）・`denote_const_hash`（InputLemmas） | 最初の引数が、`hash`・`eql?` を定義したクラスのオブジェクトでない（型クラス `PlainKeyArg`。数・文字列・Array などは自動で見つかる） |
 | `dispatch_array`（HeapLemmas） | 名前が `include?`・`count`・`delete`・`rindex`・`assoc`・`rassoc` でない。これらには `dispatch_array_search`（比べるものにユーザーのクラスのオブジェクトがない）と `dispatch_array_count`（引数なし）を使う |
 | `eqH_hash_plain`・`binopM_hash_eq`・`binop_hash_eq`（HashEqLemmas）、`hashSendO_merge`（HashMoreLemmas）、`same_map_call`（Specs/HashEq） | キーが `refKey` でない（Array・Hash・Set でない）を、`formKey` でない（それに加えて Struct・Data と、`hash`・`eql?` を定義したクラスのオブジェクトでもない）に強めた |
+| `add_observer_ins` など17本（Specs/Observable） | Hash のキーにするオブジェクト（観測する側）のクラスが、`hash`・`eql?` を定義していない（`hashObjKeyOk` を `plainKeyOk` に替えた。PlainKeyLemmas） |
 | `binopD_ref_ne`（RubyMLemmas） | 右辺を新しい定義に合わせた（同じオブジェクトどうしの `==` で、クラスが `==` を定義していれば、それを呼ぶ） |
 
 前の主張のままでは成り立たない。たとえば `h[k]` は、`k` のクラスが `hash` を定義していれば、そのメソッドを呼ぶ。

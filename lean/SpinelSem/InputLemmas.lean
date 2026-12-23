@@ -48,7 +48,7 @@ theorem denote_const_arr {x : String} {a : Nat} (f : String) [EnumBuiltin "Array
 
 /-- Hash を指す定数の組み込みのメソッドの呼び出し（`ENV.fetch(k, d)` など）。引数は状態を変えない式。 -/
 theorem denote_const_hash {x : String} {a : Nat} (f : String) {es : List Expr} {vs : List Value} [EnumBuiltin "Hash" f false]
-    (h : constGet st.heap x = some (.ref "Hash" a)) (he : denoteArgs call es c st = (.ok vs, st)) :
+    [PlainKeyArg vs] (h : constGet st.heap x = some (.ref "Hash" a)) (he : denoteArgs call es c st = (.ok vs, st)) :
     denote call (.send (.const x) f es) c st = hashSendO a f vs st := by
   rw [denote_send, denote_const_of h, bindO_ok, he, bindO_ok]
   exact dispatch_hash call a f vs

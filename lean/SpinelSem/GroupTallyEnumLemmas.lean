@@ -164,7 +164,7 @@ theorem group_blk_step_at {call : Callee} {c : Ctx} {ub : Blk} (hc : c.blk = som
     have harrj : arrGet h' ps[j] = some (groupOf l kl (keyNorm key)) := by
       simp only [arrGet]; rw [harr' j hjp, getD_of_lt hj, hk]
     have hisa : "Array" ∈ classAncestors (Value.ref "Array" ps[j]).className := by simp [Value.className, classAncestors]
-    simp [bindO, dispatch, dispatchO, enumFallback, builtinEnumPlainNames, hashSendO, hhg, hinK, hr2, hv', isAVH, isAV,
+    simp [bindO, dispatch, dispatchO, enumFallback, builtinEnumPlainNames, -ownKeyArg, ownKeyArg_keyIn hinK, hashSendO, hhg, hinK, hr2, hv', isAVH, isAV,
       reservedClassNames, arraySendO, harrj, St.setHeap, handleO, excO, hisa, lookup_set_ite]
     refine ⟨_, _, ⟨rfl, rfl⟩, ps, ⟨⟨?_, ?_, hnd, hgt, ?_⟩, ?_, ?_, ?_, ?_, ?_⟩, ?_, ?_, ?_⟩
     · rw [List.getElem?_set_ne (by have := hgt _ (List.getElem_mem hjp); omega)]
@@ -203,7 +203,7 @@ theorem group_blk_step_at {call : Callee} {c : Ctx} {ub : Blk} (hc : c.blk = som
       have : ¬"Array" ∈ classAncestors Value.nil.className := by decide
       simp [isAVH, isAV, reservedClassNames, this]
     have hin2 : hashKeyIn (groupEntriesP ps K) key = true := hin
-    simp [bindO, dispatch, dispatchO, enumFallback, builtinEnumPlainNames, hashSendO, hhg, hinK, hr2, hv', hnil, arrLit,
+    simp [bindO, dispatch, dispatchO, enumFallback, builtinEnumPlainNames, -ownKeyArg, ownKeyArg_keyIn hinK, hashSendO, hhg, hinK, hr2, hv', hnil, arrLit,
       allocO, hhg2, hins, St.setHeap, handleO, excO, lookup_set_ite]
     have hK' : uniqByL keyNorm (kl ++ [key]) = K ++ [key] := by simp [uniqByL_snoc, hkm, K]
     refine ⟨_, _, ⟨rfl, rfl⟩, ps ++ [h'.length], ⟨⟨?_, ?_, ?_, ?_, ?_⟩, ?_, ?_, ?_, ?_, ?_⟩, ?_, ?_, ?_⟩

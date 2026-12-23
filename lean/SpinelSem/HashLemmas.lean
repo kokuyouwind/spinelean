@@ -41,6 +41,10 @@ instance {a : Nat} {vs : List Value} : PlainKeyArg (.ref "Hash" a :: vs) := ⟨f
 instance {a : Nat} {vs : List Value} : PlainKeyArg (.ref "Set" a :: vs) := ⟨fun _ => rfl⟩
 instance {a : Nat} {vs : List Value} : PlainKeyArg (.ref "String" a :: vs) := ⟨fun _ => rfl⟩
 
+/-- キーにできる値（`hashKeyOk`。数・文字列・Symbol など）では、`hash` を呼ばない。 -/
+theorem PlainKeyArg.of_ok {k : Value} (hk : hashKeyOk k = true) (vs : List Value) : PlainKeyArg (k :: vs) :=
+  ⟨fun _ => by cases k <;> simp_all [hashKeyOk]⟩
+
 theorem dispatch_hash (call : Callee) (a : Nat) (f : String) (vs : List Value)
     [hf : EnumBuiltin "Hash" f false] [hk : PlainKeyArg vs] :
     dispatch call (.ref "Hash" a) f vs c st = hashSendO a f vs st := by
