@@ -154,7 +154,11 @@ module SourceRewrite
       return if code.match?(/\b(?:instance_eval|instance_exec|class_eval|class_exec|module_eval|module_exec|define_singleton_method|BasicObject)\b/n) || (code.match?(/\bmethod\(/n) && code.match?(/\binspect\b/n))
 
       # `xs.each(&b)` は、b の引数の数や、値をいくつ渡すかで動きが変わる
-      @counted = code.match?(/\b(?:lambda|curry|Proc|proc)\b|->/n) || @nodes.any? { |n| n.is_a?(Prism::YieldNode) && arguments(n).size != 1 }
+      # `each_with_index.map(&b)` の b には値が2つ渡る
+      pairs = @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.block.nil? && %i[each_with_index with_index each_with_object with_object].include?(n.name) }
+      # Hash の select などは、キーと値の2つを渡す
+      @hashes = @nodes.any?(Prism::HashNode) || code.match?(/\b(?:Hash|to_h|group_by|tally|ENV)\b/n)
+      @counted = pairs || code.match?(/\b(?:lambda|curry|Proc|proc)\b|->/n) || @nodes.any? { |n| n.is_a?(Prism::YieldNode) && arguments(n).size != 1 }
 
       @nodes.grep(Prism::DefNode).each do |d|
         b = d.parameters&.block
@@ -193,7 +197,12 @@ module SourceRewrite
     def blocks_given?(d, b)
       first = statements(d).first
       guarded = first.is_a?(Prism::UnlessNode) || first.is_a?(Prism::IfNode) ? first.slice.b.match?(/\A\s*return\b.*\bunless (?:block_given\?|#{b.name})\z/n) : false
-      guarded || @nodes.none? { |n| n.is_a?(Prism::CallNode) && n.name == d.name && n.block.nil? }
+      guarded || @nodes.none? { |n| (n.is_a?(Prism::CallNode) && n.name == d.name && !block_shown?(n)) || (n.is_a?(Prism::SymbolNode) && n.unescaped == d.name.to_s) }
+    end
+
+    # ブロックを渡すことが文面から決まるか。`&x` の x は nil かもしれない
+    def block_shown?(c)
+      c.block.is_a?(Prism::BlockNode) || (c.block.is_a?(Prism::BlockArgumentNode) && (c.block.expression.is_a?(Prism::SymbolNode) || c.block.expression.is_a?(Prism::LambdaNode)))
     end
 
     def rewritable?(u)
@@ -203,7 +212,7 @@ module SourceRewrite
         c = @parent[par]
         return false unless c.is_a?(Prism::CallNode) && !heredocs_in?(c) && !c.safe_navigation?
 
-        own_call?(c) ? !own_count.nil? : ONE.include?(c.name) && c.receiver && !c.receiver.is_a?(Prism::SelfNode)
+        own_call?(c) ? !own_count.nil? : ONE.include?(c.name) && !(@hashes && %i[select filter reject].include?(c.name)) && c.receiver && !c.receiver.is_a?(Prism::SelfNode)
       when Prism::CallNode
         par.receiver&.equal?(u) && ((par.name == :call && par.block.nil? && arguments(par).none? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) || a.is_a?(Prism::ForwardingArgumentsNode) } && !par.safe_navigation?) || (par.name == :nil? && arguments(par).empty?))
       when Prism::IfNode, Prism::UnlessNode then par.predicate.equal?(u)

@@ -4,12 +4,12 @@
 
 | 分類 | 件数 | 割合 |
 | --- | ---: | ---: |
-| 一致 | 4269 | 25.2% |
+| 一致 | 4270 | 25.2% |
 | 不一致 | 0 | 0.0% |
 | 仕様差 | 8 | 0.0% |
-| fuel 切れ | 44 | 0.3% |
-| 意味論の対象外 | 2197 | 13.0% |
-| 読めない | 10403 | 61.5% |
+| fuel 切れ | 40 | 0.2% |
+| 意味論の対象外 | 2195 | 13.0% |
+| 読めない | 10408 | 61.5% |
 | 合計 | 16921 | 100.0% |
 
 ## 読めないの理由（多い順に 15 件）
@@ -17,12 +17,12 @@
 | 理由 | 件数 |
 | --- | ---: |
 | Kernel のメソッド `require` は spinelean の Ruby にありません（出力は `puts`・`p`・`print`・`printf`） | 634 |
-| モジュールの本体に書けるのは、`&blk` を使わない `def`・`def self.f` と定数の代入だけです | 596 |
+| モジュールの本体に書けるのは、`&blk` を使わない `def`・`def self.f` と定数の代入だけです | 603 |
 | block on a constant | 382 |
 | クラスに使えないメソッド名 | 266 |
 | 必須の引数・既定値つきの引数・rest 引数（`*args`）・`&blk` のほかの引数（keywords）は、ここでは読めません | 238 |
 | argument Prism::KeywordHashNode | 234 |
-| `super` は、継承したクラスのメソッドの中でだけ書けます | 232 |
+| `super` は、継承したクラスのメソッドの中でだけ書けます | 231 |
 | 識別子の形でない Symbol（`:"a b"`・`:+` など）はまだありません | 212 |
 | `Object` は Ruby の組み込みの名前なので、クラス名にできません | 206 |
 | 組み込みメソッド `method` は spinelean の Ruby にありません | 130 |
@@ -46,9 +46,9 @@
 | a range whose ends are not both Integer or Float or String | 39 |
 | Hash#dup with N argument | 37 |
 | frozen? of a String without identity | 34 |
-| passing a Proc with & to a method without a &block parameter | 28 |
 | String#[] with N argument | 26 |
 | a Rational or Complex part this large in Spinel mode | 26 |
+| passing a Proc with & to a method without a &block parameter | 26 |
 | a proc inside initialize of a value object | 23 |
 | String#slice! with N argument | 22 |
 

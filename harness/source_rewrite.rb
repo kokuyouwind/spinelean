@@ -387,7 +387,7 @@ module SourceRewrite
         when Prism::SplatNode then @edits[n] = -> { "*#{PREFIX}rest" } if n.expression.nil? && argument?(n)
         when Prism::ForwardingParameterNode, Prism::ForwardingArgumentsNode
           @edits[n] = -> { "*#{PREFIX}rest, &#{PREFIX}blk" } unless keywords
-        when Prism::BlockNode, Prism::LambdaNode 
+        when Prism::BlockNode, Prism::LambdaNode
           number(n) if n.parameters.is_a?(Prism::NumberedParametersNode)
           number_it(n) if n.parameters.is_a?(Prism::ItParametersNode)
         end
