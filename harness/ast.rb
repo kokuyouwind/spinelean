@@ -514,6 +514,9 @@ module SpinelAst
     @class_methods |= @module_defs.keys.flat_map { |m| module_method_names(m) }
     @const_names = const_writes(root).uniq
     @top_const_names = const_writes(root, modules: false).uniq
+    # docs/decisions/2026-12-23-argv-empty.md: ARGV は、引数なしで起動したときの空の配列。最初の文で作る定数（gvar_init）
+    @uses_argv = find_nodes(root) { argv?(_1) }.any?
+    [@const_names, @top_const_names].each { |names| names << "ARGV" } if @uses_argv
     # 継承（class C < P）。クラスの名前から、本体のノードとすぐ上のクラスの名前
     @class_nodes = {}
     @class_parents = {}
@@ -786,9 +789,10 @@ module SpinelAst
   # Ruby があらかじめ定める名前（`$stdout`・`$0`・`$~` など。読むこの Ruby の global_variables）は読まない
   def gvar_init(root, out)
     # `$~` は読み替えない（ローカル変数 `$~`。docs/decisions/2026-12-13-regexp.md）
-    names = find_nodes(root) { _1.class.name.start_with?("Prism::GlobalVariable") && !%i[$~ $!].include?(_1.name) }.map { _1.name.to_s }.uniq
+    names = find_nodes(root) { _1.class.name.start_with?("Prism::GlobalVariable") && !%i[$~ $! $*].include?(_1.name) }.map { _1.name.to_s }.uniq
     names |= ["$!"] if @exc_full
     init = names.map { { t: "const_set", name: _1, value: { t: "array", elems: [{ t: "nil" }] } } }
+    init << { t: "const_set", name: "ARGV", value: { t: "array", elems: [] } } if @uses_argv
     # docs/decisions/2026-12-18-catch-throw-method.md: いま動いている catch のタグの配列
     init << { t: "const_set", name: "$%catch", value: { t: "array", elems: [] } } if @uses_catch
     return out if init.empty?
@@ -798,6 +802,16 @@ module SpinelAst
 
     out[i] = { t: "expr", e: (init + [out[i][:e]]).reverse.reduce { |acc, e| { t: "seq", first: e, second: acc } } }
     out
+  end
+
+  # `ARGV`・`::ARGV`・`Object::ARGV` と、同じ配列の `$*` の参照か
+  def argv?(node)
+    case node
+    when Prism::ConstantReadNode then node.name == :ARGV
+    when Prism::ConstantPathNode
+      node.name == :ARGV && (node.parent.nil? || (node.parent.is_a?(Prism::ConstantReadNode) && node.parent.name == :Object))
+    when Prism::GlobalVariableReadNode then node.name == :$*
+    end
   end
 
   def gvar_name(node)
@@ -2384,6 +2398,8 @@ module SpinelAst
       { t: "const", name: }
     # モジュールの定数 `M::K`
     when Prism::ConstantPathNode
+      return { t: "const", name: "ARGV" } if argv?(node)
+
       par = node.parent
       # `Math::PI`・`Math::E` は CRuby の値（M_PI・M_E を double にしたもの）の Float のリテラル
       if math_module?(par) && MATH_CONSTS.key?(node.name.to_s)
@@ -2412,6 +2428,7 @@ module SpinelAst
       case node.name
       when :$~ then last_match_read(node)
       when :$! then err_read
+      when :$* then { t: "const", name: "ARGV" }
       else gvar_read(node)
       end
     # docs/decisions/2026-12-13-regexp.md: 正規表現のリテラルと、`$1`・`$&`・`` $` ``・`$'`

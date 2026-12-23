@@ -38,6 +38,8 @@ module SourceRewrite
     # ロケールによっては US-ASCII の印がついて渡ってくる。中身が UTF-8 として正しければ UTF-8 として読む
     utf8 = source.dup.force_encoding(Encoding::UTF_8)
     return source if source.b.include?(PREFIX) || !utf8.valid_encoding?
+    # 自分のソースを読むプログラムは、書き換えると結果が変わる
+    return source if source.b.match?(/\b(?:File|IO)\.\w+[( ]\s*__FILE__|^__END__$/n)
 
     out = rewrite(utf8)
     out == utf8 ? source : out

@@ -64,7 +64,9 @@ module Corpus
       src = File.read(f)
       name = File.basename(f)
       not_cruby = src.b[/^# spinel: not-cruby\b.*$/n]&.force_encoding("UTF-8")&.sub(/\A# spinel: not-cruby( -- )?/, "Spinel 固有と印のあるテスト: ")
-      Case.new(name:, source: src, expected: File.read("#{f}.expected"), spec_diff: SPEC_DIFF[name] || not_cruby, strip_cr: true)
+      # ARGV は空の配列として読む（docs/decisions/2026-12-23-argv-empty.md）
+      with_args = "引数を渡して起動するテスト" if File.exist?("#{f}.args")
+      Case.new(name:, source: src, expected: File.read("#{f}.expected"), spec_diff: SPEC_DIFF[name] || not_cruby || with_args, strip_cr: true)
     end
     [cases, "Spinel のテスト（#{dir}）", "spinel", source_version(dir)]
   end
@@ -140,7 +142,7 @@ def classify(c, mode, fuel_timeout)
 
   out, err, st = Open3.capture3("timeout", "-k", "2", fuel_timeout.to_s, LEAN_SEM, mode, stdin_data: JSON.generate(prog, max_nesting: 0))
   return Outcome.new(name: c.name, kind: :fuel, reason: "時間切れ") if [124, 137].include?(st.exitstatus)
-  return Outcome.new(name: c.name, kind: :fuel, reason: "メモリが足りない") if err.start_with?("INTERNAL PANIC: out of memory")
+  return Outcome.new(name: c.name, kind: :fuel, reason: "メモリが足りない") if st.termsig == 9 || err.start_with?("INTERNAL PANIC: out of memory")
 
   exc = exception_class(err)
   reason = err.lines.first.to_s.strip.delete_prefix("spinel-sem: ").sub(/\s*\((?:LeanOutOfModel|LeanOutOfFuel)\)\z/, "")

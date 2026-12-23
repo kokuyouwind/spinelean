@@ -23,4 +23,4 @@
 
 ## 信頼する基盤
 
-`harness/source_rewrite.rb` が加わった。Ruby ソースから意味論の AST への変換の一部で、ここに誤りがあると、元と違うプログラムについての証明になる。書き換えの前と後を CRuby で動かして比べる `harness/source_rewrite_check.rb` で支える（`tests/programs/` と Spinel のテストで、文面が変わる 2,171 本のうち、比べられない 5 本を除いて全部同じ）。
+`harness/source_rewrite.rb` が加わった。Ruby ソースから意味論の AST への変換の一部で、ここに誤りがあると、元と違うプログラムについての証明になる。書き換えの前と後を CRuby で動かして比べる `harness/source_rewrite_check.rb` で支える（`tests/programs/` と Spinel のテストで、文面が変わる 3,752 本のうち、比べられない 14 本を除いて全部同じ）。
