@@ -13,9 +13,12 @@ module SourceRewrite
   #
   # 組み込みのメソッドが中で呼ぶ名前（`to_s`・`each`・`==` など）は、呼び出しが文面に出ないので扱わない。
   class CorePass < Pass
+    include CoreFacts
+
     # 1つのメソッドの定義。klass は開いたクラス、stmt はそのトップレベルの文
     # 組み込みのメソッドの別名（`alias old_size size`）なら、node は nil で original がその名前
-    Method = Struct.new(:klass, :name, :node, :original) do
+    # open は、足した文（開いたクラス）
+    Method = Struct.new(:klass, :name, :node, :original, :open) do
       def params = node&.parameters
       def requireds = params ? params.requireds.size + params.posts.size : 0
       def optionals = params ? params.optionals.size : 0
@@ -58,7 +61,6 @@ module SourceRewrite
       @opens += @mixed
       @groups = @methods.group_by(&:name)
       @groups.each_value { |ms| raise GiveUp if ms.map(&:klass).uniq.size != ms.size }
-      @last = @opens.max_by { _1.location.start_offset }
       check_order
       check_names
       @helpers = {}
@@ -168,7 +170,7 @@ module SourceRewrite
       raise GiveUp unless d.receiver.nil?
 
       allowed!(n, d.name)
-      Method.new(n.name, d.name, d)
+      Method.new(n.name, d.name, d, nil, n)
     end
 
     # 前に足したメソッドの別名は、同じ def を指す
@@ -180,11 +182,11 @@ module SourceRewrite
       @aliases << d
       @edits[d] = -> { "" }
       if (m = before.find { _1.name == old })
-        return Method.new(n.name, new, m.node, m.original)
+        return Method.new(n.name, new, m.node, m.original, n)
       end
       raise GiveUp unless core(n.name).method_defined?(old) && !OPERATORS.include?(old) && @opens.none? { |o| !o.equal?(n) && core(n.name) < core(o.name) && (o.body&.body || []).any? { |x| x.is_a?(Prism::DefNode) && x.name == old } }
 
-      Method.new(n.name, new, nil, old)
+      Method.new(n.name, new, nil, old, n)
     end
 
     # `class Array; include M; end` の M のメソッド。M は、ここで1度だけ include する、def だけのモジュール
@@ -208,25 +210,34 @@ module SourceRewrite
       end
     end
 
-    # 定義が全部すむまでに動く文面が、足したメソッドを呼ばないこと。前に書いた式の中の呼び出しは、そのまま組み込みのメソッドを呼ぶ
+    # 足したメソッドの名前ごとに、その定義が全部すむまでに動く文面が、その名前を呼ばないこと。最初の定義より前に書いた式の中の呼び出しは、
+    # そのまま組み込みのメソッドを呼ぶ
     def check_order
-      first = @opens.min_by { _1.location.start_offset }
-      top = @root.statements.body
-      between = top.select { |s| s.location.start_offset.between?(first.location.start_offset, @last.location.start_offset) }
-      raise GiveUp unless between.all? { |s| quiet?(s) }
-
-      @start = first.location.start_offset
-      before = top.select { |s| s.location.start_offset < @start }
-      return if before.all? { |s| quiet?(s) }
-
-      # 先に動く文のある前に書いたメソッド・ブロックの中の呼び出しは、定義の前にも後にも動きうる
-      late = before.flat_map { |s| descendants(s) }.select { |n| named_call?(n) || (n.is_a?(Prism::SymbolNode) && @groups.key?(n.unescaped.to_sym)) }
-      raise GiveUp if late.any? { |n| enclosing(n, Prism::DefNode, Prism::BlockNode, Prism::LambdaNode, Prism::ClassNode, Prism::ModuleNode) }
-
-      @before = before.flat_map { |s| descendants(s) }.to_h { [_1, true] }.compare_by_identity
+      @early = {}.compare_by_identity
+      @groups.each do |name, ms|
+        at = ms.map { top_index(_1.open) }
+        # 呼び分けるときに読むこのファイルのクラスも、もう定義してあること
+        own = general?(name) ? own_classes(name) : []
+        later = @nodes.select { |c| (c.is_a?(Prism::ClassNode) || c.is_a?(Prism::ModuleNode) || c.is_a?(Prism::ConstantWriteNode)) && own.include?(c.name) }.map { top_index(_1) }
+        settle(name, at.min, [*at, *later].max)
+      end
     end
 
-    def early?(n) = !@before.nil? && @before.key?(n)
+    # トップレベルの first 番目の文より前の name の呼び出しは、定義の前のもの。last 番目の文までに、ほかの所から name を呼ばないこと
+    def settle(name, first, last)
+      raise GiveUp if called_before(last).include?(name)
+
+      loud_before(last).each do |i|
+        direct_nodes(i).each do |n|
+          next unless called_names(n).include?(name)
+          raise GiveUp if i >= first || enclosing(n, Prism::BlockNode, Prism::LambdaNode)
+
+          @early[n] = true
+        end
+      end
+    end
+
+    def early?(n) = @early.key?(n)
 
     def named_call?(n) = n.is_a?(Prism::CallNode) && @groups.key?(n.name)
 
@@ -245,7 +256,7 @@ module SourceRewrite
           raise GiveUp if up.is_a?(Prism::AliasMethodNode) || code.include?("to_proc") || @nodes.any? { |b| b.is_a?(Prism::BlockArgumentNode) && !b.expression.is_a?(Prism::SymbolNode) && !block_parameter?(b) } || (up.is_a?(Prism::CallNode) && BY_NAME.include?(up.name))
         when Prism::CallNode
           # 呼ぶ名前が文面にない
-          raise GiveUp if BY_NAME.include?(n.name) && n.arguments && !%i[inject reduce].include?(n.name) && !name_literal?(n.arguments.arguments[0])
+          raise GiveUp if BY_NAME.include?(n.name) && n.arguments && !%i[inject reduce].include?(n.name) && !name_literal?(n.arguments.arguments[0]) && nameable?
           raise GiveUp if n.block.is_a?(Prism::BlockArgumentNode) && n.block.expression.is_a?(Prism::CallNode) && n.block.expression.name == :to_sym
         when Prism::SuperNode, Prism::ForwardingSuperNode
           d = enclosing(n, Prism::DefNode)
@@ -265,6 +276,17 @@ module SourceRewrite
         end
       end
       raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::ConstantWriteNode) && CORE_NAMES.include?(n.name) }
+    end
+
+    # 足した名前の値が、このファイルで作られうるか（リテラルにも、組み立てた文字列にも出てこなければ、`send(m)` の m にはならない）
+    def nameable?
+      return @nameable unless @nameable.nil?
+
+      @nameable = code.match?(/\b(?:to_sym|intern|gets|ARGV|ENV|read|readlines?|succ|next|sub|gsub|tr|chr|pack|name)(?!\w)/n) ||
+                  @nodes.any? do |n|
+                    n.is_a?(Prism::InterpolatedSymbolNode) || n.is_a?(Prism::InterpolatedStringNode) ||
+                      ((n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode)) && @groups.keys.any? { |k| n.unescaped.b.include?(k.to_s) } && !visibility?(n) && !@parent[n].is_a?(Prism::BlockArgumentNode))
+                  end
     end
 
     # `private :f` の Symbol か
@@ -302,7 +324,7 @@ module SourceRewrite
       body = render(from, n.end_keyword_loc.start_offset, [n.body].compact)
       body = "class #{n.name}; end;#{body}".b if @subs.key?(n.name)
       body = ";#{body}".b if n.body && !@src.byteslice(from, n.body.location.start_offset - from).match?(/[\n;]/)
-      tail = @helper_texts if n.equal?(@last)
+      tail = @helper_texts[n]
       "#{body}#{"; #{tail}" if tail && !tail.empty?}".b
     end
 
@@ -319,6 +341,8 @@ module SourceRewrite
         when Prism::SelfNode then @edits[x] = -> { SELF }
         when Prism::ConstantReadNode
           k = core(m.klass)
+          # `class Integer::Unit` で足した定数は、開いたクラスの中では名前だけで読める
+          raise GiveUp if core_constant?(x.name)
           @edits[x] = -> { "#{m.klass}::#{x.name}" } if !k.equal?(Object) && k.const_defined?(x.name, false)
         when Prism::SuperNode, Prism::ForwardingSuperNode then super_call(m, x)
         when Prism::CallNode
@@ -617,23 +641,24 @@ module SourceRewrite
       end
     end
 
-    # 呼び分ける関数は、開いたクラスの最後の定義の後に置く
+    # 呼び分ける関数は、その名前の最後の定義の後に置く
     def put_helpers
-      names = @helpers.values.map(&:first).uniq
-      # 呼び分けるときに読むクラスは、もう定義してあること
-      later = @nodes.select { |c| (c.is_a?(Prism::ClassNode) || c.is_a?(Prism::ModuleNode) || c.is_a?(Prism::ConstantWriteNode)) && c.location.start_offset > @last.location.start_offset }.map { _1.name }
-      raise GiveUp if later.any? && @groups.keys.any? { |x| general?(x) && (own_classes(x) & later).any? } && !names.empty? && !settled_after?(later)
-
-      @helper_texts = @helpers.map do |fn, (name, size)|
+      texts = Hash.new { |h, k| h[k] = [] }.compare_by_identity
+      unless @subs.empty?
+        first, last = @opens.select { @subs.key?(_1.name) }.minmax_by { _1.location.start_offset }
+        texts[first].concat(sub_helpers)
+        texts[last] << class_helper if @shown
+      end
+      @helpers.each do |fn, (name, size)|
         args = %w[a b c d e f g h].first(size)
         raise GiveUp if args.size < size
 
         list = args.map { ", #{_1}" }.join
         body = branches(name, "r") { |m| m ? invoke(m, "r", args) : native("r", name, args) }
         # `x[i] = v` の値は v
-        name == :[]= ? "def #{fn}(r#{list}); #{body}; #{args.last}; end" : "def #{fn}(r#{list}) = #{body}"
+        texts[@groups[name].map(&:open).max_by { _1.location.start_offset }] << (name == :[]= ? "def #{fn}(r#{list}); #{body}; #{args.last}; end" : "def #{fn}(r#{list}) = #{body}")
       end
-      @helper_texts = [*sub_helpers, *@helper_texts].join("; ")
+      @helper_texts = {}.compare_by_identity.merge!(texts.transform_values { _1.join("; ") })
     end
 
     # --- 組み込みのクラスを継承したクラス ---
@@ -675,10 +700,10 @@ module SourceRewrite
 
     # 継承したクラスの定義より前に動く呼び出しは、その値を受け取らない
     def before_subs?(n)
-      return false unless early?(n)
-      raise GiveUp if enclosing(n, Prism::DefNode, Prism::BlockNode, Prism::LambdaNode, Prism::ClassNode, Prism::ModuleNode)
-
-      true
+      first, last = @opens.select { @subs.key?(_1.name) }.map { top_index(_1) }.minmax
+      # クラスを答える関数は、継承したクラスが全部そろった後に置く
+      (@settled ||= {})[n.name] ||= settle(n.name, first, n.name == :class ? last : first)
+      early?(n)
     end
 
     def sub_constant(n)
@@ -749,28 +774,23 @@ module SourceRewrite
       raise GiveUp if n.block.is_a?(Prism::BlockArgumentNode) && n.block.expression.is_a?(Prism::SymbolNode) && %w[class dup clone to_a].include?(n.block.expression.unescaped)
     end
 
-    def sub_helpers
-      return [] if @subs.empty?
+    # 継承したクラスの、下から順の並び
+    def sub_order = @subs.keys.sort_by.with_index { |k, i| [-@subs[k].ancestors.size, i] }
 
-      # 下のクラスから順に見る
-      order = @subs.keys.sort_by.with_index { |k, i| [-@subs[k].ancestors.size, i] }
+    def class_helper = "def #{PREFIX}class(r) = #{sub_order.map { |k| "#{PREFIX}is_#{k}(r) ? #{k} : " }.join}r.class"
+
+    def sub_helpers
+      order = sub_order
       base = ->(k) { BASES.find { |b| @subs[k] <= Object.const_get(b) } }
       out = order.map { |k| "def #{PREFIX}is_#{k}(r) = r.is_a?(#{base.(k)}) && $#{PREFIX}all_#{k}.any? { |v| v.equal?(r) }" }
       out += order.map { |k| "def #{PREFIX}tag_#{k}(r); #{order.select { |u| @subs[k] <= @subs[u] }.map { |u| "$#{PREFIX}all_#{u} << r" }.join("; ")}; r; end" }
       out << "def #{PREFIX}array(a) = a.is_a?(Array) ? a + [] : Array.new(a)" if @arrays
-      out << "def #{PREFIX}class(r) = #{order.map { |k| "#{PREFIX}is_#{k}(r) ? #{k} : " }.join}r.class" if @shown
       @plain.each_key do |name|
         kind, copy = COPIES[name]
         ks = order.select { |k| kind.nil? || @subs[k] <= kind }
         out << "def #{PREFIX}copy_#{name}(r) = #{ks.map { |k| "#{PREFIX}is_#{k}(r) ? #{copy || "#{PREFIX}tag_#{k}(r.#{name})"} : " }.join}r.#{name}"
       end
       out + order.map { |k| "$#{PREFIX}all_#{k} = []" }
-    end
-
-    # later の定義が全部すむまで、定義のほかに何も動かないか
-    def settled_after?(later)
-      last = @root.statements.body.select { |s| s.respond_to?(:name) && later.include?(s.name) }.max_by { _1.location.start_offset }
-      defines_only?(last)
     end
   end
 
