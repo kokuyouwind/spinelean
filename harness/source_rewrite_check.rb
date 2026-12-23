@@ -49,6 +49,8 @@ end
 
 # 標準入力と ENV の書き換え（harness/source_rewrite_input.rb）が読む、起動したときの入力。意味論では harness/ast.rb が定数に置く
 INPUT_PRELUDE = File.join(__dir__, "source_rewrite_input_prelude.rb")
+# 意味論の対象外の印を通ったら、rescue されないように、そこで終える
+MARK = "source-rewrite-check: out of model"
 
 files = ARGV.dup
 if files.empty?
@@ -63,7 +65,7 @@ def run(dir, path, src)
   file = File.join(sub, File.basename(path))
   File.write(file, src)
   input = File.exist?("#{path}.stdin") ? File.binread("#{path}.stdin") : ""
-  out, err, st = Open3.capture3({ "RUBYOPT" => nil, "LC_ALL" => "C.UTF-8" }, "timeout", "-k", "1", "10", RUBY, "-W0", *(["-r", INPUT_PRELUDE] if src.b.include?("__sr_stdin") || src.b.include?("__sr_env")), File.basename(path), chdir: sub, stdin_data: input, binmode: true)
+  out, err, st = Open3.capture3({ "RUBYOPT" => nil, "LC_ALL" => "C.UTF-8" }, "timeout", "-k", "1", "10", RUBY, "-W0", *(["-r", INPUT_PRELUDE] if src.b.include?(SourceRewrite::PREFIX)), File.basename(path), chdir: sub, stdin_data: input, binmode: true)
   return nil if [124, 137].include?(st.exitstatus)
 
   [out, st.exitstatus || st.termsig, err.lines.first.to_s.sub(/\A[^ ]*:\d+:in '[^']*': /, "")]
@@ -71,6 +73,7 @@ end
 
 # 後が、意味論の対象外の印（harness/source_rewrite_libraries.rb）を通るか、意味論が値を定めないオブジェクトの番地を出し、そこまでは同じか
 def outside?(a, b)
+  return a[0].start_with?(b[0]) if b[2].start_with?(MARK)
   return true if (b[2] + b[0]).include?("undefined method '#{SourceRewrite::PREFIX}out_of_model'")
 
   la, lb = a[0].lines, b[0].lines

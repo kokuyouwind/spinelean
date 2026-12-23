@@ -10,6 +10,7 @@
 
 require "optparse"
 require_relative "source_rewrite"
+require_relative "rewrite_output"
 
 opts = { seed: 7, count: 1500 }
 OptionParser.new do |o|
@@ -119,26 +120,6 @@ class CoreClassProgram
     call = "[#{call}, #{v}.class, #{v}.is_a?(#{pick(@classes.keys + ["Array"])})]" if @rng.rand < 0.3
     "begin; p(#{call}); rescue NoMethodError, TypeError, ArgumentError; puts \"error\"; end"
   end
-end
-
-# 別のプロセスで動かした stdout と、最後まで動いたか
-def output(source)
-  r, w = IO.pipe
-  pid = fork do
-    r.close
-    $stdout.reopen(w)
-    $stderr.reopen(File::NULL)
-    Process.setrlimit(Process::RLIMIT_CPU, 5)
-    TOPLEVEL_BINDING.eval("def __sr_out_of_model(*) = ($stdout.flush; exit!(3))\n#{source}")
-    $stdout.flush
-    exit!(0)
-  rescue Exception # rubocop:disable Lint/RescueException
-    exit!(1)
-  end
-  w.close
-  out = r.read
-  Process.wait(pid)
-  [out, $?.exitstatus]
 end
 
 rng = Random.new(opts[:seed])

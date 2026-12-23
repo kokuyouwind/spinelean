@@ -30,7 +30,7 @@ Spinel itself writes `builtins/*.rb` with this syntax, so it is in scope for cov
 
 We pick from the most common reasons a program cannot be read in `make coverage`. As of 2026-12-23, the most common are:
 
-- Parameter forms: keyword arguments whose call target cannot be determined, required parameters after a rest parameter, and `f(*xs)`
+- Parameter forms: keyword arguments whose call target cannot be determined, and `*r`, optional, and destructuring parameters of blocks and procs
 - Inheriting from or reopening built-in classes
 - Global variables that Ruby predefines, such as `$!`, and Symbols that are not in identifier form (such as `:+`)
 - Outside input (`File`, `Time.now`, and libraries loaded with `require`), which needs a design decision. Theorems can already cover any `ARGV`, standard input, and `ENV`

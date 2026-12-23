@@ -23,7 +23,11 @@ require_relative "fresh_strings"
 #   ModulePass     モジュールの中の include・attr_reader、extend、module_function、private
 #   SelfStatePass  クラス・モジュール自身のインスタンス変数
 #   CallPass       GC.start、then・tap・itself、`inject(:+)`、`send(:f)`、`merge(k: v)`、Array.new
+#   CasePass       `when *xs` と、`case` の後に何も書かない case（source_rewrite_splat.rb）
 #   OperandPass    `{**h}`・`[*xs]`・`:"a#{x}"`、変数でない受け手・添字の複合代入
+#   RestPass       ブロックを受け取る `def f(*r)` と、`*r` の後ろの必須の引数（source_rewrite_splat.rb）
+#   SplatPass      呼び出しの引数の `*xs`（source_rewrite_splat.rb）
+#   BlockPass      受け取った `&b` を組み込みのメソッドに渡す形（同上）
 #   OperatorPass   クラスが定義する演算子と to_s（source_rewrite_operators.rb）
 #   KeywordPass    メソッドのキーワード引数
 #
@@ -69,7 +73,7 @@ module SourceRewrite
   end
 
   def rewrite(source)
-    PASSES.reduce([source, Counter.new(0)]) do |(src, count), pass|
+    PASSES.reduce([source, Counter.new(0, {})]) do |(src, count), pass|
       result = Prism.parse(src)
       return source unless result.success?
 
@@ -77,8 +81,8 @@ module SourceRewrite
     end[0]
   end
 
-  # 足した変数の番号
-  Counter = Struct.new(:n)
+  # 足した変数の番号と、RestPass が `*r` をふつうの引数にした def の r（いつも配列が入る）
+  Counter = Struct.new(:n, :lists)
 
   # 書き換えると同じに動くと言い切れない
   class GiveUp < StandardError; end
@@ -294,6 +298,66 @@ module SourceRewrite
     def inherited?(name) = @nodes.any? { |k| k.is_a?(Prism::ClassNode) && k.superclass.respond_to?(:name) && k.superclass.name == name }
 
     def heredocs_in?(n) = descendants(n).any? { heredoc?(_1) }
+
+    # クラス・モジュールの本体かトップレベルに直接書いた def か（`private def f` も。if の中などの def は、ないことがある）
+    def unconditional?(d)
+      par = @parent[@parent[d]]
+      par = @parent[@parent[par]] if par.is_a?(Prism::CallNode) && par.receiver.nil?
+      par = @parent[par] if par.is_a?(Prism::StatementsNode)
+      [Prism::ProgramNode, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode, Prism::BlockNode].any? { par.is_a?(_1) }
+    end
+
+    # 書き換えた後の文面が呼ぶメソッド
+    HELPERS = %i[Array raise [] size take drop concat empty? nil? is_a? each any? + - < > == call].freeze
+
+    # 書き換えた後の文面が呼ぶ Array・Integer などのメソッドを、このファイルが定義し直しているか。BasicObject の中では Array() を呼べない
+    def helpers_redefined?
+      @nodes.any? do |n|
+        next n.superclass.respond_to?(:name) && n.superclass.name == :BasicObject if n.is_a?(Prism::ClassNode)
+        next false unless n.is_a?(Prism::DefNode) && HELPERS.include?(n.name)
+        next true if %i[Array raise nil? is_a?].include?(n.name)
+
+        c = owner_class(n)
+        if c.nil? then !n.receiver.is_a?(Prism::SelfNode) && (enclosing(n, Prism::ModuleNode).nil? || code.match?(/\brefine\b|\w\.(?:prepend|include)\b|\bclass (?:#{CORE_NAMES.join("|")})\b/n))
+        else CORE_NAMES.include?(c.name) || (c.superclass.respond_to?(:name) && %i[Array Hash].include?(c.superclass.name))
+        end
+      end
+    end
+
+    # `*x` の x.to_a が組み込みのものだと言えないか
+    def own_to_a?
+      @src.match?(/\b(?:to_a|to_ary|method_missing|respond_to_missing\?|respond_to\?)(?!\w)/n) && @nodes.any? { |n|
+        n.is_a?(Prism::DefNode) && %i[to_a to_ary method_missing respond_to_missing? respond_to?].include?(n.name)
+      }
+    end
+
+    # `*x` の前に2つ以上の引数があるか、前にも後ろにも引数がある呼び出しで数が合わないとき、CRuby 4.0.4 は ArgumentError の「given」に
+    # 多すぎる数を書くことがある（`f(1, 2, 3, *[4, 5])` で given 7。Spinel は 5）。数が合わなければ、意味論の対象外にする
+    def miscounted?(call)
+      as = call.arguments&.arguments || []
+      i = as.index { _1.is_a?(Prism::SplatNode) }
+      !i.nil? && (i >= 2 || (i == 1 && as.size > 2))
+    end
+
+    # キーワード引数もある `f(*xs, xs.pop, k: 1)` では、CRuby 4.0.4 は xs を写さずに後ろの引数を読む。後ろの引数が xs を変えると結果が変わる
+    def uncopied?(call)
+      as = call.arguments.arguments
+      i = as.index { _1.is_a?(Prism::SplatNode) }
+      !i.nil? && as.drop(i + 1).any? { |a| !read_only?(a.is_a?(Prism::SplatNode) ? a.expression : a) && !a.is_a?(Prism::KeywordHashNode) }
+    end
+
+    # `*x` を持つ並びの配列。`*x` は x.to_a（nil は空、to_a のない値はそれ1つ）で、組み込みのクラスの値では Array(x) と同じ。
+    # Array(x) は x そのものなので、後ろの要素を読む間に x が変わりうるときは写しておく
+    def splat_array_text(elements)
+      parts = elements.chunk_while { |a, b| !a.is_a?(Prism::SplatNode) && !b.is_a?(Prism::SplatNode) }.to_a
+      texts = parts.each_with_index.map do |es, i|
+        next "[#{es.map { |e| text(e) }.join(", ")}]" unless es[0].is_a?(Prism::SplatNode)
+
+        still = i.positive? || parts.drop(1).flatten.all? { |e| read_only?(e.is_a?(Prism::SplatNode) ? e.expression : e) }
+        still && (i.positive? || parts.size > 1) ? "Array(#{text(es[0].expression)})" : "[] + Array(#{text(es[0].expression)})"
+      end
+      "(#{texts.join(" + ")})"
+    end
   end
 
   # 名前のない `&`・`*` と `...` に名前をつけ、`_1` などを使うブロックに引数を書く
@@ -494,16 +558,13 @@ module SourceRewrite
     private
 
     def plan
-      # `*x` の x.to_a が組み込みのものだと言えるか
-      own_to_a = @src.match?(/\b(?:to_a|to_ary|method_missing|respond_to_missing\?|respond_to\?)(?!\w)/n) && @nodes.any? { |n|
-        n.is_a?(Prism::DefNode) && %i[to_a to_ary method_missing respond_to_missing? respond_to?].include?(n.name)
-      }
+      own_to_a = own_to_a?
       @nodes.each do |n|
         case n
         when Prism::HashNode
           @edits[n] = -> { hash_text(n.elements) } if n.elements.any?(Prism::AssocSplatNode) && splat_hash?(n.elements)
         when Prism::ArrayNode
-          @edits[n] = -> { array_text(n) } if !own_to_a && n.elements.any? { _1.is_a?(Prism::SplatNode) && _1.expression } && n.opening == "[" && !heredocs_in?(n) && !masgn?(n)
+          @edits[n] = -> { splat_array_text(n.elements) } if !own_to_a && n.elements.any?(Prism::SplatNode) && n.elements.none? { _1.is_a?(Prism::SplatNode) && _1.expression.nil? } && n.opening == "[" && !heredocs_in?(n) && !masgn?(n)
         when Prism::IndexOperatorWriteNode, Prism::IndexOrWriteNode, Prism::IndexAndWriteNode
           @edits[n] = -> { index_text(n) } if index_write?(n)
         when Prism::CallOperatorWriteNode, Prism::CallOrWriteNode, Prism::CallAndWriteNode
@@ -557,15 +618,6 @@ module SourceRewrite
       when Prism::IndexAndWriteNode, Prism::CallAndWriteNode then "#{place} && (#{place} = #{v})"
       else "#{place} = #{place} #{n.binary_operator} #{v}"
       end
-    end
-
-    # 配列の中の `*x` は x.to_a（nil は空、to_a のない値はそれ1つ）で、組み込みのクラスの値では Array(x) と同じ
-    def array_text(n)
-      parts = n.elements.chunk_while { |a, b| !a.is_a?(Prism::SplatNode) && !b.is_a?(Prism::SplatNode) }.map do |es|
-        es[0].is_a?(Prism::SplatNode) ? "Array(#{text(es[0].expression)})" : "[#{es.map { |e| text(e) }.join(", ")}]"
-      end
-      parts.unshift("[]") if parts.size == 1
-      "(#{parts.join(" + ")})"
     end
   end
 
@@ -732,16 +784,19 @@ module SourceRewrite
       Signature.new(p.requireds.size, p.optionals.size, !p.rest.nil?, kws, kr.is_a?(Prism::KeywordRestParameterNode) ? (kr.name || :"#{PREFIX}kwrest") : nil)
     end
 
+    # 書き換える集まりか
+    def target?(g) = g.keywords?
+
+    # 組み込みのクラスにもある名前か
+    def builtin_name?(g) = BUILTIN[g.key]
+
     def build_groups
       @groups = {}
       @nodes.grep(Prism::DefNode).each do |d|
         key = d.name == :initialize && d.receiver.nil? ? [:init, owner_class(d)&.name] : d.name
         (@groups[key] ||= Group.new(key, [], [], true)).defs << [d, signature(d)]
       end
-      dynamic = @nodes.any? { |n| n.is_a?(Prism::CallNode) && DYNAMIC.include?(n.name) && !literal_name?(n) } ||
-                @nodes.any? { |n| n.is_a?(Prism::DefNode) && %i[method_missing respond_to_missing? new allocate].include?(n.name) } ||
-                @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[refine ruby2_keywords prepend].include?(n.name) } ||
-                @nodes.any? { |n| n.is_a?(Prism::AliasMethodNode) && n.old_name.is_a?(Prism::SymbolNode) && DYNAMIC.include?(n.old_name.unescaped.to_sym) }
+      dynamic = dynamic?
       # 名前を値として使うもの（`:f`・`send("f")`・attr_reader）
       named = @nodes.grep(Prism::SymbolNode).reject { keyword_label?(_1) }.to_h { [_1.unescaped.to_sym, true] }
       @nodes.grep(Prism::CallNode).each do |c|
@@ -772,12 +827,20 @@ module SourceRewrite
       raised = (@raised || []).map { init_of(_1) }
       @groups.each_value do |g|
         if g.key.is_a?(Array)
-          g.ok = false if g.defs.size > 1 || g.key[1].nil? || !plain_ancestors?(g.key[1]) || (g.keywords? && (open_new || raised.include?(g.key) || raised.include?(:open)))
-        elsif g.keywords? && (dynamic || named[g.key] || BUILTIN[g.key])
+          g.ok = false if g.defs.size > 1 || g.key[1].nil? || !plain_ancestors?(g.key[1]) || (target?(g) && (open_new || raised.include?(g.key) || raised.include?(:open)))
+        elsif target?(g) && (dynamic || named[g.key] || builtin_name?(g))
           # 組み込みのメソッドの名前（`initialize_clone`・`to_c` など）は、Ruby が暗黙に呼ぶことがある
           g.ok = false
         end
       end
+    end
+
+    # 呼ぶメソッドの名前が文面で決まらない呼び出しがあるか
+    def dynamic?
+      @nodes.any? { |n| n.is_a?(Prism::CallNode) && DYNAMIC.include?(n.name) && !literal_name?(n) } ||
+        @nodes.any? { |n| n.is_a?(Prism::DefNode) && %i[method_missing respond_to_missing? new allocate].include?(n.name) } ||
+        @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[refine ruby2_keywords prepend].include?(n.name) } ||
+        @nodes.any? { |n| n.is_a?(Prism::AliasMethodNode) && n.old_name.is_a?(Prism::SymbolNode) && DYNAMIC.include?(n.old_name.unescaped.to_sym) }
     end
 
     def literal_name?(n)
@@ -907,14 +970,6 @@ module SourceRewrite
     RESERVED = %i[alias and begin BEGIN break case class def defined? do else elsif end END ensure false for if in module next nil not or redo
                   rescue retry return self super then true undef unless until when while yield __FILE__ __LINE__ __ENCODING__].freeze
 
-    # クラス・モジュールの本体かトップレベルに直接書いた def か（`private def f` も。if の中などの def は、ないことがある）
-    def unconditional?(d)
-      par = @parent[@parent[d]]
-      par = @parent[@parent[par]] if par.is_a?(Prism::CallNode) && par.receiver.nil?
-      par = @parent[par] if par.is_a?(Prism::StatementsNode)
-      [Prism::ProgramNode, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode, Prism::BlockNode].any? { par.is_a?(_1) }
-    end
-
     def check_def(d, sig, g)
       raise GiveUp unless unconditional?(d)
 
@@ -974,6 +1029,7 @@ module SourceRewrite
       raise GiveUp if pos.first(n).any?(Prism::SplatNode)
 
       splat = pos.any?(Prism::SplatNode)
+      raise GiveUp if kh && uncopied?(c)
       g.defs.each { |_, s| raise GiveUp unless pos.size >= n && (s.rest || (!splat && pos.size <= n + s.optionals)) }
       elements = kh ? kh.elements : []
       if elements.any?(Prism::AssocSplatNode)
@@ -1135,7 +1191,7 @@ module SourceRewrite
       return if c.is_a?(Prism::ForwardingSuperNode)
 
       kh = call_args(c)[1]
-      return if kh.nil? || kh.elements.none?(Prism::AssocNode) || g.defs.any? { |d, _| d.parameters&.keyword_rest || d.parameters&.rest.is_a?(Prism::ImplicitRestNode) }
+      return if kh.nil? || uncopied?(c) || kh.elements.none?(Prism::AssocNode) || g.defs.any? { |d, _| d.parameters&.keyword_rest || d.parameters&.rest.is_a?(Prism::ImplicitRestNode) }
       return if BUILTIN[c.is_a?(Prism::CallNode) ? c.name : g.key] && !g.key.is_a?(Array)
       return if (c.is_a?(Prism::SuperNode) || @named[g.key]) && !g.key.is_a?(Array)
       return if repeated_keys?(kh.elements)
@@ -1163,9 +1219,10 @@ require_relative "source_rewrite_input"
 require_relative "source_rewrite_namespaces"
 require_relative "source_rewrite_modules"
 require_relative "source_rewrite_core"
+require_relative "source_rewrite_splat"
 
 module SourceRewrite
-  PASSES = [LibraryPass, InputPass, HookPass, NamespacePass, ReopenPass, AccessorPass, ParameterPass, CorePass, StatementPass, YieldPass, ModulePass, SelfStatePass, CallPass, OperandPass, OperatorPass, KeywordPass].freeze
+  PASSES = [LibraryPass, InputPass, HookPass, NamespacePass, ReopenPass, AccessorPass, ParameterPass, CorePass, StatementPass, YieldPass, ModulePass, SelfStatePass, CallPass, CasePass, OperandPass, RestPass, SplatPass, BlockPass, OperatorPass, KeywordPass, RestPass].freeze
 end
 
 if $PROGRAM_NAME == __FILE__
