@@ -20,7 +20,7 @@ docs/decisions/2026-12-22-class-values.md
 - `ExceptionCauseLemmas.lean` の `evalSend_class` を消した。`x.class` の読み方 `nil.%class(x)` は、Enumerator も扱う `nil.%conv("%class", x)` に
   まとめてなくなった。代わりは `ClassValueLemmas.lean` の `dispatchO_class`（`valueClass?` がクラスを決める値の `x.class`）
 
-main（cc338ad9）との照合は `scripts/statement_diff.rb` で行った。型が変わった定理は上の11本、消えた定理は `evalSend_class` の1本だけ。
+main（faea9ef7 に PR 471 を合わせた版まで）との照合は `scripts/statement_diff.rb` で行った。型が変わった定理は上の11本、消えた定理は `evalSend_class` の1本だけ。
 
 ## 意味論の範囲
 
