@@ -184,7 +184,7 @@ module SpinelAst
       return pm_seq(pm_assign(t, pe),
                     pm_check(ctx, pm_send(pm_var(t), "===", v), pm_inspect(pm_var(t)), " === ", pm_inspect(v), " does not return true"))
     end
-    pm_check(ctx, pm_send(pe, "===", v), pm_inspect(pe), " === ", pm_inspect(v), " does not return true")
+    pm_check(ctx, number_asks?(node) ? binop_node("==", pe, v) : pm_send(pe, "===", v), pm_inspect(pe), " === ", pm_inspect(v), " does not return true")
   end
 
   PM_NON_REGEXP_VALUES = [Prism::IntegerNode, Prism::FloatNode, Prism::RationalNode, Prism::ImaginaryNode, Prism::StringNode,
