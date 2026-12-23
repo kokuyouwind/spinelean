@@ -70,6 +70,8 @@ CRuby・Spinel・意味論の差分テストで支えます。
 │   ├── feature_coverage.rb  # 文法要素・組み込みクラスのメソッドごとに、意味論が CRuby と同じ結果を出すかを数える（make coverage-features。make check には入れない。結果は docs/coverage/features.md）
 │   ├── coverage_artifact.rb # docs/coverage/ の Markdown から対応状況の JSON を build/coverage-artifact/ に作る（make coverage-artifact。メンテナー用）
 │   ├── coverage_md.rb       # docs/coverage/ の Markdown を項目の並びに読み直す（coverage_artifact.rb と site.rb が使う）
+│   ├── source_rewrite.rb    # 意味論の AST に形がない書き方（キーワード引数など）を、読む前に、同じに動く spinelean の Ruby の文面に書き換える（信頼する基盤。ast.rb が呼ぶ。docs/decisions/2026-12-23-source-rewrite.md）
+│   ├── source_rewrite_check.rb # 上の書き換えの前後が CRuby で同じに動くかを、tests/programs と Spinel のテストで確かめる（make check では 10 本に1本。書き換えを変えたら引数なしで全部流す）
 │   ├── site.rb              # GitHub Pages の HTML（対応状況・文法・意味論）を build/site/ に作る（make site。公開は .github/workflows/pages.yml。docs/decisions/2026-12-16-github-pages.md）
 │   ├── site_reference.rb    # 文法のページと構成子のリファレンスの中身（site/syntax.yml・semantics.yml と Lean のソース、ast.rb で読んだ例）。Prism のノード・構成子の抜けで止まる
 │   ├── coverage.rb          # Spinel のテストと CRuby の bootstraptest のうち、spinelean で拾える（読めて意味論の出力が期待どおり）件数を数える（make coverage。make check には入れない。結果は docs/coverage/）

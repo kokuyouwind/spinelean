@@ -2,7 +2,7 @@
 # split・<<・even? が spinelean の Ruby に入ったので、まだないメソッド shift・each_char に入れ替えた。each_char・upto が入ったので
 # step・each_with_object に入れ替えた。定数と多重代入が入ったので、`A::B` の定数・`*` の多重代入・添字への多重代入に入れ替えた。
 # shift が入ったので unshift に入れ替えた。unshift が入ったので rotate に入れ替えた。
-# rotate が入ったので compact に入れ替えた）
+# rotate が入ったので compact に入れ替えた。`*` の多重代入は読む前に書き換えるようになったので、知らせるものから外れた）
 LIMIT = File::SEPARATOR
 
 def count_words(text)

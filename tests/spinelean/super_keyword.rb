@@ -1,4 +1,5 @@
-# super にキーワード引数を渡す形は読めない。check が落ちずに行番号つきで知らせることの確認
+# super にキーワード引数を渡す形。親の initialize がキーワード引数を取らないので、Hash を渡す形に書き換えて読む（
+# docs/decisions/2026-12-23-source-rewrite.md）
 class Base
   def initialize(k)
     @k = k
