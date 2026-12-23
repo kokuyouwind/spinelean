@@ -3804,8 +3804,19 @@ module SpinelAst
     end
   end
 
+  # `Enumerator__sr_1.new(…).to_enum(:each)`: 書き換え（harness/source_rewrite_generators.rb）が `Enumerator.new { |y| … }` から作る形。
+  # 意味論の Enumerator は、覚えたメソッドに、ブロックを渡して受け手に呼ぶ。受け手はこのファイルのクラスのオブジェクトでもよい。
+  # 値を2つずつ渡すものは `to_enum(:each_with_index)`（意味論が、ブロックに値を2つ渡すと数えているメソッド）
+  def generator?(node)
+    r = node.receiver
+    @rewritten && node.name == :to_enum && r.is_a?(Prism::CallNode) && r.name == :new && r.receiver.is_a?(Prism::ConstantReadNode) &&
+      r.receiver.name.start_with?("Enumerator#{SourceRewrite::PREFIX}")
+  end
+
   def call(node)
     return { t: "const", name: node.name == :__sr_env ? "ENV" : "STDIN" } if @rewritten && node.receiver.nil? && %i[__sr_stdin __sr_env].include?(node.name)
+
+    return { t: "new", class: "Enumerator", args: [expr(node.receiver), expr(node.arguments.arguments[0]), { t: "nil" }] } if generator?(node)
 
     if lazy_stage?(node)
       raise Unsupported, "an Enumerator::Lazy that is not forced where it is built (#{loc(node)})" unless @lazy_forced.key?(node)
